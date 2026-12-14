@@ -58,7 +58,7 @@ export function DeliverableCardHeader({
   status,
   meta,
   unresolved,
-  seen,
+  seen = false,
   onToggleViewed,
   extra,
   onDownload,
@@ -69,8 +69,8 @@ export function DeliverableCardHeader({
   status?: DeliverableAttachment["status"];
   meta?: React.ReactNode;
   unresolved: number;
-  seen: boolean;
-  onToggleViewed: () => void;
+  seen?: boolean;
+  onToggleViewed?: () => void;
   extra?: React.ReactNode;
   onDownload?: () => void;
   copyText?: string;
@@ -80,22 +80,24 @@ export function DeliverableCardHeader({
   return (
     <div
       data-testid="deliverable-card-header"
-      className="sticky top-0 z-20 flex h-9 items-center gap-2 bg-sheet-header px-3"
+      className="sticky top-0 z-20 flex h-9 min-w-0 items-center gap-1.5 bg-sheet-header px-2.5"
     >
-      <button
-        type="button"
-        aria-label={
-          seen ? t("review.diff.expandFile") : t("review.diff.collapseFile")
-        }
-        onClick={onToggleViewed}
-        className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent focus-visible:focus-outline"
-      >
-        {seen ? (
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        ) : (
-          <ChevronDown className="size-3.5" aria-hidden="true" />
-        )}
-      </button>
+      {onToggleViewed ? (
+        <button
+          type="button"
+          aria-label={
+            seen ? t("review.diff.expandFile") : t("review.diff.collapseFile")
+          }
+          onClick={onToggleViewed}
+          className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent focus-visible:focus-outline"
+        >
+          {seen ? (
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
       {badge ? (
         <span
           aria-hidden="true"
@@ -111,7 +113,7 @@ export function DeliverableCardHeader({
       <span
         data-selectable-text="true"
         className={cn(
-          "min-w-0 truncate text-xs font-semibold",
+          "min-w-0 flex-1 truncate text-xs font-semibold",
           status === "deleted" && "line-through opacity-70",
         )}
         title={title}
@@ -128,19 +130,20 @@ export function DeliverableCardHeader({
           {unresolved}
         </span>
       ) : null}
-      <div className="min-w-0 flex-1" />
       {extra}
-      <label
-        data-testid="viewed-toggle"
-        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <Checkbox
-          checked={seen}
-          onCheckedChange={onToggleViewed}
-          className="size-3.5 cursor-pointer"
-        />
-        <span className="max-[640px]:hidden">{t("review.diff.viewed")}</span>
-      </label>
+      {onToggleViewed ? (
+        <label
+          data-testid="viewed-toggle"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Checkbox
+            checked={seen}
+            onCheckedChange={onToggleViewed}
+            className="size-3.5 cursor-pointer"
+          />
+          <span className="max-[640px]:hidden">{t("review.diff.viewed")}</span>
+        </label>
+      ) : null}
       {copyText || onDownload ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -254,7 +257,7 @@ export function DeliverableFileCard({
   threads,
   ui,
   live,
-  seen,
+  seen = false,
   readOnly,
   bare,
   onToggleViewed,
@@ -271,10 +274,10 @@ export function DeliverableFileCard({
   threads: ReviewThread[];
   ui: ThreadUi;
   live?: LiveSessionsMap;
-  seen: boolean;
+  seen?: boolean;
   readOnly: boolean;
   bare?: boolean;
-  onToggleViewed: () => void;
+  onToggleViewed?: () => void;
   onRetry: () => void;
   onAddThread: (
     body: string,

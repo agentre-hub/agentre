@@ -1,8 +1,6 @@
 {
   "review": {
-    "navBadge": "Reviews ({{count}} need you)",
     "title": "Reviews",
-    "summary": "{{mine}} need you · {{open}} open",
     "newReview": "New review",
     "retry": "Retry",
     "status": {
@@ -30,6 +28,16 @@
       "none": "No reviews yet",
       "noMatches": "No reviews match",
       "clear": "Clear filters"
+    },
+    "list": {
+      "needsMe": "Needs your review",
+      "other": "Other",
+      "unreviewed": "{{count}} left",
+      "discussions": "{{count}} comments"
+    },
+    "section": {
+      "attachments": "Attachments",
+      "activity": "Activity"
     },
     "back": "Reviews",
     "tabs": {
@@ -207,7 +215,8 @@
       "offlineMsgNoHost": "Attachment not uploaded yet",
       "quotaFullMsg": "Hosted storage is full; attachment was not uploaded",
       "retry": "Retry",
-      "pinOldRound": "Round {{round}} image"
+      "pinOldRound": "Round {{round}} image",
+      "summaryAttachments": "{{count}} attachments"
     },
     "checklist": {
       "title": "Checklist",
@@ -235,7 +244,29 @@
       "addedTip": "Added in this round"
     },
     "side": {
-      "back": "Back"
+      "back": "Back",
+      "openInModule": "Open in Reviews",
+      "switchReview": "Switch review",
+      "emptyTitle": "No review for this session yet",
+      "organizeBtn": "Organize into review",
+      "organizing": "Organizing into review…",
+      "organizingSent": "Sent to {{name}}, organizing…",
+      "codeFiles": "Changed files",
+      "fileNotFound": "File not found in this review"
+    },
+    "chatMsg": {
+      "showRaw": "Show raw",
+      "hideRaw": "Hide raw",
+      "changes": "Changes requested",
+      "commentReply": "New reply in thread",
+      "comment": "New comment",
+      "merged": "Merged",
+      "approved": "Approved",
+      "reviewerPrompt": "Review requested",
+      "nextRound": "Round {{round}} delivered",
+      "mention": "{{actor}} mentioned you",
+      "resumeReview": "Continue review",
+      "resumeFix": "Continue fixing"
     },
     "submit": {
       "title": "Submit review",
@@ -310,16 +341,21 @@
     },
     "newDialog": {
       "title": "New review",
-      "source": "Source branch",
+      "source": "Code branch",
       "base": "Base",
+      "noCode": "No code",
       "titleField": "Title",
-      "titlePlaceholder": "What does this change do",
-      "description": "Description (optional)",
-      "reviewer": "Reviewer",
+      "titlePlaceholder": "What is this deliverable about",
+      "description": "Deliverable note (Markdown, optional)",
+      "descriptionPlaceholder": "Summarize key changes, verification steps, or context…",
+      "attachments": "Attachments (optional)",
+      "addAttachment": "Add files",
       "reviewerMe": "Me",
       "create": "Create",
       "pickBranch": "Pick a branch",
-      "loadingBranches": "Loading branches…"
+      "loadingBranches": "Loading branches…",
+      "missingTitle": "Title is required",
+      "missingContent": "Add a note, attachment, or code branch"
     },
     "task": {
       "label": "Task",

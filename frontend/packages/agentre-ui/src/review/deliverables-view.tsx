@@ -155,16 +155,14 @@ export function DeliverableTreeRows({
             >
               {t("review.deliverable.noteTitle")}
             </span>
-            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-              {viewed.has(NOTE_KEY) ? (
+            {viewed.has(NOTE_KEY) ? (
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
                 <Check
                   className="size-3.5 text-status-running-text"
                   aria-label={t("review.diff.viewed")}
                 />
-              ) : (
-                <span className="size-3.5" aria-hidden="true" />
-              )}
-            </span>
+              </span>
+            ) : null}
           </button>
         </div>
       ) : null}
@@ -196,22 +194,22 @@ export function DeliverableTreeRows({
             >
               {t("review.checklist.title")}
             </span>
-            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-              {checklistUnresolved > 0 ? (
-                <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-primary-text">
-                  <MessageSquare className="size-3" aria-hidden="true" />
-                  {checklistUnresolved}
-                </span>
-              ) : null}
-              {viewed.has(CHECKLIST_KEY) ? (
-                <Check
-                  className="size-3.5 text-status-running-text"
-                  aria-label={t("review.diff.viewed")}
-                />
-              ) : (
-                <span className="size-3.5" aria-hidden="true" />
-              )}
-            </span>
+            {checklistUnresolved > 0 || viewed.has(CHECKLIST_KEY) ? (
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                {checklistUnresolved > 0 ? (
+                  <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-primary-text">
+                    <MessageSquare className="size-3" aria-hidden="true" />
+                    {checklistUnresolved}
+                  </span>
+                ) : null}
+                {viewed.has(CHECKLIST_KEY) ? (
+                  <Check
+                    className="size-3.5 text-status-running-text"
+                    aria-label={t("review.diff.viewed")}
+                  />
+                ) : null}
+              </span>
+            ) : null}
           </button>
         </div>
       ) : null}
@@ -254,22 +252,22 @@ export function DeliverableTreeRows({
               >
                 {it.name}
               </span>
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-                {n > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-primary-text">
-                    <MessageSquare className="size-3" aria-hidden="true" />
-                    {n}
-                  </span>
-                ) : null}
-                {seen ? (
-                  <Check
-                    className="size-3.5 text-status-running-text"
-                    aria-label={t("review.diff.viewed")}
-                  />
-                ) : (
-                  <span className="size-3.5" aria-hidden="true" />
-                )}
-              </span>
+              {n > 0 || seen ? (
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                  {n > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-primary-text">
+                      <MessageSquare className="size-3" aria-hidden="true" />
+                      {n}
+                    </span>
+                  ) : null}
+                  {seen ? (
+                    <Check
+                      className="size-3.5 text-status-running-text"
+                      aria-label={t("review.diff.viewed")}
+                    />
+                  ) : null}
+                </span>
+              ) : null}
             </button>
           </div>
         );

@@ -1,11 +1,9 @@
-// 审阅列表页（共享）：60px 标题行（标题 + 计数 / 项目范围 / 新建审阅）+ 状态筛选行 + 列表。
-import {
-  AlertCircle,
-  GitPullRequestArrow,
-  MessageSquare,
-  Plus,
-  SearchX,
-} from "lucide-react";
+// 审阅列表页（共享）：
+// - 标题行只留标题和「新建审阅」；状态筛选与项目筛选放同一行。
+// - 分「等你处理 · N」（needsMe，含等待我回答的 agent 会话）与「其他 · N」两段，各按更新时间从新到旧；没有待处理时不分段。
+// - 每行：状态图标、标题、「项目 · 交付人 · 第 N 轮 · 没看的清单条数 / 未解决讨论数」、agent 活动、非「我」审阅人头像、更新时间；
+//   编号、分支、宿主、关联任务、附件数放在悬停提示里。
+import { AlertCircle, GitPullRequestArrow, Plus, SearchX } from "lucide-react";
 import * as React from "react";
 
 import { ProjectScopePicker } from "../board/project-scope-picker";
@@ -13,7 +11,6 @@ import type { ProjectScope, ScopeProjectNode } from "../board/query-types";
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
-import { ProjectGlyph } from "../session-index/project-glyph";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -21,21 +18,19 @@ import {
   SegmentedControlItem,
 } from "../ui/segmented-control";
 
-import {
-  BranchPair,
-  HostChip,
-  PersonAvatar,
-  StatusIcon,
-  TaskChip,
-} from "./bits";
+import { WorkMark, useWorkText } from "./agent-work";
+import { PersonAvatar, StatusIcon, personName, useHostLabel } from "./bits";
 import { NewReviewDialog } from "./new-review-dialog";
 import type {
+  AgentWork,
+  LiveSessionsMap,
   ReviewNav,
   ReviewPorts,
   ReviewStatus,
   ReviewSummary,
 } from "./types";
 import { usePortsData } from "./use-ports-data";
+import { collectWorkConversations, deriveWork, needsMe } from "./work";
 
 type Filter = ReviewStatus | "all";
 const FILTERS: Filter[] = [
@@ -50,7 +45,7 @@ const FILTERS: Filter[] = [
 export interface ReviewListPageProps {
   ports: ReviewPorts;
   nav: ReviewNav;
-  /** 宿主顶栏已经画出页名（如网页端）时隐藏标题，仅保留计数。 */
+  /** 宿主顶栏已经画出页名（如网页端）时隐藏标题。 */
   hideTitle?: boolean;
   className?: string;
 }
@@ -71,11 +66,38 @@ export function ReviewListPage({
   const [creating, setCreating] = React.useState(false);
 
   const projectList = projects.data ?? [];
-  const rows = list.data ?? [];
-  const inScope = rows.filter(
-    (r) => !selectedProjectId || r.project.id === selectedProjectId,
+  const rows = React.useMemo(() => list.data ?? [], [list.data]);
+
+  const conversations = React.useMemo(() => {
+    const seen = new Set<string>();
+    for (const r of rows) {
+      for (const c of collectWorkConversations(r)) seen.add(c);
+    }
+    return [...seen];
+  }, [rows]);
+  const conversationsKey = conversations.join("\0");
+
+  const liveRes = usePortsData<LiveSessionsMap>(
+    ports,
+    () =>
+      ports.liveSessions && conversations.length > 0
+        ? Promise.resolve(ports.liveSessions(conversations))
+        : Promise.resolve({}),
+    [conversationsKey],
   );
-  const shown = inScope.filter((r) => filter === "all" || r.status === filter);
+  const live = React.useMemo(() => liveRes.data ?? {}, [liveRes.data]);
+
+  const inScope = React.useMemo(
+    () =>
+      rows.filter(
+        (r) => !selectedProjectId || r.project.id === selectedProjectId,
+      ),
+    [rows, selectedProjectId],
+  );
+  const shown = React.useMemo(
+    () => inScope.filter((r) => filter === "all" || r.status === filter),
+    [inScope, filter],
+  );
   const count = (f: Filter) =>
     inScope.filter((r) => f === "all" || r.status === f).length;
 
@@ -97,10 +119,17 @@ export function ReviewListPage({
   const scope: ProjectScope =
     scopeIdx > 0 ? { kind: "project", projectId: scopeIdx } : { kind: "all" };
 
-  const mine = rows.filter((r) => r.needsMe).length;
-  const open = rows.filter(
-    (r) => r.status !== "merged" && r.status !== "closed",
-  ).length;
+  const enriched = React.useMemo(() => {
+    const byRecent = [...shown].sort((a, b) => b.updatedAt - a.updatedAt);
+    return byRecent.map((r) => {
+      const work = ports.liveSessions ? deriveWork(r, live) : (r.work ?? []);
+      return { r, work, needsMe: needsMe(r, work) };
+    });
+  }, [shown, ports.liveSessions, live]);
+
+  const needsMeRows = enriched.filter((e) => e.needsMe);
+  const otherRows = enriched.filter((e) => !e.needsMe);
+  const showSections = needsMeRows.length > 0;
   const [now] = React.useState(() => Date.now());
 
   return (
@@ -108,18 +137,51 @@ export function ReviewListPage({
       data-testid="review-list-page"
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
     >
-      <header className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-3 px-5 py-3 min-[861px]:h-[60px] min-[861px]:flex-nowrap min-[861px]:py-0">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          {hideTitle ? null : (
-            <h1 className="truncate text-base font-semibold tracking-normal">
-              {t("review.title")}
-            </h1>
-          )}
-          <p className="truncate text-2xs text-muted-foreground">
-            {t("review.summary", { mine, open })}
-          </p>
+      {/* 标题行：只留标题和「新建审阅」 */}
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-5">
+        {hideTitle ? (
+          <span />
+        ) : (
+          <h1 className="truncate text-base font-semibold tracking-normal">
+            {t("review.title")}
+          </h1>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          className="h-[30px] shrink-0 cursor-pointer"
+          data-testid="review-new"
+          onClick={() => setCreating(true)}
+        >
+          <Plus data-icon="inline-start" aria-hidden="true" />
+          {t("review.newReview")}
+        </Button>
+      </header>
+
+      {/* 状态筛选与项目筛选同一行 */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-2">
+        <div className="max-w-full overflow-x-auto">
+          <SegmentedControl
+            value={filter}
+            onValueChange={(v) => setFilter(v as Filter)}
+            aria-label={t("review.statusFilter")}
+          >
+            {FILTERS.map((f) => (
+              <SegmentedControlItem
+                key={f}
+                value={f}
+                data-testid={`review-filter-${f}`}
+                className="h-7 cursor-pointer gap-1.5 px-2.5 text-xs"
+              >
+                {t(`review.status.${f}`)}
+                <span className="font-mono text-2xs font-normal text-muted-foreground tabular-nums">
+                  {count(f)}
+                </span>
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
         </div>
-        <div className="min-w-0 flex-1 max-[860px]:hidden" />
+        <div className="min-w-2 flex-1 max-[720px]:hidden" />
         <ProjectScopePicker
           scope={scope}
           projects={scopeProjects}
@@ -131,44 +193,11 @@ export function ReviewListPage({
               setSelectedProjectId(null);
             }
           }}
-          className="max-[860px]:order-last max-[860px]:w-full max-[860px]:max-w-none"
         />
-        <div className="min-w-0 flex-1 max-[860px]:hidden" />
-        <Button
-          type="button"
-          size="sm"
-          className="h-[30px] cursor-pointer max-[860px]:ml-auto"
-          data-testid="review-new"
-          onClick={() => setCreating(true)}
-        >
-          <Plus data-icon="inline-start" aria-hidden="true" />
-          {t("review.newReview")}
-        </Button>
-      </header>
-
-      <div className="flex min-h-12 shrink-0 items-center gap-2 overflow-x-auto px-5 py-2">
-        <SegmentedControl
-          value={filter}
-          onValueChange={(v) => setFilter(v as Filter)}
-          aria-label={t("review.statusFilter")}
-        >
-          {FILTERS.map((f) => (
-            <SegmentedControlItem
-              key={f}
-              value={f}
-              data-testid={`review-filter-${f}`}
-              className="h-7 cursor-pointer gap-1.5 px-2.5 text-xs"
-            >
-              {t(`review.status.${f}`)}
-              <span className="font-mono text-3xs font-normal text-muted-foreground tabular-nums">
-                {count(f)}
-              </span>
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+      {/* 列表内容 */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
         {list.error ? (
           <div className="px-2 py-4">
             <Alert variant="destructive" data-testid="review-list-error">
@@ -233,14 +262,55 @@ export function ReviewListPage({
               </Button>
             )}
           </div>
+        ) : showSections ? (
+          <div className="flex flex-col gap-5">
+            <section data-testid="review-group-needs-me">
+              <h2 className="mb-1 px-3 text-xs font-medium text-muted-foreground">
+                {t("review.list.needsMe")} · {needsMeRows.length}
+              </h2>
+              <ul role="list" className="flex flex-col gap-0.5">
+                {needsMeRows.map((e) => (
+                  <ReviewRow
+                    key={e.r.id}
+                    r={e.r}
+                    workList={e.work}
+                    isNeedsMe={e.needsMe}
+                    now={now}
+                    onOpen={() => nav.toDetail(e.r.id)}
+                  />
+                ))}
+              </ul>
+            </section>
+            {otherRows.length > 0 ? (
+              <section data-testid="review-group-other">
+                <h2 className="mb-1 px-3 text-xs font-medium text-muted-foreground">
+                  {t("review.list.other")} · {otherRows.length}
+                </h2>
+                <ul role="list" className="flex flex-col gap-0.5">
+                  {otherRows.map((e) => (
+                    <ReviewRow
+                      key={e.r.id}
+                      r={e.r}
+                      workList={e.work}
+                      isNeedsMe={e.needsMe}
+                      now={now}
+                      onOpen={() => nav.toDetail(e.r.id)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </div>
         ) : (
           <ul role="list" className="flex flex-col gap-0.5">
-            {shown.map((r) => (
+            {enriched.map((e) => (
               <ReviewRow
-                key={r.id}
-                r={r}
+                key={e.r.id}
+                r={e.r}
+                workList={e.work}
+                isNeedsMe={e.needsMe}
                 now={now}
-                onOpen={() => nav.toDetail(r.id)}
+                onOpen={() => nav.toDetail(e.r.id)}
               />
             ))}
           </ul>
@@ -260,91 +330,130 @@ export function ReviewListPage({
 
 function ReviewRow({
   r,
+  workList,
+  isNeedsMe,
   now,
   onOpen,
 }: {
   r: ReviewSummary;
+  workList: readonly AgentWork[];
+  isNeedsMe: boolean;
   now: number;
   onOpen: () => void;
 }) {
   const { t } = useUiTranslation();
-  const primaryReviewer = r.reviewers[0] ?? { kind: "me" as const };
-  const reviewerName = r.reviewers
-    .map((p) => (p.kind === "me" ? t("review.me") : p.name))
-    .join("、");
+  const hostLabel = useHostLabel();
+  const workText = useWorkText();
+
+  const author =
+    r.origin.kind === "session"
+      ? personName(r.origin.agent, t("review.me"))
+      : r.origin.kind === "agent"
+        ? personName(r.origin.agent, t("review.me"))
+        : t("review.me");
+
+  const metaParts: string[] = [
+    r.project.name,
+    author,
+    t("review.round", { n: r.round }),
+  ];
+  const progressParts: string[] = [];
+  if ((r.unreviewedChecklist ?? 0) > 0) {
+    progressParts.push(
+      t("review.list.unreviewed", { count: r.unreviewedChecklist! }),
+    );
+  }
+  if (r.unresolved > 0) {
+    progressParts.push(t("review.list.discussions", { count: r.unresolved }));
+  }
+  if (progressParts.length > 0) {
+    metaParts.push(progressParts.join(" / "));
+  }
+
+  const work = workList.find((w) => w.state === "waiting") ?? workList[0];
+  const agentReviewers = r.reviewers.filter((p) => p.kind === "agent");
+
+  // 悬停提示补充：编号、分支、宿主、关联任务、附件数。
+  const tipParts: string[] = [
+    r.number !== undefined ? `#${r.number} ${r.title}` : r.title,
+  ];
+  if (r.code) tipParts.push(`${r.code.source} → ${r.code.base}`);
+  if (r.code && r.host) tipParts.push(hostLabel(r.host));
+  if (r.task) {
+    tipParts.push(
+      r.task.number !== undefined
+        ? `#${r.task.number} ${r.task.title}`
+        : r.task.title,
+    );
+  }
+  if ((r.deliverable?.totalAttachments ?? 0) > 0) {
+    tipParts.push(
+      t("review.deliverable.summaryAttachments", {
+        count: r.deliverable!.totalAttachments,
+      }),
+    );
+  }
+
   return (
     <li>
       <button
         type="button"
         data-testid="review-row"
         data-review-id={r.id}
+        data-needs-me={isNeedsMe ? "true" : "false"}
+        title={tipParts.join(" · ")}
         onClick={onOpen}
         className="group/row flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent/60 hover:on-accent focus-visible:focus-outline"
       >
         <StatusIcon status={r.status} />
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span
-              className={cn(
-                "truncate text-sm font-medium",
-                r.needsMe && "font-semibold",
-              )}
-            >
-              {r.title}
-            </span>
-            {r.number != null ? (
-              <span className="shrink-0 font-mono text-3xs text-muted-foreground">
-                #{r.number}
-              </span>
-            ) : null}
-            {r.needsMe ? (
-              <span
-                aria-label={t("review.navBadge", { count: 1 })}
-                className="size-1.5 shrink-0 self-center rounded-full bg-primary"
-              />
-            ) : null}
-          </span>
-          <span className="flex min-w-0 items-center gap-2 text-2xs text-muted-foreground">
-            <span className="inline-flex min-w-0 shrink-0 items-center gap-1">
-              <ProjectGlyph
-                project={{
-                  name: r.project.name,
-                  color: r.project.color,
-                  icon: r.project.icon,
-                }}
-                className="size-3.5 shrink-0 rounded-[4px]"
-              />
-              <span className="truncate">{r.project.name}</span>
-            </span>
-            {r.code ? (
-              <BranchPair source={r.code.source} base={r.code.base} />
-            ) : null}
-            <span className="shrink-0">
-              {t(`review.status.${r.status}`)} ·{" "}
-              {t("review.round", { n: r.round })}
-            </span>
-            {r.task ? <TaskChip task={r.task} /> : null}
-          </span>
-        </span>
-        {r.unresolved > 0 ? (
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span
-            className="inline-flex shrink-0 items-center gap-1 font-mono text-2xs text-muted-foreground"
-            title={t("review.unresolved", { count: r.unresolved })}
+            className={cn(
+              "truncate text-sm text-foreground",
+              isNeedsMe && "font-medium",
+            )}
           >
-            <MessageSquare className="size-3.5" aria-hidden="true" />
-            {r.unresolved}
+            {r.title}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {metaParts.join(" · ")}
+          </span>
+        </span>
+        {work ? (
+          <span
+            data-testid="review-row-work"
+            data-state={work.state}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 text-xs max-[640px]:[&>span:last-child]:hidden",
+              work.state === "waiting"
+                ? "text-status-waiting-text"
+                : "text-muted-foreground",
+            )}
+          >
+            <WorkMark w={work} className="size-3.5" />
+            <span>
+              {work.agent.name} {workText(work)}
+            </span>
           </span>
         ) : null}
-        {r.host ? (
-          <HostChip host={r.host} className="max-[960px]:hidden" />
+        {agentReviewers.length > 0 ? (
+          <span className="flex shrink-0 items-center gap-1">
+            {agentReviewers.map((rev) => (
+              <span
+                key={rev.id}
+                data-testid="review-row-reviewer-avatar"
+                title={`${t("review.reviewer")}：${rev.name}`}
+                className="flex shrink-0 items-center"
+              >
+                <PersonAvatar
+                  person={rev}
+                  className="size-5 rounded-[5px] text-2xs"
+                />
+              </span>
+            ))}
+          </span>
         ) : null}
-        <span
-          title={`${t("review.reviewer")}: ${reviewerName}`}
-          className="shrink-0"
-        >
-          <PersonAvatar person={primaryReviewer} />
-        </span>
-        <span className="w-16 shrink-0 text-right text-2xs text-muted-foreground">
+        <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">
           {formatRelativeTime(r.updatedAt, now, t)}
         </span>
       </button>

@@ -530,76 +530,153 @@ export function SubmitForm({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {s.unbound || target ? (
-            <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
-              <span className="shrink-0">{t("review.submit.fixer")}</span>
-              {s.unbound ? (
-                <Select value={s.fixer} onValueChange={s.setFixer}>
-                  <SelectTrigger
-                    data-testid="submit-fixer"
-                    aria-label={t("review.submit.fixer")}
-                    className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2 text-xs font-normal data-[size=sm]:h-7"
-                  >
-                    <SelectValue placeholder={t("review.submit.pickFixer")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {s.agents.map((a) => (
-                      <SelectItem
-                        key={a.id}
-                        value={a.id}
-                        data-testid={`review-fixer-${a.id}`}
-                        className="text-xs"
-                      >
-                        <PersonChip person={a} />
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : target ? (
-                <PersonChip person={target} className="text-foreground" />
+        {fullHeight ? (
+          <div className="flex min-w-0 flex-col gap-2">
+            {s.unbound || target ? (
+              <div
+                data-testid="submit-fixer-row"
+                className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground"
+              >
+                <span className="shrink-0">{t("review.submit.fixer")}</span>
+                {s.unbound ? (
+                  <Select value={s.fixer} onValueChange={s.setFixer}>
+                    <SelectTrigger
+                      data-testid="submit-fixer"
+                      aria-label={t("review.submit.fixer")}
+                      className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2 text-xs font-normal data-[size=sm]:h-7"
+                    >
+                      <SelectValue placeholder={t("review.submit.pickFixer")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {s.agents.map((a) => (
+                        <SelectItem
+                          key={a.id}
+                          value={a.id}
+                          data-testid={`review-fixer-${a.id}`}
+                          className="text-xs"
+                        >
+                          <PersonChip person={a} />
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : target ? (
+                  <PersonChip person={target} className="text-foreground" />
+                ) : null}
+              </div>
+            ) : null}
+            <div
+              data-testid="submit-buttons-row"
+              className="flex min-w-0 items-center gap-1"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={s.busy || !s.canComment}
+                data-testid="review-comment"
+                onClick={s.comment}
+                className="min-w-0 flex-auto cursor-pointer px-2 text-2xs"
+              >
+                <span className="truncate">{t("review.submit.comment")}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={s.busy || !s.canChange}
+                data-testid="review-request-changes"
+                onClick={() => s.submit("changes")}
+                className="min-w-0 flex-auto cursor-pointer px-2 text-2xs"
+              >
+                <span className="truncate">{t("review.submit.changes")}</span>
+              </Button>
+              {r.status !== "approved" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={s.busy || !s.canApprove}
+                  data-testid="review-approve"
+                  onClick={() => s.submit("approve")}
+                  className="min-w-0 flex-auto cursor-pointer px-2 text-2xs"
+                >
+                  <span className="truncate">{t("review.submit.approve")}</span>
+                </Button>
               ) : null}
-            </span>
-          ) : null}
-          <span className="flex-1" />
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={s.busy || !s.canComment}
-            data-testid="review-comment"
-            onClick={s.comment}
-            className="cursor-pointer"
-          >
-            <MessageSquareText data-icon="inline-start" aria-hidden="true" />
-            {t("review.submit.comment")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={s.busy || !s.canChange}
-            data-testid="review-request-changes"
-            onClick={() => s.submit("changes")}
-            className="cursor-pointer"
-          >
-            <FilePen data-icon="inline-start" aria-hidden="true" />
-            {t("review.submit.changes")}
-          </Button>
-          {r.status !== "approved" ? (
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {s.unbound || target ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+                <span className="shrink-0">{t("review.submit.fixer")}</span>
+                {s.unbound ? (
+                  <Select value={s.fixer} onValueChange={s.setFixer}>
+                    <SelectTrigger
+                      data-testid="submit-fixer"
+                      aria-label={t("review.submit.fixer")}
+                      className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2 text-xs font-normal data-[size=sm]:h-7"
+                    >
+                      <SelectValue placeholder={t("review.submit.pickFixer")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {s.agents.map((a) => (
+                        <SelectItem
+                          key={a.id}
+                          value={a.id}
+                          data-testid={`review-fixer-${a.id}`}
+                          className="text-xs"
+                        >
+                          <PersonChip person={a} />
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : target ? (
+                  <PersonChip person={target} className="text-foreground" />
+                ) : null}
+              </span>
+            ) : null}
+            <span className="flex-1" />
             <Button
               type="button"
               size="sm"
-              disabled={s.busy || !s.canApprove}
-              data-testid="review-approve"
-              onClick={() => s.submit("approve")}
+              variant="outline"
+              disabled={s.busy || !s.canComment}
+              data-testid="review-comment"
+              onClick={s.comment}
               className="cursor-pointer"
             >
-              <Check data-icon="inline-start" aria-hidden="true" />
-              {t("review.submit.approve")}
+              <MessageSquareText data-icon="inline-start" aria-hidden="true" />
+              {t("review.submit.comment")}
             </Button>
-          ) : null}
-        </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={s.busy || !s.canChange}
+              data-testid="review-request-changes"
+              onClick={() => s.submit("changes")}
+              className="cursor-pointer"
+            >
+              <FilePen data-icon="inline-start" aria-hidden="true" />
+              {t("review.submit.changes")}
+            </Button>
+            {r.status !== "approved" ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={s.busy || !s.canApprove}
+                data-testid="review-approve"
+                onClick={() => s.submit("approve")}
+                className="cursor-pointer"
+              >
+                <Check data-icon="inline-start" aria-hidden="true" />
+                {t("review.submit.approve")}
+              </Button>
+            ) : null}
+          </div>
+        )}
       </div>
     </div>
   );

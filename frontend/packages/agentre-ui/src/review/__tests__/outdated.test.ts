@@ -355,7 +355,6 @@ describe("outdated thread line mapping", () => {
       isAttachmentLineCommentable({
         ...base,
         kind: "file",
-        mime: "application/octet-stream",
       }),
     ).toBe(false);
   });

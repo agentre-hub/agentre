@@ -7,6 +7,10 @@ export {
   useWorkText,
 } from "./agent-work";
 export {
+  AttachmentInlineDetail,
+  AttachmentSection,
+} from "./attachment-section";
+export {
   AttachmentComposer,
   AttachmentList,
   AttachmentPortsContext,
@@ -30,6 +34,10 @@ export {
   personName,
   useHostLabel,
 } from "./bits";
+export {
+  ChatReviewMessage,
+  type ChatReviewMessageProps,
+} from "./chat-review-messages";
 export {
   ChecklistItemDetail,
   ChecklistLeadIcon,
@@ -102,6 +110,23 @@ export {
   type ReviewFilesProps,
 } from "./review-files";
 export { ReviewListPage, type ReviewListPageProps } from "./review-list";
+export {
+  parseReviewMessage,
+  type ParsedReviewMessage,
+  type ReviewMessageKind,
+} from "./review-message-parser";
+export {
+  ReviewSidePanel,
+  hasConversationNeedsMeReview,
+  reviewsForConversation,
+  type ArrangeReviewState,
+  type ReviewSideFocusTarget,
+  type ReviewSidePanelProps,
+} from "./review-side-panel";
+export {
+  SingleFileReview,
+  type SingleFileReviewProps,
+} from "./single-file-review";
 export {
   ActionNotice,
   MergeButton,
@@ -192,6 +217,7 @@ export {
   type UpstreamResult,
   type WithdrawResult,
 } from "./types";
+export { parseUpstreamReason } from "./upstream-reason";
 export { usePortsData } from "./use-ports-data";
 export { useSubmitVariant } from "./use-submit-variant";
 export {

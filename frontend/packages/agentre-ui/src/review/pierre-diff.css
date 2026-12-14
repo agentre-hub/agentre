@@ -26,7 +26,11 @@ diffs-container.review-pierre {
   --diffs-bg-context-override: var(--sheet);
   --diffs-bg-context-gutter-override: var(--sheet);
   --diffs-bg-separator-override: var(--muted);
-  --diffs-bg-buffer-override: color-mix(in oklab, var(--muted) 60%, var(--sheet));
+  --diffs-bg-buffer-override: color-mix(
+    in oklab,
+    var(--muted) 60%,
+    var(--sheet)
+  );
   --diffs-fg-number-override: var(--muted-foreground);
 
   /* 增删：这几个 override 是「混色目标」，库自己按 ~10% 混进底色，所以给纯色 token；词级差异是直接色。 */
@@ -37,8 +41,16 @@ diffs-container.review-pierre {
   --diffs-bg-addition-number-override: var(--status-running);
   --diffs-bg-deletion-override: var(--destructive);
   --diffs-bg-deletion-number-override: var(--destructive);
-  --diffs-bg-addition-emphasis-override: color-mix(in oklab, var(--status-running) 22%, transparent);
-  --diffs-bg-deletion-emphasis-override: color-mix(in oklab, var(--destructive) 20%, transparent);
+  --diffs-bg-addition-emphasis-override: color-mix(
+    in oklab,
+    var(--status-running) 22%,
+    transparent
+  );
+  --diffs-bg-deletion-emphasis-override: color-mix(
+    in oklab,
+    var(--destructive) 20%,
+    transparent
+  );
   --diffs-fg-number-addition-override: var(--status-running);
   --diffs-fg-number-deletion-override: var(--destructive);
 
@@ -50,8 +62,24 @@ diffs-container.review-pierre {
 
 /* 暗色下库按 20% 混色，比浅色（12%）重得多：先把目标色冲淡一半，读起来和浅色一样「淡淡一层」。 */
 .dark diffs-container.review-pierre {
-  --diffs-bg-addition-override: color-mix(in oklab, var(--status-running) 55%, var(--sheet));
-  --diffs-bg-addition-number-override: color-mix(in oklab, var(--status-running) 70%, var(--sheet));
-  --diffs-bg-deletion-override: color-mix(in oklab, var(--destructive) 55%, var(--sheet));
-  --diffs-bg-deletion-number-override: color-mix(in oklab, var(--destructive) 70%, var(--sheet));
+  --diffs-bg-addition-override: color-mix(
+    in oklab,
+    var(--status-running) 55%,
+    var(--sheet)
+  );
+  --diffs-bg-addition-number-override: color-mix(
+    in oklab,
+    var(--status-running) 70%,
+    var(--sheet)
+  );
+  --diffs-bg-deletion-override: color-mix(
+    in oklab,
+    var(--destructive) 55%,
+    var(--sheet)
+  );
+  --diffs-bg-deletion-number-override: color-mix(
+    in oklab,
+    var(--destructive) 70%,
+    var(--sheet)
+  );
 }

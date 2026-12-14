@@ -204,7 +204,7 @@ export function DeliverableDocCard({
   threads,
   ui,
   live,
-  seen,
+  seen = false,
   readOnly,
   bare,
   onToggleViewed,
@@ -223,10 +223,10 @@ export function DeliverableDocCard({
   threads: ReviewThread[];
   ui: ThreadUi;
   live?: LiveSessionsMap;
-  seen: boolean;
+  seen?: boolean;
   readOnly: boolean;
   bare?: boolean;
-  onToggleViewed: () => void;
+  onToggleViewed?: () => void;
   onRetry: () => void;
   onAddThread: (
     anchor: LineAnchor,

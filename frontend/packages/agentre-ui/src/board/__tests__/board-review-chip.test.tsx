@@ -2,6 +2,8 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  SAMPLE_AGENT,
+  SAMPLE_REVIEWER_AGENT,
   makeSummary,
   renderWithI18n,
 } from "../../review/__testing__/test-helpers";
@@ -150,5 +152,27 @@ describe("看板卡片上的审阅胶囊", () => {
     );
 
     expect(screen.queryByTestId("board-card-review")).toBeNull();
+  });
+
+  it("Given a review without code and with multiple reviewers, When the card renders, Then chip shows status, round and unresolved count normally", () => {
+    const noCodeMultiReviewer = makeSummary({
+      id: "rev-nocode",
+      title: "Architecture doc",
+      code: undefined,
+      host: undefined,
+      status: "changes",
+      round: 2,
+      unresolved: 1,
+      reviewers: [{ kind: "me" }, SAMPLE_AGENT, SAMPLE_REVIEWER_AGENT],
+    });
+    const p = ports();
+    renderCard(card({ reviews: [noCodeMultiReviewer] }), p);
+
+    const chip = screen.getByTestId("board-card-review");
+    expect(chip.dataset.reviewId).toBe("rev-nocode");
+    expect(chip).toHaveTextContent("需修改 · 第 2 轮");
+    expect(screen.getByTestId("board-card-review-count").textContent).toBe("1");
+    fireEvent.click(chip);
+    expect(p.onOpenReview).toHaveBeenCalledExactlyOnceWith("rev-nocode");
   });
 });

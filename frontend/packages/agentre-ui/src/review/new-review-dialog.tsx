@@ -1,6 +1,7 @@
-// 「新建审阅」对话框：复用 DialogShell + 看板任务表单的 pill 样式 + 分支下拉。
-// 打开时只拉轻量项目列表，选中单个项目后再按需拉取该项目的分支与宿主信息。
-import { AlertCircle, ChevronDown, CloudOff } from "lucide-react";
+// 「新建审阅」对话框：复用 DialogShell + 看板任务表单的 pill 样式 + 可选代码分支（「不带代码」收起基线）
+// + 交付说明（支持拖放/粘贴附件）+ 附件上传（复用 AttachmentPortsContext）。
+// 打开时只拉轻量项目列表，选中单个项目后再按需拉取该项目的分支与宿主信息；宿主不可用时仍可创建无代码审阅。
+import { AlertCircle, ChevronDown, CloudOff, Paperclip } from "lucide-react";
 import * as React from "react";
 
 import { TASK_PILL_CLASS, TaskProjectPill } from "../board/task-form-pills";
@@ -33,9 +34,16 @@ import {
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 
+import {
+  AttachmentList,
+  AttachmentPortsContext,
+  MAX_ATTACHMENT_BYTES,
+  isImageAttachment,
+} from "./attachments";
 import { HostChip, PersonAvatar, notifyDelivery, useHostLabel } from "./bits";
 import { ReviewTaskPill } from "./task-picker";
 import type {
+  Attachment,
   HostUnavailableReason,
   Person,
   ReviewAgent,
@@ -45,6 +53,8 @@ import type {
   ReviewTaskOption,
 } from "./types";
 
+const NO_CODE = "__none__";
+
 export interface NewReviewDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -52,6 +62,7 @@ export interface NewReviewDialogProps {
   defaultProjectId?: string;
   defaultSource?: string;
   defaultTaskId?: string;
+  defaultNoCode?: boolean;
   originSessionId?: string;
   onCreated: (id: string) => void;
 }
@@ -73,6 +84,20 @@ type BranchState =
       detail?: string;
     };
 
+function makeTempAttId(): string {
+  return `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
+  });
+}
+
 export function NewReviewDialog({
   open,
   onOpenChange,
@@ -80,6 +105,7 @@ export function NewReviewDialog({
   defaultProjectId,
   defaultSource,
   defaultTaskId,
+  defaultNoCode,
   originSessionId,
   onCreated,
 }: NewReviewDialogProps) {
@@ -92,10 +118,15 @@ export function NewReviewDialog({
     status: "idle",
   });
   const [branchRetryNonce, setBranchRetryNonce] = React.useState(0);
-  const [source, setSource] = React.useState("");
+  const [source, setSource] = React.useState(NO_CODE);
   const [base, setBase] = React.useState("");
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
+  const [descDragging, setDescDragging] = React.useState(false);
+  const [deliverables, setDeliverables] = React.useState<Attachment[]>([]);
+  const [deliverableError, setDeliverableError] = React.useState<string | null>(
+    null,
+  );
   const [reviewer, setReviewer] = React.useState<Person>({ kind: "me" });
   const [tasks, setTasks] = React.useState<ReviewTaskOption[]>([]);
   const [taskId, setTaskId] = React.useState<string | null>(null);
@@ -104,6 +135,16 @@ export function NewReviewDialog({
   const inFlightRef = React.useRef(false);
   const branchReqRef = React.useRef(0);
   const initialProjectRef = React.useRef<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const failedFilesRef = React.useRef<Map<string, File>>(new Map());
+  const mountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!open) return;
@@ -113,8 +154,16 @@ export function NewReviewDialog({
     inFlightRef.current = false;
     setProjectId(null);
     setBranchState({ status: "idle" });
-    setSource("");
+    setSource(NO_CODE);
     setBase("");
+    setTitle("");
+    setDescription("");
+    setDescDragging(false);
+    setDeliverables([]);
+    setDeliverableError(null);
+    failedFilesRef.current.clear();
+    setReviewer({ kind: "me" });
+    setTaskId(defaultTaskId ?? null);
 
     ports.projects().then(
       (ps) => {
@@ -137,14 +186,15 @@ export function NewReviewDialog({
     );
     void ports.tasks().then(
       (list) => {
-        if (!cancelled) setTasks(list);
+        if (cancelled) return;
+        setTasks(list);
+        if (defaultTaskId) {
+          const tk = list.find((x) => x.id === defaultTaskId);
+          if (tk) setTitle((prev) => (prev.trim() === "" ? tk.title : prev));
+        }
       },
       () => {},
     );
-    setTitle("");
-    setDescription("");
-    setReviewer({ kind: "me" });
-    setTaskId(defaultTaskId ?? null);
 
     return () => {
       cancelled = true;
@@ -157,7 +207,7 @@ export function NewReviewDialog({
     const reqId = ++branchReqRef.current;
     setBranchState({ status: "loading" });
     setBase("");
-    setSource("");
+    setSource(NO_CODE);
 
     ports.branches(projectId).then(
       (res) => {
@@ -169,6 +219,7 @@ export function NewReviewDialog({
             host: res.host,
             detail: res.detail,
           });
+          setSource(NO_CODE);
           return;
         }
         setBranchState({
@@ -180,15 +231,19 @@ export function NewReviewDialog({
         });
         setBase(res.defaultBase);
         const isInitial = projectId === initialProjectRef.current;
-        const initialSource =
-          isInitial && defaultSource && res.branches.includes(defaultSource)
-            ? defaultSource
-            : (res.branches.find(
-                (b) => b !== res.defaultBase && b.includes("/"),
-              ) ??
-              res.branches.find((b) => b !== res.defaultBase) ??
-              "");
-        setSource(initialSource);
+        if (isInitial && defaultNoCode) {
+          setSource(NO_CODE);
+        } else {
+          const initialSource =
+            isInitial && defaultSource && res.branches.includes(defaultSource)
+              ? defaultSource
+              : (res.branches.find(
+                  (b) => b !== res.defaultBase && b.includes("/"),
+                ) ??
+                res.branches.find((b) => b !== res.defaultBase) ??
+                NO_CODE);
+          setSource(initialSource);
+        }
       },
       (e: unknown) => {
         if (reqId !== branchReqRef.current) return;
@@ -196,9 +251,119 @@ export function NewReviewDialog({
           status: "error",
           detail: e instanceof Error ? e.message : String(e),
         });
+        setSource(NO_CODE);
       },
     );
-  }, [open, ports, projectId, branchRetryNonce, defaultSource]);
+  }, [open, ports, projectId, branchRetryNonce, defaultSource, defaultNoCode]);
+
+  const uploadSingleFile = React.useCallback(
+    async (file: File, tempId: string) => {
+      if (!ports.uploadAttachment) {
+        const isImg = isImageAttachment({
+          name: file.name,
+          mime: file.type || "application/octet-stream",
+        });
+        const url = isImg ? await readAsDataUrl(file) : undefined;
+        if (!mountedRef.current) return;
+        setDeliverables((prev) =>
+          prev.map((a) =>
+            a.id === tempId ? { ...a, url, unavailable: undefined } : a,
+          ),
+        );
+        return;
+      }
+
+      try {
+        const uploaded = await ports.uploadAttachment(file, (progress) => {
+          if (!mountedRef.current) return;
+          setDeliverables((prev) =>
+            prev.map((a) =>
+              a.id === tempId
+                ? {
+                    ...a,
+                    unavailable: { reason: "uploading", progress },
+                  }
+                : a,
+            ),
+          );
+        });
+        if (!mountedRef.current) return;
+        failedFilesRef.current.delete(tempId);
+        setDeliverables((prev) =>
+          prev.map((a) => (a.id === tempId ? uploaded : a)),
+        );
+      } catch {
+        if (!mountedRef.current) return;
+        failedFilesRef.current.set(tempId, file);
+        setDeliverables((prev) =>
+          prev.map((a) =>
+            a.id === tempId ? { ...a, unavailable: { reason: "failed" } } : a,
+          ),
+        );
+      }
+    },
+    [ports],
+  );
+
+  const addDeliverableFiles = React.useCallback(
+    (raw: File[]) => {
+      if (raw.length === 0) return;
+      const rejected: string[] = [];
+      const accepted: { file: File; placeholder: Attachment }[] = [];
+      for (const file of raw) {
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          rejected.push(file.name);
+          continue;
+        }
+        const tempId = makeTempAttId();
+        accepted.push({
+          file,
+          placeholder: {
+            id: tempId,
+            name: file.name,
+            size: file.size,
+            mime: file.type || "application/octet-stream",
+            unavailable: ports.uploadAttachment
+              ? { reason: "uploading", progress: 0 }
+              : undefined,
+          },
+        });
+      }
+      if (rejected.length > 0) {
+        setDeliverableError(
+          t("review.deliverable.tooLarge", { names: rejected.join("、") }),
+        );
+      } else {
+        setDeliverableError(null);
+      }
+      if (accepted.length > 0) {
+        setDeliverables((prev) => [
+          ...prev,
+          ...accepted.map((x) => x.placeholder),
+        ]);
+        for (const { file, placeholder } of accepted) {
+          void uploadSingleFile(file, placeholder.id);
+        }
+      }
+    },
+    [ports.uploadAttachment, t, uploadSingleFile],
+  );
+
+  const retryDeliverable = React.useCallback(
+    (att: Attachment) => {
+      const file = failedFilesRef.current.get(att.id);
+      if (!file) return;
+      setDeliverables((prev) =>
+        prev.map((a) =>
+          a.id === att.id
+            ? { ...a, unavailable: { reason: "uploading", progress: 0 } }
+            : a,
+        ),
+      );
+      void uploadSingleFile(file, att.id);
+    },
+    [uploadSingleFile],
+  );
 
   const project = projects.find((p) => p.id === projectId);
   const branches = branchState.status === "ok" ? branchState.branches : [];
@@ -208,14 +373,34 @@ export function NewReviewDialog({
       : branchState.status === "error"
         ? branchState.host
         : undefined;
+
+  const hasCode =
+    branchState.status === "ok" &&
+    source !== "" &&
+    source !== NO_CODE &&
+    base !== "" &&
+    source !== base;
+  const wantCode = source !== "" && source !== NO_CODE;
+  const readyDeliverables = deliverables.filter((a) => !a.unavailable);
+  const hasUploadingOrFailed = deliverables.some((a) => Boolean(a.unavailable));
+  const hasNote = description.trim() !== "";
+  const hasDeliverables = readyDeliverables.length > 0;
+  const hasAnyContent = hasCode || hasNote || hasDeliverables;
+  const hasTitle = title.trim() !== "";
+
   const canCreate =
     !!project &&
-    branchState.status === "ok" &&
-    !!source &&
-    !!base &&
-    source !== base &&
-    title.trim() !== "" &&
+    hasTitle &&
+    hasAnyContent &&
+    (!wantCode || hasCode) &&
+    !hasUploadingOrFailed &&
     !busy;
+
+  const missingHint = !hasAnyContent
+    ? t("review.newDialog.missingContent")
+    : !hasTitle
+      ? t("review.newDialog.missingTitle")
+      : null;
 
   // TaskProjectPill 接收数值 id，这里用 1-based 下标桥接 string sync id，避免复制组件。
   const projectNodes = React.useMemo(
@@ -241,9 +426,11 @@ export function NewReviewDialog({
     ports
       .create({
         projectId: project.id,
-        code: source && base ? { source, base } : undefined,
+        code: hasCode ? { source, base } : undefined,
         title: title.trim(),
         description,
+        deliverables:
+          readyDeliverables.length > 0 ? readyDeliverables : undefined,
         reviewer,
         taskId: taskId ?? undefined,
         originSessionId,
@@ -278,138 +465,311 @@ export function NewReviewDialog({
         : (branchState.detail ?? t("review.hostUnavailable.hosting"))
       : null;
 
+  const attachmentPorts = React.useMemo(
+    () => ({
+      uploadAttachment: ports.uploadAttachment,
+      attachmentUrl: ports.attachmentUrl,
+      downloadAttachment: ports.downloadAttachment,
+    }),
+    [ports.uploadAttachment, ports.attachmentUrl, ports.downloadAttachment],
+  );
+
   return (
-    <DialogShell open={open} onOpenChange={onOpenChange} size="md" busy={busy}>
-      <DialogShellHeader
-        title={t("review.newDialog.title")}
-        onClose={() => onOpenChange(false)}
-      />
-      <DialogShellBody className="flex flex-col gap-3.5">
-        {error ? (
-          <Alert variant="destructive" data-testid="new-review-error">
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription data-selectable-text="true">
-              {error}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <TaskProjectPill
-            projects={projectNodes}
-            projectId={selectedProjectIdx}
-            onChange={(idx) => {
-              const p = idx != null ? projects[idx - 1] : undefined;
-              setProjectId(p?.id ?? null);
-              setTaskId(null);
-            }}
-          />
-          <ReviewerPill
-            value={reviewer}
-            agents={agents}
-            onChange={setReviewer}
-          />
-          <ReviewTaskPill
-            tasks={tasks}
-            projectId={projectId}
-            value={taskId}
-            onChange={(id) => {
-              setTaskId(id);
-              const tk = tasks.find((x) => x.id === id);
-              if (tk && title.trim() === "") setTitle(tk.title);
-            }}
-          />
-        </div>
-        {branchState.status === "loading" ? (
-          <div
-            data-testid="new-review-branches-loading"
-            className="flex items-center gap-2 rounded-lg bg-field-fill px-3 py-2.5 text-xs text-muted-foreground"
-          >
-            <Spinner className="size-3.5" aria-hidden="true" />
-            <span>{t("review.newDialog.loadingBranches")}</span>
+    <AttachmentPortsContext.Provider value={attachmentPorts}>
+      <DialogShell
+        open={open}
+        onOpenChange={onOpenChange}
+        size="md"
+        busy={busy}
+      >
+        <DialogShellHeader
+          title={t("review.newDialog.title")}
+          onClose={() => onOpenChange(false)}
+        />
+        <DialogShellBody className="flex flex-col gap-3.5">
+          {error ? (
+            <Alert variant="destructive" data-testid="new-review-error">
+              <AlertCircle aria-hidden="true" />
+              <AlertDescription data-selectable-text="true">
+                {error}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <TaskProjectPill
+              projects={projectNodes}
+              projectId={selectedProjectIdx}
+              onChange={(idx) => {
+                const p = idx != null ? projects[idx - 1] : undefined;
+                setProjectId(p?.id ?? null);
+                setTaskId(null);
+              }}
+            />
+            <ReviewerPill
+              value={reviewer}
+              agents={agents}
+              onChange={setReviewer}
+            />
+            <ReviewTaskPill
+              tasks={tasks}
+              projectId={projectId}
+              value={taskId}
+              onChange={(id) => {
+                setTaskId(id);
+                const tk = tasks.find((x) => x.id === id);
+                if (tk && title.trim() === "") setTitle(tk.title);
+              }}
+            />
           </div>
-        ) : branchState.status === "error" ? (
-          <Alert data-testid="new-review-branches-error">
-            <CloudOff aria-hidden="true" />
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-col gap-0.5">
-                <span data-selectable-text="true">{branchErrorMessage}</span>
-                {branchState.reason && branchState.detail ? (
-                  <span
-                    data-selectable-text="true"
-                    className="text-2xs text-muted-foreground"
+
+          {branchState.status === "loading" ? (
+            <div
+              data-testid="new-review-branches-loading"
+              className="flex items-center gap-2 rounded-lg bg-field-fill px-3 py-2.5 text-xs text-muted-foreground"
+            >
+              <Spinner className="size-3.5" aria-hidden="true" />
+              <span>{t("review.newDialog.loadingBranches")}</span>
+            </div>
+          ) : branchState.status === "error" ? (
+            <Alert data-testid="new-review-branches-error">
+              <CloudOff aria-hidden="true" />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-col gap-0.5">
+                  <span data-selectable-text="true">{branchErrorMessage}</span>
+                  {branchState.reason && branchState.detail ? (
+                    <span
+                      data-selectable-text="true"
+                      className="text-2xs text-muted-foreground"
+                    >
+                      {branchState.detail}
+                    </span>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="new-review-branches-retry"
+                  className="h-7 shrink-0 cursor-pointer text-2xs"
+                  onClick={() => setBranchRetryNonce((n) => n + 1)}
+                >
+                  {t("review.retry")}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <div
+              className={cn(
+                "grid gap-3",
+                wantCode ? "grid-cols-2" : "grid-cols-1",
+              )}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-foreground">
+                  {t("review.newDialog.source")}
+                </p>
+                <Select
+                  value={source || NO_CODE}
+                  onValueChange={(v) => setSource(v)}
+                >
+                  <SelectTrigger
+                    data-testid="new-review-source"
+                    aria-label={t("review.newDialog.source")}
+                    className="mt-1 cursor-pointer font-mono text-xs"
                   >
-                    {branchState.detail}
-                  </span>
-                ) : null}
+                    <SelectValue
+                      placeholder={t("review.newDialog.pickBranch")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem
+                      value={NO_CODE}
+                      data-testid="new-review-source-none"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t("review.newDialog.noCode")}
+                    </SelectItem>
+                    {branches
+                      .filter((b) => b !== base)
+                      .map((b) => (
+                        <SelectItem
+                          key={b}
+                          value={b}
+                          className="font-mono text-xs"
+                        >
+                          {b}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
               </div>
+              {wantCode ? (
+                <BranchField
+                  label={t("review.newDialog.base")}
+                  value={base}
+                  branches={branches.filter((b) => b !== source)}
+                  onChange={setBase}
+                  testId="new-review-base"
+                />
+              ) : null}
+            </div>
+          )}
+
+          <div>
+            <p className="text-xs font-medium text-foreground">
+              {t("review.newDialog.titleField")}
+            </p>
+            <Input
+              data-testid="new-review-title"
+              aria-label={t("review.newDialog.titleField")}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t("review.newDialog.titlePlaceholder")}
+              className="mt-1"
+            />
+          </div>
+
+          <div>
+            <p className="text-xs font-medium text-foreground">
+              {t("review.newDialog.description")}
+            </p>
+            <div
+              className={cn(
+                "relative mt-1 rounded-md",
+                descDragging && "ring-2 ring-primary/40",
+              )}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!descDragging) setDescDragging(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDescDragging(false);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDescDragging(false);
+                const files = Array.from(e.dataTransfer?.files ?? []);
+                if (files.length > 0) addDeliverableFiles(files);
+              }}
+            >
+              <Textarea
+                data-testid="new-review-description"
+                aria-label={t("review.newDialog.description")}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={t("review.newDialog.descriptionPlaceholder")}
+                onPaste={(e) => {
+                  const dt = e.clipboardData;
+                  if (!dt) return;
+                  const files: File[] = [];
+                  if (dt.files && dt.files.length > 0) {
+                    for (const f of Array.from(dt.files)) files.push(f);
+                  } else if (dt.items) {
+                    for (const item of Array.from(dt.items)) {
+                      if (item.kind === "file") {
+                        const f = item.getAsFile();
+                        if (f) files.push(f);
+                      }
+                    }
+                  }
+                  if (files.length > 0) {
+                    e.preventDefault();
+                    addDeliverableFiles(files);
+                  }
+                }}
+                rows={3}
+                className="min-h-[76px] resize-none text-xs leading-relaxed md:text-xs"
+              />
+              {descDragging ? (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-primary/8 text-xs font-medium text-primary-text">
+                  {t("review.deliverable.dropHint")}
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-foreground">
+                {t("review.newDialog.attachments")}
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                data-testid="new-review-deliverable-input"
+                className="hidden"
+                onChange={(e) => {
+                  const list = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (list.length > 0) addDeliverableFiles(list);
+                }}
+              />
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                data-testid="new-review-branches-retry"
-                className="h-7 shrink-0 cursor-pointer text-2xs"
-                onClick={() => setBranchRetryNonce((n) => n + 1)}
+                size="xs"
+                data-testid="new-review-add-deliverable"
+                onClick={() => fileInputRef.current?.click()}
+                className="cursor-pointer gap-1"
               >
-                {t("review.retry")}
+                <Paperclip className="size-3" aria-hidden="true" />
+                {t("review.newDialog.addAttachment")}
               </Button>
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <BranchField
-              label={t("review.newDialog.source")}
-              value={source}
-              branches={branches.filter((b) => b !== base)}
-              onChange={setSource}
-              testId="new-review-source"
-            />
-            <BranchField
-              label={t("review.newDialog.base")}
-              value={base}
-              branches={branches.filter((b) => b !== source)}
-              onChange={setBase}
-              testId="new-review-base"
-            />
+            </div>
+            {deliverables.length > 0 ? (
+              <AttachmentList
+                compact
+                attachments={deliverables}
+                onRemove={(id) => {
+                  failedFilesRef.current.delete(id);
+                  setDeliverables((prev) => prev.filter((a) => a.id !== id));
+                }}
+                onRetry={retryDeliverable}
+                className="mt-2"
+              />
+            ) : null}
+            {deliverableError ? (
+              <p
+                data-testid="new-review-deliverable-error"
+                role="alert"
+                className="mt-1.5 text-2xs text-destructive-text"
+              >
+                {deliverableError}
+              </p>
+            ) : null}
           </div>
-        )}
-        <div>
-          <p className="text-xs font-medium text-foreground">
-            {t("review.newDialog.titleField")}
-          </p>
-          <Input
-            data-testid="new-review-title"
-            aria-label={t("review.newDialog.titleField")}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={t("review.newDialog.titlePlaceholder")}
-            className="mt-1"
-          />
-        </div>
-        <div>
-          <p className="text-xs font-medium text-foreground">
-            {t("review.newDialog.description")}
-          </p>
-          <Textarea
-            data-testid="new-review-description"
-            aria-label={t("review.newDialog.description")}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={4}
-            className="mt-1 resize-none"
-          />
-        </div>
-      </DialogShellBody>
-      <DialogShellFooter left={host ? <HostChip host={host} /> : null}>
-        <DialogShellSubmit
-          data-testid="new-review-create"
-          busy={busy}
-          disabled={!canCreate}
-          onClick={handleCreate}
+        </DialogShellBody>
+        <DialogShellFooter
+          left={
+            <div className="flex min-w-0 items-center gap-2">
+              {hasCode && host ? <HostChip host={host} /> : null}
+              {missingHint ? (
+                <span
+                  data-testid="new-review-missing-hint"
+                  className="truncate text-2xs text-muted-foreground"
+                >
+                  {missingHint}
+                </span>
+              ) : null}
+            </div>
+          }
         >
-          {t("review.newDialog.create")}
-        </DialogShellSubmit>
-      </DialogShellFooter>
-    </DialogShell>
+          <DialogShellSubmit
+            data-testid="new-review-create"
+            busy={busy}
+            disabled={!canCreate}
+            onClick={handleCreate}
+          >
+            {t("review.newDialog.create")}
+          </DialogShellSubmit>
+        </DialogShellFooter>
+      </DialogShell>
+    </AttachmentPortsContext.Provider>
   );
 }
 
@@ -467,12 +827,9 @@ function ReviewerPill({
         <button
           type="button"
           data-testid="new-review-reviewer"
-          className={cn(TASK_PILL_CLASS)}
+          className={cn(TASK_PILL_CLASS, "max-w-[12rem]")}
         >
-          <span className="text-muted-foreground">
-            {t("review.newDialog.reviewer")}
-          </span>
-          <PersonAvatar person={value} />
+          <PersonAvatar person={value} className="size-3.5 text-[9px]" />
           <span className="truncate">
             {value.kind === "me"
               ? t("review.newDialog.reviewerMe")
@@ -484,20 +841,23 @@ function ReviewerPill({
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuItem onSelect={() => onChange({ kind: "me" })}>
-          <PersonAvatar person={{ kind: "me" }} />
-          {t("review.newDialog.reviewerMe")}
+      <DropdownMenuContent align="start" className="min-w-[160px]">
+        <DropdownMenuItem
+          onClick={() => onChange({ kind: "me" })}
+          className="cursor-pointer gap-2 text-xs"
+        >
+          <PersonAvatar person={{ kind: "me" }} className="size-4 text-3xs" />
+          <span>{t("review.newDialog.reviewerMe")}</span>
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {agents.length > 0 ? <DropdownMenuSeparator /> : null}
         {agents.map((a) => (
           <DropdownMenuItem
             key={a.id}
-            data-testid={`new-review-reviewer-${a.id}`}
-            onSelect={() => onChange(a)}
+            onClick={() => onChange(a)}
+            className="cursor-pointer gap-2 text-xs"
           >
-            <PersonAvatar person={a} />
-            {a.name}
+            <PersonAvatar person={a} className="size-4 text-3xs" />
+            <span className="truncate">{a.name}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

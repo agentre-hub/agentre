@@ -203,22 +203,22 @@ export const FileTree = React.memo(function FileTree({
               >
                 {f.path.split("/").pop()}
               </span>
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-                {n > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 font-mono text-3xs text-primary-text">
-                    <MessageSquare className="size-3" aria-hidden="true" />
-                    {n}
-                  </span>
-                ) : null}
-                {seen ? (
-                  <Check
-                    className="size-3.5 text-status-running-text"
-                    aria-label={t("review.diff.viewed")}
-                  />
-                ) : (
-                  <span className="size-3.5" aria-hidden="true" />
-                )}
-              </span>
+              {n > 0 || seen ? (
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                  {n > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 font-mono text-3xs text-primary-text">
+                      <MessageSquare className="size-3" aria-hidden="true" />
+                      {n}
+                    </span>
+                  ) : null}
+                  {seen ? (
+                    <Check
+                      className="size-3.5 text-status-running-text"
+                      aria-label={t("review.diff.viewed")}
+                    />
+                  ) : null}
+                </span>
+              ) : null}
             </button>
           </div>
         );

@@ -223,7 +223,7 @@ export function DeliverableImageCard({
   threads,
   ui,
   live,
-  seen,
+  seen = false,
   readOnly,
   compact,
   bare,
@@ -242,11 +242,11 @@ export function DeliverableImageCard({
   threads: ReviewThread[];
   ui: ThreadUi;
   live?: LiveSessionsMap;
-  seen: boolean;
+  seen?: boolean;
   readOnly: boolean;
   compact?: boolean;
   bare?: boolean;
-  onToggleViewed: () => void;
+  onToggleViewed?: () => void;
   onRetry: () => void;
   onAddPinThread: (
     pin: { x: number; y: number; pin: number },

@@ -290,4 +290,115 @@ describe("NewReviewDialog", () => {
       description: "agent offline",
     });
   });
+
+  it("Given a project whose host is unavailable When user chooses no-code and enters note Then can still create review without code", async () => {
+    const createMock = vi.fn().mockResolvedValue("rev-nocode");
+    const ports = createMockPorts({
+      branches: vi.fn().mockResolvedValue({
+        ok: false,
+        reason: "offline",
+        host: { kind: "agentred", deviceName: "dev-box", online: false },
+      }),
+      create: createMock,
+    });
+    const onCreated = vi.fn();
+
+    renderWithI18n(
+      <NewReviewDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        ports={ports}
+        onCreated={onCreated}
+      />,
+    );
+
+    // 宿主不可用时显示原因
+    await screen.findByTestId("new-review-branches-error");
+    // 没填标题与内容时按钮不可点，且底部给出提示
+    expect(screen.getByTestId("new-review-create")).toBeDisabled();
+    expect(screen.getByTestId("new-review-missing-hint")).toBeInTheDocument();
+
+    // 填写标题与交付说明后，不带代码即可发起
+    fireEvent.change(screen.getByTestId("new-review-title"), {
+      target: { value: "调研报告" },
+    });
+    fireEvent.change(screen.getByTestId("new-review-description"), {
+      target: { value: "这是无代码交付说明" },
+    });
+
+    const createBtn = screen.getByTestId("new-review-create");
+    expect(createBtn).not.toBeDisabled();
+    fireEvent.click(createBtn);
+
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: "proj-sync-1",
+          code: undefined,
+          title: "调研报告",
+          description: "这是无代码交付说明",
+        }),
+      );
+    });
+    expect(onCreated).toHaveBeenCalledWith("rev-nocode");
+  });
+
+  it("Given defaultNoCode and deliverable file upload When user uploads attachment and submits Then passes deliverables without code", async () => {
+    const uploadMock = vi.fn().mockResolvedValue({
+      id: "att-up-1",
+      sha256: "abc123",
+      name: "report.md",
+      mime: "text/markdown",
+      size: 42,
+    });
+    const createMock = vi.fn().mockResolvedValue("rev-att");
+    const ports = createMockPorts({
+      uploadAttachment: uploadMock,
+      create: createMock,
+    });
+
+    renderWithI18n(
+      <NewReviewDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        ports={ports}
+        defaultNoCode={true}
+        defaultTaskId="task-sync-1"
+        originSessionId="sess-origin"
+        onCreated={vi.fn()}
+      />,
+    );
+
+    // defaultNoCode 时不显示基线选择器
+    await screen.findByTestId("new-review-title");
+    expect(screen.queryByTestId("new-review-base")).toBeNull();
+    // defaultTaskId 自动带入任务标题
+    await waitFor(() => {
+      expect(screen.getByTestId("new-review-title")).toHaveValue(
+        "Implement review UI",
+      );
+    });
+
+    // 上传附件
+    const file = new File(["hello"], "report.md", { type: "text/markdown" });
+    const input = screen.getByTestId("new-review-deliverable-input");
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(uploadMock).toHaveBeenCalledTimes(1);
+    });
+    await screen.findByText("report.md");
+
+    fireEvent.click(screen.getByTestId("new-review-create"));
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: undefined,
+          originSessionId: "sess-origin",
+          taskId: "task-sync-1",
+          deliverables: [expect.objectContaining({ name: "report.md" })],
+        }),
+      );
+    });
+  });
 });
