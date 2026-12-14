@@ -516,6 +516,27 @@ func TestHandlers_SetSecrets_ValidationAndNoSecretLeak(t *testing.T) {
 		assert.NotContains(t, string(raw), "oauth-tok-val")
 	})
 
+	t.Run("退出插件登录：允许删除内部登录凭据，但不允许写入它", func(t *testing.T) {
+		t.Parallel()
+		h, _, secrets, _, _, _, _, _, _, _ := newTestHandlers()
+		require.NoError(t, secrets.Set("plug-1", pluginhost.OAuthSecretKey, "token-json"))
+
+		_, err := h.PluginSetSecrets(context.Background(), &agentrewire.PluginSetSecretsRequest{
+			Subject: &agentrewire.SecretSubject{Kind: "plugin", Id: "plug-1"},
+			Remove:  []string{pluginhost.OAuthSecretKey},
+		})
+		require.NoError(t, err)
+		_, ok, err := secrets.Get("plug-1", pluginhost.OAuthSecretKey)
+		require.NoError(t, err)
+		assert.False(t, ok)
+
+		_, err = h.PluginSetSecrets(context.Background(), &agentrewire.PluginSetSecretsRequest{
+			Subject: &agentrewire.SecretSubject{Kind: "plugin", Id: "plug-1"},
+			Values:  map[string]string{pluginhost.OAuthSecretKey: "forged"},
+		})
+		assert.Error(t, err)
+	})
+
 	t.Run("rejects undeclared or non-secret key for plugin without mutating store", func(t *testing.T) {
 		t.Parallel()
 		h, _, secrets, _, _, _, _, _, _, _ := newTestHandlers()

@@ -140,7 +140,11 @@ func (h *Handlers) PluginSetSecrets(ctx context.Context, req *agentrewire.Plugin
 			return nil, err
 		}
 		declared := declaredPluginSecretKeys(def.Manifest.Config)
-		if err := ensureDeclaredSecretKeys(declared, req.Values, req.Remove); err != nil {
+		// 登录凭据不是清单里声明的密钥：退出登录可以删它，但谁都不能从这里写它。
+		declaredRemove := slices.DeleteFunc(slices.Clone(req.Remove), func(k string) bool {
+			return k == pluginhost.OAuthSecretKey
+		})
+		if err := ensureDeclaredSecretKeys(declared, req.Values, declaredRemove); err != nil {
 			return nil, ToRPCError(err)
 		}
 		for k, v := range req.Values {
