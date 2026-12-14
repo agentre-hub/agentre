@@ -62,7 +62,7 @@ func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchCon
 
 	reqEv := msgs.ByName("ToolApprovalRequested")
 	require.NotNil(t, reqEv)
-	for _, f := range []protoreflect.Name{"plugin_sync_id", "plugin_name", "plugin_icon"} {
+	for _, f := range []protoreflect.Name{"plugin_sync_id", "plugin_name", "plugin_icon", "offers"} {
 		assert.NotNilf(t, reqEv.Fields().ByName(f), "ToolApprovalRequested 缺少 %s", f)
 	}
 
@@ -85,10 +85,25 @@ func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchCon
 	require.NotNil(t, runOrigin.Message())
 	assert.Equal(t, protoreflect.Name("TurnOrigin"), runOrigin.Message().Name())
 
-	// UserMessage 也承载 origin，使应用/插件发起的消息能随转录帧保留来源。
+	// UserMessage 也承载 origin 与 card_answer，使应用/插件发起的消息与对话卡片回话能随转录帧保留。
 	userMsg := msgs.ByName("UserMessage")
 	require.NotNil(t, userMsg)
 	assert.NotNil(t, userMsg.Fields().ByName("origin"))
+	assert.NotNil(t, userMsg.Fields().ByName("card_answer"))
+
+	// CardAnswer 消息及挂接点：RuntimeRunRequest / RuntimeSteerRequest / UserMessage / ConsumedSteer。
+	cardAnswer := msgs.ByName("CardAnswer")
+	require.NotNil(t, cardAnswer)
+	for _, f := range []protoreflect.Name{"digest", "index", "action", "button_text", "values_json"} {
+		assert.NotNilf(t, cardAnswer.Fields().ByName(f), "CardAnswer 缺少 %s", f)
+	}
+	assert.NotNil(t, runReq.Fields().ByName("card_answer"))
+	steerReq := msgs.ByName("RuntimeSteerRequest")
+	require.NotNil(t, steerReq)
+	assert.NotNil(t, steerReq.Fields().ByName("card_answer"))
+	consumedSteer := msgs.ByName("ConsumedSteer")
+	require.NotNil(t, consumedSteer)
+	assert.NotNil(t, consumedSteer.Fields().ByName("card_answer"))
 
 	// 新转录事件：plugin_page 与 plugin_notice，均标注 event_kind 选项。
 	rtEv := msgs.ByName("RuntimeEventNotification")

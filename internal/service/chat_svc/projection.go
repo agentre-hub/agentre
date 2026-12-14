@@ -139,6 +139,18 @@ func ProjectBlocks(bs []blocks.ContentBlock) []ChatBlock {
 			if tb != nil {
 				out = append(out, toolApprovalBlockToChatBlock(*tb))
 			}
+		case chatblocks.PluginPageBlock:
+			out = append(out, pluginPageBlockToChatBlock(tb))
+		case *chatblocks.PluginPageBlock:
+			if tb != nil {
+				out = append(out, pluginPageBlockToChatBlock(*tb))
+			}
+		case chatblocks.PluginNoticeBlock:
+			out = append(out, pluginNoticeBlockToChatBlock(tb))
+		case *chatblocks.PluginNoticeBlock:
+			if tb != nil {
+				out = append(out, pluginNoticeBlockToChatBlock(*tb))
+			}
 		case PlanBlock:
 			out = append(out, planBlockToChatBlock(tb))
 		case *PlanBlock:

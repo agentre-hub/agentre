@@ -23,6 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
@@ -214,7 +215,7 @@ type CtlConversationGateway interface {
 	// 或组织操作时出的卡),先出的在前。
 	PendingCtlApprovals(ctx context.Context, sessionID int64) []CtlPendingApproval
 	// AnswerToolApproval 批准或拒绝这条会话上挂着的一张审批卡(与桌面端审批卡同一个入口)。
-	AnswerToolApproval(ctx context.Context, sessionID int64, requestID string, allow bool) error
+	AnswerToolApproval(ctx context.Context, sessionID int64, requestID string, decision agenttool.Decision) error
 	// TailCtlConversation 订阅这条会话的通知;resume 时从 from 之后续接,否则从当前开始。
 	TailCtlConversation(ctx context.Context, sessionID int64, from int64, resume bool) (*CtlTail, error)
 	// ListCtlConversations 按最近活动顺序列出本机桌面的会话(agent / 项目收窄下推给仓储,

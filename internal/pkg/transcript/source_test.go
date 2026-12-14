@@ -1,11 +1,13 @@
 package transcript_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -74,4 +76,38 @@ func TestStampUserMessageSource_GivenUndecodableBlocks_ThenErrors(t *testing.T) 
 
 	_, err := transcript.StampUserMessageSource(`not json`, "sha256:peer", "test-mac")
 	require.Error(t, err)
+}
+
+func TestStampUserMessageCardAnswer(t *testing.T) {
+	t.Parallel()
+
+	const plain = `[{"type":"text","data":{"text":"存储换算：每月读取 8 TB"}}]`
+
+	unchanged, err := transcript.StampUserMessageCardAnswer(plain, nil)
+	require.NoError(t, err)
+	assert.Equal(t, plain, unchanged)
+	assert.Nil(t, transcript.UserMessageCardAnswer(unchanged))
+
+	ans := &agentruntime.CardAnswer{
+		Digest:     "sha256:abc",
+		Index:      1,
+		Action:     "submit",
+		ButtonText: "确认发送",
+		ValuesJSON: json.RawMessage(`{"readTb":8}`),
+	}
+	stamped, err := transcript.StampUserMessageCardAnswer(plain, ans)
+	require.NoError(t, err)
+	stamped, err = transcript.StampUserMessageSource(stamped, "sha256:peer", "Web")
+	require.NoError(t, err)
+
+	assert.Contains(t, stamped, `"card_answer"`)
+	assert.Contains(t, stamped, `"button_text":"确认发送"`)
+	assert.Contains(t, stamped, `"values_json":{"readTb":8}`)
+	got := transcript.UserMessageCardAnswer(stamped)
+	require.NotNil(t, got)
+	assert.Equal(t, ans.Digest, got.Digest)
+	assert.Equal(t, ans.Index, got.Index)
+	assert.Equal(t, ans.Action, got.Action)
+	assert.Equal(t, ans.ButtonText, got.ButtonText)
+	assert.JSONEq(t, string(ans.ValuesJSON), string(got.ValuesJSON))
 }

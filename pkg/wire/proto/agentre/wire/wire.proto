@@ -843,7 +843,14 @@ message RuntimeCapabilitiesResponse {
   PermissionModeMeta permission_mode = 2;
 }
 
-message RuntimeSteerRequest { string conversation_id = 1; string peer_fingerprint = 2; string queued_id = 3; string text = 4; }
+message RuntimeSteerRequest {
+  string conversation_id = 1;
+  string peer_fingerprint = 2;
+  string queued_id = 3;
+  string text = 4;
+  // 由对话卡片按钮触发插话时携带结构化答案，随插话落转录。
+  CardAnswer card_answer = 5;
+}
 // RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
 // cancellable 说的是这条链路上撤不撤得掉。
@@ -1075,6 +1082,18 @@ message RuntimeRunRequest {
   // 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
   // 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
   TurnOrigin origin = 35;
+  // 由对话卡片按钮发起本轮时携带结构化答案，随用户消息落转录。
+  CardAnswer card_answer = 36;
+}
+
+// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
+// 卡片是否定格由之后的用户消息里存在相同 digest + index 的 card_answer 推出，不另存状态。
+message CardAnswer {
+  string digest = 1;
+  int32 index = 2;
+  string action = 3;
+  string button_text = 4;
+  bytes values_json = 5;
 }
 
 // TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
@@ -1477,6 +1496,8 @@ message UserMessage {
   string source_device_name = 3;
   // 由应用或插件回调发起时携带来源标记，供转录渲染「来自 …」。
   TurnOrigin origin = 4;
+  // 由对话卡片按钮回话时携带结构化答案，供转录判定对应卡片已定格。
+  CardAnswer card_answer = 5;
 }
 
 message Usage {
@@ -1566,6 +1587,7 @@ message ConsumedSteer {
   string text = 2;
   string source_peer = 3;
   string source_name = 4;
+  CardAnswer card_answer = 5;
 }
 message SteerConsumed { repeated ConsumedSteer steers = 1; }
 message AskOption { string label = 1; string description = 2; string preview = 3; }
@@ -1612,6 +1634,8 @@ message ToolApprovalRequested {
   string plugin_sync_id = 5;
   string plugin_name = 6;
   string plugin_icon = 7;
+  // 本张审批卡开放的回答集合（如 ["once","session","always","deny"]）；空表示仅支持 once / deny。
+  repeated string offers = 8;
 }
 message ToolApprovalResolved {
   string request_id = 1;

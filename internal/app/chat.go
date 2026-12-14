@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/cago-frame/cago/pkg/i18n"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
@@ -243,7 +244,14 @@ func (a *App) AnswerToolApproval(req *chat_svc.AnswerToolApprovalRequest) (*chat
 	if req == nil {
 		return nil, i18n.NewError(a.ctx, code.InvalidParameter)
 	}
-	if err := chat_svc.Chat().AnswerToolApproval(a.ctx, req.SessionID, req.RequestID, req.Allow); err != nil {
+	kind, err := agenttool.ParseDecision(req.Decision, req.Allow)
+	if err != nil {
+		return nil, i18n.NewError(a.ctx, code.InvalidParameter)
+	}
+	if err := chat_svc.Chat().AnswerToolApproval(a.ctx, req.SessionID, req.RequestID, agenttool.Decision{
+		Kind:       kind,
+		AnsweredBy: req.AnsweredBy,
+	}); err != nil {
 		return nil, err
 	}
 	return &chat_svc.AnswerToolApprovalResponse{}, nil

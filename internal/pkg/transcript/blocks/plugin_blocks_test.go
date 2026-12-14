@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
@@ -60,5 +61,40 @@ func TestPluginNoticeBlock_TypeAudienceAndRoundTrip(t *testing.T) {
 		got, ok := decoded.(PluginNoticeBlock)
 		So(ok, ShouldBeTrue)
 		So(got, ShouldResemble, *orig)
+	})
+}
+
+func TestPluginPageBlock_ValidateSizeAndPlainText(t *testing.T) {
+	Convey("PluginPageBlock HTML 上限 1 MiB 校验与纯文本导出", t, func() {
+		exact := PluginPageBlock{
+			PluginSyncID: "plg-db",
+			PluginName:   "数据库",
+			Tool:         "query",
+			HTML:         strings.Repeat("a", MaxPluginPageHTMLBytes),
+			ResultJSON:   json.RawMessage(`{"rows":2}`),
+		}
+		So(exact.Validate(), ShouldBeNil)
+
+		over := exact
+		over.HTML = strings.Repeat("a", MaxPluginPageHTMLBytes+1)
+		So(over.Validate(), ShouldEqual, ErrPluginPageTooLarge)
+
+		pt := exact.PlainText()
+		So(pt, ShouldContainSubstring, "数据库")
+		So(pt, ShouldContainSubstring, "query")
+		So(pt, ShouldContainSubstring, `{"rows":2}`)
+		So(pt, ShouldNotContainSubstring, strings.Repeat("a", 32))
+	})
+}
+
+func TestPluginNoticeBlock_PlainText(t *testing.T) {
+	Convey("PluginNoticeBlock 纯文本导出", t, func() {
+		n := PluginNoticeBlock{PluginSyncID: "plg-gh", PluginName: "GitHub", State: "needs_config", Reason: "缺少令牌"}
+		So(n.PlainText(), ShouldContainSubstring, "GitHub")
+		So(n.PlainText(), ShouldContainSubstring, "缺少令牌")
+
+		noReason := PluginNoticeBlock{PluginSyncID: "plg-gh", PluginName: "GitHub", State: "failed"}
+		So(noReason.PlainText(), ShouldContainSubstring, "GitHub")
+		So(noReason.PlainText(), ShouldContainSubstring, "failed")
 	})
 }

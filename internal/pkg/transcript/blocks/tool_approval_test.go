@@ -27,6 +27,7 @@ func TestToolApprovalBlock_FactoryRoundTrip(t *testing.T) {
 			PluginSyncID: "plg-gh",
 			PluginName:   "GitHub",
 			PluginIcon:   "icon.svg",
+			Offers:       []string{"once", "session", "always", "deny"},
 			Decision:     "session",
 			AnsweredBy:   "Telegram · Alice",
 		}
@@ -46,7 +47,24 @@ func TestToolApprovalBlock_FactoryRoundTrip(t *testing.T) {
 		So(got.PluginSyncID, ShouldEqual, "plg-gh")
 		So(got.PluginName, ShouldEqual, "GitHub")
 		So(got.PluginIcon, ShouldEqual, "icon.svg")
+		So(got.Offers, ShouldResemble, []string{"once", "session", "always", "deny"})
 		So(got.Decision, ShouldEqual, "session")
 		So(got.AnsweredBy, ShouldEqual, "Telegram · Alice")
+	})
+
+	Convey("旧版落库 JSON（无插件与四选字段）原样读回不报错", t, func() {
+		sb := cagoblocks.StoredBlock{
+			Type: "tool_approval",
+			Data: []byte(`{"tool_key":"org","request_id":"old-1","tool_name":"org_create_department","tool_input":{"name":"研发"},"status":"approved","result":"ok"}`),
+		}
+		decoded, err := cagoblocks.Decode(sb)
+		So(err, ShouldBeNil)
+		got, ok := decoded.(ToolApprovalBlock)
+		So(ok, ShouldBeTrue)
+		So(got.ToolKey, ShouldEqual, "org")
+		So(got.RequestID, ShouldEqual, "old-1")
+		So(got.Offers, ShouldBeNil)
+		So(got.Decision, ShouldEqual, "")
+		So(got.AnsweredBy, ShouldEqual, "")
 	})
 }

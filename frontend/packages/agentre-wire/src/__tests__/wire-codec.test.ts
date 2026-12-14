@@ -528,6 +528,7 @@ describe("protobuf rpc envelope", () => {
       pluginSyncId: "plg-gh",
       pluginName: "GitHub",
       pluginIcon: "gh.svg",
+      offers: ["once", "session", "always", "deny"],
     },
     {
       case: "toolApprovalResolved",

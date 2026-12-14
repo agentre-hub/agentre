@@ -77,6 +77,8 @@ type turnRun struct {
 	mu sync.Mutex
 	// approvals 本轮登记的审批卡;transcriptClosed 之后不再登记、不再改写。都由 mu 守。
 	approvals []*turnApproval
+	// approvalDone 在 closeApprovals 收口时关闭（由 mu 守，惰性创建），唤醒仍在等审批的插件调用。
+	approvalDone chan struct{}
 	// transcriptClosed 这一轮已收口(closeApprovals):此后转录归 finalize,事件循环之外的
 	// 写入方(审批卡、agrctl send 绑定的卡)都不再碰这一轮的累加器。由 mu 守。
 	transcriptClosed bool
@@ -296,7 +298,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 			return
 		}
 		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName,
+			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, CardAnswer: um.CardAnswer,
 		})
 		// 工具在途时先不分段,理由与 SteerConsumed 那一处同源(见 applyLive)。
 		if !t.acc.HasOpenToolUse() {

@@ -28,6 +28,7 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 	if value.Origin != nil {
 		out.Origin = &agentrewire.TurnOrigin{Kind: value.Origin.Kind, Name: value.Origin.Name, Person: value.Origin.Person}
 	}
+	out.CardAnswer = CardAnswerToProto(value.CardAnswer)
 	out.UserBlocks = blocksToProto(value.UserBlocks)
 	for _, message := range value.History {
 		out.History = append(out.History, &agentrewire.HistoryMessage{Role: message.Role, Blocks: blocksToProto(message.Blocks)})
@@ -101,6 +102,7 @@ func RunRequestFromProto(value *agentrewire.RuntimeRunRequest) (wire.RunParams, 
 	if o := value.GetOrigin(); o != nil {
 		out.Origin = &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
 	}
+	out.CardAnswer = CardAnswerFromProto(value.GetCardAnswer())
 	for _, message := range value.GetHistory() {
 		out.History = append(out.History, wire.HistoryMessageWire{Role: message.GetRole(), Blocks: blocksFromProto(message.GetBlocks())})
 	}
@@ -228,6 +230,38 @@ func HistoryMessagesFromProto(values []*agentrewire.HistoryMessage) []wire.Histo
 		out = append(out, wire.HistoryMessageWire{Role: message.GetRole(), Blocks: blocksFromProto(message.GetBlocks())})
 	}
 	return out
+}
+
+// CardAnswerToProto 把对话卡片回话答案翻上线。
+func CardAnswerToProto(value *agentruntime.CardAnswer) *agentrewire.CardAnswer {
+	if value == nil {
+		return nil
+	}
+	return &agentrewire.CardAnswer{
+		Digest:     value.Digest,
+		Index:      int32(value.Index),
+		Action:     value.Action,
+		ButtonText: value.ButtonText,
+		ValuesJson: append([]byte(nil), value.ValuesJSON...),
+	}
+}
+
+// CardAnswerFromProto 把线上的对话卡片回话答案翻回领域值。
+func CardAnswerFromProto(value *agentrewire.CardAnswer) *agentruntime.CardAnswer {
+	if value == nil {
+		return nil
+	}
+	var values json.RawMessage
+	if len(value.GetValuesJson()) > 0 {
+		values = append(json.RawMessage(nil), value.GetValuesJson()...)
+	}
+	return &agentruntime.CardAnswer{
+		Digest:     value.GetDigest(),
+		Index:      int(value.GetIndex()),
+		Action:     value.GetAction(),
+		ButtonText: value.GetButtonText(),
+		ValuesJSON: values,
+	}
 }
 
 // MCPServersFromProto 把线上 MCP server 声明翻回领域值。

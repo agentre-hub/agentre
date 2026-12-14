@@ -16,6 +16,7 @@ type ToolApprovalBlock struct {
 	PluginSyncID string         `json:"plugin_sync_id,omitempty"`
 	PluginName   string         `json:"plugin_name,omitempty"`
 	PluginIcon   string         `json:"plugin_icon,omitempty"`
+	Offers       []string       `json:"offers,omitempty"`
 	Decision     string         `json:"decision,omitempty"`
 	AnsweredBy   string         `json:"answered_by,omitempty"`
 }

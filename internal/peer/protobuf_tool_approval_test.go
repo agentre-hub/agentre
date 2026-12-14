@@ -9,6 +9,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -28,18 +29,18 @@ import (
 // nil panic —— 这一答若绕去别的方法,用例会当场炸出来。
 type approvalChat struct {
 	chat_svc.ChatSvc
-	waiters  map[string]chan bool
+	waiters  map[string]chan agenttool.Decision
 	answered []int64
 }
 
-func (c *approvalChat) AnswerToolApproval(_ context.Context, sessionID int64, requestID string, allow bool) error {
+func (c *approvalChat) AnswerToolApproval(_ context.Context, sessionID int64, requestID string, decision agenttool.Decision) error {
 	waiter, ok := c.waiters[requestID]
 	if !ok {
 		return fmt.Errorf("request %s not found", requestID)
 	}
 	delete(c.waiters, requestID)
 	c.answered = append(c.answered, sessionID)
-	waiter <- allow
+	waiter <- decision
 	return nil
 }
 
@@ -69,8 +70,8 @@ func callToolApprovalAnswer(t *testing.T, authenticated bool, request *agentrewi
 }
 
 func TestDesktopToolApprovalAnswer_GivenAPendingApproval_WhenTheConsoleAnswers_ThenTheLocalWaiterWakes(t *testing.T) {
-	waiter := make(chan bool, 1)
-	chat := &approvalChat{waiters: map[string]chan bool{"ctl-1": waiter}}
+	waiter := make(chan agenttool.Decision, 1)
+	chat := &approvalChat{waiters: map[string]chan agenttool.Decision{"ctl-1": waiter}}
 	registerToolApprovalChat(t, chat)
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
@@ -79,24 +80,41 @@ func TestDesktopToolApprovalAnswer_GivenAPendingApproval_WhenTheConsoleAnswers_T
 
 	require.NoError(t, err)
 	select {
-	case allow := <-waiter:
-		require.True(t, allow, "控制台批准了,挂起的调用却收到拒绝")
+	case dec := <-waiter:
+		require.Equal(t, agenttool.DecisionOnce, dec.Kind, "旧客户端 allow=true 必须映射为 once")
 	default:
 		t.Fatal("控制台答了,本机挂起的那次写工具调用没有被唤醒")
 	}
 	require.Equal(t, []int64{41}, chat.answered, "答到的不是被点名那条对话的本地会话")
 }
 
+func TestDesktopToolApprovalAnswer_GivenFourWayDecision_ThenForwardsDecisionKind(t *testing.T) {
+	waiter := make(chan agenttool.Decision, 1)
+	chat := &approvalChat{waiters: map[string]chan agenttool.Decision{"plg-1": waiter}}
+	registerToolApprovalChat(t, chat)
+
+	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
+		ConversationId: convID(1), RequestId: "plg-1", Decision: "session",
+	})
+	require.NoError(t, err)
+	require.Equal(t, agenttool.DecisionSession, (<-waiter).Kind)
+
+	err = callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
+		ConversationId: convID(1), RequestId: "plg-1", Decision: "invalid",
+	})
+	requirePeerWireError(t, err, protorpc.CodeInvalidParams, `agenttool: unsupported approval decision "invalid"`)
+}
+
 func TestDesktopToolApprovalAnswer_GivenADeny_ThenTheWaiterReceivesFalse(t *testing.T) {
-	waiter := make(chan bool, 1)
-	registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan bool{"org-1": waiter}})
+	waiter := make(chan agenttool.Decision, 1)
+	registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan agenttool.Decision{"org-1": waiter}})
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
 		ConversationId: convID(1), RequestId: "org-1", Allow: false,
 	})
 
 	require.NoError(t, err)
-	require.False(t, <-waiter)
+	require.Equal(t, agenttool.DecisionDeny, (<-waiter).Kind)
 }
 
 // 过期的 requestId 打在**真的**本机审批入口上:没有任何挂起的卡,答它必须是一条说得清
@@ -112,7 +130,7 @@ func TestDesktopToolApprovalAnswer_GivenAStaleRequestID_ThenAnswersNoPendingAppr
 }
 
 func TestDesktopToolApprovalAnswer_GivenAnUnknownConversation_ThenAnswersSessionNotFound(t *testing.T) {
-	chat := &approvalChat{waiters: map[string]chan bool{"ctl-1": make(chan bool, 1)}}
+	chat := &approvalChat{waiters: map[string]chan agenttool.Decision{"ctl-1": make(chan agenttool.Decision, 1)}}
 	registerToolApprovalChat(t, chat)
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
@@ -124,7 +142,7 @@ func TestDesktopToolApprovalAnswer_GivenAnUnknownConversation_ThenAnswersSession
 }
 
 func TestDesktopToolApprovalAnswer_GivenAMalformedConversationID_ThenAnswersInvalidParams(t *testing.T) {
-	registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan bool{}})
+	registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan agenttool.Decision{}})
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
 		ConversationId: "not-a-conversation", RequestId: "ctl-1", Allow: true,
@@ -134,7 +152,7 @@ func TestDesktopToolApprovalAnswer_GivenAMalformedConversationID_ThenAnswersInva
 }
 
 func TestDesktopToolApprovalAnswer_GivenNoAuth_ThenAnswersLowercaseUnauthorized(t *testing.T) {
-	chat := &approvalChat{waiters: map[string]chan bool{"ctl-1": make(chan bool, 1)}}
+	chat := &approvalChat{waiters: map[string]chan agenttool.Decision{"ctl-1": make(chan agenttool.Decision, 1)}}
 	registerToolApprovalChat(t, chat)
 
 	err := callToolApprovalAnswer(t, false, &agentrewire.ToolApprovalAnswerRequest{

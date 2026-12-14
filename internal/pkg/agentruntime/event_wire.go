@@ -186,7 +186,8 @@ func (e ToolApprovalRequested) MarshalJSON() ([]byte, error) {
 		PluginSyncID string          `json:"pluginSyncId,omitempty"`
 		PluginName   string          `json:"pluginName,omitempty"`
 		PluginIcon   string          `json:"pluginIcon,omitempty"`
-	}{EventToolApprovalRequested, e.ToolKey, e.RequestID, e.ToolName, e.ToolInput, e.PluginSyncID, e.PluginName, e.PluginIcon})
+		Offers       []string        `json:"offers,omitempty"`
+	}{EventToolApprovalRequested, e.ToolKey, e.RequestID, e.ToolName, e.ToolInput, e.PluginSyncID, e.PluginName, e.PluginIcon, e.Offers})
 }
 
 func (e ToolApprovalResolved) MarshalJSON() ([]byte, error) {
@@ -413,7 +414,8 @@ func (e UserMessageEvent) MarshalJSON() ([]byte, error) {
 		SourceDevice     string      `json:"sourceDevice,omitempty"`
 		SourceDeviceName string      `json:"sourceDeviceName,omitempty"`
 		Origin           *TurnOrigin `json:"origin,omitempty"`
-	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin})
+		CardAnswer       *CardAnswer `json:"cardAnswer,omitempty"`
+	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin, e.CardAnswer})
 }
 
 func (e UnsupportedRequestNotice) MarshalJSON() ([]byte, error) {
@@ -600,13 +602,14 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			PluginSyncID string          `json:"pluginSyncId"`
 			PluginName   string          `json:"pluginName"`
 			PluginIcon   string          `json:"pluginIcon"`
+			Offers       []string        `json:"offers"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
 		}
 		return ToolApprovalRequested{
 			ToolKey: w.ToolKey, RequestID: w.RequestID, ToolName: w.ToolName, ToolInput: w.ToolInput,
-			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, PluginIcon: w.PluginIcon,
+			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, PluginIcon: w.PluginIcon, Offers: w.Offers,
 		}, nil
 	case EventToolApprovalResolved:
 		var w struct {
@@ -830,6 +833,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			SourceDevice     string      `json:"sourceDevice"`
 			SourceDeviceName string      `json:"sourceDeviceName"`
 			Origin           *TurnOrigin `json:"origin"`
+			CardAnswer       *CardAnswer `json:"cardAnswer"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
@@ -839,6 +843,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			SourceDevice:     devicefp.Initiator(w.SourceDevice),
 			SourceDeviceName: w.SourceDeviceName,
 			Origin:           w.Origin,
+			CardAnswer:       w.CardAnswer,
 		}, nil
 	case EventError:
 		var w struct {

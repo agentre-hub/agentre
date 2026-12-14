@@ -12,6 +12,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/hook_svc"
 	"github.com/agentre-hub/agentre/internal/service/hooktool_svc/mock_hooktool_svc"
@@ -54,22 +55,22 @@ func TestHookApproval_CreateApproved(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
+		apvCh := make(chan agenttool.Decision, 1)
 		var mu sync.Mutex
 		var gotKey, gotName string
 		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+			DoAndReturn(func(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 				mu.Lock()
 				gotKey, gotName = blk.ToolKey, blk.ToolName
 				mu.Unlock()
 				return apvCh, nil
 			})
 		d.hooks.EXPECT().CreateHook(gomock.Any(), gomock.Any()).Return(&hook_svc.HookItem{ID: 5, Name: "巡检"}, nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_create","arguments":{"name":"巡检","interpreter":"bash","command":"echo {}","scheduleExpr":"*/5 * * * *"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		mu.Lock()
@@ -87,14 +88,14 @@ func TestHookApproval_Denied(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", "").Return(nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", "", gomock.Any()).Return(nil)
 		// 不 EXPECT CreateHook → 若被调用即 ctrl.Finish 报错
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_create","arguments":{"name":"x","interpreter":"bash","command":"echo {}","scheduleExpr":"* * * * *"}}}`, token)
-		apvCh <- false
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionDeny}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "拒绝")
@@ -107,14 +108,14 @@ func TestHookApproval_CreateApprovedButExecFails(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		d.hooks.EXPECT().CreateHook(gomock.Any(), gomock.Any()).Return(nil, context.DeadlineExceeded)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_create","arguments":{"name":"x","interpreter":"bash","command":"echo {}","scheduleExpr":"* * * * *"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "执行失败")
@@ -127,8 +128,8 @@ func TestHookApproval_UpdateMergesUnsetFields(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		// loadHook → Load(HookID:3)
 		d.hooks.EXPECT().Load(gomock.Any(), &hook_svc.LoadHooksRequest{HookID: 3}).Return(&hook_svc.LoadHooksResponse{
 			Hooks: []*hook_svc.HookItem{{
@@ -147,11 +148,11 @@ func TestHookApproval_UpdateMergesUnsetFields(t *testing.T) {
 				mu.Unlock()
 				return &hook_svc.HookItem{ID: 3, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_update","arguments":{"id":3,"command":"new"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -173,15 +174,15 @@ func TestHookApproval_RunDryApproved(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		d.hooks.EXPECT().RunHook(gomock.Any(), &hook_svc.RunHookRequest{ID: 3, DryRun: true}).
 			Return(&hook_svc.RunHookResult{ExitCode: 0, Persisted: false, NewCount: 2}, nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_run","arguments":{"id":3}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "newCount")
@@ -192,15 +193,15 @@ func TestHookApproval_RunDryApproved(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		d.hooks.EXPECT().RunHook(gomock.Any(), &hook_svc.RunHookRequest{ID: 3, DryRun: false}).
 			Return(&hook_svc.RunHookResult{ExitCode: 0, Persisted: true, NewCount: 1}, nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_run","arguments":{"id":3,"dryRun":false}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "persisted")
@@ -213,8 +214,8 @@ func TestHookApproval_CreateWithInterpreterPath(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		var mu sync.Mutex
 		var gotReq *hook_svc.CreateHookRequest
 		d.hooks.EXPECT().CreateHook(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -224,11 +225,11 @@ func TestHookApproval_CreateWithInterpreterPath(t *testing.T) {
 				mu.Unlock()
 				return &hook_svc.HookItem{ID: 9, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_create","arguments":{"name":"自定义解释器","interpreter":"python","interpreterPath":"/opt/homebrew/bin/python3","command":"echo {}","scheduleExpr":"*/10 * * * *"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -245,8 +246,8 @@ func TestHookApproval_UpdateInterpreterPath(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		d.hooks.EXPECT().Load(gomock.Any(), &hook_svc.LoadHooksRequest{HookID: 5}).Return(&hook_svc.LoadHooksResponse{
 			Hooks: []*hook_svc.HookItem{{
 				ID: 5, Name: "巡检2", Interpreter: "python", InterpreterPath: "/usr/bin/python3",
@@ -262,12 +263,12 @@ func TestHookApproval_UpdateInterpreterPath(t *testing.T) {
 				mu.Unlock()
 				return &hook_svc.HookItem{ID: 5, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		// 传新的 interpreterPath
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_update","arguments":{"id":5,"interpreterPath":"/opt/homebrew/bin/python3.12"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -282,8 +283,8 @@ func TestHookApproval_UpdateInterpreterPath(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		d.hooks.EXPECT().Load(gomock.Any(), &hook_svc.LoadHooksRequest{HookID: 5}).Return(&hook_svc.LoadHooksResponse{
 			Hooks: []*hook_svc.HookItem{{
 				ID: 5, Name: "巡检2", Interpreter: "python", InterpreterPath: "/usr/bin/python3",
@@ -299,12 +300,12 @@ func TestHookApproval_UpdateInterpreterPath(t *testing.T) {
 				mu.Unlock()
 				return &hook_svc.HookItem{ID: 5, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		// 不传 interpreterPath,只改 command
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_update","arguments":{"id":5,"command":"new echo {}"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -321,14 +322,14 @@ func TestHookApproval_DeleteApproved(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
-		apvCh := make(chan bool, 1)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(apvCh), nil)
+		apvCh := make(chan agenttool.Decision, 1)
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(apvCh), nil)
 		d.hooks.EXPECT().DeleteHook(gomock.Any(), int64(3)).Return(nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_delete","arguments":{"id":3}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "已删除")

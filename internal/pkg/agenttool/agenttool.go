@@ -23,6 +23,9 @@ const KeyHook = "hook"
 // blocks.CtlApprovalInput）。它不是 MCP 工具，不进 registry。
 const KeyCtl = "ctl"
 
+// KeyPlugin 是外部插件工具审批卡的 toolKey（由插件闸门登记）。插件是动态装配的，不进静态 registry。
+const KeyPlugin = "plugin"
+
 var registry = []Definition{
 	{Key: KeyOrg, MCPPath: "/mcp/org/", ToolNames: []string{
 		"org_get",

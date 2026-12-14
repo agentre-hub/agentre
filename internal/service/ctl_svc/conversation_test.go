@@ -212,10 +212,10 @@ func (f *fakeConversations) PendingCtlApprovals(context.Context, int64) []chat_s
 	return f.approvals
 }
 
-func (f *fakeConversations) AnswerToolApproval(_ context.Context, sessionID int64, requestID string, allow bool) error {
+func (f *fakeConversations) AnswerToolApproval(_ context.Context, sessionID int64, requestID string, decision agenttool.Decision) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answeredApproval = &approvalAnswer{sessionID: sessionID, requestID: requestID, allow: allow}
+	f.answeredApproval = &approvalAnswer{sessionID: sessionID, requestID: requestID, allow: decision.Allowed()}
 	return nil
 }
 

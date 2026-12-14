@@ -1449,7 +1449,11 @@ func (h *RuntimeHandlers) finishSession(em *sessionEmitter) {
 // 进转录,预览那条挂在预览尾巴上,要等下一个持久帧才消失)。留下的是持久帧那一条:
 // 它带号、进转录、参与补齐,标记这三样一样都没有。
 func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource {
-	return transcript.UserSource{Device: devicefp.Initiator(request.GetSourceDevice()), Name: request.GetSourceDeviceName()}
+	return transcript.UserSource{
+		Device:     devicefp.Initiator(request.GetSourceDevice()),
+		Name:       request.GetSourceDeviceName(),
+		CardAnswer: protowire.CardAnswerFromProto(request.GetCardAnswer()),
+	}
 }
 
 // fanout 把 backend events channel 抽干推到 runtime.event,channel close 后再发
@@ -1823,7 +1827,14 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 	}
 	for _, st := range steers {
 		if st.SourcePeer != "" || st.SourceName != "" {
-			replay.source = transcript.UserSource{Device: st.SourcePeer, Name: st.SourceName}
+			replay.source.Device = st.SourcePeer
+			replay.source.Name = st.SourceName
+			break
+		}
+	}
+	for _, st := range steers {
+		if st.CardAnswer != nil {
+			replay.source.CardAnswer = st.CardAnswer
 			break
 		}
 	}
@@ -1889,13 +1900,14 @@ func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agent
 	out := make([]agentruntime.ConsumedSteer, len(sc.Steers))
 	copied := false
 	for i, st := range sc.Steers {
-		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "") {
+		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || entry.CardAnswer != nil) {
 			if !copied {
 				copy(out, sc.Steers)
 				copied = true
 			}
 			out[i].SourcePeer = entry.Peer
 			out[i].SourceName = entry.Name
+			out[i].CardAnswer = entry.CardAnswer
 		}
 	}
 	if !copied {
@@ -2295,8 +2307,9 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	// 要在交给 backend **之前**记:它可能在 Steer 返回之前就已经消费。没交出去就清掉。
 	if req.GetQueuedId() != "" {
 		h.deps.SteerSource.Record(req.GetQueuedId(), SteerSourceEntry{
-			Peer: peerFingerprint(ctx),
-			Name: peerName(ctx),
+			Peer:       peerFingerprint(ctx),
+			Name:       peerName(ctx),
+			CardAnswer: protowire.CardAnswerFromProto(req.GetCardAnswer()),
 		})
 	}
 	if err := s.Steer(ctx, rid, req.GetQueuedId(), req.GetText()); err != nil {

@@ -2,6 +2,8 @@
 package chat_svc
 
 import (
+	"encoding/json"
+
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
@@ -113,6 +115,10 @@ const (
 	// AgentStatus —— 会话在重连期间仍然是「运行中」,只是通道断了。走会话级的
 	// ConnStateStreamName 流,不走 per-turn 流(断连时那条流恰好没人收得到)。
 	StreamConnectionState ChatStreamEventKind = "connection_state"
+	// StreamPluginPage 插件工具在运行中追加自带页面块时发出。
+	StreamPluginPage ChatStreamEventKind = "plugin_page"
+	// StreamPluginNotice 会话开始时已授权插件不可用时发出行内提示。
+	StreamPluginNotice ChatStreamEventKind = "plugin_notice"
 )
 
 // ChatStreamEvent 是 EventsEmit 出去的统一 payload。
@@ -157,6 +163,9 @@ type ChatStreamEvent struct {
 	ConnectionState  string `json:"connectionState,omitempty"`
 	CaughtUpCount    int    `json:"caughtUpCount,omitempty"`
 	PendingDecisions int    `json:"pendingDecisions,omitempty"`
+	// StreamPluginPage / StreamPluginNotice 事件填充。
+	PluginPage   *ChatBlockPluginPage   `json:"pluginPage,omitempty"`
+	PluginNotice *ChatBlockPluginNotice `json:"pluginNotice,omitempty"`
 
 	// subagent 内部产生的 tool_use / tool_result 在这里附上外层 Agent.tool_use_id；
 	// 主 agent 自己的工具留空。前端据此把子 block 从主 transcript 移走，挂到父卡。
@@ -365,8 +374,14 @@ type ChatBlock struct {
 	// exec_approval block 专用：OpenClaw Gateway exec 审批生命周期。
 	ExecApproval *ChatBlockExecApproval `json:"execApproval,omitempty"`
 
-	// tool_approval block 专用：agent 内置工具(org / hook 等)写操作审批卡。
+	// tool_approval block 专用：agent 内置工具(org / hook 等)与插件工具的审批卡。
 	ToolApproval *ChatBlockToolApproval `json:"toolApproval,omitempty"`
+
+	// plugin_page block 专用：插件工具返回的隔离页面。
+	PluginPage *ChatBlockPluginPage `json:"pluginPage,omitempty"`
+
+	// plugin_notice block 专用：已授权插件不可用的行内提示。
+	PluginNotice *ChatBlockPluginNotice `json:"pluginNotice,omitempty"`
 
 	// Canonical 是 runtime translator 算出的统一工具识别投影 — wire 形态由
 	// chat_svc/view/CanonicalDTO 提供。前端按 kind 分发到 canonical-tool/<kind>/card.tsx。
@@ -459,15 +474,40 @@ type ChatBlockExecApproval struct {
 	ResolvedAtMs      int64    `json:"resolvedAtMs,omitempty"`
 }
 
-// ChatBlockToolApproval agent 内置工具(org / hook 等)写操作审批卡的前端投影。
+// ChatBlockToolApproval agent 内置工具(org / hook 等)与插件工具审批卡的前端投影。
 // ToolKey 标识来源工具,前端据此选标题/文案与 approved 后处理。
 type ChatBlockToolApproval struct {
-	ToolKey   string         `json:"toolKey"`
-	RequestID string         `json:"requestId"`
-	ToolName  string         `json:"toolName"`
-	ToolInput map[string]any `json:"toolInput,omitempty"`
-	Status    string         `json:"status"`
-	Result    string         `json:"result,omitempty"`
+	ToolKey      string         `json:"toolKey"`
+	RequestID    string         `json:"requestId"`
+	ToolName     string         `json:"toolName"`
+	ToolInput    map[string]any `json:"toolInput,omitempty"`
+	Status       string         `json:"status"`
+	Result       string         `json:"result,omitempty"`
+	PluginSyncID string         `json:"pluginSyncId,omitempty"`
+	PluginName   string         `json:"pluginName,omitempty"`
+	PluginIcon   string         `json:"pluginIcon,omitempty"`
+	Offers       []string       `json:"offers,omitempty"`
+	Decision     string         `json:"decision,omitempty"`
+	AnsweredBy   string         `json:"answeredBy,omitempty"`
+}
+
+// ChatBlockPluginPage 是插件工具自带页面的前端投影。
+type ChatBlockPluginPage struct {
+	PluginSyncID string          `json:"pluginSyncId"`
+	PluginName   string          `json:"pluginName"`
+	Tool         string          `json:"tool"`
+	CallID       string          `json:"callId"`
+	HTML         string          `json:"html"`
+	ResultJSON   json.RawMessage `json:"resultJson,omitempty"`
+	Domains      []string        `json:"domains,omitempty"`
+}
+
+// ChatBlockPluginNotice 是已授权插件不可用行内提示的前端投影。
+type ChatBlockPluginNotice struct {
+	PluginSyncID string `json:"pluginSyncId"`
+	PluginName   string `json:"pluginName"`
+	State        string `json:"state"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // ChatBlockSubagent 是 claudecode.SubagentMeta / agentruntime.SubagentInfo 在前端投影里的镜像。
@@ -535,6 +575,8 @@ type ChatMessage struct {
 	// SourceDeviceName 是对应设备的显示名(auth.pair 时上报),渲染「来自 <设备名>」;
 	// 空 = 无可用名字,前端回退到来源指纹/通用文案。
 	SourceDeviceName string `json:"sourceDeviceName,omitempty"`
+	// CardAnswer 仅用户消息由对话卡片按钮回话时填充，供前端判定对应卡片已定格。
+	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 	// BlocksLoaded 说明 Blocks 是不是这条消息的**全部**正文。
 	//
 	// 读路径是「元数据全量 + 块按需取」(决策 6):LoadSession 只给最近一个窗口的完整
@@ -973,10 +1015,11 @@ type SendRequest struct {
 	CLIModelMode string `json:"cliModelMode"`
 	CLIModel     string `json:"cliModel"`
 
-	SessionID int64       `json:"sessionId"` // 0 = 新建
-	AgentID   int64       `json:"agentId"`
-	Text      string      `json:"text"`
-	Images    []SendImage `json:"images,omitempty"`
+	SessionID  int64                    `json:"sessionId"` // 0 = 新建
+	AgentID    int64                    `json:"agentId"`
+	Text       string                   `json:"text"`
+	Images     []SendImage              `json:"images,omitempty"`
+	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 	// 新建会话路径（SessionID=0）专用：把会话挂到指定项目。
 	// 已存在的会话不应再传 ProjectID —— Send 会忽略它，project 在 Create 时定型。
 	ProjectID int64 `json:"projectId,omitempty"`
@@ -1265,8 +1308,9 @@ type ForkResponse struct {
 // codex 走 turn/steer RPC）。不会落 chat_messages 表 —— 语义上是"下次 AI
 // 看到的提示"，不是历史消息。
 type EnqueueRequest struct {
-	SessionID int64  `json:"sessionId"`
-	Text      string `json:"text"`
+	SessionID  int64                    `json:"sessionId"`
+	Text       string                   `json:"text"`
+	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 	// peerSource is private to the authenticated peer adapter; local enqueue
 	// calls retain their current source-free behavior.
 	peerSource peerMessageSource

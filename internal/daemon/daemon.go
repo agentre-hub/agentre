@@ -2179,6 +2179,10 @@ func (t transcriptStore) StartTurn(
 		if err != nil {
 			return nil, nil, err
 		}
+		stamped, err = transcript.StampUserMessageCardAnswer(stamped, source.CardAnswer)
+		if err != nil {
+			return nil, nil, err
+		}
 		user.BlocksJSON = stamped
 	}
 	assistant := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", BlocksJSON: "[]"}
@@ -2246,6 +2250,10 @@ func (t transcriptStore) SegmentTurn(
 				return err
 			}
 			stamped, err := transcript.StampUserMessageSource(msg.BlocksJSON, steer.SourcePeer, steer.SourceName)
+			if err != nil {
+				return err
+			}
+			stamped, err = transcript.StampUserMessageCardAnswer(stamped, steer.CardAnswer)
 			if err != nil {
 				return err
 			}

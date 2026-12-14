@@ -428,6 +428,9 @@ export interface RunParams extends WireObject {
 
   /** Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。 */
   origin?: unknown;
+
+  /** CardAnswer 是用户在对话卡片里点按钮发起本轮时附带的结构化答案。 */
+  cardAnswer?: unknown;
 }
 
 export function decodeRunParams(v: unknown): RunParams {
@@ -619,6 +622,7 @@ export interface SteerParams extends WireObject {
   peerFingerprint?: string;
   queuedId?: string;
   text: string;
+  cardAnswer?: unknown;
 }
 
 export function decodeSteerParams(v: unknown): SteerParams {

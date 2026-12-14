@@ -63,5 +63,7 @@ func NewTurnDispatcher(adapters Adapters) *turn.Dispatcher {
 	d.Register((*agentruntime.CompactBoundary)(nil), handlers.CompactBoundaryHandler{Inspector: adapters.Compact})
 	d.Register((*agentruntime.RuntimeStatus)(nil), handlers.RuntimeStatusHandler{})
 	d.Register((*agentruntime.UnsupportedRequestNotice)(nil), handlers.UnsupportedRequestNoticeHandler{})
+	d.Register((*agentruntime.PluginPage)(nil), handlers.PluginPageHandler{})
+	d.Register((*agentruntime.PluginNotice)(nil), handlers.PluginNoticeHandler{})
 	return d
 }

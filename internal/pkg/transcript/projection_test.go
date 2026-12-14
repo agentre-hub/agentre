@@ -602,6 +602,7 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 		PluginSyncID: "plg-gh",
 		PluginName:   "GitHub",
 		PluginIcon:   "gh.svg",
+		Offers:       []string{"once", "session", "always", "deny"},
 		Decision:     "session",
 		AnsweredBy:   "Telegram · Alice",
 	})
@@ -610,7 +611,7 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	messages := []*transcript_entity.Message{
 		{
 			SessionID: 42, Role: "user", Seq: 1,
-			BlocksJSON: `[{"type":"text","data":{"text":"查一下状态","origin":{"kind":"plugin","name":"Telegram","person":"Alice"}}}]`,
+			BlocksJSON: `[{"type":"text","data":{"text":"查一下状态","origin":{"kind":"plugin","name":"Telegram","person":"Alice"},"card_answer":{"digest":"d1","index":2,"action":"go","button_text":"发送","values_json":{"k":"v"}}}}]`,
 		},
 		{
 			SessionID: 42, Role: "assistant", Seq: 2,
@@ -625,8 +626,9 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	// user(1) + notice(1) + approval req/res(2) + page(1) + done(1) = 6
 	require.Len(t, events, 6)
 	assert.Equal(t, agentruntime.UserMessageEvent{
-		Text:   "查一下状态",
-		Origin: &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		Text:       "查一下状态",
+		Origin:     &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		CardAnswer: &agentruntime.CardAnswer{Digest: "d1", Index: 2, Action: "go", ButtonText: "发送", ValuesJSON: json.RawMessage(`{"k":"v"}`)},
 	}, events[0])
 	assert.Equal(t, agentruntime.PluginNotice{
 		PluginSyncID: "plg-gh", PluginName: "GitHub", State: "needs_config", Reason: "缺少令牌",
@@ -636,6 +638,7 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	assert.Equal(t, "plg-gh", reqEv.PluginSyncID)
 	assert.Equal(t, "GitHub", reqEv.PluginName)
 	assert.Equal(t, "gh.svg", reqEv.PluginIcon)
+	assert.Equal(t, []string{"once", "session", "always", "deny"}, reqEv.Offers)
 	assert.Equal(t, agentruntime.ToolApprovalResolved{
 		RequestID: "req-1", Status: "approved", Result: "ok", Decision: "session", AnsweredBy: "Telegram · Alice",
 	}, events[3])

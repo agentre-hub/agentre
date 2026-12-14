@@ -208,6 +208,7 @@ type ToolApprovalRequested struct {
 	PluginSyncID string
 	PluginName   string
 	PluginIcon   string
+	Offers       []string
 }
 
 // ToolApprovalResolved 审批卡的终态(approved / denied / expired),回填同一张
@@ -244,6 +245,16 @@ type TurnOrigin struct {
 	Kind   string `json:"kind,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Person string `json:"person,omitempty"`
+}
+
+// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
+// 卡片是否定格由之后的用户消息里存在相同 Digest + Index 的 CardAnswer 推出。
+type CardAnswer struct {
+	Digest     string          `json:"digest"`
+	Index      int             `json:"index"`
+	Action     string          `json:"action,omitempty"`
+	ButtonText string          `json:"buttonText,omitempty"`
+	ValuesJSON json.RawMessage `json:"valuesJson,omitempty"`
 }
 
 // PermissionModeChanged CLI 通报自身 permission_mode 已变更。
@@ -346,6 +357,7 @@ type UserMessageEvent struct {
 	SourceDevice     devicefp.Initiator
 	SourceDeviceName string
 	Origin           *TurnOrigin
+	CardAnswer       *CardAnswer
 }
 
 // UnrecognizedBlock 一条发送方投射不出来的转录块,原样往下送(见

@@ -293,6 +293,15 @@ func ctlMessageOf(m *chat_entity.Message, full bool) (CtlMessage, error) {
 		return out, err
 	}
 	var text strings.Builder
+	writePlainLine := func(line string) {
+		if line == "" {
+			return
+		}
+		if text.Len() > 0 && !strings.HasSuffix(text.String(), "\n") {
+			text.WriteByte('\n')
+		}
+		text.WriteString(line)
+	}
 	for _, b := range bs {
 		switch t := b.(type) {
 		case cagoblocks.TextBlock:
@@ -301,9 +310,39 @@ func ctlMessageOf(m *chat_entity.Message, full bool) (CtlMessage, error) {
 				out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "text", Text: t.Text})
 			}
 		case *cagoblocks.TextBlock:
-			text.WriteString(t.Text)
+			if t != nil {
+				text.WriteString(t.Text)
+				if full {
+					out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "text", Text: t.Text})
+				}
+			}
+		case blocks.PluginPageBlock:
+			plain := t.PlainText()
+			writePlainLine(plain)
 			if full {
-				out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "text", Text: t.Text})
+				out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "plugin_page", Name: t.Tool, Text: plain})
+			}
+		case *blocks.PluginPageBlock:
+			if t != nil {
+				plain := t.PlainText()
+				writePlainLine(plain)
+				if full {
+					out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "plugin_page", Name: t.Tool, Text: plain})
+				}
+			}
+		case blocks.PluginNoticeBlock:
+			plain := t.PlainText()
+			writePlainLine(plain)
+			if full {
+				out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "plugin_notice", Name: t.PluginName, Text: plain})
+			}
+		case *blocks.PluginNoticeBlock:
+			if t != nil {
+				plain := t.PlainText()
+				writePlainLine(plain)
+				if full {
+					out.Blocks = append(out.Blocks, CtlMessageBlock{Type: "plugin_notice", Name: t.PluginName, Text: plain})
+				}
 			}
 		case cagoblocks.ToolUseBlock:
 			if full {

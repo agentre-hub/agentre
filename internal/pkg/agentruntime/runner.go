@@ -220,6 +220,7 @@ type ConsumedSteer struct {
 	// tag 会改掉这两个字段的线上名)。
 	SourcePeer devicefp.Initiator `json:"sourcePeer,omitempty"`
 	SourceName string             `json:"sourceName,omitempty"`
+	CardAnswer *CardAnswer        `json:"cardAnswer,omitempty"`
 }
 
 // ToolPermissionSink 由具体 backend runner 在 Run 启动时把 session-scoped 句柄
@@ -406,6 +407,7 @@ type RunRequest struct {
 	FreshSession bool
 	UserText     string
 	UserBlocks   []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
+	CardAnswer   *CardAnswer           // 由对话卡片按钮发起本轮时附带，随用户消息落转录
 	History      []HistoryMessage      // 仅 builtin
 	GatewayURL   string                // 关联 provider 的 CLI 后端要；builtin 不用
 	GatewayToken string                // 同上，一次性 token
@@ -567,6 +569,11 @@ type RunResult struct {
 // for anything the backend cannot take right now (codex and pi while compacting).
 type Steerer interface {
 	Steer(ctx context.Context, sessionID int64, queuedID, text string) error
+}
+
+// CardAnswerSteerer 是支持随插话附带卡片答案的 Steerer 扩展（远端执行端经 wire 透传）。
+type CardAnswerSteerer interface {
+	SteerWithCardAnswer(ctx context.Context, sessionID int64, queuedID, text string, answer *CardAnswer) error
 }
 
 // SteerCanceler is implemented by BackendRunners that allow withdrawing

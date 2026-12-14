@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
@@ -42,6 +43,6 @@ type AgentLookup interface {
 // ApprovalGateway 审批卡登记/决议(chat_svc 通用工具审批网关的窄投影)。
 // Begin 返回等待 channel,waiter 与前端应答路由由 chat_svc 统一持有。
 type ApprovalGateway interface {
-	BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error)
-	FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string) error
+	BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error)
+	FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error
 }

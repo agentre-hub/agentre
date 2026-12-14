@@ -9,6 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
@@ -76,6 +77,7 @@ func toChatMessage(m *chat_entity.Message) (ChatMessage, error) {
 		Createtime:          m.Createtime,
 		SourceDevice:        source.Device,
 		SourceDeviceName:    source.Name,
+		CardAnswer:          userCardAnswerOf(m),
 		Blocks:              ProjectBlocks(bs),
 		// 仓储只在补过正文的消息上写 BlocksJSON(ListMeta 留空串,FillBlocks 至少写
 		// "[]"),空串因此就是「这条消息的正文还没取」。前端据此决定渲不渲染这一行。
@@ -83,6 +85,13 @@ func toChatMessage(m *chat_entity.Message) (ChatMessage, error) {
 		Version:      m.Updatetime,
 	}
 	return out, nil
+}
+
+func userCardAnswerOf(m *chat_entity.Message) *agentruntime.CardAnswer {
+	if m == nil || m.Role != "user" {
+		return nil
+	}
+	return transcript.UserMessageCardAnswer(m.BlocksJSON)
 }
 
 func toolUseToChatBlock(id, name string, input map[string]any) ChatBlock {

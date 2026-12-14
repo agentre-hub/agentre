@@ -97,7 +97,11 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 	case agentruntime.SteerConsumed:
 		m := &agentrewire.SteerConsumed{}
 		for _, steer := range value.Steers {
-			m.Steers = append(m.Steers, &agentrewire.ConsumedSteer{QueuedId: steer.QueuedID, Text: steer.Text, SourcePeer: string(steer.SourcePeer), SourceName: steer.SourceName})
+			m.Steers = append(m.Steers, &agentrewire.ConsumedSteer{
+				QueuedId: steer.QueuedID, Text: steer.Text,
+				SourcePeer: string(steer.SourcePeer), SourceName: steer.SourceName,
+				CardAnswer: CardAnswerToProto(steer.CardAnswer),
+			})
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_SteerConsumed{SteerConsumed: m}
 	case agentruntime.UserAskRequest:
@@ -133,6 +137,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		frame.Event = &agentrewire.RuntimeEventNotification_ToolApprovalRequested{ToolApprovalRequested: &agentrewire.ToolApprovalRequested{
 			ToolKey: value.ToolKey, RequestId: value.RequestID, ToolName: value.ToolName, ToolInput: value.ToolInput,
 			PluginSyncId: value.PluginSyncID, PluginName: value.PluginName, PluginIcon: value.PluginIcon,
+			Offers: append([]string(nil), value.Offers...),
 		}}
 	case agentruntime.ToolApprovalResolved:
 		frame.Event = &agentrewire.RuntimeEventNotification_ToolApprovalResolved{ToolApprovalResolved: &agentrewire.ToolApprovalResolved{
@@ -204,7 +209,8 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 			origin = &agentrewire.TurnOrigin{Kind: value.Origin.Kind, Name: value.Origin.Name, Person: value.Origin.Person}
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{
-			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName, Origin: origin,
+			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName,
+			Origin: origin, CardAnswer: CardAnswerToProto(value.CardAnswer),
 		}}
 	case agentruntime.UnsupportedRequestNotice:
 		frame.Event = &agentrewire.RuntimeEventNotification_UnsupportedRequestNotice{UnsupportedRequestNotice: &agentrewire.UnsupportedRequestNotice{Purpose: string(value.Purpose)}}
@@ -238,7 +244,11 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 	case *agentrewire.RuntimeEventNotification_SteerConsumed:
 		out := agentruntime.SteerConsumed{}
 		for _, steer := range value.SteerConsumed.GetSteers() {
-			out.Steers = append(out.Steers, agentruntime.ConsumedSteer{QueuedID: steer.GetQueuedId(), Text: steer.GetText(), SourcePeer: devicefp.Initiator(steer.GetSourcePeer()), SourceName: steer.GetSourceName()})
+			out.Steers = append(out.Steers, agentruntime.ConsumedSteer{
+				QueuedID: steer.GetQueuedId(), Text: steer.GetText(),
+				SourcePeer: devicefp.Initiator(steer.GetSourcePeer()), SourceName: steer.GetSourceName(),
+				CardAnswer: CardAnswerFromProto(steer.GetCardAnswer()),
+			})
 		}
 		return out, nil
 	case *agentrewire.RuntimeEventNotification_UserAskRequest:
@@ -283,6 +293,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return agentruntime.ToolApprovalRequested{
 			ToolKey: v.GetToolKey(), RequestID: v.GetRequestId(), ToolName: v.GetToolName(), ToolInput: v.GetToolInput(),
 			PluginSyncID: v.GetPluginSyncId(), PluginName: v.GetPluginName(), PluginIcon: v.GetPluginIcon(),
+			Offers: append([]string(nil), v.GetOffers()...),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_ToolApprovalResolved:
 		v := value.ToolApprovalResolved
@@ -369,7 +380,8 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 			origin = &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
 		}
 		return agentruntime.UserMessageEvent{
-			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(), Origin: origin,
+			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(),
+			Origin: origin, CardAnswer: CardAnswerFromProto(v.GetCardAnswer()),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_UnsupportedRequestNotice:
 		return agentruntime.UnsupportedRequestNotice{Purpose: agentruntime.UnsupportedRequestPurpose(value.UnsupportedRequestNotice.GetPurpose())}, nil

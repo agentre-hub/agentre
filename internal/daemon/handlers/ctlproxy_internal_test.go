@@ -318,10 +318,18 @@ func (f *fakeApprovalSink) beginApproval(_ context.Context, blk *transcriptblock
 	return f.sessionID, nil
 }
 
-func (f *fakeApprovalSink) resolveApproval(_ context.Context, requestID, status, result string) {
+func (f *fakeApprovalSink) resolveApproval(_ context.Context, requestID, status, result string, _ agenttool.Decision) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resolved = append(f.resolved, resolvedApproval{requestID, status, result})
+}
+
+func (f *fakeApprovalSink) appendPluginPage(context.Context, transcriptblocks.PluginPageBlock) error {
+	return nil
+}
+
+func (f *fakeApprovalSink) appendPluginNotice(context.Context, transcriptblocks.PluginNoticeBlock) error {
+	return nil
 }
 
 func (f *fakeApprovalSink) snapshot() ([]transcriptblocks.ToolApprovalBlock, []resolvedApproval) {
@@ -636,7 +644,7 @@ func TestCtlSessions_GivenUnknownOrForeignCard_WhenAnswered_ThenNoPendingError(t
 		ConversationId: ctlTestConversation, RequestId: "req-1", Allow: false,
 	})
 	require.NoError(t, err)
-	assert.False(t, <-ch)
+	assert.Equal(t, agenttool.DecisionDeny, (<-ch).Kind)
 }
 
 // toolApproval.answer 用 agentred 自己的设备凭据提交写入:只收已登录账号的调用方

@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/transcriptfork"
@@ -73,11 +74,14 @@ func (ts *turnStart) open(ctx context.Context) error {
 
 // newUserMessage 组出一轮的用户消息(不落库)。
 func newUserMessage(
-	sess *chat_entity.Session, userBlocks []blocks.ContentBlock, source peerMessageSource,
+	sess *chat_entity.Session, userBlocks []blocks.ContentBlock, source peerMessageSource, cardAnswer *agentruntime.CardAnswer,
 ) (*chat_entity.Message, error) {
 	msg := &chat_entity.Message{SessionID: sess.ID, Role: "user"}
 	_ = msg.SetBlocks(userBlocks)
 	if err := persistPeerMessageSource(msg, source); err != nil {
+		return nil, err
+	}
+	if err := persistUserCardAnswer(msg, cardAnswer); err != nil {
 		return nil, err
 	}
 	return msg, nil
@@ -85,7 +89,7 @@ func newUserMessage(
 
 // buildMessages 组出 user / assistant 两行(此时尚未落库)并解析本轮执行侧配置;只读不写。
 func (ts *turnStart) buildMessages(ctx context.Context) error {
-	userMsg, err := newUserMessage(ts.sess, ts.userBlocks, ts.extras.peerSource)
+	userMsg, err := newUserMessage(ts.sess, ts.userBlocks, ts.extras.peerSource, ts.extras.cardAnswer)
 	if err != nil {
 		return operationFailedWithCause(ctx, err,
 			zap.Int64("sessionId", ts.sess.ID),

@@ -144,6 +144,7 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 				if err := appendEvent(agentruntime.ToolApprovalRequested{
 					ToolKey: data.ToolKey, RequestID: data.RequestID, ToolName: data.ToolName, ToolInput: input,
 					PluginSyncID: data.PluginSyncID, PluginName: data.PluginName, PluginIcon: data.PluginIcon,
+					Offers: append([]string(nil), data.Offers...),
 				}); err != nil {
 					return nil, nil, err
 				}
@@ -243,13 +244,14 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 			SourceDevice     string                   `json:"sourceDevice"`
 			SourceDeviceName string                   `json:"sourceDeviceName"`
 			Origin           *agentruntime.TurnOrigin `json:"origin"`
+			CardAnswer       *storedCardAnswer        `json:"card_answer"`
 		}
 		if err := json.Unmarshal(block.Data, &data); err != nil {
 			return nil, false, err
 		}
 		return agentruntime.UserMessageEvent{
 			Text: data.Text, SourceDevice: devicefp.Initiator(data.SourceDevice), SourceDeviceName: data.SourceDeviceName,
-			Origin: data.Origin,
+			Origin: data.Origin, CardAnswer: data.CardAnswer.toDomain(),
 		}, true, nil
 	}
 	if message.Role != "assistant" {

@@ -8,6 +8,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -69,7 +70,7 @@ func TestToolApproval_GivenNoActiveTurn_ThenBeginFails(t *testing.T) {
 		So(err, ShouldNotBeNil)
 		So(ch, ShouldBeNil)
 		So(em.toolApprovalEvents(), ShouldHaveLength, 0)
-		So(svc.AnswerToolApproval(context.Background(), 42, "req-1", true), ShouldNotBeNil)
+		So(svc.AnswerToolApproval(context.Background(), 42, "req-1", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldNotBeNil)
 	})
 }
 
@@ -80,11 +81,11 @@ func TestAnswerToolApproval(t *testing.T) {
 		registerActiveTurn(svc, 42)
 
 		Convey("空 requestID → error", func() {
-			So(svc.AnswerToolApproval(ctx, 42, "", true), ShouldNotBeNil)
+			So(svc.AnswerToolApproval(ctx, 42, "", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldNotBeNil)
 		})
 
 		Convey("未知 requestID → error", func() {
-			So(svc.AnswerToolApproval(ctx, 42, "nope", true), ShouldNotBeNil)
+			So(svc.AnswerToolApproval(ctx, 42, "nope", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldNotBeNil)
 		})
 
 		Convey("Begin 后 Answer 命中 waiter → channel 收到决策;重复 Answer → error", func() {
@@ -92,10 +93,10 @@ func TestAnswerToolApproval(t *testing.T) {
 			ch, err := svc.BeginToolApproval(ctx, 42, blk)
 			So(err, ShouldBeNil)
 
-			So(svc.AnswerToolApproval(ctx, 42, "req-a", true), ShouldBeNil)
-			So(<-ch, ShouldBeTrue)
+			So(svc.AnswerToolApproval(ctx, 42, "req-a", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldBeNil)
+			So((<-ch).Kind, ShouldEqual, agenttool.DecisionOnce)
 			// LoadAndDelete 已摘除 waiter,重复 Answer → error。
-			So(svc.AnswerToolApproval(ctx, 42, "req-a", true), ShouldNotBeNil)
+			So(svc.AnswerToolApproval(ctx, 42, "req-a", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldNotBeNil)
 		})
 
 		Convey("点名的会话不是这张卡所在的会话 → error,卡仍挂起、原会话照常能答", func() {
@@ -103,17 +104,17 @@ func TestAnswerToolApproval(t *testing.T) {
 			ch, err := svc.BeginToolApproval(ctx, 42, blk)
 			So(err, ShouldBeNil)
 
-			So(svc.AnswerToolApproval(ctx, 43, "req-c", true), ShouldNotBeNil)
-			So(svc.AnswerToolApproval(ctx, 42, "req-c", false), ShouldBeNil)
-			So(<-ch, ShouldBeFalse)
+			So(svc.AnswerToolApproval(ctx, 43, "req-c", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldNotBeNil)
+			So(svc.AnswerToolApproval(ctx, 42, "req-c", agenttool.Decision{Kind: agenttool.DecisionDeny}), ShouldBeNil)
+			So((<-ch).Kind, ShouldEqual, agenttool.DecisionDeny)
 		})
 
 		Convey("FinishToolApproval 清 waiter 后 Answer 同 requestID → error", func() {
 			blk := &blocks.ToolApprovalBlock{ToolKey: "org", RequestID: "req-b", ToolName: "org_invite", Status: "pending"}
 			_, err := svc.BeginToolApproval(ctx, 42, blk)
 			So(err, ShouldBeNil)
-			So(svc.FinishToolApproval(ctx, 42, "req-b", "denied", ""), ShouldBeNil)
-			So(svc.AnswerToolApproval(ctx, 42, "req-b", true), ShouldNotBeNil)
+			So(svc.FinishToolApproval(ctx, 42, "req-b", "denied", "", agenttool.Decision{Kind: agenttool.DecisionDeny}), ShouldBeNil)
+			So(svc.AnswerToolApproval(ctx, 42, "req-b", agenttool.Decision{Kind: agenttool.DecisionOnce}), ShouldNotBeNil)
 		})
 	})
 }
@@ -133,7 +134,7 @@ func TestPendingCtlApprovals(t *testing.T) {
 		_, err = svc.BeginToolApproval(ctx, 42, &blocks.ToolApprovalBlock{ToolKey: "org", RequestID: "req-b",
 			ToolName: "org_invite", Status: "pending"})
 		So(err, ShouldBeNil)
-		So(svc.FinishToolApproval(ctx, 42, "req-b", "denied", ""), ShouldBeNil)
+		So(svc.FinishToolApproval(ctx, 42, "req-b", "denied", "", agenttool.Decision{Kind: agenttool.DecisionDeny}), ShouldBeNil)
 
 		got := svc.PendingCtlApprovals(ctx, 42)
 		So(got, ShouldHaveLength, 1)

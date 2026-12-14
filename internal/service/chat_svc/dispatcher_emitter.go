@@ -167,6 +167,33 @@ func (d *dispatcherEmitter) Emit(ctx context.Context, stream string, raw any) {
 			Compacting: boolOf(m, "compacting"),
 		}
 
+	case string(StreamPluginPage):
+		var raw json.RawMessage
+		if r, ok := m["resultJson"].(json.RawMessage); ok {
+			raw = r
+		}
+		var domains []string
+		if ds, ok := m["domains"].([]string); ok {
+			domains = append([]string(nil), ds...)
+		}
+		ev.PluginPage = &ChatBlockPluginPage{
+			PluginSyncID: stringOf(m, "pluginSyncId"),
+			PluginName:   stringOf(m, "pluginName"),
+			Tool:         stringOf(m, "tool"),
+			CallID:       stringOf(m, "callId"),
+			HTML:         stringOf(m, "html"),
+			ResultJSON:   raw,
+			Domains:      domains,
+		}
+
+	case string(StreamPluginNotice):
+		ev.PluginNotice = &ChatBlockPluginNotice{
+			PluginSyncID: stringOf(m, "pluginSyncId"),
+			PluginName:   stringOf(m, "pluginName"),
+			State:        stringOf(m, "state"),
+			Reason:       stringOf(m, "reason"),
+		}
+
 	case string(StreamError):
 		ev.Error = stringOf(m, "error")
 		// 防御日志:目前 chat.go runTurn 在 ErrorEvent case 用 continue 跳过

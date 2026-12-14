@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -500,7 +501,11 @@ func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnprocessableEntity, "an approval card needs --allow or --deny")
 			return
 		}
-		if err := h.conversations.AnswerToolApproval(ctx, c.SessionID, a.RequestID, req.Decision == "allow"); err != nil {
+		kind := agenttool.DecisionDeny
+		if req.Decision == "allow" {
+			kind = agenttool.DecisionOnce
+		}
+		if err := h.conversations.AnswerToolApproval(ctx, c.SessionID, a.RequestID, agenttool.Decision{Kind: kind}); err != nil {
 			// 列出之后、作答之前被别处答掉或超时了。
 			writeErr(w, http.StatusNotFound, errPendingGone)
 			return

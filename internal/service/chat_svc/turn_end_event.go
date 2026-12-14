@@ -97,7 +97,7 @@ func (s *chatSvc) announceTurnRefused(
 	if s.anyTurnOpen(sess.ID) || sess.AgentStatus == "running" {
 		return
 	}
-	userMsg, buildErr := newUserMessage(sess, userBlocks, extras.peerSource)
+	userMsg, buildErr := newUserMessage(sess, userBlocks, extras.peerSource, extras.cardAnswer)
 	if buildErr != nil {
 		logger.Ctx(ctx).Warn("chat_svc.announceTurnRefused: encode the message failed",
 			zap.Int64("sessionId", sess.ID), zap.Error(buildErr))

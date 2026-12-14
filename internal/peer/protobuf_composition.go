@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
@@ -221,14 +222,14 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 //
 // 不设 requireOwnOrigin,与同族的回答提问 / 工具授权一致:答审批是轮内控制,谁在看
 // 这条会话谁就答得了。
-func answerToolApproval(ctx context.Context, conversationID, requestID string, allow bool) error {
+func answerToolApproval(ctx context.Context, conversationID, requestID string, decision agenttool.Decision) error {
 	sessionID, err := chat_svc.ResolvePeerConversation(ctx, conversationID)
 	if err != nil {
 		return err
 	}
 	// 本机入口只有一种失败:这张卡此刻不挂起(答过、超时、那一轮已结束、从没有过)。
 	// 折成两种执行端共用的那一句,控制台才读得懂;原因留在日志里。
-	if err := chat_svc.Chat().AnswerToolApproval(ctx, sessionID, requestID, allow); err != nil {
+	if err := chat_svc.Chat().AnswerToolApproval(ctx, sessionID, requestID, decision); err != nil {
 		logger.Ctx(ctx).Warn("peer.answerToolApproval: no pending approval",
 			zap.Int64("sessionId", sessionID), zap.String("requestId", requestID), zap.Error(err))
 		return wireinbound.NoPendingToolApprovalError(requestID)

@@ -14,18 +14,117 @@ import (
 
 	"github.com/cago-frame/agents/agent/blocks"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// UserSource 是一条用户消息的**提交方设备身份**。空值(Device 为空)表示本机自己发的
-// 那一句 —— 它不盖任何来源,与「没有来源」是同一种字节。
+// UserSource 是一条用户消息的**提交方设备身份**与可选附带元数据。空值(Device 为空且
+// CardAnswer 为 nil)表示本机普通发送 —— 不盖任何附加字段,与「没有来源」是同一种字节。
 //
-// 它是宿主之间传这两格的那一份形状:agentred 从 runtime.run 的 SourceDevice /
-// SourceDeviceName 取,桌面端从中继连接认下的对端身份取,最后都交给
-// StampUserMessageSource 盖进同一个位置。
+// 它是宿主之间传这些格的那一份形状:agentred 从 runtime.run 取,桌面端从请求/中继连接取,
+// 最后都交给 StampUserMessageSource / StampUserMessageCardAnswer 盖进同一个位置。
 type UserSource struct {
-	Device devicefp.Initiator
-	Name   string
+	Device     devicefp.Initiator
+	Name       string
+	CardAnswer *agentruntime.CardAnswer
+}
+
+// storedCardAnswer 是落进用户消息文本块 data.card_answer 的持久化 JSON 形态，
+// 字段名与 wire.proto 的 CardAnswer 一致。
+type storedCardAnswer struct {
+	Digest     string          `json:"digest"`
+	Index      int             `json:"index"`
+	Action     string          `json:"action,omitempty"`
+	ButtonText string          `json:"button_text,omitempty"`
+	ValuesJSON json.RawMessage `json:"values_json,omitempty"`
+}
+
+func storedCardAnswerFromDomain(ans *agentruntime.CardAnswer) *storedCardAnswer {
+	if ans == nil {
+		return nil
+	}
+	return &storedCardAnswer{
+		Digest:     ans.Digest,
+		Index:      ans.Index,
+		Action:     ans.Action,
+		ButtonText: ans.ButtonText,
+		ValuesJSON: append(json.RawMessage(nil), ans.ValuesJSON...),
+	}
+}
+
+func (s *storedCardAnswer) toDomain() *agentruntime.CardAnswer {
+	if s == nil {
+		return nil
+	}
+	var values json.RawMessage
+	if len(s.ValuesJSON) > 0 {
+		values = append(json.RawMessage(nil), s.ValuesJSON...)
+	}
+	return &agentruntime.CardAnswer{
+		Digest:     s.Digest,
+		Index:      s.Index,
+		Action:     s.Action,
+		ButtonText: s.ButtonText,
+		ValuesJSON: values,
+	}
+}
+
+// StampUserMessageCardAnswer 把对话卡片的结构化回话答案盖进 blocksJSON 里第一个文本块的
+// data.card_answer，交回改写后的 JSON。answer 为 nil 时原样交回，保持零变化。
+func StampUserMessageCardAnswer(blocksJSON string, answer *agentruntime.CardAnswer) (string, error) {
+	if answer == nil {
+		return blocksJSON, nil
+	}
+	var stored []blocks.StoredBlock
+	if err := json.Unmarshal([]byte(blocksJSON), &stored); err != nil {
+		return "", fmt.Errorf("decode user message card answer: %w", err)
+	}
+	for index := range stored {
+		if stored[index].Type != "text" && stored[index].Type != "display_text" {
+			continue
+		}
+		var data map[string]json.RawMessage
+		if err := json.Unmarshal(stored[index].Data, &data); err != nil {
+			return "", fmt.Errorf("decode user text card answer: %w", err)
+		}
+		encodedAns, err := json.Marshal(storedCardAnswerFromDomain(answer))
+		if err != nil {
+			return "", fmt.Errorf("encode card answer: %w", err)
+		}
+		data["card_answer"] = encodedAns
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			return "", fmt.Errorf("encode user text card answer: %w", err)
+		}
+		stored[index].Data = encoded
+		all, err := json.Marshal(stored)
+		if err != nil {
+			return "", fmt.Errorf("encode user message card answer: %w", err)
+		}
+		return string(all), nil
+	}
+	return blocksJSON, nil
+}
+
+// UserMessageCardAnswer 从用户消息的 blocksJSON 读取第一个文本块上落库的 card_answer。
+// 未携带或无法解码时返回 nil。
+func UserMessageCardAnswer(blocksJSON string) *agentruntime.CardAnswer {
+	var stored []blocks.StoredBlock
+	if json.Unmarshal([]byte(blocksJSON), &stored) != nil {
+		return nil
+	}
+	for _, block := range stored {
+		if block.Type != "text" && block.Type != "display_text" {
+			continue
+		}
+		var data struct {
+			CardAnswer *storedCardAnswer `json:"card_answer"`
+		}
+		if json.Unmarshal(block.Data, &data) == nil && data.CardAnswer != nil {
+			return data.CardAnswer.toDomain()
+		}
+	}
+	return nil
 }
 
 // StampUserMessageSource 把 device / name 盖进 blocksJSON 里**第一个**文本块的 data,

@@ -358,7 +358,7 @@ func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, o
 	log.Info("handlers.ctlProxy.approveConsoleWrite: awaiting approval")
 	announceCtlPending(w, fmt.Sprintf("session=%d", sessionID))
 
-	allow, answered := p.awaitAnswer(ctx, ch, requestID, owner.turn.ended())
+	dec, answered := p.awaitAnswer(ctx, ch, requestID, owner.turn.ended())
 	switch {
 	case !answered && isClosed(owner.turn.ended()):
 		// 这一轮先收口了:卡已随收口记成 expired,不再提交。
@@ -366,28 +366,31 @@ func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, o
 		writeCtlErr(w, http.StatusConflict, "the turn ended before the approval was answered")
 	case !answered && ctx.Err() != nil:
 		// agrctl 走了(被杀 / 轮次中止):卡就此作废,请求 ctx 已死,落库用新的。
-		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "")
+		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "", agenttool.Decision{})
 		log.Info("handlers.ctlProxy.approveConsoleWrite: caller gone")
-	case !allow:
-		owner.turn.resolveApproval(ctx, requestID, "denied", "")
+	case !dec.Allowed():
+		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
+		owner.turn.resolveApproval(ctx, requestID, "denied", "", dec)
 		log.Info("handlers.ctlProxy.approveConsoleWrite: rejected")
 		writeCtlErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
 	default:
+		// ctl 写操作不开放 session/always，非 deny 决议收敛为 once。
+		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
 		// 人已经批准了:之后 agrctl 断开也把写入做完、把结果落到卡上(ctx 脱离请求的取消)。
 		ctx := context.WithoutCancel(ctx)
 		status, raw, err := p.postServer(ctx, serverResourcesPath, body)
 		switch {
 		case err != nil:
-			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error())
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error(), dec)
 			p.writeServerErr(w, ctx, owner, err)
 			return
 		case status != http.StatusOK:
-			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw))
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw), dec)
 			log.Warn("handlers.ctlProxy.approveConsoleWrite: server refused the write", zap.Int("status", status))
 			writeCtlRaw(w, status, raw)
 			return
 		}
-		owner.turn.resolveApproval(ctx, requestID, "approved", ctlResultText(raw, preview))
+		owner.turn.resolveApproval(ctx, requestID, "approved", ctlResultText(raw, preview), dec)
 		log.Info("handlers.ctlProxy.approveConsoleWrite: written")
 		writeCtlRaw(w, http.StatusOK, raw)
 	}
@@ -416,21 +419,21 @@ func (p *ctlProxy) previewConsoleWrite(w http.ResponseWriter, ctx context.Contex
 // awaitAnswer 等作答到调用方断开或这一轮收口为止,不设时限。没等到时撤下卡,再收一次:作答可能
 // 恰好在撤下之前投进了 channel —— 控制台已经收到「成功」,这一票不能丢。收口的那一轮
 // 不在此列:它的卡已经记成 expired,收口之后的作答 AnswerToolApproval 一律不收。
-func (p *ctlProxy) awaitAnswer(ctx context.Context, ch <-chan bool, requestID string, ended <-chan struct{}) (allow, answered bool) {
+func (p *ctlProxy) awaitAnswer(ctx context.Context, ch <-chan agenttool.Decision, requestID string, ended <-chan struct{}) (dec agenttool.Decision, answered bool) {
 	select {
-	case allow = <-ch:
-		return allow, true
+	case dec = <-ch:
+		return dec, true
 	case <-ctx.Done():
 	case <-ended:
 		p.deps.Sessions.endWait(requestID)
-		return false, false
+		return agenttool.Decision{}, false
 	}
 	p.deps.Sessions.endWait(requestID)
 	select {
-	case allow = <-ch:
-		return allow, true
+	case dec = <-ch:
+		return dec, true
 	default:
-		return false, false
+		return agenttool.Decision{}, false
 	}
 }
 

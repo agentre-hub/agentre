@@ -117,6 +117,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	return s.send(ctx, &SendRequest{
 		SessionID:             session.ID,
 		Text:                  params.UserText,
+		CardAnswer:            params.CardAnswer,
 		PermissionMode:        params.PermissionMode,
 		EmitTurnStartedBypass: true,
 		peerSource:            source.messageSource(),
@@ -159,6 +160,7 @@ func (s *chatSvc) runFreshPeerSession(
 		AgentID:               agentID,
 		ProjectID:             projectID,
 		Text:                  params.UserText,
+		CardAnswer:            params.CardAnswer,
 		PermissionMode:        params.PermissionMode,
 		ProviderKey:           params.LLMProviderKey,
 		ModelKey:              params.LLMModelKey,
@@ -225,7 +227,7 @@ func (s *chatSvc) EnqueuePeerSession(ctx context.Context, params wire.SteerParam
 	if err != nil {
 		return nil, err
 	}
-	return s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: params.Text, peerSource: source.messageSource()})
+	return s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: params.Text, CardAnswer: params.CardAnswer, peerSource: source.messageSource()})
 }
 
 // CancelPeerSessionQueued 撤回这条会话里还没被取走的排队消息(空 QueuedID = 清空
@@ -407,21 +409,39 @@ func persistPeerMessageSource(message *chat_entity.Message, source peerMessageSo
 	return nil
 }
 
+// persistUserCardAnswer 把对话卡片按钮回话的结构化答案盖进这条用户消息的正文。
+func persistUserCardAnswer(message *chat_entity.Message, answer *agentruntime.CardAnswer) error {
+	if message == nil || answer == nil {
+		return nil
+	}
+	stamped, err := transcript.StampUserMessageCardAnswer(message.BlocksJSON, answer)
+	if err != nil {
+		return err
+	}
+	message.BlocksJSON = stamped
+	return nil
+}
+
 func (s *chatSvc) withPeerSteerSources(steers []agentruntime.ConsumedSteer) []agentruntime.ConsumedSteer {
 	for index := range steers {
-		if steers[index].SourcePeer != "" || steers[index].QueuedID == "" {
+		if steers[index].QueuedID == "" {
 			continue
 		}
-		value, ok := s.peerSteerSources.LoadAndDelete(steers[index].QueuedID)
-		if !ok {
-			continue
+		if steers[index].SourcePeer == "" {
+			if value, ok := s.peerSteerSources.LoadAndDelete(steers[index].QueuedID); ok {
+				if source, ok := value.(peerMessageSource); ok {
+					steers[index].SourcePeer = source.Device
+					steers[index].SourceName = source.Name
+				}
+			}
 		}
-		source, ok := value.(peerMessageSource)
-		if !ok {
-			continue
+		if steers[index].CardAnswer == nil {
+			if value, ok := s.steerCardAnswers.LoadAndDelete(steers[index].QueuedID); ok {
+				if ans, ok := value.(*agentruntime.CardAnswer); ok {
+					steers[index].CardAnswer = ans
+				}
+			}
 		}
-		steers[index].SourcePeer = source.Device
-		steers[index].SourceName = source.Name
 	}
 	return steers
 }
