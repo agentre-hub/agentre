@@ -303,6 +303,20 @@ func (mr *MockAgentRepoMockRecorder) SetPinned(ctx, id, pinned any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetPinned", reflect.TypeOf((*MockAgentRepo)(nil).SetPinned), ctx, id, pinned)
 }
 
+// SetUIEnabled mocks base method.
+func (m *MockAgentRepo) SetUIEnabled(ctx context.Context, id int64, enabled bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetUIEnabled", ctx, id, enabled)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetUIEnabled indicates an expected call of SetUIEnabled.
+func (mr *MockAgentRepoMockRecorder) SetUIEnabled(ctx, id, enabled any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetUIEnabled", reflect.TypeOf((*MockAgentRepo)(nil).SetUIEnabled), ctx, id, enabled)
+}
+
 // UpdateAvatar mocks base method.
 func (m *MockAgentRepo) UpdateAvatar(ctx context.Context, id int64, avatarDataURL string, updatetime int64) error {
 	m.ctrl.T.Helper()

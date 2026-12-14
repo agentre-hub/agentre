@@ -27,6 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/pkg/sysnotify"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
@@ -36,6 +37,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
@@ -159,6 +161,11 @@ func Init(ctx context.Context) (*Runtime, error) {
 	issue_repo.RegisterIssueLabel(issue_repo.NewIssueLabel())
 	issue_svc.SetDefault(issue_svc.New())
 	memory_repo.RegisterMemory(memory_repo.NewMemory())
+	plugin_repo.RegisterPlugin(plugin_repo.NewPlugin())
+	plugin_repo.RegisterPluginSource(plugin_repo.NewPluginSource())
+	app_repo.RegisterWebApp(app_repo.NewWebApp())
+	app_repo.RegisterDeviceApp(app_repo.NewDeviceApp())
+	app_repo.RegisterAppSession(app_repo.NewAppSession())
 	workspace_fs_repo.RegisterWorkRoot(workspace_fs_repo.NewWorkRoot())
 	session_dispatch_repo.RegisterSessionDispatch(session_dispatch_repo.NewSessionDispatch())
 	session_issue_link_repo.RegisterSessionIssueLink(session_issue_link_repo.NewSessionIssueLink())
