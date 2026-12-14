@@ -101,6 +101,10 @@
       "button": "请求重审",
       "approvedNewCommits": "通过后又有 {{count}} 个新提交"
     },
+    "delivery": {
+      "queued": "会话忙，已排队",
+      "failed": "意见已保存，但没有发到会话"
+    },
     "merge": {
       "button": "合并",
       "refused": "无法合并",
@@ -108,16 +112,27 @@
       "baseCheckedOut": "基线分支正被检出：{{detail}}",
       "sourceMoved": "通过后源分支有新提交，请先请求重审",
       "hostUnavailable": "宿主当前不可用",
+      "pushRejected": "推送被拒绝",
+      "authFailed": "认证失败，请检查凭据或令牌",
+      "network": "网络错误，无法连接远端",
+      "notApproved": "审阅尚未通过，无法合并",
       "done": "已合并到 {{base}}",
       "doneBy": "由 {{name}} 合并到 {{base}}",
       "retry": "重试推送",
       "upstreamOk": "已推送到上游"
+    },
+    "upstream": {
+      "diverged": "上游已前进，需要手动处理",
+      "authFailed": "令牌失效",
+      "network": "网络错误",
+      "rejected": "被上游拒绝"
     },
     "hostUnavailable": {
       "offline": "{{name}} 离线，暂时看不到改动",
       "outdated": "需要升级 {{name}} 才能查看改动",
       "hosting": "托管仓库暂时无法访问",
       "missing": "找不到该分支或仓库",
+      "otherDesktop": "仓库在另一台桌面端（{{name}}）上，当前无法访问",
       "retry": "重试",
       "threads": "评论"
     },
@@ -125,6 +140,15 @@
       "more": "更多操作",
       "close": "关闭审阅",
       "reopen": "重新打开"
+    },
+    "closeConfirm": {
+      "title": "关闭这条审阅？",
+      "approved": "这条审阅已通过，关闭后将不会合并，你可以随时重新打开。",
+      "drafts": "还有 {{count}} 条未提交的草稿评论，关闭后它们不会发出。",
+      "approvedAndDrafts": "这条审阅已通过，且还有 {{count}} 条未提交的草稿评论，关闭后将不会合并或发出草稿。",
+      "unsentSummary": "还有尚未提交的整体意见，关闭后将丢失当前输入。",
+      "cancel": "取消",
+      "confirm": "关闭审阅"
     },
     "newDialog": {
       "title": "新建审阅",
@@ -136,7 +160,8 @@
       "reviewer": "审阅人",
       "reviewerMe": "我",
       "create": "创建",
-      "pickBranch": "选择分支"
+      "pickBranch": "选择分支",
+      "loadingBranches": "正在读取分支…"
     },
     "task": {
       "label": "任务",

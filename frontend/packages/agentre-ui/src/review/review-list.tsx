@@ -83,7 +83,7 @@ export function ReviewListPage({
   const scopeProjects: ScopeProjectNode[] = projectList.map((p, idx) => ({
     id: idx + 1,
     name: p.name,
-    depth: 0,
+    depth: p.depth ?? 0,
     color: p.color,
     icon: p.icon,
     unfinished: rows.filter(

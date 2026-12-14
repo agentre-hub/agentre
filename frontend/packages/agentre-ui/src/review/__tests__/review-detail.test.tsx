@@ -1,7 +1,9 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ReviewDetailPage, type ReviewFilesSlotProps } from "../review-detail";
+import { ThreadCard } from "../thread";
 import type { HostUnavailableReason } from "../types";
 import {
   SAMPLE_AGENT,
@@ -128,6 +130,11 @@ describe("ReviewDetailPage", () => {
       "Hosted repository is temporarily unavailable",
     ],
     ["missing", "找不到该分支或仓库", "Branch or repository not found"],
+    [
+      "otherDesktop" as HostUnavailableReason,
+      "另一台桌面端",
+      "another desktop",
+    ],
   ])(
     "Given files port returns hostUnavailable %s When rendered Then shows reason, retries on click, and keeps threads readable & repliable",
     async (reason, zhText, enText) => {
@@ -486,5 +493,415 @@ describe("ReviewDetailPage", () => {
     expect(await screen.findByTestId("review-outcome")).toHaveTextContent(
       "Closed by Me",
     );
+  });
+
+  it("Given 40-char commit hashes When rendered in range selector, pushed commits, and merged commit Then displays first 8 chars with full hash in title", async () => {
+    const round1Head = "0123456789abcdef0123456789abcdef01234567";
+    const pushedSha = "abcdef0123456789abcdef0123456789abcdef01";
+    const mergedSha = "fedcba9876543210fedcba9876543210fedcba98";
+    const detail = makeDetail({
+      status: "merged",
+      round: 2,
+      rounds: [
+        {
+          n: 1,
+          head: round1Head,
+          at: Date.now() - 200_000,
+          commits: [{ sha: pushedSha, subject: "feat: first" }],
+        },
+        {
+          n: 2,
+          head: "1111222233334444555566667777888899990000",
+          at: Date.now() - 100_000,
+          commits: [],
+        },
+      ],
+      timeline: [
+        {
+          id: "ev-push",
+          at: Date.now() - 200_000,
+          actor: SAMPLE_AGENT,
+          kind: "pushed",
+          round: 1,
+          commits: [{ sha: pushedSha, subject: "feat: first" }],
+        },
+        {
+          id: "ev-merge",
+          at: Date.now() - 50_000,
+          actor: { kind: "me" },
+          kind: "merged",
+          method: "squash",
+          sha: mergedSha,
+        },
+      ],
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id={detail.id}
+        ports={ports}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+
+    // 打开范围选择器，检查第 1 轮 hash 截断为 8 位且 title 保留完整 40 位。
+    fireEvent.click(await screen.findByTestId("review-range"));
+    const roundHash = await screen.findByTitle(round1Head);
+    expect(roundHash).toHaveTextContent("01234567");
+    expect(roundHash.textContent?.trim()).toBe("01234567");
+
+    // 切到概览，检查 pushed 提交和 merged 提交的 hash。
+    fireEvent.click(screen.getByTestId("review-tab-overview"));
+    const pushedEl = await screen.findByTitle(pushedSha);
+    expect(pushedEl.textContent?.trim()).toBe("abcdef01");
+    const mergedEl = screen.getByTitle(mergedSha);
+    expect(mergedEl.textContent?.trim()).toBe("fedcba98");
+  });
+
+  it("Given user has typed summary, fixer, reply text, and selected range When id prop changes to another review Then resets per-review state", async () => {
+    const rev1 = makeDetail({
+      id: "rev-1",
+      title: "First review",
+      round: 2,
+      origin: { kind: "me" },
+      threads: [makeThread({ id: "th-shared" })],
+    });
+    const rev2 = makeDetail({
+      id: "rev-2",
+      title: "Second review",
+      round: 2,
+      origin: { kind: "me" },
+      threads: [makeThread({ id: "th-shared" })],
+    });
+    const ports = createMockPorts({
+      get: vi.fn((id: string) => Promise.resolve(id === "rev-1" ? rev1 : rev2)),
+    });
+    const renderWithThread = ({
+      review,
+      threadUi,
+      ports: p,
+    }: ReviewFilesSlotProps) => (
+      <div>
+        {review.threads.map((th) => (
+          <ThreadCard
+            key={th.id}
+            thread={th}
+            ui={threadUi}
+            onReply={(body) => p.reply(review.id, th.id, body)}
+            onResolve={(res) => p.resolveThread(review.id, th.id, res)}
+          />
+        ))}
+      </div>
+    );
+
+    const { rerender } = renderWithI18n(
+      <ReviewDetailPage
+        id="rev-1"
+        ports={ports}
+        nav={createMockNav()}
+        renderFiles={renderWithThread}
+      />,
+    );
+
+    await screen.findByText("First review");
+    // 输入回复草稿
+    fireEvent.click(await screen.findByTestId("thread-reply-open"));
+    fireEvent.change(screen.getByTestId("thread-reply-input"), {
+      target: { value: "Reply only for rev-1" },
+    });
+    // 输入整体意见
+    fireEvent.click(screen.getByTestId("review-submit-open"));
+    fireEvent.change(await screen.findByTestId("review-summary"), {
+      target: { value: "Summary only for rev-1" },
+    });
+    // 切换范围到 incremental
+    fireEvent.click(screen.getByTestId("review-range"));
+    fireEvent.click(await screen.findByText(/自上一轮以来/));
+
+    // 切换到另一条审阅
+    rerender(
+      <ReviewDetailPage
+        id="rev-2"
+        ports={ports}
+        nav={createMockNav()}
+        renderFiles={renderWithThread}
+      />,
+    );
+
+    await screen.findByText("Second review");
+    // 回复输入框应回到收起态（无 rev-1 的回复草稿）
+    expect(screen.queryByTestId("thread-reply-input")).not.toBeInTheDocument();
+    // 范围应回到全部改动
+    expect(screen.getByTestId("review-range")).toHaveTextContent("全部改动");
+    // 浮层应关闭，重新打开后整体意见为空
+    expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("review-submit-open"));
+    expect(await screen.findByTestId("review-summary")).toHaveValue("");
+  });
+
+  it.each<[string, string]>([
+    ["pushRejected", "non-fast-forward"],
+    ["authFailed", "401 Unauthorized"],
+    ["network", "connection reset"],
+    ["notApproved", "still pending"],
+  ])(
+    "Given merge fails with refusal reason %s When merged Then shows refusal message with detail",
+    async (reason, detailText) => {
+      const detail = makeDetail({ status: "approved" });
+      const ports = createMockPorts({
+        get: vi.fn().mockResolvedValue(detail),
+        merge: vi.fn().mockResolvedValue({
+          ok: false,
+          reason,
+          detail: detailText,
+        } as never),
+      });
+
+      renderWithI18n(
+        <ReviewDetailPage
+          id={detail.id}
+          ports={ports}
+          nav={createMockNav()}
+          renderFiles={stubRenderFiles}
+        />,
+      );
+
+      fireEvent.click(await screen.findByTestId("review-merge"));
+      const alert = await screen.findByTestId("merge-refused");
+      expect(alert).toHaveTextContent(detailText);
+      expect(alert.textContent).not.toContain(`review.merge.${reason}`);
+    },
+  );
+
+  it.each<[string, string | null, string]>([
+    ["diverged", "上游已前进，需要手动处理", "non-fast-forward on main"],
+    ["authFailed", "令牌失效", "HTTP 403"],
+    ["network", "网络错误", "dial tcp timeout"],
+    ["rejected", "被上游拒绝", "pre-receive hook declined"],
+    ["someUnknownCode", null, "raw server failure"],
+  ])(
+    "Given merged review with upstream lastSync code %s When rendered Then shows mapped copy with raw reason below or falls back to raw reason",
+    async (code, mappedCopy, rawReason) => {
+      const detail = makeDetail({
+        status: "merged",
+        upstream: {
+          url: "https://example.com/repo.git",
+          lastSync: {
+            ok: false,
+            at: Date.now() - 5_000,
+            code,
+            reason: rawReason,
+          } as never,
+        },
+      });
+      const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+      renderWithI18n(
+        <ReviewDetailPage
+          id={detail.id}
+          ports={ports}
+          nav={createMockNav()}
+          renderFiles={stubRenderFiles}
+        />,
+      );
+
+      const alert = await screen.findByTestId("upstream-failed");
+      expect(alert).toHaveTextContent(rawReason);
+      if (mappedCopy) {
+        expect(alert).toHaveTextContent(mappedCopy);
+      } else {
+        expect(alert.textContent).not.toContain("someUnknownCode");
+      }
+    },
+  );
+
+  it("Given submit, ready, and merge return delivery states When invoked Then shows sent, queued, or failed toasts", async () => {
+    const successSpy = vi.spyOn(toast, "success").mockImplementation(() => "");
+    const infoSpy = vi.spyOn(toast, "info").mockImplementation(() => "");
+    const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    // 1. submit queued & failed
+    const submitMock = vi
+      .fn()
+      .mockResolvedValueOnce({ delivery: { state: "queued" } })
+      .mockResolvedValueOnce({
+        delivery: { state: "failed", error: "session gone" },
+      });
+    const pendingDetail = makeDetail({
+      status: "pending",
+      threads: [makeThread({ draft: true })],
+    });
+    const ports1 = createMockPorts({
+      get: vi.fn().mockResolvedValue(pendingDetail),
+      submit: submitMock as never,
+    });
+    const { unmount } = renderWithI18n(
+      <ReviewDetailPage
+        id={pendingDetail.id}
+        ports={ports1}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("review-submit-open"));
+    fireEvent.click(await screen.findByTestId("review-request-changes"));
+    await waitFor(() => {
+      expect(infoSpy).toHaveBeenCalledWith("会话忙，已排队");
+    });
+    expect(successSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("review-submit-open"));
+    fireEvent.click(await screen.findByTestId("review-request-changes"));
+    await waitFor(() => {
+      expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
+        description: "session gone",
+      });
+    });
+    unmount();
+
+    // 2. ready queued
+    infoSpy.mockClear();
+    const changesDetail = makeDetail({
+      status: "changes",
+      newCommitsCount: 1,
+    });
+    const ports2 = createMockPorts({
+      get: vi.fn().mockResolvedValue(changesDetail),
+      ready: vi
+        .fn()
+        .mockResolvedValue({ delivery: { state: "queued" } }) as never,
+    });
+    const { unmount: unmount2 } = renderWithI18n(
+      <ReviewDetailPage
+        id={changesDetail.id}
+        ports={ports2}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("review-request-rereview"));
+    await waitFor(() => {
+      expect(infoSpy).toHaveBeenCalledWith("会话忙，已排队");
+    });
+    unmount2();
+
+    // 3. merge failed delivery
+    errorSpy.mockClear();
+    const approvedDetail = makeDetail({ status: "approved" });
+    const ports3 = createMockPorts({
+      get: vi.fn().mockResolvedValue(approvedDetail),
+      merge: vi.fn().mockResolvedValue({
+        ok: true,
+        delivery: { state: "failed", error: "relay timeout" },
+      }) as never,
+    });
+    renderWithI18n(
+      <ReviewDetailPage
+        id={approvedDetail.id}
+        ports={ports3}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("review-merge"));
+    await waitFor(() => {
+      expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
+        description: "relay timeout",
+      });
+    });
+  });
+
+  it("Given header close action When review has no drafts and is pending Then closes directly; When it has drafts or is approved Then asks for confirmation first", async () => {
+    // Case A: pending, no drafts → closes directly
+    const setClosedDirect = vi.fn().mockResolvedValue(undefined);
+    const pendingClean = makeDetail({
+      status: "pending",
+      threads: [makeThread({ draft: false })],
+    });
+    const { unmount: u1 } = renderWithI18n(
+      <ReviewDetailPage
+        id={pendingClean.id}
+        ports={createMockPorts({
+          get: vi.fn().mockResolvedValue(pendingClean),
+          setClosed: setClosedDirect,
+        })}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+
+    const moreBtn1 = await screen.findByRole("button", { name: "更多操作" });
+    fireEvent.pointerDown(moreBtn1);
+    fireEvent.click(moreBtn1);
+    fireEvent.click(await screen.findByTestId("review-close"));
+    await waitFor(() => {
+      expect(setClosedDirect).toHaveBeenCalledWith(pendingClean.id, true);
+    });
+    expect(
+      screen.queryByTestId("review-close-confirm"),
+    ).not.toBeInTheDocument();
+    u1();
+
+    // Case B: pending WITH unsent draft → asks for confirmation
+    const setClosedDraft = vi.fn().mockResolvedValue(undefined);
+    const pendingWithDraft = makeDetail({
+      status: "pending",
+      threads: [makeThread({ draft: true })],
+    });
+    const { unmount: u2 } = renderWithI18n(
+      <ReviewDetailPage
+        id={pendingWithDraft.id}
+        ports={createMockPorts({
+          get: vi.fn().mockResolvedValue(pendingWithDraft),
+          setClosed: setClosedDraft,
+        })}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+
+    const moreBtn2 = await screen.findByRole("button", { name: "更多操作" });
+    fireEvent.pointerDown(moreBtn2);
+    fireEvent.click(moreBtn2);
+    fireEvent.click(await screen.findByTestId("review-close"));
+    expect(setClosedDraft).not.toHaveBeenCalled();
+    const confirmBtn2 = await screen.findByTestId("review-close-confirm");
+    fireEvent.click(confirmBtn2);
+    await waitFor(() => {
+      expect(setClosedDraft).toHaveBeenCalledWith(pendingWithDraft.id, true);
+    });
+    u2();
+
+    // Case C: approved with no drafts → asks for confirmation
+    const setClosedApproved = vi.fn().mockResolvedValue(undefined);
+    const approvedClean = makeDetail({
+      status: "approved",
+      threads: [],
+    });
+    renderWithI18n(
+      <ReviewDetailPage
+        id={approvedClean.id}
+        ports={createMockPorts({
+          get: vi.fn().mockResolvedValue(approvedClean),
+          setClosed: setClosedApproved,
+        })}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+
+    const moreBtn3 = await screen.findByRole("button", { name: "更多操作" });
+    fireEvent.pointerDown(moreBtn3);
+    fireEvent.click(moreBtn3);
+    fireEvent.click(await screen.findByTestId("review-close"));
+    expect(setClosedApproved).not.toHaveBeenCalled();
+    const confirmBtn3 = await screen.findByTestId("review-close-confirm");
+    fireEvent.click(confirmBtn3);
+    await waitFor(() => {
+      expect(setClosedApproved).toHaveBeenCalledWith(approvedClean.id, true);
+    });
   });
 });

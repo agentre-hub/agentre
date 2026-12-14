@@ -101,6 +101,10 @@
       "button": "Request re-review",
       "approvedNewCommits": "{{count}} new commits since approval"
     },
+    "delivery": {
+      "queued": "Session is busy; queued",
+      "failed": "Review saved, but could not be delivered to the session"
+    },
     "merge": {
       "button": "Merge",
       "refused": "Can't merge",
@@ -108,16 +112,27 @@
       "baseCheckedOut": "Base is checked out: {{detail}}",
       "sourceMoved": "Source branch has new commits; request re-review first",
       "hostUnavailable": "Host is currently unavailable",
+      "pushRejected": "Push rejected",
+      "authFailed": "Authentication failed; check credentials or token",
+      "network": "Network error; could not reach remote",
+      "notApproved": "Review is not approved yet",
       "done": "Merged into {{base}}",
       "doneBy": "Merged into {{base}} by {{name}}",
       "retry": "Retry push",
       "upstreamOk": "Pushed upstream"
+    },
+    "upstream": {
+      "diverged": "Upstream has diverged; manual resolution required",
+      "authFailed": "Token expired or invalid",
+      "network": "Network error",
+      "rejected": "Rejected by upstream"
     },
     "hostUnavailable": {
       "offline": "{{name}} is offline; changes are unavailable",
       "outdated": "Upgrade {{name}} to view changes",
       "hosting": "Hosted repository is temporarily unavailable",
       "missing": "Branch or repository not found",
+      "otherDesktop": "Repository is on another desktop ({{name}}) that this machine cannot reach",
       "retry": "Retry",
       "threads": "Comments"
     },
@@ -125,6 +140,15 @@
       "more": "More",
       "close": "Close review",
       "reopen": "Reopen"
+    },
+    "closeConfirm": {
+      "title": "Close this review?",
+      "approved": "This review is approved and won't be merged if closed. You can reopen it later.",
+      "drafts": "{{count}} pending draft comments will not be sent if you close.",
+      "approvedAndDrafts": "This review is approved and has {{count}} pending draft comments. Closing will not merge or send drafts.",
+      "unsentSummary": "You have an unsent overall comment that will be discarded if closed.",
+      "cancel": "Cancel",
+      "confirm": "Close review"
     },
     "newDialog": {
       "title": "New review",
@@ -136,7 +160,8 @@
       "reviewer": "Reviewer",
       "reviewerMe": "Me",
       "create": "Create",
-      "pickBranch": "Pick a branch"
+      "pickBranch": "Pick a branch",
+      "loadingBranches": "Loading branches…"
     },
     "task": {
       "label": "Task",

@@ -22,8 +22,8 @@ import {
   TooltipTrigger,
 } from "../ui/tooltip";
 
-import { PersonAvatar, personName } from "./bits";
-import type { ReviewThread } from "./types";
+import { PersonAvatar, notifyDelivery, personName } from "./bits";
+import type { ActionResult, ReviewThread } from "./types";
 
 /** 对话串的界面状态（回复框草稿、已解决展开态）——挂在详情页外层，切页签与重取不丢。 */
 export type ThreadUi = {
@@ -135,7 +135,7 @@ export function ThreadCard({
   thread: ReviewThread;
   ui: ThreadUi;
   readOnly?: boolean;
-  onReply: (body: string) => Promise<void> | void;
+  onReply: (body: string) => Promise<void | ActionResult> | void;
   onResolve: (resolved: boolean) => Promise<void> | void;
   onEditDraft?: () => void;
   onDeleteDraft?: () => Promise<void> | void;
@@ -189,7 +189,7 @@ export function ThreadCard({
 
   const replyText = ui.reply[th.id];
 
-  const runAction = (fn: () => Promise<void> | void, onOk?: () => void) => {
+  const runAction = <T,>(fn: () => Promise<T> | T, onOk?: (res: T) => void) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setBusy(true);
@@ -197,10 +197,10 @@ export function ThreadCard({
     Promise.resolve()
       .then(() => fn())
       .then(
-        () => {
+        (res) => {
           inFlightRef.current = false;
           setBusy(false);
-          onOk?.();
+          onOk?.(res);
         },
         (e: unknown) => {
           inFlightRef.current = false;
@@ -216,7 +216,12 @@ export function ThreadCard({
     // 失败时保留输入内容，成功后才清空。
     runAction(
       () => onReply(v),
-      () => ui.setReply(th.id, undefined),
+      (res) => {
+        ui.setReply(th.id, undefined);
+        if (res && typeof res === "object" && "delivery" in res) {
+          notifyDelivery(res.delivery, t);
+        }
+      },
     );
   };
 

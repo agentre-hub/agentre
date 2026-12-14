@@ -1,11 +1,13 @@
 // 「新建审阅」对话框：复用 DialogShell + 看板任务表单的 pill 样式 + 分支下拉。
-import { AlertCircle, ChevronDown } from "lucide-react";
+// 打开时只拉轻量项目列表，选中单个项目后再按需拉取该项目的分支与宿主信息。
+import { AlertCircle, ChevronDown, CloudOff } from "lucide-react";
 import * as React from "react";
 
 import { TASK_PILL_CLASS, TaskProjectPill } from "../board/task-form-pills";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
 import {
   DialogShell,
   DialogShellBody,
@@ -28,13 +30,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
+import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 
-import { HostChip, PersonAvatar } from "./bits";
+import { HostChip, PersonAvatar, notifyDelivery, useHostLabel } from "./bits";
 import { ReviewTaskPill } from "./task-picker";
 import type {
+  HostUnavailableReason,
   Person,
   ReviewAgent,
+  ReviewHost,
   ReviewPorts,
   ReviewProject,
   ReviewTaskOption,
@@ -51,6 +56,23 @@ export interface NewReviewDialogProps {
   onCreated: (id: string) => void;
 }
 
+type BranchState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | {
+      status: "ok";
+      branches: string[];
+      defaultBase: string;
+      host: ReviewHost;
+      hosted: boolean;
+    }
+  | {
+      status: "error";
+      reason?: HostUnavailableReason;
+      host?: ReviewHost;
+      detail?: string;
+    };
+
 export function NewReviewDialog({
   open,
   onOpenChange,
@@ -62,9 +84,14 @@ export function NewReviewDialog({
   onCreated,
 }: NewReviewDialogProps) {
   const { t } = useUiTranslation();
+  const hostLabel = useHostLabel();
   const [projects, setProjects] = React.useState<ReviewProject[]>([]);
   const [agents, setAgents] = React.useState<ReviewAgent[]>([]);
   const [projectId, setProjectId] = React.useState<string | null>(null);
+  const [branchState, setBranchState] = React.useState<BranchState>({
+    status: "idle",
+  });
+  const [branchRetryNonce, setBranchRetryNonce] = React.useState(0);
   const [source, setSource] = React.useState("");
   const [base, setBase] = React.useState("");
   const [title, setTitle] = React.useState("");
@@ -75,6 +102,8 @@ export function NewReviewDialog({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const inFlightRef = React.useRef(false);
+  const branchReqRef = React.useRef(0);
+  const initialProjectRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -82,23 +111,19 @@ export function NewReviewDialog({
     setError(null);
     setBusy(false);
     inFlightRef.current = false;
+    setProjectId(null);
+    setBranchState({ status: "idle" });
+    setSource("");
+    setBase("");
 
     ports.projects().then(
       (ps) => {
         if (cancelled) return;
         setProjects(ps);
         const p = ps.find((x) => x.id === defaultProjectId) ?? ps[0];
-        setProjectId(p?.id ?? null);
-        setBase(p?.defaultBase ?? "");
-        const initialSource =
-          defaultSource && p?.branches.includes(defaultSource)
-            ? defaultSource
-            : (p?.branches.find(
-                (b) => b !== p.defaultBase && b.includes("/"),
-              ) ??
-              p?.branches.find((b) => b !== p.defaultBase) ??
-              "");
-        setSource(initialSource);
+        const nextId = p?.id ?? null;
+        initialProjectRef.current = nextId;
+        setProjectId(nextId);
       },
       (e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -126,9 +151,66 @@ export function NewReviewDialog({
     };
   }, [open, ports, defaultProjectId, defaultSource, defaultTaskId]);
 
+  // 仅在选中单个项目后拉取该项目的分支；切换项目时递增请求序号，丢弃迟到的旧响应。
+  React.useEffect(() => {
+    if (!open || !projectId) return;
+    const reqId = ++branchReqRef.current;
+    setBranchState({ status: "loading" });
+    setBase("");
+    setSource("");
+
+    ports.branches(projectId).then(
+      (res) => {
+        if (reqId !== branchReqRef.current) return;
+        if (!res.ok) {
+          setBranchState({
+            status: "error",
+            reason: res.reason,
+            host: res.host,
+            detail: res.detail,
+          });
+          return;
+        }
+        setBranchState({
+          status: "ok",
+          branches: res.branches,
+          defaultBase: res.defaultBase,
+          host: res.host,
+          hosted: res.hosted,
+        });
+        setBase(res.defaultBase);
+        const isInitial = projectId === initialProjectRef.current;
+        const initialSource =
+          isInitial && defaultSource && res.branches.includes(defaultSource)
+            ? defaultSource
+            : (res.branches.find(
+                (b) => b !== res.defaultBase && b.includes("/"),
+              ) ??
+              res.branches.find((b) => b !== res.defaultBase) ??
+              "");
+        setSource(initialSource);
+      },
+      (e: unknown) => {
+        if (reqId !== branchReqRef.current) return;
+        setBranchState({
+          status: "error",
+          detail: e instanceof Error ? e.message : String(e),
+        });
+      },
+    );
+  }, [open, ports, projectId, branchRetryNonce, defaultSource]);
+
   const project = projects.find((p) => p.id === projectId);
+  const branches = branchState.status === "ok" ? branchState.branches : [];
+  const host =
+    branchState.status === "ok"
+      ? branchState.host
+      : branchState.status === "error"
+        ? branchState.host
+        : undefined;
   const canCreate =
     !!project &&
+    branchState.status === "ok" &&
     !!source &&
     !!base &&
     source !== base &&
@@ -141,7 +223,7 @@ export function NewReviewDialog({
       projects.map((p, idx) => ({
         id: idx + 1,
         name: p.name,
-        depth: 0,
+        depth: p.depth ?? 0,
         color: p.color,
         icon: p.icon,
       })),
@@ -168,9 +250,13 @@ export function NewReviewDialog({
         originSessionId,
       })
       .then(
-        (id) => {
+        (res) => {
           inFlightRef.current = false;
           setBusy(false);
+          const id = typeof res === "string" ? res : res.id;
+          if (typeof res !== "string") {
+            notifyDelivery(res.delivery, t);
+          }
           onOpenChange(false);
           onCreated(id);
         },
@@ -182,28 +268,39 @@ export function NewReviewDialog({
       );
   };
 
+  const branchErrorMessage =
+    branchState.status === "error"
+      ? branchState.reason
+        ? t(`review.hostUnavailable.${branchState.reason}`, {
+            name: branchState.host
+              ? hostLabel(branchState.host)
+              : t("review.host.device"),
+          })
+        : (branchState.detail ?? t("review.hostUnavailable.hosting"))
+      : null;
+
   return (
-    <DialogShell open={open} onOpenChange={onOpenChange} size="md">
+    <DialogShell open={open} onOpenChange={onOpenChange} size="md" busy={busy}>
       <DialogShellHeader
         title={t("review.newDialog.title")}
         onClose={() => onOpenChange(false)}
       />
-      <DialogShellBody className="space-y-4">
+      <DialogShellBody className="flex flex-col gap-3.5">
         {error ? (
           <Alert variant="destructive" data-testid="new-review-error">
             <AlertCircle aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription data-selectable-text="true">
+              {error}
+            </AlertDescription>
           </Alert>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <TaskProjectPill
-            projectId={selectedProjectIdx}
             projects={projectNodes}
+            projectId={selectedProjectIdx}
             onChange={(idx) => {
               const p = idx != null ? projects[idx - 1] : undefined;
               setProjectId(p?.id ?? null);
-              setBase(p?.defaultBase ?? "");
-              setSource("");
               setTaskId(null);
             }}
           />
@@ -223,22 +320,59 @@ export function NewReviewDialog({
             }}
           />
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <BranchField
-            label={t("review.newDialog.source")}
-            value={source}
-            branches={project?.branches.filter((b) => b !== base) ?? []}
-            onChange={setSource}
-            testId="new-review-source"
-          />
-          <BranchField
-            label={t("review.newDialog.base")}
-            value={base}
-            branches={project?.branches.filter((b) => b !== source) ?? []}
-            onChange={setBase}
-            testId="new-review-base"
-          />
-        </div>
+        {branchState.status === "loading" ? (
+          <div
+            data-testid="new-review-branches-loading"
+            className="flex items-center gap-2 rounded-lg bg-field-fill px-3 py-2.5 text-xs text-muted-foreground"
+          >
+            <Spinner className="size-3.5" aria-hidden="true" />
+            <span>{t("review.newDialog.loadingBranches")}</span>
+          </div>
+        ) : branchState.status === "error" ? (
+          <Alert data-testid="new-review-branches-error">
+            <CloudOff aria-hidden="true" />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <span data-selectable-text="true">{branchErrorMessage}</span>
+                {branchState.reason && branchState.detail ? (
+                  <span
+                    data-selectable-text="true"
+                    className="text-2xs text-muted-foreground"
+                  >
+                    {branchState.detail}
+                  </span>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="new-review-branches-retry"
+                className="h-7 shrink-0 cursor-pointer text-2xs"
+                onClick={() => setBranchRetryNonce((n) => n + 1)}
+              >
+                {t("review.retry")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            <BranchField
+              label={t("review.newDialog.source")}
+              value={source}
+              branches={branches.filter((b) => b !== base)}
+              onChange={setSource}
+              testId="new-review-source"
+            />
+            <BranchField
+              label={t("review.newDialog.base")}
+              value={base}
+              branches={branches.filter((b) => b !== source)}
+              onChange={setBase}
+              testId="new-review-base"
+            />
+          </div>
+        )}
         <div>
           <p className="text-xs font-medium text-foreground">
             {t("review.newDialog.titleField")}
@@ -266,9 +400,7 @@ export function NewReviewDialog({
           />
         </div>
       </DialogShellBody>
-      <DialogShellFooter
-        left={project ? <HostChip host={project.host} /> : null}
-      >
+      <DialogShellFooter left={host ? <HostChip host={host} /> : null}>
         <DialogShellSubmit
           data-testid="new-review-create"
           busy={busy}

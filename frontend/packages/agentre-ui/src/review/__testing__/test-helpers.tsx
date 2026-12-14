@@ -6,8 +6,10 @@ import { vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../../i18n";
 import type {
+  ProjectBranchesResult,
   ReviewAgent,
   ReviewDetail,
+  ReviewHost,
   ReviewNav,
   ReviewPorts,
   ReviewProject,
@@ -60,15 +62,22 @@ export const SAMPLE_REVIEWER_AGENT: ReviewAgent = {
   color: "agent-3",
 };
 
+export const SAMPLE_HOST: ReviewHost = {
+  kind: "local",
+  deviceName: "MacBook",
+  online: true,
+};
+
+export const SAMPLE_HOST_2: ReviewHost = {
+  kind: "server",
+  online: true,
+};
+
 export const SAMPLE_PROJECT: ReviewProject = {
   id: "proj-sync-1",
   name: "agentre",
   color: "agent-2",
   icon: "rocket",
-  branches: ["main", "feat/review-ui", "fix/sync-bug"],
-  defaultBase: "main",
-  host: { kind: "local", deviceName: "MacBook", online: true },
-  hosted: false,
 };
 
 export const SAMPLE_PROJECT_2: ReviewProject = {
@@ -76,11 +85,25 @@ export const SAMPLE_PROJECT_2: ReviewProject = {
   name: "server",
   color: "agent-4",
   icon: "server",
-  branches: ["main", "feat/git-host"],
-  defaultBase: "main",
-  host: { kind: "server", online: true },
-  hosted: true,
 };
+
+export const SAMPLE_BRANCHES_BY_PROJECT: Record<string, ProjectBranchesResult> =
+  {
+    "proj-sync-1": {
+      ok: true,
+      branches: ["main", "feat/review-ui", "fix/sync-bug"],
+      defaultBase: "main",
+      host: SAMPLE_HOST,
+      hosted: false,
+    },
+    "proj-sync-2": {
+      ok: true,
+      branches: ["main", "feat/git-host"],
+      defaultBase: "main",
+      host: SAMPLE_HOST_2,
+      hosted: true,
+    },
+  };
 
 export const SAMPLE_TASKS: ReviewTaskOption[] = [
   {
@@ -125,7 +148,7 @@ export function makeSummary(
       title: "Build review module",
       agent: SAMPLE_AGENT,
     },
-    host: SAMPLE_PROJECT.host,
+    host: SAMPLE_HOST,
     updatedAt: Date.now() - 60_000,
     needsMe: true,
     task: {
@@ -228,6 +251,14 @@ export function createMockPorts(
     setClosed: vi.fn().mockResolvedValue(undefined),
     create: vi.fn().mockResolvedValue("rev-sync-new"),
     projects: vi.fn().mockResolvedValue([SAMPLE_PROJECT, SAMPLE_PROJECT_2]),
+    branches: vi.fn((projectId: string) =>
+      Promise.resolve(
+        SAMPLE_BRANCHES_BY_PROJECT[projectId] ?? {
+          ok: false,
+          reason: "missing" as const,
+        },
+      ),
+    ),
     agents: vi.fn().mockResolvedValue([SAMPLE_AGENT, SAMPLE_REVIEWER_AGENT]),
     tasks: vi.fn().mockResolvedValue(SAMPLE_TASKS),
     subscribe: vi.fn((cb: () => void) => {

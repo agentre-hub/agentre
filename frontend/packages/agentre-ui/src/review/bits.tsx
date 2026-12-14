@@ -11,12 +11,20 @@ import {
   SquareKanban,
 } from "lucide-react";
 import * as React from "react";
+import { toast } from "sonner";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { AgentAvatar } from "../ui/agent-avatar";
 
-import type { Person, ReviewHost, ReviewStatus, ReviewTaskLink } from "./types";
+import type {
+  DeliveryResult,
+  Person,
+  ReviewHost,
+  ReviewStatus,
+  ReviewTaskLink,
+  UpstreamErrorCode,
+} from "./types";
 
 const STATUS_META: Record<
   ReviewStatus,
@@ -194,6 +202,42 @@ export function PersonChip({
 
 export function personName(p: Person, me: string): string {
   return p.kind === "me" ? me : p.name;
+}
+
+/** 展示用短哈希：取前 8 位，完整哈希放在 title 属性中供悬停查看。 */
+export function shortSha(sha: string): string {
+  return sha.slice(0, 8);
+}
+
+const KNOWN_UPSTREAM_CODES = new Set<string>([
+  "diverged",
+  "authFailed",
+  "network",
+  "rejected",
+]);
+
+export function isKnownUpstreamCode(code?: string): code is UpstreamErrorCode {
+  return Boolean(code && KNOWN_UPSTREAM_CODES.has(code));
+}
+
+/** 根据写操作返回的投递状态弹 toast：queued / failed 覆盖默认成功提示，sent 或未提供时走原有提示。 */
+export function notifyDelivery(
+  delivery: DeliveryResult | undefined,
+  t: (key: string) => string,
+  onSent?: () => void,
+): void {
+  if (delivery?.state === "queued") {
+    toast.info(t("review.delivery.queued"));
+    return;
+  }
+  if (delivery?.state === "failed") {
+    toast.error(
+      t("review.delivery.failed"),
+      delivery.error ? { description: delivery.error } : undefined,
+    );
+    return;
+  }
+  onSent?.();
 }
 
 export function BranchPair({

@@ -28,7 +28,37 @@ export type HostUnavailableReason =
   | "offline"
   | "outdated"
   | "hosting"
-  | "missing";
+  | "missing"
+  | "otherDesktop";
+
+/** 写操作后把消息发到关联会话的投递结果。 */
+export type DeliveryState = "sent" | "queued" | "failed";
+
+export type DeliveryResult = {
+  state: DeliveryState;
+  error?: string;
+};
+
+export type ActionResult = {
+  delivery?: DeliveryResult;
+};
+
+export type CreateReviewResult =
+  | string
+  | { id: string; delivery?: DeliveryResult };
+
+/** 推送上游的已知错误码（未知码退回展示原始 reason）。 */
+export type UpstreamErrorCode =
+  | "diverged"
+  | "authFailed"
+  | "network"
+  | "rejected";
+
+export type UpstreamResult = {
+  ok: boolean;
+  code?: UpstreamErrorCode | (string & {});
+  reason?: string;
+};
 
 export type ReviewAgent = {
   kind: "agent";
@@ -139,21 +169,37 @@ export type TimelineEvent =
       actor: Person;
       kind: "upstream";
       ok: boolean;
+      code?: UpstreamErrorCode | (string & {});
       reason?: string;
     }
   | { id: string; at: number; actor: Person; kind: "closed" }
   | { id: string; at: number; actor: Person; kind: "reopened" };
 
+/** 列表 / 详情 / 选择器共用的轻量项目信息（不含分支与宿主，避免全量探测每台机器）。 */
 export type ReviewProject = {
   id: string;
   name: string;
   color: string;
   icon: string;
-  branches: string[];
-  defaultBase: string;
-  host: ReviewHost;
-  hosted: boolean;
+  depth?: number;
+  parentId?: string;
 };
+
+/** 选中单个项目后再按需拉取的分支列表与宿主信息。 */
+export type ProjectBranchesResult =
+  | {
+      ok: true;
+      branches: string[];
+      defaultBase: string;
+      host: ReviewHost;
+      hosted: boolean;
+    }
+  | {
+      ok: false;
+      reason: HostUnavailableReason;
+      host?: ReviewHost;
+      detail?: string;
+    };
 
 export type ReviewSummary = {
   id: string;
@@ -184,7 +230,12 @@ export type ReviewDetail = ReviewSummary & {
   newCommitsCount?: number;
   upstream?: {
     url: string;
-    lastSync?: { ok: boolean; at: number; reason?: string };
+    lastSync?: {
+      ok: boolean;
+      at: number;
+      code?: UpstreamErrorCode | (string & {});
+      reason?: string;
+    };
   };
 };
 
@@ -227,10 +278,14 @@ export type MergeRefusal =
   | "conflict"
   | "baseCheckedOut"
   | "sourceMoved"
-  | "hostUnavailable";
+  | "hostUnavailable"
+  | "pushRejected"
+  | "authFailed"
+  | "network"
+  | "notApproved";
 
 export type MergeResult =
-  | { ok: true; upstream?: { ok: boolean; reason?: string } }
+  | { ok: true; upstream?: UpstreamResult; delivery?: DeliveryResult }
   | { ok: false; reason: MergeRefusal; detail?: string; files?: string[] };
 
 export type NewReviewInput = {
@@ -262,23 +317,32 @@ export interface ReviewPorts {
   updateDraft(id: string, threadId: string, body: string): Promise<void>;
   deleteDraft(id: string, threadId: string): Promise<void>;
   /** 回复立即发出。 */
-  reply(id: string, threadId: string, body: string): Promise<void>;
+  reply(
+    id: string,
+    threadId: string,
+    body: string,
+  ): Promise<void | ActionResult>;
   /** 就某次提交的整体意见回复（立即发出）。 */
-  replySummary(id: string, eventId: string, body: string): Promise<void>;
+  replySummary(
+    id: string,
+    eventId: string,
+    body: string,
+  ): Promise<void | ActionResult>;
   resolveThread(id: string, threadId: string, resolved: boolean): Promise<void>;
   submit(
     id: string,
     verdict: "changes" | "approve",
     summary: string,
     fixAgentId?: string,
-  ): Promise<void>;
+  ): Promise<void | ActionResult>;
   /** 请求重审（源分支有新提交时创建下一轮并回到待审）。 */
-  ready(id: string): Promise<void>;
+  ready(id: string): Promise<void | ActionResult>;
   merge(id: string, method: MergeMethod): Promise<MergeResult>;
-  retryUpstream(id: string): Promise<{ ok: boolean; reason?: string }>;
+  retryUpstream(id: string): Promise<UpstreamResult>;
   setClosed(id: string, closed: boolean): Promise<void>;
-  create(input: NewReviewInput): Promise<string>;
+  create(input: NewReviewInput): Promise<CreateReviewResult>;
   projects(): Promise<ReviewProject[]>;
+  branches(projectId: string): Promise<ProjectBranchesResult>;
   agents(): Promise<ReviewAgent[]>;
   tasks(): Promise<ReviewTaskOption[]>;
   /** 数据变化时回调。 */

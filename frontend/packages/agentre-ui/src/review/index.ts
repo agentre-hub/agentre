@@ -42,7 +42,11 @@ export {
 } from "./thread";
 export {
   REVIEW_STATUSES,
+  type ActionResult,
   type Commit,
+  type CreateReviewResult,
+  type DeliveryResult,
+  type DeliveryState,
   type DiffRange,
   type FilesResult,
   type HostUnavailableReason,
@@ -51,6 +55,7 @@ export {
   type MergeResult,
   type NewReviewInput,
   type Person,
+  type ProjectBranchesResult,
   type ReviewAgent,
   type ReviewDetail,
   type ReviewFileChange,
@@ -67,6 +72,8 @@ export {
   type Round,
   type ThreadMessage,
   type TimelineEvent,
+  type UpstreamErrorCode,
+  type UpstreamResult,
 } from "./types";
 export { usePortsData } from "./use-ports-data";
 export { useSubmitVariant } from "./use-submit-variant";

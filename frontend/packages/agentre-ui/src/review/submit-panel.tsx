@@ -35,7 +35,13 @@ import {
 } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 
-import { PersonAvatar, PersonChip, personName } from "./bits";
+import {
+  PersonAvatar,
+  PersonChip,
+  isKnownUpstreamCode,
+  notifyDelivery,
+  personName,
+} from "./bits";
 import { useRangeLabel } from "./thread";
 import type {
   MergeMethod,
@@ -96,14 +102,16 @@ export function useSubmitState(
         verdict === "changes" && needsFixer ? fixer : undefined,
       )
       .then(
-        () => {
+        (res) => {
           inFlightRef.current = false;
           setBusy(false);
           setSummary("");
           setOpen(false);
-          if (verdict === "changes") {
-            toast.success(t("review.submit.sent", { round: r.round }));
-          }
+          notifyDelivery(res?.delivery, t, () => {
+            if (verdict === "changes") {
+              toast.success(t("review.submit.sent", { round: r.round }));
+            }
+          });
         },
         (e: unknown) => {
           inFlightRef.current = false;
@@ -322,6 +330,7 @@ const isOpen = (r: ReviewDetail) =>
 
 /** 请求重审：同步 ref 锁防止双击重复触发。 */
 export function useReady(r: ReviewDetail | undefined, ports: ReviewPorts) {
+  const { t } = useUiTranslation();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const inFlightRef = React.useRef(false);
@@ -337,9 +346,10 @@ export function useReady(r: ReviewDetail | undefined, ports: ReviewPorts) {
     setBusy(true);
     setError(null);
     ports.ready(r.id).then(
-      () => {
+      (res) => {
         inFlightRef.current = false;
         setBusy(false);
+        notifyDelivery(res?.delivery, t);
       },
       (e: unknown) => {
         inFlightRef.current = false;
@@ -355,6 +365,7 @@ export type ReadyState = ReturnType<typeof useReady>;
 
 /** 合并按钮（分裂按钮：squash / merge 可选）与上游重试，均带双击防重锁。 */
 export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
+  const { t } = useUiTranslation();
   const [method, setMethod] = React.useState<MergeMethod>("squash");
   const [busy, setBusy] = React.useState(false);
   const [refusal, setRefusal] = React.useState<{
@@ -363,14 +374,17 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
     files?: string[];
   } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [upstreamError, setUpstreamError] = React.useState<string | null>(null);
+  const [upstreamFailure, setUpstreamFailure] = React.useState<{
+    code?: string;
+    reason?: string;
+  } | null>(null);
   const inFlightRef = React.useRef(false);
   const status = r?.status;
 
   React.useEffect(() => {
     setRefusal(null);
     setError(null);
-    setUpstreamError(null);
+    setUpstreamFailure(null);
   }, [status]);
 
   const merge = () => {
@@ -389,8 +403,14 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
             detail: res.detail,
             files: res.files,
           });
-        } else if (res.upstream && !res.upstream.ok) {
-          setUpstreamError(res.upstream.reason ?? "");
+        } else {
+          notifyDelivery(res.delivery, t);
+          if (res.upstream && !res.upstream.ok) {
+            setUpstreamFailure({
+              code: res.upstream.code,
+              reason: res.upstream.reason,
+            });
+          }
         }
       },
       (e: unknown) => {
@@ -405,17 +425,21 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
     if (!r || inFlightRef.current) return;
     inFlightRef.current = true;
     setBusy(true);
-    setUpstreamError(null);
+    setUpstreamFailure(null);
     ports.retryUpstream(r.id).then(
       (res) => {
         inFlightRef.current = false;
         setBusy(false);
-        if (!res.ok && res.reason) setUpstreamError(res.reason);
+        if (!res.ok) {
+          setUpstreamFailure({ code: res.code, reason: res.reason });
+        }
       },
       (e: unknown) => {
         inFlightRef.current = false;
         setBusy(false);
-        setUpstreamError(e instanceof Error ? e.message : String(e));
+        setUpstreamFailure({
+          reason: e instanceof Error ? e.message : String(e),
+        });
       },
     );
   };
@@ -426,7 +450,7 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
     busy,
     refusal,
     error,
-    upstreamError,
+    upstreamFailure,
     merge,
     retry,
   };
@@ -533,9 +557,11 @@ export function ActionNotice({
   const { t } = useUiTranslation();
   const sync = r.upstream?.lastSync;
   const staleApproval = r.status === "approved" && (r.newCommitsCount ?? 0) > 0;
-  const upstreamFailReason =
-    m.upstreamError ??
-    (r.status === "merged" && sync && !sync.ok ? sync.reason : null);
+  const upstreamFailure =
+    m.upstreamFailure ??
+    (r.status === "merged" && sync && !sync.ok
+      ? { code: sync.code, reason: sync.reason }
+      : null);
 
   const items: React.ReactNode[] = [];
 
@@ -571,6 +597,8 @@ export function ActionNotice({
       m.refusal.files && m.refusal.files.length > 0
         ? m.refusal.files.join(", ")
         : (m.refusal.detail ?? "");
+    const interpolatesDetail =
+      m.refusal.reason === "conflict" || m.refusal.reason === "baseCheckedOut";
     items.push(
       <Alert
         key="merge-refused"
@@ -580,7 +608,12 @@ export function ActionNotice({
         <XCircle aria-hidden="true" />
         <AlertTitle>{t("review.merge.refused")}</AlertTitle>
         <AlertDescription data-selectable-text="true">
-          {t(`review.merge.${m.refusal.reason}`, { base: r.base, detail })}
+          <span>
+            {t(`review.merge.${m.refusal.reason}`, { base: r.base, detail })}
+          </span>
+          {!interpolatesDetail && detail ? (
+            <span className="mt-0.5 block text-2xs opacity-90">{detail}</span>
+          ) : null}
         </AlertDescription>
       </Alert>,
     );
@@ -600,7 +633,10 @@ export function ActionNotice({
     );
   }
 
-  if (r.status === "merged" && upstreamFailReason !== null) {
+  if (r.status === "merged" && upstreamFailure !== null) {
+    const knownCode = isKnownUpstreamCode(upstreamFailure.code)
+      ? upstreamFailure.code
+      : null;
     items.push(
       <Alert
         key="upstream-failed"
@@ -610,7 +646,25 @@ export function ActionNotice({
         <CloudOff aria-hidden="true" />
         <AlertTitle>{t("review.tl.upstreamFail")}</AlertTitle>
         <AlertDescription>
-          <span data-selectable-text="true">{upstreamFailReason}</span>
+          {knownCode ? (
+            <>
+              <span data-selectable-text="true">
+                {t(`review.upstream.${knownCode}`)}
+              </span>
+              {upstreamFailure.reason ? (
+                <span
+                  data-selectable-text="true"
+                  className="mt-0.5 block text-2xs opacity-90"
+                >
+                  {upstreamFailure.reason}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span data-selectable-text="true">
+              {upstreamFailure.reason ?? ""}
+            </span>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -866,10 +920,11 @@ export function SummaryThread({
     setBusy(true);
     setError(null);
     ports.replySummary(r.id, eventId, v).then(
-      () => {
+      (res) => {
         inFlightRef.current = false;
         setBusy(false);
         setText(null);
+        notifyDelivery(res?.delivery, t);
       },
       (e: unknown) => {
         inFlightRef.current = false;

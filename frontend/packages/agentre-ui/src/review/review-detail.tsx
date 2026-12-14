@@ -26,6 +26,13 @@ import { MarkdownText } from "../transcript/markdown-text";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
+  DialogShell,
+  DialogShellBody,
+  DialogShellFooter,
+  DialogShellHeader,
+  DialogShellSubmit,
+} from "../ui/dialog-shell";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -50,7 +57,9 @@ import {
   PersonChip,
   StatusBadge,
   TaskChip,
+  isKnownUpstreamCode,
   personName,
+  shortSha,
   useHostLabel,
 } from "./bits";
 import {
@@ -95,7 +104,12 @@ export interface ReviewDetailPageProps {
   className?: string;
 }
 
-export function ReviewDetailPage({
+export function ReviewDetailPage(props: ReviewDetailPageProps) {
+  // 按审阅 id 分键，切换审阅时隔离整体意见、修改人、回复草稿与范围选择；同一审阅内切页签与重取仍保留状态。
+  return <ReviewDetailInner key={props.id} {...props} />;
+}
+
+function ReviewDetailInner({
   id,
   ports,
   nav,
@@ -110,6 +124,7 @@ export function ReviewDetailPage({
   const [rangeKey, setRangeKey] = React.useState("all");
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [closingBusy, setClosingBusy] = React.useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
   const closeInFlightRef = React.useRef(false);
 
   const range: DiffRange = React.useMemo(
@@ -144,6 +159,7 @@ export function ReviewDetailPage({
       () => {
         closeInFlightRef.current = false;
         setClosingBusy(false);
+        setCloseConfirmOpen(false);
       },
       (e: unknown) => {
         closeInFlightRef.current = false;
@@ -151,6 +167,20 @@ export function ReviewDetailPage({
         setActionError(e instanceof Error ? e.message : String(e));
       },
     );
+  };
+
+  const draftCount = r?.threads.filter((th) => th.draft).length ?? 0;
+  const hasUnsentSummary = s.summary.trim() !== "";
+  const needsCloseConfirm =
+    r?.status === "approved" || draftCount > 0 || hasUnsentSummary;
+
+  const handleRequestClose = () => {
+    if (needsCloseConfirm) {
+      setActionError(null);
+      setCloseConfirmOpen(true);
+    } else {
+      handleSetClosed(true);
+    }
   };
 
   if (detail.error && !r) {
@@ -269,7 +299,8 @@ export function ReviewDetailPage({
         r={r}
         nav={nav}
         closingBusy={closingBusy}
-        onSetClosed={handleSetClosed}
+        onRequestClose={handleRequestClose}
+        onReopen={() => handleSetClosed(false)}
       />
       <div className="flex h-10 shrink-0 items-center gap-2 px-5">
         <SegmentedControl
@@ -329,8 +360,11 @@ export function ReviewDetailPage({
                     className="text-xs"
                   >
                     {t("review.range.round", { n: x.n })}{" "}
-                    <span className="ml-1 font-mono text-3xs text-muted-foreground">
-                      {x.head}
+                    <span
+                      title={x.head}
+                      className="ml-1 font-mono text-3xs text-muted-foreground"
+                    >
+                      {shortSha(x.head)}
                     </span>
                   </SelectItem>
                 ))}
@@ -373,6 +407,54 @@ export function ReviewDetailPage({
           onJump={jumpToThread}
         />
       ) : null}
+      <DialogShell
+        open={closeConfirmOpen}
+        onOpenChange={setCloseConfirmOpen}
+        size="sm"
+        danger
+        busy={closingBusy}
+      >
+        <DialogShellHeader
+          title={t("review.closeConfirm.title")}
+          danger
+          onClose={() => setCloseConfirmOpen(false)}
+        />
+        <DialogShellBody>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {r.status === "approved" && draftCount > 0
+              ? t("review.closeConfirm.approvedAndDrafts", {
+                  count: draftCount,
+                })
+              : r.status === "approved"
+                ? t("review.closeConfirm.approved")
+                : draftCount > 0
+                  ? t("review.closeConfirm.drafts", { count: draftCount })
+                  : t("review.closeConfirm.unsentSummary")}
+          </p>
+        </DialogShellBody>
+        <DialogShellFooter error={actionError}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={closingBusy}
+            onClick={() => setCloseConfirmOpen(false)}
+            className="cursor-pointer"
+          >
+            {t("review.closeConfirm.cancel")}
+          </Button>
+          <DialogShellSubmit
+            variant="destructive"
+            size="sm"
+            busy={closingBusy}
+            data-testid="review-close-confirm"
+            onClick={() => handleSetClosed(true)}
+            className="cursor-pointer"
+          >
+            {t("review.closeConfirm.confirm")}
+          </DialogShellSubmit>
+        </DialogShellFooter>
+      </DialogShell>
     </div>
   );
 }
@@ -469,12 +551,14 @@ function Header({
   r,
   nav,
   closingBusy,
-  onSetClosed,
+  onRequestClose,
+  onReopen,
 }: {
   r: ReviewDetail;
   nav: ReviewNav;
   closingBusy: boolean;
-  onSetClosed: (closed: boolean) => void;
+  onRequestClose: () => void;
+  onReopen: () => void;
 }) {
   const { t } = useUiTranslation();
   const origin = r.origin;
@@ -527,7 +611,7 @@ function Header({
                 <DropdownMenuItem
                   disabled={closingBusy}
                   data-testid="review-reopen"
-                  onSelect={() => onSetClosed(false)}
+                  onSelect={onReopen}
                 >
                   <RotateCcw className="size-3.5" aria-hidden="true" />
                   {t("review.actions.reopen")}
@@ -537,7 +621,7 @@ function Header({
                   variant="destructive"
                   disabled={closingBusy}
                   data-testid="review-close"
-                  onSelect={() => onSetClosed(true)}
+                  onSelect={onRequestClose}
                 >
                   <XCircle className="size-3.5" aria-hidden="true" />
                   {t("review.actions.close")}
@@ -696,7 +780,9 @@ function TimelineItem({
               data-selectable-text="true"
               className="flex gap-2 text-2xs"
             >
-              <span className="font-mono text-muted-foreground">{c.sha}</span>
+              <span title={c.sha} className="font-mono text-muted-foreground">
+                {shortSha(c.sha)}
+              </span>
               <span className="truncate">{c.subject}</span>
             </li>
           ))}
@@ -750,13 +836,14 @@ function TimelineItem({
       extra = (
         <span
           data-selectable-text="true"
+          title={e.sha}
           className="font-mono text-2xs text-muted-foreground"
         >
-          {e.sha}
+          {shortSha(e.sha)}
         </span>
       );
       break;
-    case "upstream":
+    case "upstream": {
       icon = e.ok ? (
         <Upload className="size-3.5" aria-hidden="true" />
       ) : (
@@ -764,15 +851,27 @@ function TimelineItem({
       );
       tone = e.ok ? "text-muted-foreground" : "text-destructive-text";
       text = e.ok ? t("review.tl.upstreamOk") : t("review.tl.upstreamFail");
-      extra = e.reason ? (
-        <p
-          data-selectable-text="true"
-          className="mt-0.5 text-2xs text-destructive-text"
-        >
-          {e.reason}
-        </p>
-      ) : null;
+      const knownCode = isKnownUpstreamCode(e.code) ? e.code : null;
+      extra =
+        knownCode || e.reason ? (
+          <div className="mt-0.5 flex flex-col gap-0.5 text-2xs text-destructive-text">
+            {knownCode ? (
+              <p data-selectable-text="true">
+                {t(`review.upstream.${knownCode}`)}
+              </p>
+            ) : null}
+            {e.reason ? (
+              <p
+                data-selectable-text="true"
+                className={knownCode ? "opacity-80" : undefined}
+              >
+                {e.reason}
+              </p>
+            ) : null}
+          </div>
+        ) : null;
       break;
+    }
     case "closed":
       icon = <XCircle className="size-3.5" aria-hidden="true" />;
       text = t("review.tl.closed");

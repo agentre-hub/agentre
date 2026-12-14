@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommentEditor, ThreadCard, useThreadUi } from "../thread";
 import type { ReviewThread } from "../types";
@@ -36,6 +37,9 @@ function ThreadHarness({
 }
 
 describe("ThreadCard & CommentEditor", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it("Given an open thread When user replies Then calls onReply and clears input on success", async () => {
     const onReply = vi.fn().mockResolvedValue(undefined);
     renderWithI18n(
@@ -146,5 +150,44 @@ describe("ThreadCard & CommentEditor", () => {
     expect(screen.getByText("Left · Lines 5–7")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given onReply resolves with queued or failed delivery Then shows delivery toast", async () => {
+    const infoSpy = vi.spyOn(toast, "info").mockImplementation(() => "");
+    const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const onReply = vi
+      .fn()
+      .mockResolvedValueOnce({ delivery: { state: "queued" } })
+      .mockResolvedValueOnce({
+        delivery: { state: "failed", error: "channel closed" },
+      });
+
+    renderWithI18n(
+      <ThreadHarness
+        thread={makeThread()}
+        onReply={onReply as never}
+        onResolve={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("thread-reply-open"));
+    fireEvent.change(screen.getByTestId("thread-reply-input"), {
+      target: { value: "Queued reply" },
+    });
+    fireEvent.click(screen.getByTestId("thread-reply-send"));
+    await waitFor(() => {
+      expect(infoSpy).toHaveBeenCalledWith("会话忙，已排队");
+    });
+
+    fireEvent.click(screen.getByTestId("thread-reply-open"));
+    fireEvent.change(screen.getByTestId("thread-reply-input"), {
+      target: { value: "Failed reply" },
+    });
+    fireEvent.click(screen.getByTestId("thread-reply-send"));
+    await waitFor(() => {
+      expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
+        description: "channel closed",
+      });
+    });
   });
 });
