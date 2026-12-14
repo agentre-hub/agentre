@@ -2,14 +2,18 @@ package bootstrap
 
 import (
 	"context"
+	"strings"
 
 	"github.com/cago-frame/cago/pkg/gogo"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/repository/attachment_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/sync_account_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/internal/service/attachment_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 )
@@ -45,9 +49,47 @@ func InitServer(ctx context.Context) error {
 	syncSvc := sync_svc.New(svc)
 	sync_svc.SetDefault(syncSvc)
 	initDeviceFacts(svc, syncSvc)
+	initAttachments(ctx, svc)
 	logger.Ctx(ctx).Debug("bootstrap.InitServer: services initialized",
 		zap.Bool("hasServerURL", baseURL != ""))
 	return nil
+}
+
+func initAttachments(ctx context.Context, server server_svc.ServerSvc) {
+	if prev := attachment_svc.Default(); prev != nil {
+		prev.Stop()
+	}
+	var client server_svc.AttachmentClient
+	if c, ok := server.(server_svc.AttachmentClient); ok {
+		client = c
+	}
+	attSvc := attachment_svc.New(attachment_svc.Options{
+		Repo:   attachment_repo.AttachmentStore(),
+		Server: client,
+		AccountID: func(ctx context.Context) (int64, bool) {
+			row, err := server_state_repo.ServerState().Get(ctx)
+			if err != nil || row == nil || !row.IsLoggedIn() {
+				return 0, false
+			}
+			u := strings.TrimRight(strings.TrimSpace(row.ServerURL), "/")
+			if u == "" || row.ServerUserID <= 0 {
+				return 0, false
+			}
+			key, err := sync_account_repo.SyncAccount().EnsureKey(ctx, u, row.ServerUserID)
+			if err != nil || key <= 0 {
+				return 0, false
+			}
+			return key, true
+		},
+		ReferencedHashes: func(ctx context.Context) (map[string]struct{}, error) {
+			if r := review_repo.Review(); r != nil {
+				return r.ReferencedAttachmentHashes(ctx)
+			}
+			return nil, nil
+		},
+	})
+	attachment_svc.Register(attSvc)
+	attSvc.Start(ctx)
 }
 
 // replayOnLoginServer 在 server_svc 报告账号登录成功 / 服务端恢复可达时，补发记在 server
@@ -65,6 +107,13 @@ func (s *replayOnLoginServer) SetEmitter(emit func(any)) {
 		if m, ok := payload.(map[string]any); ok {
 			if kind, _ := m["kind"].(string); kind == "logged_in" || kind == "server_online" {
 				pendingDeleteReplay.Server()
+				if att := attachment_svc.Default(); att != nil {
+					if kind == "logged_in" {
+						att.OnLogin(context.Background())
+					} else {
+						att.OnNetworkRecovery(context.Background())
+					}
+				}
 			}
 		}
 	})
@@ -125,6 +174,9 @@ func ServerBoot(ctx context.Context) {
 		server_svc.Server().RefreshWithBackoff(ctx)
 		// 登录刷新过了：补发 server 那一份没删成的待删除（没登录则原样留着）。
 		pendingDeleteReplay.Server()
+		if att := attachment_svc.Default(); att != nil {
+			att.OnNetworkRecovery(ctx)
+		}
 		logger.Ctx(ctx).Debug("bootstrap.ServerBoot: refresh completed",
 			zap.Int64("userId", row.ServerUserID), zap.Int64("deviceId", row.DeviceID))
 		return nil

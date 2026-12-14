@@ -28,6 +28,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/sysnotify"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
+	"github.com/agentre-hub/agentre/internal/repository/attachment_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
@@ -45,6 +46,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/app_settings_svc"
+	"github.com/agentre-hub/agentre/internal/service/attachment_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
@@ -163,6 +165,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 	review_repo.RegisterReviewThread(review_repo.NewReviewThread())
 	review_repo.RegisterReviewComment(review_repo.NewReviewComment())
 	review_repo.RegisterReviewMark(review_repo.NewReviewMark())
+	attachment_repo.RegisterAttachment(attachment_repo.NewAttachment())
 	issue_svc.SetDefault(issue_svc.New())
 	memory_repo.RegisterMemory(memory_repo.NewMemory())
 	workspace_fs_repo.RegisterWorkRoot(workspace_fs_repo.NewWorkRoot())
@@ -414,6 +417,9 @@ func (r *Runtime) DataDir() string {
 
 // Close flushes logger buffers.
 func (r *Runtime) Close() {
+	if att := attachment_svc.Default(); att != nil {
+		att.Stop()
+	}
 	if r != nil && r.reclaimer != nil {
 		r.reclaimer.Stop()
 	}

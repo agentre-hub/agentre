@@ -16,6 +16,9 @@ const AppName = "agentre"
 // 与 AppName 分开，保证 agentre desktop 与 agentred daemon 在同机运行时文件系统完全隔离。
 const AppNameAgentred = "agentred"
 
+// ReviewAttachmentsDirName 是审阅附件在 AppDataDir 下的存储目录名。
+const ReviewAttachmentsDirName = "review-attachments"
+
 // Channel 是构建渠道：正式版(stable)、Beta、Nightly 与 Dev 地位相同，只由构建标记决定，
 // 与运行方式(wails dev / go run / 安装包)无关。
 type Channel string
@@ -146,6 +149,16 @@ func AppDataDir() (string, error) {
 // config root. Isolation guards use the same canonical definition.
 func DefaultAppDataDir(base string, c Channel) string {
 	return filepath.Join(base, c.Identity().DataDirName)
+}
+
+// ReviewAttachmentsDir 返回桌面端审阅附件的本机根目录：<AppDataDir>/review-attachments。
+// 经由 AppDataDir 解析，自动尊重 AGENTRE_DATA_DIR 覆盖与构建渠道隔离。
+func ReviewAttachmentsDir() (string, error) {
+	base, err := AppDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, ReviewAttachmentsDirName), nil
 }
 
 // AgentredDataDir 返回 agentred daemon 的本地状态根目录。

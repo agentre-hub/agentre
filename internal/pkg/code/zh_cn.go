@@ -334,4 +334,14 @@ var zhCN = map[int]string{
 	MemorySensitiveContent: "记忆内容像是密钥或令牌，不能写进记忆",
 	MemoryNoPrevious:       "这条记忆没有上一版可恢复",
 	MemoryNotOwnLayer:      "agent 只能写它所属的层：全局、它所在的部门及上级部门、它自己、本会话所在的项目",
+
+	// 审阅附件
+	AttachmentTooLarge:      "附件超过 25 MiB 上限",
+	AttachmentNotFound:      "附件不存在",
+	AttachmentNotUploaded:   "附件还没上传完",
+	AttachmentQuotaExceeded: "托管空间已满",
+	AttachmentOffline:       "无法连接到服务端，暂时无法获取附件",
+	AttachmentNotText:       "该附件不是可按行阅读的 UTF-8 文本，或超过 1 MiB 上限",
+	AttachmentHashMismatch:  "附件内容校验失败",
+	AttachmentAmbiguousID:   "附件标识前缀匹配到多个附件，请提供更长的前缀",
 }

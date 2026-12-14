@@ -489,3 +489,15 @@ const (
 	MemoryNoPrevious                      // 没有上一版可恢复
 	MemoryNotOwnLayer                     // AI 写入的层不是本会话 agent 所属的层(决策 7)
 )
+
+// 审阅附件 21200~21299
+const (
+	AttachmentTooLarge      = iota + 21200 // 单个附件超过 25 MiB 上限
+	AttachmentNotFound                     // 附件不存在
+	AttachmentNotUploaded                  // 附件尚未上传到服务端
+	AttachmentQuotaExceeded                // 账号托管空间已满
+	AttachmentOffline                      // 无法连接到服务端，暂时无法获取附件
+	AttachmentNotText                      // 附件不是可按行阅读的 UTF-8 文本或超过 1 MiB
+	AttachmentHashMismatch                 // 附件内容哈希校验失败
+	AttachmentAmbiguousID                  // 附件短标识前缀不唯一
+)

@@ -334,4 +334,14 @@ var enUS = map[int]string{
 	MemorySensitiveContent: "Memory looks like a key or token; credentials cannot be stored in memory",
 	MemoryNoPrevious:       "This memory has no previous version to restore",
 	MemoryNotOwnLayer:      "An agent can only write memories in its own layers: global, its department and the departments above it, itself, and this session's project",
+
+	// Review attachments
+	AttachmentTooLarge:      "Attachment exceeds the 25 MiB limit",
+	AttachmentNotFound:      "Attachment not found",
+	AttachmentNotUploaded:   "Attachment has not finished uploading yet",
+	AttachmentQuotaExceeded: "Hosting storage quota exceeded",
+	AttachmentOffline:       "Cannot reach the server to download this attachment",
+	AttachmentNotText:       "Attachment is not a readable UTF-8 text file within 1 MiB",
+	AttachmentHashMismatch:  "Attachment content hash mismatch",
+	AttachmentAmbiguousID:   "Attachment ID prefix matches multiple attachments; provide a longer prefix",
 }
