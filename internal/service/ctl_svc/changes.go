@@ -1,6 +1,7 @@
 package ctl_svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -33,20 +35,81 @@ var refFields = map[agentrewire.CtlKind]map[string]agentrewire.CtlKind{
 	agentrewire.CtlKind_CTL_KIND_ENGINE: {
 		"providerId": agentrewire.CtlKind_CTL_KIND_PROVIDER, "modelId": agentrewire.CtlKind_CTL_KIND_MODEL,
 	},
+	agentrewire.CtlKind_CTL_KIND_AUTOMATION: {
+		"projectId": agentrewire.CtlKind_CTL_KIND_PROJECT, "agentId": agentrewire.CtlKind_CTL_KIND_AGENT,
+		"engineId": agentrewire.CtlKind_CTL_KIND_ENGINE,
+	},
 }
 
 // secretFields 是只写的密钥字段。
 var secretFields = map[string]bool{"apiKey": true}
 
-// namer 按 id 取资源的显示名，按类型惰性列一次。
+// namer 按 id 取资源的显示名，按类型惰性列一次；设备同样惰性取一次（清单 + 引用 → 名字）。
 type namer struct {
-	h     *ctlHandler
-	ctx   context.Context
-	lists map[agentrewire.CtlKind][]*agentrewire.CtlResource
+	h      *ctlHandler
+	ctx    context.Context
+	lists  map[agentrewire.CtlKind][]*agentrewire.CtlResource
+	device deviceNames
 }
 
 func (h *ctlHandler) newNamer(ctx context.Context) *namer {
-	return &namer{h: h, ctx: ctx, lists: map[agentrewire.CtlKind][]*agentrewire.CtlResource{}}
+	return &namer{
+		h: h, ctx: ctx, lists: map[agentrewire.CtlKind][]*agentrewire.CtlResource{},
+		device: deviceNames{ctx: ctx, catalog: h.resources.Devices, names: map[string]string{}},
+	}
+}
+
+// deviceNames 把设备引用（名字 / 指纹 / local）写成审批卡上的名字，清单只取一次。
+type deviceNames struct {
+	ctx     context.Context
+	catalog DeviceCatalog
+	loaded  bool
+	refs    []ctldoc.DeviceRef
+	names   map[string]string
+}
+
+// label 是引用在卡上的写法：认得出来就写设备名（名字与指纹写同一个名字），认不出原样交回——
+// 写入随后会用同一条规则拒绝它，卡片上写什么不影响结果。
+func (d *deviceNames) label(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return ""
+	}
+	if name, ok := d.names[ref]; ok {
+		return name
+	}
+	name := ref
+	if i, err := ctldoc.ResolveDevice(d.inventory(), ref); err == nil && i >= 0 {
+		name = cmp.Or(strings.TrimSpace(d.refs[i].Label), ref)
+	}
+	d.names[ref] = name
+	return name
+}
+
+// inventory 是两张清单的并集：会话设备认得 agentred，执行设备认得没进派发的账号桌面端。
+func (d *deviceNames) inventory() []ctldoc.DeviceRef {
+	if d.loaded {
+		return d.refs
+	}
+	d.loaded = true
+	seen := map[string]bool{}
+	add := func(refs []ctldoc.DeviceRef, err error) {
+		if err != nil {
+			return
+		}
+		for _, r := range refs {
+			if seen[r.Fingerprint] {
+				continue
+			}
+			seen[r.Fingerprint] = true
+			d.refs = append(d.refs, r)
+		}
+	}
+	if d.catalog != nil {
+		add(d.catalog.SessionDevices(d.ctx))
+		add(d.catalog.ExecutionDevices(d.ctx))
+	}
+	return d.refs
 }
 
 func (n *namer) find(kind agentrewire.CtlKind, match func(*agentrewire.CtlResource) bool) *agentrewire.CtlResource {
@@ -191,18 +254,85 @@ func (n *namer) fieldChanges(kind agentrewire.CtlKind, cur, next *agentrewire.Ct
 			}
 			out = append(out, changes...)
 		default:
-			var before *string
-			if cm != nil {
-				before = n.format(kind, cm, fd)
-			}
-			after := n.format(kind, nm, fd)
-			if cm != nil && sameValue(before, after) {
+			// 「变了没有」按原始值判断：展示值会丢信息（脚本只剩行数、密钥只剩 ***），
+			// 拿它比会把真正的改动整条藏起来。
+			if cm != nil && !n.fieldChanged(kind, f, cm, nm, fd) {
 				continue
 			}
+			before, after := n.fieldLabels(kind, f, cur, next, cm, nm, fd)
 			out = append(out, &agentrewire.CtlFieldChange{Field: f, Before: before, After: after})
 		}
 	}
 	return out, nil
+}
+
+// fieldChanged 报告一个字段的原始值是否变了。顺序不同不算（自动化的环境变量），其余按值比。
+func (n *namer) fieldChanged(kind agentrewire.CtlKind, field string, cm, nm protoreflect.Message, fd protoreflect.FieldDescriptor) bool {
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION && field == "env" {
+		return ctldoc.AutomationEnvChanged(
+			cm.Interface().(*agentrewire.CtlAutomation).GetEnv(),
+			nm.Interface().(*agentrewire.CtlAutomation).GetEnv())
+	}
+	return !sameFieldValue(cm.Get(fd), nm.Get(fd), fd)
+}
+
+// sameFieldValue 按字段类型比较原始值：地图按键、列表逐项、消息用 proto.Equal，其余按值。
+func sameFieldValue(a, b protoreflect.Value, fd protoreflect.FieldDescriptor) bool {
+	switch {
+	case fd.IsMap():
+		am, bm := a.Map(), b.Map()
+		if am.Len() != bm.Len() {
+			return false
+		}
+		equal := true
+		am.Range(func(k protoreflect.MapKey, v protoreflect.Value) bool {
+			if ov := bm.Get(k); !ov.IsValid() || !sameScalar(v, ov, fd.MapValue().Kind()) {
+				equal = false
+				return false
+			}
+			return true
+		})
+		return equal
+	case fd.IsList():
+		al, bl := a.List(), b.List()
+		if al.Len() != bl.Len() {
+			return false
+		}
+		for i := 0; i < al.Len(); i++ {
+			if !sameScalar(al.Get(i), bl.Get(i), fd.Kind()) {
+				return false
+			}
+		}
+		return true
+	}
+	return sameScalar(a, b, fd.Kind())
+}
+
+// sameScalar 比较一个值（地图的值与列表的元素也走这里）。
+func sameScalar(a, b protoreflect.Value, kind protoreflect.Kind) bool {
+	if kind == protoreflect.MessageKind || kind == protoreflect.GroupKind {
+		return proto.Equal(a.Message().Interface(), b.Message().Interface())
+	}
+	return a.Equal(b)
+}
+
+// fieldLabels 写一个字段的前后展示值：自动化里需要专门写法的几个字段两仓库共用（ctldoc），
+// 别在各自执行端漂移；其余用通用格式。
+func (n *namer) fieldLabels(kind agentrewire.CtlKind, field string, cur, next *agentrewire.CtlResource,
+	cm, nm protoreflect.Message, fd protoreflect.FieldDescriptor) (before, after *string) {
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
+		var curDoc *agentrewire.CtlAutomation
+		if cur != nil {
+			curDoc = cur.GetAutomation()
+		}
+		if b, a, handled := ctldoc.AutomationFieldLabels(field, curDoc, next.GetAutomation(), n.device.label); handled {
+			return b, a
+		}
+	}
+	if cm != nil {
+		before = n.format(kind, cm, fd)
+	}
+	return before, n.format(kind, nm, fd)
 }
 
 // secretChange：写入了值就标记 secret；空的 api key 按服务层规则是「沿用原值」，不算变更。

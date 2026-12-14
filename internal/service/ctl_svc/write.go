@@ -14,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // writePlan 是一次写请求在执行前就定下来的全部内容：交给网关的写入与变更清单。
@@ -107,10 +108,21 @@ func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteReq
 	if op == agentrewire.CtlOp_CTL_OP_CREATE && kind == agentrewire.CtlKind_CTL_KIND_PROVIDER && next.GetProvider().GetEnabled() {
 		return nil, errBadRequest(i18n.T(ctx, code.LLMProviderCreateEnabled))
 	}
+	// 自动化的两个设备字段交来的可能是名字：在出审批之前解析成指纹——不认识 / 对上多台在这里
+	// 就是 422（不会让人先批准一条跑不到的自动化），网关也只认指纹。
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
+		if err := h.resolveAutomationDevices(ctx, next.GetAutomation(), plan.write.Fields); err != nil {
+			return nil, err
+		}
+	}
 	plan.write.Next = next
 	change.Fields, err = nm.fieldChanges(kind, plan.write.Cur, next, fields)
 	if err != nil {
 		return nil, err
+	}
+	// 密钥环境变量的值也可能内嵌在脚本或提示词里：卡上显示的正文同样要抹掉。
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
+		ctldoc.RedactAutomationChange(change, next.GetAutomation())
 	}
 	if plan.write.Cur != nil {
 		change.Name = nm.label(plan.write.Cur)

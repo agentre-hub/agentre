@@ -244,10 +244,32 @@
       "provider": "LLM provider",
       "model": "Model",
       "engine": "Engine profile",
-      "memory": "Memory"
+      "memory": "Memory",
+      "automation": "Automation"
     },
     "secretUpdated": "Updated (value hidden)",
-    "cascade": "--cascade: also deletes {{departments}} sub-department(s) and {{agents}} agent(s)"
+    "cascade": "--cascade: also deletes {{departments}} sub-department(s) and {{agents}} agent(s)",
+    "field": {
+      "name": "Name",
+      "enabled": "Enabled",
+      "executionDevice": "Execution device",
+      "scheduleEnabled": "Schedule",
+      "cron": "Cron",
+      "timezone": "Timezone",
+      "sourceEnabled": "Data source",
+      "interpreter": "Interpreter",
+      "interpreterPath": "Interpreter path",
+      "script": "Script",
+      "env": "Environment",
+      "projectId": "Project",
+      "agentId": "Agent",
+      "engineId": "Engine profile",
+      "device": "Session device",
+      "providerId": "LLM provider",
+      "modelId": "Model",
+      "permissionMode": "Permission mode",
+      "prompt": "Prompt"
+    }
   },
   "slashCommands": {
     "aria": "Command and skill suggestions",

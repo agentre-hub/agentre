@@ -24,8 +24,10 @@ type fakeExecutor struct {
 	mu     sync.Mutex
 	items  map[agentrewire.CtlKind][]*agentrewire.CtlResource
 	writes []*agentrewire.CtlWriteRequest
-	// writeErr 非空时，写请求一律以 409 + 这条消息失败（审批之后，如被拒、超时、服务层拒绝）。
-	writeErr string
+	// writeErr 非空时，写请求一律以 409（writeStatus 非 0 时用它）+ 这条消息失败（审批之后，
+	// 如被拒、超时、服务层拒绝）。
+	writeErr    string
+	writeStatus int
 	// failBeforeApproval 非空时，写请求在出审批之前就以 404 + 这条消息失败（如目标不存在）。
 	failBeforeApproval string
 	// nextID 是 create 返回的新 id。
@@ -56,6 +58,10 @@ func modelDoc(m *agentrewire.CtlModel) *agentrewire.CtlResource {
 
 func engineDoc(e *agentrewire.CtlEngine) *agentrewire.CtlResource {
 	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: e}}
+}
+
+func automationDoc(a *agentrewire.CtlAutomation) *agentrewire.CtlResource {
+	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: a}}
 }
 
 // newFakeExecutor 起一个带固定数据集的假执行者。数据集里故意放了两个同名的 docs 项目
@@ -98,6 +104,30 @@ func newFakeExecutor(t *testing.T, token string) (*fakeExecutor, *httptest.Serve
 			engineDoc(&agentrewire.CtlEngine{Id: 5, Name: "claude-main", Type: "claudecode", ProviderId: 1}),
 			engineDoc(&agentrewire.CtlEngine{Id: 9, Name: "codex-main", Type: "codex", ProviderId: 4, ModelId: 21}),
 			engineDoc(&agentrewire.CtlEngine{Id: 10, Name: "claw", Type: "openclaw"}),
+		},
+		agentrewire.CtlKind_CTL_KIND_AUTOMATION: {
+			automationDoc(&agentrewire.CtlAutomation{
+				Id: 5, Name: "每早审查", Enabled: true,
+				ExecutionDevice: "sha256:ab", ExecutionDeviceName: "build-box",
+				ScheduleEnabled: true, Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai",
+				WebhookEnabled: true,
+				SourceEnabled:  true, Interpreter: "bash", InterpreterPath: "", Script: "echo hi\necho there",
+				Env: []*agentrewire.CtlAutomationEnv{
+					{Key: "TOKEN", Value: "********", Secret: true},
+					{Key: "BRANCH", Value: "main"},
+				},
+				ProjectId: 1, AgentId: 12, EngineId: 5,
+				Device: "sha256:ab", DeviceName: "build-box",
+				ProviderId: 4, ModelId: 21, PermissionMode: "plan", Prompt: "审一遍 {{items}}",
+				LastRunStatus: "completed", LastRunAt: 1764900000000,
+				RecentRuns: []*agentrewire.CtlAutomationRun{{
+					Status: "completed", Trigger: "schedule", FiredAt: 1764900000000, DurationMs: 4200,
+					ItemCount: 2, Reason: "2 new items", ConversationId: "c-1", SessionTitle: "每早审查 · 12-05",
+				}},
+			}),
+			automationDoc(&agentrewire.CtlAutomation{
+				Id: 6, Name: "盯 PR", ExecutionDevice: "", AgentId: 3, Prompt: "看看新 PR",
+			}),
 		},
 	}}
 	mux := http.NewServeMux()
@@ -157,7 +187,11 @@ func (f *fakeExecutor) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Del(approvalPendingHeader)
 		if f.writeErr != "" {
-			w.WriteHeader(http.StatusConflict)
+			status := f.writeStatus
+			if status == 0 {
+				status = http.StatusConflict
+			}
+			w.WriteHeader(status)
 			_, _ = io.WriteString(w, `{"error":"`+f.writeErr+`"}`)
 			return
 		}
@@ -236,6 +270,8 @@ func docID(r *agentrewire.CtlResource) int64 {
 		return d.Engine.GetId()
 	case *agentrewire.CtlResource_Memory:
 		return d.Memory.GetId()
+	case *agentrewire.CtlResource_Automation:
+		return d.Automation.GetId()
 	}
 	return 0
 }

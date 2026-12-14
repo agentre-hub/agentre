@@ -45,7 +45,7 @@ func (c *ResourceCatalog) Call(ctx context.Context, req *agentrewire.CtlRequest)
 	if err != nil {
 		var se *ctlclient.ServerError
 		if errors.As(err, &se) {
-			return nil, errors.New(se.Message)
+			return nil, callError{se}
 		}
 		return nil, err
 	}
@@ -55,6 +55,14 @@ func (c *ResourceCatalog) Call(ctx context.Context, req *agentrewire.CtlRequest)
 	}
 	return &resp, nil
 }
+
+// callError 是执行者回的非 2xx 响应：消息原样给人看（不带状态码前后缀），状态码留给调用方
+// 换算退出码——400 / 422 是这次请求本身不对（用法错误），其余是执行失败。
+type callError struct{ *ctlclient.ServerError }
+
+func (e callError) Error() string { return e.Message }
+
+func (e callError) Unwrap() error { return e.ServerError }
 
 // List 列出一类资源（每类只取一次）。
 func (c *ResourceCatalog) List(kind agentrewire.CtlKind) ([]*agentrewire.CtlResource, error) {
@@ -196,6 +204,8 @@ func KindName(kind agentrewire.CtlKind) string {
 		return "engine"
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return "memory"
+	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
+		return "automation"
 	}
 	return "resource"
 }
@@ -227,6 +237,8 @@ func DocOf(r *agentrewire.CtlResource) Doc {
 	case *agentrewire.CtlResource_Memory:
 		// 记忆没有名字：按编号定位，名字一栏放摘要只供展示。
 		return Doc{ID: d.Memory.GetId(), Name: d.Memory.GetSummary()}
+	case *agentrewire.CtlResource_Automation:
+		return Doc{ID: d.Automation.GetId(), Name: d.Automation.GetName()}
 	}
 	return Doc{}
 }

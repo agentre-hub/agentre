@@ -21,6 +21,25 @@ type writeCtx struct {
 	target *agentrewire.CtlResource
 	// fieldOwner 记录每个字段由哪个 flag 写入，用来拒绝两个 flag 写同一字段。
 	fieldOwner map[string]string
+	// envInit 报告自动化的环境变量列表是否已从 target 取过初值（三个 env flag 共用）。
+	envInit bool
+	// requested 是命令行上出现了的字段（不看 flag 的处理顺序）：给「另一个 flag 没给时才补默认
+	// 值」这类逻辑判先后，例如 --script-file 在没有 --interpreter 时补上 bash。
+	requested map[string]bool
+}
+
+// claim 记下一个字段由 owner（flag 名或一组 flag 的共用名）写入：两个不同的来源写同一字段
+// 是用法错误，同一来源（--env / --secret-env / --unset-env 都写 env）可以叠加。
+func (w *writeCtx) claim(field, owner string) error {
+	if existing, ok := w.fieldOwner[field]; ok {
+		if existing != owner {
+			return usageErrorf("--%s and --%s cannot be combined", existing, owner)
+		}
+		return nil
+	}
+	w.fieldOwner[field] = owner
+	w.req.Fields = append(w.req.Fields, field)
+	return nil
 }
 
 func (w *writeCtx) fieldSet(field string) bool {
@@ -97,6 +116,8 @@ func newDoc(kind agentrewire.CtlKind) *agentrewire.CtlResource {
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Model{Model: &agentrewire.CtlModel{}}}
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Memory{Memory: &agentrewire.CtlMemory{}}}
+	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
+		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{}}}
 	default:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{}}}
 	}
@@ -199,7 +220,13 @@ func runWrite(verb string, args []string, s *sys) error {
 	}
 	w := &writeCtx{
 		s: s, cat: cat, spec: spec, doc: newDoc(spec.kind), fieldOwner: map[string]string{},
-		req: &agentrewire.CtlWriteRequest{Op: op, Kind: spec.kind, Caller: cat.caller(s), Command: commandLine(args)},
+		requested: map[string]bool{},
+		req:       &agentrewire.CtlWriteRequest{Op: op, Kind: spec.kind, Caller: cat.caller(s), Command: commandLine(args)},
+	}
+	for _, o := range p.flags {
+		if o.def.field != "" {
+			w.requested[o.def.field] = true
+		}
 	}
 	if w.req.Caller == agentrewire.CtlCaller_CTL_CALLER_EXTERNAL {
 		w.req.CallerInfo = reportCaller()
@@ -212,6 +239,15 @@ func runWrite(verb string, args []string, s *sys) error {
 		}
 		w.req.Id = docOf(w.target).id
 		label = cat.label(spec.kind, w.req.Id)
+		// 自动化 update 的合并目标取完整定义：列表不带脚本、提示词与环境变量的值，
+		// 拿列表那份当目标会把它们当成「没写」（并丢掉没提到的环境变量键）。
+		if spec == kindAutomation && op == agentrewire.CtlOp_CTL_OP_UPDATE {
+			full, err := cat.get(spec.kind, w.req.Id)
+			if err != nil {
+				return err
+			}
+			w.target = full
+		}
 	}
 	if op == agentrewire.CtlOp_CTL_OP_DELETE {
 		w.req.Cascade, w.req.Force = p.on("cascade"), p.on("force")
@@ -222,12 +258,26 @@ func runWrite(verb string, args []string, s *sys) error {
 		if err := w.applyFlags(defs, p); err != nil {
 			return err
 		}
+		if op == agentrewire.CtlOp_CTL_OP_CREATE {
+			if spec.createCheck != nil {
+				if err := spec.createCheck(w); err != nil {
+					return err
+				}
+			}
+			if spec.createDefaults != nil {
+				if err := spec.createDefaults(w); err != nil {
+					return err
+				}
+			}
+		}
 		w.req.Resource = w.doc
 	}
 
 	resp, err := cat.write(w.req, s.stderr)
 	if err != nil {
-		return err
+		// 与 send / query 同一条换算：400 / 422 是这次请求本身不对（用法错误，退出码 2），
+		// 例如自动化的设备名对不上——消息里列着可选的设备。
+		return conversationErr(err)
 	}
 	if spec == kindMemory {
 		cat.printMemoryWrite(s.stdout, op, resp)
@@ -256,12 +306,8 @@ func (w *writeCtx) applyFlags(defs []*flagDef, p parsedArgs) error {
 				continue
 			}
 			if def.field != "" {
-				if owner, ok := w.fieldOwner[def.field]; ok && owner != def.name {
-					return usageErrorf("--%s and --%s cannot be combined", owner, def.name)
-				}
-				if _, ok := w.fieldOwner[def.field]; !ok {
-					w.fieldOwner[def.field] = def.name
-					w.req.Fields = append(w.req.Fields, def.field)
+				if err := w.claim(def.field, def.name); err != nil {
+					return err
 				}
 			}
 			if def.check != nil {

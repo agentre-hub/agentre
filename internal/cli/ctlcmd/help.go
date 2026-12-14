@@ -41,11 +41,12 @@ Usage:
   agrctl list devices | get device <d> | update device <d> --name <n> | delete device <d> | upgrade device <d>
                                                 account mode only; see 'agrctl help device'
 
-Resources: agent, department (dept), project (proj), provider, model, engine, memory.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, automation.
 <ref> is a numeric id, a name, or a parent/child path (projects, departments);
-a model is <provider>/<model id>; a memory is its id (m58 or 58). Flags that name
-another resource (--department, --parent, --provider, --lead, …) take
-the same forms. A <session> is always the full session UUID that agrctl send prints.
+a model is <provider>/<model id>; a memory is its id (m58 or 58); an automation is its name
+or id. Flags that name another resource (--department, --parent, --provider, --lead, --agent,
+--exec-device, …) take the same forms (--exec-device / --device also take "local" / "本机").
+A <session> is always the full session UUID that agrctl send prints.
 
 Executor (agrctl whoami shows it): inside an Agentre session, that session; with
 --desktop (accepted by every command), the Agentre desktop on this machine — "not
@@ -54,7 +55,8 @@ AGENTRE_SERVER_URL) or after agrctl login, the account on the server; otherwise 
 desktop on this machine. On the account a person at the terminal reads and writes
 directly. A program without a terminal, or one an agent CLI runs, may only read with
 agrctl's login: writes and sending, stopping or answering are refused — issue it a
-personal token instead. memory exists only in the desktop and inside sessions.
+personal token instead. memory exists only in the desktop and inside sessions. automation is
+an ordinary resource (see 'agrctl help automation'); its webhook is managed in the app, not here.
 
 Writes from an Agentre session wait for approval in that session; on the desktop,
 writes from a program without a terminal, or from a terminal an agent CLI (Claude Code, Codex,

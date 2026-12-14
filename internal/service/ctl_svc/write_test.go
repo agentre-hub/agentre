@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // ---- fakes ----
@@ -214,6 +215,15 @@ func newWriteFixture() *writeFixture {
 		},
 		engines: []*agentrewire.CtlEngine{
 			{Id: 31, Name: "claude-main", Type: "claudecode", ProviderId: 1, ConfigJson: `{"defaultPermissionMode":"plan","defaultModel":"x"}`},
+		},
+		executionDevices: []ctldoc.DeviceRef{
+			{Fingerprint: "sha256:ab", Label: "build-box", Names: []string{"build-box"}},
+			{Fingerprint: "sha256:cd", Label: "test-box", Names: []string{"test-box"}},
+		},
+		sessionDevices: []ctldoc.DeviceRef{
+			{Fingerprint: "sha256:ab", Label: "build-box", Names: []string{"build-box"}},
+			{Fingerprint: "sha256:cd", Label: "test-box", Names: []string{"test-box"}},
+			{Fingerprint: "sha256:ci", Label: "ci", Names: []string{"ci"}},
 		},
 	}
 	f := &writeFixture{

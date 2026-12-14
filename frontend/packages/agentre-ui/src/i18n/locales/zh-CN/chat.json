@@ -244,10 +244,32 @@
       "provider": "LLM 提供方",
       "model": "模型",
       "engine": "引擎配置",
-      "memory": "记忆"
+      "memory": "记忆",
+      "automation": "自动化"
     },
     "secretUpdated": "已更新（值不显示）",
-    "cascade": "--cascade：连同 {{departments}} 个子部门、{{agents}} 个 Agent 一起删除"
+    "cascade": "--cascade：连同 {{departments}} 个子部门、{{agents}} 个 Agent 一起删除",
+    "field": {
+      "name": "名称",
+      "enabled": "启用",
+      "executionDevice": "执行设备",
+      "scheduleEnabled": "定时触发",
+      "cron": "Cron 表达式",
+      "timezone": "时区",
+      "sourceEnabled": "数据源脚本",
+      "interpreter": "解释器",
+      "interpreterPath": "解释器路径",
+      "script": "脚本",
+      "env": "环境变量",
+      "projectId": "项目",
+      "agentId": "Agent",
+      "engineId": "引擎配置",
+      "device": "会话设备",
+      "providerId": "LLM 供应商",
+      "modelId": "模型",
+      "permissionMode": "权限模式",
+      "prompt": "提示词"
+    }
   },
   "slashCommands": {
     "aria": "命令与 Skill 提示",

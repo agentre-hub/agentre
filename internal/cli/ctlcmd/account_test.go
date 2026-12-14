@@ -535,7 +535,9 @@ func TestAccount_GivenAProjectPathThenTheServersRefusalIsShown(t *testing.T) {
 	f := newFakeServer(t)
 	f.saveLogin(t, dir)
 	r := runWith([]string{"update", "project", "agentre-hub", "--path", "/tmp/x"}, envMap(), human)
-	if r.code != exitFailed || !strings.Contains(r.stderr, "local project path cannot be set through the server") {
+	// 422 是这次请求本身不对（这个字段在账号侧不可写）：与 send / query 同一条换算，按用法错误
+	// 退出，消息原样透出。
+	if r.code != exitUsage || !strings.Contains(r.stderr, "local project path cannot be set through the server") {
 		t.Fatalf("code = %d, stderr = %q; want the server's refusal verbatim", r.code, r.stderr)
 	}
 }

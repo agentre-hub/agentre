@@ -1,7 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 
+import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../../i18n";
 import type { TranscriptBlockToolApproval } from "../dto";
 import type { TranscriptPorts } from "../ports";
 import { TranscriptPortsProvider } from "../ports-context";
@@ -261,5 +264,177 @@ describe("CtlApprovalCard (toolKey=ctl change-list card)", () => {
     expect(screen.queryByText("Create")).toBeNull();
     expect(screen.queryByText("Update")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
+  });
+});
+
+// 自动化的变更清单：资源类型是「自动化」，每个可能出现的字段都有本地化标签（而不是
+// 直接显示 ctl 契约里的字段名）。
+describe("CtlApprovalCard (multi-line values)", () => {
+  // 脚本与多行提示词是批准的人真正要看的东西:换行必须留着(不是挤成一行),长到一定程度限高
+  // 滚动,而不是把卡撑得读不下去。
+  it("Given a script change, When rendered, Then the code keeps its newlines in a capped block", () => {
+    renderCtlCard({
+      toolInput: {
+        command: "agrctl update automation daily --script-file ./scan.sh",
+        changes: [
+          {
+            op: "update",
+            kind: "automation",
+            id: 5,
+            name: "daily",
+            fields: [
+              {
+                field: "script",
+                before: "2 lines",
+                after: "#!/bin/sh\necho a\necho b\n",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const code = screen.getByTestId("ctl-field-script");
+    expect(code.textContent).toBe("#!/bin/sh\necho a\necho b\n");
+    expect(code.className).toContain("whitespace-pre-wrap");
+    expect(code.className).toContain("overflow-auto");
+    expect(code.className).toContain("max-h-");
+    expect(code.className).toContain("font-mono");
+  });
+
+  // 单行值保持行内渲染:不该整块铺开。
+  it("Given a single-line value, When rendered, Then it stays inline", () => {
+    renderCtlCard({
+      toolInput: {
+        command: "agrctl update automation daily --cron '0 9 * * 1-5'",
+        changes: [
+          {
+            op: "update",
+            kind: "automation",
+            id: 5,
+            name: "daily",
+            fields: [
+              { field: "cron", before: "0 8 * * *", after: "0 9 * * 1-5" },
+            ],
+          },
+        ],
+      },
+    });
+
+    const value = screen.getByTestId("ctl-field-cron");
+    expect(value.className).not.toContain("whitespace-pre-wrap");
+    expect(value.className).not.toContain("max-h-");
+  });
+});
+
+describe("CtlApprovalCard (automation changes)", () => {
+  it("Given an automation change, When rendered, Then the kind and every field carry a localized label", () => {
+    const fields = [
+      "name",
+      "enabled",
+      "executionDevice",
+      "scheduleEnabled",
+      "cron",
+      "timezone",
+      "sourceEnabled",
+      "interpreter",
+      "interpreterPath",
+      "script",
+      "env",
+      "projectId",
+      "agentId",
+      "engineId",
+      "device",
+      "providerId",
+      "modelId",
+      "permissionMode",
+      "prompt",
+    ].map((field) => ({ field, after: "x" }));
+
+    renderCtlCard({
+      toolInput: {
+        command: "agrctl update automation daily --cron '0 9 * * 1-5'",
+        changes: [
+          { op: "update", kind: "automation", id: 5, name: "daily", fields },
+        ],
+      },
+    });
+
+    expect(screen.getByText("Automation")).toBeDefined();
+    expect(screen.queryByText("automation")).toBeNull();
+
+    const labels: Record<string, string> = {
+      name: "Name",
+      enabled: "Enabled",
+      executionDevice: "Execution device",
+      scheduleEnabled: "Schedule",
+      cron: "Cron",
+      timezone: "Timezone",
+      sourceEnabled: "Data source",
+      interpreter: "Interpreter",
+      interpreterPath: "Interpreter path",
+      script: "Script",
+      env: "Environment",
+      projectId: "Project",
+      agentId: "Agent",
+      engineId: "Engine profile",
+      device: "Session device",
+      providerId: "LLM provider",
+      modelId: "Model",
+      permissionMode: "Permission mode",
+      prompt: "Prompt",
+    };
+    for (const [field, label] of Object.entries(labels)) {
+      expect(screen.getByText(`${label}:`), label).toBeDefined();
+      expect(screen.queryByText(`${field}:`), field).toBeNull();
+    }
+  });
+
+  it("Given the Chinese bundle, When rendered, Then the automation labels are Chinese", () => {
+    const i18n = createInstance();
+    void i18n.use(initReactI18next).init({
+      defaultNS: "common",
+      fallbackLng: "zh-CN",
+      interpolation: { escapeValue: false },
+      lng: "zh-CN",
+      resources: {
+        "zh-CN": { [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"] },
+      },
+      react: { useSuspense: false },
+    });
+    const approval: TranscriptBlockToolApproval = {
+      toolKey: "ctl",
+      requestId: "ctl-9",
+      toolName: "ctl_create_automation",
+      status: "pending",
+      toolInput: {
+        command: "agrctl create automation --name daily",
+        changes: [
+          {
+            op: "create",
+            kind: "automation",
+            name: "daily",
+            fields: [
+              { field: "executionDevice", after: "build-box" },
+              { field: "script", after: "3 lines" },
+              { field: "env", after: "TOKEN=***" },
+            ],
+          },
+        ],
+      },
+    };
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TranscriptPortsProvider ports={makePorts()}>
+          <ToolApprovalCard approval={approval} sessionId={7} />
+        </TranscriptPortsProvider>
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByText("自动化")).toBeDefined();
+    expect(screen.getByText("执行设备:")).toBeDefined();
+    expect(screen.getByText("脚本:")).toBeDefined();
+    expect(screen.getByText("环境变量:")).toBeDefined();
   });
 });

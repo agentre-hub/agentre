@@ -1,13 +1,13 @@
 ---
 name: agrctl
-description: "Manage and drive the Agentre desktop app running on this machine — list, inspect, create, update and delete its agents, departments, projects, LLM providers, models and engine profiles, dispatch a task to another agent, continue, wait for, follow or stop a session, and read and write the agent's memory. Use when asked what exists in Agentre, when Agentre's configuration should change, when work should be handed to another agent, when a task should run in a specific Agentre project, or when something should be remembered for later sessions or looked up in memory."
+description: "Manage and drive the Agentre desktop app running on this machine — list, inspect, create, update and delete its agents, departments, projects, LLM providers, models, engine profiles and automations, dispatch a task to another agent, continue, wait for, follow or stop a session, and read and write the agent's memory. Use when asked what exists in Agentre, when Agentre's configuration should change, when work should be handed to another agent, when a task should run in a specific Agentre project, when a task should run on a schedule or on a webhook, or when something should be remembered for later sessions or looked up in memory."
 ---
 
 # Agentre control CLI (agrctl)
 
 `agrctl` manages the **Agentre desktop app running on this machine**: it lists and edits the
 resources configured there (agents, departments, projects, LLM providers, models, engine
-profiles) and hands tasks to its agents. It finds the local control channel by itself, so
+profiles, automations) and hands tasks to its agents. It finds the local control channel by itself, so
 there is nothing to configure and no credential to pass.
 
 The binary is already installed at this absolute path:
@@ -40,7 +40,7 @@ Always invoke it by that absolute path — it is not on `PATH`.
 ```
 
 Resources: `agent`, `department` (`dept`), `project` (`proj`), `provider`, `model`, `engine`,
-`memory`. `list` also accepts the plural (`agents`, `providers`, `memories`, …).
+`memory`, `automation`. `list` also accepts the plural (`agents`, `providers`, `memories`, …).
 
 **Before creating or changing anything, run `help <resource>`** (and `help engine <type>`
 for an engine profile). It prints the exact flags, the fields `--config` accepts, which flags are
@@ -131,9 +131,52 @@ your first write.
 - Outside a session every layer is visible and `create` needs a named layer: `--layer global`,
   `--department <d>`, `--agent <a>` or `--project <p>`.
 
+### Automations
+
+An automation calls an agent in a new session when its schedule or a webhook fires, or when it
+is run by hand. Only its execution device runs it (this desktop unless `--exec-device` says
+otherwise, which needs an account login). With a data-source script the agent is called only
+when the script reports new items, so polling costs nothing while nothing changed.
+
+```
+{{AGRCTL_PATH}} list automations
+{{AGRCTL_PATH}} get automation <name|id>
+{{AGRCTL_PATH}} create automation --name "<name>" --agent <a> (--prompt "<text>" | --prompt-file <file>) [flags]
+{{AGRCTL_PATH}} update automation <name|id> [flags]
+{{AGRCTL_PATH}} delete automation <name|id>
+```
+
+- `list automations` prints `ID`, `NAME`, `ENABLED`, `TRIGGER`, `AGENT`, `DEVICE` and
+  `LAST RUN`; `get automation` prints the whole definition (script, environment variables,
+  prompt, model, permission mode) plus the last 5 runs. A secret environment variable reads
+  back as `********`; `get` also says whether the webhook is on. The list carries no script,
+  prompt or environment values.
+- Flags: `--name`, `--enable` / `--disable`, `--exec-device`, `--cron` / `--no-schedule`,
+  `--timezone`, `--script-file` (`-` = stdin) / `--no-source`, `--interpreter`,
+  `--interpreter-path`, `--env KEY=VALUE`, `--secret-env KEY`, `--unset-env KEY`, `--project`,
+  `--agent`, `--engine`, `--device`, `--model`, `--permission-mode`, `--prompt` /
+  `--prompt-file`. A new automation is enabled unless you pass `--disable`, and it needs an
+  agent and a prompt.
+- A prompt may use the variables `items`, `itemCount` and `date`, written in double braces;
+  they are substituted on every run, and `items` is what the data-source script or the
+  webhook delivered this time.
+- On update, `--env` / `--secret-env` / `--unset-env` only touch the keys you name: the other
+  environment variables keep their values (a secret keeps its stored value).
+- The webhook switch and its address are managed in the automation editor (the desktop or the
+  web console), never by agrctl; writing them fails with a message saying so.
+- `--exec-device` / `--device` take `local` (this desktop), a full fingerprint, or a device
+  name; the executor resolves names against the devices it can see (this desktop, the account's
+  desktops, paired agentreds), and an unknown or ambiguous one is a usage error (exit `2`) that
+  lists them.
+- `--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`;
+  `--script-file` defaults it to `bash`. Without `--timezone` a new schedule uses this
+  computer's IANA time zone (`Asia/Shanghai` when the machine has none).
+
 ### Secrets
 
 Secret flags (`--api-key` of a provider) are read from the user's terminal when written bare.
+`--secret-env KEY` of an automation works the same way: the variable name is on the command
+line, the value is typed in the terminal, and it never appears on a command line.
 An engine profile holds no secret: each device keeps its own Hermes or OpenClaw credential. You have no terminal, so a bare secret flag
 ends with exit code `3` and a `NEEDS TTY:` message. **Never ask the user to paste a secret
 into the conversation** — tell them to run that exact command in their own terminal.

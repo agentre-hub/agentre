@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // plaintextKey 是假的明文 API key；任何响应里都不该出现它。
@@ -27,7 +28,37 @@ type fakeResourceGateways struct {
 	providers   []*agentrewire.CtlProvider
 	models      []*agentrewire.CtlModel
 	engines     []*agentrewire.CtlEngine
-	err         error
+	// automationList 是列表要的裁剪后的定义；automationDetail 是 get 的完整定义（nil = 没有）。
+	automationList   []*agentrewire.CtlAutomation
+	automationDetail *agentrewire.CtlAutomation
+	// executionDevices 是账号里的桌面端（执行设备），sessionDevices 是参与派发的全部设备
+	// （含 agentred）；deviceErr 让两个清单都读失败。
+	executionDevices []ctldoc.DeviceRef
+	sessionDevices   []ctldoc.DeviceRef
+	deviceErr        error
+	err              error
+}
+
+func (f *fakeResourceGateways) ListAutomations(context.Context) ([]*agentrewire.CtlAutomation, error) {
+	return f.automationList, f.err
+}
+
+func (f *fakeResourceGateways) GetAutomation(_ context.Context, id int64) (*agentrewire.CtlAutomation, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.automationDetail == nil || f.automationDetail.GetId() != id {
+		return nil, nil
+	}
+	return f.automationDetail, nil
+}
+
+func (f *fakeResourceGateways) ExecutionDevices(context.Context) ([]ctldoc.DeviceRef, error) {
+	return f.executionDevices, f.deviceErr
+}
+
+func (f *fakeResourceGateways) SessionDevices(context.Context) ([]ctldoc.DeviceRef, error) {
+	return f.sessionDevices, f.deviceErr
 }
 
 func (f *fakeResourceGateways) ListAgents(context.Context) ([]*agentrewire.CtlAgent, error) {
@@ -51,7 +82,7 @@ func (f *fakeResourceGateways) ListEngines(context.Context) ([]*agentrewire.CtlE
 }
 
 func (f *fakeResourceGateways) resources() Resources {
-	return Resources{Org: f, Projects: f, Providers: f, Engines: f}
+	return Resources{Org: f, Projects: f, Providers: f, Engines: f, Automations: f, Devices: f}
 }
 
 // fakeResourceData 是每类各一两条的样本；网关故意回明文密钥，验证 handler 这道边界。
@@ -69,8 +100,13 @@ func fakeResourceData() *fakeResourceGateways {
 		providers: []*agentrewire.CtlProvider{
 			{Id: 1, Name: "anthropic", Type: "anthropic", ApiKey: plaintextKey, ApiKeySet: true, BackendRefs: 2},
 		},
-		models:  []*agentrewire.CtlModel{{Id: 21, ProviderId: 1, Key: "mk-1", ModelId: "claude-opus-5", IsDefault: true, BackendRefs: 1}},
-		engines: []*agentrewire.CtlEngine{{Id: 31, Name: "claude-main", Type: "claudecode", ProviderId: 1, SyncId: "en-31"}},
+		models:           []*agentrewire.CtlModel{{Id: 21, ProviderId: 1, Key: "mk-1", ModelId: "claude-opus-5", IsDefault: true, BackendRefs: 1}},
+		engines:          []*agentrewire.CtlEngine{{Id: 31, Name: "claude-main", Type: "claudecode", ProviderId: 1, SyncId: "en-31"}},
+		executionDevices: []ctldoc.DeviceRef{{Fingerprint: "sha256:ab", Label: "build-box", Names: []string{"build-box"}}},
+		sessionDevices: []ctldoc.DeviceRef{
+			{Fingerprint: "sha256:ab", Label: "build-box", Names: []string{"build-box"}},
+			{Fingerprint: "sha256:ci", Label: "ci", Names: []string{"ci"}},
+		},
 	}
 }
 

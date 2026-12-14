@@ -20,6 +20,14 @@ type errBadRequest string
 
 func (e errBadRequest) Error() string { return string(e) }
 
+// errInvalidDevice 是自动化的设备字段交来的引用对不上、或对上多台设备：调用方的用法错误
+// （422），消息由解析器给，里面列着可选的设备。
+type errInvalidDevice struct{ err error }
+
+func (e errInvalidDevice) Error() string { return e.err.Error() }
+
+func (e errInvalidDevice) Unwrap() error { return e.err }
+
 // errNotReady 是某类资源的写网关没接线 → 503。
 type errNotReady string
 
@@ -60,6 +68,16 @@ var writableFields = map[agentrewire.CtlKind]map[string]int{
 	agentrewire.CtlKind_CTL_KIND_ENGINE: {
 		"type": writeOnCreate, "name": writeAlways, "providerId": writeAlways, "modelId": writeAlways,
 		"reasoningEffort": writeAlways, "env": writeAlways, "configJson": writeAlways,
+	},
+	// Webhook 的开关与地址只在界面管理，不在可写表里；写它是调用方的错误（见 mergeDoc）。
+	// 密钥环境变量的值可写（只存在执行设备上），读出来是占位。
+	agentrewire.CtlKind_CTL_KIND_AUTOMATION: {
+		"name": writeAlways, "enabled": writeAlways, "executionDevice": writeAlways,
+		"scheduleEnabled": writeAlways, "cron": writeAlways, "timezone": writeAlways,
+		"sourceEnabled": writeAlways, "interpreter": writeAlways, "interpreterPath": writeAlways,
+		"script": writeAlways, "env": writeAlways,
+		"projectId": writeAlways, "agentId": writeAlways, "engineId": writeAlways, "device": writeAlways,
+		"providerId": writeAlways, "modelId": writeAlways, "permissionMode": writeAlways, "prompt": writeAlways,
 	},
 }
 
@@ -125,6 +143,9 @@ func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrew
 	rm := docMessage(req)
 	set := map[string]bool{}
 	for _, f := range fields {
+		if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION && f == ctldoc.FieldWebhookEnabled {
+			return nil, errBadRequest(ctldoc.WebhookManagedNote)
+		}
 		fd := nm.Descriptor().Fields().ByJSONName(f)
 		if fd == nil || allowed[f]&when == 0 {
 			return nil, errBadRequest(fmt.Sprintf("%s field %q cannot be written by %s", kindNames[kind], f, opName(op)))
