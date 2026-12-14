@@ -949,6 +949,7 @@ func mergeServerTools(servers map[string]*serverConn) ([]Tool, map[string]toolRo
 			}
 			readOnly := t.Annotations != nil && t.Annotations.ReadOnlyHint
 			hidden := isToolHidden(t)
+			appHidden := isToolAppHidden(t)
 			resourceURI := extractUIResourceURI(t.Meta)
 
 			var schemaRaw json.RawMessage
@@ -965,6 +966,7 @@ func mergeServerTools(servers map[string]*serverConn) ([]Tool, map[string]toolRo
 				InputSchema: schemaRaw,
 				ReadOnly:    readOnly,
 				Hidden:      hidden,
+				AppHidden:   appHidden,
 				ResourceURI: resourceURI,
 			})
 			routes[exposed] = toolRoute{
@@ -979,6 +981,17 @@ func mergeServerTools(servers map[string]*serverConn) ([]Tool, map[string]toolRo
 }
 
 func isToolHidden(t *mcp.Tool) bool {
+	return isToolHiddenFor(t, "model")
+}
+
+func isToolAppHidden(t *mcp.Tool) bool {
+	return isToolHiddenFor(t, "app")
+}
+
+// isToolHiddenFor 检查工具对指定可见目标（"model" 或 "app"）是否隐藏：
+// agentre_events 始终对两者隐藏；未声明 _meta.ui.visibility 时默认均可见；
+// 声明了列表且不含目标时隐藏。
+func isToolHiddenFor(t *mcp.Tool, target string) bool {
 	if t == nil {
 		return false
 	}
@@ -993,18 +1006,17 @@ func isToolHidden(t *mcp.Tool) bool {
 	if !hasVis {
 		return false
 	}
-	// _meta.ui.visibility 存在但不含 "model" 时，对模型隐藏。
 	switch vis := visRaw.(type) {
 	case []any:
 		for _, item := range vis {
-			if s, ok := item.(string); ok && s == "model" {
+			if s, ok := item.(string); ok && s == target {
 				return false
 			}
 		}
 		return true
 	case []string:
 		for _, s := range vis {
-			if s == "model" {
+			if s == target {
 				return false
 			}
 		}

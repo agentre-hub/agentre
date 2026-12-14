@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -326,11 +328,14 @@ func TestHost_StdioToolsEnvIsolationCallResourceEventsAndLogs(t *testing.T) {
 	if schemaCheck["additionalProperties"] != false {
 		t.Fatalf("echo inputSchema not preserved verbatim: %s", string(echoTool.InputSchema))
 	}
-	if !toolByName["hidden_only"].Hidden {
-		t.Fatalf("expected hidden_only to be Hidden=true: %+v", toolByName["hidden_only"])
+	if !toolByName["hidden_only"].Hidden || toolByName["hidden_only"].AppHidden {
+		t.Fatalf("expected hidden_only to be Hidden=true, AppHidden=false: %+v", toolByName["hidden_only"])
 	}
-	if !toolByName["agentre_events"].Hidden {
-		t.Fatalf("expected agentre_events to be Hidden=true: %+v", toolByName["agentre_events"])
+	if !toolByName["agentre_events"].Hidden || !toolByName["agentre_events"].AppHidden {
+		t.Fatalf("expected agentre_events to be Hidden=true, AppHidden=true: %+v", toolByName["agentre_events"])
+	}
+	if echoTool.AppHidden {
+		t.Fatalf("expected echo to be AppHidden=false: %+v", echoTool)
 	}
 
 	// 验证环境变量注入与宿主环境隔离。
@@ -1011,5 +1016,61 @@ func TestHost_StreamableHTTPHeadersAndSharedConnection(t *testing.T) {
 	var uerr *UnavailableError
 	if _, err := h.Deliver(context.Background(), "p-http", EventBatch{Events: []Event{{ID: "e1", Kind: "turn.ended", At: 1}}}); !errors.Is(err, ErrUnavailable) || !errors.As(err, &uerr) {
 		t.Fatalf("Deliver on plugin without agentre_events err = %v, want *UnavailableError", err)
+	}
+}
+
+func TestToolVisibility_ModelAndAppHidden(t *testing.T) {
+	cases := []struct {
+		name          string
+		tool          *mcp.Tool
+		wantHidden    bool
+		wantAppHidden bool
+	}{
+		{
+			name:          "default omitted visibility",
+			tool:          &mcp.Tool{Name: "normal"},
+			wantHidden:    false,
+			wantAppHidden: false,
+		},
+		{
+			name:          "model and app",
+			tool:          &mcp.Tool{Name: "both", Meta: mcp.Meta{"ui": map[string]any{"visibility": []any{"model", "app"}}}},
+			wantHidden:    false,
+			wantAppHidden: false,
+		},
+		{
+			name:          "app only",
+			tool:          &mcp.Tool{Name: "app_only", Meta: mcp.Meta{"ui": map[string]any{"visibility": []any{"app"}}}},
+			wantHidden:    true,
+			wantAppHidden: false,
+		},
+		{
+			name:          "model only",
+			tool:          &mcp.Tool{Name: "model_only", Meta: mcp.Meta{"ui": map[string]any{"visibility": []any{"model"}}}},
+			wantHidden:    false,
+			wantAppHidden: true,
+		},
+		{
+			name:          "empty visibility",
+			tool:          &mcp.Tool{Name: "none", Meta: mcp.Meta{"ui": map[string]any{"visibility": []any{}}}},
+			wantHidden:    true,
+			wantAppHidden: true,
+		},
+		{
+			name:          "event sink always hidden from both",
+			tool:          &mcp.Tool{Name: EventToolName},
+			wantHidden:    true,
+			wantAppHidden: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isToolHidden(tc.tool); got != tc.wantHidden {
+				t.Fatalf("isToolHidden = %v, want %v", got, tc.wantHidden)
+			}
+			if got := isToolAppHidden(tc.tool); got != tc.wantAppHidden {
+				t.Fatalf("isToolAppHidden = %v, want %v", got, tc.wantAppHidden)
+			}
+		})
 	}
 }

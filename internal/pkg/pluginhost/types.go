@@ -152,6 +152,7 @@ type Tool struct {
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
 	ReadOnly    bool            `json:"read_only,omitempty"`
 	Hidden      bool            `json:"hidden,omitempty"`
+	AppHidden   bool            `json:"app_hidden,omitempty"`
 	ResourceURI string          `json:"resource_uri,omitempty"`
 }
 
