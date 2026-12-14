@@ -1016,6 +1016,9 @@ type SendRequest struct {
 	// 前端 Send 为 false:发起者自己从响应拿到流名或错误,重复推会双开流。无头运行方由
 	// HeadlessRunnerSvcGateway 统一设为 true,账号对端由 RunPeerSession 设。
 	EmitTurnStartedBypass bool `json:"-"`
+	// IssueID 仅从看板任务「开始会话」（SessionID=0）时传入：首轮提示词自动附上看板任务
+	// 审阅交付说明（要求完成后通过 agrctl create review 提交带完成清单的审阅）。
+	IssueID int64 `json:"issueId,omitempty"`
 	// peerSource is populated only by the account-peer adapter. Keeping it out
 	// of Wails JSON prevents a local caller from forging a source pill.
 	peerSource peerMessageSource

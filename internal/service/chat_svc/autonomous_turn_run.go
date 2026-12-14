@@ -712,6 +712,9 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	_ = t.svc.persistSessionStatus(finalCtx, t.sess)
 	// 行已落成终态,终态帧此刻才发(对端收到即查清单)。
 	t.svc.publishPeerAutonomousTurnEnded(t.sessionID, t.assistantMsg, stopErr)
+	if next == nil {
+		t.svc.dispatchAutonomousTurnEnded(t.sessionID, t.assistantMsg, stopErr)
+	}
 	logger.Ctx(finalCtx).Info("chat_svc: autonomous turn finalized",
 		zap.Int64("sessionId", t.sessionID),
 		zap.Int64("assistantMsgId", t.assistantMsg.ID),

@@ -52,6 +52,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -65,6 +66,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/transcriptfork"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/internal/service/issue_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
@@ -1188,6 +1190,13 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		userBlocks    = userBlocksForSend(text, imageBlocks)
 		extras        = turnExtras{peerSource: req.peerSource, emitTurnStartedBypass: req.EmitTurnStartedBypass}
 	)
+	if req.SessionID == 0 && req.IssueID > 0 {
+		if repo := issue_repo.Issue(); repo != nil {
+			if iss, ierr := repo.Find(ctx, req.IssueID); ierr == nil && iss != nil {
+				extras.issueKickoff = issue_svc.ReviewKickoffInstruction(iss)
+			}
+		}
+	}
 	// 交给 startTurn 之后,没能开跑的通知与轮次锁都归它。
 	handedOver := false
 	defer func() {
@@ -2373,6 +2382,8 @@ type turnExtras struct {
 	pin *turnPin
 	// permission 是随这一轮请求带上来的权限模式，startTurn 在钉住之后应用；自动续轮不再看它。
 	permission requestedPermission
+	// issueKickoff 是从看板任务发起首轮会话时附带的审阅交付说明；普通会话为空。
+	issueKickoff string
 }
 
 // requestedPermission 是随一轮请求带上来的权限模式（mode 空 = 不带）。allowWaiting 放行停在
@@ -3078,6 +3089,11 @@ func (s *chatSvc) runTurn(
 			}
 			s.failTurn(ctx, sess, userMsg, assistantMsg, stream, err)
 			return
+		}
+	}
+	if extras.issueKickoff != "" {
+		if ok, _ := CanBackendRunAgrctl(be); ok {
+			prepared.req.SystemPrompt = appendIssueKickoff(prepared.req.SystemPrompt, extras.issueKickoff)
 		}
 	}
 	defer prepared.releaseResources()
