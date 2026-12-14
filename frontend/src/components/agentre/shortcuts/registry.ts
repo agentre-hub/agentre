@@ -40,6 +40,12 @@ const NAV_REGISTRY: ShortcutDef[] = [
     "B",
   ),
   navDef(
+    "nav.reviews",
+    i18n.t("shortcuts.registry.nav.reviews.label"),
+    i18n.t("shortcuts.registry.nav.reviews.hint"),
+    "R",
+  ),
+  navDef(
     "nav.org",
     i18n.t("shortcuts.registry.nav.org.label"),
     i18n.t("shortcuts.registry.nav.org.hint"),

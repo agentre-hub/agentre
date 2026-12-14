@@ -160,6 +160,10 @@
           "hint": "Board / task list",
           "label": "Switch to Board"
         },
+        "reviews": {
+          "hint": "Deliverable and branch reviews",
+          "label": "Switch to Reviews"
+        },
         "org": {
           "hint": "Org chart and Agent roles",
           "label": "Switch to Organization"

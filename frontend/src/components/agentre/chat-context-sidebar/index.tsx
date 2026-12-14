@@ -75,6 +75,8 @@ type Props = {
   processes?: readonly SessionProcess[];
   /** 立刻重取进程与端口（网页预览「重新加载」一个已不再监听的标签时）。 */
   onRefreshProcesses?: () => void;
+  /** 从「变更」工具窗发起或打开已有审阅时的导航回调。 */
+  onOpenReview?: (id: string) => void;
   /** 新建会话提示页：不显示图标条与工具窗（见 ToolWindowLayout）。 */
   hidden?: boolean;
   /** 编辑区（对话内容页与文件预览列），由工具窗骨架摆在左边。 */
@@ -104,6 +106,7 @@ function ChatContextToolWindowsImpl({
   sessionInfo: sessionInfoInput,
   processes,
   onRefreshProcesses,
+  onOpenReview,
   hidden = false,
   children,
 }: Props) {
@@ -206,6 +209,7 @@ function ChatContextToolWindowsImpl({
       relations,
       sessionInfo,
       refreshProcesses: onRefreshProcesses,
+      onOpenReview,
     }),
     [
       sessionId,
@@ -225,6 +229,7 @@ function ChatContextToolWindowsImpl({
       relations,
       sessionInfo,
       onRefreshProcesses,
+      onOpenReview,
     ],
   );
 

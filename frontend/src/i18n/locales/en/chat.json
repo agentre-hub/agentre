@@ -110,7 +110,11 @@
       "viewLabel": "View as",
       "viewTree": "View as tree",
       "viewList": "View as list",
-      "notARepo": "This folder isn't a git repository, so changes can't be listed"
+      "notARepo": "This folder isn't a git repository, so changes can't be listed",
+      "startReview": "Start review",
+      "startReviewFailed": "Could not start review",
+      "reviewDisabledNoProject": "This session is not linked to a project",
+      "reviewDisabledNotRepo": "This directory is not a git repository"
     },
     "row": {
       "menu": "More actions",

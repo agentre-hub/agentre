@@ -126,7 +126,9 @@ func TestReviewsOfIssues_And_SourceOfSession(t *testing.T) {
 		chips, err := env.svc.ReviewsOfIssues(env.ctx, []int64{99})
 		So(err, ShouldBeNil)
 		So(chips[99], ShouldHaveLength, 2)
+		So(chips[99][0].Title, ShouldEqual, rOpen.Title)
 		So(chips[99][0].UnresolvedCount, ShouldEqual, int64(3))
+		So(chips[99][1].Title, ShouldEqual, rClosed.Title)
 		So(chips[99][1].UnresolvedCount, ShouldEqual, int64(0)) // 已关闭不显示未解决数
 
 		// SourceOfSession 仅在关联唯一任务时预填 IssueID

@@ -63,7 +63,7 @@ import type {
   ReviewNav,
   ReviewPorts,
 } from "./types";
-import { usePortsData } from "./use-ports-data";
+import { useLiveSessions, usePortsData } from "./use-ports-data";
 import { ReviewNarrowContext, useContainerNarrow } from "./use-submit-variant";
 import { collectWorkConversations, deriveWork } from "./work";
 
@@ -93,8 +93,6 @@ export interface ReviewDetailPageProps {
 }
 
 type DetailTab = "overview" | "files";
-
-const EMPTY_LIVE: LiveSessionsMap = {};
 
 /** 图片与 diff 后到会把目标顶走：定位后继续跟到高度稳定，用户一动手就放开。 */
 function scrollUntilSettled(
@@ -193,16 +191,7 @@ export function ReviewDetailPage({
     () => (r ? collectWorkConversations(r) : []),
     [r],
   );
-  const convKey = conversations.join(",");
-  const liveData = usePortsData(
-    ports,
-    () =>
-      ports.liveSessions && conversations.length > 0
-        ? Promise.resolve(ports.liveSessions(conversations))
-        : Promise.resolve<LiveSessionsMap>(EMPTY_LIVE),
-    [id, convKey],
-  );
-  const live = liveData.data ?? EMPTY_LIVE;
+  const live = useLiveSessions(ports, conversations);
   const work: AgentWork[] = React.useMemo(() => {
     if (!r) return [];
     if (ports.liveSessions) return deriveWork(r, live);

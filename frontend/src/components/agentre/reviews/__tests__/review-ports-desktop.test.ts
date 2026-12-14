@@ -1,0 +1,998 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  getReviewMock,
+  reviewFilesMock,
+  reviewOpenThreadMock,
+  reviewLookupConversationsMock,
+  reviewAttachmentURLMock,
+  reviewAttachmentTextMock,
+  reviewAddReviewerMock,
+  reviewResumeWorkMock,
+  eventHandlers,
+} = vi.hoisted(() => ({
+  getReviewMock: vi.fn(),
+  reviewFilesMock: vi.fn(),
+  reviewOpenThreadMock: vi.fn(),
+  reviewLookupConversationsMock: vi.fn(),
+  reviewAttachmentURLMock: vi.fn(),
+  reviewAttachmentTextMock: vi.fn(),
+  reviewAddReviewerMock: vi.fn(),
+  reviewResumeWorkMock: vi.fn(),
+  eventHandlers: new Map<string, Set<(payload: unknown) => void>>(),
+}));
+
+vi.mock("../../../../../wailsjs/runtime/runtime", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  EventsOn: (name: string, cb: (payload: unknown) => void) => {
+    const set = eventHandlers.get(name) ?? new Set();
+    set.add(cb);
+    eventHandlers.set(name, set);
+    return () => set.delete(cb);
+  },
+}));
+
+vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    GetReview: getReviewMock,
+    ReviewFiles: reviewFilesMock,
+    ReviewOpenThread: reviewOpenThreadMock,
+    ReviewLookupConversations: reviewLookupConversationsMock,
+    ReviewAttachmentURL: reviewAttachmentURLMock,
+    ReviewAttachmentText: reviewAttachmentTextMock,
+    ReviewAddReviewer: reviewAddReviewerMock,
+    ReviewResumeWork: reviewResumeWorkMock,
+    ReviewPendingCommits: vi.fn().mockResolvedValue({ count: 0 }),
+    ProjectListTree: vi.fn().mockResolvedValue([]),
+    LoadOrg: vi.fn().mockResolvedValue({ agents: [] }),
+    RemoteDeviceList: vi
+      .fn()
+      .mockResolvedValue([
+        { daemonFingerprint: "sha256:box", name: "build-box", online: true },
+      ]),
+    IssueList: vi.fn().mockResolvedValue({ issues: [] }),
+  };
+});
+
+import { useChatStreamsStore } from "@/stores/chat-streams-store";
+import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
+
+import {
+  createDesktopReviewPorts,
+  isReviewEventRelevant,
+  mapDetail,
+  mapMergeResult,
+  mapSummary,
+  readLiveSessions,
+  uploadAttachmentChunked,
+  type ReviewDetailLike,
+  type ReviewMappingContext,
+} from "../review-ports-desktop";
+
+function emptyCtx(): ReviewMappingContext {
+  return {
+    projectsById: new Map([
+      [1, { id: "1", name: "Agentre", color: "#3b82f6", icon: "folder" }],
+    ]),
+    agentsBySyncId: new Map([
+      ["ag-1", { kind: "agent", id: "ag-1", name: "Claude", color: "#22c55e" }],
+    ]),
+    agentsById: new Map([
+      [10, { kind: "agent", id: "ag-1", name: "Claude", color: "#22c55e" }],
+    ]),
+    devicesByFp: new Map([["sha256:box", { name: "build-box", online: true }]]),
+    issuesById: new Map([
+      [5, { id: "5", number: 5, title: "实现审阅页", stage: "review" }],
+    ]),
+    conversations: {
+      "conv-1": {
+        sessionId: 42,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 1700000000000,
+      },
+      "conv-gone": {
+        sessionId: 0,
+        exists: false,
+        agentStatus: "",
+        updatedAt: 0,
+      },
+    },
+  };
+}
+
+describe("review-ports-desktop", () => {
+  beforeEach(() => {
+    useSessionStatusStore.getState().__reset();
+    useChatStreamsStore.setState({ streams: new Map() });
+    useQueuedMessagesStore.getState().__reset();
+    useSessionMetaStore.getState().__reset();
+    getReviewMock.mockReset();
+    reviewFilesMock.mockReset();
+    reviewOpenThreadMock.mockReset();
+    reviewLookupConversationsMock.mockReset();
+    reviewAttachmentURLMock.mockReset();
+    reviewAttachmentTextMock.mockReset();
+  });
+
+  it("Given originConversation is non-empty even when originKind is agent, When mapSummary runs, Then origin.kind is session", () => {
+    const s = mapSummary(
+      {
+        id: 12,
+        syncId: "rev-sync-12",
+        shortId: "rev-sync-12",
+        projectId: 1,
+        title: "分支审阅",
+        sourceBranch: "feat/x",
+        baseBranch: "main",
+        hasCode: true,
+        originKind: "agent",
+        originAgentId: 10,
+        originAgentSyncId: "ag-1",
+        originConversation: "conv-1",
+        originTitle: "实现审阅",
+        originDeviceFingerprint: "",
+        reviewers: [
+          {
+            kind: "user",
+            agentId: 0,
+            agentSyncId: "",
+            agentName: "",
+            conversation: "",
+            deviceFingerprint: "",
+            verdict: "",
+            verdictRound: 0,
+          },
+          {
+            kind: "agent",
+            agentId: 10,
+            agentSyncId: "ag-1",
+            agentName: "Claude",
+            conversation: "conv-rev",
+            deviceFingerprint: "",
+            verdict: "approve",
+            verdictRound: 1,
+          },
+        ],
+        humanVerdict: "",
+        humanVerdictRound: 0,
+        hostKind: "machine",
+        hostDeviceFingerprint: "sha256:box",
+        hostPath: "/srv/repo",
+        hostIsLocal: false,
+        issueId: 5,
+        issueSyncId: "iss-5",
+        status: "pending",
+        round: 1,
+        headSha: "abc1234",
+        approvedHead: "",
+        mergedSha: "",
+        mergeMethod: "",
+        upstreamState: "",
+        upstreamError: "",
+        createtime: 1000,
+        updatetime: 2000,
+        needsMe: true,
+        unresolvedCount: 2,
+        draftCount: 0,
+        unseenCount: 1,
+        attachmentCount: 0,
+        checklistCount: 0,
+      },
+      emptyCtx(),
+    );
+
+    expect(s.id).toBe("rev-sync-12");
+    expect(s.number).toBe(12);
+    expect(s.origin.kind).toBe("session");
+    if (s.origin.kind === "session") {
+      expect(s.origin.sessionId).toBe("42");
+      expect(s.origin.conversation).toBe("conv-1");
+      expect(s.origin.gone).toBe(false);
+    }
+    expect(s.host).toEqual({
+      kind: "agentred",
+      deviceName: "build-box",
+      online: true,
+    });
+    expect(s.reviewerConversations).toEqual({ "ag-1": "conv-rev" });
+    expect(s.reviewerVerdicts).toEqual({
+      "ag-1": { verdict: "approve", round: 1 },
+    });
+    expect(s.task).toEqual({
+      id: "5",
+      number: 5,
+      title: "实现审阅页",
+      stage: "review",
+    });
+  });
+
+  it("Given upstream_error uses code: detail, When mapDetail and mapMergeResult run, Then parseUpstreamReason splits code and reason", () => {
+    const detail = mapDetail(
+      {
+        review: {
+          id: 1,
+          syncId: "rev-1",
+          shortId: "rev-1",
+          projectId: 1,
+          title: "T",
+          sourceBranch: "feat/a",
+          baseBranch: "main",
+          hasCode: true,
+          originKind: "session",
+          originAgentId: 10,
+          originAgentSyncId: "ag-1",
+          originConversation: "conv-gone",
+          originTitle: "Old",
+          originDeviceFingerprint: "",
+          reviewers: [],
+          humanVerdict: "",
+          humanVerdictRound: 0,
+          hostKind: "server",
+          hostDeviceFingerprint: "",
+          hostPath: "",
+          hostIsLocal: false,
+          issueId: 0,
+          issueSyncId: "",
+          status: "merged",
+          round: 1,
+          headSha: "111",
+          approvedHead: "111",
+          mergedSha: "222",
+          mergeMethod: "squash",
+          upstreamState: "failed",
+          upstreamError: "diverged: remote main has new commits",
+          createtime: 1000,
+          updatetime: 3000,
+          needsMe: false,
+          unresolvedCount: 0,
+          draftCount: 0,
+          unseenCount: 0,
+          attachmentCount: 0,
+          checklistCount: 0,
+        },
+        rounds: [
+          {
+            round: 1,
+            at: 1000,
+            actorKind: "agent",
+            actorAgentId: 10,
+            actorAgentSyncId: "ag-1",
+            note: "交付说明",
+            attachments: [],
+            manifestDiff: [],
+            checklist: [],
+            headSha: "111",
+            baseSha: "000",
+            commits: [{ sha: "111", subject: "feat: init" }],
+          },
+        ],
+        checklist: [],
+        reviewers: [],
+        activities: [
+          {
+            id: 2,
+            syncId: "act-2",
+            kind: "upstream",
+            actorKind: "user",
+            actorAgentId: 0,
+            actorAgentSyncId: "",
+            at: 3000,
+            round: 1,
+            note: "",
+            attachments: [],
+            headSha: "",
+            baseSha: "",
+            commits: [],
+            verdict: "",
+            commentCount: 0,
+            threadSyncIds: [],
+            summary: "",
+            fixAgentId: 0,
+            fixAgentSyncId: "",
+            toAgentId: 0,
+            toAgentSyncId: "",
+            mergeMethod: "",
+            mergedSha: "",
+            ok: false,
+            reason: "auth_failed: token expired",
+          },
+        ],
+        plainComments: [],
+        threads: [],
+        needsMe: false,
+      },
+      emptyCtx(),
+    );
+
+    expect(detail.origin.kind).toBe("session");
+    if (detail.origin.kind === "session") {
+      expect(detail.origin.gone).toBe(true);
+    }
+    expect(detail.upstream?.lastSync).toEqual({
+      ok: false,
+      at: 3000,
+      code: "diverged",
+      reason: "remote main has new commits",
+    });
+    const upEvent = detail.timeline.find((e) => e.kind === "upstream");
+    expect(upEvent).toMatchObject({
+      kind: "upstream",
+      ok: false,
+      code: "authFailed",
+      reason: "token expired",
+    });
+
+    const merged = mapMergeResult({
+      ok: true,
+      merged: true,
+      pushed: true,
+      upstreamState: "failed",
+      upstreamError: "network: connection reset",
+    });
+    expect(merged).toEqual({
+      ok: true,
+      upstream: {
+        ok: false,
+        code: "network",
+        reason: "connection reset",
+      },
+      delivery: undefined,
+    });
+  });
+
+  it("Given session stores hold running, waiting, queued, and unknown sessions, When readLiveSessions runs, Then it extracts step, ask, and queuedIds without streaming subscriptions", () => {
+    useSessionStatusStore.getState().upsert(42, {
+      agentStatus: "running",
+      needsAttention: false,
+    });
+    useChatStreamsStore.setState({
+      streams: new Map([
+        [
+          42,
+          new Map([
+            [
+              100,
+              {
+                name: "stream-42",
+                sessionId: 42,
+                assistantMessageId: 100,
+                streamStartedAt: 1000,
+                liveDelta: "",
+                liveThinking: "",
+                liveBlocks: [
+                  {
+                    type: "tool_use",
+                    toolName: "Bash",
+                    toolUseId: "tu-1",
+                    toolInput: JSON.stringify({ command: "go test ./..." }),
+                  },
+                ],
+                liveRetry: null,
+                liveUsage: null,
+                liveContextWindow: 0,
+                firstTokenAt: null,
+                visibleTokens: 0,
+                activeMs: 0,
+                clockSuspendedAt: null,
+              } as never,
+            ],
+          ]),
+        ],
+        [
+          43,
+          new Map([
+            [
+              101,
+              {
+                name: "stream-43",
+                sessionId: 43,
+                assistantMessageId: 101,
+                streamStartedAt: 2000,
+                liveDelta: "",
+                liveThinking: "",
+                liveBlocks: [
+                  {
+                    type: "tool_approval",
+                    toolApproval: {
+                      requestId: "req-1",
+                      toolKey: "review.merge",
+                      toolName: "合并到 main",
+                      status: "pending",
+                    },
+                  },
+                ],
+                liveRetry: null,
+                liveUsage: null,
+                liveContextWindow: 0,
+                firstTokenAt: null,
+                visibleTokens: 0,
+                activeMs: 0,
+                clockSuspendedAt: null,
+              } as never,
+            ],
+          ]),
+        ],
+      ]),
+    });
+
+    useSessionStatusStore.getState().upsert(43, {
+      agentStatus: "running",
+      needsAttention: true,
+    });
+
+    useSessionStatusStore.getState().upsert(44, {
+      agentStatus: "idle",
+      needsAttention: false,
+    });
+    useQueuedMessagesStore.getState().append(44, {
+      id: "q-9",
+      text: "补充说明",
+      cancellable: true,
+    });
+
+    const live = readLiveSessions(
+      ["conv-run", "conv-wait", "conv-q", "conv-missing"],
+      {
+        "conv-run": {
+          sessionId: 42,
+          exists: true,
+          agentStatus: "running",
+          updatedAt: 1000,
+        },
+        "conv-wait": {
+          sessionId: 43,
+          exists: true,
+          agentStatus: "running",
+          updatedAt: 2000,
+        },
+        "conv-q": {
+          sessionId: 44,
+          exists: true,
+          agentStatus: "idle",
+          updatedAt: 3000,
+        },
+      },
+    );
+
+    expect(live["conv-run"].state).toBe("running");
+    expect(live["conv-run"].step).toContain("Bash");
+    expect(live["conv-wait"].state).toBe("waiting");
+    expect(live["conv-wait"].ask).toContain("合并到 main");
+    expect(live["conv-q"].state).toBe("queued");
+    expect(live["conv-q"].queuedIds).toEqual(["q-9"]);
+    expect(live["conv-missing"].state).toBe("unknown");
+  });
+
+  it("Given config:changed or sync:applied kinds, When isReviewEventRelevant checks them, Then unrelated events do not trigger reloads", () => {
+    expect(isReviewEventRelevant(["review"])).toBe(true);
+    expect(isReviewEventRelevant(["review_comment"])).toBe(true);
+    expect(isReviewEventRelevant(["review_mark"])).toBe(true);
+    expect(isReviewEventRelevant(["issue"])).toBe(true);
+    expect(isReviewEventRelevant(["project"])).toBe(false);
+    expect(isReviewEventRelevant(["memory", "agent"])).toBe(false);
+    expect(isReviewEventRelevant([])).toBe(false);
+  });
+
+  it("Given a file larger than one chunk, When uploadAttachmentChunked runs, Then it streams chunks and aborts on failure", async () => {
+    const begin = vi.fn().mockResolvedValue("up-1");
+    const append = vi.fn().mockResolvedValue(undefined);
+    const finish = vi.fn().mockResolvedValue({
+      id: "aaaaaaaaaaaa",
+      sha256: "a".repeat(64),
+      name: "doc.txt",
+      mime: "text/plain",
+      size: 10,
+      uploaded: true,
+      url: "http://127.0.0.1:9999/tok/" + "a".repeat(64),
+    });
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const onProgress = vi.fn();
+
+    const file = new File([new Uint8Array(10)], "doc.txt", {
+      type: "text/plain",
+    });
+    const res = await uploadAttachmentChunked(
+      file,
+      onProgress,
+      { begin, append, finish, abort },
+      4,
+    );
+
+    expect(begin).toHaveBeenCalledWith("doc.txt", "text/plain");
+    expect(append).toHaveBeenCalledTimes(3); // 4 + 4 + 2 bytes
+    expect(finish).toHaveBeenCalledWith("up-1");
+    expect(abort).not.toHaveBeenCalled();
+    expect(onProgress).toHaveBeenLastCalledWith(100);
+    expect(res.sha256).toBe("a".repeat(64));
+
+    // 失败时必须调用 abort 清理临时文件。
+    append.mockRejectedValueOnce(new Error("too large"));
+    await expect(
+      uploadAttachmentChunked(
+        file,
+        undefined,
+        { begin, append, finish, abort },
+        4,
+      ),
+    ).rejects.toThrow("too large");
+    expect(abort).toHaveBeenCalledWith("up-1");
+  });
+
+  // ── Item 1: side mapping original ↔ "base", modified ↔ "source" ──────────
+  it("maps thread side between original/undefined and shared base/source in both directions", async () => {
+    const detailDto: ReviewDetailLike = {
+      review: {
+        id: 1,
+        syncId: "rev-1",
+        shortId: "rev-1",
+        projectId: 1,
+        title: "T",
+        sourceBranch: "feat/a",
+        baseBranch: "main",
+        hasCode: true,
+        originKind: "user",
+        originAgentId: 0,
+        originAgentSyncId: "",
+        originConversation: "",
+        originTitle: "",
+        originDeviceFingerprint: "",
+        reviewers: [],
+        humanVerdict: "",
+        humanVerdictRound: 0,
+        hostKind: "machine",
+        hostDeviceFingerprint: "",
+        hostPath: "/repo",
+        hostIsLocal: true,
+        issueId: 0,
+        issueSyncId: "",
+        status: "pending",
+        round: 1,
+        headSha: "111",
+        approvedHead: "",
+        mergedSha: "",
+        mergeMethod: "",
+        upstreamState: "",
+        upstreamError: "",
+        createtime: 1000,
+        updatetime: 1000,
+        needsMe: true,
+        unresolvedCount: 0,
+        draftCount: 0,
+        unseenCount: 0,
+        attachmentCount: 0,
+        checklistCount: 0,
+      },
+      rounds: [],
+      checklist: [],
+      reviewers: [],
+      activities: [],
+      plainComments: [],
+      threads: [
+        {
+          id: 1,
+          syncId: "th-base",
+          reviewId: 1,
+          round: 1,
+          anchor: "code",
+          path: "a.go",
+          attachmentSha256: "",
+          side: "base",
+          startLine: 5,
+          endLine: 6,
+          x: 0,
+          y: 0,
+          itemId: "",
+          snippet: "",
+          resolved: false,
+          draft: false,
+          chatReplyConversation: "",
+          chatReplyMessage: "",
+          chatReplyAgentId: 0,
+          chatReplyAgentSyncId: "",
+          chatReplyAt: 0,
+          createtime: 1000,
+          updatetime: 1000,
+          comments: [],
+        },
+        {
+          id: 2,
+          syncId: "th-src",
+          reviewId: 1,
+          round: 1,
+          anchor: "file_line",
+          path: "doc.md",
+          attachmentSha256: "a".repeat(64),
+          side: "source",
+          startLine: 2,
+          endLine: 3,
+          x: 0,
+          y: 0,
+          itemId: "",
+          snippet: "",
+          resolved: false,
+          draft: false,
+          chatReplyConversation: "",
+          chatReplyMessage: "",
+          chatReplyAgentId: 0,
+          chatReplyAgentSyncId: "",
+          chatReplyAt: 0,
+          createtime: 1000,
+          updatetime: 1000,
+          comments: [],
+        },
+      ],
+      needsMe: true,
+    };
+
+    const mapped = mapDetail(detailDto, emptyCtx());
+    expect(mapped.threads[0].anchor).toMatchObject({
+      kind: "codeLine",
+      side: "original",
+    });
+    expect(mapped.threads[1].anchor).toMatchObject({
+      kind: "attachmentLine",
+      side: undefined,
+    });
+
+    reviewOpenThreadMock.mockResolvedValue({});
+    const ports = createDesktopReviewPorts();
+    await ports.addThread("rev-1", {
+      anchor: {
+        kind: "codeLine",
+        path: "a.go",
+        side: "original",
+        startLine: 1,
+        endLine: 2,
+      },
+      body: "base comment",
+    });
+    await ports.addThread("rev-1", {
+      anchor: { kind: "codeLine", path: "a.go", startLine: 3, endLine: 4 },
+      body: "source comment",
+    });
+    await ports.addThread("rev-1", {
+      anchor: {
+        kind: "attachmentLine",
+        attachmentId: "__note__",
+        name: "__note__",
+        side: "original",
+        startLine: 1,
+        endLine: 1,
+      },
+      body: "note base",
+    });
+    expect(reviewOpenThreadMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ anchor: "code", side: "base" }),
+    );
+    expect(reviewOpenThreadMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ anchor: "code", side: "source" }),
+    );
+    expect(reviewOpenThreadMock).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ anchor: "note_line", side: "base" }),
+    );
+  });
+
+  // ── Item 2 & Item 8: shared in-flight GetReview, no stale cache, parallel loads
+  it("shares in-flight GetReview across concurrent get/deliverables/files, refreshes after settle, and loads attachment URLs/texts in parallel", async () => {
+    const makeRoundDto = (round: number, note: string): ReviewDetailLike => ({
+      review: {
+        id: 5,
+        syncId: "rev-5",
+        shortId: "rev-5",
+        projectId: 1,
+        title: "T",
+        sourceBranch: "feat/x",
+        baseBranch: "main",
+        hasCode: true,
+        originKind: "user",
+        originAgentId: 0,
+        originAgentSyncId: "",
+        originConversation: "",
+        originTitle: "",
+        originDeviceFingerprint: "",
+        reviewers: [],
+        humanVerdict: "",
+        humanVerdictRound: 0,
+        hostKind: "machine",
+        hostDeviceFingerprint: "sha256:box",
+        hostPath: "/srv/repo",
+        hostIsLocal: false,
+        issueId: 0,
+        issueSyncId: "",
+        status: "pending",
+        round,
+        headSha: "111",
+        approvedHead: "",
+        mergedSha: "",
+        mergeMethod: "",
+        upstreamState: "",
+        upstreamError: "",
+        createtime: 1000,
+        updatetime: 1000 * round,
+        needsMe: true,
+        unresolvedCount: 0,
+        draftCount: 0,
+        unseenCount: 0,
+        attachmentCount: 2,
+        checklistCount: 0,
+      },
+      rounds: [
+        {
+          round,
+          at: 1000 * round,
+          actorKind: "user",
+          actorAgentId: 0,
+          actorAgentSyncId: "",
+          note,
+          attachments: [
+            {
+              id: "img1",
+              sha256: "1".repeat(64),
+              name: "a.png",
+              mime: "image/png",
+              size: 100,
+              uploaded: true,
+            },
+            {
+              id: "doc1",
+              sha256: "2".repeat(64),
+              name: "b.md",
+              mime: "text/markdown",
+              size: 50,
+              uploaded: true,
+            },
+          ],
+          manifestDiff: [],
+          checklist: [],
+          headSha: "111",
+          baseSha: "000",
+          commits: [],
+        },
+      ],
+      checklist: [],
+      reviewers: [],
+      activities: [],
+      plainComments: [],
+      threads: [],
+      needsMe: true,
+    });
+
+    // 延迟两个附件加载以验证并行发起。
+    let resolveUrl!: (v: string) => void;
+    let resolveText!: (v: string) => void;
+    reviewAttachmentURLMock.mockImplementation(
+      () => new Promise<string>((r) => (resolveUrl = r)),
+    );
+    reviewAttachmentTextMock.mockImplementation(
+      () => new Promise<string>((r) => (resolveText = r)),
+    );
+
+    getReviewMock.mockResolvedValueOnce(makeRoundDto(1, "round 1"));
+    reviewFilesMock.mockResolvedValueOnce({
+      ok: false,
+      files: [],
+      commits: [],
+      unavailableReason: "offline",
+      unavailableDetail: "box offline",
+    });
+
+    const ports = createDesktopReviewPorts();
+    const pGet = ports.get("rev-5");
+    const pDeliv = ports.deliverables!("rev-5", { kind: "all" });
+    const pFiles = ports.files("rev-5", { kind: "all" });
+
+    // 等两个附件请求都发出（并行而非串行）。
+    await vi.waitFor(() => {
+      expect(reviewAttachmentURLMock).toHaveBeenCalledTimes(1);
+      expect(reviewAttachmentTextMock).toHaveBeenCalledTimes(1);
+    });
+    resolveUrl("http://127.0.0.1/a.png");
+    resolveText("# Round 1");
+
+    const [, deliv1, filesRes] = await Promise.all([pGet, pDeliv, pFiles]);
+    expect(getReviewMock).toHaveBeenCalledTimes(1);
+    expect(deliv1.note).toBe("round 1");
+    // files() 失败态拿到的 host 来自共享的 detail（build-box），而不是编造的 local。
+    expect(filesRes.ok).toBe(false);
+    if (!filesRes.ok) {
+      expect(filesRes.host).toEqual({
+        kind: "agentred",
+        deviceName: "build-box",
+        online: true,
+      });
+    }
+
+    // 第一轮 settle 之后再调 deliverables() 必须重新 GetReview，拿到 round 2 新数据。
+    reviewAttachmentURLMock.mockResolvedValue("http://127.0.0.1/a2.png");
+    reviewAttachmentTextMock.mockResolvedValue("# Round 2");
+    getReviewMock.mockResolvedValueOnce(makeRoundDto(2, "round 2"));
+    const deliv2 = await ports.deliverables!("rev-5", { kind: "all" });
+    expect(getReviewMock).toHaveBeenCalledTimes(2);
+    expect(deliv2.note).toBe("round 2");
+  });
+
+  // ── Item 3: subscribeLive ignores token deltas and convCache doesn't freeze missing
+  it("subscribeLive notifies only on projected state changes (not liveDelta) and retries missing conversations", async () => {
+    reviewLookupConversationsMock
+      .mockResolvedValueOnce([
+        {
+          conversation: "conv-new",
+          sessionId: 0,
+          exists: false,
+          agentStatus: "",
+          updatedAt: 0,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          conversation: "conv-new",
+          sessionId: 77,
+          exists: true,
+          agentStatus: "running",
+          updatedAt: 5000,
+        },
+      ]);
+
+    const ports = createDesktopReviewPorts();
+    const first = await ports.liveSessions!(["conv-new"]);
+    expect(first["conv-new"].state).toBe("unknown");
+
+    // 之前不存在的会话不能被 convCache 冻死：再次查询必须重新查找。
+    const second = await ports.liveSessions!(["conv-new"]);
+    expect(reviewLookupConversationsMock).toHaveBeenCalledTimes(2);
+    expect(second["conv-new"].sessionId).toBe("77");
+
+    // subscribeLive：token delta 不触发回调，状态变化（running → waiting → idle）才触发。
+    const cb = vi.fn();
+    useSessionStatusStore
+      .getState()
+      .upsert(77, { agentStatus: "running", needsAttention: false });
+    const unsub = ports.subscribeLive!(["conv-new"], cb);
+
+    useChatStreamsStore.setState({
+      streams: new Map([
+        [
+          77,
+          new Map([
+            [
+              1,
+              {
+                name: "s",
+                sessionId: 77,
+                assistantMessageId: 1,
+                streamStartedAt: 5000,
+                liveDelta: "tok1",
+                liveThinking: "",
+                liveBlocks: [],
+                liveRetry: null,
+                liveUsage: null,
+                liveContextWindow: 0,
+                firstTokenAt: null,
+                visibleTokens: 0,
+                activeMs: 0,
+                clockSuspendedAt: null,
+              } as never,
+            ],
+          ]),
+        ],
+      ]),
+    });
+    // 只有 liveDelta 变化，投影未变 → 不回调。
+    expect(cb).not.toHaveBeenCalled();
+
+    useSessionStatusStore
+      .getState()
+      .upsert(77, { agentStatus: "running", needsAttention: true });
+    expect(cb).toHaveBeenCalledTimes(1);
+
+    useSessionStatusStore
+      .getState()
+      .upsert(77, { agentStatus: "idle", needsAttention: false });
+    expect(cb).toHaveBeenCalledTimes(2);
+
+    unsub();
+  });
+
+  // ── Item 6: mapMergeResult unknown code throws Error(detail) ─────────────
+  it("maps not_approved to notApproved and throws Error with detail for unknown merge codes", () => {
+    expect(
+      mapMergeResult({
+        ok: false,
+        errorCode: "not_approved",
+        detail: "must be approved",
+      }),
+    ).toEqual({
+      ok: false,
+      reason: "notApproved",
+      detail: "must be approved",
+      files: undefined,
+    });
+
+    expect(() =>
+      mapMergeResult({
+        ok: false,
+        errorCode: "ref_not_found",
+        detail: "ref main not found",
+      }),
+    ).toThrow("ref main not found");
+
+    expect(() =>
+      mapMergeResult({
+        ok: false,
+        errorCode: "upstream_failed",
+        detail: "remote rejected",
+      }),
+    ).toThrow("remote rejected");
+  });
+
+  it("Given the agent could not be reached, When a reviewer is invited or work is resumed, Then the port rejects with the delivery error", async () => {
+    const ports = createDesktopReviewPorts();
+    reviewAddReviewerMock.mockResolvedValue({
+      delivery: { state: "failed", err: "device offline" },
+    });
+    reviewResumeWorkMock.mockResolvedValue({
+      state: "failed",
+      err: "session gone",
+    });
+    await expect(ports.setReviewer("rev-1", "ag-1", true)).rejects.toThrow(
+      "device offline",
+    );
+    await expect(ports.resumeWork("rev-1", "ag-1")).rejects.toThrow(
+      "session gone",
+    );
+
+    reviewAddReviewerMock.mockResolvedValue({ delivery: { state: "queued" } });
+    await expect(
+      ports.setReviewer("rev-1", "ag-1", true),
+    ).resolves.toBeUndefined();
+  });
+
+  it("Given a detail request is still in flight, When a review change arrives, Then both subscribers share one new request instead of the outdated one", async () => {
+    getReviewMock.mockImplementation(() => new Promise(() => {}));
+    const ports = createDesktopReviewPorts();
+    void ports.get("rev-5");
+    expect(getReviewMock).toHaveBeenCalledTimes(1);
+
+    const offA = ports.subscribe(() => void ports.get("rev-5"));
+    const offB = ports.subscribe(
+      () => void ports.deliverables!("rev-5", { kind: "all" }),
+    );
+    for (const cb of [...(eventHandlers.get("config:changed") ?? [])]) {
+      cb(["review"]);
+    }
+    expect(getReviewMock).toHaveBeenCalledTimes(2);
+    offA();
+    offB();
+    expect(eventHandlers.get("config:changed")?.size).toBe(0);
+  });
+
+  it("Given the status store does not know the session yet, When live state is read, Then the looked-up status decides and is looked up again next time", async () => {
+    const row = (agentStatus: string) => [
+      {
+        conversation: "conv-cold",
+        sessionId: 88,
+        exists: true,
+        agentStatus,
+        updatedAt: 5000,
+      },
+    ];
+    reviewLookupConversationsMock
+      .mockResolvedValueOnce(row("running"))
+      .mockResolvedValueOnce(row("idle"));
+    const ports = createDesktopReviewPorts();
+    expect((await ports.liveSessions!(["conv-cold"]))["conv-cold"].state).toBe(
+      "running",
+    );
+    expect((await ports.liveSessions!(["conv-cold"]))["conv-cold"].state).toBe(
+      "idle",
+    );
+  });
+});

@@ -23,13 +23,12 @@ import { PersonAvatar, StatusIcon, personName, useHostLabel } from "./bits";
 import { NewReviewDialog } from "./new-review-dialog";
 import type {
   AgentWork,
-  LiveSessionsMap,
   ReviewNav,
   ReviewPorts,
   ReviewStatus,
   ReviewSummary,
 } from "./types";
-import { usePortsData } from "./use-ports-data";
+import { useLiveSessions, usePortsData } from "./use-ports-data";
 import { collectWorkConversations, deriveWork, needsMe } from "./work";
 
 type Filter = ReviewStatus | "all";
@@ -75,17 +74,7 @@ export function ReviewListPage({
     }
     return [...seen];
   }, [rows]);
-  const conversationsKey = conversations.join("\0");
-
-  const liveRes = usePortsData<LiveSessionsMap>(
-    ports,
-    () =>
-      ports.liveSessions && conversations.length > 0
-        ? Promise.resolve(ports.liveSessions(conversations))
-        : Promise.resolve({}),
-    [conversationsKey],
-  );
-  const live = React.useMemo(() => liveRes.data ?? {}, [liveRes.data]);
+  const live = useLiveSessions(ports, conversations);
 
   const inScope = React.useMemo(
     () =>

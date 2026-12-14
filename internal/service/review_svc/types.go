@@ -776,6 +776,7 @@ type IssueReviewChip struct {
 	ReviewID        int64
 	ReviewSyncID    string
 	ShortID         string
+	Title           string
 	Status          string
 	Round           int
 	UnresolvedCount int64

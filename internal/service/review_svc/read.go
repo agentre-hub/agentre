@@ -517,6 +517,7 @@ func (s *reviewSvc) ReviewsOfIssues(ctx context.Context, issueIDs []int64) (map[
 			ReviewID:        r.ID,
 			ReviewSyncID:    r.SyncID,
 			ShortID:         sharedreview.ShortID(r.SyncID),
+			Title:           r.Title,
 			Status:          r.ReviewStatus,
 			Round:           r.Round,
 			UnresolvedCount: unres,

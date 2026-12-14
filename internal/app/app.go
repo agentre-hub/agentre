@@ -110,6 +110,13 @@ type App struct {
 
 	lastImportPath   string
 	lastImportPathMu sync.Mutex
+
+	// reviewAttachmentsMu 保护审阅附件的本机回环 HTTP 服务与分块上传临时状态（懒初始化，
+	// 零值 App 也能用；退出时由 closeReviewAttachments 回收）。
+	reviewAttachmentsMu sync.Mutex
+	reviewAttServer     *reviewAttachmentServer
+	reviewAttToken      string
+	reviewUploads       map[string]*reviewUploadState
 }
 
 // AppInfo contains build and runtime metadata exposed to the frontend.
@@ -459,6 +466,7 @@ func (a *App) cleanupResources(ctx context.Context) {
 	if a.terminalSvc != nil {
 		a.terminalSvc.Shutdown()
 	}
+	a.closeReviewAttachments()
 	logger.Ctx(ctx).Info("app shutdown")
 }
 

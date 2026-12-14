@@ -6,6 +6,7 @@
 import type { IconifyIcon } from "@iconify/types";
 import brainIcon from "@iconify-icons/tabler/brain";
 import buildingCommunityIcon from "@iconify-icons/tabler/building-community";
+import gitPullRequestIcon from "@iconify-icons/tabler/git-pull-request";
 import layoutKanbanIcon from "@iconify-icons/tabler/layout-kanban";
 import messageCircleIcon from "@iconify-icons/tabler/message-circle";
 import settingsIcon from "@iconify-icons/tabler/settings";
@@ -36,6 +37,11 @@ export const navItems: NavItem[] = [
     icon: layoutKanbanIcon,
   },
   {
+    path: "/reviews",
+    labelKey: "nav.reviews",
+    icon: gitPullRequestIcon,
+  },
+  {
     path: "/org",
     labelKey: "nav.org",
     icon: buildingCommunityIcon,
@@ -63,9 +69,20 @@ export const pageBreadcrumbKeys: Record<string, string> = {
   "/chat": "nav.chat",
   "/hooks": "nav.hooks",
   "/issues": "nav.issues",
+  "/reviews": "nav.reviews",
   "/org": "nav.org",
   [memoryPath]: "memoryPage.nav",
 };
+
+/** 匹配页面或子路由（如 /reviews/:id）对应的顶栏面包屑文案键。 */
+export function breadcrumbKeyForPath(pathname: string): string | undefined {
+  const exact = pageBreadcrumbKeys[pathname];
+  if (exact) return exact;
+  for (const [prefix, key] of Object.entries(pageBreadcrumbKeys)) {
+    if (pathname.startsWith(`${prefix}/`)) return key;
+  }
+  return undefined;
+}
 
 export const lastPathStorageKey = "agentre.lastPath";
 

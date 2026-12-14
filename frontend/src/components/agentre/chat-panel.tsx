@@ -198,6 +198,8 @@ type ChatPanelProps = {
   active?: boolean;
   /** 当前 mounted tab 的稳定 id。用于跨路由 remount 恢复滚动；关闭 tab 后新 id 不复用。*/
   scrollStateKey?: string;
+  /** 从「变更」工具窗发起或打开已有审阅时的导航回调。*/
+  onOpenReview?: (id: string) => void;
 };
 
 function ChatPanel({
@@ -213,6 +215,7 @@ function ChatPanel({
   emptyState,
   active = true,
   scrollStateKey,
+  onOpenReview,
 }: ChatPanelProps) {
   const { t } = useTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
@@ -1237,6 +1240,7 @@ function ChatPanel({
           sessionInfo={sessionInfoInput}
           processes={sessionProcessesKnown ? sessionProcesses : undefined}
           onRefreshProcesses={refreshProcesses}
+          onOpenReview={onOpenReview}
           hidden={Boolean(showNewSessionPrompt)}
         >
           <EditorSplit

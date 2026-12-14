@@ -110,7 +110,11 @@
       "viewLabel": "显示方式",
       "viewTree": "按目录显示",
       "viewList": "按列表显示",
-      "notARepo": "这个目录不是 git 仓库，无法列出改动"
+      "notARepo": "这个目录不是 git 仓库，无法列出改动",
+      "startReview": "发起审阅",
+      "startReviewFailed": "无法发起审阅",
+      "reviewDisabledNoProject": "当前会话未归属项目，无法发起审阅",
+      "reviewDisabledNotRepo": "当前目录不是 git 仓库，无法发起审阅"
     },
     "row": {
       "menu": "更多操作",

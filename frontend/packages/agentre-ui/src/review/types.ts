@@ -652,6 +652,8 @@ export interface ReviewPorts {
   liveSessions?(
     conversations: string[],
   ): Promise<LiveSessionsMap> | LiveSessionsMap;
+  /** 仅在给定会话的实时状态投影发生变化时回调，只刷新 liveSessions，不重拉列表/详情/diff。 */
+  subscribeLive?(conversations: string[], cb: () => void): () => void;
   /** 数据变化时回调。 */
   subscribe(cb: () => void): () => void;
 }

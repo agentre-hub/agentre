@@ -2,6 +2,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
   Brain,
+  GitPullRequest,
   LayoutDashboard,
   MessageCircle,
   Settings,
@@ -33,6 +34,12 @@ const NAV_ITEMS: NavigationItem[] = [
     path: "/issues",
     labelKey: "nav.issues",
     icon: LayoutDashboard,
+  },
+  {
+    key: "nav-reviews",
+    path: "/reviews",
+    labelKey: "nav.reviews",
+    icon: GitPullRequest,
   },
   { key: "nav-org", path: "/org", labelKey: "nav.org", icon: Users },
   {

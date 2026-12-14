@@ -38,6 +38,7 @@ const NAV_PATHS: Record<string, string> = {
   // 索引，再由下面的 NAV_AXES 把轴切过去。
   "nav.projects": "/chat",
   "nav.issues": "/issues",
+  "nav.reviews": "/reviews",
   "nav.org": "/org",
   "nav.hooks": "/hooks",
   "nav.memory": "/memory",

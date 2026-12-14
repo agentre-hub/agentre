@@ -56,7 +56,7 @@ import type {
   ReviewPorts,
   ReviewSummary,
 } from "./types";
-import { usePortsData } from "./use-ports-data";
+import { useLiveSessions, usePortsData } from "./use-ports-data";
 import { ReviewNarrowContext } from "./use-submit-variant";
 import { collectWorkConversations, deriveWork, needsMe } from "./work";
 
@@ -386,16 +386,7 @@ function ReviewSideBody({
     () => (review ? collectWorkConversations(review) : []),
     [review],
   );
-  const conversationsKey = conversations.join("\0");
-  const liveRes = usePortsData<LiveSessionsMap>(
-    ports,
-    () =>
-      ports.liveSessions && conversations.length > 0
-        ? Promise.resolve(ports.liveSessions(conversations))
-        : Promise.resolve({}),
-    [conversationsKey],
-  );
-  const live = React.useMemo(() => liveRes.data ?? {}, [liveRes.data]);
+  const live = useLiveSessions(ports, conversations);
   const work = React.useMemo(() => {
     if (!review) return [];
     return ports.liveSessions ? deriveWork(review, live) : (review.work ?? []);

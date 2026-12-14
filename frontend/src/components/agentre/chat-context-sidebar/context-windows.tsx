@@ -46,6 +46,8 @@ export type ChatContextData = {
   sessionInfo: SessionInfoData;
   /** 立刻重取会话的进程与端口（网页预览的端口标签来源）；宿主没给时不重取。 */
   refreshProcesses?: () => void;
+  /** 从「变更」工具窗发起或打开已有审阅时的导航回调。 */
+  onOpenReview?: (id: string) => void;
 };
 
 export const ChatContextDataContext =
@@ -94,6 +96,9 @@ export function ChangesToolWindow() {
       sessionId={d.sessionId}
       cwd={d.workRoot}
       remote={d.remote}
+      projectId={d.projectId}
+      branch={d.gitState?.branch}
+      onOpenReview={d.onOpenReview}
       gitAvailable={d.gitAvailable}
       git={d.git.state}
       onRetry={d.git.reload}
