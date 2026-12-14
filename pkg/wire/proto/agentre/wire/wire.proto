@@ -663,6 +663,8 @@ message SessionSummary {
   // carrier_fingerprint 是实际执行这条会话的 agentred 的承载者指纹；只有远端执行的
   // 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。
   string carrier_fingerprint = 19;
+  // 发起这条会话的应用或插件；未设置表示由人直接发起。
+  TurnOrigin origin = 20;
 }
 
 // ActivityRollup is the counts-only channel behind the account's activity

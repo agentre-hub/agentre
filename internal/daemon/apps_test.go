@@ -26,10 +26,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
 	daemonmigrations "github.com/agentre-hub/agentre/internal/daemon/migrations"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
@@ -883,4 +885,80 @@ func TestDaemonApps_Sessions_GivenTwoAppsStartedNotifiedMissingAndOrdering(t *te
 	require.NoError(t, sqlDB.Close())
 	_, err = da.AppPort().Sessions(context.Background(), &agentrewire.AppSessionsRequest{AppId: "app-a"})
 	require.Error(t, err)
+}
+
+func TestDaemon_LookupSessionOrigins_ResolvesAppPluginAndRemovedFallback(t *testing.T) {
+	dir := t.TempDir()
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+
+	require.NoError(t, st.RecordExtSession("conv-app", state.ExtSessionOwner{
+		SubjectKind: string(extidentity.KindApp),
+		SubjectID:   "status-panel",
+		CreatedAt:   1000,
+	}))
+	require.NoError(t, st.RecordExtSession("conv-plugin", state.ExtSessionOwner{
+		SubjectKind: string(extidentity.KindPlugin),
+		SubjectID:   "plg-tg",
+		Person:      "Alice",
+		CreatedAt:   2000,
+	}))
+	require.NoError(t, st.RecordExtSession("conv-removed", state.ExtSessionOwner{
+		SubjectKind: string(extidentity.KindApp),
+		SubjectID:   "removed-app",
+		CreatedAt:   3000,
+	}))
+
+	// 安装一个名为「状态面板」的程序应用，验证应用名复用 daemonExtHost.SubjectName 解析。
+	appDir := filepath.Join(t.TempDir(), "status-panel")
+	require.NoError(t, os.MkdirAll(appDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "app.json"), []byte(`{
+		"id":"status-panel","name":"状态面板","version":"1.0.0","kind":"program","run":["true"],"entry":"/"
+	}`), 0o600))
+	da, err := newDaemonApps(context.Background(), daemonAppsOptions{
+		DataDir:      dir,
+		State:        st,
+		StartTimeout: 200 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = da.Close(context.Background()) }()
+	_, err = da.manager.Install(context.Background(), apphost.InstallRequest{Dir: appDir})
+	require.NoError(t, err)
+
+	// 在引擎快照里放入一个 Telegram 插件，验证插件名复用 daemonExtHost.SubjectName 解析。
+	snapSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 0,
+			"data": syncwire.EngineSnapshot{
+				Plugins: []syncwire.SnapshotPlugin{
+					{SyncID: "plg-tg", PluginPayload: syncwire.PluginPayload{Key: "telegram", Name: "Telegram", Enabled: true}},
+				},
+			},
+		})
+	}))
+	defer snapSrv.Close()
+	st.Mutate(func(s *state.State) { s.AccountServerURL = snapSrv.URL })
+	st.Login("acc-1", state.AccountCredential{AccessToken: "tok-1"})
+	require.NoError(t, st.Save())
+	snap := enginesnapshot.New(enginesnapshot.Options{
+		State:       st,
+		ServerURL:   func() string { return snapSrv.URL },
+		AccessToken: func() string { return "tok-1" },
+		HTTPClient:  snapSrv.Client(),
+		Gate:        syncgate.New(st.AccountConnection),
+	})
+	require.NoError(t, snap.Pull(context.Background()))
+	dp := &daemonPlugins{snapshot: snap}
+
+	d := &Daemon{state: st, apps: da, plugins: dp}
+	got, err := d.lookupSessionOrigins(context.Background(), []string{"conv-app", "conv-plugin", "conv-removed", "conv-human"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]*agentrewire.TurnOrigin{
+		"conv-app":     {Kind: "app", Name: "状态面板"},
+		"conv-plugin":  {Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		"conv-removed": {Kind: "app", Name: "removed-app"},
+	}, got)
+	_, hasHuman := got["conv-human"]
+	assert.False(t, hasHuman)
 }

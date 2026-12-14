@@ -20,6 +20,14 @@ import (
 // 角色类型与线格式之间的那次转换只发生在这里。转换点少而集中是 devicefp 那个包
 // 明说的边界纪律:wire ↔ handler 上转一次,不在每个调用点各转一次。
 func SessionSummaryToProto(value wire.SessionSummary) *agentrewire.SessionSummary {
+	var origin *agentrewire.TurnOrigin
+	if value.Origin != nil {
+		origin = &agentrewire.TurnOrigin{
+			Kind:   value.Origin.Kind,
+			Name:   value.Origin.Name,
+			Person: value.Origin.Person,
+		}
+	}
 	return &agentrewire.SessionSummary{
 		ConversationId:     value.ConversationID,
 		PeerFingerprint:    string(value.PeerFingerprint),
@@ -40,12 +48,21 @@ func SessionSummaryToProto(value wire.SessionSummary) *agentrewire.SessionSummar
 		CliModelMode:       value.CLIModelMode,
 		CliModel:           value.CLIModel,
 		CarrierFingerprint: string(value.CarrierFingerprint),
+		Origin:             origin,
 	}
 }
 
 // SessionSummaryFromProto 把线格式的一条会话摘要解回来。全程走 getter,对端发来的空
 // 指针解成零值摘要而不是 panic —— 清单里的一条坏行不该打断整条补齐链路。
 func SessionSummaryFromProto(value *agentrewire.SessionSummary) wire.SessionSummary {
+	var origin *wire.TurnOrigin
+	if pbOrigin := value.GetOrigin(); pbOrigin != nil {
+		origin = &wire.TurnOrigin{
+			Kind:   pbOrigin.GetKind(),
+			Name:   pbOrigin.GetName(),
+			Person: pbOrigin.GetPerson(),
+		}
+	}
 	return wire.SessionSummary{
 		ConversationID:     value.GetConversationId(),
 		PeerFingerprint:    devicefp.Initiator(value.GetPeerFingerprint()),
@@ -66,5 +83,6 @@ func SessionSummaryFromProto(value *agentrewire.SessionSummary) wire.SessionSumm
 		CLIModelMode:       value.GetCliModelMode(),
 		CLIModel:           value.GetCliModel(),
 		CarrierFingerprint: devicefp.Carrier(value.GetCarrierFingerprint()),
+		Origin:             origin,
 	}
 }

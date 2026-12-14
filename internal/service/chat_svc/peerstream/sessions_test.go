@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
@@ -158,6 +159,46 @@ func TestListPeerSessions_GivenDesktopSessions_ThenReturnsCompleteNonDegradedSum
 	assert.NotEmpty(t, got.Sessions[0].Title, "title must be the stored desktop title, not a placeholder")
 	assert.NotEmpty(t, got.Sessions[0].AgentSyncID, "AgentSyncID lets the peer resolve the stored name and avatar")
 	assert.NotEqual(t, "Unnamed", got.Sessions[0].Title)
+}
+
+func TestListPeerSessions_GivenOriginLookup_ThenFillsOriginOncePerPage(t *testing.T) {
+	deps := setupPeerSessionTest(t)
+	ctx := context.Background()
+	agent := &agent_entity.Agent{
+		ID:              7,
+		Name:            "Release captain",
+		SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+		EngineProfileID: 11,
+		Status:          consts.ACTIVE,
+	}
+	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
+	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
+		Return([]*chat_entity.Session{
+			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "App session", AgentStatus: "idle", Status: consts.ACTIVE},
+			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Plugin session", AgentStatus: "idle", Status: consts.ACTIVE},
+			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Human session", AgentStatus: "idle", Status: consts.ACTIVE},
+		}, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
+
+	var lookupCalls int
+	var requestedIDs []string
+	deps.svc.WithOriginLookup(func(_ context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin {
+		lookupCalls++
+		requestedIDs = append([]string(nil), conversationIDs...)
+		return map[string]*agentruntime.TurnOrigin{
+			convID(41): {Kind: "app", Name: "状态面板"},
+			convID(42): {Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		}
+	})
+
+	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
+	require.NoError(t, err)
+	require.Len(t, got.Sessions, 3)
+	assert.Equal(t, 1, lookupCalls, "origin lookup must be batched once per page")
+	assert.Equal(t, []string{convID(41), convID(42), convID(43)}, requestedIDs)
+	assert.Equal(t, &wire.TurnOrigin{Kind: "app", Name: "状态面板"}, got.Sessions[0].Origin)
+	assert.Equal(t, &wire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, got.Sessions[1].Origin)
+	assert.Nil(t, got.Sessions[2].Origin)
 }
 
 // Given an agentred-executed session and a local one, when the desktop answers the

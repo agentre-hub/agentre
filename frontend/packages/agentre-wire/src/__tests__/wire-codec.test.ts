@@ -767,6 +767,11 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(s.lastMessageAt).toBe(1754800000000);
     // agentred 记下的会话思考力度随清单回传,浏览器端在列表与重开时显示它。
     expect(s.reasoningEffort).toBe("high");
+    expect(s.origin).toEqual({
+      kind: "plugin",
+      name: "Telegram",
+      person: "Alice",
+    });
     // 逐字段同构：它是被 codec 认识并校验的字段，不是漏进来的未知键。
     expect(() =>
       decodeSessionSummary({ ...sessionSummaryFixture, lastMessageAt: "昨天" }),
@@ -786,6 +791,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(minimal.lastMessageAt).toBeUndefined();
     // 还没跑过第一轮的会话不带这一格:键缺席 = 跟随后端配置,不是「用户选了默认档」。
     expect(minimal.reasoningEffort).toBeUndefined();
+    expect(minimal.origin).toBeUndefined();
   });
 
   it("SessionListResult 逐条解出会话", () => {

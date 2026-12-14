@@ -2,6 +2,7 @@ package app_repo
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/cago-frame/cago/database/db"
@@ -23,6 +24,9 @@ type AppSessionRepo interface {
 	CountRunningBySubject(ctx context.Context, subjectKind, subjectID string) (int64, error)
 	ListBySubject(ctx context.Context, subjectKind, subjectID string) ([]*app_entity.AppSession, error)
 	ListByConversation(ctx context.Context, conversationID string) ([]*app_entity.AppSession, error)
+	// ListStartedByConversations 批量查询指定会话集合中由应用或插件发起的记录（kind=started），
+	// 每条会话取最早的一条（按 created_at ASC, id ASC）。
+	ListStartedByConversations(ctx context.Context, conversationIDs []string) (map[string]*app_entity.AppSession, error)
 	DeleteBySubject(ctx context.Context, subjectKind, subjectID string) error
 	DeleteByConversation(ctx context.Context, conversationID string) error
 }
@@ -93,6 +97,44 @@ func (r *appSessionRepo) ListByConversation(ctx context.Context, conversationID 
 		Order("created_at DESC, id DESC").
 		Find(&rows).Error
 	return rows, err
+}
+
+func (r *appSessionRepo) ListStartedByConversations(ctx context.Context, conversationIDs []string) (map[string]*app_entity.AppSession, error) {
+	clean := make([]string, 0, len(conversationIDs))
+	seen := make(map[string]struct{}, len(conversationIDs))
+	for _, cid := range conversationIDs {
+		cid = strings.TrimSpace(cid)
+		if cid == "" {
+			continue
+		}
+		if _, ok := seen[cid]; ok {
+			continue
+		}
+		seen[cid] = struct{}{}
+		clean = append(clean, cid)
+	}
+	if len(clean) == 0 {
+		return nil, nil
+	}
+	var rows []*app_entity.AppSession
+	err := db.Ctx(ctx).
+		Where("conversation_id IN ? AND kind = ?", clean, app_entity.SessionKindStarted).
+		Order("created_at ASC, id ASC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*app_entity.AppSession, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		// 按 created_at ASC, id ASC 排序后，同会话保留最早发起的那一条。
+		if _, exists := out[row.ConversationID]; !exists {
+			out[row.ConversationID] = row
+		}
+	}
+	return out, nil
 }
 
 func (r *appSessionRepo) DeleteBySubject(ctx context.Context, subjectKind, subjectID string) error {

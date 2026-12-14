@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
@@ -126,6 +127,18 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		Total:    total,
 		// 桌面端就是 chat_sessions.provider_key / model_key 的落库方,如实声明。
 	}
+	var origins map[string]*agentruntime.TurnOrigin
+	if s.originLookup != nil && len(sessions) > 0 {
+		cids := make([]string, 0, len(sessions))
+		for _, session := range sessions {
+			if session != nil && session.ConversationID != "" {
+				cids = append(cids, session.ConversationID)
+			}
+		}
+		if len(cids) > 0 {
+			origins = s.originLookup(ctx, cids)
+		}
+	}
 	self := dispatch_svc.SelfOnce() // 整份清单只读一次钥匙串
 	for _, session := range sessions {
 		agent := agentByID[session.AgentID]
@@ -135,7 +148,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 				zap.Int64("sessionId", sessionID(session)), zap.Int64("agentId", session.AgentID))
 			continue
 		}
-		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs, self)
+		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs, self, origins[session.ConversationID])
 		if err != nil {
 			// 一行缺元数据只影响这一行（R5 仍然成立：跳过它，绝不补一个编出来的
 			// 摘要）。整份清单不能跟着完蛋——它是 web 控制台进入这台机器的唯一入口，
@@ -237,6 +250,7 @@ func (s *Publisher) AttachPeerSession(ctx context.Context, params wire.SessionAt
 func peerSessionSummary(
 	ctx context.Context, session *chat_entity.Session, agent *agent_entity.Agent,
 	fingerprint devicefp.Initiator, projectSyncIDs map[int64]string, self func() devicefp.Carrier,
+	origin *agentruntime.TurnOrigin,
 ) (wire.SessionSummary, error) {
 	if session == nil || agent == nil || strings.TrimSpace(session.Title) == "" || strings.TrimSpace(agent.Name) == "" || agent.SyncID == "" {
 		return wire.SessionSummary{}, fmt.Errorf("%w: session %d", ErrPeerSessionMetadata, sessionID(session))
@@ -286,7 +300,19 @@ func peerSessionSummary(
 		CLIModelMode:       session.CLIModelMode,
 		CLIModel:           session.CLIModel,
 		CarrierFingerprint: carrier,
+		Origin:             wireTurnOrigin(origin),
 	}, nil
+}
+
+func wireTurnOrigin(origin *agentruntime.TurnOrigin) *wire.TurnOrigin {
+	if origin == nil {
+		return nil
+	}
+	return &wire.TurnOrigin{
+		Kind:   origin.Kind,
+		Name:   origin.Name,
+		Person: origin.Person,
+	}
 }
 
 // peerSessionBackendType 会话的运行时类型：钉住的引擎配置的，还没钉住时成员此刻生效的那份的

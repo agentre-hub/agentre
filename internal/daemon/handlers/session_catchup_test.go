@@ -1048,3 +1048,82 @@ func TestSessionCatchup_PendingWaiters_UnknownSession_NoApprovals(t *testing.T) 
 	require.NoError(t, err)
 	assert.Empty(t, got.GetApprovals())
 }
+
+func TestSessionCatchup_List_FillsOriginOncePerPage(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	sessions := mock_handlers.NewMockSessionQueryPort(ctrl)
+	durable := mock_handlers.NewMockDurableFrameReaderPort(ctrl)
+
+	var lookupCalls int
+	var requestedIDs []string
+	h := handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
+		Sessions:      sessions,
+		DurableFrames: durable,
+		RuntimeFor:    func(engine_profile_entity.BackendType) agentruntime.Runtime { return bareRT{} },
+		SessionOrigins: func(_ context.Context, conversationIDs []string) (map[string]*agentrewire.TurnOrigin, error) {
+			lookupCalls++
+			requestedIDs = append([]string(nil), conversationIDs...)
+			return map[string]*agentrewire.TurnOrigin{
+				convID(1): {Kind: "app", Name: "状态面板"},
+				convID(2): {Kind: "plugin", Name: "Telegram", Person: "Alice"},
+			}, nil
+		},
+	})
+
+	rows := []handlers.SessionRecord{
+		{PeerSessionID: convID(1), Title: "App session", LifecycleState: wire.SessionLifecycleIdle},
+		{PeerSessionID: convID(2), Title: "Plugin session", LifecycleState: wire.SessionLifecycleIdle},
+		{PeerSessionID: convID(3), Title: "Human session", LifecycleState: wire.SessionLifecycleIdle},
+	}
+	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return(rows, nil)
+	durable.EXPECT().LatestSeqs(gomock.Any(), rows).Return(map[string]int64{}, nil)
+
+	got, err := h.List(context.Background(), &agentrewire.SessionListRequest{})
+	require.NoError(t, err)
+	require.Len(t, got.GetSessions(), 3)
+	assert.Equal(t, 1, lookupCalls, "origin lookup must run once for the whole page")
+	assert.Equal(t, []string{convID(1), convID(2), convID(3)}, requestedIDs)
+	assert.Equal(t, &agentrewire.TurnOrigin{Kind: "app", Name: "状态面板"}, got.GetSessions()[0].GetOrigin())
+	assert.Equal(t, &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, got.GetSessions()[1].GetOrigin())
+	assert.Nil(t, got.GetSessions()[2].GetOrigin())
+}
+
+func TestSessionCatchup_List_OriginLookupErrorDoesNotFailList(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	sessions := mock_handlers.NewMockSessionQueryPort(ctrl)
+	durable := mock_handlers.NewMockDurableFrameReaderPort(ctrl)
+
+	h := handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
+		Sessions:      sessions,
+		DurableFrames: durable,
+		RuntimeFor:    func(engine_profile_entity.BackendType) agentruntime.Runtime { return bareRT{} },
+		SessionOrigins: func(_ context.Context, _ []string) (map[string]*agentrewire.TurnOrigin, error) {
+			return nil, errors.New("origin store unavailable")
+		},
+	})
+
+	rows := []handlers.SessionRecord{
+		{PeerSessionID: convID(1), Title: "App session", LifecycleState: wire.SessionLifecycleIdle},
+	}
+	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return(rows, nil)
+	durable.EXPECT().LatestSeqs(gomock.Any(), rows).Return(map[string]int64{}, nil)
+
+	got, err := h.List(context.Background(), &agentrewire.SessionListRequest{})
+	require.NoError(t, err)
+	require.Len(t, got.GetSessions(), 1)
+	assert.Nil(t, got.GetSessions()[0].GetOrigin())
+}
+
+func TestSessionCatchup_List_NilSessionOriginsLeavesOriginUnset(t *testing.T) {
+	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
+	rows := []handlers.SessionRecord{
+		{PeerSessionID: convID(1), Title: "Session", LifecycleState: wire.SessionLifecycleIdle},
+	}
+	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return(rows, nil)
+	durable.EXPECT().LatestSeqs(gomock.Any(), rows).Return(map[string]int64{}, nil)
+
+	got, err := h.List(ctx, &agentrewire.SessionListRequest{})
+	require.NoError(t, err)
+	require.Len(t, got.GetSessions(), 1)
+	assert.Nil(t, got.GetSessions()[0].GetOrigin())
+}

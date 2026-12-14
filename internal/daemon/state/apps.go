@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 )
@@ -155,6 +156,32 @@ func (s *State) ExtSessionOwner(conversationID string) (ExtSessionOwner, bool) {
 	}
 	owner, ok := s.ExtSessions[conversationID]
 	return owner, ok
+}
+
+// ExtSessionOwners 批量查询一组会话是否由本机应用或插件专用身份发起。
+func (s *State) ExtSessionOwners(conversationIDs []string) map[string]ExtSessionOwner {
+	if len(conversationIDs) == 0 {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.ExtSessions) == 0 {
+		return nil
+	}
+	var out map[string]ExtSessionOwner
+	for _, cid := range conversationIDs {
+		cid = strings.TrimSpace(cid)
+		if cid == "" {
+			continue
+		}
+		if owner, ok := s.ExtSessions[cid]; ok {
+			if out == nil {
+				out = make(map[string]ExtSessionOwner)
+			}
+			out[cid] = owner
+		}
+	}
+	return out
 }
 
 // RecordExtSession 登记一条由专用身份发起的会话归属；超出容量上限时按 CreatedAt 淘汰最旧条目。

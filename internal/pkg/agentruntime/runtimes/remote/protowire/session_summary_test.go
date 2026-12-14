@@ -51,6 +51,43 @@ func TestSessionSummaryFromProtoToleratesNil(t *testing.T) {
 	require.Equal(t, wire.SessionSummary{}, SessionSummaryFromProto(nil))
 }
 
+func TestSessionSummaryOriginRoundTrip(t *testing.T) {
+	cases := []struct {
+		name   string
+		origin *wire.TurnOrigin
+	}{
+		{
+			name:   "app-started",
+			origin: &wire.TurnOrigin{Kind: "app", Name: "状态面板"},
+		},
+		{
+			name:   "plugin-started with person",
+			origin: &wire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		},
+		{
+			name:   "human-started stays nil",
+			origin: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := wire.SessionSummary{
+				ConversationID: "00000000-0000-7000-8000-000000000042",
+				LifecycleState: wire.SessionLifecycleIdle,
+				Origin:         tc.origin,
+			}
+			pb := SessionSummaryToProto(in)
+			if tc.origin == nil {
+				require.Nil(t, pb.GetOrigin())
+			} else {
+				require.NotNil(t, pb.GetOrigin())
+			}
+			got := SessionSummaryFromProto(pb)
+			require.Equal(t, in, got)
+		})
+	}
+}
+
 // fillEverySummaryGoField 把结构体的每一格填成可区分的非零值。遇到不认识的字段类型
 // 直接 Fatal 而不是跳过 —— 跳过等于让新加的那一格悄悄退出守卫范围,正是这条守卫要
 // 防的事;真加了复杂字段,就来这里把填充规则一起补上。
@@ -67,6 +104,13 @@ func fillEverySummaryGoField(t *testing.T, value reflect.Value) {
 			field.SetInt(int64(i) + 1)
 		case reflect.Bool:
 			field.SetBool(true)
+		case reflect.Pointer:
+			if field.Type().Elem().Kind() != reflect.Struct {
+				t.Fatalf("wire.SessionSummary.%s 是 *%s,填充器还不认识这种字段;补上填充规则,别让它退出守卫", name, field.Type().Elem().Kind())
+			}
+			elem := reflect.New(field.Type().Elem())
+			fillEverySummaryGoField(t, elem.Elem())
+			field.Set(elem)
 		default:
 			t.Fatalf("wire.SessionSummary.%s 是 %s,填充器还不认识这种字段;补上填充规则,别让它退出守卫", name, field.Kind())
 		}
@@ -91,6 +135,9 @@ func fillEverySummaryProtoField(t *testing.T, message proto.Message) {
 			reflected.Set(field, protoreflect.ValueOfInt64(int64(i)+1))
 		case protoreflect.BoolKind:
 			reflected.Set(field, protoreflect.ValueOfBool(true))
+		case protoreflect.MessageKind:
+			sub := reflected.Mutable(field).Message()
+			fillEverySummaryProtoField(t, sub.Interface())
 		default:
 			t.Fatalf("SessionSummary.%s 是 %s,填充器还不认识这种字段;补上填充规则,别让它退出守卫", field.Name(), field.Kind())
 		}

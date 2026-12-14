@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo/mock_app_repo"
@@ -160,4 +162,63 @@ func TestDesktopExtIdentity_SharedIssuerBindingsGrantsAndNotifiedPersistence(t *
 	// 5. Running 用单条 CountRunningBySubject 查询统计，不逐条回查 chat_sessions。
 	mAppSess.EXPECT().CountRunningBySubject(gomock.Any(), app_entity.SubjectKindApp, "app-1").Return(int64(2), nil)
 	assert.Equal(t, 2, sessions.Running(extidentity.Subject{Kind: extidentity.KindApp, ID: "app-1"}))
+}
+
+func TestLookupSessionOrigins_UsesBatchQueryAndHandlesFallbackAndError(t *testing.T) {
+	ctx := context.Background()
+	ctrl := gomock.NewController(t)
+
+	prevAppSessionRepo := app_repo.AppSession()
+	mAppSess := mock_app_repo.NewMockAppSessionRepo(ctrl)
+	app_repo.RegisterAppSession(mAppSess)
+	t.Cleanup(func() { app_repo.RegisterAppSession(prevAppSessionRepo) })
+
+	prevPluginRepo := plugin_repo.Plugin()
+	mPluginRepo := mock_plugin_repo.NewMockPluginRepo(ctrl)
+	plugin_repo.RegisterPlugin(mPluginRepo)
+	t.Cleanup(func() { plugin_repo.RegisterPlugin(prevPluginRepo) })
+
+	prevAppSvc := app_svc.App()
+	app_svc.RegisterApp(nil)
+	t.Cleanup(func() { app_svc.RegisterApp(prevAppSvc) })
+
+	cids := []string{"conv-app", "conv-plugin", "conv-removed-plugin", "conv-human"}
+	mAppSess.EXPECT().ListStartedByConversations(ctx, cids).Return(map[string]*app_entity.AppSession{
+		"conv-app": {
+			ConversationID: "conv-app",
+			SubjectKind:    app_entity.SubjectKindApp,
+			SubjectID:      "status-panel",
+			Kind:           app_entity.SessionKindStarted,
+		},
+		"conv-plugin": {
+			ConversationID: "conv-plugin",
+			SubjectKind:    app_entity.SubjectKindPlugin,
+			SubjectID:      "plg-tg",
+			Kind:           app_entity.SessionKindStarted,
+			Person:         "Alice",
+		},
+		"conv-removed-plugin": {
+			ConversationID: "conv-removed-plugin",
+			SubjectKind:    app_entity.SubjectKindPlugin,
+			SubjectID:      "plg-gone",
+			Kind:           app_entity.SessionKindStarted,
+			Person:         "Bob",
+		},
+	}, nil)
+	mPluginRepo.EXPECT().FindBySyncID(ctx, "plg-tg").Return(&plugin_entity.Plugin{
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-tg"},
+		Name:     "Telegram",
+	}, nil)
+	mPluginRepo.EXPECT().FindBySyncID(ctx, "plg-gone").Return(nil, nil)
+
+	got := lookupSessionOrigins(ctx, cids)
+	assert.Equal(t, map[string]*agentruntime.TurnOrigin{
+		"conv-app":            {Kind: app_entity.SubjectKindApp, Name: "status-panel"},
+		"conv-plugin":         {Kind: app_entity.SubjectKindPlugin, Name: "Telegram", Person: "Alice"},
+		"conv-removed-plugin": {Kind: app_entity.SubjectKindPlugin, Name: "plg-gone", Person: "Bob"},
+	}, got)
+
+	// 批量查询失败时记录日志并返回 nil，不向上抛错。
+	mAppSess.EXPECT().ListStartedByConversations(ctx, []string{"conv-err"}).Return(nil, errors.New("db down"))
+	assert.Nil(t, lookupSessionOrigins(ctx, []string{"conv-err"}))
 }

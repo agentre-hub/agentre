@@ -708,6 +708,13 @@ const (
 	MaxSessionPullLimit     = 1000
 )
 
+// TurnOrigin 标记一条会话由哪个应用或插件发起。
+type TurnOrigin struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Person string `json:"person,omitempty"`
+}
+
 // SessionSummary 是会话清单里的一条:标识 + 生命周期状态 + 是否正在等待输入 + 最新 seq。
 //
 // LatestSeq 是 daemon 帧编号台账里该会话的末尾,客户端拿它与自己
@@ -765,6 +772,8 @@ type SessionSummary struct {
 	// CarrierFingerprint 是实际执行这条会话的 agentred 的承载者指纹。只有桌面端上报
 	// 远端执行的会话时才填;本机执行的会话留空。
 	CarrierFingerprint devicefp.Carrier `json:"carrierFingerprint,omitempty"`
+	// Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。
+	Origin *TurnOrigin `json:"origin,omitempty"`
 }
 
 // SessionListParams 是 MethodSessionList 的请求:一页会话。

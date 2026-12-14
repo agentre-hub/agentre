@@ -682,13 +682,20 @@ func RegisterSessionOriginLookup(fn SessionOriginLookup) SessionOriginLookup {
 	return prev
 }
 
-func (s *chatSvc) sessionLitesFromEntities(ctx context.Context, sessions []*chat_entity.Session) []ChatSessionLite {
-	out := make([]ChatSessionLite, 0, len(sessions))
-	var origins map[string]*agentruntime.TurnOrigin
+func lookupRegisteredSessionOrigins(ctx context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin {
 	sessionOriginLookupMu.RLock()
 	lookup := sessionOriginLookup
 	sessionOriginLookupMu.RUnlock()
-	if lookup != nil && len(sessions) > 0 {
+	if lookup == nil || len(conversationIDs) == 0 {
+		return nil
+	}
+	return lookup(ctx, conversationIDs)
+}
+
+func (s *chatSvc) sessionLitesFromEntities(ctx context.Context, sessions []*chat_entity.Session) []ChatSessionLite {
+	out := make([]ChatSessionLite, 0, len(sessions))
+	var origins map[string]*agentruntime.TurnOrigin
+	if len(sessions) > 0 {
 		cids := make([]string, 0, len(sessions))
 		for _, sess := range sessions {
 			if sess != nil && sess.ConversationID != "" {
@@ -696,7 +703,7 @@ func (s *chatSvc) sessionLitesFromEntities(ctx context.Context, sessions []*chat
 			}
 		}
 		if len(cids) > 0 {
-			origins = lookup(ctx, cids)
+			origins = lookupRegisteredSessionOrigins(ctx, cids)
 		}
 	}
 	for _, sess := range sessions {

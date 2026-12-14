@@ -1010,3 +1010,38 @@ func (d *Daemon) extSessionPluginOrigin(conversationID string) *pluginevents.Ori
 		ExternalID:   owner.Person,
 	}
 }
+
+// lookupSessionOrigins 批量查询一组会话是否由本机应用或插件发起，复用 daemonExtHost.SubjectName 解析展示名。
+func (d *Daemon) lookupSessionOrigins(ctx context.Context, conversationIDs []string) (map[string]*agentrewire.TurnOrigin, error) {
+	if d == nil || d.state == nil || len(conversationIDs) == 0 {
+		return nil, nil
+	}
+	owners := d.state.ExtSessionOwners(conversationIDs)
+	if len(owners) == 0 {
+		return nil, nil
+	}
+	host := daemonExtHost{apps: d.apps, plugins: d.plugins}
+	out := make(map[string]*agentrewire.TurnOrigin, len(owners))
+	for cid, owner := range owners {
+		sub := extidentity.Subject{
+			Kind: extidentity.SubjectKind(owner.SubjectKind),
+			ID:   owner.SubjectID,
+		}
+		if !sub.Valid() {
+			continue
+		}
+		name := strings.TrimSpace(host.SubjectName(ctx, sub))
+		if name == "" {
+			name = owner.SubjectID
+		}
+		origin := &agentrewire.TurnOrigin{
+			Kind: owner.SubjectKind,
+			Name: name,
+		}
+		if owner.SubjectKind == string(extidentity.KindPlugin) && strings.TrimSpace(owner.Person) != "" {
+			origin.Person = strings.TrimSpace(owner.Person)
+		}
+		out[cid] = origin
+	}
+	return out, nil
+}

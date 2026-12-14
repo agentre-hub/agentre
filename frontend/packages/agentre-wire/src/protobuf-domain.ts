@@ -93,6 +93,17 @@ export function sessionListFromProtobuf(
       ...(session.carrierFingerprint
         ? { carrierFingerprint: session.carrierFingerprint }
         : {}),
+      ...(session.origin
+        ? {
+            origin: {
+              kind: session.origin.kind,
+              name: session.origin.name,
+              ...(session.origin.person
+                ? { person: session.origin.person }
+                : {}),
+            },
+          }
+        : {}),
     })),
     // 翻页那三格。零值一律不填:字段没带时解出来就是零值,而把 total 写成
     // 0 会让调用方的「查看全部 N」变成「查看全部 0」——「没说」和「一条都没有」

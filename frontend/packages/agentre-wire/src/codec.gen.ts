@@ -1036,6 +1036,25 @@ export function encodeSubmitToolPermissionParams(
   return encodeWire(v);
 }
 
+/** TurnOrigin 标记一条会话由哪个应用或插件发起。 */
+export interface TurnOrigin extends WireObject {
+  kind: string;
+  name: string;
+  person?: string;
+}
+
+export function decodeTurnOrigin(v: unknown): TurnOrigin {
+  return decodeWire<TurnOrigin>(v, "TurnOrigin", (o) => {
+    o.kind = reqStr(o.kind, "TurnOrigin.kind");
+    o.name = reqStr(o.name, "TurnOrigin.name");
+    o.person = optStr(o.person, "TurnOrigin.person");
+  });
+}
+
+export function encodeTurnOrigin(v: TurnOrigin): string {
+  return encodeWire(v);
+}
+
 /**
  * SessionSummary 是会话清单里的一条:标识 + 生命周期状态 + 是否正在等待输入 + 最新 seq。
  *
@@ -1114,6 +1133,9 @@ export interface SessionSummary extends WireObject {
    * 远端执行的会话时才填;本机执行的会话留空。
    */
   carrierFingerprint?: string;
+
+  /** Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。 */
+  origin?: TurnOrigin | null;
 }
 
 export function decodeSessionSummary(v: unknown): SessionSummary {
@@ -1158,6 +1180,7 @@ export function decodeSessionSummary(v: unknown): SessionSummary {
       o.carrierFingerprint,
       "SessionSummary.carrierFingerprint",
     );
+    o.origin = optOf(o.origin, decodeTurnOrigin);
   });
 }
 

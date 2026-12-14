@@ -1039,6 +1039,7 @@ func New(opts Options) (*Daemon, error) {
 		PendingApprovals: func(conversationID string) []handlers.PendingApproval {
 			return d.ctl.PendingApprovals(conversationID)
 		},
+		SessionOrigins: d.lookupSessionOrigins,
 	})
 	d.activity = handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: d.sessionStore})
 	d.sessionModelTarget = handlers.NewSessionModelTargetHandlers(handlers.SessionModelTargetDeps{

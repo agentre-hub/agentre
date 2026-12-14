@@ -129,6 +129,21 @@ func (mr *MockAppSessionRepoMockRecorder) ListBySubject(ctx, subjectKind, subjec
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListBySubject", reflect.TypeOf((*MockAppSessionRepo)(nil).ListBySubject), ctx, subjectKind, subjectID)
 }
 
+// ListStartedByConversations mocks base method.
+func (m *MockAppSessionRepo) ListStartedByConversations(ctx context.Context, conversationIDs []string) (map[string]*app_entity.AppSession, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListStartedByConversations", ctx, conversationIDs)
+	ret0, _ := ret[0].(map[string]*app_entity.AppSession)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListStartedByConversations indicates an expected call of ListStartedByConversations.
+func (mr *MockAppSessionRepoMockRecorder) ListStartedByConversations(ctx, conversationIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListStartedByConversations", reflect.TypeOf((*MockAppSessionRepo)(nil).ListStartedByConversations), ctx, conversationIDs)
+}
+
 // Record mocks base method.
 func (m *MockAppSessionRepo) Record(ctx context.Context, s *app_entity.AppSession) error {
 	m.ctrl.T.Helper()

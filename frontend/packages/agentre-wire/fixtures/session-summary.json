@@ -11,5 +11,10 @@
   "latestSeq": 12,
   "lastMessageAt": 1754800000000,
   "reasoningEffort": "high",
-  "carrierFingerprint": "sha256:agentred-exec"
+  "carrierFingerprint": "sha256:agentred-exec",
+  "origin": {
+    "kind": "plugin",
+    "name": "Telegram",
+    "person": "Alice"
+  }
 }

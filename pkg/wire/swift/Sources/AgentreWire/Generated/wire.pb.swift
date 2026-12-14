@@ -2266,6 +2266,16 @@ public nonisolated struct Agentre_Wire_SessionSummary: @unchecked Sendable {
     set {_uniqueStorage()._carrierFingerprint = newValue}
   }
 
+  /// 发起这条会话的应用或插件；未设置表示由人直接发起。
+  public var origin: Agentre_Wire_TurnOrigin {
+    get {_storage._origin ?? Agentre_Wire_TurnOrigin()}
+    set {_uniqueStorage()._origin = newValue}
+  }
+  /// Returns true if `origin` has been explicitly set.
+  public var hasOrigin: Bool {_storage._origin != nil}
+  /// Clears the value of `origin`. Subsequent reads from it will return its default value.
+  public mutating func clearOrigin() {_uniqueStorage()._origin = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -11836,7 +11846,7 @@ nonisolated extension Agentre_Wire_SessionCountsResponse: SwiftProtobuf.Message,
 
 nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{1}title\0\u{3}agent_sync_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}lifecycle_state\0\u{3}waiting_for_input\0\u{3}latest_seq\0\u{3}last_message_at\0\u{3}provider_key\0\u{3}model_key\0\u{3}reasoning_effort\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}carrier_fingerprint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{1}title\0\u{3}agent_sync_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}lifecycle_state\0\u{3}waiting_for_input\0\u{3}latest_seq\0\u{3}last_message_at\0\u{3}provider_key\0\u{3}model_key\0\u{3}reasoning_effort\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}carrier_fingerprint\0\u{1}origin\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -11858,6 +11868,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
     var _cliModelMode: String = String()
     var _cliModel: String = String()
     var _carrierFingerprint: String = String()
+    var _origin: Agentre_Wire_TurnOrigin? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11887,6 +11898,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
       _cliModelMode = source._cliModelMode
       _cliModel = source._cliModel
       _carrierFingerprint = source._carrierFingerprint
+      _origin = source._origin
     }
   }
 
@@ -11924,6 +11936,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._cliModelMode) }()
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._cliModel) }()
         case 19: try { try decoder.decodeSingularStringField(value: &_storage._carrierFingerprint) }()
+        case 20: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
         default: break
         }
       }
@@ -11932,6 +11945,10 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
     try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
       if !_storage._conversationID.isEmpty {
         try visitor.visitSingularStringField(value: _storage._conversationID, fieldNumber: 1)
       }
@@ -11989,6 +12006,9 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
       if !_storage._carrierFingerprint.isEmpty {
         try visitor.visitSingularStringField(value: _storage._carrierFingerprint, fieldNumber: 19)
       }
+      try { if let v = _storage._origin {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12017,6 +12037,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
         if _storage._cliModelMode != rhs_storage._cliModelMode {return false}
         if _storage._cliModel != rhs_storage._cliModel {return false}
         if _storage._carrierFingerprint != rhs_storage._carrierFingerprint {return false}
+        if _storage._origin != rhs_storage._origin {return false}
         return true
       }
       if !storagesAreEqual {return false}

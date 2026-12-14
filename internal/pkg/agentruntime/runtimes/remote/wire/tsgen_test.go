@@ -142,6 +142,7 @@ func tsRootTypes() []reflect.Type {
 		reflect.TypeOf(SetSessionReasoningEffortParams{}),
 		reflect.TypeOf(SubmitAnswerParams{}),
 		reflect.TypeOf(SubmitToolPermissionParams{}),
+		reflect.TypeOf(TurnOrigin{}),
 		reflect.TypeOf(SessionSummary{}),
 		reflect.TypeOf(SessionListParams{}),
 		reflect.TypeOf(SessionListResult{}),

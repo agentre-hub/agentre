@@ -4888,8 +4888,10 @@ type SessionSummary struct {
 	// carrier_fingerprint 是实际执行这条会话的 agentred 的承载者指纹；只有远端执行的
 	// 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。
 	CarrierFingerprint string `protobuf:"bytes,19,opt,name=carrier_fingerprint,json=carrierFingerprint,proto3" json:"carrier_fingerprint,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 发起这条会话的应用或插件；未设置表示由人直接发起。
+	Origin        *TurnOrigin `protobuf:"bytes,20,opt,name=origin,proto3" json:"origin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionSummary) Reset() {
@@ -5053,6 +5055,13 @@ func (x *SessionSummary) GetCarrierFingerprint() string {
 		return x.CarrierFingerprint
 	}
 	return ""
+}
+
+func (x *SessionSummary) GetOrigin() *TurnOrigin {
+	if x != nil {
+		return x.Origin
+	}
+	return nil
 }
 
 // ActivityRollup is the counts-only channel behind the account's activity
@@ -24821,7 +24830,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x15SessionCountsResponse\x12\x14\n" +
 	"\x05total\x18\x01 \x01(\x03R\x05total\x12\x18\n" +
 	"\arunning\x18\x02 \x01(\x03R\arunning\x12\x18\n" +
-	"\awaiting\x18\x03 \x01(\x03R\awaiting\"\xc1\x05\n" +
+	"\awaiting\x18\x03 \x01(\x03R\awaiting\"\xf3\x05\n" +
 	"\x0eSessionSummary\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12)\n" +
 	"\x10peer_fingerprint\x18\x02 \x01(\tR\x0fpeerFingerprint\x12\x19\n" +
@@ -24843,7 +24852,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10reasoning_effort\x18\x10 \x01(\tR\x0freasoningEffort\x12$\n" +
 	"\x0ecli_model_mode\x18\x11 \x01(\tR\fcliModelMode\x12\x1b\n" +
 	"\tcli_model\x18\x12 \x01(\tR\bcliModel\x12/\n" +
-	"\x13carrier_fingerprint\x18\x13 \x01(\tR\x12carrierFingerprint\"Q\n" +
+	"\x13carrier_fingerprint\x18\x13 \x01(\tR\x12carrierFingerprint\x120\n" +
+	"\x06origin\x18\x14 \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\"Q\n" +
 	"\x15ActivityRollupRequest\x12\x1b\n" +
 	"\tsince_day\x18\x01 \x01(\tR\bsinceDay\x12\x1b\n" +
 	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"\xfb\x01\n" +
@@ -26966,173 +26976,174 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	58,  // 37: agentre.wire.ClaudeCodeUsageResponse.data:type_name -> agentre.wire.ClaudeCodeRateLimits
 	62,  // 38: agentre.wire.SkillsListResponse.packs:type_name -> agentre.wire.InstalledSkillPack
 	68,  // 39: agentre.wire.SessionListResponse.sessions:type_name -> agentre.wire.SessionSummary
-	70,  // 40: agentre.wire.ActivityRollupResponse.buckets:type_name -> agentre.wire.ActivityDailyBucket
-	76,  // 41: agentre.wire.SessionPullResponse.notifications:type_name -> agentre.wire.DurableNotification
-	7,   // 42: agentre.wire.DurableNotification.payload:type_name -> agentre.wire.RpcNotification
-	80,  // 43: agentre.wire.SessionPendingWaitersResponse.tool_permissions:type_name -> agentre.wire.PendingToolPermission
-	81,  // 44: agentre.wire.SessionPendingWaitersResponse.ask_user_questions:type_name -> agentre.wire.PendingAskUserQuestion
-	79,  // 45: agentre.wire.SessionPendingWaitersResponse.approvals:type_name -> agentre.wire.PendingApproval
-	209, // 46: agentre.wire.PendingAskUserQuestion.questions:type_name -> agentre.wire.AskQuestion
-	92,  // 47: agentre.wire.RuntimeCapabilitiesResponse.capabilities:type_name -> agentre.wire.CapabilityEntry
-	93,  // 48: agentre.wire.RuntimeCapabilitiesResponse.permission_mode:type_name -> agentre.wire.PermissionModeMeta
-	119, // 49: agentre.wire.RuntimeSteerRequest.card_answer:type_name -> agentre.wire.CardAnswer
-	103, // 50: agentre.wire.RuntimeListSessionProcessesResponse.processes:type_name -> agentre.wire.SessionProcess
-	187, // 51: agentre.wire.RuntimeInjectSubagentEventsRequest.events:type_name -> agentre.wire.RuntimeEventNotification
-	209, // 52: agentre.wire.RuntimeSubmitAnswerRequest.questions:type_name -> agentre.wire.AskQuestion
-	210, // 53: agentre.wire.RuntimeSubmitAnswerRequest.answers:type_name -> agentre.wire.AskAnswer
-	115, // 54: agentre.wire.HistoryMessage.blocks:type_name -> agentre.wire.StoredBlock
-	341, // 55: agentre.wire.MCPServer.headers:type_name -> agentre.wire.MCPServer.HeadersEntry
-	115, // 56: agentre.wire.RuntimeRunRequest.user_blocks:type_name -> agentre.wire.StoredBlock
-	116, // 57: agentre.wire.RuntimeRunRequest.history:type_name -> agentre.wire.HistoryMessage
-	117, // 58: agentre.wire.RuntimeRunRequest.mcp_servers:type_name -> agentre.wire.MCPServer
-	342, // 59: agentre.wire.RuntimeRunRequest.enabled_plugins:type_name -> agentre.wire.RuntimeRunRequest.EnabledPluginsEntry
-	114, // 60: agentre.wire.RuntimeRunRequest.engine_profile:type_name -> agentre.wire.EngineProfile
-	121, // 61: agentre.wire.RuntimeRunRequest.provider_leases:type_name -> agentre.wire.ProviderLease
-	120, // 62: agentre.wire.RuntimeRunRequest.origin:type_name -> agentre.wire.TurnOrigin
-	119, // 63: agentre.wire.RuntimeRunRequest.card_answer:type_name -> agentre.wire.CardAnswer
-	27,  // 64: agentre.wire.ProviderLease.models:type_name -> agentre.wire.LLMModel
-	114, // 65: agentre.wire.RuntimeGoalRequest.engine_profile:type_name -> agentre.wire.EngineProfile
-	124, // 66: agentre.wire.RuntimeGoalResponse.goal:type_name -> agentre.wire.Goal
-	343, // 67: agentre.wire.MCPProxyRequest.headers:type_name -> agentre.wire.MCPProxyRequest.HeadersEntry
-	344, // 68: agentre.wire.MCPProxyResponse.headers:type_name -> agentre.wire.MCPProxyResponse.HeadersEntry
-	140, // 69: agentre.wire.SkillCatalogRequest.authorized:type_name -> agentre.wire.SkillAuthorization
-	142, // 70: agentre.wire.SkillCatalogResponse.packs:type_name -> agentre.wire.SkillPackSummary
-	140, // 71: agentre.wire.SkillCommandsRequest.authorized:type_name -> agentre.wire.SkillAuthorization
-	145, // 72: agentre.wire.SkillCommandsResponse.commands:type_name -> agentre.wire.SkillCommand
-	148, // 73: agentre.wire.RemoteFsListDirResponse.entries:type_name -> agentre.wire.RemoteFsEntry
-	153, // 74: agentre.wire.WorkspaceFsListDirResponse.entries:type_name -> agentre.wire.WorkspaceFsEntry
-	156, // 75: agentre.wire.WorkspaceFsGitChangesResponse.changes:type_name -> agentre.wire.WorkspaceFsChange
-	159, // 76: agentre.wire.WorkspaceFsGitBranchesResponse.branches:type_name -> agentre.wire.WorkspaceFsBranch
-	166, // 77: agentre.wire.WorkspaceFsSearchFilesResponse.hits:type_name -> agentre.wire.WorkspaceFsSearchHit
-	172, // 78: agentre.wire.TranscriptImportScanRequest.filter:type_name -> agentre.wire.TranscriptImportFilter
-	174, // 79: agentre.wire.TranscriptImportBackendResult.candidates:type_name -> agentre.wire.TranscriptImportCandidate
-	175, // 80: agentre.wire.TranscriptImportScanResponse.backends:type_name -> agentre.wire.TranscriptImportBackendResult
-	177, // 81: agentre.wire.TranscriptImportMeta.gaps:type_name -> agentre.wire.TranscriptImportGap
-	178, // 82: agentre.wire.TranscriptImportOpenResponse.meta:type_name -> agentre.wire.TranscriptImportMeta
-	182, // 83: agentre.wire.TranscriptImportTurn.user_images:type_name -> agentre.wire.TranscriptImportImage
-	187, // 84: agentre.wire.TranscriptImportTurn.events:type_name -> agentre.wire.RuntimeEventNotification
-	200, // 85: agentre.wire.TranscriptImportTurn.usage:type_name -> agentre.wire.Usage
-	183, // 86: agentre.wire.TranscriptImportTurnsResponse.turns:type_name -> agentre.wire.TranscriptImportTurn
-	188, // 87: agentre.wire.RuntimeEventNotification.text_delta:type_name -> agentre.wire.TextDelta
-	189, // 88: agentre.wire.RuntimeEventNotification.thinking_delta:type_name -> agentre.wire.ThinkingDelta
-	190, // 89: agentre.wire.RuntimeEventNotification.output_activity:type_name -> agentre.wire.OutputActivity
-	191, // 90: agentre.wire.RuntimeEventNotification.permission_mode_changed:type_name -> agentre.wire.PermissionModeChanged
-	192, // 91: agentre.wire.RuntimeEventNotification.retry:type_name -> agentre.wire.Retry
-	193, // 92: agentre.wire.RuntimeEventNotification.context_window_updated:type_name -> agentre.wire.ContextWindowUpdated
-	194, // 93: agentre.wire.RuntimeEventNotification.compact_boundary:type_name -> agentre.wire.CompactBoundary
-	195, // 94: agentre.wire.RuntimeEventNotification.runtime_status:type_name -> agentre.wire.RuntimeStatus
-	197, // 95: agentre.wire.RuntimeEventNotification.done:type_name -> agentre.wire.Done
-	198, // 96: agentre.wire.RuntimeEventNotification.error:type_name -> agentre.wire.ErrorEvent
-	199, // 97: agentre.wire.RuntimeEventNotification.user_message:type_name -> agentre.wire.UserMessage
-	204, // 98: agentre.wire.RuntimeEventNotification.tool_call:type_name -> agentre.wire.ToolCall
-	205, // 99: agentre.wire.RuntimeEventNotification.tool_result:type_name -> agentre.wire.ToolResult
-	207, // 100: agentre.wire.RuntimeEventNotification.steer_consumed:type_name -> agentre.wire.SteerConsumed
-	211, // 101: agentre.wire.RuntimeEventNotification.user_ask_request:type_name -> agentre.wire.UserAskRequest
-	212, // 102: agentre.wire.RuntimeEventNotification.user_ask_resolved:type_name -> agentre.wire.UserAskResolved
-	213, // 103: agentre.wire.RuntimeEventNotification.tool_permission_request:type_name -> agentre.wire.ToolPermissionRequest
-	214, // 104: agentre.wire.RuntimeEventNotification.tool_permission_resolved:type_name -> agentre.wire.ToolPermissionResolved
-	215, // 105: agentre.wire.RuntimeEventNotification.exec_approval_requested:type_name -> agentre.wire.ExecApprovalRequested
-	216, // 106: agentre.wire.RuntimeEventNotification.exec_approval_resolved:type_name -> agentre.wire.ExecApprovalResolved
-	223, // 107: agentre.wire.RuntimeEventNotification.subagent_started:type_name -> agentre.wire.SubagentEvent
-	223, // 108: agentre.wire.RuntimeEventNotification.subagent_progress:type_name -> agentre.wire.SubagentEvent
-	223, // 109: agentre.wire.RuntimeEventNotification.subagent_done:type_name -> agentre.wire.SubagentEvent
-	224, // 110: agentre.wire.RuntimeEventNotification.subagent_model:type_name -> agentre.wire.SubagentModel
-	225, // 111: agentre.wire.RuntimeEventNotification.usage_update:type_name -> agentre.wire.UsageUpdate
-	228, // 112: agentre.wire.RuntimeEventNotification.plan_updated:type_name -> agentre.wire.PlanUpdated
-	229, // 113: agentre.wire.RuntimeEventNotification.unrecognized_block:type_name -> agentre.wire.UnrecognizedBlock
-	231, // 114: agentre.wire.RuntimeEventNotification.image:type_name -> agentre.wire.ImageBlock
-	196, // 115: agentre.wire.RuntimeEventNotification.unsupported_request_notice:type_name -> agentre.wire.UnsupportedRequestNotice
-	217, // 116: agentre.wire.RuntimeEventNotification.tool_approval_requested:type_name -> agentre.wire.ToolApprovalRequested
-	218, // 117: agentre.wire.RuntimeEventNotification.tool_approval_resolved:type_name -> agentre.wire.ToolApprovalResolved
-	219, // 118: agentre.wire.RuntimeEventNotification.plugin_page:type_name -> agentre.wire.PluginPage
-	220, // 119: agentre.wire.RuntimeEventNotification.plugin_notice:type_name -> agentre.wire.PluginNotice
-	120, // 120: agentre.wire.UserMessage.origin:type_name -> agentre.wire.TurnOrigin
-	119, // 121: agentre.wire.UserMessage.card_answer:type_name -> agentre.wire.CardAnswer
-	200, // 122: agentre.wire.RunResultDoneNotification.usage:type_name -> agentre.wire.Usage
-	119, // 123: agentre.wire.ConsumedSteer.card_answer:type_name -> agentre.wire.CardAnswer
-	206, // 124: agentre.wire.SteerConsumed.steers:type_name -> agentre.wire.ConsumedSteer
-	208, // 125: agentre.wire.AskQuestion.options:type_name -> agentre.wire.AskOption
-	209, // 126: agentre.wire.UserAskRequest.questions:type_name -> agentre.wire.AskQuestion
-	210, // 127: agentre.wire.UserAskResolved.answers:type_name -> agentre.wire.AskAnswer
-	221, // 128: agentre.wire.SubagentInfo.runs:type_name -> agentre.wire.SubagentRun
-	222, // 129: agentre.wire.SubagentEvent.info:type_name -> agentre.wire.SubagentInfo
-	200, // 130: agentre.wire.UsageUpdate.usage:type_name -> agentre.wire.Usage
-	226, // 131: agentre.wire.PlanUpdated.steps:type_name -> agentre.wire.PlanStep
-	227, // 132: agentre.wire.PlanUpdated.actions:type_name -> agentre.wire.PlanAction
-	230, // 133: agentre.wire.ImageBlock.source:type_name -> agentre.wire.BlobSource
-	232, // 134: agentre.wire.PortForwardListResponse.mappings:type_name -> agentre.wire.PortForwardMapping
-	232, // 135: agentre.wire.PortForwardCreateResponse.mapping:type_name -> agentre.wire.PortForwardMapping
-	232, // 136: agentre.wire.PortForwardSetEnabledResponse.mapping:type_name -> agentre.wire.PortForwardMapping
-	345, // 137: agentre.wire.PortForwardOpenRequest.headers:type_name -> agentre.wire.PortForwardOpenRequest.HeadersEntry
-	346, // 138: agentre.wire.PortForwardResponseNotification.headers:type_name -> agentre.wire.PortForwardResponseNotification.HeadersEntry
-	255, // 139: agentre.wire.HermesAuthProvidersResponse.providers:type_name -> agentre.wire.HermesAuthProvider
-	262, // 140: agentre.wire.BackendConnectionTestResponse.openclaw_agents:type_name -> agentre.wire.OpenClawAgentOption
-	263, // 141: agentre.wire.BackendConnectionTestResponse.openclaw_models:type_name -> agentre.wire.OpenClawModelOption
-	266, // 142: agentre.wire.CtlAgent.model_override:type_name -> agentre.wire.CtlModelOverride
-	268, // 143: agentre.wire.CtlProject.locations:type_name -> agentre.wire.CtlProjectLocation
-	347, // 144: agentre.wire.CtlEngine.env:type_name -> agentre.wire.CtlEngine.EnvEntry
-	265, // 145: agentre.wire.CtlResource.agent:type_name -> agentre.wire.CtlAgent
-	267, // 146: agentre.wire.CtlResource.department:type_name -> agentre.wire.CtlDepartment
-	269, // 147: agentre.wire.CtlResource.project:type_name -> agentre.wire.CtlProject
-	270, // 148: agentre.wire.CtlResource.provider:type_name -> agentre.wire.CtlProvider
-	271, // 149: agentre.wire.CtlResource.model:type_name -> agentre.wire.CtlModel
-	273, // 150: agentre.wire.CtlResource.memory:type_name -> agentre.wire.CtlMemory
-	272, // 151: agentre.wire.CtlResource.engine:type_name -> agentre.wire.CtlEngine
-	274, // 152: agentre.wire.CtlResource.app:type_name -> agentre.wire.CtlApp
-	2,   // 153: agentre.wire.CtlListRequest.kind:type_name -> agentre.wire.CtlKind
-	275, // 154: agentre.wire.CtlListResponse.items:type_name -> agentre.wire.CtlResource
-	2,   // 155: agentre.wire.CtlGetRequest.kind:type_name -> agentre.wire.CtlKind
-	275, // 156: agentre.wire.CtlGetResponse.resource:type_name -> agentre.wire.CtlResource
-	3,   // 157: agentre.wire.CtlWriteRequest.op:type_name -> agentre.wire.CtlOp
-	2,   // 158: agentre.wire.CtlWriteRequest.kind:type_name -> agentre.wire.CtlKind
-	275, // 159: agentre.wire.CtlWriteRequest.resource:type_name -> agentre.wire.CtlResource
-	4,   // 160: agentre.wire.CtlWriteRequest.caller:type_name -> agentre.wire.CtlCaller
-	281, // 161: agentre.wire.CtlWriteRequest.caller_info:type_name -> agentre.wire.CtlCallerInfo
-	3,   // 162: agentre.wire.CtlChange.op:type_name -> agentre.wire.CtlOp
-	2,   // 163: agentre.wire.CtlChange.kind:type_name -> agentre.wire.CtlKind
-	282, // 164: agentre.wire.CtlChange.fields:type_name -> agentre.wire.CtlFieldChange
-	283, // 165: agentre.wire.CtlWriteResponse.changes:type_name -> agentre.wire.CtlChange
-	275, // 166: agentre.wire.CtlWriteResponse.resource:type_name -> agentre.wire.CtlResource
-	276, // 167: agentre.wire.CtlRequest.list:type_name -> agentre.wire.CtlListRequest
-	278, // 168: agentre.wire.CtlRequest.get:type_name -> agentre.wire.CtlGetRequest
-	280, // 169: agentre.wire.CtlRequest.write:type_name -> agentre.wire.CtlWriteRequest
-	285, // 170: agentre.wire.CtlRequest.bind:type_name -> agentre.wire.CtlBindRequest
-	277, // 171: agentre.wire.CtlResponse.list:type_name -> agentre.wire.CtlListResponse
-	279, // 172: agentre.wire.CtlResponse.get:type_name -> agentre.wire.CtlGetResponse
-	284, // 173: agentre.wire.CtlResponse.write:type_name -> agentre.wire.CtlWriteResponse
-	286, // 174: agentre.wire.CtlResponse.bind:type_name -> agentre.wire.CtlBindResponse
-	290, // 175: agentre.wire.CLIModelsListResponse.models:type_name -> agentre.wire.CLIModel
-	293, // 176: agentre.wire.DevicePluginState.tools:type_name -> agentre.wire.DevicePluginTool
-	295, // 177: agentre.wire.DeviceAppState.agent_access:type_name -> agentre.wire.DeviceAppAgentAccess
-	296, // 178: agentre.wire.DeviceAppState.config_fields:type_name -> agentre.wire.DeviceAppConfigField
-	348, // 179: agentre.wire.DeviceAppState.config:type_name -> agentre.wire.DeviceAppState.ConfigEntry
-	292, // 180: agentre.wire.PluginSetSecretsRequest.subject:type_name -> agentre.wire.SecretSubject
-	349, // 181: agentre.wire.PluginSetSecretsRequest.values:type_name -> agentre.wire.PluginSetSecretsRequest.ValuesEntry
-	294, // 182: agentre.wire.PluginRetryResponse.plugin:type_name -> agentre.wire.DevicePluginState
-	294, // 183: agentre.wire.PluginOAuthFinishResponse.plugin:type_name -> agentre.wire.DevicePluginState
-	312, // 184: agentre.wire.PluginEventsRequest.events:type_name -> agentre.wire.PluginEvent
-	297, // 185: agentre.wire.AppListResponse.apps:type_name -> agentre.wire.DeviceAppState
-	323, // 186: agentre.wire.AppInstallRequest.source:type_name -> agentre.wire.AppInstallSource
-	350, // 187: agentre.wire.AppInstallRequest.config:type_name -> agentre.wire.AppInstallRequest.ConfigEntry
-	351, // 188: agentre.wire.AppInstallRequest.secrets:type_name -> agentre.wire.AppInstallRequest.SecretsEntry
-	297, // 189: agentre.wire.AppInstallResponse.app:type_name -> agentre.wire.DeviceAppState
-	297, // 190: agentre.wire.AppControlResponse.app:type_name -> agentre.wire.DeviceAppState
-	352, // 191: agentre.wire.AppUpdateRequest.config:type_name -> agentre.wire.AppUpdateRequest.ConfigEntry
-	328, // 192: agentre.wire.AppUpdateRequest.access:type_name -> agentre.wire.AppAgentAccess
-	297, // 193: agentre.wire.AppUpdateResponse.app:type_name -> agentre.wire.DeviceAppState
-	297, // 194: agentre.wire.AppAgentAnswerResponse.app:type_name -> agentre.wire.DeviceAppState
-	338, // 195: agentre.wire.AppSessionsResponse.sessions:type_name -> agentre.wire.AppStartedSession
-	134, // 196: agentre.wire.MCPProxyRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	134, // 197: agentre.wire.MCPProxyResponse.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	134, // 198: agentre.wire.PortForwardOpenRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	134, // 199: agentre.wire.PortForwardResponseNotification.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	353, // 200: agentre.wire.event_kind:extendee -> google.protobuf.FieldOptions
-	354, // 201: agentre.wire.protocol_version:extendee -> google.protobuf.FileOptions
-	202, // [202:202] is the sub-list for method output_type
-	202, // [202:202] is the sub-list for method input_type
-	202, // [202:202] is the sub-list for extension type_name
-	200, // [200:202] is the sub-list for extension extendee
-	0,   // [0:200] is the sub-list for field type_name
+	120, // 40: agentre.wire.SessionSummary.origin:type_name -> agentre.wire.TurnOrigin
+	70,  // 41: agentre.wire.ActivityRollupResponse.buckets:type_name -> agentre.wire.ActivityDailyBucket
+	76,  // 42: agentre.wire.SessionPullResponse.notifications:type_name -> agentre.wire.DurableNotification
+	7,   // 43: agentre.wire.DurableNotification.payload:type_name -> agentre.wire.RpcNotification
+	80,  // 44: agentre.wire.SessionPendingWaitersResponse.tool_permissions:type_name -> agentre.wire.PendingToolPermission
+	81,  // 45: agentre.wire.SessionPendingWaitersResponse.ask_user_questions:type_name -> agentre.wire.PendingAskUserQuestion
+	79,  // 46: agentre.wire.SessionPendingWaitersResponse.approvals:type_name -> agentre.wire.PendingApproval
+	209, // 47: agentre.wire.PendingAskUserQuestion.questions:type_name -> agentre.wire.AskQuestion
+	92,  // 48: agentre.wire.RuntimeCapabilitiesResponse.capabilities:type_name -> agentre.wire.CapabilityEntry
+	93,  // 49: agentre.wire.RuntimeCapabilitiesResponse.permission_mode:type_name -> agentre.wire.PermissionModeMeta
+	119, // 50: agentre.wire.RuntimeSteerRequest.card_answer:type_name -> agentre.wire.CardAnswer
+	103, // 51: agentre.wire.RuntimeListSessionProcessesResponse.processes:type_name -> agentre.wire.SessionProcess
+	187, // 52: agentre.wire.RuntimeInjectSubagentEventsRequest.events:type_name -> agentre.wire.RuntimeEventNotification
+	209, // 53: agentre.wire.RuntimeSubmitAnswerRequest.questions:type_name -> agentre.wire.AskQuestion
+	210, // 54: agentre.wire.RuntimeSubmitAnswerRequest.answers:type_name -> agentre.wire.AskAnswer
+	115, // 55: agentre.wire.HistoryMessage.blocks:type_name -> agentre.wire.StoredBlock
+	341, // 56: agentre.wire.MCPServer.headers:type_name -> agentre.wire.MCPServer.HeadersEntry
+	115, // 57: agentre.wire.RuntimeRunRequest.user_blocks:type_name -> agentre.wire.StoredBlock
+	116, // 58: agentre.wire.RuntimeRunRequest.history:type_name -> agentre.wire.HistoryMessage
+	117, // 59: agentre.wire.RuntimeRunRequest.mcp_servers:type_name -> agentre.wire.MCPServer
+	342, // 60: agentre.wire.RuntimeRunRequest.enabled_plugins:type_name -> agentre.wire.RuntimeRunRequest.EnabledPluginsEntry
+	114, // 61: agentre.wire.RuntimeRunRequest.engine_profile:type_name -> agentre.wire.EngineProfile
+	121, // 62: agentre.wire.RuntimeRunRequest.provider_leases:type_name -> agentre.wire.ProviderLease
+	120, // 63: agentre.wire.RuntimeRunRequest.origin:type_name -> agentre.wire.TurnOrigin
+	119, // 64: agentre.wire.RuntimeRunRequest.card_answer:type_name -> agentre.wire.CardAnswer
+	27,  // 65: agentre.wire.ProviderLease.models:type_name -> agentre.wire.LLMModel
+	114, // 66: agentre.wire.RuntimeGoalRequest.engine_profile:type_name -> agentre.wire.EngineProfile
+	124, // 67: agentre.wire.RuntimeGoalResponse.goal:type_name -> agentre.wire.Goal
+	343, // 68: agentre.wire.MCPProxyRequest.headers:type_name -> agentre.wire.MCPProxyRequest.HeadersEntry
+	344, // 69: agentre.wire.MCPProxyResponse.headers:type_name -> agentre.wire.MCPProxyResponse.HeadersEntry
+	140, // 70: agentre.wire.SkillCatalogRequest.authorized:type_name -> agentre.wire.SkillAuthorization
+	142, // 71: agentre.wire.SkillCatalogResponse.packs:type_name -> agentre.wire.SkillPackSummary
+	140, // 72: agentre.wire.SkillCommandsRequest.authorized:type_name -> agentre.wire.SkillAuthorization
+	145, // 73: agentre.wire.SkillCommandsResponse.commands:type_name -> agentre.wire.SkillCommand
+	148, // 74: agentre.wire.RemoteFsListDirResponse.entries:type_name -> agentre.wire.RemoteFsEntry
+	153, // 75: agentre.wire.WorkspaceFsListDirResponse.entries:type_name -> agentre.wire.WorkspaceFsEntry
+	156, // 76: agentre.wire.WorkspaceFsGitChangesResponse.changes:type_name -> agentre.wire.WorkspaceFsChange
+	159, // 77: agentre.wire.WorkspaceFsGitBranchesResponse.branches:type_name -> agentre.wire.WorkspaceFsBranch
+	166, // 78: agentre.wire.WorkspaceFsSearchFilesResponse.hits:type_name -> agentre.wire.WorkspaceFsSearchHit
+	172, // 79: agentre.wire.TranscriptImportScanRequest.filter:type_name -> agentre.wire.TranscriptImportFilter
+	174, // 80: agentre.wire.TranscriptImportBackendResult.candidates:type_name -> agentre.wire.TranscriptImportCandidate
+	175, // 81: agentre.wire.TranscriptImportScanResponse.backends:type_name -> agentre.wire.TranscriptImportBackendResult
+	177, // 82: agentre.wire.TranscriptImportMeta.gaps:type_name -> agentre.wire.TranscriptImportGap
+	178, // 83: agentre.wire.TranscriptImportOpenResponse.meta:type_name -> agentre.wire.TranscriptImportMeta
+	182, // 84: agentre.wire.TranscriptImportTurn.user_images:type_name -> agentre.wire.TranscriptImportImage
+	187, // 85: agentre.wire.TranscriptImportTurn.events:type_name -> agentre.wire.RuntimeEventNotification
+	200, // 86: agentre.wire.TranscriptImportTurn.usage:type_name -> agentre.wire.Usage
+	183, // 87: agentre.wire.TranscriptImportTurnsResponse.turns:type_name -> agentre.wire.TranscriptImportTurn
+	188, // 88: agentre.wire.RuntimeEventNotification.text_delta:type_name -> agentre.wire.TextDelta
+	189, // 89: agentre.wire.RuntimeEventNotification.thinking_delta:type_name -> agentre.wire.ThinkingDelta
+	190, // 90: agentre.wire.RuntimeEventNotification.output_activity:type_name -> agentre.wire.OutputActivity
+	191, // 91: agentre.wire.RuntimeEventNotification.permission_mode_changed:type_name -> agentre.wire.PermissionModeChanged
+	192, // 92: agentre.wire.RuntimeEventNotification.retry:type_name -> agentre.wire.Retry
+	193, // 93: agentre.wire.RuntimeEventNotification.context_window_updated:type_name -> agentre.wire.ContextWindowUpdated
+	194, // 94: agentre.wire.RuntimeEventNotification.compact_boundary:type_name -> agentre.wire.CompactBoundary
+	195, // 95: agentre.wire.RuntimeEventNotification.runtime_status:type_name -> agentre.wire.RuntimeStatus
+	197, // 96: agentre.wire.RuntimeEventNotification.done:type_name -> agentre.wire.Done
+	198, // 97: agentre.wire.RuntimeEventNotification.error:type_name -> agentre.wire.ErrorEvent
+	199, // 98: agentre.wire.RuntimeEventNotification.user_message:type_name -> agentre.wire.UserMessage
+	204, // 99: agentre.wire.RuntimeEventNotification.tool_call:type_name -> agentre.wire.ToolCall
+	205, // 100: agentre.wire.RuntimeEventNotification.tool_result:type_name -> agentre.wire.ToolResult
+	207, // 101: agentre.wire.RuntimeEventNotification.steer_consumed:type_name -> agentre.wire.SteerConsumed
+	211, // 102: agentre.wire.RuntimeEventNotification.user_ask_request:type_name -> agentre.wire.UserAskRequest
+	212, // 103: agentre.wire.RuntimeEventNotification.user_ask_resolved:type_name -> agentre.wire.UserAskResolved
+	213, // 104: agentre.wire.RuntimeEventNotification.tool_permission_request:type_name -> agentre.wire.ToolPermissionRequest
+	214, // 105: agentre.wire.RuntimeEventNotification.tool_permission_resolved:type_name -> agentre.wire.ToolPermissionResolved
+	215, // 106: agentre.wire.RuntimeEventNotification.exec_approval_requested:type_name -> agentre.wire.ExecApprovalRequested
+	216, // 107: agentre.wire.RuntimeEventNotification.exec_approval_resolved:type_name -> agentre.wire.ExecApprovalResolved
+	223, // 108: agentre.wire.RuntimeEventNotification.subagent_started:type_name -> agentre.wire.SubagentEvent
+	223, // 109: agentre.wire.RuntimeEventNotification.subagent_progress:type_name -> agentre.wire.SubagentEvent
+	223, // 110: agentre.wire.RuntimeEventNotification.subagent_done:type_name -> agentre.wire.SubagentEvent
+	224, // 111: agentre.wire.RuntimeEventNotification.subagent_model:type_name -> agentre.wire.SubagentModel
+	225, // 112: agentre.wire.RuntimeEventNotification.usage_update:type_name -> agentre.wire.UsageUpdate
+	228, // 113: agentre.wire.RuntimeEventNotification.plan_updated:type_name -> agentre.wire.PlanUpdated
+	229, // 114: agentre.wire.RuntimeEventNotification.unrecognized_block:type_name -> agentre.wire.UnrecognizedBlock
+	231, // 115: agentre.wire.RuntimeEventNotification.image:type_name -> agentre.wire.ImageBlock
+	196, // 116: agentre.wire.RuntimeEventNotification.unsupported_request_notice:type_name -> agentre.wire.UnsupportedRequestNotice
+	217, // 117: agentre.wire.RuntimeEventNotification.tool_approval_requested:type_name -> agentre.wire.ToolApprovalRequested
+	218, // 118: agentre.wire.RuntimeEventNotification.tool_approval_resolved:type_name -> agentre.wire.ToolApprovalResolved
+	219, // 119: agentre.wire.RuntimeEventNotification.plugin_page:type_name -> agentre.wire.PluginPage
+	220, // 120: agentre.wire.RuntimeEventNotification.plugin_notice:type_name -> agentre.wire.PluginNotice
+	120, // 121: agentre.wire.UserMessage.origin:type_name -> agentre.wire.TurnOrigin
+	119, // 122: agentre.wire.UserMessage.card_answer:type_name -> agentre.wire.CardAnswer
+	200, // 123: agentre.wire.RunResultDoneNotification.usage:type_name -> agentre.wire.Usage
+	119, // 124: agentre.wire.ConsumedSteer.card_answer:type_name -> agentre.wire.CardAnswer
+	206, // 125: agentre.wire.SteerConsumed.steers:type_name -> agentre.wire.ConsumedSteer
+	208, // 126: agentre.wire.AskQuestion.options:type_name -> agentre.wire.AskOption
+	209, // 127: agentre.wire.UserAskRequest.questions:type_name -> agentre.wire.AskQuestion
+	210, // 128: agentre.wire.UserAskResolved.answers:type_name -> agentre.wire.AskAnswer
+	221, // 129: agentre.wire.SubagentInfo.runs:type_name -> agentre.wire.SubagentRun
+	222, // 130: agentre.wire.SubagentEvent.info:type_name -> agentre.wire.SubagentInfo
+	200, // 131: agentre.wire.UsageUpdate.usage:type_name -> agentre.wire.Usage
+	226, // 132: agentre.wire.PlanUpdated.steps:type_name -> agentre.wire.PlanStep
+	227, // 133: agentre.wire.PlanUpdated.actions:type_name -> agentre.wire.PlanAction
+	230, // 134: agentre.wire.ImageBlock.source:type_name -> agentre.wire.BlobSource
+	232, // 135: agentre.wire.PortForwardListResponse.mappings:type_name -> agentre.wire.PortForwardMapping
+	232, // 136: agentre.wire.PortForwardCreateResponse.mapping:type_name -> agentre.wire.PortForwardMapping
+	232, // 137: agentre.wire.PortForwardSetEnabledResponse.mapping:type_name -> agentre.wire.PortForwardMapping
+	345, // 138: agentre.wire.PortForwardOpenRequest.headers:type_name -> agentre.wire.PortForwardOpenRequest.HeadersEntry
+	346, // 139: agentre.wire.PortForwardResponseNotification.headers:type_name -> agentre.wire.PortForwardResponseNotification.HeadersEntry
+	255, // 140: agentre.wire.HermesAuthProvidersResponse.providers:type_name -> agentre.wire.HermesAuthProvider
+	262, // 141: agentre.wire.BackendConnectionTestResponse.openclaw_agents:type_name -> agentre.wire.OpenClawAgentOption
+	263, // 142: agentre.wire.BackendConnectionTestResponse.openclaw_models:type_name -> agentre.wire.OpenClawModelOption
+	266, // 143: agentre.wire.CtlAgent.model_override:type_name -> agentre.wire.CtlModelOverride
+	268, // 144: agentre.wire.CtlProject.locations:type_name -> agentre.wire.CtlProjectLocation
+	347, // 145: agentre.wire.CtlEngine.env:type_name -> agentre.wire.CtlEngine.EnvEntry
+	265, // 146: agentre.wire.CtlResource.agent:type_name -> agentre.wire.CtlAgent
+	267, // 147: agentre.wire.CtlResource.department:type_name -> agentre.wire.CtlDepartment
+	269, // 148: agentre.wire.CtlResource.project:type_name -> agentre.wire.CtlProject
+	270, // 149: agentre.wire.CtlResource.provider:type_name -> agentre.wire.CtlProvider
+	271, // 150: agentre.wire.CtlResource.model:type_name -> agentre.wire.CtlModel
+	273, // 151: agentre.wire.CtlResource.memory:type_name -> agentre.wire.CtlMemory
+	272, // 152: agentre.wire.CtlResource.engine:type_name -> agentre.wire.CtlEngine
+	274, // 153: agentre.wire.CtlResource.app:type_name -> agentre.wire.CtlApp
+	2,   // 154: agentre.wire.CtlListRequest.kind:type_name -> agentre.wire.CtlKind
+	275, // 155: agentre.wire.CtlListResponse.items:type_name -> agentre.wire.CtlResource
+	2,   // 156: agentre.wire.CtlGetRequest.kind:type_name -> agentre.wire.CtlKind
+	275, // 157: agentre.wire.CtlGetResponse.resource:type_name -> agentre.wire.CtlResource
+	3,   // 158: agentre.wire.CtlWriteRequest.op:type_name -> agentre.wire.CtlOp
+	2,   // 159: agentre.wire.CtlWriteRequest.kind:type_name -> agentre.wire.CtlKind
+	275, // 160: agentre.wire.CtlWriteRequest.resource:type_name -> agentre.wire.CtlResource
+	4,   // 161: agentre.wire.CtlWriteRequest.caller:type_name -> agentre.wire.CtlCaller
+	281, // 162: agentre.wire.CtlWriteRequest.caller_info:type_name -> agentre.wire.CtlCallerInfo
+	3,   // 163: agentre.wire.CtlChange.op:type_name -> agentre.wire.CtlOp
+	2,   // 164: agentre.wire.CtlChange.kind:type_name -> agentre.wire.CtlKind
+	282, // 165: agentre.wire.CtlChange.fields:type_name -> agentre.wire.CtlFieldChange
+	283, // 166: agentre.wire.CtlWriteResponse.changes:type_name -> agentre.wire.CtlChange
+	275, // 167: agentre.wire.CtlWriteResponse.resource:type_name -> agentre.wire.CtlResource
+	276, // 168: agentre.wire.CtlRequest.list:type_name -> agentre.wire.CtlListRequest
+	278, // 169: agentre.wire.CtlRequest.get:type_name -> agentre.wire.CtlGetRequest
+	280, // 170: agentre.wire.CtlRequest.write:type_name -> agentre.wire.CtlWriteRequest
+	285, // 171: agentre.wire.CtlRequest.bind:type_name -> agentre.wire.CtlBindRequest
+	277, // 172: agentre.wire.CtlResponse.list:type_name -> agentre.wire.CtlListResponse
+	279, // 173: agentre.wire.CtlResponse.get:type_name -> agentre.wire.CtlGetResponse
+	284, // 174: agentre.wire.CtlResponse.write:type_name -> agentre.wire.CtlWriteResponse
+	286, // 175: agentre.wire.CtlResponse.bind:type_name -> agentre.wire.CtlBindResponse
+	290, // 176: agentre.wire.CLIModelsListResponse.models:type_name -> agentre.wire.CLIModel
+	293, // 177: agentre.wire.DevicePluginState.tools:type_name -> agentre.wire.DevicePluginTool
+	295, // 178: agentre.wire.DeviceAppState.agent_access:type_name -> agentre.wire.DeviceAppAgentAccess
+	296, // 179: agentre.wire.DeviceAppState.config_fields:type_name -> agentre.wire.DeviceAppConfigField
+	348, // 180: agentre.wire.DeviceAppState.config:type_name -> agentre.wire.DeviceAppState.ConfigEntry
+	292, // 181: agentre.wire.PluginSetSecretsRequest.subject:type_name -> agentre.wire.SecretSubject
+	349, // 182: agentre.wire.PluginSetSecretsRequest.values:type_name -> agentre.wire.PluginSetSecretsRequest.ValuesEntry
+	294, // 183: agentre.wire.PluginRetryResponse.plugin:type_name -> agentre.wire.DevicePluginState
+	294, // 184: agentre.wire.PluginOAuthFinishResponse.plugin:type_name -> agentre.wire.DevicePluginState
+	312, // 185: agentre.wire.PluginEventsRequest.events:type_name -> agentre.wire.PluginEvent
+	297, // 186: agentre.wire.AppListResponse.apps:type_name -> agentre.wire.DeviceAppState
+	323, // 187: agentre.wire.AppInstallRequest.source:type_name -> agentre.wire.AppInstallSource
+	350, // 188: agentre.wire.AppInstallRequest.config:type_name -> agentre.wire.AppInstallRequest.ConfigEntry
+	351, // 189: agentre.wire.AppInstallRequest.secrets:type_name -> agentre.wire.AppInstallRequest.SecretsEntry
+	297, // 190: agentre.wire.AppInstallResponse.app:type_name -> agentre.wire.DeviceAppState
+	297, // 191: agentre.wire.AppControlResponse.app:type_name -> agentre.wire.DeviceAppState
+	352, // 192: agentre.wire.AppUpdateRequest.config:type_name -> agentre.wire.AppUpdateRequest.ConfigEntry
+	328, // 193: agentre.wire.AppUpdateRequest.access:type_name -> agentre.wire.AppAgentAccess
+	297, // 194: agentre.wire.AppUpdateResponse.app:type_name -> agentre.wire.DeviceAppState
+	297, // 195: agentre.wire.AppAgentAnswerResponse.app:type_name -> agentre.wire.DeviceAppState
+	338, // 196: agentre.wire.AppSessionsResponse.sessions:type_name -> agentre.wire.AppStartedSession
+	134, // 197: agentre.wire.MCPProxyRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	134, // 198: agentre.wire.MCPProxyResponse.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	134, // 199: agentre.wire.PortForwardOpenRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	134, // 200: agentre.wire.PortForwardResponseNotification.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	353, // 201: agentre.wire.event_kind:extendee -> google.protobuf.FieldOptions
+	354, // 202: agentre.wire.protocol_version:extendee -> google.protobuf.FileOptions
+	203, // [203:203] is the sub-list for method output_type
+	203, // [203:203] is the sub-list for method input_type
+	203, // [203:203] is the sub-list for extension type_name
+	201, // [201:203] is the sub-list for extension extendee
+	0,   // [0:201] is the sub-list for field type_name
 }
 
 func init() { file_agentre_wire_wire_proto_init() }

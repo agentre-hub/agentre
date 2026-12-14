@@ -12,6 +12,11 @@
       "lastMessageAt": "1754800000000",
       "latestSeq": "12",
       "lifecycleState": "running",
+      "origin": {
+        "kind": "plugin",
+        "name": "Telegram",
+        "person": "Alice"
+      },
       "peerFingerprint": "fp-desktop",
       "providerSessionId": "sess_abc123",
       "reasoningEffort": "high",

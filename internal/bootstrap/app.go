@@ -429,42 +429,39 @@ func lookupSessionOrigins(ctx context.Context, conversationIDs []string) map[str
 	if repo == nil || len(conversationIDs) == 0 {
 		return nil
 	}
+	started, err := repo.ListStartedByConversations(ctx, conversationIDs)
+	if err != nil {
+		logger.Ctx(ctx).Warn("bootstrap.lookupSessionOrigins: batch query failed", zap.Error(err))
+		return nil
+	}
+	if len(started) == 0 {
+		return nil
+	}
 	host := desktopExtHost{}
-	out := make(map[string]*agentruntime.TurnOrigin)
-	for _, cid := range conversationIDs {
-		cid = strings.TrimSpace(cid)
-		if cid == "" {
+	out := make(map[string]*agentruntime.TurnOrigin, len(started))
+	for cid, row := range started {
+		if row == nil {
 			continue
 		}
-		rows, err := repo.ListByConversation(ctx, cid)
-		if err != nil {
+		sub := extidentity.Subject{
+			Kind: extidentity.SubjectKind(row.SubjectKind),
+			ID:   row.SubjectID,
+		}
+		if !sub.Valid() {
 			continue
 		}
-		for _, row := range rows {
-			if row == nil || row.Kind != app_entity.SessionKindStarted {
-				continue
-			}
-			sub := extidentity.Subject{
-				Kind: extidentity.SubjectKind(row.SubjectKind),
-				ID:   row.SubjectID,
-			}
-			if !sub.Valid() {
-				continue
-			}
-			name := strings.TrimSpace(host.SubjectName(ctx, sub))
-			if name == "" {
-				name = row.SubjectID
-			}
-			origin := &agentruntime.TurnOrigin{
-				Kind: row.SubjectKind,
-				Name: name,
-			}
-			if row.SubjectKind == app_entity.SubjectKindPlugin && strings.TrimSpace(row.Person) != "" {
-				origin.Person = strings.TrimSpace(row.Person)
-			}
-			out[cid] = origin
-			break
+		name := strings.TrimSpace(host.SubjectName(ctx, sub))
+		if name == "" {
+			name = row.SubjectID
 		}
+		origin := &agentruntime.TurnOrigin{
+			Kind: row.SubjectKind,
+			Name: name,
+		}
+		if row.SubjectKind == app_entity.SubjectKindPlugin && strings.TrimSpace(row.Person) != "" {
+			origin.Person = strings.TrimSpace(row.Person)
+		}
+		out[cid] = origin
 	}
 	return out
 }
