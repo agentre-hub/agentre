@@ -69,16 +69,16 @@ export interface RunStatusMeta {
 }
 
 /**
- * 运行状态的视觉与文案映射：
+ * 运行状态的视觉与文案映射（规格「左栏」）：
  * - waiting: 黄
- * - running / queued: 绿
+ * - running: 绿
  * - failed / script_failed / dispatch_failed / expired: 红
- * - 其余: 灰
+ * - 其余（含 queued）: 灰
  */
 export const RUN_STATUS_META: Record<AutomationRunStatus, RunStatusMeta> = {
   queued: {
     labelKey: "automation.status.queued",
-    dotClass: "bg-status-running",
+    dotClass: "bg-muted-foreground/40",
     icon: Clock,
     toneClass: "text-status-running-text",
     failed: false,

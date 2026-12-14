@@ -312,11 +312,11 @@ func TestUpdate_GivenExecutorRejectsTheDeviceThenUsageError(t *testing.T) {
 	}
 }
 
-// --script-file 打开数据源，但没给 --interpreter 时解释器默认 bash（与界面新建时一样）：
+// --script-file 打开数据源，但目标原来没有解释器且没给 --interpreter 时默认 bash（与界面新建时一样）：
 // 不然服务层会因为「启用了数据源却没有解释器」拒绝，报错还看不出是哪一步。
 func TestUpdate_GivenScriptFileWithoutInterpreterThenBashIsTheDefault(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"update", "automation", "每早审查", "--script-file", "-"},
+	r := runWith([]string{"update", "automation", "盯 PR", "--script-file", "-"},
 		envFor(srv, tok), term{stdin: "echo hi\n"})
 	wantCode(t, r, 0)
 	w := f.onlyWrite(t)
@@ -325,6 +325,19 @@ func TestUpdate_GivenScriptFileWithoutInterpreterThenBashIsTheDefault(t *testing
 	}
 	if !slices.Contains(w.GetFields(), "interpreter") {
 		t.Fatalf("fields = %v, want interpreter", w.GetFields())
+	}
+}
+
+// 目标已经有解释器（如 python）时，只传 --script-file 更新脚本不能把解释器悄悄改回 bash。
+func TestUpdate_GivenExistingInterpreterAndScriptFileOnlyThenInterpreterIsPreserved(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	f.items[agentrewire.CtlKind_CTL_KIND_AUTOMATION][0].GetAutomation().Interpreter = "python"
+	r := runWith([]string{"update", "automation", "每早审查", "--script-file", "-"},
+		envFor(srv, tok), term{stdin: "print('hi')\n"})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if slices.Contains(w.GetFields(), "interpreter") {
+		t.Fatalf("fields = %v, must not overwrite existing interpreter", w.GetFields())
 	}
 }
 

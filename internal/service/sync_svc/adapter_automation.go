@@ -206,10 +206,14 @@ func (a automationAdapter) apply(ctx context.Context, in *inbound, resolved map[
 	// 与标签、任务同理：软删的行由它自己的墓碑上行表达，server 不会再发活着的下行项。
 	row.Status = consts.ACTIVE
 	// state_json / next_run_at / last_checked_at 是本机运行期列，载荷里没有它们，
-	// 更新走仓储的窄写口（Update 不碰这三列）。
+	// 更新走仓储的窄写口（Update 不碰这三列）。停用的自动化不定时触发，next_run_at 恒为 0。
+	nextRunAt := int64(0)
+	if row.IsEnabled() {
+		nextRunAt = row.NextRun(a.currentTime())
+	}
 	if !found {
 		row.SyncID = in.SyncID
-		row.NextRunAt = row.NextRun(a.currentTime())
+		row.NextRunAt = nextRunAt
 		return automation_repo.Automation().Create(ctx, row)
 	}
 	if err := automation_repo.Automation().Update(ctx, row); err != nil {
@@ -218,7 +222,7 @@ func (a automationAdapter) apply(ctx context.Context, in *inbound, resolved map[
 	if !triggerChanged {
 		return nil
 	}
-	return automation_repo.Automation().UpdateNextRunAt(ctx, row.ID, row.NextRun(a.currentTime()))
+	return automation_repo.Automation().UpdateNextRunAt(ctx, row.ID, nextRunAt)
 }
 
 // mergeAutomationEnv 按 key 合并环境变量：载荷是权威的键清单——不在载荷里的键被

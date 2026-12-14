@@ -995,3 +995,32 @@ func TestTrigger_GivenManyAutomations_ThenAtMostFourScriptsRunAtOnce(t *testing.
 	close(gate.release)
 	wg.Wait()
 }
+
+// 没有数据源脚本的自动化收到重复投递的 Webhook（新 eventId，但 X-GitHub-Delivery 已交给过
+// Agent）：去重后没有新条目，不能再调用 Agent，也不写运行记录（spec 硬不变式 + 数据源脚本）。
+func TestTrigger_GivenNoSourceAndDuplicateWebhookDelivery_ThenAgentNotCalled(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	a.SourceEnabled = 0
+	a.WebhookEnabled = 1
+	a.Prompt = "处理 {{itemCount}} 条：\n{{items}}"
+	e.addAutomation(a)
+	e.seenKeys[a.ID] = map[string]struct{}{"gh-delivery-dup": {}}
+
+	res, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID,
+		Source:       automation_entity.TriggerWebhook,
+		Events: []automation_svc.TriggerEvent{{
+			ID:         "ev-redelivered",
+			Source:     automation_entity.TriggerWebhook,
+			ReceivedAt: 1765353600000,
+			Headers:    map[string]string{"X-GitHub-Event": "pull_request", "X-GitHub-Delivery": "gh-delivery-dup"},
+			Body:       []byte(`{"action":"opened"}`),
+		}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, automation_svc.TriggerOutcomeNoItems, res.Outcome)
+	assert.Zero(t, res.RunID)
+	assert.Empty(t, e.startedRequests(), "重复的 Webhook 投递去重后无新条目，不得调用 Agent")
+	assert.Empty(t, e.runRowsCopy(), "无新条目时不写运行记录")
+}

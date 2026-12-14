@@ -235,8 +235,14 @@ func (s *automationSvc) startRun(ctx context.Context, a *automation_entity.Autom
 		return result, nil
 	}
 
-	// 有数据源但没有新条目：不写记录、不调用 Agent，只更新上次检查。
-	if res.Ran && len(res.NewItems) == 0 {
+	// 没有新条目：不写记录、不调用 Agent，只更新上次检查。
+	// 包含两种情形：开启了数据源但脚本没有产出新条目；未开启数据源但到来的远程 / Webhook
+	// 事件全部已被去重（例如 GitHub 重投同一个 X-GitHub-Delivery）。未开数据源的定时 / 手动
+	// 触发本来就没有事件，仍直接调用 Agent。
+	allEventsDeduped := len(res.Items) > 0 &&
+		source != automation_entity.TriggerManual &&
+		source != automation_entity.TriggerSchedule
+	if (res.Ran || allEventsDeduped) && len(res.NewItems) == 0 {
 		if err := automation_repo.Automation().TouchLastChecked(ctx, a.ID, now); err != nil {
 			return nil, err
 		}

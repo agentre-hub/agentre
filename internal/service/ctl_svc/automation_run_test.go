@@ -408,3 +408,14 @@ func TestAutomationRun_GivenGetThenMethodNotAllowed(t *testing.T) {
 	rec := do(t, f.h, http.MethodGet, routePrefix+automationRunRoute, testToken, "")
 	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
 }
+
+// 自动化没开数据源 / 没有脚本时试运行：是调用方请求不对（422 → agrctl 用法错误退出码 2），
+// 不该被当成 500 内部故障。
+func TestAutomationRun_GivenDryRunWithoutScriptThenUnprocessable(t *testing.T) {
+	f := newRunFixture()
+	f.runs.dryErr = i18n.NewError(context.Background(), code.AutomationScriptRequired)
+	status, body, _ := postAutomationRun(t, f.h, testToken, runBody(t, 5, true, "human"))
+
+	assert.Equal(t, http.StatusUnprocessableEntity, status)
+	assert.NotEmpty(t, string(body))
+}

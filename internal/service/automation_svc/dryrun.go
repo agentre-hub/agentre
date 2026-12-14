@@ -29,7 +29,7 @@ func (s *automationSvc) DryRun(ctx context.Context, req *DryRunRequest) (*DryRun
 	}
 	interpreter := orDefault(draft.Source.Interpreter, "bash")
 	script := draft.Source.Script
-	if strings.TrimSpace(script) == "" {
+	if !draft.Source.Enabled || strings.TrimSpace(script) == "" {
 		return nil, i18n.NewError(ctx, code.AutomationScriptRequired)
 	}
 	if _, ok := automation_entity.ValidInterpreters[interpreter]; !ok {

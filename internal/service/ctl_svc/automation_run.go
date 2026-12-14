@@ -170,7 +170,8 @@ func (h *ctlHandler) writeAutomationRunErr(w http.ResponseWriter, err error) {
 		case code.AutomationNotFound:
 			writeErr(w, http.StatusNotFound, httpErr.Error())
 			return
-		case code.AutomationDryRunNotExecutionDevice, code.AutomationNotExecutionDevice:
+		case code.AutomationDryRunNotExecutionDevice, code.AutomationNotExecutionDevice,
+			code.AutomationScriptRequired, code.AutomationInvalidInterpreter:
 			writeErr(w, http.StatusUnprocessableEntity, httpErr.Error())
 			return
 		case code.InvalidParameter:

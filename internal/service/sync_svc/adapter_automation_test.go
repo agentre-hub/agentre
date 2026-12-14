@@ -476,7 +476,10 @@ func TestAutomationAdapter_ApplyGivenATriggerChange_ThenRecomputesNextRun(t *tes
 
 			expected := previous
 			tc.after(&expected)
-			want := expected.NextRun(automationTestNow)
+			want := int64(0)
+			if expected.IsEnabled() {
+				want = expected.NextRun(automationTestNow)
+			}
 
 			autos := mock_automation_repo.NewMockAutomationRepo(ctrl)
 			var updated *automation_entity.Automation
@@ -532,6 +535,30 @@ func TestAutomationAdapter_ApplyGivenAnUnrelatedChange_ThenLeavesNextRunAlone(t 
 	assert.Equal(t, int64(777), updated.NextRunAt, "无关改动不动下一次运行")
 	assert.Equal(t, int64(12000), updated.LastCheckedAt)
 	assert.Equal(t, `{"s":1}`, updated.StateJSON)
+}
+
+// TestAutomationAdapter_ApplyGivenNewDisabledAutomation_ThenNextRunIsZero 新建下行到达的
+// 停用自动化即使开着定时开关，next_run_at 也必须为 0（与本机创建 / 停用一致）。
+func TestAutomationAdapter_ApplyGivenNewDisabledAutomation_ThenNextRunIsZero(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAutomation, "auto-disabled", gomock.Any()).Return(false, nil)
+	syncstate_repo.RegisterSyncState(state)
+
+	autos := mock_automation_repo.NewMockAutomationRepo(ctrl)
+	var created *automation_entity.Automation
+	autos.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *automation_entity.Automation) error { created = a; return nil })
+	automation_repo.RegisterAutomation(autos)
+
+	require.NoError(t, automationAdapter{now: func() int64 { return automationTestNow }}.apply(context.Background(), &inbound{
+		Kind: syncwire.KindAutomation, SyncID: "auto-disabled",
+		Payload: automationPayload(t, func(p map[string]any) { p["enabled"] = false }),
+	}, map[string]int64{
+		"project:proj-1": 40, "agent:agent-1": 50, "engine_profile:engine-1": 60,
+	}))
+	require.NotNil(t, created)
+	assert.Zero(t, created.NextRunAt, "停用的自动化不定时触发，next_run_at 必须为 0")
 }
 
 // TestAutomationAdapter_RemoveSoftDeletes 墓碑到达：自动化在本机软删；运行记录留在

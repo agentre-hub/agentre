@@ -248,7 +248,7 @@ describe("AutomationPage", () => {
       expect(queuedBtn).toHaveTextContent("Webhook · Reviewer");
       expect(
         within(queuedBtn).getByRole("img", { name: "Queued" }),
-      ).toHaveClass("bg-status-running");
+      ).toHaveClass("bg-muted-foreground/40");
 
       const bothBtn = within(sidebar).getByRole("button", {
         name: /Both Triggers/,

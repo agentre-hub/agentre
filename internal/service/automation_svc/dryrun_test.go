@@ -123,6 +123,17 @@ func TestDryRun_GivenNoScript_ThenScriptRequired(t *testing.T) {
 	assert.Equal(t, code.AutomationScriptRequired, errCode(t, err))
 }
 
+// 数据源开关已关闭时，即使库里留着上次的脚本正文，试运行也不得执行它（spec「数据源脚本」：前提开启了数据源）。
+func TestDryRun_GivenSourceDisabledWithLeftoverScript_ThenRejected(t *testing.T) {
+	e := newTestEnv(t)
+	e.loggedOut()
+	draft := dryRunDraft()
+	draft.Source.Enabled = false
+
+	_, err := e.svc.DryRun(e.ctx, &automation_svc.DryRunRequest{Draft: draft})
+	assert.Equal(t, code.AutomationScriptRequired, errCode(t, err))
+}
+
 func TestDryRun_GivenUnknownInterpreter_ThenInterpreterError(t *testing.T) {
 	e := newTestEnv(t)
 	e.loggedOut()

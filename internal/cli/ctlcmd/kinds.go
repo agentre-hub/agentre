@@ -312,9 +312,10 @@ func initAutomationFlags() {
 			if err := w.claim("sourceEnabled", "script-file"); err != nil {
 				return err
 			}
-			// 打开数据源却没说用什么解释器时按界面的默认来（bash）：否则服务层会因为「启用了
-			// 数据源却没有解释器」拒绝，报错还看不出是哪一步。
-			if w.requested["interpreter"] {
+			// 打开数据源却没说用什么解释器且目标原来也没有解释器时按界面的默认来（bash）：
+			// 否则服务层会因为「启用了数据源却没有解释器」拒绝，报错还看不出是哪一步；
+			// 目标已有解释器（如 python）时保留原值，不悄悄改回 bash。
+			if w.requested["interpreter"] || strings.TrimSpace(w.target.GetAutomation().GetInterpreter()) != "" {
 				return nil
 			}
 			a(w).Interpreter = defaultInterpreter
