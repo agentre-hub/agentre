@@ -453,3 +453,78 @@ func TestReasonCodeForStatus_AlwaysProvidesStableReasonCode(t *testing.T) {
 	rc, _ = plugin_svc.ReasonCodeForStatus("needs_login", "oauth authorization denied", true)
 	assert.Equal(t, pluginrpc.ReasonPluginOAuthFailed, rc)
 }
+
+// Given 同一会话在重启前的转录中已经落过某插件的 plugin_notice，
+// When 桌面端重启后新建空白 plugin_svc 并对该会话再次调用 BuildTurnMCP，
+// Then 已提示过的插件不再重复提示，同一会话里未提示过的另一插件与另一会话照常提示一次。
+func TestBuildTurnMCP_PluginNoticeEmittedOnceAcrossTurnsAndRestarts(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemPluginRepo()
+
+	brokenA := &plugin_entity.Plugin{
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-broken-a"},
+		Key:      "broken-a",
+		Name:     "Linear",
+		Enabled:  true,
+	}
+	require.NoError(t, brokenA.SetManifest(syncwire.PluginManifest{
+		Config:  []syncwire.PluginConfigItem{{Key: "API_KEY", Required: true, Secret: true}},
+		Servers: []syncwire.PluginManifestServer{{Name: "s", Type: "http", URL: "http://127.0.0.1:1"}},
+	}))
+	require.NoError(t, brokenA.SetAgentSyncIDs([]string{"ag-1"}))
+	require.NoError(t, repo.Create(ctx, brokenA))
+
+	brokenB := &plugin_entity.Plugin{
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-broken-b"},
+		Key:      "broken-b",
+		Name:     "Sentry",
+		Enabled:  true,
+	}
+	require.NoError(t, brokenB.SetManifest(syncwire.PluginManifest{
+		Config:  []syncwire.PluginConfigItem{{Key: "TOKEN", Required: true, Secret: true}},
+		Servers: []syncwire.PluginManifestServer{{Name: "s", Type: "http", URL: "http://127.0.0.1:1"}},
+	}))
+	require.NoError(t, brokenB.SetAgentSyncIDs([]string{"ag-1"}))
+	require.NoError(t, repo.Create(ctx, brokenB))
+
+	priorNoticeMsg := &transcript_entity.Message{SessionID: 42, Role: "assistant"}
+	require.NoError(t, priorNoticeMsg.SetBlocks([]cagoblocks.ContentBlock{
+		&blocks.PluginNoticeBlock{PluginSyncID: "plg-broken-a", PluginName: "Linear", State: "needs_config", Reason: "missing API_KEY"},
+	}))
+
+	sessRepo := newStubSessionRepo(
+		&chat_entity.Session{ID: 42, ConversationID: "conv-42"},
+		&chat_entity.Session{ID: 43, ConversationID: "conv-43"},
+	)
+	msgRepo := &stubMessageRepo{bySess: map[int64][]*transcript_entity.Message{
+		42: {priorNoticeMsg},
+	}}
+	chatPort := &stubChatPort{}
+
+	svc := plugin_svc.New(plugin_svc.Deps{
+		Plugins:  repo,
+		Sessions: sessRepo,
+		Messages: msgRepo,
+		Keychain: keychain.NewMemory(),
+		Chat:     chatPort,
+		DataDir:  t.TempDir(),
+	})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	svc.SetGatewayBaseURL("http://127.0.0.1:52401")
+	require.NoError(t, svc.ApplyFromRepo(ctx))
+
+	ag := &agent_entity.Agent{ID: 1, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-1"}}
+
+	// 会话 42：plg-broken-a 在重启前已提示过，只应补发 plg-broken-b。
+	_ = svc.BuildTurnMCP(ctx, ag, 42)
+	chatPort.mu.Lock()
+	require.Len(t, chatPort.notices, 1, "重启后不应重复提示会话里已经落过块的插件")
+	assert.Equal(t, "plg-broken-b", chatPort.notices[0].PluginSyncID)
+	chatPort.mu.Unlock()
+
+	// 会话 43（新会话）：两个不可用插件都应各提示一次。
+	_ = svc.BuildTurnMCP(ctx, ag, 43)
+	chatPort.mu.Lock()
+	require.Len(t, chatPort.notices, 3)
+	chatPort.mu.Unlock()
+}

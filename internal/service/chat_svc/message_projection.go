@@ -84,6 +84,9 @@ func toChatMessage(m *chat_entity.Message) (ChatMessage, error) {
 		BlocksLoaded: m.BlocksJSON != "",
 		Version:      m.Updatetime,
 	}
+	if origin := userOriginOf(m); origin != nil {
+		attachUserOriginToBlocks(out.Blocks, origin)
+	}
 	return out, nil
 }
 

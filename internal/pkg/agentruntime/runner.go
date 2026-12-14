@@ -466,6 +466,9 @@ type RunRequest struct {
 	// 解出本机 state 里的 provider，不需要 desktop 每个 turn 传 APIKey。
 	// 本地 backend 场景下此字段不使用。
 	LLMProviderKey string
+
+	// UIEnabled 控制本轮是否允许 agent 在对话里画可交互卡片（来自 agent.ui_enabled）。
+	UIEnabled bool
 }
 
 // EffectiveProviderKey 返回本轮 Provider 的 key：无 effective provider（CLI 自身

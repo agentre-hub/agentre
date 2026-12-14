@@ -16,6 +16,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
@@ -23,8 +24,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
+	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func TestEventMapping_RoundTripPreservesOwnedStartedByPendingAndApp(t *testing.T) {
@@ -88,8 +91,21 @@ func startFakeEventPluginServer(t *testing.T) (string, func() []json.RawMessage)
 		mu.Lock()
 		received = append(received, append(json.RawMessage(nil), req.Params.Arguments...))
 		mu.Unlock()
+		var body struct {
+			Events []struct {
+				ID string `json:"id"`
+			} `json:"events"`
+		}
+		_ = json.Unmarshal(req.Params.Arguments, &body)
+		accepted := make([]string, 0, len(body.Events))
+		for _, ev := range body.Events {
+			if ev.ID != "" {
+				accepted = append(accepted, ev.ID)
+			}
+		}
+		respRaw, _ := json.Marshal(map[string]any{"accepted_ids": accepted})
 		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: `{"accepted_ids":[]}`}},
+			Content: []mcp.Content{&mcp.TextContent{Text: string(respRaw)}},
 		}, nil
 	})
 
@@ -186,4 +202,140 @@ func TestPluginSvc_ReadyAndLinkChangePushContextAndKick_DisableStopsDelivery(t *
 	})
 	time.Sleep(100 * time.Millisecond)
 	assert.Equal(t, countAfterDisable, len(getCalls()), "停用后不得再投递任何事件")
+}
+
+// Given 桌面端与未登录 agentred / 已登录 agentred 会话，
+// When PublishSessionEvent 发布会话事件，
+// Then 补齐 agent 名、设备名、登录态控制台链接（未登录留空）与 app_sessions 会话归属；已登录 agentred 不重复发布。
+func TestPublishSessionEvent_EnrichesAgentDeviceConsoleURLAndSessionOrigin(t *testing.T) {
+	ctx := context.Background()
+	ctrl := gomock.NewController(t)
+	mcpURL, getCalls := startFakeEventPluginServer(t)
+
+	repo := newMemPluginRepo()
+	row := &plugin_entity.Plugin{
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-tg"},
+		Key:      "telegram",
+		Name:     "Telegram",
+		Version:  "1.0.0",
+		Enabled:  true,
+	}
+	require.NoError(t, row.SetManifest(syncwire.PluginManifest{
+		Events:    []string{pluginevents.KindTurnEnded},
+		EventBody: true,
+		Callbacks: []string{"reply", "create"},
+		Servers:   []syncwire.PluginManifestServer{{Name: "main", Type: "http", URL: mcpURL}},
+	}))
+	// 故意关闭 turn.ended 与 includeBody：归属会话（SessionOrigin 命中）仍须投递且带正文。
+	require.NoError(t, row.SetLink(&plugin_entity.Link{
+		Events:      map[string]bool{pluginevents.KindTurnEnded: false},
+		IncludeBody: false,
+		Can:         plugin_entity.LinkCapabilities{Reply: true, Create: true},
+		People:      []plugin_entity.BoundPerson{{ExternalID: "tg:42", Name: "Alice", BoundAt: 100}},
+	}))
+	require.NoError(t, repo.Create(ctx, row))
+
+	agentsMock := mock_agent_repo.NewMockAgentRepo(ctrl)
+	agentsMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
+		{ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-ops"}, Name: "OpsBot"},
+	}, nil).AnyTimes()
+	agentsMock.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
+		ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-ops"}, Name: "OpsBot",
+	}, nil).AnyTimes()
+
+	consoleBase := "https://app.agentrehub.com/"
+	svc := plugin_svc.New(plugin_svc.Deps{
+		Plugins:  repo,
+		Agents:   agentsMock,
+		Keychain: keychain.NewMemory(),
+		DataDir:  t.TempDir(),
+		Hostname: func() (string, error) { return "My-MacBook", nil },
+		RemoteDevices: &stubRemoteDevicesWithList{
+			self: "sha256:self-mac",
+			list: []*plugin_svc.RemoteDeviceSummary{
+				{ID: 2, Name: "LAN-Box", DaemonFingerprint: "sha256:lan-box", Online: true, RevokesOnRemove: true},
+				{ID: 3, Name: "Cloud-Box", DaemonFingerprint: "sha256:cloud-box", Online: true, RevokesOnRemove: false},
+			},
+		},
+		DeviceFacts: stubDeviceFactsPort{
+			views: []*device_facts_svc.DeviceFactsView{
+				{Fingerprint: "sha256:cloud-box", InAccount: true},
+			},
+		},
+		ConsoleURL: func(context.Context) string { return consoleBase },
+		SessionOrigin: func(_ context.Context, convID string) *pluginevents.Origin {
+			if convID == "conv-owned" || convID == "conv-lan" || convID == "conv-offline" {
+				return &pluginevents.Origin{PluginSyncID: "plg-tg", ExternalID: "tg:42"}
+			}
+			return nil
+		},
+	})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	require.NoError(t, svc.ApplyFromRepo(ctx))
+	require.Eventually(t, func() bool { return len(getCalls()) >= 1 }, 5*time.Second, 25*time.Millisecond)
+
+	localSess := &chat_entity.Session{ID: 1, AgentID: 7, ConversationID: "conv-owned", Title: "本地会话"}
+	lanSess := &chat_entity.Session{ID: 2, AgentID: 7, ConversationID: "conv-lan", Title: "局域网会话", ExecDeviceFingerprint: devicefp.Carrier("sha256:lan-box")}
+	accountDaemonSess := &chat_entity.Session{ID: 3, AgentID: 7, ConversationID: "conv-cloud", Title: "账号节点", ExecDeviceFingerprint: devicefp.Carrier("sha256:cloud-box")}
+
+	assert.True(t, svc.ShouldPublishSessionEvents(ctx, localSess))
+	assert.True(t, svc.ShouldPublishSessionEvents(ctx, lanSess))
+	assert.False(t, svc.ShouldPublishSessionEvents(ctx, accountDaemonSess))
+
+	// 1. 本机会话 + 已登录：补齐 agent 名、本机设备名、控制台 /chat/<id> 链接、owned+startedBy 与正文。
+	before := len(getCalls())
+	svc.PublishSessionEvent(ctx, localSess, pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv-owned",
+		TurnID:         "t-1",
+		Body:           "检查完成",
+	})
+	require.Eventually(t, func() bool { return len(getCalls()) > before }, 5*time.Second, 25*time.Millisecond)
+	var env1 struct {
+		Events []pluginevents.Event `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(getCalls()[len(getCalls())-1], &env1))
+	require.Len(t, env1.Events, 1)
+	ev1 := env1.Events[0]
+	assert.True(t, ev1.Owned)
+	assert.Equal(t, "tg:42", ev1.StartedBy)
+	assert.Equal(t, "检查完成", ev1.Body)
+	assert.Equal(t, "https://app.agentrehub.com/chat/conv-owned", ev1.URL)
+	require.NotNil(t, ev1.Agent)
+	assert.Equal(t, "ag-ops", ev1.Agent.SyncID)
+	assert.Equal(t, "OpsBot", ev1.Agent.Name)
+	require.NotNil(t, ev1.Device)
+	assert.Equal(t, "sha256:self-mac", ev1.Device.Fingerprint)
+	assert.Equal(t, "My-MacBook", ev1.Device.Name)
+
+	// 2. 未登录账号的局域网 agentred + 桌面未登录：Device 取远端名、URL 必须为空（不造桌面 scheme）。
+	consoleBase = ""
+	before = len(getCalls())
+	svc.PublishSessionEvent(ctx, lanSess, pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv-lan",
+		TurnID:         "t-2",
+		Body:           "LAN done",
+	})
+	require.Eventually(t, func() bool { return len(getCalls()) > before }, 5*time.Second, 25*time.Millisecond)
+	var env2 struct {
+		Events []pluginevents.Event `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(getCalls()[len(getCalls())-1], &env2))
+	require.Len(t, env2.Events, 1)
+	assert.Empty(t, env2.Events[0].URL)
+	require.NotNil(t, env2.Events[0].Device)
+	assert.Equal(t, "sha256:lan-box", env2.Events[0].Device.Fingerprint)
+	assert.Equal(t, "LAN-Box", env2.Events[0].Device.Name)
+
+	// 3. 已登录账号的 agentred：桌面端绝不重复发布。
+	before = len(getCalls())
+	svc.PublishSessionEvent(ctx, accountDaemonSess, pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv-cloud",
+		TurnID:         "t-3",
+		Body:           "should skip",
+	})
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, before, len(getCalls()))
 }

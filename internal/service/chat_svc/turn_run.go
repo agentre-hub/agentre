@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -89,6 +90,13 @@ type turnRun struct {
 	// 收口(transcriptClosed)到落库之间,别处对这条消息的定向写入会被收尾那一发整条覆盖
 	// 掉;父轮结束后还要往原消息里写的(agrctl send 绑定的卡,ctl_subagent.go)等它再写。
 	persisted chan struct{}
+}
+
+// eventOrigin 返回当前轮次的插件事件归属（线程安全）。
+func (t *turnRun) eventOrigin() *pluginevents.Origin {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return clonePluginOrigin(t.extras.eventOrigin)
 }
 
 // persistedSignal 交回「这一轮的 assistant 已整条落库」的信号,见 turnRun.persisted。
@@ -217,6 +225,10 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 	}
 	steers := t.pendingSteers
 	t.pendingSteers = nil
+	if steerEventOrigin := t.svc.consumeSteerEventOrigin(steers); steerEventOrigin != nil {
+		// 中途由聊天插件插话：让本轮后续的等待与收尾事件归属到该插件与发话人。
+		t.extras.eventOrigin = steerEventOrigin
+	}
 	nextAssistant, payload, perr := t.svc.persistConsumedSteers(
 		ctx, t.sess, t.be, t.assistantMsg, t.acc, t.segmentStart,
 		t.assistantMsg.Model, steers, t.turnCtx,
@@ -365,6 +377,7 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 	// Peer fanout observes the original canonical event before local reduction;
 	// it never replaces the desktop emitter or dispatcher.
 	t.svc.publishPeerEvent(t.sess.ID, ev)
+	t.svc.observeRuntimePendingEvent(ctx, t.sess, t.a, t.extras.eventOrigin, ev)
 	// 这一轮若是某次 `agrctl send --wait` 建出的子会话,同一份原始事件交给父转录里的
 	// 子代理卡(ctl_subagent.go)。只入队、不等父轮的锁。
 	t.svc.mirrorCtlSendChild(t.sess.ID, t.assistantMsg.Model, ev)
@@ -401,6 +414,9 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 		// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉:
 		// 它是呈现,不是转录。
 		if preview {
+			if steerEventOrigin := t.svc.consumeSteerEventOrigin(e.Steers); steerEventOrigin != nil {
+				t.extras.eventOrigin = steerEventOrigin
+			}
 			t.previewAcc = nil
 			t.svc.emitter.Emit(ctx, t.stream, ChatStreamEvent{
 				Kind: StreamSteerConsumed, QueuedIDs: consumedSteerIDs(e.Steers),
@@ -763,6 +779,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 	terminal.Message = chatMessageForEvent(t.sess, t.assistantMsg)
 	t.svc.emitter.Emit(finalCtx, t.stream, terminal)
 	t.svc.announceTurnEnd(finalCtx, t.sess, t.assistantMsg, t.stream, end)
+	t.svc.emitTurnSettledEvent(finalCtx, t.sess, t.a, t.assistantMsg, finalBlocks, stopErr, aborted, anchorPersistErr, t.eventOrigin())
 	// turn 正常收尾(含 abort)的唯一终态回灌点。错误路径走 failTurn 后 return,
 	// 自动接续路径在递归 runTurn 的 finalize 回灌(本帧 len(pending)>0 已提前 return)。
 	t.svc.publishTurnResult(t.sess.ID, TurnResult{

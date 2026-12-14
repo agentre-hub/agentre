@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/url"
 	"strings"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -329,3 +331,119 @@ func (s *Service) Publisher() *pluginevents.Publisher { return s.publisher }
 
 // Inbox 返回插件事件接收器实例。
 func (s *Service) Inbox() *pluginevents.Inbox { return s.inbox }
+
+// ShouldPublishSessionEvents 判断桌面端是否应为该会话发布插件事件：
+// 本机会话与未登录账号的 agentred 会话返回 true；已登录账号的 agentred 会话由它自己发布，
+// 桌面端返回 false，避免重复投递。
+func (s *Service) ShouldPublishSessionEvents(ctx context.Context, sess *chat_entity.Session) bool {
+	return s.ShouldInjectPluginsForSession(ctx, sess)
+}
+
+// PublishSessionEvent 补齐桌面端会话事件的 agent 名、执行设备名、控制台深链（未登录留空）
+// 与会话归属后，送入事件发布器。若该会话由已登录账号的 agentred 执行，直接忽略。
+func (s *Service) PublishSessionEvent(ctx context.Context, sess *chat_entity.Session, ev pluginevents.Event) {
+	if s == nil || s.publisher == nil || !s.ShouldPublishSessionEvents(ctx, sess) {
+		return
+	}
+	if sess != nil {
+		if ev.ConversationID == "" {
+			ev.ConversationID = sess.ConversationID
+		}
+		if ev.Title == "" {
+			ev.Title = sess.Title
+		}
+	}
+
+	s.enrichEventAgent(ctx, sess, &ev)
+	s.enrichEventDevice(ctx, sess, &ev)
+
+	if ev.URL == "" && ev.ConversationID != "" && s.consoleURL != nil {
+		if base := strings.TrimRight(strings.TrimSpace(s.consoleURL(ctx)), "/"); base != "" {
+			ev.URL = base + "/chat/" + url.PathEscape(ev.ConversationID)
+		}
+	}
+	if ev.SessionOrigin == nil && ev.ConversationID != "" && s.sessionOrigin != nil {
+		ev.SessionOrigin = s.sessionOrigin(ctx, ev.ConversationID)
+	}
+
+	s.publisher.Publish(ev)
+}
+
+func (s *Service) enrichEventAgent(ctx context.Context, sess *chat_entity.Session, ev *pluginevents.Event) {
+	if s.agentsRepo == nil {
+		return
+	}
+	if ev.Agent == nil && sess != nil && sess.AgentID > 0 {
+		if a, err := s.agentsRepo.Find(ctx, sess.AgentID); err == nil && a != nil {
+			ev.Agent = &pluginevents.AgentRef{SyncID: a.SyncID, Name: a.Name}
+		}
+		return
+	}
+	if ev.Agent != nil && ev.Agent.Name == "" && ev.Agent.SyncID != "" {
+		names := s.agentNameMap(ctx)
+		if name := strings.TrimSpace(names[ev.Agent.SyncID]); name != "" {
+			cp := *ev.Agent
+			cp.Name = name
+			ev.Agent = &cp
+		}
+	}
+}
+
+func (s *Service) enrichEventDevice(ctx context.Context, sess *chat_entity.Session, ev *pluginevents.Event) {
+	if ev.Device != nil && ev.Device.Fingerprint != "" && ev.Device.Name != "" {
+		return
+	}
+	var fp string
+	if ev.Device != nil && ev.Device.Fingerprint != "" {
+		fp = ev.Device.Fingerprint
+	} else if sess != nil {
+		fp = strings.TrimSpace(string(sess.ExecDeviceFingerprint))
+	}
+	if fp == "" || s.isLocalDevice(fp) {
+		selfFP := s.localFingerprint()
+		if selfFP == "" {
+			selfFP = fp
+		}
+		if selfFP == "" {
+			return
+		}
+		ev.Device = &pluginevents.DeviceRef{
+			Fingerprint: selfFP,
+			Name:        s.localDeviceName(),
+		}
+		return
+	}
+	name := ""
+	if ev.Device != nil {
+		name = ev.Device.Name
+	}
+	if name == "" {
+		name = s.deviceNameForFingerprint(ctx, fp)
+	}
+	ev.Device = &pluginevents.DeviceRef{
+		Fingerprint: fp,
+		Name:        name,
+	}
+}
+
+func (s *Service) deviceNameForFingerprint(ctx context.Context, fp string) string {
+	if s.remoteDevices != nil {
+		if devs, err := s.remoteDevices.List(ctx); err == nil {
+			for _, d := range devs {
+				if d != nil && string(d.DaemonFingerprint) == fp && strings.TrimSpace(d.Name) != "" {
+					return strings.TrimSpace(d.Name)
+				}
+			}
+		}
+	}
+	if s.deviceFacts != nil {
+		if views, err := s.deviceFacts.List(ctx); err == nil {
+			for _, v := range views {
+				if v != nil && string(v.Fingerprint) == fp && strings.TrimSpace(v.Name) != "" {
+					return strings.TrimSpace(v.Name)
+				}
+			}
+		}
+	}
+	return ""
+}

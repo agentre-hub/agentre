@@ -291,6 +291,9 @@ func (s *chatSvc) createUserChatSession(ctx context.Context, req *EnsureSessionR
 	if err := chat_repo.Session().Create(ctx, sess); err != nil {
 		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", req.AgentID))
 	}
+	if s.emitter != nil {
+		s.emitter.Emit(ctx, SessionsChangedEvent, sess.ID)
+	}
 	return &EnsureSessionResponse{SessionID: sess.ID, Created: true}, nil
 }
 

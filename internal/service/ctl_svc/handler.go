@@ -298,7 +298,7 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 			writeOverrideErr(w, err)
 			return
 		}
-		if isActive(c.Status) && h.steer(w, r, req, c) {
+		if isActive(c.Status) && h.steer(w, r, cred, req, c) {
 			return
 		}
 		// 不在跑,或插话没排上(这一轮恰好收口了):按普通继续处理。
@@ -346,7 +346,7 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 		writeOverrideErr(w, err)
 		return
 	}
-	c, ok := h.createConversation(w, r, req, a, target.engineProfileID)
+	c, ok := h.createConversation(w, r, cred, req, a, target.engineProfileID)
 	if !ok {
 		return
 	}
@@ -461,7 +461,7 @@ func verdictOf(d chat_svc.CtlDevice) ctlaccount.DeviceVerdict {
 // createConversation 为一次新派发建会话并带回它的对话身份。engineProfileID 是它随后要钉住的
 // 引擎配置(0 = 成员生效的那份),新会话的权限模式按它的默认档算。
 func (h *ctlHandler) createConversation(
-	w http.ResponseWriter, r *http.Request, req sendRequest, a agentResolved, engineProfileID int64,
+	w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, a agentResolved, engineProfileID int64,
 ) (*chat_svc.CtlConversation, bool) {
 	purpose := chat_svc.SessionPurposeUserChat
 	if req.Isolated {
@@ -469,7 +469,11 @@ func (h *ctlHandler) createConversation(
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		title = "ctl: " + a.Name
+		if cred.ext {
+			title = extSessionTitle(req.Text, a.Name)
+		} else {
+			title = "ctl: " + a.Name
+		}
 	}
 	ensured, err := h.chat.EnsureSession(r.Context(), &chat_svc.EnsureSessionRequest{
 		Purpose: purpose, AgentID: a.ID, ProjectID: req.ProjectID, Title: title, EngineProfileID: engineProfileID,
@@ -489,8 +493,17 @@ func (h *ctlHandler) createConversation(
 
 // steer 把插话排进正在跑的这一轮并写响应;这一轮恰好已收口时什么都不写、交回 false,
 // 由调用方按普通继续处理。
-func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, req sendRequest, c *chat_svc.CtlConversation) bool {
-	queuedID, err := h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text)
+func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, c *chat_svc.CtlConversation) bool {
+	var queuedID string
+	var err error
+	if cred.ext {
+		queuedID, err = h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text, chat_svc.CtlSteerOrigin{
+			Display: h.extOrigin(r.Context(), cred, req.As),
+			Event:   h.extEventOrigin(cred, req.As),
+		})
+	} else {
+		queuedID, err = h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text)
+	}
 	if err != nil {
 		if hasErrCode(err, code.ChatSteerNoActive) {
 			return false
@@ -573,6 +586,7 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 		Text:                  req.Text,
 		Images:                toSendImages(req.Images),
 		Origin:                h.extOrigin(r.Context(), cred, req.As),
+		EventOrigin:           h.extEventOrigin(cred, req.As),
 		EmitTurnStartedBypass: req.Isolated, // 隔离会话不需要前端正常轮起始事件；可见会话要
 	})
 	if err != nil {
@@ -772,7 +786,7 @@ func (h *ctlHandler) serveSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	c, ok := h.createConversation(w, r, sendRequest{ProjectID: req.ProjectID}, a, 0)
+	c, ok := h.createConversation(w, r, credential{}, sendRequest{ProjectID: req.ProjectID}, a, 0)
 	if !ok {
 		return
 	}

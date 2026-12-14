@@ -297,7 +297,7 @@ func TestCardAnswer_PersistAndReadBack(t *testing.T) {
 	be := &engine_profile_entity.Backend{}
 
 	// 1. 直发路径 newUserMessage
-	userMsg, err := newUserMessage(sess, []cagoblocks.ContentBlock{&cagoblocks.TextBlock{Text: "存储换算：8 TB"}}, peerMessageSource{}, ans)
+	userMsg, err := newUserMessage(sess, []cagoblocks.ContentBlock{&cagoblocks.TextBlock{Text: "存储换算：8 TB"}}, peerMessageSource{}, ans, nil)
 	require.NoError(t, err)
 	cm, err := toChatMessage(userMsg)
 	require.NoError(t, err)

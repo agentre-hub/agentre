@@ -50,23 +50,24 @@ type fakeConversations struct {
 	// checkedEngine 是新会话校验覆盖时按的那份引擎配置(0 = 成员生效的那份)。
 	checkedEngine []int64
 	// plan 是派发方案;engines 是 --engine 能解析的引擎配置;planned 记下问方案时的引擎配置。
-	plan        *chat_svc.CtlDispatch
-	planErr     error
-	engines     []chat_svc.CtlEngine
-	planned     []int64
-	pinned      map[int64]pinnedDispatch
-	pinErr      error
-	checked     []chat_svc.CtlOverrides
-	applied     map[int64]chat_svc.CtlOverrides
-	steered     []string
-	discardN    int
-	discarded   bool
-	pending     wire.SessionPendingWaitersResult
-	tail        *chat_svc.CtlTail
-	tailErr     error
-	tailFrom    int64
-	tailResume  bool
-	tailSession int64
+	plan            *chat_svc.CtlDispatch
+	planErr         error
+	engines         []chat_svc.CtlEngine
+	planned         []int64
+	pinned          map[int64]pinnedDispatch
+	pinErr          error
+	checked         []chat_svc.CtlOverrides
+	applied         map[int64]chat_svc.CtlOverrides
+	steered         []string
+	lastSteerOrigin *chat_svc.CtlSteerOrigin
+	discardN        int
+	discarded       bool
+	pending         wire.SessionPendingWaitersResult
+	tail            *chat_svc.CtlTail
+	tailErr         error
+	tailFrom        int64
+	tailResume      bool
+	tailSession     int64
 
 	list                 []*chat_svc.CtlConversation
 	listFilter           chat_svc.CtlListFilter
@@ -191,10 +192,14 @@ func (f *fakeConversations) ApplyCtlOverrides(_ context.Context, sessionID int64
 	return nil
 }
 
-func (f *fakeConversations) SteerCtlConversation(_ context.Context, _ int64, text string) (string, error) {
+func (f *fakeConversations) SteerCtlConversation(_ context.Context, _ int64, text string, origin ...chat_svc.CtlSteerOrigin) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.steered = append(f.steered, text)
+	if len(origin) > 0 {
+		cp := origin[0]
+		f.lastSteerOrigin = &cp
+	}
 	return "q-1", nil
 }
 

@@ -3,17 +3,22 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
@@ -108,6 +113,72 @@ func (pluginAccountDevicesAdapter) ListDevices(ctx context.Context) ([]plugin_sv
 	return out, nil
 }
 
+// desktopPendingStillOpen 把插件事件发布器的断线补送等待检查委托给 chat_svc 单例；
+// chat_svc 在窗口启动阶段懒注册，未就绪时安全返回 false。
+func desktopPendingStillOpen(conversationID, requestID string) bool {
+	c := chat_svc.Chat()
+	if c == nil {
+		return false
+	}
+	return c.PendingStillOpen(conversationID, requestID)
+}
+
+// desktopConsoleURL 在已登录账号时返回控制台根地址，供事件拼出 /chat/<conversationId> 链接；
+// 未登录时返回空串（桌面端无注册 URL scheme，不造假链接）。
+func desktopConsoleURL(ctx context.Context) string {
+	repo := server_state_repo.ServerState()
+	if repo == nil {
+		return ""
+	}
+	row, err := repo.Get(ctx)
+	if err != nil || row == nil || !row.IsLoggedIn() {
+		return ""
+	}
+	return strings.TrimSpace(row.ServerURL)
+}
+
+// desktopSessionOrigin 从 app_sessions 查询发起该会话的插件与外部用户，
+// 让聊天插件发起的会话在后续轮次与重启后仍保持 owned / startedBy 归属。
+func desktopSessionOrigin(ctx context.Context, conversationID string) *pluginevents.Origin {
+	repo := app_repo.AppSession()
+	if repo == nil || strings.TrimSpace(conversationID) == "" {
+		return nil
+	}
+	rows, err := repo.ListByConversation(ctx, conversationID)
+	if err != nil {
+		return nil
+	}
+	for _, r := range rows {
+		if r == nil || r.Kind != app_entity.SessionKindStarted || r.SubjectKind != app_entity.SubjectKindPlugin {
+			continue
+		}
+		if strings.TrimSpace(r.SubjectID) == "" {
+			continue
+		}
+		return &pluginevents.Origin{
+			PluginSyncID: r.SubjectID,
+			ExternalID:   r.Person,
+		}
+	}
+	return nil
+}
+
+type pluginSessionEventSink struct{}
+
+func (pluginSessionEventSink) ShouldPublishSessionEvents(ctx context.Context, sess *chat_entity.Session) bool {
+	svc := plugin_svc.Plugin()
+	if svc == nil {
+		return false
+	}
+	return svc.ShouldPublishSessionEvents(ctx, sess)
+}
+
+func (pluginSessionEventSink) Publish(ctx context.Context, sess *chat_entity.Session, ev pluginevents.Event) {
+	if svc := plugin_svc.Plugin(); svc != nil {
+		svc.PublishSessionEvent(ctx, sess, ev)
+	}
+}
+
 // initPlugins 装配桌面端插件应用服务、挂载 /mcp/plugin/ 网关处理、注册 TurnMCPProvider
 // 与账号退出密钥清理钩子。启动收敛延迟到 App.Startup 调 PluginBoot，不阻塞窗口启动。
 func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Issuer, bindings *extidentity.Bindings) {
@@ -124,20 +195,23 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 	}
 
 	svc := plugin_svc.New(plugin_svc.Deps{
-		Plugins:        plugin_repo.Plugin(),
-		Sources:        plugin_repo.PluginSource(),
-		Agents:         agent_repo.Agent(),
-		Sessions:       chat_repo.Session(),
-		Messages:       transcript_repo.Message(),
-		Keychain:       keychain.Default(),
-		Identity:       newPluginIdentityAdapter(issuer, endpointFn),
-		Bindings:       bindings,
-		DeviceFacts:    pluginDeviceFactsAdapter{},
-		RemoteDevices:  pluginRemoteDevicesAdapter{},
-		OnFactsChanged: notifyDeviceFactsFastChange,
-		AccountDevices: pluginAccountDevicesAdapter{},
-		DataDir:        dataDir,
-		OnNotified:     persistPluginNotified,
+		Plugins:          plugin_repo.Plugin(),
+		Sources:          plugin_repo.PluginSource(),
+		Agents:           agent_repo.Agent(),
+		Sessions:         chat_repo.Session(),
+		Messages:         transcript_repo.Message(),
+		Keychain:         keychain.Default(),
+		Identity:         newPluginIdentityAdapter(issuer, endpointFn),
+		Bindings:         bindings,
+		DeviceFacts:      pluginDeviceFactsAdapter{},
+		RemoteDevices:    pluginRemoteDevicesAdapter{},
+		OnFactsChanged:   notifyDeviceFactsFastChange,
+		AccountDevices:   pluginAccountDevicesAdapter{},
+		PendingStillOpen: desktopPendingStillOpen,
+		ConsoleURL:       desktopConsoleURL,
+		SessionOrigin:    desktopSessionOrigin,
+		DataDir:          dataDir,
+		OnNotified:       persistPluginNotified,
 		ExtraStoreKeysInUse: func(ctx context.Context) (map[string]struct{}, error) {
 			if a := app_svc.App(); a != nil {
 				return a.StoreKeysInUse(ctx)
@@ -161,6 +235,7 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 		svc.SetGatewayBaseURL(gw.URL())
 	}
 	chat_svc.RegisterTurnMCPProvider(svc.BuildTurnMCP)
+	chat_svc.RegisterPluginEventSink(pluginSessionEventSink{})
 
 	pluginLogoutHookMu.Lock()
 	if pluginLogoutUnreg != nil {

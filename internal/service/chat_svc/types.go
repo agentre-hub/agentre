@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -382,6 +383,9 @@ type ChatBlock struct {
 
 	// plugin_notice block 专用：已授权插件不可用的行内提示。
 	PluginNotice *ChatBlockPluginNotice `json:"pluginNotice,omitempty"`
+
+	// Origin 仅用户消息的首条文本块携带：标记本轮由哪个应用或插件回调发起。
+	Origin *agentruntime.TurnOrigin `json:"origin,omitempty"`
 
 	// Canonical 是 runtime translator 算出的统一工具识别投影 — wire 形态由
 	// chat_svc/view/CanonicalDTO 提供。前端按 kind 分发到 canonical-tool/<kind>/card.tsx。
@@ -1023,6 +1027,8 @@ type SendRequest struct {
 	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 	// Origin 标记本轮由哪个应用或插件回调发起；不进 Wails JSON，防止本地调用方伪造来源。
 	Origin *agentruntime.TurnOrigin `json:"-"`
+	// EventOrigin 携带插件同步标识与外部用户 ID，供事件发布器推导 owned / startedBy；不进 Wails JSON。
+	EventOrigin *pluginevents.Origin `json:"-"`
 	// 新建会话路径（SessionID=0）专用：把会话挂到指定项目。
 	// 已存在的会话不应再传 ProjectID —— Send 会忽略它，project 在 Create 时定型。
 	ProjectID int64 `json:"projectId,omitempty"`
@@ -1314,6 +1320,9 @@ type EnqueueRequest struct {
 	SessionID  int64                    `json:"sessionId"`
 	Text       string                   `json:"text"`
 	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	// Origin / EventOrigin 标记插话来自哪个应用或插件（不进 Wails JSON，由控制网关填入）。
+	Origin      *agentruntime.TurnOrigin `json:"-"`
+	EventOrigin *pluginevents.Origin     `json:"-"`
 	// peerSource is private to the authenticated peer adapter; local enqueue
 	// calls retain their current source-free behavior.
 	peerSource peerMessageSource

@@ -97,7 +97,7 @@ func (s *chatSvc) announceTurnRefused(
 	if s.anyTurnOpen(sess.ID) || sess.AgentStatus == "running" {
 		return
 	}
-	userMsg, buildErr := newUserMessage(sess, userBlocks, extras.peerSource, extras.cardAnswer)
+	userMsg, buildErr := newUserMessage(sess, userBlocks, extras.peerSource, extras.cardAnswer, extras.origin)
 	if buildErr != nil {
 		logger.Ctx(ctx).Warn("chat_svc.announceTurnRefused: encode the message failed",
 			zap.Int64("sessionId", sess.ID), zap.Error(buildErr))
@@ -105,11 +105,13 @@ func (s *chatSvc) announceTurnRefused(
 	}
 	logger.Ctx(ctx).Warn("chat_svc.announceTurnRefused: turn did not start, nothing was saved",
 		append([]zap.Field{zap.Int64("sessionId", sess.ID)}, chatRuntimeErrorLogFields(err)...)...)
+	refusalText := turnRefusalText(err)
 	s.emitter.Emit(ctx, TurnEndEvent, ChatTurnEnd{SessionID: sess.ID, ChatStreamEvent: ChatStreamEvent{
 		Kind:         StreamError,
-		Error:        turnRefusalText(err),
+		Error:        refusalText,
 		UserMessages: userMessagesForEvent(sess, userMsg),
 	}})
+	s.emitTurnFailedEvent(ctx, sess, nil, nil, refusalText, extras.eventOrigin)
 }
 
 // turnRequestRejected 判断起轮失败只是请求被拒绝：会话正忙、请求的内容或设置不被接受、会话不在了。

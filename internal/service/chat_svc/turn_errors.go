@@ -11,10 +11,12 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
@@ -227,6 +229,18 @@ func persistUnstreamedAssistant(ctx context.Context, msg *chat_entity.Message) e
 func (s *chatSvc) failTurn(
 	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string, err error,
 ) {
+	s.failTurnWithOrigin(ctx, sess, nil, userMsg, msg, stream, err, nil)
+}
+
+func (s *chatSvc) failTurnWithOrigin(
+	ctx context.Context,
+	sess *chat_entity.Session,
+	a *agent_entity.Agent,
+	userMsg, msg *chat_entity.Message,
+	stream string,
+	err error,
+	turnOrigin *pluginevents.Origin,
+) {
 	// 因退出应用被打断的一轮:不留信号名 / 退出码,也不改会话行、不发终态(见 interruptedByShutdown)。
 	if interruptedByShutdown(err) {
 		logger.Ctx(ctx).Info("chat_svc.failTurn: turn interrupted by app shutdown; session status left for next startup",
@@ -274,6 +288,7 @@ func (s *chatSvc) failTurn(
 		zap.Bool("needsAttention", sess.NeedsAttention),
 		zap.String("source", "failTurn"))
 	s.emitUnstreamedTurnEnd(finalCtx, sess, userMsg, msg, stream, ChatStreamEvent{Kind: StreamError, Error: err.Error()})
+	s.emitTurnFailedEvent(finalCtx, sess, a, msg, err.Error(), turnOrigin)
 	// 错误路径的唯一终态回灌点。failTurn 直线到此(无内部 early return),尾端单点
 	// publish 即覆盖全部退出路径;与 finalize 互斥(调用方 failTurn 后立即 return)。
 	s.publishTurnResult(sess.ID, TurnResult{
@@ -309,6 +324,17 @@ func (s *chatSvc) turnAbortedByUser(sessionID int64, err error) bool {
 func (s *chatSvc) abortTurnBeforeStream(
 	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string,
 ) {
+	s.abortTurnBeforeStreamWithOrigin(ctx, sess, nil, userMsg, msg, stream, nil)
+}
+
+func (s *chatSvc) abortTurnBeforeStreamWithOrigin(
+	ctx context.Context,
+	sess *chat_entity.Session,
+	a *agent_entity.Agent,
+	userMsg, msg *chat_entity.Message,
+	stream string,
+	turnOrigin *pluginevents.Origin,
+) {
 	finalCtx := context.WithoutCancel(ctx)
 	logger.Ctx(finalCtx).Info("chat_svc: turn aborted before stream started",
 		zap.Int64("sessionId", sess.ID),
@@ -327,6 +353,7 @@ func (s *chatSvc) abortTurnBeforeStream(
 	s.peerTurnSettled(finalCtx, sess.ID, stream)
 	s.publishPeerTurnEnded(sess.ID, msg, agentruntime.ErrAborted)
 	s.emitUnstreamedTurnEnd(finalCtx, sess, userMsg, msg, stream, ChatStreamEvent{Kind: StreamAborted})
+	s.emitTurnSettledEvent(finalCtx, sess, a, msg, nil, nil, true, nil, turnOrigin)
 	s.publishTurnResult(sess.ID, TurnResult{
 		SessionID:          sess.ID,
 		AssistantMessageID: msg.ID,

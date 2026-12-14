@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
@@ -407,8 +408,20 @@ func TestExtIdentity_PluginBindSendStopAndAnswer(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.NotNil(t, chat.lastSend)
 		assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, chat.lastSend.Origin)
+		assert.Equal(t, &pluginevents.Origin{PluginSyncID: "plug-tg", ExternalID: "tg:42"}, chat.lastSend.EventOrigin)
+		assert.Equal(t, "check", chat.lastEnsure.Title)
 		require.Len(t, host.recorded, 1)
 		assert.Equal(t, recordedOwner{conversationID: convA, subject: plugSub, person: "tg:42"}, host.recorded[0])
+	})
+
+	t.Run("plugin steer while running carries display TurnOrigin and event Origin", func(t *testing.T) {
+		convs.lastSteerOrigin = nil
+
+		rec := do(t, h, http.MethodPost, "/ctl/v1/send", plugTok, `{"conversationId":"`+convB+`","as":"tg:42","steer":true,"text":"also check disk"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotNil(t, convs.lastSteerOrigin)
+		assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, convs.lastSteerOrigin.Display)
+		assert.Equal(t, &pluginevents.Origin{PluginSyncID: "plug-tg", ExternalID: "tg:42"}, convs.lastSteerOrigin.Event)
 	})
 
 	t.Run("plugin stop allowed on owned session, denied on notified-only session", func(t *testing.T) {

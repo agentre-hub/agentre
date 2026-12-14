@@ -448,6 +448,8 @@ type Deps struct {
 	AccountDevices          AccountDevicesPort
 	Chat                    ChatPort
 	PendingStillOpen        func(conversationID, requestID string) bool
+	ConsoleURL              func(ctx context.Context) string
+	SessionOrigin           func(ctx context.Context, conversationID string) *pluginevents.Origin
 	AgentBackendType        func(ctx context.Context, a *agent_entity.Agent) string
 	ExtraStoreKeysInUse     func(ctx context.Context) (map[string]struct{}, error)
 	OnNotified              func(pluginSyncID, conversationID string)
@@ -478,6 +480,8 @@ type PluginSvc interface {
 	SetGatewayBaseURL(baseURL string)
 	MCPHandler() http.Handler
 	BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec
+	ShouldPublishSessionEvents(ctx context.Context, sess *chat_entity.Session) bool
+	PublishSessionEvent(ctx context.Context, sess *chat_entity.Session, ev pluginevents.Event)
 	OnSyncApplied(ctx context.Context, kinds []string)
 	OnAccountLogin(ctx context.Context, accountID string)
 	OnAccountLogout(ctx context.Context)

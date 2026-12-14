@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -87,6 +88,38 @@ func (h *ctlHandler) extOrigin(ctx context.Context, cred credential, as string) 
 		origin.Person = person
 	}
 	return origin
+}
+
+// extEventOrigin 构造插件回调本轮的事件归属 {PluginSyncID, ExternalID}（仅插件回调携带）。
+func (h *ctlHandler) extEventOrigin(cred credential, as string) *pluginevents.Origin {
+	if !cred.ext || cred.subject.Kind != extidentity.KindPlugin {
+		return nil
+	}
+	extID := strings.TrimSpace(as)
+	if cred.subject.ID == "" || extID == "" {
+		return nil
+	}
+	return &pluginevents.Origin{PluginSyncID: cred.subject.ID, ExternalID: extID}
+}
+
+// extSessionTitle 为应用或插件发起的新会话生成可读标题：优先取首条消息的首行（截断到 60 字符），
+// 为空时回落为 agent 名。
+func extSessionTitle(text, agentName string) string {
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		runes := []rune(trimmed)
+		if len(runes) > 60 {
+			return string(runes[:60])
+		}
+		return trimmed
+	}
+	if name := strings.TrimSpace(agentName); name != "" {
+		return name
+	}
+	return ""
 }
 
 // extAnsweredBy 构造插件审批回答者署名 "<插件> · <人>"。

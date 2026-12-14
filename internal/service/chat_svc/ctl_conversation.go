@@ -27,6 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -206,7 +207,8 @@ type CtlConversationGateway interface {
 	// ApplyCtlOverrides 把覆盖写到会话上(自下一轮生效),与桌面端会话设置同一条路径。
 	ApplyCtlOverrides(ctx context.Context, sessionID int64, o CtlOverrides) error
 	// SteerCtlConversation 把一条插话排进正在跑的这一轮(与桌面端插话同一个队列),交回排队 id。
-	SteerCtlConversation(ctx context.Context, sessionID int64, text string) (string, error)
+	// 可选的 origin 携带外部发起方（应用/插件）的展示来源与插件事件归属。
+	SteerCtlConversation(ctx context.Context, sessionID int64, text string, origin ...CtlSteerOrigin) (string, error)
 	// DiscardCtlSteers 撤回所有尚未送达的插话,交回撤回的条数。
 	DiscardCtlSteers(ctx context.Context, sessionID int64) (int, error)
 	// PendingCtlWaiters 是这条会话此刻卡着的待处理项(工具审批与提问)。
@@ -582,8 +584,19 @@ func (s *chatSvc) resolveCtlModel(ctx context.Context, be *engine_profile_entity
 	return ctlModelTarget{}, &CtlOverrideError{Flag: "model", Value: ref, Options: options, Reason: reason}
 }
 
-func (s *chatSvc) SteerCtlConversation(ctx context.Context, sessionID int64, text string) (string, error) {
-	resp, err := s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: text})
+// CtlSteerOrigin 携带控制网关插话时的外部来源（界面展示用的 TurnOrigin 与事件归属用的 pluginevents.Origin）。
+type CtlSteerOrigin struct {
+	Display *agentruntime.TurnOrigin
+	Event   *pluginevents.Origin
+}
+
+func (s *chatSvc) SteerCtlConversation(ctx context.Context, sessionID int64, text string, origin ...CtlSteerOrigin) (string, error) {
+	req := &EnqueueRequest{SessionID: sessionID, Text: text}
+	if len(origin) > 0 {
+		req.Origin = origin[0].Display
+		req.EventOrigin = origin[0].Event
+	}
+	resp, err := s.enqueue(ctx, req)
 	if err != nil {
 		return "", err
 	}

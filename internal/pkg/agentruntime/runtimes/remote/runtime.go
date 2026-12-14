@@ -695,6 +695,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		return wire.RunParams{}, fmt.Errorf("encode user blocks: %w", err)
 	}
 	desktopCtlToken, desktopSessionID := desktopCtlCredentials(req)
+	uiEnabled := req.UIEnabled
 	return wire.RunParams{
 		Backend:           backendJSON,
 		EngineProfileID:   req.EngineProfileID,
@@ -727,6 +728,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		ReasoningEffort:  remoteReasoningEffort(req),
 		DesktopCtlToken:  desktopCtlToken,
 		DesktopSessionID: desktopSessionID,
+		UIEnabled:        &uiEnabled,
 	}, nil
 }
 

@@ -92,9 +92,14 @@ type Service struct {
 	accountDevicesTimeout   time.Duration
 	fetchRetryBase          time.Duration
 	pendingStillOpen        func(conversationID, requestID string) bool
+	consoleURL              func(ctx context.Context) string
+	sessionOrigin           func(ctx context.Context, conversationID string) *pluginevents.Origin
 	agentBackendType        func(ctx context.Context, a *agent_entity.Agent) string
 	extraStoreKeysInUse     func(ctx context.Context) (map[string]struct{}, error)
 	onNotified              func(pluginSyncID, conversationID string)
+
+	noticedMu       sync.Mutex
+	noticedSessions map[int64]map[string]struct{}
 
 	rowMu     sync.Mutex
 	applyMu   sync.Mutex
@@ -306,9 +311,12 @@ func New(deps Deps) *Service {
 		accountDevicesTimeout:   acctDevTimeout,
 		fetchRetryBase:          fetchRetryBase,
 		pendingStillOpen:        deps.PendingStillOpen,
+		consoleURL:              deps.ConsoleURL,
+		sessionOrigin:           deps.SessionOrigin,
 		agentBackendType:        deps.AgentBackendType,
 		extraStoreKeysInUse:     deps.ExtraStoreKeysInUse,
 		onNotified:              deps.OnNotified,
+		noticedSessions:         make(map[int64]map[string]struct{}),
 		bgCtx:                   bgCtx,
 		bgCancel:                bgCancel,
 		initialApplyDone:        make(chan struct{}),

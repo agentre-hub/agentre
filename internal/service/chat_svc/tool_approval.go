@@ -102,6 +102,9 @@ func (s *chatSvc) beginToolApproval(ctx context.Context, sessionID int64, blk *b
 	s.emitter.Emit(ctx, t.stream, toolApprovalEventPayload(snapshot))
 	if sess, err := chat_repo.Session().Find(ctx, sessionID); err == nil && sess != nil {
 		s.markSessionWaiting(ctx, sess, t.stream)
+		s.emitToolApprovalWaitingEvent(ctx, sess, t.a, t.eventOrigin(), blk)
+	} else if t.sess != nil {
+		s.emitToolApprovalWaitingEvent(ctx, t.sess, t.a, t.eventOrigin(), blk)
 	}
 	return w.ch, ended, nil
 }
@@ -265,8 +268,12 @@ func (s *chatSvc) FinishToolApproval(ctx context.Context, sessionID int64, reque
 	if !ok {
 		return fmt.Errorf("chat_svc.FinishToolApproval: request %s not found (turn finalized?)", requestID)
 	}
+	if t.sess != nil {
+		s.markPendingClosed(t.sess.ConversationID, requestID)
+	}
 	s.emitter.Emit(ctx, t.stream, toolApprovalEventPayload(snapshot))
 	if sess, err := chat_repo.Session().Find(ctx, sessionID); err == nil && sess != nil {
+		s.markPendingClosed(sess.ConversationID, requestID)
 		s.markSessionRunning(ctx, sess, t.stream)
 	}
 	return nil
@@ -443,6 +450,9 @@ func (t *turnRun) closeApprovals(ctx context.Context) {
 	for _, a := range t.approvals {
 		if a.blk.Status != "pending" {
 			continue
+		}
+		if t.sess != nil {
+			t.svc.markPendingClosed(t.sess.ConversationID, a.blk.RequestID)
 		}
 		a.acc.MutateBlock(a.blk, func() { a.blk.Status = "expired" })
 		if a.msg != t.assistantMsg {

@@ -82,9 +82,73 @@ func (s *Service) BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessi
 	})
 
 	if len(notices) > 0 && sessionID > 0 {
-		s.emitTurnPluginNotices(ctx, sessionID, notices)
+		if fresh := s.filterUnnoticedForSession(ctx, sessionID, notices); len(fresh) > 0 {
+			s.emitTurnPluginNotices(ctx, sessionID, fresh)
+		}
 	}
 	return specs
+}
+
+// filterUnnoticedForSession 确保每个会话里每个插件的不可用提示最多落一次（跨多轮与重启）：
+// 重启后内存状态已空，必须回扫该会话已持久化的 plugin_notice 块以防重复提示。
+func (s *Service) filterUnnoticedForSession(ctx context.Context, sessionID int64, notices []plugingate.Notice) []plugingate.Notice {
+	if sessionID <= 0 || len(notices) == 0 {
+		return notices
+	}
+
+	persisted := make(map[string]struct{})
+	if s.messagesRepo != nil {
+		if msgs, err := s.messagesRepo.List(ctx, sessionID); err == nil {
+			for _, m := range msgs {
+				if m == nil || !strings.Contains(m.BlocksJSON, `"plugin_notice"`) {
+					continue
+				}
+				bs, berr := m.GetBlocks()
+				if berr != nil {
+					continue
+				}
+				for _, blk := range bs {
+					switch nb := blk.(type) {
+					case blocks.PluginNoticeBlock:
+						if nb.PluginSyncID != "" {
+							persisted[nb.PluginSyncID] = struct{}{}
+						}
+					case *blocks.PluginNoticeBlock:
+						if nb != nil && nb.PluginSyncID != "" {
+							persisted[nb.PluginSyncID] = struct{}{}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	s.noticedMu.Lock()
+	defer s.noticedMu.Unlock()
+	if s.noticedSessions == nil {
+		s.noticedSessions = make(map[int64]map[string]struct{})
+	}
+	seen := s.noticedSessions[sessionID]
+	if seen == nil {
+		seen = make(map[string]struct{})
+		s.noticedSessions[sessionID] = seen
+	}
+	for id := range persisted {
+		seen[id] = struct{}{}
+	}
+
+	out := make([]plugingate.Notice, 0, len(notices))
+	for _, n := range notices {
+		if n.PluginSyncID == "" {
+			continue
+		}
+		if _, dup := seen[n.PluginSyncID]; dup {
+			continue
+		}
+		seen[n.PluginSyncID] = struct{}{}
+		out = append(out, n)
+	}
+	return out
 }
 
 // ShouldInjectPluginsForSession 判断桌面端是否应为该会话注入插件 MCP 服务：
