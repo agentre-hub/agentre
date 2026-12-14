@@ -438,6 +438,7 @@ export type {
   ChatComposerDraft,
   ChatComposerDropZone,
   ChatComposerHandle,
+  ChatComposerInsertOptions,
   ChatComposerProps,
   ChatComposerSubmit,
   ChatImageAttachment,
@@ -627,20 +628,52 @@ export type { AgentStatus } from "./transcript/agent-status";
 // 消息外壳:头像列 + 内容列的布局骨架。头像节点由调用方给(见 message-row.tsx)。
 export { MESSAGE_AVATAR_CLASS } from "./transcript/message-row";
 export type {
+  AnswerToolApprovalInput,
   AnswerToolPermissionInput,
   AnswerUserQuestionInput,
+  CallPluginPageInput,
+  CallPluginPageResult,
+  FillComposerInput,
   ReadFileResult,
   ResolvedWorkspacePath,
+  SendCardAnswerInput,
+  ToolApprovalDecision,
   TranscriptPorts,
 } from "./transcript/ports";
 export type {
   RetryNotice,
+  ToolApprovalDecisionDTO,
   TranscriptBlock,
   TranscriptBlockExecApproval,
+  TranscriptBlockPluginNotice,
+  TranscriptBlockPluginPage,
   TranscriptBlockToolApproval,
   TranscriptLocalCommand,
   TranscriptMessage,
+  TranscriptTurnOrigin,
 } from "./transcript/dto";
+export { PluginIcon } from "./transcript/plugin-icon";
+export type { PluginIconProps } from "./transcript/plugin-icon";
+export {
+  MAX_PLUGIN_PAGE_HTML_BYTES,
+  normalizePluginPageToolResult,
+  PluginPageCard,
+} from "./transcript/plugin-page/card";
+export type { PluginPageCardProps } from "./transcript/plugin-page/card";
+export { PluginNoticeRow } from "./transcript/plugin-notice/row";
+export type { PluginNoticeRowProps } from "./transcript/plugin-notice/row";
+export {
+  formatTurnOrigin,
+  messageTurnOrigin,
+  sessionTurnOrigin,
+  TurnOriginLabel,
+} from "./transcript/turn-origin";
+export type { TurnOriginLabelProps } from "./transcript/turn-origin";
+export {
+  extractPluginResultText,
+  summarizeTranscriptBlock,
+  summarizeTranscriptBlocks,
+} from "./transcript/block-summary";
 // wire 事件帧的归约 —— 上面那份 DTO 的**另一条入口**。桌面端自己的会话由 Go 侧
 // 把块算好直接喂 DTO 进来;只拿得到 wire 事件流的那两个面(agentre-server 的 relay、
 // 桌面端 Peer Tab 的 peer_svc 事件)在浏览器里补上同一次投影。帧来源留在各宿主。

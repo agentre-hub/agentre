@@ -13,7 +13,9 @@ import type {
   TranscriptBlock,
   TranscriptLocalCommand,
   TranscriptMessage,
+  TranscriptTurnOrigin,
 } from "./dto";
+import { messageTurnOrigin } from "./turn-origin";
 
 // isSubagentCanonical 替代旧 isSubagentTool(name) — name-based 检测改为读
 // canonical.kind。translator 在 emit 时已经把 Task/Agent/collabAgent 工具识别成
@@ -92,6 +94,13 @@ export type RenderItem =
     }
   | { block: TranscriptBlock; type: "tool_approval" }
   | { block: TranscriptBlock; type: "exec_approval" }
+  | {
+      block: TranscriptBlock;
+      /** 配对到的工具入参，交给 PluginPageCard 推送 ui/notifications/tool-input。 */
+      toolInput?: Record<string, unknown>;
+      type: "plugin_page";
+    }
+  | { block: TranscriptBlock; type: "plugin_notice" }
   | { block: TranscriptBlock; type: "unknown" }
   | { block: TranscriptBlock; type: "notice" }
   | { block: TranscriptBlock; type: "compact_boundary" };
@@ -225,6 +234,7 @@ export function buildRenderItems({
   // 本条消息所有图片项共用这一个数组：consumeBlock 走完，它就是完整的一组。
   const imageGroup: TranscriptBlock[] = [];
   const pendingToolIndexes = new Map<string, number>();
+  const toolInputByUseId = new Map<string, Record<string, unknown>>();
   const pendingAnonymousToolIndexes: number[] = [];
   // SKIPPED_TOOL_INDEX 给 AskUserQuestion 的 tool_use 占位用:tool_use 本身不入 items,
   // 但要让后续的 tool_result 在 pendingToolIndexes 里查到这个哨兵,从而一同 skip。
@@ -280,6 +290,9 @@ export function buildRenderItems({
       case "tool_use": {
         // 工具项用调用自己的记录:先前移位置,下面的 located 就落在它上面。
         if (b.cwd) location = b.cwd;
+        if (b.toolUseId && b.toolInput) {
+          toolInputByUseId.set(b.toolUseId, b.toolInput);
+        }
         // AskUserQuestion 类工具的 tool_use 不渲染独立卡 —— ask_user_question block
         // 已经把交互界面接管掉。占位 SKIPPED_TOOL_INDEX 让后续 tool_result 也 skip。
         if (isAskUserQuestionToolName(b.toolName)) {
@@ -395,6 +408,21 @@ export function buildRenderItems({
         // tool_result: approval terminal and command execution terminal are
         // separate protocol lifecycles.
         items.push({ block: b, type: "exec_approval" });
+        break;
+      case "plugin_page": {
+        const callId = b.pluginPage?.callId;
+        const pairedInput =
+          b.pluginPage?.toolInput ??
+          (callId ? toolInputByUseId.get(callId) : undefined);
+        items.push({
+          block: b,
+          ...(pairedInput ? { toolInput: pairedInput } : {}),
+          type: "plugin_page",
+        });
+        break;
+      }
+      case "plugin_notice":
+        items.push({ block: b, type: "plugin_notice" });
         break;
       case "compact_boundary":
         // CLI 通报上下文已压缩 (manual /compact 或 auto)。在 transcript 中嵌一条
@@ -679,6 +707,8 @@ export type TranscriptRow = {
    * 今天完全一致)。是设备属性,不是会话事件,渲染层把它放在角色标签之后。
    */
   sourceDevice?: string;
+  /** 外部发起来源（应用或已绑定插件回调）；仅用户消息有值。 */
+  origin?: TranscriptTurnOrigin;
   item: TranscriptRowItem;
   /** 首行渲染头像 + 名字 + 时间戳(以及 autonomous banner)。 */
   isFirstOfMessage: boolean;
@@ -782,6 +812,8 @@ export type BuildTranscriptRowsArgs = {
    * 条目;本机发出的消息不在表里,输出与不传逐项一致(单客户端界面零变化)。
    */
   sourceByMessageId?: ReadonlyMap<number, string>;
+  /** 可选：宿主按消息 ID 传入的外部发起来源；缺省时回落读用户消息文本块上的 `origin`。 */
+  originByMessageId?: ReadonlyMap<number, TranscriptTurnOrigin>;
   /**
    * displayMessages 第一条之前 AI 所在的目录(宿主用 lastRecordedToolCwd 从加载窗口之前
    * 的派生视图块算出)。缺省 = 没有记录:第一轮从「没有位置」起算。
@@ -797,6 +829,15 @@ export type LiveRowContent = {
   liveBlocks?: TranscriptBlock[];
 };
 
+function sameOrigin(
+  a: TranscriptTurnOrigin | undefined,
+  b: TranscriptTurnOrigin | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.kind === b.kind && a.name === b.name && a.person === b.person;
+}
+
 function buildMessageRows(
   m: TranscriptMessage,
   autonomous: boolean,
@@ -808,6 +849,7 @@ function buildMessageRows(
     liveBlocks?: TranscriptBlock[];
   },
   turnStartCwd?: string,
+  origin?: TranscriptTurnOrigin,
 ): TranscriptRow[] {
   const items = buildRenderItems({
     messageId: m.id,
@@ -819,6 +861,7 @@ function buildMessageRows(
     turnStartCwd,
   });
   const located = turnStartCwd ? { turnStartCwd } : {};
+  const originField = origin ? { origin } : {};
   if (items.length === 0) {
     return [
       {
@@ -830,6 +873,7 @@ function buildMessageRows(
         message: m,
         messageId: m.id,
         sourceDevice,
+        ...originField,
         ...located,
       },
     ];
@@ -846,6 +890,7 @@ function buildMessageRows(
     message: m,
     messageId: m.id,
     sourceDevice,
+    ...originField,
     ...located,
   }));
 }
@@ -938,6 +983,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
     liveByMessageId,
     cache,
     sourceByMessageId,
+    originByMessageId,
   } = args;
   // 阶段一:按 displayMessages 顺序产出各消息的行组(缓存/live 逻辑与历史一致),
   // 同时记下每组的 createtime,供阶段二归并 —— 消息组顺序原样保留,无重排可能。
@@ -955,6 +1001,10 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
     // R17:来源标识只属于「非本机发出的用户消息」—— 其它角色恒 undefined。
     const sourceDevice =
       m.role === "user" ? sourceByMessageId?.get(m.id) : undefined;
+    const origin =
+      m.role === "user"
+        ? (originByMessageId?.get(m.id) ?? messageTurnOrigin(m))
+        : undefined;
     // 位置只影响 assistant 行;用户行不带它,位置变化也就不会让用户行的缓存失效。
     const turnStartCwd = m.role === "assistant" ? location : undefined;
     turnStartCwdByMessageId.set(m.id, location);
@@ -968,6 +1018,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         sourceDevice,
         live,
         turnStartCwd,
+        origin,
       );
     } else {
       const cached = cache?.get(m);
@@ -979,6 +1030,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         cached &&
         cached[0]?.autonomous === autonomous &&
         cached[0]?.sourceDevice === sourceDevice &&
+        sameOrigin(cached[0]?.origin, origin) &&
         cached[0]?.turnStartCwd === turnStartCwd
       ) {
         messageRows = cached;
@@ -989,6 +1041,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
           sourceDevice,
           undefined,
           turnStartCwd,
+          origin,
         );
         cache?.set(m, messageRows);
       }
@@ -1135,9 +1188,20 @@ export function applyLiveTranscriptRows(
     const autonomous = args.autonomousIds.has(m.id);
     const sourceDevice =
       m.role === "user" ? args.sourceByMessageId?.get(m.id) : undefined;
+    const origin =
+      m.role === "user"
+        ? (args.originByMessageId?.get(m.id) ?? messageTurnOrigin(m))
+        : undefined;
     const turnStartCwd = m.role === "assistant" ? location : undefined;
     liveRows.push(
-      ...buildMessageRows(m, autonomous, sourceDevice, content, turnStartCwd),
+      ...buildMessageRows(
+        m,
+        autonomous,
+        sourceDevice,
+        content,
+        turnStartCwd,
+        origin,
+      ),
     );
     location = locationAfter(m, location, content.liveBlocks);
   }
@@ -1215,6 +1279,10 @@ export function estimateRowSize(row: TranscriptRow): number {
       return scaleRowSize(48); // 54
     case "notice":
       return scaleRowSize(48); // 54
+    case "plugin_notice":
+      return scaleRowSize(40); // 45
+    case "plugin_page":
+      return scaleRowSize(240); // 269
     case "local_command":
       return scaleRowSize(120); // 135
     default:
@@ -1314,6 +1382,12 @@ export function stableBlockIdentity(
   }
   if (block.execApproval?.id) {
     return `exec-approval:${block.execApproval.id}`;
+  }
+  if (block.pluginPage?.callId) {
+    return `plugin-page:${block.pluginPage.callId}`;
+  }
+  if (block.pluginNotice?.pluginSyncId) {
+    return `plugin-notice:${block.pluginNotice.pluginSyncId}`;
   }
   const canonical = (block as { canonical?: unknown }).canonical;
   if (!canonical || typeof canonical !== "object") return undefined;

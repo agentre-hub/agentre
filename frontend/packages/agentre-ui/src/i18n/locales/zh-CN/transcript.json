@@ -243,5 +243,28 @@
     "undoFailed": "没撤销成功，可以再试一次。",
     "undoFailedWithReason": "没撤销成功：{{reason}}",
     "gone": "这条记忆已不存在"
+  },
+  "pluginPage": {
+    "oversized": "页面超过 1 MB 上限，仅显示文字结果",
+    "emptyResult": "无文字结果"
+  },
+  "pluginNotice": {
+    "line": "{{plugin}} 没接上：{{reason}}",
+    "showRaw": "查看原文",
+    "hideRaw": "收起原文",
+    "state": {
+      "needsConfig": "缺少必填配置",
+      "needsLogin": "尚未登录或登录已失效",
+      "missingRuntime": "缺少运行环境",
+      "failed": "连接失败",
+      "stopped": "已停用",
+      "offline": "所在设备离线",
+      "unknown": "暂时不可用"
+    },
+    "action": {
+      "configure": "去配置",
+      "login": "去登录",
+      "settings": "去处理"
+    }
   }
 }

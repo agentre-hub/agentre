@@ -199,7 +199,7 @@ const INNER_BRIDGE_SCRIPT = safeInlineScript(`(() => {
     enumerable: true,
   });
 
-  // 阻止表单向外提交，保留 submit 事件供脚本消费
+  // Prevent outbound form navigation while keeping submit events for scripts.
   document.addEventListener("submit", (event) => {
     event.preventDefault();
   });

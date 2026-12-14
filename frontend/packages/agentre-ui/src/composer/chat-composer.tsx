@@ -45,6 +45,11 @@ export type ChatComposerSubmit = {
   text: string;
 };
 
+export type ChatComposerInsertOptions = {
+  /** 填入来源（插件名），非空时在输入框顶部显示「<插件> 的页面填的」可关闭提示。 */
+  source?: string;
+};
+
 /**
  * 命令式句柄。发送失败时宿主用 `restoreDraft` 把刚提交的正文与图片原样放回；
  * `clearDraft` 丢弃草稿。富文本内容住在编辑器里而不是 React state，宿主在外面
@@ -67,6 +72,11 @@ export type ChatComposerHandle = {
    * 得知）、没有可撤的追加、或追加还在编辑期暂存里时都不动作，返回 false。
    */
   removeLastAppend: () => boolean;
+  /**
+   * 把插件页面等来源的文本填入输入框（永不自动发送）：已有内容时另起一行（单换行）追加；
+   * 带 `source` 时显示可关闭的「<插件> 的页面填的」提示，清空或发送后自动消失。
+   */
+  insertText: (text: string, options?: ChatComposerInsertOptions) => void;
 };
 
 /** 宿主注入的原生拖入通道。浏览器里拿不到落盘绝对路径，所以这是可选的。 */
@@ -310,6 +320,7 @@ export const ChatComposer = React.forwardRef<
   const viewerReturnFocusRef = React.useRef<HTMLElement | null>(null);
   const [imageError, setImageError] = React.useState("");
   const [commandMode, setCommandMode] = React.useState(false);
+  const [insertSource, setInsertSource] = React.useState<string | null>(null);
   // 停止只在宿主真的接了 onStop 时出现 —— agentre-server 不接，行为与从前一样。
   const stopAvailable = running && !!onStop && !editing;
   const touch = inputMode === "touch";
@@ -323,6 +334,9 @@ export const ChatComposer = React.forwardRef<
     if (editing) editingRef.current = true;
   }, [editing]);
   const deferredAppendsRef = React.useRef<string[]>([]);
+  const deferredInsertsRef = React.useRef<
+    { text: string; options?: ChatComposerInsertOptions }[]
+  >([]);
 
   const reportDraft = React.useCallback(() => {
     const report = onDraftChangeRef.current;
@@ -343,6 +357,7 @@ export const ChatComposer = React.forwardRef<
   const handleTextChange = React.useCallback(
     (text: string) => {
       draftTextRef.current = text;
+      if (text.length === 0) setInsertSource(null);
       reportDraft();
     },
     [reportDraft],
@@ -356,16 +371,20 @@ export const ChatComposer = React.forwardRef<
     ref,
     () => ({
       clearDraft: () => {
+        draftTextRef.current = "";
         draftImagesRef.current = [];
         inputRef.current?.clear();
         setImages([]);
         setImageError("");
+        setInsertSource(null);
       },
       restoreDraft: (text: string, restoreImages: ChatImageAttachment[]) => {
+        draftTextRef.current = text;
         draftImagesRef.current = restoreImages;
         inputRef.current?.loadDraft(text);
         setImages(restoreImages);
         setImageError("");
+        if (!text) setInsertSource(null);
       },
       appendDraft: (text: string) => {
         if (editingRef.current) {
@@ -377,6 +396,19 @@ export const ChatComposer = React.forwardRef<
       // 追加的记录与比对归编辑器那一层（它握着文档）；编辑期暂存里的追加还没落进
       // 编辑器，这里自然撤不到。
       removeLastAppend: () => inputRef.current?.removeLastAppend() ?? false,
+      insertText: (text: string, options?: ChatComposerInsertOptions) => {
+        if (!text) return;
+        if (editingRef.current) {
+          deferredInsertsRef.current.push({ text, options });
+          return;
+        }
+        const current = draftTextRef.current;
+        const next = current.length > 0 ? `${current}\n${text}` : text;
+        draftTextRef.current = next;
+        inputRef.current?.loadDraft(next);
+        const src = options?.source?.trim();
+        if (src) setInsertSource(src);
+      },
     }),
     [inputRef],
   );
@@ -392,9 +424,21 @@ export const ChatComposer = React.forwardRef<
       setImageError("");
     } else if (wasEditingRef.current) {
       inputRef.current?.clear();
+      draftTextRef.current = "";
       const deferred = deferredAppendsRef.current;
       deferredAppendsRef.current = [];
       for (const text of deferred) inputRef.current?.appendDraft(text);
+      const deferredInserts = deferredInsertsRef.current;
+      deferredInsertsRef.current = [];
+      for (const entry of deferredInserts) {
+        const current = draftTextRef.current;
+        const next =
+          current.length > 0 ? `${current}\n${entry.text}` : entry.text;
+        draftTextRef.current = next;
+        inputRef.current?.loadDraft(next);
+        const src = entry.options?.source?.trim();
+        if (src) setInsertSource(src);
+      }
       editingRef.current = false;
       reportDraft();
     }
@@ -509,9 +553,11 @@ export const ChatComposer = React.forwardRef<
       const body = text.trim();
       if (!body && images.length === 0) return;
       onSubmit(images.length ? { images, text: body } : { text: body });
+      draftTextRef.current = "";
       draftImagesRef.current = [];
       setImages([]);
       setImageError("");
+      setInsertSource(null);
     },
     [disabled, images, onSubmit],
   );
@@ -618,8 +664,8 @@ export const ChatComposer = React.forwardRef<
   const hasDraft = !empty || images.length > 0;
   // 触屏档的外壳：草稿为空是一行胶囊（＋ · 输入框 · 提交位），有内容长成卡片。两种
   // 形态只换类名、不换树 —— 编辑器挂在同一个位置上，切换时不重挂载、焦点不丢。
-  // 附件报错要占一行，摆不进胶囊，按卡片画。
-  const pill = touch && !hasDraft && !editing && !imageError;
+  // 附件报错或来源提示要占一行，摆不进胶囊，按卡片画。
+  const pill = touch && !hasDraft && !editing && !imageError && !insertSource;
   const showImageEntry = supportsImageInput && !editing;
   const showHostControls = !editing && !commandMode && !pill;
   // 发送 / 换行人人都会，平时不摆常驻教学文案；编辑态的保存 / 取消不显然，留着。
@@ -754,6 +800,27 @@ export const ChatComposer = React.forwardRef<
             <EyeOff className="size-3" aria-hidden="true" />
             {t("localCommand.notSharedWithAI")}
           </span>
+        </div>
+      ) : null}
+      {!editing && !commandMode && insertSource ? (
+        <div
+          role="status"
+          data-testid="composer-insert-source"
+          className="flex items-center gap-1.5 px-3.5 pt-2 text-2xs text-muted-foreground"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {t("chatComposer.insertedFrom", { source: insertSource })}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="size-4 shrink-0"
+            aria-label={t("chatComposer.dismissInsertedFrom")}
+            onClick={() => setInsertSource(null)}
+          >
+            <X className="size-3" aria-hidden="true" />
+          </Button>
         </div>
       ) : null}
       <div

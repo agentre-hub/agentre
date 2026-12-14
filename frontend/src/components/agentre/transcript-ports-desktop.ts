@@ -331,7 +331,15 @@ export function useDesktopTranscriptPorts(): TranscriptPorts {
           useChatTabsStore.getState().openSession(sessionId);
           navigate("/chat");
         },
-      }) satisfies Required<TranscriptPorts>,
+      }) satisfies Omit<
+        Required<TranscriptPorts>,
+        | "sendCardAnswer"
+        | "fillComposer"
+        | "loadCardDraft"
+        | "saveCardDraft"
+        | "callPluginPage"
+        | "openPluginSettings"
+      >,
     [navigate],
   );
 }

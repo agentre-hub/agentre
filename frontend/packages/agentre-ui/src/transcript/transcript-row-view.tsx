@@ -57,7 +57,9 @@ import type {
   RetryNotice,
   TranscriptBlock,
   TranscriptLocalCommand,
+  TranscriptTurnOrigin,
 } from "./dto";
+import { summarizeTranscriptBlock } from "./block-summary";
 import { LocalCommandCard } from "./local-command/card";
 import { MarkdownText, StreamingMarkdown } from "./markdown-text";
 import {
@@ -75,11 +77,14 @@ import {
   type MetaFit,
 } from "./meta-fit";
 import { OpenClawExecApprovalCard } from "./openclaw-exec-approval/card";
+import { PluginNoticeRow } from "./plugin-notice/row";
+import { PluginPageCard } from "./plugin-page/card";
 import { useOptionalPort } from "./ports-context";
 import { ItemCwdProvider } from "./session-location";
 import { ThinkingBlock } from "./thinking-block";
 import { ToolApprovalCard } from "./tool-approval/card";
 import type { TranscriptRow, TranscriptRowItem } from "./transcript-rows";
+import { TurnOriginLabel } from "./turn-origin";
 import {
   classifyTurnFailure,
   loginCommandFor,
@@ -149,6 +154,8 @@ export type TranscriptRenderContextValue = {
    * 改用 `ShortcutHintsProvider`。不传与桌面一致。
    */
   hideShortcutHints?: boolean;
+  /** 会话处于只读或已归档态：插件页面仍可查看，但不允许工具调用或填入输入框。 */
+  readOnly?: boolean;
 };
 
 export const TranscriptRenderContext =
@@ -175,6 +182,8 @@ type ChatMessageProps = React.ComponentProps<"article"> & {
   floatingMeta?: boolean;
   /** R17:非本机发出的用户消息的来源设备显示名;undefined = 不渲染来源标识。 */
   source?: string;
+  /** 外部发起来源（应用或已绑定插件回调，仅用户消息）。 */
+  origin?: TranscriptTurnOrigin;
   time: string;
   /** 透传给 MessageRow 的对齐。 */
   align?: "start" | "end";
@@ -192,6 +201,7 @@ function ChatMessage({
   className,
   floatingMeta,
   meta,
+  origin,
   source,
   time,
   variant = "assistant",
@@ -220,6 +230,7 @@ function ChatMessage({
       headerExtra={
         <>
           <span className="text-meta text-muted-foreground">{time}</span>
+          {origin ? <TurnOriginLabel origin={origin} /> : null}
           {/* R17:来源标识跟随在角色标签之后,极简 inline pill,不占独立行、不用状态色
               (它是设备属性,不是状态)。只有非本机发出的用户消息才有 source。 */}
           {source ? (
@@ -1198,16 +1209,29 @@ function extractAssistantOutputText(
   );
   let lastSectionStart = -1;
   for (let index = allBlocks.length - 1; index >= 0; index -= 1) {
-    if (allBlocks[index].type !== "text") {
+    const type = allBlocks[index].type;
+    if (type !== "text" && type !== "plugin_page") {
       lastSectionStart = index;
       break;
     }
   }
-  const text = allBlocks
-    .slice(lastSectionStart + 1)
-    .map((block) => block.text ?? "")
-    .join("");
-  return text + liveTail;
+  let out = "";
+  let lastWasText = false;
+  for (const block of allBlocks.slice(lastSectionStart + 1)) {
+    if (block.type === "text") {
+      const text = block.text ?? "";
+      if (!text) continue;
+      if (out && !lastWasText) out += "\n\n";
+      out += text;
+      lastWasText = true;
+      continue;
+    }
+    const summary = summarizeTranscriptBlock(block);
+    if (!summary) continue;
+    out = out ? `${out}\n\n${summary}` : summary;
+    lastWasText = false;
+  }
+  return out + liveTail;
 }
 
 // MessageBody 渲染定稿(非流式)文本消息:先 prepareMentionText 把 @mention XML
@@ -1414,6 +1438,19 @@ function RenderItemContent({
           approval={item.block.execApproval}
           sessionId={ctx?.sessionId ?? 0}
         />
+      ) : null;
+    case "plugin_page":
+      return item.block.pluginPage ? (
+        <PluginPageCard
+          page={item.block.pluginPage}
+          toolInput={item.toolInput}
+          sessionId={ctx?.sessionId ?? 0}
+          readOnly={ctx?.readOnly}
+        />
+      ) : null;
+    case "plugin_notice":
+      return item.block.pluginNotice ? (
+        <PluginNoticeRow notice={item.block.pluginNotice} />
       ) : null;
     case "compact_boundary": {
       const trig = item.block.compact?.trigger;
@@ -1728,6 +1765,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           align={alignEnd ? "end" : undefined}
           className="group/msg"
           time={formatHHmm(m.createtime)}
+          origin={isAssistant ? undefined : row.origin}
           source={isAssistant ? undefined : row.sourceDevice}
           meta={meta}
           floatingMeta={floatingMeta}

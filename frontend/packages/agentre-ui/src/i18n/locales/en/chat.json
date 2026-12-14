@@ -2,6 +2,9 @@
   "chat": {
     "message": {
       "fromDevice": "From {{device}}",
+      "originApp": "From \"{{name}}\"",
+      "originPlugin": "From {{plugin}}",
+      "originPluginPerson": "From {{plugin}} · {{person}}",
       "me": "Me"
     },
     "meta": {
@@ -224,6 +227,16 @@
     "title": "Org structure operation approval",
     "approve": "Approve",
     "deny": "Reject",
+    "allowOnce": "Allow once",
+    "allowSession": "Allow for session",
+    "allowAlways": "Always allow",
+    "resolvedOnce": "Allowed once",
+    "resolvedSession": "Allowed for session",
+    "resolvedAlways": "Always allowed",
+    "resolvedDeny": "Denied",
+    "answeredBy": "Handled by {{by}}",
+    "expandInput": "Show full input",
+    "collapseInput": "Collapse",
     "submitFailed": "Approval submission failed",
     "tools": {
       "org_create_department": "Create department",
@@ -285,6 +298,8 @@
       "readFailed": "Could not read the selected image"
     },
     "dropHint": "Drop to add files / folder paths",
+    "insertedFrom": "Filled by {{source}} page",
+    "dismissInsertedFrom": "Dismiss source hint",
     "sending": "Sending…",
     "sendTitle": "Send (Enter)",
     "sendAfterAITitle": "Insert after AI finishes (Enter)",
