@@ -1827,6 +1827,11 @@ message PortForwardOpenRequest {
   // mapping_id 是要打开的那条声明在**那台设备**上的主键(PortForwardMapping.id)。
   // 设备只拨这条声明里存着的目标;**没有目标那一格**,理由见本节开头。
   int64 mapping_id = 8;
+  // public_host 是浏览器访问转发入口时用的 host[:port](来自宿主的 r.Host)。
+  // 设备把 Host 改写成目标地址时,用来辨认并一并改写同源的 Origin / Referer,
+  // 避免被转发的应用做「Origin 主机 == Host」防跨站检查时误拒自己的页面。
+  // 它只参与请求头比对,绝不参与拨号目标的决定。
+  string public_host = 9;
 }
 message PortForwardOpenResponse { string stream_id = 1; }
 

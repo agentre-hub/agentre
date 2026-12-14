@@ -17402,7 +17402,12 @@ type PortForwardOpenRequest struct {
 	WindowBytes uint64 `protobuf:"varint,7,opt,name=window_bytes,json=windowBytes,proto3" json:"window_bytes,omitempty"`
 	// mapping_id 是要打开的那条声明在**那台设备**上的主键(PortForwardMapping.id)。
 	// 设备只拨这条声明里存着的目标;**没有目标那一格**,理由见本节开头。
-	MappingId     int64 `protobuf:"varint,8,opt,name=mapping_id,json=mappingId,proto3" json:"mapping_id,omitempty"`
+	MappingId int64 `protobuf:"varint,8,opt,name=mapping_id,json=mappingId,proto3" json:"mapping_id,omitempty"`
+	// public_host 是浏览器访问转发入口时用的 host[:port](来自宿主的 r.Host)。
+	// 设备把 Host 改写成目标地址时,用来辨认并一并改写同源的 Origin / Referer,
+	// 避免被转发的应用做「Origin 主机 == Host」防跨站检查时误拒自己的页面。
+	// 它只参与请求头比对,绝不参与拨号目标的决定。
+	PublicHost    string `protobuf:"bytes,9,opt,name=public_host,json=publicHost,proto3" json:"public_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -17491,6 +17496,13 @@ func (x *PortForwardOpenRequest) GetMappingId() int64 {
 		return x.MappingId
 	}
 	return 0
+}
+
+func (x *PortForwardOpenRequest) GetPublicHost() string {
+	if x != nil {
+		return x.PublicHost
+	}
+	return ""
 }
 
 type PortForwardOpenResponse struct {
@@ -25618,7 +25630,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x18PortForwardDeleteRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"5\n" +
 	"\x19PortForwardDeleteResponse\x12\x18\n" +
-	"\adeleted\x18\x01 \x01(\bR\adeleted\"\xf7\x02\n" +
+	"\adeleted\x18\x01 \x01(\bR\adeleted\"\x98\x03\n" +
 	"\x16PortForwardOpenRequest\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x16\n" +
@@ -25628,7 +25640,9 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\bhas_body\x18\x06 \x01(\bR\ahasBody\x12!\n" +
 	"\fwindow_bytes\x18\a \x01(\x04R\vwindowBytes\x12\x1d\n" +
 	"\n" +
-	"mapping_id\x18\b \x01(\x03R\tmappingId\x1aV\n" +
+	"mapping_id\x18\b \x01(\x03R\tmappingId\x12\x1f\n" +
+	"\vpublic_host\x18\t \x01(\tR\n" +
+	"publicHost\x1aV\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x120\n" +
 	"\x05value\x18\x02 \x01(\v2\x1a.agentre.wire.HeaderValuesR\x05value:\x028\x01\"6\n" +

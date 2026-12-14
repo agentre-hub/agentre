@@ -6497,6 +6497,12 @@ public nonisolated struct Agentre_Wire_PortForwardOpenRequest: Sendable {
   /// 设备只拨这条声明里存着的目标;**没有目标那一格**,理由见本节开头。
   public var mappingID: Int64 = 0
 
+  /// public_host 是浏览器访问转发入口时用的 host[:port](来自宿主的 r.Host)。
+  /// 设备把 Host 改写成目标地址时,用来辨认并一并改写同源的 Origin / Referer,
+  /// 避免被转发的应用做「Origin 主机 == Host」防跨站检查时误拒自己的页面。
+  /// 它只参与请求头比对,绝不参与拨号目标的决定。
+  public var publicHost: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -20496,7 +20502,7 @@ nonisolated extension Agentre_Wire_PortForwardDeleteResponse: SwiftProtobuf.Mess
 
 nonisolated extension Agentre_Wire_PortForwardOpenRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PortForwardOpenRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{1}port\0\u{1}method\0\u{1}path\0\u{1}headers\0\u{3}has_body\0\u{3}window_bytes\0\u{3}mapping_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{1}port\0\u{1}method\0\u{1}path\0\u{1}headers\0\u{3}has_body\0\u{3}window_bytes\0\u{3}mapping_id\0\u{3}public_host\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20512,6 +20518,7 @@ nonisolated extension Agentre_Wire_PortForwardOpenRequest: SwiftProtobuf.Message
       case 6: try { try decoder.decodeSingularBoolField(value: &self.hasBody_p) }()
       case 7: try { try decoder.decodeSingularUInt64Field(value: &self.windowBytes) }()
       case 8: try { try decoder.decodeSingularInt64Field(value: &self.mappingID) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.publicHost) }()
       default: break
       }
     }
@@ -20542,6 +20549,9 @@ nonisolated extension Agentre_Wire_PortForwardOpenRequest: SwiftProtobuf.Message
     if self.mappingID != 0 {
       try visitor.visitSingularInt64Field(value: self.mappingID, fieldNumber: 8)
     }
+    if !self.publicHost.isEmpty {
+      try visitor.visitSingularStringField(value: self.publicHost, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20554,6 +20564,7 @@ nonisolated extension Agentre_Wire_PortForwardOpenRequest: SwiftProtobuf.Message
     if lhs.hasBody_p != rhs.hasBody_p {return false}
     if lhs.windowBytes != rhs.windowBytes {return false}
     if lhs.mappingID != rhs.mappingID {return false}
+    if lhs.publicHost != rhs.publicHost {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -315,6 +315,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		HasBody: hasBody,
 		// 0 = 用 wirelimits.PortForwardWindowBytes 的默认窗口。
 		WindowBytes: 0,
+		// 把浏览器访问转发入口的 host[:port] 带给设备:设备改写 Host 时需要它辨认
+		// 同源的 Origin / Referer 并一并改写成目标地址,否则应用自己的防跨站检查会误拒。
+		PublicHost: r.Host,
 	}); err != nil {
 		// 浏览器先走了不是这一层的失败:这次 open 是被 r.Context() 的取消打断的,而
 		// openFailureKind 判不出来的一律算「够不着」——那会让宿主把一台正在正常处理
