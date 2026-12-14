@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -93,6 +94,7 @@ var (
 	ErrInvalidSource       = errors.New("plugin: invalid source")
 	ErrInvalidPlacement    = errors.New("plugin: invalid placement")
 	ErrInvalidToolMode     = errors.New("plugin: invalid tool mode")
+	ErrInvalidLink         = errors.New("plugin: invalid link")
 	ErrSecretInConfig      = errors.New("plugin: secret config key cannot be persisted in config")
 	ErrUndeclaredConfigKey = errors.New("plugin: undeclared config key")
 	ErrInvalidJSON         = errors.New("plugin: invalid json field")
@@ -354,8 +356,26 @@ func (p *Plugin) Check() error {
 	if _, err := p.GetAgentSyncIDs(); err != nil {
 		return err
 	}
-	if _, err := p.GetLink(); err != nil {
+	link, err := p.GetLink()
+	if err != nil {
 		return err
+	}
+	if err := checkLink(link); err != nil {
+		return err
+	}
+	return nil
+}
+
+func checkLink(link *Link) error {
+	if link == nil || !link.Can.Create {
+		return nil
+	}
+	defaultID := strings.TrimSpace(link.DefaultAgentSyncID)
+	if defaultID == "" {
+		return fmt.Errorf("default_agent_sync_id is required when can.create is enabled: %w", ErrInvalidLink)
+	}
+	if !slices.Contains(link.CreateAgentSyncIDs, defaultID) {
+		return fmt.Errorf("default_agent_sync_id %q must be in create_agent_sync_ids: %w", defaultID, ErrInvalidLink)
 	}
 	return nil
 }
@@ -423,9 +443,19 @@ func (p *Plugin) RemoveAgentSyncID(agentSyncID string) (bool, error) {
 		return false, err
 	}
 	if link != nil {
+		linkChanged := false
 		filteredCreate, linkRemoved := filterOutString(link.CreateAgentSyncIDs, agentSyncID)
 		if linkRemoved {
 			link.CreateAgentSyncIDs = filteredCreate
+			linkChanged = true
+		}
+		if link.DefaultAgentSyncID == agentSyncID {
+			// 没有默认 agent 就不能再开新会话,否则这条定义过不了 Check、再也存不回去。
+			link.DefaultAgentSyncID = ""
+			link.Can.Create = false
+			linkChanged = true
+		}
+		if linkChanged {
 			if err := p.SetLink(link); err != nil {
 				return false, err
 			}

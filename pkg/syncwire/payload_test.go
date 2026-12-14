@@ -300,6 +300,7 @@ func payloadCases() []payloadCase {
 					IncludeBody:        true,
 					Can:                syncwire.PluginLinkCapabilities{Reply: true, Approve: true, Create: true},
 					CreateAgentSyncIDs: []string{"agent-1"},
+					DefaultAgentSyncID: "agent-1",
 					People:             []syncwire.PluginBoundPerson{{ExternalID: "tg-42", Name: "Alice", BoundAt: 1700000000000}},
 				},
 			},
@@ -322,6 +323,7 @@ func payloadCases() []payloadCase {
 				`"tool_modes":{"send_message":"ask"},"agent_sync_ids":["agent-1"],` +
 				`"link":{"events":{"turn.ended":true},"include_body":true,` +
 				`"can":{"reply":true,"approve":true,"create":true},"create_agent_sync_ids":["agent-1"],` +
+				`"default_agent_sync_id":"agent-1",` +
 				`"people":[{"external_id":"tg-42","name":"Alice","bound_at":1700000000000}]}}`,
 		},
 		{

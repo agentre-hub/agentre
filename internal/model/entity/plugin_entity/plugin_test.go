@@ -52,6 +52,7 @@ func validPlugin(t *testing.T) *plugin_entity.Plugin {
 		IncludeBody:        true,
 		Can:                plugin_entity.LinkCapabilities{Reply: true, Create: true},
 		CreateAgentSyncIDs: []string{"agent-1"},
+		DefaultAgentSyncID: "agent-1",
 		People: []plugin_entity.BoundPerson{{
 			ExternalID: "tg-42", Name: "Alice", BoundAt: 1700000000000,
 		}},
@@ -149,6 +150,30 @@ func TestPlugin_CheckAndTypedAccessors(t *testing.T) {
 		require.NoError(t, p.SetConfig(map[string]string{"UNDECLARED_KEY": "val"}))
 		assert.ErrorIs(t, p.Check(), plugin_entity.ErrUndeclaredConfigKey)
 	})
+
+	t.Run("开启开新会话能力时必须指定且在可用列表内的默认 agent", func(t *testing.T) {
+		p := validPlugin(t)
+		require.NoError(t, p.SetLink(&plugin_entity.Link{
+			Can:                plugin_entity.LinkCapabilities{Create: true},
+			CreateAgentSyncIDs: []string{"agent-1"},
+			DefaultAgentSyncID: "",
+		}))
+		assert.ErrorIs(t, p.Check(), plugin_entity.ErrInvalidLink)
+
+		require.NoError(t, p.SetLink(&plugin_entity.Link{
+			Can:                plugin_entity.LinkCapabilities{Create: true},
+			CreateAgentSyncIDs: []string{"agent-1"},
+			DefaultAgentSyncID: "agent-2",
+		}))
+		assert.ErrorIs(t, p.Check(), plugin_entity.ErrInvalidLink)
+
+		require.NoError(t, p.SetLink(&plugin_entity.Link{
+			Can:                plugin_entity.LinkCapabilities{Create: false},
+			CreateAgentSyncIDs: nil,
+			DefaultAgentSyncID: "",
+		}))
+		assert.NoError(t, p.Check())
+	})
 }
 
 func TestPlugin_RemoveAgentSyncID(t *testing.T) {
@@ -165,6 +190,10 @@ func TestPlugin_RemoveAgentSyncID(t *testing.T) {
 	link, err := p.GetLink()
 	require.NoError(t, err)
 	assert.Empty(t, link.CreateAgentSyncIDs)
+	assert.Empty(t, link.DefaultAgentSyncID)
+	assert.False(t, link.Can.Create, "默认 agent 没了就不能再开新会话")
+	assert.True(t, link.Can.Reply)
+	assert.NoError(t, p.Check(), "清理后的定义必须仍能保存")
 
 	changed, err = p.RemoveAgentSyncID("agent-999")
 	require.NoError(t, err)

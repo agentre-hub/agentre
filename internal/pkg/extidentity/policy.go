@@ -183,6 +183,16 @@ func (p *Policy) AllowSession(subject Subject, conversationID, as string, op Ses
 			if !grant.CanApprove {
 				return ErrApprovalForbidden
 			}
+		case OpStop:
+			// 插件只允许停止自己发起的会话，不允许停止仅收到过通知的他人会话。
+			if conversationID == "" || p.sessions == nil {
+				return ErrNotYourSession
+			}
+			owner, owned := p.sessions.Owner(conversationID)
+			if !owned || owner != subject {
+				return ErrNotYourSession
+			}
+			return nil
 		default:
 			return ErrNotAllowed
 		}

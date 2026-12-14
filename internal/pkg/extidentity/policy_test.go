@@ -176,7 +176,7 @@ func TestPolicy_PluginRules(t *testing.T) {
 	}
 
 	// 3. 会话操作：对收到过事件的会话或自己发起的会话可 send / answerQuestion / pending / approve；
-	//    对未关联会话返回 ErrNotYourSession；不支持 read / stop / wait。
+	//    对未关联会话返回 ErrNotYourSession；stop 只允许停止自己发起的会话；不支持 read / wait。
 	for _, conv := range []string{"conv-started", "conv-notified"} {
 		for _, op := range []SessionOp{OpSend, OpAnswerQuestion, OpPending, OpApprove} {
 			if err := pol.AllowSession(pluginSub, conv, "tg:42", op); err != nil {
@@ -187,7 +187,18 @@ func TestPolicy_PluginRules(t *testing.T) {
 	if err := pol.AllowSession(pluginSub, "conv-other", "tg:42", OpSend); !errors.Is(err, ErrNotYourSession) {
 		t.Fatalf("AllowSession unrelated conv = %v, want ErrNotYourSession", err)
 	}
-	for _, op := range []SessionOp{OpRead, OpStop, OpWait} {
+	if err := pol.AllowSession(pluginSub, "conv-started", "tg:42", OpStop); err != nil {
+		t.Fatalf("AllowSession plugin stop own session failed: %v", err)
+	}
+	for _, conv := range []string{"conv-notified", "conv-other"} {
+		if err := pol.AllowSession(pluginSub, conv, "tg:42", OpStop); !errors.Is(err, ErrNotYourSession) {
+			t.Fatalf("AllowSession plugin stop %s = %v, want ErrNotYourSession", conv, err)
+		}
+	}
+	if err := pol.AllowSession(pluginSub, "conv-started", "tg:999", OpStop); !errors.Is(err, ErrNotBound) {
+		t.Fatalf("AllowSession plugin stop unbound = %v, want ErrNotBound", err)
+	}
+	for _, op := range []SessionOp{OpRead, OpWait} {
 		if err := pol.AllowSession(pluginSub, "conv-started", "tg:42", op); !errors.Is(err, ErrNotAllowed) {
 			t.Fatalf("AllowSession plugin disallowed op %q = %v, want ErrNotAllowed", op, err)
 		}

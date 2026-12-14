@@ -550,6 +550,7 @@ type PluginLink struct {
 	IncludeBody        bool                   `json:"include_body,omitempty"`
 	Can                PluginLinkCapabilities `json:"can"`
 	CreateAgentSyncIDs []string               `json:"create_agent_sync_ids,omitempty"`
+	DefaultAgentSyncID string                 `json:"default_agent_sync_id,omitempty"`
 	People             []PluginBoundPerson    `json:"people,omitempty"`
 }
 
