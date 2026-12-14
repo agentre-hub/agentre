@@ -22,6 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
+	"github.com/agentre-hub/agentre/internal/service/automationtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/data_svc"
@@ -688,6 +689,11 @@ func (a *App) registerChatService() {
 	ctl_svc.Default().RegisterSubagentCards(ctl_svc.ChatSubagentCards())
 	ctl_svc.Default().RegisterDispatchRecorder(chat_svc.Dispatch())
 
+	// automationtool_svc 的审批卡同样挂在会话里(chat_svc.Chat() 非 nil 才拿得到),
+	// 故也在 RegisterChat 之后接线;automation_svc 的实现由 bootstrap 装配。
+	automationtool_svc.Default().RegisterDeps(
+		automation_svc.Automation(), agent_repo.Agent(), chat_svc.Chat(),
+	)
 }
 
 // Info returns app build and runtime metadata.

@@ -140,6 +140,9 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   const locallyDeletedIdsRef = React.useRef<Set<number>>(new Set());
   const listReqRef = React.useRef(0);
   const runsReqRef = React.useRef(0);
+  // runsEagerRef 数着「用户正等着结果」的运行记录加载：静默后台刷新顶掉这样一次加载时，
+  // 它接过那次加载的结果责任，失败时也必须交出失败态（见 loadRuns）。
+  const runsEagerRef = React.useRef(0);
   const webhookReqRef = React.useRef(0);
   const dryRunReqRef = React.useRef(0);
 
@@ -210,6 +213,10 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   const loadRuns = React.useCallback(
     async (automationId: number, opts?: { silent?: boolean }) => {
       const req = ++runsReqRef.current;
+      // 静默刷新一旦顶掉用户正在等的那次加载，就得替它给出结果：否则旧请求被丢弃、
+      // 静默的这次又不敢覆盖屏幕状态，运行记录会永远停在「加载中」。
+      const ownsResult = !opts?.silent || runsEagerRef.current > 0;
+      if (ownsResult) runsEagerRef.current += 1;
       if (!opts?.silent) {
         setRunsStatus("loading");
         setRunsError(null);
@@ -241,10 +248,13 @@ export function useAutomationsPage(agents: AgentSlim[]) {
         ) {
           return;
         }
-        // 静默后台刷新失败不覆盖屏幕上已有的运行记录，只有用户主动等待的加载才进入错误态。
-        if (opts?.silent) return;
+        // 静默后台刷新失败不覆盖屏幕上已有的运行记录，只有用户主动等待的加载（或接过它
+        // 结果责任的那次静默刷新）才进入错误态。
+        if (!ownsResult) return;
         setRunsError(classifyAppError(err));
         setRunsStatus("failed");
+      } finally {
+        if (ownsResult) runsEagerRef.current -= 1;
       }
     },
     [],

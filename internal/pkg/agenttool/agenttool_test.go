@@ -23,13 +23,16 @@ func TestRegistry(t *testing.T) {
 	require.Equal(t, []string{"org", "subagent", "hook"}, Keys())
 }
 
-func TestRegistry_HasHook(t *testing.T) {
+// 自动化工具的存储键仍是 hook(agents.tools_json 同步到 server,改键要跨仓迁移),
+// 变的只有显示面:MCP 挂载路径与 tool 名都叫 automation_*。
+func TestRegistry_HasAutomationTools(t *testing.T) {
 	d, ok := Lookup(KeyHook)
 	require.True(t, ok)
 	require.Equal(t, "hook", d.Key)
-	require.Equal(t, "/mcp/hook/", d.MCPPath)
+	require.Equal(t, "/mcp/automation/", d.MCPPath)
 	require.Equal(t, []string{
-		"hook_list", "hook_get", "hook_create", "hook_update", "hook_delete", "hook_run",
+		"automation_list", "automation_get", "automation_create",
+		"automation_update", "automation_delete", "automation_run",
 	}, d.ToolNames)
 	require.Contains(t, Keys(), KeyHook)
 }

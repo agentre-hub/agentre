@@ -896,6 +896,37 @@ describe("AutomationsPage", () => {
     );
   });
 
+  it("Given the user is still waiting on the runs load, When a silent background refresh supersedes it and fails, Then the run log ends in the failed state instead of loading forever", async () => {
+    const user = userEvent.setup();
+    let resolveInitial!: (runs: unknown[]) => void;
+    appMocks.ListAutomationRuns.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveInitial = res;
+        }),
+    );
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+    expect(await screen.findByText("Loading runs...")).toBeInTheDocument();
+
+    // 后台静默刷新顶掉了用户正在等的那次加载,而且它自己失败了:谁也不能把它丢在加载中。
+    appMocks.ListAutomationRuns.mockRejectedValueOnce(new Error("transient"));
+    await act(async () => {
+      runtimeMocks.emit("automation:changed", { automationId: 1 });
+    });
+
+    expect(await screen.findByText("Failed to load runs")).toBeInTheDocument();
+    expect(screen.queryByText("Loading runs...")).not.toBeInTheDocument();
+
+    // 迟到的旧响应不能把已经交出的失败态翻回去。
+    await act(async () => {
+      resolveInitial([makeRun()]);
+    });
+    expect(screen.getByText("Failed to load runs")).toBeInTheDocument();
+  });
+
   it("Given runs are already displayed, When a silent background refresh fails, Then keeps the existing run log instead of showing the error state", async () => {
     const user = userEvent.setup();
     renderPage();

@@ -44,6 +44,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/app_settings_svc"
+	"github.com/agentre-hub/agentre/internal/service/automationtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
@@ -240,6 +241,12 @@ func Init(ctx context.Context) (*Runtime, error) {
 	gw.RegisterMCP("/mcp/subagent/", subagent_svc.Default().MCPHandler())
 	subagent_svc.Default().SetGatewayBaseURL(gw.URL())
 	chat_svc.RegisterTurnMCPProvider(subagent_svc.Default().BuildTurnMCP)
+	// 挂「自动化」工具 MCP handler(/mcp/automation/):agent 开了自动化工具的会话 turn 注入
+	// 该 MCP server(写与运行走审批)。存储键仍是 hook;deps(含 chat_svc.Chat() 作为
+	// ApprovalGateway)在 app.go registerChatService 的 RegisterChat 之后接线。
+	gw.RegisterMCP("/mcp/automation/", automationtool_svc.Default().MCPHandler())
+	automationtool_svc.Default().SetGatewayBaseURL(gw.URL())
+	chat_svc.RegisterTurnMCPProvider(automationtool_svc.Default().BuildTurnMCP)
 	// 本地控制 API(/ctl/*):供外部 `agrctl ctl` CLI 驱动——列 agent/项目、给指定 agent
 	// 建会话并派发任务(等价于「@ 某 agent 发消息」),无需注入 MCP。这里只挂 handler;
 	// deps(含 chat_svc.Chat())在 app.go registerChatService 的 RegisterChat 之后接线。
