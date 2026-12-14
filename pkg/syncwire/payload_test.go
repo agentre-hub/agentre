@@ -64,6 +64,8 @@ const fullEngineProfileConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anth
 	`"hermesUrl":"http://127.0.0.1:9119","hermesAuthProvider":"basic","hermesUserId":"user-7",` +
 	`"acpCommand":"gemini","acpArgs":["--acp"]}`
 
+func boolPtr(v bool) *bool { return &v }
+
 func payloadCases() []payloadCase {
 	return []payloadCase{
 		{
@@ -99,6 +101,7 @@ func payloadCases() []payloadCase {
 				DepartmentSyncID: "dept-1", ParentAgentSyncID: "agent-parent",
 				SortOrder: 2, PromptJSON: `{"role":"dev"}`, ToolsJSON: `["bash"]`, Pinned: true,
 				MemoryEnabled: false,
+				UIEnabled:     boolPtr(false),
 				Engine: syncwire.AgentEnginePayload{
 					EngineProfileSyncID: "engine-1",
 					ExecConstraint: syncwire.ExecConstraintPayload{
@@ -120,7 +123,7 @@ func payloadCases() []payloadCase {
 			fullJSON: `{"name":"Nova","description":"ships it","avatar_color":"violet","avatar_icon":"bot",` +
 				`"avatar_hash":"9f86d081884c7d65","system_badge":"system","department_sync_id":"dept-1",` +
 				`"parent_agent_sync_id":"agent-parent","sort_order":2,"prompt_json":"{\"role\":\"dev\"}",` +
-				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false,` +
+				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false,"ui_enabled":false,` +
 				`"engine":{"engine_profile_sync_id":"engine-1",` +
 				`"exec_constraint":{"mode":"labels","labels":["gpu"],"devices":["sha256:dev-a"]},` +
 				`"skill_grants_runtime":"claudecode","skill_grants_json":"[{\"id\":\"s\"}]",` +
@@ -219,6 +222,114 @@ func payloadCases() []payloadCase {
 			fullJSON: `{"owner_kind":"agent","owner_sync_id":"agent-1","summary":"prefers tabs","detail":"since 2026",` +
 				`"prev_summary":"prefers spaces","prev_detail":"old","pinned":true,"state":"archived","creator_kind":"ai",` +
 				`"change_action":"edited","change_actor_kind":"user","changed_at":1788748996601}`,
+		},
+		{
+			kind:     syncwire.KindPluginSource,
+			full:     syncwire.PluginSourcePayload{Name: "Official", URL: "https://example.com/plugins.git", Ref: "main"},
+			zeroJSON: `{"name":"","url":""}`,
+			fullJSON: `{"name":"Official","url":"https://example.com/plugins.git","ref":"main"}`,
+		},
+		{
+			kind: syncwire.KindPlugin,
+			full: syncwire.PluginPayload{
+				Key:         "telegram",
+				Name:        "Telegram",
+				Version:     "1.2.0",
+				Description: "Telegram bot bridge",
+				Icon:        "./icon.svg",
+				Enabled:     true,
+				Source: syncwire.PluginSourceRef{
+					Type:         syncwire.PluginSourceIndex,
+					URL:          "https://example.com/index.json",
+					Ref:          "v1",
+					Commit:       "deadbeef",
+					Path:         "plugins/telegram",
+					Archive:      "https://example.com/telegram.tar.gz",
+					SHA256:       "abcd1234",
+					SourceSyncID: "src-1",
+				},
+				Manifest: syncwire.PluginManifest{
+					Servers: []syncwire.PluginManifestServer{{
+						Name:       "bot",
+						Type:       "stdio",
+						Command:    "node",
+						Args:       []string{"server.mjs"},
+						URL:        "https://api.telegram.org",
+						EnvKeys:    []string{"BOT_TOKEN", "API_BASE"},
+						HeaderKeys: []string{"Authorization"},
+					}},
+					Config: []syncwire.PluginConfigItem{
+						{
+							Key:         "BOT_TOKEN",
+							Title:       "Bot Token",
+							Description: "Telegram bot token",
+							Type:        "string",
+							Options:     []string{"a"},
+							Secret:      true,
+							Required:    true,
+							Default:     "",
+							Header:      &syncwire.PluginConfigHeader{Name: "Authorization", Prefix: "Bearer "},
+						},
+						{
+							Key:      "API_BASE",
+							Title:    "API Base",
+							Type:     "string",
+							Secret:   false,
+							Required: false,
+							Default:  "https://api.telegram.org",
+						},
+					},
+					Events:      []string{"turn.ended"},
+					EventBody:   true,
+					Callbacks:   []string{"reply", "approve", "create"},
+					Domains:     []string{"api.telegram.org"},
+					Permissions: []string{"network", "subprocess"},
+					DisplayName: "Telegram",
+					Publisher:   "Agentre",
+					Categories:  []string{"collab"},
+					Homepage:    "https://agentrehub.com/plugins/telegram",
+				},
+				Config:       map[string]string{"API_BASE": "https://api.telegram.org"},
+				Placement:    syncwire.PluginPlacement{Mode: syncwire.PluginPlacementDevice, DeviceFingerprint: "sha256:box"},
+				ToolModes:    map[string]string{"send_message": "ask"},
+				AgentSyncIDs: []string{"agent-1"},
+				Link: &syncwire.PluginLink{
+					Events:             map[string]bool{"turn.ended": true},
+					IncludeBody:        true,
+					Can:                syncwire.PluginLinkCapabilities{Reply: true, Approve: true, Create: true},
+					CreateAgentSyncIDs: []string{"agent-1"},
+					People:             []syncwire.PluginBoundPerson{{ExternalID: "tg-42", Name: "Alice", BoundAt: 1700000000000}},
+				},
+			},
+			zeroJSON: `{"key":"","name":"","enabled":false,"source":{"type":""},"manifest":{},"placement":{"mode":""}}`,
+			fullJSON: `{"key":"telegram","name":"Telegram","version":"1.2.0","description":"Telegram bot bridge",` +
+				`"icon":"./icon.svg","enabled":true,` +
+				`"source":{"type":"index","url":"https://example.com/index.json","ref":"v1","commit":"deadbeef",` +
+				`"path":"plugins/telegram","archive":"https://example.com/telegram.tar.gz","sha256":"abcd1234","source_sync_id":"src-1"},` +
+				`"manifest":{"servers":[{"name":"bot","type":"stdio","command":"node","args":["server.mjs"],` +
+				`"url":"https://api.telegram.org","env_keys":["BOT_TOKEN","API_BASE"],"header_keys":["Authorization"]}],` +
+				`"config":[{"key":"BOT_TOKEN","title":"Bot Token","description":"Telegram bot token","type":"string",` +
+				`"options":["a"],"secret":true,"required":true,"header":{"name":"Authorization","prefix":"Bearer "}},` +
+				`{"key":"API_BASE","title":"API Base","type":"string","default":"https://api.telegram.org"}],` +
+				`"events":["turn.ended"],"event_body":true,"callbacks":["reply","approve","create"],` +
+				`"domains":["api.telegram.org"],"permissions":["network","subprocess"],` +
+				`"display_name":"Telegram","publisher":"Agentre","categories":["collab"],` +
+				`"homepage":"https://agentrehub.com/plugins/telegram"},` +
+				`"config":{"API_BASE":"https://api.telegram.org"},` +
+				`"placement":{"mode":"device","device_fingerprint":"sha256:box"},` +
+				`"tool_modes":{"send_message":"ask"},"agent_sync_ids":["agent-1"],` +
+				`"link":{"events":{"turn.ended":true},"include_body":true,` +
+				`"can":{"reply":true,"approve":true,"create":true},"create_agent_sync_ids":["agent-1"],` +
+				`"people":[{"external_id":"tg-42","name":"Alice","bound_at":1700000000000}]}}`,
+		},
+		{
+			kind: syncwire.KindWebApp,
+			full: syncwire.WebAppPayload{
+				Name: "Calculator", Icon: "calc", HTML: "<!doctype html><h1>Hi</h1>",
+				OriginConversationID: "conv-1",
+			},
+			zeroJSON: `{"name":"","html":""}`,
+			fullJSON: `{"name":"Calculator","icon":"calc","html":"\u003c!doctype html\u003e\u003ch1\u003eHi\u003c/h1\u003e","origin_conversation_id":"conv-1"}`,
 		},
 		{
 			kind:     syncwire.KindIssueLabel,
@@ -348,6 +459,40 @@ func TestAgentEnginePayload_GivenAMemberOverride_ThenRoundTripsAndAbsentKeysMean
 		require.NoError(t, json.Unmarshal([]byte(`{"memory_enabled":true,"engine":{"engine_profile_sync_id":"engine-1","exec_constraint":{"mode":"any"}}}`), &got))
 		require.Nil(t, got.Engine.Model)
 		require.Empty(t, got.Engine.ReasoningEffort)
+	})
+}
+
+// Given AgentPayload 的 ui_enabled 键缺失或显式设置，When 解码并调用 UIEnabledOrDefault，
+// Then 缺失时按 true 处理，显式 false/true 原样返回，且不含 ui_enabled 的载荷能通过守卫。
+func TestAgentPayload_GivenUIEnabled_ThenMissingDefaultsToTrueAndExplicitOverrides(t *testing.T) {
+	t.Parallel()
+
+	t.Run("missing key defaults to true and passes guard", func(t *testing.T) {
+		raw := []byte(`{"memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
+		require.NoError(t, syncwire.GuardPayload(syncwire.KindAgent, raw))
+		var p syncwire.AgentPayload
+		require.NoError(t, json.Unmarshal(raw, &p))
+		require.Nil(t, p.UIEnabled)
+		require.True(t, p.UIEnabledOrDefault())
+	})
+
+	t.Run("explicit false returns false", func(t *testing.T) {
+		raw := []byte(`{"memory_enabled":true,"ui_enabled":false,"engine":{"exec_constraint":{"mode":"any"}}}`)
+		require.NoError(t, syncwire.GuardPayload(syncwire.KindAgent, raw))
+		var p syncwire.AgentPayload
+		require.NoError(t, json.Unmarshal(raw, &p))
+		require.NotNil(t, p.UIEnabled)
+		require.False(t, *p.UIEnabled)
+		require.False(t, p.UIEnabledOrDefault())
+	})
+
+	t.Run("explicit true returns true", func(t *testing.T) {
+		raw := []byte(`{"memory_enabled":true,"ui_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
+		var p syncwire.AgentPayload
+		require.NoError(t, json.Unmarshal(raw, &p))
+		require.NotNil(t, p.UIEnabled)
+		require.True(t, *p.UIEnabled)
+		require.True(t, p.UIEnabledOrDefault())
 	})
 }
 

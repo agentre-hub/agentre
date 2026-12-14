@@ -2,6 +2,7 @@ package syncwire_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -312,4 +313,75 @@ func TestRequirePayloadFields_DoesNotApplyTheUplinkDenyList(t *testing.T) {
 	payload := []byte(`{"default_device_fingerprint":"","api_key":"sk"}`)
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindProject, payload), syncwire.ErrPayloadCredential)
 	assert.NoError(t, syncwire.RequirePayloadFields(syncwire.KindProject, payload))
+}
+
+// Given kind=plugin 的同步载荷，When config 包含清单标为 secret 的键或未在清单声明的键，
+// Then 守卫拒绝该条；合法的非密钥声明键（含与黑名单同名但显式声明为非密钥的键）放行，
+// 而 config 之外的 api_key 与其他 kind 的旧黑名单保持严格不变。
+func TestGuardPayload_GivenPluginConfig_ThenEnforcesManifestSecretAndDeclaredKeys(t *testing.T) {
+	manifest := `{"config":[{"key":"TOKEN","secret":true},{"key":"API_KEY","secret":true},{"key":"BASE_URL","secret":false},{"key":"api_key","secret":false}]}`
+
+	t.Run("non-secret declared config passes", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"BASE_URL":"https://example.com"}}`)
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, payload))
+	})
+
+	t.Run("declared non-secret key named api_key in plugin config passes", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"api_key":"public-header-name"}}`)
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, payload))
+	})
+
+	t.Run("secret declared config key is rejected", func(t *testing.T) {
+		for _, key := range []string{"TOKEN", "API_KEY"} {
+			payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"` + key + `":"secret-val"}}`)
+			err := syncwire.GuardPayload(syncwire.KindPlugin, payload)
+			assert.ErrorIs(t, err, syncwire.ErrPayloadCredential, key)
+			assert.NotContains(t, err.Error(), "secret-val")
+		}
+	})
+
+	t.Run("undeclared config key is rejected", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"EXTRA_KEY":"value"}}`)
+		err := syncwire.GuardPayload(syncwire.KindPlugin, payload)
+		assert.ErrorIs(t, err, syncwire.ErrPayloadPluginUndeclaredConfig)
+		assert.NotContains(t, err.Error(), "value")
+	})
+
+	t.Run("config without manifest is rejected when non-empty", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","config":{"BASE_URL":"https://example.com"}}`)
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindPlugin, payload), syncwire.ErrPayloadPluginUndeclaredConfig)
+	})
+
+	t.Run("empty or omitted config passes", func(t *testing.T) {
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, []byte(`{"key":"demo","manifest":`+manifest+`}`)))
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, []byte(`{"key":"demo","manifest":`+manifest+`,"config":{}}`)))
+	})
+
+	t.Run("non-object config is rejected", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":["bad"]}`)
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindPlugin, payload), syncwire.ErrPayloadNotObject)
+	})
+
+	t.Run("api_key outside plugin config is still rejected", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","api_key":"sk-leak","manifest":` + manifest + `}`)
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindPlugin, payload), syncwire.ErrPayloadCredential)
+	})
+}
+
+// Given kind=web_app 的同步载荷，When html 超过 1 MiB，Then 守卫以具名错误拒绝；
+// 恰好等于 1 MiB 时放行。
+func TestGuardPayload_GivenWebAppHTMLSize_ThenEnforcesOneMiBLimit(t *testing.T) {
+	atLimit, err := json.Marshal(syncwire.WebAppPayload{
+		Name: "ok",
+		HTML: strings.Repeat("a", syncwire.MaxWebAppHTMLBytes),
+	})
+	require.NoError(t, err)
+	assert.NoError(t, syncwire.GuardPayload(syncwire.KindWebApp, atLimit))
+
+	overLimit, err := json.Marshal(syncwire.WebAppPayload{
+		Name: "too-big",
+		HTML: strings.Repeat("a", syncwire.MaxWebAppHTMLBytes+1),
+	})
+	require.NoError(t, err)
+	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindWebApp, overLimit), syncwire.ErrPayloadWebAppHTMLTooLarge)
 }

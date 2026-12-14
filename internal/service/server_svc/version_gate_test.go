@@ -311,13 +311,13 @@ func TestVersionRecovery_RechecksHealthzAndResumes(t *testing.T) {
 	require.NotNil(t, svc.SyncVersionMismatch())
 
 	// 仍然不同：保持暂停并把展示的版本更新成最新一次 healthz 的答案。
-	gate.set("0.3.0")
+	gate.set("99.0.0")
 	mismatch, err := svc.CheckSyncVersion(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, mismatch)
-	assert.Equal(t, "0.3.0", mismatch.ServerVersion)
+	assert.Equal(t, "99.0.0", mismatch.ServerVersion)
 	require.NotNil(t, svc.SyncVersionMismatch())
-	assert.Equal(t, "0.3.0", svc.SyncVersionMismatch().ServerVersion)
+	assert.Equal(t, "99.0.0", svc.SyncVersionMismatch().ServerVersion)
 
 	// healthz 够不着：网络错误，保留上一次已知版本与暂停。
 	gate.fail(http.StatusBadGateway, "<html>bad gateway</html>")
@@ -325,7 +325,7 @@ func TestVersionRecovery_RechecksHealthzAndResumes(t *testing.T) {
 	require.ErrorIs(t, err, server_svc.ErrServerUnreachable)
 	assert.Nil(t, mismatch)
 	require.NotNil(t, svc.SyncVersionMismatch())
-	assert.Equal(t, "0.3.0", svc.SyncVersionMismatch().ServerVersion)
+	assert.Equal(t, "99.0.0", svc.SyncVersionMismatch().ServerVersion)
 
 	// 版本一致：清掉状态，受约束的请求不再被暂停。
 	gate.set(syncwire.ContractVersion)
