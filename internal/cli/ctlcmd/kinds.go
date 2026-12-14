@@ -257,6 +257,9 @@ func initModelFlags() {
 		boolField("enable", "enabled", "enable the model", true, func(w *writeCtx, v bool) { m(w).Enabled = v }),
 		boolField("disable", "enabled", "disable the model", false, func(w *writeCtx, v bool) { m(w).Enabled = v }),
 		boolField("default", "isDefault", "make it the provider's default model", true, func(w *writeCtx, v bool) { m(w).IsDefault = v }),
+		// 能力存成「仅文本」：缺省 / 没写这个 flag 都是支持图片（既有模型的行为不变）。
+		boolField("image-input", "textOnly", "the model accepts image input (the default)", true, func(w *writeCtx, v bool) { m(w).TextOnly = !v }),
+		boolField("text-only", "textOnly", "the model accepts text only, no images", true, func(w *writeCtx, v bool) { m(w).TextOnly = v }),
 	}
 	providerFlag := refField("provider", kindProvider, "providerId", "owning provider (create only)", func(w *writeCtx, id int64) { m(w).ProviderId = id })
 	kindModel.createFlags = append([]*flagDef{providerFlag}, common...)

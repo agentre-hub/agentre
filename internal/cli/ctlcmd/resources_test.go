@@ -513,6 +513,75 @@ func TestModel_GivenDefaultFlagThenIsDefaultField(t *testing.T) {
 	}
 }
 
+func TestModel_GivenTextOnlyWhenUpdatedThenTextOnlyField(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"update", "model", "openrouter/openai/gpt-5.1-mini", "--text-only"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if !slices.Equal(w.GetFields(), []string{"textOnly"}) || !w.GetResource().GetModel().GetTextOnly() {
+		t.Fatalf("write = %v", w)
+	}
+}
+
+func TestModel_GivenImageInputWhenCreatedThenSupportsImages(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"create", "model", "--provider", "openrouter", "--model-id", "qwen/qwen3-vl", "--image-input"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if !slices.Contains(w.GetFields(), "textOnly") || w.GetResource().GetModel().GetTextOnly() {
+		t.Fatalf("fields = %v textOnly = %v", w.GetFields(), w.GetResource().GetModel().GetTextOnly())
+	}
+}
+
+// 创建时不给图片相关的参数就是「支持图片」：不查内置目录，也不发这个字段。
+func TestModel_GivenCreateWithoutImageFlagsThenSupportsImagesByDefault(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"create", "model", "--provider", "openrouter", "--model-id", "qwen/qwen3-coder"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if slices.Contains(w.GetFields(), "textOnly") || w.GetResource().GetModel().GetTextOnly() {
+		t.Fatalf("fields = %v", w.GetFields())
+	}
+}
+
+func TestModel_GivenImageInputAndTextOnlyTogetherThenUsageError(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	for _, args := range [][]string{
+		{"create", "model", "--provider", "openrouter", "--model-id", "qwen/qwen3-coder", "--image-input", "--text-only"},
+		{"update", "model", "openrouter/openai/gpt-5.1", "--image-input", "--text-only"},
+	} {
+		r := runWith(args, envFor(srv, tok), term{})
+		wantCode(t, r, 2)
+	}
+	if f.writeCount() != 0 {
+		t.Fatal("no write must be sent")
+	}
+}
+
+// get model 的 JSON 恒带 imageInput：支持图片为 true，仅文本为 false。
+func TestGet_GivenModelThenImageInputAlwaysPresent(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	f.items[agentrewire.CtlKind_CTL_KIND_MODEL][1] = modelDoc(&agentrewire.CtlModel{
+		Id: 22, ProviderId: 4, Key: "0b6c-22", ModelId: "openai/gpt-5.1-mini", ContextWindow: 400000, Enabled: true, TextOnly: true,
+	})
+	for ref, want := range map[string]bool{
+		"openrouter/openai/gpt-5.1":      true,
+		"openrouter/openai/gpt-5.1-mini": false,
+	} {
+		r := runWith([]string{"get", "model", ref}, envFor(srv, tok), term{})
+		wantCode(t, r, 0)
+		var got struct {
+			ImageInput *bool `json:"imageInput"`
+		}
+		if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.ImageInput == nil || *got.ImageInput != want {
+			t.Fatalf("%s: json = %s", ref, r.stdout)
+		}
+	}
+}
+
 func TestModel_GivenEnableAndDisableTogetherThenUsageError(t *testing.T) {
 	_, srv := newFakeExecutor(t, tok)
 	r := runWith([]string{"update", "model", "openrouter/openai/gpt-5.1", "--enable", "--disable"}, envFor(srv, tok), term{})

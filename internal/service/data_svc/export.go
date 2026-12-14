@@ -164,6 +164,7 @@ func toBundleProvider(ctx context.Context, p *llm_provider_entity.LLMProvider, s
 			ContextWindow: m.ContextWindow,
 			MaxOutput:     m.MaxOutput,
 			Enabled:       m.IsEnabled(),
+			TextOnly:      m.TextOnly,
 		})
 	}
 	return out, nil

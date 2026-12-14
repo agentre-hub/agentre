@@ -457,3 +457,4 @@ export {
 export type { ProviderPillState } from "./provider-pill-trigger";
 export { resolveProviderPillState } from "./pill-state";
 export type { ProviderPillStateInput } from "./pill-state";
+export { resolveTextOnlyModelName } from "./text-only";

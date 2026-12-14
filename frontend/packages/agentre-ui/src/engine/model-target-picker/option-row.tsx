@@ -9,6 +9,7 @@ import { useUiTranslation as useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
 
 import { LlmProviderLogo } from "../ai-brand-logo";
+import { TextOnlyBadge } from "../llm-provider-models/image-input-mark";
 import { formatTokens } from "../../lib/format-tokens";
 import type { Option } from "./options";
 import type { ModelTarget, PickerScenario } from "./types";
@@ -247,6 +248,9 @@ export function PickerOptionRow({
               <span className="shrink-0 rounded-full bg-status-waiting-bg px-1.5 py-0.5 text-2xs font-medium text-status-waiting-text">
                 {t("modelTargetPicker.invalidChip")}
               </span>
+            ) : null}
+            {opt.kind === "fixed" ? (
+              <TextOnlyBadge textOnly={opt.textOnly} />
             ) : null}
             {opt.kind === "fixed" && (opt.contextWindow || opt.maxOutput) ? (
               <span className="shrink-0 font-mono text-3xs text-muted-foreground">

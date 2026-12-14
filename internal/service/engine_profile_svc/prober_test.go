@@ -515,7 +515,7 @@ func TestEffectiveLLMForProbe(t *testing.T) {
 		repoMock.EXPECT().FindModelByKey(gomock.Any(), "mk-fixed").Return(
 			&llm_provider_model_entity.LLMProviderModel{
 				ModelKey: "mk-fixed", ModelID: "deepseek-r2", ContextWindow: 64000, MaxOutput: 4096,
-				Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE,
+				Enabled: llm_provider_model_entity.EnabledOn, TextOnly: true, Status: consts.ACTIVE,
 			}, nil).AnyTimes()
 	}
 
@@ -547,6 +547,7 @@ func TestEffectiveLLMForProbe(t *testing.T) {
 		assert.Equal(t, "deepseek-r2", cfg.ModelID)
 		assert.Equal(t, 64000, cfg.ContextWindow)
 		assert.Equal(t, 4096, cfg.MaxOutput)
+		assert.True(t, cfg.TextOnly)
 	})
 }
 

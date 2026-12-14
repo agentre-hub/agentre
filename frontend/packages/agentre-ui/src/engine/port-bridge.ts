@@ -35,6 +35,7 @@ export namespace llm_provider_svc {
     vendor: string;
     contextWindow: number;
     maxOutput: number;
+    textOnly?: boolean;
   };
   export type ReferenceCounts = {
     engineProfiles: number;
@@ -86,8 +87,7 @@ export namespace llm_provider_svc {
     declare id: number;
   }
   export class LookupModelRequest extends Request {
-    declare id?: number;
-    declare modelId: string;
+    declare id: string;
   }
   export class UpdateModelRequest extends Request {
     declare id: number;
@@ -236,15 +236,14 @@ export function createEngineSettingsBridge(
     };
   }
   async function LookupLLMModel(request: llm_provider_svc.LookupModelRequest) {
-    const found =
-      request.id === undefined
-        ? undefined
-        : await ports().lookupModel?.(request.id, request.modelId);
+    const modelId = request.id?.trim();
+    const found = modelId ? await ports().lookupModel?.(modelId) : undefined;
     return {
       known: Boolean(found),
       vendor: found?.name ?? "",
       contextWindow: found?.contextWindow ?? 0,
       maxOutput: found?.maxOutput ?? 0,
+      textOnly: Boolean(found?.textOnly),
     };
   }
   async function ImportLLMModels(
@@ -280,6 +279,17 @@ export function createEngineSettingsBridge(
   async function PreviewLLMModels(
     request: llm_provider_svc.PreviewModelsRequest,
   ) {
+    // 新建草稿没有已保存的供应商 id，走 previewModels；已保存供应商的发现仍走 discoverModels。
+    if (!request.id) {
+      const preview = ports().previewModels;
+      if (!preview) throw new Error("Model preview is unavailable");
+      const items = await preview({
+        type: request.type,
+        apiKey: request.apiKey,
+        baseUrl: request.baseUrl,
+      });
+      return { items };
+    }
     if (!ports().discoverModels)
       throw new Error("Model discovery is unavailable");
     const provider = (await ports().listProviders()).find(

@@ -129,6 +129,11 @@ func piAgentProviderConfigJSON(cfg *EffectiveLLMConfig, gatewayURL string) (stri
 		return "", fmt.Errorf("agentruntime: provider model is empty")
 	}
 
+	input := []string{"text", "image"}
+	if cfg.TextOnly {
+		input = []string{"text"}
+	}
+
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	// provider 名 / baseUrl 里的 & 与 < 保持原样，日志与文件内容都可直接读。
@@ -143,7 +148,7 @@ func piAgentProviderConfigJSON(cfg *EffectiveLLMConfig, gatewayURL string) (stri
 			ID:        model,
 			Name:      model,
 			Reasoning: true,
-			Input:     []string{"text", "image"},
+			Input:     input,
 			// 解析不出窗口/上限的供应商省掉这两个字段，让 pi 用自己的默认值。
 			ContextWindow: cfg.ContextWindow,
 			MaxTokens:     cfg.MaxOutput,

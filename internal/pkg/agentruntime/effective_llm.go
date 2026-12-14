@@ -46,6 +46,8 @@ type EffectiveLLMConfig struct {
 	// ContextWindow / MaxOutput 是解析出模型的元数据（供上下文窗口展示 / provider 扩展）。
 	ContextWindow int
 	MaxOutput     int
+	// TextOnly 表示该模型仅支持文本输入（不支持图片）；零值 false 表示支持图片。
+	TextOnly bool
 	// BaseURL / APIKey / HasAPIKey 是执行侧连接信息。
 	BaseURL   string
 	APIKey    string
@@ -104,6 +106,8 @@ type EffectiveLLMConfigInput struct {
 	// ContextWindow / MaxOutput 是解析出模型的元数据。
 	ContextWindow int
 	MaxOutput     int
+	// TextOnly 表示该模型仅支持文本输入（不支持图片）。
+	TextOnly bool
 	// BaseURL / APIKey / HasAPIKey 是执行侧连接信息。
 	BaseURL   string
 	APIKey    string
@@ -123,6 +127,7 @@ func NewEffectiveLLMConfig(in EffectiveLLMConfigInput) *EffectiveLLMConfig {
 		ModelID:       in.ResolvedModelID,
 		ContextWindow: in.ContextWindow,
 		MaxOutput:     in.MaxOutput,
+		TextOnly:      in.TextOnly,
 		BaseURL:       in.BaseURL,
 		APIKey:        in.APIKey,
 		HasAPIKey:     in.HasAPIKey,

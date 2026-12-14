@@ -609,7 +609,7 @@ func TestReplaceLLMProviders_GivenEveryFieldIsSet_WhenPersisted_ThenEntriesCarry
 	modelEntry, ok := models[0].(map[string]any)
 	require.True(t, ok)
 	assert.ElementsMatch(t, []string{
-		"modelKey", "modelId", "name", "enabled", "contextWindow", "maxOutput",
+		"modelKey", "modelId", "name", "enabled", "contextWindow", "maxOutput", "textOnly",
 	}, slices.Collect(maps.Keys(modelEntry)), "an account model on disk carries metadata only, never a key")
 }
 

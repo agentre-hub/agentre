@@ -330,6 +330,7 @@ func (w modelWriter) Create(ctx context.Context, wr Write) (int64, error) {
 		ProviderID: m.GetProviderId(),
 		Models: []*llm_provider_svc.ModelInput{{
 			ModelID: m.GetModelId(), Name: m.GetName(), ContextWindow: int(m.GetContextWindow()), MaxOutput: int(m.GetMaxOutput()),
+			TextOnly: m.GetTextOnly(),
 		}},
 	})
 	if err != nil {
@@ -358,11 +359,18 @@ func (w modelWriter) Create(ctx context.Context, wr Write) (int64, error) {
 func (w modelWriter) Update(ctx context.Context, wr Write) error {
 	cur, next := wr.Cur.GetModel(), wr.Next.GetModel()
 	if cur.GetModelId() != next.GetModelId() || cur.GetName() != next.GetName() ||
-		cur.GetContextWindow() != next.GetContextWindow() || cur.GetMaxOutput() != next.GetMaxOutput() {
-		if _, err := w.p.providers().UpdateModel(ctx, &llm_provider_svc.UpdateModelRequest{
+		cur.GetContextWindow() != next.GetContextWindow() || cur.GetMaxOutput() != next.GetMaxOutput() ||
+		cur.GetTextOnly() != next.GetTextOnly() {
+		req := &llm_provider_svc.UpdateModelRequest{
 			ID: cur.GetId(), ModelID: next.GetModelId(), Name: next.GetName(),
 			ContextWindow: int(next.GetContextWindow()), MaxOutput: int(next.GetMaxOutput()),
-		}); err != nil {
+		}
+		// 图片能力只在真的变了时才交下去：nil 表示保留已存的值（「不支持」不会被别的编辑改回去）。
+		if cur.GetTextOnly() != next.GetTextOnly() {
+			textOnly := next.GetTextOnly()
+			req.TextOnly = &textOnly
+		}
+		if _, err := w.p.providers().UpdateModel(ctx, req); err != nil {
 			return err
 		}
 	}

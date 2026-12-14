@@ -16,6 +16,7 @@ import { TouchSwitch } from "./touch-switch";
 import { cn } from "../../lib/utils";
 
 import { LlmModelLogo } from "../ai-brand-logo";
+import { TextOnlyBadge } from "./image-input-mark";
 import { type Model, type Provider, modelDeleteability } from "./index";
 
 export function ModelsList({
@@ -88,8 +89,11 @@ export function ModelsList({
                   </span>
                 ) : null}
               </span>
-              <span className="truncate font-mono text-2xs text-muted-foreground">
-                {model.modelId}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate font-mono text-2xs text-muted-foreground">
+                  {model.modelId}
+                </span>
+                <TextOnlyBadge textOnly={model.textOnly} />
               </span>
             </div>
             <DropdownMenu>

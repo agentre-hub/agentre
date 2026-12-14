@@ -8377,3 +8377,171 @@ describe("新建会话种子（看板「开始会话」）", () => {
     expect(componentMocks.composerHandle.appendDraft).not.toHaveBeenCalled();
   });
 });
+
+describe("ChatPanel · 仅文本模型输入框提示", () => {
+  function setupTextOnlyCatalog() {
+    appMocks.ListLLMProviders.mockReset();
+    appMocks.ListLLMProviders.mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          providerKey: "acme-anthropic",
+          name: "Acme",
+          type: "anthropic",
+          enabled: true,
+          defaultModelKey: "mk-text-default",
+          model: "claude-text-only",
+        },
+      ],
+    });
+    appMocks.ListLLMModels.mockReset();
+    appMocks.ListLLMModels.mockResolvedValue({
+      items: [
+        {
+          modelKey: "mk-text-default",
+          modelId: "claude-text-only",
+          name: "Claude Text Only",
+          enabled: true,
+          textOnly: true,
+        },
+        {
+          modelKey: "mk-text-noname",
+          modelId: "raw-text-model",
+          name: "",
+          enabled: true,
+          textOnly: true,
+        },
+        {
+          modelKey: "mk-vision",
+          modelId: "claude-sonnet-4-5",
+          name: "Claude Sonnet 4.5",
+          enabled: true,
+          textOnly: false,
+        },
+      ],
+    });
+  }
+
+  it("Given an existing session following a text-only fixed model, When catalog loads, Then ChatComposer receives its display name (or modelId)", async () => {
+    resetStore();
+    setupTextOnlyCatalog();
+    mockSessionStore.session = makeSession({
+      backendType: "claudecode",
+      providerKey: "",
+      modelKey: "",
+      agentProviderKey: "acme-anthropic",
+      agentModelKey: "mk-text-noname",
+    });
+
+    render(<ChatPanel sessionId={42} newSessionAgent={null} />);
+
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.textOnlyModelName).toBe(
+        "raw-text-model",
+      ),
+    );
+  });
+
+  it("Given an existing session pinned to provider default (empty modelKey) while member has an image-capable model, When resolved, Then uses provider default without falling through to member modelKey", async () => {
+    resetStore();
+    setupTextOnlyCatalog();
+    mockSessionStore.session = makeSession({
+      backendType: "claudecode",
+      providerKey: "acme-anthropic",
+      modelKey: "",
+      agentProviderKey: "acme-anthropic",
+      agentModelKey: "mk-vision",
+    });
+
+    render(<ChatPanel sessionId={42} newSessionAgent={null} />);
+
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.textOnlyModelName).toBe(
+        "Claude Text Only",
+      ),
+    );
+  });
+
+  it("Given an existing session on a text-only model, When the user switches to an image-capable model in the pill, Then textOnlyModelName clears immediately", async () => {
+    resetStore();
+    setupTextOnlyCatalog();
+    appMocks.SetChatSessionModelTarget.mockResolvedValue({
+      providerKey: "acme-anthropic",
+      modelKey: "mk-vision",
+      agentProviderKey: "acme-anthropic",
+      agentModelKey: "mk-text-default",
+    });
+    mockSessionStore.session = makeSession({
+      backendType: "claudecode",
+      providerKey: "",
+      modelKey: "",
+      agentProviderKey: "acme-anthropic",
+      agentModelKey: "mk-text-default",
+    });
+
+    render(<ChatPanel sessionId={42} newSessionAgent={null} />);
+
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.textOnlyModelName).toBe(
+        "Claude Text Only",
+      ),
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("provider-pill"));
+    await user.click(await screen.findByText("Claude Sonnet 4.5"));
+
+    await waitFor(() =>
+      expect(
+        componentMocks.chatComposerProps.at(-1)?.textOnlyModelName,
+      ).toBeUndefined(),
+    );
+  });
+
+  it("Given an existing session using CLI login, When rendered, Then textOnlyModelName is undefined", async () => {
+    resetStore();
+    setupTextOnlyCatalog();
+    mockSessionStore.session = makeSession({
+      backendType: "claudecode",
+      providerKey: "",
+      modelKey: "",
+      agentProviderKey: "",
+      agentModelKey: "",
+    });
+
+    render(<ChatPanel sessionId={42} newSessionAgent={null} />);
+
+    await waitFor(() => expect(appMocks.ListLLMModels).toHaveBeenCalled());
+    expect(
+      componentMocks.chatComposerProps.at(-1)?.textOnlyModelName,
+    ).toBeUndefined();
+  });
+
+  it("Given a new session following a member bound to a text-only provider default, When catalog loads, Then ChatComposer receives its display name", async () => {
+    resetStore();
+    setupTextOnlyCatalog();
+    mockSessionStore.session = null;
+
+    render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          {
+            id: 7,
+            name: "Eng",
+            engineProfileId: 1,
+            backendType: "claudecode",
+            llmProviderKey: "acme-anthropic",
+            llmModelKey: "",
+          } as never
+        }
+      />,
+    );
+
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.textOnlyModelName).toBe(
+        "Claude Text Only",
+      ),
+    );
+  });
+});

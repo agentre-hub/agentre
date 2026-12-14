@@ -110,6 +110,8 @@ type BundleLLMProviderModel struct {
 	ContextWindow int    `json:"contextWindow"`
 	MaxOutput     int    `json:"maxOutput"`
 	Enabled       bool   `json:"enabled"`
+	// TextOnly 为 true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+	TextOnly bool `json:"textOnly,omitempty"`
 }
 
 // BundleDepartment 一条部门记录。

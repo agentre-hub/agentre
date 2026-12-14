@@ -40,10 +40,16 @@ func testProvider(providerKey string) syncwire.SnapshotProvider {
 	return syncwire.SnapshotProvider{
 		ProviderKey: providerKey, Name: "Anthropic", Type: "anthropic", BaseURL: "https://api.example",
 		DefaultModelKey: "model-1",
-		Models: []syncwire.LLMProviderModel{{
-			ModelKey: "model-1", ModelID: "claude-1", Name: "Claude", Enabled: true,
-			ContextWindow: 200000, MaxOutput: 8192,
-		}},
+		Models: []syncwire.LLMProviderModel{
+			{
+				ModelKey: "model-1", ModelID: "claude-1", Name: "Claude", Enabled: true,
+				ContextWindow: 200000, MaxOutput: 8192,
+			},
+			{
+				ModelKey: "model-text", ModelID: "deepseek-r1", Name: "R1", Enabled: true,
+				TextOnly: true,
+			},
+		},
 	}
 }
 
@@ -107,9 +113,11 @@ func TestManager_GivenSuccessfulSnapshot_WhenPulling_ThenReplacesProviderMetadat
 	provider := snapshot.LLMProviders["provider-1"]
 	assert.Equal(t, "https://api.example", provider.BaseURL)
 	assert.Equal(t, "model-1", provider.DefaultModelKey)
-	require.Len(t, provider.Models, 1)
+	require.Len(t, provider.Models, 2)
 	assert.Equal(t, int64(200000), *provider.Models[0].ContextWindow)
 	assert.Equal(t, int64(8192), *provider.Models[0].MaxOutput)
+	assert.False(t, provider.Models[0].TextOnly)
+	assert.True(t, provider.Models[1].TextOnly)
 	assert.NotContains(t, snapshot.LLMProviders, "removed-provider")
 
 	path, authoritative := manager.ResolveCLIPath("claudecode")

@@ -8,6 +8,7 @@ import {
   MachineRemovedBanner,
   PermissionModePill,
   QueuedMessagesBar,
+  resolveTextOnlyModelName,
   SessionLocationProvider,
   TooltipProvider,
   TranscriptJumpControl,
@@ -728,6 +729,11 @@ function ChatPanel({
   const draftBoundReasoningEffort =
     draftFollow.reasoningEffort as ReasoningEffortValue;
 
+  const boundProviderKey =
+    sessionId > 0 ? session?.agentProviderKey : draftBoundProviderKey;
+  const boundModelKey =
+    sessionId > 0 ? session?.agentModelKey : draftBoundModelKey;
+
   const providerPill = useProviderPill({
     // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
     // （规格 2026-11-25「会话」）。
@@ -742,9 +748,8 @@ function ChatPanel({
     cliModelPending: session?.cliModelPending,
     deviceLabel: activeDeviceID ? quotaDeviceLabel : undefined,
     backendType: activeBackendType,
-    boundProviderKey:
-      sessionId > 0 ? session?.agentProviderKey : draftBoundProviderKey,
-    boundModelKey: sessionId > 0 ? session?.agentModelKey : draftBoundModelKey,
+    boundProviderKey,
+    boundModelKey,
     sessionId,
     persistedProviderKey: sessionId > 0 ? session?.providerKey : undefined,
     persistedModelKey: sessionId > 0 ? session?.modelKey : undefined,
@@ -753,6 +758,21 @@ function ChatPanel({
     executionLocation: activeDeviceID,
     onSwitched: reloadAfterChange,
   });
+
+  // 生效目标优先取会话覆盖（新会话为瞬态选择）；providerKey 非空而 modelKey 为空
+  // 表示该供应商当前默认模型，不得回落到成员/引擎配置的 modelKey。
+  const textOnlyModelName = resolveTextOnlyModelName(
+    providerPill.catalog,
+    providerPill.providerKey
+      ? {
+          providerKey: providerPill.providerKey,
+          modelKey: providerPill.modelKey,
+        }
+      : {
+          providerKey: boundProviderKey ?? "",
+          modelKey: boundModelKey ?? "",
+        },
+  );
 
   // ReasoningEffortPill:composer 底栏 trailing 侧的会话级思考力度控件(spec
   // 2026-09-01 决策 6/9)。后端未声明 reasoning_effort 能力(openclaw)时
@@ -1548,6 +1568,7 @@ function ChatPanel({
                       localCommandHistoryScope={localCommandHistoryScope}
                       onCommandModeChange={handleLocalCommandModeChange}
                       supportsImageInput={supportsImageInput}
+                      textOnlyModelName={textOnlyModelName}
                       onCommandSubmit={handleCommandSubmit}
                       onSlashRpc={handleSlashRpc}
                     />

@@ -198,3 +198,25 @@ func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
 		}
 	}
 }
+
+// TestAssets_SkillDocumentsModelImageInput 守卫 spec「agrctl」：模型的图片能力是一对参数，
+// 两份技能文档都要说明，commands.md 带一个例子，并说清 get 里的字段名。
+func TestAssets_SkillDocumentsModelImageInput(t *testing.T) {
+	for name, source := range map[string]string{"SKILL.md": assetSkillMD(), "commands.md": assetCommandsMD()} {
+		flat := strings.Join(strings.Fields(source), " ")
+		for _, want := range []string{"`--text-only`", "`--image-input`"} {
+			if !strings.Contains(flat, want) {
+				t.Fatalf("%s does not document %q", name, want)
+			}
+		}
+	}
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	for _, want := range []string{
+		"update model openrouter/qwen/qwen3-coder --text-only",
+		"`imageInput`",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}

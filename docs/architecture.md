@@ -36,7 +36,7 @@ pkg/                           (externally reusable packages: agentred, claudeco
                                 the one place method IDs pair with message types, wire/relayenvelope the relay
                                 channel envelope, wire/wirelimits the payload budget, wire/rpcerror the error shape.
                                 pkg/syncwire is a second shared module — the desktop <-> server workspace-sync
-                                HTTP/JSON contract (version 0.2.0, shared header/code/healthz field) plus the
+                                HTTP/JSON contract (version 0.3.0, shared header/code/healthz field) plus the
                                 device-facts, engine-snapshot and lease types and the shared dispatch function
                                 (syncwire/dispatch); two protocols, two modules)
 frontend/                      (React 19 + TS + Vite + Tailwind; wailsjs/ is wails-generated, gitignored)
@@ -78,9 +78,9 @@ An agent says *who* works and *with which engine*; *where* a session runs is dec
 
 ## Sync contract version
 
-`pkg/syncwire/version.go` is the single declaration of the desktop ↔ server **sync contract version** — deliberately separate from `pkg/wire`'s protocol version and never derived from it. The current version is `ContractVersion = "0.2.0"` (0.2.0 added the member model / reasoning-effort override to the agent payload's `engine` and the `members` section of the engine snapshot); both sides must be byte-identical, an empty version never matches, and nothing trims whitespace, parses semver or understands a `v` prefix.
+`pkg/syncwire/version.go` is the single declaration of the desktop ↔ server **sync contract version** — deliberately separate from `pkg/wire`'s protocol version and never derived from it. The current version is `ContractVersion = "0.3.0"` (0.3.0 added `text_only` to `LLMProviderModel` for model image-input capability; 0.2.0 added the member model / reasoning-effort override to the agent payload's `engine` and the `members` section of the engine snapshot); both sides must be byte-identical, an empty version never matches, and nothing trims whitespace, parses semver or understands a `v` prefix.
 
-- Every gated request sends `X-Agentre-Sync-Version: 0.2.0`: `POST /v1/sync/push`, `GET /v1/sync/pull`, `POST /v1/sync/local-paths`, both avatar calls, and `POST /v1/devices/facts` (including the retry after a `401` refresh). Health, login, `/v1/auth/me`, the device list, device-facts reads and the relay are not gated. `server_svc.serverClient.doGated` is the one place that adds the header.
+- Every gated request sends `X-Agentre-Sync-Version: 0.3.0`: `POST /v1/sync/push`, `GET /v1/sync/pull`, `POST /v1/sync/local-paths`, both avatar calls, and `POST /v1/devices/facts` (including the retry after a `401` refresh). Health, login, `/v1/auth/me`, the device list, device-facts reads and the relay are not gated. `server_svc.serverClient.doGated` is the one place that adds the header.
 - The server checks before reading the body. A mismatch is **only** HTTP `426` with business code `30506`; the body's `data` is `syncwire.VersionMismatch` (`server_version`, `client_version`). A proxy's own `426`, or a body that cannot be read, is an ordinary error.
 - A mismatch pauses every gated request without touching the network. It is not an outage and not a logout: the desktop stays signed in, the token is not refreshed again and the outbound queue is untouched. The state lives on the `serverClient` for that one server connection, and signing out (or signing in again) replaces that client, so a late `426`/healthz answer from the old connection cannot change the new one.
 - Login checks `/v1/healthz`'s `data.sync_version` before requesting a device code; `CheckURL` does the same, so the login dialog reports both versions and `两端需要使用同一版本` (or "the server did not report a version") before any browser opens. `data.version` is the product version and is never used for this check.

@@ -95,6 +95,7 @@ function modelView(item: llm_provider_svc.ModelItem): ModelView {
     name: item.name,
     contextWindow: item.contextWindow,
     maxOutput: item.maxOutput,
+    textOnly: item.textOnly,
     enabled: item.enabled,
     isDefault: item.isDefault,
   };
@@ -352,12 +353,9 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
         ).counts ?? { engineProfiles: 0, sessions: 0, routes: 0 }
       );
     },
-    async lookupModel(providerID, modelID) {
+    async lookupModel(modelID) {
       const response = await LookupLLMModel(
-        new llm_provider_svc.LookupModelRequest({
-          id: Number(providerID),
-          modelId: modelID,
-        }),
+        new llm_provider_svc.LookupModelRequest({ id: modelID }),
       );
       return response.known
         ? {
@@ -366,6 +364,7 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
             vendor: response.vendor,
             contextWindow: response.contextWindow,
             maxOutput: response.maxOutput,
+            textOnly: response.textOnly,
           }
         : null;
     },
@@ -485,6 +484,25 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
         vendor: item.vendor,
         contextWindow: item.contextWindow,
         maxOutput: item.maxOutput,
+        textOnly: item.textOnly,
+      }));
+    },
+    async previewModels(draft) {
+      const response = await PreviewLLMModels(
+        new llm_provider_svc.PreviewModelsRequest({
+          id: 0,
+          type: draft.type,
+          apiKey: draft.apiKey,
+          baseUrl: draft.baseUrl,
+        }),
+      );
+      return (response.items ?? []).map((item) => ({
+        id: item.id,
+        name: item.vendor,
+        vendor: item.vendor,
+        contextWindow: item.contextWindow,
+        maxOutput: item.maxOutput,
+        textOnly: item.textOnly,
       }));
     },
     async testEngineProfile(input) {

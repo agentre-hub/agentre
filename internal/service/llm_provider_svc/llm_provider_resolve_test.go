@@ -48,13 +48,14 @@ func TestResolveTarget(t *testing.T) {
 				ID: 1, ProviderKey: "pk", Type: "openai-chat", APIKey: "sk", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk1", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().FindModelByKey(gomock.Any(), "mk2").Return(&llm_provider_model_entity.LLMProviderModel{
-				ProviderID: 1, ModelKey: "mk2", ModelID: "gpt-5", Enabled: llm_provider_model_entity.EnabledOn, Status: 1,
+				ProviderID: 1, ModelKey: "mk2", ModelID: "gpt-5", TextOnly: true, Enabled: llm_provider_model_entity.EnabledOn, Status: 1,
 			}, nil)
 
 			got, err := svc.ResolveTarget(ctx, ModelTarget{ProviderKey: "pk", ModelKey: "mk2"})
 			assert.NoError(t, err)
 			assert.Equal(t, "mk2", got.ModelKey)
 			assert.Equal(t, "gpt-5", got.ModelID)
+			assert.True(t, got.TextOnly)
 		})
 
 		convey.Convey("Provider 不存在", func() {
@@ -296,16 +297,21 @@ func TestPreviewModelsAnthropic(t *testing.T) {
 			mockRepo.EXPECT().Find(gomock.Any(), int64(1)).Return(&llm_provider_entity.LLMProvider{
 				ID: 1, Type: "anthropic", APIKey: "test-ant-key", Status: 1,
 			}, nil)
-			doer.respond(200, `{"data":[{"id":"claude-opus-4-7"},{"id":"unknown-model"}]}`)
+			doer.respond(200, `{"data":[{"id":"claude-opus-4-7"},{"id":"deepseek-v4-flash"},{"id":"unknown-model"}]}`)
 
 			resp, err := svc.PreviewModels(ctx, &PreviewModelsRequest{ID: 1, Type: "anthropic"})
 			assert.NoError(t, err)
-			assert.Len(t, resp.Items, 2)
+			assert.Len(t, resp.Items, 3)
 			assert.Equal(t, "claude-opus-4-7", resp.Items[0].ID)
 			assert.True(t, resp.Items[0].KnownInCago)
 			assert.Equal(t, "anthropic", resp.Items[0].Vendor)
-			assert.False(t, resp.Items[1].KnownInCago)
-			assert.Equal(t, "anthropic", resp.Items[1].Vendor)
+			assert.False(t, resp.Items[0].TextOnly)
+			assert.Equal(t, "deepseek-v4-flash", resp.Items[1].ID)
+			assert.True(t, resp.Items[1].KnownInCago)
+			assert.True(t, resp.Items[1].TextOnly)
+			assert.False(t, resp.Items[2].KnownInCago)
+			assert.Equal(t, "anthropic", resp.Items[2].Vendor)
+			assert.False(t, resp.Items[2].TextOnly)
 			assert.Equal(t, "test-ant-key", doer.last.Header.Get("x-api-key"))
 		})
 	})
@@ -374,10 +380,24 @@ func TestLookupModel(t *testing.T) {
 	resp, err := svc.LookupModel(ctx, &LookupModelRequest{ID: "definitely-not-a-real-model"})
 	assert.NoError(t, err)
 	assert.False(t, resp.Known)
+	assert.False(t, resp.TextOnly)
 
 	resp2, err := svc.LookupModel(ctx, &LookupModelRequest{ID: ""})
 	assert.NoError(t, err)
 	assert.False(t, resp2.Known)
+	assert.False(t, resp2.TextOnly)
+
+	// 已知支持图片的目录模型 → TextOnly=false
+	respImg, err := svc.LookupModel(ctx, &LookupModelRequest{ID: "claude-opus-4-7"})
+	assert.NoError(t, err)
+	assert.True(t, respImg.Known)
+	assert.False(t, respImg.TextOnly)
+
+	// 已知不含图片模态的目录模型 → TextOnly=true
+	respText, err := svc.LookupModel(ctx, &LookupModelRequest{ID: "deepseek-v4-flash"})
+	assert.NoError(t, err)
+	assert.True(t, respText.Known)
+	assert.True(t, respText.TextOnly)
 }
 
 var _ context.Context // keep context import used when helper set is trimmed
