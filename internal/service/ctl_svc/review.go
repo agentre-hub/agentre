@@ -807,7 +807,7 @@ func (h *ctlHandler) codeLineSnippet(ctx context.Context, detail *review_svc.Rev
 	if file.TooLarge {
 		return "", true, refusalResult("too_large", fmt.Sprintf("file %q is too large to comment by line", path))
 	}
-	snippet, err := extractLineSnippet(string(file.Content), path, startLine, endLine)
+	snippet, err := sharedreview.LineSnippet(string(file.Content), path, startLine, endLine)
 	if err != nil {
 		return "", true, refusalResult("invalid_input", err.Error())
 	}
@@ -836,7 +836,7 @@ func (h *ctlHandler) attachmentLineSnippet(ctx context.Context, detail *review_s
 		}
 		return "", "", errorToActionResult(err)
 	}
-	snippet, err := extractLineSnippet(text, name, startLine, endLine)
+	snippet, err := sharedreview.LineSnippet(text, name, startLine, endLine)
 	if err != nil {
 		return "", "", refusalResult("invalid_input", err.Error())
 	}
@@ -855,27 +855,11 @@ func noteLineSnippet(detail *review_svc.ReviewDetail, side string, startLine, en
 	if rv == nil || rv.Note == "" {
 		return "", refusalResult("not_found", fmt.Sprintf("round %d has no note", round))
 	}
-	snippet, err := extractLineSnippet(rv.Note, "note", startLine, endLine)
+	snippet, err := sharedreview.LineSnippet(rv.Note, "note", startLine, endLine)
 	if err != nil {
 		return "", refusalResult("invalid_input", err.Error())
 	}
 	return snippet, nil
-}
-
-func extractLineSnippet(content, label string, startLine, endLine int) (string, error) {
-	if startLine < 1 || endLine < startLine {
-		return "", fmt.Errorf("invalid line range %d-%d", startLine, endLine)
-	}
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	normalized = strings.TrimSuffix(normalized, "\n")
-	if normalized == "" {
-		return "", fmt.Errorf("line %d is outside %s (0 lines)", startLine, label)
-	}
-	lines := strings.Split(normalized, "\n")
-	if startLine > len(lines) || endLine > len(lines) {
-		return "", fmt.Errorf("line %d-%d is outside %s (%d lines)", startLine, endLine, label, len(lines))
-	}
-	return strings.Join(lines[startLine-1:endLine], "\n"), nil
 }
 
 func findRound(detail *review_svc.ReviewDetail, round int) *review_svc.RoundView {

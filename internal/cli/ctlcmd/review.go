@@ -146,28 +146,36 @@ var listReviewsFlags = append([]*flagDef{
 	{name: "status", value: "<s[,s]>", usage: "filter by status (pending, changes, approved, merged, closed)"},
 }, outputFlagNames...)
 
-func resolveReviewProject(cat *catalog, ref string) (string, string, error) {
+func resolveReviewProjectDoc(cat *catalog, ref string) (*agentrewire.CtlProject, string, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return "", "", usageErrorf("empty project reference")
+		return nil, "", usageErrorf("empty project reference")
 	}
 	items, err := cat.list(kindProject.kind)
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	for _, it := range items {
 		if p := it.GetProject(); p != nil && p.GetSyncId() != "" && p.GetSyncId() == ref {
-			return p.GetSyncId(), p.GetName(), nil
+			return p, p.GetSyncId(), nil
 		}
 	}
 	it, err := cat.locate(kindProject, ref)
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	p := it.GetProject()
 	id := p.GetSyncId()
 	if id == "" {
 		id = strconv.FormatInt(p.GetId(), 10)
+	}
+	return p, id, nil
+}
+
+func resolveReviewProject(cat *catalog, ref string) (string, string, error) {
+	p, id, err := resolveReviewProjectDoc(cat, ref)
+	if err != nil {
+		return "", "", err
 	}
 	return id, p.GetName(), nil
 }
@@ -564,18 +572,23 @@ func runCreateReview(rawArgs, args []string, s *sys) error {
 	if x.kind != execSession && proj == "" {
 		return usageErrorf("--project is required outside an Agentre session")
 	}
+	if x.kind == execAccount && !noCode && source == "" {
+		return usageErrorf("in account mode, pass --source <branch> or --no-code")
+	}
 
 	cat := newCatalog(x, rawArgs)
 	var projDoc *agentrewire.CtlReviewProject
+	var projItem *agentrewire.CtlProject
 	if proj != "" {
 		if at := flagOccurrenceAt(p, "project"); at >= 0 {
 			cat.from(at)
 		}
-		projSyncID, projName, err := resolveReviewProject(cat, proj)
+		var projSyncID string
+		projItem, projSyncID, err = resolveReviewProjectDoc(cat, proj)
 		if err != nil {
 			return err
 		}
-		projDoc = &agentrewire.CtlReviewProject{Id: projSyncID, Name: projName}
+		projDoc = &agentrewire.CtlReviewProject{Id: projSyncID, Name: projItem.GetName()}
 	}
 	var reviewers []*agentrewire.CtlReviewReviewer
 	for _, occ := range p.flags {
@@ -625,10 +638,14 @@ func runCreateReview(rawArgs, args []string, s *sys) error {
 		doc.Host = &agentrewire.CtlReviewHost{Kind: sharedreview.HostMachine}
 	}
 	if iss := strings.TrimSpace(last(p, "issue")); iss != "" {
+		if x.kind == execAccount && isLocalIssueNumber(iss) {
+			return usageErrorf("--issue %q is a local desktop issue number; in account mode pass the issue's sync id instead", iss)
+		}
 		doc.Issue = &agentrewire.CtlReviewIssue{Id: iss}
 	}
 
-	resp, err := postCtlProtoRequest(context.Background(), x, &agentrewire.CtlRequest{
+	ctx := context.Background()
+	resp, err := postCtlProtoRequest(ctx, x, &agentrewire.CtlRequest{
 		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
 			Action: &agentrewire.CtlReviewAction_Create{Create: &agentrewire.CtlReviewCreateAction{Review: doc}},
 		}},
@@ -637,12 +654,18 @@ func runCreateReview(rawArgs, args []string, s *sys) error {
 		return err
 	}
 	res := resp.GetReviewAction()
+	if x.kind == execAccount && isNeedsHostRefusal(res) {
+		res, err = handleAccountCreateNeedsHost(ctx, s, x, rawArgs, doc, projItem, res)
+		if err != nil {
+			return err
+		}
+	}
 	if err := checkReviewRefusal(res); err != nil {
 		return err
 	}
 	rv := res.GetReview()
 	_, _ = fmt.Fprintf(s.stdout, "review %s created\n", formatReviewRef(rv))
-	return nil
+	return deliverReviewNotifications(ctx, s, x, rawArgs, rv, res.GetDeliveries())
 }
 
 // ── update review ────────────────────────────────────────────────────────────
@@ -825,6 +848,11 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 				return err
 			}
 		}
+		if openAct != nil && x.kind == execAccount {
+			if err := prepareAccountOpenThread(context.Background(), s, x, rawArgs, ref, openAct); err != nil {
+				return err
+			}
+		}
 		atts, err := uploadReviewAttachments(context.Background(), x, p.values("attach"), sharedreview.MaxCommentAttachments)
 		if err != nil {
 			return err
@@ -881,13 +909,25 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 		}}
 	}
 
-	resp, err := postCtlProtoRequest(context.Background(), x, &agentrewire.CtlRequest{
+	ctx := context.Background()
+	resp, err := postCtlProtoRequest(ctx, x, &agentrewire.CtlRequest{
 		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: actReq},
 	}, reviewCallerHeaders(x, s, rawArgs), s.stderr)
 	if err != nil {
 		return err
 	}
 	res := resp.GetReviewAction()
+	if x.kind == execAccount && isNeedsHostRefusal(res) {
+		switch a := actReq.GetAction().(type) {
+		case *agentrewire.CtlReviewAction_Ready:
+			res, err = handleAccountReadyNeedsHost(ctx, s, x, rawArgs, ref, a.Ready, res)
+		case *agentrewire.CtlReviewAction_Merge:
+			res, err = handleAccountMergeNeedsHost(ctx, s, x, rawArgs, ref, a.Merge, res)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	if err := checkReviewRefusal(res); err != nil {
 		return err
 	}
@@ -904,10 +944,10 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 			}
 			_, _ = fmt.Fprintf(s.stderr, "Warning: merged, but pushing to the upstream failed: %s\n", reason)
 		}
-		return nil
+		return deliverReviewNotifications(ctx, s, x, rawArgs, res.GetReview(), res.GetDeliveries())
 	}
 	_, _ = fmt.Fprintf(s.stdout, "review %s updated (%s)\n", outRef, action)
-	return nil
+	return deliverReviewNotifications(ctx, s, x, rawArgs, res.GetReview(), res.GetDeliveries())
 }
 
 func validateUpdateFlagsForAction(action string, p parsedArgs) error {
