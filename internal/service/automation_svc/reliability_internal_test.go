@@ -14,13 +14,13 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 )
 
 // staticRunner 交回一份准备好的脚本结果。
-type staticRunner struct{ result *hookexec.RunResult }
+type staticRunner struct{ result *scriptexec.RunResult }
 
-func (r staticRunner) Run(context.Context, hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (r staticRunner) Run(context.Context, scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	return r.result, nil
 }
 
@@ -255,7 +255,7 @@ func TestTrigger_GivenContextCancelledAfterStart_ThenSessionAndDedupeAreWritten(
 	a.SourceScript = "printf '{}'"
 	a.Prompt = "处理 {{items}}"
 	e.arepo.add(a)
-	e.svc.runner = staticRunner{result: &hookexec.RunResult{
+	e.svc.runner = staticRunner{result: &scriptexec.RunResult{
 		Stdout: []byte(`{"items":[{"title":"PR #1","dedupeKey":"k1"}],"state":{"cursor":2}}`),
 	}}
 	ctx, cancel := context.WithCancel(context.Background())

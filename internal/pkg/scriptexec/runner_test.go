@@ -1,4 +1,4 @@
-package hookexec
+package scriptexec
 
 import (
 	"errors"

@@ -295,3 +295,45 @@ func TestAutomationRepoUpdateSourceState_ThenNextRunAtIsUntouched(t *testing.T) 
 	require.NoError(t, repo.UpdateSourceState(ctx, 7, 3000, `{"cursor":2}`))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+// 按同步标识读定义（含软删的行）：删除通知要按那一行记着的同步元数据排墓碑。
+func TestAutomationRepoFindBySyncIDAnyStatus_GivenRow_ThenReturnsItWhateverItsStatus(t *testing.T) {
+	ctx, mock, repo := setupAutomationRepo(t)
+	mock.ExpectQuery("SELECT \\* FROM `automations` WHERE sync_id = \\? AND sync_id != '' ORDER BY `automations`.`id` LIMIT \\?").
+		WithArgs("sync-7", 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "sync_id", "status"}).
+			AddRow(int64(7), "daily", "sync-7", consts.DELETE))
+
+	got, err := repo.FindBySyncIDAnyStatus(ctx, "sync-7")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, int64(7), got.ID)
+	assert.Equal(t, consts.DELETE, got.Status, "软删的行也要读得到")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 没有这一行时返回 nil,nil（调用方据此排一条墓碑或忽略）。
+func TestAutomationRepoFindBySyncIDAnyStatus_GivenMissing_ThenNil(t *testing.T) {
+	ctx, mock, repo := setupAutomationRepo(t)
+	mock.ExpectQuery("SELECT \\* FROM `automations` WHERE sync_id = \\? AND sync_id != '' ORDER BY `automations`.`id` LIMIT \\?").
+		WithArgs("sync-missing", 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	got, err := repo.FindBySyncIDAnyStatus(ctx, "sync-missing")
+	require.NoError(t, err)
+	assert.Nil(t, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 空同步标识不配任何行：客户端还没生成同步标识时交上来的空串不能撞上本地同样空着的那一批。
+func TestAutomationRepoFindBySyncIDAnyStatus_GivenEmptySyncID_ThenMatchesNothing(t *testing.T) {
+	ctx, mock, repo := setupAutomationRepo(t)
+	mock.ExpectQuery("SELECT \\* FROM `automations` WHERE sync_id = \\? AND sync_id != '' ORDER BY `automations`.`id` LIMIT \\?").
+		WithArgs("", 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	got, err := repo.FindBySyncIDAnyStatus(ctx, "")
+	require.NoError(t, err)
+	assert.Nil(t, got, "空同步标识不能配上没有同步标识的行")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

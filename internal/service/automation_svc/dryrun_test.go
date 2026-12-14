@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 )
 
@@ -38,13 +38,13 @@ func TestDryRun_GivenExecutionDevice_ThenRunsDraftWithStoredSecretsAndWritesNoth
 	stored.StateJSON = `{"cursor":1}`
 	e.repo.EXPECT().Find(e.ctx, int64(7)).Return(stored, nil)
 
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 		assert.Equal(t, "[]", string(spec.Stdin), "试运行的 stdin 恒为空数组")
 		assert.Equal(t, "s3cret", spec.Env["TOKEN"], "占位密钥按已保存的值解析")
 		assert.Equal(t, "7", spec.Env["AUTOMATION_ID"])
 		assert.Equal(t, `{"cursor":1}`, spec.Env["AUTOMATION_STATE"])
 		assert.Equal(t, automation_entity.TriggerManual, spec.Env["AUTOMATION_TRIGGER"])
-		return &hookexec.RunResult{
+		return &scriptexec.RunResult{
 			ExitCode: 0, Duration: 4200_000_000,
 			Stdout: []byte(`{"items":[{"title":"PR #1","dedupeKey":"k1"},{"title":"PR #2"}]}`),
 		}, nil
@@ -81,10 +81,10 @@ func TestDryRun_GivenOtherDevice_ThenRejected(t *testing.T) {
 func TestDryRun_GivenUnsavedDraft_ThenNoStoredReadsAtAll(t *testing.T) {
 	e := newTestEnv(t)
 	e.loggedOut()
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 		assert.Empty(t, spec.Env["TOKEN"])
 		assert.Equal(t, "{}", spec.Env["AUTOMATION_STATE"])
-		return &hookexec.RunResult{Stdout: []byte(`{"items":[{"title":"新条目"}]}`)}, nil
+		return &scriptexec.RunResult{Stdout: []byte(`{"items":[{"title":"新条目"}]}`)}, nil
 	})
 
 	res, err := e.svc.DryRun(e.ctx, &automation_svc.DryRunRequest{Draft: dryRunDraft()})
@@ -98,7 +98,7 @@ func TestDryRun_GivenUnsavedDraft_ThenNoStoredReadsAtAll(t *testing.T) {
 func TestDryRun_GivenScriptFailure_ThenDetailsAreReported(t *testing.T) {
 	e := newTestEnv(t)
 	e.loggedOut()
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{
 		ExitCode: 2, Stderr: []byte("bad things"),
 	}, nil)
 

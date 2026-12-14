@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 )
 
@@ -38,7 +38,7 @@ func TestRunSource_GivenScriptOutput_ThenItemsAreDedupedAndStateAdvances(t *test
 		Headers: map[string]string{"X-GitHub-Event": "issues"}, Body: json.RawMessage(`{"n":1}`),
 	}}
 
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 		// env：用户变量在，AUTOMATION_* 覆盖同名用户变量。
 		assert.Equal(t, "acme/tools", spec.Env["REPO"])
 		assert.Equal(t, "3", spec.Env["AUTOMATION_ID"])
@@ -54,7 +54,7 @@ func TestRunSource_GivenScriptOutput_ThenItemsAreDedupedAndStateAdvances(t *test
 		assert.Equal(t, "1796860800123", string(raw[0]["receivedAt"]))
 		assert.JSONEq(t, `{"X-GitHub-Event":"issues"}`, string(raw[0]["headers"]))
 		assert.JSONEq(t, `{"n":1}`, string(raw[0]["body"]))
-		return &hookexec.RunResult{
+		return &scriptexec.RunResult{
 			ExitCode: 0, Duration: 15 * time.Millisecond,
 			Stdout: []byte(`{"items":[
 				{"title":"PR #1","dedupeKey":"k1"},
@@ -90,10 +90,10 @@ func TestRunSource_GivenScriptOutput_ThenItemsAreDedupedAndStateAdvances(t *test
 func TestRunSource_GivenNoEventsAndNoState_ThenEmptyArrayAndPreviousState(t *testing.T) {
 	e := newTestEnv(t)
 	a := sourceAutomation()
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 		assert.Equal(t, "[]", string(spec.Stdin))
 		assert.Equal(t, automation_entity.TriggerManual, spec.Env["AUTOMATION_TRIGGER"])
-		return &hookexec.RunResult{ExitCode: 0, Stdout: []byte(`{"items":[{"title":"新条目"}]}`)}, nil
+		return &scriptexec.RunResult{ExitCode: 0, Stdout: []byte(`{"items":[{"title":"新条目"}]}`)}, nil
 	})
 
 	res, err := e.svc.RunSource(e.ctx, a, automation_entity.TriggerManual, nil)
@@ -104,7 +104,7 @@ func TestRunSource_GivenNoEventsAndNoState_ThenEmptyArrayAndPreviousState(t *tes
 
 func TestRunSource_GivenNonZeroExit_ThenFailsWithExitCodeAndKeepsState(t *testing.T) {
 	e := newTestEnv(t)
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{
 		ExitCode: 3, Stderr: []byte("boom"), Stdout: []byte(`{"items":[{"title":"不该用"}]}`),
 	}, nil)
 
@@ -120,7 +120,7 @@ func TestRunSource_GivenNonZeroExit_ThenFailsWithExitCodeAndKeepsState(t *testin
 
 func TestRunSource_GivenTimeout_ThenFails(t *testing.T) {
 	e := newTestEnv(t)
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{TimedOut: true, ExitCode: -1}, nil)
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{TimedOut: true, ExitCode: -1}, nil)
 
 	res, err := e.svc.RunSource(e.ctx, sourceAutomation(), automation_entity.TriggerSchedule, nil)
 	require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestRunSource_GivenTimeout_ThenFails(t *testing.T) {
 // 输出撞上 256 KB 上限时手里这份是不完整的：即使截断后的片段恰好能解析，也不能派发。
 func TestRunSource_GivenTruncatedOutput_ThenFailsWithoutParsing(t *testing.T) {
 	e := newTestEnv(t)
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{
 		Stdout: []byte(`{"items":[]}`), StdoutTruncated: true,
 	}, nil)
 
@@ -149,7 +149,7 @@ func TestRunSource_GivenTruncatedOutput_ThenFailsWithoutParsing(t *testing.T) {
 
 func TestRunSource_GivenInvalidJSON_ThenFailsWithParseError(t *testing.T) {
 	e := newTestEnv(t)
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{Stdout: []byte("not json")}, nil)
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{Stdout: []byte("not json")}, nil)
 
 	res, err := e.svc.RunSource(e.ctx, sourceAutomation(), automation_entity.TriggerSchedule, nil)
 	require.NoError(t, err)
@@ -290,7 +290,7 @@ func TestRunSource_GivenNoDataSourceAndScheduleTrigger_ThenNoItems(t *testing.T)
 // state 不是对象（比如脚本写了个数组）违反 stdout 契约：当解析失败，不写 any state。
 func TestRunSource_GivenNonObjectState_ThenParseFailure(t *testing.T) {
 	e := newTestEnv(t)
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{
 		Stdout: []byte(`{"items":[],"state":[1,2]}`),
 	}, nil)
 
@@ -304,7 +304,7 @@ func TestRunSource_GivenNonObjectState_ThenParseFailure(t *testing.T) {
 // 失败原因走 i18n 码，界面上是能读的一句话而不是英文常量名。
 func TestRunSource_FailureReasonIsLocalized(t *testing.T) {
 	e := newTestEnv(t)
-	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&hookexec.RunResult{
+	e.runner.EXPECT().Run(e.ctx, gomock.Any()).Return(&scriptexec.RunResult{
 		Stdout: []byte(`{}`), StdoutTruncated: true,
 	}, nil)
 

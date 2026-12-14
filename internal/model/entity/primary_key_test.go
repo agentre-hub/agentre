@@ -12,7 +12,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/hook_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
@@ -41,8 +40,6 @@ func allEntities() []any {
 		&chat_entity.PendingDelete{},
 		&chat_entity.Session{},
 		&department_entity.Department{},
-		&hook_entity.Hook{},
-		&hook_entity.HookEvent{},
 		&issue_entity.Issue{},
 		&issue_entity.IssueLabel{},
 		&issue_entity.Label{},

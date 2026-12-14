@@ -17,7 +17,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo/mock_automation_repo"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
@@ -31,7 +31,7 @@ type switchRunner struct {
 	current automation_svc.ScriptRunner
 }
 
-func (r *switchRunner) Run(ctx context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (r *switchRunner) Run(ctx context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	r.mu.Lock()
 	cur := r.current
 	r.mu.Unlock()
@@ -43,16 +43,16 @@ func (r *switchRunner) Run(ctx context.Context, spec hookexec.RunSpec) (*hookexe
 
 // fixedRunner 交回一份准备好的脚本执行结果。
 type fixedRunner struct {
-	result *hookexec.RunResult
+	result *scriptexec.RunResult
 	err    error
 }
 
-func (r *fixedRunner) Run(context.Context, hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (r *fixedRunner) Run(context.Context, scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	return r.result, r.err
 }
 
-func sourceOK(state string) *hookexec.RunResult {
-	return &hookexec.RunResult{
+func sourceOK(state string) *scriptexec.RunResult {
+	return &scriptexec.RunResult{
 		ExitCode: 0,
 		Stdout:   []byte(`{"items":[{"title":"PR #1","dedupeKey":"k1"}],"state":` + state + `}`),
 	}
@@ -581,7 +581,7 @@ func TestTrigger_GivenScriptFailure_ThenRecordKeepsCauseAndStderrTail(t *testing
 		stderr = append(stderr, []byte("boom line\n")...)
 	}
 	stderr = append(stderr, []byte("last-line-marker")...)
-	e.withRunner(&fixedRunner{result: &hookexec.RunResult{ExitCode: 2, Stderr: stderr}})
+	e.withRunner(&fixedRunner{result: &scriptexec.RunResult{ExitCode: 2, Stderr: stderr}})
 
 	res, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
 		AutomationID: a.ID, Source: automation_entity.TriggerSchedule,
@@ -824,16 +824,16 @@ func TestListRuns_GivenRecords_ThenCamelCaseDTOWithOptionalSession(t *testing.T)
 // seqRunner 按顺序交回几次脚本结果，并记下每次的 stdin。
 type seqRunner struct {
 	mu      sync.Mutex
-	results []*hookexec.RunResult
+	results []*scriptexec.RunResult
 	stdins  [][]byte
 }
 
-func (r *seqRunner) Run(_ context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (r *seqRunner) Run(_ context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stdins = append(r.stdins, append([]byte(nil), spec.Stdin...))
 	if len(r.results) == 0 {
-		return &hookexec.RunResult{Stdout: []byte(`{"items":[]}`)}, nil
+		return &scriptexec.RunResult{Stdout: []byte(`{"items":[]}`)}, nil
 	}
 	res := r.results[0]
 	r.results = r.results[1:]
@@ -856,7 +856,7 @@ func TestTrigger_GivenQueuedEvents_ThenTheyReachTheScriptAsStdin(t *testing.T) {
 	e := newRunEnv(t)
 	a := automationWithSource()
 	e.addAutomation(a)
-	runner := &seqRunner{results: []*hookexec.RunResult{
+	runner := &seqRunner{results: []*scriptexec.RunResult{
 		{Stdout: []byte(`{"items":[{"title":"PR #1","dedupeKey":"k1"}]}`)},
 		{Stdout: []byte(`{"items":[]}`)},
 	}}
@@ -914,7 +914,7 @@ type gateRunner struct {
 	release   chan struct{}
 }
 
-func (g *gateRunner) Run(ctx context.Context, _ hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (g *gateRunner) Run(ctx context.Context, _ scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	g.mu.Lock()
 	g.entered++
 	n := g.entered
@@ -922,7 +922,7 @@ func (g *gateRunner) Run(ctx context.Context, _ hookexec.RunSpec) (*hookexec.Run
 	g.enteredCh <- n
 	select {
 	case <-g.release:
-		return &hookexec.RunResult{Stdout: []byte(`{"items":[]}`)}, nil
+		return &scriptexec.RunResult{Stdout: []byte(`{"items":[]}`)}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

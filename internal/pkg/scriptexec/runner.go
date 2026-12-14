@@ -1,6 +1,6 @@
-// Package hookexec 按声明的解释器执行脚本 Hook：写临时文件后起子进程，
-// 注入 env、限时限输出。新增解释器 = 往 registry 加一条（OCP）。
-package hookexec
+// Package scriptexec 按声明的解释器执行用户脚本（自动化的数据源）：写临时文件后起子进程，
+// 注入 env 与 stdin、限时限输出。新增解释器 = 往 registry 加一条（OCP）。
+package scriptexec
 
 import (
 	"context"
@@ -14,8 +14,8 @@ import (
 )
 
 var (
-	errUnknownInterpreter      = errors.New("hookexec: unknown interpreter")
-	errInterpreterNotInstalled = errors.New("hookexec: interpreter not installed")
+	errUnknownInterpreter      = errors.New("scriptexec: unknown interpreter")
+	errInterpreterNotInstalled = errors.New("scriptexec: interpreter not installed")
 )
 
 // ScriptRunner 执行一段脚本并返回采集到的输出。

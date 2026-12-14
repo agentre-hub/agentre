@@ -205,6 +205,15 @@ const (
 	AutomationSkippedQueued      // 已经有一条运行在排队
 	AutomationScriptStderrTail   // 运行记录里的 stderr 尾部
 	AutomationScriptStdoutTail   // stderr 为空时的 stdout 尾部
+	// 自动化把派发失败的原因写进运行记录，用户读的就是这句：按界面语言渲染，不出现命令行
+	// 写法与原始设备指纹（派发原因正文仍用 code.DispatchReason*）。
+	AutomationDispatchNoDevice                  // 没有能跑这名 Agent 的设备（表头）
+	AutomationDispatchDeviceUnavailable         // 选定的会话设备跑不了这名 Agent（表头）
+	AutomationDispatchDeviceGone                // 选定的会话设备已不存在
+	AutomationDispatchDeviceUnnamed             // 给用户看的设备名：没有名字的设备
+	AutomationDispatchModelUnsupported          // 选的模型目标后端不支持
+	AutomationDispatchPermissionModeUnsupported // 选的权限模式目标后端不支持
+	AutomationDispatchStartTurnFailed           // 这一轮回话起不来
 )
 
 // Department 13000~13999

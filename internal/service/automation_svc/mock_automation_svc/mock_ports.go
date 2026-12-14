@@ -13,7 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	hookexec "github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	scriptexec "github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	automation_svc "github.com/agentre-hub/agentre/internal/service/automation_svc"
 	devicefp "github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	gomock "go.uber.org/mock/gomock"
@@ -173,10 +173,10 @@ func (m *MockScriptRunner) EXPECT() *MockScriptRunnerMockRecorder {
 }
 
 // Run mocks base method.
-func (m *MockScriptRunner) Run(ctx context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (m *MockScriptRunner) Run(ctx context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Run", ctx, spec)
-	ret0, _ := ret[0].(*hookexec.RunResult)
+	ret0, _ := ret[0].(*scriptexec.RunResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

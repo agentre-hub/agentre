@@ -267,131 +267,85 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	target, ok := h.pickDispatch(w, r, req, a)
+	engineID, ok := h.resolveDispatchEngine(w, r, req)
 	if !ok {
 		return
 	}
-	if err := h.conversations.CheckCtlOverrides(ctx, a.ID, target.engineProfileID, 0, overrides); err != nil {
-		writeOverrideErr(w, err)
+	// 新会话的派发(方案 → 覆盖 → 建会话 → 钉住 → 起轮)与自动化共用一份实现;这里只补控制
+	// API 自己的两件事:派发关系 / 子代理卡必须在起轮之前登记,以及按 --wait 等结果。
+	// 卡片的释放由 follow 的 defer 负责(起轮失败时也走它),所以 BeforeSend 不再另外交一份。
+	follow := &turnFollow{cancelObserve: func() {}}
+	started, err := chat_svc.StartDispatchedSession(ctx, h.conversations, h.chat, &chat_svc.DispatchedSessionRequest{
+		Purpose: newSessionPurpose(req), AgentID: a.ID, AgentName: a.Name, ProjectID: req.ProjectID,
+		EngineProfileID: engineID, Device: devicefp.Carrier(strings.TrimSpace(req.Device)),
+		Title: newSessionTitle(req, a.Name), Text: req.Text, Images: toSendImages(req.Images),
+		Overrides: overrides, Isolated: req.Isolated,
+		BeforeSend: func(ctx context.Context, sessionID int64) (bool, func()) {
+			// 登记同样先于起轮:只有会话 token 才有派发方,卡片也要攒住子会话第一时间的步骤。
+			follow.dispatch = h.beginDispatch(ctx, cred, req, sessionID)
+			follow.card, follow.carded = h.watchSubagentCard(ctx, cred, req, sessionID)
+			return req.Wait || follow.carded || follow.dispatch.recorded(), nil
+		},
+	})
+	if err != nil {
+		follow.close()
+		h.writeDispatchErr(w, r, err, follow.dispatch)
 		return
 	}
-	c, ok := h.createConversation(w, r, req, a, target.engineProfileID)
-	if !ok {
-		return
-	}
-	// 钉在首轮之前:Send 此后直接用钉住的设备与引擎配置,不再重新派发(会话不能换设备)。
-	if err := h.conversations.PinCtlDispatch(ctx, c.SessionID, target.engineProfileID, target.device); err != nil {
-		writeErr(w, http.StatusInternalServerError, "pin the dispatched device failed: "+err.Error())
-		return
-	}
-	if err := h.conversations.ApplyCtlOverrides(ctx, c.SessionID, overrides); err != nil {
-		writeOverrideErr(w, err)
-		return
-	}
-	h.dispatch(w, r, cred, req, c)
+	follow.turn, follow.cancelObserve, follow.release = started.Turn, started.CancelObserve, started.Release
+	defer follow.close()
+	dispatch := follow.dispatch
+	dispatch.started(ctx)
+	logger.Ctx(ctx).Info("ctl_svc.serveSend: dispatched",
+		zap.Int64("agentId", a.ID),
+		zap.Int64("sessionId", started.SessionID),
+		zap.Bool("continue", false),
+		zap.Bool("wait", req.Wait))
+	h.afterTurnStarted(w, r, cred, req, started.Conversation, started.Send, follow)
 }
 
-// dispatchTarget 是新会话派发的结果:用哪份引擎配置、跑在哪台设备上。
-type dispatchTarget struct {
-	engineProfileID int64
-	device          devicefp.Carrier
+// resolveDispatchEngine 解析 --engine(名字或 id)。不存在的引擎配置是用法错误(422,列出可选的)。
+func (h *ctlHandler) resolveDispatchEngine(w http.ResponseWriter, r *http.Request, req sendRequest) (int64, bool) {
+	ref := strings.TrimSpace(req.Engine)
+	if ref == "" {
+		return 0, true
+	}
+	engine, err := h.conversations.ResolveCtlEngine(r.Context(), ref)
+	var notFound *chat_svc.CtlEngineNotFoundError
+	switch {
+	case errors.As(err, &notFound):
+		writeErr(w, http.StatusUnprocessableEntity, notFound.Error())
+		return 0, false
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "resolve the engine failed: "+err.Error())
+		return 0, false
+	}
+	return engine.ID, true
 }
 
-// pickDispatch 按共享派发函数为新会话挑设备与引擎配置(spec「agrctl」):--engine 点名的引擎
-// 配置不存在是用法错误(422,列出可选的);--device 不是参与派发的设备是用法错误(422,列出
-// 可选的),是但规则不通过报它的原因(409);没给 --device 时取规则选中的那台,没有任何设备
-// 通过时逐台列出原因(409)。失败时已写好响应并交回 false。
-func (h *ctlHandler) pickDispatch(w http.ResponseWriter, r *http.Request, req sendRequest, a agentResolved) (dispatchTarget, bool) {
-	ctx := r.Context()
-	var engineID int64
-	if ref := strings.TrimSpace(req.Engine); ref != "" {
-		engine, err := h.conversations.ResolveCtlEngine(ctx, ref)
-		var notFound *chat_svc.CtlEngineNotFoundError
-		switch {
-		case errors.As(err, &notFound):
-			writeErr(w, http.StatusUnprocessableEntity, notFound.Error())
-			return dispatchTarget{}, false
-		case err != nil:
-			writeErr(w, http.StatusInternalServerError, "resolve the engine failed: "+err.Error())
-			return dispatchTarget{}, false
-		}
-		engineID = engine.ID
+// newSessionPurpose 是新会话的用途:--isolated 是一次性隔离子会话,其余是普通对话会话。
+func newSessionPurpose(req sendRequest) chat_svc.SessionPurpose {
+	if req.Isolated {
+		return chat_svc.SessionPurposeSubagentCall
 	}
-	plan, err := h.conversations.CtlDispatchPlan(ctx, a.ID, req.ProjectID, engineID)
-	if err != nil || plan == nil {
-		msg := "plan the dispatch failed"
-		if err != nil {
-			msg += ": " + err.Error()
-			logger.Ctx(ctx).Error("ctl_svc.pickDispatch: plan failed",
-				zap.Int64("agentId", a.ID), zap.Int64("projectId", req.ProjectID),
-				zap.Int64("engineProfileId", engineID), zap.Error(err))
-		}
-		writeErr(w, http.StatusInternalServerError, msg)
-		return dispatchTarget{}, false
-	}
-	target := dispatchTarget{engineProfileID: plan.EngineProfileID, device: plan.Chosen}
-	if ref := strings.TrimSpace(req.Device); ref != "" {
-		var options []string
-		candidates := make([]ctlaccount.DeviceRef, len(plan.Devices))
-		for i, d := range plan.Devices {
-			options = append(options, d.Name)
-			candidates[i] = ctlaccount.DeviceRef{
-				Fingerprint: string(d.Fingerprint), Label: d.Name, Names: d.Names, Reserved: d.Reserved,
-			}
-		}
-		i, err := ctlaccount.ResolveDevice(candidates, ref)
-		if err != nil {
-			writeErr(w, http.StatusUnprocessableEntity, err.Error())
-			return dispatchTarget{}, false
-		}
-		if i < 0 {
-			writeErr(w, http.StatusUnprocessableEntity, ctlaccount.UnknownDeviceMessage(ref, a.Name, options))
-			return dispatchTarget{}, false
-		}
-		chosen := plan.Devices[i]
-		if !chosen.Eligible {
-			writeErr(w, http.StatusConflict, ctlaccount.RequestedDeviceMessage(a.Name, verdictOf(chosen)))
-			return dispatchTarget{}, false
-		}
-		target.device = chosen.Fingerprint
-		return target, true
-	}
-	if !plan.Found {
-		verdicts := make([]ctlaccount.DeviceVerdict, 0, len(plan.Devices))
-		for _, d := range plan.Devices {
-			verdicts = append(verdicts, verdictOf(d))
-		}
-		writeErr(w, http.StatusConflict, ctlaccount.NowhereToRunMessage(a.Name, verdicts))
-		return dispatchTarget{}, false
-	}
-	return target, true
+	return chat_svc.SessionPurposeUserChat
 }
 
-// verdictOf 把一台设备的不通过原因交给命令行的措辞(与账号模式同一份)。
-func verdictOf(d chat_svc.CtlDevice) ctlaccount.DeviceVerdict {
-	v := ctlaccount.DeviceVerdict{Name: d.Name}
-	if r := d.Reason; r != nil {
-		v.Reason = ctlaccount.Reason{Code: r.Code, LastSeen: r.LastSeen, Runtime: r.Runtime, Labels: r.Labels,
-			Project: r.Project, Provider: r.Provider, Engine: r.Engine}
+// newSessionTitle 是新会话的标题;没给时按 agent 起一个。
+func newSessionTitle(req sendRequest, agentName string) string {
+	if title := strings.TrimSpace(req.Title); title != "" {
+		return title
 	}
-	return v
+	return "ctl: " + agentName
 }
 
-// createConversation 为一次新派发建会话并带回它的对话身份。engineProfileID 是它随后要钉住的
-// 引擎配置(0 = 成员生效的那份),新会话的权限模式按它的默认档算。
+// createConversation 建一条会话并带回它的对话身份(ACP session/new 用;它不派发,也不钉设备)。
 func (h *ctlHandler) createConversation(
 	w http.ResponseWriter, r *http.Request, req sendRequest, a agentResolved, engineProfileID int64,
 ) (*chat_svc.CtlConversation, bool) {
-	purpose := chat_svc.SessionPurposeUserChat
-	if req.Isolated {
-		purpose = chat_svc.SessionPurposeSubagentCall
-	}
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		title = "ctl: " + a.Name
-	}
 	ensured, err := h.chat.EnsureSession(r.Context(), &chat_svc.EnsureSessionRequest{
-		Purpose: purpose, AgentID: a.ID, ProjectID: req.ProjectID, Title: title, EngineProfileID: engineProfileID,
+		Purpose: newSessionPurpose(req), AgentID: a.ID, ProjectID: req.ProjectID,
+		Title: newSessionTitle(req, a.Name), EngineProfileID: engineProfileID,
 	})
 	if err != nil || ensured == nil || ensured.SessionID <= 0 {
 		writeErr(w, http.StatusInternalServerError, "create session failed")
@@ -404,6 +358,50 @@ func (h *ctlHandler) createConversation(
 	}
 	c.AgentName = a.Name
 	return c, true
+}
+
+// writeDispatchErr 把新会话派发的失败翻成控制 API 的状态码与文案:引擎配置 / 设备不对是用法
+// 错误(422),派发规则拒绝是 409,起轮撞上在跑的轮次是 409,其余 500。
+func (h *ctlHandler) writeDispatchErr(w http.ResponseWriter, r *http.Request, err error, dispatch dispatchHandle) {
+	var (
+		nowhere  *chat_svc.CtlNowhereToRunError
+		notElig  *chat_svc.CtlDeviceNotEligibleError
+		unknown  *chat_svc.CtlDeviceUnknownError
+		usage    *ctlaccount.UsageError
+		override *chat_svc.CtlOverrideError
+		step     *chat_svc.CtlDispatchError
+	)
+	stepName := chat_svc.CtlDispatchStep("")
+	if errors.As(err, &step) {
+		stepName = step.Step
+	}
+	switch {
+	case errors.As(err, &nowhere), errors.As(err, &notElig):
+		writeErr(w, http.StatusConflict, err.Error())
+	case errors.As(err, &unknown), errors.As(err, &usage):
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.As(err, &override):
+		writeErr(w, http.StatusUnprocessableEntity, override.Error())
+	case stepName == chat_svc.CtlDispatchStepPlan:
+		writeErr(w, http.StatusInternalServerError, "plan the dispatch failed: "+err.Error())
+	case stepName == chat_svc.CtlDispatchStepCreateSession:
+		writeErr(w, http.StatusInternalServerError, "create session failed")
+	case stepName == chat_svc.CtlDispatchStepReadSession:
+		writeErr(w, http.StatusInternalServerError, "read created session failed")
+	case stepName == chat_svc.CtlDispatchStepPin:
+		writeErr(w, http.StatusInternalServerError, "pin the dispatched device failed: "+err.Error())
+	case stepName == chat_svc.CtlDispatchStepOverrides:
+		writeOverrideErr(w, err)
+	case stepName == chat_svc.CtlDispatchStepStartTurn:
+		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
+		if isSessionRunningErr(err) {
+			writeErr(w, http.StatusConflict, errSessionRunning)
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "start turn failed: "+err.Error())
+	default:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // steer 把插话排进正在跑的这一轮并写响应;这一轮恰好已收口时什么都不写、交回 false,
@@ -451,7 +449,39 @@ func (h *ctlHandler) afterFirstTurn(ctx context.Context, target *chat_svc.CtlCon
 	return fresh
 }
 
-// dispatch 在 target 上起一轮,按 req.Wait 立即返回或等到结果。
+// turnFollow 是一次 send 之后跟着这一轮的那些句柄:子代理卡、派发行、终态订阅,以及 BeforeSend
+// 交回的收尾函数。它们默认由调用方的 defer 释放;移交给后台 goroutine 的那一份由它自己释放,
+// 各自记着是否已移交。
+//
+// 新会话路径的这些句柄在起轮之前就登记好了(见 StartDispatchedSession 的 BeforeSend),
+// 继续一条会话的路径在 dispatch 里现场登记,收尾逻辑同一份。
+type turnFollow struct {
+	card          chat_svc.CtlSendWatch
+	carded        bool
+	dispatch      dispatchHandle
+	turn          <-chan chat_svc.TurnResult
+	cancelObserve func()
+	release       func()
+	// cardDetached / observeDetached 表示已移交后台 goroutine。
+	cardDetached, observeDetached bool
+}
+
+// close 释放还没移交的那几份。
+func (f *turnFollow) close() {
+	if !f.cardDetached {
+		if f.card != nil {
+			f.card.Close()
+		}
+		if f.release != nil {
+			f.release()
+		}
+	}
+	if !f.observeDetached {
+		f.cancelObserve()
+	}
+}
+
+// dispatch 在 target 上起一轮,按 req.Wait 立即返回或等到结果(继续一条已有会话的路径)。
 func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, target *chat_svc.CtlConversation) {
 	sessionID := target.SessionID
 	// 派发关系:登记同样先于起轮;只有会话 token 才有派发方。
@@ -463,23 +493,11 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	// --wait 要等结果,要登记派发的、有卡片的异步 send 也要知道这一轮何时收尾:订阅必须在
 	// Send 之前(快 turn 的回执会丢)。
 	followDetached := !req.Wait && (carded || dispatch.recorded())
-	var (
-		turnCh        <-chan chat_svc.TurnResult
-		cancelObserve = func() {}
-	)
+	follow := &turnFollow{card: card, carded: carded, dispatch: dispatch, cancelObserve: func() {}}
 	if req.Wait || followDetached {
-		turnCh, cancelObserve = h.chat.ObserveTurn(sessionID)
+		follow.turn, follow.cancelObserve = h.chat.ObserveTurn(sessionID)
 	}
-	// 交给后台 goroutine 的那一份由它释放:卡片与订阅各自记着是否已移交。
-	cardDetached, observeDetached := false, false
-	defer func() {
-		if !cardDetached {
-			card.Close()
-		}
-		if !observeDetached {
-			cancelObserve()
-		}
-	}()
+	defer follow.close()
 
 	agentID := int64(0)
 	if !req.continuing() {
@@ -508,7 +526,16 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 		zap.Int64("sessionId", sessionID),
 		zap.Bool("continue", req.continuing()),
 		zap.Bool("wait", req.Wait))
+	h.afterTurnStarted(w, r, cred, req, target, sendResp, follow)
+}
 
+// afterTurnStarted 是一轮已经起来之后的收尾:写响应、绑定子代理卡,等结果(--wait)或把派发行
+// 与卡片交给后台跟着这一轮收口。新会话与继续一条会话两条路径共用这一份。
+func (h *ctlHandler) afterTurnStarted(
+	w http.ResponseWriter, r *http.Request, cred credential, req sendRequest,
+	target *chat_svc.CtlConversation, sendResp *chat_svc.SendResponse, follow *turnFollow,
+) {
+	sessionID := target.SessionID
 	out := sendDTO{
 		ConversationID: target.ConversationID, Agent: target.AgentName, Device: target.Device,
 		AssistantMessageID: sendResp.AssistantMessageID, Stream: sendResp.Stream,
@@ -518,7 +545,7 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	// 绑定以起轮成功为准(spec「Binding」规则 4)。不绑定时句柄的后续操作都是空操作。
 	// 异步 send 也在写响应之前判定:shell 调用拿到结果时,已绑上的那条已经是子代理卡;
 	// 父轮里还没有那条调用时绑定保持待定,不等它(Bind 不阻塞响应)。
-	card.Bind(r.Context(), chat_svc.CtlSendBindRequest{
+	follow.card.Bind(r.Context(), chat_svc.CtlSendBindRequest{
 		CallerSessionID: cred.ref.SessionID,
 		AgentName:       target.AgentName,
 		AgentID:         req.AgentID,
@@ -531,28 +558,28 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 
 	if !req.Wait {
 		switch {
-		case carded:
+		case follow.carded:
 			// 卡片与派发行跟着子轮收口:同一个后台收尾,派发行只落一次终态。
-			cardDetached, observeDetached = true, true
-			go h.finishCardLater(context.WithoutCancel(r.Context()), card, dispatch, turnCh, cancelObserve, sessionID)
-		case dispatch.recorded():
+			follow.cardDetached, follow.observeDetached = true, true
+			go h.finishCardLater(context.WithoutCancel(r.Context()), follow.card, follow.dispatch, follow.turn, follow.cancelObserve, sessionID)
+		case follow.dispatch.recorded():
 			// 响应不等收尾:后台盯着这一轮,收尾时把派发行落成终态。
-			observeDetached = true
-			go dispatch.track(context.WithoutCancel(r.Context()), turnCh, cancelObserve)
+			follow.observeDetached = true
+			go follow.dispatch.track(context.WithoutCancel(r.Context()), follow.turn, follow.cancelObserve)
 		}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
 
-	res, err := h.awaitConversation(r.Context(), sessionID, millis(req.TimeoutMs), turnCh)
+	res, err := h.awaitConversation(r.Context(), sessionID, millis(req.TimeoutMs), follow.turn)
 	if err != nil {
 		if r.Context().Err() != nil {
 			// CLI 断开/取消 → 中止该轮，不留悬空 turn（用 Background：请求 ctx 已取消）。
 			_, _ = h.chat.Stop(context.Background(), &chat_svc.StopRequest{SessionID: sessionID})
-			dispatch.finish(context.WithoutCancel(r.Context()), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendCanceled})
-			card.Finish(context.WithoutCancel(r.Context()), chat_svc.CtlSendOutcome{Status: chat_svc.CtlSendCanceled})
+			follow.dispatch.finish(context.WithoutCancel(r.Context()), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendCanceled})
+			follow.card.Finish(context.WithoutCancel(r.Context()), chat_svc.CtlSendOutcome{Status: chat_svc.CtlSendCanceled})
 		} else {
-			dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
+			follow.dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 		}
 		writeAwaitErr(w, err)
 		return
@@ -560,12 +587,12 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	if res.settled() {
 		// 派发行与卡片的终态一律在写响应之前落定:前台 shell 调用拿到结果时,两者都已收尾。
 		outcome := res.cardOutcome()
-		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: outcome.Status, ReplyMessageID: outcome.AssistantMessageID})
-		card.Finish(r.Context(), outcome)
+		follow.dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: outcome.Status, ReplyMessageID: outcome.AssistantMessageID})
+		follow.card.Finish(r.Context(), outcome)
 	} else {
 		// 等待输入或超时返回时这一轮还在跑:派发行与卡片跟着它直到真正收口。
-		cardDetached, observeDetached = true, true
-		go h.finishCardLater(context.WithoutCancel(r.Context()), card, dispatch, turnCh, cancelObserve, sessionID)
+		follow.cardDetached, follow.observeDetached = true, true
+		go h.finishCardLater(context.WithoutCancel(r.Context()), follow.card, follow.dispatch, follow.turn, follow.cancelObserve, sessionID)
 	}
 	out.outcomeDTO, out.Done = res.dto, res.settled()
 	if res.assistantMessageID > 0 {

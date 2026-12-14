@@ -33,7 +33,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
-	"github.com/agentre-hub/agentre/internal/repository/hook_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
@@ -52,7 +51,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
-	"github.com/agentre-hub/agentre/internal/service/hooktool_svc"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
 	"github.com/agentre-hub/agentre/internal/service/notification_svc"
 	"github.com/agentre-hub/agentre/internal/service/orgtool_svc"
@@ -141,11 +139,12 @@ func Init(ctx context.Context) (*Runtime, error) {
 	device_pref_repo.RegisterCLIPath(device_pref_repo.NewCLIPath())
 	department_repo.RegisterDepartment(department_repo.NewDepartment())
 	agent_repo.RegisterAgent(agent_repo.NewAgent())
-	hook_repo.RegisterHook(hook_repo.NewHook())
-	hook_repo.RegisterHookEvent(hook_repo.NewHookEvent())
 	automation_repo.RegisterAutomation(automation_repo.NewAutomation())
 	automation_repo.RegisterAutomationRun(automation_repo.NewAutomationRun())
 	automation_repo.RegisterAutomationSeenKey(automation_repo.NewAutomationSeenKey())
+	// 自动化服务：定义读写与数据源脚本在本机，触发管线接桌面端的真实端口（设备身份、同步通知、
+	// 按派发规则开新会话并起一轮、重启后继续跟会话）。调度器由 app 在聊天服务就绪之后启动。
+	initAutomation()
 	chat_repo.RegisterSession(chat_repo.NewSession())
 	chat_repo.RegisterPendingDelete(chat_repo.NewPendingDelete())
 	transcript_repo.RegisterMessage(transcript_repo.NewMessage())
@@ -241,13 +240,6 @@ func Init(ctx context.Context) (*Runtime, error) {
 	gw.RegisterMCP("/mcp/subagent/", subagent_svc.Default().MCPHandler())
 	subagent_svc.Default().SetGatewayBaseURL(gw.URL())
 	chat_svc.RegisterTurnMCPProvider(subagent_svc.Default().BuildTurnMCP)
-	// 挂脚本 Hook 工具 MCP handler(/mcp/hook/) + 注册 TurnMCPProvider:agent 开了 hook 工具
-	// 的会话 turn 注入该 MCP server(写操作/执行审批在服务端,见 hooktool_svc)。RegisterDeps
-	// (含 chat_svc.Chat())延迟到 app.go registerChatService() 中 RegisterChat 之后执行。
-	gw.RegisterMCP("/mcp/hook/", hooktool_svc.Default().MCPHandler())
-	hooktool_svc.Default().SetGatewayBaseURL(gw.URL())
-	chat_svc.RegisterTurnMCPProvider(hooktool_svc.Default().BuildTurnMCP)
-
 	// 本地控制 API(/ctl/*):供外部 `agrctl ctl` CLI 驱动——列 agent/项目、给指定 agent
 	// 建会话并派发任务(等价于「@ 某 agent 发消息」),无需注入 MCP。这里只挂 handler;
 	// deps(含 chat_svc.Chat())在 app.go registerChatService 的 RegisterChat 之后接线。
@@ -259,8 +251,8 @@ func Init(ctx context.Context) (*Runtime, error) {
 			logger.Default().Warn("ctl endpoint file write", zap.Error(err))
 		}
 	}
-	// 远端执行(agentred):daemon 上 CLI 子进程访问内置工具 MCP(org/subagent/
-	// hook)会被 daemon 改写成 daemon 本地 URL,再经 WS 反向请求隧道回 desktop。这里
+	// 远端执行(agentred):daemon 上 CLI 子进程访问内置工具 MCP(org/subagent)
+	// 会被 daemon 改写成 daemon 本地 URL,再经 WS 反向请求隧道回 desktop。这里
 	// 装配把隧道请求重放到 desktop 本机 gateway 的 dispatcher。无 client 超时:approval 类
 	// 工具可挂几分钟,由 MCP handler 自身上限收口(见 approvalTimeout)。
 	remote.RegisterMCPProxyDispatcher(remote.NewLocalGatewayDispatcher(gw.URL, &http.Client{}))

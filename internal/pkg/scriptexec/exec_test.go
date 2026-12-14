@@ -1,4 +1,4 @@
-package hookexec
+package scriptexec
 
 import (
 	"bytes"
@@ -15,8 +15,8 @@ func TestOSRunner_EchoJSON(t *testing.T) {
 	r := NewOSRunner()
 	res, err := r.Run(context.Background(), RunSpec{
 		Interpreter:    "sh",
-		Command:        `printf '{"events":[],"state":{"k":"%s"}}' "$HOOK_STATE"`,
-		Env:            map[string]string{"HOOK_STATE": "v1"},
+		Command:        `printf '{"items":[],"state":{"k":"%s"}}' "$SCRIPT_STATE"`,
+		Env:            map[string]string{"SCRIPT_STATE": "v1"},
 		Timeout:        5 * time.Second,
 		MaxOutputBytes: 64 * 1024,
 	})

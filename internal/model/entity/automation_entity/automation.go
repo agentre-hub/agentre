@@ -21,7 +21,7 @@ var ValidInterpreters = map[string]struct{}{
 	"bash": {}, "sh": {}, "node": {}, "python": {}, "pwsh": {}, "powershell": {}, "cmd": {},
 }
 
-// cronParser 与 hook_svc 调度器相同：只接受 5 段（分 时 日 月 周）表达式。
+// cronParser 与自动化调度器相同：只接受 5 段（分 时 日 月 周）表达式。
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
 // ParseCron 按调度器同一套规则解析 cron 表达式。

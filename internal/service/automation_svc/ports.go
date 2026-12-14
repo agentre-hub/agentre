@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -36,9 +36,9 @@ type ChangeNotifier interface {
 	Deleted(ctx context.Context, syncID string)
 }
 
-// ScriptRunner 执行一次数据源脚本；生产实现是 hookexec.NewOSRunner()。
+// ScriptRunner 执行一次数据源脚本；生产实现是 scriptexec.NewOSRunner()。
 type ScriptRunner interface {
-	Run(ctx context.Context, spec hookexec.RunSpec) (*hookexec.RunResult, error)
+	Run(ctx context.Context, spec scriptexec.RunSpec) (*scriptexec.RunResult, error)
 }
 
 // Clock 交回当前时刻（unix 毫秒），下次运行时间与{{date}}都以它为准。

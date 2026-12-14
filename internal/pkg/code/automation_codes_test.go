@@ -40,6 +40,14 @@ func TestAutomationCodesHaveBothLanguages(t *testing.T) {
 		"AutomationSkippedQueued":            AutomationSkippedQueued,
 		"AutomationScriptStderrTail":         AutomationScriptStderrTail,
 		"AutomationScriptStdoutTail":         AutomationScriptStdoutTail,
+
+		"AutomationDispatchNoDevice":                  AutomationDispatchNoDevice,
+		"AutomationDispatchDeviceUnavailable":         AutomationDispatchDeviceUnavailable,
+		"AutomationDispatchDeviceGone":                AutomationDispatchDeviceGone,
+		"AutomationDispatchDeviceUnnamed":             AutomationDispatchDeviceUnnamed,
+		"AutomationDispatchModelUnsupported":          AutomationDispatchModelUnsupported,
+		"AutomationDispatchPermissionModeUnsupported": AutomationDispatchPermissionModeUnsupported,
+		"AutomationDispatchStartTurnFailed":           AutomationDispatchStartTurnFailed,
 	}
 	zh := i18n.WithLanguage(context.Background(), "zh-cn")
 	en := i18n.WithLanguage(context.Background(), "en")

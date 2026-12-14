@@ -79,7 +79,7 @@ func rewriteMCPServersForDaemon(specs []agentruntime.MCPServerSpec, daemonBaseFn
 // —— 对模型来说是同一件事,因此答的也是同一句话。裸 HTTP 之所以不行:非 2xx 状态码会让 CLI 内嵌的
 // MCP 客户端把整条应答当传输层故障丢弃,body 里的话模型永远读不到,会话也因此白白等一个
 // 读不出语义的错误(R17)。改为 HTTP 200 包一个 JSON-RPC error:这正是本仓库其余几个内置
-// 工具 MCP server(org/subagent/hooktool_svc 的 writeRPCError)在工具执行失败时使用的
+// 工具 MCP server(pkg/agenttool 的 writeRPCError)在工具执行失败时使用的
 // 形状,MCP 客户端读它就是读一次普通的工具调用失败,原样喂给模型当 tool 输出——而不是让
 // CLI 报一个模型看不懂的基础设施错误。见 writeMCPTunnelUnavailable。
 func NewMCPTunnelHandler(notifierFn func(peerFingerprint devicefp.Initiator, conversationID string) NotifierPort) http.Handler {

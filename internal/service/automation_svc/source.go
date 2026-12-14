@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
 )
 
@@ -60,7 +60,7 @@ func (s *automationSvc) runScript(ctx context.Context, automationID int64, name,
 	}
 	defer s.releaseScript()
 	out := &SourceResult{Ran: true, State: orEmptyObject(run.stateJSON)}
-	res, runErr := s.runner.Run(ctx, hookexec.RunSpec{
+	res, runErr := s.runner.Run(ctx, scriptexec.RunSpec{
 		Interpreter:     run.interpreter,
 		InterpreterPath: run.interpreterPath,
 		Command:         run.script,

@@ -24,6 +24,9 @@ type AutomationRepo interface {
 	FindByName(ctx context.Context, name string) (*automation_entity.Automation, error)
 	// FindBySyncID 供同步适配器把载荷里的同步标识解析成本地行。
 	FindBySyncID(ctx context.Context, syncID string) (*automation_entity.Automation, error)
+	// FindBySyncIDAnyStatus 与 FindBySyncID 相同，但不按软删状态过滤：删除之后那一行还在，
+	// 删除通知要按它记着的同步元数据排一条墓碑。
+	FindBySyncIDAnyStatus(ctx context.Context, syncID string) (*automation_entity.Automation, error)
 	List(ctx context.Context) ([]*automation_entity.Automation, error)
 	// ListDue 返回到点的自动化：启用、开着定时、next_run_at 落在 (0, now]。
 	ListDue(ctx context.Context, now int64) ([]*automation_entity.Automation, error)
@@ -162,6 +165,18 @@ func (r *automationRepo) FindByName(ctx context.Context, name string) (*automati
 func (r *automationRepo) FindBySyncID(ctx context.Context, syncID string) (*automation_entity.Automation, error) {
 	out := &automation_entity.Automation{}
 	err := db.Ctx(ctx).Where("sync_id = ? AND status = ?", syncID, consts.ACTIVE).First(out).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *automationRepo) FindBySyncIDAnyStatus(ctx context.Context, syncID string) (*automation_entity.Automation, error) {
+	out := &automation_entity.Automation{}
+	err := db.Ctx(ctx).Where("sync_id = ? AND sync_id != ''", syncID).First(out).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

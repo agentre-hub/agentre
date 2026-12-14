@@ -15,7 +15,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -150,6 +150,9 @@ func (r *fakeAutomationRepo) FindByName(context.Context, string) (*automation_en
 	return nil, nil
 }
 func (r *fakeAutomationRepo) FindBySyncID(context.Context, string) (*automation_entity.Automation, error) {
+	return nil, nil
+}
+func (r *fakeAutomationRepo) FindBySyncIDAnyStatus(context.Context, string) (*automation_entity.Automation, error) {
 	return nil, nil
 }
 func (r *fakeAutomationRepo) List(context.Context) ([]*automation_entity.Automation, error) {
@@ -479,7 +482,7 @@ func (p *fakePublisher) AutomationChanged(id int64) {
 
 type errRunner struct{}
 
-func (errRunner) Run(context.Context, hookexec.RunSpec) (*hookexec.RunResult, error) {
+func (errRunner) Run(context.Context, scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 	return nil, errors.New("unexpected script run")
 }
 

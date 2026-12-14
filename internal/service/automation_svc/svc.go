@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -74,7 +74,7 @@ func WithDeviceIdentity(d DeviceIdentity) Option { return func(s *automationSvc)
 // WithChangeNotifier 注入定义变化的通知口；不注入就静默（单机 / 单测）。
 func WithChangeNotifier(n ChangeNotifier) Option { return func(s *automationSvc) { s.notifier = n } }
 
-// WithScriptRunner 注入脚本执行器；默认是真起子进程的 hookexec.NewOSRunner()。
+// WithScriptRunner 注入脚本执行器；默认是真起子进程的 scriptexec.NewOSRunner()。
 func WithScriptRunner(r ScriptRunner) Option { return func(s *automationSvc) { s.runner = r } }
 
 // WithClock 注入时钟；默认是系统时钟。
@@ -92,7 +92,7 @@ func WithPublisher(p Publisher) Option { return func(s *automationSvc) { s.publi
 // New 构造实现。生产由 bootstrap 用真实端口装配。
 func New(opts ...Option) AutomationSvc {
 	s := &automationSvc{
-		runner:    hookexec.NewOSRunner(),
+		runner:    scriptexec.NewOSRunner(),
 		clock:     systemClock{},
 		scriptSem: make(chan struct{}, maxConcurrentScripts),
 		retryWait: sleepRetry,
@@ -110,6 +110,17 @@ func Automation() AutomationSvc { return defaultSvc }
 
 // SetDefault 由 bootstrap 注入实现。
 func SetDefault(s AutomationSvc) { defaultSvc = s }
+
+// ChangedEvent 是「定义或运行记录变了」在 Wails 事件总线上的名字。界面据此重拉列表与记录：
+// 定时触发、远程触发与运行记录的状态变化都不经过用户操作，没有它就只能干等下一次交互。
+const ChangedEvent = "automation:changed"
+
+// SetPublisher 由 app 在 wails ctx 就绪后接上事件源；没接时（单测、单机构建）静默。
+func SetPublisher(p Publisher) {
+	if s, ok := defaultSvc.(*automationSvc); ok {
+		s.publisher = p
+	}
+}
 
 type systemClock struct{}
 
@@ -167,7 +178,7 @@ func (s *automationSvc) notify(ctx context.Context, op, syncID string) {
 }
 
 func (s *automationSvc) ProbeInterpreters(_ context.Context) ([]InterpreterOption, error) {
-	avail := hookexec.Probe(runtime.GOOS)
+	avail := scriptexec.Probe(runtime.GOOS)
 	out := make([]InterpreterOption, 0, len(avail))
 	for _, a := range avail {
 		out = append(out, InterpreterOption{Key: a.Key, Path: a.Path, Installed: a.Installed})
