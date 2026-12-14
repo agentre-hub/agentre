@@ -26,8 +26,9 @@ Usage:
   agrctl list sessions [filters] [-o json]      sessions on this desktop (first column: session id)
   agrctl get session <session>                  one session as JSON (unknown fields are omitted)
   agrctl messages <session> [--last n] [--full] the last turns of a session (--before <cursor> pages back)
-  agrctl pending [<session>] [-o json]          questions and tool permissions waiting for an answer
-  agrctl answer <session> <id> --option … | --text … | --allow | --deny   answer one pending item
+  agrctl pending [<session> | --session <id>] [-o json]   questions and tool permissions waiting for an answer
+  agrctl answer <session> <id> --option … | --text … | --allow | --deny [--as <ext>]   answer one pending item
+  agrctl bind --code <6-digit> --as <external_id> --name <name>   redeem a plugin binding code (plugin identity only)
   agrctl acp --agent <name>                     run as an ACP v1 agent over stdio (account mode needs AGENTRE_TOKEN, see agrctl acp --help)
   agrctl login [--server <url>]                 log this machine's agrctl into an account (opens a device login)
   agrctl logout                                 revoke this agrctl device on the server and delete its login
@@ -41,9 +42,9 @@ Usage:
   agrctl list devices | get device <d> | update device <d> --name <n> | delete device <d> | upgrade device <d>
                                                 account mode only; see 'agrctl help device'
 
-Resources: agent, department (dept), project (proj), provider, model, engine, memory.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, app.
 <ref> is a numeric id, a name, or a parent/child path (projects, departments);
-a model is <provider>/<model id>; a memory is its id (m58 or 58). Flags that name
+a model is <provider>/<model id>; a memory is its id (m58 or 58); an app is its id or name. Flags that name
 another resource (--department, --parent, --provider, --lead, …) take
 the same forms. A <session> is always the full session UUID that agrctl send prints.
 
@@ -65,7 +66,7 @@ follow and continue other sessions, but cannot send to its own session, stop one
 
 Exit codes: 0 ok · 1 failed, rejected, session running or executor unreachable ·
 2 usage error (unknown command or flag, missing value, ambiguous ref, unsupported
-value) · 3 needs a human (a secret must be typed in a terminal: NEEDS TTY) ·
+value) · 3 needs a human (NEEDS TTY) or external account not bound / missing --as ·
 4 waiting for input (pending items on stdout) · 5 wait timed out (still running).`
 
 // shellTimeoutNote 是长时间等待的 shell 超时提醒(send --wait 与 wait 共用)。
@@ -139,11 +140,12 @@ agrctl messages instead.
   --until-idle   exit when the session goes idle (exit 0) or waits for input (exit 4)
 Follows until Ctrl-C otherwise; reconnects from the last cursor if the connection drops.`
 
-const stopUsage = `agrctl stop <session> [-o json]
+const stopUsage = `agrctl stop <session> [--as <external_id>] [-o json]
 
 Stops the running turn and drops the steer messages not yet delivered, printing how many
 were dropped. A session that is not running is left alone ("session is not running", exit 0).
-An Agentre session cannot stop sessions.`
+An Agentre session cannot stop sessions. A plugin callback identity must pass --as and may only
+stop sessions it started.`
 
 const listSessionsUsage = `agrctl list sessions [--agent <name|id>] [--project <ref>] [--device <device>]
                      [--status running|idle|waiting|failed] [--mine] [--limit <n>] [-o json]
@@ -183,21 +185,73 @@ names the cursor: agrctl messages <session> --before <cursor> pages back.`)
 	return b.String()
 }
 
-const pendingUsage = `agrctl pending [<session>] [-o json]
+const pendingUsage = `agrctl pending [<session> | --session <id>] [--as <external_id>] [-o json]
 
 Lists what is waiting for an answer: kind question (an AskUserQuestion card, with its options),
 tool_permission (a tool, plan or execution approval) or approval (the card a session's agent raised
 by writing with agrctl, with its title and change summary). Without a session it covers every session
 that is waiting. -o json prints {items: [{id, session, kind, tool, input, questions, title, summary}]}.
-Answer with agrctl answer. An Agentre session can read pending items but not answer them.`
+Answer with agrctl answer. An Agentre session can read pending items but not answer them.
+A plugin callback identity must pass --as <external_id> (exit 3 if missing or not bound).`
 
-const answerUsage = `agrctl answer <session> <id> --option <text|number> [--option …] | --text <answer>
-agrctl answer <session> <id> --allow | --deny [--message <reason>]
+const answerUsage = `agrctl answer <session> <id> --option <text|number> [--option …] | --text <answer> [--as <external_id>]
+agrctl answer <session> <id> --allow | --deny [--message <reason>] [--as <external_id>]
 
 Answers one pending item (the id from agrctl pending). A question takes --option (its text, or its
 1-based number; repeat for multi-select) or --text. A tool permission or an approval card takes
 --allow or --deny, and on a tool permission --deny may carry the reason handed back to the agent. An item that was already answered elsewhere
-or timed out fails with "the pending item no longer exists" (exit 1). An Agentre session cannot answer.`
+or timed out fails with "the pending item no longer exists" (exit 1). An Agentre session cannot answer.
+A plugin callback identity must pass --as <external_id> (exit 3 if missing or not bound) and its
+--allow is always recorded as once (never session/always), attributed to "<plugin> · <person>".
+An app identity cannot approve or deny.`
+
+const bindUsage = `agrctl bind --code <6-digit> --as <external_id> [--name <display_name>] [-o json]
+
+Redeems a one-time 6-digit binding code generated in Agentre for a plugin callback identity.
+  --code <6-digit>       6-digit code shown in Agentre plugin settings (required)
+  --as <external_id>     external account id to bind (required; exit 3 if missing)
+  --name <display_name>  display name shown for confirmation (defaults to --as)
+  -o json                print {state, externalId, name}
+Only plugin identities may call bind; confirmation completes in Agentre.`
+
+const createUsage = `agrctl create <resource> [flags]
+
+Creates a resource. Run 'agrctl help <resource>' for exact flags and examples.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, app, token.
+
+Examples:
+  agrctl create app --dir ./my-app
+  agrctl create agent --name reviewer --department 研发部
+  agrctl create project --name docs --parent agentre --path ~/Code/agentre/docs
+  agrctl create memory --summary "Run lint before committing"`
+
+const updateUsage = `agrctl update <resource> <ref> [flags]
+
+Updates only the flags given. Run 'agrctl help <resource>' for exact flags and examples.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, app, device.
+
+Examples:
+  agrctl update app status-panel --autostart=false --restart
+  agrctl update agent reviewer --department 质量部`
+
+const deleteUsage = `agrctl delete <resource> <ref> [flags]
+
+Deletes a resource (memory is archived). Run 'agrctl help <resource>' for details.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, app, token, device.
+
+Examples:
+  agrctl delete app status-panel
+  agrctl delete project agentre/docs`
+
+const listUsage = `agrctl list <resource> [filters] [-o json]
+
+Lists resources as a table (or JSON array with -o json).
+Resources: agents, departments, projects, providers, models, engines, memories, apps, sessions, tokens, devices.`
+
+const getUsage = `agrctl get <resource> <ref>
+
+Prints one resource as JSON.
+Resources: agent, department, project, provider, model, engine, memory, app, session, device.`
 
 // withoutOutputFlags 去掉 -o/--output(help 里单独写成 -o json)。
 func withoutOutputFlags(defs []*flagDef) []*flagDef {
@@ -227,6 +281,18 @@ func verbUsage(verb string) string {
 		return pendingUsage
 	case "answer":
 		return answerUsage
+	case "bind":
+		return bindUsage
+	case "create":
+		return createUsage
+	case "update":
+		return updateUsage
+	case "delete":
+		return deleteUsage
+	case "list":
+		return listUsage
+	case "get":
+		return getUsage
 	case "rotate":
 		return tokenRotateUsage
 	case "test", "discover", "import":
@@ -288,6 +354,12 @@ func runHelp(args []string, w io.Writer) error {
 	if u := verbUsage(args[0]); u != "" && len(args) == 1 {
 		_, _ = fmt.Fprintln(w, u)
 		return nil
+	}
+	if len(args) == 2 && (args[0] == "create" || args[0] == "update" || args[0] == "delete" || args[0] == "list" || args[0] == "get") {
+		if spec := lookupKind(args[1]); spec != nil {
+			writeKindHelp(w, spec)
+			return nil
+		}
 	}
 	if (args[0] == "token" || args[0] == "tokens") && len(args) == 1 {
 		_, _ = fmt.Fprintln(w, tokenUsage)

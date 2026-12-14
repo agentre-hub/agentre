@@ -68,16 +68,17 @@ type fakeConversations struct {
 	tailResume  bool
 	tailSession int64
 
-	list             []*chat_svc.CtlConversation
-	listFilter       chat_svc.CtlListFilter
-	listErr          error
-	detail           *chat_svc.CtlConversationDetail
-	messages         *chat_svc.CtlMessagesPage
-	messagesSession  int64
-	messagesQuery    chat_svc.CtlMessagesQuery
-	answeredQuestion *questionAnswer
-	approvals        []chat_svc.CtlPendingApproval
-	answeredApproval *approvalAnswer
+	list                 []*chat_svc.CtlConversation
+	listFilter           chat_svc.CtlListFilter
+	listErr              error
+	detail               *chat_svc.CtlConversationDetail
+	messages             *chat_svc.CtlMessagesPage
+	messagesSession      int64
+	messagesQuery        chat_svc.CtlMessagesQuery
+	answeredQuestion     *questionAnswer
+	approvals            []chat_svc.CtlPendingApproval
+	answeredApproval     *approvalAnswer
+	lastApprovalDecision agenttool.Decision
 }
 
 type approvalAnswer struct {
@@ -216,6 +217,7 @@ func (f *fakeConversations) AnswerToolApproval(_ context.Context, sessionID int6
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.answeredApproval = &approvalAnswer{sessionID: sessionID, requestID: requestID, allow: decision.Allowed()}
+	f.lastApprovalDecision = decision
 	return nil
 }
 

@@ -97,6 +97,8 @@ func newDoc(kind agentrewire.CtlKind) *agentrewire.CtlResource {
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Model{Model: &agentrewire.CtlModel{}}}
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Memory{Memory: &agentrewire.CtlMemory{}}}
+	case agentrewire.CtlKind_CTL_KIND_APP:
+		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_App{App: &agentrewire.CtlApp{}}}
 	default:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{}}}
 	}
@@ -210,11 +212,23 @@ func runWrite(verb string, args []string, s *sys) error {
 		if err != nil {
 			return err
 		}
-		w.req.Id = docOf(w.target).id
-		label = cat.label(spec.kind, w.req.Id)
+		if spec == kindApp {
+			app := w.target.GetApp()
+			w.doc.GetApp().Id = app.GetId()
+			label = app.GetName()
+			if label == "" {
+				label = app.GetId()
+			}
+		} else {
+			w.req.Id = docOf(w.target).id
+			label = cat.label(spec.kind, w.req.Id)
+		}
 	}
 	if op == agentrewire.CtlOp_CTL_OP_DELETE {
 		w.req.Cascade, w.req.Force = p.on("cascade"), p.on("force")
+		if spec == kindApp {
+			w.req.Resource = w.doc
+		}
 		if err := confirmDelete(s, w.req.Caller, spec, label); err != nil {
 			return err
 		}
@@ -231,6 +245,20 @@ func runWrite(verb string, args []string, s *sys) error {
 	}
 	if spec == kindMemory {
 		cat.printMemoryWrite(s.stdout, op, resp)
+		return nil
+	}
+	if spec == kindApp && op == agentrewire.CtlOp_CTL_OP_CREATE {
+		created := resp.GetResource().GetApp()
+		name := created.GetName()
+		if name == "" {
+			name = resp.GetName()
+		}
+		id := created.GetId()
+		if id != "" {
+			_, _ = fmt.Fprintf(s.stdout, "app %s created (id %s)\n", name, id)
+		} else {
+			_, _ = fmt.Fprintf(s.stdout, "app %s created\n", name)
+		}
 		return nil
 	}
 	switch op {

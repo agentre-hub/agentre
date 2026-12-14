@@ -1020,6 +1020,8 @@ type SendRequest struct {
 	Text       string                   `json:"text"`
 	Images     []SendImage              `json:"images,omitempty"`
 	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	// Origin 标记本轮由哪个应用或插件回调发起；不进 Wails JSON，防止本地调用方伪造来源。
+	Origin *agentruntime.TurnOrigin `json:"-"`
 	// 新建会话路径（SessionID=0）专用：把会话挂到指定项目。
 	// 已存在的会话不应再传 ProjectID —— Send 会忽略它，project 在 Create 时定型。
 	ProjectID int64 `json:"projectId,omitempty"`

@@ -90,6 +90,15 @@ func CommandLine(server syncwire.PluginManifestServer) string {
 	return strings.Join(parts, " ")
 }
 
+// RunLine 把 app.json 的 run 派生成供展示与审批用的命令行；网页应用没有命令，返回空串。
+func (a *App) RunLine() string {
+	parts := make([]string, len(a.Run))
+	for i, arg := range a.Run {
+		parts[i] = quoteIfNeeded(arg)
+	}
+	return strings.Join(parts, " ")
+}
+
 func quoteIfNeeded(s string) string {
 	if s == "" || strings.ContainsAny(s, " \t\n\"'") {
 		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`

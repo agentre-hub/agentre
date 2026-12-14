@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ var sendFlags = []*flagDef{
 	{name: "timeout", value: "<duration>", usage: "with --wait: give up after this long (e.g. 90s, 10m) — exit 5"},
 	{name: "device", value: "<device>", usage: "new session: run on this device (name or fingerprint; \"本机\" / \"local\" = this desktop)"},
 	{name: "engine", value: "<name|id>", usage: "new session: run with this engine profile instead of the agent's own (this session only)"},
+	asFlag,
 	{name: "endpoint", value: "<url>", usage: "control endpoint URL   (env AGENTRE_CTL_ENDPOINT)"},
 	{name: "token", value: "<value>", usage: "with --endpoint: its credential (env AGENTRE_CTL_TOKEN); alone: a personal token (env AGENTRE_TOKEN)"},
 	outputFlag, outputFlagLong,
@@ -98,7 +100,7 @@ func runSend(args []string, s *sys) error {
 			return err
 		}
 		out = conversationReply(reply)
-	} else if out, err = desktopSend(x, p, args, text, images, timeout); err != nil {
+	} else if out, err = desktopSend(s, x, p, args, text, images, timeout, asJSON); err != nil {
 		return err
 	}
 	if p.on("wait") {
@@ -121,7 +123,8 @@ func runSend(args []string, s *sys) error {
 }
 
 // desktopSend 把一次 send 交给会话 / 桌面执行者的 /ctl/v1/send。
-func desktopSend(x *executor, p parsedArgs, args []string, text string, images []sendImage, timeout time.Duration) (conversationReply, error) {
+// 使用无固定超时的 HTTP client 与 Ctrl-C 可取消的 ctx，允许应用首次授权弹窗等待最长 10 分钟。
+func desktopSend(s *sys, x *executor, p parsedArgs, args []string, text string, images []sendImage, timeout time.Duration, asJSON bool) (conversationReply, error) {
 	session := last(p, "session")
 	body := map[string]any{"text": text, "wait": p.on("wait")}
 	if session != "" {
@@ -131,6 +134,9 @@ func desktopSend(x *executor, p parsedArgs, args []string, text string, images [
 	}
 	if p.on("steer") {
 		body["steer"] = true
+	}
+	if v := last(p, "as"); v != "" {
+		body["as"] = v
 	}
 	for flagName, field := range map[string]string{"model": "model", "cli-model": "cliModel", "effort": "effort", "permission-mode": "permissionMode"} {
 		if v := last(p, flagName); v != "" {
@@ -143,9 +149,11 @@ func desktopSend(x *executor, p parsedArgs, args []string, text string, images [
 	if timeout > 0 {
 		body["timeoutMs"] = timeout.Milliseconds()
 	}
+	ctx, stop := signal.NotifyContext(s.baseCtx(), os.Interrupt)
+	defer stop()
 	var out conversationReply
-	if err := x.ep.Post("/ctl/v1/send", body, &out); err != nil {
-		return conversationReply{}, conversationErr(err)
+	if err := x.ep.PostContext(ctx, "/ctl/v1/send", body, &out); err != nil {
+		return conversationReply{}, conversationErrJSON(err, asJSON)
 	}
 	return out, nil
 }

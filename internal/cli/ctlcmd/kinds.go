@@ -41,8 +41,9 @@ var (
 	kindModel      = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MODEL, name: "model", plural: "models"}
 	kindEngine     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_ENGINE, name: "engine", plural: "engines"}
 	kindMemory     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MEMORY, name: "memory", plural: "memories"}
+	kindApp        = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_APP, name: "app", plural: "apps"}
 
-	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory}
+	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory, kindApp}
 )
 
 // lookupKind 接受单数、复数与短名。
@@ -77,6 +78,7 @@ func init() {
 	initModelFlags()
 	initEngineFlags()
 	initMemoryFlags()
+	initAppFlags()
 }
 
 // strField 生成一个写字符串字段的 flag。

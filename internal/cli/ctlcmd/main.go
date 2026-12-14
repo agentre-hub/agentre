@@ -13,11 +13,15 @@
 package ctlcmd
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/agentre-hub/agentre/internal/pkg/ctlclient"
 )
 
 // Main is the process entry point; runs the command and exits. Never returns.
@@ -25,8 +29,9 @@ func Main(args []string) {
 	os.Exit(run(args, osSys()))
 }
 
-// sys 是一次调用能接触到的进程环境；测试注入假的 TTY 与密钥读取。
+// sys 是一次调用能接触到的进程环境；测试注入假的 TTY、取消上下文与密钥读取。
 type sys struct {
+	ctx            context.Context
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	lookupEnv      func(string) (string, bool)
@@ -36,6 +41,13 @@ type sys struct {
 	readSecret func(prompt string) (string, error)
 	// desktop 是全局 flag --desktop：强制本机桌面为执行者（run 在分派前从参数里取出）。
 	desktop bool
+}
+
+func (s *sys) baseCtx() context.Context {
+	if s != nil && s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
 }
 
 func osSys() *sys {
@@ -55,14 +67,18 @@ const (
 	exitFailed   = 1 // 执行失败、被拒绝、审批超时、连接不上执行者
 	exitUsage    = 2 // 未知子命令或 flag、缺必填项、定位有歧义
 	exitNeedsTTY = 3 // 没有 TTY 却要输入密钥
+	exitNotBound = 3 // 插件未绑定或缺少 --as
 	exitWaiting  = 4 // 会话在等待输入(stdout 为待处理项 JSON)
 	exitTimeout  = 5 // 等待超时,会话仍在运行
 )
 
 // cliError 是带退出码的错误；其它错误一律按执行失败（1）处理。
 type cliError struct {
-	code int
-	msg  string
+	code     int
+	errCode  string
+	asJSON   bool
+	needsTTY bool
+	msg      string
 }
 
 func (e *cliError) Error() string { return e.msg }
@@ -73,8 +89,23 @@ func usageErrorf(format string, a ...any) error {
 
 // needsTTY 是「要人来操作」：裸密钥 flag 却没有终端可读。
 func needsTTY(flagName string) error {
-	return &cliError{code: exitNeedsTTY, msg: fmt.Sprintf(
+	return &cliError{code: exitNeedsTTY, needsTTY: true, msg: fmt.Sprintf(
 		"--%s reads the value from an interactive terminal.\nAsk the user to run this command in their own terminal.", flagName)}
+}
+
+// codedErr 将包含稳定错误码的 ServerError 转换为带退出码和 JSON 输出标记的 cliError。
+func codedErr(err error, asJSON bool) error {
+	var se *ctlclient.ServerError
+	if !errors.As(err, &se) {
+		return err
+	}
+	if se.Code == "not_bound" {
+		return &cliError{code: exitNotBound, errCode: se.Code, asJSON: asJSON, msg: se.Message}
+	}
+	if se.Code != "" {
+		return &cliError{code: exitFailed, errCode: se.Code, asJSON: asJSON, msg: se.Message}
+	}
+	return errors.New(se.Message)
 }
 
 // run is the testable core; returns the exit code.
@@ -93,12 +124,19 @@ func run(args []string, s *sys) int {
 
 func dispatch(args []string, s *sys) error {
 	verb, rest := args[0], args[1:]
-	if u := verbUsage(verb); u != "" && wantsHelp(rest) {
-		_, _ = fmt.Fprintln(s.stdout, u)
-		return nil
-	}
 	if (verb == "list" || verb == "get") && len(rest) > 0 && isSessionResource(rest[0]) && wantsHelp(rest[1:]) {
 		_, _ = fmt.Fprintln(s.stdout, sessionResourceUsage(verb))
+		return nil
+	}
+	if (verb == "list" || verb == "get" || verb == "create" || verb == "update" || verb == "delete") &&
+		len(rest) > 0 && wantsHelp(rest[1:]) {
+		if spec := lookupKind(rest[0]); spec != nil {
+			writeKindHelp(s.stdout, spec)
+			return nil
+		}
+	}
+	if u := verbUsage(verb); u != "" && wantsHelp(rest) {
+		_, _ = fmt.Fprintln(s.stdout, u)
 		return nil
 	}
 	if deviceVerb(verb, rest) {
@@ -119,6 +157,8 @@ func dispatch(args []string, s *sys) error {
 		return runLogout(rest, s)
 	case "whoami":
 		return runWhoami(rest, s)
+	case "bind":
+		return runBind(rest, s)
 	case "send":
 		return runSend(rest, s)
 	case "wait":
@@ -154,11 +194,16 @@ func report(s *sys, err error) int {
 	err = accountErr(err)
 	var ce *cliError
 	if errors.As(err, &ce) {
+		if ce.asJSON && ce.errCode != "" {
+			raw, _ := json.Marshal(map[string]string{"code": ce.errCode, "error": ce.msg})
+			_, _ = fmt.Fprintln(s.stderr, string(raw))
+			return ce.code
+		}
 		prefix := "Error: "
-		switch ce.code {
-		case exitNeedsTTY:
+		switch {
+		case ce.needsTTY:
 			prefix = "NEEDS TTY: "
-		case exitWaiting, exitTimeout:
+		case ce.code == exitWaiting || ce.code == exitTimeout:
 			prefix = "" // 不是失败:会话在等输入 / 还在跑
 		}
 		_, _ = fmt.Fprintln(s.stderr, prefix+ce.msg)

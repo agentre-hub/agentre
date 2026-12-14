@@ -75,3 +75,31 @@ func TestResourceCatalog_GivenTheExecutorRefuses_ThenItsMessageIsShownAsIs(t *te
 
 	assert.EqualError(t, err, "this token lacks the read scope")
 }
+
+func TestResourceCatalog_GivenAppResourcesAndCodedErrors_ThenMatchesByIDOrNameAndPreservesCode(t *testing.T) {
+	appRes := func(id, name string) *agentrewire.CtlResource {
+		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_App{App: &agentrewire.CtlApp{
+			Id: id, Name: name, Kind: "program", State: "running",
+		}}}
+	}
+	c := fixedCatalog(t, map[agentrewire.CtlKind][]*agentrewire.CtlResource{
+		agentrewire.CtlKind_CTL_KIND_APP: {appRes("status-panel", "状态面板"), appRes("notes", "便签")},
+	})
+
+	assert.Equal(t, "app", KindName(agentrewire.CtlKind_CTL_KIND_APP))
+	it, err := c.Locate(agentrewire.CtlKind_CTL_KIND_APP, "status-panel")
+	require.NoError(t, err)
+	assert.Equal(t, "状态面板", it.GetApp().GetName())
+	it, err = c.Locate(agentrewire.CtlKind_CTL_KIND_APP, "便签")
+	require.NoError(t, err)
+	assert.Equal(t, "notes", it.GetApp().GetId())
+
+	errCat := NewResourceCatalog(func(context.Context, []byte) ([]byte, error) {
+		return nil, &ctlclient.ServerError{Status: 403, Code: "not_bound", Message: "external account is not bound"}
+	})
+	_, err = errCat.List(agentrewire.CtlKind_CTL_KIND_APP)
+	assert.EqualError(t, err, "external account is not bound")
+	var se *ctlclient.ServerError
+	require.True(t, errors.As(err, &se))
+	assert.Equal(t, "not_bound", se.Code)
+}

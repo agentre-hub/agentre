@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
@@ -66,9 +67,15 @@ type sessionListItem struct {
 	LastActivityAt string `json:"lastActivityAt,omitempty"`
 }
 
-func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request, cred credential) {
 	if !h.queryReady(w, r) {
 		return
+	}
+	if cred.ext {
+		if err := h.ext.gate.AllowResourceList(cred.subject, extidentity.ResourceConversations); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	var req conversationsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -105,6 +112,9 @@ func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]sessionListItem, 0, len(list))
 	for _, c := range list {
+		if cred.ext && !h.extCanSeeSession(cred.subject, c.ConversationID, false) {
+			continue
+		}
 		out = append(out, sessionListItem{
 			ID: c.ConversationID, Title: c.Title, Agent: c.AgentName, Device: c.Device,
 			Status: string(c.Status), LastActivityAt: rfc3339Ms(c.LastMessageAt),
@@ -117,6 +127,7 @@ func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request) 
 
 type conversationRequest struct {
 	ConversationID string `json:"conversationId"`
+	As             string `json:"as,omitempty"`
 }
 
 type usageDTO struct {
@@ -147,7 +158,7 @@ type sessionDetail struct {
 	LastText      string `json:"lastText,omitempty"`
 }
 
-func (h *ctlHandler) serveConversation(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveConversation(w http.ResponseWriter, r *http.Request, cred credential) {
 	if !h.queryReady(w, r) {
 		return
 	}
@@ -155,6 +166,12 @@ func (h *ctlHandler) serveConversation(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
+	}
+	if cred.ext {
+		if err := h.ext.gate.CheckSession(cred.subject, strings.TrimSpace(req.ConversationID), req.As, extidentity.OpRead); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	c, ok := h.lookupConversation(w, r, req.ConversationID)
 	if !ok {
@@ -238,6 +255,7 @@ type messagesRequest struct {
 	// Before 是上一页给出的不透明游标(现在是十进制 seq)。
 	Before string `json:"before,omitempty"`
 	Full   bool   `json:"full,omitempty"`
+	As     string `json:"as,omitempty"`
 }
 
 type messageDTO struct {
@@ -247,7 +265,7 @@ type messageDTO struct {
 	Blocks []chat_svc.CtlMessageBlock `json:"blocks,omitempty"`
 }
 
-func (h *ctlHandler) serveMessages(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveMessages(w http.ResponseWriter, r *http.Request, cred credential) {
 	if !h.queryReady(w, r) {
 		return
 	}
@@ -255,6 +273,12 @@ func (h *ctlHandler) serveMessages(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
+	}
+	if cred.ext {
+		if err := h.ext.gate.CheckSession(cred.subject, strings.TrimSpace(req.ConversationID), req.As, extidentity.OpRead); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	q := chat_svc.CtlMessagesQuery{Last: req.Last, Full: req.Full}
 	if req.Last < 0 {
@@ -293,6 +317,7 @@ func (h *ctlHandler) serveMessages(w http.ResponseWriter, r *http.Request) {
 
 type pendingRequest struct {
 	ConversationID string `json:"conversationId,omitempty"`
+	As             string `json:"as,omitempty"`
 }
 
 type pendingOptionDTO struct {
@@ -373,7 +398,7 @@ func pendingItems(session string, p pendingSnapshot) []pendingItemDTO {
 	return out
 }
 
-func (h *ctlHandler) servePending(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) servePending(w http.ResponseWriter, r *http.Request, cred credential) {
 	if !h.queryReady(w, r) {
 		return
 	}
@@ -384,8 +409,14 @@ func (h *ctlHandler) servePending(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	items := []pendingItemDTO{}
-	if strings.TrimSpace(req.ConversationID) != "" {
-		c, ok := h.lookupConversation(w, r, req.ConversationID)
+	if convID := strings.TrimSpace(req.ConversationID); convID != "" {
+		if cred.ext {
+			if err := h.ext.gate.CheckSession(cred.subject, convID, req.As, extidentity.OpPending); err != nil {
+				writeExtErr(w, err)
+				return
+			}
+		}
+		c, ok := h.lookupConversation(w, r, convID)
 		if !ok {
 			return
 		}
@@ -398,12 +429,21 @@ func (h *ctlHandler) servePending(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 		return
 	}
+	if cred.ext {
+		if err := h.ext.gate.CheckPendingAll(cred.subject, req.As); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+	}
 	waiting, err := h.conversations.ListCtlConversations(ctx, chat_svc.CtlListFilter{Status: chat_svc.CtlStatusWaiting, Limit: 500})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	for _, c := range waiting {
+		if cred.ext && !h.extCanSeeSession(cred.subject, c.ConversationID, true) {
+			continue
+		}
 		p, err := h.pendingOf(ctx, c.SessionID)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
@@ -425,11 +465,13 @@ type answerRequest struct {
 	// Decision 批准或拒绝工具权限:allow / deny;Message 是拒绝理由。
 	Decision string `json:"decision,omitempty"`
 	Message  string `json:"message,omitempty"`
+	// As 是插件专用身份必须声明的外部账号标识（应用不得传）。
+	As string `json:"as,omitempty"`
 }
 
 const errPendingGone = "the pending item no longer exists (already answered elsewhere or timed out)"
 
-func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request, cred credential) {
 	if !h.queryReady(w, r) {
 		return
 	}
@@ -441,6 +483,24 @@ func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.RequestID) == "" {
 		writeErr(w, http.StatusBadRequest, "requestId is required")
 		return
+	}
+	if cred.ext {
+		isApproval := strings.TrimSpace(req.Decision) != ""
+		var dec extidentity.ApprovalDecision
+		if isApproval {
+			switch strings.TrimSpace(req.Decision) {
+			case "allow", "once":
+				dec = extidentity.DecisionOnce
+			case "deny":
+				dec = extidentity.DecisionDeny
+			default:
+				dec = extidentity.ApprovalDecision(strings.TrimSpace(req.Decision))
+			}
+		}
+		if err := h.ext.gate.CheckAnswer(cred.subject, strings.TrimSpace(req.ConversationID), req.As, isApproval, dec); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	c, ok := h.lookupConversation(w, r, req.ConversationID)
 	if !ok {
@@ -505,15 +565,19 @@ func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		if req.Decision == "allow" {
 			kind = agenttool.DecisionOnce
 		}
-		if err := h.conversations.AnswerToolApproval(ctx, c.SessionID, a.RequestID, agenttool.Decision{Kind: kind}); err != nil {
+		decision := agenttool.Decision{
+			Kind:       kind,
+			AnsweredBy: h.extAnsweredBy(ctx, cred, req.As),
+		}
+		if err := h.conversations.AnswerToolApproval(ctx, c.SessionID, a.RequestID, decision); err != nil {
 			// 列出之后、作答之前被别处答掉或超时了。
-			writeErr(w, http.StatusNotFound, errPendingGone)
+			writeErrCode(w, http.StatusNotFound, "already_handled", errPendingGone)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"answered": true, "kind": pendingKindApproval})
 		return
 	}
-	writeErr(w, http.StatusNotFound, errPendingGone)
+	writeErrCode(w, http.StatusNotFound, "already_handled", errPendingGone)
 }
 
 // questionAnswers 把 --option / --text 映射成对这张提问卡的答案;不合法时交回用法错误文案。

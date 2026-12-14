@@ -150,6 +150,21 @@ UI
 
 With the login (not a personal token), a caller that is not a person at a terminal (agrctl's existing TTY + agent-CLI-marker rule) may read but is refused writes and sending / stopping / answering, with a hint to issue a personal token. This is a client-side guard rail only; the security boundary is the personal token's scope, which the server and agentred check. Memory is not offered by the account executor. This supersedes the 2026-09-22 resource-management design's "out-of-session calls only on the desktop host" and "no `agrctl login` / personal tokens / server as backend"; its terminal rule still decides approval on the desktop.
 
+### agrctl callers and dedicated identities
+
+The desktop control gateway (`internal/service/ctl_svc`) classifies every authenticated request into four caller classes (`ctl_svc/caller.go`):
+
+1. **`CallerHuman`** — process handshake token + TTY stdin without an agent CLI marker; resource writes (including `app`) execute directly.
+2. **`CallerExternal`** — process handshake token without a human TTY; resource writes wait on the desktop approval dialog queue.
+3. **`CallerSession`** — HMAC session token bound to `(agent, session)`; resource writes (including `create`/`update`/`delete app`, excluding `memory`) wait on an in-session approval card, while `stop` and `answer` remain forbidden.
+4. **`CallerExtIdentity`** — dedicated `agx_…` token issued by `internal/pkg/extidentity.Issuer` for a running program app (`KindApp`) or callback plugin (`KindPlugin`).
+
+All `CallerExtIdentity` route and operation checks run through the shared request-to-policy adapter `extidentity.CtlGate` (`internal/pkg/extidentity/ctl_gate.go`), which delegates every allow/deny decision to `extidentity.Policy` so desktop and `agentred` enforce identical rules:
+
+- **Program apps (`KindApp`)** must not pass `--as` and cannot override `permissionMode`, approve/deny tool approvals, or write resources. `list agents` and `list sessions` are filtered to granted agents and owned sessions; session reads/waits/stops apply only to owned sessions; concurrency is capped and reserved via `Policy.Reserve` (`busy`, HTTP 429). First-use `send` when ungranted waits up to 10 minutes on `AccessRequests` (`ctlclient` uses a zero-timeout HTTP client and cancels on `os.Interrupt`).
+- **Callback plugins (`KindPlugin`)** may redeem 6-digit codes via `agrctl bind --code … --as … --name …` (`CtlBindRequest`) and call `send` / `stop` / `pending` / `answer` with `--as <external_id>` (missing or unbound `--as` returns `not_bound` and exits with code `3`). `answer` is restricted to `once` or `deny` and attributes `answered_by` as `<plugin> · <person>`; `stop` is permitted only on sessions owned by that plugin.
+- Every session created through an `extidentity` token records ownership through the `ExtIdentityHost` (`app_sessions`) port before starting the turn and attaches `agentruntime.TurnOrigin{Kind, Name, Person}` to `chat_svc.SendRequest`.
+
 ## Layering conventions (cago framework style)
 
 - **Entity (rich model)** — validation around a single entity (`Check(ctx)`), state checks (`IsActive()`), and field serialization (`GetXxx/SetXxx`) methods all live on the entity. The service only coordinates across entities and orchestrates external dependencies. **Do not cram all the rules into the service.**
