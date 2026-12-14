@@ -466,6 +466,7 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_APP_LOG, "appLog"},
 		{agentrewire.RpcMethod_RPC_METHOD_APP_OPEN, "appOpen"},
 		{agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER, "appAgentAnswer"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS, "appSessions"},
 
 		{agentrewire.RpcMethod_RPC_METHOD_PROJECT_SET_LOCAL_PATH, "projectSetLocalPath"},
 		{agentrewire.RpcMethod_RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH, "projectClearLocalPath"},

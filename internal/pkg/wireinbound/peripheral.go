@@ -144,7 +144,7 @@ func registerProtobufPlugins(registry *protorpc.Registry, plugins PluginPort) {
 		Authenticated(optionalConverted(catalog)))
 }
 
-// registerProtobufApps 挂上全部 7 个 APP_* 方法；端口为 nil 时同样在鉴权后答 method not found。
+// registerProtobufApps 挂上全部 8 个 APP_* 方法；端口为 nil 时同样在鉴权后答 method not found。
 func registerProtobufApps(registry *protorpc.Registry, apps AppPort) {
 	var (
 		list        func(context.Context, *agentrewire.AppListRequest) (*agentrewire.AppListResponse, error)
@@ -154,6 +154,7 @@ func registerProtobufApps(registry *protorpc.Registry, apps AppPort) {
 		logFn       func(context.Context, *agentrewire.AppLogRequest) (*agentrewire.AppLogResponse, error)
 		openFn      func(context.Context, *agentrewire.AppOpenRequest) (*agentrewire.AppOpenResponse, error)
 		agentAnswer func(context.Context, *agentrewire.AppAgentAnswerRequest) (*agentrewire.AppAgentAnswerResponse, error)
+		sessions    func(context.Context, *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error)
 	)
 	if apps != nil {
 		list = apps.List
@@ -163,6 +164,7 @@ func registerProtobufApps(registry *protorpc.Registry, apps AppPort) {
 		logFn = apps.Log
 		openFn = apps.Open
 		agentAnswer = apps.AgentAnswer
+		sessions = apps.Sessions
 	}
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_LIST),
 		func() *agentrewire.AppListRequest { return &agentrewire.AppListRequest{} },
@@ -185,6 +187,9 @@ func registerProtobufApps(registry *protorpc.Registry, apps AppPort) {
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER),
 		func() *agentrewire.AppAgentAnswerRequest { return &agentrewire.AppAgentAnswerRequest{} },
 		Authenticated(optionalConverted(agentAnswer)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS),
+		func() *agentrewire.AppSessionsRequest { return &agentrewire.AppSessionsRequest{} },
+		Authenticated(optionalConverted(sessions)))
 }
 
 // registerProtobufBackendCredentials 把设备本地后端凭据一族挂上。端口缺席就不注册。

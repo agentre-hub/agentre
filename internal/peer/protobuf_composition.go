@@ -170,6 +170,12 @@ func (a desktopInboundApps) AgentAnswer(ctx context.Context, req *agentrewire.Ap
 	}
 	return nil, rpcerror.ErrMethodNotFound
 }
+func (a desktopInboundApps) Sessions(ctx context.Context, req *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.Sessions(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
 
 // desktopSelfFacts 把 device_facts_svc 的本机那一行交给 device.facts 的 handler。装配时
 // device_facts_svc 可能还没注入,所以每次调用时才取。

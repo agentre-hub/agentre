@@ -901,8 +901,10 @@ func (s *Service) cleanupFetchedStore(sourceType string, fetched pluginstore.Fet
 	}
 }
 
-// ListAppSessions 返回指定应用发起过的会话列表（来自 app_sessions kind=started，关联 chat_sessions 与 agents）。
-func (s *Service) ListAppSessions(ctx context.Context, appID string) ([]AppStartedSessionView, error) {
+const maxAppStartedSessions = 50
+
+// listLocalAppSessions 返回本机指定应用发起过的会话列表（来自 app_sessions kind=started，关联 chat_sessions 与 agents，最多 50 条）。
+func (s *Service) listLocalAppSessions(ctx context.Context, appID string) ([]AppStartedSessionView, error) {
 	if s.appSessionsRepo == nil || strings.TrimSpace(appID) == "" {
 		return []AppStartedSessionView{}, nil
 	}
@@ -921,7 +923,7 @@ func (s *Service) ListAppSessions(ctx context.Context, appID string) ([]AppStart
 		}
 	}
 
-	out := make([]AppStartedSessionView, 0, len(links))
+	out := make([]AppStartedSessionView, 0, min(len(links), maxAppStartedSessions))
 	for _, lk := range links {
 		if lk == nil || lk.Kind != app_entity.SessionKindStarted {
 			continue
@@ -948,6 +950,9 @@ func (s *Service) ListAppSessions(ctx context.Context, appID string) ([]AppStart
 			}
 		}
 		out = append(out, item)
+		if len(out) >= maxAppStartedSessions {
+			break
+		}
 	}
 	return out, nil
 }

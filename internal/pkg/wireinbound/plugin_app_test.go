@@ -112,6 +112,11 @@ func (f *fakeApps) AgentAnswer(context.Context, *agentrewire.AppAgentAnswerReque
 	return &agentrewire.AppAgentAnswerResponse{App: &agentrewire.DeviceAppState{Id: "a1"}}, nil
 }
 
+func (f *fakeApps) Sessions(context.Context, *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error) {
+	f.calls = append(f.calls, "sessions")
+	return &agentrewire.AppSessionsResponse{}, nil
+}
+
 func dialPeripheralWithAuth(t *testing.T, deps PeripheralDeps, auth protorpc.AuthState) (context.Context, *protorpc.Conn) {
 	t.Helper()
 	registry := protorpc.NewRegistry()
@@ -154,6 +159,7 @@ func callAllAppMethods(ctx context.Context, client *protorpc.Conn) map[string]er
 	_, errs["log"] = wirecall.AppLog(ctx, wirecall.On(client), &agentrewire.AppLogRequest{AppId: "a1"})
 	_, errs["open"] = wirecall.AppOpen(ctx, wirecall.On(client), &agentrewire.AppOpenRequest{AppId: "a1"})
 	_, errs["agentAnswer"] = wirecall.AppAgentAnswer(ctx, wirecall.On(client), &agentrewire.AppAgentAnswerRequest{AppId: "a1", Allow: true})
+	_, errs["sessions"] = wirecall.AppSessions(ctx, wirecall.On(client), &agentrewire.AppSessionsRequest{AppId: "a1"})
 	return errs
 }
 
@@ -179,7 +185,7 @@ func TestPluginsAndApps_GivenPorts_WhenAnAuthenticatedExecutorCalls_ThenAll18Met
 		"bindStart", "bindStatus", "events", "callTool", "pageCall", "catalog",
 	}, plugins.calls)
 	assert.ElementsMatch(t, []string{
-		"list", "install", "control", "update", "log", "open", "agentAnswer",
+		"list", "install", "control", "update", "log", "open", "agentAnswer", "sessions",
 	}, apps.calls)
 }
 

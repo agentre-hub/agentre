@@ -143,6 +143,21 @@ type WebAppInstaller interface {
 	InstallWebApp(ctx context.Context, dir string, manifest *pluginspec.App) (apphost.App, error)
 }
 
+// AppStartedSession 描述一条由程序应用发起过的会话摘要。
+type AppStartedSession struct {
+	ConversationID string
+	Title          string
+	AgentSyncID    string
+	AgentName      string
+	State          string
+	CreatedAt      int64
+}
+
+// AppSessionLister 是可选端口，列出指定程序应用在本机发起过的会话（按创建时间倒序，最多 50 条）。
+type AppSessionLister interface {
+	ListAppSessions(ctx context.Context, appID string) ([]AppStartedSession, error)
+}
+
 var (
 	_ PluginHost     = (*pluginhost.Host)(nil)
 	_ AppHost        = (*apphost.Manager)(nil)

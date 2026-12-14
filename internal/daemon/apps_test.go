@@ -28,6 +28,7 @@ import (
 
 	daemonmigrations "github.com/agentre-hub/agentre/internal/daemon/migrations"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
+	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -757,4 +758,129 @@ func TestDaemonExtSessions_RunningCountsRemoteAndFallback(t *testing.T) {
 
 	sessions.MarkEnded("conv-remote-idle")
 	assert.Equal(t, 3, sessions.Running(sub))
+}
+
+// Given 两个程序应用 app-a 与 app-b、以及仅被通知而非发起的会话和已删除行的会话，
+// When  调用入站 APP_SESSIONS 查询 app-a 与 app-b 发起过的会话，
+// Then  只返回各自发起且行仍存在的会话，按时间倒序排列、最多 50 条，且标题/状态/agent 信息正确映射。
+func TestDaemonApps_Sessions_GivenTwoAppsStartedNotifiedMissingAndOrdering(t *testing.T) {
+	prevSessionRepo := session_repo.Session()
+	session_repo.RegisterSession(session_repo.NewSession())
+	t.Cleanup(func() { session_repo.RegisterSession(prevSessionRepo) })
+
+	dir := t.TempDir()
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+	g, dbCtx := testDaemonDB(t)
+
+	insertRow := func(cid, title, agentSyncID, lifecycle string, createdAt int64) {
+		t.Helper()
+		require.NoError(t, session_repo.Session().Upsert(dbCtx, &session_repo.DaemonSession{
+			ConversationID:  cid,
+			PeerFingerprint: "sha256:peer",
+			Title:           title,
+			AgentSyncID:     agentSyncID,
+			LifecycleState:  lifecycle,
+			Createtime:      createdAt,
+		}))
+	}
+
+	// app-a 发起 5 条不同状态会话 + 1 条行已删除的会话。
+	insertRow("conv-a-old", "Older check", "ag-ops", wire.SessionLifecycleIdle, 1000)
+	insertRow("conv-a-run", "Live run", "ag-ops", wire.SessionLifecycleRunning, 3000)
+	insertRow("conv-a-wait", "Waiting approval", "ag-sec", ctlaccount.StatusWaiting, 2000)
+	insertRow("conv-a-fail", "Failed job", "ag-ops", wire.SessionLifecycleFailed, 4000)
+	insertRow("conv-a-stop", "", "ag-ops", wire.SessionLifecycleInterrupted, 5000)
+
+	for _, item := range []struct {
+		cid string
+		at  int64
+	}{
+		{"conv-a-old", 1000},
+		{"conv-a-run", 3000},
+		{"conv-a-wait", 2000},
+		{"conv-a-fail", 4000},
+		{"conv-a-stop", 5000},
+		{"conv-a-gone", 6000}, // daemon_sessions 中无行，应被跳过
+	} {
+		require.NoError(t, st.RecordExtSession(item.cid, state.ExtSessionOwner{
+			SubjectKind: string(extidentity.KindApp),
+			SubjectID:   "app-a",
+			CreatedAt:   item.at,
+		}))
+	}
+
+	// 另一主体（插件）发起的会话 + 仅存在 daemon_sessions 而非 app-a 发起（如仅被通知）的会话。
+	insertRow("conv-plugin-started", "Plugin chat", "ag-ops", wire.SessionLifecycleIdle, 7000)
+	require.NoError(t, st.RecordExtSession("conv-plugin-started", state.ExtSessionOwner{
+		SubjectKind: string(extidentity.KindPlugin),
+		SubjectID:   "plg-1",
+		CreatedAt:   7000,
+	}))
+	insertRow("conv-notified-only", "Notified chat", "ag-ops", wire.SessionLifecycleIdle, 8000)
+
+	// app-b 发起 55 条会话，验证按最新倒序截断到 50 条。
+	for i := 1; i <= 55; i++ {
+		cid := fmt.Sprintf("conv-b-%02d", i)
+		ts := int64(10000 + i*10)
+		insertRow(cid, fmt.Sprintf("Task %02d", i), "ag-ops", wire.SessionLifecycleIdle, ts)
+		require.NoError(t, st.RecordExtSession(cid, state.ExtSessionOwner{
+			SubjectKind: string(extidentity.KindApp),
+			SubjectID:   "app-b",
+			CreatedAt:   ts,
+		}))
+	}
+
+	da, err := newDaemonApps(dbCtx, daemonAppsOptions{
+		DataDir: dir,
+		State:   st,
+		DB:      g,
+		AgentName: func(syncID string) string {
+			switch syncID {
+			case "ag-ops":
+				return "Ops Bot"
+			case "ag-sec":
+				return "Sec Bot"
+			default:
+				return ""
+			}
+		},
+	})
+	require.NoError(t, err)
+	defer func() { _ = da.Close(context.Background()) }()
+
+	respA, err := da.AppPort().Sessions(context.Background(), &agentrewire.AppSessionsRequest{AppId: "app-a"})
+	require.NoError(t, err)
+	require.Len(t, respA.Sessions, 5)
+
+	assert.Equal(t, []string{"conv-a-stop", "conv-a-fail", "conv-a-run", "conv-a-wait", "conv-a-old"}, []string{
+		respA.Sessions[0].ConversationId,
+		respA.Sessions[1].ConversationId,
+		respA.Sessions[2].ConversationId,
+		respA.Sessions[3].ConversationId,
+		respA.Sessions[4].ConversationId,
+	})
+	assert.Equal(t, "conv-a-stop", respA.Sessions[0].Title, "空标题回退为 conversation_id")
+	assert.Equal(t, "stopped", respA.Sessions[0].State)
+	assert.Equal(t, "failed", respA.Sessions[1].State)
+	assert.Equal(t, "running", respA.Sessions[2].State)
+	assert.Equal(t, "waiting", respA.Sessions[3].State)
+	assert.Equal(t, "Sec Bot", respA.Sessions[3].AgentName)
+	assert.Equal(t, "ag-sec", respA.Sessions[3].AgentSyncId)
+	assert.Equal(t, "done", respA.Sessions[4].State)
+	assert.Equal(t, "Ops Bot", respA.Sessions[4].AgentName)
+	assert.Equal(t, int64(1000), respA.Sessions[4].CreatedAt)
+
+	respB, err := da.AppPort().Sessions(context.Background(), &agentrewire.AppSessionsRequest{AppId: "app-b"})
+	require.NoError(t, err)
+	require.Len(t, respB.Sessions, 50)
+	assert.Equal(t, "conv-b-55", respB.Sessions[0].ConversationId)
+	assert.Equal(t, "conv-b-06", respB.Sessions[49].ConversationId)
+
+	// 读库失败如实报错，不冒充「没有发起过会话」。
+	sqlDB, err := g.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+	_, err = da.AppPort().Sessions(context.Background(), &agentrewire.AppSessionsRequest{AppId: "app-a"})
+	require.Error(t, err)
 }

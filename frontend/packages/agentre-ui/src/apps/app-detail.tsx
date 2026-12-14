@@ -96,6 +96,7 @@ export interface AppDetailProps {
   port: AppsPort;
   renderApp?: (app: AppView) => React.ReactNode;
   initialTab?: AppDetailTab;
+  refreshKey?: number;
   onBack: () => void;
   onAppChanged: (updated: AppView, announcement?: string) => void;
   onReload: () => void;
@@ -115,6 +116,7 @@ export function AppDetail({
   port,
   renderApp,
   initialTab = "view",
+  refreshKey = 0,
   onBack,
   onAppChanged,
   onReload,
@@ -582,6 +584,8 @@ export function AppDetail({
                 app={app}
                 agents={agents}
                 port={port}
+                active={effectiveTab === "settings"}
+                refreshKey={refreshKey}
                 onAppChanged={onAppChanged}
                 onOpenSecrets={(fieldKey) =>
                   setSecretState({ open: true, fieldKey })

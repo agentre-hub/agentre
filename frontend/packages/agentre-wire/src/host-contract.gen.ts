@@ -92,6 +92,7 @@ export const desktopAnsweredMethods: readonly string[] = [
   "appLog",
   "appOpen",
   "appAgentAnswer",
+  "appSessions",
   "projectSetLocalPath",
   "projectClearLocalPath",
 ];
@@ -179,4 +180,5 @@ export const agentredAnsweredMethods: readonly string[] = [
   "appLog",
   "appOpen",
   "appAgentAnswer",
+  "appSessions",
 ];

@@ -380,6 +380,21 @@ func (c *Client) AppAgentAnswer(ctx context.Context, appID string, allow bool, a
 	return AppFromProto(resp.App), nil
 }
 
+func (c *Client) AppSessions(ctx context.Context, appID string) ([]AppStartedSession, error) {
+	if err := c.requireConn(); err != nil {
+		return nil, err
+	}
+	resp, err := wirecall.AppSessions(ctx, c.conn, &agentrewire.AppSessionsRequest{AppId: appID})
+	if err != nil {
+		return nil, FromRPCError(err)
+	}
+	out := make([]AppStartedSession, 0, len(resp.Sessions))
+	for _, s := range resp.Sessions {
+		out = append(out, AppStartedSessionFromProto(s))
+	}
+	return out, nil
+}
+
 // ── DeviceClient (by device fingerprint) ────────────────────────────────────
 
 // DeviceClient 基于 Dialer 按设备指纹借用连接、发起调用并在返回时自动归还租约。
@@ -599,6 +614,16 @@ func (d *DeviceClient) AppAgentAnswer(ctx context.Context, deviceFingerprint, ap
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.AppAgentAnswer(ctx, appID, allow, agentSyncIDs)
+		return callErr
+	})
+	return out, err
+}
+
+func (d *DeviceClient) AppSessions(ctx context.Context, deviceFingerprint, appID string) ([]AppStartedSession, error) {
+	var out []AppStartedSession
+	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
+		var callErr error
+		out, callErr = c.AppSessions(ctx, appID)
 		return callErr
 	})
 	return out, err

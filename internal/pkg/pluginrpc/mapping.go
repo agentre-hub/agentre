@@ -383,6 +383,33 @@ func AppOpenInfoFromProto(resp *agentrewire.AppOpenResponse) apphost.OpenInfo {
 	}
 }
 
+// AppStartedSessionToProto 把 AppStartedSession 翻成线上的 AppStartedSession。
+func AppStartedSessionToProto(s AppStartedSession) *agentrewire.AppStartedSession {
+	return &agentrewire.AppStartedSession{
+		ConversationId: sanitizeUTF8(s.ConversationID),
+		Title:          sanitizeUTF8(s.Title),
+		AgentSyncId:    sanitizeUTF8(s.AgentSyncID),
+		AgentName:      sanitizeUTF8(s.AgentName),
+		State:          sanitizeUTF8(s.State),
+		CreatedAt:      s.CreatedAt,
+	}
+}
+
+// AppStartedSessionFromProto 把线上的 AppStartedSession 翻回 AppStartedSession。
+func AppStartedSessionFromProto(p *agentrewire.AppStartedSession) AppStartedSession {
+	if p == nil {
+		return AppStartedSession{}
+	}
+	return AppStartedSession{
+		ConversationID: p.ConversationId,
+		Title:          p.Title,
+		AgentSyncID:    p.AgentSyncId,
+		AgentName:      p.AgentName,
+		State:          p.State,
+		CreatedAt:      p.CreatedAt,
+	}
+}
+
 // BindStatusToProto 把 extidentity.BindStatus 翻成线上的 PluginBindStatusResponse。
 func BindStatusToProto(st extidentity.BindStatus) *agentrewire.PluginBindStatusResponse {
 	return &agentrewire.PluginBindStatusResponse{

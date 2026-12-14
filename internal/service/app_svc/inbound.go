@@ -17,6 +17,7 @@ func (s *Service) initInboundHandlers() {
 	s.rpcHandlers = &pluginrpc.Handlers{
 		DeviceFingerprint: s.localFingerprint(),
 		Apps:              &rpcAppHostAdapter{Manager: s.manager, svc: s},
+		AppSessionLister:  &rpcAppSessionLister{svc: s},
 		WebApps:           &rpcWebAppInstaller{svc: s},
 		Store:             s.store,
 		AccessRequests:    s.access,
@@ -89,6 +90,29 @@ func (a *rpcAppHostAdapter) SetSecrets(ctx context.Context, appID string, values
 		a.svc.notifyChanged()
 	}
 	return out, err
+}
+
+type rpcAppSessionLister struct {
+	svc *Service
+}
+
+func (l *rpcAppSessionLister) ListAppSessions(ctx context.Context, appID string) ([]pluginrpc.AppStartedSession, error) {
+	views, err := l.svc.listLocalAppSessions(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pluginrpc.AppStartedSession, 0, len(views))
+	for _, v := range views {
+		out = append(out, pluginrpc.AppStartedSession{
+			ConversationID: v.ConversationID,
+			Title:          v.Title,
+			AgentSyncID:    v.AgentSyncID,
+			AgentName:      v.AgentName,
+			State:          v.State,
+			CreatedAt:      v.UpdatedAt,
+		})
+	}
+	return out, nil
 }
 
 type rpcWebAppInstaller struct {

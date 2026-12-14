@@ -206,12 +206,12 @@ func (a *App) PendingAppAgentAccessRequests() ([]app_svc.AppAgentAccessPrompt, e
 }
 
 // ListAppSessions 列出指定应用发起过的会话列表。
-func (a *App) ListAppSessions(appID string) ([]app_svc.AppStartedSessionView, error) {
+func (a *App) ListAppSessions(appID, deviceFingerprint string) ([]app_svc.AppStartedSessionView, error) {
 	svc, err := requireAppSvc()
 	if err != nil {
 		return nil, err
 	}
-	out, err := svc.ListAppSessions(a.appContext(), appID)
+	out, err := svc.ListAppSessions(a.appContext(), appID, deviceFingerprint)
 	return out, appError(err)
 }
 

@@ -260,6 +260,8 @@ func Contract() []Requirement {
 			"打开本机程序应用的端口转发映射，供转发与分享入口使用"},
 		{agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
 			"回答程序应用发起的使用 agent 授权请求"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"列出指定程序应用发起过的会话"},
 
 		// ── 只有桌面端会被问到的 ──
 		{agentrewire.RpcMethod_RPC_METHOD_PROJECT_SET_LOCAL_PATH, []Caller{CallerConsole}, []HostKind{HostDesktop},

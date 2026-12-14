@@ -285,6 +285,7 @@ export function AppsView({
             initialTab={
               pendingTab?.appId === selectedApp.id ? pendingTab.tab : undefined
             }
+            refreshKey={refreshKey}
             onBack={() => {
               setPendingTab(null);
               onSelect(null);

@@ -318,7 +318,7 @@ type AppSvc interface {
 	SetAppSecrets(ctx context.Context, id, deviceFingerprint string, secrets map[string]string, remove []string) error
 	GetAppLog(ctx context.Context, id, deviceFingerprint string) (string, error)
 	AnswerAgentAccess(ctx context.Context, id, deviceFingerprint string, allow bool, agentSyncIDs []string) (*AppView, error)
-	ListAppSessions(ctx context.Context, appID string) ([]AppStartedSessionView, error)
+	ListAppSessions(ctx context.Context, appID, deviceFingerprint string) ([]AppStartedSessionView, error)
 	OpenApp(ctx context.Context, id, deviceFingerprint string) (*OpenAppResult, error)
 
 	GetAppShare(ctx context.Context, id, deviceFingerprint string) (*AppShareView, error)

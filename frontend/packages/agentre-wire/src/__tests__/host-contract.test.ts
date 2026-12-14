@@ -70,6 +70,7 @@ describe("host answered methods", () => {
       "appLog",
       "appOpen",
       "appAgentAnswer",
+      "appSessions",
     ]) {
       expect(desktopAnsweredMethods).toContain(method);
       expect(agentredAnsweredMethods).toContain(method);

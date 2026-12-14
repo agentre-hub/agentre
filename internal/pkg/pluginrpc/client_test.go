@@ -478,3 +478,63 @@ func TestClient_ToolCallsOutliveDefaultCallTimeout(t *testing.T) {
 	_, err = client.AppList(ctx)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+type fakeAppSessionLister struct {
+	sessions []pluginrpc.AppStartedSession
+}
+
+func (f *fakeAppSessionLister) ListAppSessions(_ context.Context, _ string) ([]pluginrpc.AppStartedSession, error) {
+	return f.sessions, nil
+}
+
+func TestClient_AppSessions_RoundTripAndNilLister(t *testing.T) {
+	t.Parallel()
+
+	h := &pluginrpc.Handlers{
+		AppSessionLister: &fakeAppSessionLister{
+			sessions: []pluginrpc.AppStartedSession{
+				{
+					ConversationID: "conv-1",
+					Title:          "Daily check",
+					AgentSyncID:    "ag-1",
+					AgentName:      "Ops",
+					State:          "running",
+					CreatedAt:      1700000000000,
+				},
+			},
+		},
+	}
+	ctx, conn := dialTestWire(t, h, protorpc.AuthState{
+		Authenticated:     true,
+		DeviceFingerprint: "sha256:desk",
+		AccountID:         "acc-1",
+		Kind:              "desktop",
+	})
+	client := pluginrpc.NewClient(wirecall.On(conn))
+
+	got, err := client.AppSessions(ctx, "app-1")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "conv-1", got[0].ConversationID)
+	assert.Equal(t, "Daily check", got[0].Title)
+	assert.Equal(t, "ag-1", got[0].AgentSyncID)
+	assert.Equal(t, "Ops", got[0].AgentName)
+	assert.Equal(t, "running", got[0].State)
+	assert.Equal(t, int64(1700000000000), got[0].CreatedAt)
+
+	_, err = client.AppSessions(ctx, "   ")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, pluginrpc.ErrInvalidParams)
+
+	// Nil AppSessionLister -> method not found.
+	hNil := &pluginrpc.Handlers{}
+	ctx2, conn2 := dialTestWire(t, hNil, protorpc.AuthState{
+		Authenticated:     true,
+		DeviceFingerprint: "sha256:desk",
+		AccountID:         "acc-1",
+		Kind:              "desktop",
+	})
+	_, err = pluginrpc.NewClient(wirecall.On(conn2)).AppSessions(ctx2, "app-1")
+	require.Error(t, err)
+	assert.Equal(t, int32(rpcerror.CodeMethodNotFound), pluginrpc.CodeOf(err))
+}

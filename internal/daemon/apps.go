@@ -1,7 +1,9 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,6 +40,8 @@ const (
 	maxFactApps         = 100
 	maxFactAppDescBytes = 2048
 	maxFactAppIconBytes = 8 * 1024
+	// APP_SESSIONS 单次返回的会话上限。
+	maxAppStartedSessions = 50
 )
 
 type daemonAppsOptions struct {
@@ -54,16 +58,19 @@ type daemonAppsOptions struct {
 	Now            func() time.Time
 	OnFactsChanged func()
 	PublishEvent   func(pluginevents.Event)
+	AgentName      func(syncID string) string
 }
 
 // daemonApps 组合 agentred 侧的程序应用宿主（apphost.Manager）、独立市场缓存（apps/store）、
-// state.json 持久化与密钥仓、端口转发映射、授权弹窗等待协调器以及 7 个 AppPort RPC。
+// state.json 持久化与密钥仓、端口转发映射、授权弹窗等待协调器以及 8 个 AppPort RPC。
 type daemonApps struct {
 	state          *state.State
+	db             *gorm.DB
 	issuer         *extidentity.Issuer
 	gatewayURL     func() string
 	onFactsChanged func()
 	publishEvent   func(pluginevents.Event)
+	agentName      func(syncID string) string
 	now            func() time.Time
 
 	store       *pluginstore.Store
@@ -100,10 +107,12 @@ func newDaemonApps(ctx context.Context, opts daemonAppsOptions) (*daemonApps, er
 
 	da := &daemonApps{
 		state:          opts.State,
+		db:             opts.DB,
 		issuer:         issuer,
 		gatewayURL:     opts.GatewayURL,
 		onFactsChanged: opts.OnFactsChanged,
 		publishEvent:   opts.PublishEvent,
+		agentName:      opts.AgentName,
 		now:            nowFn,
 		store:          store,
 		access:         extidentity.NewAccessRequests(nowFn, 0),
@@ -146,10 +155,11 @@ func newDaemonApps(ctx context.Context, opts daemonAppsOptions) (*daemonApps, er
 
 	// WebApps 故意留 nil：agentred 只托管程序应用，拒绝安装 kind=web 目录并返回类型化错误。
 	da.rpcHandlers = &pluginrpc.Handlers{
-		Apps:           &daemonRPCAppAdapter{Manager: mgr, da: da},
-		Store:          store,
-		AccessRequests: da.access,
-		Now:            nowFn,
+		Apps:             &daemonRPCAppAdapter{Manager: mgr, da: da},
+		AppSessionLister: da,
+		Store:            store,
+		AccessRequests:   da.access,
+		Now:              nowFn,
 	}
 	return da, nil
 }
@@ -579,6 +589,83 @@ func (w *daemonAppPortWrapper) AgentAnswer(ctx context.Context, req *agentrewire
 		w.da.triggerFactsChanged()
 	}
 	return resp, err
+}
+
+func (w *daemonAppPortWrapper) Sessions(ctx context.Context, req *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error) {
+	return w.inner.Sessions(ctx, req)
+}
+
+// ListAppSessions 返回指定程序应用在本机发起过的会话列表（关联 daemon_sessions，按时间倒序，最多 50 条）。
+func (da *daemonApps) ListAppSessions(ctx context.Context, appID string) ([]pluginrpc.AppStartedSession, error) {
+	appID = strings.TrimSpace(appID)
+	if da == nil || da.state == nil || da.db == nil || appID == "" {
+		return nil, nil
+	}
+	cids := da.state.ExtSessionsBySubject(string(extidentity.KindApp), appID)
+	if len(cids) == 0 {
+		return nil, nil
+	}
+	// 先按归属记录里的发起时间排好，再从新到旧逐条读会话行，读满上限就停：发起记录会一直累积，
+	// 不为看不到的旧会话查库。
+	startedAt := make(map[string]int64, len(cids))
+	for _, cid := range cids {
+		if owner, ok := da.state.ExtSessionOwner(cid); ok {
+			startedAt[cid] = owner.CreatedAt
+		}
+	}
+	slices.SortFunc(cids, func(a, b string) int {
+		if c := cmp.Compare(startedAt[b], startedAt[a]); c != 0 {
+			return c
+		}
+		return strings.Compare(b, a)
+	})
+	dbCtx := dbpkg.WithContextDB(ctx, da.db)
+	out := make([]pluginrpc.AppStartedSession, 0, min(len(cids), maxAppStartedSessions))
+	for _, cid := range cids {
+		if len(out) == maxAppStartedSessions {
+			break
+		}
+		row, err := session_repo.Session().FindByConversation(dbCtx, cid)
+		if err != nil {
+			// 读库失败要如实报出去，不能让界面当成「没有发起过会话」。
+			return nil, fmt.Errorf("list app sessions: %w", err)
+		}
+		if row == nil {
+			continue
+		}
+		title := strings.TrimSpace(row.Title)
+		if title == "" {
+			title = cid
+		}
+		var agentName string
+		if da.agentName != nil && strings.TrimSpace(row.AgentSyncID) != "" {
+			agentName = da.agentName(row.AgentSyncID)
+		}
+		out = append(out, pluginrpc.AppStartedSession{
+			ConversationID: cid,
+			Title:          title,
+			AgentSyncID:    row.AgentSyncID,
+			AgentName:      agentName,
+			State:          mapDaemonSessionState(row.LifecycleState),
+			CreatedAt:      startedAt[cid],
+		})
+	}
+	return out, nil
+}
+
+func mapDaemonSessionState(lifecycle string) string {
+	switch lifecycle {
+	case wire.SessionLifecycleRunning:
+		return "running"
+	case ctlaccount.StatusWaiting:
+		return "waiting"
+	case wire.SessionLifecycleFailed:
+		return "failed"
+	case wire.SessionLifecycleInterrupted:
+		return "stopped"
+	default:
+		return "done"
+	}
 }
 
 // daemonCombinedPluginPort 把 subject.kind=="app" 的 PLUGIN_SET_SECRETS 分发给 daemonApps，

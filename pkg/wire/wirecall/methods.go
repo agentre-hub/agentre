@@ -346,3 +346,6 @@ var AppOpen = Define[*agentrewire.AppOpenRequest](agentrewire.RpcMethod_RPC_METH
 
 var AppAgentAnswer = Define[*agentrewire.AppAgentAnswerRequest](agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER,
 	func() *agentrewire.AppAgentAnswerResponse { return &agentrewire.AppAgentAnswerResponse{} })
+
+var AppSessions = Define[*agentrewire.AppSessionsRequest](agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS,
+	func() *agentrewire.AppSessionsResponse { return &agentrewire.AppSessionsResponse{} })

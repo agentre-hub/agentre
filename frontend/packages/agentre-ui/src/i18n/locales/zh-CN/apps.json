@@ -92,6 +92,7 @@
       "noAgents": "还没有可授权的 agent。",
       "sessionsHeading": "它发起的会话",
       "noSessions": "还没有发起过会话。",
+      "sessionsLoadFailed": "暂时无法读取会话列表。",
       "originHeading": "来源与权限",
       "sourceMarket": "来自市场",
       "sourceDirectory": "本地目录",

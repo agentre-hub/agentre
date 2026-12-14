@@ -145,6 +145,7 @@ enum RpcMethod {
   RPC_METHOD_APP_LOG = 98;
   RPC_METHOD_APP_OPEN = 99;
   RPC_METHOD_APP_AGENT_ANSWER = 100;
+  RPC_METHOD_APP_SESSIONS = 101;
 }
 
 message WireFrame {
@@ -2777,4 +2778,25 @@ message AppAgentAnswerRequest {
 
 message AppAgentAnswerResponse {
   DeviceAppState app = 1;
+}
+
+// AppSessionsRequest 列出指定程序应用在本机发起过的会话（按时间倒序，最多 50 条）。
+message AppSessionsRequest {
+  string app_id = 1;
+}
+
+// AppStartedSession 描述一条由应用发起过的会话摘要。
+message AppStartedSession {
+  string conversation_id = 1;
+  string title = 2;
+  string agent_sync_id = 3;
+  string agent_name = 4;
+  // 与桌面端 AppStartedSessionView.state 同词表：running / waiting / done / failed / stopped。
+  string state = 5;
+  // 会话创建时间（Unix 毫秒）。
+  int64 created_at = 6;
+}
+
+message AppSessionsResponse {
+  repeated AppStartedSession sessions = 1;
 }

@@ -1109,6 +1109,16 @@ func New(opts Options) (*Daemon, error) {
 		GatewayURL:     d.gateway.URL,
 		OnFactsChanged: d.deviceFacts.NotifyFastChange,
 		PublishEvent:   d.plugins.PublishEvent,
+		AgentName: func(syncID string) string {
+			if d.engineSnapshot == nil {
+				return ""
+			}
+			m, ok := d.engineSnapshot.ResolveMember(syncID)
+			if !ok {
+				return ""
+			}
+			return m.Name
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init daemon apps: %w", err)

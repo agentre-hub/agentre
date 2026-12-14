@@ -36,17 +36,18 @@ type Handlers struct {
 	// DeviceFingerprint 是本机的设备指纹，用于在 PLUGIN_CALL_TOOL / PLUGIN_EVENTS 时复核放置归属。
 	DeviceFingerprint string
 
-	Plugins        PluginHost
-	PluginSecrets  pluginhost.SecretStore
-	PluginDefs     PluginStore
-	Apps           AppHost
-	WebApps        WebAppInstaller
-	Store          Store
-	Bindings       Bindings
-	BindPersister  BindPersister
-	AccessRequests AccessRequests
-	PageGate       PageCaller
-	Events         EventAcceptor
+	Plugins          PluginHost
+	PluginSecrets    pluginhost.SecretStore
+	PluginDefs       PluginStore
+	Apps             AppHost
+	AppSessionLister AppSessionLister
+	WebApps          WebAppInstaller
+	Store            Store
+	Bindings         Bindings
+	BindPersister    BindPersister
+	AccessRequests   AccessRequests
+	PageGate         PageCaller
+	Events           EventAcceptor
 
 	// Now 允许测试注入时钟；为空时使用 time.Now。
 	Now func() time.Time
@@ -115,6 +116,9 @@ func (a *appPortAdapter) Open(ctx context.Context, req *agentrewire.AppOpenReque
 }
 func (a *appPortAdapter) AgentAnswer(ctx context.Context, req *agentrewire.AppAgentAnswerRequest) (*agentrewire.AppAgentAnswerResponse, error) {
 	return a.h.AppAgentAnswer(ctx, req)
+}
+func (a *appPortAdapter) Sessions(ctx context.Context, req *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error) {
+	return a.h.AppSessions(ctx, req)
 }
 
 // ── Plugin RPCs (11) ─────────────────────────────────────────────────────────
@@ -801,6 +805,25 @@ func (h *Handlers) AppAgentAnswer(ctx context.Context, req *agentrewire.AppAgent
 	return &agentrewire.AppAgentAnswerResponse{
 		App: AppToProto(updated, h.isAccessPending(updated.ID)),
 	}, nil
+}
+
+// AppSessions 列出指定程序应用在本机发起过的会话。
+func (h *Handlers) AppSessions(ctx context.Context, req *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error) {
+	if req == nil || strings.TrimSpace(req.AppId) == "" {
+		return nil, ToRPCError(ErrInvalidParams.WithMessage("app_id is required"))
+	}
+	if h.AppSessionLister == nil {
+		return nil, rpcerror.ErrMethodNotFound
+	}
+	sessions, err := h.AppSessionLister.ListAppSessions(ctx, strings.TrimSpace(req.AppId))
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	out := make([]*agentrewire.AppStartedSession, 0, len(sessions))
+	for _, s := range sessions {
+		out = append(out, AppStartedSessionToProto(s))
+	}
+	return &agentrewire.AppSessionsResponse{Sessions: out}, nil
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────

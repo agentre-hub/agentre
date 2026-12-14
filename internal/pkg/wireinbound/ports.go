@@ -122,6 +122,7 @@ type AppPort interface {
 	Log(ctx context.Context, request *agentrewire.AppLogRequest) (*agentrewire.AppLogResponse, error)
 	Open(ctx context.Context, request *agentrewire.AppOpenRequest) (*agentrewire.AppOpenResponse, error)
 	AgentAnswer(ctx context.Context, request *agentrewire.AppAgentAnswerRequest) (*agentrewire.AppAgentAnswerResponse, error)
+	Sessions(ctx context.Context, request *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error)
 }
 
 // PeripheralDeps 是宿主交出的那一份能力。

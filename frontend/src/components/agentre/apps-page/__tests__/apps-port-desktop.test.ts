@@ -492,7 +492,10 @@ describe("createDesktopAppsPort", () => {
       },
     ]);
     await port.listAppSessions?.("sha256:dev-remote::budget-tool");
-    expect(wailsMocks.ListAppSessions).toHaveBeenLastCalledWith("budget-tool");
+    expect(wailsMocks.ListAppSessions).toHaveBeenLastCalledWith(
+      "budget-tool",
+      "sha256:dev-remote",
+    );
     port.openSession?.("conv-remote-9");
     let state = useChatTabsStore.getState();
     let activeTab = state.tabs.find((tab) => tab.id === state.activeTabId);

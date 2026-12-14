@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
+import { Skeleton } from "../ui/skeleton";
 import { StatusMark, type StatusMarkState } from "../ui/status-mark";
 import { Switch } from "../ui/switch";
 import {
@@ -52,6 +53,10 @@ export interface AppSettingsTabProps {
   app: AppView;
   agents: AppAgentOption[];
   port: AppsPort;
+  /** 页签切回可见时在后台静默刷新并保留已加载的会话列表。 */
+  active?: boolean;
+  /** 宿主外部刷新信号，变化时静默重新拉取会话列表。 */
+  refreshKey?: number;
   onAppChanged: (updated: AppView, announcement?: string) => void;
   onOpenSecrets: (fieldKey?: string) => void;
   onOpenAgentAccess: () => void;
@@ -68,6 +73,8 @@ export function AppSettingsTab({
   app,
   agents,
   port,
+  active = true,
+  refreshKey = 0,
   onAppChanged,
   onOpenSecrets,
   onOpenAgentAccess,
@@ -102,10 +109,15 @@ export function AppSettingsTab({
   const [sessions, setSessions] = React.useState<AppStartedSessionView[]>(
     () => app.sessions ?? [],
   );
+  const [sessionsState, setSessionsState] = React.useState<
+    "loading" | "loaded" | "error"
+  >(() => (app.sessions ? "loaded" : "loading"));
 
   // 后台刷新只同步用户未编辑过的字段，绝不打断输入或重置草稿。
   const touchedFieldsRef = React.useRef<Set<string>>(new Set());
   const sessionsSeqRef = React.useRef(0);
+  const hasLoadedSessionsRef = React.useRef(Boolean(app.sessions));
+  const sessionsAppIdRef = React.useRef(app.id);
 
   React.useEffect(() => {
     setConfigDraft((prev) => {
@@ -123,22 +135,44 @@ export function AppSettingsTab({
     });
   }, [app.config, nonSecretFields]);
 
-  React.useEffect(() => {
-    if (app.sessions) {
-      setSessions(app.sessions);
-    }
+  const loadSessions = React.useCallback(async () => {
     if (!port.listAppSessions) return;
     const seq = ++sessionsSeqRef.current;
-    void port
-      .listAppSessions(app.id)
-      .then((list) => {
-        if (seq !== sessionsSeqRef.current) return;
-        setSessions(list);
-      })
-      .catch(() => {
-        // 已有会话列表保持不变，不干扰设置编辑。
-      });
-  }, [app.id, app.sessions, port]);
+    if (!hasLoadedSessionsRef.current) {
+      setSessionsState("loading");
+    }
+    try {
+      const list = await port.listAppSessions(app.id);
+      if (seq !== sessionsSeqRef.current) return;
+      hasLoadedSessionsRef.current = true;
+      setSessions(list);
+      setSessionsState("loaded");
+    } catch {
+      if (seq !== sessionsSeqRef.current) return;
+      // 已经加载出结果时刷新失败保留旧列表，避免把已有会话冲成报错或闪烁。
+      if (!hasLoadedSessionsRef.current) {
+        setSessionsState("error");
+      }
+    }
+  }, [app.id, port]);
+
+  React.useEffect(() => {
+    if (sessionsAppIdRef.current !== app.id) {
+      sessionsAppIdRef.current = app.id;
+      hasLoadedSessionsRef.current = Boolean(app.sessions);
+      setSessions(app.sessions ?? []);
+      setSessionsState(app.sessions ? "loaded" : "loading");
+    }
+    if (!active || !port.listAppSessions) return;
+    void loadSessions();
+  }, [
+    active,
+    app.id,
+    app.sessions,
+    loadSessions,
+    port.listAppSessions,
+    refreshKey,
+  ]);
 
   const updateDraftField = (key: string, value: string) => {
     touchedFieldsRef.current.add(key);
@@ -544,60 +578,88 @@ export function AppSettingsTab({
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <h3 className="text-xs font-semibold text-foreground">
-              {t("apps.settings.sessionsHeading")}
-            </h3>
-            {sessions.length === 0 ? (
-              <p className="rounded-lg bg-field-fill px-3.5 py-4 text-xs text-muted-foreground">
-                {t("apps.settings.noSessions")}
-              </p>
-            ) : (
-              <div className="flex flex-col rounded-lg bg-field-fill p-1">
-                {sessions.map((session) => {
-                  const mark = statusMarkForSession(session.state);
-                  const matchedAgent = agents.find(
-                    (a) => a.syncId === session.agentSyncId,
-                  );
-                  const agentLabel = session.agentName ?? matchedAgent?.name;
-                  return (
-                    <button
-                      key={session.conversationId}
-                      type="button"
-                      disabled={!port.openSession}
-                      onClick={() => port.openSession?.(session.conversationId)}
-                      className={cn(
-                        "flex min-h-10 w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:focus-outline",
-                        port.openSession
-                          ? "cursor-pointer hover:bg-field-fill-hover"
-                          : "cursor-default",
-                      )}
-                    >
-                      {matchedAgent || agentLabel ? (
-                        <AgentAvatar
-                          size="sm"
-                          name={agentLabel ?? "?"}
-                          color={matchedAgent?.avatarColor}
-                          avatarDataUrl={matchedAgent?.avatarDataUrl}
-                          iconKey={matchedAgent?.iconKey}
-                          className="size-5 shrink-0"
-                        />
-                      ) : null}
-                      <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                        {session.title}
-                      </span>
-                      {agentLabel ? (
-                        <span className="shrink-0 text-2xs text-muted-foreground">
-                          {agentLabel}
+          {port.listAppSessions ? (
+            <div className="flex flex-col gap-2">
+              <h3 className="text-xs font-semibold text-foreground">
+                {t("apps.settings.sessionsHeading")}
+              </h3>
+              {sessionsState === "loading" ? (
+                <div
+                  aria-busy="true"
+                  className="flex flex-col gap-2 rounded-lg bg-field-fill p-3.5"
+                >
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-4 w-1/2" />
+                </div>
+              ) : sessionsState === "error" ? (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-destructive-soft px-3 py-2.5 text-xs text-destructive-text"
+                >
+                  <span>{t("apps.settings.sessionsLoadFailed")}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 shrink-0 text-xs"
+                    onClick={() => void loadSessions()}
+                  >
+                    {t("apps.actions.retry")}
+                  </Button>
+                </div>
+              ) : sessions.length === 0 ? (
+                <p className="rounded-lg bg-field-fill px-3.5 py-4 text-xs text-muted-foreground">
+                  {t("apps.settings.noSessions")}
+                </p>
+              ) : (
+                <div className="flex flex-col rounded-lg bg-field-fill p-1">
+                  {sessions.map((session) => {
+                    const mark = statusMarkForSession(session.state);
+                    const matchedAgent = agents.find(
+                      (a) => a.syncId === session.agentSyncId,
+                    );
+                    const agentLabel = session.agentName ?? matchedAgent?.name;
+                    return (
+                      <button
+                        key={session.conversationId}
+                        type="button"
+                        disabled={!port.openSession}
+                        onClick={() =>
+                          port.openSession?.(session.conversationId)
+                        }
+                        className={cn(
+                          "flex min-h-10 w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:focus-outline",
+                          port.openSession
+                            ? "cursor-pointer hover:bg-field-fill-hover"
+                            : "cursor-default",
+                        )}
+                      >
+                        {matchedAgent || agentLabel ? (
+                          <AgentAvatar
+                            size="sm"
+                            name={agentLabel ?? "?"}
+                            color={matchedAgent?.avatarColor}
+                            avatarDataUrl={matchedAgent?.avatarDataUrl}
+                            iconKey={matchedAgent?.iconKey}
+                            className="size-5 shrink-0"
+                          />
+                        ) : null}
+                        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                          {session.title}
                         </span>
-                      ) : null}
-                      {mark ? <StatusMark state={mark} /> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                        {agentLabel ? (
+                          <span className="shrink-0 text-2xs text-muted-foreground">
+                            {agentLabel}
+                          </span>
+                        ) : null}
+                        {mark ? <StatusMark state={mark} /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
         </section>
       ) : null}
 

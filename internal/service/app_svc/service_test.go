@@ -40,6 +40,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
@@ -836,13 +837,111 @@ func TestAppAgentAccessRequest_PromptAnswerCooldownAndSessions(t *testing.T) {
 	require.NoError(t, <-errCh)
 
 	// 列举该应用发起过的会话。
-	sessions, err := svc.ListAppSessions(ctx, "agent-caller")
+	sessions, err := svc.ListAppSessions(ctx, "agent-caller", "")
 	require.NoError(t, err)
 	require.Len(t, sessions, 1)
 	assert.Equal(t, "conv-app-1", sessions[0].ConversationID)
 	assert.Equal(t, int64(1), sessions[0].SessionID)
 	assert.Equal(t, "Ops", sessions[0].AgentName)
 	assert.Equal(t, "ag-ops", sessions[0].AgentSyncID)
+}
+
+type stubAppSessionLister struct {
+	sessions []pluginrpc.AppStartedSession
+	calledID string
+}
+
+func (s *stubAppSessionLister) ListAppSessions(_ context.Context, appID string) ([]pluginrpc.AppStartedSession, error) {
+	s.calledID = appID
+	return s.sessions, nil
+}
+
+// Given 桌面端查看远端设备上的应用（在线、离线、旧版不支持）、以及作为被调端接收入站 APP_SESSIONS，
+// When  调用 ListAppSessions 或 InboundAppPort().Sessions，
+// Then  远端走 RPC 而非读本机表；离线返 ErrDeviceOffline；旧版返 CodeMethodNotFound；入站复用本机会话查询。
+func TestAppSessions_RemoteRoutingAndInboundReuse(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 远端在线设备通过 APP_SESSIONS 返回会话，不读桌面端本地表。
+	lister := &stubAppSessionLister{
+		sessions: []pluginrpc.AppStartedSession{
+			{
+				ConversationID: "conv-remote-1",
+				Title:          "Remote status check",
+				AgentSyncID:    "ag-ops",
+				AgentName:      "Ops",
+				State:          "running",
+				CreatedAt:      1700000123000,
+			},
+		},
+	}
+	remoteHandlers := &pluginrpc.Handlers{
+		AppSessionLister: lister,
+	}
+	localSessions := newMemAppSessionRepo()
+	require.NoError(t, localSessions.Record(ctx, &app_entity.AppSession{
+		ConversationID: "conv-local-only",
+		SubjectKind:    app_entity.SubjectKindApp,
+		SubjectID:      "status-panel",
+		Kind:           app_entity.SessionKindStarted,
+		CreatedAt:      1700000000000,
+	}))
+
+	svc := newTestAppService(t, app_svc.Deps{
+		AppSessions: localSessions,
+		Sessions: stubSessionLookup{
+			byConv: map[string]*chat_entity.Session{
+				"conv-local-only": {ID: 7, ConversationID: "conv-local-only", Title: "Local run", AgentID: 9, AgentStatus: "idle", Updatetime: 1700000000000},
+			},
+		},
+		Agents: stubAgentLookup{
+			agents: []*agent_entity.Agent{{ID: 9, Name: "LocalOps", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-local"}}},
+		},
+		Dialer: newInProcAppDialer(t, "sha256:remote-online", remoteHandlers),
+		AccountDevices: stubAccountDevices{devices: []app_svc.AccountDeviceSummary{
+			{Fingerprint: "sha256:self", Name: "my-macbook", Kind: "desktop", Online: true, IsThisDevice: true},
+			{Fingerprint: "sha256:remote-online", Name: "Build Box", Kind: "agentred", Online: true},
+			{Fingerprint: "sha256:remote-offline", Name: "Sleeping Box", Kind: "agentred", Online: false},
+		}},
+	})
+
+	gotRemote, err := svc.ListAppSessions(ctx, "status-panel", "sha256:remote-online")
+	require.NoError(t, err)
+	assert.Equal(t, "status-panel", lister.calledID)
+	require.Len(t, gotRemote, 1)
+	assert.Equal(t, "conv-remote-1", gotRemote[0].ConversationID)
+	assert.Equal(t, "Remote status check", gotRemote[0].Title)
+	assert.Equal(t, "ag-ops", gotRemote[0].AgentSyncID)
+	assert.Equal(t, "Ops", gotRemote[0].AgentName)
+	assert.Equal(t, "running", gotRemote[0].State)
+	assert.Equal(t, int64(1700000123000), gotRemote[0].UpdatedAt)
+
+	// 2. 远端设备离线 -> 返回 ErrDeviceOffline。
+	_, err = svc.ListAppSessions(ctx, "status-panel", "sha256:remote-offline")
+	require.ErrorIs(t, err, app_svc.ErrDeviceOffline)
+
+	// 3. 远端旧版本未实现 APP_SESSIONS -> 返回编码错误 CodeMethodNotFound。
+	oldHandlers := &pluginrpc.Handlers{}
+	svcOld := newTestAppService(t, app_svc.Deps{
+		Dialer: newInProcAppDialer(t, "sha256:remote-old", oldHandlers),
+		AccountDevices: stubAccountDevices{devices: []app_svc.AccountDeviceSummary{
+			{Fingerprint: "sha256:self", Name: "my-macbook", Kind: "desktop", Online: true, IsThisDevice: true},
+			{Fingerprint: "sha256:remote-old", Name: "Old Box", Kind: "agentred", Online: true},
+		}},
+	})
+	_, err = svcOld.ListAppSessions(ctx, "status-panel", "sha256:remote-old")
+	require.Error(t, err)
+	assert.Equal(t, int32(rpcerror.CodeMethodNotFound), pluginrpc.CodeOf(err))
+
+	// 4. 桌面端作为被调端，入站 APP_SESSIONS 复用本机 ListAppSessions。
+	inboundResp, err := svc.InboundAppPort().Sessions(ctx, &agentrewire.AppSessionsRequest{AppId: "status-panel"})
+	require.NoError(t, err)
+	require.Len(t, inboundResp.Sessions, 1)
+	assert.Equal(t, "conv-local-only", inboundResp.Sessions[0].ConversationId)
+	assert.Equal(t, "Local run", inboundResp.Sessions[0].Title)
+	assert.Equal(t, "ag-local", inboundResp.Sessions[0].AgentSyncId)
+	assert.Equal(t, "LocalOps", inboundResp.Sessions[0].AgentName)
+	assert.Equal(t, "done", inboundResp.Sessions[0].State)
 }
 
 func TestAppAgentAccessRequest_DenyEnforces24hCooldownWithoutReprompt(t *testing.T) {
@@ -1085,6 +1184,7 @@ func newInProcAppDialer(t *testing.T, fp string, h *pluginrpc.Handlers) pluginrp
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_LOG), func() *agentrewire.AppLogRequest { return &agentrewire.AppLogRequest{} }, h.AppLog)
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_OPEN), func() *agentrewire.AppOpenRequest { return &agentrewire.AppOpenRequest{} }, h.AppOpen)
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER), func() *agentrewire.AppAgentAnswerRequest { return &agentrewire.AppAgentAnswerRequest{} }, h.AppAgentAnswer)
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS), func() *agentrewire.AppSessionsRequest { return &agentrewire.AppSessionsRequest{} }, h.AppSessions)
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_SET_SECRETS), func() *agentrewire.PluginSetSecretsRequest { return &agentrewire.PluginSetSecretsRequest{} }, h.PluginSetSecrets)
 
 	return pluginrpc.DialerFunc(func(ctx context.Context, targetFP string) (pluginrpc.ConnLease, error) {

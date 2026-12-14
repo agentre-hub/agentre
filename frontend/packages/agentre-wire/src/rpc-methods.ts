@@ -566,6 +566,12 @@ export const rpcMethods = {
     pb.AppAgentAnswerRequestSchema,
     pb.AppAgentAnswerResponseSchema,
   ),
+  appSessions: method(
+    "appSessions",
+    pb.RpcMethod.APP_SESSIONS,
+    pb.AppSessionsRequestSchema,
+    pb.AppSessionsResponseSchema,
+  ),
 } as const;
 
 export type AnyRpcMethod = (typeof rpcMethods)[keyof typeof rpcMethods];

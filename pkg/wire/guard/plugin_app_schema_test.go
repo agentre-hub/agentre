@@ -46,6 +46,7 @@ func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchCon
 		{"RPC_METHOD_APP_LOG", 98},
 		{"RPC_METHOD_APP_OPEN", 99},
 		{"RPC_METHOD_APP_AGENT_ANSWER", 100},
+		{"RPC_METHOD_APP_SESSIONS", 101},
 	}
 	for _, want := range wantMethods {
 		val := rpcEnum.Values().ByName(want.name)
@@ -174,6 +175,8 @@ func TestSchema_GivenPluginAndAppResponses_ThenNoSecretValueFieldExists(t *testi
 		"AppLogResponse",
 		"AppOpenResponse",
 		"AppAgentAnswerResponse",
+		"AppSessionsResponse",
+		"AppStartedSession",
 	}
 	forbidden := map[protoreflect.Name]bool{
 		"values": true, "secrets": true, "secret": true, "token": true,

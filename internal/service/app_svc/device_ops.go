@@ -285,6 +285,39 @@ func (s *Service) GetAppLog(ctx context.Context, id, deviceFingerprint string) (
 	return s.deviceClient.AppLog(ctx, targetFP, id)
 }
 
+// ListAppSessions 列出指定应用发起过的会话：本机应用查本地表，远端应用经 APP_SESSIONS RPC 查询目标设备。
+func (s *Service) ListAppSessions(ctx context.Context, id, deviceFingerprint string) ([]AppStartedSessionView, error) {
+	isWeb, targetFP, err := s.resolveAppTargetDevice(ctx, id, deviceFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	if isWeb {
+		return []AppStartedSessionView{}, nil
+	}
+	if s.isLocalDevice(targetFP) {
+		return s.listLocalAppSessions(ctx, id)
+	}
+	if !s.isDeviceOnline(ctx, targetFP) {
+		return nil, ErrDeviceOffline
+	}
+	remoteSessions, err := s.deviceClient.AppSessions(ctx, targetFP, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AppStartedSessionView, 0, len(remoteSessions))
+	for _, rs := range remoteSessions {
+		out = append(out, AppStartedSessionView{
+			ConversationID: rs.ConversationID,
+			Title:          rs.Title,
+			AgentName:      rs.AgentName,
+			AgentSyncID:    rs.AgentSyncID,
+			State:          rs.State,
+			UpdatedAt:      rs.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
 // AnswerAgentAccess 回答应用首次请求使用 agent 的授权弹窗并持久化允许列表或 24 小时冷却期。
 func (s *Service) AnswerAgentAccess(ctx context.Context, id, deviceFingerprint string, allow bool, agentSyncIDs []string) (*AppView, error) {
 	isWeb, targetFP, err := s.resolveAppTargetDevice(ctx, id, deviceFingerprint)

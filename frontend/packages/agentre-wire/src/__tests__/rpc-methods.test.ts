@@ -50,7 +50,7 @@ describe("typed protobuf RPC methods", () => {
       77,
       81,
       82,
-      ...Array.from({ length: 18 }, (_, index) => index + 83),
+      ...Array.from({ length: 19 }, (_, index) => index + 83),
     ]);
   });
 
@@ -181,6 +181,22 @@ describe("typed protobuf RPC methods", () => {
         rpcMethods.appAgentAnswer,
         { appId: "app-1", allow: true, agentSyncIds: ["ag-1"] },
         { app: { id: "app-1" } },
+      ],
+      [
+        rpcMethods.appSessions,
+        { appId: "app-1" },
+        {
+          sessions: [
+            {
+              conversationId: "conv-1",
+              title: "Daily check",
+              agentSyncId: "ag-1",
+              agentName: "Ops",
+              state: "done",
+              createdAt: 1700000000000n,
+            },
+          ],
+        },
       ],
     ] as const;
 

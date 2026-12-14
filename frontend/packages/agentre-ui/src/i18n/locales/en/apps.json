@@ -92,6 +92,7 @@
       "noAgents": "No agents available.",
       "sessionsHeading": "Sessions started by this app",
       "noSessions": "No sessions started yet.",
+      "sessionsLoadFailed": "Could not load sessions.",
       "originHeading": "Origin & permissions",
       "sourceMarket": "From market",
       "sourceDirectory": "Local directory",

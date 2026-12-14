@@ -346,7 +346,9 @@ export function createDesktopAppsPort({
 
     async listAppSessions(id: string): Promise<AppStartedSessionView[]> {
       const { rawId, deviceFingerprint, isRemote } = decodeAppTarget(id);
-      const list = (await runPortCall(() => ListAppSessions(rawId))) ?? [];
+      const list =
+        (await runPortCall(() => ListAppSessions(rawId, deviceFingerprint))) ??
+        [];
       rememberSessions(
         list as RawStartedSession[],
         isRemote ? deviceFingerprint : undefined,
