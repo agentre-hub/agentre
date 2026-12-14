@@ -259,3 +259,28 @@ func fencedBlock(snippet string) string {
 	}
 	return fence + "\n" + snippet + "\n" + fence
 }
+
+// ThreadState 是挑选「需修改」消息内容所需的对话串状态（提交前的草稿标记）。
+type ThreadState struct {
+	SyncID     string
+	Round      int
+	Draft      bool
+	Resolved   bool
+	Createtime int64
+}
+
+// SelectMessageThreads 挑出这次「需修改」要发给修改者的对话串，保持传入顺序：
+//   - 正随这次提交发布的草稿，不论写在哪一轮（跨轮留下的草稿也是这次才第一次发出）；
+//   - 本轮在上一次发送之后出现、还没解决的已发布对话串（例如审阅 agent 写的）。
+//
+// lastSentAt 是本轮上一次把意见发给修改者的时间，没发过传 0。已经发过的不重复发，
+// 否则修改者分不清哪些是新意见。
+func SelectMessageThreads(threads []ThreadState, round int, lastSentAt int64) []string {
+	var out []string
+	for _, th := range threads {
+		if th.Draft || (th.Round == round && !th.Resolved && th.Createtime > lastSentAt) {
+			out = append(out, th.SyncID)
+		}
+	}
+	return out
+}

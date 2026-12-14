@@ -143,3 +143,24 @@ func TestReviewerPrompt(t *testing.T) {
 	assert.Contains(t, msg, `agrctl update review K7Q2M9XT --submit changes|approve [--body "…"]`)
 	assert.False(t, strings.HasSuffix(msg, "\n\n\n"))
 }
+
+// 给修改者的消息只带这一次要处理的对话串：上次已经发过的不重复发，跨轮留下的草稿不能漏。
+func TestSelectMessageThreads(t *testing.T) {
+	t.Parallel()
+
+	threads := []review.ThreadState{
+		{SyncID: "draft-old-round", Round: 1, Draft: true, Createtime: 10},
+		{SyncID: "sent-before", Round: 2, Createtime: 20},
+		{SyncID: "agent-after-last-send", Round: 2, Createtime: 40},
+		{SyncID: "resolved", Round: 2, Resolved: true, Createtime: 41},
+		{SyncID: "published-old-round", Round: 1, Createtime: 42},
+		{SyncID: "draft-now", Round: 2, Draft: true, Createtime: 43},
+	}
+
+	assert.Equal(t, []string{"draft-old-round", "agent-after-last-send", "draft-now"},
+		review.SelectMessageThreads(threads, 2, 30))
+	// 这一轮还没发过：本轮未解决的全部带上。
+	assert.Equal(t, []string{"draft-old-round", "sent-before", "agent-after-last-send", "draft-now"},
+		review.SelectMessageThreads(threads, 2, 0))
+	assert.Empty(t, review.SelectMessageThreads(nil, 1, 0))
+}
