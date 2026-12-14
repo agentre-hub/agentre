@@ -24,22 +24,35 @@ type ScriptRunner interface {
 }
 
 // RunSpec 描述一次脚本执行所需的全部输入。
+//
+// Stdin 为空 = 与既往一致（子进程读到 EOF）；非空时整份交给脚本的标准输入。
+// 数据源脚本用 stdin 收本次合并的远程触发事件数组。
+//
+// 实现上 stdin 落成临时文件而不是管道：脚本不读 stdin 时（定时 / 手动触发里的
+// 大多数脚本）管道写端会拿到 EPIPE，os/exec 在 Unix 上会把它当成 Wait 的错误，
+// 让本来成功的一次执行变红。
 type RunSpec struct {
 	Interpreter     string
 	InterpreterPath string
 	Command         string
 	Env             map[string]string
+	Stdin           []byte
 	Timeout         time.Duration
 	MaxOutputBytes  int
 }
 
 // RunResult 是一次脚本执行的采集结果。
+//
+// StdoutTruncated / StderrTruncated 报告对应输出是否撞上了 MaxOutputBytes 上限：
+// 撞上时手里这份内容是被截断的，调用方不能把它当成完整结果解析。
 type RunResult struct {
-	Stdout   []byte
-	Stderr   []byte
-	ExitCode int
-	Duration time.Duration
-	TimedOut bool
+	Stdout          []byte
+	Stderr          []byte
+	ExitCode        int
+	Duration        time.Duration
+	TimedOut        bool
+	StdoutTruncated bool
+	StderrTruncated bool
 }
 
 // interp 描述一个解释器如何被调用。

@@ -27,6 +27,9 @@ type AutomationRepo interface {
 	List(ctx context.Context) ([]*automation_entity.Automation, error)
 	// ListDue 返回到点的自动化：启用、开着定时、next_run_at 落在 (0, now]。
 	ListDue(ctx context.Context, now int64) ([]*automation_entity.Automation, error)
+	// UpdateNextRunAt 只写下次运行时间：定义的变更（启用 / 定时 / 时区 / 执行设备）
+	// 引起重算时用它，不碰 state 与上次检查时间。
+	UpdateNextRunAt(ctx context.Context, id int64, nextRunAt int64) error
 	// UpdateRuntimeState 只写运行期三列（下次 / 上次检查时间与数据源 state），
 	// 不碰用户编辑的列，也不推 updatetime —— state 与这两个时间不参与同步。
 	UpdateRuntimeState(ctx context.Context, id int64, nextRunAt, lastCheckedAt int64, stateJSON string) error
@@ -41,6 +44,9 @@ type AutomationRunRepo interface {
 	Update(ctx context.Context, r *automation_entity.AutomationRun) error
 	Find(ctx context.Context, id int64) (*automation_entity.AutomationRun, error)
 	ListByAutomation(ctx context.Context, automationID int64, limit int) ([]*automation_entity.AutomationRun, error)
+	// LatestByAutomationIDs 一次取回这批自动化各自最近一条运行记录（fired_at 最大，
+	// 同一时刻取 id 大的）：列表页展示「上次运行」不能为每条自动化各查一次。
+	LatestByAutomationIDs(ctx context.Context, automationIDs []int64) (map[int64]*automation_entity.AutomationRun, error)
 	// ListUnfinished 返回排队中 / 运行中 / 等你处理的记录，供启动恢复与状态跟踪。
 	ListUnfinished(ctx context.Context) ([]*automation_entity.AutomationRun, error)
 	// ListNeedingReport 返回 revision > last_reported_revision 的记录（尚未上报 server）。
@@ -183,6 +189,12 @@ func (r *automationRepo) ListDue(ctx context.Context, now int64) ([]*automation_
 	return rows, nil
 }
 
+func (r *automationRepo) UpdateNextRunAt(ctx context.Context, id int64, nextRunAt int64) error {
+	return db.Ctx(ctx).Model(&automation_entity.Automation{}).
+		Where("id = ?", id).
+		Update("next_run_at", nextRunAt).Error
+}
+
 func (r *automationRepo) UpdateRuntimeState(ctx context.Context, id int64, nextRunAt, lastCheckedAt int64, stateJSON string) error {
 	return db.Ctx(ctx).Model(&automation_entity.Automation{}).
 		Where("id = ?", id).
@@ -279,6 +291,36 @@ func (r *automationRunRepo) ListByAutomation(ctx context.Context, automationID i
 		return nil, err
 	}
 	return rows, nil
+}
+
+func (r *automationRunRepo) LatestByAutomationIDs(ctx context.Context, automationIDs []int64) (map[int64]*automation_entity.AutomationRun, error) {
+	out := make(map[int64]*automation_entity.AutomationRun, len(automationIDs))
+	if len(automationIDs) == 0 {
+		return out, nil
+	}
+	// 先用派生表把每条自动化的最大 fired_at 求出来再回连，只取回同刻那几行；
+	// 同刻多行在 Go 侧按 id 取最大（排序已经把它摆在前面）。
+	var rows []*automation_entity.AutomationRun
+	err := db.Ctx(ctx).Table("automation_runs").
+		Select("automation_runs.*").
+		Joins("JOIN automations ON automations.id = automation_runs.automation_id").
+		Joins("JOIN (SELECT automation_id, MAX(fired_at) AS max_fired_at FROM automation_runs"+
+			" WHERE status = ? AND automation_id IN ? GROUP BY automation_id) latest_run"+
+			" ON latest_run.automation_id = automation_runs.automation_id"+
+			" AND latest_run.max_fired_at = automation_runs.fired_at", consts.ACTIVE, automationIDs).
+		Where("automation_runs.status = ?", consts.ACTIVE).
+		Where("automations.status = ?", consts.ACTIVE).
+		Order("automation_runs.automation_id ASC, automation_runs.id DESC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if _, ok := out[row.AutomationID]; !ok {
+			out[row.AutomationID] = row
+		}
+	}
+	return out, nil
 }
 
 func (r *automationRunRepo) ListUnfinished(ctx context.Context) ([]*automation_entity.AutomationRun, error) {

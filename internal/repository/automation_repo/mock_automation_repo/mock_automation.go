@@ -158,6 +158,20 @@ func (mr *MockAutomationRepoMockRecorder) Update(ctx, a any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockAutomationRepo)(nil).Update), ctx, a)
 }
 
+// UpdateNextRunAt mocks base method.
+func (m *MockAutomationRepo) UpdateNextRunAt(ctx context.Context, id, nextRunAt int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateNextRunAt", ctx, id, nextRunAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateNextRunAt indicates an expected call of UpdateNextRunAt.
+func (mr *MockAutomationRepoMockRecorder) UpdateNextRunAt(ctx, id, nextRunAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNextRunAt", reflect.TypeOf((*MockAutomationRepo)(nil).UpdateNextRunAt), ctx, id, nextRunAt)
+}
+
 // UpdateRuntimeState mocks base method.
 func (m *MockAutomationRepo) UpdateRuntimeState(ctx context.Context, id, nextRunAt, lastCheckedAt int64, stateJSON string) error {
 	m.ctrl.T.Helper()
@@ -223,6 +237,21 @@ func (m *MockAutomationRunRepo) Find(ctx context.Context, id int64) (*automation
 func (mr *MockAutomationRunRepoMockRecorder) Find(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockAutomationRunRepo)(nil).Find), ctx, id)
+}
+
+// LatestByAutomationIDs mocks base method.
+func (m *MockAutomationRunRepo) LatestByAutomationIDs(ctx context.Context, automationIDs []int64) (map[int64]*automation_entity.AutomationRun, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LatestByAutomationIDs", ctx, automationIDs)
+	ret0, _ := ret[0].(map[int64]*automation_entity.AutomationRun)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LatestByAutomationIDs indicates an expected call of LatestByAutomationIDs.
+func (mr *MockAutomationRunRepoMockRecorder) LatestByAutomationIDs(ctx, automationIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LatestByAutomationIDs", reflect.TypeOf((*MockAutomationRunRepo)(nil).LatestByAutomationIDs), ctx, automationIDs)
 }
 
 // ListByAutomation mocks base method.

@@ -1,0 +1,187 @@
+package automation_svc
+
+import (
+	"context"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/cago-frame/cago/pkg/i18n"
+	"github.com/cago-frame/cago/pkg/logger"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/hookexec"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+)
+
+const (
+	// readPlaceholder 是密钥值在界面上的占位：读出来是它，交回去表示「保留已存的值」。
+	readPlaceholder = "********"
+	defaultTimezone = "Asia/Shanghai"
+	// runTimeout / runMaxOutputBytes 是数据源脚本的一次执行上限（spec「数据源脚本」）。
+	runTimeout        = 30 * time.Second
+	runMaxOutputBytes = 256 * 1024
+)
+
+// AutomationSvc 是自动化的服务契约（Wails 绑定直接用它的方法）。
+type AutomationSvc interface {
+	// List 列出全部自动化（含各自最近一次运行）。
+	List(ctx context.Context) ([]*AutomationItem, error)
+	Get(ctx context.Context, id int64) (*AutomationItem, error)
+	Create(ctx context.Context, req *SaveAutomationRequest) (*AutomationItem, error)
+	Update(ctx context.Context, req *SaveAutomationRequest) (*AutomationItem, error)
+	Delete(ctx context.Context, id int64) error
+	SetEnabled(ctx context.Context, id int64, enabled bool) (*AutomationItem, error)
+	// RunSource 跑一次数据源脚本（触发管线调用它）。它只读：state / 去重 / 运行记录
+	// 都由调用方在派发成功之后自己落。
+	RunSource(ctx context.Context, a *automation_entity.Automation, trigger string, events []TriggerEvent) (*SourceResult, error)
+	// DryRun 在执行设备上用编辑中的草稿试运行一次，零副作用。
+	DryRun(ctx context.Context, req *DryRunRequest) (*DryRunResult, error)
+	ProbeInterpreters(ctx context.Context) ([]InterpreterOption, error)
+}
+
+type automationSvc struct {
+	identity DeviceIdentity
+	notifier ChangeNotifier
+	runner   ScriptRunner
+	clock    Clock
+}
+
+// Option 定制 New 构造出的实例。
+type Option func(*automationSvc)
+
+// WithDeviceIdentity 注入「这台机器是谁、登录着吗、账号里有哪些桌面端」的来源。
+func WithDeviceIdentity(d DeviceIdentity) Option { return func(s *automationSvc) { s.identity = d } }
+
+// WithChangeNotifier 注入定义变化的通知口；不注入就静默（单机 / 单测）。
+func WithChangeNotifier(n ChangeNotifier) Option { return func(s *automationSvc) { s.notifier = n } }
+
+// WithScriptRunner 注入脚本执行器；默认是真起子进程的 hookexec.NewOSRunner()。
+func WithScriptRunner(r ScriptRunner) Option { return func(s *automationSvc) { s.runner = r } }
+
+// WithClock 注入时钟；默认是系统时钟。
+func WithClock(c Clock) Option { return func(s *automationSvc) { s.clock = c } }
+
+// New 构造实现。生产由 bootstrap 用真实端口装配。
+func New(opts ...Option) AutomationSvc {
+	s := &automationSvc{runner: hookexec.NewOSRunner(), clock: systemClock{}}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+var defaultSvc AutomationSvc
+
+// Automation 取默认实现；未装配时为 nil。
+func Automation() AutomationSvc { return defaultSvc }
+
+// SetDefault 由 bootstrap 注入实现。
+func SetDefault(s AutomationSvc) { defaultSvc = s }
+
+type systemClock struct{}
+
+func (systemClock) Now() int64 { return time.Now().UnixMilli() }
+
+// viewContext 是投影一条自动化时需要的「看它的这台机器」的视角。
+type viewContext struct {
+	self     devicefp.Carrier
+	loggedIn bool
+	devices  map[devicefp.Carrier]AccountDevice
+}
+
+// loadViewContext 取本机视角；withDevices 为 true 且登录着时同时取账号里的桌面端清单
+// （未登录时不发这次请求：R12「未登录 = 什么都不存在」）。
+func (s *automationSvc) loadViewContext(ctx context.Context, withDevices bool) (*viewContext, error) {
+	if s.identity == nil {
+		logger.Ctx(ctx).Error("automation_svc.loadViewContext: DeviceIdentity is not configured")
+		return nil, i18n.NewError(ctx, code.OperationFailed)
+	}
+	self, err := s.identity.SelfFingerprint(ctx)
+	if err != nil {
+		return nil, err
+	}
+	loggedIn, err := s.identity.LoggedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vc := &viewContext{self: self, loggedIn: loggedIn, devices: map[devicefp.Carrier]AccountDevice{}}
+	if !withDevices || !loggedIn {
+		return vc, nil
+	}
+	devices, err := s.identity.DesktopDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range devices {
+		vc.devices[d.Fingerprint] = d
+	}
+	return vc, nil
+}
+
+// notify 把一次成功的写入通知同步层。通知失败不回滚、也不让这次写入失败。
+func (s *automationSvc) notify(ctx context.Context, op, syncID string) {
+	if s.notifier == nil || syncID == "" {
+		return
+	}
+	switch op {
+	case "created":
+		s.notifier.Created(ctx, syncID)
+	case "updated":
+		s.notifier.Updated(ctx, syncID)
+	case "deleted":
+		s.notifier.Deleted(ctx, syncID)
+	}
+}
+
+func (s *automationSvc) ProbeInterpreters(_ context.Context) ([]InterpreterOption, error) {
+	avail := hookexec.Probe(runtime.GOOS)
+	out := make([]InterpreterOption, 0, len(avail))
+	for _, a := range avail {
+		out = append(out, InterpreterOption{Key: a.Key, Path: a.Path, Installed: a.Installed})
+	}
+	return out, nil
+}
+
+// effectiveExecutionDevice 是一条自动化实际落在哪台机器上：空表示「本机」。
+func effectiveExecutionDevice(fp, self devicefp.Carrier) devicefp.Carrier {
+	if fp == "" {
+		return self
+	}
+	return fp
+}
+
+// isExecutionDevice 报告这台机器是不是这条自动化的执行设备。
+func isExecutionDevice(fp, self devicefp.Carrier) bool {
+	return fp == "" || fp == self
+}
+
+func orDefault(v, def string) string {
+	if strings.TrimSpace(v) == "" {
+		return def
+	}
+	return strings.TrimSpace(v)
+}
+
+func orEmptyObject(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "{}"
+	}
+	return s
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// nextRunOf 从 now 算下次运行时刻：停用的自动化没有下次运行（不补跑错过的定时点）。
+func nextRunOf(a *automation_entity.Automation, now int64) int64 {
+	if !a.IsEnabled() {
+		return 0
+	}
+	return a.NextRun(now)
+}

@@ -62,6 +62,19 @@ func TestAutomationRepoUpdateRuntimeState_ThenOnlyRuntimeColumnsChange(t *testin
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// 定义变更引起的重算只写 next_run_at：state 与上次检查时间是另一条窄写入的。
+func TestAutomationRepoUpdateNextRunAt_ThenOnlyNextRunAtChanges(t *testing.T) {
+	ctx, mock, repo := setupAutomationRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `automations` SET `next_run_at`=\\? WHERE id = \\?").
+		WithArgs(int64(3000), int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpdateNextRunAt(ctx, 7, 3000))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 // 到期查询只挑启用且开着定时的行；next_run_at=0（还没排过）不算到期。
 func TestAutomationRepoListDue_GivenDisabledOrUnscheduled_ThenExcludedByQuery(t *testing.T) {
 	ctx, mock, repo := setupAutomationRepo(t)
@@ -175,6 +188,29 @@ func TestAutomationRunRepoListNeedingReport_GivenUnreportedRevision(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "uid-1", got[0].RunUID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 最近一次运行按自动化批量取：列表页不能为每条自动化各查一次；同一 fired_at 取 id 大的那条。
+func TestAutomationRunRepoLatestByAutomationIDs_GivenTies_ThenOneRowPerAutomation(t *testing.T) {
+	ctx, mock, repo := setupRunRepo(t)
+
+	empty, err := repo.LatestByAutomationIDs(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty, "空批量不查库")
+
+	mock.ExpectQuery("SELECT automation_runs\\.\\* FROM `automation_runs` JOIN automations ON automations\\.id = automation_runs\\.automation_id JOIN \\(SELECT automation_id, MAX\\(fired_at\\) AS max_fired_at FROM automation_runs WHERE status = \\? AND automation_id IN \\(\\?,\\?\\) GROUP BY automation_id\\) latest_run ON latest_run\\.automation_id = automation_runs\\.automation_id AND latest_run\\.max_fired_at = automation_runs\\.fired_at WHERE automation_runs\\.status = \\? AND automations\\.status = \\? ORDER BY automation_runs\\.automation_id ASC, automation_runs\\.id DESC").
+		WithArgs(consts.ACTIVE, int64(1), int64(2), consts.ACTIVE, consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "automation_id", "run_status", "fired_at"}).
+			AddRow(int64(9), int64(1), "completed", int64(1000)).
+			AddRow(int64(8), int64(1), "running", int64(1000)).
+			AddRow(int64(5), int64(2), "no_items", int64(900)))
+
+	got, err := repo.LatestByAutomationIDs(ctx, []int64{1, 2})
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, int64(9), got[1].ID, "同一时刻取 id 最大的那条")
+	assert.Equal(t, "no_items", got[2].RunStatus)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

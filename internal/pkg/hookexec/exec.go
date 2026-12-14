@@ -52,8 +52,24 @@ func (osScriptRunner) Run(ctx context.Context, spec RunSpec) (*RunResult, error)
 	}
 	var outBuf, errBuf bytes.Buffer
 	outW := &cappedWriter{w: &outBuf, max: limit}
+	errW := &cappedWriter{w: &errBuf, max: limit}
 	cmd.Stdout = outW
-	cmd.Stderr = &cappedWriter{w: &errBuf, max: limit}
+	cmd.Stderr = errW
+
+	// stdin 走临时文件而不是管道：脚本不读 stdin 时管道写端会 EPIPE，os/exec 在
+	// Unix 上会把它当成 Wait 的错误。文件既不会断管也不会阻塞，脚本读不读都行。
+	if len(spec.Stdin) > 0 {
+		stdinPath := filepath.Join(dir, "stdin.json")
+		if err := os.WriteFile(stdinPath, spec.Stdin, 0o600); err != nil {
+			return nil, err
+		}
+		f, ferr := os.Open(stdinPath) //nolint:gosec // G304: 路径由本函数刚在私有临时目录里创建
+		if ferr != nil {
+			return nil, ferr
+		}
+		defer func() { _ = f.Close() }()
+		cmd.Stdin = f
+	}
 
 	start := time.Now()
 	cmd.Cancel = func() error { return cliprocess.KillProcessTree(cmd.Process) } // 超时/取消时杀整组
@@ -61,10 +77,12 @@ func (osScriptRunner) Run(ctx context.Context, spec RunSpec) (*RunResult, error)
 	dur := time.Since(start)
 
 	res := &RunResult{
-		Stdout:   outBuf.Bytes(),
-		Stderr:   errBuf.Bytes(),
-		Duration: dur,
-		TimedOut: errors.Is(runCtx.Err(), context.DeadlineExceeded),
+		Stdout:          outBuf.Bytes(),
+		Stderr:          errBuf.Bytes(),
+		Duration:        dur,
+		TimedOut:        errors.Is(runCtx.Err(), context.DeadlineExceeded),
+		StdoutTruncated: outW.truncated,
+		StderrTruncated: errW.truncated,
 	}
 	var exitErr *exec.ExitError
 	switch {
@@ -89,21 +107,24 @@ func envSlice(m map[string]string) []string {
 	return out
 }
 
-// cappedWriter 截断超限输出但继续吞剩余字节避免子进程阻塞。
+// cappedWriter 截断超限输出但继续吞剩余字节避免子进程阻塞，并记下发生过截断。
 type cappedWriter struct {
-	w       io.Writer
-	max     int
-	written int
+	w         io.Writer
+	max       int
+	written   int
+	truncated bool
 }
 
 func (c *cappedWriter) Write(p []byte) (int, error) {
 	if c.written >= c.max {
+		c.truncated = true
 		return len(p), nil
 	}
 	room := c.max - c.written
 	if len(p) > room {
 		_, _ = c.w.Write(p[:room])
 		c.written = c.max
+		c.truncated = true
 		return len(p), nil
 	}
 	n, err := c.w.Write(p)

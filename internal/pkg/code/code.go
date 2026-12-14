@@ -163,30 +163,42 @@ const (
 
 // Hook / 信号源 16000~16999
 const (
-	HookSourceNotFound           = iota + 16000 // 信号源不存在
-	HookSourceNameDuplicated                    // 信号源名称已存在
-	HookInvalidSourceType                       // 信号源类型不支持
-	HookInvalidConfig                           // 信号源配置 / payload JSON 不合法
-	HookRuleNotFound                            // 路由规则不存在
-	HookRuleTargetAgentNotFound                 // 路由目标 Agent 不存在
-	HookRuleFallbackImmutable                   // 兜底规则不可删除
-	HookEventNotFound                           // Hook 事件不存在
-	HookInvalidEventStatus                      // Hook 事件状态不合法
-	HookNotFound                                // 脚本 Hook 不存在
-	HookNameDuplicated                          // Hook 名称已存在
-	HookInvalidInterpreter                      // 不支持的解释器
-	HookInvalidSchedule                         // 调度表达式无效
-	AutomationNotFound                          // 自动化不存在
-	AutomationNameRequired                      // 自动化名称必填
-	AutomationNameDuplicated                    // 自动化名称已存在
-	AutomationAgentRequired                     // 自动化必须选择 Agent
-	AutomationPromptRequired                    // 提示词必填
-	AutomationInvalidSchedule                   // 定时表达式无效
-	AutomationInvalidTimezone                   // 时区无法加载
-	AutomationInvalidInterpreter                // 不支持的数据源解释器
-	AutomationScriptRequired                    // 数据源脚本必填
-	AutomationInvalidEnv                        // 环境变量 JSON 不合法
-	AutomationInvalidState                      // state JSON 不合法
+	HookSourceNotFound                 = iota + 16000 // 信号源不存在
+	HookSourceNameDuplicated                          // 信号源名称已存在
+	HookInvalidSourceType                             // 信号源类型不支持
+	HookInvalidConfig                                 // 信号源配置 / payload JSON 不合法
+	HookRuleNotFound                                  // 路由规则不存在
+	HookRuleTargetAgentNotFound                       // 路由目标 Agent 不存在
+	HookRuleFallbackImmutable                         // 兜底规则不可删除
+	HookEventNotFound                                 // Hook 事件不存在
+	HookInvalidEventStatus                            // Hook 事件状态不合法
+	HookNotFound                                      // 脚本 Hook 不存在
+	HookNameDuplicated                                // Hook 名称已存在
+	HookInvalidInterpreter                            // 不支持的解释器
+	HookInvalidSchedule                               // 调度表达式无效
+	AutomationNotFound                                // 自动化不存在
+	AutomationNameRequired                            // 自动化名称必填
+	AutomationNameDuplicated                          // 自动化名称已存在
+	AutomationAgentRequired                           // 自动化必须选择 Agent
+	AutomationPromptRequired                          // 提示词必填
+	AutomationInvalidSchedule                         // 定时表达式无效
+	AutomationInvalidTimezone                         // 时区无法加载
+	AutomationInvalidInterpreter                      // 不支持的数据源解释器
+	AutomationScriptRequired                          // 数据源脚本必填
+	AutomationInvalidEnv                              // 环境变量 JSON 不合法
+	AutomationInvalidState                            // state JSON 不合法
+	AutomationAgentNotFound                           // 自动化选择的 Agent 不存在
+	AutomationLoginRequired                           // 该操作需要登录账号
+	AutomationExecutionDeviceInvalid                  // 执行设备不是账号里的桌面端
+	AutomationDryRunNotExecutionDevice                // 只能在该自动化的执行设备上试运行
+	AutomationScriptTimedOut                          // 数据源脚本执行超时
+	AutomationScriptExitNonZero                       // 数据源脚本非零退出
+	AutomationScriptBadOutput                         // 数据源脚本输出不是合法 JSON
+	AutomationOutputTruncated                         // 数据源脚本输出超过上限被截断
+	AutomationScriptStartFailed                       // 数据源脚本无法启动
+	// 不是错误：没有数据源时事件条目的标题（走 i18n.T 落到条目 / 提示词 / 运行记录里）。
+	AutomationWebhookItemTitle // Webhook 事件条目标题（%s 是事件类型）
+	AutomationRemoteItemTitle  // 远程运行条目标题
 )
 
 // Department 13000~13999

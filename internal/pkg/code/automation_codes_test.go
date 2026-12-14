@@ -22,6 +22,18 @@ func TestAutomationCodesHaveBothLanguages(t *testing.T) {
 		"AutomationScriptRequired":     AutomationScriptRequired,
 		"AutomationInvalidEnv":         AutomationInvalidEnv,
 		"AutomationInvalidState":       AutomationInvalidState,
+		"AutomationAgentNotFound":      AutomationAgentNotFound,
+		"AutomationLoginRequired":      AutomationLoginRequired,
+
+		"AutomationExecutionDeviceInvalid":   AutomationExecutionDeviceInvalid,
+		"AutomationDryRunNotExecutionDevice": AutomationDryRunNotExecutionDevice,
+		"AutomationScriptTimedOut":           AutomationScriptTimedOut,
+		"AutomationScriptExitNonZero":        AutomationScriptExitNonZero,
+		"AutomationScriptBadOutput":          AutomationScriptBadOutput,
+		"AutomationOutputTruncated":          AutomationOutputTruncated,
+		"AutomationScriptStartFailed":        AutomationScriptStartFailed,
+		"AutomationWebhookItemTitle":         AutomationWebhookItemTitle,
+		"AutomationRemoteItemTitle":          AutomationRemoteItemTitle,
 	}
 	zh := i18n.WithLanguage(context.Background(), "zh-cn")
 	en := i18n.WithLanguage(context.Background(), "en")
