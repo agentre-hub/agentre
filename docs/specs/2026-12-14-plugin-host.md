@@ -43,7 +43,7 @@
 | 4 | 密钥各设备自己保存；填一次可以勾选发给多台在线设备；server 不保存 | 用户决定。Rejected：经 server 加密同步——server 泄露时全部泄露；Rejected：每台设备单独填 |
 | 5 | 每个工具有允许 / 每次询问 / 关闭三档，默认每次询问，在 bypassPermissions 下也询问 | 用户决定。插件是第三方代码，CLI 的权限模式不应替用户放行它。`readOnlyHint` 由插件自己声明，只用来分组。Rejected：跟随会话权限模式 |
 | 6 | 审批由 Agentre 在调用插件之前拦截，不依赖各 CLI 的权限机制 | 已核实：注入的工具在 Claude Code 被整体放进 `--allowedTools`，在 Codex 默认批准模式是 approve，两者都不会询问 |
-| 7 | agent 画界面只有一种方式：在回答正文里写 `<card>` 卡片，由界面用现成组件直接画出来；组件来自我们 fork 的 `simple-intelligent-ui`（`agentre-hub/simple-intelligent-ui`，MIT） | 用户决定（2026-12-14，替换原来的 HTML 代码块方案）。不运行脚本，不需要隔离框；实测 20 次展示与收集信息类问题 19 次写出卡片，长度约为 HTML 的三分之一。Rejected：HTML 代码块——更灵活，但更长、样式不统一；Rejected：两种并存——用户要求只留一种 |
+| 7 | agent 画界面只有一种方式：在回答正文里写 `<card>` 卡片，由界面用现成组件直接画出来；组件来自 npm 的 `simple-intelligent-ui`（MIT，按精确版本安装；我们的改动已并入上游 0.2.1，fork `agentre-hub/simple-intelligent-ui` 留作后续改动用） | 用户决定（2026-12-14，替换原来的 HTML 代码块方案）。不运行脚本，不需要隔离框；实测 20 次展示与收集信息类问题 19 次写出卡片，长度约为 HTML 的三分之一。Rejected：HTML 代码块——更灵活，但更长、样式不统一；Rejected：两种并存——用户要求只留一种 |
 | 7a | 当场计算用卡片属性里的算式：`value="{seats*29}"`，字段一改就在本机重算，不发消息；算式由 fork 自带的解释器执行，只有算术、比较、条件和固定的函数 | 用户决定补上。ChatGPT 的做法是让模型写组件标签加 JavaScript，编译后在隔离的 Worker 里跑，为此要有编译器、沙箱与超时看护；OpenUI 用自己的受限表达式语言。我们取后者：够用，且没有可执行代码。实测 28 次中该用滑块的 16 次全部用上，算式全部能算出结果。Rejected：运行 JavaScript；Rejected：A2UI——内置函数里没有算术 |
 | 8 | 插件自带的页面按 MCP Apps 支持，在隔离框里显示；网页应用共用同一套隔离框 | 已核实：MCP Apps 规范 2026-01-26 已稳定 |
 | 9 | 卡片的按钮直接发送；插件页面只填进输入框，由用户按回车 | 用户决定。插件页面是第三方写的，不能替用户说话 |
