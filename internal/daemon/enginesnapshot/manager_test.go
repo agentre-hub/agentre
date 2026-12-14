@@ -515,3 +515,67 @@ func TestManager_GivenTheAccountChangesWhileAPullIsInFlight_ThenItsAnswerIsDropp
 	assert.False(t, ok)
 	assert.NotContains(t, st.Snapshot().LLMProviders, "pk-old")
 }
+
+// Given 快照带成员一节（生效的引擎配置与覆盖），When 拉取后按成员同步标识查，Then 交回那名
+// 成员；下一份快照改了覆盖或删了成员，查到的就是新的那份 —— 成员数据只随快照换，不另存。
+func TestManager_GivenSnapshotWithMembers_WhenPullingAgain_ThenResolvesTheLatestMemberSection(t *testing.T) {
+	st := loggedInState(t)
+	effort := "high"
+	members := func() []syncwire.SnapshotMember {
+		return []syncwire.SnapshotMember{{
+			SyncID: "agent-1", EngineProfileSyncID: "eng-1",
+			MemberOverride: syncwire.MemberOverride{
+				Model: &syncwire.ModelOverride{
+					Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk", ModelKey: "mk-member",
+				},
+				ReasoningEffort: effort,
+			},
+		}}
+	}
+	withMembers := true
+	server := serve(t, func() string {
+		snapshot := syncwire.EngineSnapshot{}
+		if withMembers {
+			snapshot.Members = members()
+		}
+		return encodeSnapshot(snapshot)
+	})
+	manager := newManager(st, server)
+	require.NoError(t, manager.Pull(context.Background()))
+
+	got, ok := manager.ResolveMember("agent-1")
+	require.True(t, ok)
+	assert.Equal(t, "eng-1", got.EngineProfileSyncID)
+	require.NotNil(t, got.Override.Model)
+	assert.Equal(t, "mk-member", got.Override.Model.ModelKey)
+	assert.Equal(t, "high", got.Override.ReasoningEffort)
+	got.Override.Model.ModelKey = "tampered"
+	again, ok := manager.ResolveMember("agent-1")
+	require.True(t, ok)
+	assert.Equal(t, "mk-member", again.Override.Model.ModelKey, "the stored member is never aliased by a caller")
+
+	_, ok = manager.ResolveMember("agent-absent")
+	assert.False(t, ok)
+
+	effort = "low"
+	require.NoError(t, manager.Pull(context.Background()))
+	got, ok = manager.ResolveMember("agent-1")
+	require.True(t, ok)
+	assert.Equal(t, "low", got.Override.ReasoningEffort, "the next snapshot's override replaces the previous one")
+
+	withMembers = false
+	require.NoError(t, manager.Pull(context.Background()))
+	_, ok = manager.ResolveMember("agent-1")
+	assert.False(t, ok, "a member gone from the snapshot is gone, with no last copy kept")
+}
+
+func TestManager_GivenLoggedOutDaemon_WhenResolvingAMember_ThenNoneIsFound(t *testing.T) {
+	st, err := state.Load(t.TempDir())
+	require.NoError(t, err)
+	manager := New(Options{State: st})
+
+	_, ok := manager.ResolveMember("agent-1")
+	assert.False(t, ok)
+	_, ok = manager.ResolveMember("")
+	assert.False(t, ok)
+}

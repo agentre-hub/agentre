@@ -101,4 +101,16 @@ describe("useReasoningEffortPill · switch failure", () => {
     expect(hook.result.current.value).toBe("high");
     expect(sonnerMocks.toast.error).not.toHaveBeenCalled();
   });
+
+  it("Given a draft session following a member effort level, When rendered without picking a level, Then backendValue shows the resolved level while value stays empty so first-message send does not persist a session override", () => {
+    const { result } = renderHook(() =>
+      useReasoningEffortPill({
+        sessionId: 0,
+        persistedReasoningEffort: undefined,
+        persistedBackendReasoningEffort: "xhigh",
+      }),
+    );
+    expect(result.current.backendValue).toBe("xhigh");
+    expect(result.current.value).toBe("");
+  });
 });

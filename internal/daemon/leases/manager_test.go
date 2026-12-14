@@ -508,7 +508,7 @@ func TestManager_GivenAPauseDuringAFailedRenewal_ThenTheOldLeaseIsNotServed(t *t
 	require.NoError(t, err)
 	during = func() {
 		_, err := gate.Recheck(context.Background(), blocked, func(context.Context) error {
-			return syncwire.CheckVersion("0.2.0", syncwire.ContractVersion)
+			return syncwire.CheckVersion(syncwire.ContractVersion+"-other", syncwire.ContractVersion)
 		})
 		require.Error(t, err)
 	}
@@ -597,7 +597,7 @@ func TestManager_GivenAStuckRequest_WhenPaused_ThenANewNeedFailsWithoutWaiting(t
 	request, err := gate.Begin()
 	require.NoError(t, err)
 	_, err = gate.Recheck(context.Background(), request, func(context.Context) error {
-		return syncwire.CheckVersion("0.2.0", syncwire.ContractVersion)
+		return syncwire.CheckVersion(syncwire.ContractVersion+"-other", syncwire.ContractVersion)
 	})
 	require.Error(t, err)
 

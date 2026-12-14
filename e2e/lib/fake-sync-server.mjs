@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 // 与 pkg/syncwire/version.go 的契约**逐字相同**：这里没有 Go 的 import 通道，e2e
-// 假服务器只扮演线上对端，所以这几个字面量由 fake-sync-server.test.mjs 钉住。
-const CONTRACT_VERSION = "0.1.0";
+// 假服务器只扮演线上对端，所以这几个字面量由 fake-sync-server.test.mjs 钉住（版本号
+// 直接对照 version.go 的 ContractVersion）。
+const CONTRACT_VERSION = "0.2.0";
 const CONTRACT_HEADER = "x-agentre-sync-version";
 const CODE_VERSION_MISMATCH = 30506;
 

@@ -17,6 +17,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
+// otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
+const otherSyncVersion = syncwire.ContractVersion + "-other"
+
 type doer func(*http.Request) (*http.Response, error)
 
 func (d doer) Do(r *http.Request) (*http.Response, error) { return d(r) }
@@ -34,7 +37,7 @@ func send(t *testing.T, g *Gate, request Request, client HTTPDoer) (Response, er
 	return g.Do(client, request, req, 1<<10)
 }
 
-const refusal = `{"code":30506,"msg":"x","data":{"server_version":"0.2.0","client_version":"echoed"}}`
+const refusal = `{"code":30506,"msg":"x","data":{"server_version":"` + otherSyncVersion + `","client_version":"echoed"}}`
 
 func begin(t *testing.T, g *Gate) Request {
 	t.Helper()
@@ -54,7 +57,7 @@ func TestGate_Do_OnlyA426WithTheBusinessCodePauses(t *testing.T) {
 		pauses bool
 	}{
 		"426 and 30506":              {http.StatusUpgradeRequired, refusal, true},
-		"426 without the code":       {http.StatusUpgradeRequired, `{"code":1,"data":{"server_version":"0.2.0"}}`, false},
+		"426 without the code":       {http.StatusUpgradeRequired, `{"code":1,"data":{"server_version":"` + otherSyncVersion + `"}}`, false},
 		"426 from a proxy":           {http.StatusUpgradeRequired, `<html>upgrade</html>`, false},
 		"426 with an empty body":     {http.StatusUpgradeRequired, ``, false},
 		"426 with a truncated body":  {http.StatusUpgradeRequired, refusal[:40], false},
@@ -79,12 +82,12 @@ func TestGate_Do_OnlyA426WithTheBusinessCodePauses(t *testing.T) {
 			}
 			var mismatch *syncwire.VersionMismatchError
 			require.ErrorAs(t, err, &mismatch)
-			assert.Equal(t, syncwire.VersionMismatch{ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion}, mismatch.VersionMismatch)
+			assert.Equal(t, syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion}, mismatch.VersionMismatch)
 			_, paused := g.Begin()
 			require.ErrorAs(t, paused, &mismatch)
 			server, agentred, ok := rpcerror.SyncVersions(g.Refusal())
 			assert.True(t, ok)
-			assert.Equal(t, []string{"0.2.0", syncwire.ContractVersion}, []string{server, agentred})
+			assert.Equal(t, []string{otherSyncVersion, syncwire.ContractVersion}, []string{server, agentred})
 		})
 	}
 }

@@ -10,8 +10,10 @@ export type ModelTarget = { providerKey: string; modelKey: string };
 // PickerScenario 决定顶部特殊项与最近使用的作用域：
 //   - backend：顶部特殊项是「CLI 自身登录态」（native）；
 //   - chat：顶部特殊项是「跟随 Agent 绑定」（inherit-agent）；
-//   - route：顶部特殊项是「继承主绑定」（inherit-main）。
-export type PickerScenario = "backend" | "chat" | "route";
+//   - route：顶部特殊项是「继承主绑定」（inherit-main）；
+//   - member：顶部特殊项是「跟随引擎配置」（成员的模型覆盖，只在引擎配置那一个模型来源
+//     里选：供应商来源只给那一组，CLI 来源只给 CLI 目录）。
+export type PickerScenario = "backend" | "chat" | "route" | "member";
 
 // PickerModel 一条可选的固定模型。enabled=false 的模型不可选（目标已失效）。
 // contextWindow / maxOutput 供选项行右侧展示上下文窗口与最大输出（纯前端展示）。

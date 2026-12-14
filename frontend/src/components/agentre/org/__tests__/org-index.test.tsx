@@ -526,6 +526,35 @@ describe("OrgIndex 行的密度", () => {
     expect(screen.queryByText("No target")).toBeNull();
   });
 
+  // 规格 2026-12-10「组织索引」：LoadOrg 只给适用的模型覆盖；有就在配置名后接型号。
+  it("Given members whose model override applies, When the index renders, Then the tail adds the model and a CLI-default override reads CLI default", () => {
+    setup({
+      agents: agents.map((a) =>
+        a.id === 2
+          ? ({
+              ...a,
+              modelOverride: { source: "provider", label: "Sonnet 4.5" },
+            } as OrgAgent)
+          : a.id === 5
+            ? ({
+                ...a,
+                modelOverride: { source: "cli", label: "" },
+              } as OrgAgent)
+            : a,
+      ),
+    });
+
+    expect(screen.getByTestId("org-row-tail-2")).toHaveTextContent(
+      /^Claude Code · Sonnet 4\.5$/,
+    );
+    expect(screen.getByTestId("org-row-tail-5")).toHaveTextContent(
+      /^Codex · CLI default$/,
+    );
+    expect(screen.getByTestId("org-row-tail-6")).toHaveTextContent(
+      /^Claude Code$/,
+    );
+  });
+
   it("索引里的头像是 18px 的小方块，不是详情里那枚 32px", () => {
     setup();
 

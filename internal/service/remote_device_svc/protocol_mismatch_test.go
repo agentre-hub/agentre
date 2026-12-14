@@ -13,6 +13,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
+// otherProtocol 是一个与本端协议版本必然不同的对端版本：从当前版本派生（主版本号前补一位），
+// 协议升版本时不会撞上本端版本。
+var otherProtocol = "1" + wireversion.Protocol
+
 // `make agentred-deploy` pushes agentred to a machine on its own schedule, so a
 // remote box running a different release is routine. The device panel reads
 // LastError and nothing else, so a protocol disagreement has to arrive there as
@@ -37,7 +41,7 @@ func TestRefresh_GivenProtocolDisagreement_WhenRefreshing_ThenRecordsItsOwnLastE
 
 	// 经真实的翻译走一遍:设备面板要显示两端的版本,对端报来的那个版本必须跟着落库。
 	for _, tc := range []struct{ name, peer, want string }{
-		{"远端说这套协议但版本对不上:连同对端版本落库", "9.9.9", "protocol_mismatch:9.9.9"},
+		{"远端说这套协议但版本对不上:连同对端版本落库", otherProtocol, "protocol_mismatch:" + otherProtocol},
 		{"远端没报版本:只落 protocol_mismatch", "", "protocol_mismatch"},
 	} {
 		Convey(tc.name, t, func() {
@@ -83,7 +87,7 @@ func TestAdd_GivenProtocolDisagreement_WhenPairing_ThenReportsTheProtocolCodeNot
 		peer string
 		want string
 	}{
-		"远端版本对不上": {peer: "9.9.9", want: "agentred 使用 9.9.9，桌面端使用 " + wireversion.Protocol},
+		"远端版本对不上": {peer: otherProtocol, want: "agentred 使用 " + otherProtocol + "，桌面端使用 " + wireversion.Protocol},
 		"远端没报版本":  {peer: "", want: "agentred 没有报告协议版本，桌面端使用 " + wireversion.Protocol},
 	} {
 		Convey(name, t, func() {

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
@@ -58,10 +60,51 @@ func (w agentWriter) Update(ctx context.Context, wr Write) error {
 	}
 	for _, item := range org.Agents {
 		if item.ID == id {
-			return w.apply(ctx, item, wr.Next.GetAgent())
+			if err := w.apply(ctx, item, wr.Next.GetAgent()); err != nil {
+				return err
+			}
+			return w.applyOverrides(ctx, id, wr.Cur.GetAgent(), wr.Next.GetAgent())
 		}
 	}
 	return errNotFound{kind: agentrewire.CtlKind_CTL_KIND_AGENT, id: id}
+}
+
+// applyOverrides 写成员的模型 / 力度覆盖（只有 update 会改它们），各走成员服务自己的写口：
+// 覆盖是否落在生效引擎配置的模型来源里、运行时支不支持，都由那里按共享规则判定。
+func (w agentWriter) applyOverrides(ctx context.Context, id int64, cur, next *agentrewire.CtlAgent) error {
+	if !proto.Equal(cur.GetModelOverride(), next.GetModelOverride()) {
+		model, err := w.modelOverrideDTO(ctx, next.GetModelOverride())
+		if err != nil {
+			return err
+		}
+		if _, err := w.p.agents().SetMemberModelOverride(ctx, &agent_svc.SetMemberModelOverrideRequest{AgentID: id, Model: model}); err != nil {
+			return err
+		}
+	}
+	if cur.GetReasoningEffortOverride() != next.GetReasoningEffortOverride() {
+		if _, err := w.p.agents().SetMemberReasoningEffortOverride(ctx, &agent_svc.SetMemberReasoningEffortOverrideRequest{
+			AgentID: id, ReasoningEffort: next.GetReasoningEffortOverride(),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// modelOverrideDTO 把 ctl 的模型覆盖（数字 id）换成成员服务的形状（提供方 / 模型 key）；nil = 清除。
+func (w agentWriter) modelOverrideDTO(ctx context.Context, o *agentrewire.CtlModelOverride) (*agent_svc.MemberModelOverrideDTO, error) {
+	if o == nil {
+		return nil, nil
+	}
+	dto := &agent_svc.MemberModelOverrideDTO{Source: o.GetSource(), Runtime: o.GetRuntime(), CLIModel: o.GetCliModel()}
+	var err error
+	if dto.ProviderKey, err = w.p.providerKey(ctx, o.GetProviderId()); err != nil {
+		return nil, err
+	}
+	if dto.ModelKey, err = w.p.modelKey(ctx, o.GetModelId()); err != nil {
+		return nil, err
+	}
+	return dto, nil
 }
 
 // apply 把 item（当前数据）改成 next。Update 是整份快照写入，提示词与工具授权原样带回。
@@ -428,12 +471,12 @@ func (w engineWriter) request(ctx context.Context, e *agentrewire.CtlEngine, ite
 	}
 	var err error
 	if item == nil || fields["providerId"] {
-		if r.providerKey, err = w.providerKey(ctx, e.GetProviderId()); err != nil {
+		if r.providerKey, err = w.p.providerKey(ctx, e.GetProviderId()); err != nil {
 			return r, err
 		}
 	}
 	if item == nil || fields["modelId"] {
-		if r.modelKey, err = w.modelKey(ctx, e.GetModelId()); err != nil {
+		if r.modelKey, err = w.p.modelKey(ctx, e.GetModelId()); err != nil {
 			return r, err
 		}
 	}
@@ -467,33 +510,34 @@ func explainEngineErr(err error) error {
 	return err
 }
 
-func (w engineWriter) providerKey(ctx context.Context, id int64) (string, error) {
+// providerKey / modelKey 把 ctl 的数字 id 换回服务层的 key；0 = 没有引用。
+func (p servicePorts) providerKey(ctx context.Context, id int64) (string, error) {
 	if id == 0 {
 		return "", nil
 	}
-	resp, err := w.p.providers().List(ctx, &llm_provider_svc.ListProvidersRequest{})
+	resp, err := p.providers().List(ctx, &llm_provider_svc.ListProvidersRequest{})
 	if err != nil {
 		return "", err
 	}
-	for _, p := range resp.Items {
-		if p.ID == id {
-			return p.ProviderKey, nil
+	for _, item := range resp.Items {
+		if item.ID == id {
+			return item.ProviderKey, nil
 		}
 	}
 	return "", errNotFound{kind: agentrewire.CtlKind_CTL_KIND_PROVIDER, id: id}
 }
 
-func (w engineWriter) modelKey(ctx context.Context, id int64) (string, error) {
+func (p servicePorts) modelKey(ctx context.Context, id int64) (string, error) {
 	if id == 0 {
 		return "", nil
 	}
-	svc := w.p.providers()
+	svc := p.providers()
 	providers, err := svc.List(ctx, &llm_provider_svc.ListProvidersRequest{})
 	if err != nil {
 		return "", err
 	}
-	for _, p := range providers.Items {
-		models, err := svc.ListModels(ctx, &llm_provider_svc.ListModelsRequest{ID: p.ID})
+	for _, item := range providers.Items {
+		models, err := svc.ListModels(ctx, &llm_provider_svc.ListModelsRequest{ID: item.ID})
 		if err != nil {
 			return "", err
 		}

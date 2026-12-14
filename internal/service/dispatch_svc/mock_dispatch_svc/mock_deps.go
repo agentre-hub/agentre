@@ -21,6 +21,7 @@ import (
 	project_location_entity "github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	dispatch_svc "github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	syncwire "github.com/agentre-hub/agentre/pkg/syncwire"
+	dispatch "github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	devicefp "github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -238,6 +239,21 @@ func (m *MockEngines) Effective(ctx context.Context, agentID int64) (*engine_pro
 func (mr *MockEnginesMockRecorder) Effective(ctx, agentID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Effective", reflect.TypeOf((*MockEngines)(nil).Effective), ctx, agentID)
+}
+
+// MemberModel mocks base method.
+func (m *MockEngines) MemberModel(ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile) (dispatch.MemberModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MemberModel", ctx, a, p)
+	ret0, _ := ret[0].(dispatch.MemberModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MemberModel indicates an expected call of MemberModel.
+func (mr *MockEnginesMockRecorder) MemberModel(ctx, a, p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MemberModel", reflect.TypeOf((*MockEngines)(nil).MemberModel), ctx, a, p)
 }
 
 // Profile mocks base method.

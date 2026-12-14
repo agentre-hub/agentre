@@ -19,6 +19,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
+// otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
+const otherSyncVersion = syncwire.ContractVersion + "-other"
+
 // 旧连接上迟到的 426 结果只落在旧 client 上：service 换了连接之后，它既不改变新
 // 连接的暂停状态，也不往界面发事件。健康检查的迟到结果同理。
 func TestLateResultFromTheOldConnection_CannotTouchTheNewOne(t *testing.T) {
@@ -31,7 +34,7 @@ func TestLateResultFromTheOldConnection_CannotTouchTheNewOne(t *testing.T) {
 		<-release
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUpgradeRequired)
-		_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"ignored"}}`))
+		_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"ignored"}}`))
 	}))
 	defer oldServer.Close()
 
@@ -67,7 +70,7 @@ func TestLateResultFromTheOldConnection_CannotTouchTheNewOne(t *testing.T) {
 	err := <-done
 	var mismatch *syncwire.VersionMismatchError
 	require.ErrorAs(t, err, &mismatch)
-	assert.Equal(t, "0.2.0", mismatch.ServerVersion)
+	assert.Equal(t, otherSyncVersion, mismatch.ServerVersion)
 
 	assert.Nil(t, svc.SyncVersionMismatch(), "the new connection must stay untouched")
 	assert.Nil(t, newClient.VersionMismatch())
@@ -103,7 +106,7 @@ func TestLogout_GivenALate426_ThenItIsNotShownAfterSigningOut(t *testing.T) {
 			}).(*service)
 			require.NoError(t, signOut(svc))
 
-			old.setVersionMismatch(&syncwire.VersionMismatch{ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion})
+			old.setVersionMismatch(&syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion})
 			assert.Nil(t, svc.SyncVersionMismatch())
 			assert.Empty(t, svc.AccessToken())
 			assert.Equal(t, srv.URL, svc.getClient().baseURL, "地址不变，中继等仍按它找 server")

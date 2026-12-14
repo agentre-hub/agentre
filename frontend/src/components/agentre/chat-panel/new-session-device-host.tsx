@@ -52,6 +52,8 @@ export type NewSessionTarget = {
   backendType: string;
   llmProviderKey: string;
   llmModelKey: string;
+  cliModel: string;
+  reasoningEffort: string;
   /** 这次派发用的引擎配置（换用的那份，否则成员生效的那份）。 */
   engineProfileId: number;
   /** 成员生效的那份；没换过引擎配置时与 engineProfileId 相同。 */
@@ -112,6 +114,12 @@ function targetOf(
     ? (plan.devices ?? []).find((d) => d.fingerprint === plan.chosen)
     : undefined;
   if (!chosen) return null;
+  const engine = plan.engine as
+    | (dispatch_svc.EngineView & {
+        cliModel?: string;
+        reasoningEffort?: string;
+      })
+    | undefined;
   return {
     kind: chosen.isSelf
       ? "local"
@@ -120,10 +128,12 @@ function targetOf(
         : "desktop",
     deviceId: chosen.isSelf ? "" : chosen.fingerprint,
     deviceName: chosen.name,
-    backendType: plan.engine?.runtime ?? "",
-    llmProviderKey: plan.engine?.providerKey ?? "",
-    llmModelKey: plan.engine?.modelKey ?? "",
-    engineProfileId: plan.engine?.id ?? 0,
+    backendType: engine?.runtime ?? "",
+    llmProviderKey: engine?.providerKey ?? "",
+    llmModelKey: engine?.modelKey ?? "",
+    cliModel: engine?.cliModel ?? "",
+    reasoningEffort: engine?.reasoningEffort ?? "",
+    engineProfileId: engine?.id ?? 0,
     memberEngineProfileId,
   };
 }

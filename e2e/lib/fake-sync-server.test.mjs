@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { startFakeSyncServer } from "./fake-sync-server.mjs";
+
+// 桌面端发出的同步契约版本只在 pkg/syncwire/version.go 一处；假服务器必须与它逐字相同，
+// 否则每个受版本约束的请求都会被 426 拒掉（契约升级时漏改过一次，同步冒烟用例因此全红）。
+const goContractVersion = (() => {
+  const source = readFileSync(new URL("../../pkg/syncwire/version.go", import.meta.url), "utf8");
+  const match = /ContractVersion\s*=\s*"([^"]+)"/.exec(source);
+  assert.ok(match, "pkg/syncwire/version.go no longer declares ContractVersion");
+  return match[1];
+})();
+// 假服务器切过去用来制造「版本不符」的另一个版本；任何不等于当前契约的值都行。
+const otherContractVersion = "9.9.9";
 
 const controlToken = "runner-control-token";
 const identity = {
@@ -28,7 +40,7 @@ async function api(server, path, init = {}) {
     headers: {
       authorization: `Bearer ${server.accessToken}`,
       "content-type": "application/json",
-      "X-Agentre-Sync-Version": "0.1.0",
+      "X-Agentre-Sync-Version": goContractVersion,
       ...init.headers,
     },
   });
@@ -169,20 +181,28 @@ test("Given runner control authorization and configured protocol faults, when an
 });
 
 
+test("Given the desktop's sync contract in pkg/syncwire, when the fake starts, then it speaks exactly that version", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+
+  const health = await fetch(`${server.url}/v1/healthz`);
+  assert.equal((await health.json()).data.sync_version, goContractVersion);
+});
+
 test("Given the fake speaks the current sync contract, when healthz, a gated request, and a version switch are exercised, then the version is reported and a mismatched request is rejected before its body is read", async (t) => {
   const server = await startFakeSyncServer({ controlToken, identity });
   t.after(() => server.close());
 
   const health = await fetch(`${server.url}/v1/healthz`);
   assert.equal(health.status, 200);
-  assert.equal((await health.json()).data.sync_version, "0.1.0");
+  assert.equal((await health.json()).data.sync_version, goContractVersion);
 
   const switched = await control(server, "/sync-version", {
     method: "POST",
-    body: JSON.stringify({ version: "0.2.0" }),
+    body: JSON.stringify({ version: otherContractVersion }),
   });
   assert.equal(switched.status, 200);
-  assert.equal((await switched.json()).syncVersion, "0.2.0");
+  assert.equal((await switched.json()).syncVersion, otherContractVersion);
 
   // 版本不符时必须在读请求体之前拒绝：这份请求体甚至不是 JSON。
   const gated = await api(server, "/v1/sync/push", {
@@ -192,14 +212,14 @@ test("Given the fake speaks the current sync contract, when healthz, a gated req
   assert.equal(gated.status, 426);
   const rejected = await gated.json();
   assert.equal(rejected.code, 30506);
-  assert.equal(rejected.data.server_version, "0.2.0");
-  assert.equal(rejected.data.client_version, "0.1.0");
+  assert.equal(rejected.data.server_version, otherContractVersion);
+  assert.equal(rejected.data.client_version, goContractVersion);
   assert.equal((await fetch(`${server.url}/v1/healthz`)).status, 200);
 
   // 切回一致之后同一个端点恢复读取请求体（坏 JSON 得到 400，而不是 426）。
   await control(server, "/sync-version", {
     method: "POST",
-    body: JSON.stringify({ version: "0.1.0" }),
+    body: JSON.stringify({ version: goContractVersion }),
   });
   const readable = await api(server, "/v1/sync/push", {
     method: "POST",
@@ -218,6 +238,6 @@ test("Given a gated request without the contract header, when it arrives, then t
   assert.equal(response.status, 426);
   const body = await response.json();
   assert.equal(body.code, 30506);
-  assert.equal(body.data.server_version, "0.1.0");
+  assert.equal(body.data.server_version, goContractVersion);
   assert.equal(body.data.client_version, "");
 });

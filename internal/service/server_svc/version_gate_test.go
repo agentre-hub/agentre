@@ -24,6 +24,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
+// otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
+const otherSyncVersion = syncwire.ContractVersion + "-other"
+
 // gatedCalls 是桌面端所有受同步契约版本约束的请求。回调返回调用的错误。
 func gatedCalls(svc server_svc.ServerSvc) map[string]func(context.Context) error {
 	return map[string]func(context.Context) error{
@@ -174,7 +177,7 @@ func TestVersionMismatch_PausesEveryGatedRequestWithoutMoreNetwork(t *testing.T)
 		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUpgradeRequired)
-		_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"9.9.9"}}`))
+		_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"9.9.9"}}`))
 	}))
 	defer srv.Close()
 
@@ -186,7 +189,7 @@ func TestVersionMismatch_PausesEveryGatedRequestWithoutMoreNetwork(t *testing.T)
 	require.Error(t, err)
 	var mismatch *syncwire.VersionMismatchError
 	require.True(t, errors.As(err, &mismatch))
-	assert.Equal(t, "0.2.0", mismatch.ServerVersion)
+	assert.Equal(t, otherSyncVersion, mismatch.ServerVersion)
 	assert.Equal(t, syncwire.ContractVersion, mismatch.ClientVersion, "our side is our own contract version, not the echoed client version")
 	require.EqualValues(t, 1, hits.Load())
 
@@ -280,7 +283,7 @@ func (h *healthzGate) respond(w http.ResponseWriter) {
 
 func TestVersionRecovery_RechecksHealthzAndResumes(t *testing.T) {
 	gate := &healthzGate{}
-	gate.set("0.2.0")
+	gate.set(otherSyncVersion)
 	var mismatchHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/healthz" {
@@ -291,7 +294,7 @@ func TestVersionRecovery_RechecksHealthzAndResumes(t *testing.T) {
 			if mismatchHits.Add(1) == 1 {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUpgradeRequired)
-				_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"0.1.0"}}`))
+				_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"0.1.0"}}`))
 				return
 			}
 		}
@@ -341,7 +344,7 @@ func TestVersionRecovery_HealthyHealthzWithoutSyncVersionIsStillAMismatch(t *tes
 		if r.URL.Path == "/v1/sync/push" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUpgradeRequired)
-			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"0.1.0"}}`))
 			return
 		}
 		if r.URL.Path == "/v1/healthz" {
@@ -375,7 +378,7 @@ func TestVersionMismatch_LogoutClearsThePause(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1/sync/push" {
 			w.WriteHeader(http.StatusUpgradeRequired)
-			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"0.1.0"}}`))
 			return
 		}
 		_, _ = w.Write([]byte(okBody(r.URL.Path)))
@@ -400,7 +403,7 @@ func TestVersionMismatch_ParallelGatedCallsAreRaceFreeAndStayPaused(t *testing.T
 		hits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUpgradeRequired)
-		_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"0.1.0"}}`))
+		_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"0.1.0"}}`))
 	}))
 	defer srv.Close()
 
@@ -437,7 +440,7 @@ func TestStartLogin_RefusesBeforeDeviceAuthorizationOnVersionMismatch(t *testing
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/healthz":
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"0.2.0"}}`))
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"` + otherSyncVersion + `"}}`))
 		case "/v1/oauth/device/authorize":
 			authorizeHits.Add(1)
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
@@ -456,7 +459,7 @@ func TestStartLogin_RefusesBeforeDeviceAuthorizationOnVersionMismatch(t *testing
 	var coded *httputils.Error
 	require.True(t, errors.As(err, &coded))
 	assert.Equal(t, code.ServerSyncVersionMismatch, coded.Code)
-	assert.Contains(t, coded.Msg, "0.2.0")
+	assert.Contains(t, coded.Msg, otherSyncVersion)
 	assert.Contains(t, coded.Msg, syncwire.ContractVersion)
 	assert.Contains(t, coded.Msg, "同一版本")
 }
@@ -493,7 +496,7 @@ func TestStartLogin_RefusesWhenHealthzReportsNoSyncVersion(t *testing.T) {
 func TestCheckURL_AlsoRejectsADifferentSyncVersion(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"0.2.0"}}`))
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"` + otherSyncVersion + `"}}`))
 	}))
 	defer srv.Close()
 
@@ -516,7 +519,7 @@ func TestLoginEndpoints_DoNotCarryTheSyncContractHeader(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/healthz":
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"` + syncwire.ContractVersion + `"}}`))
 		case "/v1/oauth/device/authorize":
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"device_code":"dc","user_code":"X","verification_uri":"http://h","interval":1,"expires_in":60}}`))
 		default:
@@ -545,7 +548,7 @@ func TestVersionMismatchEvent_ReportsBothVersions(t *testing.T) {
 		if r.URL.Path == "/v1/sync/push" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUpgradeRequired)
-			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"0.1.0"}}`))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -575,14 +578,14 @@ func TestVersionMismatchEvent_ReportsBothVersions(t *testing.T) {
 	assert.Equal(t, "sync_version_mismatch", events[len(events)-1]["kind"])
 	body, err := json.Marshal(events[len(events)-1]["mismatch"])
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"server_version":"0.2.0","client_version":"0.1.0"}`, string(body))
+	assert.JSONEq(t, `{"server_version":"`+otherSyncVersion+`","client_version":"`+syncwire.ContractVersion+`"}`, string(body))
 }
 
 // 本机路径与设备情况的上报不自己敲 healthz：暂停时它们不联网，恢复后（同步引擎
 // 已经核对过版本）不需要重启就继续工作。
 func TestLocalPathAndDeviceFactsReports_ResumeWithoutTheirOwnHealthz(t *testing.T) {
 	gate := &healthzGate{}
-	gate.set("0.2.0")
+	gate.set(otherSyncVersion)
 	var healthzHits, pathHits, factHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -592,7 +595,7 @@ func TestLocalPathAndDeviceFactsReports_ResumeWithoutTheirOwnHealthz(t *testing.
 			gate.respond(w)
 		case "/v1/sync/push":
 			w.WriteHeader(http.StatusUpgradeRequired)
-			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"0.2.0","client_version":"0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":30506,"msg":"version mismatch","data":{"server_version":"` + otherSyncVersion + `","client_version":"0.1.0"}}`))
 		case "/v1/sync/local-paths":
 			pathHits.Add(1)
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))

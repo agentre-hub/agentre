@@ -57,10 +57,17 @@ export const agent_svc = {
   MoveAgentRequest: ModelClass,
   UploadAvatarRequest: ModelClass,
   DeleteAvatarRequest: ModelClass,
+  SetMemberModelOverrideRequest: ModelClass,
+  SetMemberReasoningEffortOverrideRequest: ModelClass,
+  // 成员执行设置视图里的覆盖与生效值（形状同 Go 的 json tag）。
+  MemberModelOverrideDTO: ModelClass,
+  MemberModelView: ModelClass,
 };
 
 export const department_svc = {
   AgentSkillDTO: ModelClass,
+  // LoadOrg 成员行上适用的模型覆盖（spec 2026-12-10「组织索引」）。
+  AgentModelOverrideView: ModelClass,
   AgentToolDTO: ModelClass,
   CreateDepartmentRequest: ModelClass,
   UpdateDepartmentRequest: ModelClass,

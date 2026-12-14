@@ -203,6 +203,7 @@ func TestAgentRepo_Create_GivenMemoryDisabled_ThenInsertKeepsZero(t *testing.T) 
 		consts.ACTIVE, false, int64(1000), int64(2000),
 		"agent-memory-off", int64(0), int64(0), int64(0), "", int64(0),
 		false, int64(0), "{}", "", "[]",
+		"", "", "", "", "", "",
 	).WillReturnResult(sqlmock.NewResult(42, 1))
 	mock.ExpectCommit()
 

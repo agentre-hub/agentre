@@ -325,8 +325,8 @@
     "title": "Reasoning effort",
     "aria": "Reasoning effort: {{level}}",
     "defaultLabel": "Default",
-    "followBackend": "Follows engine profile",
-    "followBackendUnset": "Follows engine profile · unset",
+    "followBackend": "Follows agent",
+    "followBackendUnset": "Follows agent · unset",
     "current": "Current",
     "note": "Takes effect from the next turn; the current turn is unaffected."
   },

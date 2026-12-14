@@ -35,6 +35,9 @@ type AgentService interface {
 	Move(ctx context.Context, req *agent_svc.MoveAgentRequest) (*agent_svc.MoveAgentResponse, error)
 	Delete(ctx context.Context, req *agent_svc.DeleteAgentRequest) (*agent_svc.DeleteAgentResponse, error)
 	SetPinned(ctx context.Context, req *agent_svc.SetPinnedRequest) (*agent_svc.SetPinnedResponse, error)
+	// 成员在引擎配置之上的模型 / 力度覆盖：来源与运行时的规则都在成员服务里判。
+	SetMemberModelOverride(ctx context.Context, req *agent_svc.SetMemberModelOverrideRequest) (*agent_svc.MemberEngineView, error)
+	SetMemberReasoningEffortOverride(ctx context.Context, req *agent_svc.SetMemberReasoningEffortOverrideRequest) (*agent_svc.MemberEngineView, error)
 }
 
 // ProjectService 项目写入（project_svc）。
@@ -73,6 +76,12 @@ type EngineProfileService interface {
 	Create(ctx context.Context, req *engine_profile_svc.CreateEngineProfileRequest) (*engine_profile_svc.CreateEngineProfileResponse, error)
 	Update(ctx context.Context, req *engine_profile_svc.UpdateEngineProfileRequest) (*engine_profile_svc.UpdateEngineProfileResponse, error)
 	Delete(ctx context.Context, req *engine_profile_svc.DeleteEngineProfileRequest) (*engine_profile_svc.DeleteEngineProfileResponse, error)
+}
+
+// CLIModelCatalog 引擎配置在某台设备上的 CLI 模型目录（engine_profile_svc 的设备服务）：get agent
+// 据它写出「跟随 CLI 默认」实际是哪个型号，按本机查——与成员详情同一条。
+type CLIModelCatalog interface {
+	ListEngineProfileCLIModels(ctx context.Context, req *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error)
 }
 
 // MemoryService 记忆读写（memory_svc）。会话里的写入一律以 AI 写入者进行：只写它所属的

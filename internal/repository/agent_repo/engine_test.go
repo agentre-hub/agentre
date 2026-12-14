@@ -9,22 +9,28 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// Given 成员的执行设置改了 When 落库 Then 只写引擎引用、约束、技能授权四列（+ updatetime），
-// 不碰成员的其它列——它们有各自的写入口（自动保存、同步落地）。
+// Given 成员的执行设置改了 When 落库 Then 只写引擎引用、约束、技能授权与模型 / 力度覆盖
+// （+ updatetime），不碰成员的其它列——它们有各自的写入口（自动保存、同步落地）。
 func TestUpdateEngineSettings_WritesOnlyTheExecutionColumns(t *testing.T) {
 	ctx, mock, repo := setupRepo(t)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `agents` SET `engine_profile_id`=\\?,`exec_constraint_json`=\\?,`skill_grants_json`=\\?,`skill_grants_runtime`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
-		WithArgs(int64(5), `{"mode":"any"}`, `[]`, "codex", int64(1700000000), int64(42), consts.ACTIVE).
+	mock.ExpectExec("UPDATE `agents` SET `engine_profile_id`=\\?,`exec_constraint_json`=\\?,`model_override_cli_model`=\\?,`model_override_model_key`=\\?,`model_override_provider_key`=\\?,`model_override_runtime`=\\?,`model_override_source`=\\?,`reasoning_effort_override`=\\?,`skill_grants_json`=\\?,`skill_grants_runtime`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+		WithArgs(int64(5), `{"mode":"any"}`, "", "", "p1", "", syncwire.ModelOverrideSourceProvider, "high", `[]`, "codex", int64(1700000000), int64(42), consts.ACTIVE).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
-	require.NoError(t, repo.UpdateEngineSettings(ctx, &agent_entity.Agent{
+	row := &agent_entity.Agent{
 		ID: 42, EngineProfileID: 5, ExecConstraintJSON: `{"mode":"any"}`,
 		SkillGrantsJSON: `[]`, SkillGrantsRuntime: "codex", Updatetime: 1700000000,
-	}))
+	}
+	row.SetMemberOverride(syncwire.MemberOverride{
+		Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "p1"},
+		ReasoningEffort: "high",
+	})
+	require.NoError(t, repo.UpdateEngineSettings(ctx, row))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -75,8 +81,9 @@ func TestCountByEngineProfiles(t *testing.T) {
 	})
 }
 
-// Given 成员页的自动保存或同步落地整行回写一份读得早的成员 When 落库 Then 执行设置四列
-// 不在 SET 里——它们只由 UpdateEngineSettings 写，整行回写会把刚换好的引擎配置拍回旧值。
+// Given 成员页的自动保存或同步落地整行回写一份读得早的成员 When 落库 Then 执行设置那一组列
+// （引擎引用、约束、技能授权、模型 / 力度覆盖）不在 SET 里——它们只由 UpdateEngineSettings
+// 写，整行回写会把刚换好的引擎配置拍回旧值。
 func TestWholeRowWrites_LeaveEngineSettingsAlone(t *testing.T) {
 	stale := &agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 1, Status: consts.ACTIVE}
 

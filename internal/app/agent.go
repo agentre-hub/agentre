@@ -82,6 +82,18 @@ func (a *App) SetMemberSkillGrants(req *agent_svc.SetMemberSkillGrantsRequest) (
 	return res, codedError(err)
 }
 
+// SetMemberModelOverride 设 / 清成员的模型覆盖（nil = 跟随引擎配置）。
+func (a *App) SetMemberModelOverride(req *agent_svc.SetMemberModelOverrideRequest) (*agent_svc.MemberEngineView, error) {
+	res, err := agent_svc.Agent().SetMemberModelOverride(a.ctx, req)
+	return res, codedError(err)
+}
+
+// SetMemberReasoningEffortOverride 设 / 清成员的力度覆盖（空 = 跟随引擎配置）。
+func (a *App) SetMemberReasoningEffortOverride(req *agent_svc.SetMemberReasoningEffortOverrideRequest) (*agent_svc.MemberEngineView, error) {
+	res, err := agent_svc.Agent().SetMemberReasoningEffortOverride(a.ctx, req)
+	return res, codedError(err)
+}
+
 // ListAgentSkillPacks 返回成员可见的技能包目录(推荐 + 发现 + 已授权)。技能授权挂在成员
 // 上、按生效引擎配置的运行时校验。
 func (a *App) ListAgentSkillPacks(agentID int64, refresh bool) (skill_svc.SkillCatalogDTO, error) {

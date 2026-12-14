@@ -211,10 +211,14 @@ type Result struct {
 
 // 运行时类型名(与引擎配置 runtime 类型一致)。
 const (
-	runtimeACP      = "acp"
-	runtimeBuiltin  = "builtin"
-	runtimeHermes   = "hermes"
-	runtimeOpenClaw = "openclaw"
+	runtimeACP         = "acp"
+	runtimeAntigravity = "antigravity"
+	runtimeBuiltin     = "builtin"
+	runtimeClaudeCode  = "claudecode"
+	runtimeCodex       = "codex"
+	runtimeHermes      = "hermes"
+	runtimeOpenClaw    = "openclaw"
+	runtimePiAgent     = "piagent"
 )
 
 // Evaluate 对每台参与派发的设备做检查、排序并选出第一台全部通过的设备。

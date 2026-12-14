@@ -38,7 +38,7 @@ type AgentRepo interface {
 	Delete(ctx context.Context, id int64) error
 	ReorderSiblings(ctx context.Context, departmentID, parentAgentID int64, orderedIDs []int64) error
 	// UpdateEngineSettings 只写成员的执行设置：引擎配置引用、「在哪跑」约束、技能授权
-	// 及其运行时（+ updatetime）。见 engine.go。
+	// 及其运行时、模型 / 力度覆盖（+ updatetime）。见 engine.go。
 	UpdateEngineSettings(ctx context.Context, a *agent_entity.Agent) error
 	// ListByEngineProfile 列出直接引用这份引擎配置的活成员（删除确认要列出受影响者）。
 	ListByEngineProfile(ctx context.Context, engineProfileID int64) ([]*agent_entity.Agent, error)

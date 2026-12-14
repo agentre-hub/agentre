@@ -164,12 +164,17 @@ func TestAgentAdapter_LoadCarriesEngineSettingsByProfileSyncID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindAgent, "ag-1", func(dest any) {
-		*dest.(*agent_entity.Agent) = agent_entity.Agent{
+		a := agent_entity.Agent{
 			ID: 4, Name: "Nova", EngineProfileID: 3,
 			ExecConstraintJSON: `{"mode":"devices","devices":["sha256:dev-a"]}`,
 			SkillGrantsRuntime: "claudecode", SkillGrantsJSON: `[{"id":"s"}]`,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-1"},
 		}
+		a.SetMemberOverride(syncwire.MemberOverride{
+			Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "p1", ModelKey: "m1"},
+			ReasoningEffort: "high",
+		})
+		*dest.(*agent_entity.Agent) = a
 	})
 	syncstate_repo.RegisterSyncState(state)
 	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
@@ -186,6 +191,10 @@ func TestAgentAdapter_LoadCarriesEngineSettingsByProfileSyncID(t *testing.T) {
 	assert.Equal(t, syncwire.ExecConstraintPayload{Mode: "devices", Devices: []string{"sha256:dev-a"}}, payload.Engine.ExecConstraint)
 	assert.Equal(t, "claudecode", payload.Engine.SkillGrantsRuntime)
 	assert.Equal(t, `[{"id":"s"}]`, payload.Engine.SkillGrantsJSON)
+	assert.Equal(t, &syncwire.ModelOverride{
+		Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "p1", ModelKey: "m1",
+	}, payload.Engine.Model, "模型覆盖按载荷的键上行")
+	assert.Equal(t, "high", payload.Engine.ReasoningEffort, "力度覆盖按载荷的键上行")
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgent, out.Payload))
 }
 
@@ -211,23 +220,32 @@ func TestAgentAdapter_ApplyWritesEngineSettingsThroughTheNarrowSetter(t *testing
 	err := (&agentAdapter{}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "ag-1",
 		Payload: []byte(`{"name":"Nova","memory_enabled":false,"engine":{"engine_profile_sync_id":"ep-1",` +
-			`"exec_constraint":{"mode":"labels","labels":["gpu"]},"skill_grants_runtime":"codex","skill_grants_json":"[]"}}`),
+			`"exec_constraint":{"mode":"labels","labels":["gpu"]},"skill_grants_runtime":"codex","skill_grants_json":"[]",` +
+			`"model_override":{"source":"provider","provider_key":"p1","model_key":"m1"},"reasoning_effort_override":"max"}}`),
 	}, map[string]int64{"engine_profile:ep-1": 3})
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), settings.ID)
 	assert.Equal(t, int64(3), settings.EngineProfileID, "同步标识解析成本地 id")
 	assert.Equal(t, agent_entity.ExecConstraint{Mode: "labels", Labels: []string{"gpu"}}, settings.GetExecConstraint())
 	assert.Equal(t, "codex", settings.SkillGrantsRuntime)
+	assert.Equal(t, syncwire.MemberOverride{
+		Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "p1", ModelKey: "m1"},
+		ReasoningEffort: "max",
+	}, settings.GetMemberOverride(), "模型 / 力度覆盖经窄写口下落")
 }
-
 func TestAgentAdapter_GivenExplicitEmptyEngine_ThenItClearsTheLocalSettings(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindAgent, "ag-1", func(dest any) {
-		*dest.(*agent_entity.Agent) = agent_entity.Agent{
+		a := agent_entity.Agent{
 			ID: 4, EngineProfileID: 3, ExecConstraintJSON: `{"mode":"devices","devices":["sha256:dev-a"]}`,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-1"},
 		}
+		a.SetMemberOverride(syncwire.MemberOverride{
+			Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceCLI, Runtime: "claudecode", CLIModel: "opus"},
+			ReasoningEffort: "high",
+		})
+		*dest.(*agent_entity.Agent) = a
 	})
 	syncstate_repo.RegisterSyncState(state)
 	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
@@ -246,6 +264,7 @@ func TestAgentAdapter_GivenExplicitEmptyEngine_ThenItClearsTheLocalSettings(t *t
 	assert.Equal(t, agent_entity.ExecConstraint{Mode: agent_entity.ExecConstraintAny}, settings.GetExecConstraint())
 	assert.Empty(t, settings.SkillGrantsRuntime)
 	assert.Equal(t, "[]", settings.SkillGrantsJSON)
+	assert.Equal(t, syncwire.MemberOverride{}, settings.GetMemberOverride(), "键不在 = 没有覆盖，不能保留旧值")
 }
 
 func TestAgentAdapter_GivenInvalidConstraint_ThenApplyFailsBeforeAnyWrite(t *testing.T) {

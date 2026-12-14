@@ -93,7 +93,7 @@ describe("ReasoningEffortPicker", () => {
     await user.click(screen.getByRole("button"));
 
     const defaultRow = screen.getAllByRole("option")[0];
-    expect(defaultRow).toHaveTextContent("Follows engine profile");
+    expect(defaultRow).toHaveTextContent("Follows agent");
     expect(defaultRow).toHaveTextContent("high");
   });
 
@@ -106,7 +106,7 @@ describe("ReasoningEffortPicker", () => {
     await user.click(screen.getByRole("button"));
 
     expect(screen.getAllByRole("option")[0]).toHaveTextContent(
-      "Follows engine profile · unset",
+      "Follows agent · unset",
     );
   });
 

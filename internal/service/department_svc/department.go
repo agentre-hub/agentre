@@ -51,6 +51,11 @@ type DepartmentSvc interface {
 	// EffectiveEngines 一批成员各自生效的引擎配置（与 ResolveEngine 同一条规则），按成员 id
 	// 索引；无处可用的成员不在结果里。读取次数与成员数无关。
 	EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*engine_profile_entity.EngineProfile, error)
+	// MemberModels 一批成员的覆盖落到各自生效配置（profiles，EffectiveEngines 的结果）之后这一层
+	// 实际跑的值，与这一轮同一口径：模型覆盖指向的固定模型已停用 / 删除 / 不再属于所选供应商时，
+	// 模型回落到引擎配置、ModelTargetUnavailable 为 true（dispatch.MemberModel.WithUnavailableModelTarget）。
+	// 没有生效配置的成员不在结果里。目录读取次数与成员数无关。
+	MemberModels(ctx context.Context, agents []*agent_entity.Agent, profiles map[int64]*engine_profile_entity.EngineProfile) (map[int64]dispatch.MemberModel, error)
 }
 
 type departmentSvc struct {
@@ -60,6 +65,7 @@ type departmentSvc struct {
 	// agent_repo.AgentRepo / llm_provider_repo.LLMProviderRepo 等胖接口。
 	agents         AgentPort
 	engineProfiles EngineProfilePort
+	llmProviders   LLMProviderPort
 	tx             TxRunner
 }
 
@@ -67,6 +73,7 @@ var defaultDepartment DepartmentSvc = &departmentSvc{
 	now:            func() int64 { return time.Now().UnixMilli() },
 	agents:         agentRepoDelegate{},
 	engineProfiles: engineProfileRepoDelegate{},
+	llmProviders:   llmProviderRepoDelegate{},
 	tx:             dbTxRunner{},
 }
 
@@ -135,6 +142,17 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			directAgents[d.ID], subdepts[d.ID], memberCount[d.ID],
 		))
 	}
+	effective := make(map[int64]*EffectiveEngine, len(agents))
+	effectiveProfiles := make(map[int64]*engine_profile_entity.EngineProfile, len(agents))
+	for _, a := range agents {
+		if eff := engines.member(a); eff != nil {
+			effective[a.ID], effectiveProfiles[a.ID] = eff, eff.Profile
+		}
+	}
+	models, catalog, err := s.memberModels(ctx, agents, effectiveProfiles, true)
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range agents {
 		item := &AgentItem{
 			ID:            a.ID,
@@ -154,7 +172,8 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			Updatetime:    a.Updatetime,
 
 			EngineProfileID: a.EngineProfileID,
-			EffectiveEngine: engines.member(a).View(),
+			EffectiveEngine: effective[a.ID].View(),
+			ModelOverride:   catalog.overrideView(a, models[a.ID]),
 		}
 		if d := deptByID[a.DepartmentID]; d != nil {
 			item.DepartmentName = d.Name

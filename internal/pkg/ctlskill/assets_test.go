@@ -150,3 +150,51 @@ func TestAssets_SkillSaysOneSendPerShellCommand(t *testing.T) {
 		}
 	}
 }
+
+// TestAssets_SkillDocumentsMemberModelOverrides 守卫 spec 2026-12-10「agrctl」：update agent
+// 的三个覆盖参数（含 follow / provider-default / cli-default）、它们的用法错误，以及 get agent
+// 里模型与力度的来源标记，都写进了技能。
+func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
+	skill := strings.Join(strings.Fields(assetSkillMD()), " ")
+	for _, want := range []string{
+		"`--model <model id | provider-default | follow>`",
+		"`--cli-model <model | cli-default | follow>`",
+		"`--effort <low|medium|high|xhigh|max|follow>`",
+		"`follow` clears the override",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Fatalf("SKILL.md does not document %q", want)
+		}
+	}
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	for _, want := range []string{
+		"update agent reviewer --model openai/gpt-5.1-mini --effort high",
+		"update agent coder --cli-model sonnet",
+		"update agent reviewer --model follow --effort follow",
+		"`--model` with `--cli-model`",
+		"usage error (exit `2`)",
+		"`source` is `member`",
+		"`engine`",
+		"`not-applicable`",
+		"`member (target unavailable)`",
+		"`follow` always works and clears the override",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
+// TestAssets_SkillDocumentsTheResolvedCLIDefault 守卫 V33（spec 2026-12-10 :116）：get agent 对
+// 跟随 CLI 默认的成员写出实际型号（标 `(CLI default)`），解析不出时写 CLI default 与原因。
+func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	for _, want := range []string{
+		"marked `(CLI default)`",
+		"`CLI default (model not resolved: <reason>)`",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}

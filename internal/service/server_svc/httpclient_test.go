@@ -9,6 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 func TestHealthcheck_OK(t *testing.T) {
@@ -19,7 +20,7 @@ func TestHealthcheck_OK(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","db_ping":true,"redis":true,"version":"v0.1.0","sync_version":"0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","db_ping":true,"redis":true,"version":"v0.1.0","sync_version":"` + syncwire.ContractVersion + `"}}`))
 		}))
 		defer srv.Close()
 

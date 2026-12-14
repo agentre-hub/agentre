@@ -150,6 +150,9 @@ func runGet(args []string, s *sys) error {
 	if err != nil {
 		return err
 	}
+	if a := detail.GetAgent(); a != nil && cat.x.kind == execAccount {
+		cat.resolveCLIDefault(s, a)
+	}
 	return printJSON(s.stdout, cat.view(detail, true))
 }
 
@@ -303,10 +306,13 @@ type agentView struct {
 	// Engine 是生效的引擎配置；EngineFollows = 它继承自部门链或账号默认，成员自己没有指定。
 	Engine        string `json:"engine"`
 	EngineFollows bool   `json:"engineFollows"`
-	Pinned        bool   `json:"pinned"`
-	Color         string `json:"color,omitempty"`
-	Icon          string `json:"icon,omitempty"`
-	System        string `json:"system,omitempty"`
+	// Model / ReasoningEffort 只在 get 里：成员这一层之后实际跑的值与来源（见 memberSettings）。
+	Model           *settingView `json:"model,omitempty"`
+	ReasoningEffort *settingView `json:"reasoningEffort,omitempty"`
+	Pinned          bool         `json:"pinned"`
+	Color           string       `json:"color,omitempty"`
+	Icon            string       `json:"icon,omitempty"`
+	System          string       `json:"system,omitempty"`
 }
 
 type departmentView struct {
@@ -385,10 +391,14 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 	switch d := r.GetDoc().(type) {
 	case *agentrewire.CtlResource_Agent:
 		a := d.Agent
-		return agentView{ID: a.GetId(), Name: a.GetName(), Description: a.GetDescription(),
+		v := agentView{ID: a.GetId(), Name: a.GetName(), Description: a.GetDescription(),
 			Department: c.path(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, a.GetDepartmentId()),
 			Engine:     c.path(agentrewire.CtlKind_CTL_KIND_ENGINE, a.GetEngineId()), EngineFollows: a.GetEngineFollows(),
 			Pinned: a.GetPinned(), Color: a.GetAvatarColor(), Icon: a.GetAvatarIcon(), System: a.GetSystemBadge()}
+		if detail {
+			v.Model, v.ReasoningEffort = c.memberSettings(a)
+		}
+		return v
 	case *agentrewire.CtlResource_Department:
 		x := d.Department
 		return departmentView{ID: x.GetId(), Name: x.GetName(), Description: x.GetDescription(), Icon: x.GetIcon(),

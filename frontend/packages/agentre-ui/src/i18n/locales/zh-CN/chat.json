@@ -325,8 +325,8 @@
     "title": "思考力度",
     "aria": "思考力度：{{level}}",
     "defaultLabel": "默认",
-    "followBackend": "跟随引擎配置",
-    "followBackendUnset": "跟随引擎配置 · 未设定",
+    "followBackend": "跟随 Agent",
+    "followBackendUnset": "跟随 Agent · 未设定",
     "current": "当前",
     "note": "自下一轮生效，当前这一轮不受影响。"
   },

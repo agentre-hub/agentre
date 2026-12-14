@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // 写请求的字段合并：执行者只信字段集合里列出的字段，其余一律取当前数据（update）或
@@ -33,9 +34,11 @@ const (
 // writableFields 是每类资源可写的字段及其时机；不在表里的是只读字段（id、系统标识、引用数、
 // 密钥是否已设置、CLI 路径覆盖等——spec 把 CLI 路径覆盖划在范围外）。项目成员在 update 时走 add/remove，不能整体写。
 var writableFields = map[agentrewire.CtlKind]map[string]int{
+	// 成员的模型 / 力度覆盖只在 update：新成员的生效引擎配置要等它落进部门之后才定。
 	agentrewire.CtlKind_CTL_KIND_AGENT: {
 		"name": writeAlways, "description": writeAlways, "departmentId": writeAlways,
 		"pinned": writeAlways, "avatarColor": writeAlways, "avatarIcon": writeAlways,
+		"modelOverride": writeOnUpdate, "reasoningEffortOverride": writeOnUpdate,
 	},
 	agentrewire.CtlKind_CTL_KIND_DEPARTMENT: {
 		"name": writeAlways, "description": writeAlways, "icon": writeAlways, "accentColor": writeAlways,
@@ -133,6 +136,10 @@ func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrew
 				return nil, err
 			}
 			nm.Set(fd, protoreflect.ValueOfString(merged))
+			continue
+		}
+		// 成员的模型 / 力度覆盖按两仓库共用的规则合并（缺席 / 空串 = 跟随引擎配置）。
+		if kind == agentrewire.CtlKind_CTL_KIND_AGENT && ctldoc.MergeAgentOverride(next.GetAgent(), req.GetAgent(), f) {
 			continue
 		}
 		v := rm.Get(fd)

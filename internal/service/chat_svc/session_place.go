@@ -138,9 +138,9 @@ func (s *chatSvc) ownFingerprint() devicefp.Carrier {
 	return fp
 }
 
-// sessionExecBackend 会话此刻的后端视图：它的引擎配置（sessionengine）落在它所在的设备上。审批与
-// 提问都按它投递 —— 在等答复的这一轮已经钉住，派发结果之后变了也不影响投到哪台。没有引擎配置
-// 时为 nil。
+// sessionExecBackend 会话此刻的后端视图：它的引擎配置（sessionengine）叠上成员覆盖（与轮次入口
+// 同一口径，复制启动命令因此与续轮跑的同一个模型与力度），落在它所在的设备上。审批与提问都按它
+// 投递 —— 在等答复的这一轮已经钉住，派发结果之后变了也不影响投到哪台。没有引擎配置时为 nil。
 func sessionExecBackend(
 	ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent,
 ) (*engine_profile_entity.Backend, error) {
@@ -148,7 +148,7 @@ func sessionExecBackend(
 	if err != nil {
 		return nil, err
 	}
-	profile, err := sessionengine.ForSession(ctx, sess, a)
+	profile, err := sessionengine.ForSessionWithMember(ctx, sess, a)
 	if err != nil || profile == nil {
 		return nil, err
 	}

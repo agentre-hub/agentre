@@ -20,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc/mock_dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -56,6 +57,10 @@ type world struct {
 	selfCwd   func(sess *chat_entity.Session) (string, error)
 
 	sessions map[int64]*chat_entity.Session
+
+	// memberModel 非空时替换 Engines.MemberModel 的回答（默认只按共享规则判定），让测试
+	// 模拟轮次入口那一份解析的结果（如固定模型失效时回落到引擎配置）。
+	memberModel func(a *agent_entity.Agent, p *engine_profile_entity.EngineProfile) dispatch.MemberModel
 }
 
 // newWorld 默认：本机装着已登录的 Claude Code，配对了一台同样装着 Claude Code 的 agentred
@@ -135,6 +140,13 @@ func (w *world) svc(t *testing.T) dispatch_svc.DispatchSvc {
 	engines.EXPECT().Profile(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 		return w.profiles[id], nil
 	}).AnyTimes()
+	engines.EXPECT().MemberModel(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile) (dispatch.MemberModel, error) {
+			if w.memberModel != nil {
+				return w.memberModel(a, p), nil
+			}
+			return a.MemberModelFor(p.OverrideProfile()), nil
+		}).AnyTimes()
 
 	providers := mock_dispatch_svc.NewMockProviders(ctrl)
 	providers.EXPECT().ListByKeysAnyStatus(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {

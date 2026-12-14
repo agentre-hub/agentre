@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.3.0";
+option (agentre.wire.protocol_version) = "0.4.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -2001,6 +2001,49 @@ message CtlAgent {
   int64 engine_id = 10;
   // 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
   bool engine_follows = 11;
+  // 成员的模型覆盖（spec 2026-12-10）；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
+  // 模型来源里选；写入时缺席即清除。
+  CtlModelOverride model_override = 12;
+  // 成员的思考力度覆盖：low | medium | high | xhigh | max；空 = 跟随引擎配置。
+  string reasoning_effort_override = 13;
+  // 只读：存着的模型覆盖对现在生效的引擎配置适不适用。不适用的覆盖保留在成员上、运行时按
+  // 引擎配置跑（来源对不上、运行时不支持成员覆盖）。没有覆盖时为 false。
+  bool model_override_applicable = 14;
+  // 只读：存着的力度覆盖适不适用（运行时不下发思考力度时不适用）。没有覆盖时为 false。
+  bool reasoning_effort_override_applicable = 15;
+  // 只读：成员这一层之后实际跑的模型（会话没有自己的覆盖时）。生效引擎配置绑了提供方时是
+  // 该提供方下的模型（CtlModel.id），0 = 提供方的默认模型；走 CLI 自身登录时为 0。
+  int64 effective_model_id = 16;
+  // 只读：生效引擎配置走 CLI 自身登录时交给 CLI 的模型；空 = CLI 默认。绑了提供方时为空。
+  string effective_cli_model = 17;
+  // 只读：实际跑的思考力度；空 = 引擎的默认档。
+  string effective_reasoning_effort = 18;
+  // 只读，只在 get 里有：生效引擎配置走 CLI 自身登录、交给 CLI 的模型为空（跟随 CLI 的默认
+  // 模型）时，CLI 默认实际是哪个型号——与成员详情同一份 CLI 模型目录：目录里默认那一项的显示
+  // 名，否则 CLI 报的模型标识。桌面按本机查；账号执行者不查，由 agrctl 经 relay 向派发计划里
+  // 第一台能跑它的设备查。空 = 不是这种情况，或没解析出来（原因见 cli_default_unresolved）。
+  string cli_default_model = 19;
+  // 只读，只在 get 里有：跟随 CLI 默认却没解析出实际型号时的简短原因（没有能查询的设备、
+  // CLI 不可用、查询出错）。
+  string cli_default_unresolved = 20;
+  // 只读：存着的模型覆盖指向的固定模型已停用或删除（覆盖目标失效）。这一轮回落到跟随引擎配置，
+  // 此时 model_override_applicable 为 false，effective_* 是现在实际跑的值。
+  bool model_override_unavailable = 21;
+}
+
+// CtlModelOverride 是成员的模型覆盖，记着它是在哪个来源上选的（与同步契约的
+// syncwire.ModelOverride 同形，引用换成 ctl 的数字 id）。
+message CtlModelOverride {
+  // provider = 在绑定的提供方上选；cli = 在 CLI 自身登录上选。
+  string source = 1;
+  // source = provider：所选的提供方（CtlProvider.id）。
+  int64 provider_id = 2;
+  // source = provider：该提供方下的固定模型（CtlModel.id）；0 = 跟随提供方的默认模型。
+  int64 model_id = 3;
+  // source = cli：选它时引擎配置的运行时类型。
+  string runtime = 4;
+  // source = cli：交给 CLI 的模型；空 = CLI 默认。
+  string cli_model = 5;
 }
 
 // CtlDepartment 是一个部门；名字只在同一父部门下唯一。

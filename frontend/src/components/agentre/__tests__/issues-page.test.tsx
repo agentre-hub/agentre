@@ -500,6 +500,99 @@ describe("IssuesPage", () => {
     );
   });
 
+  // 规格 2026-12-10「看板任务」+ 决策 4：任务没选引擎配置、或选的正是成员生效的那份时，
+  // 模型胶囊「跟随 Agent」是成员覆盖后的模型；改用另一份引擎配置就是那份配置自己的模型。
+  it("Given a member whose model is overridden, When the task follows the member's engine or picks another one, Then the model pill follows the override only on the member's engine", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    appMocks.ListChatAgents.mockResolvedValue({
+      agents: [
+        {
+          id: 7,
+          name: "Ada",
+          color: "agent-1",
+          backendType: "claudecode",
+          chattable: true,
+          engineProfileId: 2,
+          llmProviderKey: "prov-anthropic",
+          llmModelKey: "m-opus",
+        },
+      ],
+    });
+    appMocks.ListEngineProfiles.mockResolvedValue({
+      items: [
+        {
+          id: 2,
+          name: "Standard",
+          type: "claudecode",
+          active: true,
+          llmProviderKey: "prov-anthropic",
+          llmModelKey: "m-sonnet",
+        },
+        {
+          id: 3,
+          name: "Fast",
+          type: "claudecode",
+          active: true,
+          llmProviderKey: "prov-anthropic",
+          llmModelKey: "m-haiku",
+        },
+      ],
+    });
+    appMocks.ListLLMProviders.mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          providerKey: "prov-anthropic",
+          name: "Anthropic",
+          type: "anthropic",
+          enabled: true,
+          defaultModelKey: "m-sonnet",
+        },
+      ],
+    });
+    appMocks.ListLLMModels.mockResolvedValue({
+      items: [
+        {
+          modelKey: "m-sonnet",
+          modelId: "claude-sonnet-5",
+          name: "Sonnet",
+          enabled: true,
+        },
+        {
+          modelKey: "m-opus",
+          modelId: "claude-opus-5",
+          name: "Opus",
+          enabled: true,
+        },
+        {
+          modelKey: "m-haiku",
+          modelId: "claude-haiku-5",
+          name: "Haiku",
+          enabled: true,
+        },
+      ],
+    });
+    render(<IssuesPage />);
+    await screen.findByTestId("board-card-142");
+
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    await user.click(await screen.findByTestId("task-pill-agent"));
+    await user.click(await screen.findByTestId("task-agent-7"));
+    const pill = () => screen.getByTestId("board-model-pill");
+    // 没选引擎配置：用的就是成员生效的那份 → 成员覆盖。
+    await waitFor(() => expect(pill()).toHaveTextContent("Opus"));
+
+    // 选的正是成员生效的那份 → 仍是成员覆盖。
+    await user.click(await screen.findByTestId("board-engine-pill"));
+    await user.click(await screen.findByTestId("board-engine-row-2"));
+    await waitFor(() => expect(pill()).toHaveTextContent("Opus"));
+
+    // 改用另一份 → 那份配置自己的模型。
+    await user.click(await screen.findByTestId("board-engine-pill"));
+    await user.click(await screen.findByTestId("board-engine-row-3"));
+    await waitFor(() => expect(pill()).toHaveTextContent("Haiku"));
+  });
+
   it("Given an agent, engine profile and device are picked, When the task is saved, Then the write carries them", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     appMocks.IssueCreate.mockResolvedValue({ id: 9 });

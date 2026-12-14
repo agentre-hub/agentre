@@ -110,4 +110,41 @@ describe("BoardModelPill", () => {
     await screen.findByText("Sonnet");
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("Given the task follows the agent and the member overrides the model, When rendered and opened, Then both the trigger and Follow agent binding resolve to the member override", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    appMocks.ListLLMModels.mockResolvedValue({
+      items: [
+        {
+          modelKey: "m-sonnet",
+          modelId: "claude-sonnet-5",
+          name: "Sonnet",
+          enabled: true,
+        },
+        {
+          modelKey: "m-opus",
+          modelId: "claude-opus-5",
+          name: "Opus",
+          enabled: true,
+        },
+      ],
+    });
+    render(
+      <BoardModelPill
+        className="pill"
+        backendType="claudecode"
+        boundProviderKey="prov-anthropic"
+        boundModelKey="m-opus"
+        providerKey=""
+        modelKey=""
+        onChange={() => {}}
+      />,
+    );
+
+    const trigger = await screen.findByTestId("board-model-pill");
+    await waitFor(() => expect(trigger).toHaveTextContent("Opus"));
+    await user.click(trigger);
+    const followOption = (await screen.findAllByRole("option"))[0];
+    expect(followOption).toHaveTextContent("Opus");
+  });
 });

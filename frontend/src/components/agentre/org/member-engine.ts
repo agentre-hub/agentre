@@ -4,6 +4,8 @@
 import type {
   OrgEngineFollow,
   OrgEngineProfileOption,
+  OrgMemberModelOverride,
+  OrgMemberModelProfile,
 } from "@agentre-hub/agentre-ui";
 
 import type {
@@ -25,6 +27,16 @@ export type MemberSkillGrantsRequest = {
   agentId: number;
   skills: { id: string; enabled: boolean }[];
 };
+/** model 为 null = 改回跟随引擎配置。 */
+export type MemberModelOverrideRequest = {
+  agentId: number;
+  model: OrgMemberModelOverride | null;
+};
+/** reasoningEffort 空 = 改回跟随引擎配置。 */
+export type MemberReasoningEffortOverrideRequest = {
+  agentId: number;
+  reasoningEffort: string;
+};
 export type DepartmentEngineRequest = {
   departmentId: number;
   engineProfileId: number;
@@ -39,6 +51,12 @@ export type MemberEngineWrites = {
   ) => Promise<agent_svc.MemberEngineView | void>;
   setMemberSkillGrants: (
     req: MemberSkillGrantsRequest,
+  ) => Promise<agent_svc.MemberEngineView | void>;
+  setMemberModelOverride: (
+    req: MemberModelOverrideRequest,
+  ) => Promise<agent_svc.MemberEngineView | void>;
+  setMemberReasoningEffortOverride: (
+    req: MemberReasoningEffortOverrideRequest,
   ) => Promise<agent_svc.MemberEngineView | void>;
 };
 
@@ -57,6 +75,20 @@ export function engineProfileOption(
     modelName: p.llmProviderModel || undefined,
     reasoningEffort: p.reasoningEffort || undefined,
     agentCount: p.agentCount,
+  };
+}
+
+/** 卡下沿「模型」「力度」两行要的那几项：配置自己的模型来源、模型与力度。 */
+export function memberModelProfile(
+  p: engine_profile_svc.EngineProfileItem,
+): OrgMemberModelProfile {
+  return {
+    name: p.name,
+    runtime: p.type,
+    providerKey: p.llmProviderKey ?? "",
+    modelKey: p.llmModelKey ?? "",
+    cliModel: p.defaultModel ?? "",
+    reasoningEffort: p.reasoningEffort ?? "",
   };
 }
 

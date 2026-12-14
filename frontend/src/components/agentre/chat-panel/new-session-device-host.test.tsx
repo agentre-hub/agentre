@@ -54,6 +54,8 @@ type Plan = {
     providerKey?: string;
     providerName?: string;
     modelKey?: string;
+    cliModel?: string;
+    reasoningEffort?: string;
   };
   devices: Array<Record<string, unknown>>;
 };
@@ -650,5 +652,35 @@ describe("NewSessionDeviceHost", () => {
     expect(
       await screen.findByTestId("new-session-device-chip"),
     ).toBeInTheDocument();
+  });
+
+  it("Given the plan engine carries member-resolved model, CLI model and reasoning effort, When resolved, Then onTarget forwards them to the draft composer", async () => {
+    stub(() =>
+      plan({
+        engine: {
+          id: 1,
+          name: "Standard",
+          runtime: "claudecode",
+          providerKey: "anthropic",
+          providerName: "Anthropic",
+          modelKey: "m-opus",
+          cliModel: "opus",
+          reasoningEffort: "xhigh",
+        },
+      }),
+    );
+    const onTarget = vi.fn();
+    renderHost({ onTarget });
+
+    await waitFor(() =>
+      expect(onTarget).toHaveBeenCalledWith(
+        expect.objectContaining({
+          llmProviderKey: "anthropic",
+          llmModelKey: "m-opus",
+          cliModel: "opus",
+          reasoningEffort: "xhigh",
+        }),
+      ),
+    );
   });
 });

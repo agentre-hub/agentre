@@ -9,6 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -107,6 +108,10 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 	})
 }
 
+// otherProtocolInternal 与 protocol_error_test.go 的 otherProtocol 同理：从当前版本派生、
+// 必然不等于它的对端版本。
+var otherProtocolInternal = "1" + wireversion.Protocol
+
 // 心跳与重连是设备行 lastError 的常驻写者:refresh.go 把握手被拒落成
 // protocol_mismatch,下一次心跳若把它盖成 "dial_failed:…",设备面板上那条
 // 「两端版本不一致」的强提示活不过几秒 —— 用户看到的是一句泛泛的连接失败,
@@ -114,7 +119,7 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.T) {
 	Convey("协议层的拒绝不折进 dial_failed", t, func() {
 		Convey("版本对不上:带上对端报来的版本", func() {
-			So(classifyMessage(client.PeerProtocolVersionError("9.9.9")), ShouldEqual, "protocol_mismatch:9.9.9")
+			So(classifyMessage(client.PeerProtocolVersionError(otherProtocolInternal)), ShouldEqual, "protocol_mismatch:"+otherProtocolInternal)
 		})
 
 		Convey("对端没报版本", func() {
@@ -122,9 +127,9 @@ func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.
 		})
 
 		Convey("直连与中转都失败时,版本不一致那一条不被网络错误盖掉", func() {
-			err := errors.Join(errors.New("connection refused"), client.PeerProtocolVersionError("9.9.9"))
+			err := errors.Join(errors.New("connection refused"), client.PeerProtocolVersionError(otherProtocolInternal))
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:9.9.9")
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:"+otherProtocolInternal)
 		})
 
 		Convey("压根不认识这套协议", func() {
@@ -134,9 +139,9 @@ func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.
 		})
 
 		Convey("包着一层上下文也认得出来", func() {
-			err := fmt.Errorf("open ws://lab/rpc: %w", client.PeerProtocolVersionError("9.9.9"))
+			err := fmt.Errorf("open ws://lab/rpc: %w", client.PeerProtocolVersionError(otherProtocolInternal))
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:9.9.9")
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:"+otherProtocolInternal)
 		})
 
 		Convey("真的网络失败仍旧是 dial_failed", func() {

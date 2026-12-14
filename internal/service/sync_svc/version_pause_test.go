@@ -20,7 +20,7 @@ import (
 
 func pausedErr() error {
 	return &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
-		ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+		ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion,
 	}}
 }
 
@@ -311,7 +311,7 @@ func TestRestoreLostChange_WhilePaused_ReportsBothVersions(t *testing.T) {
 	var coded *httputils.Error
 	require.ErrorAs(t, err, &coded)
 	assert.Equal(t, code.ServerSyncVersionMismatch, coded.Code)
-	assert.Contains(t, coded.Msg, "0.2.0")
+	assert.Contains(t, coded.Msg, otherSyncVersion)
 	assert.Contains(t, coded.Msg, syncwire.ContractVersion)
 	assert.Len(t, h.lost.rows, 1, "没恢复成就还留在列表里")
 }

@@ -738,8 +738,13 @@ type ChatAgentItem struct {
 	// 前端无会话 composer ModelPill 用它判定新会话已绑/未绑：非空 → 走 /v1/models 列表；
 	// 空 → 弹层内自由输入模型 id。
 	LLMProviderKey string `json:"llmProviderKey"`
-	Chattable      bool   `json:"chattable"`
-	Pinned         bool   `json:"pinned"`
+	// EngineProfileID 是成员当前生效的引擎配置 id；0 = 无生效配置。
+	EngineProfileID int64 `json:"engineProfileId"`
+	// LLMModelKey / ReasoningEffort 是成员生效的模型 key 与思考力度（已叠成员覆盖）。
+	LLMModelKey     string `json:"llmModelKey"`
+	ReasoningEffort string `json:"reasoningEffort"`
+	Chattable       bool   `json:"chattable"`
+	Pinned          bool   `json:"pinned"`
 	// BlockReason 是结构化不可对话原因；空串 = 可对话。取值见 BlockReason 常量，
 	// 由 ListAgents 与 Chattable 同一判定点位设置，保持二者一致。
 	BlockReason       BlockReason       `json:"blockReason"`

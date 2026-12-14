@@ -35,6 +35,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -235,8 +236,8 @@ func CtlConversationSvcGateway() CtlConversationGateway {
 
 var _ CtlConversationGateway = (*chatSvc)(nil)
 
-// ctlEffortLevels 是 --effort 可选的档位(entity 那张六档表去掉「跟随后端」的空串)。
-var ctlEffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+// ctlEffortLevels 是 --effort 可选的档位(词表只在 syncwire 一份)。
+var ctlEffortLevels = syncwire.ReasoningEfforts()
 
 func (s *chatSvc) LookupCtlConversation(ctx context.Context, conversationID string) (*CtlConversation, error) {
 	if err := conversationid.Validate(conversationID); err != nil {
