@@ -1,6 +1,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 
 import {
+  AccountAutomationInboxSchema,
   AccountDevicePresenceSchema,
   AccountMirrorChangedSchema,
   AccountSyncVersionSchema,
@@ -11,10 +12,12 @@ import {
 export const AccountChannelSyncVersion = "sync_version";
 export const AccountChannelMirrorChanged = "mirror_changed";
 export const AccountChannelDevicePresence = "device_presence";
+export const AccountChannelAutomationInbox = "automation_inbox";
 
 export interface AccountChannelSignal {
   type: string;
   version: number;
+  deviceFingerprints?: string[];
 }
 
 export interface AccountChannelCodec {
@@ -63,6 +66,14 @@ export const ProtobufAccountChannelCodec: AccountChannelCodec = {
           value: create(AccountDevicePresenceSchema),
         };
         break;
+      case AccountChannelAutomationInbox:
+        payload = {
+          case: "accountAutomationInbox" as const,
+          value: create(AccountAutomationInboxSchema, {
+            deviceFingerprints: signal.deviceFingerprints ?? [],
+          }),
+        };
+        break;
       default:
         throw new TypeError(`wire: 未知账号通道信号 ${signal.type}`);
     }
@@ -91,6 +102,14 @@ export const ProtobufAccountChannelCodec: AccountChannelCodec = {
         return { type: AccountChannelMirrorChanged, version: 0 };
       case "accountDevicePresence":
         return { type: AccountChannelDevicePresence, version: 0 };
+      case "accountAutomationInbox":
+        return {
+          type: AccountChannelAutomationInbox,
+          version: 0,
+          deviceFingerprints: [
+            ...frame.body.value.payload.value.deviceFingerprints,
+          ],
+        };
       default:
         return null;
     }

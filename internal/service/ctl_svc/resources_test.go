@@ -172,17 +172,17 @@ func TestResources_NeverEchoSecrets(t *testing.T) {
 	assert.Equal(t, "en-31", e.GetSyncId())
 }
 
-// 不认识的资源类型号与不认识的类型名一样 400。号 8 当前没有类型占用（CtlKind 取值是
-// 0–7），按号读它就是「不认识的资源类型」。
+// 不认识的资源类型号与不认识的类型名一样 400。号 99 当前没有类型占用，
+// 按号读它就是「不认识的资源类型」。
 func TestResources_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
 	h := newResourceHandler(fakeResources())
 	for _, body := range []string{
-		`{"list":{"kind":8}}`,
-		`{"get":{"kind":8,"id":"5"}}`,
+		`{"list":{"kind":99}}`,
+		`{"get":{"kind":99,"id":"5"}}`,
 	} {
 		rec := postResources(t, h, testToken, body)
 		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
-		assert.Contains(t, rec.Body.String(), "unknown resource kind 8", body)
+		assert.Contains(t, rec.Body.String(), "unknown resource kind 99", body)
 	}
 }
 

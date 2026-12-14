@@ -49,18 +49,27 @@ const AccountChannelSyncVersion = "sync_version"
 // 设备页可见时的 20 秒轮询发现。
 const AccountChannelDevicePresence = "device_presence"
 
+// AccountChannelAutomationInbox 是「账号 server 告知这些执行设备上有自动化收件箱
+// 触发事件待拉取」的信号。每台桌面端按自己的设备指纹过滤，空列表不指向任何设备。
+// 漏帧无害：桌面端也会按周期兜底轮询。
+const AccountChannelAutomationInbox = "automation_inbox"
+
 // AccountChannelFrame 是账号级实时通道交给同步引擎的业务信号。线上由统一
 // Protobuf Codec 承载，transport 与业务结构不直接依赖线上表示。
 //
 // 通道**只送信号，不送对象内容**：收到之后照常走 Pull。因此漏帧、乱序、重复都
 // 无害，通道断了也只退化成 30 秒轮询（规格「账号级实时通道 · 失败处理」）。
 type AccountChannelFrame struct {
-	// Type 是信号种类，取值见 AccountChannelSyncVersion / AccountChannelDevicePresence。
-	// 不认识的种类一律忽略：通道日后会承载别的通知，多出别的种类不该让连接断开。
+	// Type 是信号种类，取值见 AccountChannelSyncVersion / AccountChannelDevicePresence /
+	// AccountChannelAutomationInbox。不认识的种类一律忽略：通道日后会承载别的通知，
+	// 多出别的种类不该让连接断开。
 	Type string `json:"type"`
 	// Version 是该账号同步版本序列推进到的位置。它**只**用于「该拉了」的判断——
 	// 拉哪些由本端自己的游标决定，绝不拿它当游标用，否则乱序信号就会跳过变更。
 	Version int64 `json:"version"`
+	// DeviceFingerprints 是 AccountChannelAutomationInbox 指向的执行设备指纹列表；
+	// 仅在 Type == AccountChannelAutomationInbox 时有意义，空列表不指向任何设备。
+	DeviceFingerprints []string `json:"device_fingerprints,omitempty"`
 }
 
 // DecodeAccountChannelFrame 解账号通知。未知通知返回 known=false，调用方应忽略
@@ -76,6 +85,16 @@ func DecodeAccountChannelFrame(payload []byte) (frame AccountChannelFrame, known
 	}
 	if notification.GetAccountDevicePresence() != nil {
 		return AccountChannelFrame{Type: AccountChannelDevicePresence}, true, nil
+	}
+	if inbox := notification.GetAccountAutomationInbox(); inbox != nil {
+		var fingerprints []string
+		if raw := inbox.GetDeviceFingerprints(); len(raw) > 0 {
+			fingerprints = append([]string(nil), raw...)
+		}
+		return AccountChannelFrame{
+			Type:               AccountChannelAutomationInbox,
+			DeviceFingerprints: fingerprints,
+		}, true, nil
 	}
 	syncVersion := notification.GetAccountSyncVersion()
 	if syncVersion == nil {
