@@ -400,9 +400,24 @@ export function PluginSetupTab({
                     ) : !plugin.enabled && effectiveState !== "offline" ? (
                       <span>{t("plugins.deviceState.stopped")}</span>
                     ) : effectiveState === "ready" ? (
-                      <span>
-                        {device.account || t("plugins.deviceState.ready")}
-                      </span>
+                      device.reason || device.reasonCode ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span>
+                            {device.account || t("plugins.deviceState.ready")}
+                            {device.version ? ` · v${device.version}` : ""}
+                          </span>
+                          <PluginErrorText
+                            code={device.reasonCode ?? "download_failed"}
+                            missingCommand={device.missingCommand}
+                            raw={device.reason}
+                            inline
+                          />
+                        </div>
+                      ) : (
+                        <span>
+                          {device.account || t("plugins.deviceState.ready")}
+                        </span>
+                      )
                     ) : effectiveState === "offline" ? (
                       <span>{t("plugins.deviceState.offline")}</span>
                     ) : effectiveState === "stopped" ? (
@@ -521,6 +536,25 @@ export function PluginSetupTab({
                             {t("plugins.actions.recheck")}
                           </Button>
                         ) : effectiveState === "failed" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleDeviceAction(device.fingerprint, () =>
+                                port.retryDevice(
+                                  plugin.syncId,
+                                  device.fingerprint,
+                                ),
+                              )
+                            }
+                          >
+                            {t("plugins.actions.retry")}
+                          </Button>
+                        ) : effectiveState === "ready" &&
+                          (device.reason || device.reasonCode) ? (
                           <Button
                             type="button"
                             size="sm"

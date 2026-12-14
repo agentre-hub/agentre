@@ -322,3 +322,29 @@ func TestArchiveFetch_SizeAndEntryCaps(t *testing.T) {
 		}
 	})
 }
+
+func TestArchiveFetch_ReturnsArchiveURLOnFetched(t *testing.T) {
+	raw, sum := buildTarGz(t, []tarItem{
+		{name: "plugin.json", body: []byte(`{"name":"demo","version":"2.0.0"}`)},
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(raw)
+	}))
+	defer srv.Close()
+
+	archiveURL := srv.URL + "/demo-2.0.0.tar.gz"
+	st := New(t.TempDir(), WithAllowLoopbackHTTP(true))
+	fetched, err := st.Fetch(context.Background(), Source{
+		ID:      "demo",
+		Kind:    KindPlugin,
+		Type:    SourceTypeIndex,
+		Archive: archiveURL,
+		SHA256:  sum,
+	})
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if fetched.Archive != archiveURL {
+		t.Fatalf("fetched.Archive = %q, want %q", fetched.Archive, archiveURL)
+	}
+}

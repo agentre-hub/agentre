@@ -34,7 +34,12 @@ func (s *Store) fetchArchive(ctx context.Context, src Source) (Fetched, error) {
 	if src.ID != "" {
 		dest := filepath.Join(s.root, src.ID, expectedSHA)
 		if isDir(dest) {
-			return validateMaterializedDir(dest, src.ID, src.Kind, "", expectedSHA)
+			validated, err := validateMaterializedDir(dest, src.ID, src.Kind, "", expectedSHA)
+			if err != nil {
+				return Fetched{}, err
+			}
+			validated.Archive = src.Archive
+			return validated, nil
 		}
 	}
 
@@ -88,6 +93,7 @@ func (s *Store) fetchArchive(ctx context.Context, src Source) (Fetched, error) {
 		committed = true
 	}
 	validated.Dir = dest
+	validated.Archive = src.Archive
 	return validated, nil
 }
 

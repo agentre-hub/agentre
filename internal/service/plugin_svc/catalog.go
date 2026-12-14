@@ -32,9 +32,11 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 	}
 
 	type sourceFetchResult struct {
-		src MarketSourceView
-		cat *pluginstore.Catalog
-		err error
+		src           MarketSourceView
+		cat           *pluginstore.Catalog
+		err           error
+		preserveState bool
+		bgRefresh     bool
 	}
 	results := make([]sourceFetchResult, len(sources))
 	var wg sync.WaitGroup
@@ -42,7 +44,24 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 		wg.Add(1)
 		go func(idx int, ms MarketSourceView) {
 			defer wg.Done()
-			cat, ferr := s.store.Catalog(ctx, pluginstore.SourceRef{URL: ms.URL, Ref: ms.Ref}, refresh)
+			ref := pluginstore.SourceRef{URL: ms.URL, Ref: ms.Ref}
+			if !refresh {
+				cached, expired, cerr := s.store.CachedCatalog(ref)
+				if cerr != nil {
+					results[idx] = sourceFetchResult{src: ms, err: cerr}
+					return
+				}
+				if cached != nil {
+					results[idx] = sourceFetchResult{
+						src:           ms,
+						cat:           cached,
+						preserveState: true,
+						bgRefresh:     expired,
+					}
+					return
+				}
+			}
+			cat, ferr := s.store.Catalog(ctx, ref, refresh)
 			results[idx] = sourceFetchResult{src: ms, cat: cat, err: ferr}
 		}(i, src)
 	}
@@ -52,10 +71,25 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 	var latestFetched int64
 	var anyStale bool
 	var firstErr error
+	var firstErrText string
+	var firstErrCode string
+	var toRefreshBG []MarketSourceView
 
 	s.catalogMu.Lock()
 	for _, r := range results {
 		st := sourceStatusInfo{}
+		if r.preserveState {
+			if prev, ok := s.sourceStatuses[r.src.SyncID]; ok && r.cat != nil && prev.fetchedAt == r.cat.FetchedAt && prev.errText != "" {
+				st = prev
+				if st.stale {
+					anyStale = true
+				}
+				if firstErr == nil && firstErrText == "" {
+					firstErrText = st.errText
+					firstErrCode = st.errCode
+				}
+			}
+		}
 		if r.cat != nil {
 			st.fetchedAt = r.cat.FetchedAt
 			if r.cat.FetchedAt > latestFetched {
@@ -74,6 +108,9 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 			}
 		}
 		s.sourceStatuses[r.src.SyncID] = st
+		if r.bgRefresh {
+			toRefreshBG = append(toRefreshBG, r.src)
+		}
 
 		if r.cat == nil {
 			continue
@@ -94,10 +131,58 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 	if firstErr != nil {
 		out.Error = firstErr.Error()
 		out.ErrorCode = ReasonCodeOf(firstErr)
+	} else if firstErrText != "" {
+		out.Error = firstErrText
+		out.ErrorCode = firstErrCode
 	}
 	s.catalogCache = out
 	s.catalogMu.Unlock()
+
+	for _, ms := range toRefreshBG {
+		s.triggerBackgroundCatalogRefresh(ms)
+	}
 	return out, nil
+}
+
+func (s *Service) triggerBackgroundCatalogRefresh(ms MarketSourceView) {
+	s.catalogMu.Lock()
+	if s.catalogRefreshing[ms.SyncID] {
+		s.catalogMu.Unlock()
+		return
+	}
+	s.catalogRefreshing[ms.SyncID] = true
+	s.catalogMu.Unlock()
+
+	if !s.spawnBG(func() {
+		defer func() {
+			s.catalogMu.Lock()
+			delete(s.catalogRefreshing, ms.SyncID)
+			s.catalogMu.Unlock()
+		}()
+		cat, err := s.store.Catalog(s.bgCtx, pluginstore.SourceRef{URL: ms.URL, Ref: ms.Ref}, true)
+		if s.bgCtx.Err() != nil {
+			return
+		}
+		st := sourceStatusInfo{}
+		if cat != nil {
+			st.fetchedAt = cat.FetchedAt
+		}
+		if err != nil {
+			st.errText = err.Error()
+			st.errCode = ReasonCodeOf(err)
+			if cat != nil {
+				st.stale = true
+			}
+		}
+		s.catalogMu.Lock()
+		s.sourceStatuses[ms.SyncID] = st
+		s.catalogMu.Unlock()
+		s.emitPluginsChanged()
+	}) {
+		s.catalogMu.Lock()
+		delete(s.catalogRefreshing, ms.SyncID)
+		s.catalogMu.Unlock()
+	}
 }
 
 // GetCatalogItem 从缓存目录中查找单条市场项；缓存为空时先按非强制刷新拉取一次。
@@ -164,7 +249,7 @@ func (s *Service) CheckUpdates(ctx context.Context) {
 			s.updates[row.SyncID] = &cachedUpdate{
 				version:      fetched.Plugin.Version,
 				commit:       fetched.Commit,
-				archive:      fetched.Dir,
+				archive:      fetched.Archive,
 				sha256:       fetched.SHA256,
 				confirmToken: token,
 				changes:      convertDiffChanges(diffChanges),
@@ -214,6 +299,7 @@ func (s *Service) catalogEntryToItem(
 		UsesAgents:   entry.UsesAgents,
 		AppKind:      entry.AppKind,
 		Permissions:  []string{},
+		Tools:        syncToolsToView(entry.Tools),
 		SourceSpec: PluginOriginView{
 			Type:         srcType,
 			URL:          src.URL,
@@ -256,6 +342,23 @@ func (s *Service) catalogEntryToItem(
 		if installed, ok := installedByKey[entry.ID]; ok && installed != nil {
 			item.InstalledSyncID = installed.SyncID
 			item.InstalledVersion = installed.Version
+			if len(item.Tools) == 0 && s.host != nil {
+				if hostTools := s.host.Tools(installed.SyncID); len(hostTools) > 0 {
+					tools := make([]PluginToolView, 0, len(hostTools))
+					for _, tl := range hostTools {
+						if tl.Hidden {
+							continue
+						}
+						tools = append(tools, PluginToolView{
+							Name:        tl.Name,
+							Title:       tl.Title,
+							Description: tl.Description,
+							ReadOnly:    tl.ReadOnly,
+						})
+					}
+					item.Tools = tools
+				}
+			}
 			s.updatesMu.RLock()
 			upd := s.updates[installed.SyncID]
 			s.updatesMu.RUnlock()

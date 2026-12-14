@@ -435,12 +435,16 @@ func (s *Service) buildPluginDevicesViewWithSnapshot(ctx context.Context, row *p
 	var localState PluginDeviceStateView
 	if fs := s.getFetchState(row.SyncID); fs != nil {
 		if fs.status == fetchStatusFailed {
+			stKind := string(pluginhost.StateFailed)
+			if fs.reasonCode == ReasonPluginMissingRuntime {
+				stKind = string(pluginhost.StateMissingRuntime)
+			}
 			localState = PluginDeviceStateView{
 				Fingerprint:    selfFP,
 				Name:           selfName,
 				Kind:           "desktop",
 				Online:         true,
-				State:          string(pluginhost.StateFailed),
+				State:          stKind,
 				Reason:         fs.reason,
 				ReasonCode:     fs.reasonCode,
 				MissingCommand: fs.missingCmd,
@@ -464,6 +468,11 @@ func (s *Service) buildPluginDevicesViewWithSnapshot(ctx context.Context, row *p
 		st := s.host.Status(row.SyncID)
 		if st.SyncID != "" {
 			localState = statusToDeviceView(selfFP, selfName, "desktop", true, st)
+			if uf := s.getUpdateFailureState(row.SyncID); uf != nil && localState.State == string(pluginhost.StateReady) {
+				localState.Reason = uf.reason
+				localState.ReasonCode = uf.reasonCode
+				localState.MissingCommand = uf.missingCmd
+			}
 		}
 	}
 	if localState.State == "" {

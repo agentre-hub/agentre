@@ -141,6 +141,28 @@ describe("MarketView", () => {
     });
     expect(installButtons[installButtons.length - 1]).toBeDisabled();
   });
+
+  it("Given refreshKey increments after background catalog refresh, Then MarketView reloads silently without blanking into skeleton", async () => {
+    const updatedItems = sampleCatalogItems.map((item) =>
+      item.id === "cat-postgres" ? { ...item, version: "2.0.0" } : item,
+    );
+    const getCatalog = vi
+      .fn()
+      .mockResolvedValueOnce({ items: sampleCatalogItems, fetchedAt: 1000 })
+      .mockResolvedValueOnce({ items: updatedItems, fetchedAt: 2000 });
+    const port = createMockPluginsPort({ getCatalog });
+
+    const { rerender } = render(<MarketView port={port} refreshKey={0} />);
+    expect(await screen.findByText("Postgres Query")).toBeInTheDocument();
+    expect(getCatalog).toHaveBeenCalledTimes(1);
+
+    rerender(<MarketView port={port} refreshKey={1} />);
+    await waitFor(() => {
+      expect(getCatalog).toHaveBeenCalledTimes(2);
+    });
+    expect(getCatalog).toHaveBeenLastCalledWith({ refresh: false });
+    expect(screen.getByText("Postgres Query")).toBeInTheDocument();
+  });
 });
 
 describe("MarketSourcesDialog", () => {

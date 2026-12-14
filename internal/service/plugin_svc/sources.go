@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -68,6 +69,12 @@ func (s *Service) AddSource(ctx context.Context, req AddSourceInput) (*MarketSou
 	if rawURL == "" {
 		return nil, pluginrpc.ErrInvalidParams.WithMessage("source url is required")
 	}
+	trimmedRef := strings.TrimSpace(req.Ref)
+	if s.store != nil {
+		if err := s.store.ValidateCatalogSource(pluginstore.SourceRef{URL: rawURL, Ref: trimmedRef}); err != nil {
+			return nil, err
+		}
+	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = deriveSourceName(rawURL)
@@ -75,7 +82,7 @@ func (s *Service) AddSource(ctx context.Context, req AddSourceInput) (*MarketSou
 	row := &plugin_entity.PluginSource{
 		Name:   name,
 		URL:    rawURL,
-		Ref:    strings.TrimSpace(req.Ref),
+		Ref:    trimmedRef,
 		Status: consts.ACTIVE,
 	}
 	if err := row.Check(); err != nil {

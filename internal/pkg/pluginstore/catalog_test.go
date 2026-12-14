@@ -479,3 +479,114 @@ func TestCatalog_CacheSaveFailureStillReturnsFreshCatalog(t *testing.T) {
 		t.Fatalf("unexpected catalog: %+v", cat)
 	}
 }
+
+func TestCatalog_GitIndexArchiveEntriesPreserveInlineSummariesAndTools(t *testing.T) {
+	bareURL, workDir := initBareRepoWithWork(t)
+	const shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	validPNG := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("png"))
+
+	indexJSON := `{
+  "plugins": [
+    {
+      "id": "third-party-plug",
+      "archive": "https://example.com/third-party.tar.gz",
+      "sha256": "` + shaA + `",
+      "display_name": "Third Party",
+      "description": "External plugin",
+      "version": "2.1.0",
+      "publisher": "Community",
+      "homepage": "https://example.com/plugin",
+      "categories": ["dev"],
+      "icon": "` + validPNG + `",
+      "tools": [{"name": "search_docs", "description": "Search docs", "read_only": true}]
+    }
+  ],
+  "apps": [
+    {
+      "id": "third-party-app",
+      "archive": "https://example.com/third-party-app.tar.gz",
+      "sha256": "` + shaB + `",
+      "name": "Third Party App",
+      "description": "External app",
+      "version": "1.0.0",
+      "app_kind": "web",
+      "icon": "javascript:alert(1)"
+    }
+  ]
+}`
+	if err := os.WriteFile(filepath.Join(workDir, "index.json"), []byte(indexJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitAndPush(t, workDir, "add third-party archive entries")
+
+	st := New(t.TempDir(), WithAllowFileGit(true))
+	cat, err := st.Catalog(context.Background(), SourceRef{URL: bareURL, Ref: "main"}, false)
+	if err != nil {
+		t.Fatalf("Catalog git: %v", err)
+	}
+	if len(cat.Plugins) != 1 {
+		t.Fatalf("Plugins len = %d, want 1", len(cat.Plugins))
+	}
+	p := cat.Plugins[0]
+	if p.DisplayName != "Third Party" || p.Version != "2.1.0" || p.Publisher != "Community" || p.Homepage != "https://example.com/plugin" || p.Icon != validPNG {
+		t.Fatalf("archive plugin inline summary lost: %+v", p)
+	}
+	if len(p.Tools) != 1 || p.Tools[0].Name != "search_docs" || !p.Tools[0].ReadOnly {
+		t.Fatalf("archive plugin tools lost: %+v", p.Tools)
+	}
+	if len(cat.Apps) != 1 {
+		t.Fatalf("Apps len = %d, want 1", len(cat.Apps))
+	}
+	a := cat.Apps[0]
+	if a.Name != "Third Party App" || a.Version != "1.0.0" || a.AppKind != "web" || a.Icon != "" {
+		t.Fatalf("archive app inline summary unexpected: %+v", a)
+	}
+}
+
+func TestStore_CachedCatalogAndValidateCatalogSource(t *testing.T) {
+	const shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"plugins":[{"id":"ok-plug","archive":"https://example.com/a.tar.gz","sha256":"` + shaA + `"}]}`))
+	}))
+	defer srv.Close()
+
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	st := New(t.TempDir(), WithHTTPClient(srv.Client()), WithClock(func() time.Time { return now }))
+	ref := SourceRef{URL: srv.URL + "/index.json"}
+
+	if err := st.ValidateCatalogSource(ref); err != nil {
+		t.Fatalf("ValidateCatalogSource valid https json failed: %v", err)
+	}
+	if err := st.ValidateCatalogSource(SourceRef{URL: "https://github.com/org/repo"}); err != nil {
+		t.Fatalf("ValidateCatalogSource valid git failed: %v", err)
+	}
+	if err := st.ValidateCatalogSource(SourceRef{URL: "ftp://example.com/bad"}); !errors.Is(err, ErrInvalidSource) {
+		t.Fatalf("ValidateCatalogSource ftp = %v, want ErrInvalidSource", err)
+	}
+
+	// 冷缓存返回 nil + expired=true。
+	cached, expired, err := st.CachedCatalog(ref)
+	if err != nil || cached != nil || !expired {
+		t.Fatalf("cold cache: cached=%v expired=%v err=%v", cached, expired, err)
+	}
+
+	if _, err := st.Catalog(context.Background(), ref, false); err != nil {
+		t.Fatalf("Catalog: %v", err)
+	}
+
+	// 1 小时内返回缓存且未过期。
+	now = now.Add(30 * time.Minute)
+	cached, expired, err = st.CachedCatalog(ref)
+	if err != nil || cached == nil || len(cached.Plugins) != 1 || expired {
+		t.Fatalf("fresh cache: cached=%v expired=%v err=%v", cached, expired, err)
+	}
+
+	// 超过 1 小时仍立刻返回上次成功缓存，并标明已过期需后台刷新。
+	now = now.Add(45 * time.Minute)
+	cached, expired, err = st.CachedCatalog(ref)
+	if err != nil || cached == nil || len(cached.Plugins) != 1 || !expired {
+		t.Fatalf("stale cache: cached=%v expired=%v err=%v", cached, expired, err)
+	}
+}

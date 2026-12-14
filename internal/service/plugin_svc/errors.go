@@ -113,7 +113,20 @@ func ReasonCodeForStatus(state, reason string, online bool) (reasonCode string, 
 
 	switch state {
 	case string(pluginhost.StateReady):
-		return "", ""
+		// 旧版继续运行、但新版更新失败时仍处于 ready 并附带失败诊断原因。
+		if r == "" {
+			return "", ""
+		}
+		switch {
+		case strings.Contains(lower, "missing runtime") || strings.Contains(lower, "executable file not found") || strings.Contains(lower, "command not found"):
+			return ReasonPluginMissingRuntime, extractMissingCommand(r)
+		case strings.Contains(lower, "checksum") || strings.Contains(lower, "sha256"):
+			return ReasonCatalogChecksumMismatch, ""
+		case strings.Contains(lower, "manifest") || strings.Contains(lower, "plugin.json"):
+			return pluginrpc.ReasonAppInvalidManifest, ""
+		default:
+			return ReasonPluginDownloadFailed, ""
+		}
 	case string(pluginhost.StateNeedsConfig):
 		return ReasonPluginNeedsConfig, ""
 	case string(pluginhost.StateNeedsLogin):

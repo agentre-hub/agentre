@@ -84,6 +84,7 @@ type Fetched struct {
 	Kind     string               `json:"kind"`
 	Dir      string               `json:"dir"`
 	Commit   string               `json:"commit,omitempty"`
+	Archive  string               `json:"archive,omitempty"`
 	SHA256   string               `json:"sha256,omitempty"`
 	Plugin   *pluginspec.Plugin   `json:"plugin,omitempty"`
 	Warnings []pluginspec.Warning `json:"warnings,omitempty"`

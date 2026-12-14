@@ -58,6 +58,7 @@ type oauthPending struct {
 	tokenAuthMethod string
 	scope           string
 	expiresAt       time.Time
+	cancel          chan struct{}
 }
 
 type oauthTokenEndpointError struct {
@@ -309,7 +310,8 @@ func (h *Host) OAuthFinish(ctx context.Context, syncID, state, code, errText str
 		return h.Status(syncID), fmt.Errorf("pluginhost: store oauth credentials: %w", err)
 	}
 
-	// 令牌就绪后重新连接插件，更新工具列表与状态。
+	// 令牌就绪后清理该插件剩余挂起的 OAuth 态并重新连接，更新工具列表与状态。
+	h.clearPendingOAuth(syncID)
 	st := h.Retry(ctx, syncID)
 	return st, nil
 }
@@ -321,17 +323,72 @@ func (h *Host) oauthHTTPClient() *http.Client {
 	return http.DefaultClient
 }
 
+func closePendingCancel(p *oauthPending) {
+	if p == nil || p.cancel == nil {
+		return
+	}
+	select {
+	case <-p.cancel:
+	default:
+		close(p.cancel)
+	}
+}
+
 func (h *Host) savePendingOAuth(p *oauthPending) {
 	now := h.clock.Now()
+	p.cancel = make(chan struct{})
+	key := p.syncID + "\x00" + p.state
 	h.oauthMu.Lock()
-	defer h.oauthMu.Unlock()
 	// 顺便清理已过期的挂起项，避免长时间运行累积内存。
 	for k, existing := range h.oauthPending {
 		if !now.Before(existing.expiresAt) {
+			closePendingCancel(existing)
 			delete(h.oauthPending, k)
 		}
 	}
-	h.oauthPending[p.syncID+"\x00"+p.state] = p
+	if prev, ok := h.oauthPending[key]; ok {
+		closePendingCancel(prev)
+	}
+	h.oauthPending[key] = p
+	h.oauthMu.Unlock()
+
+	if h.isClosed() {
+		return
+	}
+	wait := p.expiresAt.Sub(now)
+	if wait <= 0 {
+		wait = oauthPendingTTL
+	}
+	h.drainWG.Add(1)
+	go func() {
+		defer h.drainWG.Done()
+		timer := h.clock.After(wait)
+		select {
+		case <-p.cancel:
+			return
+		case <-h.hostCtx.Done():
+			return
+		case <-timer:
+		}
+		h.oauthMu.Lock()
+		cur, ok := h.oauthPending[key]
+		if !ok || cur != p {
+			h.oauthMu.Unlock()
+			return
+		}
+		delete(h.oauthPending, key)
+		h.oauthMu.Unlock()
+
+		entry := h.getEntry(p.syncID)
+		if entry == nil {
+			return
+		}
+		// 仅在仍处于未登录态时写超时原因，避免覆盖已通过其他流程成功登录的状态。
+		if entry.snapshotStatus().State == StateNeedsLogin {
+			entry.setNeedsLogin("oauth login timed out")
+			h.notifyChange(p.syncID)
+		}
+	}()
 }
 
 func (h *Host) consumePendingOAuth(syncID, state string) (*oauthPending, bool) {
@@ -340,6 +397,7 @@ func (h *Host) consumePendingOAuth(syncID, state string) (*oauthPending, bool) {
 	key := syncID + "\x00" + state
 	p, ok := h.oauthPending[key]
 	if ok {
+		closePendingCancel(p)
 		delete(h.oauthPending, key)
 	}
 	return p, ok
@@ -349,8 +407,9 @@ func (h *Host) clearPendingOAuth(syncID string) {
 	h.oauthMu.Lock()
 	defer h.oauthMu.Unlock()
 	prefix := syncID + "\x00"
-	for k := range h.oauthPending {
+	for k, p := range h.oauthPending {
 		if strings.HasPrefix(k, prefix) {
+			closePendingCancel(p)
 			delete(h.oauthPending, k)
 		}
 	}

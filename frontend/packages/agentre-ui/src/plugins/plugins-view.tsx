@@ -409,6 +409,7 @@ export function PluginsView({
             initialKind={initialMarketKind}
             selectedItemId={selectedMarketItemId}
             onSelectItem={onSelectMarketItem}
+            refreshKey={refreshKey}
             onBackToList={() => onSelect(null)}
             onOpenPlugin={(syncId) => {
               void loadAll();

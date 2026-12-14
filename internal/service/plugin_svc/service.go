@@ -139,15 +139,17 @@ type Service struct {
 	acctDevFetchedAt  time.Time
 	acctDevRefreshing bool
 
-	stateMu    sync.Mutex
-	lastStates map[string]pluginhost.State
+	stateMu          sync.Mutex
+	lastStates       map[string]pluginhost.State
+	pendingToolPrune map[string]string // syncID -> target version awaiting tool_modes cleanup
 
 	updatesMu sync.RWMutex
 	updates   map[string]*cachedUpdate
 
-	catalogMu      sync.RWMutex
-	catalogCache   *MarketCatalogResult
-	sourceStatuses map[string]sourceStatusInfo
+	catalogMu         sync.RWMutex
+	catalogCache      *MarketCatalogResult
+	sourceStatuses    map[string]sourceStatusInfo
+	catalogRefreshing map[string]bool
 
 	notifiedMu    sync.RWMutex
 	notifiedConvs map[string]map[string]struct{}
@@ -326,8 +328,10 @@ func New(deps Deps) *Service {
 		fetchedDirs:             make(map[string]cachedFetchedDir),
 		runningDefs:             make(map[string]pluginhost.Definition),
 		lastStates:              make(map[string]pluginhost.State),
+		pendingToolPrune:        make(map[string]string),
 		updates:                 make(map[string]*cachedUpdate),
 		sourceStatuses:          make(map[string]sourceStatusInfo),
+		catalogRefreshing:       make(map[string]bool),
 		notifiedConvs:           make(map[string]map[string]struct{}),
 		notifiedOrder:           make(map[string][]string),
 		turnOrigins:             pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{}),
@@ -1114,11 +1118,15 @@ func (s *Service) retryLocalPlugin(ctx context.Context, syncID string) pluginhos
 						}
 						s.fetchMu.Unlock()
 						s.emitPluginsChanged()
+						stKind := pluginhost.StateFailed
+						if reasonCode == ReasonPluginMissingRuntime {
+							stKind = pluginhost.StateMissingRuntime
+						}
 						return pluginhost.Status{
 							SyncID:     row.SyncID,
 							Key:        row.Key,
 							Version:    row.Version,
-							State:      pluginhost.StateFailed,
+							State:      stKind,
 							Reason:     reason,
 							SecretsSet: filterNonOAuthSecretKeys(s.secretStore.Keys(row.SyncID)),
 						}
@@ -1235,6 +1243,18 @@ func (s *Service) getFetchState(syncID string) *pluginFetchState {
 	return &cp
 }
 
+// getUpdateFailureState 返回旧版继续运行、但新版取文件失败时的错误详情，供界面与设备情况展示失败原因。
+func (s *Service) getUpdateFailureState(syncID string) *pluginFetchState {
+	s.fetchMu.Lock()
+	defer s.fetchMu.Unlock()
+	st := s.fetches[syncID]
+	if st == nil || !st.oldVersionRunning || st.status != fetchStatusFailed {
+		return nil
+	}
+	cp := *st
+	return &cp
+}
+
 func (s *Service) lastUpdateCheckFilePath() string {
 	if s.dataDir == "" {
 		return ""
@@ -1277,10 +1297,92 @@ func (s *Service) handleHostChange(syncID string) {
 	s.lastStates[syncID] = st.State
 	s.stateMu.Unlock()
 
-	if st.State == pluginhost.StateReady && prev != pluginhost.StateReady {
-		s.notifyPluginReadyOrChanged(syncID, true)
+	if st.State == pluginhost.StateReady {
+		if prev != pluginhost.StateReady {
+			s.notifyPluginReadyOrChanged(syncID, true)
+		}
+		s.maybePruneToolsAfterUpdate(syncID, st)
 	}
 	s.emitPluginsChanged()
+}
+
+func (s *Service) recordPendingToolPrune(syncID, targetVersion string) {
+	if syncID == "" || targetVersion == "" {
+		return
+	}
+	s.stateMu.Lock()
+	s.pendingToolPrune[syncID] = targetVersion
+	s.stateMu.Unlock()
+}
+
+// maybePruneToolsAfterUpdate 在更新后的新版本首次连上并取到工具列表时，
+// 保留已有工具的权限并移除已消失的工具键，防止后续同名工具绕过默认「每次询问」。
+func (s *Service) maybePruneToolsAfterUpdate(syncID string, st pluginhost.Status) {
+	if st.State != pluginhost.StateReady || s.pluginsRepo == nil {
+		return
+	}
+	s.stateMu.Lock()
+	targetVer, pending := s.pendingToolPrune[syncID]
+	if !pending || (targetVer != "" && st.Version != targetVer) {
+		s.stateMu.Unlock()
+		return
+	}
+	delete(s.pendingToolPrune, syncID)
+	s.stateMu.Unlock()
+
+	present := make(map[string]struct{}, len(st.Tools))
+	for _, tl := range st.Tools {
+		if tl.Name != "" {
+			present[tl.Name] = struct{}{}
+		}
+	}
+
+	s.spawnBG(func() {
+		ctx := s.bgCtx
+		s.rowMu.Lock()
+		row, err := s.requirePlugin(ctx, syncID)
+		if err != nil {
+			s.rowMu.Unlock()
+			return
+		}
+		if targetVer != "" && row.Version != targetVer {
+			s.rowMu.Unlock()
+			return
+		}
+		modes, err := row.GetToolModes()
+		if err != nil || len(modes) == 0 {
+			s.rowMu.Unlock()
+			return
+		}
+		changed := false
+		filtered := make(plugin_entity.ToolModes, len(modes))
+		for tool, mode := range modes {
+			if _, ok := present[tool]; ok {
+				filtered[tool] = mode
+			} else {
+				changed = true
+			}
+		}
+		if !changed {
+			s.rowMu.Unlock()
+			return
+		}
+		if err := row.SetToolModes(filtered); err != nil {
+			s.rowMu.Unlock()
+			return
+		}
+		if err := s.pluginsRepo.Update(ctx, row); err != nil {
+			s.rowMu.Unlock()
+			return
+		}
+		s.rowMu.Unlock()
+
+		if !row.LocalOnly {
+			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
+		}
+		s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+		s.emitPluginsChanged()
+	})
 }
 
 func (s *Service) pushContextForAllReady(ctx context.Context) {
@@ -1319,7 +1421,11 @@ func (s *Service) DeviceFactsPlugins(ctx context.Context) []syncwire.DevicePlugi
 			state := syncwire.PluginStateStopped
 			reason := "starting"
 			if fs.status == fetchStatusFailed {
-				state = syncwire.PluginStateFailed
+				if fs.reasonCode == ReasonPluginMissingRuntime {
+					state = syncwire.PluginStateMissingRuntime
+				} else {
+					state = syncwire.PluginStateFailed
+				}
 				reason = fs.reason
 			}
 			dp = syncwire.DevicePlugin{
@@ -1334,6 +1440,9 @@ func (s *Service) DeviceFactsPlugins(ctx context.Context) []syncwire.DevicePlugi
 			st := s.host.Status(row.SyncID)
 			if st.SyncID != "" {
 				dp = pluginrpc.PluginStatusToSync(st)
+				if uf := s.getUpdateFailureState(row.SyncID); uf != nil && dp.State == syncwire.PluginStateReady {
+					dp.Reason = uf.reason
+				}
 			}
 		}
 		if dp.SyncID == "" {

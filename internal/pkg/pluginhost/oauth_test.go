@@ -515,4 +515,57 @@ func TestHost_OAuthFullFlowSingleFlightRefreshAndFailure(t *testing.T) {
 			t.Fatalf("err = %v, want ErrOAuthInsecureURL", err)
 		}
 	})
+
+	t.Run("Given user never finishes OAuth within 10 minutes When clock advances Then status stays needs_login with timeout reason and notifies host", func(t *testing.T) {
+		env := newFakeOAuthEnv(t)
+		clk := newFakeClock()
+		var notified atomic.Int32
+		h := New(Options{
+			Secrets:    newMemSecretStore(),
+			Clock:      clk,
+			HTTPClient: env.mcpServer.Client(),
+			OnChange: func(syncID string) {
+				if syncID == "p-abandon" {
+					notified.Add(1)
+				}
+			},
+		})
+		defer func() { _ = h.Close(context.Background()) }()
+
+		applyAndWait(t, h, []Definition{{
+			SyncID:  "p-abandon",
+			Key:     "abandon",
+			Name:    "Abandon",
+			Version: "1.0.0",
+			Enabled: true,
+			Manifest: &syncwire.PluginManifest{
+				Servers: []syncwire.PluginManifestServer{
+					{Name: "remote", Type: pluginspec.ServerTypeHTTP, URL: env.mcpServer.URL + "/mcp"},
+				},
+			},
+		}})
+
+		beforeNotify := notified.Load()
+		_, _, _, err := h.OAuthStart(context.Background(), "p-abandon", "http://127.0.0.1:41234/cb")
+		if err != nil {
+			t.Fatalf("OAuthStart: %v", err)
+		}
+
+		// 等待后台超时协程注册时钟后推进超过 10 分钟。
+		waitDeadline := time.Now().Add(200 * time.Millisecond)
+		for clk.PendingTimers() == 0 && time.Now().Before(waitDeadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		clk.Advance(10*time.Minute + time.Second)
+
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			st := h.Status("p-abandon")
+			if st.State == StateNeedsLogin && strings.Contains(strings.ToLower(st.Reason), "timed out") && notified.Load() > beforeNotify {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("expected needs_login with timeout reason after 10m abandonment, got status=%+v notified=%d", h.Status("p-abandon"), notified.Load())
+	})
 }

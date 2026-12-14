@@ -59,7 +59,8 @@ type CatalogEntry struct {
 	Archive string `json:"archive,omitempty"`
 	SHA256  string `json:"sha256,omitempty"`
 
-	Manifest *syncwire.PluginManifest `json:"manifest,omitempty"`
+	Manifest *syncwire.PluginManifest    `json:"manifest,omitempty"`
+	Tools    []syncwire.DevicePluginTool `json:"tools,omitempty"`
 
 	AppKind      string                      `json:"app_kind,omitempty"`
 	Run          []string                    `json:"run,omitempty"`
@@ -68,6 +69,26 @@ type CatalogEntry struct {
 	Config       []syncwire.PluginConfigItem `json:"config,omitempty"`
 	UsesAgents   bool                        `json:"uses_agents,omitempty"`
 	VisitorAware bool                        `json:"visitor_aware,omitempty"`
+}
+
+// ValidateCatalogSource 校验市场来源是否为合法的 git 仓库或以 .json 结尾的 HTTPS 索引。
+func (s *Store) ValidateCatalogSource(ref SourceRef) error {
+	_, err := s.classifyCatalogSource(ref)
+	return err
+}
+
+// CachedCatalog 只读取磁盘缓存而不发起网络请求；返回缓存目录与是否已超过 1 小时有效期。
+// 供上层实现「先显示上次成功的目录，再在后台刷新」。
+func (s *Store) CachedCatalog(ref SourceRef) (*Catalog, bool, error) {
+	if _, err := s.classifyCatalogSource(ref); err != nil {
+		return nil, true, err
+	}
+	cached := s.loadCatalogCache(catalogCacheKey(ref))
+	if cached == nil {
+		return nil, true, nil
+	}
+	age := s.now().Sub(time.UnixMilli(cached.FetchedAt))
+	return cached, age >= s.catalogTTL, nil
 }
 
 // Catalog 读取并缓存一个市场来源（git 仓库或以 .json 结尾的 HTTPS 索引）。
@@ -184,6 +205,7 @@ func (s *Store) fetchGitCatalog(ctx context.Context, ref SourceRef) (*Catalog, e
 	if err != nil {
 		return nil, err
 	}
+	inlinePlugins, inlineApps := parseInlineIndexSummaries(rawIndex)
 
 	cat := &Catalog{
 		Source: ref,
@@ -213,14 +235,21 @@ func (s *Store) fetchGitCatalog(ctx context.Context, ref SourceRef) (*Catalog, e
 				})
 				continue
 			}
+			if inline, ok := inlinePlugins[pe.ID]; ok && len(entry.Tools) == 0 && len(inline.Tools) > 0 {
+				entry.Tools = slices.Clone(inline.Tools)
+			}
 			cat.Plugins = append(cat.Plugins, entry)
 		} else {
-			cat.Plugins = append(cat.Plugins, CatalogEntry{
-				ID:      pe.ID,
-				Kind:    KindPlugin,
-				Archive: pe.Archive,
-				SHA256:  pe.SHA256,
-			})
+			entry := inlinePlugins[pe.ID]
+			entry.ID = pe.ID
+			entry.Kind = KindPlugin
+			entry.Path = ""
+			entry.Archive = pe.Archive
+			entry.SHA256 = pe.SHA256
+			if !pluginspec.IsValidIconDataURI(entry.Icon) {
+				entry.Icon = ""
+			}
+			cat.Plugins = append(cat.Plugins, entry)
 		}
 	}
 
@@ -248,12 +277,16 @@ func (s *Store) fetchGitCatalog(ctx context.Context, ref SourceRef) (*Catalog, e
 			}
 			cat.Apps = append(cat.Apps, entry)
 		} else {
-			cat.Apps = append(cat.Apps, CatalogEntry{
-				ID:      ae.ID,
-				Kind:    KindApp,
-				Archive: ae.Archive,
-				SHA256:  ae.SHA256,
-			})
+			entry := inlineApps[ae.ID]
+			entry.ID = ae.ID
+			entry.Kind = KindApp
+			entry.Path = ""
+			entry.Archive = ae.Archive
+			entry.SHA256 = ae.SHA256
+			if !pluginspec.IsValidIconDataURI(entry.Icon) {
+				entry.Icon = ""
+			}
+			cat.Apps = append(cat.Apps, entry)
 		}
 	}
 

@@ -62,6 +62,8 @@ export interface MarketViewProps {
   initialKind?: MarketItemKind;
   selectedItemId?: string | null;
   onSelectItem?: (id: string | null) => void;
+  /** 外部数据变更（如后台目录刷新完成）时递增可触发静默重拉。 */
+  refreshKey?: number;
   /** 窄屏（< 768px）从市场返回插件列表的回调。 */
   onBackToList?: () => void;
   /** 安装或打开已安装插件后的跳转回调。 */
@@ -82,6 +84,7 @@ export function MarketView({
   initialKind,
   selectedItemId,
   onSelectItem,
+  refreshKey = 0,
   onBackToList,
   onOpenPlugin,
   onOpenApp,
@@ -125,34 +128,47 @@ export function MarketView({
   const [updateItem, setUpdateItem] =
     React.useState<MarketCatalogItemView | null>(null);
 
+  const hasLoadedRef = React.useRef(false);
+  const loadSeqRef = React.useRef(0);
+
   const load = React.useCallback(
-    async (options?: { refresh?: boolean }) => {
+    async (options?: { refresh?: boolean; silent?: boolean }) => {
+      const seq = ++loadSeqRef.current;
       const isRefresh = Boolean(options?.refresh);
+      const isSilent = Boolean(options?.silent) && hasLoadedRef.current;
       if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      setLoadError(null);
+      else if (!isSilent) setLoading(true);
+      if (!isSilent) setLoadError(null);
       try {
         const [cat, src, devs] = await Promise.all([
           port.getCatalog({ refresh: isRefresh }),
           port.listSources(),
           port.listDevices(),
         ]);
+        if (seq !== loadSeqRef.current) return;
+        hasLoadedRef.current = true;
         setCatalog(cat);
         setSources(src);
         setDevices(devs);
+        setLoadError(null);
       } catch (err) {
-        setLoadError(extractErrorInfo(err));
+        if (seq !== loadSeqRef.current) return;
+        if (!isSilent) {
+          setLoadError(extractErrorInfo(err));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === loadSeqRef.current) {
+          if (!isSilent) setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [port],
   );
 
   React.useEffect(() => {
-    void load();
-  }, [load]);
+    void load({ silent: hasLoadedRef.current });
+  }, [load, refreshKey]);
 
   const items = React.useMemo(() => catalog?.items ?? [], [catalog]);
 

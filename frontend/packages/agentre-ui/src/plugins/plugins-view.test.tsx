@@ -782,6 +782,41 @@ describe("PluginsView", () => {
       screen.getByText(/Personal Access Token, UNDECLARED_KEY/),
     ).toBeInTheDocument();
   });
+
+  it("Given a device stays ready on old version after an update failure, Then setup tab shows the failure reason and Retry action", async () => {
+    const updateFailedPlugin: PluginView = {
+      ...sampleGithubPlugin,
+      version: "2.0.0",
+      devices: [
+        {
+          fingerprint: "dev-mac",
+          name: "MacBook Pro",
+          online: true,
+          state: "ready",
+          version: "1.0.0",
+          reason: "download failed: HTTP 502",
+          reasonCode: "download_failed",
+        },
+      ],
+    };
+    const retryDevice = vi.fn(async () => {});
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [updateFailedPlugin]),
+      retryDevice,
+    });
+
+    render(
+      <PluginsView port={port} selected="plg-github" onSelect={vi.fn()} />,
+    );
+    await screen.findByRole("heading", { name: "GitHub" });
+
+    expect(
+      screen.getByText(/Failed to download plugin files/i),
+    ).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /^Retry$/i });
+    await userEvent.click(retryBtn);
+    expect(retryDevice).toHaveBeenCalledWith("plg-github", "dev-mac");
+  });
 });
 
 // Keep imports referenced for clarity

@@ -16,6 +16,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
@@ -284,6 +285,9 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 	if fetched.Commit != "" {
 		src.Commit = fetched.Commit
 	}
+	if fetched.Archive != "" {
+		src.Archive = fetched.Archive
+	}
 	if fetched.SHA256 != "" {
 		src.SHA256 = fetched.SHA256
 	}
@@ -340,6 +344,13 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 		}
 	}
 
+	if len(newManifest.Servers) == 0 {
+		if err := row.SetToolModes(plugin_entity.ToolModes{}); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+	}
+
 	if err := row.Check(); err != nil {
 		s.rowMu.Unlock()
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
@@ -364,7 +375,15 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 	delete(s.updates, row.SyncID)
 	s.updatesMu.Unlock()
 
+	if len(newManifest.Servers) > 0 {
+		s.recordPendingToolPrune(row.SyncID, row.Version)
+	}
 	_ = s.ApplyFromRepo(ctx)
+	if s.host != nil && len(newManifest.Servers) > 0 {
+		if st := s.host.Status(row.SyncID); st.State == pluginhost.StateReady && st.Version == row.Version {
+			s.maybePruneToolsAfterUpdate(row.SyncID, st)
+		}
+	}
 	if linkUpdated {
 		s.notifyPluginReadyOrChanged(row.SyncID, row.Enabled)
 	}
