@@ -4,6 +4,7 @@
 // 纯函数与常量,不认识任何组件 —— AppLayout 与 App 都从这一份读。
 
 import type { IconifyIcon } from "@iconify/types";
+import appsIcon from "@iconify-icons/tabler/apps";
 import brainIcon from "@iconify-icons/tabler/brain";
 import buildingCommunityIcon from "@iconify-icons/tabler/building-community";
 import layoutKanbanIcon from "@iconify-icons/tabler/layout-kanban";
@@ -12,12 +13,33 @@ import puzzleIcon from "@iconify-icons/tabler/puzzle";
 import settingsIcon from "@iconify-icons/tabler/settings";
 import webhookIcon from "@iconify-icons/tabler/webhook";
 
-import type { MemoryOwnerKind, MemoryOwnerRef } from "@agentre-hub/agentre-ui";
+import {
+  decodeProgramAppId,
+  encodeProgramAppId,
+  type MemoryOwnerKind,
+  type MemoryOwnerRef,
+} from "@agentre-hub/agentre-ui";
 
 import { getBrowserStorage } from "./platform";
 
 /** 记忆页：侧栏在 Hooks 之后（spec 2026-11-11「记忆页」）。 */
 const memoryPath = "/memory";
+
+/** 应用页根路径；单个应用详情路由为 `/apps/<id>`。 */
+export const appsPath = "/apps";
+
+/** 跳转到指定应用详情页的路由路径（传入 deviceFingerprint 时自动编码为跨设备组合键）。 */
+export function appDetailPath(
+  appId: string,
+  deviceFingerprint?: string,
+): string {
+  const id = appId.trim();
+  if (!id) return appsPath;
+  const fp = deviceFingerprint?.trim();
+  const routeId =
+    fp && !decodeProgramAppId(id) ? encodeProgramAppId(fp, id) : id;
+  return `${appsPath}/${encodeURIComponent(routeId)}`;
+}
 
 /** 插件页根路径；单个插件设置路由为 `/plugins/<syncId>`。 */
 export const pluginsPath = "/plugins";
@@ -96,6 +118,11 @@ export const navItems: NavItem[] = [
     labelKey: "nav.plugins",
     icon: puzzleIcon,
   },
+  {
+    path: appsPath,
+    labelKey: "appsPage.nav",
+    icon: appsIcon,
+  },
 ];
 
 // 设置不是页面：齿轮打开浮在当前页面上的设置对话框（stores/settings-dialog-store），
@@ -112,6 +139,7 @@ export const pageBreadcrumbKeys: Record<string, string> = {
   "/org": "nav.org",
   [memoryPath]: "memoryPage.nav",
   [pluginsPath]: "nav.plugins",
+  [appsPath]: "appsPage.nav",
 };
 
 /** 解析页面路径对应的顶栏面包屑文案键（支持 `/plugins/<syncId>` 等子路由）。 */

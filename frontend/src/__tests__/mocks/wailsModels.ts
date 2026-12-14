@@ -104,3 +104,12 @@ export const plugin_svc = {
   PluginPatchInput: ModelClass,
   SetPluginSecretsInput: ModelClass,
 };
+
+export const app_svc = {
+  AppUpdateInput: ModelClass,
+  AppShareUpdateInput: ModelClass,
+  AppRegisterDirectoryInput: ModelClass,
+  CreateWebAppInput: ModelClass,
+  UpdateWebAppInput: ModelClass,
+  InstallMarketAppInput: ModelClass,
+};

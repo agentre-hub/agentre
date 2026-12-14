@@ -933,6 +933,7 @@ func (s *Service) ListAppSessions(ctx context.Context, appID string) ([]AppStart
 		}
 		if s.sessionsLookup != nil {
 			if sess, serr := s.sessionsLookup.FindByConversationID(ctx, lk.ConversationID); serr == nil && sess != nil {
+				item.SessionID = sess.ID
 				if strings.TrimSpace(sess.Title) != "" {
 					item.Title = sess.Title
 				}

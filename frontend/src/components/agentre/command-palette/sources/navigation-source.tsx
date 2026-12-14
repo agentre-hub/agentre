@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   Brain,
   LayoutDashboard,
+  LayoutGrid,
   MessageCircle,
   Puzzle,
   Settings,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 
 import i18n from "@/i18n";
-import { pluginMarketPath, pluginsPath } from "@/lib/app-routing";
+import { appsPath, pluginMarketPath, pluginsPath } from "@/lib/app-routing";
 import { openSettings } from "@/stores/settings-dialog-store";
 import { cn } from "@agentre-hub/agentre-ui";
 
@@ -61,6 +62,12 @@ const NAV_ITEMS: NavigationItem[] = [
     path: pluginMarketPath(),
     labelKey: "pluginsPage.commandPalette.market",
     icon: Store,
+  },
+  {
+    key: "nav-apps",
+    path: appsPath,
+    labelKey: "appsPage.nav",
+    icon: LayoutGrid,
   },
   {
     key: "nav-settings",

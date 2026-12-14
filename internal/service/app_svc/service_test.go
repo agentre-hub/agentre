@@ -839,6 +839,7 @@ func TestAppAgentAccessRequest_PromptAnswerCooldownAndSessions(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sessions, 1)
 	assert.Equal(t, "conv-app-1", sessions[0].ConversationID)
+	assert.Equal(t, int64(1), sessions[0].SessionID)
 	assert.Equal(t, "Ops", sessions[0].AgentName)
 	assert.Equal(t, "ag-ops", sessions[0].AgentSyncID)
 }

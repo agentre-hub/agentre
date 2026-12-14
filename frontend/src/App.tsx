@@ -64,6 +64,7 @@ import {
 } from "@/components/agentre/transcript-ports-desktop";
 import { desktopTerminalTransport } from "@/components/agentre/terminal/terminal-transport-desktop";
 import { ChatPanelHost } from "@/components/agentre/chat-tabs/chat-panel-host";
+import { AppAgentAccessHost } from "@/components/agentre/apps-page/app-agent-access-host";
 import { useChatRailClick } from "@/components/agentre/session-index/use-chat-rail-click";
 import { useChatAgents } from "@/hooks/use-chat-agents";
 import {
@@ -133,6 +134,11 @@ const HooksPage = lazyView(() =>
 const MemoryPage = lazyView(() =>
   import("@/components/agentre/memory-page").then((m) => ({
     default: m.MemoryPage,
+  })),
+);
+const AppsPage = lazyView(() =>
+  import("@/components/agentre/apps-page").then((m) => ({
+    default: m.AppsPage,
   })),
 );
 const IssuesPage = lazyView(() =>
@@ -432,6 +438,8 @@ function App() {
         {/* 外部调用（非 TTY、无会话 token 的 agrctl 写命令）的全局审批弹窗:不论当前在
           哪个页面都要能弹出,常驻挂在这里、跟 QuitConfirmDialog 同一层。*/}
         <ExternalApprovalDialog />
+        {/* 应用首次请求使用 agent 的全局授权弹窗：不论当前在哪个页面都要能弹出。 */}
+        <AppAgentAccessHost />
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/chat" element={<SessionIndexPage />} />
@@ -439,6 +447,8 @@ function App() {
             <Route path="/hooks" element={<HooksPage />} />
             <Route path="/memory" element={<MemoryPage />} />
             <Route path="/plugins/:pluginSyncId?" element={<PluginsPage />} />
+            <Route path="/apps" element={<AppsPage />} />
+            <Route path="/apps/:appId" element={<AppsPage />} />
             <Route path="/org" element={<OrgChartPage />} />
             <Route path="*" element={<Navigate to="/chat" replace />} />
           </Route>

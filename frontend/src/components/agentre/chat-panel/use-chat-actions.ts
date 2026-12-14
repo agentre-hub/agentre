@@ -62,6 +62,8 @@ type UseChatActionsOptions = {
   session: ChatSession["session"];
   newSessionAgent?: ChatAgentItem | null;
   newSessionContext?: { projectId?: number };
+  /** 仅新建会话生效：未绑定项目但有明确工作目录（如「让 agent 修改」应用目录）时透传给 SendChatMessage。 */
+  newSessionCwd?: string;
   setMessages: ChatSession["setMessages"];
   reloadSession: ChatSession["reload"];
   openStream: ReturnType<typeof useChatStreamsStore.getState>["openStream"];
@@ -144,6 +146,7 @@ function useChatActions({
   session,
   newSessionAgent,
   newSessionContext,
+  newSessionCwd,
   setMessages,
   reloadSession,
   openStream,
@@ -270,6 +273,9 @@ function useChatActions({
         ...(targetSessionId === 0 && execDevice ? { execDevice } : {}),
         ...(targetSessionId === 0 && engineProfileId > 0
           ? { engineProfileId }
+          : {}),
+        ...(targetSessionId === 0 && newSessionCwd
+          ? { cwd: newSessionCwd }
           : {}),
       };
       if (images.length > 0) {

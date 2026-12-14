@@ -1032,6 +1032,9 @@ type SendRequest struct {
 	// 新建会话路径（SessionID=0）专用：把会话挂到指定项目。
 	// 已存在的会话不应再传 ProjectID —— Send 会忽略它，project 在 Create 时定型。
 	ProjectID int64 `json:"projectId,omitempty"`
+	// Cwd 仅新建会话（SessionID=0）生效：没有归属项目但有明确工作目录（如「让 agent 修改」
+	// 应用目录）时随会话一起落库；已有会话忽略。
+	Cwd string `json:"cwd,omitempty"`
 	// PermissionMode 是 CLI 后端会话启动模式：
 	//   - claudecode: default / acceptEdits / plan / bypassPermissions
 	//   - codex: default / plan

@@ -71,6 +71,7 @@ type AppAgentAccessView struct {
 
 type AppStartedSessionView struct {
 	ConversationID string `json:"conversationId"`
+	SessionID      int64  `json:"sessionId,omitempty"`
 	Title          string `json:"title"`
 	AgentName      string `json:"agentName,omitempty"`
 	AgentSyncID    string `json:"agentSyncId,omitempty"`

@@ -8,7 +8,9 @@ import {
   AppsView,
   DeleteAppDialog,
   ShareDialog,
+  decodeProgramAppId,
   effectiveAppStatus,
+  encodeProgramAppId,
   isCrashLoopStopped,
   isDirectoryApp,
   isMarketManagedApp,
@@ -22,6 +24,8 @@ describe("apps public API", () => {
     expect(typeof AppDetail).toBe("function");
     expect(typeof AgentAccessDialog).toBe("function");
     expect(typeof ShareDialog).toBe("function");
+    expect(typeof encodeProgramAppId).toBe("function");
+    expect(typeof decodeProgramAppId).toBe("function");
     expect(typeof AddDirectoryAppDialog).toBe("function");
     expect(typeof DeleteAppDialog).toBe("function");
     expect(typeof AppSecretDialog).toBe("function");

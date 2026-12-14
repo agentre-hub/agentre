@@ -1106,6 +1106,7 @@ export { DeleteAppDialog } from "./apps/delete-app-dialog";
 export type { DeleteAppDialogProps } from "./apps/delete-app-dialog";
 export { AppSecretDialog } from "./apps/app-secret-dialog";
 export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
+export { decodeProgramAppId, encodeProgramAppId } from "./apps/program-app-id";
 export {
   effectiveAppStatus,
   isCrashLoopStopped,

@@ -1328,6 +1328,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		sess = &chat_entity.Session{
 			AgentID:        targetAgentID,
 			ProjectID:      projectID,
+			Cwd:            strings.TrimSpace(req.Cwd),
 			PermissionMode: permissionMode,
 			// at_launch 同步落库,避免 runtime 在 spawn goroutine 里写入跟前端 LoadSession
 			// 抢跑——前端拿到空串后 messages.length>0 时会把 bypass pill 错灰。

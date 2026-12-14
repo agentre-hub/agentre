@@ -314,8 +314,16 @@ function ChatPanel({
   const currentSessionId = session?.id ?? 0;
   const composerCwd = React.useMemo(
     () =>
-      session?.cwd ?? findProjectPath(tree, newSessionContext?.projectId ?? 0),
-    [newSessionContext?.projectId, session?.cwd, tree],
+      session?.cwd ||
+      findProjectPath(tree, newSessionContext?.projectId ?? 0) ||
+      (sessionId === 0 ? (newSessionSeed?.cwd ?? "") : ""),
+    [
+      newSessionContext?.projectId,
+      newSessionSeed?.cwd,
+      session?.cwd,
+      sessionId,
+      tree,
+    ],
   );
   const newSessionProjectName = React.useMemo(() => {
     const projectId = newSessionContext?.projectId ?? 0;
@@ -854,6 +862,7 @@ function ChatPanel({
     session,
     newSessionAgent,
     newSessionContext,
+    newSessionCwd: sessionId === 0 ? (newSessionSeed?.cwd ?? "") : "",
     setMessages,
     reloadSession,
     openStream,
@@ -953,8 +962,15 @@ function ChatPanel({
     if (!newSessionSeed || sessionId > 0) return;
     if (seedTextAppliedRef.current !== newSessionSeed) {
       seedTextAppliedRef.current = newSessionSeed;
-      if (newSessionSeed.text)
-        composerRef.current?.appendDraft(newSessionSeed.text);
+      if (newSessionSeed.text) {
+        if (newSessionSeed.source) {
+          composerRef.current?.insertText(newSessionSeed.text, {
+            source: newSessionSeed.source,
+          });
+        } else {
+          composerRef.current?.appendDraft(newSessionSeed.text);
+        }
+      }
     }
     if (seedModelApplied === newSessionSeed || !newSessionSeed.providerKey) {
       return;
@@ -1213,8 +1229,8 @@ function ChatPanel({
   // meta 行的三段：项目/分支 · 谁在跑 · 多久没动（新建态换成将要用的后端与模型）。
   const headerToplineNode =
     effectiveTopline ??
-    (showNewSessionPrompt && newSessionProjectName
-      ? newSessionProjectName
+    (showNewSessionPrompt && (newSessionProjectName || newSessionSeed?.cwd)
+      ? newSessionProjectName || newSessionSeed?.cwd
       : null);
   const headerAgentName = session
     ? session.agentName
