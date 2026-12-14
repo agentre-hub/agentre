@@ -59,18 +59,22 @@ func (e *ServerError) Error() string {
 
 func (e *ServerError) Unwrap() error { return e.Err }
 
-// BadRequest 报告这是 server 判定请求本身有问题（4xx，且不是鉴权 / 版本 / 限流这类
-// 下一次也不会变的失败）。上报把这样的批量拆成逐条重发，单条仍被拒就跳过。
+// BadRequest 报告这是 server 判定请求本身有问题，而且重试一次也不会变：只有 400（格式 /
+// 字段不合法）、413（太大）与 422（校验不过）算。上报把这样的批量拆成逐条重发，单条
+// 仍被拒就跳过。
+//
+// 其余 4xx 一律不算：404 / 405 是 server 还没有这个接口（桌面端与 server 配对发布，旧
+// server 会先撞上），408 / 429 是稍后再试，401 / 403 是登录态，都不是这条记录的问题。
+// 把它们当成坏请求会把记录标成已上报，而 server 从来没收到过 —— 那些记录就永远丢了。
 func (e *ServerError) BadRequest() bool {
-	if e == nil || e.StatusCode < 400 || e.StatusCode >= 500 {
+	if e == nil {
 		return false
 	}
 	switch e.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestTimeout,
-		http.StatusUpgradeRequired, http.StatusTooManyRequests:
-		return false
-	default:
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
 		return true
+	default:
+		return false
 	}
 }
 

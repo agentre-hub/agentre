@@ -142,6 +142,8 @@ type service struct {
 	connectListeners []func(ctx context.Context)
 	// presenceListeners 是账号的设备清单变了（上线、配对或移除）时要通知的旁听者 (DevicePresenceObserver)。
 	presenceListeners []func()
+	// inboxListeners 是收件箱提醒点名本机时要通知的旁听者 (AutomationInboxObserver)。
+	inboxListeners []func(ctx context.Context)
 	// cadenceListeners 是同步节奏上的旁听者 (CadenceObserver)。
 	cadenceListeners []func(ctx context.Context)
 	// doneCh 在轮询循环（连同它带起来的实时通道）真的退出之后关闭。Stop 等它：

@@ -333,7 +333,7 @@ func (s *automationSvc) reportRunsOnce(ctx context.Context, accountID int64) err
 	return nil
 }
 
-// reportBatch 上报一批。server 把整批判成坏请求（413 / 422 等）时拆成逐条重发：一条坏
+// reportBatch 上报一批。server 把整批判成坏请求（400 / 413 / 422）时拆成逐条重发：一条坏
 // 记录不能挡住其它记录。单条仍被拒只记录 run id 与状态并跳过；网络错误、5xx、鉴权、
 // 版本不一致与 429 仍然停下这一轮，交给下一个同步节奏重试。
 func (s *automationSvc) reportBatch(ctx context.Context, batch []syncwire.AutomationRunReport,
@@ -496,6 +496,20 @@ func NotifyAccountConnected(ctx context.Context) {
 			logger.Ctx(ctx).Debug("automation_svc.NotifyAccountConnected: report runs failed", zap.Error(err))
 		}
 	}()
+}
+
+// NotifyInbox 是账号通道上「这台设备有自动化收件箱事件待拉取」的提醒口(sync_svc 已经
+// 按本机指纹筛过帧)。与其它 Notify* 一样只在调度器运行时工作:退出中 / 非主实例不上手。
+// 在这里同步拉取(调用方 sync_svc 已经把提醒放到后台),单飞与登录判定都在 PullInbox 里,
+// 不另做一层。
+func NotifyInbox(ctx context.Context) {
+	s, ok := defaultSvc.(*automationSvc)
+	if !ok || !s.schedulerRunning() {
+		return
+	}
+	if err := s.PullInbox(ctx); err != nil {
+		logger.Ctx(ctx).Debug("automation_svc.NotifyInbox: pull inbox failed", zap.Error(err))
+	}
 }
 
 // NotifyCadence 是同步节奏上的兜底口:每个同步周期拉一次收件箱、重试一次上报。它与

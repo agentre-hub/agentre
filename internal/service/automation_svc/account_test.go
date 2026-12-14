@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -748,6 +749,115 @@ func TestReportRuns_GivenRetryableServerError_ThenStopsTheRound(t *testing.T) {
 	reporter.mu.Lock()
 	defer reporter.mu.Unlock()
 	assert.Len(t, reporter.calls, 1, "429 不拆批")
+}
+
+// Given server 还没有运行记录接口（404）或路由不接受这个请求（405） When 上报 Then
+// 当轮停下、不推进上报游标：这两样都不代表「这条记录本身有问题」，下一次节奏要重发，
+// 否则记录会被永远当成已上报而丢失。
+func TestReportRuns_GivenEndpointNotAvailable_ThenKeepsTheRecordsForRetry(t *testing.T) {
+	for _, status := range []int{404, 405} {
+		t.Run(fmt.Sprintf("status %d", status), func(t *testing.T) {
+			e := newRunEnv(t)
+			e.setAccount(true, 7)
+			e.addAutomation(storedAccountAutomation(7, "01AUTO", 7, ""))
+			row := &automation_entity.AutomationRun{ID: 1, AutomationID: 7, RunUID: "01RUN", Revision: 2, RunStatus: automation_entity.RunStatusCompleted, Status: consts.ACTIVE}
+			e.runs.EXPECT().ListNeedingReport(gomock.Any(), gomock.Any(), gomock.Any()).Return([]*automation_entity.AutomationRun{row}, nil)
+
+			reporter := &fakeReporter{err: &automation_svc.ServerError{StatusCode: status, Message: "endpoint not available"}}
+			svc := withAccountPorts(t, e, nil, reporter, nil)
+			startAccountScheduler(t, svc)
+			require.Error(t, svc.ReportRuns(e.ctx), "server 还没有这个接口不算坏记录，这一轮要停下等下个节奏")
+
+			reporter.mu.Lock()
+			calls := len(reporter.calls)
+			reporter.mu.Unlock()
+			assert.Equal(t, 1, calls, "不拆批：整轮一起重试")
+		})
+	}
+}
+
+// Given server 判定单条记录本身不合法（422） When 上报 Then 只跳过那一条、推进它的上报
+// 游标，不把整轮拖进重试。
+func TestReportRuns_GivenUnprocessableRun_ThenSkipsOnlyThatRun(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	e.addAutomation(storedAccountAutomation(7, "01AUTO", 7, ""))
+	row := &automation_entity.AutomationRun{ID: 1, AutomationID: 7, RunUID: "01RUN", Revision: 2, RunStatus: automation_entity.RunStatusCompleted, Status: consts.ACTIVE}
+	e.runs.EXPECT().ListNeedingReport(gomock.Any(), gomock.Any(), gomock.Any()).Return([]*automation_entity.AutomationRun{row}, nil)
+	e.runs.EXPECT().MarkReported(gomock.Any(), int64(1), int64(2)).Return(nil)
+
+	reporter := &fakeReporter{err: &automation_svc.ServerError{StatusCode: 422, Message: "invalid run"}}
+	svc := withAccountPorts(t, e, nil, reporter, nil)
+	startAccountScheduler(t, svc)
+	require.NoError(t, svc.ReportRuns(e.ctx), "校验不过的记录不会因重试而变好")
+}
+
+// withDefaultSvc 把服务装成全局单例（Notify* 那几个包级入口按它找实现），用例结束换回。
+func withDefaultSvc(t *testing.T, svc automation_svc.AutomationSvc) {
+	t.Helper()
+	prev := automation_svc.Automation()
+	automation_svc.SetDefault(svc)
+	t.Cleanup(func() { automation_svc.SetDefault(prev) })
+}
+
+// Given 调度器没起（非主实例 / 退出流程已经开过） When 收到收件箱提醒 Then 一次认领都不发，
+// 也不碰库（关停之后不能还有网上下手）。
+func TestNotifyInbox_GivenSchedulerNotRunning_ThenNothingIsClaimed(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	e.addAutomation(storedAccountAutomation(7, "01AUTO", 7, ""))
+	inbox := &fakeInbox{}
+	withDefaultSvc(t, withAccountPorts(t, e, inbox, nil, nil))
+
+	automation_svc.NotifyInbox(e.ctx)
+	assert.Zero(t, atomic.LoadInt32(&inbox.claimN))
+}
+
+// Given 调度器已经停止 When 收件箱提醒到达 Then 不再拉取。
+func TestNotifyInbox_GivenSchedulerStopped_ThenNothingIsClaimed(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	e.addAutomation(storedAccountAutomation(7, "01AUTO", 7, ""))
+	inbox := &fakeInbox{}
+	svc := withAccountPorts(t, e, inbox, nil, nil)
+	withDefaultSvc(t, svc)
+	cancel := svc.StartScheduler(context.Background())
+	cancel()
+
+	automation_svc.NotifyInbox(e.ctx)
+	assert.Zero(t, atomic.LoadInt32(&inbox.claimN))
+}
+
+// Given 调度器在跑但已登出 When 收件箱提醒到达 Then 一次认领都不发（未登录 = 没有账号侧请求）。
+func TestNotifyInbox_GivenLoggedOut_ThenNothingIsClaimed(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(false, 0)
+	inbox := &fakeInbox{}
+	svc := withAccountPorts(t, e, inbox, nil, nil)
+	withDefaultSvc(t, svc)
+	startAccountScheduler(t, svc)
+
+	automation_svc.NotifyInbox(e.ctx)
+	assert.Zero(t, atomic.LoadInt32(&inbox.claimN))
+}
+
+// Given 调度器在跑且登录着 When 点名本机的收件箱提醒到达 Then 立刻拉一次并处理事件。
+func TestNotifyInbox_GivenRunning_ThenPullsTheInbox(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	a := storedAccountAutomation(7, "01AUTO", 7, "")
+	e.addAutomation(a)
+	e.repo.EXPECT().FindBySyncID(gomock.Any(), "01AUTO").Return(a, nil).AnyTimes()
+	inbox := &fakeInbox{claims: []*syncwire.AutomationInboxClaim{{Events: []syncwire.AutomationTriggerEvent{
+		{EventID: "e1", AutomationSyncID: "01AUTO", Source: "remote"},
+	}}}}
+	svc := withAccountPorts(t, e, inbox, nil, nil)
+	withDefaultSvc(t, svc)
+	startAccountScheduler(t, svc)
+
+	automation_svc.NotifyInbox(e.ctx)
+	assert.GreaterOrEqual(t, atomic.LoadInt32(&inbox.claimN), int32(1), "提醒到达就拉一次，不等下一个同步节奏")
+	assert.Equal(t, []string{"e1"}, inbox.acked())
 }
 
 // Given 自动化还没同步到当前账号 When 跨设备立即运行 / 读运行记录 Then 与 Webhook 一样

@@ -24,13 +24,17 @@ func initAutomation() {
 }
 
 // initAutomationAccount 把自动化的账号侧挂到同步引擎上:每个同步周期兜底拉一次收件箱、
-// 重试一次运行记录上报;账号通道每次(重)连上立刻做一次。两个动作都只在调度器运行时
-// 工作(见 automation_svc.NotifyCadence),与调度器的启动门一致 —— 非主实例不在网上下手。
+// 重试一次运行记录上报;账号通道每次(重)连上立刻做一次;通道上的收件箱提醒点名本机时
+// 立刻拉一次(帧的指纹筛选在 sync_svc,这里只接拉取)。三个动作都只在调度器运行时
+// 工作(见 automation_svc.Notify*),与调度器的启动门一致 —— 非主实例 / 退出中不在网上下手。
 func initAutomationAccount(syncSvc sync_svc.SyncSvc) {
 	if observer, ok := syncSvc.(sync_svc.CadenceObserver); ok {
 		observer.OnCadence(automation_svc.NotifyCadence)
 	}
 	if observer, ok := syncSvc.(sync_svc.AccountChannelObserver); ok {
 		observer.OnAccountChannelConnected(automation_svc.NotifyAccountConnected)
+	}
+	if observer, ok := syncSvc.(sync_svc.AutomationInboxObserver); ok {
+		observer.OnAutomationInbox(automation_svc.NotifyInbox)
 	}
 }

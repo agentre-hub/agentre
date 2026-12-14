@@ -86,6 +86,19 @@ type DevicePresenceObserver interface {
 	OnDevicePresence(fn func())
 }
 
+// AutomationInboxObserver 是「账号告诉这些执行设备有自动化收件箱事件待拉取」的旁听口
+// （server 的 automation_inbox 信号；帧里点名本机时才会叫醒）。本包的引擎实现满足它，
+// 由 bootstrap 接到 automation_svc 的收件箱拉取上：sync_svc 不认识自动化服务，也不触发
+// 同步下行。
+//
+// 刻意不并进 SyncSvc:那是一张宽接口,别处有逐方法的测试替身。
+type AutomationInboxObserver interface {
+	// OnAutomationInbox 登记一个旁听者:收件箱提醒点名本机时在后台调它一次。它不能
+	// 拖住这条常连——拉收件箱可能要跑数据源脚本、开新会话;失败与漏帧由同步节奏上的
+	// 兜底拉取兜住(规格「触发收件箱」:漏了提醒最迟约 30 秒内取到)。
+	OnAutomationInbox(fn func(ctx context.Context))
+}
+
 // SyncVersionGate 是同步出入口的**可选**版本状态口（server_svc 实现它）。引擎只在
 // 已暂停时用它做恢复：先问 healthz，一致就清掉暂停并照常跑这一轮。出入口没有它
 // （单机构建、测试替身）就没有版本暂停。
