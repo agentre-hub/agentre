@@ -1,0 +1,12 @@
+{
+  "pluginsPage": {
+    "commandPalette": {
+      "market": "插件市场"
+    },
+    "pickDirectoryTitle": "选择插件目录",
+    "notFoundBanner": "未找到该插件，它可能已被卸载或不再属于当前账号。",
+    "dismissNotice": "知道了",
+    "secretsPartialFailed": "以下设备的密钥未能保存：{{devices}}。请检查设备在线状态后在插件设置里重试。",
+    "secretsFailed": "以下设备的密钥未能保存：{{devices}}。"
+  }
+}

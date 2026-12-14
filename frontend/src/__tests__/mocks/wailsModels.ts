@@ -96,6 +96,11 @@ export const app = {
 };
 
 export const plugin_svc = {
+  AddPluginInput: ModelClass,
+  AddSourceInput: ModelClass,
   CallPluginPageInput: ModelClass,
+  InspectPluginSourceInput: ModelClass,
+  InstallMarketInput: ModelClass,
   PluginPatchInput: ModelClass,
+  SetPluginSecretsInput: ModelClass,
 };

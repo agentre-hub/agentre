@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../i18n";
 import {
+  PLUGIN_ERROR_CODES,
   PluginErrorText,
+  formatPluginErrorText,
   resolvePluginError,
   type PluginErrorCode,
 } from "./error-text";
@@ -66,26 +68,7 @@ describe("PluginErrorText", () => {
   });
 
   it("Given subject='app', When every known error code is rendered in en and zh-CN, Then neither language mentions 插件 or plugin", () => {
-    const allCodes: PluginErrorCode[] = [
-      "needs_config",
-      "needs_login",
-      "oauth_denied",
-      "oauth_timeout",
-      "missing_runtime",
-      "device_offline",
-      "no_online_device",
-      "device_needs_upgrade",
-      "connect_failed",
-      "crash_loop",
-      "manifest_invalid",
-      "path_traversal",
-      "checksum_mismatch",
-      "duplicate_key",
-      "bind_expired",
-      "bind_too_many_attempts",
-      "catalog_fetch_failed",
-      "unknown",
-    ];
+    const allCodes: readonly PluginErrorCode[] = PLUGIN_ERROR_CODES;
 
     for (const lng of ["en", "zh-CN"] as const) {
       const instance = createInstance();
@@ -100,25 +83,147 @@ describe("PluginErrorText", () => {
         interpolation: { escapeValue: false },
       });
 
+      const t = instance.getFixedT(lng, AGENTRE_UI_NAMESPACE);
+
       for (const code of allCodes) {
+        if (code !== "unknown") {
+          expect(resolvePluginError({ code }).code).toBe(code);
+        }
+
+        const helperText = formatPluginErrorText(code, t, { subject: "app" });
+        expect(
+          helperText.trim().length,
+          `${lng}:${code} helper should return text`,
+        ).toBeGreaterThan(0);
+        expect(
+          helperText,
+          `${lng}:${code} helper must not contain 插件`,
+        ).not.toMatch(/插件/);
+        expect(
+          helperText,
+          `${lng}:${code} helper must not contain plugin`,
+        ).not.toMatch(/plugin/i);
+
         const { container, unmount } = render(
           <I18nextProvider i18n={instance}>
             <PluginErrorText code={code} subject="app" />
           </I18nextProvider>,
         );
         const text = container.textContent ?? "";
-        expect(
-          text.trim().length,
-          `${lng}:${code} should render text`,
-        ).toBeGreaterThan(0);
-        expect(text, `${lng}:${code} must not contain 插件`).not.toMatch(
-          /插件/,
-        );
-        expect(text, `${lng}:${code} must not contain plugin`).not.toMatch(
-          /plugin/i,
-        );
+        expect(text).toBe(helperText);
         unmount();
       }
     }
+  });
+
+  it("Given specific plugin, app, and sharing codes, When formatted via formatPluginErrorText, Then each states its true fact and next step in en and zh-CN", () => {
+    const createFixedT = (lng: "en" | "zh-CN") => {
+      const instance = createInstance();
+      void instance.use(initReactI18next).init({
+        lng,
+        fallbackLng: lng,
+        resources: {
+          [lng]: {
+            [AGENTRE_UI_NAMESPACE]: agentreUiResources[lng],
+          },
+        },
+        interpolation: { escapeValue: false },
+      });
+      return instance.getFixedT(lng, AGENTRE_UI_NAMESPACE);
+    };
+
+    const tEn = createFixedT("en");
+    const tZh = createFixedT("zh-CN");
+
+    expect(formatPluginErrorText("update_confirm_required", tEn)).toMatch(
+      /confirm/i,
+    );
+    expect(formatPluginErrorText("official_source_protected", tEn)).toMatch(
+      /official source/i,
+    );
+    expect(formatPluginErrorText("device_placement_required", tEn)).toMatch(
+      /device/i,
+    );
+    expect(formatPluginErrorText("plugin_starting", tEn)).toMatch(/starting/i);
+    expect(formatPluginErrorText("plugin_stopped", tEn)).toMatch(
+      /not running/i,
+    );
+    expect(formatPluginErrorText("plugin_disabled", tEn)).toMatch(/disabled/i);
+    expect(formatPluginErrorText("plugin_not_found", tEn)).toMatch(
+      /not installed/i,
+    );
+    expect(formatPluginErrorText("wrong_device", tEn)).toMatch(
+      /another device/i,
+    );
+    expect(formatPluginErrorText("tool_not_found", tEn)).toMatch(/tool/i);
+    expect(formatPluginErrorText("tool_off", tEn)).toMatch(/turned off/i);
+    expect(formatPluginErrorText("agent_not_granted", tEn)).toMatch(
+      /not authorized/i,
+    );
+    expect(formatPluginErrorText("page_call_mismatch", tEn)).toMatch(
+      /no longer matches/i,
+    );
+    expect(formatPluginErrorText("download_failed", tEn)).toMatch(/download/i);
+    expect(formatPluginErrorText("catalog_invalid_source", tEn)).toMatch(
+      /source/i,
+    );
+    expect(formatPluginErrorText("invalid_params", tEn)).toMatch(/invalid/i);
+    expect(formatPluginErrorText("secret_too_large", tEn)).toMatch(/64 KiB/i);
+    expect(formatPluginErrorText("payload_too_large", tEn)).toMatch(
+      /size limit/i,
+    );
+    expect(formatPluginErrorText("bind_invalid", tEn)).toMatch(/invalid/i);
+
+    expect(formatPluginErrorText("app_not_found", tEn)).toMatch(/not found/i);
+    expect(formatPluginErrorText("app_not_running", tEn)).toMatch(
+      /not running/i,
+    );
+    expect(formatPluginErrorText("app_already_exists", tEn)).toMatch(
+      /already exists/i,
+    );
+    expect(formatPluginErrorText("app_start_timeout", tEn)).toMatch(/30/i);
+    expect(formatPluginErrorText("app_start_failed", tEn)).toMatch(
+      /failed to start/i,
+    );
+    expect(formatPluginErrorText("app_unsupported_kind", tEn)).toMatch(/kind/i);
+    expect(formatPluginErrorText("app_install_unsupported", tEn)).toMatch(
+      /desktop/i,
+    );
+    expect(formatPluginErrorText("web_app_too_large", tEn)).toMatch(/1 MiB/i);
+
+    expect(formatPluginErrorText("share_not_logged_in", tEn)).toMatch(
+      /sign in/i,
+    );
+    expect(formatPluginErrorText("share_domain_not_configured", tEn)).toMatch(
+      /domain/i,
+    );
+    expect(formatPluginErrorText("share_not_found", tEn)).toMatch(/not found/i);
+    expect(formatPluginErrorText("share_agent_ack_required", tEn)).toMatch(
+      /risk/i,
+    );
+    expect(formatPluginErrorText("share_password_too_short", tEn)).toMatch(/6/);
+    expect(formatPluginErrorText("share_password_too_long", tEn)).toMatch(
+      /too long/i,
+    );
+    expect(formatPluginErrorText("share_content_too_large", tEn)).toMatch(
+      /size limit/i,
+    );
+    expect(formatPluginErrorText("share_content_required", tEn)).toMatch(
+      /empty/i,
+    );
+    expect(formatPluginErrorText("share_invalid_expiry", tEn)).toMatch(
+      /expiry/i,
+    );
+    expect(formatPluginErrorText("share_failed", tEn)).toMatch(/sharing/i);
+
+    // zh-CN spot checks + unknown fallback
+    expect(formatPluginErrorText("app_start_timeout", tZh)).toContain("30");
+    expect(formatPluginErrorText("share_password_too_short", tZh)).toContain(
+      "6",
+    );
+    expect(formatPluginErrorText("web_app_too_large", tZh)).toContain("1 MiB");
+    expect(formatPluginErrorText("not_a_real_code", tEn)).toBe(
+      formatPluginErrorText("unknown", tEn),
+    );
   });
 });

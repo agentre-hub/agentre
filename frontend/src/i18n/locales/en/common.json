@@ -67,6 +67,7 @@
     "hooks": "Hooks",
     "issues": "Board",
     "org": "Organization",
+    "plugins": "Plugins",
     "projects": "Projects",
     "settings": "Settings",
     "settingsUpdateAvailable": "Settings (update available)"

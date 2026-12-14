@@ -4,13 +4,16 @@ import {
   Brain,
   LayoutDashboard,
   MessageCircle,
+  Puzzle,
   Settings,
+  Store,
   Users,
   Webhook,
   type LucideIcon,
 } from "lucide-react";
 
 import i18n from "@/i18n";
+import { pluginMarketPath, pluginsPath } from "@/lib/app-routing";
 import { openSettings } from "@/stores/settings-dialog-store";
 import { cn } from "@agentre-hub/agentre-ui";
 
@@ -46,6 +49,18 @@ const NAV_ITEMS: NavigationItem[] = [
     path: "/memory",
     labelKey: "memoryPage.nav",
     icon: Brain,
+  },
+  {
+    key: "nav-plugins",
+    path: pluginsPath,
+    labelKey: "nav.plugins",
+    icon: Puzzle,
+  },
+  {
+    key: "nav-plugin-market",
+    path: pluginMarketPath(),
+    labelKey: "pluginsPage.commandPalette.market",
+    icon: Store,
   },
   {
     key: "nav-settings",

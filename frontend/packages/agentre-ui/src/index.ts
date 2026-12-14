@@ -1001,14 +1001,18 @@ export type { PluginLogDialogProps } from "./plugins/plugin-log-dialog";
 export { UninstallPluginDialog } from "./plugins/uninstall-plugin-dialog";
 export type { UninstallPluginDialogProps } from "./plugins/uninstall-plugin-dialog";
 export {
+  PLUGIN_ERROR_CODES,
   PluginErrorText,
   extractErrorInfo,
+  formatPluginErrorText,
   resolvePluginError,
 } from "./plugins/error-text";
 export type {
+  FormatPluginErrorOptions,
   PluginErrorCode,
   PluginErrorSubject,
   PluginErrorTextProps,
+  PluginErrorTranslate,
   ResolvePluginErrorInput,
   ResolvedPluginError,
 } from "./plugins/error-text";

@@ -22,6 +22,7 @@ import "@/components/agentre/hooks-page";
 import "@/components/agentre/issues-page";
 import "@/components/agentre/memory-page";
 import "@/components/agentre/org-chart-page";
+import "@/components/agentre/plugins-page";
 import "@/components/agentre/settings/page";
 
 // App 渲染 <TurnCompleteNotifier/>，它在 mount 时通过 wailsjs runtime 订阅
@@ -837,12 +838,13 @@ describe("App", () => {
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));
 
-    expect(labels.slice(0, 5)).toEqual([
+    expect(labels.slice(0, 6)).toEqual([
       "Chat",
       "Board",
       "Organization",
       "Hooks",
       "Memory",
+      "Plugins",
     ]);
   });
 

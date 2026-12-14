@@ -89,7 +89,7 @@ import { usePreventGlobalSelectAll } from "./hooks/use-prevent-global-select-all
 import {
   navItems,
   settingsNavItem,
-  pageBreadcrumbKeys,
+  getPageBreadcrumbKey,
   writeStoredLastPath,
   getInitialPath,
   isNavItemActive,
@@ -143,6 +143,11 @@ const IssuesPage = lazyView(() =>
 const OrgChartPage = lazyView(() =>
   import("@/components/agentre/org-chart-page").then((m) => ({
     default: m.OrgChartPage,
+  })),
+);
+const PluginsPage = lazyView(() =>
+  import("@/components/agentre/plugins-page").then((m) => ({
+    default: m.PluginsPage,
   })),
 );
 const SettingsDialog = lazyView(
@@ -273,7 +278,7 @@ function AppLayout() {
     reconcileMissingSessions(existing);
   }, [agents, reconcileMissingSessions]);
 
-  const breadcrumbKey = pageBreadcrumbKeys[location.pathname];
+  const breadcrumbKey = getPageBreadcrumbKey(location.pathname);
   const breadcrumb = breadcrumbKey ? t(breadcrumbKey) : "";
   const hasChat = location.pathname === "/chat";
 
@@ -433,6 +438,7 @@ function App() {
             <Route path="/issues" element={<IssuesPage />} />
             <Route path="/hooks" element={<HooksPage />} />
             <Route path="/memory" element={<MemoryPage />} />
+            <Route path="/plugins/:pluginSyncId?" element={<PluginsPage />} />
             <Route path="/org" element={<OrgChartPage />} />
             <Route path="*" element={<Navigate to="/chat" replace />} />
           </Route>

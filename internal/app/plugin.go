@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
-
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
@@ -187,7 +184,8 @@ func (a *App) SetPluginSecrets(syncID string, req plugin_svc.SetPluginSecretsInp
 	return pluginError(svc.SetSecrets(a.pluginContext(), syncID, req))
 }
 
-// StartPluginOAuth 在桌面端开回环回调监听并在目标设备上启动 OAuth 授权，打开系统浏览器完成登录。
+// StartPluginOAuth 在桌面端开回环回调监听并在目标设备上启动 OAuth 授权，
+// 返回授权地址交由前端统一经外部浏览器打开，避免前后端重复弹出两个标签页。
 func (a *App) StartPluginOAuth(syncID, deviceFingerprint string) (*plugin_svc.PluginOAuthStartResult, error) {
 	svc, err := requirePluginSvc()
 	if err != nil {
@@ -196,9 +194,6 @@ func (a *App) StartPluginOAuth(syncID, deviceFingerprint string) (*plugin_svc.Pl
 	res, err := svc.StartOAuth(a.pluginContext(), syncID, deviceFingerprint)
 	if err != nil {
 		return nil, pluginError(err)
-	}
-	if res != nil && strings.TrimSpace(res.AuthorizeURL) != "" && a.ctx != nil && a.runtimeMode == RuntimeModeInteractive {
-		wailsruntime.BrowserOpenURL(a.ctx, res.AuthorizeURL)
 	}
 	return res, nil
 }

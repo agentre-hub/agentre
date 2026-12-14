@@ -5,6 +5,7 @@ import {
   MarketInstallConfirmDialog,
   MarketSourcesDialog,
   MarketView,
+  PLUGIN_ERROR_CODES,
   PluginAvatar,
   PluginBindDialog,
   PluginErrorText,
@@ -13,6 +14,7 @@ import {
   PluginsView,
   UninstallPluginDialog,
   UpdatePluginDiffDialog,
+  formatPluginErrorText,
   hasPluginLinkTab,
   isRemoteOnlyPlugin,
   requiresDevicePlacement,
@@ -32,6 +34,8 @@ describe("plugins & market public API", () => {
     expect(typeof MarketSourcesDialog).toBe("function");
     expect(typeof MarketInstallConfirmDialog).toBe("function");
     expect(typeof PluginErrorText).toBe("function");
+    expect(typeof formatPluginErrorText).toBe("function");
+    expect(Array.isArray(PLUGIN_ERROR_CODES)).toBe(true);
     expect(typeof PluginAvatar).toBe("function");
     expect(typeof resolvePluginError).toBe("function");
     expect(typeof requiresDevicePlacement).toBe("function");

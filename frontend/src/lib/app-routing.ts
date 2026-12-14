@@ -8,6 +8,7 @@ import brainIcon from "@iconify-icons/tabler/brain";
 import buildingCommunityIcon from "@iconify-icons/tabler/building-community";
 import layoutKanbanIcon from "@iconify-icons/tabler/layout-kanban";
 import messageCircleIcon from "@iconify-icons/tabler/message-circle";
+import puzzleIcon from "@iconify-icons/tabler/puzzle";
 import settingsIcon from "@iconify-icons/tabler/settings";
 import webhookIcon from "@iconify-icons/tabler/webhook";
 
@@ -26,6 +27,36 @@ export function pluginSettingsPath(pluginSyncId: string): string {
   return pluginSyncId
     ? `${pluginsPath}/${encodeURIComponent(pluginSyncId)}`
     : pluginsPath;
+}
+
+const PLUGIN_MARKET_VIEW_PARAM = "view";
+const PLUGIN_MARKET_VIEW_VALUE = "market";
+const PLUGIN_MARKET_ITEM_PARAM = "item";
+
+/** 插件市场（及可选市场详情项）的路由路径。 */
+export function pluginMarketPath(itemId?: string): string {
+  const params = new URLSearchParams({
+    [PLUGIN_MARKET_VIEW_PARAM]: PLUGIN_MARKET_VIEW_VALUE,
+  });
+  const trimmed = itemId?.trim();
+  if (trimmed) {
+    params.set(PLUGIN_MARKET_ITEM_PARAM, trimmed);
+  }
+  return `${pluginsPath}?${params.toString()}`;
+}
+
+/** 读回插件市场路由里的选中状态（入参是 location.search）。 */
+export function parsePluginMarketSelection(search: string): {
+  isMarket: boolean;
+  itemId: string | null;
+} {
+  const params = new URLSearchParams(search);
+  const isMarket =
+    params.get(PLUGIN_MARKET_VIEW_PARAM) === PLUGIN_MARKET_VIEW_VALUE;
+  const itemId = isMarket
+    ? params.get(PLUGIN_MARKET_ITEM_PARAM)?.trim() || null
+    : null;
+  return { isMarket, itemId };
 }
 
 export type NavItem = {
@@ -60,6 +91,11 @@ export const navItems: NavItem[] = [
     labelKey: "memoryPage.nav",
     icon: brainIcon,
   },
+  {
+    path: pluginsPath,
+    labelKey: "nav.plugins",
+    icon: puzzleIcon,
+  },
 ];
 
 // 设置不是页面：齿轮打开浮在当前页面上的设置对话框（stores/settings-dialog-store），
@@ -75,7 +111,21 @@ export const pageBreadcrumbKeys: Record<string, string> = {
   "/issues": "nav.issues",
   "/org": "nav.org",
   [memoryPath]: "memoryPage.nav",
+  [pluginsPath]: "nav.plugins",
 };
+
+/** 解析页面路径对应的顶栏面包屑文案键（支持 `/plugins/<syncId>` 等子路由）。 */
+export function getPageBreadcrumbKey(pathname: string): string | undefined {
+  if (pathname in pageBreadcrumbKeys) {
+    return pageBreadcrumbKeys[pathname];
+  }
+  for (const [path, key] of Object.entries(pageBreadcrumbKeys)) {
+    if (pathname.startsWith(`${path}/`)) {
+      return key;
+    }
+  }
+  return undefined;
+}
 
 export const lastPathStorageKey = "agentre.lastPath";
 

@@ -33,6 +33,10 @@ vi.mock("@/components/agentre/org-chart-page", () => {
   evaluated.add("org");
   return { OrgChartPage: () => <div>org-page-stub</div> };
 });
+vi.mock("@/components/agentre/plugins-page", () => {
+  evaluated.add("plugins");
+  return { PluginsPage: () => <div>plugins-page-stub</div> };
+});
 
 vi.mock("../../wailsjs/runtime/runtime", async () => {
   const actual = await vi.importActual<
@@ -85,5 +89,11 @@ describe("App lazy loading", () => {
     window.localStorage.setItem("agentre.lastPath", "/memory");
     render(<App />);
     expect(await screen.findByText("memory-page-stub")).toBeInTheDocument();
+  });
+
+  it("loads the plugins page when /plugins is visited", async () => {
+    window.localStorage.setItem("agentre.lastPath", "/plugins");
+    render(<App />);
+    expect(await screen.findByText("plugins-page-stub")).toBeInTheDocument();
   });
 });
