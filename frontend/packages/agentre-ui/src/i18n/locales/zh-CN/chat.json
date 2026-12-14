@@ -247,6 +247,10 @@
       "memory": "记忆",
       "automation": "自动化"
     },
+    "op": {
+      "run": "运行",
+      "dry_run": "试运行"
+    },
     "secretUpdated": "已更新（值不显示）",
     "cascade": "--cascade：连同 {{departments}} 个子部门、{{agents}} 个 Agent 一起删除",
     "field": {

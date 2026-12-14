@@ -137,6 +137,16 @@ func newFakeServer(t *testing.T) *fakeServer {
 		r.Body = io.NopCloser(strings.NewReader(string(raw)))
 		f.exec.serve(w, r)
 	})
+	mux.HandleFunc(accountAutomationRunPath, func(w http.ResponseWriter, r *http.Request) {
+		if !f.authed(w, r, true) {
+			return
+		}
+		f.mu.Lock()
+		f.hits++
+		f.mu.Unlock()
+		r.Header.Set("Authorization", "Bearer inner")
+		f.exec.serveAutomationRun(w, r)
+	})
 	f.mux = mux
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)

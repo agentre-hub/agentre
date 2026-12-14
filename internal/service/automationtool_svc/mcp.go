@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -93,9 +96,12 @@ func (s *automationtoolSvc) handleGet(ctx context.Context, _ agenttool.Ref, rawA
 	if err != nil {
 		return "", toolFailure(err)
 	}
-	runs, err := s.automations.ListRuns(ctx, args.ID, recentRunLimit)
-	if err != nil {
-		return "", toolFailure(err)
+	// 运行记录可能是由别的设备执行、从 server 读的：读不到时定义照常交回，记录折成空列表
+	// 并带上可读原因，而不是让整条 get 失败。
+	runs, runsErr := s.automations.ListRuns(ctx, args.ID, recentRunLimit)
+	if runsErr != nil {
+		logger.Ctx(ctx).Warn("automationtool_svc.handleGet: read recent runs failed",
+			zap.Int64("automationId", args.ID), zap.Error(runsErr))
 	}
 	rows := make([]automationRunRow, 0, len(runs))
 	for _, run := range runs {
@@ -109,7 +115,11 @@ func (s *automationtoolSvc) handleGet(ctx context.Context, _ agenttool.Ref, rawA
 			Reason: run.Reason, Session: run.Session,
 		})
 	}
-	b, err := json.Marshal(map[string]any{"automation": item, "runs": rows})
+	out := map[string]any{"automation": item, "runs": rows}
+	if runsErr != nil {
+		out["runsError"] = runsErr.Error()
+	}
+	b, err := json.Marshal(out)
 	if err != nil {
 		return "", err
 	}

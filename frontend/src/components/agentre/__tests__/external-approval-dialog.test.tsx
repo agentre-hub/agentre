@@ -28,7 +28,7 @@ type Item = {
   requestId: string;
   command: string;
   changes: Array<{
-    op: "create" | "update" | "delete";
+    op: "create" | "update" | "delete" | "run" | "dry_run";
     kind: string;
     id?: number;
     name: string;
@@ -68,6 +68,24 @@ function deleteItem(): Item {
     requestId: "r2",
     command: "agrctl delete department temp --cascade",
     changes: [{ op: "delete", kind: "department", id: 2, name: "temp" }],
+  };
+}
+
+// runItem 是 `agrctl run automation` 的外部调用：op 是运行 / 试运行，卡上带着执行者算出的
+// 事实，而不是写入的 create/update/delete。
+function runItem(): Item {
+  return {
+    requestId: "r3",
+    command: "agrctl run automation daily",
+    changes: [
+      {
+        op: "run",
+        kind: "automation",
+        id: 5,
+        name: "daily",
+        fields: [{ field: "agentId", after: "reviewer" }],
+      },
+    ],
   };
 }
 
@@ -142,6 +160,20 @@ describe("ExternalApprovalDialog", () => {
       name: /approve delete/i,
     });
     expect(approveButton.className).toMatch(/destructive/);
+  });
+
+  it("shows a run request with its facts and no danger form (it changes no configuration)", async () => {
+    render(<ExternalApprovalDialog />);
+    await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
+    emitQueue([runItem()]);
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("agrctl run automation daily")).toBeInTheDocument();
+    expect(screen.getByText("Run")).toBeInTheDocument();
+    expect(screen.getByText("daily")).toBeInTheDocument();
+    expect(screen.getByText("Agent:")).toBeInTheDocument();
+    const approveButton = screen.getByRole("button", { name: /^approve$/i });
+    expect(approveButton.className).not.toMatch(/destructive/);
   });
 
   it("says closing rejects, without promising an auto-reject deadline", async () => {

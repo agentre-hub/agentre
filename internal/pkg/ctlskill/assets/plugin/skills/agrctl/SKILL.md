@@ -144,6 +144,7 @@ when the script reports new items, so polling costs nothing while nothing change
 {{AGRCTL_PATH}} create automation --name "<name>" --agent <a> (--prompt "<text>" | --prompt-file <file>) [flags]
 {{AGRCTL_PATH}} update automation <name|id> [flags]
 {{AGRCTL_PATH}} delete automation <name|id>
+{{AGRCTL_PATH}} run automation <name|id> [--dry-run]
 ```
 
 - `list automations` prints `ID`, `NAME`, `ENABLED`, `TRIGGER`, `AGENT`, `DEVICE` and
@@ -171,6 +172,15 @@ when the script reports new items, so polling costs nothing while nothing change
 - `--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`;
   `--script-file` defaults it to `bash`. Without `--timezone` a new schedule uses this
   computer's IANA time zone (`Asia/Shanghai` when the machine has none).
+- `run automation <name|id>` runs it now: on the execution device it prints the run's status
+  (`run <id> started`, `queued: …`, `merged into the queued run <id>`, `no new items — the
+  agent was not called`); from another device it goes to the server inbox and prints
+  `sent to <device>` (with an offline/24h note when that device is offline). Exit `0` for a run
+  that started, queued, merged, was sent, or had no new items; `1` for a script, dispatch or
+  skipped failure. `--dry-run` runs only the data-source script, only on the execution device:
+  it prints the exit code, the new items and the rendered prompt, and starts no agent —
+  anywhere else it is a usage error (exit `2`). Running is approved like a write, and `-o json`
+  prints the run's fields.
 
 ### Secrets
 

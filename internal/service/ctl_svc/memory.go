@@ -125,8 +125,14 @@ func (h *ctlHandler) approveMemoryInDesktop(w http.ResponseWriter, r *http.Reque
 		h.writeResourceErr(w, r, err)
 		return
 	}
-	h.approveInDesktop(w, r, approvalInput(blocks.RedactCtlCommand(req), change, nil), req.GetCallerInfo(),
-		func(ctx context.Context) { h.respondMemoryWrite(ctx, w, r, scope, req) })
+	h.approveInDesktop(w, r, approvalRequest{
+		toolName: "ctl_" + opName(req.GetOp()) + "_" + kindNames[req.GetKind()],
+		input:    approvalInput(blocks.RedactCtlCommand(req), change, nil),
+		execute: func(ctx context.Context, w http.ResponseWriter) (string, error) {
+			h.respondMemoryWrite(ctx, w, r, scope, req)
+			return "", nil
+		},
+	}, callerInfoOf(req.GetCallerInfo()))
 }
 
 // memoryChange 是审批卡上的那条变更：名字是条目的摘要，字段是本次写入的摘要 / 详情

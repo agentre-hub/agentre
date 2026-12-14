@@ -80,6 +80,8 @@ var sessionRoutes = map[string]bool{
 	"agents":    true,
 	"projects":  true,
 	"resources": true,
+	// 运行会跑脚本、花一次 Agent 调用：与写走同一套审批分流，所以会话 token 可以调它。
+	automationRunRoute: true,
 	// 供应商测试 / 模型发现只读上游，不改资源。
 	"provider-test":     true,
 	"provider-discover": true,

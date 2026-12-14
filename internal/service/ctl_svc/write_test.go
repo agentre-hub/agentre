@@ -109,11 +109,14 @@ func (f *fakeSessionApprovals) BeginToolApproval(_ context.Context, sessionID in
 func (f *fakeSessionApprovals) FinishToolApproval(_ context.Context, _ int64, requestID, status, result string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.begun) == 0 || f.begun[0].RequestID != requestID {
-		return errors.New("unknown request")
+	for _, blk := range f.begun {
+		if blk.RequestID != requestID {
+			continue
+		}
+		f.finished = append(f.finished, status+"|"+result)
+		return nil
 	}
-	f.finished = append(f.finished, status+"|"+result)
-	return nil
+	return errors.New("unknown request")
 }
 
 func (f *fakeSessionApprovals) snapshot() ([]int64, []*blocks.ToolApprovalBlock, []string) {

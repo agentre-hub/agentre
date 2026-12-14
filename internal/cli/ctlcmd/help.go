@@ -18,6 +18,7 @@ Usage:
   agrctl update <resource> <ref> [flags]        change only the flags given
   agrctl delete <resource> <ref> [flags]        delete a resource
   agrctl help [<resource> [<engine type>]]      flags, --config fields, secrets and examples
+  agrctl run automation <ref> [--dry-run]        run it now on its execution device (--dry-run: script only)
   agrctl send --agent <name> [flags] <text...>  dispatch a task to an agent (prints the session id)
   agrctl send --session <id> [flags] <text...>  continue a session (--steer interjects into a running turn)
   agrctl wait <session> [--timeout <d>]         wait until the session is idle or waits for input
@@ -215,6 +216,8 @@ func withoutOutputFlags(defs []*flagDef) []*flagDef {
 // verbUsage 是会话命令的帮助;不是会话命令时为空串。
 func verbUsage(verb string) string {
 	switch verb {
+	case "run":
+		return automationRunUsage
 	case "send":
 		return sendUsage()
 	case "wait":
@@ -354,6 +357,9 @@ func writeKindHelp(w io.Writer, spec *kindSpec) {
 		del += "    (archives it)"
 	}
 	_, _ = fmt.Fprintf(&b, "  agrctl delete %s %s%s\n", spec.name, ref, del)
+	if spec == kindAutomation {
+		_, _ = fmt.Fprintf(&b, "  agrctl run %s %s [--dry-run]    (runs it now, or only its data-source script)\n", spec.name, ref)
+	}
 
 	b.WriteString("\nFlags (create / update):\n")
 	writeFlagTable(&b, mergeFlags(spec.createFlags, spec.updateFlags), func(d *flagDef) string {

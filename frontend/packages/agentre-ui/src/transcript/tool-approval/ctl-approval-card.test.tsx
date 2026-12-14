@@ -438,3 +438,126 @@ describe("CtlApprovalCard (automation changes)", () => {
     expect(screen.getByText("环境变量:")).toBeDefined();
   });
 });
+
+// 运行卡:`agrctl run automation` 的审批卡不改变任何定义,op 也不是写入的 create / update /
+// delete。它要自己的一枚本地化徽标,而不是借修改 / 删除的图标让人以为在改配置;试运行还要把
+// 将原样执行的脚本正文摊开。
+//
+// 这里每个用例都自带 i18next 实例:文件里的中文用例会换掉 react-i18next 的默认实例,靠默认
+// 实例的话结果就跟着执行顺序变了。
+function renderRunCard(
+  lng: "en" | "zh-CN",
+  toolInput: Record<string, unknown>,
+) {
+  const i18n = createInstance();
+  void i18n.use(initReactI18next).init({
+    defaultNS: "common",
+    fallbackLng: lng,
+    interpolation: { escapeValue: false },
+    lng,
+    resources: {
+      [lng]: { [AGENTRE_UI_NAMESPACE]: agentreUiResources[lng] },
+    },
+    react: { useSuspense: false },
+  });
+  const approval: TranscriptBlockToolApproval = {
+    toolKey: "ctl",
+    requestId: "ctl-runs",
+    toolName: "ctl_run_automation",
+    status: "pending",
+    toolInput,
+  };
+
+  return render(
+    <I18nextProvider i18n={i18n}>
+      <TranscriptPortsProvider ports={makePorts()}>
+        <ToolApprovalCard approval={approval} sessionId={7} />
+      </TranscriptPortsProvider>
+    </I18nextProvider>,
+  );
+}
+
+describe("CtlApprovalCard (automation runs)", () => {
+  it("Given a run card, When rendered, Then the op reads as a localized Run badge rather than a write mark", () => {
+    renderRunCard("en", {
+      command: "agrctl run automation daily",
+      changes: [
+        {
+          op: "run",
+          kind: "automation",
+          id: 5,
+          name: "daily",
+          fields: [
+            { field: "agentId", after: "reviewer" },
+            { field: "executionDevice", after: "build-box (this device)" },
+          ],
+        },
+      ],
+    });
+
+    expect(screen.getByText("Run")).toBeDefined();
+    expect(screen.queryByRole("img", { name: "Created" })).toBeNull();
+    expect(screen.queryByRole("img", { name: "Updated" })).toBeNull();
+    expect(screen.queryByRole("img", { name: "Deleted" })).toBeNull();
+    expect(screen.getByText("Automation")).toBeDefined();
+    expect(screen.getByText("daily")).toBeDefined();
+    expect(screen.getByText("Agent:")).toBeDefined();
+    expect(screen.getByText("Execution device:")).toBeDefined();
+  });
+
+  it("Given a dry-run card, When rendered, Then it says Dry run and shows the script it will execute", () => {
+    renderRunCard("en", {
+      command: "agrctl run automation daily --dry-run",
+      changes: [
+        {
+          op: "dry_run",
+          kind: "automation",
+          id: 5,
+          name: "daily",
+          fields: [{ field: "script", after: "#!/bin/sh\necho a\n" }],
+        },
+      ],
+    });
+
+    expect(screen.getByText("Dry run")).toBeDefined();
+    const code = screen.getByTestId("ctl-field-script");
+    expect(code.textContent).toBe("#!/bin/sh\necho a\n");
+    expect(code.className).toContain("whitespace-pre-wrap");
+  });
+
+  // 空清单(老客户端 / 失败路径)不是损坏的载荷:卡片照常渲染命令行与操作按钮,
+  // 不该掉回纯 JSON 卡。
+  it("Given an empty change list, When rendered, Then the card still renders instead of falling back to raw JSON", () => {
+    renderRunCard("en", { command: "agrctl run automation #5", changes: [] });
+
+    expect(screen.getByText("Config change")).toBeDefined();
+    expect(screen.getByText("agrctl run automation #5")).toBeDefined();
+    expect(screen.getByRole("button", { name: /approve/i })).toBeDefined();
+    expect(screen.queryByText(/"changes"/)).toBeNull();
+  });
+
+  it("Given the Chinese bundle, When rendered, Then the run badges are Chinese", () => {
+    renderRunCard("zh-CN", {
+      command: "agrctl run automation daily --dry-run",
+      changes: [
+        {
+          op: "run",
+          kind: "automation",
+          id: 5,
+          name: "daily",
+          fields: [{ field: "agentId", after: "reviewer" }],
+        },
+        {
+          op: "dry_run",
+          kind: "automation",
+          id: 5,
+          name: "daily",
+          fields: [{ field: "script", after: "echo hi" }],
+        },
+      ],
+    });
+
+    expect(screen.getByText("运行")).toBeDefined();
+    expect(screen.getByText("试运行")).toBeDefined();
+  });
+});

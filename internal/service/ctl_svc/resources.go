@@ -91,6 +91,8 @@ type Resources struct {
 	Engines   EngineResources
 	// Automations 读自动化；缺席时自动化请求 503。
 	Automations AutomationResources
+	// Runs 立即运行 / 试运行自动化；缺席时 automation-run 请求 503。
+	Runs AutomationRuns
 	// Devices 是设备清单；缺席时自动化的设备字段只认指纹，卡上也写指纹。
 	Devices DeviceCatalog
 	// Writers 按资源类型写入；某类缺席时该类的写请求 503。

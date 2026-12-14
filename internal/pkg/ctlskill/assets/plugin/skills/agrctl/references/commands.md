@@ -245,6 +245,13 @@ automation 每早审查 created (id 5)
 
 {{AGRCTL_PATH}} update automation 每早审查 --script-file ./scan.sh --interpreter python --env BRANCH=main
 automation 每早审查 updated
+
+{{AGRCTL_PATH}} run automation 每早审查
+run 12 started
+{{AGRCTL_PATH}} run automation 每早审查
+queued: session 9f1c… is still running
+{{AGRCTL_PATH}} run automation 盯 PR
+sent to build-box (offline, will run when it comes online within 24h)
 ```
 
 - The list columns are `ID`, `NAME`, `ENABLED`, `TRIGGER`, `AGENT`, `DEVICE`, `LAST RUN`.
@@ -281,6 +288,26 @@ automation 每早审查 updated
   web console), never here: writing `webhookEnabled` fails with a message saying so.
 - `delete automation <name>` removes it for good: it stops firing, its webhook address stops
   working, and the sessions it started stay as ordinary sessions.
+- `run automation <name|id>` runs it now. On its execution device the run starts straight away
+  and prints what this run did — `run <id> started`, `queued: …` (the previous session is still
+  running; triggers arriving meanwhile merge into it), `merged into the queued run <id>`, or
+  `no new items — the agent was not called`. From another device the trigger goes to the server
+  inbox and it prints `sent to <device>` (`sent to <device> (offline, will run when it comes
+  online within 24h)` when that device is offline). Exit `0` for started, queued, merged, sent
+  and no new items; exit `1` when the script failed, dispatch failed, the run was skipped, or
+  the executor refused. `-o json` prints `{automationId, outcome, runId, status, reason,
+  deviceName, deviceOnline}`.
+- `run automation <name|id> --dry-run` runs only the data-source script on the execution device:
+  it prints the exit code, the new items and the rendered prompt, writes no state,
+  de-duplication or run record and starts no agent. It is a usage error (exit `2`) anywhere
+  else — the account executor only queues runs, so run it on that device (in an Agentre
+  session there, or with `--desktop` there).
+- Running is approved like a write: a person at a terminal runs it directly, an agent inside an
+  Agentre session waits for approval in that session, and a program without a terminal waits for
+  approval in the desktop. The card names the automation, its agent, the execution device (and
+  that the run is sent there when it is another machine) and, for a dry run, the script — all
+  resolved by the executor, not taken from the command line you passed. A secret environment
+  variable stays on the execution device; the approval card shows `***` for it.
 
 ## Secrets
 

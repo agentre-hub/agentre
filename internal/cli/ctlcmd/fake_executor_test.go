@@ -2,6 +2,7 @@ package ctlcmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,10 @@ type fakeExecutor struct {
 	probes     []string
 	probeTest  string
 	probeModel []string
+	// runs 是 run automation 收到的请求体（普通 JSON，不是 protojson）；runReply / runStatus 是应答。
+	runs      []string
+	runReply  string
+	runStatus int
 }
 
 func deptDoc(d *agentrewire.CtlDepartment) *agentrewire.CtlResource {
@@ -134,6 +139,7 @@ func newFakeExecutor(t *testing.T, token string) (*fakeExecutor, *httptest.Serve
 	mux.HandleFunc("/ctl/v1/resources", f.serve)
 	mux.HandleFunc("/ctl/v1/provider-test", f.serveProbe)
 	mux.HandleFunc("/ctl/v1/provider-discover", f.serveProbe)
+	mux.HandleFunc(automationRunPath, f.serveAutomationRun)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -237,6 +243,50 @@ func (f *fakeExecutor) serveProbe(w http.ResponseWriter, r *http.Request) {
 		out = append(out, `{"modelId":"`+m+`","name":"`+m+`"}`)
 	}
 	_, _ = io.WriteString(w, `{"models":[`+strings.Join(out, ",")+`]}`)
+}
+
+// serveAutomationRun 是桌面的运行接口：记下请求体，按 runReply / runStatus 作答。
+func (f *fakeExecutor) serveAutomationRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+f.token {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":"invalid control token"}`)
+		return
+	}
+	raw, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	f.runs = append(f.runs, string(raw))
+	reply, status := f.runReply, f.runStatus
+	f.mu.Unlock()
+	if reply == "" {
+		reply = `{"outcome":"started","runId":12,"status":"running"}`
+	}
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, reply)
+}
+
+// onlyRun 断言恰好收到一次运行请求并交出它的请求体。
+func (f *fakeExecutor) onlyRun(t *testing.T) automationRunRequest {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.runs) != 1 {
+		t.Fatalf("executor received %d run requests, want exactly 1", len(f.runs))
+	}
+	var req automationRunRequest
+	if err := json.Unmarshal([]byte(f.runs[0]), &req); err != nil {
+		t.Fatalf("run request is not JSON: %v (%s)", err, f.runs[0])
+	}
+	return req
+}
+
+func (f *fakeExecutor) runCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.runs)
 }
 
 func (f *fakeExecutor) probeLog() []string {

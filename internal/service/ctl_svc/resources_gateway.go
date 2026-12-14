@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/cago-frame/cago/pkg/i18n"
+
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
@@ -37,6 +40,7 @@ func ProductionResources() Resources {
 		Providers:   providerSvcResources{},
 		Engines:     engineSvcResources{},
 		Automations: automationSvcResources{devices: devices},
+		Runs:        automationSvcRuns{},
 		Devices:     devices,
 		Writers:     productionWriters(ports),
 		Cascade:     departmentWriter{ports},
@@ -44,6 +48,47 @@ func ProductionResources() Resources {
 		Probes:      liveProbes{providers: ports.providers},
 		CLIModels:   liveCLIModels{},
 	}
+}
+
+// automationSvcRuns 立即运行 / 试运行自动化：运行只有执行设备能直接触发，其余交给 server
+// 收件箱（服务层分流）；试运行只在执行设备上跑一次脚本。
+type automationSvcRuns struct{}
+
+func (automationSvcRuns) Run(ctx context.Context, automationID int64) (*automation_svc.TriggerResult, error) {
+	svc, err := automationService(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return svc.RunNow(ctx, automationID)
+}
+
+func (automationSvcRuns) DryRun(ctx context.Context, automationID int64) (*automation_svc.DryRunResult, error) {
+	svc, err := automationService(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item, err := svc.Get(ctx, automationID)
+	if err != nil {
+		return nil, err
+	}
+	if item == nil {
+		return nil, i18n.NewError(ctx, code.AutomationNotFound)
+	}
+	return svc.DryRun(ctx, &automation_svc.DryRunRequest{AutomationID: automationID, Draft: automationDraftOf(item)})
+}
+
+// automationDraftOf 把已保存的定义折成保存请求同形的草稿：试运行只认草稿，占位密钥由服务层
+// 按已存的值保留，state 与去重都不落库。
+func automationDraftOf(item *automation_svc.AutomationItem) *automation_svc.SaveAutomationRequest {
+	req := &automation_svc.SaveAutomationRequest{
+		ID: item.ID, Name: item.Name, Enabled: item.Enabled,
+		Schedule: item.Schedule, WebhookEnabled: item.WebhookEnabled,
+		Source: item.Source, Action: item.Action,
+	}
+	if item.ExecutionDevice != nil {
+		req.ExecutionDeviceFingerprint = item.ExecutionDevice.Fingerprint
+	}
+	return req
 }
 
 // productionDevices 是两张设备清单：会话设备来自派发视图（本机、账号里的桌面端、已配对的

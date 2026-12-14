@@ -247,6 +247,10 @@
       "memory": "Memory",
       "automation": "Automation"
     },
+    "op": {
+      "run": "Run",
+      "dry_run": "Dry run"
+    },
     "secretUpdated": "Updated (value hidden)",
     "cascade": "--cascade: also deletes {{departments}} sub-department(s) and {{agents}} agent(s)",
     "field": {

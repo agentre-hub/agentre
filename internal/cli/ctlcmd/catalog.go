@@ -115,6 +115,22 @@ func (c *catalog) write(req *agentrewire.CtlWriteRequest, stderr io.Writer) (*ag
 	return resp.GetWrite(), nil
 }
 
+// postTraced 发一次可能挂起等审批的请求（例如在会话里跑一条自动化），把执行者挂起前那个
+// 102 里的审批去向翻成 waiting 行写到 stderr——与 write 的处理是同一段。
+func (c *catalog) postTraced(path string, body []byte, stderr io.Writer) ([]byte, error) {
+	ctx := httptrace.WithClientTrace(context.Background(), &httptrace.ClientTrace{
+		Got1xxResponse: func(code int, header textproto.MIMEHeader) error {
+			if code == http.StatusProcessing {
+				if line := waitingLine(header.Get(approvalPendingHeader)); line != "" {
+					_, _ = fmt.Fprintln(stderr, line)
+				}
+			}
+			return nil
+		},
+	})
+	return c.x.ep.PostRaw(ctx, path, body)
+}
+
 // waitingLine 把执行者的审批去向（session=<id> / desktop）写成给人看的等待提示。
 func waitingLine(where string) string {
 	if id, ok := strings.CutPrefix(where, "session="); ok && id != "" {

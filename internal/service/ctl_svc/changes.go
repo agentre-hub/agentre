@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,8 +65,31 @@ type deviceNames struct {
 	ctx     context.Context
 	catalog DeviceCatalog
 	loaded  bool
-	refs    []ctldoc.DeviceRef
-	names   map[string]string
+	// all 是两份清单原样拼接（不去重）：同一个设备在会话清单与执行设备清单里各有一条，
+	// 而「就是这台机器」（Reserved）只出现在其中一条上，去重会把标记丢掉。
+	all   []ctldoc.DeviceRef
+	refs  []ctldoc.DeviceRef
+	names map[string]string
+}
+
+// load 取一次两份清单；读失败的那份当作空（卡片上认不出设备就写回引用本身）。
+func (d *deviceNames) load() []ctldoc.DeviceRef {
+	if d.loaded {
+		return d.all
+	}
+	d.loaded = true
+	if d.catalog == nil {
+		return d.all
+	}
+	session, err := d.catalog.SessionDevices(d.ctx)
+	if err == nil {
+		d.all = append(d.all, session...)
+	}
+	execution, err := d.catalog.ExecutionDevices(d.ctx)
+	if err == nil {
+		d.all = append(d.all, execution...)
+	}
+	return d.all
 }
 
 // label 是引用在卡上的写法：认得出来就写设备名（名字与指纹写同一个名字），认不出原样交回——
@@ -86,28 +110,37 @@ func (d *deviceNames) label(ref string) string {
 	return name
 }
 
+// isCurrent 报告这个引用就是这台机器：空引用（未登录时的执行设备）与清单里带 Reserved 的
+// 那台都是。清单读不到时按「不是」算——卡上会写明运行要发到别的设备，宁严不宽。
+func (d *deviceNames) isCurrent(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return true
+	}
+	for _, r := range d.load() {
+		if r.Fingerprint != ref && !slices.Contains(r.Names, ref) {
+			continue
+		}
+		if len(r.Reserved) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // inventory 是两张清单的并集：会话设备认得 agentred，执行设备认得没进派发的账号桌面端。
+// 按指纹去重（同一个设备在两张清单里各有一条），写卡片名字用第一条就够了。
 func (d *deviceNames) inventory() []ctldoc.DeviceRef {
-	if d.loaded {
+	if d.refs != nil {
 		return d.refs
 	}
-	d.loaded = true
 	seen := map[string]bool{}
-	add := func(refs []ctldoc.DeviceRef, err error) {
-		if err != nil {
-			return
+	for _, r := range d.load() {
+		if seen[r.Fingerprint] {
+			continue
 		}
-		for _, r := range refs {
-			if seen[r.Fingerprint] {
-				continue
-			}
-			seen[r.Fingerprint] = true
-			d.refs = append(d.refs, r)
-		}
-	}
-	if d.catalog != nil {
-		add(d.catalog.SessionDevices(d.ctx))
-		add(d.catalog.ExecutionDevices(d.ctx))
+		seen[r.Fingerprint] = true
+		d.refs = append(d.refs, r)
 	}
 	return d.refs
 }

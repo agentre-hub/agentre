@@ -261,3 +261,28 @@ func TestAutomationMCP_BuildTurnMCP(t *testing.T) {
 		})
 	})
 }
+
+// TestAutomationMCP_GetKeepsTheDefinitionWhenRecentRunsCannotBeRead：最近运行记录读不到（由别的
+// 设备执行、server 不可达）不能让整条 get 失败——定义本身仍然有用，记录折成空列表并带上原因。
+func TestAutomationMCP_GetKeepsTheDefinitionWhenRecentRunsCannotBeRead(t *testing.T) {
+	Convey("automation_get → 记录读失败时仍回完整定义 + 空 runs + 可读 runsError", t, func() {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		lookup := mock_automationtool_svc.NewMockAgentLookup(ctrl)
+		automations := mock_automationtool_svc.NewMockAutomationService(ctrl)
+		lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
+		automations.EXPECT().Get(gomock.Any(), int64(3)).Return(automationItem(), nil)
+		automations.EXPECT().ListRuns(gomock.Any(), int64(3), 5).Return(nil, errors.New("server 不可达"))
+
+		s := newTestSvc(lookup, automations)
+		token := s.Server().MintToken(7, 99)
+		w := rpcCall(s.MCPHandler(), `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_get","arguments":{"id":3}}}`, token)
+		So(w.Code, ShouldEqual, http.StatusOK)
+		body := w.Body.String()
+		So(body, ShouldContainSubstring, "PR 巡检")                               // 定义照常交回
+		So(body, ShouldContainSubstring, "curl https://secret-internal/health") // 脚本正文也照常
+		So(body, ShouldContainSubstring, `\"runs\":[]`)                         // 记录折成空列表
+		So(body, ShouldContainSubstring, `\"runsError\":\"server 不可达\"`)        // 原因可读
+		So(body, ShouldNotContainSubstring, `"isError":true`)                   // 不是整条失败
+	})
+}

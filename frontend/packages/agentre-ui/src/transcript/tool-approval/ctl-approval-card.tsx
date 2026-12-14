@@ -23,7 +23,9 @@ import { TranscriptCard, TranscriptCardBody } from "../transcript-card";
 // secret?}], cascade?: {departments,agents} }] }。id 在 JSON 里是数字
 // (Go 侧 `json:"id,omitempty"`),create 时缺席。
 
-export type CtlApprovalOp = "create" | "update" | "delete";
+// 写入是 create / update / delete;run / dry_run 是自动化运行卡的两种动作
+// (`agrctl run automation [--dry-run]`),它们不改变任何定义,也不在写入词表里。
+export type CtlApprovalOp = "create" | "update" | "delete" | "run" | "dry_run";
 
 // Kind 是后端持久化的英文标识(agent/department/project/provider/model/engine/memory/
 // automation);展示态的本地化文案由 kindLabel() 查表得到,未知取值原样兜底显示。
@@ -90,7 +92,13 @@ function isCtlApprovalCascade(value: unknown): value is CtlApprovalCascade {
 
 function isCtlApprovalChange(value: unknown): value is CtlApprovalChange {
   if (!isPlainObject(value)) return false;
-  if (value.op !== "create" && value.op !== "update" && value.op !== "delete")
+  if (
+    value.op !== "create" &&
+    value.op !== "update" &&
+    value.op !== "delete" &&
+    value.op !== "run" &&
+    value.op !== "dry_run"
+  )
     return false;
   if (typeof value.kind !== "string") return false;
   if (typeof value.name !== "string") return false;
@@ -128,11 +136,30 @@ export function approvalMarkState(status: string): StatusMarkState {
   return "denied";
 }
 
-const opMarkState = {
+// 写入的动作各有一个状态图标;运行卡没有对应的图标,用文字徽标(见 OpBadge)。
+const writeOpMarkState = {
   create: "created",
   update: "updated",
   delete: "deleted",
-} as const satisfies Record<CtlApprovalOp, StatusMarkState>;
+} as const satisfies Record<"create" | "update" | "delete", StatusMarkState>;
+
+// OpBadge 是运行卡的 op 徽标:「运行 / 试运行」不在写入的 create / update / delete 词表里,
+// 也不该借修改 / 删除的图标让人以为在改配置——它要自己的本地化文字。
+function OpBadge({ op }: { op: "run" | "dry_run" }) {
+  const { t } = useUiTranslation();
+  return (
+    <span
+      className={cn(
+        "rounded-sm px-1.5 py-0.5 text-aux font-medium",
+        op === "run"
+          ? "bg-primary/10 text-primary-text"
+          : "bg-muted text-muted-foreground",
+      )}
+    >
+      {op === "run" ? t("ctlApproval.op.run") : t("ctlApproval.op.dry_run")}
+    </span>
+  );
+}
 
 function useCtlApprovalLabels() {
   const { t } = useUiTranslation();
@@ -254,7 +281,11 @@ function ChangeRow({ change }: { change: CtlApprovalChange }) {
   return (
     <li className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
       <div className="flex items-center gap-2">
-        <StatusMark state={opMarkState[change.op]} />
+        {change.op === "run" || change.op === "dry_run" ? (
+          <OpBadge op={change.op} />
+        ) : (
+          <StatusMark state={writeOpMarkState[change.op]} />
+        )}
         <span className="text-aux text-muted-foreground">
           {kindLabel(change.kind)}
         </span>

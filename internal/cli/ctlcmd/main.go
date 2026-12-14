@@ -119,6 +119,8 @@ func dispatch(args []string, s *sys) error {
 		return runLogout(rest, s)
 	case "whoami":
 		return runWhoami(rest, s)
+	case "run":
+		return runRun(args, s)
 	case "send":
 		return runSend(rest, s)
 	case "wait":

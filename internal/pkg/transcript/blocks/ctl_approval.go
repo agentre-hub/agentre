@@ -20,7 +20,7 @@ type CtlApprovalInput struct {
 
 // CtlApprovalChange 是一条资源的变更。
 type CtlApprovalChange struct {
-	// Op 是 create | update | delete。
+	// Op 是 create | update | delete；自动化运行卡是 run | dry_run（不改变定义）。
 	Op string `json:"op"`
 	// Kind 是 agent | department | project | provider | model | backend。
 	Kind string `json:"kind"`

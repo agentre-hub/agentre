@@ -58,6 +58,8 @@ func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch route {
 	case "resources":
 		h.serveResources(w, r, cred)
+	case automationRunRoute:
+		h.serveAutomationRun(w, r, cred)
 	case "provider-test":
 		h.serveProviderTest(w, r)
 	case "provider-discover":
