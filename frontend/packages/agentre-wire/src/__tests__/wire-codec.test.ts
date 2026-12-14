@@ -542,6 +542,7 @@ describe("protobuf rpc envelope", () => {
       case: "pluginPage",
       pluginSyncId: "plg-db",
       pluginName: "数据库查询",
+      pluginIcon: "data:image/svg+xml;base64,PHN2Zy8+",
       tool: "run_query",
       callId: "c1",
       html: "<div>ok</div>",
