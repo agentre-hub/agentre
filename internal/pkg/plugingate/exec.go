@@ -281,7 +281,7 @@ func (g *Gate) executeGatedCall(
 		}
 	}
 
-	hostRes, targetFP, callErr := g.invokePlugin(ctx, st, grant, tool, rawArgs)
+	hostRes, remotePage, isRemote, callErr := g.invokePlugin(ctx, st, grant, tool, rawArgs)
 	if callErr != nil {
 		if errors.Is(callErr, ErrDeviceOffline) {
 			g.logOutcome(ctx, syncID, grant.Key, tool, st.convID, start, outcomeOffline)
@@ -297,8 +297,8 @@ func (g *Gate) executeGatedCall(
 
 	capped, raw := buildCappedToolResult(hostRes, g.maxResultBytes)
 	if emitPage && g.pages != nil && hostRes != nil && !hostRes.IsError {
-		if uri := extractResultResourceURI(hostRes); uri != "" {
-			g.tryEmitPage(ctx, st, grant, tool, targetFP, uri, raw)
+		if uri := ExtractResultResourceURI(hostRes); uri != "" {
+			g.tryEmitPage(ctx, st, grant, tool, isRemote, remotePage, uri, raw)
 		}
 	}
 
@@ -338,11 +338,11 @@ func (g *Gate) invokePlugin(
 	grant PluginGrant,
 	tool string,
 	rawArgs json.RawMessage,
-) (*pluginhost.Result, string, error) {
+) (*pluginhost.Result, *pluginhost.PageResource, bool, error) {
 	if fp, isRemote := grant.RemoteTarget(g.localDeviceFingerprint); isRemote {
 		// 固定在另一台设备：只走 Router，绝不回退到本机 Host。
 		if fp == "" || g.router == nil {
-			return nil, fp, &DeviceOfflineError{Fingerprint: fp}
+			return nil, nil, true, &DeviceOfflineError{Fingerprint: fp}
 		}
 		res, err := g.router.Call(ctx, fp, RouteCallRequest{
 			PluginSyncID:   grant.SyncID,
@@ -351,31 +351,37 @@ func (g *Gate) invokePlugin(
 			ConversationID: st.convID,
 			AgentSyncID:    st.session.AgentSyncID,
 		})
-		return res, fp, err
+		if err != nil {
+			return nil, nil, true, err
+		}
+		if res == nil {
+			return nil, nil, true, nil
+		}
+		return res.Result, res.Page, true, nil
 	}
 	if g.host == nil {
-		return nil, "", pluginhost.ErrUnavailable
+		return nil, nil, false, pluginhost.ErrUnavailable
 	}
 	res, err := g.host.Call(ctx, grant.SyncID, tool, rawArgs)
-	return res, "", err
+	return res, nil, false, err
 }
 
 func (g *Gate) tryEmitPage(
 	ctx context.Context,
 	st *sessionState,
 	grant PluginGrant,
-	tool, targetFP, uri string,
+	tool string,
+	isRemote bool,
+	remotePage *pluginhost.PageResource,
+	uri string,
 	resultJSON json.RawMessage,
 ) {
 	var (
 		page *pluginhost.PageResource
 		err  error
 	)
-	if targetFP != "" {
-		if g.router == nil {
-			return
-		}
-		page, err = g.router.ReadResource(ctx, targetFP, grant.SyncID, uri)
+	if isRemote {
+		page = remotePage
 	} else {
 		if g.host == nil {
 			return
@@ -469,7 +475,8 @@ func (g *Gate) callReadSkill(ctx context.Context, st *sessionState, rawArgs json
 	return res, nil
 }
 
-func extractResultResourceURI(res *pluginhost.Result) string {
+// ExtractResultResourceURI 从工具调用结果中提取关联的插件页面资源 URI（优先 ResourceURI，其次 _meta.ui.resourceUri / _meta["ui/resourceUri"]）。
+func ExtractResultResourceURI(res *pluginhost.Result) string {
 	if res == nil {
 		return ""
 	}

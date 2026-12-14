@@ -216,8 +216,7 @@ func (p *fakePersist) Always(_ context.Context, syncID, tool string) error {
 type fakeRouter struct {
 	mu       sync.Mutex
 	statuses map[string]RemotePluginStatus // fp+"|"+syncID
-	callFn   func(ctx context.Context, fp string, req RouteCallRequest) (*pluginhost.Result, error)
-	resFn    func(ctx context.Context, fp, syncID, uri string) (*pluginhost.PageResource, error)
+	callFn   func(ctx context.Context, fp string, req RouteCallRequest) (*RouteCallResult, error)
 	calls    []RouteCallRequest
 }
 
@@ -231,7 +230,7 @@ func (r *fakeRouter) Status(_ context.Context, fp, syncID string) (RemotePluginS
 	return r.statuses[fp+"|"+syncID], nil
 }
 
-func (r *fakeRouter) Call(ctx context.Context, fp string, req RouteCallRequest) (*pluginhost.Result, error) {
+func (r *fakeRouter) Call(ctx context.Context, fp string, req RouteCallRequest) (*RouteCallResult, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, req)
 	fn := r.callFn
@@ -239,19 +238,11 @@ func (r *fakeRouter) Call(ctx context.Context, fp string, req RouteCallRequest) 
 	if fn != nil {
 		return fn(ctx, fp, req)
 	}
-	return &pluginhost.Result{
-		Content: []json.RawMessage{json.RawMessage(`{"type":"text","text":"remote-ok"}`)},
+	return &RouteCallResult{
+		Result: &pluginhost.Result{
+			Content: []json.RawMessage{json.RawMessage(`{"type":"text","text":"remote-ok"}`)},
+		},
 	}, nil
-}
-
-func (r *fakeRouter) ReadResource(ctx context.Context, fp, syncID, uri string) (*pluginhost.PageResource, error) {
-	r.mu.Lock()
-	fn := r.resFn
-	r.mu.Unlock()
-	if fn != nil {
-		return fn(ctx, fp, syncID, uri)
-	}
-	return nil, pluginhost.ErrResourceInvalid
 }
 
 type fakePages struct {
@@ -902,7 +893,7 @@ func TestFixedDevicePlacement_RoutesAndNeverFallsBack(t *testing.T) {
 	assert.Equal(t, "conv-rem", router.calls[0].ConversationID)
 
 	// 设备中途离线：返回 "<设备名> 不在线"，绝不回退本机 Host。
-	router.callFn = func(context.Context, string, RouteCallRequest) (*pluginhost.Result, error) {
+	router.callFn = func(context.Context, string, RouteCallRequest) (*RouteCallResult, error) {
 		return nil, &DeviceOfflineError{Fingerprint: "fp-mac", DeviceName: "办公室 Mac"}
 	}
 	offEnv := decodeCallEnvelope(t, rpcPost(t, g.Handler(), "/mcp/plugin/plg-remote", tok, map[string]any{
@@ -1207,7 +1198,7 @@ func TestEdgeCases_LocalPinnedRemotePageOversizeImageAndSessionIsolation(t *test
 		assert.Empty(t, router.calls)
 	})
 
-	t.Run("Given remote plugin returns UI resource and oversized HTML drops page When calling via Router Then Router.ReadResource is used", func(t *testing.T) {
+	t.Run("Given remote plugin returns UI resource and oversized HTML drops page When calling via Router Then Router.Call page is used", func(t *testing.T) {
 		host := newFakeHost()
 		router := newFakeRouter()
 		router.statuses["fp-mac|plg-r"] = RemotePluginStatus{
@@ -1217,15 +1208,15 @@ func TestEdgeCases_LocalPinnedRemotePageOversizeImageAndSessionIsolation(t *test
 				Tools: []pluginhost.Tool{{Name: "show", ResourceURI: "ui://rem/v"}},
 			},
 		}
-		router.callFn = func(context.Context, string, RouteCallRequest) (*pluginhost.Result, error) {
-			return &pluginhost.Result{
-				Content:     []json.RawMessage{json.RawMessage(`{"type":"text","text":"ok"}`)},
-				ResourceURI: "ui://rem/v",
-			}, nil
-		}
 		htmlBody := "<html>remote page</html>"
-		router.resFn = func(_ context.Context, fp, syncID, uri string) (*pluginhost.PageResource, error) {
-			return &pluginhost.PageResource{URI: uri, HTML: htmlBody, CSPDomains: []string{"https://r.example.com"}}, nil
+		router.callFn = func(context.Context, string, RouteCallRequest) (*RouteCallResult, error) {
+			return &RouteCallResult{
+				Result: &pluginhost.Result{
+					Content:     []json.RawMessage{json.RawMessage(`{"type":"text","text":"ok"}`)},
+					ResourceURI: "ui://rem/v",
+				},
+				Page: &pluginhost.PageResource{URI: "ui://rem/v", HTML: htmlBody, CSPDomains: []string{"https://r.example.com"}},
+			}, nil
 		}
 		grants := newFakeGrants(PluginGrant{
 			SyncID: "plg-r", Key: "remui", Name: "RemUI", Enabled: true,

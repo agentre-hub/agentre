@@ -187,11 +187,17 @@ type RouteCallRequest struct {
 	AgentSyncID    string
 }
 
+// RouteCallResult 是固定设备执行插件工具后的返回值；若结果带 _meta.ui.resourceUri 且远端读取成功，
+// Page 随本次调用一并返回，调用方无需再发第二次跨设备请求。
+type RouteCallResult struct {
+	Result *pluginhost.Result
+	Page   *pluginhost.PageResource
+}
+
 // Router 是插件固定在另一台设备时的跨设备路由端口。
 type Router interface {
 	Status(ctx context.Context, fingerprint, pluginSyncID string) (RemotePluginStatus, error)
-	Call(ctx context.Context, fingerprint string, req RouteCallRequest) (*pluginhost.Result, error)
-	ReadResource(ctx context.Context, fingerprint, pluginSyncID, uri string) (*pluginhost.PageResource, error)
+	Call(ctx context.Context, fingerprint string, req RouteCallRequest) (*RouteCallResult, error)
 }
 
 // PagePayload 是工具返回 _meta.ui.resourceUri 且读取页面成功后交由宿主落块的载荷。

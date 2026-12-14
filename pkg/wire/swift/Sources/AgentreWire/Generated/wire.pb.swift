@@ -8371,6 +8371,8 @@ public nonisolated struct Agentre_Wire_PluginCallToolRequest: Sendable {
   public init() {}
 }
 
+/// PluginCallToolResponse 返回工具执行结果；若结果带 _meta.ui.resourceUri 且在执行设备读取页面成功，
+/// 在同一响应里随带页面 HTML 与 CSP 域名列表，避免跨设备插件页面丢失。
 public nonisolated struct Agentre_Wire_PluginCallToolResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -8379,6 +8381,10 @@ public nonisolated struct Agentre_Wire_PluginCallToolResponse: Sendable {
   public var resultJson: Data = Data()
 
   public var isError: Bool = false
+
+  public var pageHtml: String = String()
+
+  public var pageDomains: [String] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -24207,7 +24213,7 @@ nonisolated extension Agentre_Wire_PluginCallToolRequest: SwiftProtobuf.Message,
 
 nonisolated extension Agentre_Wire_PluginCallToolResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PluginCallToolResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}result_json\0\u{3}is_error\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}result_json\0\u{3}is_error\0\u{3}page_html\0\u{3}page_domains\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -24217,6 +24223,8 @@ nonisolated extension Agentre_Wire_PluginCallToolResponse: SwiftProtobuf.Message
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBytesField(value: &self.resultJson) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.isError) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.pageHtml) }()
+      case 4: try { try decoder.decodeRepeatedStringField(value: &self.pageDomains) }()
       default: break
       }
     }
@@ -24229,12 +24237,20 @@ nonisolated extension Agentre_Wire_PluginCallToolResponse: SwiftProtobuf.Message
     if self.isError != false {
       try visitor.visitSingularBoolField(value: self.isError, fieldNumber: 2)
     }
+    if !self.pageHtml.isEmpty {
+      try visitor.visitSingularStringField(value: self.pageHtml, fieldNumber: 3)
+    }
+    if !self.pageDomains.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.pageDomains, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_PluginCallToolResponse, rhs: Agentre_Wire_PluginCallToolResponse) -> Bool {
     if lhs.resultJson != rhs.resultJson {return false}
     if lhs.isError != rhs.isError {return false}
+    if lhs.pageHtml != rhs.pageHtml {return false}
+    if lhs.pageDomains != rhs.pageDomains {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

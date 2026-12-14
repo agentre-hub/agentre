@@ -2620,9 +2620,13 @@ message PluginCallToolRequest {
   string agent_sync_id = 5;
 }
 
+// PluginCallToolResponse 返回工具执行结果；若结果带 _meta.ui.resourceUri 且在执行设备读取页面成功，
+// 在同一响应里随带页面 HTML 与 CSP 域名列表，避免跨设备插件页面丢失。
 message PluginCallToolResponse {
   bytes result_json = 1;
   bool is_error = 2;
+  string page_html = 3;
+  repeated string page_domains = 4;
 }
 
 // PluginPageCallRequest 由前端插件页面发起，发往会话所在执行端并经过同一套工具闸门与审批。

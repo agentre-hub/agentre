@@ -22953,10 +22953,14 @@ func (x *PluginCallToolRequest) GetAgentSyncId() string {
 	return ""
 }
 
+// PluginCallToolResponse 返回工具执行结果；若结果带 _meta.ui.resourceUri 且在执行设备读取页面成功，
+// 在同一响应里随带页面 HTML 与 CSP 域名列表，避免跨设备插件页面丢失。
 type PluginCallToolResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ResultJson    []byte                 `protobuf:"bytes,1,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
 	IsError       bool                   `protobuf:"varint,2,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	PageHtml      string                 `protobuf:"bytes,3,opt,name=page_html,json=pageHtml,proto3" json:"page_html,omitempty"`
+	PageDomains   []string               `protobuf:"bytes,4,rep,name=page_domains,json=pageDomains,proto3" json:"page_domains,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -23003,6 +23007,20 @@ func (x *PluginCallToolResponse) GetIsError() bool {
 		return x.IsError
 	}
 	return false
+}
+
+func (x *PluginCallToolResponse) GetPageHtml() string {
+	if x != nil {
+		return x.PageHtml
+	}
+	return ""
+}
+
+func (x *PluginCallToolResponse) GetPageDomains() []string {
+	if x != nil {
+		return x.PageDomains
+	}
+	return nil
 }
 
 // PluginPageCallRequest 由前端插件页面发起，发往会话所在执行端并经过同一套工具闸门与审批。
@@ -25909,11 +25927,13 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12%\n" +
 	"\x0earguments_json\x18\x03 \x01(\fR\rargumentsJson\x12'\n" +
 	"\x0fconversation_id\x18\x04 \x01(\tR\x0econversationId\x12\"\n" +
-	"\ragent_sync_id\x18\x05 \x01(\tR\vagentSyncId\"T\n" +
+	"\ragent_sync_id\x18\x05 \x01(\tR\vagentSyncId\"\x94\x01\n" +
 	"\x16PluginCallToolResponse\x12\x1f\n" +
 	"\vresult_json\x18\x01 \x01(\fR\n" +
 	"resultJson\x12\x19\n" +
-	"\bis_error\x18\x02 \x01(\bR\aisError\"\xba\x01\n" +
+	"\bis_error\x18\x02 \x01(\bR\aisError\x12\x1b\n" +
+	"\tpage_html\x18\x03 \x01(\tR\bpageHtml\x12!\n" +
+	"\fpage_domains\x18\x04 \x03(\tR\vpageDomains\"\xba\x01\n" +
 	"\x15PluginPageCallRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12$\n" +
 	"\x0eplugin_sync_id\x18\x02 \x01(\tR\fpluginSyncId\x12\x17\n" +
