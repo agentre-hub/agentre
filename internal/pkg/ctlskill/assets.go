@@ -16,6 +16,10 @@ var (
 	skillMDSource string
 	//go:embed assets/plugin/skills/agrctl/references/commands.md
 	commandsMDSource string
+	//go:embed assets/plugin/skills/agentre-visualize/SKILL.md
+	visualizeSkillMDSource string
+	//go:embed assets/plugin/skills/agentre-app/SKILL.md
+	appSkillMDSource string
 )
 
 // 渲染占位符：安装时注入 agrctl 的绝对路径与当前应用版本。
@@ -24,10 +28,12 @@ const (
 	versionPlaceholder = "{{VERSION}}"
 )
 
-func assetPluginJSON() string      { return pluginJSONSource }
-func assetMarketplaceJSON() string { return marketplaceJSONSource }
-func assetSkillMD() string         { return skillMDSource }
-func assetCommandsMD() string      { return commandsMDSource }
+func assetPluginJSON() string       { return pluginJSONSource }
+func assetMarketplaceJSON() string  { return marketplaceJSONSource }
+func assetSkillMD() string          { return skillMDSource }
+func assetCommandsMD() string       { return commandsMDSource }
+func assetVisualizeSkillMD() string { return visualizeSkillMDSource }
+func assetAppSkillMD() string       { return appSkillMDSource }
 
 // render 把源文件里的占位符换成本机的真实值。
 func render(source, agrctlPath, version string) string {

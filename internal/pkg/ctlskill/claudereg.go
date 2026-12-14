@@ -38,15 +38,25 @@ func registerPlugin(home string, opts Options) error {
 	source := map[string]any{"source": "directory", "path": marketplace}
 
 	mergeInstalledPlugin(installed, pluginDir(home), opts.Version, now)
+	removeInstalledPlugin(installed, LegacyPluginID)
 	known[marketplaceName] = map[string]any{
 		"source":          source,
 		"installLocation": marketplace,
 		"lastUpdated":     now,
 	}
-	// 全局默认关闭（逐个成员的授权由各 agent 的 skill_grants_json 决定），但只在这个键还不存在时写：
-	// 用户后来自己在 CLI 里打开过，版本升级重新登记不能把他的选择拍回 false。
-	if enabled := subObject(config, "enabledPlugins"); !hasKey(enabled, pluginID) {
-		enabled[pluginID] = false
+	// 全局默认关闭（Agentre 会话内默认启用，终端单独使用时默认不可见），但保留用户自己的选择：
+	// 若用户此前在终端手动打开过旧 agrctl@agentre，迁移到新键时保持启用；新键已存在时不覆盖。
+	enabled := subObject(config, "enabledPlugins")
+	legacyEnabled, hasLegacy := enabled[LegacyPluginID]
+	if hasLegacy {
+		delete(enabled, LegacyPluginID)
+	}
+	if !hasKey(enabled, pluginID) {
+		if b, ok := legacyEnabled.(bool); ok && b {
+			enabled[pluginID] = true
+		} else {
+			enabled[pluginID] = false
+		}
 	}
 	subObject(config, "extraKnownMarketplaces")[marketplaceName] = map[string]any{"source": source}
 
@@ -67,15 +77,8 @@ func unregisterPlugin(home string) error {
 	settings := settingsPath(home)
 
 	if err := editJSONObject(installedPath, func(installed map[string]any) {
-		plugins, ok := installed["plugins"].(map[string]any)
-		if !ok {
-			return
-		}
-		if kept := withoutUserScope(plugins[pluginID]); len(kept) > 0 {
-			plugins[pluginID] = kept
-		} else {
-			delete(plugins, pluginID)
-		}
+		removeInstalledPlugin(installed, pluginID)
+		removeInstalledPlugin(installed, LegacyPluginID)
 	}); err != nil {
 		return err
 	}
@@ -87,6 +90,7 @@ func unregisterPlugin(home string) error {
 	return editJSONObject(settings, func(config map[string]any) {
 		if enabled, ok := config["enabledPlugins"].(map[string]any); ok {
 			delete(enabled, pluginID)
+			delete(enabled, LegacyPluginID)
 		}
 		if extra, ok := config["extraKnownMarketplaces"].(map[string]any); ok {
 			delete(extra, marketplaceName)
@@ -94,11 +98,11 @@ func unregisterPlugin(home string) error {
 	})
 }
 
-// registryComplete 三份注册文件里本插件/本 marketplace 的键都还在。任何一份读不出、
-// 解析不了或缺键都算不完整，调用方据此重跑一次 registerPlugin —— 真正的错误由那一趟报出来。
+// registryComplete 三份注册文件里本插件/本 marketplace 的键都还在，且旧键已清理干净。
+// 任何一份读不出、解析不了、缺键或残留旧键都算不完整，调用方据此重跑一次 registerPlugin。
 func registryComplete(home string) bool {
 	installed, err := loadJSONObject(filepath.Join(pluginsDir(home), "installed_plugins.json"))
-	if err != nil || !hasUserScopeEntry(installed) {
+	if err != nil || !hasUserScopeEntry(installed, pluginID) || hasUserScopeEntry(installed, LegacyPluginID) {
 		return false
 	}
 	known, err := loadJSONObject(filepath.Join(pluginsDir(home), "known_marketplaces.json"))
@@ -111,19 +115,32 @@ func registryComplete(home string) bool {
 	}
 	enabled, _ := config["enabledPlugins"].(map[string]any)
 	extra, _ := config["extraKnownMarketplaces"].(map[string]any)
-	return hasKey(enabled, pluginID) && extra[marketplaceName] != nil
+	return hasKey(enabled, pluginID) && !hasKey(enabled, LegacyPluginID) && extra[marketplaceName] != nil
 }
 
-// hasUserScopeEntry installed_plugins.json 里本插件已有一条 user 档条目。
-func hasUserScopeEntry(installed map[string]any) bool {
+// hasUserScopeEntry installed_plugins.json 里指定插件已有一条 user 档条目。
+func hasUserScopeEntry(installed map[string]any, id string) bool {
 	plugins, _ := installed["plugins"].(map[string]any)
-	entries, _ := plugins[pluginID].([]any)
+	entries, _ := plugins[id].([]any)
 	for _, raw := range entries {
 		if entry, ok := raw.(map[string]any); ok && entry["scope"] == "user" {
 			return true
 		}
 	}
 	return false
+}
+
+// removeInstalledPlugin 从 installed_plugins.json 里摘掉指定插件的 user 档条目。
+func removeInstalledPlugin(installed map[string]any, id string) {
+	plugins, ok := installed["plugins"].(map[string]any)
+	if !ok {
+		return
+	}
+	if kept := withoutUserScope(plugins[id]); len(kept) > 0 {
+		plugins[id] = kept
+	} else {
+		delete(plugins, id)
+	}
 }
 
 // hasKey 键存在（值可以是 false / null，与「缺键」是两回事）。

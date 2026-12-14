@@ -114,6 +114,7 @@
         "subtitleNoDevice": "{{runtime}} · no online device can run it, so only recommended and granted packs are listed"
       },
       "skillCatalog": {
+        "agentrePackName": "Agentre Skill Pack",
         "group": {
           "available": "Available · Marketplace",
           "inheritedOn": "Inherited (on globally)",

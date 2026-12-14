@@ -42,6 +42,7 @@ import (
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlskill"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/turnstats"
@@ -1039,7 +1040,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 			string(em.peer),
 			em.conversationID,
 		),
-		EnabledPlugins: request.GetEnabledPlugins(),
+		EnabledPlugins: enabledPluginsForDaemon(bt, request.GetEnabledPlugins()),
 	}
 	if piPreparer != nil {
 		// PermissionMode carries only the remote transport generation owner for
@@ -3130,4 +3131,13 @@ func decodeUserBlocks(in []blocks.StoredBlock) ([]blocks.ContentBlock, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// enabledPluginsForDaemon 把 Claude Code 的 Agentre 技能包默认启用规则叠加到本轮覆盖上，
+// 让控制台发起、未带 EnabledPlugins 的会话也能自动启用该包，同时尊重成员显式关闭。
+func enabledPluginsForDaemon(bt engine_profile_entity.BackendType, requested map[string]bool) map[string]bool {
+	if bt == engine_profile_entity.TypeClaudeCode {
+		return ctlskill.ApplyDefaultEnabledPlugins(requested)
+	}
+	return requested
 }

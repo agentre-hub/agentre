@@ -675,7 +675,7 @@ export const ChatReadDroppedImages = windowBackedMock(
 // shape; settings-page tests override GetCtlSkillStatus/InstallCtlSkill/
 // UninstallCtlSkill via window.go.app.App.*.
 const CTL_SKILL_NOT_INSTALLED = {
-  pluginId: "agrctl@agentre",
+  pluginId: "agentre@agentre",
   pluginInstalled: false,
   pluginPath: "",
   universalInstalled: false,

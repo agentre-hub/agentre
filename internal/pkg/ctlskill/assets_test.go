@@ -7,8 +7,14 @@ import (
 )
 
 // TestAssets_ManifestsMatchConstants 守卫：嵌入的两份清单是合法 JSON，且其中的名字
-// 与注册用的 Go 常量同源——名字漂了，`claude plugin list` 就报不出 agrctl@agentre。
+// 与注册用的 Go 常量同源——名字漂了，`claude plugin list` 就报不出 agentre@agentre。
 func TestAssets_ManifestsMatchConstants(t *testing.T) {
+	if PluginID != "agentre@agentre" {
+		t.Fatalf("PluginID = %q, want %q", PluginID, "agentre@agentre")
+	}
+	if LegacyPluginID != "agrctl@agentre" {
+		t.Fatalf("LegacyPluginID = %q, want %q", LegacyPluginID, "agrctl@agentre")
+	}
 	var plugin struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
@@ -195,6 +201,56 @@ func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
 	} {
 		if !strings.Contains(commands, want) {
 			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
+// TestAssets_VisualizeSkillMatchesFinalPrompt 守卫：agentre-visualize 技能的 name、description
+// 与正文和验证通过的终稿逐字一致，并检查 AGENTRE_UI 标记。
+func TestAssets_VisualizeSkillMatchesFinalPrompt(t *testing.T) {
+	got := assetVisualizeSkillMD()
+	wantFrontmatter := strings.Join([]string{
+		"---",
+		"name: agentre-visualize",
+		`description: "Draw an interactive interface directly inside your answer (Agentre chat only). Use proactively, without being asked, when the answer depends on numbers or conditions the user may want to change (cost, capacity, trade-offs), when comparing 3 or more options, when data should be read for a trend or anomaly, or when explaining a step-by-step process or state changes. Do not use for short answers, code edits, debugging or running tasks."`,
+		"---",
+	}, "\n")
+	if !strings.HasPrefix(got, wantFrontmatter) {
+		t.Fatalf("agentre-visualize SKILL.md frontmatter mismatch:\ngot:\n%s", got)
+	}
+	for _, want := range []string{"AGENTRE_UI", "```agentre-ui", "<ui-chart", "ui.sendMessage"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("agentre-visualize SKILL.md missing %q", want)
+		}
+	}
+}
+
+// TestAssets_AppSkillFrontmatterAndBody 守卫：agentre-app 技能保留验证通过的 name 与 description，
+// 正文涵盖 PORT、数据目录、30 秒启动时限、config、usesAgents 与 agrctl send --agent … --wait。
+func TestAssets_AppSkillFrontmatterAndBody(t *testing.T) {
+	got := assetAppSkillMD()
+	wantFrontmatter := strings.Join([]string{
+		"---",
+		"name: agentre-app",
+		`description: "Build a small program or web page that keeps running on the user's device and register it as an app in Agentre. Use when the user wants a tool to open again later, something that keeps watching or running in the background, or a page to share with others. Not for a one-off answer, a script to run once, or changes to an existing project."`,
+		"---",
+	}, "\n")
+	if !strings.HasPrefix(got, wantFrontmatter) {
+		t.Fatalf("agentre-app SKILL.md frontmatter mismatch:\ngot:\n%s", got)
+	}
+	for _, want := range []string{
+		"AGENTRE_CTL_ENDPOINT",
+		"PORT",
+		"30",
+		"数据目录",
+		"config",
+		"usesAgents",
+		"agrctl send --agent",
+		"--wait",
+		"agrctl create app --dir",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("agentre-app SKILL.md missing %q", want)
 		}
 	}
 }

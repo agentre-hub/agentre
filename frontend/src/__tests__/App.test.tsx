@@ -1515,7 +1515,7 @@ describe("App", () => {
     const main = screen.getByRole("dialog", { name: "Settings" });
     expect(
       await within(main).findByRole("heading", {
-        name: "ctl control channel skill",
+        name: "Agentre Skill Pack",
       }),
     ).toBeInTheDocument();
     expect(

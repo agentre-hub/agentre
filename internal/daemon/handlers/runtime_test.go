@@ -1175,6 +1175,73 @@ func TestRuntime_GoalMissingBackendReturnsNoActiveTurn(t *testing.T) {
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 
+func TestRuntime_Run_DefaultAgentreSkillPackForClaudeCode(t *testing.T) {
+	cases := []struct {
+		name      string
+		backend   engine_profile_entity.BackendType
+		requested map[string]bool
+		want      map[string]bool
+	}{
+		{
+			name:      "console-started Claude Code run without EnabledPlugins enables agentre@agentre",
+			backend:   engine_profile_entity.TypeClaudeCode,
+			requested: nil,
+			want:      map[string]bool{"agentre@agentre": true},
+		},
+		{
+			name:      "explicitly disabled agentre@agentre stays off",
+			backend:   engine_profile_entity.TypeClaudeCode,
+			requested: map[string]bool{"agentre@agentre": false},
+			want:      map[string]bool{"agentre@agentre": false},
+		},
+		{
+			name:      "legacy agrctl@agentre=false turns off agentre@agentre",
+			backend:   engine_profile_entity.TypeClaudeCode,
+			requested: map[string]bool{"agrctl@agentre": false},
+			want:      map[string]bool{"agentre@agentre": false},
+		},
+		{
+			name:      "non-Claude backend does not inject agentre@agentre",
+			backend:   engine_profile_entity.TypeCodex,
+			requested: nil,
+			want:      nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &fullRT{}
+			rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+				ch := make(chan agentruntime.Event, 1)
+				ch <- agentruntime.Done{}
+				close(ch)
+				return ch, &agentruntime.RunResult{ProviderSessionID: "psid-1"}, nil
+			}
+			ctx, notif, _, _, h := setupRuntimeTest(t, rt)
+			be := engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					ID:   1,
+					Type: string(tc.backend),
+					Name: "x",
+				},
+			}
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+				EngineProfile:  engineProfileProto(t, be),
+				CliPath:        be.CLIPath,
+				ConversationId: convID(42),
+				AgentId:        7,
+				Cwd:            "/tmp",
+				UserText:       "hello",
+				EnabledPlugins: tc.requested,
+			})
+			require.NoError(t, err)
+			require.Len(t, rt.runReqs, 1)
+			assert.Equal(t, tc.want, rt.runReqs[0].req.EnabledPlugins)
+			_ = notif.waitFrames(t, 2)
+		})
+	}
+}
+
 func TestRuntime_Run_NoProvider_EmitsEventsAndDone(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {

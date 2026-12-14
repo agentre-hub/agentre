@@ -55,4 +55,40 @@ describe("skillPacksToCatalog", () => {
     expect(it0.disabledReason).toBe(t("org.agent.skillCatalog.needInstall"));
     expect(it0.state).toBeUndefined();
   });
+
+  it("agentre@agentre pack displays as one localized Agentre Skill Pack entry", () => {
+    const [enItem] = skillPacksToCatalog(
+      [
+        pack({
+          id: "agentre@agentre",
+          name: "agentre",
+          skills: ["agrctl", "agentre-visualize", "agentre-app"],
+          installed: true,
+          globallyEnabled: true,
+        }),
+      ],
+      t,
+    );
+    expect(enItem.name).toBe("Agentre Skill Pack");
+    expect(enItem.contents).toEqual([
+      "agrctl",
+      "agentre-visualize",
+      "agentre-app",
+    ]);
+
+    const tZh = i18n.getFixedT("zh-CN");
+    const [zhItem] = skillPacksToCatalog(
+      [
+        pack({
+          id: "agentre@agentre",
+          name: "agentre",
+          skills: ["agrctl", "agentre-visualize", "agentre-app"],
+          installed: true,
+          globallyEnabled: true,
+        }),
+      ],
+      tZh,
+    );
+    expect(zhItem.name).toBe("Agentre 技能包");
+  });
 });
