@@ -128,6 +128,20 @@ export function parseCtlApprovalInput(
   };
 }
 
+// isCtlAutomationRun 判断一份变更清单是否全部为自动化运行动作（run / dry_run）。
+// 空清单、非数组或含任意写入 / 畸形项时一律返回 false，保持既有「配置变更 / 修改配置」
+// 兜底文案；会话内卡片头、桌面端外部审批弹窗标题与系统通知共用这一处判定。
+export function isCtlAutomationRun(
+  changes: ReadonlyArray<CtlApprovalChange> | null | undefined,
+): boolean {
+  if (!Array.isArray(changes) || changes.length === 0) return false;
+  return changes.every(
+    (change) =>
+      isCtlApprovalChange(change) &&
+      (change.op === "run" || change.op === "dry_run"),
+  );
+}
+
 // 已决审批的 status 字符串 → 状态标记。pending 由调用方先行排除;
 // 除 approved / expired 外的已决状态(denied 及未知值)一律按拒绝显示。
 export function approvalMarkState(status: string): StatusMarkState {
@@ -373,6 +387,7 @@ export function CtlApprovalCard({
 
   const isPending = approval.status === "pending";
   const isApproved = approval.status === "approved";
+  const isAutomationRun = isCtlAutomationRun(input.changes);
 
   const answer = async (allow: boolean) => {
     if (!approval.requestId || submitting) return;
@@ -414,7 +429,9 @@ export function CtlApprovalCard({
                 : "text-destructive",
           )}
         />
-        <span className="font-medium">{t("ctlApproval.title")}</span>
+        <span className="font-medium">
+          {isAutomationRun ? t("ctlApproval.runTitle") : t("ctlApproval.title")}
+        </span>
         {isPending && (
           <span className="text-aux text-muted-foreground">
             {t("ctlApproval.needsApproval")}

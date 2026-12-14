@@ -5,6 +5,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../../i18n";
+import { isCtlAutomationRun } from "../../index";
 import type { TranscriptBlockToolApproval } from "../dto";
 import type { TranscriptPorts } from "../ports";
 import { TranscriptPortsProvider } from "../ports-context";
@@ -477,8 +478,50 @@ function renderRunCard(
   );
 }
 
+describe("isCtlAutomationRun", () => {
+  it("Given only run / dry_run changes, When checked, Then it returns true", () => {
+    expect(
+      isCtlAutomationRun([{ op: "run", kind: "automation", name: "daily" }]),
+    ).toBe(true);
+    expect(
+      isCtlAutomationRun([
+        { op: "dry_run", kind: "automation", name: "daily" },
+      ]),
+    ).toBe(true);
+    expect(
+      isCtlAutomationRun([
+        { op: "run", kind: "automation", name: "daily" },
+        { op: "dry_run", kind: "automation", name: "weekly" },
+      ]),
+    ).toBe(true);
+  });
+
+  it("Given any write op, empty list, or malformed input, When checked, Then it returns false", () => {
+    expect(
+      isCtlAutomationRun([{ op: "create", kind: "automation", name: "daily" }]),
+    ).toBe(false);
+    expect(
+      isCtlAutomationRun([{ op: "update", kind: "provider", name: "x" }]),
+    ).toBe(false);
+    expect(
+      isCtlAutomationRun([{ op: "delete", kind: "agent", name: "a" }]),
+    ).toBe(false);
+    expect(
+      isCtlAutomationRun([
+        { op: "run", kind: "automation", name: "daily" },
+        { op: "update", kind: "automation", name: "daily" },
+      ]),
+    ).toBe(false);
+    expect(isCtlAutomationRun([])).toBe(false);
+    expect(isCtlAutomationRun(null)).toBe(false);
+    expect(isCtlAutomationRun(undefined)).toBe(false);
+    expect(isCtlAutomationRun("bad" as unknown as never)).toBe(false);
+    expect(isCtlAutomationRun([{ op: "run" } as unknown as never])).toBe(false);
+  });
+});
+
 describe("CtlApprovalCard (automation runs)", () => {
-  it("Given a run card, When rendered, Then the op reads as a localized Run badge rather than a write mark", () => {
+  it("Given a run card, When rendered, Then the header says Run automation and the op reads as a localized Run badge", () => {
     renderRunCard("en", {
       command: "agrctl run automation daily",
       changes: [
@@ -495,6 +538,8 @@ describe("CtlApprovalCard (automation runs)", () => {
       ],
     });
 
+    expect(screen.getByText("Run automation")).toBeDefined();
+    expect(screen.queryByText("Config change")).toBeNull();
     expect(screen.getByText("Run")).toBeDefined();
     expect(screen.queryByRole("img", { name: "Created" })).toBeNull();
     expect(screen.queryByRole("img", { name: "Updated" })).toBeNull();
@@ -505,7 +550,7 @@ describe("CtlApprovalCard (automation runs)", () => {
     expect(screen.getByText("Execution device:")).toBeDefined();
   });
 
-  it("Given a dry-run card, When rendered, Then it says Dry run and shows the script it will execute", () => {
+  it("Given a dry-run card, When rendered, Then the header says Run automation and the body says Dry run with the script", () => {
     renderRunCard("en", {
       command: "agrctl run automation daily --dry-run",
       changes: [
@@ -519,10 +564,38 @@ describe("CtlApprovalCard (automation runs)", () => {
       ],
     });
 
+    expect(screen.getByText("Run automation")).toBeDefined();
+    expect(screen.queryByText("Config change")).toBeNull();
     expect(screen.getByText("Dry run")).toBeDefined();
     const code = screen.getByTestId("ctl-field-script");
     expect(code.textContent).toBe("#!/bin/sh\necho a\n");
     expect(code.className).toContain("whitespace-pre-wrap");
+  });
+
+  // 判定只看解析后的 changes，不看命令行文本或 toolName。
+  it("Given mismatched command or toolName, When deciding header copy, Then parsed changes win", () => {
+    renderCtlCard({
+      toolName: "ctl_update_provider",
+      toolInput: {
+        command: "agrctl update provider openrouter",
+        changes: [{ op: "run", kind: "automation", id: 5, name: "daily" }],
+      },
+    });
+    expect(screen.getByText("Run automation")).toBeDefined();
+    expect(screen.queryByText("Config change")).toBeNull();
+  });
+
+  it("Given a run command with mixed write changes, When rendered, Then the header stays Config change", () => {
+    renderRunCard("en", {
+      command: "agrctl run automation daily",
+      changes: [
+        { op: "run", kind: "automation", id: 5, name: "daily" },
+        { op: "update", kind: "automation", id: 5, name: "daily" },
+      ],
+    });
+
+    expect(screen.getByText("Config change")).toBeDefined();
+    expect(screen.queryByText("Run automation")).toBeNull();
   });
 
   // 空清单(老客户端 / 失败路径)不是损坏的载荷:卡片照常渲染命令行与操作按钮,
@@ -536,7 +609,7 @@ describe("CtlApprovalCard (automation runs)", () => {
     expect(screen.queryByText(/"changes"/)).toBeNull();
   });
 
-  it("Given the Chinese bundle, When rendered, Then the run badges are Chinese", () => {
+  it("Given the Chinese bundle, When rendered, Then the header and run badges are Chinese", () => {
     renderRunCard("zh-CN", {
       command: "agrctl run automation daily --dry-run",
       changes: [
@@ -557,6 +630,8 @@ describe("CtlApprovalCard (automation runs)", () => {
       ],
     });
 
+    expect(screen.getByText("运行自动化")).toBeDefined();
+    expect(screen.queryByText("配置变更")).toBeNull();
     expect(screen.getByText("运行")).toBeDefined();
     expect(screen.getByText("试运行")).toBeDefined();
   });

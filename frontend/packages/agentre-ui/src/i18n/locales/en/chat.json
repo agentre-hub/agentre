@@ -236,6 +236,7 @@
   },
   "ctlApproval": {
     "title": "Config change",
+    "runTitle": "Run automation",
     "needsApproval": "Approval needed",
     "kind": {
       "agent": "Agent",

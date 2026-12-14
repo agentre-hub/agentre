@@ -1,6 +1,7 @@
 {
   "externalApproval": {
     "title": "An external program wants to change configuration",
+    "runTitle": "An external program wants to run an automation",
     "queuePosition": "{{index}} of {{total}} pending",
     "callerPid": "pid {{pid}}",
     "unknownCaller": "External program",
@@ -11,7 +12,8 @@
     "submitFailed": "Failed to submit approval",
     "notification": {
       "title": "Agentre · Needs your approval",
-      "body": "{{process}} wants to change configuration"
+      "body": "{{process}} wants to change configuration",
+      "runBody": "{{process}} wants to run an automation"
     }
   }
 }

@@ -236,6 +236,7 @@
   },
   "ctlApproval": {
     "title": "配置变更",
+    "runTitle": "运行自动化",
     "needsApproval": "需要你批准",
     "kind": {
       "agent": "Agent",
