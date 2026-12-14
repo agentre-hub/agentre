@@ -1,0 +1,648 @@
+import * as React from "react";
+import {
+  FolderOpen,
+  Globe,
+  LayoutGrid,
+  Play,
+  Plus,
+  RotateCw,
+  Sparkles,
+  Store,
+} from "lucide-react";
+
+import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
+import { SearchInput } from "../ui/search-input";
+import { Skeleton } from "../ui/skeleton";
+import { StatusMark } from "../ui/status-mark";
+import {
+  PluginErrorText,
+  extractErrorInfo,
+  type ResolvePluginErrorInput,
+} from "../plugins/error-text";
+import { PluginIcon } from "../plugins/plugin-icon";
+import type { PluginDeviceOption } from "../plugins/types";
+import { AddDirectoryAppDialog } from "./add-directory-app-dialog";
+import {
+  AppDetail,
+  statusLabelForApp,
+  statusMarkForApp,
+  type AppDetailTab,
+} from "./app-detail";
+import {
+  effectiveAppStatus,
+  isShareExpired,
+  type AppAgentOption,
+  type AppControlAction,
+  type AppView,
+  type AppsPort,
+} from "./types";
+
+export interface AppsViewProps {
+  port: AppsPort;
+  /** 受控选中应用 id；`null` 显示应用列表。 */
+  selected: string | null;
+  onSelect: (appId: string | null) => void;
+  /** 宿主提供的程序应用「界面」页签渲染器（桌面端内嵌 / 控制台新标签页打开）。 */
+  renderApp?: (app: AppView) => React.ReactNode;
+  /** 外部数据变更时递增可触发后台静默刷新。 */
+  refreshKey?: number;
+  className?: string;
+}
+
+/**
+ * 共享「应用」页主视图：
+ * - 列表态：标题、搜索、添加入口（市场 / 本地目录 / 让 agent 做一个）、卡片网格与按状态唯一主操作；
+ * - 详情态：界面 / 设置 / 输出三页签（网页应用仅界面，使用 SandboxFrame）；
+ * - 后台刷新交付新对象引用时不卸载详情、不重置页签/弹窗/草稿、忽略过期重叠响应、失败保留已加载内容。
+ */
+export function AppsView({
+  port,
+  selected,
+  onSelect,
+  renderApp,
+  refreshKey = 0,
+  className,
+}: AppsViewProps) {
+  const { t } = useUiTranslation();
+
+  const [loading, setLoading] = React.useState(true);
+  const [apps, setApps] = React.useState<AppView[]>([]);
+  const [devices, setDevices] = React.useState<PluginDeviceOption[]>([]);
+  const [agents, setAgents] = React.useState<AppAgentOption[]>([]);
+  const [loadError, setLoadError] =
+    React.useState<ResolvePluginErrorInput | null>(null);
+  const [refreshError, setRefreshError] =
+    React.useState<ResolvePluginErrorInput | null>(null);
+  const [actionError, setActionError] =
+    React.useState<ResolvePluginErrorInput | null>(null);
+  const [busyAppId, setBusyAppId] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState("");
+  const [addDirOpen, setAddDirOpen] = React.useState(false);
+  const [announcement, setAnnouncement] = React.useState("");
+  const [pendingTab, setPendingTab] = React.useState<{
+    appId: string;
+    tab: AppDetailTab;
+  } | null>(null);
+
+  // 只在首次加载前展示骨架屏；后续后台刷新保留当前内容，并用序号丢弃过期请求的结果。
+  const hasLoadedRef = React.useRef(false);
+  const loadSeqRef = React.useRef(0);
+
+  const loadAll = React.useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const isInitial = !hasLoadedRef.current;
+    if (isInitial) {
+      setLoading(true);
+      setLoadError(null);
+    }
+    try {
+      const [list, devs, ags] = await Promise.all([
+        port.listApps(),
+        port.listDevices(),
+        port.listAgents(),
+      ]);
+      if (seq !== loadSeqRef.current) return;
+      hasLoadedRef.current = true;
+      setApps(list);
+      setDevices(devs);
+      setAgents(ags);
+      setLoadError(null);
+      setRefreshError(null);
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      const info = extractErrorInfo(err);
+      if (isInitial) {
+        setLoadError(info);
+      } else {
+        setRefreshError(info);
+      }
+    } finally {
+      if (seq === loadSeqRef.current && isInitial) {
+        setLoading(false);
+      }
+    }
+  }, [port]);
+
+  React.useEffect(() => {
+    void loadAll();
+  }, [loadAll, refreshKey]);
+
+  const filteredApps = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return apps;
+    return apps.filter(
+      (app) =>
+        app.name.toLowerCase().includes(q) ||
+        (app.description ?? "").toLowerCase().includes(q) ||
+        (app.deviceName ?? "").toLowerCase().includes(q),
+    );
+  }, [apps, query]);
+
+  const selectedApp = React.useMemo(
+    () => (selected ? (apps.find((a) => a.id === selected) ?? null) : null),
+    [apps, selected],
+  );
+
+  const handleAppChanged = React.useCallback(
+    (updated: AppView, message?: string) => {
+      setApps((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (message) setAnnouncement(message);
+    },
+    [],
+  );
+
+  const handleQuickControl = async (app: AppView, action: AppControlAction) => {
+    if (busyAppId) return;
+    setBusyAppId(app.id);
+    setActionError(null);
+    try {
+      const updated = await port.controlApp(app.id, action);
+      handleAppChanged(
+        updated,
+        action === "restart"
+          ? t("apps.announcements.restarted", { name: app.name })
+          : t("apps.announcements.started", { name: app.name }),
+      );
+    } catch (err) {
+      setActionError(extractErrorInfo(err));
+    } finally {
+      setBusyAppId(null);
+    }
+  };
+
+  const canAddDirectory = Boolean(port.registerDirectoryApp);
+  const canAddAny =
+    Boolean(port.openMarket) ||
+    canAddDirectory ||
+    Boolean(port.createWithAgent);
+
+  return (
+    <div
+      className={cn(
+        "flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-sheet text-foreground",
+        className,
+      )}
+    >
+      <span role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </span>
+
+      {refreshError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 bg-destructive-soft px-4 py-2 text-destructive-text"
+        >
+          <PluginErrorText
+            code={refreshError.code}
+            raw={refreshError.raw}
+            subject="app"
+            inline
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 shrink-0 text-xs"
+            onClick={() => void loadAll()}
+          >
+            {t("apps.actions.retry")}
+          </Button>
+        </div>
+      ) : null}
+
+      {selected !== null ? (
+        loading ? (
+          <div
+            aria-busy="true"
+            className="mx-auto flex w-full max-w-[920px] flex-col gap-4 px-4 py-6 sm:px-6"
+          >
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-8 rounded-lg" />
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+            </div>
+            <Skeleton className="h-48 w-full rounded-lg" />
+          </div>
+        ) : loadError ? (
+          <div className="mx-auto flex w-full max-w-[920px] flex-col gap-3 px-4 py-10 sm:px-6">
+            <div
+              role="alert"
+              className="flex flex-col gap-3 rounded-lg bg-destructive-soft p-4 text-destructive-text"
+            >
+              <PluginErrorText
+                code={loadError.code}
+                raw={loadError.raw}
+                subject="app"
+              />
+              <div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void loadAll()}
+                >
+                  {t("apps.actions.retry")}
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : selectedApp ? (
+          <AppDetail
+            key={selectedApp.id}
+            app={selectedApp}
+            agents={agents}
+            port={port}
+            renderApp={renderApp}
+            initialTab={
+              pendingTab?.appId === selectedApp.id ? pendingTab.tab : undefined
+            }
+            onBack={() => {
+              setPendingTab(null);
+              onSelect(null);
+            }}
+            onAppChanged={handleAppChanged}
+            onReload={() => void loadAll()}
+            onDeleted={() => {
+              const removedId = selectedApp.id;
+              const removedName = selectedApp.name;
+              setApps((prev) => prev.filter((item) => item.id !== removedId));
+              setAnnouncement(
+                t("apps.announcements.deleted", { name: removedName }),
+              );
+              setPendingTab(null);
+              onSelect(null);
+            }}
+          />
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center text-xs">
+            <p className="text-muted-foreground">{t("apps.notFound")}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onSelect(null)}
+            >
+              {t("apps.backToList")}
+            </Button>
+          </div>
+        )
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-4 py-5 sm:px-6">
+            <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-semibold text-foreground">
+                  {t("apps.title")}
+                </h1>
+                {!loading && !loadError ? (
+                  <span className="font-mono text-2xs text-muted-foreground">
+                    {apps.length}
+                  </span>
+                ) : null}
+              </div>
+
+              <div
+                data-slot="apps-header-controls"
+                className="flex min-w-0 items-center gap-2"
+              >
+                <SearchInput
+                  value={query}
+                  onChange={setQuery}
+                  placeholder={t("apps.searchPlaceholder")}
+                  aria-label={t("apps.searchPlaceholder")}
+                  className="min-w-0 flex-1 sm:w-56 sm:flex-initial"
+                />
+                {canAddAny ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 shrink-0 text-xs"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        {t("apps.add.button")}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {port.openMarket ? (
+                        <DropdownMenuItem onSelect={() => port.openMarket?.()}>
+                          <Store className="size-3.5" aria-hidden="true" />
+                          {t("apps.add.fromMarket")}
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canAddDirectory ? (
+                        <DropdownMenuItem onSelect={() => setAddDirOpen(true)}>
+                          <FolderOpen className="size-3.5" aria-hidden="true" />
+                          {t("apps.add.localDirectory")}
+                        </DropdownMenuItem>
+                      ) : null}
+                      {port.createWithAgent ? (
+                        <DropdownMenuItem
+                          onSelect={() => port.createWithAgent?.()}
+                        >
+                          <Sparkles className="size-3.5" aria-hidden="true" />
+                          {t("apps.add.createWithAgent")}
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </div>
+            </header>
+
+            {actionError ? (
+              <div
+                role="alert"
+                className="rounded-lg bg-destructive-soft px-3 py-2.5 text-destructive-text"
+              >
+                <PluginErrorText
+                  code={actionError.code}
+                  raw={actionError.raw}
+                  subject="app"
+                />
+              </div>
+            ) : null}
+
+            {loading ? (
+              <div
+                aria-busy="true"
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-col gap-3 rounded-lg bg-field-fill p-3.5"
+                  >
+                    <div className="flex items-start gap-3">
+                      <Skeleton className="size-8 shrink-0 rounded-lg" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <Skeleton className="h-3.5 w-28" />
+                        <Skeleton className="h-3 w-full" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-7 w-full" />
+                  </div>
+                ))}
+              </div>
+            ) : loadError ? (
+              <div
+                role="alert"
+                className="flex flex-col gap-3 rounded-lg bg-destructive-soft p-4 text-destructive-text"
+              >
+                <PluginErrorText
+                  code={loadError.code}
+                  raw={loadError.raw}
+                  subject="app"
+                />
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void loadAll()}
+                  >
+                    {t("apps.actions.retry")}
+                  </Button>
+                </div>
+              </div>
+            ) : apps.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg bg-field-fill px-6 py-16 text-center">
+                <LayoutGrid
+                  className="size-8 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="flex flex-col gap-1">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t("apps.empty.title")}
+                  </h2>
+                  <p className="max-w-md text-xs text-muted-foreground">
+                    {t("apps.empty.description")}
+                  </p>
+                </div>
+                {canAddAny ? (
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                    {port.openMarket ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => port.openMarket?.()}
+                      >
+                        <Store className="size-3.5" aria-hidden="true" />
+                        {t("apps.add.fromMarket")}
+                      </Button>
+                    ) : null}
+                    {canAddDirectory ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setAddDirOpen(true)}
+                      >
+                        <FolderOpen className="size-3.5" aria-hidden="true" />
+                        {t("apps.add.localDirectory")}
+                      </Button>
+                    ) : null}
+                    {port.createWithAgent ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => port.createWithAgent?.()}
+                      >
+                        <Sparkles className="size-3.5" aria-hidden="true" />
+                        {t("apps.add.createWithAgent")}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : filteredApps.length === 0 ? (
+              <p className="py-12 text-center text-xs text-muted-foreground">
+                {t("apps.emptySearch", { query: query.trim() })}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredApps.map((app) => {
+                  const status = effectiveAppStatus(app);
+                  const isBusy = busyAppId === app.id;
+                  const isWeb = app.kind === "web";
+                  const shareActive =
+                    Boolean(app.share?.enabled) && !isShareExpired(app.share);
+                  const hasMissingConfig =
+                    !isWeb &&
+                    (app.missingConfig?.filter(Boolean).length ?? 0) > 0;
+                  const deviceLabel = isWeb
+                    ? t("apps.kind.web")
+                    : (app.deviceName ?? t("apps.kind.program"));
+
+                  return (
+                    <div
+                      key={app.id}
+                      data-slot="app-card"
+                      className="flex flex-col gap-3 rounded-lg bg-field-fill p-3.5 transition-colors hover:bg-field-fill-hover"
+                    >
+                      <button
+                        type="button"
+                        className="flex cursor-pointer items-start gap-3 rounded-md text-left focus-visible:focus-outline"
+                        onClick={() => {
+                          setPendingTab(null);
+                          onSelect(app.id);
+                        }}
+                      >
+                        <PluginIcon
+                          name={app.name}
+                          seed={app.id}
+                          icon={app.icon}
+                          size="md"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
+                            <span className="truncate">{app.name}</span>
+                            {shareActive ? (
+                              <Badge
+                                variant="secondary"
+                                className="px-1.5 py-0 text-3xs font-normal"
+                              >
+                                <Globe
+                                  className="mr-0.5 size-2.5"
+                                  aria-hidden="true"
+                                />
+                                {t("apps.badges.shared")}
+                              </Badge>
+                            ) : null}
+                          </span>
+                          {app.description ? (
+                            <span className="mt-0.5 line-clamp-2 block text-2xs leading-relaxed text-muted-foreground">
+                              {app.description}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+
+                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1 text-2xs text-muted-foreground">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          {isWeb ? (
+                            <span className="truncate">{deviceLabel}</span>
+                          ) : (
+                            <>
+                              <StatusMark state={statusMarkForApp(status)} />
+                              <span className="truncate">{deviceLabel}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{statusLabelForApp(app, t)}</span>
+                            </>
+                          )}
+                        </div>
+
+                        {status === "offline" ? null : status === "running" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 text-xs"
+                            onClick={() => {
+                              setPendingTab(null);
+                              onSelect(app.id);
+                            }}
+                          >
+                            {t("apps.actions.open")}
+                          </Button>
+                        ) : status === "starting" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 text-xs"
+                            disabled
+                          >
+                            {t("apps.actions.starting")}
+                          </Button>
+                        ) : hasMissingConfig ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 text-xs"
+                            onClick={() => {
+                              setPendingTab({
+                                appId: app.id,
+                                tab: "settings",
+                              });
+                              onSelect(app.id);
+                            }}
+                          >
+                            {t("apps.actions.goToConfig")}
+                          </Button>
+                        ) : status === "failed" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 text-xs"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleQuickControl(app, "restart")
+                            }
+                          >
+                            <RotateCw className="size-3" aria-hidden="true" />
+                            {t("apps.actions.restart")}
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 text-xs"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleQuickControl(app, "start")
+                            }
+                          >
+                            <Play className="size-3" aria-hidden="true" />
+                            {t("apps.actions.start")}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {canAddDirectory ? (
+        <AddDirectoryAppDialog
+          open={addDirOpen}
+          onOpenChange={setAddDirOpen}
+          devices={devices}
+          port={port}
+          onAdded={(created) => {
+            setApps((prev) => [
+              created,
+              ...prev.filter((item) => item.id !== created.id),
+            ]);
+            setAnnouncement(
+              t("apps.announcements.registered", { name: created.name }),
+            );
+            onSelect(created.id);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

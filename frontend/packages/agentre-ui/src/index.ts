@@ -1007,6 +1007,7 @@ export {
 } from "./plugins/error-text";
 export type {
   PluginErrorCode,
+  PluginErrorSubject,
   PluginErrorTextProps,
   ResolvePluginErrorInput,
   ResolvedPluginError,
@@ -1084,3 +1085,47 @@ export type {
 export { renderCardIcon } from "./cards/icons";
 export { useCardMessages } from "./cards/messages";
 export type { TranscriptCardAnswer } from "./transcript/dto";
+
+// 应用页共享视图：两端共用列表、三页签详情、agent 授权弹窗、分享窗口与目录登记/删除确认；
+// 宿主数据、页面内嵌/新标签页渲染及跨设备操作均经 AppsPort 与 renderApp 注入。
+export { AppsView } from "./apps/apps-view";
+export type { AppsViewProps } from "./apps/apps-view";
+export { AppDetail } from "./apps/app-detail";
+export type { AppDetailProps } from "./apps/app-detail";
+export { AgentAccessDialog } from "./apps/agent-access-dialog";
+export type { AgentAccessDialogProps } from "./apps/agent-access-dialog";
+export { ShareDialog } from "./apps/share-dialog";
+export type { ShareDialogProps } from "./apps/share-dialog";
+export { AddDirectoryAppDialog } from "./apps/add-directory-app-dialog";
+export type { AddDirectoryAppDialogProps } from "./apps/add-directory-app-dialog";
+export { DeleteAppDialog } from "./apps/delete-app-dialog";
+export type { DeleteAppDialogProps } from "./apps/delete-app-dialog";
+export { AppSecretDialog } from "./apps/app-secret-dialog";
+export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
+export {
+  effectiveAppStatus,
+  isCrashLoopStopped,
+  isDirectoryApp,
+  isMarketManagedApp,
+  isShareExpired,
+  requiresShareVisitorAck,
+} from "./apps/types";
+export type {
+  AppAgentAccessView,
+  AppAgentOption,
+  AppControlAction,
+  AppEffectiveStatus,
+  AppKind,
+  AppOriginView,
+  AppRegisterDirectoryInput,
+  AppRuntimeState,
+  AppShareExpiry,
+  AppShareUnavailableReason,
+  AppShareUpdateInput,
+  AppShareView,
+  AppSourceKind,
+  AppStartedSessionView,
+  AppUpdateInput,
+  AppView,
+  AppsPort,
+} from "./apps/types";

@@ -1,0 +1,178 @@
+{
+  "apps": {
+    "title": "应用",
+    "searchPlaceholder": "搜索应用",
+    "backToList": "返回应用列表",
+    "detailTabsLabel": "应用详情页签",
+    "emptySearch": "没有找到「{{query}}」",
+    "notFound": "未找到该应用。",
+    "kind": {
+      "web": "网页",
+      "program": "程序"
+    },
+    "status": {
+      "running": "运行中",
+      "starting": "启动中",
+      "stopped": "已停止",
+      "failed": "出错",
+      "crashLoopStopped": "已停止重启",
+      "offline": "设备离线"
+    },
+    "badges": {
+      "shared": "已分享"
+    },
+    "empty": {
+      "title": "还没有应用",
+      "description": "从市场安装常用工具、登记本地目录，或让 agent 为你做一个。"
+    },
+    "add": {
+      "button": "添加",
+      "fromMarket": "从市场安装",
+      "localDirectory": "登记本地目录",
+      "createWithAgent": "让 agent 做一个",
+      "directoryTitle": "登记本地目录",
+      "directoryPath": "目录路径",
+      "directoryPlaceholder": "/path/to/app",
+      "browse": "浏览",
+      "device": "所在设备",
+      "pickDevice": "选择在线设备",
+      "submit": "登记"
+    },
+    "tabs": {
+      "view": "界面",
+      "settings": "设置",
+      "output": "输出"
+    },
+    "actions": {
+      "open": "打开",
+      "start": "启动",
+      "starting": "启动中…",
+      "stop": "停止",
+      "restart": "重新启动",
+      "share": "分享",
+      "shared": "已分享",
+      "shareExpired": "分享已到期",
+      "more": "更多操作",
+      "editWithAgent": "让 agent 修改",
+      "delete": "删除",
+      "viewOutput": "看输出",
+      "refresh": "刷新",
+      "retry": "重试",
+      "fill": "填写",
+      "goToConfig": "去填写",
+      "replace": "更换",
+      "reviewRequest": "处理授权"
+    },
+    "view": {
+      "notRunning": "应用未运行。",
+      "starting": "应用正在启动…",
+      "offline": "{{device}} 当前离线，恢复在线后可操作。",
+      "runningFallback": "应用正在运行。"
+    },
+    "settings": {
+      "runtimeHeading": "运行",
+      "autostart": "设备启动时自动运行",
+      "configHeading": "配置与密钥",
+      "saveConfig": "保存配置",
+      "secretSaved": "已保存",
+      "secretNotSet": "未填写",
+      "secretDialogSubtitle": "密钥仅保存在 {{device}} 上，不会同步到其他设备。",
+      "agentHeading": "使用 agent",
+      "allowAgent": "允许此应用使用 agent",
+      "pendingRequest": "此应用正在请求使用 agent。",
+      "deviceUnauthenticated": "该设备尚未登录账号，无法获取 agent 列表，暂不能开启授权。",
+      "allowedAgents": "可用的 agent",
+      "noAgents": "还没有可授权的 agent。",
+      "sessionsHeading": "它发起的会话",
+      "noSessions": "还没有发起过会话。",
+      "originHeading": "来源与权限",
+      "sourceMarket": "来自市场",
+      "sourceDirectory": "本地目录",
+      "sourceAgent": "由 agent 创建",
+      "sourceFile": "本地文件",
+      "permissions": "权限"
+    },
+    "output": {
+      "heading": "最近 1 MB 输出",
+      "empty": "还没有输出。",
+      "copy": "复制输出",
+      "copied": "已复制输出",
+      "offlineNotice": "设备当前离线，无法刷新输出。"
+    },
+    "agentAccess": {
+      "title": "允许「{{name}}」使用 agent？",
+      "description": "允许后，它可以向所选 agent 发起会话并读取结果，包括在后台运行，会消耗额度。",
+      "deny": "不允许",
+      "allow": "允许"
+    },
+    "share": {
+      "title": "分享「{{name}}」",
+      "unavailableNotLoggedIn": "需要先登录账号才能分享应用。",
+      "unavailableDomainNotConfigured": "服务器尚未配置应用域名，暂时无法分享。",
+      "linkLabel": "分享链接",
+      "copyLink": "复制链接",
+      "copiedLink": "已复制链接",
+      "openCount": "打开次数",
+      "passwordLabel": "密码",
+      "passwordPlaceholder": "留空表示不设密码（至少 6 位）",
+      "passwordSetPlaceholder": "已设密码，输入新密码可修改",
+      "passwordTooShort": "密码至少 6 位。",
+      "clearPassword": "清除密码",
+      "clearPasswordPending": "保存后将移除密码保护。",
+      "expiryLabel": "有效期",
+      "expiry": {
+        "1d": "1 天",
+        "7d": "7 天",
+        "30d": "30 天",
+        "never": "一直有效"
+      },
+      "expiresAt": "到期时间：{{time}}",
+      "expiredNotice": "链接已到期，访客打不开。",
+      "reopen": "重新开启",
+      "enable": "开启分享",
+      "disable": "关闭分享",
+      "saveSettings": "保存设置",
+      "updateContent": "更新分享内容",
+      "contentOutdated": "网页内容已更新，访客看到的仍是旧版本。",
+      "rotateLink": "换一个地址",
+      "rotateConfirmTitle": "旧地址会永久失效，确定换一个地址？",
+      "rotateConfirmAction": "确认更换",
+      "webNote": "分享时会把网页存一份到服务器，设备关机也能打开。访客不能通过按钮向 agent 发消息。",
+      "programDeviceNote": "程序在 {{device}} 上运行，设备离线或程序停止时访客打不开。",
+      "visitorAwareNote": "此应用支持访客模式，访客仅可查看受限内容。",
+      "visitorFullAccessWarning": "访客能用这个应用的全部功能。",
+      "visitorAgentWarning": "访客的操作可能会叫 agent、消耗你的额度。",
+      "visitorRiskAck": "我了解访客操作可能调用 agent 并消耗额度"
+    },
+    "delete": {
+      "title": "删除「{{name}}」？",
+      "managedDescription": "删除后会停止运行，并删除 Agentre 管理的应用文件、数据与密钥。",
+      "directoryDescription": "删除后会停止运行，并清除 Agentre 保存的数据与密钥；你自己的目录不会被删除。",
+      "webDescription": "删除后，这个网页应用会从你的账号中移除，已开启的分享链接也会失效。",
+      "shareInvalidated": "已开启的分享链接会同时失效。"
+    },
+    "announcements": {
+      "started": "已启动 {{name}}",
+      "stopped": "已停止 {{name}}",
+      "restarted": "已重新启动 {{name}}",
+      "deleted": "已删除 {{name}}",
+      "autostartUpdated": "已更新自动运行设置",
+      "configSaved": "配置已保存",
+      "secretsSaved": "密钥已保存",
+      "agentAccessUpdated": "已更新 agent 授权",
+      "shareEnabled": "已开启分享",
+      "shareDisabled": "已关闭分享",
+      "shareUpdated": "分享设置已更新",
+      "shareRotated": "已更换分享地址",
+      "shareContentRefreshed": "已更新分享内容",
+      "registered": "已登记 {{name}}"
+    },
+    "error": {
+      "deviceNeedsUpgrade": "设备版本过旧，请升级该设备后再使用应用。",
+      "crashLoop": "应用进程在 10 分钟内多次退出，已停止自动重启。",
+      "manifestInvalid": "应用清单格式无效，请检查清单文件后重试。",
+      "pathTraversal": "应用包含越界路径或指向目录外的符号链接，已拒绝安装。",
+      "duplicateKey": "同一账号内已存在同标识的应用，请先删除已有的应用后再安装。"
+    }
+  }
+}

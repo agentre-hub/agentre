@@ -159,16 +159,23 @@ export function extractErrorInfo(error: unknown): ResolvePluginErrorInput {
   return {};
 }
 
+export type PluginErrorSubject = "plugin" | "app";
+
 export interface PluginErrorTextProps {
   code?: string | null;
   raw?: string | null;
   missingConfig?: string[];
   missingCommand?: string;
+  /** 错误主语：应用视图传 `"app"` 以避免出现「插件」措辞。 */
+  subject?: PluginErrorSubject;
   className?: string;
   inline?: boolean;
 }
 
-function useFormattedPluginError(input: ResolvePluginErrorInput): {
+function useFormattedPluginError(
+  input: ResolvePluginErrorInput,
+  subject: PluginErrorSubject = "plugin",
+): {
   summary: string;
   raw?: string;
 } {
@@ -176,6 +183,7 @@ function useFormattedPluginError(input: ResolvePluginErrorInput): {
   const resolved = resolvePluginError(input);
   const items = input.missingConfig?.filter(Boolean) ?? [];
   const command = input.missingCommand?.trim();
+  const isApp = subject === "app";
 
   let summary: string;
   switch (resolved.code) {
@@ -206,25 +214,35 @@ function useFormattedPluginError(input: ResolvePluginErrorInput): {
       summary = t("plugins.error.noOnlineDevice");
       break;
     case "device_needs_upgrade":
-      summary = t("plugins.error.deviceNeedsUpgrade");
+      summary = isApp
+        ? t("apps.error.deviceNeedsUpgrade")
+        : t("plugins.error.deviceNeedsUpgrade");
       break;
     case "connect_failed":
       summary = t("plugins.error.connectFailed");
       break;
     case "crash_loop":
-      summary = t("plugins.error.crashLoop");
+      summary = isApp
+        ? t("apps.error.crashLoop")
+        : t("plugins.error.crashLoop");
       break;
     case "manifest_invalid":
-      summary = t("plugins.error.manifestInvalid");
+      summary = isApp
+        ? t("apps.error.manifestInvalid")
+        : t("plugins.error.manifestInvalid");
       break;
     case "path_traversal":
-      summary = t("plugins.error.pathTraversal");
+      summary = isApp
+        ? t("apps.error.pathTraversal")
+        : t("plugins.error.pathTraversal");
       break;
     case "checksum_mismatch":
       summary = t("plugins.error.checksumMismatch");
       break;
     case "duplicate_key":
-      summary = t("plugins.error.duplicateKey");
+      summary = isApp
+        ? t("apps.error.duplicateKey")
+        : t("plugins.error.duplicateKey");
       break;
     case "bind_expired":
       summary = t("plugins.error.bindExpired");
@@ -251,17 +269,21 @@ export function PluginErrorText({
   raw,
   missingConfig,
   missingCommand,
+  subject = "plugin",
   className,
   inline = false,
 }: PluginErrorTextProps) {
   const { t } = useUiTranslation();
   const [expanded, setExpanded] = React.useState(false);
-  const formatted = useFormattedPluginError({
-    code,
-    raw,
-    missingConfig,
-    missingCommand,
-  });
+  const formatted = useFormattedPluginError(
+    {
+      code,
+      raw,
+      missingConfig,
+      missingCommand,
+    },
+    subject,
+  );
 
   return (
     <div

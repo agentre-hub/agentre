@@ -16,6 +16,7 @@ import session from "./session.json";
 import transcript from "./transcript.json";
 import sandbox from "./sandbox.json";
 import plugins from "./plugins.json";
+import apps from "./apps.json";
 
 export default {
   ...cards,
@@ -34,4 +35,5 @@ export default {
   ...transcript,
   ...sandbox,
   ...plugins,
+  ...apps,
 };
