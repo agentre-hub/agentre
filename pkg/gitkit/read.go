@@ -400,7 +400,7 @@ func (r Repo) batchBlobSizes(ctx context.Context, entries []rawDiffEntry) (map[s
 		return nil, err
 	}
 	if res.err != nil {
-		return sizes, nil
+		return sizes, nil //nolint:nilerr // 大小只供界面展示，查不到就按未知处理，不让整个 diff 失败
 	}
 
 	lines := strings.Split(strings.TrimSuffix(string(res.stdout), "\n"), "\n")

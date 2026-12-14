@@ -273,11 +273,11 @@ func parseGitVersion(raw string) (verStr string, major, minor int, ok bool) {
 		return verStr, 0, 0, false
 	}
 	maj, err1 := strconv.Atoi(leadingDigits(parts[0]))
-	min, err2 := strconv.Atoi(leadingDigits(parts[1]))
+	minor, err2 := strconv.Atoi(leadingDigits(parts[1]))
 	if err1 != nil || err2 != nil {
 		return verStr, 0, 0, false
 	}
-	return verStr, maj, min, true
+	return verStr, maj, minor, true
 }
 
 func leadingDigits(s string) string {

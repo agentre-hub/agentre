@@ -84,8 +84,14 @@ describe("typed protobuf RPC methods", () => {
   });
 
   it("Given review git RPC methods, When encoded and decoded, Then heads/range/fileAt/merge/syncRemote round-trip", () => {
-    expect(rpcMethods.workspaceFsGitHeads.id).toBe(RpcMethod.WORKSPACE_FS_GIT_HEADS);
-    const headsReq = encodeRpcMethodRequest(11n, rpcMethods.workspaceFsGitHeads, { root: "/repo" });
+    expect(rpcMethods.workspaceFsGitHeads.id).toBe(
+      RpcMethod.WORKSPACE_FS_GIT_HEADS,
+    );
+    const headsReq = encodeRpcMethodRequest(
+      11n,
+      rpcMethods.workspaceFsGitHeads,
+      { root: "/repo" },
+    );
     expect(ProtobufRpcCodec.decode(headsReq).body).toMatchObject({
       case: "typedMethodRequest",
       methodId: RpcMethod.WORKSPACE_FS_GIT_HEADS,
@@ -108,20 +114,28 @@ describe("typed protobuf RPC methods", () => {
       value: { defaultBase: "main", originHasDefaultBase: true },
     });
 
-    expect(rpcMethods.workspaceFsGitRange.id).toBe(RpcMethod.WORKSPACE_FS_GIT_RANGE);
-    const rangeReq = encodeRpcMethodRequest(12n, rpcMethods.workspaceFsGitRange, {
-      root: "/repo",
-      base: "main",
-      head: "feat/x",
-      direct: false,
-    });
+    expect(rpcMethods.workspaceFsGitRange.id).toBe(
+      RpcMethod.WORKSPACE_FS_GIT_RANGE,
+    );
+    const rangeReq = encodeRpcMethodRequest(
+      12n,
+      rpcMethods.workspaceFsGitRange,
+      {
+        root: "/repo",
+        base: "main",
+        head: "feat/x",
+        direct: false,
+      },
+    );
     expect(ProtobufRpcCodec.decode(rangeReq).body).toMatchObject({
       case: "typedMethodRequest",
       method: "workspaceFsGitRange",
       value: { root: "/repo", base: "main", head: "feat/x", direct: false },
     });
 
-    expect(rpcMethods.workspaceFsGitFileAt.id).toBe(RpcMethod.WORKSPACE_FS_GIT_FILE_AT);
+    expect(rpcMethods.workspaceFsGitFileAt.id).toBe(
+      RpcMethod.WORKSPACE_FS_GIT_FILE_AT,
+    );
     const fileResp = ProtobufRpcCodec.encodeTypedMethodResponse(
       13n,
       rpcMethods.workspaceFsGitFileAt,
@@ -133,28 +147,40 @@ describe("typed protobuf RPC methods", () => {
       value: { exists: true, tooLarge: false },
     });
 
-    expect(rpcMethods.workspaceFsGitMerge.id).toBe(RpcMethod.WORKSPACE_FS_GIT_MERGE);
-    const mergeReq = encodeRpcMethodRequest(14n, rpcMethods.workspaceFsGitMerge, {
-      root: "/repo",
-      base: "main",
-      source: "feat/x",
-      expectedSource: "b".repeat(40),
-      method: "squash",
-      title: "Merge feat/x",
-    });
+    expect(rpcMethods.workspaceFsGitMerge.id).toBe(
+      RpcMethod.WORKSPACE_FS_GIT_MERGE,
+    );
+    const mergeReq = encodeRpcMethodRequest(
+      14n,
+      rpcMethods.workspaceFsGitMerge,
+      {
+        root: "/repo",
+        base: "main",
+        source: "feat/x",
+        expectedSource: "b".repeat(40),
+        method: "squash",
+        title: "Merge feat/x",
+      },
+    );
     expect(ProtobufRpcCodec.decode(mergeReq).body).toMatchObject({
       case: "typedMethodRequest",
       method: "workspaceFsGitMerge",
       value: { base: "main", source: "feat/x", method: "squash" },
     });
 
-    expect(rpcMethods.workspaceFsGitSyncRemote.id).toBe(RpcMethod.WORKSPACE_FS_GIT_SYNC_REMOTE);
-    const syncReq = encodeRpcMethodRequest(15n, rpcMethods.workspaceFsGitSyncRemote, {
-      root: "/repo",
-      remoteName: "agentre",
-      url: "https://app.agentrehub.com/git/p1.git",
-      pushBranch: "feat/x",
-    });
+    expect(rpcMethods.workspaceFsGitSyncRemote.id).toBe(
+      RpcMethod.WORKSPACE_FS_GIT_SYNC_REMOTE,
+    );
+    const syncReq = encodeRpcMethodRequest(
+      15n,
+      rpcMethods.workspaceFsGitSyncRemote,
+      {
+        root: "/repo",
+        remoteName: "agentre",
+        url: "https://app.agentrehub.com/git/p1.git",
+        pushBranch: "feat/x",
+      },
+    );
     expect(ProtobufRpcCodec.decode(syncReq).body).toMatchObject({
       case: "typedMethodRequest",
       method: "workspaceFsGitSyncRemote",

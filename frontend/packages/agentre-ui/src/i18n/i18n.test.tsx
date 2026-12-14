@@ -171,6 +171,8 @@ const DYNAMIC_KEY_PREFIXES = [
   "engineProfiles.profile.reason.",
   // project/directory-picker.tsx: t(`directoryPicker.failure.${key}`)
   "directoryPicker.failure.",
+  // project/hosting-section.tsx: t(`projectSettings.hosting.basePush.problem.${p.code}`)
+  "projectSettings.hosting.basePush.problem.",
   // org/icon-registry.ts: t(`${AGENTRE_UI_NAMESPACE}:iconRegistry.categories.${key}`)
   "iconRegistry.categories.",
   // engine/llm-provider-models/discover-error-panel.tsx:
