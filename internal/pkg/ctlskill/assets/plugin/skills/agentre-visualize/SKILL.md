@@ -8,13 +8,13 @@ description: "Answer format for Agentre chat: how to put an interactive card ins
 <!-- outside-agentre:begin -->
 ## 先确认标记
 
-运行 `printenv AGENTRE_UI`；没有输出就不在 Agentre 里，用文字回答，不画也不提。
+运行 `printenv AGENTRE_UI`；没有输出就不在 Agentre 里，改用文字，不提卡片。
 
 <!-- outside-agentre:end -->
 ## 什么时候画 / 不画
 
 - **画**：结果依赖可调数字或条件；比较方案；看趋势、占比或异常；讲先后步骤；要用户选择或填写几项。
-- **不画**：一两句说清的回答、改代码、查错、执行任务；长篇报告和简单表格用 Markdown。
+- **不画**：一两句说清的回答、改代码、查错、执行任务；长报告和简单表格用 Markdown。
 
 ## 规则
 
