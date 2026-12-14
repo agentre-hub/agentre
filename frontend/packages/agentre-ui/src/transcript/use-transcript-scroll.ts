@@ -216,11 +216,15 @@ export function useTranscriptScroll(
     const el = transcriptRef.current;
     if (!el) return false;
     const metrics = readScrollMetrics(el);
-    if (metrics.maxScrollTop >= guard.minMaxScrollTop) {
+    if (
+      metrics.clientHeight > 0 &&
+      metrics.maxScrollTop >= guard.minMaxScrollTop
+    ) {
       const nextScrollTop = guard.atBottom
         ? metrics.maxScrollTop
         : guard.scrollTop;
       el.scrollTop = nextScrollTop;
+      lastScrollTopRef.current = nextScrollTop;
       saveScrollSnapshot({
         atBottom: guard.atBottom,
         scrollTop: nextScrollTop,
@@ -241,7 +245,9 @@ export function useTranscriptScroll(
       if (!guard || guard.key !== scrollStateKey) return;
       if (restoreCollapsedScrollPosition()) return;
       if (collapsedScrollSaveGuardRef.current?.key !== scrollStateKey) return;
-      syncCollapsedPaintSuppression();
+      // 不在这里再次调 syncCollapsedPaintSuppression：若切回首帧未塌陷（转录已可见），
+      // 后续虚拟行挂载复测变矮超过 32px（如关右侧工具窗变宽、活动块收起、短回复实测
+      // 低于估值）是合法布局收敛，绝不能把已可见的转录反手藏成 visibility:hidden 锁 3 秒。
       collapsedRestoreFrameRef.current = window.requestAnimationFrame(tick);
     };
     collapsedRestoreFrameRef.current = window.requestAnimationFrame(tick);
@@ -249,7 +255,6 @@ export function useTranscriptScroll(
     cancelCollapsedRestoreFrame,
     scrollStateKey,
     restoreCollapsedScrollPosition,
-    syncCollapsedPaintSuppression,
   ]);
 
   React.useEffect(
@@ -302,7 +307,7 @@ export function useTranscriptScroll(
         if (restoreCollapsedScrollPosition()) return;
         // 期限到点时 restoreCollapsedScrollPosition 已经自行销账,guard 也就没了。
         if (collapsedScrollSaveGuardRef.current !== guard) return;
-        syncCollapsedPaintSuppression();
+        // 同 startCollapsedRestoreLoop：轮询只负责销账恢复，绝不反向隐藏已可见的转录。
         collapsedRestoreTimerRef.current = window.setTimeout(
           poll,
           COLLAPSED_RESTORE_POLL_MS,
@@ -313,11 +318,7 @@ export function useTranscriptScroll(
         COLLAPSED_RESTORE_POLL_MS,
       );
     },
-    [
-      cancelCollapsedRestoreTimer,
-      restoreCollapsedScrollPosition,
-      syncCollapsedPaintSuppression,
-    ],
+    [cancelCollapsedRestoreTimer, restoreCollapsedScrollPosition],
   );
 
   const armCollapsedScrollRestore = React.useCallback(
@@ -333,12 +334,11 @@ export function useTranscriptScroll(
         until: Date.now() + COLLAPSED_RESTORE_GUARD_MS,
       };
       collapsedScrollSaveGuardRef.current = guard;
-      // 抑制绘制不再随守卫「一armed 就латch 到底」,而是跟着**当下**是否真塌陷走。
-      // 守卫本身管两件事:①塌陷期间的滚动事件不许覆盖存档(skipWhileCollapsedHeight)
-      // ②塌陷期间别让用户看见错位的一帧。①必须覆盖整个切回窗口(塌陷可能晚一两帧
-      // 才发生),②只在真塌陷时才有意义 —— 把两者绑在一起,就变成「总高根本没塌陷也
-      // 照样藏着,等 rAF 来销账」,而 WKWebView 的 rAF 会整段停摆,用户看到 3 秒空屏
-      // (sess-3504,滚一下立刻恢复 —— 滚动是另一条销账路径)。
+      // 绘制抑制只在切回这一刻按当下是否真塌陷判定一次：
+      //   - 首帧已塌陷 → 暂挂 visibility:hidden，待 rAF/轮询销账或到期后放开；
+      //   - 首帧未塌陷 → 保持可见，后续 rAF/轮询绝不再反手隐藏（避免虚拟行挂载后
+      //     合法复测变矮误触发 3 秒白屏），同时仍保留守卫防止紧随其后的瞬时塌陷
+      //     滚动覆盖已保存位置。
       syncCollapsedPaintSuppression();
       startCollapsedRestoreLoop();
       startCollapsedRestoreTimer(guard);
@@ -543,7 +543,11 @@ export function useTranscriptScroll(
   React.useLayoutEffect(() => {
     const prev = prevActiveRef.current;
     prevActiveRef.current = active;
-    if (!active || prev) return;
+    if (!active) {
+      releaseCollapsedGuard();
+      return;
+    }
+    if (prev) return;
     const saved = loadTranscriptScrollState(scrollStateKey);
     if (saved && saved.scrollTop > 0) {
       armCollapsedScrollRestore(saved);
@@ -563,6 +567,7 @@ export function useTranscriptScroll(
   }, [
     active,
     armCollapsedScrollRestore,
+    releaseCollapsedGuard,
     saveBottomScrollPosition,
     scrollStateKey,
     skipWhileCollapsedHeight,

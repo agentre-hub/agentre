@@ -662,7 +662,9 @@ const HostedPeerPanel = React.memo(function HostedPeerPanel({
 function panelFrameClassName(active: boolean): string {
   const base = "h-full min-h-0 flex-1 flex-col";
   if (active) return `${base} relative z-10 flex`;
-  return `${base} invisible pointer-events-none absolute inset-0 z-0 flex overflow-hidden`;
+  // 隐藏面板加 content-visibility:hidden：保持 display:flex（不触发 display:none 契约变化），
+  // 同时让 WebKit 跳过隐藏面板的布局/绘制与 PositionIterator 逐字符回扫。
+  return `${base} invisible pointer-events-none absolute inset-0 z-0 flex overflow-hidden [content-visibility:hidden]`;
 }
 
 function MissingNewSessionAgent({

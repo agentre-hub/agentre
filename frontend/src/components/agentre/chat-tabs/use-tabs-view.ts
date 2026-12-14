@@ -6,6 +6,7 @@ import { tokenToCssColor } from "@agentre-hub/agentre-ui";
 import { useProjectTree } from "@/hooks/use-project-tree";
 import { reasonToPillText } from "@/lib/attention-display";
 import { findProjectColorToken, projectChain } from "@/lib/project-chain";
+import { clampSessionTitle } from "@/lib/session-title";
 import {
   useSessionAttentionList,
   type AttentionReason,
@@ -42,6 +43,62 @@ export type TabView = {
   lastMessageAt: number;
 };
 
+function sameStringArray(
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function reconcileTabViews(
+  prevById: ReadonlyMap<string, TabView>,
+  candidates: readonly TabView[],
+): { out: TabView[]; nextById: Map<string, TabView>; changed: boolean } {
+  const nextById = new Map<string, TabView>();
+  let changed = candidates.length !== prevById.size;
+  const out: TabView[] = [];
+  for (const candidate of candidates) {
+    const prev = prevById.get(candidate.id);
+    if (prev && sameTabView(prev, candidate)) {
+      nextById.set(candidate.id, prev);
+      out.push(prev);
+    } else {
+      changed = true;
+      nextById.set(candidate.id, candidate);
+      out.push(candidate);
+    }
+  }
+  return { out, nextById, changed };
+}
+
+function sameTabView(a: TabView, b: TabView): boolean {
+  return (
+    a.id === b.id &&
+    a.title === b.title &&
+    a.kind === b.kind &&
+    a.avatar.letter === b.avatar.letter &&
+    a.avatar.color === b.avatar.color &&
+    a.avatar.avatarDataUrl === b.avatar.avatarDataUrl &&
+    a.avatar.avatarIcon === b.avatar.avatarIcon &&
+    a.isPreview === b.isPreview &&
+    a.isPinned === b.isPinned &&
+    a.status === b.status &&
+    a.projectColor === b.projectColor &&
+    a.worktree === b.worktree &&
+    a.pillText === b.pillText &&
+    a.reason === b.reason &&
+    a.sessionId === b.sessionId &&
+    sameStringArray(a.projectChain, b.projectChain) &&
+    a.worktreeBranch === b.worktreeBranch &&
+    a.lastMessageAt === b.lastMessageAt
+  );
+}
+
 export function useTabsView(): TabView[] {
   const { t } = useTranslation();
   const tabs = useChatTabsStore((s) => s.tabs);
@@ -77,7 +134,7 @@ export function useTabsView(): TabView[] {
     return m;
   }, [attentionItems]);
 
-  return tabs.map((tab) => {
+  const candidates: TabView[] = tabs.map((tab): TabView => {
     const sid = sessionIdOf(tab.meta);
     const live = sid ? statuses.get(sid) : undefined;
     const reason = sid ? (attentionBySid.get(sid) ?? null) : null;
@@ -100,20 +157,10 @@ export function useTabsView(): TabView[] {
     const pid = meta?.projectId ?? 0;
     // Peer Tab 不落本地 session/meta store：标题与状态都从 tab 自带元数据取，
     // 项目色 / 来源 / 注意力一律不参与（R22：单端零变化）。
-    const peerActive =
-      tab.meta.kind === "peer"
-        ? {
-            title: tab.title ?? t("chatTabs.peer.title"),
-            status: "idle" as TabStatus,
-            projectColor: null as string | null,
-            chain: null as string[] | null,
-            lastMessageAt: 0,
-          }
-        : null;
-    if (peerActive) {
+    if (tab.meta.kind === "peer") {
       return {
         id: tab.id,
-        title: peerActive.title,
+        title: tab.title ?? t("chatTabs.peer.title"),
         kind: "peer",
         avatar: {
           letter: "⌁",
@@ -121,15 +168,15 @@ export function useTabsView(): TabView[] {
         },
         isPreview: tab.isPreview,
         isPinned: tab.isPinned,
-        status: peerActive.status,
-        projectColor: peerActive.projectColor,
+        status: "idle",
+        projectColor: null,
         worktree: false,
         pillText: null,
         reason: null,
         sessionId: 0,
-        projectChain: peerActive.chain,
+        projectChain: null,
         worktreeBranch: null,
-        lastMessageAt: peerActive.lastMessageAt,
+        lastMessageAt: 0,
       };
     }
     const projectColor =
@@ -140,7 +187,9 @@ export function useTabsView(): TabView[] {
     const identity = agentId ? agentByID.get(agentId) : undefined;
     return {
       id: tab.id,
-      title: meta?.title ?? tab.title ?? t("chatTabs.fallbackSession"),
+      title: clampSessionTitle(
+        meta?.title ?? tab.title ?? t("chatTabs.fallbackSession"),
+      ),
       kind: tab.meta.kind,
       avatar: avatarFromMeta(meta, identity),
       isPreview: tab.isPreview,
@@ -156,6 +205,17 @@ export function useTabsView(): TabView[] {
       lastMessageAt: meta?.lastMessageAt ?? 0,
     };
   });
+
+  // 按 tabId 稳定每项引用：某个 tab 状态变化时，其余未变化的 TabView 保持原对象引用，
+  // 让 TabBody 的 React.memo 生效，避免无关 tab 重绘。
+  const [prevById, setPrevById] = React.useState<Map<string, TabView>>(
+    () => new Map(candidates.map((c) => [c.id, c])),
+  );
+  const { out, nextById, changed } = reconcileTabViews(prevById, candidates);
+  if (changed) {
+    setPrevById(nextById);
+  }
+  return out;
 }
 
 function sessionIdOf(meta: { kind: string; sessionId?: number }): number {

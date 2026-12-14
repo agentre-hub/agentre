@@ -1,12 +1,16 @@
 // frontend/src/components/agentre/chat-tabs/tab.tsx
 import * as React from "react";
-import { Loader2, MonitorUp, Pin, TerminalSquare, X } from "lucide-react";
+import { MonitorUp, Pin, TerminalSquare, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { AgentAvatar, StatusDot } from "@agentre-hub/agentre-ui";
+import {
+  AgentAvatar,
+  StatusDot,
+  cn,
+  statusConfig,
+} from "@agentre-hub/agentre-ui";
 
-import { cn } from "@agentre-hub/agentre-ui";
-
+import { reasonToDisplayStatus } from "@/lib/attention-display";
 import type { AttentionReason } from "@/stores/attention-store";
 
 import type { SessionAvatar } from "../session-avatar";
@@ -61,13 +65,20 @@ export const Tab = React.forwardRef<
   const { t } = useTranslation();
 
   const running = status === "running";
+  const bgRunning = !running && reason === "bg_running";
   const badge = attentionBadgeOf(reason);
   // 需要你的 tab 标题提一档：不读胶囊、不看角标也能一眼扫出来。活动 tab 本来就是最亮的。
   const emphasize = !active && badge !== null;
-  // 尾部一格：running 时静止是 spinner、悬停换成 ×；否则活动 tab 常驻 ×、非活动 tab 悬停才出。
-  // 外壳有下限（tab-strip），这一格总放得下。
-  const closeVisibility =
-    active && !running ? "inline-flex" : "hidden group-hover/tab:inline-flex";
+  // 尾部一格专职关闭键：活动 tab 常驻 ×，非活动 tab 悬停才出；运行态移到头像右下角，
+  // 不再与关闭键抢位或悬停时消失。
+  const closeVisibility = active
+    ? "inline-flex"
+    : "hidden group-hover/tab:inline-flex";
+  const pillClassName =
+    statusConfig[reasonToDisplayStatus(reason, status)].pillClassName;
+  const cornerCutout = active
+    ? "shadow-[0_0_0_1.5px_var(--sheet-header)]"
+    : "shadow-[0_0_0_1.5px_var(--chrome)] group-hover/tab:shadow-[0_0_0_1.5px_var(--tab-hover)]";
 
   return (
     <div
@@ -87,7 +98,7 @@ export const Tab = React.forwardRef<
         // pointer-events-auto：外壳不接指针（见 tab-strip），指针命中落在这一层。
         // w-full：宽度只由外壳分配（tab-strip），这里再设 min-width 会撑出外壳、叠到下一格上。
         // 外壳有下限（tab-strip），Tab 只剩一档随宽度变：窄于 140px 理由胶囊让位给方块角标。
-        "group/tab pointer-events-auto relative isolate flex h-[38px] w-full items-center gap-1.5 px-2.5 text-xs",
+        "group/tab pointer-events-auto relative isolate flex h-[38px] w-full select-none items-center gap-1.5 px-2.5 text-xs",
         active
           ? "-z-[9] rounded-t-xl bg-sheet-header tab-flare"
           : "-z-10 tab-hover-sheet",
@@ -96,11 +107,23 @@ export const Tab = React.forwardRef<
       )}
       onClick={onActivate}
       onDoubleClick={onDoublePromote}
+      onMouseDown={(e) => {
+        rest.onMouseDown?.(e);
+        if (e.button === 1) e.preventDefault();
+      }}
+      onAuxClick={(e) => {
+        rest.onAuxClick?.(e);
+        if (e.button === 1) {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
     >
       {/* 颜色与可及名都来自共享 statusConfig（规格 2026-08-23 决策 9 的同源要求）。
           闲置维持今天的「没有记号」—— tab 条上一排灰点只是噪音。
-          running 只留 spinner：它本身有形状，不只靠颜色，不再叠一个点。
-          窄于 140px 胶囊收起时这颗点也收起，改由方块角上的记号说（见下）。 */}
+          running 在头像右下角画脉冲绿点（与对话页顶带 SessionHeaderAgentMark 同语法），
+          不再在行首叠一颗点。窄于 140px 胶囊收起时 waiting/error 的行首点收成右上角角标。 */}
       {status === "idle" || running ? null : (
         <StatusDot
           data-testid="tab-status-dot"
@@ -159,6 +182,33 @@ export const Tab = React.forwardRef<
             {badge === "approval" ? "!" : null}
           </span>
         ) : null}
+        {running ? (
+          // 运行态画在头像右下角（与对话页顶带 SessionHeaderAgentMark 同源），带轻脉冲，
+          // 宽档、窄档与悬停期间都保持可见。
+          <span
+            data-testid="tab-running-dot"
+            role="img"
+            aria-label={t("chatTabs.status.running")}
+            className={cn(
+              "absolute -right-[3px] -bottom-[3px] inline-flex size-[7px] items-center justify-center rounded-full bg-status-running",
+              cornerCutout,
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 rounded-full bg-status-running opacity-75 motion-safe:animate-ping"
+            />
+          </span>
+        ) : bgRunning ? (
+          <span
+            data-testid="tab-bg-running-dot"
+            aria-hidden="true"
+            className={cn(
+              "absolute -right-[3px] -bottom-[3px] inline-flex size-[6px] rounded-full bg-status-running opacity-75",
+              cornerCutout,
+            )}
+          />
+        ) : null}
       </span>
       {isPinned ? (
         <Pin
@@ -170,10 +220,10 @@ export const Tab = React.forwardRef<
       <span
         className={cn(
           "min-w-0 flex-1 truncate",
-          active
+          active || emphasize
             ? "font-medium text-foreground"
-            : emphasize
-              ? "font-medium text-foreground"
+            : running
+              ? "text-foreground"
               : "text-muted-foreground",
         )}
       >
@@ -181,16 +231,14 @@ export const Tab = React.forwardRef<
       </span>
       {pillText ? (
         // 窄于 140px 胶囊让位给方块角标：留着它标题只剩一两个字。
-        <span className="inline-flex shrink-0 items-center rounded-sm bg-status-waiting-bg px-1.5 text-[9px] font-semibold text-status-waiting-text @max-[140px]:hidden">
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center rounded-sm px-1.5 text-[9px] font-semibold @max-[140px]:hidden",
+            pillClassName,
+          )}
+        >
           {pillText}
         </span>
-      ) : null}
-      {running ? (
-        <Loader2
-          data-testid="tab-spinner"
-          className="size-3 shrink-0 animate-spin text-status-running group-hover/tab:hidden"
-          aria-hidden="true"
-        />
       ) : null}
       <button
         type="button"

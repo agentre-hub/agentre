@@ -1,5 +1,5 @@
 // frontend/src/components/agentre/chat-tabs/__tests__/use-tabs-view.test.tsx
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTabsView } from "../use-tabs-view";
@@ -431,5 +431,61 @@ describe("useTabsView 数据派生", () => {
       const { result } = renderHook(() => useTabsView());
       expect(result.current[0].reason).toBe("running");
     });
+  });
+
+  describe("Given 多个 Tab 已投影, When 仅其中一个会话的状态变化, Then 其余未变化的 TabView 保持原引用", () => {
+    it("未受影响的 Tab 复用上次的 TabView 对象，让 React.memo(TabBody) 真正跳过重渲染", () => {
+      useChatTabsStore.getState().openSessionInNewTab(901);
+      useChatTabsStore.getState().openSessionInNewTab(902);
+      useSessionMetaStore.getState().setMeta(901, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "One",
+        lastMessageAt: 10,
+        lastReadAt: 10,
+      });
+      useSessionMetaStore.getState().setMeta(902, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "Two",
+        lastMessageAt: 20,
+        lastReadAt: 20,
+      });
+
+      const { result, rerender } = renderHook(() => useTabsView());
+      const firstBefore = result.current[0];
+      const secondBefore = result.current[1];
+
+      act(() => {
+        useSessionStatusStore
+          .getState()
+          .upsert(901, { agentStatus: "running", needsAttention: false });
+      });
+      rerender();
+
+      expect(result.current[0]).not.toBe(firstBefore);
+      expect(result.current[0].status).toBe("running");
+      expect(result.current[1]).toBe(secondBefore);
+    });
+  });
+
+  it("Given 超长会话标题, When 投影到 TabView, Then 截断展示长度避免数千字直接落入 DOM", () => {
+    useChatTabsStore.getState().openSessionInNewTab(903);
+    useSessionMetaStore.getState().setMeta(903, {
+      agentId: 1,
+      agentName: "A",
+      agentColor: "agent-1",
+      projectId: 0,
+      title: "长".repeat(3500),
+      lastMessageAt: 10,
+      lastReadAt: 10,
+    });
+    const { result } = renderHook(() => useTabsView());
+    expect(result.current[0].title.length).toBeLessThanOrEqual(201);
+    expect(result.current[0].title.endsWith("…")).toBe(true);
   });
 });

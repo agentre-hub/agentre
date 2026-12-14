@@ -50,6 +50,13 @@ export function useTranscriptVirtualizer({
   const lastScrollRectRef = React.useRef({ height: 0, width: 0 });
   const lastScrollOffsetRef = React.useRef(0);
   const restoreScrollOffsetRef = React.useRef(false);
+  // TanStack Virtual 只在 scrollElement 首次挂上时订阅一次 observeElementRect /
+  // observeElementOffset，之后不会随 active 变化重订；两个回调都必须经 ref 读最新
+  // active，避免切走后 display:none 把 scrollRect 覆写成 0x0，或隐藏态首挂后滚回 0 失效。
+  const activeRef = React.useRef(active);
+  React.useLayoutEffect(() => {
+    activeRef.current = active;
+  });
   const [, forceRestoreRender] = React.useState(0);
 
   const observeScrollRect = React.useCallback(
@@ -66,9 +73,9 @@ export function useTranscriptVirtualizer({
         cb(next);
         return;
       }
-      cb(active ? next : lastScrollRectRef.current);
+      cb(activeRef.current ? next : lastScrollRectRef.current);
     },
-    [active],
+    [],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual intentionally owns mutable measurement callbacks.
@@ -91,7 +98,7 @@ export function useTranscriptVirtualizer({
       const el = scrollElement;
       const readOffset = () => {
         const offset = el?.scrollTop ?? 0;
-        if (active && !restoreScrollOffsetRef.current) {
+        if (activeRef.current && !restoreScrollOffsetRef.current) {
           lastScrollOffsetRef.current = offset;
           return offset;
         }

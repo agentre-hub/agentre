@@ -85,4 +85,10 @@ describe("indexRowFromMeta", () => {
     expect("href" in row()).toBe(false);
     expect(row({ href: "/s/1" }).href).toBe("/s/1");
   });
+
+  it("Given a multi-kilobyte title, When the row is built, Then it is clamped for single-line rendering", () => {
+    const out = row({ title: "长".repeat(3500) });
+    expect(out.title.length).toBeLessThanOrEqual(201);
+    expect(out.title.endsWith("…")).toBe(true);
+  });
 });

@@ -2,8 +2,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as dndSortable from "@dnd-kit/sortable";
-
 import { TabStrip } from "../tab-strip";
 import type { SessionMeta } from "@/stores/session-meta-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
@@ -310,28 +308,26 @@ describe("TabStrip", () => {
   });
 
   // Regression: TabTooltip(TooltipTrigger asChild) merges Radix Tooltip 自己的
-  // onPointerDown 进入 SortableTab 的 props(...rest)。若在 ContextMenuTrigger 上
-  // 把 {...listeners}({...rest} 之前)spread,rest.onPointerDown 会顶掉 dnd-kit
-  // PointerSensor 的 onPointerDown,鼠标拖拽彻底失效。listeners 必须在 rest 之后
-  // spread,确保 dnd-kit 的激活监听器赢。
-  it("dnd-kit 的 onPointerDown 不被 Tooltip 注入的 onPointerDown 覆盖", () => {
-    const pointerDownSpy = vi.fn();
-    const real = dndSortable.useSortable;
-    const spy = vi
-      .spyOn(dndSortable, "useSortable")
-      .mockImplementation((args) => {
-        const r = real(args);
-        return { ...r, listeners: { onPointerDown: pointerDownSpy } };
-      });
-
+  // onPointerDown 进入 SortableTab 的 props(...rest)。SortableTab 必须组合而不是
+  // 被 rest.onPointerDown 顶掉拖拽的 onPointerDown，否则鼠标拖拽彻底失效。
+  it("拖拽的 onPointerDown 不被 Tooltip 注入的 onPointerDown 覆盖", () => {
     useChatTabsStore.getState().openSessionInNewTab(1);
+    useChatTabsStore.getState().openSessionInNewTab(2);
     render(<TabStrip />);
 
-    const tab = screen.getByRole("tab");
-    fireEvent.pointerDown(tab);
+    const scroller = screen.getByRole("tablist")
+      .firstElementChild as HTMLElement;
+    const tab = screen.getAllByRole("tab")[0];
+    fireEvent.pointerDown(tab, {
+      button: 0,
+      pointerId: 1,
+      clientX: 40,
+      clientY: 20,
+    });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 60, clientY: 20 });
 
-    expect(pointerDownSpy).toHaveBeenCalled();
-    spy.mockRestore();
+    expect(scroller).toHaveAttribute("data-dragging-tabs", "true");
+    fireEvent.pointerCancel(window, { pointerId: 1 });
   });
 
   it("拖拽后 store.tabs 顺序反映新位置", () => {

@@ -98,79 +98,84 @@ export function TabTooltip({
       onOpenChange={(next) => setOpen(next && !gate?.closed)}
     >
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent
-        data-slot="tab-hover-card"
-        side="bottom"
-        sideOffset={6}
-        align="start"
-        className="w-[300px] max-w-[300px] rounded-lg px-3 pt-2.5 pb-3"
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
-          {projectChain && projectChain.length > 0 ? (
-            <>
-              <Folder
-                data-testid="tooltip-folder-icon"
-                className="size-3 shrink-0"
-                style={projectColor ? { color: projectColor } : undefined}
-                aria-hidden="true"
-              />
+      {/* 仅 open 时挂载 TooltipContent：避免关闭时 Radix Presence 为退场动画保活
+          @floating-ui/dom autoUpdate，在拖拽期逐帧对移动中的 Tab 调 getBoundingClientRect
+          与 getComputedStyle（实测单次拖拽多出 18–74 次 bcr、43–189 次 gcs 与 56–79ms 掉帧）。 */}
+      {open ? (
+        <TooltipContent
+          data-slot="tab-hover-card"
+          side="bottom"
+          sideOffset={6}
+          align="start"
+          className="w-[300px] max-w-[300px] rounded-lg px-3 pt-2.5 pb-3"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {projectChain && projectChain.length > 0 ? (
+              <>
+                <Folder
+                  data-testid="tooltip-folder-icon"
+                  className="size-3 shrink-0"
+                  style={projectColor ? { color: projectColor } : undefined}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                  {projectChain.join(" / ")}
+                </span>
+              </>
+            ) : (
               <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                {projectChain.join(" / ")}
+                {t("chatTabs.tooltip.noProject")}
               </span>
-            </>
-          ) : (
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {t("chatTabs.tooltip.noProject")}
-            </span>
-          )}
-          {keyboardIndex !== null ? (
-            <kbd className="shrink-0 rounded-sm bg-button-fill px-1.5 font-mono text-2xs text-muted-foreground">
-              ⌘{keyboardIndex}
-            </kbd>
-          ) : null}
-        </div>
-        {/* 标题是用户 / agent 的动态内容，不走 t()。 */}
-        <div className="mt-1.5 line-clamp-3 text-aux font-medium leading-normal break-all text-foreground">
-          {title}
-        </div>
-        <div className="mt-2 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground">
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1.5",
-              statusConfig[status].textClassName,
             )}
-          >
-            <StatusDot
-              data-testid="tab-tooltip-status-dot"
-              status={status}
-              size="xs"
-            />
-            {t(`chatTabs.status.${status}`)}
-          </span>
-          {lastMessageAt && lastMessageAt > 0 ? (
-            <>
-              <span aria-hidden="true" className="text-border-strong">
-                ·
-              </span>
-              <Ago at={lastMessageAt} />
-            </>
-          ) : null}
-          {worktreeBranch ? (
-            <>
-              <span aria-hidden="true" className="text-border-strong">
-                ·
-              </span>
-              <span
-                data-testid="tab-tooltip-branch"
-                className="inline-flex min-w-0 items-center gap-1"
-              >
-                <GitBranch className="size-3 shrink-0" aria-hidden="true" />
-                <span className="truncate font-mono">{worktreeBranch}</span>
-              </span>
-            </>
-          ) : null}
-        </div>
-      </TooltipContent>
+            {keyboardIndex !== null ? (
+              <kbd className="shrink-0 rounded-sm bg-button-fill px-1.5 font-mono text-2xs text-muted-foreground">
+                ⌘{keyboardIndex}
+              </kbd>
+            ) : null}
+          </div>
+          {/* 标题是用户 / agent 的动态内容，不走 t()。 */}
+          <div className="mt-1.5 line-clamp-3 text-aux font-medium leading-normal break-all text-foreground">
+            {title}
+          </div>
+          <div className="mt-2 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground">
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5",
+                statusConfig[status].textClassName,
+              )}
+            >
+              <StatusDot
+                data-testid="tab-tooltip-status-dot"
+                status={status}
+                size="xs"
+              />
+              {t(`chatTabs.status.${status}`)}
+            </span>
+            {lastMessageAt && lastMessageAt > 0 ? (
+              <>
+                <span aria-hidden="true" className="text-border-strong">
+                  ·
+                </span>
+                <Ago at={lastMessageAt} />
+              </>
+            ) : null}
+            {worktreeBranch ? (
+              <>
+                <span aria-hidden="true" className="text-border-strong">
+                  ·
+                </span>
+                <span
+                  data-testid="tab-tooltip-branch"
+                  className="inline-flex min-w-0 items-center gap-1"
+                >
+                  <GitBranch className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate font-mono">{worktreeBranch}</span>
+                </span>
+              </>
+            ) : null}
+          </div>
+        </TooltipContent>
+      ) : null}
     </Tooltip>
   );
 }
