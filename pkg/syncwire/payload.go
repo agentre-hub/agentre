@@ -504,6 +504,8 @@ type PluginManifest struct {
 	Publisher   string                 `json:"publisher,omitempty"`
 	Categories  []string               `json:"categories,omitempty"`
 	Homepage    string                 `json:"homepage,omitempty"`
+	Placement   string                 `json:"placement,omitempty"`
+	Skills      []string               `json:"skills,omitempty"`
 }
 
 // PluginManifestServer 是清单声明的单个 MCP 服务（不含任何密钥值，只记录环境变量与请求头的键名）。

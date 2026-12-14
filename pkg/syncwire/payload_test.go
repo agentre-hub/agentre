@@ -288,6 +288,8 @@ func payloadCases() []payloadCase {
 					Publisher:   "Agentre",
 					Categories:  []string{"collab"},
 					Homepage:    "https://agentrehub.com/plugins/telegram",
+					Placement:   syncwire.PluginPlacementDevice,
+					Skills:      []string{"send-msg"},
 				},
 				Config:       map[string]string{"API_BASE": "https://api.telegram.org"},
 				Placement:    syncwire.PluginPlacement{Mode: syncwire.PluginPlacementDevice, DeviceFingerprint: "sha256:box"},
@@ -314,7 +316,7 @@ func payloadCases() []payloadCase {
 				`"events":["turn.ended"],"event_body":true,"callbacks":["reply","approve","create"],` +
 				`"domains":["api.telegram.org"],"permissions":["network","subprocess"],` +
 				`"display_name":"Telegram","publisher":"Agentre","categories":["collab"],` +
-				`"homepage":"https://agentrehub.com/plugins/telegram"},` +
+				`"homepage":"https://agentrehub.com/plugins/telegram","placement":"device","skills":["send-msg"]},` +
 				`"config":{"API_BASE":"https://api.telegram.org"},` +
 				`"placement":{"mode":"device","device_fingerprint":"sha256:box"},` +
 				`"tool_modes":{"send_message":"ask"},"agent_sync_ids":["agent-1"],` +
