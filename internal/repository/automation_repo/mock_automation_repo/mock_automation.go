@@ -313,18 +313,18 @@ func (mr *MockAutomationRunRepoMockRecorder) ListByAutomation(ctx, automationID,
 }
 
 // ListNeedingReport mocks base method.
-func (m *MockAutomationRunRepo) ListNeedingReport(ctx context.Context, limit int) ([]*automation_entity.AutomationRun, error) {
+func (m *MockAutomationRunRepo) ListNeedingReport(ctx context.Context, accountID int64, limit int) ([]*automation_entity.AutomationRun, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListNeedingReport", ctx, limit)
+	ret := m.ctrl.Call(m, "ListNeedingReport", ctx, accountID, limit)
 	ret0, _ := ret[0].([]*automation_entity.AutomationRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListNeedingReport indicates an expected call of ListNeedingReport.
-func (mr *MockAutomationRunRepoMockRecorder) ListNeedingReport(ctx, limit any) *gomock.Call {
+func (mr *MockAutomationRunRepoMockRecorder) ListNeedingReport(ctx, accountID, limit any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNeedingReport", reflect.TypeOf((*MockAutomationRunRepo)(nil).ListNeedingReport), ctx, limit)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNeedingReport", reflect.TypeOf((*MockAutomationRunRepo)(nil).ListNeedingReport), ctx, accountID, limit)
 }
 
 // ListUnfinished mocks base method.

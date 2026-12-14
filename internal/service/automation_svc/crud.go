@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -38,7 +39,47 @@ func (s *automationSvc) List(ctx context.Context) ([]*AutomationItem, error) {
 	for _, a := range rows {
 		items = append(items, toItem(a, vc, last[a.ID]))
 	}
+	s.applyRemoteLastRuns(ctx, rows, items, vc)
 	return items, nil
+}
+
+// applyRemoteLastRuns 给「由别的设备执行」的自动化补上 server 上的上次运行：本机看不到那台
+// 设备的运行记录。取不到时保留本地值（列表不因为一次网络失败而不可用）。
+func (s *automationSvc) applyRemoteLastRuns(ctx context.Context, rows []*automation_entity.Automation,
+	items []*AutomationItem, vc *viewContext) {
+	if !vc.loggedIn || s.reporter == nil {
+		return
+	}
+	hasRemote := false
+	for _, a := range rows {
+		if !isExecutionDevice(a.ExecutionDeviceFingerprint, vc.self) {
+			hasRemote = true
+			break
+		}
+	}
+	if !hasRemote {
+		return
+	}
+	lastRuns, err := s.reporter.ListLastRuns(ctx)
+	if err != nil {
+		logger.Ctx(ctx).Warn("automation_svc.List: read remote last runs failed", zap.Error(err))
+		return
+	}
+	bySyncID := make(map[string]syncwire.AutomationLastRun, len(lastRuns))
+	for _, run := range lastRuns {
+		bySyncID[run.AutomationSyncID] = run
+	}
+	for i, a := range rows {
+		if isExecutionDevice(a.ExecutionDeviceFingerprint, vc.self) {
+			continue
+		}
+		run, ok := bySyncID[a.SyncID]
+		if !ok {
+			items[i].LastRun = nil
+			continue
+		}
+		items[i].LastRun = &AutomationLastRun{Status: run.Status, At: run.FiredAt}
+	}
 }
 
 func (s *automationSvc) Get(ctx context.Context, id int64) (*AutomationItem, error) {
@@ -292,7 +333,9 @@ func (s *automationSvc) item(ctx context.Context, a *automation_entity.Automatio
 	if err != nil {
 		return nil, err
 	}
-	return toItem(a, vc, last[a.ID]), nil
+	item := toItem(a, vc, last[a.ID])
+	s.applyRemoteLastRuns(ctx, []*automation_entity.Automation{a}, []*AutomationItem{item}, vc)
+	return item, nil
 }
 
 // toItem 把实体投影成 Wails 绑定用的 DTO：密钥只回占位、执行设备按这台机器的视角解释。

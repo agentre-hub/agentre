@@ -17,6 +17,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 const (
@@ -105,8 +107,24 @@ func (s *automationSvc) Trigger(ctx context.Context, req *TriggerRequest) (*Trig
 	return s.triggerLocked(ctx, a, req)
 }
 
+// RunNow 是界面的「立即运行」：本机是执行设备时走本机触发管线，否则交给 server 收件箱
+// （连同执行设备的名字与在线状态一起交回，界面据此写「已发送给 <设备名>」）。
 func (s *automationSvc) RunNow(ctx context.Context, automationID int64) (*TriggerResult, error) {
-	return s.Trigger(ctx, &TriggerRequest{AutomationID: automationID, Source: automation_entity.TriggerManual})
+	vc, err := s.loadViewContext(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.require(ctx, automationID)
+	if err != nil {
+		return nil, err
+	}
+	if isExecutionDevice(a.ExecutionDeviceFingerprint, vc.self) {
+		return s.Trigger(ctx, &TriggerRequest{AutomationID: automationID, Source: automation_entity.TriggerManual})
+	}
+	if !vc.loggedIn {
+		return nil, i18n.NewError(ctx, code.AutomationLoginRequired)
+	}
+	return s.remoteTrigger(ctx, a)
 }
 
 // triggerLocked 在「这条自动化的锁」里做完全部决定：忙不忙、跳过 / 排队 / 合并、跑脚本
@@ -564,6 +582,8 @@ func (s *automationSvc) touchChecked(ctx context.Context, automationID, at int64
 }
 
 func (s *automationSvc) publish(automationID int64) {
+	// 运行记录的变化同时要上报 server；定义的变化也顺手安排一次（没有待上报行时是空操作）。
+	s.scheduleReport()
 	if s.publisher == nil || automationID <= 0 {
 		return
 	}
@@ -661,10 +681,22 @@ func scriptFailureReason(ctx context.Context, res *SourceResult) string {
 	return res.Reason + "\n\n" + i18n.T(ctx, label, tail)
 }
 
-// ListRuns 读一条自动化的运行记录（新的在前），投影成 Wails 绑定用的 camelCase DTO。
+// ListRuns 读一条自动化的运行记录（新的在前）：本机执行的在本地读，别的设备执行的从
+// server 读；两条路径投影成同一份 Wails 绑定 DTO。
 func (s *automationSvc) ListRuns(ctx context.Context, automationID int64, limit int) ([]*AutomationRunItem, error) {
 	if automationID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
+	}
+	vc, err := s.loadViewContext(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.require(ctx, automationID)
+	if err != nil {
+		return nil, err
+	}
+	if !isExecutionDevice(a.ExecutionDeviceFingerprint, vc.self) {
+		return s.remoteRuns(ctx, a, limit)
 	}
 	rows, err := automation_repo.AutomationRun().ListByAutomation(ctx, automationID, limit)
 	if err != nil {
@@ -672,31 +704,76 @@ func (s *automationSvc) ListRuns(ctx context.Context, automationID int64, limit 
 	}
 	out := make([]*AutomationRunItem, 0, len(rows))
 	for _, row := range rows {
-		item := &AutomationRunItem{
-			ID: row.ID, Status: row.RunStatus, Trigger: row.TriggerSource,
-			FiredAt: row.FiredAt, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt,
-			DurationMs: row.DurationMs, ItemCount: row.ItemCount, Prompt: row.Prompt, Reason: row.Reason,
-			Items: []RunItem{},
-		}
-		if strings.TrimSpace(row.ItemsJSON) != "" {
-			var items []automation_entity.Item
-			if err := json.Unmarshal([]byte(row.ItemsJSON), &items); err != nil {
-				logger.Ctx(ctx).Warn("automation_svc.ListRuns: decode items failed",
-					zap.Int64("runId", row.ID), zap.Error(err))
-			}
+		out = append(out, runItemOf(row))
+	}
+	return out, nil
+}
+
+// remoteRuns 从 server 读别的执行设备产生的运行记录。
+func (s *automationSvc) remoteRuns(ctx context.Context, a *automation_entity.Automation, limit int) ([]*AutomationRunItem, error) {
+	if _, _, err := s.accountTarget(ctx, a.ID, false); err != nil {
+		return nil, err
+	}
+	if s.reporter == nil {
+		logger.Ctx(ctx).Error("automation_svc.remoteRuns: RunReporter is not configured",
+			zap.Int64("automationId", a.ID))
+		return nil, i18n.NewError(ctx, code.OperationFailed)
+	}
+	reports, err := s.reporter.ListRuns(ctx, a.SyncID, limit)
+	if err != nil {
+		return nil, s.accountError(ctx, err)
+	}
+	out := make([]*AutomationRunItem, 0, len(reports))
+	for i := range reports {
+		out = append(out, runItemOfReport(&reports[i]))
+	}
+	return out, nil
+}
+
+// runItemOf 把本地运行记录投影成界面 DTO。
+func runItemOf(row *automation_entity.AutomationRun) *AutomationRunItem {
+	item := &AutomationRunItem{
+		ID: row.ID, Status: row.RunStatus, Trigger: row.TriggerSource,
+		FiredAt: row.FiredAt, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt,
+		DurationMs: row.DurationMs, ItemCount: row.ItemCount, Prompt: row.Prompt, Reason: row.Reason,
+		Items: []RunItem{},
+	}
+	if strings.TrimSpace(row.ItemsJSON) != "" {
+		var items []automation_entity.Item
+		if err := json.Unmarshal([]byte(row.ItemsJSON), &items); err == nil {
 			for _, it := range items {
 				item.Items = append(item.Items, RunItem{Title: it.Title, DedupeKey: it.DedupeKey})
 			}
 		}
-		if row.SessionID > 0 || row.ConversationID != "" {
-			item.Session = &RunSession{
-				ID: row.SessionID, ConversationID: row.ConversationID, Title: row.SessionTitle,
-				DeviceFingerprint: row.SessionDeviceFingerprint, DeviceName: row.SessionDeviceName,
-			}
-		}
-		out = append(out, item)
 	}
-	return out, nil
+	if row.SessionID > 0 || row.ConversationID != "" {
+		item.Session = &RunSession{
+			ID: row.SessionID, ConversationID: row.ConversationID, Title: row.SessionTitle,
+			DeviceFingerprint: row.SessionDeviceFingerprint, DeviceName: row.SessionDeviceName,
+		}
+	}
+	return item
+}
+
+// runItemOfReport 把 server 上的一份运行记录投影成同一份界面 DTO：ID 是本地主键，跨端记录
+// 没有它（0），会话按对话标识打开。
+func runItemOfReport(report *syncwire.AutomationRunReport) *AutomationRunItem {
+	item := &AutomationRunItem{
+		Status: report.Status, Trigger: report.Trigger,
+		FiredAt: report.FiredAt, StartedAt: report.StartedAt, FinishedAt: report.FinishedAt,
+		DurationMs: report.DurationMs, ItemCount: report.ItemCount, Prompt: report.Prompt, Reason: report.Reason,
+		Items: []RunItem{},
+	}
+	for _, it := range report.Items {
+		item.Items = append(item.Items, RunItem{Title: it.Title, DedupeKey: it.DedupeKey})
+	}
+	if report.ConversationID != "" || report.SessionDeviceFingerprint != "" {
+		item.Session = &RunSession{
+			ConversationID: report.ConversationID, Title: report.SessionTitle,
+			DeviceFingerprint: devicefp.Carrier(report.SessionDeviceFingerprint), DeviceName: report.SessionDeviceName,
+		}
+	}
+	return item
 }
 
 // acquireScript 拿一个全局脚本执行槽；ctx 取消时不再等。

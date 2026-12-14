@@ -68,3 +68,28 @@ func (a *App) ProbeInterpreters() ([]automation_svc.InterpreterOption, error) {
 	res, err := automation_svc.Automation().ProbeInterpreters(a.ctx)
 	return res, codedError(err)
 }
+
+// ListAutomationExecDevices 是账号里可做执行设备的桌面端（含在线状态与本机标记）；
+// 未登录时为 null（界面不显示执行设备字段）。
+func (a *App) ListAutomationExecDevices() ([]*automation_svc.AutomationExecutionDevice, error) {
+	res, err := automation_svc.Automation().ListExecDevices(a.ctx)
+	return res, codedError(err)
+}
+
+// GetAutomationWebhook 查看 / 开启一条自动化的 Webhook 地址（第一次调用时 server 生成）。
+func (a *App) GetAutomationWebhook(id int64) (*automation_svc.AutomationWebhook, error) {
+	res, err := automation_svc.Automation().GetWebhook(a.ctx, id)
+	return res, codedError(err)
+}
+
+// RotateAutomationWebhook 重新生成 Webhook 地址，旧地址立即失效。
+func (a *App) RotateAutomationWebhook(id int64) (*automation_svc.AutomationWebhook, error) {
+	res, err := automation_svc.Automation().RotateWebhook(a.ctx, id)
+	return res, codedError(err)
+}
+
+// SetAutomationWebhookSecret 设置 / 清除签名密钥（空串 = 清除）；密钥从不回给界面。
+func (a *App) SetAutomationWebhookSecret(id int64, secret string) (*automation_svc.AutomationWebhook, error) {
+	res, err := automation_svc.Automation().SetWebhookSecret(a.ctx, id, secret)
+	return res, codedError(err)
+}

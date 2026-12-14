@@ -75,11 +75,23 @@ func (s *automationSvc) StartScheduler(parent context.Context) context.CancelFun
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.tick(ctx)
+				s.schedulerTick(ctx)
 			}
 		}
 	}()
+	// 调度器停了就不再防抖上报 / 拉收件箱：正在跑的那次请求跟着 ctx 收尾，留到下次启动补报。
+	go func() {
+		<-ctx.Done()
+		s.stopReportTimer()
+	}()
 	return cancel
+}
+
+// schedulerTick 是调度器每个 15 秒 tick 只做的事:推进定时触发。账号侧的收件箱拉取与
+// 运行记录上报**不在**这里重复跑 —— 它们由同步节奏(30 秒)、账号通道(重)连、推送信号与
+// 改动后的防抖驱动，避免两个周期同时认领 / 上报。
+func (s *automationSvc) schedulerTick(ctx context.Context) {
+	s.tick(ctx)
 }
 
 // recomputeNextRuns 从「现在」重算每一条的后次运行：关掉定时的折成 0，错过的点不补。

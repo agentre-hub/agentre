@@ -56,8 +56,10 @@ type AutomationRunRepo interface {
 	LatestByAutomationIDs(ctx context.Context, automationIDs []int64) (map[int64]*automation_entity.AutomationRun, error)
 	// ListUnfinished 返回排队中 / 运行中 / 等你处理的记录，供启动恢复与状态跟踪。
 	ListUnfinished(ctx context.Context) ([]*automation_entity.AutomationRun, error)
-	// ListNeedingReport 返回 revision > last_reported_revision 的记录（尚未上报 server）。
-	ListNeedingReport(ctx context.Context, limit int) ([]*automation_entity.AutomationRun, error)
+	// ListNeedingReport 返回**当前账号**的、自动化仍存活且已同步的、revision >
+	// last_reported_revision 的记录（尚未上报 server）。账号过滤在查询里做：先取前 N 行再
+	// 在 Go 里过滤，会让不属于当前账号的行永远占住这个窗口，上报彻底饿死。
+	ListNeedingReport(ctx context.Context, accountID int64, limit int) ([]*automation_entity.AutomationRun, error)
 	// MarkReported 把上报游标推进到 revision；若这期间 revision 又变了，这一次更新
 	// 不命中（影响 0 行），下一次仍会重发。
 	MarkReported(ctx context.Context, id, revision int64) error
@@ -372,12 +374,20 @@ func (r *automationRunRepo) ListUnfinished(ctx context.Context) ([]*automation_e
 	return rows, nil
 }
 
-func (r *automationRunRepo) ListNeedingReport(ctx context.Context, limit int) ([]*automation_entity.AutomationRun, error) {
+func (r *automationRunRepo) ListNeedingReport(ctx context.Context, accountID int64, limit int) ([]*automation_entity.AutomationRun, error) {
+	if accountID == 0 {
+		return nil, nil
+	}
 	var rows []*automation_entity.AutomationRun
-	q := db.Ctx(ctx).
-		Where("status = ?", consts.ACTIVE).
-		Where("revision > last_reported_revision").
-		Order("revision ASC, id ASC")
+	q := db.Ctx(ctx).Table("automation_runs").
+		Select("automation_runs.*").
+		Joins("JOIN automations ON automations.id = automation_runs.automation_id").
+		Where("automation_runs.status = ?", consts.ACTIVE).
+		Where("automations.status = ?", consts.ACTIVE).
+		Where("automations.sync_account_id = ?", accountID).
+		Where("automations.sync_id <> ''").
+		Where("automation_runs.revision > automation_runs.last_reported_revision").
+		Order("automation_runs.revision ASC, automation_runs.id ASC")
 	if limit > 0 {
 		q = q.Limit(limit)
 	}

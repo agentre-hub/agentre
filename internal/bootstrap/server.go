@@ -45,6 +45,7 @@ func InitServer(ctx context.Context) error {
 	syncSvc := sync_svc.New(svc)
 	sync_svc.SetDefault(syncSvc)
 	initDeviceFacts(svc, syncSvc)
+	initAutomationAccount(syncSvc)
 	logger.Ctx(ctx).Debug("bootstrap.InitServer: services initialized",
 		zap.Bool("hasServerURL", baseURL != ""))
 	return nil

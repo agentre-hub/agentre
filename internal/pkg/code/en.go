@@ -155,6 +155,9 @@ var enUS = map[int]string{
 	AutomationDispatchModelUnsupported:          "The target backend does not support the model this automation selects: %s",
 	AutomationDispatchPermissionModeUnsupported: "The target backend does not support the permission mode this automation selects: %s",
 	AutomationDispatchStartTurnFailed:           "This run's session could not be started: %s",
+	AutomationNotSynced:                         "This automation has not reached your account yet. Try again once it has synced.",
+	AutomationServerRejected:                    "%s",
+	AutomationServerRefused:                     "The server refused this request",
 
 	DepartmentNotFound:            "Department not found",
 	DepartmentNameDuplicated:      "A sibling department with this name already exists",

@@ -179,15 +179,24 @@ func TestAutomationRunRepoListByAutomation_GivenDeletedAutomation_ThenJoinsActiv
 
 func TestAutomationRunRepoListNeedingReport_GivenUnreportedRevision(t *testing.T) {
 	ctx, mock, repo := setupRunRepo(t)
-	mock.ExpectQuery("SELECT \\* FROM `automation_runs` WHERE status = \\? AND revision > last_reported_revision ORDER BY revision ASC, id ASC LIMIT \\?").
-		WithArgs(consts.ACTIVE, 50).
+	mock.ExpectQuery("SELECT automation_runs\\.\\* FROM `automation_runs` JOIN automations ON automations\\.id = automation_runs\\.automation_id WHERE automation_runs\\.status = \\? AND automations\\.status = \\? AND automations\\.sync_account_id = \\? AND automations\\.sync_id <> '' AND automation_runs\\.revision > automation_runs\\.last_reported_revision ORDER BY automation_runs\\.revision ASC, automation_runs\\.id ASC LIMIT \\?").
+		WithArgs(consts.ACTIVE, consts.ACTIVE, int64(7), 50).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "run_uid", "revision", "last_reported_revision"}).
 			AddRow(int64(11), "uid-1", int64(3), int64(2)))
 
-	got, err := repo.ListNeedingReport(ctx, 50)
+	got, err := repo.ListNeedingReport(ctx, 7, 50)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "uid-1", got[0].RunUID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 不属于任何账号（未登录 / 从未同步）时一条都不查：没有可上报的账号就没有待上报行。
+func TestAutomationRunRepoListNeedingReport_GivenNoAccount_ThenNoQuery(t *testing.T) {
+	ctx, mock, repo := setupRunRepo(t)
+	got, err := repo.ListNeedingReport(ctx, 0, 50)
+	require.NoError(t, err)
+	assert.Empty(t, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

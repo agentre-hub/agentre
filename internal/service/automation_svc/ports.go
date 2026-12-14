@@ -3,8 +3,10 @@ package automation_svc
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/agentre-hub/agentre/internal/pkg/scriptexec"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -26,6 +28,78 @@ type DeviceIdentity interface {
 	LoggedIn(ctx context.Context) (bool, error)
 	// DesktopDevices 账号里的桌面端设备；未登录时为空。
 	DesktopDevices(ctx context.Context) ([]AccountDevice, error)
+	// CurrentAccountID 是当前登录账号在本机的账号键（sync_accounts.id）；未登录为 0。
+	// 运行记录上报按它筛掉别的账号留下的行（换账号不能把上一个账号的运行记录传上去）。
+	CurrentAccountID(ctx context.Context) (int64, error)
+}
+
+// ErrAccountServerUnreachable 表示账号侧请求连不上 server（桌面端适配器把
+// server_svc.ErrServerUnreachable 翻成它）。界面显示本地化的「Server 不可达」。
+var ErrAccountServerUnreachable = errors.New("automation: account server unreachable")
+
+// ServerError 是 server 明确拒绝了一次账号侧请求：HTTP 状态、业务码与它自己的消息。
+// 上报据此分辨「坏请求（拆成逐条重发）」与「可重试（整轮停下，下个节奏再来）」；用户可见的
+// 动作据此把 server 的原话交出去。Err 保留原始错误供日志定位。
+type ServerError struct {
+	StatusCode int
+	Code       int
+	Message    string
+	Err        error
+}
+
+func (e *ServerError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return "automation: server rejected the request"
+}
+
+func (e *ServerError) Unwrap() error { return e.Err }
+
+// BadRequest 报告这是 server 判定请求本身有问题（4xx，且不是鉴权 / 版本 / 限流这类
+// 下一次也不会变的失败）。上报把这样的批量拆成逐条重发，单条仍被拒就跳过。
+func (e *ServerError) BadRequest() bool {
+	if e == nil || e.StatusCode < 400 || e.StatusCode >= 500 {
+		return false
+	}
+	switch e.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestTimeout,
+		http.StatusUpgradeRequired, http.StatusTooManyRequests:
+		return false
+	default:
+		return true
+	}
+}
+
+// Inbox 是 server 触发收件箱的取 / 确认口（生产实现转 server_svc.AutomationClient）。
+// 只有本机是执行设备的自动化的事件会被交回。
+type Inbox interface {
+	// Claim 认领一批事件；limit <= 0 按共享上限。
+	Claim(ctx context.Context, limit int) (*syncwire.AutomationInboxClaim, error)
+	// Ack 确认已经持久处理的事件；认领后未确认的事件在租约到期后重新可取。
+	Ack(ctx context.Context, eventIDs []string) error
+}
+
+// RunReporter 是运行记录的账号侧读写口：执行设备上报记录，别的设备与网页端从 server 读。
+type RunReporter interface {
+	// Report 上报一批记录，交回 accepted / gone。
+	Report(ctx context.Context, runs []syncwire.AutomationRunReport) (*syncwire.AutomationRunsResult, error)
+	// ListRuns 读一条自动化在 server 上的运行记录（新的在前）。
+	ListRuns(ctx context.Context, automationSyncID string, limit int) ([]syncwire.AutomationRunReport, error)
+	// ListLastRuns 读每条自动化最近一次运行的状态与触发时刻。
+	ListLastRuns(ctx context.Context) ([]syncwire.AutomationLastRun, error)
+}
+
+// RemoteAutomations 是「这条自动化由另一台设备执行」时走 server 的三个动作：立即运行、
+// 查看 / 重新生成 Webhook 地址、设置签名密钥。
+type RemoteAutomations interface {
+	RequestRun(ctx context.Context, automationSyncID string) (*syncwire.AutomationRunResult, error)
+	OpenWebhook(ctx context.Context, automationSyncID string) (*syncwire.AutomationWebhook, error)
+	RotateWebhook(ctx context.Context, automationSyncID string) (*syncwire.AutomationWebhook, error)
+	SetWebhookSecret(ctx context.Context, automationSyncID, secret string) (*syncwire.AutomationWebhook, error)
 }
 
 // ChangeNotifier 把本地定义的变化交给同步层（生产实现转 sync_svc.NotifyLocalChange）。

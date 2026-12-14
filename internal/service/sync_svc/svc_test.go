@@ -124,3 +124,28 @@ func TestNew_KeepsTheThirtySecondPoll(t *testing.T) {
 	assert.Equal(t, PollInterval, svc.tickEvery())
 	assert.Equal(t, PollInterval, (&service{}).tickEvery(), "零值也按生产的 30 秒算")
 }
+
+// Given 同步引擎的轮询在跑 When 一个旁听者登记在同步节奏上 Then 每个周期都通知它一次：
+// 自动化的收件箱兜底拉取与运行记录重试挂在这条节奏上，不另起第二个 30 秒循环。
+func TestStart_GivenACadenceListener_ThenItIsNotifiedOnEachPollTick(t *testing.T) {
+	h := newHarness(t, true)
+	registerProjects(t, nil)
+	h.svc.pollEvery = 5 * time.Millisecond
+	// 通道拨不通：这个用例只看轮询节奏。
+	tr := h.withAccountChannel(func(int) (<-chan localsync.AccountChannelFrame, error) {
+		return nil, errors.New("no channel")
+	})
+	h.svc.channelRetryWait = slowRetry
+	ticks := make(chan struct{}, 8)
+	h.svc.OnCadence(func(context.Context) { ticks <- struct{}{} })
+
+	h.svc.Start(context.Background())
+	t.Cleanup(h.svc.Stop)
+	awaitPull(t, tr.pulls, "轮询在跑")
+	select {
+	case <-ticks:
+	case <-time.After(2 * time.Second):
+		t.Fatal("同步节奏上的旁听者没有被通知")
+	}
+	h.svc.Stop()
+}

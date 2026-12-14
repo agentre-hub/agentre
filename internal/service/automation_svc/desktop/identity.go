@@ -2,12 +2,14 @@ package desktop
 
 import (
 	"context"
+	"strings"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
+	"github.com/agentre-hub/agentre/internal/repository/sync_account_repo"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -28,6 +30,14 @@ var (
 			return nil, nil
 		}
 		return svc.ListDevices(ctx)
+	}
+	// accountKeyOf 取 (server 地址, 远端用户主键) 在本机的账号键；单测替换它。
+	accountKeyOf = func(ctx context.Context, serverURL string, remoteUserID int64) (int64, error) {
+		accounts := sync_account_repo.SyncAccount()
+		if accounts == nil {
+			return 0, nil
+		}
+		return accounts.EnsureKey(ctx, serverURL, remoteUserID)
 	}
 )
 
@@ -51,6 +61,17 @@ func (DeviceIdentity) LoggedIn(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return row.IsLoggedIn(), nil
+}
+
+// CurrentAccountID 是当前登录账号在本机的账号键；未登录为 0。运行记录上报按它筛掉别的
+// 账号留下的行（R13a：换账号不能把上一个账号的运行记录传上去）。
+func (DeviceIdentity) CurrentAccountID(ctx context.Context) (int64, error) {
+	row, err := serverStateOf(ctx)
+	if err != nil || row == nil || !row.IsLoggedIn() {
+		return 0, err
+	}
+	url := strings.TrimRight(strings.TrimSpace(row.ServerURL), "/")
+	return accountKeyOf(ctx, url, row.ServerUserID)
 }
 
 // DesktopDevices 是账号里的桌面端。服务端够不着（离线、退避重试中）时交回空清单：未登录与离线

@@ -214,6 +214,9 @@ const (
 	AutomationDispatchModelUnsupported          // 选的模型目标后端不支持
 	AutomationDispatchPermissionModeUnsupported // 选的权限模式目标后端不支持
 	AutomationDispatchStartTurnFailed           // 这一轮回话起不来
+	AutomationNotSynced                         // 这条自动化还没同步到账号，稍后重试
+	AutomationServerRejected                    // server 拒绝并给出了自己的原因（%s）
+	AutomationServerRefused                     // server 拒绝了这次请求，没给原因
 )
 
 // Department 13000~13999

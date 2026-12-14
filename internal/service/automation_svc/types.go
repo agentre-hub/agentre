@@ -158,6 +158,13 @@ type DryRunResult struct {
 	Prompt string `json:"prompt"`
 }
 
+// AutomationWebhook 是 Webhook 管理界面的那一份数据：地址一直可见，HasSecret 只说设没设
+// 签名密钥 —— 密钥本身从不下发、也不进日志。
+type AutomationWebhook struct {
+	URL       string `json:"url"`
+	HasSecret bool   `json:"hasSecret"`
+}
+
 // InterpreterOption 是某解释器在本机的可用性，供前端下拉过滤 / 置灰 / 占位。
 type InterpreterOption struct {
 	Key       string `json:"key"`
@@ -174,6 +181,9 @@ const (
 	TriggerOutcomeSkipped        = "skipped"
 	TriggerOutcomeScriptFailed   = "script_failed"
 	TriggerOutcomeDispatchFailed = "dispatch_failed"
+	// TriggerOutcomeSent 表示这条自动化由另一台设备执行：触发事件已经交给 server 收件箱，
+	// 这台机器上没有开任何会话。
+	TriggerOutcomeSent = "sent"
 )
 
 // TriggerRequest 是一次触发。Events 是收件箱交来的远程 / Webhook 事件（定时与本机
@@ -191,6 +201,10 @@ type TriggerResult struct {
 	RunID   int64  `json:"runId"`
 	Status  string `json:"status"`
 	Reason  string `json:"reason"`
+	// DeviceName / DeviceOnline 只在 Outcome = sent 时有值：界面据此写「已发送给 <设备名>」，
+	// 离线时提示设备上线后执行。
+	DeviceName   string `json:"deviceName,omitempty"`
+	DeviceOnline bool   `json:"deviceOnline,omitempty"`
 }
 
 // RunItem 是运行记录里的一条条目（payload 只进提示词，不在列表里重复回传）。

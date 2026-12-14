@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
@@ -43,9 +44,24 @@ type AutomationSvc interface {
 	Trigger(ctx context.Context, req *TriggerRequest) (*TriggerResult, error)
 	// RunNow 是执行设备上的「立即运行」，等同于手动触发（停用的自动化也可以手动运行）。
 	RunNow(ctx context.Context, automationID int64) (*TriggerResult, error)
-	// ListRuns 读一条自动化的运行记录（新的在前）。
+	// ListRuns 读一条自动化的运行记录（新的在前）：本机执行的在本地读，别的设备执行的从
+	// server 读。
 	ListRuns(ctx context.Context, automationID int64, limit int) ([]*AutomationRunItem, error)
-	// StartScheduler 重算下次运行、恢复未收尾的记录，然后每 15 秒按定时触发。
+	// PullInbox 立刻拉取一次触发收件箱（推送提醒到达时由上层调用）。单飞：拉取期间再来的
+	// 请求会在这次结束后再跑一次。
+	PullInbox(ctx context.Context) error
+	// ReportRuns 立刻上报一次尚未上报的运行记录（同步节奏与改动后的防抖都调它）。
+	ReportRuns(ctx context.Context) error
+	// ListExecDevices 是账号里可做执行设备的桌面端（含在线状态与本机标记）；未登录时为 null。
+	ListExecDevices(ctx context.Context) ([]*AutomationExecutionDevice, error)
+	// GetWebhook 查看 / 开启一条自动化的 Webhook 地址（需要登录且已同步）。
+	GetWebhook(ctx context.Context, automationID int64) (*AutomationWebhook, error)
+	// RotateWebhook 重新生成 Webhook 地址，旧地址立即失效。
+	RotateWebhook(ctx context.Context, automationID int64) (*AutomationWebhook, error)
+	// SetWebhookSecret 设置 / 清除签名密钥（空串 = 清除）。
+	SetWebhookSecret(ctx context.Context, automationID int64, secret string) (*AutomationWebhook, error)
+	// StartScheduler 重算下次运行、恢复未收尾的记录，然后每 15 秒按定时触发，并在同一
+	// 节奏上兜底拉收件箱、重试运行记录上报。
 	StartScheduler(ctx context.Context) context.CancelFunc
 }
 
@@ -57,12 +73,25 @@ type automationSvc struct {
 	starter   SessionStarter
 	watcher   SessionWatcher
 	publisher Publisher
+	inbox     Inbox
+	reporter  RunReporter
+	remote    RemoteAutomations
 	// scriptSem 限制同时跑的数据源脚本数（不同自动化可以并行，但最多 4 个）。
 	scriptSem chan struct{}
 	locks     automationLocks
 	sched     schedulerState
 	// retryWait 是收尾写库失败后的等待口；生产是带上下文取消的定时器，测试可注入即时返回。
 	retryWait func(ctx context.Context, d time.Duration) bool
+
+	// inboxMu 护着收件箱拉取的「单飞 + 期间有请求就再跑一次」状态。
+	inboxMu    sync.Mutex
+	inboxBusy  bool
+	inboxAgain bool
+	// reportMu 护着运行记录上报的单飞状态与改动后的防抖定时器。
+	reportMu    sync.Mutex
+	reportBusy  bool
+	reportAgain bool
+	reportTimer *time.Timer
 }
 
 // Option 定制 New 构造出的实例。
@@ -88,6 +117,17 @@ func WithSessionWatcher(w SessionWatcher) Option { return func(s *automationSvc)
 
 // WithPublisher 注入运行记录 / 定义变化后的界面刷新口；不注入就静默。
 func WithPublisher(p Publisher) Option { return func(s *automationSvc) { s.publisher = p } }
+
+// WithInbox 注入 server 触发收件箱的取 / 确认口；不注入（单机 / 未登录）时拉取是空操作。
+func WithInbox(i Inbox) Option { return func(s *automationSvc) { s.inbox = i } }
+
+// WithRunReporter 注入运行记录的账号侧读写口；不注入时不上报、从本地读。
+func WithRunReporter(r RunReporter) Option { return func(s *automationSvc) { s.reporter = r } }
+
+// WithRemoteAutomations 注入「由另一台设备执行」时的立即运行与 Webhook 管理口。
+func WithRemoteAutomations(r RemoteAutomations) Option {
+	return func(s *automationSvc) { s.remote = r }
+}
 
 // New 构造实现。生产由 bootstrap 用真实端口装配。
 func New(opts ...Option) AutomationSvc {

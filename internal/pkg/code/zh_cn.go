@@ -155,6 +155,9 @@ var zhCN = map[int]string{
 	AutomationDispatchModelUnsupported:          "这条自动化选的模型不受目标后端支持：%s",
 	AutomationDispatchPermissionModeUnsupported: "这条自动化选的权限模式不受目标后端支持：%s",
 	AutomationDispatchStartTurnFailed:           "这次运行的会话起不来：%s",
+	AutomationNotSynced:                         "这条自动化还没同步到账号，同步完成后再试。",
+	AutomationServerRejected:                    "%s",
+	AutomationServerRefused:                     "服务器拒绝了这次请求",
 
 	DepartmentNotFound:            "部门不存在",
 	DepartmentNameDuplicated:      "同级部门下已存在同名部门",

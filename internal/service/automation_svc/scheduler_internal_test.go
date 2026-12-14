@@ -55,6 +55,7 @@ func (f *fakeIdentity) LoggedIn(context.Context) (bool, error) { return f.logged
 func (f *fakeIdentity) DesktopDevices(context.Context) ([]AccountDevice, error) {
 	return nil, nil
 }
+func (f *fakeIdentity) CurrentAccountID(context.Context) (int64, error) { return 0, nil }
 
 type fakeAutomationRepo struct {
 	mu     sync.Mutex
@@ -354,7 +355,7 @@ func (e *schedEnv) waitListUnfinished(t *testing.T) {
 	}
 }
 
-func (r *fakeRunRepo) ListNeedingReport(context.Context, int) ([]*automation_entity.AutomationRun, error) {
+func (r *fakeRunRepo) ListNeedingReport(context.Context, int64, int) ([]*automation_entity.AutomationRun, error) {
 	return nil, nil
 }
 func (r *fakeRunRepo) MarkReported(context.Context, int64, int64) error { return nil }

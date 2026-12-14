@@ -8,6 +8,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/peer"
+	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -68,6 +69,8 @@ func (a *App) onServerStateEvent(payload any) {
 		// 上一个服务端上 —— 新账号那边看不到这台桌面端，旧账号那边它还在线。
 		a.restartInboundPeer(context.Background())
 		dropAccountChannel()
+		// 登录之后立刻拉一次自动化收件箱、补报一次运行记录；调度器没起(非主实例)时是空操作。
+		automation_svc.NotifyAccountConnected(context.Background())
 	case "logged_out":
 		// 登记挂在 context.Background() 上，不主动停就要一直活到应用退出：已经登出的
 		// 桌面端仍以旧凭据在旧服务端上保持可寻址。

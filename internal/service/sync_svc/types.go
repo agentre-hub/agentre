@@ -71,6 +71,15 @@ type AccountChannelObserver interface {
 	OnAccountChannelConnected(fn func(ctx context.Context))
 }
 
+// CadenceObserver 是同步节奏上的旁听口,本包的引擎实现满足它。每个轮询周期(通道在时还包括
+// 每次通道触发的同步之外的那条兜底节奏)通知一次;自动化的收件箱兜底拉取与运行记录重试挂在
+// 这里,而不是另起一个独立定时器(规格「触发收件箱」:漏了提醒最迟约 30 秒内取到)。
+// 刻意不并进 SyncSvc:那是一张宽接口,别处有逐方法的测试替身。
+type CadenceObserver interface {
+	// OnCadence 登记一个旁听者:每个轮询周期在后台调它一次,它不能拖住同步。
+	OnCadence(fn func(ctx context.Context))
+}
+
 // DevicePresenceObserver 是 sync_svc 的可选能力：账号的设备清单变了时（有设备上线、
 // 配对或移除，server 的 device_presence 信号）通知旁听者。它不代表同步版本变了，不触发下行。
 type DevicePresenceObserver interface {

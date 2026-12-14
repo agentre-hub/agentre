@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc/desktop"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 )
 
 // initAutomation 装配自动化服务：本机与账号的设备身份、定义变化的同步通知、数据源脚本执行器，
@@ -16,5 +17,20 @@ func initAutomation() {
 		automation_svc.WithChangeNotifier(desktop.ChangeNotifier{}),
 		automation_svc.WithSessionStarter(desktop.SessionStarter{}),
 		automation_svc.WithSessionWatcher(desktop.SessionWatcher{}),
+		automation_svc.WithInbox(desktop.Inbox{}),
+		automation_svc.WithRunReporter(desktop.RunReporter{}),
+		automation_svc.WithRemoteAutomations(desktop.RemoteAutomations{}),
 	))
+}
+
+// initAutomationAccount 把自动化的账号侧挂到同步引擎上:每个同步周期兜底拉一次收件箱、
+// 重试一次运行记录上报;账号通道每次(重)连上立刻做一次。两个动作都只在调度器运行时
+// 工作(见 automation_svc.NotifyCadence),与调度器的启动门一致 —— 非主实例不在网上下手。
+func initAutomationAccount(syncSvc sync_svc.SyncSvc) {
+	if observer, ok := syncSvc.(sync_svc.CadenceObserver); ok {
+		observer.OnCadence(automation_svc.NotifyCadence)
+	}
+	if observer, ok := syncSvc.(sync_svc.AccountChannelObserver); ok {
+		observer.OnAccountChannelConnected(automation_svc.NotifyAccountConnected)
+	}
 }

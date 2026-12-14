@@ -81,6 +81,9 @@ type runEnv struct {
 	nowMs       int64
 	startFn     func(automation_svc.StartRequest) (*automation_svc.StartedSession, error)
 	started     []automation_svc.StartRequest
+	loggedIn    bool
+	accountID   int64
+	devices     []automation_svc.AccountDevice
 
 	updateCh  chan string
 	startedCh chan automation_svc.StartRequest
@@ -133,7 +136,19 @@ func newRunEnv(t *testing.T) *runEnv {
 		return selfFP, nil
 	}).AnyTimes()
 	e.id.EXPECT().LoggedIn(gomock.Any()).DoAndReturn(func(context.Context) (bool, error) {
-		return false, nil
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.loggedIn, nil
+	}).AnyTimes()
+	e.id.EXPECT().CurrentAccountID(gomock.Any()).DoAndReturn(func(context.Context) (int64, error) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.accountID, nil
+	}).AnyTimes()
+	e.id.EXPECT().DesktopDevices(gomock.Any()).DoAndReturn(func(context.Context) ([]automation_svc.AccountDevice, error) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return append([]automation_svc.AccountDevice(nil), e.devices...), nil
 	}).AnyTimes()
 	e.clock.EXPECT().Now().DoAndReturn(func() int64 { e.mu.Lock(); defer e.mu.Unlock(); return e.nowMs }).AnyTimes()
 	e.pub.EXPECT().AutomationChanged(gomock.Any()).DoAndReturn(func(id int64) {
@@ -157,6 +172,7 @@ func newRunEnv(t *testing.T) *runEnv {
 		}
 		return out, nil
 	}).AnyTimes()
+	e.repo.EXPECT().ListDue(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	e.repo.EXPECT().UpdateNextRunAt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, id, next int64) error {
 			e.mu.Lock()
@@ -354,6 +370,13 @@ func (e *runEnv) unfinished() []*automation_entity.AutomationRun {
 		}
 	}
 	return out
+}
+
+// setAccount 让这台机器以登录 / 未登录出现,并给出账号键与账号里的桌面端。
+func (e *runEnv) setAccount(loggedIn bool, accountID int64, devices ...automation_svc.AccountDevice) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.loggedIn, e.accountID, e.devices = loggedIn, accountID, devices
 }
 
 func (e *runEnv) setNow(ms int64) {
