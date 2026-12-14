@@ -187,6 +187,23 @@
       "description": "Deleting this session also removes all of its messages and cannot be undone.",
       "title": "Delete Session"
     },
+    "pluginPage": {
+      "errors": {
+        "offline": "The device is offline and cannot run plugin tools right now. Try again once it reconnects.",
+        "notFound": "This plugin is not installed on the device. Check its status in Plugins.",
+        "unavailable": "This plugin is currently unavailable. Check its status in Plugins and try again.",
+        "disabled": "This plugin is disabled. Enable it in Plugins to run its tools.",
+        "toolNotFound": "That plugin tool was not found. The plugin may have been updated.",
+        "wrongDevice": "This plugin is pinned to another device that is currently unreachable. Check that device's status.",
+        "notGranted": "This agent is not authorized to use this plugin.",
+        "toolOff": "This tool is turned off. Enable it in the plugin's tool settings to use it.",
+        "mismatch": "This page no longer matches an active plugin call. Run the tool again to refresh it.",
+        "needsConfig": "This plugin needs configuration before it can run. Open Plugins to finish setup.",
+        "needsLogin": "This plugin needs sign-in before it can run. Open Plugins to sign in and try again.",
+        "missingRuntime": "The device is missing the runtime required by this plugin. Open Plugins for details.",
+        "failed": "The plugin tool call failed. Try again in a moment."
+      }
+    },
     "errorCard": {
       "continueMessage": "Continue"
     },

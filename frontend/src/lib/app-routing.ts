@@ -18,6 +18,16 @@ import { getBrowserStorage } from "./platform";
 /** 记忆页：侧栏在 Hooks 之后（spec 2026-11-11「记忆页」）。 */
 const memoryPath = "/memory";
 
+/** 插件页根路径；单个插件设置路由为 `/plugins/<syncId>`。 */
+export const pluginsPath = "/plugins";
+
+/** 跳转到指定插件设置页的路由路径（供没接上提示条等入口复用）。 */
+export function pluginSettingsPath(pluginSyncId: string): string {
+  return pluginSyncId
+    ? `${pluginsPath}/${encodeURIComponent(pluginSyncId)}`
+    : pluginsPath;
+}
+
 export type NavItem = {
   icon: IconifyIcon;
   labelKey: string;

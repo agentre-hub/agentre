@@ -14,8 +14,21 @@
 //     Peer Tab 从 App 顶层拿到的完全相同。
 
 import * as React from "react";
-import type { TranscriptPorts } from "@agentre-hub/agentre-ui";
+import type {
+  CallPluginPageInput,
+  CallPluginPageResult,
+  FillComposerInput,
+  TranscriptPorts,
+} from "@agentre-hub/agentre-ui";
 
+import { loadScopedCardDraft, saveScopedCardDraft } from "@/lib/card-drafts";
+import {
+  decodePluginPageResultJson,
+  localizePluginPageError,
+} from "@/lib/plugin-page-errors";
+
+import { CallPluginPage } from "../../../../wailsjs/go/app/App";
+import { plugin_svc } from "../../../../wailsjs/go/models";
 import { usePeerSessionsStore } from "../../../stores/peer-session-store";
 import { useDesktopTranscriptPorts } from "../transcript-ports-desktop";
 
@@ -42,17 +55,30 @@ export function usePeerTranscriptPorts({
   fingerprint,
   conversationId,
   onOutcome,
+  onFillComposer,
 }: {
   fingerprint: string;
   conversationId: string;
   onOutcome: (outcome: PeerReplyOutcome) => void;
+  onFillComposer?: (input: FillComposerInput) => void;
 }): TranscriptPorts {
   const desktop = useDesktopTranscriptPorts();
   // 端口对象的同一性是转录行级 memo 不被击穿的前提，回调因此走 ref。
   const onOutcomeRef = React.useRef(onOutcome);
+  const onFillComposerRef = React.useRef(onFillComposer);
+  const activeKeyRef = React.useRef({ fingerprint, conversationId });
+  const mountedRef = React.useRef(true);
   React.useEffect(() => {
     onOutcomeRef.current = onOutcome;
-  }, [onOutcome]);
+    onFillComposerRef.current = onFillComposer;
+    activeKeyRef.current = { fingerprint, conversationId };
+  }, [conversationId, fingerprint, onFillComposer, onOutcome]);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   return React.useMemo<TranscriptPorts>(() => {
     // store 的提交口把失败折成 { error } 交回而不是 reject；卡片的失败态（不锁卡、
@@ -99,6 +125,46 @@ export function usePeerTranscriptPorts({
       answerToolApproval: unsupported,
       resolveExecApproval: unsupported,
       resolvePlanAction: unsupported,
+      // 对端 PeerRun/PeerSteer 暂不携带 CardAnswer，显式不挂以防误发无结构回话。
+      sendCardAnswer: undefined,
+      fillComposer: (input) => onFillComposerRef.current?.(input),
+      // Peer Tab 共用占位 PEER_CARD_SESSION_ID，按对端 conversationId 隔离本机草稿。
+      loadCardDraft: (key) => loadScopedCardDraft(conversationId, key),
+      saveCardDraft: (key, values) =>
+        saveScopedCardDraft(conversationId, key, values),
+      // 转发给会话所在对端设备校验并走同一套工具闸门，不设客户端超时。
+      callPluginPage: async (
+        input: CallPluginPageInput,
+      ): Promise<CallPluginPageResult> => {
+        const callFP = fingerprint;
+        const callConvId = conversationId;
+        let res: plugin_svc.CallPluginPageResult;
+        try {
+          res = await CallPluginPage(
+            plugin_svc.CallPluginPageInput.createFrom({
+              conversationId: callConvId,
+              pluginSyncId: input.pluginSyncId,
+              callId: input.callId,
+              tool: input.tool,
+              arguments: (input.arguments ?? {}) as unknown as number[],
+              deviceFingerprint: callFP,
+            }),
+          );
+        } catch (error) {
+          throw new Error(localizePluginPageError(error), { cause: error });
+        }
+        if (
+          !mountedRef.current ||
+          activeKeyRef.current.fingerprint !== callFP ||
+          activeKeyRef.current.conversationId !== callConvId
+        ) {
+          throw new Error(localizePluginPageError(new Error("stale")));
+        }
+        return {
+          resultJson: decodePluginPageResultJson(res?.resultJson),
+          isError: Boolean(res?.isError),
+        };
+      },
     };
   }, [desktop, fingerprint, conversationId]);
 }

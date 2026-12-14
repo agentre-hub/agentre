@@ -30,6 +30,8 @@ export type SessionMetaSnapshot = {
   title: string;
   lastMessageAt?: number;
   lastReadAt?: number;
+  // conversationId 是这条会话的全局 UUID，供插件页面调用（CallPluginPage）寻址。
+  conversationId?: string;
   // permissionModeAtLaunch 是 CLI spawn 时下发的快照,session 生命周期内不变。
   // PlanApproveCard 据此判断 ExitPlanMode 弹卡要不要给 bypass 选项。
   permissionModeAtLaunch?: string;

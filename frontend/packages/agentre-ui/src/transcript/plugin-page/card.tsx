@@ -58,18 +58,21 @@ export function normalizePluginPageToolResult(
 
   if (isRecord(parsed)) {
     const effectiveError = Boolean(isError || parsed.isError);
+    const meta = isRecord(parsed._meta) ? parsed._meta : undefined;
     if (Array.isArray(parsed.content)) {
       return {
         content: parsed.content,
         ...(parsed.structuredContent !== undefined
           ? { structuredContent: parsed.structuredContent }
           : {}),
+        ...(meta !== undefined ? { _meta: meta } : {}),
         ...(effectiveError ? { isError: true } : {}),
       };
     }
     return {
       content: [{ type: "text", text: JSON.stringify(parsed) }],
       structuredContent: parsed,
+      ...(meta !== undefined ? { _meta: meta } : {}),
       ...(effectiveError ? { isError: true } : {}),
     };
   }

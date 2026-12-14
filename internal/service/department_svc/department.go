@@ -156,6 +156,7 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 	for _, a := range agents {
 		item := &AgentItem{
 			ID:            a.ID,
+			SyncID:        a.SyncID,
 			Name:          a.Name,
 			Description:   a.Description,
 			AvatarColor:   a.AvatarColor,

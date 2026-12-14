@@ -47,6 +47,7 @@ function isSameMeta(a: SessionMeta, b: SessionMeta): boolean {
     a.title === b.title &&
     (a.lastMessageAt ?? 0) === (b.lastMessageAt ?? 0) &&
     (a.lastReadAt ?? 0) === (b.lastReadAt ?? 0) &&
+    (a.conversationId ?? "") === (b.conversationId ?? "") &&
     (a.permissionModeAtLaunch ?? "") === (b.permissionModeAtLaunch ?? "")
   );
 }

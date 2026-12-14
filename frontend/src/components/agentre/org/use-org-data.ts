@@ -14,6 +14,7 @@ import {
   MoveDepartment,
   ReorderAgents,
   ReorderDepartments,
+  SetAgentUIEnabled,
   SetDepartmentEngine,
   SetMemberEngine,
   SetMemberModelOverride,
@@ -24,10 +25,10 @@ import {
   UpdateDepartment,
   UploadAgentAvatar,
 } from "../../../../wailsjs/go/app/App";
-import type {
-  engine_profile_svc,
+import {
   agent_svc,
-  department_svc,
+  type engine_profile_svc,
+  type department_svc,
 } from "../../../../wailsjs/go/models";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
@@ -166,6 +167,10 @@ export function useOrgData() {
       mutate(() => UploadAgentAvatar(req)),
     deleteAgentAvatar: (req: agent_svc.DeleteAvatarRequest) =>
       mutate(() => DeleteAgentAvatar(req)),
+    setAgentUIEnabled: (req: { id: number; enabled: boolean }) =>
+      mutate(() =>
+        SetAgentUIEnabled(agent_svc.SetUIEnabledRequest.createFrom(req)),
+      ),
     // 引擎设置的窄写口不发 config:changed：同走 mutate，写完 LoadOrg 重拉，索引行尾的生效
     // 配置名随之更新。入参是 member-engine.ts 的纯对象形状，原样交给绑定。
     setMemberEngine: (req: MemberEngineRequest) =>

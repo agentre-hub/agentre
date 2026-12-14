@@ -12,7 +12,7 @@ import {
   TranscriptRowView,
 } from "../transcript-row-view";
 import { buildTranscriptRows } from "../transcript-rows";
-import { PluginPageCard } from "./card";
+import { PluginPageCard, normalizePluginPageToolResult } from "./card";
 
 function dispatchFrom(source: unknown, data: unknown) {
   window.dispatchEvent(
@@ -383,5 +383,105 @@ describe("PluginPageCard", () => {
 
     expect(screen.getByTestId("plugin-page-card")).toBeDefined();
     expect(screen.getByText("Linear")).toBeDefined();
+  });
+
+  it("Given a plugin tool result carrying _meta, When normalized or forwarded to the page, Then _meta is preserved intact", async () => {
+    const meta = {
+      ui: { resourceUri: "ui://db/table" },
+      pagination: { cursor: "next-2", hasMore: true },
+    };
+
+    expect(
+      normalizePluginPageToolResult({
+        content: [{ type: "text", text: "10 rows" }],
+        structuredContent: { rows: [1, 2] },
+        _meta: meta,
+      }),
+    ).toEqual({
+      content: [{ type: "text", text: "10 rows" }],
+      structuredContent: { rows: [1, 2] },
+      _meta: meta,
+    });
+
+    expect(
+      normalizePluginPageToolResult({
+        rows: [1, 2],
+        _meta: meta,
+      }),
+    ).toEqual({
+      content: [
+        { type: "text", text: JSON.stringify({ rows: [1, 2], _meta: meta }) },
+      ],
+      structuredContent: { rows: [1, 2], _meta: meta },
+      _meta: meta,
+    });
+
+    const callPluginPage = vi.fn(async () => ({
+      resultJson: {
+        content: [{ type: "text", text: "page 2" }],
+        _meta: { pagination: { cursor: "next-3" } },
+      },
+    }));
+
+    const pageWithMeta: TranscriptBlockPluginPage = {
+      ...samplePage,
+      resultJson: {
+        content: [{ type: "text", text: "page 1" }],
+        _meta: meta,
+      },
+    };
+
+    const { container } = render(
+      <TranscriptPortsProvider ports={makePorts({ callPluginPage })}>
+        <PluginPageCard page={pageWithMeta} sessionId={11} />
+      </TranscriptPortsProvider>,
+    );
+
+    const iframe = container.querySelector("iframe")!;
+    const postMessage = vi.fn();
+    Object.defineProperty(iframe, "contentWindow", {
+      configurable: true,
+      value: { postMessage },
+    });
+
+    dispatchFrom(iframe.contentWindow, {
+      jsonrpc: "2.0",
+      method: "ui/notifications/initialized",
+      params: {},
+    });
+
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          content: [{ type: "text", text: "page 1" }],
+          _meta: meta,
+        },
+      },
+      "*",
+    );
+
+    postMessage.mockClear();
+    dispatchFrom(iframe.contentWindow, {
+      jsonrpc: "2.0",
+      id: 77,
+      method: "tools/call",
+      params: { name: "next_page", arguments: { cursor: "next-2" } },
+    });
+
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        {
+          jsonrpc: "2.0",
+          id: 77,
+          result: {
+            content: [{ type: "text", text: "page 2" }],
+            _meta: { pagination: { cursor: "next-3" } },
+          },
+        },
+        "*",
+      );
+    });
   });
 });

@@ -612,6 +612,7 @@ type ChatSessionLite struct {
 
 type ChatSessionDetail struct {
 	ID                 int64  `json:"id"`
+	ConversationID     string `json:"conversationId,omitempty"`
 	AgentID            int64  `json:"agentId"`
 	AgentName          string `json:"agentName"`
 	AgentColor         string `json:"agentColor"`

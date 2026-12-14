@@ -25,6 +25,7 @@ function optimisticUser(
   sid: number,
   text: string,
   images: ChatImageAttachment[] = [],
+  cardAnswer?: Record<string, unknown>,
 ): SvcChatMessage {
   const blocks: Array<Record<string, unknown>> = [];
   if (text) blocks.push({ type: "text", text });
@@ -43,6 +44,7 @@ function optimisticUser(
     sessionId: sid,
     role: "user",
     blocks,
+    ...(cardAnswer ? { cardAnswer } : {}),
     model: "",
     promptTokens: 0,
     completionTokens: 0,

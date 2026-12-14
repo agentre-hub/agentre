@@ -41,7 +41,10 @@ import {
 } from "../../../../wailsjs/go/app/App";
 import { chat_svc } from "../../../../wailsjs/go/models";
 
-import { copyTextWithToast } from "@agentre-hub/agentre-ui";
+import {
+  copyTextWithToast,
+  type SendCardAnswerInput,
+} from "@agentre-hub/agentre-ui";
 
 type ChatSession = ReturnType<typeof useChatSession>;
 type ChatAgentItem = chat_svc.ChatAgentItem;
@@ -119,6 +122,8 @@ type ChatActions = {
     message: ChatComposerSubmit,
     permissionModeOverride?: string,
   ) => Promise<void>;
+  /** 对话卡片按钮回话：空闲时发新轮，运行中排队，携带 CardAnswer；失败抛错供卡片恢复可操作态。 */
+  doSendCardAnswer: (input: SendCardAnswerInput) => Promise<void>;
   doStop: (sid: number) => Promise<void>;
   /** 当前会话已点停止、这一轮还没结束。提交位与顶带的停止键共用这一份。 */
   stopping: boolean;
@@ -762,8 +767,106 @@ function useChatActions({
     void doSend(sessionId, session?.agentId ?? 0, submit);
   }
 
+  /**
+   * 对话卡片按钮提交：把可读正文与结构化 CardAnswer 发回当前会话。
+   * 运行中按既有规则排队，遇到无活跃轮自动回落到直接发送；任何失败必须向调用方 reject
+   * （卡片据此恢复可操作态），且不动输入框里用户可能正在编辑的草稿。
+   */
+  async function doSendCardAnswer(input: SendCardAnswerInput): Promise<void> {
+    const targetSessionId = input.sessionId ?? sessionId;
+    const agentId = session?.agentId ?? newSessionAgent?.id ?? 0;
+    const text = input.text.trim();
+    if (!targetSessionId || !agentId || !text) {
+      throw new Error(t("common.operationFailed"));
+    }
+
+    const cardAnswer = {
+      digest: input.digest,
+      index: input.index,
+      action: input.action,
+      ...(input.buttonText ? { buttonText: input.buttonText } : {}),
+      valuesJson: input.values as unknown as number[],
+    };
+
+    const sendDirect = async () => {
+      followTranscriptBottom();
+      setSendInFlight(true);
+      try {
+        const resp = await SendChatMessage(
+          chat_svc.SendRequest.createFrom({
+            sessionId: targetSessionId,
+            agentId,
+            text,
+            projectId: 0,
+            permissionMode: isModeSwitchable ? permissionModeValue : "",
+            cardAnswer,
+          }),
+        );
+        setMessages((prev) =>
+          mergeTurnRows(prev, [
+            optimisticUser(
+              resp.userMessageId,
+              resp.sessionId,
+              text,
+              [],
+              cardAnswer,
+            ),
+            optimisticAssistantPlaceholder(
+              resp.assistantMessageId,
+              resp.sessionId,
+            ),
+          ]),
+        );
+        beginTurn(openStream, {
+          name: resp.stream,
+          sessionId: resp.sessionId,
+          assistantMessageId: resp.assistantMessageId,
+          streamStartedAt: Date.now(),
+        });
+        onSidebarShouldReload?.();
+      } finally {
+        setSendInFlight(false);
+      }
+    };
+
+    if (streaming && targetSessionId > 0) {
+      if (!canSteer) {
+        setNotice({
+          kind: "info",
+          text: t("chatPanel.errors.steerUnsupported"),
+        });
+        throw new Error(t("chatPanel.errors.steerUnsupported"));
+      }
+      try {
+        const resp = await EnqueueChatMessage(
+          chat_svc.EnqueueRequest.createFrom({
+            sessionId: targetSessionId,
+            text,
+            cardAnswer,
+          }),
+        );
+        useQueuedMessagesStore.getState().append(targetSessionId, {
+          id: resp.queuedId,
+          text,
+          cancellable: resp.cancellable,
+        });
+        return;
+      } catch (e: unknown) {
+        const { msg } = splitErrorDetail(e);
+        if (isChatSteerNoActiveError(msg)) {
+          await sendDirect();
+          return;
+        }
+        throw e;
+      }
+    }
+
+    await sendDirect();
+  }
+
   return {
     doSend,
+    doSendCardAnswer,
     doStop,
     stopping,
     doCancelQueued,

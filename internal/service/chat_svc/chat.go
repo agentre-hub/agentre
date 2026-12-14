@@ -731,6 +731,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	resp := &LoadSessionResponse{
 		Session: ChatSessionDetail{
 			ID:                     sess.ID,
+			ConversationID:         sess.ConversationID,
 			AgentID:                sess.AgentID,
 			Title:                  sess.Title,
 			AgentStatus:            sess.AgentStatus,

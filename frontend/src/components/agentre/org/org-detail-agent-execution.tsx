@@ -26,6 +26,7 @@ import {
   memberModelProfile,
   type MemberEngineWrites,
 } from "./member-engine";
+import { MemberPluginsBlock } from "./member-plugins-block";
 import { MemberSkillsBlock } from "./member-skills-block";
 import type { OrgAgent, OrgDepartment } from "./types";
 import { useMemberExecution } from "./use-member-execution";
@@ -187,6 +188,7 @@ export function OrgDetailAgentExecution({
         onLoad={reloadCatalog}
         onChange={setSkills}
       />
+      <MemberPluginsBlock agent={agent} refreshKey={refreshKey} />
       <OrgExecConstraintField
         value={constraint}
         labelCandidates={labelCandidates}

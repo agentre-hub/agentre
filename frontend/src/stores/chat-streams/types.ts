@@ -269,6 +269,16 @@ export type Actions = {
     assistantMessageId: number,
     payload: ToolApprovalData,
   ) => void;
+  appendLivePluginPage: (
+    sessionId: number,
+    assistantMessageId: number,
+    payload: Omit<chat_svc.ChatBlockPluginPage, "convertValues">,
+  ) => void;
+  appendLivePluginNotice: (
+    sessionId: number,
+    assistantMessageId: number,
+    payload: Omit<chat_svc.ChatBlockPluginNotice, "convertValues">,
+  ) => void;
   // OpenClaw exec approvals are a lifecycle separate from tool completion.
   // Requested cards flush pending text; terminal events merge by Gateway id.
   appendLiveExecApproval: (

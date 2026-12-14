@@ -1,18 +1,29 @@
-import { useMemo } from "react";
+import { createContext, createElement, useMemo, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import type {
-  FilePreviewFailure,
-  MentionRef,
-  TranscriptPorts,
+import {
+  TranscriptPortsProvider,
+  type CallPluginPageInput,
+  type CallPluginPageResult,
+  type FilePreviewFailure,
+  type MentionRef,
+  type SendCardAnswerInput,
+  type TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
 import { toast } from "sonner";
 
 import i18n from "@/i18n";
+import { pluginSettingsPath } from "@/lib/app-routing";
+import { loadCardDraft, saveCardDraft } from "@/lib/card-drafts";
 import { splitErrorDetail } from "@/lib/error-detail";
+import {
+  decodePluginPageResultJson,
+  localizePluginPageError,
+} from "@/lib/plugin-page-errors";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useFileSettingsStore } from "@/stores/file-settings-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   type WorkRoot,
   useSessionRootStore,
@@ -32,6 +43,7 @@ import {
   AnswerToolApproval,
   AnswerToolPermission,
   AnswerUserQuestion,
+  CallPluginPage,
   MemoryGet,
   MemoryUndoWrite,
   MemoryUpdate,
@@ -39,12 +51,17 @@ import {
   ResolveExecApproval,
   ResolvePlanAction,
   ResolveSessionURL,
+  SendChatMessage,
   StopChatMessage,
   WorkspaceFsClaimPath,
   WorkspaceFsReadFile,
   WorkspaceFsStat,
 } from "../../../wailsjs/go/app/App";
-import { chat_svc, type memory_svc } from "../../../wailsjs/go/models";
+import {
+  chat_svc,
+  plugin_svc,
+  type memory_svc,
+} from "../../../wailsjs/go/models";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 
 /**
@@ -293,6 +310,73 @@ export const desktopTranscriptPorts = {
       );
     },
   },
+
+  loadCardDraft(key) {
+    return loadCardDraft(key);
+  },
+
+  saveCardDraft(key, values) {
+    saveCardDraft(key, values);
+  },
+
+  // 会话内由 ChatPanel 的会话级端口接管（走完整的发送/排队/乐观更新链路）；
+  // 根端口保留兜底实现，保证脱离 ChatPanel 的转录也能发送。
+  async sendCardAnswer(input: SendCardAnswerInput) {
+    const sid = input.sessionId ?? 0;
+    const meta = sid > 0 ? useSessionMetaStore.getState().metas.get(sid) : null;
+    if (!sid || !meta?.agentId) {
+      throw new Error(i18n.t("common.operationFailed"));
+    }
+    await SendChatMessage(
+      chat_svc.SendRequest.createFrom({
+        sessionId: sid,
+        agentId: meta.agentId,
+        text: input.text,
+        cardAnswer: {
+          digest: input.digest,
+          index: input.index,
+          action: input.action,
+          ...(input.buttonText ? { buttonText: input.buttonText } : {}),
+          valuesJson: input.values as unknown as number[],
+        },
+      }),
+    );
+  },
+
+  // 输入框归各 ChatPanel / PeerPanel 实例持有，由会话级 TranscriptPortsProvider 覆写。
+  fillComposer() {},
+
+  // 页面调用可能等待人工审批，不设客户端超时；错误统一折成本地化事实与下一步。
+  async callPluginPage(
+    input: CallPluginPageInput,
+  ): Promise<CallPluginPageResult> {
+    const conversationId =
+      useSessionMetaStore.getState().metas.get(input.sessionId)
+        ?.conversationId ?? "";
+    if (!conversationId) {
+      throw new Error(
+        localizePluginPageError(new Error("agentre-plugin:plugin_unavailable")),
+      );
+    }
+    let res: plugin_svc.CallPluginPageResult;
+    try {
+      res = await CallPluginPage(
+        plugin_svc.CallPluginPageInput.createFrom({
+          conversationId,
+          pluginSyncId: input.pluginSyncId,
+          callId: input.callId,
+          tool: input.tool,
+          arguments: (input.arguments ?? {}) as unknown as number[],
+        }),
+      );
+    } catch (error) {
+      throw new Error(localizePluginPageError(error), { cause: error });
+    }
+    return {
+      resultJson: decodePluginPageResultJson(res?.resultJson),
+      isError: Boolean(res?.isError),
+    };
+  },
 } satisfies TranscriptPorts;
 
 /**
@@ -308,6 +392,25 @@ export const desktopTranscriptPorts = {
  * 宿主留的）。漏接一个的表现是「按钮悄悄消失、点了没反应」，肉眼极难发现 ——
  * 这条标注让它变成编译期错误。新增可选端口而桌面端没接，`tsc` 当场红。
  */
+/** 应用根挂载的完整桌面端端口上下文，供会话级覆写（ChatPanel）安全继承导航端口而不依赖外层抛出。 */
+export const DesktopTranscriptPortsContext =
+  createContext<TranscriptPorts | null>(null);
+
+/** 同时提供共享包的 TranscriptPortsProvider 与桌面端继承上下文，避免应用根多嵌一层缩进。 */
+export function DesktopTranscriptPortsProvider({
+  ports,
+  children,
+}: {
+  ports: TranscriptPorts;
+  children: ReactNode;
+}) {
+  return createElement(
+    DesktopTranscriptPortsContext.Provider,
+    { value: ports },
+    createElement(TranscriptPortsProvider, { ports, children }),
+  );
+}
+
 export function useDesktopTranscriptPorts(): TranscriptPorts {
   const navigate = useNavigate();
 
@@ -331,15 +434,10 @@ export function useDesktopTranscriptPorts(): TranscriptPorts {
           useChatTabsStore.getState().openSession(sessionId);
           navigate("/chat");
         },
-      }) satisfies Omit<
-        Required<TranscriptPorts>,
-        | "sendCardAnswer"
-        | "fillComposer"
-        | "loadCardDraft"
-        | "saveCardDraft"
-        | "callPluginPage"
-        | "openPluginSettings"
-      >,
+        openPluginSettings: (pluginSyncId: string) => {
+          navigate(pluginSettingsPath(pluginSyncId));
+        },
+      }) satisfies Required<TranscriptPorts>,
     [navigate],
   );
 }

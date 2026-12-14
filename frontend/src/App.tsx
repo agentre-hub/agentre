@@ -18,7 +18,6 @@ import {
   LocalCommandsProvider,
   TerminalTransportProvider,
   TranscriptLiveStateProvider,
-  TranscriptPortsProvider,
   useAutoHideScrollbars,
 } from "@agentre-hub/agentre-ui";
 import { useTranslation } from "react-i18next";
@@ -59,7 +58,10 @@ import { LayoutToggles } from "@/components/agentre/tool-windows/layout-toggles"
 import { desktopLocalCommandHistoryAccess } from "@/components/agentre/local-command-history-access-desktop";
 import { desktopLocalCommandsAccess } from "@/components/agentre/local-commands-access-desktop";
 import { desktopTranscriptLiveState } from "@/components/agentre/transcript-live-state-desktop";
-import { useDesktopTranscriptPorts } from "@/components/agentre/transcript-ports-desktop";
+import {
+  DesktopTranscriptPortsProvider,
+  useDesktopTranscriptPorts,
+} from "@/components/agentre/transcript-ports-desktop";
 import { desktopTerminalTransport } from "@/components/agentre/terminal/terminal-transport-desktop";
 import { ChatPanelHost } from "@/components/agentre/chat-tabs/chat-panel-host";
 import { useChatRailClick } from "@/components/agentre/session-index/use-chat-rail-click";
@@ -286,7 +288,7 @@ function AppLayout() {
     // 端口挂在应用根而不是转录子树：markdown-text 被三棵树共用(转录、文件预览
     // 面板、聊天输入的提及回显),它底下的 rich-link / markdown-image 要用宿主
     // 能力(打开路径 / 外部链接 / 读工作区文件),只挂转录上另外两棵会取不到。
-    <TranscriptPortsProvider ports={ports}>
+    <DesktopTranscriptPortsProvider ports={ports}>
       <TranscriptLiveStateProvider value={desktopTranscriptLiveState}>
         {/* 终端传输同样挂在应用根：终端标签页由 ChatPanelHost 渲染，
             而本地命令卡片(转录里)未来也要盯同一条 PTY。 */}
@@ -401,7 +403,7 @@ function AppLayout() {
           </LocalCommandsProvider>
         </TerminalTransportProvider>
       </TranscriptLiveStateProvider>
-    </TranscriptPortsProvider>
+    </DesktopTranscriptPortsProvider>
   );
 }
 

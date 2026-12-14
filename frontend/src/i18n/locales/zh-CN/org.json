@@ -125,6 +125,18 @@
         "globalDisabled": "全局未启用"
       },
       "systemPrompt": "系统提示词",
+      "uiCards": {
+        "label": "需要时在对话里画卡片",
+        "description": "允许 agent 在回复中生成可交互的对话卡片。"
+      },
+      "plugins": {
+        "heading": "插件",
+        "empty": "还没有安装插件",
+        "disabledBadge": "已停用",
+        "unsupportedBackend": "这个后端不支持插件",
+        "loadFailed": "没能读取插件列表，请重试。",
+        "updateFailed": "没能更新插件授权，请稍后重试。"
+      },
       "localMachine": "本机"
     },
     "department": {

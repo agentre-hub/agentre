@@ -33,6 +33,7 @@ export interface SandboxToolCallRequest {
 export interface SandboxToolCallResult {
   content?: unknown;
   structuredContent?: unknown;
+  _meta?: Record<string, unknown>;
   isError?: boolean;
 }
 
