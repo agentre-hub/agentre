@@ -93,7 +93,7 @@ test.describe.serial("desktop smoke", () => {
     await send(page, SUCCESS_PROMPT);
 
     await expect(page.getByText(`e2e-fake-reply: ${SUCCESS_PROMPT}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
     expect(userMessageCountContaining(SUCCESS_PROMPT)).toBe(1);
     expect(assistantMessageCountContaining(`e2e-fake-reply: ${SUCCESS_PROMPT}`)).toBe(1);
@@ -107,7 +107,7 @@ test.describe.serial("desktop smoke", () => {
 
     await send(page, SECOND_TURN_PROMPT);
     await expect(page.getByText(`e2e-fake-reply: ${SECOND_TURN_PROMPT}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
 
     const secondTurnSession = sessionByPrompt(SECOND_TURN_PROMPT);
@@ -120,7 +120,7 @@ test.describe.serial("desktop smoke", () => {
     await expect(page.getByText(`e2e-fake-reply: ${SUCCESS_PROMPT}`)).toBeVisible();
     await expect(page.getByText(SECOND_TURN_PROMPT, { exact: true }).first()).toBeVisible();
     await expect(page.getByText(`e2e-fake-reply: ${SECOND_TURN_PROMPT}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     expect(sessionMessageCounts(firstTurnSession!.id)).toEqual({ user: 2, assistant: 2 });
   });
 
@@ -134,7 +134,7 @@ test.describe.serial("desktop smoke", () => {
     await createChat(page);
     await send(page, sourcePrompt);
     await expect(page.getByText(`e2e-fake-reply: ${sourcePrompt}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
 
     const source = sessionByPrompt(sourcePrompt)!;
@@ -186,7 +186,7 @@ test.describe.serial("desktop smoke", () => {
     // 在分支里续聊：fake 从复制的上下文起轮，派生出自己的 provider 会话后才认领并清空待派生。
     await send(page, branchPrompt, activePanel);
     await expect(activePanel.getByText(`e2e-fake-reply: ${branchPrompt}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
     await expect
       .poll(() => sessionForkState(databaseFile, branch.id)?.provider_session_id)
@@ -214,7 +214,7 @@ test.describe.serial("desktop smoke", () => {
     await expect(errorCard.getByText("This turn did not finish.")).toBeVisible();
     await errorCard.getByRole("button", { name: "Details" }).click();
     await expect(errorCard.getByText(FAILURE_TEXT)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
     await expect.poll(() => errorSessionCountContaining(FAILURE_TEXT)).toBe(1);
   });
@@ -279,7 +279,7 @@ test.describe.serial("desktop smoke", () => {
       // 收尾:子会话最终文本进入 SUMMARY,轮结束。
       await expect(card.getByText(new RegExp(`${ReplyPattern}.*${label}`))).toBeVisible();
       await expect(card.getByText("echo e2e-step-2").first()).toBeVisible();
-      await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+      await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
       await expect.poll(() => runningSessionCount()).toBe(0);
 
       // 落库形态:前台是 agrctl 专属 kind;后台保留 local_bash(后台面板语义)。
@@ -315,7 +315,7 @@ test.describe.serial("desktop smoke", () => {
     // 父轮已收尾(异步 send 不等子会话),此刻只有子会话在跑。
     await expect.poll(() => sessionByPrompt(prompt)?.agent_status).toBe("idle");
     await expect.poll(() => runningSessionCount()).toBe(1);
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
 
     // 父轮结束后子会话继续跑:后面那步嵌套步骤这时才出现。
     await expect(card.getByText("echo e2e-step-2").first()).toBeVisible();
@@ -508,7 +508,7 @@ test.describe("right tool windows", () => {
     await startProjectSession(page, repo);
     await send(page, `tool-window-first-${runID}`);
     await expect(page.getByText(`e2e-fake-reply: tool-window-first-${runID}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     const capsule = page.getByTestId("work-root-capsule");
     await expect(capsule).toHaveAttribute("data-kind", "main");
 
@@ -517,13 +517,13 @@ test.describe("right tool windows", () => {
     await expect(capsule).toHaveAttribute("data-kind", "worktree");
     await expect(capsule).toContainText(repo.branch);
     // 切换发生在轮次进行中:fake 在进入 worktree 之后还把轮次保持开着。
-    await expect(page.getByTestId("tab-spinner")).toBeVisible();
+    await expect(page.getByTestId("tab-running-dot")).toBeVisible();
     const notice = page.getByTestId("work-root-notice");
     await expect(notice).toContainText("Followed the agent to worktree");
     await expect(notice.getByRole("button", { name: /^Stay in / })).toBeVisible();
 
     // 轮次最终正常结束,胶囊仍停在 worktree。
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0, { timeout: 30_000 });
     await expect(capsule).toHaveAttribute("data-kind", "worktree");
   });
 
@@ -561,7 +561,7 @@ test.describe("right tool windows", () => {
     await expect(page.locator(".ProseMirror:visible")).toContainText(title);
     await page.getByRole("main").locator('button[type="submit"]').click();
     await expect(page.getByText(`e2e-fake-reply: ${title}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
 
     await page.getByTestId("nav-issues").click();
     const linked = page

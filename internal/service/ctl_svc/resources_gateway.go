@@ -322,6 +322,7 @@ func modelDocFrom(m *llm_provider_svc.ModelItem, engineProfileRefs int64) *agent
 		MaxOutput:     int64(m.MaxOutput),
 		Enabled:       m.Enabled,
 		IsDefault:     m.IsDefault,
+		TextOnly:      m.TextOnly,
 		BackendRefs:   int32(engineProfileRefs),
 	}
 }

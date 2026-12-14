@@ -41,9 +41,10 @@ describe("Tab 组件", () => {
     expect(screen.getByRole("tab")).toHaveAttribute("data-active", "true");
   });
 
-  it("status='running' 时同时渲染 spinner 和 close X", () => {
+  it("status='running' 时头像右下角画脉冲运行点且保留 close X", () => {
     render(<Tab {...baseProps} status="running" />);
-    expect(screen.getByTestId("tab-spinner")).toBeInTheDocument();
+    expect(screen.getByTestId("tab-running-dot")).toBeInTheDocument();
+    expect(screen.queryByTestId("tab-spinner")).toBeNull();
     expect(screen.getByLabelText("Close Tab")).toBeInTheDocument();
   });
 
@@ -62,6 +63,21 @@ describe("Tab 组件", () => {
     await user.click(screen.getByLabelText("Close Tab"));
     expect(onClose).toHaveBeenCalled();
     expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it("鼠标中键点击 Tab 直接触发 onClose 且不激活", () => {
+    const onActivate = vi.fn();
+    const onClose = vi.fn();
+    render(<Tab {...baseProps} onActivate={onActivate} onClose={onClose} />);
+    const tab = screen.getByRole("tab");
+
+    tab.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onActivate).not.toHaveBeenCalled();
+
+    // 右键 auxclick(button=2) 不误关
+    tab.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button: 2 }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("pillText='审批' 渲染 pill", () => {
@@ -162,10 +178,16 @@ describe("Tab · 状态点与身份方块来自共享原语", () => {
     },
   );
 
-  it("Given status=running, When 渲染, Then 只有 spinner 一个记号，不再同时画状态点", () => {
+  it("Given status=running, When 渲染, Then 运行点画在头像右下角（带可及名），不再画行首状态点或尾部转圈", () => {
     render(<Tab {...baseProps} status="running" />);
 
-    expect(screen.getByTestId("tab-spinner")).toBeInTheDocument();
+    const runDot = screen.getByTestId("tab-running-dot");
+    expect(runDot).toHaveClass("bg-status-running");
+    expect(runDot).toHaveAccessibleName("Running");
+    expect(runDot.parentElement).toBe(
+      screen.getByTestId("tab-avatar").parentElement,
+    );
+    expect(screen.queryByTestId("tab-spinner")).toBeNull();
     expect(screen.queryByTestId("tab-status-dot")).toBeNull();
   });
 
@@ -275,25 +297,28 @@ describe("Tab · 尾部一格与宽度分档", () => {
     expect(closeX()).not.toHaveClass("hidden");
   });
 
-  it("Given 非活动、running, When 渲染, Then 尾部那一格静止是 spinner、悬停换成 ×", () => {
+  it("Given 非活动、running, When 渲染, Then 运行点常驻头像角标（悬停不消失）、标题提亮、× 仍仅悬停出现", () => {
     render(<Tab {...baseProps} status="running" />);
 
-    const spinner = screen.getByTestId("tab-spinner");
-    expect(spinner).not.toHaveClass("hidden");
-    expect(spinner).toHaveClass("group-hover/tab:hidden");
-    expect(closeX()).toHaveClass("hidden", "group-hover/tab:inline-flex");
-  });
-
-  it("Given 活动、running, When 渲染, Then 静止时尾部是 spinner（不丢状态），悬停换成 ×", () => {
-    render(<Tab {...baseProps} active status="running" />);
-
-    expect(screen.getByTestId("tab-spinner")).toHaveClass(
-      "group-hover/tab:hidden",
+    const runDot = screen.getByTestId("tab-running-dot");
+    expect(runDot).not.toHaveClass("hidden");
+    expect(runDot).not.toHaveClass("group-hover/tab:hidden");
+    expect(screen.getByText("处理周一例会纪要")).toHaveClass("text-foreground");
+    expect(screen.getByText("处理周一例会纪要")).not.toHaveClass(
+      "text-muted-foreground",
     );
     expect(closeX()).toHaveClass("hidden", "group-hover/tab:inline-flex");
   });
 
-  it("Given running, When 渲染, Then 身份方块照常显示（spinner 只在尾部，不顶替方块）", () => {
+  it("Given 活动、running, When 渲染, Then 运行点在头像角标且 × 始终常驻（不再互相抢位）", () => {
+    render(<Tab {...baseProps} active status="running" />);
+
+    expect(screen.getByTestId("tab-running-dot")).toBeInTheDocument();
+    expect(closeX()).toHaveClass("inline-flex");
+    expect(closeX()).not.toHaveClass("hidden");
+  });
+
+  it("Given running, When 渲染, Then 身份方块照常显示（运行点挂在角上，不顶替方块）", () => {
     render(<Tab {...baseProps} status="running" />);
 
     expect(screen.queryByTestId("tab-avatar-spinner")).toBeNull();
@@ -421,9 +446,26 @@ describe("Tab · 窄到放不下胶囊时，需要你的理由画在身份方块
     expect(title).not.toHaveClass("text-muted-foreground");
   });
 
-  it("Given 非活动、只是后台在跑, When 渲染, Then 标题保持弱一档", () => {
+  it("Given 出错胶囊, When 渲染, Then 胶囊使用出错红底红字而不是琥珀黄", () => {
+    render(
+      <Tab {...baseProps} status="error" pillText="Error" reason="error" />,
+    );
+
+    const pill = screen.getByText("Error");
+    expect(pill).toHaveClass("bg-destructive-soft", "text-destructive-text");
+    expect(pill).not.toHaveClass("bg-status-waiting-bg");
+  });
+
+  it("Given 后台任务, When 渲染, Then 胶囊用运行绿色且头像右下角挂轻量绿点（窄档下不隐身）", () => {
     render(<Tab {...baseProps} pillText="Background" reason="bg_running" />);
 
+    const pill = screen.getByText("Background");
+    expect(pill).toHaveClass(
+      "bg-status-running-bg",
+      "text-status-running-text",
+    );
+    const bgDot = screen.getByTestId("tab-bg-running-dot");
+    expect(bgDot).toHaveClass("bg-status-running");
     expect(screen.getByText("处理周一例会纪要")).toHaveClass(
       "text-muted-foreground",
     );

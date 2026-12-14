@@ -13,6 +13,11 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importActual) => ({
   ...app,
 }));
 
+// 模型目录随 config:changed / sync:applied 静默重读：这里只要事件订阅不真的碰 window.runtime。
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => vi.fn()),
+}));
+
 import { useMemberModelCatalog } from "../use-member-model-catalog";
 
 function cliProfile(id: number) {

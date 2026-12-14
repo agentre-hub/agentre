@@ -80,10 +80,10 @@ func TestProviderDocFrom_UsesServiceMask(t *testing.T) {
 func TestModelDocFrom(t *testing.T) {
 	got := modelDocFrom(&llm_provider_svc.ModelItem{
 		ID: 21, ProviderID: 1, ModelKey: "mk-1", ModelID: "claude-opus-5", Name: "Opus",
-		ContextWindow: 200000, MaxOutput: 32000, Enabled: true, IsDefault: true,
+		ContextWindow: 200000, MaxOutput: 32000, Enabled: true, IsDefault: true, TextOnly: true,
 	}, 1)
 	assert.Equal(t, &agentrewire.CtlModel{
 		Id: 21, ProviderId: 1, Key: "mk-1", ModelId: "claude-opus-5", Name: "Opus",
-		ContextWindow: 200000, MaxOutput: 32000, Enabled: true, IsDefault: true, BackendRefs: 1,
+		ContextWindow: 200000, MaxOutput: 32000, Enabled: true, IsDefault: true, TextOnly: true, BackendRefs: 1,
 	}, got)
 }

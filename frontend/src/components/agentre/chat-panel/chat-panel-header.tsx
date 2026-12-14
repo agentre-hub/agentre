@@ -14,6 +14,7 @@ import {
 } from "@agentre-hub/agentre-ui";
 
 import type { ChatSessionDetail } from "@/hooks/use-chat-session";
+import { clampSessionTitle } from "@/lib/session-title";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { cn } from "@agentre-hub/agentre-ui";
 
@@ -252,7 +253,7 @@ function ChatPanelHeader({
         testId="chat-header"
         metaTestId="chat-header-meta"
         className="px-5"
-        title={title}
+        title={clampSessionTitle(title)}
         meta={metaParts}
         actions={
           /* role="toolbar" 只包这一组控件；标题与 meta 是内容，不在其中（决策 9 之外

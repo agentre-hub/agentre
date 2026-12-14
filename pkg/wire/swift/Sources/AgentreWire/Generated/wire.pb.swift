@@ -1275,6 +1275,9 @@ public nonisolated struct Agentre_Wire_LLMModel: Sendable {
   /// Clears the value of `maxOutput`. Subsequent reads from it will return its default value.
   public mutating func clearMaxOutput() {self._maxOutput = nil}
 
+  /// true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+  public var textOnly: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -7266,6 +7269,9 @@ public nonisolated struct Agentre_Wire_CtlModel: Sendable {
   /// 只读：引用它的引擎配置数。
   public var backendRefs: Int32 = 0
 
+  /// true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+  public var textOnly: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10331,7 +10337,7 @@ nonisolated extension Agentre_Wire_AuthDirectResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_LLMModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LLMModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}model_key\0\u{3}model_id\0\u{1}name\0\u{1}enabled\0\u{3}context_window\0\u{3}max_output\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}model_key\0\u{3}model_id\0\u{1}name\0\u{1}enabled\0\u{3}context_window\0\u{3}max_output\0\u{3}text_only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10345,6 +10351,7 @@ nonisolated extension Agentre_Wire_LLMModel: SwiftProtobuf.Message, SwiftProtobu
       case 4: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self._contextWindow) }()
       case 6: try { try decoder.decodeSingularInt64Field(value: &self._maxOutput) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.textOnly) }()
       default: break
       }
     }
@@ -10373,6 +10380,9 @@ nonisolated extension Agentre_Wire_LLMModel: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._maxOutput {
       try visitor.visitSingularInt64Field(value: v, fieldNumber: 6)
     } }()
+    if self.textOnly != false {
+      try visitor.visitSingularBoolField(value: self.textOnly, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10383,6 +10393,7 @@ nonisolated extension Agentre_Wire_LLMModel: SwiftProtobuf.Message, SwiftProtobu
     if lhs.enabled != rhs.enabled {return false}
     if lhs._contextWindow != rhs._contextWindow {return false}
     if lhs._maxOutput != rhs._maxOutput {return false}
+    if lhs.textOnly != rhs.textOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22546,7 +22557,7 @@ nonisolated extension Agentre_Wire_CtlProvider: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}provider_id\0\u{1}key\0\u{3}model_id\0\u{1}name\0\u{3}context_window\0\u{3}max_output\0\u{1}enabled\0\u{3}is_default\0\u{3}backend_refs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}provider_id\0\u{1}key\0\u{3}model_id\0\u{1}name\0\u{3}context_window\0\u{3}max_output\0\u{1}enabled\0\u{3}is_default\0\u{3}backend_refs\0\u{3}text_only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22564,6 +22575,7 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
       case 8: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.isDefault) }()
       case 10: try { try decoder.decodeSingularInt32Field(value: &self.backendRefs) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.textOnly) }()
       default: break
       }
     }
@@ -22600,6 +22612,9 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
     if self.backendRefs != 0 {
       try visitor.visitSingularInt32Field(value: self.backendRefs, fieldNumber: 10)
     }
+    if self.textOnly != false {
+      try visitor.visitSingularBoolField(value: self.textOnly, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22614,6 +22629,7 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
     if lhs.enabled != rhs.enabled {return false}
     if lhs.isDefault != rhs.isDefault {return false}
     if lhs.backendRefs != rhs.backendRefs {return false}
+    if lhs.textOnly != rhs.textOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

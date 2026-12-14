@@ -29,6 +29,7 @@ export type ProviderFormValues = {
     maxOutput: number;
     modelId: string;
     name: string;
+    textOnly?: boolean;
   }>;
   name: string;
   type: string;
@@ -77,9 +78,42 @@ export function useProviderForm({
   const [flash, setFlash] = React.useState<FlashState>(null);
   const [fetching, setFetching] = React.useState(false);
   const [fetchedOnce, setFetchedOnce] = React.useState(false);
+  const fetchSeqRef = React.useRef(0);
+
+  // 任何让在途拉取失真的变化（换类型、改凭证/地址、关窗/重置）都作废旧请求并解除 loading，
+  // 防止旧响应或旧报错晚到后写回当前表单。
+  const invalidateFetch = React.useCallback(() => {
+    fetchSeqRef.current += 1;
+    setFetching(false);
+  }, []);
+
+  const handleTypeChange = React.useCallback(
+    (next: React.SetStateAction<string>) => {
+      invalidateFetch();
+      setType(next);
+    },
+    [invalidateFetch],
+  );
+
+  const handleApiKeyChange = React.useCallback(
+    (next: React.SetStateAction<string>) => {
+      invalidateFetch();
+      setApiKey(next);
+    },
+    [invalidateFetch],
+  );
+
+  const handleBaseUrlChange = React.useCallback(
+    (next: React.SetStateAction<string>) => {
+      invalidateFetch();
+      setBaseUrl(next);
+    },
+    [invalidateFetch],
+  );
 
   // 重置为 mode 对应的初始值
   React.useEffect(() => {
+    invalidateFetch();
     if (!open) return;
     if (mode?.kind === "edit" && mode.provider) {
       setType(mode.provider.type);
@@ -100,7 +134,10 @@ export function useProviderForm({
     setError(null);
     setFlash(null);
     setFetchedOnce(false);
-  }, [mode, open]);
+    return () => {
+      fetchSeqRef.current += 1;
+    };
+  }, [invalidateFetch, mode, open]);
 
   const meta = isProviderType(type)
     ? providerTypeMeta[type as keyof typeof providerTypeMeta]
@@ -115,6 +152,7 @@ export function useProviderForm({
     : trimmedApiKey;
 
   const fetchModels = React.useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     setFetching(true);
     setError(null);
     try {
@@ -126,11 +164,13 @@ export function useProviderForm({
           baseUrl: baseUrl.trim(),
         }),
       );
+      if (seq !== fetchSeqRef.current) return;
       const list = (resp.items ?? []).map((m) => ({
         modelId: m.id,
         name: "",
         contextWindow: m.contextWindow,
         maxOutput: m.maxOutput,
+        textOnly: Boolean(m.textOnly),
       }));
       setModels(list);
       setFetchedOnce(true);
@@ -143,9 +183,10 @@ export function useProviderForm({
             : "",
       );
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       setError(messageFromError(err, t));
     } finally {
-      setFetching(false);
+      if (seq === fetchSeqRef.current) setFetching(false);
     }
     // PreviewLLMModels 由 useEngineSettingsBridge 给出，在组件生命周期内身份常驻；
     // 列进依赖会与本 hook 既有的 provider?.id 细粒度依赖一起触发
@@ -156,7 +197,13 @@ export function useProviderForm({
   const addModel = React.useCallback(() => {
     setModels((prev) => [
       ...prev,
-      { modelId: "", name: "", contextWindow: 0, maxOutput: 0 },
+      {
+        modelId: "",
+        name: "",
+        contextWindow: 0,
+        maxOutput: 0,
+        textOnly: false,
+      },
     ]);
   }, []);
 
@@ -265,13 +312,13 @@ export function useProviderForm({
       type: typeLabelId,
     },
     type,
-    setType,
+    setType: handleTypeChange,
     name,
     setName,
     apiKey,
-    setApiKey,
+    setApiKey: handleApiKeyChange,
     baseUrl,
-    setBaseUrl,
+    setBaseUrl: handleBaseUrlChange,
     models,
     defaultModelId,
     setDefaultModelId,

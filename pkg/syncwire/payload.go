@@ -349,6 +349,9 @@ type LLMProviderModel struct {
 	// 「填了 0」不该长成同一个样子。
 	ContextWindow int `json:"context_window,omitempty"`
 	MaxOutput     int `json:"max_output,omitempty"`
+	// TextOnly 为 true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片，
+	// 带 omitempty 使支持图片的模型在线上省略该键，旧载荷缺席时亦解为支持。
+	TextOnly bool `json:"text_only,omitempty"`
 }
 
 // ── 看板 ────────────────────────────────────────────────────────────────────

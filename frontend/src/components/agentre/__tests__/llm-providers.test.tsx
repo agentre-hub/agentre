@@ -2707,4 +2707,132 @@ describe("LlmProvidersPanel", () => {
       expect(screen.queryByText(/loading/i)).toBeNull();
     },
   );
+
+  it("Given the Add Model dialog on desktop, When a model ID blurs, Then LookupLLMModel receives that exact model ID and prefills textOnly", async () => {
+    const mocks = installAppMock({
+      ListLLMProviders: vi.fn(() =>
+        Promise.resolve({ items: [makeProvider()] }),
+      ),
+      ListLLMModels: vi.fn(() => Promise.resolve({ items: [] })),
+      LookupLLMModel: vi.fn(() =>
+        Promise.resolve({
+          known: true,
+          vendor: "deepseek",
+          contextWindow: 128000,
+          maxOutput: 8192,
+          textOnly: true,
+        }),
+      ),
+    });
+    const user = userEvent.setup();
+    render(<LlmProvidersPanel />);
+
+    await waitForEmptyModelSection(/Anthropic models/);
+    await user.click(
+      await screen.findByRole("button", { name: "Add model manually" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: /Add model/ });
+    const modelIdInput = within(dialog).getByLabelText("Model ID");
+    fireEvent.change(modelIdInput, { target: { value: "deepseek-reasoner" } });
+    fireEvent.blur(modelIdInput);
+
+    await waitFor(() => {
+      expect(mocks.LookupLLMModel).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "deepseek-reasoner" }),
+      );
+    });
+    const imageSwitch = within(dialog).getByRole("switch", {
+      name: "Supports image input",
+    });
+    await waitFor(() => {
+      expect(imageSwitch).not.toBeChecked();
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(mocks.ImportLLMModels).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 1,
+          models: expect.arrayContaining([
+            expect.objectContaining({
+              modelId: "deepseek-reasoner",
+              textOnly: true,
+            }),
+          ]),
+        }),
+      );
+    });
+  });
+
+  it("Given the Create Provider dialog on desktop, When fetching models before saving, Then PreviewLLMModels is called with id 0 and draft credentials and surfaces upstream errors", async () => {
+    const mocks = installAppMock({
+      ListLLMProviders: vi.fn(() => Promise.resolve({ items: [] })),
+      PreviewLLMModels: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("401 unauthorized"))
+        .mockResolvedValueOnce({
+          items: [
+            {
+              id: "deepseek-reasoner",
+              vendor: "deepseek",
+              contextWindow: 128000,
+              maxOutput: 8192,
+              textOnly: true,
+            },
+            {
+              id: "gpt-4o",
+              vendor: "openai",
+              contextWindow: 128000,
+              maxOutput: 16384,
+              textOnly: false,
+            },
+          ],
+        }),
+    });
+    const user = userEvent.setup();
+    render(<LlmProvidersPanel />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /Add First Provider/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Relay" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("API Key"), {
+      target: { value: "sk-draft-key" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/Base URL/i), {
+      target: { value: "https://relay.example.com" },
+    });
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Fetch models" }),
+    );
+    expect(
+      await within(dialog).findByText(/401 unauthorized/),
+    ).toBeInTheDocument();
+    expect(mocks.PreviewLLMModels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 0,
+        type: "anthropic",
+        apiKey: "sk-draft-key",
+        baseUrl: "https://relay.example.com",
+      }),
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Fetch models" }),
+    );
+    const reasonerToggle = await within(dialog).findByRole("button", {
+      name: /deepseek-reasoner.*Supports image input/i,
+    });
+    const gptToggle = within(dialog).getByRole("button", {
+      name: /gpt-4o.*Supports image input/i,
+    });
+    expect(reasonerToggle).toHaveAttribute("aria-pressed", "false");
+    expect(gptToggle).toHaveAttribute("aria-pressed", "true");
+  });
 });

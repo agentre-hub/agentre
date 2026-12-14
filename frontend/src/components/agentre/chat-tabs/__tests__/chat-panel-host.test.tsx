@@ -227,10 +227,13 @@ describe("ChatPanelHost", () => {
     act(() => {
       useChatTabsStore.getState().setActive(firstId);
     });
+    const wrap1 = screen.getByTestId("chat-panel-1").parentElement!;
     const wrap2 = screen.getByTestId("chat-panel-2").parentElement!;
     expect(wrap2).not.toHaveStyle({ display: "none" });
     expect(wrap2).toHaveAttribute("aria-hidden", "true");
     expect(wrap2).toHaveClass("pointer-events-none");
+    expect(wrap2.className).toContain("[content-visibility:hidden]");
+    expect(wrap1.className).not.toContain("[content-visibility:hidden]");
   });
 
   it("Given two session tabs on the chat page, When rendered, Then only the active panel is told it is shown", () => {

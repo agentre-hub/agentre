@@ -231,4 +231,13 @@ describe("对话头部 · 分叉自", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("clamps multi-kilobyte session titles before rendering them into the header DOM", () => {
+    const huge = "译".repeat(3000);
+    renderHeader(session({ title: huge }));
+
+    const header = screen.getByTestId("chat-header");
+    expect(header.textContent?.length ?? 0).toBeLessThan(500);
+    expect(header.textContent).toContain("译".repeat(200) + "…");
+  });
 });

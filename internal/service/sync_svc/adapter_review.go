@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 审阅模块的五个适配器（契约 0.3.0）。引用方向是 review → project/agent/issue，
+// 审阅模块的五个适配器（契约 0.4.0）。引用方向是 review → project/agent/issue，
 // review_activity / review_thread / review_mark → review，
 // review_comment → review + 可选 thread（空表示概览普通评论）。
 //

@@ -6,6 +6,11 @@ import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
 import { noEngineWrites } from "./engine-props";
 
+// 模型目录随 config:changed / sync:applied 静默重读：这里只要事件订阅不真的碰 window.runtime。
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => vi.fn()),
+}));
+
 const agent = {
   id: 7,
   name: "Eva",

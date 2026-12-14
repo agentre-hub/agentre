@@ -22,6 +22,8 @@ export function useHiddenTabIds(
     const live = new Set(tabIds);
     const observer = new IntersectionObserver(
       (entries) => {
+        // 拖拽平移/自动滚动期间不刷新 hidden 集：避免每扫过边缘就触发 TabStrip 重渲染。
+        if (root.dataset.draggingTabs === "true") return;
         setHidden((prev) => {
           const next = new Set([...prev].filter((id) => live.has(id)));
           for (const e of entries) {

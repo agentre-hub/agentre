@@ -250,6 +250,40 @@ func TestModelWriter(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(23), id)
 	})
+	t.Run("create --text-only → ImportModels 的 ModelInput 带 TextOnly", func(t *testing.T) {
+		m := newMockPorts(t)
+		m.providers.EXPECT().ListModels(gomock.Any(), &llm_provider_svc.ListModelsRequest{ID: 1}).
+			Return(&llm_provider_svc.ListModelsResponse{Items: []*llm_provider_svc.ModelItem{}}, nil)
+		m.providers.EXPECT().ImportModels(gomock.Any(), &llm_provider_svc.ImportModelsRequest{ProviderID: 1, Models: []*llm_provider_svc.ModelInput{{ModelID: "qwen3-coder", TextOnly: true}}}).
+			Return(&llm_provider_svc.ImportModelsResponse{Items: []*llm_provider_svc.ModelItem{
+				{ID: 23, ProviderID: 1, ModelKey: "mk-3", ModelID: "qwen3-coder", Enabled: true, TextOnly: true},
+			}}, nil)
+		id, err := modelWriter{m.ports}.Create(ctx, Write{
+			Next:   modelRes(&agentrewire.CtlModel{ProviderId: 1, ModelId: "qwen3-coder", TextOnly: true}),
+			Fields: fieldSet("providerId", "modelId", "textOnly"),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int64(23), id)
+	})
+	t.Run("update --text-only → UpdateModel 带 TextOnly", func(t *testing.T) {
+		m := newMockPorts(t)
+		wantTrue := true
+		m.providers.EXPECT().UpdateModel(gomock.Any(), &llm_provider_svc.UpdateModelRequest{ID: 22, ModelID: "claude-sonnet-5", TextOnly: &wantTrue}).
+			Return(&llm_provider_svc.UpdateModelResponse{}, nil)
+		require.NoError(t, modelWriter{m.ports}.Update(ctx, Write{
+			Cur:  modelRes(&agentrewire.CtlModel{Id: 22, ProviderId: 1, Key: "mk-2", ModelId: "claude-sonnet-5", Enabled: true}),
+			Next: modelRes(&agentrewire.CtlModel{Id: 22, ProviderId: 1, Key: "mk-2", ModelId: "claude-sonnet-5", Enabled: true, TextOnly: true}),
+		}))
+	})
+	t.Run("update 只改别的字段 → TextOnly 传 nil，不清掉已存的不支持", func(t *testing.T) {
+		m := newMockPorts(t)
+		m.providers.EXPECT().UpdateModel(gomock.Any(), &llm_provider_svc.UpdateModelRequest{ID: 22, ModelID: "claude-sonnet-5", Name: "Sonnet"}).
+			Return(&llm_provider_svc.UpdateModelResponse{}, nil)
+		require.NoError(t, modelWriter{m.ports}.Update(ctx, Write{
+			Cur:  modelRes(&agentrewire.CtlModel{Id: 22, ProviderId: 1, Key: "mk-2", ModelId: "claude-sonnet-5", Enabled: true, TextOnly: true}),
+			Next: modelRes(&agentrewire.CtlModel{Id: 22, ProviderId: 1, Key: "mk-2", ModelId: "claude-sonnet-5", Enabled: true, TextOnly: true, Name: "Sonnet"}),
+		}))
+	})
 	t.Run("create 已有的 ModelID → 拒绝，不悄悄改掉已有模型", func(t *testing.T) {
 		m := newMockPorts(t)
 		m.providers.EXPECT().ListModels(gomock.Any(), gomock.Any()).

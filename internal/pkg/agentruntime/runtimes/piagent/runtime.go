@@ -139,9 +139,14 @@ func launchIdentity(req agentruntime.RunRequest, cwd string) string {
 	}
 	// 绑了供应商时 --model 是网关模型、只能随启动参数换,进身份;CLI 登录态的模型靠
 	// set_model 热切换(决策 6),不进身份——换模型不逐出进程,spawn 仍按会话选择下发 --model。
+	// 同理，绑定模型的仅文本能力写进 --extension 与 AGENTRE_PI_PROVIDERS，切了必须重起进程。
 	model := ""
+	textOnly := ""
 	if req.EffectiveProviderKey() != "" {
 		model = piModelFallback(req)
+		if req.Effective != nil && req.Effective.TextOnly {
+			textOnly = "text-only"
+		}
 	}
 	names := make([]string, 0, len(req.MCPServers))
 	for _, srv := range req.MCPServers {
@@ -150,6 +155,7 @@ func launchIdentity(req agentruntime.RunRequest, cwd string) string {
 	sort.Strings(names)
 	return strings.Join([]string{
 		model,
+		textOnly,
 		thinking,
 		req.SystemPrompt,
 		req.EffectiveProviderKey(),

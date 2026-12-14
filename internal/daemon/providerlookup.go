@@ -170,6 +170,7 @@ func (l *ProviderLookup) findModel(modelKey string) *llm_provider_model_entity.L
 				Name:          m.Name,
 				ContextWindow: intFromPtr(m.ContextWindow),
 				MaxOutput:     intFromPtr(m.MaxOutput),
+				TextOnly:      m.TextOnly,
 				Enabled:       enabled,
 				Status:        consts.ACTIVE,
 			}
@@ -225,6 +226,7 @@ func effectiveModelFrom(m state.LLMModelMeta) handlers.EffectiveModel {
 		ModelID:       m.ModelID,
 		ContextWindow: intFromPtr(m.ContextWindow),
 		MaxOutput:     intFromPtr(m.MaxOutput),
+		TextOnly:      m.TextOnly,
 	}
 }
 

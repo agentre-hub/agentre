@@ -228,6 +228,7 @@ func upsertProviderModels(ctx context.Context, providerID int64, models []Bundle
 				Name:          m.Name,
 				ContextWindow: m.ContextWindow,
 				MaxOutput:     m.MaxOutput,
+				TextOnly:      m.TextOnly,
 				Enabled:       boolToEnabled(m.Enabled),
 				Status:        consts.ACTIVE,
 				Createtime:    now,
@@ -245,6 +246,7 @@ func upsertProviderModels(ctx context.Context, providerID int64, models []Bundle
 		row.Name = m.Name
 		row.ContextWindow = m.ContextWindow
 		row.MaxOutput = m.MaxOutput
+		row.TextOnly = m.TextOnly
 		row.Enabled = boolToEnabled(m.Enabled)
 		row.Updatetime = now
 		if err := llm_provider_repo.LLMProvider().UpdateModel(ctx, row); err != nil {
@@ -272,6 +274,7 @@ func modelEntitiesFromBundle(p BundleLLMProvider, mintNewKeys bool) ([]*llm_prov
 			Name:          m.Name,
 			ContextWindow: m.ContextWindow,
 			MaxOutput:     m.MaxOutput,
+			TextOnly:      m.TextOnly,
 			Enabled:       boolToEnabled(m.Enabled),
 			Status:        consts.ACTIVE,
 		})

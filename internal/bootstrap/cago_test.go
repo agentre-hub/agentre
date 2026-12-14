@@ -118,7 +118,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 	gormDB := db.Default()
 	for table, columns := range map[string][]string{
 		"llm_providers":       {"default_model_key", "sync_id", "sync_origin_fingerprint", "reach_mode", "reach_devices_json"},
-		"llm_provider_models": {"model_key", "model_id"},
+		"llm_provider_models": {"model_key", "model_id", "text_only"},
 		"engine_profiles":     {"type", "name", "llm_provider_key", "model_key", "env_json", "reasoning_effort", "config_json", "is_account_default", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_prefs":        {"device_fingerprint", "labels_json", "sort_order", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_cli_paths":    {"runtime_type", "device_fingerprint", "cli_path", "status", "sync_id", "sync_origin_fingerprint"},

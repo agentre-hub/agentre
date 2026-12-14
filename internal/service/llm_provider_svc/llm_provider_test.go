@@ -98,6 +98,8 @@ func TestCreateProvider(t *testing.T) {
 					// 默认 key 必须等于默认模型（ModelID=claude-sonnet-4-6）的 key
 					assert.Equal(t, "claude-sonnet-4-6", models[0].ModelID)
 					assert.Equal(t, models[0].ModelKey, defaultKey)
+					assert.False(t, models[0].TextOnly)
+					assert.True(t, models[1].TextOnly)
 					return nil
 				})
 
@@ -107,7 +109,7 @@ func TestCreateProvider(t *testing.T) {
 				APIKey: "test-ant-key-1234",
 				Models: []*ModelInput{
 					{ModelID: "claude-sonnet-4-6", Name: "Sonnet"},
-					{ModelID: "claude-opus-4-7"},
+					{ModelID: "claude-opus-4-7", TextOnly: true},
 				},
 				DefaultModelID: "claude-sonnet-4-6",
 			})
@@ -330,7 +332,7 @@ func TestListModelsPersisted(t *testing.T) {
 			}, nil)
 			mockRepo.EXPECT().ListModels(gomock.Any(), int64(1)).Return([]*llm_provider_model_entity.LLMProviderModel{
 				{ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "claude-sonnet-4-6", Enabled: llm_provider_model_entity.EnabledOn, Status: 1},
-				{ID: 2, ProviderID: 1, ModelKey: "mk2", ModelID: "claude-opus-4-7", Enabled: llm_provider_model_entity.EnabledOff, Status: 1},
+				{ID: 2, ProviderID: 1, ModelKey: "mk2", ModelID: "claude-opus-4-7", Enabled: llm_provider_model_entity.EnabledOff, TextOnly: true, Status: 1},
 			}, nil)
 
 			resp, err := svc.ListModels(ctx, &ListModelsRequest{ID: 1})
@@ -338,8 +340,10 @@ func TestListModelsPersisted(t *testing.T) {
 			assert.Len(t, resp.Items, 2)
 			assert.Equal(t, "pk", resp.Items[0].ProviderKey)
 			assert.True(t, resp.Items[0].IsDefault)
+			assert.False(t, resp.Items[0].TextOnly)
 			assert.False(t, resp.Items[1].IsDefault)
 			assert.False(t, resp.Items[1].Enabled)
+			assert.True(t, resp.Items[1].TextOnly)
 		})
 
 		convey.Convey("供应商不存在", func() {
@@ -370,16 +374,17 @@ func TestImportModels(t *testing.T) {
 					_, parseErr := uuid.Parse(inserts[0].ModelKey)
 					assert.NoError(t, parseErr)
 					assert.Equal(t, llm_provider_model_entity.EnabledOn, inserts[0].Enabled)
+					assert.True(t, inserts[0].TextOnly)
 					return nil
 				})
 
 			resp, err := svc.ImportModels(ctx, &ImportModelsRequest{
 				ProviderID: 1,
 				Models: []*ModelInput{
-					// 已存在：新 name 不能覆盖用户维护的 name；不改 key
-					{ModelID: "claude-sonnet-4-6", Name: "upstream-name"},
-					// 新发现
-					{ModelID: "claude-opus-4-7", Name: "Opus"},
+					// 已存在：新 name 与 textOnly 都不能覆盖已存模型
+					{ModelID: "claude-sonnet-4-6", Name: "upstream-name", TextOnly: true},
+					// 新发现：落入传入的 TextOnly
+					{ModelID: "claude-opus-4-7", Name: "Opus", TextOnly: true},
 				},
 			})
 			assert.NoError(t, err)
@@ -388,6 +393,8 @@ func TestImportModels(t *testing.T) {
 			assert.Len(t, resp.Items, 2)
 			assert.Equal(t, "mk1", resp.Items[0].ModelKey)
 			assert.Equal(t, "user-name", resp.Items[0].Name)
+			assert.False(t, resp.Items[0].TextOnly)
+			assert.True(t, resp.Items[1].TextOnly)
 		})
 
 		convey.Convey("本地字段为空时用提交值补齐，与新增同走一次原子调用", func() {
@@ -490,6 +497,46 @@ func TestUpdateModel(t *testing.T) {
 				})
 			_, err := svc.UpdateModel(ctx, &UpdateModelRequest{ID: 1, ModelID: "b", ConfirmReference: true})
 			assert.NoError(t, err)
+		})
+
+		convey.Convey("TextOnly 传 nil 保留已存值；传 true / false 更新", func() {
+			mockRepo.EXPECT().FindModel(gomock.Any(), int64(1)).Return(&llm_provider_model_entity.LLMProviderModel{
+				ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "a", TextOnly: true, Status: 1,
+			}, nil)
+			mockRepo.EXPECT().UpdateModel(gomock.Any(), gomock.AssignableToTypeOf(&llm_provider_model_entity.LLMProviderModel{})).
+				DoAndReturn(func(_ context.Context, m *llm_provider_model_entity.LLMProviderModel) error {
+					assert.True(t, m.TextOnly, "未传 TextOnly 不得清掉已存的仅文本标记")
+					return nil
+				})
+			resp, err := svc.UpdateModel(ctx, &UpdateModelRequest{ID: 1, Name: "renamed"})
+			assert.NoError(t, err)
+			assert.True(t, resp.Item.TextOnly)
+
+			wantFalse := false
+			mockRepo.EXPECT().FindModel(gomock.Any(), int64(1)).Return(&llm_provider_model_entity.LLMProviderModel{
+				ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "a", TextOnly: true, Status: 1,
+			}, nil)
+			mockRepo.EXPECT().UpdateModel(gomock.Any(), gomock.AssignableToTypeOf(&llm_provider_model_entity.LLMProviderModel{})).
+				DoAndReturn(func(_ context.Context, m *llm_provider_model_entity.LLMProviderModel) error {
+					assert.False(t, m.TextOnly)
+					return nil
+				})
+			resp2, err := svc.UpdateModel(ctx, &UpdateModelRequest{ID: 1, TextOnly: &wantFalse})
+			assert.NoError(t, err)
+			assert.False(t, resp2.Item.TextOnly)
+
+			wantTrue := true
+			mockRepo.EXPECT().FindModel(gomock.Any(), int64(1)).Return(&llm_provider_model_entity.LLMProviderModel{
+				ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "a", TextOnly: false, Status: 1,
+			}, nil)
+			mockRepo.EXPECT().UpdateModel(gomock.Any(), gomock.AssignableToTypeOf(&llm_provider_model_entity.LLMProviderModel{})).
+				DoAndReturn(func(_ context.Context, m *llm_provider_model_entity.LLMProviderModel) error {
+					assert.True(t, m.TextOnly)
+					return nil
+				})
+			resp3, err := svc.UpdateModel(ctx, &UpdateModelRequest{ID: 1, TextOnly: &wantTrue})
+			assert.NoError(t, err)
+			assert.True(t, resp3.Item.TextOnly)
 		})
 	})
 }

@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.5.0";
+option (agentre.wire.protocol_version) = "0.6.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -355,6 +355,8 @@ message LLMModel {
   bool enabled = 4;
   optional int64 context_window = 5;
   optional int64 max_output = 6;
+  // true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+  bool text_only = 7;
 }
 
 message LLMDeleteRequest { string provider_key = 1; }
@@ -2218,6 +2220,8 @@ message CtlModel {
   bool is_default = 9;
   // 只读：引用它的引擎配置数。
   int32 backend_refs = 10;
+  // true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+  bool text_only = 11;
 }
 
 // CtlEngine 是一份引擎配置（运行时类型 + 模型来源 + 设置，不含设备）。任何响应里都没有密钥。

@@ -374,13 +374,15 @@ type modelView struct {
 	Provider string `json:"provider"`
 	ModelID  string `json:"modelId"`
 	// Key 是服务生成的 ModelKey，只在 get 里展示。
-	Key           string     `json:"key,omitempty"`
-	Name          string     `json:"name,omitempty"`
-	ContextWindow int64      `json:"contextWindow,omitempty"`
-	MaxOutput     int64      `json:"maxOutput,omitempty"`
-	Enabled       bool       `json:"enabled"`
-	Default       bool       `json:"default"`
-	References    references `json:"references"`
+	Key           string `json:"key,omitempty"`
+	Name          string `json:"name,omitempty"`
+	ContextWindow int64  `json:"contextWindow,omitempty"`
+	MaxOutput     int64  `json:"maxOutput,omitempty"`
+	// ImageInput 恒出现在 JSON 里：模型文档只存「仅文本」，这里反过来说能看懂的话。
+	ImageInput bool       `json:"imageInput"`
+	Enabled    bool       `json:"enabled"`
+	Default    bool       `json:"default"`
+	References references `json:"references"`
 }
 
 type engineView struct {
@@ -439,7 +441,8 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		x := d.Model
 		v := modelView{ID: x.GetId(), Provider: c.path(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
 			ModelID: x.GetModelId(), Name: x.GetName(), ContextWindow: x.GetContextWindow(), MaxOutput: x.GetMaxOutput(),
-			Enabled: x.GetEnabled(), Default: x.GetIsDefault(), References: references{EngineProfiles: x.GetBackendRefs()}}
+			ImageInput: !x.GetTextOnly(),
+			Enabled:    x.GetEnabled(), Default: x.GetIsDefault(), References: references{EngineProfiles: x.GetBackendRefs()}}
 		if detail {
 			v.Key = x.GetKey()
 		}

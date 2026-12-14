@@ -12,6 +12,7 @@ describe("输入框的对外契约", () => {
       "ChatComposer",
       "NewSessionDeviceLine",
       "newSessionDeviceFix",
+      "resolveTextOnlyModelName",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

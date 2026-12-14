@@ -76,7 +76,8 @@ candidate's id and path, and prints a corrected command to run instead.
 - `create` prints `<resource> <name> created (id N)`.
 - `update` changes **only** the flags you pass and prints `<resource> <name> updated`.
   `update project … --add-member/--remove-member` edits members; `update model … --default`,
-  `--enable`, `--disable`.
+  `--enable`, `--disable`, `--text-only` / `--image-input` (whether the model accepts images; a
+  model accepts them unless it is marked `--text-only`, and a new one accepts them by default).
 - `update agent <a>` overrides the model and effort the agent runs on top of its engine
   profile: `--model <model id | provider-default | follow>` when the engine is bound to a
   provider, `--cli-model <model | cli-default | follow>` when it uses the CLI's own login,

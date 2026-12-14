@@ -129,9 +129,9 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
 
   // 2026-11-17：外壳 min-w-0 能压、里面的 Tab 却 min-w-[120px] 压不动，每格向右溢出
   // 约 20px 叠到下一格上，× 被下一格的悬停底盖住。宽度只由外壳分配，Tab 填满它。
-  // 2026-12-02：不设下限时 tab 一多连字都没有（当前 tab 也只剩方块 + ×），改回有下限、
-  // 超出横向滚动——下限仍然只设在外壳上。
-  it("Given 一排 Tab, When 渲染, Then 外壳是容器查询的容器、平分宽度压到下限为止（非活动 120px、活动 168px），Tab 填满外壳", () => {
+  // 2026-12-14：活动与非活动 Tab 共用同一最小宽度下限（136px，严格低于 140px 胶囊收起线），
+  // 点击切换 Tab 不再突然变宽或推挤相邻 Tab。
+  it("Given 一排 Tab, When 渲染, Then 外壳是容器查询的容器、活动与非活动 Tab 共用 136px 下限（点击不变宽），Tab 填满外壳", () => {
     const [active, inactive] = renderStrip([view("t1"), view("t2")], "t1");
 
     for (const tab of [active, inactive]) {
@@ -139,14 +139,12 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
         "@container",
         "flex-[0_1_240px]",
         "max-w-[240px]",
+        "min-w-[136px]",
       );
+      expect(wrapperOf(tab)).not.toHaveClass("min-w-[168px]");
+      expect(wrapperOf(tab)).not.toHaveClass("min-w-[120px]");
       expect(tab).toHaveClass("w-full");
     }
-    // 非活动 tab 压到 120px 为止：方块 + 五六个字（需要你的理由此时收成角标）。
-    expect(wrapperOf(inactive)).toHaveClass("min-w-[120px]");
-    // 活动 tab 压到 168px 为止：方块 + 完整一点的标题 + ×。
-    expect(wrapperOf(active)).toHaveClass("min-w-[168px]");
-    expect(wrapperOf(active)).not.toHaveClass("min-w-[120px]");
   });
 
   // jsdom 不做命中测试，这里守的是契约本身；真机复现见 2026-10-20 验证记录：

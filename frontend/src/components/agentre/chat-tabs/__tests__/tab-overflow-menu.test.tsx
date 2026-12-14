@@ -311,5 +311,88 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
       expect(within(row).queryByText("Unread")).toBeNull();
       expect(within(row).getByText("s52")).not.toHaveClass("font-medium");
     });
+
+    it("Given 拖拽重排或置顶后顺序与 openedAt 不同, When 展开菜单, Then 顺序与 ⌘1..⌘9 紧跟 Tab 条且置顶行显示图钉", async () => {
+      const user = setupUser();
+      useChatTabsStore.getState().openSessionInNewTab(61);
+      useChatTabsStore.getState().openSessionInNewTab(62);
+      useSessionMetaStore.getState().setMeta(61, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "FirstOpened",
+      });
+      useSessionMetaStore.getState().setMeta(62, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "SecondPinned",
+      });
+      const secondId = useChatTabsStore.getState().tabs[1].id;
+      useChatTabsStore.getState().togglePin(secondId);
+
+      render(<TabOverflowMenu />);
+      await openMenu(user);
+
+      const rows = screen.getAllByRole("menuitem");
+      expect(within(rows[0]).getByText("SecondPinned")).toBeInTheDocument();
+      expect(within(rows[0]).getByText("⌘1")).toBeInTheDocument();
+      expect(
+        within(rows[0]).getByTestId("overflow-row-pin-icon"),
+      ).toBeInTheDocument();
+      expect(within(rows[1]).getByText("FirstOpened")).toBeInTheDocument();
+      expect(within(rows[1]).getByText("⌘2")).toBeInTheDocument();
+    });
+
+    it("Given 出错与运行中的会话, When 展开菜单, Then 出错胶囊用红底红字，运行中显示绿色转圈", async () => {
+      const user = setupUser();
+      useChatTabsStore.getState().openSessionInNewTab(71);
+      useChatTabsStore.getState().openSessionInNewTab(72);
+      useSessionStatusStore.getState().upsert(71, {
+        agentStatus: "error",
+        needsAttention: false,
+      });
+      useSessionStatusStore.getState().upsert(72, {
+        agentStatus: "running",
+        needsAttention: false,
+      });
+
+      render(<TabOverflowMenu />);
+      await openMenu(user);
+
+      const rows = screen.getAllByRole("menuitem");
+      const errorPill = within(rows[0]).getByText("Error");
+      expect(errorPill).toHaveClass(
+        "bg-destructive-soft",
+        "text-destructive-text",
+      );
+      expect(errorPill).not.toHaveClass("bg-status-waiting-bg");
+
+      const spinner = within(rows[1]).getByTestId(
+        "overflow-row-running-spinner",
+      );
+      expect(spinner).toHaveClass("text-status-running");
+    });
+
+    it("Given 菜单展开, When 点某行尾部的关闭按钮, Then 关闭该 Tab 且不切过去", async () => {
+      const user = setupUser();
+      useChatTabsStore.getState().openSessionInNewTab(81);
+      useChatTabsStore.getState().openSessionInNewTab(82);
+      const [first, second] = useChatTabsStore.getState().tabs;
+      useChatTabsStore.getState().setActive(second.id);
+
+      render(<TabOverflowMenu />);
+      await openMenu(user);
+
+      const closeButtons = screen.getAllByLabelText("Close Tab");
+      await user.click(closeButtons[0]);
+
+      const state = useChatTabsStore.getState();
+      expect(state.tabs.map((t) => t.id)).toEqual([second.id]);
+      expect(state.activeTabId).toBe(second.id);
+      expect(first.id).not.toBe(second.id);
+    });
   });
 });
