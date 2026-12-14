@@ -82,8 +82,19 @@ func TestParseIndex_TopLevelErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("accepts index above 256 KiB up to MaxIndexBytes", func(t *testing.T) {
+		medium := []byte(`{"plugins":[{"id":"demo","path":"plugins/demo","description":"` + strings.Repeat("a", MaxManifestBytes+1024) + `"}]}`)
+		idx, entryErrs, err := ParseIndex(medium)
+		if err != nil {
+			t.Fatalf("expected index > 256 KiB and <= 5 MiB to succeed, got %v", err)
+		}
+		if len(entryErrs) != 0 || len(idx.Plugins) != 1 {
+			t.Fatalf("unexpected parse result: idx=%+v errs=%+v", idx, entryErrs)
+		}
+	})
+
 	t.Run("too large", func(t *testing.T) {
-		big := []byte(`{"plugins":[],"pad":"` + strings.Repeat("a", MaxManifestBytes) + `"}`)
+		big := []byte(`{"plugins":[],"pad":"` + strings.Repeat("a", MaxIndexBytes) + `"}`)
 		_, _, err := ParseIndex(big)
 		if !errors.Is(err, ErrTooLarge) {
 			t.Fatalf("expected ErrTooLarge, got %v", err)

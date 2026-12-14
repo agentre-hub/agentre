@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// MaxIndexBytes 是市场索引文件 index.json 的体积上限（5 MiB），为内联摘要与图标留出空间。
+const MaxIndexBytes = 5 << 20
+
 var sha256HexPattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 // IndexEntry 是 index.json 中单个插件或应用条目的来源声明。
@@ -26,8 +29,8 @@ type Index struct {
 
 // ParseIndex 解析市场索引 index.json。单条损坏的条目会被跳过并记录在 EntryError 列表中，不影响其余有效条目。
 func ParseIndex(data []byte) (*Index, []EntryError, error) {
-	if len(data) > MaxManifestBytes {
-		return nil, nil, newSpecError(ErrTooLarge, "index.json", "", "exceeds 256 KiB", nil)
+	if len(data) > MaxIndexBytes {
+		return nil, nil, newSpecError(ErrTooLarge, "index.json", "", "exceeds 5 MiB", nil)
 	}
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
