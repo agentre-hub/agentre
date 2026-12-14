@@ -1,8 +1,10 @@
-// 「提交意见」、请求重审与合并动作：桌面端用页签行浮层，窄屏（< 640px）固定页底，共用同一张表单。
+// 「提交意见」：输入框（支持附件与 @）+ 折叠概要行 + 禁用原因 + 排队提示 + 评论 / 需修改 / 通过；
+// 以及合并分裂按钮、请求重审、行动提示（过时通过 / 合并拒绝 / 上游推送失败）。
 import {
-  AlertCircle,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CloudOff,
   FilePen,
   GitMerge,
@@ -33,97 +35,154 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
-import { Textarea } from "../ui/textarea";
 
+import { authorWork } from "./agent-work";
+import { AttachmentComposer } from "./attachments";
 import {
-  PersonAvatar,
   PersonChip,
   isKnownUpstreamCode,
   notifyDelivery,
   personName,
 } from "./bits";
-import { useRangeLabel } from "./thread";
+import { effectiveChecklistMark } from "./checklist-rows";
+import { anchorTargetName, useAnchorLabel } from "./thread";
 import type {
+  ActionResult,
+  AgentWork,
+  Attachment,
+  ChecklistItem,
   MergeMethod,
   MergeRefusal,
-  Person,
   ReviewAgent,
   ReviewDetail,
   ReviewPorts,
   ReviewThread,
+  UpstreamErrorCode,
 } from "./types";
 
 export type SubmitState = ReturnType<typeof useSubmitState>;
 
-/** 写了一半的意见、选好的修改人、浮层开关——放在详情页这一层，切页签 / 收起 / 重取均不丢。 */
+/** 写了一半的意见、附件、选好的修改人、开没开——放在详情页这一层，切页签 / 失败都不丢。 */
 export function useSubmitState(
   r: ReviewDetail | undefined,
   ports: ReviewPorts,
 ) {
   const { t } = useUiTranslation();
   const [summary, setSummary] = React.useState("");
+  const [attachments, setAttachments] = React.useState<Attachment[]>([]);
   const [fixer, setFixer] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [agents, setAgents] = React.useState<ReviewAgent[]>([]);
-  const inFlightRef = React.useRef(false);
+
+  const reviewId = r?.id;
+  React.useEffect(() => {
+    setSummary("");
+    setAttachments([]);
+    setFixer("");
+    setOpen(false);
+    setError(null);
+  }, [reviewId]);
 
   React.useEffect(() => {
-    let cancelled = false;
+    let alive = true;
     void ports.agents().then(
       (list) => {
-        if (!cancelled) setAgents(list);
+        if (alive) setAgents(list);
       },
-      () => {},
+      () => {
+        // 列表取不到时保持空数组
+      },
     );
     return () => {
-      cancelled = true;
+      alive = false;
     };
   }, [ports]);
 
   const drafts = r?.threads.filter((c) => c.draft) ?? [];
-  // 无来源会话/agent 或发起会话已被删除时，需修改前必须先选一个 agent。
-  const needsFixer =
+  const draftChecklistChanges = (r?.checklist ?? []).filter(
+    (it) => it.draftMark === "changes",
+  );
+  const allChecklistChanges = (r?.checklist ?? []).filter(
+    (it) => effectiveChecklistMark(it) === "changes",
+  );
+  const unbound =
     r?.origin.kind === "me" ||
     (r?.origin.kind === "session" && Boolean(r.origin.gone));
-  const hasContent = drafts.length > 0 || summary.trim() !== "";
+  const uploading = attachments.some(
+    (a) => a.unavailable?.reason === "uploading",
+  );
+  const hasContent =
+    drafts.length > 0 ||
+    draftChecklistChanges.length > 0 ||
+    summary.trim() !== "" ||
+    attachments.length > 0;
+  const canComment =
+    !uploading && (summary.trim() !== "" || attachments.length > 0);
 
-  const submit = (verdict: "changes" | "approve") => {
-    if (!r || inFlightRef.current) return;
-    inFlightRef.current = true;
+  const comment = () => {
+    if (!r || !canComment || busy) return;
     setBusy(true);
     setError(null);
-    ports
-      .submit(
-        r.id,
-        verdict,
-        summary.trim(),
-        verdict === "changes" && needsFixer ? fixer : undefined,
-      )
-      .then(
-        (res) => {
-          inFlightRef.current = false;
-          setBusy(false);
-          setSummary("");
-          setOpen(false);
-          notifyDelivery(res?.delivery, t, () => {
-            if (verdict === "changes") {
-              toast.success(t("review.submit.sent", { round: r.round }));
-            }
-          });
-        },
-        (e: unknown) => {
-          inFlightRef.current = false;
-          setBusy(false);
-          setError(e instanceof Error ? e.message : String(e));
-        },
-      );
+    const body = summary.trim();
+    const atts = attachments.length > 0 ? attachments : undefined;
+    void ports.comment(r.id, body, atts).then(
+      (res) => {
+        setBusy(false);
+        setSummary("");
+        setAttachments([]);
+        setOpen(false);
+        if (res && typeof res === "object" && "delivery" in res) {
+          notifyDelivery((res as ActionResult).delivery, t);
+        }
+      },
+      (err: unknown) => {
+        // 发送失败：保留输入框文字与附件不丢失
+        setBusy(false);
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+  };
+
+  const submit = (verdict: "changes" | "approve") => {
+    if (!r || busy || uploading) return;
+    if (verdict === "approve" && allChecklistChanges.length > 0) return;
+    setBusy(true);
+    setError(null);
+    const atts = attachments.length > 0 ? attachments : undefined;
+    const fixAgentId = verdict === "changes" && unbound ? fixer : undefined;
+    void ports.submit(r.id, verdict, summary.trim(), fixAgentId, atts).then(
+      (res) => {
+        setBusy(false);
+        setSummary("");
+        setAttachments([]);
+        setOpen(false);
+        const delivery =
+          res && typeof res === "object" && "delivery" in res
+            ? (res as ActionResult).delivery
+            : undefined;
+        notifyDelivery(delivery, t);
+        if (
+          verdict === "changes" &&
+          delivery?.state !== "queued" &&
+          delivery?.state !== "failed"
+        ) {
+          toast.success(t("review.submit.sent", { round: r.round }));
+        }
+      },
+      (err: unknown) => {
+        setBusy(false);
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
   };
 
   return {
     summary,
     setSummary,
+    attachments,
+    setAttachments,
     fixer,
     setFixer,
     open,
@@ -132,12 +191,53 @@ export function useSubmitState(
     error,
     agents,
     drafts,
-    needsFixer,
+    checklistChanges: draftChecklistChanges,
+    blockingChecklistCount: allChecklistChanges.length,
+    unbound,
     submit,
-    count: drafts.length,
+    comment,
+    canComment,
+    uploading,
+    count: drafts.length + draftChecklistChanges.length,
     dirty: hasContent,
-    canChange: hasContent && (!needsFixer || fixer !== ""),
+    canChange: !uploading && hasContent && (!unbound || fixer !== ""),
+    canApprove: !uploading && allChecklistChanges.length === 0,
+    /** 眼前看的不是最新一轮时，最新是第几轮（通过不了没看过的那一轮）。 */
+    newRound: 0,
   };
+}
+
+function ChecklistChangeRow({
+  item,
+  onJump,
+}: {
+  item: ChecklistItem;
+  onJump?: (itemId: string) => void;
+}) {
+  const { t } = useUiTranslation();
+  return (
+    <li>
+      <button
+        type="button"
+        data-testid="submit-checklist-change"
+        data-checklist-id={item.id}
+        onClick={() => onJump?.(item.id)}
+        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:focus-outline"
+      >
+        <span className="flex w-full min-w-0 items-center gap-1.5 text-2xs text-status-waiting-text">
+          <span className="rounded bg-status-waiting-bg px-1 py-px font-medium">
+            {t("review.checklist.changes")}
+          </span>
+          <span className="truncate text-muted-foreground">
+            {t("review.checklist.title")}
+          </span>
+        </span>
+        <span className="line-clamp-2 text-xs text-foreground">
+          {item.title}
+        </span>
+      </button>
+    </li>
+  );
 }
 
 function DraftRow({
@@ -147,7 +247,12 @@ function DraftRow({
   th: ReviewThread;
   onJump: (id: string) => void;
 }) {
-  const range = useRangeLabel(th);
+  const range = useAnchorLabel(th.anchor);
+  const name = anchorTargetName(th.anchor);
+  const first = th.messages[0];
+  const preview =
+    first?.body.replace(/`/g, "") ||
+    (first?.attachments?.map((a) => a.name).join(", ") ?? "");
   return (
     <li>
       <button
@@ -156,156 +261,304 @@ function DraftRow({
         onClick={() => onJump(th.id)}
         className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:focus-outline"
       >
-        <span className="flex w-full min-w-0 items-center gap-1.5 font-mono text-3xs text-muted-foreground">
-          <span className="truncate">{th.path.split("/").pop()}</span>
+        <span className="flex w-full min-w-0 items-center gap-1.5 font-mono text-2xs text-muted-foreground">
+          <span className="truncate">{name}</span>
           <span aria-hidden="true">·</span>
           <span className="shrink-0">{range}</span>
         </span>
-        <span className="line-clamp-2 text-xs">
-          {th.messages[0].body.replace(/`/g, "")}
-        </span>
+        <span className="line-clamp-2 text-xs">{preview}</span>
       </button>
     </li>
   );
 }
 
-function SubmitForm({
+export function SubmitForm({
   r,
   s,
+  work,
   onJump,
+  onJumpChecklist,
   onClose,
+  fullHeight = false,
+  inline = false,
 }: {
   r: ReviewDetail;
   s: SubmitState;
+  work?: readonly AgentWork[];
   onJump: (id: string) => void;
+  onJumpChecklist?: (itemId: string) => void;
   onClose: () => void;
+  fullHeight?: boolean;
+  /** 概览末尾常驻的那一份：没有标题栏，不抢焦点，Cmd/Ctrl+Enter 发普通评论。 */
+  inline?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+
   React.useEffect(() => {
+    if (inline) return;
     const id = window.setTimeout(() => ref.current?.focus(), 40);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [inline]);
+
   const target =
-    !s.needsFixer && (r.origin.kind === "session" || r.origin.kind === "agent")
+    r.origin.kind === "session" || r.origin.kind === "agent"
       ? r.origin.agent
       : null;
 
+  const chgN = s.checklistChanges.length;
+  const cmtN = s.drafts.length;
+  const summaryText =
+    chgN > 0 && cmtN > 0
+      ? t("review.submit.summaryLine", { changes: chgN, comments: cmtN })
+      : chgN > 0
+        ? t("review.submit.summaryChangesOnly", { changes: chgN })
+        : cmtN > 0
+          ? t("review.submit.summaryCommentsOnly", { comments: cmtN })
+          : "";
+
+  let disabledReason = "";
+  if (s.newRound > 0) {
+    disabledReason = t("review.work.approveNewRound", { n: s.newRound });
+  } else if (!s.canApprove && r.status !== "approved") {
+    disabledReason = t("review.checklist.changesBlockApprove", {
+      count: s.blockingChecklistCount,
+    });
+  } else if (!s.canChange && !s.uploading) {
+    disabledReason = !s.dirty
+      ? t("review.submit.needContent")
+      : t("review.submit.needFixer");
+  }
+
+  const activeWork = work ?? r.work;
+  const fix = authorWork(activeWork);
+  const willQueue =
+    !!fix &&
+    (fix.state === "running" ||
+      fix.state === "queued" ||
+      fix.state === "waiting") &&
+    s.canComment &&
+    !/@\S/.test(s.summary);
+
   return (
-    <div data-testid="submit-form" className="flex min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-4">
-        <span className="text-sm font-semibold">
-          {t("review.submit.title")}
-        </span>
-        <span className="text-2xs text-muted-foreground">
-          {t("review.round", { n: r.round })}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          data-testid="submit-close"
-          aria-label={t("review.submit.collapse")}
-          onClick={onClose}
-          className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground"
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </div>
-      <div className="px-4">
-        <Textarea
-          ref={ref}
-          data-testid="review-summary"
-          rows={4}
-          value={s.summary}
-          aria-label={t("review.submit.summary")}
-          placeholder={t("review.submit.summary")}
-          onChange={(e) => s.setSummary(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              onClose();
-            }
-          }}
-          className="max-h-[40vh] min-h-[92px] resize-none text-sm leading-relaxed field-sizing-content md:text-sm"
-        />
-      </div>
-      {s.error ? (
-        <div className="mt-2 px-4">
-          <Alert variant="destructive" data-testid="submit-error">
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription>{s.error}</AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
-      {s.count > 0 ? (
-        <section className="mt-2 min-h-0 px-2">
-          <p className="px-2 pb-0.5 text-2xs font-medium text-muted-foreground">
-            {t("review.submit.drafts", { count: s.count })}
-          </p>
-          <ul className="max-h-[168px] overflow-y-auto">
-            {s.drafts.map((th) => (
-              <DraftRow key={th.id} th={th} onJump={onJump} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <div className="mt-3 flex shrink-0 items-center gap-2 px-4 pb-4">
-        <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
-          <span className="shrink-0">{t("review.submit.fixer")}</span>
-          {s.needsFixer ? (
-            <Select value={s.fixer} onValueChange={s.setFixer}>
-              <SelectTrigger
-                data-testid="submit-fixer"
-                aria-label={t("review.submit.fixer")}
-                className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2 text-xs font-normal data-[size=sm]:h-7"
-              >
-                <SelectValue placeholder={t("review.submit.pickFixer")} />
-              </SelectTrigger>
-              <SelectContent>
-                {s.agents.map((a) => (
-                  <SelectItem
-                    key={a.id}
-                    value={a.id}
-                    data-testid={`review-fixer-${a.id}`}
-                    className="text-xs"
-                  >
-                    <PersonChip person={a} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : target ? (
-            <PersonChip person={target} className="text-foreground" />
+    <div
+      data-testid="submit-form"
+      className={cn(
+        "flex min-h-0 flex-col",
+        inline ? "" : fullHeight ? "h-full flex-1" : "max-h-[calc(100vh-5rem)]",
+      )}
+    >
+      {inline ? null : (
+        <div className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-3">
+          {fullHeight ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              data-testid="submit-close"
+              aria-label={t("review.side.back")}
+              onClick={onClose}
+              className="cursor-pointer text-muted-foreground hover:text-foreground"
+            >
+              <ChevronLeft className="size-4" aria-hidden="true" />
+            </Button>
           ) : null}
-        </span>
-        <span className="flex-1" />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={s.busy || !s.canChange}
-          data-testid="review-request-changes"
-          onClick={() => s.submit("changes")}
-          className="cursor-pointer"
-        >
-          <FilePen data-icon="inline-start" aria-hidden="true" />
-          {t("review.submit.changes")}
-        </Button>
-        {r.status !== "approved" ? (
+          <span className="text-sm font-semibold">
+            {t("review.submit.title")}
+          </span>
+          <span className="text-2xs text-muted-foreground">
+            {t("review.round", { n: r.round })}
+          </span>
+          {!fullHeight ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              data-testid="submit-close"
+              aria-label={t("review.submit.collapse")}
+              onClick={onClose}
+              className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground"
+            >
+              <X aria-hidden="true" />
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      <div className={cn("min-h-0 flex-1", !inline && "overflow-y-auto px-3")}>
+        <AttachmentComposer
+          textareaRef={ref}
+          textareaTestId="review-summary"
+          rows={fullHeight ? 5 : 4}
+          value={s.summary}
+          onChange={s.setSummary}
+          attachments={s.attachments}
+          onAttachmentsChange={s.setAttachments}
+          ariaLabel={t("review.submit.summary")}
+          placeholder={
+            inline ? t("review.conv.write") : t("review.submit.summary")
+          }
+          onSubmit={inline ? s.comment : undefined}
+          onCancel={inline ? undefined : onClose}
+          textareaClassName="min-h-[84px] max-h-[28vh] text-sm md:text-sm"
+        />
+
+        {s.count > 0 ? (
+          <div className="mt-2.5">
+            <button
+              type="button"
+              data-testid="submit-summary-toggle"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((v) => !v)}
+              className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill hover:text-foreground focus-visible:focus-outline"
+            >
+              {detailsOpen ? (
+                <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronRight
+                  className="size-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{summaryText}</span>
+            </button>
+            {detailsOpen ? (
+              <ul
+                data-testid="submit-summary-details"
+                className="mt-1 max-h-[160px] overflow-y-auto"
+              >
+                {s.checklistChanges.map((item) => (
+                  <ChecklistChangeRow
+                    key={item.id}
+                    item={item}
+                    onJump={onJumpChecklist}
+                  />
+                ))}
+                {s.drafts.map((th) => (
+                  <DraftRow key={th.id} th={th} onJump={onJump} />
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        className={cn(
+          "mt-3 flex shrink-0 flex-col gap-2",
+          !inline && "px-3 pb-3",
+        )}
+      >
+        {s.error ? (
+          <p
+            data-testid="submit-error"
+            role="alert"
+            className="text-xs text-destructive-text"
+          >
+            {s.error}
+          </p>
+        ) : null}
+
+        {disabledReason ? (
+          <p
+            data-testid={
+              !s.canApprove && r.status !== "approved"
+                ? "submit-approve-blocked"
+                : "submit-disabled-reason"
+            }
+            className={cn(
+              "text-2xs",
+              !s.canApprove && r.status !== "approved"
+                ? "text-status-waiting-text"
+                : "text-muted-foreground",
+            )}
+          >
+            {disabledReason}
+          </p>
+        ) : null}
+
+        {willQueue && target ? (
+          <p
+            data-testid="submit-will-queue"
+            className="text-xs text-muted-foreground"
+          >
+            {t("review.work.willQueue", {
+              name: personName(target, t("review.me")),
+            })}
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {s.unbound || target ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+              <span className="shrink-0">{t("review.submit.fixer")}</span>
+              {s.unbound ? (
+                <Select value={s.fixer} onValueChange={s.setFixer}>
+                  <SelectTrigger
+                    data-testid="submit-fixer"
+                    aria-label={t("review.submit.fixer")}
+                    className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2 text-xs font-normal data-[size=sm]:h-7"
+                  >
+                    <SelectValue placeholder={t("review.submit.pickFixer")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {s.agents.map((a) => (
+                      <SelectItem
+                        key={a.id}
+                        value={a.id}
+                        data-testid={`review-fixer-${a.id}`}
+                        className="text-xs"
+                      >
+                        <PersonChip person={a} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : target ? (
+                <PersonChip person={target} className="text-foreground" />
+              ) : null}
+            </span>
+          ) : null}
+          <span className="flex-1" />
           <Button
             type="button"
             size="sm"
-            disabled={s.busy}
-            data-testid="review-approve"
-            onClick={() => s.submit("approve")}
+            variant="outline"
+            disabled={s.busy || !s.canComment}
+            data-testid="review-comment"
+            onClick={s.comment}
             className="cursor-pointer"
           >
-            <Check data-icon="inline-start" aria-hidden="true" />
-            {t("review.submit.approve")}
+            <MessageSquareText data-icon="inline-start" aria-hidden="true" />
+            {t("review.submit.comment")}
           </Button>
-        ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={s.busy || !s.canChange}
+            data-testid="review-request-changes"
+            onClick={() => s.submit("changes")}
+            className="cursor-pointer"
+          >
+            <FilePen data-icon="inline-start" aria-hidden="true" />
+            {t("review.submit.changes")}
+          </Button>
+          {r.status !== "approved" ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={s.busy || !s.canApprove}
+              data-testid="review-approve"
+              onClick={() => s.submit("approve")}
+              className="cursor-pointer"
+            >
+              <Check data-icon="inline-start" aria-hidden="true" />
+              {t("review.submit.approve")}
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -315,7 +568,7 @@ const CountBadge = ({ n, onPrimary }: { n: number; onPrimary?: boolean }) =>
   n > 0 ? (
     <span
       className={cn(
-        "rounded-full px-1.5 font-mono text-3xs leading-4",
+        "rounded-full px-1.5 font-mono text-2xs leading-4",
         onPrimary
           ? "bg-primary-foreground/20"
           : "bg-primary/12 text-primary-text",
@@ -328,33 +581,30 @@ const CountBadge = ({ n, onPrimary }: { n: number; onPrimary?: boolean }) =>
 const isOpen = (r: ReviewDetail) =>
   r.status !== "merged" && r.status !== "closed";
 
-/** 请求重审：同步 ref 锁防止双击重复触发。 */
+/** 请求重审：源分支有新提交或交付物有变化时触发，防重复点击。 */
 export function useReady(r: ReviewDetail | undefined, ports: ReviewPorts) {
   const { t } = useUiTranslation();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const inFlightRef = React.useRef(false);
-  const status = r?.status;
-  const round = r?.round;
-  React.useEffect(() => {
-    setError(null);
-  }, [status, round]);
+  const inFlight = React.useRef(false);
 
   const request = () => {
-    if (!r || inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (!r || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
-    ports.ready(r.id).then(
+    void ports.ready(r.id).then(
       (res) => {
-        inFlightRef.current = false;
+        inFlight.current = false;
         setBusy(false);
-        notifyDelivery(res?.delivery, t);
+        if (res && typeof res === "object" && "delivery" in res) {
+          notifyDelivery((res as ActionResult).delivery, t);
+        }
       },
-      (e: unknown) => {
-        inFlightRef.current = false;
+      (err: unknown) => {
+        inFlight.current = false;
         setBusy(false);
-        setError(e instanceof Error ? e.message : String(e));
+        setError(err instanceof Error ? err.message : String(err));
       },
     );
   };
@@ -363,7 +613,7 @@ export function useReady(r: ReviewDetail | undefined, ports: ReviewPorts) {
 }
 export type ReadyState = ReturnType<typeof useReady>;
 
-/** 合并按钮（分裂按钮：squash / merge 可选）与上游重试，均带双击防重锁。 */
+/** 合并按钮（分裂按钮：方式可换）。无代码审阅没有合并步骤。 */
 export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
   const { t } = useUiTranslation();
   const [method, setMethod] = React.useState<MergeMethod>("squash");
@@ -375,27 +625,22 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
   } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [upstreamFailure, setUpstreamFailure] = React.useState<{
-    code?: string;
+    code?: UpstreamErrorCode | (string & {});
     reason?: string;
   } | null>(null);
-  const inFlightRef = React.useRef(false);
   const status = r?.status;
-
   React.useEffect(() => {
     setRefusal(null);
     setError(null);
-    setUpstreamFailure(null);
   }, [status]);
 
   const merge = () => {
-    if (!r || inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (!r || busy) return;
     setBusy(true);
     setRefusal(null);
     setError(null);
-    ports.merge(r.id, method).then(
+    void ports.merge(r.id, method).then(
       (res) => {
-        inFlightRef.current = false;
         setBusy(false);
         if (!res.ok) {
           setRefusal({
@@ -403,42 +648,42 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
             detail: res.detail,
             files: res.files,
           });
+          return;
+        }
+        notifyDelivery(res.delivery, t);
+        if (res.upstream && !res.upstream.ok) {
+          setUpstreamFailure({
+            code: res.upstream.code,
+            reason: res.upstream.reason,
+          });
         } else {
-          notifyDelivery(res.delivery, t);
-          if (res.upstream && !res.upstream.ok) {
-            setUpstreamFailure({
-              code: res.upstream.code,
-              reason: res.upstream.reason,
-            });
-          }
+          setUpstreamFailure(null);
         }
       },
-      (e: unknown) => {
-        inFlightRef.current = false;
+      (err: unknown) => {
         setBusy(false);
-        setError(e instanceof Error ? e.message : String(e));
+        setError(err instanceof Error ? err.message : String(err));
       },
     );
   };
 
   const retry = () => {
-    if (!r || inFlightRef.current) return;
-    inFlightRef.current = true;
+    if (!r || busy) return;
     setBusy(true);
-    setUpstreamFailure(null);
-    ports.retryUpstream(r.id).then(
+    void ports.retryUpstream(r.id).then(
       (res) => {
-        inFlightRef.current = false;
         setBusy(false);
         if (!res.ok) {
           setUpstreamFailure({ code: res.code, reason: res.reason });
+        } else {
+          setUpstreamFailure(null);
+          toast.success(t("review.merge.upstreamOk"));
         }
       },
-      (e: unknown) => {
-        inFlightRef.current = false;
+      (err: unknown) => {
         setBusy(false);
         setUpstreamFailure({
-          reason: e instanceof Error ? e.message : String(e),
+          reason: err instanceof Error ? err.message : String(err),
         });
       },
     );
@@ -457,7 +702,13 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
 }
 export type MergeState = ReturnType<typeof useMerge>;
 
-function MergeButton({ m, disabled }: { m: MergeState; disabled?: boolean }) {
+export function MergeButton({
+  m,
+  disabled,
+}: {
+  m: MergeState;
+  disabled?: boolean;
+}) {
   const { t } = useUiTranslation();
   const isDisabled = m.busy || Boolean(disabled);
   return (
@@ -503,44 +754,35 @@ function MergeButton({ m, disabled }: { m: MergeState; disabled?: boolean }) {
   );
 }
 
-/** 已合并 / 已关闭：展示由谁、什么时候结束审阅。 */
+/** 已合并 / 已关闭：谁、什么时候收的尾。 */
 function Outcome({ r }: { r: ReviewDetail }) {
   const { t } = useUiTranslation();
   const [now] = React.useState(() => Date.now());
   const e = [...r.timeline].reverse().find((x) => x.kind === r.status);
   const Icon = r.status === "merged" ? GitMerge : XCircle;
+  const who = e ? personName(e.actor, t("review.me")) : null;
+  const base = r.code?.base ?? "";
+  const text =
+    r.status === "merged"
+      ? who
+        ? t("review.merge.doneBy", { base, name: who })
+        : t("review.merge.done", { base })
+      : who
+        ? t("review.tl.closedBy", { name: who })
+        : t("review.tl.closed");
   return (
     <span
       data-testid="review-outcome"
-      data-selectable-text="true"
-      className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+      className="inline-flex items-center gap-1.5 text-2xs text-muted-foreground"
     >
       <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">
-        {r.status === "merged"
-          ? e
-            ? t("review.merge.doneBy", {
-                name: personName(e.actor, t("review.me")),
-                base: r.base,
-              })
-            : t("review.merge.done", { base: r.base })
-          : e
-            ? t("review.tl.closedBy", {
-                name: personName(e.actor, t("review.me")),
-              })
-            : t("review.status.closed")}
-      </span>
-      <span className="shrink-0">
-        · {formatRelativeTime(e?.at ?? r.updatedAt, now, t)}
-      </span>
-      {r.status === "merged" && r.upstream?.lastSync?.ok ? (
-        <span className="shrink-0">· {t("review.merge.upstreamOk")}</span>
-      ) : null}
+      <span>{text}</span>
+      {e ? <span>· {formatRelativeTime(e.at, now, t)}</span> : null}
     </span>
   );
 }
 
-/** 通过后又有新提交 / 合并被拒 / 推上游失败 / 请求重审或开关失败提示。 */
+/** 过时通过提示 / 合并拒绝 / 上游推送失败 / 动作错误。 */
 export function ActionNotice({
   r,
   m,
@@ -550,13 +792,15 @@ export function ActionNotice({
 }: {
   r: ReviewDetail;
   m: MergeState;
-  ready: ReadyState;
+  ready?: ReadyState;
   actionError?: string | null;
   className?: string;
 }) {
   const { t } = useUiTranslation();
+  const base = r.code?.base ?? "";
+  const staleApproval =
+    r.status === "approved" && Boolean(r.code) && (r.newCommitsCount ?? 0) > 0;
   const sync = r.upstream?.lastSync;
-  const staleApproval = r.status === "approved" && (r.newCommitsCount ?? 0) > 0;
   const upstreamFailure =
     m.upstreamFailure ??
     (r.status === "merged" && sync && !sync.ok
@@ -565,7 +809,7 @@ export function ActionNotice({
 
   const items: React.ReactNode[] = [];
 
-  if (staleApproval) {
+  if (staleApproval && ready) {
     items.push(
       <Alert key="stale-approval" data-testid="review-stale-approval">
         <RefreshCw aria-hidden="true" />
@@ -608,9 +852,7 @@ export function ActionNotice({
         <XCircle aria-hidden="true" />
         <AlertTitle>{t("review.merge.refused")}</AlertTitle>
         <AlertDescription data-selectable-text="true">
-          <span>
-            {t(`review.merge.${m.refusal.reason}`, { base: r.base, detail })}
-          </span>
+          <span>{t(`review.merge.${m.refusal.reason}`, { base, detail })}</span>
           {!interpolatesDetail && detail ? (
             <span className="mt-0.5 block text-2xs opacity-90">{detail}</span>
           ) : null}
@@ -681,13 +923,11 @@ export function ActionNotice({
     );
   }
 
-  if (ready.error) {
+  if (ready?.error) {
     items.push(
-      <Alert key="ready-error" variant="destructive" data-testid="ready-error">
-        <AlertCircle aria-hidden="true" />
-        <AlertDescription data-selectable-text="true">
-          {ready.error}
-        </AlertDescription>
+      <Alert key="ready-error" variant="destructive">
+        <XCircle aria-hidden="true" />
+        <AlertDescription>{ready.error}</AlertDescription>
       </Alert>,
     );
   }
@@ -697,50 +937,50 @@ export function ActionNotice({
       <Alert
         key="action-error"
         variant="destructive"
-        data-testid="action-error"
+        data-testid="review-action-error"
       >
-        <AlertCircle aria-hidden="true" />
-        <AlertDescription data-selectable-text="true">
-          {actionError}
-        </AlertDescription>
+        <XCircle aria-hidden="true" />
+        <AlertDescription>{actionError}</AlertDescription>
       </Alert>,
     );
   }
 
-  return items.length > 0 ? (
-    <div className={cn("flex shrink-0 flex-col gap-2 px-5", className)}>
+  if (items.length === 0) return null;
+  return (
+    <div className={cn("flex flex-col gap-2 px-5 pb-2", className)}>
       {items}
     </div>
-  ) : null;
+  );
 }
 
-/** 页签行右端——「提交意见」浮层按钮；需修改有新提交时含「请求重审」；已通过时并排「合并」。 */
+/** 宽屏（≥ 640px）：页签栏右侧的「提交意见」浮层按钮 + 合并按钮。 */
 export function SubmitActions({
   r,
   s,
   m,
   ready,
+  work,
   onJump,
+  onJumpChecklist,
 }: {
   r: ReviewDetail;
   s: SubmitState;
   m: MergeState;
-  ready: ReadyState;
+  ready?: ReadyState;
+  work?: readonly AgentWork[];
   onJump: (id: string) => void;
+  onJumpChecklist?: (itemId: string) => void;
 }) {
   const { t } = useUiTranslation();
   if (!isOpen(r)) return <Outcome r={r} />;
-  const primary = r.status === "pending";
   const canRequestRereview =
-    r.status === "changes" && (r.newCommitsCount ?? 0) > 0;
-  const staleApproval = r.status === "approved" && (r.newCommitsCount ?? 0) > 0;
+    ready && r.status === "changes" && (r.newCommitsCount ?? 0) > 0;
+  const staleApproval =
+    r.status === "approved" && Boolean(r.code) && (r.newCommitsCount ?? 0) > 0;
+  const primary = r.status !== "approved" || !r.code;
 
   return (
-    <div
-      data-testid="review-action-bar"
-      data-variant="popover"
-      className="flex shrink-0 items-center gap-2"
-    >
+    <div className="flex shrink-0 items-center gap-2">
       {canRequestRereview ? (
         <Button
           type="button"
@@ -778,12 +1018,14 @@ export function SubmitActions({
           <SubmitForm
             r={r}
             s={s}
+            work={work}
             onJump={onJump}
+            onJumpChecklist={onJumpChecklist}
             onClose={() => s.setOpen(false)}
           />
         </PopoverContent>
       </Popover>
-      {r.status === "approved" ? (
+      {r.status === "approved" && r.code ? (
         <MergeButton m={m} disabled={staleApproval} />
       ) : null}
     </div>
@@ -796,15 +1038,19 @@ export function SubmitBottom({
   s,
   m,
   ready,
+  work,
   actionError,
   onJump,
+  onJumpChecklist,
 }: {
   r: ReviewDetail;
   s: SubmitState;
   m: MergeState;
-  ready: ReadyState;
+  ready?: ReadyState;
+  work?: readonly AgentWork[];
   actionError?: string | null;
   onJump: (id: string) => void;
+  onJumpChecklist?: (itemId: string) => void;
 }) {
   const { t } = useUiTranslation();
   if (!isOpen(r)) {
@@ -824,8 +1070,9 @@ export function SubmitBottom({
     );
   }
   const canRequestRereview =
-    r.status === "changes" && (r.newCommitsCount ?? 0) > 0;
-  const staleApproval = r.status === "approved" && (r.newCommitsCount ?? 0) > 0;
+    ready && r.status === "changes" && (r.newCommitsCount ?? 0) > 0;
+  const staleApproval =
+    r.status === "approved" && Boolean(r.code) && (r.newCommitsCount ?? 0) > 0;
 
   return (
     <div
@@ -840,7 +1087,9 @@ export function SubmitBottom({
             <SubmitForm
               r={r}
               s={s}
+              work={work}
               onJump={onJump}
+              onJumpChecklist={onJumpChecklist}
               onClose={() => s.setOpen(false)}
             />
           </div>
@@ -870,7 +1119,7 @@ export function SubmitBottom({
             ) : null}
           </button>
         )}
-        {canRequestRereview ? (
+        {!s.open && canRequestRereview ? (
           <Button
             type="button"
             size="sm"
@@ -884,162 +1133,10 @@ export function SubmitBottom({
             {t("review.ready.button")}
           </Button>
         ) : null}
-        {r.status === "approved" ? (
+        {!s.open && r.status === "approved" && r.code ? (
           <MergeButton m={m} disabled={staleApproval} />
         ) : null}
       </div>
-    </div>
-  );
-}
-
-/** 整体意见（概览动态里的卡片）：正文 + 往来回复，发送失败时不丢已输入文字。 */
-export function SummaryThread({
-  r,
-  eventId,
-  body,
-  replies,
-  ports,
-}: {
-  r: ReviewDetail;
-  eventId: string;
-  body: string;
-  replies: { id: string; author: Person; at: number; body: string }[];
-  ports: ReviewPorts;
-}) {
-  const { t } = useUiTranslation();
-  const [now] = React.useState(() => Date.now());
-  const [text, setText] = React.useState<string | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const inFlightRef = React.useRef(false);
-
-  const send = () => {
-    const v = (text ?? "").trim();
-    if (!v || inFlightRef.current) return;
-    inFlightRef.current = true;
-    setBusy(true);
-    setError(null);
-    ports.replySummary(r.id, eventId, v).then(
-      (res) => {
-        inFlightRef.current = false;
-        setBusy(false);
-        setText(null);
-        notifyDelivery(res?.delivery, t);
-      },
-      (e: unknown) => {
-        inFlightRef.current = false;
-        setBusy(false);
-        setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-  };
-
-  return (
-    <div
-      data-testid="summary-thread"
-      className="mt-1.5 overflow-hidden rounded-lg bg-card shadow-xs"
-    >
-      <div
-        data-selectable-text="true"
-        className="px-3 py-2.5 text-sm leading-relaxed whitespace-pre-wrap"
-      >
-        {body}
-      </div>
-      {replies.map((m) => (
-        <div
-          key={m.id}
-          data-testid="summary-reply"
-          className="bg-muted/20 px-3 py-2"
-        >
-          <div className="flex h-5 items-center gap-2">
-            <PersonAvatar person={m.author} />
-            <span className="text-xs font-medium">
-              {personName(m.author, t("review.me"))}
-            </span>
-            <span className="text-3xs text-muted-foreground">
-              {formatRelativeTime(m.at, now, t)}
-            </span>
-          </div>
-          <p
-            data-selectable-text="true"
-            className="mt-1 pl-7 text-xs leading-relaxed whitespace-pre-wrap"
-          >
-            {m.body}
-          </p>
-        </div>
-      ))}
-      {error ? (
-        <p
-          role="alert"
-          data-testid="summary-reply-error"
-          className="px-3 py-1.5 text-2xs text-destructive-text"
-        >
-          {error}
-        </p>
-      ) : null}
-      {isOpen(r) ? (
-        <div className="bg-muted/20 px-3 py-2">
-          {text === null ? (
-            <button
-              type="button"
-              data-testid="summary-reply-open"
-              onClick={() => setText("")}
-              className="h-7 w-full cursor-pointer rounded-md bg-field-fill px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline"
-            >
-              {t("review.thread.replyPlaceholder")}
-            </button>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <Textarea
-                autoFocus
-                data-testid="summary-reply-input"
-                aria-label={t("review.thread.replyPlaceholder")}
-                rows={2}
-                value={text}
-                placeholder={t("review.thread.replyPlaceholder")}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setText(null);
-                    setError(null);
-                  }
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                className="min-h-[52px] resize-none bg-sheet text-xs md:text-xs"
-              />
-              <div className="flex justify-end gap-1.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy}
-                  onClick={() => {
-                    setText(null);
-                    setError(null);
-                  }}
-                  className="cursor-pointer"
-                >
-                  {t("review.comment.cancel")}
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  data-testid="summary-reply-send"
-                  disabled={busy || !text.trim()}
-                  onClick={send}
-                  className="cursor-pointer"
-                >
-                  {t("review.thread.reply")}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      ) : null}
     </div>
   );
 }

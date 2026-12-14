@@ -8,13 +8,25 @@ import {
 } from "../outdated";
 import type { ReviewThread } from "../types";
 
-function makeBaseThread(overrides: Partial<ReviewThread> = {}): ReviewThread {
+function makeBaseThread(
+  overrides: Partial<ReviewThread> & {
+    path?: string;
+    side?: "original";
+    startLine?: number;
+    endLine?: number;
+  } = {},
+): ReviewThread {
+  const { path, side, startLine, endLine, ...rest } = overrides;
   return {
     id: "th-1",
     round: 1,
-    path: "src/app.ts",
-    startLine: 3,
-    endLine: 4,
+    anchor: {
+      kind: "codeLine",
+      path: path ?? "src/app.ts",
+      ...(side ? { side } : {}),
+      startLine: startLine ?? 3,
+      endLine: endLine ?? 4,
+    },
     messages: [
       {
         id: "m-1",
@@ -24,7 +36,7 @@ function makeBaseThread(overrides: Partial<ReviewThread> = {}): ReviewThread {
       },
     ],
     resolved: false,
-    ...overrides,
+    ...rest,
   };
 }
 

@@ -1,4 +1,24 @@
 export {
+  QueuedBadge,
+  WithdrawContext,
+  WorkMark,
+  WorkRow,
+  authorWork,
+  useWorkText,
+} from "./agent-work";
+export {
+  AttachmentComposer,
+  AttachmentList,
+  AttachmentPortsContext,
+  MAX_ATTACHMENT_BYTES,
+  MAX_COMMENT_ATTACHMENTS,
+  fileIconFor,
+  formatFileSize,
+  isImageAttachment,
+  type AttachmentComposerProps,
+  type AttachmentPorts,
+} from "./attachments";
+export {
   BranchPair,
   HostChip,
   PersonAvatar,
@@ -10,6 +30,23 @@ export {
   personName,
   useHostLabel,
 } from "./bits";
+export {
+  ChecklistLeadIcon,
+  CompactChecklistList,
+  checklistCounts,
+  effectiveChecklistMark,
+} from "./checklist-rows";
+export {
+  CommentCard,
+  ReviewConversation,
+  type ConversationProps,
+} from "./conversation";
+export {
+  MentionContext,
+  MentionText,
+  useMentionPicker,
+  type MentionScope,
+} from "./mentions";
 export {
   NewReviewDialog,
   type NewReviewDialogProps,
@@ -27,6 +64,7 @@ export {
   type ResolvedThread,
   type ThreadResolveContext,
 } from "./outdated";
+export { ReviewOverview, type ReviewOverviewProps } from "./overview";
 export {
   ReviewDetailPage,
   type ReviewDetailPageProps,
@@ -40,9 +78,10 @@ export {
 export { ReviewListPage, type ReviewListPageProps } from "./review-list";
 export {
   ActionNotice,
+  MergeButton,
   SubmitActions,
   SubmitBottom,
-  SummaryThread,
+  SubmitForm,
   useMerge,
   useReady,
   useSubmitState,
@@ -54,16 +93,37 @@ export { ReviewTaskPill } from "./task-picker";
 export {
   CommentEditor,
   ThreadCard,
+  anchorTargetName,
+  useAnchorLabel,
   useRangeLabel,
   useThreadUi,
   type ThreadUi,
 } from "./thread";
 export {
+  buildTimeline,
+  isThreadCollapsed,
+  samePerson,
+  type CommentedEvent,
+  type MinorEvent,
+  type RequestedEvent,
+  type SubmittedEvent,
+  type TimelineItem,
+} from "./timeline";
+export {
   REVIEW_STATUSES,
   type ActionResult,
+  type AgentWork,
   type AnchoredItem,
+  type Attachment,
+  type AttachmentUnavailableReason,
+  type ChecklistEvidence,
+  type ChecklistItem,
+  type ChecklistMark,
   type Commit,
   type CreateReviewResult,
+  type DeliverableAttachment,
+  type DeliverableSummary,
+  type DeliverablesResult,
   type DeliveryResult,
   type DeliveryState,
   type DiffRange,
@@ -72,6 +132,8 @@ export {
   type FilesResult,
   type HostUnavailableReason,
   type LineAnchor,
+  type LiveSessionState,
+  type LiveSessionsMap,
   type MergeMethod,
   type MergeRefusal,
   type MergeResult,
@@ -94,18 +156,18 @@ export {
   type ReviewTaskOption,
   type ReviewThread,
   type Round,
+  type ThreadAnchor,
   type ThreadMessage,
   type TimelineEvent,
   type UpstreamErrorCode,
   type UpstreamResult,
+  type WithdrawResult,
 } from "./types";
 export { usePortsData } from "./use-ports-data";
 export { useSubmitVariant } from "./use-submit-variant";
 export {
-  computeFileVersion,
-  isFileViewed,
-  loadViewedMap,
-  setFileViewed,
-  type FileVersion,
-  type ViewedRecord,
-} from "./viewed-store";
+  collectWorkConversations,
+  deriveWork,
+  isQueued,
+  needsMe,
+} from "./work";

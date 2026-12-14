@@ -22,9 +22,8 @@
     },
     "me": "我",
     "reviewer": "审阅人",
-    "reviewing": "审阅中",
     "origin": "来源",
-    "originMe": "我发起",
+    "infoProject": "项目",
     "round": "第 {{n}} 轮",
     "unresolved": "{{count}} 条未解决",
     "empty": {
@@ -40,6 +39,7 @@
     "range": {
       "label": "看哪一段",
       "all": "全部改动（第 {{n}} 轮）",
+      "allDeliverable": "第 {{n}} 轮",
       "incremental": "自上一轮以来（第 {{from}} → {{to}} 轮）",
       "round": "第 {{n}} 轮",
       "baseUpdated": "期间基线已更新"
@@ -81,12 +81,63 @@
     },
     "noDescription": "没有描述",
     "timeline": "动态",
-    "description": "描述",
+    "conv": {
+      "opened": "发起了审阅",
+      "delivered": "交付了第 {{round}} 轮",
+      "latest": "最新一轮",
+      "pushed": "推送了 {{count}} 个提交",
+      "requestedChanges": "要求修改",
+      "approved": "通过了审阅",
+      "commented": "评论了",
+      "leftComments": "留下了 {{count}} 条评论",
+      "comments": "{{count}} 条评论",
+      "doneOf": "完成 {{done}} / {{total}}",
+      "write": "写评论或整体意见，@ 可以请其他 agent 来审",
+      "asked": "请",
+      "toReview": "来审阅",
+      "wantsMerge": "请求合并到",
+      "commits": "{{count}} 个提交"
+    },
+    "work": {
+      "fixing": "正在修改",
+      "reviewing": "正在审阅",
+      "queued": "排队中，忙完手上的就开始",
+      "waiting": "在等你回答",
+      "stopped": "停下了，还没有交付新一轮",
+      "stoppedReview": "停下了，还没有给结论",
+      "stop": "停止",
+      "resume": "让它继续",
+      "answer": "去回答",
+      "openSession": "打开会话",
+      "queuedMsg": "排队中",
+      "withdraw": "撤回",
+      "willQueue": "{{name}} 正忙，评论会排队，能取走时就送达",
+      "news": "{{count}} 条新动态",
+      "newRound": "第 {{n}} 轮已交付，你还在看上一轮",
+      "seeChanges": "查看改动",
+      "approveNewRound": "第 {{n}} 轮已交付，看过再通过"
+    },
+    "mention": {
+      "label": "提及 agent",
+      "invite": "请来审阅",
+      "add": "请 agent 来审阅",
+      "remove": "不再请 {{name}} 审阅",
+      "none": "还没有结论"
+    },
+    "box": {
+      "waitMe": "等你审阅",
+      "waitAgent": "等 {{name}} 审阅",
+      "changes": "需要修改",
+      "changesBy": "需要修改，等 {{name}} 交付下一轮",
+      "approved": "已通过",
+      "approvedCode": "已通过，可以合并",
+      "closed": "审阅已关闭",
+      "unresolved": "{{count}} 条讨论未解决",
+      "allResolved": "讨论都已解决",
+      "view": "查看",
+      "author": "交付人"
+    },
     "tl": {
-      "created": "发起了审阅",
-      "pushed": "推送了第 {{round}} 轮 · {{count}} 个提交",
-      "submittedChanges": "第 {{round}} 轮：需修改 · {{count}} 条评论",
-      "submittedApprove": "第 {{round}} 轮：通过 · {{count}} 条评论",
       "fixBy": "交给 {{name}} 修改",
       "merged": "合并到 {{base}} · {{method}}",
       "upstreamOk": "已推送到上游",
@@ -104,12 +155,15 @@
       "collapse": "收起",
       "outdated": "已过时",
       "replyPlaceholder": "回复…",
-      "reply": "回复"
+      "reply": "回复",
+      "repliedInChat": "{{name}} 在对话里回复了"
     },
     "comment": {
       "lineOne": "第 {{line}} 行",
       "lineRange": "第 {{start}}–{{end}} 行",
       "base": "左侧",
+      "pinLabel": "标点 #{{pin}}",
+      "wholeFile": "整个文件",
       "draft": "未提交",
       "staleHint": "写下这条评论之后，这几行又被改过",
       "resolved": "已解决",
@@ -122,16 +176,52 @@
       "add": "添加",
       "save": "保存"
     },
+    "deliverable": {
+      "openViewer": "查看大图",
+      "download": "下载",
+      "attachBtn": "添加附件",
+      "dropHint": "松开即可添加附件",
+      "removeAttach": "移除 {{name}}",
+      "tooLarge": "{{names}} 超过 25 MB 上限，未添加",
+      "tooMany": "最多只能添加 {{max}} 个附件，未添加：{{names}}",
+      "uploadFailed": "{{name}} 上传失败",
+      "uploading": "上传中 {{progress}}%",
+      "offlineMsg": "附件还没上传完（在 {{host}} 上）",
+      "offlineMsgNoHost": "附件还没上传完",
+      "quotaFullMsg": "托管空间已满，附件没有传上去",
+      "retry": "重试",
+      "pinOldRound": "第 {{round}} 轮的图"
+    },
+    "checklist": {
+      "title": "完成清单",
+      "counts": "认可 {{approved}} · 要改 {{changes}} · 未看 {{unreviewed}}",
+      "stateDone": "已完成",
+      "statePartial": "部分完成",
+      "stateSkipped": "未做",
+      "changes": "要改",
+      "approved": "已认可",
+      "anchorLabel": "清单项",
+      "changesBlockApprove": "有 {{count}} 条清单标为「要改」，不能通过"
+    },
+    "side": {
+      "back": "返回"
+    },
     "submit": {
       "title": "提交意见",
       "collapse": "收起",
       "fixer": "修改人",
       "summary": "整体意见",
+      "comment": "评论",
       "changes": "需修改",
       "approve": "通过",
       "pickFixer": "选择 Agent",
       "sent": "已提交第 {{round}} 轮审阅",
-      "drafts": "{{count}} 条未提交的评论"
+      "drafts": "{{count}} 条未提交的评论",
+      "summaryLine": "{{changes}} 条要改 · {{comments}} 条未提交的评论",
+      "summaryChangesOnly": "{{changes}} 条要改",
+      "summaryCommentsOnly": "{{comments}} 条未提交的评论",
+      "needContent": "写意见、标要改或加评论后可提交「需修改」",
+      "needFixer": "先选一位修改人"
     },
     "ready": {
       "button": "请求重审",
@@ -175,7 +265,8 @@
     "actions": {
       "more": "更多操作",
       "close": "关闭审阅",
-      "reopen": "重新打开"
+      "reopen": "重新打开",
+      "copyBranch": "复制分支名"
     },
     "closeConfirm": {
       "title": "关闭这条审阅？",

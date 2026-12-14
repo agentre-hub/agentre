@@ -185,7 +185,9 @@ export function useGroupedReviewThreads({
         unresolved.set(f.path, 0);
       }
       for (const th of visibleThreads) {
-        const matched = files.find((f) => threadMatchesFile(th.path, f));
+        if (th.anchor.kind !== "codeLine") continue;
+        const path = th.anchor.path;
+        const matched = files.find((f) => threadMatchesFile(path, f));
         if (matched) {
           byPath.get(matched.path)!.push(th);
           if (!th.resolved) {
@@ -209,23 +211,26 @@ export function useGroupedReviewThreads({
     if (orphanThreads.length === 0) return [];
     const grouped = new Map<string, ReviewThread[]>();
     for (const th of orphanThreads) {
-      const list = grouped.get(th.path);
+      if (th.anchor.kind !== "codeLine") continue;
+      const list = grouped.get(th.anchor.path);
       if (list) list.push(th);
-      else grouped.set(th.path, [th]);
+      else grouped.set(th.anchor.path, [th]);
     }
     return [...grouped.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([path, list]) => ({
         path,
         threads: list.map((th) => {
+          const side =
+            th.anchor.kind === "codeLine" ? th.anchor.side : undefined;
           const rd = roundsByN.get(th.round);
           const commit = rd
-            ? th.side === "original"
+            ? side === "original"
               ? rd.base
               : rd.head
             : undefined;
           const histContent = commit
-            ? getHistoricalContent(commit, th.path)
+            ? getHistoricalContent(commit, path)
             : undefined;
           return { thread: th, histContent };
         }),

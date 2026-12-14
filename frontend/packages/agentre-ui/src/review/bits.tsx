@@ -157,14 +157,24 @@ export function HostChip({
 export function PersonAvatar({
   person,
   size = "xs",
+  className,
 }: {
   person: Person;
   size?: "xs" | "sm";
+  className?: string;
 }) {
   const { t } = useUiTranslation();
   if (person.kind === "me") {
     const me = t("review.me");
-    return <AgentAvatar name={me} initials={me} color="neutral" size={size} />;
+    return (
+      <AgentAvatar
+        name={me}
+        initials={me}
+        color="neutral"
+        size={size}
+        className={className}
+      />
+    );
   }
   return (
     <AgentAvatar
@@ -173,6 +183,7 @@ export function PersonAvatar({
       iconKey={person.avatarIcon}
       avatarDataUrl={person.avatarDataUrl}
       size={size}
+      className={className}
     />
   );
 }

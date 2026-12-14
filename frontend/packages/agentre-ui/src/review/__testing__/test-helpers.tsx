@@ -136,8 +136,7 @@ export function makeSummary(
     number: 42,
     title: "Add local branch review",
     project: SAMPLE_PROJECT,
-    source: "feat/review-ui",
-    base: "main",
+    code: { source: "feat/review-ui", base: "main" },
     status: "pending",
     round: 1,
     unresolved: 2,
@@ -162,14 +161,24 @@ export function makeSummary(
 }
 
 export function makeThread(
-  overrides: Partial<ReviewThread> = {},
+  overrides: Partial<ReviewThread> & {
+    path?: string;
+    side?: "original";
+    startLine?: number;
+    endLine?: number;
+  } = {},
 ): ReviewThread {
+  const { path, side, startLine, endLine, anchor, ...rest } = overrides;
   return {
     id: "th-sync-1",
     round: 1,
-    path: "src/review/index.ts",
-    startLine: 10,
-    endLine: 12,
+    anchor: anchor ?? {
+      kind: "codeLine",
+      path: path ?? "src/review/index.ts",
+      ...(side ? { side } : {}),
+      startLine: startLine ?? 10,
+      endLine: endLine ?? 12,
+    },
     messages: [
       {
         id: "msg-1",
@@ -179,7 +188,7 @@ export function makeThread(
       },
     ],
     resolved: false,
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -242,7 +251,11 @@ export function createMockPorts(
     updateDraft: vi.fn().mockResolvedValue(undefined),
     deleteDraft: vi.fn().mockResolvedValue(undefined),
     reply: vi.fn().mockResolvedValue(undefined),
-    replySummary: vi.fn().mockResolvedValue(undefined),
+    comment: vi.fn().mockResolvedValue(undefined),
+    setReviewer: vi.fn().mockResolvedValue(undefined),
+    withdraw: vi.fn().mockResolvedValue(""),
+    stopWork: vi.fn().mockResolvedValue(undefined),
+    resumeWork: vi.fn().mockResolvedValue(undefined),
     resolveThread: vi.fn().mockResolvedValue(undefined),
     submit: vi.fn().mockResolvedValue(undefined),
     ready: vi.fn().mockResolvedValue(undefined),

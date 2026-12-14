@@ -207,13 +207,22 @@ export function ReviewFiles({
   React.useEffect(() => {
     if (!ports.fileAt) return;
     for (const th of visibleThreads) {
+      if (th.anchor.kind !== "codeLine") continue;
       if (th.round >= shownRound) continue;
-      if (isIncremental && th.side === "original") continue;
-      if (!files.some((f) => threadMatchesFile(th.path, f))) continue;
+      if (isIncremental && th.anchor.side === "original") continue;
+      if (
+        !files.some((f) =>
+          threadMatchesFile(
+            th.anchor.kind === "codeLine" ? th.anchor.path : "",
+            f,
+          ),
+        )
+      )
+        continue;
       const rd = roundsByN.get(th.round);
       if (!rd) continue;
-      const commit = th.side === "original" ? rd.base : rd.head;
-      if (commit) loader.requestHistorical(commit, th.path);
+      const commit = th.anchor.side === "original" ? rd.base : rd.head;
+      if (commit) loader.requestHistorical(commit, th.anchor.path);
     }
   }, [
     files,
@@ -249,8 +258,9 @@ export function ReviewFiles({
   React.useEffect(() => {
     if (!focusThread) return;
     const target = review.threads.find((th) => th.id === focusThread.id);
-    if (!target) return;
-    const targetFile = files.find((f) => threadMatchesFile(target.path, f));
+    if (!target || target.anchor.kind !== "codeLine") return;
+    const targetPath = target.anchor.path;
+    const targetFile = files.find((f) => threadMatchesFile(targetPath, f));
     if (targetFile) {
       clearViewed(targetFile.path);
       setExpandedLarge((prev) =>
@@ -329,17 +339,18 @@ export function ReviewFiles({
   );
 
   const handleEditDraft = React.useCallback((th: ReviewThread) => {
+    if (th.anchor.kind !== "codeLine") return;
     const anchor: LineAnchor = {
-      side: th.side,
-      startLine: th.startLine,
-      endLine: th.endLine,
+      side: th.anchor.side,
+      startLine: th.anchor.startLine,
+      endLine: th.anchor.endLine,
     };
     setEditing({
       ...anchor,
-      path: th.path,
+      path: th.anchor.path,
       id: th.id,
-      initialText: th.messages[0].body,
-      draftKey: draftKeyFor(th.path, anchor, th.id),
+      initialText: th.messages[0]?.body ?? "",
+      draftKey: draftKeyFor(th.anchor.path, anchor, th.id),
     });
   }, []);
 
@@ -355,19 +366,25 @@ export function ReviewFiles({
       // 「自上一轮以来」左列是上一轮头：在左列开评论应存为上一轮的源侧对话串。
       if (isIncremental && target.side === "original") {
         void ports.addThread(review.id, {
-          path: target.path,
-          startLine: target.startLine,
-          endLine: target.endLine,
+          anchor: {
+            kind: "codeLine",
+            path: target.path,
+            startLine: target.startLine,
+            endLine: target.endLine,
+          },
           body,
           round: prevRound,
         });
         return;
       }
       void ports.addThread(review.id, {
-        path: target.path,
-        side: target.side,
-        startLine: target.startLine,
-        endLine: target.endLine,
+        anchor: {
+          kind: "codeLine",
+          path: target.path,
+          side: target.side,
+          startLine: target.startLine,
+          endLine: target.endLine,
+        },
         body,
       });
     },

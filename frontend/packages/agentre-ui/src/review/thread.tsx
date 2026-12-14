@@ -1,4 +1,5 @@
-// 行间对话串：开题 + 回复、回复框、标记已解决 / 重新打开；已解决收成一行；「已过时」附带原代码片段。
+// 行间 / 标点 / 整文件 / 清单项讨论卡片：开题 + 回复、带附件的回复框、标记已解决 / 重新打开；
+// 已解决默认收成一行；「已过时」带上开题时那几行原文。
 import {
   Check,
   ChevronRight,
@@ -12,9 +13,7 @@ import * as React from "react";
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
-import { MarkdownText } from "../transcript/markdown-text";
 import { Button } from "../ui/button";
-import { Textarea } from "../ui/textarea";
 import {
   Tooltip,
   TooltipContent,
@@ -22,27 +21,53 @@ import {
   TooltipTrigger,
 } from "../ui/tooltip";
 
+import { QueuedBadge, WithdrawContext } from "./agent-work";
+import { AttachmentComposer, AttachmentList } from "./attachments";
 import { PersonAvatar, notifyDelivery, personName } from "./bits";
-import type { ActionResult, ReviewThread } from "./types";
+import { MentionText } from "./mentions";
+import type {
+  Attachment,
+  LineAnchor,
+  LiveSessionsMap,
+  ReviewThread,
+  ThreadAnchor,
+} from "./types";
+import { isQueued } from "./work";
 
-/** 对话串的界面状态（回复框草稿、已解决展开态）——挂在详情页外层，切页签与重取不丢。 */
+/** 讨论的界面状态（回复框里写了一半的字与附件、已解决的是否展开）——放在渲染器外面，切换不丢。 */
 export type ThreadUi = {
   reply: Record<string, string | undefined>;
+  replyAttachments: Record<string, Attachment[] | undefined>;
   expanded: Set<string>;
   setReply: (id: string, text: string | undefined) => void;
+  setReplyAttachments: (id: string, atts: Attachment[] | undefined) => void;
   toggleExpanded: (id: string, open: boolean) => void;
 };
 
-export function useThreadUi(): ThreadUi {
+export function useThreadUi(resetKey?: string): ThreadUi {
   const [reply, setReplyState] = React.useState<
     Record<string, string | undefined>
   >({});
+  const [replyAttachments, setReplyAttsState] = React.useState<
+    Record<string, Attachment[] | undefined>
+  >({});
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
+
+  React.useEffect(() => {
+    if (resetKey === undefined) return;
+    setReplyState({});
+    setReplyAttsState({});
+    setExpanded(new Set());
+  }, [resetKey]);
+
   return React.useMemo(
     () => ({
       reply,
+      replyAttachments,
       expanded,
       setReply: (id, text) => setReplyState((r) => ({ ...r, [id]: text })),
+      setReplyAttachments: (id, atts) =>
+        setReplyAttsState((r) => ({ ...r, [id]: atts })),
       toggleExpanded: (id, open) =>
         setExpanded((s) => {
           const n = new Set(s);
@@ -51,7 +76,7 @@ export function useThreadUi(): ThreadUi {
           return n;
         }),
     }),
-    [reply, expanded],
+    [reply, replyAttachments, expanded],
   );
 }
 
@@ -59,12 +84,10 @@ function ActionIcon({
   label,
   icon: Icon,
   onClick,
-  disabled,
 }: {
   label: string;
   icon: LucideIcon;
   onClick: () => void;
-  disabled?: boolean;
 }) {
   return (
     <Tooltip>
@@ -74,7 +97,6 @@ function ActionIcon({
           variant="ghost"
           size="icon-xs"
           aria-label={label}
-          disabled={disabled}
           onClick={onClick}
           className="cursor-pointer text-muted-foreground hover:text-foreground"
         >
@@ -86,17 +108,51 @@ function ActionIcon({
   );
 }
 
-export function useRangeLabel(c: {
-  startLine: number;
-  endLine: number;
-  side?: "original";
-}) {
+/** 行范围标签（代码行 / 文本附件行）。 */
+export function useRangeLabel(anchor: LineAnchor): string {
   const { t } = useUiTranslation();
   const r =
-    c.startLine === c.endLine
-      ? t("review.comment.lineOne", { line: c.startLine })
-      : t("review.comment.lineRange", { start: c.startLine, end: c.endLine });
-  return c.side === "original" ? `${t("review.comment.base")} · ${r}` : r;
+    anchor.startLine === anchor.endLine
+      ? t("review.comment.lineOne", { line: anchor.startLine })
+      : t("review.comment.lineRange", {
+          start: anchor.startLine,
+          end: anchor.endLine,
+        });
+  return anchor.side === "original" ? `${t("review.comment.base")} · ${r}` : r;
+}
+
+/** 任意锚点类型的可读位置标签。 */
+export function useAnchorLabel(anchor: ThreadAnchor): string {
+  const { t } = useUiTranslation();
+  switch (anchor.kind) {
+    case "codeLine":
+    case "attachmentLine": {
+      const r =
+        anchor.startLine === anchor.endLine
+          ? t("review.comment.lineOne", { line: anchor.startLine })
+          : t("review.comment.lineRange", {
+              start: anchor.startLine,
+              end: anchor.endLine,
+            });
+      return anchor.side === "original"
+        ? `${t("review.comment.base")} · ${r}`
+        : r;
+    }
+    case "imagePin":
+      return t("review.comment.pinLabel", { pin: anchor.pin });
+    case "attachmentFile":
+      return t("review.comment.wholeFile");
+    case "checklistItem":
+      return t("review.checklist.anchorLabel");
+  }
+}
+
+export function anchorTargetName(anchor: ThreadAnchor): string {
+  if (anchor.kind === "codeLine") {
+    return anchor.path.split("/").pop() ?? anchor.path;
+  }
+  if (anchor.kind === "checklistItem") return anchor.title;
+  return anchor.name;
 }
 
 const Tag = ({
@@ -111,7 +167,7 @@ const Tag = ({
   <span
     title={title}
     className={cn(
-      "rounded px-1.5 py-px text-3xs font-medium",
+      "rounded px-1.5 py-px text-2xs font-medium",
       tone === "draft"
         ? "bg-primary/12 text-primary-text"
         : tone === "outdated"
@@ -126,60 +182,88 @@ const Tag = ({
 export function ThreadCard({
   thread: th,
   ui,
+  live,
   readOnly,
+  highlighted,
+  onHoverChange,
   onReply,
   onResolve,
   onEditDraft,
   onDeleteDraft,
+  compactPadding,
+  oldImageRound,
+  onSelectOldImageRound,
+  onJumpChatReply,
+  hideAnchorHeader,
+  bare,
 }: {
   thread: ReviewThread;
   ui: ThreadUi;
+  live?: LiveSessionsMap;
   readOnly?: boolean;
-  onReply: (body: string) => Promise<void | ActionResult> | void;
-  onResolve: (resolved: boolean) => Promise<void> | void;
+  highlighted?: boolean;
+  onHoverChange?: (hovered: boolean) => void;
+  onReply: (
+    body: string,
+    attachments?: Attachment[],
+  ) => void | Promise<unknown>;
+  onResolve: (resolved: boolean) => void | Promise<unknown>;
   onEditDraft?: () => void;
-  onDeleteDraft?: () => Promise<void> | void;
+  onDeleteDraft?: () => void;
+  compactPadding?: boolean;
+  oldImageRound?: number;
+  onSelectOldImageRound?: () => void;
+  onJumpChatReply?: (ref: NonNullable<ReviewThread["chatReplyRef"]>) => void;
+  hideAnchorHeader?: boolean;
+  bare?: boolean;
 }) {
   const { t } = useUiTranslation();
-  const range = useRangeLabel(th);
-  const first = th.messages[0];
-  const replies = th.messages.length - 1;
-  const open = ui.expanded.has(th.id);
-  const [now] = React.useState(() => Date.now());
-  const [busy, setBusy] = React.useState(false);
+  const withdraw = React.useContext(WithdrawContext);
+  const range = useAnchorLabel(th.anchor);
+  const replyText = ui.reply[th.id];
+  const replyAtts = ui.replyAttachments[th.id] ?? [];
+  const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const inFlightRef = React.useRef(false);
+  const [now] = React.useState(() => Date.now());
 
   const attrs = {
     "data-testid": "review-thread",
     "data-thread-id": th.id,
-    "data-resolved": th.resolved ? "true" : undefined,
     "data-draft": th.draft ? "true" : undefined,
     "data-outdated": th.outdated ? "true" : undefined,
+    "data-resolved": th.resolved ? "true" : undefined,
   };
 
-  if (th.resolved && !open) {
+  if (th.resolved && !ui.expanded.has(th.id)) {
+    const first = th.messages[0];
     return (
-      <div className="px-3 py-1.5 font-sans">
+      <div
+        className={cn(compactPadding ? "py-1" : "px-3 py-1.5", "font-sans")}
+        onMouseEnter={() => onHoverChange?.(true)}
+        onMouseLeave={() => onHoverChange?.(false)}
+      >
         <button
           type="button"
           {...attrs}
+          aria-expanded="false"
           onClick={() => ui.toggleExpanded(th.id, true)}
-          className="flex w-full max-w-[760px] cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-3 py-1.5 text-left text-2xs text-muted-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline"
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
+            !bare && "max-w-[760px]",
+            highlighted && "bg-primary-soft",
+          )}
         >
-          <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
-          <Check
-            className="size-3 shrink-0 text-status-running-text"
-            aria-hidden="true"
-          />
-          <span className="shrink-0">{t("review.comment.resolved")}</span>
-          <span className="shrink-0 font-mono text-3xs">{range}</span>
-          <span className="min-w-0 truncate">
-            {`${personName(first.author, t("review.me"))}: ${first.body.replace(/`/g, "")}`}
+          <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+          <Tag tone="resolved">{t("review.comment.resolved")}</Tag>
+          {first ? <PersonAvatar person={first.author} /> : null}
+          <span className="min-w-0 flex-1 truncate">
+            {first?.body ||
+              first?.attachments?.map((a) => a.name).join(", ") ||
+              ""}
           </span>
-          {replies > 0 ? (
-            <span className="ml-auto shrink-0">
-              {t("review.thread.replies", { count: replies })}
+          {th.messages.length > 1 ? (
+            <span className="shrink-0 text-2xs">
+              {t("review.thread.replies", { count: th.messages.length - 1 })}
             </span>
           ) : null}
         </button>
@@ -187,340 +271,410 @@ export function ThreadCard({
     );
   }
 
-  const replyText = ui.reply[th.id];
-
-  const runAction = <T,>(fn: () => Promise<T> | T, onOk?: (res: T) => void) => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setBusy(true);
-    setError(null);
-    Promise.resolve()
-      .then(() => fn())
-      .then(
-        (res) => {
-          inFlightRef.current = false;
-          setBusy(false);
-          onOk?.(res);
-        },
-        (e: unknown) => {
-          inFlightRef.current = false;
-          setBusy(false);
-          setError(e instanceof Error ? e.message : String(e));
-        },
-      );
-  };
+  const uploading = replyAtts.some(
+    (a) => a.unavailable?.reason === "uploading",
+  );
+  const canSendReply =
+    !sending &&
+    !uploading &&
+    ((replyText ?? "").trim().length > 0 || replyAtts.length > 0);
 
   const sendReply = () => {
+    if (!canSendReply) return;
     const v = (replyText ?? "").trim();
-    if (!v) return;
-    // 失败时保留输入内容，成功后才清空。
-    runAction(
-      () => onReply(v),
+    const atts = replyAtts.length > 0 ? replyAtts : undefined;
+    setSending(true);
+    setError(null);
+    const promise = atts ? onReply(v, atts) : onReply(v);
+    void Promise.resolve(promise).then(
       (res) => {
+        setSending(false);
         ui.setReply(th.id, undefined);
+        ui.setReplyAttachments(th.id, undefined);
         if (res && typeof res === "object" && "delivery" in res) {
-          notifyDelivery(res.delivery, t);
+          notifyDelivery(
+            (res as { delivery?: Parameters<typeof notifyDelivery>[0] })
+              .delivery,
+            t,
+          );
         }
+      },
+      (err: unknown) => {
+        setSending(false);
+        setError(err instanceof Error ? err.message : String(err));
       },
     );
   };
 
+  const handleWithdraw = (messageId: string) => {
+    if (!withdraw) return;
+    void withdraw(messageId).then((res) => {
+      const body = typeof res === "string" ? res : res.body;
+      const atts = typeof res === "string" ? undefined : res.attachments;
+      ui.setReply(th.id, body);
+      if (atts && atts.length > 0) ui.setReplyAttachments(th.id, atts);
+    });
+  };
+
+  const showMetaHeader =
+    !bare &&
+    (!hideAnchorHeader ||
+      th.draft ||
+      !!th.outdated ||
+      !!oldImageRound ||
+      th.resolved);
+
+  const lineAnchor =
+    th.anchor.kind === "codeLine" || th.anchor.kind === "attachmentLine"
+      ? th.anchor
+      : null;
+
   return (
-    <div className="px-3 py-2 font-sans">
+    <div
+      className={cn(compactPadding ? "py-1" : "px-3 py-2", "font-sans")}
+      onMouseEnter={() => onHoverChange?.(true)}
+      onMouseLeave={() => onHoverChange?.(false)}
+    >
       <div
         {...attrs}
-        className="max-w-[760px] overflow-hidden rounded-lg bg-card text-foreground shadow-xs"
+        className={cn(
+          !bare && "max-w-[760px]",
+          "rounded-lg transition-colors",
+          hideAnchorHeader ? "py-1" : "bg-field-fill px-3 py-2",
+          highlighted && "bg-primary-soft",
+        )}
       >
-        <div className="flex h-8 items-center gap-2 bg-muted/40 px-3">
-          {th.resolved ? (
-            <button
-              type="button"
-              aria-label={t("review.thread.collapse")}
-              onClick={() => ui.toggleExpanded(th.id, false)}
-              className="-ml-1 flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent focus-visible:focus-outline"
-            >
-              <ChevronRight className="size-3 rotate-90" aria-hidden="true" />
-            </button>
-          ) : null}
-          <span className="font-mono text-3xs text-muted-foreground">
-            {range}
-          </span>
-          {th.draft ? (
-            <Tag tone="draft">{t("review.comment.draft")}</Tag>
-          ) : null}
-          {th.outdated ? (
-            <Tag tone="outdated" title={t("review.comment.staleHint")}>
-              {t("review.thread.outdated")}
-            </Tag>
-          ) : null}
-          {th.resolved ? (
-            <Tag tone="resolved">{t("review.comment.resolved")}</Tag>
-          ) : null}
-          {th.draft && !readOnly ? (
-            <TooltipProvider delayDuration={200}>
-              <div className="ml-auto flex items-center gap-0.5">
-                {onEditDraft ? (
-                  <ActionIcon
-                    label={t("review.comment.edit")}
-                    icon={Pencil}
-                    disabled={busy}
-                    onClick={onEditDraft}
-                  />
-                ) : null}
-                {onDeleteDraft ? (
-                  <ActionIcon
-                    label={t("review.comment.delete")}
-                    icon={Trash2}
-                    disabled={busy}
-                    onClick={() => runAction(() => onDeleteDraft())}
-                  />
-                ) : null}
-              </div>
-            </TooltipProvider>
-          ) : null}
-        </div>
-        {th.outdated && th.outdated.lines.length > 0 ? (
+        {showMetaHeader ? (
+          <div className="mb-1.5 flex min-h-5 flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
+            {!hideAnchorHeader ? (
+              th.anchor.kind === "imagePin" ? (
+                <span
+                  aria-label={range}
+                  className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary font-mono text-2xs font-semibold text-primary-foreground"
+                >
+                  {th.anchor.pin}
+                </span>
+              ) : (
+                <span className="font-mono">{range}</span>
+              )
+            ) : null}
+            {th.draft ? (
+              <Tag tone="draft">{t("review.comment.draft")}</Tag>
+            ) : null}
+            {th.outdated || oldImageRound ? (
+              <Tag tone="outdated" title={t("review.comment.staleHint")}>
+                {t("review.thread.outdated")}
+              </Tag>
+            ) : null}
+            {oldImageRound ? (
+              <button
+                type="button"
+                data-testid="image-pin-old-round-btn"
+                onClick={onSelectOldImageRound}
+                className="cursor-pointer rounded bg-button-fill px-1.5 py-px text-2xs font-medium text-foreground transition-colors hover:bg-button-fill-hover focus-visible:focus-outline"
+              >
+                {t("review.deliverable.pinOldRound", { round: oldImageRound })}
+              </button>
+            ) : null}
+            {th.resolved ? (
+              <Tag tone="resolved">{t("review.comment.resolved")}</Tag>
+            ) : null}
+            <span className="flex-1" />
+            {th.draft && !readOnly ? (
+              <TooltipProvider delayDuration={300}>
+                <div className="flex items-center gap-0.5">
+                  {onEditDraft ? (
+                    <ActionIcon
+                      label={t("review.comment.edit")}
+                      icon={Pencil}
+                      onClick={onEditDraft}
+                    />
+                  ) : null}
+                  {onDeleteDraft ? (
+                    <ActionIcon
+                      label={t("review.comment.delete")}
+                      icon={Trash2}
+                      onClick={onDeleteDraft}
+                    />
+                  ) : null}
+                </div>
+              </TooltipProvider>
+            ) : null}
+            {th.resolved ? (
+              <button
+                type="button"
+                onClick={() => ui.toggleExpanded(th.id, false)}
+                className="cursor-pointer rounded px-1.5 py-0.5 text-2xs hover:bg-accent hover:text-foreground focus-visible:focus-outline"
+              >
+                {t("review.thread.collapse")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {th.outdated && !bare ? (
           <pre
             data-testid="thread-outdated-snippet"
             data-selectable-text="true"
-            className="m-0 overflow-x-auto bg-muted/30 py-1 font-mono text-2xs leading-5 text-muted-foreground"
+            className="mb-2 overflow-x-auto rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-2xs leading-relaxed text-muted-foreground"
           >
             {th.outdated.lines.map((l, i) => {
               const n = th.outdated!.startLine + i;
-              const hit = n >= th.startLine && n <= th.endLine;
+              const hit =
+                lineAnchor !== null &&
+                n >= lineAnchor.startLine &&
+                n <= lineAnchor.endLine;
               return (
                 <div
-                  key={i}
+                  key={n}
                   className={cn(
-                    "flex",
-                    hit && "bg-status-waiting-bg/60 text-foreground",
+                    "px-1",
+                    hit && "rounded-xs bg-status-waiting-bg/50 text-foreground",
                   )}
                 >
-                  <span className="w-10 shrink-0 select-none pr-2 text-right">
-                    {n}
-                  </span>
-                  <span className="whitespace-pre">{l}</span>
+                  {`${String(n).padStart(3)}  ${l}`}
                 </div>
               );
             })}
           </pre>
         ) : null}
-        <ol className="flex flex-col gap-0.5">
-          {th.messages.map((m, i) => (
-            <li key={m.id} data-testid="thread-message" className="px-3 py-2">
-              <div className="flex h-5 items-center gap-2">
-                <PersonAvatar person={m.author} />
-                <span className="text-xs font-medium">
-                  {personName(m.author, t("review.me"))}
-                </span>
-                <span className="text-3xs text-muted-foreground">
-                  {th.draft && i === 0
-                    ? t("review.comment.draft")
-                    : formatRelativeTime(m.at, now, t)}
-                </span>
-              </div>
-              <div
-                data-selectable-text="true"
-                className={cn(
-                  "mt-1 pl-7 text-xs leading-relaxed [&_.markdown-body]:text-xs",
-                  th.resolved && "text-muted-foreground",
-                )}
-              >
-                <MarkdownText text={m.body} />
-              </div>
-            </li>
-          ))}
+
+        <ol className="flex flex-col gap-3">
+          {th.messages.map((m, i) => {
+            const msgQueued = isQueued(m, live ?? {});
+            return (
+              <li key={m.id} data-testid="thread-message">
+                <div className="flex h-5 items-center gap-2">
+                  <PersonAvatar
+                    person={m.author}
+                    className="size-5 rounded-[5px] text-2xs"
+                  />
+                  <span className="text-sm font-medium text-foreground">
+                    {personName(m.author, t("review.me"))}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {th.draft && i === 0
+                      ? t("review.comment.draft")
+                      : formatRelativeTime(m.at, now, t)}
+                  </span>
+                  {msgQueued && withdraw ? (
+                    <span className="ml-auto">
+                      <QueuedBadge onWithdraw={() => handleWithdraw(m.id)} />
+                    </span>
+                  ) : null}
+                </div>
+                {m.body ? (
+                  <div
+                    data-selectable-text="true"
+                    className={cn(
+                      "mt-0.5 pl-7 text-sm leading-relaxed [&_.markdown-body]:text-sm [&_.markdown-body]:leading-relaxed",
+                      th.resolved && "text-muted-foreground",
+                    )}
+                  >
+                    <MentionText text={m.body} />
+                  </div>
+                ) : null}
+                {m.attachments && m.attachments.length > 0 ? (
+                  <AttachmentList
+                    attachments={m.attachments}
+                    compact
+                    className="mt-1.5 pl-7"
+                  />
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
+
+        {th.chatReplyRef ? (
+          <div className="mt-2.5 pl-7">
+            <button
+              type="button"
+              data-testid="thread-chat-reply-link"
+              onClick={() => onJumpChatReply?.(th.chatReplyRef!)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary-soft px-2 py-0.5 text-xs text-primary-text transition-colors hover:bg-primary/15 focus-visible:focus-outline"
+            >
+              <span>
+                {t("review.thread.repliedInChat", {
+                  name: personName(th.chatReplyRef.agent, t("review.me")),
+                })}
+              </span>
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
         {error ? (
-          <p
-            role="alert"
-            data-testid="thread-error"
-            className="px-3 py-1.5 text-2xs text-destructive-text"
-          >
+          <p role="alert" className="mt-2 pl-7 text-2xs text-destructive-text">
             {error}
           </p>
         ) : null}
-        {th.draft || readOnly ? null : (
-          <div className="flex items-start gap-2 bg-muted/20 px-3 py-2">
-            {replyText === undefined ? (
-              <button
-                type="button"
-                data-testid="thread-reply-open"
-                onClick={() => ui.setReply(th.id, "")}
-                className="h-7 min-w-0 flex-1 cursor-pointer rounded-md bg-field-fill px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline"
-              >
-                {t("review.thread.replyPlaceholder")}
-              </button>
+
+        {!readOnly && !th.draft ? (
+          <div className="mt-3 pl-7">
+            {replyText !== undefined ? (
+              <AttachmentComposer
+                autoFocus
+                rows={2}
+                value={replyText}
+                onChange={(v) => ui.setReply(th.id, v)}
+                attachments={replyAtts}
+                onAttachmentsChange={(next) =>
+                  ui.setReplyAttachments(
+                    th.id,
+                    typeof next === "function" ? next(replyAtts) : next,
+                  )
+                }
+                placeholder={t("review.thread.replyPlaceholder")}
+                ariaLabel={t("review.thread.replyPlaceholder")}
+                textareaTestId="thread-reply-input"
+                onSubmit={sendReply}
+                onCancel={() => {
+                  ui.setReply(th.id, undefined);
+                  ui.setReplyAttachments(th.id, undefined);
+                }}
+                actions={
+                  <>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={sending}
+                      onClick={() => {
+                        ui.setReply(th.id, undefined);
+                        ui.setReplyAttachments(th.id, undefined);
+                      }}
+                      className="cursor-pointer"
+                    >
+                      {t("review.comment.cancel")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      data-testid="thread-reply-send"
+                      disabled={!canSendReply}
+                      onClick={sendReply}
+                      className="cursor-pointer"
+                    >
+                      {t("review.thread.reply")}
+                    </Button>
+                  </>
+                }
+              />
             ) : (
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Textarea
-                  data-testid="thread-reply-input"
-                  aria-label={t("review.thread.replyPlaceholder")}
-                  autoFocus
-                  rows={2}
-                  value={replyText}
-                  placeholder={t("review.thread.replyPlaceholder")}
-                  onChange={(e) => ui.setReply(th.id, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      ui.setReply(th.id, undefined);
-                    }
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault();
-                      sendReply();
-                    }
-                    e.stopPropagation();
-                  }}
-                  className="min-h-[52px] resize-none bg-sheet text-xs md:text-xs"
-                />
-                <div className="flex justify-end gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => ui.setReply(th.id, undefined)}
-                    className="cursor-pointer"
-                  >
-                    {t("review.comment.cancel")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    data-testid="thread-reply-send"
-                    disabled={busy || !replyText.trim()}
-                    onClick={sendReply}
-                    className="cursor-pointer"
-                  >
-                    {t("review.thread.reply")}
-                  </Button>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="thread-reply-open"
+                  onClick={() => ui.setReply(th.id, "")}
+                  className="h-7 min-w-[140px] flex-1 cursor-pointer rounded-md bg-sheet/80 px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-sheet hover:text-foreground focus-visible:focus-outline"
+                >
+                  {t("review.thread.replyPlaceholder")}
+                </button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  data-testid={th.resolved ? "thread-reopen" : "thread-resolve"}
+                  onClick={() => void onResolve(!th.resolved)}
+                  className="cursor-pointer text-muted-foreground hover:text-foreground"
+                >
+                  {th.resolved ? (
+                    <>
+                      <RotateCcw data-icon="inline-start" aria-hidden="true" />
+                      {t("review.comment.reopen")}
+                    </>
+                  ) : (
+                    <>
+                      <Check data-icon="inline-start" aria-hidden="true" />
+                      {t("review.comment.resolve")}
+                    </>
+                  )}
+                </Button>
               </div>
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={busy}
-              data-testid={th.resolved ? "thread-reopen" : "thread-resolve"}
-              onClick={() =>
-                runAction(
-                  () => onResolve(!th.resolved),
-                  () => {
-                    if (th.resolved) ui.toggleExpanded(th.id, false);
-                  },
-                )
-              }
-              className="h-7 shrink-0 cursor-pointer gap-1 text-muted-foreground hover:text-foreground"
-            >
-              {th.resolved ? (
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-              ) : (
-                <Check className="size-3.5" aria-hidden="true" />
-              )}
-              {th.resolved
-                ? t("review.comment.reopen")
-                : t("review.comment.resolve")}
-            </Button>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
 }
 
+/** 新建或编辑草稿行评论的编辑器（受控模式，与 ReviewFileSection 共用）。 */
 export function CommentEditor({
   anchor,
   text,
   existing,
-  error,
-  busy,
+  attachments = [],
+  onAttachmentsChange,
   onChange,
   onCancel,
   onSubmit,
 }: {
-  anchor: { startLine: number; endLine: number; side?: "original" };
+  anchor: LineAnchor;
   text: string;
   existing?: boolean;
-  error?: string | null;
-  busy?: boolean;
-  onChange: (t: string) => void;
+  attachments?: Attachment[];
+  onAttachmentsChange?: (
+    next: Attachment[] | ((prev: Attachment[]) => Attachment[]),
+  ) => void;
+  onChange: (next: string) => void;
   onCancel: () => void;
   onSubmit: () => void;
 }) {
   const { t } = useUiTranslation();
   const range = useRangeLabel(anchor);
-  const ref = React.useRef<HTMLTextAreaElement>(null);
-  React.useEffect(() => {
-    const id = window.setTimeout(() => {
-      ref.current?.focus();
-      const n = ref.current?.value.length ?? 0;
-      ref.current?.setSelectionRange(n, n);
-    }, 60);
-    return () => window.clearTimeout(id);
-  }, []);
+  const [localAtts, setLocalAtts] = React.useState<Attachment[]>(attachments);
+  const effectiveAtts = onAttachmentsChange ? attachments : localAtts;
+  const setEffectiveAtts = onAttachmentsChange ?? setLocalAtts;
+  const uploading = effectiveAtts.some(
+    (a) => a.unavailable?.reason === "uploading",
+  );
+  const canSend =
+    !uploading && (text.trim().length > 0 || effectiveAtts.length > 0);
+
   return (
-    <div className="px-3 py-2 font-sans">
-      <div
-        data-testid="review-comment-editor"
-        className="max-w-[760px] rounded-lg bg-card p-2 shadow-xs"
-      >
-        <div className="flex h-5 items-center px-1">
-          <span className="font-mono text-3xs text-muted-foreground">
-            {range}
-          </span>
-        </div>
-        <Textarea
-          ref={ref}
+    <div data-testid="review-comment-editor" className="px-3 py-2 font-sans">
+      <div className="max-w-[760px] rounded-lg bg-field-fill p-2.5">
+        <p className="mb-1.5 font-mono text-2xs text-muted-foreground">
+          {range}
+        </p>
+        <AttachmentComposer
+          autoFocus
           rows={3}
           value={text}
-          aria-label={t("review.comment.placeholder")}
+          onChange={onChange}
+          attachments={effectiveAtts}
+          onAttachmentsChange={setEffectiveAtts}
           placeholder={t("review.comment.placeholder")}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              onCancel();
-            }
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              if (!busy && text.trim()) onSubmit();
-            }
-            e.stopPropagation();
-          }}
-          className="mt-1 min-h-[68px] resize-none bg-sheet text-xs leading-relaxed md:text-xs"
+          ariaLabel={t("review.comment.placeholder")}
+          textareaTestId="comment-editor-input"
+          onSubmit={canSend ? onSubmit : undefined}
+          onCancel={onCancel}
+          actions={
+            <>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={onCancel}
+                className="cursor-pointer"
+              >
+                {t("review.comment.cancel")}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                data-testid="comment-editor-submit"
+                disabled={!canSend}
+                onClick={onSubmit}
+                className="cursor-pointer"
+              >
+                {existing ? t("review.comment.save") : t("review.comment.add")}
+              </Button>
+            </>
+          }
         />
-        {error ? (
-          <p
-            role="alert"
-            data-testid="comment-editor-error"
-            className="mt-1 px-1 text-2xs text-destructive-text"
-          >
-            {error}
-          </p>
-        ) : null}
-        <div className="mt-2 flex items-center justify-end gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={busy}
-            onClick={onCancel}
-            className="cursor-pointer"
-          >
-            {t("review.comment.cancel")}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            onClick={onSubmit}
-            disabled={busy || !text.trim()}
-            className="cursor-pointer"
-          >
-            {existing ? t("review.comment.save") : t("review.comment.add")}
-          </Button>
-        </div>
       </div>
     </div>
   );

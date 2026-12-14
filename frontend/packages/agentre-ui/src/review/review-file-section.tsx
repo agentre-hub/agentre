@@ -191,8 +191,10 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
   const resolvedList = React.useMemo(
     () =>
       fileThreads.map((th) => {
+        const side = th.anchor.kind === "codeLine" ? th.anchor.side : undefined;
+        const thPath = th.anchor.kind === "codeLine" ? th.anchor.path : f.path;
         // 「自上一轮以来」左列是上一轮头而非基线：基线侧对话串放到文件头下方，且不因此标为已过时。
-        if (isIncremental && th.side === "original") {
+        if (isIncremental && side === "original") {
           const resolved: ResolvedThread = {
             outdated: Boolean(th.outdated),
             placement: "header",
@@ -207,19 +209,19 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
         const rd = roundsByN.get(th.round);
         const histCommit =
           th.round < shownRound && rd
-            ? th.side === "original"
+            ? side === "original"
               ? rd.base
               : rd.head
             : undefined;
         let histContent = histCommit
-          ? getHistoricalContent(histCommit, th.path)
+          ? getHistoricalContent(histCommit, thPath)
           : undefined;
         // 增量视图里左列本身就是上一轮源头，上一轮的源侧对话串可直接复用左列正文做映射。
         if (
           histContent === undefined &&
           isIncremental &&
           th.round === prevRound &&
-          th.side !== "original" &&
+          side !== "original" &&
           state.status === "loaded"
         ) {
           histContent = state.original;
@@ -227,7 +229,7 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
 
         const targetContent =
           state.status === "loaded"
-            ? th.side === "original"
+            ? side === "original"
               ? state.original
               : state.modified
             : undefined;

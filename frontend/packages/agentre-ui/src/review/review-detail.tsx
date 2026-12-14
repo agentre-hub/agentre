@@ -1,28 +1,12 @@
-// 审阅详情页（共享）：页头 / 概览与文件页签 / 提交意见与合并 / 宿主不可用降级。
-// diff 正文经 typed slot `renderFiles` 注入，本组件不耦合具体 diff 渲染器。
-import {
-  AlertCircle,
-  ArrowLeft,
-  Check,
-  CircleDot,
-  CloudOff,
-  GitCommitHorizontal,
-  GitMerge,
-  MessageCircle,
-  MessagesSquare,
-  MoreHorizontal,
-  RotateCcw,
-  Upload,
-  XCircle,
-} from "lucide-react";
+// 审阅详情页（共享）：头部 + 「概览 / 文件」两个页签。概览是时间线与信息栏，文件是代码改动（diff 经 renderFiles 插槽或默认 ReviewFiles 渲染）。
+import { AlertCircle, ArrowLeft, CloudOff, MoreHorizontal } from "lucide-react";
 import * as React from "react";
 
 import { PreviewSkeleton } from "../file-preview/preview-feedback";
 import { useUiTranslation } from "../i18n";
+import { copyTextWithToast } from "../lib/clipboard-toast";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
-import { ProjectGlyph } from "../session-index/project-glyph";
-import { MarkdownText } from "../transcript/markdown-text";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -50,32 +34,27 @@ import {
   SelectValue,
 } from "../ui/select";
 
-import {
-  BranchPair,
-  HostChip,
-  PersonAvatar,
-  PersonChip,
-  StatusBadge,
-  TaskChip,
-  isKnownUpstreamCode,
-  personName,
-  shortSha,
-  useHostLabel,
-} from "./bits";
+import { WithdrawContext, WorkMark, useWorkText } from "./agent-work";
+import { AttachmentPortsContext } from "./attachments";
+import { StatusBadge, personName, shortSha, useHostLabel } from "./bits";
+import { MentionContext } from "./mentions";
+import { ReviewOverview } from "./overview";
+import { ReviewFiles } from "./review-files";
 import {
   ActionNotice,
   SubmitActions,
   SubmitBottom,
-  SummaryThread,
   useMerge,
   useReady,
   useSubmitState,
+  type SubmitState,
 } from "./submit-panel";
-import { ReviewFiles } from "./review-files";
 import { ThreadCard, useThreadUi, type ThreadUi } from "./thread";
 import type {
+  AgentWork,
   DiffRange,
   HostUnavailableReason,
+  LiveSessionsMap,
   RenderFileIcon,
   ReviewDetail,
   ReviewFileActions,
@@ -83,10 +62,10 @@ import type {
   ReviewHost,
   ReviewNav,
   ReviewPorts,
-  TimelineEvent,
 } from "./types";
 import { usePortsData } from "./use-ports-data";
 import { useSubmitVariant } from "./use-submit-variant";
+import { collectWorkConversations, deriveWork } from "./work";
 
 export interface ReviewFilesSlotProps {
   review: ReviewDetail;
@@ -105,127 +84,185 @@ export interface ReviewDetailPageProps {
   id: string;
   ports: ReviewPorts;
   nav: ReviewNav;
+  /** diff 正文渲染插槽；省略时使用默认的 ReviewFiles（@pierre/diffs）。 */
   renderFiles?: (props: ReviewFilesSlotProps) => React.ReactNode;
-  fileActions?: ReviewFileActions;
   renderFileIcon?: RenderFileIcon;
+  fileActions?: ReviewFileActions;
   initialTab?: "overview" | "files";
   className?: string;
 }
 
-export function ReviewDetailPage(props: ReviewDetailPageProps) {
-  // 按审阅 id 分键，切换审阅时隔离整体意见、修改人、回复草稿与范围选择；同一审阅内切页签与重取仍保留状态。
-  return <ReviewDetailInner key={props.id} {...props} />;
-}
+type DetailTab = "overview" | "files";
 
-function ReviewDetailInner({
+const EMPTY_LIVE: LiveSessionsMap = {};
+
+export function ReviewDetailPage({
   id,
   ports,
   nav,
   renderFiles,
-  fileActions,
   renderFileIcon,
-  initialTab = "files",
+  fileActions,
+  initialTab = "overview",
   className,
 }: ReviewDetailPageProps) {
   const { t } = useUiTranslation();
   const detail = usePortsData(ports, () => ports.get(id), [id]);
-  const r = detail.data ?? undefined;
-  const [tab, setTab] = React.useState<"overview" | "files">(initialTab);
+  const r = detail.data;
+  const [tab, setTab] = React.useState<DetailTab>(initialTab);
   const [rangeKey, setRangeKey] = React.useState("all");
-  const [actionError, setActionError] = React.useState<string | null>(null);
-  const [closingBusy, setClosingBusy] = React.useState(false);
-  const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
   const [focusThread, setFocusThread] = React.useState<{
     id: string;
     seq: number;
   } | null>(null);
-  const focusSeqRef = React.useRef(0);
-  const closeInFlightRef = React.useRef(false);
+  const [confirmClose, setConfirmClose] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  // 正在看「文件」时来了新一轮：不换掉眼前的轮次，顶部提示等用户点「查看改动」才切换。
+  const [pinned, setPinned] = React.useState<ReviewDetail | null>(null);
 
-  const range: DiffRange = React.useMemo(
-    () =>
-      rangeKey === "all"
-        ? { kind: "all" }
-        : rangeKey === "incremental"
-          ? { kind: "incremental" }
-          : { kind: "round", n: Number(rangeKey.slice(6)) },
-    [rangeKey],
-  );
-
-  const filesQuery = usePortsData(
-    ports,
-    () => ports.files(id, range),
-    [id, rangeKey],
-    tab === "files" && r !== undefined,
-  );
-
-  const s = useSubmitState(r, ports);
-  const m = useMerge(r, ports);
-  const ready = useReady(r, ports);
-  const threadUi = useThreadUi();
+  const s = useSubmitState(r ?? undefined, ports);
+  const m = useMerge(r ?? undefined, ports);
+  const ready = useReady(r ?? undefined, ports);
   const variant = useSubmitVariant();
+  const ui = useThreadUi(id);
 
-  const handleSetClosed = (closed: boolean) => {
-    if (!r || closeInFlightRef.current) return;
-    closeInFlightRef.current = true;
-    setClosingBusy(true);
+  React.useEffect(() => {
+    setRangeKey("all");
+    setFocusThread(null);
+    setConfirmClose(false);
     setActionError(null);
-    ports.setClosed(r.id, closed).then(
-      () => {
-        closeInFlightRef.current = false;
-        setClosingBusy(false);
-        setCloseConfirmOpen(false);
-      },
-      (e: unknown) => {
-        closeInFlightRef.current = false;
-        setClosingBusy(false);
-        setActionError(e instanceof Error ? e.message : String(e));
-      },
-    );
-  };
+    setPinned(null);
+  }, [id]);
 
-  const draftCount = r?.threads.filter((th) => th.draft).length ?? 0;
-  const hasUnsentSummary = s.summary.trim() !== "";
-  const needsCloseConfirm =
-    r?.status === "approved" || draftCount > 0 || hasUnsentSummary;
+  // 实时会话状态：宿主提供 liveSessions 端口时经 deriveWork 派生 AgentWork[]；否则退回 review.work。
+  const conversations = React.useMemo(
+    () => (r ? collectWorkConversations(r) : []),
+    [r],
+  );
+  const convKey = conversations.join(",");
+  const liveData = usePortsData(
+    ports,
+    () =>
+      ports.liveSessions && conversations.length > 0
+        ? Promise.resolve(ports.liveSessions(conversations))
+        : Promise.resolve<LiveSessionsMap>(EMPTY_LIVE),
+    [id, convKey],
+  );
+  const live = liveData.data ?? EMPTY_LIVE;
+  const work: AgentWork[] = React.useMemo(() => {
+    if (!r) return [];
+    if (ports.liveSessions) return deriveWork(r, live);
+    return r.work ?? [];
+  }, [r, ports, live]);
 
-  const handleRequestClose = () => {
-    if (needsCloseConfirm) {
-      setActionError(null);
-      setCloseConfirmOpen(true);
-    } else {
-      handleSetClosed(true);
+  React.useEffect(() => {
+    if (tab !== "files") {
+      setPinned(null);
+    } else if (r) {
+      setPinned((prev) => prev ?? r);
     }
-  };
+  }, [tab, r]);
+
+  const stale =
+    tab === "files" && pinned && r && pinned.round < r.round ? pinned : null;
+  const shown = React.useMemo(() => {
+    if (!r) return null;
+    if (!stale) return r;
+    return {
+      ...r,
+      round: stale.round,
+      rounds: r.rounds.filter((x) => x.n <= stale.round),
+    };
+  }, [r, stale]);
+
+  const range: DiffRange = React.useMemo(() => {
+    if (rangeKey === "all") return { kind: "all" };
+    if (rangeKey === "incremental") return { kind: "incremental" };
+    const n = Number(rangeKey.slice(6));
+    return Number.isFinite(n) ? { kind: "round", n } : { kind: "all" };
+  }, [rangeKey]);
+
+  const shownRound = shown?.round ?? 0;
+  const hasCode = Boolean(r?.code);
+  const filesData = usePortsData(
+    ports,
+    () =>
+      tab === "files" && hasCode
+        ? ports.files(id, range)
+        : Promise.resolve(null),
+    [id, tab, hasCode, rangeKey, shownRound],
+  );
+
+  const mentionScope = React.useMemo(() => {
+    const agentIds = r?.reviewers ?? (r ? [r.reviewer] : []);
+    return {
+      agents: s.agents,
+      authorId:
+        r && r.origin.kind !== "me" && r.origin.agent.kind === "agent"
+          ? r.origin.agent.id
+          : undefined,
+      reviewerIds: agentIds.flatMap((p) => (p.kind === "agent" ? [p.id] : [])),
+    };
+  }, [s.agents, r]);
+
+  const withdraw = React.useCallback(
+    (mid: string) => ports.withdraw(id, mid),
+    [ports, id],
+  );
+
+  const attachmentPorts = React.useMemo(
+    () => ({
+      uploadAttachment: ports.uploadAttachment,
+      attachmentUrl: ports.attachmentUrl,
+      downloadAttachment: ports.downloadAttachment,
+    }),
+    [ports],
+  );
+
+  const doSetClosed = React.useCallback(
+    (closed: boolean) => {
+      setActionError(null);
+      void ports.setClosed(id, closed).catch((err: unknown) => {
+        setActionError(err instanceof Error ? err.message : String(err));
+      });
+    },
+    [ports, id],
+  );
+
+  const requestClose = React.useCallback(() => {
+    if (!r) return;
+    const needConfirm =
+      r.status === "approved" ||
+      s.drafts.length > 0 ||
+      s.summary.trim().length > 0;
+    if (needConfirm) {
+      setConfirmClose(true);
+    } else {
+      doSetClosed(true);
+    }
+  }, [r, s.drafts.length, s.summary, doSetClosed]);
+
+  if (detail.loading && !r) {
+    return (
+      <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+        <PreviewSkeleton label={t("review.title")} />
+      </div>
+    );
+  }
 
   if (detail.error && !r) {
     return (
-      <div
-        data-testid="review-detail-error"
-        className={cn("flex min-h-0 flex-1 flex-col gap-3 p-5", className)}
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          data-testid="review-back"
-          onClick={() => nav.toList()}
-          className="-ml-2 self-start cursor-pointer text-muted-foreground"
-        >
-          <ArrowLeft aria-hidden="true" />
-          {t("review.back")}
-        </Button>
+      <div className={cn("flex min-h-0 flex-1 flex-col p-5", className)}>
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />
           <AlertDescription className="flex items-center justify-between gap-2">
-            <span data-selectable-text="true">{detail.error}</span>
+            <span>{detail.error}</span>
             <Button
               type="button"
+              size="xs"
               variant="outline"
-              size="sm"
-              data-testid="review-detail-retry"
-              className="h-7 shrink-0 cursor-pointer text-2xs"
               onClick={detail.reload}
+              className="cursor-pointer"
             >
               {t("review.retry")}
             </Button>
@@ -235,365 +272,335 @@ function ReviewDetailInner({
     );
   }
 
-  if (!r) {
-    return (
-      <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-        <PreviewSkeleton label={t("review.title")} />
-      </div>
-    );
-  }
+  if (!r || !shown) return null;
 
-  const unresolved = r.threads.filter((c) => !c.resolved && !c.draft).length;
-  const readOnly = r.status === "merged" || r.status === "closed";
+  const open = r.status !== "merged" && r.status !== "closed";
+  const sub: SubmitState = stale
+    ? { ...s, canApprove: false, newRound: r.round }
+    : s;
 
-  // 点击草稿清单中的某一条 → 切回文件页并通知文件区展开、加载并滚到对应对话串。
-  const jumpToThread = (tid: string) => {
+  const jumpToThread = (threadId: string) => {
     setTab("files");
-    setRangeKey("all");
-    focusSeqRef.current += 1;
-    setFocusThread({ id: tid, seq: focusSeqRef.current });
-    if (renderFiles) {
-      let left = 30;
-      const tick = () => {
-        const el = document.querySelector<HTMLElement>(
-          `[data-testid="review-thread"][data-thread-id="${tid}"]`,
-        );
-        if (el) el.scrollIntoView({ block: "center" });
-        else if (left-- > 0) window.setTimeout(tick, 100);
-      };
-      window.setTimeout(tick, 30);
-    }
+    setFocusThread((prev) => ({ id: threadId, seq: (prev?.seq ?? 0) + 1 }));
   };
 
-  const renderFilesBody = () => {
-    if (filesQuery.error) {
-      return (
-        <HostUnavailablePanel
-          review={r}
-          reason="hosting"
-          host={r.host}
-          detail={filesQuery.error}
-          onRetry={filesQuery.reload}
-          ports={ports}
-          threadUi={threadUi}
-          readOnly={readOnly}
-        />
-      );
-    }
-    if (!filesQuery.data) {
-      return <PreviewSkeleton label={t("review.tabs.files")} />;
-    }
-    if (!filesQuery.data.ok) {
-      return (
-        <HostUnavailablePanel
-          review={r}
-          reason={filesQuery.data.reason}
-          host={filesQuery.data.host}
-          detail={filesQuery.data.detail}
-          onRetry={filesQuery.reload}
-          ports={ports}
-          threadUi={threadUi}
-          readOnly={readOnly}
-        />
-      );
-    }
-    const slotProps: ReviewFilesSlotProps = {
-      review: r,
-      range,
-      files: filesQuery.data.files,
-      baseCommit: filesQuery.data.baseCommit,
-      headCommit: filesQuery.data.headCommit,
-      baseUpdated: filesQuery.data.baseUpdated,
-      truncated: filesQuery.data.truncated,
-      ports,
-      threadUi,
-      focusThread,
-    };
-    if (renderFiles) return renderFiles(slotProps);
-    return (
-      <ReviewFiles
-        {...slotProps}
-        fileActions={fileActions}
-        renderFileIcon={renderFileIcon}
-      />
-    );
+  const openFile = () => {
+    setTab("files");
   };
 
-  return (
-    <div
-      data-testid="review-detail-page"
-      data-status={r.status}
-      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
-    >
-      <Header
-        r={r}
-        nav={nav}
-        closingBusy={closingBusy}
-        onRequestClose={handleRequestClose}
-        onReopen={() => handleSetClosed(false)}
-      />
-      <div className="flex h-10 shrink-0 items-center gap-2 px-5">
-        <SegmentedControl
-          value={tab}
-          onValueChange={(v) => setTab(v as "overview" | "files")}
-          aria-label={t("review.tabs.files")}
-        >
-          <SegmentedControlItem
-            value="overview"
-            data-testid="review-tab-overview"
-            className="h-7 cursor-pointer px-3 text-xs"
-          >
-            {t("review.tabs.overview")}
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            value="files"
-            data-testid="review-tab-files"
-            className="h-7 cursor-pointer gap-1.5 px-3 text-xs"
-          >
-            {t("review.tabs.files")}
-            {unresolved > 0 ? (
-              <span className="font-mono text-3xs font-normal text-muted-foreground">
-                {t("review.unresolved", { count: unresolved })}
-              </span>
-            ) : null}
-          </SegmentedControlItem>
-        </SegmentedControl>
-        <span className="min-w-0 flex-1" />
-        {tab === "files" ? (
-          <Select value={rangeKey} onValueChange={setRangeKey}>
-            <SelectTrigger
-              data-testid="review-range"
-              aria-label={t("review.range.label")}
-              className="h-7 w-auto shrink-0 cursor-pointer gap-1.5 px-2.5 text-xs font-normal data-[size=sm]:h-7 data-[size=sm]:px-2.5"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              <SelectItem value="all" className="text-xs">
-                {t("review.range.all", { n: r.round })}
-              </SelectItem>
-              {r.round > 1 ? (
-                <SelectItem value="incremental" className="text-xs">
-                  {t("review.range.incremental", {
-                    from: r.round - 1,
-                    to: r.round,
-                  })}
-                </SelectItem>
-              ) : null}
-              {r.rounds
-                .filter((x) => x.n < r.round)
-                .reverse()
-                .map((x) => (
-                  <SelectItem
-                    key={x.n}
-                    value={`round:${x.n}`}
-                    className="text-xs"
-                  >
-                    {t("review.range.round", { n: x.n })}{" "}
-                    <span
-                      title={x.head}
-                      className="ml-1 font-mono text-3xs text-muted-foreground"
-                    >
-                      {shortSha(x.head)}
-                    </span>
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-        {variant === "popover" ? (
-          <SubmitActions
-            r={r}
-            s={s}
-            m={m}
-            ready={ready}
-            onJump={jumpToThread}
-          />
-        ) : null}
-      </div>
-      {variant === "popover" ? (
-        <ActionNotice
-          r={r}
-          m={m}
-          ready={ready}
-          actionError={actionError}
-          className="pt-1 pb-2"
-        />
-      ) : null}
-      <div className="flex min-h-0 flex-1 flex-col">
-        {tab === "overview" ? (
-          <Overview r={r} ports={ports} />
-        ) : (
-          renderFilesBody()
-        )}
-      </div>
-      {variant === "bottom" ? (
-        <SubmitBottom
-          r={r}
-          s={s}
-          m={m}
-          ready={ready}
-          actionError={actionError}
-          onJump={jumpToThread}
-        />
-      ) : null}
-      <DialogShell
-        open={closeConfirmOpen}
-        onOpenChange={setCloseConfirmOpen}
-        size="sm"
-        danger
-        busy={closingBusy}
-      >
-        <DialogShellHeader
-          title={t("review.closeConfirm.title")}
-          danger
-          onClose={() => setCloseConfirmOpen(false)}
-        />
-        <DialogShellBody>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {r.status === "approved" && draftCount > 0
-              ? t("review.closeConfirm.approvedAndDrafts", {
-                  count: draftCount,
-                })
-              : r.status === "approved"
-                ? t("review.closeConfirm.approved")
-                : draftCount > 0
-                  ? t("review.closeConfirm.drafts", { count: draftCount })
-                  : t("review.closeConfirm.unsentSummary")}
-          </p>
-        </DialogShellBody>
-        <DialogShellFooter error={actionError}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={closingBusy}
-            onClick={() => setCloseConfirmOpen(false)}
-            className="cursor-pointer"
-          >
-            {t("review.closeConfirm.cancel")}
-          </Button>
-          <DialogShellSubmit
-            variant="destructive"
-            size="sm"
-            busy={closingBusy}
-            data-testid="review-close-confirm"
-            onClick={() => handleSetClosed(true)}
-            className="cursor-pointer"
-          >
-            {t("review.closeConfirm.confirm")}
-          </DialogShellSubmit>
-        </DialogShellFooter>
-      </DialogShell>
-    </div>
-  );
-}
+  const openChecklist = () => {
+    setTab("files");
+  };
 
-function HostUnavailablePanel({
-  review,
-  reason,
-  host,
-  detail,
-  onRetry,
-  ports,
-  threadUi,
-  readOnly,
-}: {
-  review: ReviewDetail;
-  reason: HostUnavailableReason;
-  host: ReviewHost;
-  detail?: string;
-  onRetry: () => void;
-  ports: ReviewPorts;
-  threadUi: ThreadUi;
-  readOnly: boolean;
-}) {
-  const { t } = useUiTranslation();
-  const hostLabel = useHostLabel()(host);
+  const focusComposer = () => {
+    const el = document.querySelector<HTMLElement>("#review-composer");
+    el?.scrollIntoView({ block: "end" });
+    el?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+  };
+
+  const showWork = () => {
+    setTab("overview");
+    window.setTimeout(() => {
+      document
+        .querySelector('[data-testid="agent-work"]')
+        ?.scrollIntoView({ block: "center" });
+    }, 50);
+  };
+
+  const filesRes = filesData.data;
+
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-      <div className="mx-auto flex max-w-[860px] flex-col gap-5">
-        <Alert data-testid="review-host-unavailable" data-reason={reason}>
-          <CloudOff aria-hidden="true" />
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
-              <span data-selectable-text="true">
-                {t(`review.hostUnavailable.${reason}`, { name: hostLabel })}
-              </span>
-              {detail ? (
-                <span
-                  data-selectable-text="true"
-                  className="text-2xs text-muted-foreground"
+    <AttachmentPortsContext.Provider value={attachmentPorts}>
+      <MentionContext.Provider value={mentionScope}>
+        <WithdrawContext.Provider value={withdraw}>
+          <div
+            data-testid="review-detail-page"
+            data-review-id={r.id}
+            data-status={r.status}
+            className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
+          >
+            <DetailHeader
+              r={r}
+              work={work}
+              nav={nav}
+              onRequestClose={requestClose}
+              onReopen={() => doSetClosed(false)}
+              onShowWork={showWork}
+            />
+
+            <div className="flex shrink-0 flex-wrap items-center gap-3 px-5 py-2">
+              <SegmentedControl
+                value={tab}
+                onValueChange={(v) => setTab(v as DetailTab)}
+              >
+                <SegmentedControlItem
+                  value="overview"
+                  data-testid="review-tab-overview"
                 >
-                  {detail}
-                </span>
+                  {t("review.tabs.overview")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  value="files"
+                  data-testid="review-tab-files"
+                >
+                  {t("review.tabs.files")}
+                </SegmentedControlItem>
+              </SegmentedControl>
+
+              <span className="flex-1" />
+
+              {tab === "files" && shown.round > 1 ? (
+                <Select value={rangeKey} onValueChange={setRangeKey}>
+                  <SelectTrigger
+                    data-testid="review-range"
+                    aria-label={t("review.range.label")}
+                    className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2.5 text-xs data-[size=sm]:h-7"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="all" className="text-xs">
+                      {hasCode
+                        ? t("review.range.all", { n: shown.round })
+                        : t("review.range.allDeliverable", { n: shown.round })}
+                    </SelectItem>
+                    <SelectItem value="incremental" className="text-xs">
+                      {t("review.range.incremental", {
+                        from: shown.round - 1,
+                        to: shown.round,
+                      })}
+                    </SelectItem>
+                    {shown.rounds
+                      .filter((x) => x.n < shown.round)
+                      .reverse()
+                      .map((x) => (
+                        <SelectItem
+                          key={x.n}
+                          value={`round:${x.n}`}
+                          className="text-xs"
+                        >
+                          {t("review.range.round", { n: x.n })}
+                          {hasCode && x.head ? (
+                            <span
+                              title={x.head}
+                              className="ml-1 font-mono text-2xs text-muted-foreground"
+                            >
+                              {shortSha(x.head)}
+                            </span>
+                          ) : null}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+
+              {tab === "files" && variant === "popover" ? (
+                <SubmitActions
+                  r={shown}
+                  s={sub}
+                  m={m}
+                  ready={ready}
+                  work={work}
+                  onJump={jumpToThread}
+                  onJumpChecklist={openChecklist}
+                />
+              ) : null}
+
+              {tab === "overview" && open ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="review-submit-open"
+                  onClick={focusComposer}
+                  className="h-7 cursor-pointer gap-1.5 text-xs"
+                >
+                  {t("review.submit.title")}
+                  {s.count > 0 ? (
+                    <span className="rounded-full bg-primary-foreground/20 px-1.5 font-mono text-2xs leading-4">
+                      {s.count}
+                    </span>
+                  ) : null}
+                </Button>
               ) : null}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="review-host-retry"
-              className="h-7 shrink-0 cursor-pointer text-2xs"
-              onClick={onRetry}
-            >
-              {t("review.hostUnavailable.retry")}
-            </Button>
-          </AlertDescription>
-        </Alert>
-        {review.threads.length > 0 ? (
-          <section className="flex flex-col gap-2">
-            <p className="text-2xs font-semibold tracking-wide text-muted-foreground">
-              {t("review.hostUnavailable.threads")}
-            </p>
-            {review.threads.map((th) => (
-              <div key={th.id} className="flex flex-col">
-                <span
-                  data-selectable-text="true"
-                  className="px-3 font-mono text-3xs text-muted-foreground"
-                >
-                  {th.path}
+
+            {tab === "files" && variant === "popover" ? (
+              <ActionNotice
+                r={r}
+                m={m}
+                ready={ready}
+                actionError={actionError}
+                className="pt-1 pb-2"
+              />
+            ) : null}
+
+            {stale ? (
+              <div
+                data-testid="review-new-round"
+                className="mx-5 mb-2 flex items-center gap-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary-text"
+              >
+                <span className="min-w-0 flex-1">
+                  {t("review.work.newRound", { n: r.round })}
                 </span>
-                <ThreadCard
-                  thread={th}
-                  ui={threadUi}
-                  readOnly={readOnly}
-                  onReply={(body) => ports.reply(review.id, th.id, body)}
-                  onResolve={(resolved) =>
-                    ports.resolveThread(review.id, th.id, resolved)
-                  }
-                  onDeleteDraft={
-                    th.draft
-                      ? () => ports.deleteDraft(review.id, th.id)
-                      : undefined
-                  }
-                />
+                <Button
+                  type="button"
+                  size="xs"
+                  data-testid="review-new-round-open"
+                  onClick={() => {
+                    setPinned(r);
+                    setRangeKey("incremental");
+                  }}
+                  className="cursor-pointer"
+                >
+                  {t("review.work.seeChanges")}
+                </Button>
               </div>
-            ))}
-          </section>
-        ) : null}
-      </div>
-    </div>
+            ) : null}
+
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {tab === "overview" ? (
+                <ReviewOverview
+                  r={r}
+                  ports={ports}
+                  nav={nav}
+                  ui={ui}
+                  s={s}
+                  m={m}
+                  ready={ready}
+                  work={work}
+                  live={live}
+                  actionError={actionError}
+                  onOpenFile={openFile}
+                  onOpenThread={jumpToThread}
+                  onOpenChecklist={openChecklist}
+                />
+              ) : !hasCode ? (
+                <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+                  {t("review.diff.noChanges")}
+                </div>
+              ) : filesData.loading && !filesRes ? (
+                <PreviewSkeleton label={t("review.tabs.files")} />
+              ) : filesData.error && !filesRes ? (
+                <div className="p-5">
+                  <Alert variant="destructive">
+                    <AlertCircle aria-hidden="true" />
+                    <AlertDescription className="flex items-center justify-between gap-2">
+                      <span>{filesData.error}</span>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={filesData.reload}
+                        className="cursor-pointer"
+                      >
+                        {t("review.retry")}
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                </div>
+              ) : filesRes && !filesRes.ok ? (
+                <HostUnavailableView
+                  reason={filesRes.reason}
+                  host={filesRes.host}
+                  detail={filesRes.detail}
+                  review={shown}
+                  ports={ports}
+                  ui={ui}
+                  live={live}
+                  onRetry={filesData.reload}
+                />
+              ) : filesRes && filesRes.ok ? (
+                renderFiles ? (
+                  renderFiles({
+                    review: shown,
+                    range,
+                    files: filesRes.files,
+                    baseCommit: filesRes.baseCommit,
+                    headCommit: filesRes.headCommit,
+                    baseUpdated: filesRes.baseUpdated,
+                    truncated: filesRes.truncated,
+                    ports,
+                    threadUi: ui,
+                    focusThread,
+                  })
+                ) : (
+                  <ReviewFiles
+                    key={shown.round}
+                    review={shown}
+                    range={range}
+                    files={filesRes.files}
+                    baseCommit={filesRes.baseCommit}
+                    headCommit={filesRes.headCommit}
+                    baseUpdated={filesRes.baseUpdated}
+                    truncated={filesRes.truncated}
+                    ports={ports}
+                    threadUi={ui}
+                    fileActions={fileActions}
+                    renderFileIcon={renderFileIcon}
+                    focusThread={focusThread}
+                  />
+                )
+              ) : null}
+            </div>
+
+            {tab === "files" && variant === "bottom" ? (
+              <SubmitBottom
+                r={shown}
+                s={sub}
+                m={m}
+                ready={ready}
+                work={work}
+                actionError={actionError}
+                onJump={jumpToThread}
+                onJumpChecklist={openChecklist}
+              />
+            ) : null}
+
+            <CloseReviewDialog
+              open={confirmClose}
+              onOpenChange={setConfirmClose}
+              approved={r.status === "approved"}
+              draftCount={s.drafts.length}
+              hasUnsentSummary={s.summary.trim().length > 0}
+              onConfirm={() => {
+                setConfirmClose(false);
+                doSetClosed(true);
+              }}
+            />
+          </div>
+        </WithdrawContext.Provider>
+      </MentionContext.Provider>
+    </AttachmentPortsContext.Provider>
   );
 }
 
-function Header({
+function DetailHeader({
   r,
+  work,
   nav,
-  closingBusy,
   onRequestClose,
   onReopen,
+  onShowWork,
 }: {
   r: ReviewDetail;
+  work: readonly AgentWork[];
   nav: ReviewNav;
-  closingBusy: boolean;
   onRequestClose: () => void;
   onReopen: () => void;
+  onShowWork: () => void;
 }) {
   const { t } = useUiTranslation();
-  const origin = r.origin;
+  const workText = useWorkText();
+  const [now] = React.useState(() => Date.now());
+  const open = r.status !== "merged" && r.status !== "closed";
+  const author =
+    r.origin.kind === "me"
+      ? t("review.me")
+      : personName(r.origin.agent, t("review.me"));
+  const commits = r.rounds.reduce((n, x) => n + x.commits.length, 0);
+
   return (
-    <header className="shrink-0 px-5 pt-3 pb-1">
+    <header className="shrink-0 px-5 pt-3 pb-2">
       <Button
         type="button"
         variant="ghost"
@@ -605,342 +612,258 @@ function Header({
         <ArrowLeft aria-hidden="true" />
         {t("review.back")}
       </Button>
-      <div className="mt-1 flex min-w-0 items-center gap-2">
-        <StatusBadge status={r.status} />
+      <div className="mt-1 flex min-w-0 items-start gap-2">
         <h1
           data-selectable-text="true"
-          className="min-w-0 truncate text-base font-semibold"
+          className="min-w-0 text-xl leading-7 font-semibold break-words"
         >
-          {r.title}
-        </h1>
-        {r.number != null ? (
-          <span
-            data-selectable-text="true"
-            className="shrink-0 font-mono text-xs text-muted-foreground"
-          >
-            #{r.number}
-          </span>
-        ) : null}
-        <span className="min-w-0 flex-1" />
-        {r.status !== "merged" ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={closingBusy}
-                aria-label={t("review.actions.more")}
-                className="cursor-pointer text-muted-foreground"
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {r.status === "closed" ? (
-                <DropdownMenuItem
-                  disabled={closingBusy}
-                  data-testid="review-reopen"
-                  onSelect={onReopen}
-                >
-                  <RotateCcw className="size-3.5" aria-hidden="true" />
-                  {t("review.actions.reopen")}
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={closingBusy}
-                  data-testid="review-close"
-                  onSelect={onRequestClose}
-                >
-                  <XCircle className="size-3.5" aria-hidden="true" />
-                  {t("review.actions.close")}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </div>
-      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <ProjectGlyph
-            project={{
-              name: r.project.name,
-              color: r.project.color,
-              icon: r.project.icon,
-            }}
-            className="size-3.5 shrink-0 rounded-[4px]"
-          />
-          <span className="text-foreground">{r.project.name}</span>
-        </span>
-        <BranchPair source={r.source} base={r.base} />
-        <HostChip host={r.host} />
-        <span className="inline-flex items-center gap-1.5">
-          {t("review.reviewer")}
-          <PersonChip
-            person={r.reviewer}
-            className="text-2xs text-foreground"
-          />
-          {r.status === "pending" && r.reviewer.kind === "agent" ? (
-            <span
-              data-testid="review-agent-busy"
-              className="inline-flex items-center gap-1 text-primary-text"
-            >
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-primary"
-              />
-              {t("review.reviewing")}
+          {r.title}{" "}
+          {r.number !== undefined ? (
+            <span className="font-normal text-muted-foreground">
+              #{r.number}
             </span>
           ) : null}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          {t("review.origin")}
-          {origin.kind === "session" ? (
-            nav.openSession && !origin.gone ? (
-              <button
-                type="button"
-                data-testid="review-origin-session"
-                onClick={() => nav.openSession!(origin.sessionId)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-foreground transition-colors hover:bg-accent focus-visible:focus-outline"
+        </h1>
+        <span className="flex-1" />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              data-testid="review-more"
+              aria-label={t("review.actions.more")}
+              className="mt-0.5 cursor-pointer text-muted-foreground hover:text-foreground"
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {r.code ? (
+              <DropdownMenuItem
+                onSelect={() =>
+                  void copyTextWithToast(r.code!.source, {
+                    successTitle: t("common.copied"),
+                  })
+                }
               >
-                <MessageCircle className="size-3" aria-hidden="true" />
-                {origin.title}
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-foreground">
-                <MessageCircle className="size-3" aria-hidden="true" />
-                {origin.title}
-              </span>
-            )
-          ) : origin.kind === "agent" ? (
-            <PersonChip
-              person={origin.agent}
-              className="text-2xs text-foreground"
-            />
-          ) : (
-            <span className="text-foreground">{t("review.originMe")}</span>
-          )}
-        </span>
-        {r.task ? (
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            {t("review.task.label")}
-            <TaskChip
-              task={r.task}
-              onOpen={
-                nav.openTask ? () => nav.openTask!(r.task!.id) : undefined
-              }
-            />
-          </span>
-        ) : null}
+                {t("review.actions.copyBranch")}
+              </DropdownMenuItem>
+            ) : null}
+            {open ? (
+              <DropdownMenuItem
+                data-testid="review-close"
+                onSelect={onRequestClose}
+              >
+                {t("review.actions.close")}
+              </DropdownMenuItem>
+            ) : r.status === "closed" ? (
+              <DropdownMenuItem data-testid="review-reopen" onSelect={onReopen}>
+                {t("review.actions.reopen")}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <div
+        data-testid="review-meta"
+        className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+      >
+        <StatusBadge
+          status={r.status}
+          className="mr-1 h-7 gap-1.5 px-3 text-sm [&_svg]:size-4"
+        />
+        <span className="font-semibold text-foreground">{author}</span>
+        {r.code ? (
+          <>
+            <span>{t("review.conv.wantsMerge")}</span>
+            <code
+              data-selectable-text="true"
+              className="rounded bg-button-fill px-1.5 py-0.5 font-mono text-xs text-foreground"
+            >
+              {r.code.base}
+            </code>
+            <span aria-hidden="true">←</span>
+            <code
+              data-selectable-text="true"
+              className="rounded bg-button-fill px-1.5 py-0.5 font-mono text-xs text-foreground"
+            >
+              {r.code.source}
+            </code>
+            {commits > 0 ? (
+              <span>· {t("review.conv.commits", { count: commits })}</span>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <span>{t("review.conv.delivered", { round: r.round })}</span>
+            <span>· {formatRelativeTime(r.updatedAt, now, t)}</span>
+          </>
+        )}
+        {work.map((w) => (
+          <button
+            key={`${w.agent.id}-${w.role}`}
+            type="button"
+            data-testid="review-work-chip"
+            data-state={w.state}
+            onClick={onShowWork}
+            className={cn(
+              "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:focus-outline",
+              w.state === "waiting"
+                ? "bg-status-waiting-bg text-status-waiting-text"
+                : "bg-button-fill text-foreground hover:bg-button-fill-hover",
+            )}
+          >
+            <WorkMark w={w} className="size-3.5" />
+            <span>
+              {personName(w.agent, t("review.me"))} {workText(w)}
+            </span>
+          </button>
+        ))}
       </div>
     </header>
   );
 }
 
-function Overview({ r, ports }: { r: ReviewDetail; ports: ReviewPorts }) {
+function HostUnavailableView({
+  reason,
+  host,
+  detail,
+  review,
+  ports,
+  ui,
+  live,
+  onRetry,
+}: {
+  reason: HostUnavailableReason;
+  host: ReviewHost;
+  detail?: string;
+  review: ReviewDetail;
+  ports: ReviewPorts;
+  ui: ThreadUi;
+  live: LiveSessionsMap;
+  onRetry: () => void;
+}) {
   const { t } = useUiTranslation();
+  const hostLabel = useHostLabel()(host);
+  const readOnly = review.status === "merged" || review.status === "closed";
+
   return (
     <div
-      data-testid="review-overview"
-      className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-6"
+      data-testid="review-host-unavailable"
+      data-reason={reason}
+      className="min-h-0 flex-1 overflow-y-auto px-5 py-6"
     >
-      <div className="mx-auto flex max-w-[860px] flex-col gap-5">
-        <section>
-          <p className="mb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground">
-            {t("review.description")}
-          </p>
-          <div
-            data-selectable-text="true"
-            className="rounded-lg bg-field-fill px-4 py-3 text-sm"
-          >
-            {r.description ? (
-              <MarkdownText text={r.description} />
-            ) : (
-              <span className="text-muted-foreground">
-                {t("review.noDescription")}
-              </span>
-            )}
-          </div>
-        </section>
-        <section>
-          <p className="mb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground">
-            {t("review.timeline")}
-          </p>
-          <ol className="flex flex-col">
-            {[...r.timeline].reverse().map((e) => (
-              <TimelineItem key={e.id} e={e} r={r} ports={ports} />
-            ))}
-          </ol>
-        </section>
+      <div className="mx-auto flex max-w-[760px] flex-col gap-4">
+        <Alert>
+          <CloudOff aria-hidden="true" />
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p>
+                {t(`review.hostUnavailable.${reason}`, { name: hostLabel })}
+              </p>
+              {detail ? (
+                <p className="mt-0.5 text-2xs text-muted-foreground">
+                  {detail}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="review-host-retry"
+              onClick={onRetry}
+              className="cursor-pointer"
+            >
+              {t("review.hostUnavailable.retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+
+        {review.threads.length > 0 ? (
+          <section>
+            <h2 className="mb-2 text-xs font-semibold text-muted-foreground">
+              {t("review.hostUnavailable.threads")} ({review.threads.length})
+            </h2>
+            <div className="flex flex-col gap-2">
+              {review.threads.map((th) => (
+                <ThreadCard
+                  key={th.id}
+                  thread={th}
+                  ui={ui}
+                  live={live}
+                  readOnly={readOnly}
+                  onReply={(body, atts) =>
+                    atts
+                      ? ports.reply(review.id, th.id, body, atts)
+                      : ports.reply(review.id, th.id, body)
+                  }
+                  onResolve={(v) => ports.resolveThread(review.id, th.id, v)}
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function TimelineItem({
-  e,
-  r,
-  ports,
+function CloseReviewDialog({
+  open,
+  onOpenChange,
+  approved,
+  draftCount,
+  hasUnsentSummary,
+  onConfirm,
 }: {
-  e: TimelineEvent;
-  r: ReviewDetail;
-  ports: ReviewPorts;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  approved: boolean;
+  draftCount: number;
+  hasUnsentSummary: boolean;
+  onConfirm: () => void;
 }) {
   const { t } = useUiTranslation();
-  const [now] = React.useState(() => Date.now());
-  const who = personName(e.actor, t("review.me"));
-  let icon = <CircleDot className="size-3.5" aria-hidden="true" />;
-  let text = "";
-  let tone = "text-muted-foreground";
-  let extra: React.ReactNode = null;
-
-  switch (e.kind) {
-    case "created":
-      text = t("review.tl.created");
-      break;
-    case "pushed":
-      icon = <GitCommitHorizontal className="size-3.5" aria-hidden="true" />;
-      text = t("review.tl.pushed", { round: e.round, count: e.commits.length });
-      extra = (
-        <ul className="mt-1 flex flex-col gap-0.5">
-          {e.commits.map((c) => (
-            <li
-              key={c.sha}
-              data-selectable-text="true"
-              className="flex gap-2 text-2xs"
-            >
-              <span title={c.sha} className="font-mono text-muted-foreground">
-                {shortSha(c.sha)}
-              </span>
-              <span className="truncate">{c.subject}</span>
-            </li>
-          ))}
-        </ul>
-      );
-      break;
-    case "submitted":
-      icon =
-        e.verdict === "approve" ? (
-          <Check className="size-3.5" aria-hidden="true" />
-        ) : (
-          <MessagesSquare className="size-3.5" aria-hidden="true" />
-        );
-      tone =
-        e.verdict === "approve"
-          ? "text-status-running-text"
-          : "text-status-waiting-text";
-      text =
-        e.verdict === "approve"
-          ? t("review.tl.submittedApprove", { round: e.round, count: e.count })
-          : t("review.tl.submittedChanges", { round: e.round, count: e.count });
-      extra = (
-        <>
-          {e.summary ? (
-            <SummaryThread
-              r={r}
-              eventId={e.id}
-              body={e.summary}
-              replies={e.replies ?? []}
-              ports={ports}
-            />
-          ) : null}
-          {e.fixAgent ? (
-            <p className="mt-1 inline-flex items-center gap-1.5 text-2xs text-muted-foreground">
-              {t("review.tl.fixBy", {
-                name: personName(e.fixAgent, t("review.me")),
-              })}
-              <PersonAvatar person={e.fixAgent} />
-            </p>
-          ) : null}
-        </>
-      );
-      break;
-    case "merged":
-      icon = <GitMerge className="size-3.5" aria-hidden="true" />;
-      tone = "text-foreground";
-      text = t("review.tl.merged", {
-        base: r.base,
-        method: t(`review.method.${e.method}`),
-      });
-      extra = (
-        <span
-          data-selectable-text="true"
-          title={e.sha}
-          className="font-mono text-2xs text-muted-foreground"
-        >
-          {shortSha(e.sha)}
-        </span>
-      );
-      break;
-    case "upstream": {
-      icon = e.ok ? (
-        <Upload className="size-3.5" aria-hidden="true" />
-      ) : (
-        <CloudOff className="size-3.5" aria-hidden="true" />
-      );
-      tone = e.ok ? "text-muted-foreground" : "text-destructive-text";
-      text = e.ok ? t("review.tl.upstreamOk") : t("review.tl.upstreamFail");
-      const knownCode = isKnownUpstreamCode(e.code) ? e.code : null;
-      extra =
-        knownCode || e.reason ? (
-          <div className="mt-0.5 flex flex-col gap-0.5 text-2xs text-destructive-text">
-            {knownCode ? (
-              <p data-selectable-text="true">
-                {t(`review.upstream.${knownCode}`)}
-              </p>
-            ) : null}
-            {e.reason ? (
-              <p
-                data-selectable-text="true"
-                className={knownCode ? "opacity-80" : undefined}
-              >
-                {e.reason}
-              </p>
-            ) : null}
-          </div>
-        ) : null;
-      break;
-    }
-    case "closed":
-      icon = <XCircle className="size-3.5" aria-hidden="true" />;
-      text = t("review.tl.closed");
-      break;
-    case "reopened":
-      icon = <RotateCcw className="size-3.5" aria-hidden="true" />;
-      text = t("review.tl.reopened");
-      break;
-  }
+  const body =
+    approved && draftCount > 0
+      ? t("review.closeConfirm.approvedAndDrafts", { count: draftCount })
+      : approved
+        ? t("review.closeConfirm.approved")
+        : draftCount > 0
+          ? t("review.closeConfirm.drafts", { count: draftCount })
+          : t("review.closeConfirm.unsentSummary");
 
   return (
-    <li
-      data-testid="timeline-item"
-      data-kind={e.kind}
-      className="relative flex gap-3 pb-4 last:pb-0"
-    >
-      <span
-        className={cn(
-          "relative z-10 mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted",
-          tone,
-        )}
-      >
-        {icon}
-      </span>
-      <span
-        aria-hidden="true"
-        className="absolute top-7 bottom-0 left-3 w-px bg-border"
-      />
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-1.5 text-xs">
-          <PersonAvatar person={e.actor} />
-          <span className="font-medium">{who}</span>
-          <span className="text-muted-foreground">{text}</span>
-          <span className="text-2xs text-muted-foreground">
-            · {formatRelativeTime(e.at, now, t)}
-          </span>
-        </p>
-        {extra}
-      </div>
-    </li>
+    <DialogShell open={open} onOpenChange={onOpenChange}>
+      <DialogShellHeader title={t("review.closeConfirm.title")} />
+      <DialogShellBody>
+        <p className="text-sm text-muted-foreground">{body}</p>
+        {hasUnsentSummary && (approved || draftCount > 0) ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t("review.closeConfirm.unsentSummary")}
+          </p>
+        ) : null}
+      </DialogShellBody>
+      <DialogShellFooter>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => onOpenChange(false)}
+          className="cursor-pointer"
+        >
+          {t("review.closeConfirm.cancel")}
+        </Button>
+        <DialogShellSubmit
+          variant="destructive"
+          data-testid="review-close-confirm"
+          onClick={onConfirm}
+        >
+          {t("review.closeConfirm.confirm")}
+        </DialogShellSubmit>
+      </DialogShellFooter>
+    </DialogShell>
   );
 }

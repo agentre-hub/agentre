@@ -241,8 +241,7 @@ export function NewReviewDialog({
     ports
       .create({
         projectId: project.id,
-        source,
-        base,
+        code: source && base ? { source, base } : undefined,
         title: title.trim(),
         description,
         reviewer,

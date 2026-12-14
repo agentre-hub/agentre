@@ -24,11 +24,19 @@ describe("ReviewDetailPage", () => {
     vi.restoreAllMocks();
   });
 
-  it("Given pending review with agent reviewer When rendered Then shows reviewing mark, hides number when absent, and renders files stub", async () => {
+  it("Given pending review with running agent reviewer When rendered Then shows work chip, hides number when absent, and renders files stub", async () => {
     const detail = makeDetail({
       number: undefined,
       status: "pending",
       reviewer: SAMPLE_REVIEWER_AGENT,
+      work: [
+        {
+          agent: SAMPLE_REVIEWER_AGENT,
+          role: "review",
+          state: "running",
+          since: Date.now() - 5_000,
+        },
+      ],
     });
     const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
 
@@ -38,11 +46,14 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
     await screen.findByTestId("files-stub");
-    expect(screen.getByTestId("review-agent-busy")).toHaveTextContent("审阅中");
+    expect(screen.getByTestId("review-work-chip")).toHaveTextContent(
+      "正在审阅",
+    );
     expect(screen.queryByText("#42")).not.toBeInTheDocument();
     expect(screen.getByTestId("files-stub")).toHaveTextContent("files:1");
   });
@@ -60,6 +71,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
       { lng: "zh-CN" },
     );
@@ -82,6 +94,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
       { lng: "en" },
     );
@@ -111,6 +124,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -154,6 +168,7 @@ describe("ReviewDetailPage", () => {
           ports={ports}
           nav={createMockNav()}
           renderFiles={stubRenderFiles}
+          initialTab="files"
         />,
         { lng: "zh-CN" },
       );
@@ -195,6 +210,7 @@ describe("ReviewDetailPage", () => {
           ports={enPorts}
           nav={createMockNav()}
           renderFiles={stubRenderFiles}
+          initialTab="files"
         />,
         { lng: "en" },
       );
@@ -222,6 +238,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -282,6 +299,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -320,6 +338,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -369,6 +388,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -403,53 +423,12 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
     const bar = await screen.findByTestId("review-action-bar");
     expect(bar).toHaveAttribute("data-variant", "bottom");
-  });
-
-  it("Given overview tab with summary event When reply fails Then shows error without losing typed reply", async () => {
-    const detail = makeDetail({
-      timeline: [
-        {
-          id: "ev-sub",
-          at: Date.now() - 20_000,
-          actor: { kind: "me" },
-          kind: "submitted",
-          round: 1,
-          verdict: "changes",
-          count: 1,
-          summary: "Overall needs cleanup",
-          replies: [],
-        },
-      ],
-    });
-    const ports = createMockPorts({
-      get: vi.fn().mockResolvedValue(detail),
-      replySummary: vi.fn().mockRejectedValue(new Error("send failed")),
-    });
-
-    renderWithI18n(
-      <ReviewDetailPage
-        id={detail.id}
-        ports={ports}
-        nav={createMockNav()}
-        renderFiles={stubRenderFiles}
-        initialTab="overview"
-      />,
-    );
-
-    fireEvent.click(await screen.findByTestId("summary-reply-open"));
-    const input = screen.getByTestId("summary-reply-input");
-    fireEvent.change(input, { target: { value: "Will clean up" } });
-    fireEvent.click(screen.getByTestId("summary-reply-send"));
-
-    await screen.findByText("send failed");
-    expect(screen.getByTestId("summary-reply-input")).toHaveValue(
-      "Will clean up",
-    );
   });
 
   it("Given closed review When rendered Then hides submit bar and shows closed outcome line", async () => {
@@ -472,6 +451,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
       { lng: "zh-CN" },
     );
@@ -487,6 +467,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
       { lng: "en" },
     );
@@ -543,6 +524,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -602,6 +584,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={renderWithThread}
+        initialTab="files"
       />,
     );
 
@@ -627,6 +610,7 @@ describe("ReviewDetailPage", () => {
         ports={ports}
         nav={createMockNav()}
         renderFiles={renderWithThread}
+        initialTab="files"
       />,
     );
 
@@ -665,6 +649,7 @@ describe("ReviewDetailPage", () => {
           ports={ports}
           nav={createMockNav()}
           renderFiles={stubRenderFiles}
+          initialTab="files"
         />,
       );
 
@@ -704,6 +689,7 @@ describe("ReviewDetailPage", () => {
           ports={ports}
           nav={createMockNav()}
           renderFiles={stubRenderFiles}
+          initialTab="files"
         />,
       );
 
@@ -743,6 +729,7 @@ describe("ReviewDetailPage", () => {
         ports={ports1}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -780,6 +767,7 @@ describe("ReviewDetailPage", () => {
         ports={ports2}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
     fireEvent.click(await screen.findByTestId("review-request-rereview"));
@@ -804,6 +792,7 @@ describe("ReviewDetailPage", () => {
         ports={ports3}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
     fireEvent.click(await screen.findByTestId("review-merge"));
@@ -830,6 +819,7 @@ describe("ReviewDetailPage", () => {
         })}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -860,6 +850,7 @@ describe("ReviewDetailPage", () => {
         })}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 
@@ -890,6 +881,7 @@ describe("ReviewDetailPage", () => {
         })}
         nav={createMockNav()}
         renderFiles={stubRenderFiles}
+        initialTab="files"
       />,
     );
 

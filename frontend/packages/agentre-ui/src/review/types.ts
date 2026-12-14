@@ -1,5 +1,6 @@
 // 审阅模块的共享视图契约（桌面端与 agentre-server 网页端共用）。
 // 所有实体标识一律是跨端稳定的 sync id（string）；仅桌面端提供本机编号 `number`。
+import type * as React from "react";
 
 export type ReviewStatus =
   | "pending"
@@ -75,6 +76,8 @@ export type ReviewOrigin =
   | {
       kind: "session";
       sessionId: string;
+      /** 会话在 liveSessions 中的键；缺省时回退到 sessionId。 */
+      conversation?: string;
       title: string;
       agent: Person;
       /** 发起会话已被删除：提交「需修改」前需先选一个 agent 新开会话。 */
@@ -83,15 +86,43 @@ export type ReviewOrigin =
   | { kind: "agent"; agent: Person }
   | { kind: "me" };
 
+export type AttachmentUnavailableReason =
+  | "uploading"
+  | "offline"
+  | "quotaFull"
+  | "failed";
+
+export type Attachment = {
+  id: string;
+  sha256?: string;
+  name: string;
+  size: number;
+  mime: string;
+  url?: string;
+  width?: number;
+  height?: number;
+  /** 附件正在上传 / 尚未传到云端 / 空间已满 / 上传失败时的展示态。 */
+  unavailable?: {
+    reason: AttachmentUnavailableReason;
+    hostName?: string;
+    /** 0–100，仅 uploading 态使用。 */
+    progress?: number;
+  };
+};
+
 export type Commit = { sha: string; subject: string };
 
 export type Round = {
   n: number;
-  head: string;
+  head?: string;
   /** 当时基线分支的提交（用于 side=original 对话串跨轮映射）。 */
   base?: string;
   at: number;
   commits: Commit[];
+  /** 这一轮新增或更新的附件文件名。 */
+  updatedFiles?: string[];
+  /** 那一轮的交付说明（当前轮以 ReviewDetail.description 为准）。 */
+  note?: string;
 };
 
 export type ThreadMessage = {
@@ -99,18 +130,79 @@ export type ThreadMessage = {
   author: Person;
   at: number;
   body: string;
+  attachments?: Attachment[];
+  /** 对方正忙，还没被取走。 */
+  queued?: boolean;
+  /** 投递到的会话键与队列项 ID（配合 liveSessions 计算是否仍在排队）。 */
+  deliveredConversation?: string;
+  deliveredQueueId?: string;
 };
 
-/** 一条行间讨论：锚在某几行上，开题那条 + 回复；可标记已解决。 */
+/** 完成清单项的依据（附件 / 改动文件 / 提交）。 */
+export type ChecklistEvidence =
+  | { kind: "attachment"; attachmentId: string; label: string }
+  | { kind: "file"; path: string; label?: string }
+  | { kind: "commit"; sha: string; label?: string };
+
+export type ChecklistMark = "approved" | "changes";
+
+/** 完成清单的一条：每轮一份，可逐条标「认可 / 要改」，已更新条目可看上一轮说法。 */
+export type ChecklistItem = {
+  id: string;
+  title: string;
+  note?: string;
+  state: "done" | "partial" | "skipped";
+  reason?: string;
+  evidence?: ChecklistEvidence[];
+  changed?: "added" | "updated" | "removed";
+  previous?: {
+    title?: string;
+    note?: string;
+    state?: "done" | "partial" | "skipped";
+    reason?: string;
+  };
+  /** 上一轮保留的标记（如认可过且没变）。 */
+  mark?: ChecklistMark;
+  /** 本轮草稿标记（随「提交意见」发出，再点取消）。 */
+  draftMark?: ChecklistMark;
+  /** 上一轮认可过且没变，默认折叠成一行保持认可。 */
+  keptApproved?: boolean;
+};
+
+/** 讨论锚点（可辨识联合）：代码行 / 文本附件行 / 图片标点 / 整个附件 / 清单项。 */
+export type ThreadAnchor =
+  | {
+      kind: "codeLine";
+      path: string;
+      side?: "original";
+      startLine: number;
+      endLine: number;
+    }
+  | {
+      kind: "attachmentLine";
+      attachmentId: string;
+      name: string;
+      side?: "original";
+      startLine: number;
+      endLine: number;
+    }
+  | {
+      kind: "imagePin";
+      attachmentId: string;
+      name: string;
+      x: number;
+      y: number;
+      pin: number;
+    }
+  | { kind: "attachmentFile"; attachmentId: string; name: string }
+  | { kind: "checklistItem"; itemId: string; title: string };
+
+/** 一条讨论：锚在代码行、文本附件行、图片标点、整个附件或清单项上，开题那条 + 回复；可标记已解决。 */
 export type ReviewThread = {
   id: string;
-  /** 开在第几轮上（行号是那一轮头上的行号）。 */
+  /** 开在第几轮上（行号 / 标点是那一轮的）。 */
   round: number;
-  path: string;
-  /** 锚在左侧（基线 / 上一轮）；缺省表示右侧（源分支）。 */
-  side?: "original";
-  startLine: number;
-  endLine: number;
+  anchor: ThreadAnchor;
   /** 开题时保存的原始代码片段（跨轮拿不到历史正文时用作过时片段回退）。 */
   snippet?: string;
   /** [0] 是开题那条，其后为回复。 */
@@ -120,6 +212,15 @@ export type ReviewThread = {
   outdated?: { startLine: number; lines: string[] };
   /** 草稿：尚未随一轮提交发出，仅自己可见。 */
   draft?: boolean;
+  /** 随哪一次 submitted 活动一起发出（显式关联优先于时间窗口归并）。 */
+  submissionId?: string;
+  /** agent 只在对话里回复、未写回讨论串时的指向。 */
+  chatReplyRef?: {
+    sessionId: string;
+    messageId?: string;
+    agent: Person;
+    at: number;
+  };
 };
 
 /** 审阅关联的看板任务（至多一个）。 */
@@ -144,7 +245,8 @@ export type TimelineEvent =
       actor: Person;
       kind: "pushed";
       round: number;
-      commits: Commit[];
+      commits?: Commit[];
+      updatedFiles?: string[];
     }
   | {
       id: string;
@@ -155,9 +257,28 @@ export type TimelineEvent =
       verdict: "changes" | "approve";
       count: number;
       summary?: string;
-      /** 就整体意见的往来回复。 */
-      replies?: ThreadMessage[];
+      attachments?: Attachment[];
       fixAgent?: Person;
+    }
+  /** 时间线上的普通评论：立即发出，不改审阅状态。 */
+  | {
+      id: string;
+      at: number;
+      actor: Person;
+      kind: "commented";
+      body: string;
+      attachments?: Attachment[];
+      /** 对方正忙，还没被取走。 */
+      queued?: boolean;
+      deliveredConversation?: string;
+      deliveredQueueId?: string;
+    }
+  | {
+      id: string;
+      at: number;
+      actor: Person;
+      kind: "requested";
+      to: ReviewAgent;
     }
   | {
       id: string;
@@ -205,28 +326,78 @@ export type ProjectBranchesResult =
       detail?: string;
     };
 
+export type DeliverableSummary = {
+  hasNote: boolean;
+  fileCount: number;
+  imageCount: number;
+  totalAttachments: number;
+  checklistCount?: number;
+};
+
+/** 某个 agent 在这份审阅上的会话现状。修改（交付人）与审阅各一种角色；没有活动就没有这一条。 */
+export type AgentWork = {
+  agent: ReviewAgent;
+  role: "fix" | "review";
+  state: "queued" | "running" | "waiting" | "stopped";
+  since: number;
+  /** 正在做的那一步（会话里最近一次工具调用的说明）。 */
+  step?: string;
+  /** 在等我回答的问题。 */
+  ask?: string;
+  sessionId?: string;
+};
+
+/** 宿主通过 liveSessions 端口上报的单条会话实时状态。 */
+export type LiveSessionState = {
+  state: "running" | "waiting" | "queued" | "idle" | "unknown";
+  since: number;
+  step?: string;
+  ask?: string;
+  sessionId?: string;
+  queuedIds: string[];
+};
+
+export type LiveSessionsMap = Record<string, LiveSessionState>;
+
 export type ReviewSummary = {
   id: string;
   /** 本机编号 `#N`（仅桌面端提供，网页端省略）。 */
   number?: number;
   title: string;
   project: ReviewProject;
-  source: string;
-  base: string;
+  /** 代码分支（可选；无代码审阅不带此项）。 */
+  code?: { source: string; base: string };
+  deliverable?: DeliverableSummary;
   status: ReviewStatus;
   round: number;
   unresolved: number;
+  /** 尚未标记的完成清单条数（用于列表行概要）。 */
+  unreviewedChecklist?: number;
   reviewer: Person;
+  /** 全部审阅人（含 reviewer）；缺省时等价于 [reviewer]。 */
+  reviewers?: Person[];
+  /** agent 审阅者 id → 会话键，供 deriveWork 查 liveSessions。 */
+  reviewerConversations?: Record<string, string>;
+  /** 后端已算好的审阅者结论（列表页无 timeline 时供 deriveWork 判定是否已给结论）。 */
+  reviewerVerdicts?: Record<
+    string,
+    { verdict: "changes" | "approve"; round: number }
+  >;
+  /** 直接提供的活动状态（未接 liveSessions 时回退使用）。 */
+  work?: AgentWork[];
   origin: ReviewOrigin;
-  host: ReviewHost;
+  /** 代码宿主（无代码审阅省略）。 */
+  host?: ReviewHost;
   updatedAt: number;
-  /** 轮到我处理（待审且审阅人是我，或我参与过且已通过未合并）。 */
+  /** 后端判定的「轮到我处理」（前端还会结合 waiting 工作态计算最终 needsMe）。 */
   needsMe: boolean;
   task?: ReviewTaskLink;
 };
 
 export type ReviewDetail = ReviewSummary & {
   description: string;
+  descriptionAttachments?: Attachment[];
+  checklist?: ChecklistItem[];
   rounds: Round[];
   threads: ReviewThread[];
   timeline: TimelineEvent[];
@@ -241,6 +412,38 @@ export type ReviewDetail = ReviewSummary & {
       reason?: string;
     };
   };
+};
+
+/** 交付物里的一个附件（文档 / 纯文本 / 图片 / 其他文件）。 */
+export type DeliverableAttachment = {
+  id: string;
+  sha256?: string;
+  name: string;
+  kind: "markdown" | "text" | "image" | "file";
+  mime: string;
+  size: number;
+  status: "added" | "modified" | "deleted" | "unchanged";
+  /** Markdown / 纯文本：当前轮与上一轮内容。 */
+  original?: string;
+  modified?: string;
+  /** 图片：当前版与上一版 URL。 */
+  url?: string;
+  prevUrl?: string;
+  width?: number;
+  height?: number;
+  /** 取不到内容时的状态。 */
+  unavailable?: {
+    reason: AttachmentUnavailableReason;
+    hostName?: string;
+    progress?: number;
+  };
+};
+
+export type DeliverablesResult = {
+  note: string;
+  noteAttachments: Attachment[];
+  checklist: ChecklistItem[];
+  items: DeliverableAttachment[];
 };
 
 /** 文件页查看范围：全部改动 / 自上一轮以来 / 历史某一轮。 */
@@ -332,14 +535,20 @@ export type MergeResult =
 
 export type NewReviewInput = {
   projectId: string;
-  source: string;
-  base: string;
+  code?: { source: string; base: string };
   title: string;
   description: string;
+  descriptionAttachments?: Attachment[];
+  deliverables?: Attachment[];
   reviewer: Person;
   taskId?: string;
   originSessionId?: string;
 };
+
+/** 撤回排队消息的返回值：纯正文，或正文 + 附件。 */
+export type WithdrawResult =
+  | string
+  | { body: string; attachments?: Attachment[] };
 
 export interface ReviewPorts {
   list(): Promise<ReviewSummary[]>;
@@ -347,41 +556,62 @@ export interface ReviewPorts {
   files(id: string, range: DiffRange): Promise<FilesResult>;
   /** 按提交和路径按需取单侧文件内容（懒加载 diff 与跨轮过时检测）。 */
   fileAt?(id: string, commit: string, path: string): Promise<FileAtResult>;
+  /** 取当前范围的交付物（交付说明、清单、附件）。 */
+  deliverables?(id: string, range: DiffRange): Promise<DeliverablesResult>;
   /** 开一条新讨论（先是草稿，随下一次提交发出）。 */
   addThread(
     id: string,
     t: {
-      path: string;
-      side?: "original";
-      startLine: number;
-      endLine: number;
+      anchor: ThreadAnchor;
       body: string;
+      attachments?: Attachment[];
       /** 锚定轮次；缺省为当前轮（例如在「自上一轮以来」左侧行开评论时传上一轮）。 */
       round?: number;
     },
   ): Promise<void>;
-  updateDraft(id: string, threadId: string, body: string): Promise<void>;
+  updateDraft(
+    id: string,
+    threadId: string,
+    body: string,
+    attachments?: Attachment[],
+  ): Promise<void>;
   deleteDraft(id: string, threadId: string): Promise<void>;
   /** 回复立即发出。 */
   reply(
     id: string,
     threadId: string,
     body: string,
+    attachments?: Attachment[],
   ): Promise<void | ActionResult>;
-  /** 就某次提交的整体意见回复（立即发出）。 */
-  replySummary(
+  /** 在概览末尾发一条普通评论，立即发出，不改审阅状态。 */
+  comment(
     id: string,
-    eventId: string,
     body: string,
+    attachments?: Attachment[],
   ): Promise<void | ActionResult>;
+  /** 请某个 agent 来审 / 不再请它审。 */
+  setReviewer(id: string, agentId: string, on: boolean): Promise<void>;
+  /** 撤回一条还在排队的评论或回复，返回原文（及可选附件）放回输入框。 */
+  withdraw(id: string, messageId: string): Promise<WithdrawResult>;
+  stopWork(id: string, agentId: string): Promise<void>;
+  resumeWork(id: string, agentId: string): Promise<void>;
   resolveThread(id: string, threadId: string, resolved: boolean): Promise<void>;
+  /** 标某条清单项为「认可 / 要改」（null 取消）；标记是草稿，随「提交意见」发出。 */
+  setChecklistMark?(
+    id: string,
+    itemId: string,
+    mark: ChecklistMark | null,
+  ): Promise<void>;
+  /** 全部认可（只作用于未标记的「已完成」项）。 */
+  approveAllChecklist?(id: string): Promise<void>;
   submit(
     id: string,
     verdict: "changes" | "approve",
     summary: string,
     fixAgentId?: string,
+    attachments?: Attachment[],
   ): Promise<void | ActionResult>;
-  /** 请求重审（源分支有新提交时创建下一轮并回到待审）。 */
+  /** 请求重审（源分支有新提交或交付物有变化时创建下一轮并回到待审）。 */
   ready(id: string): Promise<void | ActionResult>;
   merge(id: string, method: MergeMethod): Promise<MergeResult>;
   retryUpstream(id: string): Promise<UpstreamResult>;
@@ -391,6 +621,21 @@ export interface ReviewPorts {
   branches(projectId: string): Promise<ProjectBranchesResult>;
   agents(): Promise<ReviewAgent[]>;
   tasks(): Promise<ReviewTaskOption[]>;
+  /** 上传附件并回传最终 Attachment（带 sha256 / url）。 */
+  uploadAttachment?(
+    file: File,
+    onProgress?: (progress: number) => void,
+  ): Promise<Attachment>;
+  /** 按需获取附件的可访问 URL（图片预览等）。 */
+  attachmentUrl?(a: Attachment): Promise<string>;
+  /** 触发下载附件。 */
+  downloadAttachment?(a: Attachment): Promise<void> | void;
+  /** 读取文本类附件内容。 */
+  attachmentText?(a: Attachment): Promise<string>;
+  /** 查询一组会话的实时状态，由 deriveWork 映射为 AgentWork[]。 */
+  liveSessions?(
+    conversations: string[],
+  ): Promise<LiveSessionsMap> | LiveSessionsMap;
   /** 数据变化时回调。 */
   subscribe(cb: () => void): () => void;
 }

@@ -42,8 +42,7 @@ describe("NewReviewDialog", () => {
       expect(ports.create).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: "proj-sync-1",
-          source: "feat/review-ui",
-          base: "main",
+          code: { source: "feat/review-ui", base: "main" },
           title: "Review branch changes",
         }),
       );

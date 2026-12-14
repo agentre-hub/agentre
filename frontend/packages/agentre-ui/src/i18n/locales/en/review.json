@@ -22,9 +22,8 @@
     },
     "me": "Me",
     "reviewer": "Reviewer",
-    "reviewing": "reviewing",
     "origin": "From",
-    "originMe": "Opened by me",
+    "infoProject": "Project",
     "round": "Round {{n}}",
     "unresolved": "{{count}} unresolved",
     "empty": {
@@ -40,6 +39,7 @@
     "range": {
       "label": "Range",
       "all": "All changes (round {{n}})",
+      "allDeliverable": "Round {{n}}",
       "incremental": "Since last round ({{from}} → {{to}})",
       "round": "Round {{n}}",
       "baseUpdated": "Base branch was updated during this range"
@@ -81,12 +81,63 @@
     },
     "noDescription": "No description",
     "timeline": "Activity",
-    "description": "Description",
+    "conv": {
+      "opened": "opened this review",
+      "delivered": "delivered round {{round}}",
+      "latest": "Latest",
+      "pushed": "pushed {{count}} commits",
+      "requestedChanges": "requested changes",
+      "approved": "approved",
+      "commented": "commented",
+      "leftComments": "left {{count}} comments",
+      "comments": "{{count}} comments",
+      "doneOf": "{{done}} of {{total}} done",
+      "write": "Write a comment or overall review; @ an agent to ask for a review",
+      "asked": "asked",
+      "toReview": "to review",
+      "wantsMerge": "wants to merge into",
+      "commits": "{{count}} commits"
+    },
+    "work": {
+      "fixing": "is making changes",
+      "reviewing": "is reviewing",
+      "queued": "is queued and starts when free",
+      "waiting": "is waiting for your answer",
+      "stopped": "stopped without delivering a new round",
+      "stoppedReview": "stopped without a verdict",
+      "stop": "Stop",
+      "resume": "Continue",
+      "answer": "Answer",
+      "openSession": "Open session",
+      "queuedMsg": "Queued",
+      "withdraw": "Withdraw",
+      "willQueue": "{{name}} is busy; the comment is queued until it can be picked up",
+      "news": "{{count}} new updates",
+      "newRound": "Round {{n}} was delivered; you are still viewing the previous one",
+      "seeChanges": "See changes",
+      "approveNewRound": "Round {{n}} was delivered; view it before approving"
+    },
+    "mention": {
+      "label": "Mention an agent",
+      "invite": "ask to review",
+      "add": "Ask an agent to review",
+      "remove": "Stop asking {{name}}",
+      "none": "No verdict yet"
+    },
+    "box": {
+      "waitMe": "Waiting for your review",
+      "waitAgent": "Waiting for {{name}}",
+      "changes": "Changes requested",
+      "changesBy": "Changes requested, waiting for {{name}}",
+      "approved": "Approved",
+      "approvedCode": "Approved, ready to merge",
+      "closed": "Review closed",
+      "unresolved": "{{count}} unresolved discussions",
+      "allResolved": "All discussions resolved",
+      "view": "View",
+      "author": "Delivered by"
+    },
     "tl": {
-      "created": "opened the review",
-      "pushed": "pushed round {{round}} · {{count}} commits",
-      "submittedChanges": "Round {{round}}: changes requested · {{count}} comments",
-      "submittedApprove": "Round {{round}}: approved · {{count}} comments",
       "fixBy": "Handed to {{name}}",
       "merged": "merged into {{base}} ({{method}})",
       "upstreamOk": "pushed upstream",
@@ -104,12 +155,15 @@
       "collapse": "Collapse",
       "outdated": "Outdated",
       "replyPlaceholder": "Reply…",
-      "reply": "Reply"
+      "reply": "Reply",
+      "repliedInChat": "{{name}} replied in chat"
     },
     "comment": {
       "lineOne": "Line {{line}}",
       "lineRange": "Lines {{start}}–{{end}}",
       "base": "Left",
+      "pinLabel": "Pin #{{pin}}",
+      "wholeFile": "Whole file",
       "draft": "Pending",
       "staleHint": "These lines changed after this comment",
       "resolved": "Resolved",
@@ -122,33 +176,69 @@
       "add": "Add",
       "save": "Save"
     },
+    "deliverable": {
+      "openViewer": "View full size",
+      "download": "Download",
+      "attachBtn": "Attach file",
+      "dropHint": "Drop files to attach",
+      "removeAttach": "Remove {{name}}",
+      "tooLarge": "{{names}} exceeds the 25 MB limit",
+      "tooMany": "Up to {{max}} attachments allowed; skipped: {{names}}",
+      "uploadFailed": "Failed to upload {{name}}",
+      "uploading": "Uploading {{progress}}%",
+      "offlineMsg": "Attachment not uploaded yet (on {{host}})",
+      "offlineMsgNoHost": "Attachment not uploaded yet",
+      "quotaFullMsg": "Hosted storage is full; attachment was not uploaded",
+      "retry": "Retry",
+      "pinOldRound": "Round {{round}} image"
+    },
+    "checklist": {
+      "title": "Checklist",
+      "counts": "{{approved}} approved · {{changes}} changes · {{unreviewed}} unreviewed",
+      "stateDone": "Done",
+      "statePartial": "Partial",
+      "stateSkipped": "Skipped",
+      "changes": "Changes",
+      "approved": "Approved",
+      "anchorLabel": "Checklist",
+      "changesBlockApprove": "{{count}} checklist item(s) marked for changes"
+    },
+    "side": {
+      "back": "Back"
+    },
     "submit": {
       "title": "Submit review",
       "collapse": "Collapse",
       "fixer": "Fixed by",
       "summary": "Overall comment",
+      "comment": "Comment",
       "changes": "Request changes",
       "approve": "Approve",
       "pickFixer": "Pick an agent",
       "sent": "Round {{round}} submitted",
-      "drafts": "{{count}} pending comments"
+      "drafts": "{{count}} pending comments",
+      "summaryLine": "{{changes}} changes · {{comments}} pending comments",
+      "summaryChangesOnly": "{{changes}} changes",
+      "summaryCommentsOnly": "{{comments}} pending comments",
+      "needContent": "Add a comment, mark an item for changes, or write an overall note",
+      "needFixer": "Pick an agent first"
     },
     "ready": {
       "button": "Request re-review",
       "approvedNewCommits": "{{count}} new commits since approval"
     },
     "delivery": {
-      "queued": "Session is busy; queued",
-      "failed": "Review saved, but could not be delivered to the session"
+      "queued": "Session busy; queued",
+      "failed": "Saved, but failed to deliver to session"
     },
     "merge": {
       "button": "Merge",
       "refused": "Can't merge",
       "conflict": "Conflicts with {{base}}: {{detail}}",
       "baseCheckedOut": "Base is checked out: {{detail}}",
-      "sourceMoved": "Source branch has new commits; request re-review first",
+      "sourceMoved": "New commits since approval; request re-review first",
       "hostUnavailable": "Host is currently unavailable",
-      "pushRejected": "Push rejected",
+      "pushRejected": "Push was rejected",
       "authFailed": "Authentication failed; check credentials or token",
       "network": "Network error; could not reach remote",
       "notApproved": "Review is not approved yet",
@@ -158,7 +248,7 @@
       "upstreamOk": "Pushed upstream"
     },
     "upstream": {
-      "diverged": "Upstream has diverged; manual resolution required",
+      "diverged": "Upstream diverged; resolve manually",
       "authFailed": "Token expired or invalid",
       "network": "Network error",
       "rejected": "Rejected by upstream"
@@ -168,21 +258,22 @@
       "outdated": "Upgrade {{name}} to view changes",
       "hosting": "Hosted repository is temporarily unavailable",
       "missing": "Branch or repository not found",
-      "otherDesktop": "Repository is on another desktop ({{name}}) that this machine cannot reach",
+      "otherDesktop": "Repository is on another desktop ({{name}}) and cannot be reached",
       "retry": "Retry",
       "threads": "Comments"
     },
     "actions": {
-      "more": "More",
+      "more": "More actions",
       "close": "Close review",
-      "reopen": "Reopen"
+      "reopen": "Reopen",
+      "copyBranch": "Copy branch name"
     },
     "closeConfirm": {
       "title": "Close this review?",
-      "approved": "This review is approved and won't be merged if closed. You can reopen it later.",
-      "drafts": "{{count}} pending draft comments will not be sent if you close.",
-      "approvedAndDrafts": "This review is approved and has {{count}} pending draft comments. Closing will not merge or send drafts.",
-      "unsentSummary": "You have an unsent overall comment that will be discarded if closed.",
+      "approved": "This review is approved. Closing it will not merge the branch, and you can reopen it later.",
+      "drafts": "There are {{count}} pending draft comments that will not be published.",
+      "approvedAndDrafts": "This review is approved and has {{count}} pending draft comments. Closing it will neither merge nor publish drafts.",
+      "unsentSummary": "You have an unsent overall comment that will be discarded.",
       "cancel": "Cancel",
       "confirm": "Close review"
     },

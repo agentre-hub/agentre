@@ -236,15 +236,30 @@ export function getCachedLineMapping(
   return computed;
 }
 
+function lineAnchorOf(thread: ReviewThread): LineAnchor | null {
+  if (
+    thread.anchor.kind === "codeLine" ||
+    thread.anchor.kind === "attachmentLine"
+  ) {
+    return {
+      side: thread.anchor.side,
+      startLine: thread.anchor.startLine,
+      endLine: thread.anchor.endLine,
+    };
+  }
+  return null;
+}
+
 /** 从 ReviewThread 自身字段提取原代码片段（优先 outdated，其次落库的 snippet）。 */
 function snippetFromThread(
   thread: ReviewThread,
 ): { startLine: number; lines: string[] } | undefined {
   if (thread.outdated) return thread.outdated;
-  if (thread.snippet) {
+  const la = lineAnchorOf(thread);
+  if (thread.snippet && la) {
     const lines = splitLines(thread.snippet);
     if (lines.length > 0) {
-      return { startLine: thread.startLine, lines };
+      return { startLine: la.startLine, lines };
     }
   }
   return undefined;
@@ -262,17 +277,21 @@ export function resolveThreadAnchor(
   thread: ReviewThread,
   ctx: ThreadResolveContext,
 ): ResolvedThread {
-  const isBaseSide = thread.side === "original";
+  const la = lineAnchorOf(thread);
+  if (!la) {
+    return {
+      outdated: Boolean(thread.outdated),
+      placement: "header",
+      snippet: thread.outdated,
+    };
+  }
+  const isBaseSide = la.side === "original";
   const buildSnippet = () => {
     if (thread.outdated) return thread.outdated;
     if (ctx.threadFileContent != null) {
-      const lines = sliceLines(
-        ctx.threadFileContent,
-        thread.startLine,
-        thread.endLine,
-      );
+      const lines = sliceLines(ctx.threadFileContent, la.startLine, la.endLine);
       if (lines.length > 0) {
-        return { startLine: thread.startLine, lines };
+        return { startLine: la.startLine, lines };
       }
     }
     return snippetFromThread(thread);
@@ -291,7 +310,7 @@ export function resolveThreadAnchor(
   if (thread.round === ctx.shownRound) {
     if (ctx.targetFileContent != null) {
       const total = splitLines(ctx.targetFileContent).length;
-      if (total === 0 || thread.endLine > total) {
+      if (total === 0 || la.endLine > total) {
         return {
           outdated: Boolean(thread.outdated),
           placement: "header",
@@ -303,9 +322,9 @@ export function resolveThreadAnchor(
       outdated: Boolean(thread.outdated),
       placement: "line",
       anchor: {
-        side: thread.side,
-        startLine: thread.startLine,
-        endLine: thread.endLine,
+        side: la.side,
+        startLine: la.startLine,
+        endLine: la.endLine,
       },
       snippet: thread.outdated,
     };
@@ -324,8 +343,8 @@ export function resolveThreadAnchor(
     ctx.threadFileContent,
     ctx.targetFileContent,
   );
-  const start = Math.max(1, thread.startLine);
-  const end = Math.max(start, thread.endLine);
+  const start = Math.max(1, la.startLine);
+  const end = Math.max(start, la.endLine);
 
   const firstMapped = mapping.oldToNew(start);
   let contiguous = firstMapped !== null;
@@ -344,7 +363,7 @@ export function resolveThreadAnchor(
       outdated: false,
       placement: "line",
       anchor: {
-        side: thread.side,
+        side: la.side,
         startLine: firstMapped,
         endLine: firstMapped + (end - start),
       },
@@ -365,7 +384,7 @@ export function resolveThreadAnchor(
     outdated: true,
     placement: "line",
     anchor: {
-      side: thread.side,
+      side: la.side,
       startLine: nearest,
       endLine: nearest,
     },
@@ -383,9 +402,10 @@ export function applyResolvedThread(
     const { outdated: _drop, ...rest } = thread;
     return rest;
   }
+  const la = lineAnchorOf(thread);
   const snippet = resolved.snippet ??
     snippetFromThread(thread) ?? {
-      startLine: thread.startLine,
+      startLine: la?.startLine ?? 1,
       lines: [],
     };
   return {
@@ -399,16 +419,17 @@ export function toOutdatedThread(
   thread: ReviewThread,
   histContent?: string | null,
 ): ReviewThread {
+  const la = lineAnchorOf(thread);
   let snippet = thread.outdated;
-  if (!snippet && histContent != null) {
-    const lines = sliceLines(histContent, thread.startLine, thread.endLine);
+  if (!snippet && histContent != null && la) {
+    const lines = sliceLines(histContent, la.startLine, la.endLine);
     if (lines.length > 0) {
-      snippet = { startLine: thread.startLine, lines };
+      snippet = { startLine: la.startLine, lines };
     }
   }
   if (!snippet) {
     snippet = snippetFromThread(thread) ?? {
-      startLine: thread.startLine,
+      startLine: la?.startLine ?? 1,
       lines: [],
     };
   }

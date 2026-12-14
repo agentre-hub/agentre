@@ -314,7 +314,9 @@ function ReviewRow({
               />
               <span className="truncate">{r.project.name}</span>
             </span>
-            <BranchPair source={r.source} base={r.base} />
+            {r.code ? (
+              <BranchPair source={r.code.source} base={r.code.base} />
+            ) : null}
             <span className="shrink-0">
               {t(`review.status.${r.status}`)} ·{" "}
               {t("review.round", { n: r.round })}
@@ -331,7 +333,9 @@ function ReviewRow({
             {r.unresolved}
           </span>
         ) : null}
-        <HostChip host={r.host} className="max-[960px]:hidden" />
+        {r.host ? (
+          <HostChip host={r.host} className="max-[960px]:hidden" />
+        ) : null}
         <span
           title={`${t("review.reviewer")}: ${reviewerName}`}
           className="shrink-0"

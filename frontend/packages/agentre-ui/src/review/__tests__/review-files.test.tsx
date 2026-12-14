@@ -528,10 +528,13 @@ describe("ReviewFiles", () => {
 
     await waitFor(() => {
       expect(ports.addThread).toHaveBeenCalledWith("rev-sync-1", {
-        path: "src/a.ts",
-        side: undefined,
-        startLine: 2,
-        endLine: 4,
+        anchor: {
+          kind: "codeLine",
+          path: "src/a.ts",
+          side: undefined,
+          startLine: 2,
+          endLine: 4,
+        },
         body: "Please extract helper",
       });
     });
@@ -692,8 +695,8 @@ describe("ReviewFiles", () => {
     );
 
     await screen.findByTestId("review-overview");
-    // Open submit popover and click the draft item.
-    fireEvent.click(screen.getByTestId("review-submit-open"));
+    // Expand the collapsed draft summary in the inline composer and click the draft item.
+    fireEvent.click(screen.getByTestId("submit-summary-toggle"));
     const draftBtn = await screen.findByTestId("submit-draft");
     fireEvent.click(draftBtn);
 
@@ -963,9 +966,12 @@ describe("ReviewFiles", () => {
 
     await waitFor(() => {
       expect(ports.addThread).toHaveBeenCalledWith("rev-sync-1", {
-        path: "src/a.ts",
-        startLine: 2,
-        endLine: 2,
+        anchor: {
+          kind: "codeLine",
+          path: "src/a.ts",
+          startLine: 2,
+          endLine: 2,
+        },
         body: "Comment on prev round",
         round: 1,
       });
