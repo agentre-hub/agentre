@@ -163,19 +163,30 @@ const (
 
 // Hook / 信号源 16000~16999
 const (
-	HookSourceNotFound          = iota + 16000 // 信号源不存在
-	HookSourceNameDuplicated                   // 信号源名称已存在
-	HookInvalidSourceType                      // 信号源类型不支持
-	HookInvalidConfig                          // 信号源配置 / payload JSON 不合法
-	HookRuleNotFound                           // 路由规则不存在
-	HookRuleTargetAgentNotFound                // 路由目标 Agent 不存在
-	HookRuleFallbackImmutable                  // 兜底规则不可删除
-	HookEventNotFound                          // Hook 事件不存在
-	HookInvalidEventStatus                     // Hook 事件状态不合法
-	HookNotFound                               // 脚本 Hook 不存在
-	HookNameDuplicated                         // Hook 名称已存在
-	HookInvalidInterpreter                     // 不支持的解释器
-	HookInvalidSchedule                        // 调度表达式无效
+	HookSourceNotFound           = iota + 16000 // 信号源不存在
+	HookSourceNameDuplicated                    // 信号源名称已存在
+	HookInvalidSourceType                       // 信号源类型不支持
+	HookInvalidConfig                           // 信号源配置 / payload JSON 不合法
+	HookRuleNotFound                            // 路由规则不存在
+	HookRuleTargetAgentNotFound                 // 路由目标 Agent 不存在
+	HookRuleFallbackImmutable                   // 兜底规则不可删除
+	HookEventNotFound                           // Hook 事件不存在
+	HookInvalidEventStatus                      // Hook 事件状态不合法
+	HookNotFound                                // 脚本 Hook 不存在
+	HookNameDuplicated                          // Hook 名称已存在
+	HookInvalidInterpreter                      // 不支持的解释器
+	HookInvalidSchedule                         // 调度表达式无效
+	AutomationNotFound                          // 自动化不存在
+	AutomationNameRequired                      // 自动化名称必填
+	AutomationNameDuplicated                    // 自动化名称已存在
+	AutomationAgentRequired                     // 自动化必须选择 Agent
+	AutomationPromptRequired                    // 提示词必填
+	AutomationInvalidSchedule                   // 定时表达式无效
+	AutomationInvalidTimezone                   // 时区无法加载
+	AutomationInvalidInterpreter                // 不支持的数据源解释器
+	AutomationScriptRequired                    // 数据源脚本必填
+	AutomationInvalidEnv                        // 环境变量 JSON 不合法
+	AutomationInvalidState                      // state JSON 不合法
 )
 
 // Department 13000~13999

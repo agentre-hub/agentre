@@ -120,6 +120,18 @@ var enUS = map[int]string{
 	HookInvalidInterpreter:      "unsupported interpreter",
 	HookInvalidSchedule:         "invalid schedule expression",
 
+	AutomationNotFound:           "Automation not found",
+	AutomationNameRequired:       "Automation name is required",
+	AutomationNameDuplicated:     "Automation name already exists",
+	AutomationAgentRequired:      "Select an agent for this automation",
+	AutomationPromptRequired:     "Prompt is required",
+	AutomationInvalidSchedule:    "Invalid schedule expression",
+	AutomationInvalidTimezone:    "Invalid timezone",
+	AutomationInvalidInterpreter: "Unsupported data source interpreter",
+	AutomationScriptRequired:     "Data source script is required",
+	AutomationInvalidEnv:         "Environment variables JSON is malformed",
+	AutomationInvalidState:       "Data source state JSON is malformed",
+
 	DepartmentNotFound:            "Department not found",
 	DepartmentNameDuplicated:      "A sibling department with this name already exists",
 	DepartmentInvalidColor:        "Invalid department accent color",

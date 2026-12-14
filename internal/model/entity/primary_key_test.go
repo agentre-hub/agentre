@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
@@ -34,6 +35,9 @@ func allEntities() []any {
 		&engine_profile_entity.EngineProfile{},
 		&agent_entity.Agent{},
 		&app_setting_entity.AppSetting{},
+		&automation_entity.Automation{},
+		&automation_entity.AutomationRun{},
+		&automation_entity.AutomationSeenKey{},
 		&chat_entity.PendingDelete{},
 		&chat_entity.Session{},
 		&department_entity.Department{},

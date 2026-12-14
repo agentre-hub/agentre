@@ -120,6 +120,18 @@ var zhCN = map[int]string{
 	HookInvalidInterpreter:      "不支持的解释器",
 	HookInvalidSchedule:         "调度表达式无效",
 
+	AutomationNotFound:           "自动化不存在",
+	AutomationNameRequired:       "自动化名称不能为空",
+	AutomationNameDuplicated:     "自动化名称已存在",
+	AutomationAgentRequired:      "请选择自动化调用的 Agent",
+	AutomationPromptRequired:     "提示词不能为空",
+	AutomationInvalidSchedule:    "定时表达式无效",
+	AutomationInvalidTimezone:    "时区无效",
+	AutomationInvalidInterpreter: "不支持的数据源解释器",
+	AutomationScriptRequired:     "数据源脚本不能为空",
+	AutomationInvalidEnv:         "环境变量格式不合法",
+	AutomationInvalidState:       "数据源 state 格式不合法",
+
 	DepartmentNotFound:            "部门不存在",
 	DepartmentNameDuplicated:      "同级部门下已存在同名部门",
 	DepartmentInvalidColor:        "部门主题色不合法",

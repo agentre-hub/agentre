@@ -28,6 +28,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/sysnotify"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
+	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
@@ -142,6 +143,9 @@ func Init(ctx context.Context) (*Runtime, error) {
 	agent_repo.RegisterAgent(agent_repo.NewAgent())
 	hook_repo.RegisterHook(hook_repo.NewHook())
 	hook_repo.RegisterHookEvent(hook_repo.NewHookEvent())
+	automation_repo.RegisterAutomation(automation_repo.NewAutomation())
+	automation_repo.RegisterAutomationRun(automation_repo.NewAutomationRun())
+	automation_repo.RegisterAutomationSeenKey(automation_repo.NewAutomationSeenKey())
 	chat_repo.RegisterSession(chat_repo.NewSession())
 	chat_repo.RegisterPendingDelete(chat_repo.NewPendingDelete())
 	transcript_repo.RegisterMessage(transcript_repo.NewMessage())
