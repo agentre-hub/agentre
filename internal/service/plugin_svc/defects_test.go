@@ -390,8 +390,8 @@ func initTestGitRepo(t *testing.T) (bare, work string) {
 	t.Helper()
 	bare = t.TempDir()
 	work = t.TempDir()
-	runGit(t, bare, "init", "--bare")
-	runGit(t, work, "init")
+	runGit(t, bare, "init", "--bare", "-b", "main")
+	runGit(t, work, "init", "-b", "main")
 	runGit(t, work, "remote", "add", "origin", bare)
 	return bare, work
 }
