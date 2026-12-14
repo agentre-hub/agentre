@@ -477,7 +477,9 @@ function useChatActions({
     onNoActiveTurn: () => Promise<void>,
   ) {
     try {
-      const resp = await EnqueueChatMessage({ sessionId: sid, text });
+      const resp = await EnqueueChatMessage(
+        chat_svc.EnqueueRequest.createFrom({ sessionId: sid, text }),
+      );
       useQueuedMessagesStore.getState().append(sid, {
         id: resp.queuedId,
         text,

@@ -79,6 +79,7 @@ export const httpgateway = {};
 
 export const chat_svc = {
   SendRequest: ModelClass,
+  EnqueueRequest: ModelClass,
   AnswerToolApprovalRequest: ModelClass,
   AnswerToolApprovalResponse: ModelClass,
   ReadDroppedImagesRequest: ModelClass,

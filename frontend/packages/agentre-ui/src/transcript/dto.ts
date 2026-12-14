@@ -286,8 +286,8 @@ export interface TranscriptBlockToolApproval {
   pluginSyncId?: string;
   pluginName?: string;
   pluginIcon?: string;
-  /** 本次审批开放的决议选项；包含 session / always 时呈现四选卡。 */
-  offers?: ToolApprovalDecisionDTO[];
+  /** 本次审批开放的决议选项（取值见 ToolApprovalDecisionDTO）；包含 session / always 时呈现四选卡。 */
+  offers?: string[];
   /** 终态实际生效的决议："once" | "session" | "always" | "deny"。 */
   decision?: string;
   /** 由谁从何处处理（例如外部绑定成员经插件回复）。 */
