@@ -458,8 +458,8 @@ func lookupSessionOrigins(ctx context.Context, conversationIDs []string) map[str
 			Kind: row.SubjectKind,
 			Name: name,
 		}
-		if row.SubjectKind == app_entity.SubjectKindPlugin && strings.TrimSpace(row.Person) != "" {
-			origin.Person = strings.TrimSpace(row.Person)
+		if row.SubjectKind == app_entity.SubjectKindPlugin {
+			origin.Person = extidentity.BoundPersonName(desktopExtGrants{}, row.SubjectID, row.Person)
 		}
 		out[cid] = origin
 	}

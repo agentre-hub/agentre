@@ -275,6 +275,23 @@ func (r *memAppSessionRepo) ListBySubject(_ context.Context, kind, id string) ([
 	return out, nil
 }
 
+func (r *memAppSessionRepo) ListStartedByConversations(ctx context.Context, conversationIDs []string) (map[string]*app_entity.AppSession, error) {
+	out := make(map[string]*app_entity.AppSession)
+	for _, cid := range conversationIDs {
+		rows, err := r.ListByConversation(ctx, cid)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.Kind == app_entity.SessionKindStarted {
+				out[cid] = row
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 func (r *memAppSessionRepo) ListByConversation(_ context.Context, convID string) ([]*app_entity.AppSession, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

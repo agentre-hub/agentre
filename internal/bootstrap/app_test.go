@@ -195,27 +195,33 @@ func TestLookupSessionOrigins_UsesBatchQueryAndHandlesFallbackAndError(t *testin
 			SubjectKind:    app_entity.SubjectKindPlugin,
 			SubjectID:      "plg-tg",
 			Kind:           app_entity.SessionKindStarted,
-			Person:         "Alice",
+			Person:         "ext-alice",
 		},
 		"conv-removed-plugin": {
 			ConversationID: "conv-removed-plugin",
 			SubjectKind:    app_entity.SubjectKindPlugin,
 			SubjectID:      "plg-gone",
 			Kind:           app_entity.SessionKindStarted,
-			Person:         "Bob",
+			Person:         "ext-bob",
 		},
 	}, nil)
-	mPluginRepo.EXPECT().FindBySyncID(ctx, "plg-tg").Return(&plugin_entity.Plugin{
+	// 会话记录里存的是外部账号标识，列表要显示绑定时的人名。
+	telegram := &plugin_entity.Plugin{
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-tg"},
 		Name:     "Telegram",
-	}, nil)
-	mPluginRepo.EXPECT().FindBySyncID(ctx, "plg-gone").Return(nil, nil)
+		Enabled:  true,
+	}
+	require.NoError(t, telegram.SetLink(&plugin_entity.Link{
+		People: []plugin_entity.BoundPerson{{ExternalID: "ext-alice", Name: "Alice"}},
+	}))
+	mPluginRepo.EXPECT().FindBySyncID(gomock.Any(), "plg-tg").Return(telegram, nil).MinTimes(1)
+	mPluginRepo.EXPECT().FindBySyncID(gomock.Any(), "plg-gone").Return(nil, nil).MinTimes(1)
 
 	got := lookupSessionOrigins(ctx, cids)
 	assert.Equal(t, map[string]*agentruntime.TurnOrigin{
 		"conv-app":            {Kind: app_entity.SubjectKindApp, Name: "status-panel"},
 		"conv-plugin":         {Kind: app_entity.SubjectKindPlugin, Name: "Telegram", Person: "Alice"},
-		"conv-removed-plugin": {Kind: app_entity.SubjectKindPlugin, Name: "plg-gone", Person: "Bob"},
+		"conv-removed-plugin": {Kind: app_entity.SubjectKindPlugin, Name: "plg-gone"},
 	}, got)
 
 	// 批量查询失败时记录日志并返回 nil，不向上抛错。

@@ -900,8 +900,14 @@ func TestDaemon_LookupSessionOrigins_ResolvesAppPluginAndRemovedFallback(t *test
 	require.NoError(t, st.RecordExtSession("conv-plugin", state.ExtSessionOwner{
 		SubjectKind: string(extidentity.KindPlugin),
 		SubjectID:   "plg-tg",
-		Person:      "Alice",
+		Person:      "ext-alice",
 		CreatedAt:   2000,
+	}))
+	require.NoError(t, st.RecordExtSession("conv-unbound", state.ExtSessionOwner{
+		SubjectKind: string(extidentity.KindPlugin),
+		SubjectID:   "plg-tg",
+		Person:      "ext-unbound",
+		CreatedAt:   2500,
 	}))
 	require.NoError(t, st.RecordExtSession("conv-removed", state.ExtSessionOwner{
 		SubjectKind: string(extidentity.KindApp),
@@ -932,7 +938,9 @@ func TestDaemon_LookupSessionOrigins_ResolvesAppPluginAndRemovedFallback(t *test
 			"code": 0,
 			"data": syncwire.EngineSnapshot{
 				Plugins: []syncwire.SnapshotPlugin{
-					{SyncID: "plg-tg", PluginPayload: syncwire.PluginPayload{Key: "telegram", Name: "Telegram", Enabled: true}},
+					{SyncID: "plg-tg", PluginPayload: syncwire.PluginPayload{Key: "telegram", Name: "Telegram", Enabled: true, Link: &syncwire.PluginLink{
+						People: []syncwire.PluginBoundPerson{{ExternalID: "ext-alice", Name: "Alice"}},
+					}}},
 				},
 			},
 		})
@@ -949,14 +957,15 @@ func TestDaemon_LookupSessionOrigins_ResolvesAppPluginAndRemovedFallback(t *test
 		Gate:        syncgate.New(st.AccountConnection),
 	})
 	require.NoError(t, snap.Pull(context.Background()))
-	dp := &daemonPlugins{snapshot: snap}
+	dp := &daemonPlugins{snapshot: snap, state: st}
 
 	d := &Daemon{state: st, apps: da, plugins: dp}
-	got, err := d.lookupSessionOrigins(context.Background(), []string{"conv-app", "conv-plugin", "conv-removed", "conv-human"})
+	got, err := d.lookupSessionOrigins(context.Background(), []string{"conv-app", "conv-plugin", "conv-unbound", "conv-removed", "conv-human"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]*agentrewire.TurnOrigin{
 		"conv-app":     {Kind: "app", Name: "状态面板"},
 		"conv-plugin":  {Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		"conv-unbound": {Kind: "plugin", Name: "Telegram"},
 		"conv-removed": {Kind: "app", Name: "removed-app"},
 	}, got)
 	_, hasHuman := got["conv-human"]

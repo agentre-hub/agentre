@@ -1021,6 +1021,7 @@ func (d *Daemon) lookupSessionOrigins(ctx context.Context, conversationIDs []str
 		return nil, nil
 	}
 	host := daemonExtHost{apps: d.apps, plugins: d.plugins}
+	grants := daemonExtGrants{apps: d.apps, plugins: d.plugins}
 	out := make(map[string]*agentrewire.TurnOrigin, len(owners))
 	for cid, owner := range owners {
 		sub := extidentity.Subject{
@@ -1038,8 +1039,8 @@ func (d *Daemon) lookupSessionOrigins(ctx context.Context, conversationIDs []str
 			Kind: owner.SubjectKind,
 			Name: name,
 		}
-		if owner.SubjectKind == string(extidentity.KindPlugin) && strings.TrimSpace(owner.Person) != "" {
-			origin.Person = strings.TrimSpace(owner.Person)
+		if sub.Kind == extidentity.KindPlugin {
+			origin.Person = extidentity.BoundPersonName(grants, owner.SubjectID, owner.Person)
 		}
 		out[cid] = origin
 	}

@@ -3,6 +3,7 @@ package extidentity
 import (
 	"crypto/subtle"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -257,6 +258,15 @@ func (p *Policy) BoundPerson(pluginSyncID, externalID string) (Person, bool) {
 		return Person{}, false
 	}
 	return findBoundPerson(grant.People, externalID)
+}
+
+// BoundPersonName 返回外部账号绑定时的人名；没绑定或插件已停用、移除时为空，调用方不要退回显示外部标识。
+func BoundPersonName(grants Grants, pluginSyncID, externalID string) string {
+	person, ok := NewPolicy(grants, nil).BoundPerson(pluginSyncID, strings.TrimSpace(externalID))
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(person.Name)
 }
 
 // Reserve 原子地为主体预留一个并发会话名额，防止并行创建突破上限。
