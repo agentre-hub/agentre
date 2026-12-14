@@ -470,6 +470,10 @@ func TestClient_ToolCallsOutliveDefaultCallTimeout(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// 安装应用要取文件并等程序启动，同样不能被默认预算切断（这里只关心不是超时）。
+	_, err = client.AppInstall(ctx, pluginstore.Source{Kind: pluginstore.KindApp, Type: pluginstore.SourceTypeDirectory, Path: t.TempDir()}, nil, nil)
+	require.NotErrorIs(t, err, context.DeadlineExceeded)
+
 	// And 普通查询仍受默认预算约束，不会一直挂着。
 	_, err = client.AppList(ctx)
 	require.ErrorIs(t, err, context.DeadlineExceeded)

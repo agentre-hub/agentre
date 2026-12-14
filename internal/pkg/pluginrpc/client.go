@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
@@ -17,6 +18,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
+
+// appInstallTimeout 是远端安装一个应用的上限：取文件、解包、启动并等到有响应。
+const appInstallTimeout = 10 * time.Minute
 
 // ConnLease 是按设备指纹拨号后得到的连接租约；调用方使用完必须调用 Close 归还。
 type ConnLease struct {
@@ -283,6 +287,9 @@ func (c *Client) AppInstall(ctx context.Context, src pluginstore.Source, config,
 	if err := validateSecretMapAndRemove(secrets, nil); err != nil {
 		return syncwire.DeviceApp{}, err
 	}
+	// 安装要在对端取文件再等程序启动，默认请求预算不够。
+	ctx, cancel := context.WithTimeout(ctx, appInstallTimeout)
+	defer cancel()
 	resp, err := wirecall.AppInstall(ctx, c.conn, &agentrewire.AppInstallRequest{
 		Source:  AppInstallSourceFromStore(src),
 		Config:  maps.Clone(config),
