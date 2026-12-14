@@ -18,6 +18,7 @@ import { fileIconFor, formatFileSize } from "./attachments";
 import { DeliverableDocCard } from "./deliverable-doc";
 import { DeliverableFileCard } from "./deliverable-file";
 import { DeliverableImageCard } from "./deliverable-image";
+import { isAttachmentAnchor, threadMatchesDeliverable } from "./outdated";
 import { notifyPortError, type ThreadUi } from "./thread";
 import type {
   DeliverableAttachment,
@@ -57,12 +58,7 @@ export function AttachmentInlineDetail({
   onRetry: () => void;
   onSwitchToIncremental?: () => void;
 }) {
-  const itemThreads = threads.filter(
-    (c) =>
-      c.anchor.kind !== "codeLine" &&
-      c.anchor.kind !== "checklistItem" &&
-      c.anchor.attachmentId === item.id,
-  );
+  const itemThreads = threads.filter((c) => threadMatchesDeliverable(c, item));
 
   if (item.kind === "image") {
     return (
@@ -113,7 +109,7 @@ export function AttachmentInlineDetail({
         live={live}
         readOnly={readOnly}
         onRetry={onRetry}
-        onAddThread={(anchor, body, atts) =>
+        onAddThread={(anchor, body, atts, snippet) =>
           ports.addThread(review.id, {
             anchor: {
               kind: "attachmentLine",
@@ -122,6 +118,7 @@ export function AttachmentInlineDetail({
               ...anchor,
             },
             body,
+            ...(snippet !== undefined ? { snippet } : {}),
             ...(atts ? { attachments: atts } : {}),
           })
         }
@@ -202,23 +199,50 @@ export function AttachmentSection({
   onSwitchToIncremental?: () => void;
 }) {
   const { t } = useUiTranslation();
-  if (items.length === 0) return null;
+
+  // 较早轮次被移除但仍有讨论的附件不在 items 里，合成为已删除占位项，保证侧边栏也可见可展开。
+  const removedPlaceholders: DeliverableAttachment[] = [];
+  const seenRemoved = new Set<string>();
+  for (const th of threads) {
+    if (!isAttachmentAnchor(th.anchor)) continue;
+    if (th.anchor.attachmentId === "__note__") continue;
+    if (items.some((it) => threadMatchesDeliverable(th, it))) continue;
+    if (seenRemoved.has(th.anchor.name)) continue;
+    seenRemoved.add(th.anchor.name);
+    removedPlaceholders.push({
+      id: th.anchor.attachmentId,
+      name: th.anchor.name,
+      kind:
+        th.anchor.kind === "imagePin"
+          ? "image"
+          : th.anchor.kind === "attachmentLine"
+            ? "text"
+            : "file",
+      mime: "",
+      size: 0,
+      status: "deleted",
+    });
+  }
+
+  const allItems = [...items, ...removedPlaceholders];
+  if (allItems.length === 0) return null;
 
   const images = items.filter((it) => it.kind === "image");
-  const docs = items.filter((it) => it.kind !== "image");
-  const expandedItem = items.find((it) => it.id === expandedId) ?? null;
+  const docs = [
+    ...items.filter((it) => it.kind !== "image"),
+    ...removedPlaceholders,
+  ];
+  const expandedItem =
+    allItems.find((it) => it.name === expandedId) ??
+    allItems.find((it) => it.id === expandedId) ??
+    null;
 
-  const threadCountOf = (attId: string) =>
-    threads.filter(
-      (c) =>
-        c.anchor.kind !== "codeLine" &&
-        c.anchor.kind !== "checklistItem" &&
-        c.anchor.attachmentId === attId &&
-        !c.resolved,
-    ).length;
+  const threadCountOf = (item: DeliverableAttachment) =>
+    threads.filter((c) => !c.resolved && threadMatchesDeliverable(c, item))
+      .length;
 
-  const toggle = (id: string) =>
-    onExpandedChange(expandedId === id ? null : id);
+  const toggle = (name: string) =>
+    onExpandedChange(expandedItem?.name === name ? null : name);
 
   return (
     <section data-testid="review-attachments-section" className="min-w-0">
@@ -239,16 +263,17 @@ export function AttachmentSection({
           )}
         >
           {images.map((img) => {
-            const active = expandedId === img.id;
-            const count = threadCountOf(img.id);
+            const active = expandedItem?.name === img.name;
+            const count = threadCountOf(img);
             return (
               <button
-                key={img.id}
+                key={img.name}
                 type="button"
                 data-testid="attachment-image-thumb"
                 data-attachment-id={img.id}
+                data-name={img.name}
                 aria-expanded={active}
-                onClick={() => toggle(img.id)}
+                onClick={() => toggle(img.name)}
                 className={cn(
                   "group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg bg-field-fill text-left transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
                   active && "bg-primary-soft",
@@ -309,22 +334,25 @@ export function AttachmentSection({
           )}
         >
           {docs.map((doc) => {
-            const active = expandedId === doc.id;
-            const count = threadCountOf(doc.id);
+            const active = expandedItem?.name === doc.name;
+            const count = threadCountOf(doc);
             const Icon =
               doc.kind === "markdown"
                 ? FileText
                 : doc.kind === "text"
                   ? FileCode2
-                  : fileIconFor(doc.name, doc.mime);
+                  : doc.kind === "image"
+                    ? ImageIcon
+                    : fileIconFor(doc.name, doc.mime);
             return (
               <button
-                key={doc.id}
+                key={doc.name}
                 type="button"
                 data-testid="attachment-doc-chip"
                 data-attachment-id={doc.id}
+                data-name={doc.name}
                 aria-expanded={active}
-                onClick={() => toggle(doc.id)}
+                onClick={() => toggle(doc.name)}
                 className={cn(
                   "inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
                   active && "bg-primary-soft text-primary-text",
@@ -334,12 +362,23 @@ export function AttachmentSection({
                   className="size-3.5 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
-                <span className="min-w-0 truncate font-medium text-foreground">
+                <span
+                  className={cn(
+                    "min-w-0 truncate font-medium text-foreground",
+                    doc.status === "deleted" && "line-through opacity-70",
+                  )}
+                >
                   {doc.name}
                 </span>
-                <span className="shrink-0 font-mono text-2xs text-muted-foreground">
-                  {formatFileSize(doc.size)}
-                </span>
+                {doc.status === "deleted" ? (
+                  <span className="shrink-0 rounded bg-status-waiting-bg px-1 py-px text-3xs font-medium text-status-waiting-text">
+                    {t("review.deliverable.removedBadge")}
+                  </span>
+                ) : (
+                  <span className="shrink-0 font-mono text-2xs text-muted-foreground">
+                    {formatFileSize(doc.size)}
+                  </span>
+                )}
                 {count > 0 ? (
                   <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-2xs text-primary-text">
                     <MessageSquare className="size-3" aria-hidden="true" />

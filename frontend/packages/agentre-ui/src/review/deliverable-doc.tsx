@@ -13,12 +13,16 @@ import {
   SegmentedControlItem,
 } from "../ui/segmented-control";
 
+import { AttachmentPortsContext } from "./attachments";
 import {
   DeliverableCardHeader,
   DeliverableUnavailable,
 } from "./deliverable-file";
 import {
   applyResolvedThread,
+  extractSnippet,
+  isThreadOnPrevVersion,
+  isThreadOnShownVersion,
   resolveDeliverableThread,
   splitLines,
 } from "./outdated";
@@ -232,6 +236,7 @@ export function DeliverableDocCard({
     anchor: LineAnchor,
     body: string,
     attachments?: Attachment[],
+    snippet?: string,
   ) => Promise<unknown> | void;
   onUpdateDraft: (
     threadId: string,
@@ -246,6 +251,7 @@ export function DeliverableDocCard({
   onResolve: (threadId: string, resolved: boolean) => void | Promise<unknown>;
 }) {
   const { t } = useUiTranslation();
+  const attPorts = React.useContext(AttachmentPortsContext);
   const isMarkdown = item.kind === "markdown";
   const showDiff =
     range.kind === "incremental" &&
@@ -260,10 +266,61 @@ export function DeliverableDocCard({
     | (LineAnchor & { id?: string; text: string; attachments: Attachment[] })
     | null
   >(null);
+  const [oldTexts, setOldTexts] = React.useState<Record<string, string | null>>(
+    {},
+  );
+  const requestedTextsRef = React.useRef<Set<string>>(new Set());
+  const aliveRef = React.useRef(true);
+  React.useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (showDiff) setView("source");
   }, [showDiff]);
+
+  React.useEffect(() => {
+    if (!attPorts.attachmentText || item.status === "deleted") return;
+    const needed = new Set<string>();
+    for (const th of threads) {
+      if (th.anchor.kind !== "attachmentLine") continue;
+      if (isThreadOnShownVersion(th, item)) continue;
+      // 左侧锚点引用的是 attachmentId 之前的版本，不拉取 attachmentId 本身的正文。
+      if (th.anchor.side === "original") continue;
+      if (isThreadOnPrevVersion(th, item, round) && item.original !== undefined)
+        continue;
+      const attId = th.anchor.attachmentId;
+      if (!attId || requestedTextsRef.current.has(attId)) {
+        continue;
+      }
+      needed.add(attId);
+    }
+    if (needed.size === 0) return;
+    for (const attId of needed) {
+      requestedTextsRef.current.add(attId);
+      void attPorts
+        .attachmentText({
+          id: attId,
+          sha256: attId,
+          name: item.name,
+          size: 0,
+          mime: item.mime,
+        })
+        .then((text) => {
+          if (aliveRef.current) {
+            setOldTexts((prev) => ({ ...prev, [attId]: text }));
+          }
+        })
+        .catch(() => {
+          if (aliveRef.current) {
+            setOldTexts((prev) => ({ ...prev, [attId]: null }));
+          }
+        });
+    }
+  }, [attPorts, item, round, threads]);
 
   const effectiveView = isMarkdown ? view : "source";
   const unresolved = threads.filter((c) => !c.resolved).length;
@@ -276,9 +333,12 @@ export function DeliverableDocCard({
           typeof th.anchor,
           { kind: "attachmentLine" }
         >;
+        const cachedOld =
+          a.attachmentId in oldTexts ? oldTexts[a.attachmentId] : undefined;
         const resolved = resolveDeliverableThread(th, {
           item,
           shownRound: round,
+          threadFileContent: cachedOld,
         });
         const applied = applyResolvedThread(th, {
           outdated: resolved.outdated,
@@ -291,9 +351,22 @@ export function DeliverableDocCard({
           startLine: a.startLine,
           endLine: a.endLine,
         };
-        return { thread: applied, resolved, anchor };
+        return {
+          thread: applied,
+          resolved,
+          anchor,
+          placement: resolved.anchor ? ("line" as const) : ("header" as const),
+        };
       });
-  }, [item, round, threads]);
+  }, [item, oldTexts, round, threads]);
+
+  const headerEntries = React.useMemo(
+    () =>
+      resolvedEntries.filter(
+        (x) => x.placement === "header" && x.thread.id !== editing?.id,
+      ),
+    [editing?.id, resolvedEntries],
+  );
 
   const byKey = React.useMemo(
     () => new Map(resolvedEntries.map((x) => [x.thread.id, x])),
@@ -303,7 +376,7 @@ export function DeliverableDocCard({
   const items: AnchoredItem[] = React.useMemo(
     () =>
       resolvedEntries
-        .filter((x) => x.thread.id !== editing?.id)
+        .filter((x) => x.placement === "line" && x.thread.id !== editing?.id)
         .map(({ thread, resolved, anchor }) => ({
           key: thread.id,
           anchor,
@@ -436,6 +509,11 @@ export function DeliverableDocCard({
                 { side: e.side, startLine: e.startLine, endLine: e.endLine },
                 e.text.trim(),
                 atts,
+                extractSnippet(
+                  e.side === "original" ? item.original : item.modified,
+                  e.startLine,
+                  e.endLine,
+                ),
               );
           return Promise.resolve(req).then(() => {
             setEditing(null);
@@ -524,7 +602,11 @@ export function DeliverableDocCard({
           </div>
           {resolvedEntries.length > 0 ? (
             <div className="py-1.5">
-              {resolvedEntries.map((x) => renderThread(x.thread.id))}
+              {resolvedEntries.map((x) => (
+                <React.Fragment key={x.thread.id}>
+                  {renderThread(x.thread.id)}
+                </React.Fragment>
+              ))}
             </div>
           ) : null}
         </div>
@@ -621,6 +703,15 @@ export function DeliverableDocCard({
         </div>
       ) : showDiff ? (
         <div data-testid={`doc-diff-${item.id}`} data-selectable-text="true">
+          {headerEntries.length > 0 ? (
+            <div className="py-1.5">
+              {headerEntries.map((x) => (
+                <React.Fragment key={x.thread.id}>
+                  {renderThread(x.thread.id)}
+                </React.Fragment>
+              ))}
+            </div>
+          ) : null}
           <React.Suspense
             fallback={<PreviewSkeleton label={t("review.diff.loadingFile")} />}
           >
@@ -641,6 +732,15 @@ export function DeliverableDocCard({
         </div>
       ) : (
         <div data-testid={`doc-source-${item.id}`}>
+          {headerEntries.length > 0 ? (
+            <div className="py-1.5">
+              {headerEntries.map((x) => (
+                <React.Fragment key={x.thread.id}>
+                  {renderThread(x.thread.id)}
+                </React.Fragment>
+              ))}
+            </div>
+          ) : null}
           <React.Suspense
             fallback={<PreviewSkeleton label={t("review.diff.loadingFile")} />}
           >

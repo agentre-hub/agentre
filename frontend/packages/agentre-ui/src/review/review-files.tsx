@@ -14,7 +14,13 @@ import {
   NOTE_KEY,
 } from "./deliverables-view";
 import { useFileContentLoader } from "./file-loader";
-import { isAttachmentLineCommentable, threadMatchesFile } from "./outdated";
+import {
+  deliverableViewedKey,
+  extractSnippet,
+  isAttachmentLineCommentable,
+  threadMatchesDeliverable,
+  threadMatchesFile,
+} from "./outdated";
 import {
   LARGE_FILE_LINE_THRESHOLD,
   OrphanThreadsSection,
@@ -51,6 +57,7 @@ import {
   useViewedFiles,
 } from "./use-review-files-viewport";
 import { ReviewNarrowContext, useContainerNarrow } from "./use-submit-variant";
+import { loadViewedDeliverables, saveViewedDeliverables } from "./viewed-store";
 
 export { LARGE_FILE_LINE_THRESHOLD };
 
@@ -130,9 +137,12 @@ export function ReviewFiles({
   const [forcedSet, setForcedSet] = React.useState<Set<string>>(
     () => new Set(),
   );
-  const [viewedDeliv, setViewedDeliv] = React.useState<Set<string>>(
-    () => new Set(),
+  const [viewedDeliv, setViewedDeliv] = React.useState<Set<string>>(() =>
+    loadViewedDeliverables(review.id),
   );
+  React.useEffect(() => {
+    setViewedDeliv(loadViewedDeliverables(review.id));
+  }, [review.id]);
 
   const files = React.useMemo(() => sortFiles(rawFiles), [rawFiles]);
   const rKey = rangeKeyOf(range);
@@ -176,7 +186,7 @@ export function ReviewFiles({
     ? NOTE_KEY
     : hasChecklist
       ? CHECKLIST_KEY
-      : (delivItems[0]?.id ?? null);
+      : (delivItems[0]?.name ?? null);
 
   // 高度测量与评论未发送草稿放在 ref 里，避免测量与打字触发整页重绘。
   const measuredHeightsRef = React.useRef<Record<string, number>>({});
@@ -223,6 +233,7 @@ export function ReviewFiles({
   const { visibleThreads, threadsByPath, unresolvedByPath, orphanGroups } =
     useGroupedReviewThreads({
       files,
+      deliverableItems: deliverables?.items,
       threads: review.threads,
       range,
       roundsByN,
@@ -314,32 +325,61 @@ export function ReviewFiles({
     [selectActive],
   );
 
-  const toggleViewedDeliv = React.useCallback((key: string) => {
-    setViewedDeliv((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  }, []);
+  // 文件的「已查看」按内容版本记；说明和清单每轮都是新的一份，按轮次记。
+  const viewedStoreKey = React.useCallback(
+    (key: string) =>
+      key === NOTE_KEY || key === CHECKLIST_KEY ? `${key}@${shownRound}` : key,
+    [shownRound],
+  );
+  const viewedDelivShown = React.useMemo(() => {
+    const shown = new Set(viewedDeliv);
+    for (const key of [NOTE_KEY, CHECKLIST_KEY]) {
+      if (viewedDeliv.has(viewedStoreKey(key))) shown.add(key);
+    }
+    return shown;
+  }, [viewedDeliv, viewedStoreKey]);
+
+  const toggleViewedDeliv = React.useCallback(
+    (key: string) => {
+      const stored = viewedStoreKey(key);
+      setViewedDeliv((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(stored)) next.add(stored);
+        saveViewedDeliverables(review.id, next);
+        return next;
+      });
+    },
+    [review.id, viewedStoreKey],
+  );
 
   const jumpToDeliverable = React.useCallback(
     (key: string) => {
+      const matched = delivItems.find((it) => it.name === key || it.id === key);
+      const viewedKey = matched
+        ? deliverableViewedKey(matched)
+        : viewedStoreKey(key);
       setViewedDeliv((prev) => {
-        if (!prev.has(key)) return prev;
+        if (!prev.has(viewedKey)) return prev;
         const next = new Set(prev);
-        next.delete(key);
+        next.delete(viewedKey);
+        saveViewedDeliverables(review.id, next);
         return next;
       });
-      selectActive(key);
+      selectActive(matched ? matched.name : key);
       setDrawerOpen(false);
       const el = scrollerRef.current;
+      const lookup = matched ? matched.name : key;
       const escaped =
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
-          ? CSS.escape(key)
-          : key;
-      const sec = el?.querySelector<HTMLElement>(
-        `[data-review-deliverable="${escaped}"]`,
-      );
+          ? CSS.escape(lookup)
+          : lookup;
+      const sec =
+        el?.querySelector<HTMLElement>(
+          `[data-review-deliverable][data-name="${escaped}"]`,
+        ) ??
+        el?.querySelector<HTMLElement>(
+          `[data-review-deliverable="${escaped}"]`,
+        );
       if (el && sec) {
         if (typeof el.scrollTo === "function") {
           el.scrollTo({ top: sec.offsetTop, behavior: "smooth" });
@@ -348,13 +388,16 @@ export function ReviewFiles({
         }
       }
     },
-    [selectActive],
+    [delivItems, review.id, selectActive, viewedStoreKey],
   );
 
   const handleJumpEvidence = React.useCallback(
     (ev: ChecklistEvidence) => {
       if (ev.kind === "attachment") {
-        jumpToDeliverable(ev.attachmentId);
+        const matched = delivItems.find(
+          (it) => it.name === ev.label || it.id === ev.attachmentId,
+        );
+        jumpToDeliverable(matched ? matched.name : ev.attachmentId);
       } else if (ev.kind === "file") {
         const matched = files.find(
           (f) => f.path === ev.path || f.path.endsWith(ev.path),
@@ -362,7 +405,7 @@ export function ReviewFiles({
         if (matched) jumpToFile(matched.path);
       }
     },
-    [files, jumpToDeliverable, jumpToFile],
+    [delivItems, files, jumpToDeliverable, jumpToFile],
   );
 
   // 响应从提交面板草稿清单或概览跳到某条对话串（含交付物与孤立对话串）：展开目标、触发加载、滚动定位。
@@ -387,7 +430,12 @@ export function ReviewFiles({
     } else if (target.anchor.kind === "checklistItem") {
       jumpToDeliverable(CHECKLIST_KEY);
     } else {
-      jumpToDeliverable(target.anchor.attachmentId);
+      const matched = delivItems.find((it) =>
+        threadMatchesDeliverable(target, it),
+      );
+      if (matched) {
+        jumpToDeliverable(matched.name);
+      }
     }
 
     let left = 30;
@@ -482,6 +530,18 @@ export function ReviewFiles({
   const handleSubmitEdit = React.useCallback(
     (target: EditingTarget, body: string, attachments?: Attachment[]) => {
       let req: Promise<void>;
+      const file = files.find((f) => f.path === target.path);
+      const state = file ? loader.getState(file) : undefined;
+      const loaded = state?.status === "loaded" ? state : undefined;
+      const sideText =
+        target.side === "original"
+          ? (loaded?.original ?? file?.original)
+          : (loaded?.modified ?? file?.modified);
+      const snippet = extractSnippet(
+        sideText,
+        target.startLine,
+        target.endLine,
+      );
       if (target.id) {
         req = attachments
           ? ports.updateDraft(review.id, target.id, body, attachments)
@@ -489,7 +549,6 @@ export function ReviewFiles({
       } else if (isIncremental && target.side === "original") {
         // 「自上一轮以来」左列是上一轮头：在左列开评论应存为上一轮的源侧对话串，
         // 重命名文件在上一轮用的是 oldPath。
-        const file = files.find((f) => f.path === target.path);
         const anchorPath = file?.oldPath ?? target.path;
         req = ports.addThread(review.id, {
           anchor: {
@@ -499,6 +558,7 @@ export function ReviewFiles({
             endLine: target.endLine,
           },
           body,
+          ...(snippet !== undefined ? { snippet } : {}),
           ...(attachments ? { attachments } : {}),
           round: prevRound,
         });
@@ -512,6 +572,7 @@ export function ReviewFiles({
             endLine: target.endLine,
           },
           body,
+          ...(snippet !== undefined ? { snippet } : {}),
           ...(attachments ? { attachments } : {}),
         });
       }
@@ -519,7 +580,7 @@ export function ReviewFiles({
         setEditing(null);
       });
     },
-    [files, isIncremental, ports, prevRound, review.id],
+    [files, isIncremental, loader, ports, prevRound, review.id],
   );
 
   const handleReply = React.useCallback(
@@ -551,13 +612,9 @@ export function ReviewFiles({
   );
 
   const unresolvedDelivOf = React.useCallback(
-    (attId: string) =>
+    (name: string) =>
       visibleThreads.filter(
-        (th) =>
-          !th.resolved &&
-          th.anchor.kind !== "codeLine" &&
-          th.anchor.kind !== "checklistItem" &&
-          th.anchor.attachmentId === attId,
+        (th) => !th.resolved && threadMatchesDeliverable(th, { id: "", name }),
       ).length,
     [visibleThreads],
   );
@@ -609,7 +666,7 @@ export function ReviewFiles({
             checklistUnresolved={checklistUnresolved}
             items={delivItems}
             activeKey={active ?? firstDeliverableKey}
-            viewed={viewedDeliv}
+            viewed={viewedDelivShown}
             commentCount={unresolvedDelivOf}
             onSelect={jumpToDeliverable}
           />
@@ -701,7 +758,7 @@ export function ReviewFiles({
               threads={visibleThreads}
               ui={threadUi}
               live={live}
-              viewed={viewedDeliv}
+              viewed={viewedDelivShown}
               readOnly={readOnly}
               highlightChecklistId={highlightChecklistId}
               onToggleViewed={toggleViewedDeliv}
@@ -712,7 +769,9 @@ export function ReviewFiles({
             />
           ) : null}
 
-          {files.length === 0 && !hasDeliverableSection ? (
+          {files.length === 0 &&
+          !hasDeliverableSection &&
+          orphanGroups.length === 0 ? (
             <PreviewNotice text={t("review.diff.noChanges")} />
           ) : null}
 

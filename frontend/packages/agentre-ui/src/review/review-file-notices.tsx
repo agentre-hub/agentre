@@ -244,12 +244,14 @@ export function FileErrorNotice({
 
 export interface OrphanThreadGroup {
   path: string;
+  /** "removedAttachment" 表示较早轮次已被移除的附件，标「已移除」；缺省为代码文件孤立对话串，标「已过时」。 */
+  kind?: "code" | "removedAttachment";
   threads: { thread: ReviewThread; histContent?: string | null }[];
 }
 
 /**
- * 全部改动视图下，挂在已不在展示列表里的文件（如后续轮次还原、多次重命名、列表截断）上的对话串：
- * 按文件路径分组列在最后一个文件之后，统一标为「已过时」，保留原代码片段且回复/解决正常可用。
+ * 全部改动视图下，挂在已不在展示列表里的文件（如后续轮次还原、多次重命名、列表截断或较早轮次已移除的附件）上的对话串：
+ * 按文件路径/附件名分组列在最后一个文件之后，代码标「已过时」、移除附件标「已移除」，回复/解决正常可用。
  */
 export const OrphanThreadsSection = React.memo(function OrphanThreadsSection({
   groups,
@@ -277,38 +279,47 @@ export const OrphanThreadsSection = React.memo(function OrphanThreadsSection({
       data-testid="review-orphan-threads"
       className="mt-4 flex flex-col gap-2"
     >
-      {groups.map((group) => (
-        <section
-          key={group.path}
-          data-testid={`review-orphan-group-${group.path}`}
-          className="bg-sheet"
-        >
-          <div className="flex h-9 items-center gap-2 bg-field-fill px-3">
-            <PathLabel path={group.path} />
-            <span className="rounded bg-status-waiting-bg px-1.5 py-px text-3xs font-medium text-status-waiting-text">
-              {t("review.thread.outdated")}
-            </span>
-          </div>
-          <div className="flex flex-col gap-2 bg-muted/20 px-2 py-2">
-            {group.threads.map(({ thread, histContent }) => {
-              const outdatedThread = toOutdatedThread(thread, histContent);
-              return (
-                <ThreadCard
-                  key={thread.id}
-                  thread={outdatedThread}
-                  ui={threadUi}
-                  readOnly={readOnly}
-                  onReply={(input) => onReply(thread.id, input)}
-                  onResolve={(resolved) => onResolve(thread.id, resolved)}
-                  onDeleteDraft={
-                    thread.draft ? () => onDeleteDraft(thread.id) : undefined
-                  }
-                />
-              );
-            })}
-          </div>
-        </section>
-      ))}
+      {groups.map((group) => {
+        const isRemovedAttachment = group.kind === "removedAttachment";
+        return (
+          <section
+            key={`${group.kind ?? "code"}:${group.path}`}
+            data-testid={`review-orphan-group-${group.path}`}
+            className="bg-sheet"
+          >
+            <div className="flex h-9 items-center gap-2 bg-field-fill px-3">
+              <PathLabel path={group.path} />
+              <span className="rounded bg-status-waiting-bg px-1.5 py-px text-3xs font-medium text-status-waiting-text">
+                {isRemovedAttachment
+                  ? t("review.deliverable.removedBadge")
+                  : t("review.thread.outdated")}
+              </span>
+            </div>
+            <div className="flex flex-col gap-2 bg-muted/20 px-2 py-2">
+              {group.threads.map(({ thread, histContent }) => {
+                const displayThread =
+                  isRemovedAttachment && thread.anchor.kind !== "attachmentLine"
+                    ? thread
+                    : toOutdatedThread(thread, histContent);
+                return (
+                  <ThreadCard
+                    key={thread.id}
+                    thread={displayThread}
+                    ui={threadUi}
+                    readOnly={readOnly}
+                    removed={isRemovedAttachment}
+                    onReply={(input) => onReply(thread.id, input)}
+                    onResolve={(resolved) => onResolve(thread.id, resolved)}
+                    onDeleteDraft={
+                      thread.draft ? () => onDeleteDraft(thread.id) : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 });

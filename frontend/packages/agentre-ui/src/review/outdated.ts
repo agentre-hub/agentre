@@ -10,6 +10,9 @@ import type {
 /** 文本 / Markdown 附件可按行评论的最大字节数（1 MiB）。 */
 export const MAX_LINE_COMMENTABLE_BYTES = 1024 * 1024;
 
+/** 落库原代码/文档片段的最大字节数（UTF-8，与后端上限一致）。 */
+export const MAX_SNIPPET_BYTES = 16384;
+
 export interface LineMapping {
   /** 1-based 旧行号 → 对应新行号（完全未变时有值，改动/删除时返回 null）。 */
   oldToNew(oldLine: number): number | null;
@@ -58,6 +61,32 @@ export function sliceLines(
   const e = Math.min(lines.length, Math.max(s, endLine));
   if (s > lines.length) return [];
   return lines.slice(s - 1, e);
+}
+
+/**
+ * 按 1-based 闭区间从正文截取待落库的原代码/文档片段：
+ * 行间用 "\n" 连接，UTF-8 字节数不超过上限（默认 16384 字节），超出时在行尾截断。
+ */
+export function extractSnippet(
+  text: string | null | undefined,
+  startLine: number,
+  endLine: number,
+  maxBytes: number = MAX_SNIPPET_BYTES,
+): string | undefined {
+  if (!text) return undefined;
+  const lines = sliceLines(text, startLine, endLine);
+  if (lines.length === 0) return undefined;
+  const encoder = new TextEncoder();
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const line of lines) {
+    const sepBytes = kept.length > 0 ? 1 : 0;
+    const lineBytes = encoder.encode(line).length;
+    if (bytes + sepBytes + lineBytes > maxBytes) break;
+    kept.push(line);
+    bytes += sepBytes + lineBytes;
+  }
+  return kept.length > 0 ? kept.join("\n") : undefined;
 }
 
 /** 判断对话串是否属于该文件（含重命名后的旧路径跟踪）。 */
@@ -468,11 +497,81 @@ export function isAttachmentLineCommentable(
   return true;
 }
 
+export type AttachmentThreadAnchor = Extract<
+  ReviewThread["anchor"],
+  { kind: "attachmentLine" | "imagePin" | "attachmentFile" }
+>;
+
+/**
+ * 交付物「已查看」集合的键：同时包含文件名与版本哈希，
+ * 同名文件交付新版本后自动变为未查看，未变文件保持已查看。
+ */
+export function deliverableViewedKey(
+  item: Pick<DeliverableAttachment, "id" | "sha256" | "name">,
+): string {
+  return `${item.name}\0${item.sha256 || item.id}`;
+}
+
+export function isAttachmentAnchor(
+  anchor: ReviewThread["anchor"],
+): anchor is AttachmentThreadAnchor {
+  return (
+    anchor.kind === "attachmentLine" ||
+    anchor.kind === "imagePin" ||
+    anchor.kind === "attachmentFile"
+  );
+}
+
+/**
+ * 判断一条附件讨论串是否属于某个交付物附件：
+ * 跨轮同一文件的唯一标识是文件名 `name`（不同文件可能内容哈希相同，绝不按 id/sha256 跨文件匹配）。
+ */
+export function threadMatchesDeliverable(
+  thread: ReviewThread,
+  item: Pick<DeliverableAttachment, "id" | "name">,
+): boolean {
+  if (!isAttachmentAnchor(thread.anchor)) return false;
+  return thread.anchor.name === item.name;
+}
+
+/**
+ * 判断一条附件讨论串是否写在当前展示的这个版本上：
+ * 版本标识是内容哈希（`item.sha256` / `item.id`）与锚点 `anchor.attachmentId`。
+ * 只要版本一致，即使跨轮后 ManifestDiff 仍带 prevUrl/original，也不算过时。
+ */
+export function isThreadOnShownVersion(
+  thread: ReviewThread,
+  item: Pick<DeliverableAttachment, "id" | "sha256">,
+): boolean {
+  if (!isAttachmentAnchor(thread.anchor)) return false;
+  const attId = thread.anchor.attachmentId;
+  return attId === item.id || (Boolean(item.sha256) && attId === item.sha256);
+}
+
+/**
+ * 判断一条附件讨论串是否写在当前项自带的上一版本（prevUrl / original）上。
+ */
+export function isThreadOnPrevVersion(
+  thread: ReviewThread,
+  item: Pick<DeliverableAttachment, "id" | "sha256" | "prevId" | "status">,
+  shownRound?: number,
+): boolean {
+  if (!isAttachmentAnchor(thread.anchor)) return false;
+  if (isThreadOnShownVersion(thread, item)) return false;
+  if (item.prevId) {
+    return thread.anchor.attachmentId === item.prevId;
+  }
+  // 兼容未提供 prevId 的宿主：仅在确实发生修改且正好是上一轮时，视作对应 prevUrl/original。
+  return (
+    item.status === "modified" &&
+    shownRound !== undefined &&
+    thread.round === shownRound - 1
+  );
+}
+
 export interface DeliverableThreadResolveContext {
   shownRound: number;
   item?: DeliverableAttachment;
-  /** 仅当查看范围支持对比上一版本（非单轮历史视图）且存在上一版本时为 true。 */
-  hasPrevVersion?: boolean;
   /** 写下对话串那一轮的文本附件正文（用于 attachmentLine 跨轮映射）。 */
   threadFileContent?: string | null;
 }
@@ -487,8 +586,8 @@ export interface ResolvedDeliverableThread {
 
 /**
  * 交付物讨论串的统一「已过时 / 已移除」判定（规格单一出处）：
- * - attachmentLine：复用与代码行一致的 Myers 行映射；附件已删时标 removed + outdated；
- * - imagePin：图片有了新版本且讨论属于更早轮次时标 outdated 并记录 oldImageRound；附件已删时标 removed；
+ * - attachmentLine：同一版本保持原行号；版本不同时复用 Myers 行映射，拿不到旧正文则回退 stored snippet；附件已删时标 removed + outdated；
+ * - imagePin：版本标识与当前展示版本不同即标 outdated 并记录 oldImageRound，未变（同版本哈希）则不过时；附件已删时标 removed；
  * - attachmentFile：整文件评论永不标已过时，仅附件被移除时标 removed；
  * - checklistItem：清单项讨论永不标已过时。
  */
@@ -497,36 +596,81 @@ export function resolveDeliverableThread(
   ctx: DeliverableThreadResolveContext,
 ): ResolvedDeliverableThread {
   const { item, shownRound } = ctx;
-  const removed = item?.status === "deleted";
+  const removed = !item || item.status === "deleted";
 
   switch (thread.anchor.kind) {
     case "attachmentLine": {
+      if (removed) {
+        return {
+          outdated: true,
+          removed: true,
+          snippet: thread.outdated ?? snippetFromThread(thread),
+        };
+      }
+      const onShown = isThreadOnShownVersion(thread, item);
+      if (onShown) {
+        const resolved = resolveThreadAnchor(thread, {
+          shownRound: thread.round,
+          filePath: thread.anchor.name,
+          fileStatus: item.status === "added" ? "added" : "modified",
+          targetFileContent: item.modified,
+        });
+        return {
+          outdated: resolved.outdated,
+          removed: false,
+          anchor: resolved.anchor,
+          snippet: resolved.snippet,
+        };
+      }
+      // 左侧（side="original"）锚点指向的是 attachmentId 之前的版本，不是 attachmentId 本身的正文；
+      // 跨轮后不再拿 attachmentId 的正文做行映射，直接标已过时并保留落库 snippet。
+      if (thread.anchor.side === "original") {
+        return {
+          outdated: true,
+          removed: false,
+          snippet: thread.outdated ?? snippetFromThread(thread),
+        };
+      }
+      const oldContent =
+        ctx.threadFileContent !== undefined
+          ? ctx.threadFileContent
+          : isThreadOnPrevVersion(thread, item, shownRound)
+            ? item.original
+            : undefined;
+      const effectiveShownRound =
+        thread.round === shownRound ? shownRound + 1 : shownRound;
       const resolved = resolveThreadAnchor(thread, {
-        shownRound,
+        shownRound: effectiveShownRound,
         filePath: thread.anchor.name,
-        fileStatus:
-          item?.status === "deleted"
-            ? "deleted"
-            : item?.status === "added"
-              ? "added"
-              : "modified",
-        threadFileContent: ctx.threadFileContent ?? item?.original,
-        targetFileContent: item?.modified,
+        fileStatus: item.status === "added" ? "added" : "modified",
+        threadFileContent: oldContent,
+        targetFileContent: item.modified,
       });
       return {
         outdated: resolved.outdated,
-        removed,
+        removed: false,
         anchor: resolved.anchor,
         snippet: resolved.snippet,
       };
     }
     case "imagePin": {
-      const hasPrev = ctx.hasPrevVersion ?? Boolean(item?.prevUrl);
-      const isOldRound = hasPrev && thread.round < shownRound;
+      if (removed) {
+        return {
+          outdated: Boolean(thread.outdated),
+          removed: true,
+        };
+      }
+      const onShown = isThreadOnShownVersion(thread, item);
+      if (onShown) {
+        return {
+          outdated: Boolean(thread.outdated),
+          removed: false,
+        };
+      }
       return {
-        outdated: isOldRound || Boolean(thread.outdated),
-        removed,
-        oldImageRound: isOldRound ? thread.round : undefined,
+        outdated: true,
+        removed: false,
+        oldImageRound: thread.round,
       };
     }
     case "attachmentFile":

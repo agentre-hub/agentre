@@ -42,7 +42,7 @@ export const MAX_COMMENT_ATTACHMENTS = 10;
 
 export type AttachmentPorts = Pick<
   ReviewPorts,
-  "uploadAttachment" | "attachmentUrl" | "downloadAttachment"
+  "uploadAttachment" | "attachmentUrl" | "downloadAttachment" | "attachmentText"
 >;
 
 export const AttachmentPortsContext = React.createContext<AttachmentPorts>({});

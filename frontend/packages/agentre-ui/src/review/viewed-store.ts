@@ -5,6 +5,7 @@
 import type { ReviewFileChange } from "./types";
 
 const KEY_PREFIX = "agentre.review.viewed.";
+const DELIV_KEY_PREFIX = "agentre.review.viewedDeliv.";
 
 /** 文件的一版：meta = 提交指纹（不知道提交时没有），content = 正文指纹（加载后才有）。 */
 export interface FileVersion {
@@ -55,6 +56,40 @@ export function computeFileVersion(
     out.content = `${exists}:${text.length}:${fnv1a(text)}`;
   }
   return out;
+}
+
+export function loadViewedDeliverables(reviewId: string): Set<string> {
+  const storage = getStorage();
+  if (!storage) return new Set();
+  try {
+    const parsed = JSON.parse(
+      storage.getItem(`${DELIV_KEY_PREFIX}${reviewId}`) ?? "[]",
+    ) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveViewedDeliverables(
+  reviewId: string,
+  keys: Set<string>,
+): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    if (keys.size === 0) {
+      storage.removeItem(`${DELIV_KEY_PREFIX}${reviewId}`);
+    } else {
+      storage.setItem(
+        `${DELIV_KEY_PREFIX}${reviewId}`,
+        JSON.stringify([...keys]),
+      );
+    }
+  } catch {
+    // 存储配额满或隐私模式时静默降级为内存态。
+  }
 }
 
 export function loadViewedMap(reviewId: string): Record<string, ViewedRecord> {

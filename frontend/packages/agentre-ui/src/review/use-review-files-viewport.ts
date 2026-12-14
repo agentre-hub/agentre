@@ -4,9 +4,19 @@ import * as React from "react";
 import { useTheme } from "../theme";
 
 import type { FileContentLoader } from "./file-loader";
-import { threadMatchesFile } from "./outdated";
+import {
+  isAttachmentAnchor,
+  threadMatchesDeliverable,
+  threadMatchesFile,
+} from "./outdated";
 import type { OrphanThreadGroup } from "./review-file-notices";
-import type { DiffRange, ReviewFileChange, ReviewThread, Round } from "./types";
+import type {
+  DeliverableAttachment,
+  DiffRange,
+  ReviewFileChange,
+  ReviewThread,
+  Round,
+} from "./types";
 import {
   computeFileVersion,
   isFileViewed,
@@ -202,15 +212,18 @@ export function useReviewFilesViewport(
   return { active, setActive, selectActive, nearSet };
 }
 
-/** 按文件分组讨论串、统计未解决数，并在「全部改动」视图下归集已不在列表中的孤立对话串。 */
+/** 按文件分组讨论串、统计未解决数，并在「全部改动」视图下归集已不在列表中的孤立对话串（含较早轮次已移除的附件）。 */
 export function useGroupedReviewThreads({
   files,
+  deliverableItems,
   threads,
   range,
   roundsByN,
   getHistoricalContent,
 }: {
   files: ReviewFileChange[];
+  /** 未加载或加载失败时为 undefined，不把未知态误判为已移除。 */
+  deliverableItems?: DeliverableAttachment[];
   threads: ReviewThread[];
   range: DiffRange;
   roundsByN: Map<number, Round>;
@@ -222,18 +235,23 @@ export function useGroupedReviewThreads({
     [threads, range],
   );
 
-  const { threadsByPath, unresolvedByPath, orphanThreads } =
-    React.useMemo(() => {
-      const byPath = new Map<string, ReviewThread[]>();
-      const unresolved = new Map<string, number>();
-      const orphans: ReviewThread[] = [];
+  const {
+    threadsByPath,
+    unresolvedByPath,
+    orphanThreads,
+    removedAttachmentThreads,
+  } = React.useMemo(() => {
+    const byPath = new Map<string, ReviewThread[]>();
+    const unresolved = new Map<string, number>();
+    const orphans: ReviewThread[] = [];
+    const removedAtts: ReviewThread[] = [];
 
-      for (const f of files) {
-        byPath.set(f.path, []);
-        unresolved.set(f.path, 0);
-      }
-      for (const th of visibleThreads) {
-        if (th.anchor.kind !== "codeLine") continue;
+    for (const f of files) {
+      byPath.set(f.path, []);
+      unresolved.set(f.path, 0);
+    }
+    for (const th of visibleThreads) {
+      if (th.anchor.kind === "codeLine") {
         const path = th.anchor.path;
         const matched = files.find((f) => threadMatchesFile(path, f));
         if (matched) {
@@ -247,43 +265,86 @@ export function useGroupedReviewThreads({
         } else if (range.kind === "all") {
           orphans.push(th);
         }
+      } else if (
+        deliverableItems !== undefined &&
+        range.kind === "all" &&
+        isAttachmentAnchor(th.anchor) &&
+        th.anchor.attachmentId !== "__note__" &&
+        !deliverableItems.some((it) => threadMatchesDeliverable(th, it))
+      ) {
+        removedAtts.push(th);
       }
-      return {
-        threadsByPath: byPath,
-        unresolvedByPath: unresolved,
-        orphanThreads: orphans,
-      };
-    }, [files, range.kind, visibleThreads]);
+    }
+    return {
+      threadsByPath: byPath,
+      unresolvedByPath: unresolved,
+      orphanThreads: orphans,
+      removedAttachmentThreads: removedAtts,
+    };
+  }, [deliverableItems, files, range.kind, visibleThreads]);
 
   const orphanGroups: OrphanThreadGroup[] = React.useMemo(() => {
-    if (orphanThreads.length === 0) return [];
-    const grouped = new Map<string, ReviewThread[]>();
-    for (const th of orphanThreads) {
-      if (th.anchor.kind !== "codeLine") continue;
-      const list = grouped.get(th.anchor.path);
-      if (list) list.push(th);
-      else grouped.set(th.anchor.path, [th]);
+    const groups: OrphanThreadGroup[] = [];
+
+    if (removedAttachmentThreads.length > 0) {
+      const byName = new Map<string, ReviewThread[]>();
+      for (const th of removedAttachmentThreads) {
+        if (!isAttachmentAnchor(th.anchor)) continue;
+        const name = th.anchor.name;
+        const list = byName.get(name);
+        if (list) list.push(th);
+        else byName.set(name, [th]);
+      }
+      for (const [name, list] of [...byName.entries()].sort(([a], [b]) =>
+        a.localeCompare(b),
+      )) {
+        groups.push({
+          path: name,
+          kind: "removedAttachment",
+          threads: list.map((thread) => ({ thread })),
+        });
+      }
     }
-    return [...grouped.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([path, list]) => ({
-        path,
-        threads: list.map((th) => {
-          const side =
-            th.anchor.kind === "codeLine" ? th.anchor.side : undefined;
-          const rd = roundsByN.get(th.round);
-          const commit = rd
-            ? side === "original"
-              ? rd.base
-              : rd.head
-            : undefined;
-          const histContent = commit
-            ? getHistoricalContent(commit, path)
-            : undefined;
-          return { thread: th, histContent };
-        }),
-      }));
-  }, [getHistoricalContent, orphanThreads, roundsByN]);
+
+    if (orphanThreads.length > 0) {
+      const grouped = new Map<string, ReviewThread[]>();
+      for (const th of orphanThreads) {
+        if (th.anchor.kind !== "codeLine") continue;
+        const list = grouped.get(th.anchor.path);
+        if (list) list.push(th);
+        else grouped.set(th.anchor.path, [th]);
+      }
+      for (const [path, list] of [...grouped.entries()].sort(([a], [b]) =>
+        a.localeCompare(b),
+      )) {
+        groups.push({
+          path,
+          kind: "code",
+          threads: list.map((th) => {
+            const side =
+              th.anchor.kind === "codeLine" ? th.anchor.side : undefined;
+            const rd = roundsByN.get(th.round);
+            const commit = rd
+              ? side === "original"
+                ? rd.base
+                : rd.head
+              : undefined;
+            const histContent = commit
+              ? getHistoricalContent(commit, path)
+              : undefined;
+            return { thread: th, histContent };
+          }),
+        });
+      }
+    }
+
+    return groups;
+  }, [
+    getHistoricalContent,
+    orphanThreads,
+    removedAttachmentThreads,
+    roundsByN,
+  ]);
 
   return { visibleThreads, threadsByPath, unresolvedByPath, orphanGroups };
 }

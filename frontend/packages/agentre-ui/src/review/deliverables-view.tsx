@@ -21,7 +21,11 @@ import {
 import { DeliverableDocCard } from "./deliverable-doc";
 import { DeliverableCardHeader, DeliverableFileCard } from "./deliverable-file";
 import { DeliverableImageCard } from "./deliverable-image";
-import { isAttachmentLineCommentable } from "./outdated";
+import {
+  deliverableViewedKey,
+  isAttachmentLineCommentable,
+  threadMatchesDeliverable,
+} from "./outdated";
 import { notifyPortError, type ThreadUi } from "./thread";
 import type {
   Attachment,
@@ -215,22 +219,23 @@ export function DeliverableTreeRows({
       ) : null}
       {items.map((it) => {
         const badge = STATUS_LETTER[it.status];
-        const n = commentCount(it.id);
-        const seen = viewed.has(it.id);
-        const active = activeKey === it.id;
+        const n = commentCount(it.name);
+        const seen = viewed.has(deliverableViewedKey(it));
+        const active = activeKey === it.name;
         return (
           <div
-            key={it.id}
+            key={it.name}
             role="treeitem"
             aria-selected={active}
             data-testid="review-deliverable-row"
             data-deliverable-id={it.id}
+            data-name={it.name}
             title={it.name}
             className={cn(rowCls, active && "bg-accent text-accent-foreground")}
           >
             <button
               type="button"
-              onClick={() => onSelect(it.id)}
+              onClick={() => onSelect(it.name)}
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline"
             >
               <span
@@ -314,13 +319,8 @@ export function DeliverableCards({
   const hasNote =
     deliverables.note.trim() !== "" || deliverables.noteAttachments.length > 0;
   const shownRound = range.kind === "round" ? range.n : review.round;
-  const threadsOf = (attId: string) =>
-    threads.filter(
-      (th) =>
-        th.anchor.kind !== "codeLine" &&
-        th.anchor.kind !== "checklistItem" &&
-        th.anchor.attachmentId === attId,
-    );
+  const threadsOf = (item: DeliverableAttachment) =>
+    threads.filter((th) => threadMatchesDeliverable(th, item));
 
   const handleApproveAll = () => {
     if (ports.approveAllChecklist) {
@@ -387,11 +387,12 @@ export function DeliverableCards({
         />
       ) : null}
       {deliverables.items.map((item) => {
-        const list = threadsOf(item.id);
+        const list = threadsOf(item);
+        const viewedKey = deliverableViewedKey(item);
         if (isAttachmentLineCommentable(item)) {
           return (
             <DeliverableDocCard
-              key={item.id}
+              key={item.name}
               item={item}
               round={shownRound}
               range={range}
@@ -400,11 +401,11 @@ export function DeliverableCards({
               threads={list}
               ui={ui}
               live={live}
-              seen={viewed.has(item.id)}
+              seen={viewed.has(viewedKey)}
               readOnly={readOnly}
-              onToggleViewed={() => onToggleViewed(item.id)}
+              onToggleViewed={() => onToggleViewed(viewedKey)}
               onRetry={onRetry}
-              onAddThread={(anchor, body, atts) =>
+              onAddThread={(anchor, body, atts, snippet) =>
                 ports.addThread(review.id, {
                   anchor: {
                     kind: "attachmentLine",
@@ -413,6 +414,7 @@ export function DeliverableCards({
                     ...anchor,
                   },
                   body,
+                  ...(snippet !== undefined ? { snippet } : {}),
                   ...(atts ? { attachments: atts } : {}),
                 })
               }
@@ -430,16 +432,16 @@ export function DeliverableCards({
         if (item.kind === "image") {
           return (
             <DeliverableImageCard
-              key={item.id}
+              key={item.name}
               item={item}
               round={shownRound}
               range={range}
               threads={list}
               ui={ui}
               live={live}
-              seen={viewed.has(item.id)}
+              seen={viewed.has(viewedKey)}
               readOnly={readOnly}
-              onToggleViewed={() => onToggleViewed(item.id)}
+              onToggleViewed={() => onToggleViewed(viewedKey)}
               onRetry={onRetry}
               onSwitchToIncremental={onSwitchToIncremental}
               onAddPinThread={(pin, body, atts) =>
@@ -467,16 +469,16 @@ export function DeliverableCards({
         }
         return (
           <DeliverableFileCard
-            key={item.id}
+            key={item.name}
             item={item}
             round={shownRound}
             range={range}
             threads={list}
             ui={ui}
             live={live}
-            seen={viewed.has(item.id)}
+            seen={viewed.has(viewedKey)}
             readOnly={readOnly}
-            onToggleViewed={() => onToggleViewed(item.id)}
+            onToggleViewed={() => onToggleViewed(viewedKey)}
             onRetry={onRetry}
             onAddThread={(body, atts) =>
               ports.addThread(review.id, {

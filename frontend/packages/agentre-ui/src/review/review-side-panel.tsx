@@ -436,8 +436,14 @@ function ReviewSideBody({
       uploadAttachment: ports.uploadAttachment,
       attachmentUrl: ports.attachmentUrl,
       downloadAttachment: ports.downloadAttachment,
+      attachmentText: ports.attachmentText,
     }),
-    [ports.uploadAttachment, ports.attachmentUrl, ports.downloadAttachment],
+    [
+      ports.uploadAttachment,
+      ports.attachmentUrl,
+      ports.downloadAttachment,
+      ports.attachmentText,
+    ],
   );
 
   // 目标要等详情和清单都画出来才找得到：内容齐了找一次，找到就滚过去，之后刷新不再滚。
@@ -537,7 +543,10 @@ function ReviewSideBody({
 
   const handleJumpEvidence = (ev: ChecklistEvidence) => {
     if (ev.kind === "attachment") {
-      setExpandedAttId(ev.attachmentId);
+      const matched = attachments.find(
+        (it) => it.name === ev.label || it.id === ev.attachmentId,
+      );
+      setExpandedAttId(matched ? matched.name : ev.attachmentId);
     } else if (ev.kind === "file") {
       onOpenCodeFile(ev.path, review.id);
     }
@@ -689,8 +698,8 @@ function ReviewSideBody({
           />
         ) : null}
 
-        {/* 2. 附件 */}
-        {attachments.length > 0 ? (
+        {/* 2. 附件（交付物加载完成后才渲染，避免加载中把未知态误判为已移除，并支持最后一份附件被移除后仍可看到其讨论） */}
+        {deliv ? (
           <AttachmentSection
             compact
             review={review}

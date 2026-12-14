@@ -530,16 +530,19 @@ describe("ReviewFiles", () => {
     fireEvent.click(within(editor).getByRole("button", { name: "添加" }));
 
     await waitFor(() => {
-      expect(ports.addThread).toHaveBeenCalledWith("rev-sync-1", {
-        anchor: {
-          kind: "codeLine",
-          path: "src/a.ts",
-          side: undefined,
-          startLine: 2,
-          endLine: 4,
-        },
-        body: "Please extract helper",
-      });
+      expect(ports.addThread).toHaveBeenCalledWith(
+        "rev-sync-1",
+        expect.objectContaining({
+          anchor: {
+            kind: "codeLine",
+            path: "src/a.ts",
+            side: undefined,
+            startLine: 2,
+            endLine: 4,
+          },
+          body: "Please extract helper",
+        }),
+      );
     });
 
     // Keyboard comment button in file header also opens editor.
@@ -966,16 +969,19 @@ describe("ReviewFiles", () => {
     fireEvent.click(within(editor).getByRole("button", { name: "添加" }));
 
     await waitFor(() => {
-      expect(ports.addThread).toHaveBeenCalledWith("rev-sync-1", {
-        anchor: {
-          kind: "codeLine",
-          path: "src/a.ts",
-          startLine: 2,
-          endLine: 2,
-        },
-        body: "Comment on prev round",
-        round: 1,
-      });
+      expect(ports.addThread).toHaveBeenCalledWith(
+        "rev-sync-1",
+        expect.objectContaining({
+          anchor: {
+            kind: "codeLine",
+            path: "src/a.ts",
+            startLine: 2,
+            endLine: 2,
+          },
+          body: "Comment on prev round",
+          round: 1,
+        }),
+      );
     });
   });
 
@@ -1218,16 +1224,19 @@ describe("ReviewFiles", () => {
     fireEvent.click(within(editor).getByRole("button", { name: "添加" }));
 
     await waitFor(() => {
-      expect(addThread).toHaveBeenCalledWith("rev-sync-1", {
-        anchor: {
-          kind: "codeLine",
-          path: "src/old-name.ts",
-          startLine: 2,
-          endLine: 2,
-        },
-        body: "Left side comment on renamed file",
-        round: 1,
-      });
+      expect(addThread).toHaveBeenCalledWith(
+        "rev-sync-1",
+        expect.objectContaining({
+          anchor: {
+            kind: "codeLine",
+            path: "src/old-name.ts",
+            startLine: 2,
+            endLine: 2,
+          },
+          body: "Left side comment on renamed file",
+          round: 1,
+        }),
+      );
     });
   });
 
@@ -1380,18 +1389,21 @@ describe("ReviewFiles", () => {
     addThread.mockResolvedValueOnce(undefined);
     fireEvent.click(within(editor).getByRole("button", { name: "添加" }));
     await waitFor(() => {
-      expect(addThread).toHaveBeenLastCalledWith("rev-sync-1", {
-        anchor: {
-          kind: "codeLine",
-          path: "src/code.ts",
-          startLine: 2,
-          endLine: 2,
-        },
-        body: "Keep this code comment",
-        attachments: [
-          expect.objectContaining({ name: "trace.png", mime: "image/png" }),
-        ],
-      });
+      expect(addThread).toHaveBeenLastCalledWith(
+        "rev-sync-1",
+        expect.objectContaining({
+          anchor: {
+            kind: "codeLine",
+            path: "src/code.ts",
+            startLine: 2,
+            endLine: 2,
+          },
+          body: "Keep this code comment",
+          attachments: [
+            expect.objectContaining({ name: "trace.png", mime: "image/png" }),
+          ],
+        }),
+      );
     });
     await waitFor(() => {
       expect(

@@ -273,6 +273,7 @@ export function ReviewDetailPage({
       uploadAttachment: ports.uploadAttachment,
       attachmentUrl: ports.attachmentUrl,
       downloadAttachment: ports.downloadAttachment,
+      attachmentText: ports.attachmentText,
     }),
     [ports],
   );

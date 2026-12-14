@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_SNIPPET_BYTES,
   applyResolvedThread,
   computeLineMapping,
+  extractSnippet,
   isAttachmentLineCommentable,
   resolveDeliverableThread,
   resolveThreadAnchor,
@@ -255,8 +257,14 @@ describe("outdated thread line mapping", () => {
   });
 
   it("Given deliverable anchor kinds When resolved via resolveDeliverableThread Then applies spec outdated/removed rules per kind", () => {
+    const shaImgV1 = "1".repeat(64);
+    const shaImgV2 = "2".repeat(64);
+    const shaPdfV1 = "3".repeat(64);
+    const shaPdfV2 = "4".repeat(64);
     const imgItem: DeliverableAttachment = {
-      id: "att-img",
+      id: shaImgV2,
+      sha256: shaImgV2,
+      prevId: shaImgV1,
       name: "shot.png",
       kind: "image",
       mime: "image/png",
@@ -270,7 +278,7 @@ describe("outdated thread line mapping", () => {
       round: 1,
       anchor: {
         kind: "imagePin",
-        attachmentId: "att-img",
+        attachmentId: shaImgV1,
         name: "shot.png",
         x: 40,
         y: 50,
@@ -283,9 +291,35 @@ describe("outdated thread line mapping", () => {
       resolveDeliverableThread(oldPin, { item: imgItem, shownRound: 2 }),
     ).toMatchObject({ outdated: true, oldImageRound: 1, removed: false });
 
-    const currPin: ReviewThread = { ...oldPin, id: "th-pin-curr", round: 2 };
+    const currPin: ReviewThread = {
+      ...oldPin,
+      id: "th-pin-curr",
+      round: 2,
+      anchor: {
+        kind: "imagePin",
+        attachmentId: shaImgV2,
+        name: "shot.png",
+        x: 40,
+        y: 50,
+        pin: 1,
+      },
+    };
     expect(
       resolveDeliverableThread(currPin, { item: imgItem, shownRound: 2 }),
+    ).toMatchObject({ outdated: false, removed: false });
+
+    // Unchanged image with prevUrl populated is NOT outdated.
+    const unchangedImg: DeliverableAttachment = {
+      ...imgItem,
+      id: shaImgV1,
+      sha256: shaImgV1,
+      prevId: shaImgV1,
+      status: "unchanged",
+      url: "https://example.com/v1.png",
+      prevUrl: "https://example.com/v1.png",
+    };
+    expect(
+      resolveDeliverableThread(oldPin, { item: unchangedImg, shownRound: 2 }),
     ).toMatchObject({ outdated: false, removed: false });
 
     // Whole-file comment is never outdated, only marked removed when attachment deleted.
@@ -294,14 +328,16 @@ describe("outdated thread line mapping", () => {
       round: 1,
       anchor: {
         kind: "attachmentFile",
-        attachmentId: "att-pdf",
+        attachmentId: shaPdfV1,
         name: "a.pdf",
       },
       messages: [{ id: "m2", author: { kind: "me" }, at: 1, body: "Nice" }],
       resolved: false,
     };
     const modFile: DeliverableAttachment = {
-      id: "att-pdf",
+      id: shaPdfV2,
+      sha256: shaPdfV2,
+      prevId: shaPdfV1,
       name: "a.pdf",
       kind: "file",
       mime: "application/pdf",
@@ -357,5 +393,18 @@ describe("outdated thread line mapping", () => {
         kind: "file",
       }),
     ).toBe(false);
+  });
+
+  it("Given text lines When extractSnippet runs Then joins range with newline and truncates at line boundary within MAX_SNIPPET_BYTES", () => {
+    expect(extractSnippet("a\nb\nc\nd\n", 2, 3)).toBe("b\nc");
+    expect(extractSnippet("", 1, 1)).toBeUndefined();
+    const bigLine = "x".repeat(5000);
+    const text = [bigLine, bigLine, bigLine, bigLine].join("\n");
+    const out = extractSnippet(text, 1, 4);
+    expect(out).toBeDefined();
+    expect(new TextEncoder().encode(out!).length).toBeLessThanOrEqual(
+      MAX_SNIPPET_BYTES,
+    );
+    expect(out!.split("\n")).toHaveLength(3);
   });
 });

@@ -365,19 +365,24 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
           endLine: 4,
         },
         body: "Line comment on doc",
+        snippet: "New body line 1\nNew body line 2",
       });
     });
   });
 
   it("Given an image attachment with an older-round pin When clicking image, using keyboard pin button, or clicking old-round pin Then places percent pins, marks old pins outdated, and switches to side-by-side compare", async () => {
     const addThread = vi.fn().mockResolvedValue(undefined);
+    const shaImgV1 = "a".repeat(64);
+    const shaImgV2 = "b".repeat(64);
     const deliverables: DeliverablesResult = {
       note: "",
       noteAttachments: [],
       checklist: [],
       items: [
         {
-          id: "att-img",
+          id: shaImgV2,
+          sha256: shaImgV2,
+          prevId: shaImgV1,
           name: "mockup.png",
           kind: "image",
           mime: "image/png",
@@ -395,7 +400,7 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
       round: 1,
       anchor: {
         kind: "imagePin",
-        attachmentId: "att-img",
+        attachmentId: shaImgV1,
         name: "mockup.png",
         x: 25,
         y: 30,
@@ -449,7 +454,7 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
       expect(addThread).toHaveBeenCalledWith("rev-img", {
         anchor: {
           kind: "imagePin",
-          attachmentId: "att-img",
+          attachmentId: shaImgV2,
           name: "mockup.png",
           x: 50,
           y: 50,
@@ -924,13 +929,17 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
   });
 
   it("Given image with current and outdated pins When rendered Then numbers and lists current pins first by time, then outdated ones", async () => {
+    const shaOrderV1 = "c".repeat(64);
+    const shaOrderV2 = "d".repeat(64);
     const deliverables: DeliverablesResult = {
       note: "",
       noteAttachments: [],
       checklist: [],
       items: [
         {
-          id: "att-img-order",
+          id: shaOrderV2,
+          sha256: shaOrderV2,
+          prevId: shaOrderV1,
           name: "screen.png",
           kind: "image",
           mime: "image/png",
@@ -956,7 +965,7 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
           round: 1,
           anchor: {
             kind: "imagePin",
-            attachmentId: "att-img-order",
+            attachmentId: shaOrderV1,
             name: "screen.png",
             x: 10,
             y: 10,
@@ -971,7 +980,7 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
           round: 2,
           anchor: {
             kind: "imagePin",
-            attachmentId: "att-img-order",
+            attachmentId: shaOrderV2,
             name: "screen.png",
             x: 40,
             y: 40,
@@ -986,7 +995,7 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
           round: 2,
           anchor: {
             kind: "imagePin",
-            attachmentId: "att-img-order",
+            attachmentId: shaOrderV2,
             name: "screen.png",
             x: 20,
             y: 20,
@@ -1024,12 +1033,12 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
       "th-curr-2",
       "th-old-1",
     ]);
-    // Pins on current canvas match display numbers 1, 2.
+    // Pins on current canvas preserve host-assigned anchor.pin numbers (3, 2).
     const canvasPins = screen.getAllByTestId("image-pin");
     expect(
       canvasPins.map((el) => [el.dataset.threadId, el.dataset.pin]),
     ).toEqual([
-      ["th-curr-1", "1"],
+      ["th-curr-1", "3"],
       ["th-curr-2", "2"],
     ]);
   });

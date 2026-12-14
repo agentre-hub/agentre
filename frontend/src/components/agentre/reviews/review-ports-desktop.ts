@@ -566,7 +566,7 @@ export function mapDetail(
   }));
 
   const checklistTitleById = new Map(checklist.map((c) => [c.id, c.title]));
-  const pinCountBySha = new Map<string, number>();
+  const pinCountByKey = new Map<string, number>();
 
   const threads: ReviewThread[] = (dto.threads ?? []).map((t) => {
     // 共享规则（pkg/syncwire/review）只认 "base" / "source"：base ↔ 左侧 original，source ↔ 右侧。
@@ -575,9 +575,9 @@ export function mapDetail(
     const att = t.attachmentSha256
       ? attBySha.get(t.attachmentSha256)
       : undefined;
-    const attId =
-      att?.id ?? (t.attachmentSha256 ? t.attachmentSha256.slice(0, 12) : "");
-    const attName = att?.name ?? t.path ?? attId;
+    const attId = att?.id ?? t.attachmentSha256 ?? "";
+    // 附件跨轮以文件名识别，两个不同名文件可能共享相同内容哈希；优先用落库的 t.path。
+    const attName = t.path || att?.name || attId;
 
     let anchor: ThreadAnchor;
     switch (t.anchor) {
@@ -602,9 +602,9 @@ export function mapDetail(
         };
         break;
       case "image": {
-        const key = t.attachmentSha256 || attId;
-        const pin = (pinCountBySha.get(key) ?? 0) + 1;
-        pinCountBySha.set(key, pin);
+        const key = attName || t.attachmentSha256 || attId;
+        const pin = (pinCountByKey.get(key) ?? 0) + 1;
+        pinCountByKey.set(key, pin);
         anchor = {
           kind: "imagePin",
           attachmentId: attId,
@@ -1501,6 +1501,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
           const item: DeliverableAttachment = {
             id: entry.att.id,
             sha256: entry.att.sha256,
+            prevId: entry.prev?.id,
             name: entry.att.name,
             kind,
             mime: entry.att.mime,
@@ -1563,6 +1564,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
         reviewRef: id,
         round: t.round ?? 0,
         body: t.body,
+        ...(t.snippet !== undefined ? { snippet: t.snippet } : {}),
         attachments: toAttachmentInputDTOs(t.attachments),
       };
       switch (a.kind) {

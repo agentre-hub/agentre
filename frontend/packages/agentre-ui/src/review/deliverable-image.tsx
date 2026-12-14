@@ -20,7 +20,7 @@ import {
   DeliverableCardHeader,
   DeliverableUnavailable,
 } from "./deliverable-file";
-import { resolveDeliverableThread } from "./outdated";
+import { isThreadOnPrevVersion, resolveDeliverableThread } from "./outdated";
 import { CommentEditor, ThreadCard, type ThreadUi } from "./thread";
 import type {
   Attachment,
@@ -271,10 +271,21 @@ export function DeliverableImageCard({
   const [resolvedUrl, setResolvedUrl] = React.useState<string | undefined>(
     item.url,
   );
+  const [selectedOldVersion, setSelectedOldVersion] = React.useState<{
+    attachmentId: string;
+    round: number;
+  } | null>(null);
+  const [oldVersionUrls, setOldVersionUrls] = React.useState<
+    Record<string, string>
+  >({});
   const [editing, setEditing] = React.useState<PinDraft | null>(null);
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
   const viewerBtnRef = React.useRef<HTMLButtonElement | null>(null);
+
+  React.useEffect(() => {
+    setSelectedOldVersion(null);
+  }, [item.id, range.kind]);
 
   React.useEffect(() => {
     setResolvedUrl(item.url);
@@ -299,13 +310,70 @@ export function DeliverableImageCard({
     };
   }, [attPorts, item]);
 
-  const compareMode =
-    range.kind === "incremental" &&
-    Boolean(item.prevUrl) &&
-    Boolean(resolvedUrl);
-  const hasPrevVersion = Boolean(item.prevUrl) && range.kind !== "round";
+  const selectedMatchesPrev = Boolean(
+    selectedOldVersion &&
+    item.prevUrl &&
+    (item.prevId
+      ? selectedOldVersion.attachmentId === item.prevId
+      : item.status === "modified" &&
+        selectedOldVersion.round === Math.max(1, round - 1)),
+  );
 
-  // 当前版本的标点按创建时间排在前面，旧版本的已过时标点按创建时间排在后面，画布与右侧列表共用同一编号顺序。
+  React.useEffect(() => {
+    if (!selectedOldVersion || selectedMatchesPrev) return;
+    const targetId = selectedOldVersion.attachmentId;
+    if (!targetId || oldVersionUrls[targetId] || !attPorts.attachmentUrl) {
+      return;
+    }
+    let alive = true;
+    void attPorts
+      .attachmentUrl({
+        id: targetId,
+        sha256: targetId,
+        name: item.name,
+        size: 0,
+        mime: item.mime,
+      })
+      .then((u) => {
+        if (alive && u) {
+          setOldVersionUrls((prev) => ({ ...prev, [targetId]: u }));
+        }
+      })
+      .catch(() => {
+        // 历史版本取不到 URL 时保持当前展示
+      });
+    return () => {
+      alive = false;
+    };
+  }, [
+    attPorts,
+    item.mime,
+    item.name,
+    oldVersionUrls,
+    selectedMatchesPrev,
+    selectedOldVersion,
+  ]);
+
+  const defaultIncrementalCompare =
+    range.kind === "incremental" &&
+    item.status === "modified" &&
+    Boolean(item.prevUrl);
+
+  const compareLeftUrl = selectedOldVersion
+    ? selectedMatchesPrev
+      ? item.prevUrl
+      : oldVersionUrls[selectedOldVersion.attachmentId]
+    : defaultIncrementalCompare
+      ? item.prevUrl
+      : undefined;
+
+  const compareLeftRound = selectedOldVersion
+    ? selectedOldVersion.round
+    : Math.max(1, round - 1);
+
+  const compareMode = Boolean(compareLeftUrl) && Boolean(resolvedUrl);
+
+  // 当前版本的标点按创建时间排在前面，旧版本的已过时标点按创建时间排在后面；序号沿用宿主分配的 anchor.pin。
   const orderedPins = React.useMemo(() => {
     const raw = threads
       .filter((th) => th.anchor.kind === "imagePin")
@@ -314,13 +382,12 @@ export function DeliverableImageCard({
         const res = resolveDeliverableThread(th, {
           item,
           shownRound: round,
-          hasPrevVersion,
         });
         return {
           thread: th,
           anchor: a,
           resolved: res,
-          isOld: Boolean(res.oldImageRound),
+          isOld: Boolean(res.oldImageRound) || res.outdated,
         };
       });
     const byTime = (a: (typeof raw)[number], b: (typeof raw)[number]) =>
@@ -328,11 +395,8 @@ export function DeliverableImageCard({
       a.anchor.pin - b.anchor.pin;
     const curr = raw.filter((x) => !x.isOld).sort(byTime);
     const old = raw.filter((x) => x.isOld).sort(byTime);
-    return [...curr, ...old].map((entry, idx) => ({
-      ...entry,
-      displayPin: idx + 1,
-    }));
-  }, [hasPrevVersion, item, round, threads]);
+    return [...curr, ...old];
+  }, [item, round, threads]);
 
   const pinThreads = React.useMemo(
     () => orderedPins.map((x) => x.thread),
@@ -341,25 +405,41 @@ export function DeliverableImageCard({
   const unresolved = pinThreads.filter((c) => !c.resolved).length;
   const maxPin = orderedPins.reduce((m, x) => Math.max(m, x.anchor.pin), 0);
 
-  const pins = orderedPins.map((x) => ({
-    id: x.thread.id,
-    x: x.anchor.x,
-    y: x.anchor.y,
-    pin: x.displayPin,
-    resolved: x.thread.resolved,
-    draft: x.thread.draft,
-    isOld: x.isOld,
-  }));
-  const oldPins = pins.filter((p) => p.isOld);
-  const currPins = pins.filter((p) => !p.isOld);
+  const oldPins = orderedPins
+    .filter((x) => {
+      if (!x.isOld || x.resolved.removed) return false;
+      if (selectedOldVersion) {
+        return x.anchor.attachmentId === selectedOldVersion.attachmentId;
+      }
+      return isThreadOnPrevVersion(x.thread, item, round);
+    })
+    .map((x) => ({
+      id: x.thread.id,
+      x: x.anchor.x,
+      y: x.anchor.y,
+      pin: x.anchor.pin,
+      resolved: x.thread.resolved,
+      draft: x.thread.draft,
+    }));
+
+  const currPins = orderedPins
+    .filter((x) => !x.isOld && !x.resolved.removed)
+    .map((x) => ({
+      id: x.thread.id,
+      x: x.anchor.x,
+      y: x.anchor.y,
+      pin: x.anchor.pin,
+      resolved: x.thread.resolved,
+      draft: x.thread.draft,
+    }));
 
   const viewerImages: ViewerImage[] = React.useMemo(() => {
     const list: ViewerImage[] = [];
-    if (compareMode && item.prevUrl) {
+    if (compareMode && compareLeftUrl) {
       list.push({
-        dataUrl: item.prevUrl,
+        dataUrl: compareLeftUrl,
         mediaType: item.mime,
-        name: `${item.name} (${t("review.deliverable.compareLeft", { n: Math.max(1, round - 1) })})`,
+        name: `${item.name} (${t("review.deliverable.compareLeft", { n: compareLeftRound })})`,
       });
     }
     if (resolvedUrl) {
@@ -372,7 +452,16 @@ export function DeliverableImageCard({
       });
     }
     return list;
-  }, [compareMode, item.prevUrl, resolvedUrl, item.mime, item.name, round, t]);
+  }, [
+    compareLeftRound,
+    compareLeftUrl,
+    compareMode,
+    resolvedUrl,
+    item.mime,
+    item.name,
+    round,
+    t,
+  ]);
 
   const scrollToThread = (tid: string) => {
     setHoveredId(tid);
@@ -392,7 +481,7 @@ export function DeliverableImageCard({
     <>
       {orderedPins
         .filter((x) => x.thread.id !== editing?.id)
-        .map(({ thread: th, anchor: a, resolved: res, displayPin }) => {
+        .map(({ thread: th, anchor: a, resolved: res }) => {
           return (
             <ThreadCard
               key={th.id}
@@ -403,12 +492,21 @@ export function DeliverableImageCard({
               readOnly={readOnly}
               highlighted={hoveredId === th.id}
               removed={res.removed}
-              displayPin={displayPin}
               oldImageRound={res.oldImageRound}
               onSelectOldImageRound={
                 res.oldImageRound
                   ? () => {
-                      if (!inCompare) onSwitchToIncremental?.();
+                      setSelectedOldVersion({
+                        attachmentId: a.attachmentId,
+                        round: res.oldImageRound!,
+                      });
+                      if (
+                        !inCompare &&
+                        item.status === "modified" &&
+                        isThreadOnPrevVersion(th, item, round)
+                      ) {
+                        onSwitchToIncremental?.();
+                      }
                       setHoveredId(th.id);
                     }
                   : undefined
@@ -421,7 +519,7 @@ export function DeliverableImageCard({
                   id: th.id,
                   x: a.x,
                   y: a.y,
-                  pin: displayPin,
+                  pin: a.pin,
                   text: th.messages[0]?.body ?? "",
                   attachments: th.messages[0]?.attachments ?? [],
                 })
@@ -528,13 +626,13 @@ export function DeliverableImageCard({
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="text-2xs font-medium text-muted-foreground">
                   {t("review.deliverable.compareLeft", {
-                    n: Math.max(1, round - 1),
+                    n: compareLeftRound,
                   })}
                 </span>
                 <ImageCanvas
                   testId="image-compare-prev"
-                  src={item.prevUrl!}
-                  alt={`${item.name} v${Math.max(1, round - 1)}`}
+                  src={compareLeftUrl!}
+                  alt={`${item.name} v${compareLeftRound}`}
                   pins={oldPins}
                   readOnly
                   highlightedId={hoveredId}

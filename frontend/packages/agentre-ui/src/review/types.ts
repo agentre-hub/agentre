@@ -417,6 +417,8 @@ export type ReviewDetail = ReviewSummary & {
 export type DeliverableAttachment = {
   id: string;
   sha256?: string;
+  /** 上一版本的内容标识 / sha256（供跨轮判断 prevUrl / original 对应哪一版）。 */
+  prevId?: string;
   name: string;
   kind: "markdown" | "text" | "image" | "file";
   mime: string;
@@ -591,6 +593,8 @@ export interface ReviewPorts {
     t: {
       anchor: ThreadAnchor;
       body: string;
+      /** 被评论的原代码/文档片段（UTF-8 ≤ 16384 字节，按行尾截断），供发给 agent 与已过时回退。 */
+      snippet?: string;
       attachments?: Attachment[];
       /** 锚定轮次；缺省为当前轮（例如在「自上一轮以来」左侧行开评论时传上一轮）。 */
       round?: number;

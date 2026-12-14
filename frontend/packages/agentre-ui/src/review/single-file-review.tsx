@@ -13,7 +13,7 @@ import { AttachmentPortsContext } from "./attachments";
 import { useHostLabel } from "./bits";
 import { useFileContentLoader } from "./file-loader";
 import { MentionContext } from "./mentions";
-import { threadMatchesFile } from "./outdated";
+import { extractSnippet, threadMatchesFile } from "./outdated";
 import { ReviewFileSection, type EditingTarget } from "./review-file-section";
 import { notifyPortError, useThreadUi } from "./thread";
 import type {
@@ -223,6 +223,17 @@ export function SingleFileReview({
 
   const handleSubmitEdit = React.useCallback(
     (target: EditingTarget, body: string, attachments?: Attachment[]) => {
+      const state = matchedFile ? loader.getState(matchedFile) : undefined;
+      const loaded = state?.status === "loaded" ? state : undefined;
+      const sideText =
+        target.side === "original"
+          ? (loaded?.original ?? matchedFile?.original)
+          : (loaded?.modified ?? matchedFile?.modified);
+      const snippet = extractSnippet(
+        sideText,
+        target.startLine,
+        target.endLine,
+      );
       const req = target.id
         ? ports.updateDraft(reviewId, target.id, body, attachments)
         : ports.addThread(reviewId, {
@@ -234,6 +245,7 @@ export function SingleFileReview({
               endLine: target.endLine,
             },
             body,
+            ...(snippet !== undefined ? { snippet } : {}),
             ...(attachments ? { attachments } : {}),
             ...(isIncremental && target.side === "original"
               ? { round: prevRound }
@@ -243,7 +255,15 @@ export function SingleFileReview({
         setEditing(null);
       });
     },
-    [isIncremental, ports, prevRound, reviewId, shownRound],
+    [
+      isIncremental,
+      loader,
+      matchedFile,
+      ports,
+      prevRound,
+      reviewId,
+      shownRound,
+    ],
   );
 
   const handleDeleteDraft = React.useCallback(

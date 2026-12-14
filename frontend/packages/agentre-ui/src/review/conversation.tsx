@@ -26,10 +26,21 @@ import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
 
 import { QueuedBadge, WithdrawContext, WorkRow } from "./agent-work";
-import { AttachmentList, fileIconFor } from "./attachments";
+import {
+  AttachmentList,
+  AttachmentPortsContext,
+  fileIconFor,
+} from "./attachments";
 import { PersonAvatar, personName, shortSha } from "./bits";
 import { CompactChecklistList } from "./checklist-rows";
 import { MentionText } from "./mentions";
+import {
+  isAttachmentAnchor,
+  isThreadOnPrevVersion,
+  isThreadOnShownVersion,
+  resolveDeliverableThread,
+  threadMatchesDeliverable,
+} from "./outdated";
 import { ThreadCard, type ThreadUi } from "./thread";
 import {
   buildTimeline,
@@ -727,11 +738,100 @@ function AnchoredThread({
   onOpenThread,
 }: { th: ReviewThread } & ViewProps) {
   const { t } = useUiTranslation();
+  const attPorts = React.useContext(AttachmentPortsContext);
   const { icon: Icon, name, mono } = anchorMeta(th);
   const collapsed = isThreadCollapsed(th, ui?.expanded ?? new Set());
   const open = !collapsed;
   const readOnly = review.status === "merged" || review.status === "closed";
   const a = th.anchor;
+  const isDelivAtt = isAttachmentAnchor(a) && a.attachmentId !== "__note__";
+  const matchedDeliv =
+    isDelivAtt && deliv
+      ? deliv.items.find((x) => threadMatchesDeliverable(th, x))
+      : undefined;
+
+  const attKind = a.kind;
+  const attId = a.kind === "attachmentLine" ? a.attachmentId : "";
+  const attName = a.kind === "attachmentLine" ? a.name : "";
+  const attSide = a.kind === "attachmentLine" ? a.side : undefined;
+  const attMime = matchedDeliv?.mime ?? "text/plain";
+
+  // 左侧（side="original"）跨轮后引用的是 attachmentId 之前的版本，不拉取 attachmentId 本身的正文。
+  const needsOldDocText = Boolean(
+    attKind === "attachmentLine" &&
+    attSide !== "original" &&
+    isDelivAtt &&
+    deliv &&
+    (!matchedDeliv ||
+      (matchedDeliv.status !== "deleted" &&
+        !isThreadOnShownVersion(th, matchedDeliv) &&
+        !(
+          isThreadOnPrevVersion(th, matchedDeliv, review.round) &&
+          matchedDeliv.original !== undefined
+        ))),
+  );
+  const [oldDocTextById, setOldDocTextById] = React.useState<
+    Record<string, string | null>
+  >({});
+  const requestedDocTextRef = React.useRef<Set<string>>(new Set());
+  const aliveRef = React.useRef(true);
+  React.useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (
+      !needsOldDocText ||
+      !attPorts.attachmentText ||
+      attKind !== "attachmentLine" ||
+      !attId ||
+      requestedDocTextRef.current.has(attId)
+    ) {
+      return;
+    }
+    requestedDocTextRef.current.add(attId);
+    void attPorts
+      .attachmentText({
+        id: attId,
+        sha256: attId,
+        name: attName,
+        size: 0,
+        mime: attMime,
+      })
+      .then((txt) => {
+        if (aliveRef.current) {
+          setOldDocTextById((prev) => ({ ...prev, [attId]: txt }));
+        }
+      })
+      .catch(() => {
+        if (aliveRef.current) {
+          setOldDocTextById((prev) => ({ ...prev, [attId]: null }));
+        }
+      });
+  }, [attId, attKind, attMime, attName, attPorts, needsOldDocText]);
+
+  const oldDocText =
+    attKind === "attachmentLine" && attId in oldDocTextById
+      ? oldDocTextById[attId]
+      : undefined;
+
+  const delivResolved =
+    isDelivAtt && deliv
+      ? resolveDeliverableThread(th, {
+          item: matchedDeliv,
+          shownRound: review.round,
+          threadFileContent: oldDocText,
+        })
+      : null;
+
+  const isRemoved = Boolean(delivResolved?.removed);
+  const isOutdated = delivResolved
+    ? !delivResolved.removed && delivResolved.outdated
+    : Boolean(th.outdated);
+
   const line =
     a.kind === "codeLine" || a.kind === "attachmentLine"
       ? a.startLine === a.endLine
@@ -766,7 +866,11 @@ function AnchoredThread({
           {name}
         </button>
         {line ? <span className="shrink-0">{line}</span> : null}
-        {th.outdated ? (
+        {isRemoved ? (
+          <span className="shrink-0 rounded-full bg-status-waiting-bg px-2 py-px text-status-waiting-text">
+            {t("review.deliverable.removedBadge")}
+          </span>
+        ) : isOutdated ? (
           <span
             title={t("review.comment.staleHint")}
             className="shrink-0 rounded-full bg-status-waiting-bg px-2 py-px text-status-waiting-text"
@@ -799,7 +903,13 @@ function AnchoredThread({
       </header>
       {open && ui ? (
         <div className="bg-field-fill/70">
-          <Excerpt th={th} files={files} deliv={deliv} />
+          <Excerpt
+            th={th}
+            files={files}
+            deliv={deliv}
+            reviewRound={review.round}
+            oldDocText={oldDocText}
+          />
           <div className="px-4 py-2.5">
             <ThreadCard
               thread={th}
@@ -825,6 +935,8 @@ function excerptLines(
   th: ReviewThread,
   files: FilesResult | null,
   deliv: DeliverablesResult | null,
+  reviewRound: number,
+  oldDocText?: string | null,
 ): ExcerptLine[] {
   if (th.outdated) {
     return th.outdated.lines.map((text, i) => ({
@@ -835,12 +947,60 @@ function excerptLines(
   }
   const a = th.anchor;
   if (a.kind !== "codeLine" && a.kind !== "attachmentLine") return [];
-  const src =
-    a.kind === "codeLine"
-      ? files?.ok
-        ? files.files.find((f) => f.path === a.path)
-        : undefined
-      : deliv?.items.find((x) => x.id === a.attachmentId);
+
+  if (a.kind === "attachmentLine") {
+    const src = deliv?.items.find((x) => threadMatchesDeliverable(th, x));
+    let rawText: string | undefined;
+    let otherText: string | undefined;
+    let isLeft = a.side === "original";
+    if (src && src.status !== "deleted" && isThreadOnShownVersion(th, src)) {
+      rawText = isLeft ? src.original : src.modified;
+      otherText = isLeft ? src.modified : src.original;
+    } else if (a.side === "original") {
+      // 左侧锚点跨轮后引用的是 attachmentId 之前的版本，不从 attachmentId 或 prev 的正文裁切，直接回退落库 snippet。
+      rawText = undefined;
+    } else if (
+      src &&
+      isThreadOnPrevVersion(th, src, reviewRound) &&
+      src.original !== undefined
+    ) {
+      rawText = src.original;
+      otherText = undefined;
+      isLeft = false;
+    } else if (oldDocText != null) {
+      rawText = oldDocText;
+      otherText = undefined;
+      isLeft = false;
+    }
+    if (rawText === undefined) {
+      if (th.snippet) {
+        return th.snippet.split(/\r?\n/).map((text, i) => ({
+          n: a.startLine + i,
+          text,
+          mark: null,
+        }));
+      }
+      return [];
+    }
+    const own = rawText.split("\n");
+    const other = new Set((otherText ?? "").split("\n"));
+    const from = Math.max(1, Math.min(a.startLine, a.endLine - 3));
+    const marked = Boolean(otherText);
+    return own.slice(from - 1, a.endLine).map((text, i) => ({
+      n: from + i,
+      text,
+      mark:
+        marked && text.trim() !== "" && !other.has(text)
+          ? isLeft
+            ? "del"
+            : "add"
+          : null,
+    }));
+  }
+
+  const src = files?.ok
+    ? files.files.find((f) => f.path === a.path)
+    : undefined;
   if (!src) {
     if (th.snippet) {
       return th.snippet.split(/\r?\n/).map((text, i) => ({
@@ -857,17 +1017,75 @@ function excerptLines(
     ((left ? src.modified : src.original) ?? "").split("\n"),
   );
   const from = Math.max(1, Math.min(a.startLine, a.endLine - 3));
-  const marked = a.kind === "codeLine" || !!src.original;
   return own.slice(from - 1, a.endLine).map((text, i) => ({
     n: from + i,
     text,
     mark:
-      marked && text.trim() !== "" && !other.has(text)
-        ? left
-          ? "del"
-          : "add"
-        : null,
+      text.trim() !== "" && !other.has(text) ? (left ? "del" : "add") : null,
   }));
+}
+
+function ImagePinExcerpt({
+  th,
+  deliv,
+  reviewRound,
+}: {
+  th: ReviewThread;
+  deliv: DeliverablesResult | null;
+  reviewRound: number;
+}) {
+  const attPorts = React.useContext(AttachmentPortsContext);
+  const a = th.anchor as Extract<typeof th.anchor, { kind: "imagePin" }>;
+  const img = deliv?.items.find((x) => threadMatchesDeliverable(th, x));
+  const directUrl =
+    img && img.status !== "deleted" && isThreadOnShownVersion(th, img)
+      ? img.url
+      : img && isThreadOnPrevVersion(th, img, reviewRound)
+        ? img.prevUrl
+        : undefined;
+  const [fetchedUrl, setFetchedUrl] = React.useState<string | undefined>(
+    undefined,
+  );
+
+  React.useEffect(() => {
+    setFetchedUrl(undefined);
+    if (directUrl || !attPorts.attachmentUrl || !a.attachmentId) return;
+    let alive = true;
+    void attPorts
+      .attachmentUrl({
+        id: a.attachmentId,
+        sha256: a.attachmentId,
+        name: a.name,
+        size: 0,
+        mime: img?.mime ?? "image/png",
+      })
+      .then((u) => {
+        if (alive && u) setFetchedUrl(u);
+      })
+      .catch(() => {
+        // 历史版本取不到图片时省略缩略图
+      });
+    return () => {
+      alive = false;
+    };
+  }, [a.attachmentId, a.name, attPorts, directUrl, img?.mime]);
+
+  const url = directUrl ?? fetchedUrl;
+  if (!url) return null;
+  return (
+    <div className="px-4 pt-3">
+      <span className="relative inline-block overflow-hidden rounded-md">
+        <img src={url} alt="" className="block h-44 w-auto max-w-full" />
+        <span
+          data-testid="conversation-image-pin"
+          className="absolute flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-2xs font-semibold text-primary-foreground ring-2 ring-sheet"
+          style={{ left: `${a.x}%`, top: `${a.y}%` }}
+        >
+          {a.pin}
+        </span>
+      </span>
+    </div>
+  );
 }
 
 /** 被评论的原文：代码 / 文档带上文的几行；图片带标点的缩略图。 */
@@ -875,35 +1093,20 @@ function Excerpt({
   th,
   files,
   deliv,
+  reviewRound,
+  oldDocText,
 }: {
   th: ReviewThread;
   files: FilesResult | null;
   deliv: DeliverablesResult | null;
+  reviewRound: number;
+  oldDocText?: string | null;
 }) {
   const a = th.anchor;
   if (a.kind === "imagePin") {
-    const img = deliv?.items.find((x) => x.id === a.attachmentId);
-    const url =
-      th.outdated || (img?.prevUrl && th.round === 1)
-        ? (img?.prevUrl ?? img?.url)
-        : img?.url;
-    if (!url) return null;
-    return (
-      <div className="px-4 pt-3">
-        <span className="relative inline-block overflow-hidden rounded-md">
-          <img src={url} alt="" className="block h-44 w-auto max-w-full" />
-          <span
-            data-testid="conversation-image-pin"
-            className="absolute flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-2xs font-semibold text-primary-foreground ring-2 ring-sheet"
-            style={{ left: `${a.x}%`, top: `${a.y}%` }}
-          >
-            {a.pin}
-          </span>
-        </span>
-      </div>
-    );
+    return <ImagePinExcerpt th={th} deliv={deliv} reviewRound={reviewRound} />;
   }
-  const lines = excerptLines(th, files, deliv);
+  const lines = excerptLines(th, files, deliv, reviewRound, oldDocText);
   if (lines.length === 0) return null;
   return (
     <div

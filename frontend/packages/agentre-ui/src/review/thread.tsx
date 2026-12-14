@@ -220,7 +220,6 @@ export function ThreadCard({
   onDeleteDraft,
   compactPadding,
   removed,
-  displayPin,
   oldImageRound,
   onSelectOldImageRound,
   onJumpChatReply,
@@ -239,8 +238,6 @@ export function ThreadCard({
   onDeleteDraft?: () => void;
   compactPadding?: boolean;
   removed?: boolean;
-  /** 图片标点在当前卡片中的展示序号（未传时使用 anchor.pin）。 */
-  displayPin?: number;
   oldImageRound?: number;
   onSelectOldImageRound?: () => void;
   onJumpChatReply?: (ref: NonNullable<ReviewThread["chatReplyRef"]>) => void;
@@ -431,11 +428,11 @@ export function ThreadCard({
               th.anchor.kind === "imagePin" ? (
                 <span
                   aria-label={t("review.comment.pinLabel", {
-                    pin: displayPin ?? th.anchor.pin,
+                    pin: th.anchor.pin,
                   })}
                   className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary font-mono text-2xs font-semibold text-primary-foreground"
                 >
-                  {displayPin ?? th.anchor.pin}
+                  {th.anchor.pin}
                 </span>
               ) : (
                 <span className="font-mono">{range}</span>

@@ -1215,4 +1215,279 @@ describe("review-ports-desktop", () => {
     off3();
     expect(eventHandlers.get("config:changed")?.size).toBe(0);
   });
+
+  it("preserves thread anchor name when two attachments share the same sha256, numbers pins per file, and exposes prevId in deliverables()", async () => {
+    const shaSame = "7".repeat(64);
+    const shaV1 = "1".repeat(64);
+    const shaV2 = "2".repeat(64);
+    const dto = {
+      review: {
+        id: 21,
+        syncId: "rev-21",
+        projectId: 1,
+        projectSyncId: "proj-1",
+        title: "Deliverable versions",
+        hasCode: false,
+        sourceBranch: "",
+        baseBranch: "",
+        originKind: "user",
+        originAgentId: 0,
+        originAgentSyncId: "",
+        originConversation: "",
+        originTitle: "",
+        originDeviceFingerprint: "",
+        hostKind: "",
+        hostDeviceFingerprint: "",
+        hostPath: "",
+        issueId: 0,
+        issueSyncId: "",
+        status: "pending",
+        round: 2,
+        headSha: "",
+        approvedHead: "",
+        mergedSha: "",
+        mergeMethod: "",
+        upstreamState: "",
+        upstreamError: "",
+        createtime: 1000,
+        updatetime: 2000,
+        needsMe: true,
+        unresolvedCount: 2,
+        draftCount: 0,
+        unseenCount: 0,
+        attachmentCount: 3,
+        checklistCount: 0,
+      },
+      rounds: [
+        {
+          round: 1,
+          at: 1000,
+          note: "r1",
+          attachments: [
+            {
+              id: shaSame,
+              sha256: shaSame,
+              name: "alpha.png",
+              mime: "image/png",
+              size: 100,
+              uploaded: true,
+            },
+            {
+              id: shaSame,
+              sha256: shaSame,
+              name: "beta.png",
+              mime: "image/png",
+              size: 100,
+              uploaded: true,
+            },
+            {
+              id: shaV1,
+              sha256: shaV1,
+              name: "shot.png",
+              mime: "image/png",
+              size: 200,
+              uploaded: true,
+            },
+          ],
+          manifestDiff: [],
+          checklist: [],
+          headSha: "",
+          baseSha: "",
+          commits: [],
+        },
+        {
+          round: 2,
+          at: 2000,
+          note: "r2",
+          attachments: [
+            {
+              id: shaSame,
+              sha256: shaSame,
+              name: "alpha.png",
+              mime: "image/png",
+              size: 100,
+              uploaded: true,
+            },
+            {
+              id: shaSame,
+              sha256: shaSame,
+              name: "beta.png",
+              mime: "image/png",
+              size: 100,
+              uploaded: true,
+            },
+            {
+              id: shaV2,
+              sha256: shaV2,
+              name: "shot.png",
+              mime: "image/png",
+              size: 300,
+              uploaded: true,
+            },
+          ],
+          manifestDiff: [
+            {
+              attachment: {
+                id: shaSame,
+                sha256: shaSame,
+                name: "alpha.png",
+                mime: "image/png",
+                size: 100,
+                uploaded: true,
+              },
+              prev: {
+                id: shaSame,
+                sha256: shaSame,
+                name: "alpha.png",
+                mime: "image/png",
+                size: 100,
+                uploaded: true,
+              },
+              change: "unchanged",
+            },
+            {
+              attachment: {
+                id: shaV2,
+                sha256: shaV2,
+                name: "shot.png",
+                mime: "image/png",
+                size: 300,
+                uploaded: true,
+              },
+              prev: {
+                id: shaV1,
+                sha256: shaV1,
+                name: "shot.png",
+                mime: "image/png",
+                size: 200,
+                uploaded: true,
+              },
+              change: "modified",
+            },
+          ],
+          checklist: [],
+          headSha: "",
+          baseSha: "",
+          commits: [],
+        },
+      ],
+      checklist: [],
+      reviewers: [],
+      activities: [],
+      plainComments: [],
+      threads: [
+        {
+          id: 1,
+          syncId: "th-alpha",
+          reviewId: 21,
+          round: 1,
+          anchor: "image",
+          path: "alpha.png",
+          attachmentSha256: shaSame,
+          side: "",
+          startLine: 0,
+          endLine: 0,
+          x: 20,
+          y: 30,
+          itemId: "",
+          snippet: "",
+          resolved: false,
+          draft: false,
+          chatReplyConversation: "",
+          chatReplyMessage: "",
+          chatReplyAgentId: 0,
+          chatReplyAgentSyncId: "",
+          chatReplyAt: 0,
+          createtime: 1100,
+          updatetime: 1100,
+          comments: [],
+        },
+        {
+          id: 2,
+          syncId: "th-beta",
+          reviewId: 21,
+          round: 1,
+          anchor: "image",
+          path: "beta.png",
+          attachmentSha256: shaSame,
+          side: "",
+          startLine: 0,
+          endLine: 0,
+          x: 50,
+          y: 60,
+          itemId: "",
+          snippet: "",
+          resolved: false,
+          draft: false,
+          chatReplyConversation: "",
+          chatReplyMessage: "",
+          chatReplyAgentId: 0,
+          chatReplyAgentSyncId: "",
+          chatReplyAt: 0,
+          createtime: 1200,
+          updatetime: 1200,
+          comments: [],
+        },
+      ],
+      needsMe: true,
+    };
+
+    getReviewMock.mockResolvedValueOnce(dto);
+    reviewAttachmentURLMock.mockImplementation(
+      async (sha: string, name: string) => `http://127.0.0.1/${sha}/${name}`,
+    );
+
+    const ports = createDesktopReviewPorts();
+    const [detail, deliv] = await Promise.all([
+      ports.get("rev-21"),
+      ports.deliverables!("rev-21", { kind: "all" }),
+    ]);
+
+    const thAlpha = detail.threads.find((t) => t.id === "th-alpha")!;
+    const thBeta = detail.threads.find((t) => t.id === "th-beta")!;
+    expect(thAlpha.anchor).toMatchObject({
+      kind: "imagePin",
+      attachmentId: shaSame,
+      name: "alpha.png",
+      pin: 1,
+    });
+    expect(thBeta.anchor).toMatchObject({
+      kind: "imagePin",
+      attachmentId: shaSame,
+      name: "beta.png",
+      pin: 1,
+    });
+
+    const shotItem = deliv.items.find((i) => i.name === "shot.png")!;
+    expect(shotItem.id).toBe(shaV2);
+    expect(shotItem.prevId).toBe(shaV1);
+    expect(shotItem.prevUrl).toBe(`http://127.0.0.1/${shaV1}/shot.png`);
+  });
+
+  it("forwards snippet in addThread to ReviewOpenThread binding", async () => {
+    reviewOpenThreadMock.mockClear();
+    reviewOpenThreadMock.mockResolvedValueOnce({ id: 99 });
+    const ports = createDesktopReviewPorts();
+    await ports.addThread("rev-1", {
+      anchor: {
+        kind: "codeLine",
+        path: "main.go",
+        startLine: 10,
+        endLine: 12,
+      },
+      snippet: "line 10\nline 11\nline 12",
+      body: "check this",
+    });
+    expect(reviewOpenThreadMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reviewRef: "rev-1",
+        anchor: "code",
+        path: "main.go",
+        startLine: 10,
+        endLine: 12,
+        snippet: "line 10\nline 11\nline 12",
+        body: "check this",
+      }),
+    );
+  });
 });
