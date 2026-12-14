@@ -502,6 +502,18 @@ func (mr *MockReviewSvcMockRecorder) StopWork(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StopWork", reflect.TypeOf((*MockReviewSvc)(nil).StopWork), ctx, req)
 }
 
+// InvalidateHostingCache mocks base method.
+func (m *MockReviewSvc) InvalidateHostingCache() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "InvalidateHostingCache")
+}
+
+// InvalidateHostingCache indicates an expected call of InvalidateHostingCache.
+func (mr *MockReviewSvcMockRecorder) InvalidateHostingCache() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateHostingCache", reflect.TypeOf((*MockReviewSvc)(nil).InvalidateHostingCache))
+}
+
 // Submit mocks base method.
 func (m *MockReviewSvc) Submit(ctx context.Context, req *review_svc.SubmitRequest) (*review_svc.MutationResult, error) {
 	m.ctrl.T.Helper()

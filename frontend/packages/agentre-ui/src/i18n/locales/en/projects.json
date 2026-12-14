@@ -68,6 +68,22 @@
         "conflict": "remote name conflict",
         "missing": "Not configured"
       },
+      "basePush": {
+        "empty": "The repository is still empty — push the base branch.",
+        "push": "Push",
+        "pushing": "Pushing…",
+        "problem": {
+          "no_machine": "No local or online machine path is available",
+          "no_commits": "Repository has no commits or branches yet",
+          "not_a_repo": "Directory is not a git repository",
+          "conflict": "Remote name conflict",
+          "auth_failed": "Authentication failed",
+          "network": "Network error",
+          "credential_failed": "Could not obtain a short-lived credential",
+          "push_failed": "Push failed",
+          "inspect_failed": "Could not inspect repository branches"
+        }
+      },
       "deleteRepo": "Delete repository",
       "deleteConfirm": "Delete the repository?",
       "state": {

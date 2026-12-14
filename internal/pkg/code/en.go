@@ -373,4 +373,8 @@ var enUS = map[int]string{
 	ReviewArrangePending:       "An arrange-into-review request is already pending for this session",
 	ReviewConversationNotFound: "Target review conversation not found",
 	ReviewHostUnavailable:      "Review host is currently unavailable",
+
+	HostingInvalidProject: "Project not found or not yet synced",
+	HostingNotLoggedIn:    "Sign in to your Agentre account first",
+	HostingNotEnabled:     "Agentre hosting is not enabled for this project",
 }

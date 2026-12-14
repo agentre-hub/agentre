@@ -43,6 +43,7 @@ type ctlHandler struct {
 	// approvals 在会话里出审批卡；external 是桌面端弹窗的待审批队列（nil = 不可用）。
 	approvals   SessionApprovals
 	external    ExternalApprovals
+	gitCreds    GitCredentialMinter
 	uploadsOnce sync.Once
 	uploads     *attachmentUploadStore
 }
@@ -93,6 +94,8 @@ func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.servePending(w, r)
 	case "answer":
 		h.serveAnswer(w, r)
+	case "git-credential":
+		h.serveGitCredential(w, r)
 	default:
 		writeErr(w, http.StatusNotFound, "unknown control endpoint")
 	}

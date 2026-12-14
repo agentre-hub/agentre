@@ -459,4 +459,94 @@ describe("Agentre 托管：网页端只读", () => {
     );
     expect(within(section).queryByTestId("hosting-enable")).toBeNull();
   });
+
+  it("Given hosting is enabled without upstream and empty, When rendered on desktop, Then basePush shows problems and pushes on click", async () => {
+    const emptyView: ProjectHostingView = {
+      state: "enabled",
+      repoUrl: ENABLED.repoUrl,
+      upstreamUrl: "",
+      tokenSet: false,
+      basePush: {
+        problems: [
+          {
+            machine: "Mac",
+            code: "push_failed",
+            detail: "fatal: remote rejected",
+          },
+        ],
+      },
+      machines: [
+        { id: "off", name: "OfflineBox", online: false },
+        { id: "on", name: "OnlineBox", online: true, remote: "ok" },
+      ],
+    };
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: true,
+        view: { ...emptyView, basePush: undefined },
+      }),
+    );
+    open(hostingPort(async () => emptyView, { write }));
+    const section = await hostingSection();
+
+    expect(
+      await within(section).findByTestId("hosting-base-push-empty"),
+    ).toBeTruthy();
+    const problems = within(section).getByTestId("hosting-base-push-problems");
+    expect(problems.textContent).toContain("Mac");
+    expect(problems.textContent).toContain("Push failed");
+    expect(problems.textContent).toContain("fatal: remote rejected");
+
+    // 离线且 remote 未给定时不显示「Not configured」标签
+    const offRow = within(section).getByTestId("hosting-remote-off");
+    expect(offRow.textContent).toBe("OfflineBox");
+    expect(offRow.textContent).not.toContain("Not configured");
+
+    fireEvent.click(within(section).getByTestId("hosting-push-base"));
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", { kind: "pushBase" }),
+    );
+    await waitFor(() =>
+      expect(within(section).queryByTestId("hosting-push-base")).toBeNull(),
+    );
+  });
+
+  it("Given another write is running on an empty repository, Then the push button is disabled but does not claim to be pushing", async () => {
+    const emptyView: ProjectHostingView = {
+      state: "enabled",
+      repoUrl: ENABLED.repoUrl,
+      upstreamUrl: "",
+      tokenSet: false,
+      basePush: {},
+    };
+    const write = vi.fn(() => new Promise<ProjectHostingOutcome>(() => {}));
+    open(hostingPort(async () => emptyView, { write }));
+    const section = await hostingSection();
+
+    fireEvent.click(await within(section).findByTestId("hosting-disable"));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    const push = within(section).getByTestId("hosting-push-base");
+    expect((push as HTMLButtonElement).disabled).toBe(true);
+    expect(push.textContent).toBe("Push");
+  });
+
+  it("Given hosting is empty and host is readonly, Then only the empty sentence is shown without a push button", async () => {
+    const emptyView: ProjectHostingView = {
+      state: "enabled",
+      repoUrl: ENABLED.repoUrl,
+      upstreamUrl: "",
+      tokenSet: false,
+      basePush: { problems: [{ machine: "Mac", code: "no_machine" }] },
+    };
+    open({ readonly: true, load: vi.fn(async () => emptyView) });
+    const section = await hostingSection();
+
+    expect(
+      await within(section).findByTestId("hosting-base-push-empty"),
+    ).toBeTruthy();
+    expect(within(section).queryByTestId("hosting-push-base")).toBeNull();
+    expect(
+      within(section).queryByTestId("hosting-base-push-problems"),
+    ).toBeNull();
+  });
 });

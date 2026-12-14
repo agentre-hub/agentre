@@ -229,6 +229,7 @@ func (a *App) ProjectLocationUpsert(projectID int64, deviceID, path string) (*pr
 	if err != nil {
 		return nil, codedError(err)
 	}
+	ensureProjectRemotesAsync(projectID)
 	return v, nil
 }
 
@@ -248,6 +249,7 @@ func (a *App) ProjectSetLocalPath(req *ProjectSetLocalPathRequest) (*ProjectItem
 	if err != nil {
 		return nil, codedError(err)
 	}
+	ensureProjectRemotesAsync(id)
 	return toProjectItem(p), nil
 }
 

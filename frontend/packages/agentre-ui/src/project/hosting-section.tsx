@@ -66,7 +66,11 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
   const [loadState, setLoadState] = React.useState<
     "loading" | "ready" | "failed"
   >("loading");
-  const [writing, setWriting] = React.useState(false);
+  // 记住正在写的是哪一种动作：各按钮一起停用，但只有被点的那颗显示「推送中」。
+  const [pending, setPending] = React.useState<
+    ProjectHostingAction["kind"] | null
+  >(null);
+  const writing = pending !== null;
   /** server 的原话（写失败）；与下面的 `upstreamError` 分开：那一条是本地校验。 */
   const [error, setError] = React.useState<string | null>(null);
   const [upstreamError, setUpstreamError] = React.useState<string | null>(null);
@@ -105,12 +109,12 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
   const runWrite = React.useCallback(
     (action: ProjectHostingAction) => {
       if (!port.write) return;
-      setWriting(true);
+      setPending(action.kind);
       setError(null);
       setUpstreamError(null);
       void port.write(projectId, action).then(
         (outcome) => {
-          setWriting(false);
+          setPending(null);
           if (!outcome.ok) {
             setError(outcome.message);
             return;
@@ -119,7 +123,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
         },
         (e: unknown) => {
           // port 约定是交判别式结果；宿主抛了也不能把这一节锁死在「写」上。
-          setWriting(false);
+          setPending(null);
           setError(e instanceof Error ? e.message : String(e));
         },
       );
@@ -203,6 +207,14 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
               : t("projectSettings.hosting.state.disabled")}
           </p>
           {repo}
+          {view.state === "enabled" && view.basePush ? (
+            <p
+              data-testid="hosting-base-push-empty"
+              className="text-2xs text-muted-foreground"
+            >
+              {t("projectSettings.hosting.basePush.empty")}
+            </p>
+          ) : null}
         </div>
       );
     }
@@ -358,6 +370,55 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
             </>
           ) : null}
         </div>
+        {view.basePush ? (
+          <div className="mt-2 space-y-1 pb-1">
+            <div className="flex items-center gap-2">
+              <span
+                data-testid="hosting-base-push-empty"
+                className="min-w-0 flex-1 text-2xs text-muted-foreground"
+              >
+                {t("projectSettings.hosting.basePush.empty")}
+              </span>
+              <Button
+                data-testid="hosting-push-base"
+                variant="outline"
+                size="xs"
+                disabled={writing}
+                onClick={() => runWrite({ kind: "pushBase" })}
+              >
+                {pending === "pushBase"
+                  ? t("projectSettings.hosting.basePush.pushing")
+                  : t("projectSettings.hosting.basePush.push")}
+              </Button>
+            </div>
+            {view.basePush.problems && view.basePush.problems.length > 0 ? (
+              <ul
+                data-testid="hosting-base-push-problems"
+                className="space-y-0.5 text-2xs text-muted-foreground"
+              >
+                {view.basePush.problems.map((p, idx) => (
+                  <li
+                    key={`${p.machine}-${p.code}-${idx}`}
+                    className="space-y-0.5"
+                  >
+                    <span>
+                      {p.machine}:{" "}
+                      {t(`projectSettings.hosting.basePush.problem.${p.code}`)}
+                    </span>
+                    {p.detail ? (
+                      <p
+                        data-selectable-text="true"
+                        className="font-mono text-2xs text-destructive-text select-text"
+                      >
+                        {p.detail}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
         {view.machines && view.machines.length > 0 ? (
           <div className="mt-2 space-y-1 pb-1">
             <p className="text-2xs text-muted-foreground">
@@ -449,7 +510,7 @@ function HostingMachineRow({
   machine: ProjectHostingMachineView;
 }) {
   const { t } = useUiTranslation();
-  const remote = machine.remote ?? "missing";
+  const remote = machine.remote;
   return (
     <li
       data-testid={`hosting-remote-${machine.id}`}
@@ -465,15 +526,17 @@ function HostingMachineRow({
         )}
       />
       <span className="min-w-0 flex-1 truncate">{machine.name}</span>
-      <span
-        title={remote === "conflict" ? machine.remoteUrl : undefined}
-        className={cn(
-          "shrink-0 rounded-sm px-1.5 py-0.5 text-2xs",
-          REMOTE_TONE[remote],
-        )}
-      >
-        {t(REMOTE_LABEL[remote])}
-      </span>
+      {remote ? (
+        <span
+          title={remote === "conflict" ? machine.remoteUrl : undefined}
+          className={cn(
+            "shrink-0 rounded-sm px-1.5 py-0.5 text-2xs",
+            REMOTE_TONE[remote],
+          )}
+        >
+          {t(REMOTE_LABEL[remote])}
+        </span>
+      ) : null}
     </li>
   );
 }

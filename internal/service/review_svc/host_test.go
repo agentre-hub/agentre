@@ -177,8 +177,9 @@ func TestHost_ResolveTarget_AndCache(t *testing.T) {
 			So(t2.Kind, ShouldEqual, sharedreview.HostServer)
 			So(srvGit.reposCalls, ShouldEqual, 1)
 
-			// 显式失效后重新拉取
-			h.InvalidateHostingCache()
+			// 显式失效后重新拉取（通过真实 ReviewSvc.InvalidateHostingCache 委托到 DefaultHost）
+			svc := review_svc.New(review_svc.Options{Host: h})
+			svc.InvalidateHostingCache()
 			_, err = h.ResolveTarget(context.Background(), 1, 0)
 			So(err, ShouldBeNil)
 			So(srvGit.reposCalls, ShouldEqual, 2)

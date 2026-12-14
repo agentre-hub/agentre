@@ -76,6 +76,8 @@ type ReviewSvc interface {
 	ReviewsOfIssues(ctx context.Context, issueIDs []int64) (map[int64][]*IssueReviewChip, error)
 	SourceOfSession(ctx context.Context, sessionID int64) (*SessionReviewSource, error)
 	OnSessionTurnEnded(ctx context.Context, ev chat_svc.TurnEndedEvent)
+	// InvalidateHostingCache 清空底层宿主路由器的托管仓库列表缓存（登录、登出或托管变更时调用）。
+	InvalidateHostingCache()
 }
 
 // Options 构造 ReviewSvc 时的依赖注入项。
@@ -135,6 +137,16 @@ func Default() ReviewSvc {
 	defaultMu.RLock()
 	defer defaultMu.RUnlock()
 	return defaultSvc
+}
+
+// InvalidateHostingCache 委托底层宿主路由器清空托管仓库列表缓存。
+func (s *reviewSvc) InvalidateHostingCache() {
+	if s == nil || s.host == nil {
+		return
+	}
+	if inv, ok := s.host.(interface{ InvalidateHostingCache() }); ok {
+		inv.InvalidateHostingCache()
+	}
 }
 
 // Register 注册审阅服务单例（bootstrap 与单测装配用）。

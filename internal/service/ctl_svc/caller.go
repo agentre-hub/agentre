@@ -93,4 +93,6 @@ var sessionRoutes = map[string]bool{
 	"conversation":  true,
 	"messages":      true,
 	"pending":       true,
+	// 仅换取 1 小时有效的短期 git 凭据（可 push 当前账号的托管仓库），不暴露设备令牌。
+	"git-credential": true,
 }

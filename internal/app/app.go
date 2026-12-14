@@ -196,6 +196,7 @@ func (a *App) Startup(ctx context.Context) {
 	// chat_svc，只要 a.ctx 就绪即可推事件（ctl_svc.RegisterDeps 在 registerChatService
 	// 里另外接，互不影响）。
 	a.registerCtlExternalApprovals()
+	a.registerHostingService()
 	a.hookPollerCancel = hook_svc.StartScheduler(ctx)
 	// 常驻 CLI 子进程的按时清扫:池的条数上限管不了「留多久」,一个开过一次就再没
 	// 碰过的会话能把 CLI 连同它的 MCP server 挂到退出为止。
@@ -301,6 +302,8 @@ func (a *App) onRemoteDeviceOnline(id int64, online bool) {
 	if !online {
 		return
 	}
+	// 设备重新上线后异步补齐托管项目的 agentre remote（幂等、限频、不阻塞 watcher）。
+	ensureDeviceRemotesAsync(id)
 	svc := chat_svc.Chat()
 	if svc == nil {
 		return

@@ -159,6 +159,11 @@ func (c *CtlSessions) bind(rid int64, peer devicefp.Initiator, conversationID st
 	}
 }
 
+// BindDesktopForTest 供跨包集成测试登记一条桌面端拥有的会话归属。
+func (c *CtlSessions) BindDesktopForTest(rid int64, peer devicefp.Initiator, conversationID string, desktop DesktopCtlSession) {
+	c.bind(rid, peer, conversationID, desktop, true)
+}
+
 // detachTurn 在一轮收口时放掉它(仍是它时):收口的一轮不再是审批卡的落点,也不该被
 // 会话表一直攥着整轮的累积状态。
 func (c *CtlSessions) detachTurn(rid int64, sink approvalSink) {

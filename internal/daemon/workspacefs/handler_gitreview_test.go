@@ -104,3 +104,59 @@ func TestHandlers_GitReviewMethods_EndToEndAndErrorMapping(t *testing.T) {
 	require.ErrorAs(t, err, &rpcErr)
 	assert.Equal(t, rpcerror.CodeInvalidParams, rpcErr.Code)
 }
+
+func TestHandlers_GitSyncRemote_CredentialOriginAndPrecedence(t *testing.T) {
+	ctx := context.Background()
+	repoDir := t.TempDir()
+	testHandlerGit(t, repoDir, "init", "-b", "main")
+	testHandlerGit(t, repoDir, "config", "user.name", "Handler Test")
+	testHandlerGit(t, repoDir, "config", "user.email", "handler@example.com")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "a.txt"), []byte("v1\n"), 0o644))
+	testHandlerGit(t, repoDir, "add", "a.txt")
+	testHandlerGit(t, repoDir, "commit", "-m", "initial")
+
+	mintCalls := 0
+	h := NewHandlers(Options{
+		ServerURL: func() string { return "https://app.agentrehub.com" },
+		MintGitCredential: func(_ context.Context) (string, error) {
+			mintCalls++
+			return "agr_git_self_minted", nil
+		},
+	})
+
+	// 1. 不推送分支时不换取凭据。
+	resp, err := h.GitSyncRemote(ctx, &agentrewire.WorkspaceFsGitSyncRemoteRequest{
+		Root: repoDir, RemoteName: "agentre", Url: "https://app.agentrehub.com/git/p1.git",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, resp.GetErrorCode())
+	assert.Equal(t, 0, mintCalls)
+
+	// 2. 请求已携带桌面端令牌时：请求令牌优先，绝不自换。
+	//nolint:gosec // G101: 单测假令牌，非真实凭据
+	resp2, err := h.GitSyncRemote(ctx, &agentrewire.WorkspaceFsGitSyncRemoteRequest{
+		Root: repoDir, RemoteName: "agentre", Url: "https://app.agentrehub.com/git/p1.git",
+		PushBranch: "no-such-branch", GitToken: "agr_git_desktop_token",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, gitkit.ErrCodeRefNotFound, resp2.GetErrorCode())
+	assert.Equal(t, 0, mintCalls)
+
+	// 3. 请求未带令牌但目标源站与本机登录的服务端不同：绝不向异站自换凭据。
+	resp3, err := h.GitSyncRemote(ctx, &agentrewire.WorkspaceFsGitSyncRemoteRequest{
+		Root: repoDir, RemoteName: "foreign", Url: "https://other.example/git/p1.git",
+		PushBranch: "no-such-branch",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, gitkit.ErrCodeRefNotFound, resp3.GetErrorCode())
+	assert.Equal(t, 0, mintCalls)
+
+	// 4. 请求未带令牌且目标源站与本机登录的服务端完全一致：由本机自换短期凭据。
+	resp4, err := h.GitSyncRemote(ctx, &agentrewire.WorkspaceFsGitSyncRemoteRequest{
+		Root: repoDir, RemoteName: "agentre", Url: "https://app.agentrehub.com/git/p1.git",
+		PushBranch: "no-such-branch",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, gitkit.ErrCodeRefNotFound, resp4.GetErrorCode())
+	assert.Equal(t, 1, mintCalls)
+}

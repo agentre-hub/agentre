@@ -43,6 +43,8 @@ type ctlSvc struct {
 	// approvals / external 是写操作的两条审批通路（会话审批卡 / 桌面端弹窗队列）。
 	approvals SessionApprovals
 	external  ExternalApprovals
+	// gitCreds 换取仅限 /git/* 的短期凭据；nil 时默认回落到 ServerGitCredentialMinter()。
+	gitCreds GitCredentialMinter
 	// endpoint 是注入会话的控制 API base URL；空 = 还没发布，不签会话凭证。
 	endpoint string
 }
@@ -86,6 +88,13 @@ func (s *ctlSvc) RegisterSessionApprovals(a SessionApprovals) {
 func (s *ctlSvc) RegisterExternalApprovals(q ExternalApprovals) {
 	s.mu.Lock()
 	s.external = q
+	s.mu.Unlock()
+}
+
+// RegisterGitCredentials 替换短期 git 凭据换取器（默认走 server_svc；测试可注 fake）。
+func (s *ctlSvc) RegisterGitCredentials(m GitCredentialMinter) {
+	s.mu.Lock()
+	s.gitCreds = m
 	s.mu.Unlock()
 }
 
@@ -160,7 +169,7 @@ func (s *ctlSvc) ControlHandler() http.Handler {
 			token: s.token, sessions: s.sessions,
 			agents: s.agents, projects: s.projects, chat: s.chat, resources: s.resources, cards: s.cards, dispatches: s.dispatches,
 			conversations: s.conversationsPort(),
-			approvals:     s.approvals, external: s.external,
+			approvals:     s.approvals, external: s.external, gitCreds: s.gitCreds,
 		}
 		s.mu.RUnlock()
 		h.ServeHTTP(w, r)

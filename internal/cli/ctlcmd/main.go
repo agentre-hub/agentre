@@ -146,6 +146,8 @@ func dispatch(args []string, s *sys) error {
 		return runWrite(verb, args, s)
 	case "upgrade":
 		return usageErrorf("upgrade supports: device (agrctl upgrade device <device>)")
+	case "git-credential":
+		return runGitCredential(rest, s)
 	default:
 		return usageErrorf("unknown command %q (run 'agrctl help')", verb)
 	}

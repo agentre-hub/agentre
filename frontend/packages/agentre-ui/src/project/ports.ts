@@ -375,6 +375,29 @@ export interface ProjectHostingUsageView {
   quotaBytes: number;
 }
 
+/** 初始基线分支推送失败的原因码（由共享包按语言翻译，detail 作原样可选中文本展示）。 */
+export type ProjectHostingBasePushProblemCode =
+  | "no_machine"
+  | "no_commits"
+  | "not_a_repo"
+  | "conflict"
+  | "auth_failed"
+  | "network"
+  | "credential_failed"
+  | "push_failed"
+  | "inspect_failed";
+
+export interface ProjectHostingBasePushProblem {
+  machine: string;
+  code: ProjectHostingBasePushProblemCode;
+  detail?: string;
+}
+
+/** 仓库已启用、无上游且仍为空时出现，引导补推基线分支。 */
+export interface ProjectHostingBasePush {
+  problems?: ProjectHostingBasePushProblem[];
+}
+
 /**
  * 托管的三档状态。**没登录是一档，不是「没启用」** —— 前者说明白就能做的一件事（去登录），
  * 后者才该摆「启用」。
@@ -391,6 +414,8 @@ export type ProjectHostingView =
       lastSync?: ProjectHostingSync;
       usage?: ProjectHostingUsageView;
       machines?: ProjectHostingMachineView[];
+      /** 无上游且仓库仍为空时出现；推送成功后消失。 */
+      basePush?: ProjectHostingBasePush;
     };
 
 /**
@@ -400,6 +425,7 @@ export type ProjectHostingView =
  */
 export type ProjectHostingAction =
   | { kind: "enable"; upstreamUrl: string; token?: string }
+  | { kind: "pushBase" }
   | { kind: "updateUpstream"; upstreamUrl: string; token?: string }
   | { kind: "clearToken" }
   | { kind: "sync" }

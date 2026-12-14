@@ -433,6 +433,19 @@ func hasRemote(ctx context.Context, dir, remote string) bool {
 	return ok
 }
 
+// InspectGitRemote 只读检查目录是否为 git 仓库以及指定 remote 的原始配置 URL。
+// 复用 runGit（带 procattr.ApplyNoConsoleWindow 与 --no-optional-locks），不改动工作区或配置。
+func InspectGitRemote(ctx context.Context, root, remoteName string) (rawURL string, exists bool, isRepo bool) {
+	if validateGitRoot(root) != nil || validateRemoteName(remoteName) != nil {
+		return "", false, false
+	}
+	if !isGitRepo(ctx, root) {
+		return "", false, false
+	}
+	u, ok := getRemoteURL(ctx, root, remoteName)
+	return u, ok, true
+}
+
 func getRemoteURL(ctx context.Context, dir, remote string) (string, bool) {
 	// 读取原始配置的 remote.<name>.url，不走 remote get-url，避免用户全局 url.insteadOf 改写后误报冲突。
 	out, err := runGit(ctx, dir, nil, "config", "--local", "--get", "--", "remote."+remote+".url")

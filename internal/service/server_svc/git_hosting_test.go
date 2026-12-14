@@ -244,3 +244,120 @@ func TestGitHostingClient_HeadsRangeFileMergeUpstreamCredentials(t *testing.T) {
 		})
 	})
 }
+
+func TestGitHostingAdminClient_EnableSyncDisableDelete(t *testing.T) {
+	Convey("Given server_svc.GitHostingAdminClient", t, func() {
+		Convey("When 调用 Enable / UpdateUpstream(省略与清空令牌) / Sync / Disable / Delete，Then 按 C5 契约发送请求并解析响应", func() {
+			var (
+				enableBodies []map[string]any
+				gotSync      bool
+				gotDisable   bool
+				gotDelete    bool
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPut && r.URL.Path == "/v1/git/repos/proj-1":
+					var body map[string]any
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					enableBodies = append(enableBodies, body)
+					tokenSet := false
+					if tok, ok := body["upstream_token"].(string); ok && tok != "" {
+						tokenSet = true
+					} else if _, present := body["upstream_token"]; !present {
+						tokenSet = true // 省略保持原令牌
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"code": 0,
+						"msg":  "ok",
+						"data": map[string]any{
+							"project_sync_id":    "proj-1",
+							"url":                "https://hub.example/git/proj-1.git",
+							"upstream_url":       body["upstream_url"],
+							"upstream_token_set": tokenSet,
+							"default_branch":     "main",
+							"size_bytes":         1024,
+							"quota_bytes":        1048576,
+							"last_sync_at":       1700000000000,
+							"last_sync_ok":       true,
+							"empty":              false,
+							"enabled":            true,
+						},
+					})
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/git/repos/proj-1/sync":
+					gotSync = true
+					_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"project_sync_id":"proj-1","url":"https://hub.example/git/proj-1.git","upstream_url":"https://github.com/org/repo.git","upstream_token_set":false,"default_branch":"main","last_sync_at":1700000001000,"last_sync_ok":true,"enabled":true}}`))
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/git/repos/proj-1/disable":
+					gotDisable = true
+					_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+				case r.Method == http.MethodDelete && r.URL.Path == "/v1/git/repos/proj-1":
+					gotDelete = true
+					_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{}}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+
+			svc, mRepo, _ := setupIntrospectSvc(t, srv.URL, "tok-admin")
+			mRepo.EXPECT().Get(gomock.Any()).Return(loggedInState(srv.URL), nil).AnyTimes()
+
+			admin := svc.(server_svc.GitHostingAdminClient)
+
+			// 1. 启用并带上令牌
+			tok := "ghp_secret"
+			info, err := admin.EnableGitRepo(context.Background(), "proj-1", server_svc.EnableGitRepoRequest{
+				UpstreamURL:   "https://github.com/org/repo.git",
+				UpstreamToken: &tok,
+			})
+			So(err, ShouldBeNil)
+			So(info.Enabled, ShouldBeTrue)
+			So(info.UpstreamTokenSet, ShouldBeTrue)
+
+			// 2. 更新上游且省略令牌（nil 指针不出现在 JSON 里，保留旧令牌）
+			info, err = admin.EnableGitRepo(context.Background(), "proj-1", server_svc.EnableGitRepoRequest{
+				UpstreamURL: "https://github.com/org/repo2.git",
+			})
+			So(err, ShouldBeNil)
+			So(info.UpstreamTokenSet, ShouldBeTrue)
+
+			// 3. 显式清空令牌（空串指针必须出现在 JSON 里）
+			empty := ""
+			info, err = admin.EnableGitRepo(context.Background(), "proj-1", server_svc.EnableGitRepoRequest{
+				UpstreamURL:   "https://github.com/org/repo2.git",
+				UpstreamToken: &empty,
+			})
+			So(err, ShouldBeNil)
+			So(info.UpstreamTokenSet, ShouldBeFalse)
+
+			So(enableBodies, ShouldHaveLength, 3)
+			So(enableBodies[0]["upstream_token"], ShouldEqual, "ghp_secret")
+			_, hasTokInSecond := enableBodies[1]["upstream_token"]
+			So(hasTokInSecond, ShouldBeFalse)
+			vThird, hasTokInThird := enableBodies[2]["upstream_token"]
+			So(hasTokInThird, ShouldBeTrue)
+			So(vThird, ShouldEqual, "")
+
+			// 4. 手动同步 / 停用 / 删除
+			synced, err := admin.SyncGitRepo(context.Background(), "proj-1")
+			So(err, ShouldBeNil)
+			So(gotSync, ShouldBeTrue)
+			So(synced.LastSyncAt, ShouldEqual, int64(1700000001000))
+
+			So(admin.DisableGitRepo(context.Background(), "proj-1"), ShouldBeNil)
+			So(gotDisable, ShouldBeTrue)
+
+			So(admin.DeleteGitRepo(context.Background(), "proj-1"), ShouldBeNil)
+			So(gotDelete, ShouldBeTrue)
+		})
+
+		Convey("When 未登录调用 EnableGitRepo，Then 返回 ErrNotLoggedIn", func() {
+			svc, mRepo, _ := setupIntrospectSvc(t, "http://127.0.0.1:1", "")
+			mRepo.EXPECT().Get(gomock.Any()).Return(nil, nil)
+
+			admin := svc.(server_svc.GitHostingAdminClient)
+			_, err := admin.EnableGitRepo(context.Background(), "proj-1", server_svc.EnableGitRepoRequest{})
+			So(errors.Is(err, server_svc.ErrNotLoggedIn), ShouldBeTrue)
+		})
+	})
+}

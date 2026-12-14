@@ -464,7 +464,7 @@ func TestGitSyncRemote_GivenURLHelperAndToken_ThenConfiguresSafelyAndDetectsConf
 		}, helperWithSpace)
 		require.NoError(t, err)
 		assert.False(t, res2.Conflict)
-		rawHelpers2, err := exec.Command("git", "-C", repoDir, "config", "--local", "--get-all", helperKey).CombinedOutput()
+		rawHelpers2, err := exec.Command("git", "-C", repoDir, "config", "--local", "--get-all", helperKey).CombinedOutput() //nolint:gosec // G204: 测试只跑固定 git config 子命令
 		require.NoError(t, err, string(rawHelpers2))
 		assert.Equal(t, wantLines, strings.Split(strings.TrimSuffix(string(rawHelpers2), "\n"), "\n"))
 
@@ -475,7 +475,7 @@ func TestGitSyncRemote_GivenURLHelperAndToken_ThenConfiguresSafelyAndDetectsConf
 			{wantHelper, ""},
 			{"", "osxkeychain", wantHelper},
 		} {
-			_, _ = exec.Command("git", "-C", repoDir, "config", "--local", "--unset-all", helperKey).CombinedOutput()
+			_, _ = exec.Command("git", "-C", repoDir, "config", "--local", "--unset-all", helperKey).CombinedOutput() //nolint:gosec // G204: 测试只跑固定 git config 子命令
 			for _, v := range broken {
 				reviewTestGit(t, repoDir, "config", "--local", "--add", helperKey, v)
 			}
@@ -486,7 +486,7 @@ func TestGitSyncRemote_GivenURLHelperAndToken_ThenConfiguresSafelyAndDetectsConf
 			}, helperWithSpace)
 			require.NoError(t, err)
 			assert.False(t, resRepair.Conflict)
-			repaired, err := exec.Command("git", "-C", repoDir, "config", "--local", "--get-all", helperKey).CombinedOutput()
+			repaired, err := exec.Command("git", "-C", repoDir, "config", "--local", "--get-all", helperKey).CombinedOutput() //nolint:gosec // G204: 测试只跑固定 git config 子命令
 			require.NoError(t, err, string(repaired))
 			assert.Equal(t, wantLines, strings.Split(strings.TrimSuffix(string(repaired), "\n"), "\n"), "repair from %v", broken)
 		}
@@ -544,7 +544,7 @@ fi
 		assert.False(t, res.Conflict)
 
 		runCred := func(subcmd, stdin string) string {
-			cmd := exec.Command("git", "credential", subcmd)
+			cmd := exec.Command("git", "credential", subcmd) //nolint:gosec // G204: 测试只跑固定 git credential 子命令
 			cmd.Dir = repoDir
 			cmd.Env = append(os.Environ(),
 				"GIT_CONFIG_GLOBAL="+globalCfg,
@@ -695,4 +695,29 @@ fi
 		assert.Equal(t, gitkit.ErrCodeNetwork, res.ErrorCode)
 		assert.NotContains(t, res.Detail, "agt_secret_timeout_token")
 	})
+}
+
+func TestInspectGitRemote(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 非 git 目录
+	plainDir := t.TempDir()
+	u, exists, isRepo := InspectGitRemote(ctx, plainDir, "agentre")
+	assert.False(t, isRepo)
+	assert.False(t, exists)
+	assert.Empty(t, u)
+
+	// 2. git 仓库但尚未配置 remote
+	repoDir, _ := reviewTestInitRepo(t, false)
+	u, exists, isRepo = InspectGitRemote(ctx, repoDir, "agentre")
+	assert.True(t, isRepo)
+	assert.False(t, exists)
+	assert.Empty(t, u)
+
+	// 3. 已配置 remote
+	reviewTestGit(t, repoDir, "remote", "add", "agentre", "https://app.agentrehub.com/git/p1.git")
+	u, exists, isRepo = InspectGitRemote(ctx, repoDir, "agentre")
+	assert.True(t, isRepo)
+	assert.True(t, exists)
+	assert.Equal(t, "https://app.agentrehub.com/git/p1.git", u)
 }

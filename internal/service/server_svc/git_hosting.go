@@ -32,6 +32,24 @@ type GitHostingClient interface {
 	MintGitCredentials(ctx context.Context) (*GitCredential, error)
 }
 
+// GitHostingAdminClient 是桌面端托管管理服务（启用、修改上游、手动同步、停用、删除）的窄 HTTP
+// 接口，与只读/审阅向的 GitHostingClient 分离（ISP），避免影响审阅测试替身。
+type GitHostingAdminClient interface {
+	ListGitRepos(ctx context.Context) ([]GitRepoInfo, error)
+	EnableGitRepo(ctx context.Context, projectSyncID string, req EnableGitRepoRequest) (*GitRepoInfo, error)
+	SyncGitRepo(ctx context.Context, projectSyncID string) (*GitRepoInfo, error)
+	DisableGitRepo(ctx context.Context, projectSyncID string) error
+	DeleteGitRepo(ctx context.Context, projectSyncID string) error
+	MintGitCredentials(ctx context.Context) (*GitCredential, error)
+}
+
+// EnableGitRepoRequest 对应 PUT /v1/git/repos/:project 的请求体。
+// UpstreamToken 为 nil 时不发送该字段（保留服务端原令牌）；指向空串时发送 ""（清除令牌）。
+type EnableGitRepoRequest struct {
+	UpstreamURL   string  `json:"upstream_url"`
+	UpstreamToken *string `json:"upstream_token,omitempty"`
+}
+
 // GitRepoInfo 对应 C5 GET /v1/git/repos 的单项结构。
 type GitRepoInfo struct {
 	ProjectSyncID     string `json:"project_sync_id"`
@@ -300,6 +318,56 @@ func (s *service) MintGitCredentials(ctx context.Context) (*GitCredential, error
 	return &out, nil
 }
 
+func (s *service) EnableGitRepo(ctx context.Context, projectSyncID string, req EnableGitRepoRequest) (*GitRepoInfo, error) {
+	if err := s.requireLogin(ctx); err != nil {
+		return nil, err
+	}
+	path := "/v1/git/repos/" + url.PathEscape(strings.TrimSpace(projectSyncID))
+	var out GitRepoInfo
+	err := s.withAuth(ctx, func(ctx context.Context) error {
+		return s.getClient().doGitHosting(ctx, http.MethodPut, path, req, &out, gitHostingNetworkTimeout)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (s *service) SyncGitRepo(ctx context.Context, projectSyncID string) (*GitRepoInfo, error) {
+	if err := s.requireLogin(ctx); err != nil {
+		return nil, err
+	}
+	path := "/v1/git/repos/" + url.PathEscape(strings.TrimSpace(projectSyncID)) + "/sync"
+	var out GitRepoInfo
+	err := s.withAuth(ctx, func(ctx context.Context) error {
+		return s.getClient().doGitHosting(ctx, http.MethodPost, path, struct{}{}, &out, gitHostingNetworkTimeout)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (s *service) DisableGitRepo(ctx context.Context, projectSyncID string) error {
+	if err := s.requireLogin(ctx); err != nil {
+		return err
+	}
+	path := "/v1/git/repos/" + url.PathEscape(strings.TrimSpace(projectSyncID)) + "/disable"
+	return s.withAuth(ctx, func(ctx context.Context) error {
+		return s.getClient().doGitHosting(ctx, http.MethodPost, path, struct{}{}, nil, 0)
+	})
+}
+
+func (s *service) DeleteGitRepo(ctx context.Context, projectSyncID string) error {
+	if err := s.requireLogin(ctx); err != nil {
+		return err
+	}
+	path := "/v1/git/repos/" + url.PathEscape(strings.TrimSpace(projectSyncID))
+	return s.withAuth(ctx, func(ctx context.Context) error {
+		return s.getClient().doGitHosting(ctx, http.MethodDelete, path, nil, nil, 0)
+	})
+}
+
 // doGitHosting 发起一次受同步契约版本门控的托管 HTTP 请求，并在非 2xx 时尽量提取结构化的
 // gitkit 错误体（兼容 cago 响应壳与扁平 {code, detail, files}）。
 func (c *serverClient) doGitHosting(ctx context.Context, method, path string, body any, out any, timeout time.Duration) error {
@@ -442,5 +510,8 @@ func parseGitHostingError(status int, raw []byte) error {
 	}
 }
 
-// 确保 *service 满足 GitHostingClient。
-var _ GitHostingClient = (*service)(nil)
+// 确保 *service 满足 GitHostingClient 与 GitHostingAdminClient。
+var (
+	_ GitHostingClient      = (*service)(nil)
+	_ GitHostingAdminClient = (*service)(nil)
+)

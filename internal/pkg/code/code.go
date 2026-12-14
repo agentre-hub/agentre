@@ -532,3 +532,10 @@ const (
 	ReviewConversationNotFound                // 找不到对应的会话
 	ReviewHostUnavailable                     // 审阅宿主当前不可用
 )
+
+// Git 托管 21400~21499
+const (
+	HostingInvalidProject = iota + 21400 // 项目不存在或尚未生成同步标识
+	HostingNotLoggedIn                   // 未登录 Agentre 账号，无法操作托管
+	HostingNotEnabled                    // 该项目尚未启用 Agentre 托管
+)

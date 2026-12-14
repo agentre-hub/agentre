@@ -373,4 +373,8 @@ var zhCN = map[int]string{
 	ReviewArrangePending:       "该会话已有进行中的整理请求，请稍候",
 	ReviewConversationNotFound: "找不到对应的审阅会话",
 	ReviewHostUnavailable:      "审阅宿主当前不可用",
+
+	HostingInvalidProject: "项目不存在或尚未生成同步标识",
+	HostingNotLoggedIn:    "请先登录 Agentre 账号",
+	HostingNotEnabled:     "该项目尚未启用 Agentre 托管",
 }

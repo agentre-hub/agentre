@@ -136,6 +136,8 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.serveConsoleResources(w, r, owner, body)
 	case ctlSendPath:
 		p.serveConsoleSend(w, r, owner, body)
+	case ctlGitCredentialPath:
+		p.serveConsoleGitCredential(w, r)
 	default:
 		if isConsoleReadPath(r.URL.Path) {
 			p.serveConsoleRead(w, r, owner, r.URL.Path, body)

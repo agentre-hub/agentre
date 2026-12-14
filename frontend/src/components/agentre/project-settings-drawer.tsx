@@ -49,6 +49,7 @@ import {
   SetProjectDefaultDevice,
 } from "../../../wailsjs/go/app/App";
 import type { app } from "../../../wailsjs/go/models";
+import { createDesktopHostingPort } from "./hosting-api";
 import { createRemoteFsPort } from "./remote-fs-port";
 import { useMemoryOwnerEntry } from "./org/use-memory-owner-entry";
 
@@ -100,6 +101,7 @@ export type ProjectSettingsDrawerProps = {
 
 /** 无状态，建一次就够——每次渲染新建一个会让选择器那个 effect 每帧重跑。 */
 const fsPort = createRemoteFsPort();
+const hostingPort = createDesktopHostingPort();
 
 /** 本机那一行的 id。空串在这一端不是任何一台远端设备的 id，拿来当哨兵是安全的。 */
 const SELF_ID = "";
@@ -302,6 +304,7 @@ function ProjectSettingsDrawer({
           await SetProjectDefaultDevice(project.id, fingerprint);
         }),
       fs: fsPort,
+      hosting: hostingPort,
       pickLocalDirectory: async () =>
         (await SelectDirectory(t("projectSettings.basic.localPath"))) || null,
     }),

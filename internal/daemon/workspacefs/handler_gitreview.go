@@ -3,6 +3,9 @@ package workspacefs
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
+	"strings"
 
 	pkgworkspacefs "github.com/agentre-hub/agentre/internal/pkg/workspacefs"
 	"github.com/agentre-hub/agentre/internal/pkg/workspacefs/wire"
@@ -130,13 +133,26 @@ func (h *Handlers) GitMerge(ctx context.Context, req *agentrewire.WorkspaceFsGit
 }
 
 // GitSyncRemote 配置托管 remote 与 credential helper，按需推送分支。
+// 凭据安全规则：
+//   - 请求中桌面端已传入 GitToken 时直接使用请求令牌，绝不自换；
+//   - 仅当需要推送、请求未携带令牌、且目标 URL 与本机 agentred 登录的账号服务端完全同源时，
+//     才由本机自换短期 git 凭据，防止把本机账号凭据发往其它服务端或其它账号；
+//   - 其余情况不带凭据执行推送。
 func (h *Handlers) GitSyncRemote(ctx context.Context, req *agentrewire.WorkspaceFsGitSyncRemoteRequest) (*agentrewire.WorkspaceFsGitSyncRemoteResponse, error) {
+	gitToken := req.GetGitToken()
+	if req.GetPushBranch() != "" && gitToken == "" && h.mintGitCredential != nil && h.serverURL != nil {
+		if sameOriginURL(req.GetUrl(), h.serverURL()) {
+			if minted, err := h.mintGitCredential(ctx); err == nil && minted != "" {
+				gitToken = minted
+			}
+		}
+	}
 	res, err := pkgworkspacefs.GitSyncRemote(ctx, pkgworkspacefs.GitSyncRemoteRequest{
 		Root:       req.GetRoot(),
 		RemoteName: req.GetRemoteName(),
 		URL:        req.GetUrl(),
 		PushBranch: req.GetPushBranch(),
-		GitToken:   req.GetGitToken(),
+		GitToken:   gitToken,
 	}, h.resolveAgrctlPath())
 	if err != nil {
 		return nil, mapGitReviewError(err)
@@ -147,4 +163,37 @@ func (h *Handlers) GitSyncRemote(ctx context.Context, req *agentrewire.Workspace
 		ErrorCode: res.ErrorCode,
 		Detail:    res.Detail,
 	}, nil
+}
+
+func sameOriginURL(rawTarget, rawServer string) bool {
+	tu, err := url.Parse(strings.TrimSpace(rawTarget))
+	if err != nil || tu.Scheme == "" || tu.Host == "" {
+		return false
+	}
+	su, err := url.Parse(strings.TrimSpace(rawServer))
+	if err != nil || su.Scheme == "" || su.Host == "" {
+		return false
+	}
+	tScheme := strings.ToLower(tu.Scheme)
+	sScheme := strings.ToLower(su.Scheme)
+	if tScheme != sScheme || (tScheme != "http" && tScheme != "https") {
+		return false
+	}
+	tHost, tPort := splitHostPortWithDefault(tu.Host, tScheme)
+	sHost, sPort := splitHostPortWithDefault(su.Host, sScheme)
+	return tHost != "" && strings.EqualFold(tHost, sHost) && tPort == sPort
+}
+
+func splitHostPortWithDefault(hostport, scheme string) (string, string) {
+	defPort := "443"
+	if scheme == "http" {
+		defPort = "80"
+	}
+	if h, p, err := net.SplitHostPort(hostport); err == nil {
+		if p == "" {
+			p = defPort
+		}
+		return strings.Trim(h, "[]"), p
+	}
+	return strings.Trim(hostport, "[]"), defPort
 }
