@@ -134,6 +134,7 @@ func samplePluginRow(t *testing.T) plugin_entity.Plugin {
 		IncludeBody:        true,
 		Can:                plugin_entity.LinkCapabilities{Reply: true, Approve: true, Create: true},
 		CreateAgentSyncIDs: []string{"agent-1"},
+		DefaultAgentSyncID: "agent-1",
 		People: []plugin_entity.BoundPerson{{
 			ExternalID: "tg-100", Name: "Bob", BoundAt: 1700000000000,
 		}},

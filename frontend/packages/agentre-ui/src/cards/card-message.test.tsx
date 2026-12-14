@@ -158,6 +158,9 @@ describe("CardMessage — 顺序、快路径与流式规则", () => {
   });
 
   it("never throws for every streaming prefix of 3 sample cards and keeps controls disabled until finished", () => {
+    // 宿主（语言包、端口）只建一次：每个前缀各建一份会把这条测试拖到数秒，也不像真的流式。
+    const i18n = createI18n("zh-CN");
+    const ports = makePorts();
     for (const sample of [STORAGE_CARD, PLAN_CARD, STEPS_CARD]) {
       const { rerender, unmount } = renderWithHost(
         <CardMessage text="" streaming sessionId={1} messageId={10} />,
@@ -165,8 +168,8 @@ describe("CardMessage — 顺序、快路径与流式规则", () => {
       for (let len = 1; len <= sample.length; len += 1) {
         expect(() => {
           rerender(
-            <I18nextProvider i18n={createI18n("zh-CN")}>
-              <TranscriptPortsProvider ports={makePorts()}>
+            <I18nextProvider i18n={i18n}>
+              <TranscriptPortsProvider ports={ports}>
                 <CardMessage
                   text={sample.slice(0, len)}
                   streaming
