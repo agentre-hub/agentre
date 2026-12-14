@@ -123,7 +123,8 @@ func Install(opts Options) error {
 }
 
 // skillFilesFor 返回单个技能在 dir 下应落盘的全部文件（相对路径 → 渲染后内容）。
-func skillFilesFor(dir, name string, opts Options) map[string]string {
+// agentreOnly 表示该目录只有 Agentre 启动的会话看得到。
+func skillFilesFor(dir, name string, opts Options, agentreOnly bool) map[string]string {
 	switch name {
 	case "agrctl":
 		return map[string]string{
@@ -132,7 +133,7 @@ func skillFilesFor(dir, name string, opts Options) map[string]string {
 		}
 	case "agentre-visualize":
 		return map[string]string{
-			filepath.Join(dir, "SKILL.md"): assetVisualizeSkillMD(),
+			filepath.Join(dir, "SKILL.md"): assetVisualizeSkillMD(agentreOnly),
 		}
 	case "agentre-app":
 		return map[string]string{
@@ -199,7 +200,7 @@ func installUniversal(home string, opts Options) error {
 		if stampCurrent(dir, opts) && skillContentComplete(dir, name) {
 			continue
 		}
-		if err := writeFiles(skillFilesFor(dir, name, opts)); err != nil {
+		if err := writeFiles(skillFilesFor(dir, name, opts, false)); err != nil {
 			return err
 		}
 		if err := writeStamp(dir, opts); err != nil {
@@ -229,7 +230,7 @@ func installPlugin(home string, opts Options) error {
 		filepath.Join(root, ".claude-plugin", "plugin.json"):             render(assetPluginJSON(), opts.AgrctlPath, opts.Version),
 	}
 	for _, name := range skillNames {
-		for k, v := range skillFilesFor(filepath.Join(root, "skills", name), name, opts) {
+		for k, v := range skillFilesFor(filepath.Join(root, "skills", name), name, opts, true) {
 			files[k] = v
 		}
 	}

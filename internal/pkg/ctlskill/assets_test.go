@@ -205,22 +205,39 @@ func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
 	}
 }
 
-// TestAssets_VisualizeSkillMatchesFinalPrompt 守卫：agentre-visualize 技能的 name、description
-// 与正文和验证通过的终稿逐字一致，并检查 AGENTRE_UI 标记。
+// TestAssets_VisualizeSkillMatchesFinalPrompt 守卫：agentre-visualize 技能的 name、description、
+// 大小上限（≤ 6 KB）与卡片写法，并检查 AGENTRE_UI 标记且不再残留旧 HTML 语法。
 func TestAssets_VisualizeSkillMatchesFinalPrompt(t *testing.T) {
-	got := assetVisualizeSkillMD()
+	got := assetVisualizeSkillMD(false)
 	wantFrontmatter := strings.Join([]string{
 		"---",
 		"name: agentre-visualize",
-		`description: "Draw an interactive interface directly inside your answer (Agentre chat only). Use proactively, without being asked, when the answer depends on numbers or conditions the user may want to change (cost, capacity, trade-offs), when comparing 3 or more options, when data should be read for a trend or anomaly, or when explaining a step-by-step process or state changes. Do not use for short answers, code edits, debugging or running tasks."`,
+		`description: "Answer format for Agentre chat: how to put an interactive card inside a reply. Load this BEFORE writing the answer whenever the user asks to compare options, estimate cost/capacity/loan/time, judge whether a change pays off, look at a series of numbers for a trend or anomaly, break down a bill, recap an incident or schedule as a timeline, explain how states or steps evolve, or needs to fill in or choose several things before you continue - even if they did not ask for a chart, form or card. Skip for one-line answers, translation, code edits, debugging and command execution."`,
 		"---",
 	}, "\n")
 	if !strings.HasPrefix(got, wantFrontmatter) {
 		t.Fatalf("agentre-visualize SKILL.md frontmatter mismatch:\ngot:\n%s", got)
 	}
-	for _, want := range []string{"AGENTRE_UI", "```agentre-ui", "<ui-chart", "ui.sendMessage"} {
+	if len(got) > 6*1024 {
+		t.Fatalf("agentre-visualize SKILL.md is %d bytes, want <= 6144", len(got))
+	}
+	for _, want := range []string{
+		"AGENTRE_UI",
+		"<card",
+		"<slider",
+		"<calc",
+		"<when",
+		"<steps",
+		"结论由算式从原始数据算出",
+		"示例",
+	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("agentre-visualize SKILL.md missing %q", want)
+		}
+	}
+	for _, banned := range []string{"```agentre-ui", "<ui-chart", "ui.sendMessage"} {
+		if strings.Contains(got, banned) {
+			t.Fatalf("agentre-visualize SKILL.md still contains legacy HTML syntax %q", banned)
 		}
 	}
 }

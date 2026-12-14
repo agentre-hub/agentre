@@ -1,0 +1,138 @@
+/* 对话卡片适配样式：仅经 --siu-* 变量映射 Agentre design tokens，不改写库内部结构。
+ * 纯 CSS（不写 @apply），随组件副作用 import 进入桌面端与 agentre-server 打包管线。
+ */
+
+.agentre-card-slot {
+  container-type: inline-size;
+  margin-block: 0.5rem;
+  overflow-anchor: none;
+}
+
+.agentre-card-slot:first-child {
+  margin-top: 0;
+}
+
+.agentre-card-slot:last-child {
+  margin-bottom: 0;
+}
+
+.hc,
+.hc-card-menu,
+.hc-sheet-mask,
+.hc-badge,
+.hc-skeleton-title {
+  --siu-bg: var(--background);
+  --siu-panel: var(--secondary);
+  --siu-card: var(--card);
+  --siu-field: var(--field-fill, var(--secondary));
+  --siu-track: var(--control-border);
+  --siu-sel: var(--accent);
+  --siu-line: var(--border);
+  --siu-text: var(--foreground);
+  --siu-text2: var(--muted-foreground);
+  --siu-text3: var(--decorative-foreground);
+  --siu-user: var(--primary);
+  --siu-utext: var(--primary-foreground);
+  --siu-accent: var(--ring);
+  --siu-ok: var(--status-running);
+  --siu-live: var(--primary);
+  --siu-warn: var(--status-waiting);
+  --siu-danger: var(--destructive);
+  --siu-shadow: rgba(0, 0, 0, 0.08);
+
+  --siu-fs-xs: 11px;
+  --siu-fs-sm: 12px;
+  --siu-fs-md: 13px;
+  --siu-fs-base: 14px;
+  --siu-fs-lg: 15px;
+
+  --siu-r-sm: calc(var(--radius) - 2px);
+  --siu-r-md: var(--radius);
+  --siu-r-lg: calc(var(--radius) + 4px);
+  --siu-r-xl: calc(var(--radius) + 6px);
+  --siu-r-card: calc(var(--radius) + 6px);
+
+  --siu-chart-0: var(--agent-1);
+  --siu-chart-1: var(--agent-11);
+  --siu-chart-2: var(--agent-5);
+  --siu-chart-3: var(--agent-2);
+  --siu-chart-4: var(--agent-4);
+  --siu-chart-5: var(--agent-6);
+  --siu-chart-6: var(--agent-10);
+  --siu-chart-7: var(--agent-15);
+}
+
+:is(.dark, [data-theme="dark"])
+  :is(.hc, .hc-card-menu, .hc-sheet-mask, .hc-badge, .hc-skeleton-title),
+.hc[data-theme="dark"],
+.hc-card-menu[data-theme="dark"],
+.hc-sheet-mask[data-theme="dark"],
+.hc-badge[data-theme="dark"] {
+  --siu-bg: var(--background);
+  --siu-panel: var(--secondary);
+  --siu-card: var(--card);
+  --siu-field: var(--field-fill, var(--secondary));
+  --siu-track: var(--control-border);
+  --siu-sel: var(--accent);
+  --siu-line: var(--border);
+  --siu-text: var(--foreground);
+  --siu-text2: var(--muted-foreground);
+  --siu-text3: var(--decorative-foreground);
+  --siu-user: var(--primary);
+  --siu-utext: var(--primary-foreground);
+  --siu-accent: var(--ring);
+  --siu-ok: var(--status-running);
+  --siu-live: var(--primary);
+  --siu-warn: var(--status-waiting);
+  --siu-danger: var(--destructive);
+  --siu-shadow: rgba(0, 0, 0, 0.42);
+}
+
+.hc :is(button, a, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 行内 Markdown（含 <badge> 拆分出的文字片段）不带块级段间距。 */
+.markdown-inline {
+  display: inline;
+}
+
+/* 窄容器（< 480px）单列折叠，保证侧栏或手机宽度下分栏与环形占比不挤压。 */
+@container (max-width: 479px) {
+  .hc .hc-columns {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: 1fr;
+  }
+
+  .hc .hc-stats {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .hc .hc-share-ring .hc-share-ring-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* 触屏指针下所有可点控件保持 >= 44px 命中面积。 */
+@media (pointer: coarse) {
+  .hc .hob-btn,
+  .hc .hob-chip,
+  .hc .hc-stepper-tab,
+  .hc .hc-option-row,
+  .hc .hc-img-load-btn {
+    min-height: 44px;
+  }
+
+  .hc .hc-slider-range {
+    min-height: 44px;
+  }
+
+  .hc .hc-thumb-gate {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

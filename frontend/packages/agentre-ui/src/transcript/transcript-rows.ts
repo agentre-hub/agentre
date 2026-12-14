@@ -1,6 +1,13 @@
 // transcript-rows: chat transcript 的「block → 渲染项 → 虚拟行」纯函数层,零 React 依赖。
 // renderMessageBlocks 的配对状态机抽取到这里,让行级虚拟化(每个 RenderItem 一个
 // 虚拟行)能在不碰 JSX 的前提下单测配对 / 合并 / skip / FIFO / 归集 / key 稳定性。
+import { mayHaveInlineCards } from "simple-intelligent-ui";
+
+import {
+  buildCardAnswerIndex,
+  countReplyCards,
+  type MessageCardAnswers,
+} from "../cards/frozen";
 import {
   commandResultOf,
   isFailedCommandResult,
@@ -58,7 +65,14 @@ type MutableAgentSpawnChildBlocks = Omit<AgentSpawnChildBlocks, "byRun"> & {
 export type RenderItem =
   // streaming=true 标记这是「流式途中正在生长」的文本项 —— 用 StreamingMarkdown
   // 增量渲染(已定稿 block memo 跳过、只重解析活跃尾巴);持久化文本仍走整段 MarkdownText。
-  | { text: string; type: "text"; streaming?: boolean; cwd?: string }
+  | {
+      text: string;
+      type: "text";
+      streaming?: boolean;
+      cwd?: string;
+      /** 同一助手消息跨工具块分出多段文本时，本段第一张卡片的起始序号。 */
+      cardIndexOffset?: number;
+    }
   | { block: TranscriptBlock; type: "plan"; cwd?: string }
   | {
       block: TranscriptBlock;
@@ -463,6 +477,12 @@ export function buildRenderItems({
   appendText(liveTail, true);
 
   // 被 merge 到下方 tool_use 卡的审批 RenderItem 不再独立渲染。
+  let cardOffset = 0;
+  for (const item of items) {
+    if (item.type !== "text" || !mayHaveInlineCards(item.text)) continue;
+    if (cardOffset > 0) item.cardIndexOffset = cardOffset;
+    cardOffset += countReplyCards(item.text);
+  }
   const visible: (RenderItem & { uiStateKey: string })[] = items
     .filter(
       (item) => !(item.type === "tool_permission_request" && item._consumed),
@@ -717,6 +737,8 @@ export type TranscriptRow = {
   autonomous: boolean;
   /** 构建这一组行时用的「这一轮开始时 AI 所在目录」;行缓存据它判断是否过期。 */
   turnStartCwd?: string;
+  /** 仅助手消息：由后续用户消息的 card_answer 推导出的卡片定格表。 */
+  cardAnswers?: MessageCardAnswers;
 };
 
 export type TranscriptRowsResult = {
@@ -838,6 +860,26 @@ function sameOrigin(
   return a.kind === b.kind && a.name === b.name && a.person === b.person;
 }
 
+function sameCardAnswers(
+  a: MessageCardAnswers | undefined,
+  b: MessageCardAnswers | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const [key, valA] of a) {
+    const valB = b.get(key);
+    if (!valB) return false;
+    if (
+      valA.action !== valB.action ||
+      valA.buttonText !== valB.buttonText ||
+      JSON.stringify(valA.values) !== JSON.stringify(valB.values)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function buildMessageRows(
   m: TranscriptMessage,
   autonomous: boolean,
@@ -850,6 +892,7 @@ function buildMessageRows(
   },
   turnStartCwd?: string,
   origin?: TranscriptTurnOrigin,
+  cardAnswers?: MessageCardAnswers,
 ): TranscriptRow[] {
   const items = buildRenderItems({
     messageId: m.id,
@@ -862,6 +905,7 @@ function buildMessageRows(
   });
   const located = turnStartCwd ? { turnStartCwd } : {};
   const originField = origin ? { origin } : {};
+  const cardAnswersField = cardAnswers ? { cardAnswers } : {};
   if (items.length === 0) {
     return [
       {
@@ -875,6 +919,7 @@ function buildMessageRows(
         sourceDevice,
         ...originField,
         ...located,
+        ...cardAnswersField,
       },
     ];
   }
@@ -892,6 +937,7 @@ function buildMessageRows(
     sourceDevice,
     ...originField,
     ...located,
+    ...cardAnswersField,
   }));
 }
 
@@ -993,6 +1039,8 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
   for (const m of displayMessages) {
     messageByMessageId.set(m.id, m);
   }
+  // 整条会话一次性推导卡片定格索引（memoized 于 buildSettledTranscriptRows）。
+  const cardAnswerIndex = buildCardAnswerIndex(displayMessages);
   // AI 所在目录逐条消息往前推:每一轮从上一轮结束时的位置开始(第一条从宿主给的
   // 加载窗口之前的位置开始)。
   let location: string | undefined = args.initialCwd || undefined;
@@ -1007,6 +1055,8 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         : undefined;
     // 位置只影响 assistant 行;用户行不带它,位置变化也就不会让用户行的缓存失效。
     const turnStartCwd = m.role === "assistant" ? location : undefined;
+    const cardAnswers =
+      m.role === "assistant" ? cardAnswerIndex.get(m.id) : undefined;
     turnStartCwdByMessageId.set(m.id, location);
     const live = liveByMessageId?.get(m.id);
     let messageRows: TranscriptRow[];
@@ -1019,19 +1069,21 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         live,
         turnStartCwd,
         origin,
+        cardAnswers,
       );
     } else {
       const cached = cache?.get(m);
       // autonomous 取决于前一条消息,与消息对象自身无关 —— 缓存命中但标志变了
       // (极端:上游裁剪了前面的消息而对象引用未变)就重建,避免 banner 错挂。
       // 来源标识同理:缓存命中但来源变了/新增了就重建,避免旧来源滞留在缓存里。
-      // 这一轮开始时的位置同样取决于前面的消息。
+      // 这一轮开始时的位置与卡片定格状态同样取决于其他消息。
       if (
         cached &&
         cached[0]?.autonomous === autonomous &&
         cached[0]?.sourceDevice === sourceDevice &&
         sameOrigin(cached[0]?.origin, origin) &&
-        cached[0]?.turnStartCwd === turnStartCwd
+        cached[0]?.turnStartCwd === turnStartCwd &&
+        sameCardAnswers(cached[0]?.cardAnswers, cardAnswers)
       ) {
         messageRows = cached;
       } else {
@@ -1042,6 +1094,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
           undefined,
           turnStartCwd,
           origin,
+          cardAnswers,
         );
         cache?.set(m, messageRows);
       }
@@ -1264,6 +1317,9 @@ function scaleRowSize(base: number): number {
 export function estimateRowSize(row: TranscriptRow): number {
   switch (row.item.type) {
     case "text":
+      return mayHaveInlineCards(row.item.text)
+        ? scaleRowSize(260)
+        : scaleRowSize(132); // 148
     case "placeholder":
       return scaleRowSize(132); // 148
     case "image":

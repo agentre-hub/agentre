@@ -411,6 +411,9 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      simple-intelligent-ui:
+        specifier: github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff
+        version: https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.6.0
@@ -3128,6 +3131,18 @@ packages:
 
   siginfo@2.0.0:
     resolution: {integrity: sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g==}
+
+  simple-intelligent-ui@https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff:
+    resolution: {gitHosted: true, integrity: sha512-I9bpUm+My2lqrGwErx+ePBZOVo5V6ws1hnyAHu3IrY8d11tvisrXoYFwVQn9YVrA3zdawLi/0WPt4vw/AdlMmg==, tarball: https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff}
+    version: 0.2.0-agentre.0
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
   sonner@2.0.7:
     resolution: {integrity: sha512-W6ZN4p58k8aDKA4XPcx2hpIQXBRAgyiWVkYhT7CvK6D3iAu7xjvVyhQHg2/iaKJZ1XVJ4r7XuwGL+WGEK37i9w==}
@@ -6332,6 +6347,11 @@ snapshots:
   shebang-regex@3.0.0: {}
 
   siginfo@2.0.0: {}
+
+  simple-intelligent-ui@https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
+    optionalDependencies:
+      react: 19.2.6
+      react-dom: 19.2.6(react@19.2.6)
 
   sonner@2.0.7(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
     dependencies:

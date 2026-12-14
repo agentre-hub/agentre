@@ -2,16 +2,7 @@ import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+import { OpenLinkConfirmDialog } from "./open-link-confirm-dialog";
 import { buildFrameHtml, SANDBOX_ATTRIBUTES } from "./frame-html";
 import {
   buildHostContextChangedNotification,
@@ -104,7 +95,7 @@ export const SandboxFrame = React.forwardRef<
   },
   ref,
 ) {
-  const { t, i18n } = useUiTranslation();
+  const { i18n } = useUiTranslation();
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const hasInteractedRef = React.useRef(false);
   const mountedRef = React.useRef(true);
@@ -553,39 +544,11 @@ export const SandboxFrame = React.forwardRef<
         />
       </div>
 
-      <Dialog
-        open={pendingLink !== null}
-        onOpenChange={(open) => {
-          if (!open) handleCancelOpenLink();
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("sandbox.openLinkTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("sandbox.openLinkDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <code className="block break-all rounded-md bg-secondary px-3 py-2 text-xs text-foreground select-all">
-              {pendingLink?.url}
-            </code>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleCancelOpenLink}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button type="button" size="sm" onClick={handleConfirmOpenLink}>
-              {t("sandbox.openLinkConfirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <OpenLinkConfirmDialog
+        url={pendingLink?.url ?? null}
+        onCancel={handleCancelOpenLink}
+        onConfirm={handleConfirmOpenLink}
+      />
     </>
   );
 });

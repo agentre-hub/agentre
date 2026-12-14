@@ -332,12 +332,46 @@ const markdownRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
 // 文本稳定时跳过 markdown 解析 + highlight.js 高亮。抽出外壳是为了让 StreamingMarkdown
 // 能把多个已定稿段塞进同一个 .markdown-body 里渲染 —— 段落的 first/last 外边距
 // 重置必须跨整条消息生效,分到多个外壳会让已定稿段落间距塌成 0。
+function GatedCardMarkdownImage({
+  src,
+  alt,
+  cwd,
+  sessionId,
+  loadLabel,
+}: {
+  src?: string;
+  alt?: string;
+  cwd?: string;
+  sessionId?: number;
+  loadLabel: string;
+}) {
+  const [loaded, setLoaded] = React.useState(false);
+  const isRemote = typeof src === "string" && /^https?:\/\//i.test(src.trim());
+  if (!isRemote || loaded) {
+    return (
+      <MarkdownImage src={src} alt={alt} cwd={cwd} sessionId={sessionId} />
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="hob-btn hc-img-load-btn"
+      onClick={() => setLoaded(true)}
+    >
+      {alt ? `${loadLabel}: ${alt}` : loadLabel}
+    </button>
+  );
+}
+
 const MarkdownInner = React.memo(function MarkdownInner({
   text,
   cwd,
   sessionId,
   decorator,
   highlight = true,
+  inline = false,
+  gateRemoteImages = false,
+  remoteImageLoadLabel = "Load image",
 }: {
   text: string;
   cwd?: string;
@@ -345,10 +379,16 @@ const MarkdownInner = React.memo(function MarkdownInner({
   decorator?: MarkdownInlineDecorator;
   /** false 时不跑 rehype-highlight;代码块外壳与语言标签(来自 fence 的 info string)不变。 */
   highlight?: boolean;
+  /** true 时把顶层 `<p>` 拆平为行内内容，避免卡片内含 `<badge>` 的一句被拆成多段。 */
+  inline?: boolean;
+  /** true 时卡片内嵌 Markdown 中的外部 http(s) 图片点击后才挂载 `<img>`。 */
+  gateRemoteImages?: boolean;
+  remoteImageLoadLabel?: string;
 }) {
   const components = React.useMemo<Components>(() => {
     const base: Components = {
       ...markdownComponentsStatic,
+      ...(inline ? { p: ({ children }) => <>{children}</> } : {}),
       a: ({ node: _node, href, children, className }) => (
         <RichLink
           href={href}
@@ -359,9 +399,18 @@ const MarkdownInner = React.memo(function MarkdownInner({
           {children}
         </RichLink>
       ),
-      img: ({ node: _node, src, alt }) => (
-        <MarkdownImage src={src} alt={alt} cwd={cwd} sessionId={sessionId} />
-      ),
+      img: ({ node: _node, src, alt }) =>
+        gateRemoteImages ? (
+          <GatedCardMarkdownImage
+            src={src}
+            alt={alt}
+            cwd={cwd}
+            sessionId={sessionId}
+            loadLabel={remoteImageLoadLabel}
+          />
+        ) : (
+          <MarkdownImage src={src} alt={alt} cwd={cwd} sessionId={sessionId} />
+        ),
     };
     // 自定义元素名不在 JSX.IntrinsicElements 里,Components 类型只收内建标签,
     // 这里以宽类型挂载。自动链接与调用方 token 各自只渲染自己的命中范围。
@@ -384,7 +433,14 @@ const MarkdownInner = React.memo(function MarkdownInner({
       }) => (payload ? decorator.render(JSON.parse(payload)) : null);
     }
     return base;
-  }, [cwd, sessionId, decorator]);
+  }, [
+    cwd,
+    sessionId,
+    decorator,
+    inline,
+    gateRemoteImages,
+    remoteImageLoadLabel,
+  ]);
 
   const rehypePlugins = React.useMemo<
     ReactMarkdownOptions["rehypePlugins"]
@@ -424,23 +480,51 @@ export const MarkdownText = React.memo(function MarkdownText({
   cwd,
   sessionId,
   decorator,
+  inline = false,
+  className,
+  gateRemoteImages = false,
+  remoteImageLoadLabel,
 }: {
   text: string;
   cwd?: string;
   sessionId?: number;
   /** 内联装饰器(mention / 命令 / 文件 chip)。调用方须传 useMemo 稳定引用,否则 memo 失效。 */
   decorator?: MarkdownInlineDecorator;
+  inline?: boolean;
+  className?: string;
+  gateRemoteImages?: boolean;
+  remoteImageLoadLabel?: string;
 }) {
+  if (inline) {
+    return (
+      <span
+        data-selectable-text="true"
+        className={cn("markdown-body markdown-inline break-words", className)}
+      >
+        <MarkdownInner
+          text={text}
+          cwd={cwd}
+          sessionId={sessionId}
+          decorator={decorator}
+          inline
+          gateRemoteImages={gateRemoteImages}
+          remoteImageLoadLabel={remoteImageLoadLabel}
+        />
+      </span>
+    );
+  }
   return (
     <div
       data-selectable-text="true"
-      className="markdown-body break-words text-prose"
+      className={cn("markdown-body break-words text-prose", className)}
     >
       <MarkdownInner
         text={text}
         cwd={cwd}
         sessionId={sessionId}
         decorator={decorator}
+        gateRemoteImages={gateRemoteImages}
+        remoteImageLoadLabel={remoteImageLoadLabel}
       />
     </div>
   );

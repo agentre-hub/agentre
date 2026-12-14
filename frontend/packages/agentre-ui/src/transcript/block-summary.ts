@@ -1,3 +1,6 @@
+import { mayHaveInlineCards } from "simple-intelligent-ui";
+
+import { cardReplyPlainText } from "../cards/parse";
 import type { TranscriptBlock } from "./dto";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -61,8 +64,10 @@ export function extractPluginResultText(resultJson: unknown): string {
 /** 把单条转录块转成纯文本摘要，供搜索索引、消息复制与文本导出使用。 */
 export function summarizeTranscriptBlock(block: TranscriptBlock): string {
   switch (block.type) {
-    case "text":
-      return block.text ?? "";
+    case "text": {
+      const text = block.text ?? "";
+      return mayHaveInlineCards(text) ? cardReplyPlainText(text) : text;
+    }
 
     case "plugin_page": {
       const page = block.pluginPage;

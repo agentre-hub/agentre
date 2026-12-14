@@ -923,6 +923,8 @@ export type {
 // 外层与内层均以 sandbox="allow-scripts allow-forms" 与严格 CSP 隔离，
 // 经 MCP Apps (2026-01-26) JSON-RPC 2.0 协议与宿主通信。
 export { SandboxFrame } from "./sandbox/sandbox-frame";
+export { OpenLinkConfirmDialog } from "./sandbox/open-link-confirm-dialog";
+export type { OpenLinkConfirmDialogProps } from "./sandbox/open-link-confirm-dialog";
 export type {
   SandboxFrameHandle,
   SandboxFrameProps,
@@ -1060,3 +1062,25 @@ export { MarketSourcesDialog } from "./market/market-sources-dialog";
 export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
 export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
 export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";
+
+// ── 对话卡片适配层（simple-intelligent-ui）──────────────────────────────
+export { CardMessage } from "./cards/card-message";
+export type { CardMessageProps } from "./cards/card-message";
+export {
+  buildCardAnswerIndex,
+  buildCardDraftKey,
+  cardAnswerKey,
+  cardStateFromAnswer,
+  collectAssistantCardCoords,
+  countReplyCards,
+  formatCardAnswerText,
+  parseCardAnswerValues,
+} from "./cards/frozen";
+export type {
+  CardAnswerIndex,
+  MessageCardAnswers,
+  ResolvedCardAnswer,
+} from "./cards/frozen";
+export { renderCardIcon } from "./cards/icons";
+export { useCardMessages } from "./cards/messages";
+export type { TranscriptCardAnswer } from "./transcript/dto";

@@ -51,6 +51,7 @@ import type {
   TranscriptBlockExecApproval,
   TranscriptBlockSubagent,
   TranscriptBlockToolApproval,
+  TranscriptCardAnswer,
   TranscriptMessage,
   TranscriptTurnOrigin,
 } from "./dto";
@@ -634,6 +635,29 @@ function parseTurnOrigin(raw: unknown): TranscriptTurnOrigin | undefined {
   return person ? { kind, name, person } : { kind, name };
 }
 
+function parseCardAnswer(raw: unknown): TranscriptCardAnswer | undefined {
+  const o = obj(raw);
+  if (!o) return undefined;
+  const digest = str(o, "digest");
+  const index = num(o, "index");
+  if (!digest || index === undefined) return undefined;
+  const action = str(o, "action");
+  const buttonText = str(o, "buttonText") ?? str(o, "button_text");
+  const valuesJson =
+    o.valuesJson !== undefined
+      ? o.valuesJson
+      : o.values_json !== undefined
+        ? o.values_json
+        : undefined;
+  return {
+    digest,
+    index,
+    ...(action ? { action } : {}),
+    ...(buttonText ? { buttonText } : {}),
+    ...(valuesJson !== undefined ? { valuesJson } : {}),
+  };
+}
+
 function parseApprovalOffers(
   raw: unknown,
 ): ToolApprovalDecisionDTO[] | undefined {
@@ -654,14 +678,16 @@ function pushUserMessage(
     device?: string;
     deviceName?: string;
     origin?: TranscriptTurnOrigin;
+    cardAnswer?: TranscriptCardAnswer;
   },
 ): void {
   const msg = emptyMessage(st.nextId++, "user", sessionId, st.frameAt);
-  msg.blocks.push(
-    source.origin
-      ? { type: "text", text, origin: source.origin }
-      : { type: "text", text },
-  );
+  msg.blocks.push({
+    type: "text",
+    text,
+    ...(source.origin ? { origin: source.origin } : {}),
+    ...(source.cardAnswer ? { cardAnswer: source.cardAnswer } : {}),
+  });
   if (source.device) msg.sourceDevice = source.device;
   if (source.deviceName) msg.sourceDeviceName = source.deviceName;
   st.messages.push(msg);
@@ -756,6 +782,9 @@ function applyFrame(
         device: str(ev, "sourceDevice"),
         deviceName: str(ev, "sourceDeviceName"),
         origin: parseTurnOrigin(obj(ev)?.origin),
+        cardAnswer: parseCardAnswer(
+          obj(ev)?.cardAnswer ?? obj(ev)?.card_answer,
+        ),
       });
       return;
     }
@@ -777,6 +806,9 @@ function applyFrame(
           device: str(steer, "sourcePeer"),
           deviceName: str(steer, "sourceName"),
           origin: parseTurnOrigin(obj(steer)?.origin),
+          cardAnswer: parseCardAnswer(
+            obj(steer)?.cardAnswer ?? obj(steer)?.card_answer,
+          ),
         });
       }
       return;

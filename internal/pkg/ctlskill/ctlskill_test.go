@@ -95,8 +95,17 @@ func TestInstall_WritesBothForms(t *testing.T) {
 	if got := readFileString(t, universalAgrctlSkill); got != skill {
 		t.Fatal("universal agrctl SKILL.md differs from the plugin SKILL.md")
 	}
-	if got := readFileString(t, universalVisualizeSkill); got != readFileString(t, pluginVisualizeSkill) {
-		t.Fatal("universal agentre-visualize SKILL.md differs from the plugin SKILL.md")
+	// Codex / Pi 的技能目录是全局的，正文要先查标记；Claude Code 插件只有 Agentre 启动的会话看得到，
+	// 再查一次会在默认权限模式下先弹一张审批，所以那份不带这一步。
+	universalVisualize, pluginVisualize := readFileString(t, universalVisualizeSkill), readFileString(t, pluginVisualizeSkill)
+	if !strings.Contains(universalVisualize, "printenv AGENTRE_UI") {
+		t.Fatal("universal agentre-visualize SKILL.md must check the AGENTRE_UI marker")
+	}
+	if strings.Contains(pluginVisualize, "AGENTRE_UI") || strings.Contains(pluginVisualize, "outside-agentre") || strings.Contains(universalVisualize, "outside-agentre") {
+		t.Fatal("plugin agentre-visualize SKILL.md must not ask for a shell check, and no template marker may remain")
+	}
+	if !strings.HasSuffix(universalVisualize, pluginVisualize[strings.Index(pluginVisualize, "## 什么时候画"):]) {
+		t.Fatal("both agentre-visualize variants must share the same body")
 	}
 	if got := readFileString(t, universalAppSkill); got != readFileString(t, pluginAppSkill) {
 		t.Fatal("universal agentre-app SKILL.md differs from the plugin SKILL.md")

@@ -12,6 +12,7 @@
     "./code-highlight.css": "./styles/code-highlight.css",
     "./base.css": "./styles/base.css",
     "./toast.css": "./styles/toast.css",
+    "./cards.css": "./src/cards/cards.css",
     "./i18n": {
       "default": "./src/i18n/index.ts"
     },
@@ -64,6 +65,7 @@
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
+    "simple-intelligent-ui": "github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
