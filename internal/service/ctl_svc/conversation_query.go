@@ -490,17 +490,18 @@ func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request, cred cr
 		writeErr(w, http.StatusBadRequest, "requestId is required")
 		return
 	}
+	decisionStr := strings.TrimSpace(req.Decision)
 	if cred.ext {
-		isApproval := strings.TrimSpace(req.Decision) != ""
+		isApproval := decisionStr != ""
 		var dec extidentity.ApprovalDecision
 		if isApproval {
-			switch strings.TrimSpace(req.Decision) {
+			switch decisionStr {
 			case "allow", "once":
 				dec = extidentity.DecisionOnce
 			case "deny":
 				dec = extidentity.DecisionDeny
 			default:
-				dec = extidentity.ApprovalDecision(strings.TrimSpace(req.Decision))
+				dec = extidentity.ApprovalDecision(decisionStr)
 			}
 		}
 		if err := h.ext.gate.CheckAnswer(cred.subject, strings.TrimSpace(req.ConversationID), req.As, isApproval, dec); err != nil {
@@ -542,12 +543,12 @@ func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request, cred cr
 			writeErr(w, http.StatusUnprocessableEntity, "a tool permission is answered with --allow or --deny, not --option / --text")
 			return
 		}
-		if req.Decision != "allow" && req.Decision != "deny" {
+		if decisionStr != "allow" && decisionStr != "once" && decisionStr != "deny" {
 			writeErr(w, http.StatusUnprocessableEntity, "a tool permission needs --allow or --deny")
 			return
 		}
 		if _, err := h.chat.AnswerToolPermission(ctx, &chat_svc.AnswerToolPermissionRequest{
-			SessionID: c.SessionID, RequestID: t.RequestID, Allow: req.Decision == "allow", DenyReason: req.Message,
+			SessionID: c.SessionID, RequestID: t.RequestID, Allow: decisionStr == "allow" || decisionStr == "once", DenyReason: req.Message,
 		}); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -563,12 +564,12 @@ func (h *ctlHandler) serveAnswer(w http.ResponseWriter, r *http.Request, cred cr
 			writeErr(w, http.StatusUnprocessableEntity, "an approval card is answered with --allow or --deny, not --option / --text")
 			return
 		}
-		if req.Decision != "allow" && req.Decision != "deny" {
+		if decisionStr != "allow" && decisionStr != "once" && decisionStr != "deny" {
 			writeErr(w, http.StatusUnprocessableEntity, "an approval card needs --allow or --deny")
 			return
 		}
 		kind := agenttool.DecisionDeny
-		if req.Decision == "allow" {
+		if decisionStr == "allow" || decisionStr == "once" {
 			kind = agenttool.DecisionOnce
 		}
 		decision := agenttool.Decision{

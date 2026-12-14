@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -145,4 +146,12 @@ func TestCtlCreateApp_DoesNotStartBeforeApprovalAndSupportsWebApp(t *testing.T) 
 	require.NotNil(t, gotWeb)
 	assert.Equal(t, "web", gotWeb.Kind)
 	assert.Equal(t, "<main>ok</main>", gotWeb.HTML)
+
+	// 3. 对网页应用调 Control / Update 应返回 ErrUnsupportedKind，而非误报 ErrNotFound。
+	gw := svc.CtlAppGateway()
+	_, err = gw.Control(ctx, "ctl-web-2", apphost.ActionRestart)
+	assert.ErrorIs(t, err, apphost.ErrUnsupportedKind)
+	auto := true
+	_, err = gw.Update(ctx, "ctl-web-2", apphost.UpdateRequest{Autostart: &auto})
+	assert.ErrorIs(t, err, apphost.ErrUnsupportedKind)
 }

@@ -3,6 +3,7 @@ package plugin_svc
 import (
 	"context"
 	"fmt"
+	"net"
 	"testing"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
@@ -14,6 +15,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 type internalStubSessions struct {
@@ -95,4 +98,53 @@ func TestDefectL_LivePagesBoundedAndDroppedWhenPersisted(t *testing.T) {
 	notifiedCount := len(svc.notifiedConvs["plg-l"])
 	svc.notifiedMu.RUnlock()
 	assert.LessOrEqual(t, notifiedCount, 512, "notifiedConvs 每插件应有上限")
+}
+
+type stubAccountDevicesPort struct {
+	devs []AccountDeviceSummary
+}
+
+func (s stubAccountDevicesPort) ListDevices(_ context.Context) ([]AccountDeviceSummary, error) {
+	return s.devs, nil
+}
+
+func TestDesktopDeviceDialer_DeviceKindFallsBackToAccountDevices(t *testing.T) {
+	svc := New(Deps{
+		Keychain: keychain.NewMemory(),
+		AccountDevices: stubAccountDevicesPort{
+			devs: []AccountDeviceSummary{
+				{Fingerprint: devicefp.Carrier("fp-daemon-1"), Name: "box", Kind: string(dispatch.KindAgentred), Online: true},
+			},
+		},
+		DataDir: t.TempDir(),
+	})
+	defer func() { _ = svc.Close(context.Background()) }()
+
+	dialer := &desktopDeviceDialer{svc: svc}
+	assert.Equal(t, string(dispatch.KindAgentred), dialer.deviceKind(context.Background(), "fp-daemon-1"))
+}
+
+func TestOAuthLoopback_AfterCloseDoesNotLeakOrRace(t *testing.T) {
+	svc := New(Deps{
+		Keychain: keychain.NewMemory(),
+		DataDir:  t.TempDir(),
+	})
+	require.NoError(t, svc.Close(context.Background()))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := ln.Addr().String()
+
+	svc.serveOAuthLoopback(ln, "plg-1", "", "state-after-close")
+
+	svc.oauthMu.Lock()
+	_, tracked := svc.oauthServers["state-after-close"]
+	svc.oauthMu.Unlock()
+	assert.False(t, tracked, "已关闭服务不应登记新的 OAuth 回环服务")
+
+	conn, derr := net.Dial("tcp", addr)
+	if derr == nil {
+		_ = conn.Close()
+	}
+	assert.Error(t, derr, "已关闭服务不应继续监听 OAuth 回环端口")
 }

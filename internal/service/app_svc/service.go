@@ -1119,6 +1119,14 @@ func (g *ctlAppGateway) Install(ctx context.Context, req apphost.InstallRequest)
 }
 
 func (g *ctlAppGateway) Control(ctx context.Context, appID string, action apphost.Action) (apphost.App, error) {
+	if g.svc.webAppsRepo != nil {
+		if w, err := g.svc.webAppsRepo.FindBySyncID(ctx, appID); err == nil && w != nil {
+			return apphost.App{}, apphost.ErrUnsupportedKind
+		}
+	}
+	if g.svc.manager == nil {
+		return apphost.App{}, apphost.ErrNotFound
+	}
 	out, err := g.svc.manager.Control(ctx, appID, action)
 	if err == nil {
 		g.svc.notifyChanged()
@@ -1127,6 +1135,14 @@ func (g *ctlAppGateway) Control(ctx context.Context, appID string, action apphos
 }
 
 func (g *ctlAppGateway) Update(ctx context.Context, appID string, req apphost.UpdateRequest) (apphost.App, error) {
+	if g.svc.webAppsRepo != nil {
+		if w, err := g.svc.webAppsRepo.FindBySyncID(ctx, appID); err == nil && w != nil {
+			return apphost.App{}, apphost.ErrUnsupportedKind
+		}
+	}
+	if g.svc.manager == nil {
+		return apphost.App{}, apphost.ErrNotFound
+	}
 	out, err := g.svc.manager.Update(ctx, appID, req)
 	if err == nil {
 		g.svc.notifyChanged()

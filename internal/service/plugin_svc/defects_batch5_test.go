@@ -18,11 +18,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
@@ -449,4 +451,77 @@ func TestDefectL_CloseDoesNotRaceWithBackgroundSpawns(t *testing.T) {
 		}()
 		wg.Wait()
 	}
+}
+
+func TestUninstallPlugin_RespectsExtraStoreKeysInUse(t *testing.T) {
+	dataDir := t.TempDir()
+	repo := newMemPluginRepo()
+	sharedDir := filepath.Join(dataDir, "plugins", "store", "shared-key", "rev1")
+	require.NoError(t, os.MkdirAll(sharedDir, 0o755))
+
+	row := &plugin_entity.Plugin{
+		ID:      1,
+		Key:     "shared-key",
+		Name:    "Shared",
+		Version: "1.0.0",
+		Enabled: true,
+		Status:  consts.ACTIVE,
+		SyncMeta: syncmeta_entity.SyncMeta{
+			SyncID: "plg-shared-1",
+		},
+	}
+	require.NoError(t, row.SetSource(plugin_entity.Source{
+		Type:   syncwire.PluginSourceGit,
+		URL:    "https://example.com/shared.git",
+		Commit: "rev1",
+	}))
+	require.NoError(t, row.SetManifest(syncwire.PluginManifest{}))
+	require.NoError(t, row.SetPlacement(plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}))
+	require.NoError(t, repo.Create(context.Background(), row))
+
+	svc := plugin_svc.New(plugin_svc.Deps{
+		Plugins:  repo,
+		Keychain: keychain.NewMemory(),
+		DataDir:  dataDir,
+		ExtraStoreKeysInUse: func(context.Context) (map[string]struct{}, error) {
+			return map[string]struct{}{"shared-key": {}}, nil
+		},
+	})
+	defer func() { _ = svc.Close(context.Background()) }()
+
+	require.NoError(t, svc.UninstallPlugin(context.Background(), "plg-shared-1"))
+	assert.DirExists(t, sharedDir, "应用仍在占用的 store 目录绝不能在卸载同名插件时被删除")
+}
+
+func TestAddPlugin_TrimmedHeaderAndEnvKeysPreserveSecrets(t *testing.T) {
+	kc := keychain.NewMemory()
+	repo := newMemPluginRepo()
+	svc := plugin_svc.New(plugin_svc.Deps{
+		Plugins:  repo,
+		Keychain: kc,
+		DataDir:  t.TempDir(),
+	})
+	defer func() { _ = svc.Close(context.Background()) }()
+
+	remoteView, err := svc.AddPlugin(context.Background(), plugin_svc.AddPluginInput{
+		Type:    syncwire.PluginSourceRemote,
+		Name:    "Remote Padded",
+		URL:     "https://example.com/mcp",
+		Headers: map[string]string{" Authorization ": "Bearer secret-tok"},
+	})
+	require.NoError(t, err)
+	gotHeader, err := kc.Get(plugin_svc.PluginSecretSlot(remoteView.SyncID, "HEADER_AUTHORIZATION"))
+	require.NoError(t, err, "带首尾空格的请求头名也应把密钥写入钥匙串")
+	assert.Equal(t, "Bearer secret-tok", gotHeader)
+
+	cmdView, err := svc.AddPlugin(context.Background(), plugin_svc.AddPluginInput{
+		Type:    syncwire.PluginSourceCommand,
+		Name:    "Cmd Padded",
+		Command: "echo ok",
+		Env:     map[string]string{" API_KEY ": "env-secret-val"},
+	})
+	require.NoError(t, err)
+	gotEnv, err := kc.Get(plugin_svc.PluginSecretSlot(cmdView.SyncID, "API_KEY"))
+	require.NoError(t, err, "带首尾空格的环境变量名也应把密钥写入钥匙串")
+	assert.Equal(t, "env-secret-val", gotEnv)
 }

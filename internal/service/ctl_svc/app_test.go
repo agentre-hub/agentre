@@ -327,4 +327,35 @@ func TestCtlApp_ListCreateUpdateDeleteAndApprovals(t *testing.T) {
 		require.NoError(t, extQ.Answer(pending[0].RequestID, true))
 		assert.Equal(t, http.StatusOK, <-done)
 	})
+
+	t.Run("update web app is rejected during planning without asking for approval", func(t *testing.T) {
+		apps.mu.Lock()
+		apps.apps["web-demo"] = apphost.App{
+			ID:    "web-demo",
+			Name:  "Web Demo",
+			Kind:  "web",
+			State: apphost.StateRunning,
+		}
+		apps.order = append(apps.order, "web-demo")
+		apps.mu.Unlock()
+
+		before := len(sessApprovals.begun)
+		body, err := protojson.Marshal(&agentrewire.CtlRequest{
+			Op: &agentrewire.CtlRequest_Write{Write: &agentrewire.CtlWriteRequest{
+				Op:      agentrewire.CtlOp_CTL_OP_UPDATE,
+				Kind:    agentrewire.CtlKind_CTL_KIND_APP,
+				Caller:  agentrewire.CtlCaller_CTL_CALLER_SESSION,
+				Command: "agrctl update app web-demo --restart",
+				Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_App{App: &agentrewire.CtlApp{
+					Id:    "web-demo",
+					State: "restart",
+				}}},
+				Fields: []string{"action"},
+			}},
+		})
+		require.NoError(t, err)
+		status, raw := postResourcesOverHTTP(t, srv, sessionTok, body)
+		assert.Equal(t, http.StatusBadRequest, status, string(raw))
+		assert.Equal(t, before, len(sessApprovals.begun), "网页应用不支持 update，不应弹出审批卡")
+	})
 }

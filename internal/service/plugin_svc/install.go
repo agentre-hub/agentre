@@ -416,8 +416,9 @@ func (s *Service) UninstallPlugin(ctx context.Context, syncID string) error {
 	// 删除本机钥匙串中的所有密钥（含 _oauth）。
 	_ = s.secretStore.DeleteAll(row.SyncID, declaredSecretKeyList(manifest)...)
 
-	// 删除 Agentre 托管的插件文件与独立数据目录；不触碰用户本地源目录。
-	if src.Type != plugin_entity.SourceDirectory && row.Key != "" {
+	// 删除 Agentre 托管的插件文件与独立数据目录；不触碰用户本地源目录，
+	// 若同一 store 键仍被应用占用（或查询占用失败），跳过移除该键目录。
+	if src.Type != plugin_entity.SourceDirectory && row.Key != "" && !s.isStoreKeyInUseExternally(ctx, row.Key) {
 		_ = s.store.Remove(row.Key)
 	}
 	if s.dataDir != "" {
@@ -447,13 +448,7 @@ func (s *Service) prepareRemotePlugin(req AddPluginInput) (*plugin_entity.Plugin
 		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("cannot derive valid plugin key from name")
 	}
 
-	headerNames := make([]string, 0, len(req.Headers))
-	for k := range req.Headers {
-		if tk := strings.TrimSpace(k); tk != "" {
-			headerNames = append(headerNames, tk)
-		}
-	}
-	sort.Strings(headerNames)
+	headerNames, normHeaders := normalizeKeyValues(req.Headers)
 
 	configItems := make([]syncwire.PluginConfigItem, 0, len(headerNames))
 	secretVals := make(map[string]string, len(headerNames))
@@ -467,7 +462,7 @@ func (s *Service) prepareRemotePlugin(req AddPluginInput) (*plugin_entity.Plugin
 			Required: true,
 			Header:   &syncwire.PluginConfigHeader{Name: hName},
 		})
-		if val := req.Headers[hName]; val != "" {
+		if val := normHeaders[hName]; val != "" {
 			secretVals[cfgKey] = val
 		}
 	}
@@ -527,13 +522,7 @@ func (s *Service) prepareCommandPlugin(req AddPluginInput) (*plugin_entity.Plugi
 		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("cannot derive valid plugin key from name")
 	}
 
-	envKeys := make([]string, 0, len(req.Env))
-	for k := range req.Env {
-		if tk := strings.TrimSpace(k); tk != "" {
-			envKeys = append(envKeys, tk)
-		}
-	}
-	sort.Strings(envKeys)
+	envKeys, normEnv := normalizeKeyValues(req.Env)
 
 	configItems := make([]syncwire.PluginConfigItem, 0, len(envKeys))
 	secretVals := make(map[string]string, len(envKeys))
@@ -545,7 +534,7 @@ func (s *Service) prepareCommandPlugin(req AddPluginInput) (*plugin_entity.Plugi
 			Secret:   true,
 			Required: true,
 		})
-		if val := req.Env[k]; val != "" {
+		if val := normEnv[k]; val != "" {
 			secretVals[k] = val
 		}
 	}
@@ -1114,4 +1103,39 @@ func containsString(list []string, target string) bool {
 		}
 	}
 	return false
+}
+
+func (s *Service) isStoreKeyInUseExternally(ctx context.Context, key string) bool {
+	if s.extraStoreKeysInUse == nil {
+		return false
+	}
+	extraKeys, err := s.extraStoreKeysInUse(ctx)
+	if err != nil {
+		return true
+	}
+	_, inUse := extraKeys[key]
+	return inUse
+}
+
+// normalizeKeyValues 把带首尾空白的键名归一化并去重，避免按清理后的键回查原 map 导致密钥静默丢失。
+func normalizeKeyValues(in map[string]string) ([]string, map[string]string) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	norm := make(map[string]string, len(in))
+	for k, v := range in {
+		tk := strings.TrimSpace(k)
+		if tk == "" {
+			continue
+		}
+		if existing, exists := norm[tk]; !exists || (existing == "" && v != "") {
+			norm[tk] = v
+		}
+	}
+	keys := make([]string, 0, len(norm))
+	for k := range norm {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys, norm
 }

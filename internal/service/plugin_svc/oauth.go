@@ -71,7 +71,9 @@ func (s *Service) StartOAuth(ctx context.Context, syncID, deviceFingerprint stri
 		return nil, pluginrpc.ErrPluginOAuthFailed.WithMessage("oauth start returned empty state or authorize_url")
 	}
 
-	s.serveOAuthLoopback(ln, syncID, deviceFingerprint, state)
+	if !s.serveOAuthLoopback(ln, syncID, deviceFingerprint, state) {
+		return nil, pluginrpc.ErrPluginOAuthFailed.WithMessage("plugin service is closing")
+	}
 
 	return &PluginOAuthStartResult{
 		AuthorizeURL: authURL,
@@ -80,7 +82,7 @@ func (s *Service) StartOAuth(ctx context.Context, syncID, deviceFingerprint stri
 	}, nil
 }
 
-func (s *Service) serveOAuthLoopback(ln net.Listener, syncID, deviceFingerprint, expectedState string) {
+func (s *Service) serveOAuthLoopback(ln net.Listener, syncID, deviceFingerprint, expectedState string) bool {
 	var (
 		once     sync.Once
 		srv      *http.Server
@@ -143,10 +145,6 @@ func (s *Service) serveOAuthLoopback(ln net.Listener, syncID, deviceFingerprint,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	s.oauthMu.Lock()
-	s.oauthServers[expectedState] = srv
-	s.oauthMu.Unlock()
-
 	var closeOnce sync.Once
 	shutdown = func() {
 		closeOnce.Do(func() {
@@ -159,7 +157,20 @@ func (s *Service) serveOAuthLoopback(ln net.Listener, syncID, deviceFingerprint,
 		})
 	}
 
+	// 在 bgMu 保护下先判 bgClosed，再登记 oauthServers 与 bgWG.Add(1)，
+	// 避免与 Close 的 closeAllOAuthServers / bgWG.Wait 竞态并防止监听套接字泄露。
+	s.bgMu.Lock()
+	if s.bgClosed {
+		s.bgMu.Unlock()
+		_ = ln.Close()
+		return false
+	}
+	s.oauthMu.Lock()
+	s.oauthServers[expectedState] = srv
+	s.oauthMu.Unlock()
 	s.bgWG.Add(1)
+	s.bgMu.Unlock()
+
 	go func() {
 		defer s.bgWG.Done()
 		timer := time.NewTimer(s.oauthTimeout)
@@ -186,6 +197,7 @@ func (s *Service) serveOAuthLoopback(ln net.Listener, syncID, deviceFingerprint,
 			<-serveDone
 		}
 	}()
+	return true
 }
 
 func (s *Service) finishOAuthOnTarget(ctx context.Context, syncID, deviceFingerprint, state, code, errText string) error {

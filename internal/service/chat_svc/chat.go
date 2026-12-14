@@ -3296,12 +3296,15 @@ func (s *chatSvc) persistAutoContinueTurn(
 		if newUser, err = mergedSteerUserMessage(sess, be, pending); err != nil {
 			return nil, nil, nil, err
 		}
+		var chosenOrigin *agentruntime.TurnOrigin
 		for _, steer := range pending {
-			if origin := s.consumeSteerDisplayOrigin(steer.QueuedID); origin != nil {
-				if err := persistUserOrigin(newUser, origin); err != nil {
-					return nil, nil, nil, err
-				}
-				break
+			if origin := s.consumeSteerDisplayOrigin(steer.QueuedID); origin != nil && chosenOrigin == nil {
+				chosenOrigin = origin
+			}
+		}
+		if chosenOrigin != nil {
+			if err := persistUserOrigin(newUser, chosenOrigin); err != nil {
+				return nil, nil, nil, err
 			}
 		}
 	}

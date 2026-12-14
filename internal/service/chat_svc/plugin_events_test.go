@@ -435,3 +435,44 @@ func TestPluginEvents_SteeredPluginOriginSetsUserOriginAndTurnEndEventOrigin(t *
 	assert.Equal(t, "内存占用 62%", evs[0].Body)
 	assert.Equal(t, &pluginevents.Origin{PluginSyncID: "plg-tg", ExternalID: "tg:99"}, evs[0].TurnOrigin)
 }
+
+func TestPersistAutoContinueTurn_DrainsAllSteerDisplayOrigins(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	ctx, _, dbMock := testutils.Database(t)
+	dbMock.ExpectBegin()
+	dbMock.ExpectCommit()
+
+	prevSessRepo := chat_repo.Session()
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	chat_repo.RegisterSession(sessRepo)
+	t.Cleanup(func() { chat_repo.RegisterSession(prevSessRepo) })
+
+	prevMsgRepo := transcript_repo.Message()
+	msgRepo := mock_transcript_repo.NewMockMessageRepo(ctrl)
+	transcript_repo.RegisterMessage(msgRepo)
+	t.Cleanup(func() { transcript_repo.RegisterMessage(prevMsgRepo) })
+
+	svc := NewChat(NoopEmitter{}).(*chatSvc)
+	sess := &chat_entity.Session{ID: 90, AgentID: 9, ConversationID: "conv-drain-90"}
+	be := &engine_profile_entity.Backend{Type: string(engine_profile_entity.TypeClaudeCode)}
+	prevAssistant := &chat_entity.Message{ID: 901, SessionID: 90, Role: "assistant", BlocksJSON: "[]"}
+
+	msgRepo.EXPECT().NextSeq(gomock.Any(), int64(90)).Return(5, nil)
+	msgRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(2)
+	sessRepo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+
+	svc.steerOrigins.Store("q-1", &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"})
+	svc.steerOrigins.Store("q-2", &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Bob"})
+
+	userMsg, _, _, err := svc.persistAutoContinueTurn(ctx, sess, be, prevAssistant, "claude-test", StreamName(90, 901), []agentruntime.ConsumedSteer{
+		{QueuedID: "q-1", Text: "first"},
+		{QueuedID: "q-2", Text: "second"},
+	}, false)
+	require.NoError(t, err)
+	assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, userOriginOf(userMsg))
+
+	_, q1Left := svc.steerOrigins.Load("q-1")
+	_, q2Left := svc.steerOrigins.Load("q-2")
+	assert.False(t, q1Left)
+	assert.False(t, q2Left, "all consumed steer origins must be drained to avoid map leak")
+}

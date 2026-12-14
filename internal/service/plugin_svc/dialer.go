@@ -78,5 +78,10 @@ func (d *desktopDeviceDialer) deviceKind(ctx context.Context, fp string) string 
 			}
 		}
 	}
+	for _, ad := range d.svc.getAccountDevices(ctx) {
+		if string(ad.Fingerprint) == fp && ad.Kind != "" {
+			return ad.Kind
+		}
+	}
 	return string(dispatch.KindDesktop)
 }

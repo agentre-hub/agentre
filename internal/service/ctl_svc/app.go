@@ -146,6 +146,9 @@ func (h *ctlHandler) planAppWrite(req *agentrewire.CtlWriteRequest, caller Calle
 			}
 			return nil, http.StatusInternalServerError, err
 		}
+		if cur.Kind == pluginspec.AppKindWeb {
+			return nil, http.StatusBadRequest, fmt.Errorf("web app %q does not support update or start/stop/restart", cur.ID)
+		}
 		plan.appID = cur.ID
 		var changes []*agentrewire.CtlFieldChange
 		for _, f := range req.GetFields() {

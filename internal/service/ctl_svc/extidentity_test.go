@@ -582,3 +582,17 @@ func TestExtIdentity_PluginSendFailureDropsTurnMark(t *testing.T) {
 	host.mu.Unlock()
 	assert.False(t, stillMarked, "failed Send must drop the plugin turn mark")
 }
+
+func TestExtIdentity_PluginAnswerApproval_AcceptsOnceDecision(t *testing.T) {
+	_, h, issuer, _, sessions, _, _, convs := newExtTestEnv(t)
+	plugTok, err := issuer.Issue(extidentity.Subject{Kind: extidentity.KindPlugin, ID: "plug-tg"})
+	require.NoError(t, err)
+
+	sessions.notified["plug-tg"] = map[string]bool{convA: true}
+	convs.sessions[100] = &chat_svc.CtlConversation{SessionID: 100, ConversationID: convA, AgentID: 7, Status: chat_svc.CtlStatusWaiting}
+	convs.approvals = []chat_svc.CtlPendingApproval{{RequestID: "req-once", Title: "deploy"}}
+
+	rec := do(t, h, http.MethodPost, "/ctl/v1/answer", plugTok, `{"conversationId":"`+convA+`","requestId":"req-once","decision":"once","as":"tg:42"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, agenttool.DecisionOnce, convs.lastApprovalDecision.Kind)
+}
