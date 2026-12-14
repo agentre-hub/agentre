@@ -14,6 +14,7 @@ import sessionCleanup from "./session-cleanup.json";
 import session from "./session.json";
 import transcript from "./transcript.json";
 import sandbox from "./sandbox.json";
+import plugins from "./plugins.json";
 
 export default {
   ...chat,
@@ -30,4 +31,5 @@ export default {
   ...session,
   ...transcript,
   ...sandbox,
+  ...plugins,
 };

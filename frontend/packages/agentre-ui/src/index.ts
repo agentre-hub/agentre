@@ -980,3 +980,83 @@ export type {
   SandboxTheme,
   SandboxThemeToken,
 } from "./sandbox/theme";
+// 插件页与市场共享视图：两端共用同一份列表、四页签详情、市场浏览与弹窗；
+// 宿主数据、路由与跨设备操作均经 PluginsPort 注入。
+export { PluginsView } from "./plugins/plugins-view";
+export type { PluginsViewProps } from "./plugins/plugins-view";
+export { PluginDetail } from "./plugins/plugin-detail";
+export type { PluginDetailProps } from "./plugins/plugin-detail";
+export { AddPluginDialog } from "./plugins/add-plugin-dialog";
+export type { AddPluginDialogProps } from "./plugins/add-plugin-dialog";
+export { PluginSecretDialog } from "./plugins/plugin-secret-dialog";
+export type { PluginSecretDialogProps } from "./plugins/plugin-secret-dialog";
+export { UpdatePluginDiffDialog } from "./plugins/update-plugin-diff-dialog";
+export type { UpdatePluginDiffDialogProps } from "./plugins/update-plugin-diff-dialog";
+export { PluginBindDialog } from "./plugins/plugin-bind-dialog";
+export type { PluginBindDialogProps } from "./plugins/plugin-bind-dialog";
+export { PluginLogDialog } from "./plugins/plugin-log-dialog";
+export type { PluginLogDialogProps } from "./plugins/plugin-log-dialog";
+export { UninstallPluginDialog } from "./plugins/uninstall-plugin-dialog";
+export type { UninstallPluginDialogProps } from "./plugins/uninstall-plugin-dialog";
+export {
+  PluginErrorText,
+  extractErrorInfo,
+  resolvePluginError,
+} from "./plugins/error-text";
+export type {
+  PluginErrorCode,
+  PluginErrorTextProps,
+  ResolvePluginErrorInput,
+  ResolvedPluginError,
+} from "./plugins/error-text";
+export { PluginIcon as PluginAvatar } from "./plugins/plugin-icon";
+export type { PluginIconProps as PluginAvatarProps } from "./plugins/plugin-icon";
+export {
+  hasPluginLinkTab,
+  isRemoteOnlyPlugin,
+  requiresDevicePlacement,
+} from "./plugins/types";
+export type {
+  AddPluginInput,
+  MarketCatalogItemView,
+  MarketCatalogResult,
+  MarketItemKind,
+  MarketSourceView,
+  PluginAgentOption,
+  PluginBindStartResult,
+  PluginBindState,
+  PluginBindStatusResult,
+  PluginBoundPersonView,
+  PluginCallbackCapability,
+  PluginConfigFieldSpec,
+  PluginConfigFieldType,
+  PluginConfigHeaderSpec,
+  PluginDeviceOption,
+  PluginDeviceStateView,
+  PluginDeviceStatus,
+  PluginEventKind,
+  PluginInspectPreview,
+  PluginInstallMarketInput,
+  PluginLinkView,
+  PluginManifestView,
+  PluginOAuthStartResult,
+  PluginOriginView,
+  PluginPatchInput,
+  PluginPlacementMode,
+  PluginPlacementView,
+  PluginServerSummary,
+  PluginSourceType,
+  PluginToolMode,
+  PluginToolView,
+  PluginUpdateAvailableView,
+  PluginUpdateDiffChange,
+  PluginView,
+  PluginsPort,
+  PluginsSelection,
+} from "./plugins/types";
+export { MarketView } from "./market/market-view";
+export type { MarketViewProps } from "./market/market-view";
+export { MarketSourcesDialog } from "./market/market-sources-dialog";
+export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
+export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
+export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";

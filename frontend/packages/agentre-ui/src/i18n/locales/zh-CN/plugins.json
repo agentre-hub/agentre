@@ -1,0 +1,284 @@
+{
+  "plugins": {
+    "title": "插件",
+    "searchPlaceholder": "搜索插件",
+    "backToList": "返回插件列表",
+    "detailTabsLabel": "插件详情页签",
+    "localOnly": "仅此设备",
+    "sidebarEmpty": "还没有安装插件",
+    "emptySearch": "没有找到「{{query}}」",
+    "selectPrompt": "从左侧选择一个插件查看设置，或浏览市场添加新能力。",
+    "empty": {
+      "title": "还没有插件",
+      "description": "安装插件让 agent 连接外部服务，或在聊天软件里收发通知与审批。",
+      "browseMarket": "逛市场",
+      "addManually": "手动添加"
+    },
+    "tabs": {
+      "setup": "设置",
+      "link": "通知与回复",
+      "tools": "工具",
+      "grants": "授权"
+    },
+    "actions": {
+      "add": "添加",
+      "back": "返回",
+      "enablePlugin": "启用 {{name}}",
+      "fill": "填写",
+      "replace": "更换",
+      "install": "安装",
+      "more": "更多操作",
+      "recheck": "重新检查",
+      "refresh": "刷新",
+      "retry": "重试",
+      "signIn": "登录",
+      "signOut": "退出登录",
+      "uninstall": "卸载",
+      "updateTo": "更新到 v{{version}}"
+    },
+    "deviceState": {
+      "ready": "可用",
+      "needsConfig": "待配置",
+      "needsLogin": "未登录",
+      "missingRuntime": "缺少运行环境",
+      "failed": "连接失败",
+      "starting": "正在连接",
+      "notRunning": "未运行",
+      "stopped": "已停用",
+      "offline": "设备离线"
+    },
+    "permissions": {
+      "network": "联网",
+      "subprocess": "启动本机程序"
+    },
+    "setup": {
+      "placementHeading": "运行位置",
+      "followSession": "跟随会话所在设备",
+      "pinToDevice": "固定在一台设备",
+      "pinnedOfflineNotice": "{{device}} 当前离线，调用会返回不可用。",
+      "devicesHeading": "在各设备上的状态",
+      "noDevices": "当前没有可用设备。",
+      "configHeading": "配置与密钥",
+      "saveConfig": "保存配置",
+      "originHeading": "来源与权限"
+    },
+    "events": {
+      "turnEnded": "一轮结束",
+      "sessionWaiting": "等待审批或回答",
+      "sessionFailed": "会话出错",
+      "appStopped": "应用多次退出后停止"
+    },
+    "callbacks": {
+      "reply": "回复会话、回答提问",
+      "approve": "允许一次或拒绝工具操作",
+      "create": "开新会话"
+    },
+    "link": {
+      "peopleHeading": "绑定的人",
+      "bindButton": "绑定",
+      "noPeople": "还没有绑定任何人",
+      "unbind": "解除",
+      "eventsHeading": "通知事件",
+      "includeBody": "通知里带上回答正文",
+      "callbacksHeading": "从 {{name}} 可以做",
+      "createAgentsLabel": "允许开启会话的 agent",
+      "defaultAgentLabel": "默认 agent（必选）",
+      "defaultAgentPlaceholder": "选择默认 agent",
+      "selectCreateAgentRequired": "开启「开新会话」时，请至少勾选一个可用的 agent 并指定默认 agent。",
+      "saveCreate": "保存开新会话设置"
+    },
+    "tools": {
+      "readOnly": "只读",
+      "modifies": "会修改内容",
+      "setAll": "全部设为…",
+      "modeForTool": "{{tool}} 的权限",
+      "empty": "暂未获取到工具列表，请先确保至少一台设备连接成功。",
+      "mode": {
+        "allow": "允许",
+        "ask": "每次询问",
+        "off": "关闭"
+      }
+    },
+    "grants": {
+      "heading": "哪些 agent 可以用",
+      "empty": "还没有可授权的 agent。",
+      "unsupportedBackend": "这个后端不支持插件"
+    },
+    "announcements": {
+      "enabled": "已启用 {{name}}",
+      "disabled": "已停用 {{name}}",
+      "installed": "已安装 {{name}}",
+      "uninstalled": "已卸载 {{name}}",
+      "updated": "{{name}} 已更新到 v{{version}}",
+      "placementUpdated": "已更新运行位置",
+      "configSaved": "配置已保存",
+      "linkUpdated": "通知与回复设置已更新",
+      "toolModesUpdated": "工具权限已更新",
+      "grantsUpdated": "agent 授权已更新"
+    },
+    "confirm": {
+      "publisher": "发布者",
+      "version": "版本",
+      "runs": "会运行",
+      "needsConfig": "需要填写",
+      "permissions": "申请权限",
+      "domains": "允许域名",
+      "scope": "范围",
+      "callbacksTitle": "能够回调的操作",
+      "unreviewedWarning": "该来源未经官方审核，请确认你信任其作者与代码。",
+      "subprocessWarning": "它会以你的系统用户身份运行，能读写文件与访问网络，没有沙箱隔离。",
+      "usesAgentsWarning": "这个应用可能会请求使用你的 agent 并在后台消耗额度，首次请求前会向你确认。",
+      "pickDevice": "运行设备"
+    },
+    "secrets": {
+      "dialogTitleFallback": "填写密钥",
+      "pastePlaceholder": "粘贴到这里",
+      "saveToDevices": "存到这些在线设备",
+      "willReplace": "已有，会被替换",
+      "savedOnDevices": "已存到 {{devices}}",
+      "notSet": "还没有填写"
+    },
+    "add": {
+      "title": "添加插件",
+      "confirmTitle": "安装「{{name}}」？",
+      "sourceLabel": "添加来源",
+      "tabs": {
+        "remote": "远程服务",
+        "command": "本机命令",
+        "git": "Git 仓库",
+        "directory": "本地目录"
+      },
+      "name": "名称",
+      "url": "地址",
+      "headers": "请求头",
+      "command": "命令",
+      "env": "环境变量",
+      "repoUrl": "仓库地址",
+      "ref": "分支或标签",
+      "subdir": "子目录",
+      "directory": "目录",
+      "chooseDirectory": "选择…",
+      "localOnlyHint": "本地目录插件仅保存在当前设备，不同步到其他设备。",
+      "optional": "选填",
+      "next": "下一步"
+    },
+    "update": {
+      "title": "更新「{{name}}」？",
+      "changesHeading": "新版本变更",
+      "noRiskChanges": "此版本未新增权限、工具、命令、地址或回调能力。",
+      "keepPermissionsHint": "更新后会保留现有工具权限；已移除的工具会一并清理。",
+      "confirm": "确认更新",
+      "kind": {
+        "permission": "权限",
+        "tool": "工具",
+        "command": "命令",
+        "url": "远程地址",
+        "callback": "回调",
+        "domain": "域名"
+      },
+      "action": {
+        "added": "新增",
+        "removed": "移除",
+        "changed": "变更"
+      }
+    },
+    "bind": {
+      "title": "绑定 {{name}}",
+      "sendCodeToBot": "私聊机器人 {{bot}}，发送以下验证码：",
+      "sendCodeGeneric": "私聊 {{name}} 机器人，发送以下验证码：",
+      "expiryHint": "5 分钟内有效，只能用一次；输错 5 次作废。",
+      "claimedPrompt": "收到来自以下账号的验证码，请确认是否为你本人：",
+      "confirmMe": "是我，绑定",
+      "regenerate": "重新生成"
+    },
+    "log": {
+      "view": "查看日志",
+      "openForDevice": "查看 {{device}} 的日志",
+      "subtitle": "最近 1 MB 错误输出（密钥已遮盖）",
+      "copy": "复制日志",
+      "copied": "已复制日志",
+      "empty": "还没有输出"
+    },
+    "uninstall": {
+      "title": "卸载「{{name}}」？",
+      "description": "卸载后会删除插件定义，并清除所有设备上保存的文件与密钥。",
+      "localOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。"
+    },
+    "error": {
+      "needsConfig": "缺少必填配置项。",
+      "needsConfigNamed": "缺少必填项：{{items}}",
+      "needsLogin": "还没有登录，或登录已失效。",
+      "oauthDenied": "登录已取消或被拒绝。",
+      "oauthTimeout": "登录超过 10 分钟未完成。",
+      "missingRuntime": "缺少运行环境。",
+      "missingRuntimeNamed": "找不到命令 {{command}}。",
+      "deviceOffline": "该设备当前离线，请待设备上线后再操作。",
+      "noOnlineDevice": "当前没有在线设备，请至少让一台设备在线后再试。",
+      "deviceNeedsUpgrade": "设备版本过旧，请升级该设备后再使用插件。",
+      "connectFailed": "连接或启动失败。",
+      "crashLoop": "插件进程在 10 分钟内多次退出，已停止重连。",
+      "manifestInvalid": "插件清单格式无效，请检查 plugin.json 后重试。",
+      "pathTraversal": "插件包含越界路径或指向目录外的符号链接，已拒绝安装。",
+      "checksumMismatch": "文件校验值不匹配，已拒绝安装，请检查来源后重试。",
+      "duplicateKey": "同一账号内已存在同标识的插件，请先卸载已有的插件后再安装。",
+      "bindExpired": "验证码已过期，请重新生成验证码。",
+      "bindTooManyAttempts": "验证码输错次数过多已作废，请重新生成验证码。",
+      "catalogFetchFailed": "无法读取市场目录，请检查网络或来源地址后重试。",
+      "unknown": "操作未能完成，请重试或展开查看原始详情。",
+      "showRaw": "查看详情",
+      "hideRaw": "收起详情"
+    }
+  },
+  "market": {
+    "title": "市场",
+    "backToMarket": "返回市场",
+    "official": "官方",
+    "unreviewed": "未经审核",
+    "source": "来源",
+    "allSources": "全部来源",
+    "filterKind": "类型筛选",
+    "filterSource": "来源筛选",
+    "filterCategory": "分类筛选",
+    "searchPlaceholder": "搜索市场",
+    "homepage": "项目主页",
+    "updateAvailable": "可更新",
+    "staleNotice": "当前显示的是上次缓存的目录，部分内容可能不是最新。",
+    "offlineCustomSourceNotice": "自定义来源需要至少一台在线设备才能读取。",
+    "empty": "当前目录没有可展示的项目。",
+    "emptySearch": "没有找到「{{query}}」",
+    "clearFilters": "清除筛选",
+    "kind": {
+      "all": "全部",
+      "plugin": "插件",
+      "app": "应用"
+    },
+    "categories": {
+      "dev": "开发",
+      "collab": "协作",
+      "design": "设计",
+      "data": "数据",
+      "productivity": "效率"
+    },
+    "actions": {
+      "open": "打开",
+      "update": "更新"
+    },
+    "detail": {
+      "overview": "详情",
+      "tools": "提供的工具"
+    },
+    "sources": {
+      "title": "管理市场来源",
+      "manage": "管理来源…",
+      "configured": "已配置来源",
+      "remove": "删除",
+      "removeNamed": "删除来源 {{name}}",
+      "addHeading": "添加自定义来源",
+      "urlLabel": "来源地址",
+      "nameLabel": "名称",
+      "namePlaceholder": "例如：团队插件库",
+      "hint": "支持 git 仓库地址或以 .json 结尾的 HTTPS 索引地址，将随账号同步。",
+      "addButton": "添加来源"
+    }
+  }
+}

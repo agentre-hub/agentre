@@ -1,0 +1,523 @@
+import * as React from "react";
+import { Plus, Puzzle, Store } from "lucide-react";
+
+import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
+import { MarketView } from "../market/market-view";
+import { Button } from "../ui/button";
+import { SearchInput } from "../ui/search-input";
+import { Skeleton } from "../ui/skeleton";
+import { StatusMark, type StatusMarkState } from "../ui/status-mark";
+import { AddPluginDialog } from "./add-plugin-dialog";
+import {
+  PluginErrorText,
+  extractErrorInfo,
+  type ResolvePluginErrorInput,
+} from "./error-text";
+import { isDeviceStarting } from "./format";
+import { PluginDetail } from "./plugin-detail";
+import { PluginIcon } from "./plugin-icon";
+import type {
+  PluginAgentOption,
+  PluginDeviceOption,
+  PluginView,
+  PluginsPort,
+  PluginsSelection,
+} from "./types";
+
+export interface PluginsViewProps {
+  port: PluginsPort;
+  /** 受控选中项：`"market"` 为市场，syncId 为对应插件，`null` 为未选中（窄屏显示列表）。 */
+  selected: PluginsSelection;
+  onSelect: (selected: PluginsSelection) => void;
+  selectedMarketItemId?: string | null;
+  onSelectMarketItem?: (id: string | null) => void;
+  /** 外部数据变更时递增可触发刷新。 */
+  refreshKey?: number;
+  onOpenApp?: (appId: string) => void;
+  className?: string;
+}
+
+function summarizePluginRow(
+  plugin: PluginView,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): { subtitle: string; mark?: StatusMarkState } {
+  if (!plugin.enabled) {
+    return { subtitle: t("plugins.deviceState.stopped"), mark: "stopped" };
+  }
+  const onlineDevices = plugin.devices.filter((d) => d.online);
+  if (plugin.devices.length > 0 && onlineDevices.length === 0) {
+    return { subtitle: t("plugins.deviceState.offline"), mark: "offline" };
+  }
+  const attention = onlineDevices.find(
+    (d) =>
+      d.state === "needs_config" ||
+      d.state === "needs_login" ||
+      d.state === "missing_runtime" ||
+      d.state === "failed",
+  );
+  if (attention) {
+    switch (attention.state) {
+      case "needs_config":
+        return {
+          subtitle: t("plugins.deviceState.needsConfig"),
+          mark: "unknown",
+        };
+      case "needs_login":
+        return {
+          subtitle: t("plugins.deviceState.needsLogin"),
+          mark: "unknown",
+        };
+      case "missing_runtime":
+        return {
+          subtitle: t("plugins.deviceState.missingRuntime"),
+          mark: "failed",
+        };
+      case "failed":
+        return { subtitle: t("plugins.deviceState.failed"), mark: "failed" };
+      default:
+        break;
+    }
+  }
+  if (plugin.updateAvailable) {
+    return { subtitle: t("market.updateAvailable") };
+  }
+  if (plugin.localOnly) {
+    return { subtitle: t("plugins.localOnly") };
+  }
+  if (
+    onlineDevices.length > 0 &&
+    !onlineDevices.some((d) => d.state === "ready")
+  ) {
+    if (onlineDevices.some((d) => isDeviceStarting(d))) {
+      return { subtitle: t("plugins.deviceState.starting") };
+    }
+    if (onlineDevices.some((d) => d.state === "stopped")) {
+      return { subtitle: t("plugins.deviceState.notRunning") };
+    }
+  }
+  return { subtitle: t("plugins.deviceState.ready") };
+}
+
+/**
+ * 共享「插件」页主视图：
+ * - 左侧（外框 `bg-chrome`）：标题、添加按钮、搜索框、「市场」置顶入口与插件列表；
+ * - 右侧（内容页 `bg-sheet`）：市场视图或插件四页签详情，覆盖加载 / 空 / 失败 / 离线态；
+ * - 窄屏（< 768px）：单列切换列表与详情，详情顶部带返回按钮。
+ */
+export function PluginsView({
+  port,
+  selected,
+  onSelect,
+  selectedMarketItemId,
+  onSelectMarketItem,
+  refreshKey = 0,
+  onOpenApp,
+  className,
+}: PluginsViewProps) {
+  const { t } = useUiTranslation();
+
+  const [loading, setLoading] = React.useState(true);
+  const [plugins, setPlugins] = React.useState<PluginView[]>([]);
+  const [devices, setDevices] = React.useState<PluginDeviceOption[]>([]);
+  const [agents, setAgents] = React.useState<PluginAgentOption[]>([]);
+  const [loadError, setLoadError] =
+    React.useState<ResolvePluginErrorInput | null>(null);
+  const [refreshError, setRefreshError] =
+    React.useState<ResolvePluginErrorInput | null>(null);
+  const [query, setQuery] = React.useState("");
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [announcement, setAnnouncement] = React.useState("");
+
+  // 只在首次加载前展示骨架屏；后续后台刷新保留当前内容，并用序号丢弃过期请求的结果。
+  const hasLoadedRef = React.useRef(false);
+  const loadSeqRef = React.useRef(0);
+
+  const loadAll = React.useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const isInitial = !hasLoadedRef.current;
+    if (isInitial) {
+      setLoading(true);
+      setLoadError(null);
+    }
+    try {
+      const [list, devs, ags] = await Promise.all([
+        port.listPlugins(),
+        port.listDevices(),
+        port.listAgents(),
+      ]);
+      if (seq !== loadSeqRef.current) return;
+      hasLoadedRef.current = true;
+      setPlugins(list);
+      setDevices(devs);
+      setAgents(ags);
+      setLoadError(null);
+      setRefreshError(null);
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      const info = extractErrorInfo(err);
+      if (hasLoadedRef.current) {
+        setRefreshError(info);
+      } else {
+        setLoadError(info);
+      }
+    } finally {
+      if (seq === loadSeqRef.current && isInitial) {
+        setLoading(false);
+      }
+    }
+  }, [port]);
+
+  React.useEffect(() => {
+    void loadAll();
+  }, [loadAll, refreshKey]);
+
+  const filteredPlugins = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return plugins;
+    return plugins.filter((p) => {
+      const hay = `${p.name} ${p.key} ${p.description ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [plugins, query]);
+
+  const selectedPlugin = React.useMemo(
+    () =>
+      selected && selected !== "market"
+        ? (plugins.find((p) => p.syncId === selected) ?? null)
+        : null,
+    [plugins, selected],
+  );
+
+  const handlePluginChanged = React.useCallback(
+    (updated: PluginView, message?: string) => {
+      setPlugins((prev) =>
+        prev.map((p) => (p.syncId === updated.syncId ? updated : p)),
+      );
+      if (message) setAnnouncement(message);
+    },
+    [],
+  );
+
+  const handleAdded = React.useCallback(
+    (created: PluginView) => {
+      setPlugins((prev) => {
+        const exists = prev.some((p) => p.syncId === created.syncId);
+        return exists
+          ? prev.map((p) => (p.syncId === created.syncId ? created : p))
+          : [created, ...prev];
+      });
+      setAnnouncement(
+        t("plugins.announcements.installed", { name: created.name }),
+      );
+      onSelect(created.syncId);
+    },
+    [onSelect, t],
+  );
+
+  const handleUninstalled = React.useCallback(
+    (syncId: string, name: string) => {
+      const nextSelected =
+        plugins.find((p) => p.syncId !== syncId)?.syncId ?? null;
+      setPlugins((prev) => prev.filter((p) => p.syncId !== syncId));
+      onSelect(nextSelected);
+      setAnnouncement(t("plugins.announcements.uninstalled", { name }));
+    },
+    [onSelect, plugins, t],
+  );
+
+  const showingDetail = selected !== null;
+
+  return (
+    <div
+      className={cn("flex h-full min-h-0 min-w-0 flex-1 bg-chrome", className)}
+    >
+      <div className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </div>
+
+      <aside
+        className={cn(
+          "flex w-full shrink-0 flex-col bg-chrome md:w-64",
+          showingDetail && "max-md:hidden",
+        )}
+      >
+        <div className="flex flex-col gap-2.5 p-3.5">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-foreground">
+              {t("plugins.title")}
+            </span>
+            <span className="font-mono text-2xs text-muted-foreground">
+              {plugins.length}
+            </span>
+            <span className="flex-1" />
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-6"
+              aria-label={t("plugins.add.title")}
+              onClick={() => setAddOpen(true)}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            size="sm"
+            placeholder={t("plugins.searchPlaceholder")}
+            aria-label={t("plugins.searchPlaceholder")}
+          />
+        </div>
+
+        <nav
+          aria-label={t("plugins.title")}
+          className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"
+        >
+          <button
+            type="button"
+            onClick={() => onSelect("market")}
+            aria-current={selected === "market" ? "true" : undefined}
+            className={cn(
+              "mb-2 flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-semibold text-foreground transition-colors focus-visible:focus-outline",
+              selected === "market" ? "bg-raised" : "hover:bg-field-fill-hover",
+            )}
+          >
+            <Store
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span className="truncate">{t("market.title")}</span>
+          </button>
+
+          {loading ? (
+            <div aria-busy="true" className="flex flex-col gap-1.5 px-1">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center gap-2.5 rounded-md px-2 py-2"
+                >
+                  <Skeleton className="size-6 shrink-0 rounded-md" />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <Skeleton className="h-3 w-24" />
+                    <Skeleton className="h-2.5 w-16" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col gap-2 px-2 py-3 text-destructive-text">
+              <PluginErrorText code={loadError.code} raw={loadError.raw} />
+              <div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs"
+                  onClick={() => void loadAll()}
+                >
+                  {t("plugins.actions.retry")}
+                </Button>
+              </div>
+            </div>
+          ) : filteredPlugins.length === 0 ? (
+            <p className="px-2.5 py-4 text-xs text-muted-foreground">
+              {query.trim()
+                ? t("plugins.emptySearch", { query: query.trim() })
+                : t("plugins.sidebarEmpty")}
+            </p>
+          ) : (
+            filteredPlugins.map((plugin) => {
+              const isSelected = selected === plugin.syncId;
+              const summary = summarizePluginRow(plugin, t);
+              return (
+                <button
+                  key={plugin.syncId}
+                  type="button"
+                  onClick={() => onSelect(plugin.syncId)}
+                  aria-current={isSelected ? "true" : undefined}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors focus-visible:focus-outline",
+                    isSelected ? "bg-raised" : "hover:bg-field-fill-hover",
+                  )}
+                >
+                  <PluginIcon
+                    name={plugin.name}
+                    seed={plugin.key}
+                    icon={plugin.icon}
+                    size="sm"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span
+                      className={cn(
+                        "truncate text-xs font-semibold",
+                        plugin.enabled
+                          ? "text-foreground"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {plugin.name}
+                    </span>
+                    <span className="truncate text-3xs text-muted-foreground">
+                      {summary.subtitle}
+                    </span>
+                  </span>
+                  {summary.mark ? <StatusMark state={summary.mark} /> : null}
+                </button>
+              );
+            })
+          )}
+        </nav>
+      </aside>
+
+      <main
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col bg-sheet",
+          !showingDetail && "max-md:hidden",
+        )}
+      >
+        {refreshError && selected !== "market" ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 bg-destructive-soft px-4 py-2 text-destructive-text"
+          >
+            <PluginErrorText
+              code={refreshError.code}
+              raw={refreshError.raw}
+              inline
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 text-xs"
+              onClick={() => void loadAll()}
+            >
+              {t("plugins.actions.retry")}
+            </Button>
+          </div>
+        ) : null}
+
+        {selected === "market" ? (
+          <MarketView
+            port={port}
+            selectedItemId={selectedMarketItemId}
+            onSelectItem={onSelectMarketItem}
+            onBackToList={() => onSelect(null)}
+            onOpenPlugin={(syncId) => {
+              void loadAll();
+              onSelect(syncId);
+            }}
+            onOpenApp={onOpenApp}
+          />
+        ) : loading ? (
+          <div
+            aria-busy="true"
+            className="mx-auto flex w-full max-w-[780px] flex-col gap-5 px-6 py-5"
+          >
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-8 rounded-lg" />
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-48" />
+              </div>
+            </div>
+            <Skeleton className="h-8 w-64 rounded-md" />
+            <Skeleton className="h-32 w-full rounded-lg" />
+          </div>
+        ) : loadError ? (
+          <div
+            role="alert"
+            className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center text-destructive-text"
+          >
+            <PluginErrorText code={loadError.code} raw={loadError.raw} />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void loadAll()}
+            >
+              {t("plugins.actions.retry")}
+            </Button>
+          </div>
+        ) : selectedPlugin ? (
+          <PluginDetail
+            plugin={selectedPlugin}
+            devices={devices}
+            agents={agents}
+            port={port}
+            onBack={() => onSelect(null)}
+            onPluginChanged={handlePluginChanged}
+            onReload={() => void loadAll()}
+            onUninstalled={() =>
+              handleUninstalled(selectedPlugin.syncId, selectedPlugin.name)
+            }
+          />
+        ) : plugins.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+            <Puzzle
+              className="size-8 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <div className="flex flex-col gap-1">
+              <h2 className="text-sm font-semibold text-foreground">
+                {t("plugins.empty.title")}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {t("plugins.empty.description")}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onSelect("market")}
+              >
+                {t("plugins.empty.browseMarket")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setAddOpen(true)}
+              >
+                {t("plugins.empty.addManually")}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center text-xs text-muted-foreground">
+            <p>{t("plugins.selectPrompt")}</p>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onSelect("market")}
+              >
+                {t("plugins.empty.browseMarket")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setAddOpen(true)}
+              >
+                {t("plugins.empty.addManually")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <AddPluginDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        devices={devices}
+        port={port}
+        onAdded={handleAdded}
+      />
+    </div>
+  );
+}
