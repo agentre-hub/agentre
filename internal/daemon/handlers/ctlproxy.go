@@ -300,14 +300,32 @@ func logCtlNotBound(ctx context.Context, where string, owner ctlSession, reason 
 		zap.String("conversationId", owner.conversationID), zap.String("reason", reason))
 }
 
-// awaitsCtlApproval 判断请求是不是一次要审批的写入(要发等待行)。记忆写入在会话里免审批
-// (spec 2026-11-11 决策 10),由桌面端直接执行,不发。解不开的正文交给执行者报错。
+// awaitsCtlApproval 判断请求是不是一次要审批的写入(要发等待行)。记忆写入与非破坏性审阅动作
+// 在会话里免审批,由桌面端直接执行,不发;审阅的 merge / close 沿用破坏性写入规则,需要审批。
+// 解不开的正文交给执行者报错。
 func awaitsCtlApproval(body []byte) bool {
 	var req agentrewire.CtlRequest
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, &req); err != nil {
 		return false
 	}
+	if _, destructive := destructiveReviewAction(req.GetReviewAction()); destructive {
+		return true
+	}
 	return req.GetWrite() != nil && req.GetWrite().GetKind() != agentrewire.CtlKind_CTL_KIND_MEMORY
+}
+
+func destructiveReviewAction(act *agentrewire.CtlReviewAction) (string, bool) {
+	if act == nil {
+		return "", false
+	}
+	switch act.GetAction().(type) {
+	case *agentrewire.CtlReviewAction_Merge:
+		return "merge", true
+	case *agentrewire.CtlReviewAction_Close:
+		return "close", true
+	default:
+		return "", false
+	}
 }
 
 // ── 控制台拥有的会话 ─────────────────────────────────────────────────────────
@@ -316,6 +334,14 @@ func (p *ctlProxy) serveConsoleResources(w http.ResponseWriter, r *http.Request,
 	var req agentrewire.CtlRequest
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, &req); err != nil {
 		writeCtlErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if actionName, destructive := destructiveReviewAction(req.GetReviewAction()); destructive {
+		if owner.turn == nil {
+			writeCtlErr(w, http.StatusConflict, "cannot ask for approval in this session: no turn is running")
+			return
+		}
+		p.approveConsoleReviewAction(w, r, owner, req.GetReviewAction(), actionName, body)
 		return
 	}
 	write := req.GetWrite()
@@ -328,6 +354,65 @@ func (p *ctlProxy) serveConsoleResources(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	p.approveConsoleWrite(w, r, owner, write, body)
+}
+
+// approveConsoleReviewAction 对控制台会话里的破坏性审阅动作（merge / close）出审批卡，
+// 批准后原样转发给 server。
+func (p *ctlProxy) approveConsoleReviewAction(w http.ResponseWriter, r *http.Request, owner ctlSession, act *agentrewire.CtlReviewAction, actionName string, body []byte) {
+	ctx := r.Context()
+	requestID := uuid.NewString()
+	after := actionName
+	card := &transcriptblocks.ToolApprovalBlock{
+		ToolKey:   agenttool.KeyCtl,
+		RequestID: requestID,
+		ToolName:  "ctl_" + actionName + "_review",
+		ToolInput: transcriptblocks.CtlApprovalInput{
+			Command: fmt.Sprintf("agrctl update review %s --%s", act.GetRef(), actionName),
+			Changes: []transcriptblocks.CtlApprovalChange{{
+				Op:   "update",
+				Kind: "review",
+				Name: act.GetRef(),
+				Fields: []transcriptblocks.CtlApprovalField{{
+					Field: "action",
+					After: &after,
+				}},
+			}},
+		}.ToolInput(),
+		Status: "pending",
+	}
+	ch := p.deps.Sessions.beginWait(owner.conversationID, card, owner.turn.ended())
+	sessionID, err := owner.turn.beginApproval(ctx, card)
+	if err != nil {
+		p.deps.Sessions.endWait(requestID)
+		writeCtlErr(w, http.StatusConflict, "cannot ask for approval in this session: "+err.Error())
+		return
+	}
+	announceCtlPending(w, fmt.Sprintf("session=%d", sessionID))
+	allow, answered := p.awaitAnswer(ctx, ch, requestID, owner.turn.ended())
+	switch {
+	case !answered && isClosed(owner.turn.ended()):
+		writeCtlErr(w, http.StatusConflict, "the turn ended before the approval was answered")
+	case !answered && ctx.Err() != nil:
+		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "")
+	case !allow:
+		owner.turn.resolveApproval(ctx, requestID, "denied", "")
+		writeCtlErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
+	default:
+		ctx := context.WithoutCancel(ctx)
+		status, raw, err := p.postServer(ctx, serverResourcesPath, body)
+		switch {
+		case err != nil:
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error())
+			p.writeServerErr(w, ctx, owner, err)
+			return
+		case status != http.StatusOK:
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw))
+			writeCtlRaw(w, status, raw)
+			return
+		}
+		owner.turn.resolveApproval(ctx, requestID, "approved", fmt.Sprintf("已执行 review %s (%s)", act.GetRef(), actionName))
+		writeCtlRaw(w, http.StatusOK, raw)
+	}
 }
 
 // approveConsoleWrite:预览(server 算变更清单)→ 本会话审批卡 → 批准后提交 server。

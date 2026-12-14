@@ -101,6 +101,11 @@ func dispatch(args []string, s *sys) error {
 		_, _ = fmt.Fprintln(s.stdout, sessionResourceUsage(verb))
 		return nil
 	}
+	if (verb == "list" || verb == "get" || verb == "create" || verb == "update") && len(rest) > 0 &&
+		(isReviewResource(rest[0]) || isAttachmentResource(rest[0])) && wantsHelp(rest[1:]) {
+		_, _ = fmt.Fprintln(s.stdout, reviewHelpText)
+		return nil
+	}
 	if deviceVerb(verb, rest) {
 		return runDevice(verb, rest[1:], s)
 	}

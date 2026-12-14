@@ -80,6 +80,9 @@ type Resources struct {
 	Probes ProviderProbes
 	// CLIModels 是 get agent 解析「跟随 CLI 默认」实际型号用的本机 CLI 目录；缺席时只写原因。
 	CLIModels CLIModelCatalog
+	// Reviews / Attachments 是审阅与附件读写网关；缺席时对应请求 503（不影响 ready）。
+	Reviews     ReviewService
+	Attachments AttachmentService
 }
 
 func (r Resources) ready() bool {
@@ -121,6 +124,10 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 	}
 	switch op := req.GetOp().(type) {
 	case *agentrewire.CtlRequest_List:
+		if op.List.GetKind() == agentrewire.CtlKind_CTL_KIND_REVIEW {
+			h.serveListReviews(w, r, cred, op.List)
+			return
+		}
 		items, err := h.listResources(r.Context(), op.List.GetKind())
 		if err != nil {
 			h.writeResourceErr(w, r, err)
@@ -128,6 +135,10 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 		}
 		writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_List{List: &agentrewire.CtlListResponse{Items: items}}})
 	case *agentrewire.CtlRequest_Get:
+		if op.Get.GetKind() == agentrewire.CtlKind_CTL_KIND_REVIEW {
+			h.serveGetReview(w, r, cred, op.Get)
+			return
+		}
 		res, err := h.getResource(r.Context(), op.Get.GetKind(), op.Get.GetId())
 		if err != nil {
 			h.writeResourceErr(w, r, err)
@@ -139,8 +150,14 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 		writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_Get{Get: &agentrewire.CtlGetResponse{Resource: res}}})
 	case *agentrewire.CtlRequest_Write:
 		h.serveWrite(w, r, cred, op.Write)
+	case *agentrewire.CtlRequest_ReviewAction:
+		h.serveReviewAction(w, r, cred, op.ReviewAction)
+	case *agentrewire.CtlRequest_AttachmentPut:
+		h.serveAttachmentPut(w, r, op.AttachmentPut)
+	case *agentrewire.CtlRequest_AttachmentGet:
+		h.serveAttachmentGet(w, r, op.AttachmentGet)
 	default:
-		writeErr(w, http.StatusBadRequest, "empty request: one of list, get, write is required")
+		writeErr(w, http.StatusBadRequest, "empty request: one of list, get, write, review_action, attachment_put, attachment_get is required")
 	}
 }
 

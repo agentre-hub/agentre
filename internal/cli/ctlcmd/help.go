@@ -40,8 +40,10 @@ Usage:
   agrctl import models <provider> (--all | <model id>...)          import upstream models (existing ones are skipped)
   agrctl list devices | get device <d> | update device <d> --name <n> | delete device <d> | upgrade device <d>
                                                 account mode only; see 'agrctl help device'
+  agrctl list reviews | get review <ref> | get attachment <id> -o <path|-> | create review | update review <ref>
+                                                local & hosted reviews; see 'agrctl help review'
 
-Resources: agent, department (dept), project (proj), provider, model, engine, memory.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, review.
 <ref> is a numeric id, a name, or a parent/child path (projects, departments);
 a model is <provider>/<model id>; a memory is its id (m58 or 58). Flags that name
 another resource (--department, --parent, --provider, --lead, …) take
@@ -299,6 +301,10 @@ func runHelp(args []string, w io.Writer) error {
 	}
 	if isSessionResource(args[0]) && len(args) == 1 {
 		_, _ = fmt.Fprintln(w, listSessionsUsage+"\n\n"+getSessionUsage)
+		return nil
+	}
+	if (isReviewResource(args[0]) || isAttachmentResource(args[0])) && len(args) == 1 {
+		_, _ = fmt.Fprintln(w, reviewHelpText)
 		return nil
 	}
 	spec := lookupKind(args[0])

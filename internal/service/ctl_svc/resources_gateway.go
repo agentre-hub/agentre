@@ -26,15 +26,17 @@ import (
 func ProductionResources() Resources {
 	ports := productionPorts()
 	return Resources{
-		Org:       orgSvcResources{},
-		Projects:  projectSvcResources{},
-		Providers: providerSvcResources{},
-		Engines:   engineSvcResources{},
-		Writers:   productionWriters(ports),
-		Cascade:   departmentWriter{ports},
-		Memory:    liveMemory{},
-		Probes:    liveProbes{providers: ports.providers},
-		CLIModels: liveCLIModels{},
+		Org:         orgSvcResources{},
+		Projects:    projectSvcResources{},
+		Providers:   providerSvcResources{},
+		Engines:     engineSvcResources{},
+		Writers:     productionWriters(ports),
+		Cascade:     departmentWriter{ports},
+		Memory:      liveMemory{},
+		Probes:      liveProbes{providers: ports.providers},
+		CLIModels:   liveCLIModels{},
+		Reviews:     liveReviews{},
+		Attachments: liveAttachments{},
 	}
 }
 
@@ -143,6 +145,7 @@ func (orgSvcResources) ListDepartments(ctx context.Context) ([]*agentrewire.CtlD
 func agentDocFrom(a *department_svc.AgentItem) *agentrewire.CtlAgent {
 	doc := &agentrewire.CtlAgent{
 		Id:           a.ID,
+		SyncId:       a.SyncID,
 		Name:         a.Name,
 		Description:  a.Description,
 		DepartmentId: a.DepartmentID,

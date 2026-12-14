@@ -39,6 +39,7 @@ type AgentToolDTO struct {
 // AgentItem 单条 Agent 记录（已 join 部门名 + 生效的引擎配置）。
 type AgentItem struct {
 	ID              int64          `json:"id"`
+	SyncID          string         `json:"syncId"`
 	Name            string         `json:"name"`
 	Description     string         `json:"description"`
 	AvatarColor     string         `json:"avatarColor"`
