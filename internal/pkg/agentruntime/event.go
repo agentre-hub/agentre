@@ -242,8 +242,8 @@ type PluginNotice struct {
 
 // TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
 type TurnOrigin struct {
-	Kind   string `json:"kind,omitempty"`
-	Name   string `json:"name,omitempty"`
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
 	Person string `json:"person,omitempty"`
 }
 
