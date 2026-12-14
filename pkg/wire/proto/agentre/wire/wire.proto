@@ -936,11 +936,14 @@ message PeerSessionControlResponse { bool already_handled = 1; }
 // 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
 // decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
 // （true 视作 "once"，false 视作 "deny"）。
+// answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
+// 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 message ToolApprovalAnswerRequest {
   string conversation_id = 1;
   string request_id = 2;
   bool allow = 3;
   string decision = 4;
+  string answered_by = 5;
 }
 message ToolApprovalAnswerResponse {}
 

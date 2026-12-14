@@ -3,8 +3,10 @@ package peer
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
@@ -161,4 +163,66 @@ func TestDesktopToolApprovalAnswer_GivenNoAuth_ThenAnswersLowercaseUnauthorized(
 
 	requirePeerWireError(t, err, -32001, "unauthorized")
 	require.Empty(t, chat.answered, "未鉴权的连接答掉了一张审批卡")
+}
+
+// Given 桌面端有一张挂起的审批卡，远端对端（设备名 box-b）经 TOOL_APPROVAL_ANSWER 作答，
+// When  请求带 answered_by、留空、超长含控制字符、或仅空白控制字符，
+// Then  非空时清洗后作为 AnsweredBy，空或清洗后为空时沿用对端设备名 box-b。
+func TestDesktopToolApprovalAnswer_AnsweredByRoundTrip(t *testing.T) {
+	cases := []struct {
+		name           string
+		answeredBy     string
+		wantAnsweredBy string
+	}{
+		{
+			name:           "插件跨设备作答携带署名",
+			answeredBy:     "Telegram · Alice",
+			wantAnsweredBy: "Telegram · Alice",
+		},
+		{
+			name:           "人类作答留空时退回对端设备名",
+			answeredBy:     "",
+			wantAnsweredBy: "box-b",
+		},
+		{
+			name:           "裁剪空白、剔除控制字符并按 200 rune 截断",
+			answeredBy:     "  \x00" + strings.Repeat("甲", 195) + "\r\n\t" + strings.Repeat("乙", 20) + "\x7f  ",
+			wantAnsweredBy: strings.Repeat("甲", 195) + strings.Repeat("乙", 5),
+		},
+		{
+			name:           "仅空白与控制字符视为留空退回对端设备名",
+			answeredBy:     " \t\r\n\x00\x1f ",
+			wantAnsweredBy: "box-b",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			waiter := make(chan agenttool.Decision, 1)
+			registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan agenttool.Decision{"ctl-ans": waiter}})
+
+			registry := NewProtobufInboundRegistry(productionProtobufInboundDeps(newDevicePortForward()))
+			clientTransport, serverTransport := peerProtoPipePair()
+			client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
+			server := protorpc.NewConn(serverTransport, registry)
+			server.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: "sha256:caller", DeviceName: "box-b"})
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			go client.Serve(ctx)
+			go server.Serve(ctx)
+
+			err := protorpc.CallMessage(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER),
+				&agentrewire.ToolApprovalAnswerRequest{
+					ConversationId: convID(1),
+					RequestId:      "ctl-ans",
+					Allow:          true,
+					AnsweredBy:     tc.answeredBy,
+				}, &agentrewire.ToolApprovalAnswerResponse{})
+			require.NoError(t, err)
+
+			dec := <-waiter
+			assert.Equal(t, agenttool.DecisionOnce, dec.Kind)
+			assert.Equal(t, tc.wantAnsweredBy, dec.AnsweredBy)
+		})
+	}
 }

@@ -445,6 +445,7 @@ func TestCtlProxy_ExtIdentity_AppAndPluginPolicyAndExecution(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, acct.answers, 1)
 	assert.True(t, acct.answers[0].Allow)
+	assert.Equal(t, "Telegram · Alice", acct.answers[0].AnsweredBy)
 
 	// 9. 插件回复已有会话即使未传 steer 也默认允许排队（会话运行中不拒跑）
 	rec = doCtlReq(t, h, http.MethodPost, "/ctl/v1/send", plgTok, map[string]any{

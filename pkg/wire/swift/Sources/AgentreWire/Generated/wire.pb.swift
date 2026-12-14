@@ -3054,6 +3054,8 @@ public nonisolated struct Agentre_Wire_PeerSessionControlResponse: Sendable {
 /// 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
 /// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
 /// （true 视作 "once"，false 视作 "deny"）。
+/// answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
+/// 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 public nonisolated struct Agentre_Wire_ToolApprovalAnswerRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3066,6 +3068,8 @@ public nonisolated struct Agentre_Wire_ToolApprovalAnswerRequest: Sendable {
   public var allow: Bool = false
 
   public var decision: String = String()
+
+  public var answeredBy: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -13682,7 +13686,7 @@ nonisolated extension Agentre_Wire_PeerSessionControlResponse: SwiftProtobuf.Mes
 
 nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolApprovalAnswerRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}request_id\0\u{1}allow\0\u{1}decision\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}request_id\0\u{1}allow\0\u{1}decision\0\u{3}answered_by\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13694,6 +13698,7 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
       case 2: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.allow) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.decision) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.answeredBy) }()
       default: break
       }
     }
@@ -13712,6 +13717,9 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
     if !self.decision.isEmpty {
       try visitor.visitSingularStringField(value: self.decision, fieldNumber: 4)
     }
+    if !self.answeredBy.isEmpty {
+      try visitor.visitSingularStringField(value: self.answeredBy, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13720,6 +13728,7 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
     if lhs.requestID != rhs.requestID {return false}
     if lhs.allow != rhs.allow {return false}
     if lhs.decision != rhs.decision {return false}
+    if lhs.answeredBy != rhs.answeredBy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

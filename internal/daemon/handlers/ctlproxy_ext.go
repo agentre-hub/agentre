@@ -864,6 +864,7 @@ func (p *ctlProxy) serveExtAnswer(w http.ResponseWriter, r *http.Request, sub ex
 	if isApproval {
 		in.Allow = dec == extidentity.DecisionOnce
 		in.Deny = dec == extidentity.DecisionDeny
+		in.AnsweredBy = p.extAnsweredBy(r.Context(), sub, req.As)
 	}
 	kind, err := acct.Answer(r.Context(), in)
 	if err != nil {

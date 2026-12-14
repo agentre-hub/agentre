@@ -224,11 +224,17 @@ describe("typed protobuf RPC methods", () => {
       requestId: "req-1",
       allow: true,
       decision: "session",
+      answeredBy: "Telegram · Alice",
     });
     expect(ProtobufRpcCodec.decode(answer).body).toMatchObject({
       case: "typedMethodRequest",
       method: "toolApprovalAnswer",
-      value: { requestId: "req-1", allow: true, decision: "session" },
+      value: {
+        requestId: "req-1",
+        allow: true,
+        decision: "session",
+        answeredBy: "Telegram · Alice",
+      },
     });
 
     const run = encodeRpcMethodRequest(3n, rpcMethods.runtimeRun, {

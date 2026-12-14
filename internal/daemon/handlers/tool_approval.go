@@ -27,9 +27,13 @@ func (c *CtlSessions) AnswerToolApproval(ctx context.Context, request *agentrewi
 	if err != nil {
 		return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: err.Error()}
 	}
+	answeredBy := agenttool.SanitizeAnsweredBy(request.GetAnsweredBy())
+	if answeredBy == "" {
+		answeredBy = peerName(ctx)
+	}
 	if err := c.AnswerApproval(request.GetConversationId(), request.GetRequestId(), agenttool.Decision{
 		Kind:       kind,
-		AnsweredBy: peerName(ctx),
+		AnsweredBy: answeredBy,
 	}); err != nil {
 		return nil, err
 	}

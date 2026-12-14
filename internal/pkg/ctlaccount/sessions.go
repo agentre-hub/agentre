@@ -74,6 +74,8 @@ type AnswerInput struct {
 	HasText       bool
 	Allow, Deny   bool
 	Message       string
+	// AnsweredBy 在插件代答另一台设备上的审批卡时填写回答者署名（人类作答留空）。
+	AnsweredBy string
 }
 
 // savedSession 是账号会话索引（GET /v1/agent-sessions）的一行。
@@ -696,7 +698,12 @@ func (a *Client) Answer(ctx context.Context, in AnswerInput) (string, error) {
 		if in.Message != "" {
 			return "", Usagef("an approval card takes no --message")
 		}
-		_, err := wirecall.ToolApprovalAnswer(ctx, h.conn, &agentrewire.ToolApprovalAnswerRequest{ConversationId: in.Session, RequestId: in.Item, Allow: in.Allow})
+		_, err := wirecall.ToolApprovalAnswer(ctx, h.conn, &agentrewire.ToolApprovalAnswerRequest{
+			ConversationId: in.Session,
+			RequestId:      in.Item,
+			Allow:          in.Allow,
+			AnsweredBy:     in.AnsweredBy,
+		})
 		return "approval", a.answerErr(err, h, in)
 	}
 	return "", errors.New(errPendingGone)

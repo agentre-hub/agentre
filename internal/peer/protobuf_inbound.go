@@ -422,9 +422,11 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 			if err != nil {
 				return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: err.Error()}
 			}
-			answeredBy := ""
-			if conn := protorpc.ConnFromContext(ctx); conn != nil {
-				answeredBy = conn.Auth().DeviceName
+			answeredBy := agenttool.SanitizeAnsweredBy(request.GetAnsweredBy())
+			if answeredBy == "" {
+				if conn := protorpc.ConnFromContext(ctx); conn != nil {
+					answeredBy = conn.Auth().DeviceName
+				}
 			}
 			if err := deps.AnswerToolApproval(ctx, request.GetConversationId(), request.GetRequestId(), agenttool.Decision{
 				Kind:       kind,

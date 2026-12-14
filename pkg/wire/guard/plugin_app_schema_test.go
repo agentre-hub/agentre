@@ -60,6 +60,7 @@ func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchCon
 	answerReq := msgs.ByName("ToolApprovalAnswerRequest")
 	require.NotNil(t, answerReq)
 	assert.NotNil(t, answerReq.Fields().ByName("decision"))
+	assert.NotNil(t, answerReq.Fields().ByName("answered_by"))
 
 	reqEv := msgs.ByName("ToolApprovalRequested")
 	require.NotNil(t, reqEv)

@@ -76,6 +76,27 @@ func TestDecisionAllowed(t *testing.T) {
 	assert.False(t, Decision{}.Allowed())
 }
 
+func TestSanitizeAnsweredBy(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "正常展示名保留", raw: "Telegram · Alice", want: "Telegram · Alice"},
+		{name: "裁剪首尾空白", raw: "  Telegram · Alice \t\n ", want: "Telegram · Alice"},
+		{name: "剔除控制字符", raw: "Tele\x00gram\r\n · \x07Alice\x7f", want: "Telegram · Alice"},
+		{name: "超长按 rune 截断到 200", raw: strings.Repeat("测", 220), want: strings.Repeat("测", 200)},
+		{name: "恰好 200 rune 不截断", raw: strings.Repeat("a", 200), want: strings.Repeat("a", 200)},
+		{name: "仅空白与控制字符归为空串", raw: " \t\r\n\x00\x1f\x7f ", want: ""},
+		{name: "空串保持空串", raw: "", want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, SanitizeAnsweredBy(tc.raw))
+		})
+	}
+}
+
 // Given 内置写工具收到 session/always 回答（或带回答者），
 // When  WriteGate 完成审批并回写终态，
 // Then  内置工具把非 deny 决议收敛为 once，并原样保留回答者写入 Finish。

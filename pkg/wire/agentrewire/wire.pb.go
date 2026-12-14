@@ -7641,12 +7641,15 @@ func (x *PeerSessionControlResponse) GetAlreadyHandled() bool {
 // 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
 // decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
 // （true 视作 "once"，false 视作 "deny"）。
+// answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
+// 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 type ToolApprovalAnswerRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	RequestId      string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Allow          bool                   `protobuf:"varint,3,opt,name=allow,proto3" json:"allow,omitempty"`
 	Decision       string                 `protobuf:"bytes,4,opt,name=decision,proto3" json:"decision,omitempty"`
+	AnsweredBy     string                 `protobuf:"bytes,5,opt,name=answered_by,json=answeredBy,proto3" json:"answered_by,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -7705,6 +7708,13 @@ func (x *ToolApprovalAnswerRequest) GetAllow() bool {
 func (x *ToolApprovalAnswerRequest) GetDecision() string {
 	if x != nil {
 		return x.Decision
+	}
+	return ""
+}
+
+func (x *ToolApprovalAnswerRequest) GetAnsweredBy() string {
+	if x != nil {
+		return x.AnsweredBy
 	}
 	return ""
 }
@@ -25010,13 +25020,15 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\vdeny_reason\x18\x06 \x01(\tR\n" +
 	"denyReason\"E\n" +
 	"\x1aPeerSessionControlResponse\x12'\n" +
-	"\x0falready_handled\x18\x01 \x01(\bR\x0ealreadyHandled\"\x95\x01\n" +
+	"\x0falready_handled\x18\x01 \x01(\bR\x0ealreadyHandled\"\xb6\x01\n" +
 	"\x19ToolApprovalAnswerRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x14\n" +
 	"\x05allow\x18\x03 \x01(\bR\x05allow\x12\x1a\n" +
-	"\bdecision\x18\x04 \x01(\tR\bdecision\"\x1c\n" +
+	"\bdecision\x18\x04 \x01(\tR\bdecision\x12\x1f\n" +
+	"\vanswered_by\x18\x05 \x01(\tR\n" +
+	"answeredBy\"\x1c\n" +
 	"\x1aToolApprovalAnswerResponse\"\xe6\x03\n" +
 	"\rEngineProfile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x17\n" +

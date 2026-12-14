@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // DecisionKind 是工具审批的四选决议（契约词表）。
@@ -86,4 +87,27 @@ func ClampDecision(kind DecisionKind, offers []string) DecisionKind {
 	default:
 		return DecisionDeny
 	}
+}
+
+// MaxAnsweredByRunes 是工具审批回答者展示名允许的最大 rune 长度。
+const MaxAnsweredByRunes = 200
+
+// SanitizeAnsweredBy 清洗外部传入的审批回答者展示名：剔除控制字符、裁剪首尾空白并按 rune
+// 截断到 MaxAnsweredByRunes。结果仅作展示文案，绝不参与鉴权；清洗后为空串时调用方应回落默认展示名。
+func SanitizeAnsweredBy(raw string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, raw)
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" {
+		return ""
+	}
+	runes := []rune(cleaned)
+	if len(runes) > MaxAnsweredByRunes {
+		cleaned = strings.TrimSpace(string(runes[:MaxAnsweredByRunes]))
+	}
+	return cleaned
 }

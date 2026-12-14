@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
+	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -278,3 +279,97 @@ func (s *memSteerSource) Consume(id string) (SteerSourceEntry, bool) {
 	return e, ok
 }
 func (s *memSteerSource) Forget(id string) { delete(s.m, id) }
+
+// Given agentred 上有一张挂起的审批卡，远端对端（设备名 box-b）通过 TOOL_APPROVAL_ANSWER 线协议作答，
+// When  请求带 answered_by、留空、超长含控制字符、或仅空白控制字符，
+// Then  非空时清洗后作为卡片 AnsweredBy（覆盖对端设备名），空或清洗后为空时沿用对端设备名 box-b。
+func TestCtlSessions_AnswerToolApproval_AnsweredByRoundTrip(t *testing.T) {
+	cases := []struct {
+		name           string
+		answeredBy     string
+		wantAnsweredBy string
+	}{
+		{
+			name:           "插件跨设备作答携带署名",
+			answeredBy:     "Telegram · Alice",
+			wantAnsweredBy: "Telegram · Alice",
+		},
+		{
+			name:           "人类作答留空时退回对端设备名",
+			answeredBy:     "",
+			wantAnsweredBy: "box-b",
+		},
+		{
+			name:           "裁剪空白、剔除控制字符并按 200 rune 截断",
+			answeredBy:     "  \x00" + strings.Repeat("甲", 195) + "\r\n\t" + strings.Repeat("乙", 20) + "\x7f  ",
+			wantAnsweredBy: strings.Repeat("甲", 195) + strings.Repeat("乙", 5),
+		},
+		{
+			name:           "仅空白与控制字符视为留空退回对端设备名",
+			answeredBy:     " \t\r\n\x00\x1f ",
+			wantAnsweredBy: "box-b",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctl, _, _, notifier := setupPluginTurn(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			reg := protorpc.NewRegistry()
+			protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER),
+				func() *agentrewire.ToolApprovalAnswerRequest { return &agentrewire.ToolApprovalAnswerRequest{} },
+				ctl.AnswerToolApproval,
+			)
+			cEnd, sEnd := relaypeer.Pipe()
+			client := protorpc.NewConn(protorpc.NewPayloadFrameConn(cEnd), protorpc.NewRegistry())
+			server := protorpc.NewConn(protorpc.NewPayloadFrameConn(sEnd), reg)
+			server.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: "sha256:box-b", DeviceName: "box-b"})
+			go client.Serve(ctx)
+			go server.Serve(ctx)
+			t.Cleanup(func() {
+				_ = client.Close()
+				_ = server.Close()
+			})
+
+			resCh := make(chan agenttool.Decision, 1)
+			go func() {
+				dec, err := ctl.RequestPluginApproval(ctx, ctlTestConversation, agenttool.PluginApprovalRequest{
+					RequestID:    "p-ans",
+					PluginSyncID: "plg-gh",
+					PluginName:   "GitHub",
+					ToolName:     "create_pr",
+				})
+				if err == nil {
+					resCh <- dec
+				}
+			}()
+			require.Eventually(t, func() bool {
+				return len(ctl.PendingApprovals(ctlTestConversation)) == 1
+			}, time.Second, 5*time.Millisecond)
+
+			err := protorpc.CallMessage(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER),
+				&agentrewire.ToolApprovalAnswerRequest{
+					ConversationId: ctlTestConversation,
+					RequestId:      "p-ans",
+					Allow:          true,
+					AnsweredBy:     tc.answeredBy,
+				}, &agentrewire.ToolApprovalAnswerResponse{})
+			require.NoError(t, err)
+
+			dec := <-resCh
+			assert.Equal(t, tc.wantAnsweredBy, dec.AnsweredBy)
+
+			var sawRes *agentruntime.ToolApprovalResolved
+			for _, ev := range notifier.snapshot() {
+				if r, ok := ev.(agentruntime.ToolApprovalResolved); ok {
+					cp := r
+					sawRes = &cp
+				}
+			}
+			require.NotNil(t, sawRes)
+			assert.Equal(t, tc.wantAnsweredBy, sawRes.AnsweredBy)
+		})
+	}
+}
