@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ChatReviewMessage } from "../chat-review-messages";
 import { parseReviewMessage } from "../review-message-parser";
+import {
+  TranscriptRenderContext,
+  TranscriptRowView,
+  type TranscriptRenderContextValue,
+  type TranscriptRowViewProps,
+} from "../../transcript/transcript-row-view";
 import { renderWithI18n } from "../__testing__/test-helpers";
 
 // 与 pkg/syncwire/review/message_test.go 生成结果完全一致的真实模板样例。
@@ -235,5 +241,69 @@ describe("ChatReviewMessage", () => {
     // 收起原文
     fireEvent.click(screen.getByTestId("chat-review-toggle-raw"));
     expect(screen.queryByTestId("chat-review-raw")).toBeNull();
+  });
+
+  it("Given a user transcript row containing a review message When rendered via TranscriptRowView Then renders ChatReviewMessage and forwards click to ctx.onOpenReviewMessage", () => {
+    const onOpenReviewMessage = vi.fn();
+    const ctx: TranscriptRenderContextValue = {
+      agentName: "Dev",
+      agentAvatar: <span />,
+      sessionId: 1,
+      onOpenReviewMessage,
+    };
+    const row: TranscriptRowViewProps["row"] = {
+      key: "msg-1:0",
+      messageId: 1,
+      isFirstOfMessage: true,
+      isLastOfMessage: true,
+      autonomous: false,
+      message: {
+        id: 1,
+        sessionId: 1,
+        role: "user",
+        blocks: [{ type: "text", text: FIXTURES.commentReply }],
+        model: "",
+        promptTokens: 0,
+        completionTokens: 0,
+        cachedTokens: 0,
+        cacheCreationTokens: 0,
+        reasoningTokens: 0,
+        totalInputTokens: 0,
+        durationMs: 0,
+        errorText: "",
+        seq: 1,
+        createtime: 1700000000000,
+      },
+      item: {
+        type: "text",
+        text: FIXTURES.commentReply,
+        streaming: false,
+        uiStateKey: "msg-1:0",
+      },
+    };
+    renderWithI18n(
+      <TranscriptRenderContext.Provider value={ctx}>
+        <TranscriptRowView
+          row={row}
+          liveTail=""
+          liveBlocks={undefined}
+          liveRetry={null}
+          showIndicator={false}
+          compacting={false}
+          reconnecting={false}
+          fallbackModel=""
+        />
+      </TranscriptRenderContext.Provider>,
+    );
+
+    const refBtn = screen.getByTestId("chat-review-ref");
+    fireEvent.click(refBtn);
+    expect(onOpenReviewMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "commentReply",
+        reviewShortId: "9REV0001",
+        threadShortId: "00000099",
+      }),
+    );
   });
 });

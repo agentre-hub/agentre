@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   FolderTree,
   GitCompareArrows,
+  GitPullRequestArrow,
   Globe,
   Info,
   Link2,
@@ -9,6 +10,8 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+
+import type { ReviewSideFocusTarget } from "@agentre-hub/agentre-ui";
 
 import { useFileSettingsStore } from "@/stores/file-settings-store";
 import { useSessionRoot } from "@/stores/session-root-store";
@@ -37,12 +40,18 @@ import {
   DirectoryToolWindow,
   OutlineToolWindow,
   RelationsToolWindowEntry,
+  ReviewToolWindowEntry,
   SessionInfoToolWindowEntry,
   TerminalToolWindowEntry,
   WebPreviewToolWindowEntry,
   type ChatContextData,
 } from "./context-windows";
 import { deriveOutline } from "./derive";
+import {
+  mintReviewFocusNonce,
+  useConversationReviews,
+} from "./review-tool-window";
+import { getDesktopReviewPorts } from "../reviews/review-ports-desktop";
 import { useGitChanges } from "./views/use-git-changes";
 import { useGitState } from "./views/use-git-state";
 import { useSessionRootSync } from "./views/use-session-root-sync";
@@ -77,6 +86,12 @@ type Props = {
   onRefreshProcesses?: () => void;
   /** 从「变更」工具窗发起或打开已有审阅时的导航回调。 */
   onOpenReview?: (id: string) => void;
+  /** 当前会话跨端 UUID（用于侧边「审阅」工具窗匹配会话审阅）。 */
+  conversation?: string;
+  /** 当前会话 Agent 名称（用于「整理成审阅」整理中提示）。 */
+  agentName?: string;
+  /** 外部（如对话流审阅消息点击）请求侧边「审阅」定位的目标。 */
+  reviewFocusTarget?: ReviewSideFocusTarget | null;
   /** 新建会话提示页：不显示图标条与工具窗（见 ToolWindowLayout）。 */
   hidden?: boolean;
   /** 编辑区（对话内容页与文件预览列），由工具窗骨架摆在左边。 */
@@ -107,6 +122,9 @@ function ChatContextToolWindowsImpl({
   processes,
   onRefreshProcesses,
   onOpenReview,
+  conversation = "",
+  agentName,
+  reviewFocusTarget: externalReviewFocusTarget,
   hidden = false,
   children,
 }: Props) {
@@ -174,6 +192,28 @@ function ChatContextToolWindowsImpl({
   // 「关联」四组数据在这一层取一次：窗口收起时图标条也要它的提醒圆点与标题数量。
   const relations = useSessionRelations({ sessionId, enabled: !hidden });
 
+  // 「审阅」工具窗：订阅当前会话关联审阅，供图标圆点（待我处理）与侧边面板共享。
+  const reviewPorts = React.useMemo(() => getDesktopReviewPorts(), []);
+  const conversationReviews = useConversationReviews(
+    conversation,
+    reviewPorts,
+    !hidden && Boolean(conversation),
+  );
+  const [internalReviewFocus, setInternalReviewFocus] =
+    React.useState<ReviewSideFocusTarget | null>(null);
+  const onOpenSideReview = React.useCallback((reviewId: string) => {
+    setInternalReviewFocus({ reviewId, nonce: mintReviewFocusNonce() });
+    useToolWindowLayout.getState().show("review");
+  }, []);
+  const effectiveReviewFocusTarget = React.useMemo(() => {
+    if (!externalReviewFocusTarget) return internalReviewFocus;
+    if (!internalReviewFocus) return externalReviewFocusTarget;
+    return (externalReviewFocusTarget.nonce ?? 0) >=
+      (internalReviewFocus.nonce ?? 0)
+      ? externalReviewFocusTarget
+      : internalReviewFocus;
+  }, [externalReviewFocusTarget, internalReviewFocus]);
+
   // 轮数 = 用户消息数；累计用量只读消息自己的记录列（子代理用量不计入）。
   const turns = React.useMemo(
     () => messages.filter((m) => m.role === "user").length,
@@ -210,6 +250,12 @@ function ChatContextToolWindowsImpl({
       sessionInfo,
       refreshProcesses: onRefreshProcesses,
       onOpenReview,
+      onOpenSideReview,
+      conversation,
+      agentName,
+      reviewPorts,
+      hasConversationReview: conversationReviews.reviews.length > 0,
+      reviewFocusTarget: effectiveReviewFocusTarget,
     }),
     [
       sessionId,
@@ -230,6 +276,12 @@ function ChatContextToolWindowsImpl({
       sessionInfo,
       onRefreshProcesses,
       onOpenReview,
+      onOpenSideReview,
+      conversation,
+      agentName,
+      reviewPorts,
+      conversationReviews.reviews.length,
+      effectiveReviewFocusTarget,
     ],
   );
 
@@ -270,6 +322,13 @@ function ChatContextToolWindowsImpl({
         content: <ChangesToolWindow />,
       },
       {
+        id: "review",
+        label: t("chatContext.review.label"),
+        icon: GitPullRequestArrow,
+        alert: conversationReviews.needsMe,
+        content: <ReviewToolWindowEntry />,
+      },
+      {
         id: "directory",
         label: t("chatContext.directory.label"),
         icon: FolderTree,
@@ -304,7 +363,14 @@ function ChatContextToolWindowsImpl({
         content: <TerminalToolWindowEntry />,
       },
     ],
-    [t, changesCount, terminalRunning, relations.count, relations.overlapAlert],
+    [
+      t,
+      changesCount,
+      conversationReviews.needsMe,
+      terminalRunning,
+      relations.count,
+      relations.overlapAlert,
+    ],
   );
 
   return (

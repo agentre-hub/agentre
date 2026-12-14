@@ -1,6 +1,9 @@
 import * as React from "react";
 
-import type { PlanActionStream } from "@agentre-hub/agentre-ui";
+import type {
+  ParsedReviewMessage,
+  PlanActionStream,
+} from "@agentre-hub/agentre-ui";
 
 type UseTranscriptCallbacksOptions = {
   onRerun?: (messageId: number) => void;
@@ -11,6 +14,7 @@ type UseTranscriptCallbacksOptions = {
   onPlanActionStarted?: (stream: PlanActionStream, userText: string) => void;
   onStopSubagent?: (toolUseId: string) => void | Promise<void>;
   onStopLocalCommand?: (terminalId: string) => void | Promise<void>;
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
 };
 
 type TranscriptCallbacks = {
@@ -25,6 +29,7 @@ type TranscriptCallbacks = {
   ) => void;
   stableOnStopSubagent: (toolUseId: string) => void | Promise<void>;
   stableOnStopLocalCommand: (terminalId: string) => void | Promise<void>;
+  stableOnOpenReviewMessage: (target: ParsedReviewMessage) => void;
   hasStopLocalCommand: boolean;
 };
 
@@ -40,6 +45,7 @@ function useTranscriptCallbacks({
   onPlanActionStarted,
   onStopSubagent,
   onStopLocalCommand,
+  onOpenReviewMessage,
 }: UseTranscriptCallbacksOptions): TranscriptCallbacks {
   const onRerunRef = React.useRef(onRerun);
   const onContinueRef = React.useRef(onContinue);
@@ -49,6 +55,7 @@ function useTranscriptCallbacks({
   const onPlanActionStartedRef = React.useRef(onPlanActionStarted);
   const onStopSubagentRef = React.useRef(onStopSubagent);
   const onStopLocalCommandRef = React.useRef(onStopLocalCommand);
+  const onOpenReviewMessageRef = React.useRef(onOpenReviewMessage);
   React.useEffect(() => {
     onRerunRef.current = onRerun;
     onContinueRef.current = onContinue;
@@ -58,6 +65,7 @@ function useTranscriptCallbacks({
     onPlanActionStartedRef.current = onPlanActionStarted;
     onStopSubagentRef.current = onStopSubagent;
     onStopLocalCommandRef.current = onStopLocalCommand;
+    onOpenReviewMessageRef.current = onOpenReviewMessage;
   });
   const stableOnRerun = React.useCallback((id: number) => {
     onRerunRef.current?.(id);
@@ -87,6 +95,12 @@ function useTranscriptCallbacks({
   const stableOnStopLocalCommand = React.useCallback((terminalId: string) => {
     return onStopLocalCommandRef.current?.(terminalId);
   }, []);
+  const stableOnOpenReviewMessage = React.useCallback(
+    (target: ParsedReviewMessage) => {
+      onOpenReviewMessageRef.current?.(target);
+    },
+    [],
+  );
   const hasStopLocalCommand = onStopLocalCommand !== undefined;
 
   return {
@@ -98,6 +112,7 @@ function useTranscriptCallbacks({
     stableOnPlanActionStarted,
     stableOnStopSubagent,
     stableOnStopLocalCommand,
+    stableOnOpenReviewMessage,
     hasStopLocalCommand,
   };
 }

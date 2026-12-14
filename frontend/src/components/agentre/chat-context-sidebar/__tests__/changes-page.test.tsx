@@ -197,6 +197,7 @@ describe("「变更」工具窗 · 图标条", () => {
     ).toEqual([
       "Outline",
       "Changes",
+      "Review",
       "Web preview",
       "Directory",
       "Relations",
@@ -222,6 +223,8 @@ describe("「变更」工具窗 · 图标条", () => {
     stripButton("Outline").focus();
     await user.keyboard("{ArrowDown}");
     expect(stripButton("Changes")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(stripButton("Review")).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(stripButton("Web preview")).toHaveFocus();
     await user.keyboard("{ArrowDown}");

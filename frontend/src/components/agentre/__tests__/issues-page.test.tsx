@@ -23,6 +23,7 @@ const appMocks = vi.hoisted(() => ({
   IssueDelete: vi.fn(),
   IssueMove: vi.fn(),
   IssueSessionsOfIssues: vi.fn(),
+  ReviewsOfIssues: vi.fn().mockResolvedValue([]),
   IssueLinkSession: vi.fn(),
   IssueCreateLabel: vi.fn(),
   IssueUpdateLabel: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("../../../../wailsjs/runtime/runtime", () => ({
   EventsOn: () => () => {},
 }));
 
+import i18n from "@/i18n";
 import { useProjectListStore } from "@/stores/project-list-store";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
@@ -719,7 +721,7 @@ describe("IssuesPage 开始会话与关联会话", () => {
       agentId: 7,
       workMode: "",
       seed: {
-        text: "fix OAuth state loss\n\nthe callback drops it",
+        text: `fix OAuth state loss\n\nthe callback drops it\n\n${i18n.t("issues.startSession.reviewHint")}`,
         issueId: 142,
         engineProfileId: 9,
         execDevice: "fp-box",
@@ -743,7 +745,9 @@ describe("IssuesPage 开始会话与关联会话", () => {
     const meta = newTabMeta();
     expect(meta).toMatchObject({ kind: "new", projectId: 4, agentId: 3 });
     const seed = (meta as { seed: Record<string, unknown> }).seed;
-    expect(seed.text).toBe("fix OAuth state loss");
+    expect(seed.text).toBe(
+      `fix OAuth state loss\n\n${i18n.t("issues.startSession.reviewHint")}`,
+    );
     expect(seed.engineProfileId).toBeUndefined();
     expect(seed.execDevice).toBeUndefined();
     expect(seed.providerKey).toBeUndefined();

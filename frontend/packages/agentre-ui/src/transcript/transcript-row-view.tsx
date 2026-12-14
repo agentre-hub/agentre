@@ -22,6 +22,11 @@ import {
   prepareMentionText,
 } from "../chat-input/mentions/transcript";
 import { useUiTranslation } from "../i18n";
+import {
+  ChatReviewMessage,
+  parseReviewMessage,
+  type ParsedReviewMessage,
+} from "../review";
 import { ImageViewer, type ViewerImage } from "../image-viewer/image-viewer";
 import { copyImageWithToast } from "../lib/clipboard-image";
 import {
@@ -149,6 +154,8 @@ export type TranscriptRenderContextValue = {
    * 改用 `ShortcutHintsProvider`。不传与桌面一致。
    */
   hideShortcutHints?: boolean;
+  /** 点击对话流里审阅消息上的审阅标识时回调宿主（打开侧边审阅面板或编辑区 diff）。 */
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
 };
 
 export const TranscriptRenderContext =
@@ -1218,11 +1225,19 @@ function MessageBody({
   item,
   cwd,
   sessionId,
+  isAssistant,
+  onOpenReviewMessage,
 }: {
   item: Extract<TranscriptRowItem, { type: "text" }>;
   cwd?: string;
   sessionId?: number;
+  isAssistant?: boolean;
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
 }) {
+  const parsedReview = React.useMemo(
+    () => (isAssistant ? null : parseReviewMessage(item.text)),
+    [isAssistant, item.text],
+  );
   const { text: mentionText, refs: mentionRefs } = React.useMemo(
     () => prepareMentionText(item.text),
     [item.text],
@@ -1232,6 +1247,15 @@ function MessageBody({
       mentionRefs.length > 0 ? makeMentionDecorator(mentionRefs) : undefined,
     [mentionRefs],
   );
+  if (parsedReview) {
+    return (
+      <ChatReviewMessage
+        text={item.text}
+        parsed={parsedReview}
+        onOpenReview={onOpenReviewMessage}
+      />
+    );
+  }
   return (
     <MarkdownText
       cwd={cwd}
@@ -1286,6 +1310,8 @@ type RenderItemViewProps = {
   running: boolean;
   /** 消息级耗时(块级无来源),活动块组头的耗时槽用;运行中不显示。 */
   durationMs?: number;
+  /** 是否为助手消息；仅用户消息参与审阅消息卡片识别。 */
+  isAssistant: boolean;
 };
 
 function RenderItemView(props: RenderItemViewProps) {
@@ -1307,6 +1333,7 @@ function RenderItemContent({
   messageId,
   running,
   durationMs,
+  isAssistant,
 }: RenderItemViewProps) {
   const { t } = useUiTranslation();
   const ctx = React.useContext(TranscriptRenderContext);
@@ -1321,7 +1348,13 @@ function RenderItemContent({
           text={item.text}
         />
       ) : (
-        <MessageBody item={item} cwd={ctx?.cwd} sessionId={ctx?.sessionId} />
+        <MessageBody
+          item={item}
+          cwd={ctx?.cwd}
+          sessionId={ctx?.sessionId}
+          isAssistant={isAssistant}
+          onOpenReviewMessage={ctx?.onOpenReviewMessage}
+        />
       );
     case "plan":
       return (
@@ -1737,6 +1770,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
             messageId={row.messageId}
             running={isTurnRunningRow}
             durationMs={m.durationMs}
+            isAssistant={isAssistant}
           />
           {tailAttachments}
         </ChatMessage>
@@ -1768,6 +1802,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
             messageId={row.messageId}
             running={isTurnRunningRow}
             durationMs={m.durationMs}
+            isAssistant={isAssistant}
           />
           {tailAttachments}
         </div>

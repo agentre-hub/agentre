@@ -207,8 +207,8 @@ describe("工具窗快捷键", () => {
 
   it("Then 工具窗快捷键里只有两个区域开关可改绑，其余固定", () => {
     const defs = REGISTRY.filter((d) => d.scope === "toolWindows");
-    // 七个工具窗切换 + 专注 + ⇧Esc + Esc + ⇧⌘' + ⌘0 + 底部 / 右侧区域开关。
-    expect(defs).toHaveLength(14);
+    // 八个工具窗切换 + 专注 + ⇧Esc + Esc + ⇧⌘' + ⌘0 + 底部 / 右侧区域开关。
+    expect(defs).toHaveLength(15);
     expect(defs.filter((d) => d.rebindable).map((d) => d.id)).toEqual([
       TOOL_WINDOW_REGION_TOGGLE_IDS.bottom,
       TOOL_WINDOW_REGION_TOGGLE_IDS.right,

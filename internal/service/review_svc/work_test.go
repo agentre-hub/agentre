@@ -16,6 +16,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 )
 
@@ -45,26 +47,53 @@ func TestStopWork_ResumeWork_RequestReview_And_ChatOnlyReply(t *testing.T) {
 
 		Convey("When RequestReview「整理成审阅」：正常发送、重复拒绝、轮次结束后恢复可点、不可运行 agrctl 拒绝", func() {
 			env := newReviewTestEnv(t)
+			var notifiedKinds [][]string
+			sync_svc.SetConfigChangeEmitter(func(kinds []string) {
+				notifiedKinds = append(notifiedKinds, append([]string(nil), kinds...))
+			})
+			t.Cleanup(func() { sync_svc.SetConfigChangeEmitter(nil) })
+
 			env.sessions.EXPECT().Find(env.ctx, int64(10)).Return(&chat_entity.Session{
 				ID: 10, ConversationID: "conv-10", AgentID: 2, ProjectID: 3, Title: "普通会话",
 			}, nil).Times(3)
+
+			st0, err := env.svc.SessionArrangeStatus(env.ctx, 10)
+			So(err, ShouldBeNil)
+			So(st0.CanRun, ShouldBeTrue)
+			So(st0.Arranging, ShouldBeFalse)
 
 			res, err := env.svc.RequestReview(env.ctx, &review_svc.RequestReviewRequest{SessionID: 10, HasCode: true})
 			So(err, ShouldBeNil)
 			So(res.Delivery.State, ShouldEqual, review_svc.DeliveryStateSent)
 
+			st1, err := env.svc.SessionArrangeStatus(env.ctx, 10)
+			So(err, ShouldBeNil)
+			So(st1.Arranging, ShouldBeTrue)
+
 			// 已有待处理请求 → ReviewArrangePending
 			_, err = env.svc.RequestReview(env.ctx, &review_svc.RequestReviewRequest{SessionID: 10, HasCode: true})
 			So(errCodeOf(err), ShouldEqual, code.ReviewArrangePending)
 
-			// 轮次结束后恢复可点
+			// 轮次结束后恢复可点并通知前端刷新
+			notifiedKinds = nil
 			env.svc.OnSessionTurnEnded(env.ctx, chat_svc.TurnEndedEvent{SessionID: 10, ConversationID: "conv-10"})
+			So(notifiedKinds, ShouldResemble, [][]string{{syncwire.KindReview}})
+
+			st2, err := env.svc.SessionArrangeStatus(env.ctx, 10)
+			So(err, ShouldBeNil)
+			So(st2.Arranging, ShouldBeFalse)
+
 			_, err = env.svc.RequestReview(env.ctx, &review_svc.RequestReviewRequest{SessionID: 10, HasCode: false})
 			So(err, ShouldBeNil)
 
-			// 只读沙箱无法运行 agrctl → ReviewArrangeUnavailable
+			// 只读沙箱无法运行 agrctl → ReviewArrangeUnavailable & ReasonCode = codex_read_only
 			env.messenger.canRunAgrctl = false
 			env.messenger.cantRunReason = "codex read-only sandbox cannot run agrctl"
+			stRO, err := env.svc.SessionArrangeStatus(env.ctx, 11)
+			So(err, ShouldBeNil)
+			So(stRO.CanRun, ShouldBeFalse)
+			So(stRO.ReasonCode, ShouldEqual, "codex_read_only")
+
 			env.sessions.EXPECT().Find(env.ctx, int64(11)).Return(&chat_entity.Session{ID: 11, ConversationID: "conv-11"}, nil)
 			_, err = env.svc.RequestReview(env.ctx, &review_svc.RequestReviewRequest{SessionID: 11})
 			So(errCodeOf(err), ShouldEqual, code.ReviewArrangeUnavailable)

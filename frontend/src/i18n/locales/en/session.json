@@ -226,6 +226,10 @@
           "hint": "Same as clicking its icon on the tool window strip",
           "label": "Show / Hide Relations"
         },
+        "review": {
+          "hint": "Same as clicking its icon on the tool window strip",
+          "label": "Show / Hide Review"
+        },
         "returnFocus": {
           "hint": "Moves focus from a tool window back to the input box",
           "label": "Back to Input Box"

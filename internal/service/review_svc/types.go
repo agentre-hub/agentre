@@ -272,6 +272,7 @@ type DeliveryResult struct {
 	DeviceFingerprint devicefp.Carrier
 	Title             string
 	QueueID           string
+	Text              string
 	Err               string
 }
 
@@ -731,6 +732,14 @@ type RequestReviewRequest struct {
 // RequestReviewResult 是「整理成审阅」的返回。
 type RequestReviewResult struct {
 	Delivery DeliveryResult
+}
+
+// SessionArrangeStatus 描述会话「整理成审阅」的 agrctl 能力与当前是否处于整理中。
+type SessionArrangeStatus struct {
+	CanRun     bool
+	ReasonCode string
+	Reason     string
+	Arranging  bool
 }
 
 // MutationResult 是审阅主体变更后的返回。

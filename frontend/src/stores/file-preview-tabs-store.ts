@@ -14,9 +14,22 @@ import i18n from "@/i18n";
 export type FilePreviewSegment = "render" | "text" | "split";
 
 /**
- * 打开预览的行来自哪里：目录页 / 「未提交」档。首视图由它决定（spec 决策 9）。
+ * 打开预览的行来自哪里：目录页 / 「未提交」档 / 侧边审阅代码文件。首视图由它决定（spec 决策 9）。
  */
-export type PreviewSourceMode = "directory" | "git";
+export type PreviewSourceMode = "directory" | "git" | "review";
+
+/** 审阅代码文件 diff 标签在 preview-tabs store 里的工作根前缀（避免与普通目录/git 标签冲突）。 */
+export const REVIEW_TAB_ROOT_PREFIX = "review:";
+
+export function reviewTabRoot(reviewId: string): string {
+  return `${REVIEW_TAB_ROOT_PREFIX}${reviewId}`;
+}
+
+export function reviewIdFromTabRoot(root: string): string | null {
+  if (!root.startsWith(REVIEW_TAB_ROOT_PREFIX)) return null;
+  const id = root.slice(REVIEW_TAB_ROOT_PREFIX.length);
+  return id || null;
+}
 
 /**
  * 一个预览标签。path 是会话级 relPath，也是标签在会话内的唯一键（同一文件至多一个
@@ -34,6 +47,8 @@ export type FilePreviewTab = {
   path: string;
   segment: FilePreviewSegment | null;
   sourceMode: PreviewSourceMode;
+  /** 仅 sourceMode === "review" 时存在，指向该标签归属的审阅 syncId。 */
+  reviewId?: string;
   isPreview: boolean;
   isPinned: boolean;
   activatedAt: number;
@@ -123,6 +138,12 @@ type FilePreviewTabsState = {
     target: PreviewTargetInput,
     sourceMode: PreviewSourceMode,
   ) => void;
+  /** 在对话编辑区打开某份审阅里单个代码文件的 diff 标签（带行评论）。 */
+  openReviewPreview: (
+    sessionId: number,
+    reviewId: string,
+    path: string,
+  ) => FilePreviewTab | null;
   /**
    * 补回一个被单击「原地替换」吞掉的临时标签；只供行的双击手势自我修复用，见
    * sidebar-row.tsx。已经存在同路径标签时是 no-op（不覆盖双击自己已经建立的状态）。
@@ -179,6 +200,7 @@ const VALID_PREVIEW_SEGMENTS: ReadonlySet<FilePreviewSegment> = new Set([
 const VALID_SOURCE_MODES: ReadonlySet<PreviewSourceMode> = new Set([
   "directory",
   "git",
+  "review",
 ]);
 
 // sanitizeTab 校验单个持久化标签：任一字段非法或缺失就返回 null，调用方据此丢弃它所在
@@ -210,11 +232,19 @@ function sanitizeTab(value: unknown): FilePreviewTab | null {
   ) {
     return null;
   }
+  const reviewId =
+    sourceMode === "review"
+      ? typeof tab.reviewId === "string" && tab.reviewId !== ""
+        ? tab.reviewId
+        : reviewIdFromTabRoot(tab.root)
+      : null;
+  if (sourceMode === "review" && !reviewId) return null;
   return {
     root: tab.root,
     path: tab.path,
     segment: tab.segment as FilePreviewSegment | null,
     sourceMode,
+    ...(reviewId ? { reviewId } : {}),
     isPreview: tab.isPreview,
     isPinned: tab.isPinned,
     activatedAt: tab.activatedAt,
@@ -550,6 +580,61 @@ export const useFilePreviewTabsStore = create<FilePreviewTabsState>()(
           };
           return commitOrWarn(state, sessionId, insertTab(entry, tab));
         });
+      },
+      openReviewPreview: (sessionId, reviewId, path) => {
+        const trimmedReviewId = reviewId.trim();
+        if (
+          !Number.isInteger(sessionId) ||
+          sessionId <= 0 ||
+          trimmedReviewId === "" ||
+          path === ""
+        ) {
+          return null;
+        }
+        const root = reviewTabRoot(trimmedReviewId);
+        let clobbered: FilePreviewTab | null = null;
+        set((state) => {
+          const entry = state.previewTabsBySession[sessionId] ?? EMPTY_ENTRY;
+          const existing = entry.tabs.findIndex((tab) =>
+            isTab(tab, { root, path }),
+          );
+          if (existing >= 0) {
+            const activated = activate(entry, existing);
+            const tabs = [...activated.tabs];
+            tabs[existing] = {
+              ...tabs[existing],
+              sourceMode: "review",
+              reviewId: trimmedReviewId,
+              reveal: null,
+            };
+            return commit(state, sessionId, { ...activated, tabs });
+          }
+          const previewIdx = entry.tabs.findIndex((tab) => tab.isPreview);
+          const replaced = previewIdx >= 0 ? entry.tabs[previewIdx] : null;
+          clobbered = replaced;
+          const tab: FilePreviewTab = {
+            root,
+            path,
+            segment: null,
+            sourceMode: "review",
+            reviewId: trimmedReviewId,
+            isPreview: true,
+            isPinned: false,
+            activatedAt: stamp(),
+            reveal: null,
+          };
+          if (replaced) {
+            const tabs = [...entry.tabs];
+            tabs[previewIdx] = tab;
+            return commit(state, sessionId, {
+              tabs,
+              activePath: path,
+              activeRoot: root,
+            });
+          }
+          return commitOrWarn(state, sessionId, insertTab(entry, tab));
+        });
+        return clobbered;
       },
       restoreClobberedPreviewTab: (sessionId, tab) =>
         set((state) => {

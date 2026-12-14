@@ -30,7 +30,12 @@ import {
 } from "../ui/tooltip";
 
 import { useMentionPicker } from "./mentions";
-import type { Attachment, ReviewAgent, ReviewPorts } from "./types";
+import type {
+  Attachment,
+  DeliverableAttachment,
+  ReviewAgent,
+  ReviewPorts,
+} from "./types";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_COMMENT_ATTACHMENTS = 10;
@@ -54,6 +59,24 @@ export function isImageAttachment(
   a: Pick<Attachment, "mime" | "name">,
 ): boolean {
   return a.mime.startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(a.name);
+}
+
+/** 按 MIME 与扩展名将交付物附件归类为 image / markdown / text / file（桌面端与网页端共用）。 */
+export function classifyDeliverableKind(
+  a: Pick<Attachment, "mime" | "name">,
+): DeliverableAttachment["kind"] {
+  if (isImageAttachment(a)) return "image";
+  if (a.mime === "text/markdown" || /\.mdx?$/i.test(a.name)) {
+    return "markdown";
+  }
+  if (
+    a.mime.startsWith("text/") ||
+    a.mime === "application/json" ||
+    /\.(txt|log|json|ya?ml|toml|csv|xml|ts|tsx|js|go|py|sh)$/i.test(a.name)
+  ) {
+    return "text";
+  }
+  return "file";
 }
 
 export function fileIconFor(name: string, mime: string) {

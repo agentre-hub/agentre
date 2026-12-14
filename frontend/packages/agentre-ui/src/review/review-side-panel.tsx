@@ -62,7 +62,7 @@ import { collectWorkConversations, deriveWork, needsMe } from "./work";
 
 /** 「整理成审阅」按钮的三种状态。 */
 export type ArrangeReviewState =
-  | { state: "idle"; onArrange: () => void }
+  | { state: "idle"; onArrange: () => void; error?: string }
   | {
       state: "arranging";
       agentName?: string;
@@ -300,6 +300,21 @@ export function ReviewSidePanel({
               >
                 {arrange.reason}
               </p>
+            ) : null}
+            {arrange.state === "idle" && arrange.error ? (
+              <Alert
+                variant="destructive"
+                data-testid="side-review-arrange-error"
+                className="w-full text-left"
+              >
+                <AlertCircle aria-hidden="true" />
+                <AlertDescription
+                  data-selectable-text="true"
+                  className="break-words text-2xs"
+                >
+                  {arrange.error}
+                </AlertDescription>
+              </Alert>
             ) : null}
           </>
         ) : null}

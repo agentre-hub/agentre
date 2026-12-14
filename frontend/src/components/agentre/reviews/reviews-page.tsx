@@ -11,7 +11,7 @@ import {
 import { GetReview, OpenPath } from "../../../../wailsjs/go/app/App";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 
-import { createDesktopReviewPorts } from "./review-ports-desktop";
+import { getDesktopReviewPorts } from "./review-ports-desktop";
 
 /**
  * 把本机宿主仓库根路径与审阅里的相对路径拼成可交给 OpenPath 的绝对路径；
@@ -40,7 +40,7 @@ export function ReviewsPage() {
   const rawTail = params["*"] ?? "";
   const detailId = rawTail ? decodeURIComponent(rawTail.split("/")[0]) : "";
 
-  const ports = React.useMemo(() => createDesktopReviewPorts(), []);
+  const ports = React.useMemo(() => getDesktopReviewPorts(), []);
 
   // 仅当当前审阅的代码宿主是本机且具备本机路径时，才提供「用默认应用打开」。
   const [localHostPath, setLocalHostPath] = React.useState<string>("");

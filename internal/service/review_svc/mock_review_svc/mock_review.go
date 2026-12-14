@@ -443,6 +443,21 @@ func (mr *MockReviewSvcMockRecorder) ReviewsOfIssues(ctx, issueIDs any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReviewsOfIssues", reflect.TypeOf((*MockReviewSvc)(nil).ReviewsOfIssues), ctx, issueIDs)
 }
 
+// SessionArrangeStatus mocks base method.
+func (m *MockReviewSvc) SessionArrangeStatus(ctx context.Context, sessionID int64) (*review_svc.SessionArrangeStatus, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SessionArrangeStatus", ctx, sessionID)
+	ret0, _ := ret[0].(*review_svc.SessionArrangeStatus)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SessionArrangeStatus indicates an expected call of SessionArrangeStatus.
+func (mr *MockReviewSvcMockRecorder) SessionArrangeStatus(ctx, sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SessionArrangeStatus", reflect.TypeOf((*MockReviewSvc)(nil).SessionArrangeStatus), ctx, sessionID)
+}
+
 // SetMark mocks base method.
 func (m *MockReviewSvc) SetMark(ctx context.Context, req *review_svc.SetMarkRequest) (*review_svc.MarkMutationResult, error) {
 	m.ctrl.T.Helper()

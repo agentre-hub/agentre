@@ -205,4 +205,18 @@ describe("queued-messages-store", () => {
     useQueuedMessagesStore.getState().__reset();
     expect(useQueuedMessagesStore.getState().dropped).toBeNull();
   });
+
+  it("Given the AI took a message before the enqueue answer reached the page, When it is appended afterwards, Then it is not shown as queued", () => {
+    const store = useQueuedMessagesStore.getState();
+    store.consume(1, ["early"]);
+    store.append(1, { id: "early", text: "already read", cancellable: true });
+    store.append(1, { id: "later", text: "waiting", cancellable: true });
+
+    expect(
+      useQueuedMessagesStore
+        .getState()
+        .queuedBySession.get(1)
+        ?.items.map((m) => m.id),
+    ).toEqual(["later"]);
+  });
 });

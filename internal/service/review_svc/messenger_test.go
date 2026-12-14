@@ -75,6 +75,7 @@ func TestChatMessenger_DeliveryFallbacks_CancelQueued_And_CanRunAgrctl(t *testin
 			res := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleOrigin, Conversation: "conv-1"}, "请改", nil)
 			So(res.State, ShouldEqual, review_svc.DeliveryStateQueued)
 			So(res.QueueID, ShouldEqual, "q-9")
+			So(res.Text, ShouldEqual, "请改")
 		})
 
 		Convey("When Send 报忙但 Enqueue 报无活跃轮（刚结束），Then 有界重试 Send 并成功发出", func() {

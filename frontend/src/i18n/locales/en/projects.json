@@ -22,7 +22,10 @@
       "linkFailed": "The session was created but could not be linked to this task"
     },
     "deleted": "Deleted \"{{title}}\"",
-    "undo": "Undo"
+    "undo": "Undo",
+    "startSession": {
+      "reviewHint": "When done, please submit a review with a checklist via `agrctl create review`."
+    }
   },
   "projectMerge": {
     "title": "Merge “{{name}}” with another project",

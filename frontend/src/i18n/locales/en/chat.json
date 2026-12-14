@@ -116,6 +116,18 @@
       "reviewDisabledNoProject": "This session is not linked to a project",
       "reviewDisabledNotRepo": "This directory is not a git repository"
     },
+    "review": {
+      "label": "Review",
+      "arrangeFailed": "Failed to send arrange review request",
+      "openMessageFailed": "Could not open this review",
+      "openMessageNotFound": "This review no longer exists",
+      "arrangeUnavailable": {
+        "builtin": "Built-in backend cannot run agrctl",
+        "codexReadOnly": "Codex read-only sandbox cannot run agrctl",
+        "noBackend": "No backend capable of running agrctl is configured",
+        "unsupported": "This backend cannot run agrctl"
+      }
+    },
     "row": {
       "menu": "More actions",
       "preview": "Preview",

@@ -14,7 +14,7 @@ import {
   ReviewSourceOfSession,
   ReviewsOfConversation,
 } from "../../../../../wailsjs/go/app/App";
-import { createDesktopReviewPorts } from "../../reviews/review-ports-desktop";
+import { getDesktopReviewPorts } from "../../reviews/review-ports-desktop";
 import {
   useChatSidebarStore,
   type ChangesView,
@@ -33,6 +33,8 @@ type Props = {
   projectId?: number;
   branch?: string;
   onOpenReview?: (id: string) => void;
+  /** 本会话已有未结束审阅时优先在对话侧边「审阅」工具窗打开。 */
+  onOpenSideReview?: (id: string) => void;
   /** 会话有一个 git 工作目录；为 false（不是 git 仓库或没有工作目录）时只给一句说明。 */
   gitAvailable: boolean;
   git: GitChangesState;
@@ -54,6 +56,7 @@ export function ChangesPanel({
   projectId,
   branch,
   onOpenReview,
+  onOpenSideReview,
   gitAvailable,
   git,
   onRetry,
@@ -70,6 +73,7 @@ export function ChangesPanel({
             gitAvailable={gitAvailable}
             branch={branch}
             onOpenReview={onOpenReview}
+            onOpenSideReview={onOpenSideReview}
           />
           {gitAvailable ? <ViewSwitch view={view} /> : null}
         </div>
@@ -102,16 +106,18 @@ export type StartReviewButtonProps = {
   gitAvailable: boolean;
   branch?: string;
   onOpenReview?: (id: string) => void;
+  onOpenSideReview?: (id: string) => void;
 };
 
 /** 「变更」工具窗标题栏的「发起审阅」按钮：没挂项目或不是 git 仓库时禁用并提示原因；
- * 本会话该分支已有未结束审阅时直接打开它，否则弹出预填好的新建审阅对话框。 */
+ * 本会话已有未结束审阅时直接打开侧边「审阅」工具窗，否则弹出预填好的新建审阅对话框。 */
 export function StartReviewButton({
   sessionId,
   projectId,
   gitAvailable,
   branch,
   onOpenReview,
+  onOpenSideReview,
 }: StartReviewButtonProps) {
   const { t } = useTranslation();
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -122,7 +128,7 @@ export function StartReviewButton({
     taskId?: string;
     originSessionId?: string;
   }>({});
-  const ports = React.useMemo(() => createDesktopReviewPorts(), []);
+  const ports = React.useMemo(() => getDesktopReviewPorts(), []);
 
   const hasProject = typeof projectId === "number" && projectId > 0;
   const disabledReason = !hasProject
@@ -147,9 +153,16 @@ export function StartReviewButton({
             currentBranch !== "" &&
             r.sourceBranch === currentBranch,
         );
-        if (openSameBranch) {
-          const targetId = openSameBranch.syncId || String(openSameBranch.id);
-          onOpenReview?.(targetId);
+        const openExisting =
+          openSameBranch ??
+          (existing ?? []).find((r) => OPEN_REVIEW_STATUSES.has(r.status));
+        if (openExisting) {
+          const targetId = openExisting.syncId || String(openExisting.id);
+          if (onOpenSideReview) {
+            onOpenSideReview(targetId);
+          } else {
+            onOpenReview?.(targetId);
+          }
           return;
         }
       }
@@ -172,7 +185,16 @@ export function StartReviewButton({
     } finally {
       setBusy(false);
     }
-  }, [branch, busy, disabledReason, onOpenReview, projectId, sessionId, t]);
+  }, [
+    branch,
+    busy,
+    disabledReason,
+    onOpenReview,
+    onOpenSideReview,
+    projectId,
+    sessionId,
+    t,
+  ]);
 
   const tooltip = disabledReason ?? t("chatContext.changes.startReview");
 

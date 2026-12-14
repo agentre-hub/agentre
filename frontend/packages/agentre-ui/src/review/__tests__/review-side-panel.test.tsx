@@ -631,4 +631,27 @@ describe("ReviewSidePanel", () => {
       within(buttonsRow).getByTestId("review-approve"),
     ).toBeInTheDocument();
   });
+
+  it("Given arrange idle state with delivery error When rendered Then shows error alert next to organize button", async () => {
+    const ports = createMockPorts({
+      list: vi.fn().mockResolvedValue([]),
+    });
+    renderWithI18n(
+      <ReviewSidePanel
+        conversation="conv-empty"
+        ports={ports}
+        nav={createMockNav()}
+        theme="light"
+        arrange={{
+          state: "idle",
+          onArrange: vi.fn(),
+          error: "agent session offline",
+        }}
+        onOpenCodeFile={vi.fn()}
+      />,
+    );
+
+    const err = await screen.findByTestId("side-review-arrange-error");
+    expect(err).toHaveTextContent("agent session offline");
+  });
 });

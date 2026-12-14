@@ -169,6 +169,8 @@ func (s *reviewSvc) RequestReview(ctx context.Context, req *RequestReviewRequest
 	}, prompt, nil)
 	if d.State == DeliveryStateFailed {
 		s.clearPendingArrange(sess.ID)
+	} else {
+		sync_svc.NotifyConfigChanged(syncwire.KindReview)
 	}
 
 	logger.Ctx(ctx).Info("review_svc.RequestReview: arrange prompt delivered",
@@ -176,12 +178,50 @@ func (s *reviewSvc) RequestReview(ctx context.Context, req *RequestReviewRequest
 	return &RequestReviewResult{Delivery: d}, nil
 }
 
+// SessionArrangeStatus 查询会话能否运行 agrctl 以及当前是否处于「整理中」（由 Go 侧单一真源维护）。
+func (s *reviewSvc) SessionArrangeStatus(ctx context.Context, sessionID int64) (*SessionArrangeStatus, error) {
+	if sessionID <= 0 || s.messenger == nil {
+		return &SessionArrangeStatus{CanRun: false, ReasonCode: "no_backend"}, nil
+	}
+	arranging := s.isPendingArrange(sessionID)
+	canRun, reason, err := s.messenger.CanRunAgrctl(ctx, sessionID)
+	if err != nil {
+		if hasErrCode(err, code.ChatSessionNotFound) {
+			return &SessionArrangeStatus{CanRun: false, ReasonCode: "no_backend", Arranging: arranging}, nil
+		}
+		return nil, err
+	}
+	if canRun {
+		return &SessionArrangeStatus{CanRun: true, Arranging: arranging}, nil
+	}
+	return &SessionArrangeStatus{
+		CanRun:     false,
+		ReasonCode: classifyAgrctlReasonCode(reason),
+		Reason:     reason,
+		Arranging:  arranging,
+	}, nil
+}
+
+func classifyAgrctlReasonCode(reason string) string {
+	lower := strings.ToLower(strings.TrimSpace(reason))
+	switch {
+	case strings.Contains(lower, "codex") && strings.Contains(lower, "read-only"):
+		return "codex_read_only"
+	case strings.Contains(lower, "builtin"):
+		return "builtin"
+	case strings.Contains(lower, "no backend") || strings.Contains(lower, "session not found"):
+		return "no_backend"
+	default:
+		return "unsupported"
+	}
+}
+
 // OnSessionTurnEnded 在会话一轮结束时由 chat_svc 异步回调：
-// 1. 清除该会话的「整理成审阅」待处理态（恢复可点）；
+// 1. 清除该会话的「整理成审阅」待处理态（恢复可点），若确实清除了待处理态则通知界面刷新；
 // 2. 若这一轮源自某条已投递的对话串回复，且 agent 在本轮结束前未写回该对话串，则记录 chat_reply_*。
 func (s *reviewSvc) OnSessionTurnEnded(ctx context.Context, ev chat_svc.TurnEndedEvent) {
-	if ev.SessionID > 0 {
-		s.clearPendingArrange(ev.SessionID)
+	if ev.SessionID > 0 && s.clearPendingArrange(ev.SessionID) {
+		sync_svc.NotifyConfigChanged(syncwire.KindReview)
 	}
 	conv := strings.TrimSpace(ev.ConversationID)
 	if conv == "" {
@@ -257,10 +297,20 @@ func (s *reviewSvc) tryMarkPendingArrange(sessionID int64) bool {
 	return true
 }
 
-func (s *reviewSvc) clearPendingArrange(sessionID int64) {
+func (s *reviewSvc) isPendingArrange(sessionID int64) bool {
 	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	return s.pendingArrange[sessionID]
+}
+
+func (s *reviewSvc) clearPendingArrange(sessionID int64) bool {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if !s.pendingArrange[sessionID] {
+		return false
+	}
 	delete(s.pendingArrange, sessionID)
-	s.stateMu.Unlock()
+	return true
 }
 
 func (s *reviewSvc) trackThreadReplyWatch(conversation string, reviewID, threadID int64, threadSyncID string, repliedAt int64) {

@@ -300,6 +300,7 @@ type ReviewDeliveryDTO struct {
 	DeviceFingerprint devicefp.Carrier `json:"deviceFingerprint"`
 	Title             string           `json:"title"`
 	QueueID           string           `json:"queueId"`
+	Text              string           `json:"text,omitempty"`
 	Err               string           `json:"err"`
 }
 
@@ -351,16 +352,17 @@ type ReviewMergeRequest struct {
 
 // ReviewMergeResultDTO 是合并审阅分支返回 DTO。
 type ReviewMergeResultDTO struct {
-	Ok            bool               `json:"ok"`
-	Review        *ReviewSummaryDTO  `json:"review,omitempty"`
-	Merged        bool               `json:"merged,omitempty"`
-	Pushed        bool               `json:"pushed,omitempty"`
-	UpstreamState string             `json:"upstreamState,omitempty"`
-	UpstreamError string             `json:"upstreamError,omitempty"`
-	ErrorCode     string             `json:"errorCode,omitempty"`
-	Detail        string             `json:"detail,omitempty"`
-	Files         []string           `json:"files,omitempty"`
-	Delivery      *ReviewDeliveryDTO `json:"delivery,omitempty"`
+	Ok            bool                `json:"ok"`
+	Review        *ReviewSummaryDTO   `json:"review,omitempty"`
+	Merged        bool                `json:"merged,omitempty"`
+	Pushed        bool                `json:"pushed,omitempty"`
+	UpstreamState string              `json:"upstreamState,omitempty"`
+	UpstreamError string              `json:"upstreamError,omitempty"`
+	ErrorCode     string              `json:"errorCode,omitempty"`
+	Detail        string              `json:"detail,omitempty"`
+	Files         []string            `json:"files,omitempty"`
+	Delivery      *ReviewDeliveryDTO  `json:"delivery,omitempty"`
+	Deliveries    []ReviewDeliveryDTO `json:"deliveries"`
 }
 
 // ReviewFilesRequest 是读取审阅文件变更清单请求。
@@ -686,12 +688,18 @@ func (a *App) MergeReview(req ReviewMergeRequest) (*ReviewMergeResultDTO, error)
 		}
 		return nil, codedError(err)
 	}
+	deliveryDTO := toReviewDeliveryDTO(res.Delivery)
+	deliveries := []ReviewDeliveryDTO{}
+	if deliveryDTO != nil {
+		deliveries = append(deliveries, *deliveryDTO)
+	}
 	out := &ReviewMergeResultDTO{
-		Ok:       res.Merged && res.Refusal == nil,
-		Review:   toReviewSummaryDTO(res.Review),
-		Merged:   res.Merged,
-		Pushed:   res.Pushed,
-		Delivery: toReviewDeliveryDTO(res.Delivery),
+		Ok:         res.Merged && res.Refusal == nil,
+		Review:     toReviewSummaryDTO(res.Review),
+		Merged:     res.Merged,
+		Pushed:     res.Pushed,
+		Delivery:   deliveryDTO,
+		Deliveries: deliveries,
 	}
 	if res.Review != nil {
 		out.UpstreamState = res.Review.UpstreamState
@@ -1107,6 +1115,43 @@ func (a *App) ReviewLookupConversations(conversations []string) ([]*ReviewConver
 	return out, nil
 }
 
+// ReviewAgrctlCapabilityDTO 描述某个会话是否具备运行 agrctl 的能力、不可用原因与是否正在整理中。
+type ReviewAgrctlCapabilityDTO struct {
+	CanRun     bool   `json:"canRun"`
+	ReasonCode string `json:"reasonCode,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Arranging  bool   `json:"arranging"`
+}
+
+// ReviewRequestReview 向普通会话发送「整理成审阅」请求，返回投递状态。
+func (a *App) ReviewRequestReview(sessionID int64, hasCode bool) (*ReviewDeliveryDTO, error) {
+	res, err := review_svc.Default().RequestReview(a.ctx, &review_svc.RequestReviewRequest{
+		SessionID: sessionID,
+		HasCode:   hasCode,
+	})
+	if err != nil {
+		return nil, codedError(err)
+	}
+	return toReviewDeliveryDTO(&res.Delivery), nil
+}
+
+// ReviewSessionCanRunAgrctl 查询某个会话能否运行 agrctl 以及当前是否正在「整理成审阅」。
+func (a *App) ReviewSessionCanRunAgrctl(sessionID int64) (*ReviewAgrctlCapabilityDTO, error) {
+	st, err := review_svc.Default().SessionArrangeStatus(a.ctx, sessionID)
+	if err != nil {
+		return nil, codedError(err)
+	}
+	if st == nil {
+		return &ReviewAgrctlCapabilityDTO{CanRun: false, ReasonCode: "no_backend"}, nil
+	}
+	return &ReviewAgrctlCapabilityDTO{
+		CanRun:     st.CanRun,
+		ReasonCode: st.ReasonCode,
+		Reason:     st.Reason,
+		Arranging:  st.Arranging,
+	}, nil
+}
+
 // ── DTO 转换辅助 ───────────────────────────────────────────────────────────────
 
 func toAttachmentRefInputs(in []ReviewAttachmentInputDTO) []review_svc.AttachmentRefInput {
@@ -1434,6 +1479,7 @@ func toReviewDeliveryDTO(d *review_svc.DeliveryResult) *ReviewDeliveryDTO {
 		DeviceFingerprint: d.DeviceFingerprint,
 		Title:             d.Title,
 		QueueID:           d.QueueID,
+		Text:              d.Text,
 		Err:               d.Err,
 	}
 }

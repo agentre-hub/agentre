@@ -416,6 +416,7 @@ describe("ChatContextToolWindows · three tool windows", () => {
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
       "Outline",
       "Changes",
+      "Review",
       "Web preview",
       "Directory",
       "Relations",
@@ -424,6 +425,7 @@ describe("ChatContextToolWindows · three tool windows", () => {
     ]);
     expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual([
       "true",
+      "false",
       "false",
       "false",
       "false",

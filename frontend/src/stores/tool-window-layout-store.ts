@@ -8,6 +8,7 @@ import { persist } from "zustand/middleware";
 export const TOOL_WINDOW_IDS = [
   "outline",
   "changes",
+  "review",
   "webPreview",
   "directory",
   "relations",
@@ -41,6 +42,7 @@ export const DEFAULT_TOOL_WINDOW_SLOTS: Readonly<Record<ToolWindowId, SlotId>> =
   {
     outline: "rightTop",
     changes: "rightTop",
+    review: "rightTop",
     webPreview: "rightTop",
     directory: "rightBottom",
     relations: "rightBottom",
@@ -79,6 +81,7 @@ export const DEFAULT_TOOL_WINDOW_MODES: Readonly<
 > = {
   outline: "pinned",
   changes: "pinned",
+  review: "pinned",
   webPreview: "pinned",
   directory: "pinned",
   relations: "pinned",

@@ -8,7 +8,7 @@ import {
   type ReviewSummary,
 } from "@agentre-hub/agentre-ui";
 
-import { createDesktopReviewPorts } from "./review-ports-desktop";
+import { getDesktopReviewPorts } from "./review-ports-desktop";
 
 const EMPTY_LIVE: LiveSessionsMap = {};
 
@@ -19,7 +19,7 @@ const EMPTY_LIVE: LiveSessionsMap = {};
  * 同时响应审阅数据变更（ports.subscribe）与关联会话实时状态变更（ports.subscribeLive）。
  */
 export function useReviewNeedsMe(): number {
-  const ports = React.useMemo(() => createDesktopReviewPorts(), []);
+  const ports = React.useMemo(() => getDesktopReviewPorts(), []);
   const [rows, setRows] = React.useState<ReviewSummary[]>([]);
   const [live, setLive] = React.useState<LiveSessionsMap>(EMPTY_LIVE);
 

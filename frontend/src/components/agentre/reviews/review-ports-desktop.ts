@@ -2,7 +2,7 @@
 //
 // 纯映射函数均单独导出以便单测覆盖；`createDesktopReviewPorts` 负责组装 Wails 调用与事件订阅。
 import {
-  isImageAttachment,
+  classifyDeliverableKind,
   parseUpstreamReason,
   type ActionResult,
   type Attachment,
@@ -877,9 +877,12 @@ function mapMergeRefusal(code?: string): MergeRefusal | null {
 export function mapMergeResult(
   dto: Omit<
     appModels.ReviewMergeResultDTO,
-    "convertValues" | "review" | "delivery"
+    "convertValues" | "review" | "delivery" | "deliveries"
   > & {
     delivery?: Omit<appModels.ReviewDeliveryDTO, "convertValues"> | null;
+    deliveries?: ReadonlyArray<
+      Omit<appModels.ReviewDeliveryDTO, "convertValues">
+    > | null;
   },
 ): MergeResult {
   if (!dto.ok) {
@@ -1121,19 +1124,53 @@ function toAttachmentInputDTOs(
   }));
 }
 
-function classifyDeliverableKind(a: Attachment): DeliverableAttachment["kind"] {
-  if (isImageAttachment(a)) return "image";
-  if (a.mime === "text/markdown" || /\.mdx?$/i.test(a.name)) {
-    return "markdown";
+export type ReviewDeliveryLike = Omit<
+  appModels.ReviewDeliveryDTO,
+  "convertValues"
+>;
+
+/**
+ * 把后端审阅写操作返回的 queued 投递同步进 useQueuedMessagesStore：
+ * readLiveSessions 从该 store 读取 queuedIds，桌面端才能显示「排队中」与「撤回」，
+ * 并在随后的 steer_consumed 事件到来时自动清掉。
+ */
+export function recordQueuedDeliveries(
+  primary?: ReviewDeliveryLike | null,
+  all?: ReadonlyArray<ReviewDeliveryLike | null | undefined> | null,
+): void {
+  const list: Array<ReviewDeliveryLike | null | undefined> = [];
+  if (all && all.length > 0) list.push(...all);
+  if (primary) list.push(primary);
+  if (list.length === 0) return;
+
+  const store = useQueuedMessagesStore.getState();
+  const seen = new Set<string>();
+  for (const d of list) {
+    if (!d || d.state !== "queued") continue;
+    if (!d.sessionId || d.sessionId <= 0 || !d.queueId) continue;
+    const key = `${d.sessionId}:${d.queueId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    store.append(d.sessionId, {
+      id: d.queueId,
+      text: d.text ?? "",
+      cancellable: true,
+    });
   }
-  if (
-    a.mime.startsWith("text/") ||
-    a.mime === "application/json" ||
-    /\.(txt|log|json|ya?ml|toml|csv|xml|ts|tsx|js|go|py|sh)$/i.test(a.name)
-  ) {
-    return "text";
+}
+
+function removeQueuedMessageById(queueId: string, sessionId?: number): void {
+  if (!queueId) return;
+  const store = useQueuedMessagesStore.getState();
+  if (sessionId && sessionId > 0) {
+    store.consume(sessionId, [queueId]);
+    return;
   }
-  return "file";
+  for (const [sid, qState] of store.queuedBySession.entries()) {
+    if (qState.items.some((it) => it.id === queueId)) {
+      store.consume(sid, [queueId]);
+    }
+  }
 }
 
 function serializeLiveProjection(
@@ -1162,8 +1199,9 @@ export function createDesktopReviewPorts(): ReviewPorts {
     detail: ReviewDetail;
   };
   // 同一条审阅并发的 get / deliverables / files 共用一次在途 GetReview 与上下文加载；
-  // settle 后立即移除，保证下一轮一定拿到新数据。
+  // list() 同样共享在途请求；settle 后立即移除，保证下一轮一定拿到新数据。
   const inFlightDetail = new Map<string, Promise<LoadedDetail>>();
+  let inFlightList: Promise<ReviewSummary[]> | null = null;
 
   // 变更事件只接一次再分发：先作废在途的旧请求（它可能读到变更前的数据），
   // 各订阅者随后的读取才会共用同一个新请求。
@@ -1172,6 +1210,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
   const onChangeEvent = (payload: unknown) => {
     if (!isReviewEventRelevant(payload)) return;
     inFlightDetail.clear();
+    inFlightList = null;
     for (const cb of [...changeListeners]) cb();
   };
 
@@ -1340,26 +1379,35 @@ export function createDesktopReviewPorts(): ReviewPorts {
   }
 
   const ports: ReviewPorts = {
-    async list(): Promise<ReviewSummary[]> {
-      const res = await ListReviews({
-        projectId: 0,
-        projectIds: [],
-        status: "all",
-        statuses: [],
-        originKind: "",
-        keyword: "",
-        needsMe: false,
-      } as appModels.ReviewListRequest);
-      const items = res?.items ?? [];
-      const convs = new Set<string>();
-      for (const it of items) {
-        if (it.originConversation) convs.add(it.originConversation);
-        for (const r of it.reviewers ?? []) {
-          if (r.conversation) convs.add(r.conversation);
+    list(): Promise<ReviewSummary[]> {
+      if (inFlightList) return inFlightList;
+      const promise = (async (): Promise<ReviewSummary[]> => {
+        const res = await ListReviews({
+          projectId: 0,
+          projectIds: [],
+          status: "all",
+          statuses: [],
+          originKind: "",
+          keyword: "",
+          needsMe: false,
+        } as appModels.ReviewListRequest);
+        const items = res?.items ?? [];
+        const convs = new Set<string>();
+        for (const it of items) {
+          if (it.originConversation) convs.add(it.originConversation);
+          for (const r of it.reviewers ?? []) {
+            if (r.conversation) convs.add(r.conversation);
+          }
         }
-      }
-      const ctx = await loadContext([...convs]);
-      return items.map((it) => mapSummary(it, ctx));
+        const ctx = await loadContext([...convs]);
+        return items.map((it) => mapSummary(it, ctx));
+      })().finally(() => {
+        if (inFlightList === promise) {
+          inFlightList = null;
+        }
+      });
+      inFlightList = promise;
+      return promise;
     },
 
     async get(id: string): Promise<ReviewDetail> {
@@ -1579,6 +1627,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
         attachments: toAttachmentInputDTOs(input.attachments),
         toAgents: input.toAgentIds ?? [],
       } as appModels.ReviewReplyRequest);
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1589,6 +1638,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
         attachments: toAttachmentInputDTOs(input.attachments),
         toAgents: input.toAgentIds ?? [],
       } as appModels.ReviewCommentRequest);
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1601,6 +1651,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
       } as appModels.ReviewReviewerRequest;
       if (on) {
         const res = await ReviewAddReviewer(req);
+        recordQueuedDeliveries(res?.delivery, res?.deliveries);
         throwIfUndelivered(mapDelivery(res?.delivery));
       } else {
         await ReviewRemoveReviewer(req);
@@ -1608,10 +1659,12 @@ export function createDesktopReviewPorts(): ReviewPorts {
     },
 
     async withdraw(id: string, messageId: string): Promise<WithdrawResult> {
-      // 撤回前从缓存找原文与附件，便于退回输入框。
+      // 撤回前从缓存找原文、附件与排队句柄，便于退回输入框并清理本地队列状态。
       const cached = withdrawCache.get(id);
       let foundBody = "";
       let foundAttachments: Attachment[] | undefined;
+      let foundQueueId = "";
+      let foundConv = "";
       if (cached) {
         const all = [
           ...(cached.plainComments ?? []),
@@ -1622,12 +1675,18 @@ export function createDesktopReviewPorts(): ReviewPorts {
         );
         if (hit) {
           foundBody = hit.body;
+          foundQueueId = hit.deliveredQueueId ?? "";
+          foundConv = hit.deliveredConversation ?? "";
           if (hit.attachments && hit.attachments.length > 0) {
             foundAttachments = hit.attachments.map(mapAttachment);
           }
         }
       }
       await ReviewWithdrawComment(id, messageId);
+      if (foundQueueId) {
+        const sid = foundConv ? convCache[foundConv]?.sessionId : undefined;
+        removeQueuedMessageById(foundQueueId, sid);
+      }
       return foundAttachments
         ? { body: foundBody, attachments: foundAttachments }
         : foundBody;
@@ -1651,6 +1710,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
         agentSyncId: agentId,
         conversation: "",
       } as appModels.ReviewWorkRequest);
+      recordQueuedDeliveries(res);
       throwIfUndelivered(mapDelivery(res));
     },
 
@@ -1677,11 +1737,13 @@ export function createDesktopReviewPorts(): ReviewPorts {
         fixAgentSyncId: input.fixAgentId ?? "",
         toAgents: input.toAgentIds ?? [],
       } as appModels.ReviewSubmitRequest);
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
     async ready(id: string): Promise<ActionResult> {
       const res = await ReadyReview(id);
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1690,6 +1752,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
         reviewRef: id,
         method,
       } as appModels.ReviewMergeRequest);
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return mapMergeResult(res);
     },
 
@@ -1739,6 +1802,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
       } as appModels.ReviewCreateRequest);
       const createdId =
         res?.review?.syncId || (res?.review?.id ? String(res.review.id) : "");
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { id: createdId, delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1899,4 +1963,19 @@ export function createDesktopReviewPorts(): ReviewPorts {
   };
 
   return ports;
+}
+
+let sharedDesktopReviewPorts: ReviewPorts | null = null;
+
+/** 应用内共享同一份桌面端审阅 ports 实例，避免多个挂载点重复订阅与重复拉取。单测仍可调 createDesktopReviewPorts() 隔离。 */
+export function getDesktopReviewPorts(): ReviewPorts {
+  if (!sharedDesktopReviewPorts) {
+    sharedDesktopReviewPorts = createDesktopReviewPorts();
+  }
+  return sharedDesktopReviewPorts;
+}
+
+/** 仅供单测隔离清理共享单例，生产代码不调用。 */
+export function __resetDesktopReviewPortsForTest(): void {
+  sharedDesktopReviewPorts = null;
 }

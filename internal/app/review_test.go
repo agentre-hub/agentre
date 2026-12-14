@@ -382,3 +382,86 @@ func TestReviewBindings_ReviewsOfIssuesIncludesTitle(t *testing.T) {
 	require.Len(t, groups[0].Reviews, 1)
 	assert.Equal(t, "重构登录流程", groups[0].Reviews[0].Title)
 }
+
+func TestReviewBindings_RequestReviewAndCanRunAgrctl(t *testing.T) {
+	a, mockReview, _ := setupReviewBindingTest(t)
+
+	// 1. RequestReview 正常派发返回投递结果（含排队文案 Text）
+	mockReview.EXPECT().RequestReview(gomock.Any(), &review_svc.RequestReviewRequest{
+		SessionID: 42,
+		HasCode:   true,
+	}).Return(&review_svc.RequestReviewResult{
+		Delivery: review_svc.DeliveryResult{
+			Role:         review_svc.DeliveryRoleOrigin,
+			Conversation: "conv-42",
+			SessionID:    42,
+			State:        review_svc.DeliveryStateQueued,
+			QueueID:      "q-42",
+			Text:         "请整理成审阅",
+		},
+	}, nil)
+
+	res, err := a.ReviewRequestReview(42, true)
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	assert.Equal(t, "queued", res.State)
+	assert.Equal(t, "conv-42", res.Conversation)
+	assert.Equal(t, "q-42", res.QueueID)
+	assert.Equal(t, "请整理成审阅", res.Text)
+
+	// 2. RequestReview 业务错误带 codedError 前缀
+	mockReview.EXPECT().RequestReview(gomock.Any(), &review_svc.RequestReviewRequest{
+		SessionID: 43,
+		HasCode:   false,
+	}).Return(nil, httputils.NewError(http.StatusConflict, code.ReviewArrangePending, "arrange pending"))
+
+	_, err = a.ReviewRequestReview(43, false)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), CodedErrorPrefix))
+
+	// 3. ReviewSessionCanRunAgrctl 直接委托给 review_svc.SessionArrangeStatus（含 arranging）
+	mockReview.EXPECT().SessionArrangeStatus(gomock.Any(), int64(10)).Return(&review_svc.SessionArrangeStatus{
+		CanRun:     false,
+		ReasonCode: "codex_read_only",
+		Reason:     "codex read-only sandbox cannot run agrctl",
+		Arranging:  false,
+	}, nil)
+
+	capRO, err := a.ReviewSessionCanRunAgrctl(10)
+	require.NoError(t, err)
+	assert.False(t, capRO.CanRun)
+	assert.Equal(t, "codex_read_only", capRO.ReasonCode)
+	assert.False(t, capRO.Arranging)
+
+	mockReview.EXPECT().SessionArrangeStatus(gomock.Any(), int64(11)).Return(&review_svc.SessionArrangeStatus{
+		CanRun:    true,
+		Arranging: true,
+	}, nil)
+
+	capCC, err := a.ReviewSessionCanRunAgrctl(11)
+	require.NoError(t, err)
+	assert.True(t, capCC.CanRun)
+	assert.True(t, capCC.Arranging)
+
+	// 4. MergeReview 同时返回 Delivery 与 Deliveries（含 Text）
+	mockReview.EXPECT().Merge(gomock.Any(), &review_svc.MergeRequest{
+		ReviewRef: "rev-1",
+		Method:    "squash",
+	}).Return(&review_svc.MergeResult{
+		Merged: true,
+		Delivery: &review_svc.DeliveryResult{
+			Role:         review_svc.DeliveryRoleOrigin,
+			State:        review_svc.DeliveryStateQueued,
+			SessionID:    11,
+			Conversation: "conv-11",
+			QueueID:      "q-merge",
+			Text:         "审阅已合并",
+		},
+	}, nil)
+
+	mRes, err := a.MergeReview(ReviewMergeRequest{ReviewRef: "rev-1", Method: "squash"})
+	require.NoError(t, err)
+	require.Len(t, mRes.Deliveries, 1)
+	assert.Equal(t, "q-merge", mRes.Deliveries[0].QueueID)
+	assert.Equal(t, "审阅已合并", mRes.Deliveries[0].Text)
+}

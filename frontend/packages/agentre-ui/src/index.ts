@@ -285,7 +285,11 @@ export type { MonacoNS } from "./file-preview/monaco";
 export type { PreviewAnchor, PreviewRevealTarget } from "./file-preview/anchor";
 // 预览标签条：开着哪些标签、谁是活动标签、动作落到哪个 store，全部由宿主经 props
 // 注入（桌面端是 file-preview-tabs-store，控制台是它自己的那份）。
-export type { FilePreviewTab } from "./file-preview/preview-tab-strip";
+export {
+  PreviewTabStrip,
+  type FilePreviewTab,
+  type PreviewTabStripProps,
+} from "./file-preview/preview-tab-strip";
 // 预览面板：读取走注入的 ports、状态走 props，宿主只剩一层装配根。七个态（四类
 // 内容 + tooLarge / binary / 文件不存在 / 对端离线）都在这里，两端一份实现。
 export {
@@ -913,6 +917,7 @@ export {
   HostChip,
   MAX_ATTACHMENT_BYTES,
   MAX_COMMENT_ATTACHMENTS,
+  MAX_LINE_COMMENTABLE_BYTES,
   MentionContext,
   MentionText,
   MergeButton,
@@ -944,6 +949,7 @@ export {
   authorWork,
   buildTimeline,
   checklistCounts,
+  classifyDeliverableKind,
   collectWorkConversations,
   deriveWork,
   effectiveChecklistMark,

@@ -71,6 +71,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 					AgentSyncID:       target.AgentSyncID,
 					DeviceFingerprint: sess.ExecDeviceFingerprint,
 					Title:             sess.Title,
+					Text:              text,
 				}
 			}
 			if !hasErrCode(err, code.ChatSendInFlight) {
@@ -100,6 +101,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 					DeviceFingerprint: sess.ExecDeviceFingerprint,
 					Title:             sess.Title,
 					QueueID:           enq.QueuedID,
+					Text:              text,
 				}
 			}
 			// 刚在 Send 与 Enqueue 之间结束了上一轮 → 回到 Send 再试一次（受 maxDeliverAttempts 上界保护）。
@@ -152,6 +154,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 		AgentID:     target.AgentID,
 		AgentSyncID: target.AgentSyncID,
 		Title:       target.Title,
+		Text:        text,
 	}
 	if sess, serr := chat_repo.Session().Find(ctx, resp.SessionID); serr == nil && sess != nil {
 		res.Conversation = sess.ConversationID

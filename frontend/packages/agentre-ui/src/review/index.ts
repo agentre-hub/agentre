@@ -16,6 +16,7 @@ export {
   AttachmentPortsContext,
   MAX_ATTACHMENT_BYTES,
   MAX_COMMENT_ATTACHMENTS,
+  classifyDeliverableKind,
   fileIconFor,
   formatFileSize,
   isImageAttachment,

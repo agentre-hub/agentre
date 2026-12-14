@@ -14,6 +14,7 @@ import * as React from "react";
 import {
   MESSAGE_AVATAR_CLASS,
   TranscriptRowView,
+  type ParsedReviewMessage,
   type PlanActionStream,
   type TranscriptRenderContextValue,
   type TranscriptRow,
@@ -44,6 +45,7 @@ export function useTranscriptRowView({
   onPlanActionStarted,
   onStopSubagent,
   onStopLocalCommand,
+  onOpenReviewMessage,
   liveByMessageId,
   lastAssistantId,
   streaming,
@@ -71,6 +73,7 @@ export function useTranscriptRowView({
   onPlanActionStarted?: (stream: PlanActionStream, userText: string) => void;
   onStopSubagent?: (toolUseId: string) => void;
   onStopLocalCommand?: (terminalId: string) => void | Promise<void>;
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
   /** 各消息此刻的流式内容,按 messageId 索引;表里有 key 的消息才在流式中。 */
   liveByMessageId?: ReadonlyMap<number, TranscriptLiveContent>;
   /** 生成指示器(三个点)的宿主消息 id。 */
@@ -95,6 +98,7 @@ export function useTranscriptRowView({
     stableOnPlanActionStarted,
     stableOnStopSubagent,
     stableOnStopLocalCommand,
+    stableOnOpenReviewMessage,
     hasStopLocalCommand,
   } = useTranscriptCallbacks({
     onRerun,
@@ -105,6 +109,7 @@ export function useTranscriptRowView({
     onPlanActionStarted,
     onStopSubagent,
     onStopLocalCommand,
+    onOpenReviewMessage,
   });
 
   // 转录头像也画**完整身份**（规格 2026-11-02 决策 17）：会话 meta 只有名字与颜色，
@@ -123,6 +128,7 @@ export function useTranscriptRowView({
   const hasRerun = onRerun != null;
   const hasFork = onFork != null;
   const hasStopSubagent = onStopSubagent != null;
+  const hasOpenReviewMessage = onOpenReviewMessage != null;
 
   const renderCtx = React.useMemo<TranscriptRenderContextValue>(
     () => ({
@@ -153,6 +159,9 @@ export function useTranscriptRowView({
         ? stableOnStopLocalCommand
         : undefined,
       onStopSubagent: hasStopSubagent ? stableOnStopSubagent : undefined,
+      onOpenReviewMessage: hasOpenReviewMessage
+        ? stableOnOpenReviewMessage
+        : undefined,
       onRerun: hasRerun ? stableOnRerun : undefined,
       onFork: hasFork ? stableOnFork : undefined,
       canFork,
@@ -173,6 +182,7 @@ export function useTranscriptRowView({
       hasRerun,
       hasFork,
       hasStopSubagent,
+      hasOpenReviewMessage,
       sessionId,
       stableOnEdit,
       stableOnContinue,
@@ -180,6 +190,7 @@ export function useTranscriptRowView({
       stableOnPlanActionStarted,
       stableOnStopLocalCommand,
       stableOnStopSubagent,
+      stableOnOpenReviewMessage,
       stableOnRerun,
       stableOnFork,
       tabStateKey,

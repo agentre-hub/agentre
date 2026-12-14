@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isQueued, type ThreadMessage } from "@agentre-hub/agentre-ui";
+
+import type { app as appModels } from "../../../../../wailsjs/go/models";
 
 const {
+  listReviewsMock,
   getReviewMock,
   reviewFilesMock,
   reviewOpenThreadMock,
+  reviewReplyMock,
+  reviewWithdrawCommentMock,
   reviewLookupConversationsMock,
   reviewAttachmentURLMock,
   reviewAttachmentTextMock,
@@ -11,9 +17,12 @@ const {
   reviewResumeWorkMock,
   eventHandlers,
 } = vi.hoisted(() => ({
+  listReviewsMock: vi.fn(),
   getReviewMock: vi.fn(),
   reviewFilesMock: vi.fn(),
   reviewOpenThreadMock: vi.fn(),
+  reviewReplyMock: vi.fn(),
+  reviewWithdrawCommentMock: vi.fn(),
   reviewLookupConversationsMock: vi.fn(),
   reviewAttachmentURLMock: vi.fn(),
   reviewAttachmentTextMock: vi.fn(),
@@ -36,9 +45,12 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
+    ListReviews: listReviewsMock,
     GetReview: getReviewMock,
     ReviewFiles: reviewFilesMock,
     ReviewOpenThread: reviewOpenThreadMock,
+    ReviewReply: reviewReplyMock,
+    ReviewWithdrawComment: reviewWithdrawCommentMock,
     ReviewLookupConversations: reviewLookupConversationsMock,
     ReviewAttachmentURL: reviewAttachmentURLMock,
     ReviewAttachmentText: reviewAttachmentTextMock,
@@ -62,7 +74,9 @@ import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
 import {
+  __resetDesktopReviewPortsForTest,
   createDesktopReviewPorts,
+  getDesktopReviewPorts,
   isReviewEventRelevant,
   mapDetail,
   mapMergeResult,
@@ -994,5 +1008,211 @@ describe("review-ports-desktop", () => {
     expect((await ports.liveSessions!(["conv-cold"]))["conv-cold"].state).toBe(
       "idle",
     );
+  });
+
+  it("Given queued deliveries from reply across multiple sessions, When recorded and then consumed or withdrawn, Then liveSessions and shared isQueued reflect the full lifecycle", async () => {
+    useQueuedMessagesStore.getState().__reset();
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-10",
+        sessionId: 10,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 5000,
+      },
+      {
+        conversation: "conv-20",
+        sessionId: 20,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 5000,
+      },
+    ]);
+
+    const deliveryA: Omit<appModels.ReviewDeliveryDTO, "convertValues"> = {
+      role: "origin",
+      state: "queued",
+      conversation: "conv-10",
+      sessionId: 10,
+      agentId: 2,
+      agentSyncId: "ag-2",
+      deviceFingerprint: "",
+      title: "Origin",
+      queueId: "q-origin-1",
+      text: "审阅 00000001（标题）对话串 [th-1] 有新回复：\n请改这里",
+      err: "",
+    };
+    const deliveryB: Omit<appModels.ReviewDeliveryDTO, "convertValues"> = {
+      role: "reviewer",
+      state: "queued",
+      conversation: "conv-20",
+      sessionId: 20,
+      agentId: 3,
+      agentSyncId: "ag-3",
+      deviceFingerprint: "",
+      title: "Reviewer",
+      queueId: "q-rev-2",
+      text: "我 在审阅 00000001（标题）中提到了你",
+      err: "",
+    };
+    reviewReplyMock.mockResolvedValue({
+      commentId: 55,
+      commentSyncId: "cmt-55",
+      delivery: deliveryA,
+      deliveries: [deliveryA, deliveryB],
+    });
+
+    const ports = createDesktopReviewPorts();
+    await ports.reply("rev-1", "th-1", {
+      body: "请改这里",
+      toAgentIds: ["ag-3"],
+    });
+
+    const q10 =
+      useQueuedMessagesStore.getState().queuedBySession.get(10)?.items ?? [];
+    const q20 =
+      useQueuedMessagesStore.getState().queuedBySession.get(20)?.items ?? [];
+    expect(q10).toEqual([
+      {
+        id: "q-origin-1",
+        text: deliveryA.text,
+        cancellable: true,
+        pending: false,
+      },
+    ]);
+    expect(q20).toEqual([
+      {
+        id: "q-rev-2",
+        text: deliveryB.text,
+        cancellable: true,
+        pending: false,
+      },
+    ]);
+
+    const live1 = await ports.liveSessions!(["conv-10", "conv-20"]);
+    expect(live1["conv-10"].queuedIds).toContain("q-origin-1");
+    expect(live1["conv-20"].queuedIds).toContain("q-rev-2");
+
+    const msg: ThreadMessage = {
+      id: "cmt-55",
+      author: { kind: "me" },
+      body: "请改这里",
+      at: 5000,
+      deliveredConversation: "conv-10",
+      deliveredQueueId: "q-origin-1",
+    };
+    expect(isQueued(msg, live1)).toBe(true);
+
+    // 模拟 steer_consumed 移除 q-origin-1 → isQueued 变 false
+    useQueuedMessagesStore.getState().consume(10, ["q-origin-1"]);
+    const live2 = await ports.liveSessions!(["conv-10", "conv-20"]);
+    expect(isQueued(msg, live2)).toBe(false);
+
+    // withdraw 成功后把对应 queueId 从 store 移除
+    getReviewMock.mockResolvedValue({
+      review: {
+        id: 1,
+        syncId: "rev-1",
+        shortId: "00000001",
+        projectId: 1,
+        title: "标题",
+        sourceBranch: "feat/a",
+        baseBranch: "main",
+        hasCode: true,
+        originKind: "session",
+        originAgentId: 2,
+        originAgentSyncId: "ag-2",
+        originConversation: "conv-10",
+        originTitle: "标题",
+        originDeviceFingerprint: "",
+        reviewers: [],
+        humanVerdict: "",
+        humanVerdictRound: 0,
+        hostKind: "machine",
+        hostDeviceFingerprint: "",
+        hostPath: "/repo",
+        hostIsLocal: true,
+        issueId: 0,
+        issueSyncId: "",
+        status: "pending",
+        round: 1,
+        headSha: "abc",
+        approvedHead: "",
+        mergedSha: "",
+        mergeMethod: "",
+        upstreamState: "",
+        upstreamError: "",
+        createtime: 1000,
+        updatetime: 1000,
+        needsMe: false,
+        unresolvedCount: 0,
+        draftCount: 0,
+        unseenCount: 0,
+        attachmentCount: 0,
+        checklistCount: 0,
+      },
+      rounds: [],
+      checklist: [],
+      reviewers: [],
+      activities: [],
+      plainComments: [
+        {
+          id: 56,
+          syncId: "cmt-56",
+          reviewId: 1,
+          threadId: 0,
+          threadSyncId: "",
+          actorKind: "user",
+          actorAgentId: 0,
+          actorAgentSyncId: "",
+          body: "撤回测试",
+          attachments: [],
+          toAgentSyncIds: [],
+          deliveredConversation: "conv-20",
+          deliveredQueueId: "q-rev-2",
+          createtime: 5000,
+        },
+      ],
+      threads: [],
+      needsMe: false,
+    });
+    reviewWithdrawCommentMock.mockResolvedValue(undefined);
+    await ports.get("rev-1");
+    await ports.withdraw("rev-1", "cmt-56");
+    expect(
+      useQueuedMessagesStore.getState().queuedBySession.get(20)?.items ?? [],
+    ).toEqual([]);
+  });
+
+  it("Given three subscribers on one shared ports instance, When a review change event arrives, Then ListReviews is called only once", async () => {
+    __resetDesktopReviewPortsForTest();
+    listReviewsMock.mockClear();
+    listReviewsMock.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ items: [], statusCounts: {}, needsMeCount: 0 }),
+            10,
+          ),
+        ),
+    );
+
+    const a = getDesktopReviewPorts();
+    const b = getDesktopReviewPorts();
+    expect(a).toBe(b);
+
+    const off1 = a.subscribe(() => void a.list());
+    const off2 = a.subscribe(() => void a.list());
+    const off3 = a.subscribe(() => void a.list());
+
+    for (const cb of [...(eventHandlers.get("config:changed") ?? [])]) {
+      cb(["review"]);
+    }
+    expect(listReviewsMock).toHaveBeenCalledTimes(1);
+
+    off1();
+    off2();
+    off3();
+    expect(eventHandlers.get("config:changed")?.size).toBe(0);
   });
 });
