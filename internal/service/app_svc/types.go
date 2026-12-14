@@ -204,6 +204,8 @@ type RemoteDeviceSummary struct {
 	DaemonFingerprint devicefp.Carrier
 	Online            bool
 	LeftAccount       bool
+	// RevokesOnRemove 为 true 表示仅局域网手动配对、不归属账号收编的 agentred。
+	RevokesOnRemove bool
 }
 
 type RemoteDevicesPort interface {

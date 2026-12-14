@@ -506,18 +506,12 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 
 		sessions := recentByAgent[a.ID]
 		item.RecentCount = len(sessions)
-		item.Sessions = make([]ChatSessionLite, 0, len(sessions))
-		for _, sess := range sessions {
-			item.Sessions = append(item.Sessions, s.sessionLiteFromEntity(sess))
-		}
+		item.Sessions = s.sessionLitesFromEntities(ctx, sessions)
 
 		// sidebar 折叠态 attention bubble：拉所有 running/waiting/error 会话。
 		// 不受 5 行常规列表的约束；limit=20 防异常数据撑爆 UI，前端去重与本组 sessions 的重叠。
 		attention := attentionByAgent[a.ID]
-		item.AttentionSessions = make([]ChatSessionLite, 0, len(attention))
-		for _, sess := range attention {
-			item.AttentionSessions = append(item.AttentionSessions, s.sessionLiteFromEntity(sess))
-		}
+		item.AttentionSessions = s.sessionLitesFromEntities(ctx, attention)
 		resp.Agents = append(resp.Agents, item)
 	}
 	return resp, nil
@@ -593,12 +587,9 @@ func (s *chatSvc) ListIndexSessions(ctx context.Context, req *ListIndexSessionsR
 	}
 
 	resp := &ListIndexSessionsResponse{
-		Sessions: make([]ChatSessionLite, 0, len(sessions)),
+		Sessions: s.sessionLitesFromEntities(ctx, sessions),
 		Total:    total,
 		HasMore:  int64(req.Offset+len(sessions)) < total,
-	}
-	for _, sess := range sessions {
-		resp.Sessions = append(resp.Sessions, s.sessionLiteFromEntity(sess))
 	}
 	return resp, nil
 }
@@ -631,10 +622,7 @@ func (s *chatSvc) ListSessionsByIDs(ctx context.Context, req *ListSessionsByIDsR
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	resp.Sessions = make([]ChatSessionLite, 0, len(sessions))
-	for _, sess := range sessions {
-		resp.Sessions = append(resp.Sessions, s.sessionLiteFromEntity(sess))
-	}
+	resp.Sessions = s.sessionLitesFromEntities(ctx, sessions)
 	return resp, nil
 }
 
@@ -670,14 +658,55 @@ func (s *chatSvc) ListAgentSessions(ctx context.Context, req *ListAgentSessionsR
 	}
 
 	resp := &ListAgentSessionsResponse{
-		Sessions: make([]ChatSessionLite, 0, len(sessions)),
+		Sessions: s.sessionLitesFromEntities(ctx, sessions),
 		Total:    total,
 		HasMore:  int64(req.Offset+len(sessions)) < total,
 	}
-	for _, sess := range sessions {
-		resp.Sessions = append(resp.Sessions, s.sessionLiteFromEntity(sess))
-	}
 	return resp, nil
+}
+
+// SessionOriginLookup 按 conversationID 批量查询由应用或插件发起的会话来源。
+type SessionOriginLookup func(ctx context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin
+
+var (
+	sessionOriginLookupMu sync.RWMutex
+	sessionOriginLookup   SessionOriginLookup
+)
+
+// RegisterSessionOriginLookup 注入会话列表来源查询端口（由 bootstrap 接线，保持 chat_svc 不反向依赖 app/plugin 域）。
+func RegisterSessionOriginLookup(fn SessionOriginLookup) SessionOriginLookup {
+	sessionOriginLookupMu.Lock()
+	prev := sessionOriginLookup
+	sessionOriginLookup = fn
+	sessionOriginLookupMu.Unlock()
+	return prev
+}
+
+func (s *chatSvc) sessionLitesFromEntities(ctx context.Context, sessions []*chat_entity.Session) []ChatSessionLite {
+	out := make([]ChatSessionLite, 0, len(sessions))
+	var origins map[string]*agentruntime.TurnOrigin
+	sessionOriginLookupMu.RLock()
+	lookup := sessionOriginLookup
+	sessionOriginLookupMu.RUnlock()
+	if lookup != nil && len(sessions) > 0 {
+		cids := make([]string, 0, len(sessions))
+		for _, sess := range sessions {
+			if sess != nil && sess.ConversationID != "" {
+				cids = append(cids, sess.ConversationID)
+			}
+		}
+		if len(cids) > 0 {
+			origins = lookup(ctx, cids)
+		}
+	}
+	for _, sess := range sessions {
+		lite := s.sessionLiteFromEntity(sess)
+		if sess != nil && origins != nil {
+			lite.Origin = origins[sess.ConversationID]
+		}
+		out = append(out, lite)
+	}
+	return out
 }
 
 func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLite {

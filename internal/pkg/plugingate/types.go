@@ -94,6 +94,7 @@ type PluginGrant struct {
 	Key          string
 	Name         string
 	Icon         string
+	Version      string
 	Enabled      bool
 	Placement    syncwire.PluginPlacement
 	ToolModes    map[string]string
@@ -202,15 +203,16 @@ type Router interface {
 
 // PagePayload 是工具返回 _meta.ui.resourceUri 且读取页面成功后交由宿主落块的载荷。
 type PagePayload struct {
-	Session      Session
-	PluginSyncID string
-	PluginName   string
-	PluginIcon   string
-	Tool         string
-	CallID       string
-	HTML         string
-	ResultJSON   json.RawMessage
-	Domains      []string
+	Session       Session
+	PluginSyncID  string
+	PluginName    string
+	PluginIcon    string
+	PluginVersion string
+	Tool          string
+	CallID        string
+	HTML          string
+	ResultJSON    json.RawMessage
+	Domains       []string
 }
 
 // Pages 把插件工具返回的自带页面落进会话转录。

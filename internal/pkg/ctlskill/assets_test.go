@@ -262,7 +262,8 @@ func TestAssets_VisualizeSkillMatchesFinalPrompt(t *testing.T) {
 }
 
 // TestAssets_AppSkillFrontmatterAndBody 守卫：agentre-app 技能保留验证通过的 name 与 description，
-// 正文涵盖 PORT、数据目录、30 秒启动时限、config、usesAgents 与 agrctl send --agent … --wait。
+// 正文涵盖程序应用与单文件网页应用的 app.json 必填字段、PORT、AGENTRE_APP_DATA、30 秒启动时限、
+// config、usesAgents 与 agrctl send --agent … --wait。
 func TestAssets_AppSkillFrontmatterAndBody(t *testing.T) {
 	got := assetAppSkillMD()
 	wantFrontmatter := strings.Join([]string{
@@ -276,7 +277,15 @@ func TestAssets_AppSkillFrontmatterAndBody(t *testing.T) {
 	}
 	for _, want := range []string{
 		"AGENTRE_CTL_ENDPOINT",
+		"id",
+		"version",
+		"kind",
+		"program",
+		"web",
+		"html",
+		"网页应用",
 		"PORT",
+		"AGENTRE_APP_DATA",
 		"30",
 		"数据目录",
 		"config",

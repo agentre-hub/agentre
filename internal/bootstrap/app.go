@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
@@ -22,6 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
@@ -67,6 +69,7 @@ func (appRemoteDevicesAdapter) List(ctx context.Context) ([]*app_svc.RemoteDevic
 			DaemonFingerprint: v.DaemonFingerprint,
 			Online:            v.Online,
 			LeftAccount:       v.LeftAccount,
+			RevokesOnRemove:   v.RevokesOnRemove,
 		})
 	}
 	return out, nil
@@ -417,6 +420,53 @@ func initAppsAndExtIdentity(
 		Host:     desktopExtHost{bindings: bindings},
 	})
 	ctl_svc.Default().RegisterApps(svc.CtlAppGateway())
+	chat_svc.RegisterSessionOriginLookup(lookupSessionOrigins)
+}
+
+// lookupSessionOrigins 从 app_sessions 批量反查会话发起方（应用或插件），供对话列表展示来源标记。
+func lookupSessionOrigins(ctx context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin {
+	repo := app_repo.AppSession()
+	if repo == nil || len(conversationIDs) == 0 {
+		return nil
+	}
+	host := desktopExtHost{}
+	out := make(map[string]*agentruntime.TurnOrigin)
+	for _, cid := range conversationIDs {
+		cid = strings.TrimSpace(cid)
+		if cid == "" {
+			continue
+		}
+		rows, err := repo.ListByConversation(ctx, cid)
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			if row == nil || row.Kind != app_entity.SessionKindStarted {
+				continue
+			}
+			sub := extidentity.Subject{
+				Kind: extidentity.SubjectKind(row.SubjectKind),
+				ID:   row.SubjectID,
+			}
+			if !sub.Valid() {
+				continue
+			}
+			name := strings.TrimSpace(host.SubjectName(ctx, sub))
+			if name == "" {
+				name = row.SubjectID
+			}
+			origin := &agentruntime.TurnOrigin{
+				Kind: row.SubjectKind,
+				Name: name,
+			}
+			if row.SubjectKind == app_entity.SubjectKindPlugin && strings.TrimSpace(row.Person) != "" {
+				origin.Person = strings.TrimSpace(row.Person)
+			}
+			out[cid] = origin
+			break
+		}
+	}
+	return out
 }
 
 // AppBoot 在 App.Startup 阶段后台启动开机自启的程序应用（不阻塞窗口启动）。

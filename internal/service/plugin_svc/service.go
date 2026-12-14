@@ -156,7 +156,7 @@ type Service struct {
 	notifiedOrder map[string][]string
 
 	livePagesMu    sync.RWMutex
-	livePages      map[pageCallKey]string // (conversationID, callID) -> pluginSyncID
+	livePages      map[pageCallKey]livePageMeta // (conversationID, callID) -> 插件归属与产出版本
 	livePagesOrder *list.List
 	livePagesElems map[pageCallKey]*list.Element
 
@@ -335,7 +335,7 @@ func New(deps Deps) *Service {
 		notifiedConvs:           make(map[string]map[string]struct{}),
 		notifiedOrder:           make(map[string][]string),
 		turnOrigins:             pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{}),
-		livePages:               make(map[pageCallKey]string),
+		livePages:               make(map[pageCallKey]livePageMeta),
 		livePagesOrder:          list.New(),
 		livePagesElems:          make(map[pageCallKey]*list.Element),
 		oauthServers:            make(map[string]*http.Server),

@@ -19,14 +19,15 @@ var ErrPluginPageTooLarge = errors.New("plugin page html exceeds 1 MiB limit")
 // PluginPageBlock 是插件工具返回自带界面时落库的转录块，内容随会话保存，
 // 插件更新或卸载后旧会话仍能查看当时的页面。
 type PluginPageBlock struct {
-	PluginSyncID string          `json:"plugin_sync_id"`
-	PluginName   string          `json:"plugin_name"`
-	PluginIcon   string          `json:"plugin_icon,omitempty"`
-	Tool         string          `json:"tool"`
-	CallID       string          `json:"call_id"`
-	HTML         string          `json:"html"`
-	ResultJSON   json.RawMessage `json:"result_json,omitempty"`
-	Domains      []string        `json:"domains,omitempty"`
+	PluginSyncID  string          `json:"plugin_sync_id"`
+	PluginName    string          `json:"plugin_name"`
+	PluginIcon    string          `json:"plugin_icon,omitempty"`
+	PluginVersion string          `json:"plugin_version,omitempty"`
+	Tool          string          `json:"tool"`
+	CallID        string          `json:"call_id"`
+	HTML          string          `json:"html"`
+	ResultJSON    json.RawMessage `json:"result_json,omitempty"`
+	Domains       []string        `json:"domains,omitempty"`
 }
 
 // Validate 校验页面 HTML 字节数不超过 MaxPluginPageHTMLBytes。

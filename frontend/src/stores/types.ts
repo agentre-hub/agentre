@@ -5,6 +5,8 @@
 //
 // 纯类型文件：0 运行时代码。
 
+import type { TranscriptTurnOrigin } from "@agentre-hub/agentre-ui";
+
 // AgentStatus: session 级运行态 token。唯一定义；components/agentre/types.ts re-exports 此类型。
 export type AgentStatus = "idle" | "running" | "waiting" | "error";
 
@@ -32,6 +34,8 @@ export type SessionMetaSnapshot = {
   lastReadAt?: number;
   // conversationId 是这条会话的全局 UUID，供插件页面调用（CallPluginPage）寻址。
   conversationId?: string;
+  // origin 标记由应用或插件发起的会话来源，供对话列表展示「来自「<应用>」」。
+  origin?: TranscriptTurnOrigin;
   // permissionModeAtLaunch 是 CLI spawn 时下发的快照,session 生命周期内不变。
   // PlanApproveCard 据此判断 ExitPlanMode 弹卡要不要给 bypass 选项。
   permissionModeAtLaunch?: string;

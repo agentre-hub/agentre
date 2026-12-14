@@ -365,20 +365,19 @@ func (s *Service) callPluginPage(ctx context.Context, req CallPluginPageInput, a
 		}
 	}
 
-	actualPlugin, found, err := s.lookupStoredPagePlugin(ctx, convID, callID)
+	storedPage, found, err := s.lookupStoredPage(ctx, convID, callID)
 	if err != nil {
 		return nil, err
 	}
-	if !found || actualPlugin == "" {
+	if !found || storedPage.pluginSyncID == "" {
 		return nil, ErrPageCallMismatch.WithMessage("plugin page block not found for call_id")
 	}
+	actualPlugin := storedPage.pluginSyncID
 	if claimedPlugin != "" && claimedPlugin != actualPlugin {
 		return nil, ErrPageCallMismatch.WithMessage("plugin_sync_id does not match stored plugin_page block")
 	}
 
-	// 即使重启后闸门里尚未创建该会话条目，先通过 gate.RegisterPageCall 无法为未知会话登记，
-	// 但我们已经把 actualPlugin 作为权威插件标识传入，且在有会话状态时一并登记。
-	s.gate.RegisterPageCall(convID, callID, actualPlugin)
+	s.gate.RegisterPageCallWithVersion(convID, callID, actualPlugin, storedPage.pluginVersion)
 
 	res, err := s.gate.CallFromPage(ctx, convID, actualPlugin, callID, tool, req.Arguments)
 	if err != nil {
@@ -423,26 +422,36 @@ func (s *Service) forwardPluginPageCall(
 	}, nil
 }
 
+type livePageMeta struct {
+	pluginSyncID  string
+	pluginVersion string
+}
+
 func (s *Service) lookupStoredPagePlugin(ctx context.Context, conversationID, callID string) (string, bool, error) {
+	meta, found, err := s.lookupStoredPage(ctx, conversationID, callID)
+	return meta.pluginSyncID, found, err
+}
+
+func (s *Service) lookupStoredPage(ctx context.Context, conversationID, callID string) (livePageMeta, bool, error) {
 	// 1. 优先查持久化转录消息中的 plugin_page 块（跨重启权威来源）。
 	if s.sessionsRepo != nil && s.messagesRepo != nil {
 		sess, err := s.sessionsRepo.FindByConversationID(ctx, conversationID)
 		if err != nil {
-			return "", false, err
+			return livePageMeta{}, false, err
 		}
 		if sess != nil {
 			msgs, err := s.messagesRepo.List(ctx, sess.ID)
 			if err != nil {
-				return "", false, err
+				return livePageMeta{}, false, err
 			}
 			for _, msg := range msgs {
 				if msg == nil {
 					continue
 				}
-				if pluginID, ok := findPluginPageInMessage(msg, callID); ok {
+				if meta, ok := findPluginPageInMessage(msg, callID); ok {
 					// 已在持久化转录中找到权威块，淘汰 livePages 里的内存副本。
 					s.deleteLivePage(pageCallKey{conversationID: conversationID, callID: callID})
-					return pluginID, true, nil
+					return meta, true, nil
 				}
 			}
 		}
@@ -450,34 +459,34 @@ func (s *Service) lookupStoredPagePlugin(ctx context.Context, conversationID, ca
 
 	// 2. 回退查进程内刚落块但尚未落盘/单测未配消息仓储时的实时表。
 	s.livePagesMu.RLock()
-	owner, ok := s.livePages[pageCallKey{conversationID: conversationID, callID: callID}]
+	meta, ok := s.livePages[pageCallKey{conversationID: conversationID, callID: callID}]
 	s.livePagesMu.RUnlock()
-	if ok && owner != "" {
-		return owner, true, nil
+	if ok && meta.pluginSyncID != "" {
+		return meta, true, nil
 	}
-	return "", false, nil
+	return livePageMeta{}, false, nil
 }
 
 func findPluginPageInMessage(msg interface {
 	GetBlocks() ([]cagoblocks.ContentBlock, error)
-}, callID string) (string, bool) {
+}, callID string) (livePageMeta, bool) {
 	decoded, err := msg.GetBlocks()
 	if err != nil {
-		return "", false
+		return livePageMeta{}, false
 	}
 	for _, blk := range decoded {
 		switch b := blk.(type) {
 		case blocks.PluginPageBlock:
 			if b.CallID == callID && b.PluginSyncID != "" {
-				return b.PluginSyncID, true
+				return livePageMeta{pluginSyncID: b.PluginSyncID, pluginVersion: b.PluginVersion}, true
 			}
 		case *blocks.PluginPageBlock:
 			if b != nil && b.CallID == callID && b.PluginSyncID != "" {
-				return b.PluginSyncID, true
+				return livePageMeta{pluginSyncID: b.PluginSyncID, pluginVersion: b.PluginVersion}, true
 			}
 		}
 	}
-	return "", false
+	return livePageMeta{}, false
 }
 
 // ── plugingate 端口适配实现 ──────────────────────────────────────────────────
@@ -516,6 +525,21 @@ func (a *gateGrantsAdapter) Get(ctx context.Context, syncID string) (plugingate.
 	return pluginEntityToGrant(row), true, nil
 }
 
+func pluginEntityRevision(row *plugin_entity.Plugin) string {
+	if row == nil {
+		return ""
+	}
+	ver := strings.TrimSpace(row.Version)
+	src, _ := row.GetSource()
+	if commit := strings.TrimSpace(src.Commit); commit != "" {
+		return ver + "@" + commit
+	}
+	if sum := strings.TrimSpace(src.SHA256); sum != "" {
+		return ver + "@" + sum
+	}
+	return ver
+}
+
 func pluginEntityToGrant(row *plugin_entity.Plugin) plugingate.PluginGrant {
 	placement, _ := row.GetPlacement()
 	modes, _ := row.GetToolModes()
@@ -525,6 +549,7 @@ func pluginEntityToGrant(row *plugin_entity.Plugin) plugingate.PluginGrant {
 		Key:          row.Key,
 		Name:         row.Name,
 		Icon:         row.Icon,
+		Version:      pluginEntityRevision(row),
 		Enabled:      row.Enabled,
 		Placement:    placement,
 		ToolModes:    modes.ToWire(),
@@ -550,15 +575,15 @@ func (a *gatePersistAdapter) Always(ctx context.Context, syncID, tool string) er
 
 type gatePagesAdapter struct{ svc *Service }
 
-func (s *Service) recordLivePage(key pageCallKey, pluginSyncID string) {
+func (s *Service) recordLivePage(key pageCallKey, meta livePageMeta) {
 	s.livePagesMu.Lock()
 	defer s.livePagesMu.Unlock()
 	if elem, ok := s.livePagesElems[key]; ok {
-		s.livePages[key] = pluginSyncID
+		s.livePages[key] = meta
 		s.livePagesOrder.MoveToFront(elem)
 		return
 	}
-	s.livePages[key] = pluginSyncID
+	s.livePages[key] = meta
 	elem := s.livePagesOrder.PushFront(key)
 	s.livePagesElems[key] = elem
 	for len(s.livePages) > maxLivePages {
@@ -585,21 +610,25 @@ func (s *Service) deleteLivePage(key pageCallKey) {
 
 func (a *gatePagesAdapter) Emit(ctx context.Context, page plugingate.PagePayload) error {
 	if page.Session.ConversationID != "" && page.CallID != "" && page.PluginSyncID != "" {
-		a.svc.recordLivePage(pageCallKey{conversationID: page.Session.ConversationID, callID: page.CallID}, page.PluginSyncID)
+		a.svc.recordLivePage(
+			pageCallKey{conversationID: page.Session.ConversationID, callID: page.CallID},
+			livePageMeta{pluginSyncID: page.PluginSyncID, pluginVersion: page.PluginVersion},
+		)
 	}
 	chat := a.svc.chatPort()
 	if chat == nil {
 		return nil
 	}
 	return chat.AppendPluginPage(ctx, page.Session.SessionID, blocks.PluginPageBlock{
-		PluginSyncID: page.PluginSyncID,
-		PluginName:   page.PluginName,
-		PluginIcon:   page.PluginIcon,
-		Tool:         page.Tool,
-		CallID:       page.CallID,
-		HTML:         page.HTML,
-		ResultJSON:   append(json.RawMessage(nil), page.ResultJSON...),
-		Domains:      slices.Clone(page.Domains),
+		PluginSyncID:  page.PluginSyncID,
+		PluginName:    page.PluginName,
+		PluginIcon:    page.PluginIcon,
+		PluginVersion: page.PluginVersion,
+		Tool:          page.Tool,
+		CallID:        page.CallID,
+		HTML:          page.HTML,
+		ResultJSON:    append(json.RawMessage(nil), page.ResultJSON...),
+		Domains:       slices.Clone(page.Domains),
 	})
 }
 

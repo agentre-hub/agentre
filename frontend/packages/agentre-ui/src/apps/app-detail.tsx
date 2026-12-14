@@ -343,6 +343,7 @@ export function AppDetail({
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem
+                  disabled={!deviceOnline}
                   className="text-destructive-text focus:text-destructive-text"
                   onSelect={() => setDeleteOpen(true)}
                 >

@@ -58,10 +58,11 @@ type cachedRemoteApps struct {
 }
 
 type remoteDeviceAppsEntry struct {
-	fp     string
-	name   string
-	online bool
-	apps   []pluginrpc.LiveApp
+	fp              string
+	name            string
+	online          bool
+	unauthenticated bool
+	apps            []pluginrpc.LiveApp
 }
 
 type realSyncNotifier struct{}
@@ -546,7 +547,7 @@ func (s *Service) ListApps(ctx context.Context) ([]AppView, error) {
 	// 离线设备沿用已上报的 deviceFacts。
 	for _, dev := range s.listRemoteDeviceApps(ctx) {
 		for _, da := range dev.apps {
-			out = append(out, s.remoteAppToView(da, dev.fp, dev.name, dev.online))
+			out = append(out, s.remoteAppToView(da, dev.fp, dev.name, dev.online, dev.unauthenticated))
 		}
 	}
 
@@ -731,7 +732,7 @@ func (s *Service) RegisterDirectoryApp(ctx context.Context, input AppRegisterDir
 		}
 		s.invalidateRemoteAppsCache(targetFP)
 		s.notifyChanged()
-		v := s.remoteAppToView(installed, targetFP, s.deviceDisplayName(ctx, targetFP), true)
+		v := s.remoteAppToView(installed, targetFP, s.deviceDisplayName(ctx, targetFP), true, s.isUnauthenticatedAgentred(ctx, targetFP))
 		return &v, nil
 	}
 
@@ -793,7 +794,7 @@ func (s *Service) InstallFromMarket(ctx context.Context, input InstallMarketAppI
 		}
 		s.invalidateRemoteAppsCache(targetFP)
 		s.notifyChanged()
-		v := s.remoteAppToView(installed, targetFP, s.deviceDisplayName(ctx, targetFP), true)
+		v := s.remoteAppToView(installed, targetFP, s.deviceDisplayName(ctx, targetFP), true, s.isUnauthenticatedAgentred(ctx, targetFP))
 		return &v, nil
 	}
 
@@ -1237,7 +1238,7 @@ func (s *Service) localAppToView(a apphost.App) AppView {
 	}
 }
 
-func (s *Service) remoteAppToView(da pluginrpc.LiveApp, fp, devName string, online bool) AppView {
+func (s *Service) remoteAppToView(da pluginrpc.LiveApp, fp, devName string, online, unauthenticated bool) AppView {
 	reasonCode, crashLoop := ReasonCodeForApp(da.State, da.Reason, online)
 	origin := remoteAppOriginFromSource(da.Source)
 	icon := da.Icon
@@ -1261,7 +1262,15 @@ func (s *Service) remoteAppToView(da pluginrpc.LiveApp, fp, devName string, onli
 		}
 	}
 	var accessView *AppAgentAccessView
-	if da.AgentAccess != nil {
+	if unauthenticated {
+		// 未登录账号的 agentred 上没有 agent 数据，应用无法使用 agent，授权项需明示要求登录。
+		accessView = &AppAgentAccessView{
+			Enabled:               false,
+			AgentSyncIDs:          []string{},
+			Pending:               false,
+			DeviceUnauthenticated: true,
+		}
+	} else if da.AgentAccess != nil {
 		ids := slices.Clone(da.AgentAccess.AgentSyncIDs)
 		if ids == nil {
 			ids = []string{}
@@ -1441,13 +1450,55 @@ func (s *Service) listRemoteDeviceApps(ctx context.Context) []remoteDeviceAppsEn
 			devName = fp
 		}
 		out = append(out, remoteDeviceAppsEntry{
-			fp:     fp,
-			name:   devName,
-			online: onlineByFP[fp],
-			apps:   apps,
+			fp:              fp,
+			name:            devName,
+			online:          onlineByFP[fp],
+			unauthenticated: s.isUnauthenticatedAgentred(ctx, fp),
+			apps:            apps,
 		})
 	}
 	return out
+}
+
+// isUnauthenticatedAgentred 判断指定远端设备是否为未登录账号的 agentred：
+// 账号设备清单中存在的设备已登录；否则在设备事实中为非账号 agentred，或为仅局域网手动配对
+// （RevokesOnRemove=true）的 agentred，均视为未登录，不允许开启应用使用 agent。
+func (s *Service) isUnauthenticatedAgentred(ctx context.Context, fp string) bool {
+	fp = strings.TrimSpace(fp)
+	if fp == "" || s.isLocalDevice(fp) {
+		return false
+	}
+	for _, ad := range s.listAccountDevicesCached(ctx) {
+		if string(ad.Fingerprint) == fp {
+			return false
+		}
+	}
+	if s.deviceFacts != nil {
+		if views, err := s.deviceFacts.List(ctx); err == nil {
+			for _, v := range views {
+				if v == nil || string(v.Fingerprint) != fp {
+					continue
+				}
+				if v.InAccount || v.Kind == string(dispatch.KindDesktop) {
+					return false
+				}
+				if v.Kind == string(dispatch.KindAgentred) {
+					return true
+				}
+			}
+		}
+	}
+	if s.remoteDevices != nil {
+		if devs, err := s.remoteDevices.List(ctx); err == nil {
+			for _, d := range devs {
+				if d == nil || d.LeftAccount || string(d.DaemonFingerprint) != fp {
+					continue
+				}
+				return d.RevokesOnRemove
+			}
+		}
+	}
+	return false
 }
 
 func (s *Service) localFingerprint() string {

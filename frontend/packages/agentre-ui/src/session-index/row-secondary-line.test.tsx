@@ -197,4 +197,33 @@ describe("RowSecondaryLine", () => {
       expect(screen.getByRole("img", { name: "Atlas" })).toHaveTextContent("A");
     });
   });
+
+  it("应用发起的会话在任意轴上都展示「来自「<应用>」」来源标记", () => {
+    const { rerender } = render(
+      <RowSecondaryLine
+        axis="time"
+        agent={agent}
+        project={project}
+        origin={{ kind: "app", name: "Status Board" }}
+      />,
+    );
+
+    expect(dimensions()).toEqual(["agent", "project", "origin"]);
+    expect(screen.getByTestId("row-secondary-line")).toHaveTextContent(
+      /From "Status Board"|来自「Status Board」/,
+    );
+
+    rerender(
+      <RowSecondaryLine
+        axis="agent"
+        agent={agent}
+        project={project}
+        origin={{ kind: "app", name: "Status Board" }}
+      />,
+    );
+    expect(dimensions()).toEqual(["origin"]);
+    expect(screen.getByTestId("row-secondary-line")).toHaveTextContent(
+      /From "Status Board"|来自「Status Board」/,
+    );
+  });
 });

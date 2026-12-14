@@ -613,6 +613,8 @@ type ChatSessionLite struct {
 	// LastReadAt 由 chat_svc.MarkSessionRead 推进；前端 sidebar 折叠态 attention bubble 用
 	// LastMessageAt > LastReadAt 判定「未读」。
 	LastReadAt int64 `json:"lastReadAt"`
+	// Origin 标明由应用或插件发起的会话来源，供对话列表展示「来自「<应用>」」。
+	Origin *agentruntime.TurnOrigin `json:"origin,omitempty"`
 }
 
 type ChatSessionDetail struct {

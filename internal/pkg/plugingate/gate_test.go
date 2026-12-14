@@ -1163,6 +1163,101 @@ func TestCallFromPage_VisibilitySamePluginAndApproval(t *testing.T) {
 	assert.Equal(t, 1, apv.count())
 }
 
+// Given 插件在 1.0.0 版本产出页面，When 插件更新到 2.0.0 后旧页面再次调用工具，
+// Then 闸门拒绝调用，防止更新后的旧会话页面继续操作新版本插件。
+func TestCallFromPage_RejectsAfterPluginUpdate(t *testing.T) {
+	ctx := context.Background()
+	host := newFakeHost()
+	host.statuses["plg-upd"] = pluginhost.Status{
+		SyncID: "plg-upd", Key: "upd", State: pluginhost.StateReady,
+		Tools: []pluginhost.Tool{
+			{Name: "render"},
+			{Name: "query"},
+		},
+	}
+	host.resources["plg-upd|ui://upd/view"] = &pluginhost.PageResource{
+		URI: "ui://upd/view", HTML: "<html>v1 page</html>",
+	}
+	host.callFn = func(_ context.Context, syncID, tool string, _ json.RawMessage) (*pluginhost.Result, error) {
+		if tool == "render" {
+			return &pluginhost.Result{
+				Content: []json.RawMessage{json.RawMessage(`{"type":"text","text":"ok"}`)},
+				Meta:    json.RawMessage(`{"ui":{"resourceUri":"ui://upd/view"}}`),
+			}, nil
+		}
+		return &pluginhost.Result{
+			Content: []json.RawMessage{json.RawMessage(`{"type":"text","text":"queried"}`)},
+		}, nil
+	}
+	grants := newFakeGrants(PluginGrant{
+		SyncID:       "plg-upd",
+		Key:          "upd",
+		Name:         "Updater",
+		Version:      "1.0.0",
+		Enabled:      true,
+		AgentSyncIDs: []string{"ag-1"},
+		ToolModes:    map[string]string{"render": ToolModeAllow, "query": ToolModeAllow},
+	})
+	pages := &fakePages{}
+	g := New(Options{Host: host, Grants: grants, Pages: pages})
+	g.SetGatewayBaseURL("http://127.0.0.1:9000")
+
+	specs, _ := g.BuildTurnMCP(ctx, Session{
+		AgentSyncID: "ag-1", AgentID: 1, SessionID: 71, ConversationID: "conv-upd",
+		BackendSupportsMCP: true,
+	})
+	tok := strings.TrimPrefix(specs[0].Headers["Authorization"], "Bearer ")
+
+	_ = decodeCallEnvelope(t, rpcPost(t, g.Handler(), "/mcp/plugin/plg-upd", tok, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "render", "arguments": map[string]any{}},
+	}))
+	require.Len(t, pages.pages, 1)
+	assert.Equal(t, "1.0.0", pages.pages[0].PluginVersion)
+	callID := pages.pages[0].CallID
+
+	// 更新前可正常调用。
+	resBefore, err := g.CallFromPage(ctx, "conv-upd", "plg-upd", callID, "query", nil)
+	require.NoError(t, err)
+	assert.False(t, resBefore.IsError)
+
+	// 插件更新到 2.0.0 后，旧会话里的页面不得再调用工具。
+	grants.Set(PluginGrant{
+		SyncID:       "plg-upd",
+		Key:          "upd",
+		Name:         "Updater",
+		Version:      "2.0.0",
+		Enabled:      true,
+		AgentSyncIDs: []string{"ag-1"},
+		ToolModes:    map[string]string{"render": ToolModeAllow, "query": ToolModeAllow},
+	})
+	resAfter, err := g.CallFromPage(ctx, "conv-upd", "plg-upd", callID, "query", nil)
+	require.NoError(t, err)
+	assert.True(t, resAfter.IsError, "插件更新后旧页面不得再调用工具")
+
+	// 重启后通过 SessionLookup 恢复旧会话，登记落库版本 1.0.0 时同样拒绝 2.0.0 的工具调用。
+	gRestarted := New(Options{
+		Host:   host,
+		Grants: grants,
+		SessionLookup: sessionLookupFunc(func(_ context.Context, convID string) (Session, bool, error) {
+			if convID == "conv-upd" {
+				return Session{AgentSyncID: "ag-1", AgentID: 1, SessionID: 71, ConversationID: "conv-upd", BackendSupportsMCP: true}, true, nil
+			}
+			return Session{}, false, nil
+		}),
+	})
+	gRestarted.RegisterPageCallWithVersion("conv-upd", callID, "plg-upd", "1.0.0")
+	resRestarted, err := gRestarted.CallFromPage(ctx, "conv-upd", "plg-upd", callID, "query", nil)
+	require.NoError(t, err)
+	assert.True(t, resRestarted.IsError, "重启恢复后仍应拒绝已更新插件的旧页面工具调用")
+}
+
+type sessionLookupFunc func(ctx context.Context, conversationID string) (Session, bool, error)
+
+func (f sessionLookupFunc) LookupSession(ctx context.Context, conversationID string) (Session, bool, error) {
+	return f(ctx, conversationID)
+}
+
 func TestEdgeCases_LocalPinnedRemotePageOversizeImageAndSessionIsolation(t *testing.T) {
 	ctx := context.Background()
 

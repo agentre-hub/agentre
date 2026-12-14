@@ -160,7 +160,7 @@ func (s *Service) ControlApp(ctx context.Context, id, deviceFingerprint, action 
 	}
 	s.invalidateRemoteAppsCache(targetFP)
 	s.notifyChanged()
-	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true)
+	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true, s.isUnauthenticatedAgentred(ctx, targetFP))
 	return &v, nil
 }
 
@@ -236,7 +236,7 @@ func (s *Service) UpdateApp(ctx context.Context, id, deviceFingerprint string, i
 	}
 	s.invalidateRemoteAppsCache(targetFP)
 	s.notifyChanged()
-	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true)
+	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true, s.isUnauthenticatedAgentred(ctx, targetFP))
 	return &v, nil
 }
 
@@ -363,7 +363,7 @@ func (s *Service) AnswerAgentAccess(ctx context.Context, id, deviceFingerprint s
 	}
 	s.invalidateRemoteAppsCache(targetFP)
 	s.notifyChanged()
-	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true)
+	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true, s.isUnauthenticatedAgentred(ctx, targetFP))
 	return &v, nil
 }
 

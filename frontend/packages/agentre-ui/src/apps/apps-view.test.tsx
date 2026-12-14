@@ -911,4 +911,17 @@ describe("AppsView", () => {
     expect(shareLabelSpan.className).toContain("hidden");
     expect(shareLabelSpan.className).toContain("sm:inline");
   });
+
+  it("Given an offline program app in detail view, When opening More actions, Then Delete is disabled so offline apps cannot be operated", async () => {
+    const port = createMockAppsPort();
+
+    render(<AppsView port={port} selected="app-offline" onSelect={vi.fn()} />);
+
+    await screen.findByRole("heading", { name: "Office Printer Queue" });
+    await userEvent.click(
+      screen.getByRole("button", { name: /More actions/i }),
+    );
+    const deleteItem = screen.getByRole("menuitem", { name: /^Delete$/i });
+    expect(deleteItem).toHaveAttribute("aria-disabled", "true");
+  });
 });

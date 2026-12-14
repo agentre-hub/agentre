@@ -864,3 +864,96 @@ func TestRemoteAppConfigFieldsIconOriginAndInbound(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(webResp.GetApp().GetIcon(), "data:image/svg+xml;base64,"), "web app icon must be data URI")
 }
+
+// Given 一台仅局域网配对、未登录账号的 agentred 与一台已登录账号的 agentred，
+// When  ListApps 生成远端应用视图，
+// Then  未登录 agentred 上的应用标明 DeviceUnauthenticated=true 且不显示为已授权/等待中，
+//
+//	已登录 agentred 上的应用保持 DeviceUnauthenticated=false。
+func TestRemoteAgentred_GivenUnauthenticatedDevice_ThenMarksDeviceUnauthenticated(t *testing.T) {
+	ctx := context.Background()
+	const (
+		unauthFP = "sha256:lan-agentred"
+		authedFP = "sha256:acct-agentred"
+	)
+
+	svc := newTestAppService(t, app_svc.Deps{
+		RemoteDevices: stubRemoteDevices{
+			selfFP: "sha256:self-desktop",
+			devices: []*app_svc.RemoteDeviceSummary{
+				{ID: 1, Name: "LAN Box", DaemonFingerprint: unauthFP, Online: false},
+				{ID: 2, Name: "Cloud Box", DaemonFingerprint: authedFP, Online: false},
+			},
+		},
+		AccountDevices: stubAccountDevices{
+			devices: []app_svc.AccountDeviceSummary{
+				{Fingerprint: authedFP, Name: "Cloud Box", Kind: "agentred", Online: false},
+			},
+		},
+		DeviceFacts: stubDeviceFacts{
+			views: []*device_facts_svc.DeviceFactsView{
+				{
+					Fingerprint: unauthFP,
+					Name:        "LAN Box",
+					Kind:        "agentred",
+					InAccount:   false,
+					Facts: &syncwire.DeviceFactsReport{
+						Apps: []syncwire.DeviceApp{
+							{
+								ID:         "lan-panel",
+								Name:       "LAN Panel",
+								Kind:       syncwire.AppKindProgram,
+								State:      syncwire.AppStateRunning,
+								UsesAgents: true,
+								AgentAccess: &syncwire.DeviceAppAgentAccess{
+									Enabled: true,
+									Pending: true,
+								},
+							},
+						},
+					},
+				},
+				{
+					Fingerprint: authedFP,
+					Name:        "Cloud Box",
+					Kind:        "agentred",
+					InAccount:   true,
+					Facts: &syncwire.DeviceFactsReport{
+						Apps: []syncwire.DeviceApp{
+							{
+								ID:         "cloud-panel",
+								Name:       "Cloud Panel",
+								Kind:       syncwire.AppKindProgram,
+								State:      syncwire.AppStateRunning,
+								UsesAgents: true,
+								AgentAccess: &syncwire.DeviceAppAgentAccess{
+									Enabled:      true,
+									AgentSyncIDs: []string{"ag-1"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	})
+
+	list, err := svc.ListApps(ctx)
+	require.NoError(t, err)
+	byID := map[string]app_svc.AppView{}
+	for _, v := range list {
+		byID[v.ID] = v
+	}
+
+	lanApp := byID["lan-panel"]
+	require.NotNil(t, lanApp.AgentAccess)
+	assert.True(t, lanApp.AgentAccess.DeviceUnauthenticated, "未登录账号的 agentred 必须标明 DeviceUnauthenticated=true")
+	assert.False(t, lanApp.AgentAccess.Enabled, "未登录账号的 agentred 上应用不能启用 agent 授权")
+	assert.False(t, lanApp.AgentAccess.Pending)
+
+	cloudApp := byID["cloud-panel"]
+	require.NotNil(t, cloudApp.AgentAccess)
+	assert.False(t, cloudApp.AgentAccess.DeviceUnauthenticated)
+	assert.True(t, cloudApp.AgentAccess.Enabled)
+	assert.Equal(t, []string{"ag-1"}, cloudApp.AgentAccess.AgentSyncIDs)
+}

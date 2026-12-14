@@ -1618,12 +1618,24 @@ func (g *daemonPluginGrants) Get(_ context.Context, syncID string) (plugingate.P
 	return snapshotToPluginGrant(sp), true, nil
 }
 
+func snapshotPluginRevision(sp syncwire.SnapshotPlugin) string {
+	ver := strings.TrimSpace(sp.Version)
+	if commit := strings.TrimSpace(sp.Source.Commit); commit != "" {
+		return ver + "@" + commit
+	}
+	if sum := strings.TrimSpace(sp.Source.SHA256); sum != "" {
+		return ver + "@" + sum
+	}
+	return ver
+}
+
 func snapshotToPluginGrant(sp syncwire.SnapshotPlugin) plugingate.PluginGrant {
 	return plugingate.PluginGrant{
 		SyncID:       sp.SyncID,
 		Key:          sp.Key,
 		Name:         sp.Name,
 		Icon:         sp.Icon,
+		Version:      snapshotPluginRevision(sp),
 		Enabled:      sp.Enabled,
 		Placement:    sp.Placement,
 		ToolModes:    maps.Clone(sp.ToolModes),
@@ -1673,14 +1685,15 @@ func (p *daemonPluginPages) Emit(ctx context.Context, page plugingate.PagePayloa
 		return nil
 	}
 	return p.ctl.AppendPluginPage(ctx, page.Session.ConversationID, transcriptblocks.PluginPageBlock{
-		PluginSyncID: page.PluginSyncID,
-		PluginName:   page.PluginName,
-		PluginIcon:   page.PluginIcon,
-		Tool:         page.Tool,
-		CallID:       page.CallID,
-		HTML:         page.HTML,
-		ResultJSON:   page.ResultJSON,
-		Domains:      page.Domains,
+		PluginSyncID:  page.PluginSyncID,
+		PluginName:    page.PluginName,
+		PluginIcon:    page.PluginIcon,
+		PluginVersion: page.PluginVersion,
+		Tool:          page.Tool,
+		CallID:        page.CallID,
+		HTML:          page.HTML,
+		ResultJSON:    page.ResultJSON,
+		Domains:       page.Domains,
 	})
 }
 
@@ -1742,7 +1755,7 @@ type daemonPageCaller struct {
 }
 
 func (c *daemonPageCaller) CallFromPage(ctx context.Context, req pluginrpc.PageCallRequest) (*pluginrpc.ToolCallResult, error) {
-	ownerSyncID, found, err := lookupStoredPluginPageOwner(ctx, c.db, req.ConversationID, req.CallID)
+	ownerSyncID, ownerVersion, found, err := lookupStoredPluginPageOwner(ctx, c.db, req.ConversationID, req.CallID)
 	if err != nil {
 		return nil, err
 	}
@@ -1752,6 +1765,7 @@ func (c *daemonPageCaller) CallFromPage(ctx context.Context, req pluginrpc.PageC
 	if ownerSyncID != req.PluginSyncID {
 		return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin_sync_id does not match stored plugin_page owner")
 	}
+	c.gate.RegisterPageCallWithVersion(req.ConversationID, req.CallID, ownerSyncID, ownerVersion)
 	res, err := c.gate.CallFromPage(ctx, req.ConversationID, ownerSyncID, req.CallID, req.Tool, req.Arguments)
 	if err != nil {
 		return nil, err
@@ -1765,21 +1779,21 @@ func (c *daemonPageCaller) CallFromPage(ctx context.Context, req pluginrpc.PageC
 	}, nil
 }
 
-func lookupStoredPluginPageOwner(ctx context.Context, gormDB *gorm.DB, conversationID, callID string) (string, bool, error) {
+func lookupStoredPluginPageOwner(ctx context.Context, gormDB *gorm.DB, conversationID, callID string) (string, string, bool, error) {
 	if gormDB == nil || strings.TrimSpace(conversationID) == "" || strings.TrimSpace(callID) == "" {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	ctx = dbpkg.WithContextDB(ctx, gormDB)
 	localID, err := session_repo.Session().LocalID(ctx, conversationID)
 	if err != nil || localID == 0 {
-		return "", false, err
+		return "", "", false, err
 	}
 	msgs, err := transcript_repo.Message().ListMeta(ctx, localID)
 	if err != nil || len(msgs) == 0 {
-		return "", false, err
+		return "", "", false, err
 	}
 	if err := transcript_repo.Message().FillBlocksByType(ctx, msgs, []string{(transcriptblocks.PluginPageBlock{}).Type()}); err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	for _, msg := range msgs {
 		blks, berr := msg.GetBlocks()
@@ -1790,16 +1804,16 @@ func lookupStoredPluginPageOwner(ctx context.Context, gormDB *gorm.DB, conversat
 			switch p := blk.(type) {
 			case transcriptblocks.PluginPageBlock:
 				if p.CallID == callID {
-					return p.PluginSyncID, true, nil
+					return p.PluginSyncID, p.PluginVersion, true, nil
 				}
 			case *transcriptblocks.PluginPageBlock:
 				if p != nil && p.CallID == callID {
-					return p.PluginSyncID, true, nil
+					return p.PluginSyncID, p.PluginVersion, true, nil
 				}
 			}
 		}
 	}
-	return "", false, nil
+	return "", "", false, nil
 }
 
 type daemonEventAcceptor struct {

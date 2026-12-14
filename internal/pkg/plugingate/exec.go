@@ -82,13 +82,20 @@ func (g *Gate) CallFromPage(
 		return pageErrorResult("当前会话不可用"), nil
 	}
 
-	// 页面只能调用产出该页面的同一个插件。
-	if owner, hasOwner := st.pageCallOwner(callID); hasOwner && owner != pluginSyncID {
+	// 页面只能调用产出该页面的同一个插件，且插件更新后旧页面不得再调用工具。
+	pageRec, hasOwner := st.pageCallOwner(callID)
+	if !hasOwner {
+		if regRec, okReg := g.takeRegisteredPageCall(conversationID, callID); okReg {
+			st.recordPageCall(callID, regRec.pluginSyncID, regRec.pluginVersion)
+			pageRec, hasOwner = regRec, true
+		}
+	}
+	if hasOwner && pageRec.pluginSyncID != pluginSyncID {
 		g.logOutcome(ctx, pluginSyncID, "", tool, st.convID, start, outcomeRefused)
 		return pageErrorResult("只能调用同一插件的工具"), nil
 	}
 
-	// 先核对实时授权，再核对工具是否对页面可见（app-visible）。
+	// 先核对实时授权，再核对插件版本与工具是否对页面可见（app-visible）。
 	grant, allowed, err := g.checkLiveGrant(ctx, st.session.AgentSyncID, pluginSyncID, tool)
 	if err != nil {
 		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcomeError)
@@ -97,6 +104,10 @@ func (g *Gate) CallFromPage(
 	if !allowed {
 		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcomeDisabled)
 		return pageErrorResult("已停用"), nil
+	}
+	if hasOwner && pageRec.pluginVersion != "" && grant.Version != "" && pageRec.pluginVersion != grant.Version {
+		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcomeRefused)
+		return pageErrorResult("插件已更新，旧页面无法调用工具"), nil
 	}
 
 	visResult, okVis := g.checkPageToolVisibility(ctx, grant, tool)
@@ -399,17 +410,18 @@ func (g *Gate) tryEmitPage(
 	}
 
 	callID := uuid.NewString()
-	st.recordPageCall(callID, grant.SyncID)
+	st.recordPageCall(callID, grant.SyncID, grant.Version)
 	if emitErr := g.pages.Emit(ctx, PagePayload{
-		Session:      st.session,
-		PluginSyncID: grant.SyncID,
-		PluginName:   grant.DisplayName(),
-		PluginIcon:   grant.Icon,
-		Tool:         tool,
-		CallID:       callID,
-		HTML:         page.HTML,
-		ResultJSON:   append(json.RawMessage(nil), resultJSON...),
-		Domains:      append([]string(nil), page.CSPDomains...),
+		Session:       st.session,
+		PluginSyncID:  grant.SyncID,
+		PluginName:    grant.DisplayName(),
+		PluginIcon:    grant.Icon,
+		PluginVersion: grant.Version,
+		Tool:          tool,
+		CallID:        callID,
+		HTML:          page.HTML,
+		ResultJSON:    append(json.RawMessage(nil), resultJSON...),
+		Domains:       append([]string(nil), page.CSPDomains...),
 	}); emitErr != nil {
 		logger.Ctx(ctx).Warn("plugingate.tryEmitPage: emit plugin page failed",
 			zap.String("pluginSyncId", grant.SyncID),

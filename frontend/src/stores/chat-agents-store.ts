@@ -164,6 +164,7 @@ export const useChatAgentsStore = create<State & Actions>((set) => {
         const metaEntries: [number, Partial<SessionMeta>][] = [];
         for (const a of agents) {
           for (const s of listKnownSessions(a)) {
+            const rowOrigin = (s as { origin?: SessionMeta["origin"] }).origin;
             metaEntries.push([
               s.id,
               {
@@ -173,6 +174,7 @@ export const useChatAgentsStore = create<State & Actions>((set) => {
                 ...(s.projectId === undefined
                   ? {}
                   : { projectId: s.projectId }),
+                ...(rowOrigin === undefined ? {} : { origin: rowOrigin }),
                 title: s.title || "",
                 lastMessageAt: s.lastMessageAt ?? 0,
                 lastReadAt: s.lastReadAt ?? 0,

@@ -45,6 +45,11 @@ type mcpAnnotations struct {
 	ReadOnlyHint bool `json:"readOnlyHint,omitempty"`
 }
 
+type pageCallRecord struct {
+	pluginSyncID  string
+	pluginVersion string
+}
+
 type sessionState struct {
 	convID   string
 	session  Session
@@ -61,7 +66,7 @@ type sessionState struct {
 	skillsInstructions string
 	noticed            map[string]bool
 	sessionAllowed     map[toolScopeKey]bool
-	pageCalls          map[string]string // callID -> pluginSyncID
+	pageCalls          map[string]pageCallRecord // callID -> 产出该页面的插件与版本
 	pendingAsks        map[string]context.CancelFunc
 }
 
@@ -74,7 +79,7 @@ func newSessionState(convID string, sess Session, ref agenttool.Ref) *sessionSta
 		skillPlugins:   make(map[string]string),
 		noticed:        make(map[string]bool),
 		sessionAllowed: make(map[toolScopeKey]bool),
-		pageCalls:      make(map[string]string),
+		pageCalls:      make(map[string]pageCallRecord),
 		pendingAsks:    make(map[string]context.CancelFunc),
 	}
 }
@@ -91,23 +96,26 @@ func (s *sessionState) setSessionAllow(syncID, tool string) {
 	s.mu.Unlock()
 }
 
-func (s *sessionState) recordPageCall(callID, pluginSyncID string) {
+func (s *sessionState) recordPageCall(callID, pluginSyncID, pluginVersion string) {
 	if callID == "" || pluginSyncID == "" {
 		return
 	}
 	s.mu.Lock()
-	s.pageCalls[callID] = pluginSyncID
+	s.pageCalls[callID] = pageCallRecord{
+		pluginSyncID:  pluginSyncID,
+		pluginVersion: pluginVersion,
+	}
 	s.mu.Unlock()
 }
 
-func (s *sessionState) pageCallOwner(callID string) (string, bool) {
+func (s *sessionState) pageCallOwner(callID string) (pageCallRecord, bool) {
 	if callID == "" {
-		return "", false
+		return pageCallRecord{}, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	owner, ok := s.pageCalls[callID]
-	return owner, ok
+	rec, ok := s.pageCalls[callID]
+	return rec, ok
 }
 
 func (s *sessionState) addPendingAsk(id string, cancel context.CancelFunc) {
@@ -150,12 +158,13 @@ type Gate struct {
 	maxResultBytes             int
 	maxSkillsInstructionsBytes int
 
-	signer         *agenttool.TokenSigner
-	nextSynthSess  atomic.Int64
-	mu             sync.RWMutex
-	baseURL        string
-	sessionsByConv map[string]*sessionState
-	sessionsByRef  map[agenttool.Ref]*sessionState
+	signer              *agenttool.TokenSigner
+	nextSynthSess       atomic.Int64
+	mu                  sync.RWMutex
+	baseURL             string
+	sessionsByConv      map[string]*sessionState
+	sessionsByRef       map[agenttool.Ref]*sessionState
+	registeredPageCalls map[string]pageCallRecord // convID+"\x00"+callID -> 宿主登记的落库页面元数据（跨重启）
 }
 
 // New 构造插件会话闸门。
@@ -183,6 +192,7 @@ func New(opts Options) *Gate {
 		signer:                     agenttool.NewTokenSigner(),
 		sessionsByConv:             make(map[string]*sessionState),
 		sessionsByRef:              make(map[agenttool.Ref]*sessionState),
+		registeredPageCalls:        make(map[string]pageCallRecord),
 	}
 }
 
@@ -237,15 +247,45 @@ func (g *Gate) ForgetSession(conversationID string) {
 // RegisterPageCall 供宿主在恢复历史会话时登记已落库插件页面的 callID → pluginSyncID 归属，
 // 确保页面只能调用同一插件的工具。
 func (g *Gate) RegisterPageCall(conversationID, callID, pluginSyncID string) {
+	g.RegisterPageCallWithVersion(conversationID, callID, pluginSyncID, "")
+}
+
+// RegisterPageCallWithVersion 在登记页面归属的同时记下产出该页面时的插件版本，
+// 插件更新后据此拒绝旧会话页面的工具调用（即使进程重启后会话尚未重新加载入内存也生效）。
+func (g *Gate) RegisterPageCallWithVersion(conversationID, callID, pluginSyncID, pluginVersion string) {
 	if conversationID == "" || callID == "" || pluginSyncID == "" {
 		return
 	}
-	g.mu.RLock()
+	g.mu.Lock()
 	st := g.sessionsByConv[conversationID]
-	g.mu.RUnlock()
-	if st != nil {
-		st.recordPageCall(callID, pluginSyncID)
+	if st == nil {
+		// 进程重启后历史会话尚未入内存，暂存待 CallFromPage 建出会话状态时消费。
+		if len(g.registeredPageCalls) >= 1024 {
+			clear(g.registeredPageCalls)
+		}
+		g.registeredPageCalls[conversationID+"\x00"+callID] = pageCallRecord{
+			pluginSyncID:  pluginSyncID,
+			pluginVersion: pluginVersion,
+		}
 	}
+	g.mu.Unlock()
+	if st != nil {
+		st.recordPageCall(callID, pluginSyncID, pluginVersion)
+	}
+}
+
+func (g *Gate) takeRegisteredPageCall(conversationID, callID string) (pageCallRecord, bool) {
+	if conversationID == "" || callID == "" {
+		return pageCallRecord{}, false
+	}
+	key := conversationID + "\x00" + callID
+	g.mu.Lock()
+	rec, ok := g.registeredPageCalls[key]
+	if ok {
+		delete(g.registeredPageCalls, key)
+	}
+	g.mu.Unlock()
+	return rec, ok
 }
 
 // BuildTurnMCP 为本轮会话构建插件 MCPServerSpec 与未就绪插件提示。
