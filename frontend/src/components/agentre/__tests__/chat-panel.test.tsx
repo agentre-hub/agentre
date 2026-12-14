@@ -8545,3 +8545,27 @@ describe("ChatPanel · 仅文本模型输入框提示", () => {
     );
   });
 });
+
+describe("ChatPanel transcript visibility when chat page is hidden behind another route", () => {
+  it("Given an active session tab whose PanelShownContext is false (display:none route switch), When rendered, Then ChatTranscript receives active=false and resumes active=true when shown again", async () => {
+    resetStore();
+    mockSessionStore.session = makeSession({ id: 42 });
+    const { PanelShownContext } = await import("../chat-panel/panel-shown");
+
+    const { rerender } = render(
+      <PanelShownContext.Provider value={false}>
+        <ChatPanel active sessionId={42} scrollStateKey="tab-route-hidden" />
+      </PanelShownContext.Provider>,
+    );
+
+    expect(componentMocks.chatTranscriptProps.at(-1)?.active).toBe(false);
+
+    rerender(
+      <PanelShownContext.Provider value={true}>
+        <ChatPanel active sessionId={42} scrollStateKey="tab-route-hidden" />
+      </PanelShownContext.Provider>,
+    );
+
+    expect(componentMocks.chatTranscriptProps.at(-1)?.active).toBe(true);
+  });
+});

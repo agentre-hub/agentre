@@ -12,7 +12,7 @@
 // 调用方(组件)只拿虚拟器、以及那三个渲染期用的值;`scrollToMessage` /
 // `scrollToAnchor` 那条跳转链路消费同一个虚拟器,但归 useTranscriptNavigation。
 import * as React from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 
 import {
   estimateRowSizeWithSpacing,
@@ -25,6 +25,76 @@ import {
 const STICK_TO_BOTTOM_THRESHOLD_PX = 32;
 const TRANSCRIPT_VIRTUAL_OVERSCAN = 6;
 
+/**
+ * 测量单个虚拟行的真实高度（替代 virtual-core 缺省实现）。
+ *
+ * 缺省实现有三条在聊天转录里会直接酿成叠行的坑：
+ *   1. display:none / content-visibility:hidden 瞬态会报出 0px，缺省实现直接
+ *      写进 itemSizeCache → 下一行 translateY 落在本行顶上；
+ *   2. 挂 ref（entry=undefined）时若 itemSizeCache 里已有旧值就直接吐回旧值、
+ *      不读 DOM —— 内容在切走 tab / 滚出视口期间长高后，回挂直接叠字；
+ *   3. 行表重排（compact 折叠 / 加载更早 / live 分片插入）期间，若节点上的
+ *      data-index 与 data-row-key 尚未对齐当前 rows[index]，缺省实现会把本行
+ *      高度串写到另一行的缓存键下。
+ */
+function measureTranscriptRowElement(
+  element: Element,
+  entry: ResizeObserverEntry | undefined,
+  instance: Virtualizer<HTMLElement, Element>,
+): number {
+  const index = instance.indexFromElement(element);
+  if (index < 0 || index >= instance.options.count) {
+    return 0;
+  }
+  const key = instance.options.getItemKey(index);
+  const fallback = () =>
+    instance.itemSizeCache.get(key) ?? instance.options.estimateSize(index);
+
+  if (!element.isConnected) {
+    return fallback();
+  }
+  const rowKey = element.getAttribute("data-row-key");
+  if (rowKey !== null && rowKey !== String(key)) {
+    return fallback();
+  }
+
+  const horizontal = instance.options.horizontal;
+  let measured = 0;
+  if (entry?.borderBoxSize) {
+    const box = entry.borderBoxSize[0];
+    if (box) {
+      measured = Math.round(box[horizontal ? "inlineSize" : "blockSize"]);
+    }
+  }
+  if (measured <= 0) {
+    const rectSize = Math.round(
+      element.getBoundingClientRect()[horizontal ? "width" : "height"],
+    );
+    const offsetSize =
+      element instanceof HTMLElement
+        ? element[horizontal ? "offsetWidth" : "offsetHeight"]
+        : 0;
+    measured = rectSize > 0 ? rectSize : offsetSize;
+  }
+
+  return measured > 0 ? measured : fallback();
+}
+
+/**
+ * 清空行高缓存并同步刷新 virtual-core 内部的 _flatMeasurements 基线。
+ *
+ * virtual-core 3.17 的 measure() 只清空 itemSizeCache、不刷新 _flatMeasurements，
+ * 随后异步调度重渲染；若在重渲染前 ResizeObserver（或同步复测）报出与旧 flat
+ * 相同的高度，resizeItem 会算出 delta===0 而跳过写回 itemSizeCache，紧接着
+ * 重渲染把该行塌回 estimateSize(154px) 并永久叠行（ResizeObserver 不会再触发）。
+ * 紧跟一次 getTotalSize() 会同步重建 _flatMeasurements，彻底消除该竞态。
+ */
+function invalidateVirtualizerMeasurements(
+  instance: Virtualizer<HTMLElement, Element>,
+): void {
+  instance.measure();
+  instance.getTotalSize();
+}
 /** 虚拟器类型:交给跳转那一簇做入参,不手抄 TanStack 的泛型。 */
 export type TranscriptVirtualizer = ReturnType<
   typeof useTranscriptVirtualizer
@@ -48,8 +118,16 @@ export function useTranscriptVirtualizer({
   const shouldVirtualize = virtualize || scrollElement != null;
   const lastVirtualTotalSizeRef = React.useRef(0);
   const lastScrollRectRef = React.useRef({ height: 0, width: 0 });
+  const lastMeasuredWidthRef = React.useRef(scrollElement?.clientWidth ?? 0);
   const lastScrollOffsetRef = React.useRef(0);
   const restoreScrollOffsetRef = React.useRef(false);
+  const virtualizerRef = React.useRef<Virtualizer<HTMLElement, Element> | null>(
+    null,
+  );
+  const syncOffsetCallbackRef = React.useRef<
+    ((offset: number, isScrolling: boolean) => void) | null
+  >(null);
+  const clearScrollEndTimerRef = React.useRef<(() => void) | null>(null);
   // TanStack Virtual 只在 scrollElement 首次挂上时订阅一次 observeElementRect /
   // observeElementOffset，之后不会随 active 变化重订；两个回调都必须经 ref 读最新
   // active，避免切走后 display:none 把 scrollRect 覆写成 0x0，或隐藏态首挂后滚回 0 失效。
@@ -58,6 +136,19 @@ export function useTranscriptVirtualizer({
     activeRef.current = active;
   });
   const [, forceRestoreRender] = React.useState(0);
+
+  const remeasureMountedElements = React.useCallback(() => {
+    const instance = virtualizerRef.current;
+    if (!instance || !activeRef.current || restoreScrollOffsetRef.current) {
+      return;
+    }
+    // 对当前挂在 DOM 里的可见行做一次复测：兜底滚动期被 isScrolling 跳过、或
+    // WKWebView 宽度变化 / 切回后漏投递 ResizeObserver 的行，杜绝残留旧高叠行。
+    for (const node of Array.from(instance.elementsCache.values())) {
+      if (!node.isConnected) continue;
+      instance.measureElement(node);
+    }
+  }, []);
 
   const observeScrollRect = React.useCallback(
     (
@@ -71,11 +162,24 @@ export function useTranscriptVirtualizer({
       if (next.height > 0 || next.width > 0) {
         lastScrollRectRef.current = next;
         cb(next);
+        if (next.width > 0) {
+          const prevWidth = lastMeasuredWidthRef.current;
+          lastMeasuredWidthRef.current = next.width;
+          if (prevWidth > 0 && prevWidth !== next.width) {
+            const instance = virtualizerRef.current;
+            if (instance) {
+              // 容器宽度变化会让折行文本的缓存行高全部失效（包括屏幕外与隐藏态
+              // 卸载掉的行）：清空旧宽度缓存并刷新基线后立刻复测当前可见行。
+              invalidateVirtualizerMeasurements(instance);
+              remeasureMountedElements();
+            }
+          }
+        }
         return;
       }
       cb(activeRef.current ? next : lastScrollRectRef.current);
     },
-    [],
+    [remeasureMountedElements],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual intentionally owns mutable measurement callbacks.
@@ -90,6 +194,7 @@ export function useTranscriptVirtualizer({
       estimateRowSizeWithSpacing(rows, index),
     getItemKey: (index) => rows[index]?.key ?? index,
     getScrollElement: () => scrollElement ?? null,
+    measureElement: measureTranscriptRowElement,
     initialRect: {
       height: scrollElement?.clientHeight ?? 0,
       width: scrollElement?.clientWidth ?? 0,
@@ -108,21 +213,43 @@ export function useTranscriptVirtualizer({
         }
         return lastScrollOffsetRef.current;
       };
+      syncOffsetCallbackRef.current = cb;
       cb(readOffset(), false);
-      if (!el) return;
+      if (!el) {
+        clearScrollEndTimerRef.current = null;
+        return () => {
+          if (syncOffsetCallbackRef.current === cb) {
+            syncOffsetCallbackRef.current = null;
+          }
+        };
+      }
       let scrollEndTimer: number | null = null;
+      const clearTimer = () => {
+        if (scrollEndTimer != null) {
+          window.clearTimeout(scrollEndTimer);
+          scrollEndTimer = null;
+        }
+      };
+      clearScrollEndTimerRef.current = clearTimer;
       const handler = () => {
         const offset = readOffset();
         cb(offset, true);
-        if (scrollEndTimer != null) window.clearTimeout(scrollEndTimer);
+        clearTimer();
         scrollEndTimer = window.setTimeout(() => {
-          cb(readOffset(), false);
           scrollEndTimer = null;
+          cb(readOffset(), false);
+          remeasureMountedElements();
         }, 150);
       };
       el.addEventListener("scroll", handler, { passive: true });
       return () => {
-        if (scrollEndTimer != null) window.clearTimeout(scrollEndTimer);
+        clearTimer();
+        if (clearScrollEndTimerRef.current === clearTimer) {
+          clearScrollEndTimerRef.current = null;
+        }
+        if (syncOffsetCallbackRef.current === cb) {
+          syncOffsetCallbackRef.current = null;
+        }
         el.removeEventListener("scroll", handler);
       };
     },
@@ -151,9 +278,16 @@ export function useTranscriptVirtualizer({
     scrollEndThreshold: STICK_TO_BOTTOM_THRESHOLD_PX,
   });
   React.useLayoutEffect(() => {
+    virtualizerRef.current = virtualizer;
+  });
+  React.useLayoutEffect(() => {
     if (!scrollElement) return;
-    virtualizer.measure();
-  }, [scrollElement, virtualizer]);
+    if (scrollElement.clientWidth > 0) {
+      lastMeasuredWidthRef.current = scrollElement.clientWidth;
+    }
+    invalidateVirtualizerMeasurements(virtualizer);
+    remeasureMountedElements();
+  }, [scrollElement, virtualizer, remeasureMountedElements]);
   React.useLayoutEffect(() => {
     if (!active) {
       restoreScrollOffsetRef.current = true;
@@ -163,9 +297,23 @@ export function useTranscriptVirtualizer({
     restoreScrollOffsetRef.current = false;
     const el = scrollElement;
     if (!el) return;
+    const width = el.clientWidth;
+    if (
+      width > 0 &&
+      lastMeasuredWidthRef.current > 0 &&
+      width !== lastMeasuredWidthRef.current
+    ) {
+      lastMeasuredWidthRef.current = width;
+      invalidateVirtualizerMeasurements(virtualizer);
+    } else if (width > 0 && lastMeasuredWidthRef.current === 0) {
+      lastMeasuredWidthRef.current = width;
+    }
     const offset = lastScrollOffsetRef.current;
     if (el.scrollTop !== offset) el.scrollTop = offset;
-    el.dispatchEvent(new Event("scroll"));
+    clearScrollEndTimerRef.current?.();
+    // 直接以 isScrolling=false 同步偏移，避免派发合成 scroll 事件触发 flushSync
+    // 告警并把 isScrolling 置 true 150ms（导致切回后新挂载行跳过同步测量）。
+    syncOffsetCallbackRef.current?.(offset, false);
     forceRestoreRender((version) => version + 1);
   }, [active, scrollElement, virtualizer]);
   // 注意:这里不能在 active 翻成 true 时再调 virtualizer.measure()。
