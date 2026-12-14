@@ -43,6 +43,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlskill"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/turnstats"
@@ -138,6 +139,11 @@ type RuntimeDeps struct {
 	// Ctl 是 Daemon 级的 agrctl 会话表(见 CtlSessions):runtime.run 在交给 backend 之前
 	// 把会话与它的归属登记进去,CLI 子进程拿到的会话级 token 才解得出来。nil = 不接 ctl。
 	Ctl *CtlSessions
+	// PluginMCP 为已登录 agentred 上的每轮会话组装本机插件网关 MCP 服务与不可用提示。
+	// nil 或未登录时返回空（桌面端经既有 MCP 隧道提供插件）。
+	PluginMCP func(ctx context.Context, sess plugingate.Session) ([]agentruntime.MCPServerSpec, []plugingate.Notice)
+	// PluginEvents 在轮次结束、故障与审批/提问等待处发射插件事件。
+	PluginEvents PluginEventSink
 }
 
 // AccountDataPort is the account connection's sync version state
@@ -1008,6 +1014,25 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, fmt.Errorf("decode user blocks: %w", err)
 	}
 
+	mcpServers := rewriteMCPServersForDaemon(
+		protowire.MCPServersFromProto(request.GetMcpServers()),
+		func() string { return daemonGatewayBase(h.deps.Gateway) },
+		string(em.peer),
+		em.conversationID,
+	)
+	var pluginNotices []plugingate.Notice
+	if h.deps.PluginMCP != nil {
+		localPlugins, notices := h.deps.PluginMCP(ctx, plugingate.Session{
+			AgentSyncID:        request.GetAgentSyncId(),
+			AgentID:            request.GetAgentId(),
+			SessionID:          em.rid,
+			ConversationID:     em.conversationID,
+			BackendSupportsMCP: rt.Capabilities().Has(capability.CapMCPTools),
+		})
+		mcpServers = mergeDaemonPluginMCPServers(mcpServers, localPlugins)
+		pluginNotices = notices
+	}
+
 	req := agentruntime.RunRequest{
 		Backend:           &be,
 		Provider:          provider,
@@ -1033,13 +1058,8 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		CLIModel:          request.GetCliModel(),
 		// 内置工具 MCP server 的 URL 是 desktop 的 127.0.0.1(在 daemon 主机拨不到),
 		// 改写成 daemon 本机 gateway base → CLI 打到本地 /mcp/ 隧道入口,再反向请求回
-		// desktop 执行。Headers(desktop 签的 token)/ Tools / Name 原样保留。
-		MCPServers: rewriteMCPServersForDaemon(
-			protowire.MCPServersFromProto(request.GetMcpServers()),
-			func() string { return daemonGatewayBase(h.deps.Gateway) },
-			string(em.peer),
-			em.conversationID,
-		),
+		// desktop 执行；已登录 agentred 的本机插件服务已直接追加，不走桌面隧道改写。
+		MCPServers:     mcpServers,
 		EnabledPlugins: enabledPluginsForDaemon(bt, request.GetEnabledPlugins()),
 	}
 	if piPreparer != nil {
@@ -1055,7 +1075,9 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		if prepared {
 			return h.startPreparedPi(em, request, &be, piOwner, bt, providerFallbackKey, engineProfile)
 		}
-		return h.preparePi(em, request, &be, piOwner, piPreparer, &turnOrigin{rt: rt, req: req, engineProfile: engineProfile})
+		return h.preparePi(em, request, &be, piOwner, piPreparer, &turnOrigin{
+			rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle(), pluginNotices: pluginNotices,
+		})
 	}
 
 	// 续话(决策 8):provider_session_id 已由上一轮在这台 daemon 上落库,调用方不再需要
@@ -1121,7 +1143,8 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// turnStarted 之后(用户那一帧要排在开轮帧后面,与本轮之前的帧序一字不差)。
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
-	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile}
+	h.appendPluginNotices(em.ctx, em.conversationID, pluginNotices)
+	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle()}
 	latestTurnOrigins.record(em.rid, origin)
 	// 跑这一轮的进程退出时,收尾它仍拥有的卡;这一轮与下面的自主续轮转发都处理完才收。
 	// 必须先于两者登记:转发的那份消费挂在这里建出的条目上。
@@ -1318,6 +1341,10 @@ func (h *RuntimeHandlers) startPreparedPi(
 	}
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
+	if owner.origin != nil && len(owner.origin.pluginNotices) > 0 {
+		h.appendPluginNotices(em.ctx, em.conversationID, owner.origin.pluginNotices)
+		owner.origin.pluginNotices = nil
+	}
 	processHold := h.watchProcessExit(em, result)
 	leaseToken := h.claimRunLeases(em.rid)
 	h.background.Go(func() {
@@ -1475,12 +1502,18 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	// 「哪条事件动哪一下表」归 internal/pkg/turnstats,与 chat_svc 共用一份。
 	meter := turnMeter{}
 	meter.clock.StartGenerationAt(startedAt)
+	var body turnBodyCollector
+	eventOrigin := origin
+	if eventOrigin == nil {
+		eventOrigin = owner.origin
+	}
 	// 本轮的转录由调用方起手(beginTranscript)并传进来:用户那一行的取号要随应答
 	// 交给发起方,所以它必须发生在 Run 的同步段,而这里是协程(spec 2026-09-07 决策 1)。
 	// 它与推送是两件事:推出去的是即时呈现用的预览帧,落进库的是块(2026-09-05 决策 1/4);
 	// 轮内每个定稿时刻 checkpoint 一次。
 	for ev := range ch {
 		meter.observe(ev)
+		body.observe(ev)
 		// R17:SteerConsumed 里的每条 steer 都带着它的提交方来源 —— 实时消费路径
 		// 在这里把 Steer RPC 时记下的对端盖回去(轮末残留的补发时同表消费,见 takeLeftoverSteers)。
 		// 盖在**密封事件内部**:远端 runtime 把 EventFrame 原样传递、会丢外层字段。
@@ -1503,6 +1536,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 			continue
 		}
 		scribe.observe(em.ctx, ev)
+		h.observePluginTurnEvent(em, eventOrigin, ev)
 		if em.emit(origin.eventMethod(), &wire.EventFrame{
 			ConversationID: cid,
 			Event:          ev,
@@ -1536,6 +1570,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		liveTurnStops.close(rid, owner.stop)
 		if next == nil && !interrupted {
 			h.settleSession(em, frame)
+			h.emitPluginTurnSettled(em, eventOrigin, scribe, frame, body.text())
 		}
 		scribe.finish(em.ctx, frame)
 		emitLeftoverConsumed(em, origin, leftover)
@@ -1569,7 +1604,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	current := h.claimPiTerminal(rid, owner)
 	var next *steerReplay
 	if current {
-		next = h.settlePiTurn(em, owner, scribe, result, frame)
+		next = h.settlePiTurn(em, owner, scribe, result, frame, body.text())
 	}
 	h.logFanoutSummary(em, owner, startedAt, current, count, kindHist, frame)
 	if next != nil {
@@ -1597,7 +1632,7 @@ func (h *RuntimeHandlers) handOverProcessHold(em *sessionEmitter, next *steerRep
 // 与 fanout 的另一路同一条纪律:有插话要续时会话行不落回 idle。不同的是下一轮要等这个
 // generation 把进程放掉才开得起来,而放掉又必须在终态帧之后 —— 中间那一截由 holder
 // 占着会话表,到达的插话照样解得出会话,另起的一轮照样被拒。
-func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame) *steerReplay {
+func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame, body string) *steerReplay {
 	var leftover []agentruntime.ConsumedSteer
 	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin, result) {
 		leftover = h.takeLeftoverSteers(em, owner.origin)
@@ -1607,6 +1642,7 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 	if len(leftover) == 0 {
 		if !interrupted {
 			h.settleSession(em, frame)
+			h.emitPluginTurnSettled(em, owner.origin, scribe, frame, body)
 		}
 	} else {
 		holder = newTurnOwner(owner.backendType, liveTurnStops.open(em.rid))
@@ -1631,6 +1667,7 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 	if next == nil {
 		liveTurnStops.close(em.rid, holder.stop)
 		h.settleSession(em, frame)
+		h.emitPluginTurnSettled(em, owner.origin, scribe, frame, body)
 		h.unregister(em.rid, holder)
 		return nil
 	}
@@ -1673,6 +1710,8 @@ type turnOrigin struct {
 	replay bool
 	// engineProfile 是 req 里的设置按哪份账号配置来的。
 	engineProfile turnEngineProfile
+	title         string
+	pluginNotices []plugingate.Notice
 }
 
 func (o *turnOrigin) eventMethod() string {
@@ -1820,7 +1859,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 		zap.String("peerFingerprint", string(em.peer)),
 		zap.Int("steerCount", len(steers)))
 	replay := &steerReplay{
-		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile},
+		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile, title: origin.title},
 		owner:  newTurnOwner(engine_profile_entity.BackendType(req.Backend.Type), stop),
 		events: events,
 		result: nextResult,
@@ -1975,9 +2014,13 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	// CompletedTask 上(那一帧本身不进事件流),这里是它唯一的落点。与桌面端
 	// driveAutonomousTurn 同一条路:定向翻转那张卡。
 	scribe.finishBackgroundTask(em.ctx, at.CompletedTask)
+	var autoBody turnBodyCollector
+	autoOrigin := latestTurnOrigins.get(em.rid)
 	for ev := range at.Events {
 		count++
+		autoBody.observe(ev)
 		scribe.observe(em.ctx, ev)
+		h.observePluginTurnEvent(em, autoOrigin, ev)
 		em.emit(wire.NotifyAutonomousTurnEvent, &wire.EventFrame{
 			ConversationID: cid,
 			Event:          ev,
@@ -2001,6 +2044,7 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 		h.register(em.rid, next.owner)
 	} else if !interrupted {
 		h.settleSession(em, frame)
+		h.emitPluginTurnSettled(em, origin, scribe, frame, autoBody.text())
 	}
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, origin, leftover)

@@ -64,6 +64,9 @@ func (d *Daemon) newDeviceFactsReporter() *accountDeviceFacts {
 			epoch := d.syncGate.Epoch()
 			report, err := devicefacts.Collect(ctx, sources)
 			if err == nil {
+				if d.plugins != nil && d.state.IsLoggedIn() {
+					report.Plugins = d.plugins.DeviceFactsPlugins()
+				}
 				facts.collected.Store(&collectedFacts{epoch: epoch, report: report})
 			}
 			return report, err

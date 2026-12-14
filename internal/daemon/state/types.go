@@ -30,6 +30,9 @@ type State struct {
 	// keyed by the backendcred slot name. They belong to the account's
 	// backends, so Logout drops them with the claim.
 	BackendCredentials map[string]string `json:"backendCredentials,omitempty"`
+	// PluginSecrets 存放本机已安装的账号插件的密钥与 OAuth 凭据（按 plugin_sync_id -> key
+	// 组织）。归属当前登录账号，随 state.json 以 0600 落盘；Logout 白名单与账号切换会清除它。
+	PluginSecrets map[string]map[string]string `json:"pluginSecrets,omitempty"`
 	// HermesIdentities are the non-sensitive display identities of the Hermes
 	// serves this daemon is logged into, keyed by normalized serve URL.
 	HermesIdentities map[string]HermesIdentity `json:"hermesIdentities,omitempty"`
@@ -40,6 +43,8 @@ type State struct {
 	logins uint64 `json:"-"`
 	// accountDataUsable 回答账号快照里的供应商元数据此刻能不能用(见 GateAccountProviders)。
 	accountDataUsable func() bool `json:"-"`
+	// accountObservers 在登录、登出或采纳盘上登录时被通知，只在内存里。
+	accountObservers []func() `json:"-"`
 	// accountProvidersHidden 是 Snapshot 那一刻的答案:为真时 LLMProviders 不算数。
 	accountProvidersHidden bool `json:"-"`
 }

@@ -408,6 +408,8 @@ func (d *Daemon) registerProtobufMethods() {
 		// 发起对话同一道(已鉴权的连接:同账号认证的对端,或配对过的桌面端)。本机并不
 		// 注册这两种 runtime,这一族只登记凭据、实际连一次做测试。
 		BackendCredentials: d.backendCredentials,
+		// 插件宿主与目录面（11 个 PLUGIN_* RPC）。
+		Plugins: d.plugins.PluginPort(),
 	})
 }
 

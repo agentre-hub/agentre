@@ -46,6 +46,8 @@ type CtlSessions struct {
 	// answerAuth 是 toolApproval.answer 的闸:作答会让 agentred 用自己的设备凭据提交写入,
 	// 只收已登录账号的调用方。nil = 没接闸,一律拒绝(fail closed)。
 	answerAuth func(context.Context) error
+	// onWaiting 在审批卡挂起等待作答时触发（用于发布 session.waiting 插件事件）。
+	onWaiting func(conversationID string, blk *transcriptblocks.ToolApprovalBlock)
 
 	mu       sync.Mutex
 	sessions map[int64]*ctlSession // backend 会话键(runtimeSessionID) →
@@ -239,8 +241,31 @@ func (c *CtlSessions) beginWait(conversationID string, blk *transcriptblocks.Too
 			Summary: summary, CreatedAt: time.Now().Unix(),
 		},
 	}
+	onWaiting := c.onWaiting
 	c.mu.Unlock()
+	if onWaiting != nil {
+		onWaiting(conversationID, blk)
+	}
 	return ch
+}
+
+// WithOnWaiting 挂载审批卡进入等待时的通知回调（如发布 session.waiting 插件事件）。
+func (c *CtlSessions) WithOnWaiting(fn func(conversationID string, blk *transcriptblocks.ToolApprovalBlock)) *CtlSessions {
+	c.mu.Lock()
+	c.onWaiting = fn
+	c.mu.Unlock()
+	return c
+}
+
+// HasPendingApproval 报告指定会话中 requestID 对应的审批卡此刻是否仍在等待作答。
+func (c *CtlSessions) HasPendingApproval(conversationID, requestID string) bool {
+	if c == nil || conversationID == "" || requestID == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w, ok := c.waiters[requestID]
+	return ok && w.conversationID == conversationID && !isClosed(w.ended)
 }
 
 // AnswerApproval 按 (conversationID, requestID) 投递一条审批回答（先到先得，未开放的

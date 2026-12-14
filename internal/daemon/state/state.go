@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 )
 
@@ -133,14 +134,39 @@ func (s *State) GateAccountProviders(usable func() bool) {
 	s.Mutate(func(st *State) { st.accountDataUsable = usable })
 }
 
+// OnAccountChange 注册账号状态变化观察者（登出、切换账号、新登录或采纳盘上登录）。
+// 回调在释放内部锁之后同步执行，回调内可安全读取 State。
+func (s *State) OnAccountChange(fn func()) {
+	if fn == nil {
+		return
+	}
+	s.Mutate(func(st *State) {
+		st.accountObservers = append(st.accountObservers, fn)
+	})
+}
+
+func (s *State) notifyAccountChange() {
+	s.mu.RLock()
+	observers := append([]func(){(nil)}[:0], s.accountObservers...)
+	s.mu.RUnlock()
+	for _, fn := range observers {
+		fn()
+	}
+}
+
 // Login records the opaque account identity and the refreshable credential
-// obtained from the device flow.
+// obtained from the device flow. Switching to a different account drops the
+// previous account's plugin secrets.
 func (s *State) Login(accountID string, credential AccountCredential) {
 	s.Mutate(func(st *State) {
+		if st.AccountID != "" && st.AccountID != accountID {
+			st.PluginSecrets = nil
+		}
 		st.AccountID = accountID
 		st.Credential = credential
 		st.logins++
 	})
+	s.notifyAccountChange()
 }
 
 // Logout returns the daemon to its pairing-only state (R19). It is
@@ -173,6 +199,7 @@ func (s *State) Logout() {
 			// 那一个由 daemon 只装一次。
 			logins:            st.logins,
 			accountDataUsable: st.accountDataUsable,
+			accountObservers:  st.accountObservers,
 		}
 		if kept.PairedPeers == nil {
 			kept.PairedPeers = map[string]PairedPeer{}
@@ -181,6 +208,7 @@ func (s *State) Logout() {
 		kept.LLMProviders = map[string]LLMProviderMeta{}
 		*st = kept
 	})
+	s.notifyAccountChange()
 }
 
 // AdoptLoginFromDisk re-reads state.json and adopts an account claim that
@@ -240,6 +268,9 @@ func (s *State) AdoptLoginFromDisk() (bool, error) {
 		st.logins++
 		adopted = true
 	})
+	if adopted {
+		s.notifyAccountChange()
+	}
 	return adopted, nil
 }
 
@@ -268,6 +299,7 @@ func (s *State) Snapshot() State {
 	out.LocalLLMProviders = cloneLocalLLMProviders(s.LocalLLMProviders)
 	out.DirectCredentials = maps.Clone(s.DirectCredentials)
 	out.BackendCredentials = maps.Clone(s.BackendCredentials)
+	out.PluginSecrets = clonePluginSecrets(s.PluginSecrets)
 	out.HermesIdentities = maps.Clone(s.HermesIdentities)
 	return out
 }
@@ -392,6 +424,151 @@ func (s *State) DeleteHermesIdentity(normalizedURL string) error {
 		next.HermesIdentities = maps.Clone(next.HermesIdentities)
 		delete(next.HermesIdentities, normalizedURL)
 	})
+}
+
+// PluginSecret 读取指定插件在本机保存的单个密钥值。
+func (s *State) PluginSecret(syncID, key string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.PluginSecrets == nil {
+		return "", false
+	}
+	v, ok := s.PluginSecrets[syncID][key]
+	return v, ok
+}
+
+// SetPluginSecret 写入指定插件的单个密钥并先以 0600 落盘 state.json，落盘失败时内存不变。
+func (s *State) SetPluginSecret(syncID, key, value string) error {
+	if syncID == "" || key == "" {
+		return errors.New("state: plugin secret syncID and key are required")
+	}
+	return s.persistPluginSecrets(func(cur map[string]map[string]string) map[string]map[string]string {
+		next := clonePluginSecrets(cur)
+		if next == nil {
+			next = map[string]map[string]string{}
+		}
+		if next[syncID] == nil {
+			next[syncID] = map[string]string{}
+		}
+		next[syncID][key] = value
+		return next
+	})
+}
+
+// DeletePluginSecret 删除指定插件的单个密钥；键不存在时为空操作不写盘。
+func (s *State) DeletePluginSecret(syncID, key string) error {
+	if _, ok := s.PluginSecret(syncID, key); !ok {
+		return nil
+	}
+	return s.persistPluginSecrets(func(cur map[string]map[string]string) map[string]map[string]string {
+		next := clonePluginSecrets(cur)
+		if bucket := next[syncID]; bucket != nil {
+			delete(bucket, key)
+			if len(bucket) == 0 {
+				delete(next, syncID)
+			}
+		}
+		if len(next) == 0 {
+			return nil
+		}
+		return next
+	})
+}
+
+// DeleteAllPluginSecrets 删除单个插件在本机的全部密钥（卸载或快照移除该插件时调用）。
+func (s *State) DeleteAllPluginSecrets(syncID string) error {
+	s.mu.RLock()
+	_, ok := s.PluginSecrets[syncID]
+	s.mu.RUnlock()
+	if !ok {
+		return nil
+	}
+	return s.persistPluginSecrets(func(cur map[string]map[string]string) map[string]map[string]string {
+		next := clonePluginSecrets(cur)
+		delete(next, syncID)
+		if len(next) == 0 {
+			return nil
+		}
+		return next
+	})
+}
+
+// ClearPluginSecrets 清空本机全部插件密钥（账号切换或登出清理时调用）。
+func (s *State) ClearPluginSecrets() error {
+	s.mu.RLock()
+	empty := len(s.PluginSecrets) == 0
+	s.mu.RUnlock()
+	if empty {
+		return nil
+	}
+	return s.persistPluginSecrets(func(map[string]map[string]string) map[string]map[string]string {
+		return nil
+	})
+}
+
+// persistPluginSecrets 在写锁内仅替换 PluginSecrets 字段并先落盘，避免整结构体拷贝触碰 s.mu。
+func (s *State) persistPluginSecrets(transform func(cur map[string]map[string]string) map[string]map[string]string) error {
+	if s.dir == "" {
+		return errors.New("state: dir not bound; load via Load(dir) first")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	nextSecrets := transform(s.PluginSecrets)
+	next := *s
+	next.PluginSecrets = nextSecrets
+	if err := writeStateFile(s.dir, &next); err != nil {
+		return err
+	}
+	s.PluginSecrets = nextSecrets
+	return nil
+}
+
+// PluginSecretKeys 返回指定插件当前已保存密钥的已排序键名列表（不含值）。
+func (s *State) PluginSecretKeys(syncID string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	bucket := s.PluginSecrets[syncID]
+	if len(bucket) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(bucket))
+	for k := range bucket {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// PluginSecretSyncIDs 返回当前在本机存有密钥的全部插件同步标识（已排序）。
+func (s *State) PluginSecretSyncIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.PluginSecrets) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(s.PluginSecrets))
+	for id := range s.PluginSecrets {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func clonePluginSecrets(in map[string]map[string]string) map[string]map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]string, len(in))
+	for syncID, bucket := range in {
+		if len(bucket) == 0 {
+			continue
+		}
+		out[syncID] = maps.Clone(bucket)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // persistChange applies change to a copy under the write lock, writes that copy to state.json and
