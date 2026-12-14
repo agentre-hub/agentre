@@ -41,6 +41,40 @@
       "members": "成员",
       "paths": "机器与路径"
     },
+    "hosting": {
+      "title": "Agentre 托管",
+      "needLogin": "登录后才能启用托管",
+      "loadFailed": "托管状态没读到。",
+      "enable": "启用托管",
+      "disable": "停用托管",
+      "repo": "仓库地址",
+      "upstream": "上游仓库",
+      "upstreamPlaceholder": "https://github.com/org/repo.git",
+      "token": "访问令牌",
+      "tokenPlaceholder": "上游仓库的访问令牌",
+      "tokenSet": "已设置",
+      "tokenRemove": "移除",
+      "httpsOnly": "上游地址必须以 https:// 开头",
+      "lastSync": "上次同步",
+      "never": "还没有同步过",
+      "syncOk": "{{time}} · 成功",
+      "syncFail": "{{time}} · 失败：{{reason}}",
+      "syncNow": "立即同步",
+      "storage": "存储",
+      "usage": "{{used}} / {{quota}}",
+      "machines": "各机器上的 remote",
+      "remote": {
+        "ok": "已配置",
+        "conflict": "remote 名冲突",
+        "missing": "还没配置"
+      },
+      "deleteRepo": "删除仓库",
+      "deleteConfirm": "确定删除仓库？",
+      "state": {
+        "enabled": "已启用",
+        "disabled": "未启用"
+      }
+    },
     "field": {
       "parent": "父项目",
       "noParent": "无（挂在根上）"
@@ -184,6 +218,7 @@
     },
     "aria": "看板",
     "cardMenu": "任务操作",
+    "reviewChip": "打开审阅「{{title}}」",
     "startSession": "开始会话",
     "edit": "编辑",
     "moveTo": "移动到",

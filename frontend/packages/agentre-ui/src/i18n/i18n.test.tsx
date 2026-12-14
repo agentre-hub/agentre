@@ -200,10 +200,11 @@ const DYNAMIC_KEY_PREFIXES = [
   "toolApproval.tools.",
   // ui/status-mark.tsx: t(`statusName.${state}`)；ui/status-dot.tsx: t(`statusName.${status}`)
   "statusName.",
-  // review/: 动态状态 / 合并方式 / 合并拒绝原因 / 宿主不可用原因
+  // review/: 动态状态 / 合并方式 / 合并拒绝原因 / 上游错误码 / 宿主不可用原因
   "review.status.",
   "review.method.",
   "review.merge.",
+  "review.upstream.",
   "review.hostUnavailable.",
 ];
 

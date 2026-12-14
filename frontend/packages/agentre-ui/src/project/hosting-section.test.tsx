@@ -1,0 +1,462 @@
+import "@testing-library/jest-dom/vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ProjectSettingsDialog } from "./project-settings-dialog";
+import type {
+  ProjectHostingOutcome,
+  ProjectHostingPort,
+  ProjectHostingView,
+  ProjectSettingsPorts,
+  ProjectSettingsView,
+  ProjectWriteOutcome,
+} from "./ports";
+
+/**
+ * 项目设置里的「Agentre 托管」一节（规格 2026-12-10「Git 托管」）。
+ *
+ * 三档状态各有各的版面：没登录只有一句话；没启用给「启用」与可选的上游地址 / 令牌；
+ * 启用后是地址、上游、只写令牌、上次同步、用量、各机器的 remote 状态与停用 / 删除。
+ * 网页端只挂 `load`（`readonly`），于是同一节退成「状态 + 地址」。
+ *
+ * 这一节的失败**就地**说：服务端那句话原样显示，用户填的东西留在输入框里。
+ */
+
+const PROJECT: ProjectSettingsView = {
+  id: "p1",
+  name: "Atlas",
+  description: "",
+  parentId: "",
+  members: [],
+  candidates: [],
+};
+
+const OK: ProjectWriteOutcome = { ok: true };
+
+const ENABLED: ProjectHostingView = {
+  state: "enabled",
+  repoUrl: "https://app.agentrehub.com/git/p1.git",
+  upstreamUrl: "https://github.com/demo/atlas.git",
+  tokenSet: true,
+  lastSync: {
+    at: Date.UTC(2026, 11, 10, 9, 0, 0),
+    ok: false,
+    reason: "令牌已过期",
+  },
+  usage: { bytes: 1.2 * 1024 ** 3, quotaBytes: 5 * 1024 ** 3 },
+  machines: [
+    { id: "m1", name: "wangyz-mbp", online: true, remote: "ok" },
+    {
+      id: "m2",
+      name: "build-01",
+      online: true,
+      remote: "conflict",
+      remoteUrl: "https://gitea.icodef.com/me/atlas.git",
+    },
+  ],
+};
+
+const DISABLED: ProjectHostingView = {
+  state: "disabled",
+  repoUrl: "https://app.agentrehub.com/git/p1.git",
+};
+
+function basePorts(hosting?: ProjectHostingPort): ProjectSettingsPorts {
+  return {
+    updateFields: vi.fn(async () => OK),
+    addMember: vi.fn(async () => OK),
+    removeMember: vi.fn(async () => OK),
+    listMachines: vi.fn(async () => []),
+    setMachinePath: vi.fn(async () => OK),
+    clearMachinePath: vi.fn(async () => OK),
+    fs: {
+      listDir: vi.fn(async (_machine: string, path: string) => ({
+        ok: true as const,
+        result: { path: path || "/srv", entries: [], truncated: false },
+      })),
+      mkdir: vi.fn(async () => ({ ok: true as const, result: undefined })),
+    },
+    hosting,
+  };
+}
+
+function open(hosting?: ProjectHostingPort) {
+  return render(
+    <ProjectSettingsDialog
+      open
+      onOpenChange={() => {}}
+      project={PROJECT}
+      parentOptions={[{ id: "p1", name: "Atlas" }]}
+      ports={basePorts(hosting)}
+      onChanged={() => {}}
+    />,
+  );
+}
+
+function hostingPort(
+  load: () => Promise<ProjectHostingView>,
+  over: Partial<ProjectHostingPort> = {},
+): ProjectHostingPort {
+  return {
+    load: vi.fn(load),
+    write: vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({ ok: true, view: ENABLED }),
+    ),
+    ...over,
+  };
+}
+
+async function hostingSection() {
+  return screen.findByTestId("project-section-hosting");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+describe("Agentre 托管：三档状态", () => {
+  it("Given a host without a hosting port, When the dialog renders, Then the section is absent", async () => {
+    open();
+    await screen.findByTestId("project-section-identity");
+    expect(screen.queryByTestId("project-section-hosting")).toBeNull();
+  });
+
+  it("Given the dialog moves to another project while the first is still loading, When the late answer arrives, Then it is not shown for the new project", async () => {
+    let answerFirst: (view: ProjectHostingView) => void = () => {};
+    const port = hostingPort(async () => ENABLED, {
+      load: vi.fn((id: string) =>
+        id === "p1"
+          ? new Promise<ProjectHostingView>((resolve) => {
+              answerFirst = resolve;
+            })
+          : Promise.resolve<ProjectHostingView>({ state: "signedOut" }),
+      ),
+    });
+    const ports = basePorts(port);
+    const dialog = (id: string) => (
+      <ProjectSettingsDialog
+        open
+        onOpenChange={() => {}}
+        project={{ ...PROJECT, id }}
+        parentOptions={[]}
+        ports={ports}
+        onChanged={() => {}}
+      />
+    );
+    const { rerender } = render(dialog("p1"));
+    await hostingSection();
+    rerender(dialog("p2"));
+    await screen.findByTestId("hosting-need-login");
+
+    await act(async () => answerFirst(ENABLED));
+    expect(screen.getByTestId("hosting-need-login")).toBeInTheDocument();
+    expect(screen.queryByTestId("hosting-repo")).toBeNull();
+  });
+
+  it("Given hosting needs a login, When the section loads, Then it only says so and offers no controls", async () => {
+    open(hostingPort(async () => ({ state: "signedOut" })));
+    const section = await hostingSection();
+
+    expect(
+      await within(section).findByTestId("hosting-need-login"),
+    ).toBeTruthy();
+    expect(within(section).queryByTestId("hosting-enable")).toBeNull();
+    expect(within(section).queryByTestId("hosting-repo")).toBeNull();
+  });
+
+  it("Given the hosting state cannot be read, When the section renders, Then it says so and offers a retry instead of spinning forever", async () => {
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(DISABLED);
+    open(hostingPort(load));
+
+    const failed = await screen.findByTestId("hosting-failed");
+    fireEvent.click(within(failed).getByRole("button"));
+
+    expect(await screen.findByTestId("hosting-enable")).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Agentre 托管：启用", () => {
+  it("Given hosting is off, When an https upstream and a token are entered and enabled, Then the write carries both and the token field is cleared", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({ ok: true, view: ENABLED }),
+    );
+    open(hostingPort(async () => DISABLED, { write }));
+
+    fireEvent.change(await screen.findByTestId("hosting-upstream"), {
+      target: { value: "https://github.com/demo/atlas.git" },
+    });
+    fireEvent.change(screen.getByTestId("hosting-token"), {
+      target: { value: "ghp_secret" },
+    });
+    fireEvent.click(screen.getByTestId("hosting-enable"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "enable",
+        upstreamUrl: "https://github.com/demo/atlas.git",
+        token: "ghp_secret",
+      }),
+    );
+    // 视图换成已启用；令牌从不预填，存完立刻清空。
+    expect(await screen.findByTestId("hosting-repo")).toBeTruthy();
+    expect(
+      (screen.getByTestId("hosting-token") as HTMLInputElement).value,
+    ).toBe("");
+  });
+
+  it("Given hosting is off, When it is enabled without an upstream, Then no token is sent and no upstream is required", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({ ok: true, view: ENABLED }),
+    );
+    open(hostingPort(async () => DISABLED, { write }));
+
+    fireEvent.click(await screen.findByTestId("hosting-enable"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "enable",
+        upstreamUrl: "",
+      }),
+    );
+  });
+
+  it.each([
+    "http://github.com/demo/atlas.git",
+    "git@github.com:demo/atlas.git",
+  ])(
+    "Given the upstream %s is not https, When hosting is enabled, Then nothing is written and the field says https is required",
+    async (upstreamUrl) => {
+      const write = vi.fn();
+      open(hostingPort(async () => DISABLED, { write }));
+
+      fireEvent.change(await screen.findByTestId("hosting-upstream"), {
+        target: { value: upstreamUrl },
+      });
+      fireEvent.click(screen.getByTestId("hosting-enable"));
+
+      expect(await screen.findByTestId("hosting-upstream-error")).toBeTruthy();
+      expect(write).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("Agentre 托管：已启用", () => {
+  it("Given hosting is on, When the section renders, Then the address is selectable text and the token stays write-only", async () => {
+    open(hostingPort(async () => ENABLED));
+    const section = await hostingSection();
+
+    const repo = await within(section).findByTestId("hosting-repo");
+    expect(repo.textContent).toBe(ENABLED.repoUrl);
+    // 可选中文本，不是复制按钮。
+    expect(repo.dataset.selectableText).toBe("true");
+    expect(
+      (within(section).getByTestId("hosting-upstream") as HTMLInputElement)
+        .value,
+    ).toBe("https://github.com/demo/atlas.git");
+
+    const token = within(section).getByTestId(
+      "hosting-token",
+    ) as HTMLInputElement;
+    expect(token.value).toBe("");
+    expect(token.placeholder).toBe("Set");
+    expect(within(section).getByTestId("hosting-token-remove")).toBeTruthy();
+  });
+
+  it("Given hosting is on, Then the last sync result with its reason, the usage and the per-machine remotes are shown", async () => {
+    open(hostingPort(async () => ENABLED));
+    const section = await hostingSection();
+
+    expect(
+      (await within(section).findByTestId("hosting-last-sync")).textContent,
+    ).toContain("令牌已过期");
+    const usage = within(section).getByTestId("hosting-usage").textContent;
+    expect(usage).toContain("1.2 GB");
+    expect(usage).toContain("5.0 GB");
+    expect(within(section).getByTestId("hosting-remote-m1").textContent).toBe(
+      "wangyz-mbpConfigured",
+    );
+    expect(
+      within(section).getByTestId("hosting-remote-m2").textContent,
+    ).toContain("remote name conflict");
+    expect(within(section).getByTestId("hosting-sync-now")).toBeTruthy();
+    expect(within(section).getByTestId("hosting-disable")).toBeTruthy();
+    expect(within(section).getByTestId("hosting-delete")).toBeTruthy();
+  });
+
+  it("Given the server rejects a change, When the upstream is saved, Then its own text shows in place and the typed value stays", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: false,
+        message: "上游仓库需要访问令牌",
+      }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+
+    const upstream = await screen.findByTestId("hosting-upstream");
+    fireEvent.change(upstream, {
+      target: { value: "https://gitea.icodef.com/me/atlas.git" },
+    });
+    fireEvent.click(screen.getByTestId("hosting-save"));
+
+    expect(await screen.findByTestId("hosting-error")).toHaveTextContent(
+      "上游仓库需要访问令牌",
+    );
+    expect(
+      (screen.getByTestId("hosting-upstream") as HTMLInputElement).value,
+    ).toBe("https://gitea.icodef.com/me/atlas.git");
+  });
+
+  it("Given hosting is on, When sync now is pressed, Then the write asks for a sync and the fresh view replaces the last result", async () => {
+    const synced: ProjectHostingView = {
+      ...ENABLED,
+      lastSync: { at: Date.UTC(2026, 11, 10, 12, 0, 0), ok: true },
+    };
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({ ok: true, view: synced }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+
+    fireEvent.click(await screen.findByTestId("hosting-sync-now"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", { kind: "sync" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("hosting-last-sync").textContent).not.toContain(
+        "令牌已过期",
+      ),
+    );
+  });
+
+  it("Given a token is set, When a new one is saved, Then the write replaces it and the field is cleared again", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({ ok: true, view: ENABLED }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+
+    fireEvent.change(await screen.findByTestId("hosting-token"), {
+      target: { value: "ghp_new" },
+    });
+    fireEvent.click(screen.getByTestId("hosting-save"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "updateUpstream",
+        upstreamUrl: ENABLED.upstreamUrl,
+        token: "ghp_new",
+      }),
+    );
+    expect(
+      (screen.getByTestId("hosting-token") as HTMLInputElement).value,
+    ).toBe("");
+  });
+
+  it("Given a token is set, When it is removed, Then the write asks to clear it", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: true,
+        view: { ...ENABLED, tokenSet: false },
+      }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+
+    fireEvent.click(await screen.findByTestId("hosting-token-remove"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "clearToken",
+      }),
+    );
+    expect(screen.queryByTestId("hosting-token-remove")).toBeNull();
+  });
+
+  it("Given hosting is on, When disable is pressed, Then the write disables it", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: true,
+        view: DISABLED,
+      }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+
+    fireEvent.click(await screen.findByTestId("hosting-disable"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "disable",
+      }),
+    );
+    expect(await screen.findByTestId("hosting-enable")).toBeTruthy();
+  });
+
+  it("Given hosting is on, When delete is pressed once, Then nothing happens until it is confirmed", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: true,
+        view: DISABLED,
+      }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+
+    fireEvent.click(await screen.findByTestId("hosting-delete"));
+    expect(write).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("hosting-delete-cancel"));
+    expect(write).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("hosting-delete-confirm")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("hosting-delete"));
+    fireEvent.click(await screen.findByTestId("hosting-delete-confirm"));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "deleteRepo",
+      }),
+    );
+  });
+});
+
+describe("Agentre 托管：网页端只读", () => {
+  it("Given the web console can only read, When hosting is on, Then only the state and the address are drawn", async () => {
+    open({ readonly: true, load: vi.fn(async () => ENABLED) });
+    const section = await hostingSection();
+
+    expect(
+      (await within(section).findByTestId("hosting-state")).textContent,
+    ).toBe("Enabled");
+    expect(within(section).getByTestId("hosting-repo").textContent).toBe(
+      ENABLED.repoUrl,
+    );
+    expect(within(section).queryByTestId("hosting-upstream")).toBeNull();
+    expect(within(section).queryByTestId("hosting-token")).toBeNull();
+    expect(within(section).queryByTestId("hosting-save")).toBeNull();
+    expect(within(section).queryByTestId("hosting-sync-now")).toBeNull();
+    expect(within(section).queryByTestId("hosting-disable")).toBeNull();
+    expect(within(section).queryByTestId("hosting-delete")).toBeNull();
+  });
+
+  it("Given the web console can only read and hosting is off, Then it says not enabled and still shows the address", async () => {
+    open({ readonly: true, load: vi.fn(async () => DISABLED) });
+    const section = await hostingSection();
+
+    expect(
+      (await within(section).findByTestId("hosting-state")).textContent,
+    ).toBe("Not enabled");
+    expect(within(section).getByTestId("hosting-repo").textContent).toBe(
+      DISABLED.repoUrl,
+    );
+    expect(within(section).queryByTestId("hosting-enable")).toBeNull();
+  });
+});

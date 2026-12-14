@@ -11,6 +11,7 @@ import { BoardCardLabels } from "./card-labels";
 import { BoardCardMenu } from "./card-menu";
 import { matchExcerpt } from "./card-excerpt";
 import { MatchHighlight } from "./match-highlight";
+import { BoardCardReviewChip, pickCardReview } from "./review-chip";
 import { splitMatch } from "./scope-tree";
 import type { BoardCardDragBinding, BoardCardView, BoardPorts } from "./types";
 
@@ -98,6 +99,8 @@ export function BoardCard({
     ? formatRelativeTime(card.updatedAt, nowMs ?? mountedNow, t)
     : "";
   const excerpt = matchExcerpt(card.description, keyword);
+  // 宿主不给打开入口就不画胶囊：一个点了没反应的入口比没有更糟。
+  const review = ports.onOpenReview ? pickCardReview(card.reviews) : undefined;
 
   return (
     <article
@@ -114,106 +117,123 @@ export function BoardCard({
         flash && "ring-2 ring-primary",
       )}
     >
-      <button
-        {...drag?.attributes}
-        {...drag?.listeners}
-        type="button"
-        data-testid={`board-card-body-${card.id}`}
-        onPointerDown={
-          touch
-            ? (event) => {
-                drag?.listeners?.onPointerDown?.(event);
-                if (event.pointerType === "mouse") return;
-                longPressed.current = false;
-                cancelPress();
-                pressTimer.current = setTimeout(() => {
-                  pressTimer.current = null;
-                  longPressed.current = true;
-                  setMenuOpen(true);
-                }, LONG_PRESS_MS);
-              }
-            : drag?.listeners?.onPointerDown
-        }
-        onPointerUp={touch ? cancelPress : undefined}
-        onPointerCancel={touch ? cancelPress : undefined}
-        onPointerLeave={touch ? cancelPress : undefined}
-        onContextMenu={touch ? (event) => event.preventDefault() : undefined}
-        onClick={() => {
-          if (longPressed.current) {
-            longPressed.current = false;
-            return;
+      <div className="relative">
+        <button
+          {...drag?.attributes}
+          {...drag?.listeners}
+          type="button"
+          data-testid={`board-card-body-${card.id}`}
+          onPointerDown={
+            touch
+              ? (event) => {
+                  drag?.listeners?.onPointerDown?.(event);
+                  if (event.pointerType === "mouse") return;
+                  longPressed.current = false;
+                  cancelPress();
+                  pressTimer.current = setTimeout(() => {
+                    pressTimer.current = null;
+                    longPressed.current = true;
+                    setMenuOpen(true);
+                  }, LONG_PRESS_MS);
+                }
+              : drag?.listeners?.onPointerDown
           }
-          ports.onEdit(card.id);
-        }}
-        className={cn(
-          "flex w-full cursor-pointer flex-col gap-2 rounded-md px-3 py-2.5 text-left transition-colors",
-          "focus-visible:focus-outline",
-          dragState === "ghost"
-            ? // 原位残影：卡还在这儿占着位置，但内容已经被拿走了。
-              "bg-field-fill opacity-60 shadow-none"
-            : "bg-field-fill hover:bg-field-fill-hover",
-          dragState === "lifted" &&
-            "rotate-2 bg-sheet shadow-overlay ring-1 ring-primary",
-        )}
-      >
-        <span
-          className={cn("flex items-center gap-1.5", touch ? "pr-11" : "pr-6")}
-        >
-          {hideCardNumber ? null : (
-            <span className="font-mono text-2xs font-semibold text-primary-text">
-              {`#${card.id}`}
-            </span>
+          onPointerUp={touch ? cancelPress : undefined}
+          onPointerCancel={touch ? cancelPress : undefined}
+          onPointerLeave={touch ? cancelPress : undefined}
+          onContextMenu={touch ? (event) => event.preventDefault() : undefined}
+          onClick={() => {
+            if (longPressed.current) {
+              longPressed.current = false;
+              return;
+            }
+            ports.onEdit(card.id);
+          }}
+          className={cn(
+            "flex w-full cursor-pointer flex-col gap-2 rounded-md px-3 py-2.5 text-left transition-colors",
+            "focus-visible:focus-outline",
+            dragState === "ghost"
+              ? // 原位残影：卡还在这儿占着位置，但内容已经被拿走了。
+                "bg-field-fill opacity-60 shadow-none"
+              : "bg-field-fill hover:bg-field-fill-hover",
+            dragState === "lifted" &&
+              "rotate-2 bg-sheet shadow-overlay ring-1 ring-primary",
           )}
-          {card.project ? (
-            <span className="flex min-w-0 items-center gap-1">
-              {card.project.nested ? (
-                <CornerDownRight
-                  className="size-3 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
+        >
+          <span
+            className={cn(
+              "flex items-center gap-1.5",
+              touch ? "pr-11" : "pr-6",
+            )}
+          >
+            {hideCardNumber ? null : (
+              <span className="font-mono text-2xs font-semibold text-primary-text">
+                {`#${card.id}`}
+              </span>
+            )}
+            {card.project ? (
+              <span className="flex min-w-0 items-center gap-1">
+                {card.project.nested ? (
+                  <CornerDownRight
+                    className="size-3 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <ProjectGlyph
+                  project={card.project}
+                  testId={`board-card-project-${card.id}`}
+                />
+                <span className="truncate text-2xs text-muted-foreground">
+                  {card.project.name}
+                </span>
+              </span>
+            ) : null}
+          </span>
+          {/* break-words:标题可能是没有空格的长串(测试名 / 路径 / URL),不折行会被
+            line-clamp 的 overflow:hidden 从词中间裁掉。 */}
+          <h3 className="line-clamp-2 text-xs leading-normal font-semibold break-words">
+            <MatchHighlight
+              segments={splitMatch(card.title, keyword ?? "")}
+              slot="board-card-match"
+            />
+          </h3>
+          {excerpt ? (
+            // 命中落在描述里时才有这一行，且**只有一行**：卡片不是正文的容器。
+            <p
+              data-testid={`board-card-excerpt-${card.id}`}
+              className="truncate text-2xs text-muted-foreground"
+            >
+              <MatchHighlight segments={excerpt} slot="board-card-match" />
+            </p>
+          ) : null}
+          <BoardCardLabels labels={card.labels} />
+          {card.hasDescription || time || review ? (
+            // 有审阅时这一行总要在：右端让给审阅小签（它是卡体按钮的兄弟，套不进按钮里）。
+            <span
+              className={cn(
+                "flex min-h-4 items-center gap-1.5 text-2xs text-muted-foreground",
+                review ? "pr-36" : undefined,
+              )}
+            >
+              {card.hasDescription ? (
+                <AlignLeft
+                  data-testid="board-card-has-description"
+                  className="size-3 shrink-0"
+                  aria-label={t("board.hasDescription")}
+                  role="img"
                 />
               ) : null}
-              <ProjectGlyph
-                project={card.project}
-                testId={`board-card-project-${card.id}`}
-              />
-              <span className="truncate text-2xs text-muted-foreground">
-                {card.project.name}
-              </span>
+              {time ? <span data-testid="board-card-time">{time}</span> : null}
             </span>
           ) : null}
-        </span>
-        {/* break-words:标题可能是没有空格的长串(测试名 / 路径 / URL),不折行会被
-            line-clamp 的 overflow:hidden 从词中间裁掉。 */}
-        <h3 className="line-clamp-2 text-xs leading-normal font-semibold break-words">
-          <MatchHighlight
-            segments={splitMatch(card.title, keyword ?? "")}
-            slot="board-card-match"
+        </button>
+        {review ? (
+          <BoardCardReviewChip
+            review={review}
+            onOpen={() => ports.onOpenReview?.(review.id)}
           />
-        </h3>
-        {excerpt ? (
-          // 命中落在描述里时才有这一行，且**只有一行**：卡片不是正文的容器。
-          <p
-            data-testid={`board-card-excerpt-${card.id}`}
-            className="truncate text-2xs text-muted-foreground"
-          >
-            <MatchHighlight segments={excerpt} slot="board-card-match" />
-          </p>
         ) : null}
-        <BoardCardLabels labels={card.labels} />
-        {card.hasDescription || time ? (
-          <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-            {card.hasDescription ? (
-              <AlignLeft
-                data-testid="board-card-has-description"
-                className="size-3 shrink-0"
-                aria-label={t("board.hasDescription")}
-                role="img"
-              />
-            ) : null}
-            {time ? <span data-testid="board-card-time">{time}</span> : null}
-          </span>
-        ) : null}
-      </button>
+      </div>
       {card.sessions && card.sessions.length > 0 ? (
         <ul
           data-testid={`board-card-sessions-${card.id}`}
