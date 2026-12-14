@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { TooltipProvider } from "@agentre-hub/agentre-ui";
 
-import { TabTooltip } from "../tab-tooltip";
+import { TabTooltip, createHoverCardGate } from "../tab-tooltip";
 import { edgeClasses } from "@/__tests__/helpers/edge-classes";
 
 // Radix Tooltip 在 jsdom 中需要关闭 pointerEvents 检查;tests 把 delayDuration
@@ -161,5 +161,23 @@ describe("TabTooltip · 无边框", () => {
     // 快捷键和项目同一行（卡片的第一行）。
     expect(card.firstElementChild).toContainElement(kbd);
     expect(edgeClasses(card)).toEqual([]);
+  });
+});
+
+describe("TabTooltip · 拖拽开闸立即卸载浮窗", () => {
+  it("Given 浮窗已打开, When gate.setClosed(true) 关闸, Then 浮窗立刻从 DOM 卸载（不再残留退场期 autoUpdate）", async () => {
+    const gate = createHoverCardGate();
+    renderTooltip({ title: "Fix login flow", gate });
+
+    await open("Fix login flow");
+    expect(
+      document.querySelector('[data-slot="tab-hover-card"]'),
+    ).not.toBeNull();
+
+    act(() => {
+      gate.setClosed(true);
+    });
+
+    expect(document.querySelector('[data-slot="tab-hover-card"]')).toBeNull();
   });
 });

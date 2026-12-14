@@ -1,58 +1,7 @@
 // frontend/src/components/agentre/chat-tabs/tab-strip.tsx
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { Pin, PinOff, X, XCircle, ArrowRightFromLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
-import {
-  DndContext,
-  DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
-  defaultDropAnimationSideEffects,
-  useDndContext,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DropAnimation,
-  type Modifier,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  horizontalListSortingStrategy,
-  sortableKeyboardCoordinates,
-  useSortable,
-} from "@dnd-kit/sortable";
-type DndTransform = { x: number; y: number; scaleX: number; scaleY: number };
-
-// 外壳只平移。dnd-kit 的 transform 可能带 scaleX（拖拽源不走浮层时是「落点 Tab 宽 /
-// 自身宽」）——Tab 宽窄不一，拖过一格就被压扁或拉宽，绕中心缩放还让它一顿一顿地往回跳。
-function translateOnly(transform: DndTransform | null): string | undefined {
-  if (!transform) return undefined;
-  return `translate3d(${transform.x}px, ${transform.y}px, 0)`;
-}
-
-// Tab 只沿 Tab 条横向排序。不锁纵向时被拖的 Tab 跟着指针上下飘、离开 Tab 条；拖拽源
-// 一出界，Tab 条的内容高度跟着变大，dnd-kit 的自动滚动随即把整条 Tab 纵向滚走
-// （overflow-y-hidden 挡不住程序化滚动）。
-const alongTabStrip: Modifier = ({ transform }) => ({ ...transform, y: 0 });
-const tabStripModifiers = [alongTabStrip];
-
-// 松手时浮着的拷贝滑进落点（原位置的空位此时已经挪到那里）。滑完之前空位一直藏着，
-// 拷贝落定才换回真身。
-const tabDropAnimation: DropAnimation = {
-  duration: 200,
-  easing: "ease-out",
-  sideEffects: defaultDropAnimationSideEffects({
-    styles: { active: { opacity: "0" } },
-  }),
-};
-
-function prefersReducedMotion(): boolean {
-  return (
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-  );
-}
 
 import {
   ContextMenu,
@@ -70,6 +19,7 @@ import { Tab } from "./tab";
 import { TabOverflowMenu } from "./tab-overflow-menu";
 import { TabTooltip, createHoverCardGate } from "./tab-tooltip";
 import { useHiddenTabIds } from "./use-hidden-tab-ids";
+import { useTabStripDrag } from "./use-tab-strip-drag";
 import { useTabStripScroll } from "./use-tab-strip-scroll";
 import { useTabsView, type TabView } from "./use-tabs-view";
 
@@ -89,35 +39,39 @@ export function TabStrip({
   const togglePin = useChatTabsStore((s) => s.togglePin);
   const moveTab = useChatTabsStore((s) => s.moveTab);
 
+  const tabIds = React.useMemo(() => tabs.map((t) => t.id), [tabs]);
+
   // 溢出按钮要知道哪些 tab 被挤出可视区。happy-dom 没有 IntersectionObserver，
   // 测试经 hiddenTabIds 注入；生产不传，走观察器。
   const scrollerRef = React.useRef<HTMLDivElement>(null);
-  const observedHidden = useHiddenTabIds(
-    scrollerRef,
-    tabs.map((t) => t.id),
-  );
+  const observedHidden = useHiddenTabIds(scrollerRef, tabIds);
   const hiddenTabIds = hiddenTabIdsOverride ?? observedHidden;
   useTabStripScroll(scrollerRef, activeTabId);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
 
   // 拖拽期间压住悬停卡：指针一路扫过别的 Tab，卡片会一张张弹出来跟着跑。
   const [hoverCards] = React.useState(createHoverCardGate);
 
-  function onDragEnd(e: DragEndEvent) {
-    hoverCards.setClosed(false);
-    const { active, over } = e;
-    if (!over || active.id === over.id) return;
-    const from = tabs.findIndex((t) => t.id === String(active.id));
-    const to = tabs.findIndex((t) => t.id === String(over.id));
-    if (from < 0 || to < 0) return;
-    moveTab(from, to);
-  }
+  const {
+    keyboardGrabId,
+    onPointerDown: onDragPointerDown,
+    onKeyDown: onDragKeyDown,
+    onBlur: onDragBlur,
+  } = useTabStripDrag({
+    scrollerRef,
+    tabIds,
+    hoverCards,
+    onMoveTab: moveTab,
+  });
+
+  // 稳定回调（按 tabId 分派）：即使 TabStrip 重渲染，React.memo(TabBody) 也不会因为
+  // 内联闭包重建而被打穿。
+  const handleDoublePromote = React.useCallback(
+    (tabId: string) => {
+      setActive(tabId);
+      promoteCurrent();
+    },
+    [setActive, promoteCurrent],
+  );
 
   return (
     <div
@@ -127,66 +81,65 @@ export function TabStrip({
       {/* pl-5 = 内容页圆角 12px + 反向圆角 8px：第一个 tab 的反向圆角落在内容页平直的
           上沿；pr-2 让最后一个 tab 的反向圆角在滚到底时不被裁掉。
           isolate：所有 tab 共用这一个层叠上下文（tab 在负层、活动 tab 高一层、项目色线
-          再高一层、键盘焦点环在最上）。各个外壳自成层的话，后一格的悬停底会画在前一格
-          活动 tab 的反向圆角之上，项目色线也会被反向圆角咬出缺口。 */}
+          再高一层、键盘焦点环在最上、拖拽中浮起的 tab 在 z-20）。各个外壳自成层的话，
+          后一格的悬停底会画在前一格活动 tab 的反向圆角之上，项目色线也会被反向圆角咬出缺口。
+          data-dragging-tabs：拖拽期间由 CSS 统一压住兄弟 tab 的指针与 :hover 重排、
+          仅给被拖项开启 will-change-transform（避免整排 tab 同时建/拆 GPU 图层）、
+          在 scroller 本身设 grabbing 光标（不改 body.style 避免触发隐藏 ChatPanel 全量样式重算），
+          并给非活动拖拽源铺上实底防止文字透叠。 */}
       <div
         ref={scrollerRef}
-        className="scrollbar-none isolate flex h-full min-h-0 min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden pl-5 pr-2"
+        className={cn(
+          "scrollbar-none isolate flex h-full min-h-0 min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden pl-5 pr-2",
+          "[&[data-dragging-tabs=true]]:cursor-grabbing",
+          "[&[data-dragging-tabs=true]_[role=tab]]:pointer-events-none",
+          "[&[data-dragging-tabs=true]>[data-dragging=true]]:z-20",
+          "[&[data-dragging-tabs=true]>[data-dragging=true]]:will-change-transform",
+          "[&[data-dragging-tabs=true]>[data-dragging=true]>[role=tab][data-active=false]]:rounded-t-xl",
+          "[&[data-dragging-tabs=true]>[data-dragging=true]>[role=tab][data-active=false]]:bg-tab-hover",
+        )}
       >
         {/* 悬停卡的延迟由这一个 Provider 统一管：首次停 400ms，卡片开过之后 0.5s 内滑到
             相邻 Tab 立刻换卡，不再每格重新等。 */}
         <TooltipProvider delayDuration={400} skipDelayDuration={500}>
-          <DndContext
-            sensors={sensors}
-            modifiers={tabStripModifiers}
-            onDragStart={() => hoverCards.setClosed(true)}
-            onDragEnd={onDragEnd}
-            onDragCancel={() => hoverCards.setClosed(false)}
-          >
-            <SortableContext
-              items={sortedTabs.map((t) => t.id)}
-              strategy={horizontalListSortingStrategy}
-            >
-              {sortedTabs.map((t, idx) => {
-                const isLast = idx === sortedTabs.length - 1;
-                // 项目色线连成整段：只在前 / 后一格没有线的那一头收成圆头。
-                const lineStart = !sortedTabs[idx - 1]?.projectColor;
-                const lineEnd = !sortedTabs[idx + 1]?.projectColor;
-                return (
-                  <TabTooltip
-                    key={t.id}
-                    title={t.title}
-                    projectChain={t.projectChain}
-                    projectColor={t.projectColor}
-                    status={t.status}
-                    worktreeBranch={t.worktreeBranch}
-                    keyboardIndex={idx < 9 ? idx + 1 : null}
-                    lastMessageAt={t.lastMessageAt}
-                    gate={hoverCards}
-                  >
-                    <SortableTab
-                      data-tab-id={t.id}
-                      tab={t}
-                      active={t.id === activeTabId}
-                      isLast={isLast}
-                      lineStart={lineStart}
-                      lineEnd={lineEnd}
-                      onActivate={() => setActive(t.id)}
-                      onClose={() => closeTab(t.id)}
-                      onDoublePromote={() => {
-                        setActive(t.id);
-                        promoteCurrent();
-                      }}
-                      onTogglePin={() => togglePin(t.id)}
-                      onCloseOthers={() => closeOthers(t.id)}
-                      onCloseToRight={() => closeTabsToRight(t.id)}
-                    />
-                  </TabTooltip>
-                );
-              })}
-            </SortableContext>
-            <TabDragOverlay tabs={sortedTabs} activeTabId={activeTabId} />
-          </DndContext>
+          {sortedTabs.map((t, idx) => {
+            const isLast = idx === sortedTabs.length - 1;
+            // 项目色线连成整段：只在前 / 后一格没有线的那一头收成圆头。
+            const lineStart = !sortedTabs[idx - 1]?.projectColor;
+            const lineEnd = !sortedTabs[idx + 1]?.projectColor;
+            return (
+              <TabTooltip
+                key={t.id}
+                title={t.title}
+                projectChain={t.projectChain}
+                projectColor={t.projectColor}
+                status={t.status}
+                worktreeBranch={t.worktreeBranch}
+                keyboardIndex={idx < 9 ? idx + 1 : null}
+                lastMessageAt={t.lastMessageAt}
+                gate={hoverCards}
+              >
+                <SortableTab
+                  data-tab-id={t.id}
+                  tab={t}
+                  active={t.id === activeTabId}
+                  isLast={isLast}
+                  lineStart={lineStart}
+                  lineEnd={lineEnd}
+                  keyboardGrabbed={keyboardGrabId === t.id}
+                  onDragPointerDown={onDragPointerDown}
+                  onDragKeyDown={onDragKeyDown}
+                  onDragBlur={onDragBlur}
+                  onActivate={setActive}
+                  onClose={closeTab}
+                  onDoublePromote={handleDoublePromote}
+                  onTogglePin={togglePin}
+                  onCloseOthers={closeOthers}
+                  onCloseToRight={closeTabsToRight}
+                />
+              </TabTooltip>
+            );
+          })}
         </TooltipProvider>
       </div>
       {sortedTabs.length > 0 ? (
@@ -205,21 +158,35 @@ type TabBodyProps = {
   /** 项目色线这一段是不是整段的头 / 尾（前 / 后一格没有线）。 */
   lineStart: boolean;
   lineEnd: boolean;
-  onActivate: () => void;
-  onClose: () => void;
-  onDoublePromote: () => void;
-  onTogglePin: () => void;
-  onCloseOthers: () => void;
-  onCloseToRight: () => void;
+  onActivate: (id: string) => void;
+  onClose: (id: string) => void;
+  onDoublePromote: (id: string) => void;
+  onTogglePin: (id: string) => void;
+  onCloseOthers: (id: string) => void;
+  onCloseToRight: (id: string) => void;
 };
 
-type SortableTabProps = TabBodyProps &
-  Omit<React.HTMLAttributes<HTMLSpanElement>, "children">;
+type SortableTabProps = TabBodyProps & {
+  keyboardGrabbed: boolean;
+  onDragPointerDown: (
+    tabId: string,
+    e: React.PointerEvent<HTMLSpanElement>,
+  ) => void;
+  onDragKeyDown: (
+    tabId: string,
+    e: React.KeyboardEvent<HTMLSpanElement>,
+  ) => void;
+  onDragBlur: (tabId: string, e: React.FocusEvent<HTMLSpanElement>) => void;
+} & Omit<React.HTMLAttributes<HTMLSpanElement>, "children">;
+
+function preventNativeDrag(e: React.DragEvent<HTMLSpanElement>) {
+  e.preventDefault();
+}
 
 /**
- * 可排序的外壳：只管 dnd-kit 给的位移与拖拽监听。拖拽中每一帧 dnd-kit 都让所有外壳
- * 重渲染，所以外壳里面那一大块（Tab 本体 + 右键菜单）是 memo 的 TabBody——拖拽期间
- * 它的 props 不变，整块跳过。
+ * 可排序的外壳：承载拖拽监听与键盘焦点停靠。指针拖拽期间位移直接写在这个 DOM 节点的
+ * `transform` 上，零 React 重渲染；内部 Tab 本体 + 右键菜单仍包在 memo 的 TabBody 里，
+ * 避免无关 Tab 在其他会话状态变化时重绘。
  */
 const SortableTab = React.forwardRef<HTMLSpanElement, SortableTabProps>(
   function SortableTab(
@@ -229,67 +196,74 @@ const SortableTab = React.forwardRef<HTMLSpanElement, SortableTabProps>(
       isLast,
       lineStart,
       lineEnd,
+      keyboardGrabbed,
+      onDragPointerDown,
+      onDragKeyDown,
+      onDragBlur,
       onActivate,
       onClose,
       onDoublePromote,
       onTogglePin,
       onCloseOthers,
       onCloseToRight,
+      onPointerDown: restPointerDown,
+      onKeyDown: restKeyDown,
+      onBlur: restBlur,
       ...rest
     },
     forwardedRef,
   ) {
-    const {
-      attributes,
-      listeners,
-      setNodeRef,
-      transform,
-      transition,
-      isDragging,
-    } = useSortable({ id: tab.id });
-
-    const style: React.CSSProperties = {
-      transform: translateOnly(transform),
-      transition,
-      // 拖着的是浮层上那份拷贝（TabDragOverlay）；原位置只是一个随落点挪动的空位。
-      opacity: isDragging ? 0 : undefined,
-    };
-
-    // 合并外面 forwardedRef(Tooltip 给的) 和 dnd-kit 的 setNodeRef
-    const setRef = React.useCallback(
-      (node: HTMLSpanElement | null) => {
-        setNodeRef(node);
-        if (typeof forwardedRef === "function") forwardedRef(node);
-        else if (forwardedRef) forwardedRef.current = node;
+    const handlePointerDown = React.useCallback(
+      (e: React.PointerEvent<HTMLSpanElement>) => {
+        restPointerDown?.(e);
+        onDragPointerDown(tab.id, e);
       },
-      [setNodeRef, forwardedRef],
+      [restPointerDown, onDragPointerDown, tab.id],
+    );
+
+    const handleKeyDown = React.useCallback(
+      (e: React.KeyboardEvent<HTMLSpanElement>) => {
+        restKeyDown?.(e);
+        onDragKeyDown(tab.id, e);
+      },
+      [restKeyDown, onDragKeyDown, tab.id],
+    );
+
+    const handleBlur = React.useCallback(
+      (e: React.FocusEvent<HTMLSpanElement>) => {
+        restBlur?.(e);
+        onDragBlur(tab.id, e);
+      },
+      [restBlur, onDragBlur, tab.id],
     );
 
     return (
       <span
-        ref={setRef}
-        // 键盘焦点停在这一层（dnd-kit 的 attributes 给了 role="button" + tabIndex=0），
-        // 不是里面的 role="tab"。这一层填满会裁剪的标签条，向外的焦点环三边都被切掉，
-        // 所以向内画。向内的环落在自己的盒子里，而定位的子元素画在父元素的 outline
-        // 之上——带底色的标签页会把环整块盖住。所以标签页沉到 Tab 条那个层叠上下文的
-        // 负层（见 Tab 的 -z-10 / -z-[9]），顺序才是「标签页 → 色线 → 环」。
+        ref={forwardedRef}
+        role="button"
+        tabIndex={0}
+        aria-pressed={keyboardGrabbed ? "true" : undefined}
+        draggable={false}
+        // 键盘焦点停在这一层（role="button" + tabIndex=0），不是里面的 role="tab"。
+        // 这一层填满会裁剪的标签条，向外的焦点环三边都被切掉，所以向内画。向内的环落在
+        // 自己的盒子里，而定位的子元素画在父元素的 outline 之上——带底色的标签页会把环
+        // 整块盖住。所以标签页沉到 Tab 条那个层叠上下文的负层（见 Tab 的 -z-10 / -z-[9]），
+        // 顺序才是「标签页 → 色线 → 环」。
         // relative：项目色线按这一格定位。
         // pointer-events-none：标签页沉在负层后，这一层的盒子在命中测试里压在它上面，
         // 点击会全落在这一层、到不了标签页（切不了 tab、× 点不到）。这一层不接指针、
         // 标签页接（Tab 的 pointer-events-auto），事件从标签页冒泡上来，拖拽与悬停卡
         // 照样挂在这一层；右键菜单挂在标签页本身。
         // @container + flex-[0_1_240px]：每格的宽度只在这里分配——都从 240px 起、等比压缩，
-        // 压到下限为止（Tab 本体按这一格的宽度分档，见 tab.tsx），再多就横向滚动
-        // （useTabStripScroll）。下限：非活动 120px 留得下方块 + 五六个字（需要你的理由
-        // 此时收成角标）；活动 168px 留得下方块 + 完整一点的标题 + ×。
-        className={cn(
-          "pointer-events-none relative @container inline-flex h-full max-w-[240px] flex-[0_1_240px] focus-visible:focus-outline-inset",
-          active ? "min-w-[168px]" : "min-w-[120px]",
-        )}
-        style={style}
-        {...attributes}
+        // 压到统一下限 136px 为止（活动与非活动同宽，点击切 Tab 不再突然变宽或推挤邻居；
+        // 136px 严格低于 140px 胶囊收起线，窄档时理由胶囊让位给角标，给标题留足空间），
+        // 再多就横向滚动（useTabStripScroll）。
+        className="pointer-events-none relative @container inline-flex h-full min-w-[136px] max-w-[240px] flex-[0_1_240px] focus-visible:focus-outline-inset"
         {...rest}
-        {...listeners}
+        onPointerDown={handlePointerDown}
+        onDragStart={preventNativeDrag}
+        onKeyDown={handleKeyDown}
+        onBlur={handleBlur}
       >
         <TabBody
           tab={tab}
@@ -323,6 +297,32 @@ const TabBody = React.memo(function TabBody({
   onCloseToRight,
 }: TabBodyProps) {
   const { t } = useTranslation();
+
+  const handleActivate = React.useCallback(
+    () => onActivate(tab.id),
+    [onActivate, tab.id],
+  );
+  const handleClose = React.useCallback(
+    () => onClose(tab.id),
+    [onClose, tab.id],
+  );
+  const handleDoublePromote = React.useCallback(
+    () => onDoublePromote(tab.id),
+    [onDoublePromote, tab.id],
+  );
+  const handleTogglePin = React.useCallback(
+    () => onTogglePin(tab.id),
+    [onTogglePin, tab.id],
+  );
+  const handleCloseOthers = React.useCallback(
+    () => onCloseOthers(tab.id),
+    [onCloseOthers, tab.id],
+  );
+  const handleCloseToRight = React.useCallback(
+    () => onCloseToRight(tab.id),
+    [onCloseToRight, tab.id],
+  );
+
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -337,9 +337,9 @@ const TabBody = React.memo(function TabBody({
           projectColor={tab.projectColor}
           pillText={tab.pillText}
           reason={tab.reason}
-          onActivate={onActivate}
-          onClose={onClose}
-          onDoublePromote={onDoublePromote}
+          onActivate={handleActivate}
+          onClose={handleClose}
+          onDoublePromote={handleDoublePromote}
         />
       </ContextMenuTrigger>
       {/* 项目色线画在外壳上、比所有 tab 高一层：贴底、从活动 tab 下面穿过，不被它的
@@ -360,7 +360,7 @@ const TabBody = React.memo(function TabBody({
         />
       ) : null}
       <ContextMenuContent>
-        <ContextMenuItem onSelect={onTogglePin}>
+        <ContextMenuItem onSelect={handleTogglePin}>
           {tab.isPinned ? <PinOff /> : <Pin />}
           <span>
             {tab.isPinned
@@ -369,98 +369,19 @@ const TabBody = React.memo(function TabBody({
           </span>
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem onSelect={onClose}>
+        <ContextMenuItem onSelect={handleClose}>
           <X />
           <span>{t("common.close")}</span>
         </ContextMenuItem>
-        <ContextMenuItem onSelect={onCloseOthers}>
+        <ContextMenuItem onSelect={handleCloseOthers}>
           <XCircle />
           <span>{t("chatTabs.actions.closeOthers")}</span>
         </ContextMenuItem>
-        <ContextMenuItem onSelect={onCloseToRight} disabled={isLast}>
+        <ContextMenuItem onSelect={handleCloseToRight} disabled={isLast}>
           <ArrowRightFromLine />
           <span>{t("chatTabs.actions.closeRight")}</span>
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
-  );
-});
-
-/**
- * 拖拽中浮着的那份拷贝：跟着指针横向走，压在所有 Tab 之上（浮层那一级，挂到 body 下，
- * 不被 Tab 条裁掉）；松手时滑进落点。只是看的，读屏不该读到第二个同名 Tab。
- */
-function TabDragOverlay({
-  tabs,
-  activeTabId,
-}: {
-  tabs: TabView[];
-  activeTabId: string | null;
-}) {
-  // 拖拽中每一帧都重渲染这里；拷贝本身是 memo 的，只在拿起时渲染一次。
-  const { active } = useDndContext();
-  const dragged = active
-    ? tabs.find((t) => t.id === String(active.id))
-    : undefined;
-  return createPortal(
-    <DragOverlay
-      zIndex={50}
-      dropAnimation={prefersReducedMotion() ? null : tabDropAnimation}
-    >
-      {dragged ? (
-        <TabDragPreview tab={dragged} active={dragged.id === activeTabId} />
-      ) : null}
-    </DragOverlay>,
-    document.body,
-  );
-}
-
-const noop = () => {};
-
-const TabDragPreview = React.memo(function TabDragPreview({
-  tab,
-  active,
-}: {
-  tab: TabView;
-  active: boolean;
-}) {
-  return (
-    <div
-      data-testid="tab-drag-preview"
-      aria-hidden="true"
-      // isolate：Tab 沉在负层，要沉在这一份自己的层叠上下文里。非活动 Tab 本身没有
-      // 底色，浮着压在别的 Tab 上会和它们的字叠成一团——铺上悬停底，像被拿在手里。
-      // @container：浮层挂在 body 下、离开了 Tab 条的外壳，Tab 按宽度分档要有自己的容器。
-      className={cn(
-        "pointer-events-none relative @container isolate flex h-full w-full",
-        !active && "rounded-t-xl bg-tab-hover",
-      )}
-    >
-      <Tab
-        title={tab.title}
-        kind={tab.kind}
-        avatar={tab.avatar}
-        active={active}
-        isPreview={tab.isPreview}
-        isPinned={tab.isPinned}
-        status={tab.status}
-        projectColor={tab.projectColor}
-        pillText={tab.pillText}
-        reason={tab.reason}
-        onActivate={noop}
-        onClose={noop}
-        onDoublePromote={noop}
-      />
-      {tab.projectColor ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 -z-[8] h-[2px] rounded-full"
-          style={{
-            backgroundColor: tab.projectColor,
-            opacity: tab.worktree ? 0.4 : 1,
-          }}
-        />
-      ) : null}
-    </div>
   );
 });

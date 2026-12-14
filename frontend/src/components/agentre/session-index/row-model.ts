@@ -17,6 +17,7 @@ import {
 import type { TFunction } from "i18next";
 
 import { uiT } from "@/lib/attention-display";
+import { clampSessionTitle } from "@/lib/session-title";
 import { formatCompactRelativeTime as relativeTime } from "@agentre-hub/agentre-ui";
 import type { AgentStatus } from "@/stores/types";
 
@@ -47,7 +48,7 @@ export function indexRowFromMeta(input: IndexRowInput): AgentSession {
     id: String(sessionID),
     // 空标题的退化文案是宿主的真相，包不编 —— agentre-server 那一端的退化规则
     // 是「工作目录 · 后端 · 状态」，与这一句毫无关系。
-    title: title || t("sessionIndex.untitledSession"),
+    title: clampSessionTitle(title) || t("sessionIndex.untitledSession"),
     agentStatus: (agentStatus as AgentStatus) || "idle",
     relativeTime,
     // 包的 pill 文案落在它自己的 namespace 下，绑定只有 attention-display 那一处。
