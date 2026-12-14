@@ -368,7 +368,7 @@ test("Given the dedicated E2E app generates ignored Wails bindings, when Wails a
 test("Given the replacement suite, when its public entries are inspected, then only unified automation and real verification remain", () => {
   assert.deepEqual(
     readdirSync(join(REPO_ROOT, "e2e", "tests")).filter((name) => name.endsWith(".spec.ts")).sort(),
-    ["desktop.spec.ts", "remote-peer.spec.ts", "sync-client.spec.ts"],
+    ["desktop.spec.ts", "remote-peer.spec.ts", "review.spec.ts", "sync-client.spec.ts"],
   );
 
   const makefile = read("Makefile");

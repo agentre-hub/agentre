@@ -207,3 +207,59 @@ export function remoteSessionByPrompt(prompt: string): RemoteSession | undefined
     prompt,
   )[0];
 }
+
+export type DesktopReview = {
+  id: number;
+  sync_id: string;
+  title: string;
+  review_status: string;
+  round: number;
+  head_sha: string;
+  merged_sha: string;
+  merge_method: string;
+  issue_id: number;
+  origin_conversation: string;
+};
+
+export function reviewByTitle(title: string): DesktopReview | undefined {
+  return query<DesktopReview>(
+    `SELECT id, sync_id, title, review_status, "round", head_sha, merged_sha, merge_method,
+            issue_id, origin_conversation
+       FROM reviews
+      WHERE title = ? AND status = 1
+   ORDER BY id DESC
+      LIMIT 1`,
+    title,
+  )[0];
+}
+
+export type DesktopIssue = {
+  id: number;
+  sync_id: string;
+  title: string;
+  stage: string;
+};
+
+export function issueByTitle(title: string): DesktopIssue | undefined {
+  return query<DesktopIssue>(
+    `SELECT id, sync_id, title, stage
+       FROM issues
+      WHERE title = ? AND status = 1
+   ORDER BY id DESC
+      LIMIT 1`,
+    title,
+  )[0];
+}
+
+/** 返回某条会话里所有明文用户消息块（codec = 0），用于校验审阅退回/合并/整理消息是否送达对话。 */
+export function sessionUserMessageTexts(sessionID: number): string[] {
+  return query<{ data: string }>(
+    `SELECT CAST(b.data AS TEXT) AS data
+       FROM chat_messages m
+       JOIN chat_message_blocks b ON b.message_id = m.id
+      WHERE m.session_id = ? AND m.role = 'user' AND b.codec = 0
+   ORDER BY m.id ASC, b.id ASC`,
+    sessionID,
+  ).map((r) => r.data);
+}
+

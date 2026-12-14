@@ -578,3 +578,27 @@ test("Given a failed run with known text secrets and unsafe state, when evidence
     await assert.rejects(access(path), { code: "ENOENT" });
   }
 });
+
+test("Given the runner is started inside an Agentre session, when the app and Playwright environments are built, then neither can reach that session's desktop", async (t) => {
+  const run = await createRunContext();
+  t.after(() => run.remove());
+
+  const parent = {
+    PATH: "/test/bin",
+    AGENTRE_CTL_ENDPOINT: "http://127.0.0.1:1/ctl",
+    AGENTRE_CTL_TOKEN: "developer-session-token",
+    AGENTRE_GATEWAY_URL: "http://127.0.0.1:1",
+    AGENTRE_GATEWAY_TOKEN: "developer-gateway-token",
+    AGENTRE_SESSION: "42",
+  };
+  for (const env of [
+    appEnvironment(run, parent),
+    fakePeerEnvironment(run, parent),
+    playwrightEnvironment(run, parent),
+  ]) {
+    assert.equal(env.PATH, "/test/bin");
+    for (const name of Object.keys(parent)) {
+      if (name !== "PATH") assert.equal(env[name], undefined, name);
+    }
+  }
+});

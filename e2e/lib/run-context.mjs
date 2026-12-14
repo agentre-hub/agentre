@@ -96,8 +96,21 @@ function environmentWithout(parentEnv, omitted) {
   );
 }
 
+/**
+ * 在 Agentre 会话里跑测试时，父环境带着那个会话的控制端点与令牌。agrctl 优先认它们，
+ * 会绕过隔离目录直接操作开发者正在用的桌面端，所以一律不往下传。
+ */
+function isOuterSession(name) {
+  return (
+    name.startsWith("AGENTRE_CTL_") ||
+    name.startsWith("AGENTRE_GATEWAY_") ||
+    name === "AGENTRE_SESSION"
+  );
+}
+
 function isRunnerStorageOrSecret(name) {
   return (
+    isOuterSession(name) ||
     name.startsWith("AGENTRE_E2E_") ||
     name === "AGENTRE_DATA_DIR" ||
     name === "AGENTRE_KEYCHAIN_DIR"
@@ -122,6 +135,7 @@ export function playwrightEnvironment(run, parentEnv = process.env) {
   const env = environmentWithout(
     parentEnv,
     (name) =>
+      isOuterSession(name) ||
       name.startsWith("AGENTRE_E2E_") ||
       name === "AGENTRE_KEYCHAIN_DIR" ||
       name === "AGENTRE_ENV" ||
