@@ -115,6 +115,7 @@
         "commandPathAuto": "Auto: {{path}}",
         "commandPathPlaceholder": "Leave blank to auto-detect",
         "script": "Script",
+        "scriptPlaceholder": "# Print {\"items\":[{\"title\":\"…\",\"dedupeKey\":\"…\"}],\"state\":{}} to stdout",
         "env": "Environment variables",
         "addEnv": "Add",
         "envKey": "Key",

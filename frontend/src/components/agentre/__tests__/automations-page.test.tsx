@@ -7,7 +7,13 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtimeMocks = vi.hoisted(() => {
@@ -131,6 +137,8 @@ const lastAgentMock = vi.hoisted(() => ({
   readLastAgentId: vi.fn<() => number | null>(() => 12),
 }));
 vi.mock("@/stores/last-agent-persistence", () => lastAgentMock);
+
+import { RouteLeaveGuardProvider } from "@/lib/route-leave-guard";
 
 import { AutomationsPage } from "../automations-page";
 import {
@@ -1428,5 +1436,94 @@ describe("登录态与读不到的设备清单", () => {
       await screen.findByText("Sign in to enable Webhook"),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Execution device")).toBeNull();
+  });
+});
+
+describe("离开路由守卫（保留 search 与 state、同路径不拦）", () => {
+  it("Given a dirty draft inside RouteLeaveGuardProvider, When navigating away with search/hash/state or staying on /automations, Then preserves target location on confirm and ignores same-route navigation", async () => {
+    const user = userEvent.setup();
+
+    function RouteHarness() {
+      const navigate = useNavigate();
+      const loc = useLocation();
+      return (
+        <>
+          <span data-testid="loc-full">
+            {`${loc.pathname}${loc.search}${loc.hash}`}
+          </span>
+          <span data-testid="loc-state">{JSON.stringify(loc.state)}</span>
+          <button
+            type="button"
+            onClick={() => navigate("/automations?view=detail")}
+          >
+            stay-automations
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              navigate("/org?tab=members#agent", {
+                state: { orgSelection: { kind: "agent", id: 11 } },
+              })
+            }
+          >
+            go-org-with-state
+          </button>
+          <Routes>
+            <Route path="/automations" element={<AutomationsPage />} />
+            <Route path="/org" element={<div>org-destination</div>} />
+            <Route path="/chat" element={<div>chat-destination</div>} />
+          </Routes>
+        </>
+      );
+    }
+
+    render(
+      <MemoryRouter initialEntries={["/automations"]}>
+        <RouteLeaveGuardProvider>
+          <RouteHarness />
+        </RouteLeaveGuardProvider>
+      </MemoryRouter>,
+    );
+
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " edited");
+
+    // 留在 /automations 内的导航（仅改 query）不被拦截
+    await user.click(screen.getByRole("button", { name: "stay-automations" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("loc-full")).toHaveTextContent(
+      "/automations?view=detail",
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("PR Review edited");
+
+    // 带 search / hash / state 离开被拦截；取消后留在原页
+    await user.click(screen.getByRole("button", { name: "go-org-with-state" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText('Discard changes to "PR Review edited"?'),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("loc-full")).toHaveTextContent(
+      "/automations?view=detail",
+    );
+
+    // 再次点击并确认放弃：完整执行原导航（含 search / hash / state）
+    await user.click(screen.getByRole("button", { name: "go-org-with-state" }));
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", { name: "Discard" }),
+    );
+    expect(await screen.findByText("org-destination")).toBeInTheDocument();
+    expect(screen.getByTestId("loc-full")).toHaveTextContent(
+      "/org?tab=members#agent",
+    );
+    expect(screen.getByTestId("loc-state")).toHaveTextContent(
+      JSON.stringify({ orgSelection: { kind: "agent", id: 11 } }),
+    );
   });
 });

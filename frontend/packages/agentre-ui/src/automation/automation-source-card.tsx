@@ -25,6 +25,7 @@ import { Textarea } from "../ui/textarea";
 import { AutomationDryRunCard } from "./automation-dry-run-card";
 import type {
   AutomationDryRunPort,
+  AutomationDryRunResult,
   AutomationEnvRow,
   AutomationFieldErrors,
   AutomationInterpreterOption,
@@ -68,6 +69,55 @@ export function AutomationSourceCard({
   const scriptId = React.useId();
 
   const enabled = Boolean(source?.enabled);
+  const dryRunCardRef = React.useRef<HTMLDivElement | null>(null);
+  // 只有用户点击「试运行」启动的那一次结束后，才把结果块滚进视口；挂载、切自动化、
+  // 切页签与无关重渲染都不主动滚。
+  const pendingDryRunScrollRef = React.useRef(false);
+  const dryRunResultBeforeStartRef = React.useRef<
+    AutomationDryRunResult | null | undefined
+  >(undefined);
+  const dryRunSawRunningRef = React.useRef(false);
+
+  const handleDryRunClick = () => {
+    pendingDryRunScrollRef.current = true;
+    dryRunResultBeforeStartRef.current = dryRun.result;
+    dryRunSawRunningRef.current = false;
+    void dryRun.onRun();
+  };
+
+  React.useEffect(() => {
+    if (!enabled) {
+      pendingDryRunScrollRef.current = false;
+      dryRunSawRunningRef.current = false;
+      return;
+    }
+    if (!pendingDryRunScrollRef.current) return;
+    if (dryRun.running) {
+      dryRunSawRunningRef.current = true;
+      return;
+    }
+    const hasNewResult =
+      dryRun.result != null &&
+      dryRun.result !== dryRunResultBeforeStartRef.current;
+    if (hasNewResult) {
+      pendingDryRunScrollRef.current = false;
+      dryRunSawRunningRef.current = false;
+      const reduceMotion =
+        typeof window !== "undefined" &&
+        Boolean(
+          window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,
+        );
+      dryRunCardRef.current?.scrollIntoView?.({
+        block: "nearest",
+        behavior: reduceMotion ? "auto" : "smooth",
+      });
+      return;
+    }
+    if (dryRunSawRunningRef.current) {
+      pendingDryRunScrollRef.current = false;
+      dryRunSawRunningRef.current = false;
+    }
+  }, [enabled, dryRun.running, dryRun.result]);
 
   const interpreterOptions = React.useMemo(() => {
     if (!source || !source.interpreter) return interpreters;
@@ -151,7 +201,7 @@ export function AutomationSourceCard({
                 disabled || !dryRun.available || Boolean(dryRun.running)
               }
               title={!dryRun.available ? dryRun.unavailableReason : undefined}
-              onClick={() => void dryRun.onRun()}
+              onClick={handleDryRunClick}
             >
               {dryRun.running ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -271,6 +321,7 @@ export function AutomationSourceCard({
               value={source.script}
               disabled={disabled}
               spellCheck={false}
+              placeholder={t("automation.editor.source.scriptPlaceholder")}
               onChange={(e) => onChange({ ...source, script: e.target.value })}
               aria-invalid={Boolean(errors?.script)}
               className="min-h-48 rounded-md font-mono text-xs leading-relaxed text-code-foreground"
@@ -398,7 +449,7 @@ export function AutomationSourceCard({
           </div>
 
           {dryRun.result ? (
-            <AutomationDryRunCard result={dryRun.result} />
+            <AutomationDryRunCard ref={dryRunCardRef} result={dryRun.result} />
           ) : null}
         </>
       ) : null}

@@ -22,6 +22,10 @@ import type {
 
 import type { AgentSlim } from "@/hooks/use-chat-agents";
 import { classifyAppError, type AppError } from "@/lib/app-error";
+import {
+  useRouteLeaveGuard,
+  type RouteLeaveGuard,
+} from "@/lib/route-leave-guard";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { readLastAgentId } from "@/stores/last-agent-persistence";
 
@@ -63,7 +67,10 @@ import { toastFailure } from "./failure-toast";
 
 const RUNS_LIMIT = 200;
 
-type PendingLeave = { kind: "select"; id: number } | { kind: "create" };
+type PendingLeave =
+  | { kind: "select"; id: number }
+  | { kind: "create" }
+  | { kind: "route"; proceed: () => void };
 
 type WebhookLocalState = {
   status: Exclude<AutomationWebhookStatus, "logged_out" | "unsaved">;
@@ -175,12 +182,14 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     !draftsEqual(draft, baselineDraft);
 
   const selectedDisplayName = selectedItem?.name || draft?.name || "";
+  React.useLayoutEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
   React.useEffect(() => {
     selectedIdRef.current = selectedId;
     selectedNameRef.current = selectedDisplayName;
     creatingRef.current = creating;
-    dirtyRef.current = dirty;
-  }, [creating, dirty, selectedDisplayName, selectedId]);
+  }, [creating, selectedDisplayName, selectedId]);
 
   const cancelPendingDryRun = React.useCallback(() => {
     dryRunReqRef.current += 1;
@@ -591,6 +600,11 @@ export function useAutomationsPage(agents: AgentSlim[]) {
 
   const performLeave = React.useCallback(
     (target: PendingLeave) => {
+      if (target.kind === "route") {
+        dirtyRef.current = false;
+        target.proceed();
+        return;
+      }
       if (target.kind === "create") {
         enterCreateMode();
       } else {
@@ -599,6 +613,22 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     },
     [enterCreateMode, enterSelectMode],
   );
+
+  // 草稿有未保存修改时，拦截离开 `/automations` 的一切应用内导航并复用意图确认弹窗。
+  const handleRouteLeave = React.useCallback<RouteLeaveGuard>((req) => {
+    if (!dirtyRef.current) return false;
+    if (
+      req.toPathname !== null &&
+      (req.toPathname === "/automations" ||
+        req.toPathname.startsWith("/automations/"))
+    ) {
+      return false;
+    }
+    setPendingLeave({ kind: "route", proceed: req.proceed });
+    return true;
+  }, []);
+
+  useRouteLeaveGuard(dirty ? handleRouteLeave : null);
 
   const handleSelect = React.useCallback(
     (idStr: string) => {
@@ -654,6 +684,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
         // 先把已保存项写回本地状态，再静默重拉完整列表以同步排序 / nextRunAt 等派生字段。
         selectedIdRef.current = saved.id;
         creatingRef.current = false;
+        dirtyRef.current = false;
         setCreating(false);
         setSelectedId(saved.id);
         setDraft(automationToDraft(saved));

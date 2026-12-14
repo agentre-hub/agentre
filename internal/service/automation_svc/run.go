@@ -345,9 +345,14 @@ func (s *automationSvc) startRun(ctx context.Context, a *automation_entity.Autom
 		if run.StartedAt > 0 && failedAt > run.StartedAt {
 			run.DurationMs = failedAt - run.StartedAt
 		}
-		if err := automation_repo.AutomationRun().Update(context.WithoutCancel(ctx), run); err != nil {
+		bookCtx := context.WithoutCancel(ctx)
+		if err := automation_repo.AutomationRun().Update(bookCtx, run); err != nil {
 			logger.Ctx(ctx).Error("automation_svc.startRun: record dispatch failure failed",
 				zap.Int64("automationId", a.ID), zap.Int64("runId", run.ID), zap.Error(err))
+		}
+		// 脚本已真实跑过，即便派发失败也要更新「上次检查」（去重与 state 仍不落库）。
+		if res.Ran {
+			s.touchChecked(bookCtx, a.ID, now)
 		}
 		s.publish(a.ID)
 		result := &TriggerResult{Outcome: TriggerOutcomeDispatchFailed, RunID: run.ID, Status: run.RunStatus, Reason: run.Reason}

@@ -98,6 +98,7 @@ import {
   hasWailsRuntime,
   type RuntimeMode,
 } from "./lib/platform";
+import { RouteLeaveGuardProvider } from "./lib/route-leave-guard";
 
 // 图标栏导航项 → 快捷键绑定 id（shortcuts/registry.ts 的 nav.*）。
 const NAV_BINDING_IDS: Record<string, string> = {
@@ -410,35 +411,37 @@ function App() {
     // 主题挂在最外层：<html> 上那次 class 写入要早于任何页面渲染，晚一帧就是一次白闪。
     <ThemeProvider>
       <MemoryRouter initialEntries={[getInitialPath()]}>
-        {/* 跨路由长存的流式订阅器:用户切到别的页面时,/chat 整棵会
+        <RouteLeaveGuardProvider>
+          {/* 跨路由长存的流式订阅器:用户切到别的页面时,/chat 整棵会
           unmount,但这里继续维持 Wails EventsOn,把 chunk/tool 事件累到全局
           store,切回来时 ChatPanel 能从 store 还原完整流式状态。*/}
-        <ChatStreamsHost />
-        <TurnCompleteNotifier />
-        {/* 多端同步落地什么就刷什么：项目树没有推送通道，此前靠项目页那条 1 秒
+          <ChatStreamsHost />
+          <TurnCompleteNotifier />
+          {/* 多端同步落地什么就刷什么：项目树没有推送通道，此前靠项目页那条 1 秒
           轮询兜着，轮询随单一会话索引一起删掉了。挂在根上，因为左栏的数据源
           与当前路由无关。*/}
-        <SyncAppliedHost />
-        <NotificationToastViewport />
-        {/* 退出二次确认:常驻订阅 "app:quit-blocked",活跃会话存在时拦截退出弹框。*/}
-        <QuitConfirmDialog />
-        {/* 外部调用（非 TTY、无会话 token 的 agrctl 写命令）的全局审批弹窗:不论当前在
+          <SyncAppliedHost />
+          <NotificationToastViewport />
+          {/* 退出二次确认:常驻订阅 "app:quit-blocked",活跃会话存在时拦截退出弹框。*/}
+          <QuitConfirmDialog />
+          {/* 外部调用（非 TTY、无会话 token 的 agrctl 写命令）的全局审批弹窗:不论当前在
           哪个页面都要能弹出,常驻挂在这里、跟 QuitConfirmDialog 同一层。*/}
-        <ExternalApprovalDialog />
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route path="/chat" element={<SessionIndexPage />} />
-            <Route path="/issues" element={<IssuesPage />} />
-            <Route path="/automations" element={<AutomationsPage />} />
-            <Route
-              path="/hooks"
-              element={<Navigate to="/automations" replace />}
-            />
-            <Route path="/memory" element={<MemoryPage />} />
-            <Route path="/org" element={<OrgChartPage />} />
-            <Route path="*" element={<Navigate to="/chat" replace />} />
-          </Route>
-        </Routes>
+          <ExternalApprovalDialog />
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<SessionIndexPage />} />
+              <Route path="/issues" element={<IssuesPage />} />
+              <Route path="/automations" element={<AutomationsPage />} />
+              <Route
+                path="/hooks"
+                element={<Navigate to="/automations" replace />}
+              />
+              <Route path="/memory" element={<MemoryPage />} />
+              <Route path="/org" element={<OrgChartPage />} />
+              <Route path="*" element={<Navigate to="/chat" replace />} />
+            </Route>
+          </Routes>
+        </RouteLeaveGuardProvider>
       </MemoryRouter>
     </ThemeProvider>
   );

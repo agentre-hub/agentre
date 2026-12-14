@@ -115,6 +115,7 @@
         "commandPathAuto": "自动: {{path}}",
         "commandPathPlaceholder": "留空自动探测",
         "script": "脚本",
+        "scriptPlaceholder": "# 向 stdout 打印 {\"items\":[{\"title\":\"…\",\"dedupeKey\":\"…\"}],\"state\":{}}",
         "env": "环境变量",
         "addEnv": "添加",
         "envKey": "键名",

@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import * as React from "react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -12,6 +13,7 @@ import {
 import { AutomationEditor } from "./automation-editor";
 import type {
   AutomationDraft,
+  AutomationDryRunResult,
   AutomationEditorProps,
   AutomationWebhookPort,
 } from "./editor-types";
@@ -778,5 +780,357 @@ describe("AutomationEditor", () => {
 
     await user.click(screen.getByRole("button", { name: "保存" }));
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given data source is enabled, When rendered in zh-CN and en, Then script textarea shows the exact stdout contract placeholder without brace mangling", () => {
+    const { unmount } = renderEditor({}, "zh-CN");
+    expect(screen.getByLabelText("脚本")).toHaveAttribute(
+      "placeholder",
+      '# 向 stdout 打印 {"items":[{"title":"…","dedupeKey":"…"}],"state":{}}',
+    );
+    unmount();
+
+    renderEditor({}, "en");
+    expect(screen.getByLabelText("Script")).toHaveAttribute(
+      "placeholder",
+      '# Print {"items":[{"title":"…","dedupeKey":"…"}],"state":{}} to stdout',
+    );
+  });
+
+  describe("dry-run result scrollIntoView", () => {
+    let originalScrollIntoView: Element["scrollIntoView"] | undefined;
+    let originalMatchMedia: typeof window.matchMedia;
+
+    function installScrollStub(reducedMotion = false) {
+      originalScrollIntoView = Element.prototype.scrollIntoView;
+      originalMatchMedia = window.matchMedia;
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: vi.fn((query: string) => ({
+          matches:
+            reducedMotion && query === "(prefers-reduced-motion: reduce)",
+          media: query,
+          onchange: null,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          dispatchEvent: vi.fn(() => true),
+        })),
+      });
+      return scrollIntoView;
+    }
+
+    function restoreScrollStub() {
+      if (originalScrollIntoView === undefined) {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      } else {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      }
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
+
+    function makeI18n() {
+      const i18n = createInstance();
+      void i18n.use(initReactI18next).init({
+        lng: "zh-CN",
+        fallbackLng: "en",
+        defaultNS: AGENTRE_UI_NAMESPACE,
+        resources: {
+          en: { [AGENTRE_UI_NAMESPACE]: agentreUiResources.en },
+          "zh-CN": { [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"] },
+        },
+        interpolation: { escapeValue: false },
+      });
+      return i18n;
+    }
+
+    it("Given a user-started dry run finishes with success, script failure, or request error, Then scrolls the result block into view and respects prefers-reduced-motion", async () => {
+      const user = userEvent.setup();
+      const scrollIntoView = installScrollStub(false);
+      try {
+        const i18n = makeI18n();
+        let finishRun!: (res: AutomationDryRunResult) => void;
+
+        function Harness() {
+          const [running, setRunning] = React.useState(false);
+          const [result, setResult] =
+            React.useState<AutomationDryRunResult | null>(null);
+          const [draft, setDraft] = React.useState(() => makeDraft());
+          finishRun = (res) => {
+            setResult(res);
+            setRunning(false);
+          };
+          return (
+            <I18nextProvider i18n={i18n}>
+              <AutomationEditor
+                {...makeProps({
+                  draft,
+                  onChange: setDraft,
+                  dryRun: {
+                    available: true,
+                    running,
+                    result,
+                    onRun: () => setRunning(true),
+                  },
+                })}
+              />
+            </I18nextProvider>
+          );
+        }
+
+        const { unmount } = render(<Harness />);
+        expect(scrollIntoView).not.toHaveBeenCalled();
+
+        // 1. 成功结果
+        await user.click(screen.getByRole("button", { name: "试运行" }));
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        act(() => {
+          finishRun({
+            ok: true,
+            exitCode: 0,
+            durationMs: 1200,
+            items: [{ title: "PR #1", dedupeKey: "1", isNew: true }],
+            prompt: "Review PR #1",
+          });
+        });
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView).toHaveBeenLastCalledWith({
+          block: "nearest",
+          behavior: "smooth",
+        });
+        expect(
+          (scrollIntoView.mock.contexts[0] as HTMLElement).textContent,
+        ).toContain("exit 0");
+
+        // 后续无关编辑重渲染不得再次滚动
+        await user.type(screen.getByLabelText("名称"), "!");
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+        // 2. 脚本失败结果
+        await user.click(screen.getByRole("button", { name: "试运行" }));
+        act(() => {
+          finishRun({
+            ok: false,
+            exitCode: 1,
+            durationMs: 500,
+            items: [],
+            prompt: "",
+            stderr: "boom",
+          });
+        });
+        expect(scrollIntoView).toHaveBeenCalledTimes(2);
+        expect(scrollIntoView).toHaveBeenLastCalledWith({
+          block: "nearest",
+          behavior: "smooth",
+        });
+
+        // 3. 请求错误显示在结果块中
+        await user.click(screen.getByRole("button", { name: "试运行" }));
+        act(() => {
+          finishRun({
+            ok: false,
+            exitCode: -1,
+            durationMs: 0,
+            items: [],
+            prompt: "",
+            error: "execution device disconnected",
+          });
+        });
+        expect(scrollIntoView).toHaveBeenCalledTimes(3);
+        unmount();
+      } finally {
+        restoreScrollStub();
+      }
+
+      // 偏好减少动态效果时不能用 smooth
+      const reducedScroll = installScrollStub(true);
+      try {
+        const i18n = makeI18n();
+        let finishRun!: (res: AutomationDryRunResult) => void;
+        function ReducedHarness() {
+          const [running, setRunning] = React.useState(false);
+          const [result, setResult] =
+            React.useState<AutomationDryRunResult | null>(null);
+          finishRun = (res) => {
+            setResult(res);
+            setRunning(false);
+          };
+          return (
+            <I18nextProvider i18n={i18n}>
+              <AutomationEditor
+                {...makeProps({
+                  dryRun: {
+                    available: true,
+                    running,
+                    result,
+                    onRun: () => setRunning(true),
+                  },
+                })}
+              />
+            </I18nextProvider>
+          );
+        }
+        render(<ReducedHarness />);
+        await user.click(screen.getByRole("button", { name: "试运行" }));
+        act(() => {
+          finishRun({
+            ok: true,
+            exitCode: 0,
+            durationMs: 300,
+            items: [],
+            prompt: "",
+          });
+        });
+        expect(reducedScroll).toHaveBeenCalledTimes(1);
+        expect(reducedScroll).toHaveBeenLastCalledWith({
+          block: "nearest",
+          behavior: "auto",
+        });
+      } finally {
+        restoreScrollStub();
+      }
+    });
+
+    it("Given dryRun.result already exists on mount, changes from switching automations/tabs, or a run finishes without a new result, Then never scrolls", async () => {
+      const user = userEvent.setup();
+      const scrollIntoView = installScrollStub(false);
+      try {
+        const i18n = makeI18n();
+        const resultA: AutomationDryRunResult = {
+          ok: true,
+          exitCode: 0,
+          durationMs: 100,
+          items: [],
+          prompt: "",
+        };
+        const resultB: AutomationDryRunResult = {
+          ok: false,
+          exitCode: 2,
+          durationMs: 200,
+          items: [],
+          prompt: "",
+          stderr: "other automation error",
+        };
+
+        // 1. 挂载时已有结果不滚
+        const { rerender, unmount } = render(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor
+              {...makeProps({
+                dryRun: { available: true, result: resultA, onRun: vi.fn() },
+              })}
+            />
+          </I18nextProvider>,
+        );
+        expect(scrollIntoView).not.toHaveBeenCalled();
+
+        // 2. 切换自动化导致 result 换了（用户没点试运行）不滚
+        rerender(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor
+              {...makeProps({
+                draft: makeDraft({ name: "Another Automation" }),
+                dryRun: { available: true, result: resultB, onRun: vi.fn() },
+              })}
+            />
+          </I18nextProvider>,
+        );
+        expect(scrollIntoView).not.toHaveBeenCalled();
+
+        // 3. 切页签卸载再挂载（仍带着旧结果）不滚
+        unmount();
+        const remounted = render(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor
+              {...makeProps({
+                dryRun: { available: true, result: resultB, onRun: vi.fn() },
+              })}
+            />
+          </I18nextProvider>,
+        );
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        remounted.unmount();
+      } finally {
+        restoreScrollStub();
+      }
+
+      // 4. 点试运行后取消/未产出新结果（running true→false, result 不变），不滚旧结果也不污染后续切换
+      const scrollCancel = installScrollStub(false);
+      try {
+        const i18n = makeI18n();
+        const prevResult: AutomationDryRunResult = {
+          ok: true,
+          exitCode: 0,
+          durationMs: 100,
+          items: [],
+          prompt: "",
+        };
+        const nextAutoResult: AutomationDryRunResult = {
+          ok: true,
+          exitCode: 0,
+          durationMs: 300,
+          items: [],
+          prompt: "other",
+        };
+        const props = makeProps({
+          dryRun: {
+            available: true,
+            running: false,
+            result: prevResult,
+            onRun: vi.fn(),
+          },
+        });
+        const { rerender } = render(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor {...props} />
+          </I18nextProvider>,
+        );
+
+        await user.click(screen.getByRole("button", { name: "试运行" }));
+        rerender(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor
+              {...props}
+              dryRun={{ ...props.dryRun, running: true }}
+            />
+          </I18nextProvider>,
+        );
+        // 结束但沿用旧 result（例如请求错误只弹 toast）
+        rerender(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor
+              {...props}
+              dryRun={{ ...props.dryRun, running: false, result: prevResult }}
+            />
+          </I18nextProvider>,
+        );
+        expect(scrollCancel).not.toHaveBeenCalled();
+
+        // 之后切换自动化换上另一条的 result，仍不得误滚
+        rerender(
+          <I18nextProvider i18n={i18n}>
+            <AutomationEditor
+              {...props}
+              dryRun={{
+                ...props.dryRun,
+                running: false,
+                result: nextAutoResult,
+              }}
+            />
+          </I18nextProvider>,
+        );
+        expect(scrollCancel).not.toHaveBeenCalled();
+      } finally {
+        restoreScrollStub();
+      }
+    });
   });
 });

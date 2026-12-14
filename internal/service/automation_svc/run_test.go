@@ -663,6 +663,7 @@ func TestTrigger_GivenDispatchFailure_ThenSeenKeysStayUnwrittenAndItemsComeBack(
 	assert.Empty(t, e.seenKeys[a.ID], "派发失败不写去重")
 	e.mu.Unlock()
 	assert.Equal(t, "{}", a.StateJSON, "派发失败不写 state")
+	assert.Equal(t, now, e.automationLastChecked(a), "脚本实际跑过，派发失败也要更新上次检查")
 
 	second, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
 		AutomationID: a.ID, Source: automation_entity.TriggerManual,
@@ -675,6 +676,23 @@ func TestTrigger_GivenDispatchFailure_ThenSeenKeysStayUnwrittenAndItemsComeBack(
 	e.mu.Lock()
 	assert.Equal(t, map[string]struct{}{"k1": {}}, e.seenKeys[a.ID])
 	e.mu.Unlock()
+}
+
+// 未启用数据源脚本时派发失败：没有跑过数据源脚本，上次检查时间保持不变。
+func TestTrigger_GivenNoSourceAndDispatchFailure_ThenLastCheckedUnchanged(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	e.addAutomation(a)
+	e.setStart(func(automation_svc.StartRequest) (*automation_svc.StartedSession, error) {
+		return nil, errors.New("没有能运行的设备")
+	})
+
+	res, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerManual,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, automation_svc.TriggerOutcomeDispatchFailed, res.Outcome)
+	assert.Zero(t, e.automationLastChecked(a), "未跑数据源脚本不应更新上次检查")
 }
 
 // 记录跟随会话：等你处理 → 运行中 → 完成，记下开始 / 结束 / 耗时。

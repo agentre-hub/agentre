@@ -1929,3 +1929,179 @@ describe("Settings dialog", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("App · Automations leave guard", () => {
+  it("Given unsaved edits on Automations, When clicking another rail item and cancelling, Then opens discard confirmation and keeps the draft intact", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    mockAutomations();
+    render(<App />);
+
+    const nameInput = await screen.findByLabelText("Name");
+    expect(nameInput).toHaveValue("Jira urgent");
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Jira urgent edited");
+
+    await user.click(screen.getByTestId("nav-issues"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText('Discard changes to "Jira urgent edited"?'),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId("nav-automations")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("Jira urgent edited");
+  });
+
+  it("Given unsaved edits on Automations, When clicking another rail item and confirming discard, Then navigates to the target page", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    mockAutomations();
+    render(<App />);
+
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " v2");
+
+    await user.click(screen.getByTestId("nav-issues"));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(localStorage.getItem(lastPathStorageKey)).toBe("/issues");
+  });
+
+  it("Given unsaved edits on Automations, When pressing a navigation shortcut (⌘B), Then intercepts and navigates only after confirming", async () => {
+    const user = userEvent.setup();
+    const runtime = mockWailsRuntime({ platform: "darwin" });
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    mockAutomations();
+    render(<App />);
+    await waitFor(() => {
+      expect(runtime.Environment).toHaveBeenCalled();
+    });
+
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " dirty");
+
+    // 留在 /automations 的快捷键（⌘Y）不拦
+    fireEvent.keyDown(window, { key: "y", code: "KeyY", metaKey: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 切到 /issues 的快捷键（⌘B）必须弹放弃确认
+    fireEvent.keyDown(window, { key: "b", code: "KeyB", metaKey: true });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText('Discard changes to "Jira urgent dirty"?'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("nav-automations")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+  });
+
+  it("Given a clean draft or after saving edits, When navigating away from Automations, Then leaves immediately without prompting", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    const app = mockAutomations();
+    let storedName = "Jira urgent";
+    app.ListAutomations.mockImplementation(async () => [
+      {
+        id: 2,
+        syncId: "01AUTO2",
+        name: storedName,
+        enabled: true,
+        executionDevice: null,
+        schedule: {
+          enabled: true,
+          cron: "*/5 * * * *",
+          timezone: "Asia/Shanghai",
+        },
+        webhookEnabled: false,
+        source: {
+          enabled: true,
+          interpreter: "bash",
+          interpreterPath: "",
+          script: "echo '{\"items\":[]}'",
+          env: [{ key: "JIRA_TOKEN", value: "********", secret: true }],
+        },
+        action: {
+          projectId: 0,
+          agentId: 1,
+          engineProfileId: 0,
+          deviceFingerprint: "",
+          llmProviderKey: "",
+          llmModelKey: "",
+          permissionMode: "",
+          prompt: "Check alerts",
+        },
+        nextRunAt: 0,
+        lastCheckedAt: Date.now() - 60_000,
+        lastRun: { status: "completed", at: Date.now() - 120_000 },
+      },
+    ]);
+    app.UpdateAutomation.mockImplementation(async (req: { name: string }) => {
+      storedName = req.name;
+      return (await app.ListAutomations())[0];
+    });
+
+    const { unmount } = render(<App />);
+    await screen.findByLabelText("Name");
+
+    // 无编辑时直接离开，不弹确认
+    await user.click(screen.getByTestId("nav-issues"));
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 回到自动化页，修改并保存后离开，不弹确认
+    await user.click(screen.getByTestId("nav-automations"));
+    const nameInput = await screen.findByLabelText("Name");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Jira saved");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(app.UpdateAutomation).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    await user.click(screen.getByTestId("nav-issues"));
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    unmount();
+  });
+});

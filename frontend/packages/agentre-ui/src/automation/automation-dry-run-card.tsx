@@ -1,3 +1,4 @@
+import * as React from "react";
 import { CheckCircle2, XCircle } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
@@ -10,12 +11,15 @@ export interface AutomationDryRunCardProps {
 }
 
 /** 试运行结果卡：成功展示退出码、耗时、条目（已处理过标记）与将发送的提示词；失败展示超时、解析错误与 stderr/stdout。 */
-export function AutomationDryRunCard({ result }: AutomationDryRunCardProps) {
+export const AutomationDryRunCard = React.forwardRef<
+  HTMLDivElement,
+  AutomationDryRunCardProps
+>(function AutomationDryRunCard({ result }, ref) {
   const { t } = useUiTranslation();
   const newCount = result.items.filter((item) => item.isNew).length;
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-md bg-sheet p-3">
+    <div ref={ref} className="flex flex-col gap-2.5 rounded-md bg-sheet p-3">
       <div className="flex flex-wrap items-center gap-2 font-mono text-3xs text-muted-foreground">
         {result.ok ? (
           <CheckCircle2
@@ -157,4 +161,4 @@ export function AutomationDryRunCard({ result }: AutomationDryRunCardProps) {
       )}
     </div>
   );
-}
+});
