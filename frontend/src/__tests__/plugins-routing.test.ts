@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  appMarketPath,
   getPageBreadcrumbKey,
   isKnownPath,
   navItems,
@@ -41,5 +42,17 @@ describe("plugins page routing", () => {
       itemId: null,
     });
     expect(pluginSettingsPath("plg-1")).toBe("/plugins/plg-1");
+  });
+
+  it("Given the apps page opens the market, Then the URL asks for the Apps tab and reads back", () => {
+    expect(appMarketPath).toBe("/plugins?view=market&kind=app");
+    expect(parsePluginMarketSelection("?view=market&kind=app")).toEqual({
+      isMarket: true,
+      itemId: null,
+      kind: "app",
+    });
+    expect(parsePluginMarketSelection("?view=market&kind=nope").kind).toBe(
+      undefined,
+    );
   });
 });

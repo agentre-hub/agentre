@@ -25,7 +25,7 @@ import {
 } from "@agentre-hub/agentre-ui";
 
 import i18n from "@/i18n";
-import { pluginMarketPath } from "@/lib/app-routing";
+import { appMarketPath } from "@/lib/app-routing";
 import { mapAppReasonToErrorCode, toAppPortError } from "@/lib/app-page-errors";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import {
@@ -407,7 +407,7 @@ export function createDesktopAppsPort({
     },
 
     openMarket(): void {
-      navigate(pluginMarketPath());
+      navigate(appMarketPath);
     },
 
     createWithAgent(): void {

@@ -58,6 +58,8 @@ function isSafeHttpUrl(url?: string): boolean {
 
 export interface MarketViewProps {
   port: PluginsPort;
+  /** 打开时先停在哪一类；省略为全部。 */
+  initialKind?: MarketItemKind;
   selectedItemId?: string | null;
   onSelectItem?: (id: string | null) => void;
   /** 窄屏（< 768px）从市场返回插件列表的回调。 */
@@ -77,6 +79,7 @@ export interface MarketViewProps {
  */
 export function MarketView({
   port,
+  initialKind,
   selectedItemId,
   onSelectItem,
   onBackToList,
@@ -110,7 +113,7 @@ export function MarketView({
     React.useState<ResolvePluginErrorInput | null>(null);
 
   const [kindFilter, setKindFilter] = React.useState<"all" | MarketItemKind>(
-    "all",
+    initialKind ?? "all",
   );
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [sourceFilter, setSourceFilter] = React.useState("all");

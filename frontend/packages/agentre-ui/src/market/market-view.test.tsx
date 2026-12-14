@@ -65,6 +65,17 @@ describe("MarketView", () => {
     expect(port.getCatalog).toHaveBeenCalledWith({ refresh: true });
   });
 
+  it("Given the host asks for apps first, Then the list opens on the Apps tab and shows no plugins", async () => {
+    render(<MarketView port={createMockPluginsPort()} initialKind="app" />);
+
+    const appItem = sampleCatalogItems.find((item) => item.kind === "app")!;
+    const pluginItem = sampleCatalogItems.find(
+      (item) => item.kind === "plugin",
+    )!;
+    expect(await screen.findByText(appItem.name)).toBeInTheDocument();
+    expect(screen.queryByText(pluginItem.name)).not.toBeInTheDocument();
+  });
+
   it("Given type, category, source filters and search, Then cards filter accurately", async () => {
     const port = createMockPluginsPort();
     render(<MarketView port={port} />);

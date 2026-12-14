@@ -16,6 +16,7 @@ import webhookIcon from "@iconify-icons/tabler/webhook";
 import {
   decodeProgramAppId,
   encodeProgramAppId,
+  type MarketItemKind,
   type MemoryOwnerKind,
   type MemoryOwnerRef,
 } from "@agentre-hub/agentre-ui";
@@ -54,6 +55,10 @@ export function pluginSettingsPath(pluginSyncId: string): string {
 const PLUGIN_MARKET_VIEW_PARAM = "view";
 const PLUGIN_MARKET_VIEW_VALUE = "market";
 const PLUGIN_MARKET_ITEM_PARAM = "item";
+const PLUGIN_MARKET_KIND_PARAM = "kind";
+
+/** 从应用页打开市场：先停在「应用」分类。 */
+export const appMarketPath = `${pluginsPath}?${PLUGIN_MARKET_VIEW_PARAM}=${PLUGIN_MARKET_VIEW_VALUE}&${PLUGIN_MARKET_KIND_PARAM}=app`;
 
 /** 插件市场（及可选市场详情项）的路由路径。 */
 export function pluginMarketPath(itemId?: string): string {
@@ -71,6 +76,7 @@ export function pluginMarketPath(itemId?: string): string {
 export function parsePluginMarketSelection(search: string): {
   isMarket: boolean;
   itemId: string | null;
+  kind?: MarketItemKind;
 } {
   const params = new URLSearchParams(search);
   const isMarket =
@@ -78,7 +84,10 @@ export function parsePluginMarketSelection(search: string): {
   const itemId = isMarket
     ? params.get(PLUGIN_MARKET_ITEM_PARAM)?.trim() || null
     : null;
-  return { isMarket, itemId };
+  const kind = params.get(PLUGIN_MARKET_KIND_PARAM);
+  return isMarket && (kind === "app" || kind === "plugin")
+    ? { isMarket, itemId, kind }
+    : { isMarket, itemId };
 }
 
 export type NavItem = {

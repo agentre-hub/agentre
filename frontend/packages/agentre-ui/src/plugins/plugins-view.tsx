@@ -18,6 +18,7 @@ import { isDeviceStarting } from "./format";
 import { PluginDetail } from "./plugin-detail";
 import { PluginIcon } from "./plugin-icon";
 import type {
+  MarketItemKind,
   PluginAgentOption,
   PluginDeviceOption,
   PluginView,
@@ -30,6 +31,8 @@ export interface PluginsViewProps {
   /** 受控选中项：`"market"` 为市场，syncId 为对应插件，`null` 为未选中（窄屏显示列表）。 */
   selected: PluginsSelection;
   onSelect: (selected: PluginsSelection) => void;
+  /** 打开市场时先停在哪一类；省略为全部。 */
+  initialMarketKind?: MarketItemKind;
   selectedMarketItemId?: string | null;
   onSelectMarketItem?: (id: string | null) => void;
   /** 外部数据变更时递增可触发刷新。 */
@@ -109,6 +112,7 @@ export function PluginsView({
   port,
   selected,
   onSelect,
+  initialMarketKind,
   selectedMarketItemId,
   onSelectMarketItem,
   refreshKey = 0,
@@ -402,6 +406,7 @@ export function PluginsView({
         {selected === "market" ? (
           <MarketView
             port={port}
+            initialKind={initialMarketKind}
             selectedItemId={selectedMarketItemId}
             onSelectItem={onSelectMarketItem}
             onBackToList={() => onSelect(null)}

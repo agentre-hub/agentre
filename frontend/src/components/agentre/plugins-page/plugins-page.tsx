@@ -226,6 +226,7 @@ export function PluginsPage() {
         port={port}
         selected={selected}
         onSelect={handleSelect}
+        initialMarketKind={marketSelection.kind}
         selectedMarketItemId={selectedMarketItemId}
         onSelectMarketItem={handleSelectMarketItem}
         refreshKey={refreshKey}

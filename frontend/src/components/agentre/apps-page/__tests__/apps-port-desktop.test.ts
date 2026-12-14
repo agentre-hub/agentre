@@ -365,7 +365,7 @@ describe("createDesktopAppsPort", () => {
     const port = createDesktopAppsPort({ navigate });
 
     port.openMarket?.();
-    expect(navigate).toHaveBeenLastCalledWith("/plugins?view=market");
+    expect(navigate).toHaveBeenLastCalledWith("/plugins?view=market&kind=app");
 
     port.createWithAgent?.();
     let tabs = useChatTabsStore.getState().tabs;
