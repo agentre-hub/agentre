@@ -7380,12 +7380,13 @@ public nonisolated struct Agentre_Wire_CtlReviewOrigin: Sendable {
   public init() {}
 }
 
-/// CtlReviewReviewer 描述审阅的审阅者。
+/// CtlReviewReviewer 描述审阅的审阅者（我或某个 agent）。
 public nonisolated struct Agentre_Wire_CtlReviewReviewer: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// user | agent
   public var kind: String = String()
 
   public var agentSyncID: String = String()
@@ -7395,6 +7396,11 @@ public nonisolated struct Agentre_Wire_CtlReviewReviewer: Sendable {
   public var conversation: String = String()
 
   public var deviceFingerprint: String = String()
+
+  /// 这一轮的结论：changes | approve，空 = 还没有结论。
+  public var verdict: String = String()
+
+  public var verdictRound: Int32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7450,7 +7456,87 @@ public nonisolated struct Agentre_Wire_CtlReviewCommit: Sendable {
   public init() {}
 }
 
-/// CtlReviewRound 是从活动流推导出的单轮审阅快照。
+/// CtlAttachment 是一条附件的引用。内容按 sha256 单独上传下载，同步载荷与响应里都只有引用。
+public nonisolated struct Agentre_Wire_CtlAttachment: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 内容的短标识（sha256 的前 12 位十六进制），命令行的附件参数用它。
+  public var id: String = String()
+
+  public var sha256: String = String()
+
+  public var name: String = String()
+
+  public var mime: String = String()
+
+  public var size: Int64 = 0
+
+  /// 图片才有：像素宽高，图上评论点按占宽高的百分比记录。
+  public var width: Int32 = 0
+
+  public var height: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// CtlReviewChecklistEvidence 是完成清单一条的依据：附件、改动文件或提交。
+public nonisolated struct Agentre_Wire_CtlReviewChecklistEvidence: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// attachment | file | commit
+  public var kind: String = String()
+
+  /// 附件名、文件路径或提交哈希。
+  public var ref: String = String()
+
+  public var label: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// CtlReviewChecklistItem 是某一轮完成清单里的一条：id 跨轮沿用，change 标出与上一轮相比的变化。
+public nonisolated struct Agentre_Wire_CtlReviewChecklistItem: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var title: String = String()
+
+  public var note: String = String()
+
+  /// done | partial | skipped
+  public var state: String = String()
+
+  /// 部分完成与未做必须写原因。
+  public var reason: String = String()
+
+  public var evidence: [Agentre_Wire_CtlReviewChecklistEvidence] = []
+
+  /// 与上一轮相比：added | updated | removed，空 = 没变。
+  public var change: String = String()
+
+  /// 已发布的标记：approved | changes，空 = 没标。
+  public var mark: String = String()
+
+  /// 我在更早一轮认可过、内容至今没变。
+  public var keptApproved: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// CtlReviewRound 是审阅的一轮交付：交付说明、附件清单、完成清单与（带代码时的）提交。
 public nonisolated struct Agentre_Wire_CtlReviewRound: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7466,12 +7552,19 @@ public nonisolated struct Agentre_Wire_CtlReviewRound: Sendable {
 
   public var at: Int64 = 0
 
+  /// 这一轮的交付说明（Markdown），可以没有。
+  public var note: String = String()
+
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
+
+  public var checklist: [Agentre_Wire_CtlReviewChecklistItem] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
 
-/// CtlReviewComment 是对话串或活动下的一条评论。
+/// CtlReviewComment 是一条评论。thread_id 为空 = 概览时间线上的普通评论。
 public nonisolated struct Agentre_Wire_CtlReviewComment: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7481,8 +7574,6 @@ public nonisolated struct Agentre_Wire_CtlReviewComment: Sendable {
 
   public var threadID: String = String()
 
-  public var activityID: String = String()
-
   public var actorKind: String = String()
 
   public var actorAgentSyncID: String = String()
@@ -7491,6 +7582,8 @@ public nonisolated struct Agentre_Wire_CtlReviewComment: Sendable {
 
   public var body: String = String()
 
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
+
   public var createdAt: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -7498,7 +7591,8 @@ public nonisolated struct Agentre_Wire_CtlReviewComment: Sendable {
   public init() {}
 }
 
-/// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。
+/// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。评论不在活动下：对话串与普通
+/// 评论各自成列表，活动只记状态变化与投递。
 public nonisolated struct Agentre_Wire_CtlReviewActivity: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7594,9 +7688,21 @@ public nonisolated struct Agentre_Wire_CtlReviewActivity: @unchecked Sendable {
     set {_uniqueStorage()._reason = newValue}
   }
 
-  public var comments: [Agentre_Wire_CtlReviewComment] {
-    get {_storage._comments}
-    set {_uniqueStorage()._comments = newValue}
+  /// 仅 created / pushed / submitted：这一轮或这次提交带上的附件。
+  public var attachments: [Agentre_Wire_CtlAttachment] {
+    get {_storage._attachments}
+    set {_uniqueStorage()._attachments = newValue}
+  }
+
+  /// 仅 requested：请来审阅的 agent。
+  public var toAgentSyncID: String {
+    get {_storage._toAgentSyncID}
+    set {_uniqueStorage()._toAgentSyncID = newValue}
+  }
+
+  public var toAgentName: String {
+    get {_storage._toAgentName}
+    set {_uniqueStorage()._toAgentName = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -7606,42 +7712,112 @@ public nonisolated struct Agentre_Wire_CtlReviewActivity: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// CtlReviewThread 是一条锚定在代码行范围上的审阅对话串。
-public nonisolated struct Agentre_Wire_CtlReviewThread: Sendable {
+/// CtlReviewThread 是一条审阅对话串：锚点可以是代码行、交付说明或文本附件的行、图片上的
+/// 一个点、整个文件，或某一条完成清单项。
+public nonisolated struct Agentre_Wire_CtlReviewThread: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: String = String()
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
-  public var round: Int32 = 0
+  public var round: Int32 {
+    get {_storage._round}
+    set {_uniqueStorage()._round = newValue}
+  }
 
-  public var path: String = String()
+  /// code | note_line | file_line | image | file | checklist
+  public var anchor: String {
+    get {_storage._anchor}
+    set {_uniqueStorage()._anchor = newValue}
+  }
 
-  public var side: String = String()
+  /// 代码路径；note_line / file_line / image / file 时是附件名。
+  public var path: String {
+    get {_storage._path}
+    set {_uniqueStorage()._path = newValue}
+  }
 
-  public var startLine: Int32 = 0
+  /// base | source（note_line / file_line 的 base = 上一版）。
+  public var side: String {
+    get {_storage._side}
+    set {_uniqueStorage()._side = newValue}
+  }
 
-  public var endLine: Int32 = 0
+  public var startLine: Int32 {
+    get {_storage._startLine}
+    set {_uniqueStorage()._startLine = newValue}
+  }
 
-  public var snippet: String = String()
+  public var endLine: Int32 {
+    get {_storage._endLine}
+    set {_uniqueStorage()._endLine = newValue}
+  }
 
-  public var resolved: Bool = false
+  public var snippet: String {
+    get {_storage._snippet}
+    set {_uniqueStorage()._snippet = newValue}
+  }
 
-  public var draft: Bool = false
+  public var resolved: Bool {
+    get {_storage._resolved}
+    set {_uniqueStorage()._resolved = newValue}
+  }
 
-  public var comments: [Agentre_Wire_CtlReviewComment] = []
+  public var draft: Bool {
+    get {_storage._draft}
+    set {_uniqueStorage()._draft = newValue}
+  }
 
-  public var createdAt: Int64 = 0
+  public var comments: [Agentre_Wire_CtlReviewComment] {
+    get {_storage._comments}
+    set {_uniqueStorage()._comments = newValue}
+  }
 
-  public var updatedAt: Int64 = 0
+  public var createdAt: Int64 {
+    get {_storage._createdAt}
+    set {_uniqueStorage()._createdAt = newValue}
+  }
+
+  public var updatedAt: Int64 {
+    get {_storage._updatedAt}
+    set {_uniqueStorage()._updatedAt = newValue}
+  }
+
+  /// 被评论的那一版附件内容的 sha256。
+  public var attachmentSha256: String {
+    get {_storage._attachmentSha256}
+    set {_uniqueStorage()._attachmentSha256 = newValue}
+  }
+
+  /// 仅图片：评论点占宽高的百分比（0–100），缩放后位置不变。
+  public var x: Double {
+    get {_storage._x}
+    set {_uniqueStorage()._x = newValue}
+  }
+
+  public var y: Double {
+    get {_storage._y}
+    set {_uniqueStorage()._y = newValue}
+  }
+
+  /// 仅 checklist：被评论的清单项 id。
+  public var itemID: String {
+    get {_storage._itemID}
+    set {_uniqueStorage()._itemID = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// CtlReview 是一条代码审阅资源。时间字段均为 Unix 毫秒。
+/// CtlReview 是一条审阅资源。时间字段均为 Unix 毫秒。交付说明属于轮次，审阅本身没有描述。
 public nonisolated struct Agentre_Wire_CtlReview: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7657,6 +7833,7 @@ public nonisolated struct Agentre_Wire_CtlReview: @unchecked Sendable {
     set {_uniqueStorage()._shortID = newValue}
   }
 
+  /// 本机编号；网页端不显示，跨端稳定的是 id 与 short_id。
   public var number: Int64 {
     get {_storage._number}
     set {_uniqueStorage()._number = newValue}
@@ -7676,11 +7853,7 @@ public nonisolated struct Agentre_Wire_CtlReview: @unchecked Sendable {
     set {_uniqueStorage()._title = newValue}
   }
 
-  public var description_p: String {
-    get {_storage._description_p}
-    set {_uniqueStorage()._description_p = newValue}
-  }
-
+  /// 源分支为空 = 不带代码（发起时确定，之后的轮次不变）。
   public var sourceBranch: String {
     get {_storage._sourceBranch}
     set {_uniqueStorage()._sourceBranch = newValue}
@@ -7691,6 +7864,7 @@ public nonisolated struct Agentre_Wire_CtlReview: @unchecked Sendable {
     set {_uniqueStorage()._baseBranch = newValue}
   }
 
+  /// pending | changes | approved | merged | closed
   public var status: String {
     get {_storage._status}
     set {_uniqueStorage()._status = newValue}
@@ -7740,14 +7914,11 @@ public nonisolated struct Agentre_Wire_CtlReview: @unchecked Sendable {
   /// Clears the value of `origin`. Subsequent reads from it will return its default value.
   public mutating func clearOrigin() {_uniqueStorage()._origin = nil}
 
-  public var reviewer: Agentre_Wire_CtlReviewReviewer {
-    get {_storage._reviewer ?? Agentre_Wire_CtlReviewReviewer()}
-    set {_uniqueStorage()._reviewer = newValue}
+  /// 至少一位；这一轮的结论只在 reviewers 里。
+  public var reviewers: [Agentre_Wire_CtlReviewReviewer] {
+    get {_storage._reviewers}
+    set {_uniqueStorage()._reviewers = newValue}
   }
-  /// Returns true if `reviewer` has been explicitly set.
-  public var hasReviewer: Bool {_storage._reviewer != nil}
-  /// Clears the value of `reviewer`. Subsequent reads from it will return its default value.
-  public mutating func clearReviewer() {_uniqueStorage()._reviewer = nil}
 
   public var host: Agentre_Wire_CtlReviewHost {
     get {_storage._host ?? Agentre_Wire_CtlReviewHost()}
@@ -7780,6 +7951,12 @@ public nonisolated struct Agentre_Wire_CtlReview: @unchecked Sendable {
   public var threads: [Agentre_Wire_CtlReviewThread] {
     get {_storage._threads}
     set {_uniqueStorage()._threads = newValue}
+  }
+
+  /// 概览时间线上的普通评论（不属于任何对话串）。
+  public var comments: [Agentre_Wire_CtlReviewComment] {
+    get {_storage._comments}
+    set {_uniqueStorage()._comments = newValue}
   }
 
   public var createdAt: Int64 {
@@ -7831,6 +8008,20 @@ public nonisolated struct Agentre_Wire_CtlReviewReadyAction: Sendable {
 
   public var commits: [Agentre_Wire_CtlReviewCommit] = []
 
+  /// 这一轮的交付说明；空 = 没写。
+  public var note: String = String()
+
+  /// 本轮要带上的附件（同名即新版本）。
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
+
+  /// 本轮要拿掉的附件名。
+  public var removeAttachments: [String] = []
+
+  /// 完成清单；checklist_set 为 true 时整份替换，否则沿用上一轮。
+  public var checklist: [Agentre_Wire_CtlReviewChecklistItem] = []
+
+  public var checklistSet: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -7841,11 +8032,17 @@ public nonisolated struct Agentre_Wire_CtlReviewSubmitAction: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// changes | approve
   public var verdict: String = String()
 
   public var summary: String = String()
 
   public var fixAgent: String = String()
+
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
+
+  /// 我眼前这一轮的序号；0 = 当前轮。
+  public var viewedRound: Int32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7891,6 +8088,9 @@ public nonisolated struct Agentre_Wire_CtlReviewOpenThreadAction: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// 锚点类型，见 CtlReviewThread.anchor。
+  public var anchor: String = String()
+
   public var path: String = String()
 
   public var side: String = String()
@@ -7899,9 +8099,20 @@ public nonisolated struct Agentre_Wire_CtlReviewOpenThreadAction: Sendable {
 
   public var endLine: Int32 = 0
 
+  /// 仅图片：评论点占宽高的百分比。
+  public var x: Double = 0
+
+  public var y: Double = 0
+
+  /// 仅 checklist：清单项 id。
+  public var item: String = String()
+
   public var body: String = String()
 
+  /// 被评论的原代码片段；执行者读不到宿主时由调用方带上。
   public var snippet: String = String()
+
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7915,9 +8126,24 @@ public nonisolated struct Agentre_Wire_CtlReviewReplyAction: Sendable {
 
   public var thread: String = String()
 
-  public var activity: String = String()
+  public var body: String = String()
+
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// CtlReviewCommentAction 是概览时间线上的一条普通评论：不落在具体位置，也不改变审阅状态。
+public nonisolated struct Agentre_Wire_CtlReviewCommentAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
 
   public var body: String = String()
+
+  public var attachments: [Agentre_Wire_CtlAttachment] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7938,6 +8164,21 @@ public nonisolated struct Agentre_Wire_CtlReviewResolveAction: Sendable {
   public init() {}
 }
 
+public nonisolated struct Agentre_Wire_CtlReviewMarkAction: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var item: String = String()
+
+  /// approved | changes；空 = 取消标记。
+  public var mark: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Agentre_Wire_CtlReviewLinkConversationAction: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7945,6 +8186,8 @@ public nonisolated struct Agentre_Wire_CtlReviewLinkConversationAction: Sendable
 
   /// origin | reviewer
   public var role: String = String()
+
+  public var agentSyncID: String = String()
 
   public var conversation: String = String()
 
@@ -8045,6 +8288,22 @@ public nonisolated struct Agentre_Wire_CtlReviewAction: Sendable {
     set {action = .linkConversation(newValue)}
   }
 
+  public var comment: Agentre_Wire_CtlReviewCommentAction {
+    get {
+      if case .comment(let v)? = action {return v}
+      return Agentre_Wire_CtlReviewCommentAction()
+    }
+    set {action = .comment(newValue)}
+  }
+
+  public var mark: Agentre_Wire_CtlReviewMarkAction {
+    get {
+      if case .mark(let v)? = action {return v}
+      return Agentre_Wire_CtlReviewMarkAction()
+    }
+    set {action = .mark(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Action: Equatable, Sendable {
@@ -8058,6 +8317,8 @@ public nonisolated struct Agentre_Wire_CtlReviewAction: Sendable {
     case resolve(Agentre_Wire_CtlReviewResolveAction)
     case create(Agentre_Wire_CtlReviewCreateAction)
     case linkConversation(Agentre_Wire_CtlReviewLinkConversationAction)
+    case comment(Agentre_Wire_CtlReviewCommentAction)
+    case mark(Agentre_Wire_CtlReviewMarkAction)
 
   }
 
@@ -8070,6 +8331,9 @@ public nonisolated struct Agentre_Wire_CtlReviewDelivery: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// origin | reviewer
+  public var role: String = String()
+
   public var conversation: String = String()
 
   public var deviceFingerprint: String = String()
@@ -8079,6 +8343,9 @@ public nonisolated struct Agentre_Wire_CtlReviewDelivery: Sendable {
   public var projectSyncID: String = String()
 
   public var text: String = String()
+
+  /// 这条投递对应的评论或回复 id：取件方据此把「排队中」换成已发出。
+  public var commentID: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -8122,14 +8389,8 @@ public nonisolated struct Agentre_Wire_CtlReviewActionResult: Sendable {
   /// Clears the value of `review`. Subsequent reads from it will return its default value.
   public mutating func clearReview() {self._review = nil}
 
-  public var delivery: Agentre_Wire_CtlReviewDelivery {
-    get {_delivery ?? Agentre_Wire_CtlReviewDelivery()}
-    set {_delivery = newValue}
-  }
-  /// Returns true if `delivery` has been explicitly set.
-  public var hasDelivery: Bool {self._delivery != nil}
-  /// Clears the value of `delivery`. Subsequent reads from it will return its default value.
-  public mutating func clearDelivery() {self._delivery = nil}
+  /// 只有账号服务端会填：它自己不发消息，把该发的投递交回调用方。
+  public var deliveries: [Agentre_Wire_CtlReviewDelivery] = []
 
   public var refusal: Agentre_Wire_CtlReviewActionRefusal {
     get {_refusal ?? Agentre_Wire_CtlReviewActionRefusal()}
@@ -8145,8 +8406,103 @@ public nonisolated struct Agentre_Wire_CtlReviewActionResult: Sendable {
   public init() {}
 
   fileprivate var _review: Agentre_Wire_CtlReview? = nil
-  fileprivate var _delivery: Agentre_Wire_CtlReviewDelivery? = nil
   fileprivate var _refusal: Agentre_Wire_CtlReviewActionRefusal? = nil
+}
+
+/// CtlAttachmentPut 是附件内容的一块：按 offset 顺序上传，同一份内容的后续分块沿用同一个
+/// upload_id。data 不超过 512 KiB：账号服务端的 ctl 请求体上限是 1 MiB，而 bytes 在
+/// protojson 里按 base64 膨胀 4/3。
+public nonisolated struct Agentre_Wire_CtlAttachmentPut: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var uploadID: String = String()
+
+  public var name: String = String()
+
+  public var mime: String = String()
+
+  /// 整份内容的字节数，与 sha256 一起由执行者校验。
+  public var size: Int64 = 0
+
+  public var sha256: String = String()
+
+  public var offset: Int64 = 0
+
+  public var data: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Agentre_Wire_CtlAttachmentPutResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var uploadID: String = String()
+
+  /// 已收下的字节数（= 下一块的 offset）。
+  public var received: Int64 = 0
+
+  /// 整份内容收齐且 size / sha256 校验通过时给出。
+  public var attachment: Agentre_Wire_CtlAttachment {
+    get {_attachment ?? Agentre_Wire_CtlAttachment()}
+    set {_attachment = newValue}
+  }
+  /// Returns true if `attachment` has been explicitly set.
+  public var hasAttachment: Bool {self._attachment != nil}
+  /// Clears the value of `attachment`. Subsequent reads from it will return its default value.
+  public mutating func clearAttachment() {self._attachment = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _attachment: Agentre_Wire_CtlAttachment? = nil
+}
+
+/// CtlAttachmentGet 取回一份附件内容的一段。ref 是附件的 id 前缀或完整 sha256。
+public nonisolated struct Agentre_Wire_CtlAttachmentGet: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var ref: String = String()
+
+  public var offset: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Agentre_Wire_CtlAttachmentGetResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var attachment: Agentre_Wire_CtlAttachment {
+    get {_attachment ?? Agentre_Wire_CtlAttachment()}
+    set {_attachment = newValue}
+  }
+  /// Returns true if `attachment` has been explicitly set.
+  public var hasAttachment: Bool {self._attachment != nil}
+  /// Clears the value of `attachment`. Subsequent reads from it will return its default value.
+  public mutating func clearAttachment() {self._attachment = nil}
+
+  /// 这一块内容，不超过 512 KiB。
+  public var data: Data = Data()
+
+  public var eof: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _attachment: Agentre_Wire_CtlAttachment? = nil
 }
 
 /// CtlResource 是任意一类资源的文档。
@@ -8548,6 +8904,22 @@ public nonisolated struct Agentre_Wire_CtlRequest: Sendable {
     set {op = .reviewAction(newValue)}
   }
 
+  public var attachmentPut: Agentre_Wire_CtlAttachmentPut {
+    get {
+      if case .attachmentPut(let v)? = op {return v}
+      return Agentre_Wire_CtlAttachmentPut()
+    }
+    set {op = .attachmentPut(newValue)}
+  }
+
+  public var attachmentGet: Agentre_Wire_CtlAttachmentGet {
+    get {
+      if case .attachmentGet(let v)? = op {return v}
+      return Agentre_Wire_CtlAttachmentGet()
+    }
+    set {op = .attachmentGet(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Op: Equatable, Sendable {
@@ -8555,6 +8927,8 @@ public nonisolated struct Agentre_Wire_CtlRequest: Sendable {
     case get(Agentre_Wire_CtlGetRequest)
     case write(Agentre_Wire_CtlWriteRequest)
     case reviewAction(Agentre_Wire_CtlReviewAction)
+    case attachmentPut(Agentre_Wire_CtlAttachmentPut)
+    case attachmentGet(Agentre_Wire_CtlAttachmentGet)
 
   }
 
@@ -8601,6 +8975,22 @@ public nonisolated struct Agentre_Wire_CtlResponse: Sendable {
     set {result = .reviewAction(newValue)}
   }
 
+  public var attachmentPut: Agentre_Wire_CtlAttachmentPutResponse {
+    get {
+      if case .attachmentPut(let v)? = result {return v}
+      return Agentre_Wire_CtlAttachmentPutResponse()
+    }
+    set {result = .attachmentPut(newValue)}
+  }
+
+  public var attachmentGet: Agentre_Wire_CtlAttachmentGetResponse {
+    get {
+      if case .attachmentGet(let v)? = result {return v}
+      return Agentre_Wire_CtlAttachmentGetResponse()
+    }
+    set {result = .attachmentGet(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Result: Equatable, Sendable {
@@ -8608,6 +8998,8 @@ public nonisolated struct Agentre_Wire_CtlResponse: Sendable {
     case get(Agentre_Wire_CtlGetResponse)
     case write(Agentre_Wire_CtlWriteResponse)
     case reviewAction(Agentre_Wire_CtlReviewActionResult)
+    case attachmentPut(Agentre_Wire_CtlAttachmentPutResponse)
+    case attachmentGet(Agentre_Wire_CtlAttachmentGetResponse)
 
   }
 
@@ -22454,7 +22846,7 @@ nonisolated extension Agentre_Wire_CtlReviewOrigin: SwiftProtobuf.Message, Swift
 
 nonisolated extension Agentre_Wire_CtlReviewReviewer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewReviewer"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{3}agent_sync_id\0\u{3}agent_name\0\u{1}conversation\0\u{3}device_fingerprint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{3}agent_sync_id\0\u{3}agent_name\0\u{1}conversation\0\u{3}device_fingerprint\0\u{1}verdict\0\u{3}verdict_round\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22467,6 +22859,8 @@ nonisolated extension Agentre_Wire_CtlReviewReviewer: SwiftProtobuf.Message, Swi
       case 3: try { try decoder.decodeSingularStringField(value: &self.agentName) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.conversation) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.verdict) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self.verdictRound) }()
       default: break
       }
     }
@@ -22488,6 +22882,12 @@ nonisolated extension Agentre_Wire_CtlReviewReviewer: SwiftProtobuf.Message, Swi
     if !self.deviceFingerprint.isEmpty {
       try visitor.visitSingularStringField(value: self.deviceFingerprint, fieldNumber: 5)
     }
+    if !self.verdict.isEmpty {
+      try visitor.visitSingularStringField(value: self.verdict, fieldNumber: 6)
+    }
+    if self.verdictRound != 0 {
+      try visitor.visitSingularInt32Field(value: self.verdictRound, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22497,6 +22897,8 @@ nonisolated extension Agentre_Wire_CtlReviewReviewer: SwiftProtobuf.Message, Swi
     if lhs.agentName != rhs.agentName {return false}
     if lhs.conversation != rhs.conversation {return false}
     if lhs.deviceFingerprint != rhs.deviceFingerprint {return false}
+    if lhs.verdict != rhs.verdict {return false}
+    if lhs.verdictRound != rhs.verdictRound {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22617,9 +23019,179 @@ nonisolated extension Agentre_Wire_CtlReviewCommit: SwiftProtobuf.Message, Swift
   }
 }
 
+nonisolated extension Agentre_Wire_CtlAttachment: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlAttachment"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}sha256\0\u{1}name\0\u{1}mime\0\u{1}size\0\u{1}width\0\u{1}height\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.sha256) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.mime) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.size) }()
+      case 6: try { try decoder.decodeSingularInt32Field(value: &self.width) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self.height) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.sha256.isEmpty {
+      try visitor.visitSingularStringField(value: self.sha256, fieldNumber: 2)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 3)
+    }
+    if !self.mime.isEmpty {
+      try visitor.visitSingularStringField(value: self.mime, fieldNumber: 4)
+    }
+    if self.size != 0 {
+      try visitor.visitSingularInt64Field(value: self.size, fieldNumber: 5)
+    }
+    if self.width != 0 {
+      try visitor.visitSingularInt32Field(value: self.width, fieldNumber: 6)
+    }
+    if self.height != 0 {
+      try visitor.visitSingularInt32Field(value: self.height, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlAttachment, rhs: Agentre_Wire_CtlAttachment) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.sha256 != rhs.sha256 {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.mime != rhs.mime {return false}
+    if lhs.size != rhs.size {return false}
+    if lhs.width != rhs.width {return false}
+    if lhs.height != rhs.height {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlReviewChecklistEvidence: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlReviewChecklistEvidence"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{1}ref\0\u{1}label\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.ref) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.label) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.ref.isEmpty {
+      try visitor.visitSingularStringField(value: self.ref, fieldNumber: 2)
+    }
+    if !self.label.isEmpty {
+      try visitor.visitSingularStringField(value: self.label, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlReviewChecklistEvidence, rhs: Agentre_Wire_CtlReviewChecklistEvidence) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.ref != rhs.ref {return false}
+    if lhs.label != rhs.label {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlReviewChecklistItem: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlReviewChecklistItem"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}note\0\u{1}state\0\u{1}reason\0\u{1}evidence\0\u{1}change\0\u{1}mark\0\u{3}kept_approved\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.state) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.reason) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.evidence) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.change) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.mark) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.keptApproved) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
+    }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 3)
+    }
+    if !self.state.isEmpty {
+      try visitor.visitSingularStringField(value: self.state, fieldNumber: 4)
+    }
+    if !self.reason.isEmpty {
+      try visitor.visitSingularStringField(value: self.reason, fieldNumber: 5)
+    }
+    if !self.evidence.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.evidence, fieldNumber: 6)
+    }
+    if !self.change.isEmpty {
+      try visitor.visitSingularStringField(value: self.change, fieldNumber: 7)
+    }
+    if !self.mark.isEmpty {
+      try visitor.visitSingularStringField(value: self.mark, fieldNumber: 8)
+    }
+    if self.keptApproved != false {
+      try visitor.visitSingularBoolField(value: self.keptApproved, fieldNumber: 9)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlReviewChecklistItem, rhs: Agentre_Wire_CtlReviewChecklistItem) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.note != rhs.note {return false}
+    if lhs.state != rhs.state {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.evidence != rhs.evidence {return false}
+    if lhs.change != rhs.change {return false}
+    if lhs.mark != rhs.mark {return false}
+    if lhs.keptApproved != rhs.keptApproved {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Agentre_Wire_CtlReviewRound: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewRound"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}round\0\u{3}head_sha\0\u{3}base_sha\0\u{1}commits\0\u{1}at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}round\0\u{3}head_sha\0\u{3}base_sha\0\u{1}commits\0\u{1}at\0\u{1}note\0\u{1}attachments\0\u{1}checklist\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22632,6 +23204,9 @@ nonisolated extension Agentre_Wire_CtlReviewRound: SwiftProtobuf.Message, SwiftP
       case 3: try { try decoder.decodeSingularStringField(value: &self.baseSha) }()
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.commits) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.at) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
+      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.checklist) }()
       default: break
       }
     }
@@ -22653,6 +23228,15 @@ nonisolated extension Agentre_Wire_CtlReviewRound: SwiftProtobuf.Message, SwiftP
     if self.at != 0 {
       try visitor.visitSingularInt64Field(value: self.at, fieldNumber: 5)
     }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 6)
+    }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 7)
+    }
+    if !self.checklist.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.checklist, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22662,6 +23246,9 @@ nonisolated extension Agentre_Wire_CtlReviewRound: SwiftProtobuf.Message, SwiftP
     if lhs.baseSha != rhs.baseSha {return false}
     if lhs.commits != rhs.commits {return false}
     if lhs.at != rhs.at {return false}
+    if lhs.note != rhs.note {return false}
+    if lhs.attachments != rhs.attachments {return false}
+    if lhs.checklist != rhs.checklist {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22669,7 +23256,7 @@ nonisolated extension Agentre_Wire_CtlReviewRound: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Agentre_Wire_CtlReviewComment: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewComment"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}activity_id\0\u{3}actor_kind\0\u{3}actor_agent_sync_id\0\u{3}actor_name\0\u{1}body\0\u{3}created_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}thread_id\0\u{3}actor_kind\0\u{3}actor_agent_sync_id\0\u{3}actor_name\0\u{1}body\0\u{1}attachments\0\u{3}created_at\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22679,11 +23266,11 @@ nonisolated extension Agentre_Wire_CtlReviewComment: SwiftProtobuf.Message, Swif
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.threadID) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.activityID) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.actorKind) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.actorAgentSyncID) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.actorName) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.body) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.actorKind) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.actorAgentSyncID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.actorName) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.body) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
       case 8: try { try decoder.decodeSingularInt64Field(value: &self.createdAt) }()
       default: break
       }
@@ -22697,20 +23284,20 @@ nonisolated extension Agentre_Wire_CtlReviewComment: SwiftProtobuf.Message, Swif
     if !self.threadID.isEmpty {
       try visitor.visitSingularStringField(value: self.threadID, fieldNumber: 2)
     }
-    if !self.activityID.isEmpty {
-      try visitor.visitSingularStringField(value: self.activityID, fieldNumber: 3)
-    }
     if !self.actorKind.isEmpty {
-      try visitor.visitSingularStringField(value: self.actorKind, fieldNumber: 4)
+      try visitor.visitSingularStringField(value: self.actorKind, fieldNumber: 3)
     }
     if !self.actorAgentSyncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.actorAgentSyncID, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.actorAgentSyncID, fieldNumber: 4)
     }
     if !self.actorName.isEmpty {
-      try visitor.visitSingularStringField(value: self.actorName, fieldNumber: 6)
+      try visitor.visitSingularStringField(value: self.actorName, fieldNumber: 5)
     }
     if !self.body.isEmpty {
-      try visitor.visitSingularStringField(value: self.body, fieldNumber: 7)
+      try visitor.visitSingularStringField(value: self.body, fieldNumber: 6)
+    }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 7)
     }
     if self.createdAt != 0 {
       try visitor.visitSingularInt64Field(value: self.createdAt, fieldNumber: 8)
@@ -22721,11 +23308,11 @@ nonisolated extension Agentre_Wire_CtlReviewComment: SwiftProtobuf.Message, Swif
   public static func ==(lhs: Agentre_Wire_CtlReviewComment, rhs: Agentre_Wire_CtlReviewComment) -> Bool {
     if lhs.id != rhs.id {return false}
     if lhs.threadID != rhs.threadID {return false}
-    if lhs.activityID != rhs.activityID {return false}
     if lhs.actorKind != rhs.actorKind {return false}
     if lhs.actorAgentSyncID != rhs.actorAgentSyncID {return false}
     if lhs.actorName != rhs.actorName {return false}
     if lhs.body != rhs.body {return false}
+    if lhs.attachments != rhs.attachments {return false}
     if lhs.createdAt != rhs.createdAt {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
@@ -22734,7 +23321,7 @@ nonisolated extension Agentre_Wire_CtlReviewComment: SwiftProtobuf.Message, Swif
 
 nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewActivity"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{3}actor_kind\0\u{3}actor_agent_sync_id\0\u{3}actor_name\0\u{1}at\0\u{1}round\0\u{3}head_sha\0\u{3}base_sha\0\u{1}commits\0\u{1}verdict\0\u{3}comment_count\0\u{1}summary\0\u{3}fix_agent_sync_id\0\u{3}merge_method\0\u{3}merged_sha\0\u{1}ok\0\u{1}reason\0\u{1}comments\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{3}actor_kind\0\u{3}actor_agent_sync_id\0\u{3}actor_name\0\u{1}at\0\u{1}round\0\u{3}head_sha\0\u{3}base_sha\0\u{1}commits\0\u{1}verdict\0\u{3}comment_count\0\u{1}summary\0\u{3}fix_agent_sync_id\0\u{3}merge_method\0\u{3}merged_sha\0\u{1}ok\0\u{1}reason\0\u{1}attachments\0\u{3}to_agent_sync_id\0\u{3}to_agent_name\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -22755,7 +23342,9 @@ nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, Swi
     var _mergedSha: String = String()
     var _ok: Bool = false
     var _reason: String = String()
-    var _comments: [Agentre_Wire_CtlReviewComment] = []
+    var _attachments: [Agentre_Wire_CtlAttachment] = []
+    var _toAgentSyncID: String = String()
+    var _toAgentName: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -22784,7 +23373,9 @@ nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, Swi
       _mergedSha = source._mergedSha
       _ok = source._ok
       _reason = source._reason
-      _comments = source._comments
+      _attachments = source._attachments
+      _toAgentSyncID = source._toAgentSyncID
+      _toAgentName = source._toAgentName
     }
   }
 
@@ -22821,7 +23412,9 @@ nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, Swi
         case 16: try { try decoder.decodeSingularStringField(value: &_storage._mergedSha) }()
         case 17: try { try decoder.decodeSingularBoolField(value: &_storage._ok) }()
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._reason) }()
-        case 19: try { try decoder.decodeRepeatedMessageField(value: &_storage._comments) }()
+        case 19: try { try decoder.decodeRepeatedMessageField(value: &_storage._attachments) }()
+        case 20: try { try decoder.decodeSingularStringField(value: &_storage._toAgentSyncID) }()
+        case 21: try { try decoder.decodeSingularStringField(value: &_storage._toAgentName) }()
         default: break
         }
       }
@@ -22884,8 +23477,14 @@ nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, Swi
       if !_storage._reason.isEmpty {
         try visitor.visitSingularStringField(value: _storage._reason, fieldNumber: 18)
       }
-      if !_storage._comments.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._comments, fieldNumber: 19)
+      if !_storage._attachments.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._attachments, fieldNumber: 19)
+      }
+      if !_storage._toAgentSyncID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._toAgentSyncID, fieldNumber: 20)
+      }
+      if !_storage._toAgentName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._toAgentName, fieldNumber: 21)
       }
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -22914,7 +23513,9 @@ nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, Swi
         if _storage._mergedSha != rhs_storage._mergedSha {return false}
         if _storage._ok != rhs_storage._ok {return false}
         if _storage._reason != rhs_storage._reason {return false}
-        if _storage._comments != rhs_storage._comments {return false}
+        if _storage._attachments != rhs_storage._attachments {return false}
+        if _storage._toAgentSyncID != rhs_storage._toAgentSyncID {return false}
+        if _storage._toAgentName != rhs_storage._toAgentName {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -22926,84 +23527,177 @@ nonisolated extension Agentre_Wire_CtlReviewActivity: SwiftProtobuf.Message, Swi
 
 nonisolated extension Agentre_Wire_CtlReviewThread: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewThread"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}round\0\u{1}path\0\u{1}side\0\u{3}start_line\0\u{3}end_line\0\u{1}snippet\0\u{1}resolved\0\u{1}draft\0\u{1}comments\0\u{3}created_at\0\u{3}updated_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}round\0\u{1}anchor\0\u{1}path\0\u{1}side\0\u{3}start_line\0\u{3}end_line\0\u{1}snippet\0\u{1}resolved\0\u{1}draft\0\u{1}comments\0\u{3}created_at\0\u{3}updated_at\0\u{3}attachment_sha256\0\u{1}x\0\u{1}y\0\u{3}item_id\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _round: Int32 = 0
+    var _anchor: String = String()
+    var _path: String = String()
+    var _side: String = String()
+    var _startLine: Int32 = 0
+    var _endLine: Int32 = 0
+    var _snippet: String = String()
+    var _resolved: Bool = false
+    var _draft: Bool = false
+    var _comments: [Agentre_Wire_CtlReviewComment] = []
+    var _createdAt: Int64 = 0
+    var _updatedAt: Int64 = 0
+    var _attachmentSha256: String = String()
+    var _x: Double = 0
+    var _y: Double = 0
+    var _itemID: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _round = source._round
+      _anchor = source._anchor
+      _path = source._path
+      _side = source._side
+      _startLine = source._startLine
+      _endLine = source._endLine
+      _snippet = source._snippet
+      _resolved = source._resolved
+      _draft = source._draft
+      _comments = source._comments
+      _createdAt = source._createdAt
+      _updatedAt = source._updatedAt
+      _attachmentSha256 = source._attachmentSha256
+      _x = source._x
+      _y = source._y
+      _itemID = source._itemID
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularInt32Field(value: &self.round) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.path) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.side) }()
-      case 5: try { try decoder.decodeSingularInt32Field(value: &self.startLine) }()
-      case 6: try { try decoder.decodeSingularInt32Field(value: &self.endLine) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.snippet) }()
-      case 8: try { try decoder.decodeSingularBoolField(value: &self.resolved) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.draft) }()
-      case 10: try { try decoder.decodeRepeatedMessageField(value: &self.comments) }()
-      case 11: try { try decoder.decodeSingularInt64Field(value: &self.createdAt) }()
-      case 12: try { try decoder.decodeSingularInt64Field(value: &self.updatedAt) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularInt32Field(value: &_storage._round) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._anchor) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._path) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._side) }()
+        case 6: try { try decoder.decodeSingularInt32Field(value: &_storage._startLine) }()
+        case 7: try { try decoder.decodeSingularInt32Field(value: &_storage._endLine) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._snippet) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._resolved) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._draft) }()
+        case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._comments) }()
+        case 12: try { try decoder.decodeSingularInt64Field(value: &_storage._createdAt) }()
+        case 13: try { try decoder.decodeSingularInt64Field(value: &_storage._updatedAt) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._attachmentSha256) }()
+        case 15: try { try decoder.decodeSingularDoubleField(value: &_storage._x) }()
+        case 16: try { try decoder.decodeSingularDoubleField(value: &_storage._y) }()
+        case 17: try { try decoder.decodeSingularStringField(value: &_storage._itemID) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.id.isEmpty {
-      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
-    }
-    if self.round != 0 {
-      try visitor.visitSingularInt32Field(value: self.round, fieldNumber: 2)
-    }
-    if !self.path.isEmpty {
-      try visitor.visitSingularStringField(value: self.path, fieldNumber: 3)
-    }
-    if !self.side.isEmpty {
-      try visitor.visitSingularStringField(value: self.side, fieldNumber: 4)
-    }
-    if self.startLine != 0 {
-      try visitor.visitSingularInt32Field(value: self.startLine, fieldNumber: 5)
-    }
-    if self.endLine != 0 {
-      try visitor.visitSingularInt32Field(value: self.endLine, fieldNumber: 6)
-    }
-    if !self.snippet.isEmpty {
-      try visitor.visitSingularStringField(value: self.snippet, fieldNumber: 7)
-    }
-    if self.resolved != false {
-      try visitor.visitSingularBoolField(value: self.resolved, fieldNumber: 8)
-    }
-    if self.draft != false {
-      try visitor.visitSingularBoolField(value: self.draft, fieldNumber: 9)
-    }
-    if !self.comments.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.comments, fieldNumber: 10)
-    }
-    if self.createdAt != 0 {
-      try visitor.visitSingularInt64Field(value: self.createdAt, fieldNumber: 11)
-    }
-    if self.updatedAt != 0 {
-      try visitor.visitSingularInt64Field(value: self.updatedAt, fieldNumber: 12)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if _storage._round != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._round, fieldNumber: 2)
+      }
+      if !_storage._anchor.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._anchor, fieldNumber: 3)
+      }
+      if !_storage._path.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._path, fieldNumber: 4)
+      }
+      if !_storage._side.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._side, fieldNumber: 5)
+      }
+      if _storage._startLine != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._startLine, fieldNumber: 6)
+      }
+      if _storage._endLine != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._endLine, fieldNumber: 7)
+      }
+      if !_storage._snippet.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._snippet, fieldNumber: 8)
+      }
+      if _storage._resolved != false {
+        try visitor.visitSingularBoolField(value: _storage._resolved, fieldNumber: 9)
+      }
+      if _storage._draft != false {
+        try visitor.visitSingularBoolField(value: _storage._draft, fieldNumber: 10)
+      }
+      if !_storage._comments.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._comments, fieldNumber: 11)
+      }
+      if _storage._createdAt != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._createdAt, fieldNumber: 12)
+      }
+      if _storage._updatedAt != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._updatedAt, fieldNumber: 13)
+      }
+      if !_storage._attachmentSha256.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._attachmentSha256, fieldNumber: 14)
+      }
+      if _storage._x.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._x, fieldNumber: 15)
+      }
+      if _storage._y.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._y, fieldNumber: 16)
+      }
+      if !_storage._itemID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._itemID, fieldNumber: 17)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlReviewThread, rhs: Agentre_Wire_CtlReviewThread) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.round != rhs.round {return false}
-    if lhs.path != rhs.path {return false}
-    if lhs.side != rhs.side {return false}
-    if lhs.startLine != rhs.startLine {return false}
-    if lhs.endLine != rhs.endLine {return false}
-    if lhs.snippet != rhs.snippet {return false}
-    if lhs.resolved != rhs.resolved {return false}
-    if lhs.draft != rhs.draft {return false}
-    if lhs.comments != rhs.comments {return false}
-    if lhs.createdAt != rhs.createdAt {return false}
-    if lhs.updatedAt != rhs.updatedAt {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._round != rhs_storage._round {return false}
+        if _storage._anchor != rhs_storage._anchor {return false}
+        if _storage._path != rhs_storage._path {return false}
+        if _storage._side != rhs_storage._side {return false}
+        if _storage._startLine != rhs_storage._startLine {return false}
+        if _storage._endLine != rhs_storage._endLine {return false}
+        if _storage._snippet != rhs_storage._snippet {return false}
+        if _storage._resolved != rhs_storage._resolved {return false}
+        if _storage._draft != rhs_storage._draft {return false}
+        if _storage._comments != rhs_storage._comments {return false}
+        if _storage._createdAt != rhs_storage._createdAt {return false}
+        if _storage._updatedAt != rhs_storage._updatedAt {return false}
+        if _storage._attachmentSha256 != rhs_storage._attachmentSha256 {return false}
+        if _storage._x != rhs_storage._x {return false}
+        if _storage._y != rhs_storage._y {return false}
+        if _storage._itemID != rhs_storage._itemID {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23011,7 +23705,7 @@ nonisolated extension Agentre_Wire_CtlReviewThread: SwiftProtobuf.Message, Swift
 
 nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReview"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}number\0\u{1}project\0\u{1}title\0\u{1}description\0\u{3}source_branch\0\u{3}base_branch\0\u{1}status\0\u{1}round\0\u{3}head_sha\0\u{3}approved_head\0\u{3}merged_sha\0\u{3}merge_method\0\u{3}upstream_state\0\u{3}upstream_error\0\u{1}origin\0\u{1}reviewer\0\u{1}host\0\u{1}issue\0\u{1}rounds\0\u{1}activities\0\u{1}threads\0\u{3}created_at\0\u{3}updated_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}number\0\u{1}project\0\u{1}title\0\u{3}source_branch\0\u{3}base_branch\0\u{1}status\0\u{1}round\0\u{3}head_sha\0\u{3}approved_head\0\u{3}merged_sha\0\u{3}merge_method\0\u{3}upstream_state\0\u{3}upstream_error\0\u{1}origin\0\u{1}reviewers\0\u{1}host\0\u{1}issue\0\u{1}rounds\0\u{1}activities\0\u{1}threads\0\u{1}comments\0\u{3}created_at\0\u{3}updated_at\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -23019,7 +23713,6 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
     var _number: Int64 = 0
     var _project: Agentre_Wire_CtlReviewProject? = nil
     var _title: String = String()
-    var _description_p: String = String()
     var _sourceBranch: String = String()
     var _baseBranch: String = String()
     var _status: String = String()
@@ -23031,12 +23724,13 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
     var _upstreamState: String = String()
     var _upstreamError: String = String()
     var _origin: Agentre_Wire_CtlReviewOrigin? = nil
-    var _reviewer: Agentre_Wire_CtlReviewReviewer? = nil
+    var _reviewers: [Agentre_Wire_CtlReviewReviewer] = []
     var _host: Agentre_Wire_CtlReviewHost? = nil
     var _issue: Agentre_Wire_CtlReviewIssue? = nil
     var _rounds: [Agentre_Wire_CtlReviewRound] = []
     var _activities: [Agentre_Wire_CtlReviewActivity] = []
     var _threads: [Agentre_Wire_CtlReviewThread] = []
+    var _comments: [Agentre_Wire_CtlReviewComment] = []
     var _createdAt: Int64 = 0
     var _updatedAt: Int64 = 0
 
@@ -23054,7 +23748,6 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
       _number = source._number
       _project = source._project
       _title = source._title
-      _description_p = source._description_p
       _sourceBranch = source._sourceBranch
       _baseBranch = source._baseBranch
       _status = source._status
@@ -23066,12 +23759,13 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
       _upstreamState = source._upstreamState
       _upstreamError = source._upstreamError
       _origin = source._origin
-      _reviewer = source._reviewer
+      _reviewers = source._reviewers
       _host = source._host
       _issue = source._issue
       _rounds = source._rounds
       _activities = source._activities
       _threads = source._threads
+      _comments = source._comments
       _createdAt = source._createdAt
       _updatedAt = source._updatedAt
     }
@@ -23097,24 +23791,24 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
         case 3: try { try decoder.decodeSingularInt64Field(value: &_storage._number) }()
         case 4: try { try decoder.decodeSingularMessageField(value: &_storage._project) }()
         case 5: try { try decoder.decodeSingularStringField(value: &_storage._title) }()
-        case 6: try { try decoder.decodeSingularStringField(value: &_storage._description_p) }()
-        case 7: try { try decoder.decodeSingularStringField(value: &_storage._sourceBranch) }()
-        case 8: try { try decoder.decodeSingularStringField(value: &_storage._baseBranch) }()
-        case 9: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
-        case 10: try { try decoder.decodeSingularInt32Field(value: &_storage._round) }()
-        case 11: try { try decoder.decodeSingularStringField(value: &_storage._headSha) }()
-        case 12: try { try decoder.decodeSingularStringField(value: &_storage._approvedHead) }()
-        case 13: try { try decoder.decodeSingularStringField(value: &_storage._mergedSha) }()
-        case 14: try { try decoder.decodeSingularStringField(value: &_storage._mergeMethod) }()
-        case 15: try { try decoder.decodeSingularStringField(value: &_storage._upstreamState) }()
-        case 16: try { try decoder.decodeSingularStringField(value: &_storage._upstreamError) }()
-        case 17: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
-        case 18: try { try decoder.decodeSingularMessageField(value: &_storage._reviewer) }()
-        case 19: try { try decoder.decodeSingularMessageField(value: &_storage._host) }()
-        case 20: try { try decoder.decodeSingularMessageField(value: &_storage._issue) }()
-        case 21: try { try decoder.decodeRepeatedMessageField(value: &_storage._rounds) }()
-        case 22: try { try decoder.decodeRepeatedMessageField(value: &_storage._activities) }()
-        case 23: try { try decoder.decodeRepeatedMessageField(value: &_storage._threads) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._sourceBranch) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._baseBranch) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 9: try { try decoder.decodeSingularInt32Field(value: &_storage._round) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._headSha) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._approvedHead) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._mergedSha) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._mergeMethod) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._upstreamState) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._upstreamError) }()
+        case 16: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
+        case 17: try { try decoder.decodeRepeatedMessageField(value: &_storage._reviewers) }()
+        case 18: try { try decoder.decodeSingularMessageField(value: &_storage._host) }()
+        case 19: try { try decoder.decodeSingularMessageField(value: &_storage._issue) }()
+        case 20: try { try decoder.decodeRepeatedMessageField(value: &_storage._rounds) }()
+        case 21: try { try decoder.decodeRepeatedMessageField(value: &_storage._activities) }()
+        case 22: try { try decoder.decodeRepeatedMessageField(value: &_storage._threads) }()
+        case 23: try { try decoder.decodeRepeatedMessageField(value: &_storage._comments) }()
         case 24: try { try decoder.decodeSingularInt64Field(value: &_storage._createdAt) }()
         case 25: try { try decoder.decodeSingularInt64Field(value: &_storage._updatedAt) }()
         default: break
@@ -23144,59 +23838,59 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
       if !_storage._title.isEmpty {
         try visitor.visitSingularStringField(value: _storage._title, fieldNumber: 5)
       }
-      if !_storage._description_p.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._description_p, fieldNumber: 6)
-      }
       if !_storage._sourceBranch.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._sourceBranch, fieldNumber: 7)
+        try visitor.visitSingularStringField(value: _storage._sourceBranch, fieldNumber: 6)
       }
       if !_storage._baseBranch.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._baseBranch, fieldNumber: 8)
+        try visitor.visitSingularStringField(value: _storage._baseBranch, fieldNumber: 7)
       }
       if !_storage._status.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._status, fieldNumber: 9)
+        try visitor.visitSingularStringField(value: _storage._status, fieldNumber: 8)
       }
       if _storage._round != 0 {
-        try visitor.visitSingularInt32Field(value: _storage._round, fieldNumber: 10)
+        try visitor.visitSingularInt32Field(value: _storage._round, fieldNumber: 9)
       }
       if !_storage._headSha.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._headSha, fieldNumber: 11)
+        try visitor.visitSingularStringField(value: _storage._headSha, fieldNumber: 10)
       }
       if !_storage._approvedHead.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._approvedHead, fieldNumber: 12)
+        try visitor.visitSingularStringField(value: _storage._approvedHead, fieldNumber: 11)
       }
       if !_storage._mergedSha.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._mergedSha, fieldNumber: 13)
+        try visitor.visitSingularStringField(value: _storage._mergedSha, fieldNumber: 12)
       }
       if !_storage._mergeMethod.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._mergeMethod, fieldNumber: 14)
+        try visitor.visitSingularStringField(value: _storage._mergeMethod, fieldNumber: 13)
       }
       if !_storage._upstreamState.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._upstreamState, fieldNumber: 15)
+        try visitor.visitSingularStringField(value: _storage._upstreamState, fieldNumber: 14)
       }
       if !_storage._upstreamError.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._upstreamError, fieldNumber: 16)
+        try visitor.visitSingularStringField(value: _storage._upstreamError, fieldNumber: 15)
       }
       try { if let v = _storage._origin {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
       } }()
-      try { if let v = _storage._reviewer {
+      if !_storage._reviewers.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._reviewers, fieldNumber: 17)
+      }
+      try { if let v = _storage._host {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 18)
       } }()
-      try { if let v = _storage._host {
+      try { if let v = _storage._issue {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
       } }()
-      try { if let v = _storage._issue {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
-      } }()
       if !_storage._rounds.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._rounds, fieldNumber: 21)
+        try visitor.visitRepeatedMessageField(value: _storage._rounds, fieldNumber: 20)
       }
       if !_storage._activities.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._activities, fieldNumber: 22)
+        try visitor.visitRepeatedMessageField(value: _storage._activities, fieldNumber: 21)
       }
       if !_storage._threads.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._threads, fieldNumber: 23)
+        try visitor.visitRepeatedMessageField(value: _storage._threads, fieldNumber: 22)
+      }
+      if !_storage._comments.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._comments, fieldNumber: 23)
       }
       if _storage._createdAt != 0 {
         try visitor.visitSingularInt64Field(value: _storage._createdAt, fieldNumber: 24)
@@ -23218,7 +23912,6 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
         if _storage._number != rhs_storage._number {return false}
         if _storage._project != rhs_storage._project {return false}
         if _storage._title != rhs_storage._title {return false}
-        if _storage._description_p != rhs_storage._description_p {return false}
         if _storage._sourceBranch != rhs_storage._sourceBranch {return false}
         if _storage._baseBranch != rhs_storage._baseBranch {return false}
         if _storage._status != rhs_storage._status {return false}
@@ -23230,12 +23923,13 @@ nonisolated extension Agentre_Wire_CtlReview: SwiftProtobuf.Message, SwiftProtob
         if _storage._upstreamState != rhs_storage._upstreamState {return false}
         if _storage._upstreamError != rhs_storage._upstreamError {return false}
         if _storage._origin != rhs_storage._origin {return false}
-        if _storage._reviewer != rhs_storage._reviewer {return false}
+        if _storage._reviewers != rhs_storage._reviewers {return false}
         if _storage._host != rhs_storage._host {return false}
         if _storage._issue != rhs_storage._issue {return false}
         if _storage._rounds != rhs_storage._rounds {return false}
         if _storage._activities != rhs_storage._activities {return false}
         if _storage._threads != rhs_storage._threads {return false}
+        if _storage._comments != rhs_storage._comments {return false}
         if _storage._createdAt != rhs_storage._createdAt {return false}
         if _storage._updatedAt != rhs_storage._updatedAt {return false}
         return true
@@ -23283,7 +23977,7 @@ nonisolated extension Agentre_Wire_CtlReviewCreateAction: SwiftProtobuf.Message,
 
 nonisolated extension Agentre_Wire_CtlReviewReadyAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewReadyAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}head_sha\0\u{3}base_sha\0\u{1}commits\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}head_sha\0\u{3}base_sha\0\u{1}commits\0\u{1}note\0\u{1}attachments\0\u{3}remove_attachments\0\u{1}checklist\0\u{3}checklist_set\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23294,6 +23988,11 @@ nonisolated extension Agentre_Wire_CtlReviewReadyAction: SwiftProtobuf.Message, 
       case 1: try { try decoder.decodeSingularStringField(value: &self.headSha) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.baseSha) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.commits) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
+      case 6: try { try decoder.decodeRepeatedStringField(value: &self.removeAttachments) }()
+      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.checklist) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.checklistSet) }()
       default: break
       }
     }
@@ -23309,6 +24008,21 @@ nonisolated extension Agentre_Wire_CtlReviewReadyAction: SwiftProtobuf.Message, 
     if !self.commits.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.commits, fieldNumber: 3)
     }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 4)
+    }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 5)
+    }
+    if !self.removeAttachments.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.removeAttachments, fieldNumber: 6)
+    }
+    if !self.checklist.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.checklist, fieldNumber: 7)
+    }
+    if self.checklistSet != false {
+      try visitor.visitSingularBoolField(value: self.checklistSet, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -23316,6 +24030,11 @@ nonisolated extension Agentre_Wire_CtlReviewReadyAction: SwiftProtobuf.Message, 
     if lhs.headSha != rhs.headSha {return false}
     if lhs.baseSha != rhs.baseSha {return false}
     if lhs.commits != rhs.commits {return false}
+    if lhs.note != rhs.note {return false}
+    if lhs.attachments != rhs.attachments {return false}
+    if lhs.removeAttachments != rhs.removeAttachments {return false}
+    if lhs.checklist != rhs.checklist {return false}
+    if lhs.checklistSet != rhs.checklistSet {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23323,7 +24042,7 @@ nonisolated extension Agentre_Wire_CtlReviewReadyAction: SwiftProtobuf.Message, 
 
 nonisolated extension Agentre_Wire_CtlReviewSubmitAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewSubmitAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}verdict\0\u{1}summary\0\u{3}fix_agent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}verdict\0\u{1}summary\0\u{3}fix_agent\0\u{1}attachments\0\u{3}viewed_round\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23334,6 +24053,8 @@ nonisolated extension Agentre_Wire_CtlReviewSubmitAction: SwiftProtobuf.Message,
       case 1: try { try decoder.decodeSingularStringField(value: &self.verdict) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.summary) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.fixAgent) }()
+      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.viewedRound) }()
       default: break
       }
     }
@@ -23349,6 +24070,12 @@ nonisolated extension Agentre_Wire_CtlReviewSubmitAction: SwiftProtobuf.Message,
     if !self.fixAgent.isEmpty {
       try visitor.visitSingularStringField(value: self.fixAgent, fieldNumber: 3)
     }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 4)
+    }
+    if self.viewedRound != 0 {
+      try visitor.visitSingularInt32Field(value: self.viewedRound, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -23356,6 +24083,8 @@ nonisolated extension Agentre_Wire_CtlReviewSubmitAction: SwiftProtobuf.Message,
     if lhs.verdict != rhs.verdict {return false}
     if lhs.summary != rhs.summary {return false}
     if lhs.fixAgent != rhs.fixAgent {return false}
+    if lhs.attachments != rhs.attachments {return false}
+    if lhs.viewedRound != rhs.viewedRound {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23436,7 +24165,7 @@ nonisolated extension Agentre_Wire_CtlReviewMergeAction: SwiftProtobuf.Message, 
 
 nonisolated extension Agentre_Wire_CtlReviewOpenThreadAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewOpenThreadAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}path\0\u{1}side\0\u{3}start_line\0\u{3}end_line\0\u{1}body\0\u{1}snippet\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}anchor\0\u{1}path\0\u{1}side\0\u{3}start_line\0\u{3}end_line\0\u{1}x\0\u{1}y\0\u{1}item\0\u{1}body\0\u{1}snippet\0\u{1}attachments\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23444,46 +24173,71 @@ nonisolated extension Agentre_Wire_CtlReviewOpenThreadAction: SwiftProtobuf.Mess
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.path) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.side) }()
-      case 3: try { try decoder.decodeSingularInt32Field(value: &self.startLine) }()
-      case 4: try { try decoder.decodeSingularInt32Field(value: &self.endLine) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.body) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.snippet) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.anchor) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.path) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.side) }()
+      case 4: try { try decoder.decodeSingularInt32Field(value: &self.startLine) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.endLine) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.x) }()
+      case 7: try { try decoder.decodeSingularDoubleField(value: &self.y) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.item) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.body) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.snippet) }()
+      case 11: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.anchor.isEmpty {
+      try visitor.visitSingularStringField(value: self.anchor, fieldNumber: 1)
+    }
     if !self.path.isEmpty {
-      try visitor.visitSingularStringField(value: self.path, fieldNumber: 1)
+      try visitor.visitSingularStringField(value: self.path, fieldNumber: 2)
     }
     if !self.side.isEmpty {
-      try visitor.visitSingularStringField(value: self.side, fieldNumber: 2)
+      try visitor.visitSingularStringField(value: self.side, fieldNumber: 3)
     }
     if self.startLine != 0 {
-      try visitor.visitSingularInt32Field(value: self.startLine, fieldNumber: 3)
+      try visitor.visitSingularInt32Field(value: self.startLine, fieldNumber: 4)
     }
     if self.endLine != 0 {
-      try visitor.visitSingularInt32Field(value: self.endLine, fieldNumber: 4)
+      try visitor.visitSingularInt32Field(value: self.endLine, fieldNumber: 5)
+    }
+    if self.x.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.x, fieldNumber: 6)
+    }
+    if self.y.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.y, fieldNumber: 7)
+    }
+    if !self.item.isEmpty {
+      try visitor.visitSingularStringField(value: self.item, fieldNumber: 8)
     }
     if !self.body.isEmpty {
-      try visitor.visitSingularStringField(value: self.body, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.body, fieldNumber: 9)
     }
     if !self.snippet.isEmpty {
-      try visitor.visitSingularStringField(value: self.snippet, fieldNumber: 6)
+      try visitor.visitSingularStringField(value: self.snippet, fieldNumber: 10)
+    }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 11)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlReviewOpenThreadAction, rhs: Agentre_Wire_CtlReviewOpenThreadAction) -> Bool {
+    if lhs.anchor != rhs.anchor {return false}
     if lhs.path != rhs.path {return false}
     if lhs.side != rhs.side {return false}
     if lhs.startLine != rhs.startLine {return false}
     if lhs.endLine != rhs.endLine {return false}
+    if lhs.x != rhs.x {return false}
+    if lhs.y != rhs.y {return false}
+    if lhs.item != rhs.item {return false}
     if lhs.body != rhs.body {return false}
     if lhs.snippet != rhs.snippet {return false}
+    if lhs.attachments != rhs.attachments {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23491,7 +24245,7 @@ nonisolated extension Agentre_Wire_CtlReviewOpenThreadAction: SwiftProtobuf.Mess
 
 nonisolated extension Agentre_Wire_CtlReviewReplyAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewReplyAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}thread\0\u{1}activity\0\u{1}body\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}thread\0\u{1}body\0\u{1}attachments\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23500,8 +24254,8 @@ nonisolated extension Agentre_Wire_CtlReviewReplyAction: SwiftProtobuf.Message, 
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.thread) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.activity) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.body) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.body) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
       default: break
       }
     }
@@ -23511,19 +24265,54 @@ nonisolated extension Agentre_Wire_CtlReviewReplyAction: SwiftProtobuf.Message, 
     if !self.thread.isEmpty {
       try visitor.visitSingularStringField(value: self.thread, fieldNumber: 1)
     }
-    if !self.activity.isEmpty {
-      try visitor.visitSingularStringField(value: self.activity, fieldNumber: 2)
-    }
     if !self.body.isEmpty {
-      try visitor.visitSingularStringField(value: self.body, fieldNumber: 3)
+      try visitor.visitSingularStringField(value: self.body, fieldNumber: 2)
+    }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 3)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlReviewReplyAction, rhs: Agentre_Wire_CtlReviewReplyAction) -> Bool {
     if lhs.thread != rhs.thread {return false}
-    if lhs.activity != rhs.activity {return false}
     if lhs.body != rhs.body {return false}
+    if lhs.attachments != rhs.attachments {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlReviewCommentAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlReviewCommentAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}body\0\u{1}attachments\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.body) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.attachments) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.body.isEmpty {
+      try visitor.visitSingularStringField(value: self.body, fieldNumber: 1)
+    }
+    if !self.attachments.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.attachments, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlReviewCommentAction, rhs: Agentre_Wire_CtlReviewCommentAction) -> Bool {
+    if lhs.body != rhs.body {return false}
+    if lhs.attachments != rhs.attachments {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23564,9 +24353,44 @@ nonisolated extension Agentre_Wire_CtlReviewResolveAction: SwiftProtobuf.Message
   }
 }
 
+nonisolated extension Agentre_Wire_CtlReviewMarkAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlReviewMarkAction"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}item\0\u{1}mark\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.item) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.mark) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.item.isEmpty {
+      try visitor.visitSingularStringField(value: self.item, fieldNumber: 1)
+    }
+    if !self.mark.isEmpty {
+      try visitor.visitSingularStringField(value: self.mark, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlReviewMarkAction, rhs: Agentre_Wire_CtlReviewMarkAction) -> Bool {
+    if lhs.item != rhs.item {return false}
+    if lhs.mark != rhs.mark {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Agentre_Wire_CtlReviewLinkConversationAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewLinkConversationAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}role\0\u{1}conversation\0\u{3}device_fingerprint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}role\0\u{3}agent_sync_id\0\u{1}conversation\0\u{3}device_fingerprint\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23575,8 +24399,9 @@ nonisolated extension Agentre_Wire_CtlReviewLinkConversationAction: SwiftProtobu
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.role) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.conversation) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.agentSyncID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.conversation) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
       default: break
       }
     }
@@ -23586,17 +24411,21 @@ nonisolated extension Agentre_Wire_CtlReviewLinkConversationAction: SwiftProtobu
     if !self.role.isEmpty {
       try visitor.visitSingularStringField(value: self.role, fieldNumber: 1)
     }
+    if !self.agentSyncID.isEmpty {
+      try visitor.visitSingularStringField(value: self.agentSyncID, fieldNumber: 2)
+    }
     if !self.conversation.isEmpty {
-      try visitor.visitSingularStringField(value: self.conversation, fieldNumber: 2)
+      try visitor.visitSingularStringField(value: self.conversation, fieldNumber: 3)
     }
     if !self.deviceFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.deviceFingerprint, fieldNumber: 3)
+      try visitor.visitSingularStringField(value: self.deviceFingerprint, fieldNumber: 4)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlReviewLinkConversationAction, rhs: Agentre_Wire_CtlReviewLinkConversationAction) -> Bool {
     if lhs.role != rhs.role {return false}
+    if lhs.agentSyncID != rhs.agentSyncID {return false}
     if lhs.conversation != rhs.conversation {return false}
     if lhs.deviceFingerprint != rhs.deviceFingerprint {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -23606,7 +24435,7 @@ nonisolated extension Agentre_Wire_CtlReviewLinkConversationAction: SwiftProtobu
 
 nonisolated extension Agentre_Wire_CtlReviewAction: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewAction"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}ready\0\u{1}submit\0\u{1}close\0\u{1}reopen\0\u{1}merge\0\u{3}open_thread\0\u{1}reply\0\u{1}resolve\0\u{1}create\0\u{3}link_conversation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}ready\0\u{1}submit\0\u{1}close\0\u{1}reopen\0\u{1}merge\0\u{3}open_thread\0\u{1}reply\0\u{1}resolve\0\u{1}create\0\u{3}link_conversation\0\u{1}comment\0\u{1}mark\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23745,6 +24574,32 @@ nonisolated extension Agentre_Wire_CtlReviewAction: SwiftProtobuf.Message, Swift
           self.action = .linkConversation(v)
         }
       }()
+      case 12: try {
+        var v: Agentre_Wire_CtlReviewCommentAction?
+        var hadOneofValue = false
+        if let current = self.action {
+          hadOneofValue = true
+          if case .comment(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.action = .comment(v)
+        }
+      }()
+      case 13: try {
+        var v: Agentre_Wire_CtlReviewMarkAction?
+        var hadOneofValue = false
+        if let current = self.action {
+          hadOneofValue = true
+          if case .mark(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.action = .mark(v)
+        }
+      }()
       default: break
       }
     }
@@ -23799,6 +24654,14 @@ nonisolated extension Agentre_Wire_CtlReviewAction: SwiftProtobuf.Message, Swift
       guard case .linkConversation(let v)? = self.action else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
     }()
+    case .comment?: try {
+      guard case .comment(let v)? = self.action else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+    }()
+    case .mark?: try {
+      guard case .mark(let v)? = self.action else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -23814,7 +24677,7 @@ nonisolated extension Agentre_Wire_CtlReviewAction: SwiftProtobuf.Message, Swift
 
 nonisolated extension Agentre_Wire_CtlReviewDelivery: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewDelivery"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}conversation\0\u{3}device_fingerprint\0\u{3}agent_sync_id\0\u{3}project_sync_id\0\u{1}text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}role\0\u{1}conversation\0\u{3}device_fingerprint\0\u{3}agent_sync_id\0\u{3}project_sync_id\0\u{1}text\0\u{3}comment_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23822,41 +24685,51 @@ nonisolated extension Agentre_Wire_CtlReviewDelivery: SwiftProtobuf.Message, Swi
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.conversation) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.agentSyncID) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.projectSyncID) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.role) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.conversation) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.agentSyncID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.projectSyncID) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.commentID) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.role.isEmpty {
+      try visitor.visitSingularStringField(value: self.role, fieldNumber: 1)
+    }
     if !self.conversation.isEmpty {
-      try visitor.visitSingularStringField(value: self.conversation, fieldNumber: 1)
+      try visitor.visitSingularStringField(value: self.conversation, fieldNumber: 2)
     }
     if !self.deviceFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.deviceFingerprint, fieldNumber: 2)
+      try visitor.visitSingularStringField(value: self.deviceFingerprint, fieldNumber: 3)
     }
     if !self.agentSyncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.agentSyncID, fieldNumber: 3)
+      try visitor.visitSingularStringField(value: self.agentSyncID, fieldNumber: 4)
     }
     if !self.projectSyncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.projectSyncID, fieldNumber: 4)
+      try visitor.visitSingularStringField(value: self.projectSyncID, fieldNumber: 5)
     }
     if !self.text.isEmpty {
-      try visitor.visitSingularStringField(value: self.text, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 6)
+    }
+    if !self.commentID.isEmpty {
+      try visitor.visitSingularStringField(value: self.commentID, fieldNumber: 7)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlReviewDelivery, rhs: Agentre_Wire_CtlReviewDelivery) -> Bool {
+    if lhs.role != rhs.role {return false}
     if lhs.conversation != rhs.conversation {return false}
     if lhs.deviceFingerprint != rhs.deviceFingerprint {return false}
     if lhs.agentSyncID != rhs.agentSyncID {return false}
     if lhs.projectSyncID != rhs.projectSyncID {return false}
     if lhs.text != rhs.text {return false}
+    if lhs.commentID != rhs.commentID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23914,7 +24787,7 @@ nonisolated extension Agentre_Wire_CtlReviewActionRefusal: SwiftProtobuf.Message
 
 nonisolated extension Agentre_Wire_CtlReviewActionResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlReviewActionResult"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}review\0\u{1}delivery\0\u{1}refusal\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}review\0\u{1}deliveries\0\u{1}refusal\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23923,7 +24796,7 @@ nonisolated extension Agentre_Wire_CtlReviewActionResult: SwiftProtobuf.Message,
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._review) }()
-      case 2: try { try decoder.decodeSingularMessageField(value: &self._delivery) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.deliveries) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._refusal) }()
       default: break
       }
@@ -23938,9 +24811,9 @@ nonisolated extension Agentre_Wire_CtlReviewActionResult: SwiftProtobuf.Message,
     try { if let v = self._review {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
-    try { if let v = self._delivery {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-    } }()
+    if !self.deliveries.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.deliveries, fieldNumber: 2)
+    }
     try { if let v = self._refusal {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
     } }()
@@ -23949,8 +24822,191 @@ nonisolated extension Agentre_Wire_CtlReviewActionResult: SwiftProtobuf.Message,
 
   public static func ==(lhs: Agentre_Wire_CtlReviewActionResult, rhs: Agentre_Wire_CtlReviewActionResult) -> Bool {
     if lhs._review != rhs._review {return false}
-    if lhs._delivery != rhs._delivery {return false}
+    if lhs.deliveries != rhs.deliveries {return false}
     if lhs._refusal != rhs._refusal {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlAttachmentPut: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlAttachmentPut"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}upload_id\0\u{1}name\0\u{1}mime\0\u{1}size\0\u{1}sha256\0\u{1}offset\0\u{1}data\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.uploadID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.mime) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.size) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.sha256) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.offset) }()
+      case 7: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.uploadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.uploadID, fieldNumber: 1)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if !self.mime.isEmpty {
+      try visitor.visitSingularStringField(value: self.mime, fieldNumber: 3)
+    }
+    if self.size != 0 {
+      try visitor.visitSingularInt64Field(value: self.size, fieldNumber: 4)
+    }
+    if !self.sha256.isEmpty {
+      try visitor.visitSingularStringField(value: self.sha256, fieldNumber: 5)
+    }
+    if self.offset != 0 {
+      try visitor.visitSingularInt64Field(value: self.offset, fieldNumber: 6)
+    }
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 7)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlAttachmentPut, rhs: Agentre_Wire_CtlAttachmentPut) -> Bool {
+    if lhs.uploadID != rhs.uploadID {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.mime != rhs.mime {return false}
+    if lhs.size != rhs.size {return false}
+    if lhs.sha256 != rhs.sha256 {return false}
+    if lhs.offset != rhs.offset {return false}
+    if lhs.data != rhs.data {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlAttachmentPutResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlAttachmentPutResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}upload_id\0\u{1}received\0\u{1}attachment\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.uploadID) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.received) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._attachment) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.uploadID.isEmpty {
+      try visitor.visitSingularStringField(value: self.uploadID, fieldNumber: 1)
+    }
+    if self.received != 0 {
+      try visitor.visitSingularInt64Field(value: self.received, fieldNumber: 2)
+    }
+    try { if let v = self._attachment {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlAttachmentPutResponse, rhs: Agentre_Wire_CtlAttachmentPutResponse) -> Bool {
+    if lhs.uploadID != rhs.uploadID {return false}
+    if lhs.received != rhs.received {return false}
+    if lhs._attachment != rhs._attachment {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlAttachmentGet: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlAttachmentGet"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ref\0\u{1}offset\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.ref) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.offset) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.ref.isEmpty {
+      try visitor.visitSingularStringField(value: self.ref, fieldNumber: 1)
+    }
+    if self.offset != 0 {
+      try visitor.visitSingularInt64Field(value: self.offset, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlAttachmentGet, rhs: Agentre_Wire_CtlAttachmentGet) -> Bool {
+    if lhs.ref != rhs.ref {return false}
+    if lhs.offset != rhs.offset {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlAttachmentGetResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlAttachmentGetResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}attachment\0\u{1}data\0\u{1}eof\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._attachment) }()
+      case 2: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.eof) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._attachment {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 2)
+    }
+    if self.eof != false {
+      try visitor.visitSingularBoolField(value: self.eof, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlAttachmentGetResponse, rhs: Agentre_Wire_CtlAttachmentGetResponse) -> Bool {
+    if lhs._attachment != rhs._attachment {return false}
+    if lhs.data != rhs.data {return false}
+    if lhs.eof != rhs.eof {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -24621,7 +25677,7 @@ nonisolated extension Agentre_Wire_CtlWriteResponse: SwiftProtobuf.Message, Swif
 
 nonisolated extension Agentre_Wire_CtlRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}list\0\u{1}get\0\u{1}write\0\u{3}review_action\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}list\0\u{1}get\0\u{1}write\0\u{3}review_action\0\u{3}attachment_put\0\u{3}attachment_get\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -24681,6 +25737,32 @@ nonisolated extension Agentre_Wire_CtlRequest: SwiftProtobuf.Message, SwiftProto
           self.op = .reviewAction(v)
         }
       }()
+      case 5: try {
+        var v: Agentre_Wire_CtlAttachmentPut?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .attachmentPut(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .attachmentPut(v)
+        }
+      }()
+      case 6: try {
+        var v: Agentre_Wire_CtlAttachmentGet?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .attachmentGet(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .attachmentGet(v)
+        }
+      }()
       default: break
       }
     }
@@ -24708,6 +25790,14 @@ nonisolated extension Agentre_Wire_CtlRequest: SwiftProtobuf.Message, SwiftProto
       guard case .reviewAction(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     }()
+    case .attachmentPut?: try {
+      guard case .attachmentPut(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case .attachmentGet?: try {
+      guard case .attachmentGet(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -24722,7 +25812,7 @@ nonisolated extension Agentre_Wire_CtlRequest: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Agentre_Wire_CtlResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}list\0\u{1}get\0\u{1}write\0\u{3}review_action\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}list\0\u{1}get\0\u{1}write\0\u{3}review_action\0\u{3}attachment_put\0\u{3}attachment_get\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -24782,6 +25872,32 @@ nonisolated extension Agentre_Wire_CtlResponse: SwiftProtobuf.Message, SwiftProt
           self.result = .reviewAction(v)
         }
       }()
+      case 5: try {
+        var v: Agentre_Wire_CtlAttachmentPutResponse?
+        var hadOneofValue = false
+        if let current = self.result {
+          hadOneofValue = true
+          if case .attachmentPut(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.result = .attachmentPut(v)
+        }
+      }()
+      case 6: try {
+        var v: Agentre_Wire_CtlAttachmentGetResponse?
+        var hadOneofValue = false
+        if let current = self.result {
+          hadOneofValue = true
+          if case .attachmentGet(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.result = .attachmentGet(v)
+        }
+      }()
       default: break
       }
     }
@@ -24808,6 +25924,14 @@ nonisolated extension Agentre_Wire_CtlResponse: SwiftProtobuf.Message, SwiftProt
     case .reviewAction?: try {
       guard case .reviewAction(let v)? = self.result else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    }()
+    case .attachmentPut?: try {
+      guard case .attachmentPut(let v)? = self.result else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case .attachmentGet?: try {
+      guard case .attachmentGet(let v)? = self.result else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
     }()
     case nil: break
     }

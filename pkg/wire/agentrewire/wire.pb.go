@@ -20639,16 +20639,20 @@ func (x *CtlReviewOrigin) GetDeviceFingerprint() string {
 	return ""
 }
 
-// CtlReviewReviewer 描述审阅的审阅者。
+// CtlReviewReviewer 描述审阅的审阅者（我或某个 agent）。
 type CtlReviewReviewer struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Kind              string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	AgentSyncId       string                 `protobuf:"bytes,2,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
-	AgentName         string                 `protobuf:"bytes,3,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
-	Conversation      string                 `protobuf:"bytes,4,opt,name=conversation,proto3" json:"conversation,omitempty"`
-	DeviceFingerprint string                 `protobuf:"bytes,5,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// user | agent
+	Kind              string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	AgentSyncId       string `protobuf:"bytes,2,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
+	AgentName         string `protobuf:"bytes,3,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	Conversation      string `protobuf:"bytes,4,opt,name=conversation,proto3" json:"conversation,omitempty"`
+	DeviceFingerprint string `protobuf:"bytes,5,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
+	// 这一轮的结论：changes | approve，空 = 还没有结论。
+	Verdict       string `protobuf:"bytes,6,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	VerdictRound  int32  `protobuf:"varint,7,opt,name=verdict_round,json=verdictRound,proto3" json:"verdict_round,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewReviewer) Reset() {
@@ -20714,6 +20718,20 @@ func (x *CtlReviewReviewer) GetDeviceFingerprint() string {
 		return x.DeviceFingerprint
 	}
 	return ""
+}
+
+func (x *CtlReviewReviewer) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *CtlReviewReviewer) GetVerdictRound() int32 {
+	if x != nil {
+		return x.VerdictRound
+	}
+	return 0
 }
 
 // CtlReviewHost 描述审阅的 git 宿主。
@@ -20891,21 +20909,297 @@ func (x *CtlReviewCommit) GetSubject() string {
 	return ""
 }
 
-// CtlReviewRound 是从活动流推导出的单轮审阅快照。
+// CtlAttachment 是一条附件的引用。内容按 sha256 单独上传下载，同步载荷与响应里都只有引用。
+type CtlAttachment struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 内容的短标识（sha256 的前 12 位十六进制），命令行的附件参数用它。
+	Id     string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Sha256 string `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Name   string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Mime   string `protobuf:"bytes,4,opt,name=mime,proto3" json:"mime,omitempty"`
+	Size   int64  `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	// 图片才有：像素宽高，图上评论点按占宽高的百分比记录。
+	Width         int32 `protobuf:"varint,6,opt,name=width,proto3" json:"width,omitempty"`
+	Height        int32 `protobuf:"varint,7,opt,name=height,proto3" json:"height,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlAttachment) Reset() {
+	*x = CtlAttachment{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[284]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlAttachment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlAttachment) ProtoMessage() {}
+
+func (x *CtlAttachment) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[284]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlAttachment.ProtoReflect.Descriptor instead.
+func (*CtlAttachment) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{284}
+}
+
+func (x *CtlAttachment) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CtlAttachment) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *CtlAttachment) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CtlAttachment) GetMime() string {
+	if x != nil {
+		return x.Mime
+	}
+	return ""
+}
+
+func (x *CtlAttachment) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *CtlAttachment) GetWidth() int32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *CtlAttachment) GetHeight() int32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+// CtlReviewChecklistEvidence 是完成清单一条的依据：附件、改动文件或提交。
+type CtlReviewChecklistEvidence struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// attachment | file | commit
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// 附件名、文件路径或提交哈希。
+	Ref           string `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	Label         string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlReviewChecklistEvidence) Reset() {
+	*x = CtlReviewChecklistEvidence{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[285]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlReviewChecklistEvidence) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlReviewChecklistEvidence) ProtoMessage() {}
+
+func (x *CtlReviewChecklistEvidence) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[285]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlReviewChecklistEvidence.ProtoReflect.Descriptor instead.
+func (*CtlReviewChecklistEvidence) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{285}
+}
+
+func (x *CtlReviewChecklistEvidence) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistEvidence) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistEvidence) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+// CtlReviewChecklistItem 是某一轮完成清单里的一条：id 跨轮沿用，change 标出与上一轮相比的变化。
+type CtlReviewChecklistItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Note  string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	// done | partial | skipped
+	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	// 部分完成与未做必须写原因。
+	Reason   string                        `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Evidence []*CtlReviewChecklistEvidence `protobuf:"bytes,6,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	// 与上一轮相比：added | updated | removed，空 = 没变。
+	Change string `protobuf:"bytes,7,opt,name=change,proto3" json:"change,omitempty"`
+	// 已发布的标记：approved | changes，空 = 没标。
+	Mark string `protobuf:"bytes,8,opt,name=mark,proto3" json:"mark,omitempty"`
+	// 我在更早一轮认可过、内容至今没变。
+	KeptApproved  bool `protobuf:"varint,9,opt,name=kept_approved,json=keptApproved,proto3" json:"kept_approved,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlReviewChecklistItem) Reset() {
+	*x = CtlReviewChecklistItem{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[286]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlReviewChecklistItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlReviewChecklistItem) ProtoMessage() {}
+
+func (x *CtlReviewChecklistItem) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[286]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlReviewChecklistItem.ProtoReflect.Descriptor instead.
+func (*CtlReviewChecklistItem) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{286}
+}
+
+func (x *CtlReviewChecklistItem) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetEvidence() []*CtlReviewChecklistEvidence {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+func (x *CtlReviewChecklistItem) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetMark() string {
+	if x != nil {
+		return x.Mark
+	}
+	return ""
+}
+
+func (x *CtlReviewChecklistItem) GetKeptApproved() bool {
+	if x != nil {
+		return x.KeptApproved
+	}
+	return false
+}
+
+// CtlReviewRound 是审阅的一轮交付：交付说明、附件清单、完成清单与（带代码时的）提交。
 type CtlReviewRound struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Round         int32                  `protobuf:"varint,1,opt,name=round,proto3" json:"round,omitempty"`
-	HeadSha       string                 `protobuf:"bytes,2,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
-	BaseSha       string                 `protobuf:"bytes,3,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
-	Commits       []*CtlReviewCommit     `protobuf:"bytes,4,rep,name=commits,proto3" json:"commits,omitempty"`
-	At            int64                  `protobuf:"varint,5,opt,name=at,proto3" json:"at,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Round   int32                  `protobuf:"varint,1,opt,name=round,proto3" json:"round,omitempty"`
+	HeadSha string                 `protobuf:"bytes,2,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	BaseSha string                 `protobuf:"bytes,3,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	Commits []*CtlReviewCommit     `protobuf:"bytes,4,rep,name=commits,proto3" json:"commits,omitempty"`
+	At      int64                  `protobuf:"varint,5,opt,name=at,proto3" json:"at,omitempty"`
+	// 这一轮的交付说明（Markdown），可以没有。
+	Note          string                    `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	Attachments   []*CtlAttachment          `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	Checklist     []*CtlReviewChecklistItem `protobuf:"bytes,8,rep,name=checklist,proto3" json:"checklist,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewRound) Reset() {
 	*x = CtlReviewRound{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[284]
+	mi := &file_agentre_wire_wire_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20917,7 +21211,7 @@ func (x *CtlReviewRound) String() string {
 func (*CtlReviewRound) ProtoMessage() {}
 
 func (x *CtlReviewRound) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[284]
+	mi := &file_agentre_wire_wire_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20930,7 +21224,7 @@ func (x *CtlReviewRound) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewRound.ProtoReflect.Descriptor instead.
 func (*CtlReviewRound) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{284}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *CtlReviewRound) GetRound() int32 {
@@ -20968,16 +21262,37 @@ func (x *CtlReviewRound) GetAt() int64 {
 	return 0
 }
 
-// CtlReviewComment 是对话串或活动下的一条评论。
+func (x *CtlReviewRound) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *CtlReviewRound) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *CtlReviewRound) GetChecklist() []*CtlReviewChecklistItem {
+	if x != nil {
+		return x.Checklist
+	}
+	return nil
+}
+
+// CtlReviewComment 是一条评论。thread_id 为空 = 概览时间线上的普通评论。
 type CtlReviewComment struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	ThreadId         string                 `protobuf:"bytes,2,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
-	ActivityId       string                 `protobuf:"bytes,3,opt,name=activity_id,json=activityId,proto3" json:"activity_id,omitempty"`
-	ActorKind        string                 `protobuf:"bytes,4,opt,name=actor_kind,json=actorKind,proto3" json:"actor_kind,omitempty"`
-	ActorAgentSyncId string                 `protobuf:"bytes,5,opt,name=actor_agent_sync_id,json=actorAgentSyncId,proto3" json:"actor_agent_sync_id,omitempty"`
-	ActorName        string                 `protobuf:"bytes,6,opt,name=actor_name,json=actorName,proto3" json:"actor_name,omitempty"`
-	Body             string                 `protobuf:"bytes,7,opt,name=body,proto3" json:"body,omitempty"`
+	ActorKind        string                 `protobuf:"bytes,3,opt,name=actor_kind,json=actorKind,proto3" json:"actor_kind,omitempty"`
+	ActorAgentSyncId string                 `protobuf:"bytes,4,opt,name=actor_agent_sync_id,json=actorAgentSyncId,proto3" json:"actor_agent_sync_id,omitempty"`
+	ActorName        string                 `protobuf:"bytes,5,opt,name=actor_name,json=actorName,proto3" json:"actor_name,omitempty"`
+	Body             string                 `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
+	Attachments      []*CtlAttachment       `protobuf:"bytes,7,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	CreatedAt        int64                  `protobuf:"varint,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -20985,7 +21300,7 @@ type CtlReviewComment struct {
 
 func (x *CtlReviewComment) Reset() {
 	*x = CtlReviewComment{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[285]
+	mi := &file_agentre_wire_wire_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20997,7 +21312,7 @@ func (x *CtlReviewComment) String() string {
 func (*CtlReviewComment) ProtoMessage() {}
 
 func (x *CtlReviewComment) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[285]
+	mi := &file_agentre_wire_wire_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21010,7 +21325,7 @@ func (x *CtlReviewComment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewComment.ProtoReflect.Descriptor instead.
 func (*CtlReviewComment) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{285}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *CtlReviewComment) GetId() string {
@@ -21023,13 +21338,6 @@ func (x *CtlReviewComment) GetId() string {
 func (x *CtlReviewComment) GetThreadId() string {
 	if x != nil {
 		return x.ThreadId
-	}
-	return ""
-}
-
-func (x *CtlReviewComment) GetActivityId() string {
-	if x != nil {
-		return x.ActivityId
 	}
 	return ""
 }
@@ -21062,6 +21370,13 @@ func (x *CtlReviewComment) GetBody() string {
 	return ""
 }
 
+func (x *CtlReviewComment) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
 func (x *CtlReviewComment) GetCreatedAt() int64 {
 	if x != nil {
 		return x.CreatedAt
@@ -21069,7 +21384,8 @@ func (x *CtlReviewComment) GetCreatedAt() int64 {
 	return 0
 }
 
-// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。
+// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。评论不在活动下：对话串与普通
+// 评论各自成列表，活动只记状态变化与投递。
 type CtlReviewActivity struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -21090,14 +21406,18 @@ type CtlReviewActivity struct {
 	MergedSha        string                 `protobuf:"bytes,16,opt,name=merged_sha,json=mergedSha,proto3" json:"merged_sha,omitempty"`
 	Ok               bool                   `protobuf:"varint,17,opt,name=ok,proto3" json:"ok,omitempty"`
 	Reason           string                 `protobuf:"bytes,18,opt,name=reason,proto3" json:"reason,omitempty"`
-	Comments         []*CtlReviewComment    `protobuf:"bytes,19,rep,name=comments,proto3" json:"comments,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 仅 created / pushed / submitted：这一轮或这次提交带上的附件。
+	Attachments []*CtlAttachment `protobuf:"bytes,19,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// 仅 requested：请来审阅的 agent。
+	ToAgentSyncId string `protobuf:"bytes,20,opt,name=to_agent_sync_id,json=toAgentSyncId,proto3" json:"to_agent_sync_id,omitempty"`
+	ToAgentName   string `protobuf:"bytes,21,opt,name=to_agent_name,json=toAgentName,proto3" json:"to_agent_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewActivity) Reset() {
 	*x = CtlReviewActivity{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[286]
+	mi := &file_agentre_wire_wire_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21109,7 +21429,7 @@ func (x *CtlReviewActivity) String() string {
 func (*CtlReviewActivity) ProtoMessage() {}
 
 func (x *CtlReviewActivity) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[286]
+	mi := &file_agentre_wire_wire_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21122,7 +21442,7 @@ func (x *CtlReviewActivity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewActivity.ProtoReflect.Descriptor instead.
 func (*CtlReviewActivity) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{286}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *CtlReviewActivity) GetId() string {
@@ -21251,35 +21571,61 @@ func (x *CtlReviewActivity) GetReason() string {
 	return ""
 }
 
-func (x *CtlReviewActivity) GetComments() []*CtlReviewComment {
+func (x *CtlReviewActivity) GetAttachments() []*CtlAttachment {
 	if x != nil {
-		return x.Comments
+		return x.Attachments
 	}
 	return nil
 }
 
-// CtlReviewThread 是一条锚定在代码行范围上的审阅对话串。
+func (x *CtlReviewActivity) GetToAgentSyncId() string {
+	if x != nil {
+		return x.ToAgentSyncId
+	}
+	return ""
+}
+
+func (x *CtlReviewActivity) GetToAgentName() string {
+	if x != nil {
+		return x.ToAgentName
+	}
+	return ""
+}
+
+// CtlReviewThread 是一条审阅对话串：锚点可以是代码行、交付说明或文本附件的行、图片上的
+// 一个点、整个文件，或某一条完成清单项。
 type CtlReviewThread struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Round         int32                  `protobuf:"varint,2,opt,name=round,proto3" json:"round,omitempty"`
-	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	Side          string                 `protobuf:"bytes,4,opt,name=side,proto3" json:"side,omitempty"`
-	StartLine     int32                  `protobuf:"varint,5,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
-	EndLine       int32                  `protobuf:"varint,6,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
-	Snippet       string                 `protobuf:"bytes,7,opt,name=snippet,proto3" json:"snippet,omitempty"`
-	Resolved      bool                   `protobuf:"varint,8,opt,name=resolved,proto3" json:"resolved,omitempty"`
-	Draft         bool                   `protobuf:"varint,9,opt,name=draft,proto3" json:"draft,omitempty"`
-	Comments      []*CtlReviewComment    `protobuf:"bytes,10,rep,name=comments,proto3" json:"comments,omitempty"`
-	CreatedAt     int64                  `protobuf:"varint,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     int64                  `protobuf:"varint,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Round int32                  `protobuf:"varint,2,opt,name=round,proto3" json:"round,omitempty"`
+	// code | note_line | file_line | image | file | checklist
+	Anchor string `protobuf:"bytes,3,opt,name=anchor,proto3" json:"anchor,omitempty"`
+	// 代码路径；note_line / file_line / image / file 时是附件名。
+	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	// base | source（note_line / file_line 的 base = 上一版）。
+	Side      string              `protobuf:"bytes,5,opt,name=side,proto3" json:"side,omitempty"`
+	StartLine int32               `protobuf:"varint,6,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
+	EndLine   int32               `protobuf:"varint,7,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
+	Snippet   string              `protobuf:"bytes,8,opt,name=snippet,proto3" json:"snippet,omitempty"`
+	Resolved  bool                `protobuf:"varint,9,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	Draft     bool                `protobuf:"varint,10,opt,name=draft,proto3" json:"draft,omitempty"`
+	Comments  []*CtlReviewComment `protobuf:"bytes,11,rep,name=comments,proto3" json:"comments,omitempty"`
+	CreatedAt int64               `protobuf:"varint,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt int64               `protobuf:"varint,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// 被评论的那一版附件内容的 sha256。
+	AttachmentSha256 string `protobuf:"bytes,14,opt,name=attachment_sha256,json=attachmentSha256,proto3" json:"attachment_sha256,omitempty"`
+	// 仅图片：评论点占宽高的百分比（0–100），缩放后位置不变。
+	X float64 `protobuf:"fixed64,15,opt,name=x,proto3" json:"x,omitempty"`
+	Y float64 `protobuf:"fixed64,16,opt,name=y,proto3" json:"y,omitempty"`
+	// 仅 checklist：被评论的清单项 id。
+	ItemId        string `protobuf:"bytes,17,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewThread) Reset() {
 	*x = CtlReviewThread{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[287]
+	mi := &file_agentre_wire_wire_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21291,7 +21637,7 @@ func (x *CtlReviewThread) String() string {
 func (*CtlReviewThread) ProtoMessage() {}
 
 func (x *CtlReviewThread) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[287]
+	mi := &file_agentre_wire_wire_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21304,7 +21650,7 @@ func (x *CtlReviewThread) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewThread.ProtoReflect.Descriptor instead.
 func (*CtlReviewThread) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{287}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *CtlReviewThread) GetId() string {
@@ -21319,6 +21665,13 @@ func (x *CtlReviewThread) GetRound() int32 {
 		return x.Round
 	}
 	return 0
+}
+
+func (x *CtlReviewThread) GetAnchor() string {
+	if x != nil {
+		return x.Anchor
+	}
+	return ""
 }
 
 func (x *CtlReviewThread) GetPath() string {
@@ -21391,41 +21744,74 @@ func (x *CtlReviewThread) GetUpdatedAt() int64 {
 	return 0
 }
 
-// CtlReview 是一条代码审阅资源。时间字段均为 Unix 毫秒。
+func (x *CtlReviewThread) GetAttachmentSha256() string {
+	if x != nil {
+		return x.AttachmentSha256
+	}
+	return ""
+}
+
+func (x *CtlReviewThread) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *CtlReviewThread) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *CtlReviewThread) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+// CtlReview 是一条审阅资源。时间字段均为 Unix 毫秒。交付说明属于轮次，审阅本身没有描述。
 type CtlReview struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	ShortId       string                 `protobuf:"bytes,2,opt,name=short_id,json=shortId,proto3" json:"short_id,omitempty"`
-	Number        int64                  `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
-	Project       *CtlReviewProject      `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
-	Title         string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
-	SourceBranch  string                 `protobuf:"bytes,7,opt,name=source_branch,json=sourceBranch,proto3" json:"source_branch,omitempty"`
-	BaseBranch    string                 `protobuf:"bytes,8,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	Status        string                 `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
-	Round         int32                  `protobuf:"varint,10,opt,name=round,proto3" json:"round,omitempty"`
-	HeadSha       string                 `protobuf:"bytes,11,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
-	ApprovedHead  string                 `protobuf:"bytes,12,opt,name=approved_head,json=approvedHead,proto3" json:"approved_head,omitempty"`
-	MergedSha     string                 `protobuf:"bytes,13,opt,name=merged_sha,json=mergedSha,proto3" json:"merged_sha,omitempty"`
-	MergeMethod   string                 `protobuf:"bytes,14,opt,name=merge_method,json=mergeMethod,proto3" json:"merge_method,omitempty"`
-	UpstreamState string                 `protobuf:"bytes,15,opt,name=upstream_state,json=upstreamState,proto3" json:"upstream_state,omitempty"`
-	UpstreamError string                 `protobuf:"bytes,16,opt,name=upstream_error,json=upstreamError,proto3" json:"upstream_error,omitempty"`
-	Origin        *CtlReviewOrigin       `protobuf:"bytes,17,opt,name=origin,proto3" json:"origin,omitempty"`
-	Reviewer      *CtlReviewReviewer     `protobuf:"bytes,18,opt,name=reviewer,proto3" json:"reviewer,omitempty"`
-	Host          *CtlReviewHost         `protobuf:"bytes,19,opt,name=host,proto3" json:"host,omitempty"`
-	Issue         *CtlReviewIssue        `protobuf:"bytes,20,opt,name=issue,proto3" json:"issue,omitempty"`
-	Rounds        []*CtlReviewRound      `protobuf:"bytes,21,rep,name=rounds,proto3" json:"rounds,omitempty"`
-	Activities    []*CtlReviewActivity   `protobuf:"bytes,22,rep,name=activities,proto3" json:"activities,omitempty"`
-	Threads       []*CtlReviewThread     `protobuf:"bytes,23,rep,name=threads,proto3" json:"threads,omitempty"`
-	CreatedAt     int64                  `protobuf:"varint,24,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     int64                  `protobuf:"varint,25,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ShortId string                 `protobuf:"bytes,2,opt,name=short_id,json=shortId,proto3" json:"short_id,omitempty"`
+	// 本机编号；网页端不显示，跨端稳定的是 id 与 short_id。
+	Number  int64             `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	Project *CtlReviewProject `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
+	Title   string            `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	// 源分支为空 = 不带代码（发起时确定，之后的轮次不变）。
+	SourceBranch string `protobuf:"bytes,6,opt,name=source_branch,json=sourceBranch,proto3" json:"source_branch,omitempty"`
+	BaseBranch   string `protobuf:"bytes,7,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// pending | changes | approved | merged | closed
+	Status        string           `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"`
+	Round         int32            `protobuf:"varint,9,opt,name=round,proto3" json:"round,omitempty"`
+	HeadSha       string           `protobuf:"bytes,10,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	ApprovedHead  string           `protobuf:"bytes,11,opt,name=approved_head,json=approvedHead,proto3" json:"approved_head,omitempty"`
+	MergedSha     string           `protobuf:"bytes,12,opt,name=merged_sha,json=mergedSha,proto3" json:"merged_sha,omitempty"`
+	MergeMethod   string           `protobuf:"bytes,13,opt,name=merge_method,json=mergeMethod,proto3" json:"merge_method,omitempty"`
+	UpstreamState string           `protobuf:"bytes,14,opt,name=upstream_state,json=upstreamState,proto3" json:"upstream_state,omitempty"`
+	UpstreamError string           `protobuf:"bytes,15,opt,name=upstream_error,json=upstreamError,proto3" json:"upstream_error,omitempty"`
+	Origin        *CtlReviewOrigin `protobuf:"bytes,16,opt,name=origin,proto3" json:"origin,omitempty"`
+	// 至少一位；这一轮的结论只在 reviewers 里。
+	Reviewers  []*CtlReviewReviewer `protobuf:"bytes,17,rep,name=reviewers,proto3" json:"reviewers,omitempty"`
+	Host       *CtlReviewHost       `protobuf:"bytes,18,opt,name=host,proto3" json:"host,omitempty"`
+	Issue      *CtlReviewIssue      `protobuf:"bytes,19,opt,name=issue,proto3" json:"issue,omitempty"`
+	Rounds     []*CtlReviewRound    `protobuf:"bytes,20,rep,name=rounds,proto3" json:"rounds,omitempty"`
+	Activities []*CtlReviewActivity `protobuf:"bytes,21,rep,name=activities,proto3" json:"activities,omitempty"`
+	Threads    []*CtlReviewThread   `protobuf:"bytes,22,rep,name=threads,proto3" json:"threads,omitempty"`
+	// 概览时间线上的普通评论（不属于任何对话串）。
+	Comments      []*CtlReviewComment `protobuf:"bytes,23,rep,name=comments,proto3" json:"comments,omitempty"`
+	CreatedAt     int64               `protobuf:"varint,24,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     int64               `protobuf:"varint,25,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReview) Reset() {
 	*x = CtlReview{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[288]
+	mi := &file_agentre_wire_wire_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21437,7 +21823,7 @@ func (x *CtlReview) String() string {
 func (*CtlReview) ProtoMessage() {}
 
 func (x *CtlReview) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[288]
+	mi := &file_agentre_wire_wire_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21450,7 +21836,7 @@ func (x *CtlReview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReview.ProtoReflect.Descriptor instead.
 func (*CtlReview) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{288}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *CtlReview) GetId() string {
@@ -21484,13 +21870,6 @@ func (x *CtlReview) GetProject() *CtlReviewProject {
 func (x *CtlReview) GetTitle() string {
 	if x != nil {
 		return x.Title
-	}
-	return ""
-}
-
-func (x *CtlReview) GetDescription() string {
-	if x != nil {
-		return x.Description
 	}
 	return ""
 }
@@ -21572,9 +21951,9 @@ func (x *CtlReview) GetOrigin() *CtlReviewOrigin {
 	return nil
 }
 
-func (x *CtlReview) GetReviewer() *CtlReviewReviewer {
+func (x *CtlReview) GetReviewers() []*CtlReviewReviewer {
 	if x != nil {
-		return x.Reviewer
+		return x.Reviewers
 	}
 	return nil
 }
@@ -21614,6 +21993,13 @@ func (x *CtlReview) GetThreads() []*CtlReviewThread {
 	return nil
 }
 
+func (x *CtlReview) GetComments() []*CtlReviewComment {
+	if x != nil {
+		return x.Comments
+	}
+	return nil
+}
+
 func (x *CtlReview) GetCreatedAt() int64 {
 	if x != nil {
 		return x.CreatedAt
@@ -21637,7 +22023,7 @@ type CtlReviewCreateAction struct {
 
 func (x *CtlReviewCreateAction) Reset() {
 	*x = CtlReviewCreateAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[289]
+	mi := &file_agentre_wire_wire_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21649,7 +22035,7 @@ func (x *CtlReviewCreateAction) String() string {
 func (*CtlReviewCreateAction) ProtoMessage() {}
 
 func (x *CtlReviewCreateAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[289]
+	mi := &file_agentre_wire_wire_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21662,7 +22048,7 @@ func (x *CtlReviewCreateAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewCreateAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewCreateAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{289}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *CtlReviewCreateAction) GetReview() *CtlReview {
@@ -21673,17 +22059,26 @@ func (x *CtlReviewCreateAction) GetReview() *CtlReview {
 }
 
 type CtlReviewReadyAction struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	HeadSha       string                 `protobuf:"bytes,1,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
-	BaseSha       string                 `protobuf:"bytes,2,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
-	Commits       []*CtlReviewCommit     `protobuf:"bytes,3,rep,name=commits,proto3" json:"commits,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	HeadSha string                 `protobuf:"bytes,1,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	BaseSha string                 `protobuf:"bytes,2,opt,name=base_sha,json=baseSha,proto3" json:"base_sha,omitempty"`
+	Commits []*CtlReviewCommit     `protobuf:"bytes,3,rep,name=commits,proto3" json:"commits,omitempty"`
+	// 这一轮的交付说明；空 = 没写。
+	Note string `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`
+	// 本轮要带上的附件（同名即新版本）。
+	Attachments []*CtlAttachment `protobuf:"bytes,5,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// 本轮要拿掉的附件名。
+	RemoveAttachments []string `protobuf:"bytes,6,rep,name=remove_attachments,json=removeAttachments,proto3" json:"remove_attachments,omitempty"`
+	// 完成清单；checklist_set 为 true 时整份替换，否则沿用上一轮。
+	Checklist     []*CtlReviewChecklistItem `protobuf:"bytes,7,rep,name=checklist,proto3" json:"checklist,omitempty"`
+	ChecklistSet  bool                      `protobuf:"varint,8,opt,name=checklist_set,json=checklistSet,proto3" json:"checklist_set,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewReadyAction) Reset() {
 	*x = CtlReviewReadyAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[290]
+	mi := &file_agentre_wire_wire_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21695,7 +22090,7 @@ func (x *CtlReviewReadyAction) String() string {
 func (*CtlReviewReadyAction) ProtoMessage() {}
 
 func (x *CtlReviewReadyAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[290]
+	mi := &file_agentre_wire_wire_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21708,7 +22103,7 @@ func (x *CtlReviewReadyAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewReadyAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewReadyAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{290}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *CtlReviewReadyAction) GetHeadSha() string {
@@ -21732,18 +22127,57 @@ func (x *CtlReviewReadyAction) GetCommits() []*CtlReviewCommit {
 	return nil
 }
 
+func (x *CtlReviewReadyAction) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *CtlReviewReadyAction) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *CtlReviewReadyAction) GetRemoveAttachments() []string {
+	if x != nil {
+		return x.RemoveAttachments
+	}
+	return nil
+}
+
+func (x *CtlReviewReadyAction) GetChecklist() []*CtlReviewChecklistItem {
+	if x != nil {
+		return x.Checklist
+	}
+	return nil
+}
+
+func (x *CtlReviewReadyAction) GetChecklistSet() bool {
+	if x != nil {
+		return x.ChecklistSet
+	}
+	return false
+}
+
 type CtlReviewSubmitAction struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Verdict       string                 `protobuf:"bytes,1,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	Summary       string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
-	FixAgent      string                 `protobuf:"bytes,3,opt,name=fix_agent,json=fixAgent,proto3" json:"fix_agent,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// changes | approve
+	Verdict     string           `protobuf:"bytes,1,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	Summary     string           `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	FixAgent    string           `protobuf:"bytes,3,opt,name=fix_agent,json=fixAgent,proto3" json:"fix_agent,omitempty"`
+	Attachments []*CtlAttachment `protobuf:"bytes,4,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// 我眼前这一轮的序号；0 = 当前轮。
+	ViewedRound   int32 `protobuf:"varint,5,opt,name=viewed_round,json=viewedRound,proto3" json:"viewed_round,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewSubmitAction) Reset() {
 	*x = CtlReviewSubmitAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[291]
+	mi := &file_agentre_wire_wire_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21755,7 +22189,7 @@ func (x *CtlReviewSubmitAction) String() string {
 func (*CtlReviewSubmitAction) ProtoMessage() {}
 
 func (x *CtlReviewSubmitAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[291]
+	mi := &file_agentre_wire_wire_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21768,7 +22202,7 @@ func (x *CtlReviewSubmitAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewSubmitAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewSubmitAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{291}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *CtlReviewSubmitAction) GetVerdict() string {
@@ -21792,6 +22226,20 @@ func (x *CtlReviewSubmitAction) GetFixAgent() string {
 	return ""
 }
 
+func (x *CtlReviewSubmitAction) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *CtlReviewSubmitAction) GetViewedRound() int32 {
+	if x != nil {
+		return x.ViewedRound
+	}
+	return 0
+}
+
 type CtlReviewCloseAction struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -21800,7 +22248,7 @@ type CtlReviewCloseAction struct {
 
 func (x *CtlReviewCloseAction) Reset() {
 	*x = CtlReviewCloseAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[292]
+	mi := &file_agentre_wire_wire_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21812,7 +22260,7 @@ func (x *CtlReviewCloseAction) String() string {
 func (*CtlReviewCloseAction) ProtoMessage() {}
 
 func (x *CtlReviewCloseAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[292]
+	mi := &file_agentre_wire_wire_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21825,7 +22273,7 @@ func (x *CtlReviewCloseAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewCloseAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewCloseAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{292}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{295}
 }
 
 type CtlReviewReopenAction struct {
@@ -21836,7 +22284,7 @@ type CtlReviewReopenAction struct {
 
 func (x *CtlReviewReopenAction) Reset() {
 	*x = CtlReviewReopenAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[293]
+	mi := &file_agentre_wire_wire_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21848,7 +22296,7 @@ func (x *CtlReviewReopenAction) String() string {
 func (*CtlReviewReopenAction) ProtoMessage() {}
 
 func (x *CtlReviewReopenAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[293]
+	mi := &file_agentre_wire_wire_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21861,7 +22309,7 @@ func (x *CtlReviewReopenAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewReopenAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewReopenAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{293}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{296}
 }
 
 type CtlReviewMergeAction struct {
@@ -21874,7 +22322,7 @@ type CtlReviewMergeAction struct {
 
 func (x *CtlReviewMergeAction) Reset() {
 	*x = CtlReviewMergeAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[294]
+	mi := &file_agentre_wire_wire_proto_msgTypes[297]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21886,7 +22334,7 @@ func (x *CtlReviewMergeAction) String() string {
 func (*CtlReviewMergeAction) ProtoMessage() {}
 
 func (x *CtlReviewMergeAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[294]
+	mi := &file_agentre_wire_wire_proto_msgTypes[297]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21899,7 +22347,7 @@ func (x *CtlReviewMergeAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewMergeAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewMergeAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{294}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{297}
 }
 
 func (x *CtlReviewMergeAction) GetMethod() string {
@@ -21917,20 +22365,29 @@ func (x *CtlReviewMergeAction) GetMergedSha() string {
 }
 
 type CtlReviewOpenThreadAction struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Side          string                 `protobuf:"bytes,2,opt,name=side,proto3" json:"side,omitempty"`
-	StartLine     int32                  `protobuf:"varint,3,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
-	EndLine       int32                  `protobuf:"varint,4,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
-	Body          string                 `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
-	Snippet       string                 `protobuf:"bytes,6,opt,name=snippet,proto3" json:"snippet,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 锚点类型，见 CtlReviewThread.anchor。
+	Anchor    string `protobuf:"bytes,1,opt,name=anchor,proto3" json:"anchor,omitempty"`
+	Path      string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Side      string `protobuf:"bytes,3,opt,name=side,proto3" json:"side,omitempty"`
+	StartLine int32  `protobuf:"varint,4,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
+	EndLine   int32  `protobuf:"varint,5,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
+	// 仅图片：评论点占宽高的百分比。
+	X float64 `protobuf:"fixed64,6,opt,name=x,proto3" json:"x,omitempty"`
+	Y float64 `protobuf:"fixed64,7,opt,name=y,proto3" json:"y,omitempty"`
+	// 仅 checklist：清单项 id。
+	Item string `protobuf:"bytes,8,opt,name=item,proto3" json:"item,omitempty"`
+	Body string `protobuf:"bytes,9,opt,name=body,proto3" json:"body,omitempty"`
+	// 被评论的原代码片段；执行者读不到宿主时由调用方带上。
+	Snippet       string           `protobuf:"bytes,10,opt,name=snippet,proto3" json:"snippet,omitempty"`
+	Attachments   []*CtlAttachment `protobuf:"bytes,11,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewOpenThreadAction) Reset() {
 	*x = CtlReviewOpenThreadAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[295]
+	mi := &file_agentre_wire_wire_proto_msgTypes[298]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21942,7 +22399,7 @@ func (x *CtlReviewOpenThreadAction) String() string {
 func (*CtlReviewOpenThreadAction) ProtoMessage() {}
 
 func (x *CtlReviewOpenThreadAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[295]
+	mi := &file_agentre_wire_wire_proto_msgTypes[298]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21955,7 +22412,14 @@ func (x *CtlReviewOpenThreadAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewOpenThreadAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewOpenThreadAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{295}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{298}
+}
+
+func (x *CtlReviewOpenThreadAction) GetAnchor() string {
+	if x != nil {
+		return x.Anchor
+	}
+	return ""
 }
 
 func (x *CtlReviewOpenThreadAction) GetPath() string {
@@ -21986,6 +22450,27 @@ func (x *CtlReviewOpenThreadAction) GetEndLine() int32 {
 	return 0
 }
 
+func (x *CtlReviewOpenThreadAction) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *CtlReviewOpenThreadAction) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *CtlReviewOpenThreadAction) GetItem() string {
+	if x != nil {
+		return x.Item
+	}
+	return ""
+}
+
 func (x *CtlReviewOpenThreadAction) GetBody() string {
 	if x != nil {
 		return x.Body
@@ -22000,18 +22485,25 @@ func (x *CtlReviewOpenThreadAction) GetSnippet() string {
 	return ""
 }
 
+func (x *CtlReviewOpenThreadAction) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
 type CtlReviewReplyAction struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Thread        string                 `protobuf:"bytes,1,opt,name=thread,proto3" json:"thread,omitempty"`
-	Activity      string                 `protobuf:"bytes,2,opt,name=activity,proto3" json:"activity,omitempty"`
-	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	Body          string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	Attachments   []*CtlAttachment       `protobuf:"bytes,3,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewReplyAction) Reset() {
 	*x = CtlReviewReplyAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[296]
+	mi := &file_agentre_wire_wire_proto_msgTypes[299]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22023,7 +22515,7 @@ func (x *CtlReviewReplyAction) String() string {
 func (*CtlReviewReplyAction) ProtoMessage() {}
 
 func (x *CtlReviewReplyAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[296]
+	mi := &file_agentre_wire_wire_proto_msgTypes[299]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22036,7 +22528,7 @@ func (x *CtlReviewReplyAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewReplyAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewReplyAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{296}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{299}
 }
 
 func (x *CtlReviewReplyAction) GetThread() string {
@@ -22046,18 +22538,71 @@ func (x *CtlReviewReplyAction) GetThread() string {
 	return ""
 }
 
-func (x *CtlReviewReplyAction) GetActivity() string {
-	if x != nil {
-		return x.Activity
-	}
-	return ""
-}
-
 func (x *CtlReviewReplyAction) GetBody() string {
 	if x != nil {
 		return x.Body
 	}
 	return ""
+}
+
+func (x *CtlReviewReplyAction) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+// CtlReviewCommentAction 是概览时间线上的一条普通评论：不落在具体位置，也不改变审阅状态。
+type CtlReviewCommentAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Body          string                 `protobuf:"bytes,1,opt,name=body,proto3" json:"body,omitempty"`
+	Attachments   []*CtlAttachment       `protobuf:"bytes,2,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlReviewCommentAction) Reset() {
+	*x = CtlReviewCommentAction{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[300]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlReviewCommentAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlReviewCommentAction) ProtoMessage() {}
+
+func (x *CtlReviewCommentAction) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[300]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlReviewCommentAction.ProtoReflect.Descriptor instead.
+func (*CtlReviewCommentAction) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{300}
+}
+
+func (x *CtlReviewCommentAction) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *CtlReviewCommentAction) GetAttachments() []*CtlAttachment {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
 }
 
 type CtlReviewResolveAction struct {
@@ -22070,7 +22615,7 @@ type CtlReviewResolveAction struct {
 
 func (x *CtlReviewResolveAction) Reset() {
 	*x = CtlReviewResolveAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[297]
+	mi := &file_agentre_wire_wire_proto_msgTypes[301]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22082,7 +22627,7 @@ func (x *CtlReviewResolveAction) String() string {
 func (*CtlReviewResolveAction) ProtoMessage() {}
 
 func (x *CtlReviewResolveAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[297]
+	mi := &file_agentre_wire_wire_proto_msgTypes[301]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22095,7 +22640,7 @@ func (x *CtlReviewResolveAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewResolveAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewResolveAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{297}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{301}
 }
 
 func (x *CtlReviewResolveAction) GetThread() string {
@@ -22112,18 +22657,72 @@ func (x *CtlReviewResolveAction) GetResolved() bool {
 	return false
 }
 
+type CtlReviewMarkAction struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Item  string                 `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	// approved | changes；空 = 取消标记。
+	Mark          string `protobuf:"bytes,2,opt,name=mark,proto3" json:"mark,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlReviewMarkAction) Reset() {
+	*x = CtlReviewMarkAction{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[302]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlReviewMarkAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlReviewMarkAction) ProtoMessage() {}
+
+func (x *CtlReviewMarkAction) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[302]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlReviewMarkAction.ProtoReflect.Descriptor instead.
+func (*CtlReviewMarkAction) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{302}
+}
+
+func (x *CtlReviewMarkAction) GetItem() string {
+	if x != nil {
+		return x.Item
+	}
+	return ""
+}
+
+func (x *CtlReviewMarkAction) GetMark() string {
+	if x != nil {
+		return x.Mark
+	}
+	return ""
+}
+
 type CtlReviewLinkConversationAction struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Role              string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"` // origin | reviewer
-	Conversation      string                 `protobuf:"bytes,2,opt,name=conversation,proto3" json:"conversation,omitempty"`
-	DeviceFingerprint string                 `protobuf:"bytes,3,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
+	AgentSyncId       string                 `protobuf:"bytes,2,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
+	Conversation      string                 `protobuf:"bytes,3,opt,name=conversation,proto3" json:"conversation,omitempty"`
+	DeviceFingerprint string                 `protobuf:"bytes,4,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CtlReviewLinkConversationAction) Reset() {
 	*x = CtlReviewLinkConversationAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[298]
+	mi := &file_agentre_wire_wire_proto_msgTypes[303]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22135,7 +22734,7 @@ func (x *CtlReviewLinkConversationAction) String() string {
 func (*CtlReviewLinkConversationAction) ProtoMessage() {}
 
 func (x *CtlReviewLinkConversationAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[298]
+	mi := &file_agentre_wire_wire_proto_msgTypes[303]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22148,12 +22747,19 @@ func (x *CtlReviewLinkConversationAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewLinkConversationAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewLinkConversationAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{298}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{303}
 }
 
 func (x *CtlReviewLinkConversationAction) GetRole() string {
 	if x != nil {
 		return x.Role
+	}
+	return ""
+}
+
+func (x *CtlReviewLinkConversationAction) GetAgentSyncId() string {
+	if x != nil {
+		return x.AgentSyncId
 	}
 	return ""
 }
@@ -22188,6 +22794,8 @@ type CtlReviewAction struct {
 	//	*CtlReviewAction_Resolve
 	//	*CtlReviewAction_Create
 	//	*CtlReviewAction_LinkConversation
+	//	*CtlReviewAction_Comment
+	//	*CtlReviewAction_Mark
 	Action        isCtlReviewAction_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -22195,7 +22803,7 @@ type CtlReviewAction struct {
 
 func (x *CtlReviewAction) Reset() {
 	*x = CtlReviewAction{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[299]
+	mi := &file_agentre_wire_wire_proto_msgTypes[304]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22207,7 +22815,7 @@ func (x *CtlReviewAction) String() string {
 func (*CtlReviewAction) ProtoMessage() {}
 
 func (x *CtlReviewAction) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[299]
+	mi := &file_agentre_wire_wire_proto_msgTypes[304]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22220,7 +22828,7 @@ func (x *CtlReviewAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewAction.ProtoReflect.Descriptor instead.
 func (*CtlReviewAction) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{299}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{304}
 }
 
 func (x *CtlReviewAction) GetRef() string {
@@ -22327,6 +22935,24 @@ func (x *CtlReviewAction) GetLinkConversation() *CtlReviewLinkConversationAction
 	return nil
 }
 
+func (x *CtlReviewAction) GetComment() *CtlReviewCommentAction {
+	if x != nil {
+		if x, ok := x.Action.(*CtlReviewAction_Comment); ok {
+			return x.Comment
+		}
+	}
+	return nil
+}
+
+func (x *CtlReviewAction) GetMark() *CtlReviewMarkAction {
+	if x != nil {
+		if x, ok := x.Action.(*CtlReviewAction_Mark); ok {
+			return x.Mark
+		}
+	}
+	return nil
+}
+
 type isCtlReviewAction_Action interface {
 	isCtlReviewAction_Action()
 }
@@ -22371,6 +22997,14 @@ type CtlReviewAction_LinkConversation struct {
 	LinkConversation *CtlReviewLinkConversationAction `protobuf:"bytes,11,opt,name=link_conversation,json=linkConversation,proto3,oneof"`
 }
 
+type CtlReviewAction_Comment struct {
+	Comment *CtlReviewCommentAction `protobuf:"bytes,12,opt,name=comment,proto3,oneof"`
+}
+
+type CtlReviewAction_Mark struct {
+	Mark *CtlReviewMarkAction `protobuf:"bytes,13,opt,name=mark,proto3,oneof"`
+}
+
 func (*CtlReviewAction_Ready) isCtlReviewAction_Action() {}
 
 func (*CtlReviewAction_Submit) isCtlReviewAction_Action() {}
@@ -22391,21 +23025,29 @@ func (*CtlReviewAction_Create) isCtlReviewAction_Action() {}
 
 func (*CtlReviewAction_LinkConversation) isCtlReviewAction_Action() {}
 
+func (*CtlReviewAction_Comment) isCtlReviewAction_Action() {}
+
+func (*CtlReviewAction_Mark) isCtlReviewAction_Action() {}
+
 // CtlReviewDelivery 仅由账号服务端在需要向 agent 投递消息时填写；服务端自身不直接发消息。
 type CtlReviewDelivery struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Conversation      string                 `protobuf:"bytes,1,opt,name=conversation,proto3" json:"conversation,omitempty"`
-	DeviceFingerprint string                 `protobuf:"bytes,2,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
-	AgentSyncId       string                 `protobuf:"bytes,3,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
-	ProjectSyncId     string                 `protobuf:"bytes,4,opt,name=project_sync_id,json=projectSyncId,proto3" json:"project_sync_id,omitempty"`
-	Text              string                 `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// origin | reviewer
+	Role              string `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	Conversation      string `protobuf:"bytes,2,opt,name=conversation,proto3" json:"conversation,omitempty"`
+	DeviceFingerprint string `protobuf:"bytes,3,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
+	AgentSyncId       string `protobuf:"bytes,4,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
+	ProjectSyncId     string `protobuf:"bytes,5,opt,name=project_sync_id,json=projectSyncId,proto3" json:"project_sync_id,omitempty"`
+	Text              string `protobuf:"bytes,6,opt,name=text,proto3" json:"text,omitempty"`
+	// 这条投递对应的评论或回复 id：取件方据此把「排队中」换成已发出。
+	CommentId     string `protobuf:"bytes,7,opt,name=comment_id,json=commentId,proto3" json:"comment_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CtlReviewDelivery) Reset() {
 	*x = CtlReviewDelivery{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[300]
+	mi := &file_agentre_wire_wire_proto_msgTypes[305]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22417,7 +23059,7 @@ func (x *CtlReviewDelivery) String() string {
 func (*CtlReviewDelivery) ProtoMessage() {}
 
 func (x *CtlReviewDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[300]
+	mi := &file_agentre_wire_wire_proto_msgTypes[305]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22430,7 +23072,14 @@ func (x *CtlReviewDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewDelivery.ProtoReflect.Descriptor instead.
 func (*CtlReviewDelivery) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{300}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{305}
+}
+
+func (x *CtlReviewDelivery) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
 }
 
 func (x *CtlReviewDelivery) GetConversation() string {
@@ -22468,6 +23117,13 @@ func (x *CtlReviewDelivery) GetText() string {
 	return ""
 }
 
+func (x *CtlReviewDelivery) GetCommentId() string {
+	if x != nil {
+		return x.CommentId
+	}
+	return ""
+}
+
 // CtlReviewActionRefusal 描述审阅动作的结构化拒绝原因（包括 needs_host 与业务规则拒绝），
 // 让 agrctl 在各执行端上输出一致的拒绝信息。
 type CtlReviewActionRefusal struct {
@@ -22483,7 +23139,7 @@ type CtlReviewActionRefusal struct {
 
 func (x *CtlReviewActionRefusal) Reset() {
 	*x = CtlReviewActionRefusal{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[301]
+	mi := &file_agentre_wire_wire_proto_msgTypes[306]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22495,7 +23151,7 @@ func (x *CtlReviewActionRefusal) String() string {
 func (*CtlReviewActionRefusal) ProtoMessage() {}
 
 func (x *CtlReviewActionRefusal) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[301]
+	mi := &file_agentre_wire_wire_proto_msgTypes[306]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22508,7 +23164,7 @@ func (x *CtlReviewActionRefusal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewActionRefusal.ProtoReflect.Descriptor instead.
 func (*CtlReviewActionRefusal) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{301}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{306}
 }
 
 func (x *CtlReviewActionRefusal) GetCode() string {
@@ -22548,9 +23204,10 @@ func (x *CtlReviewActionRefusal) GetHostPath() string {
 
 // CtlReviewActionResult 是 CtlReviewAction 的执行结果。
 type CtlReviewActionResult struct {
-	state         protoimpl.MessageState  `protogen:"open.v1"`
-	Review        *CtlReview              `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
-	Delivery      *CtlReviewDelivery      `protobuf:"bytes,2,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Review *CtlReview             `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
+	// 只有账号服务端会填：它自己不发消息，把该发的投递交回调用方。
+	Deliveries    []*CtlReviewDelivery    `protobuf:"bytes,2,rep,name=deliveries,proto3" json:"deliveries,omitempty"`
 	Refusal       *CtlReviewActionRefusal `protobuf:"bytes,3,opt,name=refusal,proto3" json:"refusal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -22558,7 +23215,7 @@ type CtlReviewActionResult struct {
 
 func (x *CtlReviewActionResult) Reset() {
 	*x = CtlReviewActionResult{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[302]
+	mi := &file_agentre_wire_wire_proto_msgTypes[307]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22570,7 +23227,7 @@ func (x *CtlReviewActionResult) String() string {
 func (*CtlReviewActionResult) ProtoMessage() {}
 
 func (x *CtlReviewActionResult) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[302]
+	mi := &file_agentre_wire_wire_proto_msgTypes[307]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22583,7 +23240,7 @@ func (x *CtlReviewActionResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlReviewActionResult.ProtoReflect.Descriptor instead.
 func (*CtlReviewActionResult) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{302}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{307}
 }
 
 func (x *CtlReviewActionResult) GetReview() *CtlReview {
@@ -22593,9 +23250,9 @@ func (x *CtlReviewActionResult) GetReview() *CtlReview {
 	return nil
 }
 
-func (x *CtlReviewActionResult) GetDelivery() *CtlReviewDelivery {
+func (x *CtlReviewActionResult) GetDeliveries() []*CtlReviewDelivery {
 	if x != nil {
-		return x.Delivery
+		return x.Deliveries
 	}
 	return nil
 }
@@ -22605,6 +23262,278 @@ func (x *CtlReviewActionResult) GetRefusal() *CtlReviewActionRefusal {
 		return x.Refusal
 	}
 	return nil
+}
+
+// CtlAttachmentPut 是附件内容的一块：按 offset 顺序上传，同一份内容的后续分块沿用同一个
+// upload_id。data 不超过 512 KiB：账号服务端的 ctl 请求体上限是 1 MiB，而 bytes 在
+// protojson 里按 base64 膨胀 4/3。
+type CtlAttachmentPut struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	UploadId string                 `protobuf:"bytes,1,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`
+	Name     string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Mime     string                 `protobuf:"bytes,3,opt,name=mime,proto3" json:"mime,omitempty"`
+	// 整份内容的字节数，与 sha256 一起由执行者校验。
+	Size          int64  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	Sha256        string `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Offset        int64  `protobuf:"varint,6,opt,name=offset,proto3" json:"offset,omitempty"`
+	Data          []byte `protobuf:"bytes,7,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlAttachmentPut) Reset() {
+	*x = CtlAttachmentPut{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[308]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlAttachmentPut) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlAttachmentPut) ProtoMessage() {}
+
+func (x *CtlAttachmentPut) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[308]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlAttachmentPut.ProtoReflect.Descriptor instead.
+func (*CtlAttachmentPut) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{308}
+}
+
+func (x *CtlAttachmentPut) GetUploadId() string {
+	if x != nil {
+		return x.UploadId
+	}
+	return ""
+}
+
+func (x *CtlAttachmentPut) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CtlAttachmentPut) GetMime() string {
+	if x != nil {
+		return x.Mime
+	}
+	return ""
+}
+
+func (x *CtlAttachmentPut) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *CtlAttachmentPut) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *CtlAttachmentPut) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *CtlAttachmentPut) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type CtlAttachmentPutResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	UploadId string                 `protobuf:"bytes,1,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`
+	// 已收下的字节数（= 下一块的 offset）。
+	Received int64 `protobuf:"varint,2,opt,name=received,proto3" json:"received,omitempty"`
+	// 整份内容收齐且 size / sha256 校验通过时给出。
+	Attachment    *CtlAttachment `protobuf:"bytes,3,opt,name=attachment,proto3" json:"attachment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlAttachmentPutResponse) Reset() {
+	*x = CtlAttachmentPutResponse{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[309]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlAttachmentPutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlAttachmentPutResponse) ProtoMessage() {}
+
+func (x *CtlAttachmentPutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[309]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlAttachmentPutResponse.ProtoReflect.Descriptor instead.
+func (*CtlAttachmentPutResponse) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{309}
+}
+
+func (x *CtlAttachmentPutResponse) GetUploadId() string {
+	if x != nil {
+		return x.UploadId
+	}
+	return ""
+}
+
+func (x *CtlAttachmentPutResponse) GetReceived() int64 {
+	if x != nil {
+		return x.Received
+	}
+	return 0
+}
+
+func (x *CtlAttachmentPutResponse) GetAttachment() *CtlAttachment {
+	if x != nil {
+		return x.Attachment
+	}
+	return nil
+}
+
+// CtlAttachmentGet 取回一份附件内容的一段。ref 是附件的 id 前缀或完整 sha256。
+type CtlAttachmentGet struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           string                 `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	Offset        int64                  `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlAttachmentGet) Reset() {
+	*x = CtlAttachmentGet{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[310]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlAttachmentGet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlAttachmentGet) ProtoMessage() {}
+
+func (x *CtlAttachmentGet) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[310]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlAttachmentGet.ProtoReflect.Descriptor instead.
+func (*CtlAttachmentGet) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{310}
+}
+
+func (x *CtlAttachmentGet) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *CtlAttachmentGet) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type CtlAttachmentGetResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Attachment *CtlAttachment         `protobuf:"bytes,1,opt,name=attachment,proto3" json:"attachment,omitempty"`
+	// 这一块内容，不超过 512 KiB。
+	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	Eof           bool   `protobuf:"varint,3,opt,name=eof,proto3" json:"eof,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CtlAttachmentGetResponse) Reset() {
+	*x = CtlAttachmentGetResponse{}
+	mi := &file_agentre_wire_wire_proto_msgTypes[311]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CtlAttachmentGetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CtlAttachmentGetResponse) ProtoMessage() {}
+
+func (x *CtlAttachmentGetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agentre_wire_wire_proto_msgTypes[311]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CtlAttachmentGetResponse.ProtoReflect.Descriptor instead.
+func (*CtlAttachmentGetResponse) Descriptor() ([]byte, []int) {
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{311}
+}
+
+func (x *CtlAttachmentGetResponse) GetAttachment() *CtlAttachment {
+	if x != nil {
+		return x.Attachment
+	}
+	return nil
+}
+
+func (x *CtlAttachmentGetResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *CtlAttachmentGetResponse) GetEof() bool {
+	if x != nil {
+		return x.Eof
+	}
+	return false
 }
 
 // CtlResource 是任意一类资源的文档。
@@ -22627,7 +23556,7 @@ type CtlResource struct {
 
 func (x *CtlResource) Reset() {
 	*x = CtlResource{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[303]
+	mi := &file_agentre_wire_wire_proto_msgTypes[312]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22639,7 +23568,7 @@ func (x *CtlResource) String() string {
 func (*CtlResource) ProtoMessage() {}
 
 func (x *CtlResource) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[303]
+	mi := &file_agentre_wire_wire_proto_msgTypes[312]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22652,7 +23581,7 @@ func (x *CtlResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlResource.ProtoReflect.Descriptor instead.
 func (*CtlResource) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{303}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{312}
 }
 
 func (x *CtlResource) GetDoc() isCtlResource_Doc {
@@ -22798,7 +23727,7 @@ type CtlListRequest struct {
 
 func (x *CtlListRequest) Reset() {
 	*x = CtlListRequest{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[304]
+	mi := &file_agentre_wire_wire_proto_msgTypes[313]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22810,7 +23739,7 @@ func (x *CtlListRequest) String() string {
 func (*CtlListRequest) ProtoMessage() {}
 
 func (x *CtlListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[304]
+	mi := &file_agentre_wire_wire_proto_msgTypes[313]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22823,7 +23752,7 @@ func (x *CtlListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlListRequest.ProtoReflect.Descriptor instead.
 func (*CtlListRequest) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{304}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{313}
 }
 
 func (x *CtlListRequest) GetKind() CtlKind {
@@ -22856,7 +23785,7 @@ type CtlListResponse struct {
 
 func (x *CtlListResponse) Reset() {
 	*x = CtlListResponse{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[305]
+	mi := &file_agentre_wire_wire_proto_msgTypes[314]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22868,7 +23797,7 @@ func (x *CtlListResponse) String() string {
 func (*CtlListResponse) ProtoMessage() {}
 
 func (x *CtlListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[305]
+	mi := &file_agentre_wire_wire_proto_msgTypes[314]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22881,7 +23810,7 @@ func (x *CtlListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlListResponse.ProtoReflect.Descriptor instead.
 func (*CtlListResponse) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{305}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{314}
 }
 
 func (x *CtlListResponse) GetItems() []*CtlResource {
@@ -22903,7 +23832,7 @@ type CtlGetRequest struct {
 
 func (x *CtlGetRequest) Reset() {
 	*x = CtlGetRequest{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[306]
+	mi := &file_agentre_wire_wire_proto_msgTypes[315]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22915,7 +23844,7 @@ func (x *CtlGetRequest) String() string {
 func (*CtlGetRequest) ProtoMessage() {}
 
 func (x *CtlGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[306]
+	mi := &file_agentre_wire_wire_proto_msgTypes[315]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22928,7 +23857,7 @@ func (x *CtlGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlGetRequest.ProtoReflect.Descriptor instead.
 func (*CtlGetRequest) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{306}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{315}
 }
 
 func (x *CtlGetRequest) GetKind() CtlKind {
@@ -22961,7 +23890,7 @@ type CtlGetResponse struct {
 
 func (x *CtlGetResponse) Reset() {
 	*x = CtlGetResponse{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[307]
+	mi := &file_agentre_wire_wire_proto_msgTypes[316]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22973,7 +23902,7 @@ func (x *CtlGetResponse) String() string {
 func (*CtlGetResponse) ProtoMessage() {}
 
 func (x *CtlGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[307]
+	mi := &file_agentre_wire_wire_proto_msgTypes[316]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22986,7 +23915,7 @@ func (x *CtlGetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlGetResponse.ProtoReflect.Descriptor instead.
 func (*CtlGetResponse) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{307}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{316}
 }
 
 func (x *CtlGetResponse) GetResource() *CtlResource {
@@ -23026,7 +23955,7 @@ type CtlWriteRequest struct {
 
 func (x *CtlWriteRequest) Reset() {
 	*x = CtlWriteRequest{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[308]
+	mi := &file_agentre_wire_wire_proto_msgTypes[317]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23038,7 +23967,7 @@ func (x *CtlWriteRequest) String() string {
 func (*CtlWriteRequest) ProtoMessage() {}
 
 func (x *CtlWriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[308]
+	mi := &file_agentre_wire_wire_proto_msgTypes[317]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23051,7 +23980,7 @@ func (x *CtlWriteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlWriteRequest.ProtoReflect.Descriptor instead.
 func (*CtlWriteRequest) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{308}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{317}
 }
 
 func (x *CtlWriteRequest) GetOp() CtlOp {
@@ -23150,7 +24079,7 @@ type CtlCallerInfo struct {
 
 func (x *CtlCallerInfo) Reset() {
 	*x = CtlCallerInfo{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[309]
+	mi := &file_agentre_wire_wire_proto_msgTypes[318]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23162,7 +24091,7 @@ func (x *CtlCallerInfo) String() string {
 func (*CtlCallerInfo) ProtoMessage() {}
 
 func (x *CtlCallerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[309]
+	mi := &file_agentre_wire_wire_proto_msgTypes[318]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23175,7 +24104,7 @@ func (x *CtlCallerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlCallerInfo.ProtoReflect.Descriptor instead.
 func (*CtlCallerInfo) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{309}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{318}
 }
 
 func (x *CtlCallerInfo) GetParentProcess() string {
@@ -23213,7 +24142,7 @@ type CtlFieldChange struct {
 
 func (x *CtlFieldChange) Reset() {
 	*x = CtlFieldChange{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[310]
+	mi := &file_agentre_wire_wire_proto_msgTypes[319]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23225,7 +24154,7 @@ func (x *CtlFieldChange) String() string {
 func (*CtlFieldChange) ProtoMessage() {}
 
 func (x *CtlFieldChange) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[310]
+	mi := &file_agentre_wire_wire_proto_msgTypes[319]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23238,7 +24167,7 @@ func (x *CtlFieldChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlFieldChange.ProtoReflect.Descriptor instead.
 func (*CtlFieldChange) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{310}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{319}
 }
 
 func (x *CtlFieldChange) GetField() string {
@@ -23285,7 +24214,7 @@ type CtlChange struct {
 
 func (x *CtlChange) Reset() {
 	*x = CtlChange{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[311]
+	mi := &file_agentre_wire_wire_proto_msgTypes[320]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23297,7 +24226,7 @@ func (x *CtlChange) String() string {
 func (*CtlChange) ProtoMessage() {}
 
 func (x *CtlChange) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[311]
+	mi := &file_agentre_wire_wire_proto_msgTypes[320]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23310,7 +24239,7 @@ func (x *CtlChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlChange.ProtoReflect.Descriptor instead.
 func (*CtlChange) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{311}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{320}
 }
 
 func (x *CtlChange) GetOp() CtlOp {
@@ -23373,7 +24302,7 @@ type CtlWriteResponse struct {
 
 func (x *CtlWriteResponse) Reset() {
 	*x = CtlWriteResponse{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[312]
+	mi := &file_agentre_wire_wire_proto_msgTypes[321]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23385,7 +24314,7 @@ func (x *CtlWriteResponse) String() string {
 func (*CtlWriteResponse) ProtoMessage() {}
 
 func (x *CtlWriteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[312]
+	mi := &file_agentre_wire_wire_proto_msgTypes[321]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23398,7 +24327,7 @@ func (x *CtlWriteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlWriteResponse.ProtoReflect.Descriptor instead.
 func (*CtlWriteResponse) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{312}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{321}
 }
 
 func (x *CtlWriteResponse) GetId() int64 {
@@ -23452,6 +24381,8 @@ type CtlRequest struct {
 	//	*CtlRequest_Get
 	//	*CtlRequest_Write
 	//	*CtlRequest_ReviewAction
+	//	*CtlRequest_AttachmentPut
+	//	*CtlRequest_AttachmentGet
 	Op            isCtlRequest_Op `protobuf_oneof:"op"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -23459,7 +24390,7 @@ type CtlRequest struct {
 
 func (x *CtlRequest) Reset() {
 	*x = CtlRequest{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[313]
+	mi := &file_agentre_wire_wire_proto_msgTypes[322]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23471,7 +24402,7 @@ func (x *CtlRequest) String() string {
 func (*CtlRequest) ProtoMessage() {}
 
 func (x *CtlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[313]
+	mi := &file_agentre_wire_wire_proto_msgTypes[322]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23484,7 +24415,7 @@ func (x *CtlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlRequest.ProtoReflect.Descriptor instead.
 func (*CtlRequest) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{313}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{322}
 }
 
 func (x *CtlRequest) GetOp() isCtlRequest_Op {
@@ -23530,6 +24461,24 @@ func (x *CtlRequest) GetReviewAction() *CtlReviewAction {
 	return nil
 }
 
+func (x *CtlRequest) GetAttachmentPut() *CtlAttachmentPut {
+	if x != nil {
+		if x, ok := x.Op.(*CtlRequest_AttachmentPut); ok {
+			return x.AttachmentPut
+		}
+	}
+	return nil
+}
+
+func (x *CtlRequest) GetAttachmentGet() *CtlAttachmentGet {
+	if x != nil {
+		if x, ok := x.Op.(*CtlRequest_AttachmentGet); ok {
+			return x.AttachmentGet
+		}
+	}
+	return nil
+}
+
 type isCtlRequest_Op interface {
 	isCtlRequest_Op()
 }
@@ -23550,6 +24499,14 @@ type CtlRequest_ReviewAction struct {
 	ReviewAction *CtlReviewAction `protobuf:"bytes,4,opt,name=review_action,json=reviewAction,proto3,oneof"`
 }
 
+type CtlRequest_AttachmentPut struct {
+	AttachmentPut *CtlAttachmentPut `protobuf:"bytes,5,opt,name=attachment_put,json=attachmentPut,proto3,oneof"`
+}
+
+type CtlRequest_AttachmentGet struct {
+	AttachmentGet *CtlAttachmentGet `protobuf:"bytes,6,opt,name=attachment_get,json=attachmentGet,proto3,oneof"`
+}
+
 func (*CtlRequest_List) isCtlRequest_Op() {}
 
 func (*CtlRequest_Get) isCtlRequest_Op() {}
@@ -23557,6 +24514,10 @@ func (*CtlRequest_Get) isCtlRequest_Op() {}
 func (*CtlRequest_Write) isCtlRequest_Op() {}
 
 func (*CtlRequest_ReviewAction) isCtlRequest_Op() {}
+
+func (*CtlRequest_AttachmentPut) isCtlRequest_Op() {}
+
+func (*CtlRequest_AttachmentGet) isCtlRequest_Op() {}
 
 // CtlResponse 是 `POST /ctl/v1/resources` 的成功响应体，分支与请求一一对应。
 type CtlResponse struct {
@@ -23567,6 +24528,8 @@ type CtlResponse struct {
 	//	*CtlResponse_Get
 	//	*CtlResponse_Write
 	//	*CtlResponse_ReviewAction
+	//	*CtlResponse_AttachmentPut
+	//	*CtlResponse_AttachmentGet
 	Result        isCtlResponse_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -23574,7 +24537,7 @@ type CtlResponse struct {
 
 func (x *CtlResponse) Reset() {
 	*x = CtlResponse{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[314]
+	mi := &file_agentre_wire_wire_proto_msgTypes[323]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23586,7 +24549,7 @@ func (x *CtlResponse) String() string {
 func (*CtlResponse) ProtoMessage() {}
 
 func (x *CtlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[314]
+	mi := &file_agentre_wire_wire_proto_msgTypes[323]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23599,7 +24562,7 @@ func (x *CtlResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CtlResponse.ProtoReflect.Descriptor instead.
 func (*CtlResponse) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{314}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{323}
 }
 
 func (x *CtlResponse) GetResult() isCtlResponse_Result {
@@ -23645,6 +24608,24 @@ func (x *CtlResponse) GetReviewAction() *CtlReviewActionResult {
 	return nil
 }
 
+func (x *CtlResponse) GetAttachmentPut() *CtlAttachmentPutResponse {
+	if x != nil {
+		if x, ok := x.Result.(*CtlResponse_AttachmentPut); ok {
+			return x.AttachmentPut
+		}
+	}
+	return nil
+}
+
+func (x *CtlResponse) GetAttachmentGet() *CtlAttachmentGetResponse {
+	if x != nil {
+		if x, ok := x.Result.(*CtlResponse_AttachmentGet); ok {
+			return x.AttachmentGet
+		}
+	}
+	return nil
+}
+
 type isCtlResponse_Result interface {
 	isCtlResponse_Result()
 }
@@ -23665,6 +24646,14 @@ type CtlResponse_ReviewAction struct {
 	ReviewAction *CtlReviewActionResult `protobuf:"bytes,4,opt,name=review_action,json=reviewAction,proto3,oneof"`
 }
 
+type CtlResponse_AttachmentPut struct {
+	AttachmentPut *CtlAttachmentPutResponse `protobuf:"bytes,5,opt,name=attachment_put,json=attachmentPut,proto3,oneof"`
+}
+
+type CtlResponse_AttachmentGet struct {
+	AttachmentGet *CtlAttachmentGetResponse `protobuf:"bytes,6,opt,name=attachment_get,json=attachmentGet,proto3,oneof"`
+}
+
 func (*CtlResponse_List) isCtlResponse_Result() {}
 
 func (*CtlResponse_Get) isCtlResponse_Result() {}
@@ -23672,6 +24661,10 @@ func (*CtlResponse_Get) isCtlResponse_Result() {}
 func (*CtlResponse_Write) isCtlResponse_Result() {}
 
 func (*CtlResponse_ReviewAction) isCtlResponse_Result() {}
+
+func (*CtlResponse_AttachmentPut) isCtlResponse_Result() {}
+
+func (*CtlResponse_AttachmentGet) isCtlResponse_Result() {}
 
 // CLIModelsList 是设备级查询，desktop 与 console 均向实际执行设备发起。
 // 字段名是 agentre-server 的稳定契约：不传供应商、固定模型或会话参数。
@@ -23690,7 +24683,7 @@ type CLIModelsListRequest struct {
 
 func (x *CLIModelsListRequest) Reset() {
 	*x = CLIModelsListRequest{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[315]
+	mi := &file_agentre_wire_wire_proto_msgTypes[324]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23702,7 +24695,7 @@ func (x *CLIModelsListRequest) String() string {
 func (*CLIModelsListRequest) ProtoMessage() {}
 
 func (x *CLIModelsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[315]
+	mi := &file_agentre_wire_wire_proto_msgTypes[324]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23715,7 +24708,7 @@ func (x *CLIModelsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CLIModelsListRequest.ProtoReflect.Descriptor instead.
 func (*CLIModelsListRequest) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{315}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{324}
 }
 
 func (x *CLIModelsListRequest) GetBackendType() string {
@@ -23767,7 +24760,7 @@ type CLIModel struct {
 
 func (x *CLIModel) Reset() {
 	*x = CLIModel{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[316]
+	mi := &file_agentre_wire_wire_proto_msgTypes[325]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23779,7 +24772,7 @@ func (x *CLIModel) String() string {
 func (*CLIModel) ProtoMessage() {}
 
 func (x *CLIModel) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[316]
+	mi := &file_agentre_wire_wire_proto_msgTypes[325]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23792,7 +24785,7 @@ func (x *CLIModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CLIModel.ProtoReflect.Descriptor instead.
 func (*CLIModel) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{316}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{325}
 }
 
 func (x *CLIModel) GetValue() string {
@@ -23843,7 +24836,7 @@ type CLIModelsListResponse struct {
 
 func (x *CLIModelsListResponse) Reset() {
 	*x = CLIModelsListResponse{}
-	mi := &file_agentre_wire_wire_proto_msgTypes[317]
+	mi := &file_agentre_wire_wire_proto_msgTypes[326]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23855,7 +24848,7 @@ func (x *CLIModelsListResponse) String() string {
 func (*CLIModelsListResponse) ProtoMessage() {}
 
 func (x *CLIModelsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agentre_wire_wire_proto_msgTypes[317]
+	mi := &file_agentre_wire_wire_proto_msgTypes[326]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23868,7 +24861,7 @@ func (x *CLIModelsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CLIModelsListResponse.ProtoReflect.Descriptor instead.
 func (*CLIModelsListResponse) Descriptor() ([]byte, []int) {
-	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{317}
+	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{326}
 }
 
 func (x *CLIModelsListResponse) GetModels() []*CLIModel {
@@ -25518,14 +26511,16 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"agent_name\x18\x03 \x01(\tR\tagentName\x12\"\n" +
 	"\fconversation\x18\x04 \x01(\tR\fconversation\x12\x14\n" +
 	"\x05title\x18\x05 \x01(\tR\x05title\x12-\n" +
-	"\x12device_fingerprint\x18\x06 \x01(\tR\x11deviceFingerprint\"\xbd\x01\n" +
+	"\x12device_fingerprint\x18\x06 \x01(\tR\x11deviceFingerprint\"\xfc\x01\n" +
 	"\x11CtlReviewReviewer\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\"\n" +
 	"\ragent_sync_id\x18\x02 \x01(\tR\vagentSyncId\x12\x1d\n" +
 	"\n" +
 	"agent_name\x18\x03 \x01(\tR\tagentName\x12\"\n" +
 	"\fconversation\x18\x04 \x01(\tR\fconversation\x12-\n" +
-	"\x12device_fingerprint\x18\x05 \x01(\tR\x11deviceFingerprint\"f\n" +
+	"\x12device_fingerprint\x18\x05 \x01(\tR\x11deviceFingerprint\x12\x18\n" +
+	"\averdict\x18\x06 \x01(\tR\averdict\x12#\n" +
+	"\rverdict_round\x18\a \x01(\x05R\fverdictRound\"f\n" +
 	"\rCtlReviewHost\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12-\n" +
 	"\x12device_fingerprint\x18\x02 \x01(\tR\x11deviceFingerprint\x12\x12\n" +
@@ -25536,26 +26531,50 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x05stage\x18\x03 \x01(\tR\x05stage\"=\n" +
 	"\x0fCtlReviewCommit\x12\x10\n" +
 	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x18\n" +
-	"\asubject\x18\x02 \x01(\tR\asubject\"\xa5\x01\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\"\xa1\x01\n" +
+	"\rCtlAttachment\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
+	"\x04mime\x18\x04 \x01(\tR\x04mime\x12\x12\n" +
+	"\x04size\x18\x05 \x01(\x03R\x04size\x12\x14\n" +
+	"\x05width\x18\x06 \x01(\x05R\x05width\x12\x16\n" +
+	"\x06height\x18\a \x01(\x05R\x06height\"X\n" +
+	"\x1aCtlReviewChecklistEvidence\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\"\x97\x02\n" +
+	"\x16CtlReviewChecklistItem\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12D\n" +
+	"\bevidence\x18\x06 \x03(\v2(.agentre.wire.CtlReviewChecklistEvidenceR\bevidence\x12\x16\n" +
+	"\x06change\x18\a \x01(\tR\x06change\x12\x12\n" +
+	"\x04mark\x18\b \x01(\tR\x04mark\x12#\n" +
+	"\rkept_approved\x18\t \x01(\bR\fkeptApproved\"\xbc\x02\n" +
 	"\x0eCtlReviewRound\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\x05R\x05round\x12\x19\n" +
 	"\bhead_sha\x18\x02 \x01(\tR\aheadSha\x12\x19\n" +
 	"\bbase_sha\x18\x03 \x01(\tR\abaseSha\x127\n" +
 	"\acommits\x18\x04 \x03(\v2\x1d.agentre.wire.CtlReviewCommitR\acommits\x12\x0e\n" +
-	"\x02at\x18\x05 \x01(\x03R\x02at\"\x80\x02\n" +
+	"\x02at\x18\x05 \x01(\x03R\x02at\x12\x12\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\x12=\n" +
+	"\vattachments\x18\a \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\x12B\n" +
+	"\tchecklist\x18\b \x03(\v2$.agentre.wire.CtlReviewChecklistItemR\tchecklist\"\x9e\x02\n" +
 	"\x10CtlReviewComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
-	"\tthread_id\x18\x02 \x01(\tR\bthreadId\x12\x1f\n" +
-	"\vactivity_id\x18\x03 \x01(\tR\n" +
-	"activityId\x12\x1d\n" +
+	"\tthread_id\x18\x02 \x01(\tR\bthreadId\x12\x1d\n" +
 	"\n" +
-	"actor_kind\x18\x04 \x01(\tR\tactorKind\x12-\n" +
-	"\x13actor_agent_sync_id\x18\x05 \x01(\tR\x10actorAgentSyncId\x12\x1d\n" +
+	"actor_kind\x18\x03 \x01(\tR\tactorKind\x12-\n" +
+	"\x13actor_agent_sync_id\x18\x04 \x01(\tR\x10actorAgentSyncId\x12\x1d\n" +
 	"\n" +
-	"actor_name\x18\x06 \x01(\tR\tactorName\x12\x12\n" +
-	"\x04body\x18\a \x01(\tR\x04body\x12\x1d\n" +
+	"actor_name\x18\x05 \x01(\tR\tactorName\x12\x12\n" +
+	"\x04body\x18\x06 \x01(\tR\x04body\x12=\n" +
+	"\vattachments\x18\a \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\b \x01(\x03R\tcreatedAt\"\xe3\x04\n" +
+	"created_at\x18\b \x01(\x03R\tcreatedAt\"\xb3\x05\n" +
 	"\x11CtlReviewActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1d\n" +
@@ -25578,93 +26597,120 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\n" +
 	"merged_sha\x18\x10 \x01(\tR\tmergedSha\x12\x0e\n" +
 	"\x02ok\x18\x11 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06reason\x18\x12 \x01(\tR\x06reason\x12:\n" +
-	"\bcomments\x18\x13 \x03(\v2\x1e.agentre.wire.CtlReviewCommentR\bcomments\"\xdf\x02\n" +
+	"\x06reason\x18\x12 \x01(\tR\x06reason\x12=\n" +
+	"\vattachments\x18\x13 \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\x12'\n" +
+	"\x10to_agent_sync_id\x18\x14 \x01(\tR\rtoAgentSyncId\x12\"\n" +
+	"\rto_agent_name\x18\x15 \x01(\tR\vtoAgentName\"\xd9\x03\n" +
 	"\x0fCtlReviewThread\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05round\x18\x02 \x01(\x05R\x05round\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\x12\x12\n" +
-	"\x04side\x18\x04 \x01(\tR\x04side\x12\x1d\n" +
+	"\x05round\x18\x02 \x01(\x05R\x05round\x12\x16\n" +
+	"\x06anchor\x18\x03 \x01(\tR\x06anchor\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\x12\x12\n" +
+	"\x04side\x18\x05 \x01(\tR\x04side\x12\x1d\n" +
 	"\n" +
-	"start_line\x18\x05 \x01(\x05R\tstartLine\x12\x19\n" +
-	"\bend_line\x18\x06 \x01(\x05R\aendLine\x12\x18\n" +
-	"\asnippet\x18\a \x01(\tR\asnippet\x12\x1a\n" +
-	"\bresolved\x18\b \x01(\bR\bresolved\x12\x14\n" +
-	"\x05draft\x18\t \x01(\bR\x05draft\x12:\n" +
-	"\bcomments\x18\n" +
-	" \x03(\v2\x1e.agentre.wire.CtlReviewCommentR\bcomments\x12\x1d\n" +
+	"start_line\x18\x06 \x01(\x05R\tstartLine\x12\x19\n" +
+	"\bend_line\x18\a \x01(\x05R\aendLine\x12\x18\n" +
+	"\asnippet\x18\b \x01(\tR\asnippet\x12\x1a\n" +
+	"\bresolved\x18\t \x01(\bR\bresolved\x12\x14\n" +
+	"\x05draft\x18\n" +
+	" \x01(\bR\x05draft\x12:\n" +
+	"\bcomments\x18\v \x03(\v2\x1e.agentre.wire.CtlReviewCommentR\bcomments\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\v \x01(\x03R\tcreatedAt\x12\x1d\n" +
+	"created_at\x18\f \x01(\x03R\tcreatedAt\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\f \x01(\x03R\tupdatedAt\"\xcb\a\n" +
+	"updated_at\x18\r \x01(\x03R\tupdatedAt\x12+\n" +
+	"\x11attachment_sha256\x18\x0e \x01(\tR\x10attachmentSha256\x12\f\n" +
+	"\x01x\x18\x0f \x01(\x01R\x01x\x12\f\n" +
+	"\x01y\x18\x10 \x01(\x01R\x01y\x12\x17\n" +
+	"\aitem_id\x18\x11 \x01(\tR\x06itemId\"\xe7\a\n" +
 	"\tCtlReview\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bshort_id\x18\x02 \x01(\tR\ashortId\x12\x16\n" +
 	"\x06number\x18\x03 \x01(\x03R\x06number\x128\n" +
 	"\aproject\x18\x04 \x01(\v2\x1e.agentre.wire.CtlReviewProjectR\aproject\x12\x14\n" +
-	"\x05title\x18\x05 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x06 \x01(\tR\vdescription\x12#\n" +
-	"\rsource_branch\x18\a \x01(\tR\fsourceBranch\x12\x1f\n" +
-	"\vbase_branch\x18\b \x01(\tR\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x12#\n" +
+	"\rsource_branch\x18\x06 \x01(\tR\fsourceBranch\x12\x1f\n" +
+	"\vbase_branch\x18\a \x01(\tR\n" +
 	"baseBranch\x12\x16\n" +
-	"\x06status\x18\t \x01(\tR\x06status\x12\x14\n" +
-	"\x05round\x18\n" +
-	" \x01(\x05R\x05round\x12\x19\n" +
-	"\bhead_sha\x18\v \x01(\tR\aheadSha\x12#\n" +
-	"\rapproved_head\x18\f \x01(\tR\fapprovedHead\x12\x1d\n" +
+	"\x06status\x18\b \x01(\tR\x06status\x12\x14\n" +
+	"\x05round\x18\t \x01(\x05R\x05round\x12\x19\n" +
+	"\bhead_sha\x18\n" +
+	" \x01(\tR\aheadSha\x12#\n" +
+	"\rapproved_head\x18\v \x01(\tR\fapprovedHead\x12\x1d\n" +
 	"\n" +
-	"merged_sha\x18\r \x01(\tR\tmergedSha\x12!\n" +
-	"\fmerge_method\x18\x0e \x01(\tR\vmergeMethod\x12%\n" +
-	"\x0eupstream_state\x18\x0f \x01(\tR\rupstreamState\x12%\n" +
-	"\x0eupstream_error\x18\x10 \x01(\tR\rupstreamError\x125\n" +
-	"\x06origin\x18\x11 \x01(\v2\x1d.agentre.wire.CtlReviewOriginR\x06origin\x12;\n" +
-	"\breviewer\x18\x12 \x01(\v2\x1f.agentre.wire.CtlReviewReviewerR\breviewer\x12/\n" +
-	"\x04host\x18\x13 \x01(\v2\x1b.agentre.wire.CtlReviewHostR\x04host\x122\n" +
-	"\x05issue\x18\x14 \x01(\v2\x1c.agentre.wire.CtlReviewIssueR\x05issue\x124\n" +
-	"\x06rounds\x18\x15 \x03(\v2\x1c.agentre.wire.CtlReviewRoundR\x06rounds\x12?\n" +
+	"merged_sha\x18\f \x01(\tR\tmergedSha\x12!\n" +
+	"\fmerge_method\x18\r \x01(\tR\vmergeMethod\x12%\n" +
+	"\x0eupstream_state\x18\x0e \x01(\tR\rupstreamState\x12%\n" +
+	"\x0eupstream_error\x18\x0f \x01(\tR\rupstreamError\x125\n" +
+	"\x06origin\x18\x10 \x01(\v2\x1d.agentre.wire.CtlReviewOriginR\x06origin\x12=\n" +
+	"\treviewers\x18\x11 \x03(\v2\x1f.agentre.wire.CtlReviewReviewerR\treviewers\x12/\n" +
+	"\x04host\x18\x12 \x01(\v2\x1b.agentre.wire.CtlReviewHostR\x04host\x122\n" +
+	"\x05issue\x18\x13 \x01(\v2\x1c.agentre.wire.CtlReviewIssueR\x05issue\x124\n" +
+	"\x06rounds\x18\x14 \x03(\v2\x1c.agentre.wire.CtlReviewRoundR\x06rounds\x12?\n" +
 	"\n" +
-	"activities\x18\x16 \x03(\v2\x1f.agentre.wire.CtlReviewActivityR\n" +
+	"activities\x18\x15 \x03(\v2\x1f.agentre.wire.CtlReviewActivityR\n" +
 	"activities\x127\n" +
-	"\athreads\x18\x17 \x03(\v2\x1d.agentre.wire.CtlReviewThreadR\athreads\x12\x1d\n" +
+	"\athreads\x18\x16 \x03(\v2\x1d.agentre.wire.CtlReviewThreadR\athreads\x12:\n" +
+	"\bcomments\x18\x17 \x03(\v2\x1e.agentre.wire.CtlReviewCommentR\bcomments\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\x18 \x01(\x03R\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\x19 \x01(\x03R\tupdatedAt\"H\n" +
 	"\x15CtlReviewCreateAction\x12/\n" +
-	"\x06review\x18\x01 \x01(\v2\x17.agentre.wire.CtlReviewR\x06review\"\x85\x01\n" +
+	"\x06review\x18\x01 \x01(\v2\x17.agentre.wire.CtlReviewR\x06review\"\xf0\x02\n" +
 	"\x14CtlReviewReadyAction\x12\x19\n" +
 	"\bhead_sha\x18\x01 \x01(\tR\aheadSha\x12\x19\n" +
 	"\bbase_sha\x18\x02 \x01(\tR\abaseSha\x127\n" +
-	"\acommits\x18\x03 \x03(\v2\x1d.agentre.wire.CtlReviewCommitR\acommits\"h\n" +
+	"\acommits\x18\x03 \x03(\v2\x1d.agentre.wire.CtlReviewCommitR\acommits\x12\x12\n" +
+	"\x04note\x18\x04 \x01(\tR\x04note\x12=\n" +
+	"\vattachments\x18\x05 \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\x12-\n" +
+	"\x12remove_attachments\x18\x06 \x03(\tR\x11removeAttachments\x12B\n" +
+	"\tchecklist\x18\a \x03(\v2$.agentre.wire.CtlReviewChecklistItemR\tchecklist\x12#\n" +
+	"\rchecklist_set\x18\b \x01(\bR\fchecklistSet\"\xca\x01\n" +
 	"\x15CtlReviewSubmitAction\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12\x1b\n" +
-	"\tfix_agent\x18\x03 \x01(\tR\bfixAgent\"\x16\n" +
+	"\tfix_agent\x18\x03 \x01(\tR\bfixAgent\x12=\n" +
+	"\vattachments\x18\x04 \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\x12!\n" +
+	"\fviewed_round\x18\x05 \x01(\x05R\vviewedRound\"\x16\n" +
 	"\x14CtlReviewCloseAction\"\x17\n" +
 	"\x15CtlReviewReopenAction\"M\n" +
 	"\x14CtlReviewMergeAction\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x1d\n" +
 	"\n" +
-	"merged_sha\x18\x02 \x01(\tR\tmergedSha\"\xab\x01\n" +
-	"\x19CtlReviewOpenThreadAction\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
-	"\x04side\x18\x02 \x01(\tR\x04side\x12\x1d\n" +
+	"merged_sha\x18\x02 \x01(\tR\tmergedSha\"\xb2\x02\n" +
+	"\x19CtlReviewOpenThreadAction\x12\x16\n" +
+	"\x06anchor\x18\x01 \x01(\tR\x06anchor\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
+	"\x04side\x18\x03 \x01(\tR\x04side\x12\x1d\n" +
 	"\n" +
-	"start_line\x18\x03 \x01(\x05R\tstartLine\x12\x19\n" +
-	"\bend_line\x18\x04 \x01(\x05R\aendLine\x12\x12\n" +
-	"\x04body\x18\x05 \x01(\tR\x04body\x12\x18\n" +
-	"\asnippet\x18\x06 \x01(\tR\asnippet\"^\n" +
+	"start_line\x18\x04 \x01(\x05R\tstartLine\x12\x19\n" +
+	"\bend_line\x18\x05 \x01(\x05R\aendLine\x12\f\n" +
+	"\x01x\x18\x06 \x01(\x01R\x01x\x12\f\n" +
+	"\x01y\x18\a \x01(\x01R\x01y\x12\x12\n" +
+	"\x04item\x18\b \x01(\tR\x04item\x12\x12\n" +
+	"\x04body\x18\t \x01(\tR\x04body\x12\x18\n" +
+	"\asnippet\x18\n" +
+	" \x01(\tR\asnippet\x12=\n" +
+	"\vattachments\x18\v \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\"\x81\x01\n" +
 	"\x14CtlReviewReplyAction\x12\x16\n" +
-	"\x06thread\x18\x01 \x01(\tR\x06thread\x12\x1a\n" +
-	"\bactivity\x18\x02 \x01(\tR\bactivity\x12\x12\n" +
-	"\x04body\x18\x03 \x01(\tR\x04body\"L\n" +
+	"\x06thread\x18\x01 \x01(\tR\x06thread\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\tR\x04body\x12=\n" +
+	"\vattachments\x18\x03 \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\"k\n" +
+	"\x16CtlReviewCommentAction\x12\x12\n" +
+	"\x04body\x18\x01 \x01(\tR\x04body\x12=\n" +
+	"\vattachments\x18\x02 \x03(\v2\x1b.agentre.wire.CtlAttachmentR\vattachments\"L\n" +
 	"\x16CtlReviewResolveAction\x12\x16\n" +
 	"\x06thread\x18\x01 \x01(\tR\x06thread\x12\x1a\n" +
-	"\bresolved\x18\x02 \x01(\bR\bresolved\"\x88\x01\n" +
+	"\bresolved\x18\x02 \x01(\bR\bresolved\"=\n" +
+	"\x13CtlReviewMarkAction\x12\x12\n" +
+	"\x04item\x18\x01 \x01(\tR\x04item\x12\x12\n" +
+	"\x04mark\x18\x02 \x01(\tR\x04mark\"\xac\x01\n" +
 	"\x1fCtlReviewLinkConversationAction\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\"\n" +
-	"\fconversation\x18\x02 \x01(\tR\fconversation\x12-\n" +
-	"\x12device_fingerprint\x18\x03 \x01(\tR\x11deviceFingerprint\"\xc6\x05\n" +
+	"\ragent_sync_id\x18\x02 \x01(\tR\vagentSyncId\x12\"\n" +
+	"\fconversation\x18\x03 \x01(\tR\fconversation\x12-\n" +
+	"\x12device_fingerprint\x18\x04 \x01(\tR\x11deviceFingerprint\"\xc1\x06\n" +
 	"\x0fCtlReviewAction\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12:\n" +
 	"\x05ready\x18\x02 \x01(\v2\".agentre.wire.CtlReviewReadyActionH\x00R\x05ready\x12=\n" +
@@ -25678,24 +26724,54 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\aresolve\x18\t \x01(\v2$.agentre.wire.CtlReviewResolveActionH\x00R\aresolve\x12=\n" +
 	"\x06create\x18\n" +
 	" \x01(\v2#.agentre.wire.CtlReviewCreateActionH\x00R\x06create\x12\\\n" +
-	"\x11link_conversation\x18\v \x01(\v2-.agentre.wire.CtlReviewLinkConversationActionH\x00R\x10linkConversationB\b\n" +
-	"\x06action\"\xc6\x01\n" +
-	"\x11CtlReviewDelivery\x12\"\n" +
-	"\fconversation\x18\x01 \x01(\tR\fconversation\x12-\n" +
-	"\x12device_fingerprint\x18\x02 \x01(\tR\x11deviceFingerprint\x12\"\n" +
-	"\ragent_sync_id\x18\x03 \x01(\tR\vagentSyncId\x12&\n" +
-	"\x0fproject_sync_id\x18\x04 \x01(\tR\rprojectSyncId\x12\x12\n" +
-	"\x04text\x18\x05 \x01(\tR\x04text\"\xa2\x01\n" +
+	"\x11link_conversation\x18\v \x01(\v2-.agentre.wire.CtlReviewLinkConversationActionH\x00R\x10linkConversation\x12@\n" +
+	"\acomment\x18\f \x01(\v2$.agentre.wire.CtlReviewCommentActionH\x00R\acomment\x127\n" +
+	"\x04mark\x18\r \x01(\v2!.agentre.wire.CtlReviewMarkActionH\x00R\x04markB\b\n" +
+	"\x06action\"\xf9\x01\n" +
+	"\x11CtlReviewDelivery\x12\x12\n" +
+	"\x04role\x18\x01 \x01(\tR\x04role\x12\"\n" +
+	"\fconversation\x18\x02 \x01(\tR\fconversation\x12-\n" +
+	"\x12device_fingerprint\x18\x03 \x01(\tR\x11deviceFingerprint\x12\"\n" +
+	"\ragent_sync_id\x18\x04 \x01(\tR\vagentSyncId\x12&\n" +
+	"\x0fproject_sync_id\x18\x05 \x01(\tR\rprojectSyncId\x12\x12\n" +
+	"\x04text\x18\x06 \x01(\tR\x04text\x12\x1d\n" +
+	"\n" +
+	"comment_id\x18\a \x01(\tR\tcommentId\"\xa2\x01\n" +
 	"\x16CtlReviewActionRefusal\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x14\n" +
 	"\x05files\x18\x03 \x03(\tR\x05files\x12)\n" +
 	"\x10host_fingerprint\x18\x04 \x01(\tR\x0fhostFingerprint\x12\x1b\n" +
-	"\thost_path\x18\x05 \x01(\tR\bhostPath\"\xc5\x01\n" +
+	"\thost_path\x18\x05 \x01(\tR\bhostPath\"\xc9\x01\n" +
 	"\x15CtlReviewActionResult\x12/\n" +
-	"\x06review\x18\x01 \x01(\v2\x17.agentre.wire.CtlReviewR\x06review\x12;\n" +
-	"\bdelivery\x18\x02 \x01(\v2\x1f.agentre.wire.CtlReviewDeliveryR\bdelivery\x12>\n" +
-	"\arefusal\x18\x03 \x01(\v2$.agentre.wire.CtlReviewActionRefusalR\arefusal\"\xbb\x03\n" +
+	"\x06review\x18\x01 \x01(\v2\x17.agentre.wire.CtlReviewR\x06review\x12?\n" +
+	"\n" +
+	"deliveries\x18\x02 \x03(\v2\x1f.agentre.wire.CtlReviewDeliveryR\n" +
+	"deliveries\x12>\n" +
+	"\arefusal\x18\x03 \x01(\v2$.agentre.wire.CtlReviewActionRefusalR\arefusal\"\xaf\x01\n" +
+	"\x10CtlAttachmentPut\x12\x1b\n" +
+	"\tupload_id\x18\x01 \x01(\tR\buploadId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04mime\x18\x03 \x01(\tR\x04mime\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\x12\x16\n" +
+	"\x06sha256\x18\x05 \x01(\tR\x06sha256\x12\x16\n" +
+	"\x06offset\x18\x06 \x01(\x03R\x06offset\x12\x12\n" +
+	"\x04data\x18\a \x01(\fR\x04data\"\x90\x01\n" +
+	"\x18CtlAttachmentPutResponse\x12\x1b\n" +
+	"\tupload_id\x18\x01 \x01(\tR\buploadId\x12\x1a\n" +
+	"\breceived\x18\x02 \x01(\x03R\breceived\x12;\n" +
+	"\n" +
+	"attachment\x18\x03 \x01(\v2\x1b.agentre.wire.CtlAttachmentR\n" +
+	"attachment\"<\n" +
+	"\x10CtlAttachmentGet\x12\x10\n" +
+	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n" +
+	"\x06offset\x18\x02 \x01(\x03R\x06offset\"}\n" +
+	"\x18CtlAttachmentGetResponse\x12;\n" +
+	"\n" +
+	"attachment\x18\x01 \x01(\v2\x1b.agentre.wire.CtlAttachmentR\n" +
+	"attachment\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\x12\x10\n" +
+	"\x03eof\x18\x03 \x01(\bR\x03eof\"\xbb\x03\n" +
 	"\vCtlResource\x12.\n" +
 	"\x05agent\x18\x01 \x01(\v2\x16.agentre.wire.CtlAgentH\x00R\x05agent\x12=\n" +
 	"\n" +
@@ -25759,19 +26835,23 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\achanges\x18\x03 \x03(\v2\x17.agentre.wire.CtlChangeR\achanges\x12\x18\n" +
 	"\aexisted\x18\x04 \x01(\bR\aexisted\x12*\n" +
 	"\x11over_budget_chars\x18\x05 \x01(\x05R\x0foverBudgetChars\x125\n" +
-	"\bresource\x18\x06 \x01(\v2\x19.agentre.wire.CtlResourceR\bresource\"\xf4\x01\n" +
+	"\bresource\x18\x06 \x01(\v2\x19.agentre.wire.CtlResourceR\bresource\"\x86\x03\n" +
 	"\n" +
 	"CtlRequest\x122\n" +
 	"\x04list\x18\x01 \x01(\v2\x1c.agentre.wire.CtlListRequestH\x00R\x04list\x12/\n" +
 	"\x03get\x18\x02 \x01(\v2\x1b.agentre.wire.CtlGetRequestH\x00R\x03get\x125\n" +
 	"\x05write\x18\x03 \x01(\v2\x1d.agentre.wire.CtlWriteRequestH\x00R\x05write\x12D\n" +
-	"\rreview_action\x18\x04 \x01(\v2\x1d.agentre.wire.CtlReviewActionH\x00R\freviewActionB\x04\n" +
-	"\x02op\"\x82\x02\n" +
+	"\rreview_action\x18\x04 \x01(\v2\x1d.agentre.wire.CtlReviewActionH\x00R\freviewAction\x12G\n" +
+	"\x0eattachment_put\x18\x05 \x01(\v2\x1e.agentre.wire.CtlAttachmentPutH\x00R\rattachmentPut\x12G\n" +
+	"\x0eattachment_get\x18\x06 \x01(\v2\x1e.agentre.wire.CtlAttachmentGetH\x00R\rattachmentGetB\x04\n" +
+	"\x02op\"\xa4\x03\n" +
 	"\vCtlResponse\x123\n" +
 	"\x04list\x18\x01 \x01(\v2\x1d.agentre.wire.CtlListResponseH\x00R\x04list\x120\n" +
 	"\x03get\x18\x02 \x01(\v2\x1c.agentre.wire.CtlGetResponseH\x00R\x03get\x126\n" +
 	"\x05write\x18\x03 \x01(\v2\x1e.agentre.wire.CtlWriteResponseH\x00R\x05write\x12J\n" +
-	"\rreview_action\x18\x04 \x01(\v2#.agentre.wire.CtlReviewActionResultH\x00R\freviewActionB\b\n" +
+	"\rreview_action\x18\x04 \x01(\v2#.agentre.wire.CtlReviewActionResultH\x00R\freviewAction\x12O\n" +
+	"\x0eattachment_put\x18\x05 \x01(\v2&.agentre.wire.CtlAttachmentPutResponseH\x00R\rattachmentPut\x12O\n" +
+	"\x0eattachment_get\x18\x06 \x01(\v2&.agentre.wire.CtlAttachmentGetResponseH\x00R\rattachmentGetB\b\n" +
 	"\x06result\"\xd2\x01\n" +
 	"\x14CLIModelsListRequest\x12!\n" +
 	"\fbackend_type\x18\x01 \x01(\tR\vbackendType\x12\x19\n" +
@@ -25923,7 +27003,7 @@ func file_agentre_wire_wire_proto_rawDescGZIP() []byte {
 }
 
 var file_agentre_wire_wire_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_agentre_wire_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 326)
+var file_agentre_wire_wire_proto_msgTypes = make([]protoimpl.MessageInfo, 335)
 var file_agentre_wire_wire_proto_goTypes = []any{
 	(RpcMethod)(0),                              // 0: agentre.wire.RpcMethod
 	(AgentredSelfUpdateRejectReason)(0),         // 1: agentre.wire.AgentredSelfUpdateRejectReason
@@ -26214,50 +27294,59 @@ var file_agentre_wire_wire_proto_goTypes = []any{
 	(*CtlReviewHost)(nil),                       // 286: agentre.wire.CtlReviewHost
 	(*CtlReviewIssue)(nil),                      // 287: agentre.wire.CtlReviewIssue
 	(*CtlReviewCommit)(nil),                     // 288: agentre.wire.CtlReviewCommit
-	(*CtlReviewRound)(nil),                      // 289: agentre.wire.CtlReviewRound
-	(*CtlReviewComment)(nil),                    // 290: agentre.wire.CtlReviewComment
-	(*CtlReviewActivity)(nil),                   // 291: agentre.wire.CtlReviewActivity
-	(*CtlReviewThread)(nil),                     // 292: agentre.wire.CtlReviewThread
-	(*CtlReview)(nil),                           // 293: agentre.wire.CtlReview
-	(*CtlReviewCreateAction)(nil),               // 294: agentre.wire.CtlReviewCreateAction
-	(*CtlReviewReadyAction)(nil),                // 295: agentre.wire.CtlReviewReadyAction
-	(*CtlReviewSubmitAction)(nil),               // 296: agentre.wire.CtlReviewSubmitAction
-	(*CtlReviewCloseAction)(nil),                // 297: agentre.wire.CtlReviewCloseAction
-	(*CtlReviewReopenAction)(nil),               // 298: agentre.wire.CtlReviewReopenAction
-	(*CtlReviewMergeAction)(nil),                // 299: agentre.wire.CtlReviewMergeAction
-	(*CtlReviewOpenThreadAction)(nil),           // 300: agentre.wire.CtlReviewOpenThreadAction
-	(*CtlReviewReplyAction)(nil),                // 301: agentre.wire.CtlReviewReplyAction
-	(*CtlReviewResolveAction)(nil),              // 302: agentre.wire.CtlReviewResolveAction
-	(*CtlReviewLinkConversationAction)(nil),     // 303: agentre.wire.CtlReviewLinkConversationAction
-	(*CtlReviewAction)(nil),                     // 304: agentre.wire.CtlReviewAction
-	(*CtlReviewDelivery)(nil),                   // 305: agentre.wire.CtlReviewDelivery
-	(*CtlReviewActionRefusal)(nil),              // 306: agentre.wire.CtlReviewActionRefusal
-	(*CtlReviewActionResult)(nil),               // 307: agentre.wire.CtlReviewActionResult
-	(*CtlResource)(nil),                         // 308: agentre.wire.CtlResource
-	(*CtlListRequest)(nil),                      // 309: agentre.wire.CtlListRequest
-	(*CtlListResponse)(nil),                     // 310: agentre.wire.CtlListResponse
-	(*CtlGetRequest)(nil),                       // 311: agentre.wire.CtlGetRequest
-	(*CtlGetResponse)(nil),                      // 312: agentre.wire.CtlGetResponse
-	(*CtlWriteRequest)(nil),                     // 313: agentre.wire.CtlWriteRequest
-	(*CtlCallerInfo)(nil),                       // 314: agentre.wire.CtlCallerInfo
-	(*CtlFieldChange)(nil),                      // 315: agentre.wire.CtlFieldChange
-	(*CtlChange)(nil),                           // 316: agentre.wire.CtlChange
-	(*CtlWriteResponse)(nil),                    // 317: agentre.wire.CtlWriteResponse
-	(*CtlRequest)(nil),                          // 318: agentre.wire.CtlRequest
-	(*CtlResponse)(nil),                         // 319: agentre.wire.CtlResponse
-	(*CLIModelsListRequest)(nil),                // 320: agentre.wire.CLIModelsListRequest
-	(*CLIModel)(nil),                            // 321: agentre.wire.CLIModel
-	(*CLIModelsListResponse)(nil),               // 322: agentre.wire.CLIModelsListResponse
-	nil,                                         // 323: agentre.wire.LLMProvider.ModelRoutesEntry
-	nil,                                         // 324: agentre.wire.MCPServer.HeadersEntry
-	nil,                                         // 325: agentre.wire.RuntimeRunRequest.EnabledPluginsEntry
-	nil,                                         // 326: agentre.wire.MCPProxyRequest.HeadersEntry
-	nil,                                         // 327: agentre.wire.MCPProxyResponse.HeadersEntry
-	nil,                                         // 328: agentre.wire.PortForwardOpenRequest.HeadersEntry
-	nil,                                         // 329: agentre.wire.PortForwardResponseNotification.HeadersEntry
-	nil,                                         // 330: agentre.wire.CtlEngine.EnvEntry
-	(*descriptorpb.FieldOptions)(nil),           // 331: google.protobuf.FieldOptions
-	(*descriptorpb.FileOptions)(nil),            // 332: google.protobuf.FileOptions
+	(*CtlAttachment)(nil),                       // 289: agentre.wire.CtlAttachment
+	(*CtlReviewChecklistEvidence)(nil),          // 290: agentre.wire.CtlReviewChecklistEvidence
+	(*CtlReviewChecklistItem)(nil),              // 291: agentre.wire.CtlReviewChecklistItem
+	(*CtlReviewRound)(nil),                      // 292: agentre.wire.CtlReviewRound
+	(*CtlReviewComment)(nil),                    // 293: agentre.wire.CtlReviewComment
+	(*CtlReviewActivity)(nil),                   // 294: agentre.wire.CtlReviewActivity
+	(*CtlReviewThread)(nil),                     // 295: agentre.wire.CtlReviewThread
+	(*CtlReview)(nil),                           // 296: agentre.wire.CtlReview
+	(*CtlReviewCreateAction)(nil),               // 297: agentre.wire.CtlReviewCreateAction
+	(*CtlReviewReadyAction)(nil),                // 298: agentre.wire.CtlReviewReadyAction
+	(*CtlReviewSubmitAction)(nil),               // 299: agentre.wire.CtlReviewSubmitAction
+	(*CtlReviewCloseAction)(nil),                // 300: agentre.wire.CtlReviewCloseAction
+	(*CtlReviewReopenAction)(nil),               // 301: agentre.wire.CtlReviewReopenAction
+	(*CtlReviewMergeAction)(nil),                // 302: agentre.wire.CtlReviewMergeAction
+	(*CtlReviewOpenThreadAction)(nil),           // 303: agentre.wire.CtlReviewOpenThreadAction
+	(*CtlReviewReplyAction)(nil),                // 304: agentre.wire.CtlReviewReplyAction
+	(*CtlReviewCommentAction)(nil),              // 305: agentre.wire.CtlReviewCommentAction
+	(*CtlReviewResolveAction)(nil),              // 306: agentre.wire.CtlReviewResolveAction
+	(*CtlReviewMarkAction)(nil),                 // 307: agentre.wire.CtlReviewMarkAction
+	(*CtlReviewLinkConversationAction)(nil),     // 308: agentre.wire.CtlReviewLinkConversationAction
+	(*CtlReviewAction)(nil),                     // 309: agentre.wire.CtlReviewAction
+	(*CtlReviewDelivery)(nil),                   // 310: agentre.wire.CtlReviewDelivery
+	(*CtlReviewActionRefusal)(nil),              // 311: agentre.wire.CtlReviewActionRefusal
+	(*CtlReviewActionResult)(nil),               // 312: agentre.wire.CtlReviewActionResult
+	(*CtlAttachmentPut)(nil),                    // 313: agentre.wire.CtlAttachmentPut
+	(*CtlAttachmentPutResponse)(nil),            // 314: agentre.wire.CtlAttachmentPutResponse
+	(*CtlAttachmentGet)(nil),                    // 315: agentre.wire.CtlAttachmentGet
+	(*CtlAttachmentGetResponse)(nil),            // 316: agentre.wire.CtlAttachmentGetResponse
+	(*CtlResource)(nil),                         // 317: agentre.wire.CtlResource
+	(*CtlListRequest)(nil),                      // 318: agentre.wire.CtlListRequest
+	(*CtlListResponse)(nil),                     // 319: agentre.wire.CtlListResponse
+	(*CtlGetRequest)(nil),                       // 320: agentre.wire.CtlGetRequest
+	(*CtlGetResponse)(nil),                      // 321: agentre.wire.CtlGetResponse
+	(*CtlWriteRequest)(nil),                     // 322: agentre.wire.CtlWriteRequest
+	(*CtlCallerInfo)(nil),                       // 323: agentre.wire.CtlCallerInfo
+	(*CtlFieldChange)(nil),                      // 324: agentre.wire.CtlFieldChange
+	(*CtlChange)(nil),                           // 325: agentre.wire.CtlChange
+	(*CtlWriteResponse)(nil),                    // 326: agentre.wire.CtlWriteResponse
+	(*CtlRequest)(nil),                          // 327: agentre.wire.CtlRequest
+	(*CtlResponse)(nil),                         // 328: agentre.wire.CtlResponse
+	(*CLIModelsListRequest)(nil),                // 329: agentre.wire.CLIModelsListRequest
+	(*CLIModel)(nil),                            // 330: agentre.wire.CLIModel
+	(*CLIModelsListResponse)(nil),               // 331: agentre.wire.CLIModelsListResponse
+	nil,                                         // 332: agentre.wire.LLMProvider.ModelRoutesEntry
+	nil,                                         // 333: agentre.wire.MCPServer.HeadersEntry
+	nil,                                         // 334: agentre.wire.RuntimeRunRequest.EnabledPluginsEntry
+	nil,                                         // 335: agentre.wire.MCPProxyRequest.HeadersEntry
+	nil,                                         // 336: agentre.wire.MCPProxyResponse.HeadersEntry
+	nil,                                         // 337: agentre.wire.PortForwardOpenRequest.HeadersEntry
+	nil,                                         // 338: agentre.wire.PortForwardResponseNotification.HeadersEntry
+	nil,                                         // 339: agentre.wire.CtlEngine.EnvEntry
+	(*descriptorpb.FieldOptions)(nil),           // 340: google.protobuf.FieldOptions
+	(*descriptorpb.FileOptions)(nil),            // 341: google.protobuf.FileOptions
 }
 var file_agentre_wire_wire_proto_depIdxs = []int32{
 	12,  // 0: agentre.wire.WireFrame.notification:type_name -> agentre.wire.Notification
@@ -26283,7 +27372,7 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	15,  // 20: agentre.wire.Notification.account_device_presence:type_name -> agentre.wire.AccountDevicePresence
 	16,  // 21: agentre.wire.Notification.account_lease_revoked:type_name -> agentre.wire.AccountLeaseRevoked
 	27,  // 22: agentre.wire.LLMProvider.models:type_name -> agentre.wire.LLMModel
-	323, // 23: agentre.wire.LLMProvider.model_routes:type_name -> agentre.wire.LLMProvider.ModelRoutesEntry
+	332, // 23: agentre.wire.LLMProvider.model_routes:type_name -> agentre.wire.LLMProvider.ModelRoutesEntry
 	31,  // 24: agentre.wire.LLMListResponse.providers:type_name -> agentre.wire.LLMProvider
 	36,  // 25: agentre.wire.EngineDiscoverResponse.models:type_name -> agentre.wire.EngineModel
 	39,  // 26: agentre.wire.EngineScanResponse.items:type_name -> agentre.wire.EngineScanItem
@@ -26312,18 +27401,18 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	220, // 49: agentre.wire.RuntimeSubmitAnswerRequest.questions:type_name -> agentre.wire.AskQuestion
 	221, // 50: agentre.wire.RuntimeSubmitAnswerRequest.answers:type_name -> agentre.wire.AskAnswer
 	115, // 51: agentre.wire.HistoryMessage.blocks:type_name -> agentre.wire.StoredBlock
-	324, // 52: agentre.wire.MCPServer.headers:type_name -> agentre.wire.MCPServer.HeadersEntry
+	333, // 52: agentre.wire.MCPServer.headers:type_name -> agentre.wire.MCPServer.HeadersEntry
 	115, // 53: agentre.wire.RuntimeRunRequest.user_blocks:type_name -> agentre.wire.StoredBlock
 	116, // 54: agentre.wire.RuntimeRunRequest.history:type_name -> agentre.wire.HistoryMessage
 	117, // 55: agentre.wire.RuntimeRunRequest.mcp_servers:type_name -> agentre.wire.MCPServer
-	325, // 56: agentre.wire.RuntimeRunRequest.enabled_plugins:type_name -> agentre.wire.RuntimeRunRequest.EnabledPluginsEntry
+	334, // 56: agentre.wire.RuntimeRunRequest.enabled_plugins:type_name -> agentre.wire.RuntimeRunRequest.EnabledPluginsEntry
 	114, // 57: agentre.wire.RuntimeRunRequest.engine_profile:type_name -> agentre.wire.EngineProfile
 	119, // 58: agentre.wire.RuntimeRunRequest.provider_leases:type_name -> agentre.wire.ProviderLease
 	27,  // 59: agentre.wire.ProviderLease.models:type_name -> agentre.wire.LLMModel
 	114, // 60: agentre.wire.RuntimeGoalRequest.engine_profile:type_name -> agentre.wire.EngineProfile
 	122, // 61: agentre.wire.RuntimeGoalResponse.goal:type_name -> agentre.wire.Goal
-	326, // 62: agentre.wire.MCPProxyRequest.headers:type_name -> agentre.wire.MCPProxyRequest.HeadersEntry
-	327, // 63: agentre.wire.MCPProxyResponse.headers:type_name -> agentre.wire.MCPProxyResponse.HeadersEntry
+	335, // 62: agentre.wire.MCPProxyRequest.headers:type_name -> agentre.wire.MCPProxyRequest.HeadersEntry
+	336, // 63: agentre.wire.MCPProxyResponse.headers:type_name -> agentre.wire.MCPProxyResponse.HeadersEntry
 	138, // 64: agentre.wire.SkillCatalogRequest.authorized:type_name -> agentre.wire.SkillAuthorization
 	140, // 65: agentre.wire.SkillCatalogResponse.packs:type_name -> agentre.wire.SkillPackSummary
 	138, // 66: agentre.wire.SkillCommandsRequest.authorized:type_name -> agentre.wire.SkillAuthorization
@@ -26390,83 +27479,102 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	241, // 127: agentre.wire.PortForwardListResponse.mappings:type_name -> agentre.wire.PortForwardMapping
 	241, // 128: agentre.wire.PortForwardCreateResponse.mapping:type_name -> agentre.wire.PortForwardMapping
 	241, // 129: agentre.wire.PortForwardSetEnabledResponse.mapping:type_name -> agentre.wire.PortForwardMapping
-	328, // 130: agentre.wire.PortForwardOpenRequest.headers:type_name -> agentre.wire.PortForwardOpenRequest.HeadersEntry
-	329, // 131: agentre.wire.PortForwardResponseNotification.headers:type_name -> agentre.wire.PortForwardResponseNotification.HeadersEntry
+	337, // 130: agentre.wire.PortForwardOpenRequest.headers:type_name -> agentre.wire.PortForwardOpenRequest.HeadersEntry
+	338, // 131: agentre.wire.PortForwardResponseNotification.headers:type_name -> agentre.wire.PortForwardResponseNotification.HeadersEntry
 	264, // 132: agentre.wire.HermesAuthProvidersResponse.providers:type_name -> agentre.wire.HermesAuthProvider
 	271, // 133: agentre.wire.BackendConnectionTestResponse.openclaw_agents:type_name -> agentre.wire.OpenClawAgentOption
 	272, // 134: agentre.wire.BackendConnectionTestResponse.openclaw_models:type_name -> agentre.wire.OpenClawModelOption
 	275, // 135: agentre.wire.CtlAgent.model_override:type_name -> agentre.wire.CtlModelOverride
 	277, // 136: agentre.wire.CtlProject.locations:type_name -> agentre.wire.CtlProjectLocation
-	330, // 137: agentre.wire.CtlEngine.env:type_name -> agentre.wire.CtlEngine.EnvEntry
-	288, // 138: agentre.wire.CtlReviewRound.commits:type_name -> agentre.wire.CtlReviewCommit
-	288, // 139: agentre.wire.CtlReviewActivity.commits:type_name -> agentre.wire.CtlReviewCommit
-	290, // 140: agentre.wire.CtlReviewActivity.comments:type_name -> agentre.wire.CtlReviewComment
-	290, // 141: agentre.wire.CtlReviewThread.comments:type_name -> agentre.wire.CtlReviewComment
-	283, // 142: agentre.wire.CtlReview.project:type_name -> agentre.wire.CtlReviewProject
-	284, // 143: agentre.wire.CtlReview.origin:type_name -> agentre.wire.CtlReviewOrigin
-	285, // 144: agentre.wire.CtlReview.reviewer:type_name -> agentre.wire.CtlReviewReviewer
-	286, // 145: agentre.wire.CtlReview.host:type_name -> agentre.wire.CtlReviewHost
-	287, // 146: agentre.wire.CtlReview.issue:type_name -> agentre.wire.CtlReviewIssue
-	289, // 147: agentre.wire.CtlReview.rounds:type_name -> agentre.wire.CtlReviewRound
-	291, // 148: agentre.wire.CtlReview.activities:type_name -> agentre.wire.CtlReviewActivity
-	292, // 149: agentre.wire.CtlReview.threads:type_name -> agentre.wire.CtlReviewThread
-	293, // 150: agentre.wire.CtlReviewCreateAction.review:type_name -> agentre.wire.CtlReview
-	288, // 151: agentre.wire.CtlReviewReadyAction.commits:type_name -> agentre.wire.CtlReviewCommit
-	295, // 152: agentre.wire.CtlReviewAction.ready:type_name -> agentre.wire.CtlReviewReadyAction
-	296, // 153: agentre.wire.CtlReviewAction.submit:type_name -> agentre.wire.CtlReviewSubmitAction
-	297, // 154: agentre.wire.CtlReviewAction.close:type_name -> agentre.wire.CtlReviewCloseAction
-	298, // 155: agentre.wire.CtlReviewAction.reopen:type_name -> agentre.wire.CtlReviewReopenAction
-	299, // 156: agentre.wire.CtlReviewAction.merge:type_name -> agentre.wire.CtlReviewMergeAction
-	300, // 157: agentre.wire.CtlReviewAction.open_thread:type_name -> agentre.wire.CtlReviewOpenThreadAction
-	301, // 158: agentre.wire.CtlReviewAction.reply:type_name -> agentre.wire.CtlReviewReplyAction
-	302, // 159: agentre.wire.CtlReviewAction.resolve:type_name -> agentre.wire.CtlReviewResolveAction
-	294, // 160: agentre.wire.CtlReviewAction.create:type_name -> agentre.wire.CtlReviewCreateAction
-	303, // 161: agentre.wire.CtlReviewAction.link_conversation:type_name -> agentre.wire.CtlReviewLinkConversationAction
-	293, // 162: agentre.wire.CtlReviewActionResult.review:type_name -> agentre.wire.CtlReview
-	305, // 163: agentre.wire.CtlReviewActionResult.delivery:type_name -> agentre.wire.CtlReviewDelivery
-	306, // 164: agentre.wire.CtlReviewActionResult.refusal:type_name -> agentre.wire.CtlReviewActionRefusal
-	274, // 165: agentre.wire.CtlResource.agent:type_name -> agentre.wire.CtlAgent
-	276, // 166: agentre.wire.CtlResource.department:type_name -> agentre.wire.CtlDepartment
-	278, // 167: agentre.wire.CtlResource.project:type_name -> agentre.wire.CtlProject
-	279, // 168: agentre.wire.CtlResource.provider:type_name -> agentre.wire.CtlProvider
-	280, // 169: agentre.wire.CtlResource.model:type_name -> agentre.wire.CtlModel
-	282, // 170: agentre.wire.CtlResource.memory:type_name -> agentre.wire.CtlMemory
-	281, // 171: agentre.wire.CtlResource.engine:type_name -> agentre.wire.CtlEngine
-	293, // 172: agentre.wire.CtlResource.review:type_name -> agentre.wire.CtlReview
-	2,   // 173: agentre.wire.CtlListRequest.kind:type_name -> agentre.wire.CtlKind
-	308, // 174: agentre.wire.CtlListResponse.items:type_name -> agentre.wire.CtlResource
-	2,   // 175: agentre.wire.CtlGetRequest.kind:type_name -> agentre.wire.CtlKind
-	308, // 176: agentre.wire.CtlGetResponse.resource:type_name -> agentre.wire.CtlResource
-	3,   // 177: agentre.wire.CtlWriteRequest.op:type_name -> agentre.wire.CtlOp
-	2,   // 178: agentre.wire.CtlWriteRequest.kind:type_name -> agentre.wire.CtlKind
-	308, // 179: agentre.wire.CtlWriteRequest.resource:type_name -> agentre.wire.CtlResource
-	4,   // 180: agentre.wire.CtlWriteRequest.caller:type_name -> agentre.wire.CtlCaller
-	314, // 181: agentre.wire.CtlWriteRequest.caller_info:type_name -> agentre.wire.CtlCallerInfo
-	3,   // 182: agentre.wire.CtlChange.op:type_name -> agentre.wire.CtlOp
-	2,   // 183: agentre.wire.CtlChange.kind:type_name -> agentre.wire.CtlKind
-	315, // 184: agentre.wire.CtlChange.fields:type_name -> agentre.wire.CtlFieldChange
-	316, // 185: agentre.wire.CtlWriteResponse.changes:type_name -> agentre.wire.CtlChange
-	308, // 186: agentre.wire.CtlWriteResponse.resource:type_name -> agentre.wire.CtlResource
-	309, // 187: agentre.wire.CtlRequest.list:type_name -> agentre.wire.CtlListRequest
-	311, // 188: agentre.wire.CtlRequest.get:type_name -> agentre.wire.CtlGetRequest
-	313, // 189: agentre.wire.CtlRequest.write:type_name -> agentre.wire.CtlWriteRequest
-	304, // 190: agentre.wire.CtlRequest.review_action:type_name -> agentre.wire.CtlReviewAction
-	310, // 191: agentre.wire.CtlResponse.list:type_name -> agentre.wire.CtlListResponse
-	312, // 192: agentre.wire.CtlResponse.get:type_name -> agentre.wire.CtlGetResponse
-	317, // 193: agentre.wire.CtlResponse.write:type_name -> agentre.wire.CtlWriteResponse
-	307, // 194: agentre.wire.CtlResponse.review_action:type_name -> agentre.wire.CtlReviewActionResult
-	321, // 195: agentre.wire.CLIModelsListResponse.models:type_name -> agentre.wire.CLIModel
-	132, // 196: agentre.wire.MCPProxyRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	132, // 197: agentre.wire.MCPProxyResponse.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	132, // 198: agentre.wire.PortForwardOpenRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	132, // 199: agentre.wire.PortForwardResponseNotification.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
-	331, // 200: agentre.wire.event_kind:extendee -> google.protobuf.FieldOptions
-	332, // 201: agentre.wire.protocol_version:extendee -> google.protobuf.FileOptions
-	202, // [202:202] is the sub-list for method output_type
-	202, // [202:202] is the sub-list for method input_type
-	202, // [202:202] is the sub-list for extension type_name
-	200, // [200:202] is the sub-list for extension extendee
-	0,   // [0:200] is the sub-list for field type_name
+	339, // 137: agentre.wire.CtlEngine.env:type_name -> agentre.wire.CtlEngine.EnvEntry
+	290, // 138: agentre.wire.CtlReviewChecklistItem.evidence:type_name -> agentre.wire.CtlReviewChecklistEvidence
+	288, // 139: agentre.wire.CtlReviewRound.commits:type_name -> agentre.wire.CtlReviewCommit
+	289, // 140: agentre.wire.CtlReviewRound.attachments:type_name -> agentre.wire.CtlAttachment
+	291, // 141: agentre.wire.CtlReviewRound.checklist:type_name -> agentre.wire.CtlReviewChecklistItem
+	289, // 142: agentre.wire.CtlReviewComment.attachments:type_name -> agentre.wire.CtlAttachment
+	288, // 143: agentre.wire.CtlReviewActivity.commits:type_name -> agentre.wire.CtlReviewCommit
+	289, // 144: agentre.wire.CtlReviewActivity.attachments:type_name -> agentre.wire.CtlAttachment
+	293, // 145: agentre.wire.CtlReviewThread.comments:type_name -> agentre.wire.CtlReviewComment
+	283, // 146: agentre.wire.CtlReview.project:type_name -> agentre.wire.CtlReviewProject
+	284, // 147: agentre.wire.CtlReview.origin:type_name -> agentre.wire.CtlReviewOrigin
+	285, // 148: agentre.wire.CtlReview.reviewers:type_name -> agentre.wire.CtlReviewReviewer
+	286, // 149: agentre.wire.CtlReview.host:type_name -> agentre.wire.CtlReviewHost
+	287, // 150: agentre.wire.CtlReview.issue:type_name -> agentre.wire.CtlReviewIssue
+	292, // 151: agentre.wire.CtlReview.rounds:type_name -> agentre.wire.CtlReviewRound
+	294, // 152: agentre.wire.CtlReview.activities:type_name -> agentre.wire.CtlReviewActivity
+	295, // 153: agentre.wire.CtlReview.threads:type_name -> agentre.wire.CtlReviewThread
+	293, // 154: agentre.wire.CtlReview.comments:type_name -> agentre.wire.CtlReviewComment
+	296, // 155: agentre.wire.CtlReviewCreateAction.review:type_name -> agentre.wire.CtlReview
+	288, // 156: agentre.wire.CtlReviewReadyAction.commits:type_name -> agentre.wire.CtlReviewCommit
+	289, // 157: agentre.wire.CtlReviewReadyAction.attachments:type_name -> agentre.wire.CtlAttachment
+	291, // 158: agentre.wire.CtlReviewReadyAction.checklist:type_name -> agentre.wire.CtlReviewChecklistItem
+	289, // 159: agentre.wire.CtlReviewSubmitAction.attachments:type_name -> agentre.wire.CtlAttachment
+	289, // 160: agentre.wire.CtlReviewOpenThreadAction.attachments:type_name -> agentre.wire.CtlAttachment
+	289, // 161: agentre.wire.CtlReviewReplyAction.attachments:type_name -> agentre.wire.CtlAttachment
+	289, // 162: agentre.wire.CtlReviewCommentAction.attachments:type_name -> agentre.wire.CtlAttachment
+	298, // 163: agentre.wire.CtlReviewAction.ready:type_name -> agentre.wire.CtlReviewReadyAction
+	299, // 164: agentre.wire.CtlReviewAction.submit:type_name -> agentre.wire.CtlReviewSubmitAction
+	300, // 165: agentre.wire.CtlReviewAction.close:type_name -> agentre.wire.CtlReviewCloseAction
+	301, // 166: agentre.wire.CtlReviewAction.reopen:type_name -> agentre.wire.CtlReviewReopenAction
+	302, // 167: agentre.wire.CtlReviewAction.merge:type_name -> agentre.wire.CtlReviewMergeAction
+	303, // 168: agentre.wire.CtlReviewAction.open_thread:type_name -> agentre.wire.CtlReviewOpenThreadAction
+	304, // 169: agentre.wire.CtlReviewAction.reply:type_name -> agentre.wire.CtlReviewReplyAction
+	306, // 170: agentre.wire.CtlReviewAction.resolve:type_name -> agentre.wire.CtlReviewResolveAction
+	297, // 171: agentre.wire.CtlReviewAction.create:type_name -> agentre.wire.CtlReviewCreateAction
+	308, // 172: agentre.wire.CtlReviewAction.link_conversation:type_name -> agentre.wire.CtlReviewLinkConversationAction
+	305, // 173: agentre.wire.CtlReviewAction.comment:type_name -> agentre.wire.CtlReviewCommentAction
+	307, // 174: agentre.wire.CtlReviewAction.mark:type_name -> agentre.wire.CtlReviewMarkAction
+	296, // 175: agentre.wire.CtlReviewActionResult.review:type_name -> agentre.wire.CtlReview
+	310, // 176: agentre.wire.CtlReviewActionResult.deliveries:type_name -> agentre.wire.CtlReviewDelivery
+	311, // 177: agentre.wire.CtlReviewActionResult.refusal:type_name -> agentre.wire.CtlReviewActionRefusal
+	289, // 178: agentre.wire.CtlAttachmentPutResponse.attachment:type_name -> agentre.wire.CtlAttachment
+	289, // 179: agentre.wire.CtlAttachmentGetResponse.attachment:type_name -> agentre.wire.CtlAttachment
+	274, // 180: agentre.wire.CtlResource.agent:type_name -> agentre.wire.CtlAgent
+	276, // 181: agentre.wire.CtlResource.department:type_name -> agentre.wire.CtlDepartment
+	278, // 182: agentre.wire.CtlResource.project:type_name -> agentre.wire.CtlProject
+	279, // 183: agentre.wire.CtlResource.provider:type_name -> agentre.wire.CtlProvider
+	280, // 184: agentre.wire.CtlResource.model:type_name -> agentre.wire.CtlModel
+	282, // 185: agentre.wire.CtlResource.memory:type_name -> agentre.wire.CtlMemory
+	281, // 186: agentre.wire.CtlResource.engine:type_name -> agentre.wire.CtlEngine
+	296, // 187: agentre.wire.CtlResource.review:type_name -> agentre.wire.CtlReview
+	2,   // 188: agentre.wire.CtlListRequest.kind:type_name -> agentre.wire.CtlKind
+	317, // 189: agentre.wire.CtlListResponse.items:type_name -> agentre.wire.CtlResource
+	2,   // 190: agentre.wire.CtlGetRequest.kind:type_name -> agentre.wire.CtlKind
+	317, // 191: agentre.wire.CtlGetResponse.resource:type_name -> agentre.wire.CtlResource
+	3,   // 192: agentre.wire.CtlWriteRequest.op:type_name -> agentre.wire.CtlOp
+	2,   // 193: agentre.wire.CtlWriteRequest.kind:type_name -> agentre.wire.CtlKind
+	317, // 194: agentre.wire.CtlWriteRequest.resource:type_name -> agentre.wire.CtlResource
+	4,   // 195: agentre.wire.CtlWriteRequest.caller:type_name -> agentre.wire.CtlCaller
+	323, // 196: agentre.wire.CtlWriteRequest.caller_info:type_name -> agentre.wire.CtlCallerInfo
+	3,   // 197: agentre.wire.CtlChange.op:type_name -> agentre.wire.CtlOp
+	2,   // 198: agentre.wire.CtlChange.kind:type_name -> agentre.wire.CtlKind
+	324, // 199: agentre.wire.CtlChange.fields:type_name -> agentre.wire.CtlFieldChange
+	325, // 200: agentre.wire.CtlWriteResponse.changes:type_name -> agentre.wire.CtlChange
+	317, // 201: agentre.wire.CtlWriteResponse.resource:type_name -> agentre.wire.CtlResource
+	318, // 202: agentre.wire.CtlRequest.list:type_name -> agentre.wire.CtlListRequest
+	320, // 203: agentre.wire.CtlRequest.get:type_name -> agentre.wire.CtlGetRequest
+	322, // 204: agentre.wire.CtlRequest.write:type_name -> agentre.wire.CtlWriteRequest
+	309, // 205: agentre.wire.CtlRequest.review_action:type_name -> agentre.wire.CtlReviewAction
+	313, // 206: agentre.wire.CtlRequest.attachment_put:type_name -> agentre.wire.CtlAttachmentPut
+	315, // 207: agentre.wire.CtlRequest.attachment_get:type_name -> agentre.wire.CtlAttachmentGet
+	319, // 208: agentre.wire.CtlResponse.list:type_name -> agentre.wire.CtlListResponse
+	321, // 209: agentre.wire.CtlResponse.get:type_name -> agentre.wire.CtlGetResponse
+	326, // 210: agentre.wire.CtlResponse.write:type_name -> agentre.wire.CtlWriteResponse
+	312, // 211: agentre.wire.CtlResponse.review_action:type_name -> agentre.wire.CtlReviewActionResult
+	314, // 212: agentre.wire.CtlResponse.attachment_put:type_name -> agentre.wire.CtlAttachmentPutResponse
+	316, // 213: agentre.wire.CtlResponse.attachment_get:type_name -> agentre.wire.CtlAttachmentGetResponse
+	330, // 214: agentre.wire.CLIModelsListResponse.models:type_name -> agentre.wire.CLIModel
+	132, // 215: agentre.wire.MCPProxyRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	132, // 216: agentre.wire.MCPProxyResponse.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	132, // 217: agentre.wire.PortForwardOpenRequest.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	132, // 218: agentre.wire.PortForwardResponseNotification.HeadersEntry.value:type_name -> agentre.wire.HeaderValues
+	340, // 219: agentre.wire.event_kind:extendee -> google.protobuf.FieldOptions
+	341, // 220: agentre.wire.protocol_version:extendee -> google.protobuf.FileOptions
+	221, // [221:221] is the sub-list for method output_type
+	221, // [221:221] is the sub-list for method input_type
+	221, // [221:221] is the sub-list for extension type_name
+	219, // [219:221] is the sub-list for extension extendee
+	0,   // [0:219] is the sub-list for field type_name
 }
 
 func init() { file_agentre_wire_wire_proto_init() }
@@ -26543,7 +27651,7 @@ func file_agentre_wire_wire_proto_init() {
 		(*RuntimeEventNotification_ToolApprovalRequested)(nil),
 		(*RuntimeEventNotification_ToolApprovalResolved)(nil),
 	}
-	file_agentre_wire_wire_proto_msgTypes[299].OneofWrappers = []any{
+	file_agentre_wire_wire_proto_msgTypes[304].OneofWrappers = []any{
 		(*CtlReviewAction_Ready)(nil),
 		(*CtlReviewAction_Submit)(nil),
 		(*CtlReviewAction_Close)(nil),
@@ -26554,8 +27662,10 @@ func file_agentre_wire_wire_proto_init() {
 		(*CtlReviewAction_Resolve)(nil),
 		(*CtlReviewAction_Create)(nil),
 		(*CtlReviewAction_LinkConversation)(nil),
+		(*CtlReviewAction_Comment)(nil),
+		(*CtlReviewAction_Mark)(nil),
 	}
-	file_agentre_wire_wire_proto_msgTypes[303].OneofWrappers = []any{
+	file_agentre_wire_wire_proto_msgTypes[312].OneofWrappers = []any{
 		(*CtlResource_Agent)(nil),
 		(*CtlResource_Department)(nil),
 		(*CtlResource_Project)(nil),
@@ -26565,18 +27675,22 @@ func file_agentre_wire_wire_proto_init() {
 		(*CtlResource_Engine)(nil),
 		(*CtlResource_Review)(nil),
 	}
-	file_agentre_wire_wire_proto_msgTypes[310].OneofWrappers = []any{}
-	file_agentre_wire_wire_proto_msgTypes[313].OneofWrappers = []any{
+	file_agentre_wire_wire_proto_msgTypes[319].OneofWrappers = []any{}
+	file_agentre_wire_wire_proto_msgTypes[322].OneofWrappers = []any{
 		(*CtlRequest_List)(nil),
 		(*CtlRequest_Get)(nil),
 		(*CtlRequest_Write)(nil),
 		(*CtlRequest_ReviewAction)(nil),
+		(*CtlRequest_AttachmentPut)(nil),
+		(*CtlRequest_AttachmentGet)(nil),
 	}
-	file_agentre_wire_wire_proto_msgTypes[314].OneofWrappers = []any{
+	file_agentre_wire_wire_proto_msgTypes[323].OneofWrappers = []any{
 		(*CtlResponse_List)(nil),
 		(*CtlResponse_Get)(nil),
 		(*CtlResponse_Write)(nil),
 		(*CtlResponse_ReviewAction)(nil),
+		(*CtlResponse_AttachmentPut)(nil),
+		(*CtlResponse_AttachmentGet)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -26584,7 +27698,7 @@ func file_agentre_wire_wire_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agentre_wire_wire_proto_rawDesc), len(file_agentre_wire_wire_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   326,
+			NumMessages:   335,
 			NumExtensions: 2,
 			NumServices:   0,
 		},

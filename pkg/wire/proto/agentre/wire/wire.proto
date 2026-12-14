@@ -2276,13 +2276,17 @@ message CtlReviewOrigin {
   string device_fingerprint = 6;
 }
 
-// CtlReviewReviewer 描述审阅的审阅者。
+// CtlReviewReviewer 描述审阅的审阅者（我或某个 agent）。
 message CtlReviewReviewer {
+  // user | agent
   string kind = 1;
   string agent_sync_id = 2;
   string agent_name = 3;
   string conversation = 4;
   string device_fingerprint = 5;
+  // 这一轮的结论：changes | approve，空 = 还没有结论。
+  string verdict = 6;
+  int32 verdict_round = 7;
 }
 
 // CtlReviewHost 描述审阅的 git 宿主。
@@ -2305,28 +2309,73 @@ message CtlReviewCommit {
   string subject = 2;
 }
 
-// CtlReviewRound 是从活动流推导出的单轮审阅快照。
+// CtlAttachment 是一条附件的引用。内容按 sha256 单独上传下载，同步载荷与响应里都只有引用。
+message CtlAttachment {
+  // 内容的短标识（sha256 的前 12 位十六进制），命令行的附件参数用它。
+  string id = 1;
+  string sha256 = 2;
+  string name = 3;
+  string mime = 4;
+  int64 size = 5;
+  // 图片才有：像素宽高，图上评论点按占宽高的百分比记录。
+  int32 width = 6;
+  int32 height = 7;
+}
+
+// CtlReviewChecklistEvidence 是完成清单一条的依据：附件、改动文件或提交。
+message CtlReviewChecklistEvidence {
+  // attachment | file | commit
+  string kind = 1;
+  // 附件名、文件路径或提交哈希。
+  string ref = 2;
+  string label = 3;
+}
+
+// CtlReviewChecklistItem 是某一轮完成清单里的一条：id 跨轮沿用，change 标出与上一轮相比的变化。
+message CtlReviewChecklistItem {
+  string id = 1;
+  string title = 2;
+  string note = 3;
+  // done | partial | skipped
+  string state = 4;
+  // 部分完成与未做必须写原因。
+  string reason = 5;
+  repeated CtlReviewChecklistEvidence evidence = 6;
+  // 与上一轮相比：added | updated | removed，空 = 没变。
+  string change = 7;
+  // 已发布的标记：approved | changes，空 = 没标。
+  string mark = 8;
+  // 我在更早一轮认可过、内容至今没变。
+  bool kept_approved = 9;
+}
+
+// CtlReviewRound 是审阅的一轮交付：交付说明、附件清单、完成清单与（带代码时的）提交。
 message CtlReviewRound {
   int32 round = 1;
   string head_sha = 2;
   string base_sha = 3;
   repeated CtlReviewCommit commits = 4;
   int64 at = 5;
+  // 这一轮的交付说明（Markdown），可以没有。
+  string note = 6;
+  repeated CtlAttachment attachments = 7;
+  repeated CtlReviewChecklistItem checklist = 8;
 }
 
-// CtlReviewComment 是对话串或活动下的一条评论。
+// CtlReviewComment 是一条评论。thread_id 为空 = 概览时间线上的普通评论。
 message CtlReviewComment {
   string id = 1;
   string thread_id = 2;
-  string activity_id = 3;
-  string actor_kind = 4;
-  string actor_agent_sync_id = 5;
-  string actor_name = 6;
-  string body = 7;
+  string actor_kind = 3;
+  string actor_agent_sync_id = 4;
+  string actor_name = 5;
+  string body = 6;
+  repeated CtlAttachment attachments = 7;
   int64 created_at = 8;
 }
 
-// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。
+// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。评论不在活动下：对话串与普通
+// 评论各自成列表，活动只记状态变化与投递。
 message CtlReviewActivity {
   string id = 1;
   string kind = 2;
@@ -2346,50 +2395,71 @@ message CtlReviewActivity {
   string merged_sha = 16;
   bool ok = 17;
   string reason = 18;
-  repeated CtlReviewComment comments = 19;
+  // 仅 created / pushed / submitted：这一轮或这次提交带上的附件。
+  repeated CtlAttachment attachments = 19;
+  // 仅 requested：请来审阅的 agent。
+  string to_agent_sync_id = 20;
+  string to_agent_name = 21;
 }
 
-// CtlReviewThread 是一条锚定在代码行范围上的审阅对话串。
+// CtlReviewThread 是一条审阅对话串：锚点可以是代码行、交付说明或文本附件的行、图片上的
+// 一个点、整个文件，或某一条完成清单项。
 message CtlReviewThread {
   string id = 1;
   int32 round = 2;
-  string path = 3;
-  string side = 4;
-  int32 start_line = 5;
-  int32 end_line = 6;
-  string snippet = 7;
-  bool resolved = 8;
-  bool draft = 9;
-  repeated CtlReviewComment comments = 10;
-  int64 created_at = 11;
-  int64 updated_at = 12;
+  // code | note_line | file_line | image | file | checklist
+  string anchor = 3;
+  // 代码路径；note_line / file_line / image / file 时是附件名。
+  string path = 4;
+  // base | source（note_line / file_line 的 base = 上一版）。
+  string side = 5;
+  int32 start_line = 6;
+  int32 end_line = 7;
+  string snippet = 8;
+  bool resolved = 9;
+  bool draft = 10;
+  repeated CtlReviewComment comments = 11;
+  int64 created_at = 12;
+  int64 updated_at = 13;
+  // 被评论的那一版附件内容的 sha256。
+  string attachment_sha256 = 14;
+  // 仅图片：评论点占宽高的百分比（0–100），缩放后位置不变。
+  double x = 15;
+  double y = 16;
+  // 仅 checklist：被评论的清单项 id。
+  string item_id = 17;
 }
 
-// CtlReview 是一条代码审阅资源。时间字段均为 Unix 毫秒。
+// CtlReview 是一条审阅资源。时间字段均为 Unix 毫秒。交付说明属于轮次，审阅本身没有描述。
 message CtlReview {
   string id = 1;
   string short_id = 2;
+  // 本机编号；网页端不显示，跨端稳定的是 id 与 short_id。
   int64 number = 3;
   CtlReviewProject project = 4;
   string title = 5;
-  string description = 6;
-  string source_branch = 7;
-  string base_branch = 8;
-  string status = 9;
-  int32 round = 10;
-  string head_sha = 11;
-  string approved_head = 12;
-  string merged_sha = 13;
-  string merge_method = 14;
-  string upstream_state = 15;
-  string upstream_error = 16;
-  CtlReviewOrigin origin = 17;
-  CtlReviewReviewer reviewer = 18;
-  CtlReviewHost host = 19;
-  CtlReviewIssue issue = 20;
-  repeated CtlReviewRound rounds = 21;
-  repeated CtlReviewActivity activities = 22;
-  repeated CtlReviewThread threads = 23;
+  // 源分支为空 = 不带代码（发起时确定，之后的轮次不变）。
+  string source_branch = 6;
+  string base_branch = 7;
+  // pending | changes | approved | merged | closed
+  string status = 8;
+  int32 round = 9;
+  string head_sha = 10;
+  string approved_head = 11;
+  string merged_sha = 12;
+  string merge_method = 13;
+  string upstream_state = 14;
+  string upstream_error = 15;
+  CtlReviewOrigin origin = 16;
+  // 至少一位；这一轮的结论只在 reviewers 里。
+  repeated CtlReviewReviewer reviewers = 17;
+  CtlReviewHost host = 18;
+  CtlReviewIssue issue = 19;
+  repeated CtlReviewRound rounds = 20;
+  repeated CtlReviewActivity activities = 21;
+  repeated CtlReviewThread threads = 22;
+  // 概览时间线上的普通评论（不属于任何对话串）。
+  repeated CtlReviewComment comments = 23;
   int64 created_at = 24;
   int64 updated_at = 25;
 }
@@ -2402,12 +2472,25 @@ message CtlReviewReadyAction {
   string head_sha = 1;
   string base_sha = 2;
   repeated CtlReviewCommit commits = 3;
+  // 这一轮的交付说明；空 = 没写。
+  string note = 4;
+  // 本轮要带上的附件（同名即新版本）。
+  repeated CtlAttachment attachments = 5;
+  // 本轮要拿掉的附件名。
+  repeated string remove_attachments = 6;
+  // 完成清单；checklist_set 为 true 时整份替换，否则沿用上一轮。
+  repeated CtlReviewChecklistItem checklist = 7;
+  bool checklist_set = 8;
 }
 
 message CtlReviewSubmitAction {
+  // changes | approve
   string verdict = 1;
   string summary = 2;
   string fix_agent = 3;
+  repeated CtlAttachment attachments = 4;
+  // 我眼前这一轮的序号；0 = 当前轮。
+  int32 viewed_round = 5;
 }
 
 message CtlReviewCloseAction {}
@@ -2420,18 +2503,33 @@ message CtlReviewMergeAction {
 }
 
 message CtlReviewOpenThreadAction {
-  string path = 1;
-  string side = 2;
-  int32 start_line = 3;
-  int32 end_line = 4;
-  string body = 5;
-  string snippet = 6;
+  // 锚点类型，见 CtlReviewThread.anchor。
+  string anchor = 1;
+  string path = 2;
+  string side = 3;
+  int32 start_line = 4;
+  int32 end_line = 5;
+  // 仅图片：评论点占宽高的百分比。
+  double x = 6;
+  double y = 7;
+  // 仅 checklist：清单项 id。
+  string item = 8;
+  string body = 9;
+  // 被评论的原代码片段；执行者读不到宿主时由调用方带上。
+  string snippet = 10;
+  repeated CtlAttachment attachments = 11;
 }
 
 message CtlReviewReplyAction {
   string thread = 1;
-  string activity = 2;
-  string body = 3;
+  string body = 2;
+  repeated CtlAttachment attachments = 3;
+}
+
+// CtlReviewCommentAction 是概览时间线上的一条普通评论：不落在具体位置，也不改变审阅状态。
+message CtlReviewCommentAction {
+  string body = 1;
+  repeated CtlAttachment attachments = 2;
 }
 
 message CtlReviewResolveAction {
@@ -2439,10 +2537,17 @@ message CtlReviewResolveAction {
   bool resolved = 2;
 }
 
+message CtlReviewMarkAction {
+  string item = 1;
+  // approved | changes；空 = 取消标记。
+  string mark = 2;
+}
+
 message CtlReviewLinkConversationAction {
   string role = 1; // origin | reviewer
-  string conversation = 2;
-  string device_fingerprint = 3;
+  string agent_sync_id = 2;
+  string conversation = 3;
+  string device_fingerprint = 4;
 }
 
 // CtlReviewAction 是对指定审阅执行的单次状态或评论动作（create 时 ref 为空）。
@@ -2459,16 +2564,22 @@ message CtlReviewAction {
     CtlReviewResolveAction resolve = 9;
     CtlReviewCreateAction create = 10;
     CtlReviewLinkConversationAction link_conversation = 11;
+    CtlReviewCommentAction comment = 12;
+    CtlReviewMarkAction mark = 13;
   }
 }
 
 // CtlReviewDelivery 仅由账号服务端在需要向 agent 投递消息时填写；服务端自身不直接发消息。
 message CtlReviewDelivery {
-  string conversation = 1;
-  string device_fingerprint = 2;
-  string agent_sync_id = 3;
-  string project_sync_id = 4;
-  string text = 5;
+  // origin | reviewer
+  string role = 1;
+  string conversation = 2;
+  string device_fingerprint = 3;
+  string agent_sync_id = 4;
+  string project_sync_id = 5;
+  string text = 6;
+  // 这条投递对应的评论或回复 id：取件方据此把「排队中」换成已发出。
+  string comment_id = 7;
 }
 
 // CtlReviewActionRefusal 描述审阅动作的结构化拒绝原因（包括 needs_host 与业务规则拒绝），
@@ -2484,8 +2595,44 @@ message CtlReviewActionRefusal {
 // CtlReviewActionResult 是 CtlReviewAction 的执行结果。
 message CtlReviewActionResult {
   CtlReview review = 1;
-  CtlReviewDelivery delivery = 2;
+  // 只有账号服务端会填：它自己不发消息，把该发的投递交回调用方。
+  repeated CtlReviewDelivery deliveries = 2;
   CtlReviewActionRefusal refusal = 3;
+}
+
+// CtlAttachmentPut 是附件内容的一块：按 offset 顺序上传，同一份内容的后续分块沿用同一个
+// upload_id。data 不超过 512 KiB：账号服务端的 ctl 请求体上限是 1 MiB，而 bytes 在
+// protojson 里按 base64 膨胀 4/3。
+message CtlAttachmentPut {
+  string upload_id = 1;
+  string name = 2;
+  string mime = 3;
+  // 整份内容的字节数，与 sha256 一起由执行者校验。
+  int64 size = 4;
+  string sha256 = 5;
+  int64 offset = 6;
+  bytes data = 7;
+}
+
+message CtlAttachmentPutResponse {
+  string upload_id = 1;
+  // 已收下的字节数（= 下一块的 offset）。
+  int64 received = 2;
+  // 整份内容收齐且 size / sha256 校验通过时给出。
+  CtlAttachment attachment = 3;
+}
+
+// CtlAttachmentGet 取回一份附件内容的一段。ref 是附件的 id 前缀或完整 sha256。
+message CtlAttachmentGet {
+  string ref = 1;
+  int64 offset = 2;
+}
+
+message CtlAttachmentGetResponse {
+  CtlAttachment attachment = 1;
+  // 这一块内容，不超过 512 KiB。
+  bytes data = 2;
+  bool eof = 3;
 }
 
 // CtlResource 是任意一类资源的文档。
@@ -2596,6 +2743,8 @@ message CtlRequest {
     CtlGetRequest get = 2;
     CtlWriteRequest write = 3;
     CtlReviewAction review_action = 4;
+    CtlAttachmentPut attachment_put = 5;
+    CtlAttachmentGet attachment_get = 6;
   }
 }
 
@@ -2606,6 +2755,8 @@ message CtlResponse {
     CtlGetResponse get = 2;
     CtlWriteResponse write = 3;
     CtlReviewActionResult review_action = 4;
+    CtlAttachmentPutResponse attachment_put = 5;
+    CtlAttachmentGetResponse attachment_get = 6;
   }
 }
 
