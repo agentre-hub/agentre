@@ -496,6 +496,7 @@ func (h *ctlHandler) createConversation(
 func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, c *chat_svc.CtlConversation) bool {
 	var queuedID string
 	var err error
+	undoTurn := h.noteExtPluginTurn(cred, c.ConversationID, req.As)
 	if cred.ext {
 		queuedID, err = h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text, chat_svc.CtlSteerOrigin{
 			Display: h.extOrigin(r.Context(), cred, req.As),
@@ -505,6 +506,7 @@ func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, cred credenti
 		queuedID, err = h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text)
 	}
 	if err != nil {
+		undoTurn()
 		if hasErrCode(err, code.ChatSteerNoActive) {
 			return false
 		}
@@ -580,6 +582,7 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	if !req.continuing() {
 		agentID = target.AgentID
 	}
+	undoTurn := h.noteExtPluginTurn(cred, target.ConversationID, req.As)
 	sendResp, err := h.chat.Send(r.Context(), &chat_svc.SendRequest{
 		SessionID:             sessionID,
 		AgentID:               agentID,
@@ -590,6 +593,7 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 		EmitTurnStartedBypass: req.Isolated, // 隔离会话不需要前端正常轮起始事件；可见会话要
 	})
 	if err != nil {
+		undoTurn()
 		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 		if isSessionRunningErr(err) {
 			writeErr(w, http.StatusConflict, errSessionRunning)

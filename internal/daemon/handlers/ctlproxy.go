@@ -91,6 +91,10 @@ type CtlProxyDeps struct {
 	Relay CtlRelay
 	// Account 为一次请求造账号对端;nil = 用 Server + Relay 造 ctlaccount.Client(生产)。
 	Account func() (CtlAccount, error)
+	// Ext 是应用与插件专用身份（agx_…）的验签、策略与宿主端口；nil = 不接受专用身份令牌。
+	Ext *CtlExtIdentity
+	// Apps 是本机程序应用管理器（*apphost.Manager）；非 nil 时会话内 agent 的 app 资源读写在本机执行。
+	Apps CtlAppGateway
 }
 
 type ctlProxy struct{ deps CtlProxyDeps }
@@ -105,6 +109,12 @@ func NewCtlProxyHandler(deps CtlProxyDeps) http.Handler {
 
 func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if p.deps.Ext != nil && p.deps.Ext.Verifier != nil {
+		if sub, ok := p.deps.Ext.Verifier.Verify(token); ok {
+			p.serveExt(w, r, sub)
+			return
+		}
+	}
 	owner, ok := p.deps.Sessions.resolve(token)
 	if !ok {
 		writeCtlErr(w, http.StatusUnauthorized, "invalid or unknown session token")
@@ -125,6 +135,10 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ctlMaxBody))
 	if err != nil {
 		writeCtlErr(w, http.StatusBadRequest, "read request body failed")
+		return
+	}
+	if r.URL.Path == ctlResourcesPath && p.deps.Apps != nil && isAppResourceRequest(body) {
+		p.serveSessionAppResources(w, r, owner, body)
 		return
 	}
 	if owner.hasDesktop {
@@ -242,6 +256,7 @@ type ctlSendBody struct {
 	PermissionMode string             `json:"permissionMode,omitempty"`
 	Device         string             `json:"device,omitempty"`
 	Engine         string             `json:"engine,omitempty"`
+	As             string             `json:"as,omitempty"`
 }
 
 func (r ctlSendBody) continuing() bool { return strings.TrimSpace(r.ConversationID) != "" }
@@ -507,6 +522,15 @@ func announceCtlPending(w http.ResponseWriter, where string) {
 
 func writeCtlErr(w http.ResponseWriter, status int, msg string) {
 	raw, _ := json.Marshal(map[string]string{"error": msg})
+	writeCtlRaw(w, status, raw)
+}
+
+func writeCtlErrCode(w http.ResponseWriter, status int, code, msg string) {
+	payload := map[string]string{"error": msg}
+	if code != "" {
+		payload["code"] = code
+	}
+	raw, _ := json.Marshal(payload)
 	writeCtlRaw(w, status, raw)
 }
 

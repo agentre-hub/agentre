@@ -3,7 +3,6 @@ package chat_svc
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
 
@@ -97,41 +97,17 @@ func (s *chatSvc) consumeSteerEventOrigin(steers []agentruntime.ConsumedSteer) *
 }
 
 // persistUserOrigin 把应用/插件外部发起来源盖进用户消息第一个文本块的 data.origin，
-// 与 transcript.EventForStoredBlock（wire 投影）共用同一键名。origin 为空时零改动。
+// 复用共用的 transcript.StampUserMessageOrigin 以与 agentred 保持一致。origin 为空时零改动。
 func persistUserOrigin(message *chat_entity.Message, origin *agentruntime.TurnOrigin) error {
 	origin = cloneTurnOrigin(origin)
 	if message == nil || origin == nil {
 		return nil
 	}
-	var stored []cagoblocks.StoredBlock
-	if err := json.Unmarshal([]byte(message.BlocksJSON), &stored); err != nil {
-		return fmt.Errorf("decode user message origin: %w", err)
+	stamped, err := transcript.StampUserMessageOrigin(message.BlocksJSON, origin)
+	if err != nil {
+		return err
 	}
-	for index := range stored {
-		if stored[index].Type != "text" && stored[index].Type != "display_text" {
-			continue
-		}
-		var data map[string]json.RawMessage
-		if err := json.Unmarshal(stored[index].Data, &data); err != nil {
-			return fmt.Errorf("decode user text origin: %w", err)
-		}
-		encodedOrigin, err := json.Marshal(origin)
-		if err != nil {
-			return fmt.Errorf("encode user origin: %w", err)
-		}
-		data["origin"] = encodedOrigin
-		encoded, err := json.Marshal(data)
-		if err != nil {
-			return fmt.Errorf("encode user text origin: %w", err)
-		}
-		stored[index].Data = encoded
-		all, err := json.Marshal(stored)
-		if err != nil {
-			return fmt.Errorf("encode user message origin: %w", err)
-		}
-		message.BlocksJSON = string(all)
-		return nil
-	}
+	message.BlocksJSON = stamped
 	return nil
 }
 

@@ -156,11 +156,13 @@ func (s *State) notifyAccountChange() {
 
 // Login records the opaque account identity and the refreshable credential
 // obtained from the device flow. Switching to a different account drops the
-// previous account's plugin secrets.
+// previous account's plugin secrets, ext session owners, and app agent grants.
 func (s *State) Login(accountID string, credential AccountCredential) {
 	s.Mutate(func(st *State) {
 		if st.AccountID != "" && st.AccountID != accountID {
 			st.PluginSecrets = nil
+			st.ExtSessions = nil
+			st.Apps = clearAppAgentGrantsMap(st.Apps)
 		}
 		st.AccountID = accountID
 		st.Credential = credential
@@ -191,6 +193,10 @@ func (s *State) Logout() {
 			Preferences:        st.Preferences,
 			// 本机添加的供应商不来自账号:用户在这台机器上的明确操作,离开账号也留着。
 			LocalLLMProviders: st.LocalLLMProviders,
+			// 程序应用与它的密钥归属设备而非账号:离开账号继续保留,只清掉属于上一账号的
+			// agent 授权(agent_sync_ids 不再有效)。
+			Apps:       clearAppAgentGrantsMap(st.Apps),
+			AppSecrets: cloneNestedSecrets(st.AppSecrets),
 			// 两个未导出字段是这份 State 与磁盘、与自己那把锁的绑定，不属于状态本身。
 			// 锁必须是同一个指针：Mutate 正持着它，换掉就解不开了。
 			mu:  st.mu,
@@ -300,6 +306,9 @@ func (s *State) Snapshot() State {
 	out.DirectCredentials = maps.Clone(s.DirectCredentials)
 	out.BackendCredentials = maps.Clone(s.BackendCredentials)
 	out.PluginSecrets = clonePluginSecrets(s.PluginSecrets)
+	out.Apps = cloneAppRecords(s.Apps)
+	out.AppSecrets = cloneNestedSecrets(s.AppSecrets)
+	out.ExtSessions = maps.Clone(s.ExtSessions)
 	out.HermesIdentities = maps.Clone(s.HermesIdentities)
 	return out
 }

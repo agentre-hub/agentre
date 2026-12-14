@@ -26,6 +26,8 @@ type CtlListFilter struct {
 	// Device 是 --device 的写法:设备展示名、指纹,或 "local" / "this desktop"(本机)。
 	Device string
 	Status CtlConversationStatus
+	// Allow 若非 nil，在计入 Limit 之前按 conversationID 过滤（用于应用/插件按归属筛选会话）。
+	Allow func(conversationID string) bool
 	// Limit <= 0 取 ctlListDefaultLimit。
 	Limit int
 }
@@ -75,6 +77,9 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 		}
 		for _, sess := range page {
 			if sess == nil || sess.Status != consts.ACTIVE {
+				continue
+			}
+			if f.Allow != nil && !f.Allow(sess.ConversationID) {
 				continue
 			}
 			c := &CtlConversation{

@@ -75,6 +75,7 @@ type Service struct {
 	gate           *plugingate.Gate
 	inbox          *pluginevents.Inbox
 	publisher      *pluginevents.Publisher
+	turnOrigins    *pluginevents.TurnTracker
 	deviceFacts    DeviceFactsPort
 	remoteDevices  RemoteDevicesPort
 	accountDevices AccountDevicesPort
@@ -329,6 +330,7 @@ func New(deps Deps) *Service {
 		sourceStatuses:          make(map[string]sourceStatusInfo),
 		notifiedConvs:           make(map[string]map[string]struct{}),
 		notifiedOrder:           make(map[string][]string),
+		turnOrigins:             pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{}),
 		livePages:               make(map[pageCallKey]string),
 		livePagesOrder:          list.New(),
 		livePagesElems:          make(map[pageCallKey]*list.Element),
@@ -653,6 +655,9 @@ func (s *Service) OnAccountLogout(ctx context.Context) {
 	s.clearLastAccountID()
 	s.accountMu.Unlock()
 	s.invalidateAccountDevicesCache()
+	if s.turnOrigins != nil {
+		s.turnOrigins.Clear()
+	}
 
 	s.wipeSyncedSecrets(ctx)
 	_ = s.ApplyFromRepo(ctx)

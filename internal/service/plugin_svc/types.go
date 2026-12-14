@@ -482,6 +482,7 @@ type PluginSvc interface {
 	BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec
 	ShouldPublishSessionEvents(ctx context.Context, sess *chat_entity.Session) bool
 	PublishSessionEvent(ctx context.Context, sess *chat_entity.Session, ev pluginevents.Event)
+	NotePluginTurn(conversationID, pluginSyncID, externalID string) func()
 	OnSyncApplied(ctx context.Context, kinds []string)
 	OnAccountLogin(ctx context.Context, accountID string)
 	OnAccountLogout(ctx context.Context)

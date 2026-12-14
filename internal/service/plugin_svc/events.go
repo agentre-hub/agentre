@@ -118,6 +118,16 @@ func (s *Service) initEventPipeline() {
 		RecordNotified: func(pluginSyncID, conversationID string) {
 			s.recordNotifiedConversation(pluginSyncID, conversationID)
 		},
+		ResolveOwnership: func(ctx context.Context, conversationID string) (*pluginevents.Origin, *pluginevents.Origin) {
+			var sessionOrigin *pluginevents.Origin
+			if s.sessionOrigin != nil {
+				sessionOrigin = s.sessionOrigin(ctx, conversationID)
+			}
+			return sessionOrigin, s.turnOrigins.Lookup(conversationID)
+		},
+		OnTurnHandled: func(pluginSyncID, conversationID string) {
+			s.turnOrigins.Complete(conversationID, pluginSyncID)
+		},
 	})
 
 	s.publisher = pluginevents.NewPublisher(pluginevents.PublisherOptions{
@@ -362,11 +372,28 @@ func (s *Service) PublishSessionEvent(ctx context.Context, sess *chat_entity.Ses
 			ev.URL = base + "/chat/" + url.PathEscape(ev.ConversationID)
 		}
 	}
-	if ev.SessionOrigin == nil && ev.ConversationID != "" && s.sessionOrigin != nil {
-		ev.SessionOrigin = s.sessionOrigin(ctx, ev.ConversationID)
+	if ev.ConversationID != "" {
+		if ev.SessionOrigin == nil && s.sessionOrigin != nil {
+			ev.SessionOrigin = s.sessionOrigin(ctx, ev.ConversationID)
+		}
+		if ev.TurnOrigin == nil && s.turnOrigins != nil {
+			ev.TurnOrigin = s.turnOrigins.Lookup(ev.ConversationID)
+		}
 	}
 
 	s.publisher.Publish(ev)
+}
+
+// NotePluginTurn 记录当前这一轮由哪个插件与绑定账号触发，供发布侧与接收侧补齐 owned / startedBy；
+// 返回的撤销函数在发送失败时调用，立即撤回该轮标记。
+func (s *Service) NotePluginTurn(conversationID, pluginSyncID, externalID string) func() {
+	if s == nil || s.turnOrigins == nil || conversationID == "" || pluginSyncID == "" {
+		return func() {}
+	}
+	return s.turnOrigins.Note(conversationID, pluginevents.Origin{
+		PluginSyncID: pluginSyncID,
+		ExternalID:   externalID,
+	})
 }
 
 func (s *Service) enrichEventAgent(ctx context.Context, sess *chat_entity.Session, ev *pluginevents.Event) {

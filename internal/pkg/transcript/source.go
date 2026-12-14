@@ -11,6 +11,7 @@ package transcript
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/cago-frame/agents/agent/blocks"
 
@@ -26,6 +27,7 @@ import (
 type UserSource struct {
 	Device     devicefp.Initiator
 	Name       string
+	Origin     *agentruntime.TurnOrigin
 	CardAnswer *agentruntime.CardAnswer
 }
 
@@ -165,6 +167,43 @@ func StampUserMessageSource(blocksJSON string, device devicefp.Initiator, name s
 		all, err := json.Marshal(stored)
 		if err != nil {
 			return "", fmt.Errorf("encode user message source: %w", err)
+		}
+		return string(all), nil
+	}
+	return blocksJSON, nil
+}
+
+// StampUserMessageOrigin 把应用或插件发起本轮的来源信息盖进 blocksJSON 里第一个文本块的
+// data.origin，供转录投影还原 UserMessage.Origin；origin 为空时原样返回。
+func StampUserMessageOrigin(blocksJSON string, origin *agentruntime.TurnOrigin) (string, error) {
+	if origin == nil || (strings.TrimSpace(origin.Kind) == "" && strings.TrimSpace(origin.Name) == "") {
+		return blocksJSON, nil
+	}
+	var stored []blocks.StoredBlock
+	if err := json.Unmarshal([]byte(blocksJSON), &stored); err != nil {
+		return "", fmt.Errorf("decode user message origin: %w", err)
+	}
+	for index := range stored {
+		if stored[index].Type != "text" && stored[index].Type != "display_text" {
+			continue
+		}
+		var data map[string]json.RawMessage
+		if err := json.Unmarshal(stored[index].Data, &data); err != nil {
+			return "", fmt.Errorf("decode user text origin: %w", err)
+		}
+		encodedOrigin, err := json.Marshal(origin)
+		if err != nil {
+			return "", fmt.Errorf("encode user origin: %w", err)
+		}
+		data["origin"] = encodedOrigin
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			return "", fmt.Errorf("encode user text origin: %w", err)
+		}
+		stored[index].Data = encoded
+		all, err := json.Marshal(stored)
+		if err != nil {
+			return "", fmt.Errorf("encode user message origin: %w", err)
 		}
 		return string(all), nil
 	}

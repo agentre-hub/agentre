@@ -207,3 +207,93 @@ func TestInbox_BoundedDedupeEvictionAndPluginIsolation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ev-1", "ev-2", "ev-1"}, delivered["plug-a"])
 }
+
+func TestInbox_CompletesOwnershipForRemoteEventsAndClearsTurnAfterHandled(t *testing.T) {
+	clk := newFakeClock(time.Unix(1700000000, 0))
+	tracker := pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{Clock: clk})
+	sessionOwners := map[string]*pluginevents.Origin{
+		"conv-plugin-started": {PluginSyncID: "plug-tg", ExternalID: "tg:owner"},
+	}
+
+	var delivered []pluginevents.Event
+	failDeliver := false
+	inbox := pluginevents.NewInbox(pluginevents.InboxOptions{
+		Clock: clk,
+		ResolveOwnership: func(_ context.Context, conversationID string) (*pluginevents.Origin, *pluginevents.Origin) {
+			return sessionOwners[conversationID], tracker.Lookup(conversationID)
+		},
+		OnTurnHandled: func(pluginSyncID, conversationID string) {
+			tracker.Complete(conversationID, pluginSyncID)
+		},
+		Deliver: func(_ context.Context, _ string, env pluginevents.Envelope) ([]string, error) {
+			if failDeliver {
+				return nil, errors.New("plugin restarting")
+			}
+			delivered = append(delivered, env.Events...)
+			ids := make([]string, len(env.Events))
+			for i, ev := range env.Events {
+				ids[i] = ev.ID
+			}
+			return ids, nil
+		},
+	})
+
+	// 1. 插件发起的跨设备会话：远端设备发来的事件无 owned/startedBy，接收端按会话归属补齐。
+	_, err := inbox.Accept(context.Background(), "plug-tg", []pluginevents.Event{
+		{ID: "ev-sess-1", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-plugin-started"},
+	})
+	require.NoError(t, err)
+	require.Len(t, delivered, 1)
+	assert.True(t, delivered[0].Owned)
+	assert.Equal(t, "tg:owner", delivered[0].StartedBy)
+
+	// 2. 人工发起的跨设备会话由插件触发一轮：
+	//    - session.waiting 补齐 owned/startedBy，且不清除 tracker；
+	//    - turn.ended 首次投递失败时不清除 tracker；
+	//    - 重试成功接受后清除 tracker；
+	//    - 下一轮人工触发的事件不再 owned。
+	tracker.Note("conv-human", pluginevents.Origin{PluginSyncID: "plug-tg", ExternalID: "tg:alice"})
+
+	_, err = inbox.Accept(context.Background(), "plug-tg", []pluginevents.Event{
+		{ID: "ev-wait", Kind: pluginevents.KindSessionWaiting, ConversationID: "conv-human"},
+	})
+	require.NoError(t, err)
+	require.Len(t, delivered, 2)
+	assert.True(t, delivered[1].Owned)
+	assert.Equal(t, "tg:alice", delivered[1].StartedBy)
+	assert.NotNil(t, tracker.Lookup("conv-human"), "session.waiting must not clear turn tracker")
+
+	failDeliver = true
+	_, err = inbox.Accept(context.Background(), "plug-tg", []pluginevents.Event{
+		{ID: "ev-end-1", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-human"},
+	})
+	require.Error(t, err)
+	assert.NotNil(t, tracker.Lookup("conv-human"), "failed delivery must not clear turn tracker")
+
+	failDeliver = false
+	_, err = inbox.Accept(context.Background(), "plug-tg", []pluginevents.Event{
+		{ID: "ev-end-1", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-human"},
+	})
+	require.NoError(t, err)
+	require.Len(t, delivered, 3)
+	assert.True(t, delivered[2].Owned)
+	assert.Equal(t, "tg:alice", delivered[2].StartedBy)
+	assert.Nil(t, tracker.Lookup("conv-human"), "handled turn.ended must clear turn tracker")
+
+	_, err = inbox.Accept(context.Background(), "plug-tg", []pluginevents.Event{
+		{ID: "ev-end-2", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-human"},
+	})
+	require.NoError(t, err)
+	require.Len(t, delivered, 4)
+	assert.False(t, delivered[3].Owned)
+	assert.Empty(t, delivered[3].StartedBy)
+
+	// 3. 已经带有 owned/startedBy 的事件绝不被接收端降低。
+	_, err = inbox.Accept(context.Background(), "plug-tg", []pluginevents.Event{
+		{ID: "ev-preset", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-unknown", Owned: true, StartedBy: "tg:preset"},
+	})
+	require.NoError(t, err)
+	require.Len(t, delivered, 5)
+	assert.True(t, delivered[4].Owned)
+	assert.Equal(t, "tg:preset", delivered[4].StartedBy)
+}

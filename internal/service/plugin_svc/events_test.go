@@ -339,3 +339,104 @@ func TestPublishSessionEvent_EnrichesAgentDeviceConsoleURLAndSessionOrigin(t *te
 	time.Sleep(100 * time.Millisecond)
 	assert.Equal(t, before, len(getCalls()))
 }
+
+// Given 插件运行在桌面端（设备 A），会话运行在另一台设备 B（远端事件到达桌面端时不带 owned/startedBy），
+// When  设备 B 的事件经桌面端 Inbox 投递给插件，
+// Then  桌面端按本机 app_sessions（SessionOrigin）与 TurnTracker（NotePluginTurn）补齐 owned / startedBy；
+// 人工发起会话在插件轮次收口后，下一轮人工轮次不再 owned。
+func TestService_CrossDeviceOwnershipCompletedInInbox(t *testing.T) {
+	ctx := context.Background()
+	mcpURL, getCalls := startFakeEventPluginServer(t)
+
+	repo := newMemPluginRepo()
+	row := &plugin_entity.Plugin{
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plug-tg"},
+		Key:      "telegram",
+		Name:     "Telegram",
+		Version:  "1.0.0",
+		Enabled:  true,
+	}
+	require.NoError(t, row.SetManifest(syncwire.PluginManifest{
+		Events:    []string{pluginevents.KindTurnEnded, pluginevents.KindSessionWaiting},
+		EventBody: true,
+		Callbacks: []string{"reply", "create"},
+		Servers:   []syncwire.PluginManifestServer{{Name: "main", Type: "http", URL: mcpURL}},
+	}))
+	require.NoError(t, row.SetLink(&plugin_entity.Link{
+		Events:      map[string]bool{pluginevents.KindTurnEnded: true, pluginevents.KindSessionWaiting: true},
+		IncludeBody: true,
+		Can:         plugin_entity.LinkCapabilities{Reply: true, Create: true},
+		People:      []plugin_entity.BoundPerson{{ExternalID: "tg:42", Name: "Alice", BoundAt: 100}},
+	}))
+	require.NoError(t, repo.Create(ctx, row))
+
+	svc := plugin_svc.New(plugin_svc.Deps{
+		Plugins:       repo,
+		Keychain:      keychain.NewMemory(),
+		RemoteDevices: &stubRemoteDevicesWithList{self: "sha256:self-mac"},
+		SessionOrigin: func(_ context.Context, convID string) *pluginevents.Origin {
+			if convID == "conv-plugin-remote" {
+				return &pluginevents.Origin{PluginSyncID: "plug-tg", ExternalID: "tg:owner"}
+			}
+			return nil
+		},
+		DataDir: t.TempDir(),
+	})
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	require.NoError(t, svc.ApplyFromRepo(ctx))
+	require.Eventually(t, func() bool { return len(getCalls()) >= 1 }, 5*time.Second, 25*time.Millisecond)
+
+	// 1. 插件发起的远端会话：无 owned/startedBy 的远端事件到达桌面端 Inbox -> 补齐 owned + startedBy
+	before := len(getCalls())
+	_, err := svc.Inbox().Accept(ctx, "plug-tg", []pluginevents.Event{
+		{ID: "ev-desk-remote-1", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-plugin-remote"},
+	})
+	require.NoError(t, err)
+	require.Greater(t, len(getCalls()), before)
+	var env1 struct {
+		Events []pluginevents.Event `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(getCalls()[len(getCalls())-1], &env1))
+	require.Len(t, env1.Events, 1)
+	assert.True(t, env1.Events[0].Owned)
+	assert.Equal(t, "tg:owner", env1.Events[0].StartedBy)
+
+	// 2. 人工发起的远端会话：插件触发本轮 -> waiting 和 turn.ended 均 owned；下一轮人工轮次不再 owned
+	svc.NotePluginTurn("conv-human-remote", "plug-tg", "tg:alice")
+	_, err = svc.Inbox().Accept(ctx, "plug-tg", []pluginevents.Event{
+		{ID: "ev-desk-remote-wait", Kind: pluginevents.KindSessionWaiting, ConversationID: "conv-human-remote"},
+	})
+	require.NoError(t, err)
+	var env2 struct {
+		Events []pluginevents.Event `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(getCalls()[len(getCalls())-1], &env2))
+	require.Len(t, env2.Events, 1)
+	assert.True(t, env2.Events[0].Owned)
+	assert.Equal(t, "tg:alice", env2.Events[0].StartedBy)
+
+	_, err = svc.Inbox().Accept(ctx, "plug-tg", []pluginevents.Event{
+		{ID: "ev-desk-remote-end-1", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-human-remote"},
+	})
+	require.NoError(t, err)
+	var env3 struct {
+		Events []pluginevents.Event `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(getCalls()[len(getCalls())-1], &env3))
+	require.Len(t, env3.Events, 1)
+	assert.True(t, env3.Events[0].Owned)
+	assert.Equal(t, "tg:alice", env3.Events[0].StartedBy)
+
+	// 下一轮由人类触发：不再 owned
+	_, err = svc.Inbox().Accept(ctx, "plug-tg", []pluginevents.Event{
+		{ID: "ev-desk-remote-end-2", Kind: pluginevents.KindTurnEnded, ConversationID: "conv-human-remote"},
+	})
+	require.NoError(t, err)
+	var env4 struct {
+		Events []pluginevents.Event `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal(getCalls()[len(getCalls())-1], &env4))
+	require.Len(t, env4.Events, 1)
+	assert.False(t, env4.Events[0].Owned)
+	assert.Empty(t, env4.Events[0].StartedBy)
+}

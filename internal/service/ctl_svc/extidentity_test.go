@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,6 +84,7 @@ type fakeExtHost struct {
 	recorded     []recordedOwner
 	bindings     *extidentity.Bindings
 	accessPrompt int
+	pluginTurns  map[string]string
 }
 
 func (h *fakeExtHost) SubjectName(_ context.Context, sub extidentity.Subject) string {
@@ -114,6 +116,23 @@ func (h *fakeExtHost) RedeemBind(_ context.Context, pluginSyncID, code, external
 		return extidentity.ErrCodeInvalid
 	}
 	return h.bindings.Redeem(pluginSyncID, code, externalID, name)
+}
+
+func (h *fakeExtHost) NotePluginTurn(conversationID, pluginSyncID, externalID string) func() {
+	h.mu.Lock()
+	if h.pluginTurns == nil {
+		h.pluginTurns = make(map[string]string)
+	}
+	val := pluginSyncID + ":" + externalID
+	h.pluginTurns[conversationID] = val
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		if h.pluginTurns[conversationID] == val {
+			delete(h.pluginTurns, conversationID)
+		}
+		h.mu.Unlock()
+	}
 }
 
 func newExtTestEnv(t *testing.T) (
@@ -502,4 +521,54 @@ func jsonBody(t *testing.T, v any) *strings.Reader {
 	b, err := json.Marshal(v)
 	require.NoError(t, err)
 	return strings.NewReader(string(b))
+}
+
+func TestExtIdentity_Conversations_FiltersByOwnerBeforeLimit(t *testing.T) {
+	_, h, issuer, _, sessions, _, _, convs := newExtTestEnv(t)
+	appSub := extidentity.Subject{Kind: extidentity.KindApp, ID: "status-panel"}
+	appTok, err := issuer.Issue(appSub)
+	require.NoError(t, err)
+
+	sessions.owners["conv-mine-1"] = appSub
+	sessions.owners["conv-mine-2"] = appSub
+	sessions.owners["conv-mine-3"] = appSub
+	convs.list = []*chat_svc.CtlConversation{
+		{SessionID: 1, ConversationID: "conv-other-1", Status: chat_svc.CtlStatusIdle},
+		{SessionID: 2, ConversationID: "conv-other-2", Status: chat_svc.CtlStatusIdle},
+		{SessionID: 3, ConversationID: "conv-other-3", Status: chat_svc.CtlStatusIdle},
+		{SessionID: 4, ConversationID: "conv-mine-1", Status: chat_svc.CtlStatusIdle},
+		{SessionID: 5, ConversationID: "conv-mine-2", Status: chat_svc.CtlStatusIdle},
+		{SessionID: 6, ConversationID: "conv-mine-3", Status: chat_svc.CtlStatusIdle},
+	}
+
+	rec := do(t, h, http.MethodPost, "/ctl/v1/conversations", appTok, `{"limit":2}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var resp struct {
+		Sessions []struct {
+			ID string `json:"id"`
+		} `json:"sessions"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Len(t, resp.Sessions, 2, "must filter by owner before applying limit")
+	assert.Equal(t, "conv-mine-1", resp.Sessions[0].ID)
+	assert.Equal(t, "conv-mine-2", resp.Sessions[1].ID)
+}
+
+func TestExtIdentity_PluginSendFailureDropsTurnMark(t *testing.T) {
+	_, h, issuer, _, sessions, host, chat, convs := newExtTestEnv(t)
+	plugTok, err := issuer.Issue(extidentity.Subject{Kind: extidentity.KindPlugin, ID: "plug-tg"})
+	require.NoError(t, err)
+
+	sessions.notified["plug-tg"] = map[string]bool{convA: true}
+	convs.sessions[100] = &chat_svc.CtlConversation{SessionID: 100, ConversationID: convA, AgentID: 7, Status: chat_svc.CtlStatusIdle}
+	chat.sendErr = errors.New("remote device offline")
+
+	rec := do(t, h, http.MethodPost, "/ctl/v1/send", plugTok, `{"conversationId":"`+convA+`","text":"hi","as":"tg:42"}`)
+	assert.NotEqual(t, http.StatusOK, rec.Code)
+
+	host.mu.Lock()
+	_, stillMarked := host.pluginTurns[convA]
+	host.mu.Unlock()
+	assert.False(t, stillMarked, "failed Send must drop the plugin turn mark")
 }

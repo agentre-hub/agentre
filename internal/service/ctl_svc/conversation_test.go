@@ -230,7 +230,20 @@ func (f *fakeConversations) ListCtlConversations(_ context.Context, flt chat_svc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listFilter = flt
-	return f.list, f.listErr
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []*chat_svc.CtlConversation
+	for _, c := range f.list {
+		if flt.Allow != nil && !flt.Allow(c.ConversationID) {
+			continue
+		}
+		out = append(out, c)
+		if flt.Limit > 0 && len(out) >= flt.Limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeConversations) DetailCtlConversation(_ context.Context, sessionID int64) (*chat_svc.CtlConversationDetail, error) {

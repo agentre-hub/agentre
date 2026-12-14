@@ -29,6 +29,9 @@ type ExtIdentityHost interface {
 	RecordSessionOwner(ctx context.Context, conversationID string, sub extidentity.Subject, person string) error
 	// RedeemBind 为插件兑换 6 位绑定码（委托给 extidentity.Bindings.Redeem）。
 	RedeemBind(ctx context.Context, pluginSyncID, code, externalID, name string) error
+	// NotePluginTurn 记录当前轮次由插件触发，供跨设备事件到达本机 Inbox 时补齐 owned/startedBy；
+	// 返回的撤销函数在发送失败时调用，立即撤回标记。
+	NotePluginTurn(conversationID, pluginSyncID, externalID string) func()
 }
 
 // ExtIdentityConfig 装配控制网关所需的专用身份验签、策略与宿主端口。
@@ -100,6 +103,16 @@ func (h *ctlHandler) extEventOrigin(cred credential, as string) *pluginevents.Or
 		return nil
 	}
 	return &pluginevents.Origin{PluginSyncID: cred.subject.ID, ExternalID: extID}
+}
+
+func (h *ctlHandler) noteExtPluginTurn(cred credential, conversationID, as string) func() {
+	if !cred.ext || cred.subject.Kind != extidentity.KindPlugin || h.ext == nil || h.ext.host == nil {
+		return func() {}
+	}
+	if undo := h.ext.host.NotePluginTurn(conversationID, cred.subject.ID, strings.TrimSpace(as)); undo != nil {
+		return undo
+	}
+	return func() {}
 }
 
 // extSessionTitle 为应用或插件发起的新会话生成可读标题：优先取首条消息的首行（截断到 60 字符），

@@ -141,6 +141,8 @@ type daemonPluginsOptions struct {
 	AccountWriter    *pluginAccountWriter
 	StoreKeysInUse   func() []string
 	ApproverOverride plugingate.Approver
+	Issuer           *extidentity.Issuer
+	SessionOrigin    func(conversationID string) *pluginevents.Origin
 }
 
 // daemonPlugins 组合 agentred 侧的全部插件能力：快照定义收敛、文件存储、state.json 密钥、
@@ -161,6 +163,7 @@ type daemonPlugins struct {
 	fetchSem        chan struct{}
 	accountWriter   *pluginAccountWriter
 	storeKeysInUse  func() []string
+	sessionOrigin   func(conversationID string) *pluginevents.Origin
 	relayDialer     *daemonRelayDialer
 
 	secrets     *statePluginSecretStore
@@ -199,6 +202,8 @@ type daemonPlugins struct {
 	localBoundPeople    map[string][]localBoundPerson
 	notified            *notifiedLRU
 	nativePending       map[string]map[string]struct{} // convID -> requestID set
+	turnOrigins         *pluginevents.TurnTracker
+	onTurnEnded         func(conversationID string)
 	stateCh             chan struct{}
 }
 
@@ -209,6 +214,10 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 
+	issuer := opts.Issuer
+	if issuer == nil {
+		issuer = extidentity.NewIssuer()
+	}
 	dp := &daemonPlugins{
 		dataDir:           opts.DataDir,
 		selfFingerprint:   strings.TrimSpace(opts.SelfFingerprint),
@@ -225,8 +234,9 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		fetchSem:          make(chan struct{}, defaultPluginFetchConcurrency),
 		accountWriter:     opts.AccountWriter,
 		storeKeysInUse:    opts.StoreKeysInUse,
+		sessionOrigin:     opts.SessionOrigin,
 		relayDialer:       opts.RelayDialer,
-		issuer:            extidentity.NewIssuer(),
+		issuer:            issuer,
 		bindings:          extidentity.NewBindings(nil),
 		store:             pluginstore.New(filepath.Join(opts.DataDir, "plugins"), opts.StoreOpts...),
 		bgCtx:             bgCtx,
@@ -241,6 +251,7 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		appliedDefs:       make(map[string]pluginhost.Definition),
 		notified:          newNotifiedLRU(maxNotifiedPairs),
 		nativePending:     make(map[string]map[string]struct{}),
+		turnOrigins:       pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{}),
 		stateCh:           make(chan struct{}),
 	}
 
@@ -278,9 +289,11 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 	}
 
 	dp.inbox = pluginevents.NewInbox(pluginevents.InboxOptions{
-		Deliver:         dp.deliverInboxToHost,
-		ContextProvider: dp.contextForPlugin,
-		RecordNotified:  dp.recordNotified,
+		Deliver:          dp.deliverInboxToHost,
+		ContextProvider:  dp.contextForPlugin,
+		RecordNotified:   dp.recordNotified,
+		ResolveOwnership: dp.resolveInboxOwnership,
+		OnTurnHandled:    dp.onInboxTurnHandled,
 	})
 
 	var remoteDeliver func(ctx context.Context, deviceFingerprint, pluginSyncID string, events []pluginevents.Event) ([]string, error)
@@ -763,6 +776,9 @@ func (dp *daemonPlugins) handleLoggedOut() {
 	dp.appliedDefs = make(map[string]pluginhost.Definition)
 	dp.broadcastStateLocked()
 	dp.mu.Unlock()
+	if dp.turnOrigins != nil {
+		dp.turnOrigins.Clear()
+	}
 	if dp.relayDialer != nil {
 		dp.relayDialer.Close()
 	}
@@ -966,7 +982,118 @@ func (dp *daemonPlugins) PublishEvent(ev pluginevents.Event) {
 		agentCopy.Name = dp.memberDisplayName(agentCopy.SyncID)
 		ev.Agent = &agentCopy
 	}
+	if ev.ConversationID != "" {
+		if ev.SessionOrigin == nil && dp.sessionOrigin != nil {
+			ev.SessionOrigin = dp.sessionOrigin(ev.ConversationID)
+		}
+		if ev.TurnOrigin == nil && dp.turnOrigins != nil {
+			ev.TurnOrigin = dp.turnOrigins.Lookup(ev.ConversationID)
+		}
+	}
 	dp.publisher.Publish(ev)
+}
+
+// NotePluginTurn 记录当前这一轮由哪个插件与绑定账号触发，供事件发布器与接收端补齐 owned / startedBy；
+// 返回的撤销函数在发送失败时调用，立即撤回该轮标记。
+func (dp *daemonPlugins) NotePluginTurn(conversationID, pluginSyncID, externalID string) func() {
+	if dp == nil || dp.turnOrigins == nil || conversationID == "" || pluginSyncID == "" {
+		return func() {}
+	}
+	return dp.turnOrigins.Note(conversationID, pluginevents.Origin{
+		PluginSyncID: pluginSyncID,
+		ExternalID:   externalID,
+	})
+}
+
+// SetOnTurnEnded 注册跨设备轮次终态事件被处理时的回调，用于更新远端会话活跃计数回退表。
+func (dp *daemonPlugins) SetOnTurnEnded(fn func(conversationID string)) {
+	if dp == nil {
+		return
+	}
+	dp.mu.Lock()
+	dp.onTurnEnded = fn
+	dp.mu.Unlock()
+}
+
+func (dp *daemonPlugins) resolveInboxOwnership(_ context.Context, conversationID string) (*pluginevents.Origin, *pluginevents.Origin) {
+	if dp == nil || conversationID == "" {
+		return nil, nil
+	}
+	var sessionOrigin *pluginevents.Origin
+	if dp.sessionOrigin != nil {
+		sessionOrigin = dp.sessionOrigin(conversationID)
+	}
+	return sessionOrigin, dp.turnOrigins.Lookup(conversationID)
+}
+
+func (dp *daemonPlugins) onInboxTurnHandled(pluginSyncID, conversationID string) {
+	if dp == nil || conversationID == "" {
+		return
+	}
+	if dp.turnOrigins != nil {
+		dp.turnOrigins.Complete(conversationID, pluginSyncID)
+	}
+	dp.mu.Lock()
+	cb := dp.onTurnEnded
+	dp.mu.Unlock()
+	if cb != nil {
+		cb(conversationID)
+	}
+}
+
+// PluginGrant 返回插件在当前快照与本地绑定叠层下的回调与绑定权限；未登录、快照不可用或停用返回 false。
+func (dp *daemonPlugins) PluginGrant(syncID string) (extidentity.PluginGrant, bool) {
+	if dp == nil || dp.snapshot == nil || dp.state == nil || !dp.state.IsLoggedIn() || strings.TrimSpace(syncID) == "" {
+		return extidentity.PluginGrant{}, false
+	}
+	p, ok := dp.snapshot.ResolvePlugin(strings.TrimSpace(syncID))
+	if !ok || !p.Enabled {
+		return extidentity.PluginGrant{}, false
+	}
+	p = dp.applyLocalOverlay(p)
+	grant := extidentity.PluginGrant{Enabled: true}
+	if p.Link != nil {
+		grant.CanReply = p.Link.Can.Reply
+		grant.CanApprove = p.Link.Can.Approve
+		grant.CanCreate = p.Link.Can.Create
+		grant.CreateAgentSyncIDs = slices.Clone(p.Link.CreateAgentSyncIDs)
+		for _, person := range p.Link.People {
+			grant.People = append(grant.People, extidentity.Person{
+				ExternalID: person.ExternalID,
+				Name:       person.Name,
+				BoundAt:    person.BoundAt,
+			})
+		}
+	}
+	return grant, true
+}
+
+// PluginDisplayName 返回插件的展示名（用于 TurnOrigin）。
+func (dp *daemonPlugins) PluginDisplayName(syncID string) string {
+	if dp == nil || dp.snapshot == nil || strings.TrimSpace(syncID) == "" {
+		return ""
+	}
+	p, ok := dp.snapshot.ResolvePlugin(strings.TrimSpace(syncID))
+	if !ok {
+		return ""
+	}
+	if name := strings.TrimSpace(p.Name); name != "" {
+		return name
+	}
+	return strings.TrimSpace(p.Key)
+}
+
+// WasNotified 报告指定插件是否曾收到过该会话的事件通知。
+func (dp *daemonPlugins) WasNotified(pluginSyncID, conversationID string) bool {
+	return dp.wasNotified(pluginSyncID, conversationID)
+}
+
+// RedeemBind 兑换插件提交的 6 位绑定码。
+func (dp *daemonPlugins) RedeemBind(pluginSyncID, code, externalID, name string) error {
+	if dp == nil || dp.bindings == nil {
+		return extidentity.ErrCodeInvalid
+	}
+	return dp.bindings.Redeem(pluginSyncID, code, externalID, name)
 }
 
 func (dp *daemonPlugins) deviceDisplayName() string {

@@ -134,6 +134,10 @@ func (f *fakeAccount) Pending(_ context.Context, id string) ([]ctlaccount.Pendin
 	return f.pending, nil
 }
 
+func (f *fakeAccount) Answer(_ context.Context, _ ctlaccount.AnswerInput) (string, error) {
+	return "approval", nil
+}
+
 func (f *fakeAccount) Tail(_ context.Context, w io.Writer, id, from string, untilIdle bool) error {
 	f.mu.Lock()
 	f.tail = append(f.tail, fmt.Sprintf("%s from=%s untilIdle=%v", id, from, untilIdle))

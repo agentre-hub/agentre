@@ -111,3 +111,16 @@ func TestStampUserMessageCardAnswer(t *testing.T) {
 	assert.Equal(t, ans.ButtonText, got.ButtonText)
 	assert.JSONEq(t, string(ans.ValuesJSON), string(got.ValuesJSON))
 }
+
+func TestStampUserMessageOrigin(t *testing.T) {
+	plain := `[{"type":"text","data":{"text":"hello"}}]`
+
+	unchanged, err := transcript.StampUserMessageOrigin(plain, nil)
+	require.NoError(t, err)
+	assert.Equal(t, plain, unchanged)
+
+	origin := &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}
+	stamped, err := transcript.StampUserMessageOrigin(plain, origin)
+	require.NoError(t, err)
+	assert.Contains(t, stamped, `"origin":{"kind":"plugin","name":"Telegram","person":"Alice"}`)
+}

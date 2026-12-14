@@ -9,9 +9,15 @@ import (
 
 // InboxOptions 配置事件接收端的去重窗口、上下文来源与本地投递端口。
 type InboxOptions struct {
-	Deliver          func(ctx context.Context, pluginSyncID string, env Envelope) (accepted []string, err error)
-	ContextProvider  func(pluginSyncID string) (*Context, bool)
-	RecordNotified   func(pluginSyncID, conversationID string)
+	Deliver         func(ctx context.Context, pluginSyncID string, env Envelope) (accepted []string, err error)
+	ContextProvider func(pluginSyncID string) (*Context, bool)
+	RecordNotified  func(pluginSyncID, conversationID string)
+	// ResolveOwnership 在投递前按本机记录补齐跨设备事件的会话与轮次归属；
+	// 按与发布侧一致的 resolveOwnership 规则推导 owned / startedBy，且绝不降低已设置的归属。
+	ResolveOwnership func(ctx context.Context, conversationID string) (sessionOrigin, turnOrigin *Origin)
+	// OnTurnHandled 在轮次终态事件（turn.ended / session.failed）被插件接受后回调，
+	// 供宿主清理该轮次的临时触发归属并记录已知终态。
+	OnTurnHandled    func(pluginSyncID, conversationID string)
 	Clock            Clock
 	DedupeTTL        time.Duration
 	MaxDedupeEntries int
@@ -90,6 +96,25 @@ func (in *Inbox) Accept(ctx context.Context, pluginSyncID string, events []Event
 		return alreadySeen, errNoDeliverer
 	}
 
+	if in.opts.ResolveOwnership != nil {
+		for i := range fresh {
+			if fresh[i].ConversationID == "" {
+				continue
+			}
+			sessionOrigin, turnOrigin := in.opts.ResolveOwnership(ctx, fresh[i].ConversationID)
+			probe := fresh[i]
+			probe.SessionOrigin = sessionOrigin
+			probe.TurnOrigin = turnOrigin
+			owned, startedBy := resolveOwnership(probe, pluginSyncID)
+			if owned {
+				fresh[i].Owned = true
+				if fresh[i].StartedBy == "" && startedBy != "" {
+					fresh[i].StartedBy = startedBy
+				}
+			}
+		}
+	}
+
 	var normCtx *Context
 	var ctxJSON string
 	if in.opts.ContextProvider != nil {
@@ -112,6 +137,7 @@ func (in *Inbox) Accept(ctx context.Context, pluginSyncID string, events []Event
 	}
 
 	var toNotify []string
+	var handledTurns []string
 	if len(acceptedSet) > 0 || (err == nil && ctxJSON != "") {
 		now = in.opts.Clock.Now()
 		in.mu.Lock()
@@ -122,6 +148,9 @@ func (in *Inbox) Accept(ctx context.Context, pluginSyncID string, events []Event
 			in.markSeenLocked(dedupeKey{pluginSyncID: pluginSyncID, eventID: ev.ID}, now)
 			if ev.ConversationID != "" {
 				toNotify = append(toNotify, ev.ConversationID)
+				if ev.Kind == KindTurnEnded || ev.Kind == KindSessionFailed {
+					handledTurns = append(handledTurns, ev.ConversationID)
+				}
 			}
 		}
 		if err == nil && ctxJSON != "" {
@@ -133,6 +162,11 @@ func (in *Inbox) Accept(ctx context.Context, pluginSyncID string, events []Event
 	if in.opts.RecordNotified != nil {
 		for _, convID := range toNotify {
 			in.opts.RecordNotified(pluginSyncID, convID)
+		}
+	}
+	if in.opts.OnTurnHandled != nil {
+		for _, convID := range handledTurns {
+			in.opts.OnTurnHandled(pluginSyncID, convID)
 		}
 	}
 

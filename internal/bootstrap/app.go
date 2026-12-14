@@ -338,6 +338,13 @@ func (h desktopExtHost) RedeemBind(_ context.Context, pluginSyncID, code, extern
 	return h.bindings.Redeem(pluginSyncID, code, externalID, name)
 }
 
+func (h desktopExtHost) NotePluginTurn(conversationID, pluginSyncID, externalID string) func() {
+	if p := plugin_svc.Plugin(); p != nil {
+		return p.NotePluginTurn(conversationID, pluginSyncID, externalID)
+	}
+	return func() {}
+}
+
 // initAppsAndExtIdentity 装配桌面端应用域服务，并用同一套 Issuer / Bindings / Policy
 // 向 ctl_svc 接线插件与应用的专用身份以及 agrctl 应用管理网关。
 func initAppsAndExtIdentity(

@@ -51,6 +51,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/cagoenvelope"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
@@ -240,8 +241,14 @@ type Daemon struct {
 	// 与 ctl 代理(控制台会话里给绑在本机的 openclaw 后端写 token)共用,不各建一份。
 	backendCredentials *handlers.BackendCredentialHandlers
 
+	// extIssuer 是本机插件与应用共用的专用身份令牌签发器，交由 ctlproxy 验签。
+	extIssuer *extidentity.Issuer
+
 	// plugins 组合 agentred 侧的全部插件宿主、闸门、事件发布/接收与 RPC 处理器。
 	plugins *daemonPlugins
+
+	// apps 组合 agentred 侧的程序应用宿主（apphost.Manager）、独立 store、端口映射与 AppPort RPC。
+	apps *daemonApps
 }
 
 const daemonConnectionCleanupTimeout = 3 * time.Second
@@ -1068,6 +1075,7 @@ func New(opts Options) (*Daemon, error) {
 		WithAnswerAuth(handlers.RequireLoggedInAccount(d.loggedInAccountID)).
 		WithOnWaiting(d.onApprovalWaiting)
 	d.backendCredentials = handlers.NewBackendCredentialHandlers(handlers.BackendCredentialDeps{State: st})
+	d.extIssuer = extidentity.NewIssuer()
 	pluginDialer := newDaemonRelayDialer(d.relayServerURL, d.ctlAccountToken, d.ctlAccountReauthorize)
 	d.plugins = newDaemonPlugins(daemonPluginsOptions{
 		DataDir:         opts.DataDir,
@@ -1079,6 +1087,8 @@ func New(opts Options) (*Daemon, error) {
 		Ctl:             d.ctl,
 		GatewayURL:      d.gateway.URL,
 		RelayDialer:     pluginDialer,
+		Issuer:          d.extIssuer,
+		SessionOrigin:   d.extSessionPluginOrigin,
 		AccountWriter: &pluginAccountWriter{
 			LoggedIn:    d.state.IsLoggedIn,
 			ServerURL:   d.relayServerURL,
@@ -1086,14 +1096,29 @@ func New(opts Options) (*Daemon, error) {
 			Refresh:     d.credRefresher.refreshNow,
 			Gate:        d.syncGate,
 		},
-		OnFactsChanged: func() {
-			go func() { _ = d.deviceFacts.CheckForChange(context.Background()) }()
-		},
+		OnFactsChanged: d.deviceFacts.NotifyFastChange,
 	})
 	d.credRefresher.onRevoked = d.plugins.OnCredentialRevoked
+
+	daemonAppsMgr, err := newDaemonApps(context.Background(), daemonAppsOptions{
+		DataDir:        opts.DataDir,
+		State:          st,
+		DB:             gormDB,
+		Issuer:         d.extIssuer,
+		PortForwards:   port_forward_repo.NewPortForward(),
+		GatewayURL:     d.gateway.URL,
+		OnFactsChanged: d.deviceFacts.NotifyFastChange,
+		PublishEvent:   d.plugins.PublishEvent,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init daemon apps: %w", err)
+	}
+	d.apps = daemonAppsMgr
+	st.OnAccountChange(d.apps.OnAccountChanged)
+
 	d.gateway.RegisterMCP(plugingate.MCPPathPrefix, d.pluginOrTunnelMCPHandler(mcpTunnelHandler))
 	agentruntime.RegisterCtlCredentialSource(d.ctl.Credentials)
-	d.gateway.RegisterControl(handlers.NewCtlProxyHandler(handlers.CtlProxyDeps{
+	ctlDeps := handlers.CtlProxyDeps{
 		Sessions: d.ctl,
 		Tunnel:   d.tunnelTargetFor,
 		Server: &handlers.CtlServerClient{
@@ -1115,7 +1140,10 @@ func New(opts Options) (*Daemon, error) {
 		Cards: &handlers.SubagentCardInjector{
 			NotifyFor: d.notifierForPeer, Ctl: d.ctl, Transcript: d.transcript, Cards: d.subagentCards,
 		},
-	}))
+		Apps: d.apps.Manager(),
+	}
+	ctlDeps.Ext = d.newCtlExtIdentity(ctlDeps)
+	d.gateway.RegisterControl(handlers.NewCtlProxyHandler(ctlDeps))
 	d.registerProtobufMethods()
 	return d, nil
 }
@@ -1155,6 +1183,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	if base := d.gateway.URL(); base != "" && d.plugins != nil {
 		d.plugins.SetGatewayBaseURL(base)
+	}
+	if d.apps != nil {
+		// gateway 启动绑定地址后再拉起开机自启应用，保证子进程拿到有效的 AGENTRE_CTL_ENDPOINT。
+		d.apps.Start(ctx)
 	}
 	// 把 gateway 的 SteerInbox 注入 claudecode runner —— 轮中插话经它投递,
 	// PostToolUse hook 在工具边界来 drain(hook 那一侧 agentred 走
@@ -2139,6 +2171,13 @@ func (d *Daemon) shutdown(ctx context.Context) {
 			log.Printf("daemon.shutdown: plugin shutdown failed errorType=%T", err)
 		}
 	}
+	if d.apps != nil {
+		appCtx, appCancel := context.WithTimeout(ctx, defaultPluginSettleTimeout)
+		defer appCancel()
+		if err := d.apps.Close(appCtx); err != nil {
+			log.Printf("daemon.shutdown: app shutdown failed errorType=%T", err)
+		}
+	}
 }
 
 // stopAgents 开始收尾并结束所有 agent。shutdownAgents 自己按 ShutdownTimeout 返回;
@@ -2335,6 +2374,10 @@ func (t transcriptStore) StartTurn(
 			return nil, nil, err
 		}
 		stamped, err = transcript.StampUserMessageCardAnswer(stamped, source.CardAnswer)
+		if err != nil {
+			return nil, nil, err
+		}
+		stamped, err = transcript.StampUserMessageOrigin(stamped, source.Origin)
 		if err != nil {
 			return nil, nil, err
 		}

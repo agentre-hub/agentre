@@ -374,6 +374,9 @@ func ccBuildClientOpts(spec ccLaunchSpec, binary string) []claudecode.Option {
 		opts = append(opts, claudecode.WithMcpConfig(cfg))
 		opts = append(opts, claudecode.WithAllowedTools(allow...))
 	}
+	if deny := agentruntime.ClaudeDisallowedTools(spec.Req.UIEnabled); len(deny) > 0 {
+		opts = append(opts, claudecode.WithDisallowedTools(deny...))
+	}
 	return opts
 }
 

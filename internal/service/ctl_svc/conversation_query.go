@@ -92,6 +92,12 @@ func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	filter := chat_svc.CtlListFilter{ProjectID: req.ProjectID, Device: strings.TrimSpace(req.Device), Status: status, Limit: req.Limit}
+	if cred.ext {
+		// 先按归属过滤再截断 limit，避免其他人的会话占满一页导致返回空列表。
+		filter.Allow = func(conversationID string) bool {
+			return h.extCanSeeSession(cred.subject, conversationID, false)
+		}
+	}
 	if strings.TrimSpace(req.Agent) != "" || req.AgentID > 0 {
 		a, err := h.resolveAgent(r, req.Agent, req.AgentID)
 		if err != nil {

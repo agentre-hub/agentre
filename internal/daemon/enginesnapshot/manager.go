@@ -116,6 +116,7 @@ type Profile struct {
 type Member struct {
 	Name                string
 	EngineProfileSyncID string
+	UIEnabled           bool
 	Override            syncwire.MemberOverride
 }
 
@@ -242,6 +243,7 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 			members[key] = Member{
 				Name:                strings.TrimSpace(member.Name),
 				EngineProfileSyncID: strings.TrimSpace(member.EngineProfileSyncID),
+				UIEnabled:           member.UIEnabled,
 				Override:            cloneMemberOverride(member.MemberOverride),
 			}
 		}
