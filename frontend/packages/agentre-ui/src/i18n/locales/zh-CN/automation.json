@@ -1,0 +1,75 @@
+{
+  "automation": {
+    "title": "自动化",
+    "untitled": "未命名自动化",
+    "loading": "正在加载自动化...",
+    "loadFailed": "加载自动化失败",
+    "list": {
+      "create": "新建自动化",
+      "search": "搜索自动化",
+      "empty": "还没有自动化",
+      "noMatches": "没有匹配的自动化",
+      "unsaved": "有未保存的修改"
+    },
+    "tabs": {
+      "settings": "设置",
+      "runs": "运行记录"
+    },
+    "trigger": {
+      "schedule": "定时",
+      "manual": "手动",
+      "remote": "远程",
+      "webhook": "Webhook",
+      "manualOnly": "仅手动"
+    },
+    "status": {
+      "disabled": "停用",
+      "neverRun": "未运行",
+      "queued": "排队中",
+      "running": "运行中",
+      "waiting": "等你处理",
+      "completed": "完成",
+      "failed": "出错",
+      "stopped": "已停止",
+      "skipped": "已跳过",
+      "no_items": "无新条目",
+      "script_failed": "脚本失败",
+      "dispatch_failed": "派发失败",
+      "expired": "已过期"
+    },
+    "header": {
+      "nextRun": "下次 {{time}}",
+      "lastRun": "上次 {{time}} · {{status}}",
+      "execOn": "由 {{device}} 执行",
+      "runNow": "立即运行",
+      "saveAndRun": "保存并运行",
+      "enable": "启用",
+      "disable": "停用",
+      "more": "更多操作"
+    },
+    "runs": {
+      "loading": "正在加载运行记录...",
+      "loadFailed": "加载运行记录失败",
+      "empty": "还没有运行记录",
+      "itemCount": "{{count}} 条新条目",
+      "itemCount_one": "{{count}} 条新条目",
+      "itemCount_other": "{{count}} 条新条目",
+      "openSession": "打开会话",
+      "trigger": "触发",
+      "session": "会话",
+      "device": "设备",
+      "duration": "耗时",
+      "items": "新条目",
+      "prompt": "发送的提示词"
+    },
+    "deleteDialog": {
+      "title": "删除自动化",
+      "description": "删除「{{name}}」？已创建的会话会保留。"
+    },
+    "discardDialog": {
+      "title": "放弃对「{{name}}」的修改？",
+      "keep": "继续编辑",
+      "confirm": "放弃"
+    }
+  }
+}

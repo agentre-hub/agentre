@@ -885,3 +885,38 @@ export type {
   MemoryRowProps,
   MemoryWriteResult,
 } from "./memory/types";
+
+// ── 自动化 ────────────────────────────────────────────────────────────
+// 桌面端与网页控制台共用的自动化页外壳、区块卡与视图契约；数据读写与导航由宿主通过
+// props / ports 注入，设置编辑器经 renderSettings 插槽挂入。
+export { AutomationPage } from "./automation/automation-page";
+export { AutomationSectionCard } from "./automation/section-card";
+export type { AutomationSectionCardProps } from "./automation/section-card";
+export {
+  formatAutomationClock,
+  formatAutomationDuration,
+  formatAutomationTriggerSummary,
+} from "./automation/format";
+export {
+  AUTOMATION_RUN_STATUSES,
+  AUTOMATION_TRIGGERS,
+} from "./automation/types";
+export type {
+  AutomationAgentIdentity,
+  AutomationDiscardConfirm,
+  AutomationExecDeviceView,
+  AutomationLastRunView,
+  AutomationLoadError,
+  AutomationLoadState,
+  AutomationPageProps,
+  AutomationRunItemView,
+  AutomationRunSessionView,
+  AutomationRunStatus,
+  AutomationRunsState,
+  AutomationRunView,
+  AutomationScheduleView,
+  AutomationSourceSummary,
+  AutomationTab,
+  AutomationTrigger,
+  AutomationView,
+} from "./automation/types";

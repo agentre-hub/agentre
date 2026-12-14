@@ -1,5 +1,6 @@
 // `agentreUi` remains one i18next namespace. These files are physical domain
 // modules only, so callers keep using the existing keys without a module prefix.
+import automation from "./automation.json";
 import chat from "./chat.json";
 import common from "./common.json";
 import device from "./device.json";
@@ -15,6 +16,7 @@ import session from "./session.json";
 import transcript from "./transcript.json";
 
 export default {
+  ...automation,
   ...chat,
   ...common,
   ...device,

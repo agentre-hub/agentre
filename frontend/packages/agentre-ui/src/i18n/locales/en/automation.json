@@ -1,0 +1,75 @@
+{
+  "automation": {
+    "title": "Automations",
+    "untitled": "Untitled automation",
+    "loading": "Loading automations...",
+    "loadFailed": "Failed to load automations",
+    "list": {
+      "create": "New automation",
+      "search": "Search automations",
+      "empty": "No automations yet",
+      "noMatches": "No matching automations",
+      "unsaved": "Unsaved changes"
+    },
+    "tabs": {
+      "settings": "Settings",
+      "runs": "Runs"
+    },
+    "trigger": {
+      "schedule": "Schedule",
+      "manual": "Manual",
+      "remote": "Remote",
+      "webhook": "Webhook",
+      "manualOnly": "Manual only"
+    },
+    "status": {
+      "disabled": "Disabled",
+      "neverRun": "Never run",
+      "queued": "Queued",
+      "running": "Running",
+      "waiting": "Needs you",
+      "completed": "Completed",
+      "failed": "Failed",
+      "stopped": "Stopped",
+      "skipped": "Skipped",
+      "no_items": "No new items",
+      "script_failed": "Script failed",
+      "dispatch_failed": "Dispatch failed",
+      "expired": "Expired"
+    },
+    "header": {
+      "nextRun": "Next {{time}}",
+      "lastRun": "Last {{time}} · {{status}}",
+      "execOn": "Runs on {{device}}",
+      "runNow": "Run now",
+      "saveAndRun": "Save & Run",
+      "enable": "Enable",
+      "disable": "Disable",
+      "more": "More actions"
+    },
+    "runs": {
+      "loading": "Loading runs...",
+      "loadFailed": "Failed to load runs",
+      "empty": "No runs yet",
+      "itemCount": "{{count}} new items",
+      "itemCount_one": "{{count}} new item",
+      "itemCount_other": "{{count}} new items",
+      "openSession": "Open session",
+      "trigger": "Trigger",
+      "session": "Session",
+      "device": "Device",
+      "duration": "Duration",
+      "items": "New items",
+      "prompt": "Prompt sent"
+    },
+    "deleteDialog": {
+      "title": "Delete automation",
+      "description": "Delete \"{{name}}\"? Existing sessions remain."
+    },
+    "discardDialog": {
+      "title": "Discard changes to \"{{name}}\"?",
+      "keep": "Keep editing",
+      "confirm": "Discard"
+    }
+  }
+}
