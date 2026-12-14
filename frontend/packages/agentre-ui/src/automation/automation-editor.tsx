@@ -117,7 +117,8 @@ export function AutomationEditor({
     return t("automation.trigger.manualOnly");
   }, [draft.schedule.enabled, draft.webhookEnabled, cronValid, nextRunAt, t]);
 
-  const hasItemsContext = draft.source != null || draft.webhookEnabled;
+  const hasItemsContext =
+    Boolean(draft.source?.enabled) || draft.webhookEnabled;
   const variableChips = hasItemsContext
     ? (["{{items}}", "{{itemCount}}", "{{date}}"] as const)
     : (["{{date}}"] as const);

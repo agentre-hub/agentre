@@ -118,8 +118,8 @@
         "envKey": "键名",
         "envValue": "值",
         "secret": "密钥",
-        "secretSet": "已设置",
-        "secretUnset": "未设置",
+        "secretStoredOnDevice": "仅保存在 {{device}} 上",
+        "secretStoredOnExecDevice": "仅保存在执行设备上",
         "removeEnv": "删除环境变量",
         "secretMissingOnDevice": "需在 {{device}} 上填写",
         "secretMissing": "需在执行设备上填写"

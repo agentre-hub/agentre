@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAutomationDuration } from "./format";
+import { formatAutomationDuration, RUN_STATUS_META } from "./format";
 
 describe("formatAutomationDuration", () => {
   it("Given zero or negative duration, Then it returns an em dash", () => {
@@ -25,5 +25,12 @@ describe("formatAutomationDuration", () => {
     expect(formatAutomationDuration(26 * 3_600_000 + 4 * 60_000)).toBe(
       "26h 4m",
     );
+  });
+});
+
+describe("RUN_STATUS_META", () => {
+  it("Given queued status, Then both dot and icon tone use grey muted foreground", () => {
+    expect(RUN_STATUS_META.queued.dotClass).toBe("bg-muted-foreground/40");
+    expect(RUN_STATUS_META.queued.toneClass).toBe("text-muted-foreground");
   });
 });

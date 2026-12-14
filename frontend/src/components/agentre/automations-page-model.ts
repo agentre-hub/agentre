@@ -10,6 +10,7 @@ import {
   type AutomationInterpreterOption,
   type AutomationRunStatus,
   type AutomationRunView,
+  type AutomationSourceDraft,
   type AutomationTrigger,
   type AutomationView,
 } from "@agentre-hub/agentre-ui";
@@ -106,15 +107,34 @@ export function createEmptyDraft(opts: {
   };
 }
 
+const EMPTY_SOURCE: AutomationSourceDraft = {
+  enabled: false,
+  interpreter: "",
+  commandPath: "",
+  script: "",
+  env: [],
+};
+
 export function automationToDraft(
   item: automation_svc.AutomationItem,
 ): AutomationDraft {
-  const source = item.source?.enabled
+  const rawSource = item.source;
+  const hasSource =
+    rawSource != null &&
+    (Boolean(rawSource.enabled) ||
+      Boolean(rawSource.interpreter) ||
+      Boolean(rawSource.interpreterPath) ||
+      Boolean(rawSource.script) ||
+      (rawSource.env?.length ?? 0) > 0);
+  const source: AutomationSourceDraft | null = hasSource
     ? {
-        interpreter: item.source.interpreter || "bash",
-        commandPath: item.source.interpreterPath ?? "",
-        script: item.source.script ?? "",
-        env: (item.source.env ?? []).map((row) => ({
+        enabled: Boolean(rawSource.enabled),
+        interpreter: rawSource.enabled
+          ? rawSource.interpreter || "bash"
+          : (rawSource.interpreter ?? ""),
+        commandPath: rawSource.interpreterPath ?? "",
+        script: rawSource.script ?? "",
+        env: (rawSource.env ?? []).map((row) => ({
           key: row.key,
           value: row.value,
           secret: Boolean(row.secret),
@@ -164,7 +184,7 @@ export function draftToSaveRequest(
     webhookEnabled: draft.webhookEnabled,
     source: draft.source
       ? {
-          enabled: true,
+          enabled: draft.source.enabled,
           interpreter: draft.source.interpreter,
           interpreterPath: draft.source.commandPath,
           script: draft.source.script,
@@ -213,15 +233,16 @@ export function draftsEqual(a: AutomationDraft, b: AutomationDraft): boolean {
   ) {
     return false;
   }
-  if (a.source === null && b.source === null) return true;
-  if (a.source === null || b.source === null) return false;
+  const srcA = a.source ?? EMPTY_SOURCE;
+  const srcB = b.source ?? EMPTY_SOURCE;
   return (
-    a.source.interpreter === b.source.interpreter &&
-    a.source.commandPath === b.source.commandPath &&
-    a.source.script === b.source.script &&
-    a.source.env.length === b.source.env.length &&
-    a.source.env.every((row, index) => {
-      const other = b.source!.env[index];
+    srcA.enabled === srcB.enabled &&
+    srcA.interpreter === srcB.interpreter &&
+    srcA.commandPath === srcB.commandPath &&
+    srcA.script === srcB.script &&
+    srcA.env.length === srcB.env.length &&
+    srcA.env.every((row, index) => {
+      const other = srcB.env[index];
       return (
         row.key === other.key &&
         row.value === other.value &&
@@ -326,7 +347,7 @@ export function draftToPreviewView(
       nextRunAt: 0,
     },
     webhookEnabled: draft.webhookEnabled,
-    source: draft.source
+    source: draft.source?.enabled
       ? { enabled: true, interpreter: draft.source.interpreter }
       : { enabled: false },
     agent: toAgentIdentity(draft.agentId, opts.agentByID),

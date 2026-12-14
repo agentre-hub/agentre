@@ -29,6 +29,7 @@ function makeDraft(overrides: Partial<AutomationDraft> = {}): AutomationDraft {
     },
     webhookEnabled: false,
     source: {
+      enabled: true,
       interpreter: "python",
       commandPath: "",
       script: "print('{\"items\": []}')",
@@ -299,8 +300,8 @@ describe("AutomationEditor", () => {
     expect(onClearSecret).toHaveBeenCalledTimes(1);
   });
 
-  it("Given data source is off, When rendered, Then only header row with 未启用 is shown", () => {
-    renderEditor({
+  it("Given data source is off (null or enabled=false with kept contents), When rendered, Then only header row with 未启用 is shown", () => {
+    const { unmount } = renderEditor({
       draft: makeDraft({ source: null }),
     });
 
@@ -309,6 +310,74 @@ describe("AutomationEditor", () => {
     expect(
       screen.queryByRole("button", { name: "试运行" }),
     ).not.toBeInTheDocument();
+    unmount();
+
+    renderEditor({
+      draft: makeDraft({
+        source: {
+          enabled: false,
+          interpreter: "python",
+          commandPath: "/opt/bin/python3",
+          script: "print('kept')",
+          env: [{ key: "GH_TOKEN", value: "********", secret: true }],
+        },
+      }),
+    });
+
+    expect(screen.getByText("未启用")).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "数据源脚本" }),
+    ).not.toBeChecked();
+    expect(screen.queryByLabelText("脚本")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "试运行" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "{{items}}" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "{{date}}" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given data source has script, interpreter, path and env, When toggled off then on, Then all contents are preserved", async () => {
+    const user = userEvent.setup();
+    const initialSource = {
+      enabled: true,
+      interpreter: "python",
+      commandPath: "/opt/bin/python3",
+      script: "print('{\"items\": []}')",
+      env: [
+        { key: "GH_TOKEN", value: "********", secret: true },
+        { key: "REPO", value: "agentre", secret: false },
+      ],
+    };
+    const onOff = vi.fn();
+    const { unmount } = renderEditor({
+      onChange: onOff,
+      draft: makeDraft({ source: initialSource }),
+    });
+
+    await user.click(screen.getByRole("switch", { name: "数据源脚本" }));
+    expect(onOff).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: { ...initialSource, enabled: false },
+      }),
+    );
+    unmount();
+
+    const onBackOn = vi.fn();
+    renderEditor({
+      onChange: onBackOn,
+      draft: makeDraft({ source: { ...initialSource, enabled: false } }),
+    });
+
+    await user.click(screen.getByRole("switch", { name: "数据源脚本" }));
+    expect(onBackOn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: { ...initialSource, enabled: true },
+      }),
+    );
   });
 
   it("Given a secret missing on the execution device, When rendered, Then shows hint naming that execution device", () => {
@@ -316,6 +385,7 @@ describe("AutomationEditor", () => {
       draft: makeDraft({
         execDeviceFingerprint: "fp-mini",
         source: {
+          enabled: true,
           interpreter: "python",
           commandPath: "",
           script: "pass",
@@ -367,6 +437,7 @@ describe("AutomationEditor", () => {
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
         source: {
+          enabled: true,
           interpreter: "python",
           commandPath: "",
           script: "",
@@ -382,6 +453,7 @@ describe("AutomationEditor", () => {
       secretsEditable: false,
       draft: makeDraft({
         source: {
+          enabled: true,
           interpreter: "python",
           commandPath: "",
           script: "pass",
@@ -390,8 +462,9 @@ describe("AutomationEditor", () => {
       }),
     });
 
-    // Web mode unset secret shows 未设置, secret switch still toggleable
-    expect(screen.getByText("未设置")).toBeInTheDocument();
+    // Non-execution-device secret shows neutral stored-on-device notice, secret switch still toggleable
+    expect(screen.getByText("仅保存在 MacBook Pro 上")).toBeInTheDocument();
+    expect(screen.queryByText("未设置")).not.toBeInTheDocument();
     await user.click(screen.getByRole("switch", { name: "密钥" }));
     expect(onEnvChange).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -443,10 +516,10 @@ describe("AutomationEditor", () => {
     expect(saveBtn).toBeDisabled();
   });
 
-  it("Given web mode (secretsEditable=false and dryRun unavailable), When rendered, Then secret values are non-editable set/unset while key and secret toggle stay editable and dry run is disabled with reason", async () => {
+  it("Given secretsEditable=false and dryRun unavailable, When rendered with or without execDeviceName, Then secret values show neutral stored-only notice in zh and en while key and secret toggle stay editable", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    renderEditor({
+    const { unmount } = renderEditor({
       onChange,
       secretsEditable: false,
       dryRun: {
@@ -455,12 +528,14 @@ describe("AutomationEditor", () => {
         onRun: vi.fn(),
       },
       draft: makeDraft({
+        execDeviceFingerprint: "fp-mini",
         source: {
+          enabled: true,
           interpreter: "python",
           commandPath: "",
           script: "pass",
           env: [
-            { key: "GH_TOKEN", value: "", secret: true, hasValue: true },
+            { key: "GH_TOKEN", value: "", secret: true, hasValue: false },
             { key: "REPO", value: "agentre", secret: false },
           ],
         },
@@ -471,8 +546,10 @@ describe("AutomationEditor", () => {
     expect(dryRunBtn).toBeDisabled();
     expect(screen.getByText("只能在执行设备上试运行")).toBeInTheDocument();
 
-    // Secret row shows "已设置", no password input for it
-    expect(screen.getByText("已设置")).toBeInTheDocument();
+    // Secret row shows neutral device-named notice rather than 已设置 / 未设置
+    expect(screen.getByText("仅保存在 Mac mini 上")).toBeInTheDocument();
+    expect(screen.queryByText("已设置")).not.toBeInTheDocument();
+    expect(screen.queryByText("未设置")).not.toBeInTheDocument();
     // Key input for GH_TOKEN is still editable
     const keyInput = screen.getByDisplayValue("GH_TOKEN");
     expect(keyInput).not.toBeDisabled();
@@ -481,6 +558,64 @@ describe("AutomationEditor", () => {
 
     // Non-secret value input is still editable
     expect(screen.getByDisplayValue("agentre")).not.toBeDisabled();
+    unmount();
+
+    // Unknown exec device name falls back to generic execution-device wording (zh + en)
+    const zhGeneric = renderEditor({
+      secretsEditable: false,
+      execDevices: null,
+      draft: makeDraft({
+        source: {
+          enabled: true,
+          interpreter: "python",
+          commandPath: "",
+          script: "pass",
+          env: [{ key: "GH_TOKEN", value: "", secret: true }],
+        },
+      }),
+    });
+    expect(screen.getByText("仅保存在执行设备上")).toBeInTheDocument();
+    zhGeneric.unmount();
+
+    const enNamed = renderEditor(
+      {
+        secretsEditable: false,
+        draft: makeDraft({
+          execDeviceFingerprint: "fp-mini",
+          source: {
+            enabled: true,
+            interpreter: "python",
+            commandPath: "",
+            script: "pass",
+            env: [{ key: "GH_TOKEN", value: "", secret: true }],
+          },
+        }),
+      },
+      "en",
+    );
+    expect(screen.getByText("Stored only on Mac mini")).toBeInTheDocument();
+    expect(screen.queryByText("Not set")).not.toBeInTheDocument();
+    enNamed.unmount();
+
+    renderEditor(
+      {
+        secretsEditable: false,
+        execDevices: null,
+        draft: makeDraft({
+          source: {
+            enabled: true,
+            interpreter: "python",
+            commandPath: "",
+            script: "pass",
+            env: [{ key: "GH_TOKEN", value: "", secret: true }],
+          },
+        }),
+      },
+      "en",
+    );
+    expect(
+      screen.getByText("Stored only on the execution device"),
+    ).toBeInTheDocument();
   });
 
   it("Given dry run success and failure results, When rendered, Then displays exit code, duration, items with already-handled marker, prompt, and failure details", () => {

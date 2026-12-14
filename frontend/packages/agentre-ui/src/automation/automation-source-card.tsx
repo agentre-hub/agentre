@@ -67,8 +67,10 @@ export function AutomationSourceCard({
   const commandPathId = React.useId();
   const scriptId = React.useId();
 
+  const enabled = Boolean(source?.enabled);
+
   const interpreterOptions = React.useMemo(() => {
-    if (!source) return interpreters;
+    if (!source || !source.interpreter) return interpreters;
     if (
       interpreters.length === 0 ||
       interpreters.some((opt) => opt.key === source.interpreter)
@@ -81,27 +83,38 @@ export function AutomationSourceCard({
     ];
   }, [interpreters, source]);
 
-  const selectedInterpreter = source
-    ? interpreterOptions.find((opt) => opt.key === source.interpreter)
-    : undefined;
+  const selectedInterpreter =
+    enabled && source
+      ? interpreterOptions.find((opt) => opt.key === source.interpreter)
+      : undefined;
 
-  const subtitle = source
-    ? t("automation.editor.source.subtitleChecked", {
-        interpreter: source.interpreter,
-        time: formatRelativeTime(lastCheckedAt, now, t),
-      })
-    : t("automation.editor.source.disabled");
+  const subtitle =
+    enabled && source
+      ? t("automation.editor.source.subtitleChecked", {
+          interpreter: source.interpreter,
+          time: formatRelativeTime(lastCheckedAt, now, t),
+        })
+      : t("automation.editor.source.disabled");
 
   const handleToggle = (nextEnabled: boolean) => {
     if (!nextEnabled) {
-      onChange(null);
+      onChange(source ? { ...source, enabled: false } : null);
       return;
     }
     const defaultInterpreter =
       interpreters.find((opt) => opt.installed)?.key ??
       interpreters[0]?.key ??
       "bash";
+    if (source) {
+      onChange({
+        ...source,
+        enabled: true,
+        interpreter: source.interpreter || defaultInterpreter,
+      });
+      return;
+    }
     onChange({
+      enabled: true,
       interpreter: defaultInterpreter,
       commandPath: "",
       script: "",
@@ -128,7 +141,7 @@ export function AutomationSourceCard({
       subtitle={subtitle}
       action={
         <div className="flex items-center gap-2">
-          {source ? (
+          {enabled ? (
             <Button
               type="button"
               variant="ghost"
@@ -149,7 +162,7 @@ export function AutomationSourceCard({
             </Button>
           ) : null}
           <Switch
-            checked={source != null}
+            checked={enabled}
             disabled={disabled}
             aria-label={t("automation.editor.source.title")}
             onCheckedChange={handleToggle}
@@ -157,7 +170,7 @@ export function AutomationSourceCard({
         </div>
       }
     >
-      {source ? (
+      {enabled && source ? (
         <>
           {!dryRun.available && dryRun.unavailableReason ? (
             <p className="text-2xs text-muted-foreground">
@@ -299,10 +312,6 @@ export function AutomationSourceCard({
 
             {source.env.map((row, index) => {
               const isSecretReadonly = row.secret && !secretsEditable;
-              const secretHasValue =
-                row.hasValue !== undefined
-                  ? row.hasValue && !row.missing
-                  : !row.missing && row.value.length > 0;
               return (
                 <div key={index} className="flex flex-col gap-1">
                   <div className="flex items-center gap-2">
@@ -318,9 +327,13 @@ export function AutomationSourceCard({
                     />
                     {isSecretReadonly ? (
                       <div className="flex h-9 flex-1 items-center rounded-md bg-sheet px-3 font-mono text-xs text-muted-foreground">
-                        {secretHasValue
-                          ? t("automation.editor.source.secretSet")
-                          : t("automation.editor.source.secretUnset")}
+                        {execDeviceName
+                          ? t("automation.editor.source.secretStoredOnDevice", {
+                              device: execDeviceName,
+                            })
+                          : t(
+                              "automation.editor.source.secretStoredOnExecDevice",
+                            )}
                       </div>
                     ) : (
                       <Input

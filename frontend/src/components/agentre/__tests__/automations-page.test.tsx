@@ -133,6 +133,12 @@ const lastAgentMock = vi.hoisted(() => ({
 vi.mock("@/stores/last-agent-persistence", () => lastAgentMock);
 
 import { AutomationsPage } from "../automations-page";
+import {
+  automationToDraft,
+  draftsEqual,
+  draftToPreviewView,
+  draftToSaveRequest,
+} from "../automations-page-model";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -700,6 +706,8 @@ describe("AutomationsPage", () => {
         /only available on the execution device \(Mac Studio\)/i,
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText("Stored only on Mac Studio")).toBeInTheDocument();
+    expect(screen.queryByText("Not set")).not.toBeInTheDocument();
   });
 
   it("Given automation runs on this execution device, When Dry run is clicked, Then runs DryRunAutomation and displays items and prompt", async () => {
@@ -972,5 +980,245 @@ describe("AutomationsPage", () => {
       );
     });
     expect(await screen.findByLabelText("Name")).toHaveValue("Beta");
+  });
+
+  it("Given a data source with script, interpreter, path and secret env, When toggled off and back on, Then all contents are kept and dirty clears", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({
+        source: {
+          enabled: true,
+          interpreter: "python",
+          interpreterPath: "/opt/bin/python3",
+          script: "print('{\"items\":[]}')",
+          env: [
+            {
+              key: "GH_TOKEN",
+              value: "********",
+              secret: true,
+              missing: false,
+            },
+          ],
+        },
+      }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    expect(screen.getByLabelText("Script")).toHaveValue(
+      "print('{\"items\":[]}')",
+    );
+
+    const sourceSwitch = screen.getByRole("switch", {
+      name: "Data source script",
+    });
+    await user.click(sourceSwitch);
+    expect(screen.queryByLabelText("Script")).not.toBeInTheDocument();
+    expect(screen.getByText("Disabled")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save & Run" }),
+    ).toBeInTheDocument();
+
+    await user.click(sourceSwitch);
+    expect(screen.getByLabelText("Script")).toHaveValue(
+      "print('{\"items\":[]}')",
+    );
+    expect(screen.getByLabelText("Binary path")).toHaveValue(
+      "/opt/bin/python3",
+    );
+    expect(screen.getByDisplayValue("GH_TOKEN")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("********")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run now" })).toBeInTheDocument();
+  });
+
+  it("Given a data source is turned off and saved, When reloaded and toggled back on, Then script, interpreter, path and secret placeholder survive", async () => {
+    const user = userEvent.setup();
+    const initial = makeAutomation({
+      source: {
+        enabled: true,
+        interpreter: "python",
+        interpreterPath: "/opt/bin/python3",
+        script: "print('keep me')",
+        env: [
+          { key: "GH_TOKEN", value: "********", secret: true, missing: false },
+        ],
+      },
+    });
+    let savedItem = initial;
+    appMocks.ListAutomations.mockImplementation(() =>
+      Promise.resolve([savedItem]),
+    );
+    appMocks.UpdateAutomation.mockImplementation((req: AnyRecord) => {
+      savedItem = makeAutomation({
+        ...req,
+        executionDevice: SELF_DEVICE,
+      });
+      return Promise.resolve(savedItem);
+    });
+
+    const { unmount } = renderPage();
+    await screen.findByLabelText("Name");
+
+    await user.click(
+      screen.getByRole("switch", { name: "Data source script" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
+    });
+    const sentReq = appMocks.UpdateAutomation.mock.calls[0][0] as {
+      source: {
+        enabled: boolean;
+        interpreter: string;
+        interpreterPath: string;
+        script: string;
+        env: Array<{ key: string; value: string; secret: boolean }>;
+      };
+    };
+    expect(sentReq.source).toEqual({
+      enabled: false,
+      interpreter: "python",
+      interpreterPath: "/opt/bin/python3",
+      script: "print('keep me')",
+      env: [{ key: "GH_TOKEN", value: "********", secret: true }],
+    });
+    unmount();
+
+    // Reload the page from the saved switched-off automation and switch the source back on
+    renderPage();
+    await screen.findByLabelText("Name");
+    expect(screen.queryByLabelText("Script")).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("switch", { name: "Data source script" }),
+    );
+    expect(screen.getByLabelText("Script")).toHaveValue("print('keep me')");
+    expect(screen.getByLabelText("Binary path")).toHaveValue(
+      "/opt/bin/python3",
+    );
+    expect(screen.getByDisplayValue("GH_TOKEN")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("********")).toBeInTheDocument();
+  });
+
+  it("Given an automation loaded with a switched-off source holding a kept script, When saving another field or switching it back on, Then the kept script and env are preserved", async () => {
+    const user = userEvent.setup();
+    const offWithKeptScript = makeAutomation({
+      source: {
+        enabled: false,
+        interpreter: "python",
+        interpreterPath: "/opt/bin/python3",
+        script: "print('from agrctl')",
+        env: [
+          { key: "API_TOKEN", value: "********", secret: true, missing: false },
+        ],
+      },
+    });
+    appMocks.ListAutomations.mockResolvedValue([offWithKeptScript]);
+
+    renderPage();
+    const nameInput = await screen.findByLabelText("Name");
+    expect(screen.queryByLabelText("Script")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "{{items}}" }),
+    ).not.toBeInTheDocument();
+
+    await user.type(nameInput, " v2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
+    });
+    expect(appMocks.UpdateAutomation.mock.calls[0][0].source).toEqual({
+      enabled: false,
+      interpreter: "python",
+      interpreterPath: "/opt/bin/python3",
+      script: "print('from agrctl')",
+      env: [{ key: "API_TOKEN", value: "********", secret: true }],
+    });
+  });
+
+  it("Given a switched-off source with an empty script, When saved, Then UpdateAutomation sends enabled=false with empty script", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({
+        source: {
+          enabled: true,
+          interpreter: "python",
+          interpreterPath: "",
+          script: "print('old')",
+          env: [],
+        },
+      }),
+    ]);
+
+    renderPage();
+    const scriptInput = await screen.findByLabelText("Script");
+    await user.clear(scriptInput);
+    await user.click(
+      screen.getByRole("switch", { name: "Data source script" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
+    });
+    expect(appMocks.UpdateAutomation.mock.calls[0][0].source).toEqual({
+      enabled: false,
+      interpreter: "python",
+      interpreterPath: "",
+      script: "",
+      env: [],
+    });
+  });
+
+  it("Given switched-off source drafts with different contents or enabled flags, Then draftsEqual and draftToPreviewView reflect enabled and contents accurately", () => {
+    const offA = automationToDraft(
+      makeAutomation({
+        source: {
+          enabled: false,
+          interpreter: "python",
+          interpreterPath: "/opt/py",
+          script: "print(1)",
+          env: [
+            { key: "TOKEN", value: "********", secret: true, missing: false },
+          ],
+        },
+      }) as never,
+    );
+    const offB = automationToDraft(
+      makeAutomation({
+        source: {
+          enabled: false,
+          interpreter: "python",
+          interpreterPath: "/opt/py",
+          script: "print(2)",
+          env: [
+            { key: "TOKEN", value: "********", secret: true, missing: false },
+          ],
+        },
+      }) as never,
+    );
+    const onA = {
+      ...offA,
+      source: offA.source ? { ...offA.source, enabled: true } : null,
+    };
+
+    expect(offA.source).toEqual({
+      enabled: false,
+      interpreter: "python",
+      commandPath: "/opt/py",
+      script: "print(1)",
+      env: [{ key: "TOKEN", value: "********", secret: true, missing: false }],
+    });
+    expect(draftsEqual(offA, offB)).toBe(false);
+    expect(draftsEqual(offA, onA)).toBe(false);
+    expect(
+      draftToSaveRequest(offA, { id: 1, enabled: true }).source.enabled,
+    ).toBe(false);
+    expect(
+      draftToPreviewView(offA, { execDevices: null, agentByID: new Map() })
+        .source?.enabled,
+    ).toBe(false);
   });
 });

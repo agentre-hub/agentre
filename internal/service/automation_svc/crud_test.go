@@ -536,3 +536,146 @@ func TestUpdateSecretPlaceholder_GivenOtherDevice_ThenSubmittedSecretIgnored(t *
 	require.Len(t, item.Source.Env, 1)
 	assert.False(t, item.Source.Env[0].Missing, "缺值标记只出现在执行设备上")
 }
+
+// 关掉数据源开关后保存，必须保留脚本、解释器、路径、环境变量与执行设备上的密钥值，
+// 且重新 Get 回来仍带回这些保留内容（供再次开启时恢复）。
+func TestUpdateAndGet_GivenSourceTurnedOff_ThenKeepsContentsAndSecretValues(t *testing.T) {
+	e := newTestEnv(t)
+	e.loggedOut()
+	stored := storedAutomation([]automation_entity.EnvVar{
+		{Key: "TOKEN", Value: "s3cret", Secret: true},
+		{Key: "REPO", Value: "acme/tools", Secret: false},
+	})
+	stored.SourceEnabled = 1
+	stored.SourceInterpreter = "python"
+	stored.SourceInterpreterPath = "/opt/bin/python3"
+	stored.SourceScript = "print('{\"items\":[]}')"
+
+	e.repo.EXPECT().Find(e.ctx, int64(7)).Return(stored, nil)
+	e.agents.EXPECT().Find(e.ctx, int64(5)).Return(&agent_entity.Agent{ID: 5}, nil)
+	var updated *automation_entity.Automation
+	e.repo.EXPECT().Update(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, a *automation_entity.Automation) error {
+		updated = a
+		return nil
+	})
+	e.notifier.EXPECT().Updated(e.ctx, stored.SyncID)
+	e.runs.EXPECT().LatestByAutomationIDs(e.ctx, []int64{7}).Return(map[int64]*automation_entity.AutomationRun{}, nil)
+
+	item, err := e.svc.Update(e.ctx, &automation_svc.SaveAutomationRequest{
+		ID: 7, Name: "每日审查", Enabled: true,
+		Source: automation_svc.AutomationSource{
+			Enabled:         false,
+			Interpreter:     "python",
+			InterpreterPath: "/opt/bin/python3",
+			Script:          "print('{\"items\":[]}')",
+			Env: []automation_svc.EnvVar{
+				{Key: "TOKEN", Value: "********", Secret: true},
+				{Key: "REPO", Value: "acme/tools", Secret: false},
+			},
+		},
+		Action: automation_svc.AutomationAction{AgentID: 5, Prompt: "审查 {{items}}"},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, updated)
+	assert.Equal(t, 0, updated.SourceEnabled)
+	assert.Equal(t, "python", updated.SourceInterpreter)
+	assert.Equal(t, "/opt/bin/python3", updated.SourceInterpreterPath)
+	assert.Equal(t, "print('{\"items\":[]}')", updated.SourceScript)
+	storedEnv := parseStoredEnv(t, updated.SourceEnvJSON)
+	assert.Equal(t, "s3cret", storedEnv["TOKEN"].Value, "关闭数据源时占位仍须保留执行设备上的密钥值")
+	assert.Equal(t, "acme/tools", storedEnv["REPO"].Value)
+
+	assert.False(t, item.Source.Enabled)
+	assert.Equal(t, "python", item.Source.Interpreter)
+	assert.Equal(t, "/opt/bin/python3", item.Source.InterpreterPath)
+	assert.Equal(t, "print('{\"items\":[]}')", item.Source.Script)
+	require.Len(t, item.Source.Env, 2)
+	assert.Equal(t, "********", item.Source.Env[0].Value)
+	assert.False(t, item.Source.Env[0].Missing)
+	assert.Equal(t, "acme/tools", item.Source.Env[1].Value)
+
+	// 重新 Get 这条已关闭数据源的自动化，依然带回全部保留的脚本与 env（密钥为占位）。
+	e.repo.EXPECT().Find(e.ctx, int64(7)).Return(updated, nil)
+	e.runs.EXPECT().LatestByAutomationIDs(e.ctx, []int64{7}).Return(map[int64]*automation_entity.AutomationRun{}, nil)
+
+	reloaded, err := e.svc.Get(e.ctx, 7)
+	require.NoError(t, err)
+	assert.False(t, reloaded.Source.Enabled)
+	assert.Equal(t, "python", reloaded.Source.Interpreter)
+	assert.Equal(t, "/opt/bin/python3", reloaded.Source.InterpreterPath)
+	assert.Equal(t, "print('{\"items\":[]}')", reloaded.Source.Script)
+	require.Len(t, reloaded.Source.Env, 2)
+	assert.Equal(t, "********", reloaded.Source.Env[0].Value)
+	assert.False(t, reloaded.Source.Env[0].Missing)
+	assert.Equal(t, "acme/tools", reloaded.Source.Env[1].Value)
+}
+
+// 数据源关闭时不要求非空脚本、也不校验解释器允许列表（新建与更新一致）。
+func TestSave_GivenSourceOffWithEmptyScriptAndUnlistedInterpreter_ThenSucceeds(t *testing.T) {
+	t.Run("create", func(t *testing.T) {
+		e := newTestEnv(t)
+		e.loggedOut()
+		e.repo.EXPECT().FindByName(e.ctx, "仅提示词").Return(nil, nil)
+		e.agents.EXPECT().Find(e.ctx, int64(5)).Return(&agent_entity.Agent{ID: 5}, nil)
+		var created *automation_entity.Automation
+		e.repo.EXPECT().Create(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, a *automation_entity.Automation) error {
+			created = a
+			a.ID = 15
+			return nil
+		})
+		e.notifier.EXPECT().Created(e.ctx, gomock.Any())
+		e.runs.EXPECT().LatestByAutomationIDs(e.ctx, []int64{15}).Return(map[int64]*automation_entity.AutomationRun{}, nil)
+
+		item, err := e.svc.Create(e.ctx, &automation_svc.SaveAutomationRequest{
+			Name: "仅提示词", Enabled: true,
+			Source: automation_svc.AutomationSource{
+				Enabled:     false,
+				Interpreter: "ruby",
+				Script:      "",
+			},
+			Action: automation_svc.AutomationAction{AgentID: 5, Prompt: "今日例行检查 {{date}}"},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, created)
+		assert.Equal(t, 0, created.SourceEnabled)
+		assert.Equal(t, "ruby", created.SourceInterpreter)
+		assert.Empty(t, created.SourceScript)
+		assert.False(t, item.Source.Enabled)
+		assert.Equal(t, "ruby", item.Source.Interpreter)
+		assert.Empty(t, item.Source.Script)
+	})
+
+	t.Run("update", func(t *testing.T) {
+		e := newTestEnv(t)
+		e.loggedOut()
+		stored := storedAutomation(nil)
+		stored.SourceEnabled = 1
+		e.repo.EXPECT().Find(e.ctx, int64(7)).Return(stored, nil)
+		e.agents.EXPECT().Find(e.ctx, int64(5)).Return(&agent_entity.Agent{ID: 5}, nil)
+		var updated *automation_entity.Automation
+		e.repo.EXPECT().Update(e.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, a *automation_entity.Automation) error {
+			updated = a
+			return nil
+		})
+		e.notifier.EXPECT().Updated(e.ctx, stored.SyncID)
+		e.runs.EXPECT().LatestByAutomationIDs(e.ctx, []int64{7}).Return(map[int64]*automation_entity.AutomationRun{}, nil)
+
+		item, err := e.svc.Update(e.ctx, &automation_svc.SaveAutomationRequest{
+			ID: 7, Name: "每日审查", Enabled: true,
+			Source: automation_svc.AutomationSource{
+				Enabled:     false,
+				Interpreter: "ruby",
+				Script:      "",
+			},
+			Action: automation_svc.AutomationAction{AgentID: 5, Prompt: "审查 {{date}}"},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, updated)
+		assert.Equal(t, 0, updated.SourceEnabled)
+		assert.Equal(t, "ruby", updated.SourceInterpreter)
+		assert.Empty(t, updated.SourceScript)
+		assert.False(t, item.Source.Enabled)
+		assert.Equal(t, "ruby", item.Source.Interpreter)
+		assert.Empty(t, item.Source.Script)
+	})
+}

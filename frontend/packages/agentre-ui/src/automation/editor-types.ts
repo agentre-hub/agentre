@@ -24,12 +24,13 @@ export interface AutomationEnvRow {
   secret: boolean;
   /** 执行设备上缺少该密钥的值（例如切换执行设备后）。 */
   missing?: boolean;
-  /** 密钥在执行设备上是否已有值（网页端不可见密文时用于区分已设置 / 未设置）。 */
+  /** 密钥在执行设备上是否已有值（预留字段；非执行设备上不可知时留空）。 */
   hasValue?: boolean;
 }
 
 /** 数据源脚本配置草稿。 */
 export interface AutomationSourceDraft {
+  enabled: boolean;
   interpreter: string;
   commandPath: string;
   script: string;
@@ -50,7 +51,7 @@ export interface AutomationDraft {
   execDeviceFingerprint: string;
   schedule: AutomationScheduleDraft;
   webhookEnabled: boolean;
-  /** null 表示未启用数据源脚本。 */
+  /** 数据源脚本草稿；null 仅表示从未配置过数据源，开关关闭时保留内容并置 enabled=false。 */
   source: AutomationSourceDraft | null;
   projectId: number | null;
   agentId: number | null;

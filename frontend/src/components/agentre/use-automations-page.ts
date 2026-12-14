@@ -854,7 +854,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   );
 
   const handleDryRun = React.useCallback(async () => {
-    if (!draft || !isCurrentExecDevice) return;
+    if (!draft?.source?.enabled || !isCurrentExecDevice) return;
     const reqId = ++dryRunReqRef.current;
     const targetId = creating ? 0 : (selectedId ?? 0);
     setDryRunRunning(true);

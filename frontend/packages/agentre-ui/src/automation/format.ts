@@ -80,7 +80,7 @@ export const RUN_STATUS_META: Record<AutomationRunStatus, RunStatusMeta> = {
     labelKey: "automation.status.queued",
     dotClass: "bg-muted-foreground/40",
     icon: Clock,
-    toneClass: "text-status-running-text",
+    toneClass: "text-muted-foreground",
     failed: false,
   },
   running: {

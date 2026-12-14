@@ -118,8 +118,8 @@
         "envKey": "Key",
         "envValue": "Value",
         "secret": "Secret",
-        "secretSet": "Set",
-        "secretUnset": "Not set",
+        "secretStoredOnDevice": "Stored only on {{device}}",
+        "secretStoredOnExecDevice": "Stored only on the execution device",
         "removeEnv": "Remove variable",
         "secretMissingOnDevice": "Needs value on {{device}}",
         "secretMissing": "Needs value on execution device"
