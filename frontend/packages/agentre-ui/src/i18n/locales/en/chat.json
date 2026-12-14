@@ -257,7 +257,8 @@
       "provider": "LLM provider",
       "model": "Model",
       "engine": "Engine profile",
-      "memory": "Memory"
+      "memory": "Memory",
+      "app": "App"
     },
     "secretUpdated": "Updated (value hidden)",
     "cascade": "--cascade: also deletes {{departments}} sub-department(s) and {{agents}} agent(s)"

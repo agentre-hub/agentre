@@ -257,7 +257,8 @@
       "provider": "LLM 提供方",
       "model": "模型",
       "engine": "引擎配置",
-      "memory": "记忆"
+      "memory": "记忆",
+      "app": "应用"
     },
     "secretUpdated": "已更新（值不显示）",
     "cascade": "--cascade：连同 {{departments}} 个子部门、{{agents}} 个 Agent 一起删除"
