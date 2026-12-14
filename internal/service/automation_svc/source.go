@@ -55,6 +55,10 @@ func (s *automationSvc) RunSource(ctx context.Context, a *automation_entity.Auto
 
 // runScript 执行一次脚本并把结果翻译成「能不能派发」。
 func (s *automationSvc) runScript(ctx context.Context, automationID int64, name, trigger string, events []TriggerEvent, run scriptRun) (*SourceResult, error) {
+	if err := s.acquireScript(ctx); err != nil {
+		return nil, err
+	}
+	defer s.releaseScript()
 	out := &SourceResult{Ran: true, State: orEmptyObject(run.stateJSON)}
 	res, runErr := s.runner.Run(ctx, hookexec.RunSpec{
 		Interpreter:     run.interpreter,

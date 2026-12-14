@@ -142,6 +142,12 @@ var enUS = map[int]string{
 	AutomationScriptStartFailed:        "The data source script could not start: %s",
 	AutomationWebhookItemTitle:         "Webhook %s",
 	AutomationRemoteItemTitle:          "Remote run",
+	AutomationNotExecutionDevice:       "This automation runs on another device",
+	AutomationSessionGone:              "The session for this run no longer exists",
+	AutomationSkippedRunning:           "The previous run is still running: %s",
+	AutomationSkippedQueued:            "A run is already queued for this automation",
+	AutomationScriptStderrTail:         "stderr:\n%s",
+	AutomationScriptStdoutTail:         "stdout:\n%s",
 
 	DepartmentNotFound:            "Department not found",
 	DepartmentNameDuplicated:      "A sibling department with this name already exists",

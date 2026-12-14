@@ -269,3 +269,29 @@ func TestAutomationSeenKeyRepoInsertIgnore_GivenBatch_ThenSingleConflictIgnoring
 	require.NoError(t, repo.InsertIgnore(ctx, 7, []string{"k1", "k2"}))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+// 没有新条目时只推进上次检查时间：state 与下次运行时间都不动。
+func TestAutomationRepoTouchLastChecked_ThenOnlyLastCheckedChanges(t *testing.T) {
+	ctx, mock, repo := setupAutomationRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `automations` SET `last_checked_at`=\\? WHERE id = \\?").
+		WithArgs(int64(3000), int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.TouchLastChecked(ctx, 7, 3000))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 派发成功后写 state 与上次检查时间：下次运行时间由调度器单独推进。
+func TestAutomationRepoUpdateSourceState_ThenNextRunAtIsUntouched(t *testing.T) {
+	ctx, mock, repo := setupAutomationRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `automations` SET `last_checked_at`=\\?,`state_json`=\\? WHERE id = \\?").
+		WithArgs(int64(3000), `{"cursor":2}`, int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpdateSourceState(ctx, 7, 3000, `{"cursor":2}`))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

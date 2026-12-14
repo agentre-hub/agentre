@@ -33,6 +33,10 @@ type AutomationRepo interface {
 	// UpdateRuntimeState 只写运行期三列（下次 / 上次检查时间与数据源 state），
 	// 不碰用户编辑的列，也不推 updatetime —— state 与这两个时间不参与同步。
 	UpdateRuntimeState(ctx context.Context, id int64, nextRunAt, lastCheckedAt int64, stateJSON string) error
+	// TouchLastChecked 只写上次检查时间：没有新条目时不该动 state，也不该碰下次运行时间。
+	TouchLastChecked(ctx context.Context, id int64, lastCheckedAt int64) error
+	// UpdateSourceState 写数据源 state 与上次检查时间（派发成功之后），不碰下次运行时间。
+	UpdateSourceState(ctx context.Context, id int64, lastCheckedAt int64, stateJSON string) error
 	Delete(ctx context.Context, id int64) error
 }
 
@@ -200,6 +204,21 @@ func (r *automationRepo) UpdateRuntimeState(ctx context.Context, id int64, nextR
 		Where("id = ?", id).
 		Updates(map[string]any{
 			"next_run_at":     nextRunAt,
+			"last_checked_at": lastCheckedAt,
+			"state_json":      stateJSON,
+		}).Error
+}
+
+func (r *automationRepo) TouchLastChecked(ctx context.Context, id int64, lastCheckedAt int64) error {
+	return db.Ctx(ctx).Model(&automation_entity.Automation{}).
+		Where("id = ?", id).
+		Update("last_checked_at", lastCheckedAt).Error
+}
+
+func (r *automationRepo) UpdateSourceState(ctx context.Context, id int64, lastCheckedAt int64, stateJSON string) error {
+	return db.Ctx(ctx).Model(&automation_entity.Automation{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
 			"last_checked_at": lastCheckedAt,
 			"state_json":      stateJSON,
 		}).Error

@@ -39,13 +39,30 @@ type AutomationSvc interface {
 	// DryRun 在执行设备上用编辑中的草稿试运行一次，零副作用。
 	DryRun(ctx context.Context, req *DryRunRequest) (*DryRunResult, error)
 	ProbeInterpreters(ctx context.Context) ([]InterpreterOption, error)
+	// Trigger 触发一次运行（定时 / 手动 / 远程 / Webhook）；只有执行设备能触发。
+	Trigger(ctx context.Context, req *TriggerRequest) (*TriggerResult, error)
+	// RunNow 是执行设备上的「立即运行」，等同于手动触发（停用的自动化也可以手动运行）。
+	RunNow(ctx context.Context, automationID int64) (*TriggerResult, error)
+	// ListRuns 读一条自动化的运行记录（新的在前）。
+	ListRuns(ctx context.Context, automationID int64, limit int) ([]*AutomationRunItem, error)
+	// StartScheduler 重算下次运行、恢复未收尾的记录，然后每 15 秒按定时触发。
+	StartScheduler(ctx context.Context) context.CancelFunc
 }
 
 type automationSvc struct {
-	identity DeviceIdentity
-	notifier ChangeNotifier
-	runner   ScriptRunner
-	clock    Clock
+	identity  DeviceIdentity
+	notifier  ChangeNotifier
+	runner    ScriptRunner
+	clock     Clock
+	starter   SessionStarter
+	watcher   SessionWatcher
+	publisher Publisher
+	// scriptSem 限制同时跑的数据源脚本数（不同自动化可以并行，但最多 4 个）。
+	scriptSem chan struct{}
+	locks     automationLocks
+	sched     schedulerState
+	// retryWait 是收尾写库失败后的等待口；生产是带上下文取消的定时器，测试可注入即时返回。
+	retryWait func(ctx context.Context, d time.Duration) bool
 }
 
 // Option 定制 New 构造出的实例。
@@ -63,9 +80,23 @@ func WithScriptRunner(r ScriptRunner) Option { return func(s *automationSvc) { s
 // WithClock 注入时钟；默认是系统时钟。
 func WithClock(c Clock) Option { return func(s *automationSvc) { s.clock = c } }
 
+// WithSessionStarter 注入「开新会话并起一轮」的端口。
+func WithSessionStarter(st SessionStarter) Option { return func(s *automationSvc) { s.starter = st } }
+
+// WithSessionWatcher 注入恢复运行中 / 等你处理记录时用的会话订阅口。
+func WithSessionWatcher(w SessionWatcher) Option { return func(s *automationSvc) { s.watcher = w } }
+
+// WithPublisher 注入运行记录 / 定义变化后的界面刷新口；不注入就静默。
+func WithPublisher(p Publisher) Option { return func(s *automationSvc) { s.publisher = p } }
+
 // New 构造实现。生产由 bootstrap 用真实端口装配。
 func New(opts ...Option) AutomationSvc {
-	s := &automationSvc{runner: hookexec.NewOSRunner(), clock: systemClock{}}
+	s := &automationSvc{
+		runner:    hookexec.NewOSRunner(),
+		clock:     systemClock{},
+		scriptSem: make(chan struct{}, maxConcurrentScripts),
+		retryWait: sleepRetry,
+	}
 	for _, o := range opts {
 		o(s)
 	}

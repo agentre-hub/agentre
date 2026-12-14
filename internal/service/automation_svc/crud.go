@@ -110,6 +110,7 @@ func (s *automationSvc) Create(ctx context.Context, req *SaveAutomationRequest) 
 		return nil, err
 	}
 	s.notify(ctx, "created", a.SyncID)
+	s.publish(a.ID)
 	logger.Ctx(ctx).Info("automation_svc.Create: automation created",
 		zap.Int64("automationId", a.ID), zap.String("syncId", a.SyncID))
 	return s.item(ctx, a, vc)
@@ -180,6 +181,7 @@ func (s *automationSvc) Update(ctx context.Context, req *SaveAutomationRequest) 
 	}
 	// 定义已经落库：先通知同步层，再写本地的下次运行时间（它不参与同步）。
 	s.notify(ctx, "updated", a.SyncID)
+	s.publish(a.ID)
 	if scheduleChanged {
 		next := nextRunOf(a, a.Updatetime)
 		if err := automation_repo.Automation().UpdateNextRunAt(ctx, a.ID, next); err != nil {
@@ -203,6 +205,7 @@ func (s *automationSvc) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	s.notify(ctx, "deleted", a.SyncID)
+	s.publish(a.ID)
 	logger.Ctx(ctx).Info("automation_svc.Delete: automation deleted",
 		zap.Int64("automationId", a.ID), zap.String("syncId", a.SyncID))
 	return nil
@@ -227,6 +230,7 @@ func (s *automationSvc) SetEnabled(ctx context.Context, id int64, enabled bool) 
 		return nil, err
 	}
 	s.notify(ctx, "updated", a.SyncID)
+	s.publish(a.ID)
 	next := nextRunOf(a, a.Updatetime)
 	if err := automation_repo.Automation().UpdateNextRunAt(ctx, a.ID, next); err != nil {
 		logger.Ctx(ctx).Error("automation_svc.SetEnabled: recompute next run failed",

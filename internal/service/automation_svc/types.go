@@ -164,3 +164,62 @@ type InterpreterOption struct {
 	Path      string `json:"path"`
 	Installed bool   `json:"installed"`
 }
+
+// 触发结果（Trigger 的 Outcome），是「这次触发最后落在哪里」的词表。
+const (
+	TriggerOutcomeStarted        = "started"
+	TriggerOutcomeQueued         = "queued"
+	TriggerOutcomeMerged         = "merged"
+	TriggerOutcomeNoItems        = "no_items"
+	TriggerOutcomeSkipped        = "skipped"
+	TriggerOutcomeScriptFailed   = "script_failed"
+	TriggerOutcomeDispatchFailed = "dispatch_failed"
+)
+
+// TriggerRequest 是一次触发。Events 是收件箱交来的远程 / Webhook 事件（定时与本机
+// 手动为空）。
+type TriggerRequest struct {
+	AutomationID int64          `json:"automationId"`
+	Source       string         `json:"source"`
+	Events       []TriggerEvent `json:"events"`
+}
+
+// TriggerResult 交回这次触发的结果。Outcome 是上面的词表，Status 是运行记录状态
+// （没有记录时等于 Outcome），RunID 为 0 表示这次没有留下记录，Reason 是给人看的原因。
+type TriggerResult struct {
+	Outcome string `json:"outcome"`
+	RunID   int64  `json:"runId"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason"`
+}
+
+// RunItem 是运行记录里的一条条目（payload 只进提示词，不在列表里重复回传）。
+type RunItem struct {
+	Title     string `json:"title"`
+	DedupeKey string `json:"dedupeKey,omitempty"`
+}
+
+// RunSession 是运行记录关联的会话；没有会话时为 null。
+type RunSession struct {
+	ID                int64            `json:"id"`
+	ConversationID    string           `json:"conversationId"`
+	Title             string           `json:"title"`
+	DeviceFingerprint devicefp.Carrier `json:"deviceFingerprint"`
+	DeviceName        string           `json:"deviceName"`
+}
+
+// AutomationRunItem 是一条运行记录（Wails 绑定直接用这份 DTO）。
+type AutomationRunItem struct {
+	ID         int64       `json:"id"`
+	Status     string      `json:"status"`
+	Trigger    string      `json:"trigger"`
+	FiredAt    int64       `json:"firedAt"`
+	StartedAt  int64       `json:"startedAt"`
+	FinishedAt int64       `json:"finishedAt"`
+	DurationMs int64       `json:"durationMs"`
+	Items      []RunItem   `json:"items"`
+	ItemCount  int         `json:"itemCount"`
+	Prompt     string      `json:"prompt"`
+	Reason     string      `json:"reason"`
+	Session    *RunSession `json:"session"`
+}

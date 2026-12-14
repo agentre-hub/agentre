@@ -197,8 +197,14 @@ const (
 	AutomationOutputTruncated                         // 数据源脚本输出超过上限被截断
 	AutomationScriptStartFailed                       // 数据源脚本无法启动
 	// 不是错误：没有数据源时事件条目的标题（走 i18n.T 落到条目 / 提示词 / 运行记录里）。
-	AutomationWebhookItemTitle // Webhook 事件条目标题（%s 是事件类型）
-	AutomationRemoteItemTitle  // 远程运行条目标题
+	AutomationWebhookItemTitle   // Webhook 事件条目标题（%s 是事件类型）
+	AutomationRemoteItemTitle    // 远程运行条目标题
+	AutomationNotExecutionDevice // 只能在该自动化的执行设备上触发
+	AutomationSessionGone        // 这次运行的会话已不存在
+	AutomationSkippedRunning     // 上一次运行的会话还没结束，这次跳过（%s 是会话标题）
+	AutomationSkippedQueued      // 已经有一条运行在排队
+	AutomationScriptStderrTail   // 运行记录里的 stderr 尾部
+	AutomationScriptStdoutTail   // stderr 为空时的 stdout 尾部
 )
 
 // Department 13000~13999

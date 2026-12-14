@@ -142,6 +142,12 @@ var zhCN = map[int]string{
 	AutomationScriptStartFailed:        "数据源脚本无法启动：%s",
 	AutomationWebhookItemTitle:         "Webhook %s",
 	AutomationRemoteItemTitle:          "远程运行",
+	AutomationNotExecutionDevice:       "这条自动化在另一台设备上执行",
+	AutomationSessionGone:              "这次运行的会话已不存在",
+	AutomationSkippedRunning:           "上一次运行的会话还没结束：%s",
+	AutomationSkippedQueued:            "这条自动化已经有一条运行在排队",
+	AutomationScriptStderrTail:         "标准错误：\n%s",
+	AutomationScriptStdoutTail:         "标准输出：\n%s",
 
 	DepartmentNotFound:            "部门不存在",
 	DepartmentNameDuplicated:      "同级部门下已存在同名部门",

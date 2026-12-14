@@ -34,6 +34,12 @@ func TestAutomationCodesHaveBothLanguages(t *testing.T) {
 		"AutomationScriptStartFailed":        AutomationScriptStartFailed,
 		"AutomationWebhookItemTitle":         AutomationWebhookItemTitle,
 		"AutomationRemoteItemTitle":          AutomationRemoteItemTitle,
+		"AutomationNotExecutionDevice":       AutomationNotExecutionDevice,
+		"AutomationSessionGone":              AutomationSessionGone,
+		"AutomationSkippedRunning":           AutomationSkippedRunning,
+		"AutomationSkippedQueued":            AutomationSkippedQueued,
+		"AutomationScriptStderrTail":         AutomationScriptStderrTail,
+		"AutomationScriptStdoutTail":         AutomationScriptStdoutTail,
 	}
 	zh := i18n.WithLanguage(context.Background(), "zh-cn")
 	en := i18n.WithLanguage(context.Background(), "en")
