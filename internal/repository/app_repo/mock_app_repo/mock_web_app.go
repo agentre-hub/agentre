@@ -99,6 +99,21 @@ func (mr *MockWebAppRepoMockRecorder) FindBySyncID(ctx, syncID any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBySyncID", reflect.TypeOf((*MockWebAppRepo)(nil).FindBySyncID), ctx, syncID)
 }
 
+// FindBySyncIDIncludeDeleted mocks base method.
+func (m *MockWebAppRepo) FindBySyncIDIncludeDeleted(ctx context.Context, syncID string) (*app_entity.WebApp, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindBySyncIDIncludeDeleted", ctx, syncID)
+	ret0, _ := ret[0].(*app_entity.WebApp)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindBySyncIDIncludeDeleted indicates an expected call of FindBySyncIDIncludeDeleted.
+func (mr *MockWebAppRepoMockRecorder) FindBySyncIDIncludeDeleted(ctx, syncID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindBySyncIDIncludeDeleted", reflect.TypeOf((*MockWebAppRepo)(nil).FindBySyncIDIncludeDeleted), ctx, syncID)
+}
+
 // List mocks base method.
 func (m *MockWebAppRepo) List(ctx context.Context) ([]*app_entity.WebApp, error) {
 	m.ctrl.T.Helper()

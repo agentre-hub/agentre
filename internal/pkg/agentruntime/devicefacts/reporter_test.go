@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -162,4 +166,99 @@ func TestReporter(t *testing.T) {
 			So(facts.uploads, ShouldBeEmpty)
 		})
 	})
+}
+
+func TestReporter_NotifyFastChange_DebouncesRebuildsOnlyPluginsAppsAndSkipsWhenEmptyOrUnchanged(t *testing.T) {
+	ctx := context.Background()
+
+	var collectCalls atomic.Int32
+	var mu sync.Mutex
+	var uploads []syncwire.DeviceFactsReport
+	curApps := []syncwire.DeviceApp{{ID: "app-1", State: syncwire.AppStateStopped}}
+	curPlugins := []syncwire.DevicePlugin{{SyncID: "plg-1", State: syncwire.PluginStateReady}}
+
+	r := devicefacts.NewReporter(
+		func(context.Context) (syncwire.DeviceFactsReport, error) {
+			collectCalls.Add(1)
+			mu.Lock()
+			apps := append([]syncwire.DeviceApp(nil), curApps...)
+			plugins := append([]syncwire.DevicePlugin(nil), curPlugins...)
+			mu.Unlock()
+			return syncwire.DeviceFactsReport{
+				Runtimes: []syncwire.RuntimeFact{{Runtime: "claude", Version: "2.1.0"}},
+				Plugins:  plugins,
+				Apps:     apps,
+			}, nil
+		},
+		func(_ context.Context, rep *syncwire.DeviceFactsReport) error {
+			mu.Lock()
+			uploads = append(uploads, *rep)
+			mu.Unlock()
+			return nil
+		},
+		devicefacts.WithFastSections(
+			func(context.Context) []syncwire.DevicePlugin {
+				mu.Lock()
+				defer mu.Unlock()
+				return append([]syncwire.DevicePlugin(nil), curPlugins...)
+			},
+			func(context.Context) []syncwire.DeviceApp {
+				mu.Lock()
+				defer mu.Unlock()
+				return append([]syncwire.DeviceApp(nil), curApps...)
+			},
+		),
+		devicefacts.WithFastDebounce(25*time.Millisecond),
+	)
+
+	// 1. No report yet -> NotifyFastChange must do nothing (no collect, no upload).
+	r.NotifyFastChange()
+	time.Sleep(60 * time.Millisecond)
+	assert.Equal(t, int32(0), collectCalls.Load())
+	mu.Lock()
+	assert.Empty(t, uploads)
+	mu.Unlock()
+
+	// 2. Establish initial report via Connected.
+	require.NoError(t, r.Connected(ctx))
+	assert.Equal(t, int32(1), collectCalls.Load())
+	mu.Lock()
+	require.Len(t, uploads, 1)
+	mu.Unlock()
+
+	// 3. Mutate app state (including pending agent access) and fire 3 rapid notifications -> debounced to 1 upload, no collect.
+	mu.Lock()
+	curApps = []syncwire.DeviceApp{{
+		ID:          "app-1",
+		State:       syncwire.AppStateRunning,
+		AgentAccess: &syncwire.DeviceAppAgentAccess{Pending: true},
+	}}
+	mu.Unlock()
+
+	r.NotifyFastChange()
+	r.NotifyFastChange()
+	r.NotifyFastChange()
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(uploads) == 2
+	}, time.Second, 10*time.Millisecond)
+	assert.Equal(t, int32(1), collectCalls.Load(), "fast update must not re-run full CLI collect")
+
+	mu.Lock()
+	last := uploads[len(uploads)-1]
+	mu.Unlock()
+	require.Len(t, last.Apps, 1)
+	assert.Equal(t, syncwire.AppStateRunning, last.Apps[0].State)
+	require.NotNil(t, last.Apps[0].AgentAccess)
+	assert.True(t, last.Apps[0].AgentAccess.Pending)
+	assert.Equal(t, "2.1.0", last.Runtimes[0].Version, "runtimes from latest report must be preserved")
+
+	// 4. Notify again with no content change -> must not upload.
+	r.NotifyFastChange()
+	time.Sleep(70 * time.Millisecond)
+	mu.Lock()
+	assert.Len(t, uploads, 2, "unchanged plugins/apps must not trigger another upload")
+	mu.Unlock()
 }

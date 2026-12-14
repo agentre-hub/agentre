@@ -324,18 +324,22 @@ func (f *fakeIdentity) currentToken(appID string) string {
 }
 
 type fakeMapper struct {
-	mu      sync.Mutex
-	nextID  int64
-	active  map[string]int
-	ids     map[string]int64
-	removed []string
+	mu        sync.Mutex
+	nextID    int64
+	active    map[string]int
+	ids       map[string]int64
+	suspended map[string]int
+	syncCount map[string]int
+	removed   []string
 }
 
 func newFakeMapper() *fakeMapper {
 	return &fakeMapper{
-		nextID: 100,
-		active: make(map[string]int),
-		ids:    make(map[string]int64),
+		nextID:    100,
+		active:    make(map[string]int),
+		ids:       make(map[string]int64),
+		suspended: make(map[string]int),
+		syncCount: make(map[string]int),
 	}
 }
 
@@ -355,11 +359,33 @@ func (m *fakeMapper) Ensure(_ context.Context, appID string, port int) (int64, e
 func (m *fakeMapper) Sync(_ context.Context, appID string, port int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.syncCount[appID]++
 	if _, exists := m.ids[appID]; !exists {
 		return nil
 	}
 	m.active[appID] = port
 	return nil
+}
+
+func (m *fakeMapper) Suspend(_ context.Context, appID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.active, appID)
+	m.suspended[appID]++
+	return nil
+}
+
+func (m *fakeMapper) suspendCount(appID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.suspended[appID]
+}
+
+func (m *fakeMapper) isActive(appID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.active[appID]
+	return ok
 }
 
 func (m *fakeMapper) Remove(_ context.Context, appID string) error {

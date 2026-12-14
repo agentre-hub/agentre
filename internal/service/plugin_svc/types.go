@@ -450,11 +450,13 @@ type Deps struct {
 	PendingStillOpen        func(conversationID, requestID string) bool
 	AgentBackendType        func(ctx context.Context, a *agent_entity.Agent) string
 	ExtraStoreKeysInUse     func(ctx context.Context) (map[string]struct{}, error)
+	OnNotified              func(pluginSyncID, conversationID string)
 	Hostname                func() (string, error)
 	SyncNotify              SyncNotifier
 	DataDir                 string
 	OfficialSourceURL       string
 	EmitChanged             func()
+	OnFactsChanged          func()
 	Now                     func() time.Time
 	WaitSettledTimeout      time.Duration
 	UpdateCheckInterval     time.Duration

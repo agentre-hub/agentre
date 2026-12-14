@@ -22,6 +22,7 @@ import (
 	_ "github.com/agentre-hub/agentre/internal/pkg/agentskill/piagentskill" // 触发 discoverer init 注册
 	"github.com/agentre-hub/agentre/internal/pkg/agrctlinstall"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlendpoint"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
@@ -251,10 +252,14 @@ func Init(ctx context.Context) (*Runtime, error) {
 	hooktool_svc.Default().SetGatewayBaseURL(gw.URL())
 	chat_svc.RegisterTurnMCPProvider(hooktool_svc.Default().BuildTurnMCP)
 
+	// 插件与应用共用同一个专用身份签发器与一次性绑定码状态机。
+	extIssuer := extidentity.NewIssuer()
+	extBindings := extidentity.NewBindings(nil)
+
 	// 挂插件 MCP 闸门(/mcp/plugin/) + 注册 TurnMCPProvider + 退出密钥清理钩子。
 	// ChatPort(审批与 plugin_page / plugin_notice 落块)在 app.go registerChatService
 	// 中 RegisterChat 之后注入。
-	initPlugins(dataDir, gw)
+	initPlugins(dataDir, gw, extIssuer, extBindings)
 
 	// 本地控制 API(/ctl/*):供外部 `agrctl ctl` CLI 驱动——列 agent/项目、给指定 agent
 	// 建会话并派发任务(等价于「@ 某 agent 发消息」),无需注入 MCP。这里只挂 handler;
@@ -307,6 +312,10 @@ func Init(ctx context.Context) (*Runtime, error) {
 	claudecode.Default().SetHookCLIPath(agrctlPath)
 	// 会话里 agent 直接跑裸 `agrctl …`：登记路径，注入会话凭证时把它所在目录排进子进程 PATH。
 	agentruntime.RegisterAgrctlPath(agrctlPath)
+
+	// 装配桌面端应用域服务（网页应用 + 本机程序应用托管），并完成插件与应用的专用身份
+	// （Issuer / Bindings / Policy）以及 agrctl 应用管理网关接线。
+	initAppsAndExtIdentity(ctx, dataDir, agrctlPath, gw, extIssuer, extBindings)
 
 	// ctl 控制通道技能包(internal/pkg/ctlskill)：让 agrctl 以 Claude Code 插件 + 通用
 	// Agent Skill 目录两种形态出现在各 CLI 的技能发现里，复用刚算出的 agrctlPath。

@@ -239,8 +239,8 @@ func storedTarget(mapping *port_forward_entity.PortForward) (Target, error) {
 	return Target{Scheme: scheme, Host: host, Port: port, Insecure: mapping.Insecure}, nil
 }
 
-// List 交出这台设备上的全部声明。不按来源收窄:规格明写任何一个有权连上这台设备的
-// 客户端看到的是同一份。
+// List 交出这台设备上的全部手动端口转发声明（隐藏程序应用自动管理的保留映射）。
+// 不按来源收窄:规格明写任何一个有权连上这台设备的客户端看到的是同一份。
 func (h *Handlers) List(ctx context.Context, _ *agentrewire.PortForwardListRequest) (*agentrewire.PortForwardListResponse, error) {
 	rows, err := h.repo.List(ctx)
 	if err != nil {
@@ -249,6 +249,9 @@ func (h *Handlers) List(ctx context.Context, _ *agentrewire.PortForwardListReque
 	}
 	response := &agentrewire.PortForwardListResponse{Mappings: make([]*agentrewire.PortForwardMapping, 0, len(rows))}
 	for _, row := range rows {
+		if row == nil || IsAppOwnedPortForwardName(row.Name) {
+			continue
+		}
 		response.Mappings = append(response.Mappings, toWire(row))
 	}
 	return response, nil

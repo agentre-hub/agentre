@@ -863,3 +863,81 @@ func TestManager_GivenPersistedApps_WhenRestoredBootedAndClosed_ThenRecoversAuto
 	assertProcessGone(t, childPID)
 	assertProcessGone(t, gcPID)
 }
+
+func TestManager_SuspendsMappingWhenLeavingRunningAndOnBoot(t *testing.T) {
+	root := t.TempDir()
+	recs := newMemRecords()
+	secs := newMemSecrets()
+	ident := newFakeIdentity("http://127.0.0.1:19999/ctl")
+	mapper := newFakeMapper()
+
+	appDir := t.TempDir()
+	writeAppManifest(t, appDir, map[string]any{
+		"id":      "suspend-app",
+		"name":    "Suspend App",
+		"version": "1.0.0",
+		"kind":    "program",
+		"run":     httpHelperRun(),
+		"config": map[string]any{
+			helperModeEnv: map[string]any{"type": "string", "default": modeHTTPServer},
+		},
+	})
+
+	mgr, err := New(context.Background(), Config{
+		Records:       recs,
+		Secrets:       secs,
+		Identity:      ident,
+		Mapper:        mapper,
+		AppsDir:       filepath.Join(root, "apps"),
+		DataDir:       filepath.Join(root, "data"),
+		StartTimeout:  5 * time.Second,
+		ProbeInterval: 15 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	installed, err := mgr.Install(context.Background(), InstallRequest{Dir: appDir, Managed: false})
+	require.NoError(t, err)
+	require.Equal(t, StateRunning, installed.State)
+
+	// Open creates mapping.
+	info, err := mgr.Open(context.Background(), "suspend-app")
+	require.NoError(t, err)
+	require.NotZero(t, info.MappingID)
+	require.True(t, mapper.isActive("suspend-app"))
+
+	// Stop must suspend the mapping.
+	_, err = mgr.Stop(context.Background(), "suspend-app")
+	require.NoError(t, err)
+	assert.False(t, mapper.isActive("suspend-app"), "Stop must suspend mapping")
+	assert.GreaterOrEqual(t, mapper.suspendCount("suspend-app"), 1)
+
+	// Start restores the mapping via Sync.
+	_, err = mgr.Start(context.Background(), "suspend-app")
+	require.NoError(t, err)
+	assert.True(t, mapper.isActive("suspend-app"), "Start must restore mapping via Sync")
+
+	// Close must suspend the mapping.
+	beforeClose := mapper.suspendCount("suspend-app")
+	require.NoError(t, mgr.Close(context.Background()))
+	assert.False(t, mapper.isActive("suspend-app"), "Close must suspend mapping")
+	assert.Greater(t, mapper.suspendCount("suspend-app"), beforeClose)
+
+	// Simulate stale active mapping left by a desktop crash; New must suspend all recorded apps.
+	_, err = mapper.Ensure(context.Background(), "suspend-app", 49999)
+	require.NoError(t, err)
+	require.True(t, mapper.isActive("suspend-app"))
+
+	mgr2, err := New(context.Background(), Config{
+		Records:       recs,
+		Secrets:       secs,
+		Identity:      ident,
+		Mapper:        mapper,
+		AppsDir:       filepath.Join(root, "apps"),
+		DataDir:       filepath.Join(root, "data"),
+		StartTimeout:  5 * time.Second,
+		ProbeInterval: 15 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr2.Close(context.Background()) }()
+	assert.False(t, mapper.isActive("suspend-app"), "New must suspend stale mappings for all recorded apps")
+}

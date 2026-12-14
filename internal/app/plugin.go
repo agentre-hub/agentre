@@ -9,6 +9,8 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 )
 
@@ -113,6 +115,22 @@ func (a *App) AddPlugin(req plugin_svc.AddPluginInput) (*plugin_svc.PluginView, 
 
 // InstallFromMarket 从市场目录安装插件或应用。
 func (a *App) InstallFromMarket(req plugin_svc.InstallMarketInput) (*plugin_svc.InstallMarketResult, error) {
+	if req.Item.Kind == pluginstore.KindApp {
+		appSvc, err := requireAppSvc()
+		if err != nil {
+			return nil, err
+		}
+		installed, err := appSvc.InstallFromMarket(a.appContext(), app_svc.InstallMarketAppInput{
+			AppID:             req.Item.Key,
+			Kind:              req.Item.AppKind,
+			Source:            marketItemToAppSource(req.Item),
+			DeviceFingerprint: req.DeviceFingerprint,
+		})
+		if err != nil {
+			return nil, appError(err)
+		}
+		return &plugin_svc.InstallMarketResult{AppID: installed.ID}, nil
+	}
 	svc, err := requirePluginSvc()
 	if err != nil {
 		return nil, err

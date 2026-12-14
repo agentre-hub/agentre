@@ -6,9 +6,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
+	"github.com/agentre-hub/agentre/internal/daemon/portforward"
+	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
+	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo/mock_port_forward_repo"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -82,4 +87,48 @@ func TestProductionProtobufInbound_DelegatesPluginRPCsToRegisteredPluginSvc(t *t
 	var rpcErr *rpcerror.Error
 	require.ErrorAs(t, err, &rpcErr)
 	assert.NotEqual(t, protorpc.CodeMethodNotFound, rpcErr.Code, "已注册 plugin_svc 时应进入真实处理器而非 method not found")
+}
+
+func TestProductionProtobufInbound_DelegatesAppRPCsAndAppSecretsToRegisteredAppSvc(t *testing.T) {
+	prev := app_svc.App()
+	svc, err := app_svc.New(context.Background(), app_svc.Deps{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	app_svc.RegisterApp(svc)
+	t.Cleanup(func() {
+		_ = svc.Close(context.Background())
+		app_svc.RegisterApp(prev)
+	})
+
+	deps := productionProtobufInboundDeps(newDevicePortForward())
+	require.NotNil(t, deps.Peripheral.Apps, "生产装配必须挂上 Peripheral.Apps")
+
+	resp, err := deps.Peripheral.Apps.List(context.Background(), &agentrewire.AppListRequest{})
+	require.NoError(t, err)
+	assert.Empty(t, resp.GetApps())
+
+	// subject.kind="app" 的 PLUGIN_SET_SECRETS 应路由到 app_svc 而不是返回 method not found。
+	_, err = deps.Peripheral.Plugins.SetSecrets(context.Background(), &agentrewire.PluginSetSecretsRequest{
+		Subject: &agentrewire.SecretSubject{Kind: "app", Id: "missing-app"},
+		Values:  map[string]string{"TOKEN": "val"},
+	})
+	require.Error(t, err)
+	var rpcErr *rpcerror.Error
+	require.ErrorAs(t, err, &rpcErr)
+	assert.NotEqual(t, protorpc.CodeMethodNotFound, rpcErr.Code, "app 密钥写入应进入 app_svc 处理器")
+}
+
+func TestPortForwardHandlers_HidesAppOwnedMappingsFromList(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	inner := mock_port_forward_repo.NewMockPortForwardRepo(ctrl)
+
+	manual := &port_forward_entity.PortForward{ID: 1, Port: 3000, Name: "Dev Web", Target: "http://127.0.0.1:3000", Enabled: true}
+	appOwned := &port_forward_entity.PortForward{ID: 2, Port: 41234, Name: portforward.AppPortForwardName("status-board"), Target: "http://127.0.0.1:41234", Enabled: true}
+
+	inner.EXPECT().List(gomock.Any()).Return([]*port_forward_entity.PortForward{manual, appOwned}, nil)
+
+	h := portforward.NewHandlers(portforward.Options{Repo: inner})
+	resp, err := h.List(context.Background(), &agentrewire.PortForwardListRequest{})
+	require.NoError(t, err)
+	require.Len(t, resp.GetMappings(), 1)
+	assert.Equal(t, "Dev Web", resp.GetMappings()[0].GetName(), "用户手动映射列表不应显示应用自动创建的映射")
 }

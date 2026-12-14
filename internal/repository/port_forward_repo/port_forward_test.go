@@ -200,3 +200,33 @@ func TestPortForwardRepo_Delete_MissingRowIsNotAnError(t *testing.T) {
 	assert.Zero(t, n)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+// TestPortForwardRepo_UpdateTarget_UpdatesInPlace 覆盖就地更新映射目标：保持原映射 ID 不变，
+// 仅改 port、target、enabled 与 updatetime（程序应用重启换端口或停机泊位时必须保持 ID 稳定）。
+func TestPortForwardRepo_UpdateTarget_UpdatesInPlace(t *testing.T) {
+	ctx, mock, repo := setupPortForwardRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `port_forwards` SET").
+		WithArgs(true, 41235, "http://127.0.0.1:41235", sqlmock.AnyArg(), int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	n, err := repo.UpdateTarget(ctx, 7, 41235, "http://127.0.0.1:41235", true)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPortForwardRepo_UpdateTarget_MissingRowIsNotAnError(t *testing.T) {
+	ctx, mock, repo := setupPortForwardRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `port_forwards` SET").
+		WithArgs(false, 0, "agentre-app-stopped://demo", sqlmock.AnyArg(), int64(404)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	n, err := repo.UpdateTarget(ctx, 404, 0, "agentre-app-stopped://demo", false)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

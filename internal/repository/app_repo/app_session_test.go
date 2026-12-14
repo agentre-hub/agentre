@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/utils/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,5 +71,18 @@ func TestAppSessionRepo_RecordHasListAndDelete(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	require.NoError(t, repo.DeleteByConversation(ctx, "conv-1"))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAppSessionRepo_CountRunningBySubject(t *testing.T) {
+	ctx, mock, repo := setupAppSessionRepo(t)
+
+	mock.ExpectQuery("SELECT count\\(\\*\\) FROM `app_sessions` INNER JOIN chat_sessions ON chat_sessions\\.conversation_id = app_sessions\\.conversation_id WHERE").
+		WithArgs(app_entity.SubjectKindApp, "status-panel", app_entity.SessionKindStarted, consts.ACTIVE, "running", "waiting").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+
+	n, err := repo.CountRunningBySubject(ctx, app_entity.SubjectKindApp, "status-panel")
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), n)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

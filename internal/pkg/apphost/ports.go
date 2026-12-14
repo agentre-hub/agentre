@@ -28,7 +28,10 @@ type IdentityIssuer interface {
 // Mapper 维护应用本机端口到端口转发映射的关系，供控制台打开与分享复用。
 type Mapper interface {
 	Ensure(ctx context.Context, appID string, port int) (int64, error)
-	// Sync 仅在应用已存在端口映射且目标端口变化时更新映射到新端口；不存在映射时绝不创建。
+	// Sync 仅在应用已存在端口映射且目标端口变化（或处于泊位停用）时就地恢复到新端口；不存在映射时绝不创建。
 	Sync(ctx context.Context, appID string, port int) error
+	// Suspend 在应用离开 running 状态时把已有映射就地泊位（停用并改写为不可拨号的占位目标），
+	// 防止端口被其他进程复用后经由分享链接暴露出去，同时保留原映射 ID 供下次启动恢复。
+	Suspend(ctx context.Context, appID string) error
 	Remove(ctx context.Context, appID string) error
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cago-frame/cago/database/db"
+	"github.com/cago-frame/cago/pkg/consts"
 	"gorm.io/gorm/clause"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
@@ -18,6 +19,8 @@ type AppSessionRepo interface {
 	Record(ctx context.Context, s *app_entity.AppSession) error
 	// Has 报告某个主体是否发起过或收到过该会话的通知。
 	Has(ctx context.Context, conversationID, subjectKind, subjectID string) (bool, error)
+	// CountRunningBySubject 用单条关联查询统计指定主体发起且仍处于 running/waiting 的活跃会话数。
+	CountRunningBySubject(ctx context.Context, subjectKind, subjectID string) (int64, error)
 	ListBySubject(ctx context.Context, subjectKind, subjectID string) ([]*app_entity.AppSession, error)
 	ListByConversation(ctx context.Context, conversationID string) ([]*app_entity.AppSession, error)
 	DeleteBySubject(ctx context.Context, subjectKind, subjectID string) error
@@ -56,6 +59,22 @@ func (r *appSessionRepo) Has(ctx context.Context, conversationID, subjectKind, s
 		Where("conversation_id = ? AND subject_kind = ? AND subject_id = ?", conversationID, subjectKind, subjectID).
 		Count(&count).Error
 	return count > 0, err
+}
+
+func (r *appSessionRepo) CountRunningBySubject(ctx context.Context, subjectKind, subjectID string) (int64, error) {
+	if subjectKind == "" || subjectID == "" {
+		return 0, nil
+	}
+	var count int64
+	err := db.Ctx(ctx).
+		Table("app_sessions").
+		Joins("INNER JOIN chat_sessions ON chat_sessions.conversation_id = app_sessions.conversation_id").
+		Where(
+			"app_sessions.subject_kind = ? AND app_sessions.subject_id = ? AND app_sessions.kind = ? AND chat_sessions.status = ? AND chat_sessions.agent_status IN ?",
+			subjectKind, subjectID, app_entity.SessionKindStarted, consts.ACTIVE, []string{"running", "waiting"},
+		).
+		Count(&count).Error
+	return count, err
 }
 
 func (r *appSessionRepo) ListBySubject(ctx context.Context, subjectKind, subjectID string) ([]*app_entity.AppSession, error) {

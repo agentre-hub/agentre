@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -39,6 +40,7 @@ type Handlers struct {
 	PluginSecrets  pluginhost.SecretStore
 	PluginDefs     PluginStore
 	Apps           AppHost
+	WebApps        WebAppInstaller
 	Store          Store
 	Bindings       Bindings
 	BindPersister  BindPersister
@@ -591,7 +593,32 @@ func (h *Handlers) AppInstall(ctx context.Context, req *agentrewire.AppInstallRe
 	if err != nil {
 		return nil, mapDomainError(err, secretVals...)
 	}
-	if fetched.App == nil || fetched.App.Kind != pluginspec.AppKindProgram {
+	if req.Source.Type != pluginstore.SourceTypeDirectory {
+		// 市场/归档拉取落在 apps/store/<id>/<rev>，无论安装、升级还是失败，结束后都清理整个 <id> 副本；用户目录绝不动。
+		defer func() {
+			if remover, ok := h.Store.(interface{ Remove(string) error }); ok && fetched.App != nil && fetched.App.ID != "" {
+				_ = remover.Remove(fetched.App.ID)
+				return
+			}
+			if fetched.Dir != "" {
+				_ = os.RemoveAll(fetched.Dir)
+			}
+		}()
+	}
+	if fetched.App == nil {
+		return nil, ToRPCError(ErrAppInvalidManifest.WithMessage("fetched item does not contain valid app.json"))
+	}
+	if fetched.App.Kind == pluginspec.AppKindWeb {
+		if h.WebApps == nil {
+			return nil, ToRPCError(ErrAppInvalidManifest.WithMessage("only program apps can be installed on a device"))
+		}
+		webApp, werr := h.WebApps.InstallWebApp(ctx, fetched.Dir, fetched.App)
+		if werr != nil {
+			return nil, mapDomainError(werr, secretVals...)
+		}
+		return &agentrewire.AppInstallResponse{App: AppToProto(webApp, false)}, nil
+	}
+	if fetched.App.Kind != pluginspec.AppKindProgram {
 		return nil, ToRPCError(ErrAppInvalidManifest.WithMessage("only program apps can be installed on a device"))
 	}
 	declaredSecrets := declaredAppSecretKeys(fetched.App.Config)
@@ -610,6 +637,24 @@ func (h *Handlers) AppInstall(ctx context.Context, req *agentrewire.AppInstallRe
 		sourceLabel = pluginstore.SourceTypeDirectory
 	} else if sourceLabel == "" {
 		sourceLabel = req.Source.Archive
+	}
+
+	if managed {
+		if existing, gerr := h.Apps.Get(fetched.App.ID); gerr == nil {
+			if !existing.Managed {
+				return nil, mapDomainError(apphost.ErrAlreadyExists, secretVals...)
+			}
+			if upgrader, ok := h.Apps.(AppUpgrader); ok {
+				upgraded, uerr := upgrader.Upgrade(ctx, existing.ID, apphost.UpgradeRequest{
+					Dir:    fetched.Dir,
+					Source: sourceLabel,
+				})
+				if uerr != nil {
+					return nil, mapDomainError(uerr, secretVals...)
+				}
+				return &agentrewire.AppInstallResponse{App: AppToProto(upgraded, h.isAccessPending(upgraded.ID))}, nil
+			}
+		}
 	}
 
 	app, err := h.Apps.Install(ctx, apphost.InstallRequest{

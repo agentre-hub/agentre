@@ -66,3 +66,17 @@ func TestWebAppRepo_CRUD(t *testing.T) {
 	require.NoError(t, repo.Delete(ctx, 9))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestWebAppRepo_FindBySyncIDIncludeDeleted(t *testing.T) {
+	ctx, mock, repo := setupWebAppRepo(t)
+	mock.ExpectQuery("SELECT \\* FROM `web_apps` WHERE sync_id = \\? AND sync_id != ''").
+		WithArgs("calc-web", 1).
+		WillReturnRows(sqlmock.NewRows(webAppColumns).AddRow(9, "Calc", "calc", "<main/>", "", consts.DELETE, "calc-web"))
+
+	got, err := repo.FindBySyncIDIncludeDeleted(ctx, "calc-web")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, consts.DELETE, got.Status)
+	assert.Equal(t, "calc-web", got.SyncID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

@@ -94,6 +94,7 @@ type Service struct {
 	pendingStillOpen        func(conversationID, requestID string) bool
 	agentBackendType        func(ctx context.Context, a *agent_entity.Agent) string
 	extraStoreKeysInUse     func(ctx context.Context) (map[string]struct{}, error)
+	onNotified              func(pluginSyncID, conversationID string)
 
 	rowMu     sync.Mutex
 	applyMu   sync.Mutex
@@ -114,8 +115,9 @@ type Service struct {
 	chatMu sync.RWMutex
 	chat   ChatPort
 
-	emitMu      sync.RWMutex
-	emitChanged func()
+	emitMu         sync.RWMutex
+	emitChanged    func()
+	onFactsChanged func()
 
 	bgMu      sync.Mutex
 	bgClosed  bool
@@ -293,6 +295,7 @@ func New(deps Deps) *Service {
 		dataDir:                 dataDir,
 		officialSourceURL:       officialURL,
 		emitChanged:             deps.EmitChanged,
+		onFactsChanged:          deps.OnFactsChanged,
 		now:                     nowFn,
 		hostname:                hostnameFn,
 		waitSettledTimeout:      waitTimeout,
@@ -305,6 +308,7 @@ func New(deps Deps) *Service {
 		pendingStillOpen:        deps.PendingStillOpen,
 		agentBackendType:        deps.AgentBackendType,
 		extraStoreKeysInUse:     deps.ExtraStoreKeysInUse,
+		onNotified:              deps.OnNotified,
 		bgCtx:                   bgCtx,
 		bgCancel:                bgCancel,
 		initialApplyDone:        make(chan struct{}),
@@ -389,9 +393,13 @@ func (s *Service) SetEmitter(emit func()) {
 func (s *Service) emitPluginsChanged() {
 	s.emitMu.RLock()
 	fn := s.emitChanged
+	factsFn := s.onFactsChanged
 	s.emitMu.RUnlock()
 	if fn != nil {
 		fn()
+	}
+	if factsFn != nil {
+		factsFn()
 	}
 }
 

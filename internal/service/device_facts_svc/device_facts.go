@@ -48,6 +48,8 @@ type DeviceFactsSvc interface {
 	DeviceOnline(ctx context.Context, deviceID int64)
 	// AccountChannelConnected 连上账号中继(首次与每次重连):本机情况整份上报一次。
 	AccountChannelConnected(ctx context.Context)
+	// NotifyFastChange 通知本机插件或应用状态发生变化，触发去抖后的轻量重建与上报。
+	NotifyFastChange()
 	// Start 起本机情况的周期变化检查(变了才报)与缓存的周期巡检,直到 ctx 结束。
 	Start(ctx context.Context)
 }
@@ -390,6 +392,12 @@ func (s *deviceFactsSvc) AccountChannelConnected(ctx context.Context) {
 	// 刚连上账号:顺手把 server 里其它设备的最后一次上报读进缓存(不读 agentred)。
 	if selfFP, err := s.devices.Self(); err == nil {
 		s.mergeServer(ctx, selfFP)
+	}
+}
+
+func (s *deviceFactsSvc) NotifyFastChange() {
+	if notifier, ok := s.self.(interface{ NotifyFastChange() }); ok {
+		notifier.NotifyFastChange()
 	}
 }
 

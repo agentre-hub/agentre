@@ -48,6 +48,7 @@ type DeviceApp struct {
 	UsesAgents      bool   `gorm:"column:uses_agents;type:boolean;not null;default:0"`
 	VisitorAware    bool   `gorm:"column:visitor_aware;type:boolean;not null;default:0"`
 	Entry           string `gorm:"column:entry;type:text;not null;default:'/'"`
+	LastPort        int    `gorm:"column:last_port;type:integer;not null;default:0"`
 	ConfigJSON      string `gorm:"column:config_json;type:text;not null;default:'{}'"`
 	AgentAccessJSON string `gorm:"column:agent_access_json;type:text;not null;default:'{}'"`
 	Createtime      int64  `gorm:"column:createtime;type:bigint;not null;default:0"`

@@ -181,6 +181,8 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 		}
 		m.refreshManifestAndConfig(entry)
 		m.apps[rec.ID] = entry
+		// 宿主上次可能异常退出，启动时先把所有已登记应用的端口映射泊位，防止旧端口被其他程序复用后对外暴露。
+		m.suspendMapping(ctx, rec.ID)
 	}
 	return m, nil
 }
@@ -581,11 +583,13 @@ func (m *Manager) stopLocked(ctx context.Context, appID string) (App, error) {
 		}
 		snap := m.snapshotLocked(entry)
 		m.mu.Unlock()
+		m.suspendMapping(ctx, appID)
 		return snap, nil
 	}
 	m.mu.Unlock()
 
 	m.stopAttempt(ctx, appID, attempt)
+	m.suspendMapping(ctx, appID)
 
 	m.mu.Lock()
 	entry, ok = m.apps[appID]
@@ -1134,7 +1138,9 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
 	items := make([]activeItem, 0, len(m.apps))
+	allIDs := make([]string, 0, len(m.apps))
 	for id, entry := range m.apps {
+		allIDs = append(allIDs, id)
 		entry.gen++
 		if entry.attempt != nil {
 			items = append(items, activeItem{id: id, attempt: entry.attempt})
@@ -1159,6 +1165,9 @@ func (m *Manager) Close(ctx context.Context) error {
 		}(item)
 	}
 	wg.Wait()
+	for _, id := range allIDs {
+		m.suspendMapping(ctx, id)
+	}
 	m.httpClient.CloseIdleConnections()
 	return nil
 }
@@ -1238,6 +1247,7 @@ func (m *Manager) waitHTTPReady(parentCtx, attemptCtx context.Context, appID str
 
 			if stillMine {
 				m.stopAttempt(context.Background(), appID, attempt)
+				m.suspendMapping(context.Background(), appID)
 				m.mu.Lock()
 				if cur, exists := m.apps[appID]; exists && cur.gen == cancelGen {
 					cur.state = StateStopped
@@ -1295,6 +1305,7 @@ func (m *Manager) handleStartTimeout(appID string, attempt *runAttempt, entryPat
 
 	attempt.proc.AppendLog(fmt.Sprintf("startup timeout: no HTTP response on %s within %s", entryPath, m.startTimeout))
 	m.stopAttempt(context.Background(), appID, attempt)
+	m.suspendMapping(context.Background(), appID)
 
 	m.mu.Lock()
 	entry, ok = m.apps[appID]
@@ -1339,11 +1350,16 @@ func (m *Manager) handleSuperviseState(appID string, attempt *runAttempt, s supe
 
 	switch s.Kind {
 	case supervise.StateStarting:
+		wasRunning := entry.state == StateRunning
 		entry.state = StateStarting
 		entry.reason = ""
 		entry.detail = ""
 		snap := m.snapshotLocked(entry)
 		m.mu.Unlock()
+		if wasRunning {
+			// 应用运行中崩溃等待退避重启期间先泊位映射，防止短暂端口空窗被其他进程顶替。
+			m.suspendMapping(context.Background(), appID)
+		}
 		m.emitChange(snap)
 		return
 	case supervise.StateRunning:
@@ -1352,11 +1368,15 @@ func (m *Manager) handleSuperviseState(appID string, attempt *runAttempt, s supe
 			m.mu.Unlock()
 			return
 		}
+		port := entry.port
 		entry.state = StateRunning
 		entry.reason = ""
 		entry.detail = ""
 		snap := m.snapshotLocked(entry)
 		m.mu.Unlock()
+		if m.mapper != nil && port > 0 {
+			_ = m.mapper.Sync(context.Background(), appID, port)
+		}
 		m.emitChange(snap)
 		return
 	case supervise.StateFailed:
@@ -1374,6 +1394,7 @@ func (m *Manager) handleSuperviseState(appID string, attempt *runAttempt, s supe
 		m.mu.Unlock()
 
 		m.revokeIdentity(appID)
+		m.suspendMapping(context.Background(), appID)
 		attempt.failOnce.Do(func() {
 			attempt.failedCh <- s
 			close(attempt.failedCh)
@@ -1396,6 +1417,7 @@ func (m *Manager) handleSuperviseState(appID string, attempt *runAttempt, s supe
 		}
 		snap := m.snapshotLocked(entry)
 		m.mu.Unlock()
+		m.suspendMapping(context.Background(), appID)
 		m.emitChange(snap)
 		return
 	default:
@@ -1430,6 +1452,16 @@ func (m *Manager) refreshManifestAndConfig(entry *appEntry) {
 	_, entry.missingConfig = m.resolveConfigEnv(manifest.Config, entry.rec.Config, entry.rec.ID)
 }
 
+func (m *Manager) suspendMapping(ctx context.Context, appID string) {
+	if m.mapper == nil || strings.TrimSpace(appID) == "" {
+		return
+	}
+	if ctx == nil || ctx.Err() != nil {
+		ctx = context.Background()
+	}
+	_ = m.mapper.Suspend(ctx, appID)
+}
+
 func (m *Manager) failStart(appID string, reason Reason, detail string, manifest *pluginspec.App) App {
 	m.mu.Lock()
 	entry, ok := m.apps[appID]
@@ -1446,6 +1478,7 @@ func (m *Manager) failStart(appID string, reason Reason, detail string, manifest
 	entry.port = 0
 	snap := m.snapshotLocked(entry)
 	m.mu.Unlock()
+	m.suspendMapping(context.Background(), appID)
 	m.emitChange(snap)
 	return snap
 }
@@ -1466,6 +1499,7 @@ func (m *Manager) failMissingConfig(appID string, manifest *pluginspec.App, miss
 	entry.port = 0
 	snap := m.snapshotLocked(entry)
 	m.mu.Unlock()
+	m.suspendMapping(context.Background(), appID)
 	m.emitChange(snap)
 	return snap
 }

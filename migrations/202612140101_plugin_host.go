@@ -97,6 +97,7 @@ func migration202612140101() *gormigrate.Migration {
 	uses_agents BOOLEAN NOT NULL DEFAULT 0,
 	visitor_aware BOOLEAN NOT NULL DEFAULT 0,
 	entry TEXT NOT NULL DEFAULT '/',
+	last_port INTEGER NOT NULL DEFAULT 0,
 	config_json TEXT NOT NULL DEFAULT '{}',
 	agent_access_json TEXT NOT NULL DEFAULT '{}',
 	createtime BIGINT NOT NULL DEFAULT 0,

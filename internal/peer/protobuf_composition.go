@@ -17,7 +17,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
@@ -43,6 +45,12 @@ func (desktopInboundPlugins) port() wireinbound.PluginPort {
 }
 
 func (p desktopInboundPlugins) SetSecrets(ctx context.Context, req *agentrewire.PluginSetSecretsRequest) (*agentrewire.PluginSetSecretsResponse, error) {
+	if req != nil && req.Subject != nil && req.Subject.Kind == string(extidentity.KindApp) {
+		if svc := app_svc.App(); svc != nil {
+			return svc.InboundSetSecrets(ctx, req)
+		}
+		return nil, rpcerror.ErrMethodNotFound
+	}
 	if inner := p.port(); inner != nil {
 		return inner.SetSecrets(ctx, req)
 	}
@@ -105,6 +113,60 @@ func (p desktopInboundPlugins) PageCall(ctx context.Context, req *agentrewire.Pl
 func (p desktopInboundPlugins) Catalog(ctx context.Context, req *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error) {
 	if inner := p.port(); inner != nil {
 		return inner.Catalog(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+
+// desktopInboundApps 懒委托到桌面端 app_svc 单例的入站程序应用 RPC 端口。
+type desktopInboundApps struct{}
+
+func (desktopInboundApps) port() wireinbound.AppPort {
+	svc := app_svc.App()
+	if svc == nil {
+		return nil
+	}
+	return svc.InboundAppPort()
+}
+
+func (a desktopInboundApps) List(ctx context.Context, req *agentrewire.AppListRequest) (*agentrewire.AppListResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.List(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (a desktopInboundApps) Install(ctx context.Context, req *agentrewire.AppInstallRequest) (*agentrewire.AppInstallResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.Install(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (a desktopInboundApps) Control(ctx context.Context, req *agentrewire.AppControlRequest) (*agentrewire.AppControlResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.Control(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (a desktopInboundApps) Update(ctx context.Context, req *agentrewire.AppUpdateRequest) (*agentrewire.AppUpdateResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.Update(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (a desktopInboundApps) Log(ctx context.Context, req *agentrewire.AppLogRequest) (*agentrewire.AppLogResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.Log(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (a desktopInboundApps) Open(ctx context.Context, req *agentrewire.AppOpenRequest) (*agentrewire.AppOpenResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.Open(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (a desktopInboundApps) AgentAnswer(ctx context.Context, req *agentrewire.AppAgentAnswerRequest) (*agentrewire.AppAgentAnswerResponse, error) {
+	if inner := a.port(); inner != nil {
+		return inner.AgentAnswer(ctx, req)
 	}
 	return nil, rpcerror.ErrMethodNotFound
 }
@@ -199,8 +261,9 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 			// 一起)。答话的依据是本机 keychain —— 与桌面端自己点这几个按钮时走的是
 			// 同一份存储、同一套结果码。
 			BackendCredentials: engine_profile_svc.BackendCredentials(),
-			// 插件入站 RPC：按次懒取 plugin_svc.Plugin()，与 desktopSelfFacts 同一模式。
+			// 插件与应用入站 RPC：按次懒取 plugin_svc.Plugin() / app_svc.App()，与 desktopSelfFacts 同一模式。
 			Plugins: desktopInboundPlugins{},
+			Apps:    desktopInboundApps{},
 		},
 		ListSessions: func(ctx context.Context, params remotewire.SessionListParams) (*remotewire.SessionListResult, error) {
 			return adapter().ListPeerSessions(ctx, params)

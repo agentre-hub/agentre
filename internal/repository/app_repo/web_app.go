@@ -21,6 +21,7 @@ type WebAppRepo interface {
 	Update(ctx context.Context, w *app_entity.WebApp) error
 	Find(ctx context.Context, id int64) (*app_entity.WebApp, error)
 	FindBySyncID(ctx context.Context, syncID string) (*app_entity.WebApp, error)
+	FindBySyncIDIncludeDeleted(ctx context.Context, syncID string) (*app_entity.WebApp, error)
 	List(ctx context.Context) ([]*app_entity.WebApp, error)
 	Delete(ctx context.Context, id int64) error
 }
@@ -71,6 +72,13 @@ func (r *webAppRepo) FindBySyncID(ctx context.Context, syncID string) (*app_enti
 		return nil, nil
 	}
 	return firstWebApp(db.Ctx(ctx).Where("sync_id = ? AND sync_id != '' AND status = ?", syncID, consts.ACTIVE))
+}
+
+func (r *webAppRepo) FindBySyncIDIncludeDeleted(ctx context.Context, syncID string) (*app_entity.WebApp, error) {
+	if syncID == "" {
+		return nil, nil
+	}
+	return firstWebApp(db.Ctx(ctx).Where("sync_id = ? AND sync_id != ''", syncID))
 }
 
 func (r *webAppRepo) List(ctx context.Context) ([]*app_entity.WebApp, error) {

@@ -815,3 +815,114 @@ export const GetPluginCatalogItem = windowBackedMock(
 export const CallPluginPage = windowBackedMock("CallPluginPage", () =>
   Promise.resolve({ isError: false }),
 );
+
+// App bindings (网页应用与程序应用管理、打开、授权与分享)
+export const ListApps = windowBackedMock("ListApps", () => Promise.resolve([]));
+export const GetApp = windowBackedMock("GetApp", () => Promise.resolve(null));
+export const ListAppDevices = windowBackedMock("ListAppDevices", () =>
+  Promise.resolve([]),
+);
+export const ListAppAgents = windowBackedMock("ListAppAgents", () =>
+  Promise.resolve([]),
+);
+export const CreateWebApp = windowBackedMock("CreateWebApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "web",
+    state: "running",
+    source: { type: "file" },
+  }),
+);
+export const UpdateWebApp = windowBackedMock("UpdateWebApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "web",
+    state: "running",
+    source: { type: "file" },
+  }),
+);
+export const DeleteWebApp = windowBackedMock("DeleteWebApp", () =>
+  Promise.resolve(),
+);
+export const RegisterDirectoryApp = windowBackedMock(
+  "RegisterDirectoryApp",
+  () =>
+    Promise.resolve({
+      id: "",
+      name: "",
+      kind: "program",
+      state: "running",
+      source: { type: "directory" },
+    }),
+);
+export const InstallAppFromMarket = windowBackedMock(
+  "InstallAppFromMarket",
+  () =>
+    Promise.resolve({
+      id: "",
+      name: "",
+      kind: "program",
+      state: "running",
+      source: { type: "market", managed: true },
+    }),
+);
+export const ControlApp = windowBackedMock("ControlApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "program",
+    state: "running",
+    source: { type: "directory" },
+  }),
+);
+export const DeleteApp = windowBackedMock("DeleteApp", () => Promise.resolve());
+export const UpdateApp = windowBackedMock("UpdateApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "program",
+    state: "running",
+    source: { type: "directory" },
+  }),
+);
+export const SetAppSecrets = windowBackedMock("SetAppSecrets", () =>
+  Promise.resolve(),
+);
+export const GetAppLog = windowBackedMock("GetAppLog", () =>
+  Promise.resolve(""),
+);
+export const AnswerAppAgentAccess = windowBackedMock(
+  "AnswerAppAgentAccess",
+  () =>
+    Promise.resolve({
+      id: "",
+      name: "",
+      kind: "program",
+      state: "running",
+      source: { type: "directory" },
+    }),
+);
+export const PendingAppAgentAccessRequests = windowBackedMock(
+  "PendingAppAgentAccessRequests",
+  () => Promise.resolve([]),
+);
+export const ListAppSessions = windowBackedMock("ListAppSessions", () =>
+  Promise.resolve([]),
+);
+export const OpenApp = windowBackedMock("OpenApp", () =>
+  Promise.resolve({ kind: "program", url: "" }),
+);
+export const GetAppShare = windowBackedMock("GetAppShare", () =>
+  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+);
+export const UpdateAppShare = windowBackedMock("UpdateAppShare", () =>
+  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+);
+export const RotateAppShare = windowBackedMock("RotateAppShare", () =>
+  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+);
+export const RefreshWebAppShare = windowBackedMock("RefreshWebAppShare", () =>
+  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+);

@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
@@ -108,10 +110,17 @@ func (pluginAccountDevicesAdapter) ListDevices(ctx context.Context) ([]plugin_sv
 
 // initPlugins 装配桌面端插件应用服务、挂载 /mcp/plugin/ 网关处理、注册 TurnMCPProvider
 // 与账号退出密钥清理钩子。启动收敛延迟到 App.Startup 调 PluginBoot，不阻塞窗口启动。
-func initPlugins(dataDir string, gw *httpgateway.Gateway) {
+func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Issuer, bindings *extidentity.Bindings) {
 	// 重复 Init（例如单测）时先关闭旧实例并撤销旧登出钩子，避免泄露 goroutine。
 	if prev := plugin_svc.Plugin(); prev != nil {
 		_ = prev.Close(context.Background())
+	}
+
+	endpointFn := func() string {
+		if gw != nil {
+			return gw.URL()
+		}
+		return ""
 	}
 
 	svc := plugin_svc.New(plugin_svc.Deps{
@@ -121,10 +130,20 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway) {
 		Sessions:       chat_repo.Session(),
 		Messages:       transcript_repo.Message(),
 		Keychain:       keychain.Default(),
+		Identity:       newPluginIdentityAdapter(issuer, endpointFn),
+		Bindings:       bindings,
 		DeviceFacts:    pluginDeviceFactsAdapter{},
 		RemoteDevices:  pluginRemoteDevicesAdapter{},
+		OnFactsChanged: notifyDeviceFactsFastChange,
 		AccountDevices: pluginAccountDevicesAdapter{},
 		DataDir:        dataDir,
+		OnNotified:     persistPluginNotified,
+		ExtraStoreKeysInUse: func(ctx context.Context) (map[string]struct{}, error) {
+			if a := app_svc.App(); a != nil {
+				return a.StoreKeysInUse(ctx)
+			}
+			return nil, nil
+		},
 		AgentBackendType: func(ctx context.Context, a *agent_entity.Agent) string {
 			if a == nil {
 				return ""

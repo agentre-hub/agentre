@@ -61,6 +61,7 @@ func (r *deviceAppRepo) Update(ctx context.Context, d *app_entity.DeviceApp) err
 			"uses_agents":       d.UsesAgents,
 			"visitor_aware":     d.VisitorAware,
 			"entry":             d.Entry,
+			"last_port":         d.LastPort,
 			"config_json":       d.ConfigJSON,
 			"agent_access_json": d.AgentAccessJSON,
 			"updatetime":        d.Updatetime,

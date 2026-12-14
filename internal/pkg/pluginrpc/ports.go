@@ -8,6 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -130,9 +131,22 @@ type EventAcceptor interface {
 	Accept(ctx context.Context, pluginSyncID string, events []pluginhost.Event) ([]string, error)
 }
 
+// AppUpgrader 是 AppHost 的可选升级端口（*apphost.Manager 直接满足），
+// 供入站 APP_INSTALL 在目标已安装受管市场应用时就地升级。
+type AppUpgrader interface {
+	Upgrade(ctx context.Context, appID string, req apphost.UpgradeRequest) (apphost.App, error)
+}
+
+// WebAppInstaller 是可选端口（桌面端提供），用于在入站 APP_INSTALL 收到 kind=web 目录或市场包时
+// 创建或更新同步网页应用；agentred 不注入此端口，按原样拒绝 kind=web。
+type WebAppInstaller interface {
+	InstallWebApp(ctx context.Context, dir string, manifest *pluginspec.App) (apphost.App, error)
+}
+
 var (
 	_ PluginHost     = (*pluginhost.Host)(nil)
 	_ AppHost        = (*apphost.Manager)(nil)
+	_ AppUpgrader    = (*apphost.Manager)(nil)
 	_ Store          = (*pluginstore.Store)(nil)
 	_ Bindings       = (*extidentity.Bindings)(nil)
 	_ AccessRequests = (*extidentity.AccessRequests)(nil)

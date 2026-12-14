@@ -145,23 +145,28 @@ func (s *Service) recordNotifiedConversation(pluginSyncID, conversationID string
 		return
 	}
 	s.notifiedMu.Lock()
-	defer s.notifiedMu.Unlock()
 	set := s.notifiedConvs[pluginSyncID]
 	if set == nil {
 		set = make(map[string]struct{})
 		s.notifiedConvs[pluginSyncID] = set
 	}
-	if _, exists := set[conversationID]; exists {
-		return
+	_, exists := set[conversationID]
+	if !exists {
+		set[conversationID] = struct{}{}
+		order := append(s.notifiedOrder[pluginSyncID], conversationID)
+		for len(order) > maxNotifiedConvsPerPlugin {
+			oldest := order[0]
+			order = order[1:]
+			delete(set, oldest)
+		}
+		s.notifiedOrder[pluginSyncID] = order
 	}
-	set[conversationID] = struct{}{}
-	order := append(s.notifiedOrder[pluginSyncID], conversationID)
-	for len(order) > maxNotifiedConvsPerPlugin {
-		oldest := order[0]
-		order = order[1:]
-		delete(set, oldest)
+	onNotified := s.onNotified
+	s.notifiedMu.Unlock()
+
+	if !exists && onNotified != nil {
+		onNotified(pluginSyncID, conversationID)
 	}
-	s.notifiedOrder[pluginSyncID] = order
 }
 
 // WasConversationNotified 报告指定插件是否收到过该会话的事件（供后续回调策略校验）。

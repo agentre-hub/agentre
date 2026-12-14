@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/portforward"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/data_svc"
@@ -108,6 +109,10 @@ type App struct {
 	// 懒装配:零值 App(单测里直接构造的那种)与 NewApp 出来的都得能用。
 	portForwardsMu sync.Mutex
 	portForwards   *portforward.Listeners
+
+	// relayForwards 保存经账号中继打开的远端桌面端应用监听，Shutdown 时统一关闭。
+	relayForwardsMu sync.Mutex
+	relayForwards   map[string]*portforward.Listeners
 
 	lastImportPath   string
 	lastImportPathMu sync.Mutex
@@ -216,6 +221,9 @@ func (a *App) Startup(ctx context.Context) {
 			if p := plugin_svc.Plugin(); p != nil {
 				p.OnSyncApplied(context.Background(), kinds)
 			}
+			if appSvc := app_svc.App(); appSvc != nil {
+				appSvc.OnSyncApplied(context.Background(), kinds)
+			}
 		})
 	}
 	if p := plugin_svc.Plugin(); p != nil {
@@ -224,6 +232,16 @@ func (a *App) Startup(ctx context.Context) {
 		})
 	}
 	bootstrap.PluginBoot(context.Background())
+	if appSvc := app_svc.App(); appSvc != nil {
+		appSvc.SetEmitter(func() {
+			wailsruntime.EventsEmit(a.ctx, app_svc.AppsChangedEvent)
+		})
+		appSvc.SetAccessPromptEmitter(func(prompt app_svc.AppAgentAccessPrompt) {
+			wailsruntime.EventsEmit(a.ctx, app_svc.AppAgentAccessRequestEvent, prompt)
+		})
+		appSvc.SetRemoteForwardOpener(a.openRemoteAppForward)
+	}
+	bootstrap.AppBoot(context.Background())
 	a.watchDevicesChanged(sync_svc.Default())
 	bootstrap.SyncBoot(context.Background())
 	// 本机设备情况的周期变化检查:装了 / 升级了 CLI、登录态变了就报给 server。
@@ -391,6 +409,7 @@ func (a *App) Shutdown(ctx context.Context) {
 		// 们各自握着一条**长活**的连接池租约,必须赶在 cleanupResources 关掉整个
 		// 连接池之前还回去,否则那些 entry 的引用计数永远降不下来。
 		a.forwards().CloseAll()
+		a.closeAllRelayAppForwards()
 		go func() {
 			logger.Ctx(ctx).Info("app.Shutdown: shutdown cleanup scheduled")
 			a.shutdownCleanup(context.WithoutCancel(ctx))
@@ -469,7 +488,8 @@ func (a *App) cleanupResources(ctx context.Context) {
 	if a.terminalSvc != nil {
 		a.terminalSvc.Shutdown()
 	}
-	// 优雅停止全部插件子进程、事件发布器与回环监听，不留孤儿进程。
+	// 优雅停止全部插件与本机程序应用子进程、事件发布器与回环监听，不留孤儿进程。
+	_ = bootstrap.AppShutdown(ctx)
 	_ = bootstrap.PluginShutdown(ctx)
 	logger.Ctx(ctx).Info("app shutdown")
 }

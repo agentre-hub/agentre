@@ -20,11 +20,17 @@ import (
 // 点刷新都不等它。
 const ChangeCheckInterval = 5 * time.Minute
 
-// Reporter 记着这台设备最近一次的情况,并决定什么时候交给 server。三个触发点:
+// DefaultFastDebounce 是插件/应用状态变化触发轻量上报的默认去抖窗口。
+const DefaultFastDebounce = time.Second
+
+const fastUploadTimeout = 15 * time.Second
+
+// Reporter 记着这台设备最近一次的情况,并决定什么时候交给 server。四个触发点:
 //
 //   - Connected:连上账号中继(首次与每次重连)—— 重探并整份上报;
 //   - CheckForChange:周期检查 —— 重探,内容与上次**成功上报**的不同才报;
-//   - Refresh:用户点「刷新」—— 立即重探并上报,不看内容变没变。
+//   - Refresh:用户点「刷新」—— 立即重探并上报,不看内容变没变;
+//   - NotifyFastChange:插件或应用状态变化 —— 去抖约 1 秒后仅重建 plugins/apps 段并按指纹上报,不起 CLI 子进程。
 //
 // 每次上报都是整份情况(不做增量):server 只留最后一份,整份替换没有合并语义,一次
 // 失败的上报也不会让 server 停在半新半旧的状态。上报失败(server 还没有这个端点、
@@ -35,6 +41,10 @@ type Reporter struct {
 	// canUpload 说「此刻报得了」(登录了账号);nil = 总是报得了。
 	canUpload func() bool
 
+	fastPlugins  func(ctx context.Context) []syncwire.DevicePlugin
+	fastApps     func(ctx context.Context) []syncwire.DeviceApp
+	fastDebounce time.Duration
+
 	// probeMu 串行化探测与上报:刷新与周期检查同时到达时只跑一次子进程风暴的
 	// 一份,且后者看得到前者推进的指纹。
 	probeMu sync.Mutex
@@ -43,6 +53,9 @@ type Reporter struct {
 	latest     syncwire.DeviceFactsReport
 	hasLatest  bool
 	uploadedFP string
+
+	debounceMu    sync.Mutex
+	debounceTimer *time.Timer
 }
 
 // Option 定制 NewReporter。
@@ -54,6 +67,26 @@ func WithUploadGate(canUpload func() bool) Option {
 	return func(r *Reporter) { r.canUpload = canUpload }
 }
 
+// WithFastSections 注入插件与应用的轻量采集口，供 NotifyFastChange 仅重建这两个段而不触发 CLI 探测。
+func WithFastSections(
+	plugins func(ctx context.Context) []syncwire.DevicePlugin,
+	apps func(ctx context.Context) []syncwire.DeviceApp,
+) Option {
+	return func(r *Reporter) {
+		r.fastPlugins = plugins
+		r.fastApps = apps
+	}
+}
+
+// WithFastDebounce 覆盖 NotifyFastChange 的默认 1 秒去抖窗口（主要供测试使用）。
+func WithFastDebounce(d time.Duration) Option {
+	return func(r *Reporter) {
+		if d > 0 {
+			r.fastDebounce = d
+		}
+	}
+}
+
 // NewReporter 用宿主的采集与上报口构造。upload 为 nil 表示这个宿主不向 server 上报
 // (只供本机与直连读取)。
 func NewReporter(
@@ -61,7 +94,11 @@ func NewReporter(
 	upload func(ctx context.Context, report *syncwire.DeviceFactsReport) error,
 	opts ...Option,
 ) *Reporter {
-	r := &Reporter{collect: collect, upload: upload}
+	r := &Reporter{
+		collect:      collect,
+		upload:       upload,
+		fastDebounce: DefaultFastDebounce,
+	}
 	for _, o := range opts {
 		o(r)
 	}
@@ -112,6 +149,77 @@ func (r *Reporter) Refresh(ctx context.Context) (syncwire.DeviceFactsReport, err
 		return report, nil
 	}
 	return report, err
+}
+
+// NotifyFastChange 在插件或应用状态变化后以去抖方式轻量刷新最新报告中的 plugins/apps 段；
+// 若尚未有过首次完整采集则什么也不做，内容有变化时才上报，避免启动 CLI 探测子进程。
+func (r *Reporter) NotifyFastChange() {
+	if r == nil || (r.fastPlugins == nil && r.fastApps == nil) {
+		return
+	}
+	r.mu.Lock()
+	hasLatest := r.hasLatest
+	r.mu.Unlock()
+	if !hasLatest {
+		return
+	}
+	delay := r.fastDebounce
+	if delay <= 0 {
+		delay = DefaultFastDebounce
+	}
+	r.debounceMu.Lock()
+	if r.debounceTimer != nil {
+		r.debounceTimer.Reset(delay)
+	} else {
+		r.debounceTimer = time.AfterFunc(delay, func() {
+			r.debounceMu.Lock()
+			r.debounceTimer = nil
+			r.debounceMu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), fastUploadTimeout)
+			defer cancel()
+			r.fastUpdateAndUpload(ctx)
+		})
+	}
+	r.debounceMu.Unlock()
+}
+
+func (r *Reporter) fastUpdateAndUpload(ctx context.Context) {
+	r.probeMu.Lock()
+	defer r.probeMu.Unlock()
+
+	r.mu.Lock()
+	if !r.hasLatest {
+		r.mu.Unlock()
+		return
+	}
+	report := r.latest
+	r.mu.Unlock()
+
+	if r.fastPlugins != nil {
+		report.Plugins = r.fastPlugins(ctx)
+	}
+	if r.fastApps != nil {
+		report.Apps = r.fastApps(ctx)
+	}
+
+	r.mu.Lock()
+	r.latest = report
+	unchanged := contentFingerprint(report) == r.uploadedFP
+	r.mu.Unlock()
+
+	if !r.uploadable() || unchanged {
+		return
+	}
+	fp := contentFingerprint(report)
+	if err := r.upload(ctx, &report); err != nil {
+		logger.Ctx(ctx).Debug("devicefacts.Reporter: fast report failed, will retry on next trigger", zap.Error(err))
+		return
+	}
+	r.mu.Lock()
+	r.uploadedFP = fp
+	r.mu.Unlock()
+	logger.Ctx(ctx).Debug("devicefacts.Reporter: fast reported",
+		zap.Int("pluginCount", len(report.Plugins)), zap.Int("appCount", len(report.Apps)))
 }
 
 // Run 按 every 周期检查变化,直到 ctx 结束。

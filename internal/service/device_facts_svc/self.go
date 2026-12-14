@@ -65,6 +65,7 @@ func NewSelfReporter(deps SelfDeps) *devicefacts.Reporter {
 		},
 		accountScopedUpload(deps.Upload, deps.UploadLocalPaths),
 		devicefacts.WithUploadGate(deps.CanUpload),
+		devicefacts.WithFastSections(deps.Plugins, deps.Apps),
 	)
 }
 

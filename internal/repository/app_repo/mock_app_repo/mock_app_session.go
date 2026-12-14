@@ -41,6 +41,21 @@ func (m *MockAppSessionRepo) EXPECT() *MockAppSessionRepoMockRecorder {
 	return m.recorder
 }
 
+// CountRunningBySubject mocks base method.
+func (m *MockAppSessionRepo) CountRunningBySubject(ctx context.Context, subjectKind, subjectID string) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountRunningBySubject", ctx, subjectKind, subjectID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountRunningBySubject indicates an expected call of CountRunningBySubject.
+func (mr *MockAppSessionRepoMockRecorder) CountRunningBySubject(ctx, subjectKind, subjectID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountRunningBySubject", reflect.TypeOf((*MockAppSessionRepo)(nil).CountRunningBySubject), ctx, subjectKind, subjectID)
+}
+
 // DeleteByConversation mocks base method.
 func (m *MockAppSessionRepo) DeleteByConversation(ctx context.Context, conversationID string) error {
 	m.ctrl.T.Helper()
