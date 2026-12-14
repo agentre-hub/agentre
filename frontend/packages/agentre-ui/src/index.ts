@@ -986,6 +986,11 @@ export type {
 // 宿主数据、路由与跨设备操作均经 PluginsPort 注入。
 export { PluginsView } from "./plugins/plugins-view";
 export type { PluginsViewProps } from "./plugins/plugins-view";
+export { MemberPluginsBlock } from "./plugins/member-plugins-block";
+export type {
+  MemberPluginsBlockProps,
+  MemberPluginsPort,
+} from "./plugins/member-plugins-block";
 export { PluginDetail } from "./plugins/plugin-detail";
 export type { PluginDetailProps } from "./plugins/plugin-detail";
 export { AddPluginDialog } from "./plugins/add-plugin-dialog";

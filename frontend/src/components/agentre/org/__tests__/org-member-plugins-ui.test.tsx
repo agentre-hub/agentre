@@ -215,22 +215,27 @@ describe("OrgDetailAgent · 画卡片开关与插件勾选", () => {
     );
   });
 
-  it("Given installed plugins, When toggling a plugin in member settings, Then PatchPlugin updates agentSyncIds using the same grant list", async () => {
+  it("Given installed plugins, When rendered in OrgDetailAgent, Then it wires MemberPluginsBlock to desktop PluginsPort and Wails refresh events", async () => {
     const github = makePlugin({
       syncId: "plg-github",
       name: "GitHub",
       agentSyncIds: ["agent-sync-other"],
     });
-    const linear = makePlugin({
-      syncId: "plg-linear",
-      key: "linear",
-      name: "Linear",
-      agentSyncIds: ["agent-sync-7", "agent-sync-other"],
-    });
-    app.ListPlugins.mockResolvedValue([github, linear]);
+    app.ListPlugins.mockResolvedValueOnce([github]).mockResolvedValueOnce([
+      {
+        ...github,
+        agentSyncIds: ["agent-sync-other", "agent-sync-7"],
+      },
+      makePlugin({
+        syncId: "plg-linear",
+        key: "linear",
+        name: "Linear",
+        agentSyncIds: [],
+      }),
+    ]);
     app.PatchPlugin.mockImplementation(
-      async (syncId: string, patch: { agentSyncIds?: string[] }) => ({
-        ...(syncId === "plg-github" ? github : linear),
+      async (_syncId: string, patch: { agentSyncIds?: string[] }) => ({
+        ...github,
         agentSyncIds: patch.agentSyncIds ?? [],
       }),
     );
@@ -241,14 +246,8 @@ describe("OrgDetailAgent · 画卡片开关与插件勾选", () => {
     const ghCheckbox = await within(block).findByRole("checkbox", {
       name: /GitHub/,
     });
-    const linearCheckbox = await within(block).findByRole("checkbox", {
-      name: /Linear/,
-    });
-
     expect(ghCheckbox.getAttribute("aria-checked")).toBe("false");
-    expect(linearCheckbox.getAttribute("aria-checked")).toBe("true");
 
-    // 勾选 GitHub：追加当前 agent syncId，保留已有其他 agent。
     fireEvent.click(ghCheckbox);
     await waitFor(() => {
       expect(app.PatchPlugin).toHaveBeenCalledWith(
@@ -260,88 +259,10 @@ describe("OrgDetailAgent · 画卡片开关与插件勾选", () => {
     });
     expect(ghCheckbox.getAttribute("aria-checked")).toBe("true");
 
-    // 取消勾选 Linear：只移除当前 agent syncId。
-    fireEvent.click(linearCheckbox);
-    await waitFor(() => {
-      expect(app.PatchPlugin).toHaveBeenCalledWith(
-        "plg-linear",
-        expect.objectContaining({
-          agentSyncIds: ["agent-sync-other"],
-        }),
-      );
-    });
-    expect(linearCheckbox.getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("Given an agent on an unsupported backend, When rendered, Then it shows the unsupported backend note and disables plugin checkboxes", async () => {
-    app.ListPlugins.mockResolvedValue([makePlugin()]);
-    app.ListPluginAgents.mockResolvedValue([
-      {
-        syncId: "agent-sync-7",
-        name: "Eva",
-        backendSupported: false,
-        backendName: "builtin",
-      },
-    ]);
-
-    renderDetail(
-      makeAgent({
-        effectiveEngine: {
-          engineProfileId: 2,
-          engineProfileName: "Builtin",
-          runtimeType: "builtin",
-          source: "member",
-          sourceDepartmentId: 0,
-          sourceDepartmentName: "",
-        },
-      }),
-    );
-
-    const block = await screen.findByTestId("member-plugins-block");
-    expect(
-      await within(block).findByText(
-        /这个后端不支持插件|This backend does not support plugins/i,
-      ),
-    ).toBeDefined();
-    const ghCheckbox = within(block).getByRole("checkbox", { name: /GitHub/ });
-    expect((ghCheckbox as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("Given overlapping plugin loads and background config:changed refresh, When an older response resolves late, Then stale data is ignored and the list stays mounted", async () => {
-    let resolveFirst!: (list: plugin_svc.PluginView[]) => void;
-    app.ListPlugins.mockImplementationOnce(
-      () =>
-        new Promise<plugin_svc.PluginView[]>((resolve) => {
-          resolveFirst = resolve;
-        }),
-    ).mockResolvedValueOnce([
-      makePlugin({
-        syncId: "plg-fresh",
-        name: "FreshPlugin",
-        agentSyncIds: ["agent-sync-7"],
-      }),
-    ]);
-
-    renderDetail(makeAgent());
-    const block = await screen.findByTestId("member-plugins-block");
-
-    // 触发后台刷新，新响应先返回。
+    // Wails 事件推送后通过 refreshKey 刷新共享组件。
     await act(async () => {
-      runtimeListeners.get("config:changed")?.();
+      runtimeListeners.get("plugins:changed")?.();
     });
-    expect(await within(block).findByText("FreshPlugin")).toBeDefined();
-
-    // 旧响应后返回，不能覆盖 FreshPlugin。
-    await act(async () => {
-      resolveFirst([
-        makePlugin({
-          syncId: "plg-stale",
-          name: "StalePlugin",
-          agentSyncIds: [],
-        }),
-      ]);
-    });
-    expect(within(block).getByText("FreshPlugin")).toBeDefined();
-    expect(within(block).queryByText("StalePlugin")).toBeNull();
+    expect(await within(block).findByText("Linear")).toBeDefined();
   });
 });

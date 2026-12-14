@@ -104,6 +104,14 @@
       "empty": "No agents available.",
       "unsupportedBackend": "This backend does not support plugins"
     },
+    "memberBlock": {
+      "heading": "Plugins",
+      "empty": "No plugins installed yet",
+      "disabledBadge": "Disabled",
+      "unsupportedBackend": "This backend does not support plugins",
+      "loadFailed": "Couldn't load the plugin list. Try again.",
+      "openPlugin": "Open {{name}} settings"
+    },
     "announcements": {
       "enabled": "{{name}} enabled",
       "disabled": "{{name}} disabled",

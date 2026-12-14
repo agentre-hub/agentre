@@ -129,14 +129,6 @@
         "label": "Draw interactive cards when helpful",
         "description": "Allow the agent to render interactive cards in replies."
       },
-      "plugins": {
-        "heading": "Plugins",
-        "empty": "No plugins installed yet",
-        "disabledBadge": "Disabled",
-        "unsupportedBackend": "This backend does not support plugins",
-        "loadFailed": "Couldn't load the plugin list. Try again.",
-        "updateFailed": "Couldn't update plugin access. Try again."
-      },
       "localMachine": "This computer"
     },
     "department": {

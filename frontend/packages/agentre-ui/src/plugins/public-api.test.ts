@@ -5,6 +5,7 @@ import {
   MarketInstallConfirmDialog,
   MarketSourcesDialog,
   MarketView,
+  MemberPluginsBlock,
   PLUGIN_ERROR_CODES,
   PluginAvatar,
   PluginBindDialog,
@@ -24,6 +25,7 @@ import {
 describe("plugins & market public API", () => {
   it("exports PluginsView, MarketView, dialogs, and helpers from the package barrel", () => {
     expect(typeof PluginsView).toBe("function");
+    expect(typeof MemberPluginsBlock).toBe("function");
     expect(typeof MarketView).toBe("function");
     expect(typeof AddPluginDialog).toBe("function");
     expect(typeof PluginSecretDialog).toBe("function");

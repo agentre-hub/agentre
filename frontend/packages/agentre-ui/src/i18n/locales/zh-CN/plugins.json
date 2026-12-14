@@ -104,6 +104,14 @@
       "empty": "还没有可授权的 agent。",
       "unsupportedBackend": "这个后端不支持插件"
     },
+    "memberBlock": {
+      "heading": "插件",
+      "empty": "还没有安装插件",
+      "disabledBadge": "已停用",
+      "unsupportedBackend": "这个后端不支持插件",
+      "loadFailed": "没能读取插件列表，请重试。",
+      "openPlugin": "打开 {{name}} 设置"
+    },
     "announcements": {
       "enabled": "已启用 {{name}}",
       "disabled": "已停用 {{name}}",
