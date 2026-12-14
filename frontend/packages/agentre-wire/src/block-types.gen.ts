@@ -48,6 +48,10 @@ export const BlockTypePermissionModeChange = "permission_mode_change";
 
 export const BlockTypePlan = "plan";
 
+export const BlockTypePluginNotice = "plugin_notice";
+
+export const BlockTypePluginPage = "plugin_page";
+
 export const BlockTypeRef = "ref";
 
 export const BlockTypeSubagentState = "subagent_state";
@@ -87,6 +91,8 @@ export type BlockType =
   | typeof BlockTypeNotice
   | typeof BlockTypePermissionModeChange
   | typeof BlockTypePlan
+  | typeof BlockTypePluginNotice
+  | typeof BlockTypePluginPage
   | typeof BlockTypeRef
   | typeof BlockTypeSubagentState
   | typeof BlockTypeSummary

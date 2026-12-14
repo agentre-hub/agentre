@@ -79,6 +79,8 @@ import {
   EventToolPermissionResolved,
   EventToolApprovalRequested,
   EventToolApprovalResolved,
+  EventPluginPage,
+  EventPluginNotice,
   EventToolResult,
   EventToolUseEnd,
   EventToolUseStart,
@@ -899,6 +901,22 @@ function applyFrame(
       if (status) block.toolApproval.status = status;
       const result = str(ev, "result");
       if (result) block.toolApproval.result = result;
+      return;
+    }
+
+    case EventPluginPage: {
+      openAssistant(st, sessionId).blocks.push({
+        type: "plugin_page",
+        raw: obj(ev),
+      });
+      return;
+    }
+
+    case EventPluginNotice: {
+      openAssistant(st, sessionId).blocks.push({
+        type: "plugin_notice",
+        raw: obj(ev),
+      });
       return;
     }
 

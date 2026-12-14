@@ -7,12 +7,17 @@ import cagoblocks "github.com/cago-frame/agents/agent/blocks"
 // Status: pending → approved | denied | expired(超时 / turn 中止 / app 重启悬空)。
 // Result 仅 approved 后有值(执行结果或业务错误摘要)。
 type ToolApprovalBlock struct {
-	ToolKey   string         `json:"tool_key"`
-	RequestID string         `json:"request_id"`
-	ToolName  string         `json:"tool_name"`
-	ToolInput map[string]any `json:"tool_input,omitempty"`
-	Status    string         `json:"status"`
-	Result    string         `json:"result,omitempty"`
+	ToolKey      string         `json:"tool_key"`
+	RequestID    string         `json:"request_id"`
+	ToolName     string         `json:"tool_name"`
+	ToolInput    map[string]any `json:"tool_input,omitempty"`
+	Status       string         `json:"status"`
+	Result       string         `json:"result,omitempty"`
+	PluginSyncID string         `json:"plugin_sync_id,omitempty"`
+	PluginName   string         `json:"plugin_name,omitempty"`
+	PluginIcon   string         `json:"plugin_icon,omitempty"`
+	Decision     string         `json:"decision,omitempty"`
+	AnsweredBy   string         `json:"answered_by,omitempty"`
 }
 
 func (ToolApprovalBlock) Type() string                      { return "tool_approval" }

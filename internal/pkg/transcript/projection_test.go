@@ -568,3 +568,84 @@ func TestProjectMessages_GivenFullSubagentState_ThenEveryFieldSurvivesTheWire(t 
 	}, done.Info)
 	assert.Equal(t, agentruntime.SubagentModel{ToolCallID: "T", Model: "m-1"}, events[1])
 }
+
+// Given 落库的 plugin_page / plugin_notice / 带插件归属与四选决议的 tool_approval 块，
+// When 折成持久帧并过线格式往返，
+// Then 每一个字段都完整送达对端，不落进 UnrecognizedBlock。
+func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWireRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	pageJSON, err := json.Marshal(transcriptblocks.PluginPageBlock{
+		PluginSyncID: "plg-db",
+		PluginName:   "数据库查询",
+		Tool:         "run_query",
+		CallID:       "call-7",
+		HTML:         "<table><tr><td>1</td></tr></table>",
+		ResultJSON:   json.RawMessage(`{"rows":1}`),
+		Domains:      []string{"cdn.example.com"},
+	})
+	require.NoError(t, err)
+	noticeJSON, err := json.Marshal(transcriptblocks.PluginNoticeBlock{
+		PluginSyncID: "plg-gh",
+		PluginName:   "GitHub",
+		State:        "needs_config",
+		Reason:       "缺少令牌",
+	})
+	require.NoError(t, err)
+	approvalJSON, err := json.Marshal(transcriptblocks.ToolApprovalBlock{
+		ToolKey:      "plugin",
+		RequestID:    "req-1",
+		ToolName:     "create_pr",
+		ToolInput:    map[string]any{"title": "fix"},
+		Status:       "approved",
+		Result:       "ok",
+		PluginSyncID: "plg-gh",
+		PluginName:   "GitHub",
+		PluginIcon:   "gh.svg",
+		Decision:     "session",
+		AnsweredBy:   "Telegram · Alice",
+	})
+	require.NoError(t, err)
+
+	messages := []*transcript_entity.Message{
+		{
+			SessionID: 42, Role: "user", Seq: 1,
+			BlocksJSON: `[{"type":"text","data":{"text":"查一下状态","origin":{"kind":"plugin","name":"Telegram","person":"Alice"}}}]`,
+		},
+		{
+			SessionID: 42, Role: "assistant", Seq: 2,
+			BlocksJSON: `[{"type":"plugin_notice","data":` + string(noticeJSON) + `},{"type":"tool_approval","data":` + string(approvalJSON) + `},{"type":"plugin_page","data":` + string(pageJSON) + `}]`,
+		},
+	}
+
+	frames, _, err := transcript.ProjectMessages("conv-42", messages)
+	require.NoError(t, err)
+	events := roundTripOverWire(t, frames)
+
+	// user(1) + notice(1) + approval req/res(2) + page(1) + done(1) = 6
+	require.Len(t, events, 6)
+	assert.Equal(t, agentruntime.UserMessageEvent{
+		Text:   "查一下状态",
+		Origin: &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+	}, events[0])
+	assert.Equal(t, agentruntime.PluginNotice{
+		PluginSyncID: "plg-gh", PluginName: "GitHub", State: "needs_config", Reason: "缺少令牌",
+	}, events[1])
+	reqEv, ok := events[2].(agentruntime.ToolApprovalRequested)
+	require.True(t, ok)
+	assert.Equal(t, "plg-gh", reqEv.PluginSyncID)
+	assert.Equal(t, "GitHub", reqEv.PluginName)
+	assert.Equal(t, "gh.svg", reqEv.PluginIcon)
+	assert.Equal(t, agentruntime.ToolApprovalResolved{
+		RequestID: "req-1", Status: "approved", Result: "ok", Decision: "session", AnsweredBy: "Telegram · Alice",
+	}, events[3])
+	pageEv, ok := events[4].(agentruntime.PluginPage)
+	require.True(t, ok)
+	assert.Equal(t, "plg-db", pageEv.PluginSyncID)
+	assert.Equal(t, "数据库查询", pageEv.PluginName)
+	assert.Equal(t, "run_query", pageEv.Tool)
+	assert.Equal(t, "call-7", pageEv.CallID)
+	assert.Equal(t, "<table><tr><td>1</td></tr></table>", pageEv.HTML)
+	assert.JSONEq(t, `{"rows":1}`, string(pageEv.ResultJSON))
+	assert.Equal(t, []string{"cdn.example.com"}, pageEv.Domains)
+}

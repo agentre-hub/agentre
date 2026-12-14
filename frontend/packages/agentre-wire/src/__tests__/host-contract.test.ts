@@ -50,6 +50,32 @@ describe("host answered methods", () => {
     expect(agentredAnsweredMethods).toContain("deviceFacts");
   });
 
+  it("lists all 18 plugin and app methods as answered by both hosts", () => {
+    for (const method of [
+      "pluginSetSecrets",
+      "pluginRetry",
+      "pluginLog",
+      "pluginOAuthStart",
+      "pluginOAuthFinish",
+      "pluginBindStart",
+      "pluginBindStatus",
+      "pluginEvents",
+      "pluginCallTool",
+      "pluginPageCall",
+      "pluginCatalog",
+      "appList",
+      "appInstall",
+      "appControl",
+      "appUpdate",
+      "appLog",
+      "appOpen",
+      "appAgentAnswer",
+    ]) {
+      expect(desktopAnsweredMethods).toContain(method);
+      expect(agentredAnsweredMethods).toContain(method);
+    }
+  });
+
   it("keeps the engine probes that reach a desktop apart from the agentred-only one", () => {
     expect(desktopAnsweredMethods).toContain("engineScan");
     expect(agentredAnsweredMethods).toContain("engineScan");

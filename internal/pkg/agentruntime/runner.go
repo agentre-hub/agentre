@@ -67,11 +67,15 @@ const (
 	// approval lifecycle. Approval resolution is not tool execution completion.
 	EventExecApprovalRequested EventKind = "exec_approval_requested"
 	EventExecApprovalResolved  EventKind = "exec_approval_resolved"
-	// EventToolApprovalRequested / Resolved 是 agent 内置写工具(org / ctl …)
+	// EventToolApprovalRequested / Resolved 是 agent 内置写工具与插件工具
 	// 服务端审批卡(tool_approval 块)的持久帧:请求一帧,终态再回填一帧。只由历史
 	// 投影产出,见 event.go 的 ToolApprovalRequested。
 	EventToolApprovalRequested EventKind = "tool_approval_requested"
 	EventToolApprovalResolved  EventKind = "tool_approval_resolved"
+	// EventPluginPage 是插件工具返回自带界面时落进转录的持久帧。
+	EventPluginPage EventKind = "plugin_page"
+	// EventPluginNotice 是会话开始时某个已授权插件不可用的行内提示帧。
+	EventPluginNotice EventKind = "plugin_notice"
 	// EventPermissionModeChanged claudecode CLI 通报自身 permission mode 已变更
 	// （被动 ExitPlanMode 流程 / 主动 set_permission_mode 回执）。
 	// chat_svc 接住后落 chat_sessions.permission_mode 并推 StreamSessionStatus patch。

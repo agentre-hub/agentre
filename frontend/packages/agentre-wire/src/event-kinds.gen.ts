@@ -115,13 +115,19 @@ export const EventExecApprovalRequested = "exec_approval_requested";
 export const EventExecApprovalResolved = "exec_approval_resolved";
 
 /**
- * EventToolApprovalRequested / Resolved 是 agent 内置写工具(org / ctl …)
+ * EventToolApprovalRequested / Resolved 是 agent 内置写工具与插件工具
  * 服务端审批卡(tool_approval 块)的持久帧:请求一帧,终态再回填一帧。只由历史
  * 投影产出,见 event.go 的 ToolApprovalRequested。
  */
 export const EventToolApprovalRequested = "tool_approval_requested";
 
 export const EventToolApprovalResolved = "tool_approval_resolved";
+
+/** EventPluginPage 是插件工具返回自带界面时落进转录的持久帧。 */
+export const EventPluginPage = "plugin_page";
+
+/** EventPluginNotice 是会话开始时某个已授权插件不可用的行内提示帧。 */
+export const EventPluginNotice = "plugin_notice";
 
 /**
  * EventPermissionModeChanged claudecode CLI 通报自身 permission mode 已变更
@@ -228,6 +234,8 @@ export type EventKind =
   | typeof EventExecApprovalResolved
   | typeof EventToolApprovalRequested
   | typeof EventToolApprovalResolved
+  | typeof EventPluginPage
+  | typeof EventPluginNotice
   | typeof EventPermissionModeChanged
   | typeof EventRetry
   | typeof EventUsage

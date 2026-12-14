@@ -18,12 +18,17 @@ func TestToolApprovalBlock_TypeAndAudience(t *testing.T) {
 func TestToolApprovalBlock_FactoryRoundTrip(t *testing.T) {
 	Convey("ToolApprovalBlock Encode/Decode round-trip", t, func() {
 		b := &ToolApprovalBlock{
-			ToolKey:   "org",
-			RequestID: "org-req-1",
-			ToolName:  "org_invite",
-			ToolInput: map[string]any{"user_id": "u-42"},
-			Status:    "pending",
-			Result:    "",
+			ToolKey:      "plugin",
+			RequestID:    "plg-req-1",
+			ToolName:     "create_issue",
+			ToolInput:    map[string]any{"user_id": "u-42"},
+			Status:       "approved",
+			Result:       "created #7",
+			PluginSyncID: "plg-gh",
+			PluginName:   "GitHub",
+			PluginIcon:   "icon.svg",
+			Decision:     "session",
+			AnsweredBy:   "Telegram · Alice",
 		}
 		sb, err := cagoblocks.Encode(b)
 		So(err, ShouldBeNil)
@@ -33,10 +38,15 @@ func TestToolApprovalBlock_FactoryRoundTrip(t *testing.T) {
 		So(err, ShouldBeNil)
 		got, ok := decoded.(ToolApprovalBlock)
 		So(ok, ShouldBeTrue)
-		So(got.ToolKey, ShouldEqual, "org")
-		So(got.RequestID, ShouldEqual, "org-req-1")
-		So(got.ToolName, ShouldEqual, "org_invite")
+		So(got.ToolKey, ShouldEqual, "plugin")
+		So(got.RequestID, ShouldEqual, "plg-req-1")
+		So(got.ToolName, ShouldEqual, "create_issue")
 		So(got.ToolInput["user_id"], ShouldEqual, "u-42")
-		So(got.Status, ShouldEqual, "pending")
+		So(got.Status, ShouldEqual, "approved")
+		So(got.PluginSyncID, ShouldEqual, "plg-gh")
+		So(got.PluginName, ShouldEqual, "GitHub")
+		So(got.PluginIcon, ShouldEqual, "icon.svg")
+		So(got.Decision, ShouldEqual, "session")
+		So(got.AnsweredBy, ShouldEqual, "Telegram · Alice")
 	})
 }

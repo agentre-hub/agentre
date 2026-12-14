@@ -166,6 +166,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			}
 			conn.SetAuth(protorpc.AuthState{
 				Authenticated: true, DeviceFingerprint: verified.PeerFingerprint, AccountID: verified.AccountID,
+				Kind: verified.Kind,
 			})
 			// 回写对端认定的身份:调用方在请求体里已经报不了自己是谁,它在这条连接上
 			// 的身份(conversation_id 的派生输入)只能由这里说了算。

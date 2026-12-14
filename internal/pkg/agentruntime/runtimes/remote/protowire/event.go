@@ -130,9 +130,26 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 	case agentruntime.ExecApprovalResolved:
 		frame.Event = &agentrewire.RuntimeEventNotification_ExecApprovalResolved{ExecApprovalResolved: &agentrewire.ExecApprovalResolved{Id: value.ID, Status: value.Status, Decision: value.Decision, ResolvedBy: value.ResolvedBy, ResolvedAtMs: value.ResolvedAtMs}}
 	case agentruntime.ToolApprovalRequested:
-		frame.Event = &agentrewire.RuntimeEventNotification_ToolApprovalRequested{ToolApprovalRequested: &agentrewire.ToolApprovalRequested{ToolKey: value.ToolKey, RequestId: value.RequestID, ToolName: value.ToolName, ToolInput: value.ToolInput}}
+		frame.Event = &agentrewire.RuntimeEventNotification_ToolApprovalRequested{ToolApprovalRequested: &agentrewire.ToolApprovalRequested{
+			ToolKey: value.ToolKey, RequestId: value.RequestID, ToolName: value.ToolName, ToolInput: value.ToolInput,
+			PluginSyncId: value.PluginSyncID, PluginName: value.PluginName, PluginIcon: value.PluginIcon,
+		}}
 	case agentruntime.ToolApprovalResolved:
-		frame.Event = &agentrewire.RuntimeEventNotification_ToolApprovalResolved{ToolApprovalResolved: &agentrewire.ToolApprovalResolved{RequestId: value.RequestID, Status: value.Status, Result: value.Result}}
+		frame.Event = &agentrewire.RuntimeEventNotification_ToolApprovalResolved{ToolApprovalResolved: &agentrewire.ToolApprovalResolved{
+			RequestId: value.RequestID, Status: value.Status, Result: value.Result,
+			Decision: value.Decision, AnsweredBy: value.AnsweredBy,
+		}}
+	case agentruntime.PluginPage:
+		frame.Event = &agentrewire.RuntimeEventNotification_PluginPage{PluginPage: &agentrewire.PluginPage{
+			PluginSyncId: value.PluginSyncID, PluginName: value.PluginName,
+			Tool: value.Tool, CallId: value.CallID, Html: value.HTML,
+			ResultJson: value.ResultJSON, Domains: value.Domains,
+		}}
+	case agentruntime.PluginNotice:
+		frame.Event = &agentrewire.RuntimeEventNotification_PluginNotice{PluginNotice: &agentrewire.PluginNotice{
+			PluginSyncId: value.PluginSyncID, PluginName: value.PluginName,
+			State: value.State, Reason: value.Reason,
+		}}
 	case agentruntime.PermissionModeChanged:
 		frame.Event = &agentrewire.RuntimeEventNotification_PermissionModeChanged{PermissionModeChanged: &agentrewire.PermissionModeChanged{Mode: value.Mode}}
 	case agentruntime.SubagentStarted:
@@ -182,7 +199,13 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_Error{Error: &agentrewire.ErrorEvent{Message: message}}
 	case agentruntime.UserMessageEvent:
-		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName}}
+		var origin *agentrewire.TurnOrigin
+		if value.Origin != nil {
+			origin = &agentrewire.TurnOrigin{Kind: value.Origin.Kind, Name: value.Origin.Name, Person: value.Origin.Person}
+		}
+		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{
+			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName, Origin: origin,
+		}}
 	case agentruntime.UnsupportedRequestNotice:
 		frame.Event = &agentrewire.RuntimeEventNotification_UnsupportedRequestNotice{UnsupportedRequestNotice: &agentrewire.UnsupportedRequestNotice{Purpose: string(value.Purpose)}}
 	default:
@@ -257,10 +280,29 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return agentruntime.ExecApprovalResolved{ID: v.GetId(), Status: v.GetStatus(), Decision: v.GetDecision(), ResolvedBy: v.GetResolvedBy(), ResolvedAtMs: v.GetResolvedAtMs()}, nil
 	case *agentrewire.RuntimeEventNotification_ToolApprovalRequested:
 		v := value.ToolApprovalRequested
-		return agentruntime.ToolApprovalRequested{ToolKey: v.GetToolKey(), RequestID: v.GetRequestId(), ToolName: v.GetToolName(), ToolInput: v.GetToolInput()}, nil
+		return agentruntime.ToolApprovalRequested{
+			ToolKey: v.GetToolKey(), RequestID: v.GetRequestId(), ToolName: v.GetToolName(), ToolInput: v.GetToolInput(),
+			PluginSyncID: v.GetPluginSyncId(), PluginName: v.GetPluginName(), PluginIcon: v.GetPluginIcon(),
+		}, nil
 	case *agentrewire.RuntimeEventNotification_ToolApprovalResolved:
 		v := value.ToolApprovalResolved
-		return agentruntime.ToolApprovalResolved{RequestID: v.GetRequestId(), Status: v.GetStatus(), Result: v.GetResult()}, nil
+		return agentruntime.ToolApprovalResolved{
+			RequestID: v.GetRequestId(), Status: v.GetStatus(), Result: v.GetResult(),
+			Decision: v.GetDecision(), AnsweredBy: v.GetAnsweredBy(),
+		}, nil
+	case *agentrewire.RuntimeEventNotification_PluginPage:
+		v := value.PluginPage
+		return agentruntime.PluginPage{
+			PluginSyncID: v.GetPluginSyncId(), PluginName: v.GetPluginName(),
+			Tool: v.GetTool(), CallID: v.GetCallId(), HTML: v.GetHtml(),
+			ResultJSON: v.GetResultJson(), Domains: v.GetDomains(),
+		}, nil
+	case *agentrewire.RuntimeEventNotification_PluginNotice:
+		v := value.PluginNotice
+		return agentruntime.PluginNotice{
+			PluginSyncID: v.GetPluginSyncId(), PluginName: v.GetPluginName(),
+			State: v.GetState(), Reason: v.GetReason(),
+		}, nil
 	case *agentrewire.RuntimeEventNotification_PermissionModeChanged:
 		return agentruntime.PermissionModeChanged{Mode: value.PermissionModeChanged.GetMode()}, nil
 	case *agentrewire.RuntimeEventNotification_SubagentStarted:
@@ -322,7 +364,13 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return out, nil
 	case *agentrewire.RuntimeEventNotification_UserMessage:
 		v := value.UserMessage
-		return agentruntime.UserMessageEvent{Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName()}, nil
+		var origin *agentruntime.TurnOrigin
+		if o := v.GetOrigin(); o != nil {
+			origin = &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
+		}
+		return agentruntime.UserMessageEvent{
+			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(), Origin: origin,
+		}, nil
 	case *agentrewire.RuntimeEventNotification_UnsupportedRequestNotice:
 		return agentruntime.UnsupportedRequestNotice{Purpose: agentruntime.UnsupportedRequestPurpose(value.UnsupportedRequestNotice.GetPurpose())}, nil
 	default:

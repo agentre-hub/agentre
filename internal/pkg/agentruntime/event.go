@@ -201,18 +201,49 @@ type ExecApprovalResolved struct {
 // 用处是让拿 wire 帧的那些面(控制台、远端 Peer Tab)画得出审批卡,而不是一条
 // unrecognized_block 提示。ToolInput 是块里 tool_input 的原始 JSON。
 type ToolApprovalRequested struct {
-	ToolKey   string
-	RequestID string
-	ToolName  string
-	ToolInput json.RawMessage
+	ToolKey      string
+	RequestID    string
+	ToolName     string
+	ToolInput    json.RawMessage
+	PluginSyncID string
+	PluginName   string
+	PluginIcon   string
 }
 
 // ToolApprovalResolved 审批卡的终态(approved / denied / expired),回填同一张
 // ToolApprovalRequested 卡。Result 只在 approved 后有值(执行结果或业务错误摘要)。
 type ToolApprovalResolved struct {
-	RequestID string
-	Status    string
-	Result    string
+	RequestID  string
+	Status     string
+	Result     string
+	Decision   string
+	AnsweredBy string
+}
+
+// PluginPage 是插件工具返回自带页面时落进转录的持久帧。
+type PluginPage struct {
+	PluginSyncID string
+	PluginName   string
+	Tool         string
+	CallID       string
+	HTML         string
+	ResultJSON   json.RawMessage
+	Domains      []string
+}
+
+// PluginNotice 是会话开始时某个已授权插件不可用的行内提示帧。
+type PluginNotice struct {
+	PluginSyncID string
+	PluginName   string
+	State        string
+	Reason       string
+}
+
+// TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
+type TurnOrigin struct {
+	Kind   string `json:"kind,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Person string `json:"person,omitempty"`
 }
 
 // PermissionModeChanged CLI 通报自身 permission_mode 已变更。
@@ -314,6 +345,7 @@ type UserMessageEvent struct {
 	Text             string
 	SourceDevice     devicefp.Initiator
 	SourceDeviceName string
+	Origin           *TurnOrigin
 }
 
 // UnrecognizedBlock 一条发送方投射不出来的转录块,原样往下送(见
@@ -425,6 +457,8 @@ func (Done) isEvent()                     {}
 func (ErrorEvent) isEvent()               {}
 func (ToolApprovalRequested) isEvent()    {}
 func (ToolApprovalResolved) isEvent()     {}
+func (PluginPage) isEvent()               {}
+func (PluginNotice) isEvent()             {}
 func (UnsupportedRequestNotice) isEvent() {}
 
 type ExecApprovalResolution struct {
