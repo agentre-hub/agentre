@@ -208,6 +208,8 @@ describe("agentre-ui package boundary", () => {
    *     @dnd-kit/core + @dnd-kit/sortable（设备排序的 DndContext 与 useSortable 同在包里的
    *     device-sortable-list，宿主从不把自己的 dnd-kit 上下文与它混用；版本范围与两个宿主
    *     自带的那份一致，正常会被去重成一份）。
+   *   - simple-intelligent-ui 本是纯渲染，却放在 peer：它按 commit 从 git 安装，而 pnpm 的
+   *     blockExoticSubdeps 不允许「依赖的依赖」走 git。由两个宿主各自直接声明同一个 pin。
    *
    * 刻意**不声明**的两个：zustand（全局状态属于宿主，包只收 props/ports）、
    * react-router-dom（跳转是外壳能力，该走 ports 而不是包内 `useNavigate`）。

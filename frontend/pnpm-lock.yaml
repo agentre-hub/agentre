@@ -281,6 +281,9 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      simple-intelligent-ui:
+        specifier: github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff
+        version: https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -411,9 +414,6 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
-      simple-intelligent-ui:
-        specifier: github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff
-        version: https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.6.0
@@ -475,6 +475,9 @@ importers:
       react-i18next:
         specifier: ^17.0.8
         version: 17.0.8(i18next@26.3.0(typescript@5.9.3))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@5.9.3)
+      simple-intelligent-ui:
+        specifier: github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff
+        version: https://codeload.github.com/agentre-hub/simple-intelligent-ui/tar.gz/55ef86f53559b303c0004ea5a90d4ab4715fabff(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
