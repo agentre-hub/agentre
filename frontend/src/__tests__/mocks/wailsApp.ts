@@ -918,14 +918,34 @@ export const OpenApp = windowBackedMock("OpenApp", () =>
   Promise.resolve({ kind: "program", url: "" }),
 );
 export const GetAppShare = windowBackedMock("GetAppShare", () =>
-  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
 );
 export const UpdateAppShare = windowBackedMock("UpdateAppShare", () =>
-  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
 );
 export const RotateAppShare = windowBackedMock("RotateAppShare", () =>
-  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
 );
 export const RefreshWebAppShare = windowBackedMock("RefreshWebAppShare", () =>
-  Promise.resolve({ enabled: false, hasPassword: false, expiry: "never", openCount: 0 }),
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
 );
