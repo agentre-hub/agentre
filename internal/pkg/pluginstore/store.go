@@ -267,6 +267,11 @@ func (s *Store) Prune(id, keep string) error {
 // 优先按已安装 Version 比较（未提供 Version 时回退到提交哈希比较）。
 // index 来源优先比较索引条目 Version 与已安装 Version，任一方未知时回退到 sha256 或提交哈希比较。
 func (s *Store) CheckUpdate(ctx context.Context, src Source) (UpdateInfo, error) {
+	if src.ID != "" {
+		if err := pluginspec.ValidateKey(src.ID); err != nil {
+			return UpdateInfo{}, fmt.Errorf("%w: invalid id %q", ErrInvalidSource, src.ID)
+		}
+	}
 	switch src.Type {
 	case SourceTypeDirectory:
 		return UpdateInfo{HasUpdate: false}, nil
@@ -412,6 +417,12 @@ func validateMaterializedDir(dir, expectedID, kind, commit, sha string) (Fetched
 // commitStagingDir 把已校验通过的临时目录原子重命名为 <root>/<id>/<rev>。
 // 若目标已存在则保留既有目录并清理临时目录。
 func (s *Store) commitStagingDir(stagingDir, id, rev string) (string, error) {
+	if err := pluginspec.ValidateKey(id); err != nil {
+		return "", fmt.Errorf("%w: invalid id %q", ErrInvalidSource, id)
+	}
+	if rev == "" || strings.ContainsAny(rev, `/\`) || rev == "." || rev == ".." {
+		return "", fmt.Errorf("%w: invalid revision %q", ErrInvalidSource, rev)
+	}
 	parent := filepath.Join(s.root, id)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return "", fmt.Errorf("create plugin parent dir: %w", err)

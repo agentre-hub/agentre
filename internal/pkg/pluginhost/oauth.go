@@ -317,10 +317,26 @@ func (h *Host) OAuthFinish(ctx context.Context, syncID, state, code, errText str
 }
 
 func (h *Host) oauthHTTPClient() *http.Client {
-	if h.httpClient != nil {
-		return h.httpClient
+	base := h.httpClient
+	if base == nil {
+		base = http.DefaultClient
 	}
-	return http.DefaultClient
+	cloned := *base
+	prevCheck := base.CheckRedirect
+	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		// 拦截 OAuth 发现/注册/令牌请求重定向降级到非回环明文 http，防止授权码与凭据明文泄露。
+		if err := validateHTTPSOrLoopback(req.URL.String()); err != nil {
+			return err
+		}
+		if prevCheck != nil {
+			return prevCheck(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &cloned
 }
 
 func closePendingCancel(p *oauthPending) {
@@ -352,16 +368,11 @@ func (h *Host) savePendingOAuth(p *oauthPending) {
 	h.oauthPending[key] = p
 	h.oauthMu.Unlock()
 
-	if h.isClosed() {
-		return
-	}
 	wait := p.expiresAt.Sub(now)
 	if wait <= 0 {
 		wait = oauthPendingTTL
 	}
-	h.drainWG.Add(1)
-	go func() {
-		defer h.drainWG.Done()
+	h.goDrain(func() {
 		timer := h.clock.After(wait)
 		select {
 		case <-p.cancel:
@@ -388,7 +399,7 @@ func (h *Host) savePendingOAuth(p *oauthPending) {
 			entry.setNeedsLogin("oauth login timed out")
 			h.notifyChange(p.syncID)
 		}
-	}()
+	})
 }
 
 func (h *Host) consumePendingOAuth(syncID, state string) (*oauthPending, bool) {

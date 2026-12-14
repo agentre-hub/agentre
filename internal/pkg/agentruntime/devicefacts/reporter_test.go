@@ -3,6 +3,7 @@ package devicefacts_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -261,4 +262,63 @@ func TestReporter_NotifyFastChange_DebouncesRebuildsOnlyPluginsAppsAndSkipsWhenE
 	mu.Lock()
 	assert.Len(t, uploads, 2, "unchanged plugins/apps must not trigger another upload")
 	mu.Unlock()
+}
+
+// Given 轻量上报采集返回的插件原因或应用图标超出 server 接收上限，When NotifyFastChange 触发上报，
+// Then fastUpdateAndUpload 与 Collect 一样先做 Sanitize 截断/省略，避免整份报告被 server 拒收或指纹漂移。
+func TestReporter_NotifyFastChange_SanitizesOversizedPluginsAndApps(t *testing.T) {
+	ctx := context.Background()
+
+	var mu sync.Mutex
+	var uploads []syncwire.DeviceFactsReport
+	oversizedReason := strings.Repeat("x", devicefacts.MaxFactReasonBytes+200)
+	oversizedIcon := "data:image/png;base64," + strings.Repeat("A", devicefacts.MaxFactAppIconBytes+100)
+
+	rawPlugins := []syncwire.DevicePlugin{{
+		SyncID: "plg-1",
+		State:  syncwire.PluginStateFailed,
+		Reason: oversizedReason,
+	}}
+	rawApps := []syncwire.DeviceApp{{
+		ID:    "app-1",
+		State: syncwire.AppStateRunning,
+		Icon:  oversizedIcon,
+	}}
+
+	r := devicefacts.NewReporter(
+		func(context.Context) (syncwire.DeviceFactsReport, error) {
+			return syncwire.DeviceFactsReport{
+				Plugins: devicefacts.SanitizeDevicePlugins([]syncwire.DevicePlugin{{SyncID: "plg-1", State: syncwire.PluginStateReady}}),
+				Apps:    devicefacts.SanitizeDeviceApps(rawApps),
+			}, nil
+		},
+		func(_ context.Context, rep *syncwire.DeviceFactsReport) error {
+			mu.Lock()
+			uploads = append(uploads, *rep)
+			mu.Unlock()
+			return nil
+		},
+		devicefacts.WithFastSections(
+			func(context.Context) []syncwire.DevicePlugin { return rawPlugins },
+			func(context.Context) []syncwire.DeviceApp { return rawApps },
+		),
+		devicefacts.WithFastDebounce(20*time.Millisecond),
+	)
+
+	require.NoError(t, r.Connected(ctx))
+	r.NotifyFastChange()
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(uploads) == 2
+	}, time.Second, 10*time.Millisecond)
+
+	mu.Lock()
+	last := uploads[1]
+	mu.Unlock()
+	require.Len(t, last.Plugins, 1)
+	assert.LessOrEqual(t, len(last.Plugins[0].Reason), devicefacts.MaxFactReasonBytes, "fast report must truncate oversized plugin reason")
+	require.Len(t, last.Apps, 1)
+	assert.Empty(t, last.Apps[0].Icon, "fast report must omit oversized app icon")
 }

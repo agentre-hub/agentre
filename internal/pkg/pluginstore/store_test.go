@@ -167,6 +167,15 @@ func TestStore_DirectorySourceAndLifecycle(t *testing.T) {
 				t.Fatalf("Prune(%q) err = %v, want ErrInvalidSource", badID, err)
 			}
 		}
+
+		// CheckUpdate 也必须拒绝非法 src.ID，避免拼接缓存路径越出 store 根目录。
+		if _, err := st.CheckUpdate(context.Background(), Source{
+			ID:   "../escape",
+			Type: SourceTypeGit,
+			URL:  "https://example.com/repo.git",
+		}); !errors.Is(err, ErrInvalidSource) {
+			t.Fatalf("CheckUpdate with traversal ID err = %v, want ErrInvalidSource", err)
+		}
 	})
 }
 

@@ -348,3 +348,96 @@ func TestArchiveFetch_ReturnsArchiveURLOnFetched(t *testing.T) {
 		t.Fatalf("fetched.Archive = %q, want %q", fetched.Archive, archiveURL)
 	}
 }
+
+func TestArchiveExtract_RejectsChainedSymlinkEscapeAndDirTraversal(t *testing.T) {
+	t.Run("chained relative symlinks cannot write outside staging root", func(t *testing.T) {
+		base := t.TempDir()
+		storeRoot := filepath.Join(base, "store")
+		outsideTarget := filepath.Join(storeRoot, "escaped.txt")
+
+		raw, sum := buildTarGz(t, []tarItem{
+			// a/b 指向根目录，再经 a/b/pwn 落到根目录下指向 ../escaped.txt，随后用普通文件跟随写入根目录外。
+			{name: "a/b", typeflag: tar.TypeSymlink, linkname: ".."},
+			{name: "a/b/pwn", typeflag: tar.TypeSymlink, linkname: "../escaped.txt"},
+			{name: "pwn", body: []byte("pwned")},
+			{name: "plugin.json", body: []byte(`{"name":"demo","version":"1.0.0"}`)},
+		})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(raw)
+		}))
+		defer srv.Close()
+
+		st := New(storeRoot, WithAllowLoopbackHTTP(true))
+		_, err := st.Fetch(context.Background(), Source{
+			ID:      "chained-sym",
+			Type:    SourceTypeIndex,
+			Archive: srv.URL + "/evil.tar.gz",
+			SHA256:  sum,
+		})
+		if !errors.Is(err, ErrUnsafeArchive) {
+			t.Fatalf("err = %v, want ErrUnsafeArchive", err)
+		}
+		if _, statErr := os.Stat(outsideTarget); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("file was created outside staging root: %s (stat err = %v)", outsideTarget, statErr)
+		}
+	})
+
+	t.Run("directory entry cannot traverse an existing symlink", func(t *testing.T) {
+		base := t.TempDir()
+		storeRoot := filepath.Join(base, "store")
+		outsideDir := filepath.Join(storeRoot, "escaped-dir")
+
+		raw, sum := buildTarGz(t, []tarItem{
+			{name: "a/b", typeflag: tar.TypeSymlink, linkname: ".."},
+			{name: "a/b/dirlink", typeflag: tar.TypeSymlink, linkname: ".."},
+			{name: "dirlink/escaped-dir", typeflag: tar.TypeDir},
+			{name: "plugin.json", body: []byte(`{"name":"demo","version":"1.0.0"}`)},
+		})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(raw)
+		}))
+		defer srv.Close()
+
+		st := New(storeRoot, WithAllowLoopbackHTTP(true))
+		_, err := st.Fetch(context.Background(), Source{
+			ID:      "dir-sym",
+			Type:    SourceTypeIndex,
+			Archive: srv.URL + "/evil-dir.tar.gz",
+			SHA256:  sum,
+		})
+		if !errors.Is(err, ErrUnsafeArchive) {
+			t.Fatalf("err = %v, want ErrUnsafeArchive", err)
+		}
+		if _, statErr := os.Stat(outsideDir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("directory was created outside staging root: %s (stat err = %v)", outsideDir, statErr)
+		}
+	})
+}
+
+func TestArchiveFetch_RejectsTraversalPluginNameWhenIDEmpty(t *testing.T) {
+	base := t.TempDir()
+	storeRoot := filepath.Join(base, "store")
+	escapedDir := filepath.Join(base, "escaped")
+
+	raw, sum := buildTarGz(t, []tarItem{
+		{name: "plugin.json", body: []byte(`{"name":"../escaped","version":"1.0.0"}`)},
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(raw)
+	}))
+	defer srv.Close()
+
+	st := New(storeRoot, WithAllowLoopbackHTTP(true))
+	_, err := st.Fetch(context.Background(), Source{
+		Kind:    KindPlugin,
+		Type:    SourceTypeIndex,
+		Archive: srv.URL + "/evil-name.tar.gz",
+		SHA256:  sum,
+	})
+	if !errors.Is(err, ErrInvalidSource) {
+		t.Fatalf("err = %v, want ErrInvalidSource", err)
+	}
+	if _, statErr := os.Stat(escapedDir); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("plugin was committed outside store root: %s (stat err = %v)", escapedDir, statErr)
+	}
+}

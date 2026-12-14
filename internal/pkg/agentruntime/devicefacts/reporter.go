@@ -196,10 +196,10 @@ func (r *Reporter) fastUpdateAndUpload(ctx context.Context) {
 	r.mu.Unlock()
 
 	if r.fastPlugins != nil {
-		report.Plugins = r.fastPlugins(ctx)
+		report.Plugins = SanitizeDevicePlugins(r.fastPlugins(ctx))
 	}
 	if r.fastApps != nil {
-		report.Apps = r.fastApps(ctx)
+		report.Apps = SanitizeDeviceApps(r.fastApps(ctx))
 	}
 
 	r.mu.Lock()

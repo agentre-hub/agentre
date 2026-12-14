@@ -887,10 +887,32 @@ func (h *Handlers) scrubPluginSecrets(syncID, text string) string {
 		return text
 	}
 	secrets := make([]string, 0, len(keys))
-	for _, k := range keys {
-		if v, ok, err := h.PluginSecrets.Get(syncID, k); err == nil && ok && v != "" {
+	add := func(v string) {
+		if v != "" {
 			secrets = append(secrets, v)
 		}
+	}
+	for _, k := range keys {
+		v, ok, err := h.PluginSecrets.Get(syncID, k)
+		if err != nil || !ok || v == "" {
+			continue
+		}
+		if k == pluginhost.OAuthSecretKey {
+			var rec struct {
+				AccessToken  string `json:"access_token"`
+				RefreshToken string `json:"refresh_token"`
+				ClientSecret string `json:"client_secret"`
+				IDToken      string `json:"id_token"`
+			}
+			if json.Unmarshal([]byte(v), &rec) == nil {
+				add(rec.AccessToken)
+				add(rec.RefreshToken)
+				add(rec.ClientSecret)
+				add(rec.IDToken)
+				continue
+			}
+		}
+		add(v)
 	}
 	return redactString(text, secrets)
 }

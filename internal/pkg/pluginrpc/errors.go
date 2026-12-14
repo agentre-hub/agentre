@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
@@ -393,8 +395,11 @@ func redactString(text string, secrets []string) string {
 	if text == "" || len(secrets) == 0 {
 		return text
 	}
+	// 按长度降序替换，防止短密钥先吃掉长密钥前缀而漏出后半段。
+	ordered := slices.Clone(secrets)
+	sort.Slice(ordered, func(i, j int) bool { return len(ordered[i]) > len(ordered[j]) })
 	out := text
-	for _, s := range secrets {
+	for _, s := range ordered {
 		if s == "" {
 			continue
 		}

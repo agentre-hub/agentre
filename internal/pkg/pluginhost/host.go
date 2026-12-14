@@ -37,6 +37,8 @@ type Host struct {
 	oauthMu      sync.Mutex
 	oauthPending map[string]*oauthPending
 
+	wgMu        sync.Mutex
+	wgClosed    bool
 	reconcileWG sync.WaitGroup
 	drainWG     sync.WaitGroup
 }
@@ -104,6 +106,36 @@ func (h *Host) getEntry(syncID string) *pluginEntry {
 	return h.entries[syncID]
 }
 
+func (h *Host) goReconcile(fn func()) bool {
+	h.wgMu.Lock()
+	if h.wgClosed {
+		h.wgMu.Unlock()
+		return false
+	}
+	h.reconcileWG.Add(1)
+	h.wgMu.Unlock()
+	go func() {
+		defer h.reconcileWG.Done()
+		fn()
+	}()
+	return true
+}
+
+func (h *Host) goDrain(fn func()) bool {
+	h.wgMu.Lock()
+	if h.wgClosed {
+		h.wgMu.Unlock()
+		return false
+	}
+	h.drainWG.Add(1)
+	h.wgMu.Unlock()
+	go func() {
+		defer h.drainWG.Done()
+		fn()
+	}()
+	return true
+}
+
 // Close 停止全部插件连接与后台收敛/排空协程，不留子进程与孤儿。
 func (h *Host) Close(ctx context.Context) error {
 	h.mu.Lock()
@@ -114,6 +146,10 @@ func (h *Host) Close(ctx context.Context) error {
 	}
 	h.entries = make(map[string]*pluginEntry)
 	h.mu.Unlock()
+
+	h.wgMu.Lock()
+	h.wgClosed = true
+	h.wgMu.Unlock()
 
 	// 先取消宿主级上下文，立刻中断所有在途连接与刷新。
 	h.hostCancel()

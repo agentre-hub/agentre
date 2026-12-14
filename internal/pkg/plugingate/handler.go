@@ -34,6 +34,12 @@ func (g *Gate) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	st, authed := g.lookupSessionByToken(bearerToken(r))
+	if !authed {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	var rpc struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
@@ -45,12 +51,6 @@ func (g *Gate) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&rpc); err != nil {
 		writeRPCError(w, nil, -32700, "parse error")
-		return
-	}
-
-	st, authed := g.lookupSessionByToken(bearerToken(r))
-	if !authed {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 

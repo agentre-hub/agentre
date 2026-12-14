@@ -680,6 +680,24 @@ func TestHandlers_PluginLifecycleAndOAuthAndBind(t *testing.T) {
 		assert.NotContains(t, resp.Text, "top-secret-xyz")
 	})
 
+	t.Run("plugin log scrubs OAuth JSON token fields and longer overlapping secrets first", func(t *testing.T) {
+		t.Parallel()
+		h, ph, secrets, _, _, _, _, _, _, _ := newTestHandlers()
+		oauthJSON := `{"access_token":"oa_access_999","refresh_token":"oa_refresh_888","client_secret":"oa_client_777","id_token":"oa_id_666"}`
+		require.NoError(t, secrets.Set("plug-1", pluginhost.OAuthSecretKey, oauthJSON))
+		require.NoError(t, secrets.Set("plug-1", "A_SHORT", "pref_1234"))
+		require.NoError(t, secrets.Set("plug-1", "B_LONG", "pref_1234_suffix_5678"))
+		ph.logs["plug-1"] = "a=oa_access_999 r=oa_refresh_888 c=oa_client_777 i=oa_id_666 long=pref_1234_suffix_5678"
+
+		resp, err := h.PluginPort().Log(context.Background(), &agentrewire.PluginLogRequest{PluginSyncId: "plug-1"})
+		require.NoError(t, err)
+		assert.NotContains(t, resp.Text, "oa_access_999")
+		assert.NotContains(t, resp.Text, "oa_refresh_888")
+		assert.NotContains(t, resp.Text, "oa_client_777")
+		assert.NotContains(t, resp.Text, "oa_id_666")
+		assert.NotContains(t, resp.Text, "suffix_5678")
+	})
+
 	t.Run("oauth finish scrubs auth code on error and maps state invalid", func(t *testing.T) {
 		t.Parallel()
 		h, ph, _, _, _, _, _, _, _, _ := newTestHandlers()

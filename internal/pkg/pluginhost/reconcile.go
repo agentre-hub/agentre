@@ -96,13 +96,19 @@ func (h *Host) scheduleReconcile(entry *pluginEntry) {
 	entry.reconciling = true
 	entry.mu.Unlock()
 
-	h.reconcileWG.Add(1)
-	go h.runEntryReconcile(entry)
+	if !h.goReconcile(func() {
+		h.runEntryReconcile(entry)
+	}) {
+		entry.mu.Lock()
+		entry.reconciling = false
+		entry.reconcilePending = false
+		entry.broadcastLocked()
+		entry.mu.Unlock()
+	}
 }
 
 // runEntryReconcile 串行执行单个插件的全部收敛请求；并发到达的新定义或 Retry 会合并，最新定义胜出。
 func (h *Host) runEntryReconcile(entry *pluginEntry) {
-	defer h.reconcileWG.Done()
 	for {
 		entry.mu.Lock()
 		if !entry.reconcilePending || entry.removed || h.isClosed() {
@@ -341,8 +347,9 @@ func (h *Host) finishConnect(
 
 	// 非常驻插件在完成首次工具探测（或唤醒）后启动 10 分钟空闲停止监控。
 	if !def.Resident {
-		cg.bgWG.Add(1)
-		go h.runIdleLoop(entry, cg)
+		cg.goBG(func() {
+			h.runIdleLoop(entry, cg)
+		})
 	}
 }
 
@@ -354,6 +361,9 @@ func (h *Host) stopEntry(entry *pluginEntry, removed bool) {
 	oldCG := entry.active
 	inFlightNow := entry.activeCalls
 	entry.active = nil
+	if oldCG != nil && inFlightNow > 0 {
+		entry.drainingCG = oldCG
+	}
 	entry.idleStopped = false
 	entry.routes = nil
 	if !removed {
@@ -370,12 +380,18 @@ func (h *Host) stopEntry(entry *pluginEntry, removed bool) {
 
 	if oldCG != nil {
 		if inFlightNow > 0 {
-			h.drainWG.Add(1)
-			go func() {
-				defer h.drainWG.Done()
+			drainFn := func() {
 				oldCG.inFlight.Wait()
 				oldCG.close(context.Background())
-			}()
+				entry.mu.Lock()
+				if entry.drainingCG == oldCG {
+					entry.drainingCG = nil
+				}
+				entry.mu.Unlock()
+			}
+			if !h.goDrain(drainFn) {
+				drainFn()
+			}
 		} else {
 			oldCG.close(context.Background())
 		}
@@ -387,7 +403,6 @@ func (h *Host) stopEntry(entry *pluginEntry, removed bool) {
 }
 
 func (h *Host) runIdleLoop(entry *pluginEntry, cg *connGroup) {
-	defer cg.bgWG.Done()
 	wait := h.idleTimeout
 	for {
 		timer := h.clock.After(wait)
@@ -417,16 +432,21 @@ func (h *Host) runIdleLoop(entry *pluginEntry, cg *connGroup) {
 		}
 		// 达到空闲阈值：停止进程/连接，但对外保持 ready 与已缓存工具列表。
 		entry.active = nil
+		entry.drainingCG = cg
 		entry.idleStopped = true
 		entry.broadcastLocked()
 		entry.mu.Unlock()
 
 		// 不能在 bgWG 内部等待自身退出，因此另起协程关闭连接。
-		h.drainWG.Add(1)
-		go func() {
-			defer h.drainWG.Done()
+		// 若宿主正在 Close，h.Close 会从 entry.drainingCG 关闭 cg。
+		h.goDrain(func() {
 			cg.close(context.Background())
-		}()
+			entry.mu.Lock()
+			if entry.drainingCG == cg {
+				entry.drainingCG = nil
+			}
+			entry.mu.Unlock()
+		})
 		return
 	}
 }

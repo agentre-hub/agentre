@@ -134,6 +134,11 @@ func (s *Store) extractTarGz(r io.Reader, dstRoot string) error {
 	}
 	defer func() { _ = gz.Close() }()
 
+	realRoot, err := filepath.EvalSymlinks(dstRoot)
+	if err != nil {
+		return err
+	}
+
 	tr := tar.NewReader(gz)
 	entries := 0
 	var totalBytes int64
@@ -165,29 +170,34 @@ func (s *Store) extractTarGz(r io.Reader, dstRoot string) error {
 			continue
 		}
 
-		target := filepath.Join(dstRoot, filepath.FromSlash(rel))
+		target := filepath.Join(realRoot, filepath.FromSlash(rel))
+		parentRel := filepath.ToSlash(filepath.Dir(filepath.FromSlash(rel)))
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if _, err := safeMkdirAll(realRoot, rel); err != nil {
 				return err
 			}
 		case tar.TypeReg:
 			if hdr.Size < 0 {
 				return fmt.Errorf("%w: negative file size for %q", ErrUnsafeArchive, hdr.Name)
 			}
-			if totalBytes+hdr.Size > s.maxExtractedBytes {
+			if hdr.Size > s.maxExtractedBytes-totalBytes {
 				return fmt.Errorf("%w: extracted size exceeds %d bytes", ErrArchiveTooLarge, s.maxExtractedBytes)
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if _, err := safeMkdirAll(realRoot, parentRel); err != nil {
 				return err
 			}
-			if err := ensureParentWithinRoot(dstRoot, filepath.Dir(target)); err != nil {
-				return err
+			if linfo, lerr := os.Lstat(target); lerr == nil {
+				if linfo.Mode()&os.ModeSymlink != 0 || linfo.IsDir() {
+					return fmt.Errorf("%w: cannot overwrite non-regular entry %q", ErrUnsafeArchive, hdr.Name)
+				}
+			} else if !errors.Is(lerr, os.ErrNotExist) {
+				return lerr
 			}
 
 			perm := sanitizeFileMode(fs.FileMode(hdr.Mode))
-			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm) //nolint:gosec // G304: 路径已通过 sanitizeTarPath 与根边界检查
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm) //nolint:gosec // G304: 路径已通过 sanitizeTarPath 与逐段防符号链接父目录检查
 			if err != nil {
 				return err
 			}
@@ -205,13 +215,15 @@ func (s *Store) extractTarGz(r io.Reader, dstRoot string) error {
 				return fmt.Errorf("%w: extracted size exceeds %d bytes", ErrArchiveTooLarge, s.maxExtractedBytes)
 			}
 		case tar.TypeSymlink:
-			if err := validateTarSymlink(dstRoot, target, hdr.Linkname); err != nil {
+			if _, err := safeMkdirAll(realRoot, parentRel); err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+			if _, lerr := os.Lstat(target); lerr == nil {
+				return fmt.Errorf("%w: symlink target path already exists: %q", ErrUnsafeArchive, hdr.Name)
+			} else if !errors.Is(lerr, os.ErrNotExist) {
+				return lerr
 			}
-			if err := ensureParentWithinRoot(dstRoot, filepath.Dir(target)); err != nil {
+			if err := validateTarSymlink(realRoot, target, hdr.Linkname); err != nil {
 				return err
 			}
 			if err := os.Symlink(hdr.Linkname, target); err != nil {
@@ -223,6 +235,41 @@ func (s *Store) extractTarGz(r io.Reader, dstRoot string) error {
 		}
 	}
 	return nil
+}
+
+// safeMkdirAll 在 realRoot 下逐段创建目录，拒绝穿过任何既有符号链接或普通文件，
+// 防止归档借由先写入的相对符号链接把后续文件或目录落到解压根目录之外。
+func safeMkdirAll(realRoot, relDir string) (string, error) {
+	if relDir == "" || relDir == "." {
+		return realRoot, nil
+	}
+	cur := realRoot
+	for _, seg := range strings.Split(relDir, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			return "", fmt.Errorf("%w: path escapes root: %q", ErrUnsafeArchive, relDir)
+		}
+		cur = filepath.Join(cur, seg)
+		linfo, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			if mkErr := os.Mkdir(cur, 0o755); mkErr != nil {
+				return "", mkErr
+			}
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if linfo.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("%w: parent dir %q traverses symlink", ErrUnsafeArchive, relDir)
+		}
+		if !linfo.IsDir() {
+			return "", fmt.Errorf("%w: parent path %q is not a directory", ErrUnsafeArchive, relDir)
+		}
+	}
+	return cur, nil
 }
 
 func sanitizeTarPath(name string) (string, error) {

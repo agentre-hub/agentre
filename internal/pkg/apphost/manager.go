@@ -547,6 +547,28 @@ func (m *Manager) startLocked(ctx context.Context, appID string, cancellableBySt
 	if startErr != nil {
 		cancel()
 		m.revokeIdentity(appID)
+		m.mu.Lock()
+		if cur, exists := m.apps[appID]; exists && cur.gen == attempt.gen && cur.attempt == attempt {
+			cur.gen++
+			cur.attempt = nil
+			m.releasePortLocked(appID, attempt.port)
+			cur.port = 0
+			if errors.Is(startErr, context.Canceled) || errors.Is(startErr, context.DeadlineExceeded) {
+				cur.state = StateStopped
+				cur.reason = ""
+				cur.detail = ""
+			} else {
+				cur.state = StateFailed
+				cur.reason = ReasonStartFailed
+				cur.detail = startErr.Error()
+			}
+			snap := m.snapshotLocked(cur)
+			m.mu.Unlock()
+			m.suspendMapping(context.Background(), appID)
+			m.emitChange(snap)
+			return snap, startErr
+		}
+		m.mu.Unlock()
 		snap, _ := m.Get(appID)
 		return snap, startErr
 	}
@@ -1199,8 +1221,8 @@ func (m *Manager) waitHTTPReady(parentCtx, attemptCtx context.Context, appID str
 	}
 	probeURL := fmt.Sprintf("http://127.0.0.1:%d%s", attempt.port, entryPath)
 
-	deadlineCtx, deadlineCancel := context.WithTimeout(attemptCtx, m.startTimeout)
-	defer deadlineCancel()
+	startTimer := time.NewTimer(m.startTimeout)
+	defer startTimer.Stop()
 
 	ticker := time.NewTicker(m.probeInterval)
 	defer ticker.Stop()
@@ -1213,7 +1235,7 @@ func (m *Manager) waitHTTPReady(parentCtx, attemptCtx context.Context, appID str
 		default:
 		}
 
-		if m.probeOnce(deadlineCtx, probeURL) {
+		if m.probeOnce(attemptCtx, probeURL) {
 			m.mu.Lock()
 			entry, ok := m.apps[appID]
 			if !ok || m.closed || entry.gen != attempt.gen || entry.attempt != attempt {
@@ -1284,7 +1306,7 @@ func (m *Manager) waitHTTPReady(parentCtx, attemptCtx context.Context, appID str
 				return snap, parentCtx.Err()
 			}
 			return snap, context.Canceled
-		case <-deadlineCtx.Done():
+		case <-startTimer.C:
 			return m.handleStartTimeout(appID, attempt, entryPath)
 		case <-ticker.C:
 		}

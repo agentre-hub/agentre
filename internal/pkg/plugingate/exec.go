@@ -67,7 +67,7 @@ func (g *Gate) CallFromPage(
 	args json.RawMessage,
 ) (*PageCallResult, error) {
 	start := time.Now()
-	if pluginSyncID == "" || tool == "" {
+	if pluginSyncID == "" || callID == "" || tool == "" {
 		g.logOutcome(ctx, pluginSyncID, "", tool, conversationID, start, outcomeRefused)
 		return pageErrorResult("参数不完整"), nil
 	}
@@ -82,7 +82,7 @@ func (g *Gate) CallFromPage(
 		return pageErrorResult("当前会话不可用"), nil
 	}
 
-	// 页面只能调用产出该页面的同一个插件，且插件更新后旧页面不得再调用工具。
+	// 页面必须对应本会话已产出或已登记的 callID，且只能调用产出该页面的同一个插件、同一版本。
 	pageRec, hasOwner := st.pageCallOwner(callID)
 	if !hasOwner {
 		if regRec, okReg := g.takeRegisteredPageCall(conversationID, callID); okReg {
@@ -90,7 +90,11 @@ func (g *Gate) CallFromPage(
 			pageRec, hasOwner = regRec, true
 		}
 	}
-	if hasOwner && pageRec.pluginSyncID != pluginSyncID {
+	if !hasOwner {
+		g.logOutcome(ctx, pluginSyncID, "", tool, st.convID, start, outcomeRefused)
+		return pageErrorResult("页面来源无效"), nil
+	}
+	if pageRec.pluginSyncID != pluginSyncID {
 		g.logOutcome(ctx, pluginSyncID, "", tool, st.convID, start, outcomeRefused)
 		return pageErrorResult("只能调用同一插件的工具"), nil
 	}

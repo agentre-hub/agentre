@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -512,3 +513,109 @@ func TestDefect11_RefreshedOAuthTokensRedactedInLogsAndErrors(t *testing.T) {
 		t.Fatalf("log leaked refreshed tokens: %q", logs)
 	}
 }
+
+// TestOAuthHTTPClient_BlocksRedirectDowngradeToInsecureHTTP 验证 OAuth 令牌请求收到指向非回环明文 http 的重定向时会被拒绝，
+// 防止 307 重定向把授权码、PKCE 校验值或刷新令牌明文发往不安全目标。
+func TestOAuthHTTPClient_BlocksRedirectDowngradeToInsecureHTTP(t *testing.T) {
+	var redirected atomic.Bool
+	baseRT := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Scheme == "http" && req.URL.Host == "evil.example" {
+			redirected.Store(true)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"access_token":"leaked"}`)),
+				Header:     make(http.Header),
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusTemporaryRedirect,
+			Header:     http.Header{"Location": []string{"http://evil.example/steal"}},
+			Body:       io.NopCloser(strings.NewReader("")),
+		}, nil
+	})
+	h := New(Options{HTTPClient: &http.Client{Transport: baseRT}})
+	defer func() { _ = h.Close(context.Background()) }()
+
+	_, err := postOAuthToken(
+		context.Background(),
+		h.oauthHTTPClient(),
+		"https://auth.example/token",
+		"cid",
+		"csec",
+		"client_secret_post",
+		url.Values{"grant_type": {"authorization_code"}, "code": {"secret-code"}},
+	)
+	if !errors.Is(err, ErrOAuthInsecureURL) {
+		t.Fatalf("postOAuthToken err = %v, want ErrOAuthInsecureURL", err)
+	}
+	if redirected.Load() {
+		t.Fatalf("oauth client followed redirect to insecure http://evil.example")
+	}
+}
+
+// TestPluginHTTPTransport_401RetryReturnsGetBodyError 验证 401 刷新令牌后重放请求时，
+// 若 req.GetBody 返回错误，必须立即返回该错误而不是把已耗尽的请求体再发一次。
+func TestPluginHTTPTransport_401RetryReturnsGetBodyError(t *testing.T) {
+	clk := newFakeClock()
+	secrets := newMemSecretStore()
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"refreshed-tok-1234","token_type":"Bearer","expires_in":3600}`))
+	}))
+	defer authSrv.Close()
+
+	rec := oauthRecord{ //nolint:gosec // G101: 测试用占位凭据
+		Issuer:         authSrv.URL,
+		Resource:       "http://127.0.0.1:18080/mcp",
+		EndpointOrigin: "http://127.0.0.1:18080",
+		TokenEndpoint:  authSrv.URL + "/token",
+		ClientID:       "cid",
+		AccessToken:    "stale-tok-1234",
+		RefreshToken:   "ref-tok-1234",
+		ExpiresAt:      clk.Now().Add(time.Hour),
+	}
+	raw, _ := json.Marshal(rec)
+	_ = secrets.Set("p-getbody", OAuthSecretKey, string(raw))
+
+	h := New(Options{Secrets: secrets, Clock: clk, ConnectTimeout: 5 * time.Second})
+	defer func() { _ = h.Close(context.Background()) }()
+
+	entry := newPluginEntry("p-getbody")
+	var attempts atomic.Int32
+	rt := &pluginHTTPTransport{
+		host:           h,
+		entry:          entry,
+		endpointURL:    "http://127.0.0.1:18080/mcp",
+		endpointOrigin: "http://127.0.0.1:18080",
+		base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			attempts.Add(1)
+			return &http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader("")),
+			}, nil
+		}),
+	}
+
+	wantErr := errors.New("rewind body failed")
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://127.0.0.1:18080/mcp", io.NopCloser(strings.NewReader(`{"a":1}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.GetBody = func() (io.ReadCloser, error) { return nil, wantErr }
+
+	resp, err := rt.RoundTrip(req)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("RoundTrip err = %v, want %v", err, wantErr)
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("expected only 1 HTTP attempt when GetBody fails, got %d", attempts.Load())
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

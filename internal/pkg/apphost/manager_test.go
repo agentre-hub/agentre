@@ -1022,3 +1022,101 @@ func TestManager_IconDataURI_InstallUpdateRetryAndLegacyRecord(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, gotBroken.Icon, "broken legacy record must never expose relative path as icon")
 }
+
+// Given 已停止的应用，When 用已取消的 ctx 调用 Start，
+// Then 状态回退为 stopped 且释放端口，随后用正常 ctx 调用 Start 可以成功启动。
+func TestStart_CanceledContextDoesNotStickInStartingOrLeakPort(t *testing.T) {
+	root := t.TempDir()
+	recs := newMemRecords()
+	secs := newMemSecrets()
+	ident := newFakeIdentity("http://127.0.0.1:1")
+	mapper := newFakeMapper()
+
+	appDir := t.TempDir()
+	writeAppManifest(t, appDir, map[string]any{
+		"id":      "cancel-start-app",
+		"name":    "Cancel Start App",
+		"version": "1.0.0",
+		"kind":    "program",
+		"run":     httpHelperRun(),
+		"config": map[string]any{
+			helperModeEnv: map[string]any{"type": "string", "default": modeHTTPServer},
+		},
+	})
+
+	mgr, err := New(context.Background(), Config{
+		Records:       recs,
+		Secrets:       secs,
+		Identity:      ident,
+		Mapper:        mapper,
+		AppsDir:       filepath.Join(root, "apps"),
+		DataDir:       filepath.Join(root, "data"),
+		StartTimeout:  5 * time.Second,
+		ProbeInterval: 15 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close(context.Background()) }()
+
+	installed, err := mgr.Install(context.Background(), InstallRequest{Dir: appDir, Managed: false})
+	require.NoError(t, err)
+	require.Equal(t, StateRunning, installed.State)
+
+	_, err = mgr.Stop(context.Background(), "cancel-start-app")
+	require.NoError(t, err)
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	snap, startErr := mgr.Start(canceledCtx, "cancel-start-app")
+	require.ErrorIs(t, startErr, context.Canceled)
+	assert.Equal(t, StateStopped, snap.State, "canceled Start must not leave app stuck in starting")
+	assert.Zero(t, snap.Port, "canceled Start must release reserved port")
+
+	restarted, err := mgr.Start(context.Background(), "cancel-start-app")
+	require.NoError(t, err)
+	assert.Equal(t, StateRunning, restarted.State)
+	assert.NotZero(t, restarted.Port)
+}
+
+// Given 启动探测等待中（远未达到 StartTimeout），When 并发调用 Stop 取消启动，
+// Then 每次都稳定落到 StateStopped，绝不会因 deadlineCtx 继承 attemptCtx 被误判为 StateFailed/start_timeout。
+func TestWaitHTTPReady_StopNeverMisclassifiedAsStartTimeout(t *testing.T) {
+	mgr, _, _, _, _ := newTestManager(t, func(c *Config) {
+		c.StartTimeout = 10 * time.Second
+		c.ProbeInterval = 50 * time.Millisecond
+	})
+	hangDir := t.TempDir()
+	writeAppManifest(t, hangDir, map[string]any{
+		"id":      "stop-not-timeout",
+		"name":    "Stop Not Timeout",
+		"version": "1.0.0",
+		"kind":    "program",
+		"run":     httpHelperRun(),
+		"config": map[string]any{
+			helperModeEnv: map[string]any{"type": "string", "default": modeHang},
+		},
+	})
+
+	// 安装时用立即取消，或者先安装再反复 Start + Stop。
+	// 先安装一次（用短取消让记录入库），再连续 8 次 Start+Stop 压测 select 竞争。
+	ctxInstall, cancelInstall := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	_, _ = mgr.Install(ctxInstall, InstallRequest{Dir: hangDir})
+	cancelInstall()
+
+	for i := range 8 {
+		startDone := make(chan error, 1)
+		go func() {
+			_, err := mgr.Start(context.Background(), "stop-not-timeout")
+			startDone <- err
+		}()
+		require.Eventually(t, func() bool {
+			a, err := mgr.Get("stop-not-timeout")
+			return err == nil && a.State == StateStarting
+		}, 2*time.Second, 5*time.Millisecond)
+
+		stopped, err := mgr.Stop(context.Background(), "stop-not-timeout")
+		require.NoError(t, err)
+		require.Equal(t, StateStopped, stopped.State, "iteration %d: Stop during starting was misclassified as %s (%s)", i, stopped.State, stopped.Reason)
+		assert.NotErrorIs(t, <-startDone, ErrStartTimeout)
+	}
+}

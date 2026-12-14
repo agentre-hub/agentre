@@ -525,3 +525,40 @@ func TestProcess_GivenARunningProcess_WhenStartingAgain_ThenItStaysTheSingleChil
 	assert.Same(t, first, p.Stdin())
 	assert.Equal(t, 1, states.count(StateRunning))
 }
+
+// Given 进程启动中（可能正在 spawn 写入 r.cmd），When 并发调用 Stop，
+// Then Stop 在合理时间内稳定返回、子进程被回收且最终状态为 stopped，不发生死锁。
+func TestProcess_GivenConcurrentStartAndStop_ThenStopNeverDeadlocks(t *testing.T) {
+	for range 8 {
+		spec := helperSpec("echo")
+		spec.PipeStdio = true
+		spec.Restart = true
+		p := New(spec)
+
+		startDone := make(chan error, 1)
+		go func() {
+			startDone <- p.Start(context.Background())
+		}()
+
+		stopDone := make(chan error, 1)
+		go func() {
+			stopDone <- p.Stop(context.Background())
+		}()
+
+		select {
+		case err := <-startDone:
+			_ = err
+		case <-time.After(5 * time.Second):
+			t.Fatal("Start deadlocked under concurrent Stop")
+		}
+		select {
+		case err := <-stopDone:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("Stop deadlocked under concurrent Start")
+		}
+		// 如果 Stop 抢在 Start 写 p.run 之前返回，再补停一次回收已启动的子进程。
+		require.NoError(t, p.Stop(context.Background()))
+		assert.Equal(t, StateStopped, p.State().Kind)
+	}
+}

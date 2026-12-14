@@ -1250,6 +1250,21 @@ func TestCallFromPage_RejectsAfterPluginUpdate(t *testing.T) {
 	resRestarted, err := gRestarted.CallFromPage(ctx, "conv-upd", "plg-upd", callID, "query", nil)
 	require.NoError(t, err)
 	assert.True(t, resRestarted.IsError, "重启恢复后仍应拒绝已更新插件的旧页面工具调用")
+
+	// 伪造或未登记的 callID 不得绕过归属与版本检查。
+	resForged, err := g.CallFromPage(ctx, "conv-upd", "plg-upd", "forged-call-id", "query", nil)
+	require.NoError(t, err)
+	assert.True(t, resForged.IsError, "未登记的 callID 不得绕过页面归属与版本校验")
+
+	resEmptyCall, err := g.CallFromPage(ctx, "conv-upd", "plg-upd", "", "query", nil)
+	require.NoError(t, err)
+	assert.True(t, resEmptyCall.IsError, "空 callID 必须被拒绝")
+
+	// 未鉴权请求即使载荷不是合法 JSON 也必须返回 401，而不是先解析请求体返回 -32700。
+	req := httptest.NewRequest(http.MethodPost, "/mcp/plugin/plg-upd", strings.NewReader("{bad-json"))
+	w := httptest.NewRecorder()
+	g.Handler().ServeHTTP(w, req)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 type sessionLookupFunc func(ctx context.Context, conversationID string) (Session, bool, error)

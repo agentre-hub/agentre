@@ -193,6 +193,9 @@ func (p *Process) Stop(ctx context.Context) error {
 	var stdin io.WriteCloser
 	var exited chan struct{}
 	if r != nil {
+		// 必须在持锁状态下先关 stop 再读 r.cmd，与 spawn 持锁写 r.cmd 后再查 stopping(r)
+		// 建立严格的 happens-before：绝不允许 Stop 看到空 cmd 的同时 spawn 看到未停止。
+		r.stopOnce.Do(func() { close(r.stop) })
 		cmd, stdin, exited = r.cmd, r.stdin, r.exited
 	}
 	p.mu.Unlock()
@@ -200,7 +203,6 @@ func (p *Process) Stop(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
-	r.stopOnce.Do(func() { close(r.stop) })
 	// 先关 stdin:Windows 上没有可投递的优雅信号,只能靠它;stdio 协议里它也是「说完了」
 	// 的表示。
 	if stdin != nil {

@@ -91,6 +91,8 @@ type connGroup struct {
 	identity  *IdentityLease
 	secrets   []string
 	inFlight  sync.WaitGroup
+	bgMu      sync.Mutex
+	bgClosed  bool
 	bgWG      sync.WaitGroup
 	closeOnce sync.Once
 	closing   atomic.Bool
@@ -98,6 +100,21 @@ type connGroup struct {
 	bgCtx     context.Context
 	idleStop  chan struct{}
 	idleOnce  sync.Once
+}
+
+func (cg *connGroup) goBG(fn func()) bool {
+	cg.bgMu.Lock()
+	if cg.bgClosed {
+		cg.bgMu.Unlock()
+		return false
+	}
+	cg.bgWG.Add(1)
+	cg.bgMu.Unlock()
+	go func() {
+		defer cg.bgWG.Done()
+		fn()
+	}()
+	return true
 }
 
 func newConnGroup(gen uint64, secrets []string) *connGroup {
@@ -119,6 +136,9 @@ func (cg *connGroup) stopIdleTimer() {
 func (cg *connGroup) close(ctx context.Context) {
 	cg.closeOnce.Do(func() {
 		cg.closing.Store(true)
+		cg.bgMu.Lock()
+		cg.bgClosed = true
+		cg.bgMu.Unlock()
 		cg.stopIdleTimer()
 		cg.cancelBG()
 
@@ -305,8 +325,9 @@ func (h *Host) connectStdioServer(
 	sc.mu.Unlock()
 	initialStarted.Store(true)
 
-	cg.bgWG.Add(1)
-	go h.watchStdioSession(entry, cg, sc, session, 1)
+	cg.goBG(func() {
+		h.watchStdioSession(entry, cg, sc, session, 1)
+	})
 
 	return sc, StateReady, ""
 }
@@ -333,7 +354,6 @@ func (h *Host) dialStdioMCP(ctx context.Context, entry *pluginEntry, cg *connGro
 }
 
 func (h *Host) watchStdioSession(entry *pluginEntry, cg *connGroup, sc *serverConn, session *mcp.ClientSession, gen uint64) {
-	defer cg.bgWG.Done()
 	err := session.Wait()
 	if cg.closing.Load() {
 		return
@@ -373,9 +393,7 @@ func (h *Host) onStdioSuperviseState(entry *pluginEntry, cg *connGroup, sc *serv
 
 	case supervise.StateRunning:
 		// 退避重连拉起了新子进程：在新管道上重新做 MCP 握手并拉取工具列表。
-		cg.bgWG.Add(1)
-		go func() {
-			defer cg.bgWG.Done()
+		cg.goBG(func() {
 			if cg.closing.Load() {
 				return
 			}
@@ -416,9 +434,10 @@ func (h *Host) onStdioSuperviseState(entry *pluginEntry, cg *connGroup, sc *serv
 			entry.refreshToolsIfCurrent(cg)
 			h.notifyChange(entry.syncID)
 
-			cg.bgWG.Add(1)
-			go h.watchStdioSession(entry, cg, sc, session, newGen)
-		}()
+			cg.goBG(func() {
+				h.watchStdioSession(entry, cg, sc, session, newGen)
+			})
+		})
 
 	case supervise.StateFailed:
 		sc.mu.Lock()
@@ -552,13 +571,13 @@ func (h *Host) connectHTTPServer(
 	sc.sessionLost = false
 	sc.mu.Unlock()
 
-	cg.bgWG.Add(1)
-	go h.watchHTTPSession(entry, cg, sc, session, 1)
+	cg.goBG(func() {
+		h.watchHTTPSession(entry, cg, sc, session, 1)
+	})
 	return sc, StateReady, "", nil
 }
 
 func (h *Host) watchHTTPSession(entry *pluginEntry, cg *connGroup, sc *serverConn, session *mcp.ClientSession, gen uint64) {
-	defer cg.bgWG.Done()
 	err := session.Wait()
 	if cg.closing.Load() {
 		return
@@ -678,8 +697,9 @@ func (h *Host) reconnectHTTPSessionSingleFlight(ctx context.Context, entry *plug
 		entry.refreshToolsIfCurrent(cg)
 		h.notifyChange(entry.syncID)
 
-		cg.bgWG.Add(1)
-		go h.watchHTTPSession(entry, cg, sc, newSess, newGen)
+		cg.goBG(func() {
+			h.watchHTTPSession(entry, cg, sc, newSess, newGen)
+		})
 		return newSess, nil
 	})
 
@@ -774,9 +794,10 @@ func (t *pluginHTTPTransport) RoundTrip(req *http.Request) (*http.Response, erro
 			retryReq := req.Clone(req.Context())
 			if req.Body != nil && req.GetBody != nil {
 				body, berr := req.GetBody()
-				if berr == nil {
-					retryReq.Body = body
+				if berr != nil {
+					return nil, berr
 				}
+				retryReq.Body = body
 			}
 			for k, v := range t.headers {
 				retryReq.Header.Set(k, v)
@@ -867,9 +888,7 @@ func (h *Host) newMCPClient(entry *pluginEntry, cg *connGroup, sc *serverConn) *
 				if cg.closing.Load() {
 					return
 				}
-				cg.bgWG.Add(1)
-				go func() {
-					defer cg.bgWG.Done()
+				cg.goBG(func() {
 					sess, _ := sc.currentSession()
 					if sess == nil || cg.closing.Load() {
 						return
@@ -889,7 +908,7 @@ func (h *Host) newMCPClient(entry *pluginEntry, cg *connGroup, sc *serverConn) *
 					sc.mu.Unlock()
 					entry.refreshToolsIfCurrent(cg)
 					h.notifyChange(entry.syncID)
-				}()
+				})
 			},
 		},
 	)
