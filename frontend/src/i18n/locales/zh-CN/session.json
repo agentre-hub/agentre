@@ -148,13 +148,13 @@
         "label": "关闭当前 Tab"
       },
       "nav": {
+        "automations": {
+          "hint": "定时、Webhook 与 Agent 自动化",
+          "label": "切换到 自动化"
+        },
         "chat": {
           "hint": "Agent 对话主面板",
           "label": "切换到 对话"
-        },
-        "hooks": {
-          "hint": "Hook 触发规则",
-          "label": "切换到 Hooks"
         },
         "issues": {
           "hint": "看板 / 任务列表",

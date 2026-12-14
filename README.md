@@ -44,7 +44,7 @@ Agentre gives that workflow one desktop home. Each **Agent** has a role, avatar,
 | **Chat** | Drive agent sessions, inspect tool calls, approve actions, queue follow-up messages, and resume interrupted work. |
 | **Board** | Track tasks across four columns, narrow the board to a project subtree, filter and edit in place; tasks record which agent, machine and model they are meant for. |
 | **Org** | Model agents as departments and sub-departments, with leads, colors, and role-specific profiles. |
-| **Hooks** | Run scripts on a cron schedule; each run's stdout emits events and carried-over state into the hook's run log. |
+| **Automations** | Trigger agents on a cron schedule, via Webhook, or manually / remotely, optionally filtering new items with a data source script and tracking every run. |
 | **Settings** | Configure model providers, engine profiles, devices, sync, and app preferences. |
 
 ## Core Concepts
@@ -56,7 +56,7 @@ Agentre gives that workflow one desktop home. Each **Agent** has a role, avatar,
 | **Session** | One conversation or task run, with states such as `running`, `waiting`, and `idle`. |
 | **Project** | A workspace scope for a codebase or initiative, bundling members, agents, and sessions. |
 | **Task** | A card on the board: one of four columns, optionally under a project, with labels and an intended agent, machine and model. |
-| **Hook** | A scheduled script (bash, sh, node, python, PowerShell, cmd) whose runs emit events; agents can manage hooks through the built-in hook tool. |
+| **Automation** | A trigger (schedule, Webhook, manual, or remote) with an optional data source script (bash, sh, node, python, PowerShell, cmd) that starts a new agent session and records its run history; agents can manage automations through built-in automation tools. |
 
 ## Remote Execution
 
@@ -80,7 +80,7 @@ Then connect the daemon to the desktop app:
 
 ## Desktop Workflow
 
-- **56px icon rail** for Chat, Board, Org, Hooks, and Settings.
+- **56px icon rail** for Chat, Board, Org, Automations, Memory, and Settings.
 - **Agent chat list** with pinned agents, active-session dots, and inline session counts.
 - **Project sessions view** for scanning recent work by project instead of by agent.
 - **Permission mode chooser** before a session starts touching files or running tools.

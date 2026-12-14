@@ -84,9 +84,9 @@ export const chat_svc = {
   ReadDroppedImagesRequest: ModelClass,
 };
 
-export const hook_svc = {
-  CreateHookRequest: ModelClass,
-  UpdateHookRequest: ModelClass,
+export const automation_svc = {
+  SaveAutomationRequest: ModelClass,
+  DryRunRequest: ModelClass,
 };
 
 export const app = {

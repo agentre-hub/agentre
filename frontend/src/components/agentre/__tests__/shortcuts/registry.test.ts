@@ -8,6 +8,7 @@ import {
   SYSTEM_RESERVED,
   getDefaultBindings,
 } from "../../shortcuts/registry";
+import { STORAGE_KEY, loadShortcutsState } from "../../shortcuts/storage";
 
 describe("shortcut registry", () => {
   it("defines seven rebindable global navigation actions, two palette actions, nine fixed session-chip actions, and ten fixed tabs actions", () => {
@@ -20,7 +21,7 @@ describe("shortcut registry", () => {
       "nav.projects",
       "nav.issues",
       "nav.org",
-      "nav.hooks",
+      "nav.automations",
       "nav.memory",
       "nav.settings",
       "palette.open",
@@ -60,7 +61,10 @@ describe("shortcut registry", () => {
     expect(defaults.get("nav.projects")).toEqual({ mod: "primary", key: "D" });
     expect(defaults.get("nav.issues")).toEqual({ mod: "primary", key: "B" });
     expect(defaults.get("nav.org")).toEqual({ mod: "primary", key: "G" });
-    expect(defaults.get("nav.hooks")).toEqual({ mod: "primary", key: "Y" });
+    expect(defaults.get("nav.automations")).toEqual({
+      mod: "primary",
+      key: "Y",
+    });
     expect(defaults.get("nav.memory")).toEqual({ mod: "primary", key: "U" });
     expect(defaults.get("nav.settings")).toEqual({ mod: "primary", key: "," });
   });
@@ -99,5 +103,25 @@ describe("shortcut registry", () => {
   it("does not duplicate ids", () => {
     const ids = REGISTRY.map((def) => def.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("migrates legacy persisted custom shortcut binding to nav.automations", () => {
+    const legacyId = ["nav", "hooks"].join(".");
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        bindings: { [legacyId]: { mod: "primary", key: "K" } },
+      }),
+    );
+    try {
+      const state = loadShortcutsState();
+      expect(state.bindings.get("nav.automations")).toEqual({
+        mod: "primary",
+        key: "K",
+      });
+    } finally {
+      localStorage.removeItem(STORAGE_KEY);
+    }
   });
 });

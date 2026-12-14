@@ -39,7 +39,7 @@ const NAV_PATHS: Record<string, string> = {
   "nav.projects": "/chat",
   "nav.issues": "/issues",
   "nav.org": "/org",
-  "nav.hooks": "/hooks",
+  "nav.automations": "/automations",
   "nav.memory": "/memory",
 };
 

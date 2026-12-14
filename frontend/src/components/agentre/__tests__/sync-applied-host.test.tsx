@@ -28,6 +28,20 @@ vi.mock("@/stores/sidebar-reload", () => ({
   reloadSidebarSources: () => reloadSidebarSources(),
 }));
 
+const listAutomationRuns = vi.fn();
+vi.mock("../../../../wailsjs/go/app/App", () => ({
+  ListAutomationRuns: (...args: unknown[]) => listAutomationRuns(...args),
+}));
+
+const chatAgentsState = {
+  agents: [] as Array<{ sessionIds: number[] }>,
+};
+vi.mock("@/stores/chat-agents-store", () => ({
+  useChatAgentsStore: {
+    getState: () => chatAgentsState,
+  },
+}));
+
 import { SyncAppliedHost } from "../sync-applied-host";
 
 describe("SyncAppliedHost", () => {
@@ -36,6 +50,9 @@ describe("SyncAppliedHost", () => {
     unsubscribed.length = 0;
     offAll.length = 0;
     reloadSidebarSources.mockClear();
+    listAutomationRuns.mockReset();
+    listAutomationRuns.mockResolvedValue([]);
+    chatAgentsState.agents = [];
   });
 
   it("Given the host is mounted, When a sync round reports it landed something, Then the sidebar sources reload without waiting for the user to do anything", () => {
@@ -81,5 +98,66 @@ describe("SyncAppliedHost", () => {
 
     expect(unsubscribed).toContain("config:changed");
     expect(offAll).toEqual([]);
+  });
+
+  it("Given an automation run starts a new local session, When automation:changed fires repeatedly for that run, Then reloadSidebarSources is coalesced and called once per new session", async () => {
+    vi.useFakeTimers();
+    try {
+      listAutomationRuns.mockResolvedValue([
+        { id: 10, status: "running", session: { id: 42 } },
+      ]);
+      render(<SyncAppliedHost />);
+
+      // Rapid burst from startRun (session update + source state update)
+      handlers.get("automation:changed")?.({ automationId: 7 });
+      handlers.get("automation:changed")?.({ automationId: 7 });
+      await vi.runAllTimersAsync();
+
+      expect(listAutomationRuns).toHaveBeenCalledTimes(1);
+      expect(listAutomationRuns).toHaveBeenCalledWith(7, 1);
+      expect(reloadSidebarSources).toHaveBeenCalledTimes(1);
+
+      // Later phase transitions (waiting / completed) for the SAME session do NOT reload again
+      listAutomationRuns.mockResolvedValue([
+        { id: 10, status: "completed", session: { id: 42 } },
+      ]);
+      handlers.get("automation:changed")?.({ automationId: 7 });
+      await vi.runAllTimersAsync();
+
+      expect(reloadSidebarSources).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Given automation:changed fires for CRUD, a remote run (session.id === 0), or a session already in chat-agents-store, Then reloadSidebarSources is NOT called", async () => {
+    vi.useFakeTimers();
+    try {
+      chatAgentsState.agents = [{ sessionIds: [55] }];
+      render(<SyncAppliedHost />);
+
+      // CRUD with no runs
+      listAutomationRuns.mockResolvedValueOnce([]);
+      handlers.get("automation:changed")?.({ automationId: 1 });
+      await vi.runAllTimersAsync();
+
+      // Remote run (no local session id)
+      listAutomationRuns.mockResolvedValueOnce([
+        { id: 0, status: "running", session: { id: 0, conversationId: "c1" } },
+      ]);
+      handlers.get("automation:changed")?.({ automationId: 2 });
+      await vi.runAllTimersAsync();
+
+      // Session already present in sidebar store
+      listAutomationRuns.mockResolvedValueOnce([
+        { id: 11, status: "completed", session: { id: 55 } },
+      ]);
+      handlers.get("automation:changed")?.({ automationId: 3 });
+      await vi.runAllTimersAsync();
+
+      expect(reloadSidebarSources).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

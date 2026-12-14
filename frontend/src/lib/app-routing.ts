@@ -4,19 +4,24 @@
 // 纯函数与常量,不认识任何组件 —— AppLayout 与 App 都从这一份读。
 
 import type { IconifyIcon } from "@iconify/types";
+import boltIcon from "@iconify-icons/tabler/bolt";
 import brainIcon from "@iconify-icons/tabler/brain";
 import buildingCommunityIcon from "@iconify-icons/tabler/building-community";
 import layoutKanbanIcon from "@iconify-icons/tabler/layout-kanban";
 import messageCircleIcon from "@iconify-icons/tabler/message-circle";
 import settingsIcon from "@iconify-icons/tabler/settings";
-import webhookIcon from "@iconify-icons/tabler/webhook";
 
 import type { MemoryOwnerKind, MemoryOwnerRef } from "@agentre-hub/agentre-ui";
 
 import { getBrowserStorage } from "./platform";
 
-/** 记忆页：侧栏在 Hooks 之后（spec 2026-11-11「记忆页」）。 */
+/** 记忆页：侧栏在自动化之后（spec 2026-11-11「记忆页」）。 */
 const memoryPath = "/memory";
+
+/** 历史路由重命名后的重定向映射（读取持久化路径时一并迁移）。 */
+const LEGACY_PATH_REDIRECTS: Readonly<Record<string, string>> = {
+  "/hooks": "/automations",
+};
 
 export type NavItem = {
   icon: IconifyIcon;
@@ -41,9 +46,9 @@ export const navItems: NavItem[] = [
     icon: buildingCommunityIcon,
   },
   {
-    path: "/hooks",
-    labelKey: "nav.hooks",
-    icon: webhookIcon,
+    path: "/automations",
+    labelKey: "nav.automations",
+    icon: boltIcon,
   },
   {
     path: memoryPath,
@@ -61,7 +66,7 @@ export const settingsNavItem: NavItem = {
 
 export const pageBreadcrumbKeys: Record<string, string> = {
   "/chat": "nav.chat",
-  "/hooks": "nav.hooks",
+  "/automations": "nav.automations",
   "/issues": "nav.issues",
   "/org": "nav.org",
   [memoryPath]: "memoryPage.nav",
@@ -94,8 +99,9 @@ export function readStoredLastPath(): string | null {
 
   try {
     const value = storage.getItem(lastPathStorageKey);
+    const resolved = value ? (LEGACY_PATH_REDIRECTS[value] ?? value) : null;
 
-    return isKnownPath(value) ? value : null;
+    return isKnownPath(resolved) ? resolved : null;
   } catch {
     return null;
   }

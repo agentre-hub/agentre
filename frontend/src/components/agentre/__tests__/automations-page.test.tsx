@@ -1,0 +1,945 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const runtimeMocks = vi.hoisted(() => {
+  const listeners = new Map<string, Set<(payload?: unknown) => void>>();
+  return {
+    listeners,
+    emit(name: string, payload?: unknown) {
+      for (const fn of listeners.get(name) ?? []) fn(payload);
+    },
+    EventsOn: vi.fn((name: string, fn: (payload?: unknown) => void) => {
+      let set = listeners.get(name);
+      if (!set) {
+        set = new Set();
+        listeners.set(name, set);
+      }
+      set.add(fn);
+      return () => {
+        set?.delete(fn);
+      };
+    }),
+    EventsOff: vi.fn(),
+  };
+});
+
+vi.mock("../../../../wailsjs/runtime/runtime", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  EventsOn: runtimeMocks.EventsOn,
+  EventsOff: runtimeMocks.EventsOff,
+}));
+
+const appMocks = vi.hoisted(() => ({
+  ListAutomations: vi.fn(),
+  GetAutomation: vi.fn(),
+  CreateAutomation: vi.fn(),
+  UpdateAutomation: vi.fn(),
+  DeleteAutomation: vi.fn(),
+  SetAutomationEnabled: vi.fn(),
+  RunAutomationNow: vi.fn(),
+  DryRunAutomation: vi.fn(),
+  ListAutomationRuns: vi.fn(),
+  ProbeInterpreters: vi.fn(),
+  ListAutomationExecDevices: vi.fn(),
+  GetAutomationWebhook: vi.fn(),
+  RotateAutomationWebhook: vi.fn(),
+  SetAutomationWebhookSecret: vi.fn(),
+  ListEngineProfiles: vi.fn(),
+  ListLLMProviders: vi.fn(),
+  ListNewSessionCandidates: vi.fn(),
+}));
+
+vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
+
+const sonnerMocks = vi.hoisted(() => ({
+  toast: {
+    success: vi.fn(),
+    info: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+vi.mock("sonner", () => sonnerMocks);
+
+const agentsState = vi.hoisted(() => ({
+  agents: [
+    {
+      id: 11,
+      name: "Reviewer",
+      avatarColor: "agent-3",
+      avatarIcon: "",
+      avatarDataUrl: "",
+      backendType: "claudecode",
+      engineProfileId: 5,
+      llmProviderKey: "anthropic",
+      llmModelKey: "claude-sonnet",
+      sessionIds: [],
+    },
+    {
+      id: 12,
+      name: "CEO Assistant",
+      avatarColor: "agent-1",
+      avatarIcon: "",
+      avatarDataUrl: "",
+      backendType: "codex",
+      engineProfileId: 6,
+      llmProviderKey: "openai",
+      llmModelKey: "gpt-5",
+      sessionIds: [],
+    },
+  ],
+}));
+
+vi.mock("@/hooks/use-chat-agents", () => ({
+  useChatAgents: () => ({
+    agents: agentsState.agents,
+    loading: false,
+    error: null,
+    reload: vi.fn(),
+  }),
+}));
+
+vi.mock("@/hooks/use-project-list", () => ({
+  useProjectList: () => ({
+    projects: [
+      { id: 3, name: "demo-app", depth: 0, color: "agent-2", icon: "" },
+    ],
+    loading: false,
+  }),
+}));
+
+const tabsStoreMocks = vi.hoisted(() => ({
+  openSession: vi.fn(),
+  openPeerTab: vi.fn(),
+}));
+
+vi.mock("@/stores/chat-tabs-store", () => ({
+  useChatTabsStore: {
+    getState: () => tabsStoreMocks,
+  },
+}));
+
+const lastAgentMock = vi.hoisted(() => ({
+  readLastAgentId: vi.fn<() => number | null>(() => 12),
+}));
+vi.mock("@/stores/last-agent-persistence", () => lastAgentMock);
+
+import { AutomationsPage } from "../automations-page";
+
+type AnyRecord = Record<string, unknown>;
+
+const SELF_DEVICE = {
+  fingerprint: "fp-self",
+  name: "MacBook Pro",
+  online: true,
+  isCurrent: true,
+};
+
+const OTHER_DEVICE = {
+  fingerprint: "fp-other",
+  name: "Mac Studio",
+  online: true,
+  isCurrent: false,
+};
+
+function makeAutomation(over: AnyRecord = {}) {
+  return {
+    id: 1,
+    syncId: "01AUTO1",
+    name: "PR Review",
+    enabled: true,
+    executionDevice: SELF_DEVICE,
+    schedule: {
+      enabled: true,
+      cron: "0 9 * * 1-5",
+      timezone: "Asia/Shanghai",
+    },
+    webhookEnabled: false,
+    source: {
+      enabled: true,
+      interpreter: "python",
+      interpreterPath: "",
+      script: "print('{\"items\":[]}')",
+      env: [
+        { key: "GH_TOKEN", value: "********", secret: true, missing: false },
+      ],
+    },
+    action: {
+      projectId: 3,
+      agentId: 11,
+      engineProfileId: 0,
+      deviceFingerprint: "",
+      llmProviderKey: "",
+      llmModelKey: "",
+      permissionMode: "",
+      prompt: "Review these PRs:\n{{items}}",
+    },
+    nextRunAt: Date.now() + 3_600_000,
+    lastCheckedAt: Date.now() - 60_000,
+    lastRun: { status: "completed", at: Date.now() - 120_000 },
+    ...over,
+  };
+}
+
+function makeRun(over: AnyRecord = {}) {
+  return {
+    id: 101,
+    status: "completed",
+    trigger: "manual",
+    firedAt: Date.now() - 60_000,
+    startedAt: Date.now() - 59_000,
+    finishedAt: Date.now() - 50_000,
+    durationMs: 9000,
+    items: [{ title: "PR #42", dedupeKey: "42" }],
+    itemCount: 1,
+    prompt: "Review these PRs:\n- PR #42",
+    reason: "",
+    session: {
+      id: 77,
+      conversationId: "conv-77",
+      title: "PR Review · 12-14",
+      deviceFingerprint: "fp-self",
+      deviceName: "MacBook Pro",
+    },
+    ...over,
+  };
+}
+
+function LocationProbe() {
+  const loc = useLocation();
+  return <span data-testid="loc">{loc.pathname}</span>;
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/automations"]}>
+      <LocationProbe />
+      <Routes>
+        <Route path="/automations" element={<AutomationsPage />} />
+        <Route path="/chat" element={<div>chat-destination</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  runtimeMocks.listeners.clear();
+  lastAgentMock.readLastAgentId.mockReturnValue(12);
+  appMocks.ListAutomations.mockResolvedValue([makeAutomation()]);
+  appMocks.ListAutomationExecDevices.mockResolvedValue([
+    SELF_DEVICE,
+    OTHER_DEVICE,
+  ]);
+  appMocks.ProbeInterpreters.mockResolvedValue([
+    { key: "bash", path: "/bin/bash", installed: true },
+    { key: "python", path: "/usr/bin/python3", installed: true },
+    { key: "pwsh", path: "", installed: false },
+  ]);
+  appMocks.ListAutomationRuns.mockResolvedValue([makeRun()]);
+  appMocks.GetAutomationWebhook.mockResolvedValue({
+    url: "https://app.example/v1/automations/hook/tok123",
+    hasSecret: false,
+  });
+  appMocks.RotateAutomationWebhook.mockResolvedValue({
+    url: "https://app.example/v1/automations/hook/tok456",
+    hasSecret: false,
+  });
+  appMocks.SetAutomationWebhookSecret.mockImplementation(
+    (_id: number, secret: string) =>
+      Promise.resolve({
+        url: "https://app.example/v1/automations/hook/tok123",
+        hasSecret: secret.length > 0,
+      }),
+  );
+  appMocks.CreateAutomation.mockImplementation((req: AnyRecord) =>
+    Promise.resolve(
+      makeAutomation({
+        id: 9,
+        syncId: "01AUTO9",
+        name: req.name,
+        schedule: req.schedule,
+        webhookEnabled: req.webhookEnabled,
+        source: req.source,
+        action: req.action,
+        lastRun: null,
+      }),
+    ),
+  );
+  appMocks.UpdateAutomation.mockImplementation((req: AnyRecord) =>
+    Promise.resolve(
+      makeAutomation({
+        id: req.id,
+        name: req.name,
+        enabled: req.enabled,
+        schedule: req.schedule,
+        webhookEnabled: req.webhookEnabled,
+        source: req.source,
+        action: req.action,
+      }),
+    ),
+  );
+  appMocks.DeleteAutomation.mockResolvedValue(undefined);
+  appMocks.SetAutomationEnabled.mockImplementation(
+    (id: number, enabled: boolean) =>
+      Promise.resolve(makeAutomation({ id, enabled })),
+  );
+  appMocks.RunAutomationNow.mockResolvedValue({
+    outcome: "started",
+    runId: 200,
+    status: "running",
+    reason: "",
+  });
+  appMocks.DryRunAutomation.mockResolvedValue({
+    exitCode: 0,
+    durationMs: 120,
+    timedOut: false,
+    failed: false,
+    reason: "",
+    stdout: '{"items":[{"title":"PR #99","dedupeKey":"99"}]}',
+    stderr: "",
+    parseError: "",
+    truncated: false,
+    items: [{ title: "PR #99", dedupeKey: "99", seen: false }],
+    newCount: 1,
+    prompt: "Review these PRs:\n- PR #99",
+  });
+  appMocks.ListEngineProfiles.mockResolvedValue({
+    items: [
+      {
+        id: 5,
+        name: "Claude Default",
+        type: "claudecode",
+        llmProviderKey: "anthropic",
+        llmModelKey: "claude-sonnet",
+        defaultPermissionMode: "acceptEdits",
+        active: true,
+      },
+    ],
+  });
+  appMocks.ListLLMProviders.mockResolvedValue({ items: [] });
+  appMocks.ListNewSessionCandidates.mockResolvedValue({ devices: [] });
+});
+
+describe("AutomationsPage", () => {
+  it("Given automations exist, When loaded, Then lists them, shows editor, runs tab, and opens local and remote sessions", async () => {
+    const user = userEvent.setup();
+    const localRun = makeRun({ id: 101 });
+    const remoteRun = makeRun({
+      id: 0,
+      firedAt: Date.now() - 180_000,
+      session: {
+        id: 0,
+        conversationId: "conv-remote-9",
+        title: "Remote PR Review",
+        deviceFingerprint: "fp-other",
+        deviceName: "Mac Studio",
+      },
+    });
+    appMocks.ListAutomationRuns.mockResolvedValue([localRun, remoteRun]);
+
+    renderPage();
+
+    expect(await screen.findByLabelText("Name")).toHaveValue("PR Review");
+    expect(screen.getByLabelText("Execution device")).toBeInTheDocument();
+
+    // Switch to Runs tab and open local session
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+    expect(await screen.findByText("PR Review · 12-14")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open session" }));
+    expect(tabsStoreMocks.openSession).toHaveBeenCalledWith(77);
+    expect(screen.getByTestId("loc")).toHaveTextContent("/chat");
+  });
+
+  it("Given a run from another execution device (session.id === 0), When Open session is clicked, Then opens a peer tab and navigates to /chat", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomationRuns.mockResolvedValue([
+      makeRun({
+        id: 0,
+        session: {
+          id: 0,
+          conversationId: "conv-remote-9",
+          title: "Remote PR Review",
+          deviceFingerprint: "fp-other",
+          deviceName: "Mac Studio",
+        },
+      }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+    await user.click(
+      await screen.findByRole("button", { name: "Open session" }),
+    );
+
+    expect(tabsStoreMocks.openPeerTab).toHaveBeenCalledWith({
+      fingerprint: "fp-other",
+      conversationId: "conv-remote-9",
+      title: "Remote PR Review",
+      deviceName: "Mac Studio",
+    });
+    expect(screen.getByTestId("loc")).toHaveTextContent("/chat");
+  });
+
+  it("Given initial load fails, When user clicks Retry, Then recovers to ready state", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomations.mockRejectedValueOnce(new Error("db busy"));
+
+    renderPage();
+
+    expect(
+      await screen.findByText("Failed to load automations"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("PR Review");
+  });
+
+  it("Given create is clicked, When draft is edited and saved, Then draft stays out of sidebar until saved and maps backend save errors to fields", async () => {
+    const user = userEvent.setup();
+    const existing = makeAutomation({ id: 1, name: "Existing Auto" });
+    appMocks.ListAutomations.mockResolvedValue([existing]);
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    // Click create: draft is NOT in the sidebar list yet
+    await user.click(screen.getByRole("button", { name: "New automation" }));
+    const nameInput = await screen.findByLabelText("Name");
+    expect(nameInput).toHaveValue("");
+    // Default agent falls back to last-used agent (CEO Assistant, id 12)
+    expect(screen.getByText("CEO Assistant")).toBeInTheDocument();
+    expect(screen.getAllByText("Existing Auto")).toHaveLength(1);
+
+    // Backend validation error on duplicate name maps to name field error
+    appMocks.CreateAutomation.mockRejectedValueOnce(
+      new Error("agentre-code:16015 Automation name already exists"),
+    );
+    await user.type(nameInput, "Existing Auto");
+    await user.type(screen.getByLabelText("Prompt"), "Check today");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText("Automation name already exists"),
+    ).toBeInTheDocument();
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+
+    // Fix name and save -> created automation appears and is selected
+    const created = makeAutomation({
+      id: 9,
+      name: "Daily Digest",
+      action: { ...existing.action, agentId: 12, prompt: "Check today" },
+    });
+    appMocks.CreateAutomation.mockResolvedValueOnce(created);
+    appMocks.ListAutomations.mockResolvedValue([existing, created]);
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Daily Digest");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(appMocks.CreateAutomation).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByLabelText("Name")).toHaveValue("Daily Digest");
+    // Now in sidebar AND header
+    expect(screen.getAllByText("Daily Digest").length).toBeGreaterThanOrEqual(
+      2,
+    );
+  });
+
+  it("Given unsaved edits, When switching automation or receiving live refresh events, Then dirty guard prompts on leave and refresh does NOT overwrite unsaved edits", async () => {
+    const user = userEvent.setup();
+    const autoA = makeAutomation({ id: 1, name: "Alpha" });
+    const autoB = makeAutomation({ id: 2, name: "Beta" });
+    appMocks.ListAutomations.mockResolvedValue([autoA, autoB]);
+
+    renderPage();
+    const nameInput = await screen.findByLabelText("Name");
+    expect(nameInput).toHaveValue("Alpha");
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Alpha Edited");
+
+    // Live refresh from automation:changed and sync:applied must NOT overwrite draft
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ id: 1, name: "Alpha From Server" }),
+      autoB,
+    ]);
+    await act(async () => {
+      runtimeMocks.emit("automation:changed", { automationId: 1 });
+      runtimeMocks.emit("sync:applied", ["automation"]);
+    });
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("Alpha From Server").length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.getByLabelText("Name")).toHaveValue("Alpha Edited");
+
+    // Switching to Beta opens discard confirm; Keep editing preserves draft
+    await user.click(screen.getByRole("button", { name: /Beta/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("Alpha Edited");
+
+    // Clicking Beta again and confirming Discard switches to Beta
+    await user.click(screen.getByRole("button", { name: /Beta/i }));
+    const dialog2 = await screen.findByRole("dialog");
+    await user.click(within(dialog2).getByRole("button", { name: "Discard" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("Beta");
+  });
+
+  it("Given slow runs fetch for automation A, When user switches to B before A resolves, Then stale response for A is dropped", async () => {
+    const user = userEvent.setup();
+    const autoA = makeAutomation({ id: 1, name: "Alpha" });
+    const autoB = makeAutomation({ id: 2, name: "Beta" });
+    appMocks.ListAutomations.mockResolvedValue([autoA, autoB]);
+
+    let resolveRunsA!: (runs: unknown[]) => void;
+    appMocks.ListAutomationRuns.mockImplementation((id: number) => {
+      if (id === 1) {
+        return new Promise((res) => {
+          resolveRunsA = res;
+        });
+      }
+      return Promise.resolve([
+        makeRun({
+          id: 202,
+          prompt: "Beta Prompt",
+          session: {
+            id: 88,
+            conversationId: "conv-88",
+            title: "Beta Session",
+            deviceFingerprint: "fp-self",
+            deviceName: "MacBook Pro",
+          },
+        }),
+      ]);
+    });
+
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    // Immediately switch to Beta before Alpha's runs resolve
+    await user.click(screen.getByRole("button", { name: /Beta/i }));
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+    expect(await screen.findByText("Beta Session")).toBeInTheDocument();
+
+    // Now resolve stale Alpha runs
+    await act(async () => {
+      resolveRunsA([
+        makeRun({
+          id: 101,
+          session: {
+            id: 77,
+            conversationId: "conv-77",
+            title: "Stale Alpha Session",
+            deviceFingerprint: "fp-self",
+            deviceName: "MacBook Pro",
+          },
+        }),
+      ]);
+    });
+
+    expect(screen.getByText("Beta Session")).toBeInTheDocument();
+    expect(screen.queryByText("Stale Alpha Session")).not.toBeInTheDocument();
+  });
+
+  it("Given dirty edits, When Save & Run is clicked, Then saves first, runs, reveals new run, and toasts each outcome appropriately", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " v2");
+
+    // Header button becomes Save & Run
+    const runBtn = screen.getByRole("button", { name: "Save & Run" });
+    const newRun = makeRun({
+      id: 300,
+      status: "running",
+      session: {
+        id: 99,
+        conversationId: "conv-99",
+        title: "Fresh Run Session",
+        deviceFingerprint: "fp-self",
+        deviceName: "MacBook Pro",
+      },
+    });
+    appMocks.ListAutomationRuns.mockResolvedValue([newRun]);
+
+    await user.click(runBtn);
+
+    await waitFor(() => {
+      expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
+      expect(appMocks.RunAutomationNow).toHaveBeenCalledWith(1);
+    });
+    expect(sonnerMocks.toast.success).toHaveBeenCalled();
+
+    // New run appears in Runs tab without manual refresh
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+    expect(await screen.findByText("Fresh Run Session")).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: "no_items",
+      result: { outcome: "no_items", runId: 0, status: "no_items", reason: "" },
+      method: "info" as const,
+      expectedText: /no new items/i,
+    },
+    {
+      name: "queued",
+      result: { outcome: "queued", runId: 5, status: "queued", reason: "" },
+      method: "info" as const,
+      expectedText: /queued/i,
+    },
+    {
+      name: "merged",
+      result: { outcome: "merged", runId: 5, status: "queued", reason: "" },
+      method: "info" as const,
+      expectedText: /merged/i,
+    },
+    {
+      name: "sent online",
+      result: {
+        outcome: "sent",
+        runId: 0,
+        status: "sent",
+        reason: "",
+        deviceName: "Mac Studio",
+        deviceOnline: true,
+      },
+      method: "success" as const,
+      expectedText: /sent to mac studio/i,
+    },
+    {
+      name: "sent offline",
+      result: {
+        outcome: "sent",
+        runId: 0,
+        status: "sent",
+        reason: "",
+        deviceName: "Mac Studio",
+        deviceOnline: false,
+      },
+      method: "info" as const,
+      expectedText: /offline.*24 hours/i,
+    },
+  ])(
+    "Given RunAutomationNow returns $name, When Run now is clicked, Then shows expected toast",
+    async ({ result, method, expectedText }) => {
+      const user = userEvent.setup();
+      appMocks.RunAutomationNow.mockResolvedValueOnce(result);
+
+      renderPage();
+      await screen.findByLabelText("Name");
+      await user.click(screen.getByRole("button", { name: "Run now" }));
+
+      await waitFor(() => {
+        expect(sonnerMocks.toast[method]).toHaveBeenCalledWith(
+          expect.stringMatching(expectedText),
+        );
+      });
+    },
+  );
+
+  it("Given RunAutomationNow returns script_failed or dispatch_failed, Then shows error toast with action pointing at the run log", async () => {
+    const user = userEvent.setup();
+    appMocks.RunAutomationNow.mockResolvedValueOnce({
+      outcome: "script_failed",
+      runId: 12,
+      status: "script_failed",
+      reason: "exit code 1",
+    });
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    await user.click(screen.getByRole("button", { name: "Run now" }));
+
+    await waitFor(() => {
+      expect(sonnerMocks.toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/script failed/i),
+        expect.objectContaining({
+          description: "exit code 1",
+          action: expect.objectContaining({
+            label: "View runs",
+            onClick: expect.any(Function),
+          }),
+        }),
+      );
+    });
+
+    // Clicking the toast action opens the Runs tab
+    const [, options] = sonnerMocks.toast.error.mock.calls[0];
+    act(() => {
+      options.action.onClick();
+    });
+    expect(await screen.findByText("PR Review · 12-14")).toBeInTheDocument();
+  });
+
+  it("Given automation runs on another execution device, Then dry run is disabled with explanation and secrets are readonly", async () => {
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ executionDevice: OTHER_DEVICE }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    const dryRunBtn = screen.getByRole("button", { name: "Dry run" });
+    expect(dryRunBtn).toBeDisabled();
+    expect(
+      screen.getByText(
+        /only available on the execution device \(Mac Studio\)/i,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("Given automation runs on this execution device, When Dry run is clicked, Then runs DryRunAutomation and displays items and prompt", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+
+    await waitFor(() => {
+      expect(appMocks.DryRunAutomation).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText("PR #99")).toBeInTheDocument();
+  });
+
+  it("Given desktop is logged out (execDevices === null), Then hides execution device dropdown and disables webhook with login reason", async () => {
+    appMocks.ListAutomationExecDevices.mockResolvedValue(null);
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ executionDevice: null }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    expect(screen.queryByLabelText("Execution device")).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Webhook" })).toBeDisabled();
+    expect(screen.getByText("Sign in to enable Webhook")).toBeInTheDocument();
+    // Dry run is still available locally when logged out
+    expect(screen.getByRole("button", { name: "Dry run" })).toBeEnabled();
+  });
+
+  it("Given webhook is enabled while logged in, When viewed, rotated, and secret updated, Then calls webhook bindings", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ webhookEnabled: true }),
+    ]);
+
+    renderPage();
+    expect(
+      await screen.findByText("https://app.example/v1/automations/hook/tok123"),
+    ).toBeInTheDocument();
+
+    // Rotate with confirmation
+    await user.click(screen.getByRole("button", { name: "Regenerate" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Regenerate" }),
+    );
+    expect(
+      await screen.findByText("https://app.example/v1/automations/hook/tok456"),
+    ).toBeInTheDocument();
+
+    // Set signing secret
+    await user.click(
+      screen.getByRole("button", { name: "Set signing secret" }),
+    );
+    fireEvent.change(screen.getByPlaceholderText("Enter signing secret"), {
+      target: { value: "top-secret" },
+    });
+    await user.click(screen.getByRole("button", { name: "Save secret" }));
+    await waitFor(() => {
+      expect(appMocks.SetAutomationWebhookSecret).toHaveBeenCalledWith(
+        1,
+        "top-secret",
+      );
+    });
+  });
+
+  it("Given toggle and delete actions, When invoked, Then updates state cleanly", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    await user.click(screen.getByRole("button", { name: "Disable" }));
+    await waitFor(() => {
+      expect(appMocks.SetAutomationEnabled).toHaveBeenCalledWith(1, false);
+    });
+
+    appMocks.ListAutomations.mockResolvedValue([]);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => {
+      expect(appMocks.DeleteAutomation).toHaveBeenCalledWith(1);
+    });
+    expect(
+      (await screen.findAllByText("No automations yet")).length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Given a dry run is in flight on automation A, When switching to automation B, Then dry run is no longer stuck running and late A result is dropped", async () => {
+    const user = userEvent.setup();
+    const autoA = makeAutomation({ id: 1, name: "Alpha" });
+    const autoB = makeAutomation({ id: 2, name: "Beta" });
+    appMocks.ListAutomations.mockResolvedValue([autoA, autoB]);
+
+    let resolveDryRunA!: (res: unknown) => void;
+    appMocks.DryRunAutomation.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveDryRunA = res;
+        }),
+    );
+
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    // Start dry run on Alpha; button enters disabled/running state
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    expect(screen.getByRole("button", { name: "Dry run" })).toBeDisabled();
+
+    // Switch to Beta while Alpha's dry run is still pending
+    await user.click(screen.getByRole("button", { name: /Beta/i }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("Beta");
+    expect(screen.getByRole("button", { name: "Dry run" })).toBeEnabled();
+
+    // Late resolution of Alpha's dry run must neither re-lock Beta nor show Alpha's items
+    await act(async () => {
+      resolveDryRunA({
+        exitCode: 0,
+        durationMs: 90,
+        timedOut: false,
+        failed: false,
+        reason: "",
+        stdout: "{}",
+        stderr: "",
+        parseError: "",
+        truncated: false,
+        items: [{ title: "Stale Alpha Item", dedupeKey: "a1", seen: false }],
+        newCount: 1,
+        prompt: "Stale prompt",
+      });
+    });
+    expect(screen.getByRole("button", { name: "Dry run" })).toBeEnabled();
+    expect(screen.queryByText("Stale Alpha Item")).not.toBeInTheDocument();
+  });
+
+  it("Given unsaved edits on the selected automation, When deleted while automation:changed supersedes the delete refresh, Then moves cleanly to the next automation without keeping the deleted draft", async () => {
+    const user = userEvent.setup();
+    const autoA = makeAutomation({ id: 1, name: "Alpha" });
+    const autoB = makeAutomation({ id: 2, name: "Beta" });
+    appMocks.ListAutomations.mockResolvedValueOnce([autoA, autoB]);
+
+    renderPage();
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " Unsaved");
+    expect(nameInput).toHaveValue("Alpha Unsaved");
+
+    // Control the two concurrent ListAutomations refreshes:
+    // 1) handleDelete's refreshList starts first
+    // 2) automation:changed arrives immediately after, superseding listReqRef
+    let resolveDeleteRefresh!: (items: unknown[]) => void;
+    let resolveEventRefresh!: (items: unknown[]) => void;
+    let listCall = 0;
+    appMocks.ListAutomations.mockImplementation(() => {
+      listCall += 1;
+      if (listCall === 1) {
+        return new Promise((res) => {
+          resolveDeleteRefresh = res;
+        });
+      }
+      return new Promise((res) => {
+        resolveEventRefresh = res;
+      });
+    });
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => {
+      expect(listCall).toBe(1);
+    });
+
+    // automation:changed fires after handleDelete's refresh started, superseding it
+    act(() => {
+      runtimeMocks.emit("automation:changed", { automationId: 1 });
+    });
+    await waitFor(() => {
+      expect(listCall).toBe(2);
+    });
+
+    await act(async () => {
+      resolveEventRefresh([autoB]);
+      resolveDeleteRefresh([autoB]);
+    });
+
+    expect(await screen.findByLabelText("Name")).toHaveValue("Beta");
+    expect(sonnerMocks.toast.info).not.toHaveBeenCalledWith(
+      expect.stringMatching(/another device/i),
+    );
+  });
+
+  it("Given runs are already displayed, When a silent background refresh fails, Then keeps the existing run log instead of showing the error state", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+    expect(await screen.findByText("PR Review · 12-14")).toBeInTheDocument();
+
+    // Background silent refresh rejects
+    appMocks.ListAutomationRuns.mockRejectedValueOnce(new Error("transient"));
+    await act(async () => {
+      runtimeMocks.emit("automation:changed", { automationId: 1 });
+    });
+
+    // Existing run log stays visible; no error notice replaces it
+    await waitFor(() => {
+      expect(appMocks.ListAutomationRuns).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByText("PR Review · 12-14")).toBeInTheDocument();
+    expect(screen.queryByText("Failed to load runs")).not.toBeInTheDocument();
+  });
+
+  it("Given the selected automation has unsaved edits, When it is deleted on another device during refresh, Then notifies the user and moves on to the next automation", async () => {
+    const user = userEvent.setup();
+    const autoA = makeAutomation({ id: 1, name: "Alpha" });
+    const autoB = makeAutomation({ id: 2, name: "Beta" });
+    appMocks.ListAutomations.mockResolvedValue([autoA, autoB]);
+
+    renderPage();
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " Local Edit");
+    expect(nameInput).toHaveValue("Alpha Local Edit");
+
+    // Sync arrives without Alpha (deleted on another device)
+    appMocks.ListAutomations.mockResolvedValue([autoB]);
+    await act(async () => {
+      runtimeMocks.emit("sync:applied", ["automation"]);
+    });
+
+    await waitFor(() => {
+      expect(sonnerMocks.toast.info).toHaveBeenCalledWith(
+        expect.stringMatching(/deleted on another device/i),
+      );
+    });
+    expect(await screen.findByLabelText("Name")).toHaveValue("Beta");
+  });
+});

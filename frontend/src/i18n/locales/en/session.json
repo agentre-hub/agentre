@@ -148,13 +148,13 @@
         "label": "Close Current Tab"
       },
       "nav": {
+        "automations": {
+          "hint": "Scheduled, Webhook, and Agent automations",
+          "label": "Switch to Automations"
+        },
         "chat": {
           "hint": "Main Agent chat panel",
           "label": "Switch to Chat"
-        },
-        "hooks": {
-          "hint": "Hook trigger rules",
-          "label": "Switch to Hooks"
         },
         "issues": {
           "hint": "Board / task list",

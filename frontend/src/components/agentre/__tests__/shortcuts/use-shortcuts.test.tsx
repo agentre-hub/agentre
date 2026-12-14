@@ -142,6 +142,13 @@ describe("ShortcutsProvider chord dispatch — darwin", () => {
     release("Meta");
   });
 
+  it("dispatches ⌘Y to automations", () => {
+    renderHarness({ platform: "darwin", initialPath: "/chat" });
+    press("y", { metaKey: true });
+    expect(screen.getByTestId("loc").textContent).toBe("/automations");
+    release("Meta");
+  });
+
   it("dispatches ⌘U to the memory page", () => {
     renderHarness({ platform: "darwin", initialPath: "/chat" });
     press("u", { metaKey: true });

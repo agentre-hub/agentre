@@ -104,7 +104,7 @@ const NAV_BINDING_IDS: Record<string, string> = {
   "/chat": "nav.chat",
   "/issues": "nav.issues",
   "/org": "nav.org",
-  "/hooks": "nav.hooks",
+  "/automations": "nav.automations",
   "/memory": "nav.memory",
 };
 
@@ -123,9 +123,9 @@ function RailButton({
 
 // 非聊天路由、设置对话框、命令面板不进启动包：第一次用到才拉 chunk。
 // 聊天视图（SessionIndexPage + ChatPanelHost）仍是同步的，首屏不受影响。
-const HooksPage = lazyView(() =>
-  import("@/components/agentre/hooks-page").then((m) => ({
-    default: m.HooksPage,
+const AutomationsPage = lazyView(() =>
+  import("@/components/agentre/automations-page").then((m) => ({
+    default: m.AutomationsPage,
   })),
 );
 const MemoryPage = lazyView(() =>
@@ -429,7 +429,11 @@ function App() {
           <Route element={<AppLayout />}>
             <Route path="/chat" element={<SessionIndexPage />} />
             <Route path="/issues" element={<IssuesPage />} />
-            <Route path="/hooks" element={<HooksPage />} />
+            <Route path="/automations" element={<AutomationsPage />} />
+            <Route
+              path="/hooks"
+              element={<Navigate to="/automations" replace />}
+            />
             <Route path="/memory" element={<MemoryPage />} />
             <Route path="/org" element={<OrgChartPage />} />
             <Route path="*" element={<Navigate to="/chat" replace />} />
