@@ -88,9 +88,17 @@ export function rangeKeyOf(range: DiffRange): string {
 export function useReviewFilesViewport(
   scrollerRef: React.RefObject<HTMLDivElement | null>,
   files: ReviewFileChange[],
+  firstItemKey?: string | null,
 ) {
   const [active, setActive] = React.useState<string | null>(null);
   const [nearSet, setNearSet] = React.useState<Set<string>>(() => new Set());
+  // 点击文件树某一项后锁定高亮，直到用户手动滚动才恢复 scroll spy，避免末尾文件滚不到顶时跳回别的行。
+  const manualLockRef = React.useRef(false);
+
+  const selectActive = React.useCallback((key: string) => {
+    manualLockRef.current = true;
+    setActive(key);
+  }, []);
 
   React.useEffect(() => {
     setNearSet(new Set(files.slice(0, INITIAL_NEAR_COUNT).map((f) => f.path)));
@@ -133,25 +141,65 @@ export function useReviewFilesViewport(
     const el = scrollerRef.current;
     if (!el) return;
     const onScroll = () => {
+      if (manualLockRef.current) return;
       const top = el.getBoundingClientRect().top;
       let cur: string | null = null;
       for (const sec of el.querySelectorAll<HTMLElement>(
-        "[data-review-file]",
+        "[data-review-deliverable], [data-review-file]",
       )) {
         if (sec.getBoundingClientRect().top - top <= 8) {
-          cur = sec.dataset.reviewFile ?? null;
+          cur = sec.dataset.reviewDeliverable ?? sec.dataset.reviewFile ?? null;
         } else {
           break;
         }
       }
-      setActive(cur ?? files[0]?.path ?? null);
+      setActive(cur ?? firstItemKey ?? files[0]?.path ?? null);
+    };
+    const unlock = () => {
+      manualLockRef.current = false;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === "ArrowDown" ||
+        e.key === "ArrowUp" ||
+        e.key === "PageDown" ||
+        e.key === "PageUp" ||
+        e.key === "Home" ||
+        e.key === "End" ||
+        e.key === " "
+      ) {
+        manualLockRef.current = false;
+      }
     };
     onScroll();
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [files, scrollerRef]);
+    el.addEventListener("wheel", unlock, { passive: true });
+    el.addEventListener("touchstart", unlock, { passive: true });
+    el.addEventListener("pointerdown", unlock, { passive: true });
+    el.addEventListener("keydown", onKeyDown);
+    // 图片或 diff 异步加载改变高度时同步更新当前活跃项。
+    el.addEventListener("load", onScroll, true);
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(onScroll);
+      for (const sec of el.querySelectorAll<HTMLElement>(
+        "[data-review-deliverable], [data-review-file]",
+      )) {
+        ro.observe(sec);
+      }
+    }
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", unlock);
+      el.removeEventListener("touchstart", unlock);
+      el.removeEventListener("pointerdown", unlock);
+      el.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("load", onScroll, true);
+      ro?.disconnect();
+    };
+  }, [files, firstItemKey, scrollerRef]);
 
-  return { active, setActive, nearSet };
+  return { active, setActive, selectActive, nearSet };
 }
 
 /** 按文件分组讨论串、统计未解决数，并在「全部改动」视图下归集已不在列表中的孤立对话串。 */

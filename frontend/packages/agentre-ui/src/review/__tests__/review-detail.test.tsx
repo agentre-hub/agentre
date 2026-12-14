@@ -28,7 +28,7 @@ describe("ReviewDetailPage", () => {
     const detail = makeDetail({
       number: undefined,
       status: "pending",
-      reviewer: SAMPLE_REVIEWER_AGENT,
+      reviewers: [SAMPLE_REVIEWER_AGENT],
       work: [
         {
           agent: SAMPLE_REVIEWER_AGENT,
@@ -185,11 +185,9 @@ describe("ReviewDetailPage", () => {
       });
       fireEvent.click(screen.getByTestId("thread-reply-send"));
       await waitFor(() => {
-        expect(ports.reply).toHaveBeenCalledWith(
-          "rev-sync-1",
-          "th-sync-1",
-          "Still repliable offline",
-        );
+        expect(ports.reply).toHaveBeenCalledWith("rev-sync-1", "th-sync-1", {
+          body: "Still repliable offline",
+        });
       });
 
       fireEvent.click(screen.getByTestId("review-host-retry"));
@@ -571,7 +569,7 @@ describe("ReviewDetailPage", () => {
             key={th.id}
             thread={th}
             ui={threadUi}
-            onReply={(body) => p.reply(review.id, th.id, body)}
+            onReply={(input) => p.reply(review.id, th.id, input)}
             onResolve={(res) => p.resolveThread(review.id, th.id, res)}
           />
         ))}

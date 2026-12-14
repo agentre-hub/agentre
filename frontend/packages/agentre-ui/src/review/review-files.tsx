@@ -7,8 +7,14 @@ import * as React from "react";
 import { PreviewNotice } from "../file-preview/preview-feedback";
 import { useUiTranslation } from "../i18n";
 
+import {
+  CHECKLIST_KEY,
+  DeliverableCards,
+  DeliverableTreeRows,
+  NOTE_KEY,
+} from "./deliverables-view";
 import { useFileContentLoader } from "./file-loader";
-import { threadMatchesFile } from "./outdated";
+import { isAttachmentLineCommentable, threadMatchesFile } from "./outdated";
 import {
   LARGE_FILE_LINE_THRESHOLD,
   OrphanThreadsSection,
@@ -18,12 +24,17 @@ import {
 } from "./review-file-notices";
 import { ReviewFileSection, type EditingTarget } from "./review-file-section";
 import { FileTree, FileTreeDrawer } from "./review-file-tree";
-import type { ThreadUi } from "./thread";
+import { notifyPortError, type ThreadUi } from "./thread";
 import type {
+  Attachment,
+  ChecklistEvidence,
+  DeliverablesResult,
   DiffRange,
   DiffViewMode,
   LineAnchor,
+  LiveSessionsMap,
   RenderFileIcon,
+  ReplyThreadInput,
   ReviewDetail,
   ReviewFileActions,
   ReviewFileChange,
@@ -39,7 +50,7 @@ import {
   useStoredState,
   useViewedFiles,
 } from "./use-review-files-viewport";
-import { useSubmitVariant } from "./use-submit-variant";
+import { ReviewNarrowContext, useContainerNarrow } from "./use-submit-variant";
 
 export { LARGE_FILE_LINE_THRESHOLD };
 
@@ -50,6 +61,8 @@ export interface ReviewFilesProps {
   review: ReviewDetail;
   range: DiffRange;
   files: ReviewFileChange[];
+  deliverables?: DeliverablesResult | null;
+  live?: LiveSessionsMap;
   baseCommit?: string;
   headCommit?: string;
   baseUpdated?: boolean;
@@ -58,6 +71,9 @@ export interface ReviewFilesProps {
   threadUi: ThreadUi;
   fileActions?: ReviewFileActions;
   renderFileIcon?: RenderFileIcon;
+  highlightChecklistId?: string | null;
+  onSwitchToIncremental?: () => void;
+  onRetryDeliverables?: () => void;
   /** 从提交面板草稿清单或概览跳转过来时，强制加载/展开目标文件并滚到对应对话串。 */
   focusThread?: { id: string; seq: number } | null;
 }
@@ -78,6 +94,8 @@ export function ReviewFiles({
   review,
   range,
   files: rawFiles,
+  deliverables,
+  live,
   baseCommit,
   headCommit,
   baseUpdated,
@@ -86,12 +104,16 @@ export function ReviewFiles({
   threadUi,
   fileActions,
   renderFileIcon = defaultFileIcon,
+  highlightChecklistId,
+  onSwitchToIncremental,
+  onRetryDeliverables,
   focusThread,
 }: ReviewFilesProps) {
   const { t } = useUiTranslation();
   const theme = useSafeEffectiveTheme();
-  const variant = useSubmitVariant();
-  const narrow = variant === "bottom";
+  const [selfNarrow, setRootEl] = useContainerNarrow();
+  const ctxNarrow = React.useContext(ReviewNarrowContext);
+  const narrow = ctxNarrow ?? selfNarrow;
 
   const [storedMode, setStoredMode] = useStoredState<DiffViewMode>(
     MODE_KEY,
@@ -108,6 +130,53 @@ export function ReviewFiles({
   const [forcedSet, setForcedSet] = React.useState<Set<string>>(
     () => new Set(),
   );
+  const [viewedDeliv, setViewedDeliv] = React.useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const files = React.useMemo(() => sortFiles(rawFiles), [rawFiles]);
+  const rKey = rangeKeyOf(range);
+  const isIncremental = range.kind === "incremental";
+  const prevRound = Math.max(1, review.round - 1);
+  const readOnly =
+    review.status === "merged" ||
+    review.status === "closed" ||
+    range.kind === "round";
+  const shownRound = range.kind === "round" ? range.n : review.round;
+
+  const hasNote = Boolean(
+    deliverables &&
+    (!isIncremental || deliverables.noteChanged !== false) &&
+    (deliverables.note.trim() !== "" ||
+      deliverables.noteAttachments.length > 0),
+  );
+  const hasChecklist = Boolean(
+    deliverables &&
+    (!isIncremental || deliverables.checklistChanged !== false) &&
+    deliverables.checklist.length > 0,
+  );
+  // 「自上一轮以来」不展示未改动的附件（树、卡片、数量口径一致）。
+  const delivItems = React.useMemo(() => {
+    const raw = deliverables?.items ?? [];
+    return isIncremental ? raw.filter((it) => it.status !== "unchanged") : raw;
+  }, [deliverables?.items, isIncremental]);
+  const filteredDeliverables = React.useMemo<DeliverablesResult | null>(() => {
+    if (!deliverables) return null;
+    return {
+      ...deliverables,
+      note: hasNote ? deliverables.note : "",
+      noteAttachments: hasNote ? deliverables.noteAttachments : [],
+      checklist: hasChecklist ? deliverables.checklist : [],
+      items: delivItems,
+    };
+  }, [deliverables, delivItems, hasChecklist, hasNote]);
+  const hasDeliverableSection =
+    hasNote || hasChecklist || delivItems.length > 0;
+  const firstDeliverableKey = hasNote
+    ? NOTE_KEY
+    : hasChecklist
+      ? CHECKLIST_KEY
+      : (delivItems[0]?.id ?? null);
 
   // 高度测量与评论未发送草稿放在 ref 里，避免测量与打字触发整页重绘。
   const measuredHeightsRef = React.useRef<Record<string, number>>({});
@@ -131,19 +200,10 @@ export function ReviewFiles({
     draftTextsRef.current.delete(key);
   }, []);
 
-  const files = React.useMemo(() => sortFiles(rawFiles), [rawFiles]);
-  const rKey = rangeKeyOf(range);
-  const isIncremental = range.kind === "incremental";
-  const prevRound = Math.max(1, review.round - 1);
-  const readOnly =
-    review.status === "merged" ||
-    review.status === "closed" ||
-    range.kind === "round";
-  const shownRound = range.kind === "round" ? range.n : review.round;
-
-  const { active, setActive, nearSet } = useReviewFilesViewport(
+  const { active, selectActive, nearSet } = useReviewFilesViewport(
     scrollerRef,
     files,
+    firstDeliverableKey,
   );
 
   const loader = useFileContentLoader({
@@ -237,7 +297,7 @@ export function ReviewFiles({
   const jumpToFile = React.useCallback(
     (path: string) => {
       setForcedSet((prev) => (prev.has(path) ? prev : new Set(prev).add(path)));
-      setActive(path);
+      selectActive(path);
       setDrawerOpen(false);
       const el = scrollerRef.current;
       const sec = el?.querySelector<HTMLElement>(
@@ -251,26 +311,83 @@ export function ReviewFiles({
         }
       }
     },
-    [setActive],
+    [selectActive],
   );
 
-  // 响应从提交面板草稿清单或概览跳到某条对话串（含孤立对话串）：展开文件、触发加载、滚动定位。
+  const toggleViewedDeliv = React.useCallback((key: string) => {
+    setViewedDeliv((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }, []);
+
+  const jumpToDeliverable = React.useCallback(
+    (key: string) => {
+      setViewedDeliv((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      selectActive(key);
+      setDrawerOpen(false);
+      const el = scrollerRef.current;
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(key)
+          : key;
+      const sec = el?.querySelector<HTMLElement>(
+        `[data-review-deliverable="${escaped}"]`,
+      );
+      if (el && sec) {
+        if (typeof el.scrollTo === "function") {
+          el.scrollTo({ top: sec.offsetTop, behavior: "smooth" });
+        } else if (typeof sec.scrollIntoView === "function") {
+          sec.scrollIntoView({ block: "start" });
+        }
+      }
+    },
+    [selectActive],
+  );
+
+  const handleJumpEvidence = React.useCallback(
+    (ev: ChecklistEvidence) => {
+      if (ev.kind === "attachment") {
+        jumpToDeliverable(ev.attachmentId);
+      } else if (ev.kind === "file") {
+        const matched = files.find(
+          (f) => f.path === ev.path || f.path.endsWith(ev.path),
+        );
+        if (matched) jumpToFile(matched.path);
+      }
+    },
+    [files, jumpToDeliverable, jumpToFile],
+  );
+
+  // 响应从提交面板草稿清单或概览跳到某条对话串（含交付物与孤立对话串）：展开目标、触发加载、滚动定位。
   React.useEffect(() => {
     if (!focusThread) return;
     const target = review.threads.find((th) => th.id === focusThread.id);
-    if (!target || target.anchor.kind !== "codeLine") return;
-    const targetPath = target.anchor.path;
-    const targetFile = files.find((f) => threadMatchesFile(targetPath, f));
-    if (targetFile) {
-      clearViewed(targetFile.path);
-      setExpandedLarge((prev) =>
-        prev.has(targetFile.path) ? prev : new Set(prev).add(targetFile.path),
-      );
-      setForcedSet((prev) =>
-        prev.has(targetFile.path) ? prev : new Set(prev).add(targetFile.path),
-      );
-      loader.requestLoad(targetFile);
-      jumpToFile(targetFile.path);
+    if (!target) return;
+    if (target.anchor.kind === "codeLine") {
+      const targetPath = target.anchor.path;
+      const targetFile = files.find((f) => threadMatchesFile(targetPath, f));
+      if (targetFile) {
+        clearViewed(targetFile.path);
+        setExpandedLarge((prev) =>
+          prev.has(targetFile.path) ? prev : new Set(prev).add(targetFile.path),
+        );
+        setForcedSet((prev) =>
+          prev.has(targetFile.path) ? prev : new Set(prev).add(targetFile.path),
+        );
+        loader.requestLoad(targetFile);
+        jumpToFile(targetFile.path);
+      }
+    } else if (target.anchor.kind === "checklistItem") {
+      jumpToDeliverable(CHECKLIST_KEY);
+    } else {
+      jumpToDeliverable(target.anchor.attachmentId);
     }
 
     let left = 30;
@@ -308,6 +425,7 @@ export function ReviewFiles({
         ...anchor,
         path,
         initialText: "",
+        initialAttachments: [],
         draftKey: draftKeyFor(path, anchor),
       });
     },
@@ -332,67 +450,81 @@ export function ReviewFiles({
         ...anchor,
         path: f.path,
         initialText: "",
+        initialAttachments: [],
         draftKey: draftKeyFor(f.path, anchor),
       });
     },
     [clearViewed],
   );
 
-  const handleEditDraft = React.useCallback((th: ReviewThread) => {
-    if (th.anchor.kind !== "codeLine") return;
-    const anchor: LineAnchor = {
-      side: th.anchor.side,
-      startLine: th.anchor.startLine,
-      endLine: th.anchor.endLine,
-    };
-    setEditing({
-      ...anchor,
-      path: th.anchor.path,
-      id: th.id,
-      initialText: th.messages[0]?.body ?? "",
-      draftKey: draftKeyFor(th.anchor.path, anchor, th.id),
-    });
-  }, []);
+  const handleEditDraft = React.useCallback(
+    (th: ReviewThread, filePath: string, mappedAnchor?: LineAnchor) => {
+      if (th.anchor.kind !== "codeLine") return;
+      const anchor: LineAnchor = mappedAnchor ?? {
+        side: th.anchor.side,
+        startLine: th.anchor.startLine,
+        endLine: th.anchor.endLine,
+      };
+      setEditing({
+        ...anchor,
+        path: filePath,
+        id: th.id,
+        initialText: th.messages[0]?.body ?? "",
+        initialAttachments: th.messages[0]?.attachments ?? [],
+        draftKey: draftKeyFor(filePath, anchor, th.id),
+      });
+    },
+    [],
+  );
 
   const handleCancelEdit = React.useCallback(() => setEditing(null), []);
 
   const handleSubmitEdit = React.useCallback(
-    (target: EditingTarget, body: string) => {
-      setEditing(null);
+    (target: EditingTarget, body: string, attachments?: Attachment[]) => {
+      let req: Promise<void>;
       if (target.id) {
-        void ports.updateDraft(review.id, target.id, body);
-        return;
-      }
-      // 「自上一轮以来」左列是上一轮头：在左列开评论应存为上一轮的源侧对话串。
-      if (isIncremental && target.side === "original") {
-        void ports.addThread(review.id, {
+        req = attachments
+          ? ports.updateDraft(review.id, target.id, body, attachments)
+          : ports.updateDraft(review.id, target.id, body);
+      } else if (isIncremental && target.side === "original") {
+        // 「自上一轮以来」左列是上一轮头：在左列开评论应存为上一轮的源侧对话串，
+        // 重命名文件在上一轮用的是 oldPath。
+        const file = files.find((f) => f.path === target.path);
+        const anchorPath = file?.oldPath ?? target.path;
+        req = ports.addThread(review.id, {
           anchor: {
             kind: "codeLine",
-            path: target.path,
+            path: anchorPath,
             startLine: target.startLine,
             endLine: target.endLine,
           },
           body,
+          ...(attachments ? { attachments } : {}),
           round: prevRound,
         });
-        return;
+      } else {
+        req = ports.addThread(review.id, {
+          anchor: {
+            kind: "codeLine",
+            path: target.path,
+            ...(target.side ? { side: target.side } : {}),
+            startLine: target.startLine,
+            endLine: target.endLine,
+          },
+          body,
+          ...(attachments ? { attachments } : {}),
+        });
       }
-      void ports.addThread(review.id, {
-        anchor: {
-          kind: "codeLine",
-          path: target.path,
-          side: target.side,
-          startLine: target.startLine,
-          endLine: target.endLine,
-        },
-        body,
+      return Promise.resolve(req).then(() => {
+        setEditing(null);
       });
     },
-    [isIncremental, ports, prevRound, review.id],
+    [files, isIncremental, ports, prevRound, review.id],
   );
 
   const handleReply = React.useCallback(
-    (threadId: string, body: string) => ports.reply(review.id, threadId, body),
+    (threadId: string, input: ReplyThreadInput) =>
+      ports.reply(review.id, threadId, input),
     [ports, review.id],
   );
   const handleResolve = React.useCallback(
@@ -401,7 +533,8 @@ export function ReviewFiles({
     [ports, review.id],
   );
   const handleDeleteDraft = React.useCallback(
-    (threadId: string) => ports.deleteDraft(review.id, threadId),
+    (threadId: string) =>
+      notifyPortError(ports.deleteDraft(review.id, threadId)),
     [ports, review.id],
   );
 
@@ -417,31 +550,114 @@ export function ReviewFiles({
     [files, loader],
   );
 
-  if (files.length === 0 && orphanGroups.length === 0) {
+  const unresolvedDelivOf = React.useCallback(
+    (attId: string) =>
+      visibleThreads.filter(
+        (th) =>
+          !th.resolved &&
+          th.anchor.kind !== "codeLine" &&
+          th.anchor.kind !== "checklistItem" &&
+          th.anchor.attachmentId === attId,
+      ).length,
+    [visibleThreads],
+  );
+  const checklistUnresolved = React.useMemo(
+    () =>
+      visibleThreads.filter(
+        (th) => !th.resolved && th.anchor.kind === "checklistItem",
+      ).length,
+    [visibleThreads],
+  );
+
+  const showGroupLabels = hasDeliverableSection && files.length > 0;
+  const deliverableCount =
+    (hasNote ? 1 : 0) + (hasChecklist ? 1 : 0) + delivItems.length;
+  const totalCount = deliverableCount + files.length;
+  const showDiffModeToggle =
+    files.length > 0 ||
+    (isIncremental &&
+      delivItems.some(
+        (it) =>
+          isAttachmentLineCommentable(it) &&
+          it.status === "modified" &&
+          it.original !== it.modified,
+      ));
+
+  if (totalCount === 0 && orphanGroups.length === 0) {
     return <PreviewNotice text={t("review.diff.noChanges")} />;
   }
 
   const treeContent =
-    files.length > 0 ? (
-      <FileTree
-        files={files}
-        activePath={active ?? files[0].path}
-        viewed={viewedSet}
-        unresolvedByPath={unresolvedByPath}
-        onSelect={jumpToFile}
-        renderFileIcon={renderFileIcon}
-      />
+    hasDeliverableSection || files.length > 0 ? (
+      hasDeliverableSection ? (
+        <div
+          role="tree"
+          aria-label={t("review.tabs.files")}
+          className="flex flex-col gap-0.5 px-2 py-2"
+        >
+          {showGroupLabels ? (
+            <p
+              data-testid="tree-group-deliverables"
+              className="px-2 pt-0.5 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground"
+            >
+              {t("review.deliverable.groupDeliverables")}
+            </p>
+          ) : null}
+          <DeliverableTreeRows
+            hasNote={hasNote}
+            hasChecklist={hasChecklist}
+            checklistUnresolved={checklistUnresolved}
+            items={delivItems}
+            activeKey={active ?? firstDeliverableKey}
+            viewed={viewedDeliv}
+            commentCount={unresolvedDelivOf}
+            onSelect={jumpToDeliverable}
+          />
+          {files.length > 0 ? (
+            <>
+              {showGroupLabels ? (
+                <p
+                  data-testid="tree-group-code"
+                  className="px-2 pt-3 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground"
+                >
+                  {t("review.deliverable.groupCode")}
+                </p>
+              ) : null}
+              <FileTree
+                files={files}
+                activePath={active ?? files[0].path}
+                viewed={viewedSet}
+                unresolvedByPath={unresolvedByPath}
+                onSelect={jumpToFile}
+                renderFileIcon={renderFileIcon}
+              />
+            </>
+          ) : null}
+        </div>
+      ) : (
+        <FileTree
+          files={files}
+          activePath={active ?? files[0].path}
+          viewed={viewedSet}
+          unresolvedByPath={unresolvedByPath}
+          onSelect={jumpToFile}
+          renderFileIcon={renderFileIcon}
+        />
+      )
     ) : null;
 
   return (
     <div
+      ref={setRootEl}
       data-testid="review-files"
       data-mode={mode}
       className="relative flex min-h-0 flex-1 flex-col"
     >
       <ReviewFilesToolbar
-        fileCount={files.length}
+        fileCount={totalCount}
         totals={totals}
+        showStats={files.length > 0}
+        showDiffModeToggle={showDiffModeToggle}
         mode={mode}
         narrow={narrow}
         treePressed={narrow ? drawerOpen : treeHidden === "0"}
@@ -475,7 +691,28 @@ export function ReviewFiles({
           data-testid="review-stack"
           className="relative min-h-0 min-w-0 flex-1 overflow-auto"
         >
-          {files.length === 0 ? (
+          {hasDeliverableSection && filteredDeliverables ? (
+            <DeliverableCards
+              review={review}
+              deliverables={filteredDeliverables}
+              range={range}
+              mode={mode}
+              theme={theme}
+              threads={visibleThreads}
+              ui={threadUi}
+              live={live}
+              viewed={viewedDeliv}
+              readOnly={readOnly}
+              highlightChecklistId={highlightChecklistId}
+              onToggleViewed={toggleViewedDeliv}
+              onRetry={() => onRetryDeliverables?.()}
+              onSwitchToIncremental={onSwitchToIncremental}
+              onJumpEvidence={handleJumpEvidence}
+              ports={ports}
+            />
+          ) : null}
+
+          {files.length === 0 && !hasDeliverableSection ? (
             <PreviewNotice text={t("review.diff.noChanges")} />
           ) : null}
 

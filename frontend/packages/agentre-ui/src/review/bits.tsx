@@ -172,7 +172,10 @@ export function PersonAvatar({
         initials={me}
         color="neutral"
         size={size}
-        className={className}
+        className={cn(
+          "!bg-foreground/12 !text-foreground ring-1 ring-inset ring-border/70",
+          className,
+        )}
       />
     );
   }

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommentEditor, ThreadCard, useThreadUi } from "../thread";
-import type { ReviewThread } from "../types";
+import type { ReplyThreadInput, ReviewThread } from "../types";
 import { makeThread, renderWithI18n } from "../__testing__/test-helpers";
 
 function ThreadHarness({
@@ -16,7 +16,7 @@ function ThreadHarness({
 }: {
   thread: ReviewThread;
   readOnly?: boolean;
-  onReply: (body: string) => Promise<void> | void;
+  onReply: (input: ReplyThreadInput) => Promise<void> | void;
   onResolve: (resolved: boolean) => Promise<void> | void;
   onEditDraft?: () => void;
   onDeleteDraft?: () => Promise<void> | void;
@@ -55,7 +55,7 @@ describe("ThreadCard & CommentEditor", () => {
     fireEvent.click(screen.getByTestId("thread-reply-send"));
 
     await waitFor(() => {
-      expect(onReply).toHaveBeenCalledWith("Fixed in next commit");
+      expect(onReply).toHaveBeenCalledWith({ body: "Fixed in next commit" });
     });
     expect(screen.queryByTestId("thread-reply-input")).not.toBeInTheDocument();
   });
@@ -188,5 +188,33 @@ describe("ThreadCard & CommentEditor", () => {
         description: "channel closed",
       });
     });
+  });
+
+  it("Given onResolve rejects When user clicks resolve Then disables while pending, shows error, and stays usable", async () => {
+    let rejectResolve!: (err: Error) => void;
+    const onResolve = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectResolve = rej;
+        }),
+    );
+
+    renderWithI18n(
+      <ThreadHarness
+        thread={makeThread()}
+        onReply={vi.fn()}
+        onResolve={onResolve}
+      />,
+    );
+
+    const resolveBtn = screen.getByTestId("thread-resolve");
+    fireEvent.click(resolveBtn);
+    fireEvent.click(resolveBtn);
+    expect(onResolve).toHaveBeenCalledTimes(1);
+    expect(resolveBtn).toBeDisabled();
+
+    rejectResolve(new Error("resolve failed"));
+    expect(await screen.findByText("resolve failed")).toBeInTheDocument();
+    expect(resolveBtn).not.toBeDisabled();
   });
 });

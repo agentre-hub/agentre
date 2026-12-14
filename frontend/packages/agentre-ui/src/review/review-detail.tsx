@@ -64,7 +64,7 @@ import type {
   ReviewPorts,
 } from "./types";
 import { usePortsData } from "./use-ports-data";
-import { useSubmitVariant } from "./use-submit-variant";
+import { ReviewNarrowContext, useContainerNarrow } from "./use-submit-variant";
 import { collectWorkConversations, deriveWork } from "./work";
 
 export interface ReviewFilesSlotProps {
@@ -96,6 +96,43 @@ type DetailTab = "overview" | "files";
 
 const EMPTY_LIVE: LiveSessionsMap = {};
 
+/** 图片与 diff 后到会把目标顶走：定位后继续跟到高度稳定，用户一动手就放开。 */
+function scrollUntilSettled(
+  find: () => Element | null,
+  block: ScrollLogicalPosition,
+) {
+  const until = Date.now() + 4000;
+  let calm = 0;
+  let last = Number.NaN;
+  let stop = false;
+  const cancel = () => {
+    stop = true;
+  };
+  const events = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
+  const tick = () => {
+    const el = stop ? null : find();
+    if (el) {
+      const top = el.getBoundingClientRect().top;
+      calm = Math.abs(top - last) < 1 ? calm + 1 : 0;
+      if (calm === 0 && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ block });
+      }
+      last = el.getBoundingClientRect().top;
+    }
+    if (!stop && calm < 8 && Date.now() < until) {
+      window.setTimeout(tick, 100);
+    } else {
+      events.forEach((e) => window.removeEventListener(e, cancel, true));
+    }
+  };
+  window.setTimeout(() => {
+    events.forEach((e) =>
+      window.addEventListener(e, cancel, { capture: true, passive: true }),
+    );
+    tick();
+  }, 30);
+}
+
 export function ReviewDetailPage({
   id,
   ports,
@@ -115,20 +152,37 @@ export function ReviewDetailPage({
     id: string;
     seq: number;
   } | null>(null);
+  const [highlightChecklistId, setHighlightChecklistId] = React.useState<
+    string | null
+  >(null);
   const [confirmClose, setConfirmClose] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   // 正在看「文件」时来了新一轮：不换掉眼前的轮次，顶部提示等用户点「查看改动」才切换。
   const [pinned, setPinned] = React.useState<ReviewDetail | null>(null);
 
-  const s = useSubmitState(r ?? undefined, ports);
+  const stale =
+    tab === "files" && pinned && r && pinned.round < r.round ? pinned : null;
+  const shown = React.useMemo(() => {
+    if (!r) return null;
+    if (!stale) return r;
+    return {
+      ...r,
+      round: stale.round,
+      rounds: r.rounds.filter((x) => x.n <= stale.round),
+    };
+  }, [r, stale]);
+
+  const s = useSubmitState(r ?? undefined, ports, shown?.round);
   const m = useMerge(r ?? undefined, ports);
   const ready = useReady(r ?? undefined, ports);
-  const variant = useSubmitVariant();
+  const [narrow, setRootEl] = useContainerNarrow();
+  const variant = narrow ? "bottom" : "popover";
   const ui = useThreadUi(id);
 
   React.useEffect(() => {
     setRangeKey("all");
     setFocusThread(null);
+    setHighlightChecklistId(null);
     setConfirmClose(false);
     setActionError(null);
     setPinned(null);
@@ -163,18 +217,6 @@ export function ReviewDetailPage({
     }
   }, [tab, r]);
 
-  const stale =
-    tab === "files" && pinned && r && pinned.round < r.round ? pinned : null;
-  const shown = React.useMemo(() => {
-    if (!r) return null;
-    if (!stale) return r;
-    return {
-      ...r,
-      round: stale.round,
-      rounds: r.rounds.filter((x) => x.n <= stale.round),
-    };
-  }, [r, stale]);
-
   const range: DiffRange = React.useMemo(() => {
     if (rangeKey === "all") return { kind: "all" };
     if (rangeKey === "incremental") return { kind: "incremental" };
@@ -184,17 +226,44 @@ export function ReviewDetailPage({
 
   const shownRound = shown?.round ?? 0;
   const hasCode = Boolean(r?.code);
+  const pinnedRef = React.useRef<ReviewDetail | null>(null);
+  React.useLayoutEffect(() => {
+    pinnedRef.current = tab === "files" ? pinned : null;
+  }, [tab, pinned]);
+  const filePorts = React.useMemo<ReviewPorts>(
+    () => ({
+      ...ports,
+      subscribe: (cb) =>
+        ports.subscribe(() => {
+          void ports.get(id).then((next) => {
+            if (!pinnedRef.current || pinnedRef.current.round === next.round) {
+              cb();
+            }
+          });
+        }),
+    }),
+    [ports, id],
+  );
+
   const filesData = usePortsData(
-    ports,
+    filePorts,
     () =>
-      tab === "files" && hasCode
+      tab === "files" && shownRound > 0 && hasCode
         ? ports.files(id, range)
         : Promise.resolve(null),
     [id, tab, hasCode, rangeKey, shownRound],
   );
+  const deliverablesData = usePortsData(
+    filePorts,
+    () =>
+      tab === "files" && shownRound > 0 && ports.deliverables
+        ? ports.deliverables(id, range)
+        : Promise.resolve(null),
+    [id, tab, rangeKey, shownRound],
+  );
 
   const mentionScope = React.useMemo(() => {
-    const agentIds = r?.reviewers ?? (r ? [r.reviewer] : []);
+    const agentIds = r?.reviewers ?? [];
     return {
       agents: s.agents,
       authorId:
@@ -279,17 +348,64 @@ export function ReviewDetailPage({
     ? { ...s, canApprove: false, newRound: r.round }
     : s;
 
+  const unresolvedCount = r.threads.filter(
+    (c) => !c.resolved && !c.draft,
+  ).length;
+
   const jumpToThread = (threadId: string) => {
+    setRangeKey("all");
     setTab("files");
     setFocusThread((prev) => ({ id: threadId, seq: (prev?.seq ?? 0) + 1 }));
+    const escaped =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(threadId)
+        : threadId;
+    scrollUntilSettled(
+      () =>
+        document.querySelector(
+          `[data-testid="review-files"] [data-testid="review-thread"][data-thread-id="${escaped}"], [data-testid="review-host-offline"] [data-thread-id="${escaped}"]`,
+        ),
+      "center",
+    );
   };
 
-  const openFile = () => {
+  const openFile = (name: string) => {
+    setRangeKey("all");
     setTab("files");
+    scrollUntilSettled(
+      () =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            "[data-review-file], [data-review-deliverable]",
+          ),
+        ].find(
+          (x) =>
+            x.dataset.name === name ||
+            x.dataset.reviewDeliverable === name ||
+            x.dataset.reviewFile === name ||
+            x.dataset.reviewFile?.endsWith(name),
+        ) ?? null,
+      "start",
+    );
   };
 
-  const openChecklist = () => {
+  const openChecklist = (itemId?: string) => {
+    setRangeKey("all");
     setTab("files");
+    setHighlightChecklistId(itemId ?? null);
+    const escaped =
+      itemId && typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(itemId)
+        : itemId;
+    scrollUntilSettled(
+      () =>
+        document.querySelector(
+          escaped
+            ? `[data-testid="checklist-item"][data-checklist-id="${escaped}"]`
+            : `[data-review-deliverable="__checklist__"]`,
+        ),
+      escaped ? "center" : "start",
+    );
   };
 
   const focusComposer = () => {
@@ -310,267 +426,309 @@ export function ReviewDetailPage({
   const filesRes = filesData.data;
 
   return (
-    <AttachmentPortsContext.Provider value={attachmentPorts}>
-      <MentionContext.Provider value={mentionScope}>
-        <WithdrawContext.Provider value={withdraw}>
-          <div
-            data-testid="review-detail-page"
-            data-review-id={r.id}
-            data-status={r.status}
-            className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
-          >
-            <DetailHeader
-              r={r}
-              work={work}
-              nav={nav}
-              onRequestClose={requestClose}
-              onReopen={() => doSetClosed(false)}
-              onShowWork={showWork}
-            />
+    <ReviewNarrowContext.Provider value={narrow}>
+      <AttachmentPortsContext.Provider value={attachmentPorts}>
+        <MentionContext.Provider value={mentionScope}>
+          <WithdrawContext.Provider value={withdraw}>
+            <div
+              ref={setRootEl}
+              data-testid="review-detail-page"
+              data-review-id={r.id}
+              data-status={r.status}
+              className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
+            >
+              <DetailHeader
+                r={r}
+                work={work}
+                nav={nav}
+                onRequestClose={requestClose}
+                onReopen={() => doSetClosed(false)}
+                onShowWork={showWork}
+              />
 
-            <div className="flex shrink-0 flex-wrap items-center gap-3 px-5 py-2">
-              <SegmentedControl
-                value={tab}
-                onValueChange={(v) => setTab(v as DetailTab)}
-              >
-                <SegmentedControlItem
-                  value="overview"
-                  data-testid="review-tab-overview"
+              <div className="flex shrink-0 flex-wrap items-center gap-3 px-5 py-2">
+                <SegmentedControl
+                  value={tab}
+                  onValueChange={(v) => setTab(v as DetailTab)}
                 >
-                  {t("review.tabs.overview")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  value="files"
-                  data-testid="review-tab-files"
-                >
-                  {t("review.tabs.files")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-
-              <span className="flex-1" />
-
-              {tab === "files" && shown.round > 1 ? (
-                <Select value={rangeKey} onValueChange={setRangeKey}>
-                  <SelectTrigger
-                    data-testid="review-range"
-                    aria-label={t("review.range.label")}
-                    className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2.5 text-xs data-[size=sm]:h-7"
+                  <SegmentedControlItem
+                    value="overview"
+                    data-testid="review-tab-overview"
                   >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end">
-                    <SelectItem value="all" className="text-xs">
-                      {hasCode
-                        ? t("review.range.all", { n: shown.round })
-                        : t("review.range.allDeliverable", { n: shown.round })}
-                    </SelectItem>
-                    <SelectItem value="incremental" className="text-xs">
-                      {t("review.range.incremental", {
-                        from: shown.round - 1,
-                        to: shown.round,
-                      })}
-                    </SelectItem>
-                    {shown.rounds
-                      .filter((x) => x.n < shown.round)
-                      .reverse()
-                      .map((x) => (
-                        <SelectItem
-                          key={x.n}
-                          value={`round:${x.n}`}
-                          className="text-xs"
-                        >
-                          {t("review.range.round", { n: x.n })}
-                          {hasCode && x.head ? (
-                            <span
-                              title={x.head}
-                              className="ml-1 font-mono text-2xs text-muted-foreground"
-                            >
-                              {shortSha(x.head)}
-                            </span>
-                          ) : null}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              ) : null}
+                    {t("review.tabs.overview")}
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    value="files"
+                    data-testid="review-tab-files"
+                    className="gap-1.5"
+                  >
+                    {t("review.tabs.files")}
+                    {unresolvedCount > 0 ? (
+                      <span
+                        title={t("review.unresolved", {
+                          count: unresolvedCount,
+                        })}
+                        aria-label={t("review.unresolved", {
+                          count: unresolvedCount,
+                        })}
+                        className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/12 px-1 text-2xs font-medium text-primary-text tabular-nums"
+                      >
+                        {unresolvedCount}
+                      </span>
+                    ) : null}
+                  </SegmentedControlItem>
+                </SegmentedControl>
+
+                <span className="flex-1" />
+
+                {tab === "files" && shown.round > 1 ? (
+                  <Select value={rangeKey} onValueChange={setRangeKey}>
+                    <SelectTrigger
+                      data-testid="review-range"
+                      aria-label={t("review.range.label")}
+                      className="h-7 w-auto min-w-0 cursor-pointer gap-1.5 px-2.5 text-xs data-[size=sm]:h-7"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      <SelectItem value="all" className="text-xs">
+                        {hasCode
+                          ? t("review.range.all", { n: shown.round })
+                          : t("review.range.allDeliverable", {
+                              n: shown.round,
+                            })}
+                      </SelectItem>
+                      <SelectItem value="incremental" className="text-xs">
+                        {t("review.range.incremental", {
+                          from: shown.round - 1,
+                          to: shown.round,
+                        })}
+                      </SelectItem>
+                      {shown.rounds
+                        .filter((x) => x.n < shown.round)
+                        .reverse()
+                        .map((x) => (
+                          <SelectItem
+                            key={x.n}
+                            value={`round:${x.n}`}
+                            className="text-xs"
+                          >
+                            {t("review.range.round", { n: x.n })}
+                            {hasCode && x.head ? (
+                              <span
+                                title={x.head}
+                                className="ml-1 font-mono text-2xs text-muted-foreground"
+                              >
+                                {shortSha(x.head)}
+                              </span>
+                            ) : null}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+
+                {tab === "files" && variant === "popover" ? (
+                  <SubmitActions
+                    r={shown}
+                    s={sub}
+                    m={m}
+                    ready={ready}
+                    work={work}
+                    onJump={jumpToThread}
+                    onJumpChecklist={openChecklist}
+                  />
+                ) : null}
+
+                {tab === "overview" && open ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="review-submit-open"
+                    onClick={focusComposer}
+                    className="h-7 cursor-pointer gap-1.5 text-xs"
+                  >
+                    {t("review.submit.title")}
+                    {s.count > 0 ? (
+                      <span className="rounded-full bg-primary-foreground/20 px-1.5 font-mono text-2xs leading-4">
+                        {s.count}
+                      </span>
+                    ) : null}
+                  </Button>
+                ) : null}
+              </div>
 
               {tab === "files" && variant === "popover" ? (
-                <SubmitActions
+                <ActionNotice
+                  r={r}
+                  m={m}
+                  ready={ready}
+                  actionError={actionError}
+                  className="pt-1 pb-2"
+                />
+              ) : null}
+
+              {stale ? (
+                <div
+                  data-testid="review-new-round"
+                  className="mx-5 mb-2 flex items-center gap-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary-text"
+                >
+                  <span className="min-w-0 flex-1">
+                    {t("review.work.newRound", { n: r.round })}
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    data-testid="review-new-round-open"
+                    onClick={() => {
+                      setPinned(r);
+                      setRangeKey("incremental");
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {t("review.work.seeChanges")}
+                  </Button>
+                </div>
+              ) : null}
+
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {tab === "overview" ? (
+                  <ReviewOverview
+                    r={r}
+                    ports={ports}
+                    nav={nav}
+                    ui={ui}
+                    s={s}
+                    m={m}
+                    ready={ready}
+                    work={work}
+                    live={live}
+                    actionError={actionError}
+                    onActionError={setActionError}
+                    onOpenFile={openFile}
+                    onOpenThread={jumpToThread}
+                    onOpenChecklist={openChecklist}
+                  />
+                ) : !hasCode ? (
+                  deliverablesData.loading && !deliverablesData.data ? (
+                    <PreviewSkeleton label={t("review.tabs.files")} />
+                  ) : (
+                    <ReviewFiles
+                      key={shown.round}
+                      review={shown}
+                      range={range}
+                      files={[]}
+                      deliverables={deliverablesData.data}
+                      live={live}
+                      ports={filePorts}
+                      threadUi={ui}
+                      fileActions={fileActions}
+                      renderFileIcon={renderFileIcon}
+                      highlightChecklistId={highlightChecklistId}
+                      onSwitchToIncremental={() => setRangeKey("incremental")}
+                      onRetryDeliverables={deliverablesData.reload}
+                      focusThread={focusThread}
+                    />
+                  )
+                ) : filesData.loading && !filesRes ? (
+                  <PreviewSkeleton label={t("review.tabs.files")} />
+                ) : filesData.error && !filesRes ? (
+                  <div className="p-5">
+                    <Alert variant="destructive">
+                      <AlertCircle aria-hidden="true" />
+                      <AlertDescription className="flex items-center justify-between gap-2">
+                        <span>{filesData.error}</span>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={filesData.reload}
+                          className="cursor-pointer"
+                        >
+                          {t("review.retry")}
+                        </Button>
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : filesRes && !filesRes.ok ? (
+                  <HostUnavailableView
+                    reason={filesRes.reason}
+                    host={filesRes.host}
+                    detail={filesRes.detail}
+                    review={shown}
+                    ports={ports}
+                    ui={ui}
+                    live={live}
+                    onRetry={filesData.reload}
+                  />
+                ) : filesRes && filesRes.ok ? (
+                  renderFiles ? (
+                    renderFiles({
+                      review: shown,
+                      range,
+                      files: filesRes.files,
+                      baseCommit: filesRes.baseCommit,
+                      headCommit: filesRes.headCommit,
+                      baseUpdated: filesRes.baseUpdated,
+                      truncated: filesRes.truncated,
+                      ports,
+                      threadUi: ui,
+                      focusThread,
+                    })
+                  ) : (
+                    <ReviewFiles
+                      key={shown.round}
+                      review={shown}
+                      range={range}
+                      files={filesRes.files}
+                      deliverables={deliverablesData.data}
+                      live={live}
+                      baseCommit={filesRes.baseCommit}
+                      headCommit={filesRes.headCommit}
+                      baseUpdated={filesRes.baseUpdated}
+                      truncated={filesRes.truncated}
+                      ports={filePorts}
+                      threadUi={ui}
+                      fileActions={fileActions}
+                      renderFileIcon={renderFileIcon}
+                      highlightChecklistId={highlightChecklistId}
+                      onSwitchToIncremental={() => setRangeKey("incremental")}
+                      onRetryDeliverables={deliverablesData.reload}
+                      focusThread={focusThread}
+                    />
+                  )
+                ) : null}
+              </div>
+
+              {tab === "files" && variant === "bottom" ? (
+                <SubmitBottom
                   r={shown}
                   s={sub}
                   m={m}
                   ready={ready}
                   work={work}
+                  actionError={actionError}
                   onJump={jumpToThread}
                   onJumpChecklist={openChecklist}
                 />
               ) : null}
 
-              {tab === "overview" && open ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  data-testid="review-submit-open"
-                  onClick={focusComposer}
-                  className="h-7 cursor-pointer gap-1.5 text-xs"
-                >
-                  {t("review.submit.title")}
-                  {s.count > 0 ? (
-                    <span className="rounded-full bg-primary-foreground/20 px-1.5 font-mono text-2xs leading-4">
-                      {s.count}
-                    </span>
-                  ) : null}
-                </Button>
-              ) : null}
-            </div>
-
-            {tab === "files" && variant === "popover" ? (
-              <ActionNotice
-                r={r}
-                m={m}
-                ready={ready}
-                actionError={actionError}
-                className="pt-1 pb-2"
+              <CloseReviewDialog
+                open={confirmClose}
+                onOpenChange={setConfirmClose}
+                approved={r.status === "approved"}
+                draftCount={s.drafts.length}
+                hasUnsentSummary={s.summary.trim().length > 0}
+                onConfirm={() => {
+                  setConfirmClose(false);
+                  doSetClosed(true);
+                }}
               />
-            ) : null}
-
-            {stale ? (
-              <div
-                data-testid="review-new-round"
-                className="mx-5 mb-2 flex items-center gap-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary-text"
-              >
-                <span className="min-w-0 flex-1">
-                  {t("review.work.newRound", { n: r.round })}
-                </span>
-                <Button
-                  type="button"
-                  size="xs"
-                  data-testid="review-new-round-open"
-                  onClick={() => {
-                    setPinned(r);
-                    setRangeKey("incremental");
-                  }}
-                  className="cursor-pointer"
-                >
-                  {t("review.work.seeChanges")}
-                </Button>
-              </div>
-            ) : null}
-
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {tab === "overview" ? (
-                <ReviewOverview
-                  r={r}
-                  ports={ports}
-                  nav={nav}
-                  ui={ui}
-                  s={s}
-                  m={m}
-                  ready={ready}
-                  work={work}
-                  live={live}
-                  actionError={actionError}
-                  onOpenFile={openFile}
-                  onOpenThread={jumpToThread}
-                  onOpenChecklist={openChecklist}
-                />
-              ) : !hasCode ? (
-                <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-                  {t("review.diff.noChanges")}
-                </div>
-              ) : filesData.loading && !filesRes ? (
-                <PreviewSkeleton label={t("review.tabs.files")} />
-              ) : filesData.error && !filesRes ? (
-                <div className="p-5">
-                  <Alert variant="destructive">
-                    <AlertCircle aria-hidden="true" />
-                    <AlertDescription className="flex items-center justify-between gap-2">
-                      <span>{filesData.error}</span>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={filesData.reload}
-                        className="cursor-pointer"
-                      >
-                        {t("review.retry")}
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : filesRes && !filesRes.ok ? (
-                <HostUnavailableView
-                  reason={filesRes.reason}
-                  host={filesRes.host}
-                  detail={filesRes.detail}
-                  review={shown}
-                  ports={ports}
-                  ui={ui}
-                  live={live}
-                  onRetry={filesData.reload}
-                />
-              ) : filesRes && filesRes.ok ? (
-                renderFiles ? (
-                  renderFiles({
-                    review: shown,
-                    range,
-                    files: filesRes.files,
-                    baseCommit: filesRes.baseCommit,
-                    headCommit: filesRes.headCommit,
-                    baseUpdated: filesRes.baseUpdated,
-                    truncated: filesRes.truncated,
-                    ports,
-                    threadUi: ui,
-                    focusThread,
-                  })
-                ) : (
-                  <ReviewFiles
-                    key={shown.round}
-                    review={shown}
-                    range={range}
-                    files={filesRes.files}
-                    baseCommit={filesRes.baseCommit}
-                    headCommit={filesRes.headCommit}
-                    baseUpdated={filesRes.baseUpdated}
-                    truncated={filesRes.truncated}
-                    ports={ports}
-                    threadUi={ui}
-                    fileActions={fileActions}
-                    renderFileIcon={renderFileIcon}
-                    focusThread={focusThread}
-                  />
-                )
-              ) : null}
             </div>
-
-            {tab === "files" && variant === "bottom" ? (
-              <SubmitBottom
-                r={shown}
-                s={sub}
-                m={m}
-                ready={ready}
-                work={work}
-                actionError={actionError}
-                onJump={jumpToThread}
-                onJumpChecklist={openChecklist}
-              />
-            ) : null}
-
-            <CloseReviewDialog
-              open={confirmClose}
-              onOpenChange={setConfirmClose}
-              approved={r.status === "approved"}
-              draftCount={s.drafts.length}
-              hasUnsentSummary={s.summary.trim().length > 0}
-              onConfirm={() => {
-                setConfirmClose(false);
-                doSetClosed(true);
-              }}
-            />
-          </div>
-        </WithdrawContext.Provider>
-      </MentionContext.Provider>
-    </AttachmentPortsContext.Provider>
+          </WithdrawContext.Provider>
+        </MentionContext.Provider>
+      </AttachmentPortsContext.Provider>
+    </ReviewNarrowContext.Provider>
   );
 }
 
@@ -794,11 +952,7 @@ function HostUnavailableView({
                   ui={ui}
                   live={live}
                   readOnly={readOnly}
-                  onReply={(body, atts) =>
-                    atts
-                      ? ports.reply(review.id, th.id, body, atts)
-                      : ports.reply(review.id, th.id, body)
-                  }
+                  onReply={(input) => ports.reply(review.id, th.id, input)}
                   onResolve={(v) => ports.resolveThread(review.id, th.id, v)}
                 />
               ))}

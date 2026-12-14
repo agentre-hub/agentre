@@ -31,11 +31,31 @@ export {
   useHostLabel,
 } from "./bits";
 export {
+  ChecklistItemDetail,
   ChecklistLeadIcon,
+  ChecklistSection,
   CompactChecklistList,
   checklistCounts,
   effectiveChecklistMark,
 } from "./checklist-rows";
+export {
+  CHECKLIST_KEY,
+  DeliverableChecklistCard,
+} from "./deliverable-checklist";
+export { DeliverableDocCard } from "./deliverable-doc";
+export {
+  DeliverableCardHeader,
+  DeliverableFileCard,
+  DeliverableUnavailable,
+} from "./deliverable-file";
+export { DeliverableImageCard } from "./deliverable-image";
+export {
+  DeliverableCards,
+  DeliverableNoteCard,
+  DeliverableTreeRows,
+  NOTE_KEY,
+  deliverableIcon,
+} from "./deliverables-view";
 export {
   CommentCard,
   ReviewConversation,
@@ -44,6 +64,7 @@ export {
 export {
   MentionContext,
   MentionText,
+  extractMentionAgentIds,
   useMentionPicker,
   type MentionScope,
 } from "./mentions";
@@ -52,15 +73,20 @@ export {
   type NewReviewDialogProps,
 } from "./new-review-dialog";
 export {
+  MAX_LINE_COMMENTABLE_BYTES,
   applyResolvedThread,
   computeLineMapping,
   getCachedLineMapping,
+  isAttachmentLineCommentable,
+  resolveDeliverableThread,
   resolveThreadAnchor,
   sliceLines,
   splitLines,
   threadMatchesFile,
   toOutdatedThread,
+  type DeliverableThreadResolveContext,
   type LineMapping,
+  type ResolvedDeliverableThread,
   type ResolvedThread,
   type ThreadResolveContext,
 } from "./outdated";
@@ -119,6 +145,7 @@ export {
   type ChecklistEvidence,
   type ChecklistItem,
   type ChecklistMark,
+  type CommentReviewInput,
   type Commit,
   type CreateReviewResult,
   type DeliverableAttachment,
@@ -141,6 +168,7 @@ export {
   type Person,
   type ProjectBranchesResult,
   type RenderFileIcon,
+  type ReplyThreadInput,
   type ReviewAgent,
   type ReviewDetail,
   type ReviewFileActions,
@@ -156,6 +184,7 @@ export {
   type ReviewTaskOption,
   type ReviewThread,
   type Round,
+  type SubmitReviewInput,
   type ThreadAnchor,
   type ThreadMessage,
   type TimelineEvent,

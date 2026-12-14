@@ -1,6 +1,14 @@
 // 纯函数模块：跨轮对话串的行号映射与「已过时」判定。
 // 不依赖 DOM 或 React，方便单独单测。
-import type { LineAnchor, ReviewFileChange, ReviewThread } from "./types";
+import type {
+  DeliverableAttachment,
+  LineAnchor,
+  ReviewFileChange,
+  ReviewThread,
+} from "./types";
+
+/** 文本 / Markdown 附件可按行评论的最大字节数（1 MiB）。 */
+export const MAX_LINE_COMMENTABLE_BYTES = 1024 * 1024;
 
 export interface LineMapping {
   /** 1-based 旧行号 → 对应新行号（完全未变时有值，改动/删除时返回 null）。 */
@@ -437,4 +445,104 @@ export function toOutdatedThread(
     ...thread,
     outdated: snippet,
   };
+}
+
+/**
+ * 判断一个交付物附件是否支持按行评论：
+ * 仅 Markdown / 纯文本、大小 ≤ 1 MiB、不含 NUL 字节、且不含无效 UTF-8 替换符时按行评论；
+ * 否则按「其他文件」整文件卡处理。
+ */
+export function isAttachmentLineCommentable(
+  item: Pick<
+    DeliverableAttachment,
+    "kind" | "size" | "original" | "modified"
+  > & { invalidUtf8?: boolean },
+): boolean {
+  if (item.kind !== "markdown" && item.kind !== "text") return false;
+  if (item.size > MAX_LINE_COMMENTABLE_BYTES) return false;
+  if (item.invalidUtf8) return false;
+  for (const text of [item.modified, item.original]) {
+    if (text == null) continue;
+    if (text.includes("\u0000") || text.includes("\uFFFD")) return false;
+  }
+  return true;
+}
+
+export interface DeliverableThreadResolveContext {
+  shownRound: number;
+  item?: DeliverableAttachment;
+  /** 仅当查看范围支持对比上一版本（非单轮历史视图）且存在上一版本时为 true。 */
+  hasPrevVersion?: boolean;
+  /** 写下对话串那一轮的文本附件正文（用于 attachmentLine 跨轮映射）。 */
+  threadFileContent?: string | null;
+}
+
+export interface ResolvedDeliverableThread {
+  outdated: boolean;
+  removed: boolean;
+  oldImageRound?: number;
+  anchor?: LineAnchor;
+  snippet?: { startLine: number; lines: string[] };
+}
+
+/**
+ * 交付物讨论串的统一「已过时 / 已移除」判定（规格单一出处）：
+ * - attachmentLine：复用与代码行一致的 Myers 行映射；附件已删时标 removed + outdated；
+ * - imagePin：图片有了新版本且讨论属于更早轮次时标 outdated 并记录 oldImageRound；附件已删时标 removed；
+ * - attachmentFile：整文件评论永不标已过时，仅附件被移除时标 removed；
+ * - checklistItem：清单项讨论永不标已过时。
+ */
+export function resolveDeliverableThread(
+  thread: ReviewThread,
+  ctx: DeliverableThreadResolveContext,
+): ResolvedDeliverableThread {
+  const { item, shownRound } = ctx;
+  const removed = item?.status === "deleted";
+
+  switch (thread.anchor.kind) {
+    case "attachmentLine": {
+      const resolved = resolveThreadAnchor(thread, {
+        shownRound,
+        filePath: thread.anchor.name,
+        fileStatus:
+          item?.status === "deleted"
+            ? "deleted"
+            : item?.status === "added"
+              ? "added"
+              : "modified",
+        threadFileContent: ctx.threadFileContent ?? item?.original,
+        targetFileContent: item?.modified,
+      });
+      return {
+        outdated: resolved.outdated,
+        removed,
+        anchor: resolved.anchor,
+        snippet: resolved.snippet,
+      };
+    }
+    case "imagePin": {
+      const hasPrev = ctx.hasPrevVersion ?? Boolean(item?.prevUrl);
+      const isOldRound = hasPrev && thread.round < shownRound;
+      return {
+        outdated: isOldRound || Boolean(thread.outdated),
+        removed,
+        oldImageRound: isOldRound ? thread.round : undefined,
+      };
+    }
+    case "attachmentFile":
+      return {
+        outdated: false,
+        removed,
+      };
+    case "checklistItem":
+      return {
+        outdated: false,
+        removed: false,
+      };
+    case "codeLine":
+      return {
+        outdated: Boolean(thread.outdated),
+        removed: false,
+      };
+  }
 }

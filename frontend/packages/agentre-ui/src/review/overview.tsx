@@ -124,6 +124,7 @@ export interface ReviewOverviewProps {
   work?: readonly AgentWork[];
   live?: LiveSessionsMap;
   actionError?: string | null;
+  onActionError?: (message: string | null) => void;
   onOpenFile: (name: string) => void;
   onOpenThread: (threadId: string) => void;
   onOpenChecklist: (itemId?: string) => void;
@@ -140,6 +141,7 @@ export function ReviewOverview({
   work,
   live,
   actionError,
+  onActionError,
   onOpenFile,
   onOpenThread,
   onOpenChecklist,
@@ -207,6 +209,7 @@ export function ReviewOverview({
               nav={nav}
               ui={ui}
               onRestoreDraft={restore}
+              onActionError={onActionError}
               onOpenFile={onOpenFile}
               onOpenThread={onOpenThread}
               onOpenChecklist={onOpenChecklist}
@@ -244,7 +247,13 @@ export function ReviewOverview({
               </section>
             ) : null}
           </div>
-          <Sidebar r={r} ports={ports} nav={nav} work={activeWork} />
+          <Sidebar
+            r={r}
+            ports={ports}
+            nav={nav}
+            work={activeWork}
+            onActionError={onActionError}
+          />
         </div>
       </div>
       {news.count > 0 ? (
@@ -263,6 +272,56 @@ export function ReviewOverview({
   );
 }
 
+function formatPendingTitle(
+  r: ReviewDetail,
+  t: ReturnType<typeof useUiTranslation>["t"],
+  lang: string,
+): string {
+  const hasVerdict = (p: Person) => {
+    if (
+      r.timeline.some(
+        (e) =>
+          e.kind === "submitted" &&
+          e.round === r.round &&
+          samePerson(e.actor, p),
+      )
+    ) {
+      return true;
+    }
+    if (p.kind === "agent" && r.reviewerVerdicts?.[p.id]?.round === r.round) {
+      return true;
+    }
+    return false;
+  };
+
+  const waiting: Person[] = [];
+  for (const p of r.reviewers) {
+    if (waiting.some((x) => samePerson(x, p))) continue;
+    if (!hasVerdict(p)) waiting.push(p);
+  }
+  const effective = waiting.length > 0 ? waiting : r.reviewers;
+  const meWaiting = effective.some((p) => p.kind === "me");
+  const agentNames = effective.flatMap((p) =>
+    p.kind === "agent" ? [p.name] : [],
+  );
+
+  if (meWaiting && agentNames.length === 0) {
+    return t("review.box.waitMe");
+  }
+  const isZh = lang.toLowerCase().startsWith("zh");
+  const joinNames = (names: string[]) => {
+    if (names.length <= 1) return names[0] ?? "";
+    if (isZh) return names.join("、");
+    if (names.length === 2) return `${names[0]} and ${names[1]}`;
+    return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  };
+
+  if (meWaiting) {
+    return t("review.box.waitMeAnd", { names: joinNames(agentNames) });
+  }
+  return t("review.box.waitAgent", { name: joinNames(agentNames) });
+}
+
 /** 合并框那一块：现在是什么状态、还差什么、下一步按哪里。 */
 function StatusBox({
   r,
@@ -279,7 +338,7 @@ function StatusBox({
   onOpenThread: (id: string) => void;
   onOpenChecklist: (id?: string) => void;
 }) {
-  const { t } = useUiTranslation();
+  const { t, i18n } = useUiTranslation();
   const unresolved = r.threads.filter((x) => !x.resolved && !x.draft);
   const counts = checklistCounts(r.checklist ?? []);
   const author =
@@ -320,10 +379,7 @@ function StatusBox({
             : {
                 icon: CircleDot,
                 tone: "bg-primary/12 text-primary-text",
-                title:
-                  r.reviewer.kind === "me"
-                    ? t("review.box.waitMe")
-                    : t("review.box.waitAgent", { name: r.reviewer.name }),
+                title: formatPendingTitle(r, t, i18n.language || "en"),
               };
 
   const Icon = head.icon;
@@ -425,19 +481,48 @@ function Reviewers({
   r,
   ports,
   work,
+  onActionError,
 }: {
   r: ReviewDetail;
   ports: ReviewPorts;
   work: readonly AgentWork[];
+  onActionError?: (message: string | null) => void;
 }) {
   const { t } = useUiTranslation();
   const { agents, authorId } = React.useContext(MentionContext);
   const workText = useWorkText();
+  const [pendingIds, setPendingIds] = React.useState<Set<string>>(
+    () => new Set(),
+  );
   const open = r.status !== "merged" && r.status !== "closed";
-  const people = r.reviewers ?? [r.reviewer];
+  const people = r.reviewers;
   const candidates = agents.filter(
     (a) => a.id !== authorId && !people.some((p) => samePerson(p, a)),
   );
+
+  const handleSetReviewer = (agentId: string, on: boolean) => {
+    if (pendingIds.has(agentId)) return;
+    setPendingIds((prev) => new Set(prev).add(agentId));
+    onActionError?.(null);
+    const clear = () =>
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(agentId);
+        return next;
+      });
+    let req: Promise<void>;
+    try {
+      req = Promise.resolve(ports.setReviewer(r.id, agentId, on));
+    } catch (err) {
+      clear();
+      onActionError?.(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    void req.then(clear, (err: unknown) => {
+      clear();
+      onActionError?.(err instanceof Error ? err.message : String(err));
+    });
+  };
 
   return (
     <section data-testid="review-reviewers">
@@ -453,6 +538,7 @@ function Reviewers({
                 variant="ghost"
                 size="icon-xs"
                 data-testid="reviewer-add"
+                disabled={pendingIds.size > 0}
                 aria-label={t("review.mention.add")}
                 title={t("review.mention.add")}
                 className="cursor-pointer text-muted-foreground hover:text-foreground"
@@ -465,7 +551,8 @@ function Reviewers({
                 <DropdownMenuItem
                   key={a.id}
                   data-testid={`reviewer-add-${a.id}`}
-                  onSelect={() => void ports.setReviewer(r.id, a.id, true)}
+                  disabled={pendingIds.has(a.id)}
+                  onSelect={() => handleSetReviewer(a.id, true)}
                 >
                   <PersonChip person={a} className="text-sm" />
                 </DropdownMenuItem>
@@ -540,9 +627,10 @@ function Reviewers({
                   variant="ghost"
                   size="icon-xs"
                   data-testid={`reviewer-remove-${p.id}`}
+                  disabled={pendingIds.has(p.id)}
                   aria-label={t("review.mention.remove", { name: p.name })}
                   title={t("review.mention.remove", { name: p.name })}
-                  onClick={() => void ports.setReviewer(r.id, p.id, false)}
+                  onClick={() => handleSetReviewer(p.id, false)}
                   className="ml-auto cursor-pointer text-muted-foreground opacity-0 group-hover/rv:opacity-100 hover:text-foreground focus-visible:opacity-100"
                 >
                   <X aria-hidden="true" />
@@ -561,11 +649,13 @@ function Sidebar({
   ports,
   nav,
   work,
+  onActionError,
 }: {
   r: ReviewDetail;
   ports: ReviewPorts;
   nav: ReviewNav;
   work: readonly AgentWork[];
+  onActionError?: (message: string | null) => void;
 }) {
   const { t } = useUiTranslation();
   const session = r.origin.kind === "session" ? r.origin : null;
@@ -576,7 +666,12 @@ function Sidebar({
       data-testid="review-sidebar"
       className="grid shrink-0 grid-cols-2 content-start gap-5 text-sm @4xl:flex @4xl:w-60 @4xl:flex-col"
     >
-      <Reviewers r={r} ports={ports} work={work} />
+      <Reviewers
+        r={r}
+        ports={ports}
+        work={work}
+        onActionError={onActionError}
+      />
       <Field label={t("review.box.author")}>
         <PersonChip
           person={r.origin.kind === "me" ? { kind: "me" } : r.origin.agent}

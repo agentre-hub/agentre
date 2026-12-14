@@ -45,6 +45,7 @@ import {
   personName,
 } from "./bits";
 import { effectiveChecklistMark } from "./checklist-rows";
+import { extractMentionAgentIds } from "./mentions";
 import { anchorTargetName, useAnchorLabel } from "./thread";
 import type {
   ActionResult,
@@ -66,6 +67,7 @@ export type SubmitState = ReturnType<typeof useSubmitState>;
 export function useSubmitState(
   r: ReviewDetail | undefined,
   ports: ReviewPorts,
+  viewedRound?: number,
 ) {
   const { t } = useUiTranslation();
   const [summary, setSummary] = React.useState("");
@@ -75,6 +77,7 @@ export function useSubmitState(
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [agents, setAgents] = React.useState<ReviewAgent[]>([]);
+  const pickedMentionsRef = React.useRef<Map<string, string>>(new Map());
 
   const reviewId = r?.id;
   React.useEffect(() => {
@@ -83,7 +86,12 @@ export function useSubmitState(
     setFixer("");
     setOpen(false);
     setError(null);
+    pickedMentionsRef.current.clear();
   }, [reviewId]);
+
+  const recordMentionPick = React.useCallback((agent: ReviewAgent) => {
+    pickedMentionsRef.current.set(agent.name, agent.id);
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
@@ -127,22 +135,34 @@ export function useSubmitState(
     setError(null);
     const body = summary.trim();
     const atts = attachments.length > 0 ? attachments : undefined;
-    void ports.comment(r.id, body, atts).then(
-      (res) => {
-        setBusy(false);
-        setSummary("");
-        setAttachments([]);
-        setOpen(false);
-        if (res && typeof res === "object" && "delivery" in res) {
-          notifyDelivery((res as ActionResult).delivery, t);
-        }
-      },
-      (err: unknown) => {
-        // 发送失败：保留输入框文字与附件不丢失
-        setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
-      },
+    const toAgentIds = extractMentionAgentIds(
+      body,
+      agents,
+      pickedMentionsRef.current,
     );
+    void ports
+      .comment(r.id, {
+        body,
+        ...(atts ? { attachments: atts } : {}),
+        ...(toAgentIds.length > 0 ? { toAgentIds } : {}),
+      })
+      .then(
+        (res) => {
+          setBusy(false);
+          pickedMentionsRef.current.clear();
+          setSummary("");
+          setAttachments([]);
+          setOpen(false);
+          if (res && typeof res === "object" && "delivery" in res) {
+            notifyDelivery((res as ActionResult).delivery, t);
+          }
+        },
+        (err: unknown) => {
+          // 发送失败：保留输入框文字与附件不丢失
+          setBusy(false);
+          setError(err instanceof Error ? err.message : String(err));
+        },
+      );
   };
 
   const submit = (verdict: "changes" | "approve") => {
@@ -150,32 +170,49 @@ export function useSubmitState(
     if (verdict === "approve" && allChecklistChanges.length > 0) return;
     setBusy(true);
     setError(null);
+    const trimmed = summary.trim();
     const atts = attachments.length > 0 ? attachments : undefined;
     const fixAgentId = verdict === "changes" && unbound ? fixer : undefined;
-    void ports.submit(r.id, verdict, summary.trim(), fixAgentId, atts).then(
-      (res) => {
-        setBusy(false);
-        setSummary("");
-        setAttachments([]);
-        setOpen(false);
-        const delivery =
-          res && typeof res === "object" && "delivery" in res
-            ? (res as ActionResult).delivery
-            : undefined;
-        notifyDelivery(delivery, t);
-        if (
-          verdict === "changes" &&
-          delivery?.state !== "queued" &&
-          delivery?.state !== "failed"
-        ) {
-          toast.success(t("review.submit.sent", { round: r.round }));
-        }
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
-      },
+    const toAgentIds = extractMentionAgentIds(
+      trimmed,
+      agents,
+      pickedMentionsRef.current,
     );
+    const roundOnScreen = viewedRound ?? r.round;
+    void ports
+      .submit(r.id, {
+        verdict,
+        summary: trimmed,
+        ...(fixAgentId ? { fixAgentId } : {}),
+        ...(atts ? { attachments: atts } : {}),
+        ...(toAgentIds.length > 0 ? { toAgentIds } : {}),
+        viewedRound: roundOnScreen,
+      })
+      .then(
+        (res) => {
+          setBusy(false);
+          pickedMentionsRef.current.clear();
+          setSummary("");
+          setAttachments([]);
+          setOpen(false);
+          const delivery =
+            res && typeof res === "object" && "delivery" in res
+              ? (res as ActionResult).delivery
+              : undefined;
+          notifyDelivery(delivery, t);
+          if (
+            verdict === "changes" &&
+            delivery?.state !== "queued" &&
+            delivery?.state !== "failed"
+          ) {
+            toast.success(t("review.submit.sent", { round: r.round }));
+          }
+        },
+        (err: unknown) => {
+          setBusy(false);
+          setError(err instanceof Error ? err.message : String(err));
+        },
+      );
   };
 
   return {
@@ -190,6 +227,7 @@ export function useSubmitState(
     busy,
     error,
     agents,
+    recordMentionPick,
     drafts,
     checklistChanges: draftChecklistChanges,
     blockingChecklistCount: allChecklistChanges.length,
@@ -386,7 +424,9 @@ export function SubmitForm({
         </div>
       )}
 
-      <div className={cn("min-h-0 flex-1", !inline && "overflow-y-auto px-3")}>
+      <div
+        className={cn("min-h-0 flex-1", !inline && "overflow-y-auto px-3 pt-1")}
+      >
         <AttachmentComposer
           textareaRef={ref}
           textareaTestId="review-summary"
@@ -399,6 +439,7 @@ export function SubmitForm({
           placeholder={
             inline ? t("review.conv.write") : t("review.submit.summary")
           }
+          onPickMention={s.recordMentionPick}
           onSubmit={inline ? s.comment : undefined}
           onCancel={inline ? undefined : onClose}
           textareaClassName="min-h-[84px] max-h-[28vh] text-sm md:text-sm"

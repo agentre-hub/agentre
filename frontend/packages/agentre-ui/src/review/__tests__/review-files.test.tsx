@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import * as React from "react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ReviewDetailPage } from "../review-detail";
@@ -110,7 +111,9 @@ vi.mock("../pierre-diff", () => {
             </div>
           ))}
           {editing ? (
-            <div data-testid="mock-editor-slot">{renderEditor()}</div>
+            <div data-testid="mock-editor-slot" data-line={editing.endLine}>
+              {renderEditor()}
+            </div>
           ) : null}
         </div>
       );
@@ -857,11 +860,9 @@ describe("ReviewFiles", () => {
       within(orphanThreadEl).getByRole("button", { name: "回复" }),
     );
     await waitFor(() => {
-      expect(ports.reply).toHaveBeenCalledWith(
-        "rev-sync-1",
-        "th-orphan",
-        "Noted",
-      );
+      expect(ports.reply).toHaveBeenCalledWith("rev-sync-1", "th-orphan", {
+        body: "Noted",
+      });
     });
     fireEvent.click(
       within(orphanThreadEl).getByRole("button", { name: "标记已解决" }),
@@ -1136,5 +1137,413 @@ describe("ReviewFiles", () => {
     expect(
       within(headerThreads).getByTestId("thread-outdated-snippet"),
     ).toHaveTextContent("const legacy = 1;");
+  });
+
+  it("Given a draft thread anchored on the old path of a renamed file When user edits the draft Then opens editor on the renamed file and updates draft", async () => {
+    const updateDraft = vi.fn().mockResolvedValue(undefined);
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/new-name.ts",
+        oldPath: "src/old-name.ts",
+        status: "renamed",
+        original: "line1\nline2\nline3\n",
+        modified: "line1\nline2\nline3\n",
+      },
+    ];
+    const draft = makeThread({
+      id: "th-rename-draft",
+      round: 1,
+      path: "src/old-name.ts",
+      startLine: 2,
+      endLine: 2,
+      draft: true,
+      messages: [
+        { id: "m-1", author: { kind: "me" }, at: 1000, body: "Initial draft" },
+      ],
+    });
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail({ round: 1, threads: [draft] })}
+        range={{ kind: "all" }}
+        files={files}
+        ports={createMockPorts({ updateDraft })}
+      />,
+    );
+
+    const editBtn = await screen.findByRole("button", { name: "编辑" });
+    fireEvent.click(editBtn);
+
+    const editor = await screen.findByTestId("review-comment-editor");
+    const box = within(editor).getByRole("textbox");
+    expect(box).toHaveValue("Initial draft");
+    fireEvent.change(box, { target: { value: "Updated draft text" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "保存" }));
+
+    await waitFor(() => {
+      expect(updateDraft).toHaveBeenCalledWith(
+        "rev-sync-1",
+        "th-rename-draft",
+        "Updated draft text",
+      );
+    });
+  });
+
+  it("Given incremental range with a renamed file When commenting on the left side Then sends oldPath in anchor with previous round", async () => {
+    const addThread = vi.fn().mockResolvedValue(undefined);
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/new-name.ts",
+        oldPath: "src/old-name.ts",
+        status: "renamed",
+        original: "a\nb\nc\n",
+        modified: "a\nb-edited\nc\n",
+      },
+    ];
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail({ round: 2 })}
+        range={{ kind: "incremental" }}
+        files={files}
+        ports={createMockPorts({ addThread })}
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("mock-add-left-src/new-name.ts"));
+    const editor = await screen.findByTestId("review-comment-editor");
+    fireEvent.change(within(editor).getByRole("textbox"), {
+      target: { value: "Left side comment on renamed file" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "添加" }));
+
+    await waitFor(() => {
+      expect(addThread).toHaveBeenCalledWith("rev-sync-1", {
+        anchor: {
+          kind: "codeLine",
+          path: "src/old-name.ts",
+          startLine: 2,
+          endLine: 2,
+        },
+        body: "Left side comment on renamed file",
+        round: 1,
+      });
+    });
+  });
+
+  it("Given an earlier-round draft whose lines shifted in the current round When editing Then inline editor uses the mapped line numbers", async () => {
+    const fileAt = vi.fn(
+      (_id: string, commit: string, path: string): Promise<FileAtResult> => {
+        if (commit === "r1-head" && path === "src/shift.ts") {
+          return Promise.resolve({
+            content: "alpha\nbeta\ngamma\n",
+            exists: true,
+          });
+        }
+        return Promise.resolve({ content: "", exists: false });
+      },
+    );
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/shift.ts",
+        status: "modified",
+        original: "alpha\nbeta\ngamma\n",
+        modified: "inserted1\ninserted2\nalpha\nbeta\ngamma\n",
+      },
+    ];
+    const draft = makeThread({
+      id: "th-shift-draft",
+      round: 1,
+      path: "src/shift.ts",
+      startLine: 2,
+      endLine: 2,
+      draft: true,
+      messages: [
+        { id: "m-1", author: { kind: "me" }, at: 1000, body: "Draft on beta" },
+      ],
+    });
+    const detail = makeDetail({
+      round: 2,
+      rounds: [
+        { n: 1, head: "r1-head", base: "r1-base", at: 1000, commits: [] },
+        { n: 2, head: "r2-head", base: "r1-base", at: 2000, commits: [] },
+      ],
+      threads: [draft],
+    });
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={detail}
+        range={{ kind: "all" }}
+        files={files}
+        ports={createMockPorts({ fileAt })}
+      />,
+    );
+
+    // Wait for round-1 line 2 ("beta") to map to round-2 line 4.
+    await waitFor(() => {
+      const ann = screen.getByTestId("mock-annotation");
+      expect(ann).toHaveAttribute("data-line", "4");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    const editorWrap = await screen.findByTestId("mock-editor-slot");
+    expect(editorWrap).toHaveAttribute("data-line", "4");
+    expect(within(editorWrap).getByText("第 4 行")).toBeInTheDocument();
+  });
+
+  it("Given code comment add/update fails When submitted Then keeps editor open with text and attachments, disables submit while pending, shows error inside editor, and toasts deleteDraft errors", async () => {
+    const toastErrSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    let rejectAdd!: (e: Error) => void;
+    const addThread = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectAdd = rej;
+        }),
+    );
+    const deleteDraft = vi
+      .fn()
+      .mockRejectedValue(new Error("delete draft failed"));
+    const uploadAttachment = vi.fn().mockResolvedValue({
+      id: "att-code-1",
+      name: "trace.png",
+      size: 128,
+      mime: "image/png",
+      url: "https://example.com/trace.png",
+    });
+
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/code.ts",
+        status: "modified",
+        original: "a\nb\n",
+        modified: "a\nb2\n",
+      },
+    ];
+    const draft = makeThread({
+      id: "th-code-del",
+      round: 1,
+      path: "src/code.ts",
+      startLine: 1,
+      endLine: 1,
+      draft: true,
+      messages: [
+        {
+          id: "m-1",
+          author: { kind: "me" },
+          at: 1000,
+          body: "Draft to delete",
+        },
+      ],
+    });
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail({ round: 1, threads: [draft] })}
+        range={{ kind: "all" }}
+        files={files}
+        ports={createMockPorts({ addThread, deleteDraft, uploadAttachment })}
+      />,
+    );
+
+    // 1. deleteDraft failure shows toast (no unhandled rejection)
+    fireEvent.click(await screen.findByRole("button", { name: "删除" }));
+    await waitFor(() => {
+      expect(toastErrSpy).toHaveBeenCalledWith("delete draft failed");
+    });
+
+    // 2. Add code comment with attachment -> pending disables submit -> failure keeps text & attachment and shows error
+    fireEvent.click(screen.getByTestId("mock-add-line-src/code.ts"));
+    const editor = await screen.findByTestId("review-comment-editor");
+    fireEvent.change(within(editor).getByRole("textbox"), {
+      target: { value: "Keep this code comment" },
+    });
+    const fileInput = within(editor).getByTestId("attachment-file-input");
+    const pngFile = new File(["img"], "trace.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
+    await within(editor).findByTestId("attachment-thumb");
+
+    const submitBtn = within(editor).getByRole("button", { name: "添加" });
+    fireEvent.click(submitBtn);
+    expect(submitBtn).toBeDisabled();
+
+    rejectAdd(new Error("save failed"));
+    expect(await within(editor).findByRole("alert")).toHaveTextContent(
+      "save failed",
+    );
+    expect(within(editor).getByRole("textbox")).toHaveValue(
+      "Keep this code comment",
+    );
+    expect(within(editor).getByTestId("attachment-thumb")).toBeInTheDocument();
+
+    // Retry succeeds and sends attachments on addThread
+    addThread.mockResolvedValueOnce(undefined);
+    fireEvent.click(within(editor).getByRole("button", { name: "添加" }));
+    await waitFor(() => {
+      expect(addThread).toHaveBeenLastCalledWith("rev-sync-1", {
+        anchor: {
+          kind: "codeLine",
+          path: "src/code.ts",
+          startLine: 2,
+          endLine: 2,
+        },
+        body: "Keep this code comment",
+        attachments: [
+          expect.objectContaining({ name: "trace.png", mime: "image/png" }),
+        ],
+      });
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("review-comment-editor"),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("Given editing a code-line draft with attachments When saved Then passes attachments to updateDraft", async () => {
+    const updateDraft = vi.fn().mockResolvedValue(undefined);
+    const att = {
+      id: "att-existing",
+      name: "log.txt",
+      size: 64,
+      mime: "text/plain",
+    };
+    const draft = makeThread({
+      id: "th-att-draft",
+      round: 1,
+      path: "src/code.ts",
+      startLine: 1,
+      endLine: 1,
+      draft: true,
+      messages: [
+        {
+          id: "m-1",
+          author: { kind: "me" },
+          at: 1000,
+          body: "Old body",
+          attachments: [att],
+        },
+      ],
+    });
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/code.ts",
+        status: "modified",
+        original: "a\n",
+        modified: "b\n",
+      },
+    ];
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail({ round: 1, threads: [draft] })}
+        range={{ kind: "all" }}
+        files={files}
+        ports={createMockPorts({ updateDraft })}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+    const editor = await screen.findByTestId("review-comment-editor");
+    expect(within(editor).getByTestId("attachment-chip")).toHaveTextContent(
+      "log.txt",
+    );
+    fireEvent.change(within(editor).getByRole("textbox"), {
+      target: { value: "New body" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: "保存" }));
+
+    await waitFor(() => {
+      expect(updateDraft).toHaveBeenCalledWith(
+        "rev-sync-1",
+        "th-att-draft",
+        "New body",
+        [att],
+      );
+    });
+  });
+
+  it("Given user clicks last tree row that cannot scroll to top When programmatic scroll fires Then keeps clicked row selected until manual scroll", async () => {
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/first.ts",
+        status: "modified",
+        original: "a\n",
+        modified: "b\n",
+      },
+      {
+        path: "src/last.ts",
+        status: "modified",
+        original: "c\n",
+        modified: "d\n",
+      },
+    ];
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail()}
+        range={{ kind: "all" }}
+        files={files}
+        ports={createMockPorts()}
+      />,
+    );
+
+    const stack = await screen.findByTestId("review-stack");
+    const secFirst = document.querySelector<HTMLElement>(
+      '[data-review-file="src/first.ts"]',
+    )!;
+    const secLast = document.querySelector<HTMLElement>(
+      '[data-review-file="src/last.ts"]',
+    )!;
+    vi.spyOn(stack, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 800,
+      left: 0,
+      right: 800,
+      width: 800,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    vi.spyOn(secFirst, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 200,
+      left: 0,
+      right: 800,
+      width: 800,
+      height: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    vi.spyOn(secLast, "getBoundingClientRect").mockReturnValue({
+      top: 220,
+      bottom: 400,
+      left: 0,
+      right: 800,
+      width: 800,
+      height: 180,
+      x: 0,
+      y: 220,
+      toJSON: () => {},
+    });
+
+    const lastRow = screen
+      .getAllByTestId("review-file-row")
+      .find((el) => el.dataset.path === "src/last.ts")!;
+    fireEvent.click(within(lastRow).getByRole("button"));
+    expect(lastRow).toHaveAttribute("aria-selected", "true");
+
+    // Programmatic scroll fires while src/first.ts is still at top:0 -> must keep src/last.ts selected!
+    fireEvent.scroll(stack);
+    expect(lastRow).toHaveAttribute("aria-selected", "true");
+
+    // User scrolls manually (wheel + scroll) -> scroll spy resumes and selects src/first.ts.
+    fireEvent.wheel(stack);
+    fireEvent.scroll(stack);
+    const firstRow = screen
+      .getAllByTestId("review-file-row")
+      .find((el) => el.dataset.path === "src/first.ts")!;
+    expect(firstRow).toHaveAttribute("aria-selected", "true");
   });
 });

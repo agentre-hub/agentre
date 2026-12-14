@@ -16,6 +16,7 @@ import { ThreadCard, type ThreadUi } from "./thread";
 import type {
   ActionResult,
   DiffViewMode,
+  ReplyThreadInput,
   ReviewFileChange,
   ReviewThread,
 } from "./types";
@@ -263,7 +264,7 @@ export const OrphanThreadsSection = React.memo(function OrphanThreadsSection({
   readOnly: boolean;
   onReply: (
     threadId: string,
-    body: string,
+    input: ReplyThreadInput,
   ) => Promise<void | ActionResult> | void;
   onResolve: (threadId: string, resolved: boolean) => Promise<void> | void;
   onDeleteDraft: (threadId: string) => Promise<void> | void;
@@ -297,7 +298,7 @@ export const OrphanThreadsSection = React.memo(function OrphanThreadsSection({
                   thread={outdatedThread}
                   ui={threadUi}
                   readOnly={readOnly}
-                  onReply={(body) => onReply(thread.id, body)}
+                  onReply={(input) => onReply(thread.id, input)}
                   onResolve={(resolved) => onResolve(thread.id, resolved)}
                   onDeleteDraft={
                     thread.draft ? () => onDeleteDraft(thread.id) : undefined
@@ -315,6 +316,8 @@ export const OrphanThreadsSection = React.memo(function OrphanThreadsSection({
 export function ReviewFilesToolbar({
   fileCount,
   totals,
+  showStats = true,
+  showDiffModeToggle,
   mode,
   narrow,
   treePressed,
@@ -323,6 +326,8 @@ export function ReviewFilesToolbar({
 }: {
   fileCount: number;
   totals: { a: number; d: number };
+  showStats?: boolean;
+  showDiffModeToggle?: boolean;
   mode: DiffViewMode;
   narrow: boolean;
   treePressed: boolean;
@@ -330,8 +335,9 @@ export function ReviewFilesToolbar({
   onChangeMode: (next: DiffViewMode) => void;
 }) {
   const { t } = useUiTranslation();
+  const canToggleMode = showDiffModeToggle ?? !narrow;
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 bg-chrome px-3">
+    <div className="flex h-10 shrink-0 items-center gap-2 bg-sheet px-3">
       <Button
         type="button"
         variant="ghost"
@@ -348,12 +354,14 @@ export function ReviewFilesToolbar({
       <span className="text-2xs text-muted-foreground">
         {t("review.diff.summary", { count: fileCount })}
       </span>
-      <span className="font-mono text-3xs font-medium">
-        <span className="text-status-running-text">+{totals.a}</span>{" "}
-        <span className="text-destructive-text">−{totals.d}</span>
-      </span>
+      {showStats ? (
+        <span className="font-mono text-3xs font-medium">
+          <span className="text-status-running-text">+{totals.a}</span>{" "}
+          <span className="text-destructive-text">−{totals.d}</span>
+        </span>
+      ) : null}
       <div className="flex-1" />
-      {!narrow ? (
+      {!narrow && canToggleMode ? (
         <SegmentedControl
           value={mode}
           onValueChange={(v) => v && onChangeMode(v as DiffViewMode)}

@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   applyResolvedThread,
   computeLineMapping,
+  isAttachmentLineCommentable,
+  resolveDeliverableThread,
   resolveThreadAnchor,
   threadMatchesFile,
 } from "../outdated";
-import type { ReviewThread } from "../types";
+import type { DeliverableAttachment, ReviewThread } from "../types";
 
 function makeBaseThread(
   overrides: Partial<ReviewThread> & {
@@ -250,5 +252,111 @@ describe("outdated thread line mapping", () => {
       startLine: 10,
       lines: ["const a = 1;", "const b = 2;"],
     });
+  });
+
+  it("Given deliverable anchor kinds When resolved via resolveDeliverableThread Then applies spec outdated/removed rules per kind", () => {
+    const imgItem: DeliverableAttachment = {
+      id: "att-img",
+      name: "shot.png",
+      kind: "image",
+      mime: "image/png",
+      size: 1024,
+      status: "modified",
+      url: "https://example.com/v2.png",
+      prevUrl: "https://example.com/v1.png",
+    };
+    const oldPin: ReviewThread = {
+      id: "th-pin-old",
+      round: 1,
+      anchor: {
+        kind: "imagePin",
+        attachmentId: "att-img",
+        name: "shot.png",
+        x: 40,
+        y: 50,
+        pin: 1,
+      },
+      messages: [{ id: "m1", author: { kind: "me" }, at: 1, body: "Fix pad" }],
+      resolved: false,
+    };
+    expect(
+      resolveDeliverableThread(oldPin, { item: imgItem, shownRound: 2 }),
+    ).toMatchObject({ outdated: true, oldImageRound: 1, removed: false });
+
+    const currPin: ReviewThread = { ...oldPin, id: "th-pin-curr", round: 2 };
+    expect(
+      resolveDeliverableThread(currPin, { item: imgItem, shownRound: 2 }),
+    ).toMatchObject({ outdated: false, removed: false });
+
+    // Whole-file comment is never outdated, only marked removed when attachment deleted.
+    const fileThread: ReviewThread = {
+      id: "th-file",
+      round: 1,
+      anchor: {
+        kind: "attachmentFile",
+        attachmentId: "att-pdf",
+        name: "a.pdf",
+      },
+      messages: [{ id: "m2", author: { kind: "me" }, at: 1, body: "Nice" }],
+      resolved: false,
+    };
+    const modFile: DeliverableAttachment = {
+      id: "att-pdf",
+      name: "a.pdf",
+      kind: "file",
+      mime: "application/pdf",
+      size: 2048,
+      status: "modified",
+    };
+    expect(
+      resolveDeliverableThread(fileThread, { item: modFile, shownRound: 2 }),
+    ).toMatchObject({ outdated: false, removed: false });
+    expect(
+      resolveDeliverableThread(fileThread, {
+        item: { ...modFile, status: "deleted" },
+        shownRound: 2,
+      }),
+    ).toMatchObject({ outdated: false, removed: true });
+
+    // Checklist item thread is never outdated.
+    const ckThread: ReviewThread = {
+      id: "th-ck",
+      round: 1,
+      anchor: { kind: "checklistItem", itemId: "ck-1", title: "Tests" },
+      messages: [{ id: "m3", author: { kind: "me" }, at: 1, body: "Add" }],
+      resolved: false,
+    };
+    expect(resolveDeliverableThread(ckThread, { shownRound: 2 })).toMatchObject(
+      { outdated: false, removed: false },
+    );
+  });
+
+  it("Given text/markdown attachments When checking isAttachmentLineCommentable Then rejects over 1 MiB, NUL, or invalid UTF-8", () => {
+    const base: DeliverableAttachment = {
+      id: "att-doc",
+      name: "report.md",
+      kind: "markdown",
+      mime: "text/markdown",
+      size: 100,
+      status: "added",
+      modified: "# Hello\nWorld\n",
+    };
+    expect(isAttachmentLineCommentable(base)).toBe(true);
+    expect(
+      isAttachmentLineCommentable({ ...base, size: 1024 * 1024 + 1 }),
+    ).toBe(false);
+    expect(
+      isAttachmentLineCommentable({ ...base, modified: "abc\u0000def" }),
+    ).toBe(false);
+    expect(
+      isAttachmentLineCommentable({ ...base, modified: "bad \uFFFD utf8" }),
+    ).toBe(false);
+    expect(
+      isAttachmentLineCommentable({
+        ...base,
+        kind: "file",
+        mime: "application/octet-stream",
+      }),
+    ).toBe(false);
   });
 });

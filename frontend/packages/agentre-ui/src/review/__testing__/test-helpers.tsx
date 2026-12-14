@@ -140,7 +140,7 @@ export function makeSummary(
     status: "pending",
     round: 1,
     unresolved: 2,
-    reviewer: { kind: "me" },
+    reviewers: [{ kind: "me" }],
     origin: {
       kind: "session",
       sessionId: "sess-sync-1",

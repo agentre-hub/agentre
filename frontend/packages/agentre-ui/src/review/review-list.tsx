@@ -268,8 +268,10 @@ function ReviewRow({
   onOpen: () => void;
 }) {
   const { t } = useUiTranslation();
-  const reviewerName =
-    r.reviewer.kind === "me" ? t("review.me") : r.reviewer.name;
+  const primaryReviewer = r.reviewers[0] ?? { kind: "me" as const };
+  const reviewerName = r.reviewers
+    .map((p) => (p.kind === "me" ? t("review.me") : p.name))
+    .join("、");
   return (
     <li>
       <button
@@ -340,7 +342,7 @@ function ReviewRow({
           title={`${t("review.reviewer")}: ${reviewerName}`}
           className="shrink-0"
         >
-          <PersonAvatar person={r.reviewer} />
+          <PersonAvatar person={primaryReviewer} />
         </span>
         <span className="w-16 shrink-0 text-right text-2xs text-muted-foreground">
           {formatRelativeTime(r.updatedAt, now, t)}

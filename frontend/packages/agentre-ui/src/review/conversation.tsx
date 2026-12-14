@@ -63,6 +63,7 @@ export type ConversationProps = {
   nav?: ReviewNav;
   /** 撤回排队的评论后，正文（及可选附件）回到哪个输入框。 */
   onRestoreDraft?: (restored: WithdrawResult) => void;
+  onActionError?: (message: string | null) => void;
   onOpenFile?: (name: string) => void;
   onOpenThread?: (threadId: string) => void;
   onOpenChecklist?: (itemId?: string) => void;
@@ -122,6 +123,7 @@ export function ReviewConversation(props: ConversationProps) {
           nav={props.nav}
           rail={RAIL}
           compact={compact}
+          onActionError={props.onActionError}
         />
       ))}
     </ol>
@@ -372,11 +374,28 @@ function ItemView({ it, ...p }: { it: TimelineItem } & ViewProps) {
           badge={
             queued && withdraw ? (
               <QueuedBadge
-                onWithdraw={() =>
-                  void withdraw(it.e.id).then((restored) =>
-                    p.onRestoreDraft?.(restored),
-                  )
-                }
+                onWithdraw={() => {
+                  p.onActionError?.(null);
+                  let req: Promise<WithdrawResult>;
+                  try {
+                    req = Promise.resolve(withdraw(it.e.id));
+                  } catch (err) {
+                    p.onActionError?.(
+                      err instanceof Error ? err.message : String(err),
+                    );
+                    return;
+                  }
+                  return req.then(
+                    (restored) => {
+                      p.onRestoreDraft?.(restored);
+                    },
+                    (err: unknown) => {
+                      p.onActionError?.(
+                        err instanceof Error ? err.message : String(err),
+                      );
+                    },
+                  );
+                }}
               />
             ) : null
           }
@@ -790,9 +809,7 @@ function AnchoredThread({
               bare
               compactPadding
               hideAnchorHeader
-              onReply={(body, atts) =>
-                ports.reply(review.id, th.id, body, atts)
-              }
+              onReply={(input) => ports.reply(review.id, th.id, input)}
               onResolve={(v) => ports.resolveThread(review.id, th.id, v)}
             />
           </div>

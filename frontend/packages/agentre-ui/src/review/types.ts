@@ -212,8 +212,6 @@ export type ReviewThread = {
   outdated?: { startLine: number; lines: string[] };
   /** 草稿：尚未随一轮提交发出，仅自己可见。 */
   draft?: boolean;
-  /** 随哪一次 submitted 活动一起发出（显式关联优先于时间窗口归并）。 */
-  submissionId?: string;
   /** agent 只在对话里回复、未写回讨论串时的指向。 */
   chatReplyRef?: {
     sessionId: string;
@@ -258,6 +256,8 @@ export type TimelineEvent =
       count: number;
       summary?: string;
       attachments?: Attachment[];
+      /** 随本次提交一起发布的对话串 ID（后端记录，时间线唯一归并依据）。 */
+      threadIds?: string[];
       fixAgent?: Person;
     }
   /** 时间线上的普通评论：立即发出，不改审阅状态。 */
@@ -373,9 +373,8 @@ export type ReviewSummary = {
   unresolved: number;
   /** 尚未标记的完成清单条数（用于列表行概要）。 */
   unreviewedChecklist?: number;
-  reviewer: Person;
-  /** 全部审阅人（含 reviewer）；缺省时等价于 [reviewer]。 */
-  reviewers?: Person[];
+  /** 全部审阅人（至少一位）。 */
+  reviewers: Person[];
   /** agent 审阅者 id → 会话键，供 deriveWork 查 liveSessions。 */
   reviewerConversations?: Record<string, string>;
   /** 后端已算好的审阅者结论（列表页无 timeline 时供 deriveWork 判定是否已给结论）。 */
@@ -442,7 +441,11 @@ export type DeliverableAttachment = {
 export type DeliverablesResult = {
   note: string;
   noteAttachments: Attachment[];
+  /** 增量视图下若后端明确标出说明未变，则隐藏。 */
+  noteChanged?: boolean;
   checklist: ChecklistItem[];
+  /** 增量视图下若后端明确标出清单未变，则隐藏。 */
+  checklistChanged?: boolean;
   items: DeliverableAttachment[];
 };
 
@@ -545,6 +548,30 @@ export type NewReviewInput = {
   originSessionId?: string;
 };
 
+/** 回复对话串的输入对象。 */
+export type ReplyThreadInput = {
+  body: string;
+  attachments?: Attachment[];
+  toAgentIds?: string[];
+};
+
+/** 概览末尾普通评论的输入对象。 */
+export type CommentReviewInput = {
+  body: string;
+  attachments?: Attachment[];
+  toAgentIds?: string[];
+};
+
+/** 提交意见的输入对象。 */
+export type SubmitReviewInput = {
+  verdict: "changes" | "approve";
+  summary: string;
+  fixAgentId?: string;
+  attachments?: Attachment[];
+  toAgentIds?: string[];
+  viewedRound: number;
+};
+
 /** 撤回排队消息的返回值：纯正文，或正文 + 附件。 */
 export type WithdrawResult =
   | string
@@ -580,15 +607,10 @@ export interface ReviewPorts {
   reply(
     id: string,
     threadId: string,
-    body: string,
-    attachments?: Attachment[],
+    input: ReplyThreadInput,
   ): Promise<void | ActionResult>;
   /** 在概览末尾发一条普通评论，立即发出，不改审阅状态。 */
-  comment(
-    id: string,
-    body: string,
-    attachments?: Attachment[],
-  ): Promise<void | ActionResult>;
+  comment(id: string, input: CommentReviewInput): Promise<void | ActionResult>;
   /** 请某个 agent 来审 / 不再请它审。 */
   setReviewer(id: string, agentId: string, on: boolean): Promise<void>;
   /** 撤回一条还在排队的评论或回复，返回原文（及可选附件）放回输入框。 */
@@ -604,13 +626,7 @@ export interface ReviewPorts {
   ): Promise<void>;
   /** 全部认可（只作用于未标记的「已完成」项）。 */
   approveAllChecklist?(id: string): Promise<void>;
-  submit(
-    id: string,
-    verdict: "changes" | "approve",
-    summary: string,
-    fixAgentId?: string,
-    attachments?: Attachment[],
-  ): Promise<void | ActionResult>;
+  submit(id: string, input: SubmitReviewInput): Promise<void | ActionResult>;
   /** 请求重审（源分支有新提交或交付物有变化时创建下一轮并回到待审）。 */
   ready(id: string): Promise<void | ActionResult>;
   merge(id: string, method: MergeMethod): Promise<MergeResult>;

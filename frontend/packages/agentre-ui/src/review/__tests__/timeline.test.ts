@@ -26,7 +26,7 @@ function makeDetail(overrides: Partial<ReviewDetail> = {}): ReviewDetail {
     status: "pending",
     round: 1,
     unresolved: 0,
-    reviewer: { kind: "me" },
+    reviewers: [{ kind: "me" }],
     origin: {
       kind: "session",
       sessionId: "sess-1",
@@ -122,25 +122,30 @@ describe("buildTimeline", () => {
     });
   });
 
-  it("Given threads published with a submission When built Then attaches them under that submission and excludes drafts", () => {
-    const thSubmitted = makeCodeThread({
-      id: "th-sub",
+  it("Given threads and submissions When built Then groups threads ONLY via explicit threadIds on submitted event and leaves unreferenced threads standalone", () => {
+    const thListed = makeCodeThread({
+      id: "th-listed",
       messages: [
-        { id: "m-1", author: { kind: "me" }, at: 2950, body: "Fix lock" },
+        // Even far from submission timestamp, explicit threadIds binds it.
+        { id: "m-1", author: { kind: "me" }, at: 100, body: "Early draft" },
       ],
     });
-    const thExplicit = makeCodeThread({
-      id: "th-explicit",
-      submissionId: "e-sub",
+    const thUnlistedNear = makeCodeThread({
+      id: "th-unlisted-near",
       messages: [
-        // Even outside time window, explicit submissionId binds it.
-        { id: "m-2", author: { kind: "me" }, at: 100, body: "Early draft" },
+        // Same author and 50ms before submission, but NOT in threadIds → must NOT be grouped under submission.
+        {
+          id: "m-2",
+          author: { kind: "me" },
+          at: 2950,
+          body: "Standalone thread",
+        },
       ],
     });
     const thDraft = makeCodeThread({ id: "th-draft", draft: true });
 
     const detail = makeDetail({
-      threads: [thSubmitted, thExplicit, thDraft],
+      threads: [thListed, thUnlistedNear, thDraft],
       timeline: [
         { id: "e-1", at: 1000, actor: AUTHOR, kind: "created" },
         {
@@ -150,25 +155,28 @@ describe("buildTimeline", () => {
           kind: "submitted",
           round: 1,
           verdict: "changes",
-          count: 2,
-          summary: "Please fix",
+          count: 1,
+          summary: "Needs fixes",
+          threadIds: ["th-listed"],
         },
       ],
     });
-
     const items = buildTimeline(detail);
     const opinion = items.find((x) => x.type === "opinion");
     expect(opinion?.type).toBe("opinion");
     if (opinion?.type === "opinion") {
-      expect(opinion.threads.map((t) => t.id)).toEqual([
-        "th-sub",
-        "th-explicit",
+      expect(opinion.threads.map((t) => t.id)).toEqual(["th-listed"]);
+    }
+    const standalone = items.filter((x) => x.type === "threads");
+    expect(standalone).toHaveLength(1);
+    if (standalone[0]?.type === "threads") {
+      expect(standalone[0].threads.map((t) => t.id)).toEqual([
+        "th-unlisted-near",
       ]);
     }
-    expect(items.some((x) => x.type === "threads")).toBe(false);
   });
 
-  it("Given standalone threads outside any submission When built Then groups nearby threads by same author and orders chronologically", () => {
+  it("Given standalone threads outside any submission When built Then each unreferenced thread stands on its own in chronological order", () => {
     const thA1 = makeCodeThread({
       id: "th-a1",
       messages: [{ id: "m-1", author: REVIEWER, at: 4000, body: "One" }],
@@ -211,12 +219,17 @@ describe("buildTimeline", () => {
       "commits",
       "requested",
       "threads",
+      "threads",
       "comment",
       "threads",
     ]);
-    const firstGroup = items[3];
-    if (firstGroup.type === "threads") {
-      expect(firstGroup.threads.map((t) => t.id)).toEqual(["th-a1", "th-a2"]);
+    const first = items[3];
+    if (first.type === "threads") {
+      expect(first.threads.map((t) => t.id)).toEqual(["th-a1"]);
+    }
+    const second = items[4];
+    if (second.type === "threads") {
+      expect(second.threads.map((t) => t.id)).toEqual(["th-a2"]);
     }
   });
 });

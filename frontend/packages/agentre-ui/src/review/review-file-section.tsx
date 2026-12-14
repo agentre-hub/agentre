@@ -24,8 +24,10 @@ import { CommentEditor, ThreadCard, type ThreadUi } from "./thread";
 import type {
   ActionResult,
   AnchoredItem,
+  Attachment,
   DiffViewMode,
   LineAnchor,
+  ReplyThreadInput,
   ReviewFileActions,
   ReviewFileChange,
   ReviewThread,
@@ -39,6 +41,7 @@ export type EditingTarget = LineAnchor & {
   path: string;
   id?: string;
   initialText: string;
+  initialAttachments: Attachment[];
   draftKey: string;
 };
 
@@ -68,15 +71,23 @@ export interface ReviewFileSectionProps {
   onExpandLarge: (file: ReviewFileChange) => void;
   onStartComment: (path: string, anchor: LineAnchor) => void;
   onKeyboardAddComment: (file: ReviewFileChange) => void;
-  onEditDraft: (thread: ReviewThread) => void;
+  onEditDraft: (
+    thread: ReviewThread,
+    filePath: string,
+    mappedAnchor?: LineAnchor,
+  ) => void;
   onDeleteDraft: (threadId: string) => Promise<void> | void;
   onReply: (
     threadId: string,
-    body: string,
+    input: ReplyThreadInput,
   ) => Promise<void | ActionResult> | void;
   onResolve: (threadId: string, resolved: boolean) => Promise<void> | void;
   onCancelEdit: () => void;
-  onSubmitEdit: (target: EditingTarget, body: string) => void;
+  onSubmitEdit: (
+    target: EditingTarget,
+    body: string,
+    attachments?: Attachment[],
+  ) => Promise<unknown> | void;
   onRetryLoad: (file: ReviewFileChange) => void;
   onMeasure: (path: string, height: number) => void;
   readDraftText: (key: string) => string | undefined;
@@ -98,10 +109,17 @@ function LocalCommentEditor({
   writeDraftText: (key: string, text: string) => void;
   clearDraftText: (key: string) => void;
   onCancel: () => void;
-  onSubmit: (target: EditingTarget, body: string) => void;
+  onSubmit: (
+    target: EditingTarget,
+    body: string,
+    attachments?: Attachment[],
+  ) => Promise<unknown> | void;
 }) {
   const [text, setText] = React.useState(
     () => readDraftText(target.draftKey) ?? target.initialText,
+  );
+  const [attachments, setAttachments] = React.useState<Attachment[]>(
+    () => target.initialAttachments,
   );
 
   const handleChange = React.useCallback(
@@ -119,15 +137,19 @@ function LocalCommentEditor({
 
   const handleSubmit = React.useCallback(() => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    clearDraftText(target.draftKey);
-    onSubmit(target, trimmed);
-  }, [clearDraftText, onSubmit, target, text]);
+    if (!trimmed && attachments.length === 0) return;
+    const atts = attachments.length > 0 ? attachments : undefined;
+    return Promise.resolve(onSubmit(target, trimmed, atts)).then(() => {
+      clearDraftText(target.draftKey);
+    });
+  }, [attachments, clearDraftText, onSubmit, target, text]);
 
   return (
     <CommentEditor
       anchor={target}
       text={text}
+      attachments={attachments}
+      onAttachmentsChange={setAttachments}
       existing={Boolean(target.id)}
       onChange={handleChange}
       onCancel={handleCancel}
@@ -294,7 +316,7 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
   );
 
   const byKey = React.useMemo(
-    () => new Map(lineThreads.map((x) => [x.thread.id, x.thread])),
+    () => new Map(lineThreads.map((x) => [x.thread.id, x])),
     [lineThreads],
   );
 
@@ -313,19 +335,29 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
   );
 
   const renderThreadCard = React.useCallback(
-    (th: ReviewThread) => (
+    (th: ReviewThread, mappedAnchor?: LineAnchor) => (
       <ThreadCard
         key={th.id}
         thread={th}
         ui={threadUi}
         readOnly={readOnly}
-        onReply={(body) => onReply(th.id, body)}
+        onReply={(input) => onReply(th.id, input)}
         onResolve={(resolved) => onResolve(th.id, resolved)}
-        onEditDraft={th.draft ? () => onEditDraft(th) : undefined}
+        onEditDraft={
+          th.draft ? () => onEditDraft(th, f.path, mappedAnchor) : undefined
+        }
         onDeleteDraft={th.draft ? () => onDeleteDraft(th.id) : undefined}
       />
     ),
-    [onDeleteDraft, onEditDraft, onReply, onResolve, readOnly, threadUi],
+    [
+      f.path,
+      onDeleteDraft,
+      onEditDraft,
+      onReply,
+      onResolve,
+      readOnly,
+      threadUi,
+    ],
   );
 
   const handleToggleViewed = React.useCallback(
@@ -352,8 +384,10 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
 
   const renderItem = React.useCallback(
     (key: string) => {
-      const th = byKey.get(key);
-      return th ? renderThreadCard(th) : null;
+      const entry = byKey.get(key);
+      return entry
+        ? renderThreadCard(entry.thread, entry.resolved.anchor)
+        : null;
     },
     [byKey, renderThreadCard],
   );
@@ -405,7 +439,9 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
               data-testid={`review-header-threads-${f.path}`}
               className="flex flex-col gap-2 bg-muted/20 px-2 py-2"
             >
-              {headerThreads.map((x) => renderThreadCard(x.thread))}
+              {headerThreads.map((x) =>
+                renderThreadCard(x.thread, x.resolved.anchor),
+              )}
             </div>
           ) : null}
 

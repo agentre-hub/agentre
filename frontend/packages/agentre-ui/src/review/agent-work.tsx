@@ -82,6 +82,7 @@ export function WorkRow({
   nav,
   rail,
   compact,
+  onActionError,
 }: {
   w: AgentWork;
   reviewId: string;
@@ -89,9 +90,12 @@ export function WorkRow({
   nav?: ReviewNav;
   rail: string;
   compact: boolean;
+  onActionError?: (message: string | null) => void;
 }) {
   const { t } = useUiTranslation();
   const [now] = React.useState(() => Date.now());
+  const [pending, setPending] = React.useState(false);
+  const [localError, setLocalError] = React.useState<string | null>(null);
   const text = useWorkText()(w);
   const openSession =
     w.sessionId && nav?.openSession
@@ -99,6 +103,34 @@ export function WorkRow({
       : undefined;
   const detail =
     w.state === "waiting" ? w.ask : w.state === "running" ? w.step : undefined;
+
+  const runAction = (fn: () => Promise<void>) => {
+    if (pending) return;
+    setPending(true);
+    setLocalError(null);
+    onActionError?.(null);
+    let p: Promise<void>;
+    try {
+      p = Promise.resolve(fn());
+    } catch (err) {
+      setPending(false);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (onActionError) onActionError(msg);
+      else setLocalError(msg);
+      return;
+    }
+    void p.then(
+      () => {
+        setPending(false);
+      },
+      (err: unknown) => {
+        setPending(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (onActionError) onActionError(msg);
+        else setLocalError(msg);
+      },
+    );
+  };
 
   return (
     <li
@@ -172,6 +204,11 @@ export function WorkRow({
                 {detail}
               </p>
             ) : null}
+            {localError ? (
+              <p role="alert" className="mt-1 text-2xs text-destructive-text">
+                {localError}
+              </p>
+            ) : null}
           </div>
           <div className="flex min-h-8 shrink-0 items-center gap-2">
             {w.state === "waiting" && openSession ? (
@@ -190,7 +227,10 @@ export function WorkRow({
                 type="button"
                 size="xs"
                 data-testid="agent-work-resume"
-                onClick={() => void ports.resumeWork(reviewId, w.agent.id)}
+                disabled={pending}
+                onClick={() =>
+                  runAction(() => ports.resumeWork(reviewId, w.agent.id))
+                }
                 className="cursor-pointer"
               >
                 {t("review.work.resume")}
@@ -202,7 +242,10 @@ export function WorkRow({
                 size="xs"
                 variant="outline"
                 data-testid="agent-work-stop"
-                onClick={() => void ports.stopWork(reviewId, w.agent.id)}
+                disabled={pending}
+                onClick={() =>
+                  runAction(() => ports.stopWork(reviewId, w.agent.id))
+                }
                 className="cursor-pointer"
               >
                 {t("review.work.stop")}
@@ -228,8 +271,29 @@ export function WorkRow({
 }
 
 /** 还没被 agent 取走的消息：可以撤回，正文（与附件）回到输入框。 */
-export function QueuedBadge({ onWithdraw }: { onWithdraw: () => void }) {
+export function QueuedBadge({
+  onWithdraw,
+}: {
+  onWithdraw: () => void | Promise<unknown>;
+}) {
   const { t } = useUiTranslation();
+  const [pending, setPending] = React.useState(false);
+
+  const handleClick = () => {
+    if (pending) return;
+    setPending(true);
+    let p: Promise<unknown>;
+    try {
+      p = Promise.resolve(onWithdraw());
+    } catch {
+      setPending(false);
+      return;
+    }
+    void p.finally(() => {
+      setPending(false);
+    });
+  };
+
   return (
     <span
       data-testid="queued-badge"
@@ -242,8 +306,9 @@ export function QueuedBadge({ onWithdraw }: { onWithdraw: () => void }) {
       <button
         type="button"
         data-testid="queued-withdraw"
-        onClick={onWithdraw}
-        className="cursor-pointer rounded text-primary-text hover:underline focus-visible:focus-outline"
+        disabled={pending}
+        onClick={handleClick}
+        className="cursor-pointer rounded text-primary-text hover:underline disabled:pointer-events-none disabled:opacity-50 focus-visible:focus-outline"
       >
         {t("review.work.withdraw")}
       </button>

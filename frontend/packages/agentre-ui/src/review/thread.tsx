@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { toast } from "sonner";
+
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
@@ -24,15 +26,29 @@ import {
 import { QueuedBadge, WithdrawContext } from "./agent-work";
 import { AttachmentComposer, AttachmentList } from "./attachments";
 import { PersonAvatar, notifyDelivery, personName } from "./bits";
-import { MentionText } from "./mentions";
+import {
+  MentionContext,
+  MentionText,
+  extractMentionAgentIds,
+} from "./mentions";
 import type {
   Attachment,
   LineAnchor,
   LiveSessionsMap,
+  ReplyThreadInput,
   ReviewThread,
   ThreadAnchor,
+  WithdrawResult,
 } from "./types";
 import { isQueued } from "./work";
+
+/** 捕获不阻塞编辑框的异步写操作（如清单标记 / 删除草稿）的异常，统一用 toast 提示而非未处理拒绝。 */
+export function notifyPortError(req: Promise<unknown> | void): void {
+  if (!req) return;
+  void Promise.resolve(req).catch((err: unknown) => {
+    toast.error(err instanceof Error ? err.message : String(err));
+  });
+}
 
 /** 讨论的界面状态（回复框里写了一半的字与附件、已解决的是否展开）——放在渲染器外面，切换不丢。 */
 export type ThreadUi = {
@@ -122,8 +138,20 @@ export function useRangeLabel(anchor: LineAnchor): string {
 }
 
 /** 任意锚点类型的可读位置标签。 */
-export function useAnchorLabel(anchor: ThreadAnchor): string {
+export function useAnchorLabel(anchor: ThreadAnchor | LineAnchor): string {
   const { t } = useUiTranslation();
+  if (!("kind" in anchor)) {
+    const r =
+      anchor.startLine === anchor.endLine
+        ? t("review.comment.lineOne", { line: anchor.startLine })
+        : t("review.comment.lineRange", {
+            start: anchor.startLine,
+            end: anchor.endLine,
+          });
+    return anchor.side === "original"
+      ? `${t("review.comment.base")} · ${r}`
+      : r;
+  }
   switch (anchor.kind) {
     case "codeLine":
     case "attachmentLine": {
@@ -191,6 +219,8 @@ export function ThreadCard({
   onEditDraft,
   onDeleteDraft,
   compactPadding,
+  removed,
+  displayPin,
   oldImageRound,
   onSelectOldImageRound,
   onJumpChatReply,
@@ -203,14 +233,14 @@ export function ThreadCard({
   readOnly?: boolean;
   highlighted?: boolean;
   onHoverChange?: (hovered: boolean) => void;
-  onReply: (
-    body: string,
-    attachments?: Attachment[],
-  ) => void | Promise<unknown>;
+  onReply: (input: ReplyThreadInput) => void | Promise<unknown>;
   onResolve: (resolved: boolean) => void | Promise<unknown>;
   onEditDraft?: () => void;
   onDeleteDraft?: () => void;
   compactPadding?: boolean;
+  removed?: boolean;
+  /** 图片标点在当前卡片中的展示序号（未传时使用 anchor.pin）。 */
+  displayPin?: number;
   oldImageRound?: number;
   onSelectOldImageRound?: () => void;
   onJumpChatReply?: (ref: NonNullable<ReviewThread["chatReplyRef"]>) => void;
@@ -219,10 +249,13 @@ export function ThreadCard({
 }) {
   const { t } = useUiTranslation();
   const withdraw = React.useContext(WithdrawContext);
+  const { agents } = React.useContext(MentionContext);
+  const pickedMentionsRef = React.useRef<Map<string, string>>(new Map());
   const range = useAnchorLabel(th.anchor);
   const replyText = ui.reply[th.id];
   const replyAtts = ui.replyAttachments[th.id] ?? [];
   const [sending, setSending] = React.useState(false);
+  const [resolving, setResolving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [now] = React.useState(() => Date.now());
 
@@ -283,12 +316,23 @@ export function ThreadCard({
     if (!canSendReply) return;
     const v = (replyText ?? "").trim();
     const atts = replyAtts.length > 0 ? replyAtts : undefined;
+    const toAgentIds = extractMentionAgentIds(
+      v,
+      agents,
+      pickedMentionsRef.current,
+    );
+    const input: ReplyThreadInput = {
+      body: v,
+      ...(atts ? { attachments: atts } : {}),
+      ...(toAgentIds.length > 0 ? { toAgentIds } : {}),
+    };
     setSending(true);
     setError(null);
-    const promise = atts ? onReply(v, atts) : onReply(v);
+    const promise = onReply(input);
     void Promise.resolve(promise).then(
       (res) => {
         setSending(false);
+        pickedMentionsRef.current.clear();
         ui.setReply(th.id, undefined);
         ui.setReplyAttachments(th.id, undefined);
         if (res && typeof res === "object" && "delivery" in res) {
@@ -306,14 +350,50 @@ export function ThreadCard({
     );
   };
 
+  const handleResolveClick = () => {
+    if (resolving) return;
+    setResolving(true);
+    setError(null);
+    let p: Promise<unknown>;
+    try {
+      p = Promise.resolve(onResolve(!th.resolved));
+    } catch (err) {
+      setResolving(false);
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    void p.then(
+      () => {
+        setResolving(false);
+      },
+      (err: unknown) => {
+        setResolving(false);
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+  };
+
   const handleWithdraw = (messageId: string) => {
     if (!withdraw) return;
-    void withdraw(messageId).then((res) => {
-      const body = typeof res === "string" ? res : res.body;
-      const atts = typeof res === "string" ? undefined : res.attachments;
-      ui.setReply(th.id, body);
-      if (atts && atts.length > 0) ui.setReplyAttachments(th.id, atts);
-    });
+    setError(null);
+    let p: Promise<WithdrawResult>;
+    try {
+      p = Promise.resolve(withdraw(messageId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    return p.then(
+      (res) => {
+        const body = typeof res === "string" ? res : res.body;
+        const atts = typeof res === "string" ? undefined : res.attachments;
+        ui.setReply(th.id, body);
+        if (atts && atts.length > 0) ui.setReplyAttachments(th.id, atts);
+      },
+      (err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
   };
 
   const showMetaHeader =
@@ -321,6 +401,7 @@ export function ThreadCard({
     (!hideAnchorHeader ||
       th.draft ||
       !!th.outdated ||
+      !!removed ||
       !!oldImageRound ||
       th.resolved);
 
@@ -349,10 +430,12 @@ export function ThreadCard({
             {!hideAnchorHeader ? (
               th.anchor.kind === "imagePin" ? (
                 <span
-                  aria-label={range}
+                  aria-label={t("review.comment.pinLabel", {
+                    pin: displayPin ?? th.anchor.pin,
+                  })}
                   className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary font-mono text-2xs font-semibold text-primary-foreground"
                 >
-                  {th.anchor.pin}
+                  {displayPin ?? th.anchor.pin}
                 </span>
               ) : (
                 <span className="font-mono">{range}</span>
@@ -365,6 +448,9 @@ export function ThreadCard({
               <Tag tone="outdated" title={t("review.comment.staleHint")}>
                 {t("review.thread.outdated")}
               </Tag>
+            ) : null}
+            {removed ? (
+              <Tag tone="outdated">{t("review.deliverable.removedBadge")}</Tag>
             ) : null}
             {oldImageRound ? (
               <button
@@ -528,6 +614,9 @@ export function ThreadCard({
                 placeholder={t("review.thread.replyPlaceholder")}
                 ariaLabel={t("review.thread.replyPlaceholder")}
                 textareaTestId="thread-reply-input"
+                onPickMention={(a) =>
+                  pickedMentionsRef.current.set(a.name, a.id)
+                }
                 onSubmit={sendReply}
                 onCancel={() => {
                   ui.setReply(th.id, undefined);
@@ -576,7 +665,8 @@ export function ThreadCard({
                   size="xs"
                   variant="ghost"
                   data-testid={th.resolved ? "thread-reopen" : "thread-resolve"}
-                  onClick={() => void onResolve(!th.resolved)}
+                  disabled={resolving}
+                  onClick={handleResolveClick}
                   className="cursor-pointer text-muted-foreground hover:text-foreground"
                 >
                   {th.resolved ? (
@@ -600,41 +690,73 @@ export function ThreadCard({
   );
 }
 
-/** 新建或编辑草稿行评论的编辑器（受控模式，与 ReviewFileSection 共用）。 */
+/** 新建或编辑草稿行评论的编辑器（受控模式，与 ReviewFileSection / 交付物卡片共用）。 */
 export function CommentEditor({
   anchor,
   text,
   existing,
+  compactPadding,
   attachments = [],
   onAttachmentsChange,
   onChange,
   onCancel,
   onSubmit,
 }: {
-  anchor: LineAnchor;
+  anchor: LineAnchor | ThreadAnchor;
   text: string;
   existing?: boolean;
+  compactPadding?: boolean;
   attachments?: Attachment[];
   onAttachmentsChange?: (
     next: Attachment[] | ((prev: Attachment[]) => Attachment[]),
   ) => void;
   onChange: (next: string) => void;
   onCancel: () => void;
-  onSubmit: () => void;
+  onSubmit: () => void | Promise<unknown>;
 }) {
   const { t } = useUiTranslation();
-  const range = useRangeLabel(anchor);
+  const range = useAnchorLabel(anchor);
   const [localAtts, setLocalAtts] = React.useState<Attachment[]>(attachments);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const effectiveAtts = onAttachmentsChange ? attachments : localAtts;
   const setEffectiveAtts = onAttachmentsChange ?? setLocalAtts;
   const uploading = effectiveAtts.some(
     (a) => a.unavailable?.reason === "uploading",
   );
   const canSend =
-    !uploading && (text.trim().length > 0 || effectiveAtts.length > 0);
+    !submitting &&
+    !uploading &&
+    (text.trim().length > 0 || effectiveAtts.length > 0);
+
+  const handleSubmit = () => {
+    if (!canSend) return;
+    setSubmitting(true);
+    setError(null);
+    let req: Promise<unknown>;
+    try {
+      req = Promise.resolve(onSubmit());
+    } catch (err) {
+      setSubmitting(false);
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    void req.then(
+      () => {
+        setSubmitting(false);
+      },
+      (err: unknown) => {
+        setSubmitting(false);
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+  };
 
   return (
-    <div data-testid="review-comment-editor" className="px-3 py-2 font-sans">
+    <div
+      data-testid="review-comment-editor"
+      className={cn(compactPadding ? "py-1" : "px-3 py-2", "font-sans")}
+    >
       <div className="max-w-[760px] rounded-lg bg-field-fill p-2.5">
         <p className="mb-1.5 font-mono text-2xs text-muted-foreground">
           {range}
@@ -649,14 +771,16 @@ export function CommentEditor({
           placeholder={t("review.comment.placeholder")}
           ariaLabel={t("review.comment.placeholder")}
           textareaTestId="comment-editor-input"
-          onSubmit={canSend ? onSubmit : undefined}
-          onCancel={onCancel}
+          className="bg-sheet/80 hover:bg-sheet"
+          onSubmit={canSend ? handleSubmit : undefined}
+          onCancel={submitting ? undefined : onCancel}
           actions={
             <>
               <Button
                 type="button"
                 size="xs"
                 variant="ghost"
+                disabled={submitting}
                 onClick={onCancel}
                 className="cursor-pointer"
               >
@@ -667,7 +791,7 @@ export function CommentEditor({
                 size="xs"
                 data-testid="comment-editor-submit"
                 disabled={!canSend}
-                onClick={onSubmit}
+                onClick={handleSubmit}
                 className="cursor-pointer"
               >
                 {existing ? t("review.comment.save") : t("review.comment.add")}
@@ -675,6 +799,11 @@ export function CommentEditor({
             </>
           }
         />
+        {error ? (
+          <p role="alert" className="mt-1.5 text-2xs text-destructive-text">
+            {error}
+          </p>
+        ) : null}
       </div>
     </div>
   );

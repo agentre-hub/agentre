@@ -74,8 +74,6 @@ export type TimelineItem =
       e: MinorEvent;
     };
 
-const NEAR_MS = 10 * 60_000;
-
 export function samePerson(a: Person, b: Person): boolean {
   return (
     a.kind === b.kind &&
@@ -137,8 +135,7 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
   const hasFirstPush = r.timeline.some(
     (e) => e.kind === "pushed" && e.round === 1,
   );
-  const opinions: Extract<TimelineItem, { type: "opinion" }>[] = [];
-  const opinionsById = new Map<
+  const threadToOpinion = new Map<
     string,
     Extract<TimelineItem, { type: "opinion" }>
   >();
@@ -173,8 +170,11 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
         e,
         threads: [],
       };
-      opinions.push(it);
-      opinionsById.set(e.id, it);
+      if (e.threadIds) {
+        for (const tid of e.threadIds) {
+          threadToOpinion.set(tid, it);
+        }
+      }
       items.push(it);
     } else if (e.kind === "commented") {
       items.push({ type: "comment", key: e.id, at: e.at, actor: e.actor, e });
@@ -188,47 +188,24 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
   const loose: ReviewThread[] = [];
   for (const th of r.threads) {
     if (th.draft || th.messages.length === 0) continue;
-    if (th.submissionId) {
-      const explicit = opinionsById.get(th.submissionId);
-      if (explicit) {
-        explicit.threads.push(th);
-        continue;
-      }
+    const owner = threadToOpinion.get(th.id);
+    if (owner) {
+      owner.threads.push(th);
+    } else {
+      loose.push(th);
     }
-    const first = th.messages[0];
-    let best: Extract<TimelineItem, { type: "opinion" }> | undefined;
-    let bestDelta = Infinity;
-    for (const o of opinions) {
-      if (!samePerson(o.actor, first.author)) continue;
-      const delta = Math.abs(o.at - first.at);
-      if (delta <= NEAR_MS && delta < bestDelta) {
-        best = o;
-        bestDelta = delta;
-      }
-    }
-    if (best) best.threads.push(th);
-    else loose.push(th);
   }
 
   loose.sort((a, b) => a.messages[0].at - b.messages[0].at);
   for (const th of loose) {
     const first = th.messages[0];
-    const last = items.at(-1);
-    if (
-      last?.type === "threads" &&
-      samePerson(last.actor, first.author) &&
-      first.at - last.at <= NEAR_MS
-    ) {
-      last.threads.push(th);
-    } else {
-      items.push({
-        type: "threads",
-        key: th.id,
-        at: first.at,
-        actor: first.author,
-        threads: [th],
-      });
-    }
+    items.push({
+      type: "threads",
+      key: th.id,
+      at: first.at,
+      actor: first.author,
+      threads: [th],
+    });
   }
 
   return items.sort((a, b) => a.at - b.at);

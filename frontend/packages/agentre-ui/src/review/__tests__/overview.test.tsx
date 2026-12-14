@@ -34,7 +34,6 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
       title: "任务：整理 token 刷新并补测试",
       status: "pending",
       round: 1,
-      reviewer: { kind: "me" },
       reviewers: [{ kind: "me" }],
       checklist: [
         {
@@ -93,6 +92,7 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
           verdict: "changes",
           count: 2,
           summary: "请补齐单测",
+          threadIds: ["th-ck", "th-code"],
         },
       ],
     });
@@ -221,7 +221,6 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
       status: "changes",
       round: 2,
       description: "第 2 轮已修复竞态",
-      reviewer: SAMPLE_REVIEWER_AGENT,
       reviewers: [SAMPLE_REVIEWER_AGENT],
       rounds: [
         {
@@ -283,11 +282,9 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     const detail = makeDetail({
       id: "rev-work",
       status: "changes",
-      reviewer: SAMPLE_REVIEWER_AGENT,
       reviewers: [SAMPLE_REVIEWER_AGENT, AGENT_THIRD],
       reviewerConversations: {
         [SAMPLE_REVIEWER_AGENT.id]: "conv-rev-wait",
-        [AGENT_THIRD.id]: "conv-rev-stop",
       },
       origin: {
         kind: "session",
@@ -313,12 +310,6 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
         sessionId: "sess-wait",
         queuedIds: [],
       },
-      "conv-rev-stop": {
-        state: "idle",
-        since: Date.now() - 2_000,
-        sessionId: "sess-stop",
-        queuedIds: [],
-      },
     };
 
     const ports = createMockPorts({
@@ -326,10 +317,12 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
       liveSessions: vi.fn().mockResolvedValue(live),
     });
 
-    renderWithI18n(<ReviewDetailPage id="rev-work" ports={ports} nav={nav} />);
+    const { unmount } = renderWithI18n(
+      <ReviewDetailPage id="rev-work" ports={ports} nav={nav} />,
+    );
 
     const rows = await screen.findAllByTestId("agent-work");
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(2);
 
     // running -> stop & openSession
     fireEvent.click(screen.getByTestId("agent-work-stop"));
@@ -340,14 +333,40 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     fireEvent.click(screen.getByTestId("agent-work-answer"));
     expect(nav.openSession).toHaveBeenCalledWith("sess-wait");
 
-    // stopped -> resume
-    fireEvent.click(screen.getByTestId("agent-work-resume"));
-    expect(ports.resumeWork).toHaveBeenCalledWith("rev-work", AGENT_THIRD.id);
-
-    // openSession button on running/stopped rows
+    // openSession button on running row
     const sessionBtns = screen.getAllByTestId("agent-work-session");
     fireEvent.click(sessionBtns[0]);
     expect(nav.openSession).toHaveBeenCalledWith("sess-fix");
+    unmount();
+
+    // pending + idle reviewer -> stopped -> resume
+    const pendingDetail = makeDetail({
+      id: "rev-work-pending",
+      status: "pending",
+      round: 2,
+      reviewers: [AGENT_THIRD],
+      reviewerConversations: { [AGENT_THIRD.id]: "conv-rev-stop" },
+    });
+    const pendingPorts = createMockPorts({
+      get: vi.fn().mockResolvedValue(pendingDetail),
+      liveSessions: vi.fn().mockResolvedValue({
+        "conv-rev-stop": {
+          state: "idle",
+          since: Date.now() - 2_000,
+          sessionId: "sess-stop",
+          queuedIds: [],
+        },
+      }),
+    });
+    renderWithI18n(
+      <ReviewDetailPage id="rev-work-pending" ports={pendingPorts} nav={nav} />,
+    );
+    const resumeBtn = await screen.findByTestId("agent-work-resume");
+    fireEvent.click(resumeBtn);
+    expect(pendingPorts.resumeWork).toHaveBeenCalledWith(
+      "rev-work-pending",
+      AGENT_THIRD.id,
+    );
   });
 
   it("Reviewer sidebar: remove pending agent reviewer when > 1 reviewers, and do not show remove when verdict given or only 1 reviewer", async () => {
@@ -355,7 +374,6 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
       id: "rev-rv",
       status: "pending",
       round: 1,
-      reviewer: { kind: "me" },
       reviewers: [{ kind: "me" }, SAMPLE_REVIEWER_AGENT, AGENT_THIRD],
       timeline: [
         { id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" },
@@ -602,5 +620,224 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
       expect(screen.queryByTestId("thread-resolve")).not.toBeInTheDocument();
       unmount();
     }
+  });
+
+  it("StatusBox pending names everyone without a verdict in this round (zh-CN and en)", async () => {
+    const baseTimeline = [
+      { id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" as const },
+    ];
+
+    // 1) me + Reviewer without verdict
+    const detailMeAndAgent = makeDetail({
+      id: "rev-wait-1",
+      status: "pending",
+      round: 1,
+      reviewers: [{ kind: "me" }, SAMPLE_REVIEWER_AGENT, AGENT_THIRD],
+      reviewerVerdicts: {
+        [AGENT_THIRD.id]: { verdict: "approve", round: 1 },
+      },
+      timeline: baseTimeline,
+    });
+    const ports1 = createMockPorts({
+      get: vi.fn().mockResolvedValue(detailMeAndAgent),
+    });
+    const r1 = renderWithI18n(
+      <ReviewDetailPage id="rev-wait-1" ports={ports1} nav={createMockNav()} />,
+      { lng: "zh-CN" },
+    );
+    expect(await screen.findByTestId("review-status-box")).toHaveTextContent(
+      "等你和 Reviewer 审阅",
+    );
+    r1.unmount();
+
+    const r1En = renderWithI18n(
+      <ReviewDetailPage id="rev-wait-1" ports={ports1} nav={createMockNav()} />,
+      { lng: "en" },
+    );
+    expect(await screen.findByTestId("review-status-box")).toHaveTextContent(
+      "Waiting for you and Reviewer",
+    );
+    r1En.unmount();
+
+    // 2) two agents without verdict (me already submitted or not a reviewer)
+    const detailTwoAgents = makeDetail({
+      id: "rev-wait-2",
+      status: "pending",
+      round: 1,
+      reviewers: [SAMPLE_REVIEWER_AGENT, AGENT_THIRD],
+      timeline: baseTimeline,
+    });
+    const ports2 = createMockPorts({
+      get: vi.fn().mockResolvedValue(detailTwoAgents),
+    });
+    const r2 = renderWithI18n(
+      <ReviewDetailPage id="rev-wait-2" ports={ports2} nav={createMockNav()} />,
+      { lng: "zh-CN" },
+    );
+    expect(await screen.findByTestId("review-status-box")).toHaveTextContent(
+      "等 Reviewer、SecAudit 审阅",
+    );
+    r2.unmount();
+
+    const r2En = renderWithI18n(
+      <ReviewDetailPage id="rev-wait-2" ports={ports2} nav={createMockNav()} />,
+      { lng: "en" },
+    );
+    expect(await screen.findByTestId("review-status-box")).toHaveTextContent(
+      "Waiting for Reviewer and SecAudit",
+    );
+    r2En.unmount();
+  });
+
+  it("setReviewer, stopWork, resumeWork, and withdraw failures show error, prevent double click, and keep row usable", async () => {
+    let rejectRemove!: (e: Error) => void;
+    let rejectStop!: (e: Error) => void;
+    let rejectWithdraw!: (e: Error) => void;
+
+    const detail = makeDetail({
+      id: "rev-err",
+      status: "changes",
+      round: 1,
+      reviewers: [{ kind: "me" }, SAMPLE_REVIEWER_AGENT],
+      origin: {
+        kind: "session",
+        sessionId: "sess-fix",
+        conversation: "conv-fix",
+        title: "Fix",
+        agent: SAMPLE_AGENT,
+      },
+      timeline: [
+        { id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" },
+        {
+          id: "c-q",
+          at: 2000,
+          actor: { kind: "me" },
+          kind: "commented",
+          body: "Queued note",
+          queued: true,
+        },
+      ],
+    });
+    const live: LiveSessionsMap = {
+      "conv-fix": {
+        state: "running",
+        since: Date.now() - 5000,
+        step: "testing",
+        sessionId: "sess-fix",
+        queuedIds: [],
+      },
+    };
+
+    const setReviewer = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectRemove = rej;
+        }),
+    );
+    const stopWork = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectStop = rej;
+        }),
+    );
+    const withdraw = vi.fn(
+      () =>
+        new Promise<string>((_res, rej) => {
+          rejectWithdraw = rej;
+        }),
+    );
+
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      liveSessions: vi.fn().mockResolvedValue(live),
+      setReviewer,
+      stopWork,
+      withdraw,
+    });
+
+    renderWithI18n(
+      <ReviewDetailPage id="rev-err" ports={ports} nav={createMockNav()} />,
+    );
+
+    const removeBtn = await screen.findByTestId(
+      `reviewer-remove-${SAMPLE_REVIEWER_AGENT.id}`,
+    );
+    fireEvent.click(removeBtn);
+    fireEvent.click(removeBtn); // double click ignored while pending
+    expect(setReviewer).toHaveBeenCalledTimes(1);
+    expect(removeBtn).toBeDisabled();
+    rejectRemove(new Error("remove reviewer failed"));
+    expect(
+      await screen.findByText("remove reviewer failed"),
+    ).toBeInTheDocument();
+    expect(removeBtn).not.toBeDisabled();
+
+    const stopBtn = screen.getByTestId("agent-work-stop");
+    fireEvent.click(stopBtn);
+    fireEvent.click(stopBtn);
+    expect(stopWork).toHaveBeenCalledTimes(1);
+    expect(stopBtn).toBeDisabled();
+    rejectStop(new Error("stop failed"));
+    expect(await screen.findByText("stop failed")).toBeInTheDocument();
+    expect(stopBtn).not.toBeDisabled();
+
+    const withdrawBtn = screen.getByTestId("queued-withdraw");
+    fireEvent.click(withdrawBtn);
+    fireEvent.click(withdrawBtn);
+    expect(withdraw).toHaveBeenCalledTimes(1);
+    expect(withdrawBtn).toBeDisabled();
+    rejectWithdraw(new Error("withdraw failed"));
+    expect(await screen.findByText("withdraw failed")).toBeInTheDocument();
+    expect(withdrawBtn).not.toBeDisabled();
+  });
+
+  it("submit and comment send single object with extracted toAgentIds and viewedRound", async () => {
+    const detail = makeDetail({
+      id: "rev-obj",
+      status: "pending",
+      round: 2,
+      reviewers: [{ kind: "me" }],
+      timeline: [{ id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" }],
+    });
+    const comment = vi.fn().mockResolvedValue(undefined);
+    const submit = vi.fn().mockResolvedValue(undefined);
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      agents: vi
+        .fn()
+        .mockResolvedValue([SAMPLE_AGENT, SAMPLE_REVIEWER_AGENT, AGENT_THIRD]),
+      comment,
+      submit,
+    });
+
+    renderWithI18n(
+      <ReviewDetailPage id="rev-obj" ports={ports} nav={createMockNav()} />,
+    );
+
+    const composer = await screen.findByTestId("review-composer");
+    const textarea = within(composer).getByTestId("review-summary");
+    fireEvent.change(textarea, {
+      target: { value: "请 @Reviewer 看看，别匹配 foo@SecAudit.com" },
+    });
+    fireEvent.click(within(composer).getByTestId("review-comment"));
+
+    await waitFor(() => {
+      expect(comment).toHaveBeenCalledWith("rev-obj", {
+        body: "请 @Reviewer 看看，别匹配 foo@SecAudit.com",
+        toAgentIds: [SAMPLE_REVIEWER_AGENT.id],
+      });
+    });
+
+    fireEvent.change(textarea, { target: { value: "整体不错 @SecAudit" } });
+    fireEvent.click(within(composer).getByTestId("review-approve"));
+
+    await waitFor(() => {
+      expect(submit).toHaveBeenCalledWith("rev-obj", {
+        verdict: "approve",
+        summary: "整体不错 @SecAudit",
+        toAgentIds: [AGENT_THIRD.id],
+        viewedRound: 2,
+      });
+    });
   });
 });

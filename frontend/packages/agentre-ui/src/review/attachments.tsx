@@ -30,7 +30,7 @@ import {
 } from "../ui/tooltip";
 
 import { useMentionPicker } from "./mentions";
-import type { Attachment, ReviewPorts } from "./types";
+import type { Attachment, ReviewAgent, ReviewPorts } from "./types";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_COMMENT_ATTACHMENTS = 10;
@@ -350,6 +350,8 @@ export interface AttachmentComposerProps {
   textareaClassName?: string;
   onSubmit?: () => void;
   onCancel?: () => void;
+  /** 从 @ 候选菜单选中某位 agent 时回调（用于同名 agent 消歧）。 */
+  onPickMention?: (agent: ReviewAgent) => void;
   /** 右下角动作按钮区域（如 取消 / 回复 / 添加）。 */
   actions?: React.ReactNode;
   className?: string;
@@ -370,6 +372,7 @@ export function AttachmentComposer({
   textareaClassName,
   onSubmit,
   onCancel,
+  onPickMention,
   actions,
   className,
 }: AttachmentComposerProps) {
@@ -389,7 +392,7 @@ export function AttachmentComposer({
     [],
   );
 
-  const mention = useMentionPicker(areaRef, value, onChange);
+  const mention = useMentionPicker(areaRef, value, onChange, onPickMention);
   const [dragging, setDragging] = React.useState(false);
   const [errors, setErrors] = React.useState<string[]>([]);
 

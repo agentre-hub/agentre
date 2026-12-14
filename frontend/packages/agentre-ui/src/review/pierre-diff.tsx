@@ -9,11 +9,14 @@ import {
   type ContextContent,
   type FileDiffMetadata,
   type Hunk,
+  type LineAnnotation,
 } from "@pierre/diffs";
 import {
   FileDiff,
+  File as PierreFile,
   type DiffLineAnnotation,
   type FileDiffOptions,
+  type FileOptions,
   type SelectedLineRange,
 } from "@pierre/diffs/react";
 import * as React from "react";
@@ -432,3 +435,161 @@ const PierreDiff = React.memo(
 );
 
 export default PierreDiff;
+
+function toSingleLineAnchor(r: SelectedLineRange): LineAnchor {
+  const startLine = Math.min(r.start, r.end);
+  const endLine = Math.max(r.start, r.end);
+  return { startLine, endLine };
+}
+
+function fileMarkCSS(
+  items: AnchoredItem[],
+  editing: LineAnchor | null,
+): string {
+  const css: string[] = [];
+  const collect = (anchors: LineAnchor[]) => {
+    const gutter: string[] = [];
+    const content: string[] = [];
+    for (const a of anchors) {
+      for (let n = a.startLine; n <= a.endLine && n - a.startLine < 400; n++) {
+        gutter.push(`[data-column-number="${n}"]`);
+        content.push(`[data-line="${n}"]`);
+      }
+    }
+    return { gutter, content };
+  };
+  const open = items
+    .filter((it) => it.tone === "open" || it.tone === "draft")
+    .map((it) => it.anchor);
+  if (open.length) {
+    const r = collect(open);
+    css.push(
+      `${r.gutter.join(",\n")} { color: var(--primary-text) !important; font-weight: 600; box-shadow: inset -2px 0 0 var(--primary); }`,
+    );
+  }
+  const outdated = items
+    .filter((it) => it.tone === "outdated")
+    .map((it) => it.anchor);
+  if (outdated.length) {
+    const r = collect(outdated);
+    css.push(
+      `${r.gutter.join(",\n")} { color: var(--status-waiting-text) !important; font-weight: 600; box-shadow: inset -2px 0 0 var(--status-waiting); }`,
+    );
+  }
+  if (editing) {
+    const r = collect([editing]);
+    css.push(
+      `${[...r.gutter, ...r.content].join(",\n")} { background-color: var(--review-editing-bg) !important; }`,
+    );
+  }
+  return css.join("\n");
+}
+
+export interface PierreSingleFileProps {
+  name: string;
+  contents: string;
+  theme: "light" | "dark";
+  items: AnchoredItem[];
+  editing: LineAnchor | null;
+  readOnly: boolean;
+  onStartComment: (a: LineAnchor) => void;
+  renderItem: (key: string) => React.ReactNode;
+  renderEditor: () => React.ReactNode;
+}
+
+/** 供 Markdown / 纯文本附件源码视图复用的单文件 pierre 渲染器（同在懒加载模块内）。 */
+export function PierreSingleFile({
+  name,
+  contents,
+  theme,
+  items,
+  editing,
+  readOnly,
+  onStartComment,
+  renderItem,
+  renderEditor,
+}: PierreSingleFileProps) {
+  const startRef = React.useRef(onStartComment);
+  React.useLayoutEffect(() => {
+    startRef.current = onStartComment;
+  }, [onStartComment]);
+
+  const fileObj = React.useMemo(() => ({ name, contents }), [name, contents]);
+
+  const options = React.useMemo<FileOptions<Meta, undefined>>(
+    () => ({
+      theme: { light: "github-light-default", dark: "github-dark-default" },
+      themeType: theme,
+      preferredHighlighter: "shiki-js",
+      disableFileHeader: true,
+      overflow: "scroll",
+      ...(readOnly
+        ? {}
+        : {
+            enableGutterUtility: true,
+            onGutterUtilityClick: (r: SelectedLineRange) =>
+              startRef.current(toSingleLineAnchor(r)),
+            enableLineSelection: true,
+            onLineSelectionEnd: (r: SelectedLineRange | null) => {
+              if (r) startRef.current(toSingleLineAnchor(r));
+            },
+          }),
+    }),
+    [theme, readOnly],
+  );
+
+  const sig =
+    items.map((it) => `${it.key}|${it.anchor.endLine}`).join(";") +
+    (editing ? `;E|${editing.endLine}` : "");
+
+  const annotations = React.useMemo<LineAnnotation<Meta>[]>(() => {
+    const list: LineAnnotation<Meta>[] = items.map((it) => ({
+      lineNumber: it.anchor.endLine,
+      metadata: { key: it.key },
+    }));
+    if (editing) {
+      list.push({ lineNumber: editing.endLine, metadata: { key: EDITOR_KEY } });
+    }
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig]);
+
+  const css = fileMarkCSS(items, editing);
+  const host = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const root = host.current?.querySelector("diffs-container")?.shadowRoot;
+    if (!root) return;
+    let el = root.querySelector<HTMLStyleElement>(`style[${MARK_STYLE_ATTR}]`);
+    if (!el) {
+      el = document.createElement("style");
+      el.setAttribute(MARK_STYLE_ATTR, "");
+      root.appendChild(el);
+    }
+    if (el.textContent !== css) el.textContent = css;
+  });
+
+  return (
+    <div
+      ref={host}
+      data-testid="deliverable-pierre-file"
+      data-selectable-text="true"
+      className="review-pierre-host"
+    >
+      <PierreFile<Meta, undefined>
+        className="review-pierre"
+        file={fileObj}
+        options={options}
+        disableWorkerPool
+        lineAnnotations={annotations}
+        selectedLines={null}
+        renderAnnotation={(a) => (
+          <React.Fragment key={a.metadata.key}>
+            {a.metadata.key === EDITOR_KEY
+              ? renderEditor()
+              : renderItem(a.metadata.key)}
+          </React.Fragment>
+        )}
+      />
+    </div>
+  );
+}

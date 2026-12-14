@@ -4,7 +4,6 @@ import type {
   AgentWork,
   LiveSessionState,
   LiveSessionsMap,
-  Person,
   ReviewDetail,
   ReviewSummary,
   TimelineEvent,
@@ -14,7 +13,6 @@ type WorkReviewInput = Pick<
   ReviewSummary,
   | "status"
   | "round"
-  | "reviewer"
   | "reviewers"
   | "reviewerConversations"
   | "reviewerVerdicts"
@@ -102,9 +100,8 @@ export function deriveWork(
     }
   }
 
-  const reviewers: readonly Person[] = review.reviewers ?? [review.reviewer];
   const seenAgents = new Set<string>();
-  for (const person of reviewers) {
+  for (const person of review.reviewers) {
     if (person.kind !== "agent") continue;
     if (seenAgents.has(person.id)) continue;
     seenAgents.add(person.id);
@@ -113,8 +110,11 @@ export function deriveWork(
 
     const conv = review.reviewerConversations?.[person.id];
     const entry = conv ? live[conv] : undefined;
-    const mapped = entry ? mapLiveState(entry.state) : null;
-    if (!entry || !mapped) continue;
+    if (!entry) continue;
+    // 审阅 agent 处于 idle 时，仅在审阅仍为 pending 状态才算 stopped；其他状态不展示。
+    if (entry.state === "idle" && review.status !== "pending") continue;
+    const mapped = mapLiveState(entry.state);
+    if (!mapped) continue;
 
     out.push({
       agent: person,

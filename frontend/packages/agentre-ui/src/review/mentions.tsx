@@ -23,10 +23,72 @@ export const MentionContext = React.createContext<MentionScope>({
 
 const QUERY = /(?:^|[\s，。；：、（(])@([^\s@]{0,20})$/;
 
+const PREV_WORD_OR_EMAIL_RE = /[A-Za-z0-9_.+-]/;
+const ASCII_WORD_RE = /[A-Za-z0-9_]/;
+
+/**
+ * 从发送时的正文中提取被 `@name` 提及的 agent ID 列表（按出现顺序去重）：
+ * - 最长名字优先；
+ * - 不匹配单词内部或邮箱地址（`@` 前不能是字母/数字/下划线/`.+-`，词尾后不能紧跟词字符）；
+ * - 同名 agent 优先取用户在候选菜单里选中的那一个。
+ */
+export function extractMentionAgentIds(
+  text: string,
+  agents: readonly ReviewAgent[],
+  pickedByName?: ReadonlyMap<string, string>,
+): string[] {
+  if (!text || agents.length === 0) return [];
+
+  // 去重后的候选名，按长度降序排列（最长名字优先）。
+  const uniqueNames = [...new Set(agents.map((a) => a.name).filter(Boolean))];
+  uniqueNames.sort((a, b) => b.length - a.length);
+  if (uniqueNames.length === 0) return [];
+
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "@") continue;
+    if (i > 0 && PREV_WORD_OR_EMAIL_RE.test(text[i - 1])) continue;
+
+    let matchedName: string | null = null;
+    for (const name of uniqueNames) {
+      if (!text.startsWith(name, i + 1)) continue;
+      const afterIdx = i + 1 + name.length;
+      const endsWithAsciiWord = ASCII_WORD_RE.test(name[name.length - 1]);
+      if (
+        endsWithAsciiWord &&
+        afterIdx < text.length &&
+        ASCII_WORD_RE.test(text[afterIdx])
+      ) {
+        continue;
+      }
+      matchedName = name;
+      break;
+    }
+
+    if (!matchedName) continue;
+
+    const pickedId = pickedByName?.get(matchedName);
+    const resolved =
+      (pickedId
+        ? agents.find((a) => a.id === pickedId && a.name === matchedName)
+        : undefined) ?? agents.find((a) => a.name === matchedName);
+    if (resolved && !seen.has(resolved.id)) {
+      seen.add(resolved.id);
+      result.push(resolved.id);
+    }
+    i += matchedName.length;
+  }
+
+  return result;
+}
+
 export function useMentionPicker(
   ref: React.RefObject<HTMLTextAreaElement | null>,
   value: string,
   onChange: (v: string) => void,
+  onPickAgent?: (agent: ReviewAgent) => void,
 ) {
   const { t } = useUiTranslation();
   const scope = React.useContext(MentionContext);
@@ -82,6 +144,7 @@ export function useMentionPicker(
       const at = el.selectionStart ?? value.length;
       const start = Math.max(0, at - (query?.length ?? 0) - 1);
       const next = `${value.slice(0, start)}@${a.name} ${value.slice(at)}`;
+      onPickAgent?.(a);
       onChange(next);
       setQuery(null);
       const caret = start + a.name.length + 2;
@@ -90,7 +153,7 @@ export function useMentionPicker(
         el.setSelectionRange(caret, caret);
       });
     },
-    [ref, value, query, onChange],
+    [ref, value, query, onChange, onPickAgent],
   );
 
   /** 返回 true 表示按键已被菜单用掉（输入法组合态下不拦截）。 */

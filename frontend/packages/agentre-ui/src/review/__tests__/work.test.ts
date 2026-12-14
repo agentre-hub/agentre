@@ -42,7 +42,7 @@ function baseReview(overrides: Partial<ReviewSummary> = {}): ReviewSummary {
     status: "pending",
     round: 1,
     unresolved: 0,
-    reviewer: { kind: "me" },
+    reviewers: [{ kind: "me" }],
     origin: {
       kind: "session",
       sessionId: "sess-author",
@@ -137,6 +137,62 @@ describe("deriveWork", () => {
       "conv-author": { state: "running", since: 210, queuedIds: [] },
     };
     expect(deriveWork(r, live)).toEqual([]);
+  });
+
+  it("Given status=changes or approved and agent reviewer is idle When deriving work Then idle reviewer is not shown while running/waiting/queued are shown", () => {
+    const rChanges = baseReview({
+      status: "changes",
+      reviewers: [{ kind: "me" }, REVIEWER_A, REVIEWER_B],
+      reviewerConversations: {
+        [REVIEWER_A.id]: "conv-rev-a",
+        [REVIEWER_B.id]: "conv-rev-b",
+      },
+    });
+    const live: LiveSessionsMap = {
+      "conv-rev-a": { state: "idle", since: 400, queuedIds: [] },
+      "conv-rev-b": {
+        state: "running",
+        since: 500,
+        step: "reading",
+        queuedIds: [],
+      },
+    };
+    const workChanges = deriveWork(rChanges, live);
+    expect(workChanges.map((w) => [w.agent.id, w.state])).toEqual([
+      [REVIEWER_B.id, "running"],
+    ]);
+
+    const rApproved = baseReview({
+      status: "approved",
+      reviewers: [{ kind: "me" }, REVIEWER_A, REVIEWER_B],
+      reviewerConversations: {
+        [REVIEWER_A.id]: "conv-rev-a",
+        [REVIEWER_B.id]: "conv-rev-b",
+      },
+    });
+    const liveApproved: LiveSessionsMap = {
+      "conv-rev-a": { state: "idle", since: 400, queuedIds: [] },
+      "conv-rev-b": {
+        state: "waiting",
+        since: 500,
+        ask: "Confirm?",
+        queuedIds: [],
+      },
+    };
+    expect(
+      deriveWork(rApproved, liveApproved).map((w) => [w.agent.id, w.state]),
+    ).toEqual([[REVIEWER_B.id, "waiting"]]);
+
+    const rPending = baseReview({
+      status: "pending",
+      reviewers: [{ kind: "me" }, REVIEWER_A],
+      reviewerConversations: { [REVIEWER_A.id]: "conv-rev-a" },
+    });
+    expect(
+      deriveWork(rPending, {
+        "conv-rev-a": { state: "idle", since: 400, queuedIds: [] },
+      }).map((w) => [w.agent.id, w.state]),
+    ).toEqual([[REVIEWER_A.id, "stopped"]]);
   });
 
   it("Given status=pending and agent reviewer without verdict this round When deriving work Then emits role=review", () => {
