@@ -1236,6 +1236,142 @@ describe("ChatTranscript virtualization", () => {
     ).toEqual(visibleBeforeHide);
   });
 
+  it("Given a virtualized transcript mounted while active, When hidden and ResizeObserver reports 0x0, Then it retains last non-zero rect instead of blanking rows on resume", async () => {
+    const callbacks = new Set<ResizeObserverCallback>();
+    class ManualResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe() {
+        callbacks.add(this.cb);
+      }
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.cb);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", ManualResizeObserver);
+    try {
+      const scrollElement = sizedScrollElement();
+      const messages = Array.from({ length: 80 }, (_, idx) =>
+        textMessage(
+          idx + 1,
+          idx % 2 === 0 ? "user" : "assistant",
+          `ro-keep-message-${idx + 1}`,
+        ),
+      );
+
+      const { rerender } = render(
+        <ChatTranscript
+          active
+          agentColor="agent-1"
+          agentName="A"
+          messages={messages}
+          scrollElement={scrollElement}
+          virtualize
+        />,
+      );
+      expect(await screen.findByText("ro-keep-message-1")).toBeInTheDocument();
+
+      // 切走 tab 且外层变为 display:none（如离开 /chat 路由），ResizeObserver 报 0x0。
+      rerender(
+        <ChatTranscript
+          active={false}
+          agentColor="agent-1"
+          agentName="A"
+          messages={messages}
+          scrollElement={scrollElement}
+          virtualize
+        />,
+      );
+      setScrollElementHeightForTest(scrollElement, 0);
+      Object.defineProperty(scrollElement, "clientWidth", {
+        configurable: true,
+        get: () => 0,
+      });
+      act(() => {
+        for (const cb of callbacks) cb([], {} as ResizeObserver);
+      });
+
+      // 切回 tab 时在下一轮 ResizeObserver 到达之前，虚拟列表仍应沿用上次非零 rect，
+      // 不得因 active 过期闭包把 scrollRect 置 0 而渲染 0 行白屏。
+      setScrollElementHeightForTest(scrollElement, 480);
+      Object.defineProperty(scrollElement, "clientWidth", {
+        configurable: true,
+        get: () => 800,
+      });
+      rerender(
+        <ChatTranscript
+          active
+          agentColor="agent-1"
+          agentName="A"
+          messages={messages}
+          scrollElement={scrollElement}
+          virtualize
+        />,
+      );
+
+      expect(
+        document.querySelectorAll("[data-message-id]").length,
+      ).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("Given a virtualized transcript mounted while inactive, When it activates, scrolls down, and returns to scrollTop 0, Then top messages render", async () => {
+    const scrollElement = sizedScrollElement();
+    const messages = Array.from({ length: 120 }, (_, idx) =>
+      textMessage(
+        idx + 1,
+        idx % 2 === 0 ? "user" : "assistant",
+        `inactive-mount-message-${idx + 1}`,
+      ),
+    );
+
+    const { rerender } = render(
+      <ChatTranscript
+        active={false}
+        agentColor="agent-1"
+        agentName="A"
+        messages={messages}
+        scrollElement={scrollElement}
+        virtualize
+      />,
+    );
+
+    rerender(
+      <ChatTranscript
+        active
+        agentColor="agent-1"
+        agentName="A"
+        messages={messages}
+        scrollElement={scrollElement}
+        virtualize
+      />,
+    );
+    expect(
+      await screen.findByText("inactive-mount-message-1"),
+    ).toBeInTheDocument();
+
+    act(() => {
+      scrollElement.scrollTop = 4_200;
+      fireEvent.scroll(scrollElement);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("inactive-mount-message-1")).toBeNull();
+    });
+
+    act(() => {
+      scrollElement.scrollTop = 0;
+      fireEvent.scroll(scrollElement);
+    });
+    expect(
+      await screen.findByText("inactive-mount-message-1"),
+    ).toBeInTheDocument();
+  });
+
   it("Given a tool row is expanded, When its row unmounts and returns, Then the expanded state is preserved", async () => {
     const scrollElement = sizedScrollElement();
     const messages = Array.from({ length: 160 }, (_, idx) => {
