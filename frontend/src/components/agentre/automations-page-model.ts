@@ -286,18 +286,22 @@ export function automationToView(
   item: automation_svc.AutomationItem,
   agentByID: ReadonlyMap<number, AgentSlim>,
 ): AutomationView {
+  const execDevice = item.executionDevice;
   return {
     id: String(item.id),
     name: item.name,
     enabled: Boolean(item.enabled),
-    execDevice: item.executionDevice
-      ? {
-          fingerprint: item.executionDevice.fingerprint,
-          name: item.executionDevice.name,
-          online: Boolean(item.executionDevice.online),
-          isCurrent: Boolean(item.executionDevice.isCurrent),
-        }
-      : null,
+    // 设备清单没读到时不声称任何设备信息（名字未知不等于已移除）；读到了而名字为空才是
+    // 「那台机器已从账号移除」，界面据此明说。指纹与「是不是本机」不受影响（见 automationToDraft）。
+    execDevice:
+      execDevice && execDevice.nameKnown
+        ? {
+            fingerprint: execDevice.fingerprint,
+            name: execDevice.name,
+            online: Boolean(execDevice.online),
+            isCurrent: Boolean(execDevice.isCurrent),
+          }
+        : null,
     schedule: {
       enabled: Boolean(item.schedule?.enabled),
       cron: item.schedule?.cron ?? "",
@@ -329,12 +333,18 @@ export function draftToPreviewView(
     agentByID: ReadonlyMap<number, AgentSlim>;
   },
 ): AutomationView {
-  const execDevice =
-    opts.execDevices?.find(
-      (device) => device.fingerprint === draft.execDeviceFingerprint,
-    ) ??
-    opts.execDevices?.find((device) => device.isCurrent) ??
-    null;
+  const fingerprint = draft.execDeviceFingerprint.trim();
+  let execDevice: AutomationExecDeviceView | null = null;
+  if (opts.execDevices !== null) {
+    if (fingerprint) {
+      // 清单里找不到就是已移除：不能退化成「本机」。
+      execDevice = opts.execDevices.find(
+        (device) => device.fingerprint === fingerprint,
+      ) ?? { fingerprint, name: "", online: false, isCurrent: false };
+    } else {
+      execDevice = opts.execDevices.find((device) => device.isCurrent) ?? null;
+    }
+  }
   return {
     id: DRAFT_AUTOMATION_ID,
     name: draft.name,
@@ -453,18 +463,19 @@ export function resolveIsCurrentExecDevice(
   selected: automation_svc.AutomationItem | null,
   execDevices: AutomationExecDeviceView[] | null,
 ): boolean {
-  if (execDevices === null) return true;
   const fp =
     draft?.execDeviceFingerprint ??
     selected?.executionDevice?.fingerprint ??
     "";
   if (!fp) return true;
-  const matched = execDevices.find((device) => device.fingerprint === fp);
+  const matched = execDevices?.find((device) => device.fingerprint === fp);
   if (matched) return matched.isCurrent;
   if (selected?.executionDevice?.fingerprint === fp) {
+    // 设备清单未知时仍以后端对这条自动化的判断为准：名字未知不代表它就是本机。
     return Boolean(selected.executionDevice.isCurrent);
   }
-  return false;
+  // 清单未知（未登录或读取失败）且没有别的线索：按「未登录 = 本机」处理。
+  return execDevices === null;
 }
 
 export function resolveExecDeviceName(

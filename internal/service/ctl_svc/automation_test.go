@@ -397,6 +397,72 @@ func TestWrite_GivenLocalDeviceAndAnUnreadableInventoryThenStillWritable(t *test
 		"本机存成空指纹")
 }
 
+// 写回当前那台的指纹不需要设备清单：账号服务不可达时也照常成立（前后同一个值，卡上没有变更）。
+func TestWrite_GivenUnreadableExecutionDeviceListThenKeepingTheCurrentFingerprintStillWrites(t *testing.T) {
+	f := newWriteFixture()
+	automation := automationDoc()
+	f.data.automationList = []*agentrewire.CtlAutomation{automation}
+	f.data.automationDetail = automation
+	f.data.executionErr = assert.AnError
+
+	rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+		Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_AUTOMATION, Id: 5,
+		Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{ExecutionDevice: "sha256:ab"}}},
+		Fields:   []string{"executionDevice"},
+		Command:  "agrctl update automation 每日审查 --exec-device sha256:ab",
+	}))
+	resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
+	assert.Empty(t, changesByField(resp.GetChanges()[0]), "写回同一台不是变更")
+	assert.Equal(t, "sha256:ab", f.writer(agentrewire.CtlKind_CTL_KIND_AUTOMATION).onlyWrite(t, "update").Next.GetAutomation().GetExecutionDevice())
+}
+
+// 账号服务不可达时点名另一台执行设备：这不是「这个名字不存在」，而是此刻解析不了 —— 503，
+// 消息里给出离线可用的写法，而且不让人先批准一条跑不到的写入。
+func TestWrite_GivenUnreadableExecutionDeviceListThenNamingAnotherDeviceIsTemporary(t *testing.T) {
+	f := newWriteFixture()
+	f.data.automationList = []*agentrewire.CtlAutomation{automationDoc()}
+	f.data.automationDetail = automationDoc()
+	f.data.executionErr = assert.AnError
+	no := false
+	f.session.answer = &no
+
+	rec := postResources(t, f.h, f.signer.MintToken(7, 42), writeBody(t, &agentrewire.CtlWriteRequest{
+		Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_AUTOMATION, Id: 5,
+		Caller:   agentrewire.CtlCaller_CTL_CALLER_SESSION,
+		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{ExecutionDevice: "test-box"}}},
+		Fields:   []string{"executionDevice"},
+		Command:  "agrctl update automation 每日审查 --exec-device test-box",
+	}))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "account device list could not be read")
+	assert.NotContains(t, rec.Body.String(), "is not one of", "不是「这个名字不存在」")
+	begun, _, _ := f.session.snapshot()
+	assert.Empty(t, begun, "拒绝发生在审批之前")
+	assert.Zero(t, f.writer(agentrewire.CtlKind_CTL_KIND_AUTOMATION).count())
+}
+
+// 没点名执行设备的写不问清单：agrctl create automation 不带 --exec-device 时离线也照常建，
+// 落库的执行设备留空（= 本机）。
+func TestWrite_GivenUnreadableExecutionDeviceListThenCreateWithoutDeviceStillWrites(t *testing.T) {
+	f := newWriteFixture()
+	f.data.automationList = nil
+	f.data.automationDetail = nil
+	f.data.executionErr = assert.AnError
+
+	rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+		Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_AUTOMATION,
+		Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{
+			Name: "每早审查", Enabled: true, AgentId: 12, Prompt: "审一遍",
+		}}},
+		Fields: []string{"name", "enabled", "agentId", "prompt"},
+	}))
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	w := f.writer(agentrewire.CtlKind_CTL_KIND_AUTOMATION).onlyWrite(t, "create")
+	assert.Equal(t, "", w.Next.GetAutomation().GetExecutionDevice(), "没点名 = 本机")
+}
+
 // 不认识的名字在出审批之前就是 422：不能让人先批准一条跑不到的自动化，再把名字当指纹存下去。
 func TestWrite_GivenUnknownDeviceNameThenUnprocessableBeforeApproval(t *testing.T) {
 	f := newWriteFixture()

@@ -68,8 +68,11 @@ export function AutomationHeader({
     automation.schedule.enabled &&
     automation.schedule.nextRunAt > 0;
 
-  const showExecDevice =
-    automation.execDevice != null && !automation.execDevice.isCurrent;
+  const execDevice = automation.execDevice;
+  const showExecDevice = execDevice != null && !execDevice.isCurrent;
+  // 名字为空且不是本机：清单里没有它，这台自动化的定时 / Webhook / 远程运行没人跑。
+  const execDeviceRemoved =
+    showExecDevice && (execDevice.name ?? "").trim() === "";
 
   return (
     <div className="flex flex-col gap-2.5 px-7 py-4">
@@ -131,13 +134,19 @@ export function AutomationHeader({
                 </span>
               </>
             ) : null}
-            {showExecDevice && automation.execDevice ? (
+            {showExecDevice && execDevice ? (
               <>
                 <span aria-hidden>·</span>
-                <span>
-                  {t("automation.header.execOn", {
-                    device: automation.execDevice.name,
-                  })}
+                <span
+                  className={cn(
+                    execDeviceRemoved && "text-status-waiting-text",
+                  )}
+                >
+                  {execDeviceRemoved
+                    ? t("automation.header.execDeviceRemoved")
+                    : t("automation.header.execOn", {
+                        device: execDevice.name,
+                      })}
                 </span>
               </>
             ) : null}

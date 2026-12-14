@@ -89,7 +89,8 @@ type AutomationService interface {
 	Delete(ctx context.Context, id int64) error
 	// ListRuns 读运行记录（新的在前）：本机执行的读本地，别的设备执行的从 server 读。
 	ListRuns(ctx context.Context, automationID int64, limit int) ([]*automation_svc.AutomationRunItem, error)
-	// ListExecDevices 是账号里可做执行设备的桌面端；未登录时为空。
+	// ListExecDevices 是账号里可做执行设备的桌面端；未登录时为 null，读不到时交回错误
+	// （调用方按「清单未知」处理：不能当成「账号里没有桌面端」）。
 	ListExecDevices(ctx context.Context) ([]*automation_svc.AutomationExecutionDevice, error)
 }
 

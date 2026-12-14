@@ -191,6 +191,10 @@ func (h *ctlHandler) writeResourceErr(w http.ResponseWriter, r *http.Request, er
 	case errInvalidDevice:
 		// 设备名对不上 / 对上多台：调用方给的值不对，消息里已经列着可选的设备。
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+	case errDeviceInventoryUnavailable:
+		// 账号服务不可达、执行设备清单读不到：不是调用方的写法错了，此刻就是解析不了一台别的
+		// 设备（本机、当前那台的指纹、不点名都不需要清单）。
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
 	default:
 		// 服务层的拒绝原样透出（spec「Command surface」）。
 		logger.Ctx(r.Context()).Warn("ctl_svc.serveResources: request failed", zap.Error(err))

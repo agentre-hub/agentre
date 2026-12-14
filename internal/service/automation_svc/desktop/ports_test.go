@@ -84,16 +84,16 @@ func TestDeviceIdentity_NotLoggedIn(t *testing.T) {
 	assert.False(t, loggedIn)
 }
 
-// Given 服务端够不着（离线、退避重试中）When 取账号设备清单 Then 交回空清单而不是错误：本机的
-// 自动化照常能用。
-func TestDeviceIdentity_OfflineKeepsTheLocalUseWorking(t *testing.T) {
+// Given 服务端够不着（离线、退避重试中）When 取账号设备清单 Then 把错误交回去而不是空清单：
+// 空清单会被读成「账号里没有别的桌面端」，界面就分不清「没读到」与「已移除」。
+func TestDeviceIdentity_OfflineReportsTheListAsUnknown(t *testing.T) {
 	installIdentitySeams(t, nil,
 		func(context.Context) ([]server_svc.Device, error) {
 			return nil, server_svc.ErrServerUnreachable
 		})
 
 	devices, err := DeviceIdentity{}.DesktopDevices(t.Context())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, server_svc.ErrServerUnreachable)
 	assert.Empty(t, devices)
 }
 

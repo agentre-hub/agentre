@@ -419,3 +419,19 @@ func TestAutomationRun_GivenDryRunWithoutScriptThenUnprocessable(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, status)
 	assert.NotEmpty(t, string(body))
 }
+
+// 账号服务不可达、执行设备清单读不到时，本机是执行设备的运行照常走：卡上的设备名退回引用
+// 本身，运行与试运行都不靠那份清单。
+func TestAutomationRun_GivenUnreadableExecutionDeviceListThenStillRuns(t *testing.T) {
+	f := newRunFixture()
+	f.data.executionErr = assert.AnError
+
+	status, body, pending := postAutomationRun(t, f.h, testToken, runBody(t, 5, false, "human"))
+	out := decodeRunReply(t, status, body)
+
+	assert.Empty(t, pending, "人直接执行，没有审批卡")
+	assert.Equal(t, automation_svc.TriggerOutcomeStarted, out.Outcome)
+	runs, dryRuns := f.runs.counts()
+	assert.Equal(t, 1, runs, "清单读不到不挡本机运行")
+	assert.Zero(t, dryRuns)
+}

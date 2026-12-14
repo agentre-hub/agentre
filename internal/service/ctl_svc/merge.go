@@ -28,6 +28,20 @@ func (e errInvalidDevice) Error() string { return e.err.Error() }
 
 func (e errInvalidDevice) Unwrap() error { return e.err }
 
+// errDeviceInventoryUnavailable 是执行设备清单此刻读不到（账号服务不可达、未登录），而这次写
+// 又点名了一台别的设备：不是名字写错了，而是暂时无法解析它 —— 503，消息里给出离线可用的写法。
+type errDeviceInventoryUnavailable struct {
+	ref string
+	err error
+}
+
+func (e errDeviceInventoryUnavailable) Error() string {
+	return fmt.Sprintf("execution device %q: the account device list could not be read (the account server is unreachable); "+
+		"keep the current fingerprint, use \"local\" for this desktop, or retry when the account is back online", e.ref)
+}
+
+func (e errDeviceInventoryUnavailable) Unwrap() error { return e.err }
+
 // errNotReady 是某类资源的写网关没接线 → 503。
 type errNotReady string
 

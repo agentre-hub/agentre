@@ -366,7 +366,8 @@ func toItem(a *automation_entity.Automation, vc *viewContext, last *automation_e
 		fp := effectiveExecutionDevice(a.ExecutionDeviceFingerprint, vc.self)
 		dev := vc.devices[fp]
 		item.ExecutionDevice = &AutomationExecutionDevice{
-			Fingerprint: fp, Name: dev.Name, Online: dev.Online, IsCurrent: fp == vc.self,
+			Fingerprint: fp, Name: dev.Name, NameKnown: vc.devicesKnown,
+			Online: dev.Online, IsCurrent: fp == vc.self,
 		}
 	}
 	if last != nil {

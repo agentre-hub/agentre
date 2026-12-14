@@ -32,10 +32,12 @@ type fakeResourceGateways struct {
 	automationList   []*agentrewire.CtlAutomation
 	automationDetail *agentrewire.CtlAutomation
 	// executionDevices 是账号里的桌面端（执行设备），sessionDevices 是参与派发的全部设备
-	// （含 agentred）；deviceErr 让两个清单都读失败。
+	// （含 agentred）；deviceErr 让两个清单都读失败，executionErr 只让执行设备清单读失败
+	// （账号服务不可达：会话设备清单是本地派发视图，不跟着塌）。
 	executionDevices []ctldoc.DeviceRef
 	sessionDevices   []ctldoc.DeviceRef
 	deviceErr        error
+	executionErr     error
 	err              error
 }
 
@@ -54,6 +56,9 @@ func (f *fakeResourceGateways) GetAutomation(_ context.Context, id int64) (*agen
 }
 
 func (f *fakeResourceGateways) ExecutionDevices(context.Context) ([]ctldoc.DeviceRef, error) {
+	if f.executionErr != nil {
+		return nil, f.executionErr
+	}
 	return f.executionDevices, f.deviceErr
 }
 

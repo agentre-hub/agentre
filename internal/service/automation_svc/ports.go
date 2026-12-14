@@ -26,7 +26,8 @@ type DeviceIdentity interface {
 	SelfFingerprint(ctx context.Context) (devicefp.Carrier, error)
 	// LoggedIn 本机是否登录着账号。未登录时执行设备固定是本机、Webhook 不可开启。
 	LoggedIn(ctx context.Context) (bool, error)
-	// DesktopDevices 账号里的桌面端设备；未登录时为空。
+	// DesktopDevices 账号里的桌面端设备；未登录时为空，读不到时交回错误
+	// （空清单只表示账号里确实没有桌面端，不能拿来代替「读不到」）。
 	DesktopDevices(ctx context.Context) ([]AccountDevice, error)
 	// CurrentAccountID 是当前登录账号在本机的账号键（sync_accounts.id）；未登录为 0。
 	// 运行记录上报按它筛掉别的账号留下的行（换账号不能把上一个账号的运行记录传上去）。

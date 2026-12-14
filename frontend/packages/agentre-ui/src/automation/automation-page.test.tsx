@@ -335,6 +335,33 @@ describe("AutomationPage", () => {
       expect(screen.queryByText(/由 .* 执行/)).toBeNull();
     });
 
+    it("Given an execution device with no known name, Then a removed device is stated while an unknown device says nothing", () => {
+      const removed = makeAutomation({
+        execDevice: {
+          fingerprint: "fp-gone",
+          name: "  ",
+          online: false,
+          isCurrent: false,
+        },
+      });
+      const { rerenderPage } = renderPage(
+        { automations: [removed], selectedId: removed.id },
+        "zh-CN",
+      );
+      expect(screen.getByText("执行设备已移除")).toBeInTheDocument();
+      expect(screen.queryByText(/由 .* 执行/)).toBeNull();
+
+      // 设备清单没读到：不知道是谁在跑，但也不能说它被移除了。
+      const unknown = makeAutomation({ execDevice: null });
+      rerenderPage({ automations: [unknown], selectedId: unknown.id });
+      expect(screen.queryByText("执行设备已移除")).toBeNull();
+
+      renderPage({ automations: [removed], selectedId: removed.id }, "en");
+      expect(
+        screen.getAllByText("Execution device removed").length,
+      ).toBeGreaterThan(0);
+    });
+
     it("Given status badge rules, Then badge renders only for disabled, running, and waiting", () => {
       const waitingAuto = makeAutomation({
         lastRun: { status: "waiting", at: NOW - 10_000 },

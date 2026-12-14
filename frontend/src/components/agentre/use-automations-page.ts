@@ -95,6 +95,11 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   const [execDevices, setExecDevices] = React.useState<
     AutomationExecDeviceView[] | null
   >(null);
+  // accountLoggedIn 是设备清单那次读交回的登录态：true / false = 读到了一次明确答复，null = 还不知道
+  // （首次读就失败）。它与清单分开存：读不到只是「不知道有哪些设备」，不能说成「没登录」。
+  const [accountLoggedIn, setAccountLoggedIn] = React.useState<boolean | null>(
+    null,
+  );
   const [interpreters, setInterpreters] = React.useState<
     AutomationInterpreterOption[]
   >([]);
@@ -194,6 +199,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
       const devices = await ListAutomationExecDevices();
       if (!devices) {
         setExecDevices(null);
+        setAccountLoggedIn(false);
         return null;
       }
       const mapped: AutomationExecDeviceView[] = devices.map((d) => ({
@@ -203,9 +209,11 @@ export function useAutomationsPage(agents: AgentSlim[]) {
         isCurrent: Boolean(d.isCurrent),
       }));
       setExecDevices(mapped);
+      setAccountLoggedIn(true);
       return mapped;
     } catch {
-      setExecDevices(null);
+      // 读不到**保留上一次那份**（第一次就失败时仍是 null）：换成空数组等于谎报
+      // 「这个账号没有桌面端」，而下拉会因此被禁用且一个字都不说。登录态同样不动。
       return null;
     }
   }, []);
@@ -454,7 +462,14 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   }, [loadAttempt, loadExecDevices, loadRuns]);
 
   // 选中项开启了 Webhook 且已登录时拉取 Webhook 地址与密钥状态。
-  const loggedIn = execDevices !== null;
+  // 登录态有两个互不依赖的事实源：设备清单那次读（null = 未登录）与自动化条目本身
+  // （`executionDevice` 只在登录时才有，toItem）。读不到清单时条目那份仍然成立，
+  // 所以 Webhook 不会因为一次读失败就说「需要登录」。
+  const itemsLoggedIn = React.useMemo(
+    () => automations.some((item) => item.executionDevice != null),
+    [automations],
+  );
+  const loggedIn = accountLoggedIn === true || itemsLoggedIn;
   const selectedWebhookEnabled = Boolean(selectedItem?.webhookEnabled);
   React.useEffect(() => {
     if (
@@ -514,6 +529,14 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     setLoadAttempt((n) => n + 1);
   }, []);
 
+  const retryUnknownExecDevices = React.useCallback(() => {
+    // 首次读失败时（清单与登录态都还不知道），打开编辑器 / 新建顺手重试一次：
+    // 不用刷新页面就能恢复。
+    if (execDevices === null && accountLoggedIn !== false) {
+      void loadExecDevices();
+    }
+  }, [accountLoggedIn, execDevices, loadExecDevices]);
+
   const enterCreateMode = React.useCallback(() => {
     const currentDevice =
       execDevices?.find((d) => d.isCurrent)?.fingerprint ?? "";
@@ -539,7 +562,13 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     setRunsError(null);
     setRunsStatus("ready");
     setTab("settings");
-  }, [cancelPendingDryRun, execDevices, pickDefaultAgentId]);
+    retryUnknownExecDevices();
+  }, [
+    cancelPendingDryRun,
+    execDevices,
+    pickDefaultAgentId,
+    retryUnknownExecDevices,
+  ]);
 
   const enterSelectMode = React.useCallback(
     (id: number) => {
@@ -554,9 +583,10 @@ export function useAutomationsPage(agents: AgentSlim[]) {
       setSelectedId(target.id);
       setDraft(automationToDraft(target));
       setFieldErrors({});
+      retryUnknownExecDevices();
       void loadRuns(target.id);
     },
-    [automations, cancelPendingDryRun, loadRuns],
+    [automations, cancelPendingDryRun, loadRuns, retryUnknownExecDevices],
   );
 
   const performLeave = React.useCallback(

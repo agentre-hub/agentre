@@ -148,6 +148,52 @@ describe("AutomationEditor", () => {
     expect(screen.queryByLabelText("执行设备")).not.toBeInTheDocument();
   });
 
+  it("Given a draft whose execution device is no longer listed, When rendered, Then the select shows its placeholder with a hint and the draft stays untouched", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderEditor({
+      draft: makeDraft({ execDeviceFingerprint: "fp-gone" }),
+      onChange,
+    });
+
+    const trigger = screen.getByLabelText("执行设备");
+    expect(trigger).toHaveTextContent("选择执行设备");
+    expect(
+      screen.getByText("原执行设备已移除，请重新选择"),
+    ).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    // 选一台：这时才脏。
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: /Mac mini/ }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ execDeviceFingerprint: "fp-mini" }),
+    );
+  });
+
+  it("Given the removed-device hint together with a field error, Then the error takes its place; en copy matches", () => {
+    const { unmount } = renderEditor({
+      draft: makeDraft({ execDeviceFingerprint: "fp-gone" }),
+      errors: { execDevice: "执行设备已从账号移除" },
+    });
+    expect(screen.getByText("执行设备已从账号移除")).toBeInTheDocument();
+    expect(
+      screen.queryByText("原执行设备已移除，请重新选择"),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderEditor(
+      { draft: makeDraft({ execDeviceFingerprint: "fp-gone" }) },
+      "en",
+    );
+    expect(
+      screen.getByText("The execution device was removed. Choose another one."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Execution device")).toHaveTextContent(
+      "Select execution device",
+    );
+  });
+
   it("Given a logged-in host with desktop devices, When rendered, Then execution device field is shown with current device", () => {
     renderEditor();
 

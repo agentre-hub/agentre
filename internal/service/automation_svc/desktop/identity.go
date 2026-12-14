@@ -4,9 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/cago-frame/cago/pkg/logger"
-	"go.uber.org/zap"
-
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/sync_account_repo"
@@ -74,14 +71,12 @@ func (DeviceIdentity) CurrentAccountID(ctx context.Context) (int64, error) {
 	return accountKeyOf(ctx, url, row.ServerUserID)
 }
 
-// DesktopDevices 是账号里的桌面端。服务端够不着（离线、退避重试中）时交回空清单：未登录与离线
-// 都不该让本机的自动化用不了，界面这时按「只有本机」呈现。
+// DesktopDevices 是账号里的桌面端。读不到（服务端够不着、退避重试中）时把错误交回去：
+// 空清单会被读成「这台账号没有别的桌面端」，界面就分不清「没读到」与「已移除」。
 func (DeviceIdentity) DesktopDevices(ctx context.Context) ([]automation_svc.AccountDevice, error) {
 	devices, err := accountDevicesOf(ctx)
 	if err != nil {
-		logger.Ctx(ctx).Warn("desktop.DeviceIdentity: list account devices failed; falling back to this desktop only",
-			zap.Error(err))
-		return nil, nil
+		return nil, err
 	}
 	out := make([]automation_svc.AccountDevice, 0, len(devices))
 	for _, d := range devices {

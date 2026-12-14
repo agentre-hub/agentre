@@ -135,9 +135,11 @@ vi.mock("@/stores/last-agent-persistence", () => lastAgentMock);
 import { AutomationsPage } from "../automations-page";
 import {
   automationToDraft,
+  automationToView,
   draftsEqual,
   draftToPreviewView,
   draftToSaveRequest,
+  resolveIsCurrentExecDevice,
 } from "../automations-page-model";
 
 type AnyRecord = Record<string, unknown>;
@@ -145,6 +147,7 @@ type AnyRecord = Record<string, unknown>;
 const SELF_DEVICE = {
   fingerprint: "fp-self",
   name: "MacBook Pro",
+  nameKnown: true,
   online: true,
   isCurrent: true,
 };
@@ -152,6 +155,7 @@ const SELF_DEVICE = {
 const OTHER_DEVICE = {
   fingerprint: "fp-other",
   name: "Mac Studio",
+  nameKnown: true,
   online: true,
   isCurrent: false,
 };
@@ -739,6 +743,34 @@ describe("AutomationsPage", () => {
     expect(screen.getByRole("button", { name: "Dry run" })).toBeEnabled();
   });
 
+  it("Given the device list read fails after a successful one, Then the previous list stays and no device is called removed", async () => {
+    renderPage();
+    await screen.findByLabelText("Name");
+    expect(screen.getByLabelText("Execution device")).toHaveTextContent(
+      "MacBook Pro",
+    );
+
+    appMocks.ListAutomationExecDevices.mockRejectedValue(
+      new Error("devices boom"),
+    );
+    await act(async () => {
+      runtimeMocks.emit("remote.device.state");
+    });
+    await waitFor(() =>
+      expect(appMocks.ListAutomationExecDevices).toHaveBeenCalledTimes(2),
+    );
+
+    // 读不到只是「不知道」：上一次那份还在，下拉与头部都不因此改口。
+    expect(screen.getByLabelText("Execution device")).toHaveTextContent(
+      "MacBook Pro",
+    );
+    expect(
+      screen.queryByText(
+        "The execution device was removed. Choose another one.",
+      ),
+    ).toBeNull();
+  });
+
   it("Given webhook is enabled while logged in, When viewed, rotated, and secret updated, Then calls webhook bindings", async () => {
     const user = userEvent.setup();
     appMocks.ListAutomations.mockResolvedValue([
@@ -1220,5 +1252,181 @@ describe("AutomationsPage", () => {
       draftToPreviewView(offA, { execDevices: null, agentByID: new Map() })
         .source?.enabled,
     ).toBe(false);
+  });
+});
+
+describe("执行设备：名字未知与已移除", () => {
+  it("Given the account device list could not be read, Then the view says nothing about the device while the draft keeps the fingerprint", () => {
+    const item = makeAutomation({
+      executionDevice: { ...OTHER_DEVICE, name: "", nameKnown: false },
+    });
+
+    expect(automationToView(item as never, new Map()).execDevice).toBeNull();
+    expect(automationToDraft(item as never).execDeviceFingerprint).toBe(
+      "fp-other",
+    );
+  });
+
+  it("Given the device list was read but no longer has the fingerprint, Then the view carries an empty name (removed)", () => {
+    const item = makeAutomation({
+      executionDevice: { ...OTHER_DEVICE, name: "", nameKnown: true },
+    });
+
+    expect(automationToView(item as never, new Map()).execDevice).toEqual({
+      fingerprint: "fp-other",
+      name: "",
+      online: true,
+      isCurrent: false,
+    });
+  });
+
+  it("Given the device list is unknown, Then this desktop still judges ownership by the automation itself", () => {
+    const remote = makeAutomation({
+      executionDevice: { ...OTHER_DEVICE, name: "", nameKnown: false },
+    });
+    const local = makeAutomation({
+      executionDevice: { ...SELF_DEVICE, name: "", nameKnown: false },
+    });
+
+    // 清单未知时不能把「另一台设备执行」当成本机：试运行 / 密钥 / 立即运行都按它分流。
+    expect(
+      resolveIsCurrentExecDevice(
+        automationToDraft(remote as never),
+        remote as never,
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      resolveIsCurrentExecDevice(
+        automationToDraft(local as never),
+        local as never,
+        null,
+      ),
+    ).toBe(true);
+  });
+
+  it("Given a draft whose fingerprint is not in the loaded device list, Then the preview shows it as removed instead of falling back to this device", () => {
+    const draft = {
+      ...automationToDraft(
+        makeAutomation({ executionDevice: OTHER_DEVICE }) as never,
+      ),
+      execDeviceFingerprint: "fp-gone",
+    };
+
+    expect(
+      draftToPreviewView(draft, {
+        execDevices: [SELF_DEVICE, OTHER_DEVICE],
+        agentByID: new Map(),
+      }).execDevice,
+    ).toEqual({
+      fingerprint: "fp-gone",
+      name: "",
+      online: false,
+      isCurrent: false,
+    });
+    expect(
+      draftToPreviewView(draft, { execDevices: null, agentByID: new Map() })
+        .execDevice,
+    ).toBeNull();
+  });
+});
+
+describe("登录态与读不到的设备清单", () => {
+  it("Given the first device-list read fails while logged in, Then the page is still logged in and no device is claimed", async () => {
+    appMocks.ListAutomationExecDevices.mockRejectedValue(
+      new Error("devices boom"),
+    );
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ webhookEnabled: true }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+
+    // 不知道有哪些设备：设备字段不显示，也不能说这台设备已移除。
+    expect(screen.queryByLabelText("Execution device")).toBeNull();
+    expect(
+      screen.queryByText(
+        "The execution device was removed. Choose another one.",
+      ),
+    ).toBeNull();
+    // 但登录态来自自动化条目自身（executionDevice 只在登录时才有），Webhook 照常可用。
+    expect(screen.queryByText("Sign in to enable Webhook")).toBeNull();
+    expect(
+      await screen.findByText("https://app.example/v1/automations/hook/tok123"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the first device-list read failed, When the editor opens and a later read succeeds, Then it recovers without a reload", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomationExecDevices.mockRejectedValueOnce(
+      new Error("devices boom"),
+    ).mockResolvedValue([SELF_DEVICE, OTHER_DEVICE]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    expect(appMocks.ListAutomationExecDevices).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Execution device")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "New automation" }));
+    await waitFor(() =>
+      expect(appMocks.ListAutomationExecDevices).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      await screen.findByLabelText("Execution device"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the device list stays unreadable, When creating and saving, Then this desktop is the execution device", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomationExecDevices.mockRejectedValue(
+      new Error("devices boom"),
+    );
+    appMocks.ListAutomations.mockResolvedValue([makeAutomation()]);
+    appMocks.CreateAutomation.mockResolvedValue(
+      makeAutomation({ id: 9, name: "Daily Digest" }),
+    );
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    await user.click(screen.getByRole("button", { name: "New automation" }));
+    const nameInput = await screen.findByLabelText("Name");
+    expect(screen.queryByLabelText("Execution device")).toBeNull();
+
+    await user.type(nameInput, "Daily Digest");
+    await user.type(screen.getByLabelText("Prompt"), "Check today");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(appMocks.CreateAutomation).toHaveBeenCalledTimes(1),
+    );
+    // 空串 = 本机：后端把它落成本机指纹，创建不会因此落到别的设备上。
+    expect(
+      appMocks.CreateAutomation.mock.calls[0][0].executionDeviceFingerprint,
+    ).toBe("");
+  });
+
+  it("Given the user logs out while the page is open, Then the webhook card goes back to logged-out and the list is dropped", async () => {
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ webhookEnabled: true }),
+    ]);
+    renderPage();
+    await screen.findByLabelText("Name");
+    expect(
+      await screen.findByText("https://app.example/v1/automations/hook/tok123"),
+    ).toBeInTheDocument();
+
+    appMocks.ListAutomationExecDevices.mockResolvedValue(null);
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ executionDevice: null }),
+    ]);
+    await act(async () => {
+      runtimeMocks.emit("server.state");
+    });
+
+    expect(
+      await screen.findByText("Sign in to enable Webhook"),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Execution device")).toBeNull();
   });
 });

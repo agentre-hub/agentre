@@ -45,7 +45,8 @@
       "saveAndRun": "保存并运行",
       "enable": "启用",
       "disable": "停用",
-      "more": "更多操作"
+      "more": "更多操作",
+      "execDeviceRemoved": "执行设备已移除"
     },
     "runs": {
       "loading": "正在加载运行记录...",
@@ -75,6 +76,7 @@
       "name": "名称",
       "execDevice": "执行设备",
       "execDevicePlaceholder": "选择执行设备",
+      "execDeviceRemovedHint": "原执行设备已移除，请重新选择",
       "deviceOnline": "在线",
       "trigger": {
         "title": "触发",

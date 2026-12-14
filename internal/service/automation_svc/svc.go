@@ -9,6 +9,7 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -49,7 +50,8 @@ type AutomationSvc interface {
 	PullInbox(ctx context.Context) error
 	// ReportRuns 立刻上报一次尚未上报的运行记录（同步节奏与改动后的防抖都调它）。
 	ReportRuns(ctx context.Context) error
-	// ListExecDevices 是账号里可做执行设备的桌面端（含在线状态与本机标记）；未登录时为 null。
+	// ListExecDevices 是账号里可做执行设备的桌面端（含在线状态与本机标记）；未登录时为 null，
+	// 读不到时交回错误（界面按「清单未知」处理，不能当成空账号）。
 	ListExecDevices(ctx context.Context) ([]*AutomationExecutionDevice, error)
 	// GetWebhook 查看 / 开启一条自动化的 Webhook 地址（需要登录且已同步）。
 	GetWebhook(ctx context.Context, automationID int64) (*AutomationWebhook, error)
@@ -168,6 +170,9 @@ type viewContext struct {
 	self     devicefp.Carrier
 	loggedIn bool
 	devices  map[devicefp.Carrier]AccountDevice
+	// devicesKnown 表示账号的设备清单读到了：读不到时只是「不知道」，不是「账号里没有设备」，
+	// 所以不声称任何设备信息（不说名字，也不说已移除）；本机是不是执行设备仍只按指纹判定。
+	devicesKnown bool
 }
 
 // loadViewContext 取本机视角；withDevices 为 true 且登录着时同时取账号里的桌面端清单
@@ -191,11 +196,14 @@ func (s *automationSvc) loadViewContext(ctx context.Context, withDevices bool) (
 	}
 	devices, err := s.identity.DesktopDevices(ctx)
 	if err != nil {
-		return nil, err
+		// 清单读不到不该让整个自动化列表不可用：那是「不知道有哪些设备」。
+		logger.Ctx(ctx).Warn("automation_svc.loadViewContext: list account devices failed", zap.Error(err))
+		return vc, nil
 	}
 	for _, d := range devices {
 		vc.devices[d.Fingerprint] = d
 	}
+	vc.devicesKnown = true
 	return vc, nil
 }
 

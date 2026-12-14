@@ -91,6 +91,12 @@ export function AutomationEditor({
     [execDevices, draft.execDeviceFingerprint],
   );
 
+  // 清单读到了、却找不到草稿里的那台：它已从账号移除。只提示，不改草稿 —— 选了一台才算改。
+  const execDeviceRemoved =
+    execDevices !== null &&
+    draft.execDeviceFingerprint.trim() !== "" &&
+    selectedExecDevice === null;
+
   const timezoneOptions = React.useMemo(() => {
     const current = draft.schedule.timezone.trim();
     if (!current || timezones.includes(current)) {
@@ -170,7 +176,7 @@ export function AutomationEditor({
               {t("automation.editor.execDevice")}
             </label>
             <Select
-              value={draft.execDeviceFingerprint}
+              value={execDeviceRemoved ? "" : draft.execDeviceFingerprint}
               disabled={controlsDisabled || execDevices.length === 0}
               onValueChange={(value) =>
                 onChange({ ...draft, execDeviceFingerprint: value })
@@ -215,6 +221,10 @@ export function AutomationEditor({
             {errors?.execDevice ? (
               <p role="alert" className="text-2xs text-destructive-text">
                 {errors.execDevice}
+              </p>
+            ) : execDeviceRemoved ? (
+              <p className="text-2xs text-status-waiting-text">
+                {t("automation.editor.execDeviceRemovedHint")}
               </p>
             ) : null}
           </div>

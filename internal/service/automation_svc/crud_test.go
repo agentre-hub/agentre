@@ -408,6 +408,48 @@ func TestList_GivenMixedRows_ThenProjectsDeviceAndLastRunInOneBatch(t *testing.T
 	assert.Nil(t, items[1].LastRun)
 }
 
+// 账号设备清单读不到（server 够不着、退避重试中）：列表照常出，执行设备仍是这台机器
+// （试运行、密钥与立即运行都按它判定），但不声称知道那台设备的任何信息 —— 那不等于「已移除」。
+func TestList_GivenAccountDeviceListUnreadable_ThenDeviceStaysButItsNameIsUnknown(t *testing.T) {
+	e := newTestEnv(t)
+	e.identity.EXPECT().SelfFingerprint(gomock.Any()).Return(selfFP, nil).AnyTimes()
+	e.identity.EXPECT().LoggedIn(gomock.Any()).Return(true, nil).AnyTimes()
+	e.identity.EXPECT().DesktopDevices(gomock.Any()).Return(nil, errors.New("server unreachable")).AnyTimes()
+	stored := storedAutomation(nil)
+	stored.ExecutionDeviceFingerprint = selfFP
+	e.repo.EXPECT().List(e.ctx).Return([]*automation_entity.Automation{stored}, nil)
+	e.runs.EXPECT().LatestByAutomationIDs(e.ctx, []int64{7}).Return(map[int64]*automation_entity.AutomationRun{}, nil)
+
+	items, err := e.svc.List(e.ctx)
+	require.NoError(t, err, "读不到设备清单不该让整个列表不可用")
+	require.Len(t, items, 1)
+	require.NotNil(t, items[0].ExecutionDevice, "清单读不到也仍然知道执行设备是这台机器")
+	assert.Equal(t, selfFP, items[0].ExecutionDevice.Fingerprint)
+	assert.True(t, items[0].ExecutionDevice.IsCurrent)
+	assert.Empty(t, items[0].ExecutionDevice.Name)
+	assert.False(t, items[0].ExecutionDevice.NameKnown, "不知道名字，不是知道它已移除")
+}
+
+// 账号设备清单读到了、里面没有这条自动化的执行设备：那台机器已经从账号移除，没人跑它的
+// 定时 / Webhook / 远程运行 —— 名字确定为已移除，界面据此明说。
+func TestList_GivenExecutionDeviceGoneFromTheAccount_ThenItsNameIsKnownToBeGone(t *testing.T) {
+	e := newTestEnv(t)
+	e.loggedIn(automation_svc.AccountDevice{Fingerprint: selfFP, Name: "本机 Mac", Online: true})
+	stored := storedAutomation(nil)
+	stored.ExecutionDeviceFingerprint = otherFP
+	e.repo.EXPECT().List(e.ctx).Return([]*automation_entity.Automation{stored}, nil)
+	e.runs.EXPECT().LatestByAutomationIDs(e.ctx, []int64{7}).Return(map[int64]*automation_entity.AutomationRun{}, nil)
+
+	items, err := e.svc.List(e.ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.NotNil(t, items[0].ExecutionDevice)
+	assert.Equal(t, otherFP, items[0].ExecutionDevice.Fingerprint)
+	assert.False(t, items[0].ExecutionDevice.IsCurrent)
+	assert.Empty(t, items[0].ExecutionDevice.Name)
+	assert.True(t, items[0].ExecutionDevice.NameKnown, "清单读到了却没有它：名字确定为已移除")
+}
+
 // 未登录时不访问账号设备清单，执行设备字段为 null。
 func TestList_GivenLoggedOut_ThenExecutionDeviceIsNullAndNoAccountCall(t *testing.T) {
 	e := newTestEnv(t)

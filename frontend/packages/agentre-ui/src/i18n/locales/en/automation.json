@@ -45,7 +45,8 @@
       "saveAndRun": "Save & Run",
       "enable": "Enable",
       "disable": "Disable",
-      "more": "More actions"
+      "more": "More actions",
+      "execDeviceRemoved": "Execution device removed"
     },
     "runs": {
       "loading": "Loading runs...",
@@ -75,6 +76,7 @@
       "name": "Name",
       "execDevice": "Execution device",
       "execDevicePlaceholder": "Select execution device",
+      "execDeviceRemovedHint": "The execution device was removed. Choose another one.",
       "deviceOnline": "Online",
       "trigger": {
         "title": "Trigger",

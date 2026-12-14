@@ -128,9 +128,10 @@ func (r automationSvcResources) fillDeviceNames(ctx context.Context, docs []*age
 }
 
 // resolveAutomationDevices 把自动化里的两个设备引用（名字 / 指纹 / local）解析成承载者指纹。
-// 只解析本次写入的字段：没提到的字段沿用当前值，一台设备下线不该挡住别的修改。设备清单缺席时
-// 只认指纹，写不进去的名字由服务层拒绝。
-func (h *ctlHandler) resolveAutomationDevices(ctx context.Context, a *agentrewire.CtlAutomation, fields map[string]bool) error {
+// 只解析本次写入的字段：没提到的字段沿用当前值，一台设备下线不该挡住别的修改。没指定、本机与
+// 写回当前那台的指纹都不需要设备清单（账号服务不可达时也成立）；点名别的设备而清单读不到，
+// 是暂时的解析不了（errDeviceInventoryUnavailable），不是名字写错了。
+func (h *ctlHandler) resolveAutomationDevices(ctx context.Context, a, cur *agentrewire.CtlAutomation, fields map[string]bool) error {
 	catalog := h.resources.Devices
 	if a == nil || catalog == nil {
 		return nil
@@ -140,16 +141,20 @@ func (h *ctlHandler) resolveAutomationDevices(ctx context.Context, a *agentrewir
 		inventory func(context.Context) ([]ctldoc.DeviceRef, error)
 		kind      ctldoc.AutomationDeviceKind
 		ref       func() string
-		set       func(string)
+		// current 是当前落库的引用：写回它不需要清单。
+		current func() string
+		set     func(string)
 	}
 	for name, f := range map[string]deviceField{
 		"executionDevice": {
 			catalog.ExecutionDevices, ctldoc.AutomationExecutionDevice,
-			a.GetExecutionDevice, func(v string) { a.ExecutionDevice = v },
+			a.GetExecutionDevice, func() string { return cur.GetExecutionDevice() },
+			func(v string) { a.ExecutionDevice = v },
 		},
 		"device": {
 			catalog.SessionDevices, ctldoc.AutomationSessionDevice,
-			a.GetDevice, func(v string) { a.Device = v },
+			a.GetDevice, func() string { return cur.GetDevice() },
+			func(v string) { a.Device = v },
 		},
 	} {
 		if !fields[name] {
@@ -159,8 +164,15 @@ func (h *ctlHandler) resolveAutomationDevices(ctx context.Context, a *agentrewir
 			f.set("") // 本机 / 没指定：清单读不到也不该挡住它
 			continue
 		}
+		if current := strings.TrimSpace(f.current()); current != "" && strings.TrimSpace(f.ref()) == current {
+			f.set(current) // 写回当前那台：同一个指纹不需要清单
+			continue
+		}
 		refs, err := f.inventory(ctx)
 		if err != nil {
+			if f.kind == ctldoc.AutomationExecutionDevice {
+				return errDeviceInventoryUnavailable{ref: strings.TrimSpace(f.ref()), err: err}
+			}
 			return err
 		}
 		fingerprint, err := ctldoc.ResolveAutomationDevice(refs, f.ref(), f.kind)

@@ -21,9 +21,12 @@ type EnvVar struct {
 
 // AutomationExecutionDevice 是一条自动化的执行设备（只有它跑定时 / 拉远程事件 / 跑
 // 数据源脚本）。未登录账号时整个字段为 null（执行设备就是本机，界面不显示）。
+// NameKnown 为 false 表示没读到账号的设备清单：Name 为空时那是「不知道」而不是
+// 「已移除」，界面不能声称有人没人跑。
 type AutomationExecutionDevice struct {
 	Fingerprint devicefp.Carrier `json:"fingerprint"`
 	Name        string           `json:"name"`
+	NameKnown   bool             `json:"nameKnown"`
 	Online      bool             `json:"online"`
 	IsCurrent   bool             `json:"isCurrent"`
 }

@@ -131,7 +131,7 @@ func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteReq
 	// 自动化的两个设备字段交来的可能是名字：在出审批之前解析成指纹——不认识 / 对上多台在这里
 	// 就是 422（不会让人先批准一条跑不到的自动化），网关也只认指纹。
 	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
-		if err := h.resolveAutomationDevices(ctx, next.GetAutomation(), plan.write.Fields); err != nil {
+		if err := h.resolveAutomationDevices(ctx, next.GetAutomation(), plan.write.Cur.GetAutomation(), plan.write.Fields); err != nil {
 			return nil, err
 		}
 	}
