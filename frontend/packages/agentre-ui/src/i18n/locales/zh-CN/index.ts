@@ -13,6 +13,7 @@ import projects from "./projects.json";
 import sessionCleanup from "./session-cleanup.json";
 import session from "./session.json";
 import transcript from "./transcript.json";
+import sandbox from "./sandbox.json";
 
 export default {
   ...chat,
@@ -28,4 +29,5 @@ export default {
   ...sessionCleanup,
   ...session,
   ...transcript,
+  ...sandbox,
 };

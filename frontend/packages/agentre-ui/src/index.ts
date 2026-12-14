@@ -885,3 +885,65 @@ export type {
   MemoryRowProps,
   MemoryWriteResult,
 } from "./memory/types";
+
+// ── 两层隔离框（插件页面与网页应用）────────────────────────────────────
+// 外层与内层均以 sandbox="allow-scripts allow-forms" 与严格 CSP 隔离，
+// 经 MCP Apps (2026-01-26) JSON-RPC 2.0 协议与宿主通信。
+export { SandboxFrame } from "./sandbox/sandbox-frame";
+export type {
+  SandboxFrameHandle,
+  SandboxFrameProps,
+} from "./sandbox/sandbox-frame";
+export {
+  buildFrameHtml,
+  buildInnerCsp,
+  buildOuterCsp,
+  SANDBOX_ATTRIBUTES,
+  validateAllowedDomains,
+} from "./sandbox/frame-html";
+export type {
+  BuildFrameHtmlOptions,
+  BuiltFrameHtml,
+} from "./sandbox/frame-html";
+export {
+  buildHostContextChangedNotification,
+  buildJsonRpcError,
+  buildJsonRpcResult,
+  buildResourceTeardownRequest,
+  buildToolInputNotification,
+  buildToolResultNotification,
+  isAllowedMessageSource,
+  MAX_SANDBOX_ERROR_LENGTH,
+  MAX_SANDBOX_FRAME_HEIGHT,
+  MAX_SANDBOX_MESSAGE_LENGTH,
+  MAX_SANDBOX_TOOL_ARGS_BYTES,
+  MAX_SANDBOX_TOOL_NAME_LENGTH,
+  MAX_SANDBOX_URL_LENGTH,
+  MCP_APPS_PROTOCOL_VERSION,
+  MIN_SANDBOX_FRAME_HEIGHT,
+  parseAllowedLinkUrl,
+  parseFrameMessage,
+} from "./sandbox/protocol";
+export type {
+  HostContextChangedOptions,
+  McpUiDisplayMode,
+  ParsedFrameMessage,
+  SandboxErrorEvent,
+  SandboxErrorPhase,
+  SandboxRpcId,
+  SandboxToolCallRequest,
+  SandboxToolCallResult,
+} from "./sandbox/protocol";
+export {
+  buildHostStyleVariables,
+  buildThemeStyle,
+  defaultSandboxTheme,
+  normalizeSandboxTheme,
+  readHostTheme,
+  SANDBOX_THEME_TOKENS,
+} from "./sandbox/theme";
+export type {
+  SandboxColorScheme,
+  SandboxTheme,
+  SandboxThemeToken,
+} from "./sandbox/theme";
