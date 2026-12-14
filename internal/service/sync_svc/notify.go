@@ -21,6 +21,14 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 	if !kindKnown(ch.Kind) || ch.Meta.SyncID == "" {
 		return
 	}
+	// 本机删除的连带清理不属于同步：未登录时同样要跑（R12 说的是不上云，不是不清理）。
+	// 排在入队之前，children 因此看到的是「本机刚软删、墓碑还没送达」的那些行，能
+	// 按它们自己的同步标识把墓碑一并入队；连带改写过同步内容的行（例如删任务清掉
+	// 审阅的 issue_sync_id）则随这一批以 OpUpdate 入队。
+	var cascadeUpdates []relatedRow
+	if ch.Op == OpDelete {
+		cascadeUpdates = s.cascadeLocalDelete(ctx, ch)
+	}
 	accountID, _, _, _, ok := s.account(ctx)
 	// 这一行不参与**当前账号**的同步：要么没登录（R12），要么登录的是另一个账号
 	// 而它属于上一个账号（R13a）。
@@ -44,14 +52,14 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		if ch.Op != OpDelete || ch.Meta.SyncAccountID == 0 {
 			return
 		}
-		if err := s.enqueue(ctx, ch.Meta.SyncAccountID, ch); err != nil {
+		if err := s.enqueue(ctx, ch.Meta.SyncAccountID, ch, cascadeUpdates...); err != nil {
 			logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue tombstone for a non-current account failed",
 				zap.String("kind", ch.Kind), zap.String("syncId", ch.Meta.SyncID), zap.Error(err))
 		}
 		return
 	}
 
-	if err := s.enqueue(ctx, accountID, ch); err != nil {
+	if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
 		logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue failed",
 			zap.String("kind", ch.Kind), zap.String("op", ch.Op), zap.Error(err))
 		return
@@ -64,6 +72,22 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 				zap.String("kind", ch.Kind), zap.Error(err))
 		}
 	})
+}
+
+// cascadeLocalDelete 跑本机删除那一侧的连带清理（见 localCascader）。失败只记日志：
+// 本地写入早已落库，同步层没有资格让它失败（R8 的同一口径）。
+func (s *service) cascadeLocalDelete(ctx context.Context, ch LocalChange) []relatedRow {
+	cascader, ok := s.adapters[ch.Kind].(localCascader)
+	if !ok {
+		return nil
+	}
+	updated, err := cascader.cascadeLocal(ctx, ch.Meta.SyncID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("sync_svc.cascadeLocalDelete: local cascade failed",
+			zap.String("kind", ch.Kind), zap.String("syncId", ch.Meta.SyncID), zap.Error(err))
+		return nil
+	}
+	return updated
 }
 
 // claimAnonymousQueue attaches R13 runtime-claim mutations recorded while
@@ -192,12 +216,15 @@ func (s *service) reconcileLostTombstones(ctx context.Context, accountID int64) 
 	return nil
 }
 
-// enqueue 把一条本地改动（连同它的从属行 / 子行）写进出站队列，一次批量写入
-// （要求 15）。
-func (s *service) enqueue(ctx context.Context, accountID int64, ch LocalChange) error {
+// enqueue 把一条本地改动（连同它的从属行 / 子行，以及本机级联改写过同步内容的
+// 关联行）写进出站队列，一次批量写入（要求 15）。
+func (s *service) enqueue(ctx context.Context, accountID int64, ch LocalChange, cascadeUpdates ...relatedRow) error {
 	rows, err := s.buildQueueRows(ctx, accountID, ch)
 	if err != nil {
 		return err
+	}
+	if len(cascadeUpdates) > 0 {
+		rows = append(rows, s.queueRowsForRelated(accountID, OpUpdate, cascadeUpdates)...)
 	}
 	return syncqueue_repo.OutboundQueue().CreateMany(ctx, rows)
 }

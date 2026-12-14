@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -215,8 +216,17 @@ func (issueAdapter) apply(ctx context.Context, in *inbound, resolved map[string]
 
 func (issueAdapter) remove(ctx context.Context, in *inbound) error {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindIssue, in.SyncID)
-	if err != nil || id == 0 {
+	if err != nil {
 		return err
+	}
+	// 任务被删：审阅上的关联清掉、审阅本身留着。远端墓碑只清本地、不再入队推送
+	// （由发起删除的那一端把审阅更新推上账号）。本机 ID 与源端的同步标识两侧都覆盖
+	// ——另一台机器上有这篇审阅、却从没有这个任务时，按本地 ID 找不到任何行。
+	if _, err := review_repo.Review().ClearIssueLink(ctx, id, in.SyncID); err != nil {
+		return err
+	}
+	if id == 0 {
+		return nil
 	}
 	// 会话 ↔ 任务关联只存本机、不同步:任务在本机一旦消失,指向它的关联随之清掉
 	// (与 issue_svc.Delete 同口径)。先清再删,清理失败时任务还在,重放能走完。
@@ -224,6 +234,32 @@ func (issueAdapter) remove(ctx context.Context, in *inbound) error {
 		return err
 	}
 	return issue_repo.Issue().Delete(ctx, id)
+}
+
+// cascadeLocal 本机删任务：清掉审阅上的关联，并返回受影响的审阅以 OpUpdate 排入出站，
+// 避免账号里的审阅副本继续指向已删任务。
+func (issueAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relatedRow, error) {
+	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindIssue, syncID)
+	if err != nil {
+		return nil, err
+	}
+	affected, err := review_repo.Review().ClearIssueLink(ctx, id, syncID)
+	if err != nil || len(affected) == 0 {
+		return nil, err
+	}
+	out := make([]relatedRow, 0, len(affected))
+	for _, row := range affected {
+		if row.SyncID == "" {
+			continue
+		}
+		out = append(out, relatedRow{
+			Kind:    syncwire.KindReview,
+			LocalID: row.ID,
+			SyncID:  row.SyncID,
+			Version: row.SyncVersion,
+		})
+	}
+	return out, nil
 }
 
 // children 删一个任务时它挂着的关联行一并落墓碑（R6）。

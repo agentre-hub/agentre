@@ -570,3 +570,31 @@ func TestFindLocalIDAndSaveMeta_GivenEngineDeviceKinds_ResolveTable(t *testing.T
 		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
 	}
 }
+
+// 审阅四个类型也是账号级软删表（有 status 与自增 id）：认领 / 清版本 / 补墓碑 /
+// 引用解析都必须认得它们，否则新类型一上线就以 ErrUnknownKind 打断整轮同步。
+func TestSyncState_GivenTheReviewKinds_ResolvesEveryTable(t *testing.T) {
+	for _, tc := range []struct{ kind, table string }{
+		{syncwire.KindReview, "reviews"},
+		{syncwire.KindReviewActivity, "review_activities"},
+		{syncwire.KindReviewThread, "review_threads"},
+		{syncwire.KindReviewComment, "review_comments"},
+	} {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT id FROM `" + tc.table + "` WHERE sync_id = \\? AND sync_id != ''$").
+			WithArgs("x-1").
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(3)))
+		id, err := NewSyncState().FindLocalID(ctx, tc.kind, "x-1")
+		require.NoError(t, err, tc.kind)
+		assert.Equal(t, int64(3), id)
+
+		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `"+tc.table+
+			"` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\?").
+			WithArgs(int64(7), consts.ACTIVE).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+		rows, err := NewSyncState().ClaimForAccount(ctx, tc.kind, 7)
+		require.NoError(t, err, tc.kind)
+		assert.Empty(t, rows)
+		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
+	}
+}

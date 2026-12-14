@@ -38,6 +38,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
@@ -157,6 +158,10 @@ func Init(ctx context.Context) (*Runtime, error) {
 	issue_repo.RegisterIssue(issue_repo.NewIssue())
 	issue_repo.RegisterLabel(issue_repo.NewLabel())
 	issue_repo.RegisterIssueLabel(issue_repo.NewIssueLabel())
+	review_repo.RegisterReview(review_repo.NewReview())
+	review_repo.RegisterReviewActivity(review_repo.NewReviewActivity())
+	review_repo.RegisterReviewThread(review_repo.NewReviewThread())
+	review_repo.RegisterReviewComment(review_repo.NewReviewComment())
 	issue_svc.SetDefault(issue_svc.New())
 	memory_repo.RegisterMemory(memory_repo.NewMemory())
 	workspace_fs_repo.RegisterWorkRoot(workspace_fs_repo.NewWorkRoot())

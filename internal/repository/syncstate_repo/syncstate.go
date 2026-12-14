@@ -163,6 +163,14 @@ func tableOf(kind string) (string, error) {
 		return "device_prefs", nil
 	case syncwire.KindDeviceCLIPath:
 		return "device_cli_paths", nil
+	case syncwire.KindReview:
+		return "reviews", nil
+	case syncwire.KindReviewActivity:
+		return "review_activities", nil
+	case syncwire.KindReviewThread:
+		return "review_threads", nil
+	case syncwire.KindReviewComment:
+		return "review_comments", nil
 	}
 	return "", fmt.Errorf("%w: %s", ErrUnknownKind, kind)
 }

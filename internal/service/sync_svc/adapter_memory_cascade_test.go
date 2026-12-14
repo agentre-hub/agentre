@@ -19,6 +19,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo/mock_memory_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo/mock_review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo/mock_syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
@@ -61,6 +63,9 @@ func TestRemoveOwner_DeletesItsMemoriesAndQueuesTombstonesForTheOnesOnTheAccount
 			owner:  memory_entity.Owner{Kind: memory_entity.OwnerProject, ID: 5},
 			remove: projectAdapter{}.remove,
 			expect: func(ctrl *gomock.Controller) {
+				r := mock_review_repo.NewMockReviewRepo(ctrl)
+				r.EXPECT().DeleteByProject(gomock.Any(), int64(5)).Return(nil)
+				review_repo.RegisterReview(r)
 				m := mock_project_repo.NewMockProjectRepo(ctrl)
 				m.EXPECT().Delete(gomock.Any(), int64(5)).Return(nil)
 				project_repo.RegisterProject(m)
@@ -115,6 +120,9 @@ func TestRemoveOwner_GivenNoMemories_QueuesNothing(t *testing.T) {
 	projects := mock_project_repo.NewMockProjectRepo(ctrl)
 	projects.EXPECT().Delete(gomock.Any(), int64(5)).Return(nil)
 	project_repo.RegisterProject(projects)
+	reviews := mock_review_repo.NewMockReviewRepo(ctrl)
+	reviews.EXPECT().DeleteByProject(gomock.Any(), int64(5)).Return(nil)
+	review_repo.RegisterReview(reviews)
 	mems := mock_memory_repo.NewMockMemoryRepo(ctrl)
 	mems.EXPECT().ListByOwners(gomock.Any(), gomock.Any()).Return(nil, nil)
 	memory_repo.RegisterMemory(mems)

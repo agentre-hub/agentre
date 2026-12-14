@@ -23,6 +23,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo/mock_review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo/mock_server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/sync_account_repo"
@@ -1399,6 +1401,12 @@ func TestClaimForCurrentAccount_GivenClaimedProject_RequeuesItsRefHolders(t *tes
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "pl-1", SyncVersion: 12},
 	}}, nil)
 	project_location_repo.RegisterProjectLocation(locations)
+
+	// 审阅模块并入同步组之后，名下审阅也在重发名单里（载荷的 project_sync_id 在
+	// 项目还没有标识时只能写成空串）。这条用例只关心成员 / 路径 / 子项目，返回空。
+	reviews := mock_review_repo.NewMockReviewRepo(ctrl)
+	reviews.EXPECT().ListUntombstonedByProject(gomock.Any(), int64(11)).Return(nil, nil)
+	review_repo.RegisterReview(reviews)
 
 	// 子项目：父项目还没有标识时，它上行只能把 parent_sync_id 写成空串。
 	children := mock_project_repo.NewMockProjectRepo(ctrl)
