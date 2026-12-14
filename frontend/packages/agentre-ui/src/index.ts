@@ -887,9 +887,10 @@ export type {
 } from "./memory/types";
 
 // ── 自动化 ────────────────────────────────────────────────────────────
-// 桌面端与网页控制台共用的自动化页外壳、区块卡与视图契约；数据读写与导航由宿主通过
-// props / ports 注入，设置编辑器经 renderSettings 插槽挂入。
+// 桌面端与网页控制台共用的自动化页外壳、设置编辑器、区块卡与视图契约；数据读写与导航
+// 由宿主通过 props / ports 注入，设置编辑器经 renderSettings 插槽挂入。
 export { AutomationPage } from "./automation/automation-page";
+export { AutomationEditor } from "./automation/automation-editor";
 export { AutomationSectionCard } from "./automation/section-card";
 export type { AutomationSectionCardProps } from "./automation/section-card";
 export {
@@ -901,6 +902,22 @@ export {
   AUTOMATION_RUN_STATUSES,
   AUTOMATION_TRIGGERS,
 } from "./automation/types";
+export { AUTOMATION_TIMEZONES } from "./automation/editor-types";
+export type {
+  AutomationDraft,
+  AutomationDryRunItem,
+  AutomationDryRunPort,
+  AutomationDryRunResult,
+  AutomationEditorField,
+  AutomationEditorProps,
+  AutomationEnvRow,
+  AutomationFieldErrors,
+  AutomationInterpreterOption,
+  AutomationScheduleDraft,
+  AutomationSourceDraft,
+  AutomationWebhookPort,
+  AutomationWebhookStatus,
+} from "./automation/editor-types";
 export type {
   AutomationAgentIdentity,
   AutomationDiscardConfirm,

@@ -1,0 +1,603 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../i18n";
+import {
+  installClipboard,
+  restoreClipboardEnv,
+} from "../lib/__testing__/clipboard";
+import { AutomationEditor } from "./automation-editor";
+import type {
+  AutomationDraft,
+  AutomationEditorProps,
+  AutomationWebhookPort,
+} from "./editor-types";
+
+const NOW = new Date(2026, 11, 10, 10, 0, 0).getTime();
+
+function makeDraft(overrides: Partial<AutomationDraft> = {}): AutomationDraft {
+  return {
+    name: "PR Review",
+    execDeviceFingerprint: "fp-mac",
+    schedule: {
+      enabled: true,
+      cron: "0 9 * * 1-5",
+      timezone: "Asia/Shanghai",
+    },
+    webhookEnabled: false,
+    source: {
+      interpreter: "python",
+      commandPath: "",
+      script: "print('{\"items\": []}')",
+      env: [
+        { key: "GH_TOKEN", value: "secret-val", secret: true, hasValue: true },
+      ],
+    },
+    projectId: 1,
+    agentId: 10,
+    engineProfileId: null,
+    deviceFingerprint: "",
+    modelTarget: "",
+    permissionMode: "",
+    prompt: "Review these PRs:\n",
+    ...overrides,
+  };
+}
+
+function makeProps(
+  overrides: Partial<AutomationEditorProps> = {},
+): AutomationEditorProps {
+  const webhook: AutomationWebhookPort = {
+    status: "ready",
+    url: "https://app.agentrehub.com/v1/automations/hook/tok_abc123",
+    hasSecret: false,
+    onRetry: vi.fn(),
+    onRegenerate: vi.fn(),
+    onSetSecret: vi.fn(),
+    onClearSecret: vi.fn(),
+  };
+  return {
+    draft: makeDraft(),
+    onChange: vi.fn(),
+    onSave: vi.fn(),
+    execDevices: [
+      {
+        fingerprint: "fp-mac",
+        name: "MacBook Pro",
+        online: true,
+        isCurrent: true,
+      },
+      {
+        fingerprint: "fp-mini",
+        name: "Mac mini",
+        online: false,
+        isCurrent: false,
+      },
+    ],
+    interpreters: [
+      { key: "bash", path: "/bin/bash", installed: true },
+      { key: "python", path: "/opt/homebrew/bin/python3", installed: true },
+      { key: "pwsh", path: "", installed: false },
+    ],
+    projects: [{ id: 1, name: "demo-app", depth: 0, color: "agent-1" }],
+    agentOptions: [{ id: 10, name: "Reviewer", color: "agent-2" }],
+    enginePort: (ctx) => (
+      <button type="button" data-testid="engine-pill" className={ctx.className}>
+        Engine
+      </button>
+    ),
+    devicePort: (ctx) => (
+      <button type="button" data-testid="device-pill" className={ctx.className}>
+        Device
+      </button>
+    ),
+    modelTargetPort: (ctx) => (
+      <button type="button" data-testid="model-pill" className={ctx.className}>
+        Model
+      </button>
+    ),
+    webhook,
+    dryRun: {
+      available: true,
+      onRun: vi.fn(),
+    },
+    secretsEditable: true,
+    nextRunAt: new Date(2026, 11, 11, 9, 0, 0).getTime(),
+    lastCheckedAt: NOW - 30 * 60_000,
+    now: NOW,
+    ...overrides,
+  };
+}
+
+function renderEditor(
+  overrides: Partial<AutomationEditorProps> = {},
+  language: "en" | "zh-CN" = "zh-CN",
+) {
+  const i18n = createInstance();
+  void i18n.use(initReactI18next).init({
+    lng: language,
+    fallbackLng: "en",
+    defaultNS: AGENTRE_UI_NAMESPACE,
+    resources: {
+      en: { [AGENTRE_UI_NAMESPACE]: agentreUiResources.en },
+      "zh-CN": { [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"] },
+    },
+    interpolation: { escapeValue: false },
+  });
+
+  const props = makeProps(overrides);
+  const view = render(
+    <I18nextProvider i18n={i18n}>
+      <AutomationEditor {...props} />
+    </I18nextProvider>,
+  );
+  return { ...view, props };
+}
+
+afterEach(() => {
+  restoreClipboardEnv();
+});
+
+describe("AutomationEditor", () => {
+  it("Given a logged-out host (execDevices=null), When rendered, Then execution device field is hidden", () => {
+    renderEditor({ execDevices: null });
+
+    expect(screen.getByLabelText("名称")).toHaveValue("PR Review");
+    expect(screen.queryByLabelText("执行设备")).not.toBeInTheDocument();
+  });
+
+  it("Given a logged-in host with desktop devices, When rendered, Then execution device field is shown with current device", () => {
+    renderEditor();
+
+    const trigger = screen.getByLabelText("执行设备");
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveTextContent("MacBook Pro");
+  });
+
+  it("Given schedule enabled with valid vs invalid cron, When rendered, Then trigger subtitle shows next run or invalid", () => {
+    const { rerender, props } = renderEditor({ cronValid: true });
+    expect(screen.getByText(/下次 12-11 09:00/)).toBeInTheDocument();
+
+    const i18n = createInstance();
+    void i18n.use(initReactI18next).init({
+      lng: "zh-CN",
+      fallbackLng: "en",
+      defaultNS: AGENTRE_UI_NAMESPACE,
+      resources: {
+        en: { [AGENTRE_UI_NAMESPACE]: agentreUiResources.en },
+        "zh-CN": { [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"] },
+      },
+      interpolation: { escapeValue: false },
+    });
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <AutomationEditor {...props} cronValid={false} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByText("无效")).toBeInTheDocument();
+  });
+
+  it("Given schedule disabled, When rendered, Then cron and timezone inputs are hidden", () => {
+    renderEditor({
+      draft: makeDraft({
+        schedule: { enabled: false, cron: "0 9 * * 1-5", timezone: "UTC" },
+      }),
+    });
+
+    expect(screen.queryByLabelText("cron 表达式")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("时区")).not.toBeInTheDocument();
+  });
+
+  it("Given webhook logged_out state, When rendered, Then webhook switch is disabled with reason", () => {
+    renderEditor({
+      webhook: {
+        status: "logged_out",
+        loggedOutReason: "需要登录账号才能启用 Webhook",
+      },
+    });
+
+    const sw = screen.getByRole("switch", { name: "Webhook" });
+    expect(sw).toBeDisabled();
+    expect(
+      screen.getByText("需要登录账号才能启用 Webhook"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given webhook enabled in unsaved, loading, and failed states, When rendered, Then each state shows its factual copy and retry", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+
+    const { unmount } = renderEditor({
+      draft: makeDraft({ webhookEnabled: true }),
+      webhook: { status: "unsaved" },
+    });
+    expect(screen.getByText(/保存后/)).toBeInTheDocument();
+    unmount();
+
+    const loadingView = renderEditor({
+      draft: makeDraft({ webhookEnabled: true }),
+      webhook: { status: "loading" },
+    });
+    expect(screen.getByText(/加载/)).toBeInTheDocument();
+    loadingView.unmount();
+
+    renderEditor({
+      draft: makeDraft({ webhookEnabled: true }),
+      webhook: {
+        status: "failed",
+        error: { message: "网络超时" },
+        onRetry,
+      },
+    });
+    expect(screen.getByText("网络超时")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given webhook ready state, When copying, regenerating, and managing signing secret, Then all actions work and confirm dialog warns old URL stops working", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    installClipboard(writeText);
+
+    const onRegenerate = vi.fn();
+    const onSetSecret = vi.fn();
+    const onClearSecret = vi.fn();
+
+    const { unmount } = renderEditor({
+      draft: makeDraft({ webhookEnabled: true }),
+      webhook: {
+        status: "ready",
+        url: "https://app.agentrehub.com/v1/automations/hook/tok_abc123",
+        hasSecret: false,
+        onRegenerate,
+        onSetSecret,
+        onClearSecret,
+      },
+    });
+
+    const urlNode = screen.getByText(
+      "https://app.agentrehub.com/v1/automations/hook/tok_abc123",
+    );
+    expect(urlNode).toHaveClass("select-text");
+
+    await user.click(screen.getByRole("button", { name: "复制" }));
+    expect(writeText).toHaveBeenCalledWith(
+      "https://app.agentrehub.com/v1/automations/hook/tok_abc123",
+    );
+
+    await user.click(screen.getByRole("button", { name: "重新生成" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/旧地址.*立即失效/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "重新生成" }));
+    expect(onRegenerate).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "设置签名密钥" }));
+    const secretInput = screen.getByLabelText("签名密钥");
+    await user.type(secretInput, "whsec_new");
+    await user.click(screen.getByRole("button", { name: "保存密钥" }));
+    expect(onSetSecret).toHaveBeenCalledWith("whsec_new");
+
+    unmount();
+
+    renderEditor({
+      draft: makeDraft({ webhookEnabled: true }),
+      webhook: {
+        status: "ready",
+        url: "https://app.agentrehub.com/v1/automations/hook/tok_abc123",
+        hasSecret: true,
+        onRegenerate,
+        onSetSecret,
+        onClearSecret,
+      },
+    });
+    expect(screen.getByText("已设置")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "清除" }));
+    expect(onClearSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given data source is off, When rendered, Then only header row with 未启用 is shown", () => {
+    renderEditor({
+      draft: makeDraft({ source: null }),
+    });
+
+    expect(screen.getByText("未启用")).toBeInTheDocument();
+    expect(screen.queryByLabelText("脚本")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "试运行" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("Given a secret missing on the execution device, When rendered, Then shows hint naming that execution device", () => {
+    renderEditor({
+      draft: makeDraft({
+        execDeviceFingerprint: "fp-mini",
+        source: {
+          interpreter: "python",
+          commandPath: "",
+          script: "pass",
+          env: [{ key: "API_KEY", value: "", secret: true, missing: true }],
+        },
+      }),
+    });
+
+    expect(screen.getByText("需在 Mac mini 上填写")).toBeInTheDocument();
+  });
+
+  it("Given cards in the editor, When rendered, Then they appear in spec order: Name/ExecDevice, Trigger, Data Source, Invoke Agent, Save", () => {
+    renderEditor();
+
+    const name = screen.getByLabelText("名称");
+    const trigger = screen.getByText("触发");
+    const source = screen.getByText("数据源脚本");
+    const agent = screen.getByText("调用 Agent");
+    const save = screen.getByRole("button", { name: "保存" });
+
+    expect(
+      name.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      trigger.compareDocumentPosition(source) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      source.compareDocumentPosition(agent) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      agent.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("Given data source is off, When toggled on, Then selects first installed interpreter; and env add/remove/secret toggle update draft", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { unmount } = renderEditor({
+      onChange,
+      draft: makeDraft({ source: null }),
+      interpreters: [
+        { key: "pwsh", path: "", installed: false },
+        { key: "python", path: "/usr/bin/python3", installed: true },
+      ],
+    });
+
+    await user.click(screen.getByRole("switch", { name: "数据源脚本" }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: {
+          interpreter: "python",
+          commandPath: "",
+          script: "",
+          env: [],
+        },
+      }),
+    );
+    unmount();
+
+    const onEnvChange = vi.fn();
+    renderEditor({
+      onChange: onEnvChange,
+      secretsEditable: false,
+      draft: makeDraft({
+        source: {
+          interpreter: "python",
+          commandPath: "",
+          script: "pass",
+          env: [{ key: "TOKEN", value: "", secret: true, hasValue: false }],
+        },
+      }),
+    });
+
+    // Web mode unset secret shows 未设置, secret switch still toggleable
+    expect(screen.getByText("未设置")).toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "密钥" }));
+    expect(onEnvChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: expect.objectContaining({
+          env: [{ key: "TOKEN", value: "", secret: false, hasValue: false }],
+        }),
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "添加" }));
+    expect(onEnvChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        source: expect.objectContaining({
+          env: [
+            { key: "TOKEN", value: "", secret: true, hasValue: false },
+            { key: "", value: "", secret: false },
+          ],
+        }),
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "删除环境变量" }));
+    expect(onEnvChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        source: expect.objectContaining({
+          env: [],
+        }),
+      }),
+    );
+  });
+
+  it("Given agent-call card with defaultPermissionMode and board ports, When rendered, Then pills and shared permission-mode label appear", () => {
+    renderEditor({ defaultPermissionMode: "acceptEdits" });
+
+    expect(screen.getByTestId("task-pill-project")).toBeInTheDocument();
+    expect(screen.getByTestId("task-pill-agent")).toBeInTheDocument();
+    expect(screen.getByTestId("engine-pill")).toBeInTheDocument();
+    expect(screen.getByTestId("device-pill")).toBeInTheDocument();
+    expect(screen.getByTestId("model-pill")).toBeInTheDocument();
+    expect(screen.getByLabelText("权限模式")).toHaveTextContent(
+      "跟随引擎配置 · Accept Edits",
+    );
+  });
+
+  it("Given saving=true, When rendered, Then save button is disabled and shows saving state", () => {
+    renderEditor({ saving: true });
+
+    const saveBtn = screen.getByRole("button", { name: "保存中..." });
+    expect(saveBtn).toBeDisabled();
+  });
+
+  it("Given web mode (secretsEditable=false and dryRun unavailable), When rendered, Then secret values are non-editable set/unset while key and secret toggle stay editable and dry run is disabled with reason", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderEditor({
+      onChange,
+      secretsEditable: false,
+      dryRun: {
+        available: false,
+        unavailableReason: "只能在执行设备上试运行",
+        onRun: vi.fn(),
+      },
+      draft: makeDraft({
+        source: {
+          interpreter: "python",
+          commandPath: "",
+          script: "pass",
+          env: [
+            { key: "GH_TOKEN", value: "", secret: true, hasValue: true },
+            { key: "REPO", value: "agentre", secret: false },
+          ],
+        },
+      }),
+    });
+
+    const dryRunBtn = screen.getByRole("button", { name: "试运行" });
+    expect(dryRunBtn).toBeDisabled();
+    expect(screen.getByText("只能在执行设备上试运行")).toBeInTheDocument();
+
+    // Secret row shows "已设置", no password input for it
+    expect(screen.getByText("已设置")).toBeInTheDocument();
+    // Key input for GH_TOKEN is still editable
+    const keyInput = screen.getByDisplayValue("GH_TOKEN");
+    expect(keyInput).not.toBeDisabled();
+    await user.type(keyInput, "2");
+    expect(onChange).toHaveBeenCalled();
+
+    // Non-secret value input is still editable
+    expect(screen.getByDisplayValue("agentre")).not.toBeDisabled();
+  });
+
+  it("Given dry run success and failure results, When rendered, Then displays exit code, duration, items with already-handled marker, prompt, and failure details", () => {
+    const { unmount } = renderEditor({
+      dryRun: {
+        available: true,
+        onRun: vi.fn(),
+        result: {
+          ok: true,
+          exitCode: 0,
+          durationMs: 2_300,
+          items: [
+            { title: "#418 Dark mode", dedupeKey: "418", isNew: true },
+            { title: "#410 Old PR", dedupeKey: "410", isNew: false },
+          ],
+          prompt: "Review #418 Dark mode",
+        },
+      },
+    });
+
+    expect(screen.getByText(/exit 0/)).toBeInTheDocument();
+    expect(screen.getByText("2s")).toBeInTheDocument();
+    expect(screen.getByText("#418 Dark mode")).toBeInTheDocument();
+    expect(screen.getByText("#410 Old PR")).toBeInTheDocument();
+    expect(screen.getByText("已处理过")).toBeInTheDocument();
+    expect(screen.getByText("Review #418 Dark mode")).toBeInTheDocument();
+    unmount();
+
+    renderEditor({
+      dryRun: {
+        available: true,
+        onRun: vi.fn(),
+        result: {
+          ok: false,
+          exitCode: 124,
+          durationMs: 30_000,
+          items: [],
+          prompt: "",
+          timedOut: true,
+          stderr: "Traceback: timeout",
+          parseError: "invalid JSON",
+        },
+      },
+    });
+
+    expect(screen.getByText(/exit 124/)).toBeInTheDocument();
+    expect(screen.getByText(/超时/)).toBeInTheDocument();
+    expect(screen.getByText("Traceback: timeout")).toBeInTheDocument();
+    expect(screen.getByText("invalid JSON")).toBeInTheDocument();
+  });
+
+  it("Given variable chips, When neither source nor webhook is enabled, Then only {{date}} is shown; when either is enabled, all three chips insert at caret", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderEditor({
+      draft: makeDraft({ source: null, webhookEnabled: false }),
+    });
+
+    expect(
+      screen.getByRole("button", { name: "{{date}}" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "{{items}}" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "{{itemCount}}" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    const onChange = vi.fn();
+    renderEditor({
+      onChange,
+      draft: makeDraft({
+        source: null,
+        webhookEnabled: true,
+        prompt: "Hello world",
+      }),
+    });
+
+    expect(
+      screen.getByRole("button", { name: "{{items}}" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "{{itemCount}}" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "{{date}}" }),
+    ).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText("提示词") as HTMLTextAreaElement;
+    textarea.focus();
+    textarea.setSelectionRange(6, 6);
+
+    await user.click(screen.getByRole("button", { name: "{{items}}" }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: "Hello {{items}}world" }),
+    );
+  });
+
+  it("Given field errors and save click, When rendered, Then errors are announced next to fields and onSave is called", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    renderEditor({
+      onSave,
+      errors: {
+        name: "名称不能为空",
+        prompt: "提示词不能为空",
+      },
+    });
+
+    expect(screen.getByLabelText("名称")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getByText("名称不能为空")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("提示词不能为空")).toHaveAttribute("role", "alert");
+
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+});

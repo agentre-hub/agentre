@@ -70,6 +70,77 @@
       "title": "Discard changes to \"{{name}}\"?",
       "keep": "Keep editing",
       "confirm": "Discard"
+    },
+    "editor": {
+      "name": "Name",
+      "execDevice": "Execution device",
+      "execDevicePlaceholder": "Select execution device",
+      "deviceOnline": "Online",
+      "trigger": {
+        "title": "Trigger",
+        "cron": "Cron expression",
+        "timezone": "Timezone",
+        "cronInvalid": "Invalid",
+        "nextRunNone": "Next —"
+      },
+      "webhook": {
+        "loginRequired": "Sign in to enable Webhook",
+        "unsavedHint": "Webhook URL will appear after saving",
+        "loading": "Loading webhook...",
+        "loadFailed": "Failed to load webhook",
+        "copied": "Webhook URL copied",
+        "copyFailed": "Failed to copy webhook URL",
+        "regenerate": "Regenerate",
+        "regenerateDialogTitle": "Regenerate webhook URL",
+        "regenerateDialogDesc": "The previous URL will stop working immediately.",
+        "signingSecret": "Signing secret",
+        "secretSet": "Set",
+        "secretUnset": "Not set",
+        "setSecret": "Set signing secret",
+        "replaceSecret": "Replace",
+        "clearSecret": "Clear",
+        "secretPlaceholder": "Enter signing secret",
+        "saveSecret": "Save secret"
+      },
+      "source": {
+        "title": "Data source script",
+        "disabled": "Disabled",
+        "subtitleChecked": "{{interpreter}} · Last checked {{time}}",
+        "dryRun": "Dry run",
+        "interpreter": "Interpreter",
+        "interpreterNotInstalled": "{{key}} (not installed)",
+        "commandPath": "Binary path",
+        "commandPathAuto": "Auto: {{path}}",
+        "commandPathPlaceholder": "Leave blank to auto-detect",
+        "script": "Script",
+        "env": "Environment variables",
+        "addEnv": "Add",
+        "envKey": "Key",
+        "envValue": "Value",
+        "secret": "Secret",
+        "secretSet": "Set",
+        "secretUnset": "Not set",
+        "removeEnv": "Remove variable",
+        "secretMissingOnDevice": "Needs value on {{device}}",
+        "secretMissing": "Needs value on execution device"
+      },
+      "dryRun": {
+        "exitCode": "exit {{code}}",
+        "itemSummary": "{{total}} items, {{fresh}} new",
+        "noSideEffects": "Unsaved, Agent not called",
+        "timedOut": "Timed out",
+        "alreadyHandled": "Already handled",
+        "noItems": "No new items",
+        "promptPreview": "Prompt to send",
+        "parseError": "Parse error"
+      },
+      "agent": {
+        "title": "Invoke Agent",
+        "subtitle": "Starts a new session on each trigger",
+        "permissionFollow": "Follow engine profile",
+        "permissionFollowWithMode": "Follow engine profile · {{mode}}",
+        "prompt": "Prompt"
+      }
     }
   }
 }

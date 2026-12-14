@@ -70,6 +70,77 @@
       "title": "放弃对「{{name}}」的修改？",
       "keep": "继续编辑",
       "confirm": "放弃"
+    },
+    "editor": {
+      "name": "名称",
+      "execDevice": "执行设备",
+      "execDevicePlaceholder": "选择执行设备",
+      "deviceOnline": "在线",
+      "trigger": {
+        "title": "触发",
+        "cron": "cron 表达式",
+        "timezone": "时区",
+        "cronInvalid": "无效",
+        "nextRunNone": "下次 —"
+      },
+      "webhook": {
+        "loginRequired": "需要登录账号才能启用 Webhook",
+        "unsavedHint": "保存后生成 Webhook 地址",
+        "loading": "正在加载 Webhook...",
+        "loadFailed": "加载 Webhook 失败",
+        "copied": "已复制 Webhook 地址",
+        "copyFailed": "复制 Webhook 地址失败",
+        "regenerate": "重新生成",
+        "regenerateDialogTitle": "重新生成 Webhook 地址",
+        "regenerateDialogDesc": "重新生成后，旧地址会立即失效。",
+        "signingSecret": "签名密钥",
+        "secretSet": "已设置",
+        "secretUnset": "未设置",
+        "setSecret": "设置签名密钥",
+        "replaceSecret": "替换",
+        "clearSecret": "清除",
+        "secretPlaceholder": "输入签名密钥",
+        "saveSecret": "保存密钥"
+      },
+      "source": {
+        "title": "数据源脚本",
+        "disabled": "未启用",
+        "subtitleChecked": "{{interpreter}} · 上次检查 {{time}}",
+        "dryRun": "试运行",
+        "interpreter": "解释器",
+        "interpreterNotInstalled": "{{key}}（未安装）",
+        "commandPath": "二进制路径",
+        "commandPathAuto": "自动: {{path}}",
+        "commandPathPlaceholder": "留空自动探测",
+        "script": "脚本",
+        "env": "环境变量",
+        "addEnv": "添加",
+        "envKey": "键名",
+        "envValue": "值",
+        "secret": "密钥",
+        "secretSet": "已设置",
+        "secretUnset": "未设置",
+        "removeEnv": "删除环境变量",
+        "secretMissingOnDevice": "需在 {{device}} 上填写",
+        "secretMissing": "需在执行设备上填写"
+      },
+      "dryRun": {
+        "exitCode": "exit {{code}}",
+        "itemSummary": "{{total}} 条，{{fresh}} 条新",
+        "noSideEffects": "未保存、未调用 Agent",
+        "timedOut": "脚本超时",
+        "alreadyHandled": "已处理过",
+        "noItems": "没有新条目",
+        "promptPreview": "将发送的提示词",
+        "parseError": "解析错误"
+      },
+      "agent": {
+        "title": "调用 Agent",
+        "subtitle": "每次触发开一个新会话",
+        "permissionFollow": "跟随引擎配置",
+        "permissionFollowWithMode": "跟随引擎配置 · {{mode}}",
+        "prompt": "提示词"
+      }
     }
   }
 }
