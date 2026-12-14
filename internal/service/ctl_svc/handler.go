@@ -266,6 +266,10 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 			writeExtErr(w, err)
 			return
 		}
+		// 插件回复运行中的会话时按规格自动排队，不要求插件显式传 --steer。
+		if cred.subject.Kind == extidentity.KindPlugin && req.continuing() && len(req.Images) == 0 {
+			req.Steer = true
+		}
 	}
 	ctx := r.Context()
 	overrides := req.overrides()
@@ -594,11 +598,15 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	})
 	if err != nil {
 		undoTurn()
-		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 		if isSessionRunningErr(err) {
+			if req.Steer && req.continuing() && h.steer(w, r, cred, req, target) {
+				return
+			}
+			dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 			writeErr(w, http.StatusConflict, errSessionRunning)
 			return
 		}
+		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 		writeErr(w, http.StatusInternalServerError, "start turn failed: "+err.Error())
 		return
 	}

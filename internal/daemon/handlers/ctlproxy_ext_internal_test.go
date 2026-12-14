@@ -445,6 +445,46 @@ func TestCtlProxy_ExtIdentity_AppAndPluginPolicyAndExecution(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, acct.answers, 1)
 	assert.True(t, acct.answers[0].Allow)
+
+	// 9. 插件回复已有会话即使未传 steer 也默认允许排队（会话运行中不拒跑）
+	rec = doCtlReq(t, h, http.MethodPost, "/ctl/v1/send", plgTok, map[string]any{
+		"conversationId": "conv-notified", "text": "follow up while running", "as": "tg:42",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, acct.sends, 3)
+	assert.True(t, acct.sends[2].Steer, "plugin replies must queue when session is running")
+
+	// 10. 插件回答本机挂起审批卡时直接唤醒 CtlSessions 并署名 "<插件> · <绑定的人>"
+	localSessions := NewCtlSessions(nil)
+	localCh := localSessions.beginWait("conv-notified", &transcriptblocks.ToolApprovalBlock{
+		RequestID: "req-local-1",
+		ToolName:  "github.create_issue",
+		Offers:    []string{"once", "session", "always", "deny"},
+	}, make(chan struct{}))
+	hWithLocal := NewCtlProxyHandler(CtlProxyDeps{
+		Sessions: localSessions,
+		Account:  func() (CtlAccount, error) { return acct, nil },
+		Ext: &CtlExtIdentity{
+			Verifier: issuer,
+			Gate:     extidentity.NewCtlGate(policy),
+			Grants:   grants,
+			Sessions: sessions,
+			Host:     host,
+		},
+	})
+	answersBefore := len(acct.answers)
+	rec = doCtlReq(t, hWithLocal, http.MethodPost, "/ctl/v1/answer", plgTok, map[string]any{
+		"conversationId": "conv-notified", "requestId": "req-local-1", "decision": "allow", "as": "tg:42",
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, answersBefore, len(acct.answers), "local pending approval should be answered directly without round-tripping wire")
+	select {
+	case dec := <-localCh:
+		assert.Equal(t, agenttool.DecisionOnce, dec.Kind)
+		assert.Equal(t, "Telegram · Alice", dec.AnsweredBy)
+	default:
+		t.Fatal("expected local approval channel to receive plugin decision with AnsweredBy")
+	}
 }
 
 type fakeCtlAppGateway struct {

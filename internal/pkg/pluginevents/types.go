@@ -135,11 +135,13 @@ func (e Event) cloneForDelivery() Event {
 }
 
 // Subscription 描述单个已启用插件在当前时刻的事件订阅快照。
-// Kinds 仅包含插件清单声明过且用户打开的事件种类；IncludeBody 仅在清单声明且用户打开时为真。
+// Kinds 仅包含插件清单声明过且用户打开的事件种类；IncludeBody 仅在清单声明且用户打开时为真；
+// HasCallbacks 标明插件是否具备回调能力（跨设备时需由接收端 Inbox 结合本机归属判定自管事件）。
 type Subscription struct {
 	PluginSyncID      string
 	Kinds             map[string]bool
 	IncludeBody       bool
+	HasCallbacks      bool
 	DeviceFingerprint string
 }
 

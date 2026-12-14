@@ -202,4 +202,31 @@ describe("Plugin 4-way ToolApprovalCard", () => {
       result: "ok",
     });
   });
+
+  it("Given a plugin approval card, When status changes or submission fails, Then screen readers get polite status and alert announcements", async () => {
+    const user = userEvent.setup();
+    answerToolApproval.mockRejectedValueOnce(new Error("relay offline"));
+    const { rerender } = renderCard(pluginPending());
+
+    const liveStatus = screen.getByRole("status");
+    expect(liveStatus.getAttribute("aria-live")).toBe("polite");
+
+    await user.click(screen.getByRole("button", { name: "Allow once" }));
+    const errAlert = await screen.findByRole("alert");
+    expect(errAlert.textContent).toBeTruthy();
+
+    rerender(
+      <TranscriptPortsProvider ports={makePorts()}>
+        <ToolApprovalCard
+          approval={pluginPending({
+            status: "approved",
+            decision: "once",
+            answeredBy: "Telegram · Alice",
+          })}
+          sessionId={7}
+        />
+      </TranscriptPortsProvider>,
+    );
+    expect(screen.getByRole("status").textContent).toMatch(/Allowed once/);
+  });
 });

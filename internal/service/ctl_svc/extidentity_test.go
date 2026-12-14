@@ -433,6 +433,16 @@ func TestExtIdentity_PluginBindSendStopAndAnswer(t *testing.T) {
 		assert.Equal(t, recordedOwner{conversationID: convA, subject: plugSub, person: "tg:42"}, host.recorded[0])
 	})
 
+	t.Run("plugin reply while running queues automatically without explicit steer flag", func(t *testing.T) {
+		convs.lastSteerOrigin = nil
+
+		rec := do(t, h, http.MethodPost, "/ctl/v1/send", plugTok, `{"conversationId":"`+convB+`","as":"tg:42","text":"queued follow-up"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotNil(t, convs.lastSteerOrigin)
+		assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, convs.lastSteerOrigin.Display)
+		assert.Equal(t, &pluginevents.Origin{PluginSyncID: "plug-tg", ExternalID: "tg:42"}, convs.lastSteerOrigin.Event)
+	})
+
 	t.Run("plugin steer while running carries display TurnOrigin and event Origin", func(t *testing.T) {
 		convs.lastSteerOrigin = nil
 

@@ -713,3 +713,134 @@ func TestPublisher_DeliversBacklogInBoundedOrderedBatches(t *testing.T) {
 		assert.LessOrEqual(t, len(b), pluginevents.DefaultMaxBatch)
 	}
 }
+
+// Given 跨设备回调插件（固定在远端设备）关闭了 turn.ended 与正文开关，
+// When  执行设备发布一轮结束事件（执行设备不知晓远端插件触发归属），
+// Then  执行设备仍将带正文的事件送达远端 Inbox；远端 Inbox 确认归属后带正文投递，
+//
+//	非归属事件按远端订阅规则丢弃（不送插件、不记 notified），订阅开启但正文关闭时裁剪正文。
+func TestPublisherAndInbox_CrossDeviceCallbackPluginOwnedBypassesRemoteSwitches(t *testing.T) {
+	clk := newFakeClock(time.Unix(1700000000, 0))
+	tracker := pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{Clock: clk})
+	tracker.Note("conv-chat-turn", pluginevents.Origin{PluginSyncID: "plug-tg", ExternalID: "tg:42"})
+
+	var (
+		mu             sync.Mutex
+		delivered      []pluginevents.Event
+		notifiedConvs  []string
+		remoteSubKinds = map[string]bool{}
+		remoteBody     = false
+	)
+
+	remoteInbox := pluginevents.NewInbox(pluginevents.InboxOptions{
+		Clock: clk,
+		ResolveOwnership: func(_ context.Context, conversationID string) (*pluginevents.Origin, *pluginevents.Origin) {
+			return nil, tracker.Lookup(conversationID)
+		},
+		OnTurnHandled: func(pluginSyncID, conversationID string) {
+			tracker.Complete(conversationID, pluginSyncID)
+		},
+		RecordNotified: func(_, conversationID string) {
+			mu.Lock()
+			notifiedConvs = append(notifiedConvs, conversationID)
+			mu.Unlock()
+		},
+		Subscription: func(pluginSyncID string) (pluginevents.Subscription, bool) {
+			if pluginSyncID != "plug-tg" {
+				return pluginevents.Subscription{}, false
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return pluginevents.Subscription{
+				PluginSyncID:      "plug-tg",
+				Kinds:             remoteSubKinds,
+				IncludeBody:       remoteBody,
+				HasCallbacks:      true,
+				DeviceFingerprint: "fp-remote",
+			}, true
+		},
+		Deliver: func(_ context.Context, _ string, env pluginevents.Envelope) ([]string, error) {
+			mu.Lock()
+			delivered = append(delivered, env.Events...)
+			mu.Unlock()
+			ids := make([]string, len(env.Events))
+			for i, ev := range env.Events {
+				ids[i] = ev.ID
+			}
+			return ids, nil
+		},
+	})
+
+	pub := pluginevents.NewPublisher(pluginevents.PublisherOptions{
+		LocalDeviceFingerprint: "fp-exec",
+		Clock:                  clk,
+		Subscriptions: func() []pluginevents.Subscription {
+			mu.Lock()
+			defer mu.Unlock()
+			return []pluginevents.Subscription{
+				{
+					PluginSyncID:      "plug-tg",
+					Kinds:             remoteSubKinds,
+					IncludeBody:       remoteBody,
+					HasCallbacks:      true,
+					DeviceFingerprint: "fp-remote",
+				},
+			}
+		},
+		RemoteDeliver: func(ctx context.Context, _ string, pluginSyncID string, events []pluginevents.Event) ([]string, error) {
+			return remoteInbox.Accept(ctx, pluginSyncID, events)
+		},
+	})
+	defer pub.Close()
+
+	// 1. turn.ended 与 IncludeBody 均关闭：聊天插件触发的那一轮仍须把正文送回聊天。
+	pub.Publish(pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv-chat-turn",
+		TurnID:         "t-1",
+		Body:           "reply for telegram",
+	})
+	waitUntil(t, time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(delivered) == 1
+	})
+	mu.Lock()
+	assert.True(t, delivered[0].Owned)
+	assert.Equal(t, "tg:42", delivered[0].StartedBy)
+	assert.Equal(t, "reply for telegram", delivered[0].Body)
+	mu.Unlock()
+
+	// 2. turn.ended 关闭且为人类触发的其他会话：远端 Inbox 丢弃，既不送插件也不记 notified。
+	pub.Publish(pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv-other-human",
+		TurnID:         "t-2",
+		Body:           "private desktop reply",
+	})
+	time.Sleep(40 * time.Millisecond)
+	mu.Lock()
+	assert.Len(t, delivered, 1)
+	assert.NotContains(t, notifiedConvs, "conv-other-human")
+
+	// 3. turn.ended 打开但 IncludeBody 关闭、非归属会话：送达通知但裁剪正文。
+	remoteSubKinds = map[string]bool{pluginevents.KindTurnEnded: true}
+	mu.Unlock()
+
+	pub.Publish(pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv-other-human-2",
+		TurnID:         "t-3",
+		Body:           "secret body should be stripped",
+	})
+	waitUntil(t, time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(delivered) == 2
+	})
+	mu.Lock()
+	assert.False(t, delivered[1].Owned)
+	assert.Empty(t, delivered[1].Body)
+	assert.Contains(t, notifiedConvs, "conv-other-human-2")
+	mu.Unlock()
+}

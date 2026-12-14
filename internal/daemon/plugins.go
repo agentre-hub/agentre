@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -293,6 +294,7 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		ContextProvider:  dp.contextForPlugin,
 		RecordNotified:   dp.recordNotified,
 		ResolveOwnership: dp.resolveInboxOwnership,
+		Subscription:     dp.eventSubscriptionForPlugin,
 		OnTurnHandled:    dp.onInboxTurnHandled,
 	})
 
@@ -983,6 +985,11 @@ func (dp *daemonPlugins) PublishEvent(ev pluginevents.Event) {
 		ev.Agent = &agentCopy
 	}
 	if ev.ConversationID != "" {
+		if ev.URL == "" {
+			if base := strings.TrimRight(strings.TrimSpace(dp.state.Snapshot().AccountServerURL), "/"); base != "" {
+				ev.URL = base + "/chat/" + url.PathEscape(ev.ConversationID)
+			}
+		}
 		if ev.SessionOrigin == nil && dp.sessionOrigin != nil {
 			ev.SessionOrigin = dp.sessionOrigin(ev.ConversationID)
 		}
@@ -991,6 +998,18 @@ func (dp *daemonPlugins) PublishEvent(ev pluginevents.Event) {
 		}
 	}
 	dp.publisher.Publish(ev)
+}
+
+func (dp *daemonPlugins) eventSubscriptionForPlugin(pluginSyncID string) (pluginevents.Subscription, bool) {
+	if dp == nil || strings.TrimSpace(pluginSyncID) == "" {
+		return pluginevents.Subscription{}, false
+	}
+	for _, sub := range dp.currentSubscriptions() {
+		if sub.PluginSyncID == pluginSyncID {
+			return sub, true
+		}
+	}
+	return pluginevents.Subscription{}, false
 }
 
 // NotePluginTurn 记录当前这一轮由哪个插件与绑定账号触发，供事件发布器与接收端补齐 owned / startedBy；

@@ -15,6 +15,9 @@ type InboxOptions struct {
 	// ResolveOwnership 在投递前按本机记录补齐跨设备事件的会话与轮次归属；
 	// 按与发布侧一致的 resolveOwnership 规则推导 owned / startedBy，且绝不降低已设置的归属。
 	ResolveOwnership func(ctx context.Context, conversationID string) (sessionOrigin, turnOrigin *Origin)
+	// Subscription 返回目标插件在接收端当前的事件订阅快照；配置后 Inbox 在补齐归属之后
+	// 执行最终的种类过滤与正文裁剪，使跨设备自管轮次不受事件与正文开关影响，而非自管事件严格遵守开关。
+	Subscription func(pluginSyncID string) (Subscription, bool)
 	// OnTurnHandled 在轮次终态事件（turn.ended / session.failed）被插件接受后回调，
 	// 供宿主清理该轮次的临时触发归属并记录已知终态。
 	OnTurnHandled    func(pluginSyncID, conversationID string)
@@ -115,6 +118,38 @@ func (in *Inbox) Accept(ctx context.Context, pluginSyncID string, events []Event
 		}
 	}
 
+	var droppedBySub []string
+	if in.opts.Subscription != nil {
+		sub, ok := in.opts.Subscription(pluginSyncID)
+		kept := fresh[:0]
+		for i := range fresh {
+			ev := fresh[i]
+			if !ok || (!ev.Owned && !sub.Kinds[ev.Kind]) {
+				droppedBySub = append(droppedBySub, ev.ID)
+				continue
+			}
+			if !ev.Owned && !sub.IncludeBody {
+				ev.Body = ""
+			}
+			kept = append(kept, ev)
+		}
+		fresh = kept
+		if len(droppedBySub) > 0 {
+			now = in.opts.Clock.Now()
+			in.mu.Lock()
+			for _, id := range droppedBySub {
+				in.markSeenLocked(dedupeKey{pluginSyncID: pluginSyncID, eventID: id}, now)
+			}
+			in.mu.Unlock()
+		}
+		if len(fresh) == 0 {
+			out := make([]string, 0, len(alreadySeen)+len(droppedBySub))
+			out = append(out, alreadySeen...)
+			out = append(out, droppedBySub...)
+			return out, nil
+		}
+	}
+
 	var normCtx *Context
 	var ctxJSON string
 	if in.opts.ContextProvider != nil {
@@ -170,8 +205,9 @@ func (in *Inbox) Accept(ctx context.Context, pluginSyncID string, events []Event
 		}
 	}
 
-	out := make([]string, 0, len(alreadySeen)+len(accepted))
+	out := make([]string, 0, len(alreadySeen)+len(droppedBySub)+len(accepted))
 	out = append(out, alreadySeen...)
+	out = append(out, droppedBySub...)
 	out = append(out, accepted...)
 	return out, err
 }

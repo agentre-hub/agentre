@@ -3,11 +3,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
@@ -177,4 +180,95 @@ func TestPluginRemoteAdapters_RouterAndRemoteDeliver(t *testing.T) {
 	assert.True(t, restored.Owned)
 	assert.Equal(t, "fs-u1", restored.StartedBy)
 	assert.Equal(t, "done", restored.Body)
+}
+
+// Given 已登录账号的 agentred 配置了 AccountServerURL，
+// When  发布会话事件与应用停止事件，
+// Then  会话事件自动带上控制台会话链接（/chat/<conversationId>），应用事件不编造链接。
+func TestDaemonPlugins_PublishEventPopulatesConsoleSessionURL(t *testing.T) {
+	st, err := state.Load(t.TempDir())
+	require.NoError(t, err)
+	st.Mutate(func(s *state.State) {
+		s.AccountID = "acct-1"
+		s.AccountServerURL = "https://app.agentrehub.com/"
+	})
+
+	snap := &fakePluginSnapshot{}
+	snap.Set([]syncwire.SnapshotPlugin{
+		{
+			SyncID:  "plg-tg",
+			Key:     "telegram",
+			Name:    "Telegram",
+			Enabled: true,
+			Placement: syncwire.PluginPlacement{
+				Mode:              syncwire.PluginPlacementDevice,
+				DeviceFingerprint: "fp-self",
+			},
+			Manifest: syncwire.PluginManifest{
+				Events:    []string{pluginevents.KindTurnEnded, pluginevents.KindAppStopped},
+				EventBody: true,
+			},
+			Link: &syncwire.PluginLink{
+				Events: map[string]bool{
+					pluginevents.KindTurnEnded:  true,
+					pluginevents.KindAppStopped: true,
+				},
+				IncludeBody: true,
+			},
+		},
+	})
+
+	dp := newDaemonPlugins(daemonPluginsOptions{
+		DataDir:         t.TempDir(),
+		SelfFingerprint: "fp-self",
+		DeviceName:      func() string { return "box-1" },
+		State:           st,
+		Snapshot:        snap,
+	})
+	t.Cleanup(func() { _ = dp.Close(context.Background()) })
+
+	var (
+		mu        sync.Mutex
+		delivered []pluginevents.Event
+	)
+	dp.inbox = pluginevents.NewInbox(pluginevents.InboxOptions{
+		Deliver: func(_ context.Context, _ string, env pluginevents.Envelope) ([]string, error) {
+			mu.Lock()
+			delivered = append(delivered, env.Events...)
+			mu.Unlock()
+			ids := make([]string, len(env.Events))
+			for i, ev := range env.Events {
+				ids[i] = ev.ID
+			}
+			return ids, nil
+		},
+	})
+	dp.publisher.Close()
+	dp.publisher = pluginevents.NewPublisher(pluginevents.PublisherOptions{
+		LocalDeviceFingerprint: dp.selfFingerprint,
+		Subscriptions:          dp.currentSubscriptions,
+		LocalDeliver:           dp.inbox.Accept,
+	})
+
+	dp.PublishEvent(pluginevents.Event{
+		Kind:           pluginevents.KindTurnEnded,
+		ConversationID: "conv/abc 123",
+		TurnID:         "turn-url-1",
+		Body:           "hello",
+	})
+	dp.PublishEvent(pluginevents.Event{
+		Kind: pluginevents.KindAppStopped,
+		App:  &pluginevents.AppRef{ID: "status-panel", Name: "状态面板"},
+	})
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(delivered) == 2
+	}, 2*time.Second, 10*time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, "https://app.agentrehub.com/chat/conv%2Fabc%20123", delivered[0].URL)
+	assert.Empty(t, delivered[1].URL)
 }

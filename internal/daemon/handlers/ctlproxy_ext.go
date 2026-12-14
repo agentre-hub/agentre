@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -125,6 +126,25 @@ func (p *ctlProxy) extOrigin(ctx context.Context, sub extidentity.Subject, as st
 		origin.Person = person
 	}
 	return origin
+}
+
+func (p *ctlProxy) extAnsweredBy(ctx context.Context, sub extidentity.Subject, as string) string {
+	if sub.Kind != extidentity.KindPlugin {
+		return ""
+	}
+	pluginName := sub.ID
+	if p.deps.Ext != nil && p.deps.Ext.Host != nil {
+		if n := strings.TrimSpace(p.deps.Ext.Host.SubjectName(ctx, sub)); n != "" {
+			pluginName = n
+		}
+	}
+	personName := ""
+	if p.deps.Ext != nil && p.deps.Ext.Gate != nil && p.deps.Ext.Gate.Policy() != nil {
+		if bound, ok := p.deps.Ext.Gate.Policy().BoundPerson(sub.ID, as); ok {
+			personName = bound.Name
+		}
+	}
+	return extidentity.FormatAnsweredBy(pluginName, personName, as)
 }
 
 func (p *ctlProxy) extAllowedAgentSyncIDs(sub extidentity.Subject) map[string]bool {
@@ -421,6 +441,10 @@ func (p *ctlProxy) serveExtSend(w http.ResponseWriter, r *http.Request, sub exti
 			}
 		}
 		in := req.input()
+		// 插件回复运行中的会话时按规格自动排队，不要求插件显式传 --steer。
+		if sub.Kind == extidentity.KindPlugin && len(req.Images) == 0 {
+			in.Steer = true
+		}
 		in.Origin = p.extOrigin(ctx, sub, req.As)
 		reply, err := acct.Send(ctx, in)
 		if err != nil {
@@ -802,6 +826,23 @@ func (p *ctlProxy) serveExtAnswer(w http.ResponseWriter, r *http.Request, sub ex
 	}
 	if err := p.deps.Ext.Gate.CheckAnswer(sub, convID, req.As, isApproval, dec); err != nil {
 		writeCtlExtErr(w, err)
+		return
+	}
+
+	reqID := strings.TrimSpace(req.RequestID)
+	if isApproval && p.deps.Sessions != nil && p.deps.Sessions.HasPendingApproval(convID, reqID) {
+		kind := agenttool.DecisionDeny
+		if dec == extidentity.DecisionOnce {
+			kind = agenttool.DecisionOnce
+		}
+		if err := p.deps.Sessions.AnswerApproval(convID, reqID, agenttool.Decision{
+			Kind:       kind,
+			AnsweredBy: p.extAnsweredBy(r.Context(), sub, req.As),
+		}); err == nil {
+			writeCtlJSON(w, http.StatusOK, map[string]any{"answered": true, "kind": "approval"})
+			return
+		}
+		writeCtlErrCode(w, http.StatusNotFound, "already_handled", "pending item not found or already handled")
 		return
 	}
 

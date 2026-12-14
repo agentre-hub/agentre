@@ -202,17 +202,27 @@ export const ToolApprovalCard: React.FC<{
             </span>
           </>
         )}
-        {!isPending && (
-          <span className="ml-auto flex items-center gap-1.5 text-2xs text-muted-foreground">
-            {decisionLabel ? <span>{decisionLabel}</span> : null}
-            {approval.answeredBy ? (
-              <span>
-                {t("toolApproval.answeredBy", { by: approval.answeredBy })}
-              </span>
-            ) : null}
-            <StatusMark state={approvalMarkState(approval.status)} />
-          </span>
-        )}
+        <span
+          role="status"
+          aria-live="polite"
+          className={
+            isPending
+              ? "sr-only"
+              : "ml-auto flex items-center gap-1.5 text-2xs text-muted-foreground"
+          }
+        >
+          {!isPending ? (
+            <>
+              {decisionLabel ? <span>{decisionLabel}</span> : null}
+              {approval.answeredBy ? (
+                <span>
+                  {t("toolApproval.answeredBy", { by: approval.answeredBy })}
+                </span>
+              ) : null}
+              <StatusMark state={approvalMarkState(approval.status)} />
+            </>
+          ) : null}
+        </span>
       </div>
 
       {isPending && inputJson && (
@@ -308,7 +318,9 @@ export const ToolApprovalCard: React.FC<{
             </>
           )}
           {error && (
-            <span className="text-aux text-destructive-text">{error}</span>
+            <span role="alert" className="text-aux text-destructive-text">
+              {error}
+            </span>
           )}
         </TranscriptCardBody>
       ) : approval.result ? (

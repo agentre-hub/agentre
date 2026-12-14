@@ -109,14 +109,17 @@ func (p *Publisher) Publish(ev Event) {
 			continue
 		}
 		owned, startedBy := resolveOwnership(ev, sub.PluginSyncID)
-		if !owned && !sub.Kinds[ev.Kind] {
+		isRemote := sub.DeviceFingerprint != "" && sub.DeviceFingerprint != p.opts.LocalDeviceFingerprint
+		// 跨设备回调插件在执行设备上不知晓远端会话或轮次归属，交由接收端 Inbox 结合归属判定开关与正文裁剪。
+		deferToRemoteInbox := isRemote && sub.HasCallbacks && isSessionEventKind(ev.Kind)
+		if !owned && !sub.Kinds[ev.Kind] && !deferToRemoteInbox {
 			continue
 		}
 
 		perPlugin := ev.cloneForDelivery()
 		perPlugin.Owned = owned
 		perPlugin.StartedBy = startedBy
-		if owned || sub.IncludeBody {
+		if owned || sub.IncludeBody || deferToRemoteInbox {
 			perPlugin.Body = TruncateBody(perPlugin.Body, p.opts.MaxBodyBytes)
 		} else {
 			perPlugin.Body = ""
@@ -358,14 +361,21 @@ func (w *pluginWorker) removeIDs(ids map[string]struct{}) {
 	w.queue = kept
 }
 
+func isSessionEventKind(kind string) bool {
+	switch kind {
+	case KindTurnEnded, KindSessionWaiting, KindSessionFailed:
+		return true
+	default:
+		return false
+	}
+}
+
 // resolveOwnership 判定事件对某个插件是否属于「自管」：
 // 仅对会话类事件生效（turn.ended / session.waiting / session.failed）。
 // 若本轮由该插件发来的消息触发，则归属它且 startedBy 为本轮触发者；
 // 否则若会话由该插件发起，则归属它且 startedBy 为会话发起者。
 func resolveOwnership(ev Event, pluginSyncID string) (bool, string) {
-	switch ev.Kind {
-	case KindTurnEnded, KindSessionWaiting, KindSessionFailed:
-	default:
+	if !isSessionEventKind(ev.Kind) {
 		return false, ""
 	}
 	if ev.TurnOrigin != nil && ev.TurnOrigin.PluginSyncID == pluginSyncID {

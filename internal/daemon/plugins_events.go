@@ -135,6 +135,7 @@ func pluginSubscriptionsFromSnapshot(plugins []syncwire.SnapshotPlugin) []plugin
 			PluginSyncID:      p.SyncID,
 			Kinds:             kinds,
 			IncludeBody:       includeBody,
+			HasCallbacks:      len(p.Manifest.Callbacks) > 0,
 			DeviceFingerprint: targetFP,
 		})
 	}

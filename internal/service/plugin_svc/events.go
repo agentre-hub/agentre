@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -124,6 +125,9 @@ func (s *Service) initEventPipeline() {
 				sessionOrigin = s.sessionOrigin(ctx, conversationID)
 			}
 			return sessionOrigin, s.turnOrigins.Lookup(conversationID)
+		},
+		Subscription: func(pluginSyncID string) (pluginevents.Subscription, bool) {
+			return s.eventSubscriptionForPlugin(context.Background(), pluginSyncID)
 		},
 		OnTurnHandled: func(pluginSyncID, conversationID string) {
 			s.turnOrigins.Complete(conversationID, pluginSyncID)
@@ -272,45 +276,64 @@ func (s *Service) listEventSubscriptions(ctx context.Context) []pluginevents.Sub
 	if err != nil {
 		return nil
 	}
+	localFP := s.localFingerprint()
 	subs := make([]pluginevents.Subscription, 0, len(rows))
 	for _, row := range rows {
-		if row == nil || !row.Enabled {
-			continue
+		if sub, ok := subscriptionFromPluginRow(row, localFP); ok {
+			subs = append(subs, sub)
 		}
-		manifest, _ := row.GetManifest()
-		if len(manifest.Events) == 0 && len(manifest.Callbacks) == 0 {
-			continue
-		}
-		link, _ := row.GetLink()
-		declared := make(map[string]struct{}, len(manifest.Events))
-		for _, k := range manifest.Events {
-			declared[k] = struct{}{}
-		}
-		kinds := make(map[string]bool)
-		includeBody := false
-		if link != nil {
-			for k, on := range link.Events {
-				if on {
-					if _, ok := declared[k]; ok {
-						kinds[k] = true
-					}
-				}
-			}
-			includeBody = manifest.EventBody && link.IncludeBody
-		}
-		placement, _ := row.GetPlacement()
-		deviceFP := s.localFingerprint()
-		if placement.Mode == syncwire.PluginPlacementDevice && strings.TrimSpace(placement.DeviceFingerprint) != "" {
-			deviceFP = strings.TrimSpace(placement.DeviceFingerprint)
-		}
-		subs = append(subs, pluginevents.Subscription{
-			PluginSyncID:      row.SyncID,
-			Kinds:             kinds,
-			IncludeBody:       includeBody,
-			DeviceFingerprint: deviceFP,
-		})
 	}
 	return subs
+}
+
+func (s *Service) eventSubscriptionForPlugin(ctx context.Context, pluginSyncID string) (pluginevents.Subscription, bool) {
+	if s.pluginsRepo == nil || strings.TrimSpace(pluginSyncID) == "" {
+		return pluginevents.Subscription{}, false
+	}
+	row, err := s.pluginsRepo.FindBySyncID(ctx, pluginSyncID)
+	if err != nil {
+		return pluginevents.Subscription{}, false
+	}
+	return subscriptionFromPluginRow(row, s.localFingerprint())
+}
+
+func subscriptionFromPluginRow(row *plugin_entity.Plugin, localFP string) (pluginevents.Subscription, bool) {
+	if row == nil || !row.Enabled {
+		return pluginevents.Subscription{}, false
+	}
+	manifest, _ := row.GetManifest()
+	if len(manifest.Events) == 0 && len(manifest.Callbacks) == 0 {
+		return pluginevents.Subscription{}, false
+	}
+	link, _ := row.GetLink()
+	declared := make(map[string]struct{}, len(manifest.Events))
+	for _, k := range manifest.Events {
+		declared[k] = struct{}{}
+	}
+	kinds := make(map[string]bool)
+	includeBody := false
+	if link != nil {
+		for k, on := range link.Events {
+			if on {
+				if _, ok := declared[k]; ok {
+					kinds[k] = true
+				}
+			}
+		}
+		includeBody = manifest.EventBody && link.IncludeBody
+	}
+	placement, _ := row.GetPlacement()
+	deviceFP := localFP
+	if placement.Mode == syncwire.PluginPlacementDevice && strings.TrimSpace(placement.DeviceFingerprint) != "" {
+		deviceFP = strings.TrimSpace(placement.DeviceFingerprint)
+	}
+	return pluginevents.Subscription{
+		PluginSyncID:      row.SyncID,
+		Kinds:             kinds,
+		IncludeBody:       includeBody,
+		HasCallbacks:      len(manifest.Callbacks) > 0,
+		DeviceFingerprint: deviceFP,
+	}, true
 }
 
 // notifyPluginReadyOrChanged 在插件进入 ready 或其 link/people/agents 变更时，
