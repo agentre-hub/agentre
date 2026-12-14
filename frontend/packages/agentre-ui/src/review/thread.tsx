@@ -279,7 +279,7 @@ export function ThreadCard({
             </TooltipProvider>
           ) : null}
         </div>
-        {th.outdated ? (
+        {th.outdated && th.outdated.lines.length > 0 ? (
           <pre
             data-testid="thread-outdated-snippet"
             data-selectable-text="true"

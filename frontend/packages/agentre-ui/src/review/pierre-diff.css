@@ -1,0 +1,57 @@
+/* pierre 渲染器：diff 在 <diffs-container> 的 shadow DOM 里，外面的选择器够不着里面的元素，
+   只能在宿主元素上设 --diffs-* 自定义属性（继承进 shadow root，且外层声明压过它 :host 里的默认值）。 */
+.review-pierre-host {
+  /* 行标记 / 编辑高亮用的两个色，pierre-diff.tsx 塞进 shadow root 的 <style> 里引用。 */
+  --review-mark: color-mix(in oklab, var(--primary) 70%, transparent);
+  --review-mark-fg: var(--primary);
+  --review-editing-bg: color-mix(in oklab, var(--primary) 14%, var(--sheet));
+}
+
+diffs-container.review-pierre {
+  display: block;
+
+  /* 字体：等宽 12px / 行高 20px；分隔条上的字跟界面字体走。 */
+  --diffs-font-family: var(--font-mono);
+  --diffs-header-font-family: var(--font-sans);
+  --diffs-font-size: 12px;
+  --diffs-line-height: 20px;
+  --diffs-gap-inline: 6px;
+  --diffs-gap-block: 0px;
+
+  /* 底色 / 前景：两套主题都指到 app 的 token（token 自己随 .dark 切换）。 */
+  --diffs-light-bg: var(--sheet);
+  --diffs-dark-bg: var(--sheet);
+  --diffs-light: var(--foreground);
+  --diffs-dark: var(--foreground);
+  --diffs-bg-context-override: var(--sheet);
+  --diffs-bg-context-gutter-override: var(--sheet);
+  --diffs-bg-separator-override: var(--muted);
+  --diffs-bg-buffer-override: color-mix(in oklab, var(--muted) 60%, var(--sheet));
+  --diffs-fg-number-override: var(--muted-foreground);
+
+  /* 增删：这几个 override 是「混色目标」，库自己按 ~10% 混进底色，所以给纯色 token；词级差异是直接色。 */
+  --diffs-addition-color-override: var(--status-running);
+  --diffs-deletion-color-override: var(--destructive);
+  --diffs-modified-color-override: var(--primary);
+  --diffs-bg-addition-override: var(--status-running);
+  --diffs-bg-addition-number-override: var(--status-running);
+  --diffs-bg-deletion-override: var(--destructive);
+  --diffs-bg-deletion-number-override: var(--destructive);
+  --diffs-bg-addition-emphasis-override: color-mix(in oklab, var(--status-running) 22%, transparent);
+  --diffs-bg-deletion-emphasis-override: color-mix(in oklab, var(--destructive) 20%, transparent);
+  --diffs-fg-number-addition-override: var(--status-running);
+  --diffs-fg-number-deletion-override: var(--destructive);
+
+  /* 悬停 / 拖选中（同样是混色目标）。 */
+  --diffs-bg-hover-override: var(--foreground);
+  --diffs-bg-selection-override: var(--primary);
+  --diffs-bg-selection-number-override: var(--primary);
+}
+
+/* 暗色下库按 20% 混色，比浅色（12%）重得多：先把目标色冲淡一半，读起来和浅色一样「淡淡一层」。 */
+.dark diffs-container.review-pierre {
+  --diffs-bg-addition-override: color-mix(in oklab, var(--status-running) 55%, var(--sheet));
+  --diffs-bg-addition-number-override: color-mix(in oklab, var(--status-running) 70%, var(--sheet));
+  --diffs-bg-deletion-override: color-mix(in oklab, var(--destructive) 55%, var(--sheet));
+  --diffs-bg-deletion-number-override: color-mix(in oklab, var(--destructive) 70%, var(--sheet));
+}

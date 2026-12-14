@@ -88,6 +88,8 @@ export type Commit = { sha: string; subject: string };
 export type Round = {
   n: number;
   head: string;
+  /** 当时基线分支的提交（用于 side=original 对话串跨轮映射）。 */
+  base?: string;
   at: number;
   commits: Commit[];
 };
@@ -109,6 +111,8 @@ export type ReviewThread = {
   side?: "original";
   startLine: number;
   endLine: number;
+  /** 开题时保存的原始代码片段（跨轮拿不到历史正文时用作过时片段回退）。 */
+  snippet?: string;
   /** [0] 是开题那条，其后为回复。 */
   messages: ThreadMessage[];
   resolved: boolean;
@@ -245,24 +249,62 @@ export type DiffRange =
   | { kind: "incremental" }
   | { kind: "round"; n: number };
 
+export type DiffViewMode = "unified" | "split";
+
+/** 锚点：side 缺省 = 右侧（源分支）；"original" = 左侧（基线 / 上一轮）。行号 1 起、闭区间。 */
+export type LineAnchor = {
+  side?: "original";
+  startLine: number;
+  endLine: number;
+};
+
+export type AnchoredItem = {
+  key: string;
+  anchor: LineAnchor;
+  tone: "open" | "draft" | "resolved" | "outdated";
+};
+
+export type RenderFileIcon = (path: string) => React.ReactNode;
+
+/** 宿主提供的文件动作（没有就不出现在 … 菜单里）。 */
+export type ReviewFileActions = {
+  openWith?: (path: string) => void;
+};
+
+export type FileAtResult = {
+  content: string;
+  exists: boolean;
+  tooLarge?: boolean;
+};
+
 export type ReviewFileChange = {
   path: string;
   oldPath?: string;
   status: "modified" | "added" | "deleted" | "renamed";
-  original: string;
-  modified: string;
+  /** 预加载的文件正文；按需懒加载模式下可省略，由 ports.fileAt 取回。 */
+  original?: string;
+  modified?: string;
+  added?: number;
+  deleted?: number;
   binary?: boolean;
+  tooLarge?: boolean;
   oldSize?: number;
   newSize?: number;
+  /** 左右两列对应的提交 SHA（缺省回退到 FilesResult.baseCommit / headCommit）。 */
+  leftCommit?: string;
+  rightCommit?: string;
   /** 左右两列分别对应的版本标签。 */
-  leftLabel: string;
-  rightLabel: string;
+  leftLabel?: string;
+  rightLabel?: string;
 };
 
 export type FilesResult =
   | {
       ok: true;
       files: ReviewFileChange[];
+      /** 本范围左侧（基线 / 上一轮）与右侧（源头）提交 SHA。 */
+      baseCommit?: string;
+      headCommit?: string;
       /** 自上一轮以来基线分支是否也前进了。 */
       baseUpdated?: boolean;
       truncated?: boolean;
@@ -303,6 +345,8 @@ export interface ReviewPorts {
   list(): Promise<ReviewSummary[]>;
   get(id: string): Promise<ReviewDetail>;
   files(id: string, range: DiffRange): Promise<FilesResult>;
+  /** 按提交和路径按需取单侧文件内容（懒加载 diff 与跨轮过时检测）。 */
+  fileAt?(id: string, commit: string, path: string): Promise<FileAtResult>;
   /** 开一条新讨论（先是草稿，随下一次提交发出）。 */
   addThread(
     id: string,
@@ -312,6 +356,8 @@ export interface ReviewPorts {
       startLine: number;
       endLine: number;
       body: string;
+      /** 锚定轮次；缺省为当前轮（例如在「自上一轮以来」左侧行开评论时传上一轮）。 */
+      round?: number;
     },
   ): Promise<void>;
   updateDraft(id: string, threadId: string, body: string): Promise<void>;

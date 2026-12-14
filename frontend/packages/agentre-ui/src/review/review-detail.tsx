@@ -71,11 +71,14 @@ import {
   useReady,
   useSubmitState,
 } from "./submit-panel";
+import { ReviewFiles } from "./review-files";
 import { ThreadCard, useThreadUi, type ThreadUi } from "./thread";
 import type {
   DiffRange,
   HostUnavailableReason,
+  RenderFileIcon,
   ReviewDetail,
+  ReviewFileActions,
   ReviewFileChange,
   ReviewHost,
   ReviewNav,
@@ -89,17 +92,22 @@ export interface ReviewFilesSlotProps {
   review: ReviewDetail;
   range: DiffRange;
   files: ReviewFileChange[];
+  baseCommit?: string;
+  headCommit?: string;
   baseUpdated?: boolean;
   truncated?: boolean;
   ports: ReviewPorts;
   threadUi: ThreadUi;
+  focusThread?: { id: string; seq: number } | null;
 }
 
 export interface ReviewDetailPageProps {
   id: string;
   ports: ReviewPorts;
   nav: ReviewNav;
-  renderFiles: (props: ReviewFilesSlotProps) => React.ReactNode;
+  renderFiles?: (props: ReviewFilesSlotProps) => React.ReactNode;
+  fileActions?: ReviewFileActions;
+  renderFileIcon?: RenderFileIcon;
   initialTab?: "overview" | "files";
   className?: string;
 }
@@ -114,6 +122,8 @@ function ReviewDetailInner({
   ports,
   nav,
   renderFiles,
+  fileActions,
+  renderFileIcon,
   initialTab = "files",
   className,
 }: ReviewDetailPageProps) {
@@ -125,6 +135,11 @@ function ReviewDetailInner({
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [closingBusy, setClosingBusy] = React.useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
+  const [focusThread, setFocusThread] = React.useState<{
+    id: string;
+    seq: number;
+  } | null>(null);
+  const focusSeqRef = React.useRef(0);
   const closeInFlightRef = React.useRef(false);
 
   const range: DiffRange = React.useMemo(
@@ -231,19 +246,23 @@ function ReviewDetailInner({
   const unresolved = r.threads.filter((c) => !c.resolved && !c.draft).length;
   const readOnly = r.status === "merged" || r.status === "closed";
 
-  // 点击草稿清单中的某一条 → 切回文件页并滚到对应对话串。
+  // 点击草稿清单中的某一条 → 切回文件页并通知文件区展开、加载并滚到对应对话串。
   const jumpToThread = (tid: string) => {
     setTab("files");
     setRangeKey("all");
-    let left = 30;
-    const tick = () => {
-      const el = document.querySelector<HTMLElement>(
-        `[data-testid="review-thread"][data-thread-id="${tid}"]`,
-      );
-      if (el) el.scrollIntoView({ block: "center" });
-      else if (left-- > 0) window.setTimeout(tick, 100);
-    };
-    window.setTimeout(tick, 30);
+    focusSeqRef.current += 1;
+    setFocusThread({ id: tid, seq: focusSeqRef.current });
+    if (renderFiles) {
+      let left = 30;
+      const tick = () => {
+        const el = document.querySelector<HTMLElement>(
+          `[data-testid="review-thread"][data-thread-id="${tid}"]`,
+        );
+        if (el) el.scrollIntoView({ block: "center" });
+        else if (left-- > 0) window.setTimeout(tick, 100);
+      };
+      window.setTimeout(tick, 30);
+    }
   };
 
   const renderFilesBody = () => {
@@ -278,15 +297,26 @@ function ReviewDetailInner({
         />
       );
     }
-    return renderFiles({
+    const slotProps: ReviewFilesSlotProps = {
       review: r,
       range,
       files: filesQuery.data.files,
+      baseCommit: filesQuery.data.baseCommit,
+      headCommit: filesQuery.data.headCommit,
       baseUpdated: filesQuery.data.baseUpdated,
       truncated: filesQuery.data.truncated,
       ports,
       threadUi,
-    });
+      focusThread,
+    };
+    if (renderFiles) return renderFiles(slotProps);
+    return (
+      <ReviewFiles
+        {...slotProps}
+        fileActions={fileActions}
+        renderFileIcon={renderFileIcon}
+      />
+    );
   };
 
   return (

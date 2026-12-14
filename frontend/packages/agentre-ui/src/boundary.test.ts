@@ -242,4 +242,27 @@ describe("agentre-ui package boundary", () => {
 
     expect(violations).toEqual([]);
   });
+
+  it("Given @pierre/diffs is pinned in agentre-ui, When manifest and imports are inspected, Then it is exact 1.7.3 in dependencies and only imported from the lazy pierre-diff module", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    ) as Record<string, Record<string, string> | undefined>;
+
+    expect(manifest.dependencies?.["@pierre/diffs"]).toBe("1.7.3");
+    expect(manifest.peerDependencies?.["@pierre/diffs"]).toBeUndefined();
+
+    const pierreImports = collectImportSites().filter(
+      ({ specifier }) =>
+        specifier === "@pierre/diffs" || specifier.startsWith("@pierre/diffs/"),
+    );
+
+    expect(pierreImports.length).toBeGreaterThan(0);
+    const nonLazySites = pierreImports.filter(
+      ({ file }) =>
+        file !== "src/review/pierre-diff.tsx" &&
+        !file.endsWith(".test.ts") &&
+        !file.endsWith(".test.tsx"),
+    );
+    expect(nonLazySites).toEqual([]);
+  });
 });
