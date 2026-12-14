@@ -276,7 +276,7 @@ func payloadCases() []payloadCase {
 				},
 				HeadSHA: "aaaa1111", BaseSHA: "00001111",
 				Commits: []syncwire.ReviewCommitPayload{{SHA: "aaaa1111", Subject: "init"}},
-				Verdict: "changes", Summary: "please fix", CommentCount: 3, FixAgentSyncID: "agent-1",
+				Verdict: "changes", Summary: "please fix", CommentCount: 3, ThreadSyncIDs: []string{"th-1"}, FixAgentSyncID: "agent-1",
 				ToAgentSyncID: "agent-3",
 				MergeMethod:   "squash", MergedSHA: "bbbb2222", OK: true, Reason: "pushed",
 			},
@@ -286,7 +286,7 @@ func payloadCases() []payloadCase {
 				`"attachments":[{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"report.md","mime":"text/markdown","size":120,"width":800,"height":600}],` +
 				`"checklist":[{"id":"item-1","title":"Add tests","note":"unit tests","state":"partial","reason":"e2e pending","evidence":[{"kind":"file","ref":"pkg/a_test.go","label":"unit"}]}],` +
 				`"head_sha":"aaaa1111","base_sha":"00001111","commits":[{"sha":"aaaa1111","subject":"init"}],` +
-				`"verdict":"changes","summary":"please fix","comment_count":3,"fix_agent_sync_id":"agent-1",` +
+				`"verdict":"changes","summary":"please fix","comment_count":3,"thread_sync_ids":["th-1"],"fix_agent_sync_id":"agent-1",` +
 				`"to_agent_sync_id":"agent-3","merge_method":"squash","merged_sha":"bbbb2222","ok":true,"reason":"pushed"}`,
 		},
 		{

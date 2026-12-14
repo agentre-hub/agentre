@@ -579,6 +579,7 @@ func TestSyncState_GivenTheReviewKinds_ResolvesEveryTable(t *testing.T) {
 		{syncwire.KindReviewActivity, "review_activities"},
 		{syncwire.KindReviewThread, "review_threads"},
 		{syncwire.KindReviewComment, "review_comments"},
+		{syncwire.KindReviewMark, "review_marks"},
 	} {
 		ctx, _, mock := testutils.Database(t)
 		mock.ExpectQuery("SELECT id FROM `" + tc.table + "` WHERE sync_id = \\? AND sync_id != ''$").

@@ -171,6 +171,8 @@ func tableOf(kind string) (string, error) {
 		return "review_threads", nil
 	case syncwire.KindReviewComment:
 		return "review_comments", nil
+	case syncwire.KindReviewMark:
+		return "review_marks", nil
 	}
 	return "", fmt.Errorf("%w: %s", ErrUnknownKind, kind)
 }

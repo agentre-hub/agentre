@@ -210,6 +210,7 @@ type Activity struct {
 	Verdict          string
 	Summary          string
 	CommentCount     int
+	ThreadSyncIDs    []string // 仅 submitted：随这次提交发布的对话串
 	FixAgentSyncID   string
 	ToAgentSyncID    string
 	MergeMethod      string
@@ -260,6 +261,7 @@ type SubmitInput struct {
 	Summary      string
 	Attachments  []Attachment
 	Drafts       int
+	Threads      []string // 随这次提交发布的对话串的同步标识（草稿，或审阅 agent 上次提交后写的）
 	MarksChanges int
 	ViewedRound  int // 0 视为当前轮；< 当前轮时「通过」被拒、「需修改」落到当前轮
 	FixAgent     string
@@ -601,6 +603,7 @@ func Submit(s Review, a Actor, in SubmitInput, now int64) (Review, Activity, err
 		Summary:          in.Summary,
 		Attachments:      slices.Clone(in.Attachments),
 		CommentCount:     in.Drafts,
+		ThreadSyncIDs:    slices.Clone(in.Threads),
 		FixAgentSyncID:   in.FixAgent,
 	}
 	return s, act, nil

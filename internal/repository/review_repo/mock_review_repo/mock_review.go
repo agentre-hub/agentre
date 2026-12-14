@@ -15,6 +15,7 @@ import (
 
 	review_entity "github.com/agentre-hub/agentre/internal/model/entity/review_entity"
 	review_repo "github.com/agentre-hub/agentre/internal/repository/review_repo"
+	review "github.com/agentre-hub/agentre/pkg/syncwire/review"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -158,6 +159,21 @@ func (mr *MockReviewRepoMockRecorder) List(ctx, filter any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockReviewRepo)(nil).List), ctx, filter)
 }
 
+// ListByConversation mocks base method.
+func (m *MockReviewRepo) ListByConversation(ctx context.Context, conversation string) ([]*review_entity.Review, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByConversation", ctx, conversation)
+	ret0, _ := ret[0].([]*review_entity.Review)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByConversation indicates an expected call of ListByConversation.
+func (mr *MockReviewRepoMockRecorder) ListByConversation(ctx, conversation any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByConversation", reflect.TypeOf((*MockReviewRepo)(nil).ListByConversation), ctx, conversation)
+}
+
 // ListByIssues mocks base method.
 func (m *MockReviewRepo) ListByIssues(ctx context.Context, issueIDs []int64) ([]*review_entity.Review, error) {
 	m.ctrl.T.Helper()
@@ -203,6 +219,21 @@ func (mr *MockReviewRepoMockRecorder) ListUntombstonedByProject(ctx, projectID a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUntombstonedByProject", reflect.TypeOf((*MockReviewRepo)(nil).ListUntombstonedByProject), ctx, projectID)
 }
 
+// ReferencedAttachmentHashes mocks base method.
+func (m *MockReviewRepo) ReferencedAttachmentHashes(ctx context.Context) (map[string]struct{}, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReferencedAttachmentHashes", ctx)
+	ret0, _ := ret[0].(map[string]struct{})
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReferencedAttachmentHashes indicates an expected call of ReferencedAttachmentHashes.
+func (mr *MockReviewRepoMockRecorder) ReferencedAttachmentHashes(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReferencedAttachmentHashes", reflect.TypeOf((*MockReviewRepo)(nil).ReferencedAttachmentHashes), ctx)
+}
+
 // ResolveAgentIDs mocks base method.
 func (m *MockReviewRepo) ResolveAgentIDs(ctx context.Context, syncIDs []string) (map[string]int64, error) {
 	m.ctrl.T.Helper()
@@ -233,6 +264,21 @@ func (mr *MockReviewRepoMockRecorder) StatusCounts(ctx, filter any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StatusCounts", reflect.TypeOf((*MockReviewRepo)(nil).StatusCounts), ctx, filter)
 }
 
+// UnseenChecklistCounts mocks base method.
+func (m *MockReviewRepo) UnseenChecklistCounts(ctx context.Context, reviewIDs []int64, actor review.Actor) (map[int64]int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UnseenChecklistCounts", ctx, reviewIDs, actor)
+	ret0, _ := ret[0].(map[int64]int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UnseenChecklistCounts indicates an expected call of UnseenChecklistCounts.
+func (mr *MockReviewRepoMockRecorder) UnseenChecklistCounts(ctx, reviewIDs, actor any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UnseenChecklistCounts", reflect.TypeOf((*MockReviewRepo)(nil).UnseenChecklistCounts), ctx, reviewIDs, actor)
+}
+
 // Update mocks base method.
 func (m *MockReviewRepo) Update(ctx context.Context, r *review_entity.Review) error {
 	m.ctrl.T.Helper()
@@ -259,4 +305,19 @@ func (m *MockReviewRepo) UpdateFromSync(ctx context.Context, r *review_entity.Re
 func (mr *MockReviewRepoMockRecorder) UpdateFromSync(ctx, r any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateFromSync", reflect.TypeOf((*MockReviewRepo)(nil).UpdateFromSync), ctx, r)
+}
+
+// UserParticipatedReviewIDs mocks base method.
+func (m *MockReviewRepo) UserParticipatedReviewIDs(ctx context.Context, reviewIDs []int64) (map[int64]bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UserParticipatedReviewIDs", ctx, reviewIDs)
+	ret0, _ := ret[0].(map[int64]bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UserParticipatedReviewIDs indicates an expected call of UserParticipatedReviewIDs.
+func (mr *MockReviewRepoMockRecorder) UserParticipatedReviewIDs(ctx, reviewIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UserParticipatedReviewIDs", reflect.TypeOf((*MockReviewRepo)(nil).UserParticipatedReviewIDs), ctx, reviewIDs)
 }

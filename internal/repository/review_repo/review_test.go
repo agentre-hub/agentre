@@ -65,13 +65,12 @@ func TestReviewUpdate(t *testing.T) {
 	ctx, mock, repo := setupReviewRepo(t)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE `reviews` SET " +
-		"`approved_head`=\\?,`base_branch`=\\?,`description`=\\?,`head_sha`=\\?," +
-		"`host_device_fingerprint`=\\?,`host_kind`=\\?,`host_path`=\\?,`human_verdict_round`=\\?," +
+		"`approved_head`=\\?,`base_branch`=\\?,`head_sha`=\\?," +
+		"`host_device_fingerprint`=\\?,`host_kind`=\\?,`host_path`=\\?,`human_verdict`=\\?,`human_verdict_round`=\\?," +
 		"`issue_id`=\\?,`issue_sync_id`=\\?,`merge_method`=\\?,`merged_sha`=\\?," +
 		"`origin_agent_id`=\\?,`origin_agent_sync_id`=\\?,`origin_conversation`=\\?," +
 		"`origin_device_fingerprint`=\\?,`origin_kind`=\\?,`origin_title`=\\?," +
-		"`project_id`=\\?,`review_status`=\\?,`reviewer_agent_id`=\\?,`reviewer_agent_sync_id`=\\?," +
-		"`reviewer_conversation`=\\?,`reviewer_device_fingerprint`=\\?,`reviewer_kind`=\\?,`round`=\\?," +
+		"`project_id`=\\?,`review_status`=\\?,`reviewers_json`=\\?,`round`=\\?," +
 		"`source_branch`=\\?,`sync_id`=\\?,`title`=\\?,`updatetime`=\\?," +
 		"`upstream_error`=\\?,`upstream_state`=\\? WHERE id = \\? AND status = \\?").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -252,11 +251,11 @@ func TestReviewListUntombstonedByProject(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestReviewDelete_CascadesToChildren 删审阅：审阅与它的动态、对话串、评论在本机
+// TestReviewDelete_CascadesToChildren 删审阅：审阅与它的动态、对话串、评论、清单标记在本机
 // 一起软删（墓碑凭它们各自的同步标识上行）。
 func TestReviewDelete_CascadesToChildren(t *testing.T) {
 	ctx, mock, repo := setupReviewRepo(t)
-	for _, table := range []string{"`reviews`", "`review_activities`", "`review_threads`", "`review_comments`"} {
+	for _, table := range []string{"`reviews`", "`review_activities`", "`review_threads`", "`review_comments`", "`review_marks`"} {
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE " + table + " SET `status`=\\?,`updatetime`=\\? WHERE ").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -267,7 +266,7 @@ func TestReviewDelete_CascadesToChildren(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestReviewDeleteByProject_IsBounded 删项目是 4 条语句（不是每篇审阅若干条）：
+// TestReviewDeleteByProject_IsBounded 删项目是 5 条语句（不是每篇审阅若干条）：
 // 子表按 review_id 的子查询一次改完。
 func TestReviewDeleteByProject_IsBounded(t *testing.T) {
 	ctx, mock, repo := setupReviewRepo(t)
@@ -275,7 +274,7 @@ func TestReviewDeleteByProject_IsBounded(t *testing.T) {
 	mock.ExpectExec("UPDATE `reviews` SET `status`=\\?,`updatetime`=\\? WHERE project_id = \\?").
 		WillReturnResult(sqlmock.NewResult(0, 2))
 	mock.ExpectCommit()
-	for _, table := range []string{"`review_activities`", "`review_threads`", "`review_comments`"} {
+	for _, table := range []string{"`review_activities`", "`review_threads`", "`review_comments`", "`review_marks`"} {
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE " + table + " SET `status`=\\?,`updatetime`=\\? WHERE review_id IN \\(SELECT `id` FROM `reviews` WHERE project_id = \\?\\)").
 			WillReturnResult(sqlmock.NewResult(0, 3))
@@ -328,5 +327,119 @@ func TestReviewClearIssueLinkGivenNoKeyTouchesNothing(t *testing.T) {
 	affected, err := repo.ClearIssueLink(ctx, 0, "")
 	require.NoError(t, err)
 	assert.Empty(t, affected)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewList_HasCodeAndOriginKindFilters(t *testing.T) {
+	ctx, mock, repo := setupReviewRepo(t)
+	hasCode := false
+	mock.ExpectQuery("SELECT \\* FROM `reviews` WHERE status = \\? AND source_branch = '' AND origin_kind = \\? ORDER BY updatetime DESC, id DESC").
+		WithArgs(consts.ACTIVE, sharedreview.OriginSession).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(11)))
+
+	rows, err := repo.List(ctx, review_repo.ListFilter{
+		HasCode:    &hasCode,
+		OriginKind: sharedreview.OriginSession,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewListByConversation(t *testing.T) {
+	ctx, mock, repo := setupReviewRepo(t)
+	rows, err := repo.ListByConversation(ctx, "")
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+
+	mock.ExpectQuery("SELECT \\* FROM `reviews` WHERE status = \\? AND \\(origin_conversation = \\? OR \\(reviewers_json != '' AND EXISTS \\(SELECT 1 FROM json_each\\(reviews\\.reviewers_json\\) WHERE json_extract\\(value, '\\$\\.conversation'\\) = \\?\\)\\)\\) ORDER BY updatetime DESC, id DESC").
+		WithArgs(consts.ACTIVE, "conv-9", "conv-9").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(4)))
+
+	rows, err = repo.ListByConversation(ctx, "conv-9")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, int64(4), rows[0].ID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewUserParticipatedReviewIDs(t *testing.T) {
+	ctx, mock, repo := setupReviewRepo(t)
+	got, err := repo.UserParticipatedReviewIDs(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	mock.ExpectQuery("SELECT review_id FROM review_activities WHERE status = \\? AND actor_kind = \\? AND review_id IN \\(\\?,\\?\\) UNION SELECT review_id FROM review_comments WHERE status = \\? AND actor_kind = \\? AND review_id IN \\(\\?,\\?\\) UNION SELECT review_id FROM review_marks WHERE status = \\? AND actor_kind = \\? AND review_id IN \\(\\?,\\?\\)").
+		WithArgs(
+			consts.ACTIVE, sharedreview.ActorUser, int64(3), int64(4),
+			consts.ACTIVE, sharedreview.ActorUser, int64(3), int64(4),
+			consts.ACTIVE, sharedreview.ActorUser, int64(3), int64(4),
+		).
+		WillReturnRows(sqlmock.NewRows([]string{"review_id"}).AddRow(int64(3)))
+
+	got, err = repo.UserParticipatedReviewIDs(ctx, []int64{3, 4})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]bool{3: true}, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewUnseenChecklistCounts(t *testing.T) {
+	ctx, mock, repo := setupReviewRepo(t)
+	empty, err := repo.UnseenChecklistCounts(ctx, nil, sharedreview.Actor{Kind: sharedreview.ActorUser})
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	// 审阅 3：第 1 轮两项，用户认可了 i1；第 2 轮 i1 未变（沿用认可），i2 未标 -> 1 条未看。
+	// 审阅 4：第 1 轮两项，无标记 -> 2 条未看。
+	mock.ExpectQuery("SELECT review_id, round, checklist_json FROM `review_activities` WHERE status = \\? AND kind IN \\(\\?,\\?\\) AND review_id IN \\(\\?,\\?\\) AND checklist_json != '' ORDER BY review_id ASC, round ASC, at ASC, id ASC").
+		WithArgs(consts.ACTIVE, sharedreview.ActivityCreated, sharedreview.ActivityPushed, int64(3), int64(4)).
+		WillReturnRows(sqlmock.NewRows([]string{"review_id", "round", "checklist_json"}).
+			AddRow(int64(3), 1, `[{"id":"i1","title":"A","state":"done"},{"id":"i2","title":"B","state":"done"}]`).
+			AddRow(int64(3), 2, `[{"id":"i1","title":"A","state":"done"},{"id":"i2","title":"B","state":"done"}]`).
+			AddRow(int64(4), 1, `[{"id":"j1","title":"C","state":"done"},{"id":"j2","title":"D","state":"done"}]`))
+
+	mock.ExpectQuery("SELECT \\* FROM `review_marks` WHERE status = \\? AND review_id IN \\(\\?,\\?\\) AND actor_kind = \\? AND actor_agent_sync_id = \\? ORDER BY review_id ASC, createtime ASC, id ASC").
+		WithArgs(consts.ACTIVE, int64(3), int64(4), sharedreview.ActorUser, "").
+		WillReturnRows(sqlmock.NewRows([]string{"review_id", "round", "item_id", "actor_kind", "actor_agent_sync_id", "mark", "draft"}).
+			AddRow(int64(3), 1, "i1", sharedreview.ActorUser, "", sharedreview.MarkApproved, false))
+
+	counts, err := repo.UnseenChecklistCounts(ctx, []int64{3, 4}, sharedreview.Actor{Kind: sharedreview.ActorUser})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{3: 1, 4: 2}, counts)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewUnseenChecklistCounts_MalformedJSONReturnsError(t *testing.T) {
+	ctx, mock, repo := setupReviewRepo(t)
+	mock.ExpectQuery("SELECT review_id, round, checklist_json FROM `review_activities`").
+		WillReturnRows(sqlmock.NewRows([]string{"review_id", "round", "checklist_json"}).
+			AddRow(int64(3), 1, `{bad`))
+
+	_, err := repo.UnseenChecklistCounts(ctx, []int64{3}, sharedreview.Actor{Kind: sharedreview.ActorUser})
+	assert.Error(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewReferencedAttachmentHashes(t *testing.T) {
+	ctx, mock, repo := setupReviewRepo(t)
+	mock.ExpectQuery("SELECT `attachments_json` FROM `review_activities` WHERE status = \\? AND attachments_json != ''").
+		WithArgs(consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"attachments_json"}).
+			AddRow(`[{"sha256":"AABB","name":"a.md","size":10}]`))
+	mock.ExpectQuery("SELECT `attachments_json` FROM `review_comments` WHERE status = \\? AND attachments_json != ''").
+		WithArgs(consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"attachments_json"}).
+			AddRow(`[{"sha256":"aabb","name":"a.md","size":10},{"sha256":"ccdd","name":"b.png","size":20}]`))
+	mock.ExpectQuery("SELECT DISTINCT `attachment_sha256` FROM `review_threads` WHERE status = \\? AND attachment_sha256 != ''").
+		WithArgs(consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"attachment_sha256"}).AddRow("EEFF"))
+
+	got, err := repo.ReferencedAttachmentHashes(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]struct{}{
+		"aabb": {},
+		"ccdd": {},
+		"eeff": {},
+	}, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

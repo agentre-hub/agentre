@@ -1,12 +1,13 @@
-// Package review_repo 提供审阅、轮次动态、对话串与评论的持久化访问。
+// Package review_repo 提供审阅、轮次动态、对话串、评论与清单标记的持久化访问。
 //
-// 四张表都是账号级对象（各自匿名内嵌 SyncMeta）：新增与更新都就地补齐同步标识，
+// 五张表都是账号级对象（各自匿名内嵌 SyncMeta）：新增与更新都就地补齐同步标识，
 // 本机编号 #N 即 reviews.id，只在这一侧生效。
 package review_repo
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/cago-frame/cago/database/db"
@@ -26,6 +27,10 @@ type ListFilter struct {
 	ProjectIDs []int64
 	// Statuses 非空 = 只取这几个业务状态。
 	Statuses []string
+	// HasCode 非空时按是否带代码分支筛选（true = source_branch != ''，false = source_branch = ''）。
+	HasCode *bool
+	// OriginKind 非空时按发起方类型筛选（session / agent / user）。
+	OriginKind string
 }
 
 // ReviewRepo 审阅仓储接口。
@@ -46,17 +51,27 @@ type ReviewRepo interface {
 	// 匹配的行。
 	ListByIssues(ctx context.Context, issueIDs []int64) ([]*review_entity.Review, error)
 	// ResolveAgentIDs 批量把迟到 Agent 引用的原始同步标识解析成本机 agents.id（单次查询）。
-	// 读取审阅 / 动态 / 评论里的 Agent 引用时都必须通过它 + review_entity.ResolveAgentID。
+	// 读取审阅 / 动态 / 评论 / 标记里的 Agent 引用时都必须通过它 + review_entity.ResolveAgentID。
 	ResolveAgentIDs(ctx context.Context, syncIDs []string) (map[string]int64, error)
-	// ListByOriginConversation 从某个会话发起的审阅（会话里回看、以及「该会话已
-	// 关联唯一任务」时的自动关联）。
+	// ListByOriginConversation 从某个会话发起的审阅。
 	ListByOriginConversation(ctx context.Context, conversation string) ([]*review_entity.Review, error)
+	// ListByConversation 与某个会话关联的全部审阅（来源会话或任意审阅者的会话命中即返回）。
+	ListByConversation(ctx context.Context, conversation string) ([]*review_entity.Review, error)
+	// UserParticipatedReviewIDs 批量返回用户参与过（发过动态、写过评论或打过清单标记）的
+	// 审阅集合，供 sharedreview.NeedsMe 计算「待我处理」而不产生 N+1 查询。
+	UserParticipatedReviewIDs(ctx context.Context, reviewIDs []int64) (map[int64]bool, error)
+	// UnseenChecklistCounts 批量计算一组审阅面向指定审阅者的「未看」完成清单条数
+	// （未删除且生效标记为空的条目），与 sharedreview.ChecklistView 同源，不做 N+1 查询。
+	UnseenChecklistCounts(ctx context.Context, reviewIDs []int64, actor sharedreview.Actor) (map[int64]int64, error)
+	// ReferencedAttachmentHashes 返回所有存活审阅动态、评论与对话串引用的附件内容哈希集合，
+	// 供本地附件清理任务判断哪些附件仍被引用。
+	ReferencedAttachmentHashes(ctx context.Context) (map[string]struct{}, error)
 	// ListUntombstonedByProject 项目名下全部审阅，含本机已软删、墓碑尚未送达的行：
 	// 删项目时它们的墓碑要一并上行（R6），按可见性过滤会让那些墓碑永远发不出去。
 	ListUntombstonedByProject(ctx context.Context, projectID int64) ([]*review_entity.Review, error)
-	// Delete 软删一篇审阅，连同它的动态、对话串、评论（它们的墓碑各有自己的标识）。
+	// Delete 软删一篇审阅，连同它的动态、对话串、评论与清单标记（它们的墓碑各有自己的标识）。
 	Delete(ctx context.Context, id int64) error
-	// DeleteByProject 软删项目名下的审阅及其子行，四条语句改完（不按审阅逐篇循环）。
+	// DeleteByProject 软删项目名下的审阅及其子行，五条语句改完（不按审阅逐篇循环）。
 	DeleteByProject(ctx context.Context, projectID int64) error
 	// ClearIssueLink 清掉指向某个任务的关联（任务被删），审阅本身留着，并返回被改动的
 	// 审阅行（id / sync_id / sync_version），供本机删除路径把这些审阅排入出站更新。
@@ -118,38 +133,34 @@ func (r *reviewRepo) UpdateFromSync(ctx context.Context, row *review_entity.Revi
 func (r *reviewRepo) updateRow(ctx context.Context, row *review_entity.Review, writeCreatetime bool) error {
 	row.EnsureSyncID()
 	fields := map[string]any{
-		"project_id":                  row.ProjectID,
-		"title":                       row.Title,
-		"description":                 row.Description,
-		"source_branch":               row.SourceBranch,
-		"base_branch":                 row.BaseBranch,
-		"origin_kind":                 row.OriginKind,
-		"origin_agent_id":             row.OriginAgentID,
-		"origin_agent_sync_id":        row.OriginAgentSyncID,
-		"origin_conversation":         row.OriginConversation,
-		"origin_title":                row.OriginTitle,
-		"origin_device_fingerprint":   row.OriginDeviceFingerprint,
-		"reviewer_kind":               row.ReviewerKind,
-		"reviewer_agent_id":           row.ReviewerAgentID,
-		"reviewer_agent_sync_id":      row.ReviewerAgentSyncID,
-		"reviewer_conversation":       row.ReviewerConversation,
-		"reviewer_device_fingerprint": row.ReviewerDeviceFingerprint,
-		"host_kind":                   row.HostKind,
-		"host_device_fingerprint":     row.HostDeviceFingerprint,
-		"host_path":                   row.HostPath,
-		"issue_id":                    row.IssueID,
-		"issue_sync_id":               row.IssueSyncID,
-		"review_status":               row.ReviewStatus,
-		"round":                       row.Round,
-		"head_sha":                    row.HeadSHA,
-		"approved_head":               row.ApprovedHead,
-		"merged_sha":                  row.MergedSHA,
-		"merge_method":                row.MergeMethod,
-		"upstream_state":              row.UpstreamState,
-		"upstream_error":              row.UpstreamError,
-		"human_verdict_round":         row.HumanVerdictRound,
-		"sync_id":                     row.SyncID,
-		"updatetime":                  row.Updatetime,
+		"project_id":                row.ProjectID,
+		"title":                     row.Title,
+		"source_branch":             row.SourceBranch,
+		"base_branch":               row.BaseBranch,
+		"origin_kind":               row.OriginKind,
+		"origin_agent_id":           row.OriginAgentID,
+		"origin_agent_sync_id":      row.OriginAgentSyncID,
+		"origin_conversation":       row.OriginConversation,
+		"origin_title":              row.OriginTitle,
+		"origin_device_fingerprint": row.OriginDeviceFingerprint,
+		"reviewers_json":            row.ReviewersJSON,
+		"human_verdict":             row.HumanVerdict,
+		"human_verdict_round":       row.HumanVerdictRound,
+		"host_kind":                 row.HostKind,
+		"host_device_fingerprint":   row.HostDeviceFingerprint,
+		"host_path":                 row.HostPath,
+		"issue_id":                  row.IssueID,
+		"issue_sync_id":             row.IssueSyncID,
+		"review_status":             row.ReviewStatus,
+		"round":                     row.Round,
+		"head_sha":                  row.HeadSHA,
+		"approved_head":             row.ApprovedHead,
+		"merged_sha":                row.MergedSHA,
+		"merge_method":              row.MergeMethod,
+		"upstream_state":            row.UpstreamState,
+		"upstream_error":            row.UpstreamError,
+		"sync_id":                   row.SyncID,
+		"updatetime":                row.Updatetime,
 	}
 	if writeCreatetime && row.Createtime > 0 {
 		fields["createtime"] = row.Createtime
@@ -205,6 +216,16 @@ func (r *reviewRepo) scoped(ctx context.Context, filter ListFilter) *gorm.DB {
 	}
 	if len(filter.Statuses) > 0 {
 		q = q.Where("review_status IN ?", filter.Statuses)
+	}
+	if filter.HasCode != nil {
+		if *filter.HasCode {
+			q = q.Where("source_branch != ''")
+		} else {
+			q = q.Where("source_branch = ''")
+		}
+	}
+	if filter.OriginKind != "" {
+		q = q.Where("origin_kind = ?", filter.OriginKind)
 	}
 	return q
 }
@@ -285,6 +306,157 @@ func (r *reviewRepo) ListByOriginConversation(ctx context.Context, conversation 
 	return rows, err
 }
 
+func (r *reviewRepo) ListByConversation(ctx context.Context, conversation string) ([]*review_entity.Review, error) {
+	if conversation == "" {
+		return nil, nil
+	}
+	var rows []*review_entity.Review
+	err := db.Ctx(ctx).Model(&review_entity.Review{}).
+		Where("status = ? AND (origin_conversation = ? OR (reviewers_json != '' AND EXISTS (SELECT 1 FROM json_each(reviews.reviewers_json) WHERE json_extract(value, '$.conversation') = ?)))",
+			consts.ACTIVE, conversation, conversation).
+		Order("updatetime DESC, id DESC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *reviewRepo) UserParticipatedReviewIDs(ctx context.Context, reviewIDs []int64) (map[int64]bool, error) {
+	if len(reviewIDs) == 0 {
+		return nil, nil
+	}
+	var ids []int64
+	err := db.Ctx(ctx).Raw(
+		"SELECT review_id FROM review_activities WHERE status = ? AND actor_kind = ? AND review_id IN ? "+
+			"UNION "+
+			"SELECT review_id FROM review_comments WHERE status = ? AND actor_kind = ? AND review_id IN ? "+
+			"UNION "+
+			"SELECT review_id FROM review_marks WHERE status = ? AND actor_kind = ? AND review_id IN ?",
+		consts.ACTIVE, sharedreview.ActorUser, reviewIDs,
+		consts.ACTIVE, sharedreview.ActorUser, reviewIDs,
+		consts.ACTIVE, sharedreview.ActorUser, reviewIDs,
+	).Scan(&ids).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+func (r *reviewRepo) UnseenChecklistCounts(ctx context.Context, reviewIDs []int64, actor sharedreview.Actor) (map[int64]int64, error) {
+	if len(reviewIDs) == 0 {
+		return nil, nil
+	}
+	var acts []*review_entity.Activity
+	if err := db.Ctx(ctx).Model(&review_entity.Activity{}).
+		Select("review_id, round, checklist_json").
+		Where("status = ? AND kind IN ? AND review_id IN ? AND checklist_json != ''",
+			consts.ACTIVE, []string{sharedreview.ActivityCreated, sharedreview.ActivityPushed}, reviewIDs).
+		Order("review_id ASC, round ASC, at ASC, id ASC").
+		Find(&acts).Error; err != nil {
+		return nil, err
+	}
+	if len(acts) == 0 {
+		return map[int64]int64{}, nil
+	}
+
+	roundsByReview := make(map[int64][]sharedreview.RoundChecklist)
+	activeIDs := make([]int64, 0, len(reviewIDs))
+	for _, a := range acts {
+		items, err := a.Checklist()
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := roundsByReview[a.ReviewID]; !seen {
+			activeIDs = append(activeIDs, a.ReviewID)
+		}
+		roundsByReview[a.ReviewID] = append(roundsByReview[a.ReviewID], sharedreview.RoundChecklist{
+			Round: a.Round,
+			Items: items,
+		})
+	}
+
+	var markRows []*review_entity.Mark
+	if err := db.Ctx(ctx).Model(&review_entity.Mark{}).
+		Where("status = ? AND review_id IN ? AND actor_kind = ? AND actor_agent_sync_id = ?",
+			consts.ACTIVE, activeIDs, actor.Kind, actor.AgentSyncID).
+		Order("review_id ASC, createtime ASC, id ASC").
+		Find(&markRows).Error; err != nil {
+		return nil, err
+	}
+	marksByReview := make(map[int64][]sharedreview.Mark, len(activeIDs))
+	for _, m := range markRows {
+		marksByReview[m.ReviewID] = append(marksByReview[m.ReviewID], m.ToShared())
+	}
+
+	out := make(map[int64]int64, len(activeIDs))
+	for _, rid := range activeIDs {
+		views := sharedreview.ChecklistView(roundsByReview[rid], marksByReview[rid], actor)
+		var unseen int64
+		for _, v := range views {
+			if v.Change != sharedreview.ChangeRemoved && v.EffectiveMark == sharedreview.MarkNone {
+				unseen++
+			}
+		}
+		if unseen > 0 {
+			out[rid] = unseen
+		}
+	}
+	return out, nil
+}
+
+func (r *reviewRepo) ReferencedAttachmentHashes(ctx context.Context) (map[string]struct{}, error) {
+	out := make(map[string]struct{})
+	addFromJSON := func(rows []string) error {
+		for _, raw := range rows {
+			atts, err := review_entity.DecodeAttachments(raw)
+			if err != nil {
+				return err
+			}
+			for _, a := range atts {
+				if h := strings.ToLower(strings.TrimSpace(a.SHA256)); h != "" {
+					out[h] = struct{}{}
+				}
+			}
+		}
+		return nil
+	}
+
+	var actJSONs []string
+	if err := db.Ctx(ctx).Model(&review_entity.Activity{}).
+		Where("status = ? AND attachments_json != ''", consts.ACTIVE).
+		Pluck("attachments_json", &actJSONs).Error; err != nil {
+		return nil, err
+	}
+	if err := addFromJSON(actJSONs); err != nil {
+		return nil, err
+	}
+
+	var commentJSONs []string
+	if err := db.Ctx(ctx).Model(&review_entity.Comment{}).
+		Where("status = ? AND attachments_json != ''", consts.ACTIVE).
+		Pluck("attachments_json", &commentJSONs).Error; err != nil {
+		return nil, err
+	}
+	if err := addFromJSON(commentJSONs); err != nil {
+		return nil, err
+	}
+
+	var threadHashes []string
+	if err := db.Ctx(ctx).Model(&review_entity.Thread{}).
+		Distinct("attachment_sha256").
+		Where("status = ? AND attachment_sha256 != ''", consts.ACTIVE).
+		Pluck("attachment_sha256", &threadHashes).Error; err != nil {
+		return nil, err
+	}
+	for _, h := range threadHashes {
+		if norm := strings.ToLower(strings.TrimSpace(h)); norm != "" {
+			out[norm] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
 func (r *reviewRepo) ListUntombstonedByProject(ctx context.Context, projectID int64) ([]*review_entity.Review, error) {
 	var rows []*review_entity.Review
 	err := db.Ctx(ctx).Model(&review_entity.Review{}).
@@ -292,7 +464,7 @@ func (r *reviewRepo) ListUntombstonedByProject(ctx context.Context, projectID in
 	return rows, err
 }
 
-// Delete 软删一篇审阅与它的三类子行。子行各自的墓碑由同步层按它们自己的同步标识
+// Delete 软删一篇审阅与它的四类子行。子行各自的墓碑由同步层按它们自己的同步标识
 // 入队（adapter.children），所以这里只改本机的可见性，不删行。
 func (r *reviewRepo) Delete(ctx context.Context, id int64) error {
 	now := time.Now().UnixMilli()
@@ -300,7 +472,7 @@ func (r *reviewRepo) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	for _, model := range []any{
-		&review_entity.Activity{}, &review_entity.Thread{}, &review_entity.Comment{},
+		&review_entity.Activity{}, &review_entity.Thread{}, &review_entity.Comment{}, &review_entity.Mark{},
 	} {
 		if err := softDeleteRows(db.Ctx(ctx).Model(model).Where("review_id = ?", id), now); err != nil {
 			return err
@@ -309,7 +481,7 @@ func (r *reviewRepo) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
-// DeleteByProject 是删项目时的级联：四条语句，子表按 review_id 的子查询一次改完
+// DeleteByProject 是删项目时的级联：五条语句，子表按 review_id 的子查询一次改完
 // （逐篇审阅各改一遍就是 N+1）。
 func (r *reviewRepo) DeleteByProject(ctx context.Context, projectID int64) error {
 	now := time.Now().UnixMilli()
@@ -318,7 +490,7 @@ func (r *reviewRepo) DeleteByProject(ctx context.Context, projectID int64) error
 		return err
 	}
 	for _, model := range []any{
-		&review_entity.Activity{}, &review_entity.Thread{}, &review_entity.Comment{},
+		&review_entity.Activity{}, &review_entity.Thread{}, &review_entity.Comment{}, &review_entity.Mark{},
 	} {
 		sub := db.Ctx(ctx).Model(&review_entity.Review{}).Select("id").Where("project_id = ?", projectID)
 		if err := softDeleteRows(db.Ctx(ctx).Model(model).Where("review_id IN (?)", sub), now); err != nil {

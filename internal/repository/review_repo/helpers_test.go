@@ -31,6 +31,12 @@ func setupCommentRepo(t *testing.T) (context.Context, sqlmock.Sqlmock, review_re
 	return ctx, mock, review_repo.NewReviewComment()
 }
 
+func setupMarkRepo(t *testing.T) (context.Context, sqlmock.Sqlmock, review_repo.ReviewMarkRepo) {
+	t.Helper()
+	ctx, _, mock := testutilsDatabase(t)
+	return ctx, mock, review_repo.NewReviewMark()
+}
+
 // syncmetaFor 造一份只有同步标识的元数据：落地一条外来行时本机只需要它自己的标识。
 func syncmetaFor(syncID string) syncmeta_entity.SyncMeta {
 	return syncmeta_entity.SyncMeta{SyncID: syncID}

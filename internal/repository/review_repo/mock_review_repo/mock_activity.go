@@ -114,6 +114,21 @@ func (mr *MockReviewActivityRepoMockRecorder) ListByReview(ctx, reviewID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByReview", reflect.TypeOf((*MockReviewActivityRepo)(nil).ListByReview), ctx, reviewID)
 }
 
+// ListRoundsByReviews mocks base method.
+func (m *MockReviewActivityRepo) ListRoundsByReviews(ctx context.Context, reviewIDs []int64) ([]*review_entity.Activity, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListRoundsByReviews", ctx, reviewIDs)
+	ret0, _ := ret[0].([]*review_entity.Activity)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListRoundsByReviews indicates an expected call of ListRoundsByReviews.
+func (mr *MockReviewActivityRepoMockRecorder) ListRoundsByReviews(ctx, reviewIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRoundsByReviews", reflect.TypeOf((*MockReviewActivityRepo)(nil).ListRoundsByReviews), ctx, reviewIDs)
+}
+
 // ListUntombstonedByProject mocks base method.
 func (m *MockReviewActivityRepo) ListUntombstonedByProject(ctx context.Context, projectID int64) ([]*review_entity.Activity, error) {
 	m.ctrl.T.Helper()

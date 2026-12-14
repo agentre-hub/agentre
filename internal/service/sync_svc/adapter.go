@@ -109,6 +109,7 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&reviewActivityAdapter{},
 		&reviewThreadAdapter{},
 		&reviewCommentAdapter{},
+		&reviewMarkAdapter{},
 	}
 	out := make(map[string]adapter, len(list))
 	for _, a := range list {

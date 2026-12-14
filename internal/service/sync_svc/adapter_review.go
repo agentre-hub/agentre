@@ -12,19 +12,17 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
-	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 审阅模块的四个适配器（契约 0.3.0）。引用方向是 review → project/agent/issue，
-// review_activity / review_thread → review，review_comment → review + (thread | activity)。
+// 审阅模块的五个适配器（契约 0.3.0）。引用方向是 review → project/agent/issue，
+// review_activity / review_thread / review_mark → review，
+// review_comment → review + 可选 thread（空表示概览普通评论）。
 //
 // 两类引用的处理不一样，这是规格要求的：
-//   - 项目是**阻塞**引用：审阅属于哪个项目先要落地（R2a），否则这一篇根本挂不到
-//     项目树上。
-//   - Agent 与任务是**软**引用：本机不认识那个 Agent / 任务时审阅照常落下来，行上
-//     原样保留源端给的同步标识。只留本地 ID、推送时再按本地行翻同步标识的话，一次
-//     上行就会把账号里的引用擦成空串。
+//   - 项目 / 审阅 / 非空对话串是**阻塞**引用：父行先要落地（R2a），否则本行暂缓。
+//   - Agent（发起者、审阅者、修改者、被请审阅者、@ 对象、对话答复者）与任务是**软**引用：
+//     本机不认识时照常落地并原样保留同步标识，推送时不会把账号里的引用擦成空串。
 
 // ── 审阅 ────────────────────────────────────────────────────────────────────
 
@@ -52,7 +50,7 @@ func (reviewAdapter) load(ctx context.Context, syncID string) (*outbound, error)
 	if err != nil {
 		return nil, err
 	}
-	reviewerAgentSyncID, err := agentSyncIDOrRaw(ctx, row.ReviewerAgentID, row.ReviewerAgentSyncID)
+	reviewers, err := row.Reviewers()
 	if err != nil {
 		return nil, err
 	}
@@ -61,35 +59,32 @@ func (reviewAdapter) load(ctx context.Context, syncID string) (*outbound, error)
 		return nil, err
 	}
 	payload, err := json.Marshal(syncwire.ReviewPayload{
-		ProjectSyncID:             projectSyncID,
-		Title:                     row.Title,
-		Description:               row.Description,
-		SourceBranch:              row.SourceBranch,
-		BaseBranch:                row.BaseBranch,
-		OriginKind:                row.OriginKind,
-		OriginAgentSyncID:         originAgentSyncID,
-		OriginConversation:        row.OriginConversation,
-		OriginTitle:               row.OriginTitle,
-		OriginDeviceFingerprint:   string(row.OriginDeviceFingerprint),
-		ReviewerKind:              row.ReviewerKind,
-		ReviewerAgentSyncID:       reviewerAgentSyncID,
-		ReviewerConversation:      row.ReviewerConversation,
-		ReviewerDeviceFingerprint: string(row.ReviewerDeviceFingerprint),
-		HostKind:                  row.HostKind,
-		HostDeviceFingerprint:     string(row.HostDeviceFingerprint),
-		HostPath:                  row.HostPath,
-		IssueSyncID:               issueSyncID,
-		Status:                    row.ReviewStatus,
-		Round:                     row.Round,
-		HeadSHA:                   row.HeadSHA,
-		ApprovedHead:              row.ApprovedHead,
-		MergedSHA:                 row.MergedSHA,
-		MergeMethod:               row.MergeMethod,
-		UpstreamState:             row.UpstreamState,
-		UpstreamError:             row.UpstreamError,
-		HumanVerdictRound:         row.HumanVerdictRound,
-		Createtime:                row.Createtime,
-		Updatetime:                row.Updatetime,
+		ProjectSyncID:           projectSyncID,
+		Title:                   row.Title,
+		SourceBranch:            row.SourceBranch,
+		BaseBranch:              row.BaseBranch,
+		OriginKind:              row.OriginKind,
+		OriginAgentSyncID:       originAgentSyncID,
+		OriginConversation:      row.OriginConversation,
+		OriginTitle:             row.OriginTitle,
+		OriginDeviceFingerprint: string(row.OriginDeviceFingerprint),
+		Reviewers:               review_entity.ReviewersToPayload(reviewers),
+		HumanVerdict:            row.HumanVerdict,
+		HumanVerdictRound:       row.HumanVerdictRound,
+		HostKind:                row.HostKind,
+		HostDeviceFingerprint:   string(row.HostDeviceFingerprint),
+		HostPath:                row.HostPath,
+		IssueSyncID:             issueSyncID,
+		Status:                  row.ReviewStatus,
+		Round:                   row.Round,
+		HeadSHA:                 row.HeadSHA,
+		ApprovedHead:            row.ApprovedHead,
+		MergedSHA:               row.MergedSHA,
+		MergeMethod:             row.MergeMethod,
+		UpstreamState:           row.UpstreamState,
+		UpstreamError:           row.UpstreamError,
+		Createtime:              row.Createtime,
+		Updatetime:              row.Updatetime,
 	})
 	if err != nil {
 		return nil, err
@@ -101,17 +96,23 @@ func (reviewAdapter) load(ctx context.Context, syncID string) (*outbound, error)
 	}, nil
 }
 
-// refs 项目是阻塞引用，Agent 与任务都是软引用（Optional）：解析不出时留成 0，
+// refs 项目是阻塞引用，Agent 与任务都是软引用（Optional）：解析不出时留成 0 或保留原始标识，
 // 本行照常落地。
 func (reviewAdapter) refs(in *inbound) []ref {
 	var p syncwire.ReviewPayload
 	_ = json.Unmarshal(in.Payload, &p)
-	return []ref{
-		{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID},
-		{Kind: syncwire.KindAgent, SyncID: p.OriginAgentSyncID, Optional: true},
-		{Kind: syncwire.KindAgent, SyncID: p.ReviewerAgentSyncID, Optional: true},
-		{Kind: syncwire.KindIssue, SyncID: p.IssueSyncID, Optional: true},
+	out := make([]ref, 0, 3+len(p.Reviewers))
+	out = append(out,
+		ref{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID},
+		ref{Kind: syncwire.KindAgent, SyncID: p.OriginAgentSyncID, Optional: true},
+		ref{Kind: syncwire.KindIssue, SyncID: p.IssueSyncID, Optional: true},
+	)
+	for _, rv := range p.Reviewers {
+		if rv.AgentSyncID != "" {
+			out = append(out, ref{Kind: syncwire.KindAgent, SyncID: rv.AgentSyncID, Optional: true})
+		}
 	}
+	return out
 }
 
 func (reviewAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
@@ -125,7 +126,7 @@ func (reviewAdapter) apply(ctx context.Context, in *inbound, resolved map[string
 		return err
 	}
 	row.ProjectID = resolvedID(resolved, ref{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID})
-	row.Title, row.Description = p.Title, p.Description
+	row.Title = p.Title
 	row.SourceBranch, row.BaseBranch = p.SourceBranch, p.BaseBranch
 
 	row.OriginKind = p.OriginKind
@@ -135,11 +136,11 @@ func (reviewAdapter) apply(ctx context.Context, in *inbound, resolved map[string
 	row.OriginConversation, row.OriginTitle = p.OriginConversation, p.OriginTitle
 	row.OriginDeviceFingerprint = devicefp.Carrier(p.OriginDeviceFingerprint)
 
-	row.ReviewerKind = p.ReviewerKind
-	row.ReviewerAgentSyncID = p.ReviewerAgentSyncID
-	row.ReviewerAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ReviewerAgentSyncID})
-	row.ReviewerConversation = p.ReviewerConversation
-	row.ReviewerDeviceFingerprint = devicefp.Carrier(p.ReviewerDeviceFingerprint)
+	if err := row.SetReviewers(review_entity.ReviewersFromPayload(p.Reviewers)); err != nil {
+		return err
+	}
+	row.HumanVerdict = p.HumanVerdict
+	row.HumanVerdictRound = p.HumanVerdictRound
 
 	row.HostKind = p.HostKind
 	row.HostDeviceFingerprint = devicefp.Carrier(p.HostDeviceFingerprint)
@@ -153,7 +154,6 @@ func (reviewAdapter) apply(ctx context.Context, in *inbound, resolved map[string
 	row.HeadSHA, row.ApprovedHead = p.HeadSHA, p.ApprovedHead
 	row.MergedSHA, row.MergeMethod = p.MergedSHA, p.MergeMethod
 	row.UpstreamState, row.UpstreamError = p.UpstreamState, p.UpstreamError
-	row.HumanVerdictRound = p.HumanVerdictRound
 	row.Createtime = p.Createtime
 	row.Updatetime = p.Updatetime
 	row.Status = consts.ACTIVE
@@ -172,7 +172,7 @@ func (reviewAdapter) remove(ctx context.Context, in *inbound) error {
 	return review_repo.Review().Delete(ctx, id)
 }
 
-// children 删审阅时它的动态、对话串、评论一并落墓碑（R6）。它们凭**各自的**同步
+// children 删审阅时它的动态、对话串、评论与清单标记一并落墓碑（R6）。它们凭**各自的**同步
 // 标识上行，不是随审阅一起被删的隐式子行。
 func (reviewAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindReview, syncID)
@@ -182,7 +182,7 @@ func (reviewAdapter) children(ctx context.Context, syncID string) ([]relatedRow,
 	return reviewChildRows(ctx, id)
 }
 
-// cascadeLocal 本机删审阅：它与三类子行在本机一起软删（墓碑由 children 入队）。
+// cascadeLocal 本机删审阅：它与四类子行在本机一起软删（墓碑由 children 入队）。
 func (reviewAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindReview, syncID)
 	if err != nil || id == 0 {
@@ -191,7 +191,7 @@ func (reviewAdapter) cascadeLocal(ctx context.Context, syncID string) ([]related
 	return nil, review_repo.Review().Delete(ctx, id)
 }
 
-// reviewChildRows 取一篇审阅的三类子行。三条查询，不按对话串逐条循环。
+// reviewChildRows 取一篇审阅的四类子行。四条查询，不按对话串逐条循环。
 func reviewChildRows(ctx context.Context, reviewID int64) ([]relatedRow, error) {
 	activities, err := review_repo.ReviewActivity().ListUntombstonedByReview(ctx, reviewID)
 	if err != nil {
@@ -205,7 +205,11 @@ func reviewChildRows(ctx context.Context, reviewID int64) ([]relatedRow, error) 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]relatedRow, 0, len(activities)+len(threads)+len(comments))
+	marks, err := review_repo.ReviewMark().ListUntombstonedByReview(ctx, reviewID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]relatedRow, 0, len(activities)+len(threads)+len(comments)+len(marks))
 	for _, row := range activities {
 		out = append(out, relatedRow{
 			Kind: syncwire.KindReviewActivity, LocalID: row.ID,
@@ -224,11 +228,17 @@ func reviewChildRows(ctx context.Context, reviewID int64) ([]relatedRow, error) 
 			SyncID: row.SyncID, Version: row.SyncVersion,
 		})
 	}
+	for _, row := range marks {
+		out = append(out, relatedRow{
+			Kind: syncwire.KindReviewMark, LocalID: row.ID,
+			SyncID: row.SyncID, Version: row.SyncVersion,
+		})
+	}
 	return keepTombstoneRows(out), nil
 }
 
-// projectReviewRows 取一个项目名下四类审阅行（审阅 + 动态 + 对话串 + 评论），删项目
-// 时它们一并落墓碑（R6）。四条查询全部按 project_id 的子查询展开，不按审阅逐篇循环。
+// projectReviewRows 取一个项目名下五类审阅行（审阅 + 动态 + 对话串 + 评论 + 清单标记），
+// 删项目时它们一并落墓碑（R6）。五条查询全部按 project_id 的子查询展开，不按审阅逐篇循环。
 func projectReviewRows(ctx context.Context, projectID int64) ([]relatedRow, error) {
 	reviews, err := review_repo.Review().ListUntombstonedByProject(ctx, projectID)
 	if err != nil {
@@ -246,7 +256,11 @@ func projectReviewRows(ctx context.Context, projectID int64) ([]relatedRow, erro
 	if err != nil {
 		return nil, err
 	}
-	out := make([]relatedRow, 0, len(reviews)+len(activities)+len(threads)+len(comments))
+	marks, err := review_repo.ReviewMark().ListUntombstonedByProject(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]relatedRow, 0, len(reviews)+len(activities)+len(threads)+len(comments)+len(marks))
 	for _, row := range reviews {
 		out = append(out, relatedRow{
 			Kind: syncwire.KindReview, LocalID: row.ID,
@@ -268,6 +282,12 @@ func projectReviewRows(ctx context.Context, projectID int64) ([]relatedRow, erro
 	for _, row := range comments {
 		out = append(out, relatedRow{
 			Kind: syncwire.KindReviewComment, LocalID: row.ID,
+			SyncID: row.SyncID, Version: row.SyncVersion,
+		})
+	}
+	for _, row := range marks {
+		out = append(out, relatedRow{
+			Kind: syncwire.KindReviewMark, LocalID: row.ID,
 			SyncID: row.SyncID, Version: row.SyncVersion,
 		})
 	}
@@ -316,10 +336,17 @@ func (reviewActivityAdapter) load(ctx context.Context, syncID string) (*outbound
 	if err != nil {
 		return nil, err
 	}
-	commits := row.Commits()
-	payloadCommits := make([]syncwire.ReviewCommitPayload, 0, len(commits))
-	for _, c := range commits {
-		payloadCommits = append(payloadCommits, syncwire.ReviewCommitPayload{SHA: c.SHA, Subject: c.Subject})
+	toAgentSyncID, err := agentSyncIDOrRaw(ctx, row.ToAgentID, row.ToAgentSyncID)
+	if err != nil {
+		return nil, err
+	}
+	rc, err := row.RoundContent()
+	if err != nil {
+		return nil, err
+	}
+	threadSyncIDs, err := row.ThreadSyncIDs()
+	if err != nil {
+		return nil, err
 	}
 	payload, err := json.Marshal(syncwire.ReviewActivityPayload{
 		ReviewSyncID:     reviewSyncID,
@@ -328,13 +355,18 @@ func (reviewActivityAdapter) load(ctx context.Context, syncID string) (*outbound
 		ActorAgentSyncID: actorSyncID,
 		At:               row.At,
 		Round:            row.Round,
-		HeadSHA:          row.HeadSHA,
-		BaseSHA:          row.BaseSHA,
-		Commits:          payloadCommits,
+		Note:             rc.Note,
+		Attachments:      review_entity.AttachmentsToPayload(rc.Attachments),
+		Checklist:        review_entity.ChecklistToPayload(rc.Checklist),
+		HeadSHA:          rc.HeadSHA,
+		BaseSHA:          rc.BaseSHA,
+		Commits:          review_entity.CommitsToPayload(rc.Commits),
 		Verdict:          row.Verdict,
 		CommentCount:     row.CommentCount,
+		ThreadSyncIDs:    threadSyncIDs,
 		Summary:          row.Summary,
 		FixAgentSyncID:   fixAgentSyncID,
+		ToAgentSyncID:    toAgentSyncID,
 		MergeMethod:      row.MergeMethod,
 		MergedSHA:        row.MergedSHA,
 		OK:               row.OK,
@@ -357,6 +389,7 @@ func (reviewActivityAdapter) refs(in *inbound) []ref {
 		{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID},
 		{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID, Optional: true},
 		{Kind: syncwire.KindAgent, SyncID: p.FixAgentSyncID, Optional: true},
+		{Kind: syncwire.KindAgent, SyncID: p.ToAgentSyncID, Optional: true},
 	}
 }
 
@@ -365,25 +398,39 @@ func (reviewActivityAdapter) apply(ctx context.Context, in *inbound, resolved ma
 	if err := json.Unmarshal(in.Payload, &p); err != nil {
 		return err
 	}
+	reviewID := resolvedID(resolved, ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID})
+	if reviewID == 0 {
+		return errRefMissing
+	}
 	row := &review_entity.Activity{}
 	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindReviewActivity, in.SyncID, row)
 	if err != nil {
 		return err
 	}
-	row.ReviewID = resolvedID(resolved, ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID})
+	row.ReviewID = reviewID
 	row.Kind, row.ActorKind = p.Kind, p.ActorKind
 	row.ActorAgentSyncID = p.ActorAgentSyncID
 	row.ActorAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID})
 	row.At, row.Round = p.At, p.Round
-	row.HeadSHA, row.BaseSHA = p.HeadSHA, p.BaseSHA
-	commits := make([]sharedreview.CommitInfo, 0, len(p.Commits))
-	for _, c := range p.Commits {
-		commits = append(commits, sharedreview.CommitInfo{SHA: c.SHA, Subject: c.Subject})
+	row.Note = p.Note
+	if err := row.SetAttachments(review_entity.AttachmentsFromPayload(p.Attachments)); err != nil {
+		return err
 	}
-	row.SetCommits(commits)
+	if err := row.SetChecklist(review_entity.ChecklistFromPayload(p.Checklist)); err != nil {
+		return err
+	}
+	row.HeadSHA, row.BaseSHA = p.HeadSHA, p.BaseSHA
+	if err := row.SetCommits(review_entity.CommitsFromPayload(p.Commits)); err != nil {
+		return err
+	}
 	row.Verdict, row.CommentCount, row.Summary = p.Verdict, p.CommentCount, p.Summary
+	if err := row.SetThreadSyncIDs(p.ThreadSyncIDs); err != nil {
+		return err
+	}
 	row.FixAgentSyncID = p.FixAgentSyncID
 	row.FixAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.FixAgentSyncID})
+	row.ToAgentSyncID = p.ToAgentSyncID
+	row.ToAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ToAgentSyncID})
 	row.MergeMethod, row.MergedSHA = p.MergeMethod, p.MergedSHA
 	row.OK, row.Reason = p.OK, p.Reason
 	row.Status = consts.ACTIVE
@@ -422,18 +469,31 @@ func (reviewThreadAdapter) load(ctx context.Context, syncID string) (*outbound, 
 	if reviewSyncID == "" {
 		return nil, nil
 	}
+	chatReplyAgentSyncID, err := agentSyncIDOrRaw(ctx, row.ChatReplyAgentID, row.ChatReplyAgentSyncID)
+	if err != nil {
+		return nil, err
+	}
 	payload, err := json.Marshal(syncwire.ReviewThreadPayload{
-		ReviewSyncID: reviewSyncID,
-		Round:        row.Round,
-		Path:         row.Path,
-		Side:         row.Side,
-		StartLine:    row.StartLine,
-		EndLine:      row.EndLine,
-		Snippet:      row.Snippet,
-		Resolved:     row.Resolved,
-		Draft:        row.Draft,
-		Createtime:   row.Createtime,
-		Updatetime:   row.Updatetime,
+		ReviewSyncID:          reviewSyncID,
+		Round:                 row.Round,
+		Anchor:                row.Anchor,
+		Path:                  row.Path,
+		AttachmentSHA256:      row.AttachmentSHA256,
+		Side:                  row.Side,
+		StartLine:             row.StartLine,
+		EndLine:               row.EndLine,
+		X:                     row.X,
+		Y:                     row.Y,
+		ItemID:                row.ItemID,
+		Snippet:               row.Snippet,
+		Resolved:              row.Resolved,
+		Draft:                 row.Draft,
+		ChatReplyConversation: row.ChatReplyConversation,
+		ChatReplyMessage:      row.ChatReplyMessage,
+		ChatReplyAgentSyncID:  chatReplyAgentSyncID,
+		ChatReplyAt:           row.ChatReplyAt,
+		Createtime:            row.Createtime,
+		Updatetime:            row.Updatetime,
 	})
 	if err != nil {
 		return nil, err
@@ -448,7 +508,10 @@ func (reviewThreadAdapter) load(ctx context.Context, syncID string) (*outbound, 
 func (reviewThreadAdapter) refs(in *inbound) []ref {
 	var p syncwire.ReviewThreadPayload
 	_ = json.Unmarshal(in.Payload, &p)
-	return []ref{{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID}}
+	return []ref{
+		{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID},
+		{Kind: syncwire.KindAgent, SyncID: p.ChatReplyAgentSyncID, Optional: true},
+	}
 }
 
 func (reviewThreadAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
@@ -456,17 +519,31 @@ func (reviewThreadAdapter) apply(ctx context.Context, in *inbound, resolved map[
 	if err := json.Unmarshal(in.Payload, &p); err != nil {
 		return err
 	}
+	reviewID := resolvedID(resolved, ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID})
+	if reviewID == 0 {
+		return errRefMissing
+	}
 	row := &review_entity.Thread{}
 	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindReviewThread, in.SyncID, row)
 	if err != nil {
 		return err
 	}
-	row.ReviewID = resolvedID(resolved, ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID})
+	row.ReviewID = reviewID
 	row.Round = p.Round
-	row.Path, row.Side = p.Path, p.Side
+	row.Anchor = p.Anchor
+	row.Path = p.Path
+	row.AttachmentSHA256 = p.AttachmentSHA256
+	row.Side = p.Side
 	row.StartLine, row.EndLine = p.StartLine, p.EndLine
+	row.X, row.Y = p.X, p.Y
+	row.ItemID = p.ItemID
 	row.Snippet = p.Snippet
 	row.Resolved, row.Draft = p.Resolved, p.Draft
+	row.ChatReplyConversation = p.ChatReplyConversation
+	row.ChatReplyMessage = p.ChatReplyMessage
+	row.ChatReplyAgentSyncID = p.ChatReplyAgentSyncID
+	row.ChatReplyAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ChatReplyAgentSyncID})
+	row.ChatReplyAt = p.ChatReplyAt
 	row.Createtime = p.Createtime
 	row.Updatetime = p.Updatetime
 	row.Status = consts.ACTIVE
@@ -534,26 +611,40 @@ func (reviewCommentAdapter) load(ctx context.Context, syncID string) (*outbound,
 	if reviewSyncID == "" {
 		return nil, nil
 	}
-	threadSyncID, err := threadSyncIDOfLocalID(ctx, row.ThreadID)
-	if err != nil {
-		return nil, err
-	}
-	activitySyncID, err := activitySyncIDOfLocalID(ctx, row.ActivityID)
-	if err != nil {
-		return nil, err
+	threadSyncID := ""
+	if row.ThreadID > 0 {
+		threadSyncID, err = threadSyncIDOfLocalID(ctx, row.ThreadID)
+		if err != nil {
+			return nil, err
+		}
+		if threadSyncID == "" {
+			// 对话串已在本机删除：不要把孤儿回复当成概览普通评论推上去。
+			return nil, nil
+		}
 	}
 	actorSyncID, err := agentSyncIDOrRaw(ctx, row.ActorAgentID, row.ActorAgentSyncID)
 	if err != nil {
 		return nil, err
 	}
+	atts, err := row.Attachments()
+	if err != nil {
+		return nil, err
+	}
+	toAgents, err := row.ToAgentSyncIDs()
+	if err != nil {
+		return nil, err
+	}
 	payload, err := json.Marshal(syncwire.ReviewCommentPayload{
-		ReviewSyncID:     reviewSyncID,
-		ThreadSyncID:     threadSyncID,
-		ActivitySyncID:   activitySyncID,
-		ActorKind:        row.ActorKind,
-		ActorAgentSyncID: actorSyncID,
-		Body:             row.Body,
-		Createtime:       row.Createtime,
+		ReviewSyncID:          reviewSyncID,
+		ThreadSyncID:          threadSyncID,
+		ActorKind:             row.ActorKind,
+		ActorAgentSyncID:      actorSyncID,
+		Body:                  row.Body,
+		Attachments:           review_entity.AttachmentsToPayload(atts),
+		ToAgentSyncIDs:        toAgents,
+		DeliveredConversation: row.DeliveredConversation,
+		DeliveredQueueID:      row.DeliveredQueueID,
+		Createtime:            row.Createtime,
 	})
 	if err != nil {
 		return nil, err
@@ -569,17 +660,23 @@ func (reviewCommentAdapter) load(ctx context.Context, syncID string) (*outbound,
 	}, nil
 }
 
-// refs 评论挂在对话串或整体意见动态上，两者都是阻塞引用：父行还没落地时这一条
-// 暂缓（R2a），不写悬空引用。
+// refs 审阅是阻塞引用；若挂在对话串下，对话串也是阻塞引用（ThreadSyncID 为空则是概览普通评论，
+// 引擎自动忽略空引用）。操作者与 @ 对象均为软引用。
 func (reviewCommentAdapter) refs(in *inbound) []ref {
 	var p syncwire.ReviewCommentPayload
 	_ = json.Unmarshal(in.Payload, &p)
-	return []ref{
-		{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID},
-		{Kind: syncwire.KindReviewThread, SyncID: p.ThreadSyncID},
-		{Kind: syncwire.KindReviewActivity, SyncID: p.ActivitySyncID},
-		{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID, Optional: true},
+	out := make([]ref, 0, 3+len(p.ToAgentSyncIDs))
+	out = append(out,
+		ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID},
+		ref{Kind: syncwire.KindReviewThread, SyncID: p.ThreadSyncID},
+		ref{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID, Optional: true},
+	)
+	for _, id := range p.ToAgentSyncIDs {
+		if id != "" {
+			out = append(out, ref{Kind: syncwire.KindAgent, SyncID: id, Optional: true})
+		}
 	}
+	return out
 }
 
 func (reviewCommentAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
@@ -589,8 +686,7 @@ func (reviewCommentAdapter) apply(ctx context.Context, in *inbound, resolved map
 	}
 	reviewID := resolvedID(resolved, ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID})
 	threadID := resolvedID(resolved, ref{Kind: syncwire.KindReviewThread, SyncID: p.ThreadSyncID})
-	activityID := resolvedID(resolved, ref{Kind: syncwire.KindReviewActivity, SyncID: p.ActivitySyncID})
-	if reviewID == 0 || (threadID == 0 && activityID == 0) {
+	if reviewID == 0 || (p.ThreadSyncID != "" && threadID == 0) {
 		return errRefMissing
 	}
 	row := &review_entity.Comment{}
@@ -598,23 +694,31 @@ func (reviewCommentAdapter) apply(ctx context.Context, in *inbound, resolved map
 	if err != nil {
 		return err
 	}
-	if !found {
-		row.ReviewID, row.ThreadID, row.ActivityID = reviewID, threadID, activityID
-		row.ActorKind = p.ActorKind
-		row.ActorAgentSyncID = p.ActorAgentSyncID
-		row.ActorAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID})
-		row.Body = p.Body
-		row.Createtime = p.Createtime
+	row.ReviewID, row.ThreadID = reviewID, threadID
+	row.ActorKind = p.ActorKind
+	row.ActorAgentSyncID = p.ActorAgentSyncID
+	row.ActorAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID})
+	row.Body = p.Body
+	if err := row.SetAttachments(review_entity.AttachmentsFromPayload(p.Attachments)); err != nil {
+		return err
+	}
+	if err := row.SetToAgentSyncIDs(p.ToAgentSyncIDs); err != nil {
+		return err
+	}
+	row.DeliveredConversation = p.DeliveredConversation
+	row.DeliveredQueueID = p.DeliveredQueueID
+	row.Createtime = p.Createtime
+	if in.UpdatedAt > 0 {
+		row.Updatetime = in.UpdatedAt
+	} else {
 		row.Updatetime = p.Createtime
-		row.Status = consts.ACTIVE
+	}
+	row.Status = consts.ACTIVE
+	if !found {
 		row.SyncID = in.SyncID
 		return review_repo.ReviewComment().CreateFromSync(ctx, row)
 	}
-	// 草稿对话串的首条评论可编辑正文；同一版本重放且正文未变时保持无副作用。
-	if row.Body == p.Body {
-		return nil
-	}
-	return review_repo.ReviewComment().UpdateBody(ctx, row.ID, p.Body)
+	return review_repo.ReviewComment().UpdateFromSync(ctx, row)
 }
 
 func (reviewCommentAdapter) remove(ctx context.Context, in *inbound) error {
@@ -623,6 +727,99 @@ func (reviewCommentAdapter) remove(ctx context.Context, in *inbound) error {
 		return err
 	}
 	return review_repo.ReviewComment().Delete(ctx, id)
+}
+
+// ── 清单标记 ────────────────────────────────────────────────────────────────
+
+type reviewMarkAdapter struct{ baseAdapter }
+
+func (reviewMarkAdapter) kind() string { return syncwire.KindReviewMark }
+
+func (reviewMarkAdapter) load(ctx context.Context, syncID string) (*outbound, error) {
+	row := &review_entity.Mark{}
+	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindReviewMark, syncID, row)
+	if err != nil || !found {
+		return nil, err
+	}
+	reviewSyncID, err := reviewSyncIDOfLocalID(ctx, row.ReviewID)
+	if err != nil {
+		return nil, err
+	}
+	if reviewSyncID == "" {
+		return nil, nil
+	}
+	actorSyncID, err := agentSyncIDOrRaw(ctx, row.ActorAgentID, row.ActorAgentSyncID)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(syncwire.ReviewMarkPayload{
+		ReviewSyncID:     reviewSyncID,
+		Round:            row.Round,
+		ItemID:           row.ItemID,
+		ActorKind:        row.ActorKind,
+		ActorAgentSyncID: actorSyncID,
+		Mark:             row.Mark,
+		Draft:            row.Draft,
+		Createtime:       row.Createtime,
+		Updatetime:       row.Updatetime,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &outbound{
+		SyncID:    row.SyncID,
+		UpdatedAt: row.Updatetime,
+		Payload:   payload,
+	}, nil
+}
+
+func (reviewMarkAdapter) refs(in *inbound) []ref {
+	var p syncwire.ReviewMarkPayload
+	_ = json.Unmarshal(in.Payload, &p)
+	return []ref{
+		{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID},
+		{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID, Optional: true},
+	}
+}
+
+func (reviewMarkAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
+	var p syncwire.ReviewMarkPayload
+	if err := json.Unmarshal(in.Payload, &p); err != nil {
+		return err
+	}
+	reviewID := resolvedID(resolved, ref{Kind: syncwire.KindReview, SyncID: p.ReviewSyncID})
+	if reviewID == 0 {
+		return errRefMissing
+	}
+	row := &review_entity.Mark{}
+	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindReviewMark, in.SyncID, row)
+	if err != nil {
+		return err
+	}
+	row.ReviewID = reviewID
+	row.Round = p.Round
+	row.ItemID = p.ItemID
+	row.ActorKind = p.ActorKind
+	row.ActorAgentSyncID = p.ActorAgentSyncID
+	row.ActorAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ActorAgentSyncID})
+	row.Mark = p.Mark
+	row.Draft = p.Draft
+	row.Createtime = p.Createtime
+	row.Updatetime = p.Updatetime
+	row.Status = consts.ACTIVE
+	if !found {
+		row.SyncID = in.SyncID
+		return review_repo.ReviewMark().CreateFromSync(ctx, row)
+	}
+	return review_repo.ReviewMark().UpdateFromSync(ctx, row)
+}
+
+func (reviewMarkAdapter) remove(ctx context.Context, in *inbound) error {
+	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindReviewMark, in.SyncID)
+	if err != nil || id == 0 {
+		return err
+	}
+	return review_repo.ReviewMark().Delete(ctx, id)
 }
 
 // ── 引用翻译 ────────────────────────────────────────────────────────────────
@@ -673,17 +870,6 @@ func threadSyncIDOfLocalID(ctx context.Context, localID int64) (string, error) {
 		return "", nil
 	}
 	row, err := review_repo.ReviewThread().Find(ctx, localID)
-	if err != nil || row == nil {
-		return "", err
-	}
-	return syncIDOf(row.SyncMeta), nil
-}
-
-func activitySyncIDOfLocalID(ctx context.Context, localID int64) (string, error) {
-	if localID <= 0 {
-		return "", nil
-	}
-	row, err := review_repo.ReviewActivity().Find(ctx, localID)
 	if err != nil || row == nil {
 		return "", err
 	}

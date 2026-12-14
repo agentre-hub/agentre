@@ -24,10 +24,9 @@ type ReviewThreadRepo interface {
 	UpdateFromSync(ctx context.Context, t *review_entity.Thread) error
 	Find(ctx context.Context, id int64) (*review_entity.Thread, error)
 	FindBySyncID(ctx context.Context, syncID string) (*review_entity.Thread, error)
-	// ListByReview 详情页的对话串，按文件与行号排列。
+	// ListByReview 详情页的对话串，按创建时间与主键稳定升序。
 	ListByReview(ctx context.Context, reviewID int64) ([]*review_entity.Thread, error)
-	// ListDrafts 本机新写、还没随提交意见发布的对话串；reviewID = 0 表示全部审阅
-	// （列表页与提交表单的「N 条未提交的评论」）。
+	// ListDrafts 本机新写、还没随提交意见发布的对话串；reviewID = 0 表示全部审阅。
 	ListDrafts(ctx context.Context, reviewID int64) ([]*review_entity.Thread, error)
 	// UnresolvedCounts 一组审阅的未解决、已发布对话串数：一次聚合，列表页每行一个
 	// 计数逐篇查就是 N+1。已解决与草稿都不算。
@@ -93,17 +92,27 @@ func (r *reviewThreadRepo) UpdateFromSync(ctx context.Context, t *review_entity.
 func (r *reviewThreadRepo) updateRow(ctx context.Context, t *review_entity.Thread, writeCreatetime bool) error {
 	t.EnsureSyncID()
 	fields := map[string]any{
-		"review_id":  t.ReviewID,
-		"round":      t.Round,
-		"path":       t.Path,
-		"side":       t.Side,
-		"start_line": t.StartLine,
-		"end_line":   t.EndLine,
-		"snippet":    t.Snippet,
-		"resolved":   t.Resolved,
-		"draft":      t.Draft,
-		"sync_id":    t.SyncID,
-		"updatetime": t.Updatetime,
+		"review_id":                t.ReviewID,
+		"round":                    t.Round,
+		"anchor":                   t.Anchor,
+		"path":                     t.Path,
+		"attachment_sha256":        t.AttachmentSHA256,
+		"side":                     t.Side,
+		"start_line":               t.StartLine,
+		"end_line":                 t.EndLine,
+		"x":                        t.X,
+		"y":                        t.Y,
+		"item_id":                  t.ItemID,
+		"snippet":                  t.Snippet,
+		"resolved":                 t.Resolved,
+		"draft":                    t.Draft,
+		"chat_reply_conversation":  t.ChatReplyConversation,
+		"chat_reply_message":       t.ChatReplyMessage,
+		"chat_reply_agent_id":      t.ChatReplyAgentID,
+		"chat_reply_agent_sync_id": t.ChatReplyAgentSyncID,
+		"chat_reply_at":            t.ChatReplyAt,
+		"sync_id":                  t.SyncID,
+		"updatetime":               t.Updatetime,
 	}
 	if writeCreatetime && t.Createtime > 0 {
 		fields["createtime"] = t.Createtime
@@ -142,9 +151,9 @@ func (r *reviewThreadRepo) FindBySyncID(ctx context.Context, syncID string) (*re
 	return out, nil
 }
 
-// threadOrder 是对话串两个列表的排序：详情页按文件与行号，草稿清单也一样——
-// 用户找的是「那条写在哪个文件哪一行」。
-const threadOrder = "path ASC, start_line ASC, id ASC"
+// threadOrder 是对话串列表的稳定排序：多锚点类型（说明行 / 清单项等没有 path 与行号）
+// 统一按创建时间与主键升序，避免不同锚点混排时次序抖动。
+const threadOrder = "createtime ASC, id ASC"
 
 func (r *reviewThreadRepo) ListByReview(ctx context.Context, reviewID int64) ([]*review_entity.Thread, error) {
 	var rows []*review_entity.Thread
@@ -219,9 +228,8 @@ func (r *reviewThreadRepo) ListUntombstonedByProject(ctx context.Context, projec
 	return rows, err
 }
 
-// softDeleteRows 把一批行置成本机不可见（跨机墓碑由推送成功后写回）。
-func softDeleteRows(query *gorm.DB, now int64) error {
-	return query.Updates(map[string]any{
+func softDeleteRows(tx *gorm.DB, now int64) error {
+	return tx.Updates(map[string]any{
 		"status":     consts.DELETE,
 		"updatetime": now,
 	}).Error

@@ -32,11 +32,13 @@ func TestReviewActivityAppend(t *testing.T) {
 		ReviewID: 3, Kind: sharedreview.ActivityCreated, ActorKind: sharedreview.ActorUser, Round: 1,
 		HeadSHA: "h1",
 	}
-	row.SetCommits([]sharedreview.CommitInfo{{SHA: "c1", Subject: "一刀"}})
+	require.NoError(t, row.SetCommits([]sharedreview.CommitInfo{{SHA: "c1", Subject: "一刀"}}))
 	require.NoError(t, repo.Append(ctx, row))
 	assert.NotEmpty(t, row.SyncID)
 	assert.NotZero(t, row.Createtime)
-	assert.Len(t, row.Commits(), 1)
+	commits, err := row.Commits()
+	require.NoError(t, err)
+	assert.Len(t, commits, 1)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -50,7 +52,9 @@ func TestReviewActivityListByReview(t *testing.T) {
 	rows, err := repo.ListByReview(ctx, 3)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Len(t, rows[0].Commits(), 1)
+	commits, err := rows[0].Commits()
+	require.NoError(t, err)
+	assert.Len(t, commits, 1)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -139,7 +143,7 @@ func TestReviewThreadSyncWritePreservesTimestamps(t *testing.T) {
 	assert.Equal(t, int64(1700000055000), row.Updatetime)
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `review_threads` SET .*`createtime`=\\?.*`updatetime`=\\? WHERE id = \\? AND status = \\?").
+	mock.ExpectExec("UPDATE `review_threads` SET .*`createtime`=\\?.*`updatetime`=\\?.* WHERE id = \\? AND status = \\?").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	row.ID = 9
@@ -151,7 +155,7 @@ func TestReviewThreadSyncWritePreservesTimestamps(t *testing.T) {
 
 func TestReviewThreadListByReview(t *testing.T) {
 	ctx, mock, repo := setupThreadRepo(t)
-	mock.ExpectQuery("SELECT \\* FROM `review_threads` WHERE review_id = \\? AND status = \\? ORDER BY path ASC, start_line ASC, id ASC").
+	mock.ExpectQuery("SELECT \\* FROM `review_threads` WHERE review_id = \\? AND status = \\? ORDER BY createtime ASC, id ASC").
 		WithArgs(int64(3), consts.ACTIVE).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "path"}).AddRow(int64(9), "a.go"))
 
@@ -165,7 +169,7 @@ func TestReviewThreadListByReview(t *testing.T) {
 // 审阅，用于「有多少条还没提交」这类汇总）。
 func TestReviewThreadListDrafts(t *testing.T) {
 	ctx, mock, repo := setupThreadRepo(t)
-	mock.ExpectQuery("SELECT \\* FROM `review_threads` WHERE status = \\? AND draft = \\? ORDER BY path ASC, start_line ASC, id ASC").
+	mock.ExpectQuery("SELECT \\* FROM `review_threads` WHERE status = \\? AND draft = \\? ORDER BY createtime ASC, id ASC").
 		WithArgs(consts.ACTIVE, true).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(9)))
 
@@ -275,5 +279,97 @@ func TestReviewCommentListUntombstonedByThread(t *testing.T) {
 	rows, err := repo.ListUntombstonedByThread(ctx, 9)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewCommentPlainAndDelivery(t *testing.T) {
+	ctx, mock, repo := setupCommentRepo(t)
+	mock.ExpectQuery("SELECT \\* FROM `review_comments` WHERE review_id = \\? AND thread_id = 0 AND status = \\? ORDER BY createtime ASC, id ASC").
+		WithArgs(int64(3), consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "body"}).AddRow(int64(21), "普通评论"))
+
+	plain, err := repo.ListPlainByReview(ctx, 3)
+	require.NoError(t, err)
+	require.Len(t, plain, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectQuery("SELECT \\* FROM `review_comments` WHERE thread_id = \\? AND status = \\? ORDER BY createtime ASC, id ASC").
+		WithArgs(int64(9), consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "body"}).AddRow(int64(22), "串内回复"))
+	replies, err := repo.ListByThread(ctx, 9)
+	require.NoError(t, err)
+	require.Len(t, replies, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `review_comments` SET `delivered_conversation`=\\?,`delivered_queue_id`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.NoError(t, repo.UpdateDelivery(ctx, 21, "conv-1", "q-1"))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewActivityListRoundsByReviews(t *testing.T) {
+	ctx, mock, repo := setupActivityRepo(t)
+	empty, err := repo.ListRoundsByReviews(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	mock.ExpectQuery("SELECT \\* FROM `review_activities` WHERE status = \\? AND kind IN \\(\\?,\\?\\) AND review_id IN \\(\\?,\\?\\) ORDER BY review_id ASC, round ASC, at ASC, id ASC").
+		WithArgs(consts.ACTIVE, sharedreview.ActivityCreated, sharedreview.ActivityPushed, int64(3), int64(4)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "review_id", "round", "kind"}).
+			AddRow(int64(1), int64(3), 1, sharedreview.ActivityCreated))
+
+	rows, err := repo.ListRoundsByReviews(ctx, []int64{3, 4})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestReviewMarkCRUDAndQueries(t *testing.T) {
+	ctx, mock, repo := setupMarkRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `review_marks`").WillReturnResult(sqlmock.NewResult(15, 1))
+	mock.ExpectCommit()
+
+	row := &review_entity.Mark{
+		ReviewID: 3, Round: 1, ItemID: "chk-1", ActorKind: sharedreview.ActorUser,
+		Mark: sharedreview.MarkApproved, Draft: true,
+	}
+	require.NoError(t, repo.Create(ctx, row))
+	assert.NotEmpty(t, row.SyncID)
+	assert.NotZero(t, row.Createtime)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `review_marks` SET .*`draft`=\\?.*`mark`=\\?.* WHERE id = \\? AND status = \\?").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	row.ID = 15
+	row.Draft = false
+	require.NoError(t, repo.Update(ctx, row))
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectQuery("SELECT \\* FROM `review_marks` WHERE review_id = \\? AND round = \\? AND status = \\? ORDER BY createtime ASC, id ASC").
+		WithArgs(int64(3), 1, consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "item_id", "mark"}).AddRow(int64(15), "chk-1", sharedreview.MarkApproved))
+	byRound, err := repo.ListByRound(ctx, 3, 1)
+	require.NoError(t, err)
+	require.Len(t, byRound, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectQuery("SELECT \\* FROM `review_marks` WHERE review_id = \\? AND round = \\? AND item_id = \\? AND actor_kind = \\? AND actor_agent_sync_id = \\? AND draft = \\? AND status = \\? ORDER BY `review_marks`.`id` LIMIT \\?").
+		WithArgs(int64(3), 1, "chk-1", sharedreview.ActorUser, "", false, consts.ACTIVE, 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "item_id"}).AddRow(int64(15), "chk-1"))
+	found, err := repo.FindByKey(ctx, 3, 1, "chk-1", sharedreview.ActorUser, "", false)
+	require.NoError(t, err)
+	require.NotNil(t, found)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `review_marks` SET `status`=\\?,`updatetime`=\\? WHERE id = \\?").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.NoError(t, repo.Delete(ctx, 15))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

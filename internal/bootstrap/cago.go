@@ -162,6 +162,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 	review_repo.RegisterReviewActivity(review_repo.NewReviewActivity())
 	review_repo.RegisterReviewThread(review_repo.NewReviewThread())
 	review_repo.RegisterReviewComment(review_repo.NewReviewComment())
+	review_repo.RegisterReviewMark(review_repo.NewReviewMark())
 	issue_svc.SetDefault(issue_svc.New())
 	memory_repo.RegisterMemory(memory_repo.NewMemory())
 	workspace_fs_repo.RegisterWorkRoot(workspace_fs_repo.NewWorkRoot())

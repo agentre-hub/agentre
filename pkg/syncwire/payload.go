@@ -522,12 +522,15 @@ type ReviewActivityPayload struct {
 	Verdict          string                       `json:"verdict,omitempty"`
 	Summary          string                       `json:"summary,omitempty"`
 	CommentCount     int                          `json:"comment_count,omitempty"`
-	FixAgentSyncID   string                       `json:"fix_agent_sync_id,omitempty"`
-	ToAgentSyncID    string                       `json:"to_agent_sync_id,omitempty"`
-	MergeMethod      string                       `json:"merge_method,omitempty"`
-	MergedSHA        string                       `json:"merged_sha,omitempty"`
-	OK               bool                         `json:"ok"`
-	Reason           string                       `json:"reason,omitempty"`
+	// ThreadSyncIDs 是随这次 submitted 一起发布的对话串：时间线据此把讨论排在这次提交下面。
+	// 草稿可能几小时前就写好，按时间猜会归错。
+	ThreadSyncIDs  []string `json:"thread_sync_ids,omitempty"`
+	FixAgentSyncID string   `json:"fix_agent_sync_id,omitempty"`
+	ToAgentSyncID  string   `json:"to_agent_sync_id,omitempty"`
+	MergeMethod    string   `json:"merge_method,omitempty"`
+	MergedSHA      string   `json:"merged_sha,omitempty"`
+	OK             bool     `json:"ok"`
+	Reason         string   `json:"reason,omitempty"`
 }
 
 // ReviewThreadPayload 是 kind=review_thread 的载荷：锚定在代码行、文本行、图片坐标、

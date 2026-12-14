@@ -156,6 +156,36 @@ func (mr *MockReviewCommentRepoMockRecorder) ListByReview(ctx, reviewID any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByReview", reflect.TypeOf((*MockReviewCommentRepo)(nil).ListByReview), ctx, reviewID)
 }
 
+// ListByThread mocks base method.
+func (m *MockReviewCommentRepo) ListByThread(ctx context.Context, threadID int64) ([]*review_entity.Comment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByThread", ctx, threadID)
+	ret0, _ := ret[0].([]*review_entity.Comment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByThread indicates an expected call of ListByThread.
+func (mr *MockReviewCommentRepoMockRecorder) ListByThread(ctx, threadID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByThread", reflect.TypeOf((*MockReviewCommentRepo)(nil).ListByThread), ctx, threadID)
+}
+
+// ListPlainByReview mocks base method.
+func (m *MockReviewCommentRepo) ListPlainByReview(ctx context.Context, reviewID int64) ([]*review_entity.Comment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListPlainByReview", ctx, reviewID)
+	ret0, _ := ret[0].([]*review_entity.Comment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListPlainByReview indicates an expected call of ListPlainByReview.
+func (mr *MockReviewCommentRepoMockRecorder) ListPlainByReview(ctx, reviewID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPlainByReview", reflect.TypeOf((*MockReviewCommentRepo)(nil).ListPlainByReview), ctx, reviewID)
+}
+
 // ListUntombstonedByProject mocks base method.
 func (m *MockReviewCommentRepo) ListUntombstonedByProject(ctx context.Context, projectID int64) ([]*review_entity.Comment, error) {
 	m.ctrl.T.Helper()
@@ -201,6 +231,20 @@ func (mr *MockReviewCommentRepoMockRecorder) ListUntombstonedByThread(ctx, threa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUntombstonedByThread", reflect.TypeOf((*MockReviewCommentRepo)(nil).ListUntombstonedByThread), ctx, threadID)
 }
 
+// Update mocks base method.
+func (m *MockReviewCommentRepo) Update(ctx context.Context, c *review_entity.Comment) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Update", ctx, c)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Update indicates an expected call of Update.
+func (mr *MockReviewCommentRepoMockRecorder) Update(ctx, c any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockReviewCommentRepo)(nil).Update), ctx, c)
+}
+
 // UpdateBody mocks base method.
 func (m *MockReviewCommentRepo) UpdateBody(ctx context.Context, id int64, body string) error {
 	m.ctrl.T.Helper()
@@ -213,4 +257,32 @@ func (m *MockReviewCommentRepo) UpdateBody(ctx context.Context, id int64, body s
 func (mr *MockReviewCommentRepoMockRecorder) UpdateBody(ctx, id, body any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateBody", reflect.TypeOf((*MockReviewCommentRepo)(nil).UpdateBody), ctx, id, body)
+}
+
+// UpdateDelivery mocks base method.
+func (m *MockReviewCommentRepo) UpdateDelivery(ctx context.Context, id int64, conversation, queueID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateDelivery", ctx, id, conversation, queueID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateDelivery indicates an expected call of UpdateDelivery.
+func (mr *MockReviewCommentRepoMockRecorder) UpdateDelivery(ctx, id, conversation, queueID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDelivery", reflect.TypeOf((*MockReviewCommentRepo)(nil).UpdateDelivery), ctx, id, conversation, queueID)
+}
+
+// UpdateFromSync mocks base method.
+func (m *MockReviewCommentRepo) UpdateFromSync(ctx context.Context, c *review_entity.Comment) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateFromSync", ctx, c)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateFromSync indicates an expected call of UpdateFromSync.
+func (mr *MockReviewCommentRepoMockRecorder) UpdateFromSync(ctx, c any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateFromSync", reflect.TypeOf((*MockReviewCommentRepo)(nil).UpdateFromSync), ctx, c)
 }

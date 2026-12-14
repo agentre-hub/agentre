@@ -14,18 +14,27 @@ import (
 
 //go:generate mockgen -source comment.go -destination mock_review_repo/mock_comment.go
 
-// ReviewCommentRepo 评论仓储接口。草稿对话串的首条评论在提交前可编辑正文（UpdateBody），
-// 其余评论只增删不改。
+// ReviewCommentRepo 评论仓储接口。对话串首条草稿评论可编辑正文/附件，概览普通评论
+// （thread_id = 0）在消息排队投递后可更新投递回链。
 type ReviewCommentRepo interface {
 	Create(ctx context.Context, c *review_entity.Comment) error
 	// CreateFromSync 同步落地专用：保留载荷带来的 createtime，不以本机时钟覆盖。
 	CreateFromSync(ctx context.Context, c *review_entity.Comment) error
+	Update(ctx context.Context, c *review_entity.Comment) error
+	// UpdateFromSync 同步落地专用：按载荷更新评论内容与投递回链。
+	UpdateFromSync(ctx context.Context, c *review_entity.Comment) error
 	// UpdateBody 编辑草稿对话串首条评论的正文，并推进本地 updatetime 供上行推送。
 	UpdateBody(ctx context.Context, id int64, body string) error
+	// UpdateDelivery 回填消息投递后的会话与队列标识。
+	UpdateDelivery(ctx context.Context, id int64, conversation, queueID string) error
 	Find(ctx context.Context, id int64) (*review_entity.Comment, error)
 	FindBySyncID(ctx context.Context, syncID string) (*review_entity.Comment, error)
-	// ListByReview 一篇审阅的全部评论（对话串里的与整体意见下的都在），按写入时间。
+	// ListByReview 一篇审阅的全部评论（含对话串评论与概览普通评论），按写入时间与主键升序。
 	ListByReview(ctx context.Context, reviewID int64) ([]*review_entity.Comment, error)
+	// ListPlainByReview 一篇审阅的概览普通评论（thread_id = 0），按写入时间与主键升序。
+	ListPlainByReview(ctx context.Context, reviewID int64) ([]*review_entity.Comment, error)
+	// ListByThread 一条对话串下的全部评论，按写入时间与主键升序。
+	ListByThread(ctx context.Context, threadID int64) ([]*review_entity.Comment, error)
 	Delete(ctx context.Context, id int64) error
 	DeleteByReview(ctx context.Context, reviewID int64) error
 	// DeleteByThread 删一条对话串时它的评论一起软删。
@@ -73,12 +82,58 @@ func (r *reviewCommentRepo) insert(ctx context.Context, c *review_entity.Comment
 	return db.Ctx(ctx).Create(c).Error
 }
 
+func (r *reviewCommentRepo) Update(ctx context.Context, c *review_entity.Comment) error {
+	c.Updatetime = time.Now().UnixMilli()
+	return r.updateRow(ctx, c, false)
+}
+
+func (r *reviewCommentRepo) UpdateFromSync(ctx context.Context, c *review_entity.Comment) error {
+	if c.Updatetime == 0 {
+		c.Updatetime = time.Now().UnixMilli()
+	}
+	return r.updateRow(ctx, c, true)
+}
+
+func (r *reviewCommentRepo) updateRow(ctx context.Context, c *review_entity.Comment, writeCreatetime bool) error {
+	c.EnsureSyncID()
+	fields := map[string]any{
+		"review_id":              c.ReviewID,
+		"thread_id":              c.ThreadID,
+		"actor_kind":             c.ActorKind,
+		"actor_agent_id":         c.ActorAgentID,
+		"actor_agent_sync_id":    c.ActorAgentSyncID,
+		"body":                   c.Body,
+		"attachments_json":       c.AttachmentsJSON,
+		"to_agents_json":         c.ToAgentsJSON,
+		"delivered_conversation": c.DeliveredConversation,
+		"delivered_queue_id":     c.DeliveredQueueID,
+		"sync_id":                c.SyncID,
+		"updatetime":             c.Updatetime,
+	}
+	if writeCreatetime && c.Createtime > 0 {
+		fields["createtime"] = c.Createtime
+	}
+	return db.Ctx(ctx).Model(&review_entity.Comment{}).
+		Where("id = ? AND status = ?", c.ID, consts.ACTIVE).
+		Updates(fields).Error
+}
+
 func (r *reviewCommentRepo) UpdateBody(ctx context.Context, id int64, body string) error {
 	return db.Ctx(ctx).Model(&review_entity.Comment{}).
 		Where("id = ? AND status = ?", id, consts.ACTIVE).
 		Updates(map[string]any{
 			"body":       body,
 			"updatetime": time.Now().UnixMilli(),
+		}).Error
+}
+
+func (r *reviewCommentRepo) UpdateDelivery(ctx context.Context, id int64, conversation, queueID string) error {
+	return db.Ctx(ctx).Model(&review_entity.Comment{}).
+		Where("id = ? AND status = ?", id, consts.ACTIVE).
+		Updates(map[string]any{
+			"delivered_conversation": conversation,
+			"delivered_queue_id":     queueID,
+			"updatetime":             time.Now().UnixMilli(),
 		}).Error
 }
 
@@ -115,6 +170,22 @@ func (r *reviewCommentRepo) ListByReview(ctx context.Context, reviewID int64) ([
 	var rows []*review_entity.Comment
 	err := db.Ctx(ctx).Model(&review_entity.Comment{}).
 		Where("review_id = ? AND status = ?", reviewID, consts.ACTIVE).
+		Order("createtime ASC, id ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *reviewCommentRepo) ListPlainByReview(ctx context.Context, reviewID int64) ([]*review_entity.Comment, error) {
+	var rows []*review_entity.Comment
+	err := db.Ctx(ctx).Model(&review_entity.Comment{}).
+		Where("review_id = ? AND thread_id = 0 AND status = ?", reviewID, consts.ACTIVE).
+		Order("createtime ASC, id ASC").Find(&rows).Error
+	return rows, err
+}
+
+func (r *reviewCommentRepo) ListByThread(ctx context.Context, threadID int64) ([]*review_entity.Comment, error) {
+	var rows []*review_entity.Comment
+	err := db.Ctx(ctx).Model(&review_entity.Comment{}).
+		Where("thread_id = ? AND status = ?", threadID, consts.ACTIVE).
 		Order("createtime ASC, id ASC").Find(&rows).Error
 	return rows, err
 }
