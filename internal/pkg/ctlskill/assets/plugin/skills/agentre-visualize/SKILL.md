@@ -35,7 +35,7 @@ description: "Answer format for Agentre chat: how to put an interactive card ins
   - `<button primary|danger|ghost submit action hint>动作</button>`、`<button ghost url="https://…">外链</button>`（url 勿混 action/submit）。
   - 分页：`<card paged>` / 末尾 `<form name paged>`（2–20 题+1 `submit`）。有按钮=定格；无按钮=测算；单选无按钮=快捷按钮。
 - **算式与限制**：
-  - `{算式}`：`+ - * / % ^`、`== != < > <= >=`（禁连写，写 `1<x&&x<10`）、`&& || !`、`?:`、`min/max/round/floor/ceil/abs/sqrt/pow/exp/ln/log10/sum/avg/if`（`round` −10..10）；根级 `<calc name value="{…}" />`；错显 `—`。
+  - `{算式}`：`+ - * / % ^`、`== != < > <= >=`（禁连写，写 `1<x&&x<10`）、`&& || !`（得真/假）、`?:`、`min/max/round/floor/ceil/abs/sqrt/pow/exp/ln/log10/sum/avg/if`（`round` −10..10）；根级 `<calc name value="{…}" />`；错显 `—`。
   - `<when test="{…}">`、`<steps>` 仅根级，每块 1–24 纯展示（禁字段/按钮/链接/图/开关/容器）。
   - 上限：单式 ≤500、全卡 ≤200 槽/节点、≤100 KiB、深 ≤4；曲线用滑块/评分/数字，1–3 系列，2–100 点。
 
@@ -47,8 +47,8 @@ description: "Answer format for Agentre chat: how to put an interactive card ins
 <slider name="gb" label="存储" min="100" max="5000" step="100" default="1000" unit="GB" />
 <slider name="req" label="请求" min="10" max="1000" step="10" default="200" unit="万" />
 <stat label="月费" value="{m}" unit="元" tone="{m>300?'bad':'good'}" />
-<when test="{gb>=2000}"><callout tone="info">{gb} GB 可归档。</callout></when>
-<trend title="曲线" unit="元" x="gb" from="100" to="5000"><series label="标准" value="{m}" /></trend>
+<when test="{gb>=2000}"><callout tone="info">{gb} GB 可归档</callout></when>
+<trend unit="元" x="gb" from="100" to="5000"><series label="标准" value="{m}" /></trend>
 </card>
 ```
 

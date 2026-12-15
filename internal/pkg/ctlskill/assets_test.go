@@ -244,6 +244,8 @@ func TestAssets_VisualizeSkillMatchesFinalPrompt(t *testing.T) {
 		"agentre-app",
 		"纯展示",
 		"连写",
+		// 卡片库的 && || 只得真/假、不返回原值；不写明时 agent 会照 JS 写 (x||10) 兜底，结果恒为 1×…
+		"`&& || !`（得真/假）",
 		"密码",
 		"500",
 		"200",
