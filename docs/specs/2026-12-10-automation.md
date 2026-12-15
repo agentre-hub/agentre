@@ -1,8 +1,8 @@
 # 自动化（Hooks 重构）：定时 / Webhook / 远程触发 → 调用 Agent
 
-> Status: Draft
+> Status: Implemented（2026-12-15：两仓 feat/automation 完成，运行时验证 V1–V9 全部成立）
 > Owner: desktop app + agentre-server maintainers（一轮交付，两仓各自提交；server 钉 agentre 推送后的提交）
-> Last updated: 2026-12-10
+> Last updated: 2026-12-15
 
 **Objective:** 把桌面端的「Hooks」改造成跨端的「自动化」：一条自动化在定时到点、收到 Webhook、或被手动 / 远程「立即运行」时，在它的执行设备上（可选地先跑数据源脚本取新条目，）调用指定 Agent 开一个新会话执行提示词，并留下桌面端与网页控制台都能查看的运行记录；自动化可在桌面端、网页控制台、agrctl、Agent 工具四处管理。
 
