@@ -49,7 +49,6 @@ func (s *capabilityServerStub) DeleteGitRepo(context.Context, string) error { re
 
 func (s *capabilityServerStub) MintGitCredentials(context.Context) (*server_svc.GitCredential, error) {
 	s.mintCalls++
-	//nolint:gosec // G101: 单测假凭据，非真实密钥
 	return &server_svc.GitCredential{Username: "agentre", Password: "agr_short_lived", ExpiresAt: 1700003600000}, nil
 }
 
