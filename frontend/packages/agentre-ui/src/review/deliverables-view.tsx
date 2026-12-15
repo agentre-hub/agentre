@@ -11,8 +11,6 @@ import {
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { MarkdownText } from "../transcript/markdown-text";
-
 import { AttachmentList, fileIconFor } from "./attachments";
 import {
   CHECKLIST_KEY,
@@ -21,6 +19,7 @@ import {
 import { DeliverableDocCard } from "./deliverable-doc";
 import { DeliverableCardHeader, DeliverableFileCard } from "./deliverable-file";
 import { DeliverableImageCard } from "./deliverable-image";
+import { MentionText } from "./mentions";
 import {
   deliverableViewedKey,
   isAttachmentLineCommentable,
@@ -95,7 +94,7 @@ export function DeliverableNoteCard({
       {seen ? null : (
         <div className="bg-sheet px-5 py-4">
           <div className="max-w-[42rem] pl-6 [&_.markdown-body]:text-sm [&_.markdown-body]:leading-relaxed">
-            {note ? <MarkdownText text={note} /> : null}
+            {note ? <MentionText text={note} /> : null}
             {attachments.length > 0 ? (
               <AttachmentList
                 attachments={attachments}

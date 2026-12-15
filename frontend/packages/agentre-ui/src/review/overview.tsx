@@ -691,9 +691,10 @@ function Sidebar({
           <SideLink
             testId="review-origin-session"
             icon={MessageCircle}
+            title={session.title}
             onClick={() => nav.openSession!(session.sessionId, session)}
           >
-            {session.title}
+            <span className="line-clamp-2 break-words">{session.title}</span>
           </SideLink>
         </Field>
       ) : null}
@@ -785,7 +786,7 @@ function SideLink({
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
-      <span className="min-w-0">{children}</span>
+      <span className="min-w-0 flex-1">{children}</span>
     </button>
   );
 }

@@ -231,32 +231,65 @@ export function useMentionPicker(
   return { sync, onKeyDown, popover, open };
 }
 
+type MentionToken = { kind: "mention"; name: string } | { kind: "break" };
+
+type MentionSegment =
+  | { type: "text"; value: string }
+  | { type: "token"; data: MentionToken };
+
+/** 审阅评论 / 回复 / 整体意见 / 交付说明按 GitHub 评论习惯保留单个换行（其余聊天 markdown 不启用）。 */
+function pushLineBreakSegments(out: MentionSegment[], text: string) {
+  // 块级元素之间的空白文本节点（只含换行）不是正文软换行，原样保留；否则会变成多余的 <br>，甚至插进 ul / table / tbody 等非法嵌套位置。
+  if (!text.trim()) {
+    out.push({ type: "text", value: text });
+    return;
+  }
+  for (const part of text.split(/(\r?\n)/)) {
+    if (!part) continue;
+    if (part === "\n" || part === "\r\n") {
+      out.push({ type: "token", data: { kind: "break" } });
+    } else {
+      out.push({ type: "text", value: part });
+    }
+  }
+}
+
 export function MentionText({ text }: { text: string }) {
   const { agents } = React.useContext(MentionContext);
   const decorator = React.useMemo(() => {
-    if (agents.length === 0) return undefined;
     const names = agents
       .map((a) => a.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
       .sort((a, b) => b.length - a.length);
-    const re = new RegExp(`(@(?:${names.join("|")}))`);
+    const re =
+      names.length > 0 ? new RegExp(`(@(?:${names.join("|")}))`) : null;
     return {
-      tokenize: (s: string) =>
-        s
-          .split(re)
-          .filter(Boolean)
-          .map((x) =>
-            re.test(x)
-              ? { type: "token" as const, data: x }
-              : { type: "text" as const, value: x },
-          ),
-      render: (x: unknown) => (
-        <span
-          data-testid="mention"
-          className="rounded bg-primary-soft px-1 font-medium text-primary-text"
-        >
-          {String(x)}
-        </span>
-      ),
+      tokenize: (s: string): MentionSegment[] => {
+        const out: MentionSegment[] = [];
+        const chunks = re ? s.split(re).filter(Boolean) : [s];
+        for (const chunk of chunks) {
+          if (re && re.test(chunk)) {
+            out.push({
+              type: "token",
+              data: { kind: "mention", name: chunk },
+            });
+          } else {
+            pushLineBreakSegments(out, chunk);
+          }
+        }
+        return out;
+      },
+      render: (x: unknown) => {
+        const token = x as MentionToken;
+        if (token.kind === "break") return <br />;
+        return (
+          <span
+            data-testid="mention"
+            className="rounded bg-primary-soft px-1 font-medium text-primary-text"
+          >
+            {token.name}
+          </span>
+        );
+      },
     };
   }, [agents]);
 
