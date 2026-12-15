@@ -997,6 +997,195 @@ describe("AutomationsPage", () => {
     expect(screen.queryByText("Failed to load runs")).not.toBeInTheDocument();
   });
 
+  it("Given initial ListAutomations is pending, When automation:changed fires and refresh resolves before initial load, Then leaves loading with newest list, selects first automation, and keeps initial exec devices and interpreters", async () => {
+    const staleOld = makeAutomation({ id: 10, name: "Stale Initial" });
+    const freshFirst = makeAutomation({ id: 20, name: "Fresh First" });
+    const freshSecond = makeAutomation({ id: 21, name: "Fresh Second" });
+
+    let resolveInitial!: (items: unknown[]) => void;
+    let resolveRefresh!: (items: unknown[]) => void;
+    let listCall = 0;
+    appMocks.ListAutomations.mockImplementation(() => {
+      listCall += 1;
+      if (listCall === 1) {
+        return new Promise((res) => {
+          resolveInitial = res;
+        });
+      }
+      return new Promise((res) => {
+        resolveRefresh = res;
+      });
+    });
+
+    renderPage();
+    expect(
+      await screen.findByText("Loading automations..."),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listCall).toBe(1);
+    });
+
+    // 首次加载未完成前收到推送事件，触发后台刷新并递增 listReqRef。
+    act(() => {
+      runtimeMocks.emit("automation:changed");
+    });
+    await waitFor(() => {
+      expect(listCall).toBe(2);
+    });
+
+    // 先让后台刷新返回最新列表，再让较早的首次请求迟到返回旧列表。
+    await act(async () => {
+      resolveRefresh([freshFirst, freshSecond]);
+    });
+    await act(async () => {
+      resolveInitial([staleOld]);
+    });
+
+    expect(await screen.findByLabelText("Name")).toHaveValue("Fresh First");
+    expect(
+      screen.queryByText("Loading automations..."),
+    ).not.toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary");
+    expect(
+      within(sidebar).getByRole("button", { name: /Fresh First/ }),
+    ).toHaveAttribute("aria-current", "true");
+    expect(
+      within(sidebar).getByRole("button", { name: /Fresh Second/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Stale Initial")).not.toBeInTheDocument();
+
+    // 首次加载除列表之外的工作（执行设备清单、解释器探测、首项运行记录）均已生效。
+    expect(appMocks.ListAutomationExecDevices).toHaveBeenCalledTimes(1);
+    expect(appMocks.ProbeInterpreters).toHaveBeenCalledTimes(1);
+    expect(await screen.findByLabelText("Execution device")).toHaveTextContent(
+      "MacBook Pro",
+    );
+    await waitFor(() => {
+      expect(appMocks.ListAutomationRuns).toHaveBeenCalledWith(20, 200);
+    });
+  });
+
+  it("Given initial ListAutomations is pending, When automation:changed fires and initial load resolves before refresh, Then leaves loading with newest list, selects first automation, and keeps initial exec devices and interpreters", async () => {
+    const staleOld = makeAutomation({ id: 10, name: "Stale Initial" });
+    const freshFirst = makeAutomation({ id: 20, name: "Fresh First" });
+    const freshSecond = makeAutomation({ id: 21, name: "Fresh Second" });
+
+    let resolveInitial!: (items: unknown[]) => void;
+    let resolveRefresh!: (items: unknown[]) => void;
+    let listCall = 0;
+    appMocks.ListAutomations.mockImplementation(() => {
+      listCall += 1;
+      if (listCall === 1) {
+        return new Promise((res) => {
+          resolveInitial = res;
+        });
+      }
+      return new Promise((res) => {
+        resolveRefresh = res;
+      });
+    });
+
+    renderPage();
+    expect(
+      await screen.findByText("Loading automations..."),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listCall).toBe(1);
+    });
+
+    act(() => {
+      runtimeMocks.emit("automation:changed");
+    });
+    await waitFor(() => {
+      expect(listCall).toBe(2);
+    });
+
+    // 先让已被顶掉的首次请求返回旧列表（不应把旧列表刷到界面），再让较新的刷新返回。
+    await act(async () => {
+      resolveInitial([staleOld]);
+    });
+    expect(screen.queryByText("Stale Initial")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh([freshFirst, freshSecond]);
+    });
+
+    expect(await screen.findByLabelText("Name")).toHaveValue("Fresh First");
+    expect(
+      screen.queryByText("Loading automations..."),
+    ).not.toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary");
+    expect(
+      within(sidebar).getByRole("button", { name: /Fresh First/ }),
+    ).toHaveAttribute("aria-current", "true");
+    expect(
+      within(sidebar).getByRole("button", { name: /Fresh Second/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Stale Initial")).not.toBeInTheDocument();
+
+    expect(appMocks.ListAutomationExecDevices).toHaveBeenCalledTimes(1);
+    expect(appMocks.ProbeInterpreters).toHaveBeenCalledTimes(1);
+    expect(await screen.findByLabelText("Execution device")).toHaveTextContent(
+      "MacBook Pro",
+    );
+    await waitFor(() => {
+      expect(appMocks.ListAutomationRuns).toHaveBeenCalledWith(20, 200);
+    });
+  });
+
+  it("Given initial ListAutomations is pending, When a background refresh supersedes it and rejects, Then shows load failure instead of loading forever and ignores the stale initial response", async () => {
+    let resolveInitial!: (items: unknown[]) => void;
+    appMocks.ListAutomations.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveInitial = res;
+        }),
+    );
+
+    renderPage();
+    expect(
+      await screen.findByText("Loading automations..."),
+    ).toBeInTheDocument();
+
+    // 后台刷新顶掉了首次加载且自身失败，页面必须给出失败态而不是永久停在加载中。
+    appMocks.ListAutomations.mockRejectedValueOnce(new Error("transient"));
+    await act(async () => {
+      runtimeMocks.emit("automation:changed");
+    });
+
+    expect(
+      await screen.findByText("Failed to load automations"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Loading automations..."),
+    ).not.toBeInTheDocument();
+
+    // 迟到的旧首次响应不能把失败态翻回旧列表。
+    await act(async () => {
+      resolveInitial([makeAutomation({ id: 10, name: "Stale Initial" })]);
+    });
+    expect(screen.getByText("Failed to load automations")).toBeInTheDocument();
+    expect(screen.queryByText("Stale Initial")).not.toBeInTheDocument();
+  });
+
+  it("Given automations are already loaded, When a background refresh rejects, Then keeps the existing list without switching to failed state", async () => {
+    renderPage();
+    expect(await screen.findByLabelText("Name")).toHaveValue("PR Review");
+
+    appMocks.ListAutomations.mockRejectedValueOnce(new Error("transient"));
+    await act(async () => {
+      runtimeMocks.emit("automation:changed");
+    });
+
+    await waitFor(() => {
+      expect(appMocks.ListAutomations).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByLabelText("Name")).toHaveValue("PR Review");
+    expect(
+      screen.queryByText("Failed to load automations"),
+    ).not.toBeInTheDocument();
+  });
+
   it("Given the selected automation has unsaved edits, When it is deleted on another device during refresh, Then notifies the user and moves on to the next automation", async () => {
     const user = userEvent.setup();
     const autoA = makeAutomation({ id: 1, name: "Alpha" });

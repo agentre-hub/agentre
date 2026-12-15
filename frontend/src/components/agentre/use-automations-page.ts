@@ -147,12 +147,16 @@ export function useAutomationsPage(agents: AgentSlim[]) {
 
   const [createBaseline, setCreateBaseline] =
     React.useState<AutomationDraft | null>(null);
+  const mountedRef = React.useRef(true);
   const selectedIdRef = React.useRef<number | null>(null);
   const selectedNameRef = React.useRef("");
   const creatingRef = React.useRef(false);
   const dirtyRef = React.useRef(false);
   const locallyDeletedIdsRef = React.useRef<Set<number>>(new Set());
   const listReqRef = React.useRef(0);
+  // listLoadingRef 标明页面正停在首次加载 / 重试的 loading 态：后台刷新若顶掉首次加载
+  // 并胜出，就由它接手把页面带出 loading（成功进 ready，失败进 failed）。
+  const listLoadingRef = React.useRef(true);
   const execDevicesReqRef = React.useRef(0);
   const runsReqRef = React.useRef(0);
   // runsEagerRef 数着「用户正等着结果」的运行记录加载：静默后台刷新顶掉这样一次加载时，
@@ -312,14 +316,24 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     }
   }, []);
 
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   /** 静默刷新列表（事件推送与操作后共用），绝不覆盖正在编辑的未保存草稿。 */
   const refreshList = React.useCallback(
     async (opts?: { preferId?: number | null; forceSyncDraft?: boolean }) => {
       const req = ++listReqRef.current;
       try {
         const list = (await ListAutomations()) ?? [];
-        if (req !== listReqRef.current) return list;
+        if (!mountedRef.current || req !== listReqRef.current) return list;
         setAutomations(list);
+        listLoadingRef.current = false;
+        setLoadError(null);
+        setLoadState("ready");
 
         if (opts?.preferId !== undefined) {
           const target =
@@ -424,7 +438,16 @@ export function useAutomationsPage(agents: AgentSlim[]) {
           setRunsStatus("ready");
         }
         return list;
-      } catch {
+      } catch (err) {
+        if (
+          mountedRef.current &&
+          req === listReqRef.current &&
+          listLoadingRef.current
+        ) {
+          listLoadingRef.current = false;
+          setLoadError(classifyAppError(err));
+          setLoadState("failed");
+        }
         return null;
       }
     },
@@ -434,6 +457,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   // 首次加载（以及失败后点击重试）。
   React.useEffect(() => {
     let alive = true;
+    listLoadingRef.current = true;
     const req = ++listReqRef.current;
     void (async () => {
       try {
@@ -453,17 +477,22 @@ export function useAutomationsPage(agents: AgentSlim[]) {
         setAutomations(items);
         if (items[0]) {
           selectedIdRef.current = items[0].id;
+          selectedNameRef.current = items[0].name;
           setSelectedId(items[0].id);
           setDraft(automationToDraft(items[0]));
           void loadRuns(items[0].id);
         } else {
           selectedIdRef.current = null;
+          selectedNameRef.current = "";
           setSelectedId(null);
           setDraft(null);
         }
+        listLoadingRef.current = false;
+        setLoadError(null);
         setLoadState("ready");
       } catch (err) {
         if (!alive || req !== listReqRef.current) return;
+        listLoadingRef.current = false;
         setLoadError(classifyAppError(err));
         setLoadState("failed");
       }
@@ -541,6 +570,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   }, [loadExecDevices, loadRuns, refreshList]);
 
   const retryLoad = React.useCallback(() => {
+    listLoadingRef.current = true;
     setLoadState("loading");
     setLoadError(null);
     setLoadAttempt((n) => n + 1);
