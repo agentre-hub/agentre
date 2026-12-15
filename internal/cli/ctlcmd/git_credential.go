@@ -37,9 +37,12 @@ type gitCredentialRequest struct {
 
 type gatewayGitCredentialResponse struct {
 	ServerURL string `json:"server_url"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	ExpiresAt int64  `json:"expires_at"`
+	// PublicURLs 是 server 自己上报的公开源站（如托管仓库地址的 scheme://host），
+	// 与登录时填的地址不同时（IP 别名、内网域名）也允许凭据按精确源站匹配。
+	PublicURLs []string `json:"public_urls"`
+	Username   string   `json:"username"`
+	Password   string   `json:"password"`
+	ExpiresAt  int64    `json:"expires_at"`
 }
 
 func runGitCredential(args []string, s *sys) error {
@@ -245,8 +248,8 @@ func fetchAndEmitFromGateway(s *sys, ep ctlclient.Endpoint, req gitCredentialReq
 	if err := json.Unmarshal(raw, &cred); err != nil || cred.ServerURL == "" || cred.Password == "" {
 		return fmt.Errorf("git-credential: invalid credential response from %s", source)
 	}
-	// 严格校验源站：永不对异站（含重定向目标）吐出凭据。
-	if !sameOrigin(req.protocol, req.host, cred.ServerURL) {
+	// 严格校验源站：只认登录源站或 server 上报的公开源站，永不对其它站（含重定向目标）吐出凭据。
+	if !credentialMatchesOrigin(req, cred.ServerURL, cred.PublicURLs) {
 		return nil
 	}
 	username := cred.Username
@@ -254,6 +257,18 @@ func fetchAndEmitFromGateway(s *sys, ep ctlclient.Endpoint, req gitCredentialReq
 		username = gitCredentialUsername
 	}
 	return emitGitCredential(s.stdout, username, cred.Password)
+}
+
+func credentialMatchesOrigin(req gitCredentialRequest, loginURL string, publicURLs []string) bool {
+	if sameOrigin(req.protocol, req.host, loginURL) {
+		return true
+	}
+	for _, publicURL := range publicURLs {
+		if sameOrigin(req.protocol, req.host, publicURL) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractGatewayErrMessage(raw []byte) string {

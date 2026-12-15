@@ -112,6 +112,72 @@ func TestGitCredential_ProtocolAndSecurity(t *testing.T) {
 		}
 	})
 
+	t.Run("网关公开地址：登录源站与 server 上报的公开源站都认，其它源站仍拒绝", func(t *testing.T) {
+		gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/ctl/v1/git-credential" || r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if r.Header.Get("Authorization") != "Bearer sess-tok-pub" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			//nolint:gosec // G101: 单测假凭据，非真实密钥
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"server_url":  "http://192.168.8.141:8443",
+				"public_urls": []string{"http://docker.local:8443"},
+				"username":    "agentre",
+				"password":    "agr_git_pub_secret",
+				"expires_at":  time.Now().Add(time.Hour).UnixMilli(),
+			})
+		}))
+		defer gw.Close()
+
+		//nolint:gosec // G101: 单测假会话令牌，非真实密钥
+		env := map[string]string{
+			"AGENTRE_CTL_ENDPOINT": gw.URL,
+			"AGENTRE_CTL_TOKEN":    "sess-tok-pub",
+		}
+		lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+		want := "username=agentre\npassword=agr_git_pub_secret\n"
+
+		// 登录源站与 server 上报的公开源站都匹配。
+		for _, host := range []string{"192.168.8.141:8443", "docker.local:8443"} {
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"git-credential", "get"}, &sys{
+				stdin:     strings.NewReader("protocol=http\nhost=" + host + "\npath=git/proj-pub.git\n\n"),
+				stdout:    &stdout,
+				stderr:    &stderr,
+				lookupEnv: lookup,
+			})
+			if code != exitOK {
+				t.Fatalf("host %s exit = %d, stderr = %s", host, code, stderr.String())
+			}
+			if stdout.String() != want {
+				t.Fatalf("host %s stdout = %q, want %q", host, stdout.String(), want)
+			}
+		}
+
+		// 其它主机、不同端口、不同协议都不输出凭据。
+		for _, req := range []string{
+			"protocol=http\nhost=evil.example\npath=git/proj-pub.git\n\n",
+			"protocol=http\nhost=docker.local:9443\npath=git/proj-pub.git\n\n",
+			"protocol=https\nhost=docker.local:8443\npath=git/proj-pub.git\n\n",
+		} {
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"git-credential", "get"}, &sys{
+				stdin:     strings.NewReader(req),
+				stdout:    &stdout,
+				stderr:    &stderr,
+				lookupEnv: lookup,
+			})
+			if code != exitOK || stdout.Len() != 0 {
+				t.Fatalf("foreign origin %q: code=%d stdout=%q stderr=%q", req, code, stdout.String(), stderr.String())
+			}
+		}
+	})
+
 	t.Run("AGENTRE_TOKEN 个人令牌：只答对应源站与 /git/ 路径", func(t *testing.T) {
 		env := map[string]string{
 			"AGENTRE_TOKEN":      "agr_pat_personal_secret",

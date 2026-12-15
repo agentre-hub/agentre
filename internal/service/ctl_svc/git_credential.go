@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/logger"
@@ -19,14 +20,24 @@ import (
 // 且返回值绝不记录进日志或错误文案。
 type GitCredential struct {
 	ServerURL string `json:"server_url"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	ExpiresAt int64  `json:"expires_at"`
+	// PublicURLs 是 server 自己上报的公开源站（来自托管仓库地址的 scheme://host），
+	// 供凭据助手在登录地址与 server 公开地址不同时仍按精确源站匹配。
+	PublicURLs []string `json:"public_urls,omitempty"`
+	Username   string   `json:"username"`
+	Password   string   `json:"password"`
+	ExpiresAt  int64    `json:"expires_at"`
 }
 
 // GitCredentialMinter 为桌面端 ctl 网关换取仅限 /git/* 的短期凭据（DIP）。
 type GitCredentialMinter interface {
 	MintGitCredential(ctx context.Context) (*GitCredential, error)
+}
+
+// gitCredentialSource 是生产换取器实际需要的 server_svc 能力：换凭据与读 server 上报的
+// 托管仓库地址（用来得知 server 的公开源站）。
+type gitCredentialSource interface {
+	MintGitCredentials(ctx context.Context) (*server_svc.GitCredential, error)
+	ListGitRepos(ctx context.Context) ([]server_svc.GitRepoInfo, error)
 }
 
 type serverGitCredentialMinter struct{}
@@ -46,20 +57,50 @@ func (serverGitCredentialMinter) MintGitCredential(ctx context.Context) (*GitCre
 	if st == nil || !st.IsLoggedIn() || strings.TrimSpace(st.ServerURL) == "" {
 		return nil, server_svc.ErrNotLoggedIn
 	}
-	gh, ok := srv.(server_svc.GitHostingClient)
+	src, ok := srv.(gitCredentialSource)
 	if !ok {
 		return nil, server_svc.ErrNotLoggedIn
 	}
-	cred, err := gh.MintGitCredentials(ctx)
+	cred, err := src.MintGitCredentials(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var publicURLs []string
+	if repos, listErr := src.ListGitRepos(ctx); listErr == nil {
+		publicURLs = hostedRepoPublicOrigins(repos)
+	}
 	return &GitCredential{
-		ServerURL: strings.TrimRight(strings.TrimSpace(st.ServerURL), "/"),
-		Username:  cred.Username,
-		Password:  cred.Password,
-		ExpiresAt: cred.ExpiresAt,
+		ServerURL:  strings.TrimRight(strings.TrimSpace(st.ServerURL), "/"),
+		PublicURLs: publicURLs,
+		Username:   cred.Username,
+		Password:   cred.Password,
+		ExpiresAt:  cred.ExpiresAt,
 	}, nil
+}
+
+// hostedRepoPublicOrigins 从 server 返回的托管仓库地址提取 scheme://host 源站（去重）。
+// 相对地址（server 未配 public_url）不产生源站，绝不凭空构造地址。
+func hostedRepoPublicOrigins(repos []server_svc.GitRepoInfo) []string {
+	seen := make(map[string]struct{}, len(repos))
+	out := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		u, err := url.Parse(strings.TrimSpace(repo.URL))
+		if err != nil || u.Host == "" {
+			continue
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if scheme != "http" && scheme != "https" {
+			continue
+		}
+		origin := scheme + "://" + u.Host
+		key := strings.ToLower(origin)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, origin)
+	}
+	return out
 }
 
 // serveGitCredential 向已鉴权的握手或存活会话返回短期 git 凭据（仅用于 /git/*，1 小时内可 push 当前账号仓库）。
