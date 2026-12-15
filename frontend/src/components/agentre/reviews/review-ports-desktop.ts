@@ -93,6 +93,7 @@ import type { LiveStream } from "@/stores/chat-streams/types";
 import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
+import type { AgentStatus } from "@/stores/types";
 
 // ── 轻量结构型输入（与 Wails 生成 DTO 对齐，便于单测直接构造对象字面量） ───────
 
@@ -214,10 +215,18 @@ export const REVIEW_SYNC_KINDS = new Set([
   "issue",
 ]);
 
+export const REVIEW_LIVE_CHANGE_KIND = "review_live";
+
 /** 判断 config:changed / sync:applied 载荷是否涉及审阅或关联任务，避免无关事件触发重拉 diff。 */
 export function isReviewEventRelevant(payload: unknown): boolean {
   if (!Array.isArray(payload) || payload.length === 0) return false;
   return payload.some((k) => typeof k === "string" && REVIEW_SYNC_KINDS.has(k));
+}
+
+/** 判断 config:changed 载荷是否包含审阅关联会话的实时态更新信号（仅刷 liveSessions，不重拉详情/diff）。 */
+export function isReviewLiveEvent(payload: unknown): boolean {
+  if (!Array.isArray(payload) || payload.length === 0) return false;
+  return payload.some((k) => k === REVIEW_LIVE_CHANGE_KIND);
 }
 
 const DEFAULT_UPLOAD_CHUNK_BYTES = 512 * 1024;
@@ -1262,6 +1271,19 @@ export function createDesktopReviewPorts(): ReviewPorts {
     for (const cb of [...changeListeners]) cb();
   };
 
+  // 关联会话实时态变更（review_live）独立分发：仅递增 liveEpoch 并唤醒 subscribeLive，
+  // 让未在 ChatPanel 打开的审阅会话也能实时重查状态，而不触发详情/diff 重拉。
+  let liveEpoch = 0;
+  let reconcilingStatus = false;
+  const convLookupEpoch: Record<string, number> = {};
+  const liveChangeListeners = new Set<() => void>();
+  let stopLiveChangeEvents: (() => void) | undefined;
+  const onLiveChangeEvent = (payload: unknown) => {
+    if (!isReviewLiveEvent(payload)) return;
+    liveEpoch++;
+    for (const cb of [...liveChangeListeners]) cb();
+  };
+
   function recordConvRows(
     rows:
       | Array<Omit<appModels.ReviewConversationLookupDTO, "convertValues">>
@@ -1958,15 +1980,56 @@ export function createDesktopReviewPorts(): ReviewPorts {
 
     async liveSessions(conversations: string[]): Promise<LiveSessionsMap> {
       // 不把不存在的会话冻在 convCache 里：未命中已知存在映射的都重新查找。
-      // 状态 store 里还没有的会话也重查，它的状态只能来自这次查找。
+      // 状态 store 里还没有的会话，或收到 review_live 刷新信号后尚未重查的会话，也一并重查。
+      const targetEpoch = liveEpoch;
       const statuses = useSessionStatusStore.getState().statuses;
-      const missing = conversations.filter(
-        (c) =>
-          c && (!(c in convCache) || !statuses.has(convCache[c].sessionId)),
-      );
+      const staleBySignal = new Set<string>();
+      const missing = conversations.filter((c) => {
+        if (!c) return false;
+        if ((convLookupEpoch[c] ?? 0) < targetEpoch) {
+          staleBySignal.add(c);
+          return true;
+        }
+        return !(c in convCache) || !statuses.has(convCache[c].sessionId);
+      });
       if (missing.length > 0) {
         const rows = await ReviewLookupConversations(missing).catch(() => []);
         recordConvRows(rows);
+        const streams = useChatStreamsStore.getState().streams;
+        const latestStatuses = useSessionStatusStore.getState().statuses;
+        reconcilingStatus = true;
+        try {
+          for (const row of rows ?? []) {
+            if (!row?.conversation) continue;
+            convLookupEpoch[row.conversation] = targetEpoch;
+            // 仅在收到 review_live 信号重查、且该会话未挂活跃 LiveStream 时，
+            // 用最新落库状态修正 session-status-store 中可能过期的快照（避免旧 running 遮蔽 waiting）。
+            if (
+              staleBySignal.has(row.conversation) &&
+              row.exists &&
+              row.sessionId > 0 &&
+              row.agentStatus &&
+              !findActiveStreamForSession(streams, row.sessionId)
+            ) {
+              const prev = latestStatuses.get(row.sessionId);
+              const nextWaiting = row.agentStatus === "waiting";
+              if (
+                prev &&
+                (prev.agentStatus !== row.agentStatus ||
+                  prev.needsAttention !== nextWaiting)
+              ) {
+                useSessionStatusStore.getState().upsert(row.sessionId, {
+                  agentStatus: row.agentStatus as AgentStatus,
+                  needsAttention: nextWaiting,
+                  permissionMode: prev.permissionMode,
+                  bgRunning: prev.bgRunning,
+                });
+              }
+            }
+          }
+        } finally {
+          reconcilingStatus = false;
+        }
       }
       return readLiveSessions(conversations, convCache);
     },
@@ -1980,17 +2043,31 @@ export function createDesktopReviewPorts(): ReviewPorts {
         const nextKey = serializeLiveProjection(list, convCache);
         if (nextKey !== prevKey) {
           prevKey = nextKey;
-          cb();
+          if (!reconcilingStatus) cb();
         }
+      };
+      const onLiveSignal = () => {
+        cb();
       };
 
       const unsubStatus = useSessionStatusStore.subscribe(check);
       const unsubQueued = useQueuedMessagesStore.subscribe(check);
       const unsubStreams = useChatStreamsStore.subscribe(check);
+      liveChangeListeners.add(onLiveSignal);
+      if (liveChangeListeners.size === 1) {
+        stopLiveChangeEvents = EventsOn("config:changed", onLiveChangeEvent);
+      }
       return () => {
         unsubStatus();
         unsubQueued();
         unsubStreams();
+        if (
+          liveChangeListeners.delete(onLiveSignal) &&
+          liveChangeListeners.size === 0
+        ) {
+          stopLiveChangeEvents?.();
+          stopLiveChangeEvents = undefined;
+        }
       };
     },
 

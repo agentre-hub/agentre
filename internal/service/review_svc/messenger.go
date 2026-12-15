@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
@@ -17,8 +18,14 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
+
+// LiveChangeKind 是审阅关联会话实时态变化（等待批准 / 提问、应答恢复运行、轮次结束）时，
+// 通过 sync_svc.NotifyConfigChanged 推给桌面的轻量事件类别；前端仅刷新 liveSessions，
+// 不触发审阅详情与 diff 的重拉。
+const LiveChangeKind = "review_live"
 
 // sessionDeviceFingerprint 解析会话所在的执行设备指纹：远端会话取 ExecDeviceFingerprint，
 // 本机桌面会话（ExecDeviceFingerprint 为空）优先经 dispatch_svc.SessionPlace 解析，
@@ -44,17 +51,28 @@ func sessionDeviceFingerprint(ctx context.Context, sess *chat_entity.Session) de
 
 const maxDeliverAttempts = 3
 
+type sessionWatchEntry struct {
+	cancel func()
+}
+
 // chatMessenger 是 Messenger 的生产实现，直接建立在 chat_svc 与派发路由之上：
 //   - 发消息先调 Send；若会话忙（ChatSendInFlight）则 Enqueue；若 Enqueue 返回无进行中的轮
 //     （ChatSteerNoActive），在有界次数内重试 Send，避免忙等。
 //   - 新开会话走 chat_svc.Send(SessionID=0, AgentID, ProjectID)，与产品派发 agent 到项目同一条路。
+//   - 对已投递的会话挂接进程内事件订阅，把 waiting / 恢复 running / 结束等状态切换实时推给审阅界面。
 type chatMessenger struct {
 	chat chat_svc.ChatSvc
+
+	watchMu  sync.Mutex
+	watching map[int64]*sessionWatchEntry
 }
 
 // NewChatMessenger 构造基于 chat_svc 的消息投递器。
 func NewChatMessenger(chat chat_svc.ChatSvc) Messenger {
-	return &chatMessenger{chat: chat}
+	return &chatMessenger{
+		chat:     chat,
+		watching: make(map[int64]*sessionWatchEntry),
+	}
 }
 
 func (m *chatMessenger) chatSvc() chat_svc.ChatSvc {
@@ -62,6 +80,83 @@ func (m *chatMessenger) chatSvc() chat_svc.ChatSvc {
 		return m.chat
 	}
 	return chat_svc.Chat()
+}
+
+// watchSession 订阅指定会话的进程内流事件；同一会话去重，只在首次登记时启动监听。
+// 返回值表示本次调用是否新建了订阅（投递失败时仅撤销自己新建的条目）。
+func (m *chatMessenger) watchSession(svc chat_svc.ChatSvc, sessionID int64) bool {
+	if svc == nil || sessionID <= 0 {
+		return false
+	}
+	m.watchMu.Lock()
+	if m.watching == nil {
+		m.watching = make(map[int64]*sessionWatchEntry)
+	}
+	if _, exists := m.watching[sessionID]; exists {
+		m.watchMu.Unlock()
+		return false
+	}
+	ch, cancel := svc.SubscribeSessionEvents(sessionID)
+	if ch == nil {
+		m.watchMu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		return false
+	}
+	entry := &sessionWatchEntry{cancel: cancel}
+	m.watching[sessionID] = entry
+	m.watchMu.Unlock()
+
+	go m.runSessionWatch(sessionID, entry, ch)
+	return true
+}
+
+func (m *chatMessenger) unwatchSession(sessionID int64) {
+	if sessionID <= 0 {
+		return
+	}
+	m.watchMu.Lock()
+	entry, ok := m.watching[sessionID]
+	if ok {
+		delete(m.watching, sessionID)
+	}
+	m.watchMu.Unlock()
+	if ok && entry != nil && entry.cancel != nil {
+		entry.cancel()
+	}
+}
+
+func (m *chatMessenger) runSessionWatch(sessionID int64, entry *sessionWatchEntry, ch <-chan chat_svc.ChatStreamEvent) {
+	defer func() {
+		m.watchMu.Lock()
+		if m.watching[sessionID] == entry {
+			delete(m.watching, sessionID)
+		}
+		m.watchMu.Unlock()
+		if entry != nil && entry.cancel != nil {
+			entry.cancel()
+		}
+	}()
+
+	for ev := range ch {
+		switch ev.Kind {
+		case chat_svc.StreamSessionStatus:
+			if ev.SessionStatus != nil && (ev.SessionStatus.AgentStatus != "" || ev.SessionStatus.NeedsAttention) {
+				sync_svc.NotifyConfigChanged(LiveChangeKind)
+			}
+		case chat_svc.StreamToolPermissionRequest,
+			chat_svc.StreamAskUserQuestion,
+			chat_svc.StreamExecApproval:
+			sync_svc.NotifyConfigChanged(LiveChangeKind)
+		case chat_svc.StreamDone,
+			chat_svc.StreamError,
+			chat_svc.StreamAborted,
+			chat_svc.StreamClosed:
+			sync_svc.NotifyConfigChanged(LiveChangeKind)
+			return
+		}
+	}
 }
 
 func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text string, images []chat_svc.SendImage) DeliveryResult {
@@ -78,6 +173,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 		if sess == nil {
 			return DeliveryResult{Role: target.Role, State: DeliveryStateFailed, Conversation: conv, Err: "session not found"}
 		}
+		startedWatch := m.watchSession(svc, sess.ID)
 		for attempt := 0; attempt < maxDeliverAttempts; attempt++ {
 			resp, err := svc.Send(ctx, &chat_svc.SendRequest{
 				SessionID:             sess.ID,
@@ -100,6 +196,9 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 				}
 			}
 			if !hasErrCode(err, code.ChatSendInFlight) {
+				if startedWatch {
+					m.unwatchSession(sess.ID)
+				}
 				return DeliveryResult{
 					Role:         target.Role,
 					State:        DeliveryStateFailed,
@@ -133,6 +232,9 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 			if hasErrCode(enqErr, code.ChatSteerNoActive) {
 				continue
 			}
+			if startedWatch {
+				m.unwatchSession(sess.ID)
+			}
 			return DeliveryResult{
 				Role:         target.Role,
 				State:        DeliveryStateFailed,
@@ -142,6 +244,9 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 				AgentSyncID:  target.AgentSyncID,
 				Err:          enqErr.Error(),
 			}
+		}
+		if startedWatch {
+			m.unwatchSession(sess.ID)
 		}
 		return DeliveryResult{
 			Role:         target.Role,
@@ -172,6 +277,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 			Err:         err.Error(),
 		}
 	}
+	m.watchSession(svc, resp.SessionID)
 	res := DeliveryResult{
 		Role:        target.Role,
 		State:       DeliveryStateSent,

@@ -2,7 +2,9 @@ package review_svc_test
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	. "github.com/smartystreets/goconvey/convey"
@@ -19,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -28,6 +31,7 @@ type fakeChatSvc struct {
 	enqueueFn      func(ctx context.Context, req *chat_svc.EnqueueRequest) (*chat_svc.EnqueueResponse, error)
 	cancelQueuedFn func(ctx context.Context, req *chat_svc.CancelQueuedRequest) (*chat_svc.CancelQueuedResponse, error)
 	stopFn         func(ctx context.Context, req *chat_svc.StopRequest) (*chat_svc.StopResponse, error)
+	subscribeFn    func(sessionID int64) (<-chan chat_svc.ChatStreamEvent, func())
 }
 
 func (f *fakeChatSvc) Send(ctx context.Context, req *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
@@ -41,6 +45,14 @@ func (f *fakeChatSvc) CancelQueued(ctx context.Context, req *chat_svc.CancelQueu
 }
 func (f *fakeChatSvc) Stop(ctx context.Context, req *chat_svc.StopRequest) (*chat_svc.StopResponse, error) {
 	return f.stopFn(ctx, req)
+}
+func (f *fakeChatSvc) SubscribeSessionEvents(sessionID int64) (<-chan chat_svc.ChatStreamEvent, func()) {
+	if f.subscribeFn != nil {
+		return f.subscribeFn(sessionID)
+	}
+	ch := make(chan chat_svc.ChatStreamEvent)
+	close(ch)
+	return ch, func() {}
 }
 
 func TestChatMessenger_DeliveryFallbacks_CancelQueued_And_CanRunAgrctl(t *testing.T) {
@@ -200,6 +212,183 @@ func TestChatMessenger_DeliveryFallbacks_CancelQueued_And_CanRunAgrctl(t *testin
 			fresh := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleReviewer, AgentID: 2, ProjectID: 3}, "请审阅", nil)
 			So(fresh.State, ShouldEqual, review_svc.DeliveryStateSent)
 			So(fresh.DeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:desktop-self"))
+		})
+	})
+}
+
+func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
+	Convey("Given chatMessenger 投递审阅工作给会话", t, func() {
+		ctx := context.Background()
+		ctrl := gomock.NewController(t)
+		mockSess := mock_chat_repo.NewMockSessionRepo(ctrl)
+
+		prevSess := chat_repo.Session()
+		chat_repo.RegisterSession(mockSess)
+		t.Cleanup(func() { chat_repo.RegisterSession(prevSess) })
+
+		notifyCh := make(chan []string, 16)
+		sync_svc.SetConfigChangeEmitter(func(kinds []string) {
+			notifyCh <- append([]string(nil), kinds...)
+		})
+		t.Cleanup(func() { sync_svc.SetConfigChangeEmitter(nil) })
+
+		waitForNotify := func() ([]string, bool) {
+			select {
+			case kinds := <-notifyCh:
+				return kinds, true
+			case <-time.After(500 * time.Millisecond):
+				return nil, false
+			}
+		}
+
+		Convey("When 新开审阅者会话进入 waiting、应答后恢复 running、最后结束时，Then 实时发出 review_live 通知并清理订阅", func() {
+			evCh := make(chan chat_svc.ChatStreamEvent, 16)
+			var cancelMu sync.Mutex
+			canceled := false
+			subCalls := 0
+			fakeChat := &fakeChatSvc{
+				sendFn: func(_ context.Context, _ *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
+					return &chat_svc.SendResponse{SessionID: 42}, nil
+				},
+				subscribeFn: func(sessionID int64) (<-chan chat_svc.ChatStreamEvent, func()) {
+					So(sessionID, ShouldEqual, int64(42))
+					subCalls++
+					return evCh, func() {
+						cancelMu.Lock()
+						if !canceled {
+							canceled = true
+							close(evCh)
+						}
+						cancelMu.Unlock()
+					}
+				},
+			}
+			mockSess.EXPECT().Find(ctx, int64(42)).Return(&chat_entity.Session{
+				ID: 42, ConversationID: "conv-rev-42", AgentID: 2, Title: "Review",
+			}, nil)
+
+			m := review_svc.NewChatMessenger(fakeChat)
+			res := m.Deliver(ctx, review_svc.DeliveryTarget{
+				Role:      review_svc.DeliveryRoleReviewer,
+				AgentID:   2,
+				ProjectID: 3,
+			}, "请审阅", nil)
+			So(res.State, ShouldEqual, review_svc.DeliveryStateSent)
+			So(subCalls, ShouldEqual, 1)
+
+			// 逐 token 文本块不触发 review_live。
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamChunk, Delta: "thinking"}
+			select {
+			case got := <-notifyCh:
+				t.Fatalf("unexpected notification on StreamChunk: %v", got)
+			case <-time.After(40 * time.Millisecond):
+			}
+
+			// 会话进入 waiting（等待批准 / 提问）→ 发出 review_live。
+			evCh <- chat_svc.ChatStreamEvent{
+				Kind: chat_svc.StreamSessionStatus,
+				SessionStatus: &chat_svc.ChatSessionStatusPatch{
+					AgentStatus:    "waiting",
+					NeedsAttention: true,
+				},
+			}
+			got, ok := waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangeKind})
+
+			// 用户回答后恢复 running → 再次发出 review_live。
+			evCh <- chat_svc.ChatStreamEvent{
+				Kind: chat_svc.StreamSessionStatus,
+				SessionStatus: &chat_svc.ChatSessionStatusPatch{
+					AgentStatus:    "running",
+					NeedsAttention: false,
+				},
+			}
+			got, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangeKind})
+
+			// 轮次结束 → 发出 review_live 并自动取消订阅（不泄漏 goroutine）。
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamDone}
+			got, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangeKind})
+
+			deadline := time.Now().Add(500 * time.Millisecond)
+			for time.Now().Before(deadline) {
+				cancelMu.Lock()
+				done := canceled
+				cancelMu.Unlock()
+				if done {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			cancelMu.Lock()
+			So(canceled, ShouldBeTrue)
+			cancelMu.Unlock()
+		})
+
+		Convey("When 已有会话重复投递与投递失败时，Then 同会话去重订阅且失败不泄漏订阅", func() {
+			evCh := make(chan chat_svc.ChatStreamEvent, 8)
+			subCalls := 0
+			cancelCalls := 0
+			var mu sync.Mutex
+			fakeChat := &fakeChatSvc{
+				subscribeFn: func(sessionID int64) (<-chan chat_svc.ChatStreamEvent, func()) {
+					mu.Lock()
+					subCalls++
+					mu.Unlock()
+					ch := evCh
+					if sessionID == 99 {
+						ch = make(chan chat_svc.ChatStreamEvent, 1)
+					}
+					var once sync.Once
+					return ch, func() {
+						once.Do(func() {
+							mu.Lock()
+							cancelCalls++
+							mu.Unlock()
+							close(ch)
+						})
+					}
+				},
+			}
+			mockSess.EXPECT().FindByConversationID(ctx, "conv-dup").Return(&chat_entity.Session{
+				ID: 10, ConversationID: "conv-dup", AgentID: 2,
+			}, nil).Times(2)
+			fakeChat.sendFn = func(_ context.Context, req *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
+				if req.SessionID == 99 {
+					return nil, i18n.NewError(ctx, code.OperationFailed)
+				}
+				return &chat_svc.SendResponse{SessionID: req.SessionID}, nil
+			}
+
+			m := review_svc.NewChatMessenger(fakeChat)
+			r1 := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleOrigin, Conversation: "conv-dup"}, "1", nil)
+			So(r1.State, ShouldEqual, review_svc.DeliveryStateSent)
+			r2 := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleOrigin, Conversation: "conv-dup"}, "2", nil)
+			So(r2.State, ShouldEqual, review_svc.DeliveryStateSent)
+
+			mu.Lock()
+			So(subCalls, ShouldEqual, 1)
+			mu.Unlock()
+
+			// 失败投递不得留下未关闭的订阅。
+			mockSess.EXPECT().FindByConversationID(ctx, "conv-fail").Return(&chat_entity.Session{
+				ID: 99, ConversationID: "conv-fail", AgentID: 2,
+			}, nil)
+			rFail := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleOrigin, Conversation: "conv-fail"}, "x", nil)
+			So(rFail.State, ShouldEqual, review_svc.DeliveryStateFailed)
+
+			mu.Lock()
+			So(cancelCalls, ShouldEqual, 1)
+			mu.Unlock()
+
+			// 清理会话 10 的 watcher。
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamAborted}
+			_, ok := waitForNotify()
+			So(ok, ShouldBeTrue)
 		})
 	})
 }

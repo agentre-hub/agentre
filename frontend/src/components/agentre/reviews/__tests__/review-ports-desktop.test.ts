@@ -1508,4 +1508,76 @@ describe("review-ports-desktop", () => {
       }),
     );
   });
+
+  it("Given a review session without an active LiveStream, When review_live config:changed arrives, Then subscribeLive fires without review reload and liveSessions reflects waiting and recovery to running", async () => {
+    eventHandlers.clear();
+    useSessionStatusStore.getState().__reset();
+    useChatStreamsStore.setState({ streams: new Map() });
+    reviewLookupConversationsMock.mockReset();
+
+    // 初始状态：后端与 session-status-store 都显示 running（模拟后台审阅会话未在 ChatPanel 打开，但 ListChatAgents 曾写入过旧快照）。
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-rev-live",
+        sessionId: 77,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 5000,
+      },
+    ]);
+    useSessionStatusStore.getState().upsert(77, {
+      agentStatus: "running",
+      needsAttention: false,
+    });
+
+    const ports = createDesktopReviewPorts();
+    const initial = await ports.liveSessions!(["conv-rev-live"]);
+    expect(initial["conv-rev-live"].state).toBe("running");
+
+    const onReviewChange = vi.fn();
+    const onLiveChange = vi.fn();
+    const unsubReview = ports.subscribe(onReviewChange);
+    const unsubLive = ports.subscribeLive!(["conv-rev-live"], onLiveChange);
+
+    // 后端推 review_live：会话已进入 waiting，应只唤醒 subscribeLive（不触发 subscribe 重拉详情/diff）。
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-rev-live",
+        sessionId: 77,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: 6000,
+      },
+    ]);
+    for (const cb of eventHandlers.get("config:changed") ?? []) {
+      cb(["review_live"]);
+    }
+    expect(onLiveChange).toHaveBeenCalledTimes(1);
+    expect(onReviewChange).not.toHaveBeenCalled();
+
+    const waiting = await ports.liveSessions!(["conv-rev-live"]);
+    expect(waiting["conv-rev-live"].state).toBe("waiting");
+
+    // 用户回答后恢复 running，再次推 review_live → 回到 running。
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-rev-live",
+        sessionId: 77,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 7000,
+      },
+    ]);
+    for (const cb of eventHandlers.get("config:changed") ?? []) {
+      cb(["review_live"]);
+    }
+    expect(onLiveChange).toHaveBeenCalledTimes(2);
+    expect(onReviewChange).not.toHaveBeenCalled();
+
+    const resumed = await ports.liveSessions!(["conv-rev-live"]);
+    expect(resumed["conv-rev-live"].state).toBe("running");
+
+    unsubLive();
+    unsubReview();
+  });
 });
