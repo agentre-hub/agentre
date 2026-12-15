@@ -39,6 +39,13 @@ linters:
       - frontend
       # gitignored 的运行期证据目录(一次性探针 Go 程序),不是生产代码。
       - e2e/scratch
+    rules:
+      # 测试里的假服务端把固定夹具写回 ResponseWriter，不存在 XSS。gosec 的 G705 污点分析
+      # 在同一份代码上时报时不报，逐行 //nolint 会被 nolintlint 交替判成「多余」，只能在这里统一排除。
+      - path: _test\.go
+        linters:
+          - gosec
+        text: G705
 
 formatters:
   enable:
