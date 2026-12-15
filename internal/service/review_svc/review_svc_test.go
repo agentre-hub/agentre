@@ -31,6 +31,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo/mock_session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/service/attachment_svc/mock_attachment_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -861,5 +863,85 @@ func TestConcurrency_SameReviewSerialized(t *testing.T) {
 		wg.Wait()
 
 		So(overlap.Load(), ShouldEqual, int32(0))
+	})
+}
+
+func TestCreate_LocalSessionOriginDeviceFingerprint(t *testing.T) {
+	Convey("Given review_svc.Create 从会话发起无代码审阅", t, func() {
+		env := newReviewTestEnv(t)
+		mockRD := mock_remote_device_svc.NewMockRemoteDeviceSvc(env.ctrl)
+		prevRD := remote_device_svc.Default()
+		remote_device_svc.SetDefault(mockRD)
+		t.Cleanup(func() { remote_device_svc.SetDefault(prevRD) })
+
+		Convey("When 来源会话运行在本机桌面（ExecDeviceFingerprint 为空）时，Then 回填本机设备指纹作为 OriginDeviceFingerprint", func() {
+			mockRD.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:desktop-self"), nil).AnyTimes()
+			env.sessions.EXPECT().Find(env.ctx, int64(5)).Return(&chat_entity.Session{
+				ID:             5,
+				ProjectID:      3,
+				AgentID:        2,
+				ConversationID: "conv-local-5",
+				Title:          "设计文档",
+			}, nil)
+			env.agents.EXPECT().Find(env.ctx, int64(2)).Return(&agent_entity.Agent{
+				ID: 2, Name: "Coder", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-coder"},
+			}, nil).AnyTimes()
+			env.links.EXPECT().ListBySession(env.ctx, int64(5)).Return(nil, nil)
+			var saved *review_entity.Review
+			env.reviews.EXPECT().Create(env.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, r *review_entity.Review) error {
+				r.ID = 5
+				r.EnsureSyncID()
+				saved = r
+				return nil
+			})
+			env.activities.EXPECT().Append(env.ctx, gomock.Any()).Return(nil)
+			env.reviews.EXPECT().ResolveAgentIDs(env.ctx, gomock.Any()).Return(map[string]int64{"ag-coder": 2}, nil).AnyTimes()
+
+			res, err := env.svc.Create(env.ctx, &review_svc.CreateRequest{
+				ProjectID:       3,
+				Title:           "Export command design doc",
+				Note:            "请审阅设计文档",
+				OriginKind:      sharedreview.OriginSession,
+				OriginSessionID: 5,
+			})
+			So(err, ShouldBeNil)
+			So(saved.OriginDeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:desktop-self"))
+			So(res.Review.OriginDeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:desktop-self"))
+		})
+
+		Convey("When 来源会话运行在远端 agentred（ExecDeviceFingerprint 非空）时，Then 保留远端设备指纹", func() {
+			env.sessions.EXPECT().Find(env.ctx, int64(6)).Return(&chat_entity.Session{
+				ID:                    6,
+				ProjectID:             3,
+				AgentID:               2,
+				ConversationID:        "conv-remote-6",
+				Title:                 "远端会话",
+				ExecDeviceFingerprint: devicefp.Carrier("sha256:agentred-box"),
+			}, nil)
+			env.agents.EXPECT().Find(env.ctx, int64(2)).Return(&agent_entity.Agent{
+				ID: 2, Name: "Coder", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-coder"},
+			}, nil).AnyTimes()
+			env.links.EXPECT().ListBySession(env.ctx, int64(6)).Return(nil, nil)
+			var saved *review_entity.Review
+			env.reviews.EXPECT().Create(env.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, r *review_entity.Review) error {
+				r.ID = 6
+				r.EnsureSyncID()
+				saved = r
+				return nil
+			})
+			env.activities.EXPECT().Append(env.ctx, gomock.Any()).Return(nil)
+			env.reviews.EXPECT().ResolveAgentIDs(env.ctx, gomock.Any()).Return(map[string]int64{"ag-coder": 2}, nil).AnyTimes()
+
+			res, err := env.svc.Create(env.ctx, &review_svc.CreateRequest{
+				ProjectID:       3,
+				Title:           "Remote review",
+				Note:            "请审阅",
+				OriginKind:      sharedreview.OriginSession,
+				OriginSessionID: 6,
+			})
+			So(err, ShouldBeNil)
+			So(saved.OriginDeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:agentred-box"))
+			So(res.Review.OriginDeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:agentred-box"))
+		})
 	})
 }

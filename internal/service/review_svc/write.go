@@ -62,7 +62,7 @@ func (s *reviewSvc) Create(ctx context.Context, req *CreateRequest) (*MutationRe
 		originKind = sharedreview.OriginSession
 		originConv = sess.ConversationID
 		originTitle = sess.Title
-		originDevice = sess.ExecDeviceFingerprint
+		originDevice = sessionDeviceFingerprint(ctx, sess)
 		if sess.AgentID > 0 {
 			originAgentID = sess.AgentID
 			if ag, err := agent_repo.Agent().Find(ctx, sess.AgentID); err == nil && ag != nil {

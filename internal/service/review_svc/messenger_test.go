@@ -16,7 +16,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 type fakeChatSvc struct {
@@ -153,6 +156,50 @@ func TestChatMessenger_DeliveryFallbacks_CancelQueued_And_CanRunAgrctl(t *testin
 			ok, _, err = m.CanRunAgrctl(ctx, 3)
 			So(err, ShouldBeNil)
 			So(ok, ShouldBeFalse)
+		})
+
+		Convey("When 本机桌面会话投递（直发、排队与新开会话）且 ExecDeviceFingerprint 为空时，Then 回填本机设备指纹", func() {
+			mockRD := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+			prevRD := remote_device_svc.Default()
+			remote_device_svc.SetDefault(mockRD)
+			t.Cleanup(func() { remote_device_svc.SetDefault(prevRD) })
+			mockRD.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:desktop-self"), nil).AnyTimes()
+
+			// 已有本机会话直发
+			mockSess.EXPECT().FindByConversationID(ctx, "conv-local").Return(&chat_entity.Session{
+				ID: 11, ConversationID: "conv-local", AgentID: 2, Title: "Local",
+			}, nil)
+			fakeChat.sendFn = func(_ context.Context, _ *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
+				return &chat_svc.SendResponse{SessionID: 11}, nil
+			}
+			sent := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleOrigin, Conversation: "conv-local"}, "请改", nil)
+			So(sent.State, ShouldEqual, review_svc.DeliveryStateSent)
+			So(sent.DeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:desktop-self"))
+
+			// 已有本机会话排队
+			mockSess.EXPECT().FindByConversationID(ctx, "conv-local-busy").Return(&chat_entity.Session{
+				ID: 12, ConversationID: "conv-local-busy", AgentID: 2, Title: "LocalBusy",
+			}, nil)
+			fakeChat.sendFn = func(ctx context.Context, _ *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
+				return nil, i18n.NewError(ctx, code.ChatSendInFlight)
+			}
+			fakeChat.enqueueFn = func(_ context.Context, _ *chat_svc.EnqueueRequest) (*chat_svc.EnqueueResponse, error) {
+				return &chat_svc.EnqueueResponse{QueuedID: "q-12"}, nil
+			}
+			queued := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleOrigin, Conversation: "conv-local-busy"}, "请改", nil)
+			So(queued.State, ShouldEqual, review_svc.DeliveryStateQueued)
+			So(queued.DeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:desktop-self"))
+
+			// 新开本机会话
+			fakeChat.sendFn = func(_ context.Context, _ *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
+				return &chat_svc.SendResponse{SessionID: 13}, nil
+			}
+			mockSess.EXPECT().Find(ctx, int64(13)).Return(&chat_entity.Session{
+				ID: 13, ConversationID: "conv-new-13", AgentID: 2, Title: "NewLocal",
+			}, nil)
+			fresh := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleReviewer, AgentID: 2, ProjectID: 3}, "请审阅", nil)
+			So(fresh.State, ShouldEqual, review_svc.DeliveryStateSent)
+			So(fresh.DeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:desktop-self"))
 		})
 	})
 }

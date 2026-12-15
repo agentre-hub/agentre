@@ -8,6 +8,7 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
@@ -15,7 +16,31 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
+
+// sessionDeviceFingerprint 解析会话所在的执行设备指纹：远端会话取 ExecDeviceFingerprint，
+// 本机桌面会话（ExecDeviceFingerprint 为空）优先经 dispatch_svc.SessionPlace 解析，
+// 否则回退本机设备指纹，使同步到服务端的审阅记录能够供网页端按机器寻址未保存的桌面会话。
+func sessionDeviceFingerprint(ctx context.Context, sess *chat_entity.Session) devicefp.Carrier {
+	if sess != nil && sess.ExecDeviceFingerprint != "" {
+		return sess.ExecDeviceFingerprint
+	}
+	if sess != nil {
+		if d := dispatch_svc.Dispatch(); d != nil {
+			if place, err := d.SessionPlace(ctx, sess); err == nil && place != nil && place.Device != "" {
+				return place.Device
+			}
+		}
+	}
+	if rd := remote_device_svc.Default(); rd != nil {
+		if fp, err := rd.DeviceFingerprint(); err == nil && fp != "" {
+			return fp
+		}
+	}
+	return ""
+}
 
 const maxDeliverAttempts = 3
 
@@ -69,7 +94,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 					SessionID:         resp.SessionID,
 					AgentID:           sess.AgentID,
 					AgentSyncID:       target.AgentSyncID,
-					DeviceFingerprint: sess.ExecDeviceFingerprint,
+					DeviceFingerprint: sessionDeviceFingerprint(ctx, sess),
 					Title:             sess.Title,
 					Text:              text,
 				}
@@ -98,7 +123,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 					SessionID:         sess.ID,
 					AgentID:           sess.AgentID,
 					AgentSyncID:       target.AgentSyncID,
-					DeviceFingerprint: sess.ExecDeviceFingerprint,
+					DeviceFingerprint: sessionDeviceFingerprint(ctx, sess),
 					Title:             sess.Title,
 					QueueID:           enq.QueuedID,
 					Text:              text,
@@ -158,7 +183,7 @@ func (m *chatMessenger) Deliver(ctx context.Context, target DeliveryTarget, text
 	}
 	if sess, serr := chat_repo.Session().Find(ctx, resp.SessionID); serr == nil && sess != nil {
 		res.Conversation = sess.ConversationID
-		res.DeviceFingerprint = sess.ExecDeviceFingerprint
+		res.DeviceFingerprint = sessionDeviceFingerprint(ctx, sess)
 		if sess.Title != "" {
 			res.Title = sess.Title
 		}
