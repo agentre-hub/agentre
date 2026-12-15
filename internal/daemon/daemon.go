@@ -2229,7 +2229,7 @@ func (d *Daemon) closeRuntimeConnections(ctx context.Context) error {
 	results := make(chan error, len(owned))
 	for _, current := range owned {
 		go func(runtimeHandler *handlers.RuntimeHandlers) {
-			results <- runtimeHandler.Close(ctx)
+			results <- runtimeHandler.Shutdown(ctx)
 		}(current.handler)
 	}
 	var cleanupErr error

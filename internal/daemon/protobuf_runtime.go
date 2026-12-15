@@ -45,6 +45,10 @@ func (d *Daemon) bindProtobufConn(conn *protorpc.Conn) {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), daemonConnectionCleanupTimeout)
 		defer cancel()
 		_ = rh.Close(cleanupCtx)
+		// 已经进入流式运行的 Pi 轮次会活过发起它的连接，先把 handler 留在 runtimeHandlers
+		// 里直到轮次收尾，确保期间 daemon 关机（以及 lan.Run 先拆连接再调 d.shutdown）
+		// 仍能经 closeRuntimeConnections 回收它。
+		rh.WaitActivePiGenerations()
 		d.runtimeMu.Lock()
 		if d.runtimeHandlers[key] == rh {
 			delete(d.runtimeHandlers, key)
