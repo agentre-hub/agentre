@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectSettingsDialog } from "./project-settings-dialog";
 import type {
@@ -604,5 +604,184 @@ describe("Agentre 托管：网页端只读", () => {
     expect(
       within(section).queryByTestId("hosting-base-push-problems"),
     ).toBeNull();
+  });
+});
+
+describe("Agentre 托管：首次同步自动刷新", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const PENDING_SYNC: ProjectHostingView = {
+    state: "enabled",
+    repoUrl: ENABLED.repoUrl,
+    upstreamUrl: "https://github.com/demo/atlas.git",
+    tokenSet: true,
+    machines: ENABLED.machines,
+  };
+
+  it("Given hosting is enabled with an upstream and no first sync yet, When the background clone finishes, Then the last sync result appears without remounting and polling stops", async () => {
+    vi.useFakeTimers();
+    const synced: ProjectHostingView = {
+      ...PENDING_SYNC,
+      lastSync: { at: Date.now(), ok: true },
+    };
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockResolvedValueOnce(DISABLED)
+      .mockResolvedValueOnce(PENDING_SYNC)
+      .mockResolvedValueOnce(synced);
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: true,
+        view: PENDING_SYNC,
+      }),
+    );
+
+    open(hostingPort(load, { write }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByTestId("hosting-upstream"), {
+      target: { value: "https://github.com/demo/atlas.git" },
+    });
+    fireEvent.click(screen.getByTestId("hosting-enable"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent(
+      "Never synced",
+    );
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // 第一次轮询仍无结果：保持「Never synced」，继续下一次退避轮询。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent(
+      "Never synced",
+    );
+
+    // 第二次轮询拿到首次同步成功：就地更新，不再继续轮询。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent("OK");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("Given first sync polling is active, When a poll returns a failed sync result, Then the failure reason is shown and polling stops", async () => {
+    vi.useFakeTimers();
+    const failed: ProjectHostingView = {
+      ...PENDING_SYNC,
+      lastSync: { at: Date.now(), ok: false, reason: "令牌失效" },
+    };
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockResolvedValueOnce(PENDING_SYNC)
+      .mockResolvedValueOnce(failed);
+
+    open(hostingPort(load));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent(
+      "Never synced",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent(
+      "令牌失效",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("Given first sync polling is active, When the section unmounts, Then no further status reads happen", async () => {
+    vi.useFakeTimers();
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockResolvedValue(PENDING_SYNC);
+
+    const { unmount } = open(hostingPort(load));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given hosting is enabled without an upstream, Then no background polling is started", async () => {
+    vi.useFakeTimers();
+    const noUpstream: ProjectHostingView = {
+      state: "enabled",
+      repoUrl: ENABLED.repoUrl,
+      upstreamUrl: "",
+      tokenSet: false,
+    };
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockResolvedValue(noUpstream);
+
+    open(hostingPort(load));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given first sync never completes or transiently errors, Then polling stops after the bounded backoff limit without breaking the panel", async () => {
+    vi.useFakeTimers();
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockResolvedValueOnce(PENDING_SYNC)
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockResolvedValue(PENDING_SYNC);
+
+    open(hostingPort(load));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    // 1 次初始加载 + 有限次退避轮询，不再无限请求，且瞬时失败不把面板打成 loadFailed。
+    const callsAfterCap = load.mock.calls.length;
+    expect(callsAfterCap).toBeGreaterThan(2);
+    expect(callsAfterCap).toBeLessThanOrEqual(15);
+    expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent(
+      "Never synced",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(load).toHaveBeenCalledTimes(callsAfterCap);
   });
 });

@@ -60,6 +60,14 @@ const REMOTE_TONE: Record<ProjectHostingRemote, string> = {
   missing: "bg-button-fill text-muted-foreground",
 };
 
+/**
+ * 刚启用（或刚配置上游）且尚无首次同步结果时，server 正在后台克隆上游仓库。
+ * 用有上限的顺序退避轮询刷新状态：拿到首次结果、开始写操作、切换项目或卸载后立刻停止。
+ */
+const INITIAL_SYNC_POLL_DELAYS_MS = [
+  1_000, 1_500, 2_000, 3_000, 5_000, 5_000, 5_000, 5_000, 5_000, 5_000,
+] as const;
+
 export function HostingSection({ projectId, port }: HostingSectionProps) {
   const { t } = useUiTranslation();
   const [view, setView] = React.useState<ProjectHostingView | null>(null);
@@ -77,11 +85,11 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
   const [upstream, setUpstream] = React.useState("");
   const [token, setToken] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState(false);
-  // 相对时间要一个「现在」。渲染期调 Date.now() 是不纯的，挂载那一刻取一次即可
-  // （这一节没有会自己跳秒的东西）。
-  const [mountedNow] = React.useState(Date.now);
+  // 相对时间要一个「现在」。渲染期调 Date.now() 是不纯的，在挂载及每次拿到新状态时刷新。
+  const [now, setNow] = React.useState(Date.now);
 
   const apply = React.useCallback((next: ProjectHostingView) => {
+    setNow(Date.now());
     setView(next);
     // 停用后的视图也带着原来的上游：重新启用时原样带回，不把配置清掉。
     setUpstream(
@@ -153,15 +161,71 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
   };
 
   const readonly = port.readonly === true;
+  const awaitingInitialSync =
+    !readonly &&
+    !writing &&
+    loadState === "ready" &&
+    view?.state === "enabled" &&
+    Boolean(view.upstreamUrl) &&
+    !view.lastSync;
+
+  React.useEffect(() => {
+    if (!awaitingInitialSync) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const scheduleNext = () => {
+      if (cancelled || attempt >= INITIAL_SYNC_POLL_DELAYS_MS.length) {
+        return;
+      }
+      const delay = INITIAL_SYNC_POLL_DELAYS_MS[attempt++];
+      timer = setTimeout(() => {
+        timer = null;
+        void port.load(projectId).then(
+          (fresh) => {
+            if (cancelled) return;
+            setNow(Date.now());
+            if (fresh.state !== "enabled") {
+              apply(fresh);
+              return;
+            }
+            // 仅刷新视图状态，不覆盖用户正在输入框里编辑的上游地址或令牌。
+            setView(fresh);
+            if (!fresh.upstreamUrl || fresh.lastSync) {
+              return;
+            }
+            scheduleNext();
+          },
+          () => {
+            // 后台轮询遇到瞬时错误不打断当前已启用面板，按退避继续直到上限。
+            if (!cancelled) {
+              scheduleNext();
+            }
+          },
+        );
+      }, delay);
+    };
+
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [apply, awaitingInitialSync, port, projectId]);
+
   const sync = view?.state === "enabled" ? view.lastSync : undefined;
   const syncText = !sync
     ? t("projectSettings.hosting.never")
     : sync.ok
       ? t("projectSettings.hosting.syncOk", {
-          time: formatRelativeTime(sync.at, mountedNow, t),
+          time: formatRelativeTime(sync.at, now, t),
         })
       : t("projectSettings.hosting.syncFail", {
-          time: formatRelativeTime(sync.at, mountedNow, t),
+          time: formatRelativeTime(sync.at, now, t),
           reason: sync.reason ?? "",
         });
 
