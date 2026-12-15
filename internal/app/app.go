@@ -30,6 +30,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/orgtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	watcher "github.com/agentre-hub/agentre/internal/service/remote_device_watcher_svc"
+	"github.com/agentre-hub/agentre/internal/service/review_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -234,6 +235,10 @@ func (a *App) Startup(ctx context.Context) {
 	// 「Real-time refresh」、design decision 11）。
 	sync_svc.SetConfigChangeEmitter(func(kinds []string) {
 		wailsruntime.EventsEmit(a.ctx, sync_svc.ConfigChangedEvent, kinds)
+	})
+	// 审阅关联会话的实时态（等批准 / 提问、恢复运行、轮次结束）走自己的事件，只唤醒审阅界面。
+	review_svc.SetLiveEmitter(func() {
+		wailsruntime.EventsEmit(a.ctx, review_svc.LiveChangedEvent)
 	})
 
 	// Remote device watcher：注入 wails 事件 emitter,Boot 拉起所有 ACTIVE 设备的 watcher。

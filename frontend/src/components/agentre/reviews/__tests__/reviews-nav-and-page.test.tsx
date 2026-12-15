@@ -267,7 +267,7 @@ describe("reviews nav, routing, shortcut, and needs-me badge", () => {
         updatedAt: 2000,
       },
     ]);
-    act(() => emitEvent("config:changed", ["review_live"]));
+    act(() => emitEvent("review:live", undefined));
 
     await waitFor(() => expect(result.current).toBe(1));
     await waitFor(() => {
@@ -288,7 +288,7 @@ describe("reviews nav, routing, shortcut, and needs-me badge", () => {
         updatedAt: 3000,
       },
     ]);
-    act(() => emitEvent("config:changed", ["review_live"]));
+    act(() => emitEvent("review:live", undefined));
 
     await waitFor(() => expect(result.current).toBe(0));
     await waitFor(() => {

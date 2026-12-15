@@ -186,12 +186,13 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
         );
       }
     } else if (e.kind === "pushed") {
+      // 本轮更新的附件以轮次的清单差异为准（与第 1 轮同口径）；pushed 事件上的列表可能是整份清单。
       pushDelivery(
         e.id,
         e.round,
         e.at,
         e.actor,
-        e.updatedFiles ?? [],
+        roundOf(e.round)?.updatedFiles ?? e.updatedFiles ?? [],
         e.commits ?? [],
       );
     } else if (e.kind === "submitted") {

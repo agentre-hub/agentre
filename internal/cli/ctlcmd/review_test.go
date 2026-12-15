@@ -673,3 +673,48 @@ func TestReviewCLI_AttachmentOnlyCommentAndReply(t *testing.T) {
 	assert.Equal(t, 2, code)
 	assert.Contains(t, errOut, "--attach")
 }
+
+// 多行正文是审阅评论的常态：命令行原文进请求头时不能带原始换行（Go 的 HTTP 客户端拒发），
+// 审批卡上仍要看得出正文里的换行。
+func TestReviewCLI_MultiLineBodyStillSendsWithReadableCommandHeader(t *testing.T) {
+	f, srv := newFakeReviewExec(t)
+
+	code, _, errOut := runReviewCLI(t, srv, true, "", "update", "review", "#7", "--submit", "changes", "--body", "line1\nline2")
+	require.Equal(t, 0, code, errOut)
+	require.NotNil(t, f.lastAction.GetSubmit())
+	assert.Equal(t, "line1\nline2", f.lastAction.GetSubmit().GetSummary())
+	cmd := f.lastHeaders.Get(ctlCommandHeader)
+	assert.NotContains(t, cmd, "\n")
+	assert.Contains(t, cmd, `$'line1\nline2'`)
+}
+
+// 路径里带 @（npm scope、@2x 图）时不是图片坐标：只有 @ 后面是 X,Y 两个数字才按图钉解析。
+func TestReviewCLI_CommentLocationWithAtSignInPath(t *testing.T) {
+	f, srv := newFakeReviewExec(t)
+
+	code, _, errOut := runReviewCLI(t, srv, true, "", "update", "review", "#7", "--comment", "packages/@scope/x.ts:3", "--body", "Check")
+	require.Equal(t, 0, code, errOut)
+	ot := f.lastAction.GetOpenThread()
+	require.NotNil(t, ot)
+	assert.Equal(t, "packages/@scope/x.ts", ot.GetPath())
+	assert.Equal(t, int32(3), ot.GetStartLine())
+	assert.Equal(t, int32(3), ot.GetEndLine())
+
+	code, _, errOut = runReviewCLI(t, srv, true, "", "update", "review", "#7", "--comment", "shot@2x.png", "--body", "Blurry")
+	require.Equal(t, 0, code, errOut)
+	ot = f.lastAction.GetOpenThread()
+	require.NotNil(t, ot)
+	assert.Equal(t, sharedreview.AnchorFile, ot.GetAnchor())
+	assert.Equal(t, "shot@2x.png", ot.GetPath())
+
+	// 真正的坐标仍按图钉解析，越界仍报错。
+	code, _, errOut = runReviewCLI(t, srv, true, "", "update", "review", "#7", "--comment", "shot@2x.png@10,20", "--body", "Here")
+	require.Equal(t, 0, code, errOut)
+	ot = f.lastAction.GetOpenThread()
+	assert.Equal(t, sharedreview.AnchorImage, ot.GetAnchor())
+	assert.Equal(t, "shot@2x.png", ot.GetPath())
+	code, _, _ = runReviewCLI(t, srv, true, "", "update", "review", "#7", "--comment", "shot.png@120,20", "--body", "Out")
+	assert.Equal(t, 2, code)
+	code, _, _ = runReviewCLI(t, srv, true, "", "update", "review", "#7", "--comment", "shot.png@NaN,20", "--body", "Out")
+	assert.Equal(t, 2, code)
+}

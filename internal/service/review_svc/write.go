@@ -295,6 +295,14 @@ func (s *reviewSvc) Ready(ctx context.Context, req *ReadyRequest) (*MutationResu
 			if s.host == nil {
 				return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
 			}
+			// 推送会挪动托管分支：状态不允许重审时先拒绝，别让被拒的请求改了审阅者眼前的代码。
+			cur, err := toSharedReview(row)
+			if err != nil {
+				return nil, err
+			}
+			if err := sharedreview.CheckReadyStatus(cur); err != nil {
+				return nil, mapReviewError(ctx, err)
+			}
 			if err := s.host.PushSource(ctx, s.withOriginPushSource(ctx, row, target), row.SourceBranch); err != nil {
 				logger.Ctx(ctx).Warn("review_svc.Ready: push source branch failed",
 					zap.Int64("reviewId", row.ID), zap.String("branch", row.SourceBranch), zap.Error(err))

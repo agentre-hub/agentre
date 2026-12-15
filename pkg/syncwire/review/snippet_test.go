@@ -1,6 +1,7 @@
 package review
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,5 +36,22 @@ func TestLineSnippet(t *testing.T) {
 		_, err = LineSnippet("a\nb\n", "README.md", 2, 3)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "outside README.md (2 lines)")
+	})
+
+	t.Run("caps the snippet at MaxSnippetBytes on a whole-line boundary like the shared UI", func(t *testing.T) {
+		line := strings.Repeat("x", 39)
+		content := strings.Repeat(line+"\n", 1000)
+		got, err := LineSnippet(content, "big.go", 1, 1000)
+		require.NoError(t, err)
+		assert.Equal(t, 16384, MaxSnippetBytes)
+		assert.LessOrEqual(t, len(got), MaxSnippetBytes)
+		// 16384 / 40 = 409 整行（408 个换行 + 409*39 = 16359 字节）。
+		assert.Equal(t, 409, strings.Count(got, "\n")+1)
+		assert.True(t, strings.HasSuffix(got, line))
+
+		// 第一行本身就超过上限时不带片段。
+		got, err = LineSnippet(strings.Repeat("y", MaxSnippetBytes+1)+"\nz\n", "min.js", 1, 2)
+		require.NoError(t, err)
+		assert.Zero(t, len(got))
 	})
 }

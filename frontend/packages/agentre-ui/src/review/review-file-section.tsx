@@ -452,7 +452,9 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
             <TooLargeNotice path={f.path} />
           ) : isLargeCollapsed ? (
             <LargeFileNotice onExpand={handleExpandLarge} />
-          ) : state.status === "error" ? (
+          ) : state.status === "error" && isNear ? (
+            // 只有滚到附近的文件才显示错误卡：屏外后台预取失败仍保持占位高度，
+            // 不让视口上方的文件换成重试卡而跳动。
             <FileErrorNotice
               path={f.path}
               error={state.error}

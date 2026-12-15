@@ -1657,6 +1657,50 @@ describe("ReviewFiles", () => {
     });
   });
 
+  it("Given a background prefetch that fails When the file is far from the viewport Then it keeps its placeholder instead of an error card", async () => {
+    const files: ReviewFileChange[] = Array.from({ length: 12 }, (_, i) => ({
+      path: `src/err-${String(i).padStart(2, "0")}.ts`,
+      status: "modified",
+      added: 2,
+      deleted: 1,
+    }));
+    const fileAt = vi.fn(async (_id: string, _commit: string, path: string) => {
+      if (path === "src/err-11.ts") throw new Error("host offline");
+      return { content: `const v = "${path}";\n`, exists: true };
+    });
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail()}
+        range={{ kind: "all" }}
+        files={files}
+        baseCommit="base-1"
+        headCommit="head-1"
+        ports={createMockPorts({ fileAt })}
+      />,
+    );
+
+    await screen.findAllByTestId("review-pierre");
+    await waitFor(() =>
+      expect(fileAt).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        "src/err-11.ts",
+      ),
+    );
+    // 让失败的预取落定。
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const farSection = screen.getByTestId("review-file-section-src/err-11.ts");
+    expect(
+      within(farSection).getByTestId("review-file-placeholder"),
+    ).toBeInTheDocument();
+    expect(
+      within(farSection).queryByTestId("review-file-error-src/err-11.ts"),
+    ).not.toBeInTheDocument();
+  });
+
   it("Given files tab When rendered Then sticky file header uses an opaque surface token instead of translucent bg-field-fill", async () => {
     const files: ReviewFileChange[] = [
       {

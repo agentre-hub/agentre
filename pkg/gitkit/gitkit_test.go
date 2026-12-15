@@ -165,6 +165,27 @@ func TestHeads(t *testing.T) {
 		}
 	})
 
+	t.Run("branch sharing its name with a tag keeps the plain branch name", func(t *testing.T) {
+		dir := initTestRepo(t)
+		writeRepoFile(t, dir, "a.txt", []byte("hello\n"))
+		commitAll(t, dir, "init")
+		testGit(t, dir, nil, "branch", "release")
+		testGit(t, dir, nil, "tag", "release")
+
+		heads, err := (gitkit.Repo{Dir: dir}).Heads(ctx)
+		if err != nil {
+			t.Fatalf("Heads: %v", err)
+		}
+		names := make([]string, 0, len(heads))
+		for _, h := range heads {
+			names = append(names, h.Name)
+		}
+		slices.Sort(names)
+		if !slices.Equal(names, []string{"main", "release"}) {
+			t.Fatalf("expected [main release], got %v", names)
+		}
+	})
+
 	t.Run("worktree with multiple branches marks current branch", func(t *testing.T) {
 		dir := initTestRepo(t)
 		writeRepoFile(t, dir, "a.txt", []byte("hello\n"))

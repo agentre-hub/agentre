@@ -227,10 +227,26 @@ func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
 		t.Cleanup(func() { chat_repo.RegisterSession(prevSess) })
 
 		notifyCh := make(chan []string, 16)
-		sync_svc.SetConfigChangeEmitter(func(kinds []string) {
-			notifyCh <- append([]string(nil), kinds...)
+		review_svc.SetLiveEmitter(func() {
+			notifyCh <- []string{review_svc.LiveChangedEvent}
 		})
-		t.Cleanup(func() { sync_svc.SetConfigChangeEmitter(nil) })
+		t.Cleanup(func() { review_svc.SetLiveEmitter(nil) })
+		// 实时态不是一次写入：不许走 config:changed（侧栏与组织页会整体重拉）。
+		var configMu sync.Mutex
+		var configKinds [][]string
+		sync_svc.SetConfigChangeEmitter(func(kinds []string) {
+			configMu.Lock()
+			configKinds = append(configKinds, kinds)
+			configMu.Unlock()
+		})
+		t.Cleanup(func() {
+			sync_svc.SetConfigChangeEmitter(nil)
+			configMu.Lock()
+			defer configMu.Unlock()
+			if len(configKinds) > 0 {
+				t.Errorf("live session changes must not emit config:changed, got %v", configKinds)
+			}
+		})
 
 		waitForNotify := func() ([]string, bool) {
 			select {
@@ -294,7 +310,7 @@ func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
 			}
 			got, ok := waitForNotify()
 			So(ok, ShouldBeTrue)
-			So(got, ShouldResemble, []string{review_svc.LiveChangeKind})
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
 
 			// 用户回答后恢复 running → 再次发出 review_live。
 			evCh <- chat_svc.ChatStreamEvent{
@@ -306,13 +322,13 @@ func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
 			}
 			got, ok = waitForNotify()
 			So(ok, ShouldBeTrue)
-			So(got, ShouldResemble, []string{review_svc.LiveChangeKind})
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
 
 			// 轮次结束 → 发出 review_live 并自动取消订阅（不泄漏 goroutine）。
 			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamDone}
 			got, ok = waitForNotify()
 			So(ok, ShouldBeTrue)
-			So(got, ShouldResemble, []string{review_svc.LiveChangeKind})
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
 
 			deadline := time.Now().Add(500 * time.Millisecond)
 			for time.Now().Before(deadline) {

@@ -122,6 +122,40 @@ describe("buildTimeline", () => {
     });
   });
 
+  it("Given a pushed round whose round diff changed one of three re-delivered attachments When built Then the delivery lists only the changed file and keeps the description attachment", () => {
+    const detail = makeDetail({
+      round: 2,
+      description: "Round 2 note",
+      descriptionAttachments: [
+        { id: "att-a", name: "a.png", size: 1, mime: "image/png" },
+      ],
+      rounds: [
+        { n: 1, head: "aaa", at: 1000, commits: [] },
+        { n: 2, head: "bbb", at: 5000, commits: [], updatedFiles: ["b.png"] },
+      ],
+      timeline: [
+        { id: "e-1", at: 1000, actor: AUTHOR, kind: "created" },
+        {
+          id: "e-2",
+          at: 5000,
+          actor: AUTHOR,
+          kind: "pushed",
+          round: 2,
+          // 宿主可能把整份清单（而非本轮变化）带在 pushed 上。
+          updatedFiles: ["a.png", "b.png", "c.png"],
+        },
+      ],
+    });
+    const deliveries = buildTimeline(detail).filter(
+      (x) => x.type === "delivery",
+    );
+    expect(deliveries[1]).toMatchObject({
+      round: 2,
+      files: ["b.png"],
+      attachments: [{ id: "att-a", name: "a.png" }],
+    });
+  });
+
   it("Given threads and submissions When built Then groups threads ONLY via explicit threadIds on submitted event and leaves unreferenced threads standalone", () => {
     const thListed = makeCodeThread({
       id: "th-listed",

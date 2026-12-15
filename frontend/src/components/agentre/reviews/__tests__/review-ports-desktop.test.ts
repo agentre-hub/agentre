@@ -1524,7 +1524,7 @@ describe("review-ports-desktop", () => {
     );
   });
 
-  it("Given a review session without an active LiveStream, When review_live config:changed arrives, Then subscribeLive fires without review reload and liveSessions reflects waiting and recovery to running", async () => {
+  it("Given a review session without an active LiveStream, When the dedicated review:live event arrives, Then subscribeLive fires without review reload and liveSessions reflects waiting and recovery to running", async () => {
     eventHandlers.clear();
     useSessionStatusStore.getState().__reset();
     useChatStreamsStore.setState({ streams: new Map() });
@@ -1564,8 +1564,8 @@ describe("review-ports-desktop", () => {
         updatedAt: 6000,
       },
     ]);
-    for (const cb of eventHandlers.get("config:changed") ?? []) {
-      cb(["review_live"]);
+    for (const cb of eventHandlers.get("review:live") ?? []) {
+      cb(undefined);
     }
     expect(onLiveChange).toHaveBeenCalledTimes(1);
     expect(onReviewChange).not.toHaveBeenCalled();
@@ -1583,8 +1583,8 @@ describe("review-ports-desktop", () => {
         updatedAt: 7000,
       },
     ]);
-    for (const cb of eventHandlers.get("config:changed") ?? []) {
-      cb(["review_live"]);
+    for (const cb of eventHandlers.get("review:live") ?? []) {
+      cb(undefined);
     }
     expect(onLiveChange).toHaveBeenCalledTimes(2);
     expect(onReviewChange).not.toHaveBeenCalled();

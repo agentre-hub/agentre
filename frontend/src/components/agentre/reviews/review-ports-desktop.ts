@@ -215,18 +215,13 @@ export const REVIEW_SYNC_KINDS = new Set([
   "issue",
 ]);
 
-export const REVIEW_LIVE_CHANGE_KIND = "review_live";
+/** 后端审阅关联会话实时态的专用事件（review_svc.LiveChangedEvent）；不走 config:changed。 */
+export const REVIEW_LIVE_EVENT = "review:live";
 
 /** 判断 config:changed / sync:applied 载荷是否涉及审阅或关联任务，避免无关事件触发重拉 diff。 */
 export function isReviewEventRelevant(payload: unknown): boolean {
   if (!Array.isArray(payload) || payload.length === 0) return false;
   return payload.some((k) => typeof k === "string" && REVIEW_SYNC_KINDS.has(k));
-}
-
-/** 判断 config:changed 载荷是否包含审阅关联会话的实时态更新信号（仅刷 liveSessions，不重拉详情/diff）。 */
-export function isReviewLiveEvent(payload: unknown): boolean {
-  if (!Array.isArray(payload) || payload.length === 0) return false;
-  return payload.some((k) => k === REVIEW_LIVE_CHANGE_KIND);
 }
 
 const DEFAULT_UPLOAD_CHUNK_BYTES = 512 * 1024;
@@ -1273,15 +1268,14 @@ export function createDesktopReviewPorts(): ReviewPorts {
     for (const cb of [...changeListeners]) cb();
   };
 
-  // 关联会话实时态变更（review_live）独立分发：仅递增 liveEpoch 并唤醒 subscribeLive，
+  // 关联会话实时态变更（review:live）独立分发：仅递增 liveEpoch 并唤醒 subscribeLive，
   // 让未在 ChatPanel 打开的审阅会话也能实时重查状态，而不触发详情/diff 重拉。
   let liveEpoch = 0;
   let reconcilingStatus = false;
   const convLookupEpoch: Record<string, number> = {};
   const liveChangeListeners = new Set<() => void>();
   let stopLiveChangeEvents: (() => void) | undefined;
-  const onLiveChangeEvent = (payload: unknown) => {
-    if (!isReviewLiveEvent(payload)) return;
+  const onLiveChangeEvent = () => {
     liveEpoch++;
     for (const cb of [...liveChangeListeners]) cb();
   };
@@ -1982,7 +1976,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
 
     async liveSessions(conversations: string[]): Promise<LiveSessionsMap> {
       // 不把不存在的会话冻在 convCache 里：未命中已知存在映射的都重新查找。
-      // 状态 store 里还没有的会话，或收到 review_live 刷新信号后尚未重查的会话，也一并重查。
+      // 状态 store 里还没有的会话，或收到 review:live 刷新信号后尚未重查的会话，也一并重查。
       const targetEpoch = liveEpoch;
       const statuses = useSessionStatusStore.getState().statuses;
       const staleBySignal = new Set<string>();
@@ -2004,7 +1998,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
           for (const row of rows ?? []) {
             if (!row?.conversation) continue;
             convLookupEpoch[row.conversation] = targetEpoch;
-            // 仅在收到 review_live 信号重查、且该会话未挂活跃 LiveStream 时，
+            // 仅在收到 review:live 信号重查、且该会话未挂活跃 LiveStream 时，
             // 用最新落库状态修正 session-status-store 中可能过期的快照（避免旧 running 遮蔽 waiting）。
             if (
               staleBySignal.has(row.conversation) &&
@@ -2057,7 +2051,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
       const unsubStreams = useChatStreamsStore.subscribe(check);
       liveChangeListeners.add(onLiveSignal);
       if (liveChangeListeners.size === 1) {
-        stopLiveChangeEvents = EventsOn("config:changed", onLiveChangeEvent);
+        stopLiveChangeEvents = EventsOn(REVIEW_LIVE_EVENT, onLiveChangeEvent);
       }
       return () => {
         unsubStatus();

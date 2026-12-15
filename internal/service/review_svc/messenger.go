@@ -18,14 +18,34 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
-	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// LiveChangeKind 是审阅关联会话实时态变化（等待批准 / 提问、应答恢复运行、轮次结束）时，
-// 通过 sync_svc.NotifyConfigChanged 推给桌面的轻量事件类别；前端仅刷新 liveSessions，
-// 不触发审阅详情与 diff 的重拉。
-const LiveChangeKind = "review_live"
+// LiveChangedEvent 是审阅关联会话实时态变化（等待批准 / 提问、应答恢复运行、轮次结束）时
+// 推给桌面的专用事件；前端仅刷新 liveSessions，不触发审阅详情与 diff 的重拉。
+// 不走 config:changed：那条只在写入落库后发，侧栏与组织页收到任何载荷都会整体重拉。
+const LiveChangedEvent = "review:live"
+
+var (
+	liveEmitMu sync.Mutex
+	liveEmit   func()
+)
+
+// SetLiveEmitter 由 App.Startup 在 wails ctx 就绪后绑定；装配之前静默。
+func SetLiveEmitter(emit func()) {
+	liveEmitMu.Lock()
+	defer liveEmitMu.Unlock()
+	liveEmit = emit
+}
+
+func notifyLive() {
+	liveEmitMu.Lock()
+	emit := liveEmit
+	liveEmitMu.Unlock()
+	if emit != nil {
+		emit()
+	}
+}
 
 // sessionDeviceFingerprint 解析会话所在的执行设备指纹：远端会话取 ExecDeviceFingerprint，
 // 本机桌面会话（ExecDeviceFingerprint 为空）优先经 dispatch_svc.SessionPlace 解析，
@@ -143,17 +163,17 @@ func (m *chatMessenger) runSessionWatch(sessionID int64, entry *sessionWatchEntr
 		switch ev.Kind {
 		case chat_svc.StreamSessionStatus:
 			if ev.SessionStatus != nil && (ev.SessionStatus.AgentStatus != "" || ev.SessionStatus.NeedsAttention) {
-				sync_svc.NotifyConfigChanged(LiveChangeKind)
+				notifyLive()
 			}
 		case chat_svc.StreamToolPermissionRequest,
 			chat_svc.StreamAskUserQuestion,
 			chat_svc.StreamExecApproval:
-			sync_svc.NotifyConfigChanged(LiveChangeKind)
+			notifyLive()
 		case chat_svc.StreamDone,
 			chat_svc.StreamError,
 			chat_svc.StreamAborted,
 			chat_svc.StreamClosed:
-			sync_svc.NotifyConfigChanged(LiveChangeKind)
+			notifyLive()
 			return
 		}
 	}

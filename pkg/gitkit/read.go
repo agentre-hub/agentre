@@ -14,7 +14,8 @@ const zeroSHA = "0000000000000000000000000000000000000000"
 func (r Repo) Heads(ctx context.Context) ([]Head, error) {
 	res, err := r.run(ctx, runOpts{readOnly: true},
 		"for-each-ref",
-		"--format=%(HEAD)%00%(refname:short)%00%(objectname)",
+		// lstrip=2 而不是 short：分支与标签同名时 short 会写成 heads/<name>。
+		"--format=%(HEAD)%00%(refname:lstrip=2)%00%(objectname)",
 		"refs/heads",
 	)
 	if err != nil {

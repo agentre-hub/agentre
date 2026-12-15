@@ -408,21 +408,30 @@ func Create(in CreateInput, actor Actor, now int64) (Snapshot, []Activity, error
 	return Snapshot{Review: r}, []Activity{act}, nil
 }
 
+// CheckReadyStatus 判断审阅当前状态能否请求重审：只看状态，不看交付物。宿主在推送源分支等
+// 有副作用的准备之前先调它，避免一次注定被拒的重审也挪动了托管分支。
+func CheckReadyStatus(s Review) error {
+	if !IsOpen(s.Status) {
+		return ErrNotOpen
+	}
+	if s.Status != StatusChanges && s.Status != StatusApproved {
+		return ErrWrongStatus
+	}
+	// 没有代码的审阅「已通过」就是终点，只能改为需修改，不能再请求重审。
+	if s.Status == StatusApproved && !s.HasCode() {
+		return ErrWrongStatus
+	}
+	return nil
+}
+
 // Ready 在需修改或已通过（仅带代码）状态下且交付物有变化时开启下一轮待审。
 // 没有新提交、附件清单未变、完成清单未变且未写交付说明时返回 ErrNothingNew。
 func Ready(s Review, prev RoundState, a Actor, in ReadyInput, now int64) (Review, Activity, error) {
 	if err := validateActor(a); err != nil {
 		return Review{}, Activity{}, err
 	}
-	if !IsOpen(s.Status) {
-		return Review{}, Activity{}, ErrNotOpen
-	}
-	if s.Status != StatusChanges && s.Status != StatusApproved {
-		return Review{}, Activity{}, ErrWrongStatus
-	}
-	// 没有代码的审阅「已通过」就是终点，只能改为需修改，不能再请求重审。
-	if s.Status == StatusApproved && !s.HasCode() {
-		return Review{}, Activity{}, ErrWrongStatus
+	if err := CheckReadyStatus(s); err != nil {
+		return Review{}, Activity{}, err
 	}
 	if len(in.Deliverables.Note) > MaxNoteBytes {
 		return Review{}, Activity{}, &Error{Code: ErrTooLarge.Code, Detail: "note exceeds 256 KiB"}

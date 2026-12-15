@@ -489,6 +489,21 @@ func TestReady_NextRoundAndHostingPushFailure(t *testing.T) {
 			So(errCodeOf(err), ShouldEqual, code.ReviewPushFailed)
 			So(err.Error(), ShouldContainSubstring, "network")
 		})
+
+		Convey("When 托管项目的审阅还在待审（或已合并）时请求重审，Then 先按状态拒绝，不把源分支推到托管仓库", func() {
+			for _, st := range []string{sharedreview.StatusPending, sharedreview.StatusMerged} {
+				env := newReviewTestEnv(t)
+				row := makeReviewEntity(1, st, true, nil)
+				row.HostKind = sharedreview.HostServer
+				env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+				env.sessions.EXPECT().FindByConversationID(env.ctx, "conv-origin").Return(nil, nil).AnyTimes()
+
+				_, err := env.svc.Ready(env.ctx, &review_svc.ReadyRequest{ReviewID: 1, Note: "更新"})
+				So(err, ShouldNotBeNil)
+				So(errCodeOf(err), ShouldBeIn, []int{code.ReviewWrongStatus, code.ReviewNotOpen})
+				So(env.host.pushed, ShouldBeEmpty)
+			}
+		})
 	})
 }
 

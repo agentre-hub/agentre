@@ -113,12 +113,54 @@ func postEndpointWithHeaders(ctx context.Context, x *executor, body []byte, head
 	return nil, errors.New(msg)
 }
 
+// headerCommandLine 是进请求头的命令行原文：HTTP 头不许带控制字符（多行 --body 的换行会让
+// 请求在发出前就失败），含控制字符的参数改写成 shell 的 $'…' 形式，审批卡上照样看得出换行。
+func headerCommandLine(args []string) string {
+	parts := make([]string, 0, len(args)+1)
+	parts = append(parts, "agrctl")
+	for _, a := range args {
+		a = redactSecret(a)
+		if strings.IndexFunc(a, isHeaderControl) < 0 {
+			parts = append(parts, shellQuote(a))
+			continue
+		}
+		var b strings.Builder
+		b.WriteString("$'")
+		for _, r := range a {
+			switch r {
+			case '\\', '\'':
+				b.WriteByte('\\')
+				b.WriteRune(r)
+			case '\n':
+				b.WriteString(`\n`)
+			case '\r':
+				b.WriteString(`\r`)
+			case '\t':
+				b.WriteString(`\t`)
+			default:
+				if isHeaderControl(r) {
+					fmt.Fprintf(&b, `\x%02x`, r)
+				} else {
+					b.WriteRune(r)
+				}
+			}
+		}
+		b.WriteByte('\'')
+		parts = append(parts, b.String())
+	}
+	return strings.Join(parts, " ")
+}
+
+func isHeaderControl(r rune) bool {
+	return (r < 0x20 && r != '\t') || r == 0x7f
+}
+
 func reviewCallerHeaders(x *executor, s *sys, rawArgs []string) map[string]string {
 	if x.kind == execAccount {
 		return nil
 	}
 	h := map[string]string{
-		ctlCommandHeader: commandLine(rawArgs),
+		ctlCommandHeader: headerCommandLine(rawArgs),
 	}
 	switch {
 	case x.kind == execSession:
@@ -1029,18 +1071,11 @@ func parseCommentLocation(loc, side string) (*agentrewire.CtlReviewOpenThreadAct
 		}
 	}
 
-	// 图片坐标: NAME@X,Y
-	if at := strings.LastIndexByte(loc, '@'); at > 0 {
-		name := loc[:at]
-		coords := loc[at+1:]
-		xStr, yStr, ok := strings.Cut(coords, ",")
-		if !ok {
-			return nil, usageErrorf("invalid image coordinates %q (want NAME@X,Y)", loc)
-		}
-		xVal, err1 := strconv.ParseFloat(strings.TrimSpace(xStr), 64)
-		yVal, err2 := strconv.ParseFloat(strings.TrimSpace(yStr), 64)
-		if err1 != nil || err2 != nil || xVal < 0 || xVal > 100 || yVal < 0 || yVal > 100 {
-			return nil, usageErrorf("image coordinates %q must be percentages between 0 and 100", coords)
+	// 图片坐标: NAME@X,Y。只有 @ 后面是两个数字才算坐标——路径本身可以带 @
+	// （packages/@scope/x.ts、shot@2x.png），那些落到下面的行范围 / 整份附件分支。
+	if xVal, yVal, name, ok := splitImageCoords(loc); ok {
+		if !(xVal >= 0 && xVal <= 100 && yVal >= 0 && yVal <= 100) { // 也挡住 NaN
+			return nil, usageErrorf("image coordinates %q must be percentages between 0 and 100", loc[len(name)+1:])
 		}
 		if side != "" {
 			return nil, usageErrorf("--side cannot be used with image comments")
@@ -1078,6 +1113,24 @@ func parseCommentLocation(loc, side string) (*agentrewire.CtlReviewOpenThreadAct
 		Anchor: sharedreview.AnchorFile,
 		Path:   loc,
 	}, nil
+}
+
+// splitImageCoords 拆 NAME@X,Y；@ 之后不是「数字,数字」时 ok=false。
+func splitImageCoords(loc string) (x, y float64, name string, ok bool) {
+	at := strings.LastIndexByte(loc, '@')
+	if at <= 0 {
+		return 0, 0, "", false
+	}
+	xStr, yStr, found := strings.Cut(loc[at+1:], ",")
+	if !found {
+		return 0, 0, "", false
+	}
+	xVal, err1 := strconv.ParseFloat(strings.TrimSpace(xStr), 64)
+	yVal, err2 := strconv.ParseFloat(strings.TrimSpace(yStr), 64)
+	if err1 != nil || err2 != nil {
+		return 0, 0, "", false
+	}
+	return xVal, yVal, loc[:at], true
 }
 
 func parseLineRangeSpec(s string) (int, int, error) {
