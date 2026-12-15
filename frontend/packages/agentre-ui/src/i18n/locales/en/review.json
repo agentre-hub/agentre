@@ -330,6 +330,7 @@
       "baseCheckedOut": "Base is checked out: {{detail}}",
       "sourceMoved": "New commits since approval; request re-review first",
       "hostUnavailable": "Host is currently unavailable",
+      "hostOutdated": "Upgrade {{name}} to merge",
       "pushRejected": "Push was rejected",
       "authFailed": "Authentication failed; check credentials or token",
       "network": "Network error; could not reach remote",

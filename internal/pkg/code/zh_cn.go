@@ -363,7 +363,7 @@ var zhCN = map[int]string{
 	ReviewNotApproved:          "审阅尚未通过，不能合并",
 	ReviewSourceMoved:          "通过后源分支已有新提交，请重新审阅后再合并",
 	ReviewWrongStatus:          "当前审阅状态不允许此操作",
-	ReviewAmbiguousID:          "审阅标识匹配到多条记录，请提供更长前缀",
+	ReviewAmbiguousID:          "审阅标识匹配到多条记录，请提供同步标识末尾更多位，或用本机编号",
 	ReviewNotFound:             "审阅或目标条目不存在",
 	ReviewNotDraft:             "只能编辑或删除草稿状态的对话串",
 	ReviewNotAuthor:            "只能操作自己创建的内容",

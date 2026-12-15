@@ -212,6 +212,38 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     });
   });
 
+  // 规格「没有代码时写「交付了第 N 轮」与时间」：时间是这一轮交付的时间，不是审阅最近一次更新
+  it("no-code header shows when the latest round was delivered, not the last update", async () => {
+    const now = Date.now();
+    const detail = makeDetail({
+      id: "rev-delivered-at",
+      code: undefined,
+      host: undefined,
+      status: "pending",
+      round: 2,
+      updatedAt: now,
+      rounds: [
+        { n: 1, at: now - 5 * 86_400_000, commits: [] },
+        { n: 2, at: now - 3 * 86_400_000, commits: [] },
+      ],
+      timeline: [],
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-delivered-at"
+        ports={ports}
+        nav={createMockNav()}
+      />,
+    );
+
+    const meta = await screen.findByTestId("review-meta");
+    expect(meta).toHaveTextContent("交付了第 2 轮");
+    expect(meta).toHaveTextContent("3 天前");
+    expect(meta).not.toHaveTextContent("刚刚");
+  });
+
   it("Review 12 / 13 / 14: multi-round, agent reviewer, changes with upstream, and session/task navigation", async () => {
     const nav = createMockNav();
     const detail = makeDetail({

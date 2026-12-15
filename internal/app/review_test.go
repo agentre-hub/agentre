@@ -464,4 +464,13 @@ func TestReviewBindings_RequestReviewAndCanRunAgrctl(t *testing.T) {
 	require.Len(t, mRes.Deliveries, 1)
 	assert.Equal(t, "q-merge", mRes.Deliveries[0].QueueID)
 	assert.Equal(t, "审阅已合并", mRes.Deliveries[0].Text)
+
+	// 5. 规格「对方版本过旧时显示「需要升级 agentred / 桌面端」」：合并被拒保留「版本过旧」，不并成「宿主不可用」
+	mockReview.EXPECT().Merge(gomock.Any(), &review_svc.MergeRequest{ReviewRef: "rev-2", Method: "squash"}).
+		Return(nil, &review_svc.HostUnavailableError{Reason: review_svc.HostUnavailableOutdated, Detail: "agentred protocol outdated"})
+	oRes, err := a.MergeReview(ReviewMergeRequest{ReviewRef: "rev-2", Method: "squash"})
+	require.NoError(t, err)
+	assert.False(t, oRes.Ok)
+	assert.Equal(t, "host_outdated", oRes.ErrorCode)
+	assert.Equal(t, "agentred protocol outdated", oRes.Detail)
 }

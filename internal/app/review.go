@@ -680,9 +680,14 @@ func (a *App) MergeReview(req ReviewMergeRequest) (*ReviewMergeResultDTO, error)
 	if err != nil {
 		var uerr *review_svc.HostUnavailableError
 		if errors.As(err, &uerr) {
+			// 对方版本过旧单独给出，界面据此写「需要升级」而不是「宿主不可用」。
+			errorCode := "host_unavailable"
+			if uerr.Reason == review_svc.HostUnavailableOutdated {
+				errorCode = "host_outdated"
+			}
 			return &ReviewMergeResultDTO{
 				Ok:        false,
-				ErrorCode: "host_unavailable",
+				ErrorCode: errorCode,
 				Detail:    uerr.Detail,
 			}, nil
 		}

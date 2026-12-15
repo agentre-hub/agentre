@@ -711,6 +711,60 @@ describe("ReviewFiles", () => {
     expect(threadEl).toHaveAttribute("data-thread-id", "th-draft-jump");
   });
 
+  // 规格「未提交评论清单（…点击滚到那一行，表单不关闭）」：宿主不可用时对话串列在原因下方，点草稿也要滚到它
+  it("Given host unavailable When jumping from the draft list Then scrolls to the thread listed under the notice", async () => {
+    const draftThread = makeThread({
+      id: "th-draft-offline",
+      path: "src/target.ts",
+      startLine: 2,
+      endLine: 2,
+      draft: true,
+      messages: [
+        {
+          id: "m-o",
+          author: { kind: "me" },
+          at: Date.now(),
+          body: "Offline draft",
+        },
+      ],
+    });
+    const detail = makeDetail({ threads: [draftThread] });
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      files: vi.fn().mockResolvedValue({
+        ok: false,
+        reason: "offline",
+        host: { kind: "agentred", deviceName: "dev-box", online: false },
+      }),
+    });
+    const scrolled = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled(this.getAttribute("data-thread-id"));
+    };
+    try {
+      renderWithI18n(
+        <ReviewDetailPage
+          id={detail.id}
+          ports={ports}
+          nav={createMockNav()}
+          initialTab="overview"
+        />,
+      );
+
+      await screen.findByTestId("review-overview");
+      fireEvent.click(screen.getByTestId("submit-summary-toggle"));
+      fireEvent.click(await screen.findByTestId("submit-draft"));
+
+      await screen.findByTestId("review-host-unavailable");
+      await waitFor(() => {
+        expect(scrolled).toHaveBeenCalledWith("th-draft-offline");
+      });
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("Given lazily loaded file marked viewed When remounted unloaded with same commits Then stays viewed & collapsed with no fetch; When new round keeps content Then viewed again once loaded; When changed Then not viewed", async () => {
     const fileAt = vi.fn(
       (_id: string, commit: string, _path: string): Promise<FileAtResult> => {

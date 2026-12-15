@@ -83,7 +83,14 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
 
   const apply = React.useCallback((next: ProjectHostingView) => {
     setView(next);
-    setUpstream(next.state === "enabled" ? next.upstreamUrl : "");
+    // 停用后的视图也带着原来的上游：重新启用时原样带回，不把配置清掉。
+    setUpstream(
+      next.state === "enabled"
+        ? next.upstreamUrl
+        : next.state === "disabled"
+          ? (next.upstreamUrl ?? "")
+          : "",
+    );
     // 令牌永不回填：换了一份视图就把框清空。
     setToken("");
     setConfirmDelete(false);
@@ -157,6 +164,46 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
           time: formatRelativeTime(sync.at, mountedNow, t),
           reason: sync.reason ?? "",
         });
+
+  // 删除仓库要单独确认；启用中与停用后（仓库还在）共用同一组按钮。
+  const deleteControls = () =>
+    confirmDelete ? (
+      <span className="flex items-center gap-2">
+        <span
+          data-testid="hosting-delete-confirm-text"
+          className="text-2xs text-destructive-text"
+        >
+          {t("projectSettings.hosting.deleteConfirm")}
+        </span>
+        <Button
+          data-testid="hosting-delete-confirm"
+          variant="destructive"
+          size="xs"
+          disabled={writing}
+          onClick={() => runWrite({ kind: "deleteRepo" })}
+        >
+          {t("common.delete")}
+        </Button>
+        <Button
+          data-testid="hosting-delete-cancel"
+          variant="outline"
+          size="xs"
+          onClick={() => setConfirmDelete(false)}
+        >
+          {t("common.cancel")}
+        </Button>
+      </span>
+    ) : (
+      <Button
+        data-testid="hosting-delete"
+        variant="ghost"
+        size="xs"
+        className="text-destructive-text"
+        onClick={() => setConfirmDelete(true)}
+      >
+        {t("projectSettings.hosting.deleteRepo")}
+      </Button>
+    );
 
   const body = () => {
     if (loadState === "loading") {
@@ -247,12 +294,17 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
               aria-label={t("projectSettings.hosting.token")}
               value={token}
               onChange={(event) => setToken(event.target.value)}
-              placeholder={t("projectSettings.hosting.tokenPlaceholder")}
+              // 停用前已设置过令牌：照样只说「已设置」，不填就原样保留。
+              placeholder={
+                view.tokenSet
+                  ? t("projectSettings.hosting.tokenSet")
+                  : t("projectSettings.hosting.tokenPlaceholder")
+              }
               className="h-8 font-mono text-2xs"
             />
           </div>
           <Feedback error={error} upstreamError={upstreamError} />
-          <div className="flex items-center gap-2 pb-1">
+          <div className="flex flex-wrap items-center gap-2 pb-1">
             <Button
               data-testid="hosting-enable"
               size="xs"
@@ -261,6 +313,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
             >
               {t("projectSettings.hosting.enable")}
             </Button>
+            {view.repoExists ? deleteControls() : null}
           </div>
         </>
       );
@@ -442,43 +495,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
           >
             {t("projectSettings.hosting.disable")}
           </Button>
-          {confirmDelete ? (
-            <span className="flex items-center gap-2">
-              <span
-                data-testid="hosting-delete-confirm-text"
-                className="text-2xs text-destructive-text"
-              >
-                {t("projectSettings.hosting.deleteConfirm")}
-              </span>
-              <Button
-                data-testid="hosting-delete-confirm"
-                variant="destructive"
-                size="xs"
-                disabled={writing}
-                onClick={() => runWrite({ kind: "deleteRepo" })}
-              >
-                {t("common.delete")}
-              </Button>
-              <Button
-                data-testid="hosting-delete-cancel"
-                variant="outline"
-                size="xs"
-                onClick={() => setConfirmDelete(false)}
-              >
-                {t("common.cancel")}
-              </Button>
-            </span>
-          ) : (
-            <Button
-              data-testid="hosting-delete"
-              variant="ghost"
-              size="xs"
-              className="text-destructive-text"
-              onClick={() => setConfirmDelete(true)}
-            >
-              {t("projectSettings.hosting.deleteRepo")}
-            </Button>
-          )}
+          {deleteControls()}
         </div>
       </>
     );

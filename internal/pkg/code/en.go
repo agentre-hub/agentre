@@ -363,7 +363,7 @@ var enUS = map[int]string{
 	ReviewNotApproved:          "Review must be approved before merging",
 	ReviewSourceMoved:          "Source branch has new commits since approval; re-review before merging",
 	ReviewWrongStatus:          "This action is not allowed in the review's current status",
-	ReviewAmbiguousID:          "Review ID prefix matches multiple reviews; provide a longer prefix",
+	ReviewAmbiguousID:          "Review ID matches multiple reviews; provide more trailing characters of the sync ID, or the local number",
 	ReviewNotFound:             "Review or target item not found",
 	ReviewNotDraft:             "Only draft threads can be edited or deleted",
 	ReviewNotAuthor:            "You can only modify your own content",

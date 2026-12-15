@@ -170,7 +170,7 @@
       "fixBy": "交给 {{name}} 修改",
       "merged": "合并到 {{base}} · {{method}}",
       "upstreamOk": "已推送到上游",
-      "upstreamFail": "推送上游失败",
+      "upstreamFail": "上游推送失败",
       "closed": "关闭了审阅",
       "closedBy": "由 {{name}} 关闭",
       "reopened": "重新打开了审阅"
@@ -330,6 +330,7 @@
       "baseCheckedOut": "基线分支正被检出：{{detail}}",
       "sourceMoved": "通过后源分支有新提交，请先请求重审",
       "hostUnavailable": "宿主当前不可用",
+      "hostOutdated": "需要升级 {{name}} 才能合并",
       "pushRejected": "推送被拒绝",
       "authFailed": "认证失败，请检查凭据或令牌",
       "network": "网络错误，无法连接远端",

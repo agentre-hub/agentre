@@ -84,6 +84,8 @@ type HostingView struct {
 	Machines    []MachineView `json:"machines,omitempty"`
 	BasePush    *BasePushView `json:"basePush,omitempty"`
 	Empty       bool          `json:"empty,omitempty"`
+	// RepoExists 仅停用态使用：停用不删仓库，仓库还在时界面可单独确认删除。
+	RepoExists bool `json:"repoExists,omitempty"`
 }
 
 // HostingSvc 是桌面端 Git 托管应用服务接口。

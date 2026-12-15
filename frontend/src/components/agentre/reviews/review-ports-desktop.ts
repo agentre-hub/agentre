@@ -871,6 +871,8 @@ function mapMergeRefusal(code?: string): MergeRefusal | null {
       return "sourceMoved";
     case "host_unavailable":
       return "hostUnavailable";
+    case "host_outdated":
+      return "hostOutdated";
     case "push_rejected":
       return "pushRejected";
     case "auth_failed":

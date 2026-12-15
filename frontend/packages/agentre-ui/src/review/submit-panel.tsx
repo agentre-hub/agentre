@@ -43,6 +43,7 @@ import {
   isKnownUpstreamCode,
   notifyDelivery,
   personName,
+  useHostLabel,
 } from "./bits";
 import { effectiveChecklistMark } from "./checklist-rows";
 import { extractMentionAgentIds } from "./mentions";
@@ -914,6 +915,7 @@ export function ActionNotice({
   className?: string;
 }) {
   const { t } = useUiTranslation();
+  const hostLabel = useHostLabel();
   const base = r.code?.base ?? "";
   const staleApproval =
     r.status === "approved" && Boolean(r.code) && (r.newCommitsCount ?? 0) > 0;
@@ -969,7 +971,13 @@ export function ActionNotice({
         <XCircle aria-hidden="true" />
         <AlertTitle>{t("review.merge.refused")}</AlertTitle>
         <AlertDescription data-selectable-text="true">
-          <span>{t(`review.merge.${m.refusal.reason}`, { base, detail })}</span>
+          <span>
+            {t(`review.merge.${m.refusal.reason}`, {
+              base,
+              detail,
+              name: r.host ? hostLabel(r.host) : "",
+            })}
+          </span>
           {!interpolatesDetail && detail ? (
             <span className="mt-0.5 block text-2xs opacity-90">{detail}</span>
           ) : null}

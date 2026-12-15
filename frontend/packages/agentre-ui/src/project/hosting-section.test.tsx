@@ -232,6 +232,62 @@ describe("Agentre 托管：启用", () => {
     );
   });
 
+  // 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」
+  const DISABLED_KEPT: ProjectHostingView = {
+    ...DISABLED,
+    upstreamUrl: "https://github.com/demo/atlas.git",
+    tokenSet: true,
+    repoExists: true,
+  };
+
+  it("Given hosting was disabled with its repository kept, When re-enabled, Then the saved upstream is sent back unchanged and the token is left as it is", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({ ok: true, view: ENABLED }),
+    );
+    open(hostingPort(async () => DISABLED_KEPT, { write }));
+
+    const upstream = (await screen.findByTestId(
+      "hosting-upstream",
+    )) as HTMLInputElement;
+    expect(upstream.value).toBe("https://github.com/demo/atlas.git");
+    expect(
+      (screen.getByTestId("hosting-token") as HTMLInputElement).placeholder,
+    ).toBe("Set");
+
+    fireEvent.click(screen.getByTestId("hosting-enable"));
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "enable",
+        upstreamUrl: "https://github.com/demo/atlas.git",
+      }),
+    );
+  });
+
+  it("Given hosting was disabled with its repository kept, When delete is confirmed, Then the repository is deleted", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: true,
+        view: DISABLED,
+      }),
+    );
+    open(hostingPort(async () => DISABLED_KEPT, { write }));
+
+    fireEvent.click(await screen.findByTestId("hosting-delete"));
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("hosting-delete-confirm"));
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledExactlyOnceWith("p1", {
+        kind: "deleteRepo",
+      }),
+    );
+  });
+
+  it("Given hosting was never enabled, Then there is no repository to delete", async () => {
+    open(hostingPort(async () => DISABLED));
+    await screen.findByTestId("hosting-enable");
+    expect(screen.queryByTestId("hosting-delete")).toBeNull();
+  });
+
   it.each([
     "http://github.com/demo/atlas.git",
     "git@github.com:demo/atlas.git",

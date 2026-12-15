@@ -870,6 +870,27 @@ func TestReview_ApprovalPolicy_MergeAndCloseRequireApproval(t *testing.T) {
 		require.NotNil(t, resp.GetReviewAction().GetRefusal())
 		assert.Equal(t, "not_approved", resp.GetReviewAction().GetRefusal().GetCode())
 	})
+
+	// 规格「推送失败则不创建审阅并返回原因」「拒绝原因与界面一致」：带参数的错误码不能在 agrctl 里丢掉原因
+	t.Run("push failure refusal keeps its cause", func(t *testing.T) {
+		rev := &fakeReviewGateway{err: i18n.NewError(context.Background(), code.ReviewPushFailed, "remote rejected: quota")}
+		h, _, _ := newReviewTestHandler(rev, newFakeAttachmentGateway())
+		rec := postCtlProto(t, h, "sess-tok", nil, &agentrewire.CtlRequest{
+			Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+				Action: &agentrewire.CtlReviewAction_Create{Create: &agentrewire.CtlReviewCreateAction{
+					Review: &agentrewire.CtlReview{
+						Title: "Implement CLI",
+						Host:  &agentrewire.CtlReviewHost{Kind: sharedreview.HostMachine},
+					},
+				}},
+			}},
+		})
+		resp := decodeCtlResponse(t, rec)
+		require.NotNil(t, resp.GetReviewAction().GetRefusal())
+		assert.Equal(t, "push_failed", resp.GetReviewAction().GetRefusal().GetCode())
+		assert.Contains(t, resp.GetReviewAction().GetRefusal().GetDetail(), "remote rejected: quota")
+		assert.NotContains(t, resp.GetReviewAction().GetRefusal().GetDetail(), "MISSING")
+	})
 }
 
 func TestAttachment_PutChunkedAndGetWithVisibility(t *testing.T) {

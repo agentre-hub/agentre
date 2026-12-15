@@ -360,7 +360,7 @@ export function ReviewDetailPage({
     scrollUntilSettled(
       () =>
         document.querySelector(
-          `[data-testid="review-files"] [data-testid="review-thread"][data-thread-id="${escaped}"], [data-testid="review-host-offline"] [data-thread-id="${escaped}"]`,
+          `[data-testid="review-files"] [data-testid="review-thread"][data-thread-id="${escaped}"], [data-testid="review-host-unavailable"] [data-thread-id="${escaped}"]`,
         ),
       "center",
     );
@@ -854,7 +854,9 @@ function DetailHeader({
         ) : (
           <>
             <span>{t("review.conv.delivered", { round: r.round })}</span>
-            <span>· {formatRelativeTime(r.updatedAt, now, t)}</span>
+            <span>
+              · {formatRelativeTime(latestRound?.at ?? r.updatedAt, now, t)}
+            </span>
           </>
         )}
         {work.map((w) => (

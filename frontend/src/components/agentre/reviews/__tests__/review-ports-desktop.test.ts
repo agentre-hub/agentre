@@ -359,6 +359,21 @@ describe("review-ports-desktop", () => {
     });
   });
 
+  // 规格「对方版本过旧时显示「需要升级 agentred / 桌面端」」：合并被拒的原因要保留「版本过旧」
+  it("Given merge refused by an outdated peer, When mapMergeResult runs, Then reason is hostOutdated", () => {
+    expect(
+      mapMergeResult({
+        ok: false,
+        errorCode: "host_outdated",
+        detail: "agentred protocol outdated",
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "hostOutdated",
+      detail: "agentred protocol outdated",
+    });
+  });
+
   it("Given session stores hold running, waiting, queued, and unknown sessions, When readLiveSessions runs, Then it extracts step, ask, and queuedIds without streaming subscriptions", () => {
     useSessionStatusStore.getState().upsert(42, {
       agentStatus: "running",

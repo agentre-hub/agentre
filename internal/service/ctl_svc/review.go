@@ -1026,9 +1026,11 @@ func reviewErrorToRefusal(err error) *agentrewire.CtlReviewActionRefusal {
 		if !ok {
 			refCode = "failed"
 		}
-		detail := i18n.T(context.Background(), he.Code)
+		// 错误里已格式化好的原话优先：带参数的错误码（推送失败、宿主不可用的具体原因）
+		// 用 i18n.T 重新取模板会丢掉原因。
+		detail := he.Msg
 		if detail == "" {
-			detail = he.Msg
+			detail = i18n.T(context.Background(), he.Code)
 		}
 		if detail == "" {
 			detail = err.Error()

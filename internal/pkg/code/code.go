@@ -521,7 +521,7 @@ const (
 	ReviewNotApproved                         // 审阅尚未通过，不能合并
 	ReviewSourceMoved                         // 通过后源分支有新提交，需要重新审阅后再合并
 	ReviewWrongStatus                         // 当前审阅状态不允许此操作
-	ReviewAmbiguousID                         // 审阅标识前缀匹配到多条审阅，请提供更长前缀
+	ReviewAmbiguousID                         // 审阅标识（同步标识末尾）匹配到多条审阅，请提供更多位或本机编号
 	ReviewNotFound                            // 审阅或对话串不存在
 	ReviewNotDraft                            // 只能编辑或删除尚未发布的草稿对话串
 	ReviewNotAuthor                           // 只能操作自己创建的内容

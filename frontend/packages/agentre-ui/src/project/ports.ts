@@ -404,7 +404,15 @@ export interface ProjectHostingBasePush {
  */
 export type ProjectHostingView =
   | { state: "signedOut" }
-  | { state: "disabled"; repoUrl: string }
+  | {
+      state: "disabled";
+      repoUrl: string;
+      /** 停用前保存的上游地址：重新启用时原样带回，不丢配置。 */
+      upstreamUrl?: string;
+      tokenSet?: boolean;
+      /** 停用只停同步、不删仓库：仓库还在时可以单独确认删除。 */
+      repoExists?: boolean;
+    }
   | {
       state: "enabled";
       repoUrl: string;

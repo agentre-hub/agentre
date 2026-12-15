@@ -224,6 +224,43 @@ func TestHostingSvc_StatusAndCacheRules(t *testing.T) {
 			So(v4.State, ShouldEqual, hosting_svc.StateSignedOut)
 			So(reviewInvalidations.Load(), ShouldBeGreaterThanOrEqualTo, 1)
 		})
+
+		// 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」：
+		// 停用后的视图仍带着上游配置（重新启用不丢）并标明仓库还在（可单独删除）；从未启用过的没有仓库。
+		Convey("When 托管已停用但仓库还在，Then 视图带上游地址、令牌已设置与仓库存在；从未启用的项目没有仓库", func() {
+			admin.repos = []server_svc.GitRepoInfo{{
+				ProjectSyncID:    "proj-sync-1",
+				URL:              "https://app.agentrehub.com/git/proj-sync-1.git",
+				UpstreamURL:      "https://github.com/org/repo.git",
+				UpstreamTokenSet: true,
+				Enabled:          false,
+			}}
+			projRepo.EXPECT().Find(gomock.Any(), int64(1)).Return(&project_entity.Project{ID: 1, Name: "demo", Path: "/repo", SyncID: "proj-sync-1"}, nil).AnyTimes()
+			projRepo.EXPECT().Find(gomock.Any(), int64(2)).Return(&project_entity.Project{ID: 2, Name: "fresh", Path: "/fresh", SyncID: "proj-sync-2"}, nil).AnyTimes()
+			locRepo.EXPECT().ListByProject(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+
+			svc := hosting_svc.New(hosting_svc.Deps{
+				ServerState:           func(context.Context) (*server_state_entity.ServerState, error) { return loggedInServerState(), nil },
+				ServerAdmin:           admin,
+				Projects:              projRepo,
+				ProjectLocations:      locRepo,
+				MachineGit:            mGit,
+				InvalidateReviewCache: func() { reviewInvalidations.Add(1) },
+			})
+
+			v, err := svc.Status(context.Background(), 1, true)
+			So(err, ShouldBeNil)
+			So(v.State, ShouldEqual, hosting_svc.StateDisabled)
+			So(v.UpstreamURL, ShouldEqual, "https://github.com/org/repo.git")
+			So(v.TokenSet, ShouldBeTrue)
+			So(v.RepoExists, ShouldBeTrue)
+
+			fresh, err := svc.Status(context.Background(), 2, true)
+			So(err, ShouldBeNil)
+			So(fresh.State, ShouldEqual, hosting_svc.StateDisabled)
+			So(fresh.RepoExists, ShouldBeFalse)
+			So(fresh.UpstreamURL, ShouldBeEmpty)
+		})
 	})
 }
 

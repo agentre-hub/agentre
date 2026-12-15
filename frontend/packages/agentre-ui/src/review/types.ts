@@ -531,6 +531,8 @@ export type MergeRefusal =
   | "baseCheckedOut"
   | "sourceMoved"
   | "hostUnavailable"
+  /** 宿主机器上的 agentred / 桌面端版本过旧，要先升级。 */
+  | "hostOutdated"
   | "pushRejected"
   | "authFailed"
   | "network"

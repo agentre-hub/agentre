@@ -408,7 +408,7 @@ func Create(in CreateInput, actor Actor, now int64) (Snapshot, []Activity, error
 	return Snapshot{Review: r}, []Activity{act}, nil
 }
 
-// Ready 在需修改或已通过状态下且交付物有变化时开启下一轮待审。
+// Ready 在需修改或已通过（仅带代码）状态下且交付物有变化时开启下一轮待审。
 // 没有新提交、附件清单未变、完成清单未变且未写交付说明时返回 ErrNothingNew。
 func Ready(s Review, prev RoundState, a Actor, in ReadyInput, now int64) (Review, Activity, error) {
 	if err := validateActor(a); err != nil {
@@ -418,6 +418,10 @@ func Ready(s Review, prev RoundState, a Actor, in ReadyInput, now int64) (Review
 		return Review{}, Activity{}, ErrNotOpen
 	}
 	if s.Status != StatusChanges && s.Status != StatusApproved {
+		return Review{}, Activity{}, ErrWrongStatus
+	}
+	// 没有代码的审阅「已通过」就是终点，只能改为需修改，不能再请求重审。
+	if s.Status == StatusApproved && !s.HasCode() {
 		return Review{}, Activity{}, ErrWrongStatus
 	}
 	if len(in.Deliverables.Note) > MaxNoteBytes {

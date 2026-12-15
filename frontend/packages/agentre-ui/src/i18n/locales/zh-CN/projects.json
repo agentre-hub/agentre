@@ -43,7 +43,7 @@
     },
     "hosting": {
       "title": "Agentre 托管",
-      "needLogin": "登录后才能启用托管",
+      "needLogin": "需要登录",
       "loadFailed": "托管状态没读到。",
       "enable": "启用托管",
       "disable": "停用托管",

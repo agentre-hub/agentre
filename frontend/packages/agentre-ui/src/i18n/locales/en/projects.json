@@ -43,7 +43,7 @@
     },
     "hosting": {
       "title": "Agentre hosting",
-      "needLogin": "Sign in to enable hosting",
+      "needLogin": "Sign-in required",
       "loadFailed": "Couldn't read the hosting state.",
       "enable": "Enable hosting",
       "disable": "Disable hosting",

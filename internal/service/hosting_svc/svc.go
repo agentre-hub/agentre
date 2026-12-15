@@ -729,10 +729,17 @@ func (s *hostingSvc) buildView(ctx context.Context, serverURL string, proj *proj
 		if ok && strings.TrimSpace(info.URL) != "" {
 			repoURL = info.URL
 		}
-		return &HostingView{
+		view := &HostingView{
 			State:   StateDisabled,
 			RepoURL: repoURL,
 		}
+		// 停用不删仓库：仓库还在时带上原来的上游配置（重新启用原样带回），并允许单独删除。
+		if ok {
+			view.UpstreamURL = info.UpstreamURL
+			view.TokenSet = info.UpstreamTokenSet
+			view.RepoExists = true
+		}
+		return view
 	}
 	repoURL := info.URL
 	if strings.TrimSpace(repoURL) == "" {

@@ -381,6 +381,37 @@ describe("ReviewDetailPage", () => {
     expect(alert).toHaveTextContent("src/a.ts");
   });
 
+  // 规格「对方版本过旧时显示「需要升级 agentred / 桌面端」」：合并被拒同样写明要升级哪台
+  it("Given approved review on an outdated machine When merge is refused Then says which host needs upgrading", async () => {
+    const detail = makeDetail({
+      status: "approved",
+      host: { kind: "agentred", deviceName: "dev-box", online: true },
+    });
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      merge: vi.fn().mockResolvedValue({
+        ok: false,
+        reason: "hostOutdated",
+        detail: "agentred protocol outdated",
+      }),
+    });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id={detail.id}
+        ports={ports}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+        initialTab="files"
+      />,
+    );
+
+    fireEvent.click(await screen.findByTestId("review-merge"));
+    const alert = await screen.findByTestId("merge-refused");
+    expect(alert).toHaveTextContent("需要升级 dev-box 才能合并");
+    expect(alert).not.toHaveTextContent("宿主当前不可用");
+  });
+
   it("Given merged review with upstream failure When rendered Then shows outcome line and upstream retry button", async () => {
     const detail = makeDetail({
       status: "merged",

@@ -724,6 +724,25 @@ describe("Agentre 托管接缝", () => {
     delete window.go;
   });
 
+  // 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」
+  it("停用后仓库还在时带回上游地址并可删除仓库", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValue({
+      state: "disabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+      upstreamUrl: "https://github.com/org/repo.git",
+      tokenSet: true,
+      repoExists: true,
+    });
+
+    renderDrawer();
+    const upstream = (await screen.findByTestId(
+      "hosting-upstream",
+    )) as HTMLInputElement;
+    expect(upstream.value).toBe("https://github.com/org/repo.git");
+    expect(screen.getByTestId("hosting-delete")).toBeTruthy();
+  });
+
   it("未登录时展示需要登录态", async () => {
     mockProject();
     hostingBindings.ProjectHostingGet.mockResolvedValue({ state: "signedOut" });

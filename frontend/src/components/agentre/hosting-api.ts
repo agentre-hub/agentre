@@ -41,6 +41,7 @@ type RawHostingView = {
   repoUrl?: string;
   upstreamUrl?: string;
   tokenSet?: boolean;
+  repoExists?: boolean;
   lastSync?: {
     at: number;
     ok: boolean;
@@ -72,6 +73,9 @@ function toHostingView(raw: RawHostingView): ProjectHostingView {
     return {
       state: "disabled",
       repoUrl: raw.repoUrl ?? "",
+      upstreamUrl: raw.upstreamUrl || undefined,
+      tokenSet: Boolean(raw.tokenSet),
+      repoExists: Boolean(raw.repoExists),
     };
   }
   return {

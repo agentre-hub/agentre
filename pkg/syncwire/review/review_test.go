@@ -358,6 +358,19 @@ func TestReady_DeliverablesAndChecklistIDReuse(t *testing.T) {
 		require.ErrorIs(t, err, review.ErrNothingNew)
 	})
 
+	// 规格「没有代码的审阅没有「已合并」，「已通过」就是终点（仍可改为需修改）」：不能再请求重审
+	t.Run("approved no-code review is terminal and refuses ready", func(t *testing.T) {
+		approved, _, err := review.Submit(snap.Review, userActor(), review.SubmitInput{
+			Verdict: review.VerdictApprove, ViewedRound: 1,
+		}, 2500)
+		require.NoError(t, err)
+		require.Equal(t, review.StatusApproved, approved.Status)
+		_, _, err = review.Ready(approved, prev, agentAuthor(), review.ReadyInput{
+			Deliverables: review.Deliverables{Note: "one more thing"},
+		}, 3000)
+		require.ErrorIs(t, err, review.ErrWrongStatus)
+	})
+
 	t.Run("same bytes under same name without note refused", func(t *testing.T) {
 		_, _, err := review.Ready(r, prev, agentAuthor(), review.ReadyInput{
 			Deliverables: review.Deliverables{
