@@ -829,8 +829,9 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(body) == "" {
-			return usageErrorf("--comment requires --body (or --body-file)")
+		// 评论可以只有附件没有文字。
+		if strings.TrimSpace(body) == "" && len(p.values("attach")) == 0 {
+			return usageErrorf("--comment requires --body (or --body-file) or --attach")
 		}
 		loc := strings.TrimSpace(last(p, "comment"))
 		side := strings.TrimSpace(last(p, "side"))
@@ -873,8 +874,8 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(body) == "" {
-			return usageErrorf("--reply requires --body (or --body-file)")
+		if strings.TrimSpace(body) == "" && len(p.values("attach")) == 0 {
+			return usageErrorf("--reply requires --body (or --body-file) or --attach")
 		}
 		atts, err := uploadReviewAttachments(context.Background(), x, p.values("attach"), sharedreview.MaxCommentAttachments)
 		if err != nil {

@@ -393,6 +393,24 @@ func TestCreate_CodeAndNoCode_IssueLink_HostingPush(t *testing.T) {
 				Reviewers:       []sharedreview.Reviewer{{Kind: sharedreview.ActorUser}},
 			})
 			So(errCodeOf(err), ShouldEqual, code.ReviewPushFailed)
+			// 规格「推送失败则不创建审阅并返回原因」
+			So(err.Error(), ShouldContainSubstring, "remote rejected")
+		})
+
+		Convey("When 源分支在宿主上不存在时，Then 拒绝发起并在错误里说明原因", func() {
+			env := newReviewTestEnv(t)
+			env.host.target = review_svc.Target{Kind: sharedreview.HostMachine, DeviceFingerprint: "sha256:self", Path: "/repo"}
+			env.host.rngErr = &review_svc.HostUnavailableError{Reason: review_svc.HostUnavailableMissing, Detail: `ref "feat/gone" not found`}
+
+			_, err := env.svc.Create(env.ctx, &review_svc.CreateRequest{
+				ProjectID:    3,
+				Title:        "源分支不存在",
+				SourceBranch: "feat/gone",
+				BaseBranch:   "main",
+				Reviewers:    []sharedreview.Reviewer{{Kind: sharedreview.ActorUser}},
+			})
+			So(errCodeOf(err), ShouldEqual, code.ReviewHostUnavailableDetail)
+			So(err.Error(), ShouldContainSubstring, `ref "feat/gone" not found`)
 		})
 
 		Convey("When 发起无代码审阅且没有交付内容时，Then 返回 ReviewNothingToReview", func() {
@@ -450,6 +468,7 @@ func TestReady_NextRoundAndHostingPushFailure(t *testing.T) {
 				Note:     "更新",
 			})
 			So(errCodeOf(err), ShouldEqual, code.ReviewPushFailed)
+			So(err.Error(), ShouldContainSubstring, "network")
 		})
 	})
 }
@@ -503,6 +522,40 @@ func TestSubmit_Matrix_Fixer_MultiReviewer_NoCode_DraftMarks(t *testing.T) {
 			So(res.Review.OriginConversation, ShouldEqual, "conv-new-ag-fixer")
 			So(res.Review.OriginAgentSyncID, ShouldEqual, "ag-fixer")
 			So(env.messenger.delivered[0].target.Conversation, ShouldEqual, "")
+		})
+
+		Convey("When agent 发起、没有会话的审阅提交需修改且未另选修复人，Then 为发起 agent 新开会话投递并记为来源会话", func() {
+			// 规格「修改人（有来源会话或发起 agent 时直接显示…）」：发起 agent 就是修改人，消息不能被丢掉。
+			env := newReviewTestEnv(t)
+			row := makeReviewEntity(1, sharedreview.StatusPending, true, nil)
+			row.OriginKind = sharedreview.OriginAgent
+			row.OriginConversation = ""
+			row.OriginTitle = ""
+			env.agents.EXPECT().Find(env.ctx, int64(2)).Return(&agent_entity.Agent{
+				ID: 2, Name: "Origin", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-origin"},
+			}, nil).AnyTimes()
+			env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+			env.activities.EXPECT().ListByReview(env.ctx, int64(1)).Return([]*review_entity.Activity{
+				{ID: 1, ReviewID: 1, Kind: sharedreview.ActivityCreated, Round: 1},
+			}, nil)
+			env.threads.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+			env.comments.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+			env.marks.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+			env.reviews.EXPECT().Update(env.ctx, gomock.Any()).Return(nil).Times(2)
+			env.activities.EXPECT().Append(env.ctx, gomock.Any()).Return(nil)
+			env.reviews.EXPECT().ResolveAgentIDs(env.ctx, gomock.Any()).Return(map[string]int64{"ag-origin": 2}, nil).AnyTimes()
+
+			res, err := env.svc.Submit(env.ctx, &review_svc.SubmitRequest{
+				ReviewID: 1,
+				Verdict:  sharedreview.VerdictChanges,
+				Summary:  "请修",
+			})
+			So(err, ShouldBeNil)
+			So(res.Delivery, ShouldNotBeNil)
+			So(env.messenger.delivered, ShouldHaveLength, 1)
+			So(env.messenger.delivered[0].target.AgentSyncID, ShouldEqual, "ag-origin")
+			So(env.messenger.delivered[0].target.Conversation, ShouldEqual, "")
+			So(res.Review.OriginConversation, ShouldEqual, "conv-new-ag-origin")
 		})
 
 		Convey("When 投递失败时，Then 审阅状态变更仍保留不回滚且返回 DeliveryStateFailed", func() {

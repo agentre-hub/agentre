@@ -165,6 +165,46 @@ describe("ChangesPanel StartReviewButton", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens NewReviewDialog when the only open review of the session is on another branch", async () => {
+    const onOpenReview = vi.fn();
+    sourceOfSessionMock.mockResolvedValueOnce({
+      sessionId: 10,
+      conversation: "conv-10",
+      projectId: 3,
+      agentId: 2,
+      agentSyncId: "ag-2",
+      deviceFingerprint: "",
+      cwd: "/repo",
+      originTitle: "实现功能",
+      issueId: 0,
+      issueSyncId: "",
+    });
+    reviewsOfConversationMock.mockResolvedValueOnce([
+      {
+        id: 77,
+        syncId: "rev-other-77",
+        sourceBranch: "feat/old",
+        status: "pending",
+      },
+    ]);
+
+    render(
+      <StartReviewButton
+        sessionId={10}
+        projectId={3}
+        gitAvailable={true}
+        branch="feat/new"
+        onOpenReview={onOpenReview}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("changes-start-review"));
+    // 规格「会话里手动发起」：打开新建对话框并预填项目、源分支、来源会话。
+    await waitFor(() =>
+      expect(screen.getByTestId("new-review-dialog-mock")).toBeInTheDocument(),
+    );
+    expect(onOpenReview).not.toHaveBeenCalled();
+  });
+
   it("shows toast.error when ReviewSourceOfSession rejects", async () => {
     sourceOfSessionMock.mockRejectedValueOnce(new Error("session gone"));
 

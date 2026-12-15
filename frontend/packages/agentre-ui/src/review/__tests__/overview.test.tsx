@@ -612,6 +612,9 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
 
       await screen.findByTestId("review-overview");
       expect(screen.queryByTestId("review-composer")).not.toBeInTheDocument();
+      // 规格「已合并 / 已关闭」：同一位置（状态框）显示由谁、什么时候合并或关闭。
+      const box = screen.getByTestId("review-status-box");
+      expect(within(box).getByTestId("review-outcome")).toBeInTheDocument();
       expect(screen.queryByTestId("reviewer-add")).not.toBeInTheDocument();
       expect(
         screen.queryByTestId(`reviewer-remove-${SAMPLE_REVIEWER_AGENT.id}`),

@@ -774,3 +774,71 @@ func TestLocalRepo_EndToEnd_LifecycleAndRefusals(t *testing.T) {
 		assert.Equal(t, sharedreview.StatusApproved, res.Review.Status)
 	})
 }
+
+// 规格「发起审阅」：项目、机器、目录、源分支从会话推断；启用托管时先推源分支。
+// 托管裸仓库的 HEAD 是默认分支，不能当成会话当前分支；会话本地的分支要能被选为源分支。
+func TestBranches_HostedFromSession_UsesSessionCheckout(t *testing.T) {
+	Convey("Given 启用托管的项目从会话列分支", t, func() {
+		env := newReviewTestEnv(t)
+		var headsTargets []review_svc.Target
+		dh := &dynamicHost{
+			resolveFn: func(_ context.Context, _, sessionID int64) (review_svc.Target, error) {
+				tg := review_svc.Target{Kind: sharedreview.HostServer, ProjectSyncID: "proj-sync", ProjectID: 3}
+				if sessionID > 0 {
+					tg.PushDeviceFingerprint = "sha256:self"
+					tg.PushPath = "/repo/wt"
+				}
+				return tg, nil
+			},
+			headsFn: func(_ context.Context, target review_svc.Target) (review_svc.HostHeads, error) {
+				headsTargets = append(headsTargets, target)
+				if target.Kind == sharedreview.HostServer {
+					return review_svc.HostHeads{
+						Heads:       []gitkit.Head{{Name: "main", SHA: "srv-main", Current: true}, {Name: "old", SHA: "srv-old"}},
+						DefaultBase: "main",
+					}, nil
+				}
+				return review_svc.HostHeads{
+					Heads:       []gitkit.Head{{Name: "main", SHA: "loc-main"}, {Name: "feat/x", SHA: "loc-feat", Current: true}},
+					DefaultBase: "main",
+				}, nil
+			},
+		}
+		env.svc = review_svc.New(review_svc.Options{
+			Host:      dh,
+			Messenger: env.messenger,
+			Issues:    env.issueMover,
+			Tx:        passThroughTx{},
+			Now:       func() int64 { return 1700000000000 },
+		})
+
+		Convey("When 带会话列分支，Then 当前分支取会话检出的分支、会话本地分支并入列表、默认基线仍取托管仓库", func() {
+			res, err := env.svc.Branches(env.ctx, &review_svc.BranchesRequest{ProjectID: 3, SessionID: 9})
+			So(err, ShouldBeNil)
+			So(res.DefaultBase, ShouldEqual, "main")
+			var current []string
+			names := map[string]bool{}
+			for _, h := range res.Heads {
+				names[h.Name] = true
+				if h.Current {
+					current = append(current, h.Name)
+				}
+			}
+			So(current, ShouldResemble, []string{"feat/x"})
+			So(names["feat/x"], ShouldBeTrue)
+			So(names["old"], ShouldBeTrue)
+			So(names["main"], ShouldBeTrue)
+			So(len(res.Heads), ShouldEqual, 3)
+			So(len(headsTargets), ShouldEqual, 2)
+			So(headsTargets[1].Kind, ShouldEqual, sharedreview.HostMachine)
+			So(headsTargets[1].Path, ShouldEqual, "/repo/wt")
+		})
+
+		Convey("When 不带会话列分支，Then 只列托管仓库分支", func() {
+			res, err := env.svc.Branches(env.ctx, &review_svc.BranchesRequest{ProjectID: 3})
+			So(err, ShouldBeNil)
+			So(len(res.Heads), ShouldEqual, 2)
+			So(len(headsTargets), ShouldEqual, 1)
+		})
+	})
+}

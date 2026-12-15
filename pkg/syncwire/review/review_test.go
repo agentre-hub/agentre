@@ -782,6 +782,10 @@ func TestHelpers_TextAnchorableAndAttachmentID(t *testing.T) {
 		assert.False(t, review.IsTextAnchorable("text/plain", []byte{0xff, 0xfe, 0xfd}))
 		assert.False(t, review.IsTextAnchorable("image/png", []byte("not really binary bytes")))
 		assert.False(t, review.IsTextAnchorable("application/pdf", []byte("%PDF-1.7")))
+		// 规格「打开安全」：HTML、SVG 等一律只能下载，不按纯文本行评论。
+		assert.False(t, review.IsTextAnchorable("text/html; charset=utf-8", []byte("<p>hi</p>")))
+		assert.False(t, review.IsTextAnchorable("application/xhtml+xml", []byte("<html/>")))
+		assert.False(t, review.IsTextAnchorable("image/svg+xml", []byte("<svg/>")))
 	})
 
 	t.Run("AttachmentID and ResolveAttachmentID", func(t *testing.T) {

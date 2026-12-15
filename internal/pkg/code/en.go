@@ -368,11 +368,13 @@ var enUS = map[int]string{
 	ReviewNotDraft:             "Only draft threads can be edited or deleted",
 	ReviewNotAuthor:            "You can only modify your own content",
 	ReviewCommentAlreadyTaken:  "This comment has already been taken by the agent and cannot be withdrawn",
-	ReviewPushFailed:           "Failed to push source branch to hosted repository",
+	ReviewPushFailed:           "Failed to push source branch to hosted repository: %s",
 	ReviewArrangeUnavailable:   "This session cannot run agrctl to arrange a review",
 	ReviewArrangePending:       "An arrange-into-review request is already pending for this session",
 	ReviewConversationNotFound: "Target review conversation not found",
 	ReviewHostUnavailable:      "Review host is currently unavailable",
+
+	ReviewHostUnavailableDetail: "Review host is currently unavailable: %s",
 
 	HostingInvalidProject: "Project not found or not yet synced",
 	HostingNotLoggedIn:    "Sign in to your Agentre account first",

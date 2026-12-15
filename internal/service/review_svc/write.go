@@ -121,7 +121,7 @@ func (s *reviewSvc) Create(ctx context.Context, req *CreateRequest) (*MutationRe
 		if err != nil {
 			logger.Ctx(ctx).Warn("review_svc.Create: resolve host target failed",
 				zap.Int64("projectId", projectID), zap.Int64("sessionId", req.OriginSessionID), zap.Error(err))
-			return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
+			return nil, i18n.NewError(ctx, code.ReviewHostUnavailableDetail, hostErrDetail(err))
 		}
 		hostTarget = target
 		// 启用托管的项目从会话发起时，先将源分支推到托管仓库；推送失败则拒绝发起。
@@ -129,7 +129,7 @@ func (s *reviewSvc) Create(ctx context.Context, req *CreateRequest) (*MutationRe
 			if err := s.host.PushSource(ctx, hostTarget, sourceBranch); err != nil {
 				logger.Ctx(ctx).Warn("review_svc.Create: push source branch failed",
 					zap.Int64("projectId", projectID), zap.String("branch", sourceBranch), zap.Error(err))
-				return nil, i18n.NewError(ctx, code.ReviewPushFailed)
+				return nil, i18n.NewError(ctx, code.ReviewPushFailed, hostErrDetail(err))
 			}
 		}
 		// 只要宿主可从本机读取，始终以宿主返回的 BaseSHA / HeadSHA / Commits 为准；
@@ -139,7 +139,7 @@ func (s *reviewSvc) Create(ctx context.Context, req *CreateRequest) (*MutationRe
 			if reason, _, ok := HostUnavailableReasonOf(err); !ok || reason != HostUnavailableOtherDesktop || headSHA == "" {
 				logger.Ctx(ctx).Warn("review_svc.Create: host range failed",
 					zap.Int64("projectId", projectID), zap.String("base", baseBranch), zap.String("head", sourceBranch), zap.Error(err))
-				return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
+				return nil, i18n.NewError(ctx, code.ReviewHostUnavailableDetail, hostErrDetail(err))
 			}
 		} else {
 			headSHA = rng.Head
@@ -294,7 +294,7 @@ func (s *reviewSvc) Ready(ctx context.Context, req *ReadyRequest) (*MutationResu
 			if err := s.host.PushSource(ctx, target, row.SourceBranch); err != nil {
 				logger.Ctx(ctx).Warn("review_svc.Ready: push source branch failed",
 					zap.Int64("reviewId", row.ID), zap.String("branch", row.SourceBranch), zap.Error(err))
-				return nil, i18n.NewError(ctx, code.ReviewPushFailed)
+				return nil, i18n.NewError(ctx, code.ReviewPushFailed, hostErrDetail(err))
 			}
 		}
 		if s.host != nil {
@@ -303,7 +303,7 @@ func (s *reviewSvc) Ready(ctx context.Context, req *ReadyRequest) (*MutationResu
 				if reason, _, ok := HostUnavailableReasonOf(err); !ok || reason != HostUnavailableOtherDesktop || headSHA == "" {
 					logger.Ctx(ctx).Warn("review_svc.Ready: host range failed",
 						zap.Int64("reviewId", row.ID), zap.Error(err))
-					return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
+					return nil, i18n.NewError(ctx, code.ReviewHostUnavailableDetail, hostErrDetail(err))
 				}
 			} else {
 				headSHA = rng.Head
@@ -829,14 +829,20 @@ func (s *reviewSvc) Submit(ctx context.Context, req *SubmitRequest) (*MutationRe
 	var mainDelivery *DeliveryResult
 	var deliveries []DeliveryResult
 
+	// 没有指定修复 Agent、也没有来源会话、但有发起 agent 时，发起 agent 就是修改人：为它新开会话。
+	newSessionAgentID, newSessionAgentSyncID := fixAgentID, fixAgentSyncID
+	if newSessionAgentSyncID == "" && row.OriginConversation == "" && strings.TrimSpace(row.OriginAgentSyncID) != "" {
+		newSessionAgentID, newSessionAgentSyncID = row.OriginAgentID, row.OriginAgentSyncID
+	}
+
 	if changesMsgText != "" && s.messenger != nil {
 		var d DeliveryResult
-		if fixAgentSyncID != "" {
+		if newSessionAgentSyncID != "" {
 			// 指定了修复 Agent 时始终生效：为它新开会话，并把审阅的来源会话/Agent/标题/设备更新为该会话。
 			d = s.messenger.Deliver(ctx, DeliveryTarget{
 				Role:        DeliveryRoleOrigin,
-				AgentID:     fixAgentID,
-				AgentSyncID: fixAgentSyncID,
+				AgentID:     newSessionAgentID,
+				AgentSyncID: newSessionAgentSyncID,
 				ProjectID:   row.ProjectID,
 				Title:       row.Title,
 			}, changesMsgText, nil)
@@ -844,8 +850,8 @@ func (s *reviewSvc) Submit(ctx context.Context, req *SubmitRequest) (*MutationRe
 				if d.Conversation != "" {
 					row.OriginKind = sharedreview.OriginSession
 					row.OriginConversation = d.Conversation
-					row.OriginAgentID = fixAgentID
-					row.OriginAgentSyncID = fixAgentSyncID
+					row.OriginAgentID = newSessionAgentID
+					row.OriginAgentSyncID = newSessionAgentSyncID
 					if d.Title != "" {
 						row.OriginTitle = d.Title
 					}

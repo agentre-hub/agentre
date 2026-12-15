@@ -481,7 +481,7 @@ func ChecklistView(rounds []RoundChecklist, marks []Mark, actor Actor) []Checkli
 
 // ── 纯辅助函数：文本可锚定判断与附件短标识 ──────────────────────────────────
 
-// IsTextAnchorable 报告一份附件能否按行评论：非已知二进制 MIME、体积不超过 1 MiB、
+// IsTextAnchorable 报告一份附件能否按行评论：非已知二进制或只能下载的 MIME、体积不超过 1 MiB、
 // 不含 NUL 字节且为合法 UTF-8。
 func IsTextAnchorable(mime string, data []byte) bool {
 	baseMIME := strings.TrimSpace(strings.ToLower(mime))
@@ -511,6 +511,9 @@ func isBinaryMIME(mime string) bool {
 	}
 	switch mime {
 	case "application/pdf", "application/zip", "application/gzip", "application/x-tar", "application/wasm":
+		return true
+	// HTML 等可带脚本的类型只能下载，不按纯文本行评论（与界面的分类一致）。
+	case "text/html", "application/xhtml+xml":
 		return true
 	}
 	return false

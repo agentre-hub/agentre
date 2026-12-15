@@ -531,6 +531,8 @@ const (
 	ReviewArrangePending                      // 该会话已有正在进行的「整理成审阅」请求
 	ReviewConversationNotFound                // 找不到对应的会话
 	ReviewHostUnavailable                     // 审阅宿主当前不可用
+
+	ReviewHostUnavailableDetail // 审阅宿主当前不可用（带具体原因）
 )
 
 // Git 托管 21400~21499

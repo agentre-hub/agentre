@@ -55,16 +55,58 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** 允许内嵌显示的位图类型；SVG 等其他 image/* 一律只能下载。 */
+const INLINE_IMAGE_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+]);
+
+/** HTML / SVG 等可执行或可带脚本的类型：不内嵌、不按纯文本行评论，只能下载。 */
+const DOWNLOAD_ONLY_RE = /\.(html?|xhtml|svgz?)$/i;
+const DOWNLOAD_ONLY_MIMES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+]);
+
+function baseMime(mime: string): string {
+  return mime.split(";")[0].trim().toLowerCase();
+}
+
+/**
+ * 上传被拒时的展示态：宿主的 uploadAttachment 以带 `reason: "quotaFull"` 的错误拒绝时
+ * 显示「托管空间已满」，其余一律「上传失败」。
+ */
+export function uploadFailureReason(err: unknown): "quotaFull" | "failed" {
+  return typeof err === "object" &&
+    err !== null &&
+    (err as { reason?: unknown }).reason === "quotaFull"
+    ? "quotaFull"
+    : "failed";
+}
+
 export function isImageAttachment(
   a: Pick<Attachment, "mime" | "name">,
 ): boolean {
-  return a.mime.startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(a.name);
+  const mime = baseMime(a.mime);
+  if (INLINE_IMAGE_MIMES.has(mime)) return true;
+  if (mime.startsWith("image/")) return false;
+  return /\.(png|jpe?g|gif|webp)$/i.test(a.name);
 }
 
 /** 按 MIME 与扩展名将交付物附件归类为 image / markdown / text / file（桌面端与网页端共用）。 */
 export function classifyDeliverableKind(
   a: Pick<Attachment, "mime" | "name">,
 ): DeliverableAttachment["kind"] {
+  if (
+    DOWNLOAD_ONLY_MIMES.has(baseMime(a.mime)) ||
+    DOWNLOAD_ONLY_RE.test(a.name)
+  ) {
+    return "file";
+  }
   if (isImageAttachment(a)) return "image";
   if (a.mime === "text/markdown" || /\.mdx?$/i.test(a.name)) {
     return "markdown";
@@ -450,12 +492,11 @@ export function AttachmentComposer({
               prev.map((a) => (a.id === tempId ? uploaded : a)),
             );
           },
-          () => {
+          (err: unknown) => {
+            const reason = uploadFailureReason(err);
             updateAttachments((prev) =>
               prev.map((a) =>
-                a.id === tempId
-                  ? { ...a, unavailable: { reason: "failed" } }
-                  : a,
+                a.id === tempId ? { ...a, unavailable: { reason } } : a,
               ),
             );
           },

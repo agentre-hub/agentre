@@ -244,9 +244,7 @@ export function ChecklistSection({
         effectiveChecklistMark(it) === "approved"
       ),
   );
-  const unreviewedCount = items.filter(
-    (it) => it.changed !== "removed" && !effectiveChecklistMark(it),
-  ).length;
+  const counts = checklistCounts(items);
   const approvableDoneCount = items.filter(
     (it) =>
       it.changed !== "removed" &&
@@ -540,12 +538,10 @@ export function ChecklistSection({
             {t("review.checklist.title")}
           </h2>
           <span
-            data-testid="checklist-unreviewed-count"
+            data-testid="checklist-counts"
             className="text-2xs text-muted-foreground"
           >
-            {unreviewedCount > 0
-              ? t("review.checklist.unreviewedLeft", { count: unreviewedCount })
-              : t("review.checklist.allReviewed")}
+            {t("review.checklist.counts", counts)}
           </span>
           <span className="flex-1" />
           {!readOnly && approvableDoneCount > 0 ? (

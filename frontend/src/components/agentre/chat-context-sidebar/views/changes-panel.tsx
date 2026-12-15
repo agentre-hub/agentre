@@ -147,15 +147,13 @@ export function StartReviewButton({
         const existing = await ReviewsOfConversation(src.conversation).catch(
           () => [],
         );
-        const openSameBranch = (existing ?? []).find(
+        // 只有这条分支已有未结束的审阅时才打开它；其余一律打开新建对话框。
+        const openExisting = (existing ?? []).find(
           (r) =>
             OPEN_REVIEW_STATUSES.has(r.status) &&
             currentBranch !== "" &&
             r.sourceBranch === currentBranch,
         );
-        const openExisting =
-          openSameBranch ??
-          (existing ?? []).find((r) => OPEN_REVIEW_STATUSES.has(r.status));
         if (openExisting) {
           const targetId = openExisting.syncId || String(openExisting.id);
           if (onOpenSideReview) {

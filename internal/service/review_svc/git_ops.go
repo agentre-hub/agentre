@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
+	"github.com/agentre-hub/agentre/pkg/gitkit"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 )
 
@@ -48,6 +49,9 @@ func (s *reviewSvc) Branches(ctx context.Context, req *BranchesRequest) (*Branch
 	if err != nil {
 		return nil, err
 	}
+	if target.Kind == sharedreview.HostServer {
+		heads.Heads = s.mergeSessionHeads(ctx, target, heads.Heads)
+	}
 	return &BranchesResult{
 		Target:               target,
 		Heads:                heads.Heads,
@@ -55,6 +59,41 @@ func (s *reviewSvc) Branches(ctx context.Context, req *BranchesRequest) (*Branch
 		OriginHeads:          heads.OriginHeads,
 		OriginHasDefaultBase: heads.OriginHasDefaultBase,
 	}, nil
+}
+
+// mergeSessionHeads 处理托管宿主的分支列表：裸仓库的 HEAD 只是默认分支，不是谁的检出，
+// 一律不标当前分支；从会话发起时（带 PushPath）再并入会话所在机器的本地分支，当前分支以
+// 会话检出的为准——发起时会先把源分支推到托管仓库。读不到会话机器时只用托管仓库的列表。
+func (s *reviewSvc) mergeSessionHeads(ctx context.Context, target Target, hosted []gitkit.Head) []gitkit.Head {
+	out := make([]gitkit.Head, 0, len(hosted))
+	index := make(map[string]int, len(hosted))
+	for _, h := range hosted {
+		h.Current = false
+		index[h.Name] = len(out)
+		out = append(out, h)
+	}
+	if strings.TrimSpace(target.PushPath) == "" {
+		return out
+	}
+	local, err := s.host.Heads(ctx, Target{
+		Kind:              sharedreview.HostMachine,
+		DeviceFingerprint: target.PushDeviceFingerprint,
+		Path:              target.PushPath,
+	})
+	if err != nil {
+		logger.Ctx(ctx).Warn("review_svc.Branches: read session machine heads failed",
+			zap.String("projectSyncId", target.ProjectSyncID), zap.Error(err))
+		return out
+	}
+	for _, h := range local.Heads {
+		if i, ok := index[h.Name]; ok {
+			out[i].Current = h.Current
+			continue
+		}
+		index[h.Name] = len(out)
+		out = append(out, h)
+	}
+	return out
 }
 
 func (s *reviewSvc) FilesOf(ctx context.Context, req *FilesOfRequest) (*FilesOfResult, error) {

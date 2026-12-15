@@ -36,6 +36,7 @@ import { MentionContext } from "./mentions";
 import {
   ActionNotice,
   MergeButton,
+  Outcome,
   SubmitForm,
   type MergeState,
   type ReadyState,
@@ -399,7 +400,12 @@ function StatusBox({
           <Icon className="size-4 @3xl:hidden" aria-hidden="true" />
           {head.title}
         </p>
-        {closed ? null : (
+        {closed ? (
+          // 已合并 / 已关闭：输入框的位置改为显示由谁、什么时候收的尾。
+          <div className="mt-2">
+            <Outcome r={r} />
+          </div>
+        ) : (
           <ul className="mt-2 flex flex-col gap-1.5 text-sm">
             <BoxRow
               icon={unresolved.length > 0 ? MessageSquare : Check}

@@ -272,6 +272,10 @@ describe("ReviewSidePanel", () => {
 
     // 完成清单
     expect(await screen.findByText("补充单测")).toBeInTheDocument();
+    // 规格「完成清单的显示」：清单头部显示「认可 N · 要改 N · 未看 N」
+    expect(screen.getByTestId("review-checklist")).toHaveTextContent(
+      "认可 1 · 要改 0 · 未看 1",
+    );
 
     // 附件
     expect(await screen.findByText("design.md")).toBeInTheDocument();

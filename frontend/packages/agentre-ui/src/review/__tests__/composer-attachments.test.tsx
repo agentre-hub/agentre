@@ -191,6 +191,24 @@ describe("AttachmentComposer: limits, upload progress + retry, @ mention, IME sa
     expect(uploadAttachment).toHaveBeenCalledTimes(2);
   });
 
+  it("uploadAttachment 以 reason=quotaFull 拒绝时就地显示「托管空间已满」而不是上传失败", async () => {
+    const uploadAttachment = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error("quota"), { reason: "quotaFull" as const }),
+      ),
+    );
+    renderWithI18n(<ComposerHarness uploadAttachment={uploadAttachment} />);
+    fireEvent.change(screen.getByTestId("attachment-file-input"), {
+      target: { files: [makeFile("notes.md", 128, "text/markdown")] },
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("attachment-state")).toHaveAttribute(
+        "data-state",
+        "quotaFull",
+      );
+    });
+  });
+
   it("@ picker supports keyboard navigation, Escape dismissal, and ignores keys during IME composition", async () => {
     const onSubmit = vi.fn();
     renderWithI18n(<ComposerHarness onSubmit={onSubmit} />);

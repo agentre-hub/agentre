@@ -3,6 +3,7 @@ package review_svc
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/cago-frame/cago/pkg/i18n"
 
@@ -86,4 +87,18 @@ func mapAttachmentError(ctx context.Context, err error) error {
 	default:
 		return err
 	}
+}
+
+// hostErrDetail 把宿主 / 推送错误收成给用户看的原因（拒绝发起、请求重审时随错误返回）。
+func hostErrDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	if reason, detail, ok := HostUnavailableReasonOf(err); ok {
+		if d := strings.TrimSpace(detail); d != "" {
+			return d
+		}
+		return string(reason)
+	}
+	return strings.TrimPrefix(err.Error(), "review_svc: ")
 }

@@ -368,11 +368,13 @@ var zhCN = map[int]string{
 	ReviewNotDraft:             "只能编辑或删除草稿状态的对话串",
 	ReviewNotAuthor:            "只能操作自己创建的内容",
 	ReviewCommentAlreadyTaken:  "该评论已被 Agent 取走或不在排队中，无法撤回",
-	ReviewPushFailed:           "推送源分支到托管仓库失败",
+	ReviewPushFailed:           "推送源分支到托管仓库失败：%s",
 	ReviewArrangeUnavailable:   "当前会话无法运行 agrctl，无法自动整理成审阅",
 	ReviewArrangePending:       "该会话已有进行中的整理请求，请稍候",
 	ReviewConversationNotFound: "找不到对应的审阅会话",
 	ReviewHostUnavailable:      "审阅宿主当前不可用",
+
+	ReviewHostUnavailableDetail: "审阅宿主当前不可用：%s",
 
 	HostingInvalidProject: "项目不存在或尚未生成同步标识",
 	HostingNotLoggedIn:    "请先登录 Agentre 账号",

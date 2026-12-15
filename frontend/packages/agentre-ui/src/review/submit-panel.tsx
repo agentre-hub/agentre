@@ -873,7 +873,7 @@ export function MergeButton({
 }
 
 /** 已合并 / 已关闭：谁、什么时候收的尾。 */
-function Outcome({ r }: { r: ReviewDetail }) {
+export function Outcome({ r }: { r: ReviewDetail }) {
   const { t } = useUiTranslation();
   const [now] = React.useState(() => Date.now());
   const e = [...r.timeline].reverse().find((x) => x.kind === r.status);

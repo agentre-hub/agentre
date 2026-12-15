@@ -904,6 +904,7 @@ function ChatPanel({
     newSessionTarget: newSessionTarget ?? null,
     execDevice: manualDevice,
     engineProfileId: engineOverride,
+    issueId: newSessionSeed?.issueId,
     engineProfileSyncId: newSessionEngine?.syncId,
     cliModelMode: providerPill.cliModelMode,
     cliModel: providerPill.cliModel,

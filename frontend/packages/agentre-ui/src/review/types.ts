@@ -641,7 +641,10 @@ export interface ReviewPorts {
   branches(projectId: string): Promise<ProjectBranchesResult>;
   agents(): Promise<ReviewAgent[]>;
   tasks(): Promise<ReviewTaskOption[]>;
-  /** 上传附件并回传最终 Attachment（带 sha256 / url）。 */
+  /**
+   * 上传附件并回传最终 Attachment（带 sha256 / url）。超出托管配额时以带
+   * `reason: "quotaFull"` 的错误拒绝，界面就地显示「托管空间已满」。
+   */
   uploadAttachment?(
     file: File,
     onProgress?: (progress: number) => void,

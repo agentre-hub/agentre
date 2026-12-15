@@ -1030,6 +1030,8 @@ var codeToRefusalCode = map[int]string{
 	code.AttachmentHashMismatch: "hash_mismatch",
 	code.AttachmentAmbiguousID:  sharedreview.ErrAmbiguousID.Code,
 	code.AttachmentNotText:      "not_text",
+
+	code.ReviewHostUnavailableDetail: "host_unavailable",
 }
 
 func protoAttachmentsToInput(in []*agentrewire.CtlAttachment) []review_svc.AttachmentRefInput {

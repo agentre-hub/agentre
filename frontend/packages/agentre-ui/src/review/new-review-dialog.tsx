@@ -39,6 +39,7 @@ import {
   AttachmentPortsContext,
   MAX_ATTACHMENT_BYTES,
   isImageAttachment,
+  uploadFailureReason,
 } from "./attachments";
 import { HostChip, PersonAvatar, notifyDelivery, useHostLabel } from "./bits";
 import { ReviewTaskPill } from "./task-picker";
@@ -292,12 +293,13 @@ export function NewReviewDialog({
         setDeliverables((prev) =>
           prev.map((a) => (a.id === tempId ? uploaded : a)),
         );
-      } catch {
+      } catch (err: unknown) {
         if (!mountedRef.current) return;
         failedFilesRef.current.set(tempId, file);
+        const reason = uploadFailureReason(err);
         setDeliverables((prev) =>
           prev.map((a) =>
-            a.id === tempId ? { ...a, unavailable: { reason: "failed" } } : a,
+            a.id === tempId ? { ...a, unavailable: { reason } } : a,
           ),
         );
       }

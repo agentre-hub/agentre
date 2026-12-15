@@ -613,3 +613,37 @@ func TestReviewCLI_ChecklistRejectsTrailingGarbage(t *testing.T) {
 	assert.Equal(t, 2, code)
 	assert.Contains(t, errOut, "checklist")
 }
+
+// 规格「评论带附件」：可以只有附件没有文字；CLI 写评论 / 回复都可带 --attach。
+func TestReviewCLI_AttachmentOnlyCommentAndReply(t *testing.T) {
+	f, srv := newFakeReviewExec(t)
+	dir := t.TempDir()
+	attPath := filepath.Join(dir, "shot.png")
+	require.NoError(t, os.WriteFile(attPath, []byte("pngdata"), 0o600))
+
+	// 只有 --attach 的普通评论 → 成功，正文为空、带一个附件
+	code, _, errOut := runReviewCLI(t, srv, true, "",
+		"update", "review", "#7", "--comment", "--attach", attPath)
+	require.Equal(t, 0, code, errOut)
+	require.NotNil(t, f.lastAction.GetComment())
+	assert.Empty(t, f.lastAction.GetComment().GetBody())
+	assert.Len(t, f.lastAction.GetComment().GetAttachments(), 1)
+
+	// 只有 --attach 的回复 → 成功（假执行器的上传 id 固定，换一次上传前清掉上一份）
+	f.mu.Lock()
+	f.uploads = map[string][]byte{}
+	f.mu.Unlock()
+	code, _, errOut = runReviewCLI(t, srv, true, "",
+		"update", "review", "#7", "--reply", "th123456", "--attach", attPath)
+	require.Equal(t, 0, code, errOut)
+	require.NotNil(t, f.lastAction.GetReply())
+	assert.Len(t, f.lastAction.GetReply().GetAttachments(), 1)
+
+	// 既无正文也无附件 → 用法错误
+	code, _, errOut = runReviewCLI(t, srv, true, "", "update", "review", "#7", "--comment")
+	assert.Equal(t, 2, code)
+	assert.Contains(t, errOut, "--attach")
+	code, _, errOut = runReviewCLI(t, srv, true, "", "update", "review", "#7", "--reply", "th123456")
+	assert.Equal(t, 2, code)
+	assert.Contains(t, errOut, "--attach")
+}
