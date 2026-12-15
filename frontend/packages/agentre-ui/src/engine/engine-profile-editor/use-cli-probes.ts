@@ -20,18 +20,24 @@ const CLI_BACKEND_TYPES: BackendType[] = [
 
 export function useCliProbes(args: {
   stateKind: EditorState["kind"];
+  canProbe?: EngineSettingsBridge["canProbeCLIPath"];
   resolveCliPath: EngineSettingsBridge["ResolveEngineProfileCLIPath"];
 }) {
-  const { stateKind, resolveCliPath } = args;
+  const { stateKind, canProbe, resolveCliPath } = args;
   // 类型选择器右侧徽标的数据源：几个 CLI 引擎在本机 $PATH 里的探测结果。
   const [cliProbes, setCliProbes] = React.useState<
     Partial<Record<BackendType, CLIProbe>>
   >({});
 
   // 新建时对几个 CLI 引擎各探一次，让「装没装」在选类型这一步就可见。探测不阻塞
-  // 选择：飞行中的类型照样可以点。
+  // 选择：飞行中的类型照样可以点。宿主不提供探测端口（例如没有本机的 Web 控制台）
+  // 时跳过探测，不闪「探测中」也不渲染探测徽标。
   React.useEffect(() => {
     if (stateKind !== "create") return;
+    if (canProbe && !canProbe()) {
+      setCliProbes((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      return;
+    }
     let cancelled = false;
     setCliProbes(
       Object.fromEntries(
@@ -53,7 +59,7 @@ export function useCliProbes(args: {
             path: r.found ? r.path : "",
           };
         } catch {
-          // 宿主没有探测能力 / 探测报错：只能说「没探到」，不能说「没装」。
+          // 探测本身报错：只能说「探测失败」，不能说「未安装」。
           probe = { state: "failed", path: "" };
         }
         if (cancelled) return;
@@ -63,7 +69,7 @@ export function useCliProbes(args: {
     return () => {
       cancelled = true;
     };
-  }, [stateKind, resolveCliPath]);
+  }, [stateKind, canProbe, resolveCliPath]);
 
   return { cliProbes };
 }
