@@ -905,6 +905,32 @@ func TestAccountActions_GivenServerErrors_ThenLocalizedReadableErrors(t *testing
 	remote.err = &automation_svc.ServerError{StatusCode: 401, Message: "token expired"}
 	_, err = svc.GetWebhook(e.ctx, 7)
 	assert.Equal(t, code.AutomationLoginRequired, errCode(t, err))
+
+	remote.err = automation_svc.ErrAccountClientMissing
+	_, err = svc.GetWebhook(e.ctx, 7)
+	assert.Equal(t, code.OperationFailed, errCode(t, err), "客户端未装配是接线故障，不能谎报需要登录账号")
+}
+
+// Given 账号已登录但账号侧客户端未装配（ErrAccountClientMissing） When 拉取收件箱或上报运行记录
+// Then 不按「未登录」静默吞掉，错误原样上抛给调用方。
+func TestAccountSync_GivenClientMissingError_ThenNotSwallowed(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	a := storedAccountAutomation(7, "01AUTO", 7, "")
+	e.addAutomation(a)
+	r := &automation_entity.AutomationRun{
+		ID: 1, AutomationID: 7, RunUID: "r-missing", Revision: 1, LastReportedRevision: 0,
+		RunStatus: automation_entity.RunStatusCompleted, TriggerSource: automation_entity.TriggerManual,
+		Status: consts.ACTIVE,
+	}
+	e.runs.EXPECT().ListNeedingReport(gomock.Any(), gomock.Any(), gomock.Any()).Return([]*automation_entity.AutomationRun{r}, nil)
+	inbox := &fakeInbox{err: automation_svc.ErrAccountClientMissing}
+	reporter := &fakeReporter{err: automation_svc.ErrAccountClientMissing}
+	svc := withAccountPorts(t, e, inbox, reporter, nil)
+	startAccountScheduler(t, svc)
+
+	require.ErrorIs(t, svc.PullInbox(e.ctx), automation_svc.ErrAccountClientMissing)
+	require.ErrorIs(t, svc.ReportRuns(e.ctx), automation_svc.ErrAccountClientMissing)
 }
 
 // Given 一条自动化的排队记录已经合并到上限 When 拉取收件箱 Then 这一组不确认（事件留在

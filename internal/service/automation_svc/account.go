@@ -31,6 +31,11 @@ import (
 // server_svc.ErrNotLoggedIn 翻成它)。收件箱拉取据此安静退出,本机触发不受影响。
 var ErrAccountRequired = errors.New("automation: account login required")
 
+// ErrAccountClientMissing 表示账号已登录但账号侧客户端未装配（接线故障）。
+// 它与 ErrAccountRequired（未登录）不同：不能被 PullInbox / ReportRuns 当成未登录静默吞掉，
+// 也不该向界面谎报「需要登录账号」。
+var ErrAccountClientMissing = errors.New("automation: account client not wired")
+
 // reportDebounce 是运行记录变化后等多久再上报:同一轮触发会连着写几次记录(排队 / 运行中 /
 // 收尾),抖成一次请求;失败不阻塞执行,下一轮同步节奏重试。
 const reportDebounce = 500 * time.Millisecond
@@ -712,6 +717,8 @@ func (s *automationSvc) accountError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, ErrAccountRequired):
 		localized = i18n.NewError(ctx, code.AutomationLoginRequired)
+	case errors.Is(err, ErrAccountClientMissing):
+		localized = i18n.NewError(ctx, code.OperationFailed)
 	case errors.Is(err, ErrAccountServerUnreachable):
 		localized = i18n.NewError(ctx, code.ServerUnreachable)
 	default:

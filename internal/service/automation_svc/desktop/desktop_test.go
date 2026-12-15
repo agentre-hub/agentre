@@ -135,6 +135,29 @@ func TestSessionStarter_DispatchesTheAutomationAsAnOrdinaryUserSession(t *testin
 	require.NotNil(t, started.Outcome)
 }
 
+// Given 本机会话没有账号展示名，chat_svc 按 ctl 惯例给回英文占位 "this desktop"
+// When 自动化起新会话 Then 不把英文占位存进运行记录的 DeviceName（交由界面按当前语言显示本机）。
+func TestSessionStarter_GivenLocalCtlDevicePlaceholder_ThenDoesNotPersistEnglishLiteral(t *testing.T) {
+	installStarterSeams(t,
+		func(_ context.Context, _ chat_svc.CtlConversationGateway, _ chat_svc.HeadlessRunnerGateway,
+			_ *chat_svc.DispatchedSessionRequest,
+		) (*chat_svc.DispatchedSession, error) {
+			return &chat_svc.DispatchedSession{
+				SessionID:     88,
+				DeviceName:    chat_svc.CtlLocalDevice,
+				Conversation:  &chat_svc.CtlConversation{SessionID: 88, ConversationID: "conv-88", Title: "本机任务", Device: chat_svc.CtlLocalDevice},
+				CancelObserve: func() {},
+			}, nil
+		},
+		func(context.Context, int64) (string, error) { return "CEO 助手", nil })
+
+	started, err := SessionStarter{}.Start(t.Context(), automation_svc.StartRequest{
+		AgentID: 401, Title: "本机任务", Prompt: "ok",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, started.DeviceName, "不把 ctl 英文常量写进运行记录，前端据此按 i18n 显示本机")
+}
+
 // Given 只选了供应商、没选模型 When 起一轮 Then 模型覆盖是「这家供应商的默认模型」。
 func TestSessionStarter_ProviderWithoutModelAsksForTheProviderDefault(t *testing.T) {
 	var got *chat_svc.DispatchedSessionRequest

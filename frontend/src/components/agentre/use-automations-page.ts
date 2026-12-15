@@ -129,7 +129,9 @@ export function useAutomationsPage(agents: AgentSlim[]) {
 
   const [runsStatus, setRunsStatus] =
     React.useState<AutomationLoadState>("ready");
-  const [runsItems, setRunsItems] = React.useState<AutomationRunView[]>([]);
+  const [runsRawList, setRunsRawList] = React.useState<
+    automation_svc.AutomationRunItem[]
+  >([]);
   const [runsRawById, setRunsRawById] = React.useState<
     Map<string, automation_svc.AutomationRunItem>
   >(() => new Map());
@@ -151,6 +153,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   const dirtyRef = React.useRef(false);
   const locallyDeletedIdsRef = React.useRef<Set<number>>(new Set());
   const listReqRef = React.useRef(0);
+  const execDevicesReqRef = React.useRef(0);
   const runsReqRef = React.useRef(0);
   // runsEagerRef 数着「用户正等着结果」的运行记录加载：静默后台刷新顶掉这样一次加载时，
   // 它接过那次加载的结果责任，失败时也必须交出失败态（见 loadRuns）。
@@ -204,8 +207,10 @@ export function useAutomationsPage(agents: AgentSlim[]) {
   }, [agents]);
 
   const loadExecDevices = React.useCallback(async () => {
+    const req = ++execDevicesReqRef.current;
     try {
       const devices = await ListAutomationExecDevices();
+      if (req !== execDevicesReqRef.current) return null;
       if (!devices) {
         setExecDevices(null);
         setAccountLoggedIn(false);
@@ -248,13 +253,11 @@ export function useAutomationsPage(agents: AgentSlim[]) {
           return;
         }
         const rawMap = new Map<string, automation_svc.AutomationRunItem>();
-        const views = list.map((item, idx) => {
-          const id = runItemId(item, idx);
-          rawMap.set(id, item);
-          return runItemToView(item, idx);
+        list.forEach((item, idx) => {
+          rawMap.set(runItemId(item, idx), item);
         });
         setRunsRawById(rawMap);
-        setRunsItems(views);
+        setRunsRawList(list);
         setRunsError(null);
         setRunsStatus("ready");
       } catch (err) {
@@ -353,7 +356,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
             setDraft(null);
             setFieldErrors({});
             setPendingLeave(null);
-            setRunsItems([]);
+            setRunsRawList([]);
             setRunsRawById(new Map());
             setRunsError(null);
             setRunsStatus("ready");
@@ -415,7 +418,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
           webhookReqRef.current += 1;
           setSelectedId(null);
           setDraft(null);
-          setRunsItems([]);
+          setRunsRawList([]);
           setRunsRawById(new Map());
           setRunsError(null);
           setRunsStatus("ready");
@@ -524,11 +527,16 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     const offDevices = EventsOn("remote.device.state", () => {
       void loadExecDevices();
     });
+    const offDevicesChanged = EventsOn("remote.devices.changed", () => {
+      void loadExecDevices();
+      void refreshList();
+    });
     return () => {
       offChanged?.();
       offSync?.();
       offServer?.();
       offDevices?.();
+      offDevicesChanged?.();
     };
   }, [loadExecDevices, loadRuns, refreshList]);
 
@@ -566,7 +574,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     setSelectedId(null);
     setDraft(fresh);
     setFieldErrors({});
-    setRunsItems([]);
+    setRunsRawList([]);
     setRunsRawById(new Map());
     setRunsError(null);
     setRunsStatus("ready");
@@ -866,7 +874,7 @@ export function useAutomationsPage(agents: AgentSlim[]) {
         setDraft(null);
         setFieldErrors({});
         setPendingLeave(null);
-        setRunsItems([]);
+        setRunsRawList([]);
         setRunsRawById(new Map());
         setRunsError(null);
         setRunsStatus("ready");
@@ -1055,6 +1063,17 @@ export function useAutomationsPage(agents: AgentSlim[]) {
     return null;
   }, [agentByID, creating, draft, execDevices]);
 
+  const currentDeviceFingerprint = React.useMemo(
+    () => execDevices?.find((d) => d.isCurrent)?.fingerprint ?? "",
+    [execDevices],
+  );
+  const runsItems = React.useMemo(
+    () =>
+      runsRawList.map((item, idx) =>
+        runItemToView(item, idx, currentDeviceFingerprint),
+      ),
+    [currentDeviceFingerprint, runsRawList],
+  );
   const runsState = React.useMemo<AutomationRunsState>(
     () => ({
       status: runsStatus,

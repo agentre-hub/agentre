@@ -1,25 +1,39 @@
 package bootstrap
 
 import (
+	"github.com/cago-frame/cago/pkg/logger"
+
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc/desktop"
+	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 )
 
-// initAutomation 装配自动化服务：本机与账号的设备身份、定义变化的同步通知、数据源脚本执行器，
-// 以及「按派发规则开新会话并起一轮」与「重启后继续跟会话」两个桌面端端口。
+// initAutomation 装配自动化服务：本机与账号的设备身份、定义变化的同步通知、数据源脚本执行器、
+// 显式注入的账号侧客户端，以及「按派发规则开新会话并起一轮」与「重启后继续跟会话」两个桌面端端口。
+//
+// 显式传入 server（未包装的真实实现），避免桌面端账号适配器通过全局单例断言时被装饰器遮掉
+// server_svc.AutomationClient。
 //
 // 这里只接端口，不启动调度器：调度要排在聊天服务注册与启动清理之后（见 app.Startup），
 // 否则恢复运行中记录时会读到一个还没就绪的 chat_svc。
-func initAutomation() {
+func initAutomation(server server_svc.ServerSvc) {
+	var client server_svc.AutomationClient
+	if server != nil {
+		var ok bool
+		client, ok = server.(server_svc.AutomationClient)
+		if !ok {
+			logger.Default().Error("bootstrap.initAutomation: server service does not implement AutomationClient")
+		}
+	}
 	automation_svc.SetDefault(automation_svc.New(
 		automation_svc.WithDeviceIdentity(desktop.DeviceIdentity{}),
 		automation_svc.WithChangeNotifier(desktop.ChangeNotifier{}),
 		automation_svc.WithSessionStarter(desktop.SessionStarter{}),
 		automation_svc.WithSessionWatcher(desktop.SessionWatcher{}),
-		automation_svc.WithInbox(desktop.Inbox{}),
-		automation_svc.WithRunReporter(desktop.RunReporter{}),
-		automation_svc.WithRemoteAutomations(desktop.RemoteAutomations{}),
+		automation_svc.WithInbox(desktop.Inbox{Client: client}),
+		automation_svc.WithRunReporter(desktop.RunReporter{Client: client}),
+		automation_svc.WithRemoteAutomations(desktop.RemoteAutomations{Client: client}),
 	))
 }
 

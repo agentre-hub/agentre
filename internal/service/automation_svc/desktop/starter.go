@@ -72,12 +72,25 @@ func (SessionStarter) Start(ctx context.Context, req automation_svc.StartRequest
 		ConversationID:    started.Conversation.ConversationID,
 		Title:             cmp.Or(started.Conversation.Title, req.Title),
 		DeviceFingerprint: started.Device,
-		DeviceName:        cmp.Or(started.DeviceName, started.Conversation.Device),
+		DeviceName:        sessionDeviceName(started),
 	}
 	// 跟随不能挂在这通调用的 ctx 上：手动触发的 ctx 是那次 Wails 调用的，调用返回就取消了，
 	// 而这一轮还要跑很久。通道在终态之后关闭，跟随方一直读到它为止。
 	out.Outcome = followTurn(context.WithoutCancel(ctx), started.SessionID, started.Turn, started.CancelObserve)
 	return out, nil
+}
+
+// sessionDeviceName 去掉 agrctl 专用的英文占位（"this desktop" / "undecided"）：
+// 它们只给 CLI 展示，不能写进运行记录让中文界面显示英文；留空交由前端按当前语言显示本机。
+func sessionDeviceName(started *chat_svc.DispatchedSession) string {
+	for _, candidate := range []string{started.DeviceName, started.Conversation.Device} {
+		name := strings.TrimSpace(candidate)
+		if name == "" || name == chat_svc.CtlLocalDevice || name == chat_svc.CtlDeviceUndecided {
+			continue
+		}
+		return name
+	}
+	return ""
 }
 
 // overridesOf 把自动化选定的模型与权限模式换成会话覆盖（与 agrctl --model / --permission-mode

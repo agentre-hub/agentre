@@ -143,9 +143,6 @@ func Init(ctx context.Context) (*Runtime, error) {
 	automation_repo.RegisterAutomation(automation_repo.NewAutomation())
 	automation_repo.RegisterAutomationRun(automation_repo.NewAutomationRun())
 	automation_repo.RegisterAutomationSeenKey(automation_repo.NewAutomationSeenKey())
-	// 自动化服务：定义读写与数据源脚本在本机，触发管线接桌面端的真实端口（设备身份、同步通知、
-	// 按派发规则开新会话并起一轮、重启后继续跟会话）。调度器由 app 在聊天服务就绪之后启动。
-	initAutomation()
 	chat_repo.RegisterSession(chat_repo.NewSession())
 	chat_repo.RegisterPendingDelete(chat_repo.NewPendingDelete())
 	transcript_repo.RegisterMessage(transcript_repo.NewMessage())

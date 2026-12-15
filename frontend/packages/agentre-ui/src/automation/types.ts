@@ -94,6 +94,8 @@ export interface AutomationRunItemView {
 export interface AutomationRunSessionView {
   title: string;
   deviceName: string;
+  /** 会话是否跑在本机（无设备名时按当前界面语言展示「本机」/ "This device"）。 */
+  isLocalDevice?: boolean;
   openable: boolean;
 }
 

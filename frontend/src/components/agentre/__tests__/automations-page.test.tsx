@@ -1437,6 +1437,115 @@ describe("登录态与读不到的设备清单", () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Execution device")).toBeNull();
   });
+
+  it("Given page mounts logged out and relay connects after login, When remote.devices.changed fires, Then execution device dropdown refreshes from offline to online", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomationExecDevices.mockResolvedValueOnce(null);
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ executionDevice: null }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    expect(screen.queryByLabelText("Execution device")).toBeNull();
+
+    // 刚登录完成时中继还没建连，服务端先把本机报成离线；随后中继建连触发 remote.devices.changed。
+    let resolveStaleLogin!: (v: AnyRecord[]) => void;
+    const staleLoginPromise = new Promise<AnyRecord[]>((resolve) => {
+      resolveStaleLogin = resolve;
+    });
+    appMocks.ListAutomationExecDevices.mockReturnValueOnce(staleLoginPromise);
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({
+        executionDevice: {
+          fingerprint: "sha256:self",
+          name: "MacBook Pro",
+          online: false,
+          isCurrent: true,
+        },
+      }),
+    ]);
+
+    await act(async () => {
+      runtimeMocks.emit("server.state", { kind: "logged_in" });
+    });
+
+    // 中继上线事件到达并快速返回 online: true；即便早先那次 logged_in 查询晚回来，也不能把在线覆盖回离线。
+    appMocks.ListAutomationExecDevices.mockResolvedValueOnce([
+      {
+        fingerprint: "sha256:self",
+        name: "MacBook Pro",
+        online: true,
+        isCurrent: true,
+      },
+    ]);
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({
+        executionDevice: {
+          fingerprint: "sha256:self",
+          name: "MacBook Pro",
+          online: true,
+          isCurrent: true,
+        },
+      }),
+    ]);
+
+    await act(async () => {
+      runtimeMocks.emit("remote.devices.changed");
+    });
+
+    const trigger = await screen.findByLabelText("Execution device");
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("MacBook Pro");
+    });
+
+    // 迟到的旧响应落回来，不得把在线态覆盖成离线。
+    await act(async () => {
+      resolveStaleLogin([
+        {
+          fingerprint: "sha256:self",
+          name: "MacBook Pro",
+          online: false,
+          isCurrent: true,
+        },
+      ]);
+      await staleLoginPromise;
+    });
+
+    await user.click(trigger);
+    const option = await screen.findByRole("option", { name: /MacBook Pro/ });
+    expect(option).toHaveTextContent("Online");
+    expect(option).not.toHaveTextContent("Offline");
+  });
+
+  it("Given a local run with empty session deviceName, When viewing Runs tab, Then displays the localized local-device label", async () => {
+    const user = userEvent.setup();
+    appMocks.ListAutomationExecDevices.mockResolvedValue(null);
+    appMocks.ListAutomations.mockResolvedValue([
+      makeAutomation({ executionDevice: null }),
+    ]);
+    appMocks.ListAutomationRuns.mockResolvedValue([
+      makeRun({
+        id: 21,
+        session: {
+          id: 9,
+          conversationId: "conv-local",
+          title: "Local Task",
+          // 未登录时本机也可能已有 keychain 指纹，只是没有账号展示名。
+          deviceFingerprint: "sha256:local-keychain",
+          deviceName: "",
+        },
+      }),
+    ]);
+
+    renderPage();
+    await screen.findByLabelText("Name");
+    await user.click(screen.getByRole("tab", { name: /Runs/i }));
+
+    expect(await screen.findByText("Local Task")).toBeInTheDocument();
+    expect(screen.getByText("Device")).toBeInTheDocument();
+    expect(screen.getByText("This device")).toBeInTheDocument();
+  });
 });
 
 describe("离开路由守卫（保留 search 与 state、同路径不拦）", () => {

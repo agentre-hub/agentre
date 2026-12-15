@@ -153,6 +153,10 @@ function AutomationRunDetail({
     run.status === "running" ||
     run.status === "waiting";
   const showDuration = run.session != null || run.durationMs > 0;
+  const sessionDeviceLabel = run.session
+    ? run.session.deviceName ||
+      (run.session.isLocalDevice ? t("automation.runs.localDevice") : "")
+    : "";
 
   return (
     <div className="flex flex-col gap-3">
@@ -197,14 +201,12 @@ function AutomationRunDetail({
             <span className="truncate text-foreground">
               {run.session.title}
             </span>
-            {run.session.deviceName ? (
+            {sessionDeviceLabel ? (
               <>
                 <span className="text-muted-foreground">
                   {t("automation.runs.device")}
                 </span>
-                <span className="text-foreground">
-                  {run.session.deviceName}
-                </span>
+                <span className="text-foreground">{sessionDeviceLabel}</span>
               </>
             ) : null}
           </>

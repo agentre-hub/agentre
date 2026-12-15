@@ -622,5 +622,42 @@ describe("AutomationPage", () => {
         screen.getByRole("button", { name: "Open session" }),
       ).toBeDisabled();
     });
+
+    it("Given a local-device run with empty deviceName, When rendered, Then displays the i18n local-device label and omits the row for unnamed remote runs", async () => {
+      const runs: AutomationRunView[] = [
+        makeRun({
+          id: "r-local",
+          status: "completed",
+          session: {
+            title: "Local Session",
+            deviceName: "",
+            isLocalDevice: true,
+            openable: true,
+          },
+        }),
+        makeRun({
+          id: "r-remote-unnamed",
+          status: "failed",
+          session: {
+            title: "Remote Session",
+            deviceName: "",
+            openable: false,
+          },
+        }),
+      ];
+
+      renderPage({
+        tab: "runs",
+        runs: { status: "ready", items: runs },
+      });
+
+      expect(screen.getByText("Local Session")).toBeInTheDocument();
+      expect(screen.getByText("Device")).toBeInTheDocument();
+      expect(screen.getByText("This device")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /Failed/ }));
+      expect(screen.getByText("Remote Session")).toBeInTheDocument();
+      expect(screen.queryByText("Device")).toBeNull();
+    });
   });
 });

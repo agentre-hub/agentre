@@ -5,8 +5,12 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
@@ -143,11 +147,77 @@ func TestDeviceIdentity_CurrentAccountID(t *testing.T) {
 	assert.Equal(t, int64(11), id)
 }
 
-// 端口装配缺失时按未登录处理，不让本机自动化因为服务端接入没就绪而报错。
-func TestAccountPorts_GivenNoServerService_ThenAccountRequired(t *testing.T) {
+// 端口装配缺失时：未登录按未登录安静处理，不记错误日志。
+func TestAccountPorts_GivenNoServerServiceAndLoggedOut_ThenQuietlyAccountRequired(t *testing.T) {
 	installAutomationClient(t, nil)
-	_, err := Inbox{}.Claim(t.Context(), 10)
+	prevState := serverStateOf
+	serverStateOf = func(context.Context) (*server_state_entity.ServerState, error) {
+		return &server_state_entity.ServerState{ID: 1}, nil
+	}
+	t.Cleanup(func() { serverStateOf = prevState })
+
+	core, logs := observer.New(zapcore.ErrorLevel)
+	ctx := logger.WithContextLogger(t.Context(), zap.New(core))
+	_, err := Inbox{}.Claim(ctx, 10)
 	assert.True(t, errors.Is(err, automation_svc.ErrAccountRequired))
+	assert.Zero(t, logs.Len(), "未登录时缺少账号客户端不是接线故障，不该记错误日志")
+}
+
+// Given 账号已登录但账号侧客户端缺失（接线故障） When 账号侧端口被调用 Then 记一次 Error 日志，
+// 并交回非 ErrAccountRequired 的错误，绝不让调用方把接线故障当成「未登录」静默吞掉。
+func TestAccountPorts_GivenLoggedInButClientMissing_ThenLogsErrorOnceAndDoesNotMaskAsLoggedOut(t *testing.T) {
+	installAutomationClient(t, nil)
+	missingClientLogged.Store(false)
+	t.Cleanup(func() { missingClientLogged.Store(false) })
+	prevState := serverStateOf
+	serverStateOf = func(context.Context) (*server_state_entity.ServerState, error) {
+		return &server_state_entity.ServerState{
+			ID: 1, ServerURL: "https://a.example", ServerUserID: 7, DeviceID: 3, KeychainAccount: "k",
+		}, nil
+	}
+	t.Cleanup(func() { serverStateOf = prevState })
+
+	core, logs := observer.New(zapcore.ErrorLevel)
+	ctx := logger.WithContextLogger(t.Context(), zap.New(core))
+
+	_, claimErr := Inbox{}.Claim(ctx, 10)
+	require.Error(t, claimErr)
+	assert.ErrorIs(t, claimErr, automation_svc.ErrAccountClientMissing)
+	assert.False(t, errors.Is(claimErr, automation_svc.ErrAccountRequired),
+		"已登录时客户端缺失是接线故障，不能伪装成未登录让 PullInbox 静默吞掉")
+
+	_, reportErr := RunReporter{}.Report(ctx, []syncwire.AutomationRunReport{{RunUID: "r1"}})
+	require.Error(t, reportErr)
+	assert.ErrorIs(t, reportErr, automation_svc.ErrAccountClientMissing)
+
+	_, hookErr := RemoteAutomations{}.OpenWebhook(ctx, "01AUTO")
+	require.Error(t, hookErr)
+	assert.ErrorIs(t, hookErr, automation_svc.ErrAccountClientMissing)
+
+	assert.Equal(t, 1, logs.Len(), "同一个接线故障只记一次 Error 日志，避免每 30 秒刷屏")
+}
+
+// Given 端口显式持有了账号客户端 When 全局默认缺失或被包装 Then 端口仍直接调到注入的客户端。
+func TestAccountPorts_GivenExplicitClient_ThenBypassesGlobalFallback(t *testing.T) {
+	installAutomationClient(t, nil)
+	client := &fakeAccountClient{
+		claim:  &syncwire.AutomationInboxClaim{Events: []syncwire.AutomationTriggerEvent{{EventID: "e-explicit"}}},
+		result: &syncwire.AutomationRunsResult{Accepted: []string{"r-explicit"}},
+		hook:   &syncwire.AutomationWebhook{URL: "https://example/hook/explicit"},
+	}
+	ctx := t.Context()
+
+	claim, err := Inbox{Client: client}.Claim(ctx, 10)
+	require.NoError(t, err)
+	assert.Equal(t, "e-explicit", claim.Events[0].EventID)
+
+	res, err := RunReporter{Client: client}.Report(ctx, []syncwire.AutomationRunReport{{RunUID: "r-explicit"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"r-explicit"}, res.Accepted)
+
+	hook, err := RemoteAutomations{Client: client}.OpenWebhook(ctx, "01AUTO")
+	require.NoError(t, err)
+	assert.Equal(t, "https://example/hook/explicit", hook.URL)
 }
 
 // Given server 用 4xx 拒绝并带上原话 When 账号侧端口交回错误 Then 翻成自动化服务能分辨的

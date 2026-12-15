@@ -59,6 +59,7 @@
       "trigger": "Trigger",
       "session": "Session",
       "device": "Device",
+      "localDevice": "This device",
       "duration": "Duration",
       "items": "New items",
       "prompt": "Prompt sent"

@@ -59,6 +59,7 @@
       "trigger": "触发",
       "session": "会话",
       "device": "设备",
+      "localDevice": "本机",
       "duration": "耗时",
       "items": "新条目",
       "prompt": "发送的提示词"

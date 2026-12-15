@@ -377,11 +377,20 @@ export function runItemId(
 export function runItemToView(
   item: automation_svc.AutomationRunItem,
   index: number,
+  currentDeviceFingerprint?: string,
 ): AutomationRunView {
   const session = item.session;
   const openable = Boolean(
     session &&
     (session.id > 0 || (session.conversationId && session.deviceFingerprint)),
+  );
+  const isLocalDevice = Boolean(
+    session &&
+    session.id > 0 &&
+    !session.deviceName &&
+    (!currentDeviceFingerprint ||
+      !session.deviceFingerprint ||
+      session.deviceFingerprint === currentDeviceFingerprint),
   );
   return {
     id: runItemId(item, index),
@@ -400,6 +409,7 @@ export function runItemToView(
       ? {
           title: session.title ?? "",
           deviceName: session.deviceName ?? "",
+          isLocalDevice,
           openable,
         }
       : null,
