@@ -691,7 +691,7 @@ function Sidebar({
           <SideLink
             testId="review-origin-session"
             icon={MessageCircle}
-            onClick={() => nav.openSession!(session.sessionId)}
+            onClick={() => nav.openSession!(session.sessionId, session)}
           >
             {session.title}
           </SideLink>

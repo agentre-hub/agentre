@@ -80,6 +80,8 @@ export type ReviewOrigin =
       conversation?: string;
       title: string;
       agent: Person;
+      /** 会话所在设备，由宿主自行解释（共享包不解析；缺省时按普通会话地址打开）。 */
+      device?: string;
       /** 发起会话已被删除：提交「需修改」前需先选一个 agent 新开会话。 */
       gone?: boolean;
     }
@@ -669,6 +671,7 @@ export interface ReviewPorts {
 export interface ReviewNav {
   toList(): void;
   toDetail(id: string): void;
-  openSession?(sessionId: string): void;
+  /** 打开会话；把整份 origin 一起交给宿主，宿主据此决定要不要带上它所在设备的寻址。 */
+  openSession?(sessionId: string, origin?: ReviewOrigin): void;
   openTask?(taskId: string): void;
 }

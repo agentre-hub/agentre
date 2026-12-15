@@ -272,9 +272,31 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     expect(deliveries[1]).toHaveTextContent("最新一轮");
 
     fireEvent.click(screen.getByTestId("review-origin-session"));
-    expect(nav.openSession).toHaveBeenCalledWith("sess-sync-1");
+    expect(nav.openSession).toHaveBeenCalledWith("sess-sync-1", detail.origin);
     fireEvent.click(screen.getByTestId("review-task-chip"));
     expect(nav.openTask).toHaveBeenCalledWith("task-sync-1");
+  });
+
+  it("来源会话链接把 origin（含宿主标记的设备）交给宿主导航", async () => {
+    const nav = createMockNav();
+    const origin = {
+      kind: "session" as const,
+      sessionId: "sess-remote-1",
+      conversation: "conv-remote-1",
+      title: "远端会话",
+      agent: SAMPLE_AGENT,
+      device: "11",
+    };
+    const detail = makeDetail({ id: "rev-origin-device", origin });
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+    });
+    renderWithI18n(
+      <ReviewDetailPage id="rev-origin-device" ports={ports} nav={nav} />,
+    );
+    await screen.findByTestId("review-overview");
+    fireEvent.click(screen.getByTestId("review-origin-session"));
+    expect(nav.openSession).toHaveBeenCalledWith("sess-remote-1", origin);
   });
 
   it("Activity row states (running / waiting / stopped / queued) trigger stop, resume, answer, and openSession", async () => {
