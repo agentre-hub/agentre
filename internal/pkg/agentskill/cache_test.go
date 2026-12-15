@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,4 +84,38 @@ func TestCachedDiscovery_GivenInvalidationDuringLoad_ThenLaterCallersGetAFreshLo
 	v, err := CachedDiscovery(c, "local|claude|cmds", "", false, func() (string, error) { return "reloaded", nil })
 	assert.NoError(t, err)
 	assert.Equal(t, "new", v, "在途那次完成后不能把旧结果写回缓存")
+}
+
+// Given 多个并发请求同时未命中缓存，其中一个率先进入加载并在其他请求进入 singleflight 前完成写回
+// When  其余请求随后进入 singleflight
+// Then  二次查缓存直接命中，整批并发请求只调用一次 load。
+func TestCachedDiscovery_ConcurrentMissesLoadOnce(t *testing.T) {
+	for range 64 {
+		c := NewDiscoveryCache()
+		var calls atomic.Int32
+		started := make(chan struct{})
+		gate := make(chan struct{})
+		var startOnce sync.Once
+
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := CachedDiscovery(c, "local|claude|packs", "v1", false, func() (string, error) {
+					calls.Add(1)
+					startOnce.Do(func() { close(started) })
+					<-gate
+					return "ok", nil
+				})
+				assert.NoError(t, err)
+			}()
+		}
+		<-started
+		close(gate)
+		wg.Wait()
+		if !assert.Equal(t, int32(1), calls.Load(), "并发未命中只应触发一次加载") {
+			return
+		}
+	}
 }

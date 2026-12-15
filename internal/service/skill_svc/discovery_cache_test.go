@@ -14,17 +14,23 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 )
 
-// countingDisc 记录 Discover 被调用(= 起 CLI 子进程)的次数与最后一次的 CLI 路径;gate 非空时阻塞到被放行。
+// countingDisc 记录 Discover 被调用(= 起 CLI 子进程)的次数与最后一次的 CLI 路径;
+// started 非空时在首次进入时关闭,gate 非空时阻塞到被放行。
 type countingDisc struct {
-	calls   *atomic.Int32
-	gate    chan struct{}
-	cliPath *atomic.Value
+	calls     *atomic.Int32
+	started   chan struct{}
+	startOnce *sync.Once
+	gate      chan struct{}
+	cliPath   *atomic.Value
 }
 
 func (c countingDisc) Discover(_ context.Context, q agentskill.DiscoverQuery) ([]agentskill.SkillPack, error) {
 	c.calls.Add(1)
 	if c.cliPath != nil {
 		c.cliPath.Store(q.CLIPath)
+	}
+	if c.started != nil && c.startOnce != nil {
+		c.startOnce.Do(func() { close(c.started) })
 	}
 	if c.gate != nil {
 		<-c.gate
@@ -36,6 +42,7 @@ type cacheFixture struct {
 	*fixture
 	calls   *atomic.Int32
 	cliPath *atomic.Value
+	started chan struct{}
 }
 
 // newCacheFixture 造一个只在本机能跑 claudecode 的成员,本机 CLI 路径覆盖为 /bin/claude,
@@ -44,10 +51,18 @@ func newCacheFixture(t *testing.T, gate chan struct{}) *cacheFixture {
 	t.Helper()
 	f := newFixture(t)
 	f.cliPath = "/bin/claude"
+	f.svc.localStamp = func() string { return "stable" }
 	calls, cliPath := &atomic.Int32{}, &atomic.Value{}
-	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, countingDisc{calls: calls, gate: gate, cliPath: cliPath})
+	started := make(chan struct{})
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, countingDisc{
+		calls:     calls,
+		started:   started,
+		startOnce: &sync.Once{},
+		gate:      gate,
+		cliPath:   cliPath,
+	})
 	t.Cleanup(restore)
-	return &cacheFixture{fixture: f, calls: calls, cliPath: cliPath}
+	return &cacheFixture{fixture: f, calls: calls, cliPath: cliPath, started: started}
 }
 
 func (f *cacheFixture) list(ctx context.Context, refresh bool) (MemberSkillCatalogDTO, error) {
@@ -83,8 +98,7 @@ func TestDiscoveryCache_Local(t *testing.T) {
 					_, _ = f.list(ctx, false)
 				}()
 			}
-			for f.calls.Load() == 0 {
-			}
+			<-f.started
 			close(gate)
 			wg.Wait()
 			So(f.calls.Load(), ShouldEqual, 1)

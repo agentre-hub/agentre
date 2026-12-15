@@ -137,6 +137,13 @@ func CachedDiscovery[T any](c *DiscoveryCache, key, stamp string, refresh bool, 
 	c.mu.Unlock()
 	flight := key + "\x00" + strconv.FormatUint(epoch, 10)
 	v, err, _ := c.group.Do(flight, func() (any, error) {
+		// 并发请求可能同时未命中外层 lookup，先入组的一方在后一方进入 singleflight 前已写回缓存，
+		// 进组后再查一次避免重复加载。
+		if !refresh {
+			if v, ok := c.lookup(key, stamp); ok {
+				return v, nil
+			}
+		}
 		// 代数 / 时间在加载**前**取:加载期间发生的失效不会被这次结果盖掉。
 		gen, at := Generation(), c.now()
 		val, err := load()
