@@ -260,17 +260,25 @@ export function ReviewFiles({
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
 
-  // 为视口附近且未折叠的文件按需拉取两侧正文。
+  // 视口附近文件高优先级加载，离视口远的文件低优先级后台预取（供浏览器 Cmd+F 查找到未挂载 Pierre 的文本）。
   React.useEffect(() => {
+    const offscreen: ReviewFileChange[] = [];
     for (const f of files) {
-      const isNear = nearSet.has(f.path) || forcedSet.has(f.path);
-      if (!isNear || viewedSet.has(f.path)) continue;
+      if (viewedSet.has(f.path)) continue;
       const stats = fileChangedLines(f);
       const isLarge =
         stats.added + stats.deleted > LARGE_FILE_LINE_THRESHOLD &&
         !expandedLarge.has(f.path);
       if (isLarge) continue;
-      loader.requestLoad(f);
+      const isNear = nearSet.has(f.path) || forcedSet.has(f.path);
+      if (isNear) {
+        loader.requestLoad(f, "high");
+      } else {
+        offscreen.push(f);
+      }
+    }
+    for (const f of offscreen) {
+      loader.requestLoad(f, "low");
     }
   }, [expandedLarge, files, forcedSet, loader, nearSet, viewedSet]);
 

@@ -96,6 +96,33 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
   const noteOf = (n: number) =>
     (n === r.round ? r.description : (roundOf(n)?.note ?? "")).trim();
 
+  // 收集各轮次已出现过的提交哈希，便于后续轮次只展示本轮新增的提交。
+  const commitsByRound = new Map<number, Commit[]>();
+  for (const rd of r.rounds) {
+    if (rd.commits.length > 0) commitsByRound.set(rd.n, rd.commits);
+  }
+  for (const e of r.timeline) {
+    if (e.kind === "pushed" && e.commits && e.commits.length > 0) {
+      commitsByRound.set(e.round, e.commits);
+    }
+  }
+  const newCommitsInRound = (n: number, commits: Commit[]): Commit[] => {
+    const prevShas = new Set<string>();
+    for (const [rn, list] of commitsByRound) {
+      if (rn < n) {
+        for (const c of list) prevShas.add(c.sha);
+      }
+    }
+    const seen = new Set<string>();
+    const added: Commit[] = [];
+    for (const c of commits) {
+      if (prevShas.has(c.sha) || seen.has(c.sha)) continue;
+      seen.add(c.sha);
+      added.push(c);
+    }
+    return added;
+  };
+
   const pushDelivery = (
     id: string,
     n: number,
@@ -105,7 +132,12 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
     commits: Commit[],
   ) => {
     const note = noteOf(n);
-    const attachments = n === r.round ? (r.descriptionAttachments ?? []) : [];
+    // 已列在「本轮更新附件」（files）中的文件不再重复塞进交付说明附件，避免同一附件渲染两次。
+    const fileSet = new Set(files);
+    const attachments =
+      n === r.round
+        ? (r.descriptionAttachments ?? []).filter((a) => !fileSet.has(a.name))
+        : [];
     const latest = n === r.round;
     if (n === 1 || note || attachments.length > 0 || files.length > 0) {
       items.push({
@@ -120,14 +152,15 @@ export function buildTimeline(r: ReviewDetail): TimelineItem[] {
         latest,
       });
     }
-    if (commits.length > 0) {
+    const addedCommits = newCommitsInRound(n, commits);
+    if (addedCommits.length > 0) {
       items.push({
         type: "commits",
         key: `${id}-c`,
         at: at + 1,
         actor,
         round: n,
-        commits,
+        commits: addedCommits,
       });
     }
   };

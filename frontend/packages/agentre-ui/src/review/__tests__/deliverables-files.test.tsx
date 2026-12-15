@@ -1211,4 +1211,89 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
       window.ResizeObserver = origRO;
     }
   });
+
+  it("Given a pinned image deliverable When opening the large image viewer Then renders read-only numbered pins with the same numbering and coordinates", async () => {
+    const deliverables: DeliverablesResult = {
+      note: "",
+      noteAttachments: [],
+      checklist: [],
+      items: [
+        {
+          id: "att-img-viewer",
+          sha256: "c".repeat(64),
+          name: "screen.png",
+          size: 4096,
+          mime: "image/png",
+          kind: "image",
+          status: "added",
+          url: "data:image/png;base64,iVBORw0KGgo=",
+        },
+      ],
+    };
+    const detail = makeDetail({
+      id: "rev-img-viewer",
+      code: undefined,
+      threads: [
+        makeThread({
+          id: "th-pin-1",
+          round: 1,
+          anchor: {
+            kind: "imagePin",
+            attachmentId: "att-img-viewer",
+            name: "screen.png",
+            x: 25,
+            y: 40,
+            pin: 1,
+          },
+          messages: [
+            {
+              id: "m-1",
+              author: { kind: "me" },
+              at: 1000,
+              body: "Align header",
+            },
+          ],
+        }),
+        makeThread({
+          id: "th-pin-2",
+          round: 1,
+          resolved: true,
+          anchor: {
+            kind: "imagePin",
+            attachmentId: "att-img-viewer",
+            name: "screen.png",
+            x: 72.5,
+            y: 60,
+            pin: 2,
+          },
+          messages: [
+            { id: "m-2", author: { kind: "me" }, at: 1100, body: "Fixed icon" },
+          ],
+        }),
+      ],
+    });
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      deliverables: vi.fn().mockResolvedValue(deliverables),
+    });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-img-viewer"
+        ports={ports}
+        nav={createMockNav()}
+        initialTab="files"
+      />,
+    );
+
+    const openBtn = await screen.findByTestId("image-open-viewer");
+    fireEvent.click(openBtn);
+
+    const pins = await screen.findAllByTestId("image-viewer-pin");
+    expect(pins).toHaveLength(2);
+    expect(pins[0]).toHaveTextContent("1");
+    expect(pins[0]).toHaveStyle({ left: "25%", top: "40%" });
+    expect(pins[1]).toHaveTextContent("2");
+    expect(pins[1]).toHaveStyle({ left: "72.5%", top: "60%" });
+  });
 });

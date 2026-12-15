@@ -232,6 +232,72 @@ describe("buildTimeline", () => {
       expect(second.threads.map((t) => t.id)).toEqual(["th-a2"]);
     }
   });
+
+  it("Given cumulative commit lists across rounds When built Then each push row lists only commits new in that round and omits empty push rows", () => {
+    const c1 = { sha: "1111111", subject: "add count" };
+    const c2 = { sha: "2222222", subject: "doc count" };
+    const c3 = { sha: "3333333", subject: "address review" };
+    const detail = makeDetail({
+      round: 3,
+      rounds: [
+        { n: 1, head: c2.sha, at: 1000, commits: [c1, c2], note: "r1" },
+        { n: 2, head: c3.sha, at: 2000, commits: [c1, c2, c3], note: "r2" },
+        { n: 3, head: c3.sha, at: 3000, commits: [c1, c2, c3], note: "r3" },
+      ],
+      timeline: [
+        { id: "e-1", at: 1000, actor: AUTHOR, kind: "created" },
+        {
+          id: "e-2",
+          at: 2000,
+          actor: AUTHOR,
+          kind: "pushed",
+          round: 2,
+          commits: [c1, c2, c3],
+        },
+        {
+          id: "e-3",
+          at: 3000,
+          actor: AUTHOR,
+          kind: "pushed",
+          round: 3,
+          commits: [c1, c2, c3],
+        },
+      ],
+    });
+
+    const commitRows = buildTimeline(detail).filter(
+      (x) => x.type === "commits",
+    );
+    expect(commitRows).toHaveLength(2);
+    expect(commitRows[0]).toMatchObject({ round: 1, commits: [c1, c2] });
+    expect(commitRows[1]).toMatchObject({ round: 2, commits: [c3] });
+  });
+
+  it("Given round-1 delivery with both descriptionAttachments and updatedFiles listing the same attachments When built Then does not duplicate them in delivery.attachments", () => {
+    const detail = makeDetail({
+      round: 1,
+      descriptionAttachments: [
+        { id: "att-1", name: "report.md", size: 100, mime: "text/markdown" },
+        { id: "att-2", name: "extra.txt", size: 50, mime: "text/plain" },
+      ],
+      rounds: [
+        {
+          n: 1,
+          head: "abc1234",
+          at: 1000,
+          commits: [],
+          updatedFiles: ["report.md"],
+        },
+      ],
+    });
+
+    const delivery = buildTimeline(detail).find((x) => x.type === "delivery");
+    expect(delivery?.type).toBe("delivery");
+    if (delivery?.type === "delivery") {
+      expect(delivery.files).toEqual(["report.md"]);
+      expect(delivery.attachments.map((a) => a.name)).toEqual(["extra.txt"]);
+    }
+  });
 });
 
 describe("isThreadCollapsed & samePerson", () => {

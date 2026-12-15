@@ -36,9 +36,11 @@ export interface UseFileContentLoaderOptions {
   maxConcurrency?: number;
 }
 
+export type LoadPriority = "high" | "low";
+
 export interface FileContentLoader {
   getState(file: ReviewFileChange): LoadedFileState;
-  requestLoad(file: ReviewFileChange): void;
+  requestLoad(file: ReviewFileChange, priority?: LoadPriority): void;
   retry(file: ReviewFileChange): void;
   /** 获取早期轮次某提交下的文件正文（返回 undefined 表示未加载/加载中，null 表示不存在或失败）。 */
   getHistoricalContent(commit: string, path: string): string | null | undefined;
@@ -80,7 +82,8 @@ export function useFileContentLoader({
   // 以下 ref 仅在 effect 与事件回调里读写，绝不在渲染期访问。
   const genRef = React.useRef(0);
   const inFlightRef = React.useRef(0);
-  const queueRef = React.useRef<ReviewFileChange[]>([]);
+  const highQueueRef = React.useRef<ReviewFileChange[]>([]);
+  const lowQueueRef = React.useRef<ReviewFileChange[]>([]);
   const scheduledRef = React.useRef<Set<string>>(new Set());
   const statesRef = React.useRef<Record<string, LoadedFileState>>({});
   const historicalInFlightRef = React.useRef<Set<string>>(new Set());
@@ -100,7 +103,8 @@ export function useFileContentLoader({
   React.useLayoutEffect(() => {
     genRef.current += 1;
     inFlightRef.current = 0;
-    queueRef.current = [];
+    highQueueRef.current = [];
+    lowQueueRef.current = [];
     scheduledRef.current.clear();
     statesRef.current = {};
     setScopedStates({ scope: scopeKey, map: {} });
@@ -139,9 +143,12 @@ export function useFileContentLoader({
 
       while (
         inFlightRef.current < maxConcurrency &&
-        queueRef.current.length > 0
+        (highQueueRef.current.length > 0 || lowQueueRef.current.length > 0)
       ) {
-        const file = queueRef.current.shift()!;
+        const file =
+          highQueueRef.current.length > 0
+            ? highQueueRef.current.shift()!
+            : lowQueueRef.current.shift()!;
         if (!filesByPath.has(file.path)) {
           scheduledRef.current.delete(file.path);
           continue;
@@ -247,7 +254,11 @@ export function useFileContentLoader({
   );
 
   const enqueue = React.useCallback(
-    (file: ReviewFileChange, forceRetry: boolean) => {
+    (
+      file: ReviewFileChange,
+      forceRetry: boolean,
+      priority: LoadPriority = "high",
+    ) => {
       if (file.binary || file.tooLarge) return;
       if (file.original !== undefined && file.modified !== undefined) return;
       if (!fileAt) return;
@@ -261,17 +272,34 @@ export function useFileContentLoader({
       ) {
         return;
       }
-      if (scheduledRef.current.has(file.path)) return;
+      if (scheduledRef.current.has(file.path)) {
+        // 视口滚到该文件时，把低优先级预取队列里的项提升到高优先级队首。
+        if (priority === "high") {
+          const idx = lowQueueRef.current.findIndex(
+            (x) => x.path === file.path,
+          );
+          if (idx >= 0) {
+            lowQueueRef.current.splice(idx, 1);
+            highQueueRef.current.push(file);
+          }
+        }
+        return;
+      }
 
       scheduledRef.current.add(file.path);
-      queueRef.current.push(file);
+      if (priority === "high") {
+        highQueueRef.current.push(file);
+      } else {
+        lowQueueRef.current.push(file);
+      }
       pumpRef.current();
     },
     [fileAt],
   );
 
   const requestLoad = React.useCallback(
-    (file: ReviewFileChange) => enqueue(file, false),
+    (file: ReviewFileChange, priority: LoadPriority = "high") =>
+      enqueue(file, false, priority),
     [enqueue],
   );
 
@@ -283,7 +311,7 @@ export function useFileContentLoader({
         delete next[file.path];
         return { scope: scopeKey, map: next };
       });
-      enqueue(file, true);
+      enqueue(file, true, "high");
     },
     [enqueue, scopeKey],
   );

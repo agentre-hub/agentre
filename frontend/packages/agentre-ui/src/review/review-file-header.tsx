@@ -48,7 +48,7 @@ export function FileHeader({
   return (
     <div
       data-testid="review-file-header"
-      className="sticky top-0 z-20 flex h-9 items-center gap-2 bg-field-fill px-3"
+      className="sticky top-0 z-20 flex h-9 items-center gap-2 bg-sheet-header px-3"
     >
       <button
         type="button"

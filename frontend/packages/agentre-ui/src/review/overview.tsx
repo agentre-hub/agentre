@@ -365,9 +365,10 @@ function StatusBox({
           ? {
               icon: Check,
               tone: "bg-status-running-bg text-status-running-text",
-              title: r.code
-                ? t("review.box.approvedCode")
-                : t("review.box.approved"),
+              title:
+                r.code && !staleApproval
+                  ? t("review.box.approvedCode")
+                  : t("review.box.approved"),
             }
           : r.status === "changes"
             ? {

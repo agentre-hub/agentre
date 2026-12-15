@@ -224,4 +224,30 @@ describe("ReviewListPage", () => {
     });
     expect(listMock).toHaveBeenCalledTimes(2);
   });
+
+  it("Given English locale When a review has 1 vs 2 unresolved comments Then uses singular and plural forms", async () => {
+    const ports = createMockPorts({
+      list: vi.fn().mockResolvedValue([
+        makeSummary({
+          id: "rev-one",
+          title: "One comment review",
+          unresolved: 1,
+        }),
+        makeSummary({
+          id: "rev-two",
+          title: "Two comments review",
+          unresolved: 2,
+        }),
+      ]),
+    });
+
+    renderWithI18n(<ReviewListPage ports={ports} nav={createMockNav()} />, {
+      lng: "en",
+    });
+
+    await screen.findByText("One comment review");
+    expect(screen.getByText(/1 comment\b/)).toBeInTheDocument();
+    expect(screen.queryByText(/1 comments/)).not.toBeInTheDocument();
+    expect(screen.getByText(/2 comments/)).toBeInTheDocument();
+  });
 });

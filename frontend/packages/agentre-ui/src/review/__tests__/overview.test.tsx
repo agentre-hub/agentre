@@ -843,4 +843,158 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
       });
     });
   });
+
+  it("Given multi-round review with cumulative commits per round When rendered Then header shows latest round commit count and timeline shows only newly pushed commits", async () => {
+    const c1 = { sha: "aaaa1111", subject: "add count" };
+    const c2 = { sha: "bbbb2222", subject: "doc count" };
+    const c3 = { sha: "cccc3333", subject: "fix edge case" };
+    const detail = makeDetail({
+      id: "rev-commits",
+      round: 3,
+      rounds: [
+        { n: 1, head: c2.sha, at: 1000, commits: [c1, c2], note: "r1" },
+        { n: 2, head: c3.sha, at: 2000, commits: [c1, c2, c3], note: "r2" },
+        { n: 3, head: c3.sha, at: 3000, commits: [c1, c2, c3], note: "r3" },
+      ],
+      timeline: [
+        { id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" },
+        {
+          id: "e-2",
+          at: 2000,
+          actor: SAMPLE_AGENT,
+          kind: "pushed",
+          round: 2,
+          commits: [c1, c2, c3],
+        },
+        {
+          id: "e-3",
+          at: 3000,
+          actor: SAMPLE_AGENT,
+          kind: "pushed",
+          round: 3,
+          commits: [c1, c2, c3],
+        },
+      ],
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+    renderWithI18n(
+      <ReviewDetailPage id="rev-commits" ports={ports} nav={createMockNav()} />,
+    );
+
+    const meta = await screen.findByTestId("review-meta");
+    expect(meta).toHaveTextContent("3 个提交");
+    expect(meta).not.toHaveTextContent("8 个提交");
+
+    const conv = screen.getByTestId("review-conversation");
+    const commitItems = within(conv)
+      .getAllByTestId("timeline-item")
+      .filter((el) => el.dataset.kind === "commits");
+    expect(commitItems).toHaveLength(2);
+    expect(commitItems[0]).toHaveTextContent("推送了 2 个提交");
+    expect(commitItems[1]).toHaveTextContent("推送了 1 个提交");
+    expect(commitItems[1]).toHaveTextContent("fix edge case");
+    expect(commitItems[1]).not.toHaveTextContent("add count");
+  });
+
+  it("Given a running agent work row When minutes pass Then elapsed time advances from just now using activity start time", async () => {
+    vi.useFakeTimers();
+    try {
+      const startMs = new Date("2026-12-15T10:00:00Z").getTime();
+      vi.setSystemTime(startMs);
+      const detail = makeDetail({
+        id: "rev-tick",
+        work: [
+          {
+            agent: SAMPLE_REVIEWER_AGENT,
+            role: "review",
+            state: "running",
+            since: startMs,
+          },
+        ],
+      });
+      const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+      renderWithI18n(
+        <ReviewDetailPage id="rev-tick" ports={ports} nav={createMockNav()} />,
+      );
+
+      // Flush initial async port resolution under fake timers.
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("agent-work")).toBeInTheDocument();
+      });
+      const row = screen.getByTestId("agent-work");
+      expect(row).toHaveTextContent("刚刚");
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(row).toHaveTextContent("2 分钟前");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Given round-1 delivery where host provides both descriptionAttachments and updatedFiles When rendered Then lists each attachment only once after checklist", async () => {
+    const detail = makeDetail({
+      id: "rev-att-once",
+      round: 1,
+      description: "Initial delivery",
+      descriptionAttachments: [
+        {
+          id: "att-md",
+          name: "design-notes.md",
+          size: 378,
+          mime: "text/markdown",
+        },
+        { id: "att-csv", name: "sample.csv", size: 66, mime: "text/csv" },
+      ],
+      checklist: [{ id: "ck-1", title: "Add command", state: "done" }],
+      rounds: [
+        {
+          n: 1,
+          head: "aaa1111",
+          at: 1000,
+          commits: [],
+          updatedFiles: ["design-notes.md", "sample.csv"],
+        },
+      ],
+      timeline: [{ id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" }],
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-att-once"
+        ports={ports}
+        nav={createMockNav()}
+      />,
+    );
+
+    const card = await screen.findByTestId("conversation-delivery");
+    expect(within(card).getAllByText("design-notes.md")).toHaveLength(1);
+    expect(within(card).getAllByText("sample.csv")).toHaveLength(1);
+    expect(
+      within(card).queryByTestId("attachment-list"),
+    ).not.toBeInTheDocument();
+    expect(within(card).getByTestId("conversation-files")).toBeInTheDocument();
+  });
+
+  it("Given stale approval with new commits since approval When rendered Then status box does not claim ready to merge", async () => {
+    const detail = makeDetail({
+      id: "rev-stale",
+      status: "approved",
+      newCommitsCount: 2,
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+    renderWithI18n(
+      <ReviewDetailPage id="rev-stale" ports={ports} nav={createMockNav()} />,
+    );
+
+    const box = await screen.findByTestId("review-status-box");
+    expect(box).toHaveTextContent("已通过");
+    expect(box).not.toHaveTextContent("可以合并");
+    expect(within(box).getByTestId("review-stale-approval")).toHaveTextContent(
+      "通过后又有 2 个新提交",
+    );
+  });
 });

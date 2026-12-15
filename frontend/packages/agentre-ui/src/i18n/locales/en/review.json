@@ -33,7 +33,9 @@
       "needsMe": "Needs your review",
       "other": "Other",
       "unreviewed": "{{count}} left",
-      "discussions": "{{count}} comments"
+      "discussions": "{{count}} comments",
+      "discussions_one": "{{count}} comment",
+      "discussions_other": "{{count}} comments"
     },
     "section": {
       "attachments": "Attachments",
@@ -56,6 +58,8 @@
       "tree": "File tree",
       "treeClose": "Close file tree",
       "summary": "{{count}} files",
+      "summary_one": "{{count}} file",
+      "summary_other": "{{count}} files",
       "unified": "Unified",
       "split": "Split",
       "viewMode": "Diff view mode",
@@ -63,6 +67,8 @@
       "expandFile": "Expand file",
       "collapseFile": "Collapse file",
       "threads": "{{count}} unresolved comments",
+      "threads_one": "{{count}} unresolved comment",
+      "threads_other": "{{count}} unresolved comments",
       "fileMenu": "File actions",
       "copyPath": "Copy relative path",
       "openWith": "Open with default app",
@@ -80,6 +86,8 @@
       "truncatedNotice": "Too many changed files; list is truncated",
       "renamedFrom": "Renamed from {{oldPath}}",
       "unmodifiedLines": "{{count}} unmodified lines",
+      "unmodifiedLines_one": "{{count}} unmodified line",
+      "unmodifiedLines_other": "{{count}} unmodified lines",
       "unknownUnmodifiedLines": "There may be more unmodified context",
       "loadingUnchangedLines": "Loading…",
       "failedToLoadUnchangedLines": "Failed to load",
@@ -94,17 +102,25 @@
       "delivered": "delivered round {{round}}",
       "latest": "Latest",
       "pushed": "pushed {{count}} commits",
+      "pushed_one": "pushed {{count}} commit",
+      "pushed_other": "pushed {{count}} commits",
       "requestedChanges": "requested changes",
       "approved": "approved",
       "commented": "commented",
       "leftComments": "left {{count}} comments",
+      "leftComments_one": "left {{count}} comment",
+      "leftComments_other": "left {{count}} comments",
       "comments": "{{count}} comments",
+      "comments_one": "{{count}} comment",
+      "comments_other": "{{count}} comments",
       "doneOf": "{{done}} of {{total}} done",
       "write": "Write a comment or overall review; @ an agent to ask for a review",
       "asked": "asked",
       "toReview": "to review",
       "wantsMerge": "wants to merge into",
-      "commits": "{{count}} commits"
+      "commits": "{{count}} commits",
+      "commits_one": "{{count}} commit",
+      "commits_other": "{{count}} commits"
     },
     "work": {
       "fixing": "is making changes",
@@ -121,6 +137,8 @@
       "withdraw": "Withdraw",
       "willQueue": "{{name}} is busy; the comment is queued until it can be picked up",
       "news": "{{count}} new updates",
+      "news_one": "{{count}} new update",
+      "news_other": "{{count}} new updates",
       "newRound": "Round {{n}} was delivered; you are still viewing the previous one",
       "seeChanges": "See changes",
       "approveNewRound": "Round {{n}} was delivered; view it before approving"
@@ -142,6 +160,8 @@
       "approvedCode": "Approved, ready to merge",
       "closed": "Review closed",
       "unresolved": "{{count}} unresolved discussions",
+      "unresolved_one": "{{count}} unresolved discussion",
+      "unresolved_other": "{{count}} unresolved discussions",
       "allResolved": "All discussions resolved",
       "view": "View",
       "author": "Delivered by"
@@ -161,6 +181,8 @@
     },
     "thread": {
       "replies": "{{count}} replies",
+      "replies_one": "{{count}} reply",
+      "replies_other": "{{count}} replies",
       "collapse": "Collapse",
       "outdated": "Outdated",
       "replyPlaceholder": "Reply…",
@@ -192,6 +214,8 @@
       "preview": "Preview",
       "source": "Source",
       "viewDiscussions": "{{count}} discussions",
+      "viewDiscussions_one": "{{count}} discussion",
+      "viewDiscussions_other": "{{count}} discussions",
       "jumpToSource": "Jump to source line {{line}}",
       "clickToPin": "Click image to place a pin",
       "addPinKeyboard": "Add pin",
@@ -216,7 +240,9 @@
       "quotaFullMsg": "Hosted storage is full; attachment was not uploaded",
       "retry": "Retry",
       "pinOldRound": "Round {{round}} image",
-      "summaryAttachments": "{{count}} attachments"
+      "summaryAttachments": "{{count}} attachments",
+      "summaryAttachments_one": "{{count}} attachment",
+      "summaryAttachments_other": "{{count}} attachments"
     },
     "checklist": {
       "title": "Checklist",
@@ -279,6 +305,8 @@
       "pickFixer": "Pick an agent",
       "sent": "Round {{round}} submitted",
       "drafts": "{{count}} pending comments",
+      "drafts_one": "{{count}} pending comment",
+      "drafts_other": "{{count}} pending comments",
       "summaryLine": "{{changes}} changes · {{comments}} pending comments",
       "summaryChangesOnly": "{{changes}} changes",
       "summaryCommentsOnly": "{{comments}} pending comments",
@@ -287,7 +315,9 @@
     },
     "ready": {
       "button": "Request re-review",
-      "approvedNewCommits": "{{count}} new commits since approval"
+      "approvedNewCommits": "{{count}} new commits since approval",
+      "approvedNewCommits_one": "{{count}} new commit since approval",
+      "approvedNewCommits_other": "{{count}} new commits since approval"
     },
     "delivery": {
       "queued": "Session busy; queued",
@@ -334,7 +364,11 @@
       "title": "Close this review?",
       "approved": "This review is approved. Closing it will not merge the branch, and you can reopen it later.",
       "drafts": "There are {{count}} pending draft comments that will not be published.",
+      "drafts_one": "There is {{count}} pending draft comment that will not be published.",
+      "drafts_other": "There are {{count}} pending draft comments that will not be published.",
       "approvedAndDrafts": "This review is approved and has {{count}} pending draft comments. Closing it will neither merge nor publish drafts.",
+      "approvedAndDrafts_one": "This review is approved and has {{count}} pending draft comment. Closing it will neither merge nor publish drafts.",
+      "approvedAndDrafts_other": "This review is approved and has {{count}} pending draft comments. Closing it will neither merge nor publish drafts.",
       "unsentSummary": "You have an unsent overall comment that will be discarded.",
       "cancel": "Cancel",
       "confirm": "Close review"

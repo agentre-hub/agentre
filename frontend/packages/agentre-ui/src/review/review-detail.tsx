@@ -752,7 +752,9 @@ function DetailHeader({
     r.origin.kind === "me"
       ? t("review.me")
       : personName(r.origin.agent, t("review.me"));
-  const commits = r.rounds.reduce((n, x) => n + x.commits.length, 0);
+  // 每轮的 commits 已是 base..head 全量列表，展示最新一轮的提交数而非跨轮累加。
+  const latestRound = r.rounds.find((x) => x.n === r.round) ?? r.rounds.at(-1);
+  const commits = latestRound?.commits.length ?? 0;
 
   return (
     <header className="shrink-0 px-5 pt-3 pb-2">

@@ -531,4 +531,23 @@ describe("useUiTranslation", () => {
 
     expect(screen.getByTestId("package").textContent).toBe("Code copied");
   });
+
+  it.each([
+    ["review.list.discussions", 1, "1 comment"],
+    ["review.list.discussions", 2, "2 comments"],
+    ["review.conv.pushed", 1, "pushed 1 commit"],
+    ["review.conv.pushed", 3, "pushed 3 commits"],
+    ["review.conv.commits", 1, "1 commit"],
+    ["review.conv.commits", 3, "3 commits"],
+    ["review.ready.approvedNewCommits", 1, "1 new commit since approval"],
+    ["review.ready.approvedNewCommits", 2, "2 new commits since approval"],
+  ] as const)(
+    "Given English review plural key %s with count %i When resolved Then uses singular/plural form",
+    (key, count, expected) => {
+      const instance = createHostInstance("en");
+      expect(instance.t(key, { ns: AGENTRE_UI_NAMESPACE, count })).toBe(
+        expected,
+      );
+    },
+  );
 });

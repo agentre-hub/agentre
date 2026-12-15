@@ -1558,4 +1558,72 @@ describe("ReviewFiles", () => {
       .find((el) => el.dataset.path === "src/first.ts")!;
     expect(firstRow).toHaveAttribute("aria-selected", "true");
   });
+
+  it("Given many lazy-rendered files When rendered Then off-screen files stay as lightweight placeholders while keeping their text findable in the DOM without line numbers", async () => {
+    const files: ReviewFileChange[] = Array.from({ length: 12 }, (_, i) => ({
+      path: `src/mod-${String(i).padStart(2, "0")}.ts`,
+      status: "modified",
+      added: 2,
+      deleted: 1,
+    }));
+
+    const fileAt = vi.fn(async (_id: string, commit: string, path: string) => ({
+      content:
+        commit === "base-1"
+          ? `const oldVal = "removed-in-${path}";\n`
+          : `const newVal = "perf-find-target-${path}";\n`,
+      exists: true,
+    }));
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail()}
+        range={{ kind: "all" }}
+        files={files}
+        baseCommit="base-1"
+        headCommit="head-1"
+        ports={createMockPorts({ fileAt })}
+      />,
+    );
+
+    await screen.findAllByTestId("review-pierre");
+    // Far file (index 11) must stay a lightweight placeholder, NOT a heavy Pierre mount.
+    const farSection = screen.getByTestId("review-file-section-src/mod-11.ts");
+    expect(
+      within(farSection).queryByTestId("review-pierre"),
+    ).not.toBeInTheDocument();
+    const placeholder = within(farSection).getByTestId(
+      "review-file-placeholder",
+    );
+
+    // Off-screen file text must be prefetched and present in the DOM for browser Cmd+F.
+    await waitFor(() => {
+      expect(placeholder).toHaveTextContent("perf-find-target-src/mod-11.ts");
+      expect(placeholder).toHaveTextContent("removed-in-src/mod-11.ts");
+    });
+  });
+
+  it("Given files tab When rendered Then sticky file header uses an opaque surface token instead of translucent bg-field-fill", async () => {
+    const files: ReviewFileChange[] = [
+      {
+        path: "src/header.ts",
+        status: "modified",
+        original: "a\n",
+        modified: "b\n",
+      },
+    ];
+
+    renderWithI18n(
+      <ReviewFilesHarness
+        review={makeDetail()}
+        range={{ kind: "all" }}
+        files={files}
+        ports={createMockPorts()}
+      />,
+    );
+
+    const header = await screen.findByTestId("review-file-header");
+    expect(header.className).toContain("bg-sheet-header");
+    expect(header.className).not.toContain("bg-field-fill");
+  });
 });

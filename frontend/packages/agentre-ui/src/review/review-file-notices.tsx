@@ -108,16 +108,36 @@ export function PathLabel({
   );
 }
 
+/** 为离视口远的文件拼出轻量纯文本（无行号），保证浏览器 Cmd+F 可找到修改与删除行，又不挂载重型 Pierre。 */
+export function buildPlaceholderPlainText(
+  original: string,
+  modified: string,
+  status: ReviewFileChange["status"],
+): string {
+  if (status === "added") return modified;
+  if (status === "deleted") return original;
+  if (!original) return modified;
+  if (!modified) return original;
+  const modLines = modified.split("\n");
+  const modSet = new Set(modLines);
+  const removed = original
+    .split("\n")
+    .filter((line) => line.length > 0 && !modSet.has(line));
+  return removed.length > 0 ? `${modified}\n${removed.join("\n")}` : modified;
+}
+
 export function FilePlaceholder({
   path,
   estimatedHeight,
   measuredHeightsRef,
   label,
+  plainText,
 }: {
   path: string;
   estimatedHeight: number;
   measuredHeightsRef: React.RefObject<Record<string, number>>;
   label?: string;
+  plainText?: string;
 }) {
   const elRef = React.useRef<HTMLDivElement>(null);
 
@@ -134,9 +154,22 @@ export function FilePlaceholder({
       ref={elRef}
       data-testid="review-file-placeholder"
       style={{ height: `${estimatedHeight}px` }}
-      className="flex items-center justify-center bg-muted/20 text-2xs text-muted-foreground"
+      className={
+        plainText
+          ? "overflow-hidden bg-sheet text-muted-foreground"
+          : "flex items-center justify-center bg-muted/20 text-2xs text-muted-foreground"
+      }
     >
-      {label ?? null}
+      {plainText ? (
+        <pre
+          data-selectable-text="true"
+          className="h-full w-full overflow-hidden px-4 py-2 font-mono text-xs leading-5 whitespace-pre"
+        >
+          {plainText}
+        </pre>
+      ) : (
+        (label ?? null)
+      )}
     </div>
   );
 }

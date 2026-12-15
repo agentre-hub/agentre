@@ -1,11 +1,21 @@
 // 图片交付物卡：限高显示、点图（或键盘按钮）放置编号标点（百分比坐标，缩放不跑）、
 // 按创建顺序编号、旧版本标点留在旧图只读并列为「已过时」+「第 N 轮的图」、
-// 点开 agentre-ui 的 ImageViewer 看大图；「自上一轮以来」时新旧两版并排（窄屏上下叠）。
-import { Image as ImageIcon, MapPin, Maximize2 } from "lucide-react";
+// 点开大图查看器并只读叠加同编号标点；「自上一轮以来」时新旧两版并排（窄屏上下叠）。
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Image as ImageIcon,
+  MapPin,
+  Maximize2,
+  Minimize2,
+  X,
+} from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
-import { ImageViewer, type ViewerImage } from "../image-viewer/image-viewer";
+import { copyImageWithToast } from "../lib/clipboard-image";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -30,6 +40,299 @@ import type {
   ReplyThreadInput,
   ReviewThread,
 } from "./types";
+
+type ViewerPin = {
+  id: string;
+  x: number;
+  y: number;
+  pin: number;
+  resolved?: boolean;
+};
+
+type PinnedViewerImage = {
+  dataUrl: string;
+  mediaType?: string;
+  name?: string;
+  pins: ViewerPin[];
+};
+
+const VIEWER_BAR_BTN =
+  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs text-media-foreground/80 transition-colors hover:bg-media-foreground/10 hover:text-media-foreground focus-visible:focus-outline";
+
+const VIEWER_NAV_BTN =
+  "absolute top-1/2 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-media-foreground/10 text-media-foreground transition-colors hover:bg-media-foreground/20 focus-visible:focus-outline";
+
+/** 带只读标点叠加的大图查看器：复用全窗遮罩与缩放/切换/复制体验，同时按百分比坐标显示同编号标点。 */
+function PinnedImageViewer({
+  images,
+  startIndex,
+  open,
+  onOpenChange,
+  returnFocusTo,
+}: {
+  images: PinnedViewerImage[];
+  startIndex: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
+}) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          data-slot="image-viewer-overlay"
+          className="fixed inset-0 z-50 bg-media-scrim motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:fade-out-0"
+        />
+        <PinnedViewerContent
+          images={images}
+          startIndex={startIndex}
+          onClose={() => onOpenChange(false)}
+          returnFocusTo={returnFocusTo}
+        />
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function PinnedViewerContent({
+  images,
+  startIndex,
+  onClose,
+  returnFocusTo,
+}: {
+  images: PinnedViewerImage[];
+  startIndex: number;
+  onClose: () => void;
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
+}) {
+  const { t } = useUiTranslation();
+  const [selected, setSelected] = React.useState(() => Math.max(startIndex, 0));
+  const index = Math.min(selected, Math.max(images.length - 1, 0));
+  const [actual, setActual] = React.useState(false);
+  const [loaded, setLoaded] = React.useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const [failed, setFailed] = React.useState(false);
+
+  const image = images[index];
+  const many = images.length > 1;
+  const hasPrevious = index > 0;
+  const hasNext = index < images.length - 1;
+  const apple = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+
+  const go = (next: number) => {
+    if (next < 0 || next >= images.length || next === index) return;
+    setSelected(next);
+    setActual(false);
+    setLoaded(null);
+    setFailed(false);
+  };
+
+  const copy = () => {
+    if (image && !failed) void copyImageWithToast(image);
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft" && hasPrevious) {
+      event.preventDefault();
+      go(index - 1);
+    } else if (event.key === "ArrowRight" && hasNext) {
+      event.preventDefault();
+      go(index + 1);
+    } else if (
+      (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === "c" &&
+      !failed
+    ) {
+      const sel = window.getSelection();
+      if (!sel || !sel.toString()) {
+        event.preventDefault();
+        copy();
+      }
+    }
+  };
+
+  const closeOnBackdrop = (event: React.MouseEvent<HTMLElement>) => {
+    if (event.target === event.currentTarget) onClose();
+  };
+
+  if (!image) return null;
+
+  const format = (
+    image.mediaType ||
+    /^data:([^;,]+)/.exec(image.dataUrl)?.[1] ||
+    ""
+  )
+    .replace(/^image\//, "")
+    .toUpperCase();
+
+  const title = image.name
+    ? t("imageViewer.titleWithName", { name: image.name })
+    : t("imageViewer.title");
+
+  const hint = [
+    t("imageViewer.hintClose"),
+    many ? t("imageViewer.hintSwitch") : null,
+    t("imageViewer.hintCopy", { mod: apple ? "⌘" : "Ctrl+" }),
+    t("imageViewer.hintToggle"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <DialogPrimitive.Content
+      data-slot="image-viewer-content"
+      aria-describedby={undefined}
+      onKeyDown={onKeyDown}
+      onCloseAutoFocus={(event) => {
+        const target = returnFocusTo?.current;
+        if (target) {
+          event.preventDefault();
+          target.focus();
+        }
+      }}
+      onClick={closeOnBackdrop}
+      className="fixed inset-0 z-50 flex flex-col text-media-foreground outline-none motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:fade-out-0"
+    >
+      <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+      <div className="flex h-12 shrink-0 items-center gap-3 px-4">
+        {image.name ? (
+          <span
+            data-selectable-text="true"
+            className="min-w-0 truncate text-sm text-media-foreground/90"
+          >
+            {image.name}
+          </span>
+        ) : null}
+        {loaded && !failed ? (
+          <span className="shrink-0 font-mono text-2xs text-media-foreground/50">
+            {`${loaded.width} × ${loaded.height} · ${format}`}
+          </span>
+        ) : null}
+        {many ? (
+          <span className="shrink-0 font-mono text-2xs text-media-foreground/50">
+            {`${index + 1} / ${images.length}`}
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1" />
+        {failed ? null : (
+          <button type="button" className={VIEWER_BAR_BTN} onClick={copy}>
+            <Copy aria-hidden="true" className="size-3.5" />
+            {t("imageViewer.copy")}
+          </button>
+        )}
+        <button
+          type="button"
+          className={VIEWER_BAR_BTN}
+          onClick={() => setActual((value) => !value)}
+        >
+          {actual ? (
+            <Minimize2 aria-hidden="true" className="size-3.5" />
+          ) : (
+            <Maximize2 aria-hidden="true" className="size-3.5" />
+          )}
+          {actual ? t("imageViewer.fitToWindow") : t("imageViewer.actualSize")}
+        </button>
+        <DialogPrimitive.Close
+          aria-label={t("imageViewer.close")}
+          className={cn(VIEWER_BAR_BTN, "w-8 justify-center px-0")}
+        >
+          <X aria-hidden="true" className="size-4" />
+        </DialogPrimitive.Close>
+      </div>
+      <div
+        data-testid="image-viewer-stage"
+        data-display={actual ? "actual" : "fit"}
+        onClick={closeOnBackdrop}
+        className={cn(
+          "relative flex min-h-0 flex-1",
+          actual
+            ? "overflow-auto"
+            : "items-center justify-center overflow-hidden px-16 pb-4",
+        )}
+      >
+        {failed ? (
+          <span className="m-auto text-sm text-media-foreground/70">
+            {t("imageViewer.decodeFailed")}
+          </span>
+        ) : (
+          <div
+            className={cn(
+              "relative inline-block shrink-0",
+              actual ? "m-auto" : "max-h-full max-w-full",
+            )}
+          >
+            <img
+              key={index}
+              data-testid="image-viewer-image"
+              src={image.dataUrl}
+              alt={image.name || format}
+              draggable={false}
+              onLoad={(event) =>
+                setLoaded({
+                  width: event.currentTarget.naturalWidth,
+                  height: event.currentTarget.naturalHeight,
+                })
+              }
+              onError={() => setFailed(true)}
+              onClick={() => setActual((value) => !value)}
+              className={cn(
+                "block select-none rounded-sm",
+                actual
+                  ? "max-w-none cursor-zoom-out"
+                  : "max-h-[calc(100vh-7rem)] max-w-[calc(100vw-8rem)] cursor-zoom-in object-contain",
+              )}
+            />
+            {image.pins.map((p) => (
+              <span
+                key={p.id}
+                data-testid="image-viewer-pin"
+                data-pin={p.pin}
+                aria-label={t("review.comment.pinLabel", { pin: p.pin })}
+                style={{ left: `${p.x}%`, top: `${p.y}%` }}
+                className={cn(
+                  "pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-mono text-2xs font-bold shadow-[0_0_0_2px_var(--background),0_2px_6px_rgba(0,0,0,0.4)]",
+                  p.resolved
+                    ? "bg-muted-foreground text-background opacity-75"
+                    : "bg-primary text-primary-foreground",
+                )}
+              >
+                {p.pin}
+              </span>
+            ))}
+          </div>
+        )}
+        {hasPrevious ? (
+          <button
+            type="button"
+            aria-label={t("imageViewer.previous")}
+            className={cn(VIEWER_NAV_BTN, "left-3")}
+            onClick={() => go(index - 1)}
+          >
+            <ChevronLeft aria-hidden="true" className="size-5" />
+          </button>
+        ) : null}
+        {hasNext ? (
+          <button
+            type="button"
+            aria-label={t("imageViewer.next")}
+            className={cn(VIEWER_NAV_BTN, "right-3")}
+            onClick={() => go(index + 1)}
+          >
+            <ChevronRight aria-hidden="true" className="size-5" />
+          </button>
+        ) : null}
+      </div>
+      <div
+        data-testid="image-viewer-hint"
+        className="shrink-0 pb-3 text-center text-2xs text-media-foreground/45"
+      >
+        {hint}
+      </div>
+    </DialogPrimitive.Content>
+  );
+}
 
 type PinDraft = {
   id?: string;
@@ -433,13 +736,14 @@ export function DeliverableImageCard({
       draft: x.thread.draft,
     }));
 
-  const viewerImages: ViewerImage[] = React.useMemo(() => {
-    const list: ViewerImage[] = [];
+  const viewerImages: PinnedViewerImage[] = React.useMemo(() => {
+    const list: PinnedViewerImage[] = [];
     if (compareMode && compareLeftUrl) {
       list.push({
         dataUrl: compareLeftUrl,
         mediaType: item.mime,
         name: `${item.name} (${t("review.deliverable.compareLeft", { n: compareLeftRound })})`,
+        pins: oldPins,
       });
     }
     if (resolvedUrl) {
@@ -449,6 +753,7 @@ export function DeliverableImageCard({
         name: compareMode
           ? `${item.name} (${t("review.deliverable.compareRight", { n: round })})`
           : item.name,
+        pins: currPins,
       });
     }
     return list;
@@ -456,6 +761,8 @@ export function DeliverableImageCard({
     compareLeftRound,
     compareLeftUrl,
     compareMode,
+    currPins,
+    oldPins,
     resolvedUrl,
     item.mime,
     item.name,
@@ -733,7 +1040,7 @@ export function DeliverableImageCard({
         </div>
       )}
       {viewerImages.length > 0 ? (
-        <ImageViewer
+        <PinnedImageViewer
           images={viewerImages}
           startIndex={viewerIndex ?? 0}
           open={viewerIndex !== null}

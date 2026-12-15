@@ -74,6 +74,34 @@ export function WorkMark({
   );
 }
 
+const ELAPSED_TICK_MS = 30_000;
+
+/** 共享的分钟级计时器：有活动行挂载时才运转，避免每行各起一个定时器。 */
+const tickListeners = new Set<() => void>();
+let tickTimer: ReturnType<typeof setInterval> | null = null;
+
+function subscribeNowTick(listener: () => void): () => void {
+  tickListeners.add(listener);
+  if (tickTimer === null) {
+    tickTimer = setInterval(() => {
+      for (const fn of tickListeners) fn();
+    }, ELAPSED_TICK_MS);
+  }
+  return () => {
+    tickListeners.delete(listener);
+    if (tickListeners.size === 0 && tickTimer !== null) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+  };
+}
+
+function useTickingNow(): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => subscribeNowTick(() => setNow(Date.now())), []);
+  return now;
+}
+
 /** 时间线末尾的活动行：谁在做什么、做到哪一步，以及这时能做的事。 */
 export function WorkRow({
   w,
@@ -93,7 +121,7 @@ export function WorkRow({
   onActionError?: (message: string | null) => void;
 }) {
   const { t } = useUiTranslation();
-  const [now] = React.useState(() => Date.now());
+  const now = useTickingNow();
   const [pending, setPending] = React.useState(false);
   const [localError, setLocalError] = React.useState<string | null>(null);
   const text = useWorkText()(w);

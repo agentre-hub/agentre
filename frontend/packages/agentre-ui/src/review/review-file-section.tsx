@@ -17,6 +17,7 @@ import {
   LARGE_FILE_LINE_THRESHOLD,
   LargeFileNotice,
   TooLargeNotice,
+  buildPlaceholderPlainText,
   estimateFileHeight,
   fileChangedLines,
 } from "./review-file-notices";
@@ -462,6 +463,15 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
               path={f.path}
               estimatedHeight={estimatedHeight}
               measuredHeightsRef={measuredHeightsRef}
+              plainText={
+                state.status === "loaded" && !state.tooLarge
+                  ? buildPlaceholderPlainText(
+                      state.original,
+                      state.modified,
+                      f.status,
+                    )
+                  : undefined
+              }
             />
           ) : state.status !== "loaded" || !pierreFile ? (
             <FilePlaceholder

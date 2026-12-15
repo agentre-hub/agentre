@@ -33,7 +33,9 @@
       "needsMe": "等你处理",
       "other": "其他",
       "unreviewed": "{{count}} 条没看",
-      "discussions": "{{count}} 条讨论"
+      "discussions": "{{count}} 条讨论",
+      "discussions_one": "{{count}} 条讨论",
+      "discussions_other": "{{count}} 条讨论"
     },
     "section": {
       "attachments": "附件",
@@ -56,6 +58,8 @@
       "tree": "文件树",
       "treeClose": "关闭文件树",
       "summary": "{{count}} 个文件",
+      "summary_one": "{{count}} 个文件",
+      "summary_other": "{{count}} 个文件",
       "unified": "统一",
       "split": "并排",
       "viewMode": "视图模式",
@@ -63,6 +67,8 @@
       "expandFile": "展开文件",
       "collapseFile": "折叠文件",
       "threads": "{{count}} 条未解决评论",
+      "threads_one": "{{count}} 条未解决评论",
+      "threads_other": "{{count}} 条未解决评论",
       "fileMenu": "文件操作",
       "copyPath": "复制相对路径",
       "openWith": "用默认应用打开",
@@ -80,6 +86,8 @@
       "truncatedNotice": "改动文件过多，列表已截断",
       "renamedFrom": "重命名自 {{oldPath}}",
       "unmodifiedLines": "{{count}} 行未改动",
+      "unmodifiedLines_one": "{{count}} 行未改动",
+      "unmodifiedLines_other": "{{count}} 行未改动",
       "unknownUnmodifiedLines": "可能还有未改动的上下文",
       "loadingUnchangedLines": "正在加载…",
       "failedToLoadUnchangedLines": "加载失败",
@@ -94,17 +102,25 @@
       "delivered": "交付了第 {{round}} 轮",
       "latest": "最新一轮",
       "pushed": "推送了 {{count}} 个提交",
+      "pushed_one": "推送了 {{count}} 个提交",
+      "pushed_other": "推送了 {{count}} 个提交",
       "requestedChanges": "要求修改",
       "approved": "通过了审阅",
       "commented": "评论了",
       "leftComments": "留下了 {{count}} 条评论",
+      "leftComments_one": "留下了 {{count}} 条评论",
+      "leftComments_other": "留下了 {{count}} 条评论",
       "comments": "{{count}} 条评论",
+      "comments_one": "{{count}} 条评论",
+      "comments_other": "{{count}} 条评论",
       "doneOf": "完成 {{done}} / {{total}}",
       "write": "写评论或整体意见，@ 可以请其他 agent 来审",
       "asked": "请",
       "toReview": "来审阅",
       "wantsMerge": "请求合并到",
-      "commits": "{{count}} 个提交"
+      "commits": "{{count}} 个提交",
+      "commits_one": "{{count}} 个提交",
+      "commits_other": "{{count}} 个提交"
     },
     "work": {
       "fixing": "正在修改",
@@ -121,6 +137,8 @@
       "withdraw": "撤回",
       "willQueue": "{{name}} 正忙，评论会排队，能取走时就送达",
       "news": "{{count}} 条新动态",
+      "news_one": "{{count}} 条新动态",
+      "news_other": "{{count}} 条新动态",
       "newRound": "第 {{n}} 轮已交付，你还在看上一轮",
       "seeChanges": "查看改动",
       "approveNewRound": "第 {{n}} 轮已交付，看过再通过"
@@ -142,6 +160,8 @@
       "approvedCode": "已通过，可以合并",
       "closed": "审阅已关闭",
       "unresolved": "{{count}} 条讨论未解决",
+      "unresolved_one": "{{count}} 条讨论未解决",
+      "unresolved_other": "{{count}} 条讨论未解决",
       "allResolved": "讨论都已解决",
       "view": "查看",
       "author": "交付人"
@@ -161,6 +181,8 @@
     },
     "thread": {
       "replies": "{{count}} 条回复",
+      "replies_one": "{{count}} 条回复",
+      "replies_other": "{{count}} 条回复",
       "collapse": "收起",
       "outdated": "已过时",
       "replyPlaceholder": "回复…",
@@ -192,6 +214,8 @@
       "preview": "预览",
       "source": "源码",
       "viewDiscussions": "{{count}} 条讨论",
+      "viewDiscussions_one": "{{count}} 条讨论",
+      "viewDiscussions_other": "{{count}} 条讨论",
       "jumpToSource": "跳到源码第 {{line}} 行",
       "clickToPin": "点击图片放置标点",
       "addPinKeyboard": "放置标点",
@@ -216,7 +240,9 @@
       "quotaFullMsg": "托管空间已满，附件没有传上去",
       "retry": "重试",
       "pinOldRound": "第 {{round}} 轮的图",
-      "summaryAttachments": "{{count}} 个附件"
+      "summaryAttachments": "{{count}} 个附件",
+      "summaryAttachments_one": "{{count}} 个附件",
+      "summaryAttachments_other": "{{count}} 个附件"
     },
     "checklist": {
       "title": "完成清单",
@@ -279,6 +305,8 @@
       "pickFixer": "选择 Agent",
       "sent": "已提交第 {{round}} 轮审阅",
       "drafts": "{{count}} 条未提交的评论",
+      "drafts_one": "{{count}} 条未提交的评论",
+      "drafts_other": "{{count}} 条未提交的评论",
       "summaryLine": "{{changes}} 条要改 · {{comments}} 条未提交的评论",
       "summaryChangesOnly": "{{changes}} 条要改",
       "summaryCommentsOnly": "{{comments}} 条未提交的评论",
@@ -287,7 +315,9 @@
     },
     "ready": {
       "button": "请求重审",
-      "approvedNewCommits": "通过后又有 {{count}} 个新提交"
+      "approvedNewCommits": "通过后又有 {{count}} 个新提交",
+      "approvedNewCommits_one": "通过后又有 {{count}} 个新提交",
+      "approvedNewCommits_other": "通过后又有 {{count}} 个新提交"
     },
     "delivery": {
       "queued": "会话忙，已排队",
@@ -334,7 +364,11 @@
       "title": "关闭这条审阅？",
       "approved": "这条审阅已通过，关闭后将不会合并，你可以随时重新打开。",
       "drafts": "还有 {{count}} 条未提交的草稿评论，关闭后它们不会发出。",
+      "drafts_one": "还有 {{count}} 条未提交的草稿评论，关闭后它们不会发出。",
+      "drafts_other": "还有 {{count}} 条未提交的草稿评论，关闭后它们不会发出。",
       "approvedAndDrafts": "这条审阅已通过，且还有 {{count}} 条未提交的草稿评论，关闭后将不会合并或发出草稿。",
+      "approvedAndDrafts_one": "这条审阅已通过，且还有 {{count}} 条未提交的草稿评论，关闭后将不会合并或发出草稿。",
+      "approvedAndDrafts_other": "这条审阅已通过，且还有 {{count}} 条未提交的草稿评论，关闭后将不会合并或发出草稿。",
       "unsentSummary": "还有尚未提交的整体意见，关闭后将丢失当前输入。",
       "cancel": "取消",
       "confirm": "关闭审阅"
