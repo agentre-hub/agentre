@@ -965,6 +965,22 @@ func MatchID(list []string, ref string) (string, error) {
 	return matched, nil
 }
 
+// MatchThreadID 在某个审阅的对话串同步标识中按精确匹配或不少于 8 字符的唯一后缀解析引用，
+// 不区分大小写。有歧义时明确说是对话串标识，避免与审阅标识的歧义混淆。
+func MatchThreadID(list []string, ref string) (string, error) {
+	matched, err := MatchID(list, ref)
+	if err != nil {
+		if re, ok := err.(*Error); ok && re.Code == ErrAmbiguousID.Code {
+			return "", &Error{
+				Code:   ErrAmbiguousID.Code,
+				Detail: fmt.Sprintf("thread %q matches multiple threads in this review; use a longer id", strings.TrimSpace(ref)),
+			}
+		}
+		return "", err
+	}
+	return matched, nil
+}
+
 // ── 内部校验辅助 ────────────────────────────────────────────────────────────
 
 func validateLineRange(side string, startLine, endLine int) error {

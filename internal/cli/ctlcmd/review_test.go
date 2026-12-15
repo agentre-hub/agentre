@@ -603,6 +603,32 @@ func TestReviewCLI_UsageErrorsHappenBeforeAttachmentUpload(t *testing.T) {
 	assert.Equal(t, 0, f.uploadParts, "bad comment location must fail before uploading attachments")
 }
 
+func TestReviewCLI_Ready_GivenAttachmentAlsoRemoved_ThenClearReasonAndNoUpload(t *testing.T) {
+	f, srv := newFakeReviewExec(t)
+	dir := t.TempDir()
+	attPath := filepath.Join(dir, "screenshot.png")
+	require.NoError(t, os.WriteFile(attPath, []byte("pngdata"), 0o600))
+
+	f.uploadParts = 0
+	code, _, errOut := runReviewCLI(t, srv, true, "",
+		"update", "review", "#7", "--ready", "--remove-attach", "screenshot.png", "--attach", attPath)
+	assert.Equal(t, 2, code)
+	assert.Contains(t, errOut, "screenshot.png")
+	assert.Contains(t, errOut, "--attach")
+	assert.Contains(t, errOut, "replace")
+	assert.Equal(t, 0, f.uploadParts, "conflicting flags must fail before uploading attachments")
+	assert.Empty(t, f.lastAction)
+
+	// 不同名时照常：拿掉旧的、上传新版本。
+	code, _, errOut = runReviewCLI(t, srv, true, "",
+		"update", "review", "#7", "--ready", "--remove-attach", "old.png", "--attach", attPath)
+	require.Equal(t, 0, code, errOut)
+	require.NotNil(t, f.lastAction.GetReady())
+	assert.Equal(t, []string{"old.png"}, f.lastAction.GetReady().GetRemoveAttachments())
+	require.Len(t, f.lastAction.GetReady().GetAttachments(), 1)
+	assert.Equal(t, "screenshot.png", f.lastAction.GetReady().GetAttachments()[0].GetName())
+}
+
 func TestReviewCLI_ChecklistRejectsTrailingGarbage(t *testing.T) {
 	_, srv := newFakeReviewExec(t)
 	dir := t.TempDir()

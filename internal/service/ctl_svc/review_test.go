@@ -45,8 +45,10 @@ type fakeReviewGateway struct {
 	mergeResp  *review_svc.MergeResult
 	openReq    *review_svc.OpenThreadRequest
 	replyReq   *review_svc.ReplyRequest
+	replyErr   error
 	commentReq *review_svc.CommentRequest
 	resolveReq *review_svc.ResolveThreadRequest
+	resolveErr error
 	markReq    *review_svc.SetMarkRequest
 
 	sourceResp     *review_svc.SessionReviewSource
@@ -166,6 +168,9 @@ func (f *fakeReviewGateway) Reply(_ context.Context, req *review_svc.ReplyReques
 	if f.err != nil {
 		return nil, f.err
 	}
+	if f.replyErr != nil {
+		return nil, f.replyErr
+	}
 	return &review_svc.CommentMutationResult{CommentID: 20, CommentSyncID: "cm-sync-20"}, nil
 }
 
@@ -181,6 +186,9 @@ func (f *fakeReviewGateway) ResolveThread(_ context.Context, req *review_svc.Res
 	f.resolveReq = req
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.resolveErr != nil {
+		return nil, f.resolveErr
 	}
 	return &review_svc.ThreadMutationResult{ThreadID: 10, ThreadSyncID: "th-sync-10"}, nil
 }
@@ -693,6 +701,102 @@ func TestReview_OpenThread_SnippetFillingAndPathPrecedence(t *testing.T) {
 	resp = decodeCtlResponse(t, rec)
 	require.NotNil(t, resp.GetReviewAction().GetRefusal())
 	assert.Equal(t, "invalid_input", resp.GetReviewAction().GetRefusal().GetCode())
+}
+
+func TestReview_ReplyAndResolve_GivenShortThreadID_ThenResolvedWithinThisReview(t *testing.T) {
+	const (
+		fullID    = "01M9WB7Z9T8HR55CJVF3F3AH3S"
+		otherFull = "01M9WB7Z9T8HR55CJVF3F3ZZZZ"
+		shortID   = "F3F3AH3S"
+	)
+	newRev := func(threads []review_svc.ThreadView) (*fakeReviewGateway, *ctlHandler) {
+		rev := &fakeReviewGateway{getResp: &review_svc.ReviewDetail{
+			Review:  review_svc.ReviewSummary{ID: 1, SyncID: "rev-sync-12345678", ShortID: "12345678", Status: sharedreview.StatusPending, Round: 1},
+			Threads: threads,
+		}}
+		h, _, _ := newReviewTestHandler(rev, newFakeAttachmentGateway())
+		return rev, h
+	}
+
+	// 短标识（同步标识末 8 位）在 --reply 与 --resolve 都解析成本审阅里的完整标识。
+	rev, h := newRev([]review_svc.ThreadView{{ID: 1, SyncID: fullID}, {ID: 2, SyncID: otherFull}})
+	rec := postCtlProto(t, h, testToken, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+			Ref: "1",
+			Action: &agentrewire.CtlReviewAction_Reply{Reply: &agentrewire.CtlReviewReplyAction{
+				Thread: shortID, Body: "已修改",
+			}},
+		}},
+	})
+	resp := decodeCtlResponse(t, rec)
+	require.Nil(t, resp.GetReviewAction().GetRefusal())
+	require.NotNil(t, rev.replyReq)
+	assert.Equal(t, fullID, rev.replyReq.ThreadRef)
+
+	rec = postCtlProto(t, h, testToken, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+			Ref: "1",
+			Action: &agentrewire.CtlReviewAction_Resolve{Resolve: &agentrewire.CtlReviewResolveAction{
+				Thread: shortID, Resolved: true,
+			}},
+		}},
+	})
+	resp = decodeCtlResponse(t, rec)
+	require.Nil(t, resp.GetReviewAction().GetRefusal())
+	require.NotNil(t, rev.resolveReq)
+	assert.Equal(t, fullID, rev.resolveReq.ThreadRef)
+	assert.True(t, rev.resolveReq.Resolved)
+
+	// 两个对话串末 8 位相同：拒绝并说明是对话串标识有歧义，不调用服务。
+	ambiguous := "02M9WB7Z9T8HR55CJVF3F3AH3S"
+	rev, h = newRev([]review_svc.ThreadView{{ID: 1, SyncID: fullID}, {ID: 2, SyncID: ambiguous}})
+	rec = postCtlProto(t, h, testToken, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+			Ref: "1",
+			Action: &agentrewire.CtlReviewAction_Reply{Reply: &agentrewire.CtlReviewReplyAction{
+				Thread: shortID, Body: "已修改",
+			}},
+		}},
+	})
+	resp = decodeCtlResponse(t, rec)
+	refusal := resp.GetReviewAction().GetRefusal()
+	require.NotNil(t, refusal)
+	assert.Equal(t, sharedreview.ErrAmbiguousID.Code, refusal.GetCode())
+	assert.Contains(t, refusal.GetDetail(), "thread")
+	assert.Contains(t, refusal.GetDetail(), "multiple")
+	assert.Nil(t, rev.replyReq, "ambiguous short id must be refused before calling the service")
+
+	rec = postCtlProto(t, h, testToken, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+			Ref: "1",
+			Action: &agentrewire.CtlReviewAction_Resolve{Resolve: &agentrewire.CtlReviewResolveAction{
+				Thread: shortID, Resolved: true,
+			}},
+		}},
+	})
+	resp = decodeCtlResponse(t, rec)
+	refusal = resp.GetReviewAction().GetRefusal()
+	require.NotNil(t, refusal)
+	assert.Equal(t, sharedreview.ErrAmbiguousID.Code, refusal.GetCode())
+	assert.Nil(t, rev.resolveReq, "ambiguous short id must be refused before calling the service")
+
+	// 未知的标识沿用服务层的「不存在」拒绝。
+	rev, h = newRev([]review_svc.ThreadView{{ID: 1, SyncID: fullID}})
+	rev.replyErr = i18n.NewError(context.Background(), code.ReviewNotFound)
+	rec = postCtlProto(t, h, testToken, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+			Ref: "1",
+			Action: &agentrewire.CtlReviewAction_Reply{Reply: &agentrewire.CtlReviewReplyAction{
+				Thread: "ZZZZZZZZ", Body: "hi",
+			}},
+		}},
+	})
+	resp = decodeCtlResponse(t, rec)
+	refusal = resp.GetReviewAction().GetRefusal()
+	require.NotNil(t, refusal)
+	assert.Equal(t, sharedreview.ErrNotFound.Code, refusal.GetCode())
+	require.NotNil(t, rev.replyReq)
+	assert.Equal(t, "ZZZZZZZZ", rev.replyReq.ThreadRef)
 }
 
 func TestReview_ApprovalPolicy_MergeAndCloseRequireApproval(t *testing.T) {

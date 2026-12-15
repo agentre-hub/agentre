@@ -516,10 +516,14 @@ func (h *ctlHandler) executeReviewAction(ctx context.Context, cred credential, a
 	case *agentrewire.CtlReviewAction_OpenThread:
 		return h.execOpenThread(ctx, actor, ref, a.OpenThread, projNames)
 	case *agentrewire.CtlReviewAction_Reply:
-		_, err := h.resources.Reviews.Reply(ctx, &review_svc.ReplyRequest{
+		threadRef, err := h.resolveReviewThreadRef(ctx, actor, ref, a.Reply.GetThread())
+		if err != nil {
+			return errorToActionResult(err)
+		}
+		_, err = h.resources.Reviews.Reply(ctx, &review_svc.ReplyRequest{
 			Actor:       actor,
 			ReviewRef:   ref,
-			ThreadRef:   a.Reply.GetThread(),
+			ThreadRef:   threadRef,
 			Body:        a.Reply.GetBody(),
 			Attachments: protoAttachmentsToInput(a.Reply.GetAttachments()),
 		})
@@ -539,10 +543,14 @@ func (h *ctlHandler) executeReviewAction(ctx context.Context, cred credential, a
 		}
 		return h.fetchUpdatedReviewResult(ctx, actor, ref, projNames)
 	case *agentrewire.CtlReviewAction_Resolve:
-		_, err := h.resources.Reviews.ResolveThread(ctx, &review_svc.ResolveThreadRequest{
+		threadRef, err := h.resolveReviewThreadRef(ctx, actor, ref, a.Resolve.GetThread())
+		if err != nil {
+			return errorToActionResult(err)
+		}
+		_, err = h.resources.Reviews.ResolveThread(ctx, &review_svc.ResolveThreadRequest{
 			Actor:     actor,
 			ReviewRef: ref,
-			ThreadRef: a.Resolve.GetThread(),
+			ThreadRef: threadRef,
 			Resolved:  a.Resolve.GetResolved(),
 		})
 		if err != nil {
@@ -882,6 +890,36 @@ func findRoundAttachment(detail *review_svc.ReviewDetail, round int, name string
 		}
 	}
 	return nil
+}
+
+// resolveReviewThreadRef 把本审阅内对话串的短标识（同步标识末 8 位等唯一后缀）解析成完整
+// 同步标识。未知引用原样交给服务层按既有「不存在」拒绝，不在这里另造文案。
+func (h *ctlHandler) resolveReviewThreadRef(ctx context.Context, actor review_svc.Actor, reviewRef, threadRef string) (string, error) {
+	threadRef = strings.TrimSpace(threadRef)
+	if threadRef == "" || h.resources.Reviews == nil {
+		return threadRef, nil
+	}
+	detail, err := h.resources.Reviews.Get(ctx, &review_svc.GetRequest{Actor: actor, ReviewRef: reviewRef})
+	if err != nil {
+		return "", err
+	}
+	if detail == nil {
+		return threadRef, nil
+	}
+	ids := make([]string, 0, len(detail.Threads))
+	for _, th := range detail.Threads {
+		if th.SyncID != "" {
+			ids = append(ids, th.SyncID)
+		}
+	}
+	matched, err := sharedreview.MatchThreadID(ids, threadRef)
+	if err != nil {
+		if errors.Is(err, sharedreview.ErrNotFound) {
+			return threadRef, nil
+		}
+		return "", err
+	}
+	return matched, nil
 }
 
 func (h *ctlHandler) fetchUpdatedReviewResult(ctx context.Context, actor review_svc.Actor, ref string, projNames map[int64]string) *agentrewire.CtlReviewActionResult {

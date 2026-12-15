@@ -829,6 +829,39 @@ func TestHelpers_TextAnchorableAndAttachmentID(t *testing.T) {
 	})
 }
 
+func TestHelpers_MatchThreadID(t *testing.T) {
+	t.Parallel()
+	const (
+		full   = "01M9WB7Z9T8HR55CJVF3F3AH3S"
+		other  = "01M9WB7Z9T8HR55CJVF3F3ZZZZ"
+		clash  = "02M9WB7Z9T8HR55CJVF3F3AH3S"
+		short8 = "F3F3AH3S"
+	)
+	ids := []string{full, other}
+	got, err := review.MatchThreadID(ids, short8)
+	require.NoError(t, err)
+	assert.Equal(t, full, got)
+
+	got, err = review.MatchThreadID(ids, strings.ToLower(short8))
+	require.NoError(t, err)
+	assert.Equal(t, full, got)
+
+	got, err = review.MatchThreadID(ids, full)
+	require.NoError(t, err)
+	assert.Equal(t, full, got)
+
+	_, err = review.MatchThreadID(ids, "deadbeef")
+	require.ErrorIs(t, err, review.ErrNotFound)
+
+	_, err = review.MatchThreadID(ids, "F3F3AH3")
+	require.ErrorIs(t, err, review.ErrNotFound)
+
+	_, err = review.MatchThreadID([]string{full, clash}, short8)
+	require.ErrorIs(t, err, review.ErrAmbiguousID)
+	assert.Contains(t, err.Error(), "thread")
+	assert.Contains(t, err.Error(), "multiple")
+}
+
 func TestValidateThreadAndComment(t *testing.T) {
 	t.Parallel()
 

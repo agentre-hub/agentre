@@ -11,6 +11,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -749,6 +750,11 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 	if err := validateUpdateFlagsForAction(action, p); err != nil {
 		return err
 	}
+	if action == "ready" {
+		if err := validateReadyAttachmentFlags(p); err != nil {
+			return err
+		}
+	}
 
 	stdinUsed := false
 	x, err := selectExecutor(s, "", "")
@@ -949,6 +955,22 @@ func runUpdateReview(rawArgs, args []string, s *sys) error {
 	}
 	_, _ = fmt.Fprintf(s.stdout, "review %s updated (%s)\n", outRef, action)
 	return deliverReviewNotifications(ctx, s, x, rawArgs, res.GetReview(), res.GetDeliveries())
+}
+
+// validateReadyAttachmentFlags 拒绝同一附件同时出现在 --attach 与 --remove-attach：
+// 同名附件重新上传就是它的新版本，不需要先拿掉；在传输前给出具体原因。
+func validateReadyAttachmentFlags(p parsedArgs) error {
+	attached := make(map[string]struct{}, len(p.values("attach")))
+	for _, path := range p.values("attach") {
+		attached[strings.TrimSpace(filepath.Base(path))] = struct{}{}
+	}
+	for _, raw := range p.values("remove-attach") {
+		name := strings.TrimSpace(raw)
+		if _, clash := attached[name]; clash {
+			return usageErrorf("attachment %q is both --attach and --remove-attach; omit --remove-attach — --attach with the same name already replaces it", name)
+		}
+	}
+	return nil
 }
 
 func validateUpdateFlagsForAction(action string, p parsedArgs) error {
