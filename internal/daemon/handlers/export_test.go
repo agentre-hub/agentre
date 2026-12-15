@@ -74,3 +74,23 @@ func EngineProfileCarriesSettings(be *engine_profile_entity.Backend) bool {
 // WaitProcessExitWatchers 等 p 上所有「等进程退出 → 收尾」的协程收场(它们的进程都已退出时)。
 // 用例在结束前调它:收尾协程会写日志,而别的用例会换掉全局 logger。
 func WaitProcessExitWatchers(p *AgentProcesses) { p.watchers.Wait() }
+
+// PiHandoverHooksForTest 供回归测试在 Pi 交棒竞态点确定性停放协程，不改变生产逻辑。
+type PiHandoverHooksForTest struct {
+	BeforeSucceedHandover  func()
+	BeforeClaimedAbort     func()
+	BeforeHandoverAbort    func()
+	BeforeFinalizationWait func()
+}
+
+// SetPiHandoverHooksForTest 装入单测用的 Pi 交棒钩子。
+func (h *RuntimeHandlers) SetPiHandoverHooksForTest(hooks PiHandoverHooksForTest) {
+	h.mu.Lock()
+	h.piHooks = piHandoverHooks{
+		beforeSucceedHandover:  hooks.BeforeSucceedHandover,
+		beforeClaimedAbort:     hooks.BeforeClaimedAbort,
+		beforeHandoverAbort:    hooks.BeforeHandoverAbort,
+		beforeFinalizationWait: hooks.BeforeFinalizationWait,
+	}
+	h.mu.Unlock()
+}

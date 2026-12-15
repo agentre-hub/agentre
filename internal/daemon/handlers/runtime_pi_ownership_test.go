@@ -761,6 +761,16 @@ type handoverLeftoverPiRT struct {
 
 	replayStarted chan struct{}
 	replayOnce    sync.Once
+
+	// replays 不为空时按次序返回每一轮补发的 scriptedTurn（用于验证多轮补发不被错误抑制）。
+	replays   []scriptedTurn
+	replayIdx int
+
+	abortEntered chan struct{}
+	abortOnce    sync.Once
+	abortCalls   atomic.Int32
+	onAbort      func(replayActive bool) (agentruntime.AbortOutcome, error)
+	replayActive atomic.Bool
 }
 
 func (r *handoverLeftoverPiRT) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (piagentrt.PreparedRun, error) {
@@ -781,7 +791,27 @@ func (r *handoverLeftoverPiRT) PrepareRun(ctx context.Context, req agentruntime.
 }
 
 func (r *handoverLeftoverPiRT) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
-	ev, res, err := r.leftoverPiRT.Run(ctx, req)
+	var ev <-chan agentruntime.Event
+	var res *agentruntime.RunResult
+	var err error
+	if len(r.replays) > 0 {
+		r.runMu.Lock()
+		r.runs = append(r.runs, req)
+		idx := r.replayIdx
+		if idx < len(r.replays) {
+			r.replayIdx++
+			turn := r.replays[idx]
+			ev, res, err = turn.events, turn.result, turn.err
+		} else {
+			err = errors.New("unexpected extra replay turn")
+		}
+		r.runMu.Unlock()
+	} else {
+		ev, res, err = r.leftoverPiRT.Run(ctx, req)
+	}
+	if err == nil {
+		r.replayActive.Store(true)
+	}
 	if r.replayStarted != nil {
 		r.replayOnce.Do(func() { close(r.replayStarted) })
 	}
@@ -789,6 +819,13 @@ func (r *handoverLeftoverPiRT) Run(ctx context.Context, req agentruntime.RunRequ
 }
 
 func (r *handoverLeftoverPiRT) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
+	r.abortCalls.Add(1)
+	if r.abortEntered != nil {
+		r.abortOnce.Do(func() { close(r.abortEntered) })
+	}
+	if r.onAbort != nil {
+		return r.onAbort(r.replayActive.Load())
+	}
 	// 交棒窗口里旧轮已结束、续跑轮尚未开起，真实 Pi runtime 此时回答 ErrNoActiveTurn。
 	return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
 }
@@ -869,6 +906,7 @@ func TestRuntime_PiLeftoverSteer_AbortDuringHandoverPreventsReplayAndSucceeds(t 
 				},
 				closeEntered: make(chan struct{}),
 				allowClose:   make(chan struct{}),
+				abortEntered: make(chan struct{}),
 			}
 			outbound := newRecordingOutbound()
 			sess := newRecordingSessions()
@@ -880,6 +918,16 @@ func TestRuntime_PiLeftoverSteer_AbortDuringHandoverPreventsReplayAndSucceeds(t 
 			cid := convID(216)
 			if crossConn {
 				cid = convID(217)
+			}
+
+			abortWaiting := make(chan struct{})
+			var abortWaitOnce sync.Once
+			if !crossConn {
+				h1.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+					BeforeFinalizationWait: func() {
+						abortWaitOnce.Do(func() { close(abortWaiting) })
+					},
+				})
 			}
 
 			startPiTurnWithCtx(t, ctx1, h1, cid, "gen-handover-1")
@@ -902,8 +950,12 @@ func TestRuntime_PiLeftoverSteer_AbortDuringHandoverPreventsReplayAndSucceeds(t 
 				abortErrC <- err
 			}()
 
-			// 给 Abort 一点时间进入交棒窗口处理，再放行旧代 Close。
-			time.Sleep(30 * time.Millisecond)
+			// 等 Abort 确实进入交棒窗口登记停止后再放行旧代 Close。
+			if crossConn {
+				<-rt.abortEntered
+			} else {
+				<-abortWaiting
+			}
 			close(rt.allowClose)
 
 			abortErr := <-abortErrC
@@ -931,4 +983,533 @@ func TestRuntime_PiLeftoverSteer_AbortDuringHandoverPreventsReplayAndSucceeds(t 
 			waitDone(t, outbound, wire.NotifyRunResultDone, 2, "后续新轮次应正常结束")
 		})
 	}
+}
+
+// Given Pi 第一轮的 fanout 已经认领终态，但尚未把交棒 holder 装进会话表，
+// When Abort 在此窗口内到达（同连接或跨连接，以及补发在记号写入前已被提交的情况），
+// Then 要么原子阻止补发并返回成功，要么在补发已提交时沿在跑轮次路径中断补发轮，
+// 绝不允许 Abort 返回成功而补发轮无人打断地继续运行。
+func TestRuntime_PiLeftoverSteer_AbortAfterTerminalClaimBeforeHolderPreventsReplay(t *testing.T) {
+	t.Run("same connection before succeedHandover", func(t *testing.T) {
+		replayEvents := make(chan agentruntime.Event)
+		var closeReplayOnce sync.Once
+
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-claimed-same-1", "pi-claimed-same-2"),
+				drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "must not replay"}}),
+				replay:               scriptedTurn{events: replayEvents, result: &agentruntime.RunResult{}},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+		}
+		close(rt.allowClose)
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+		t.Cleanup(func() { closeReplayOnce.Do(func() { close(replayEvents) }) })
+
+		inSettle := make(chan struct{})
+		allowHandover := make(chan struct{})
+		abortWaiting := make(chan struct{})
+		var settleOnce, abortWaitOnce sync.Once
+		h.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeSucceedHandover: func() {
+				settleOnce.Do(func() { close(inSettle) })
+				<-allowHandover
+			},
+			BeforeFinalizationWait: func() {
+				abortWaitOnce.Do(func() { close(abortWaiting) })
+			},
+		})
+		var releaseHandoverOnce sync.Once
+		t.Cleanup(func() { releaseHandoverOnce.Do(func() { close(allowHandover) }) })
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(218)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-claimed-same-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		rt.prepared[0].finish()
+		<-inSettle
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-abortWaiting
+		releaseHandoverOnce.Do(func() { close(allowHandover) })
+
+		require.NoError(t, <-abortErrC)
+		assert.Empty(t, rt.runRequests(), "终态认领后、装入 holder 前到达的 Abort 必须阻止残留插话补发")
+		assert.Negative(t, frameIndex(outbound.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid), "阻止交棒后不得残留 liveTurnStops 条目")
+
+		// 后续新轮次可正常启动并完成（第一轮未取走的插话由后续正常轮次照常带走并收尾）。
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-claimed-same-2")
+		rt.prepared[1].finish()
+		waitDone(t, outbound, wire.NotifyRunResultDone, 2, "后续新轮次应正常结束")
+		waitDone(t, outbound, wire.NotifyAutonomousTurnStarted, 1, "未取走的插话应由后续正常轮次续跑")
+		closeReplayOnce.Do(func() { close(replayEvents) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnDone, 1, "后续轮次的续跑应正常结束")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 2 })
+	})
+
+	t.Run("same connection between succeedHandover and holder install", func(t *testing.T) {
+		replayEvents := make(chan agentruntime.Event)
+		var closeReplayOnce sync.Once
+
+		inDrain := make(chan struct{})
+		allowDrain := make(chan struct{})
+		var drainOnce, releaseDrainOnce sync.Once
+
+		baseDrain := drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "must not replay"}})
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-claimed-drain-1", "pi-claimed-drain-2"),
+				drain: func(sid int64) []agentruntime.ConsumedSteer {
+					drainOnce.Do(func() { close(inDrain) })
+					<-allowDrain
+					return baseDrain(sid)
+				},
+				replay: scriptedTurn{events: replayEvents, result: &agentruntime.RunResult{}},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+		}
+		close(rt.allowClose)
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+		t.Cleanup(func() {
+			releaseDrainOnce.Do(func() { close(allowDrain) })
+			closeReplayOnce.Do(func() { close(replayEvents) })
+		})
+
+		abortWaiting := make(chan struct{})
+		var abortWaitOnce sync.Once
+		h.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeFinalizationWait: func() {
+				abortWaitOnce.Do(func() { close(abortWaiting) })
+			},
+		})
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(219)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-claimed-drain-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		rt.prepared[0].finish()
+		<-inDrain
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-abortWaiting
+		releaseDrainOnce.Do(func() { close(allowDrain) })
+
+		require.NoError(t, <-abortErrC)
+		assert.Empty(t, rt.runRequests(), "succeedHandover 之后、装入 holder 之前到达的 Abort 必须阻止残留插话补发")
+		assert.Negative(t, frameIndex(outbound.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid), "阻止交棒后不得残留 liveTurnStops 条目")
+	})
+
+	t.Run("cross connection before succeedHandover", func(t *testing.T) {
+		replayEvents := make(chan agentruntime.Event)
+		var closeReplayOnce sync.Once
+
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-claimed-cross-1", "pi-claimed-cross-2"),
+				drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "must not replay"}}),
+				replay:               scriptedTurn{events: replayEvents, result: &agentruntime.RunResult{}},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+			abortEntered: make(chan struct{}),
+		}
+		close(rt.allowClose)
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h1, h2 := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		inSettle := make(chan struct{})
+		allowHandover := make(chan struct{})
+		var settleOnce, releaseHandoverOnce sync.Once
+		t.Cleanup(func() {
+			releaseHandoverOnce.Do(func() { close(allowHandover) })
+			closeReplayOnce.Do(func() { close(replayEvents) })
+		})
+		h1.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeSucceedHandover: func() {
+				settleOnce.Do(func() { close(inSettle) })
+				<-allowHandover
+			},
+		})
+
+		ctx1 := liveAccountConnContext(t, "acct-pi")
+		ctx2 := liveAccountConnContext(t, "acct-pi")
+		cid := convID(220)
+		startPiTurnWithCtx(t, ctx1, h1, cid, "gen-claimed-cross-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+		h2.Adopt(ctx2, cid, engine_profile_entity.TypePiAgent)
+
+		rt.prepared[0].finish()
+		<-inSettle
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h2.Abort(ctx2, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-rt.abortEntered
+		releaseHandoverOnce.Do(func() { close(allowHandover) })
+
+		require.NoError(t, <-abortErrC, "跨连接在终态认领后、交棒前到达的 Abort 必须返回成功而非 ErrNoActiveTurn")
+		assert.Empty(t, rt.runRequests(), "跨连接 Abort 必须阻止残留插话补发")
+		assert.Negative(t, frameIndex(outbound.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid), "阻止交棒后不得残留 liveTurnStops 条目")
+	})
+
+	t.Run("same connection when replay committed before stop mark", func(t *testing.T) {
+		replayEvents := make(chan agentruntime.Event)
+		replayResult := &agentruntime.RunResult{}
+		var closeReplayOnce sync.Once
+		finishReplay := func(stopErr error) {
+			closeReplayOnce.Do(func() {
+				replayResult.StopErr = stopErr
+				close(replayEvents)
+			})
+		}
+
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-claimed-commit-1"),
+				drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "replay then interrupt"}}),
+				replay:               scriptedTurn{events: replayEvents, result: replayResult},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+			onAbort: func(replayActive bool) (agentruntime.AbortOutcome, error) {
+				if !replayActive {
+					return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
+				}
+				finishReplay(agentruntime.ErrAborted)
+				return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
+			},
+		}
+		close(rt.allowClose)
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		inSettle := make(chan struct{})
+		allowHandover := make(chan struct{})
+		capturedOwner := make(chan struct{})
+		allowAbortMark := make(chan struct{})
+		var settleOnce, captureOnce, releaseHandoverOnce, releaseAbortOnce sync.Once
+		t.Cleanup(func() {
+			releaseHandoverOnce.Do(func() { close(allowHandover) })
+			releaseAbortOnce.Do(func() { close(allowAbortMark) })
+			finishReplay(nil)
+		})
+		h.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeSucceedHandover: func() {
+				settleOnce.Do(func() { close(inSettle) })
+				<-allowHandover
+			},
+			BeforeClaimedAbort: func() {
+				captureOnce.Do(func() { close(capturedOwner) })
+				<-allowAbortMark
+			},
+		})
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(221)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-claimed-commit-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		rt.prepared[0].finish()
+		<-inSettle
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-capturedOwner
+
+		// 放行交棒，让补发轮真正提交并开跑（finishHandover 已经落定），再放行 Abort。
+		releaseHandoverOnce.Do(func() { close(allowHandover) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnStarted, 1, "补发轮应已提交并宣告启动")
+
+		releaseAbortOnce.Do(func() { close(allowAbortMark) })
+		require.NoError(t, <-abortErrC)
+		require.Equal(t, int32(1), rt.abortCalls.Load(), "补发已提交时 Abort 必须转走常规在跑轮次路径真正中断补发轮")
+		waitDone(t, outbound, wire.NotifyAutonomousTurnDone, 1, "被中断的补发轮必须正常收尾")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid))
+	})
+}
+
+// Given Abort 在交棒窗口捕获了 holder 与 holderStop 并释放 h.mu，
+// When settlePiTurn 在 Abort 记下停止前完成了 openSteerReplay、handOver 与 finishHandover，
+// Then Abort 不得把停止记到已接棒的补发轮记号上并凭 holder.terminalDone 直接返回成功，
+// 必须重新解析当前属主按在跑轮次路径中断补发轮；若中断失败则如实报错且不污染补发轮的停止状态。
+func TestRuntime_PiLeftoverSteer_AbortAfterHolderCapturedAndReplayCommitted(t *testing.T) {
+	t.Run("interrupts committed replay through running-turn path", func(t *testing.T) {
+		replayEvents := make(chan agentruntime.Event)
+		replayResult := &agentruntime.RunResult{}
+		var closeReplayOnce sync.Once
+		finishReplay := func(stopErr error) {
+			closeReplayOnce.Do(func() {
+				replayResult.StopErr = stopErr
+				close(replayEvents)
+			})
+		}
+
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-committed-int-1"),
+				drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "replay turn"}}),
+				replay:               scriptedTurn{events: replayEvents, result: replayResult},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+			onAbort: func(replayActive bool) (agentruntime.AbortOutcome, error) {
+				if !replayActive {
+					return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
+				}
+				finishReplay(agentruntime.ErrAborted)
+				return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
+			},
+		}
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		capturedHolder := make(chan struct{})
+		allowAbortMark := make(chan struct{})
+		var captureOnce, releaseAbortOnce, releaseCloseOnce sync.Once
+		t.Cleanup(func() {
+			releaseCloseOnce.Do(func() { close(rt.allowClose) })
+			releaseAbortOnce.Do(func() { close(allowAbortMark) })
+			finishReplay(nil)
+		})
+		h.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeHandoverAbort: func() {
+				captureOnce.Do(func() { close(capturedHolder) })
+				<-allowAbortMark
+			},
+		})
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(222)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-committed-int-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		// 停在 holder 已入表、旧代正在 Close 的交棒窗口。
+		rt.prepared[0].finish()
+		<-rt.closeEntered
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-capturedHolder
+
+		// 放行旧代 Close，让补发轮真正提交、handOver 关掉 holder.terminalDone 并完成 finishHandover。
+		releaseCloseOnce.Do(func() { close(rt.allowClose) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnStarted, 1, "补发轮应已提交并启动")
+
+		// 放行 Abort：必须重解析属主并中断在跑的补发轮，不得靠已关闭的 holder.terminalDone 直接返回成功。
+		releaseAbortOnce.Do(func() { close(allowAbortMark) })
+		require.NoError(t, <-abortErrC)
+		require.Equal(t, int32(1), rt.abortCalls.Load(), "Abort 必须真正调用底层 Abort 中断已提交的补发轮")
+
+		waitDone(t, outbound, wire.NotifyAutonomousTurnDone, 1, "补发轮被中断后应发出终态帧")
+		frames := outbound.snapshot()
+		idx := frameIndex(frames, isMethod(wire.NotifyAutonomousTurnDone))
+		require.GreaterOrEqual(t, idx, 0)
+		assert.Equal(t, wire.ErrCodeAborted, frames[idx].params.(*wire.RunResultDoneFrame).StopErrCode)
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid))
+	})
+
+	t.Run("failed replay abort does not return success or misclassify replay failure", func(t *testing.T) {
+		replayEvents := make(chan agentruntime.Event)
+		replayResult := &agentruntime.RunResult{}
+		var closeReplayOnce sync.Once
+		finishReplay := func(stopErr error) {
+			closeReplayOnce.Do(func() {
+				replayResult.StopErr = stopErr
+				close(replayEvents)
+			})
+		}
+
+		abortBoom := errors.New("replay abort transport failed")
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-committed-fail-1"),
+				drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "replay turn"}}),
+				replay:               scriptedTurn{events: replayEvents, result: replayResult},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+			onAbort: func(replayActive bool) (agentruntime.AbortOutcome, error) {
+				if !replayActive {
+					return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
+				}
+				return agentruntime.AbortOutcome{}, abortBoom
+			},
+		}
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		capturedHolder := make(chan struct{})
+		allowAbortMark := make(chan struct{})
+		var captureOnce, releaseAbortOnce, releaseCloseOnce sync.Once
+		t.Cleanup(func() {
+			releaseCloseOnce.Do(func() { close(rt.allowClose) })
+			releaseAbortOnce.Do(func() { close(allowAbortMark) })
+			finishReplay(nil)
+		})
+		h.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeHandoverAbort: func() {
+				captureOnce.Do(func() { close(capturedHolder) })
+				<-allowAbortMark
+			},
+		})
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(223)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-committed-fail-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		rt.prepared[0].finish()
+		<-rt.closeEntered
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-capturedHolder
+
+		releaseCloseOnce.Do(func() { close(rt.allowClose) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnStarted, 1, "补发轮应已提交并启动")
+
+		releaseAbortOnce.Do(func() { close(allowAbortMark) })
+		abortErr := <-abortErrC
+		require.ErrorIs(t, abortErr, abortBoom, "补发轮中断失败时 Abort 必须如实返回错误而非成功")
+		require.Equal(t, int32(1), rt.abortCalls.Load())
+
+		// 补发轮随后因自身故障收尾：不得因先前失败的 Abort 被误判成用户中止。
+		replayBoom := errors.New("replay backend crashed")
+		finishReplay(replayBoom)
+		waitDone(t, outbound, wire.NotifyAutonomousTurnDone, 1, "补发轮故障应发出终态帧")
+		frames := outbound.snapshot()
+		idx := frameIndex(frames, isMethod(wire.NotifyAutonomousTurnDone))
+		require.GreaterOrEqual(t, idx, 0)
+		done := frames[idx].params.(*wire.RunResultDoneFrame)
+		assert.Equal(t, replayBoom.Error(), done.StopErrMsg)
+		assert.NotEqual(t, wire.ErrCodeAborted, done.StopErrCode, "未被打断的补发轮的真实故障不得被误判为 ErrCodeAborted")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "fail:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid))
+	})
+
+	t.Run("failed replay abort does not suppress replay leftover steers", func(t *testing.T) {
+		replay1Events := make(chan agentruntime.Event)
+		replay2Events := make(chan agentruntime.Event)
+		var close1Once, close2Once sync.Once
+
+		abortBoom := errors.New("replay abort refused")
+		rt := &handoverLeftoverPiRT{
+			leftoverPiRT: &leftoverPiRT{
+				scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-committed-chain-1"),
+				drain: drainBatches(
+					[]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "first replay"}},
+					[]agentruntime.ConsumedSteer{{QueuedID: "q2", Text: "second replay"}},
+				),
+			},
+			replays: []scriptedTurn{
+				{events: replay1Events, result: &agentruntime.RunResult{}},
+				{events: replay2Events, result: &agentruntime.RunResult{}},
+			},
+			closeEntered: make(chan struct{}),
+			allowClose:   make(chan struct{}),
+			onAbort: func(replayActive bool) (agentruntime.AbortOutcome, error) {
+				if !replayActive {
+					return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
+				}
+				return agentruntime.AbortOutcome{}, abortBoom
+			},
+		}
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		capturedHolder := make(chan struct{})
+		allowAbortMark := make(chan struct{})
+		var captureOnce, releaseAbortOnce, releaseCloseOnce sync.Once
+		t.Cleanup(func() {
+			releaseCloseOnce.Do(func() { close(rt.allowClose) })
+			releaseAbortOnce.Do(func() { close(allowAbortMark) })
+			close1Once.Do(func() { close(replay1Events) })
+			close2Once.Do(func() { close(replay2Events) })
+		})
+		h.SetPiHandoverHooksForTest(handlers.PiHandoverHooksForTest{
+			BeforeHandoverAbort: func() {
+				captureOnce.Do(func() { close(capturedHolder) })
+				<-allowAbortMark
+			},
+		})
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(224)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-committed-chain-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		rt.prepared[0].finish()
+		<-rt.closeEntered
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-capturedHolder
+
+		releaseCloseOnce.Do(func() { close(rt.allowClose) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnStarted, 1, "第一轮补发应已启动")
+
+		releaseAbortOnce.Do(func() { close(allowAbortMark) })
+		require.ErrorIs(t, <-abortErrC, abortBoom)
+
+		// 第一轮补发正常结束：由于未被打断，它自身携带的残留插话必须照常续跑成第二轮补发。
+		close1Once.Do(func() { close(replay1Events) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnStarted, 2, "未被打断的补发轮收尾时不得被污染记号压制后续残留插话")
+		require.Len(t, rt.runRequests(), 2)
+		assert.Equal(t, "second replay", rt.runRequests()[1].UserText)
+
+		close2Once.Do(func() { close(replay2Events) })
+		waitDone(t, outbound, wire.NotifyAutonomousTurnDone, 2, "第二轮补发应正常收尾")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.False(t, handlers.HasLiveTurnStop(cid))
+	})
 }
