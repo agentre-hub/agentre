@@ -59,6 +59,7 @@ type cacheEntry struct {
 	at    time.Time
 	gen   uint64
 	stamp string
+	seq   uint64
 }
 
 // DiscoveryCache 缓存发现结果(起 CLI 子进程很慢):按调用方给的 key 记忆,TTL 兜底,
@@ -76,6 +77,8 @@ type DiscoveryCache struct {
 	// epoch 没变时才写回,singleflight 的 key 也带上它 —— 失效之后到达的请求不去搭失效
 	// 之前那次加载的车,在途那次晚完成也盖不掉更新的结果。
 	epoch uint64
+	// seq 是单调递增的写入序号：晚完成的旧加载不会覆盖在它加载期间已经写回的新结果。
+	seq   uint64
 	group singleflight.Group
 }
 
@@ -135,7 +138,9 @@ func CachedDiscovery[T any](c *DiscoveryCache, key, stamp string, refresh bool, 
 	c.mu.Lock()
 	epoch := c.epoch
 	c.mu.Unlock()
-	flight := key + "\x00" + strconv.FormatUint(epoch, 10)
+	// singleflight 键同时包含 epoch、全局失效代数与调用方 stamp：BumpGeneration 或
+	// stamp 变化之后到达的请求不会合流到旧条件下的在途加载。
+	flight := key + "\x00" + strconv.FormatUint(epoch, 10) + "\x00" + strconv.FormatUint(Generation(), 10) + "\x00" + stamp
 	v, err, _ := c.group.Do(flight, func() (any, error) {
 		// 并发请求可能同时未命中外层 lookup，先入组的一方在后一方进入 singleflight 前已写回缓存，
 		// 进组后再查一次避免重复加载。
@@ -144,15 +149,21 @@ func CachedDiscovery[T any](c *DiscoveryCache, key, stamp string, refresh bool, 
 				return v, nil
 			}
 		}
-		// 代数 / 时间在加载**前**取:加载期间发生的失效不会被这次结果盖掉。
+		// 代数 / 序号 / 时间在加载**前**取:加载期间发生的失效或新写回不会被这次结果盖掉。
 		gen, at := Generation(), c.now()
+		c.mu.Lock()
+		startSeq := c.seq
+		c.mu.Unlock()
 		val, err := load()
 		if err != nil {
 			return nil, err
 		}
 		c.mu.Lock()
-		if c.epoch == epoch {
-			c.entries[key] = cacheEntry{value: val, at: at, gen: gen, stamp: stamp}
+		if c.epoch == epoch && gen == Generation() {
+			if existing, ok := c.entries[key]; !ok || existing.seq <= startSeq {
+				c.seq++
+				c.entries[key] = cacheEntry{value: val, at: at, gen: gen, stamp: stamp, seq: c.seq}
+			}
 		}
 		c.mu.Unlock()
 		return val, nil

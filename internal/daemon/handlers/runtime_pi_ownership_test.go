@@ -3,7 +3,9 @@ package handlers_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -395,3 +397,538 @@ func TestRuntime_PiFanout_GivenReplayCannotStart_WhenNextRunStartsOnFinish_ThenN
 
 // 确保 abortableScriptedPiRT 实现 RunPreparer（编译期检查）。
 var _ piagentrt.RunPreparer = (*abortableScriptedPiRT)(nil)
+
+func liveAccountConnContext(t *testing.T, accountID string) context.Context {
+	t.Helper()
+	return context.WithoutCancel(accountConnContext(t, accountID))
+}
+
+// Given Pi generation 已完成 register + prepare，When start 请求携带无法解码的 UserBlocks，
+// Then 拒绝请求、关闭已准备的 generation、释放属主与注册表，且后续合法请求可正常开跑。
+func TestRuntime_PiStart_GivenMalformedUserBlocks_ThenRejectsFinalizesAndAllowsNextRun(t *testing.T) {
+	rt := newScriptedPreparedPiRT("pi-bad-blocks-1", "pi-bad-blocks-2")
+	outbound := newRecordingOutbound()
+	sess := newRecordingSessions()
+	registry := sessions.NewRegistry()
+	h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+	ctx := liveAccountConnContext(t, "acct-pi")
+	cid := convID(211)
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{
+		EngineProfile:  engineProfileProto(t, be),
+		ConversationId: cid,
+		PermissionMode: "generation-211-1",
+		Cwd:            "/work",
+	}
+	_, err := h.Run(ctx, params)
+	require.NoError(t, err)
+	ack, err := h.Run(ctx, params)
+	require.NoError(t, err)
+
+	badStart := &agentrewire.RuntimeRunRequest{
+		EngineProfile:     engineProfileProto(t, be),
+		ConversationId:    cid,
+		PermissionMode:    "generation-211-1",
+		ProviderSessionId: ack.GetProviderSessionId(),
+		Cwd:               "/work",
+		UserBlocks: []*agentrewire.StoredBlock{
+			{Type: "image", Data: []byte("{invalid-json")},
+		},
+	}
+	_, err = h.Run(ctx, badStart)
+	require.ErrorContains(t, err, "decode user blocks")
+
+	started, closed := rt.prepared[0].counts()
+	assert.Zero(t, started, "坏附件必须在 prepared.Start 之前拒绝")
+	assert.Equal(t, 1, closed, "坏附件拒绝时必须关闭已准备的 Pi generation")
+	assert.Zero(t, countStep(sess.steps(), "start:"+cid), "未启动的坏请求不得把会话行标成 running")
+	assert.False(t, handlers.HasLiveTurnStop(cid), "坏请求不得留下 liveTurnStops 记号")
+
+	waited := make(chan struct{})
+	go func() {
+		h.WaitActivePiGenerations()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("坏附件失败后 WaitActivePiGenerations 永久阻塞")
+	}
+
+	// 同一会话紧接着发一轮合法请求必须被接受并正常完成。
+	startPiTurnWithCtx(t, ctx, h, cid, "generation-211-2")
+	rt.prepared[1].finish()
+	waitDone(t, outbound, wire.NotifyRunResultDone, 1, "后续合法轮次应正常结束")
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+}
+
+// startHookPiRun 在 Start 返回前发信号，方便把 Shutdown 与 startPreparedPi 的收尾竞态对准。
+type startHookPiRun struct {
+	*scriptedPreparedPiRun
+	onStart func()
+}
+
+func (p *startHookPiRun) Start(ctx context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	ev, res, err := p.scriptedPreparedPiRun.Start(ctx)
+	if p.onStart != nil {
+		p.onStart()
+	}
+	return ev, res, err
+}
+
+type startHookPiRT struct {
+	*scriptedPreparedPiRT
+	onStart func()
+}
+
+func (r *startHookPiRT) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (piagentrt.PreparedRun, error) {
+	p, err := r.scriptedPreparedPiRT.PrepareRun(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &startHookPiRun{scriptedPreparedPiRun: p.(*scriptedPreparedPiRun), onStart: r.onStart}, nil
+}
+
+// Given Pi start 正把轮次发布为 started，When Shutdown 并发到达，
+// Then 在 -race 下无数据竞争，且收尾后不残留 liveTurnStops 记号。
+func TestRuntime_PiStartShutdownRace_ThenNoDataRaceAndNoLeakedLiveTurnStop(t *testing.T) {
+	// 并发对另一条会话做 Abort 制造 h.mu / liveTurnStops.mu 轻微竞争，使 startPreparedPi
+	// 在 h.mu.Unlock() 与写入 owner.stop 之间更容易被调度切走，从而命中真实竞态窗口。
+	for i := range 400 {
+		var ready atomic.Bool
+		rt := &startHookPiRT{
+			scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-race-1"),
+			onStart:              func() { ready.Store(true) },
+		}
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		ctx := accountConnContext(t, "acct-pi")
+		cid := convID(212)
+		otherCID := convID(299)
+		be := engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		}
+		params := &agentrewire.RuntimeRunRequest{
+			EngineProfile:  engineProfileProto(t, be),
+			ConversationId: cid,
+			PermissionMode: fmt.Sprintf("gen-race-%d", i),
+			Cwd:            "/work",
+		}
+		_, err := h.Run(ctx, params)
+		require.NoError(t, err)
+		ack, err := h.Run(ctx, params)
+		require.NoError(t, err)
+		params.ProviderSessionId = ack.GetProviderSessionId()
+
+		stopChurn := make(chan struct{})
+		churnDone := make(chan struct{})
+		go func() {
+			defer close(churnDone)
+			for {
+				select {
+				case <-stopChurn:
+					return
+				default:
+					_, _ = h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: otherCID})
+				}
+			}
+		}()
+
+		shutdownDone := make(chan error, 1)
+		go func() {
+			for !ready.Load() {
+			}
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			shutdownDone <- h.Shutdown(shutdownCtx)
+		}()
+		_, _ = h.Run(ctx, params)
+		require.NoError(t, <-shutdownDone)
+		close(stopChurn)
+		<-churnDone
+		h.WaitActivePiGenerations()
+
+		require.False(t, handlers.HasLiveTurnStop(cid), "iter %d: Shutdown 与 start 竞态后不得残留 liveTurnStops 条目", i)
+	}
+}
+
+// failingAbortPiRT 让 Abort 按需阻塞并返回错误；Close 可选阻塞以便覆盖先/后认领终态两种顺序。
+type failingAbortPiRT struct {
+	*scriptedPreparedPiRT
+	abortErr     error
+	abortEntered chan struct{}
+	allowAbort   chan struct{}
+	abortOnce    sync.Once
+
+	closeStopErr error
+	closeEntered chan struct{}
+	allowClose   chan struct{}
+	closeOnce    sync.Once
+}
+
+func (r *failingAbortPiRT) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (piagentrt.PreparedRun, error) {
+	p, err := r.scriptedPreparedPiRT.PrepareRun(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	base := p.(*scriptedPreparedPiRun)
+	if base != r.prepared[0] {
+		return base, nil
+	}
+	return &gatedClosePiRun{
+		scriptedPreparedPiRun: base,
+		closeStopErr:          r.closeStopErr,
+		closeEntered:          r.closeEntered,
+		allowClose:            r.allowClose,
+		closeOnce:             &r.closeOnce,
+	}, nil
+}
+
+func (r *failingAbortPiRT) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
+	if r.abortEntered != nil {
+		r.abortOnce.Do(func() { close(r.abortEntered) })
+	}
+	if r.allowAbort != nil {
+		<-r.allowAbort
+	}
+	return agentruntime.AbortOutcome{}, r.abortErr
+}
+
+type gatedClosePiRun struct {
+	*scriptedPreparedPiRun
+	closeStopErr error
+	closeEntered chan struct{}
+	allowClose   chan struct{}
+	closeOnce    *sync.Once
+}
+
+func (p *gatedClosePiRun) Close(ctx context.Context) error {
+	if p.closeEntered != nil {
+		p.closeOnce.Do(func() { close(p.closeEntered) })
+	}
+	if p.allowClose != nil {
+		<-p.allowClose
+	}
+	if p.closeStopErr != nil {
+		p.result.StopErr = p.closeStopErr
+	}
+	return p.scriptedPreparedPiRun.Close(ctx)
+}
+
+// Given 已启动的 Pi 轮次遭遇 Aborter 返回错误，When 错误发生在 fanout 认领终态之前或之后，
+// Then fanout 始终独占并完成唯一一次收尾（落库 idle、发一次终态帧、接受下一轮、WaitActivePiGenerations 返回）。
+func TestRuntime_PiAbort_GivenAborterReturnsError_ThenFanoutStillSettlesOnceInBothOrders(t *testing.T) {
+	t.Run("abort error before fanout claims terminal", func(t *testing.T) {
+		abortBoom := errors.New("pi abort rpc failed")
+		rt := &failingAbortPiRT{
+			scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-abort-err-1", "pi-abort-err-2"),
+			abortErr:             abortBoom,
+			closeStopErr:         errors.New("pi subprocess killed"),
+		}
+		outbound := newRecordingOutbound()
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(213)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-213-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		_, abortErr := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+		require.ErrorIs(t, abortErr, abortBoom)
+		assert.NotErrorIs(t, abortErr, context.Canceled)
+		assert.NotErrorIs(t, abortErr, context.DeadlineExceeded)
+
+		waitDone(t, outbound, wire.NotifyRunResultDone, 1, "Abort 报错后 fanout 仍须发出唯一终态帧")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		assert.Zero(t, countStep(sess.steps(), "fail:"+cid), "被 Abort 打断后杀死进程应落回 idle 而不是 failed")
+
+		frames := outbound.snapshot()
+		doneCount := 0
+		for _, f := range frames {
+			if f.method == wire.NotifyRunResultDone {
+				doneCount++
+				assert.Equal(t, wire.ErrCodeAborted, f.params.(*wire.RunResultDoneFrame).StopErrCode)
+			}
+		}
+		assert.Equal(t, 1, doneCount)
+		_, closed := rt.prepared[0].counts()
+		assert.Equal(t, 1, closed)
+
+		waited := make(chan struct{})
+		go func() {
+			h.WaitActivePiGenerations()
+			close(waited)
+		}()
+		select {
+		case <-waited:
+		case <-time.After(time.Second):
+			t.Fatal("WaitActivePiGenerations 未能返回")
+		}
+
+		// 紧接着发起下一轮必须被接受并完成。
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-213-2")
+		rt.prepared[1].finish()
+		waitDone(t, outbound, wire.NotifyRunResultDone, 2, "下一轮应正常接受并完成")
+	})
+
+	t.Run("abort error after fanout claims terminal", func(t *testing.T) {
+		abortBoom := errors.New("pi abort rpc failed after claim")
+		rt := &failingAbortPiRT{
+			scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-abort-after-1", "pi-abort-after-2"),
+			abortErr:             abortBoom,
+			abortEntered:         make(chan struct{}),
+			allowAbort:           make(chan struct{}),
+			closeEntered:         make(chan struct{}),
+			allowClose:           make(chan struct{}),
+		}
+		notif := &blockingTerminalNotifier{
+			recording: newRecordingOutbound(),
+			entered:   make(chan struct{}),
+			allow:     make(chan struct{}),
+		}
+		sess := newRecordingSessions()
+		registry := sessions.NewRegistry()
+		h, _ := newPiHandlerPair(t, rt, notif, sess, sess, registry)
+
+		ctx := liveAccountConnContext(t, "acct-pi")
+		cid := convID(214)
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-214-1")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+		waited := make(chan struct{})
+		go func() {
+			h.WaitActivePiGenerations()
+			close(waited)
+		}()
+
+		abortErrC := make(chan error, 1)
+		go func() {
+			_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+			abortErrC <- err
+		}()
+		<-rt.abortEntered
+
+		// 让 fanout 先收口并认领终态，进入 releasePiTurn 的 Close。
+		rt.prepared[0].finish()
+		<-rt.closeEntered
+
+		// 此时 fanout 已认领终态，放行 Abort 返回错误，随后放行 Close 与终态通知。
+		close(rt.allowAbort)
+		close(rt.allowClose)
+		<-notif.entered
+		close(notif.allow)
+
+		abortErr := <-abortErrC
+		require.ErrorIs(t, abortErr, abortBoom)
+		assert.NotErrorIs(t, abortErr, context.Canceled)
+		assert.NotErrorIs(t, abortErr, context.DeadlineExceeded)
+
+		waitDone(t, notif.recording, wire.NotifyRunResultDone, 1, "终态帧应且仅应发出一次")
+		sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+		_, closed := rt.prepared[0].counts()
+		assert.Equal(t, 1, closed)
+
+		select {
+		case <-waited:
+		case <-time.After(time.Second):
+			t.Fatal("WaitActivePiGenerations 未能返回或自旋")
+		}
+
+		startPiTurnWithCtx(t, ctx, h, cid, "gen-214-2")
+		rt.prepared[1].finish()
+		waitDone(t, notif.recording, wire.NotifyRunResultDone, 2, "下一轮应正常接受并完成")
+	})
+}
+
+// handoverLeftoverPiRT 在第一轮 Close 时阻塞于交棒窗口，便于观测 WaitActivePiGenerations 与 Abort。
+type handoverLeftoverPiRT struct {
+	*leftoverPiRT
+	closeEntered chan struct{}
+	allowClose   chan struct{}
+	closeOnce    sync.Once
+
+	replayStarted chan struct{}
+	replayOnce    sync.Once
+}
+
+func (r *handoverLeftoverPiRT) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (piagentrt.PreparedRun, error) {
+	p, err := r.leftoverPiRT.PrepareRun(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	base := p.(*scriptedPreparedPiRun)
+	if base != r.prepared[0] {
+		return base, nil
+	}
+	return &gatedClosePiRun{
+		scriptedPreparedPiRun: base,
+		closeEntered:          r.closeEntered,
+		allowClose:            r.allowClose,
+		closeOnce:             &r.closeOnce,
+	}, nil
+}
+
+func (r *handoverLeftoverPiRT) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	ev, res, err := r.leftoverPiRT.Run(ctx, req)
+	if r.replayStarted != nil {
+		r.replayOnce.Do(func() { close(r.replayStarted) })
+	}
+	return ev, res, err
+}
+
+func (r *handoverLeftoverPiRT) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
+	// 交棒窗口里旧轮已结束、续跑轮尚未开起，真实 Pi runtime 此时回答 ErrNoActiveTurn。
+	return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
+}
+
+// Given Pi 第一轮结束后带着残留插话进入交棒窗口并续跑下一轮，
+// When 发起连接已断开、daemon 正在调用 WaitActivePiGenerations，
+// Then WaitActivePiGenerations 必须贯穿整个交棒窗口与续跑轮，直到续跑轮真正结束才返回。
+func TestRuntime_PiLeftoverSteer_WaitActivePiGenerationsWaitsThroughHandoverAndReplay(t *testing.T) {
+	replayEvents := make(chan agentruntime.Event)
+	rt := &handoverLeftoverPiRT{
+		leftoverPiRT: &leftoverPiRT{
+			scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-handover-wait-1"),
+			drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "follow-up"}}),
+			replay:               scriptedTurn{events: replayEvents, result: &agentruntime.RunResult{}},
+		},
+		closeEntered:  make(chan struct{}),
+		allowClose:    make(chan struct{}),
+		replayStarted: make(chan struct{}),
+	}
+	outbound := newRecordingOutbound()
+	sess := newRecordingSessions()
+	registry := sessions.NewRegistry()
+	h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+	ctx := liveAccountConnContext(t, "acct-pi")
+	cid := convID(215)
+	startPiTurnWithCtx(t, ctx, h, cid, "gen-215-1")
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, h.Close(cleanupCtx))
+
+	waited := make(chan struct{})
+	go func() {
+		h.WaitActivePiGenerations()
+		close(waited)
+	}()
+
+	// 第一轮结束，进入交棒窗口（holder 已就位，第一轮正在 finalizePiGeneration）。
+	rt.prepared[0].finish()
+	<-rt.closeEntered
+	close(rt.allowClose)
+
+	// 等续跑轮开起来；此时第一轮的 owner.terminalDone 已经关闭，WaitActivePiGenerations 仍不得提前返回。
+	<-rt.replayStarted
+	select {
+	case <-waited:
+		t.Fatal("续跑轮仍在运行时 WaitActivePiGenerations 不得提前返回")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// 结束续跑轮后，WaitActivePiGenerations 必须及时返回。
+	close(replayEvents)
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("续跑轮结束后 WaitActivePiGenerations 应及时返回")
+	}
+}
+
+// Given Pi 第一轮结束后带着残留插话停在交棒窗口（holder 已入表、旧代正在关闭、补发尚未开跑），
+// When 用户在同连接或跨连接发起 Abort，
+// Then Abort 返回成功而非 ErrNoActiveTurn，补发轮不得启动，会话落回 idle 且可开新一轮。
+func TestRuntime_PiLeftoverSteer_AbortDuringHandoverPreventsReplayAndSucceeds(t *testing.T) {
+	for _, crossConn := range []bool{false, true} {
+		name := "same connection"
+		if crossConn {
+			name = "cross connection"
+		}
+		t.Run(name, func(t *testing.T) {
+			rt := &handoverLeftoverPiRT{
+				leftoverPiRT: &leftoverPiRT{
+					scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-handover-abort-1", "pi-handover-abort-2"),
+					drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "do not run"}}),
+					replay:               scriptedTurn{events: make(chan agentruntime.Event), result: &agentruntime.RunResult{}},
+				},
+				closeEntered: make(chan struct{}),
+				allowClose:   make(chan struct{}),
+			}
+			outbound := newRecordingOutbound()
+			sess := newRecordingSessions()
+			registry := sessions.NewRegistry()
+			h1, h2 := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
+
+			ctx1 := liveAccountConnContext(t, "acct-pi")
+			ctx2 := liveAccountConnContext(t, "acct-pi")
+			cid := convID(216)
+			if crossConn {
+				cid = convID(217)
+			}
+
+			startPiTurnWithCtx(t, ctx1, h1, cid, "gen-handover-1")
+			sess.waitFor(t, func(steps []string) bool { return countStep(steps, "start:"+cid) == 1 })
+			if crossConn {
+				h2.Adopt(ctx2, cid, engine_profile_entity.TypePiAgent)
+			}
+
+			// 结束第一轮，停在交棒窗口（holder 已装入，owner 正在 Close）。
+			rt.prepared[0].finish()
+			<-rt.closeEntered
+
+			abortErrC := make(chan error, 1)
+			go func() {
+				abortH, abortCtx := h1, ctx1
+				if crossConn {
+					abortH, abortCtx = h2, ctx2
+				}
+				_, err := abortH.Abort(abortCtx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
+				abortErrC <- err
+			}()
+
+			// 给 Abort 一点时间进入交棒窗口处理，再放行旧代 Close。
+			time.Sleep(30 * time.Millisecond)
+			close(rt.allowClose)
+
+			abortErr := <-abortErrC
+			require.NoError(t, abortErr, "交棒窗口里的 Abort 必须返回成功而非 ErrNoActiveTurn")
+
+			sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+			assert.Empty(t, rt.runRequests(), "交棒窗口里收到停止后不得启动残留插话补发轮")
+			assert.Negative(t, frameIndex(outbound.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+			assert.False(t, handlers.HasLiveTurnStop(cid), "停止交棒后不得残留 liveTurnStops 条目")
+
+			waited := make(chan struct{})
+			go func() {
+				h1.WaitActivePiGenerations()
+				close(waited)
+			}()
+			select {
+			case <-waited:
+			case <-time.After(time.Second):
+				t.Fatal("交棒被中止后 WaitActivePiGenerations 应及时返回")
+			}
+
+			// 后续新轮次可正常启动并完成。
+			startPiTurnWithCtx(t, ctx1, h1, cid, "gen-handover-2")
+			rt.prepared[1].finish()
+			waitDone(t, outbound, wire.NotifyRunResultDone, 2, "后续新轮次应正常结束")
+		})
+	}
+}

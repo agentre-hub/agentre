@@ -58,6 +58,13 @@ func HasTurnOrigin(conversationID string) bool {
 	return latestTurnOrigins.get(runtimeSessionID(conversationID)) != nil
 }
 
+// HasLiveTurnStop 报告这条对话在 liveTurnStops 里是不是还挂着未清理的停止记号。
+func HasLiveTurnStop(conversationID string) bool {
+	liveTurnStops.mu.Lock()
+	defer liveTurnStops.mu.Unlock()
+	return liveTurnStops.live[runtimeSessionID(conversationID)] != nil
+}
+
 // EngineProfileCarriesSettings 透出生产判据本身:用例要钉死的正是「完整配置还是空壳」
 // 这条判断 —— 抄一份进测试会让它变成恒真命题。
 func EngineProfileCarriesSettings(be *engine_profile_entity.Backend) bool {

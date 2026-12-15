@@ -86,6 +86,83 @@ func TestCachedDiscovery_GivenInvalidationDuringLoad_ThenLaterCallersGetAFreshLo
 	assert.Equal(t, "new", v, "在途那次完成后不能把旧结果写回缓存")
 }
 
+// Given 一次加载阻塞在途中
+// When  插件安装/卸载触发 BumpGeneration，随后第二个调用方发起发现
+// Then  第二个调用方不得合流到旧代数的在途加载，必须独立加载拿到新结果，且旧加载晚完成不覆盖缓存。
+func TestCachedDiscovery_GivenBumpGenerationDuringLoad_ThenLaterCallerStartsFreshLoad(t *testing.T) {
+	c := NewDiscoveryCache()
+	entered, release := make(chan struct{}), make(chan struct{})
+	staleDone := make(chan string, 1)
+	go func() {
+		v, _ := CachedDiscovery(c, "local|claude|cmds", "s1", false, func() (string, error) {
+			close(entered)
+			<-release
+			return "old", nil
+		})
+		staleDone <- v
+	}()
+	<-entered
+
+	BumpGeneration()
+	fresh := make(chan string, 1)
+	go func() {
+		v, _ := CachedDiscovery(c, "local|claude|cmds", "s1", false, func() (string, error) { return "new", nil })
+		fresh <- v
+	}()
+	var got string
+	select {
+	case got = <-fresh:
+		close(release)
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		got = <-fresh
+	}
+	assert.Equal(t, "new", got, "BumpGeneration 之后到达的请求不得合流到旧代数的在途加载")
+	assert.Equal(t, "old", <-staleDone, "旧加载的调用方照旧拿到它自己的结果")
+
+	v, err := CachedDiscovery(c, "local|claude|cmds", "s1", false, func() (string, error) { return "reloaded", nil })
+	assert.NoError(t, err)
+	assert.Equal(t, "new", v, "旧代数的在途加载晚完成时不能把旧结果写回缓存覆盖新代数结果")
+}
+
+// Given 一次加载阻塞在途中（旧 stamp）
+// When  第二个调用方带着新的 stamp 发起发现
+// Then  第二个调用方不得合流到旧 stamp 的在途加载，必须独立加载拿到新结果。
+func TestCachedDiscovery_GivenDifferentStampDuringLoad_ThenLaterCallerStartsFreshLoad(t *testing.T) {
+	c := NewDiscoveryCache()
+	entered, release := make(chan struct{}), make(chan struct{})
+	staleDone := make(chan string, 1)
+	go func() {
+		v, _ := CachedDiscovery(c, "local|claude|cmds", "stamp-1", false, func() (string, error) {
+			close(entered)
+			<-release
+			return "old", nil
+		})
+		staleDone <- v
+	}()
+	<-entered
+
+	fresh := make(chan string, 1)
+	go func() {
+		v, _ := CachedDiscovery(c, "local|claude|cmds", "stamp-2", false, func() (string, error) { return "new", nil })
+		fresh <- v
+	}()
+	var got string
+	select {
+	case got = <-fresh:
+		close(release)
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		got = <-fresh
+	}
+	assert.Equal(t, "new", got, "新 stamp 到达的请求不得合流到旧 stamp 的在途加载")
+	assert.Equal(t, "old", <-staleDone, "旧 stamp 的调用方照旧拿到它自己的结果")
+
+	v, err := CachedDiscovery(c, "local|claude|cmds", "stamp-2", false, func() (string, error) { return "reloaded", nil })
+	assert.NoError(t, err)
+	assert.Equal(t, "new", v, "旧 stamp 加载晚完成时不应覆盖更新的 stamp 缓存")
+}
+
 // Given 多个并发请求同时未命中缓存，其中一个率先进入加载并在其他请求进入 singleflight 前完成写回
 // When  其余请求随后进入 singleflight
 // Then  二次查缓存直接命中，整批并发请求只调用一次 load。
