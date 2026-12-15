@@ -77,20 +77,22 @@ func WaitProcessExitWatchers(p *AgentProcesses) { p.watchers.Wait() }
 
 // PiHandoverHooksForTest 供回归测试在 Pi 交棒竞态点确定性停放协程，不改变生产逻辑。
 type PiHandoverHooksForTest struct {
-	BeforeSucceedHandover  func()
-	BeforeClaimedAbort     func()
-	BeforeHandoverAbort    func()
-	BeforeFinalizationWait func()
+	BeforeSucceedHandover        func()
+	BeforeClaimedAbort           func()
+	BeforeHandoverAbort          func()
+	BeforeFinalizationWait       func()
+	BeforeMalformedStartFinalize func()
 }
 
 // SetPiHandoverHooksForTest 装入单测用的 Pi 交棒钩子。
 func (h *RuntimeHandlers) SetPiHandoverHooksForTest(hooks PiHandoverHooksForTest) {
 	h.mu.Lock()
 	h.piHooks = piHandoverHooks{
-		beforeSucceedHandover:  hooks.BeforeSucceedHandover,
-		beforeClaimedAbort:     hooks.BeforeClaimedAbort,
-		beforeHandoverAbort:    hooks.BeforeHandoverAbort,
-		beforeFinalizationWait: hooks.BeforeFinalizationWait,
+		beforeSucceedHandover:        hooks.BeforeSucceedHandover,
+		beforeClaimedAbort:           hooks.BeforeClaimedAbort,
+		beforeHandoverAbort:          hooks.BeforeHandoverAbort,
+		beforeFinalizationWait:       hooks.BeforeFinalizationWait,
+		beforeMalformedStartFinalize: hooks.BeforeMalformedStartFinalize,
 	}
 	h.mu.Unlock()
 }
