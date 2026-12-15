@@ -187,6 +187,16 @@ export type ConversationLookupEntry = {
   exists: boolean;
   agentStatus: string;
   updatedAt: number;
+  pendingAsk?: string;
+  latestStep?: string;
+};
+
+type ReviewConversationLookupRow = Omit<
+  appModels.ReviewConversationLookupDTO,
+  "convertValues"
+> & {
+  pendingAsk?: string;
+  latestStep?: string;
 };
 
 export type ReviewMappingContext = {
@@ -1036,8 +1046,14 @@ export function readLiveSessions(
     const since =
       stream?.streamStartedAt || meta?.lastMessageAt || looked.updatedAt || 0;
 
-    const ask = extractPendingAsk(stream);
     const agentStatus = st?.agentStatus ?? looked.agentStatus;
+    const streamAsk = extractPendingAsk(stream);
+    // 有活跃 LiveStream 时以流内块为准；未打开对话面板时回退到后端持久化快照。
+    const ask = stream
+      ? streamAsk
+      : st?.needsAttention || agentStatus === "waiting"
+        ? looked.pendingAsk || undefined
+        : undefined;
     let state: LiveSessionState["state"];
     let step: string | undefined;
 
@@ -1045,7 +1061,9 @@ export function readLiveSessions(
       state = "waiting";
     } else if (agentStatus === "running" || stream) {
       state = "running";
-      step = extractLatestToolStep(stream);
+      step = stream
+        ? extractLatestToolStep(stream)
+        : looked.latestStep || undefined;
     } else if (queuedIds.length > 0) {
       state = "queued";
     } else if (agentStatus) {
@@ -1281,10 +1299,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
   };
 
   function recordConvRows(
-    rows:
-      | Array<Omit<appModels.ReviewConversationLookupDTO, "convertValues">>
-      | null
-      | undefined,
+    rows: Array<ReviewConversationLookupRow> | null | undefined,
   ) {
     for (const row of rows ?? []) {
       if (row?.conversation && row.exists && row.sessionId > 0) {
@@ -1293,6 +1308,8 @@ export function createDesktopReviewPorts(): ReviewPorts {
           exists: true,
           agentStatus: row.agentStatus,
           updatedAt: row.updatedAt,
+          pendingAsk: row.pendingAsk || undefined,
+          latestStep: row.latestStep || undefined,
         };
       }
     }
@@ -1328,17 +1345,19 @@ export function createDesktopReviewPorts(): ReviewPorts {
     const currentConvs: Record<string, ConversationLookupEntry> = {
       ...convCache,
     };
-    for (const row of convRows ?? []) {
+    for (const row of (convRows ?? []) as ReviewConversationLookupRow[]) {
       if (row?.conversation) {
         currentConvs[row.conversation] = {
           sessionId: row.sessionId,
           exists: row.exists,
           agentStatus: row.agentStatus,
           updatedAt: row.updatedAt,
+          pendingAsk: row.pendingAsk || undefined,
+          latestStep: row.latestStep || undefined,
         };
       }
     }
-    recordConvRows(convRows);
+    recordConvRows(convRows as ReviewConversationLookupRow[]);
 
     const flatProjs = flattenProjects(projNodes);
     const projectsById = new Map<number, ReviewProject>();
@@ -1979,6 +1998,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
       // 状态 store 里还没有的会话，或收到 review:live 刷新信号后尚未重查的会话，也一并重查。
       const targetEpoch = liveEpoch;
       const statuses = useSessionStatusStore.getState().statuses;
+      const streams = useChatStreamsStore.getState().streams;
       const staleBySignal = new Set<string>();
       const missing = conversations.filter((c) => {
         if (!c) return false;
@@ -1986,12 +2006,26 @@ export function createDesktopReviewPorts(): ReviewPorts {
           staleBySignal.add(c);
           return true;
         }
-        return !(c in convCache) || !statuses.has(convCache[c].sessionId);
+        const cached = convCache[c];
+        if (!cached) return true;
+        const st = statuses.get(cached.sessionId);
+        if (!st) return true;
+        // 无活跃 LiveStream 时，仅当 store 状态相对缓存已变才重查；其余刷新由 review:live 驱动。
+        if (
+          !findActiveStreamForSession(streams, cached.sessionId) &&
+          (st.agentStatus !== cached.agentStatus ||
+            st.needsAttention !== (cached.agentStatus === "waiting"))
+        ) {
+          return true;
+        }
+        return false;
       });
       if (missing.length > 0) {
-        const rows = await ReviewLookupConversations(missing).catch(() => []);
+        const rows = (await ReviewLookupConversations(missing).catch(
+          () => [],
+        )) as ReviewConversationLookupRow[];
         recordConvRows(rows);
-        const streams = useChatStreamsStore.getState().streams;
+        const currentStreams = useChatStreamsStore.getState().streams;
         const latestStatuses = useSessionStatusStore.getState().statuses;
         reconcilingStatus = true;
         try {
@@ -2005,7 +2039,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
               row.exists &&
               row.sessionId > 0 &&
               row.agentStatus &&
-              !findActiveStreamForSession(streams, row.sessionId)
+              !findActiveStreamForSession(currentStreams, row.sessionId)
             ) {
               const prev = latestStatuses.get(row.sessionId);
               const nextWaiting = row.agentStatus === "waiting";

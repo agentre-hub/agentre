@@ -233,6 +233,21 @@ func (mr *MockReviewSvcMockRecorder) List(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockReviewSvc)(nil).List), ctx, req)
 }
 
+// LookupConversations mocks base method.
+func (m *MockReviewSvc) LookupConversations(ctx context.Context, conversations []string) ([]*review_svc.ConversationLookup, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LookupConversations", ctx, conversations)
+	ret0, _ := ret[0].([]*review_svc.ConversationLookup)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LookupConversations indicates an expected call of LookupConversations.
+func (mr *MockReviewSvcMockRecorder) LookupConversations(ctx, conversations any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LookupConversations", reflect.TypeOf((*MockReviewSvc)(nil).LookupConversations), ctx, conversations)
+}
+
 // Merge mocks base method.
 func (m *MockReviewSvc) Merge(ctx context.Context, req *review_svc.MergeRequest) (*review_svc.MergeResult, error) {
 	m.ctrl.T.Helper()

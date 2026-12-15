@@ -324,6 +324,48 @@ func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
 			So(ok, ShouldBeTrue)
 			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
 
+			// 工具调用完成并 checkpoint 后 → 发出 review_live，让后台审阅活动行刷新当前一步；
+			// 同会话 2 秒内的连续 StreamToolResult 被节流，状态/交互/终态事件保持立即发送。
+			now := time.Unix(1700000000, 0)
+			var clockMu sync.Mutex
+			restoreThrottle := review_svc.SetToolResultNotifyThrottleForTest(2*time.Second, func() time.Time {
+				clockMu.Lock()
+				defer clockMu.Unlock()
+				return now
+			})
+			t.Cleanup(restoreThrottle)
+
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-1"}
+			got, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
+
+			// 1 秒后再次来 StreamToolResult：在节流窗口内，不应再次触发。
+			clockMu.Lock()
+			now = now.Add(1 * time.Second)
+			clockMu.Unlock()
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-2"}
+			select {
+			case extra := <-notifyCh:
+				t.Fatalf("expected StreamToolResult within throttle window to be throttled, got %v", extra)
+			case <-time.After(40 * time.Millisecond):
+			}
+
+			// 节流窗口内的交互/状态事件仍须立即发送。
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamAskUserQuestion}
+			got, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
+
+			// 超过 2 秒后，新的 StreamToolResult 再次触发。
+			clockMu.Lock()
+			now = now.Add(1500 * time.Millisecond)
+			clockMu.Unlock()
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-3"}
+			got, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
+
 			// 轮次结束 → 发出 review_live 并自动取消订阅（不泄漏 goroutine）。
 			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamDone}
 			got, ok = waitForNotify()

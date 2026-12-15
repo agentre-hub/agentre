@@ -70,6 +70,7 @@ type ReviewSvc interface {
 	ResumeWork(ctx context.Context, req *ResumeWorkRequest) (*DeliveryResult, error)
 	RequestReview(ctx context.Context, req *RequestReviewRequest) (*RequestReviewResult, error)
 	SessionArrangeStatus(ctx context.Context, sessionID int64) (*SessionArrangeStatus, error)
+	LookupConversations(ctx context.Context, conversations []string) ([]*ConversationLookup, error)
 	ReviewsOfConversation(ctx context.Context, conversation string) ([]*ReviewSummary, error)
 	ReviewsOfIssues(ctx context.Context, issueIDs []int64) (map[int64][]*IssueReviewChip, error)
 	SourceOfSession(ctx context.Context, sessionID int64) (*SessionReviewSource, error)

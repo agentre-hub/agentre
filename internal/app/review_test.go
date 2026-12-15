@@ -16,12 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/review_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo/mock_review_repo"
 	"github.com/agentre-hub/agentre/internal/service/attachment_svc"
@@ -148,27 +145,33 @@ func TestReviewBindings_FilesAndBranchesHostUnavailable(t *testing.T) {
 }
 
 func TestReviewBindings_LookupConversations(t *testing.T) {
-	a, _, _ := setupReviewBindingTest(t)
-	ctrl := gomock.NewController(t)
-	mockSess := mock_chat_repo.NewMockSessionRepo(ctrl)
-	prevSess := chat_repo.Session()
-	chat_repo.RegisterSession(mockSess)
-	t.Cleanup(func() { chat_repo.RegisterSession(prevSess) })
+	a, mockReview, _ := setupReviewBindingTest(t)
 
-	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-alive").Return(&chat_entity.Session{
-		ID:          42,
-		AgentStatus: "running",
-		Updatetime:  1700000000000,
+	input := []string{"conv-alive", "conv-gone", "conv-alive", ""}
+	mockReview.EXPECT().LookupConversations(gomock.Any(), input).Return([]*review_svc.ConversationLookup{
+		{
+			Conversation: "conv-alive",
+			SessionID:    42,
+			Exists:       true,
+			AgentStatus:  "running",
+			UpdatedAt:    1700000000000,
+			LatestStep:   "Bash: go test ./...",
+		},
+		{
+			Conversation: "conv-gone",
+			Exists:       false,
+		},
 	}, nil)
-	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-gone").Return(nil, nil)
 
-	res, err := a.ReviewLookupConversations([]string{"conv-alive", "conv-gone", "conv-alive", ""})
+	res, err := a.ReviewLookupConversations(input)
 	require.NoError(t, err)
 	require.Len(t, res, 2)
 	assert.Equal(t, "conv-alive", res[0].Conversation)
 	assert.True(t, res[0].Exists)
 	assert.Equal(t, int64(42), res[0].SessionID)
 	assert.Equal(t, "running", res[0].AgentStatus)
+	assert.Equal(t, "Bash: go test ./...", res[0].LatestStep)
+	assert.Empty(t, res[0].PendingAsk)
 
 	assert.Equal(t, "conv-gone", res[1].Conversation)
 	assert.False(t, res[1].Exists)

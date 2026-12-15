@@ -1595,4 +1595,199 @@ describe("review-ports-desktop", () => {
     unsubLive();
     unsubReview();
   });
+
+  it("Given no open LiveStream, When lookup carries pendingAsk or latestStep, Then adapter maps them into ask/step and keeps LiveStream values when a stream is open", async () => {
+    eventHandlers.clear();
+    useSessionStatusStore.getState().__reset();
+    useChatStreamsStore.setState({ streams: new Map() });
+    reviewLookupConversationsMock.mockReset();
+
+    // 无 LiveStream 时：waiting 映射 pendingAsk，running 映射 latestStep，idle 两者皆空。
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-bg-ask",
+        sessionId: 81,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: 5000,
+        pendingAsk: "Pick a color?",
+      },
+      {
+        conversation: "conv-bg-step",
+        sessionId: 82,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 5100,
+        latestStep: "Bash: go test ./...",
+      },
+      {
+        conversation: "conv-bg-idle",
+        sessionId: 83,
+        exists: true,
+        agentStatus: "idle",
+        updatedAt: 5200,
+      },
+    ]);
+
+    const ports = createDesktopReviewPorts();
+    const bg = await ports.liveSessions!([
+      "conv-bg-ask",
+      "conv-bg-step",
+      "conv-bg-idle",
+    ]);
+    expect(bg["conv-bg-ask"]).toMatchObject({
+      state: "waiting",
+      ask: "Pick a color?",
+      step: undefined,
+    });
+    expect(bg["conv-bg-step"]).toMatchObject({
+      state: "running",
+      step: "Bash: go test ./...",
+      ask: undefined,
+    });
+    expect(bg["conv-bg-idle"]).toMatchObject({
+      state: "idle",
+      step: undefined,
+      ask: undefined,
+    });
+
+    // 当该会话有活跃 LiveStream 时，优先保留 LiveStream 推导的 ask / step。
+    useChatStreamsStore.setState({
+      streams: new Map([
+        [
+          81,
+          new Map([
+            [
+              1,
+              {
+                name: "s-81",
+                sessionId: 81,
+                assistantMessageId: 1,
+                streamStartedAt: 6000,
+                liveBlocks: [
+                  {
+                    type: "ask_user_question",
+                    askUserQuestion: {
+                      requestId: "r-live",
+                      answered: false,
+                      questions: [{ question: "Live stream question?" }],
+                    },
+                  },
+                ],
+                liveDelta: "",
+                liveThinking: "",
+                liveRetry: null,
+                liveUsage: null,
+                liveContextWindow: 0,
+                firstTokenAt: null,
+                visibleTokens: 0,
+                activeMs: 0,
+                clockSuspendedAt: null,
+              } as never,
+            ],
+          ]),
+        ],
+        [
+          82,
+          new Map([
+            [
+              2,
+              {
+                name: "s-82",
+                sessionId: 82,
+                assistantMessageId: 2,
+                streamStartedAt: 6100,
+                liveBlocks: [{ type: "tool_use", toolName: "Edit" }],
+                liveDelta: "",
+                liveThinking: "",
+                liveRetry: null,
+                liveUsage: null,
+                liveContextWindow: 0,
+                firstTokenAt: null,
+                visibleTokens: 0,
+                activeMs: 0,
+                clockSuspendedAt: null,
+              } as never,
+            ],
+          ]),
+        ],
+      ]),
+    });
+
+    const withStream = await ports.liveSessions!([
+      "conv-bg-ask",
+      "conv-bg-step",
+    ]);
+    expect(withStream["conv-bg-ask"].ask).toBe("Live stream question?");
+    expect(withStream["conv-bg-step"].step).toBe("Edit");
+  });
+
+  it("Given cached running/waiting sessions without open LiveStream, When liveSessions is called again with no review:live signal and no status change, Then ReviewLookupConversations is not called again", async () => {
+    eventHandlers.clear();
+    useSessionStatusStore.getState().__reset();
+    useChatStreamsStore.setState({ streams: new Map() });
+    reviewLookupConversationsMock.mockReset();
+
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-cached-run",
+        sessionId: 91,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 5000,
+        latestStep: "Bash: go test",
+      },
+      {
+        conversation: "conv-cached-wait",
+        sessionId: 92,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: 5100,
+        pendingAsk: "Approve?",
+      },
+    ]);
+    useSessionStatusStore.getState().upsert(91, {
+      agentStatus: "running",
+      needsAttention: false,
+    });
+    useSessionStatusStore.getState().upsert(92, {
+      agentStatus: "waiting",
+      needsAttention: true,
+    });
+
+    const ports = createDesktopReviewPorts();
+    await ports.liveSessions!(["conv-cached-run", "conv-cached-wait"]);
+    expect(reviewLookupConversationsMock).toHaveBeenCalledTimes(1);
+
+    // 无新 review:live 信号且 status 未变 → 不得重复查后端。
+    const second = await ports.liveSessions!([
+      "conv-cached-run",
+      "conv-cached-wait",
+    ]);
+    expect(reviewLookupConversationsMock).toHaveBeenCalledTimes(1);
+    expect(second["conv-cached-run"].step).toBe("Bash: go test");
+    expect(second["conv-cached-wait"].ask).toBe("Approve?");
+
+    // status store 真的变化（running → waiting）→ 允许重查一次。
+    useSessionStatusStore.getState().upsert(91, {
+      agentStatus: "waiting",
+      needsAttention: true,
+    });
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-cached-run",
+        sessionId: 91,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: 5200,
+        pendingAsk: "Confirm push?",
+      },
+    ]);
+    const third = await ports.liveSessions!([
+      "conv-cached-run",
+      "conv-cached-wait",
+    ]);
+    expect(reviewLookupConversationsMock).toHaveBeenCalledTimes(2);
+    expect(third["conv-cached-run"].ask).toBe("Confirm push?");
+  });
 });

@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"strings"
 
-	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
 	"github.com/agentre-hub/agentre/pkg/gitkit"
@@ -562,6 +560,8 @@ type ReviewConversationLookupDTO struct {
 	Exists       bool   `json:"exists"`
 	AgentStatus  string `json:"agentStatus"`
 	UpdatedAt    int64  `json:"updatedAt"`
+	PendingAsk   string `json:"pendingAsk,omitempty"`
+	LatestStep   string `json:"latestStep,omitempty"`
 }
 
 // ListReviews 返回审阅列表与状态计数。
@@ -1076,45 +1076,34 @@ func (a *App) ReviewSourceOfSession(sessionID int64) (*ReviewSessionSourceDTO, e
 	}, nil
 }
 
-// ReviewLookupConversations 批量把跨端 conversation UUID 解析为本机会话 ID 与状态，
+// ReviewLookupConversations 批量把跨端 conversation UUID 解析为本机会话 ID、状态与活动摘要，
 // 供审阅页的 liveSessions、origin.gone 与「打开来源会话」使用。
 func (a *App) ReviewLookupConversations(conversations []string) ([]*ReviewConversationLookupDTO, error) {
-	out := make([]*ReviewConversationLookupDTO, 0, len(conversations))
-	repo := chat_repo.Session()
-	if repo == nil || len(conversations) == 0 {
-		return out, nil
+	svc := review_svc.Default()
+	if svc == nil || len(conversations) == 0 {
+		return make([]*ReviewConversationLookupDTO, 0), nil
 	}
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	seen := make(map[string]struct{}, len(conversations))
-	for _, raw := range conversations {
-		conv := strings.TrimSpace(raw)
-		if conv == "" {
-			continue
-		}
-		if _, ok := seen[conv]; ok {
-			continue
-		}
-		seen[conv] = struct{}{}
-		sess, err := repo.FindByConversationID(ctx, conv)
-		if err != nil {
-			return nil, codedError(err)
-		}
-		if sess == nil {
-			out = append(out, &ReviewConversationLookupDTO{
-				Conversation: conv,
-				Exists:       false,
-			})
+	rows, err := svc.LookupConversations(ctx, conversations)
+	if err != nil {
+		return nil, codedError(err)
+	}
+	out := make([]*ReviewConversationLookupDTO, 0, len(rows))
+	for _, row := range rows {
+		if row == nil {
 			continue
 		}
 		out = append(out, &ReviewConversationLookupDTO{
-			Conversation: conv,
-			SessionID:    sess.ID,
-			Exists:       true,
-			AgentStatus:  sess.AgentStatus,
-			UpdatedAt:    sess.Updatetime,
+			Conversation: row.Conversation,
+			SessionID:    row.SessionID,
+			Exists:       row.Exists,
+			AgentStatus:  row.AgentStatus,
+			UpdatedAt:    row.UpdatedAt,
+			PendingAsk:   row.PendingAsk,
+			LatestStep:   row.LatestStep,
 		})
 	}
 	return out, nil

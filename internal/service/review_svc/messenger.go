@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
@@ -26,10 +27,27 @@ import (
 // 不走 config:changed：那条只在写入落库后发，侧栏与组织页收到任何载荷都会整体重拉。
 const LiveChangedEvent = "review:live"
 
+const defaultToolResultNotifyInterval = 2 * time.Second
+
 var (
 	liveEmitMu sync.Mutex
 	liveEmit   func()
+
+	toolResultThrottleMu     sync.Mutex
+	toolResultNotifyInterval = defaultToolResultNotifyInterval
+	toolResultNotifyNow      = time.Now
 )
+
+func currentToolResultThrottle() (time.Time, time.Duration) {
+	toolResultThrottleMu.Lock()
+	nowFn := toolResultNotifyNow
+	interval := toolResultNotifyInterval
+	toolResultThrottleMu.Unlock()
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return nowFn(), interval
+}
 
 // SetLiveEmitter 由 App.Startup 在 wails ctx 就绪后绑定；装配之前静默。
 func SetLiveEmitter(emit func()) {
@@ -159,6 +177,7 @@ func (m *chatMessenger) runSessionWatch(sessionID int64, entry *sessionWatchEntr
 		}
 	}()
 
+	var lastToolNotify time.Time
 	for ev := range ch {
 		switch ev.Kind {
 		case chat_svc.StreamSessionStatus:
@@ -169,6 +188,13 @@ func (m *chatMessenger) runSessionWatch(sessionID int64, entry *sessionWatchEntr
 			chat_svc.StreamAskUserQuestion,
 			chat_svc.StreamExecApproval:
 			notifyLive()
+		case chat_svc.StreamToolResult:
+			// 高频工具调用按会话节流，避免每完成一步就驱动前端重查转录。
+			now, interval := currentToolResultThrottle()
+			if lastToolNotify.IsZero() || interval <= 0 || now.Sub(lastToolNotify) >= interval {
+				lastToolNotify = now
+				notifyLive()
+			}
 		case chat_svc.StreamDone,
 			chat_svc.StreamError,
 			chat_svc.StreamAborted,
