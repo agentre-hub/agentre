@@ -135,7 +135,7 @@ export function useTranscriptVirtualizer({
   React.useLayoutEffect(() => {
     activeRef.current = active;
   });
-  const [, forceRestoreRender] = React.useState(0);
+  const [restoreVersion, forceRestoreRender] = React.useState(0);
 
   const remeasureMountedElements = React.useCallback(() => {
     const instance = virtualizerRef.current;
@@ -310,12 +310,32 @@ export function useTranscriptVirtualizer({
     }
     const offset = lastScrollOffsetRef.current;
     if (el.scrollTop !== offset) el.scrollTop = offset;
+    // 隐藏期间若内容变矮（如 compact_boundary 折叠旧消息），浏览器会把
+    // el.scrollTop 夹紧到新的 maxScrollTop；回读实际夹紧值同步给 virtualizer，
+    // 避免过期大偏移让视口上半截行漏挂载。
+    const clampedOffset = el.scrollTop;
+    lastScrollOffsetRef.current = clampedOffset;
     clearScrollEndTimerRef.current?.();
     // 直接以 isScrolling=false 同步偏移，避免派发合成 scroll 事件触发 flushSync
     // 告警并把 isScrolling 置 true 150ms（导致切回后新挂载行跳过同步测量）。
-    syncOffsetCallbackRef.current?.(offset, false);
+    syncOffsetCallbackRef.current?.(clampedOffset, false);
     forceRestoreRender((version) => version + 1);
   }, [active, scrollElement, virtualizer]);
+  // forceRestoreRender 触发的二次提交排在父级 useTranscriptScroll 的切回恢复
+  // （如贴底会话推进到隐藏期间新增后的 maxScrollTop）之后；若父级已改写
+  // el.scrollTop 而异步 scroll 事件尚未到达，这里同步对齐偏移，消除切回空白。
+  React.useLayoutEffect(() => {
+    if (restoreVersion === 0 || !active || restoreScrollOffsetRef.current) {
+      return;
+    }
+    const el = scrollElement;
+    if (!el) return;
+    const actualOffset = el.scrollTop;
+    if (actualOffset === lastScrollOffsetRef.current) return;
+    lastScrollOffsetRef.current = actualOffset;
+    clearScrollEndTimerRef.current?.();
+    syncOffsetCallbackRef.current?.(actualOffset, false);
+  }, [restoreVersion, active, scrollElement]);
   // 注意:这里不能在 active 翻成 true 时再调 virtualizer.measure()。
   // measure() 会 itemSizeCache.clear() 把所有行的真实测量值丢弃、整列瞬间塌回
   // estimateSize(132px),切回 tab 时引发可见的塌缩 / 闪烁 reflow。隐藏期间行
