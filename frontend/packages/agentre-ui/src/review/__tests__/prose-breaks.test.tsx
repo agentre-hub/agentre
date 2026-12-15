@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewDetailPage } from "../review-detail";
 import {
   SAMPLE_AGENT,
+  SAMPLE_REVIEWER_AGENT,
   createMockNav,
   createMockPorts,
   makeDetail,
@@ -275,6 +276,44 @@ describe("Review prose soft line breaks and origin title clamping", () => {
       "@Coder",
     );
     expect(msg.querySelector("br")).not.toBeNull();
+  });
+
+  it("Given two agent mentions on separate lines When rendered Then the newline between them stays a break", async () => {
+    const detail = makeDetail({
+      id: "rev-mention-two-lines",
+      threads: [
+        makeThread({
+          id: "th-mention-two-lines",
+          messages: [
+            {
+              id: "m-1",
+              author: SAMPLE_AGENT,
+              at: 1000,
+              body: "@Coder\n@Reviewer",
+            },
+          ],
+        }),
+      ],
+      timeline: [{ id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" }],
+    });
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      agents: vi.fn().mockResolvedValue([SAMPLE_AGENT, SAMPLE_REVIEWER_AGENT]),
+    });
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-mention-two-lines"
+        ports={ports}
+        nav={createMockNav()}
+      />,
+    );
+
+    const msg = await screen.findByTestId("thread-message");
+    expect(msg.querySelectorAll('[data-testid="mention"]')).toHaveLength(2);
+    const br = msg.querySelector("p br");
+    expect(br).not.toBeNull();
+    expect(br?.previousElementSibling).toHaveTextContent("@Coder");
+    expect(br?.nextElementSibling).toHaveTextContent("@Reviewer");
   });
 
   it("Given a very long multi-line origin session title When rendered in info sidebar Then it is clamped, hover keeps full title, and link stays clickable", async () => {

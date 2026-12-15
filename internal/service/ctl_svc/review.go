@@ -766,6 +766,25 @@ func (h *ctlHandler) execOpenThread(ctx context.Context, actor review_svc.Actor,
 		}
 		req.AttachmentSHA256 = att.SHA256
 	case sharedreview.AnchorFile:
+		// 路径是代码文件时与按行评论同一优先级：代码优先于同名附件；代码文件没有整文件评论，提示需要行号。
+		if detail.Review.HasCode {
+			if commit := strings.TrimSpace(detail.Review.HeadSHA); commit != "" {
+				file, err := h.resources.Reviews.FileAt(ctx, &review_svc.FileAtRequest{
+					ReviewRef: ref,
+					Commit:    commit,
+					Path:      path,
+				})
+				if err != nil {
+					// 宿主不可用时整份附件的评论仍照常可用，回退按附件名查找；能确定是代码文件才拒绝。
+					var hostErr *review_svc.HostUnavailableError
+					if !errors.As(err, &hostErr) {
+						return errorToActionResult(err)
+					}
+				} else if file != nil && file.Exists {
+					return refusalResult("invalid_input", fmt.Sprintf("code file %q can only be commented by line; use %s:LINE", path, path))
+				}
+			}
+		}
 		att := findRoundAttachment(detail, detail.Review.Round, path)
 		if att == nil {
 			return refusalResult("not_found", fmt.Sprintf("attachment %q not found in current round", path))

@@ -1032,6 +1032,45 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     expect(within(card).getByTestId("conversation-files")).toBeInTheDocument();
   });
 
+  it("Given a code-line thread whose file content is lazy-loaded (metadata only) When overview renders Then the excerpt falls back to the stored snippet, including for @ paths", async () => {
+    const detail = makeDetail({
+      id: "rev-excerpt-snippet",
+      threads: [
+        makeThread({
+          id: "th-at-path",
+          anchor: {
+            kind: "codeLine",
+            path: "packages/@scope/x.ts",
+            startLine: 1,
+            endLine: 1,
+          },
+          snippet: "export const x = 1;",
+          messages: [
+            { id: "m-at", author: { kind: "me" }, at: 1500, body: "Check" },
+          ],
+        }),
+      ],
+    });
+    const ports = createMockPorts({
+      get: vi.fn().mockResolvedValue(detail),
+      files: vi.fn().mockResolvedValue({
+        ok: true,
+        files: [{ path: "packages/@scope/x.ts", status: "modified" }],
+      }),
+    });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-excerpt-snippet"
+        ports={ports}
+        nav={createMockNav()}
+      />,
+    );
+
+    const excerpt = await screen.findByTestId("conversation-excerpt");
+    expect(excerpt).toHaveTextContent("export const x = 1;");
+  });
+
   it("Given stale approval with new commits since approval When rendered Then status box does not claim ready to merge", async () => {
     const detail = makeDetail({
       id: "rev-stale",

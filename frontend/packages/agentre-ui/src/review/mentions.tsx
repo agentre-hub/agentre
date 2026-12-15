@@ -239,11 +239,6 @@ type MentionSegment =
 
 /** 审阅评论 / 回复 / 整体意见 / 交付说明按 GitHub 评论习惯保留单个换行（其余聊天 markdown 不启用）。 */
 function pushLineBreakSegments(out: MentionSegment[], text: string) {
-  // 块级元素之间的空白文本节点（只含换行）不是正文软换行，原样保留；否则会变成多余的 <br>，甚至插进 ul / table / tbody 等非法嵌套位置。
-  if (!text.trim()) {
-    out.push({ type: "text", value: text });
-    return;
-  }
   for (const part of text.split(/(\r?\n)/)) {
     if (!part) continue;
     if (part === "\n" || part === "\r\n") {
@@ -264,6 +259,9 @@ export function MentionText({ text }: { text: string }) {
       names.length > 0 ? new RegExp(`(@(?:${names.join("|")}))`) : null;
     return {
       tokenize: (s: string): MentionSegment[] => {
+        // 块级元素之间的空白文本节点（只含换行）不是正文软换行，原样保留；否则会变成多余的 <br>，甚至插进 ul / table / tbody 等非法嵌套位置。
+        // 必须对整段 hast 文本节点判断：两个 mention 之间的换行去掉 mention 后也是纯空白，但它是正文软换行。
+        if (!s.trim()) return [{ type: "text", value: s }];
         const out: MentionSegment[] = [];
         const chunks = re ? s.split(re).filter(Boolean) : [s];
         for (const chunk of chunks) {

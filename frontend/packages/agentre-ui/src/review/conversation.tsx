@@ -1012,7 +1012,19 @@ function excerptLines(
     return [];
   }
   const left = a.side === "original";
-  const own = ((left ? src.original : src.modified) ?? "").split("\n");
+  const rawText = left ? src.original : src.modified;
+  // 文件正文未预加载（例如桌面端只返回变更清单，正文按需读取）时，回退到落库的原代码片段。
+  if (rawText === undefined) {
+    if (th.snippet) {
+      return th.snippet.split(/\r?\n/).map((text, i) => ({
+        n: a.startLine + i,
+        text,
+        mark: null,
+      }));
+    }
+    return [];
+  }
+  const own = rawText.split("\n");
   const other = new Set(
     ((left ? src.modified : src.original) ?? "").split("\n"),
   );

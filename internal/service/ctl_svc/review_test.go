@@ -703,6 +703,118 @@ func TestReview_OpenThread_SnippetFillingAndPathPrecedence(t *testing.T) {
 	assert.Equal(t, "invalid_input", resp.GetReviewAction().GetRefusal().GetCode())
 }
 
+func TestReview_OpenThread_WholeFilePathNamesCodeFileVsAttachment(t *testing.T) {
+	newRev := func() (*fakeReviewGateway, *ctlHandler, *fakeAttachmentGateway) {
+		att := newFakeAttachmentGateway()
+		savedAtt, err := att.Put(context.Background(), strings.NewReader("notes body\n"), "notes.md", "text/markdown")
+		require.NoError(t, err)
+		rev := &fakeReviewGateway{
+			getResp: &review_svc.ReviewDetail{
+				Review: review_svc.ReviewSummary{
+					ID: 1, SyncID: "rev-1", ShortID: "rev-1", HasCode: true,
+					HeadSHA: "head222", Round: 1, Status: sharedreview.StatusPending,
+				},
+				Rounds: []review_svc.RoundView{{
+					Round: 1, HeadSHA: "head222", BaseSHA: "base111",
+					Attachments: []review_svc.AttachmentView{{
+						ID: sharedreview.AttachmentID(savedAtt.SHA256), SHA256: savedAtt.SHA256,
+						Name: "notes.md", MIME: "text/markdown", Size: savedAtt.Size,
+					}},
+				}},
+			},
+			fileAtFn: func(commit, path string) (*review_svc.FileAtResult, error) {
+				switch path {
+				case "icon@2x.png", "packages/@scope/x.ts":
+					return &review_svc.FileAtResult{Exists: true, Content: []byte{0x89, 'P', 'N', 'G'}}, nil
+				}
+				return &review_svc.FileAtResult{Exists: false}, nil
+			},
+		}
+		h, _, _ := newReviewTestHandler(rev, att)
+		return rev, h, att
+	}
+
+	openWholeFile := func(t *testing.T, h *ctlHandler, path string) *agentrewire.CtlReviewActionResult {
+		t.Helper()
+		rec := postCtlProto(t, h, "sess-tok", nil, &agentrewire.CtlRequest{
+			Op: &agentrewire.CtlRequest_ReviewAction{ReviewAction: &agentrewire.CtlReviewAction{
+				Ref: "1",
+				Action: &agentrewire.CtlReviewAction_OpenThread{OpenThread: &agentrewire.CtlReviewOpenThreadAction{
+					Anchor: sharedreview.AnchorFile, Path: path, Body: "whole file",
+				}},
+			}},
+		})
+		return decodeCtlResponse(t, rec).GetReviewAction()
+	}
+
+	t.Run("code file is refused as a code file that needs a line, not as a missing attachment", func(t *testing.T) {
+		for _, path := range []string{"icon@2x.png", "packages/@scope/x.ts"} {
+			rev, h, _ := newRev()
+			res := openWholeFile(t, h, path)
+			require.NotNil(t, res.GetRefusal(), path)
+			assert.Equal(t, "invalid_input", res.GetRefusal().GetCode())
+			assert.Contains(t, res.GetRefusal().GetDetail(), path)
+			assert.Contains(t, res.GetRefusal().GetDetail(), "code file")
+			assert.Contains(t, res.GetRefusal().GetDetail(), "line")
+			assert.NotContains(t, res.GetRefusal().GetDetail(), "attachment")
+			assert.Nil(t, rev.openReq)
+		}
+	})
+
+	t.Run("real attachment is still accepted as a whole-file thread", func(t *testing.T) {
+		rev, h, att := newRev()
+		res := openWholeFile(t, h, "notes.md")
+		require.Nil(t, res.GetRefusal())
+		require.NotNil(t, rev.openReq)
+		assert.Equal(t, sharedreview.AnchorFile, rev.openReq.Anchor)
+		assert.Equal(t, "notes.md", rev.openReq.Path)
+		blob, err := att.ReadText(context.Background(), rev.openReq.AttachmentSHA256)
+		require.NoError(t, err)
+		assert.Equal(t, "notes body\n", blob)
+	})
+
+	t.Run("host unavailable does not block a whole-file comment on a real attachment", func(t *testing.T) {
+		att := newFakeAttachmentGateway()
+		savedAtt, err := att.Put(context.Background(), strings.NewReader("notes body\n"), "notes.md", "text/markdown")
+		require.NoError(t, err)
+		rev := &fakeReviewGateway{
+			getResp: &review_svc.ReviewDetail{
+				Review: review_svc.ReviewSummary{
+					ID: 1, SyncID: "rev-1", ShortID: "rev-1", HasCode: true,
+					HeadSHA: "head222", Round: 1, Status: sharedreview.StatusPending,
+				},
+				Rounds: []review_svc.RoundView{{
+					Round: 1, HeadSHA: "head222", BaseSHA: "base111",
+					Attachments: []review_svc.AttachmentView{{
+						ID: sharedreview.AttachmentID(savedAtt.SHA256), SHA256: savedAtt.SHA256,
+						Name: "notes.md", MIME: "text/markdown", Size: savedAtt.Size,
+					}},
+				}},
+			},
+			fileAtFn: func(commit, path string) (*review_svc.FileAtResult, error) {
+				return nil, &review_svc.HostUnavailableError{Reason: review_svc.HostUnavailableOffline, Detail: "offline"}
+			},
+		}
+		h, _, _ := newReviewTestHandler(rev, att)
+		res := openWholeFile(t, h, "notes.md")
+		require.Nil(t, res.GetRefusal())
+		require.NotNil(t, rev.openReq)
+		assert.Equal(t, sharedreview.AnchorFile, rev.openReq.Anchor)
+		assert.Equal(t, savedAtt.SHA256, rev.openReq.AttachmentSHA256)
+	})
+
+	t.Run("unknown path still reports a missing attachment", func(t *testing.T) {
+		rev, h, _ := newRev()
+		res := openWholeFile(t, h, "missing.bin")
+		require.NotNil(t, res.GetRefusal())
+		assert.Equal(t, "not_found", res.GetRefusal().GetCode())
+		assert.Contains(t, res.GetRefusal().GetDetail(), "attachment")
+		assert.Contains(t, res.GetRefusal().GetDetail(), "missing.bin")
+		assert.NotContains(t, res.GetRefusal().GetDetail(), "code file")
+		assert.Nil(t, rev.openReq)
+	})
+}
+
 func TestReview_ReplyAndResolve_GivenShortThreadID_ThenResolvedWithinThisReview(t *testing.T) {
 	const (
 		fullID    = "01M9WB7Z9T8HR55CJVF3F3AH3S"
