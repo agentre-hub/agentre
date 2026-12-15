@@ -1129,3 +1129,46 @@ func TestContextCancellation(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
+
+// Given 调用方给了 Repo.Env（服务端用它构造一个干净、固定的 git 环境）；When 进程环境里带着
+// GIT_DIR / 代理之类会改变 git 行为的变量；Then git 只看到 Repo.Env（加上安全兜底），不继承进程环境。
+func TestRepoEnvReplacesProcessEnvironment(t *testing.T) {
+	dir := initTestRepo(t)
+	writeRepoFile(t, dir, "a.txt", []byte("a\n"))
+	commitAll(t, dir, "init")
+
+	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "not-a-repo"))
+	repo := gitkit.Repo{Dir: dir, Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}}
+	heads, err := repo.Heads(context.Background())
+	if err != nil {
+		t.Fatalf("Heads with explicit Repo.Env must not inherit GIT_DIR from the process: %v", err)
+	}
+	if len(heads) != 1 {
+		t.Fatalf("heads = %v, want one", heads)
+	}
+}
+
+// Given 源分支与基线没有共同历史（merge-tree 以非冲突原因失败）；When 合并；Then 不报成「冲突」：
+// 界面会让用户去解决根本不存在的冲突文件。
+func TestMergeIntoRefUnrelatedHistoriesIsNotAConflict(t *testing.T) {
+	dir := initTestRepo(t)
+	writeRepoFile(t, dir, "base.txt", []byte("base\n"))
+	commitAll(t, dir, "base")
+	testGit(t, dir, nil, "checkout", "--orphan", "other")
+	testGit(t, dir, nil, "rm", "-rf", "--cached", ".")
+	writeRepoFile(t, dir, "other.txt", []byte("other\n"))
+	sourceSHA := commitAll(t, dir, "unrelated")
+
+	_, err := (gitkit.Repo{Dir: dir}).MergeIntoRef(context.Background(), gitkit.MergeSpec{
+		Base: "main", Source: "other", ExpectedSource: sourceSHA,
+		Method: gitkit.MergeMethodMerge, Title: "merge",
+		Author: gitkit.Ident{Name: "Reviewer", Email: "rev@example.com"},
+	})
+	if err == nil {
+		t.Fatalf("merging unrelated histories should fail")
+	}
+	var ge *gitkit.Error
+	if errors.As(err, &ge) && ge.Code == gitkit.ErrCodeConflict {
+		t.Fatalf("unrelated histories reported as conflict: %v", err)
+	}
+}

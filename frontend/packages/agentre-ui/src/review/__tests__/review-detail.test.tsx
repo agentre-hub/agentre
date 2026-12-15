@@ -58,6 +58,31 @@ describe("ReviewDetailPage", () => {
     expect(screen.getByTestId("files-stub")).toHaveTextContent("files:1");
   });
 
+  it("Given the files tab is open When a review event arrives and re-reading the review fails Then the files still refresh instead of leaving an unhandled rejection", async () => {
+    const detail = makeDetail({ status: "pending" });
+    const get = vi.fn().mockResolvedValue(detail);
+    const ports = createMockPorts({ get });
+    renderWithI18n(
+      <ReviewDetailPage
+        id={detail.id}
+        ports={ports}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+        initialTab="files"
+      />,
+    );
+    await screen.findByTestId("files-stub");
+    const filesCalls = vi.mocked(ports.files).mock.calls.length;
+
+    get.mockRejectedValue(new Error("host offline"));
+    ports.emit();
+    await waitFor(() => {
+      expect(vi.mocked(ports.files).mock.calls.length).toBeGreaterThan(
+        filesCalls,
+      );
+    });
+  });
+
   it("Given approved review with new commits When rendered Then shows stale approval banner with request-rereview button and disables merge", async () => {
     const detail = makeDetail({
       status: "approved",

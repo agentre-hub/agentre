@@ -49,8 +49,6 @@ type ReviewSvc interface {
 	Submit(ctx context.Context, req *SubmitRequest) (*MutationResult, error)
 	Close(ctx context.Context, req *CloseRequest) (*MutationResult, error)
 	Reopen(ctx context.Context, req *ReopenRequest) (*MutationResult, error)
-	Merged(ctx context.Context, req *MergedRequest) (*MutationResult, error)
-	UpstreamResult(ctx context.Context, req *UpstreamResultRequest) (*MutationResult, error)
 	Merge(ctx context.Context, req *MergeRequest) (*MergeResult, error)
 	RetryUpstream(ctx context.Context, req *RetryUpstreamRequest) (*MutationResult, error)
 	FilesOf(ctx context.Context, req *FilesOfRequest) (*FilesOfResult, error)

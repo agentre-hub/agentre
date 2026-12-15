@@ -279,11 +279,12 @@ func (r Repo) computeMergeCommit(ctx context.Context, baseSHA, sourceSHA string,
 				Detail: "merge conflict",
 			}
 		}
+		// 退出码 1 才是内容冲突；其余（无共同历史、对象缺失等）不是用户能解决的冲突。
 		detail := strings.TrimSpace(mtRes.stderr)
 		if detail == "" {
 			detail = "merge-tree failed"
 		}
-		return "", &Error{Code: ErrCodeConflict, Detail: detail}
+		return "", fmt.Errorf("git merge-tree: %s", detail)
 	}
 
 	treeSHA := parseMergeTreeSHA(mtRes.stdout)

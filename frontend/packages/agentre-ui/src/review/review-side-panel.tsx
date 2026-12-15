@@ -322,8 +322,10 @@ export function ReviewSidePanel({
     );
   }
 
+  // 按审阅 id 重挂：草稿意见、合并 / 上游重试等本地状态都属于某一份审阅，换审阅不能带过去。
   return (
     <ReviewSideBody
+      key={activeId}
       reviewId={activeId}
       sessionReviews={sessionReviews}
       onSelectReview={setSelectedId}

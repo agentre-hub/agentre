@@ -68,6 +68,18 @@ func TestThreads_OpenEditDelete_OwnDraftsOnly_And_ClosedRefusals(t *testing.T) {
 			_, err = env.svc.ResolveThread(env.ctx, &review_svc.ResolveThreadRequest{ReviewID: 1, ThreadID: 10, Resolved: true})
 			So(err, ShouldBeNil)
 		})
+
+		Convey("When 对话串指向还不存在的轮次时，Then 拒绝（与服务端同一口径：1..当前轮）", func() {
+			env := newReviewTestEnv(t)
+			row := makeReviewEntity(1, sharedreview.StatusPending, true, nil)
+			env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+
+			_, err := env.svc.OpenThread(env.ctx, &review_svc.OpenThreadRequest{
+				ReviewID: 1, Round: row.Round + 98, Anchor: sharedreview.AnchorCode, Path: "a.go",
+				Side: sharedreview.SideSource, StartLine: 1, EndLine: 1, Body: "hi",
+			})
+			So(errCodeOf(err), ShouldEqual, code.InvalidParameter)
+		})
 	})
 }
 

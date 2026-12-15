@@ -68,6 +68,10 @@ func (s *reviewSvc) OpenThread(ctx context.Context, req *OpenThreadRequest) (*Th
 	if round <= 0 {
 		round = row.Round
 	}
+	// 对话串只能挂在已存在的轮次上（与服务端同一口径）：否则永远进不了任何一轮的消息。
+	if round > row.Round {
+		return nil, i18n.NewError(ctx, code.InvalidParameter)
+	}
 	anchor := strings.TrimSpace(req.Anchor)
 	if anchor == "" {
 		anchor = sharedreview.AnchorCode

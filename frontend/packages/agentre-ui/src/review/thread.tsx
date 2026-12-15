@@ -24,7 +24,11 @@ import {
 } from "../ui/tooltip";
 
 import { QueuedBadge, WithdrawContext } from "./agent-work";
-import { AttachmentComposer, AttachmentList } from "./attachments";
+import {
+  AttachmentComposer,
+  AttachmentList,
+  hasUnsentAttachment,
+} from "./attachments";
 import { PersonAvatar, notifyDelivery, personName } from "./bits";
 import {
   MentionContext,
@@ -301,12 +305,9 @@ export function ThreadCard({
     );
   }
 
-  const uploading = replyAtts.some(
-    (a) => a.unavailable?.reason === "uploading",
-  );
   const canSendReply =
     !sending &&
-    !uploading &&
+    !hasUnsentAttachment(replyAtts) &&
     ((replyText ?? "").trim().length > 0 || replyAtts.length > 0);
 
   const sendReply = () => {
@@ -718,12 +719,9 @@ export function CommentEditor({
   const [error, setError] = React.useState<string | null>(null);
   const effectiveAtts = onAttachmentsChange ? attachments : localAtts;
   const setEffectiveAtts = onAttachmentsChange ?? setLocalAtts;
-  const uploading = effectiveAtts.some(
-    (a) => a.unavailable?.reason === "uploading",
-  );
   const canSend =
     !submitting &&
-    !uploading &&
+    !hasUnsentAttachment(effectiveAtts) &&
     (text.trim().length > 0 || effectiveAtts.length > 0);
 
   const handleSubmit = () => {

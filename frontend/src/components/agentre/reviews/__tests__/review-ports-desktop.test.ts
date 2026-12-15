@@ -969,6 +969,24 @@ describe("review-ports-desktop", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("Given a Wails binding rejects with a coded string, When a port action fails, Then the port rejects with an Error carrying only the localized message", async () => {
+    const ports = createDesktopReviewPorts();
+    reviewAddReviewerMock.mockRejectedValue(
+      "agentre-code:21003 审阅已关闭，不能再邀请",
+    );
+    const err = await ports.setReviewer("rev-1", "ag-1", true).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("审阅已关闭，不能再邀请");
+
+    reviewAddReviewerMock.mockRejectedValue("plain failure");
+    await expect(ports.setReviewer("rev-1", "ag-1", true)).rejects.toThrow(
+      "plain failure",
+    );
+  });
+
   it("Given a detail request is still in flight, When a review change arrives, Then both subscribers share one new request instead of the outdated one", async () => {
     getReviewMock.mockImplementation(() => new Promise(() => {}));
     const ports = createDesktopReviewPorts();

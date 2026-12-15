@@ -162,9 +162,12 @@ func (s *attachmentUploadStore) sweepLocked(now time.Time) {
 	}
 }
 
+// uploadStore 优先用服务注入的跨请求存储（生产路径）；直接构造的 handler 才懒建一份自用。
 func (h *ctlHandler) uploadStore() *attachmentUploadStore {
 	h.uploadsOnce.Do(func() {
-		h.uploads = newAttachmentUploadStore()
+		if h.uploads == nil {
+			h.uploads = newAttachmentUploadStore()
+		}
 	})
 	return h.uploads
 }

@@ -206,6 +206,18 @@ func (mr *MockReviewSvcMockRecorder) Get(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockReviewSvc)(nil).Get), ctx, req)
 }
 
+// InvalidateHostingCache mocks base method.
+func (m *MockReviewSvc) InvalidateHostingCache() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "InvalidateHostingCache")
+}
+
+// InvalidateHostingCache indicates an expected call of InvalidateHostingCache.
+func (mr *MockReviewSvcMockRecorder) InvalidateHostingCache() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateHostingCache", reflect.TypeOf((*MockReviewSvc)(nil).InvalidateHostingCache))
+}
+
 // List mocks base method.
 func (m *MockReviewSvc) List(ctx context.Context, req *review_svc.ListRequest) (*review_svc.ListResponse, error) {
 	m.ctrl.T.Helper()
@@ -234,21 +246,6 @@ func (m *MockReviewSvc) Merge(ctx context.Context, req *review_svc.MergeRequest)
 func (mr *MockReviewSvcMockRecorder) Merge(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Merge", reflect.TypeOf((*MockReviewSvc)(nil).Merge), ctx, req)
-}
-
-// Merged mocks base method.
-func (m *MockReviewSvc) Merged(ctx context.Context, req *review_svc.MergedRequest) (*review_svc.MutationResult, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Merged", ctx, req)
-	ret0, _ := ret[0].(*review_svc.MutationResult)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Merged indicates an expected call of Merged.
-func (mr *MockReviewSvcMockRecorder) Merged(ctx, req any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Merged", reflect.TypeOf((*MockReviewSvc)(nil).Merged), ctx, req)
 }
 
 // OnSessionTurnEnded mocks base method.
@@ -502,18 +499,6 @@ func (mr *MockReviewSvcMockRecorder) StopWork(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StopWork", reflect.TypeOf((*MockReviewSvc)(nil).StopWork), ctx, req)
 }
 
-// InvalidateHostingCache mocks base method.
-func (m *MockReviewSvc) InvalidateHostingCache() {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "InvalidateHostingCache")
-}
-
-// InvalidateHostingCache indicates an expected call of InvalidateHostingCache.
-func (mr *MockReviewSvcMockRecorder) InvalidateHostingCache() *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidateHostingCache", reflect.TypeOf((*MockReviewSvc)(nil).InvalidateHostingCache))
-}
-
 // Submit mocks base method.
 func (m *MockReviewSvc) Submit(ctx context.Context, req *review_svc.SubmitRequest) (*review_svc.MutationResult, error) {
 	m.ctrl.T.Helper()
@@ -527,21 +512,6 @@ func (m *MockReviewSvc) Submit(ctx context.Context, req *review_svc.SubmitReques
 func (mr *MockReviewSvcMockRecorder) Submit(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Submit", reflect.TypeOf((*MockReviewSvc)(nil).Submit), ctx, req)
-}
-
-// UpstreamResult mocks base method.
-func (m *MockReviewSvc) UpstreamResult(ctx context.Context, req *review_svc.UpstreamResultRequest) (*review_svc.MutationResult, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpstreamResult", ctx, req)
-	ret0, _ := ret[0].(*review_svc.MutationResult)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// UpstreamResult indicates an expected call of UpstreamResult.
-func (mr *MockReviewSvcMockRecorder) UpstreamResult(ctx, req any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpstreamResult", reflect.TypeOf((*MockReviewSvc)(nil).UpstreamResult), ctx, req)
 }
 
 // WithdrawComment mocks base method.

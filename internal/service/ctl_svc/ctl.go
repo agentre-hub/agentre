@@ -47,6 +47,9 @@ type ctlSvc struct {
 	gitCreds GitCredentialMinter
 	// endpoint 是注入会话的控制 API base URL；空 = 还没发布，不签会话凭证。
 	endpoint string
+	// uploads 是跨请求的分块上传会话与上传记录：ControlHandler 每个请求现建 ctlHandler，
+	// 这份状态必须挂在服务上才能让后续分块找到同一个上传。
+	uploads *attachmentUploadStore
 }
 
 var defaultCtl = newCtlSvc()
@@ -54,7 +57,7 @@ var defaultCtl = newCtlSvc()
 func newCtlSvc() *ctlSvc {
 	return &ctlSvc{
 		token: mustRandToken(), sessions: agenttool.NewTokenSigner(), resources: ProductionResources(),
-		approvals: chatApprovals{},
+		approvals: chatApprovals{}, uploads: newAttachmentUploadStore(),
 	}
 }
 
@@ -170,6 +173,7 @@ func (s *ctlSvc) ControlHandler() http.Handler {
 			agents: s.agents, projects: s.projects, chat: s.chat, resources: s.resources, cards: s.cards, dispatches: s.dispatches,
 			conversations: s.conversationsPort(),
 			approvals:     s.approvals, external: s.external, gitCreds: s.gitCreds,
+			uploads: s.uploads,
 		}
 		s.mu.RUnlock()
 		h.ServeHTTP(w, r)

@@ -319,7 +319,8 @@ func ReviewerPrompt(in ReviewerPromptInput) string {
 	if in.BaseSHA != "" && in.HeadSHA != "" {
 		fmt.Fprintf(&b, "- git diff %s...%s\n", in.BaseSHA, in.HeadSHA)
 	} else if in.BaseBranch != "" && in.SourceBranch != "" {
-		fmt.Fprintf(&b, "- git diff %s...%s\n", in.BaseBranch, in.SourceBranch)
+		// 分支名可以合法地带 $ ( ) ; 等 shell 字符，agent 会照抄执行：不是纯名字就整体加引号。
+		fmt.Fprintf(&b, "- git diff %s\n", shellRefRange(in.BaseBranch, in.SourceBranch))
 	}
 	fmt.Fprintf(&b, "- 查看审阅与已有对话串：agrctl get review %s [--unresolved]\n", id)
 
@@ -444,6 +445,19 @@ func writeAttachments(b *strings.Builder, heading string, atts []Attachment) {
 
 // shellArg 把附件名变成命令里的一个普通参数：agent 会原样执行这条命令，名字里的空格、引号和
 // `$( )` 只能是文字。
+// shellRefRange 把 base...head 写成可直接粘进 shell 的一个参数：两个分支名都只含字母、数字与
+// ._-/ 时原样输出，否则整体加单引号。
+func shellRefRange(base, head string) string {
+	r := base + "..." + head
+	plain := strings.IndexFunc(r, func(c rune) bool {
+		return !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("._-/", c)
+	}) < 0
+	if plain {
+		return r
+	}
+	return "'" + strings.ReplaceAll(r, "'", `'\''`) + "'"
+}
+
 func shellArg(s string) string {
 	plain := strings.IndexFunc(s, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("._-", r)

@@ -412,6 +412,78 @@ describe("ReviewSidePanel", () => {
     expect(scrollSpy.mock.calls.length).toBe(1);
   });
 
+  it("Given an upstream retry failed on one review When the panel switches to another merged review Then that failure does not follow", async () => {
+    const origin = {
+      kind: "session" as const,
+      sessionId: "sess-1",
+      conversation: "conv-1",
+      title: "Work",
+      agent: SAMPLE_AGENT,
+    };
+    const r1 = makeDetail({
+      id: "rev-1",
+      title: "第一份",
+      status: "merged",
+      updatedAt: 2000,
+      origin,
+      upstream: {
+        url: "https://example.com/a.git",
+        lastSync: { ok: false, at: 1, code: "network", reason: "A 推送失败" },
+      },
+    });
+    const r2 = makeDetail({
+      id: "rev-2",
+      title: "第二份",
+      status: "merged",
+      updatedAt: 1000,
+      origin,
+      upstream: {
+        url: "https://example.com/b.git",
+        lastSync: { ok: true, at: 2 },
+      },
+    });
+    const ports = createMockPorts({
+      list: vi.fn().mockResolvedValue([r1, r2]),
+      get: vi
+        .fn()
+        .mockImplementation(async (id: string) => (id === "rev-2" ? r2 : r1)),
+      retryUpstream: vi.fn().mockResolvedValue({
+        ok: false,
+        code: "network",
+        reason: "A 再次失败",
+      }),
+    });
+    const { rerender } = renderWithI18n(
+      <ReviewSidePanel
+        conversation="conv-1"
+        ports={ports}
+        nav={createMockNav()}
+        theme="light"
+        onOpenCodeFile={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("review-upstream-retry"));
+    await screen.findByText("A 再次失败");
+
+    rerender(
+      <ReviewSidePanel
+        conversation="conv-1"
+        ports={ports}
+        nav={createMockNav()}
+        theme="light"
+        focusTarget={{ reviewId: "rev-2", nonce: 1 }}
+        onOpenCodeFile={vi.fn()}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("review-side-panel")).toHaveAttribute(
+        "data-review-id",
+        "rev-2",
+      );
+    });
+    expect(screen.queryByTestId("upstream-failed")).toBeNull();
+  });
+
   it("Given the detail loads slowly When opened with a focusTarget Then scrolls to the item once it is there", async () => {
     const r1 = makeDetail({
       id: "rev-1",

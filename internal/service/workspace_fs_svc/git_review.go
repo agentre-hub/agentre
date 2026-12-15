@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/workspacefs"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/gitkit"
@@ -43,7 +44,10 @@ func (c *gitReviewClient) deviceSvc() remote_device_svc.RemoteDeviceSvc {
 }
 
 func (c *gitReviewClient) resolvedAgrctlPath() string {
-	return c.agrctlPath
+	if c.agrctlPath != "" {
+		return c.agrctlPath
+	}
+	return agentruntime.AgrctlPath()
 }
 
 func callGitReviewRPC[Req proto.Message, Resp proto.Message](

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/review_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -174,6 +175,56 @@ func TestCreateAndReady_HostValuesWinUnlessUnreadable(t *testing.T) {
 			So(res.Review.HeadSHA, ShouldEqual, "host-head")
 			So(savedRow.HeadSHA, ShouldEqual, "host-head")
 			So(savedAct.BaseSHA, ShouldEqual, "host-base")
+		})
+
+		Convey("When 托管审阅请求重审，Then 从来源会话所在的机器 / 目录推送源分支（不是项目默认目录）", func() {
+			env := newReviewTestEnv(t)
+			var resolvedSession int64
+			var pushedFrom review_svc.Target
+			dh := &dynamicHost{
+				resolveFn: func(_ context.Context, _, sessionID int64) (review_svc.Target, error) {
+					resolvedSession = sessionID
+					return review_svc.Target{
+						Kind: sharedreview.HostServer, ProjectSyncID: "proj-sync-3", ProjectID: 3,
+						PushDeviceFingerprint: "sha256:box", PushPath: "/box/worktree",
+					}, nil
+				},
+				pushSourceFn: func(_ context.Context, target review_svc.Target, _ string) error {
+					pushedFrom = target
+					return nil
+				},
+				rangeFn: func(_ context.Context, _ review_svc.Target, _, _ string, _ bool) (review_svc.HostRange, error) {
+					return review_svc.HostRange{Head: "new-head", BaseSHA: "base"}, nil
+				},
+			}
+			env.svc = review_svc.New(review_svc.Options{
+				Host:      dh,
+				Messenger: env.messenger,
+				Issues:    env.issueMover,
+				Tx:        passThroughTx{},
+				Now:       func() int64 { return 1700000000000 },
+			})
+
+			row := makeReviewEntity(4, sharedreview.StatusChanges, true, nil)
+			row.HeadSHA = "old-head"
+			row.HostKind = sharedreview.HostServer
+			env.reviews.EXPECT().Find(env.ctx, int64(4)).Return(row, nil)
+			env.sessions.EXPECT().FindByConversationID(gomock.Any(), "conv-origin").Return(&chat_entity.Session{
+				ID: 10, ConversationID: "conv-origin", ProjectID: 3,
+			}, nil)
+			env.reviews.EXPECT().ResolveAgentIDs(gomock.Any(), gomock.Any()).Return(map[string]int64{}, nil).AnyTimes()
+			env.agents.EXPECT().Find(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			env.activities.EXPECT().ListByReview(env.ctx, int64(4)).Return([]*review_entity.Activity{
+				{ID: 1, ReviewID: 4, Kind: sharedreview.ActivityCreated, Round: 1, HeadSHA: "old-head", BaseSHA: "base"},
+			}, nil)
+			env.reviews.EXPECT().Update(env.ctx, gomock.Any()).Return(nil)
+			env.activities.EXPECT().Append(env.ctx, gomock.Any()).Return(nil)
+
+			_, err := env.svc.Ready(env.ctx, &review_svc.ReadyRequest{ReviewID: 4})
+			So(err, ShouldBeNil)
+			So(resolvedSession, ShouldEqual, 10)
+			So(pushedFrom.PushPath, ShouldEqual, "/box/worktree")
+			So(string(pushedFrom.PushDeviceFingerprint), ShouldEqual, "sha256:box")
 		})
 
 		Convey("When 宿主在另一台桌面端（other_desktop），Then 信任调用方传入的 BaseSHA/HeadSHA", func() {

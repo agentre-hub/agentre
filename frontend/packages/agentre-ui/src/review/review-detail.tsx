@@ -224,11 +224,18 @@ export function ReviewDetailPage({
       ...ports,
       subscribe: (cb) =>
         ports.subscribe(() => {
-          void ports.get(id).then((next) => {
-            if (!pinnedRef.current || pinnedRef.current.round === next.round) {
-              cb();
-            }
-          });
+          void ports.get(id).then(
+            (next) => {
+              if (
+                !pinnedRef.current ||
+                pinnedRef.current.round === next.round
+              ) {
+                cb();
+              }
+            },
+            // 读不到最新审阅时判断不了轮次是否变了：照常刷新，由文件读取自己报错。
+            () => cb(),
+          );
         }),
     }),
     [ports, id],

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/workspacefs"
 	mockRD "github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/gitkit"
@@ -251,4 +252,25 @@ func TestGitReview_LocalAndRemoteAgentred(t *testing.T) {
 		require.True(t, errors.As(err, &rpcErr))
 		assert.Equal(t, protorpc.CodeMethodNotFound, rpcErr.Code)
 	})
+}
+
+// Given 构造时没传 agrctl 路径（托管服务就是这样构造的），启动时已登记过安装路径；
+// When 在本机仓库配置 agentre remote；Then 同时配上 agrctl 凭据助手，git fetch / push 才能鉴权。
+func TestGitReview_LocalSyncRemoteFallsBackToRegisteredAgrctl(t *testing.T) {
+	dir := initLocalGitRepoForReviewTest(t)
+	agrctl := filepath.Join(t.TempDir(), "agrctl")
+	agentruntime.RegisterAgrctlPath(agrctl)
+	t.Cleanup(func() { agentruntime.RegisterAgrctlPath("") })
+
+	res, err := NewGitReview(nil, "").GitSyncRemote(context.Background(), 0, workspacefs.GitSyncRemoteRequest{
+		Root:       dir,
+		RemoteName: "agentre",
+		URL:        "https://app.example.com/git/proj.git",
+	})
+	require.NoError(t, err)
+	require.False(t, res.Conflict)
+
+	out, err := exec.Command("git", "-C", dir, "config", "--local", "--get-all", "credential.https://app.example.com.helper").CombinedOutput() //nolint:gosec // G204: 测试在临时仓库内执行固定 git 子命令
+	require.NoError(t, err, string(out))
+	assert.Contains(t, string(out), filepath.ToSlash(agrctl))
 }

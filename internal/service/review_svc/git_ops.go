@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/review_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/pkg/gitkit"
@@ -31,6 +32,27 @@ func (s *reviewSvc) targetOfReview(ctx context.Context, row *review_entity.Revie
 			}
 		}
 	}
+	return t
+}
+
+// withOriginPushSource 给托管审阅的 Target 补上推送来源：源分支的新提交在来源会话所在的
+// 机器 / 目录（可能是 agentred 或 worktree），不在项目默认目录。来源会话已不在时保持原样，
+// 由 PushSource 回落到项目目录。
+func (s *reviewSvc) withOriginPushSource(ctx context.Context, row *review_entity.Review, t Target) Target {
+	conv := strings.TrimSpace(row.OriginConversation)
+	if t.Kind != sharedreview.HostServer || conv == "" || s.host == nil {
+		return t
+	}
+	sess, err := chat_repo.Session().FindByConversationID(ctx, conv)
+	if err != nil || sess == nil {
+		return t
+	}
+	pt, err := s.host.ResolveTarget(ctx, row.ProjectID, sess.ID)
+	if err != nil || pt.Kind != sharedreview.HostServer {
+		return t
+	}
+	t.PushDeviceFingerprint = pt.PushDeviceFingerprint
+	t.PushPath = pt.PushPath
 	return t
 }
 

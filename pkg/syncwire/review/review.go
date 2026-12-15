@@ -10,6 +10,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ── 状态与词表 ──────────────────────────────────────────────────────────────
@@ -289,6 +291,13 @@ func Create(in CreateInput, actor Actor, now int64) (Snapshot, []Activity, error
 	}
 	if strings.TrimSpace(in.Title) == "" {
 		return Snapshot{}, nil, &Error{Code: ErrInvalidInput.Code, Detail: "title is required"}
+	}
+	// 标题是每条 agent 消息的抬头，也是合并提交的标题：只能一行，且有长度上限。
+	if strings.IndexFunc(in.Title, unicode.IsControl) >= 0 || !utf8.ValidString(in.Title) {
+		return Snapshot{}, nil, &Error{Code: ErrInvalidInput.Code, Detail: "title must be a single line of text"}
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(in.Title)) > MaxTitleRunes {
+		return Snapshot{}, nil, &Error{Code: ErrInvalidInput.Code, Detail: fmt.Sprintf("title exceeds %d characters", MaxTitleRunes)}
 	}
 
 	sourceBranch := strings.TrimSpace(in.SourceBranch)

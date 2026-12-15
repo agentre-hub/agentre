@@ -22,6 +22,7 @@ const (
 	MaxBodyBytes          = 64 * 1024        // 评论 / 整体意见正文上限 64 KiB
 	MaxChecklistTextBytes = 8 * 1024         // 清单条目的说明 / 原因上限 8 KiB
 	MaxNameBytes          = 255              // 附件名、清单标题上限
+	MaxTitleRunes         = 500              // 审阅标题上限（字符数，与服务端发起接口一致）
 
 	AttachmentIDLen       = 12 // 附件短标识：sha256 前 12 位小写十六进制
 	MinAttachmentIDPrefix = 8  // 附件短标识解析的最短唯一前缀长度

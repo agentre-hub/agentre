@@ -85,10 +85,14 @@ type runResult struct {
 	err             error
 }
 
-// buildEnv 合并进程环境、Repo.Env、安全兜底环境变量与凭据配置环境变量。
-// 后写入的同名键覆盖前者，确保安全变量和调用方显式指定的环境按预期生效。
+// buildEnv 合并基础环境、安全兜底环境变量与凭据配置环境变量。
+// 基础环境：调用方给了 Repo.Env 时只用它（不继承进程环境里的 GIT_* / 代理等会改变 git
+// 行为的变量）；没给时继承进程环境。后写入的同名键覆盖前者。
 func buildEnv(repoEnv, extraEnv []string, cred *Credential, credScopeURL string) []string {
-	base := os.Environ()
+	var base []string
+	if len(repoEnv) == 0 {
+		base = os.Environ()
+	}
 	merged := make([]string, 0, len(base)+len(repoEnv)+len(extraEnv)+10)
 	merged = append(merged, base...)
 	merged = append(merged, repoEnv...)

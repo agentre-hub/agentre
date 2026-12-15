@@ -567,25 +567,6 @@ type ReopenRequest struct {
 	ReviewRef string
 }
 
-// MergedRequest 是宿主完成合并后记录合并结果的请求（同值幂等）。
-type MergedRequest struct {
-	Actor       Actor
-	ReviewID    int64
-	ReviewRef   string
-	CurrentHead string
-	Method      string // squash | merge
-	MergedSHA   string
-}
-
-// UpstreamResultRequest 是记录托管仓库推向上游结果的请求（同值幂等）。
-type UpstreamResultRequest struct {
-	Actor     Actor
-	ReviewID  int64
-	ReviewRef string
-	OK        bool
-	Reason    string
-}
-
 // OpenThreadRequest 是新建对话串的请求（用户写为草稿，agent 立即发布）。
 type OpenThreadRequest struct {
 	Actor            Actor

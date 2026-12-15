@@ -124,6 +124,10 @@ func (s *reviewSvc) resolveWorkConversation(
 			}
 		}
 	}
+	// 只点名 agent、没带 role（界面的停止 / 继续就是这样）：不是审阅者时认来源会话的修改方。
+	if role == "" && agentSyncID != "" && agentSyncID == row.OriginAgentSyncID && row.OriginConversation != "" {
+		return row.OriginConversation, sharedreview.RoleFix, row.OriginAgentSyncID, nil
+	}
 	return "", "", "", i18n.NewError(ctx, code.ReviewConversationNotFound)
 }
 

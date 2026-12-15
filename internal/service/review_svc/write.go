@@ -84,6 +84,10 @@ func (s *reviewSvc) Create(ctx context.Context, req *CreateRequest) (*MutationRe
 			originKind = sharedreview.OriginUser
 		}
 	}
+	// 审阅必须属于一个项目：同步载荷与服务端都要求 project_sync_id。
+	if projectID <= 0 {
+		return nil, i18n.NewError(ctx, code.InvalidParameter)
+	}
 	if originKind == sharedreview.OriginAgent && originAgentSyncID == "" {
 		if originAgentID > 0 {
 			if ag, err := agent_repo.Agent().Find(ctx, originAgentID); err == nil && ag != nil {
@@ -291,7 +295,7 @@ func (s *reviewSvc) Ready(ctx context.Context, req *ReadyRequest) (*MutationResu
 			if s.host == nil {
 				return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
 			}
-			if err := s.host.PushSource(ctx, target, row.SourceBranch); err != nil {
+			if err := s.host.PushSource(ctx, s.withOriginPushSource(ctx, row, target), row.SourceBranch); err != nil {
 				logger.Ctx(ctx).Warn("review_svc.Ready: push source branch failed",
 					zap.Int64("reviewId", row.ID), zap.String("branch", row.SourceBranch), zap.Error(err))
 				return nil, i18n.NewError(ctx, code.ReviewPushFailed, hostErrDetail(err))
@@ -1025,187 +1029,6 @@ func (s *reviewSvc) Reopen(ctx context.Context, req *ReopenRequest) (*MutationRe
 	s.notifySyncReviewUpdated(ctx, row, savedAct)
 	logger.Ctx(ctx).Info("review_svc.Reopen: review reopened", zap.Int64("reviewId", row.ID))
 
-	syncIDs, localIDs := collectReviewAgentRefs(row)
-	resolvedAgents, agentNames := s.loadAgentNames(ctx, syncIDs, localIDs)
-	return &MutationResult{
-		Review: s.buildReviewSummary(row, resolvedAgents, agentNames, actor.Kind == sharedreview.ActorUser, 0, 0, 0, 0, 0),
-	}, nil
-}
-
-func (s *reviewSvc) Merged(ctx context.Context, req *MergedRequest) (*MutationResult, error) {
-	if req == nil {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	actor, sharedActor, err := s.normalizeActor(ctx, req.Actor)
-	if err != nil {
-		return nil, err
-	}
-	reviewID, err := s.resolveReviewID(ctx, req.ReviewID, req.ReviewRef)
-	if err != nil {
-		return nil, err
-	}
-
-	unlock := s.locks.lock(reviewID)
-	defer unlock()
-
-	row, err := review_repo.Review().Find(ctx, reviewID)
-	if err != nil {
-		return nil, err
-	}
-	if row == nil {
-		return nil, i18n.NewError(ctx, code.ReviewNotFound)
-	}
-
-	// 同值幂等：已经以相同 merge_method 与 merged_sha 记录为已合并时直接成功返回。
-	if row.ReviewStatus == sharedreview.StatusMerged &&
-		row.MergeMethod == req.Method &&
-		row.MergedSHA == strings.TrimSpace(req.MergedSHA) {
-		syncIDs, localIDs := collectReviewAgentRefs(row)
-		resolvedAgents, agentNames := s.loadAgentNames(ctx, syncIDs, localIDs)
-		return &MutationResult{
-			Review: s.buildReviewSummary(row, resolvedAgents, agentNames, actor.Kind == sharedreview.ActorUser, 0, 0, 0, 0, 0),
-		}, nil
-	}
-
-	var savedAct *review_entity.Activity
-	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		cur, err := toSharedReview(row)
-		if err != nil {
-			return err
-		}
-		curHead := strings.TrimSpace(req.CurrentHead)
-		if curHead == "" {
-			curHead = cur.HeadSHA
-		}
-		next, act, err := sharedreview.Merged(cur, sharedActor, curHead, req.Method, strings.TrimSpace(req.MergedSHA), s.now())
-		if err != nil {
-			return mapReviewError(txCtx, err)
-		}
-		if err := applySharedReview(row, next); err != nil {
-			return err
-		}
-		if err := review_repo.Review().Update(txCtx, row); err != nil {
-			return err
-		}
-		ae, err := s.activityToEntity(row.ID, act, actor.AgentID, 0, 0)
-		if err != nil {
-			return err
-		}
-		if err := review_repo.ReviewActivity().Append(txCtx, ae); err != nil {
-			return err
-		}
-		savedAct = ae
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-
-	s.notifySyncReviewUpdated(ctx, row, savedAct)
-	s.moveIssueStage(ctx, row.ID, row.IssueID, sharedreview.ActivityMerged, row.HasCode())
-
-	var delivery *DeliveryResult
-	if row.OriginConversation != "" && s.messenger != nil {
-		if ok, serr := s.messenger.SessionExists(ctx, row.OriginConversation); serr == nil && ok {
-			msg := sharedreview.MergedMessage(sharedreview.MergedMessageInput{
-				ReviewSyncID: row.SyncID,
-				Title:        row.Title,
-				SourceBranch: row.SourceBranch,
-				BaseBranch:   row.BaseBranch,
-				MergeMethod:  row.MergeMethod,
-				MergedSHA:    row.MergedSHA,
-			})
-			d := s.messenger.Deliver(ctx, DeliveryTarget{
-				Role:         DeliveryRoleOrigin,
-				Conversation: row.OriginConversation,
-				AgentID:      row.OriginAgentID,
-				AgentSyncID:  row.OriginAgentSyncID,
-				ProjectID:    row.ProjectID,
-				Title:        row.Title,
-			}, msg, nil)
-			delivery = &d
-		}
-	}
-
-	logger.Ctx(ctx).Info("review_svc.Merged: review merged",
-		zap.Int64("reviewId", row.ID), zap.String("method", row.MergeMethod))
-
-	syncIDs, localIDs := collectReviewAgentRefs(row)
-	resolvedAgents, agentNames := s.loadAgentNames(ctx, syncIDs, localIDs)
-	return &MutationResult{
-		Review:   s.buildReviewSummary(row, resolvedAgents, agentNames, actor.Kind == sharedreview.ActorUser, 0, 0, 0, 0, 0),
-		Delivery: delivery,
-	}, nil
-}
-
-func (s *reviewSvc) UpstreamResult(ctx context.Context, req *UpstreamResultRequest) (*MutationResult, error) {
-	if req == nil {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	actor, sharedActor, err := s.normalizeActor(ctx, req.Actor)
-	if err != nil {
-		return nil, err
-	}
-	reviewID, err := s.resolveReviewID(ctx, req.ReviewID, req.ReviewRef)
-	if err != nil {
-		return nil, err
-	}
-
-	unlock := s.locks.lock(reviewID)
-	defer unlock()
-
-	row, err := review_repo.Review().Find(ctx, reviewID)
-	if err != nil {
-		return nil, err
-	}
-	if row == nil {
-		return nil, i18n.NewError(ctx, code.ReviewNotFound)
-	}
-
-	// 同值幂等。
-	wantState := sharedreview.UpstreamFailed
-	wantReason := req.Reason
-	if req.OK {
-		wantState = sharedreview.UpstreamOK
-		wantReason = ""
-	}
-	if row.ReviewStatus == sharedreview.StatusMerged && row.UpstreamState == wantState && row.UpstreamError == wantReason {
-		syncIDs, localIDs := collectReviewAgentRefs(row)
-		resolvedAgents, agentNames := s.loadAgentNames(ctx, syncIDs, localIDs)
-		return &MutationResult{
-			Review: s.buildReviewSummary(row, resolvedAgents, agentNames, actor.Kind == sharedreview.ActorUser, 0, 0, 0, 0, 0),
-		}, nil
-	}
-
-	var savedAct *review_entity.Activity
-	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		cur, err := toSharedReview(row)
-		if err != nil {
-			return err
-		}
-		next, act, err := sharedreview.UpstreamResult(cur, sharedActor, req.OK, req.Reason, s.now())
-		if err != nil {
-			return mapReviewError(txCtx, err)
-		}
-		if err := applySharedReview(row, next); err != nil {
-			return err
-		}
-		if err := review_repo.Review().Update(txCtx, row); err != nil {
-			return err
-		}
-		ae, err := s.activityToEntity(row.ID, act, actor.AgentID, 0, 0)
-		if err != nil {
-			return err
-		}
-		if err := review_repo.ReviewActivity().Append(txCtx, ae); err != nil {
-			return err
-		}
-		savedAct = ae
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-
-	s.notifySyncReviewUpdated(ctx, row, savedAct)
 	syncIDs, localIDs := collectReviewAgentRefs(row)
 	resolvedAgents, agentNames := s.loadAgentNames(ctx, syncIDs, localIDs)
 	return &MutationResult{

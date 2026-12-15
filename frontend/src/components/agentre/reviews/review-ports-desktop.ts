@@ -87,6 +87,7 @@ import {
 import type { app as appModels } from "../../../../wailsjs/go/models";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
+import { errorText, parseCodedError } from "@/lib/app-error";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
 import type { LiveStream } from "@/stores/chat-streams/types";
 import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
@@ -1083,6 +1084,53 @@ export function mapIssueChipsToReviewSummaries(
 
 // ── 桌面端 ReviewPorts 工厂 ───────────────────────────────────────────────────
 
+/**
+ * Wails 拒绝时给的是裸字符串，带码的还是 `agentre-code:<码> <文案>`；共享包按
+ * `err.message` 上屏。这里在端口出口统一换成只带本地化文案的 Error，免得用户读到内部前缀。
+ */
+export class ReviewPortError extends Error {
+  /** 后端业务码（internal/pkg/code）；不带码的失败为 undefined。 */
+  readonly code?: number;
+  constructor(message: string, code: number | undefined, cause: unknown) {
+    super(message, { cause });
+    this.name = "ReviewPortError";
+    this.code = code;
+  }
+}
+
+/** 端口拒绝时带的后端业务码（不带码为 undefined）。 */
+export function reviewPortErrorCode(err: unknown): number | undefined {
+  return err instanceof ReviewPortError ? err.code : undefined;
+}
+
+function toReadableError(err: unknown): unknown {
+  const raw = errorText(err);
+  const coded = parseCodedError(raw.trim());
+  if (coded) return new ReviewPortError(coded.message, coded.code, err);
+  if (err instanceof Error) return err;
+  return new ReviewPortError(raw, undefined, err);
+}
+
+function withReadableErrors(ports: ReviewPorts): ReviewPorts {
+  const wrapped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(ports)) {
+    wrapped[key] =
+      typeof value === "function"
+        ? (...args: unknown[]) => {
+            const out: unknown = (value as (...a: unknown[]) => unknown)(
+              ...args,
+            );
+            return out instanceof Promise
+              ? out.catch((err: unknown) => {
+                  throw toReadableError(err);
+                })
+              : out;
+          }
+        : value;
+  }
+  return wrapped as unknown as ReviewPorts;
+}
+
 function flattenProjects(
   nodes: appModels.ProjectTreeNode[] | null | undefined,
   depth = 0,
@@ -1964,7 +2012,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
     },
   };
 
-  return ports;
+  return withReadableErrors(ports);
 }
 
 let sharedDesktopReviewPorts: ReviewPorts | null = null;

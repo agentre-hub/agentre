@@ -413,6 +413,22 @@ func TestCreate_CodeAndNoCode_IssueLink_HostingPush(t *testing.T) {
 			So(err.Error(), ShouldContainSubstring, `ref "feat/gone" not found`)
 		})
 
+		Convey("When 既没指定项目、来源会话也不属于任何项目时，Then 拒绝发起（审阅必须属于一个项目）", func() {
+			env := newReviewTestEnv(t)
+			env.sessions.EXPECT().Find(env.ctx, int64(12)).Return(&chat_entity.Session{
+				ID: 12, ConversationID: "conv-12", Title: "无项目会话",
+			}, nil)
+			env.links.EXPECT().ListBySession(env.ctx, int64(12)).Return(nil, nil).AnyTimes()
+			_, err := env.svc.Create(env.ctx, &review_svc.CreateRequest{
+				Title:           "无项目",
+				Note:            "看看这份说明",
+				OriginKind:      sharedreview.OriginSession,
+				OriginSessionID: 12,
+				Reviewers:       []sharedreview.Reviewer{{Kind: sharedreview.ActorUser}},
+			})
+			So(errCodeOf(err), ShouldEqual, code.InvalidParameter)
+		})
+
 		Convey("When 发起无代码审阅且没有交付内容时，Then 返回 ReviewNothingToReview", func() {
 			env := newReviewTestEnv(t)
 			_, err := env.svc.Create(env.ctx, &review_svc.CreateRequest{
@@ -462,6 +478,7 @@ func TestReady_NextRoundAndHostingPushFailure(t *testing.T) {
 			row.HostKind = sharedreview.HostServer
 			env.host.pushErr = errors.New("network")
 			env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+			env.sessions.EXPECT().FindByConversationID(env.ctx, "conv-origin").Return(nil, nil)
 
 			_, err := env.svc.Ready(env.ctx, &review_svc.ReadyRequest{
 				ReviewID: 1,
@@ -751,30 +768,11 @@ func TestRemoveReviewer_StopsSessionAndTriggersApprovedFollowUp(t *testing.T) {
 	})
 }
 
-func TestMergedAndUpstream_Idempotent_And_CloseMovesNoIssue(t *testing.T) {
-	Convey("Given Merged / UpstreamResult 幂等与 Close 不移动任务", t, func() {
+func TestClose_MovesNoIssue(t *testing.T) {
+	Convey("Given Close 不移动任务", t, func() {
 		env := newReviewTestEnv(t)
-		row := makeReviewEntity(1, sharedreview.StatusMerged, true, nil)
-		row.MergeMethod = sharedreview.MergeSquash
-		row.MergedSHA = "deadbeef"
-		row.UpstreamState = sharedreview.UpstreamOK
-
-		env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil).Times(2)
 		env.reviews.EXPECT().ResolveAgentIDs(env.ctx, gomock.Any()).Return(map[string]int64{}, nil).AnyTimes()
 		env.agents.EXPECT().Find(env.ctx, gomock.Any()).Return(&agent_entity.Agent{ID: 2, Name: "Coder"}, nil).AnyTimes()
-
-		_, err := env.svc.Merged(env.ctx, &review_svc.MergedRequest{
-			ReviewID:  1,
-			Method:    sharedreview.MergeSquash,
-			MergedSHA: "deadbeef",
-		})
-		So(err, ShouldBeNil)
-
-		_, err = env.svc.UpstreamResult(env.ctx, &review_svc.UpstreamResultRequest{
-			ReviewID: 1,
-			OK:       true,
-		})
-		So(err, ShouldBeNil)
 
 		Convey("When Close 关闭审阅时，Then 不移动关联任务阶段", func() {
 			openRow := makeReviewEntity(2, sharedreview.StatusPending, true, nil)

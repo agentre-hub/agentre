@@ -45,6 +45,26 @@ func TestStopWork_ResumeWork_RequestReview_And_ChatOnlyReply(t *testing.T) {
 			So(env.messenger.delivered[0].text, ShouldContainSubstring, "继续")
 		})
 
+		Convey("When 界面只带修改方 agent 的 sync id（不带 role）停止并继续，Then 落到来源会话", func() {
+			env := newReviewTestEnv(t)
+			row := makeReviewEntity(1, sharedreview.StatusChanges, true, []sharedreview.Reviewer{
+				{Kind: sharedreview.ActorAgent, AgentSyncID: "ag-rev", Conversation: "conv-rev"},
+			})
+			env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil).Times(2)
+
+			So(env.svc.StopWork(env.ctx, &review_svc.StopWorkRequest{
+				ReviewID: 1, AgentSyncID: "ag-origin",
+			}), ShouldBeNil)
+			So(env.messenger.stopped, ShouldResemble, []string{"conv-origin"})
+
+			d, err := env.svc.ResumeWork(env.ctx, &review_svc.ResumeWorkRequest{
+				ReviewID: 1, AgentSyncID: "ag-origin",
+			})
+			So(err, ShouldBeNil)
+			So(d.State, ShouldEqual, review_svc.DeliveryStateSent)
+			So(env.messenger.delivered[0].target.Conversation, ShouldEqual, "conv-origin")
+		})
+
 		Convey("When RequestReview「整理成审阅」：正常发送、重复拒绝、轮次结束后恢复可点、不可运行 agrctl 拒绝", func() {
 			env := newReviewTestEnv(t)
 			var notifiedKinds [][]string

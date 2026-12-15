@@ -181,6 +181,18 @@ func TestOtherPromptsAndMessages(t *testing.T) {
 		assert.Contains(t, noCode, "agrctl get review 9REV0001")
 	})
 
+	t.Run("ReviewerPrompt quotes branch names in the git diff command", func(t *testing.T) {
+		plain := review.ReviewerPrompt(review.ReviewerPromptInput{
+			ReviewSyncID: id, Title: "Feature", Round: 1, SourceBranch: "feat/x", BaseBranch: "main",
+		})
+		assert.Contains(t, plain, "git diff main...feat/x\n")
+
+		hostile := review.ReviewerPrompt(review.ReviewerPromptInput{
+			ReviewSyncID: id, Title: "Feature", Round: 1, SourceBranch: "x$(touch${IFS}pwn)", BaseBranch: "main",
+		})
+		assert.Contains(t, hostile, "git diff 'main...x$(touch${IFS}pwn)'\n")
+	})
+
 	t.Run("NextRoundPrompt", func(t *testing.T) {
 		msg := review.NextRoundPrompt(review.NextRoundPromptInput{
 			ReviewSyncID: id, Title: "Feature", Round: 3, Note: "已按意见修改",

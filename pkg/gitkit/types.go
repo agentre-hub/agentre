@@ -49,6 +49,7 @@ const (
 // Repo 表示一个本地工作树仓库或裸仓库。
 type Repo struct {
 	Dir string
+	// Env 非空时是 git 子进程的完整基础环境（替代进程环境，不叠加）；为空时继承进程环境。
 	Env []string
 }
 

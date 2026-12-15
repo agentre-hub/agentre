@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
@@ -476,12 +475,17 @@ func accountAttachmentLineSnippet(ctx context.Context, x *executor, rv *agentrew
 	if att == nil {
 		return "", fmt.Errorf("attachment %q not found in round %d", name, round)
 	}
+	notText := fmt.Errorf("attachment %q is not a text file that can be commented by line", name)
+	if att.GetSize() > sharedreview.MaxTextAnchorBytes {
+		return "", notText
+	}
 	raw, err := downloadAttachmentBytes(ctx, x, att.GetSha256())
 	if err != nil {
 		return "", err
 	}
-	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
-		return "", fmt.Errorf("attachment %q is not a readable UTF-8 text file", name)
+	// 与本机执行器（attachment_svc.ReadText）同一判定：MIME、体积上限、UTF-8 / NUL。
+	if !sharedreview.IsTextAnchorable(att.GetMime(), raw) {
+		return "", notText
 	}
 	return sharedreview.LineSnippet(string(raw), name, startLine, endLine)
 }

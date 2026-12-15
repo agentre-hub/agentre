@@ -151,6 +151,34 @@ describe("ThreadCard & CommentEditor", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it("Given an attachment whose upload failed or hit the quota When editing a comment Then the comment cannot be sent until it is retried or removed", () => {
+    for (const reason of ["failed", "quotaFull"] as const) {
+      const onSubmit = vi.fn();
+      const { unmount } = renderWithI18n(
+        <CommentEditor
+          anchor={{ startLine: 5, endLine: 7, side: "original" }}
+          text="See screenshot"
+          attachments={[
+            {
+              id: "tmp-1",
+              name: "shot.png",
+              size: 10,
+              mime: "image/png",
+              unavailable: { reason },
+            },
+          ]}
+          onAttachmentsChange={vi.fn()}
+          onChange={vi.fn()}
+          onCancel={vi.fn()}
+          onSubmit={onSubmit}
+        />,
+        { lng: "en" },
+      );
+      expect(screen.getByTestId("comment-editor-submit")).toBeDisabled();
+      unmount();
+    }
+  });
+
   it("Given onReply resolves with queued or failed delivery Then shows delivery toast", async () => {
     const infoSpy = vi.spyOn(toast, "info").mockImplementation(() => "");
     const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");

@@ -37,7 +37,7 @@ import {
 } from "../ui/select";
 
 import { authorWork } from "./agent-work";
-import { AttachmentComposer } from "./attachments";
+import { AttachmentComposer, hasUnsentAttachment } from "./attachments";
 import {
   PersonChip,
   isKnownUpstreamCode,
@@ -118,9 +118,8 @@ export function useSubmitState(
   const unbound =
     r?.origin.kind === "me" ||
     (r?.origin.kind === "session" && Boolean(r.origin.gone));
-  const uploading = attachments.some(
-    (a) => a.unavailable?.reason === "uploading",
-  );
+  // 还有没传成的附件（上传中 / 失败 / 配额已满）时不能发：临时 id 会让整条被拒。
+  const uploading = hasUnsentAttachment(attachments);
   const hasContent =
     drafts.length > 0 ||
     draftChecklistChanges.length > 0 ||

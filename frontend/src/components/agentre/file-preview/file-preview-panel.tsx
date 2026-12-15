@@ -22,7 +22,6 @@ import {
   WorkspaceFsGitFileContent,
   WorkspaceFsReadFile,
 } from "@/../wailsjs/go/app/App";
-import { parseCodedError } from "@/lib/app-error";
 import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
@@ -32,7 +31,10 @@ import { useSessionStatus } from "@/stores/session-status-store";
 
 import { useOpenFile } from "../chat-context-sidebar/views/use-open-file";
 import { FileTypeIcon } from "../file-type-icon";
-import { getDesktopReviewPorts } from "../reviews/review-ports-desktop";
+import {
+  getDesktopReviewPorts,
+  reviewPortErrorCode,
+} from "../reviews/review-ports-desktop";
 
 import { useMonaco } from "./use-monaco";
 
@@ -40,8 +42,7 @@ import { useMonaco } from "./use-monaco";
 const CODE_REVIEW_NOT_FOUND = 21318;
 
 function isReviewNotFoundError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return parseCodedError(msg)?.code === CODE_REVIEW_NOT_FOUND;
+  return reviewPortErrorCode(err) === CODE_REVIEW_NOT_FOUND;
 }
 
 function parentDir(path: string): string {

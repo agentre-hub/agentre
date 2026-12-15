@@ -856,6 +856,28 @@ func TestAccountReview_Comment_PrecedenceSnippetAndOutOfBounds(t *testing.T) {
 	assert.Equal(t, "func f() {}", open3.GetSnippet())
 }
 
+// Given 账号模式下一份 text/html 附件（界面只给下载、不给按行评论）；When --comment attachment:report.html:1；
+// Then 与本机执行器同一口径拒绝，不发给 server。
+func TestAccountReview_Comment_RefusesNonAnchorableAttachment(t *testing.T) {
+	w := newAccountReviewWorld(t)
+	sha := w.seedBlob("report.html", []byte("<p>hi</p>\n<p>there</p>\n"))
+	w.reviews["77776666"] = &agentrewire.CtlReview{
+		Id: "rev-sync-77776666", ShortId: "77776666", Title: "Report",
+		Status: "pending", Round: 1,
+		Rounds: []*agentrewire.CtlReviewRound{{
+			Round: 1,
+			Attachments: []*agentrewire.CtlAttachment{{
+				Id: sharedreview.AttachmentID(sha), Sha256: sha, Name: "report.html", Mime: "text/html", Size: 24,
+			}},
+		}},
+	}
+
+	code, _, stderr := w.run("update", "review", "77776666", "--comment", "attachment:report.html:1", "--body", "line on html")
+	assert.NotEqual(t, exitOK, code)
+	assert.Contains(t, stderr, "report.html")
+	assert.Empty(t, w.actions)
+}
+
 // Given 机器宿主离线或版本过旧，When 执行需要宿主的 --merge，
 // Then 以非零退出码拒绝并输出与界面一致的离线 / 升级原因。
 func TestAccountReview_Merge_HostOfflineAndOutdated(t *testing.T) {

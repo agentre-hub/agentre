@@ -75,6 +75,9 @@ func registeredAgrctlPath() string {
 	return p
 }
 
+// AgrctlPath 返回启动时登记的 agrctl 绝对路径（未登记为空串）。
+func AgrctlPath() string { return registeredAgrctlPath() }
+
 // applyCtlEnv 把会话凭证写进 env。在用户 env_json 之后调用：会话身份不能被后端配置盖掉。
 func applyCtlEnv(env map[string]string, c CtlCredentials) {
 	if !c.Injectable() {

@@ -88,6 +88,20 @@ export function uploadFailureReason(err: unknown): "quotaFull" | "failed" {
     : "failed";
 }
 
+/**
+ * 输入框里还有没变成正式附件的条目（上传中 / 上传失败 / 配额已满）：它们只有临时 id，
+ * 随评论发出去会被宿主整条拒绝，所以发送要等它们传完、重试成功或被移除。
+ * 「offline」是已登记、内容还在别的设备上的正式附件，不拦。
+ */
+export function hasUnsentAttachment(atts: readonly Attachment[]): boolean {
+  return atts.some((a) => {
+    const reason = a.unavailable?.reason;
+    return (
+      reason === "uploading" || reason === "failed" || reason === "quotaFull"
+    );
+  });
+}
+
 export function isImageAttachment(
   a: Pick<Attachment, "mime" | "name">,
 ): boolean {

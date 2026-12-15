@@ -841,4 +841,41 @@ func TestAttachment_PutChunkedAndGetWithVisibility(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
+// 生产挂到 gateway 的是 ControlHandler()：每个请求现建一个 ctlHandler。分块上传的会话
+// 必须跨请求存活，否则第二块恒 404、第一块的临时文件也没人清理。
+func TestAttachment_ChunkedUploadThroughMountedControlHandler(t *testing.T) {
+	att := newFakeAttachmentGateway()
+	res := fakeResourceData().resources()
+	res.Reviews = &fakeReviewGateway{referencedHashes: map[string]string{}}
+	res.Attachments = att
+	svc := newCtlSvc()
+	svc.RegisterResources(res)
+	h := svc.ControlHandler()
+
+	payload := bytes.Repeat([]byte("hello world\n"), 60000) // ~720 KiB > 512 KiB -> 2 chunks
+	sum := sha256.Sum256(payload)
+	hashHex := hex.EncodeToString(sum[:])
+	chunk1 := payload[:wirelimits.CtlAttachmentChunkBytes]
+	chunk2 := payload[wirelimits.CtlAttachmentChunkBytes:]
+
+	rec := postCtlProto(t, h, svc.token, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_AttachmentPut{AttachmentPut: &agentrewire.CtlAttachmentPut{
+			Name: "report.txt", Mime: "text/plain", Size: int64(len(payload)), Sha256: hashHex, Offset: 0, Data: chunk1,
+		}},
+	})
+	resp1 := decodeCtlResponse(t, rec).GetAttachmentPut()
+	require.NotEmpty(t, resp1.GetUploadId())
+
+	rec = postCtlProto(t, h, svc.token, nil, &agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_AttachmentPut{AttachmentPut: &agentrewire.CtlAttachmentPut{
+			UploadId: resp1.GetUploadId(), Name: "report.txt", Mime: "text/plain",
+			Size: int64(len(payload)), Sha256: hashHex, Offset: int64(len(chunk1)), Data: chunk2,
+		}},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	resp2 := decodeCtlResponse(t, rec).GetAttachmentPut()
+	require.NotNil(t, resp2.GetAttachment())
+	assert.Equal(t, hashHex, resp2.GetAttachment().GetSha256())
+}
+
 var _ = errors.New
