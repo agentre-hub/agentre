@@ -171,7 +171,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('e2e/pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-playwright-chromium-webkit-${{ hashFiles('e2e/pnpm-lock.yaml') }}
 
       - name: Install frontend dependencies
         run: cd frontend && pnpm install --frozen-lockfile
@@ -180,11 +180,11 @@ jobs:
         run: cd e2e && pnpm install --frozen-lockfile
 
       - name: Install Playwright system deps
-        run: cd e2e && pnpm exec playwright install-deps chromium
+        run: cd e2e && pnpm exec playwright install-deps chromium webkit
 
       - name: Install Playwright browsers
         if: steps.cache-playwright.outputs.cache-hit != 'true'
-        run: cd e2e && pnpm exec playwright install chromium
+        run: cd e2e && pnpm exec playwright install chromium webkit
 
       - name: Run e2e
         run: xvfb-run -a make e2e
