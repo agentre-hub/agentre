@@ -23,6 +23,7 @@ type Client struct {
 	disallowedTools      []string
 	effort               string
 	permissionPromptTool string
+	promptSuggestions    bool
 
 	// rawSink 若非 nil,子进程每读到一行非空 stdout(未解析的 stream-json 帧)就同步
 	// 回调一次。用于 debug 级原始帧转储:runtime 层把它接到 logger.Debug,由「Debug
@@ -68,6 +69,7 @@ func (c *Client) Stream(ctx context.Context, prompt string, opts ...RunOption) (
 		disallowedTools:      c.disallowedTools,
 		effort:               c.effort,
 		permissionPromptTool: c.permissionPromptTool,
+		promptSuggestions:    c.promptSuggestions,
 	}
 	for _, o := range opts {
 		o(&spec)

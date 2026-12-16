@@ -60,6 +60,18 @@ func IsSubagentActivityWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 	return hasSessionWatcher(&svc.(*chatSvc).subagentActivityWatchers, sessionID)
 }
 
+func StartSessionHintsWatcherForTest(svc ChatSvc, sessionID int64, src agentruntime.SessionHintsSource) {
+	svc.(*chatSvc).startSessionHintsWatcher(sessionID, 0, src)
+}
+
+func IsSessionHintsWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
+	return hasSessionWatcher(&svc.(*chatSvc).sessionHintsWatchers, sessionID)
+}
+
+func RunAutoGenerateTitleForTest(ctx context.Context, svc ChatSvc, sess *chat_entity.Session, runner agentruntime.Runtime, firstUserText string) {
+	svc.(*chatSvc).runAutoGenerateTitle(ctx, sess, runner, firstUserText)
+}
+
 // hasSessionWatcher 报告 watchers 里是否有这条会话(任一进程)的订阅。
 func hasSessionWatcher(watchers *sync.Map, sessionID int64) bool {
 	found := false

@@ -414,8 +414,8 @@ func TestSessionRepo_Create(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO `chat_sessions`").
 		WithArgs(
-			sqlmock.AnyArg(),                                  // conversation_id —— 建档那一刻铸的 uuid
-			int64(7), "draft", "idle", int64(0), int64(0), "", // agent_id, title, agent_status, last_message_at, last_read_at, provider_session_id
+			sqlmock.AnyArg(),                                      // conversation_id —— 建档那一刻铸的 uuid
+			int64(7), "draft", "", "idle", int64(0), int64(0), "", // agent_id, title, title_source, agent_status, last_message_at, last_read_at, provider_session_id
 			int64(0),          // project_id
 			"",                // cwd —— 不钉工作目录,按老规矩每轮现算
 			"",                // purpose
@@ -645,6 +645,40 @@ func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 
 	require.NoError(t, repo.UpdateContextWindow(ctx, 42, 1000000))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSessionRepo_UpdateTitle(t *testing.T) {
+	t.Run("unconditional update writes title and title_source", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		repo := chat_repo.NewSession()
+
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `chat_sessions` SET `title`=\\?,`title_source`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+			WithArgs("Custom Title", chat_entity.TitleSourceCustom, sqlmock.AnyArg(), int64(42), consts.ACTIVE).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		updated, err := repo.UpdateTitle(ctx, 42, "Custom Title", chat_entity.TitleSourceCustom, false)
+		require.NoError(t, err)
+		require.True(t, updated)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("onlyIfNotCustom guards against overwriting custom title", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		repo := chat_repo.NewSession()
+
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `chat_sessions` SET `title`=\\?,`title_source`=\\?,`updatetime`=\\? WHERE \\(id = \\? AND status = \\?\\) AND title_source != \\?").
+			WithArgs("Auto Title", chat_entity.TitleSourceAuto, sqlmock.AnyArg(), int64(42), consts.ACTIVE, chat_entity.TitleSourceCustom).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
+
+		updated, err := repo.UpdateTitle(ctx, 42, "Auto Title", chat_entity.TitleSourceAuto, true)
+		require.NoError(t, err)
+		require.False(t, updated)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 // TestSessionRepo_CompleteFork 钉死分支首轮派生成功后的落地:provider_session_id 换成派生
@@ -1636,7 +1670,7 @@ func TestSessionRepo_Create_GivenNoConversationID_ThenMintsOne(t *testing.T) {
 	mock.ExpectExec("INSERT INTO `chat_sessions`").
 		WithArgs(
 			sqlmock.AnyArg(), // conversation_id
-			int64(7), "draft", "idle", int64(0), int64(0), "",
+			int64(7), "draft", "", "idle", int64(0), int64(0), "",
 			int64(0),
 			"",
 			"",
@@ -1669,7 +1703,7 @@ func TestSessionRepo_Create_GivenACallerSuppliedConversationID_ThenKeepsItVerbat
 	mock.ExpectExec("INSERT INTO `chat_sessions`").
 		WithArgs(
 			given,
-			int64(7), "draft", "idle", int64(0), int64(0), "",
+			int64(7), "draft", "", "idle", int64(0), int64(0), "",
 			int64(0),
 			"",
 			"",

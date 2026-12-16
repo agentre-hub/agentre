@@ -31,6 +31,16 @@ var allowedAgentStatuses = map[string]struct{}{
 // chat_svc.SessionPurposeSubagentCall(请求侧 DTO)以此为唯一来源，避免两处字面量漂移。
 const SessionPurposeSubagent = "subagent_call"
 
+// TitleSource 枚举（chat_sessions.title_source），仅用于内部防止自动标题覆盖用户手动改名：
+//   - TitleSourceInitial: 首条消息派生的临时标题（与空串同义）
+//   - TitleSourceAuto:    底层 CLI 原生生成的标题
+//   - TitleSourceCustom:  用户手动重命名锁定，自动起标题不得覆盖
+const (
+	TitleSourceInitial = "initial"
+	TitleSourceAuto    = "auto"
+	TitleSourceCustom  = "custom"
+)
+
 // Session is one open or historical chat thread scoped to a single Agent.
 type Session struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement"`
@@ -44,8 +54,11 @@ type Session struct {
 	ConversationID string `gorm:"column:conversation_id;type:text;not null;default:''"`
 	AgentID        int64  `gorm:"column:agent_id;type:bigint;not null;default:0"`
 	Title          string `gorm:"column:title;type:text;not null;default:''"`
-	AgentStatus    string `gorm:"column:agent_status;type:text;not null;default:'idle'"`
-	LastMessageAt  int64  `gorm:"column:last_message_at;type:bigint;not null;default:0"`
+	// TitleSource 仅作内部防覆盖标记（initial / auto / custom），不在界面展示：
+	// 手动改名置为 custom 后，自动起标题不得覆盖，除非用户主动触发重新生成。
+	TitleSource   string `gorm:"column:title_source;type:text;not null;default:''"`
+	AgentStatus   string `gorm:"column:agent_status;type:text;not null;default:'idle'"`
+	LastMessageAt int64  `gorm:"column:last_message_at;type:bigint;not null;default:0"`
 	// LastReadAt 是会话上次被用户「看到」的时间戳（unix ms）。sidebar 折叠态 attention
 	// bubble 用 LastMessageAt > LastReadAt 判定「未读」；前端打开会话 + stream done 后
 	// 经由 chat_svc.MarkSessionRead 向后端推进；早期 localStorage 字段现在落到 DB。

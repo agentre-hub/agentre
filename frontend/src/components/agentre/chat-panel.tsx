@@ -53,6 +53,8 @@ import {
   type QueuedMessage,
 } from "@/stores/queued-messages-store";
 import { useSessionConnectionState } from "@/stores/session-conn-store";
+import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionReadStore } from "@/stores/session-read-store";
 import { useSessionRoot } from "@/stores/session-root-store";
 
@@ -119,6 +121,7 @@ import type { AgentColor, AgentStatus } from "./types";
 import { agentIconColorClassName } from "./types";
 
 import {
+  GenerateChatSessionTitle,
   KillSessionProcess,
   MarkChatSessionRead,
   OpenSessionProcessPort,
@@ -300,6 +303,16 @@ function ChatPanel({
   }, [focusComposerOnMount, sessionId]);
   // 发送 RPC 在途时禁用发送按钮并显示 spinner。
   const [sendInFlight, setSendInFlight] = React.useState(false);
+  const [titleRegenerating, setTitleRegenerating] = React.useState(false);
+
+  const rawPromptSuggestion = usePromptSuggestionStore((s) =>
+    sessionId > 0 ? (s.suggestions.get(sessionId) ?? null) : null,
+  );
+  const handleDismissPromptSuggestion = React.useCallback(() => {
+    if (sessionId > 0) {
+      usePromptSuggestionStore.getState().clearSuggestion(sessionId);
+    }
+  }, [sessionId]);
 
   const { reason: attentionReason } = useSessionAttention(sessionId);
 
@@ -483,6 +496,7 @@ function ChatPanel({
   const supportsImageInput = composerCaps.supportsImageInput;
   const supportsCompactRPC = composerCaps.supportsCompact;
   const canSteer = composerCaps.canSteer;
+  const canGenerateTitle = Boolean(caps?.has("generate_title"));
   // 重新生成 / 编辑 / 分叉同属 fork_session 一组（spec 2026-12-04 决策 5/6）：
   // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
   // 点了才报错的按钮。
@@ -941,7 +955,41 @@ function ChatPanel({
   });
 
   // ── composer 的 props(身份稳定,见文件顶 useLatestCallback 那段)──
-  const handleComposerSubmitStable = useLatestCallback(handleComposerSubmit);
+  const handleComposerSubmitStable = useLatestCallback(
+    (payload: Parameters<typeof handleComposerSubmit>[0]) => {
+      if (sessionId > 0) {
+        usePromptSuggestionStore.getState().clearSuggestion(sessionId);
+      }
+      return handleComposerSubmit(payload);
+    },
+  );
+  const handleRegenerateTitle = React.useCallback(
+    async (targetSessionId: number) => {
+      if (titleRegenerating) return;
+      setTitleRegenerating(true);
+      try {
+        const res = await GenerateChatSessionTitle({
+          sessionId: targetSessionId,
+        } as never);
+        const nextTitle = res?.title?.trim();
+        if (nextTitle) {
+          useSessionMetaStore
+            .getState()
+            .bulkUpsert([[targetSessionId, { title: nextTitle }]]);
+        }
+      } catch (e) {
+        const { msg, detail } = splitErrorDetail(e);
+        setNotice({
+          kind: "error",
+          text: t("chatPanel.errors.generateTitle", { msg }),
+          detail,
+        });
+      } finally {
+        setTitleRegenerating(false);
+      }
+    },
+    [setNotice, t, titleRegenerating],
+  );
   const handleCancelEdit = React.useCallback(
     () => setEditingMessage(null),
     [setEditingMessage],
@@ -1241,13 +1289,25 @@ function ChatPanel({
   // 头部在「已有会话 / 新建未首发 / 加载中 / 加载失败」四态都渲染，高度写死为两行
   // 标题的高度、内容整块垂直居中：首发消息落地、切 tab、标题长短都不再顶动版面
   // （规格 2026-08-23 决策 2/3）。
+  const liveSessionTitle = useSessionMetaStore((s) =>
+    session ? s.metas.get(session.id)?.title : undefined,
+  );
+  const resolvedSessionTitle = liveSessionTitle ?? session?.title ?? "";
   const headerTitle = session
-    ? session.title || t("chatPanel.untitled")
+    ? resolvedSessionTitle || t("chatPanel.untitled")
     : showNewSessionPrompt
       ? t("chatPanel.header.newSessionTitle", { name: newSessionAgent.name })
       : sessionError
         ? t("chatPanel.header.unavailableTitle")
         : t("chatPanel.loading.aria");
+  const visiblePromptSuggestion =
+    session &&
+    !canStop &&
+    (currentQueued?.length ?? 0) === 0 &&
+    !attentionReason &&
+    !fileFull
+      ? rawPromptSuggestion
+      : null;
   // meta 行的三段：项目/分支 · 谁在跑 · 多久没动（新建态换成将要用的后端与模型）。
   const headerToplineNode =
     effectiveTopline ??
@@ -1359,8 +1419,14 @@ function ChatPanel({
                   stopping={stopping}
                   onStop={(id) => void doStop(id)}
                   onRename={(target) =>
-                    setPendingRename({ id: target.id, draft: target.title })
+                    setPendingRename({
+                      id: target.id,
+                      draft: liveSessionTitle ?? target.title,
+                    })
                   }
+                  canGenerateTitle={canGenerateTitle}
+                  titleRegenerating={titleRegenerating}
+                  onRegenerateTitle={(id) => void handleRegenerateTitle(id)}
                   onCopyLaunchCommand={(id) => void handleCopyLaunchCommand(id)}
                   onDelete={(id) => handleDelete(id)}
                 />
@@ -1620,6 +1686,8 @@ function ChatPanel({
                       textOnlyModelName={textOnlyModelName}
                       onCommandSubmit={handleCommandSubmit}
                       onSlashRpc={handleSlashRpc}
+                      promptSuggestion={visiblePromptSuggestion}
+                      onDismissPromptSuggestion={handleDismissPromptSuggestion}
                     />
                   </div>
                 </div>

@@ -77,6 +77,12 @@ func WithPermissionPromptTool(tool string) Option {
 	return func(c *Client) { c.permissionPromptTool = tool }
 }
 
+// WithPromptSuggestions 开启 CLI 的 --prompt-suggestions：每轮结束后 CLI 异步发
+// {"type":"prompt_suggestion","suggestion":"..."} 帧预测下一条用户输入。
+func WithPromptSuggestions(enabled bool) Option {
+	return func(c *Client) { c.promptSuggestions = enabled }
+}
+
 // WithRawSink 注册一个原始行回调:子进程每读到一行非空 stdout(未解析的 stream-json
 // 帧)就同步调用一次。用于 debug 级原始帧转储 —— runtime 层把它接到 logger.Debug,
 // 由「Debug Logging」开关热控。回调收到的 []byte 是 scanner 的复用缓冲,**不得跨调用

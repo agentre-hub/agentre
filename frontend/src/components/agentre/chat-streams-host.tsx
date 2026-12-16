@@ -11,6 +11,7 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
+import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
@@ -119,6 +120,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
       switch (ev.kind) {
         case "chunk":
           if (ev.delta) {
+            usePromptSuggestionStore.getState().clearSuggestion(sessionId);
             clearLiveRetry(sessionId, assistantMessageId);
             appendLiveText(sessionId, assistantMessageId, ev.delta);
           }
@@ -355,6 +357,9 @@ export function ChatStreamsHost(): React.ReactElement | null {
                 },
               );
             }
+          }
+          if (hasStatus && nextStatus === "running") {
+            usePromptSuggestionStore.getState().clearSuggestion(sessionId);
           }
           useSessionStatusStore.getState().upsert(sessionId, {
             // Wails boundary: backend sends agentStatus as string; cast to AgentStatus.

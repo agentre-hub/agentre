@@ -208,6 +208,27 @@ func (a *ccClientAdapter) SubagentActivity() <-chan *claudecode.SubagentActivity
 	return a.sess.SubagentActivity()
 }
 
+func (a *ccClientAdapter) SessionEvents() <-chan claudecode.Event {
+	if a.sess == nil {
+		return nil
+	}
+	return a.sess.SessionEvents()
+}
+
+func (a *ccClientAdapter) RenameSession(ctx context.Context, title string) error {
+	if a.sess == nil {
+		return errors.New("agentruntime/runtimes/claudecode: session not opened")
+	}
+	return a.sess.RenameSession(ctx, title)
+}
+
+func (a *ccClientAdapter) GenerateSessionTitle(ctx context.Context, description string, persist bool) (string, error) {
+	if a.sess == nil {
+		return "", errors.New("agentruntime/runtimes/claudecode: session not opened")
+	}
+	return a.sess.GenerateSessionTitle(ctx, description, persist)
+}
+
 // RespondToControl 转发到底层 claudecode.Session。stdinMu 由 Session 内部保护,
 // 多个并发 control_request 可以串行写。
 func (a *ccClientAdapter) RespondToControl(ctx context.Context, requestID string, result claudecode.PermissionResult) error {
@@ -343,6 +364,7 @@ func ccBuildClientOpts(spec ccLaunchSpec, binary string) []claudecode.Option {
 		// permission gate 从 CLI 的 TUI 拉到 agentre UI;headless 下不开
 		// 这个 flag,AskUserQuestion 会被 CLI 自动 deny,turn 直接挂掉。
 		claudecode.WithPermissionPromptTool("stdio"),
+		claudecode.WithPromptSuggestions(true),
 		claudecode.WithRawSink(ccRawFrameSink(spec.Req.SessionID, spec.SessionUUID)),
 	}
 	// --model 取值优先级(解析出的 ModelID → backend.DefaultModel,见

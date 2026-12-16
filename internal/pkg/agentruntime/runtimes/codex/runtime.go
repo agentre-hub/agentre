@@ -154,7 +154,9 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			// 力度经 -c model_reasoning_effort 下发,且算进 launchIdentity。
 			capability.CapReasoningEffort: true,
 			// 会话里能跑 agrctl 的记忆命令,带完整记忆段落。
-			capability.CapMemory: true,
+			capability.CapMemory:           true,
+			capability.CapPromptSuggestion: true,
+			capability.CapRenameSession:    true,
 		},
 		PermissionModeMeta: capability.PermissionModeMeta{
 			AllowedModes:         []string{"default", "plan"},
@@ -490,6 +492,9 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		if key != "" {
 			if codexStreamReusable(stream, result.StopErr) {
 				r.pool.MarkIdle(key)
+				if !req.Compact {
+					requestCodexPredictionAsync(sess)
+				}
 			} else {
 				r.pool.Remove(key)
 			}

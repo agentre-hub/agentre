@@ -64,7 +64,9 @@ export type ChatStreamEvent = {
     | "autonomous_finished"
     | "connection_state"
     | "plugin_page"
-    | "plugin_notice";
+    | "plugin_notice"
+    | "prompt_suggestion"
+    | "session_title";
   delta?: string;
   message?: chat_svc.ChatMessage;
   error?: string;
@@ -213,6 +215,10 @@ export type ChatStreamEvent = {
   // chat-panel-catchup-state 按转录行数现算。
   caughtUpCount?: number;
   pendingDecisions?: number;
+
+  // prompt_suggestion / session_title: 会话级异步提示与标题同步
+  promptSuggestion?: string;
+  sessionTitle?: string;
 };
 
 /**

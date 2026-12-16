@@ -160,6 +160,9 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	if src, ok := t.runner.(agentruntime.AutonomousTurnSource); ok {
 		t.svc.startAutonomousWatcher(t.sess.ID, t.processID(), t.be, src)
 	}
+	if src, ok := t.runner.(agentruntime.SessionHintsSource); ok && t.sess.Purpose == "" {
+		t.svc.startSessionHintsWatcher(t.sess.ID, t.processID(), src)
+	}
 	// runtime 若支持「后台 subagent 内部活动流」(本地 claudecode 在
 	// run_in_background subagent 空闲态产出内部工具调用),惰性起每进程 watcher 把每轮活动
 	// 嵌套渲染回发起卡并跨消息落库。按会话 + 进程去重,channel close 时自行退出。
@@ -788,6 +791,13 @@ func (t *turnRun) finalize(ctx context.Context) {
 		Aborted:            aborted,
 		Err:                stopErr,
 	})
+	if !aborted && stopErr == nil && !t.compact &&
+		t.sess.Purpose == "" &&
+		t.userMsg != nil && t.userMsg.Seq == 1 &&
+		t.sess.TitleSource != chat_entity.TitleSourceCustom &&
+		t.sess.TitleSource != chat_entity.TitleSourceAuto {
+		t.svc.maybeAutoGenerateTitle(finalCtx, t.sess, t.runner, textOfMessage(t.userMsg))
+	}
 }
 
 // claimForkedSession 是一轮派生成败的唯一判决点:交回非 nil 表示这一轮按失败收口。

@@ -194,6 +194,11 @@ func (a *App) RenameChatSession(req *chat_svc.RenameRequest) (*chat_svc.RenameRe
 	return chat_svc.Chat().Rename(a.ctx, req)
 }
 
+// GenerateChatSessionTitle 调用底层 CLI 原生能力重新生成会话标题。
+func (a *App) GenerateChatSessionTitle(req *chat_svc.GenerateTitleRequest) (*chat_svc.GenerateTitleResponse, error) {
+	return chat_svc.Chat().GenerateTitle(a.ctx, req)
+}
+
 // DeleteChatSession 用户删除会话：删本机，并连带删除 server 与执行端的副本。
 func (a *App) DeleteChatSession(req *chat_svc.DeleteRequest) (*chat_svc.DeleteResponse, error) {
 	return chat_svc.Chat().DeleteByUser(a.ctx, req)

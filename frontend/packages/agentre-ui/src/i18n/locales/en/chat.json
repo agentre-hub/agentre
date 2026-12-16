@@ -354,6 +354,12 @@
       "sendAfterAITitle": "Insert after AI finishes",
       "stopTitle": "Stop current turn",
       "commandBanner": "Command mode · runs in the project directory · delete ! to exit"
+    },
+    "promptSuggestion": {
+      "tabKey": "Tab",
+      "fill": "Fill",
+      "dismiss": "Dismiss suggestion",
+      "dismissTitle": "Dismiss suggestion (Esc)"
     }
   },
   "contextMeter": {

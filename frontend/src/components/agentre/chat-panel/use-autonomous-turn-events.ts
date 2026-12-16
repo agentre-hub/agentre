@@ -6,6 +6,8 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
+import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 import type { AgentStatus } from "@/stores/types";
 
@@ -149,6 +151,25 @@ function useAutonomousTurnEvents({
         setNotice({ kind: "error", text: msg, detail });
         markSessionStatus(sessionId, "error");
         return;
+      }
+      if (ev.kind === "prompt_suggestion") {
+        if (ev.promptSuggestion) {
+          usePromptSuggestionStore
+            .getState()
+            .setSuggestion(sessionId, ev.promptSuggestion);
+        }
+        return;
+      }
+      if (ev.kind === "session_title") {
+        if (ev.sessionTitle) {
+          useSessionMetaStore
+            .getState()
+            .bulkUpsert([[sessionId, { title: ev.sessionTitle }]]);
+        }
+        return;
+      }
+      if (ev.kind === "autonomous_started") {
+        usePromptSuggestionStore.getState().clearSuggestion(sessionId);
       }
       if (ev.kind !== "autonomous_started") {
         return;

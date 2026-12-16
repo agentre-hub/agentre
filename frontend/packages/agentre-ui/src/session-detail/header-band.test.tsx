@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { SessionHeaderBand } from "./header-band";
 
@@ -37,6 +37,24 @@ describe("SessionHeaderBand", () => {
     expect(heading).toHaveClass("line-clamp-1");
     expect(heading).not.toHaveClass("line-clamp-2");
     expect(heading).toHaveAttribute("title", long);
+  });
+
+  it("双击标题触发 onTitleDoubleClick，附带 titleTrailing 时仍保持单行恒高", () => {
+    const onDoubleClick = vi.fn();
+    render(
+      <SessionHeaderBand
+        testId="band"
+        title="可重命名的标题"
+        onTitleDoubleClick={onDoubleClick}
+        titleTrailing={<span data-testid="regen-indicator">loading</span>}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { level: 2 });
+    fireEvent.doubleClick(heading);
+    expect(onDoubleClick).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("regen-indicator")).toBeInTheDocument();
+    expect(screen.getByTestId("band").className).toMatch(/(^|\s)h-14(\s|$)/);
   });
 
   it("分隔符只夹在真的存在的两段之间，行首不留一个孤零零的「·」", () => {

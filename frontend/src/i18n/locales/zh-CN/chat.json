@@ -177,7 +177,8 @@
   },
   "chatPanel": {
     "actions": {
-      "rename": "重命名"
+      "rename": "重命名",
+      "regenerateTitle": "重新生成标题"
     },
     "compact": {
       "imageUnsupported": "/compact 不能和图片一起发送",
@@ -206,6 +207,7 @@
       "noActiveTurnToStop": "没有正在进行的对话可停止",
       "regenerate": "重新生成失败：{{msg}}",
       "rename": "重命名失败：{{msg}}",
+      "generateTitle": "生成标题失败：{{msg}}",
       "send": "发送失败：{{msg}}",
       "steerUnsupported": "当前引擎不支持在生成中追加消息，请等本轮结束后再发送",
       "stop": "停止失败：{{msg}}",

@@ -6528,7 +6528,7 @@ func TestRenameAndDelete(t *testing.T) {
 		convey.Convey("Rename 校验 title 长度", func() {
 			m := setupChatTest(t)
 			m.session.EXPECT().Find(ctx, int64(5)).Return(&chat_entity.Session{ID: 5, AgentID: 1, AgentStatus: "idle", Status: consts.ACTIVE}, nil)
-			m.session.EXPECT().Update(ctx, gomock.Any()).Return(nil)
+			m.session.EXPECT().UpdateTitle(ctx, int64(5), "new title", chat_entity.TitleSourceCustom, false).Return(true, nil)
 			_, err := m.svc.Rename(ctx, &chat_svc.RenameRequest{SessionID: 5, Title: "new title"})
 			assert.NoError(t, err)
 		})

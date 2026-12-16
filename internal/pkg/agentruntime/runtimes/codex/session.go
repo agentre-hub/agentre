@@ -75,6 +75,46 @@ func (a *cxClientAdapter) Exited() <-chan struct{} {
 	return sess.Exited()
 }
 
+func (a *cxClientAdapter) SessionEvents() <-chan codex.Event {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.SessionEvents()
+}
+
+func (a *cxClientAdapter) LastTurnID() string {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return ""
+	}
+	return sess.LastTurnID()
+}
+
+func (a *cxClientAdapter) SetThreadName(ctx context.Context, name string) error {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.SetThreadName(ctx, name)
+}
+
+func (a *cxClientAdapter) RequestThreadPrediction(ctx context.Context, sourceTurnID string) error {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.RequestThreadPrediction(ctx, sourceTurnID)
+}
+
 func (a *cxClientAdapter) Close(ctx context.Context) error {
 	a.streamMu.Lock()
 	sess := a.sess

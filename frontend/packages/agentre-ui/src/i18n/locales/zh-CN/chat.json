@@ -354,6 +354,12 @@
       "sendAfterAITitle": "AI 完成后插入",
       "stopTitle": "停止当前回合",
       "commandBanner": "命令模式 · 在项目目录直接执行 · 删除 ! 退出"
+    },
+    "promptSuggestion": {
+      "tabKey": "Tab",
+      "fill": "填入",
+      "dismiss": "关闭提示",
+      "dismissTitle": "关闭本轮提示 (Esc)"
     }
   },
   "contextMeter": {

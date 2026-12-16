@@ -129,6 +129,7 @@ type ChatSvc interface {
 	// 不被改写。见 fork.go。
 	Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, error)
 	Rename(ctx context.Context, req *RenameRequest) (*RenameResponse, error)
+	GenerateTitle(ctx context.Context, req *GenerateTitleRequest) (*GenerateTitleResponse, error)
 	// Delete 只删本机这一份，不往外传播 —— 入站删除（server / 别的设备发来的
 	// SESSION_DELETE）走它。
 	Delete(ctx context.Context, req *DeleteRequest) (*DeleteResponse, error)
@@ -351,6 +352,9 @@ type chatSvc struct {
 	// 同一进程重复起 watcher goroutine(每进程一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
+	// sessionHintsWatchers：processWatcherKey → struct{}。startSessionHintsWatcher 用它防
+	// 同一会话上的同一进程重复起会话级提示 watcher（prompt_suggestion / session_title_changed）。
+	sessionHintsWatchers sync.Map
 	// autoTurnsInFlight：sessionID(int64) → *int32 计数。driveAutonomousTurn 从读首条事件
 	// 前到收尾登记一次 —— 「此刻有一轮自主续轮在往最后那条 assistant 上写」。与
 	// autoWatchers 不同：监听器在会话整段生命周期都挂着，挂着 ≠ 有轮在跑。

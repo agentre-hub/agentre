@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentre-hub/agentre-ui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatSessionDetail } from "@/hooks/use-chat-session";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
@@ -239,5 +239,130 @@ describe("对话头部 · 分叉自", () => {
     const header = screen.getByTestId("chat-header");
     expect(header.textContent?.length ?? 0).toBeLessThan(500);
     expect(header.textContent).toContain("译".repeat(200) + "…");
+  });
+});
+
+describe("对话头部 · 双击改名与重新生成标题", () => {
+  it("双击标题直接触发 onRename", async () => {
+    const user = userEvent.setup();
+    const detail = session({ title: "双击改名测试" });
+    const onRename = vi.fn();
+
+    render(
+      <TooltipProvider>
+        <ChatPanelHeader
+          session={detail}
+          showNewSessionPrompt={false}
+          title={detail.title}
+          status="idle"
+          topline={null}
+          agentName="Claude Code"
+          metaTail=""
+          backgroundTasks={[]}
+          onClearCompletedTasks={() => {}}
+          canStop={false}
+          onStop={() => {}}
+          onRename={onRename}
+          onCopyLaunchCommand={() => {}}
+          onDelete={() => {}}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.dblClick(screen.getByRole("heading", { level: 2 }));
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith(detail);
+  });
+
+  it("仅在 canGenerateTitle 为真时在菜单展示重新生成标题，生成中显示小旋转指示器", async () => {
+    const user = userEvent.setup();
+    const detail = session({ title: "会话标题" });
+    const onRegenerateTitle = vi.fn();
+
+    const { rerender } = render(
+      <TooltipProvider>
+        <ChatPanelHeader
+          session={detail}
+          showNewSessionPrompt={false}
+          title={detail.title}
+          status="idle"
+          topline={null}
+          agentName="Claude Code"
+          metaTail=""
+          backgroundTasks={[]}
+          onClearCompletedTasks={() => {}}
+          canStop={false}
+          onStop={() => {}}
+          onRename={() => {}}
+          canGenerateTitle={false}
+          onRegenerateTitle={onRegenerateTitle}
+          onCopyLaunchCommand={() => {}}
+          onDelete={() => {}}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /more actions/i }));
+    expect(
+      screen.queryByRole("menuitem", { name: /regenerate title/i }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    rerender(
+      <TooltipProvider>
+        <ChatPanelHeader
+          session={detail}
+          showNewSessionPrompt={false}
+          title={detail.title}
+          status="idle"
+          topline={null}
+          agentName="Claude Code"
+          metaTail=""
+          backgroundTasks={[]}
+          onClearCompletedTasks={() => {}}
+          canStop={false}
+          onStop={() => {}}
+          onRename={() => {}}
+          canGenerateTitle
+          titleRegenerating={false}
+          onRegenerateTitle={onRegenerateTitle}
+          onCopyLaunchCommand={() => {}}
+          onDelete={() => {}}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /more actions/i }));
+    await user.click(
+      screen.getByRole("menuitem", { name: /regenerate title/i }),
+    );
+    expect(onRegenerateTitle).toHaveBeenCalledWith(detail.id);
+
+    rerender(
+      <TooltipProvider>
+        <ChatPanelHeader
+          session={detail}
+          showNewSessionPrompt={false}
+          title={detail.title}
+          status="idle"
+          topline={null}
+          agentName="Claude Code"
+          metaTail=""
+          backgroundTasks={[]}
+          onClearCompletedTasks={() => {}}
+          canStop={false}
+          onStop={() => {}}
+          onRename={() => {}}
+          canGenerateTitle
+          titleRegenerating
+          onRegenerateTitle={onRegenerateTitle}
+          onCopyLaunchCommand={() => {}}
+          onDelete={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    expect(
+      screen.getByTestId("chat-header-title-regenerating"),
+    ).toBeInTheDocument();
   });
 });

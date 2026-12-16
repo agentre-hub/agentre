@@ -9,20 +9,22 @@ import (
 type EventKind string
 
 const (
-	EventTextDelta        EventKind = "text_delta"
-	EventThinkingDelta    EventKind = "thinking_delta"
-	EventUserMessage      EventKind = "user_message"
-	EventPreToolUse       EventKind = "pre_tool_use"
-	EventPostToolUse      EventKind = "post_tool_use"
-	EventApprovalRequest  EventKind = "approval_request"
-	EventRequestUserInput EventKind = "request_user_input"
-	EventRequestResolved  EventKind = "request_resolved"
-	EventPlanUpdated      EventKind = "plan_updated"
-	EventUsage            EventKind = "usage"
-	EventCompactBoundary  EventKind = "compact_boundary"
-	EventRetry            EventKind = "retry"
-	EventDone             EventKind = "done"
-	EventError            EventKind = "error"
+	EventTextDelta           EventKind = "text_delta"
+	EventThinkingDelta       EventKind = "thinking_delta"
+	EventUserMessage         EventKind = "user_message"
+	EventPreToolUse          EventKind = "pre_tool_use"
+	EventPostToolUse         EventKind = "post_tool_use"
+	EventApprovalRequest     EventKind = "approval_request"
+	EventRequestUserInput    EventKind = "request_user_input"
+	EventRequestResolved     EventKind = "request_resolved"
+	EventPlanUpdated         EventKind = "plan_updated"
+	EventUsage               EventKind = "usage"
+	EventCompactBoundary     EventKind = "compact_boundary"
+	EventRetry               EventKind = "retry"
+	EventDone                EventKind = "done"
+	EventError               EventKind = "error"
+	EventPromptSuggestion    EventKind = "prompt_suggestion"
+	EventSessionTitleChanged EventKind = "session_title_changed"
 )
 
 type ToolSource string

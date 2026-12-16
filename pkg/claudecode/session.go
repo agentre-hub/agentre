@@ -115,6 +115,9 @@ type Session struct {
 	// 途中(sess-3110)。autoCh 不需要,自主续轮由 active 单槽位严格串行,交出第
 	// N+1 轮时第 N 轮必然已被 close,消费方永远走得下去。
 	subagentCh *orderedpipe.Pipe[*SubagentActivity]
+	// sessionEventsCh 承载会话级轮间异步通知(prompt_suggestion / session_title_changed)。
+	// 用无界 orderedpipe 保证 readLoop 永不因无人消费而阻塞；readLoop 收尾时关闭。
+	sessionEventsCh *orderedpipe.Pipe[Event]
 
 	// sideActivities 是主线轮活跃期间、按 owner(Agent 工具 tool_use_id)并行开着的
 	// 后台 subagent 活动轮。key 为 owner,一个 owner 一路。
@@ -190,6 +193,7 @@ func (c *Client) OpenSession(ctx context.Context, opts ...RunOption) (*Session, 
 		disallowedTools:      c.disallowedTools,
 		effort:               c.effort,
 		permissionPromptTool: c.permissionPromptTool,
+		promptSuggestions:    c.promptSuggestions,
 	}
 	for _, o := range opts {
 		o(&spec)
@@ -257,9 +261,10 @@ func newSession(p *process, rawSink func([]byte), sessionID string) *Session {
 		rawSink:      rawSink,
 		sessionID:    sessionID,
 		pendingTurns: make(chan *activeTurn, 4),
-		autoCh:       make(chan *AutoTurn, 8),
-		subagentCh:   orderedpipe.New[*SubagentActivity](),
-		readerDone:   make(chan struct{}),
+		autoCh:          make(chan *AutoTurn, 8),
+		subagentCh:      orderedpipe.New[*SubagentActivity](),
+		sessionEventsCh: orderedpipe.New[Event](),
+		readerDone:      make(chan struct{}),
 
 		sideActivities:     make(map[string]*activeTurn),
 		subagentToolUseIDs: make(map[string]struct{}),
@@ -340,6 +345,10 @@ func (s *Session) AutonomousTurns() <-chan *AutoTurn { return s.autoCh }
 // 它,每个 *SubagentActivity 是一轮独立事件流(见类型注释)。出口非阻塞(见 subagentCh):
 // 同一主线轮里可以并发挂多路活动,消费方串行认领也不会把 readLoop 卡住。
 func (s *Session) SubagentActivity() <-chan *SubagentActivity { return s.subagentCh.Out() }
+
+// SessionEvents 返回会话级异步通知流（prompt_suggestion / session_title_changed）。
+// 子进程退出、readLoop 收尾后关闭。
+func (s *Session) SessionEvents() <-chan Event { return s.sessionEventsCh.Out() }
 
 // readLoop 占住 scanner 整个子进程生命周期,把每帧 demux 到当前活跃轮。
 // 归属:某轮以「后台型 task_notification」开头 → 自主轮(经 AutonomousTurns 吐出);
@@ -830,6 +839,9 @@ func (s *Session) shutdownReader() {
 		default:
 			close(s.autoCh)
 			s.subagentCh.Close()
+			if s.sessionEventsCh != nil {
+				s.sessionEventsCh.Close()
+			}
 			return
 		}
 	}
@@ -901,6 +913,31 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 		// 两者都空 → 静默忽略 (前向兼容,可能是 CLI 引入了新字段)。
 		if f.Subtype == "status" {
 			return statusEvents(s.sessionID, f), false
+		}
+		if f.Subtype == "session_title_changed" {
+			if f.SessionID != "" {
+				s.sessionID = f.SessionID
+			}
+			if title := strings.TrimSpace(f.Title); title != "" && s.sessionEventsCh != nil {
+				s.sessionEventsCh.Push(Event{
+					Kind:      EventSessionTitleChanged,
+					SessionID: s.sessionID,
+					Text:      title,
+				})
+			}
+			return nil, false
+		}
+		return nil, false
+	case "prompt_suggestion":
+		if f.SessionID != "" {
+			s.sessionID = f.SessionID
+		}
+		if suggestion := strings.TrimSpace(f.Suggestion); suggestion != "" && s.sessionEventsCh != nil {
+			s.sessionEventsCh.Push(Event{
+				Kind:      EventPromptSuggestion,
+				SessionID: s.sessionID,
+				Text:      suggestion,
+			})
 		}
 		return nil, false
 	case "assistant":
@@ -1264,6 +1301,109 @@ func setPermissionModeResponseErr(resp controlResponse) error {
 		return fmt.Errorf("claudecode: set_permission_mode rejected: %s", resp.Error)
 	}
 	return fmt.Errorf("claudecode: set_permission_mode rejected (subtype=%q)", resp.Subtype)
+}
+
+// sendControlRequest 向 CLI 写一帧 control_request 并等待对应 request_id 的 control_response。
+func (s *Session) sendControlRequest(ctx context.Context, subtype string, request map[string]any) (controlResponse, error) {
+	s.stdinMu.Lock()
+	if s.closed {
+		s.stdinMu.Unlock()
+		return controlResponse{}, errors.New("claudecode: session closed")
+	}
+	reqID := newControlRequestID()
+	ch := make(chan controlResponse, 1)
+	s.ctrlMu.Lock()
+	if s.ctrlPending == nil {
+		s.ctrlPending = map[string]chan controlResponse{}
+	}
+	s.ctrlPending[reqID] = ch
+	s.ctrlMu.Unlock()
+
+	frame := map[string]any{
+		"type":       "control_request",
+		"request_id": reqID,
+		"request":    request,
+	}
+	enc, mErr := json.Marshal(frame)
+	if mErr != nil {
+		s.stdinMu.Unlock()
+		s.forgetControlRequest(reqID)
+		return controlResponse{}, mErr
+	}
+	if _, err := fmt.Fprintf(s.proc.stdin, "%s\n", enc); err != nil {
+		s.stdinMu.Unlock()
+		s.forgetControlRequest(reqID)
+		return controlResponse{}, err
+	}
+	s.stdinMu.Unlock()
+
+	defer s.forgetControlRequest(reqID)
+	select {
+	case <-ctx.Done():
+		return controlResponse{}, ctx.Err()
+	case <-s.readerDone:
+		return controlResponse{}, s.controlRequestAbortedErr(subtype)
+	case resp := <-ch:
+		return resp, nil
+	}
+}
+
+// RenameSession 写一帧 control_request{subtype:"rename_session"} 同步会话标题到 CLI。
+func (s *Session) RenameSession(ctx context.Context, title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return errors.New("claudecode: rename_session requires non-empty title")
+	}
+	resp, err := s.sendControlRequest(ctx, "rename_session", map[string]any{
+		"subtype": "rename_session",
+		"title":   title,
+		"source":  "host",
+	})
+	if err != nil {
+		return err
+	}
+	if resp.Subtype == "success" {
+		return nil
+	}
+	if resp.Error != "" {
+		return fmt.Errorf("claudecode: rename_session rejected: %s", resp.Error)
+	}
+	return fmt.Errorf("claudecode: rename_session rejected (subtype=%q)", resp.Subtype)
+}
+
+// GenerateSessionTitle 写一帧 control_request{subtype:"generate_session_title"} 请 CLI
+// 原生生成会话短标题。persist=true 时 CLI 同时写入会话 transcript。
+func (s *Session) GenerateSessionTitle(ctx context.Context, description string, persist bool) (string, error) {
+	req := map[string]any{
+		"subtype": "generate_session_title",
+		"persist": persist,
+	}
+	if desc := strings.TrimSpace(description); desc != "" {
+		req["description"] = desc
+	}
+	resp, err := s.sendControlRequest(ctx, "generate_session_title", req)
+	if err != nil {
+		return "", err
+	}
+	if resp.Subtype != "success" {
+		if resp.Error != "" {
+			return "", fmt.Errorf("claudecode: generate_session_title rejected: %s", resp.Error)
+		}
+		return "", fmt.Errorf("claudecode: generate_session_title rejected (subtype=%q)", resp.Subtype)
+	}
+	var payload struct {
+		Title string `json:"title"`
+	}
+	if len(resp.Response) > 0 {
+		if err := json.Unmarshal(resp.Response, &payload); err != nil {
+			return "", fmt.Errorf("claudecode: decode generate_session_title response: %w", err)
+		}
+	}
+	title := strings.TrimSpace(payload.Title)
+	if title == "" {
+		return "", errors.New("claudecode: generate_session_title returned empty title")
+	}
+	return title, nil
 }
 
 // newControlRequestID 生成 v4 UUID 作 request_id。crypto/rand 失败时退到

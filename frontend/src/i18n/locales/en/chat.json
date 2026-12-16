@@ -177,7 +177,8 @@
   },
   "chatPanel": {
     "actions": {
-      "rename": "Rename"
+      "rename": "Rename",
+      "regenerateTitle": "Regenerate Title"
     },
     "compact": {
       "imageUnsupported": "/compact cannot be sent with images",
@@ -206,6 +207,7 @@
       "noActiveTurnToStop": "No in-flight turn to stop",
       "regenerate": "Regeneration failed: {{msg}}",
       "rename": "Rename failed: {{msg}}",
+      "generateTitle": "Generate title failed: {{msg}}",
       "send": "Send failed: {{msg}}",
       "steerUnsupported": "This engine cannot accept messages mid-turn. Wait for the current turn to finish.",
       "stop": "Stop failed: {{msg}}",

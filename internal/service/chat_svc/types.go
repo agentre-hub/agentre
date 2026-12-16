@@ -120,6 +120,12 @@ const (
 	StreamPluginPage ChatStreamEventKind = "plugin_page"
 	// StreamPluginNotice 会话开始时已授权插件不可用时发出行内提示。
 	StreamPluginNotice ChatStreamEventKind = "plugin_notice"
+	// StreamPromptSuggestion 经会话级流 AutonomousStreamName(sessionID) 推送：
+	// 底层 CLI 轮末异步预测的下一条用户输入（瞬时态，不落库）。
+	StreamPromptSuggestion ChatStreamEventKind = "prompt_suggestion"
+	// StreamSessionTitle 经会话级流 AutonomousStreamName(sessionID) 推送：
+	// 会话标题更新（自动生成、手动改名、外部 CLI 推送改名），供顶栏/Tab/侧栏即时同步。
+	StreamSessionTitle ChatStreamEventKind = "session_title"
 )
 
 // ChatStreamEvent 是 EventsEmit 出去的统一 payload。
@@ -167,6 +173,10 @@ type ChatStreamEvent struct {
 	// StreamPluginPage / StreamPluginNotice 事件填充。
 	PluginPage   *ChatBlockPluginPage   `json:"pluginPage,omitempty"`
 	PluginNotice *ChatBlockPluginNotice `json:"pluginNotice,omitempty"`
+
+	// StreamPromptSuggestion / StreamSessionTitle 载荷（会话级异步事件）。
+	PromptSuggestion string `json:"promptSuggestion,omitempty"`
+	SessionTitle     string `json:"sessionTitle,omitempty"`
 
 	// subagent 内部产生的 tool_use / tool_result 在这里附上外层 Agent.tool_use_id；
 	// 主 agent 自己的工具留空。前端据此把子 block 从主 transcript 移走，挂到父卡。
@@ -1206,6 +1216,13 @@ type RenameRequest struct {
 	Title     string `json:"title"`
 }
 type RenameResponse struct{}
+
+type GenerateTitleRequest struct {
+	SessionID int64 `json:"sessionId"`
+}
+type GenerateTitleResponse struct {
+	Title string `json:"title"`
+}
 
 type DeleteRequest struct {
 	SessionID int64 `json:"sessionId"`

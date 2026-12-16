@@ -148,6 +148,10 @@ type SessionRepo interface {
 	// agent_status=running / last_message_at 会被那份旧快照原样拍回去,会话在库里退
 	// 回 idle(sess-2974)。所以这里只碰 context_window 一列。
 	UpdateContextWindow(ctx context.Context, sessionID int64, tokens int) error
+	// UpdateTitle 窄写 title 与 title_source，不碰轮中状态列。
+	// onlyIfNotCustom=true 时在 WHERE 里守 title_source != 'custom'，保证并发手动改名
+	// 不会被异步自动标题覆盖；返回是否真的更新了行。
+	UpdateTitle(ctx context.Context, sessionID int64, title, titleSource string, onlyIfNotCustom bool) (updated bool, err error)
 	// SaveMemorySnapshot 在会话首个回合存下它的记忆快照(spec 2026-11-11 决策 11),
 	// 空串同样是一份快照:「这条会话不带记忆」也在首个回合定下。只在还没取过时写入,
 	// saved=false 表示这条会话早已有快照(或已不存在),调用方应改用库里那份。快照两列
@@ -811,6 +815,23 @@ func (r *sessionRepo) UpdateReasoningEffort(ctx context.Context, sessionID int64
 			"reasoning_effort": effort,
 			"updatetime":       time.Now().UnixMilli(),
 		}).Error
+}
+
+func (r *sessionRepo) UpdateTitle(ctx context.Context, sessionID int64, title, titleSource string, onlyIfNotCustom bool) (bool, error) {
+	q := db.Ctx(ctx).Model(&chat_entity.Session{}).
+		Where("id = ? AND status = ?", sessionID, consts.ACTIVE)
+	if onlyIfNotCustom {
+		q = q.Where("title_source != ?", chat_entity.TitleSourceCustom)
+	}
+	res := q.Updates(map[string]any{
+		"title":        title,
+		"title_source": titleSource,
+		"updatetime":   time.Now().UnixMilli(),
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 func (r *sessionRepo) UpdateContextWindow(ctx context.Context, sessionID int64, tokens int) error {
