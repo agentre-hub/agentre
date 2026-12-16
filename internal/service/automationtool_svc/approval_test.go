@@ -12,6 +12,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/automationtool_svc/mock_automationtool_svc"
@@ -49,17 +50,17 @@ func callWrite(s *automationtoolSvc, body, token string) (*httptest.ResponseReco
 }
 
 // approveWith 让审批卡返回 allow 并记下卡片内容。
-func approveWith(d *writeDeps, allow bool, seen func(*blocks.ToolApprovalBlock)) chan bool {
-	ch := make(chan bool, 1)
+func approveWith(d *writeDeps, allow bool, seen func(*blocks.ToolApprovalBlock)) chan agenttool.Decision {
+	ch := make(chan agenttool.Decision, 1)
 	d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+		DoAndReturn(func(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 			if seen != nil {
 				seen(blk)
 			}
 			return ch, nil
 		})
 	if !allow {
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", "").Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", "", gomock.Any()).Return(nil)
 	}
 	return ch
 }
@@ -86,7 +87,7 @@ func TestAutomationApproval_CreateApproved(t *testing.T) {
 				mu.Unlock()
 				return &automation_svc.AutomationItem{ID: 5, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_create","arguments":{
@@ -94,7 +95,7 @@ func TestAutomationApproval_CreateApproved(t *testing.T) {
 			"schedule":{"enabled":true,"cron":"0 9 * * *","timezone":"Asia/Shanghai"},
 			"source":{"enabled":true,"interpreter":"bash","script":"echo '{\"items\":[]}'"},
 			"action":{"agentId":11,"projectId":4,"prompt":"汇总 {{date}}"}}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		mu.Lock()
@@ -137,7 +138,7 @@ func TestAutomationApproval_CreateRedactsSecretOnCard(t *testing.T) {
 				mu.Unlock()
 				return &automation_svc.AutomationItem{ID: 5, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_create","arguments":{
@@ -145,7 +146,7 @@ func TestAutomationApproval_CreateRedactsSecretOnCard(t *testing.T) {
 			"source":{"enabled":true,"interpreter":"bash","script":"echo {}","env":[
 				{"key":"GH_TOKEN","value":"s3cr3t","secret":true},
 				{"key":"BASE_URL","value":"https://api.example","secret":false}]}}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -173,7 +174,7 @@ func TestAutomationApproval_Denied(t *testing.T) {
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_create","arguments":{"name":"x","action":{"agentId":11,"prompt":"p"}}}}`, token)
-		ch <- false
+		ch <- agenttool.Decision{Kind: agenttool.DecisionDeny}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "拒绝")
@@ -188,11 +189,11 @@ func TestAutomationApproval_CreateExecFails(t *testing.T) {
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
 		ch := approveWith(d, true, nil)
 		d.automations.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil, context.DeadlineExceeded)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_create","arguments":{"name":"x","action":{"agentId":11,"prompt":"p"}}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "执行失败")
@@ -216,11 +217,11 @@ func TestAutomationApproval_UpdateKeepsOmittedFields(t *testing.T) {
 				mu.Unlock()
 				return &automation_svc.AutomationItem{ID: req.ID, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_update","arguments":{"id":3,"name":"新名字"}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -262,11 +263,11 @@ func TestAutomationApproval_UpdateMergesNestedFields(t *testing.T) {
 				mu.Unlock()
 				return &automation_svc.AutomationItem{ID: req.ID, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_update","arguments":{"id":3,"schedule":{"cron":"*/5 * * * *"}}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -297,11 +298,11 @@ func TestAutomationApproval_UpdateSourcePartial(t *testing.T) {
 				mu.Unlock()
 				return &automation_svc.AutomationItem{ID: req.ID, Name: req.Name}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_update","arguments":{"id":3,"source":{"enabled":false}}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -331,11 +332,11 @@ func TestAutomationApproval_RunDryRun(t *testing.T) {
 				mu.Unlock()
 				return &automation_svc.DryRunResult{ExitCode: 0, NewCount: 2, Prompt: "渲染后的提示词"}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_run","arguments":{"id":3,"dryRun":true}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 
@@ -363,11 +364,11 @@ func TestAutomationApproval_RunReal(t *testing.T) {
 		ch := approveWith(d, true, nil)
 		d.automations.EXPECT().RunNow(gomock.Any(), int64(3)).
 			Return(&automation_svc.TriggerResult{Outcome: "started", RunID: 200, Status: "running"}, nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_run","arguments":{"id":3}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		body := w.Body.String()
@@ -384,11 +385,11 @@ func TestAutomationApproval_RunReal(t *testing.T) {
 		ch := approveWith(d, true, nil)
 		d.automations.EXPECT().RunNow(gomock.Any(), int64(3)).
 			Return(&automation_svc.TriggerResult{Outcome: "sent", Status: "sent", DeviceName: "Mac Studio"}, nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_run","arguments":{"id":3}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "已发送给 Mac Studio")
@@ -403,11 +404,11 @@ func TestAutomationApproval_DeleteApproved(t *testing.T) {
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(hookEnabledAgent(7), nil)
 		ch := approveWith(d, true, nil)
 		d.automations.EXPECT().Delete(gomock.Any(), int64(3)).Return(nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_delete","arguments":{"id":3}}}`, token)
-		ch <- true
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "已删除")

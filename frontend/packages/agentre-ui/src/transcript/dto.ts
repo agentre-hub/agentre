@@ -273,6 +273,8 @@ export interface TranscriptBlockExecApproval {
   resolvedAtMs?: number;
 }
 
+export type ToolApprovalDecisionDTO = "once" | "session" | "always" | "deny";
+
 export interface TranscriptBlockToolApproval {
   toolKey: string;
   requestId: string;
@@ -280,6 +282,53 @@ export interface TranscriptBlockToolApproval {
   toolInput?: Record<string, unknown>;
   status: string;
   result?: string;
+  /** 归属插件时的同步标识、显示名与图标。 */
+  pluginSyncId?: string;
+  pluginName?: string;
+  pluginIcon?: string;
+  /** 本次审批开放的决议选项（取值见 ToolApprovalDecisionDTO）；包含 session / always 时呈现四选卡。 */
+  offers?: string[];
+  /** 终态实际生效的决议："once" | "session" | "always" | "deny"。 */
+  decision?: string;
+  /** 由谁从何处处理（例如外部绑定成员经插件回复）。 */
+  answeredBy?: string;
+}
+
+export interface TranscriptBlockPluginPage {
+  pluginSyncId: string;
+  pluginName: string;
+  pluginIcon?: string;
+  tool: string;
+  callId: string;
+  html: string;
+  resultJson?: unknown;
+  toolInput?: Record<string, unknown>;
+  domains?: string[];
+}
+
+export interface TranscriptBlockPluginNotice {
+  pluginSyncId: string;
+  pluginName: string;
+  pluginIcon?: string;
+  state: string;
+  reason?: string;
+}
+
+/** 标记一条用户消息或会话由哪个应用或插件回调发起。 */
+export interface TranscriptTurnOrigin {
+  kind: "app" | "plugin" | (string & {});
+  name: string;
+  person?: string;
+}
+
+/** 用户通过对话卡片按钮回话时附带的结构化答案（随用户消息落转录，用于推导卡片定格态）。 */
+export interface TranscriptCardAnswer {
+  digest: string;
+  index: number;
+  action?: string;
+  buttonText?: string;
+  /** 支持服务端落库的 JSON 字符串、已解析对象或 wire 原始字节。 */
+  valuesJson?: unknown;
 }
 
 export interface TranscriptBlockCompactBoundary {
@@ -331,6 +380,12 @@ export interface TranscriptBlock {
   toolPermission?: TranscriptBlockToolPermission;
   execApproval?: TranscriptBlockExecApproval;
   toolApproval?: TranscriptBlockToolApproval;
+  pluginPage?: TranscriptBlockPluginPage;
+  pluginNotice?: TranscriptBlockPluginNotice;
+  /** 用户消息文本块附带的外部发起来源（应用或插件回调）。 */
+  origin?: TranscriptTurnOrigin;
+  /** 用户消息文本块附带的卡片回话结构化答案（推导对应卡片定格态，不作为正文展示）。 */
+  cardAnswer?: TranscriptCardAnswer;
   canonical?: CanonicalDTO;
   compact?: TranscriptBlockCompactBoundary;
   raw?: Record<string, unknown>;

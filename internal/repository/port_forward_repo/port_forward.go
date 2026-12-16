@@ -45,6 +45,10 @@ type PortForwardRepo interface {
 	// 只改 enabled 一列。
 	SetEnabled(ctx context.Context, id int64, enabled bool) (int64, error)
 
+	// UpdateTarget 就地更新一条映射的端口、目标与启用状态，保持主键 ID 不变，
+	// 供程序应用换端口恢复与停机泊位复用；返回受影响行数（0 = 没有这一行）。
+	UpdateTarget(ctx context.Context, id int64, port int, target string, enabled bool) (int64, error)
+
 	// Delete 删除一条映射，返回受影响行数（0 = 没有这一行，删除保持幂等）。
 	Delete(ctx context.Context, id int64) (int64, error)
 }
@@ -104,6 +108,18 @@ func (r *portForwardRepo) SetEnabled(ctx context.Context, id int64, enabled bool
 	res := db.Ctx(ctx).Model(&port_forward_entity.PortForward{}).
 		Where("id = ?", id).
 		Updates(map[string]any{
+			"enabled":    enabled,
+			"updatetime": time.Now().UnixMilli(),
+		})
+	return res.RowsAffected, res.Error
+}
+
+func (r *portForwardRepo) UpdateTarget(ctx context.Context, id int64, port int, target string, enabled bool) (int64, error) {
+	res := db.Ctx(ctx).Model(&port_forward_entity.PortForward{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"port":       port,
+			"target":     target,
 			"enabled":    enabled,
 			"updatetime": time.Now().UnixMilli(),
 		})

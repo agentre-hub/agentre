@@ -9,8 +9,10 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -104,15 +106,20 @@ type DispatchedSessionRequest struct {
 	EngineProfileID int64
 	// Device 是点名要跑的设备（空 = 按派发规则选）：完整指纹、设备名或本机的保留写法，
 	// 解析规则与 agrctl --device 同一份。
-	Device    devicefp.Carrier
-	Title     string
-	Text      string
-	Images    []SendImage
-	Overrides CtlOverrides
+	Device      devicefp.Carrier
+	Title       string
+	Text        string
+	Images      []SendImage
+	Origin      *agentruntime.TurnOrigin
+	EventOrigin *pluginevents.Origin
+	Overrides   CtlOverrides
 	// Isolated 是隔离子会话（agrctl --isolated）：无头运行，不推正常轮起始事件。
 	Isolated bool
 	// Follow 让本方法在起轮之前订阅这一轮的终态（自动化跟随、agrctl --wait）。
 	Follow bool
+	// AfterCreate 在会话建好、设备钉住、覆盖写好之后、起轮之前调用（如外部应用/插件登记
+	// 会话归属并记录插件触发轮次）。返回的 undo 只在 Send 失败时调用。
+	AfterCreate func(ctx context.Context, target *CtlConversation) (undo func(), err error)
 	// BeforeSend 在会话建好、覆盖写好之后、起轮之前调用：派发关系与子代理卡都必须早于 Send
 	// 登记。它交回要不要跟随这一轮，以及一个由调用方自己释放的收尾函数（起轮失败时本方法
 	// 代为释放，因为那时调用方拿不到结果）。
@@ -188,6 +195,14 @@ func StartDispatchedSession(
 	if err := conv.ApplyCtlOverrides(ctx, sessionID, req.Overrides); err != nil {
 		return nil, &CtlDispatchError{Step: CtlDispatchStepOverrides, Err: err}
 	}
+	var undoCreate func()
+	if req.AfterCreate != nil {
+		undo, err := req.AfterCreate(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		undoCreate = undo
+	}
 
 	out := &DispatchedSession{
 		SessionID: sessionID, Device: device, DeviceName: deviceName,
@@ -205,9 +220,13 @@ func StartDispatchedSession(
 	}
 	sendResp, err := chat.Send(ctx, &SendRequest{
 		SessionID: sessionID, AgentID: req.AgentID, Text: req.Text, Images: req.Images,
+		Origin: req.Origin, EventOrigin: req.EventOrigin,
 		EmitTurnStartedBypass: req.Isolated,
 	})
 	if err != nil {
+		if undoCreate != nil {
+			undoCreate()
+		}
 		out.CancelObserve()
 		if out.Release != nil {
 			out.Release()

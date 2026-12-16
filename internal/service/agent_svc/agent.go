@@ -11,10 +11,12 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/treecycle"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -43,6 +45,7 @@ type AgentSvc interface {
 	DeleteAvatar(ctx context.Context, req *DeleteAvatarRequest) (*DeleteAvatarResponse, error)
 	SetPinned(ctx context.Context, req *SetPinnedRequest) (*SetPinnedResponse, error)
 	SetMemoryEnabled(ctx context.Context, req *SetMemoryEnabledRequest) (*SetMemoryEnabledResponse, error)
+	SetUIEnabled(ctx context.Context, req *SetUIEnabledRequest) (*SetUIEnabledResponse, error)
 	Reorder(ctx context.Context, req *ReorderAgentsRequest) error
 	// 成员的执行设置（spec 2026-11-25），见 engine.go。
 	GetMemberEngine(ctx context.Context, req *GetMemberEngineRequest) (*MemberEngineView, error)
@@ -80,6 +83,7 @@ func (s *agentSvc) Create(ctx context.Context, req *CreateAgentRequest) (*Create
 		ParentAgentID: req.ParentAgentID,
 		Status:        consts.ACTIVE,
 		MemoryEnabled: true,
+		UIEnabled:     true,
 		Createtime:    now,
 		Updatetime:    now,
 	}
@@ -143,6 +147,9 @@ func (s *agentSvc) Update(ctx context.Context, req *UpdateAgentRequest) (*Update
 	existing.AvatarIcon = strings.TrimSpace(req.AvatarIcon)
 	existing.SetPrompt(req.Prompt)
 	existing.SetTools(toolsFromDTO(req.Tools))
+	if req.UIEnabled != nil {
+		existing.UIEnabled = *req.UIEnabled
+	}
 	existing.Updatetime = s.now()
 	if err := existing.Check(ctx); err != nil {
 		return nil, err
@@ -248,6 +255,7 @@ func (s *agentSvc) Delete(ctx context.Context, req *DeleteAgentRequest) (*Delete
 		return nil, i18n.NewError(ctx, code.AgentSystemImmutable)
 	}
 	var memoryTombstones []sync_svc.LocalChange
+	var updatedPlugins []*plugin_entity.Plugin
 	err = s.tx.RunInTx(ctx, func(txCtx context.Context) error {
 		if err := agent_repo.Agent().ClearLeadOfDepartment(txCtx, existing.ID); err != nil {
 			return err
@@ -261,6 +269,11 @@ func (s *agentSvc) Delete(ctx context.Context, req *DeleteAgentRequest) (*Delete
 		if err != nil {
 			return err
 		}
+		// 从插件的授权列表与 link.create_agent_sync_ids 中摘除该 Agent，与删除同事务落库。
+		updatedPlugins, err = removeAgentFromPlugins(txCtx, existing.SyncID)
+		if err != nil {
+			return err
+		}
 		return agent_repo.Agent().Delete(txCtx, existing.ID)
 	})
 	if err != nil {
@@ -269,6 +282,14 @@ func (s *agentSvc) Delete(ctx context.Context, req *DeleteAgentRequest) (*Delete
 	// 记忆是硬删，墓碑只能凭删前读到的元数据，提交成功之后才发。
 	for _, ch := range memoryTombstones {
 		sync_svc.Notify(ctx, ch)
+	}
+	for _, p := range updatedPlugins {
+		if !p.LocalOnly {
+			sync_svc.NotifyUpdate(ctx, syncwire.KindPlugin, p.ID, p.SyncMeta)
+		}
+	}
+	if len(updatedPlugins) > 0 {
+		sync_svc.NotifyConfigChanged(syncwire.KindPlugin)
 	}
 	// 成员关系随它一并落墓碑，级联在同步层展开（R6）。
 	sync_svc.NotifyDelete(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
@@ -351,6 +372,48 @@ func (s *agentSvc) SetMemoryEnabled(ctx context.Context, req *SetMemoryEnabledRe
 	sync_svc.NotifyUpdate(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindAgent)
 	return &SetMemoryEnabledResponse{ID: existing.ID, Enabled: req.Enabled}, nil
+}
+
+// SetUIEnabled 切换 Agent 的画界面开关。
+func (s *agentSvc) SetUIEnabled(ctx context.Context, req *SetUIEnabledRequest) (*SetUIEnabledResponse, error) {
+	existing, err := agent_repo.Agent().Find(ctx, req.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, i18n.NewError(ctx, code.AgentNotFound)
+	}
+	if err := agent_repo.Agent().SetUIEnabled(ctx, existing.ID, req.Enabled); err != nil {
+		return nil, err
+	}
+	sync_svc.NotifyUpdate(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
+	sync_svc.NotifyConfigChanged(syncwire.KindAgent)
+	return &SetUIEnabledResponse{ID: existing.ID, Enabled: req.Enabled}, nil
+}
+
+func removeAgentFromPlugins(ctx context.Context, agentSyncID string) ([]*plugin_entity.Plugin, error) {
+	if agentSyncID == "" {
+		return nil, nil
+	}
+	plugins, err := plugin_repo.Plugin().List(ctx)
+	if err != nil || len(plugins) == 0 {
+		return nil, err
+	}
+	var updated []*plugin_entity.Plugin
+	for _, p := range plugins {
+		changed, err := p.RemoveAgentSyncID(agentSyncID)
+		if err != nil {
+			return nil, err
+		}
+		if !changed {
+			continue
+		}
+		if err := plugin_repo.Plugin().Update(ctx, p); err != nil {
+			return nil, err
+		}
+		updated = append(updated, p)
+	}
+	return updated, nil
 }
 
 func validateAvatarDataURL(ctx context.Context, dataURL string) error {
@@ -478,6 +541,7 @@ func toItem(a *agent_entity.Agent) *AgentItem {
 		ParentAgentID: a.ParentAgentID,
 		SortOrder:     a.SortOrder,
 		Pinned:        a.Pinned,
+		UIEnabled:     a.UIEnabled,
 		Prompt:        a.GetPrompt(),
 		Tools:         tools,
 		Createtime:    a.Createtime,

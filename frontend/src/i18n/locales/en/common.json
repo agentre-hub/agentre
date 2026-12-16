@@ -67,6 +67,7 @@
     "chatPendingApprovals_other": ", {{count}} approvals pending",
     "issues": "Board",
     "org": "Organization",
+    "plugins": "Plugins",
     "projects": "Projects",
     "settings": "Settings",
     "settingsUpdateAvailable": "Settings (update available)"

@@ -2,7 +2,16 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 
-import { Badge, Button } from "@agentre-hub/agentre-ui";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@agentre-hub/agentre-ui";
 
 import {
   GetCtlSkillStatus,
@@ -42,6 +51,7 @@ export function CtlSkillPanel() {
   const { t } = useTranslation();
   const [info, setInfo] = React.useState<ctlskill.Info | null>(null);
   const [pending, setPending] = React.useState<PendingAction>(null);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -76,6 +86,7 @@ export function CtlSkillPanel() {
   }, [t]);
 
   const handleUninstall = React.useCallback(async () => {
+    setConfirmOpen(false);
     setPending("uninstall");
     try {
       const next = await UninstallCtlSkill();
@@ -148,7 +159,7 @@ export function CtlSkillPanel() {
           <Button
             type="button"
             variant="outline"
-            onClick={handleUninstall}
+            onClick={() => setConfirmOpen(true)}
             disabled={pending !== null}
           >
             {pending === "uninstall" ? (
@@ -173,6 +184,35 @@ export function CtlSkillPanel() {
           </Button>
         )}
       </div>
+
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {t("settings.ctlSkill.confirmUninstall.title")}
+            </DialogTitle>
+            <DialogDescription>
+              {t("settings.ctlSkill.confirmUninstall.description")}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmOpen(false)}
+            >
+              {t("settings.ctlSkill.actions.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleUninstall}
+            >
+              {t("settings.ctlSkill.actions.confirmUninstall")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

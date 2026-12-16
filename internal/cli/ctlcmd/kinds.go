@@ -46,9 +46,10 @@ var (
 	kindModel      = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MODEL, name: "model", plural: "models"}
 	kindEngine     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_ENGINE, name: "engine", plural: "engines"}
 	kindMemory     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MEMORY, name: "memory", plural: "memories"}
+	kindApp        = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_APP, name: "app", plural: "apps"}
 	kindAutomation = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_AUTOMATION, name: "automation", plural: "automations"}
 
-	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory, kindAutomation}
+	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory, kindApp, kindAutomation}
 )
 
 // lookupKind 接受单数、复数与短名。
@@ -83,6 +84,7 @@ func init() {
 	initModelFlags()
 	initEngineFlags()
 	initMemoryFlags()
+	initAppFlags()
 	initAutomationFlags()
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/portforward"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/automationtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -28,6 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/data_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/orgtool_svc"
+	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	watcher "github.com/agentre-hub/agentre/internal/service/remote_device_watcher_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
@@ -112,6 +114,10 @@ type App struct {
 	// 懒装配:零值 App(单测里直接构造的那种)与 NewApp 出来的都得能用。
 	portForwardsMu sync.Mutex
 	portForwards   *portforward.Listeners
+
+	// relayForwards 保存经账号中继打开的远端桌面端应用监听，Shutdown 时统一关闭。
+	relayForwardsMu sync.Mutex
+	relayForwards   map[string]*portforward.Listeners
 
 	lastImportPath   string
 	lastImportPathMu sync.Mutex
@@ -225,8 +231,30 @@ func (a *App) Startup(ctx context.Context) {
 	if s := sync_svc.Default(); s != nil {
 		s.SetEmitter(func(kinds []string) {
 			wailsruntime.EventsEmit(a.ctx, sync_svc.AppliedEvent, kinds)
+			if p := plugin_svc.Plugin(); p != nil {
+				p.OnSyncApplied(context.Background(), kinds)
+			}
+			if appSvc := app_svc.App(); appSvc != nil {
+				appSvc.OnSyncApplied(context.Background(), kinds)
+			}
 		})
 	}
+	if p := plugin_svc.Plugin(); p != nil {
+		p.SetEmitter(func() {
+			wailsruntime.EventsEmit(a.ctx, plugin_svc.PluginsChangedEvent)
+		})
+	}
+	bootstrap.PluginBoot(context.Background())
+	if appSvc := app_svc.App(); appSvc != nil {
+		appSvc.SetEmitter(func() {
+			wailsruntime.EventsEmit(a.ctx, app_svc.AppsChangedEvent)
+		})
+		appSvc.SetAccessPromptEmitter(func(prompt app_svc.AppAgentAccessPrompt) {
+			wailsruntime.EventsEmit(a.ctx, app_svc.AppAgentAccessRequestEvent, prompt)
+		})
+		appSvc.SetRemoteForwardOpener(a.openRemoteAppForward)
+	}
+	bootstrap.AppBoot(context.Background())
 	a.watchDevicesChanged(sync_svc.Default())
 	bootstrap.SyncBoot(context.Background())
 	// 本机设备情况的周期变化检查:装了 / 升级了 CLI、登录态变了就报给 server。
@@ -397,6 +425,7 @@ func (a *App) Shutdown(ctx context.Context) {
 		// 们各自握着一条**长活**的连接池租约,必须赶在 cleanupResources 关掉整个
 		// 连接池之前还回去,否则那些 entry 的引用计数永远降不下来。
 		a.forwards().CloseAll()
+		a.closeAllRelayAppForwards()
 		go func() {
 			logger.Ctx(ctx).Info("app.Shutdown: shutdown cleanup scheduled")
 			a.shutdownCleanup(context.WithoutCancel(ctx))
@@ -532,6 +561,9 @@ func (a *App) cleanupResources(ctx context.Context) {
 	if a.terminalSvc != nil {
 		a.terminalSvc.Shutdown()
 	}
+	// 优雅停止全部插件与本机程序应用子进程、事件发布器与回环监听，不留孤儿进程。
+	_ = bootstrap.AppShutdown(ctx)
+	_ = bootstrap.PluginShutdown(ctx)
 	logger.Ctx(ctx).Info("app shutdown")
 }
 
@@ -694,6 +726,11 @@ func (a *App) registerChatService() {
 	automationtool_svc.Default().RegisterDeps(
 		automation_svc.Automation(), agent_repo.Agent(), chat_svc.Chat(),
 	)
+
+	// plugin_svc 的聊天端口（插件工具审批 + plugin_page / plugin_notice 落块）同样在 RegisterChat 之后注入。
+	if p := plugin_svc.Plugin(); p != nil {
+		p.RegisterChatPort(chat_svc.Chat())
+	}
 }
 
 // Info returns app build and runtime metadata.

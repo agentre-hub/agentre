@@ -36,13 +36,13 @@ func (s *automationtoolSvc) newMCPServer() *agenttool.Server {
 			"automation_get":  s.handleGet,
 		},
 		Write: &agenttool.WriteGate{
-			Begin: func(ctx context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan bool, error) {
+			Begin: func(ctx context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan agenttool.Decision, error) {
 				return s.approval.BeginToolApproval(ctx, sessionID, &blocks.ToolApprovalBlock{
 					ToolKey: agenttool.KeyHook, RequestID: requestID, ToolName: tool, ToolInput: input, Status: "pending",
 				})
 			},
-			Finish: func(ctx context.Context, sessionID int64, requestID, status, result string) error {
-				return s.approval.FinishToolApproval(ctx, sessionID, requestID, status, result)
+			Finish: func(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error {
+				return s.approval.FinishToolApproval(ctx, sessionID, requestID, status, result, decision)
 			},
 			// 审批卡不该看到密钥明文:卡片只显示占位,执行仍拿原始参数。
 			RedactInput: redactWriteInput,

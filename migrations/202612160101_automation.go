@@ -5,16 +5,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612140102 新建自动化（spec docs/specs/2026-12-10-automation.md「数据与兼容」）：
+// migration202612160101 新建自动化（spec docs/specs/2026-12-10-automation.md「数据与兼容」）：
 // 自动化定义（带六列账号级同步元数据）、运行记录、去重记录三类数据。旧的 hooks /
 // hook_events 表不在这里删除：hook 模块仍在读它们，提前删表会让仍在运行的调度器
 // 查到不存在的表；它们随 hook 模块整体移除时再一并删除。
 //
 // 运行状态列叫 run_status：status 在各表是软删标记（int），两者语义不同。运行记录与
 // 去重记录不参与同步，所以不带同步元数据列。
-func migration202612140102() *gormigrate.Migration {
+func migration202612160101() *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID: "202612140102",
+		ID: "202612160101",
 		Migrate: func(tx *gorm.DB) error {
 			for _, stmt := range []string{
 				`CREATE TABLE automations (

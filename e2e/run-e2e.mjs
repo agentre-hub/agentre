@@ -4,9 +4,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runIsolationSuite } from "./isolation/run-isolation.mjs";
 import { createAppOverlay } from "./lib/app-overlay.mjs";
 import { startFakeSyncServer } from "./lib/fake-sync-server.mjs";
 import { runNodeGuards } from "./lib/guard-suite.mjs";
+import { writeLocalAppFixture, writeLocalPluginFixture } from "./lib/plugin-fixtures.mjs";
 import {
   ProcessSupervisor,
   REPO_ROOT,
@@ -80,7 +82,12 @@ function appCommand(run) {
 async function main() {
   await runNodeGuards();
 
+  const playwrightArgs = process.argv.slice(2);
+  const fullSuite = playwrightArgs.length === 0;
+
   const run = await createRunContext();
+  run.pluginFixtureDir = writeLocalPluginFixture(run.runRoot);
+  run.appFixtureDir = writeLocalAppFixture(run.runRoot);
   run.remoteRecorderPath = join(run.logsDir, "fake-remote-recorder.json");
   run.remoteReadyPath = join(run.runRoot, "fake-remote-ready.json");
   const supervisor = new ProcessSupervisor();
@@ -112,24 +119,33 @@ async function main() {
   );
 
   try {
-    // Headless agrctl account peer: needs no desktop, so it runs (and fails) first. Its
-    // temp files live under the run root.
-    const accountPeerTmp = join(run.runRoot, "account-peer-tmp");
-    mkdirSync(accountPeerTmp, { recursive: true, mode: 0o700 });
-    const accountPeer = supervisor.track(
-      spawnLogged("go", accountPeerCommand(), {
-        cwd: REPO_ROOT,
-        env: { ...process.env, TMPDIR: accountPeerTmp },
-        logPath: join(run.logsDir, "account-peer.log"),
-      }),
-    );
-    const accountPeerResult = await childResult(accountPeer);
-    if (accountPeerResult.code !== 0) {
-      throw new Error(
-        `headless agrctl account-peer smoke failed with exit ${accountPeerResult.code} (see logs/account-peer.log)`,
+    if (fullSuite) {
+      // Headless agrctl account peer: needs no desktop, so it runs (and fails) first. Its
+      // temp files live under the run root.
+      const accountPeerTmp = join(run.runRoot, "account-peer-tmp");
+      mkdirSync(accountPeerTmp, { recursive: true, mode: 0o700 });
+      const accountPeer = supervisor.track(
+        spawnLogged("go", accountPeerCommand(), {
+          cwd: REPO_ROOT,
+          env: { ...process.env, TMPDIR: accountPeerTmp },
+          logPath: join(run.logsDir, "account-peer.log"),
+        }),
       );
+      const accountPeerResult = await childResult(accountPeer);
+      if (accountPeerResult.code !== 0) {
+        throw new Error(
+          `headless agrctl account-peer smoke failed with exit ${accountPeerResult.code} (see logs/account-peer.log)`,
+        );
+      }
+      if (interrupted) throw failure;
+
+      // Headless SandboxFrame isolation probe (Chromium + WebKit): needs no desktop.
+      await runIsolationSuite({
+        logsDir: run.logsDir,
+        outputDir: join(run.playwrightDir, "isolation"),
+      });
+      if (interrupted) throw failure;
     }
-    if (interrupted) throw failure;
 
     await generateWailsBindings(run);
 
@@ -236,7 +252,7 @@ async function main() {
     const playwright = supervisor.track(
       spawn(
         process.execPath,
-        [playwrightCli, "test", ...process.argv.slice(2)],
+        [playwrightCli, "test", ...playwrightArgs],
         {
           cwd: here,
           stdio: "inherit",

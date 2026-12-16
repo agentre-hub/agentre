@@ -525,12 +525,36 @@ describe("protobuf rpc envelope", () => {
       requestId: "ta1",
       toolName: "ctl_update_provider",
       toolInput: new Uint8Array([5]),
+      pluginSyncId: "plg-gh",
+      pluginName: "GitHub",
+      pluginIcon: "gh.svg",
+      offers: ["once", "session", "always", "deny"],
     },
     {
       case: "toolApprovalResolved",
       requestId: "ta1",
       status: "approved",
       result: "ok",
+      decision: "session",
+      answeredBy: "Telegram · Alice",
+    },
+    {
+      case: "pluginPage",
+      pluginSyncId: "plg-db",
+      pluginName: "数据库查询",
+      pluginIcon: "data:image/svg+xml;base64,PHN2Zy8+",
+      tool: "run_query",
+      callId: "c1",
+      html: "<div>ok</div>",
+      resultJson: new Uint8Array([123, 125]),
+      domains: ["api.example.com"],
+    },
+    {
+      case: "pluginNotice",
+      pluginSyncId: "plg-gh",
+      pluginName: "GitHub",
+      state: "needs_config",
+      reason: "missing token",
     },
     {
       case: "subagentStarted",
@@ -743,6 +767,11 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(s.lastMessageAt).toBe(1754800000000);
     // agentred 记下的会话思考力度随清单回传,浏览器端在列表与重开时显示它。
     expect(s.reasoningEffort).toBe("high");
+    expect(s.origin).toEqual({
+      kind: "plugin",
+      name: "Telegram",
+      person: "Alice",
+    });
     // 逐字段同构：它是被 codec 认识并校验的字段，不是漏进来的未知键。
     expect(() =>
       decodeSessionSummary({ ...sessionSummaryFixture, lastMessageAt: "昨天" }),
@@ -762,6 +791,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(minimal.lastMessageAt).toBeUndefined();
     // 还没跑过第一轮的会话不带这一格:键缺席 = 跟随后端配置,不是「用户选了默认档」。
     expect(minimal.reasoningEffort).toBeUndefined();
+    expect(minimal.origin).toBeUndefined();
   });
 
   it("SessionListResult 逐条解出会话", () => {

@@ -163,6 +163,9 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		ContextWindow:     ContextWindowTokens,
 	}
 	reply := ReplyPrefix + req.UserText
+	if cardTitle, ok := parseOnePartDirective(req.UserText, CardDirectivePrefix); ok {
+		reply = buildCardReply(cardTitle)
+	}
 	if needle, ok := parseOnePartDirective(req.UserText, SystemAssertDirectivePrefix); ok {
 		if strings.Contains(req.SystemPrompt, needle) {
 			reply += "\ne2e-system-ok:" + needle
@@ -292,6 +295,12 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		// 这是 web 端到端里「批准一次工具调用」的接缝(见 ToolPermissionDirectivePrefix 注释)。
 		if toolName, found := parseOnePartDirective(req.UserText, ToolPermissionDirectivePrefix); found {
 			if !r.blockOnToolPermission(ctx, out, req.SessionID, toolName) {
+				return
+			}
+		}
+		// 插件 MCP 调用接缝(见 plugincall.go):走会话实际注入的 plugin-<key> MCP 入口。
+		if d, found := parsePluginCallDirective(req.UserText); found {
+			if !runPluginCall(ctx, out, req, d) {
 				return
 			}
 		}

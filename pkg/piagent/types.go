@@ -31,6 +31,9 @@ type rpcEvent struct {
 	IsError               bool            `json:"isError,omitempty"`
 	Reason                string          `json:"reason,omitempty"`
 	ErrorMessage          string          `json:"errorMessage,omitempty"`
+	Attempt               int             `json:"attempt,omitempty"`
+	MaxAttempts           int             `json:"maxAttempts,omitempty"`
+	DelayMs               float64         `json:"delayMs,omitempty"`
 }
 
 type assistantDelta struct {

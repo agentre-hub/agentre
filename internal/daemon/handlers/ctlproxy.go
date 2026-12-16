@@ -99,6 +99,10 @@ type CtlProxyDeps struct {
 	Relay CtlRelay
 	// Account 为一次请求造账号对端;nil = 用 Server + Relay 造 ctlaccount.Client(生产)。
 	Account func() (CtlAccount, error)
+	// Ext 是应用与插件专用身份（agx_…）的验签、策略与宿主端口；nil = 不接受专用身份令牌。
+	Ext *CtlExtIdentity
+	// Apps 是本机程序应用管理器（*apphost.Manager）；非 nil 时会话内 agent 的 app 资源读写在本机执行。
+	Apps CtlAppGateway
 }
 
 type ctlProxy struct{ deps CtlProxyDeps }
@@ -113,6 +117,12 @@ func NewCtlProxyHandler(deps CtlProxyDeps) http.Handler {
 
 func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if p.deps.Ext != nil && p.deps.Ext.Verifier != nil {
+		if sub, ok := p.deps.Ext.Verifier.Verify(token); ok {
+			p.serveExt(w, r, sub)
+			return
+		}
+	}
 	owner, ok := p.deps.Sessions.resolve(token)
 	if !ok {
 		writeCtlErr(w, http.StatusUnauthorized, "invalid or unknown session token")
@@ -133,6 +143,10 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ctlMaxBody))
 	if err != nil {
 		writeCtlErr(w, http.StatusBadRequest, "read request body failed")
+		return
+	}
+	if r.URL.Path == ctlResourcesPath && p.deps.Apps != nil && isAppResourceRequest(body) {
+		p.serveSessionAppResources(w, r, owner, body)
 		return
 	}
 	if owner.hasDesktop {
@@ -252,6 +266,7 @@ type ctlSendBody struct {
 	PermissionMode string             `json:"permissionMode,omitempty"`
 	Device         string             `json:"device,omitempty"`
 	Engine         string             `json:"engine,omitempty"`
+	As             string             `json:"as,omitempty"`
 }
 
 func (r ctlSendBody) continuing() bool { return strings.TrimSpace(r.ConversationID) != "" }
@@ -592,7 +607,7 @@ func (p *ctlProxy) consoleApproval(w http.ResponseWriter, r *http.Request, owner
 	log.Info("handlers.ctlProxy.consoleApproval: awaiting approval")
 	announceCtlPending(w, fmt.Sprintf("session=%d", sessionID))
 
-	allow, answered := p.awaitAnswer(ctx, ch, requestID, owner.turn.ended())
+	dec, answered := p.awaitAnswer(ctx, ch, requestID, owner.turn.ended())
 	switch {
 	case !answered && isClosed(owner.turn.ended()):
 		// 这一轮先收口了:卡已随收口记成 expired,不再提交。
@@ -600,28 +615,31 @@ func (p *ctlProxy) consoleApproval(w http.ResponseWriter, r *http.Request, owner
 		writeCtlErr(w, http.StatusConflict, "the turn ended before the approval was answered")
 	case !answered && ctx.Err() != nil:
 		// agrctl 走了(被杀 / 轮次中止):卡就此作废,请求 ctx 已死,落库用新的。
-		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "")
+		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "", agenttool.Decision{})
 		log.Info("handlers.ctlProxy.consoleApproval: caller gone")
-	case !allow:
-		owner.turn.resolveApproval(ctx, requestID, "denied", "")
+	case !dec.Allowed():
+		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
+		owner.turn.resolveApproval(ctx, requestID, "denied", "", dec)
 		log.Info("handlers.ctlProxy.consoleApproval: rejected")
 		writeCtlErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
 	default:
+		// ctl 写操作不开放 session/always，非 deny 决议收敛为 once。
+		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
 		// 人已经批准了:之后 agrctl 断开也把这次动作做完、把结果落到卡上(ctx 脱离请求的取消)。
 		ctx := context.WithoutCancel(ctx)
 		status, raw, err := p.postServer(ctx, serverPath, body)
 		switch {
 		case err != nil:
-			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error())
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error(), dec)
 			p.writeServerErr(w, ctx, owner, err)
 			return
 		case status != http.StatusOK:
-			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw))
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw), dec)
 			log.Warn("handlers.ctlProxy.consoleApproval: server refused", zap.Int("status", status))
 			writeCtlRaw(w, status, raw)
 			return
 		}
-		owner.turn.resolveApproval(ctx, requestID, "approved", resultText(raw))
+		owner.turn.resolveApproval(ctx, requestID, "approved", resultText(raw), dec)
 		log.Info("handlers.ctlProxy.consoleApproval: done")
 		writeCtlRaw(w, http.StatusOK, raw)
 	}
@@ -650,21 +668,21 @@ func (p *ctlProxy) previewConsoleWrite(w http.ResponseWriter, ctx context.Contex
 // awaitAnswer 等作答到调用方断开或这一轮收口为止,不设时限。没等到时撤下卡,再收一次:作答可能
 // 恰好在撤下之前投进了 channel —— 控制台已经收到「成功」,这一票不能丢。收口的那一轮
 // 不在此列:它的卡已经记成 expired,收口之后的作答 AnswerToolApproval 一律不收。
-func (p *ctlProxy) awaitAnswer(ctx context.Context, ch <-chan bool, requestID string, ended <-chan struct{}) (allow, answered bool) {
+func (p *ctlProxy) awaitAnswer(ctx context.Context, ch <-chan agenttool.Decision, requestID string, ended <-chan struct{}) (dec agenttool.Decision, answered bool) {
 	select {
-	case allow = <-ch:
-		return allow, true
+	case dec = <-ch:
+		return dec, true
 	case <-ctx.Done():
 	case <-ended:
 		p.deps.Sessions.endWait(requestID)
-		return false, false
+		return agenttool.Decision{}, false
 	}
 	p.deps.Sessions.endWait(requestID)
 	select {
-	case allow = <-ch:
-		return allow, true
+	case dec = <-ch:
+		return dec, true
 	default:
-		return false, false
+		return agenttool.Decision{}, false
 	}
 }
 
@@ -738,6 +756,15 @@ func announceCtlPending(w http.ResponseWriter, where string) {
 
 func writeCtlErr(w http.ResponseWriter, status int, msg string) {
 	raw, _ := json.Marshal(map[string]string{"error": msg})
+	writeCtlRaw(w, status, raw)
+}
+
+func writeCtlErrCode(w http.ResponseWriter, status int, code, msg string) {
+	payload := map[string]string{"error": msg}
+	if code != "" {
+		payload["code"] = code
+	}
+	raw, _ := json.Marshal(payload)
 	writeCtlRaw(w, status, raw)
 }
 

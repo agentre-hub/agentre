@@ -7,11 +7,12 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// messageText 拼接某消息内全部 TextBlock 的文本(value/pointer 两种形态都收)。
+// messageText 拼接某消息内全部 TextBlock 与插件块（纯文本摘要）的文本(value/pointer 两种形态都收)。
 func messageText(m *chat_entity.Message) (string, error) {
 	if m == nil {
 		return "", nil
@@ -21,12 +22,35 @@ func messageText(m *chat_entity.Message) (string, error) {
 		return "", err
 	}
 	var sb strings.Builder
+	writePlainLine := func(line string) {
+		if line == "" {
+			return
+		}
+		if sb.Len() > 0 && !strings.HasSuffix(sb.String(), "\n") {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(line)
+	}
 	for _, b := range bs {
 		switch t := b.(type) {
 		case blocks.TextBlock:
 			sb.WriteString(t.Text)
 		case *blocks.TextBlock:
-			sb.WriteString(t.Text)
+			if t != nil {
+				sb.WriteString(t.Text)
+			}
+		case chatblocks.PluginPageBlock:
+			writePlainLine(t.PlainText())
+		case *chatblocks.PluginPageBlock:
+			if t != nil {
+				writePlainLine(t.PlainText())
+			}
+		case chatblocks.PluginNoticeBlock:
+			writePlainLine(t.PlainText())
+		case *chatblocks.PluginNoticeBlock:
+			if t != nil {
+				writePlainLine(t.PlainText())
+			}
 		}
 	}
 	return sb.String(), nil

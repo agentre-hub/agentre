@@ -43,7 +43,7 @@ func runList(args []string, s *sys) error {
 	}
 	items, err := cat.list(spec.kind)
 	if err != nil {
-		return err
+		return codedErr(err, asJSON)
 	}
 	keep, err := listFilter(cat, spec, p)
 	if err != nil {
@@ -146,6 +146,9 @@ func runGet(args []string, s *sys) error {
 	if err != nil {
 		return err
 	}
+	if spec == kindApp {
+		return printJSON(s.stdout, cat.view(it, true))
+	}
 	detail, err := cat.get(spec.kind, docOf(it).id)
 	if err != nil {
 		return err
@@ -193,6 +196,8 @@ func tableHeader(kind agentrewire.CtlKind) []string {
 		return []string{"ID", "MODEL ID", "PROVIDER", "CONTEXT", "ENABLED", "DEFAULT"}
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return []string{"ID", "LAYER", "SUMMARY", "DETAIL", "CARRIED", "UPDATED"}
+	case agentrewire.CtlKind_CTL_KIND_APP:
+		return []string{"ID", "NAME", "KIND", "STATE", "DIR"}
 	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
 		return []string{"ID", "NAME", "ENABLED", "TRIGGER", "AGENT", "DEVICE", "LAST RUN"}
 	default:
@@ -250,6 +255,8 @@ func (c *catalog) row(r *agentrewire.CtlResource) []string {
 			c.label(agentrewire.CtlKind_CTL_KIND_MODEL, x.GetModelId())}
 	case *agentrewire.CtlResource_Memory:
 		return c.memoryRow(d.Memory)
+	case *agentrewire.CtlResource_App:
+		return appRow(d.App)
 	case *agentrewire.CtlResource_Automation:
 		x := d.Automation
 		return []string{id, x.GetName(), yesNo(x.GetEnabled()), automationTrigger(x),
@@ -455,6 +462,8 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		return v
 	case *agentrewire.CtlResource_Memory:
 		return c.memoryView(d.Memory)
+	case *agentrewire.CtlResource_App:
+		return appViewOf(d.App)
 	case *agentrewire.CtlResource_Automation:
 		return c.automationView(d.Automation, detail)
 	}

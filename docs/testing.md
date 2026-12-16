@@ -115,7 +115,7 @@ ordering, error propagation and cleanup, without copying the DDL text into asser
 
 ### Linter Exceptions (inline `//nolint`)
 
-Per-line exceptions live beside the relevant Go statement. `.golangci.yml` separately owns the enabled linters, linter settings (`gosec` / `misspell`), path exclusions, `gofmt` / `goimports` formatter settings, and the run timeout; it does not enumerate these individual waivers.
+Per-line exceptions live beside the relevant Go statement. `.golangci.yml` separately owns the enabled linters, linter settings (`gosec` / `misspell`), path and rule exclusions (such as `gosec` G705 in `_test.go`, which its taint analysis reports nondeterministically), `gofmt` / `goimports` formatter settings, and the run timeout; it does not enumerate these individual waivers.
 
 **`//nolint:nilerr` — a deliberate alternate outcome instead of propagating the source error.** The current sites do not all share one shape, so there is no blanket exemption. Every new or modified waiver must state the caller-visible fallback it preserves, and its test must cover that degraded outcome; existing bare waivers are debt, not precedent. Existing categories include:
 

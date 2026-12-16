@@ -1,0 +1,316 @@
+{
+  "plugins": {
+    "title": "Plugins",
+    "searchPlaceholder": "Search plugins",
+    "backToList": "Back to plugins",
+    "detailTabsLabel": "Plugin detail tabs",
+    "localOnly": "This device only",
+    "sidebarEmpty": "No plugins installed",
+    "emptySearch": "No plugins matching \"{{query}}\"",
+    "selectPrompt": "Select a plugin on the left or browse the market to add capabilities.",
+    "empty": {
+      "title": "No plugins yet",
+      "description": "Install plugins to connect agents to external services or receive notifications and approvals in chat apps.",
+      "browseMarket": "Browse market",
+      "addManually": "Add manually"
+    },
+    "tabs": {
+      "setup": "Settings",
+      "link": "Notifications & replies",
+      "tools": "Tools",
+      "grants": "Access"
+    },
+    "actions": {
+      "add": "Add",
+      "back": "Back",
+      "enablePlugin": "Enable {{name}}",
+      "fill": "Fill in",
+      "replace": "Replace",
+      "install": "Install",
+      "more": "More actions",
+      "recheck": "Re-check",
+      "refresh": "Refresh",
+      "retry": "Retry",
+      "signIn": "Sign in",
+      "signOut": "Sign out",
+      "uninstall": "Uninstall",
+      "updateTo": "Update to v{{version}}"
+    },
+    "deviceState": {
+      "ready": "Ready",
+      "needsConfig": "Needs config",
+      "needsLogin": "Not signed in",
+      "missingRuntime": "Missing runtime",
+      "failed": "Connection failed",
+      "starting": "Connecting",
+      "notRunning": "Not running",
+      "stopped": "Disabled",
+      "offline": "Offline"
+    },
+    "permissions": {
+      "network": "Network access",
+      "subprocess": "Run local programs"
+    },
+    "setup": {
+      "placementHeading": "Placement",
+      "followSession": "Follow session",
+      "pinToDevice": "Pin to device",
+      "pinnedOfflineNotice": "{{device}} is currently offline; tool calls will fail until it is back online.",
+      "devicesHeading": "Status by device",
+      "noDevices": "No devices available.",
+      "configHeading": "Configuration & secrets",
+      "saveConfig": "Save config",
+      "originHeading": "Origin & permissions"
+    },
+    "events": {
+      "turnEnded": "Turn finished",
+      "sessionWaiting": "Waiting for approval or answer",
+      "sessionFailed": "Session failed",
+      "appStopped": "App stopped after repeated crashes"
+    },
+    "callbacks": {
+      "reply": "Reply to sessions and answer questions",
+      "approve": "Allow once or deny tool calls",
+      "create": "Start new sessions"
+    },
+    "link": {
+      "peopleHeading": "Bound people",
+      "bindButton": "Bind",
+      "noPeople": "No one bound yet",
+      "unbind": "Unbind",
+      "eventsHeading": "Notifications",
+      "includeBody": "Include reply body in notifications",
+      "callbacksHeading": "Allowed from {{name}}",
+      "createAgentsLabel": "Agents allowed to start sessions",
+      "defaultAgentLabel": "Default agent (required)",
+      "defaultAgentPlaceholder": "Select default agent",
+      "selectCreateAgentRequired": "Select at least one agent and choose a default agent to enable starting new sessions.",
+      "saveCreate": "Save session creation"
+    },
+    "tools": {
+      "readOnly": "Read-only",
+      "modifies": "Modifies content",
+      "setAll": "Set all to...",
+      "modeForTool": "Permission for {{tool}}",
+      "empty": "No tools reported yet. Make sure at least one device is connected.",
+      "mode": {
+        "allow": "Allow",
+        "ask": "Ask every time",
+        "off": "Off"
+      }
+    },
+    "grants": {
+      "heading": "Agents with access",
+      "empty": "No agents available.",
+      "unsupportedBackend": "This backend does not support plugins"
+    },
+    "memberBlock": {
+      "heading": "Plugins",
+      "empty": "No plugins installed yet",
+      "disabledBadge": "Disabled",
+      "unsupportedBackend": "This backend does not support plugins",
+      "loadFailed": "Couldn't load the plugin list. Try again.",
+      "openPlugin": "Open {{name}} settings"
+    },
+    "announcements": {
+      "enabled": "{{name}} enabled",
+      "disabled": "{{name}} disabled",
+      "installed": "{{name}} installed",
+      "uninstalled": "{{name}} uninstalled",
+      "updated": "{{name}} updated to v{{version}}",
+      "placementUpdated": "Placement updated",
+      "configSaved": "Configuration saved",
+      "linkUpdated": "Notifications and replies updated",
+      "toolModesUpdated": "Tool permissions updated",
+      "grantsUpdated": "Agent access updated"
+    },
+    "confirm": {
+      "publisher": "Publisher",
+      "version": "Version",
+      "runs": "Runs",
+      "needsConfig": "Requires",
+      "permissions": "Permissions",
+      "domains": "Allowed domains",
+      "scope": "Scope",
+      "callbacksTitle": "Callback capabilities",
+      "unreviewedWarning": "Unreviewed source. Only install plugins from authors and repositories you trust.",
+      "subprocessWarning": "Runs as your OS user without a sandbox and can access local files and network.",
+      "usesAgentsWarning": "This app may ask to use your agents in the background and consume usage. You will be asked to approve first.",
+      "pickDevice": "Run on device"
+    },
+    "secrets": {
+      "dialogTitleFallback": "Set secrets",
+      "pastePlaceholder": "Paste here",
+      "saveToDevices": "Save to online devices",
+      "willReplace": "Already set, will replace",
+      "savedOnDevices": "Saved on {{devices}}",
+      "notSet": "Not set yet"
+    },
+    "add": {
+      "title": "Add plugin",
+      "confirmTitle": "Install \"{{name}}\"?",
+      "sourceLabel": "Plugin source",
+      "tabs": {
+        "remote": "Remote",
+        "command": "Command",
+        "git": "Git",
+        "directory": "Directory"
+      },
+      "name": "Name",
+      "url": "URL",
+      "headers": "Headers",
+      "command": "Command",
+      "env": "Environment variables",
+      "repoUrl": "Repository URL",
+      "ref": "Branch or tag",
+      "subdir": "Subdirectory",
+      "directory": "Directory",
+      "chooseDirectory": "Choose...",
+      "localOnlyHint": "Directory plugins stay on this device only and are not synced to other devices.",
+      "optional": "Optional",
+      "next": "Next"
+    },
+    "update": {
+      "title": "Update \"{{name}}\"?",
+      "changesHeading": "Changes in new version",
+      "noRiskChanges": "No new permissions, tools, commands, URLs, or callback capabilities.",
+      "keepPermissionsHint": "Existing tool permissions are preserved; removed tools will be cleaned up.",
+      "confirm": "Confirm update",
+      "kind": {
+        "permission": "Permission",
+        "tool": "Tool",
+        "command": "Command",
+        "url": "Remote URL",
+        "callback": "Callback",
+        "domain": "Domain"
+      },
+      "action": {
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
+      }
+    },
+    "bind": {
+      "title": "Bind {{name}}",
+      "sendCodeToBot": "Message {{bot}} privately with this verification code:",
+      "sendCodeGeneric": "Message the {{name}} bot privately with this verification code:",
+      "expiryHint": "Valid for 5 minutes, single use. Invalidated after 5 failed attempts.",
+      "claimedPrompt": "Received verification code from this account. Confirm it is you:",
+      "confirmMe": "Yes, that's me",
+      "regenerate": "Generate new code"
+    },
+    "log": {
+      "view": "View log",
+      "openForDevice": "View log for {{device}}",
+      "subtitle": "Last 1 MB of stderr (secrets redacted)",
+      "copy": "Copy log",
+      "copied": "Log copied",
+      "empty": "No output yet"
+    },
+    "uninstall": {
+      "title": "Uninstall \"{{name}}\"?",
+      "description": "This removes the plugin definition and deletes its files and stored secrets on all devices.",
+      "localOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder."
+    },
+    "error": {
+      "needsConfig": "Required configuration is missing.",
+      "needsConfigNamed": "Missing required fields: {{items}}",
+      "needsLogin": "Not signed in, or sign-in has expired.",
+      "oauthDenied": "Sign-in was cancelled or denied.",
+      "oauthTimeout": "Sign-in timed out after 10 minutes.",
+      "missingRuntime": "Required runtime is missing.",
+      "missingRuntimeNamed": "Command {{command}} was not found.",
+      "deviceOffline": "This device is currently offline. Wait until it comes back online.",
+      "noOnlineDevice": "No online device is available. Bring at least one device online and retry.",
+      "deviceNeedsUpgrade": "This device needs to be upgraded before it can run plugins.",
+      "connectFailed": "Failed to connect or start.",
+      "crashLoop": "The plugin exited repeatedly within 10 minutes and stopped reconnecting.",
+      "manifestInvalid": "The plugin manifest is invalid. Check plugin.json and try again.",
+      "pathTraversal": "Installation was rejected because a path escapes the plugin directory or uses an external symlink.",
+      "checksumMismatch": "File checksum did not match. Installation was rejected; verify the source and retry.",
+      "duplicateKey": "A plugin with the same key already exists in this account. Uninstall the existing one first.",
+      "bindExpired": "The verification code expired. Generate a new code to continue.",
+      "bindTooManyAttempts": "Too many incorrect code attempts. Generate a new verification code.",
+      "bindInvalid": "The verification code is invalid. Check it and try again, or generate a new code.",
+      "catalogFetchFailed": "Failed to load the market catalog. Check your network or source URL and retry.",
+      "catalogInvalidSource": "The market source URL is invalid. Check it and try again.",
+      "updateConfirmRequired": "The new version changed its capabilities or permissions. Refresh and confirm the update again.",
+      "officialSourceProtected": "The built-in official source cannot be removed.",
+      "devicePlacementRequired": "This plugin must be pinned to a specific device. Choose a device first.",
+      "starting": "This plugin is still starting. Try again in a moment.",
+      "stopped": "This plugin is not running. Enable or retry it first.",
+      "disabled": "This plugin is disabled. Enable it in Plugins to run its tools.",
+      "notFound": "This plugin is not installed on the device. Check its status in Plugins.",
+      "unavailable": "This plugin is currently unavailable. Check its status in Plugins and try again.",
+      "wrongDevice": "This plugin is pinned to another device that is currently unreachable. Check that device's status.",
+      "toolNotFound": "That plugin tool was not found. The plugin may have been updated. Refresh and try again.",
+      "toolOff": "This tool is turned off. Enable it in the plugin's tool settings to use it.",
+      "agentNotGranted": "This agent is not authorized to use this plugin. Grant access in plugin settings first.",
+      "pageCallMismatch": "This page no longer matches an active plugin call. Run the tool again to refresh it.",
+      "downloadFailed": "Failed to download plugin files. Check your network or source URL and try again.",
+      "invalidParams": "The submitted parameters are invalid. Check your input and try again.",
+      "secretTooLarge": "The secret value exceeds the 64 KiB limit. Shorten it and try again.",
+      "secretNotDeclared": "This secret key is not declared by the plugin manifest. Check the plugin configuration.",
+      "secretInConfig": "Secret fields cannot be saved in plain config. Use the secrets dialog instead.",
+      "payloadTooLarge": "The request or response payload exceeded the size limit. Narrow the query and try again.",
+      "htmlTooLarge": "The plugin page exceeded the 1 MiB size limit and cannot be displayed.",
+      "executorOnly": "Only an executor device can perform this operation. Run it from a paired device.",
+      "failed": "The plugin operation failed. Check its status in Plugins or try again in a moment.",
+      "unknown": "Something went wrong. Retry or expand technical details.",
+      "showRaw": "Show details",
+      "hideRaw": "Hide details"
+    }
+  },
+  "market": {
+    "title": "Market",
+    "backToMarket": "Back to market",
+    "official": "Official",
+    "unreviewed": "Unreviewed",
+    "source": "Source",
+    "allSources": "All sources",
+    "filterKind": "Filter by type",
+    "filterSource": "Filter by source",
+    "filterCategory": "Filter by category",
+    "searchPlaceholder": "Search market",
+    "homepage": "Homepage",
+    "updateAvailable": "Update available",
+    "staleNotice": "Showing cached catalog from the last successful fetch.",
+    "offlineCustomSourceNotice": "At least one online device is required to read custom sources.",
+    "empty": "No items available in this catalog.",
+    "emptySearch": "No results for \"{{query}}\"",
+    "clearFilters": "Clear filters",
+    "kind": {
+      "all": "All",
+      "plugin": "Plugins",
+      "app": "Apps"
+    },
+    "categories": {
+      "dev": "Development",
+      "collab": "Collaboration",
+      "design": "Design",
+      "data": "Data",
+      "productivity": "Productivity"
+    },
+    "actions": {
+      "open": "Open",
+      "update": "Update"
+    },
+    "detail": {
+      "overview": "Overview",
+      "tools": "Tools"
+    },
+    "sources": {
+      "title": "Manage market sources",
+      "manage": "Manage sources...",
+      "configured": "Configured sources",
+      "remove": "Remove",
+      "removeNamed": "Remove source {{name}}",
+      "addHeading": "Add custom source",
+      "urlLabel": "Source URL",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Team Plugins",
+      "hint": "Supports a git repository URL or an HTTPS index ending in .json. Syncs across devices.",
+      "addButton": "Add source"
+    }
+  }
+}

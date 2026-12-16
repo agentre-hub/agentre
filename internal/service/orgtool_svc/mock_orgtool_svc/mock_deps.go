@@ -14,6 +14,7 @@ import (
 	reflect "reflect"
 
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	agenttool "github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	blocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	agent_svc "github.com/agentre-hub/agentre/internal/service/agent_svc"
 	department_svc "github.com/agentre-hub/agentre/internal/service/department_svc"
@@ -291,10 +292,10 @@ func (m *MockApprovalGateway) EXPECT() *MockApprovalGatewayMockRecorder {
 }
 
 // BeginToolApproval mocks base method.
-func (m *MockApprovalGateway) BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+func (m *MockApprovalGateway) BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "BeginToolApproval", ctx, sessionID, blk)
-	ret0, _ := ret[0].(<-chan bool)
+	ret0, _ := ret[0].(<-chan agenttool.Decision)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -306,15 +307,15 @@ func (mr *MockApprovalGatewayMockRecorder) BeginToolApproval(ctx, sessionID, blk
 }
 
 // FinishToolApproval mocks base method.
-func (m *MockApprovalGateway) FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string) error {
+func (m *MockApprovalGateway) FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FinishToolApproval", ctx, sessionID, requestID, status, result)
+	ret := m.ctrl.Call(m, "FinishToolApproval", ctx, sessionID, requestID, status, result, decision)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // FinishToolApproval indicates an expected call of FinishToolApproval.
-func (mr *MockApprovalGatewayMockRecorder) FinishToolApproval(ctx, sessionID, requestID, status, result any) *gomock.Call {
+func (mr *MockApprovalGatewayMockRecorder) FinishToolApproval(ctx, sessionID, requestID, status, result, decision any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishToolApproval", reflect.TypeOf((*MockApprovalGateway)(nil).FinishToolApproval), ctx, sessionID, requestID, status, result)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishToolApproval", reflect.TypeOf((*MockApprovalGateway)(nil).FinishToolApproval), ctx, sessionID, requestID, status, result, decision)
 }

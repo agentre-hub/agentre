@@ -178,21 +178,51 @@ func (e ToolPermissionResolved) MarshalJSON() ([]byte, error) {
 
 func (e ToolApprovalRequested) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Kind      EventKind       `json:"kind"`
-		ToolKey   string          `json:"toolKey,omitempty"`
-		RequestID string          `json:"requestId,omitempty"`
-		ToolName  string          `json:"toolName,omitempty"`
-		ToolInput json.RawMessage `json:"toolInput,omitempty"`
-	}{EventToolApprovalRequested, e.ToolKey, e.RequestID, e.ToolName, e.ToolInput})
+		Kind         EventKind       `json:"kind"`
+		ToolKey      string          `json:"toolKey,omitempty"`
+		RequestID    string          `json:"requestId,omitempty"`
+		ToolName     string          `json:"toolName,omitempty"`
+		ToolInput    json.RawMessage `json:"toolInput,omitempty"`
+		PluginSyncID string          `json:"pluginSyncId,omitempty"`
+		PluginName   string          `json:"pluginName,omitempty"`
+		PluginIcon   string          `json:"pluginIcon,omitempty"`
+		Offers       []string        `json:"offers,omitempty"`
+	}{EventToolApprovalRequested, e.ToolKey, e.RequestID, e.ToolName, e.ToolInput, e.PluginSyncID, e.PluginName, e.PluginIcon, e.Offers})
 }
 
 func (e ToolApprovalResolved) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Kind      EventKind `json:"kind"`
-		RequestID string    `json:"requestId,omitempty"`
-		Status    string    `json:"status,omitempty"`
-		Result    string    `json:"result,omitempty"`
-	}{EventToolApprovalResolved, e.RequestID, e.Status, e.Result})
+		Kind       EventKind `json:"kind"`
+		RequestID  string    `json:"requestId,omitempty"`
+		Status     string    `json:"status,omitempty"`
+		Result     string    `json:"result,omitempty"`
+		Decision   string    `json:"decision,omitempty"`
+		AnsweredBy string    `json:"answeredBy,omitempty"`
+	}{EventToolApprovalResolved, e.RequestID, e.Status, e.Result, e.Decision, e.AnsweredBy})
+}
+
+func (e PluginPage) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Kind         EventKind       `json:"kind"`
+		PluginSyncID string          `json:"pluginSyncId,omitempty"`
+		PluginName   string          `json:"pluginName,omitempty"`
+		PluginIcon   string          `json:"pluginIcon,omitempty"`
+		Tool         string          `json:"tool,omitempty"`
+		CallID       string          `json:"callId,omitempty"`
+		HTML         string          `json:"html,omitempty"`
+		ResultJSON   json.RawMessage `json:"resultJson,omitempty"`
+		Domains      []string        `json:"domains,omitempty"`
+	}{EventPluginPage, e.PluginSyncID, e.PluginName, e.PluginIcon, e.Tool, e.CallID, e.HTML, e.ResultJSON, e.Domains})
+}
+
+func (e PluginNotice) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Kind         EventKind `json:"kind"`
+		PluginSyncID string    `json:"pluginSyncId,omitempty"`
+		PluginName   string    `json:"pluginName,omitempty"`
+		State        string    `json:"state,omitempty"`
+		Reason       string    `json:"reason,omitempty"`
+	}{EventPluginNotice, e.PluginSyncID, e.PluginName, e.State, e.Reason})
 }
 
 // execApprovalRequestedWire is the one JSON shape of ExecApprovalRequested, shared
@@ -380,11 +410,13 @@ func (e ErrorEvent) MarshalJSON() ([]byte, error) {
 
 func (e UserMessageEvent) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Kind             EventKind `json:"kind"`
-		Text             string    `json:"text,omitempty"`
-		SourceDevice     string    `json:"sourceDevice,omitempty"`
-		SourceDeviceName string    `json:"sourceDeviceName,omitempty"`
-	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName})
+		Kind             EventKind   `json:"kind"`
+		Text             string      `json:"text,omitempty"`
+		SourceDevice     string      `json:"sourceDevice,omitempty"`
+		SourceDeviceName string      `json:"sourceDeviceName,omitempty"`
+		Origin           *TurnOrigin `json:"origin,omitempty"`
+		CardAnswer       *CardAnswer `json:"cardAnswer,omitempty"`
+	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin, e.CardAnswer})
 }
 
 func (e UnsupportedRequestNotice) MarshalJSON() ([]byte, error) {
@@ -564,25 +596,68 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		}, nil
 	case EventToolApprovalRequested:
 		var w struct {
-			ToolKey   string          `json:"toolKey"`
-			RequestID string          `json:"requestId"`
-			ToolName  string          `json:"toolName"`
-			ToolInput json.RawMessage `json:"toolInput"`
+			ToolKey      string          `json:"toolKey"`
+			RequestID    string          `json:"requestId"`
+			ToolName     string          `json:"toolName"`
+			ToolInput    json.RawMessage `json:"toolInput"`
+			PluginSyncID string          `json:"pluginSyncId"`
+			PluginName   string          `json:"pluginName"`
+			PluginIcon   string          `json:"pluginIcon"`
+			Offers       []string        `json:"offers"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
 		}
-		return ToolApprovalRequested{ToolKey: w.ToolKey, RequestID: w.RequestID, ToolName: w.ToolName, ToolInput: w.ToolInput}, nil
+		return ToolApprovalRequested{
+			ToolKey: w.ToolKey, RequestID: w.RequestID, ToolName: w.ToolName, ToolInput: w.ToolInput,
+			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, PluginIcon: w.PluginIcon, Offers: w.Offers,
+		}, nil
 	case EventToolApprovalResolved:
 		var w struct {
-			RequestID string `json:"requestId"`
-			Status    string `json:"status"`
-			Result    string `json:"result"`
+			RequestID  string `json:"requestId"`
+			Status     string `json:"status"`
+			Result     string `json:"result"`
+			Decision   string `json:"decision"`
+			AnsweredBy string `json:"answeredBy"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
 		}
-		return ToolApprovalResolved{RequestID: w.RequestID, Status: w.Status, Result: w.Result}, nil
+		return ToolApprovalResolved{
+			RequestID: w.RequestID, Status: w.Status, Result: w.Result,
+			Decision: w.Decision, AnsweredBy: w.AnsweredBy,
+		}, nil
+	case EventPluginPage:
+		var w struct {
+			PluginSyncID string          `json:"pluginSyncId"`
+			PluginName   string          `json:"pluginName"`
+			PluginIcon   string          `json:"pluginIcon"`
+			Tool         string          `json:"tool"`
+			CallID       string          `json:"callId"`
+			HTML         string          `json:"html"`
+			ResultJSON   json.RawMessage `json:"resultJson"`
+			Domains      []string        `json:"domains"`
+		}
+		if err := json.Unmarshal(data, &w); err != nil {
+			return nil, err
+		}
+		return PluginPage{
+			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, PluginIcon: w.PluginIcon, Tool: w.Tool, CallID: w.CallID,
+			HTML: w.HTML, ResultJSON: w.ResultJSON, Domains: w.Domains,
+		}, nil
+	case EventPluginNotice:
+		var w struct {
+			PluginSyncID string `json:"pluginSyncId"`
+			PluginName   string `json:"pluginName"`
+			State        string `json:"state"`
+			Reason       string `json:"reason"`
+		}
+		if err := json.Unmarshal(data, &w); err != nil {
+			return nil, err
+		}
+		return PluginNotice{
+			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, State: w.State, Reason: w.Reason,
+		}, nil
 	case EventExecApprovalRequested:
 		var w execApprovalRequestedWire
 		if err := json.Unmarshal(data, &w); err != nil {
@@ -756,9 +831,11 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		return Done{Model: w.Model, DurationMs: w.DurationMs, FirstTokenMs: w.FirstTokenMs, TokensPerSec: w.TokensPerSec}, nil
 	case EventUserMessage:
 		var w struct {
-			Text             string `json:"text"`
-			SourceDevice     string `json:"sourceDevice"`
-			SourceDeviceName string `json:"sourceDeviceName"`
+			Text             string      `json:"text"`
+			SourceDevice     string      `json:"sourceDevice"`
+			SourceDeviceName string      `json:"sourceDeviceName"`
+			Origin           *TurnOrigin `json:"origin"`
+			CardAnswer       *CardAnswer `json:"cardAnswer"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
@@ -767,6 +844,8 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			Text:             w.Text,
 			SourceDevice:     devicefp.Initiator(w.SourceDevice),
 			SourceDeviceName: w.SourceDeviceName,
+			Origin:           w.Origin,
+			CardAnswer:       w.CardAnswer,
 		}, nil
 	case EventError:
 		var w struct {

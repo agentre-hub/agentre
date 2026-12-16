@@ -9,6 +9,7 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
@@ -74,16 +75,20 @@ type recordingApprovals struct {
 	queue []ctl_svc.ExternalApproval
 }
 
-func (a *recordingApprovals) BeginToolApproval(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+func (a *recordingApprovals) BeginToolApproval(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 	a.mu.Lock()
 	a.begun = append(a.begun, blk)
 	a.mu.Unlock()
-	ch := make(chan bool, 1)
-	ch <- a.allow
+	ch := make(chan agenttool.Decision, 1)
+	if a.allow {
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
+	} else {
+		ch <- agenttool.Decision{Kind: agenttool.DecisionDeny}
+	}
 	return ch, nil
 }
 
-func (a *recordingApprovals) FinishToolApproval(context.Context, int64, string, string, string) error {
+func (a *recordingApprovals) FinishToolApproval(context.Context, int64, string, string, string, agenttool.Decision) error {
 	return nil
 }
 

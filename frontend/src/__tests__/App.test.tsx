@@ -23,6 +23,7 @@ import "@/components/agentre/automations-page";
 import "@/components/agentre/issues-page";
 import "@/components/agentre/memory-page";
 import "@/components/agentre/org-chart-page";
+import "@/components/agentre/plugins-page";
 import "@/components/agentre/settings/page";
 
 // App 渲染 <TurnCompleteNotifier/>，它在 mount 时通过 wailsjs runtime 订阅
@@ -854,12 +855,13 @@ describe("App", () => {
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));
 
-    expect(labels.slice(0, 5)).toEqual([
+    expect(labels.slice(0, 6)).toEqual([
       "Chat",
       "Board",
       "Organization",
       "Automations",
       "Memory",
+      "Plugins",
     ]);
   });
 
@@ -1568,7 +1570,7 @@ describe("App", () => {
     const main = screen.getByRole("dialog", { name: "Settings" });
     expect(
       await within(main).findByRole("heading", {
-        name: "ctl control channel skill",
+        name: "Agentre Skill Pack",
       }),
     ).toBeInTheDocument();
     expect(

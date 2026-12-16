@@ -20,6 +20,7 @@ var CtlKindNames = map[agentrewire.CtlKind]string{
 	agentrewire.CtlKind_CTL_KIND_MODEL:      "model",
 	agentrewire.CtlKind_CTL_KIND_ENGINE:     "engine",
 	agentrewire.CtlKind_CTL_KIND_MEMORY:     "memory",
+	agentrewire.CtlKind_CTL_KIND_APP:        "app",
 	agentrewire.CtlKind_CTL_KIND_AUTOMATION: "automation",
 }
 

@@ -20,6 +20,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo/mock_memory_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo/mock_plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 )
 
@@ -40,10 +42,13 @@ func setupSvc(t *testing.T) (
 	department_repo.RegisterDepartment(deptMock)
 	// 成员生效的引擎配置从这里读（Update 保存前要求它存在）。
 	engine_profile_repo.RegisterEngineProfile(profileMock)
-	// 删 agent 会连带删它名下的记忆；默认答「没有记忆」，需要断言的用例自己覆写。
+	// 删 agent 会连带删它名下的记忆与插件引用；默认答空，需要断言的用例自己覆写。
 	memoryMock := mock_memory_repo.NewMockMemoryRepo(ctrl)
 	memoryMock.EXPECT().ListByOwners(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	memory_repo.RegisterMemory(memoryMock)
+	pluginMock := mock_plugin_repo.NewMockPluginRepo(ctrl)
+	pluginMock.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	plugin_repo.RegisterPlugin(pluginMock)
 	return context.Background(), agentMock, deptMock, profileMock, &agentSvc{now: func() int64 { return 1700000000 }, tx: directTx{}}
 }
 
@@ -461,6 +466,79 @@ func TestAgentSvc_SetMemoryEnabled(t *testing.T) {
 		convey.Convey("不存在的 Agent 拒绝", func() {
 			agentMock.EXPECT().Find(ctx, int64(99)).Return(nil, nil)
 			_, err := svc.SetMemoryEnabled(ctx, &SetMemoryEnabledRequest{ID: 99, Enabled: true})
+			assert.Error(t, err)
+		})
+	})
+}
+
+func TestAgentSvc_UIEnabled(t *testing.T) {
+	convey.Convey("Agent 画界面开关（ui_enabled）", t, func() {
+		ctx, agentMock, deptMock, profileMock, svc := setupSvc(t)
+
+		convey.Convey("新建 Agent 默认开启 ui_enabled 并在 DTO 返回", func() {
+			deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(activeDept(2), nil)
+			agentMock.EXPECT().FindByName(gomock.Any(), "UIBot").Return(nil, nil)
+			agentMock.EXPECT().NextSortOrder(gomock.Any(), int64(2)).Return(1, nil)
+			var captured *agent_entity.Agent
+			agentMock.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, a *agent_entity.Agent) error {
+				a.ID = 101
+				captured = a
+				return nil
+			})
+
+			resp, err := svc.Create(ctx, &CreateAgentRequest{Name: "UIBot", DepartmentID: 2})
+			convey.So(err, convey.ShouldBeNil)
+			assert.True(t, captured.UIEnabled)
+			assert.True(t, resp.Item.UIEnabled)
+		})
+
+		convey.Convey("Update 显式传 uiEnabled 时更新，未传时保持原值", func() {
+			off := false
+			existing := &agent_entity.Agent{
+				ID: 42, Name: "Eva", AvatarColor: "agent-2",
+				DepartmentID: 2, EngineProfileID: 5, Status: consts.ACTIVE,
+				PromptJSON: "[]", UIEnabled: true,
+			}
+			agentMock.EXPECT().Find(gomock.Any(), int64(42)).Return(existing, nil)
+			profileMock.EXPECT().Find(gomock.Any(), int64(5)).Return(engineProfile(5, "Claude", "claudecode"), nil)
+			var saved *agent_entity.Agent
+			agentMock.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, a *agent_entity.Agent) error {
+				saved = a
+				return nil
+			})
+
+			resp, err := svc.Update(ctx, &UpdateAgentRequest{
+				ID: 42, Name: "Eva", AvatarColor: "agent-2", UIEnabled: &off,
+			})
+			convey.So(err, convey.ShouldBeNil)
+			assert.False(t, saved.UIEnabled)
+			assert.False(t, resp.Item.UIEnabled)
+
+			// 未传 UIEnabled 时保留当前的 false。
+			agentMock.EXPECT().Find(gomock.Any(), int64(42)).Return(saved, nil)
+			profileMock.EXPECT().Find(gomock.Any(), int64(5)).Return(engineProfile(5, "Claude", "claudecode"), nil)
+			agentMock.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, a *agent_entity.Agent) error {
+				saved = a
+				return nil
+			})
+			resp, err = svc.Update(ctx, &UpdateAgentRequest{
+				ID: 42, Name: "Eva", AvatarColor: "agent-2",
+			})
+			convey.So(err, convey.ShouldBeNil)
+			assert.False(t, saved.UIEnabled)
+			assert.False(t, resp.Item.UIEnabled)
+		})
+
+		convey.Convey("SetUIEnabled 切换开关并拒绝不存在的 Agent", func() {
+			agentMock.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, Status: consts.ACTIVE, UIEnabled: true}, nil)
+			agentMock.EXPECT().SetUIEnabled(ctx, int64(7), false).Return(nil)
+
+			resp, err := svc.SetUIEnabled(ctx, &SetUIEnabledRequest{ID: 7, Enabled: false})
+			convey.So(err, convey.ShouldBeNil)
+			convey.So(resp, convey.ShouldResemble, &SetUIEnabledResponse{ID: 7, Enabled: false})
+
+			agentMock.EXPECT().Find(ctx, int64(99)).Return(nil, nil)
+			_, err = svc.SetUIEnabled(ctx, &SetUIEnabledRequest{ID: 99, Enabled: true})
 			assert.Error(t, err)
 		})
 	})

@@ -28,7 +28,7 @@ func agentWithTool(id int64, key string, enabled bool) *agent_entity.Agent {
 // 往 ch 里 push(不 push 即触发超时分支)。
 type recordingApproval struct {
 	mu        sync.Mutex
-	ch        chan bool
+	ch        chan Decision
 	beginErr  error
 	begins    []beginCall
 	finishes  []finishCall
@@ -58,12 +58,12 @@ type execCall struct {
 }
 
 func newRecordingApproval() *recordingApproval {
-	return &recordingApproval{ch: make(chan bool, 1), execOut: "已执行"}
+	return &recordingApproval{ch: make(chan Decision, 1), execOut: "已执行"}
 }
 
 func (a *recordingApproval) gate() *WriteGate {
 	return &WriteGate{
-		Begin: func(_ context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan bool, error) {
+		Begin: func(_ context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan Decision, error) {
 			a.mu.Lock()
 			a.begins = append(a.begins, beginCall{sessionID: sessionID, requestID: requestID, tool: tool, input: input})
 			a.mu.Unlock()
@@ -72,7 +72,7 @@ func (a *recordingApproval) gate() *WriteGate {
 			}
 			return a.ch, nil
 		},
-		Finish: func(ctx context.Context, sessionID int64, requestID, status, result string) error {
+		Finish: func(ctx context.Context, sessionID int64, requestID, status, result string, _ Decision) error {
 			a.mu.Lock()
 			a.finishes = append(a.finishes, finishCall{
 				sessionID: sessionID, requestID: requestID, status: status, result: result,
@@ -225,7 +225,7 @@ func TestServer_TokenAuthorizesOnlyItsOwnResource(t *testing.T) {
 		srv := orgLikeServer(func(_ context.Context, id int64) (*agent_entity.Agent, error) {
 			return agentWithTool(id, KeyOrg, true), nil
 		}, apv.gate())
-		apv.ch <- true
+		apv.ch <- Decision{Kind: DecisionOnce}
 		w := call(srv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_agent","arguments":{"sessionId":100}}}`, srv.MintToken(7, 99))
 
 		Convey("Then 审批登记与执行都落在令牌绑定的 session 99 / agent 7", func() {
@@ -429,7 +429,7 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 		Convey("When 用户批准, Then 执行并以 approved 收尾,结果回给 agent", func() {
 			apv := newRecordingApproval()
 			srv := orgLikeServer(enabled, apv.gate())
-			apv.ch <- true
+			apv.ch <- Decision{Kind: DecisionOnce}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Code, ShouldEqual, http.StatusOK)
@@ -457,7 +457,7 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 				return input
 			}
 			srv := orgLikeServer(enabled, gate)
-			apv.ch <- true
+			apv.ch <- Decision{Kind: DecisionOnce}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Code, ShouldEqual, http.StatusOK)
@@ -471,7 +471,7 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 		Convey("When 用户拒绝, Then 不执行,以 denied 收尾并告知 agent", func() {
 			apv := newRecordingApproval()
 			srv := orgLikeServer(enabled, apv.gate())
-			apv.ch <- false
+			apv.ch <- Decision{Kind: DecisionDeny}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Code, ShouldEqual, http.StatusOK)
@@ -486,7 +486,7 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 			apv := newRecordingApproval()
 			apv.execErr = errors.New("循环挂载")
 			srv := orgLikeServer(enabled, apv.gate())
-			apv.ch <- true
+			apv.ch <- Decision{Kind: DecisionOnce}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Body.String(), ShouldContainSubstring, "已批准但执行失败: 循环挂载")

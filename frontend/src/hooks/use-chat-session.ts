@@ -421,6 +421,7 @@ export function useChatSession(sessionId: number) {
         title: resp.session.title,
         lastMessageAt: resp.session.lastMessageAt ?? 0,
         lastReadAt: resp.session.lastReadAt ?? 0,
+        conversationId: resp.session.conversationId || undefined,
         permissionModeAtLaunch: resp.session.permissionModeAtLaunch ?? "",
       });
       // 把详情快照里的 agentStatus / needsAttention / permissionMode 灌进

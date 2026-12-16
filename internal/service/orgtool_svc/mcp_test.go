@@ -201,11 +201,11 @@ func TestOrgMCP_WriteToolRouting(t *testing.T) {
 			s, d := newWriteSvc(ctrl)
 			d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(orgEnabledAgent(7), nil)
 			apvCh := beginCh(d, 99)
-			d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", gomock.Any()).Return(nil)
+			d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", gomock.Any(), gomock.Any()).Return(nil)
 
 			token := s.Server().MintToken(7, 99)
 			w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_department","arguments":{"name":"x"}}}`, token)
-			apvCh <- false // 经 chat_svc 返回的 channel 模拟前端拒绝
+			apvCh <- agenttool.Decision{Kind: agenttool.DecisionDeny} // 经 chat_svc 返回的 channel 模拟前端拒绝
 			<-done
 			So(w.Code, ShouldEqual, http.StatusOK)
 		})

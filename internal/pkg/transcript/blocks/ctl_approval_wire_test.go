@@ -57,10 +57,12 @@ func TestCtlKindNames_GivenEveryResourceKind_ThenEachHasAName(t *testing.T) {
 		agentrewire.CtlKind_CTL_KIND_AGENT, agentrewire.CtlKind_CTL_KIND_DEPARTMENT, agentrewire.CtlKind_CTL_KIND_PROJECT,
 		agentrewire.CtlKind_CTL_KIND_PROVIDER, agentrewire.CtlKind_CTL_KIND_MODEL,
 		agentrewire.CtlKind_CTL_KIND_ENGINE, agentrewire.CtlKind_CTL_KIND_MEMORY,
+		agentrewire.CtlKind_CTL_KIND_APP,
 		agentrewire.CtlKind_CTL_KIND_AUTOMATION,
 	} {
 		assert.NotEmpty(t, CtlKindNames[kind], kind.String())
 	}
 	assert.Equal(t, "engine", CtlKindNames[agentrewire.CtlKind_CTL_KIND_ENGINE])
+	assert.Equal(t, "app", CtlKindNames[agentrewire.CtlKind_CTL_KIND_APP])
 	assert.Equal(t, "automation", CtlKindNames[agentrewire.CtlKind_CTL_KIND_AUTOMATION])
 }

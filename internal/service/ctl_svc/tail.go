@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -110,7 +111,7 @@ func toTailLine(n chat_svc.CtlTailNotification, cursor *int64) tailLine {
 
 // serveTail 以 NDJSON 跟随一条会话(GET /ctl/v1/tail?conversationId=&from=&untilIdle=true)。
 // from 给出时先补齐它之后错过的持久帧;untilIdle 时会话空闲或进入等待输入即以 status 行收尾。
-func (h *ctlHandler) serveTail(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveTail(w http.ResponseWriter, r *http.Request, cred credential) {
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, "tail requires GET")
 		return
@@ -120,6 +121,12 @@ func (h *ctlHandler) serveTail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if cred.ext {
+		if err := h.ext.gate.CheckSession(cred.subject, strings.TrimSpace(q.Get("conversationId")), q.Get("as"), extidentity.OpRead); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+	}
 	resume := q.Get("from") != ""
 	var from int64
 	if resume {

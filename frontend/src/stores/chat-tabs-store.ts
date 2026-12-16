@@ -10,6 +10,10 @@ import { writePersistedTabs, readPersistedTabs } from "./chat-tabs-persistence";
  */
 export type NewSessionSeed = {
   text: string;
+  /** 仅用于从网页应用按钮填进新对话时显示来源提示，走 ChatComposer.insertText。 */
+  source?: string;
+  /** 仅用于「让 agent 修改」等没有归属项目、但有明确工作目录的新对话。 */
+  cwd?: string;
   issueId?: number;
   engineProfileId?: number;
   execDevice?: string;

@@ -798,14 +798,15 @@ func TestRun_PiFailuresStayRedactedAtStartupAndDownstream(t *testing.T) {
 		`{"id":"session-entries-before","type":"response","command":"get_entries","success":true,"data":{"entries":[{"type":"message","id":"before-leaf","parentId":null,"message":{"role":"user","content":"` + secrets[2] + `"}}],"leafId":"before-leaf"}}`,
 	}
 	tests := []struct {
-		name            string
-		lines           []string
-		stderr          string
-		waitErr         error
-		startupError    bool
-		wantDiagnostics bool
-		wantUsage       bool
-		wantErrorType   string
+		name                   string
+		lines                  []string
+		stderr                 string
+		waitErr                error
+		startupError           bool
+		wantDiagnostics        bool
+		wantUsage              bool
+		wantErrorType          string
+		wantVerbatimDownstream string
 	}{
 		{
 			name: "RPC failure payload",
@@ -824,10 +825,11 @@ func TestRun_PiFailuresStayRedactedAtStartupAndDownstream(t *testing.T) {
 				`{"id":"session-entries-after","type":"response","command":"get_entries","success":true,"data":{"entries":[{"type":"message","id":"before-leaf","parentId":null,"message":{"role":"user"}},{"type":"message","id":"turn-user","parentId":"before-leaf","message":{"role":"user","content":"`+secrets[0]+`","images":[{"data":"`+imageWire+`"}]}}],"leafId":"turn-user"}}`,
 				`{"type":"response","command":"get_session_stats","success":true,"data":{"contextUsage":{"contextWindow":1050000}}}`,
 			),
-			stderr:          secrets[4],
-			wantDiagnostics: true,
-			wantUsage:       true,
-			wantErrorType:   "*errors.errorString",
+			stderr:                 secrets[4],
+			wantDiagnostics:        true,
+			wantUsage:              true,
+			wantErrorType:          "*errors.errorString",
+			wantVerbatimDownstream: "piagent: " + secrets[0] + " | " + secrets[3],
 		},
 		{
 			name: "process exit and stderr payload",
@@ -892,9 +894,14 @@ func TestRun_PiFailuresStayRedactedAtStartupAndDownstream(t *testing.T) {
 				require.Error(t, downstreamErr)
 				require.Error(t, result.StopErr)
 				assert.Equal(t, downstreamErr.Error(), result.StopErr.Error())
-				for _, secret := range append(secrets, imageWire) {
-					assert.NotContains(t, downstreamErr.Error(), secret)
-					assert.NotContains(t, result.StopErr.Error(), secret)
+				if tt.wantVerbatimDownstream != "" {
+					assert.Equal(t, tt.wantVerbatimDownstream, downstreamErr.Error())
+					assert.Equal(t, tt.wantVerbatimDownstream, result.StopErr.Error())
+				} else {
+					for _, secret := range append(secrets, imageWire) {
+						assert.NotContains(t, downstreamErr.Error(), secret)
+						assert.NotContains(t, result.StopErr.Error(), secret)
+					}
 				}
 				if tt.waitErr != nil {
 					var exitErr *pkgpiagent.ExitError

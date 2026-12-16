@@ -1,6 +1,13 @@
 // transcript-rows: chat transcript 的「block → 渲染项 → 虚拟行」纯函数层,零 React 依赖。
 // renderMessageBlocks 的配对状态机抽取到这里,让行级虚拟化(每个 RenderItem 一个
 // 虚拟行)能在不碰 JSX 的前提下单测配对 / 合并 / skip / FIFO / 归集 / key 稳定性。
+import { mayHaveInlineCards } from "simple-intelligent-ui";
+
+import {
+  buildCardAnswerIndex,
+  countReplyCards,
+  type MessageCardAnswers,
+} from "../cards/frozen";
 import {
   commandResultOf,
   isFailedCommandResult,
@@ -13,7 +20,9 @@ import type {
   TranscriptBlock,
   TranscriptLocalCommand,
   TranscriptMessage,
+  TranscriptTurnOrigin,
 } from "./dto";
+import { messageTurnOrigin } from "./turn-origin";
 
 // isSubagentCanonical 替代旧 isSubagentTool(name) — name-based 检测改为读
 // canonical.kind。translator 在 emit 时已经把 Task/Agent/collabAgent 工具识别成
@@ -56,7 +65,14 @@ type MutableAgentSpawnChildBlocks = Omit<AgentSpawnChildBlocks, "byRun"> & {
 export type RenderItem =
   // streaming=true 标记这是「流式途中正在生长」的文本项 —— 用 StreamingMarkdown
   // 增量渲染(已定稿 block memo 跳过、只重解析活跃尾巴);持久化文本仍走整段 MarkdownText。
-  | { text: string; type: "text"; streaming?: boolean; cwd?: string }
+  | {
+      text: string;
+      type: "text";
+      streaming?: boolean;
+      cwd?: string;
+      /** 同一助手消息跨工具块分出多段文本时，本段第一张卡片的起始序号。 */
+      cardIndexOffset?: number;
+    }
   | { block: TranscriptBlock; type: "plan"; cwd?: string }
   | {
       block: TranscriptBlock;
@@ -92,6 +108,13 @@ export type RenderItem =
     }
   | { block: TranscriptBlock; type: "tool_approval" }
   | { block: TranscriptBlock; type: "exec_approval" }
+  | {
+      block: TranscriptBlock;
+      /** 配对到的工具入参，交给 PluginPageCard 推送 ui/notifications/tool-input。 */
+      toolInput?: Record<string, unknown>;
+      type: "plugin_page";
+    }
+  | { block: TranscriptBlock; type: "plugin_notice" }
   | { block: TranscriptBlock; type: "unknown" }
   | { block: TranscriptBlock; type: "notice" }
   | { block: TranscriptBlock; type: "compact_boundary" };
@@ -225,6 +248,7 @@ export function buildRenderItems({
   // 本条消息所有图片项共用这一个数组：consumeBlock 走完，它就是完整的一组。
   const imageGroup: TranscriptBlock[] = [];
   const pendingToolIndexes = new Map<string, number>();
+  const toolInputByUseId = new Map<string, Record<string, unknown>>();
   const pendingAnonymousToolIndexes: number[] = [];
   // SKIPPED_TOOL_INDEX 给 AskUserQuestion 的 tool_use 占位用:tool_use 本身不入 items,
   // 但要让后续的 tool_result 在 pendingToolIndexes 里查到这个哨兵,从而一同 skip。
@@ -280,6 +304,9 @@ export function buildRenderItems({
       case "tool_use": {
         // 工具项用调用自己的记录:先前移位置,下面的 located 就落在它上面。
         if (b.cwd) location = b.cwd;
+        if (b.toolUseId && b.toolInput) {
+          toolInputByUseId.set(b.toolUseId, b.toolInput);
+        }
         // AskUserQuestion 类工具的 tool_use 不渲染独立卡 —— ask_user_question block
         // 已经把交互界面接管掉。占位 SKIPPED_TOOL_INDEX 让后续 tool_result 也 skip。
         if (isAskUserQuestionToolName(b.toolName)) {
@@ -396,6 +423,21 @@ export function buildRenderItems({
         // separate protocol lifecycles.
         items.push({ block: b, type: "exec_approval" });
         break;
+      case "plugin_page": {
+        const callId = b.pluginPage?.callId;
+        const pairedInput =
+          b.pluginPage?.toolInput ??
+          (callId ? toolInputByUseId.get(callId) : undefined);
+        items.push({
+          block: b,
+          ...(pairedInput ? { toolInput: pairedInput } : {}),
+          type: "plugin_page",
+        });
+        break;
+      }
+      case "plugin_notice":
+        items.push({ block: b, type: "plugin_notice" });
+        break;
       case "compact_boundary":
         // CLI 通报上下文已压缩 (manual /compact 或 auto)。在 transcript 中嵌一条
         // 分隔卡片;最后一条 compact_boundary 之前的所有内容会被 ChatTranscript 顶层
@@ -435,6 +477,12 @@ export function buildRenderItems({
   appendText(liveTail, true);
 
   // 被 merge 到下方 tool_use 卡的审批 RenderItem 不再独立渲染。
+  let cardOffset = 0;
+  for (const item of items) {
+    if (item.type !== "text" || !mayHaveInlineCards(item.text)) continue;
+    if (cardOffset > 0) item.cardIndexOffset = cardOffset;
+    cardOffset += countReplyCards(item.text);
+  }
   const visible: (RenderItem & { uiStateKey: string })[] = items
     .filter(
       (item) => !(item.type === "tool_permission_request" && item._consumed),
@@ -679,6 +727,8 @@ export type TranscriptRow = {
    * 今天完全一致)。是设备属性,不是会话事件,渲染层把它放在角色标签之后。
    */
   sourceDevice?: string;
+  /** 外部发起来源（应用或已绑定插件回调）；仅用户消息有值。 */
+  origin?: TranscriptTurnOrigin;
   item: TranscriptRowItem;
   /** 首行渲染头像 + 名字 + 时间戳(以及 autonomous banner)。 */
   isFirstOfMessage: boolean;
@@ -687,6 +737,8 @@ export type TranscriptRow = {
   autonomous: boolean;
   /** 构建这一组行时用的「这一轮开始时 AI 所在目录」;行缓存据它判断是否过期。 */
   turnStartCwd?: string;
+  /** 仅助手消息：由后续用户消息的 card_answer 推导出的卡片定格表。 */
+  cardAnswers?: MessageCardAnswers;
 };
 
 export type TranscriptRowsResult = {
@@ -725,6 +777,8 @@ export function buildSourceByMessageId(
     if (m.role !== "user") continue;
     const dev = m.sourceDevice;
     if (!dev || dev === localFingerprint) continue;
+    // 应用 / 插件发起的消息由 TurnOriginLabel 说明来源，再标一次执行它的设备只会添乱。
+    if (messageTurnOrigin(m)) continue;
     out.set(
       m.id,
       m.sourceDeviceName || resolveDeviceName?.(dev) || shortFingerprint(dev),
@@ -782,6 +836,8 @@ export type BuildTranscriptRowsArgs = {
    * 条目;本机发出的消息不在表里,输出与不传逐项一致(单客户端界面零变化)。
    */
   sourceByMessageId?: ReadonlyMap<number, string>;
+  /** 可选：宿主按消息 ID 传入的外部发起来源；缺省时回落读用户消息文本块上的 `origin`。 */
+  originByMessageId?: ReadonlyMap<number, TranscriptTurnOrigin>;
   /**
    * displayMessages 第一条之前 AI 所在的目录(宿主用 lastRecordedToolCwd 从加载窗口之前
    * 的派生视图块算出)。缺省 = 没有记录:第一轮从「没有位置」起算。
@@ -797,6 +853,35 @@ export type LiveRowContent = {
   liveBlocks?: TranscriptBlock[];
 };
 
+function sameOrigin(
+  a: TranscriptTurnOrigin | undefined,
+  b: TranscriptTurnOrigin | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.kind === b.kind && a.name === b.name && a.person === b.person;
+}
+
+function sameCardAnswers(
+  a: MessageCardAnswers | undefined,
+  b: MessageCardAnswers | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const [key, valA] of a) {
+    const valB = b.get(key);
+    if (!valB) return false;
+    if (
+      valA.action !== valB.action ||
+      valA.buttonText !== valB.buttonText ||
+      JSON.stringify(valA.values) !== JSON.stringify(valB.values)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function buildMessageRows(
   m: TranscriptMessage,
   autonomous: boolean,
@@ -808,6 +893,8 @@ function buildMessageRows(
     liveBlocks?: TranscriptBlock[];
   },
   turnStartCwd?: string,
+  origin?: TranscriptTurnOrigin,
+  cardAnswers?: MessageCardAnswers,
 ): TranscriptRow[] {
   const items = buildRenderItems({
     messageId: m.id,
@@ -819,6 +906,8 @@ function buildMessageRows(
     turnStartCwd,
   });
   const located = turnStartCwd ? { turnStartCwd } : {};
+  const originField = origin ? { origin } : {};
+  const cardAnswersField = cardAnswers ? { cardAnswers } : {};
   if (items.length === 0) {
     return [
       {
@@ -830,7 +919,9 @@ function buildMessageRows(
         message: m,
         messageId: m.id,
         sourceDevice,
+        ...originField,
         ...located,
+        ...cardAnswersField,
       },
     ];
   }
@@ -846,7 +937,9 @@ function buildMessageRows(
     message: m,
     messageId: m.id,
     sourceDevice,
+    ...originField,
     ...located,
+    ...cardAnswersField,
   }));
 }
 
@@ -938,6 +1031,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
     liveByMessageId,
     cache,
     sourceByMessageId,
+    originByMessageId,
   } = args;
   // 阶段一:按 displayMessages 顺序产出各消息的行组(缓存/live 逻辑与历史一致),
   // 同时记下每组的 createtime,供阶段二归并 —— 消息组顺序原样保留,无重排可能。
@@ -947,6 +1041,8 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
   for (const m of displayMessages) {
     messageByMessageId.set(m.id, m);
   }
+  // 整条会话一次性推导卡片定格索引（memoized 于 buildSettledTranscriptRows）。
+  const cardAnswerIndex = buildCardAnswerIndex(displayMessages);
   // AI 所在目录逐条消息往前推:每一轮从上一轮结束时的位置开始(第一条从宿主给的
   // 加载窗口之前的位置开始)。
   let location: string | undefined = args.initialCwd || undefined;
@@ -955,8 +1051,14 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
     // R17:来源标识只属于「非本机发出的用户消息」—— 其它角色恒 undefined。
     const sourceDevice =
       m.role === "user" ? sourceByMessageId?.get(m.id) : undefined;
+    const origin =
+      m.role === "user"
+        ? (originByMessageId?.get(m.id) ?? messageTurnOrigin(m))
+        : undefined;
     // 位置只影响 assistant 行;用户行不带它,位置变化也就不会让用户行的缓存失效。
     const turnStartCwd = m.role === "assistant" ? location : undefined;
+    const cardAnswers =
+      m.role === "assistant" ? cardAnswerIndex.get(m.id) : undefined;
     turnStartCwdByMessageId.set(m.id, location);
     const live = liveByMessageId?.get(m.id);
     let messageRows: TranscriptRow[];
@@ -968,18 +1070,22 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         sourceDevice,
         live,
         turnStartCwd,
+        origin,
+        cardAnswers,
       );
     } else {
       const cached = cache?.get(m);
       // autonomous 取决于前一条消息,与消息对象自身无关 —— 缓存命中但标志变了
       // (极端:上游裁剪了前面的消息而对象引用未变)就重建,避免 banner 错挂。
       // 来源标识同理:缓存命中但来源变了/新增了就重建,避免旧来源滞留在缓存里。
-      // 这一轮开始时的位置同样取决于前面的消息。
+      // 这一轮开始时的位置与卡片定格状态同样取决于其他消息。
       if (
         cached &&
         cached[0]?.autonomous === autonomous &&
         cached[0]?.sourceDevice === sourceDevice &&
-        cached[0]?.turnStartCwd === turnStartCwd
+        sameOrigin(cached[0]?.origin, origin) &&
+        cached[0]?.turnStartCwd === turnStartCwd &&
+        sameCardAnswers(cached[0]?.cardAnswers, cardAnswers)
       ) {
         messageRows = cached;
       } else {
@@ -989,6 +1095,8 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
           sourceDevice,
           undefined,
           turnStartCwd,
+          origin,
+          cardAnswers,
         );
         cache?.set(m, messageRows);
       }
@@ -1135,9 +1243,20 @@ export function applyLiveTranscriptRows(
     const autonomous = args.autonomousIds.has(m.id);
     const sourceDevice =
       m.role === "user" ? args.sourceByMessageId?.get(m.id) : undefined;
+    const origin =
+      m.role === "user"
+        ? (args.originByMessageId?.get(m.id) ?? messageTurnOrigin(m))
+        : undefined;
     const turnStartCwd = m.role === "assistant" ? location : undefined;
     liveRows.push(
-      ...buildMessageRows(m, autonomous, sourceDevice, content, turnStartCwd),
+      ...buildMessageRows(
+        m,
+        autonomous,
+        sourceDevice,
+        content,
+        turnStartCwd,
+        origin,
+      ),
     );
     location = locationAfter(m, location, content.liveBlocks);
   }
@@ -1200,6 +1319,9 @@ function scaleRowSize(base: number): number {
 export function estimateRowSize(row: TranscriptRow): number {
   switch (row.item.type) {
     case "text":
+      return mayHaveInlineCards(row.item.text)
+        ? scaleRowSize(260)
+        : scaleRowSize(132); // 148
     case "placeholder":
       return scaleRowSize(132); // 148
     case "image":
@@ -1215,6 +1337,10 @@ export function estimateRowSize(row: TranscriptRow): number {
       return scaleRowSize(48); // 54
     case "notice":
       return scaleRowSize(48); // 54
+    case "plugin_notice":
+      return scaleRowSize(40); // 45
+    case "plugin_page":
+      return scaleRowSize(240); // 269
     case "local_command":
       return scaleRowSize(120); // 135
     default:
@@ -1314,6 +1440,12 @@ export function stableBlockIdentity(
   }
   if (block.execApproval?.id) {
     return `exec-approval:${block.execApproval.id}`;
+  }
+  if (block.pluginPage?.callId) {
+    return `plugin-page:${block.pluginPage.callId}`;
+  }
+  if (block.pluginNotice?.pluginSyncId) {
+    return `plugin-notice:${block.pluginNotice.pluginSyncId}`;
   }
   const canonical = (block as { canonical?: unknown }).canonical;
   if (!canonical || typeof canonical !== "object") return undefined;

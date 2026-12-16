@@ -137,6 +137,25 @@ describe("CtlApprovalCard (toolKey=ctl change-list card)", () => {
     expect(screen.queryByText("memory")).toBeNull();
   });
 
+  it("shows a localized kind and the command that will run when an app is registered", () => {
+    renderCtlCard({
+      toolInput: {
+        command: "agrctl create app --dir ./panel",
+        changes: [
+          {
+            op: "create",
+            kind: "app",
+            name: "Status panel",
+            fields: [{ field: "run", after: "node server.mjs" }],
+          },
+        ],
+      },
+    });
+    expect(screen.getByText("App")).toBeInTheDocument();
+    expect(screen.queryByText("app")).toBeNull();
+    expect(screen.getByText("node server.mjs")).toBeInTheDocument();
+  });
+
   it("Given an engine profile write, When rendered, Then the kind is the localized engine profile label rather than the raw kind", () => {
     renderCtlCard({
       toolInput: {

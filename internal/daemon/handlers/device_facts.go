@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
@@ -37,5 +38,12 @@ func (h *DeviceFactsHandlers) Facts(ctx context.Context, request *agentrewire.De
 	if err != nil {
 		return nil, err
 	}
-	return devicefacts.ToWire(report), nil
+	resp := devicefacts.ToWire(report)
+	if len(resp.Plugins) == 0 && len(report.Plugins) > 0 {
+		resp.Plugins = make([]*agentrewire.DevicePluginState, 0, len(report.Plugins))
+		for _, p := range report.Plugins {
+			resp.Plugins = append(resp.Plugins, pluginrpc.DevicePluginToProto(p))
+		}
+	}
+	return resp, nil
 }

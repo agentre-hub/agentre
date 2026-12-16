@@ -594,3 +594,56 @@ func TestClaimForAccountAndFindLocalID_GivenAutomation_ResolveTheAutomationsTabl
 	assert.Equal(t, int64(9), id)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestSyncState_GivenPluginAndWebAppKinds_ResolvesTablesAndExcludesLocalOnlyPlugins(t *testing.T) {
+	for _, tc := range []struct{ kind, table string }{
+		{syncwire.KindPluginSource, "plugin_sources"},
+		{syncwire.KindWebApp, "web_apps"},
+	} {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `"+tc.table+
+			"` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\?").
+			WithArgs(int64(7), consts.ACTIVE).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+
+		rows, err := NewSyncState().ClaimForAccount(ctx, tc.kind, 7)
+		require.NoError(t, err, tc.kind)
+		assert.Empty(t, rows)
+		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
+	}
+
+	t.Run("plugins 的认领、重置版本、未上行与未同步墓碑都跳过 local_only 行", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		repo := NewSyncState()
+
+		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `plugins` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\? AND local_only = \\?").
+			WithArgs(int64(7), consts.ACTIVE, false).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+		rows, err := repo.ClaimForAccount(ctx, syncwire.KindPlugin, 7)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `plugins` SET `sync_version`=\\? WHERE \\(sync_version <> \\? AND sync_deleted_at = 0\\) AND status = \\? AND local_only = \\?").
+			WithArgs(0, 0, consts.ACTIVE, false).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+		require.NoError(t, repo.ResetVersions(ctx, syncwire.KindPlugin))
+
+		mock.ExpectQuery("SELECT sync_id FROM `plugins` WHERE \\(sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\? AND local_only = \\?").
+			WithArgs(int64(7), consts.ACTIVE, false).
+			WillReturnRows(sqlmock.NewRows([]string{"sync_id"}))
+		unv, err := repo.ListUnversioned(ctx, syncwire.KindPlugin, 7)
+		require.NoError(t, err)
+		assert.Empty(t, unv)
+
+		mock.ExpectQuery("SELECT sync_id,sync_version FROM `plugins` WHERE \\(sync_account_id = \\? AND sync_version != 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\? AND local_only = \\?").
+			WithArgs(int64(7), consts.DELETE, false).
+			WillReturnRows(sqlmock.NewRows([]string{"sync_id", "sync_version"}))
+		tombs, err := repo.ListUnsyncedTombstones(ctx, syncwire.KindPlugin, 7)
+		require.NoError(t, err)
+		assert.Empty(t, tombs)
+
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}

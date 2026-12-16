@@ -2,6 +2,9 @@
   "chat": {
     "message": {
       "fromDevice": "来自 {{device}}",
+      "originApp": "来自「{{name}}」",
+      "originPlugin": "来自 {{plugin}}",
+      "originPluginPerson": "来自 {{plugin}} · {{person}}",
       "me": "我"
     },
     "meta": {
@@ -224,6 +227,16 @@
     "title": "组织架构操作审批",
     "approve": "批准",
     "deny": "拒绝",
+    "allowOnce": "允许一次",
+    "allowSession": "本会话都允许",
+    "allowAlways": "以后都允许",
+    "resolvedOnce": "允许一次",
+    "resolvedSession": "本会话都允许",
+    "resolvedAlways": "以后都允许",
+    "resolvedDeny": "已拒绝",
+    "answeredBy": "由 {{by}} 处理",
+    "expandInput": "展开全文",
+    "collapseInput": "收起",
     "submitFailed": "审批提交失败",
     "tools": {
       "org_create_department": "创建部门",
@@ -246,6 +259,7 @@
       "model": "模型",
       "engine": "引擎配置",
       "memory": "记忆",
+      "app": "应用",
       "automation": "自动化"
     },
     "op": {
@@ -313,6 +327,8 @@
       "readFailed": "无法读取所选图片"
     },
     "dropHint": "松开以添加文件 / 文件夹路径",
+    "insertedFrom": "{{source}} 的页面填的",
+    "dismissInsertedFrom": "关闭来源提示",
     "sending": "正在发送…",
     "sendTitle": "发送 (Enter)",
     "sendAfterAITitle": "AI 完成后插入 (Enter)",

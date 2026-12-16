@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -48,6 +49,7 @@ type autonomousTurnRun struct {
 	turnCtx       *turn.TurnContext
 	segmentStart  time.Time
 	pendingSteers []agentruntime.ConsumedSteer
+	eventOrigin   *pluginevents.Origin
 
 	// previews 是远端执行那一路的**预览帧**流(见 preview_stream.go)。自主续轮同样
 	// 是一条运行中的轮次:宿主为它发的逐 token 增量是预览帧(agentred 在
@@ -242,6 +244,9 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 			}); err != nil {
 				return err
 			}
+			if err := persistUserCardAnswer(t.userMsg, t.prelude.CardAnswer); err != nil {
+				return err
+			}
 			if err := transcript_repo.Message().Create(txCtx, t.userMsg); err != nil {
 				return err
 			}
@@ -395,6 +400,9 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 	}
 	steers := t.pendingSteers
 	t.pendingSteers = nil
+	if evOrigin := t.svc.consumeSteerEventOrigin(steers); evOrigin != nil {
+		t.eventOrigin = evOrigin
+	}
 	nextAssistant, payload, perr := t.svc.persistConsumedSteers(
 		ctx, t.sess, t.be, t.assistantMsg, t.acc, t.segmentStart,
 		t.assistantMsg.Model, steers, t.turnCtx,
@@ -544,7 +552,7 @@ func (t *autonomousTurnRun) applyDurable(ctx context.Context, ev agentruntime.Ev
 			return
 		}
 		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName,
+			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, CardAnswer: um.CardAnswer,
 		})
 		if !t.acc.HasOpenToolUse() {
 			t.flushPendingSteers(ctx)
@@ -584,6 +592,7 @@ func (t *autonomousTurnRun) applyLive(ctx context.Context, ev agentruntime.Event
 		return
 	}
 	t.svc.publishPeerEvent(t.sessionID, ev)
+	t.svc.observeRuntimePendingEvent(ctx, t.sess, nil, t.eventOrigin, ev)
 	if !preview {
 		t.svc.observeToolEvent(ctx, t.sessionID, ev)
 	}
@@ -740,4 +749,5 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	t.svc.emitter.Emit(finalCtx, t.stream, terminal)
 	t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamClosed})
 	t.svc.announceTurnEnd(finalCtx, t.sess, t.assistantMsg, t.stream, end)
+	t.svc.emitTurnSettledEvent(finalCtx, t.sess, nil, t.assistantMsg, finalBlocks, stopErr, false, nil, t.eventOrigin)
 }

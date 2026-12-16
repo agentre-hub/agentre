@@ -193,6 +193,7 @@ export function IndexGroupRow({
               axis={axis}
               agent={agentMark}
               project={project}
+              origin={meta.origin}
               // 自由会话报「随手对话」而不是空 —— 它有去处，只是那个去处不是项目。
               freeLabel={t("sessionIndex.free.name")}
             />
@@ -204,6 +205,13 @@ export function IndexGroupRow({
         leading: (
           <RowLeadingSlot axis={axis} agent={agentMark} project={project} />
         ),
+        ...(meta.origin
+          ? {
+              secondaryLabel: (
+                <RowSecondaryLine axis={axis} origin={meta.origin} />
+              ),
+            }
+          : {}),
       };
     },
     [axis, projectInfoOf, agentInfoOf, t],

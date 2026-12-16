@@ -59,6 +59,8 @@ func (l *leftoverTurn) compacts() bool {
 // begin 落下一轮的消息行并 emit StreamSteerConsumed。交回 false 表示没落成:会话已经按
 // idle 收场,调用方照常发这一轮自己的终态事件。
 func (l *leftoverTurn) begin(ctx context.Context) bool {
+	// 接续轮的插件事件归属由这批残留插话决定（不再沿用上一轮的触发者）。
+	l.extras.eventOrigin = l.svc.consumeSteerEventOrigin(l.pending)
 	// 对端(浏览器控制台、另一台桌面端)不收本机的前端事件,另告诉一声「这几条已取走」:
 	// 它们是从队列里取走的,没有经过 runtime 的事件流。没落成也要说,理由见下。
 	l.svc.publishPeerEvent(l.sess.ID, agentruntime.SteerConsumed{Steers: l.pending})
@@ -114,7 +116,7 @@ func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
 	}
 	if _, ok := l.runner.(agentruntime.CLIModelSetter); ok {
 		if err := refreshCLIModelChoice(finalCtx, l.sess); err != nil {
-			s.failTurn(finalCtx, l.sess, nil, l.nextAssistant, l.stream, err)
+			s.failTurnWithOrigin(finalCtx, l.sess, l.a, nil, l.nextAssistant, l.stream, err, l.extras.eventOrigin)
 			return
 		}
 		base := l.prov
@@ -123,7 +125,7 @@ func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
 		}
 		nextProv, notice, err := s.resolveSessionProvider(finalCtx, l.sess, l.be, base)
 		if err != nil {
-			s.failTurn(finalCtx, l.sess, nil, l.nextAssistant, l.stream, err)
+			s.failTurnWithOrigin(finalCtx, l.sess, l.a, nil, l.nextAssistant, l.stream, err, l.extras.eventOrigin)
 			return
 		}
 		l.prov, l.extras.providerFallbackNotice = nextProv, notice
@@ -184,11 +186,11 @@ func (t *autonomousTurnRun) runLeftover(ctx context.Context, next *leftoverTurn,
 		// 自主续轮只带着 watcher 启动时那份后端;真要开一轮,Agent 与供应商按现在的来。
 		a, be, prov, err := s.resolveBackend(runCtx, next.sess, next.sess.AgentID, next.sess.ProjectID)
 		if err != nil {
-			s.failTurn(runCtx, next.sess, nil, next.nextAssistant, next.stream, err)
+			s.failTurnWithOrigin(runCtx, next.sess, nil, nil, next.nextAssistant, next.stream, err, next.extras.eventOrigin)
 			return nil
 		}
 		if prov, next.extras.providerFallbackNotice, err = s.resolveSessionProvider(runCtx, next.sess, be, prov); err != nil {
-			s.failTurn(runCtx, next.sess, nil, next.nextAssistant, next.stream, err)
+			s.failTurnWithOrigin(runCtx, next.sess, a, nil, next.nextAssistant, next.stream, err, next.extras.eventOrigin)
 			return nil
 		}
 		next.a, next.be, next.prov = a, be, prov

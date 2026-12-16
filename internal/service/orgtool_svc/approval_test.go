@@ -11,6 +11,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
@@ -43,11 +44,11 @@ func newWriteSvc(ctrl *gomock.Controller) (*orgtoolSvc, *writeDeps) {
 // beginCh 让 BeginToolApproval mock 返回测试持有的审批 channel(buffered=1)——往里 push
 // true/false 即模拟前端经 chat_svc.AnswerToolApproval 唤醒(waiter 现归 chat_svc 持有,
 // orgtool 只 select 这个返回的 channel)。不 push 则触发超时分支。
-func beginCh(d *writeDeps, sessionID int64) chan bool {
-	apvCh := make(chan bool, 1)
+func beginCh(d *writeDeps, sessionID int64) chan agenttool.Decision {
+	apvCh := make(chan agenttool.Decision, 1)
 	d.apv.EXPECT().
 		BeginToolApproval(gomock.Any(), sessionID, gomock.Any()).
-		Return((<-chan bool)(apvCh), nil)
+		Return((<-chan agenttool.Decision)(apvCh), nil)
 	return apvCh
 }
 
@@ -73,11 +74,11 @@ func TestOrgApproval_ApprovedExecutes(t *testing.T) {
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(orgEnabledAgent(7), nil)
 
 		// 内联 Begin mock 以捕获 blk.ToolKey(So 不能跨 handler goroutine,mutex 保护后断言)。
-		apvCh := make(chan bool, 1)
+		apvCh := make(chan agenttool.Decision, 1)
 		var mu sync.Mutex
 		var gotToolKey string
 		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).
-			DoAndReturn(func(_ any, _ int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+			DoAndReturn(func(_ any, _ int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 				mu.Lock()
 				gotToolKey = blk.ToolKey
 				mu.Unlock()
@@ -85,12 +86,12 @@ func TestOrgApproval_ApprovedExecutes(t *testing.T) {
 			})
 		d.dept.EXPECT().Create(gomock.Any(), gomock.Any()).Return(
 			&department_svc.CreateDepartmentResponse{Item: &department_svc.DepartmentItem{ID: 7, Name: "市场部"}}, nil)
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_department","arguments":{"name":"市场部"}}}`, token)
 
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		mu.Lock()
@@ -115,8 +116,8 @@ func TestOrgApproval_ApprovedButExecError(t *testing.T) {
 		// 回调只做 mutex 保护的值捕获,<-done 后在主 goroutine 上断言。
 		var mu sync.Mutex
 		var finishResult string
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).
-			DoAndReturn(func(_ any, _ int64, _, _, result string) error {
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ any, _ int64, _, _, result string, _ agenttool.Decision) error {
 				mu.Lock()
 				finishResult = result
 				mu.Unlock()
@@ -126,7 +127,7 @@ func TestOrgApproval_ApprovedButExecError(t *testing.T) {
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_department","arguments":{"name":"x"}}}`, token)
 
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		mu.Lock()
@@ -146,12 +147,12 @@ func TestOrgApproval_Denied(t *testing.T) {
 
 		apvCh := beginCh(d, 99)
 		// 无 dept.Create EXPECT:拒绝不该执行
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "denied", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_department","arguments":{"name":"x"}}}`, token)
 
-		apvCh <- false
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionDeny}
 		<-done
 
 		So(w.Code, ShouldEqual, http.StatusOK)
@@ -165,7 +166,7 @@ func TestOrgApproval_BeginFails(t *testing.T) {
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
 		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(orgEnabledAgent(7), nil)
-		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan bool)(nil), assertErr("no active turn"))
+		d.apv.EXPECT().BeginToolApproval(gomock.Any(), int64(99), gomock.Any()).Return((<-chan agenttool.Decision)(nil), assertErr("no active turn"))
 		// 无 Finish / 无 exec EXPECT
 
 		token := s.Server().MintToken(7, 99)
@@ -218,11 +219,11 @@ func TestOrgApproval_UpdateDepartmentMove(t *testing.T) {
 				mu.Unlock()
 				return &department_svc.MoveDepartmentResponse{}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_update_department","arguments":{"id":5,"name":"新名","parentId":9}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		So(w.Code, ShouldEqual, http.StatusOK)
@@ -259,11 +260,11 @@ func TestOrgApproval_CreateAgentFollowsDepartmentEngine(t *testing.T) {
 				mu.Unlock()
 				return &agent_svc.CreateAgentResponse{Item: &department_svc.AgentItem{ID: 11, Name: "新人"}}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_agent","arguments":{"name":"新人","departmentId":1,"backendId":42,"prompt":["你好"]}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		mu.Lock()
@@ -298,11 +299,11 @@ func TestOrgApproval_UpdateAgentKeepsUntouchedFields(t *testing.T) {
 				mu.Unlock()
 				return &agent_svc.UpdateAgentResponse{}, nil
 			})
-		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any(), gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
 		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_update_agent","arguments":{"id":11,"name":"新名"}}}`, token)
-		apvCh <- true
+		apvCh <- agenttool.Decision{Kind: agenttool.DecisionOnce}
 		<-done
 
 		mu.Lock()

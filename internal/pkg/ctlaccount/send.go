@@ -53,6 +53,9 @@ type SendInput struct {
 	Isolated bool
 
 	Model, CLIModel, Effort, PermissionMode string
+
+	// Origin 标记本轮由应用或插件专用身份发起，随 RuntimeRunRequest 落进用户消息转录。
+	Origin *agentrewire.TurnOrigin
 }
 
 // Reply 是 send 与 wait 的结果，与桌面 /ctl/v1/send、/ctl/v1/wait 的响应同形。
@@ -415,6 +418,9 @@ func (a *Client) fillTurn(req *agentrewire.RuntimeRunRequest, conn *relaypeer.Co
 	req.SourceDevice = conn.SelfFingerprint
 	req.SourceDeviceName = a.opts.DeviceName
 	req.PermissionMode = in.PermissionMode
+	if in.Origin != nil {
+		req.Origin = in.Origin
+	}
 	if in.Effort != "" {
 		req.ReasoningEffort = in.Effort
 	}

@@ -82,6 +82,14 @@ export interface RuntimeEventNotificationFrame {
         text: string;
         sourceDevice: string;
         sourceDeviceName: string;
+        origin?: { kind: string; name: string; person: string };
+        cardAnswer?: {
+          digest: string;
+          index: number;
+          action: string;
+          buttonText: string;
+          valuesJson: Uint8Array;
+        };
       }
     | StructuredRuntimeEvent;
 }
@@ -99,6 +107,8 @@ export type StructuredRuntimeEvent = {
     | "execApprovalResolved"
     | "toolApprovalRequested"
     | "toolApprovalResolved"
+    | "pluginPage"
+    | "pluginNotice"
     | "subagentStarted"
     | "subagentProgress"
     | "subagentDone"
@@ -273,6 +283,16 @@ function encodeStructuredEvent(event: StructuredRuntimeEvent) {
       return {
         case: event.case,
         value: create(pb.ToolApprovalResolvedSchema, event as never),
+      };
+    case "pluginPage":
+      return {
+        case: event.case,
+        value: create(pb.PluginPageSchema, event as never),
+      };
+    case "pluginNotice":
+      return {
+        case: event.case,
+        value: create(pb.PluginNoticeSchema, event as never),
       };
     case "subagentStarted":
       return {
@@ -475,6 +495,26 @@ function decodeRuntimeEvent(
         text: event.value.text,
         sourceDevice: event.value.sourceDevice,
         sourceDeviceName: event.value.sourceDeviceName,
+        ...(event.value.origin
+          ? {
+              origin: {
+                kind: event.value.origin.kind,
+                name: event.value.origin.name,
+                person: event.value.origin.person,
+              },
+            }
+          : {}),
+        ...(event.value.cardAnswer
+          ? {
+              cardAnswer: {
+                digest: event.value.cardAnswer.digest,
+                index: event.value.cardAnswer.index,
+                action: event.value.cardAnswer.action,
+                buttonText: event.value.cardAnswer.buttonText,
+                valuesJson: event.value.cardAnswer.valuesJson,
+              },
+            }
+          : {}),
       };
       break;
     default: {

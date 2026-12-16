@@ -131,3 +131,27 @@ func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
 		assert.Equal(t, "cli-model", oe.Flag)
 	})
 }
+
+func TestListCtlConversations_FiltersByAllowBeforeLimit(t *testing.T) {
+	m := setupChatTest(t)
+	all := []*chat_entity.Session{
+		{ID: 1, AgentID: 7, ConversationID: "conv-other-1", AgentStatus: "idle", Status: consts.ACTIVE},
+		{ID: 2, AgentID: 7, ConversationID: "conv-other-2", AgentStatus: "idle", Status: consts.ACTIVE},
+		{ID: 3, AgentID: 7, ConversationID: "conv-other-3", AgentStatus: "idle", Status: consts.ACTIVE},
+		{ID: 4, AgentID: 7, ConversationID: "conv-mine-1", AgentStatus: "idle", Status: consts.ACTIVE},
+		{ID: 5, AgentID: 7, ConversationID: "conv-mine-2", AgentStatus: "idle", Status: consts.ACTIVE},
+		{ID: 6, AgentID: 7, ConversationID: "conv-mine-3", AgentStatus: "idle", Status: consts.ACTIVE},
+	}
+	m.session.EXPECT().ListIndexPaged(gomock.Any(), gomock.Any(), 0, gomock.Any()).Return(all, nil)
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, Name: "Coder"}, nil).AnyTimes()
+
+	allowed := map[string]bool{"conv-mine-1": true, "conv-mine-2": true, "conv-mine-3": true}
+	got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{
+		Allow: func(cid string) bool { return allowed[cid] },
+		Limit: 2,
+	})
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "conv-mine-1", got[0].ConversationID)
+	assert.Equal(t, "conv-mine-2", got[1].ConversationID)
+}

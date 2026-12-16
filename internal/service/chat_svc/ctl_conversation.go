@@ -23,9 +23,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -207,7 +209,8 @@ type CtlConversationGateway interface {
 	// ApplyCtlOverrides 把覆盖写到会话上(自下一轮生效),与桌面端会话设置同一条路径。
 	ApplyCtlOverrides(ctx context.Context, sessionID int64, o CtlOverrides) error
 	// SteerCtlConversation 把一条插话排进正在跑的这一轮(与桌面端插话同一个队列),交回排队 id。
-	SteerCtlConversation(ctx context.Context, sessionID int64, text string) (string, error)
+	// 可选的 origin 携带外部发起方（应用/插件）的展示来源与插件事件归属。
+	SteerCtlConversation(ctx context.Context, sessionID int64, text string, origin ...CtlSteerOrigin) (string, error)
 	// DiscardCtlSteers 撤回所有尚未送达的插话,交回撤回的条数。
 	DiscardCtlSteers(ctx context.Context, sessionID int64) (int, error)
 	// PendingCtlWaiters 是这条会话此刻卡着的待处理项(工具审批与提问)。
@@ -216,7 +219,7 @@ type CtlConversationGateway interface {
 	// 或组织操作时出的卡),先出的在前。
 	PendingCtlApprovals(ctx context.Context, sessionID int64) []CtlPendingApproval
 	// AnswerToolApproval 批准或拒绝这条会话上挂着的一张审批卡(与桌面端审批卡同一个入口)。
-	AnswerToolApproval(ctx context.Context, sessionID int64, requestID string, allow bool) error
+	AnswerToolApproval(ctx context.Context, sessionID int64, requestID string, decision agenttool.Decision) error
 	// TailCtlConversation 订阅这条会话的通知;resume 时从 from 之后续接,否则从当前开始。
 	TailCtlConversation(ctx context.Context, sessionID int64, from int64, resume bool) (*CtlTail, error)
 	// ListCtlConversations 按最近活动顺序列出本机桌面的会话(agent / 项目收窄下推给仓储,
@@ -583,8 +586,19 @@ func (s *chatSvc) resolveCtlModel(ctx context.Context, be *engine_profile_entity
 	return ctlModelTarget{}, &CtlOverrideError{Flag: "model", Value: ref, Options: options, Reason: reason}
 }
 
-func (s *chatSvc) SteerCtlConversation(ctx context.Context, sessionID int64, text string) (string, error) {
-	resp, err := s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: text})
+// CtlSteerOrigin 携带控制网关插话时的外部来源（界面展示用的 TurnOrigin 与事件归属用的 pluginevents.Origin）。
+type CtlSteerOrigin struct {
+	Display *agentruntime.TurnOrigin
+	Event   *pluginevents.Origin
+}
+
+func (s *chatSvc) SteerCtlConversation(ctx context.Context, sessionID int64, text string, origin ...CtlSteerOrigin) (string, error) {
+	req := &EnqueueRequest{SessionID: sessionID, Text: text}
+	if len(origin) > 0 {
+		req.Origin = origin[0].Display
+		req.EventOrigin = origin[0].Event
+	}
+	resp, err := s.enqueue(ctx, req)
 	if err != nil {
 		return "", err
 	}

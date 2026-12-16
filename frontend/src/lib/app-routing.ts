@@ -4,14 +4,22 @@
 // 纯函数与常量,不认识任何组件 —— AppLayout 与 App 都从这一份读。
 
 import type { IconifyIcon } from "@iconify/types";
+import appsIcon from "@iconify-icons/tabler/apps";
 import boltIcon from "@iconify-icons/tabler/bolt";
 import brainIcon from "@iconify-icons/tabler/brain";
 import buildingCommunityIcon from "@iconify-icons/tabler/building-community";
 import layoutKanbanIcon from "@iconify-icons/tabler/layout-kanban";
 import messageCircleIcon from "@iconify-icons/tabler/message-circle";
+import puzzleIcon from "@iconify-icons/tabler/puzzle";
 import settingsIcon from "@iconify-icons/tabler/settings";
 
-import type { MemoryOwnerKind, MemoryOwnerRef } from "@agentre-hub/agentre-ui";
+import {
+  decodeProgramAppId,
+  encodeProgramAppId,
+  type MarketItemKind,
+  type MemoryOwnerKind,
+  type MemoryOwnerRef,
+} from "@agentre-hub/agentre-ui";
 
 import { getBrowserStorage } from "./platform";
 
@@ -22,6 +30,70 @@ const memoryPath = "/memory";
 const LEGACY_PATH_REDIRECTS: Readonly<Record<string, string>> = {
   "/hooks": "/automations",
 };
+
+/** 应用页根路径；单个应用详情路由为 `/apps/<id>`。 */
+export const appsPath = "/apps";
+
+/** 跳转到指定应用详情页的路由路径（传入 deviceFingerprint 时自动编码为跨设备组合键）。 */
+export function appDetailPath(
+  appId: string,
+  deviceFingerprint?: string,
+): string {
+  const id = appId.trim();
+  if (!id) return appsPath;
+  const fp = deviceFingerprint?.trim();
+  const routeId =
+    fp && !decodeProgramAppId(id) ? encodeProgramAppId(fp, id) : id;
+  return `${appsPath}/${encodeURIComponent(routeId)}`;
+}
+
+/** 插件页根路径；单个插件设置路由为 `/plugins/<syncId>`。 */
+export const pluginsPath = "/plugins";
+
+/** 跳转到指定插件设置页的路由路径（供没接上提示条等入口复用）。 */
+export function pluginSettingsPath(pluginSyncId: string): string {
+  return pluginSyncId
+    ? `${pluginsPath}/${encodeURIComponent(pluginSyncId)}`
+    : pluginsPath;
+}
+
+const PLUGIN_MARKET_VIEW_PARAM = "view";
+const PLUGIN_MARKET_VIEW_VALUE = "market";
+const PLUGIN_MARKET_ITEM_PARAM = "item";
+const PLUGIN_MARKET_KIND_PARAM = "kind";
+
+/** 从应用页打开市场：先停在「应用」分类。 */
+export const appMarketPath = `${pluginsPath}?${PLUGIN_MARKET_VIEW_PARAM}=${PLUGIN_MARKET_VIEW_VALUE}&${PLUGIN_MARKET_KIND_PARAM}=app`;
+
+/** 插件市场（及可选市场详情项）的路由路径。 */
+export function pluginMarketPath(itemId?: string): string {
+  const params = new URLSearchParams({
+    [PLUGIN_MARKET_VIEW_PARAM]: PLUGIN_MARKET_VIEW_VALUE,
+  });
+  const trimmed = itemId?.trim();
+  if (trimmed) {
+    params.set(PLUGIN_MARKET_ITEM_PARAM, trimmed);
+  }
+  return `${pluginsPath}?${params.toString()}`;
+}
+
+/** 读回插件市场路由里的选中状态（入参是 location.search）。 */
+export function parsePluginMarketSelection(search: string): {
+  isMarket: boolean;
+  itemId: string | null;
+  kind?: MarketItemKind;
+} {
+  const params = new URLSearchParams(search);
+  const isMarket =
+    params.get(PLUGIN_MARKET_VIEW_PARAM) === PLUGIN_MARKET_VIEW_VALUE;
+  const itemId = isMarket
+    ? params.get(PLUGIN_MARKET_ITEM_PARAM)?.trim() || null
+    : null;
+  const kind = params.get(PLUGIN_MARKET_KIND_PARAM);
+  return isMarket && (kind === "app" || kind === "plugin")
+    ? { isMarket, itemId, kind }
+    : { isMarket, itemId };
+}
 
 export type NavItem = {
   icon: IconifyIcon;
@@ -55,6 +127,16 @@ export const navItems: NavItem[] = [
     labelKey: "memoryPage.nav",
     icon: brainIcon,
   },
+  {
+    path: pluginsPath,
+    labelKey: "nav.plugins",
+    icon: puzzleIcon,
+  },
+  {
+    path: appsPath,
+    labelKey: "appsPage.nav",
+    icon: appsIcon,
+  },
 ];
 
 // 设置不是页面：齿轮打开浮在当前页面上的设置对话框（stores/settings-dialog-store），
@@ -70,7 +152,22 @@ export const pageBreadcrumbKeys: Record<string, string> = {
   "/issues": "nav.issues",
   "/org": "nav.org",
   [memoryPath]: "memoryPage.nav",
+  [pluginsPath]: "nav.plugins",
+  [appsPath]: "appsPage.nav",
 };
+
+/** 解析页面路径对应的顶栏面包屑文案键（支持 `/plugins/<syncId>` 等子路由）。 */
+export function getPageBreadcrumbKey(pathname: string): string | undefined {
+  if (pathname in pageBreadcrumbKeys) {
+    return pageBreadcrumbKeys[pathname];
+  }
+  for (const [path, key] of Object.entries(pageBreadcrumbKeys)) {
+    if (pathname.startsWith(`${path}/`)) {
+      return key;
+    }
+  }
+  return undefined;
+}
 
 export const lastPathStorageKey = "agentre.lastPath";
 

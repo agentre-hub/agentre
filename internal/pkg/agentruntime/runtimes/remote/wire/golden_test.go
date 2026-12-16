@@ -105,6 +105,8 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 		ReasoningEffort: "high",
 		// 远端执行的会话带执行端承载者指纹(新增字段 19)。
 		CarrierFingerprint: "sha256:agentred-exec",
+		// 插件发起的会话带来源与绑定人；人直接发起的会话省略该字段。
+		Origin: &TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
 	}
 	// 一条还没跑过第一轮的会话:标题 / Agent 标识 / provider_session_id 如实留空
 	// (omitempty 直接省略键,不填占位名)。

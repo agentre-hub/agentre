@@ -51,7 +51,8 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 			ID: 31, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "profile-sync-31"},
 		}, nil)
-		resp := load(&chat_entity.Session{ID: 301, EngineProfileID: 31})
+		resp := load(&chat_entity.Session{ID: 301, ConversationID: "conv-301", EngineProfileID: 31})
+		assert.Equal(t, "conv-301", resp.Session.ConversationID)
 		assert.Equal(t, int64(31), resp.Session.EngineProfileID)
 		assert.Equal(t, "profile-sync-31", resp.Session.EngineProfileSyncID)
 	})

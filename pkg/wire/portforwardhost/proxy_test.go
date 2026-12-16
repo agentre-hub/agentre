@@ -543,3 +543,31 @@ func TestProxy_GivenARevocation_WhenItNamesAnotherMapping_ThenOnlyTheNamedMappin
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+// Given 浏览器通过某个公开入口域名访问转发代理, When 代理向设备发 open, Then open 请求里
+// 的 public_host 携带的就是 r.Host,供设备侧识别同源的 Origin / Referer 并改写成目标地址。
+func TestForward_GivenBrowserHost_ThenOpenRequestCarriesPublicHost(t *testing.T) {
+	t.Parallel()
+	address, device := openForward(t, 5173)
+	device.onOpen = func(d *scriptedDevice, req *agentrewire.PortForwardOpenRequest) error {
+		go func() {
+			d.head(req.GetStreamId(), 200, nil, false)
+			d.finish(req.GetStreamId(), "eof")
+		}()
+		return nil
+	}
+
+	req, err := http.NewRequest(http.MethodPost, address+"/api/check", nil)
+	require.NoError(t, err)
+	req.Host = "console.example.com:8443"
+	req.Header.Set("Origin", "https://console.example.com:8443")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	opens, _, _, _ := device.snapshot()
+	require.Len(t, opens, 1)
+	assert.Equal(t, "console.example.com:8443", opens[0].GetPublicHost(),
+		"代理必须把浏览器使用的 r.Host 填进 public_host")
+}

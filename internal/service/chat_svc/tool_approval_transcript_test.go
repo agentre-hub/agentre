@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
 
@@ -307,9 +308,9 @@ func TestToolApproval_GivenActiveTurn_WhenCardIsPendingThenApproved_ThenTranscri
 	assert.Equal(t, "pending", rig.emitter.toolApprovalEvents()[0]["status"])
 
 	// 控制台 / 桌面端作答 → 决议。
-	require.NoError(t, rig.svc.AnswerToolApproval(ctx, approvalSessionID, "ctl-req-1", true))
-	assert.True(t, <-ch)
-	require.NoError(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "ctl-req-1", "approved", "updated agent a1"))
+	require.NoError(t, rig.svc.AnswerToolApproval(ctx, approvalSessionID, "ctl-req-1", agenttool.Decision{Kind: agenttool.DecisionOnce}))
+	assert.Equal(t, agenttool.DecisionOnce, (<-ch).Kind)
+	require.NoError(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "ctl-req-1", "approved", "updated agent a1", agenttool.Decision{Kind: agenttool.DecisionOnce}))
 
 	resolved := approvalsIn(t, rig.lastCheckpoint())
 	require.Len(t, resolved, 1)
@@ -354,7 +355,7 @@ func TestToolApproval_GivenTwoCardsInOneTurn_WhenTurnEndsWhilePending_ThenPendin
 	require.Len(t, approvalsIn(t, rig.lastCheckpoint()), 2)
 	require.Eventually(t, rig.sawDurable(approvalRequested("org-req-2")), 2*time.Second, time.Millisecond)
 
-	require.NoError(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "ctl-req-2", "denied", ""))
+	require.NoError(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "ctl-req-2", "denied", "", agenttool.Decision{Kind: agenttool.DecisionDeny}))
 	require.Eventually(t, rig.sawDurable(approvalResolved("ctl-req-2", "denied")), 2*time.Second, time.Millisecond)
 
 	rig.feed(agentruntime.TextDelta{Text: "tail"}, StreamChunk)
@@ -373,8 +374,8 @@ func TestToolApproval_GivenTwoCardsInOneTurn_WhenTurnEndsWhilePending_ThenPendin
 	require.Eventually(t, rig.sawDurable(approvalResolved("org-req-2", "expired")), 2*time.Second, time.Millisecond,
 		"过期同样是决议,要发给对端,否则控制台上那张卡永远 pending")
 
-	assert.Error(t, rig.svc.AnswerToolApproval(ctx, approvalSessionID, "org-req-2", true), "收口之后卡已不可答")
-	assert.Error(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "org-req-2", "approved", ""), "收口之后不得改写已过期的卡")
+	assert.Error(t, rig.svc.AnswerToolApproval(ctx, approvalSessionID, "org-req-2", agenttool.Decision{Kind: agenttool.DecisionOnce}), "收口之后卡已不可答")
+	assert.Error(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "org-req-2", "approved", "", agenttool.Decision{Kind: agenttool.DecisionOnce}), "收口之后不得改写已过期的卡")
 	_, err = rig.svc.BeginToolApproval(ctx, approvalSessionID, &blocks.ToolApprovalBlock{ToolKey: "ctl", RequestID: "ctl-late", Status: "pending"})
 	assert.Error(t, err, "没有在跑的一轮,卡无处可落")
 }
@@ -418,7 +419,7 @@ func TestToolApproval_GivenTurnStillAttachingRuntime_WhenCardArrives_ThenItLands
 	require.Len(t, pending, 1, "卡在挂起时就落库")
 	assert.Equal(t, "ctl-early", pending[0].RequestID)
 
-	require.NoError(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "ctl-early", "approved", "ok"))
+	require.NoError(t, rig.svc.FinishToolApproval(ctx, approvalSessionID, "ctl-early", "approved", "ok", agenttool.Decision{Kind: agenttool.DecisionOnce}))
 	rig.feed(agentruntime.TextDelta{Text: "after"}, StreamChunk)
 	rig.endTurn()
 

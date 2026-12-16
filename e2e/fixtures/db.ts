@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { inflateRawSync, inflateSync } from "node:zlib";
 
 export const e2eDataDir = () => {
   const value = process.env.AGENTRE_DATA_DIR;
@@ -73,6 +74,60 @@ export function seededLocalAgentID(): number {
   )[0];
   if (!row) throw new Error("E2E composition must seed the local agent");
   return row.id;
+}
+
+export function seededLocalAgentName(): string {
+  const row = query<{ name: string }>(
+    `SELECT a.name
+       FROM agents a
+       JOIN engine_profiles p ON p.id = a.engine_profile_id
+      WHERE p.name = 'E2E Local Backend' AND a.status = 1 AND p.status = 1
+   ORDER BY a.id
+      LIMIT 1`,
+  )[0];
+  if (!row) throw new Error("E2E composition must seed the local agent");
+  return row.name;
+}
+
+/** 扫描 SQLite 全部用户表的每一行每一列（含压缩块解压），确认密钥值未落盘到任何行。 */
+export function databaseContainsSecret(secret: string): { table: string; column: string } | null {
+  if (!secret) throw new Error("secret needle must be non-empty");
+  const db = new DatabaseSync(databasePath(), { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of tables) {
+      const quoted = `"${name.replaceAll('"', '""')}"`;
+      const rows = db.prepare(`SELECT * FROM ${quoted}`).all() as Array<Record<string, unknown>>;
+      for (const row of rows) {
+        for (const [column, value] of Object.entries(row)) {
+          if (typeof value === "string" && value.includes(secret)) {
+            return { table: name, column };
+          }
+          if (value instanceof Uint8Array) {
+            const buf = Buffer.from(value);
+            if (buf.toString("utf8").includes(secret)) {
+              return { table: name, column };
+            }
+            for (const inflate of [inflateRawSync, inflateSync]) {
+              try {
+                if (inflate(buf).toString("utf8").includes(secret)) {
+                  return { table: name, column };
+                }
+              } catch {
+                // 非压缩二进制字段忽略解压错误。
+              }
+            }
+          }
+        }
+      }
+    }
+    return null;
+  } finally {
+    db.close();
+  }
 }
 
 /** 按名字找一份活的引擎配置的 id（E2E composition seed 的那几份）。 */

@@ -231,12 +231,12 @@ func TestTurnTranscript_GivenConsoleApproval_WhenBegunAndResolved_ThenPersistedA
 	assert.Equal(t, "req-1", requested.RequestID)
 	assert.Contains(t, string(requested.ToolInput), "agrctl update provider x")
 
-	scribe.resolveApproval(ctx, "req-1", "approved", "已更新 provider x")
+	scribe.resolveApproval(ctx, "req-1", "approved", "已更新 provider x", agenttool.Decision{Kind: agenttool.DecisionOnce})
 	assert.Contains(t, mem.lastCheckpoint(), `"approved"`)
 	events = sink.snapshot()
 	resolved, ok := events[len(events)-1].(agentruntime.ToolApprovalResolved)
 	require.True(t, ok, "the verdict goes out live as tool_approval_resolved, got %T", events[len(events)-1])
-	assert.Equal(t, agentruntime.ToolApprovalResolved{RequestID: "req-1", Status: "approved", Result: "已更新 provider x"}, resolved)
+	assert.Equal(t, agentruntime.ToolApprovalResolved{RequestID: "req-1", Status: "approved", Result: "已更新 provider x", Decision: "once"}, resolved)
 }
 
 func TestTurnTranscript_GivenPendingApproval_WhenTurnFinishes_ThenCardExpiresAndNoNewCardsAreAccepted(t *testing.T) {
@@ -312,13 +312,13 @@ func TestTurnTranscript_GivenApprovalInSegmentedMessage_WhenResolved_ThenVerdict
 	ctx := context.Background()
 	require.Contains(t, mem.persistedBody(21), `"pending"`)
 
-	scribe.resolveApproval(ctx, "req-seg", "approved", "已更新 provider x")
+	scribe.resolveApproval(ctx, "req-seg", "approved", "已更新 provider x", agenttool.Decision{Kind: agenttool.DecisionOnce})
 
 	assert.Contains(t, mem.persistedBody(21), `"approved"`, "the verdict is written back to the message that owns the card")
 	assert.NotContains(t, mem.persistedBody(23), `"tool_approval"`, "the card does not leak into the next segment")
 	resolved, ok := lastResolved(sink.snapshot())
 	require.True(t, ok, "the verdict goes out as a durable tool_approval_resolved frame")
-	assert.Equal(t, agentruntime.ToolApprovalResolved{RequestID: "req-seg", Status: "approved", Result: "已更新 provider x"}, resolved)
+	assert.Equal(t, agentruntime.ToolApprovalResolved{RequestID: "req-seg", Status: "approved", Result: "已更新 provider x", Decision: "once"}, resolved)
 }
 
 func TestTurnTranscript_GivenPendingApprovalInSegmentedMessage_WhenTurnFinishes_ThenExpiryPersistedAndPublishedOnOwningMessage(t *testing.T) {
@@ -350,7 +350,7 @@ func TestTurnTranscript_GivenGrowingTurn_WhenCheckpointing_ThenOnlyChangedBlocks
 
 	_, err := scribe.beginApproval(ctx, ctlCard("req-1"))
 	require.NoError(t, err)
-	scribe.resolveApproval(ctx, "req-1", "approved", "done")
+	scribe.resolveApproval(ctx, "req-1", "approved", "done", agenttool.Decision{Kind: agenttool.DecisionOnce})
 	log = mem.upsertLog()
 	assert.Equal(t, []int{4}, log[len(log)-1].idx, "resolving the card rewrites just the card")
 	assert.Contains(t, mem.lastCheckpoint(), `"approved"`)

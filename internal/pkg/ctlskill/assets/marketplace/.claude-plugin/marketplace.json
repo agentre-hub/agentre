@@ -5,9 +5,9 @@
   },
   "plugins": [
     {
-      "name": "agrctl",
-      "source": "./agrctl",
-      "description": "Control the Agentre desktop app running on this machine: list its agents and projects, and dispatch tasks to other agents.",
+      "name": "agentre",
+      "source": "./agentre",
+      "description": "Agentre built-in skills: draw interactive interfaces, build and register local apps, and control Agentre with agrctl.",
       "version": "{{VERSION}}"
     }
   ]

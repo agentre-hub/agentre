@@ -129,3 +129,18 @@ func (mr *MockPortForwardRepoMockRecorder) SetEnabled(ctx, id, enabled any) *gom
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetEnabled", reflect.TypeOf((*MockPortForwardRepo)(nil).SetEnabled), ctx, id, enabled)
 }
+
+// UpdateTarget mocks base method.
+func (m *MockPortForwardRepo) UpdateTarget(ctx context.Context, id int64, port int, target string, enabled bool) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateTarget", ctx, id, port, target, enabled)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateTarget indicates an expected call of UpdateTarget.
+func (mr *MockPortForwardRepoMockRecorder) UpdateTarget(ctx, id, port, target, enabled any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateTarget", reflect.TypeOf((*MockPortForwardRepo)(nil).UpdateTarget), ctx, id, port, target, enabled)
+}

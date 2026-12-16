@@ -5,6 +5,7 @@ import {
   RuntimeRunResponseSchema,
   SessionListResponseSchema,
   SessionSummarySchema,
+  TurnOriginSchema,
 } from "../gen/agentre/wire/wire_pb";
 import {
   runAckFromProtobuf,
@@ -96,6 +97,47 @@ describe("protobuf response to domain wire", () => {
     const [remote, local] = sessionListFromProtobuf(response).sessions;
     expect(remote.carrierFingerprint).toBe("sha256:exec");
     expect(local.carrierFingerprint).toBeUndefined();
+  });
+
+  it("given app-started, plugin-started and human-started sessions, then origin crosses only when set", () => {
+    const response = create(SessionListResponseSchema, {
+      sessions: [
+        create(SessionSummarySchema, {
+          conversationId: "conv-app",
+          lifecycleState: "idle",
+          latestSeq: 1n,
+          origin: create(TurnOriginSchema, {
+            kind: "app",
+            name: "状态面板",
+          }),
+        }),
+        create(SessionSummarySchema, {
+          conversationId: "conv-plugin",
+          lifecycleState: "idle",
+          latestSeq: 2n,
+          origin: create(TurnOriginSchema, {
+            kind: "plugin",
+            name: "Telegram",
+            person: "Alice",
+          }),
+        }),
+        create(SessionSummarySchema, {
+          conversationId: "conv-human",
+          lifecycleState: "idle",
+          latestSeq: 3n,
+        }),
+      ],
+    });
+
+    const [appSess, pluginSess, humanSess] =
+      sessionListFromProtobuf(response).sessions;
+    expect(appSess.origin).toEqual({ kind: "app", name: "状态面板" });
+    expect(pluginSess.origin).toEqual({
+      kind: "plugin",
+      name: "Telegram",
+      person: "Alice",
+    });
+    expect(humanSess.origin).toBeUndefined();
   });
 
   it("given a paged session.list answer, then the cursor, hasMore and total cross into the domain shape", () => {

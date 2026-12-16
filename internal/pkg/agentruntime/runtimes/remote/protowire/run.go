@@ -21,6 +21,14 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 		return nil, err
 	}
 	out := &agentrewire.RuntimeRunRequest{AgentId: value.AgentID, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cwd: value.Cwd, Title: value.Title, AgentSyncId: value.AgentSyncID, ProjectSyncId: value.ProjectSyncID, SystemPrompt: value.SystemPrompt, ProviderSessionId: value.ProviderSessionID, FreshSession: value.FreshSession, UserText: value.UserText, Compact: value.Compact, ForkAnchor: value.ForkAnchor, ForkSession: value.ForkSession, PermissionMode: value.PermissionMode, CollaborationMode: value.CollaborationMode, EnabledPlugins: value.EnabledPlugins, LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey, ReasoningEffort: value.ReasoningEffort, CliModelMode: value.CLIModelMode, CliModel: value.CLIModel, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName, DesktopCtlToken: value.DesktopCtlToken, DesktopSessionId: value.DesktopSessionID, EngineProfileSyncId: value.EngineProfileSyncID}
+	if value.UIEnabled != nil {
+		v := *value.UIEnabled
+		out.UiEnabled = &v
+	}
+	if value.Origin != nil {
+		out.Origin = &agentrewire.TurnOrigin{Kind: value.Origin.Kind, Name: value.Origin.Name, Person: value.Origin.Person}
+	}
+	out.CardAnswer = CardAnswerToProto(value.CardAnswer)
 	out.UserBlocks = blocksToProto(value.UserBlocks)
 	for _, message := range value.History {
 		out.History = append(out.History, &agentrewire.HistoryMessage{Role: message.Role, Blocks: blocksToProto(message.Blocks)})
@@ -87,6 +95,14 @@ func RunRequestFromProto(value *agentrewire.RuntimeRunRequest) (wire.RunParams, 
 		return wire.RunParams{}, err
 	}
 	out := wire.RunParams{Backend: backend, AgentID: value.GetAgentId(), ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), Cwd: value.GetCwd(), Title: value.GetTitle(), AgentSyncID: value.GetAgentSyncId(), ProjectSyncID: value.GetProjectSyncId(), SystemPrompt: value.GetSystemPrompt(), ProviderSessionID: value.GetProviderSessionId(), FreshSession: value.GetFreshSession(), UserText: value.GetUserText(), UserBlocks: blocksFromProto(value.GetUserBlocks()), Compact: value.GetCompact(), ForkAnchor: value.GetForkAnchor(), ForkSession: value.GetForkSession(), PermissionMode: value.GetPermissionMode(), CollaborationMode: value.GetCollaborationMode(), EnabledPlugins: value.GetEnabledPlugins(), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey(), ReasoningEffort: value.GetReasoningEffort(), CLIModelMode: value.GetCliModelMode(), CLIModel: value.GetCliModel(), SourceDevice: devicefp.Initiator(value.GetSourceDevice()), SourceDeviceName: value.GetSourceDeviceName(), DesktopCtlToken: value.GetDesktopCtlToken(), DesktopSessionID: value.GetDesktopSessionId(), EngineProfileID: value.GetEngineProfile().GetId(), EngineProfileSyncID: value.GetEngineProfileSyncId()}
+	if value.UiEnabled != nil {
+		v := *value.UiEnabled
+		out.UIEnabled = &v
+	}
+	if o := value.GetOrigin(); o != nil {
+		out.Origin = &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
+	}
+	out.CardAnswer = CardAnswerFromProto(value.GetCardAnswer())
 	for _, message := range value.GetHistory() {
 		out.History = append(out.History, wire.HistoryMessageWire{Role: message.GetRole(), Blocks: blocksFromProto(message.GetBlocks())})
 	}
@@ -214,6 +230,38 @@ func HistoryMessagesFromProto(values []*agentrewire.HistoryMessage) []wire.Histo
 		out = append(out, wire.HistoryMessageWire{Role: message.GetRole(), Blocks: blocksFromProto(message.GetBlocks())})
 	}
 	return out
+}
+
+// CardAnswerToProto 把对话卡片回话答案翻上线。
+func CardAnswerToProto(value *agentruntime.CardAnswer) *agentrewire.CardAnswer {
+	if value == nil {
+		return nil
+	}
+	return &agentrewire.CardAnswer{
+		Digest:     value.Digest,
+		Index:      int32(value.Index),
+		Action:     value.Action,
+		ButtonText: value.ButtonText,
+		ValuesJson: append([]byte(nil), value.ValuesJSON...),
+	}
+}
+
+// CardAnswerFromProto 把线上的对话卡片回话答案翻回领域值。
+func CardAnswerFromProto(value *agentrewire.CardAnswer) *agentruntime.CardAnswer {
+	if value == nil {
+		return nil
+	}
+	var values json.RawMessage
+	if len(value.GetValuesJson()) > 0 {
+		values = append(json.RawMessage(nil), value.GetValuesJson()...)
+	}
+	return &agentruntime.CardAnswer{
+		Digest:     value.GetDigest(),
+		Index:      int(value.GetIndex()),
+		Action:     value.GetAction(),
+		ButtonText: value.GetButtonText(),
+		ValuesJSON: values,
+	}
 }
 
 // MCPServersFromProto 把线上 MCP server 声明翻回领域值。

@@ -12,7 +12,9 @@ import {
   SessionLocationProvider,
   TooltipProvider,
   TranscriptJumpControl,
+  TranscriptPortsProvider,
   TranscriptSkeleton,
+  type FillComposerInput,
   type PickerEngineSection,
   type ReasoningEffortValue,
   useTranscriptScroll,
@@ -79,6 +81,7 @@ import {
 } from "./chat-panel/use-panel-stream-summary";
 import { useAutonomousTurnEvents } from "./chat-panel/use-autonomous-turn-events";
 import { useChatActions } from "./chat-panel/use-chat-actions";
+import { useSessionTranscriptPorts } from "./chat-panel/use-session-transcript-ports";
 import { useLocalCommandLauncher } from "./chat-panel/use-local-command-launcher";
 import { useTranscriptCatchUp } from "./chat-panel/use-transcript-catchup";
 import { usePlanActionStarted } from "./chat-panel/use-plan-action-started";
@@ -199,6 +202,8 @@ type ChatPanelProps = {
   active?: boolean;
   /** 当前 mounted tab 的稳定 id。用于跨路由 remount 恢复滚动；关闭 tab 后新 id 不复用。*/
   scrollStateKey?: string;
+  /** 会话处于只读或已归档态：禁用卡片发送与插件页面写操作，保留查看与字段试算。*/
+  readOnly?: boolean;
 };
 
 function ChatPanel({
@@ -214,6 +219,7 @@ function ChatPanel({
   emptyState,
   active = true,
   scrollStateKey,
+  readOnly = false,
 }: ChatPanelProps) {
   const { t } = useTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
@@ -312,8 +318,16 @@ function ChatPanel({
   const currentSessionId = session?.id ?? 0;
   const composerCwd = React.useMemo(
     () =>
-      session?.cwd ?? findProjectPath(tree, newSessionContext?.projectId ?? 0),
-    [newSessionContext?.projectId, session?.cwd, tree],
+      session?.cwd ||
+      findProjectPath(tree, newSessionContext?.projectId ?? 0) ||
+      (sessionId === 0 ? (newSessionSeed?.cwd ?? "") : ""),
+    [
+      newSessionContext?.projectId,
+      newSessionSeed?.cwd,
+      session?.cwd,
+      sessionId,
+      tree,
+    ],
   );
   const newSessionProjectName = React.useMemo(() => {
     const projectId = newSessionContext?.projectId ?? 0;
@@ -857,6 +871,7 @@ function ChatPanel({
   // 顶带)共用这里的 doStop 与 stopping。
   const {
     doSend,
+    doSendCardAnswer,
     doStop,
     stopping,
     doCancelQueued,
@@ -869,6 +884,7 @@ function ChatPanel({
     session,
     newSessionAgent,
     newSessionContext,
+    newSessionCwd: sessionId === 0 ? (newSessionSeed?.cwd ?? "") : "",
     setMessages,
     reloadSession,
     openStream,
@@ -901,6 +917,27 @@ function ChatPanel({
     recordDraftTarget: providerPill.recordDraftTarget,
     editing: activeEditing !== null,
     confirmEdit,
+  });
+
+  const handleFillComposer = React.useCallback((input: FillComposerInput) => {
+    composerRef.current?.insertText(input.text, { source: input.source });
+  }, []);
+
+  // 会话只读、已归档，或远端设备已移除/当前离线时：卡片按钮禁用并说明原因，
+  // 字段与当场计算仍可用，插件页面仍可查看但禁用工具调用与填输入框。
+  const transcriptReadOnly = Boolean(
+    readOnly ||
+    (session &&
+      session.deviceID &&
+      (session.deviceRemoved || session.online === false)),
+  );
+
+  const sessionTranscriptPorts = useSessionTranscriptPorts({
+    sessionId: session?.id ?? sessionId,
+    conversationId: session?.conversationId ?? "",
+    readOnly: transcriptReadOnly,
+    onSendCardAnswer: doSendCardAnswer,
+    onFillComposer: handleFillComposer,
   });
 
   // ── composer 的 props(身份稳定,见文件顶 useLatestCallback 那段)──
@@ -947,8 +984,15 @@ function ChatPanel({
     if (!newSessionSeed || sessionId > 0) return;
     if (seedTextAppliedRef.current !== newSessionSeed) {
       seedTextAppliedRef.current = newSessionSeed;
-      if (newSessionSeed.text)
-        composerRef.current?.appendDraft(newSessionSeed.text);
+      if (newSessionSeed.text) {
+        if (newSessionSeed.source) {
+          composerRef.current?.insertText(newSessionSeed.text, {
+            source: newSessionSeed.source,
+          });
+        } else {
+          composerRef.current?.appendDraft(newSessionSeed.text);
+        }
+      }
     }
     if (seedModelApplied === newSessionSeed || !newSessionSeed.providerKey) {
       return;
@@ -1207,8 +1251,8 @@ function ChatPanel({
   // meta 行的三段：项目/分支 · 谁在跑 · 多久没动（新建态换成将要用的后端与模型）。
   const headerToplineNode =
     effectiveTopline ??
-    (showNewSessionPrompt && newSessionProjectName
-      ? newSessionProjectName
+    (showNewSessionPrompt && (newSessionProjectName || newSessionSeed?.cwd)
+      ? newSessionProjectName || newSessionSeed?.cwd
       : null);
   const headerAgentName = session
     ? session.agentName
@@ -1381,63 +1425,66 @@ function ChatPanel({
                       <TranscriptSkeleton className="ml-10 max-w-measure py-2" />
                     ) : (
                       <>
-                        <LiveChatTranscript
-                          ref={transcriptHandleRef}
-                          liveSessionId={sessionId}
-                          liveActive={active && panelShown}
-                          onLiveContentCommitted={followLiveContent}
-                          agentName={session?.agentName ?? "Agent"}
-                          agentColor={
-                            (session?.agentColor as AgentColor) || "agent-1"
-                          }
-                          cwd={session?.cwd}
-                          sessionId={session?.id ?? 0}
-                          scrollElement={transcriptElement}
-                          virtualize
-                          active={transcriptShown}
-                          messages={messages}
-                          hasEarlierMessages={hasEarlierBlocks}
-                          loadingEarlier={loadingEarlierBlocks}
-                          onLoadEarlier={() => void loadEarlierBlocks()}
-                          fallbackModel={providerPill.resolvedModelId}
-                          streaming={streaming}
-                          liveCompacting={liveCompacting}
-                          reconnecting={reconnecting}
-                          onContinue={() => {
-                            if (!session) return;
-                            void doSend(session.id, session.agentId, {
-                              text: t("chatPanel.errorCard.continueMessage"),
-                            });
-                          }}
-                          onRetryTurn={
-                            supportsForkSession
-                              ? (messageId) => handleRetryTurn(messageId)
-                              : undefined
-                          }
-                          backendType={session?.backendType}
-                          onRerun={
-                            supportsForkSession
-                              ? (messageId) => handleRegenerate(messageId)
-                              : undefined
-                          }
-                          onEdit={
-                            supportsForkSession
-                              ? (messageId) => handleEdit(messageId)
-                              : undefined
-                          }
-                          onFork={
-                            supportsForkSession
-                              ? (messageId) => handleFork(messageId)
-                              : undefined
-                          }
-                          canFork={canForkMessage}
-                          onPlanActionStarted={handlePlanActionStarted}
-                          onStopSubagent={
-                            canStopBackgroundTask ? stopSubagent : undefined
-                          }
-                          onStopLocalCommand={handleStopLocalCommand}
-                          tabStateKey={scrollStateKey}
-                        />
+                        <TranscriptPortsProvider ports={sessionTranscriptPorts}>
+                          <LiveChatTranscript
+                            ref={transcriptHandleRef}
+                            liveSessionId={sessionId}
+                            liveActive={active && panelShown}
+                            onLiveContentCommitted={followLiveContent}
+                            agentName={session?.agentName ?? "Agent"}
+                            agentColor={
+                              (session?.agentColor as AgentColor) || "agent-1"
+                            }
+                            cwd={session?.cwd}
+                            sessionId={session?.id ?? 0}
+                            scrollElement={transcriptElement}
+                            virtualize
+                            active={transcriptShown}
+                            messages={messages}
+                            hasEarlierMessages={hasEarlierBlocks}
+                            loadingEarlier={loadingEarlierBlocks}
+                            onLoadEarlier={() => void loadEarlierBlocks()}
+                            fallbackModel={providerPill.resolvedModelId}
+                            streaming={streaming}
+                            liveCompacting={liveCompacting}
+                            reconnecting={reconnecting}
+                            readOnly={transcriptReadOnly}
+                            onContinue={() => {
+                              if (!session) return;
+                              void doSend(session.id, session.agentId, {
+                                text: t("chatPanel.errorCard.continueMessage"),
+                              });
+                            }}
+                            onRetryTurn={
+                              supportsForkSession
+                                ? (messageId) => handleRetryTurn(messageId)
+                                : undefined
+                            }
+                            backendType={session?.backendType}
+                            onRerun={
+                              supportsForkSession
+                                ? (messageId) => handleRegenerate(messageId)
+                                : undefined
+                            }
+                            onEdit={
+                              supportsForkSession
+                                ? (messageId) => handleEdit(messageId)
+                                : undefined
+                            }
+                            onFork={
+                              supportsForkSession
+                                ? (messageId) => handleFork(messageId)
+                                : undefined
+                            }
+                            canFork={canForkMessage}
+                            onPlanActionStarted={handlePlanActionStarted}
+                            onStopSubagent={
+                              canStopBackgroundTask ? stopSubagent : undefined
+                            }
+                            onStopLocalCommand={handleStopLocalCommand}
+                            tabStateKey={scrollStateKey}
+                          />
+                        </TranscriptPortsProvider>
                         {showBackToBottom ? (
                           <TranscriptJumpControl
                             catchUp={catchUp}

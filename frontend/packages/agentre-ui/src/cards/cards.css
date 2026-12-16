@@ -1,0 +1,160 @@
+/* 对话卡片适配样式：仅经公开 --siu-* 变量映射 Agentre design tokens，不与库样式表对抗。
+ * 纯 CSS（不写 @apply），随组件副作用 import 进入桌面端与 agentre-server 打包管线。
+ */
+
+.agentre-card-slot {
+  container-type: inline-size;
+  margin-block: 0.5rem;
+  overflow-anchor: none;
+}
+
+.agentre-card-slot:first-child {
+  margin-top: 0;
+}
+
+.agentre-card-slot:last-child {
+  margin-bottom: 0;
+}
+
+.hc,
+.hc-card-menu,
+.hc-sheet-mask,
+.hc-lightbox,
+.hc-chart-tip,
+.hc-badge,
+.hc-skeleton-title {
+  --siu-bg: var(--background);
+  --siu-panel: var(--secondary);
+  --siu-card: var(--card);
+  --siu-surface: var(--card);
+  --siu-inner-bg: var(--card);
+  --siu-input-bg: var(--input-bg, var(--card));
+  --siu-field: var(--field-fill, var(--secondary));
+  --siu-track: var(--control-border);
+  --siu-sel: var(--accent);
+  --siu-line: var(--border);
+  --siu-border: 1px solid var(--border);
+  --siu-divider: var(--border);
+  --siu-inner-line: var(--border);
+  --siu-text: var(--foreground);
+  --siu-text2: var(--muted-foreground);
+  --siu-text3: var(--decorative-foreground);
+  --siu-user: var(--primary);
+  --siu-utext: var(--primary-foreground);
+  --siu-accent: var(--ring);
+  --siu-control: var(--primary);
+  --siu-focus: var(--ring);
+  --siu-ok: var(--status-running);
+  --siu-live: var(--primary);
+  --siu-warn: var(--status-waiting);
+  --siu-danger: var(--destructive);
+  --siu-shadow: rgba(0, 0, 0, 0.08);
+  --siu-font-family: inherit;
+
+  --siu-fs-xs: 11px;
+  --siu-fs-sm: 12px;
+  --siu-fs-md: 13px;
+  --siu-fs-base: 14px;
+  --siu-fs-lg: 15px;
+
+  --siu-r-sm: calc(var(--radius) - 2px);
+  --siu-r-md: var(--radius);
+  --siu-r-lg: calc(var(--radius) + 4px);
+  --siu-r-xl: calc(var(--radius) + 6px);
+  --siu-r-card: calc(var(--radius) + 6px);
+
+  /* 高于 Radix Dialog 的 z-50，确保对话框内嵌卡片的下拉菜单与浮层不被遮挡。 */
+  --siu-z-menu: 60;
+  --siu-z-sheet: 1300;
+  --siu-z-lightbox: 1310;
+  --siu-z-tooltip: 1320;
+
+  --siu-chart-0: var(--agent-1);
+  --siu-chart-1: var(--agent-11);
+  --siu-chart-2: var(--agent-5);
+  --siu-chart-3: var(--agent-2);
+  --siu-chart-4: var(--agent-4);
+  --siu-chart-5: var(--agent-6);
+  --siu-chart-6: var(--agent-10);
+  --siu-chart-7: var(--agent-15);
+}
+
+:is(.dark, [data-theme="dark"])
+  :is(
+    .hc,
+    .hc-card-menu,
+    .hc-sheet-mask,
+    .hc-lightbox,
+    .hc-chart-tip,
+    .hc-badge,
+    .hc-skeleton-title
+  ),
+:is(
+  .hc,
+  .hc-card-menu,
+  .hc-sheet-mask,
+  .hc-lightbox,
+  .hc-chart-tip,
+  .hc-badge
+)[data-theme="dark"] {
+  --siu-bg: var(--background);
+  --siu-panel: var(--secondary);
+  --siu-card: var(--card);
+  --siu-surface: var(--card);
+  --siu-inner-bg: var(--card);
+  --siu-input-bg: var(--input-bg, var(--card));
+  --siu-field: var(--field-fill, var(--secondary));
+  --siu-track: var(--control-border);
+  --siu-sel: var(--accent);
+  --siu-line: var(--border);
+  --siu-border: 1px solid var(--border);
+  --siu-divider: var(--border);
+  --siu-inner-line: var(--border);
+  --siu-text: var(--foreground);
+  --siu-text2: var(--muted-foreground);
+  --siu-text3: var(--decorative-foreground);
+  --siu-user: var(--primary);
+  --siu-utext: var(--primary-foreground);
+  --siu-accent: var(--ring);
+  --siu-control: var(--primary);
+  --siu-focus: var(--ring);
+  --siu-ok: var(--status-running);
+  --siu-live: var(--primary);
+  --siu-warn: var(--status-waiting);
+  --siu-danger: var(--destructive);
+  --siu-shadow: rgba(0, 0, 0, 0.42);
+}
+
+/* 库把选中项与打开的开关写死成正文色，没有对应变量；与本设计系统的 Button / Switch 统一到主色。
+ * 库样式在 @layer siu 内，这里不分层即可覆盖；已提交卡片的开关灰态保持库默认。 */
+.hc :is(.hob-chip.on, .hob-chip.active) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.hc:not(.hc-disabled) .hc-checker input:checked {
+  background: var(--primary);
+}
+
+.hc:not(.hc-disabled) .hc-checker input:checked::after {
+  background: var(--primary-foreground);
+}
+
+/* 窄容器（< 480px）单列折叠，保证宽屏下窄侧栏里的分栏与环形占比不挤压。 */
+@container (max-width: 479px) {
+  .hc .hc-columns {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: 1fr;
+  }
+
+  .hc .hc-stats {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .hc .hc-share-ring .hc-share-ring-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

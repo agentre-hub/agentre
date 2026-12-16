@@ -243,5 +243,28 @@
     "undoFailed": "Couldn't undo. You can try again.",
     "undoFailedWithReason": "Couldn't undo: {{reason}}",
     "gone": "This memory no longer exists"
+  },
+  "pluginPage": {
+    "oversized": "Page exceeds the 1 MB limit; showing text result only",
+    "emptyResult": "No text result"
+  },
+  "pluginNotice": {
+    "line": "{{plugin}} unavailable: {{reason}}",
+    "showRaw": "Show raw details",
+    "hideRaw": "Hide raw details",
+    "state": {
+      "needsConfig": "missing required configuration",
+      "needsLogin": "not signed in or session expired",
+      "missingRuntime": "required runtime not found",
+      "failed": "connection failed",
+      "stopped": "disabled",
+      "offline": "device is offline",
+      "unknown": "currently unavailable"
+    },
+    "action": {
+      "configure": "Configure",
+      "login": "Sign in",
+      "settings": "Open settings"
+    }
   }
 }

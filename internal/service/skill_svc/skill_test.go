@@ -197,7 +197,7 @@ func TestMemberSkillCatalog_Grants(t *testing.T) {
 			So(packsByID(cat)["opsctl@opskat"].Enabled, ShouldBeFalse)
 		})
 
-		Convey("一轮注入的覆盖 map 只发同运行时的显式授权", func() {
+		Convey("一轮注入的覆盖 map 默认对 Claude Code 启用 Agentre 技能包，并叠加同运行时的显式授权", func() {
 			f.grant("claudecode",
 				agent_entity.AgentSkillItem{ID: "superpowers@claude-plugins-official", Enabled: true},
 				agent_entity.AgentSkillItem{ID: "frontend-design@claude-plugins-official", Enabled: false},
@@ -205,6 +205,7 @@ func TestMemberSkillCatalog_Grants(t *testing.T) {
 			m, err := f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
 			So(err, ShouldBeNil)
 			So(m, ShouldResemble, map[string]bool{
+				"agentre@agentre":                         true,
 				"superpowers@claude-plugins-official":     true,
 				"frontend-design@claude-plugins-official": false,
 			})
@@ -213,11 +214,41 @@ func TestMemberSkillCatalog_Grants(t *testing.T) {
 			So(m, ShouldBeEmpty)
 		})
 
+		Convey("未配置任何授权的 Claude Code 成员默认启用 agentre@agentre", func() {
+			m, err := f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
+			So(err, ShouldBeNil)
+			So(m, ShouldResemble, map[string]bool{"agentre@agentre": true})
+		})
+
+		Convey("显式关闭 agentre@agentre 或旧版 agrctl@agentre 的成员关闭整个包", func() {
+			f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agentre@agentre", Enabled: false})
+			m, err := f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
+			So(err, ShouldBeNil)
+			So(m, ShouldResemble, map[string]bool{"agentre@agentre": false})
+
+			f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agrctl@agentre", Enabled: false})
+			m, err = f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
+			So(err, ShouldBeNil)
+			So(m, ShouldResemble, map[string]bool{"agentre@agentre": false})
+
+			// 既有旧关闭又有新显式开启时，新键优先。
+			f.grant("claudecode",
+				agent_entity.AgentSkillItem{ID: "agrctl@agentre", Enabled: false},
+				agent_entity.AgentSkillItem{ID: "agentre@agentre", Enabled: true},
+			)
+			m, err = f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
+			So(err, ShouldBeNil)
+			So(m, ShouldResemble, map[string]bool{"agentre@agentre": true})
+		})
+
 		Convey("没给运行时：按成员生效的引擎配置的运行时取", func() {
 			f.grant("claudecode", agent_entity.AgentSkillItem{ID: "opsctl@opskat", Enabled: true})
 			m, err := f.svc.EnabledPluginsMapFor(ctx, f.agent, "")
 			So(err, ShouldBeNil)
-			So(m, ShouldResemble, map[string]bool{"opsctl@opskat": true})
+			So(m, ShouldResemble, map[string]bool{
+				"agentre@agentre": true,
+				"opsctl@opskat":   true,
+			})
 		})
 	})
 }
@@ -328,7 +359,29 @@ func TestListAgentSkillCommands_RemoteDeviceAnswers(t *testing.T) {
 		So(f.remote.gotCommandDeviceID, ShouldEqual, int64(7))
 		So(f.remote.gotCommandBackend, ShouldEqual, "claudecode")
 		So(f.remote.gotCommandCwd, ShouldEqual, "/srv/project")
-		So(f.remote.gotCommandAuthorized, ShouldResemble, []agent_entity.AgentSkillItem{{ID: "superpowers@official", Enabled: true}})
+		So(f.remote.gotCommandAuthorized, ShouldResemble, []agent_entity.AgentSkillItem{
+			{ID: "superpowers@official", Enabled: true},
+			{ID: "agentre@agentre", Enabled: true},
+		})
+	})
+
+	Convey("Given Agentre skill pack is installed globally-disabled in Claude CLI, Then catalog shows it default-on unless switched off", t, func() {
+		f := newFixture(t)
+		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fakeDisc{[]agentskill.SkillPack{
+			{ID: "agentre@agentre", Name: "agentre", Skills: []string{"agrctl", "agentre-visualize", "agentre-app"}, Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: false},
+		}})
+		defer restore()
+
+		cat, err := f.svc.MemberSkillCatalog(context.Background(), 1, false)
+		So(err, ShouldBeNil)
+		byID := packsByID(cat)
+		So(byID["agentre@agentre"].GloballyEnabled, ShouldBeTrue)
+		So(byID["agentre@agentre"].EffectiveEnabled, ShouldBeTrue)
+
+		f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agrctl@agentre", Enabled: false})
+		cat, err = f.svc.MemberSkillCatalog(context.Background(), 1, false)
+		So(err, ShouldBeNil)
+		So(packsByID(cat)["agentre@agentre"].EffectiveEnabled, ShouldBeFalse)
 	})
 
 	Convey("Given no device can run the member", t, func() {

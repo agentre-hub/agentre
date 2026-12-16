@@ -16,8 +16,10 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/workspace_fs_entity"
@@ -27,15 +29,20 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/sqlitesnap"
+	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
+	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/migrations"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 func TestInitCreatesCagoRuntime(t *testing.T) {
@@ -124,7 +131,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"engine_profiles":     {"type", "name", "llm_provider_key", "model_key", "env_json", "reasoning_effort", "config_json", "is_account_default", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_prefs":        {"device_fingerprint", "labels_json", "sort_order", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_cli_paths":    {"runtime_type", "device_fingerprint", "cli_path", "status", "sync_id", "sync_origin_fingerprint"},
-		"agents":              {"sync_origin_fingerprint", "memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
+		"agents":              {"sync_origin_fingerprint", "memory_enabled", "ui_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
 		"departments":         {"sync_origin_fingerprint", "default_engine_profile_id"},
 		"projects":            {"sync_origin_fingerprint", "default_device_fingerprint"},
 		"project_agents":      {"sync_origin_fingerprint"},
@@ -135,10 +142,15 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"chat_messages":       {"first_token_ms", "tokens_per_sec", "device_fingerprint"},
 		"chat_message_blocks": {"message_id", "idx", "type", "tool_call_id", "codec", "data"},
 		// 任务并入账号级同步组，三张表各带六列同步元数据；issues 另有执行归属三列。
-		"issues":       {"engine_profile_id", "device_fingerprint", "llm_provider_key", "llm_model_key", "sync_id", "sync_origin_fingerprint"},
-		"labels":       {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
-		"issue_labels": {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
-		"memories":     {"owner_kind", "owner_id", "summary", "prev_summary", "state", "changed_at", "sync_id", "sync_origin_fingerprint"},
+		"issues":         {"engine_profile_id", "device_fingerprint", "llm_provider_key", "llm_model_key", "sync_id", "sync_origin_fingerprint"},
+		"labels":         {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
+		"issue_labels":   {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
+		"memories":       {"owner_kind", "owner_id", "summary", "prev_summary", "state", "changed_at", "sync_id", "sync_origin_fingerprint"},
+		"plugin_sources": {"name", "url", "ref", "status", "sync_id", "sync_origin_fingerprint"},
+		"plugins":        {"key", "name", "version", "enabled", "source_json", "manifest_json", "config_json", "placement_json", "tool_modes_json", "agent_sync_ids_json", "link_json", "local_only", "local_dir", "status", "sync_id", "sync_origin_fingerprint"},
+		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "status", "sync_id", "sync_origin_fingerprint"},
+		"device_apps":    {"app_id", "name", "kind", "state", "source", "source_json", "dir", "managed", "autostart", "uses_agents", "visitor_aware", "entry", "config_json", "agent_access_json"},
+		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},
 		// 工作根认领集合(spec 2026-11-24「识别信号 · 认领」):重启后仍在。
 		"session_work_roots": {"session_id", "path", "worktree"},
 	} {
@@ -1183,6 +1195,7 @@ type freshCEORow struct {
 	SyncOriginFingerprint string `gorm:"column:sync_origin_fingerprint"`
 	SyncDeletedAt         int64  `gorm:"column:sync_deleted_at"`
 	MemoryEnabled         int    `gorm:"column:memory_enabled"`
+	UIEnabled             int    `gorm:"column:ui_enabled"`
 	EngineProfileID       int64  `gorm:"column:engine_profile_id"`
 	ExecConstraintJSON    string `gorm:"column:exec_constraint_json"`
 	SkillGrantsRuntime    string `gorm:"column:skill_grants_runtime"`
@@ -1204,7 +1217,7 @@ func assertFreshInstallCEORow(t *testing.T, gormDB *gorm.DB) {
 		ID: 1, Name: "CEO 助手", Description: "默认入口 · 不可删除", AvatarColor: "agent-1",
 		SystemBadge: "DEFAULT", PromptJSON: "[]", ToolsJSON: `[{"key":"org","enabled":true}]`,
 		Status: 1, Createtime: got.Createtime, Updatetime: got.Createtime,
-		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1,
+		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1, UIEnabled: 1,
 		ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
 	}
 	if got.Createtime < millisecondFloor || got.Updatetime != got.Createtime {
@@ -1585,5 +1598,121 @@ func TestInitRegistersTheAutomationService(t *testing.T) {
 	}
 	if !slices.ContainsFunc(interpreters, func(o automation_svc.InterpreterOption) bool { return o.Key == "bash" }) {
 		t.Fatalf("ProbeInterpreters() = %+v, want the bash entry", interpreters)
+	}
+}
+
+// TestInitRegistersPluginAndAppReposAndExercisesRealSQLite 在真实 SQLite 上验证：
+//   - bootstrap 完成五个新仓储注册；
+//   - plugins 活行 key 部分唯一索引：活行重名报错，软删后允许同 key 重装；
+//   - local_only 插件不被 ClaimForAccount 认领，而普通插件正常认领；
+//   - plugin_sources / web_apps / device_apps / app_sessions 读写与幂等约束；
+//   - agents.ui_enabled 存量默认开启，SetUIEnabled 可关闭并持久化。
+func TestInitRegistersPluginAndAppReposAndExercisesRealSQLite(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+	t.Setenv("AGENTRE_PROXY_PORT", "0")
+
+	runtime, err := Init(context.Background())
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(runtime.Close)
+
+	if plugin_repo.Plugin() == nil || plugin_repo.PluginSource() == nil ||
+		app_repo.WebApp() == nil || app_repo.DeviceApp() == nil || app_repo.AppSession() == nil {
+		t.Fatal("plugin / app repositories must be registered after Init")
+	}
+
+	ctx := context.Background()
+
+	// 1. plugins：活行 key 唯一、软删后可重建；local_only 不被 syncstate 认领。
+	synced := &plugin_entity.Plugin{Key: "github-mcp", Name: "GitHub", Enabled: true}
+	if err := synced.SetSource(plugin_entity.Source{Type: syncwire.PluginSourceIndex}); err != nil {
+		t.Fatalf("SetSource: %v", err)
+	}
+	if err := plugin_repo.Plugin().Create(ctx, synced); err != nil {
+		t.Fatalf("Create(synced plugin): %v", err)
+	}
+	dup := &plugin_entity.Plugin{Key: "github-mcp", Name: "GitHub Dup", Enabled: true}
+	if err := plugin_repo.Plugin().Create(ctx, dup); err == nil {
+		t.Fatal("duplicate active plugin key must fail unique index")
+	}
+	localOnly := &plugin_entity.Plugin{
+		Key: "local-dev", Name: "Local Dev", Enabled: true, LocalOnly: true, LocalDir: "/tmp/local-dev",
+	}
+	if err := plugin_repo.Plugin().Create(ctx, localOnly); err != nil {
+		t.Fatalf("Create(local_only plugin): %v", err)
+	}
+	claimed, err := syncstate_repo.SyncState().ClaimForAccount(ctx, syncwire.KindPlugin, 7)
+	if err != nil {
+		t.Fatalf("ClaimForAccount(plugin): %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].SyncID != synced.SyncID {
+		t.Fatalf("ClaimForAccount(plugin) = %+v, want only synced plugin %q", claimed, synced.SyncID)
+	}
+	if err := plugin_repo.Plugin().Delete(ctx, synced.ID); err != nil {
+		t.Fatalf("Delete(synced plugin): %v", err)
+	}
+	reinstalled := &plugin_entity.Plugin{Key: "github-mcp", Name: "GitHub v2", Enabled: false}
+	if err := plugin_repo.Plugin().Create(ctx, reinstalled); err != nil {
+		t.Fatalf("reinstall same key after soft delete error = %v", err)
+	}
+	gotPlugin, err := plugin_repo.Plugin().FindByKey(ctx, "github-mcp")
+	if err != nil || gotPlugin == nil || gotPlugin.Enabled {
+		t.Fatalf("reinstalled plugin = %+v, %v; want Enabled=false preserved", gotPlugin, err)
+	}
+
+	// 2. plugin_sources & web_apps
+	src := &plugin_entity.PluginSource{Name: "Team", URL: "https://example.com/index.json", Ref: "main"}
+	if err := plugin_repo.PluginSource().Create(ctx, src); err != nil {
+		t.Fatalf("Create(plugin_source): %v", err)
+	}
+	wa := &app_entity.WebApp{Name: "Calc", Icon: "calc", HTML: "<div>ok</div>", OriginConversationID: "conv-1"}
+	if err := app_repo.WebApp().Create(ctx, wa); err != nil {
+		t.Fatalf("Create(web_app): %v", err)
+	}
+
+	// 3. device_apps：app_id 唯一
+	da := &app_entity.DeviceApp{
+		AppID: "status-panel", Name: "Status", Kind: syncwire.AppKindProgram,
+		Dir: "/apps/status-panel", Managed: true, Autostart: true,
+	}
+	if err := app_repo.DeviceApp().Create(ctx, da); err != nil {
+		t.Fatalf("Create(device_app): %v", err)
+	}
+	if err := app_repo.DeviceApp().Create(ctx, &app_entity.DeviceApp{AppID: "status-panel", Name: "Dup", Kind: syncwire.AppKindProgram}); err == nil {
+		t.Fatal("duplicate device_app app_id must fail unique index")
+	}
+
+	// 4. app_sessions：重复记录幂等
+	for i := 0; i < 2; i++ {
+		if err := app_repo.AppSession().Record(ctx, &app_entity.AppSession{
+			ConversationID: "conv-9", SubjectKind: app_entity.SubjectKindApp,
+			SubjectID: "status-panel", Kind: app_entity.SessionKindStarted,
+		}); err != nil {
+			t.Fatalf("Record(app_session) #%d error = %v", i+1, err)
+		}
+	}
+	has, err := app_repo.AppSession().Has(ctx, "conv-9", app_entity.SubjectKindApp, "status-panel")
+	if err != nil || !has {
+		t.Fatalf("Has() = %v, %v; want true", has, err)
+	}
+	sessRows, err := app_repo.AppSession().ListBySubject(ctx, app_entity.SubjectKindApp, "status-panel")
+	if err != nil || len(sessRows) != 1 {
+		t.Fatalf("ListBySubject() = %+v, %v; want 1 deduplicated row", sessRows, err)
+	}
+
+	// 5. agents.ui_enabled：CEO 种子默认 true，可关闭
+	ceo, err := agent_repo.Agent().FindSystem(ctx)
+	if err != nil || ceo == nil || !ceo.UIEnabled {
+		t.Fatalf("CEO agent = %+v, %v; want UIEnabled=true", ceo, err)
+	}
+	if err := agent_repo.Agent().SetUIEnabled(ctx, ceo.ID, false); err != nil {
+		t.Fatalf("SetUIEnabled(false): %v", err)
+	}
+	ceoAfter, err := agent_repo.Agent().FindSystem(ctx)
+	if err != nil || ceoAfter == nil || ceoAfter.UIEnabled {
+		t.Fatalf("CEO agent after SetUIEnabled(false) = %+v, %v; want UIEnabled=false", ceoAfter, err)
 	}
 }

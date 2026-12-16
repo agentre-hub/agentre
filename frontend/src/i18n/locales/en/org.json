@@ -114,6 +114,7 @@
         "subtitleNoDevice": "{{runtime}} · no online device can run it, so only recommended and granted packs are listed"
       },
       "skillCatalog": {
+        "agentrePackName": "Agentre Skill Pack",
         "group": {
           "available": "Available · Marketplace",
           "inheritedOn": "Inherited (on globally)",
@@ -124,6 +125,10 @@
         "globalDisabled": "Globally disabled"
       },
       "systemPrompt": "System Prompt",
+      "uiCards": {
+        "label": "Draw interactive cards when helpful",
+        "description": "Allow the agent to render interactive cards in replies."
+      },
       "localMachine": "This computer"
     },
     "department": {

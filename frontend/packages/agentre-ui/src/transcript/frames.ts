@@ -46,10 +46,14 @@
  */
 import type {
   RetryNotice,
+  ToolApprovalDecisionDTO,
   TranscriptBlock,
   TranscriptBlockExecApproval,
   TranscriptBlockSubagent,
+  TranscriptBlockToolApproval,
+  TranscriptCardAnswer,
   TranscriptMessage,
+  TranscriptTurnOrigin,
 } from "./dto";
 import { AGRCTL_ORIGIN, isAgrctlSpawn } from "./canonical-tool/agrctl";
 import type { CanonicalDTO } from "./canonical-tool/types";
@@ -79,6 +83,8 @@ import {
   EventToolPermissionResolved,
   EventToolApprovalRequested,
   EventToolApprovalResolved,
+  EventPluginPage,
+  EventPluginNotice,
   EventToolResult,
   EventToolUseEnd,
   EventToolUseStart,
@@ -612,14 +618,76 @@ function mergeSubagentCounters(
  * 两个调用点（user_message 帧、steer_consumed 里的每条排队消息）说的是同一件事：
  * 用户说了一句话，这一轮的助手段落到此为止。
  */
+const VALID_APPROVAL_DECISIONS = new Set<ToolApprovalDecisionDTO>([
+  "once",
+  "session",
+  "always",
+  "deny",
+]);
+
+function parseTurnOrigin(raw: unknown): TranscriptTurnOrigin | undefined {
+  const o = obj(raw);
+  if (!o) return undefined;
+  const kind = str(o, "kind");
+  const name = str(o, "name");
+  if (!kind || !name) return undefined;
+  const person = str(o, "person");
+  return person ? { kind, name, person } : { kind, name };
+}
+
+function parseCardAnswer(raw: unknown): TranscriptCardAnswer | undefined {
+  const o = obj(raw);
+  if (!o) return undefined;
+  const digest = str(o, "digest");
+  const index = num(o, "index");
+  if (!digest || index === undefined) return undefined;
+  const action = str(o, "action");
+  const buttonText = str(o, "buttonText") ?? str(o, "button_text");
+  const valuesJson =
+    o.valuesJson !== undefined
+      ? o.valuesJson
+      : o.values_json !== undefined
+        ? o.values_json
+        : undefined;
+  return {
+    digest,
+    index,
+    ...(action ? { action } : {}),
+    ...(buttonText ? { buttonText } : {}),
+    ...(valuesJson !== undefined ? { valuesJson } : {}),
+  };
+}
+
+function parseApprovalOffers(
+  raw: unknown,
+): ToolApprovalDecisionDTO[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const parsed = raw.filter(
+    (item): item is ToolApprovalDecisionDTO =>
+      typeof item === "string" &&
+      VALID_APPROVAL_DECISIONS.has(item as ToolApprovalDecisionDTO),
+  );
+  return parsed.length > 0 ? parsed : undefined;
+}
+
 function pushUserMessage(
   st: State,
   sessionId: number,
   text: string,
-  source: { device?: string; deviceName?: string },
+  source: {
+    device?: string;
+    deviceName?: string;
+    origin?: TranscriptTurnOrigin;
+    cardAnswer?: TranscriptCardAnswer;
+  },
 ): void {
   const msg = emptyMessage(st.nextId++, "user", sessionId, st.frameAt);
-  msg.blocks.push({ type: "text", text });
+  msg.blocks.push({
+    type: "text",
+    text,
+    ...(source.origin ? { origin: source.origin } : {}),
+    ...(source.cardAnswer ? { cardAnswer: source.cardAnswer } : {}),
+  });
   if (source.device) msg.sourceDevice = source.device;
   if (source.deviceName) msg.sourceDeviceName = source.deviceName;
   st.messages.push(msg);
@@ -713,6 +781,10 @@ function applyFrame(
       pushUserMessage(st, sessionId, str(ev, "text") ?? "", {
         device: str(ev, "sourceDevice"),
         deviceName: str(ev, "sourceDeviceName"),
+        origin: parseTurnOrigin(obj(ev)?.origin),
+        cardAnswer: parseCardAnswer(
+          obj(ev)?.cardAnswer ?? obj(ev)?.card_answer,
+        ),
       });
       return;
     }
@@ -733,6 +805,10 @@ function applyFrame(
         pushUserMessage(st, sessionId, text, {
           device: str(steer, "sourcePeer"),
           deviceName: str(steer, "sourceName"),
+          origin: parseTurnOrigin(obj(steer)?.origin),
+          cardAnswer: parseCardAnswer(
+            obj(steer)?.cardAnswer ?? obj(steer)?.card_answer,
+          ),
         });
       }
       return;
@@ -875,15 +951,30 @@ function applyFrame(
       // 与桌面端自己的会话落同一种块（chat_svc 的 tool_approval ChatBlock）：
       // transcript-rows 按 block.type 路由到 ToolApprovalCard，ctl 再分到变更清单卡。
       // 请求帧不带状态 —— 终态由下面那一帧回填。
+      const toolKey = str(ev, "toolKey") ?? "";
+      const pluginSyncId = str(ev, "pluginSyncId");
+      const pluginName = str(ev, "pluginName");
+      const pluginIcon = str(ev, "pluginIcon");
+      const explicitOffers = parseApprovalOffers(obj(ev)?.offers);
+      const isPlugin = Boolean(pluginSyncId || toolKey === "plugin");
+      const approval: TranscriptBlockToolApproval = {
+        toolKey,
+        requestId: str(ev, "requestId") ?? "",
+        toolName: str(ev, "toolName") ?? "",
+        toolInput: record(ev, "toolInput"),
+        status: "pending",
+        ...(pluginSyncId ? { pluginSyncId } : {}),
+        ...(pluginName ? { pluginName } : {}),
+        ...(pluginIcon ? { pluginIcon } : {}),
+        ...(explicitOffers
+          ? { offers: explicitOffers }
+          : isPlugin
+            ? { offers: ["once", "session", "always", "deny"] }
+            : {}),
+      };
       openAssistant(st, sessionId).blocks.push({
         type: "tool_approval",
-        toolApproval: {
-          toolKey: str(ev, "toolKey") ?? "",
-          requestId: str(ev, "requestId") ?? "",
-          toolName: str(ev, "toolName") ?? "",
-          toolInput: record(ev, "toolInput"),
-          status: "pending",
-        },
+        toolApproval: approval,
       });
       return;
     }
@@ -899,6 +990,50 @@ function applyFrame(
       if (status) block.toolApproval.status = status;
       const result = str(ev, "result");
       if (result) block.toolApproval.result = result;
+      const decision = str(ev, "decision");
+      if (decision) block.toolApproval.decision = decision;
+      const answeredBy = str(ev, "answeredBy");
+      if (answeredBy) block.toolApproval.answeredBy = answeredBy;
+      return;
+    }
+
+    case EventPluginPage: {
+      const rawDomains = obj(ev)?.domains;
+      const domains = Array.isArray(rawDomains)
+        ? rawDomains.filter((d): d is string => typeof d === "string")
+        : undefined;
+      const pluginIcon = str(ev, "pluginIcon");
+      openAssistant(st, sessionId).blocks.push({
+        type: "plugin_page",
+        pluginPage: {
+          pluginSyncId: str(ev, "pluginSyncId") ?? "",
+          pluginName: str(ev, "pluginName") ?? "",
+          ...(pluginIcon ? { pluginIcon } : {}),
+          tool: str(ev, "tool") ?? "",
+          callId: str(ev, "callId") ?? "",
+          html: str(ev, "html") ?? "",
+          ...(obj(ev)?.resultJson !== undefined
+            ? { resultJson: obj(ev)?.resultJson }
+            : {}),
+          ...(domains && domains.length > 0 ? { domains } : {}),
+        },
+      });
+      return;
+    }
+
+    case EventPluginNotice: {
+      const pluginIcon = str(ev, "pluginIcon");
+      const reason = str(ev, "reason");
+      openAssistant(st, sessionId).blocks.push({
+        type: "plugin_notice",
+        pluginNotice: {
+          pluginSyncId: str(ev, "pluginSyncId") ?? "",
+          pluginName: str(ev, "pluginName") ?? "",
+          ...(pluginIcon ? { pluginIcon } : {}),
+          state: str(ev, "state") ?? "",
+          ...(reason ? { reason } : {}),
+        },
+      });
       return;
     }
 

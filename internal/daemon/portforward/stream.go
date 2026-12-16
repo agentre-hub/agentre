@@ -179,24 +179,52 @@ const (
 // openPlan 是一次 open 在**拨号之前**就能算清的全部东西。先算再拨,是为了让「请求行
 // 本身就不合法」这种失败不至于先在那台设备上开一条连接。
 //
-// 唯一要等拨号之后才填得上的是 Host 那一行:它说的是目标,而目标只在闸门里从声明读
-// 出来(见 head)。
+// Host 与同源 Origin / Referer 要等拨号之后才填得上:它们说的是目标,而目标只在闸门里
+// 从声明读出来(见 head)。
 type openPlan struct {
-	requestLine string
-	fields      []byte
-	method      string
-	framing     bodyFraming
+	requestLine   string
+	headers       http.Header
+	publicHost    string
+	contentLength string
+	method        string
+	framing       bodyFraming
 	// mappingID 是这条流打开的那条声明。它跟着计划走而不是另外传一遍,因为撤销面认的
 	// 正是它:声明被停用 / 删除时,要关的是「这条映射上的流」,流表得答得出这一格。
 	mappingID int64
 }
 
-// head 拼出写给上游的完整请求头:请求行、Host、其余字段。
+// head 拼出写给上游的完整请求头:请求行、Host、其余字段(同源 Origin / Referer 一并
+// 改写成目标地址,避免应用做「Origin 主机 == Host」防跨站检查时误拒自己的页面)。
 func (plan *openPlan) head(target Target) []byte {
 	var head bytes.Buffer
 	head.WriteString(plan.requestLine)
 	fmt.Fprintf(&head, "Host: %s\r\n", hostHeader(target))
-	head.Write(plan.fields)
+	for name, values := range plan.headers {
+		switch {
+		case name == "Origin" && len(values) == 1:
+			fmt.Fprintf(&head, "Origin: %s\r\n", rewriteOrigin(values[0], plan.publicHost, target))
+		case name == "Referer" && len(values) == 1:
+			fmt.Fprintf(&head, "Referer: %s\r\n", rewriteReferer(values[0], plan.publicHost, target))
+		default:
+			for _, value := range values {
+				fmt.Fprintf(&head, "%s: %s\r\n", name, value)
+			}
+		}
+	}
+	switch plan.framing {
+	case framingVerbatim:
+		fmt.Fprintf(&head, "Content-Length: %s\r\n", plan.contentLength)
+	case framingChunked:
+		head.WriteString("Transfer-Encoding: chunked\r\n")
+	case framingNone:
+		// 没有请求体就一格框架头都不写:上游在空行处就知道这个请求已经完整,不必
+		// 等一个永远不来的 body。
+		//
+		// 刻意**不**半关写方向。升级请求同样没有请求体,却正要靠这个方向送 101
+		// 之后的帧;而对普通请求,一个自带框架的请求头本来就不需要 FIN 才能被答复
+		// (半关还会让 net/http 把请求 ctx 当作「客户端走了」取消掉)。
+	}
+	head.WriteString("\r\n")
 	return head.Bytes()
 }
 
@@ -209,6 +237,83 @@ func hostHeader(target Target) string {
 		return target.Host
 	}
 	return net.JoinHostPort(target.Host, strconv.Itoa(target.Port))
+}
+
+// rewriteOrigin 在 Origin 与浏览器访问的 public_host 同源时把它改写成目标地址。
+//
+// 转发层已经把 Host 改成了目标的 host[:port],若把 Origin 留在浏览器侧的转发域名上,
+// 任何按「Origin 主机 == Host」做防跨站检查的应用都会把自己的页面写操作当成跨站请求
+// 403 拒掉。非同源、null、无法解析、多值或缺少 public_host 一律原样透传,让应用仍能
+// 挡住真正的跨站请求。
+func rewriteOrigin(value, publicHost string, target Target) string {
+	u, err := url.Parse(value)
+	if err != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || !samePublicHost(u, publicHost) {
+		return value
+	}
+	rewritten := target.Scheme + "://" + hostHeader(target)
+	if strings.ContainsAny(rewritten, "\r\n") {
+		return value
+	}
+	return rewritten
+}
+
+// rewriteReferer 在 Referer 的源与 public_host 同源时只替换 scheme+host,保留路径与查询串。
+// 理由同 rewriteOrigin:部分防跨站实现也会核对 Referer 的主机是否等于 Host。
+func rewriteReferer(value, publicHost string, target Target) string {
+	u, err := url.Parse(value)
+	if err != nil || !samePublicHost(u, publicHost) {
+		return value
+	}
+	rewritten := *u
+	rewritten.Scheme = target.Scheme
+	rewritten.Host = hostHeader(target)
+	out := rewritten.String()
+	if strings.ContainsAny(out, "\r\n") {
+		return value
+	}
+	return out
+}
+
+// samePublicHost 判一条 http/https URL 的主机与端口是否等于浏览器访问的 public_host
+// (主机名不分大小写,省略端口时按 URL 自己的 scheme 归一化默认端口)。
+func samePublicHost(u *url.URL, publicHost string) bool {
+	if publicHost == "" || strings.HasSuffix(publicHost, ":") || strings.ContainsAny(publicHost, " \t\r\n/@?#\\") {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	if u.Opaque != "" || u.User != nil || u.Host == "" {
+		return false
+	}
+	originHost := u.Hostname()
+	originPort, ok := parsePortForScheme(u.Port(), scheme)
+	if originHost == "" || !ok {
+		return false
+	}
+	pubURL, err := url.Parse(scheme + "://" + publicHost)
+	if err != nil || pubURL.Opaque != "" || pubURL.User != nil || pubURL.Host == "" ||
+		pubURL.Path != "" || pubURL.RawQuery != "" || pubURL.Fragment != "" {
+		return false
+	}
+	pubHost := pubURL.Hostname()
+	pubPort, ok := parsePortForScheme(pubURL.Port(), scheme)
+	if pubHost == "" || !ok {
+		return false
+	}
+	return strings.EqualFold(originHost, pubHost) && originPort == pubPort
+}
+
+func parsePortForScheme(portText, scheme string) (int, bool) {
+	if portText == "" {
+		return defaultPortFor(scheme), true
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port <= 0 || port > 65535 {
+		return 0, false
+	}
+	return port, true
 }
 
 // rewriteResponseHeaders 是设备对上游应答头的两处改写(规格决策 11,只作用在被转发
@@ -401,30 +506,15 @@ func planOpen(request *agentrewire.PortForwardOpenRequest) (*openPlan, error) {
 		}
 	}
 
-	var head bytes.Buffer
-	for name, values := range tunnelheader.SanitizeWith(headers, tunnelheader.Options{AllowUpgrade: upgrade}) {
-		for _, value := range values {
-			fmt.Fprintf(&head, "%s: %s\r\n", name, value)
-		}
-	}
-	switch framing {
-	case framingVerbatim:
-		fmt.Fprintf(&head, "Content-Length: %s\r\n", contentLength)
-	case framingChunked:
-		head.WriteString("Transfer-Encoding: chunked\r\n")
-	case framingNone:
-		// 没有请求体就一格框架头都不写:上游在空行处就知道这个请求已经完整,不必
-		// 等一个永远不来的 body。
-		//
-		// 刻意**不**半关写方向。升级请求同样没有请求体,却正要靠这个方向送 101
-		// 之后的帧;而对普通请求,一个自带框架的请求头本来就不需要 FIN 才能被答复
-		// (半关还会让 net/http 把请求 ctx 当作「客户端走了」取消掉)。
-	}
-	head.WriteString("\r\n")
-
+	sanitized := tunnelheader.SanitizeWith(headers, tunnelheader.Options{AllowUpgrade: upgrade})
 	return &openPlan{
-		requestLine: fmt.Sprintf("%s %s HTTP/1.1\r\n", method, path),
-		fields:      head.Bytes(), method: method, framing: framing, mappingID: request.GetMappingId(),
+		requestLine:   fmt.Sprintf("%s %s HTTP/1.1\r\n", method, path),
+		headers:       sanitized,
+		publicHost:    strings.TrimSpace(request.GetPublicHost()),
+		contentLength: contentLength,
+		method:        method,
+		framing:       framing,
+		mappingID:     request.GetMappingId(),
 	}, nil
 }
 

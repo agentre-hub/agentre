@@ -3,17 +3,26 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
+	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
+
+// ErrToolApprovalExpired 表示等待中的插件工具审批因轮次收口或会话停止而作废。
+var ErrToolApprovalExpired = errors.New("tool approval expired")
 
 // CtlSessions 是 agentred 上 agrctl 会话调用的那张表(规格 2026-09-22
 // agrctl-resource-management「Executors / agentred」):
@@ -37,6 +46,8 @@ type CtlSessions struct {
 	// answerAuth 是 toolApproval.answer 的闸:作答会让 agentred 用自己的设备凭据提交写入,
 	// 只收已登录账号的调用方。nil = 没接闸,一律拒绝(fail closed)。
 	answerAuth func(context.Context) error
+	// onWaiting 在审批卡挂起等待作答时触发（用于发布 session.waiting 插件事件）。
+	onWaiting func(conversationID string, blk *transcriptblocks.ToolApprovalBlock)
 
 	mu       sync.Mutex
 	sessions map[int64]*ctlSession // backend 会话键(runtimeSessionID) →
@@ -80,12 +91,16 @@ func newCtlSendBook() *ctlSendBook {
 	return &ctlSendBook{bound: map[string]bool{}, waiting: map[*ctlSendWaiter]bool{}, contested: map[string]bool{}}
 }
 
-// approvalSink 是审批卡在本会话转录里的落点(*turnTranscript)。
+// approvalSink 是审批卡与插件转录块在本会话转录里的落点(*turnTranscript)。
 type approvalSink interface {
 	// beginApproval 把一张 pending 卡落进本轮转录并实时推出,返回本机会话 id(等待行用)。
 	beginApproval(ctx context.Context, blk *transcriptblocks.ToolApprovalBlock) (int64, error)
 	// resolveApproval 把卡置为终态(approved / denied / expired)并推出决议帧。
-	resolveApproval(ctx context.Context, requestID, status, result string)
+	resolveApproval(ctx context.Context, requestID, status, result string, decision agenttool.Decision)
+	// appendPluginPage 把一张插件自带页面块落进本轮转录并实时推出。
+	appendPluginPage(ctx context.Context, page transcriptblocks.PluginPageBlock) error
+	// appendPluginNotice 把一条已授权插件不可用提示块落进本轮转录并实时推出。
+	appendPluginNotice(ctx context.Context, notice transcriptblocks.PluginNoticeBlock) error
 	// ended 在这一轮收口时关上:收口时还挂着的卡已记成 expired,此后的作答一律不算数。
 	ended() <-chan struct{}
 }
@@ -93,9 +108,11 @@ type approvalSink interface {
 // ctlWaiter 是一张挂起的审批卡:只认它自己那条会话里的作答。
 type ctlWaiter struct {
 	conversationID string
-	ch             chan bool
+	ch             chan agenttool.Decision
 	// ended 是卡所在那一轮的收口信号;关上之后这张卡不再接受作答。
 	ended <-chan struct{}
+	// offers 是这张卡允许的决议集合;空表示仅支持 once / deny。
+	offers []string
 	// card 是 pendingWaiters 列这张卡时交出的内容;created 是出卡时刻。
 	card PendingApproval
 }
@@ -204,18 +221,175 @@ func (c *CtlSessions) resolve(token string) (ctlSession, bool) {
 	return out, true
 }
 
-// beginWait 挂起 blk 这张卡,返回作答 channel(true = 批准)。ended 是卡所在那一轮的收口信号。
-// 卡上的 tool_input 已是脱敏后的变更清单,列待处理项时原样交出。
-func (c *CtlSessions) beginWait(conversationID string, blk *transcriptblocks.ToolApprovalBlock, ended <-chan struct{}) <-chan bool {
-	ch := make(chan bool, 1)
+// beginWait 挂起 blk 这张卡,返回作答 channel(四选决议 + 回答者)。ended 是卡所在那一轮的收口信号。
+// 卡上的 tool_input 已是脱敏后的变更清单或插件工具参数,列待处理项时原样交出。
+func (c *CtlSessions) beginWait(conversationID string, blk *transcriptblocks.ToolApprovalBlock, ended <-chan struct{}) <-chan agenttool.Decision {
+	ch := make(chan agenttool.Decision, 1)
 	summary, _ := json.Marshal(blk.ToolInput)
+	kind := blk.ToolKey
+	if kind == "" {
+		kind = pendingApprovalKindCtl
+	}
 	c.mu.Lock()
-	c.waiters[blk.RequestID] = ctlWaiter{conversationID: conversationID, ch: ch, ended: ended, card: PendingApproval{
-		RequestID: blk.RequestID, Kind: pendingApprovalKindCtl, Title: blk.ToolName,
-		Summary: summary, CreatedAt: time.Now().Unix(),
-	}}
+	c.waiters[blk.RequestID] = ctlWaiter{
+		conversationID: conversationID,
+		ch:             ch,
+		ended:          ended,
+		offers:         slices.Clone(blk.Offers),
+		card: PendingApproval{
+			RequestID: blk.RequestID, Kind: kind, Title: blk.ToolName,
+			Summary: summary, CreatedAt: time.Now().Unix(),
+		},
+	}
+	onWaiting := c.onWaiting
 	c.mu.Unlock()
+	if onWaiting != nil {
+		onWaiting(conversationID, blk)
+	}
 	return ch
+}
+
+// WithOnWaiting 挂载审批卡进入等待时的通知回调（如发布 session.waiting 插件事件）。
+func (c *CtlSessions) WithOnWaiting(fn func(conversationID string, blk *transcriptblocks.ToolApprovalBlock)) *CtlSessions {
+	c.mu.Lock()
+	c.onWaiting = fn
+	c.mu.Unlock()
+	return c
+}
+
+// HasPendingApproval 报告指定会话中 requestID 对应的审批卡此刻是否仍在等待作答。
+func (c *CtlSessions) HasPendingApproval(conversationID, requestID string) bool {
+	if c == nil || conversationID == "" || requestID == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	w, ok := c.waiters[requestID]
+	return ok && w.conversationID == conversationID && !isClosed(w.ended)
+}
+
+// AnswerApproval 按 (conversationID, requestID) 投递一条审批回答（先到先得，未开放的
+// session/always 自动收敛为 once）。RPC 入口与进程内插件回调共用此实现。
+func (c *CtlSessions) AnswerApproval(conversationID, requestID string, decision agenttool.Decision) error {
+	if c == nil || requestID == "" {
+		return wireinbound.NoPendingToolApprovalError(requestID)
+	}
+	c.mu.Lock()
+	w, ok := c.waiters[requestID]
+	if ok && w.conversationID == conversationID {
+		delete(c.waiters, requestID)
+		ok = !isClosed(w.ended) // 那一轮已经收口:卡已记成 expired,不再算数
+	} else {
+		ok = false
+	}
+	c.mu.Unlock()
+	if !ok {
+		return wireinbound.NoPendingToolApprovalError(requestID)
+	}
+	decision.Kind = agenttool.ClampDecision(decision.Kind, w.offers)
+	w.ch <- decision // 缓冲 1,且只投递一次(上面已摘掉)
+	return nil
+}
+
+// activeTurnOf 交回 conversationID 此刻在跑那一轮的转录落点；没有在跑的轮时返回 nil。
+func (c *CtlSessions) activeTurnOf(conversationID string) approvalSink {
+	if c == nil || conversationID == "" {
+		return nil
+	}
+	rid := runtimeSessionID(conversationID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.sessions[rid]
+	if s == nil {
+		return nil
+	}
+	return s.turn
+}
+
+// RequestPluginApproval 供 agentred 侧插件工具闸门在指定会话的活跃轮次上发起审批并等待回答。
+// 审批卡落进本轮转录、挂入 PendingApprovals 并实时推出持久帧；回答到达、调用取消或本轮收口时
+// 原地回写终态（approved / denied / expired）并推出决议帧。
+func (c *CtlSessions) RequestPluginApproval(ctx context.Context, conversationID string, req agenttool.PluginApprovalRequest) (agenttool.Decision, error) {
+	sink := c.activeTurnOf(conversationID)
+	if sink == nil {
+		return agenttool.Decision{}, fmt.Errorf("handlers.RequestPluginApproval: no active turn for conversation %s", conversationID)
+	}
+	requestID := req.RequestID
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	offers := slices.Clone(req.Offers)
+	if len(offers) == 0 {
+		offers = agenttool.PluginApprovalOffers()
+	}
+	card := &transcriptblocks.ToolApprovalBlock{
+		ToolKey:      agenttool.KeyPlugin,
+		RequestID:    requestID,
+		ToolName:     req.ToolName,
+		ToolInput:    req.ToolInput,
+		Status:       "pending",
+		PluginSyncID: req.PluginSyncID,
+		PluginName:   req.PluginName,
+		PluginIcon:   req.PluginIcon,
+		Offers:       offers,
+	}
+	ch := c.beginWait(conversationID, card, sink.ended())
+	if _, err := sink.beginApproval(ctx, card); err != nil {
+		c.endWait(requestID)
+		return agenttool.Decision{}, err
+	}
+
+	resolveAnswer := func(dec agenttool.Decision) (agenttool.Decision, error) {
+		if isClosed(sink.ended()) {
+			return agenttool.Decision{}, ErrToolApprovalExpired
+		}
+		dec.Kind = agenttool.ClampDecision(dec.Kind, offers)
+		status := "denied"
+		if dec.Allowed() {
+			status = "approved"
+		}
+		sink.resolveApproval(context.WithoutCancel(ctx), requestID, status, "", dec)
+		return dec, nil
+	}
+
+	select {
+	case dec := <-ch:
+		return resolveAnswer(dec)
+	case <-sink.ended():
+		c.endWait(requestID)
+		return agenttool.Decision{}, ErrToolApprovalExpired
+	case <-ctx.Done():
+		c.endWait(requestID)
+		select {
+		case dec := <-ch:
+			return resolveAnswer(dec)
+		default:
+		}
+		sink.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "", agenttool.Decision{})
+		return agenttool.Decision{}, ctx.Err()
+	}
+}
+
+// AppendPluginPage 把插件工具返回的自带页面块追加到 conversationID 当前活跃轮次的转录并推出持久帧。
+// HTML 超过 1 MiB 时返回 transcriptblocks.ErrPluginPageTooLarge，不落块也不发帧。
+func (c *CtlSessions) AppendPluginPage(ctx context.Context, conversationID string, page transcriptblocks.PluginPageBlock) error {
+	if err := page.Validate(); err != nil {
+		return err
+	}
+	sink := c.activeTurnOf(conversationID)
+	if sink == nil {
+		return fmt.Errorf("handlers.AppendPluginPage: no active turn for conversation %s", conversationID)
+	}
+	return sink.appendPluginPage(ctx, page)
+}
+
+// AppendPluginNotice 把已授权插件不可用的行内提示块追加到 conversationID 当前活跃轮次的转录并推出持久帧。
+func (c *CtlSessions) AppendPluginNotice(ctx context.Context, conversationID string, notice transcriptblocks.PluginNoticeBlock) error {
+	sink := c.activeTurnOf(conversationID)
+	if sink == nil {
+		return fmt.Errorf("handlers.AppendPluginNotice: no active turn for conversation %s", conversationID)
+	}
+	return sink.appendPluginNotice(ctx, notice)
 }
 
 // pendingApprovalKindCtl 是 agentred 出的审批卡的类型:会话内 agent 调 agrctl 写资源。

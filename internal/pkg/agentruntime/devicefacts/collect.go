@@ -59,7 +59,11 @@ type Sources struct {
 	SkillPacks func(ctx context.Context, runtime, cliPath string) ([]string, error)
 	// LocalPaths 列出这台设备上配了本机路径的项目。
 	LocalPaths func(ctx context.Context) ([]syncwire.LocalPathItem, error)
-	Now        func() time.Time
+	// Plugins 列出这台设备上各插件的运行状态与工具目录（只含密钥键名，不含值）。
+	Plugins func(ctx context.Context) []syncwire.DevicePlugin
+	// Apps 列出这台设备上各应用的运行状态。
+	Apps func(ctx context.Context) []syncwire.DeviceApp
+	Now  func() time.Time
 }
 
 // Collect 采一份完整的设备情况。
@@ -112,6 +116,12 @@ func Collect(ctx context.Context, src Sources) (syncwire.DeviceFactsReport, erro
 		}
 	}
 	report.SkillPacks = append(report.SkillPacks, collectSkillPacks(ctx, src, report.Runtimes)...)
+	if src.Plugins != nil {
+		report.Plugins = SanitizeDevicePlugins(src.Plugins(ctx))
+	}
+	if src.Apps != nil {
+		report.Apps = SanitizeDeviceApps(src.Apps(ctx))
+	}
 	report.CollectedAt = now().UnixMilli()
 	return report, nil
 }

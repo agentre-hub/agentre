@@ -116,6 +116,8 @@ func newDoc(kind agentrewire.CtlKind) *agentrewire.CtlResource {
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Model{Model: &agentrewire.CtlModel{}}}
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Memory{Memory: &agentrewire.CtlMemory{}}}
+	case agentrewire.CtlKind_CTL_KIND_APP:
+		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_App{App: &agentrewire.CtlApp{}}}
 	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{}}}
 	default:
@@ -237,20 +239,32 @@ func runWrite(verb string, args []string, s *sys) error {
 		if err != nil {
 			return err
 		}
-		w.req.Id = docOf(w.target).id
-		label = cat.label(spec.kind, w.req.Id)
-		// 自动化 update 的合并目标取完整定义：列表不带脚本、提示词与环境变量的值，
-		// 拿列表那份当目标会把它们当成「没写」（并丢掉没提到的环境变量键）。
-		if spec == kindAutomation && op == agentrewire.CtlOp_CTL_OP_UPDATE {
-			full, err := cat.get(spec.kind, w.req.Id)
-			if err != nil {
-				return err
+		if spec == kindApp {
+			app := w.target.GetApp()
+			w.doc.GetApp().Id = app.GetId()
+			label = app.GetName()
+			if label == "" {
+				label = app.GetId()
 			}
-			w.target = full
+		} else {
+			w.req.Id = docOf(w.target).id
+			label = cat.label(spec.kind, w.req.Id)
+			// 自动化 update 的合并目标取完整定义：列表不带脚本、提示词与环境变量的值，
+			// 拿列表那份当目标会把它们当成「没写」（并丢掉没提到的环境变量键）。
+			if spec == kindAutomation && op == agentrewire.CtlOp_CTL_OP_UPDATE {
+				full, err := cat.get(spec.kind, w.req.Id)
+				if err != nil {
+					return err
+				}
+				w.target = full
+			}
 		}
 	}
 	if op == agentrewire.CtlOp_CTL_OP_DELETE {
 		w.req.Cascade, w.req.Force = p.on("cascade"), p.on("force")
+		if spec == kindApp {
+			w.req.Resource = w.doc
+		}
 		if err := confirmDelete(s, w.req.Caller, spec, label); err != nil {
 			return err
 		}
@@ -281,6 +295,20 @@ func runWrite(verb string, args []string, s *sys) error {
 	}
 	if spec == kindMemory {
 		cat.printMemoryWrite(s.stdout, op, resp)
+		return nil
+	}
+	if spec == kindApp && op == agentrewire.CtlOp_CTL_OP_CREATE {
+		created := resp.GetResource().GetApp()
+		name := created.GetName()
+		if name == "" {
+			name = resp.GetName()
+		}
+		id := created.GetId()
+		if id != "" {
+			_, _ = fmt.Fprintf(s.stdout, "app %s created (id %s)\n", name, id)
+		} else {
+			_, _ = fmt.Fprintf(s.stdout, "app %s created\n", name)
+		}
 		return nil
 	}
 	switch op {

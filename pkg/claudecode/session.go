@@ -187,6 +187,7 @@ func (c *Client) OpenSession(ctx context.Context, opts ...RunOption) (*Session, 
 		settings:             c.settings,
 		mcpConfig:            c.mcpConfig,
 		allowedTools:         c.allowedTools,
+		disallowedTools:      c.disallowedTools,
 		effort:               c.effort,
 		permissionPromptTool: c.permissionPromptTool,
 	}

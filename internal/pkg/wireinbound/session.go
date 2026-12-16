@@ -294,7 +294,13 @@ func RuntimeRunResponseOf(ack remotewire.RunAck) *agentrewire.RuntimeRunResponse
 
 // SteerParamsOf 解出一条插话。
 func SteerParamsOf(request *agentrewire.RuntimeSteerRequest) remotewire.SteerParams {
-	return remotewire.SteerParams{ConversationID: request.GetConversationId(), PeerFingerprint: devicefp.Initiator(request.GetPeerFingerprint()), QueuedID: request.GetQueuedId(), Text: request.GetText()}
+	return remotewire.SteerParams{
+		ConversationID:  request.GetConversationId(),
+		PeerFingerprint: devicefp.Initiator(request.GetPeerFingerprint()),
+		QueuedID:        request.GetQueuedId(),
+		Text:            request.GetText(),
+		CardAnswer:      protowire.CardAnswerFromProto(request.GetCardAnswer()),
+	}
 }
 
 // RuntimeSteerResponseOf 把入队回执编上线。

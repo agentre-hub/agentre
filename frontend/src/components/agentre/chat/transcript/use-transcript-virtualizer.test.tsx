@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -466,5 +467,125 @@ describe("useTranscriptVirtualizer · 防行高污染与叠行", () => {
 
     // 即使 ResizeObserver 从未再投递（或投递了同样的 480px），row 1 也必须落在 480px
     expect(rowStart(container, rows[1].key)).toBe(480);
+  });
+
+  it("Given a tab was scrolled deep (5400px) before hiding and shrank while hidden (e.g. compact_boundary), When it resumes and the browser clamps scrollTop to maxScrollTop (900px), Then virtualizer syncs to the clamped offset so all viewport rows mount", () => {
+    vi.stubGlobal("ResizeObserver", ControlledResizeObserver);
+    const scrollElement = makeScrollElement(800, 300);
+    // 模拟真实浏览器对 scrollTop 的 [0, maxScrollTop] 夹紧行为
+    let maxScrollTop = 5700;
+    let rawTop = 0;
+    Object.defineProperty(scrollElement, "scrollTop", {
+      configurable: true,
+      get: () => rawTop,
+      set: (v: number) => {
+        rawTop = Math.max(0, Math.min(v, maxScrollTop));
+      },
+    });
+
+    const initialRows = makeRows(60);
+    const heights = new Map<string, number>(
+      initialRows.map((r) => [r.key, 100]),
+    );
+    stubRowHeights(heights);
+
+    const { container, rerender } = render(
+      <Harness rows={initialRows} scrollElement={scrollElement} active />,
+    );
+
+    // 滚到 5400px
+    act(() => {
+      scrollElement.scrollTop = 5400;
+      scrollElement.dispatchEvent(new Event("scroll"));
+    });
+
+    // 切走 tab
+    rerender(
+      <Harness
+        rows={initialRows}
+        scrollElement={scrollElement}
+        active={false}
+      />,
+    );
+
+    // 隐藏期间发生 compact_boundary 折叠：行数变为 40 条每条 30px（总高 1200px，maxScrollTop=900px）
+    const shrunkRows = Array.from({ length: 40 }, (_, idx) => ({
+      autonomous: false,
+      isFirstOfMessage: true,
+      isLastOfMessage: true,
+      item: {
+        text: `shrunk-${idx}`,
+        type: "text" as const,
+        uiStateKey: `message:${idx + 200}:text:0`,
+      },
+      key: `message:${idx + 200}:text:0`,
+      messageId: idx + 200,
+    }));
+    for (const r of shrunkRows) heights.set(r.key, 30);
+    maxScrollTop = 900;
+    scrollElement.scrollTop = 900; // 浏览器在容器缩矮时已自动夹紧到 900
+
+    // 切回 tab：scrollTop 实际被夹在 900px（对应 row 30..39），但若把过期的 5400px
+    // 喂给 virtualizer，它只会挂载最后 7 行（row 33..39），视口上半截 row 30..32 空白！
+    rerender(
+      <Harness rows={shrunkRows} scrollElement={scrollElement} active />,
+    );
+
+    expect(
+      container.querySelector(`[data-row-key="${shrunkRows[30].key}"]`),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(`[data-row-key="${shrunkRows[31].key}"]`),
+    ).not.toBeNull();
+  });
+
+  it("Given a tab grew while hidden and the parent scroll hook jumps el.scrollTop to the new bottom on resume, When the restore render commits before any async scroll event fires, Then the bottom rows are mounted immediately", () => {
+    vi.stubGlobal("ResizeObserver", ControlledResizeObserver);
+    const scrollElement = makeScrollElement(800, 300);
+    const initialRows = makeRows(10);
+    const grownRows = makeRows(50);
+    // 模拟 50 行按 154px 估算高（总高 7700px），切走前停在顶部（scrollTop=0），
+    // 隐藏期间新增 40 行后新底部为 7400px。
+    const heights = new Map<string, number>(grownRows.map((r) => [r.key, 154]));
+    stubRowHeights(heights);
+
+    function ParentWrapper({
+      rows,
+      active,
+      jumpToOnResume,
+    }: {
+      rows: TranscriptRow[];
+      active: boolean;
+      jumpToOnResume?: number;
+    }) {
+      // 模拟 ChatPanel 的 useTranscriptScroll：父级 useLayoutEffect 在子级
+      // useTranscriptVirtualizer 之后运行，把 scrollTop 直接跳到新底部（不派发同步 scroll）。
+      useLayoutEffect(() => {
+        if (active && jumpToOnResume != null) {
+          scrollElement.scrollTop = jumpToOnResume;
+        }
+      }, [active, jumpToOnResume]);
+      return (
+        <Harness rows={rows} scrollElement={scrollElement} active={active} />
+      );
+    }
+
+    const { container, rerender } = render(
+      <ParentWrapper rows={initialRows} active />,
+    );
+    expect(
+      container.querySelector(`[data-row-key="${initialRows[0].key}"]`),
+    ).not.toBeNull();
+
+    // 切走 tab，期间新增 40 行（总高 7700px，新底部 scrollTop=7400px）
+    rerender(<ParentWrapper rows={initialRows} active={false} />);
+    rerender(<ParentWrapper rows={grownRows} active={false} />);
+
+    // 切回 tab，父级 layout effect 立即把 scrollTop 推到 7400（尚未触发异步 scroll 事件）
+    rerender(<ParentWrapper rows={grownRows} active jumpToOnResume={7400} />);
+
+    expect(
+      container.querySelector(`[data-row-key="${grownRows[49].key}"]`),
+    ).not.toBeNull();
   });
 });

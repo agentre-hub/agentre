@@ -65,13 +65,23 @@ type EngineSnapshot struct {
 	// Members 是账号下每名成员生效的引擎配置与覆盖:只点名引擎配置的一轮据此补上成员的
 	// 模型 / 力度覆盖。
 	Members []SnapshotMember `json:"members"`
+	// Plugins 是账号下同步的插件定义，供已登录的 agentred 同步安装与执行（不含任何密钥值）。
+	Plugins []SnapshotPlugin `json:"plugins"`
 }
 
-// SnapshotMember 是一名成员:同步标识、它**生效**的引擎配置(成员 → 部门链 → 账号默认解析后
-// 的结果,空 = 一份都没有)与它的覆盖(内嵌,与成员载荷同一组键)。
+// SnapshotPlugin 是一份插件定义：同步标识加上 plugin 同步载荷的全部字段（内嵌，线上同层）。
+type SnapshotPlugin struct {
+	SyncID string `json:"sync_id"`
+	PluginPayload
+}
+
+// SnapshotMember 是一名成员:同步标识、显示名、它**生效**的引擎配置(成员 → 部门链 → 账号默认解析后
+// 的结果,空 = 一份都没有)、画界面开关与它的覆盖(内嵌,与成员载荷同一组键)。
 type SnapshotMember struct {
 	SyncID              string `json:"sync_id"`
+	Name                string `json:"name,omitempty"`
 	EngineProfileSyncID string `json:"engine_profile_sync_id"`
+	UIEnabled           bool   `json:"ui_enabled"`
 	MemberOverride
 }
 

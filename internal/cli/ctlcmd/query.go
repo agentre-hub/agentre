@@ -30,15 +30,21 @@ var (
 		{name: "last", value: "<n>", usage: "the last n turns (default 20)"},
 		{name: "before", value: "<cursor>", usage: "page back: only messages before this cursor (printed by the previous page)"},
 		{name: "full", usage: "also print tool calls and their results (never thinking)"},
+		asFlag,
 		outputFlag, outputFlagLong,
 	}, connFlags...)
-	pendingFlags = append([]*flagDef{outputFlag, outputFlagLong}, connFlags...)
-	answerFlags  = append([]*flagDef{
+	pendingFlags = append([]*flagDef{
+		{name: "session", value: "<id>", usage: "only pending items of this session (same as positional <session>)"},
+		asFlag,
+		outputFlag, outputFlagLong,
+	}, connFlags...)
+	answerFlags = append([]*flagDef{
 		{name: "option", value: "<text|number>", usage: "question: pick this option by its text or 1-based number; repeat for multi-select", repeat: true},
 		{name: "text", value: "<answer>", usage: "question: a free-text answer"},
-		{name: "allow", usage: "tool permission: allow"},
-		{name: "deny", usage: "tool permission: deny"},
+		{name: "allow", usage: "tool permission or approval card: allow (plugin identity is always once)"},
+		{name: "deny", usage: "tool permission or approval card: deny"},
 		{name: "message", value: "<reason>", usage: "with --deny: the reason handed back to the agent"},
+		asFlag,
 		outputFlag, outputFlagLong,
 	}, connFlags...)
 )
@@ -106,7 +112,7 @@ func runListSessions(args []string, s *sys) error {
 		Sessions []sessionRow `json:"sessions"`
 	}
 	if err := ep.Post("/ctl/v1/conversations", body, &out); err != nil {
-		return conversationErr(err)
+		return conversationErrJSON(err, asJSON)
 	}
 	if out.Sessions == nil {
 		out.Sessions = []sessionRow{}
@@ -217,6 +223,9 @@ func runMessages(args []string, s *sys) error {
 	if p.on("full") {
 		body["full"] = true
 	}
+	if v := last(p, "as"); v != "" {
+		body["as"] = v
+	}
 	x, err := conversationExecutor(s, p, false, "")
 	if err != nil {
 		return err
@@ -236,7 +245,7 @@ func runMessages(args []string, s *sys) error {
 			return err
 		}
 	} else if err := x.ep.Post("/ctl/v1/messages", body, &page); err != nil {
-		return conversationErr(err)
+		return conversationErrJSON(err, asJSON)
 	}
 	if page.Messages == nil {
 		page.Messages = []messageRow{}
@@ -292,7 +301,7 @@ func pendingSummary(it pendingItem) string {
 	return it.Tool
 }
 
-// runPending:`agrctl pending [<session>] [-o json]`。
+// runPending:`agrctl pending [<session> | --session <id>] [--as <external_id>] [-o json]`。
 func runPending(args []string, s *sys) error {
 	p, err := parseArgs(args, pendingFlags)
 	if err != nil {
@@ -305,12 +314,23 @@ func runPending(args []string, s *sys) error {
 	if len(p.positional) > 1 {
 		return usageErrorf("pending takes at most one session id")
 	}
+	sessionFlag := last(p, "session")
+	if sessionFlag != "" && len(p.positional) > 0 {
+		return usageErrorf("pending: give either --session <id> or positional <session>, not both")
+	}
 	body := map[string]any{}
+	sessionID := sessionFlag
 	if len(p.positional) == 1 {
-		if err := checkSessionRef(p.positional[0]); err != nil {
+		sessionID = p.positional[0]
+	}
+	if sessionID != "" {
+		if err := checkSessionRef(sessionID); err != nil {
 			return err
 		}
-		body["conversationId"] = p.positional[0]
+		body["conversationId"] = sessionID
+	}
+	if v := last(p, "as"); v != "" {
+		body["as"] = v
 	}
 	x, err := conversationExecutor(s, p, false, "")
 	if err != nil {
@@ -327,7 +347,7 @@ func runPending(args []string, s *sys) error {
 			return err
 		}
 	} else if err := x.ep.Post("/ctl/v1/pending", body, &out); err != nil {
-		return conversationErr(err)
+		return conversationErrJSON(err, asJSON)
 	}
 	if out.Items == nil {
 		out.Items = []pendingItem{}
@@ -388,6 +408,9 @@ func runAnswer(args []string, s *sys) error {
 	default:
 		body["text"] = text
 	}
+	if v := last(p, "as"); v != "" {
+		body["as"] = v
+	}
 	x, err := conversationExecutor(s, p, true, "answering a pending item")
 	if err != nil {
 		return err
@@ -406,7 +429,7 @@ func runAnswer(args []string, s *sys) error {
 		}
 		out.Answered = true
 	} else if err := x.ep.Post("/ctl/v1/answer", body, &out); err != nil {
-		return conversationErr(err)
+		return conversationErrJSON(err, asJSON)
 	}
 	if asJSON {
 		return printJSON(s.stdout, map[string]any{"session": session, "id": item, "answered": out.Answered, "kind": out.Kind})

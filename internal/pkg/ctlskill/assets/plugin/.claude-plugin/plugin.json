@@ -1,6 +1,6 @@
 {
-  "name": "agrctl",
-  "description": "Control the Agentre desktop app running on this machine: list its agents and projects, and dispatch tasks to other agents.",
+  "name": "agentre",
+  "description": "Agentre built-in skills: draw interactive interfaces, build and register local apps, and control Agentre with agrctl.",
   "version": "{{VERSION}}",
   "author": {
     "name": "Agentre"

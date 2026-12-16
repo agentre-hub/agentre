@@ -20,6 +20,7 @@ type Client struct {
 	settings             string
 	mcpConfig            string
 	allowedTools         []string
+	disallowedTools      []string
 	effort               string
 	permissionPromptTool string
 
@@ -64,6 +65,7 @@ func (c *Client) Stream(ctx context.Context, prompt string, opts ...RunOption) (
 		settings:             c.settings,
 		mcpConfig:            c.mcpConfig,
 		allowedTools:         c.allowedTools,
+		disallowedTools:      c.disallowedTools,
 		effort:               c.effort,
 		permissionPromptTool: c.permissionPromptTool,
 	}
@@ -162,6 +164,9 @@ func (c *Client) McpConfig() string { return c.mcpConfig }
 // AllowedTools 返回 Client 当前累加的 --allowedTools 白名单（WithAllowedTools 没
 // 设置时为空切片）。供单测断言注入的 tool 名（如 mcp__orchestrate__dispatch）进了 Client。
 func (c *Client) AllowedTools() []string { return c.allowedTools }
+
+// DisallowedTools 返回 Client 当前累加的 --disallowedTools 禁用列表。
+func (c *Client) DisallowedTools() []string { return c.disallowedTools }
 
 // Env 返回 Client 当前持有的增量 env map（WithEnv 没设置时为 nil）。
 // 供单测断言 ccBuildClientOpts 注入的环境变量（如 MCP_TIMEOUT）进了 Client。

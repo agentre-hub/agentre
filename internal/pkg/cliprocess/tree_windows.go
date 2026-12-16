@@ -49,6 +49,17 @@ func killProcessTree(process *os.Process) error {
 	return ignoreProcessDone(process.Kill())
 }
 
+// killProcessGroup 在 Windows 上按启动时记下的根 PID 用 taskkill /T /F 回收残留子树;
+// 进程树已不存在时 taskkill 返回非零,视为收尾成功。
+func killProcessGroup(pgid int) error {
+	if pgid <= 0 {
+		return nil
+	}
+	// #nosec G204 -- 可执行文件是固定的 taskkill,PID 由操作系统分配。
+	_ = exec.Command("taskkill", "/PID", strconv.Itoa(pgid), "/T", "/F").Run()
+	return nil
+}
+
 // ignoreProcessDone 把「进程早就没了」当成收尾成功:Kill 是幂等的收尾动作。
 func ignoreProcessDone(err error) error {
 	if errors.Is(err, os.ErrProcessDone) {

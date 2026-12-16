@@ -1483,13 +1483,15 @@ describe("CommandPalette — navigation source (BDD)", () => {
 
     // nav 分组渲染（heading 与 Footer 的 "Navigate" 提示共用同一文案 → getAllByText）
     expect(screen.getAllByText("Navigate").length).toBeGreaterThanOrEqual(1);
-    // 6 个导航目的地都在
+    // 8 个导航目的地都在（含插件与插件市场）
     for (const label of [
       "Chat",
       "Board",
       "Organization",
       "Automations",
       "Memory",
+      "Plugins",
+      "Plugin Market",
       "Settings",
     ]) {
       expect(screen.getByText(label)).toBeTruthy();

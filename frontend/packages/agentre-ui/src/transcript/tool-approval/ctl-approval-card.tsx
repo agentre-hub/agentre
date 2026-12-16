@@ -28,7 +28,7 @@ import { TranscriptCard, TranscriptCardBody } from "../transcript-card";
 export type CtlApprovalOp = "create" | "update" | "delete" | "run" | "dry_run";
 
 // Kind 是后端持久化的英文标识(agent/department/project/provider/model/engine/memory/
-// automation);展示态的本地化文案由 kindLabel() 查表得到,未知取值原样兜底显示。
+// app/automation);展示态的本地化文案由 kindLabel() 查表得到,未知取值原样兜底显示。
 export type CtlApprovalKind =
   | "agent"
   | "department"
@@ -37,6 +37,7 @@ export type CtlApprovalKind =
   | "model"
   | "engine"
   | "memory"
+  | "app"
   | "automation"
   | (string & {});
 
@@ -195,6 +196,8 @@ function useCtlApprovalLabels() {
           return t("ctlApproval.kind.engine");
         case "memory":
           return t("ctlApproval.kind.memory");
+        case "app":
+          return t("ctlApproval.kind.app");
         case "automation":
           return t("ctlApproval.kind.automation");
         default:

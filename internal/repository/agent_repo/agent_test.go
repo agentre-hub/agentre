@@ -195,14 +195,26 @@ func TestAgentSetMemoryEnabled(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestAgentRepo_Create_GivenMemoryDisabled_ThenInsertKeepsZero(t *testing.T) {
+func TestAgentSetUIEnabled(t *testing.T) {
+	ctx, mock, repo := setupRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `agents` SET `ui_enabled`=\\?,`updatetime`=\\? WHERE id = \\?").
+		WithArgs(false, sqlmock.AnyArg(), int64(42)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.SetUIEnabled(ctx, 42, false))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAgentRepo_Create_GivenMemoryAndUIDisabled_ThenInsertKeepsZero(t *testing.T) {
 	ctx, mock, repo := setupRepo(t)
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO `agents`").WithArgs(
 		"Memory off", "d", "", "", "", "", int64(1), int64(0), 0, "[]", "[]",
 		consts.ACTIVE, false, int64(1000), int64(2000),
 		"agent-memory-off", int64(0), int64(0), int64(0), "", int64(0),
-		false, int64(0), "{}", "", "[]",
+		false, false, int64(0), "{}", "", "[]",
 		"", "", "", "", "", "",
 	).WillReturnResult(sqlmock.NewResult(42, 1))
 	mock.ExpectCommit()
@@ -211,7 +223,7 @@ func TestAgentRepo_Create_GivenMemoryDisabled_ThenInsertKeepsZero(t *testing.T) 
 		Name: "Memory off", Description: "d", DepartmentID: 1, PromptJSON: "[]", ToolsJSON: "[]",
 		Status: consts.ACTIVE, Createtime: 1000, Updatetime: 2000,
 		SyncMeta:      syncmeta_entity.SyncMeta{SyncID: "agent-memory-off"},
-		MemoryEnabled: false, ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
+		MemoryEnabled: false, UIEnabled: false, ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
 	})
 	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())

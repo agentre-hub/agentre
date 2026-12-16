@@ -12,6 +12,10 @@ import { defineConfig } from "vitest/config";
  * wails mock 等宿主专属的东西，包按定义不该依赖它们（有 boundary.test.ts 机械保证）。
  */
 export default defineConfig({
+  // 本包直接由 Vitest 编译 .tsx 源码，独立跑包单测时启用 automatic JSX 运行时，与宿主 Vite 保持一致。
+  esbuild: {
+    jsx: "automatic",
+  },
   test: {
     environment: "happy-dom",
     include: ["src/**/*.{test,spec}.{ts,tsx}"],

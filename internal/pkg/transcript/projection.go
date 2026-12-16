@@ -141,11 +141,18 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 				if len(data.ToolInput) > 0 {
 					input = raw.ToolInput
 				}
-				if err := appendEvent(agentruntime.ToolApprovalRequested{ToolKey: data.ToolKey, RequestID: data.RequestID, ToolName: data.ToolName, ToolInput: input}); err != nil {
+				if err := appendEvent(agentruntime.ToolApprovalRequested{
+					ToolKey: data.ToolKey, RequestID: data.RequestID, ToolName: data.ToolName, ToolInput: input,
+					PluginSyncID: data.PluginSyncID, PluginName: data.PluginName, PluginIcon: data.PluginIcon,
+					Offers: append([]string(nil), data.Offers...),
+				}); err != nil {
 					return nil, nil, err
 				}
 				if data.Status != "" && data.Status != "pending" {
-					if err := appendEvent(agentruntime.ToolApprovalResolved{RequestID: data.RequestID, Status: data.Status, Result: data.Result}); err != nil {
+					if err := appendEvent(agentruntime.ToolApprovalResolved{
+						RequestID: data.RequestID, Status: data.Status, Result: data.Result,
+						Decision: data.Decision, AnsweredBy: data.AnsweredBy,
+					}); err != nil {
 						return nil, nil, err
 					}
 				}
@@ -233,15 +240,18 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 	}
 	if message.Role == "user" && (block.Type == "text" || block.Type == "display_text") {
 		var data struct {
-			Text             string `json:"text"`
-			SourceDevice     string `json:"sourceDevice"`
-			SourceDeviceName string `json:"sourceDeviceName"`
+			Text             string                   `json:"text"`
+			SourceDevice     string                   `json:"sourceDevice"`
+			SourceDeviceName string                   `json:"sourceDeviceName"`
+			Origin           *agentruntime.TurnOrigin `json:"origin"`
+			CardAnswer       *storedCardAnswer        `json:"card_answer"`
 		}
 		if err := json.Unmarshal(block.Data, &data); err != nil {
 			return nil, false, err
 		}
 		return agentruntime.UserMessageEvent{
 			Text: data.Text, SourceDevice: devicefp.Initiator(data.SourceDevice), SourceDeviceName: data.SourceDeviceName,
+			Origin: data.Origin, CardAnswer: data.CardAnswer.toDomain(),
 		}, true, nil
 	}
 	if message.Role != "assistant" {
@@ -339,6 +349,25 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 			return nil, false, err
 		}
 		return agentruntime.CompactBoundary{PreTokens: data.PreTokens, Trigger: data.Trigger}, true, nil
+	case "plugin_page":
+		var data transcriptblocks.PluginPageBlock
+		if err := json.Unmarshal(block.Data, &data); err != nil {
+			return nil, false, err
+		}
+		return agentruntime.PluginPage{
+			PluginSyncID: data.PluginSyncID, PluginName: data.PluginName,
+			Tool: data.Tool, CallID: data.CallID, HTML: data.HTML,
+			ResultJSON: data.ResultJSON, Domains: data.Domains, PluginIcon: data.PluginIcon,
+		}, true, nil
+	case "plugin_notice":
+		var data transcriptblocks.PluginNoticeBlock
+		if err := json.Unmarshal(block.Data, &data); err != nil {
+			return nil, false, err
+		}
+		return agentruntime.PluginNotice{
+			PluginSyncID: data.PluginSyncID, PluginName: data.PluginName,
+			State: data.State, Reason: data.Reason,
+		}, true, nil
 	case "notice":
 		// 只认 UnsupportedRequestNoticeHandler 落的那种结构化提示,重放成实时同一个
 		// 事件;其它 notice(供应商回退/切换、旧自由文本)仍走 UnrecognizedBlock。

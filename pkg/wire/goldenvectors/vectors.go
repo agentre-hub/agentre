@@ -91,6 +91,7 @@ func Vectors() []Vector {
 		LastMessageAt:      1754800000000,
 		ReasoningEffort:    "high",
 		CarrierFingerprint: "sha256:agentred-exec",
+		Origin:             &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
 	}
 	freshSummary := &agentrewire.SessionSummary{
 		ConversationId: otherSID,

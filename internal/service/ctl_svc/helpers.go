@@ -19,6 +19,15 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
+// writeErrCode 写带稳定机器可读错误码的响应体 {"error": msg, "code": errCode}。
+func writeErrCode(w http.ResponseWriter, status int, errCode, msg string) {
+	if errCode == "" {
+		writeErr(w, status, msg)
+		return
+	}
+	writeJSON(w, status, map[string]string{"error": msg, "code": errCode})
+}
+
 // errAgentNotFound 构造「找不到目标 agent」的错误，回显调用方给的定位信息。
 func errAgentNotFound(agentName string, agentID int64) error {
 	if agentID > 0 {

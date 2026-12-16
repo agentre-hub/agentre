@@ -40,7 +40,7 @@ Always invoke it by that absolute path — it is not on `PATH`.
 ```
 
 Resources: `agent`, `department` (`dept`), `project` (`proj`), `provider`, `model`, `engine`,
-`memory`, `automation`. `list` also accepts the plural (`agents`, `providers`, `memories`, …).
+`memory`, `automation`, `app` (`create app --dir <dir>`, `list apps`, `get app`, `update app`, `delete app`). `list` also accepts the plural (`agents`, `providers`, `memories`, `automations`, `apps`, …).
 
 **Before creating or changing anything, run `help <resource>`** (and `help engine <type>`
 for an engine profile). It prints the exact flags, the fields `--config` accepts, which flags are

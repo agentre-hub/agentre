@@ -1175,6 +1175,73 @@ func TestRuntime_GoalMissingBackendReturnsNoActiveTurn(t *testing.T) {
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 
+func TestRuntime_Run_DefaultAgentreSkillPackForClaudeCode(t *testing.T) {
+	cases := []struct {
+		name      string
+		backend   engine_profile_entity.BackendType
+		requested map[string]bool
+		want      map[string]bool
+	}{
+		{
+			name:      "console-started Claude Code run without EnabledPlugins enables agentre@agentre",
+			backend:   engine_profile_entity.TypeClaudeCode,
+			requested: nil,
+			want:      map[string]bool{"agentre@agentre": true},
+		},
+		{
+			name:      "explicitly disabled agentre@agentre stays off",
+			backend:   engine_profile_entity.TypeClaudeCode,
+			requested: map[string]bool{"agentre@agentre": false},
+			want:      map[string]bool{"agentre@agentre": false},
+		},
+		{
+			name:      "legacy agrctl@agentre=false turns off agentre@agentre",
+			backend:   engine_profile_entity.TypeClaudeCode,
+			requested: map[string]bool{"agrctl@agentre": false},
+			want:      map[string]bool{"agentre@agentre": false},
+		},
+		{
+			name:      "non-Claude backend does not inject agentre@agentre",
+			backend:   engine_profile_entity.TypeCodex,
+			requested: nil,
+			want:      nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &fullRT{}
+			rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+				ch := make(chan agentruntime.Event, 1)
+				ch <- agentruntime.Done{}
+				close(ch)
+				return ch, &agentruntime.RunResult{ProviderSessionID: "psid-1"}, nil
+			}
+			ctx, notif, _, _, h := setupRuntimeTest(t, rt)
+			be := engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					ID:   1,
+					Type: string(tc.backend),
+					Name: "x",
+				},
+			}
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+				EngineProfile:  engineProfileProto(t, be),
+				CliPath:        be.CLIPath,
+				ConversationId: convID(42),
+				AgentId:        7,
+				Cwd:            "/tmp",
+				UserText:       "hello",
+				EnabledPlugins: tc.requested,
+			})
+			require.NoError(t, err)
+			require.Len(t, rt.runReqs, 1)
+			assert.Equal(t, tc.want, rt.runReqs[0].req.EnabledPlugins)
+			_ = notif.waitFrames(t, 2)
+		})
+	}
+}
+
 func TestRuntime_Run_NoProvider_EmitsEventsAndDone(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -3528,7 +3595,7 @@ func TestRuntime_ConnectionCloseClosesPreparedPiResourcesBeforeStart(t *testing.
 	assert.Empty(t, notif.snapshot(), "prepared cleanup must not emit terminal frames to the closed connection")
 }
 
-func TestRuntime_ConnectionCloseClosesRunningPiResourcesWithoutTerminalNotify(t *testing.T) {
+func TestRuntime_ConnectionCloseLeavesRunningPiTurnToSettle(t *testing.T) {
 	rt := newScriptedPreparedPiRT("pi-session-running")
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 	be := engine_profile_entity.Backend{
@@ -3551,11 +3618,16 @@ func TestRuntime_ConnectionCloseClosesRunningPiResourcesWithoutTerminalNotify(t 
 	require.NoError(t, h.Close(cleanupCtx))
 	started, closed := rt.prepared[0].counts()
 	assert.Equal(t, 1, started)
-	assert.Equal(t, 1, closed, "disconnect must close the running Pi process/tool tree")
-	assert.Empty(t, notif.snapshot(), "disconnect cleanup must suppress terminal fanout to the closed connection")
+	assert.Zero(t, closed, "普通断连不得中止已经开始运行的 Pi 轮次")
+
+	rt.prepared[0].finish()
+	frames := notif.waitFrames(t, 1)
+	assert.Equal(t, wire.NotifyRunResultDone, frames[0].method)
+	_, closed = rt.prepared[0].counts()
+	assert.Equal(t, 1, closed, "轮次自然结束后仍须释放 Pi 资源")
 }
 
-func TestRuntime_ConnectionCloseWaitsForConcurrentExplicitAbortWithoutDeadlock(t *testing.T) {
+func TestRuntime_ConnectionCloseWithConcurrentExplicitAbortSettlesWithoutDeadlock(t *testing.T) {
 	rt := newBlockingAbortAcceptedPiRT()
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 	be := engine_profile_entity.Backend{
@@ -3586,18 +3658,13 @@ func TestRuntime_ConnectionCloseWaitsForConcurrentExplicitAbortWithoutDeadlock(t
 		defer cancelCleanup()
 		cleanupErrC <- h.Close(cleanupCtx)
 	}()
-	select {
-	case <-rt.prepared.closeEntered:
-	case <-time.After(time.Second):
-		t.Fatal("disconnect cleanup did not close the exact prepared resource while Stop was in flight")
-	}
-	assert.Empty(t, notif.snapshot(), "disconnect must suppress terminal fanout before Stop settles")
+	require.NoError(t, <-cleanupErrC)
 	close(rt.allowAbort)
 
 	require.NoError(t, <-abortErrC)
-	require.NoError(t, <-cleanupErrC)
 	assert.Equal(t, 1, rt.prepared.closes())
-	assert.Empty(t, notif.snapshot(), "concurrent Stop and disconnect must not emit to the closed connection")
+	frames := notif.waitFrames(t, 1)
+	assert.Equal(t, wire.NotifyRunResultDone, frames[0].method)
 }
 
 func TestRuntime_PiAbortStartRaceFinalizesOwnerAndAllowsRetry(t *testing.T) {

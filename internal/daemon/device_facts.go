@@ -51,7 +51,21 @@ func (d *Daemon) newDeviceFactsReporter() *accountDeviceFacts {
 		LastConnection: devicefacts.DefaultConnections().Last,
 		SkillPacks:     devicefacts.DiscoverSkillPacks,
 	}
-	facts := &accountDeviceFacts{gate: d.syncGate}
+	facts := &accountDeviceFacts{
+		gate: d.syncGate,
+		fastPlugins: func() []syncwire.DevicePlugin {
+			if d.plugins != nil && d.state.IsLoggedIn() {
+				return d.plugins.DeviceFactsPlugins()
+			}
+			return nil
+		},
+		fastApps: func() []syncwire.DeviceApp {
+			if d.apps != nil {
+				return d.apps.DeviceFactsApps()
+			}
+			return nil
+		},
+	}
 	uploader := devicefactsreport.Uploader{
 		LoggedIn:    d.state.IsLoggedIn,
 		ServerURL:   d.relayServerURL,
@@ -64,6 +78,8 @@ func (d *Daemon) newDeviceFactsReporter() *accountDeviceFacts {
 			epoch := d.syncGate.Epoch()
 			report, err := devicefacts.Collect(ctx, sources)
 			if err == nil {
+				report.Plugins = facts.fastPlugins()
+				report.Apps = facts.fastApps()
 				facts.collected.Store(&collectedFacts{epoch: epoch, report: report})
 			}
 			return report, err
@@ -78,6 +94,10 @@ func (d *Daemon) newDeviceFactsReporter() *accountDeviceFacts {
 			return err
 		},
 		devicefacts.WithUploadGate(func() bool { return d.state.IsLoggedIn() && d.syncGate.Refusal() == nil }),
+		devicefacts.WithFastSections(
+			func(context.Context) []syncwire.DevicePlugin { return facts.fastPlugins() },
+			func(context.Context) []syncwire.DeviceApp { return facts.fastApps() },
+		),
 	)
 	return facts
 }
@@ -88,8 +108,10 @@ var errFactsPaused = errors.New("device facts report paused: sync versions diffe
 // 路径,换了账号连接、开始或解除版本暂停之后,之前采集的那份不再交出去。
 type accountDeviceFacts struct {
 	*devicefacts.Reporter
-	gate      *syncgate.Gate
-	collected atomic.Pointer[collectedFacts]
+	gate        *syncgate.Gate
+	collected   atomic.Pointer[collectedFacts]
+	fastPlugins func() []syncwire.DevicePlugin
+	fastApps    func() []syncwire.DeviceApp
 }
 
 // collectedFacts 是一份采好的情况与它开始采集时的段。两者一起换:采集要好几秒,期间手上的
@@ -100,8 +122,16 @@ type collectedFacts struct {
 }
 
 // Current 交回最近一次的情况;那份已经不算数时当场重新采集。
+// 命中有效缓存时顺带叠加当前内存中的插件与应用段，使直读 device.facts 立刻可见
+// 最新的应用状态与 pending 授权请求，且不触发 CLI 探测子进程。
 func (f *accountDeviceFacts) Current(ctx context.Context) (syncwire.DeviceFactsReport, error) {
 	if report, ok := f.usable(); ok {
+		if f.fastPlugins != nil {
+			report.Plugins = f.fastPlugins()
+		}
+		if f.fastApps != nil {
+			report.Apps = f.fastApps()
+		}
 		return report, nil
 	}
 	if _, ok := f.Latest(); ok {

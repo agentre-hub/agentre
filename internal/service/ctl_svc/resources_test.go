@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -213,17 +214,18 @@ func TestResources_NeverEchoSecrets(t *testing.T) {
 	assert.Equal(t, "en-31", e.GetSyncId())
 }
 
-// 不认识的资源类型号与不认识的类型名一样 400。号 99 当前没有类型占用，
+// 不认识的资源类型号与不认识的类型名一样 400。取协议里没有登记的号，
 // 按号读它就是「不认识的资源类型」。
 func TestResources_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
 	h := newResourceHandler(fakeResources())
+	kind := firstUnusedKind()
 	for _, body := range []string{
-		`{"list":{"kind":99}}`,
-		`{"get":{"kind":99,"id":"5"}}`,
+		fmt.Sprintf(`{"list":{"kind":%d}}`, kind),
+		fmt.Sprintf(`{"get":{"kind":%d,"id":"5"}}`, kind),
 	} {
 		rec := postResources(t, h, testToken, body)
 		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
-		assert.Contains(t, rec.Body.String(), "unknown resource kind 99", body)
+		assert.Contains(t, rec.Body.String(), fmt.Sprintf("unknown resource kind %d", kind), body)
 	}
 }
 

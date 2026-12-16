@@ -28,7 +28,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/idgen"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 
 	// 显式 blank import 触发本地 runtime 子包 init() 把 *Runtime 注册到 RuntimeFor。
@@ -159,13 +161,21 @@ type ChatSvc interface {
 	// BeginToolApproval 在 sessionID 当前活跃 turn 上登记一条 pending 工具审批、推流,
 	// 并返回等待 channel;无活跃 turn → error(工具 MCP handler 据此拒绝工具调用)。
 	// org / hook 等内置写工具共用此入口。
-	BeginToolApproval(ctx context.Context, sessionID int64, blk *chatblocks.ToolApprovalBlock) (<-chan bool, error)
-	// AnswerToolApproval 按 requestID 唤醒挂起的写工具调用(前端审批入口的唯一后端方法);
+	BeginToolApproval(ctx context.Context, sessionID int64, blk *chatblocks.ToolApprovalBlock) (<-chan agenttool.Decision, error)
+	// AnswerToolApproval 按 requestID 唤醒挂起的工具审批(前端审批入口、控制台 relay 与外部回调共用);
 	// 未知/重复/已超时 → error。
-	AnswerToolApproval(ctx context.Context, sessionID int64, requestID string, allow bool) error
+	AnswerToolApproval(ctx context.Context, sessionID int64, requestID string, decision agenttool.Decision) error
 	// FinishToolApproval 把审批置为终态(approved/denied/expired)并推 resolved 事件;
 	// requestID 不在在跑的那一轮上(这一轮已收口)→ error。
-	FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string) error
+	FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error
+	// RequestPluginApproval 供插件工具闸门请求审批并等待回答（once/session/always/deny）或作废。
+	RequestPluginApproval(ctx context.Context, sessionID int64, req agenttool.PluginApprovalRequest) (agenttool.Decision, error)
+	// AppendPluginPage 把插件工具返回的自带页面块追加到当前活跃轮次转录（HTML 超 1 MiB 拒绝）。
+	AppendPluginPage(ctx context.Context, sessionID int64, page chatblocks.PluginPageBlock) error
+	// AppendPluginNotice 把已授权插件不可用的行内提示块追加到当前活跃轮次转录。
+	AppendPluginNotice(ctx context.Context, sessionID int64, notice chatblocks.PluginNoticeBlock) error
+	// PendingStillOpen 报告 conversationID 下的审批或提问 requestID 此刻是否仍在等待回答。
+	PendingStillOpen(conversationID, requestID string) bool
 	// FinalAssistantText 读取某 assistant message 的纯文本(拼接所有 TextBlock)。
 	FinalAssistantText(ctx context.Context, messageID int64) (string, error)
 	// SessionProjectID 返回某会话所属的 project id(0=未挂项目);子 agent 工具用它继承调用方项目/cwd。
@@ -326,6 +336,17 @@ type chatSvc struct {
 	// peerSteerSources maps an existing queued steer to its authenticated caller
 	// until that queue entry is consumed; it is metadata, never a second queue.
 	peerSteerSources sync.Map
+	// steerCardAnswers maps a queued steer ID to its optional CardAnswer so the
+	// structured card response survives until SteerConsumed / auto-continue persists it.
+	steerCardAnswers sync.Map
+	// steerOrigins / steerEventOrigins 把排队插话 ID 映射到外部展示来源与插件事件归属，
+	// 直到该插话被消费落库或取消。
+	steerOrigins      sync.Map
+	steerEventOrigins sync.Map
+	// pendingOpen 按 conversationID 记录此刻仍在等待回答的原生权限/提问与工具审批 requestID，
+	// 供插件事件发布器在断线补送前过滤已解决或已作废的等待项。
+	pendingOpenMu sync.RWMutex
+	pendingOpen   map[string]map[string]struct{}
 	// autoWatchers：processWatcherKey → struct{}。startAutonomousWatcher 用它防同一会话上的
 	// 同一进程重复起 watcher goroutine(每进程一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
@@ -485,18 +506,12 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 
 		sessions := recentByAgent[a.ID]
 		item.RecentCount = len(sessions)
-		item.Sessions = make([]ChatSessionLite, 0, len(sessions))
-		for _, sess := range sessions {
-			item.Sessions = append(item.Sessions, s.sessionLiteFromEntity(sess))
-		}
+		item.Sessions = s.sessionLitesFromEntities(ctx, sessions)
 
 		// sidebar 折叠态 attention bubble：拉所有 running/waiting/error 会话。
 		// 不受 5 行常规列表的约束；limit=20 防异常数据撑爆 UI，前端去重与本组 sessions 的重叠。
 		attention := attentionByAgent[a.ID]
-		item.AttentionSessions = make([]ChatSessionLite, 0, len(attention))
-		for _, sess := range attention {
-			item.AttentionSessions = append(item.AttentionSessions, s.sessionLiteFromEntity(sess))
-		}
+		item.AttentionSessions = s.sessionLitesFromEntities(ctx, attention)
 		resp.Agents = append(resp.Agents, item)
 	}
 	return resp, nil
@@ -572,12 +587,9 @@ func (s *chatSvc) ListIndexSessions(ctx context.Context, req *ListIndexSessionsR
 	}
 
 	resp := &ListIndexSessionsResponse{
-		Sessions: make([]ChatSessionLite, 0, len(sessions)),
+		Sessions: s.sessionLitesFromEntities(ctx, sessions),
 		Total:    total,
 		HasMore:  int64(req.Offset+len(sessions)) < total,
-	}
-	for _, sess := range sessions {
-		resp.Sessions = append(resp.Sessions, s.sessionLiteFromEntity(sess))
 	}
 	return resp, nil
 }
@@ -610,10 +622,7 @@ func (s *chatSvc) ListSessionsByIDs(ctx context.Context, req *ListSessionsByIDsR
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	resp.Sessions = make([]ChatSessionLite, 0, len(sessions))
-	for _, sess := range sessions {
-		resp.Sessions = append(resp.Sessions, s.sessionLiteFromEntity(sess))
-	}
+	resp.Sessions = s.sessionLitesFromEntities(ctx, sessions)
 	return resp, nil
 }
 
@@ -649,14 +658,62 @@ func (s *chatSvc) ListAgentSessions(ctx context.Context, req *ListAgentSessionsR
 	}
 
 	resp := &ListAgentSessionsResponse{
-		Sessions: make([]ChatSessionLite, 0, len(sessions)),
+		Sessions: s.sessionLitesFromEntities(ctx, sessions),
 		Total:    total,
 		HasMore:  int64(req.Offset+len(sessions)) < total,
 	}
-	for _, sess := range sessions {
-		resp.Sessions = append(resp.Sessions, s.sessionLiteFromEntity(sess))
-	}
 	return resp, nil
+}
+
+// SessionOriginLookup 按 conversationID 批量查询由应用或插件发起的会话来源。
+type SessionOriginLookup func(ctx context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin
+
+var (
+	sessionOriginLookupMu sync.RWMutex
+	sessionOriginLookup   SessionOriginLookup
+)
+
+// RegisterSessionOriginLookup 注入会话列表来源查询端口（由 bootstrap 接线，保持 chat_svc 不反向依赖 app/plugin 域）。
+func RegisterSessionOriginLookup(fn SessionOriginLookup) SessionOriginLookup {
+	sessionOriginLookupMu.Lock()
+	prev := sessionOriginLookup
+	sessionOriginLookup = fn
+	sessionOriginLookupMu.Unlock()
+	return prev
+}
+
+func lookupRegisteredSessionOrigins(ctx context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin {
+	sessionOriginLookupMu.RLock()
+	lookup := sessionOriginLookup
+	sessionOriginLookupMu.RUnlock()
+	if lookup == nil || len(conversationIDs) == 0 {
+		return nil
+	}
+	return lookup(ctx, conversationIDs)
+}
+
+func (s *chatSvc) sessionLitesFromEntities(ctx context.Context, sessions []*chat_entity.Session) []ChatSessionLite {
+	out := make([]ChatSessionLite, 0, len(sessions))
+	var origins map[string]*agentruntime.TurnOrigin
+	if len(sessions) > 0 {
+		cids := make([]string, 0, len(sessions))
+		for _, sess := range sessions {
+			if sess != nil && sess.ConversationID != "" {
+				cids = append(cids, sess.ConversationID)
+			}
+		}
+		if len(cids) > 0 {
+			origins = lookupRegisteredSessionOrigins(ctx, cids)
+		}
+	}
+	for _, sess := range sessions {
+		lite := s.sessionLiteFromEntity(sess)
+		if sess != nil && origins != nil {
+			lite.Origin = origins[sess.ConversationID]
+		}
+		out = append(out, lite)
+	}
+	return out
 }
 
 func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLite {
@@ -721,6 +778,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	resp := &LoadSessionResponse{
 		Session: ChatSessionDetail{
 			ID:                     sess.ID,
+			ConversationID:         sess.ConversationID,
 			AgentID:                sess.AgentID,
 			Title:                  sess.Title,
 			AgentStatus:            sess.AgentStatus,
@@ -1186,7 +1244,13 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		gate          *sessionTurnGate
 		targetAgentID = req.AgentID
 		userBlocks    = userBlocksForSend(text, imageBlocks)
-		extras        = turnExtras{peerSource: req.peerSource, emitTurnStartedBypass: req.EmitTurnStartedBypass}
+		extras        = turnExtras{
+			peerSource:            req.peerSource,
+			cardAnswer:            req.CardAnswer,
+			origin:                cloneTurnOrigin(req.Origin),
+			eventOrigin:           clonePluginOrigin(req.EventOrigin),
+			emitTurnStartedBypass: req.EmitTurnStartedBypass,
+		}
 	)
 	// 交给 startTurn 之后,没能开跑的通知与轮次锁都归它。
 	handedOver := false
@@ -1300,6 +1364,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		sess = &chat_entity.Session{
 			AgentID:        targetAgentID,
 			ProjectID:      projectID,
+			Cwd:            strings.TrimSpace(req.Cwd),
 			PermissionMode: permissionMode,
 			// at_launch 同步落库,避免 runtime 在 spawn goroutine 里写入跟前端 LoadSession
 			// 抢跑——前端拿到空串后 messages.length>0 时会把 bypass pill 错灰。
@@ -1963,20 +2028,44 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 		return nil, i18n.NewError(ctx, code.ChatSteerUnsupported)
 	}
 	queuedID := idgen.New()
-	steer := queuedSteerFunc(ctx, runner, steerer, sess, be)
-	if err := steer(ctx, sess.ID, queuedID, text); err != nil {
-		if errors.Is(err, agentruntime.ErrNoActiveTurn) {
+	if req.peerSource.Device != "" {
+		s.peerSteerSources.Store(queuedID, req.peerSource)
+	}
+	if req.CardAnswer != nil {
+		s.steerCardAnswers.Store(queuedID, req.CardAnswer)
+	}
+	if origin := cloneTurnOrigin(req.Origin); origin != nil {
+		s.steerOrigins.Store(queuedID, origin)
+	}
+	if evOrigin := clonePluginOrigin(req.EventOrigin); evOrigin != nil {
+		s.steerEventOrigins.Store(queuedID, evOrigin)
+	}
+	var steerErr error
+	if req.CardAnswer != nil {
+		if cs, ok := runner.(agentruntime.CardAnswerSteerer); ok {
+			steerErr = cs.SteerWithCardAnswer(ctx, sess.ID, queuedID, text, req.CardAnswer)
+		} else {
+			steer := queuedSteerFunc(ctx, runner, steerer, sess, be)
+			steerErr = steer(ctx, sess.ID, queuedID, text)
+		}
+	} else {
+		steer := queuedSteerFunc(ctx, runner, steerer, sess, be)
+		steerErr = steer(ctx, sess.ID, queuedID, text)
+	}
+	if steerErr != nil {
+		s.peerSteerSources.Delete(queuedID)
+		s.steerCardAnswers.Delete(queuedID)
+		s.steerOrigins.Delete(queuedID)
+		s.steerEventOrigins.Delete(queuedID)
+		if errors.Is(steerErr, agentruntime.ErrNoActiveTurn) {
 			return nil, i18n.NewError(ctx, code.ChatSteerNoActive)
 		}
 		logger.Ctx(ctx).Warn("chat_svc.Enqueue: steerer.Steer failed",
 			zap.Int64("sessionId", sess.ID),
 			zap.String("queuedId", queuedID),
 			zap.String("backendType", be.Type),
-			zap.Error(err))
+			zap.Error(steerErr))
 		return nil, i18n.NewError(ctx, code.ChatSteerInternal)
-	}
-	if req.peerSource.Device != "" {
-		s.peerSteerSources.Store(queuedID, req.peerSource)
 	}
 	cancellable := agentruntime.CanCancelSteer(runner, sess.ID, queuedID)
 	return &EnqueueResponse{
@@ -2106,6 +2195,12 @@ func (s *chatSvc) CancelQueued(ctx context.Context, req *CancelQueuedRequest) (*
 	}
 	if removed == nil {
 		removed = []string{}
+	}
+	for _, id := range removed {
+		s.peerSteerSources.Delete(id)
+		s.steerCardAnswers.Delete(id)
+		s.steerOrigins.Delete(id)
+		s.steerEventOrigins.Delete(id)
 	}
 	return &CancelQueuedResponse{Removed: removed}, nil
 }
@@ -2361,6 +2456,13 @@ type turnExtras struct {
 	// peerSource marks the normal persisted user row as having been submitted
 	// by an attached account peer. Local sends keep this zero value.
 	peerSource peerMessageSource
+	// cardAnswer marks the normal persisted user row as a response submitted from
+	// a dialog card button so the transcript knows that card is settled.
+	cardAnswer *agentruntime.CardAnswer
+	// origin 标记用户消息的外部展示来源（应用或插件回调）。
+	origin *agentruntime.TurnOrigin
+	// eventOrigin 标记触发本轮的插件同步标识与外部用户 ID，供插件事件归属判定。
+	eventOrigin *pluginevents.Origin
 	// emitTurnStartedBypass: 见 SendRequest.EmitTurnStartedBypass。startTurn 在建好
 	// assistant 消息后, 经会话级旁路把 per-turn 流名推给已打开的查看者。
 	emitTurnStartedBypass bool
@@ -2450,7 +2552,7 @@ func (s *chatSvc) startTurn(
 	ts.emitTurnStarted(ctx, stream)
 
 	if ts.savedFailure != nil {
-		s.failTurn(ctx, sess, ts.userMsg, ts.assistantMsg, stream, ts.savedFailure)
+		s.failTurnWithOrigin(ctx, sess, ts.a, ts.userMsg, ts.assistantMsg, stream, ts.savedFailure, ts.extras.eventOrigin)
 		lock.Unlock()
 	} else {
 		ts.dispatchTurn(ctx, stream)
@@ -2894,6 +2996,7 @@ func (s *chatSvc) buildRunRequest(
 		ForkAnchor:     forkAnchor,
 		MCPServers:     appendTurnMCP(ctx, nil, a, sess.ID, runner.Capabilities().Has(capability.CapMCPTools)),
 		EnabledPlugins: enabledPluginsForTurn(ctx, a, be.Type, runner.Capabilities().Has(capability.CapSkills)),
+		UIEnabled:      a.UIEnabled,
 	}
 	applySessionCLIModel(&req, sess)
 	// 分支的首轮从**原对话**的 CLI 会话派生一个新会话(spec 2026-12-04「续聊」):
@@ -2922,6 +3025,7 @@ func (s *chatSvc) buildRunRequest(
 		if bs, err := userMsg.GetBlocks(); err == nil {
 			req.UserBlocks = bs
 		}
+		req.CardAnswer = transcript.UserMessageCardAnswer(userMsg.BlocksJSON)
 	}
 	if be.IsBuiltin() {
 		// builtin 没有持久化 session — 把历史从 chat_messages 重建后透传。
@@ -3073,10 +3177,10 @@ func (s *chatSvc) runTurn(
 		prepared, err = s.prepareTurnRun(ctx, sess, a, be, prov, userMsg, assistantMsg, forkAnchor, compact, false)
 		if err != nil {
 			if errors.Is(err, errTurnAbortedBeforeStream) {
-				s.abortTurnBeforeStream(ctx, sess, userMsg, assistantMsg, stream)
+				s.abortTurnBeforeStreamWithOrigin(ctx, sess, a, userMsg, assistantMsg, stream, extras.eventOrigin)
 				return
 			}
-			s.failTurn(ctx, sess, userMsg, assistantMsg, stream, err)
+			s.failTurnWithOrigin(ctx, sess, a, userMsg, assistantMsg, stream, err, extras.eventOrigin)
 			return
 		}
 	}
@@ -3192,6 +3296,17 @@ func (s *chatSvc) persistAutoContinueTurn(
 		if newUser, err = mergedSteerUserMessage(sess, be, pending); err != nil {
 			return nil, nil, nil, err
 		}
+		var chosenOrigin *agentruntime.TurnOrigin
+		for _, steer := range pending {
+			if origin := s.consumeSteerDisplayOrigin(steer.QueuedID); origin != nil && chosenOrigin == nil {
+				chosenOrigin = origin
+			}
+		}
+		if chosenOrigin != nil {
+			if err := persistUserOrigin(newUser, chosenOrigin); err != nil {
+				return nil, nil, nil, err
+			}
+		}
 	}
 	newAssistant := &chat_entity.Message{
 		SessionID:         sess.ID,
@@ -3269,6 +3384,14 @@ func mergedSteerUserMessage(
 	for _, steer := range pending {
 		if steer.SourcePeer != "" {
 			if err := persistPeerMessageSource(msg, peerMessageSource{Device: steer.SourcePeer, Name: steer.SourceName}); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	for _, steer := range pending {
+		if steer.CardAnswer != nil {
+			if err := persistUserCardAnswer(msg, steer.CardAnswer); err != nil {
 				return nil, err
 			}
 			break
@@ -3353,6 +3476,14 @@ func (s *chatSvc) persistConsumedSteers(
 			}
 			if err := persistPeerMessageSource(msg, peerMessageSource{Device: steer.SourcePeer, Name: steer.SourceName}); err != nil {
 				return err
+			}
+			if err := persistUserCardAnswer(msg, steer.CardAnswer); err != nil {
+				return err
+			}
+			if origin := s.consumeSteerDisplayOrigin(steer.QueuedID); origin != nil {
+				if err := persistUserOrigin(msg, origin); err != nil {
+					return err
+				}
 			}
 			if err := transcript_repo.Message().Create(txCtx, msg); err != nil {
 				return err
