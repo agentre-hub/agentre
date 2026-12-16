@@ -159,8 +159,10 @@ type CtlDevice struct {
 	// Reserved 是只指本机的写法，只有本机有。
 	Reserved    []string
 	Fingerprint devicefp.Carrier
-	Eligible    bool
-	Chosen      bool
+	// IsSelf 是「当前这台桌面端」：给用户看的文案里它写「本机」，不写方案里的占位名。
+	IsSelf   bool
+	Eligible bool
+	Chosen   bool
 	// Reason 是不通过时第一条不满足的检查；通过时为 nil。
 	Reason *dispatch_svc.ReasonView
 }
@@ -758,7 +760,7 @@ func (s *chatSvc) CtlDispatchPlan(ctx context.Context, agentID, projectID, engin
 			continue
 		}
 		device := CtlDevice{
-			Name: strings.TrimSpace(d.Name), Fingerprint: d.Fingerprint,
+			Name: strings.TrimSpace(d.Name), Fingerprint: d.Fingerprint, IsSelf: d.IsSelf,
 			Eligible: d.Eligible, Chosen: d.Chosen, Reason: d.Reason,
 		}
 		if device.Name != "" {

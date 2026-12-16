@@ -9,10 +9,12 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // 资源读写（`POST /ctl/v1/resources`，契约见 pkg/wire 的 Ctl* 消息）：执行者只接受按
@@ -38,6 +40,22 @@ type ProviderResources interface {
 // EngineResources 读引擎配置。
 type EngineResources interface {
 	ListEngines(ctx context.Context) ([]*agentrewire.CtlEngine, error)
+}
+
+// AutomationResources 读自动化定义。列表是扫一眼的视图（不带脚本正文、提示词与环境变量的
+// 值）；get 是完整定义（密钥已脱敏，带最近若干条运行记录）。
+type AutomationResources interface {
+	ListAutomations(ctx context.Context) ([]*agentrewire.CtlAutomation, error)
+	// GetAutomation 按 id 取完整定义；不存在时交回 (nil, nil)，由执行者写成 404。
+	GetAutomation(ctx context.Context, id int64) (*agentrewire.CtlAutomation, error)
+}
+
+// DeviceCatalog 是两张设备清单：会话设备是参与派发的全部设备（本机、账号里的桌面端，以及
+// 被派发到的 agentred），执行设备是账号里的桌面端（自动化在哪台机器上跑）。同一份清单既是
+// 「名字 / local → 指纹」的解析依据，也是「指纹 → 显示名」的依据，写与读共用。
+type DeviceCatalog interface {
+	SessionDevices(ctx context.Context) ([]ctldoc.DeviceRef, error)
+	ExecutionDevices(ctx context.Context) ([]ctldoc.DeviceRef, error)
 }
 
 // Write 是执行者合并好的一次按 id 写入，交给该类资源的 KindWriter 经服务层落库。
@@ -72,6 +90,12 @@ type Resources struct {
 	Projects  ProjectResources
 	Providers ProviderResources
 	Engines   EngineResources
+	// Automations 读自动化；缺席时自动化请求 503。
+	Automations AutomationResources
+	// Runs 立即运行 / 试运行自动化；缺席时 automation-run 请求 503。
+	Runs AutomationRuns
+	// Devices 是设备清单；缺席时自动化的设备字段只认指纹，卡上也写指纹。
+	Devices DeviceCatalog
 	// Writers 按资源类型写入；某类缺席时该类的写请求 503。
 	Writers map[agentrewire.CtlKind]KindWriter
 	Cascade CascadeCounter
@@ -211,6 +235,13 @@ func (h *ctlHandler) writeResourceErr(w http.ResponseWriter, r *http.Request, er
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errNotReady:
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
+	case errInvalidDevice:
+		// 设备名对不上 / 对上多台：调用方给的值不对，消息里已经列着可选的设备。
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+	case errDeviceInventoryUnavailable:
+		// 账号服务不可达、执行设备清单读不到：不是调用方的写法错了，此刻就是解析不了一台别的
+		// 设备（本机、当前那台的指纹、不点名都不需要清单）。
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
 	default:
 		// 服务层的拒绝原样透出（spec「Command surface」）。
 		logger.Ctx(r.Context()).Warn("ctl_svc.serveResources: request failed", zap.Error(err))
@@ -259,14 +290,48 @@ func (h *ctlHandler) listResources(ctx context.Context, kind agentrewire.CtlKind
 			out = append(out, &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: it}})
 		}
 		return out, err
+	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
+		if h.resources.Automations == nil {
+			return nil, errNotReady("control service not ready")
+		}
+		items, err := h.resources.Automations.ListAutomations(ctx)
+		for _, it := range items {
+			out = append(out, &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: automationListDoc(it)}})
+		}
+		return out, err
 	default:
 		// 不认识的资源类型。
 		return nil, errUnknownKind(kind)
 	}
 }
 
-// getResource 按 id 取一条。列表本身已带齐关联信息，详情就是其中那一条。
+// automationListDoc 是列表里的一条自动化：脚本正文、提示词、环境变量与运行记录都去掉
+// （列表是扫一眼的视图）。在出口再裁一次，网关忘了裁也不会把定义整份泄出去。
+func automationListDoc(a *agentrewire.CtlAutomation) *agentrewire.CtlAutomation {
+	if a == nil {
+		return nil
+	}
+	out := proto.Clone(a).(*agentrewire.CtlAutomation)
+	out.Script, out.Prompt, out.Env, out.RecentRuns = "", "", nil, nil
+	return out
+}
+
+// getResource 按 id 取一条。列表本身已带齐关联信息，详情就是其中那一条；自动化的详情比列表
+// 多（脚本、提示词、环境变量与最近运行记录），单独取。
 func (h *ctlHandler) getResource(ctx context.Context, kind agentrewire.CtlKind, id int64) (*agentrewire.CtlResource, error) {
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
+		if h.resources.Automations == nil {
+			return nil, errNotReady("control service not ready")
+		}
+		doc, err := h.resources.Automations.GetAutomation(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if doc == nil {
+			return nil, errNotFound{kind: kind, id: id}
+		}
+		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: doc}}, nil
+	}
 	items, err := h.listResources(ctx, kind)
 	if err != nil {
 		return nil, err
@@ -293,6 +358,8 @@ func resourceID(r *agentrewire.CtlResource) int64 {
 		return d.Model.GetId()
 	case *agentrewire.CtlResource_Engine:
 		return d.Engine.GetId()
+	case *agentrewire.CtlResource_Automation:
+		return d.Automation.GetId()
 	}
 	return 0
 }

@@ -46,9 +46,9 @@ const NAV_REGISTRY: ShortcutDef[] = [
     "G",
   ),
   navDef(
-    "nav.hooks",
-    i18n.t("shortcuts.registry.nav.hooks.label"),
-    i18n.t("shortcuts.registry.nav.hooks.hint"),
+    "nav.automations",
+    i18n.t("shortcuts.registry.nav.automations.label"),
+    i18n.t("shortcuts.registry.nav.automations.hint"),
     "Y",
   ),
   navDef(

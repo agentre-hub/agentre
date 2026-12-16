@@ -1,15 +1,22 @@
 package ctl_svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+
+	"github.com/cago-frame/cago/pkg/i18n"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
@@ -17,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // 生产用资源网关：每次调用现取服务单例（不在构造期钉死），只读服务层已有的读模型，
@@ -25,17 +33,118 @@ import (
 // ProductionResources 返回接到现有服务层上的资源网关。
 func ProductionResources() Resources {
 	ports := productionPorts()
+	devices := productionDevices{}
 	return Resources{
-		Org:       orgSvcResources{},
-		Projects:  projectSvcResources{},
-		Providers: providerSvcResources{},
-		Engines:   engineSvcResources{},
-		Writers:   productionWriters(ports),
-		Cascade:   departmentWriter{ports},
-		Memory:    liveMemory{},
-		Probes:    liveProbes{providers: ports.providers},
-		CLIModels: liveCLIModels{},
+		Org:         orgSvcResources{},
+		Projects:    projectSvcResources{},
+		Providers:   providerSvcResources{},
+		Engines:     engineSvcResources{},
+		Automations: automationSvcResources{devices: devices},
+		Runs:        automationSvcRuns{},
+		Devices:     devices,
+		Writers:     productionWriters(ports),
+		Cascade:     departmentWriter{ports},
+		Memory:      liveMemory{},
+		Probes:      liveProbes{providers: ports.providers},
+		CLIModels:   liveCLIModels{},
 	}
+}
+
+// automationSvcRuns 立即运行 / 试运行自动化：运行只有执行设备能直接触发，其余交给 server
+// 收件箱（服务层分流）；试运行只在执行设备上跑一次脚本。
+type automationSvcRuns struct{}
+
+func (automationSvcRuns) Run(ctx context.Context, automationID int64) (*automation_svc.TriggerResult, error) {
+	svc, err := automationService(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return svc.RunNow(ctx, automationID)
+}
+
+func (automationSvcRuns) DryRun(ctx context.Context, automationID int64) (*automation_svc.DryRunResult, error) {
+	svc, err := automationService(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item, err := svc.Get(ctx, automationID)
+	if err != nil {
+		return nil, err
+	}
+	if item == nil {
+		return nil, i18n.NewError(ctx, code.AutomationNotFound)
+	}
+	return svc.DryRun(ctx, &automation_svc.DryRunRequest{AutomationID: automationID, Draft: automationDraftOf(item)})
+}
+
+// automationDraftOf 把已保存的定义折成保存请求同形的草稿：试运行只认草稿，占位密钥由服务层
+// 按已存的值保留，state 与去重都不落库。
+func automationDraftOf(item *automation_svc.AutomationItem) *automation_svc.SaveAutomationRequest {
+	req := &automation_svc.SaveAutomationRequest{
+		ID: item.ID, Name: item.Name, Enabled: item.Enabled,
+		Schedule: item.Schedule, WebhookEnabled: item.WebhookEnabled,
+		Source: item.Source, Action: item.Action,
+	}
+	if item.ExecutionDevice != nil {
+		req.ExecutionDeviceFingerprint = item.ExecutionDevice.Fingerprint
+	}
+	return req
+}
+
+// productionDevices 是两张设备清单：会话设备来自派发视图（本机、账号里的桌面端、已配对的
+// agentred），执行设备来自自动化服务的账号桌面端列表（未登录时为空，那台就是本机）。
+type productionDevices struct{}
+
+func (productionDevices) SessionDevices(ctx context.Context) ([]ctldoc.DeviceRef, error) {
+	resp, err := device_pref_svc.Default().ListDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]ctldoc.DeviceRef, 0, len(resp.Items))
+	for _, it := range resp.Items {
+		if it == nil || it.Fingerprint == "" {
+			continue
+		}
+		ref := ctldoc.DeviceRef{
+			Fingerprint: string(it.Fingerprint),
+			Label:       strings.TrimSpace(it.Name),
+			Names:       append([]string{strings.TrimSpace(it.Name)}, it.Labels...),
+		}
+		if it.IsSelf {
+			ref.Label = cmp.Or(ref.Label, "this desktop")
+			ref.Reserved = []string{"this desktop", "local", "本机"}
+		}
+		ref.Label = cmp.Or(ref.Label, string(it.Fingerprint)) // 名字总是有的：真没有就写指纹
+		refs = append(refs, ref)
+	}
+	return refs, nil
+}
+
+func (productionDevices) ExecutionDevices(ctx context.Context) ([]ctldoc.DeviceRef, error) {
+	svc := automation_svc.Automation()
+	if svc == nil {
+		return nil, nil
+	}
+	devices, err := svc.ListExecDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]ctldoc.DeviceRef, 0, len(devices))
+	for _, d := range devices {
+		if d == nil || d.Fingerprint == "" {
+			continue
+		}
+		ref := ctldoc.DeviceRef{
+			Fingerprint: string(d.Fingerprint),
+			Label:       cmp.Or(strings.TrimSpace(d.Name), string(d.Fingerprint)),
+			Names:       []string{strings.TrimSpace(d.Name)},
+		}
+		if d.IsCurrent {
+			ref.Reserved = []string{"this desktop", "local", "本机"}
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
 }
 
 // liveCLIModels 每次调用现取引擎配置的设备服务单例。

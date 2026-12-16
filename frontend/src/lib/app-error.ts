@@ -62,6 +62,7 @@ const KIND_BY_CODE: Record<number, AppErrorKind> = {
   13005: "conflict", // DepartmentCircularReference
   14001: "conflict", // AgentNameDuplicated
   14011: "conflict", // AgentCircularReference
+  16015: "conflict", // AutomationNameDuplicated
   18001: "conflict", // ProjectNameDuplicated
   18007: "conflict", // ProjectCircularReference
   18010: "conflict", // ProjectHasChildren
@@ -78,6 +79,7 @@ const KIND_BY_CODE: Record<number, AppErrorKind> = {
   14000: "notFound", // AgentNotFound
   14005: "notFound", // AgentDepartmentNotFound
   14010: "notFound", // AgentParentNotFound
+  16013: "notFound", // AutomationNotFound
   17000: "notFound", // ChatSessionNotFound
   18000: "notFound", // ProjectNotFound
   18004: "notFound", // ProjectPathNotExist

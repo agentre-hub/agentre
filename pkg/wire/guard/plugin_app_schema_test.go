@@ -19,7 +19,7 @@ import (
 func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchContract(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.6.0", protocolversion.Protocol())
+	require.Equal(t, "0.7.0", protocolversion.Protocol())
 
 	rpcEnum := agentrewire.File_agentre_wire_wire_proto.Enums().ByName("RpcMethod")
 	require.NotNil(t, rpcEnum)

@@ -1,22 +1,39 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  getInitialPath,
   isKnownPath,
+  lastPathStorageKey,
   memoryOwnerPath,
   memoryRecentPath,
   navItems,
   pageBreadcrumbKeys,
   parseMemorySelection,
+  readStoredLastPath,
 } from "@/lib/app-routing";
 
 describe("memory page routing", () => {
-  it("Given the rail, Then memory comes right after Hooks and /memory is a known page", () => {
+  it("Given the rail, Then memory comes right after Automations and /memory is a known page", () => {
     const paths = navItems.map((item) => item.path);
-    expect(paths.indexOf("/memory")).toBe(paths.indexOf("/hooks") + 1);
+    expect(paths.indexOf("/memory")).toBe(paths.indexOf("/automations") + 1);
+    expect(isKnownPath("/automations")).toBe(true);
     expect(isKnownPath("/memory")).toBe(true);
+    expect(pageBreadcrumbKeys["/automations"]).toBe(
+      navItems.find((item) => item.path === "/automations")?.labelKey,
+    );
     expect(pageBreadcrumbKeys["/memory"]).toBe(
       navItems.find((item) => item.path === "/memory")?.labelKey,
     );
+  });
+
+  it("Given /hooks is stored in agentre.lastPath, Then readStoredLastPath and getInitialPath redirect it to /automations", () => {
+    window.localStorage.setItem(lastPathStorageKey, "/hooks");
+    try {
+      expect(readStoredLastPath()).toBe("/automations");
+      expect(getInitialPath()).toBe("/automations");
+    } finally {
+      window.localStorage.removeItem(lastPathStorageKey);
+    }
   });
 
   it("Given an owner, Then memoryOwnerPath builds the deep link that selects it", () => {

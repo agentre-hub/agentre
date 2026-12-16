@@ -159,6 +159,8 @@ func dispatch(args []string, s *sys) error {
 		return runWhoami(rest, s)
 	case "bind":
 		return runBind(rest, s)
+	case "run":
+		return runRun(args, s)
 	case "send":
 		return runSend(rest, s)
 	case "wait":

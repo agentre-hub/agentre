@@ -18,6 +18,7 @@ Usage:
   agrctl update <resource> <ref> [flags]        change only the flags given
   agrctl delete <resource> <ref> [flags]        delete a resource
   agrctl help [<resource> [<engine type>]]      flags, --config fields, secrets and examples
+  agrctl run automation <ref> [--dry-run]        run it now on its execution device (--dry-run: script only)
   agrctl send --agent <name> [flags] <text...>  dispatch a task to an agent (prints the session id)
   agrctl send --session <id> [flags] <text...>  continue a session (--steer interjects into a running turn)
   agrctl wait <session> [--timeout <d>]         wait until the session is idle or waits for input
@@ -42,11 +43,12 @@ Usage:
   agrctl list devices | get device <d> | update device <d> --name <n> | delete device <d> | upgrade device <d>
                                                 account mode only; see 'agrctl help device'
 
-Resources: agent, department (dept), project (proj), provider, model, engine, memory, app.
+Resources: agent, department (dept), project (proj), provider, model, engine, memory, app, automation.
 <ref> is a numeric id, a name, or a parent/child path (projects, departments);
-a model is <provider>/<model id>; a memory is its id (m58 or 58); an app is its id or name. Flags that name
-another resource (--department, --parent, --provider, --lead, …) take
-the same forms. A <session> is always the full session UUID that agrctl send prints.
+a model is <provider>/<model id>; a memory is its id (m58 or 58); an app is its id or name;
+an automation is its name or id. Flags that name another resource (--department, --parent,
+--provider, --lead, --agent, --exec-device, …) take the same forms (--exec-device / --device
+also take "local" / "本机"). A <session> is always the full session UUID that agrctl send prints.
 
 Executor (agrctl whoami shows it): inside an Agentre session, that session; with
 --desktop (accepted by every command), the Agentre desktop on this machine — "not
@@ -55,7 +57,8 @@ AGENTRE_SERVER_URL) or after agrctl login, the account on the server; otherwise 
 desktop on this machine. On the account a person at the terminal reads and writes
 directly. A program without a terminal, or one an agent CLI runs, may only read with
 agrctl's login: writes and sending, stopping or answering are refused — issue it a
-personal token instead. memory exists only in the desktop and inside sessions.
+personal token instead. memory exists only in the desktop and inside sessions. automation is
+an ordinary resource (see 'agrctl help automation'); its webhook is managed in the app, not here.
 
 Writes from an Agentre session wait for approval in that session; on the desktop,
 writes from a program without a terminal, or from a terminal an agent CLI (Claude Code, Codex,
@@ -267,6 +270,8 @@ func withoutOutputFlags(defs []*flagDef) []*flagDef {
 // verbUsage 是会话命令的帮助;不是会话命令时为空串。
 func verbUsage(verb string) string {
 	switch verb {
+	case "run":
+		return automationRunUsage
 	case "send":
 		return sendUsage()
 	case "wait":
@@ -424,6 +429,9 @@ func writeKindHelp(w io.Writer, spec *kindSpec) {
 		del += "    (archives it)"
 	}
 	_, _ = fmt.Fprintf(&b, "  agrctl delete %s %s%s\n", spec.name, ref, del)
+	if spec == kindAutomation {
+		_, _ = fmt.Fprintf(&b, "  agrctl run %s %s [--dry-run]    (runs it now, or only its data-source script)\n", spec.name, ref)
+	}
 
 	b.WriteString("\nFlags (create / update):\n")
 	writeFlagTable(&b, mergeFlags(spec.createFlags, spec.updateFlags), func(d *flagDef) string {

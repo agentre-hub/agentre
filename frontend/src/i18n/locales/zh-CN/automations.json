@@ -1,0 +1,39 @@
+{
+  "automations": {
+    "dryRun": {
+      "notExecDevice": "只能在执行设备（{{device}}）上试运行",
+      "notExecDeviceGeneric": "只能在执行设备上试运行"
+    },
+    "toast": {
+      "created": "已创建自动化「{{name}}」",
+      "deleted": "已删除自动化「{{name}}」",
+      "deletedOnOtherDevice": "「{{name}}」已在其他设备上删除",
+      "deletedOnOtherDeviceFallback": "该自动化已在其他设备上删除",
+      "deleteFailed": "删除自动化失败",
+      "disabled": "已停用自动化",
+      "disableFailed": "停用自动化失败",
+      "dryRunFailed": "试运行失败",
+      "enabled": "已启用自动化",
+      "enableFailed": "启用自动化失败",
+      "runDispatchFailed": "派发会话失败",
+      "runFailed": "运行自动化失败",
+      "runMerged": "已并入当前排队中的运行",
+      "runNoItems": "没有新条目",
+      "runQueued": "已有运行进行中，已加入排队",
+      "runScriptFailed": "数据源脚本执行失败",
+      "runSentOffline": "已发送给 {{device}}：设备离线，上线后执行（24 小时内）",
+      "runSentOnline": "已发送给 {{device}}",
+      "runSkipped": "已跳过本次运行",
+      "runStarted": "已开始运行",
+      "saveFailed": "保存自动化失败",
+      "updated": "已保存自动化「{{name}}」",
+      "viewRuns": "查看运行记录",
+      "webhookRotated": "已重新生成 Webhook 地址",
+      "webhookRotateFailed": "重新生成 Webhook 地址失败",
+      "webhookSecretCleared": "已清除签名密钥",
+      "webhookSecretFailed": "更新签名密钥失败",
+      "webhookSecretSaved": "已保存签名密钥"
+    },
+    "unknownDevice": "执行设备"
+  }
+}

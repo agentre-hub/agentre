@@ -9,10 +9,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/hook_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
@@ -39,11 +39,12 @@ func allEntities() []any {
 		&app_entity.DeviceApp{},
 		&app_entity.WebApp{},
 		&app_setting_entity.AppSetting{},
+		&automation_entity.Automation{},
+		&automation_entity.AutomationRun{},
+		&automation_entity.AutomationSeenKey{},
 		&chat_entity.PendingDelete{},
 		&chat_entity.Session{},
 		&department_entity.Department{},
-		&hook_entity.Hook{},
-		&hook_entity.HookEvent{},
 		&issue_entity.Issue{},
 		&issue_entity.IssueLabel{},
 		&issue_entity.Label{},

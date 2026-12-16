@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.6.0";
+option (agentre.wire.protocol_version) = "0.7.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -209,6 +209,7 @@ message Notification {
     AccountMirrorChanged account_mirror_changed = 2;
     AccountDevicePresence account_device_presence = 3;
     AccountLeaseRevoked account_lease_revoked = 4;
+    AccountAutomationInbox account_automation_inbox = 5;
   }
 }
 
@@ -226,6 +227,13 @@ message AccountDevicePresence {}
 // this device holds. The agentred re-requests a lease the next time it needs one.
 message AccountLeaseRevoked {
   repeated string provider_keys = 1;
+}
+
+// AccountAutomationInbox 由账号 server 下发，告知这些执行设备上有自动化收件箱
+// 触发事件待拉取；每台桌面端按自己的设备指纹过滤，空列表不指向任何设备。
+// 漏帧无害：桌面端也会按周期兜底轮询。
+message AccountAutomationInbox {
+  repeated string device_fingerprints = 1;
 }
 
 message AuthAccountRequest {
@@ -2079,6 +2087,8 @@ enum CtlKind {
   CTL_KIND_ENGINE = 7;
   // 程序应用：供会话内的 agent 登记、列举或删除本机应用（写操作走会话审批）。
   CTL_KIND_APP = 8;
+  // 自动化（定时 / Webhook / 手动 / 远程触发后调用 Agent）。
+  CTL_KIND_AUTOMATION = 9;
 }
 
 // CtlOp 是写操作的种类。
@@ -2297,6 +2307,79 @@ message CtlApp {
   string dir = 6;
 }
 
+// CtlAutomationEnv 是自动化数据源脚本的环境变量项。
+message CtlAutomationEnv {
+  string key = 1;
+  // 读出时已保存的密钥显示为占位；写入时可传明文（仅存在执行设备上）。
+  string value = 2;
+  bool secret = 3;
+}
+
+// CtlAutomationRun 是自动化的一条运行记录摘要（只读，仅在 get 里返回）。
+message CtlAutomationRun {
+  string run_uid = 1;
+  string status = 2;
+  string trigger = 3;
+  // 触发时间（毫秒 epoch）。
+  int64 fired_at = 4;
+  // 耗时（毫秒）。
+  int64 duration_ms = 5;
+  int32 item_count = 6;
+  string reason = 7;
+  string conversation_id = 8;
+  string session_title = 9;
+}
+
+// CtlAutomation 是一条自动化定义。
+message CtlAutomation {
+  int64 id = 1;
+  string name = 2;
+  bool enabled = 3;
+  // 执行设备的承载者指纹；空 = 未登录时的本机或由执行端默认。
+  string execution_device = 4;
+  // 只读：执行设备的显示名。
+  string execution_device_name = 5;
+  bool schedule_enabled = 6;
+  string cron = 7;
+  string timezone = 8;
+  // 只读：Webhook 是否开启；开关与地址只在界面管理。
+  bool webhook_enabled = 9;
+  bool source_enabled = 10;
+  string interpreter = 11;
+  // 可选的解释器二进制路径；空 = 使用默认路径。
+  string interpreter_path = 12;
+  string script = 13;
+  repeated CtlAutomationEnv env = 14;
+  // 0 = 不关联项目。
+  int64 project_id = 15;
+  int64 agent_id = 16;
+  // 0 = 跟随 Agent。
+  int64 engine_id = 17;
+  // 会话设备的承载者指纹；空 = 按派发规则自动选择。
+  string device = 18;
+  // 只读：会话设备的显示名。
+  string device_name = 19;
+  // 0 = 跟随引擎配置。
+  int64 provider_id = 20;
+  // 0 = 跟随。
+  int64 model_id = 21;
+  // 空 = 跟随引擎配置默认档。
+  string permission_mode = 22;
+  string prompt = 23;
+  // 只读：下次定时运行时间（毫秒 epoch，0 = 无）。
+  int64 next_run_at = 24;
+  // 只读：上次检查时间（毫秒 epoch，0 = 从未）。
+  int64 last_checked_at = 25;
+  // 只读：最近一次运行的状态；空 = 从未运行。
+  string last_run_status = 26;
+  // 只读：最近一次运行的时间（毫秒 epoch，0 = 从未）。
+  int64 last_run_at = 27;
+  // 只读，只在 get 里有：最近若干条运行记录。
+  repeated CtlAutomationRun recent_runs = 28;
+  // 只读：自动化的同步标识。
+  string sync_id = 29;
+}
+
 // CtlResource 是任意一类资源的文档。
 message CtlResource {
   oneof doc {
@@ -2308,6 +2391,7 @@ message CtlResource {
     CtlMemory memory = 6;
     CtlEngine engine = 7;
     CtlApp app = 8;
+    CtlAutomation automation = 9;
   }
 }
 

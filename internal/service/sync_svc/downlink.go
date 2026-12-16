@@ -606,6 +606,52 @@ func (s *service) notifyDevicePresence() {
 	}
 }
 
+// OnAutomationInbox 见 AutomationInboxObserver。
+func (s *service) OnAutomationInbox(fn func(ctx context.Context)) {
+	s.mu.Lock()
+	s.inboxListeners = append(s.inboxListeners, fn)
+	s.mu.Unlock()
+}
+
+// notifyAutomationInbox 在后台通知每一个旁听者:拉收件箱可能要跑脚本、开会话,不能挡住
+// 这条常连的信号流。旁听者的 panic 只记日志:一条旁听者的错误不该让实时下行整个死掉。
+// 这里不带具体设备指纹与事件内容,日志里也就没有可泄的东西。
+func (s *service) notifyAutomationInbox(ctx context.Context) {
+	s.mu.Lock()
+	listeners := append([]func(context.Context){}, s.inboxListeners...)
+	s.mu.Unlock()
+	for _, fn := range listeners {
+		s.background(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Ctx(ctx).Warn("sync_svc.notifyAutomationInbox: listener panicked", zap.Any("panic", r))
+				}
+			}()
+			fn(ctx)
+		})
+	}
+}
+
+// inboxSignalNamesThisDevice 报告一条收件箱提醒是否点名了本机。空列表不指向任何设备;
+// 本机指纹读不到时当作不点名 —— 提醒只是优化,同步节奏上的兜底拉取仍在。
+func (s *service) inboxSignalNamesThisDevice(ctx context.Context, fingerprints []string) bool {
+	if len(fingerprints) == 0 {
+		return false
+	}
+	self, err := localAutomationFingerprint(ctx)
+	if err != nil {
+		logger.Ctx(ctx).Debug("sync_svc.inboxSignalNamesThisDevice: local device fingerprint unavailable, ignoring the inbox signal",
+			zap.Error(err))
+		return false
+	}
+	for _, fp := range fingerprints {
+		if devicefp.Carrier(fp) == self {
+			return true
+		}
+	}
+	return false
+}
+
 // setChannelCancel 记下当前这一条连接的取消钩子，替换掉上一条的。
 func (s *service) setChannelCancel(cancel context.CancelFunc) {
 	s.mu.Lock()
@@ -659,6 +705,11 @@ func (s *service) consumeAccountSignals(
 			switch frame.Type {
 			case localsync.AccountChannelDevicePresence:
 				s.notifyDevicePresence()
+			case localsync.AccountChannelAutomationInbox:
+				// 只叫醒点名本机的那些旁听者:别的设备上的收件箱事件不归这台机器拉。
+				if s.inboxSignalNamesThisDevice(ctx, frame.DeviceFingerprints) {
+					s.notifyAutomationInbox(ctx)
+				}
 			case localsync.AccountChannelSyncVersion:
 				requestSync(ctx, "signal")
 			default:

@@ -1,5 +1,6 @@
 // `agentreUi` remains one i18next namespace. These files are physical domain
 // modules only, so callers keep using the existing keys without a module prefix.
+import automation from "./automation.json";
 import cards from "./cards.json";
 import chat from "./chat.json";
 import common from "./common.json";
@@ -19,6 +20,7 @@ import plugins from "./plugins.json";
 import apps from "./apps.json";
 
 export default {
+  ...automation,
   ...cards,
   ...chat,
   ...common,

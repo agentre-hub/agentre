@@ -608,7 +608,10 @@ export {
 // 变更清单卡的纯展示部分（T5）：桌面端全局审批弹窗（非会话内的外部调用，T6）复用同一份
 // 渲染，只是外壳换成 DialogShell 而不是 TranscriptCard——只导出这个宿主无关的切片，
 // toolKey=ctl 会话内卡片（CtlApprovalCard）本身仍是包内私有。
-export { CtlChangeList } from "./transcript/tool-approval/ctl-approval-card";
+export {
+  CtlChangeList,
+  isCtlAutomationRun,
+} from "./transcript/tool-approval/ctl-approval-card";
 export type { CtlChangeListProps } from "./transcript/tool-approval/ctl-approval-card";
 export { TranscriptUIStateProvider } from "./transcript/transcript-ui-state";
 export { TranscriptPortsProvider } from "./transcript/ports-context";
@@ -921,6 +924,58 @@ export type {
   MemoryRowProps,
   MemoryWriteResult,
 } from "./memory/types";
+
+// ── 自动化 ────────────────────────────────────────────────────────────
+// 桌面端与网页控制台共用的自动化页外壳、设置编辑器、区块卡与视图契约；数据读写与导航
+// 由宿主通过 props / ports 注入，设置编辑器经 renderSettings 插槽挂入。
+export { AutomationPage } from "./automation/automation-page";
+export { AutomationEditor } from "./automation/automation-editor";
+export { AutomationSectionCard } from "./automation/section-card";
+export type { AutomationSectionCardProps } from "./automation/section-card";
+export {
+  formatAutomationClock,
+  formatAutomationDuration,
+  formatAutomationTriggerSummary,
+} from "./automation/format";
+export {
+  AUTOMATION_RUN_STATUSES,
+  AUTOMATION_TRIGGERS,
+} from "./automation/types";
+export { AUTOMATION_TIMEZONES } from "./automation/editor-types";
+export type {
+  AutomationDraft,
+  AutomationDryRunItem,
+  AutomationDryRunPort,
+  AutomationDryRunResult,
+  AutomationEditorField,
+  AutomationEditorProps,
+  AutomationEnvRow,
+  AutomationFieldErrors,
+  AutomationInterpreterOption,
+  AutomationScheduleDraft,
+  AutomationSourceDraft,
+  AutomationWebhookPort,
+  AutomationWebhookStatus,
+} from "./automation/editor-types";
+export type {
+  AutomationAgentIdentity,
+  AutomationDiscardConfirm,
+  AutomationExecDeviceView,
+  AutomationLastRunView,
+  AutomationLoadError,
+  AutomationLoadState,
+  AutomationPageProps,
+  AutomationRunItemView,
+  AutomationRunSessionView,
+  AutomationRunStatus,
+  AutomationRunsState,
+  AutomationRunView,
+  AutomationScheduleView,
+  AutomationSourceSummary,
+  AutomationTab,
+  AutomationTrigger,
+  AutomationView,
+} from "./automation/types";
 
 // ── 两层隔离框（插件页面与网页应用）────────────────────────────────────
 // 外层与内层均以 sandbox="allow-scripts allow-forms" 与严格 CSP 隔离，

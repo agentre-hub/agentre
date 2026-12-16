@@ -22,12 +22,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
+	"github.com/agentre-hub/agentre/internal/service/automation_svc"
+	"github.com/agentre-hub/agentre/internal/service/automationtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/data_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
-	"github.com/agentre-hub/agentre/internal/service/hook_svc"
-	"github.com/agentre-hub/agentre/internal/service/hooktool_svc"
 	"github.com/agentre-hub/agentre/internal/service/orgtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
@@ -56,12 +56,17 @@ const (
 )
 
 type App struct {
-	ctx              context.Context
-	runtimeMode      RuntimeMode
-	hookPollerCancel context.CancelFunc
-	peerMu           sync.Mutex
-	peerCancel       context.CancelFunc
-	peerDone         chan struct{}
+	ctx         context.Context
+	runtimeMode RuntimeMode
+	// automationSchedulerCancel 停自动化的调度器与它所有的会话跟随器。
+	automationSchedulerCancel context.CancelFunc
+	// automationSchedulerMu 串行化调度器的启动与关停：启动要等主实例确认，可能晚于退出开始。
+	automationSchedulerMu sync.Mutex
+	// automationSchedulerStopped 标记退出流程已经开始，晚到的启动不再开。
+	automationSchedulerStopped bool
+	peerMu                     sync.Mutex
+	peerCancel                 context.CancelFunc
+	peerDone                   chan struct{}
 	// peerRestartMu 串行化「停旧登记 + 建新登记」这一对操作，见 restartInboundPeer。
 	peerRestartMu sync.Mutex
 	ccUsageStop   func()
@@ -195,7 +200,15 @@ func (a *App) Startup(ctx context.Context) {
 	// chat_svc，只要 a.ctx 就绪即可推事件（ctl_svc.RegisterDeps 在 registerChatService
 	// 里另外接，互不影响）。
 	a.registerCtlExternalApprovals()
-	a.hookPollerCancel = hook_svc.StartScheduler(ctx)
+	// 自动化的调度排在聊天服务注册与启动清理之后：恢复「运行中 / 等你处理」的记录要跟会话，
+	// 而那时 chat_svc 才刚就绪。运行记录 / 定义的变化推给界面（定时与远程触发没有用户操作）。
+	if svc := automation_svc.Automation(); svc != nil {
+		automation_svc.SetPublisher(automationPublisher(func(automationID int64) {
+			wailsruntime.EventsEmit(a.ctx, automation_svc.ChangedEvent, map[string]any{"automationId": automationID})
+		}))
+		// 调度器要等本进程确认是主实例再起：见 startAutomationScheduler。
+		go a.startAutomationScheduler(ctx)
+	}
 	// 常驻 CLI 子进程的按时清扫:池的条数上限管不了「留多久」,一个开过一次就再没
 	// 碰过的会话能把 CLI 连同它的 MCP server 挂到退出为止。
 	agentruntime.DefaultCLISessionPool().StartIdleSweeper(ctx,
@@ -403,6 +416,9 @@ func (a *App) Shutdown(ctx context.Context) {
 		// 窗口马上要没了：迟到的设备通知不再往它发。
 		remote_device_svc.SetDevicesChangedEmitter(nil)
 		a.beginShutdown()
+		// 先停自动化的调度与跟随，再结束 agent：跟随器看到调度上下文已取消就不写终态，运行记录
+		// 留在「运行中 / 等你处理」，交给下次启动按会话的实际状态恢复（spec「桌面端重启」）。
+		a.stopAutomationScheduler()
 		a.stopAgents(context.WithoutCancel(ctx))
 		// 端口转发的专属监听同步收掉。两个理由:关一条监听只是一次系统调用,不会
 		// 拖住退出(上面那条「不等资源清理」的纪律管的是卡得住的外部进程);而它
@@ -458,16 +474,73 @@ func (a *App) stopAgents(ctx context.Context) {
 // cliSessionSweepInterval 是 idle CLI 会话清扫的巡检间隔。
 const cliSessionSweepInterval = time.Minute
 
+// waitAutomationPrimary 等本进程被 DomReady 确认是主实例；ctx 先结束就不等了。单测换掉它。
+var waitAutomationPrimary = func(a *App, ctx context.Context) bool {
+	select {
+	case <-a.primaryConfirmed():
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// startAutomationScheduler 启动自动化的调度：重算下次运行、恢复未收尾的记录、按定时触发。
+// 它会真的开会话、给运行记录收尾，所以必须等本进程被确认是主实例 —— Linux 上 Wails 在拿到
+// 单实例锁之前就跑 OnStartup，第二个实例开局即退出，不能在这里读记录、开会话（见 DomReady）。
+// 退出流程已经开始就不启动；启动与关停共用一把锁，启动途中退出也能立刻停掉它（上下文由这里
+// 派生，退出先取消它，途中的重算 / 恢复跟着停）。锁不包住启动本身：它要读写库，退出不能等它。
+func (a *App) startAutomationScheduler(ctx context.Context) {
+	if !waitAutomationPrimary(a, ctx) {
+		return
+	}
+	svc := automation_svc.Automation()
+	if svc == nil {
+		return
+	}
+	schedCtx, cancelAll := context.WithCancel(ctx)
+	a.automationSchedulerMu.Lock()
+	if a.automationSchedulerStopped {
+		a.automationSchedulerMu.Unlock()
+		cancelAll()
+		return
+	}
+	// 先记下能取消的那个：启动里的重算 / 恢复可能正在读写库，退出要能打断它。
+	a.automationSchedulerCancel = cancelAll
+	a.automationSchedulerMu.Unlock()
+
+	loopCancel := svc.StartScheduler(schedCtx)
+
+	a.automationSchedulerMu.Lock()
+	defer a.automationSchedulerMu.Unlock()
+	if a.automationSchedulerStopped {
+		loopCancel()
+		return
+	}
+	a.automationSchedulerCancel = func() {
+		cancelAll()
+		loopCancel()
+	}
+}
+
+// stopAutomationScheduler 停自动化的调度器与它所有的会话跟随器。可重复调用：退出路径先停一次
+// （不让被结束的轮次写成终态），资源清理里再收一次尾。停过之后不再启动。
+func (a *App) stopAutomationScheduler() {
+	a.automationSchedulerMu.Lock()
+	defer a.automationSchedulerMu.Unlock()
+	a.automationSchedulerStopped = true
+	if a.automationSchedulerCancel != nil {
+		a.automationSchedulerCancel()
+		a.automationSchedulerCancel = nil
+	}
+}
+
 func (a *App) cleanupResources(ctx context.Context) {
 	a.stopInboundPeer(ctx)
 	// 关闭全部出站对端中继连接（R19：本端退出即结束接入，对端会话不受影响）。
 	if err := a.peerClose(); err != nil {
 		logger.Ctx(ctx).Warn("app.Shutdown: close outbound peer relay", zap.Error(err))
 	}
-	if a.hookPollerCancel != nil {
-		a.hookPollerCancel()
-		a.hookPollerCancel = nil
-	}
+	a.stopAutomationScheduler()
 	if a.ccUsageStop != nil {
 		a.ccUsageStop()
 		a.ccUsageStop = nil
@@ -648,9 +721,11 @@ func (a *App) registerChatService() {
 	ctl_svc.Default().RegisterSubagentCards(ctl_svc.ChatSubagentCards())
 	ctl_svc.Default().RegisterDispatchRecorder(chat_svc.Dispatch())
 
-	// hooktool_svc 依赖:hook_svc.Hook() 满足 HookService;agent_repo.Agent() 满足 AgentLookup;
-	// chat_svc.Chat() 满足 ApprovalGateway。须在 RegisterChat 之后(chat_svc.Chat() 非 nil)。
-	hooktool_svc.Default().RegisterDeps(hook_svc.Hook(), agent_repo.Agent(), chat_svc.Chat())
+	// automationtool_svc 的审批卡同样挂在会话里(chat_svc.Chat() 非 nil 才拿得到),
+	// 故也在 RegisterChat 之后接线;automation_svc 的实现由 bootstrap 装配。
+	automationtool_svc.Default().RegisterDeps(
+		automation_svc.Automation(), agent_repo.Agent(), chat_svc.Chat(),
+	)
 
 	// plugin_svc 的聊天端口（插件工具审批 + plugin_page / plugin_notice 落块）同样在 RegisterChat 之后注入。
 	if p := plugin_svc.Plugin(); p != nil {

@@ -210,6 +210,41 @@ func payloadCases() []payloadCase {
 				`"device_fingerprint":"sha256:laptop"}`,
 		},
 		{
+			kind: syncwire.KindAutomation,
+			full: syncwire.AutomationPayload{
+				Name: "Nightly review", Enabled: true,
+				ExecutionDeviceFingerprint: "sha256:laptop",
+				ScheduleEnabled:            true, ScheduleCron: "0 9 * * 1-5", ScheduleTimezone: "Asia/Shanghai",
+				WebhookEnabled: true,
+				SourceEnabled:  true, SourceInterpreter: "bash", SourceInterpreterPath: "/bin/bash",
+				SourceScript: "echo hi",
+				SourceEnv: []syncwire.AutomationEnvVar{
+					{Key: "GITHUB_TOKEN", Secret: true},
+					{Key: "REGION", Value: "us-east-1"},
+				},
+				ProjectSyncID: "proj-1", AgentSyncID: "agent-1", EngineProfileSyncID: "engine-1",
+				SessionDeviceFingerprint: "sha256:desk",
+				LLMProviderKey:           "anthropic-main", LLMModelKey: "opus",
+				PermissionMode: "bypassPermissions", Prompt: "review {{items}}",
+			},
+			zeroJSON: `{"name":"","enabled":false,"execution_device_fingerprint":"",` +
+				`"schedule_enabled":false,"schedule_cron":"","schedule_timezone":"",` +
+				`"webhook_enabled":false,"source_enabled":false,"source_interpreter":"",` +
+				`"source_interpreter_path":"","source_script":"","source_env":null,` +
+				`"session_device_fingerprint":"","llm_provider_key":"","llm_model_key":"",` +
+				`"permission_mode":"","prompt":""}`,
+			fullJSON: `{"name":"Nightly review","enabled":true,"execution_device_fingerprint":"sha256:laptop",` +
+				`"schedule_enabled":true,"schedule_cron":"0 9 * * 1-5","schedule_timezone":"Asia/Shanghai",` +
+				`"webhook_enabled":true,"source_enabled":true,"source_interpreter":"bash",` +
+				`"source_interpreter_path":"/bin/bash","source_script":"echo hi",` +
+				`"source_env":[{"key":"GITHUB_TOKEN","secret":true},` +
+				`{"key":"REGION","value":"us-east-1","secret":false}],` +
+				`"project_sync_id":"proj-1","agent_sync_id":"agent-1",` +
+				`"engine_profile_sync_id":"engine-1","session_device_fingerprint":"sha256:desk",` +
+				`"llm_provider_key":"anthropic-main","llm_model_key":"opus",` +
+				`"permission_mode":"bypassPermissions","prompt":"review {{items}}"}`,
+		},
+		{
 			kind: syncwire.KindMemory,
 			full: syncwire.MemoryPayload{
 				OwnerKind: "agent", OwnerSyncID: "agent-1",

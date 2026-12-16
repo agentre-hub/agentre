@@ -1,0 +1,39 @@
+{
+  "automations": {
+    "dryRun": {
+      "notExecDevice": "Dry run is only available on the execution device ({{device}})",
+      "notExecDeviceGeneric": "Dry run is only available on the execution device"
+    },
+    "toast": {
+      "created": "Created automation \"{{name}}\"",
+      "deleted": "Deleted automation \"{{name}}\"",
+      "deletedOnOtherDevice": "\"{{name}}\" was deleted on another device",
+      "deletedOnOtherDeviceFallback": "This automation was deleted on another device",
+      "deleteFailed": "Failed to delete automation",
+      "disabled": "Automation disabled",
+      "disableFailed": "Failed to disable automation",
+      "dryRunFailed": "Dry run failed",
+      "enabled": "Automation enabled",
+      "enableFailed": "Failed to enable automation",
+      "runDispatchFailed": "Failed to dispatch session",
+      "runFailed": "Failed to run automation",
+      "runMerged": "Merged into the queued run",
+      "runNoItems": "No new items",
+      "runQueued": "A run is in progress; queued",
+      "runScriptFailed": "Data source script failed",
+      "runSentOffline": "Sent to {{device}}. Device offline; will run when online (within 24 hours).",
+      "runSentOnline": "Sent to {{device}}",
+      "runSkipped": "Run skipped",
+      "runStarted": "Run started",
+      "saveFailed": "Failed to save automation",
+      "updated": "Saved automation \"{{name}}\"",
+      "viewRuns": "View runs",
+      "webhookRotated": "Webhook URL regenerated",
+      "webhookRotateFailed": "Failed to regenerate webhook URL",
+      "webhookSecretCleared": "Signing secret cleared",
+      "webhookSecretFailed": "Failed to update signing secret",
+      "webhookSecretSaved": "Signing secret saved"
+    },
+    "unknownDevice": "execution device"
+  }
+}

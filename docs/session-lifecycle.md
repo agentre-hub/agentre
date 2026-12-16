@@ -1,6 +1,6 @@
 # Session Lifecycle
 
-This doc owns the rules for creating and reusing `chat_sessions`. Read it before adding a feature that starts agent work from outside the normal chat composer, such as issues, hooks, or remote dispatch.
+This doc owns the rules for creating and reusing `chat_sessions`. Read it before adding a feature that starts agent work from outside the normal chat composer, such as issues, automations, or remote dispatch.
 
 ## Creation Boundary
 
@@ -8,7 +8,7 @@ This doc owns the rules for creating and reusing `chat_sessions`. Read it before
 
 - Use `chat_svc.EnsureSession(ctx, req)` for domain-driven session creation.
 - Keep the Wails binding thin: parse request -> call the owning service -> return.
-- Other domains such as `issue_svc` and `hook_svc` must not call `chat_repo.Session().Create` directly.
+- Other domains such as `issue_svc` and `automation_svc` must not call `chat_repo.Session().Create` directly.
 - Repositories stay persistence-only; they do not decide whether a session should exist.
 
 New domain-driven creation paths should use `EnsureSession`.
@@ -31,15 +31,15 @@ Sessions created **outside** a `ChatPanel` bypass that path: they will not appea
 
 The single reusable entry point is `reloadSidebarSources()` in `frontend/src/stores/sidebar-reload.ts`: it reloads `chat-agents-store`, every session-index scope that has already been opened, and the project tree when it has been loaded. Any frontend event handler that learns of a new out-of-band session should call it so the session enters the list and the agent's run-light turns on.
 
-Any future out-of-band session-creation path — a remote daemon creating a session, issue/hook dispatch — should reuse `reloadSidebarSources` from its frontend event handler instead of re-implementing the reload, so the sidebar stays correct without each producer hand-rolling it.
+Any future out-of-band session-creation path — a remote daemon creating a session, issue/automation dispatch — should reuse `reloadSidebarSources` from its frontend event handler instead of re-implementing the reload, so the sidebar stays correct without each producer hand-rolling it.
 
 ### When A Turn Ends
 
 A turn can fail before the UI has subscribed to its stream, and Wails never replays events. So every turn's end is also sent on the app-wide `chat:turn-end` event (`chat_svc.TurnEndEvent`, whose comment owns the payload); `ChatStreamsHost` is always subscribed, and `chat-streams-store.endTurn` settles each turn once, whatever order the events arrive in. A turn started without a viewer (`agrctl`, sub-agents, account peers) also announces its start, with the user message, on `chat:autonomous:<id>`. If it cannot start and nothing is saved, for example because the pin failed or no device can run it, `announceTurnRefused` sends the message and the reason, and the UI keeps them only in memory. A request that is merely rejected, or a session that is running another turn, sends nothing.
 
-### Issue And Hook Dispatch
+### Issue And Automation Dispatch
 
-Issue and hook features that need to start agent work should call `chat_svc.EnsureSession` instead of writing `chat_sessions` themselves. Add a new `SessionPurpose` only when the identity and reuse key are different from an existing purpose.
+Issue and automation features that need to start agent work should call `chat_svc.EnsureSession` instead of writing `chat_sessions` themselves; a dispatched new session (an automation trigger, `agrctl send` without a session) goes through `chat_svc.StartDispatchedSession`, which is the one place that plans the dispatch, pins the device and profile, applies the overrides and starts the turn. Add a new `SessionPurpose` only when the identity and reuse key are different from an existing purpose.
 
 For example, a future issue dispatch can define a purpose whose reuse key is `(issue_id, agent_id)` if redispatch should continue the same agent thread, or create a fresh normal chat if each dispatch must be isolated. That decision belongs in `chat_svc`, with the issue service only passing intent.
 
@@ -132,5 +132,5 @@ When adding a new feature that creates sessions:
 2. Add the smallest `SessionPurpose` and request fields needed by `chat_svc.EnsureSession`.
 3. Keep the feature service dependent on a narrow gateway/interface rather than on `chat_repo`.
 4. Emit a domain event if the creating service stores the returned `SessionID` and the frontend needs to update live state.
-5. If the session is created outside a `ChatPanel` (remote dispatch, issue/hook), have the frontend event handler call `reloadSidebarSources()` so the new row appears in the sidebar and can show run state.
+5. If the session is created outside a `ChatPanel` (remote dispatch, issue/automation), have the frontend event handler call `reloadSidebarSources()` so the new row appears in the sidebar and can show run state.
 6. Document the new purpose in this file.

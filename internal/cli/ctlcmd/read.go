@@ -198,6 +198,8 @@ func tableHeader(kind agentrewire.CtlKind) []string {
 		return []string{"ID", "LAYER", "SUMMARY", "DETAIL", "CARRIED", "UPDATED"}
 	case agentrewire.CtlKind_CTL_KIND_APP:
 		return []string{"ID", "NAME", "KIND", "STATE", "DIR"}
+	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
+		return []string{"ID", "NAME", "ENABLED", "TRIGGER", "AGENT", "DEVICE", "LAST RUN"}
 	default:
 		return []string{"ID", "NAME", "TYPE", "PROVIDER", "MODEL"}
 	}
@@ -255,6 +257,10 @@ func (c *catalog) row(r *agentrewire.CtlResource) []string {
 		return c.memoryRow(d.Memory)
 	case *agentrewire.CtlResource_App:
 		return appRow(d.App)
+	case *agentrewire.CtlResource_Automation:
+		x := d.Automation
+		return []string{id, x.GetName(), yesNo(x.GetEnabled()), automationTrigger(x),
+			c.label(agentrewire.CtlKind_CTL_KIND_AGENT, x.GetAgentId()), automationDeviceName(x), automationLastRun(x)}
 	}
 	return []string{id}
 }
@@ -458,6 +464,110 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		return c.memoryView(d.Memory)
 	case *agentrewire.CtlResource_App:
 		return appViewOf(d.App)
+	case *agentrewire.CtlResource_Automation:
+		return c.automationView(d.Automation, detail)
 	}
 	return nil
+}
+
+// automationEnvView 是一个环境变量：密钥的值就是执行者交回的占位（get 里是 ********）。
+type automationEnvView struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret"`
+}
+
+// automationRunView 是一条运行记录摘要：状态、来源、时间、条目数与原因，另带会话。提示词不在
+// 这里（spec「agrctl」：最近 5 条运行记录带原因、不带提示词）。
+type automationRunView struct {
+	Status         string `json:"status"`
+	Trigger        string `json:"trigger,omitempty"`
+	FiredAt        int64  `json:"firedAt"`
+	DurationMs     int64  `json:"durationMs,omitempty"`
+	Items          int32  `json:"items,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	ConversationID string `json:"conversationId,omitempty"`
+	SessionTitle   string `json:"sessionTitle,omitempty"`
+}
+
+// automationView 是一条自动化：列表给扫一眼的那几列，get 再补完整定义（脚本、环境变量、提示词）
+// 与最近运行记录。引用一律写名字 / 路径而不是 id。
+type automationView struct {
+	ID              int64  `json:"id"`
+	Name            string `json:"name"`
+	Enabled         bool   `json:"enabled"`
+	Trigger         string `json:"trigger"`
+	Agent           string `json:"agent"`
+	ExecutionDevice string `json:"executionDevice"`
+	ScheduleEnabled bool   `json:"scheduleEnabled"`
+	Cron            string `json:"cron,omitempty"`
+	Timezone        string `json:"timezone,omitempty"`
+	WebhookEnabled  bool   `json:"webhookEnabled"`
+	SourceEnabled   bool   `json:"sourceEnabled"`
+	// 以下只在 get 里。
+	Interpreter     string `json:"interpreter,omitempty"`
+	InterpreterPath string `json:"interpreterPath,omitempty"`
+	// Script / Prompt 用指针：空脚本与「没给」在定义里是两件事。
+	Script         *string             `json:"script,omitempty"`
+	Env            []automationEnvView `json:"env,omitempty"`
+	Project        string              `json:"project,omitempty"`
+	Engine         string              `json:"engine,omitempty"`
+	Device         string              `json:"device,omitempty"`
+	Provider       string              `json:"provider,omitempty"`
+	Model          string              `json:"model,omitempty"`
+	PermissionMode string              `json:"permissionMode,omitempty"`
+	Prompt         *string             `json:"prompt,omitempty"`
+	NextRunAt      int64               `json:"nextRunAt,omitempty"`
+	LastCheckedAt  int64               `json:"lastCheckedAt,omitempty"`
+	LastRunStatus  string              `json:"lastRunStatus,omitempty"`
+	LastRunAt      int64               `json:"lastRunAt,omitempty"`
+	RecentRuns     []automationRunView `json:"recentRuns,omitempty"`
+}
+
+// automationView 把文档写成 JSON 视图；detail（get）才带完整定义与运行记录。
+func (c *catalog) automationView(x *agentrewire.CtlAutomation, detail bool) automationView {
+	v := automationView{
+		ID: x.GetId(), Name: x.GetName(), Enabled: x.GetEnabled(),
+		Trigger:         automationTrigger(x),
+		Agent:           c.path(agentrewire.CtlKind_CTL_KIND_AGENT, x.GetAgentId()),
+		ExecutionDevice: automationDeviceName(x),
+		ScheduleEnabled: x.GetScheduleEnabled(), Cron: x.GetCron(), Timezone: x.GetTimezone(),
+		WebhookEnabled: x.GetWebhookEnabled(), SourceEnabled: x.GetSourceEnabled(),
+		LastRunStatus: x.GetLastRunStatus(), LastRunAt: x.GetLastRunAt(),
+	}
+	if !detail {
+		return v
+	}
+	v.Interpreter, v.InterpreterPath = x.GetInterpreter(), x.GetInterpreterPath()
+	script, prompt := x.GetScript(), x.GetPrompt()
+	v.Script, v.Prompt = &script, &prompt
+	for _, e := range x.GetEnv() {
+		v.Env = append(v.Env, automationEnvView{Key: e.GetKey(), Value: e.GetValue(), Secret: e.GetSecret()})
+	}
+	v.Project = c.path(agentrewire.CtlKind_CTL_KIND_PROJECT, x.GetProjectId())
+	v.Engine = c.path(agentrewire.CtlKind_CTL_KIND_ENGINE, x.GetEngineId())
+	v.Device = automationSessionDevice(x)
+	v.Model = c.modelPath(x.GetModelId())
+	v.Provider = c.path(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId())
+	v.PermissionMode = x.GetPermissionMode()
+	v.NextRunAt, v.LastCheckedAt = x.GetNextRunAt(), x.GetLastCheckedAt()
+	for _, run := range x.GetRecentRuns() {
+		v.RecentRuns = append(v.RecentRuns, automationRunView{
+			Status: run.GetStatus(), Trigger: run.GetTrigger(), FiredAt: run.GetFiredAt(),
+			DurationMs: run.GetDurationMs(), Items: run.GetItemCount(), Reason: run.GetReason(),
+			ConversationID: run.GetConversationId(), SessionTitle: run.GetSessionTitle(),
+		})
+	}
+	return v
+}
+
+// automationSessionDevice 是会话设备：空 = 按派发规则自动。
+func automationSessionDevice(x *agentrewire.CtlAutomation) string {
+	if x.GetDeviceName() != "" {
+		return x.GetDeviceName()
+	}
+	if x.GetDevice() == "" {
+		return "automatic"
+	}
+	return x.GetDevice()
 }

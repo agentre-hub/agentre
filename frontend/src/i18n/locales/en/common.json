@@ -61,10 +61,10 @@
     "zh-CN": "中文"
   },
   "nav": {
+    "automations": "Automations",
     "chat": "Chat",
     "chatPendingApprovals_one": ", {{count}} approval pending",
     "chatPendingApprovals_other": ", {{count}} approvals pending",
-    "hooks": "Hooks",
     "issues": "Board",
     "org": "Organization",
     "plugins": "Plugins",

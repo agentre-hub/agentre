@@ -24,6 +24,10 @@ var ErrPayloadAvatarContent = errors.New("sync payload carries avatar content in
 // 结构体零值证明不了「键在」,只有键在且非 null 才是显式的空值。
 var ErrPayloadMissingField = errors.New("sync payload is missing a required field")
 
+// ErrPayloadSecretValue 表示自动化载荷里有一个密钥类环境变量带着值。密钥的值只存在
+// 执行设备上,既不进同步数据,也不上 server。
+var ErrPayloadSecretValue = errors.New("sync payload carries a secret env value")
+
 // ErrPayloadPluginUndeclaredConfig 表示 kind=plugin 载荷的 config 里出现了清单未声明的键。
 var ErrPayloadPluginUndeclaredConfig = errors.New("sync payload plugin config carries an undeclared key")
 
@@ -48,10 +52,17 @@ func (e *MissingPayloadFieldError) Unwrap() error { return ErrPayloadMissingFiel
 // 嵌套的模式键也在此列：缺了会解成零值，可能被读成放宽。正常业务里可以缺席的字段
 // （父引用、没有归属、配置里没设的键等）不在此列。
 var requiredPayloadFields = map[string][]string{
-	KindProject:     {"default_device_fingerprint"},
-	KindDepartment:  {"default_engine_profile_sync_id"},
-	KindAgent:       {"memory_enabled", "engine", "engine.exec_constraint.mode"},
-	KindIssue:       {"device_fingerprint"},
+	KindProject:    {"default_device_fingerprint"},
+	KindDepartment: {"default_engine_profile_sync_id"},
+	KindAgent:      {"memory_enabled", "engine", "engine.exec_constraint.mode"},
+	KindIssue:      {"device_fingerprint"},
+	// 自动化：布尔开关与两个设备指纹的缺席会被解成零值，而空串 / false 在本类型里
+	// 都是明确的取值（「用本机」「自动」「关」），两者不能混；时区也必须在场，
+	// 免得一份旧载荷让下一次运行悄悄换一个时区。
+	KindAutomation: {
+		"enabled", "schedule_enabled", "schedule_timezone", "webhook_enabled", "source_enabled",
+		"execution_device_fingerprint", "session_device_fingerprint",
+	},
 	KindLLMProvider: {"reach", "reach.mode"},
 }
 
@@ -104,6 +115,9 @@ func GuardPayload(kind string, payload []byte) error {
 		return err
 	}
 	if err := checkKindSpecificPayload(kind, obj); err != nil {
+		return err
+	}
+	if err := checkSecretEnvValues(kind, obj); err != nil {
 		return err
 	}
 	return checkRequiredPayloadFields(kind, obj)
@@ -207,6 +221,49 @@ func checkPayloadKey(kind, key string, value any, inPluginConfig bool) error {
 	return nil
 }
 
+// checkSecretEnvValues 只对自动化生效：source_env 里 secret 为真的项不得带值。
+// 字段名按归一化后的形状认，value / secret 的写法变体不会绕过这一条。
+func checkSecretEnvValues(kind string, obj map[string]any) error {
+	if kind != KindAutomation {
+		return nil
+	}
+	for key, raw := range obj {
+		if normalizePayloadKey(key) != "sourceenv" {
+			continue
+		}
+		entries, ok := raw.([]any)
+		if !ok {
+			continue
+		}
+		for _, rawEntry := range entries {
+			entry, ok := rawEntry.(map[string]any)
+			if !ok {
+				continue
+			}
+			var (
+				secret   bool
+				value    any
+				hasValue bool
+			)
+			for key, v := range entry {
+				switch normalizePayloadKey(key) {
+				case "secret":
+					secret, _ = v.(bool)
+				case "value":
+					value, hasValue = v, true
+				}
+			}
+			if !secret || !hasValue || value == nil {
+				continue
+			}
+			if s, isString := value.(string); !isString || s != "" {
+				return ErrPayloadSecretValue
+			}
+		}
+	}
+	return nil
+}
+
 func checkKindSpecificPayload(kind string, obj map[string]any) error {
 	switch kind {
 	case KindPlugin:
@@ -280,7 +337,6 @@ func checkWebAppHTMLSize(obj map[string]any) error {
 	}
 	return nil
 }
-
 // normalizePayloadKey 把 engine_profile_id / engineProfileId / engine-profile-id 归一成
 // 同一个形状，免得换个命名风格就绕过守卫。
 func normalizePayloadKey(key string) string {

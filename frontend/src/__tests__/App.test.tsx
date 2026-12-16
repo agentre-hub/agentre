@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import * as appRouting from "@/lib/app-routing";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
@@ -18,7 +19,7 @@ import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 // findBy 默认等的 1 秒。在这里静态导入,让转换发生在收集阶段,用例里只剩一次已缓存的
 // import()。按需加载本身由 app-lazy-load.test.tsx 测。
 import "@/components/agentre/command-palette/command-palette";
-import "@/components/agentre/hooks-page";
+import "@/components/agentre/automations-page";
 import "@/components/agentre/issues-page";
 import "@/components/agentre/memory-page";
 import "@/components/agentre/org-chart-page";
@@ -460,70 +461,86 @@ function mockEngineProfiles() {
   });
 }
 
-function mockHooks() {
+function mockAutomations() {
   const existing =
     (window as unknown as { go?: { app?: { App?: Record<string, unknown> } } })
       .go?.app?.App ?? {};
-  const hookA = {
+  const autoA = {
     id: 2,
+    syncId: "01AUTO2",
     name: "Jira urgent",
-    interpreter: "bash",
-    command: "echo '{\"events\":[]}'",
-    scheduleExpr: "*/5 * * * *",
-    timezone: "Asia/Shanghai",
-    env: [{ key: "JIRA_TOKEN", value: "********", secret: true }],
     enabled: true,
+    executionDevice: null,
+    schedule: {
+      enabled: true,
+      cron: "*/5 * * * *",
+      timezone: "Asia/Shanghai",
+    },
+    webhookEnabled: false,
+    source: {
+      enabled: true,
+      interpreter: "bash",
+      interpreterPath: "",
+      script: "echo '{\"items\":[]}'",
+      env: [{ key: "JIRA_TOKEN", value: "********", secret: true }],
+    },
+    action: {
+      projectId: 0,
+      agentId: 1,
+      engineProfileId: 0,
+      deviceFingerprint: "",
+      llmProviderKey: "",
+      llmModelKey: "",
+      permissionMode: "",
+      prompt: "Check alerts",
+    },
     nextRunAt: 0,
-    lastRunAt: 1778934000,
-    lastStatus: "ok",
-    lastError: "",
-    lastDurationMs: 412,
-    totalCount: 37,
-    createtime: 0,
-    updatetime: 0,
+    lastCheckedAt: Date.now() - 60_000,
+    lastRun: { status: "completed", at: Date.now() - 120_000 },
   };
-  const hookB = {
-    ...hookA,
+  const autoB = {
+    ...autoA,
     id: 3,
+    syncId: "01AUTO3",
     name: "RSS advisories",
-    interpreter: "node",
     enabled: false,
-    lastStatus: "",
+    lastRun: null,
   };
-  const event = {
+  const run = {
     id: 100,
-    hookId: 2,
-    title: "payment callback timeout",
-    dedupeKey: "OPS-4821",
-    payloadJson: '{"severity":"high"}',
-    receivedAt: 1778934120,
-    createtime: 0,
+    status: "completed",
+    trigger: "schedule",
+    firedAt: Date.now() - 60_000,
+    startedAt: Date.now() - 59_000,
+    finishedAt: Date.now() - 55_000,
+    durationMs: 4000,
+    items: [{ title: "payment callback timeout", dedupeKey: "OPS-4821" }],
+    itemCount: 1,
+    prompt: "Check alerts",
+    reason: "",
+    session: null,
   };
   const app = {
     ...existing,
-    LoadHooks: vi.fn(() =>
-      Promise.resolve({ hooks: [hookA, hookB], events: [event] }),
+    ListAutomations: vi.fn(() => Promise.resolve([autoA, autoB])),
+    CreateAutomation: vi.fn((req) =>
+      Promise.resolve({ ...autoA, id: 9, ...req }),
     ),
-    CreateHook: vi.fn((req) => Promise.resolve({ ...hookA, id: 9, ...req })),
-    UpdateHook: vi.fn((req) => Promise.resolve({ ...hookA, ...req })),
-    DeleteHook: vi.fn(() => Promise.resolve()),
-    ToggleHook: vi.fn((id, enabled) =>
-      Promise.resolve({ ...hookA, id, enabled }),
+    UpdateAutomation: vi.fn((req) => Promise.resolve({ ...autoA, ...req })),
+    DeleteAutomation: vi.fn(() => Promise.resolve()),
+    SetAutomationEnabled: vi.fn((id, enabled) =>
+      Promise.resolve({ ...autoA, id, enabled }),
     ),
-    RunHook: vi.fn(() =>
+    RunAutomationNow: vi.fn(() =>
       Promise.resolve({
-        exitCode: 0,
-        durationMs: 412,
-        timedOut: false,
-        stdout: "{}",
-        stderr: "",
-        parseError: "",
-        events: [event],
-        newCount: 1,
-        dupCount: 1,
-        persisted: false,
+        outcome: "started",
+        runId: 101,
+        status: "running",
+        reason: "",
       }),
     ),
+    ListAutomationRuns: vi.fn(() => Promise.resolve([run])),
+    ListAutomationExecDevices: vi.fn(() => Promise.resolve(null)),
     ProbeInterpreters: vi.fn(() =>
       Promise.resolve([
         { key: "bash", path: "/bin/bash", installed: true },
@@ -842,7 +859,7 @@ describe("App", () => {
       "Chat",
       "Board",
       "Organization",
-      "Hooks",
+      "Automations",
       "Memory",
       "Plugins",
     ]);
@@ -1128,15 +1145,15 @@ describe("App", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens the script-driven Hooks workspace from the left rail", async () => {
+  it("opens the Automations workspace from the left rail and redirects remembered /hooks", async () => {
     const user = userEvent.setup();
-    mockHooks();
+    mockAutomations();
 
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: "Hooks" }));
+    await user.click(screen.getByRole("button", { name: "Automations" }));
 
-    expect(screen.getByRole("button", { name: "Hooks" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Automations" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -1144,8 +1161,44 @@ describe("App", () => {
       0,
     );
     expect(screen.getByText("RSS advisories")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Script" })).toBeInTheDocument();
-    expect(screen.queryByText("Under construction")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Settings" })).toBeInTheDocument();
+    expect(localStorage.getItem(lastPathStorageKey)).toBe("/automations");
+  });
+
+  it("redirects a remembered /hooks lastPath to /automations on startup", async () => {
+    mockAutomations();
+    localStorage.setItem(lastPathStorageKey, "/hooks");
+
+    render(<App />);
+
+    expect((await screen.findAllByText("Jira urgent")).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getByRole("button", { name: "Automations" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(localStorage.getItem(lastPathStorageKey)).toBe("/automations");
+  });
+
+  it("redirects direct /hooks route navigation to /automations", async () => {
+    mockAutomations();
+    const spy = vi
+      .spyOn(appRouting, "getInitialPath")
+      .mockReturnValueOnce("/hooks");
+    try {
+      render(<App />);
+
+      expect(
+        (await screen.findAllByText("Jira urgent")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.getByRole("button", { name: "Automations" }),
+      ).toHaveAttribute("aria-current", "page");
+      expect(localStorage.getItem(lastPathStorageKey)).toBe("/automations");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("loads and lists departments + agents on the organization page", async () => {
@@ -1876,5 +1929,181 @@ describe("Settings dialog", () => {
     expect(
       screen.getByRole("dialog", { name: "Settings" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("App · Automations leave guard", () => {
+  it("Given unsaved edits on Automations, When clicking another rail item and cancelling, Then opens discard confirmation and keeps the draft intact", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    mockAutomations();
+    render(<App />);
+
+    const nameInput = await screen.findByLabelText("Name");
+    expect(nameInput).toHaveValue("Jira urgent");
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Jira urgent edited");
+
+    await user.click(screen.getByTestId("nav-issues"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText('Discard changes to "Jira urgent edited"?'),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId("nav-automations")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("Jira urgent edited");
+  });
+
+  it("Given unsaved edits on Automations, When clicking another rail item and confirming discard, Then navigates to the target page", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    mockAutomations();
+    render(<App />);
+
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " v2");
+
+    await user.click(screen.getByTestId("nav-issues"));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(localStorage.getItem(lastPathStorageKey)).toBe("/issues");
+  });
+
+  it("Given unsaved edits on Automations, When pressing a navigation shortcut (⌘B), Then intercepts and navigates only after confirming", async () => {
+    const user = userEvent.setup();
+    const runtime = mockWailsRuntime({ platform: "darwin" });
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    mockAutomations();
+    render(<App />);
+    await waitFor(() => {
+      expect(runtime.Environment).toHaveBeenCalled();
+    });
+
+    const nameInput = await screen.findByLabelText("Name");
+    await user.type(nameInput, " dirty");
+
+    // 留在 /automations 的快捷键（⌘Y）不拦
+    fireEvent.keyDown(window, { key: "y", code: "KeyY", metaKey: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 切到 /issues 的快捷键（⌘B）必须弹放弃确认
+    fireEvent.keyDown(window, { key: "b", code: "KeyB", metaKey: true });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText('Discard changes to "Jira urgent dirty"?'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("nav-automations")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+  });
+
+  it("Given a clean draft or after saving edits, When navigating away from Automations, Then leaves immediately without prompting", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(lastPathStorageKey, "/automations");
+    const app = mockAutomations();
+    let storedName = "Jira urgent";
+    app.ListAutomations.mockImplementation(async () => [
+      {
+        id: 2,
+        syncId: "01AUTO2",
+        name: storedName,
+        enabled: true,
+        executionDevice: null,
+        schedule: {
+          enabled: true,
+          cron: "*/5 * * * *",
+          timezone: "Asia/Shanghai",
+        },
+        webhookEnabled: false,
+        source: {
+          enabled: true,
+          interpreter: "bash",
+          interpreterPath: "",
+          script: "echo '{\"items\":[]}'",
+          env: [{ key: "JIRA_TOKEN", value: "********", secret: true }],
+        },
+        action: {
+          projectId: 0,
+          agentId: 1,
+          engineProfileId: 0,
+          deviceFingerprint: "",
+          llmProviderKey: "",
+          llmModelKey: "",
+          permissionMode: "",
+          prompt: "Check alerts",
+        },
+        nextRunAt: 0,
+        lastCheckedAt: Date.now() - 60_000,
+        lastRun: { status: "completed", at: Date.now() - 120_000 },
+      },
+    ]);
+    app.UpdateAutomation.mockImplementation(async (req: { name: string }) => {
+      storedName = req.name;
+      return (await app.ListAutomations())[0];
+    });
+
+    const { unmount } = render(<App />);
+    await screen.findByLabelText("Name");
+
+    // 无编辑时直接离开，不弹确认
+    await user.click(screen.getByTestId("nav-issues"));
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 回到自动化页，修改并保存后离开，不弹确认
+    await user.click(screen.getByTestId("nav-automations"));
+    const nameInput = await screen.findByLabelText("Name");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Jira saved");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(app.UpdateAutomation).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    await user.click(screen.getByTestId("nav-issues"));
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    unmount();
   });
 });

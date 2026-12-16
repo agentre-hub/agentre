@@ -41,12 +41,12 @@
         "names": {
           "org": "Org Structure",
           "subagent": "Call Sub-agent",
-          "hook": "Script Hooks"
+          "hook": "Automations"
         },
         "descriptions": {
           "org": "Query and manage departments and members",
           "subagent": "Delegate a subtask to another agent",
-          "hook": "Author, dry-run and cron-schedule scripts"
+          "hook": "Run agents on a schedule, webhook or on demand"
         },
         "grantNamed": "Grant {{name}}",
         "revokeNamed": "Revoke {{name}}",

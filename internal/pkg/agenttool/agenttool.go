@@ -16,7 +16,8 @@ const KeyOrg = "org"
 // KeySubagent 调用子 agent 工具(把子任务委派给另一具名 agent,同步拿回输出)。
 const KeySubagent = "subagent"
 
-// KeyHook 脚本 Hook 读写/试运行工具(对话里让 agent 起草脚本、dry-run 验证、注册 cron 调度)。
+// KeyHook 自动化读写与运行工具。存储键仍叫 hook:它与 agents.tools_json 一起同步到
+// server,改键需要跨仓迁移;变的只有显示名(「自动化」)与 MCP 工具名。
 const KeyHook = "hook"
 
 // KeyCtl 是 agrctl 写操作审批卡的 toolKey（ctl_svc 登记，ToolInput 形状见
@@ -33,8 +34,9 @@ var registry = []Definition{
 		"org_create_agent", "org_update_agent", "org_delete_agent",
 	}},
 	{Key: KeySubagent, MCPPath: "/mcp/subagent/", ToolNames: []string{"agent_list", "agent_call"}},
-	{Key: KeyHook, MCPPath: "/mcp/hook/", ToolNames: []string{
-		"hook_list", "hook_get", "hook_create", "hook_update", "hook_delete", "hook_run",
+	{Key: KeyHook, MCPPath: "/mcp/automation/", ToolNames: []string{
+		"automation_list", "automation_get", "automation_create",
+		"automation_update", "automation_delete", "automation_run",
 	}},
 }
 

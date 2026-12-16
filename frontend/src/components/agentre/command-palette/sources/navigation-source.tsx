@@ -9,7 +9,7 @@ import {
   Settings,
   Store,
   Users,
-  Webhook,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -40,10 +40,10 @@ const NAV_ITEMS: NavigationItem[] = [
   },
   { key: "nav-org", path: "/org", labelKey: "nav.org", icon: Users },
   {
-    key: "nav-hooks",
-    path: "/hooks",
-    labelKey: "nav.hooks",
-    icon: Webhook,
+    key: "nav-automations",
+    path: "/automations",
+    labelKey: "nav.automations",
+    icon: Zap,
   },
   {
     key: "nav-memory",

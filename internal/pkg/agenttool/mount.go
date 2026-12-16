@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
-// Mount 是三个内置工具服务(org / hook / subagent)共用的挂载脚手架:懒初始化共享
+// Mount 是三个内置工具服务(org / automation / subagent)共用的挂载脚手架:懒初始化共享
 // MCP server(per-process HMAC secret 首次访问时生成)+ 记录 gateway base URL,并提供
 // BuildTurnMCP 的公共骨架。各家只差 toolKey 与 newServer 构造函数。
 //

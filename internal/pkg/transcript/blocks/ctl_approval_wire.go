@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // 审批卡内容与 ctl 契约之间的那几处换算。桌面端执行者（ctl_svc）与 agentred 的 ctl 代理
@@ -20,6 +21,7 @@ var CtlKindNames = map[agentrewire.CtlKind]string{
 	agentrewire.CtlKind_CTL_KIND_ENGINE:     "engine",
 	agentrewire.CtlKind_CTL_KIND_MEMORY:     "memory",
 	agentrewire.CtlKind_CTL_KIND_APP:        "app",
+	agentrewire.CtlKind_CTL_KIND_AUTOMATION: "automation",
 }
 
 // CtlOpName 是 create | update | delete；不认识的 op 原样写出枚举名。
@@ -36,13 +38,14 @@ func CtlOpName(op agentrewire.CtlOp) string {
 }
 
 // RedactCtlCommand 是卡上的命令行：不信客户端已经脱敏，请求里带的密钥明文若出现在
-// 命令行里，一律换成 …。
+// 命令行里，一律换成 …。自动化的密钥环境变量值同属这一类（spec 2026-12-10：「密钥类
+// 环境变量的值……不进同步数据」，卡与日志里当然也不留）。
 func RedactCtlCommand(req *agentrewire.CtlWriteRequest) string {
 	command := req.GetCommand()
 	if secret := req.GetResource().GetProvider().GetApiKey(); secret != "" {
 		command = strings.ReplaceAll(command, secret, "…")
 	}
-	return command
+	return ctldoc.RedactAutomationSecrets(command, req.GetResource().GetAutomation())
 }
 
 // NewCtlApprovalChange 把执行者算出的一条变更转成卡上的一条；cascade 只在级联删除部门时给。

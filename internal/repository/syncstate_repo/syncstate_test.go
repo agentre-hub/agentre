@@ -571,6 +571,30 @@ func TestFindLocalIDAndSaveMeta_GivenEngineDeviceKinds_ResolveTable(t *testing.T
 	}
 }
 
+// 自动化定义的同步入口必须认得 automations 表：它是软删表、有自增 id，认领（R12a）、
+// 按同步标识取本地行与写回元数据都会走到这里；漏掉白名单就在第一轮同步上报
+// ErrUnknownKind，把整轮同步一起打断。
+func TestClaimForAccountAndFindLocalID_GivenAutomation_ResolveTheAutomationsTable(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `automations`"+
+		" WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\?").
+		WithArgs(int64(7), consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+	rows, err := NewSyncState().ClaimForAccount(ctx, syncwire.KindAutomation, 7)
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	ctx, _, mock = testutils.Database(t)
+	mock.ExpectQuery("SELECT id FROM `automations` WHERE sync_id = \\? AND sync_id != ''$").
+		WithArgs("auto-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(9)))
+	id, err := NewSyncState().FindLocalID(ctx, syncwire.KindAutomation, "auto-1")
+	require.NoError(t, err)
+	assert.Equal(t, int64(9), id)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestSyncState_GivenPluginAndWebAppKinds_ResolvesTablesAndExcludesLocalOnlyPlugins(t *testing.T) {
 	for _, tc := range []struct{ kind, table string }{
 		{syncwire.KindPluginSource, "plugin_sources"},

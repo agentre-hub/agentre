@@ -7,7 +7,7 @@ import (
 
 // ApplyProcessGroup 让 cmd 的子进程自成进程组(Unix Setpgid / Windows
 // CREATE_NEW_PROCESS_GROUP),收尾时可按整棵树投递信号。调用方自己起进程、只想借
-// 这份进程树语义时用它(如 hookexec)。
+// 这份进程树语义时用它(如 scriptexec)。
 func ApplyProcessGroup(cmd *exec.Cmd) { applyProcessGroup(cmd) }
 
 // SignalProcessTree 把 sig 按整棵进程树投递(Unix 按组 / Windows 单进程),pid 不领着

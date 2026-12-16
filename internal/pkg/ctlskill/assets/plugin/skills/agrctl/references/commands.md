@@ -34,6 +34,7 @@ use", …) are shown verbatim. Exit code `3` prints `NEEDS TTY: <explanation>` i
 | `model` | id or `<provider>/<model id>` (split at the first `/`) | `--provider <p>` |
 | `engine` | id or name (unique) | `--type <type>` |
 | `memory` | its id: `m58` or `58` | `--layer <layer>`, `--query <text>` |
+| `automation` | id or name (unique) | — |
 
 Not found:
 
@@ -207,6 +208,116 @@ memory m58 archived (agent reviewer)
 - A layer that is not yours, a memory this session cannot see (`memory "m500" not found`) and
   `--layer department` for an agent in no department are refused with the desktop's message.
 
+## Automations
+
+An automation calls an agent in a new session on a schedule, from a webhook, or when it is run
+by hand. Only its execution device runs it — this desktop unless `--exec-device` says otherwise.
+The agent is called only when the data-source script reports new items, so a poll costs nothing
+when nothing changed.
+
+```
+{{AGRCTL_PATH}} list automations
+ID   NAME       ENABLED   TRIGGER                AGENT      DEVICE      LAST RUN
+5    每早审查   yes       0 9 * * 1-5 + webhook  reviewer   build-box   completed
+6    盯 PR      no        manual                 architect  this device  -
+
+{{AGRCTL_PATH}} get automation 每早审查
+{
+  "id": 5,
+  "name": "每早审查",
+  "enabled": true,
+  "trigger": "0 9 * * 1-5 + webhook",
+  "agent": "reviewer",
+  "executionDevice": "build-box",
+  "scheduleEnabled": true,
+  "cron": "0 9 * * 1-5",
+  "timezone": "Asia/Shanghai",
+  "webhookEnabled": true,
+  "sourceEnabled": true,
+  "interpreter": "bash",
+  "script": "echo hi",
+  "env": [{ "key": "API_KEY", "value": "********", "secret": true }],
+  "project": "agentre",
+  "engine": "claude-main",
+  "device": "build-box",
+  "model": "openrouter/openai/gpt-5.1",
+  "permissionMode": "plan",
+  "prompt": "审一遍待我审查的 PR",
+  "lastRunStatus": "completed",
+  "recentRuns": [
+    { "status": "completed", "trigger": "schedule", "firedAt": 1764900000000, "items": 2, "reason": "2 new items" }
+  ]
+}
+
+{{AGRCTL_PATH}} create automation --name 每早审查 --agent reviewer --cron '0 9 * * 1-5' --prompt '审一遍待我审查的 PR'
+automation 每早审查 created (id 5)
+
+{{AGRCTL_PATH}} update automation 每早审查 --script-file ./scan.sh --interpreter python --env BRANCH=main
+automation 每早审查 updated
+
+{{AGRCTL_PATH}} run automation 每早审查
+run 12 started
+{{AGRCTL_PATH}} run automation 每早审查
+queued: session 9f1c… is still running
+{{AGRCTL_PATH}} run automation 盯 PR
+sent to build-box (offline, will run when it comes online within 24h)
+```
+
+- The list columns are `ID`, `NAME`, `ENABLED`, `TRIGGER`, `AGENT`, `DEVICE`, `LAST RUN`.
+  `TRIGGER` is the cron expression and/or `webhook`, or `manual` when neither is on;
+  `DEVICE` is the execution device (`this device` when it is the machine you are on).
+- `list -o json` carries no script, prompt or environment values; `get` prints the whole
+  definition. A secret environment variable always reads back as the placeholder `********`
+  and is shown as `***` in approval cards. `get` also prints the last 5 runs, which carry the
+  reason but never the prompt.
+- Every field of the editor is a flag: `--name`, `--enable` / `--disable`, `--exec-device`,
+  `--cron` / `--no-schedule`, `--timezone`, `--script-file` (`-` = stdin) / `--no-source`,
+  `--interpreter`, `--interpreter-path`, `--env KEY=VALUE`, `--secret-env KEY`, `--unset-env KEY`,
+  `--project`, `--agent`, `--engine`, `--device`, `--model`, `--permission-mode`,
+  `--prompt` / `--prompt-file` (`-` = stdin). `--agent` and a prompt are required on create;
+  a new automation is enabled unless `--disable` is given. `--cron` turns the schedule on,
+  `--script-file` turns the data source on, `--no-schedule` / `--no-source` turn them off.
+- `--env`, `--secret-env` and `--unset-env` edit one list: on update the keys you do not
+  mention keep their values (a secret keeps its stored value through the placeholder).
+- A prompt may use the variables `items`, `itemCount` and `date`, written in double braces:
+  they are substituted on every run, and `items` holds what the data-source script or the
+  webhook delivered this time.
+- `--exec-device` / `--device` take `local` (this desktop), a full fingerprint, or a device
+  name. The executor resolves a name against the devices it can see (this desktop, the account's
+  desktops, paired agentreds); an unknown or ambiguous name is a usage error (exit `2`) that
+  lists them with their fingerprints.
+- `--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`.
+  `--script-file` defaults it to `bash` (the editor's default); without that, an enabled data
+  source is rejected because it has no interpreter.
+- Without `--timezone` a new schedule is read in this computer's IANA time zone, or in
+  `Asia/Shanghai` when the machine has none.
+- `--model follow` (or an empty value) clears the model and its provider, so the engine
+  profile decides again.
+- The webhook switch and its address are managed in the automation editor (the desktop or the
+  web console), never here: writing `webhookEnabled` fails with a message saying so.
+- `delete automation <name>` removes it for good: it stops firing, its webhook address stops
+  working, and the sessions it started stay as ordinary sessions.
+- `run automation <name|id>` runs it now. On its execution device the run starts straight away
+  and prints what this run did — `run <id> started`, `queued: …` (the previous session is still
+  running; triggers arriving meanwhile merge into it), `merged into the queued run <id>`, or
+  `no new items — the agent was not called`. From another device the trigger goes to the server
+  inbox and it prints `sent to <device>` (`sent to <device> (offline, will run when it comes
+  online within 24h)` when that device is offline). Exit `0` for started, queued, merged, sent
+  and no new items; exit `1` when the script failed, dispatch failed, the run was skipped, or
+  the executor refused. `-o json` prints `{automationId, outcome, runId, status, reason,
+  deviceName, deviceOnline}`.
+- `run automation <name|id> --dry-run` runs only the data-source script on the execution device:
+  it prints the exit code, the new items and the rendered prompt, writes no state,
+  de-duplication or run record and starts no agent. It is a usage error (exit `2`) anywhere
+  else — the account executor only queues runs, so run it on that device (in an Agentre
+  session there, or with `--desktop` there).
+- Running is approved like a write: a person at a terminal runs it directly, an agent inside an
+  Agentre session waits for approval in that session, and a program without a terminal waits for
+  approval in the desktop. The card names the automation, its agent, the execution device (and
+  that the run is sent there when it is another machine) and, for a dry run, the script — all
+  resolved by the executor, not taken from the command line you passed. A secret environment
+  variable stays on the execution device; the approval card shows `***` for it.
+
 ## Secrets
 
 A bare `--api-key` is read from the terminal without echo. With no terminal it exits `3`:
@@ -219,6 +330,10 @@ Ask the user to run this command in their own terminal.
 
 Relay that to the user as a command for their own terminal; never ask for the secret in
 chat. `--api-key=<value>` also works, but the value stays in shell history.
+
+`--secret-env <KEY>` works the same way for an automation's environment: only the variable name
+is on the command line, the value is typed in the terminal. There is no `--secret-env KEY=VALUE`
+form — the value of a secret never goes on a command line.
 
 ## `send`
 

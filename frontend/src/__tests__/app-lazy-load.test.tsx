@@ -17,9 +17,9 @@ vi.mock("@/components/agentre/command-palette/command-palette", () => {
   evaluated.add("palette");
   return { CommandPalette: () => <div>palette-stub</div> };
 });
-vi.mock("@/components/agentre/hooks-page", () => {
-  evaluated.add("hooks");
-  return { HooksPage: () => <div>hooks-page-stub</div> };
+vi.mock("@/components/agentre/automations-page", () => {
+  evaluated.add("automations");
+  return { AutomationsPage: () => <div>automations-page-stub</div> };
 });
 vi.mock("@/components/agentre/issues-page", () => {
   evaluated.add("issues");
@@ -84,9 +84,19 @@ describe("App lazy loading", () => {
   });
 
   it("loads a non-chat page only when its route is visited", async () => {
+    window.localStorage.setItem("agentre.lastPath", "/automations");
+    render(<App />);
+    expect(
+      await screen.findByText("automations-page-stub"),
+    ).toBeInTheDocument();
+  });
+
+  it("redirects remembered /hooks in agentre.lastPath to /automations", async () => {
     window.localStorage.setItem("agentre.lastPath", "/hooks");
     render(<App />);
-    expect(await screen.findByText("hooks-page-stub")).toBeInTheDocument();
+    expect(
+      await screen.findByText("automations-page-stub"),
+    ).toBeInTheDocument();
   });
 
   it("loads the memory page when /memory is visited", async () => {

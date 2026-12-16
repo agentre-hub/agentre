@@ -17,7 +17,7 @@ On macOS the path has a space — **always quote it** (`"$HOME/Library/Applicati
 ## When to Use
 
 - Bug report says "data disappeared / wrong value showed up" → check `agentre.db`
-- Background job (cron/hook sync) misbehaving → grep `agentre.log` for the caller
+- Background job (automation schedule / sync) misbehaving → grep `agentre.log` for the caller
 - App fails to start / panics → start with `error.log`
 - Migration suspected → list `migrations` table, compare against `migrations/`
 - Validating a feature you just shipped → tail logs while exercising the app
@@ -48,7 +48,7 @@ tail -f "$LOG" | jq -c '{ts,level,caller,msg,error}'
 tail -n 200 "$ERR" | jq -c '{ts,caller,msg,error}'
 
 # Filter by package/caller
-grep -F '"caller":"hook_svc' "$LOG" | tail -n 50 | jq -c .
+grep -F '"caller":"automation_svc' "$LOG" | tail -n 50 | jq -c .
 
 # Filter by a chat session (structured fields are camelCase) — desktop log only
 jq -c 'select(.sessionId == 42)' "$LOG"
@@ -63,7 +63,9 @@ jq -c 'select(.sessionId == 42)' "$LOG"
 | `device_prefs`, `device_cli_paths` | Per-device labels and account device order; CLI path override per (`runtime_type`, `device_fingerprint`) |
 | `chat_sessions`, `chat_messages`, `chat_message_blocks` | Conversations, their messages, and each message's blocks (text, tool calls, thinking); a session's pinned profile and device are `engine_profile_id` / `exec_device_fingerprint` |
 | `llm_providers` | Provider configs (OpenAI/Anthropic/etc.) and `reach_mode` / `reach_devices_json`; there is no `api_key` column — the key lives only in the OS keychain |
-| `hooks`, `hook_events` | Script-driven hook definitions, schedule/run state, output events, and failure records |
+| `automations` | Automation definitions: trigger (cron / webhook), the optional data-source script (`source_*`, secret env values are placeholders here), the execution device, and the agent call (`agent_id` / `engine_profile_id` / `session_device_fingerprint` / prompt). Runtime-only columns (`next_run_at`, `last_checked_at`, `state_json`) never leave this device |
+| `automation_runs` | One row per trigger: `run_status` (queued / running / waiting / completed / failed / stopped / skipped / no_items / script_failed / dispatch_failed / expired), `trigger_source`, the items sent, the rendered prompt, the reason, and the session it opened |
+| `automation_seen_keys` | Dedupe keys already handed to the agent (`(automation_id, dedupe_key)` unique), written only after a successful dispatch |
 | `app_settings` | UI/runtime prefs persisted by the app |
 | `departments` | Org structure for the org-chart UI; `default_engine_profile_id` (`0` = follow the parent) |
 | `projects`, `project_agents`, `project_locations` | Projects (`default_device_fingerprint`), their member agents, and working-directory locations |
@@ -87,7 +89,7 @@ Tip: toggle **Settings → Version & Updates → Debug Logging** to enable debug
 
 **"Chat lost its history"** → `sqlite3 "$DB" "SELECT id, agent_id, updatetime FROM chat_sessions WHERE id=<sid>;"` then count messages; cross-check `agentre.log` around the timestamp for the calling `chat_svc/...` line.
 
-**"Hook execution keeps warning"** → grep `agentre.log` for `caller":"hook_svc`; inspect recent hook state with `SELECT id, name, last_status, last_error FROM hooks ORDER BY last_run_at DESC;`, then query `hook_events` by `hook_id` for output/failure records.
+**"An automation is not firing / keeps failing"** → grep `agentre.log` for `caller":"automation_svc`: every trigger logs `automation_svc.Trigger: run outcome` (`automationId`, `runId`, `trigger`, `outcome`, `status`, `itemCount`), and a failing data source logs a warn with the exit code. Then read its runs: `sqlite3 "$DB" "SELECT id, run_status, trigger_source, fired_at, reason FROM automation_runs WHERE automation_id=<id> ORDER BY fired_at DESC LIMIT 10;"`. `run_status = script_failed` carries the script's exit code / stderr in `reason`; `dispatch_failed` carries the dispatch rule's reason (no eligible device, deleted agent, rejected override); `skipped` means the previous run was still going. A scheduled automation only fires on the device it names in `automations.execution_device_fingerprint` — on any other device the scheduler only advances `next_run_at`.
 
 **"DB looks stale after pulling main"** → diff applied vs. expected migrations:
 ```bash
@@ -108,7 +110,7 @@ Missing ids ⇒ relaunch the app to run `RunMigrations`; never hand-insert into 
 - **Writing to the DB while the app is running.** SQLite holds a write lock; either close the app or use `BEGIN IMMEDIATE` and accept `database is locked`. Read-only is fine.
 - **Editing rows directly to "fix" a bug.** That hides the producer-side bug ([develop.md](./develop.md#fix-discipline-hard-constraint)). Reproduce, then fix the Go code + add a regression test against sqlmock.
 - **Trusting `agentre.log` after a crash.** zap may buffer the last few lines. Prefer `error.log` for fatals, or turn on **Debug Logging** (Settings → Version & Updates) and reproduce.
-- **Greppping with single quotes on a JSON field.** `grep '"caller":"hook_svc'` works; `grep "caller":"hook_svc"` does not (shell eats the quotes). Use `-F` for fixed strings.
+- **Greppping with single quotes on a JSON field.** `grep '"caller":"automation_svc'` works; `grep "caller":"automation_svc"` does not (shell eats the quotes). Use `-F` for fixed strings.
 - **`cp`-ing `agentre.db` alone as a "backup".** The database runs in WAL mode ([architecture.md](./architecture.md#database-and-migrations)), so recent commits may still live in `agentre.db-wal` and a lone copy is not a consistent snapshot. Copy the `-wal` / `-shm` sidecars along with it, or take the snapshot with `sqlite3 "$DB" "VACUUM INTO '/path/to/backup.db'"`.
 - **Opening a copy that sits on a read-only medium.** WAL needs to create `-shm` next to the database, so the *directory* has to be writable — copying the DB to read-only media makes it unopenable rather than read-only.
 - **Confusing this DB with test DBs.** Repository/service unit tests use mocks (sqlmock uses a MySQL dialect) and never touch `$DB`; the two exemptions in [testing.md](./testing.md#test-stack) (`internal/bootstrap/cago_test.go` and `internal/daemon/daemon_test.go`) create isolated temporary SQLite databases, not this runtime DB. Bugs you reproduce here are real runtime state, not test fixtures.

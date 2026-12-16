@@ -1488,7 +1488,7 @@ describe("CommandPalette — navigation source (BDD)", () => {
       "Chat",
       "Board",
       "Organization",
-      "Hooks",
+      "Automations",
       "Memory",
       "Plugins",
       "Plugin Market",

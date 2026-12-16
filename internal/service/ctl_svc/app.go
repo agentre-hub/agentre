@@ -94,9 +94,13 @@ func (h *ctlHandler) serveAppWrite(w http.ResponseWriter, r *http.Request, cred 
 	case CallerSession:
 		h.approveAppInSession(w, r, plan)
 	default:
-		h.approveInDesktop(w, r, approvalInput(plan.command, plan.change, nil), plan.info, func(ctx context.Context) {
-			_, _ = h.executeAppWrite(ctx, w, r, plan)
-		})
+		h.approveInDesktop(w, r, approvalRequest{
+			input: approvalInput(plan.command, plan.change, nil),
+			execute: func(ctx context.Context, w http.ResponseWriter) (string, error) {
+				_, err := h.executeAppWrite(ctx, w, r, plan)
+				return "", err
+			},
+		}, callerInfoOf(plan.info))
 	}
 }
 

@@ -22,6 +22,7 @@ import {
   DialogShellBody,
   DialogShellFooter,
   DialogShellHeader,
+  isCtlAutomationRun,
 } from "@agentre-hub/agentre-ui";
 import type { CtlChangeListProps } from "@agentre-hub/agentre-ui";
 
@@ -74,13 +75,14 @@ export function ExternalApprovalDialog(): React.ReactElement | null {
         if (next.length > prevCountRef.current && !isWindowFocused()) {
           const newest = next[next.length - 1];
           if (newest) {
+            const process =
+              newest.caller?.parentProcess ??
+              t("externalApproval.unknownCaller");
             ShowNotification({
               title: t("externalApproval.notification.title"),
-              body: t("externalApproval.notification.body", {
-                process:
-                  newest.caller?.parentProcess ??
-                  t("externalApproval.unknownCaller"),
-              }),
+              body: isCtlAutomationRun(newest.changes)
+                ? t("externalApproval.notification.runBody", { process })
+                : t("externalApproval.notification.body", { process }),
               sessionId: 0,
             }).catch(() => {});
           }
@@ -136,6 +138,7 @@ function ExternalApprovalDialogBody({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const isDelete = isDeleteItem(item);
+  const isAutomationRun = isCtlAutomationRun(item.changes);
 
   const answer = (allow: boolean) => {
     if (submitting) return;
@@ -169,7 +172,9 @@ function ExternalApprovalDialogBody({
                 (isDelete ? "text-destructive" : "text-status-waiting")
               }
             />
-            {t("externalApproval.title")}
+            {isAutomationRun
+              ? t("externalApproval.runTitle")
+              : t("externalApproval.title")}
           </span>
         }
         subtitle={

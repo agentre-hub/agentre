@@ -226,7 +226,7 @@ describe("OrgToolList（只吃 props）", () => {
       screen.getByRole("button", { name: "Revoke Org Structure" }),
     ).toHaveTextContent("Granted");
     expect(
-      screen.getByRole("button", { name: "Grant Script Hooks" }),
+      screen.getByRole("button", { name: "Grant Automations" }),
     ).toHaveTextContent("Grant");
   });
 

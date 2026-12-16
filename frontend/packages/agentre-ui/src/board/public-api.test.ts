@@ -40,3 +40,21 @@ describe("看板呈现件的对外契约", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("自动化页外壳的对外契约", () => {
+  it("外壳组件、编辑器、区块卡、状态常量与格式化辅助都从 barrel 出得去", () => {
+    const missing = [
+      "AutomationPage",
+      "AutomationEditor",
+      "AutomationSectionCard",
+      "AUTOMATION_RUN_STATUSES",
+      "AUTOMATION_TRIGGERS",
+      "AUTOMATION_TIMEZONES",
+      "formatAutomationClock",
+      "formatAutomationDuration",
+      "formatAutomationTriggerSummary",
+    ].filter((name) => !(name in pkg));
+
+    expect(missing).toEqual([]);
+  });
+});

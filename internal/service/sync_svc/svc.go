@@ -142,6 +142,10 @@ type service struct {
 	connectListeners []func(ctx context.Context)
 	// presenceListeners 是账号的设备清单变了（上线、配对或移除）时要通知的旁听者 (DevicePresenceObserver)。
 	presenceListeners []func()
+	// inboxListeners 是收件箱提醒点名本机时要通知的旁听者 (AutomationInboxObserver)。
+	inboxListeners []func(ctx context.Context)
+	// cadenceListeners 是同步节奏上的旁听者 (CadenceObserver)。
+	cadenceListeners []func(ctx context.Context)
 	// doneCh 在轮询循环（连同它带起来的实时通道）真的退出之后关闭。Stop 等它：
 	// 一个「已经返回、后台却还在写」的 Stop 是句空话，测试也就无从在停机之后
 	// 如实读状态。
@@ -294,6 +298,7 @@ func (s *service) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				s.notifyCadence(ctx)
 				if syncOff.due() {
 					err := s.syncOnce(ctx, true)
 					syncOff.settle(err, false)
@@ -313,6 +318,23 @@ func (s *service) Start(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// OnCadence 见 CadenceObserver。
+func (s *service) OnCadence(fn func(ctx context.Context)) {
+	s.mu.Lock()
+	s.cadenceListeners = append(s.cadenceListeners, fn)
+	s.mu.Unlock()
+}
+
+// notifyCadence 在后台通知每一个节奏旁听者:它们做的事(拉收件箱、重试上报)不能拖住同步。
+func (s *service) notifyCadence(ctx context.Context) {
+	s.mu.Lock()
+	listeners := append([]func(context.Context){}, s.cadenceListeners...)
+	s.mu.Unlock()
+	for _, fn := range listeners {
+		s.background(func() { fn(ctx) })
+	}
 }
 
 // tickEvery 是轮询周期。零值（直接构造的引擎，包括测试替身）按生产的 30 秒算。

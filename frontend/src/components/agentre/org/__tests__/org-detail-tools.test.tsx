@@ -123,24 +123,24 @@ describe("OrgDetailAgent tool list", () => {
 
     const rows = await toolRows();
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent("Script Hooks");
+    expect(rows[0]).toHaveTextContent("Automations");
     expect(rows[0]).toHaveAttribute("data-granted", "true");
     expect(rows[1]).toHaveAttribute("data-granted", "false");
     expect(rows[2]).toHaveAttribute("data-granted", "false");
     // 一行里有名字、一句话能力和动作按钮 —— 能力是**一句话**，不是一整段说明
     // （规格决策 11）。
     expect(rows[0]).toHaveTextContent(
-      "Author, dry-run and cron-schedule scripts",
+      "Run agents on a schedule, webhook or on demand",
     );
     expect(
-      within(rows[0]).getByRole("button", { name: "Revoke Script Hooks" }),
+      within(rows[0]).getByRole("button", { name: "Revoke Automations" }),
     ).toBeInTheDocument();
     expect(
       within(rows[1]).getByRole("button", { name: /^Grant / }),
     ).toBeInTheDocument();
   });
 
-  it("Given the approval-gated tools, When they are granted, Then both 组织架构 and 脚本 Hook carry the approval mark", async () => {
+  it("Given the approval-gated tools, When they are granted, Then both 组织架构 and 自动化 carry the approval mark", async () => {
     renderPanel(
       [
         { key: "org", enabled: true },
@@ -157,7 +157,7 @@ describe("OrgDetailAgent tool list", () => {
       within(byName("Org Structure")!).getByText("Approval"),
     ).toBeInTheDocument();
     expect(
-      within(byName("Script Hooks")!).getByText("Approval"),
+      within(byName("Automations")!).getByText("Approval"),
     ).toBeInTheDocument();
     expect(
       within(byName("Call Sub-agent")!).queryByText("Approval"),

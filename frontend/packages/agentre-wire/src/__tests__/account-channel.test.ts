@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AccountChannelAutomationInbox,
   AccountChannelSyncVersion,
   ProtobufAccountChannelCodec,
 } from "../index";
@@ -30,5 +31,33 @@ describe("account channel wire contract", () => {
     expect(() =>
       ProtobufAccountChannelCodec.decode(Uint8Array.from([0x0a, 0xff])),
     ).toThrow();
+  });
+
+  it("given an automation inbox signal with fingerprints, when protobuf encodes and decodes it, then fingerprints round-trip", () => {
+    const payload = ProtobufAccountChannelCodec.encode({
+      type: AccountChannelAutomationInbox,
+      version: 0,
+      deviceFingerprints: ["fp-desktop-a", "fp-desktop-b"],
+    });
+
+    expect(ProtobufAccountChannelCodec.decode(payload)).toEqual({
+      type: AccountChannelAutomationInbox,
+      version: 0,
+      deviceFingerprints: ["fp-desktop-a", "fp-desktop-b"],
+    });
+  });
+
+  it("given an automation inbox signal with no fingerprints, when protobuf encodes and decodes it, then it yields an empty list", () => {
+    const payload = ProtobufAccountChannelCodec.encode({
+      type: AccountChannelAutomationInbox,
+      version: 0,
+      deviceFingerprints: [],
+    });
+
+    expect(ProtobufAccountChannelCodec.decode(payload)).toEqual({
+      type: AccountChannelAutomationInbox,
+      version: 0,
+      deviceFingerprints: [],
+    });
   });
 });

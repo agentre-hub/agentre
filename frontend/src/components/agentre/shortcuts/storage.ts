@@ -5,6 +5,11 @@ import type { KeyChord, ModifierKind } from "./types";
 export const STORAGE_KEY = "agentre.shortcuts";
 const CURRENT_VERSION = 1;
 
+/** 历史重命名的动作 id 映射，读入旧存储时保留用户自定义快捷键绑定。 */
+const LEGACY_ACTION_ID_REDIRECTS: Readonly<Record<string, string>> = {
+  "nav.hooks": "nav.automations",
+};
+
 const VALID_KEY_RE = /^[A-Z0-9,]$/;
 
 type StoredShape = {
@@ -61,14 +66,26 @@ export function loadShortcutsState(): ShortcutsState {
   const bindings = new Map(defaults);
   const overrides = parsed.bindings;
   if (overrides && typeof overrides === "object") {
-    for (const [id, rawChord] of Object.entries(overrides)) {
+    const record = overrides as Record<string, unknown>;
+    for (const [rawId, rawChord] of Object.entries(record)) {
+      const redirected = LEGACY_ACTION_ID_REDIRECTS[rawId];
+      // 如果新 id 已经有显式覆盖，不再被历史旧键覆盖。
+      if (
+        redirected &&
+        Object.prototype.hasOwnProperty.call(record, redirected)
+      ) {
+        continue;
+      }
+      const id = redirected ?? rawId;
       if (!getDef(id)) {
-        console.warn(`[shortcuts] unknown action id "${id}"; dropping.`);
+        console.warn(`[shortcuts] unknown action id "${rawId}"; dropping.`);
         continue;
       }
       const chord = parseChord(rawChord);
       if (!chord) {
-        console.warn(`[shortcuts] invalid chord for "${id}"; using default.`);
+        console.warn(
+          `[shortcuts] invalid chord for "${rawId}"; using default.`,
+        );
         continue;
       }
       bindings.set(id, chord);

@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
 	"github.com/agentre-hub/agentre/internal/pkg/tunnelheader"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -44,9 +48,13 @@ import (
 const (
 	ctlResourcesPath = "/ctl/v1/resources"
 	ctlSendPath      = "/ctl/v1/send"
+	// ctlAutomationRunPath 是 agrctl 的 `run automation`（桌面端 ctl_svc 的 automation-run）。
+	ctlAutomationRunPath = "/ctl/v1/automation-run"
 	// serverResourcesPath 是 server 执行者的设备 Bearer 接口。send 不经 server:控制台拥有的
 	// 会话由这台 agentred 自己以账号对端身份执行(ctlproxy_console.go)。
 	serverResourcesPath = "/v1/ctl/resources"
+	// serverAutomationRunPath 是 server 执行者的运行接口（与桌面端同一份 JSON 契约）。
+	serverAutomationRunPath = "/v1/ctl/automation-run"
 	// ctlApprovalPendingHeader 是挂起等审批前那个 102 里的头,与桌面端
 	// ctl_svc.ApprovalPendingHeader、agrctl 的 approvalPendingHeader 同值。
 	ctlApprovalPendingHeader = "Agentre-Ctl-Approval"
@@ -148,6 +156,8 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case ctlResourcesPath:
 		p.serveConsoleResources(w, r, owner, body)
+	case ctlAutomationRunPath:
+		p.serveConsoleAutomationRun(w, r, owner, body)
 	case ctlSendPath:
 		p.serveConsoleSend(w, r, owner, body)
 	default:
@@ -177,7 +187,7 @@ func (p *ctlProxy) forwardToDesktop(w http.ResponseWriter, r *http.Request, owne
 	headers["Authorization"] = []string{"Bearer " + owner.desktop.Token}
 	delete(headers, ctlBindToolCallHeader)
 	delete(headers, ctlBindBackgroundHeader)
-	if r.URL.Path == ctlResourcesPath && awaitsCtlApproval(body) {
+	if needsCtlApproval(r.URL.Path, body) {
 		announceCtlPending(w, fmt.Sprintf("session=%d", owner.desktop.DesktopSessionID))
 	}
 	var bound string
@@ -315,6 +325,16 @@ func logCtlNotBound(ctx context.Context, where string, owner ctlSession, reason 
 		zap.String("conversationId", owner.conversationID), zap.String("reason", reason))
 }
 
+// needsCtlApproval 判断转发前是否先替桌面端报出等待行：要审批的资源写入，以及每一次运行
+// （转发时携带的是桌面端自己的会话 token，桌面端会在那条会话里出审批卡）。记忆写入免审批，
+// 读请求不需要。
+func needsCtlApproval(path string, body []byte) bool {
+	if path == ctlAutomationRunPath {
+		return true
+	}
+	return path == ctlResourcesPath && awaitsCtlApproval(body)
+}
+
 // awaitsCtlApproval 判断请求是不是一次要审批的写入(要发等待行)。记忆写入在会话里免审批
 // (spec 2026-11-11 决策 10),由桌面端直接执行,不发。解不开的正文交给执行者报错。
 func awaitsCtlApproval(body []byte) bool {
@@ -345,21 +365,235 @@ func (p *ctlProxy) serveConsoleResources(w http.ResponseWriter, r *http.Request,
 	p.approveConsoleWrite(w, r, owner, write, body)
 }
 
+// consoleRunRequest 是运行请求里代理要看的那几项（其余原样交给 server）。
+type consoleRunRequest struct {
+	AutomationID int64  `json:"automationId"`
+	DryRun       bool   `json:"dryRun"`
+	Command      string `json:"command"`
+}
+
+// serveConsoleAutomationRun:控制台拥有的会话里 `agrctl run automation` 在本轮出审批卡，批准
+// 后才把运行请求交给 server 的收件箱接口。卡上的事实（哪条自动化、哪个 Agent、哪台设备、
+// 哪个引擎配置）只能来自 server 自己的答案：运行请求里只有 id 与调用方写的一行字。试运行
+// 只能在执行设备上，agentred 从不做执行设备，所以在任何读之前就以可改的请求错误拒绝
+// （agrctl 据此以用法错误退出并说出原因）。
+func (p *ctlProxy) serveConsoleAutomationRun(w http.ResponseWriter, r *http.Request, owner ctlSession, body []byte) {
+	var req consoleRunRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeCtlErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.AutomationID <= 0 {
+		writeCtlErr(w, http.StatusBadRequest, "automationId is required")
+		return
+	}
+	if req.DryRun {
+		writeCtlErr(w, http.StatusUnprocessableEntity,
+			"a dry run needs the automation's execution device; this session runs on agentred, which cannot run automations")
+		return
+	}
+	if owner.turn == nil {
+		writeCtlErr(w, http.StatusConflict, "cannot ask for approval in this session: no turn is running")
+		return
+	}
+	doc, facts, err := p.consoleRunFacts(r.Context(), req.AutomationID)
+	if err != nil {
+		p.writeConsoleRunFactsErr(w, r.Context(), owner, req.AutomationID, err)
+		return
+	}
+	command := strings.TrimSpace(req.Command)
+	if command == "" {
+		command = fmt.Sprintf("agrctl run automation #%d", req.AutomationID)
+	}
+	card := &transcriptblocks.ToolApprovalBlock{
+		ToolKey:   agenttool.KeyCtl,
+		RequestID: uuid.NewString(),
+		ToolName:  "ctl_run_automation",
+		ToolInput: transcriptblocks.CtlApprovalInput{
+			Command: ctldoc.RedactAutomationSecrets(command, doc),
+			Changes: []transcriptblocks.CtlApprovalChange{transcriptblocks.AutomationRunCard(doc, false, facts)},
+		}.ToolInput(),
+		Status: "pending",
+	}
+	p.consoleApproval(w, r, owner, serverAutomationRunPath, body, card, ctlAutomationRunResultText)
+}
+
+// consoleRunFacts 把一张运行卡要的事实从 server 的回答里取全：先按 id 取定义，再按定义里的
+// 引用取 Agent 与引擎配置的名字。任何一步失败都不该出卡——卡上的事实不能是猜的，更不能是
+// 调用方自己写的。
+func (p *ctlProxy) consoleRunFacts(ctx context.Context, automationID int64) (*agentrewire.CtlAutomation, transcriptblocks.AutomationRunFacts, error) {
+	resource, err := p.consoleGet(ctx, agentrewire.CtlKind_CTL_KIND_AUTOMATION, automationID)
+	if err != nil {
+		return nil, transcriptblocks.AutomationRunFacts{}, err
+	}
+	doc := resource.GetAutomation()
+	if doc == nil {
+		return nil, transcriptblocks.AutomationRunFacts{}, &ctlServerRefusal{
+			status: http.StatusNotFound,
+			body:   []byte(fmt.Sprintf(`{"error":"automation #%d not found"}`, automationID)),
+		}
+	}
+	agents, err := p.consoleNames(ctx, agentrewire.CtlKind_CTL_KIND_AGENT)
+	if err != nil {
+		return nil, transcriptblocks.AutomationRunFacts{}, err
+	}
+	facts := transcriptblocks.AutomationRunFacts{
+		AgentName:       consoleName(agents, doc.GetAgentId()),
+		SessionDevice:   doc.GetDeviceName(),
+		ExecutionDevice: doc.GetExecutionDeviceName(),
+		// agentred 从不做执行设备：这次运行交给 server 的收件箱，再由执行设备跑。
+		ExecutionDeviceIsCurrent: false,
+	}
+	if doc.GetEngineId() != 0 {
+		engines, err := p.consoleNames(ctx, agentrewire.CtlKind_CTL_KIND_ENGINE)
+		if err != nil {
+			return nil, transcriptblocks.AutomationRunFacts{}, err
+		}
+		facts.EngineName = consoleName(engines, doc.GetEngineId())
+	}
+	return doc, facts, nil
+}
+
+// ctlServerRefusal 是 server 对一次资源读的拒绝：状态码与正文原样交回 agrctl（与读请求的
+// 转发同一条规则）。
+type ctlServerRefusal struct {
+	status int
+	body   []byte
+}
+
+func (e *ctlServerRefusal) Error() string {
+	return fmt.Sprintf("server answered %d", e.status)
+}
+
+// writeConsoleRunFactsErr 把取事实的失败交回 agrctl：server 的拒绝原样透出（404 的正文就是
+// server 说的那句话），连不上按 503 / 502。
+func (p *ctlProxy) writeConsoleRunFactsErr(w http.ResponseWriter, ctx context.Context, owner ctlSession, automationID int64, err error) {
+	var refusal *ctlServerRefusal
+	if errors.As(err, &refusal) {
+		logger.Ctx(ctx).Warn("handlers.ctlProxy.serveConsoleAutomationRun: no card without the server's definition",
+			zap.String("conversationId", owner.conversationID),
+			zap.Int64("automationId", automationID), zap.Int("status", refusal.status))
+		writeCtlRaw(w, refusal.status, refusal.body)
+		return
+	}
+	p.writeServerErr(w, ctx, owner, err)
+}
+
+// consoleGet 按 id 取一条资源详情，答案只认 server 的。
+func (p *ctlProxy) consoleGet(ctx context.Context, kind agentrewire.CtlKind, id int64) (*agentrewire.CtlResource, error) {
+	body, err := protojson.Marshal(&agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_Get{Get: &agentrewire.CtlGetRequest{Kind: kind, Id: id}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resp agentrewire.CtlResponse
+	if err := p.consoleRead(ctx, body, &resp); err != nil {
+		return nil, err
+	}
+	return resp.GetGet().GetResource(), nil
+}
+
+// consoleNames 取一类资源的 id → 名字；卡上写名字，不写内部 id。
+func (p *ctlProxy) consoleNames(ctx context.Context, kind agentrewire.CtlKind) (map[int64]string, error) {
+	body, err := protojson.Marshal(&agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_List{List: &agentrewire.CtlListRequest{Kind: kind}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resp agentrewire.CtlResponse
+	if err := p.consoleRead(ctx, body, &resp); err != nil {
+		return nil, err
+	}
+	out := make(map[int64]string, len(resp.GetList().GetItems()))
+	for _, it := range resp.GetList().GetItems() {
+		out[ctlResourceID(it)] = ctlResourceName(it)
+	}
+	return out, nil
+}
+
+// consoleRead 发一次只为出卡的资源读：非 200 原样透出，解不开的正文也算失败。
+func (p *ctlProxy) consoleRead(ctx context.Context, body []byte, out *agentrewire.CtlResponse) error {
+	status, raw, err := p.postServer(ctx, serverResourcesPath, body)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return &ctlServerRefusal{status: status, body: raw}
+	}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("decode the server's resources answer: %w", err)
+	}
+	return nil
+}
+
+// consoleName 是引用在卡上的写法：清单里没有就写 #id（与写入卡一致）。
+func consoleName(names map[int64]string, id int64) string {
+	return cmp.Or(names[id], "#"+strconv.FormatInt(id, 10))
+}
+
+// ctlResourceID / ctlResourceName 是列表里一条资源的 id 与名字：出卡只需要 Agent、引擎配置
+// 与自动化这三种，其余资源类型在这里没有读者。
+func ctlResourceID(r *agentrewire.CtlResource) int64 {
+	switch d := r.GetDoc().(type) {
+	case *agentrewire.CtlResource_Agent:
+		return d.Agent.GetId()
+	case *agentrewire.CtlResource_Engine:
+		return d.Engine.GetId()
+	case *agentrewire.CtlResource_Automation:
+		return d.Automation.GetId()
+	}
+	return 0
+}
+
+func ctlResourceName(r *agentrewire.CtlResource) string {
+	switch d := r.GetDoc().(type) {
+	case *agentrewire.CtlResource_Agent:
+		return d.Agent.GetName()
+	case *agentrewire.CtlResource_Engine:
+		return d.Engine.GetName()
+	case *agentrewire.CtlResource_Automation:
+		return d.Automation.GetName()
+	}
+	return ""
+}
+
+// ctlAutomationRunResultText 是批准并交给 server 之后卡上的结果行：措辞与桌面端执行者共用
+// 同一个写法（transcriptblocks.AutomationRunResultText），这里只负责读 server 的应答。
+func ctlAutomationRunResultText(raw []byte) string {
+	var out struct {
+		Outcome      string `json:"outcome"`
+		Reason       string `json:"reason"`
+		DeviceName   string `json:"deviceName"`
+		DeviceOnline bool   `json:"deviceOnline"`
+	}
+	_ = json.Unmarshal(raw, &out) // 读不懂就当没有结果词：卡上写「已提交运行」
+	return transcriptblocks.AutomationRunResultText(out.Outcome, out.Reason, out.DeviceName, out.DeviceOnline)
+}
+
 // approveConsoleWrite:预览(server 算变更清单)→ 本会话审批卡 → 批准后提交 server。
 func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, owner ctlSession, write *agentrewire.CtlWriteRequest, body []byte) {
-	ctx := r.Context()
-	preview, ok := p.previewConsoleWrite(w, ctx, owner, body)
+	preview, ok := p.previewConsoleWrite(w, r.Context(), owner, body)
 	if !ok {
 		return
 	}
-	requestID := uuid.NewString()
 	card := &transcriptblocks.ToolApprovalBlock{
 		ToolKey:   agenttool.KeyCtl,
-		RequestID: requestID,
+		RequestID: uuid.NewString(),
 		ToolName:  "ctl_" + transcriptblocks.CtlOpName(write.GetOp()) + "_" + transcriptblocks.CtlKindNames[write.GetKind()],
 		ToolInput: ctlApprovalInput(transcriptblocks.RedactCtlCommand(write), preview.GetChanges()).ToolInput(),
 		Status:    "pending",
 	}
+	p.consoleApproval(w, r, owner, serverResourcesPath, body, card,
+		func(raw []byte) string { return ctlResultText(raw, preview) })
+}
+
+// consoleApproval 是控制台拥有的会话里一次「先在本轮出审批卡、批准后才交给 server」的动作：
+// 资源写入与自动化运行共用这一段——server 路径、卡的内容与批准后卡上的结果行由调用方给。
+func (p *ctlProxy) consoleApproval(w http.ResponseWriter, r *http.Request, owner ctlSession, serverPath string, body []byte, card *transcriptblocks.ToolApprovalBlock, resultText func(raw []byte) string) {
+	ctx := r.Context()
+	requestID := card.RequestID
 	ch := p.deps.Sessions.beginWait(owner.conversationID, card, owner.turn.ended())
 	sessionID, err := owner.turn.beginApproval(ctx, card)
 	if err != nil {
@@ -369,31 +603,31 @@ func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, o
 	}
 	log := logger.Ctx(ctx).With(zap.String("conversationId", owner.conversationID),
 		zap.Int64("sessionId", sessionID), zap.String("requestId", requestID),
-		zap.String("op", write.GetOp().String()), zap.String("kind", write.GetKind().String()))
-	log.Info("handlers.ctlProxy.approveConsoleWrite: awaiting approval")
+		zap.String("tool", card.ToolName), zap.String("serverPath", serverPath))
+	log.Info("handlers.ctlProxy.consoleApproval: awaiting approval")
 	announceCtlPending(w, fmt.Sprintf("session=%d", sessionID))
 
 	dec, answered := p.awaitAnswer(ctx, ch, requestID, owner.turn.ended())
 	switch {
 	case !answered && isClosed(owner.turn.ended()):
 		// 这一轮先收口了:卡已随收口记成 expired,不再提交。
-		log.Info("handlers.ctlProxy.approveConsoleWrite: turn ended before an answer")
+		log.Info("handlers.ctlProxy.consoleApproval: turn ended before an answer")
 		writeCtlErr(w, http.StatusConflict, "the turn ended before the approval was answered")
 	case !answered && ctx.Err() != nil:
 		// agrctl 走了(被杀 / 轮次中止):卡就此作废,请求 ctx 已死,落库用新的。
 		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "expired", "", agenttool.Decision{})
-		log.Info("handlers.ctlProxy.approveConsoleWrite: caller gone")
+		log.Info("handlers.ctlProxy.consoleApproval: caller gone")
 	case !dec.Allowed():
 		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
 		owner.turn.resolveApproval(ctx, requestID, "denied", "", dec)
-		log.Info("handlers.ctlProxy.approveConsoleWrite: rejected")
+		log.Info("handlers.ctlProxy.consoleApproval: rejected")
 		writeCtlErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
 	default:
 		// ctl 写操作不开放 session/always，非 deny 决议收敛为 once。
 		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
-		// 人已经批准了:之后 agrctl 断开也把写入做完、把结果落到卡上(ctx 脱离请求的取消)。
+		// 人已经批准了:之后 agrctl 断开也把这次动作做完、把结果落到卡上(ctx 脱离请求的取消)。
 		ctx := context.WithoutCancel(ctx)
-		status, raw, err := p.postServer(ctx, serverResourcesPath, body)
+		status, raw, err := p.postServer(ctx, serverPath, body)
 		switch {
 		case err != nil:
 			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error(), dec)
@@ -401,12 +635,12 @@ func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, o
 			return
 		case status != http.StatusOK:
 			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw), dec)
-			log.Warn("handlers.ctlProxy.approveConsoleWrite: server refused the write", zap.Int("status", status))
+			log.Warn("handlers.ctlProxy.consoleApproval: server refused", zap.Int("status", status))
 			writeCtlRaw(w, status, raw)
 			return
 		}
-		owner.turn.resolveApproval(ctx, requestID, "approved", ctlResultText(raw, preview), dec)
-		log.Info("handlers.ctlProxy.approveConsoleWrite: written")
+		owner.turn.resolveApproval(ctx, requestID, "approved", resultText(raw), dec)
+		log.Info("handlers.ctlProxy.consoleApproval: done")
 		writeCtlRaw(w, http.StatusOK, raw)
 	}
 }

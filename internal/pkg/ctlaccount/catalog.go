@@ -208,6 +208,8 @@ func KindName(kind agentrewire.CtlKind) string {
 		return "memory"
 	case agentrewire.CtlKind_CTL_KIND_APP:
 		return "app"
+	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
+		return "automation"
 	}
 	return "resource"
 }
@@ -242,6 +244,8 @@ func DocOf(r *agentrewire.CtlResource) Doc {
 		return Doc{ID: d.Memory.GetId(), Name: d.Memory.GetSummary()}
 	case *agentrewire.CtlResource_App:
 		return Doc{StringID: d.App.GetId(), Name: d.App.GetName()}
+	case *agentrewire.CtlResource_Automation:
+		return Doc{ID: d.Automation.GetId(), Name: d.Automation.GetName()}
 	}
 	return Doc{}
 }

@@ -642,29 +642,72 @@ export const ConfirmQuit = windowBackedMock("ConfirmQuit", () =>
   Promise.resolve(),
 );
 
-// Hook bindings（脚本驱动 Hooks 页）。页面改成直接 import 这些绑定之后，缺一条就是
-// 「undefined 不是函数」——挂在 effect 里会把整页渲染打断，而不是像旧的
-// window.go 桥那样被 getBridgeMethod 的 catch 吞掉。
-export const LoadHooks = windowBackedMock("LoadHooks", () =>
-  Promise.resolve({ hooks: [], events: [] }),
+// Automation bindings（自动化页与侧栏监听）。默认返回空数据，测试按需经
+// window.go.app.App.* 覆盖。
+export const ListAutomations = windowBackedMock("ListAutomations", () =>
+  Promise.resolve([]),
 );
-export const CreateHook = windowBackedMock("CreateHook", () =>
+export const GetAutomation = windowBackedMock("GetAutomation", () =>
   Promise.resolve({ id: 0 }),
 );
-export const UpdateHook = windowBackedMock("UpdateHook", () =>
+export const CreateAutomation = windowBackedMock("CreateAutomation", () =>
   Promise.resolve({ id: 0 }),
 );
-export const DeleteHook = windowBackedMock("DeleteHook", () =>
+export const UpdateAutomation = windowBackedMock("UpdateAutomation", () =>
+  Promise.resolve({ id: 0 }),
+);
+export const DeleteAutomation = windowBackedMock("DeleteAutomation", () =>
   Promise.resolve(),
 );
-export const ToggleHook = windowBackedMock("ToggleHook", () =>
-  Promise.resolve({ id: 0 }),
+export const SetAutomationEnabled = windowBackedMock(
+  "SetAutomationEnabled",
+  () => Promise.resolve({ id: 0 }),
 );
-export const RunHook = windowBackedMock("RunHook", () =>
-  Promise.resolve({ events: [], newCount: 0, dupCount: 0, persisted: false }),
+export const RunAutomationNow = windowBackedMock("RunAutomationNow", () =>
+  Promise.resolve({
+    outcome: "started",
+    runId: 0,
+    status: "running",
+    reason: "",
+  }),
+);
+export const DryRunAutomation = windowBackedMock("DryRunAutomation", () =>
+  Promise.resolve({
+    exitCode: 0,
+    durationMs: 0,
+    timedOut: false,
+    failed: false,
+    reason: "",
+    stdout: "",
+    stderr: "",
+    parseError: "",
+    truncated: false,
+    items: [],
+    newCount: 0,
+    prompt: "",
+  }),
+);
+export const ListAutomationRuns = windowBackedMock("ListAutomationRuns", () =>
+  Promise.resolve([]),
 );
 export const ProbeInterpreters = windowBackedMock("ProbeInterpreters", () =>
   Promise.resolve([]),
+);
+export const ListAutomationExecDevices = windowBackedMock(
+  "ListAutomationExecDevices",
+  () => Promise.resolve(null),
+);
+export const GetAutomationWebhook = windowBackedMock(
+  "GetAutomationWebhook",
+  () => Promise.resolve({ url: "", hasSecret: false }),
+);
+export const RotateAutomationWebhook = windowBackedMock(
+  "RotateAutomationWebhook",
+  () => Promise.resolve({ url: "", hasSecret: false }),
+);
+export const SetAutomationWebhookSecret = windowBackedMock(
+  "SetAutomationWebhookSecret",
+  () => Promise.resolve({ url: "", hasSecret: false }),
 );
 
 // File drop bindings

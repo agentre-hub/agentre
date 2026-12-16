@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
+	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/migrations"
@@ -192,9 +194,11 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 	}
 
 	// 旧执行模型（按设备的后端、执行目标与它的本端顺序覆盖、按后端 × 设备的 CLI 路径）
-	// 被引擎配置 + 设备取代（spec 2026-11-25），全新库上一张都不该有。
+	// 被引擎配置 + 设备取代（spec 2026-11-25），全新库上一张都不该有。旧的脚本 Hook 两张表
+	// 被自动化取代（spec 2026-12-10 决策 18），同样不在全新库里留下。
 	for _, table := range []string{
 		"agent_backends", "agent_backend_cli_overlays", "agent_exec_targets", "agent_exec_target_overrides",
+		"hooks", "hook_events",
 	} {
 		if gormDB.Migrator().HasTable(table) {
 			t.Errorf("legacy table %q must not exist in the fresh baseline", table)
@@ -1559,6 +1563,42 @@ func snapshotSQLiteFile(t *testing.T, path string) sqlitesnap.Snapshot {
 	}
 	defer func() { _ = sqlDB.Close() }()
 	return sqlitesnap.Take(t, gormDB)
+}
+
+// Given 一次启动 When 装配完成 Then 自动化服务已经就位并接上了设备身份与脚本执行器：未登录时
+// 列表读得出来（执行设备就是本机），解释器清单来自真实的执行器。漏了这次装配，自动化页与
+// 调度器在后面全都会拿到 nil。
+func TestInitRegistersTheAutomationService(t *testing.T) {
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	t.Setenv("AGENTRE_ENV", "test")
+
+	runtime, err := Init(context.Background())
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(runtime.Close)
+
+	svc := automation_svc.Automation()
+	if svc == nil {
+		t.Fatal("automation_svc.Automation() is nil after Init")
+	}
+	items, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatalf("List() error = %v (the device identity port is not wired)", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("List() = %d items, want an empty list on a fresh database", len(items))
+	}
+	interpreters, err := svc.ProbeInterpreters(context.Background())
+	if err != nil {
+		t.Fatalf("ProbeInterpreters() error = %v", err)
+	}
+	if len(interpreters) == 0 {
+		t.Fatal("ProbeInterpreters() returned no interpreter")
+	}
+	if !slices.ContainsFunc(interpreters, func(o automation_svc.InterpreterOption) bool { return o.Key == "bash" }) {
+		t.Fatalf("ProbeInterpreters() = %+v, want the bash entry", interpreters)
+	}
 }
 
 // TestInitRegistersPluginAndAppReposAndExercisesRealSQLite 在真实 SQLite 上验证：

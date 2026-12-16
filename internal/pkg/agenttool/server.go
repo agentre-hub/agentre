@@ -29,6 +29,18 @@ func (e *RPCError) Error() string { return e.Message }
 // InvalidParams 造一个 -32602(参数非法)错误。
 func InvalidParams(msg string) error { return &RPCError{Code: -32602, Message: msg} }
 
+// ToolError 是「调用本身合法、执行结果就是失败」的错误(如「自动化不存在」):按 MCP 的
+// 约定它作为带 isError 的工具结果回给 agent,让 agent 读到原因自行纠错,而不是一次
+// JSON-RPC 协议错误。参数层面的错(缺 id)仍用 InvalidParams。
+type ToolError struct {
+	Message string
+}
+
+func (e *ToolError) Error() string { return e.Message }
+
+// ToolFailure 造一个可读的工具执行失败。
+func ToolFailure(msg string) error { return &ToolError{Message: msg} }
+
 // ServerConfig 是一个内置工具 MCP server 的宿主接线。骨架(令牌、信封、四个方法分支、
 // GET 405、bootstrap 窗口 503、工具开关实时校验)归 server;schema 与写操作分派归宿主。
 type ServerConfig struct {
@@ -41,7 +53,7 @@ type ServerConfig struct {
 	Write       *WriteGate             // 写工具审批闸门;nil = 本 server 没有写工具
 }
 
-// Server 是三个内置工具(org / hook / subagent)共用的 MCP-over-HTTP server 骨架。
+// Server 是三个内置工具(org / automation / subagent)共用的 MCP-over-HTTP server 骨架。
 //
 // 身份: 无状态签名 token,投递时塞进 mcp-config 的 Authorization header。Lookup 只验签
 // (无状态),工具开关由 tools/call 时实时查 DB(LookupAgent + ToolEnabled)判定 —— 用户
@@ -118,6 +130,11 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request, rpcID j
 	if h, isRead := s.cfg.Read[tool]; isRead {
 		text, err := h(r.Context(), ref, rawArgs)
 		if err != nil {
+			var toolErr *ToolError
+			if errors.As(err, &toolErr) {
+				writeRPCResult(w, rpcID, errorResult(toolErr.Message))
+				return
+			}
 			var rpcErr *RPCError
 			if errors.As(err, &rpcErr) {
 				writeRPCError(w, rpcID, rpcErr.Code, rpcErr.Message)
@@ -163,6 +180,14 @@ func writeRPCResult(w http.ResponseWriter, id json.RawMessage, result any) {
 func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}})
+}
+
+// errorResult 把一段可读原因包成失败的工具结果(agent 据此纠错,不当作协议失败)。
+func errorResult(text string) map[string]any {
+	return map[string]any{
+		"content": []any{map[string]any{"type": "text", "text": text}},
+		"isError": true,
+	}
 }
 
 // textResult 把一段文本包成 MCP tool result 结构。

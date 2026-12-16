@@ -173,6 +173,12 @@ func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
 		}
 	}
 	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	// 解释器的取值只有注册表里那几个：python3 / zsh 都不是，文档里出现会让人写出跑不了的脚本。
+	for _, banned := range []string{"python3", "zsh"} {
+		if strings.Contains(skill, banned) || strings.Contains(commands, banned) {
+			t.Fatalf("the skill mentions %q, which is not an interpreter key", banned)
+		}
+	}
 	for _, want := range []string{
 		"update agent reviewer --model openai/gpt-5.1-mini --effort high",
 		"update agent coder --cli-model sonnet",
@@ -198,6 +204,50 @@ func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
 	for _, want := range []string{
 		"marked `(CLI default)`",
 		"`CLI default (model not resolved: <reason>)`",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
+// TestAssets_SkillDocumentsAutomations 守卫 spec 2026-12-10「agrctl」：automation 资源的
+// 增删改查、触发摘要与设备列、密钥环境变量只在终端里取值、Webhook 只在界面管理，都写进了技能。
+func TestAssets_SkillDocumentsAutomations(t *testing.T) {
+	skill := strings.Join(strings.Fields(assetSkillMD()), " ")
+	for _, want := range []string{
+		"`list automations`",
+		"get automation <name|id>",
+		"create automation --name",
+		"`--secret-env KEY`",
+		"managed in the automation editor",
+		"written in double braces",
+		"`--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`",
+		"`--script-file` defaults it to `bash`",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Fatalf("SKILL.md does not document %q", want)
+		}
+	}
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	// 解释器的取值只有注册表里那几个：python3 / zsh 都不是，文档里出现会让人写出跑不了的脚本。
+	for _, banned := range []string{"python3", "zsh"} {
+		if strings.Contains(skill, banned) || strings.Contains(commands, banned) {
+			t.Fatalf("the skill mentions %q, which is not an interpreter key", banned)
+		}
+	}
+	for _, want := range []string{
+		"| `automation` | id or name (unique) |",
+		"`ID`, `NAME`, `ENABLED`, `TRIGGER`, `AGENT`, `DEVICE`, `LAST RUN`",
+		"`this device` when it is the machine you are on",
+		"the last 5 runs, which carry the reason but never the prompt",
+		"a new automation is enabled unless `--disable` is given",
+		"There is no `--secret-env KEY=VALUE` form",
+		"`--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`",
+		"`--script-file` defaults it to `bash`",
+		"this computer's IANA time zone",
+		"an unknown or ambiguous name is a usage error",
+		"writing `webhookEnabled` fails with a message saying so",
 	} {
 		if !strings.Contains(commands, want) {
 			t.Fatalf("commands.md does not document %q", want)

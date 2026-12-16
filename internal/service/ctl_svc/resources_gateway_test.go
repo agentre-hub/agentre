@@ -87,3 +87,15 @@ func TestModelDocFrom(t *testing.T) {
 		ContextWindow: 200000, MaxOutput: 32000, Enabled: true, IsDefault: true, TextOnly: true, BackendRefs: 1,
 	}, got)
 }
+
+// 生产网关要把设备清单接上：自动化的两个设备字段靠它把名字解析成指纹，也靠它把指纹写回名字。
+func TestProductionResources_GivenDeviceFieldsThenTheDeviceCatalogIsWired(t *testing.T) {
+	res := ProductionResources()
+	if res.Devices == nil {
+		t.Fatal("设备清单没接上：自动化的设备字段就只剩指纹可写")
+	}
+	automations, ok := res.Automations.(automationSvcResources)
+	if !ok || automations.devices == nil {
+		t.Fatalf("自动化读网关没接设备清单：%T %+v", res.Automations, automations.devices)
+	}
+}

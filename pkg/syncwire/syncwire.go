@@ -51,6 +51,9 @@ const (
 	KindLabel      = "label"
 	KindIssue      = "issue"
 	KindIssueLabel = "issue_label"
+	// KindAutomation 是自动化定义（定时 / Webhook / 手动 / 远程触发后调用 Agent）。
+	// 执行归属与任务同一套写法：项目 / Agent / 引擎配置用同步标识，设备用承载者指纹。
+	KindAutomation = "automation"
 )
 
 // Kinds 是同步组的全部对象类型,按「被引用者在前」排列。
@@ -74,6 +77,8 @@ var Kinds = []string{
 	KindPluginSource,
 	KindPlugin,
 	KindWebApp,
+	// 自动化引用项目 / Agent / 引擎配置，三者都排在上面。
+	KindAutomation,
 	// 记忆引用部门 / Agent / 项目三者之一，三者都排在上面。
 	KindMemory,
 	KindLLMProvider,

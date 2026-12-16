@@ -3,12 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Input, SearchInput } from "@agentre-hub/agentre-ui";
 
-import i18n from "@/i18n";
-
 import { CapabilityPicker } from "../capability/capability-picker";
-import { emptyDraft } from "../hooks-page-model";
-import { HooksSidebar } from "../hooks-page-sidebar";
-import { ScriptTab } from "../hooks-page/script-tab";
 
 // 宿主里手写的字段：无边、同一个字段填充。
 //
@@ -58,25 +53,6 @@ function sharedSearchFocus(): string[] {
 }
 
 describe("hand-written fields in the desktop host", () => {
-  it("Given the Hooks sidebar's hand-assembled search box, When it rests, Then it has the shared Input's fill and no edge", () => {
-    render(
-      <HooksSidebar
-        hooks={[]}
-        filtered={[]}
-        query=""
-        selectedId={null}
-        onQueryChange={vi.fn()}
-        onSelect={vi.fn()}
-        onCreate={vi.fn()}
-        t={i18n.t}
-      />,
-    );
-
-    const frame = screen.getByLabelText("Search Hooks").parentElement;
-    expect(restingEdges(frame)).toEqual([]);
-    expect(fillOf(frame)).toEqual(sharedInputFill());
-  });
-
   it("Given the capability picker's hand-assembled search box, When it rests, Then it has the shared Input's fill and no edge", () => {
     render(
       <CapabilityPicker
@@ -95,25 +71,7 @@ describe("hand-written fields in the desktop host", () => {
     expect(fillOf(frame)).toEqual(sharedInputFill());
   });
 
-  // 这两处的 <input> 自己写了 outline-none，外壳不接手的话键盘焦点就完全没有画面。
-  it("Given the Hooks sidebar's hand-assembled search box, When its input takes focus, Then the frame draws the shared search box's focus", () => {
-    render(
-      <HooksSidebar
-        hooks={[]}
-        filtered={[]}
-        query=""
-        selectedId={null}
-        onQueryChange={vi.fn()}
-        onSelect={vi.fn()}
-        onCreate={vi.fn()}
-        t={i18n.t}
-      />,
-    );
-
-    const frame = screen.getByLabelText("Search Hooks").parentElement;
-    expect(focusWithin(frame)).toEqual(sharedSearchFocus());
-  });
-
+  // 这里的 <input> 自己写了 outline-none，外壳不接手的话键盘焦点就完全没有画面。
   it("Given the capability picker's hand-assembled search box, When its input takes focus, Then the frame draws the shared search box's focus", () => {
     render(
       <CapabilityPicker
@@ -129,20 +87,5 @@ describe("hand-written fields in the desktop host", () => {
 
     const frame = screen.getByLabelText("Search skills").parentElement;
     expect(focusWithin(frame)).toEqual(sharedSearchFocus());
-  });
-
-  it("Given the Hooks script editor below the Name input, When it rests, Then it has the shared Input's fill and no edge", () => {
-    render(
-      <ScriptTab
-        draft={emptyDraft(i18n.t)}
-        onChange={vi.fn()}
-        interpreters={[]}
-        t={i18n.t}
-      />,
-    );
-
-    const editor = screen.getByLabelText("Script");
-    expect(restingEdges(editor)).toEqual([]);
-    expect(fillOf(editor)).toEqual(sharedInputFill());
   });
 });

@@ -32,6 +32,7 @@ func productionWriters(p servicePorts) map[agentrewire.CtlKind]KindWriter {
 		agentrewire.CtlKind_CTL_KIND_PROVIDER:   providerWriter{p},
 		agentrewire.CtlKind_CTL_KIND_MODEL:      modelWriter{p},
 		agentrewire.CtlKind_CTL_KIND_ENGINE:     engineWriter{p},
+		agentrewire.CtlKind_CTL_KIND_AUTOMATION: automationWriter{p},
 	}
 }
 

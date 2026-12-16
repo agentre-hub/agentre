@@ -17,6 +17,10 @@ type WriteGate struct {
 	Begin func(ctx context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan Decision, error)
 	// Finish 回写审批终态(approved / denied / expired)以及最终生效的回答与回答者。
 	Finish func(ctx context.Context, sessionID int64, requestID, status, result string, decision Decision) error
+	// RedactInput 可选:审批卡入参的脱敏。写工具的参数里可能夹着密钥明文(如自动化
+	// 环境变量的 secret 条目),卡片只该显示占位。nil = 原样展示。它只影响卡片,执行
+	// 拿到的仍是原始参数。
+	RedactInput func(tool string, input map[string]any) map[string]any
 	// Exec 执行一个已批准的写工具,返回给 agent 的文本结果。
 	Exec func(ctx context.Context, ref Ref, tool string, rawArgs json.RawMessage) (string, error)
 }
@@ -24,6 +28,9 @@ type WriteGate struct {
 func (g *WriteGate) serve(w http.ResponseWriter, r *http.Request, rpcID json.RawMessage, ref Ref, tool string, rawArgs json.RawMessage) {
 	var input map[string]any
 	_ = json.Unmarshal(rawArgs, &input)
+	if g.RedactInput != nil {
+		input = g.RedactInput(tool, input)
+	}
 	requestID := uuid.NewString()
 
 	ch, err := g.Begin(r.Context(), ref.SessionID, requestID, tool, input)

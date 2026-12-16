@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 )
 
 func TestRun_EchoesPromptThenDone(t *testing.T) {
@@ -292,21 +293,25 @@ func TestRun_NoUserAskWithoutDirective(t *testing.T) {
 	}
 }
 
-// e2e-hook-create:<name> + 注入 hook 工具 → fake 调一次 hook_create(必填四段齐全)。
-func TestRun_PostsHookCreateOnDirective(t *testing.T) {
+// e2e-automation-create:<name> + 注入自动化工具 → fake 调一次 automation_create。
+// 工具名与挂载路径取自注册表(agenttool.Lookup),不是测试自己造一份清单:工具改名 /
+// 改挂载路径时这条测试会红,而不是跟着旧名字继续绿。
+func TestRun_PostsAutomationCreateOnDirective(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	def, ok := agenttool.Lookup(agenttool.KeyHook)
+	require.True(t, ok, "the automation tool must be registered")
 	srv, snapshot := toolCaptureServer(t)
 
 	r := New()
 	events, _, err := r.Run(ctx, agentruntime.RunRequest{
 		SessionID: 26,
-		UserText:  "e2e-hook-create:夜间巡检",
+		UserText:  "e2e-automation-create:夜间巡检",
 		MCPServers: []agentruntime.MCPServerSpec{{
-			Name:    "hook",
-			URL:     srv.URL + "/mcp/hook/",
+			Name:    "automation",
+			URL:     srv.URL + def.MCPPath,
 			Headers: map[string]string{"Authorization": "Bearer tok"},
-			Tools:   []string{"hook_create"},
+			Tools:   def.ToolNames,
 		}},
 	})
 	require.NoError(t, err)
@@ -314,12 +319,14 @@ func TestRun_PostsHookCreateOnDirective(t *testing.T) {
 	}
 
 	calls := snapshot()
-	require.Len(t, calls["hook_create"], 1)
-	args := calls["hook_create"][0]
+	require.Len(t, calls["automation_create"], 1)
+	args := calls["automation_create"][0]
 	assert.Equal(t, "夜间巡检", args["name"])
-	assert.Equal(t, "bash", args["interpreter"])
-	assert.NotEmpty(t, args["command"])
-	assert.NotEmpty(t, args["scheduleExpr"])
+	action, ok := args["action"].(map[string]any)
+	require.True(t, ok, "automation_create needs the action it calls")
+	assert.NotZero(t, action["agentId"])
+	assert.NotEmpty(t, action["prompt"])
+	assert.NotEmpty(t, args["source"])
 }
 
 // e2e-bg-task:<label> → 本轮正常收尾后,fake 经 AutonomousTurns(sessionID) 推一轮

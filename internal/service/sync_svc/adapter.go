@@ -85,6 +85,7 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&pluginSourceAdapter{},
 		&pluginAdapter{},
 		&webAppAdapter{},
+		&automationAdapter{},
 		&memoryAdapter{},
 		&llmProviderAdapter{},
 		&labelAdapter{},

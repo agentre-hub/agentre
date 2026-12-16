@@ -76,6 +76,47 @@ func TestResourceCatalog_GivenTheExecutorRefuses_ThenItsMessageIsShownAsIs(t *te
 	assert.EqualError(t, err, "this token lacks the read scope")
 }
 
+// 执行者的拒绝里状态码要留住：消息仍然原样给人看，但调用方据此把 400 / 422（= 这次请求本身
+// 不对，例如设备名对不上）换算成用法错误（退出码 2），不能一律当成执行失败。
+func TestResourceCatalog_GivenTheExecutorRefuses_ThenTheStatusStaysRecoverable(t *testing.T) {
+	c := NewResourceCatalog(func(context.Context, []byte) ([]byte, error) {
+		return nil, &ctlclient.ServerError{Status: 422, Message: `session device "ghost" is not one of the devices a session can run on`}
+	})
+
+	_, err := c.List(agentrewire.CtlKind_CTL_KIND_AGENT)
+
+	require.Error(t, err)
+	assert.Equal(t, `session device "ghost" is not one of the devices a session can run on`, err.Error())
+	var se *ctlclient.ServerError
+	require.ErrorAs(t, err, &se)
+	assert.Equal(t, 422, se.Status)
+}
+
+// 自动化在账号执行者上同样按名字 / id 定位：它和其它资源走同一份 Ctl* 契约（server 侧稍后
+// 实现），目录里不能把它当成「不认识的资源」。
+func TestResourceCatalog_GivenAutomationsThenLocatedByNameAndPath(t *testing.T) {
+	c := fixedCatalog(t, map[agentrewire.CtlKind][]*agentrewire.CtlResource{
+		agentrewire.CtlKind_CTL_KIND_AUTOMATION: {
+			{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{Id: 5, Name: "每早审查"}}},
+			{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{Id: 6, Name: "盯 PR"}}},
+		},
+	})
+
+	it, err := c.Locate(agentrewire.CtlKind_CTL_KIND_AUTOMATION, "每早审查")
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), it.GetAutomation().GetId())
+	it, err = c.Locate(agentrewire.CtlKind_CTL_KIND_AUTOMATION, "6")
+	require.NoError(t, err)
+	assert.Equal(t, "盯 PR", it.GetAutomation().GetName())
+
+	assert.Equal(t, "每早审查", c.Path(agentrewire.CtlKind_CTL_KIND_AUTOMATION, 5))
+	assert.Equal(t, int64(6), DocOf(it).ID)
+	assert.Equal(t, "automation", KindName(agentrewire.CtlKind_CTL_KIND_AUTOMATION))
+
+	_, err = c.Locate(agentrewire.CtlKind_CTL_KIND_AUTOMATION, "ghost")
+	assert.EqualError(t, err, `automation "ghost" not found`)
+}
+
 func TestResourceCatalog_GivenAppResourcesAndCodedErrors_ThenMatchesByIDOrNameAndPreservesCode(t *testing.T) {
 	appRes := func(id, name string) *agentrewire.CtlResource {
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_App{App: &agentrewire.CtlApp{

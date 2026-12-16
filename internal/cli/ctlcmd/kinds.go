@@ -1,6 +1,7 @@
 package ctlcmd
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -21,6 +22,10 @@ type kindSpec struct {
 	createRejects []*flagDef
 	// required 是 create 必须给出的 flag。
 	required []string
+	// createCheck 在 create 的 flag 读完之后再做一次与值无关的检查（自动化的提示词）。
+	createCheck func(w *writeCtx) error
+	// createDefaults 在 create 写入之前补上该资源的默认值。
+	createDefaults func(w *writeCtx) error
 	// deleteFlags 是 delete 接受的 flag（--cascade / --force）。
 	deleteFlags []*flagDef
 	// filters 是 list 的过滤 flag。
@@ -42,8 +47,9 @@ var (
 	kindEngine     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_ENGINE, name: "engine", plural: "engines"}
 	kindMemory     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MEMORY, name: "memory", plural: "memories"}
 	kindApp        = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_APP, name: "app", plural: "apps"}
+	kindAutomation = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_AUTOMATION, name: "automation", plural: "automations"}
 
-	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory, kindApp}
+	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory, kindApp, kindAutomation}
 )
 
 // lookupKind 接受单数、复数与短名。
@@ -79,6 +85,7 @@ func init() {
 	initEngineFlags()
 	initMemoryFlags()
 	initAppFlags()
+	initAutomationFlags()
 }
 
 // strField 生成一个写字符串字段的 flag。
@@ -286,3 +293,175 @@ func intField(name, field, usage string, set func(w *writeCtx, v int64)) *flagDe
 		return nil
 	}}
 }
+
+func initAutomationFlags() {
+	a := func(w *writeCtx) *agentrewire.CtlAutomation { return w.doc.GetAutomation() }
+	// --cron 同时打开定时：写了表达式却还留着「定时关闭」几乎不会是本意。
+	cron := &flagDef{name: "cron", value: "<expr>", field: "cron",
+		usage: "5-field cron expression; also turns the schedule on",
+		apply: func(w *writeCtx, v string) error {
+			if strings.TrimSpace(v) == "" {
+				return usageErrorf("--cron cannot be empty (use --no-schedule to turn the schedule off)")
+			}
+			a(w).Cron, a(w).ScheduleEnabled = v, true
+			return w.claim("scheduleEnabled", "cron")
+		}}
+	scriptFile := &flagDef{name: "script-file", value: "<path>", field: "script",
+		usage: "data-source script from a file (- = stdin); also turns the data source on",
+		apply: func(w *writeCtx, v string) error {
+			raw, err := w.readInput("script-file", v)
+			if err != nil {
+				return err
+			}
+			a(w).Script, a(w).SourceEnabled = string(raw), true
+			if err := w.claim("sourceEnabled", "script-file"); err != nil {
+				return err
+			}
+			// 打开数据源却没说用什么解释器且目标原来也没有解释器时按界面的默认来（bash）：
+			// 否则服务层会因为「启用了数据源却没有解释器」拒绝，报错还看不出是哪一步；
+			// 目标已有解释器（如 python）时保留原值，不悄悄改回 bash。
+			if w.requested["interpreter"] || strings.TrimSpace(w.target.GetAutomation().GetInterpreter()) != "" {
+				return nil
+			}
+			a(w).Interpreter = defaultInterpreter
+			return w.claim("interpreter", "script-file")
+		}}
+	promptFile := &flagDef{name: "prompt-file", value: "<path>", field: "prompt",
+		usage: "same as --prompt, read from a file (- = stdin)",
+		apply: func(w *writeCtx, v string) error {
+			raw, err := w.readInput("prompt-file", v)
+			if err != nil {
+				return err
+			}
+			a(w).Prompt = string(raw)
+			return nil
+		}}
+	// deviceFlag 生成 --exec-device / --device：写法一样，落到的字段不同。值原样交上去——名字
+	// 对哪台设备由执行者按它手里的设备清单解析（第一台新设备也要能写进去），不认识的写法在那
+	// 里就是 422。
+	deviceFlag := func(name, field, usage string, set func(a *agentrewire.CtlAutomation, ref string)) *flagDef {
+		return &flagDef{name: name, value: "<device>", field: field, usage: usage,
+			apply: func(w *writeCtx, v string) error {
+				set(a(w), strings.TrimSpace(v))
+				return nil
+			}}
+	}
+	common := []*flagDef{
+		strField("name", "<name>", "name", "automation name (unique)", func(w *writeCtx, v string) { a(w).Name = v }),
+		boolField("enable", "enabled", "enable the automation (new automations are enabled already)", true,
+			func(w *writeCtx, v bool) { a(w).Enabled = v }),
+		boolField("disable", "enabled", "disable the automation", false, func(w *writeCtx, v bool) { a(w).Enabled = v }),
+		deviceFlag("exec-device", "executionDevice",
+			"the device that runs it (name, full fingerprint, or local = this desktop; empty = this desktop)",
+			func(x *agentrewire.CtlAutomation, ref string) { x.ExecutionDevice = ref }),
+		cron,
+		boolField("no-schedule", "scheduleEnabled", "turn the schedule off", false,
+			func(w *writeCtx, v bool) { a(w).ScheduleEnabled = v }),
+		strField("timezone", "<zone>", "timezone", "IANA timezone the cron is read in (default: this computer's time zone; Asia/Shanghai if it has none)",
+			func(w *writeCtx, v string) { a(w).Timezone = v }),
+		scriptFile,
+		boolField("no-source", "sourceEnabled", "turn the data source off (the agent is then called on every trigger)", false,
+			func(w *writeCtx, v bool) { a(w).SourceEnabled = v }),
+		strField("interpreter", "<name>", "interpreter", "data-source interpreter: "+interpreterKeys+"; default bash",
+			func(w *writeCtx, v string) { a(w).Interpreter = v }),
+		strField("interpreter-path", "<path>", "interpreterPath", "interpreter binary path (empty = the default one)",
+			func(w *writeCtx, v string) { a(w).InterpreterPath = v }),
+		{name: "env", value: "KEY=VALUE", repeat: true,
+			usage: "plain environment variable for the script; repeatable",
+			apply: func(w *writeCtx, v string) error {
+				key, value, ok := strings.Cut(v, "=")
+				if !ok || strings.TrimSpace(key) == "" {
+					return usageErrorf("--env wants KEY=VALUE, got %q", v)
+				}
+				return w.setAutomationEnv(key, value, false)
+			}},
+		{name: "secret-env", value: "<KEY>", repeat: true,
+			usage: "secret environment variable; the value is typed in without echo (needs a terminal)",
+			apply: func(w *writeCtx, v string) error {
+				key := strings.TrimSpace(v)
+				switch {
+				case key == "":
+					return usageErrorf("--secret-env wants a variable name")
+				case strings.ContainsRune(key, '='):
+					return usageErrorf("--secret-env takes the variable name only: the value is read from the terminal, never from the command line")
+				case !w.s.stdinIsTTY:
+					return needsTTY("secret-env")
+				}
+				value, err := w.s.readSecret("Value for " + key + " (input hidden): ")
+				if err != nil {
+					return fmt.Errorf("read --secret-env %s: %w", key, err)
+				}
+				if strings.TrimSpace(value) == "" {
+					return usageErrorf("--secret-env %s: no value entered", key)
+				}
+				return w.setAutomationEnv(key, value, true)
+			}},
+		{name: "unset-env", value: "<KEY>", repeat: true,
+			usage: "remove an environment variable; repeatable",
+			apply: func(w *writeCtx, v string) error { return w.unsetAutomationEnv(v) }},
+		refField("project", kindProject, "projectId", "project the session runs in (empty = none)",
+			func(w *writeCtx, id int64) { a(w).ProjectId = id }),
+		refField("agent", kindAgent, "agentId", "agent to call (required)",
+			func(w *writeCtx, id int64) { a(w).AgentId = id }),
+		refField("engine", kindEngine, "engineId", "engine profile (empty = the agent's own)",
+			func(w *writeCtx, id int64) { a(w).EngineId = id }),
+		deviceFlag("device", "device",
+			"device the session runs on (name, fingerprint, or local; empty = the dispatch rule picks)",
+			func(x *agentrewire.CtlAutomation, ref string) { x.Device = ref }),
+		{name: "model", value: "<model>", field: "modelId",
+			usage: "model: <provider>/<model id> or a numeric id (empty or follow = follow the engine profile)",
+			apply: func(w *writeCtx, v string) error {
+				if v = strings.TrimSpace(v); v == "" || v == "follow" {
+					a(w).ModelId, a(w).ProviderId = 0, 0
+					return w.claim("providerId", "model")
+				}
+				it, err := w.cat.locate(kindModel, v)
+				if err != nil {
+					return err
+				}
+				a(w).ModelId, a(w).ProviderId = docOf(it).id, it.GetModel().GetProviderId()
+				return w.claim("providerId", "model")
+			}},
+		strField("permission-mode", "<mode>", "permissionMode",
+			"permission mode: default | acceptEdits | plan | bypassPermissions (empty = the engine profile's default)",
+			func(w *writeCtx, v string) { a(w).PermissionMode = v }),
+		strField("prompt", "<text>", "prompt",
+			"prompt sent to the agent; {{items}}, {{itemCount}} and {{date}} are substituted",
+			func(w *writeCtx, v string) { a(w).Prompt = v }),
+		promptFile,
+	}
+	kindAutomation.createFlags, kindAutomation.updateFlags = common, common
+	kindAutomation.required = []string{"name", "agent"}
+	kindAutomation.createCheck = automationCreateCheck
+	kindAutomation.createDefaults = automationCreateDefaults
+	kindAutomation.notes = automationNotes
+	kindAutomation.secretHelp = "--secret-env     naked: the value of that variable is typed in without echo (needs a terminal).\n" +
+		"                 A secret value never goes on the command line; get prints it as the\n" +
+		"                 placeholder ******** and the approval card shows ***."
+	kindAutomation.examples = []string{
+		"agrctl create automation --name 每早审查 --agent reviewer --cron '0 9 * * 1-5' --prompt '审一遍待我审查的 PR：{{items}}'",
+		"agrctl update automation 每早审查 --script-file ./scan.sh --interpreter python --env BRANCH=main",
+		"agrctl update automation 每早审查 --secret-env GITHUB_TOKEN --unset-env OLD_TOKEN",
+		"agrctl update automation 每早审查 --model anthropic/claude-opus-5 --permission-mode plan",
+		"agrctl delete automation 每早审查",
+	}
+}
+
+// automationNotes 是 help 里自动化的规则说明。
+const automationNotes = `An automation calls an agent in a new session when its schedule or a webhook fires, or when it
+is run by hand: project + agent + engine profile + device + model are the same execution choice
+a task card makes (empty = follow). With a data source, the script runs first and the agent is
+called only when there are new items. Only its execution device runs it; that is this desktop
+unless --exec-device says otherwise, and there an account login is needed.
+--cron turns the schedule on, --script-file turns the data source on, --no-schedule and
+--no-source turn them off. New automations are enabled unless --disable is given.
+--script-file defaults the interpreter to bash (what the editor picks) unless --interpreter says
+otherwise; --interpreter takes bash, sh, node, python, pwsh, powershell or cmd.
+Without --timezone a new schedule is read in this computer's IANA time zone, or in Asia/Shanghai
+when the machine has none.
+--exec-device / --device take a device name, a full fingerprint, or local (this desktop). The
+executor resolves a name against the devices it can see (this desktop, the account's desktops,
+paired agentreds); an unknown or ambiguous name is a usage error (exit 2) listing them.
+The webhook switch and its address are managed in the automation editor (the Agentre desktop
+or the web console), not by agrctl: writing webhookEnabled is an error.
+get automation also prints the last 5 runs (status, reason, and the session) — never the prompts.`

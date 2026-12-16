@@ -23,10 +23,12 @@ import { TranscriptCard, TranscriptCardBody } from "../transcript-card";
 // secret?}], cascade?: {departments,agents} }] }。id 在 JSON 里是数字
 // (Go 侧 `json:"id,omitempty"`),create 时缺席。
 
-export type CtlApprovalOp = "create" | "update" | "delete";
+// 写入是 create / update / delete;run / dry_run 是自动化运行卡的两种动作
+// (`agrctl run automation [--dry-run]`),它们不改变任何定义,也不在写入词表里。
+export type CtlApprovalOp = "create" | "update" | "delete" | "run" | "dry_run";
 
-// Kind 是后端持久化的英文标识(agent/department/project/provider/model/engine/memory/app);
-// 展示态的本地化文案由 kindLabel() 查表得到,未知取值原样兜底显示。
+// Kind 是后端持久化的英文标识(agent/department/project/provider/model/engine/memory/
+// app/automation);展示态的本地化文案由 kindLabel() 查表得到,未知取值原样兜底显示。
 export type CtlApprovalKind =
   | "agent"
   | "department"
@@ -36,6 +38,7 @@ export type CtlApprovalKind =
   | "engine"
   | "memory"
   | "app"
+  | "automation"
   | (string & {});
 
 export interface CtlApprovalField {
@@ -90,7 +93,13 @@ function isCtlApprovalCascade(value: unknown): value is CtlApprovalCascade {
 
 function isCtlApprovalChange(value: unknown): value is CtlApprovalChange {
   if (!isPlainObject(value)) return false;
-  if (value.op !== "create" && value.op !== "update" && value.op !== "delete")
+  if (
+    value.op !== "create" &&
+    value.op !== "update" &&
+    value.op !== "delete" &&
+    value.op !== "run" &&
+    value.op !== "dry_run"
+  )
     return false;
   if (typeof value.kind !== "string") return false;
   if (typeof value.name !== "string") return false;
@@ -120,6 +129,20 @@ export function parseCtlApprovalInput(
   };
 }
 
+// isCtlAutomationRun 判断一份变更清单是否全部为自动化运行动作（run / dry_run）。
+// 空清单、非数组或含任意写入 / 畸形项时一律返回 false，保持既有「配置变更 / 修改配置」
+// 兜底文案；会话内卡片头、桌面端外部审批弹窗标题与系统通知共用这一处判定。
+export function isCtlAutomationRun(
+  changes: ReadonlyArray<CtlApprovalChange> | null | undefined,
+): boolean {
+  if (!Array.isArray(changes) || changes.length === 0) return false;
+  return changes.every(
+    (change) =>
+      isCtlApprovalChange(change) &&
+      (change.op === "run" || change.op === "dry_run"),
+  );
+}
+
 // 已决审批的 status 字符串 → 状态标记。pending 由调用方先行排除;
 // 除 approved / expired 外的已决状态(denied 及未知值)一律按拒绝显示。
 export function approvalMarkState(status: string): StatusMarkState {
@@ -128,11 +151,30 @@ export function approvalMarkState(status: string): StatusMarkState {
   return "denied";
 }
 
-const opMarkState = {
+// 写入的动作各有一个状态图标;运行卡没有对应的图标,用文字徽标(见 OpBadge)。
+const writeOpMarkState = {
   create: "created",
   update: "updated",
   delete: "deleted",
-} as const satisfies Record<CtlApprovalOp, StatusMarkState>;
+} as const satisfies Record<"create" | "update" | "delete", StatusMarkState>;
+
+// OpBadge 是运行卡的 op 徽标:「运行 / 试运行」不在写入的 create / update / delete 词表里,
+// 也不该借修改 / 删除的图标让人以为在改配置——它要自己的本地化文字。
+function OpBadge({ op }: { op: "run" | "dry_run" }) {
+  const { t } = useUiTranslation();
+  return (
+    <span
+      className={cn(
+        "rounded-sm px-1.5 py-0.5 text-aux font-medium",
+        op === "run"
+          ? "bg-primary/10 text-primary-text"
+          : "bg-muted text-muted-foreground",
+      )}
+    >
+      {op === "run" ? t("ctlApproval.op.run") : t("ctlApproval.op.dry_run")}
+    </span>
+  );
+}
 
 function useCtlApprovalLabels() {
   const { t } = useUiTranslation();
@@ -156,6 +198,8 @@ function useCtlApprovalLabels() {
           return t("ctlApproval.kind.memory");
         case "app":
           return t("ctlApproval.kind.app");
+        case "automation":
+          return t("ctlApproval.kind.automation");
         default:
           return kind;
       }
@@ -163,7 +207,85 @@ function useCtlApprovalLabels() {
     [t],
   );
 
-  return { kindLabel };
+  // fieldLabel 是字段名的本地化标签。表里没有的字段(供应商的 baseURL、API key 之类)原样
+  // 显示 ctl 契约里的名字——这里只收两端都要读的文案,不猜其它资源的意思。
+  const fieldLabel = React.useCallback(
+    (field: string): string => {
+      switch (field) {
+        case "name":
+          return t("ctlApproval.field.name");
+        case "enabled":
+          return t("ctlApproval.field.enabled");
+        case "executionDevice":
+          return t("ctlApproval.field.executionDevice");
+        case "scheduleEnabled":
+          return t("ctlApproval.field.scheduleEnabled");
+        case "cron":
+          return t("ctlApproval.field.cron");
+        case "timezone":
+          return t("ctlApproval.field.timezone");
+        case "sourceEnabled":
+          return t("ctlApproval.field.sourceEnabled");
+        case "interpreter":
+          return t("ctlApproval.field.interpreter");
+        case "interpreterPath":
+          return t("ctlApproval.field.interpreterPath");
+        case "script":
+          return t("ctlApproval.field.script");
+        case "env":
+          return t("ctlApproval.field.env");
+        case "projectId":
+          return t("ctlApproval.field.projectId");
+        case "agentId":
+          return t("ctlApproval.field.agentId");
+        case "engineId":
+          return t("ctlApproval.field.engineId");
+        case "device":
+          return t("ctlApproval.field.device");
+        case "providerId":
+          return t("ctlApproval.field.providerId");
+        case "modelId":
+          return t("ctlApproval.field.modelId");
+        case "permissionMode":
+          return t("ctlApproval.field.permissionMode");
+        case "prompt":
+          return t("ctlApproval.field.prompt");
+        default:
+          return field;
+      }
+    },
+    [t],
+  );
+
+  return { kindLabel, fieldLabel };
+}
+
+// FieldValue 渲染一个字段的展示值。脚本与多行提示词是批准的人真正要看的东西:换行原样留着
+// (whitespace-pre-wrap)、限高滚动,而不是挤成一行或被截掉;单行值仍然行内显示。
+function FieldValue({
+  field,
+  value,
+  struck,
+}: {
+  field: string;
+  value: string;
+  struck?: boolean;
+}) {
+  const multiline = value.includes("\n");
+  return (
+    <span
+      data-testid={struck ? `ctl-field-before-${field}` : `ctl-field-${field}`}
+      className={cn(
+        "font-mono",
+        multiline
+          ? "block max-h-48 w-full overflow-auto whitespace-pre-wrap break-words rounded-sm bg-muted px-1.5 py-1"
+          : "inline",
+        struck && "text-muted-foreground line-through",
+      )}
+    >
+      {value}
+    </span>
+  );
 }
 
 // ChangeRow 渲染一条变更:操作徽标 + 类型 + 名字,展开的字段前后值,以及
@@ -171,12 +293,16 @@ function useCtlApprovalLabels() {
 // 无论后端是否误把值带进来——前端多一层防线,不只信 Hard invariant 1。
 function ChangeRow({ change }: { change: CtlApprovalChange }) {
   const { t } = useUiTranslation();
-  const { kindLabel } = useCtlApprovalLabels();
+  const { kindLabel, fieldLabel } = useCtlApprovalLabels();
 
   return (
     <li className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
       <div className="flex items-center gap-2">
-        <StatusMark state={opMarkState[change.op]} />
+        {change.op === "run" || change.op === "dry_run" ? (
+          <OpBadge op={change.op} />
+        ) : (
+          <StatusMark state={writeOpMarkState[change.op]} />
+        )}
         <span className="text-aux text-muted-foreground">
           {kindLabel(change.kind)}
         </span>
@@ -186,7 +312,9 @@ function ChangeRow({ change }: { change: CtlApprovalChange }) {
         <ul className="ml-1 flex flex-col gap-0.5 pl-3 font-mono text-aux">
           {change.fields.map((field) => (
             <li key={field.field} className="flex flex-wrap gap-x-1.5">
-              <span className="text-muted-foreground">{field.field}:</span>
+              <span className="text-muted-foreground">
+                {fieldLabel(field.field)}:
+              </span>
               {field.secret ? (
                 <span className="italic text-muted-foreground">
                   {t("ctlApproval.secretUpdated")}
@@ -195,13 +323,17 @@ function ChangeRow({ change }: { change: CtlApprovalChange }) {
                 <>
                   {field.before !== undefined && (
                     <>
-                      <span className="text-muted-foreground line-through">
-                        {field.before}
-                      </span>
+                      <FieldValue
+                        field={field.field}
+                        value={field.before}
+                        struck
+                      />
                       <span className="text-muted-foreground">→</span>
                     </>
                   )}
-                  <span>{field.after}</span>
+                  {field.after !== undefined && (
+                    <FieldValue field={field.field} value={field.after} />
+                  )}
                 </>
               )}
             </li>
@@ -258,6 +390,7 @@ export function CtlApprovalCard({
 
   const isPending = approval.status === "pending";
   const isApproved = approval.status === "approved";
+  const isAutomationRun = isCtlAutomationRun(input.changes);
 
   const answer = async (allow: boolean) => {
     if (!approval.requestId || submitting) return;
@@ -299,7 +432,9 @@ export function CtlApprovalCard({
                 : "text-destructive",
           )}
         />
-        <span className="font-medium">{t("ctlApproval.title")}</span>
+        <span className="font-medium">
+          {isAutomationRun ? t("ctlApproval.runTitle") : t("ctlApproval.title")}
+        </span>
         {isPending && (
           <span className="text-aux text-muted-foreground">
             {t("ctlApproval.needsApproval")}
