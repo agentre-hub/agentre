@@ -24,8 +24,8 @@ export function SourceGroup<T extends CommandItemBase>({
   onFirstSelectableChange,
 }: SourceGroupProps<T>) {
   const { t } = useTranslation();
-  const { items, loading } = source.useItems();
   const q = query.trim();
+  const { items, loading } = source.useItems(q);
   const ranked = React.useMemo(() => {
     const withScore = items
       .map((item) => ({ item, score: source.getScore(q, item) }))

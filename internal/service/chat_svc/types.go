@@ -597,7 +597,9 @@ type ChatMessage struct {
 }
 
 type ChatSessionLite struct {
-	ID int64 `json:"id"`
+	ID                int64  `json:"id"`
+	ConversationID    string `json:"conversationId,omitempty"`
+	ProviderSessionID string `json:"providerSessionId,omitempty"`
 	// AgentID / ProjectID 是会话的两个归属维度（ProjectID = 0 即未挂项目）。
 	//
 	// 单一会话索引按其中一维分组时，行首要放**另一维**（决策 4：按项目分组时行首是
@@ -966,7 +968,8 @@ type ListIndexSessionsRequest struct {
 	Offset  int   `json:"offset"`
 	Limit   int   `json:"limit"`
 	// Keyword 是索引搜索框里那个词，与 Scope 正交：命中口径（会话标题 / agent 名 /
-	// 项目名）由 repo 的 SessionIndexFilter 统一定义，每条轴都能叠。
+	// 项目名 / sess-<id> 与数字 id / conversation_id / provider_session_id）由 repo 的
+	// SessionIndexFilter 统一定义，每条轴都能叠。
 	//
 	// 它必须走取数而不是留给前端过滤：前端手上只有首屏那一页（项目组 5 条 / 时间轴
 	// 30 条），在那上面做匹配等于「只搜得到最近几条」。带上它之后 Total / HasMore

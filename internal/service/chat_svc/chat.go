@@ -721,15 +721,17 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 		return ChatSessionLite{}
 	}
 	return ChatSessionLite{
-		ID:             sess.ID,
-		AgentID:        sess.AgentID,
-		ProjectID:      sess.ProjectID,
-		Title:          sess.Title,
-		Status:         sess.AgentStatus,
-		NeedsAttention: sess.IsWaitingForUser(),
-		BgRunning:      s.bgRunningActive(sess.ID),
-		LastMessageAt:  sess.LastMessageAt,
-		LastReadAt:     sess.LastReadAt,
+		ID:                sess.ID,
+		ConversationID:    sess.ConversationID,
+		ProviderSessionID: sess.ProviderSessionID,
+		AgentID:           sess.AgentID,
+		ProjectID:         sess.ProjectID,
+		Title:             sess.Title,
+		Status:            sess.AgentStatus,
+		NeedsAttention:    sess.IsWaitingForUser(),
+		BgRunning:         s.bgRunningActive(sess.ID),
+		LastMessageAt:     sess.LastMessageAt,
+		LastReadAt:        sess.LastReadAt,
 	}
 }
 

@@ -11,16 +11,25 @@ import {
   type AttentionReason,
 } from "@/stores/attention-store";
 
+import { ListChatIndexSessions } from "../../../../../wailsjs/go/app/App";
+import type { chat_svc } from "../../../../../wailsjs/go/models";
 import { AgentAvatar, StatusDot } from "../../primitives";
 import type { AgentColor, AgentStatus } from "../../types";
 import { scoreSuggestion as scoreItem } from "@agentre-hub/agentre-ui";
 import type { CommandSource, OnSelectCtx } from "../types";
 
 const ATTENTION_SCORE_BOOST = 5;
+const REMOTE_MATCH_FALLBACK_SCORE = 10;
+const REMOTE_SEARCH_DEBOUNCE_MS = 150;
+const REMOTE_SEARCH_LIMIT = 50;
 
 export type ChatSessionItem = {
   key: string;
   sessionId: number;
+  conversationId?: string;
+  providerSessionId?: string;
+  /** 经服务端 ListChatIndexSessions 为该查询词命中的标记（用于保留按项目名等服务端维度命中的结果）。 */
+  remoteMatchQuery?: string;
   agentId: number;
   title: string;
   agentName: string;
@@ -33,36 +42,139 @@ export type ChatSessionItem = {
   attentionReason: AttentionReason | null;
 };
 
+function toSessionItem(
+  s: chat_svc.ChatSessionLite,
+  agent?: AgentSlim,
+): ChatSessionItem {
+  return {
+    key: `chat-session-${s.id}`,
+    sessionId: s.id,
+    conversationId: s.conversationId || undefined,
+    providerSessionId: s.providerSessionId || undefined,
+    agentId: agent?.id ?? s.agentId,
+    title: s.title || i18n.t("commandPalette.chatSessions.untitled"),
+    agentName: agent?.name ?? "",
+    agentColor: (agent?.avatarColor as AgentColor) || "agent-1",
+    agentAvatarIcon: agent?.avatarIcon || undefined,
+    agentAvatarDataUrl: agent?.avatarDataUrl || undefined,
+    status: (s.status as AgentStatus) || "idle",
+    lastMessageAt: s.lastMessageAt,
+    active: false,
+    attentionReason: null,
+  };
+}
+
 // 把所有 agent.sessions 拍平成基础列表（不做 attention 判断；attention 由 useItems 统一走 store）。
 export function flattenSessions(agents: AgentSlim[]): ChatSessionItem[] {
   const flat: ChatSessionItem[] = [];
   for (const a of agents) {
     for (const s of a.sessions) {
-      flat.push({
-        key: `chat-session-${s.id}`,
-        sessionId: s.id,
-        agentId: a.id,
-        title: s.title || i18n.t("commandPalette.chatSessions.untitled"),
-        agentName: a.name,
-        agentColor: (a.avatarColor as AgentColor) || "agent-1",
-        agentAvatarIcon: a.avatarIcon || undefined,
-        agentAvatarDataUrl: a.avatarDataUrl || undefined,
-        status: (s.status as AgentStatus) || "idle",
-        lastMessageAt: s.lastMessageAt,
-        active: false,
-        attentionReason: null,
-      });
+      flat.push(toSessionItem(s, a));
     }
   }
   return flat;
 }
 
-export function useItems(): { items: ChatSessionItem[]; loading: boolean } {
+export function useItems(query = ""): {
+  items: ChatSessionItem[];
+  loading: boolean;
+} {
   const { agents, loading } = useChatAgents();
   const baseItems = React.useMemo(() => flattenSessions(agents), [agents]);
+  const agentMap = React.useMemo(() => {
+    const m = new Map<number, AgentSlim>();
+    for (const a of agents) m.set(a.id, a);
+    return m;
+  }, [agents]);
+
+  const trimmedQuery = query.trim();
+  const [remoteState, setRemoteState] = React.useState<{
+    query: string;
+    sessions: chat_svc.ChatSessionLite[];
+  }>({ query: "", sessions: [] });
+  const reqIdRef = React.useRef(0);
+
+  React.useEffect(() => {
+    if (!trimmedQuery || typeof ListChatIndexSessions !== "function") {
+      reqIdRef.current += 1;
+      setRemoteState((prev) =>
+        prev.sessions.length === 0 && prev.query === ""
+          ? prev
+          : { query: "", sessions: [] },
+      );
+      return;
+    }
+
+    const reqId = ++reqIdRef.current;
+    const timer = setTimeout(() => {
+      Promise.resolve(
+        ListChatIndexSessions({
+          scope: "recent",
+          keyword: trimmedQuery,
+          offset: 0,
+          limit: REMOTE_SEARCH_LIMIT,
+        } as chat_svc.ListIndexSessionsRequest),
+      )
+        .then((res) => {
+          if (reqId !== reqIdRef.current) return;
+          setRemoteState({
+            query: trimmedQuery,
+            sessions: res?.sessions ?? [],
+          });
+        })
+        .catch(() => {
+          if (reqId !== reqIdRef.current) return;
+          setRemoteState({ query: trimmedQuery, sessions: [] });
+        });
+    }, REMOTE_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery]);
+
+  const mergedBaseItems = React.useMemo(() => {
+    if (
+      !trimmedQuery ||
+      remoteState.query !== trimmedQuery ||
+      remoteState.sessions.length === 0
+    ) {
+      return baseItems;
+    }
+    const byId = new Map<number, ChatSessionItem>();
+    for (const it of baseItems) {
+      byId.set(it.sessionId, it);
+    }
+    for (const s of remoteState.sessions) {
+      const existing = byId.get(s.id);
+      if (existing) {
+        byId.set(s.id, {
+          ...existing,
+          conversationId:
+            existing.conversationId || s.conversationId || undefined,
+          providerSessionId:
+            existing.providerSessionId || s.providerSessionId || undefined,
+          remoteMatchQuery: trimmedQuery,
+        });
+        continue;
+      }
+      byId.set(s.id, {
+        ...toSessionItem(s, agentMap.get(s.agentId)),
+        remoteMatchQuery: trimmedQuery,
+      });
+    }
+    return Array.from(byId.values());
+  }, [
+    agentMap,
+    baseItems,
+    remoteState.query,
+    remoteState.sessions,
+    trimmedQuery,
+  ]);
+
   const allIds = React.useMemo(
-    () => baseItems.map((i) => i.sessionId),
-    [baseItems],
+    () => mergedBaseItems.map((i) => i.sessionId),
+    [mergedBaseItems],
   );
   const attentionList = useSessionAttentionList(allIds);
   const attentionMap = React.useMemo(() => {
@@ -72,7 +184,7 @@ export function useItems(): { items: ChatSessionItem[]; loading: boolean } {
   }, [attentionList]);
 
   const items = React.useMemo(() => {
-    const decorated = baseItems.map((it) => {
+    const decorated = mergedBaseItems.map((it) => {
       const reason = attentionMap.get(it.sessionId) ?? null;
       return { ...it, active: reason !== null, attentionReason: reason };
     });
@@ -83,17 +195,48 @@ export function useItems(): { items: ChatSessionItem[]; loading: boolean } {
     // 不再截断前 10 条：SourceGroup 会对全量列表评分并截到 50 条渲染，
     // 因此更旧的会话也能被精确查询命中。
     return decorated;
-  }, [baseItems, attentionMap]);
+  }, [mergedBaseItems, attentionMap]);
 
   return { items, loading };
 }
 
+function scoreIdentifierMatch(ql: string, candidate?: string): number {
+  if (!candidate) return 0;
+  const cl = candidate.toLowerCase();
+  if (ql === cl) return 115;
+  if (cl.startsWith(ql)) return 95;
+  if (cl.includes(ql)) return 70;
+  return 0;
+}
+
+function scoreSessionId(query: string, item: ChatSessionItem): number {
+  const ql = query.trim().toLowerCase();
+  if (!ql) return 0;
+
+  const sid = String(item.sessionId);
+  if (ql === sid || ql === `sess-${sid}`) {
+    return 120;
+  }
+
+  return Math.max(
+    scoreIdentifierMatch(ql, item.conversationId),
+    scoreIdentifierMatch(ql, item.providerSessionId),
+  );
+}
+
 function getScore(query: string, item: ChatSessionItem): number {
-  const base = scoreItem({
-    query,
-    title: item.title,
-    subtitle: item.agentName,
-  });
+  const trimmed = query.trim();
+  let base = Math.max(
+    scoreSessionId(query, item),
+    scoreItem({
+      query,
+      title: item.title,
+      subtitle: item.agentName,
+    }),
+  );
+  if (base === 0 && trimmed && item.remoteMatchQuery === trimmed) {
+    base = REMOTE_MATCH_FALLBACK_SCORE;
+  }
   if (base === 0) return 0;
   return item.active ? base + ATTENTION_SCORE_BOOST : base;
 }
@@ -127,7 +270,13 @@ function SessionRow({ item }: SessionRowProps) {
         </div>
         <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
           <StatusDot status={item.status} size="xs" />
-          <span className="truncate">{item.agentName}</span>
+          {item.agentName ? (
+            <span className="truncate">{item.agentName}</span>
+          ) : null}
+          {item.agentName ? <span aria-hidden="true">·</span> : null}
+          <span className="shrink-0 font-mono text-2xs">
+            sess-{item.sessionId}
+          </span>
           {item.lastMessageAt > 0 ? (
             <>
               <span aria-hidden="true">·</span>

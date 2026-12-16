@@ -11,6 +11,7 @@ package chat_repo
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -499,9 +500,10 @@ type SessionIndexFilter struct {
 	// 又一个分组维度：调用方已经知道自己要哪几条时（远端详情页要一条摘要、账号要它
 	// 保存过的那些），这比翻整份清单去找它们便宜一个数量级。
 	ConversationIDs []string
-	// Keyword 是索引搜索框里那个词。命中三个字段：会话标题、agent 名、项目名
-	// （合并前前端的口径，见规格决策 8）—— 后两维靠 LEFT JOIN 取回，所以语义
-	// 只有这一份，不再由调用方各自拼。空串 / 全空白 = 不搜。
+	// Keyword 是索引搜索框里那个词。命中会话标题、agent 名、项目名、conversation_id、
+	// provider_session_id，以及可解析为 `sess-<正整数>` / 纯正整数时的 chat_sessions.id
+	// —— 后两维名字靠 LEFT JOIN 取回，所以语义只有这一份，不再由调用方各自拼。
+	// 空串 / 全空白 = 不搜。
 	Keyword string
 }
 
@@ -518,6 +520,28 @@ type SessionCleanupFilter struct {
 	// Subagent 取反：false 取用户看得见的顶层会话，true 只取子 agent 委派会话
 	// （它们随清理一起删，但不计入展示的数量）。
 	Subagent bool
+}
+
+// parseSessionKeywordID 把 `sess-<正整数>`（大小写不敏感）或纯正整数解析成
+// chat_sessions.id；不接受符号位、非数字字符、0 或溢出值。
+func parseSessionKeywordID(kw string) (int64, bool) {
+	raw := kw
+	if len(raw) > len("sess-") && strings.EqualFold(raw[:len("sess-")], "sess-") {
+		raw = raw[len("sess-"):]
+	}
+	if raw == "" {
+		return 0, false
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 // indexScope 是索引全部查询共用的 WHERE。列名一律带 `chat_sessions.` 前缀：
@@ -546,12 +570,20 @@ func indexScope(f SessionIndexFilter) func(*gorm.DB) *gorm.DB {
 			return d
 		}
 		like := "%" + repoquery.EscapeLike(kw) + "%"
-		// LEFT JOIN 而不是 INNER：agent / 项目档被删掉的会话照样要能按标题搜到。
-		return d.
+		// LEFT JOIN 而不是 INNER：agent / 项目档被删掉的会话照样要能按标题或 ID 搜到。
+		d = d.
 			Joins("LEFT JOIN agents ON agents.id = chat_sessions.agent_id").
-			Joins("LEFT JOIN projects ON projects.id = chat_sessions.project_id").
-			Where(`chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\'`,
-				like, like, like)
+			Joins("LEFT JOIN projects ON projects.id = chat_sessions.project_id")
+		if id, ok := parseSessionKeywordID(kw); ok {
+			return d.Where(
+				`chat_sessions.id = ? OR chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`,
+				id, like, like, like, like, like,
+			)
+		}
+		return d.Where(
+			`chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`,
+			like, like, like, like, like,
+		)
 	}
 }
 

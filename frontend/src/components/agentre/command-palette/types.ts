@@ -43,7 +43,7 @@ export type CommandSource<T extends CommandItemBase> = {
   heading: string;
   modes: readonly PaletteMode[];
   activeFor?: (ctx: { hasProjectContext: boolean }) => boolean;
-  useItems: () => { items: T[]; loading: boolean };
+  useItems: (query?: string) => { items: T[]; loading: boolean };
   getScore: (query: string, item: T) => number;
   renderItem: (item: T, opts: { active: boolean }) => React.ReactNode;
   isDisabled?: (item: T) => boolean;
