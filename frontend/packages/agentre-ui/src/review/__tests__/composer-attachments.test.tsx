@@ -150,6 +150,23 @@ describe("AttachmentComposer: limits, upload progress + retry, @ mention, IME sa
     expect(screen.getAllByTestId("attachment-chip")).toHaveLength(10);
   });
 
+  it("Given two oversized files When added in English Then the rejected names are joined with English punctuation", async () => {
+    renderWithI18n(<ComposerHarness />, { lng: "en" });
+    const input = screen.getByTestId(
+      "attachment-file-input",
+    ) as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [
+          makeFile("a.bin", MAX_ATTACHMENT_BYTES + 1),
+          makeFile("b.bin", MAX_ATTACHMENT_BYTES + 1),
+        ],
+      },
+    });
+    const err = await screen.findByTestId("attachment-error");
+    expect(err).toHaveTextContent("a.bin, b.bin exceeds the 25 MB limit");
+  });
+
   it("shows upload progress via uploadAttachment and retries on failure", async () => {
     let attempt = 0;
     const uploadAttachment = vi.fn(

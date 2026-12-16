@@ -333,7 +333,9 @@ export function NewReviewDialog({
       }
       if (rejected.length > 0) {
         setDeliverableError(
-          t("review.deliverable.tooLarge", { names: rejected.join("、") }),
+          t("review.deliverable.tooLarge", {
+            names: rejected.join(t("review.nameSeparator")),
+          }),
         );
       } else {
         setDeliverableError(null);

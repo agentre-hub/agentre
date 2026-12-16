@@ -1071,6 +1071,81 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     expect(excerpt).toHaveTextContent("export const x = 1;");
   });
 
+  it("Given a thread on lines of the deliverable note When overview renders Then its header names the note, not the internal key", async () => {
+    const detail = makeDetail({
+      id: "rev-note-thread",
+      threads: [
+        makeThread({
+          id: "th-note",
+          anchor: {
+            kind: "attachmentLine",
+            attachmentId: "__note__",
+            name: "__note__",
+            startLine: 2,
+            endLine: 2,
+          },
+          snippet: "第二行说明",
+          messages: [
+            {
+              id: "m-note",
+              author: SAMPLE_AGENT,
+              at: 1500,
+              body: "这一行说错了",
+            },
+          ],
+        }),
+      ],
+      timeline: [
+        { id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" },
+        {
+          id: "e-2",
+          at: 2100,
+          actor: SAMPLE_REVIEWER_AGENT,
+          kind: "submitted",
+          round: 1,
+          verdict: "changes",
+          count: 1,
+          summary: "说明要改",
+          threadIds: ["th-note"],
+        },
+      ],
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-note-thread"
+        ports={ports}
+        nav={createMockNav()}
+      />,
+    );
+
+    const open = await screen.findByTestId("conversation-thread-open");
+    expect(open).toHaveTextContent("交付说明");
+    expect(screen.queryByText("__note__")).toBeNull();
+  });
+
+  it("Given a checklist When the status box renders in English Then its checklist row uses English punctuation", async () => {
+    const detail = makeDetail({
+      id: "rev-en-box",
+      checklist: [{ id: "ck-1", title: "Add command", state: "done" }],
+    });
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-en-box"
+        ports={createMockPorts({ get: vi.fn().mockResolvedValue(detail) })}
+        nav={createMockNav()}
+      />,
+      { lng: "en" },
+    );
+    expect(
+      await screen.findByText(
+        /Checklist: 0 approved · 0 changes · 1 unreviewed/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Checklist：/)).toBeNull();
+  });
+
   it("Given stale approval with new commits since approval When rendered Then status box does not claim ready to merge", async () => {
     const detail = makeDetail({
       id: "rev-stale",

@@ -1197,15 +1197,13 @@ func (s *reviewSvc) RemoveReviewer(ctx context.Context, req *RemoveReviewerReque
 		return nil, i18n.NewError(ctx, code.ReviewNotFound)
 	}
 
-	// 若被移开的审阅者是正在运行的 agent 会话，先停止它的会话。
-	if kind == sharedreview.ActorAgent && s.messenger != nil {
+	// 被移开的 agent 审阅者的会话：移开成功后才停止（被拒绝的移开不能停掉还在审的会话）。
+	var reviewerConv string
+	if kind == sharedreview.ActorAgent {
 		if revs, rerr := row.Reviewers(); rerr == nil {
 			for _, rv := range revs {
-				if rv.Kind == sharedreview.ActorAgent && rv.AgentSyncID == targetSyncID && rv.Conversation != "" {
-					if serr := s.messenger.Stop(ctx, rv.Conversation); serr != nil {
-						logger.Ctx(ctx).Info("review_svc.RemoveReviewer: stop reviewer session ignored",
-							zap.Int64("reviewId", row.ID), zap.Error(serr))
-					}
+				if rv.Kind == sharedreview.ActorAgent && rv.AgentSyncID == targetSyncID {
+					reviewerConv = rv.Conversation
 					break
 				}
 			}
@@ -1243,6 +1241,13 @@ func (s *reviewSvc) RemoveReviewer(ctx context.Context, req *RemoveReviewerReque
 	s.notifySyncReviewUpdated(ctx, row)
 	logger.Ctx(ctx).Info("review_svc.RemoveReviewer: reviewer removed",
 		zap.Int64("reviewId", row.ID), zap.String("prevStatus", prevStatus), zap.String("status", nextShared.Status))
+
+	if reviewerConv != "" && s.messenger != nil {
+		if serr := s.messenger.Stop(ctx, reviewerConv); serr != nil {
+			logger.Ctx(ctx).Info("review_svc.RemoveReviewer: stop reviewer session ignored",
+				zap.Int64("reviewId", row.ID), zap.Error(serr))
+		}
+	}
 
 	// 移开审阅者导致 pending → approved 时，走与裁决通过完全相同的后续联动（看板阶段 + 无代码 ApprovedMessage）。
 	var delivery *DeliveryResult

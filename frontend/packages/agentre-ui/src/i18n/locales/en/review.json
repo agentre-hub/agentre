@@ -20,6 +20,8 @@
     },
     "me": "Me",
     "reviewer": "Reviewer",
+    "labelValue": "{{label}}: {{value}}",
+    "nameSeparator": ", ",
     "origin": "From",
     "infoProject": "Project",
     "round": "Round {{n}}",

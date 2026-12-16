@@ -484,6 +484,60 @@ describe("ReviewSidePanel", () => {
     expect(screen.queryByTestId("upstream-failed")).toBeNull();
   });
 
+  it("Given a closed review and a second review of the same session When the side panel shows it Then the footer says who closed it and when, and the round stays visible next to the switcher", async () => {
+    const origin = {
+      kind: "session" as const,
+      sessionId: "sess-1",
+      conversation: "conv-1",
+      title: "Work",
+      agent: SAMPLE_AGENT,
+    };
+    const closed = makeDetail({
+      id: "rev-closed",
+      title: "关掉的",
+      status: "closed",
+      round: 3,
+      updatedAt: 2000,
+      origin,
+      timeline: [
+        { id: "e-end", at: 1500, actor: { kind: "me" }, kind: "closed" },
+      ],
+    });
+    const other = makeDetail({
+      id: "rev-other",
+      title: "另一份",
+      status: "pending",
+      updatedAt: 1000,
+      origin,
+    });
+    const ports = createMockPorts({
+      list: vi.fn().mockResolvedValue([closed, other]),
+      get: vi
+        .fn()
+        .mockImplementation(async (id: string) =>
+          id === "rev-other" ? other : closed,
+        ),
+    });
+    renderWithI18n(
+      <ReviewSidePanel
+        conversation="conv-1"
+        ports={ports}
+        nav={createMockNav()}
+        theme="light"
+        focusTarget={{ reviewId: "rev-closed", nonce: 1 }}
+        onOpenCodeFile={vi.fn()}
+      />,
+    );
+    const bar = await screen.findByTestId("review-action-bar");
+    await waitFor(() => {
+      expect(within(bar).getByTestId("review-outcome")).toHaveTextContent(
+        "由 我 关闭",
+      );
+    });
+    expect(screen.getByTestId("side-review-switcher")).toBeInTheDocument();
+    expect(screen.getByText("第 3 轮")).toBeInTheDocument();
+  });
+
   it("Given the detail loads slowly When opened with a focusTarget Then scrolls to the item once it is there", async () => {
     const r1 = makeDetail({
       id: "rev-1",

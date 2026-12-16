@@ -427,8 +427,10 @@ function StatusBox({
                 action={t("review.box.view")}
                 onAction={() => onOpenChecklist()}
               >
-                {t("review.checklist.title")}：
-                {t("review.checklist.counts", counts)}
+                {t("review.labelValue", {
+                  label: t("review.checklist.title"),
+                  value: t("review.checklist.counts", counts),
+                })}
               </BoxRow>
             ) : null}
           </ul>

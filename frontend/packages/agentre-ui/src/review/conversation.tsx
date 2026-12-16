@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   ListChecks,
   MessageSquare,
+  NotebookText,
   RotateCcw,
   Upload,
   UserPlus,
@@ -41,7 +42,7 @@ import {
   resolveDeliverableThread,
   threadMatchesDeliverable,
 } from "./outdated";
-import { ThreadCard, type ThreadUi } from "./thread";
+import { NOTE_KEY, ThreadCard, type ThreadUi } from "./thread";
 import {
   buildTimeline,
   isThreadCollapsed,
@@ -709,12 +710,18 @@ function ThreadList({
   );
 }
 
-function anchorMeta(th: ReviewThread): {
+function anchorMeta(
+  th: ReviewThread,
+  noteTitle: string,
+): {
   icon: LucideIcon;
   name: string;
   mono: boolean;
 } {
   const a = th.anchor;
+  if (a.kind === "attachmentLine" && a.attachmentId === NOTE_KEY) {
+    return { icon: NotebookText, name: noteTitle, mono: false };
+  }
   if (a.kind === "codeLine") {
     return { icon: FileDiff, name: a.path, mono: true };
   }
@@ -739,7 +746,11 @@ function AnchoredThread({
 }: { th: ReviewThread } & ViewProps) {
   const { t } = useUiTranslation();
   const attPorts = React.useContext(AttachmentPortsContext);
-  const { icon: Icon, name, mono } = anchorMeta(th);
+  const {
+    icon: Icon,
+    name,
+    mono,
+  } = anchorMeta(th, t("review.deliverable.noteTitle"));
   const collapsed = isThreadCollapsed(th, ui?.expanded ?? new Set());
   const open = !collapsed;
   const readOnly = review.status === "merged" || review.status === "closed";

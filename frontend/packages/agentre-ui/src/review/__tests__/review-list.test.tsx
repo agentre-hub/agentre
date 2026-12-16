@@ -13,6 +13,23 @@ import {
 } from "../__testing__/test-helpers";
 
 describe("ReviewListPage", () => {
+  it("Given an agent reviewer When the list renders in English Then the avatar tooltip uses English punctuation", async () => {
+    const r = makeSummary({
+      id: "rev-en",
+      title: "English row",
+      reviewers: [SAMPLE_REVIEWER_AGENT],
+    });
+    renderWithI18n(
+      <ReviewListPage
+        ports={createMockPorts({ list: vi.fn().mockResolvedValue([r]) })}
+        nav={createMockNav()}
+      />,
+      { lng: "en" },
+    );
+    const avatar = await screen.findByTestId("review-row-reviewer-avatar");
+    expect(avatar.getAttribute("title")).toBe("Reviewer: Reviewer");
+  });
+
   it("Given reviews exist When rendered in zh-CN and en Then groups by needs-me / other, shows counts on status tabs, and opens detail on click", async () => {
     const r1 = makeSummary({
       id: "rev-1",

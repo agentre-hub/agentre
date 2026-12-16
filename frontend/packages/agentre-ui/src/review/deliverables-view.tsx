@@ -25,7 +25,7 @@ import {
   isAttachmentLineCommentable,
   threadMatchesDeliverable,
 } from "./outdated";
-import { notifyPortError, type ThreadUi } from "./thread";
+import { NOTE_KEY, notifyPortError, type ThreadUi } from "./thread";
 import type {
   Attachment,
   ChecklistEvidence,
@@ -39,8 +39,7 @@ import type {
   ReviewThread,
 } from "./types";
 
-export { CHECKLIST_KEY };
-export const NOTE_KEY = "__note__";
+export { CHECKLIST_KEY, NOTE_KEY };
 
 const STATUS_LETTER: Record<
   DeliverableAttachment["status"],

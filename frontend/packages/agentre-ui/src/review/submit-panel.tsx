@@ -47,7 +47,7 @@ import {
 } from "./bits";
 import { effectiveChecklistMark } from "./checklist-rows";
 import { extractMentionAgentIds } from "./mentions";
-import { anchorTargetName, useAnchorLabel } from "./thread";
+import { useAnchorLabel, useAnchorTargetName } from "./thread";
 import type {
   ActionResult,
   AgentWork,
@@ -286,7 +286,7 @@ function DraftRow({
   onJump: (id: string) => void;
 }) {
   const range = useAnchorLabel(th.anchor);
-  const name = anchorTargetName(th.anchor);
+  const name = useAnchorTargetName(th.anchor);
   const first = th.messages[0];
   const preview =
     first?.body.replace(/`/g, "") ||

@@ -546,14 +546,16 @@ export function AttachmentComposer({
 
       if (tooLarge.length > 0) {
         nextErrors.push(
-          t("review.deliverable.tooLarge", { names: tooLarge.join("、") }),
+          t("review.deliverable.tooLarge", {
+            names: tooLarge.join(t("review.nameSeparator")),
+          }),
         );
       }
       if (tooMany.length > 0) {
         nextErrors.push(
           t("review.deliverable.tooMany", {
             max: MAX_COMMENT_ATTACHMENTS,
-            names: tooMany.join("、"),
+            names: tooMany.join(t("review.nameSeparator")),
           }),
         );
       }

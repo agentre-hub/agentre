@@ -179,6 +179,18 @@ export function useAnchorLabel(anchor: ThreadAnchor | LineAnchor): string {
   }
 }
 
+/** 交付说明在锚点里的附件标识（交付说明不是附件，没有自己的名字）。 */
+export const NOTE_KEY = "__note__";
+
+/** 锚点目标的可读名字：交付说明上的按行评论显示「交付说明」，不显示内部标识。 */
+export function useAnchorTargetName(anchor: ThreadAnchor): string {
+  const { t } = useUiTranslation();
+  if (anchor.kind === "attachmentLine" && anchor.attachmentId === NOTE_KEY) {
+    return t("review.deliverable.noteTitle");
+  }
+  return anchorTargetName(anchor);
+}
+
 export function anchorTargetName(anchor: ThreadAnchor): string {
   if (anchor.kind === "codeLine") {
     return anchor.path.split("/").pop() ?? anchor.path;

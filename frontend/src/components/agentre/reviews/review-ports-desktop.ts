@@ -822,11 +822,8 @@ export function mapDetail(
 
   return {
     ...summary,
+    // 交付说明没有自己的附件：本轮附件是交付物里各自的一项，不再挂到说明下面重复一遍。
     description: latestRound?.note ?? "",
-    descriptionAttachments:
-      latestRound?.attachments && latestRound.attachments.length > 0
-        ? latestRound.attachments.map(mapAttachment)
-        : undefined,
     checklist: checklist.length > 0 ? checklist : undefined,
     rounds,
     threads,
@@ -1636,7 +1633,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
 
       return {
         note: targetRound?.note ?? "",
-        noteAttachments: (targetRound?.attachments ?? []).map(mapAttachment),
+        noteAttachments: [],
         noteChanged,
         checklist: detail.checklist ?? [],
         items,

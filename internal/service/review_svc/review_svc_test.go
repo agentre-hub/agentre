@@ -785,6 +785,27 @@ func TestRemoveReviewer_StopsSessionAndTriggersApprovedFollowUp(t *testing.T) {
 	})
 }
 
+func TestRemoveReviewer_RefusedRemovalKeepsSessionRunning(t *testing.T) {
+	Convey("Given 一位已给出结论、会话仍在运行的 agent 审阅者和一位尚未裁决的审阅者", t, func() {
+		env := newReviewTestEnv(t)
+		row := makeReviewEntity(1, sharedreview.StatusPending, true, []sharedreview.Reviewer{
+			{Kind: sharedreview.ActorAgent, AgentSyncID: "ag-rev1", Verdict: sharedreview.VerdictApprove, VerdictRound: 1, Conversation: "conv-rev1"},
+			{Kind: sharedreview.ActorAgent, AgentSyncID: "ag-rev2", Conversation: "conv-rev2"},
+		})
+		env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+
+		Convey("When 移开已给结论的审阅者被拒绝，Then 返回错误且不停止它的会话", func() {
+			_, err := env.svc.RemoveReviewer(env.ctx, &review_svc.RemoveReviewerRequest{
+				ReviewID:    1,
+				Kind:        sharedreview.ActorAgent,
+				AgentSyncID: "ag-rev1",
+			})
+			So(err, ShouldNotBeNil)
+			So(env.messenger.stopped, ShouldBeEmpty)
+		})
+	})
+}
+
 func TestClose_MovesNoIssue(t *testing.T) {
 	Convey("Given Close 不移动任务", t, func() {
 		env := newReviewTestEnv(t)

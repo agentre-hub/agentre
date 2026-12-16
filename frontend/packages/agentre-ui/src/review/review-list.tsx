@@ -431,7 +431,10 @@ function ReviewRow({
               <span
                 key={rev.id}
                 data-testid="review-row-reviewer-avatar"
-                title={`${t("review.reviewer")}：${rev.name}`}
+                title={t("review.labelValue", {
+                  label: t("review.reviewer"),
+                  value: rev.name,
+                })}
                 className="flex shrink-0 items-center"
               >
                 <PersonAvatar

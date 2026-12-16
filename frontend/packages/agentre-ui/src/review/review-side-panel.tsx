@@ -40,6 +40,7 @@ import { MentionContext } from "./mentions";
 import { fileChangedLines } from "./review-file-notices";
 import {
   ActionNotice,
+  Outcome,
   SubmitForm,
   useMerge,
   useSubmitState,
@@ -610,11 +611,15 @@ function ReviewSideBody({
               ))}
             </SelectContent>
           </Select>
-        ) : (
-          <span className="min-w-0 truncate text-2xs text-muted-foreground">
-            {t("review.round", { n: review.round })}
-          </span>
-        )}
+        ) : null}
+        <span
+          className={cn(
+            "min-w-0 truncate text-2xs text-muted-foreground",
+            sessionReviews.length > 1 && "shrink-0",
+          )}
+        >
+          {t("review.round", { n: review.round })}
+        </span>
         <span className="flex-1" />
         <TooltipProvider delayDuration={300}>
           <Tooltip>
@@ -881,15 +886,22 @@ function ReviewSideBody({
         data-testid="review-action-bar"
         className="flex min-w-0 shrink-0 items-center gap-2 bg-field-fill/40 px-3 py-2"
       >
-        <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-          {checklist.length > 0
-            ? unreviewedCount > 0
-              ? t("review.checklist.unreviewedLeft", {
-                  count: unreviewedCount,
-                })
-              : t("review.checklist.allReviewed")
-            : t("review.round", { n: review.round })}
-        </span>
+        {readOnly ? (
+          // 已合并 / 已关闭：与详情页同一位置写明由谁、什么时候合并或关闭。
+          <span className="min-w-0 flex-1 truncate">
+            <Outcome r={review} />
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
+            {checklist.length > 0
+              ? unreviewedCount > 0
+                ? t("review.checklist.unreviewedLeft", {
+                    count: unreviewedCount,
+                  })
+                : t("review.checklist.allReviewed")
+              : t("review.round", { n: review.round })}
+          </span>
+        )}
         {!readOnly ? (
           <Button
             type="button"

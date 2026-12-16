@@ -1495,6 +1495,11 @@ describe("review-ports-desktop", () => {
     expect(shotItem.id).toBe(shaV2);
     expect(shotItem.prevId).toBe(shaV1);
     expect(shotItem.prevUrl).toBe(`http://127.0.0.1/${shaV1}/shot.png`);
+
+    // 交付说明没有自己的附件：本轮附件只作为各自的卡片出现，不再塞进说明里重复一遍
+    // （否则只有附件没有说明时「文件」里也会多出一张空的交付说明卡，概览最新交付卡也会列出没改动的附件）。
+    expect(deliv.noteAttachments).toEqual([]);
+    expect(detail.descriptionAttachments).toBeUndefined();
   });
 
   it("forwards snippet in addThread to ReviewOpenThread binding", async () => {

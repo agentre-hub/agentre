@@ -20,6 +20,8 @@
     },
     "me": "我",
     "reviewer": "审阅人",
+    "labelValue": "{{label}}：{{value}}",
+    "nameSeparator": "、",
     "origin": "来源",
     "infoProject": "项目",
     "round": "第 {{n}} 轮",
