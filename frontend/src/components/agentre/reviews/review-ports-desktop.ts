@@ -189,6 +189,8 @@ export type ConversationLookupEntry = {
   updatedAt: number;
   pendingAsk?: string;
   latestStep?: string;
+  /** 当前活动（这一轮 / 这次等待）的起点（unix ms）；0 / 缺省表示后端拿不到。 */
+  activitySince?: number;
 };
 
 type ReviewConversationLookupRow = Omit<
@@ -197,6 +199,7 @@ type ReviewConversationLookupRow = Omit<
 > & {
   pendingAsk?: string;
   latestStep?: string;
+  activitySince?: number;
 };
 
 export type ReviewMappingContext = {
@@ -1040,8 +1043,6 @@ export function readLiveSessions(
     const queuedItems = queuedBySession.get(sid)?.items ?? [];
     const queuedIds = queuedItems.map((q) => q.id);
     const meta = metas.get(sid);
-    const since =
-      stream?.streamStartedAt || meta?.lastMessageAt || looked.updatedAt || 0;
 
     const agentStatus = st?.agentStatus ?? looked.agentStatus;
     const streamAsk = extractPendingAsk(stream);
@@ -1068,6 +1069,18 @@ export function readLiveSessions(
     } else {
       state = "unknown";
     }
+
+    // 「开始了多久」按当前活动算：running 取这一轮开跑、waiting 取这次提问 / 审批出现的
+    // 那一刻（后端从转录给出的 activitySince）。会话本身可能是十几小时前建的，它的
+    // updatedAt / 末条消息时间都不是这次活动的起点，只能当拿不到活动起点时的兜底。
+    const activitySince = looked.activitySince ?? 0;
+    const since =
+      activitySince > 0 && (state === "running" || state === "waiting")
+        ? activitySince
+        : stream?.streamStartedAt ||
+          meta?.lastMessageAt ||
+          looked.updatedAt ||
+          0;
 
     out[conv] = {
       state,
@@ -1307,6 +1320,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
           updatedAt: row.updatedAt,
           pendingAsk: row.pendingAsk || undefined,
           latestStep: row.latestStep || undefined,
+          activitySince: row.activitySince || undefined,
         };
       }
     }

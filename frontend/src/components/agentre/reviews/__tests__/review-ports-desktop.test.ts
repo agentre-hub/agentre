@@ -500,6 +500,46 @@ describe("review-ports-desktop", () => {
     expect(live["conv-missing"].state).toBe("unknown");
   });
 
+  // 「在等你回答」/「正在修改」的「开始了多久」按当前活动算：会话可能是十几小时前建的，
+  // 这一轮 / 这次等待却是刚开始的，活动行不能写会话的创建 / 更新时间。
+  it("Given a session created hours ago whose current turn or wait just started, When readLiveSessions runs, Then since follows the backend activity start and falls back to the session time only when it is missing", () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const longAgo = now - 13 * 60 * 60 * 1000;
+
+    const live = readLiveSessions(["conv-wait", "conv-run", "conv-stale"], {
+      "conv-wait": {
+        sessionId: 71,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: longAgo,
+        pendingAsk: "Which helper name should I use: alpha or beta?",
+        activitySince: now - 4000,
+      },
+      "conv-run": {
+        sessionId: 72,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: longAgo,
+        latestStep: "Read: README.md",
+        activitySince: now - 2000,
+      },
+      "conv-stale": {
+        sessionId: 73,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: longAgo,
+        pendingAsk: "Approve?",
+      },
+    });
+
+    expect(live["conv-wait"].state).toBe("waiting");
+    expect(live["conv-wait"].since).toBe(now - 4000);
+    expect(live["conv-run"].state).toBe("running");
+    expect(live["conv-run"].since).toBe(now - 2000);
+    // 拿不到活动起点时退回旧口径，界面至少还有可显示的时间。
+    expect(live["conv-stale"].since).toBe(longAgo);
+  });
+
   it("Given config:changed or sync:applied kinds, When isReviewEventRelevant checks them, Then unrelated events do not trigger reloads", () => {
     expect(isReviewEventRelevant(["review"])).toBe(true);
     expect(isReviewEventRelevant(["review_comment"])).toBe(true);
@@ -1823,5 +1863,32 @@ describe("review-ports-desktop", () => {
     ]);
     expect(reviewLookupConversationsMock).toHaveBeenCalledTimes(2);
     expect(third["conv-cached-run"].ask).toBe("Confirm push?");
+  });
+
+  it("Given ReviewLookupConversations carries activitySince for a session created hours ago, When liveSessions runs without an open LiveStream, Then since is the current wait start rather than the session time", async () => {
+    eventHandlers.clear();
+    useSessionStatusStore.getState().__reset();
+    useChatStreamsStore.setState({ streams: new Map() });
+    reviewLookupConversationsMock.mockReset();
+
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const longAgo = now - 13 * 60 * 60 * 1000;
+    reviewLookupConversationsMock.mockResolvedValue([
+      {
+        conversation: "conv-activity-since",
+        sessionId: 93,
+        exists: true,
+        agentStatus: "waiting",
+        updatedAt: longAgo,
+        pendingAsk: "Which helper name should I use: alpha or beta?",
+        activitySince: now - 5000,
+      },
+    ]);
+
+    const ports = createDesktopReviewPorts();
+    const live = await ports.liveSessions!(["conv-activity-since"]);
+
+    expect(live["conv-activity-since"].state).toBe("waiting");
+    expect(live["conv-activity-since"].since).toBe(now - 5000);
   });
 });

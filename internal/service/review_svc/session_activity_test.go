@@ -132,6 +132,9 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 			cagoblocks.ToolUseBlock{ID: "tu-2", Name: "Bash", Input: map[string]any{"command": longCmd}},
 		), nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(105), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 1051, SessionID: 105, Role: "user", Seq: 1, Createtime: 9_000}, nil,
+	)
 
 	// 6. idle → 不返回 ask/step，也不查转录
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-idle").Return(&chat_entity.Session{
@@ -182,6 +185,8 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 	assert.True(t, strings.HasSuffix(res[4].LatestStep, "…"))
 	assert.NotContains(t, res[4].LatestStep, "\n")
 	assert.LessOrEqual(t, utf8.RuneCountInString(res[4].LatestStep), 120)
+	// 用户发起的一轮从触发它的 user 消息算起。
+	assert.Equal(t, int64(9_000), res[4].ActivitySince)
 
 	assert.Empty(t, res[5].PendingAsk)
 	assert.Empty(t, res[5].LatestStep)
@@ -200,4 +205,126 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 
 	assert.False(t, res[8].Exists)
 	assert.Equal(t, int64(0), res[8].SessionID)
+}
+
+// 「在等你回答」与「正在修改」的「开始了多久」必须按当前活动算：会话可能是十几小时前
+// 建的，但这一轮 / 这次等待是刚刚开始的。
+func TestReviewSvc_LookupConversationsActivitySinceFollowsCurrentActivity(t *testing.T) {
+	ctx := context.Background()
+	ctrl := gomock.NewController(t)
+
+	mockSess := mock_chat_repo.NewMockSessionRepo(ctrl)
+	prevSess := chat_repo.Session()
+	chat_repo.RegisterSession(mockSess)
+	t.Cleanup(func() { chat_repo.RegisterSession(prevSess) })
+
+	mockMsg := mock_transcript_repo.NewMockMessageRepo(ctrl)
+	prevMsg := transcript_repo.Message()
+	transcript_repo.RegisterMessage(mockMsg)
+	t.Cleanup(func() { transcript_repo.RegisterMessage(prevMsg) })
+
+	svc := review_svc.New(review_svc.Options{})
+
+	const now = int64(1_764_900_000_000) // 任意一个「刚刚」的毫秒时间戳
+	const longAgo = now - 13*60*60*1000  // 会话建于 13 小时前
+	assistantMsg := func(sessionID, createTime int64, trigger string, bs ...cagoblocks.ContentBlock) *transcript_entity.Message {
+		t.Helper()
+		m := &transcript_entity.Message{
+			ID:          sessionID * 10,
+			SessionID:   sessionID,
+			Role:        "assistant",
+			Seq:         2,
+			Createtime:  createTime,
+			TurnTrigger: trigger,
+		}
+		require.NoError(t, m.SetBlocks(bs))
+		return m
+	}
+
+	// 1. waiting：提问在刚刚落库的那条 assistant 消息里 → 从提问那一刻算起，不是会话时间。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-ask").Return(&chat_entity.Session{
+		ID: 201, AgentStatus: "waiting", Updatetime: longAgo,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(201), "assistant", math.MaxInt32).Return(
+		assistantMsg(201, now-2000, "",
+			&transcriptblocks.UserAskBlock{
+				RequestID: "ask-now",
+				Questions: []transcriptblocks.AskQuestionDTO{{Question: "Which helper name should I use"}},
+			},
+		), nil,
+	)
+
+	// 2. running：用户发起的一轮 → 从触发这一轮的那条 user 消息算起（这一轮刚开跑）。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-run").Return(&chat_entity.Session{
+		ID: 202, AgentStatus: "running", Updatetime: longAgo,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(202), "assistant", math.MaxInt32).Return(
+		assistantMsg(202, now-1000, "",
+			cagoblocks.ToolUseBlock{ID: "tu-1", Name: "Read", Input: map[string]any{"file_path": "README.md"}},
+		), nil,
+	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(202), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 2021, SessionID: 202, Role: "user", Seq: 1, Createtime: now - 1500}, nil,
+	)
+
+	// 3. running + 自主续轮（后台任务）：没有新的 user 消息，从这条 assistant 消息算起，且不再查 user 消息。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-auto").Return(&chat_entity.Session{
+		ID: 203, AgentStatus: "running", Updatetime: longAgo,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(203), "assistant", math.MaxInt32).Return(
+		assistantMsg(203, now-60_000, "background_task",
+			cagoblocks.ToolUseBlock{ID: "tu-2", Name: "Bash", Input: map[string]any{"command": "go test ./..."}},
+		), nil,
+	)
+
+	// 4. waiting 但转录里已查不到待回答的块（例如询问已被回答、状态还来不及落库）
+	//    → 退到这一轮的开跑时间。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-stale").Return(&chat_entity.Session{
+		ID: 204, AgentStatus: "waiting", Updatetime: longAgo,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(204), "assistant", math.MaxInt32).Return(
+		assistantMsg(204, now-500, "", cagoblocks.ToolUseBlock{ID: "tu-3", Name: "Glob", Input: map[string]any{"pattern": "*.go"}}), nil,
+	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(204), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 2041, SessionID: 204, Role: "user", Seq: 1, Createtime: now - 900}, nil,
+	)
+
+	// 5. running 但读触发轮次的 user 消息失败 → 退回 assistant 消息时间，不整批失败。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-usererr").Return(&chat_entity.Session{
+		ID: 205, AgentStatus: "running", Updatetime: longAgo,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(205), "assistant", math.MaxInt32).Return(
+		assistantMsg(205, now-700, "", cagoblocks.ToolUseBlock{ID: "tu-4", Name: "Read", Input: map[string]any{"file_path": "main.go"}}), nil,
+	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(205), "user", math.MaxInt32).Return(nil, errors.New("sqlite busy"))
+
+	// 6. running 但转录里还没有 assistant 消息（这一轮刚开跑）→ 仍从 user 消息算起。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-fresh").Return(&chat_entity.Session{
+		ID: 206, AgentStatus: "running", Updatetime: longAgo,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(206), "assistant", math.MaxInt32).Return(nil, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(206), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 2061, SessionID: 206, Role: "user", Seq: 1, Createtime: now - 300}, nil,
+	)
+
+	// 7. idle 没有活动 → 不查转录，也没有活动起点。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-idle").Return(&chat_entity.Session{
+		ID: 207, AgentStatus: "idle", Updatetime: longAgo,
+	}, nil)
+
+	res, err := svc.LookupConversations(ctx, []string{
+		"conv-ask", "conv-run", "conv-auto", "conv-stale", "conv-usererr", "conv-fresh", "conv-idle",
+	})
+	require.NoError(t, err)
+	require.Len(t, res, 7)
+
+	assert.Equal(t, "Which helper name should I use", res[0].PendingAsk)
+	assert.Equal(t, now-2000, res[0].ActivitySince)
+
+	assert.Equal(t, now-1500, res[1].ActivitySince)
+	assert.Equal(t, now-60_000, res[2].ActivitySince)
+	assert.Equal(t, now-900, res[3].ActivitySince)
+	assert.Equal(t, now-700, res[4].ActivitySince)
+	assert.Equal(t, now-300, res[5].ActivitySince)
+	assert.Equal(t, int64(0), res[6].ActivitySince)
 }

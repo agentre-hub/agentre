@@ -562,6 +562,8 @@ type ReviewConversationLookupDTO struct {
 	UpdatedAt    int64  `json:"updatedAt"`
 	PendingAsk   string `json:"pendingAsk,omitempty"`
 	LatestStep   string `json:"latestStep,omitempty"`
+	// ActivitySince 是当前活动（这一轮 / 这次等待）的起点（unix ms），活动行据此写「开始了多久」。
+	ActivitySince int64 `json:"activitySince,omitempty"`
 }
 
 // ListReviews 返回审阅列表与状态计数。
@@ -1097,13 +1099,14 @@ func (a *App) ReviewLookupConversations(conversations []string) ([]*ReviewConver
 			continue
 		}
 		out = append(out, &ReviewConversationLookupDTO{
-			Conversation: row.Conversation,
-			SessionID:    row.SessionID,
-			Exists:       row.Exists,
-			AgentStatus:  row.AgentStatus,
-			UpdatedAt:    row.UpdatedAt,
-			PendingAsk:   row.PendingAsk,
-			LatestStep:   row.LatestStep,
+			Conversation:  row.Conversation,
+			SessionID:     row.SessionID,
+			Exists:        row.Exists,
+			AgentStatus:   row.AgentStatus,
+			UpdatedAt:     row.UpdatedAt,
+			PendingAsk:    row.PendingAsk,
+			LatestStep:    row.LatestStep,
+			ActivitySince: row.ActivitySince,
 		})
 	}
 	return out, nil

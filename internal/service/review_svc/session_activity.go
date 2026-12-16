@@ -10,6 +10,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -24,6 +25,10 @@ type ConversationLookup struct {
 	UpdatedAt    int64
 	PendingAsk   string
 	LatestStep   string
+	// ActivitySince 是这条会话当前活动的起点（unix ms）：running 取这一轮开跑的时刻，
+	// waiting 取这次提问 / 审批出现的那一刻。会话可能是十几小时前建的，活动却是刚刚
+	// 开始的，所以活动行的「开始了多久」必须用它而不是 UpdatedAt；0 = 无从得知。
+	ActivitySince int64
 }
 
 const reviewActivityTextMaxRunes = 120
@@ -68,47 +73,86 @@ func (s *reviewSvc) LookupConversations(ctx context.Context, conversations []str
 			UpdatedAt:    sess.Updatetime,
 		}
 		if sess.AgentStatus == "waiting" || sess.AgentStatus == "running" {
-			item.PendingAsk, item.LatestStep = lookupSessionActivityDetail(ctx, sess.ID, sess.AgentStatus)
+			detail := lookupSessionActivityDetail(ctx, sess.ID, sess.AgentStatus)
+			item.PendingAsk, item.LatestStep = detail.ask, detail.step
+			item.ActivitySince = detail.since
 		}
 		out = append(out, item)
 	}
 	return out, nil
 }
 
+// sessionActivityDetail 是未打开对话面板时审阅活动行要展示的一句话与它的起点。
+type sessionActivityDetail struct {
+	ask   string
+	step  string
+	since int64
+}
+
 // lookupSessionActivityDetail 从会话持久化转录的最后一条 assistant 消息里提取单行
-// pendingAsk（waiting 态）或 latestStep（running 态），供未打开对话面板的审阅活动行展示。
+// pendingAsk（waiting 态）或 latestStep（running 态），并给出这次活动的起点：
+//   - waiting 且这条消息里还有待回答的块 → 就是提出问题的这一刻；
+//   - 其余情形 → 这一轮开跑的时刻（见 sessionTurnStart）。
+//
 // 读取或解码失败时记一次 warn 并返回空串，让活动行按规格降级展示基础状态。
-func lookupSessionActivityDetail(ctx context.Context, sessionID int64, agentStatus string) (string, string) {
+func lookupSessionActivityDetail(ctx context.Context, sessionID int64, agentStatus string) sessionActivityDetail {
+	var out sessionActivityDetail
 	msgRepo := transcript_repo.Message()
 	if msgRepo == nil || sessionID <= 0 {
-		return "", ""
+		return out
 	}
 	msg, err := msgRepo.LatestBeforeSeq(ctx, sessionID, "assistant", math.MaxInt32)
 	if err != nil {
 		logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to load latest assistant message",
 			zap.Int64("sessionId", sessionID), zap.Error(err))
-		return "", ""
+		return out
+	}
+	if msg != nil {
+		if bs, derr := msg.GetBlocks(); derr != nil {
+			logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to decode assistant blocks",
+				zap.Int64("sessionId", sessionID), zap.Error(derr))
+			return out
+		} else if len(bs) > 0 {
+			switch agentStatus {
+			case "waiting":
+				out.ask = extractPendingAskFromBlocks(bs)
+			case "running":
+				out.step = extractLatestStepFromBlocks(bs)
+			}
+		}
+	}
+	if agentStatus == "waiting" && out.ask != "" && msg != nil {
+		// 提问 / 审批就写在这条消息里，消息落库的时刻即开始等待的时刻。
+		out.since = msg.Createtime
+		return out
+	}
+	out.since = sessionTurnStart(ctx, sessionID, msg)
+	return out
+}
+
+// sessionTurnStart 求当前这一轮开跑的时刻（unix ms）。用户发起的一轮从触发它的那条
+// user 消息算起；自主续轮（后台任务、断线补齐、外部唤醒）没有新的 user 消息，就从这
+// 一轮的 assistant 消息算起。两者都拿不到时返回 0，交给调用方回退。
+//
+// 注意消息的 Updatetime 是块版本号而不是时间，只有 Createtime 能当时间用。
+func sessionTurnStart(ctx context.Context, sessionID int64, msg *transcript_entity.Message) int64 {
+	if msg != nil && strings.TrimSpace(msg.TurnTrigger) != "" {
+		return msg.Createtime
+	}
+	msgRepo := transcript_repo.Message()
+	if msgRepo != nil {
+		userMsg, err := msgRepo.LatestBeforeSeq(ctx, sessionID, "user", math.MaxInt32)
+		if err != nil {
+			logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to load turn start message",
+				zap.Int64("sessionId", sessionID), zap.Error(err))
+		} else if userMsg != nil && userMsg.Createtime > 0 {
+			return userMsg.Createtime
+		}
 	}
 	if msg == nil {
-		return "", ""
+		return 0
 	}
-	bs, err := msg.GetBlocks()
-	if err != nil {
-		logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to decode assistant blocks",
-			zap.Int64("sessionId", sessionID), zap.Error(err))
-		return "", ""
-	}
-	if len(bs) == 0 {
-		return "", ""
-	}
-	switch agentStatus {
-	case "waiting":
-		return extractPendingAskFromBlocks(bs), ""
-	case "running":
-		return "", extractLatestStepFromBlocks(bs)
-	default:
-		return "", ""
-	}
+	return msg.Createtime
 }
 
 func extractPendingAskFromBlocks(bs []cagoblocks.ContentBlock) string {
