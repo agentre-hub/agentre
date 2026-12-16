@@ -123,17 +123,12 @@ func TestFailureResponseErrorOmitsUntrustedPayloads(t *testing.T) {
 	}
 }
 
-func TestStreamFailureEventsOmitUntrustedMessages(t *testing.T) {
-	// Given Pi embeds prompt, image, session-entry, and credential material in
-	// terminal or streaming failure strings, when the stream settles, then only
-	// a stable failure classification leaves pkg/piagent.
-	secrets := []string{
-		"private user prompt: calculate acquisition price",
-		"data:image/png;base64,PRIVATE_FAILURE_IMAGE",
-		"session-entry-private-history",
-		"Bearer private-provider-token",
-	}
-	failurePayload := strings.Join(secrets, " | ")
+func TestStreamFailureEventsPreserveProviderMessages(t *testing.T) {
+	// Given Pi returns a provider error string in either a streaming error delta
+	// or the terminal agent_end errorMessage, when the stream settles, then
+	// pkg/piagent surfaces the message verbatim instead of replacing it with a
+	// generic placeholder.
+	failurePayload := `API error (503): {"message":"system cpu overloaded (current: 92.8%, threshold: 90%)","code":"system_cpu_overloaded"}`
 	tests := []struct {
 		name  string
 		lines []string
@@ -159,48 +154,55 @@ func TestStreamFailureEventsOmitUntrustedMessages(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client, _ := newCaptureClient(strings.Join(append(tt.lines, ""), "\n"))
 
-			_, err := client.Text(context.Background(), secrets[0])
+			_, err := client.Text(context.Background(), "trigger provider error")
 
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "piagent")
-			assertOmitsSensitiveValues(t, err.Error(), secrets)
+			require.EqualError(t, err, "piagent: "+failurePayload)
 		})
 	}
 }
 
-func TestStreamRetryStatusOmitsFailureMessage(t *testing.T) {
-	// Given Pi's retry event repeats a secret-bearing provider failure string,
-	// When the event is surfaced, then runtime status remains useful but contains
-	// no raw failure payload.
-	secrets := []string{
-		"private retry prompt",
-		"Bearer private-retry-token",
-		"session-entry-retry-history",
-	}
-	failurePayload := strings.Join(secrets, " | ")
+func TestStreamAutoRetryEmitsStructuredRetryEvent(t *testing.T) {
+	// Given Pi emits auto_retry_start frames with full or minimal fields,
+	// When the stream is consumed, then EventRetry carries the attempt counts,
+	// delay, and verbatim errorMessage, while rawSink logs stay redacted.
+	failurePayload := `API error (503): {"message":"system cpu overloaded (current: 99.7%, threshold: 90%)","code":"system_cpu_overloaded"}`
 	script := strings.Join([]string{
 		`{"type":"response","command":"prompt","success":true}`,
-		`{"type":"auto_retry_start","errorMessage":` + quotedJSON(t, failurePayload) + `}`,
+		`{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":` + quotedJSON(t, failurePayload) + `}`,
+		`{"type":"auto_retry_start"}`,
 		`{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}],"willRetry":false}`,
 		`{"type":"agent_settled"}`,
 		`{"type":"response","command":"get_session_stats","success":true,"data":{}}`,
 		"",
 	}, "\n")
 	client, _ := newCaptureClient(script)
+	var mu sync.Mutex
+	var rawFrames []string
+	client.rawSink = func(line []byte) {
+		mu.Lock()
+		rawFrames = append(rawFrames, string(line))
+		mu.Unlock()
+	}
 
-	stream, err := client.Stream(context.Background(), secrets[0])
+	stream, err := client.Stream(context.Background(), "trigger retry")
 	require.NoError(t, err)
-	var statuses []string
+	var retries []RetryEvent
 	for stream.Next() {
-		if ev := stream.Event(); ev.Kind == EventRuntimeStatus {
-			statuses = append(statuses, ev.Text)
+		if ev := stream.Event(); ev.Kind == EventRetry && ev.Retry != nil {
+			retries = append(retries, *ev.Retry)
 		}
 	}
 	require.NoError(t, stream.Close(context.Background()))
 
-	require.NotEmpty(t, statuses)
-	assert.Contains(t, strings.Join(statuses, "\n"), "retry")
-	assertOmitsSensitiveValues(t, strings.Join(statuses, "\n"), secrets)
+	require.Equal(t, []RetryEvent{
+		{Attempt: 1, MaxAttempts: 3, DelayMs: 2000, ErrorMessage: failurePayload},
+		{},
+	}, retries)
+	mu.Lock()
+	joinedRaw := strings.Join(rawFrames, "\n")
+	mu.Unlock()
+	assert.Contains(t, joinedRaw, `"type":"auto_retry_start"`)
+	assert.NotContains(t, joinedRaw, failurePayload)
 }
 
 func TestProcessAndCommandErrorsOmitPayloads(t *testing.T) {

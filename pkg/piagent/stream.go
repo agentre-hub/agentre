@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -728,9 +727,15 @@ func (s *Stream) handleRPCEvent(ctx context.Context, ev rpcEvent) error {
 	case "compaction_end":
 		s.emit(Event{Kind: EventCompactBoundary})
 	case "auto_retry_start":
-		// errorMessage is an untrusted provider payload and can echo prompt or
-		// credentials. The retry state itself is the useful downstream signal.
-		s.emit(Event{Kind: EventRuntimeStatus, Text: "retrying"})
+		s.emit(Event{
+			Kind: EventRetry,
+			Retry: &RetryEvent{
+				Attempt:      ev.Attempt,
+				MaxAttempts:  ev.MaxAttempts,
+				DelayMs:      ev.DelayMs,
+				ErrorMessage: strings.TrimSpace(ev.ErrorMessage),
+			},
+		})
 	}
 	return nil
 }
@@ -755,9 +760,11 @@ func (s *Stream) handleAssistantDelta(delta assistantDelta) {
 	// toolCallId），PreToolUse 只从 tool_execution_start 出，避免下游工具卡重复。
 	case "error":
 		if s.pendingAgentEndError == nil {
-			// reason is an untrusted provider failure string. Preserve only the
-			// stable stream-failure classification until agent_end settles it.
-			s.pendingAssistantDeltaError = errors.New("piagent: assistant stream failed")
+			reason := strings.TrimSpace(delta.Reason)
+			if reason == "" {
+				reason = "assistant stream failed"
+			}
+			s.pendingAssistantDeltaError = fmt.Errorf("piagent: %s", reason)
 		}
 	}
 }
@@ -849,7 +856,7 @@ func classifyFinalAgentEnd(ev rpcEvent) agentEndOutcome {
 	case "stop", "length", "toolUse":
 		return agentEndOutcome{kind: agentEndOutcomeSuccess}
 	case "error":
-		return agentEndFailure(msg, "error")
+		return agentEndFailure(msg, "unknown error")
 	case "aborted":
 		return agentEndFailure(msg, "aborted")
 	default:
@@ -857,25 +864,15 @@ func classifyFinalAgentEnd(ev rpcEvent) agentEndOutcome {
 	}
 }
 
-func agentEndFailure(msg *assistantMessage, classification string) agentEndOutcome {
-	var err error
-	switch classification {
-	case "aborted":
-		if strings.TrimSpace(msg.ErrorMessage) == "" {
-			err = errors.New("piagent: aborted")
-		} else {
-			err = errors.New("piagent: user requested abort")
-		}
-	case "error":
-		if strings.EqualFold(strings.TrimSpace(msg.ErrorMessage), "terminated") {
-			err = errors.New("piagent: terminated")
-		} else {
-			err = errors.New("piagent: final provider failure")
-		}
-	default:
-		err = errors.New("piagent: agent failed")
+func agentEndFailure(msg *assistantMessage, fallback string) agentEndOutcome {
+	errMsg := strings.TrimSpace(msg.ErrorMessage)
+	if errMsg == "" {
+		errMsg = fallback
 	}
-	return agentEndOutcome{kind: agentEndOutcomeFailure, err: err}
+	return agentEndOutcome{
+		kind: agentEndOutcomeFailure,
+		err:  fmt.Errorf("piagent: %s", errMsg),
+	}
 }
 
 func (s *Stream) emit(ev Event) {

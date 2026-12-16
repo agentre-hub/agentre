@@ -410,7 +410,7 @@ func TestCanceledAcceptedStreamSettlesAnchorBeforeTerminatingProcessTree(t *test
 	}
 
 	assert.Equal(t, "turn-user-exact", stream.UserAnchor())
-	assert.ErrorContains(t, stream.Err(), "abort")
+	assert.EqualError(t, stream.Err(), "piagent: turn stopped")
 	assertProcessGoneEventually(t, parentPID)
 	assertProcessGoneEventually(t, toolPID)
 
@@ -421,7 +421,7 @@ func TestCanceledAcceptedStreamSettlesAnchorBeforeTerminatingProcessTree(t *test
 	assertProcessGoneEventually(t, toolPID)
 
 	started = time.Now()
-	assert.ErrorContains(t, stream.Close(context.Background()), "abort")
+	assert.EqualError(t, stream.Close(context.Background()), "piagent: turn stopped")
 	assert.Less(t, time.Since(started), 100*time.Millisecond, "repeated Close must be idempotent")
 }
 

@@ -2,6 +2,7 @@ package piagent
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/cago-frame/agents/provider"
 
@@ -45,12 +46,31 @@ func translate(ev pkgpi.Event) (events []agentruntime.Event, usage *provider.Usa
 		events = append(events, agentruntime.CompactBoundary{Trigger: "manual"})
 	case pkgpi.EventRuntimeStatus:
 		events = append(events, agentruntime.RuntimeStatus{Status: ev.Text})
+	case pkgpi.EventRetry:
+		if ev.Retry != nil {
+			events = append(events, agentruntime.Retry{
+				Message: ev.Retry.ErrorMessage,
+				Details: formatRetryDetails(ev.Retry.DelayMs),
+				Attempt: ev.Retry.Attempt,
+				Max:     ev.Retry.MaxAttempts,
+			})
+		}
 	case pkgpi.EventError:
 		stopErr = ev.Err
 	case pkgpi.EventDone:
 		events = append(events, agentruntime.Done{})
 	}
 	return events, usage, stopErr
+}
+
+func formatRetryDetails(delayMs float64) string {
+	if delayMs <= 0 {
+		return ""
+	}
+	if delayMs < 1000 {
+		return fmt.Sprintf("≈%.0fms 后重试", delayMs)
+	}
+	return fmt.Sprintf("≈%.1fs 后重试", delayMs/1000)
 }
 
 // piCanonicalToolNames 是 pi 内置的文件变更工具白名单。Pi 的工具名全小写且与

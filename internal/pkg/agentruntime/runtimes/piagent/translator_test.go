@@ -165,6 +165,53 @@ func TestTranslate_RuntimeStatusAndCompactBoundary(t *testing.T) {
 	assert.Equal(t, agentruntime.CompactBoundary{Trigger: "manual"}, out[0])
 }
 
+func TestTranslate_Retry(t *testing.T) {
+	out, usage, err := translate(pkgpi.Event{
+		Kind: pkgpi.EventRetry,
+		Retry: &pkgpi.RetryEvent{
+			Attempt:      2,
+			MaxAttempts:  3,
+			DelayMs:      4000,
+			ErrorMessage: `API error (503): system cpu overloaded`,
+		},
+	})
+	require.NoError(t, err)
+	require.Nil(t, usage)
+	require.Len(t, out, 1)
+	assert.Equal(t, agentruntime.Retry{
+		Message: `API error (503): system cpu overloaded`,
+		Details: "≈4.0s 后重试",
+		Attempt: 2,
+		Max:     3,
+	}, out[0])
+
+	out, usage, err = translate(pkgpi.Event{
+		Kind: pkgpi.EventRetry,
+		Retry: &pkgpi.RetryEvent{
+			Attempt: 1,
+			DelayMs: 650,
+		},
+	})
+	require.NoError(t, err)
+	require.Nil(t, usage)
+	require.Len(t, out, 1)
+	assert.Equal(t, agentruntime.Retry{
+		Details: "≈650ms 后重试",
+		Attempt: 1,
+	}, out[0])
+
+	out, usage, err = translate(pkgpi.Event{Kind: pkgpi.EventRetry, Retry: &pkgpi.RetryEvent{}})
+	require.NoError(t, err)
+	require.Nil(t, usage)
+	require.Len(t, out, 1)
+	assert.Equal(t, agentruntime.Retry{}, out[0])
+
+	out, usage, err = translate(pkgpi.Event{Kind: pkgpi.EventRetry})
+	require.NoError(t, err)
+	require.Nil(t, usage)
+	assert.Empty(t, out)
+}
+
 func TestTranslate_ErrorAndDone(t *testing.T) {
 	boom := errors.New("boom")
 	out, usage, err := translate(pkgpi.Event{Kind: pkgpi.EventError, Err: boom})

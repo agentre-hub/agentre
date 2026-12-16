@@ -14,6 +14,7 @@ const (
 	EventContextWindow   EventKind = "context_window"
 	EventCompactBoundary EventKind = "compact_boundary"
 	EventRuntimeStatus   EventKind = "runtime_status"
+	EventRetry           EventKind = "retry"
 	// EventUserMessage Pi 把用户消息（首条 prompt 或 mid-turn steer 注入）回显
 	// 成一条 user message。Text 是该消息文本，runtime 用它对照 pending steer
 	// FIFO 配对，命中即 emit SteerConsumed（与 codex EventUserMessage 同构）。
@@ -26,11 +27,19 @@ type Event struct {
 	Kind          EventKind
 	Text          string
 	Tool          ToolEvent
+	Retry         *RetryEvent
 	Usage         provider.Usage
 	Model         string
 	ContextWindow int
 	SessionID     string
 	Err           error
+}
+
+type RetryEvent struct {
+	Attempt      int
+	MaxAttempts  int
+	DelayMs      float64
+	ErrorMessage string
 }
 
 type StreamDiagnostics struct {
