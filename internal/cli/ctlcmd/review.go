@@ -1326,5 +1326,8 @@ Notes:
   - --body / --body-file are accepted as aliases of --note / --note-file on create and --ready.
   - Inside an Agentre session, project, directory, source branch and origin session are inferred;
     outside a session --project is required.
-  - A code path wins over an attachment of the same name; prefix with attachment:NAME to force the attachment.
+  - A line comment PATH:START[-END] targets the code file, and falls back to an attachment of the same
+    name when this review has no such code file; attachment:NAME[:START[-END]] always targets the attachment.
+  - A whole-file comment (a location without a line) targets the attachment of that name in the current
+    round; code files only take PATH:START[-END], so they can never be commented whole.
   - Review actions by agents run without an approval prompt, except --merge and --close.`

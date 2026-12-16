@@ -784,4 +784,73 @@ describe("ReviewSidePanel", () => {
     const err = await screen.findByTestId("side-review-arrange-error");
     expect(err).toHaveTextContent("agent session offline");
   });
+
+  it("Given a merged review with a long title next to another review When the side panel shows the switcher at the default width Then the number stays, the title ellipsizes with the full title on hover, and the round label is not squeezed", async () => {
+    const longTitle =
+      "Acme 交付说明整理与代码审阅的第二份很长的标题，用来检查省略号";
+    const origin = {
+      kind: "session" as const,
+      sessionId: "sess-1",
+      conversation: "conv-1",
+      title: "Work",
+      agent: SAMPLE_AGENT,
+    };
+    const merged = makeDetail({
+      id: "rev-merged",
+      number: 1,
+      title: longTitle,
+      status: "merged",
+      round: 4,
+      updatedAt: 2000,
+      origin,
+    });
+    const other = makeDetail({
+      id: "rev-other",
+      number: 6,
+      title: "另一份",
+      status: "merged",
+      updatedAt: 1000,
+      origin,
+    });
+    const ports = createMockPorts({
+      list: vi.fn().mockResolvedValue([merged, other]),
+      get: vi
+        .fn()
+        .mockImplementation(async (id: string) =>
+          id === "rev-other" ? other : merged,
+        ),
+    });
+    renderWithI18n(
+      <div style={{ width: 280 }}>
+        <ReviewSidePanel
+          conversation="conv-1"
+          ports={ports}
+          nav={createMockNav()}
+          theme="light"
+          onOpenCodeFile={vi.fn()}
+        />
+      </div>,
+    );
+
+    const trigger = await screen.findByTestId("side-review-switcher");
+    // 完整标题挂在 title 上：窄栏里省略之后仍能悬停读到全文。
+    expect(trigger).toHaveAttribute("title", `#1 ${longTitle}`);
+    // 编号常驻，标题自己按可用宽度省略（min-w-0 + truncate 才出省略号，
+    // 否则整段被裁成「#1 Ac」两个字母）。
+    const label = within(trigger).getByTestId("side-review-switcher-label");
+    // 编号那一段不参与省略，标题那一段自己占满剩余宽度。
+    const number = within(label).getByText("#1");
+    expect(number.className).toContain("shrink-0");
+    const titleText = within(trigger).getByTestId("side-review-switcher-title");
+    expect(titleText).toHaveTextContent(longTitle);
+    expect(titleText.className).toContain("min-w-0");
+    expect(titleText.className).toContain("truncate");
+    // 轮次与「在审阅模块打开」成组靠在右端、不参与收缩，切换器才拿得到全部剩余宽度。
+    const headerEnd = screen.getByTestId("side-review-header-end");
+    expect(headerEnd.className).toContain("shrink-0");
+    const round = screen.getByTestId("side-review-round");
+    expect(headerEnd).toContainElement(round);
+    expect(round).toHaveTextContent("第 4 轮");
+    expect(round.className).toContain("shrink-0");
+  });
 });

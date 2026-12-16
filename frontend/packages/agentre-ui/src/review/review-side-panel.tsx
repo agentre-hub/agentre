@@ -532,6 +532,11 @@ function ReviewSideBody({
   const unreviewedCount = checklist.filter(
     (it) => it.changed !== "removed" && !effectiveChecklistMark(it),
   ).length;
+  // 切换器在窄栏里只有一行的宽度：完整标题挂在 title 上供悬停读，行内只按可用宽度省略。
+  const switcherLabel =
+    review.number !== undefined
+      ? `#${review.number} ${review.title}`
+      : review.title;
 
   const jumpToChecklist = (itemId: string) => {
     s.setOpen(false);
@@ -598,9 +603,28 @@ function ReviewSideBody({
               size="sm"
               data-testid="side-review-switcher"
               aria-label={t("review.side.switchReview")}
+              title={switcherLabel}
               className="h-6 min-w-0 flex-1 cursor-pointer px-2 text-xs"
             >
-              <SelectValue />
+              {/* 编号不省略，标题自己省略：整段裁切会把标题挤成两三个字（#1 Ac）。 */}
+              <SelectValue asChild>
+                <span
+                  data-testid="side-review-switcher-label"
+                  className="flex min-w-0 items-center gap-1"
+                >
+                  {review.number !== undefined ? (
+                    <span className="shrink-0 font-mono tabular-nums">
+                      #{review.number}
+                    </span>
+                  ) : null}
+                  <span
+                    data-testid="side-review-switcher-title"
+                    className="min-w-0 truncate"
+                  >
+                    {review.title}
+                  </span>
+                </span>
+              </SelectValue>
             </SelectTrigger>
             <SelectContent align="start">
               {sessionReviews.map((sr) => (
@@ -612,38 +636,44 @@ function ReviewSideBody({
             </SelectContent>
           </Select>
         ) : null}
-        <span
-          className={cn(
-            "min-w-0 truncate text-2xs text-muted-foreground",
-            sessionReviews.length > 1 && "shrink-0",
-          )}
+        {/* 尾部成组、不参与收缩：切换器拿下全部剩余宽度，轮次与「在审阅模块打开」不被挤掉。 */}
+        <div
+          data-testid="side-review-header-end"
+          className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5"
         >
-          {t("review.round", { n: review.round })}
-        </span>
-        <span className="flex-1" />
-        <TooltipProvider delayDuration={300}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                data-testid="side-review-open-module"
-                aria-label={t("review.side.openInModule")}
-                onClick={() => nav.toDetail(review.id)}
-                className="h-6 shrink-0 cursor-pointer gap-1 px-1.5 text-2xs text-muted-foreground hover:text-foreground"
-              >
-                <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
-                <span className="@max-[340px]/side:hidden">
-                  {t("review.side.openInModule")}
-                </span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {t("review.side.openInModule")}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+          <span
+            data-testid="side-review-round"
+            className="min-w-0 shrink-0 truncate text-2xs text-muted-foreground"
+          >
+            {t("review.round", { n: review.round })}
+          </span>
+          <TooltipProvider delayDuration={300}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  data-testid="side-review-open-module"
+                  aria-label={t("review.side.openInModule")}
+                  onClick={() => nav.toDetail(review.id)}
+                  className="h-6 shrink-0 cursor-pointer gap-1 px-1.5 text-2xs text-muted-foreground hover:text-foreground"
+                >
+                  <ExternalLink
+                    className="size-3 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="@max-[340px]/side:hidden">
+                    {t("review.side.openInModule")}
+                  </span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {t("review.side.openInModule")}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
       </div>
 
       {/* 主体：从完成清单开始，禁止水平溢出 */}

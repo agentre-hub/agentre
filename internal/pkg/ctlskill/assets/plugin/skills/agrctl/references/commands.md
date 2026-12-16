@@ -493,8 +493,10 @@ credential instead. `memory` and a project's local `--path` are not available on
 `<ref>` is the local number (`7` or `#7`), full id, or short id. Inside an Agentre session,
 project, directory, source branch and origin session are inferred; outside a session `--project`
 is required. Exactly one action per `update review` call (conflicting flags exit `2`). `--body`
-and `--body-file` are aliases of `--note` and `--note-file`; `-` reads stdin. A code path wins
-over an attachment of the same name (`attachment:NAME...` forces the attachment). Business
+and `--body-file` are aliases of `--note` and `--note-file`; `-` reads stdin. A line comment
+`PATH:START[-END]` targets the code file and falls back to a same-named attachment when the review
+has no such code file; a location without a line comments that attachment as a whole (code files
+only take lines); `attachment:NAME...` always targets the attachment. Business
 refusals exit `1` with the reason on stderr (and conflicting files on merge conflict). Agent
 review actions run without an approval prompt, except `--merge` and `--close`.
 
