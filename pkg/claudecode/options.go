@@ -53,6 +53,17 @@ func WithAllowedTools(tools ...string) Option {
 	}
 }
 
+// WithDisallowedTools 追加 --disallowedTools 禁用条目。多次调用累加（不是覆盖），空入参忽略。
+func WithDisallowedTools(tools ...string) Option {
+	return func(c *Client) {
+		for _, t := range tools {
+			if t != "" {
+				c.disallowedTools = append(c.disallowedTools, t)
+			}
+		}
+	}
+}
+
 // WithEffort 把 claude CLI 的 --effort <level> 标志固化在 Client 上。
 // level 取值：""(不下发) / "low" / "medium" / "high" / "xhigh" / "max"。
 // 该值在 Stream/Text 起每一轮 turn 时透传，单值 client 跨 turn 一致。

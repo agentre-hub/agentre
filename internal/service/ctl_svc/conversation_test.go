@@ -50,34 +50,36 @@ type fakeConversations struct {
 	// checkedEngine 是新会话校验覆盖时按的那份引擎配置(0 = 成员生效的那份)。
 	checkedEngine []int64
 	// plan 是派发方案;engines 是 --engine 能解析的引擎配置;planned 记下问方案时的引擎配置。
-	plan        *chat_svc.CtlDispatch
-	planErr     error
-	engines     []chat_svc.CtlEngine
-	planned     []int64
-	pinned      map[int64]pinnedDispatch
-	pinErr      error
-	checked     []chat_svc.CtlOverrides
-	applied     map[int64]chat_svc.CtlOverrides
-	steered     []string
-	discardN    int
-	discarded   bool
-	pending     wire.SessionPendingWaitersResult
-	tail        *chat_svc.CtlTail
-	tailErr     error
-	tailFrom    int64
-	tailResume  bool
-	tailSession int64
+	plan            *chat_svc.CtlDispatch
+	planErr         error
+	engines         []chat_svc.CtlEngine
+	planned         []int64
+	pinned          map[int64]pinnedDispatch
+	pinErr          error
+	checked         []chat_svc.CtlOverrides
+	applied         map[int64]chat_svc.CtlOverrides
+	steered         []string
+	lastSteerOrigin *chat_svc.CtlSteerOrigin
+	discardN        int
+	discarded       bool
+	pending         wire.SessionPendingWaitersResult
+	tail            *chat_svc.CtlTail
+	tailErr         error
+	tailFrom        int64
+	tailResume      bool
+	tailSession     int64
 
-	list             []*chat_svc.CtlConversation
-	listFilter       chat_svc.CtlListFilter
-	listErr          error
-	detail           *chat_svc.CtlConversationDetail
-	messages         *chat_svc.CtlMessagesPage
-	messagesSession  int64
-	messagesQuery    chat_svc.CtlMessagesQuery
-	answeredQuestion *questionAnswer
-	approvals        []chat_svc.CtlPendingApproval
-	answeredApproval *approvalAnswer
+	list                 []*chat_svc.CtlConversation
+	listFilter           chat_svc.CtlListFilter
+	listErr              error
+	detail               *chat_svc.CtlConversationDetail
+	messages             *chat_svc.CtlMessagesPage
+	messagesSession      int64
+	messagesQuery        chat_svc.CtlMessagesQuery
+	answeredQuestion     *questionAnswer
+	approvals            []chat_svc.CtlPendingApproval
+	answeredApproval     *approvalAnswer
+	lastApprovalDecision agenttool.Decision
 }
 
 type approvalAnswer struct {
@@ -190,10 +192,14 @@ func (f *fakeConversations) ApplyCtlOverrides(_ context.Context, sessionID int64
 	return nil
 }
 
-func (f *fakeConversations) SteerCtlConversation(_ context.Context, _ int64, text string) (string, error) {
+func (f *fakeConversations) SteerCtlConversation(_ context.Context, _ int64, text string, origin ...chat_svc.CtlSteerOrigin) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.steered = append(f.steered, text)
+	if len(origin) > 0 {
+		cp := origin[0]
+		f.lastSteerOrigin = &cp
+	}
 	return "q-1", nil
 }
 
@@ -212,10 +218,11 @@ func (f *fakeConversations) PendingCtlApprovals(context.Context, int64) []chat_s
 	return f.approvals
 }
 
-func (f *fakeConversations) AnswerToolApproval(_ context.Context, sessionID int64, requestID string, allow bool) error {
+func (f *fakeConversations) AnswerToolApproval(_ context.Context, sessionID int64, requestID string, decision agenttool.Decision) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answeredApproval = &approvalAnswer{sessionID: sessionID, requestID: requestID, allow: allow}
+	f.answeredApproval = &approvalAnswer{sessionID: sessionID, requestID: requestID, allow: decision.Allowed()}
+	f.lastApprovalDecision = decision
 	return nil
 }
 
@@ -223,7 +230,20 @@ func (f *fakeConversations) ListCtlConversations(_ context.Context, flt chat_svc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listFilter = flt
-	return f.list, f.listErr
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []*chat_svc.CtlConversation
+	for _, c := range f.list {
+		if flt.Allow != nil && !flt.Allow(c.ConversationID) {
+			continue
+		}
+		out = append(out, c)
+		if flt.Limit > 0 && len(out) >= flt.Limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeConversations) DetailCtlConversation(_ context.Context, sessionID int64) (*chat_svc.CtlConversationDetail, error) {

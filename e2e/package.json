@@ -5,7 +5,7 @@
   "version": "0.0.0",
   "description": "Isolated headless Agentre desktop end-to-end tests",
   "scripts": {
-    "setup": "pnpm install && pnpm exec playwright install chromium",
+    "setup": "pnpm install && pnpm exec playwright install chromium webkit",
     "test": "node run-e2e.mjs",
     "test:guards": "node run-guards.mjs",
     "verify": "node verify.mjs",

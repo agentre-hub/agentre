@@ -1,0 +1,107 @@
+package plugin_svc
+
+import (
+	"context"
+	"slices"
+
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
+)
+
+func (s *Service) initInboundHandlers() {
+	s.rpcHandlers = &pluginrpc.Handlers{
+		DeviceFingerprint: s.localFingerprint(),
+		Plugins:           &rpcPluginHostAdapter{Host: s.host, svc: s},
+		PluginSecrets:     s.secretStore,
+		PluginDefs:        &rpcPluginStoreAdapter{svc: s},
+		Store:             s.store,
+		Bindings:          s.bindings,
+		BindPersister:     &rpcBindPersisterAdapter{svc: s},
+		PageGate:          &rpcPageCallerAdapter{svc: s},
+		Events:            &rpcEventAcceptorAdapter{svc: s},
+		Now:               s.now,
+	}
+}
+
+type rpcPluginHostAdapter struct {
+	*pluginhost.Host
+	svc *Service
+}
+
+func (a *rpcPluginHostAdapter) Retry(ctx context.Context, syncID string) pluginhost.Status {
+	return a.svc.retryLocalPlugin(ctx, syncID)
+}
+
+// InboundPluginPort 返回供桌面端入站 RPC 注册面（internal/peer）挂载的 wireinbound.PluginPort。
+func (s *Service) InboundPluginPort() wireinbound.PluginPort {
+	if s == nil || s.rpcHandlers == nil {
+		return nil
+	}
+	return s.rpcHandlers.PluginPort()
+}
+
+type rpcPluginStoreAdapter struct{ svc *Service }
+
+func (a *rpcPluginStoreAdapter) LookupPlugin(ctx context.Context, syncID string) (*pluginrpc.PluginDefinition, bool, error) {
+	if a.svc.pluginsRepo == nil || syncID == "" {
+		return nil, false, nil
+	}
+	row, err := a.svc.pluginsRepo.FindBySyncID(ctx, syncID)
+	if err != nil || row == nil {
+		return nil, false, err
+	}
+	manifest, _ := row.GetManifest()
+	placement, _ := row.GetPlacement()
+	modes, _ := row.GetToolModes()
+	agents, _ := row.GetAgentSyncIDs()
+	return &pluginrpc.PluginDefinition{
+		SyncID:       row.SyncID,
+		Key:          row.Key,
+		Enabled:      row.Enabled,
+		Placement:    placement,
+		Manifest:     manifest,
+		ToolModes:    modes.ToWire(),
+		AgentSyncIDs: slices.Clone(agents),
+	}, true, nil
+}
+
+type rpcBindPersisterAdapter struct{ svc *Service }
+
+func (a *rpcBindPersisterAdapter) AddBoundPerson(ctx context.Context, pluginSyncID string, person extidentity.Person) error {
+	return a.svc.addBoundPerson(ctx, pluginSyncID, person)
+}
+
+type rpcPageCallerAdapter struct{ svc *Service }
+
+func (a *rpcPageCallerAdapter) CallFromPage(ctx context.Context, req pluginrpc.PageCallRequest) (*pluginrpc.ToolCallResult, error) {
+	// 入站 PLUGIN_PAGE_CALL 绝不再向外转发，避免跨设备环路。
+	res, err := a.svc.callPluginPage(ctx, CallPluginPageInput{
+		ConversationID: req.ConversationID,
+		PluginSyncID:   req.PluginSyncID,
+		CallID:         req.CallID,
+		Tool:           req.Tool,
+		Arguments:      req.Arguments,
+	}, false)
+	if err != nil {
+		return nil, err
+	}
+	return &pluginrpc.ToolCallResult{
+		ResultJSON: res.ResultJSON,
+		IsError:    res.IsError,
+	}, nil
+}
+
+type rpcEventAcceptorAdapter struct{ svc *Service }
+
+func (a *rpcEventAcceptorAdapter) Accept(ctx context.Context, pluginSyncID string, events []pluginhost.Event) ([]string, error) {
+	if a.svc.inbox == nil {
+		return nil, pluginhost.ErrUnavailable
+	}
+	pe, err := FromHostEvents(events)
+	if err != nil {
+		return nil, err
+	}
+	return a.svc.inbox.Accept(ctx, pluginSyncID, pe)
+}

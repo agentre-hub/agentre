@@ -220,6 +220,8 @@ func (s *service) PollLoginToken(ctx context.Context, deviceCode string) (bool, 
 	logger.Ctx(ctx).Info("server_svc.PollLoginToken: login completed",
 		zap.Int64("deviceID", row.DeviceID),
 		zap.Int64("userID", row.ServerUserID))
+	// 先运行登录钩子（例如切换账号时清理旧账号插件密钥），再发出 logged_in 触发同步拉取。
+	runLoginHooks(ctx, AccountKey(row.ServerURL, row.ServerUserID))
 	s.provisionAgrctlAsync(ctx, row)
 	s.emit(map[string]any{"kind": "logged_in", "state": row})
 	return true, nil

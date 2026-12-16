@@ -94,12 +94,18 @@
     },
     "ctlSkill": {
       "actions": {
+        "cancel": "取消",
+        "confirmUninstall": "确认卸载",
         "install": "安装",
         "installing": "安装中…",
         "uninstall": "卸载",
         "uninstalling": "卸载中…"
       },
-      "description": "把 ctl 控制通道以技能形式交付给 agent，被授权的 agent 就能知道它存在，并借它派发跨项目任务。",
+      "confirmUninstall": {
+        "description": "卸载后，agent 将不再主动画界面、做应用和使用 agrctl。你可以随时在这里重新安装。",
+        "title": "卸载 Agentre 技能包？"
+      },
+      "description": "把画界面、做应用与 agrctl 三个内置技能打包交付给 agent，默认对所有 Agentre 会话启用。",
       "hosts": {
         "description": "通用技能目录会在下列宿主下次启动时被读取。",
         "title": "受益宿主"
@@ -107,16 +113,16 @@
       "plugin": {
         "label": "Claude Code 插件"
       },
-      "sectionDescription": "一次安装同时落地两处：一份 Claude Code 插件（可在组织架构里按 agent 逐档授权），以及一份被多个其他 CLI 读取的通用技能目录。",
-      "sectionTitle": "ctl 控制通道技能",
+      "sectionDescription": "一次安装同时落地两处：一份 Claude Code 插件（默认对所有 Agentre 会话启用，可在组织架构里按 agent 关闭），以及一份被多个其他 CLI 读取的通用技能目录。",
+      "sectionTitle": "Agentre 技能包",
       "status": {
         "installed": "已安装",
         "notInstalled": "未安装"
       },
       "title": "技能 / 工具",
       "toast": {
-        "installFailed": "安装 ctl 技能失败",
-        "uninstallFailed": "卸载 ctl 技能失败"
+        "installFailed": "安装 Agentre 技能包失败",
+        "uninstallFailed": "卸载 Agentre 技能包失败"
       },
       "universal": {
         "label": "通用技能目录"

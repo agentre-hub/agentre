@@ -15,9 +15,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 )
 
-// newCtlAccount 造生产用的账号对端:账号 server 的接口走这台 agentred 的设备 Bearer(CtlServerPort,
+// NewCtlAccount 造生产用的账号对端:账号 server 的接口走这台 agentred 的设备 Bearer(CtlServerPort,
 // 与 ctl 资源同一份凭据与单飞刷新),relay 同样以设备凭据登录;目标就是本机时走进程内通道。
 // 还没登录账号时交回 ErrCtlServerUnavailable。
+func NewCtlAccount(deps CtlProxyDeps) (CtlAccount, error) {
+	return newCtlAccount(deps)
+}
+
 func newCtlAccount(deps CtlProxyDeps) (CtlAccount, error) {
 	r := deps.Relay
 	if deps.Server == nil || r.ServerURL == nil || r.Token == nil {

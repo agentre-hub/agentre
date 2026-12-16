@@ -22,11 +22,13 @@ import (
 	_ "github.com/agentre-hub/agentre/internal/pkg/agentskill/piagentskill" // 触发 discoverer init 注册
 	"github.com/agentre-hub/agentre/internal/pkg/agrctlinstall"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlendpoint"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/pkg/sysnotify"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
@@ -36,6 +38,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
@@ -159,6 +162,11 @@ func Init(ctx context.Context) (*Runtime, error) {
 	issue_repo.RegisterIssueLabel(issue_repo.NewIssueLabel())
 	issue_svc.SetDefault(issue_svc.New())
 	memory_repo.RegisterMemory(memory_repo.NewMemory())
+	plugin_repo.RegisterPlugin(plugin_repo.NewPlugin())
+	plugin_repo.RegisterPluginSource(plugin_repo.NewPluginSource())
+	app_repo.RegisterWebApp(app_repo.NewWebApp())
+	app_repo.RegisterDeviceApp(app_repo.NewDeviceApp())
+	app_repo.RegisterAppSession(app_repo.NewAppSession())
 	workspace_fs_repo.RegisterWorkRoot(workspace_fs_repo.NewWorkRoot())
 	session_dispatch_repo.RegisterSessionDispatch(session_dispatch_repo.NewSessionDispatch())
 	session_issue_link_repo.RegisterSessionIssueLink(session_issue_link_repo.NewSessionIssueLink())
@@ -244,6 +252,15 @@ func Init(ctx context.Context) (*Runtime, error) {
 	hooktool_svc.Default().SetGatewayBaseURL(gw.URL())
 	chat_svc.RegisterTurnMCPProvider(hooktool_svc.Default().BuildTurnMCP)
 
+	// 插件与应用共用同一个专用身份签发器与一次性绑定码状态机。
+	extIssuer := extidentity.NewIssuer()
+	extBindings := extidentity.NewBindings(nil)
+
+	// 挂插件 MCP 闸门(/mcp/plugin/) + 注册 TurnMCPProvider + 退出密钥清理钩子。
+	// ChatPort(审批与 plugin_page / plugin_notice 落块)在 app.go registerChatService
+	// 中 RegisterChat 之后注入。
+	initPlugins(dataDir, gw, extIssuer, extBindings)
+
 	// 本地控制 API(/ctl/*):供外部 `agrctl ctl` CLI 驱动——列 agent/项目、给指定 agent
 	// 建会话并派发任务(等价于「@ 某 agent 发消息」),无需注入 MCP。这里只挂 handler;
 	// deps(含 chat_svc.Chat())在 app.go registerChatService 的 RegisterChat 之后接线。
@@ -295,6 +312,10 @@ func Init(ctx context.Context) (*Runtime, error) {
 	claudecode.Default().SetHookCLIPath(agrctlPath)
 	// 会话里 agent 直接跑裸 `agrctl …`：登记路径，注入会话凭证时把它所在目录排进子进程 PATH。
 	agentruntime.RegisterAgrctlPath(agrctlPath)
+
+	// 装配桌面端应用域服务（网页应用 + 本机程序应用托管），并完成插件与应用的专用身份
+	// （Issuer / Bindings / Policy）以及 agrctl 应用管理网关接线。
+	initAppsAndExtIdentity(ctx, dataDir, agrctlPath, gw, extIssuer, extBindings)
 
 	// ctl 控制通道技能包(internal/pkg/ctlskill)：让 agrctl 以 Claude Code 插件 + 通用
 	// Agent Skill 目录两种形态出现在各 CLI 的技能发现里，复用刚算出的 agrctlPath。

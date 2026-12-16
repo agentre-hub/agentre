@@ -1,11 +1,16 @@
 package ctlaccount
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 // 一条没钉模型（跟随）的会话，get session 的 model 是它那位成员这一层之后实际跑的模型
@@ -60,4 +65,84 @@ func TestSessionModel_GivenAFollowingSession_ThenTheAgentsEffectiveModelRunsOver
 			assert.Equal(t, c.want, a.sessionModel(modelChoice{}, "ag-1", c.backend))
 		})
 	}
+}
+
+type pipePeer struct {
+	open func(ctx context.Context) (*relaypeer.Conn, error)
+}
+
+func (p *pipePeer) Open(ctx context.Context, _ string) (*relaypeer.Conn, error) { return p.open(ctx) }
+func (p *pipePeer) Close()                                                      {}
+
+// Given 另一台设备上有挂起的审批卡，
+// When  插件路径通过 AnswerInput.AnsweredBy 传入回答者署名，人类路径留空，
+// Then  线上的 ToolApprovalAnswerRequest 原样携带或留空 answered_by。
+func TestAnswer_GivenAnsweredBy_ThenForwardsOnWireAndEmptyLeavesEmpty(t *testing.T) {
+	const convID = "00000000-0000-4000-8000-000000000077"
+	var gotReqs []*agentrewire.ToolApprovalAnswerRequest
+
+	reg := protorpc.NewRegistry()
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
+		func() *agentrewire.AuthAccountRequest { return &agentrewire.AuthAccountRequest{} },
+		func(context.Context, *agentrewire.AuthAccountRequest) (*agentrewire.AuthAccountResponse, error) {
+			return &agentrewire.AuthAccountResponse{Ok: true, ProtocolVersion: wireversion.Protocol, PeerFingerprint: "sha256:caller"}, nil
+		},
+	)
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST),
+		func() *agentrewire.SessionListRequest { return &agentrewire.SessionListRequest{} },
+		func(context.Context, *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
+			return &agentrewire.SessionListResponse{
+				Sessions: []*agentrewire.SessionSummary{{ConversationId: convID, PeerFingerprint: "sha256:caller"}},
+			}, nil
+		},
+	)
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PENDING_WAITERS),
+		func() *agentrewire.SessionPendingWaitersRequest { return &agentrewire.SessionPendingWaitersRequest{} },
+		func(context.Context, *agentrewire.SessionPendingWaitersRequest) (*agentrewire.SessionPendingWaitersResponse, error) {
+			return &agentrewire.SessionPendingWaitersResponse{
+				Approvals: []*agentrewire.PendingApproval{{RequestId: "req-1", Title: "github.create_issue"}},
+			}, nil
+		},
+	)
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER),
+		func() *agentrewire.ToolApprovalAnswerRequest { return &agentrewire.ToolApprovalAnswerRequest{} },
+		func(_ context.Context, req *agentrewire.ToolApprovalAnswerRequest) (*agentrewire.ToolApprovalAnswerResponse, error) {
+			gotReqs = append(gotReqs, req)
+			return &agentrewire.ToolApprovalAnswerResponse{}, nil
+		},
+	)
+
+	client := New(Options{
+		Peer: &pipePeer{open: func(ctx context.Context) (*relaypeer.Conn, error) {
+			cEnd, sEnd := relaypeer.Pipe()
+			srv := protorpc.NewConn(protorpc.NewPayloadFrameConn(sEnd), reg)
+			go srv.Serve(ctx)
+			t.Cleanup(func() { _ = srv.Close() })
+			return relaypeer.OpenChannel(ctx, cEnd, "tok")
+		}},
+	})
+
+	ctx := context.Background()
+	kind, err := client.Answer(ctx, AnswerInput{
+		Session:    convID,
+		Item:       "req-1",
+		Allow:      true,
+		AnsweredBy: "Telegram · Alice",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "approval", kind)
+
+	kind, err = client.Answer(ctx, AnswerInput{
+		Session: convID,
+		Item:    "req-1",
+		Deny:    true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "approval", kind)
+
+	require.Len(t, gotReqs, 2)
+	assert.Equal(t, "Telegram · Alice", gotReqs[0].GetAnsweredBy())
+	assert.True(t, gotReqs[0].GetAllow())
+	assert.Empty(t, gotReqs[1].GetAnsweredBy())
+	assert.False(t, gotReqs[1].GetAllow())
 }

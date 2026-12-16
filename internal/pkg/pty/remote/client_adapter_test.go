@@ -342,6 +342,9 @@ func TestClientAdapter_GivenBlockedConsumerAndOverCapBurstWhenExitArrivesThenBou
 		Code:       0,
 		Reason:     "natural",
 	}))
+	// dispatch 只把帧写进测试管道，不等待客户端读循环交给订阅者；若不等尾帧全部入队就
+	// 开始消费 sub.Data，消费者腾出空位后会继续接收管道里尚未入队的帧，使总帧数超过上限。
+	require.NoError(t, c.awaitFramesHandled())
 
 	var events []protocol.TerminalDataEvent
 	for ev := range sub.Data {

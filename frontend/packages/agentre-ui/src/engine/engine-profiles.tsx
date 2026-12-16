@@ -620,6 +620,7 @@ function EngineProfileEditor({
   const {
     CancelTestEngineProfile,
     GetGatewayStatus,
+    canProbeCLIPath,
     ResolveEngineProfileCLIPath,
     TestEngineProfile,
     TestOpenClawEngineProfile,
@@ -709,6 +710,7 @@ function EngineProfileEditor({
   const openClaw = useOpenClawFields(editing);
   const cli = useCliProbes({
     stateKind: state.kind,
+    canProbe: canProbeCLIPath,
     resolveCliPath: ResolveEngineProfileCLIPath,
   });
   const cliModels = useCLIModels({

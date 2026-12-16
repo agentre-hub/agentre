@@ -28,15 +28,24 @@ import (
 )
 
 const (
-	// pluginName 插件名，同时是技能目录名。
-	pluginName = "agrctl"
+	// pluginName 插件名。
+	pluginName = "agentre"
+	// legacyPluginName 旧版单独的 agrctl 插件名，升级安装时清理。
+	legacyPluginName = "agrctl"
 	// marketplaceName 承载该插件的本地 marketplace 名。
 	marketplaceName = "agentre"
-	// pluginID Claude Code 用来标识插件的 `<plugin>@<marketplace>` 键。
-	pluginID = pluginName + "@" + marketplaceName
+	// PluginID Claude Code 用来标识 Agentre 技能包的 `<plugin>@<marketplace>` 键。
+	PluginID = pluginName + "@" + marketplaceName
+	// LegacyPluginID 旧版 agrctl 插件的 `<plugin>@<marketplace>` 键，供升级清理与旧授权兼容。
+	LegacyPluginID = legacyPluginName + "@" + marketplaceName
+	// pluginID 包内别名，保持内部代码简洁。
+	pluginID = PluginID
 	// stampName 版本标记文件名，落在每种形态的根目录下。
 	stampName = ".agentre-install.json"
 )
+
+// skillNames 技能包内全部技能目录名，顺序固定用于安装、完整性检查与卸载。
+var skillNames = []string{"agrctl", "agentre-visualize", "agentre-app"}
 
 // Options 一次安装所需的全部输入。
 type Options struct {
@@ -62,14 +71,24 @@ func marketplaceDir(home string) string {
 	return filepath.Join(home, ".claude", "plugins", "marketplaces", marketplaceName)
 }
 
-// pluginDir 插件根 ~/.claude/plugins/marketplaces/agentre/agrctl。
+// pluginDir 插件根 ~/.claude/plugins/marketplaces/agentre/agentre。
 func pluginDir(home string) string {
 	return filepath.Join(marketplaceDir(home), pluginName)
 }
 
-// universalDir 通用技能目录 ~/.agents/skills/agrctl。
+// legacyPluginDir 旧版插件根 ~/.claude/plugins/marketplaces/agentre/agrctl。
+func legacyPluginDir(home string) string {
+	return filepath.Join(marketplaceDir(home), legacyPluginName)
+}
+
+// universalDir 通用技能根目录 ~/.agents/skills。
 func universalDir(home string) string {
-	return filepath.Join(home, ".agents", "skills", pluginName)
+	return filepath.Join(home, ".agents", "skills")
+}
+
+// universalSkillDir 单个通用技能目录 ~/.agents/skills/<skill>。
+func universalSkillDir(home, name string) string {
+	return filepath.Join(universalDir(home), name)
 }
 
 // pluginsDir ~/.claude/plugins，三份注册文件里的两份住在这里。
@@ -103,28 +122,95 @@ func Install(opts Options) error {
 	return installPlugin(home, opts)
 }
 
-// installUniversal 写 ~/.agents/skills/agrctl（SKILL.md + references），不写任何注册文件。
-func installUniversal(home string, opts Options) error {
-	root := universalDir(home)
-	if traversesSymlink(home, root) {
-		logger.Default().Info("ctlskill.Install: skip universal skill, target traverses symlink",
-			zap.String("path", root))
+// skillFilesFor 返回单个技能在 dir 下应落盘的全部文件（相对路径 → 渲染后内容）。
+// agentreOnly 表示该目录只有 Agentre 启动的会话看得到。
+func skillFilesFor(dir, name string, opts Options, agentreOnly bool) map[string]string {
+	switch name {
+	case "agrctl":
+		return map[string]string{
+			filepath.Join(dir, "SKILL.md"):                  render(assetSkillMD(), opts.AgrctlPath, opts.Version),
+			filepath.Join(dir, "references", "commands.md"): render(assetCommandsMD(), opts.AgrctlPath, opts.Version),
+		}
+	case "agentre-visualize":
+		return map[string]string{
+			filepath.Join(dir, "SKILL.md"): assetVisualizeSkillMD(agentreOnly),
+		}
+	case "agentre-app":
+		return map[string]string{
+			filepath.Join(dir, "SKILL.md"): assetAppSkillMD(),
+		}
+	default:
 		return nil
 	}
-	if stampCurrent(root, opts) {
-		return nil
-	}
-	files := map[string]string{
-		filepath.Join(root, "SKILL.md"):                  render(assetSkillMD(), opts.AgrctlPath, opts.Version),
-		filepath.Join(root, "references", "commands.md"): render(assetCommandsMD(), opts.AgrctlPath, opts.Version),
-	}
-	if err := writeFiles(files); err != nil {
-		return err
-	}
-	return writeStamp(root, opts)
 }
 
-// installPlugin 写 marketplace 清单 + 插件根，再把插件登记进三份用户级 JSON。
+// skillContentComplete 判断单个技能目录里的必需文件是否齐全。
+func skillContentComplete(dir, name string) bool {
+	if !fileExists(filepath.Join(dir, "SKILL.md")) {
+		return false
+	}
+	if name == "agrctl" && !fileExists(filepath.Join(dir, "references", "commands.md")) {
+		return false
+	}
+	return true
+}
+
+// pluginContentComplete 判断 Claude Code 插件形态的清单与全部三个技能文件是否齐全。
+func pluginContentComplete(home string) bool {
+	if !fileExists(filepath.Join(marketplaceDir(home), ".claude-plugin", "marketplace.json")) {
+		return false
+	}
+	root := pluginDir(home)
+	if !fileExists(filepath.Join(root, ".claude-plugin", "plugin.json")) {
+		return false
+	}
+	for _, name := range skillNames {
+		if !skillContentComplete(filepath.Join(root, "skills", name), name) {
+			return false
+		}
+	}
+	return true
+}
+
+// allUniversalSkillsComplete 判断 ~/.agents/skills 下全部三个通用技能目录是否齐全。
+func allUniversalSkillsComplete(home string) bool {
+	for _, name := range skillNames {
+		if !skillContentComplete(universalSkillDir(home, name), name) {
+			return false
+		}
+	}
+	return true
+}
+
+// installUniversal 写 ~/.agents/skills/{agrctl,agentre-visualize,agentre-app}，不写任何注册文件。
+func installUniversal(home string, opts Options) error {
+	skillsRoot := universalDir(home)
+	if traversesSymlink(home, skillsRoot) {
+		logger.Default().Info("ctlskill.Install: skip universal skills, target traverses symlink",
+			zap.String("path", skillsRoot))
+		return nil
+	}
+	for _, name := range skillNames {
+		dir := universalSkillDir(home, name)
+		if traversesSymlink(home, dir) {
+			logger.Default().Info("ctlskill.Install: skip universal skill, target traverses symlink",
+				zap.String("path", dir))
+			continue
+		}
+		if stampCurrent(dir, opts) && skillContentComplete(dir, name) {
+			continue
+		}
+		if err := writeFiles(skillFilesFor(dir, name, opts, false)); err != nil {
+			return err
+		}
+		if err := writeStamp(dir, opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// installPlugin 写 marketplace 清单 + 插件根，清理旧 agrctl 插件目录，再把插件登记进三份用户级 JSON。
 func installPlugin(home string, opts Options) error {
 	marketplace := marketplaceDir(home)
 	root := pluginDir(home)
@@ -134,18 +220,19 @@ func installPlugin(home string, opts Options) error {
 			zap.String("path", root))
 		return nil
 	}
-	// 只有「树是当前版本」且「注册表里我们的键还在」才算装好了。单看版本标记不够：
-	// 注册表被外部摘掉过（用户在 CLI 里卸载、settings.json 从备份恢复）时树和标记都还在，
-	// 登记却没了 —— 那样 Status 永远报已安装，再点安装也修不回来。
-	if stampCurrent(root, opts) && registryComplete(home) {
+	legacy := legacyPluginDir(home)
+	// 只有「树是当前版本」「内容齐全」「注册表完好且无旧键」「旧 agrctl 目录已清理」才算装好了。
+	if stampCurrent(root, opts) && pluginContentComplete(home) && registryComplete(home) && !fileExists(legacy) {
 		return nil
 	}
-	skillDir := filepath.Join(root, "skills", pluginName)
 	files := map[string]string{
 		filepath.Join(marketplace, ".claude-plugin", "marketplace.json"): render(assetMarketplaceJSON(), opts.AgrctlPath, opts.Version),
 		filepath.Join(root, ".claude-plugin", "plugin.json"):             render(assetPluginJSON(), opts.AgrctlPath, opts.Version),
-		filepath.Join(skillDir, "SKILL.md"):                              render(assetSkillMD(), opts.AgrctlPath, opts.Version),
-		filepath.Join(skillDir, "references", "commands.md"):             render(assetCommandsMD(), opts.AgrctlPath, opts.Version),
+	}
+	for _, name := range skillNames {
+		for k, v := range skillFilesFor(filepath.Join(root, "skills", name), name, opts, true) {
+			files[k] = v
+		}
 	}
 	if err := writeFiles(files); err != nil {
 		return err
@@ -153,10 +240,13 @@ func installPlugin(home string, opts Options) error {
 	if err := registerPlugin(home, opts); err != nil {
 		return err
 	}
+	if err := removeOwnedDir(home, legacy, legacyPluginName); err != nil {
+		return err
+	}
 	return writeStamp(root, opts)
 }
 
-// Uninstall 删掉两棵已铺的树，并从三份注册文件里只摘掉本插件/本 marketplace 的键。
+// Uninstall 删掉两棵已铺的树，并从三份注册文件里只摘掉本插件/旧插件/本 marketplace 的键。
 // 用户已有的成员授权（agents 的 skill_grants_json）不由这里处理。
 func Uninstall(home string) error {
 	home = strings.TrimSpace(home)
@@ -166,8 +256,10 @@ func Uninstall(home string) error {
 	if err := removeOwnedDir(home, marketplaceDir(home), marketplaceName); err != nil {
 		return err
 	}
-	if err := removeOwnedDir(home, universalDir(home), pluginName); err != nil {
-		return err
+	for _, name := range skillNames {
+		if err := removeOwnedDir(home, universalSkillDir(home, name), name); err != nil {
+			return err
+		}
 	}
 	return unregisterPlugin(home)
 }
@@ -176,16 +268,38 @@ func Uninstall(home string) error {
 func Status(home string) Info {
 	home = strings.TrimSpace(home)
 	info := Info{
-		PluginID:      pluginID,
+		PluginID:      PluginID,
 		PluginPath:    pluginDir(home),
 		UniversalPath: universalDir(home),
 	}
 	if home == "" {
 		return info
 	}
-	info.PluginInstalled = fileExists(filepath.Join(pluginDir(home), ".claude-plugin", "plugin.json"))
-	info.UniversalInstalled = fileExists(filepath.Join(universalDir(home), "SKILL.md"))
+	info.PluginInstalled = pluginContentComplete(home)
+	info.UniversalInstalled = allUniversalSkillsComplete(home)
 	return info
+}
+
+// ApplyDefaultEnabledPlugins 把 Agentre 技能包的默认启用规则叠加到 Claude Code 的
+// EnabledPlugins 映射上：默认启用 agentre@agentre；若显式设过 agentre@agentre 则原样保留；
+// 若仅存在旧版 agrctl@agentre=false，则映射为 agentre@agentre=false 并摘除旧键。
+// 返回新 map，不修改入参。
+func ApplyDefaultEnabledPlugins(explicit map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(explicit)+1)
+	for k, v := range explicit {
+		if k == LegacyPluginID {
+			continue
+		}
+		out[k] = v
+	}
+	if _, hasNew := explicit[PluginID]; !hasNew {
+		if legacyVal, hasLegacy := explicit[LegacyPluginID]; hasLegacy && !legacyVal {
+			out[PluginID] = false
+		} else {
+			out[PluginID] = true
+		}
+	}
+	return out
 }
 
 // stamp 版本标记文件的内容：版本或 agrctl 路径变了都要重写整棵树。

@@ -100,7 +100,7 @@ func (f *convServer) count(path string) int {
 
 func reply(w http.ResponseWriter, code int, body string) {
 	w.WriteHeader(code)
-	_, _ = io.WriteString(w, body) //nolint:gosec // 测试里的假执行者回写固定的 JSON 夹具。
+	_, _ = io.WriteString(w, body)
 }
 
 func writeTempFile(t *testing.T, name string, data []byte) string {

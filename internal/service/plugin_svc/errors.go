@@ -1,0 +1,184 @@
+package plugin_svc
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/internal/pkg/supervise"
+)
+
+// 插件服务层稳定机器可读错误原因码，供桌面端界面映射本地化文案。
+const (
+	ReasonPluginKeyExists         = "plugin_key_exists"
+	ReasonUpdateConfirmRequired   = "plugin_update_confirm_required"
+	ReasonOfficialSourceLocked    = "official_source_protected"
+	ReasonDevicePlacementReq      = "device_placement_required"
+	ReasonPageCallMismatch        = "plugin_page_call_mismatch"
+	ReasonPluginStarting          = "plugin_starting"
+	ReasonPluginStopped           = "plugin_stopped"
+	ReasonPluginNeedsConfig       = "plugin_needs_config"
+	ReasonPluginNeedsLogin        = "plugin_needs_login"
+	ReasonPluginMissingRuntime    = "plugin_missing_runtime"
+	ReasonPluginOffline           = "plugin_device_offline"
+	ReasonPluginDownloadFailed    = "plugin_download_failed"
+	ReasonPluginFailed            = "plugin_failed"
+	ReasonCatalogFetchFailed      = "catalog_fetch_failed"
+	ReasonCatalogInvalidSource    = "catalog_invalid_source"
+	ReasonCatalogChecksumMismatch = "checksum_mismatch"
+	ReasonAppInstallUnsupported   = "app_install_unsupported"
+)
+
+var (
+	ErrPluginNotFound          = pluginrpc.ErrPluginNotFound
+	ErrPluginKeyExists         = &pluginrpc.Error{Code: -32110, Reason: ReasonPluginKeyExists, Message: "plugin key already exists"}
+	ErrOfficialSourceProtected = &pluginrpc.Error{Code: -32111, Reason: ReasonOfficialSourceLocked, Message: "official source cannot be deleted"}
+	ErrDevicePlacementRequired = &pluginrpc.Error{Code: -32112, Reason: ReasonDevicePlacementReq, Message: "plugin requires fixed device placement"}
+	ErrPageCallMismatch        = &pluginrpc.Error{Code: -32113, Reason: ReasonPageCallMismatch, Message: "plugin page call does not match stored page"}
+	ErrAppInstallUnsupported   = &pluginrpc.Error{Code: -32114, Reason: ReasonAppInstallUnsupported, Message: "app installation is not wired on this host"}
+	ErrDeviceOffline           = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonPluginOffline, Message: "target device is offline"}
+)
+
+// UpdateConfirmRequiredError 在新版本扩大权限、工具、命令、域名或回调能力时返回，
+// 调用方展示差异并由用户确认后，携带 ConfirmToken 再次调用 UpdatePlugin 即可放行。
+type UpdateConfirmRequiredError struct {
+	Version      string                   `json:"version"`
+	Commit       string                   `json:"commit,omitempty"`
+	ConfirmToken string                   `json:"confirmToken"`
+	Changes      []PluginUpdateDiffChange `json:"changes"`
+}
+
+func (e *UpdateConfirmRequiredError) Error() string {
+	if e == nil {
+		return ReasonUpdateConfirmRequired
+	}
+	return fmt.Sprintf("%s: version %s requires confirmation (token=%s)", ReasonUpdateConfirmRequired, e.Version, e.ConfirmToken)
+}
+
+func (e *UpdateConfirmRequiredError) ReasonCode() string { return ReasonUpdateConfirmRequired }
+
+// ReasonCodeOf 从任意错误提取稳定的机器可读原因码（优先 pluginrpc / 服务层哨兵错误），
+// 确保送往界面的状态与错误永不只有裸英文文本。
+func ReasonCodeOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	var confirmErr *UpdateConfirmRequiredError
+	if errors.As(err, &confirmErr) {
+		return ReasonUpdateConfirmRequired
+	}
+	if r := pluginrpc.ReasonOf(err); r != "" {
+		return r
+	}
+	var missingRT pluginstore.ErrMissingRuntime
+	var specErr *pluginspec.SpecError
+	switch {
+	case errors.Is(err, pluginhost.ErrNotFound):
+		return pluginrpc.ReasonPluginNotFound
+	case errors.Is(err, pluginhost.ErrUnavailable):
+		return pluginrpc.ReasonPluginUnavailable
+	case errors.Is(err, pluginhost.ErrToolNotFound):
+		return pluginrpc.ReasonPluginToolNotFound
+	case errors.Is(err, pluginhost.ErrOAuthStateInvalid),
+		errors.Is(err, pluginhost.ErrOAuthDenied),
+		errors.Is(err, pluginhost.ErrOAuthNoRegistration),
+		errors.Is(err, pluginhost.ErrOAuthInsecureURL),
+		errors.Is(err, pluginhost.ErrOAuthNotSupported):
+		return pluginrpc.ReasonPluginOAuthFailed
+	case errors.Is(err, supervise.ErrCommandNotFound), errors.As(err, &missingRT):
+		return ReasonPluginMissingRuntime
+	case errors.Is(err, pluginstore.ErrInvalidSource):
+		return ReasonCatalogInvalidSource
+	case errors.Is(err, pluginstore.ErrChecksumMismatch):
+		return ReasonCatalogChecksumMismatch
+	case errors.As(err, &specErr):
+		return pluginrpc.ReasonAppInvalidManifest
+	default:
+		return ReasonPluginFailed
+	}
+}
+
+// ReasonCodeForStatus 根据插件在单台设备上的状态与诊断原文推导出稳定 reasonCode 与缺失命令名。
+// 任何非 ready 的异常或受阻状态都必须携带稳定 reasonCode，前端不再依赖英文子串反猜。
+func ReasonCodeForStatus(state, reason string, online bool) (reasonCode string, missingCommand string) {
+	if !online {
+		return ReasonPluginOffline, ""
+	}
+	r := strings.TrimSpace(reason)
+	lower := strings.ToLower(r)
+
+	switch state {
+	case string(pluginhost.StateReady):
+		// 旧版继续运行、但新版更新失败时仍处于 ready 并附带失败诊断原因。
+		if r == "" {
+			return "", ""
+		}
+		switch {
+		case strings.Contains(lower, "missing runtime") || strings.Contains(lower, "executable file not found") || strings.Contains(lower, "command not found"):
+			return ReasonPluginMissingRuntime, extractMissingCommand(r)
+		case strings.Contains(lower, "checksum") || strings.Contains(lower, "sha256"):
+			return ReasonCatalogChecksumMismatch, ""
+		case strings.Contains(lower, "manifest") || strings.Contains(lower, "plugin.json"):
+			return pluginrpc.ReasonAppInvalidManifest, ""
+		default:
+			return ReasonPluginDownloadFailed, ""
+		}
+	case string(pluginhost.StateNeedsConfig):
+		return ReasonPluginNeedsConfig, ""
+	case string(pluginhost.StateNeedsLogin):
+		if strings.Contains(lower, "oauth") || strings.Contains(lower, "denied") || strings.Contains(lower, "expired") {
+			return pluginrpc.ReasonPluginOAuthFailed, ""
+		}
+		return ReasonPluginNeedsLogin, ""
+	case string(pluginhost.StateMissingRuntime):
+		return ReasonPluginMissingRuntime, extractMissingCommand(r)
+	case string(pluginhost.StateStopped):
+		if lower == "starting" {
+			return ReasonPluginStarting, ""
+		}
+		return ReasonPluginStopped, ""
+	case string(pluginhost.StateFailed):
+		switch {
+		case strings.Contains(lower, "missing runtime") || strings.Contains(lower, "executable file not found") || strings.Contains(lower, "command not found"):
+			return ReasonPluginMissingRuntime, extractMissingCommand(r)
+		case strings.Contains(lower, "oauth"):
+			return pluginrpc.ReasonPluginOAuthFailed, ""
+		case strings.Contains(lower, "checksum") || strings.Contains(lower, "sha256"):
+			return ReasonCatalogChecksumMismatch, ""
+		case strings.Contains(lower, "manifest") || strings.Contains(lower, "plugin.json"):
+			return pluginrpc.ReasonAppInvalidManifest, ""
+		case strings.Contains(lower, "unavailable"):
+			return pluginrpc.ReasonPluginUnavailable, ""
+		default:
+			return ReasonPluginFailed, ""
+		}
+	default:
+		if r != "" {
+			return ReasonPluginFailed, ""
+		}
+		return "", ""
+	}
+}
+
+func extractMissingCommand(reason string) string {
+	for _, prefix := range []string{"missing runtime:", "command not found:"} {
+		if idx := strings.Index(strings.ToLower(reason), prefix); idx >= 0 {
+			rest := strings.TrimSpace(reason[idx+len(prefix):])
+			if fields := strings.Fields(rest); len(fields) > 0 {
+				return strings.Trim(fields[0], `"'`)
+			}
+		}
+	}
+	// Go exec.LookPath 常见形如 `exec: "node": executable file not found in $PATH`
+	if idx := strings.Index(reason, `exec: "`); idx >= 0 {
+		rest := reason[idx+len(`exec: "`):]
+		if end := strings.IndexByte(rest, '"'); end > 0 {
+			return rest[:end]
+		}
+	}
+	return ""
+}

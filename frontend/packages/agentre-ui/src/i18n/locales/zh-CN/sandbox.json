@@ -1,0 +1,7 @@
+{
+  "sandbox": {
+    "openLinkTitle": "打开外部链接",
+    "openLinkDescription": "该页面请求在浏览器中打开以下地址，请确认后继续：",
+    "openLinkConfirm": "打开链接"
+  }
+}

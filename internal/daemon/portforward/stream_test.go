@@ -817,3 +817,226 @@ func TestStreamCredit_GivenTheUpstreamIsSilent_WhenNothingIsOutstanding_ThenTheS
 	closer()
 	assert.Equal(t, "eof", rec.waitClosed(t).GetReason())
 }
+
+// Given 浏览器通过转发入口访问设备上的应用(应用自身做「Origin 主机 == Host」防跨站检查),
+// When 设备把 Host 改写成目标地址, Then 与 public_host 同源的 Origin / Referer 一并改写
+// 成目标地址(Referer 保留路径与查询串),跨站 / null / 端口不匹配 / 缺少 public_host /
+// 多值等情形原样透传,让应用仍能拒绝真正的跨站请求。
+func TestStreamOpen_OriginAndRefererRewrite(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		target       string
+		method       string
+		path         string
+		publicHost   string
+		headers      map[string]*agentrewire.HeaderValues
+		wantHost     string
+		wantOrigin   []string
+		wantReferer  []string
+		wantUpgraded bool
+	}{
+		{
+			name:       "同源 http 入口到 http 目标",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/items",
+			publicHost: "127.0.0.1:54321",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"http://127.0.0.1:54321"}},
+				"Referer": {Values: []string{"http://127.0.0.1:54321/panel"}},
+			},
+			wantHost:    "127.0.0.1:18080",
+			wantOrigin:  []string{"http://127.0.0.1:18080"},
+			wantReferer: []string{"http://127.0.0.1:18080/panel"},
+		},
+		{
+			name:       "https 控制台页面到 http 本机目标(大小写与默认端口归一化)",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/toggle",
+			publicHost: "App.AgentreHub.Com:443",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"https://app.agentrehub.com"}},
+				"Referer": {Values: []string{"https://app.agentrehub.com:443/fw/dev1/1/settings?tab=general"}},
+			},
+			wantHost:    "127.0.0.1:18080",
+			wantOrigin:  []string{"http://127.0.0.1:18080"},
+			wantReferer: []string{"http://127.0.0.1:18080/fw/dev1/1/settings?tab=general"},
+		},
+		{
+			name:       "https 目标使用默认 443 端口时省略端口号",
+			target:     "https://status.internal:443",
+			method:     http.MethodPost,
+			path:       "/api/check",
+			publicHost: "console.example.com",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"https://console.example.com"}},
+				"Referer": {Values: []string{"https://console.example.com/status?v=2"}},
+			},
+			wantHost:    "status.internal",
+			wantOrigin:  []string{"https://status.internal"},
+			wantReferer: []string{"https://status.internal/status?v=2"},
+		},
+		{
+			name:       "端口不匹配时原样透传",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/items",
+			publicHost: "console.example.com:8443",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"https://console.example.com:9443"}},
+				"Referer": {Values: []string{"https://console.example.com/page"}},
+			},
+			wantHost:    "127.0.0.1:18080",
+			wantOrigin:  []string{"https://console.example.com:9443"},
+			wantReferer: []string{"https://console.example.com/page"},
+		},
+		{
+			name:       "跨站 Origin 与 Referer 原样透传以便应用拒绝",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/delete",
+			publicHost: "console.example.com",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"https://evil.example.net"}},
+				"Referer": {Values: []string{"https://evil.example.net/attack?x=1"}},
+			},
+			wantHost:    "127.0.0.1:18080",
+			wantOrigin:  []string{"https://evil.example.net"},
+			wantReferer: []string{"https://evil.example.net/attack?x=1"},
+		},
+		{
+			name:       "Origin 为 null 时原样透传",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/items",
+			publicHost: "console.example.com",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin": {Values: []string{"null"}},
+			},
+			wantHost:   "127.0.0.1:18080",
+			wantOrigin: []string{"null"},
+		},
+		{
+			name:       "缺少 public_host 时原样透传",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/items",
+			publicHost: "",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"https://console.example.com"}},
+				"Referer": {Values: []string{"https://console.example.com/page?a=1"}},
+			},
+			wantHost:    "127.0.0.1:18080",
+			wantOrigin:  []string{"https://console.example.com"},
+			wantReferer: []string{"https://console.example.com/page?a=1"},
+		},
+		{
+			name:       "多个 Origin 值或无法解析的值原样透传",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodPost,
+			path:       "/api/items",
+			publicHost: "console.example.com",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Origin":  {Values: []string{"https://console.example.com", "https://other.example.com"}},
+				"Referer": {Values: []string{"://not-a-url"}},
+			},
+			wantHost:    "127.0.0.1:18080",
+			wantOrigin:  []string{"https://console.example.com", "https://other.example.com"},
+			wantReferer: []string{"://not-a-url"},
+		},
+		{
+			name:       "Referer 保留完整路径、编码与查询串",
+			target:     "http://127.0.0.1:80",
+			method:     http.MethodPost,
+			path:       "/api/save",
+			publicHost: "console.example.com:80",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Referer": {Values: []string{"http://console.example.com/a%20b/items?filter=active&page=2"}},
+			},
+			wantHost:    "127.0.0.1",
+			wantReferer: []string{"http://127.0.0.1/a%20b/items?filter=active&page=2"},
+		},
+		{
+			name:       "WebSocket 升级请求同样改写同源 Origin",
+			target:     "http://127.0.0.1:18080",
+			method:     http.MethodGet,
+			path:       "/ws",
+			publicHost: "console.example.com",
+			headers: map[string]*agentrewire.HeaderValues{
+				"Connection":            {Values: []string{"Upgrade"}},
+				"Upgrade":               {Values: []string{"websocket"}},
+				"Sec-Websocket-Key":     {Values: []string{"dGhlIHNhbXBsZSBub25jZQ=="}},
+				"Sec-Websocket-Version": {Values: []string{"13"}},
+				"Origin":                {Values: []string{"https://console.example.com"}},
+			},
+			wantHost:     "127.0.0.1:18080",
+			wantOrigin:   []string{"http://127.0.0.1:18080"},
+			wantUpgraded: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rawHeadCh := make(chan string, 1)
+			dial := func(_ context.Context, _ Target) (net.Conn, error) {
+				clientConn, serverConn := net.Pipe()
+				go func() {
+					defer func() { _ = serverConn.Close() }()
+					reader := bufio.NewReader(serverConn)
+					var raw strings.Builder
+					for {
+						line, err := reader.ReadString('\n')
+						raw.WriteString(line)
+						if err != nil || line == "\r\n" {
+							break
+						}
+					}
+					rawHeadCh <- raw.String()
+					if tc.wantUpgraded {
+						_, _ = io.WriteString(serverConn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+					} else {
+						_, _ = io.WriteString(serverConn, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+					}
+				}()
+				return clientConn, nil
+			}
+
+			rec := newRecorder()
+			streams := oneMapping(t, rec.notify, dial, port_forward_entity.PortForward{Target: tc.target})
+			_, err := streams.Open(context.Background(), &agentrewire.PortForwardOpenRequest{
+				StreamId:   "s-origin",
+				MappingId:  1,
+				Method:     tc.method,
+				Path:       tc.path,
+				PublicHost: tc.publicHost,
+				Headers:    tc.headers,
+			})
+			require.NoError(t, err)
+
+			var rawHead string
+			select {
+			case rawHead = <-rawHeadCh:
+			case <-time.After(5 * time.Second):
+				t.Fatal("上游未收到请求头")
+			}
+
+			parsed, err := http.ReadRequest(bufio.NewReader(strings.NewReader(rawHead)))
+			require.NoError(t, err, "发给上游的原始请求头必须合法:\n%s", rawHead)
+			assert.Equal(t, tc.wantHost, parsed.Host)
+			assert.Equal(t, tc.wantOrigin, parsed.Header.Values("Origin"))
+			assert.Equal(t, tc.wantReferer, parsed.Header.Values("Referer"))
+			assert.Empty(t, parsed.Header.Values("X-Forwarded-For"))
+			assert.Empty(t, parsed.Header.Values("X-Forwarded-Host"))
+			assert.Empty(t, parsed.Header.Values("X-Forwarded-Proto"))
+
+			if tc.wantUpgraded {
+				assert.Equal(t, "websocket", parsed.Header.Get("Upgrade"))
+			}
+			_ = rec.waitClosed(t)
+		})
+	}
+}

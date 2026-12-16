@@ -49,14 +49,19 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/cagoenvelope"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/pkg/pty"
 	"github.com/agentre-hub/agentre/internal/pkg/pty/local"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -235,6 +240,15 @@ type Daemon struct {
 	// backendCredentials 是设备本地后端凭据(state.json)的那一份处理器:protobuf 注册面
 	// 与 ctl 代理(控制台会话里给绑在本机的 openclaw 后端写 token)共用,不各建一份。
 	backendCredentials *handlers.BackendCredentialHandlers
+
+	// extIssuer 是本机插件与应用共用的专用身份令牌签发器，交由 ctlproxy 验签。
+	extIssuer *extidentity.Issuer
+
+	// plugins 组合 agentred 侧的全部插件宿主、闸门、事件发布/接收与 RPC 处理器。
+	plugins *daemonPlugins
+
+	// apps 组合 agentred 侧的程序应用宿主（apphost.Manager）、独立 store、端口映射与 AppPort RPC。
+	apps *daemonApps
 }
 
 const daemonConnectionCleanupTimeout = 3 * time.Second
@@ -1000,10 +1014,20 @@ func New(opts Options) (*Daemon, error) {
 		ServerURL:   d.relayServerURL,
 		AccessToken: d.currentAccessToken,
 		Gate:        d.syncGate,
-		// 账号引擎可能变了:ACP 命令能否解析、服务型引擎有没有凭据要重新核对。
-		OnApplied: func() { go func() { _ = d.deviceFacts.CheckForChange(context.Background()) }() },
-		// 暂停期间连上中继也没有上报,恢复后补报整份。
-		OnRecovered: func() { go func() { _ = d.deviceFacts.Connected(context.Background()) }() },
+		// 账号引擎与插件可能变了:ACP 命令、服务型引擎凭据与本机插件状态要重新收敛与核对。
+		OnApplied: func() {
+			if d.plugins != nil {
+				d.plugins.SyncSnapshotAsync()
+			}
+			go func() { _ = d.deviceFacts.CheckForChange(context.Background()) }()
+		},
+		// 暂停期间连上中继也没有上报,恢复后补报整份并重新收敛插件。
+		OnRecovered: func() {
+			if d.plugins != nil {
+				d.plugins.SyncSnapshotAsync()
+			}
+			go func() { _ = d.deviceFacts.Connected(context.Background()) }()
+		},
 	})
 	d.leases = leases.New(leases.Options{ServerURL: d.relayServerURL, AccessToken: d.currentAccessToken, Gate: d.syncGate})
 	d.deviceFacts = d.newDeviceFactsReporter()
@@ -1015,6 +1039,7 @@ func New(opts Options) (*Daemon, error) {
 		PendingApprovals: func(conversationID string) []handlers.PendingApproval {
 			return d.ctl.PendingApprovals(conversationID)
 		},
+		SessionOrigins: d.lookupSessionOrigins,
 	})
 	d.activity = handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: d.sessionStore})
 	d.sessionModelTarget = handlers.NewSessionModelTargetHandlers(handlers.SessionModelTargetDeps{
@@ -1041,15 +1066,70 @@ func New(opts Options) (*Daemon, error) {
 	// 本机 gateway 的 /mcp/*(URL 已由 runtime.Run 改写成 daemon base),这里捕获后反向
 	// 请求回 desktop 执行(真 handler 在 desktop)。仅一条 catch-all,serveMCP 最长前缀
 	// 匹配下命中所有 /mcp/* 路径。
-	d.gateway.RegisterMCP(httpgateway.RouteMCPPrefix, handlers.NewMCPTunnelHandler(d.tunnelTargetFor))
+	mcpTunnelHandler := handlers.NewMCPTunnelHandler(d.tunnelTargetFor)
+	d.gateway.RegisterMCP(httpgateway.RouteMCPPrefix, mcpTunnelHandler)
 	// agrctl 的 ctl 代理(/ctl/*):本机 CLI 子进程带着 daemon 签的会话级 token 打进来,
 	// 桌面端拥有的会话经同一条反向隧道转回桌面端,控制台拥有的会话交给 server 执行
 	// (设备 Bearer,与中继同一份凭据与单飞刷新)。会话凭证经 agentruntime 的进程级
 	// 注入点交给每个 CLI 子进程。
-	d.ctl = handlers.NewCtlSessions(d.gateway.URL).WithAnswerAuth(handlers.RequireLoggedInAccount(d.loggedInAccountID))
+	d.ctl = handlers.NewCtlSessions(d.gateway.URL).
+		WithAnswerAuth(handlers.RequireLoggedInAccount(d.loggedInAccountID)).
+		WithOnWaiting(d.onApprovalWaiting)
 	d.backendCredentials = handlers.NewBackendCredentialHandlers(handlers.BackendCredentialDeps{State: st})
+	d.extIssuer = extidentity.NewIssuer()
+	pluginDialer := newDaemonRelayDialer(d.relayServerURL, d.ctlAccountToken, d.ctlAccountReauthorize)
+	d.plugins = newDaemonPlugins(daemonPluginsOptions{
+		DataDir:         opts.DataDir,
+		SelfFingerprint: string(identity.DaemonFingerprint(st.InstanceUUID())),
+		DeviceName:      defaultDaemonDeviceName,
+		State:           st,
+		Snapshot:        d.engineSnapshot,
+		DB:              gormDB,
+		Ctl:             d.ctl,
+		GatewayURL:      d.gateway.URL,
+		RelayDialer:     pluginDialer,
+		Issuer:          d.extIssuer,
+		SessionOrigin:   d.extSessionPluginOrigin,
+		AccountWriter: &pluginAccountWriter{
+			LoggedIn:    d.state.IsLoggedIn,
+			ServerURL:   d.relayServerURL,
+			AccessToken: d.currentAccessToken,
+			Refresh:     d.credRefresher.refreshNow,
+			Gate:        d.syncGate,
+		},
+		OnFactsChanged: d.deviceFacts.NotifyFastChange,
+	})
+	d.credRefresher.onRevoked = d.plugins.OnCredentialRevoked
+
+	daemonAppsMgr, err := newDaemonApps(context.Background(), daemonAppsOptions{
+		DataDir:        opts.DataDir,
+		State:          st,
+		DB:             gormDB,
+		Issuer:         d.extIssuer,
+		PortForwards:   port_forward_repo.NewPortForward(),
+		GatewayURL:     d.gateway.URL,
+		OnFactsChanged: d.deviceFacts.NotifyFastChange,
+		PublishEvent:   d.plugins.PublishEvent,
+		AgentName: func(syncID string) string {
+			if d.engineSnapshot == nil {
+				return ""
+			}
+			m, ok := d.engineSnapshot.ResolveMember(syncID)
+			if !ok {
+				return ""
+			}
+			return m.Name
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init daemon apps: %w", err)
+	}
+	d.apps = daemonAppsMgr
+	st.OnAccountChange(d.apps.OnAccountChanged)
+
+	d.gateway.RegisterMCP(plugingate.MCPPathPrefix, d.pluginOrTunnelMCPHandler(mcpTunnelHandler))
 	agentruntime.RegisterCtlCredentialSource(d.ctl.Credentials)
-	d.gateway.RegisterControl(handlers.NewCtlProxyHandler(handlers.CtlProxyDeps{
+	ctlDeps := handlers.CtlProxyDeps{
 		Sessions: d.ctl,
 		Tunnel:   d.tunnelTargetFor,
 		Server: &handlers.CtlServerClient{
@@ -1071,7 +1151,10 @@ func New(opts Options) (*Daemon, error) {
 		Cards: &handlers.SubagentCardInjector{
 			NotifyFor: d.notifierForPeer, Ctl: d.ctl, Transcript: d.transcript, Cards: d.subagentCards,
 		},
-	}))
+		Apps: d.apps.Manager(),
+	}
+	ctlDeps.Ext = d.newCtlExtIdentity(ctlDeps)
+	d.gateway.RegisterControl(handlers.NewCtlProxyHandler(ctlDeps))
 	d.registerProtobufMethods()
 	return d, nil
 }
@@ -1108,6 +1191,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go d.serveRelayChannels(ctx, d.mux)
 	if err := d.gateway.Start(ctx); err != nil {
 		return err
+	}
+	if base := d.gateway.URL(); base != "" && d.plugins != nil {
+		d.plugins.SetGatewayBaseURL(base)
+	}
+	if d.apps != nil {
+		// gateway 启动绑定地址后再拉起开机自启应用，保证子进程拿到有效的 AGENTRE_CTL_ENDPOINT。
+		d.apps.Start(ctx)
 	}
 	// 把 gateway 的 SteerInbox 注入 claudecode runner —— 轮中插话经它投递,
 	// PostToolUse hook 在工具边界来 drain(hook 那一侧 agentred 走
@@ -1409,11 +1499,12 @@ type credentialRefresher struct {
 	serverURL  string
 	httpClient *http.Client
 
-	now     func() time.Time
-	wait    func(context.Context, time.Duration) error
-	backoff func(int) time.Duration
-	margin  time.Duration
-	logf    func(format string, args ...any)
+	now       func() time.Time
+	wait      func(context.Context, time.Duration) error
+	backoff   func(int) time.Duration
+	margin    time.Duration
+	logf      func(format string, args ...any)
+	onRevoked func()
 
 	// refreshNowMu/refreshNowCall single-flight refreshNow (P2/task 2): a
 	// concurrent second caller — e.g. two 401s racing on the relay link, or a
@@ -1462,6 +1553,9 @@ func (r *credentialRefresher) run(ctx context.Context, stopRelay context.CancelF
 		if credential.RefreshTokenExpiresAt > 0 && now.Unix() >= credential.RefreshTokenExpiresAt {
 			r.logf("daemon.refresh: refresh token expired at %d; relay renewal stopped (LAN unaffected)",
 				credential.RefreshTokenExpiresAt)
+			if r.onRevoked != nil {
+				r.onRevoked()
+			}
 			stopRelay()
 			return
 		}
@@ -1535,15 +1629,24 @@ func (r *credentialRefresher) refreshNow(ctx context.Context) error {
 func (r *credentialRefresher) doRefreshNow(ctx context.Context) error {
 	credential := r.state.Snapshot().Credential
 	if credential.RefreshToken == "" {
+		if r.onRevoked != nil {
+			r.onRevoked()
+		}
 		return fmt.Errorf("%w: no refresh token to retry with", relaytransport.ErrRelayCredentialRejected)
 	}
 	if credential.RefreshTokenExpiresAt > 0 && r.now().Unix() >= credential.RefreshTokenExpiresAt {
+		if r.onRevoked != nil {
+			r.onRevoked()
+		}
 		return fmt.Errorf("%w: refresh token expired at %d", relaytransport.ErrRelayCredentialRejected,
 			credential.RefreshTokenExpiresAt)
 	}
 	token, permanent, err := r.refreshOnce(ctx, credential.RefreshToken)
 	if err != nil {
 		if permanent {
+			if r.onRevoked != nil {
+				r.onRevoked()
+			}
 			return fmt.Errorf("%w: %v", relaytransport.ErrRelayCredentialRejected, err)
 		}
 		return err
@@ -1962,7 +2065,95 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		},
 		// 桌面端经直连随一轮附带的租约,只在这一轮里有效。
 		RunLeases: d.leases,
+		// 已登录 agentred 的本机插件 MCP 注入与事件发布；未登录时 BuildTurnMCP 返回空。
+		PluginMCP: func() func(context.Context, plugingate.Session) ([]agentruntime.MCPServerSpec, []plugingate.Notice) {
+			if d.plugins == nil {
+				return nil
+			}
+			return d.plugins.BuildTurnMCP
+		}(),
+		PluginEvents: func() handlers.PluginEventSink {
+			if d.plugins == nil {
+				return nil
+			}
+			return d.plugins
+		}(),
 	})
+}
+
+// defaultDaemonDeviceName 返回本机在账号设备列表里上报的显示名（与 agentred login 一致，
+// 取不到时留空，不把设备指纹当显示名）。
+func defaultDaemonDeviceName() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(host)
+}
+
+// pluginOrTunnelMCPHandler 把 /mcp/plugin/* 在本机插件闸门与桌面 MCP 隧道之间分流：
+// 未登录时或请求带有桌面隧道参数 peerFingerprint 时交回桌面隧道，其余由本机闸门处理。
+func (d *Daemon) pluginOrTunnelMCPHandler(tunnel http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d.plugins == nil || !d.state.IsLoggedIn() || r.URL.Query().Get("peerFingerprint") != "" {
+			tunnel.ServeHTTP(w, r)
+			return
+		}
+		d.plugins.GateHandler().ServeHTTP(w, r)
+	})
+}
+
+// onApprovalWaiting 在 CtlSessions 挂起审批卡（插件工具审批或控制台写入审批）时发布 session.waiting 事件。
+func (d *Daemon) onApprovalWaiting(conversationID string, blk *transcriptblocks.ToolApprovalBlock) {
+	if d.plugins == nil || blk == nil || !d.state.IsLoggedIn() {
+		return
+	}
+	ev := pluginevents.Event{
+		Kind:           pluginevents.KindSessionWaiting,
+		ConversationID: conversationID,
+		Pending: &pluginevents.PendingInfo{
+			RequestID: blk.RequestID,
+			Type:      pluginevents.PendingTypeApproval,
+			Tool:      blk.ToolName,
+			Summary:   formatApprovalPendingSummary(blk),
+			Options:   append([]string(nil), blk.Offers...),
+		},
+	}
+	if d.db != nil && conversationID != "" {
+		ctx := dbpkg.WithContextDB(context.Background(), d.db)
+		if row, err := session_repo.Session().FindByConversation(ctx, conversationID); err == nil && row != nil {
+			ev.Title = row.Title
+			if row.AgentSyncID != "" {
+				ev.Agent = &pluginevents.AgentRef{SyncID: row.AgentSyncID}
+			}
+		}
+	}
+	d.plugins.PublishEvent(ev)
+}
+
+const maxApprovalPendingSummaryBytes = 2048
+
+// formatApprovalPendingSummary 为 session.waiting 构造有界（≤ 2 KiB，UTF-8 字符边界）的审批摘要：
+// 控制台写入审批卡优先复用既有 CtlApprovalInput.Command 摘要，其余工具回退到有界 JSON。
+func formatApprovalPendingSummary(blk *transcriptblocks.ToolApprovalBlock) string {
+	if blk == nil {
+		return ""
+	}
+	if blk.ToolKey == agenttool.KeyCtl {
+		if in, err := transcriptblocks.ParseCtlApprovalInput(blk.ToolInput); err == nil {
+			if cmd := strings.TrimSpace(in.Command); cmd != "" {
+				return truncateUTF8Bytes(cmd, maxApprovalPendingSummaryBytes)
+			}
+		}
+	}
+	if len(blk.ToolInput) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(blk.ToolInput)
+	if err != nil {
+		return ""
+	}
+	return truncateUTF8Bytes(string(raw), maxApprovalPendingSummaryBytes)
 }
 
 // shutdown 是关机时的收尾,分两段,各有各的时限、谁也占不了谁的:
@@ -1983,6 +2174,20 @@ func (d *Daemon) shutdown(ctx context.Context) {
 	defer cancel()
 	if err := d.closeRuntimeConnections(cleanupCtx); err != nil {
 		log.Printf("daemon.shutdown: connection cleanup failed errorType=%T", err)
+	}
+	if d.plugins != nil {
+		pluginCtx, pluginCancel := context.WithTimeout(ctx, defaultPluginSettleTimeout)
+		defer pluginCancel()
+		if err := d.plugins.Close(pluginCtx); err != nil {
+			log.Printf("daemon.shutdown: plugin shutdown failed errorType=%T", err)
+		}
+	}
+	if d.apps != nil {
+		appCtx, appCancel := context.WithTimeout(ctx, defaultPluginSettleTimeout)
+		defer appCancel()
+		if err := d.apps.Close(appCtx); err != nil {
+			log.Printf("daemon.shutdown: app shutdown failed errorType=%T", err)
+		}
 	}
 }
 
@@ -2024,7 +2229,7 @@ func (d *Daemon) closeRuntimeConnections(ctx context.Context) error {
 	results := make(chan error, len(owned))
 	for _, current := range owned {
 		go func(runtimeHandler *handlers.RuntimeHandlers) {
-			results <- runtimeHandler.Close(ctx)
+			results <- runtimeHandler.Shutdown(ctx)
 		}(current.handler)
 	}
 	var cleanupErr error
@@ -2179,6 +2384,14 @@ func (t transcriptStore) StartTurn(
 		if err != nil {
 			return nil, nil, err
 		}
+		stamped, err = transcript.StampUserMessageCardAnswer(stamped, source.CardAnswer)
+		if err != nil {
+			return nil, nil, err
+		}
+		stamped, err = transcript.StampUserMessageOrigin(stamped, source.Origin)
+		if err != nil {
+			return nil, nil, err
+		}
 		user.BlocksJSON = stamped
 	}
 	assistant := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", BlocksJSON: "[]"}
@@ -2246,6 +2459,10 @@ func (t transcriptStore) SegmentTurn(
 				return err
 			}
 			stamped, err := transcript.StampUserMessageSource(msg.BlocksJSON, steer.SourcePeer, steer.SourceName)
+			if err != nil {
+				return err
+			}
+			stamped, err = transcript.StampUserMessageCardAnswer(stamped, steer.CardAnswer)
 			if err != nil {
 				return err
 			}

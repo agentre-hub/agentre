@@ -57,6 +57,12 @@ func (a *App) SetAgentMemoryEnabled(req *agent_svc.SetMemoryEnabledRequest) (*ag
 	return res, codedError(err)
 }
 
+// SetAgentUIEnabled 打开 / 关闭某 Agent 在对话里画界面的能力。
+func (a *App) SetAgentUIEnabled(req *agent_svc.SetUIEnabledRequest) (*agent_svc.SetUIEnabledResponse, error) {
+	res, err := agent_svc.Agent().SetUIEnabled(a.ctx, req)
+	return res, codedError(err)
+}
+
 // GetMemberEngine 读成员的执行设置：引用的引擎配置、继承到 / 生效的那份、「在哪跑」约束、
 // 技能授权（有效与失效两组）。
 func (a *App) GetMemberEngine(req *agent_svc.GetMemberEngineRequest) (*agent_svc.MemberEngineView, error) {

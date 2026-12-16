@@ -204,7 +204,8 @@ describe("agentre-ui package boundary", () => {
    *     ToastState，`<Toaster/>` 挂在宿主 App.tsx，第二份的 toast 谁也看不见）。
    *   - dep —— 纯渲染/纯函数，多一份只是体积：react-markdown / remark-gfm /
    *     rehype-highlight / lucide-react / @iconify/react（离线 IconifyIcon 对象，
-   *     不碰共享 registry）/ clsx / tailwind-merge / cva / @xterm/*，以及
+   *     不碰共享 registry）/ clsx / tailwind-merge / cva / @xterm/* /
+   *     simple-intelligent-ui（纯渲染与纯解析，按精确 npm 版本声明），以及
    *     @dnd-kit/core + @dnd-kit/sortable（设备排序的 DndContext 与 useSortable 同在包里的
    *     device-sortable-list，宿主从不把自己的 dnd-kit 上下文与它混用；版本范围与两个宿主
    *     自带的那份一致，正常会被去重成一份）。
@@ -213,6 +214,17 @@ describe("agentre-ui package boundary", () => {
    * react-router-dom（跳转是外壳能力，该走 ports 而不是包内 `useNavigate`）。
    * 两者都会被这条守卫拦下——桌面端 hoisting 让它们「碰巧能解析」。
    */
+  it("Given simple-intelligent-ui is a pure rendering npm package, When package.json is inspected, Then it is declared as an exact dependency only", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    ) as Record<string, Record<string, string> | undefined>;
+
+    expect(manifest.dependencies?.["simple-intelligent-ui"]).toBe("0.2.1");
+    expect(
+      manifest.peerDependencies?.["simple-intelligent-ui"],
+    ).toBeUndefined();
+    expect(manifest.devDependencies?.["simple-intelligent-ui"]).toBeUndefined();
+  });
   it("Given the shared package sources, When bare imports are scanned, Then every npm package is declared in package.json", () => {
     const manifest = JSON.parse(
       readFileSync(join(packageRoot, "package.json"), "utf8"),

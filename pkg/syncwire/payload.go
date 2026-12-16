@@ -132,9 +132,19 @@ type AgentPayload struct {
 	Pinned     bool   `json:"pinned"`
 	// MemoryEnabled 是 Agent 的记忆开关。必填:false 是明确的「关」,键不在是损坏的载荷。
 	MemoryEnabled bool `json:"memory_enabled"`
+	// UIEnabled 是 Agent 的「画界面」开关；缺失（nil）按开（true）处理，不进必填字段表。
+	UIEnabled *bool `json:"ui_enabled,omitempty"`
 	// Engine 是成员的执行设置:引擎配置引用、「在哪跑」约束与技能授权。必填,
 	// 其中 exec_constraint.mode 也必填:键不在是损坏的载荷,不能当成「任意设备」。
 	Engine AgentEnginePayload `json:"engine"`
+}
+
+// UIEnabledOrDefault 返回 Agent 是否允许在对话里画界面；未设置（键缺失）时按开（true）处理。
+func (p AgentPayload) UIEnabledOrDefault() bool {
+	if p.UIEnabled == nil {
+		return true
+	}
+	return *p.UIEnabled
 }
 
 // AgentEnginePayload 是 Agent 的执行设置。引用走同步标识;技能授权的正文形状归桌面端
@@ -428,6 +438,147 @@ type MemoryPayload struct {
 	ChangedAt       int64  `json:"changed_at"`
 }
 
+// ── 插件、市场来源与网页应用 ─────────────────────────────────────────────────
+
+// MaxWebAppHTMLBytes 是 kind=web_app 载荷中 html 字段允许的最大字节数（1 MiB）。
+const MaxWebAppHTMLBytes = 1 << 20
+
+// 插件来源类型（PluginSourceRef.Type）。
+const (
+	PluginSourceRemote  = "remote"
+	PluginSourceCommand = "command"
+	PluginSourceGit     = "git"
+	PluginSourceIndex   = "index"
+)
+
+// 插件运行位置模式（PluginPlacement.Mode）。
+const (
+	PluginPlacementSession = "session"
+	PluginPlacementDevice  = "device"
+)
+
+// PluginSourcePayload 是 kind=plugin_source 的载荷：自定义插件市场来源（git 仓库或 HTTPS 索引）。
+type PluginSourcePayload struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+// PluginPayload 是 kind=plugin 的载荷：已安装插件的同步定义（不含任何密钥值）。
+type PluginPayload struct {
+	Key          string            `json:"key"`
+	Name         string            `json:"name"`
+	Version      string            `json:"version,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Icon         string            `json:"icon,omitempty"`
+	Enabled      bool              `json:"enabled"`
+	Source       PluginSourceRef   `json:"source"`
+	Manifest     PluginManifest    `json:"manifest"`
+	Config       map[string]string `json:"config,omitempty"`
+	Placement    PluginPlacement   `json:"placement"`
+	ToolModes    map[string]string `json:"tool_modes,omitempty"`
+	AgentSyncIDs []string          `json:"agent_sync_ids,omitempty"`
+	Link         *PluginLink       `json:"link,omitempty"`
+}
+
+// PluginSourceRef 描述插件的安装来源；跨机引用市场来源用 SourceSyncID。
+type PluginSourceRef struct {
+	Type         string `json:"type"`
+	URL          string `json:"url,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	Commit       string `json:"commit,omitempty"`
+	Path         string `json:"path,omitempty"`
+	Archive      string `json:"archive,omitempty"`
+	SHA256       string `json:"sha256,omitempty"`
+	SourceSyncID string `json:"source_sync_id,omitempty"`
+}
+
+// PluginManifest 是规范化后的插件清单，手动添加的 remote / command 来源同样用此结构
+// （它们的环境变量名与请求头名作为 secret=true 的配置项声明在 Config 中，值不进同步）。
+type PluginManifest struct {
+	Servers     []PluginManifestServer `json:"servers,omitempty"`
+	Config      []PluginConfigItem     `json:"config,omitempty"`
+	Events      []string               `json:"events,omitempty"`
+	EventBody   bool                   `json:"event_body,omitempty"`
+	Callbacks   []string               `json:"callbacks,omitempty"`
+	Domains     []string               `json:"domains,omitempty"`
+	Permissions []string               `json:"permissions,omitempty"`
+	DisplayName string                 `json:"display_name,omitempty"`
+	Publisher   string                 `json:"publisher,omitempty"`
+	Categories  []string               `json:"categories,omitempty"`
+	Homepage    string                 `json:"homepage,omitempty"`
+	Placement   string                 `json:"placement,omitempty"`
+	Skills      []string               `json:"skills,omitempty"`
+}
+
+// PluginManifestServer 是清单声明的单个 MCP 服务（不含任何密钥值，只记录环境变量与请求头的键名）。
+type PluginManifestServer struct {
+	Name       string   `json:"name"`
+	Type       string   `json:"type"`
+	Command    string   `json:"command,omitempty"`
+	Args       []string `json:"args,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	EnvKeys    []string `json:"env_keys,omitempty"`
+	HeaderKeys []string `json:"header_keys,omitempty"`
+}
+
+// PluginConfigItem 是清单声明的单个配置项。
+type PluginConfigItem struct {
+	Key         string              `json:"key"`
+	Title       string              `json:"title,omitempty"`
+	Description string              `json:"description,omitempty"`
+	Type        string              `json:"type,omitempty"`
+	Options     []string            `json:"options,omitempty"`
+	Secret      bool                `json:"secret,omitempty"`
+	Required    bool                `json:"required,omitempty"`
+	Default     string              `json:"default,omitempty"`
+	Header      *PluginConfigHeader `json:"header,omitempty"`
+}
+
+// PluginConfigHeader 是配置项映射到 HTTP 请求头的规则。
+type PluginConfigHeader struct {
+	Name   string `json:"name"`
+	Prefix string `json:"prefix,omitempty"`
+}
+
+// PluginPlacement 是插件的运行位置：跟随会话所在设备（session）或固定在一台设备上（device）。
+type PluginPlacement struct {
+	Mode              string `json:"mode"`
+	DeviceFingerprint string `json:"device_fingerprint,omitempty"`
+}
+
+// PluginLink 是插件的事件订阅、回调权限与绑定人员设置。
+type PluginLink struct {
+	Events             map[string]bool        `json:"events,omitempty"`
+	IncludeBody        bool                   `json:"include_body,omitempty"`
+	Can                PluginLinkCapabilities `json:"can"`
+	CreateAgentSyncIDs []string               `json:"create_agent_sync_ids,omitempty"`
+	DefaultAgentSyncID string                 `json:"default_agent_sync_id,omitempty"`
+	People             []PluginBoundPerson    `json:"people,omitempty"`
+}
+
+// PluginLinkCapabilities 是插件允许执行的回调能力开关。
+type PluginLinkCapabilities struct {
+	Reply   bool `json:"reply"`
+	Approve bool `json:"approve"`
+	Create  bool `json:"create"`
+}
+
+// PluginBoundPerson 是插件绑定的一名外部账号人员；BoundAt 为 Unix 毫秒。
+type PluginBoundPerson struct {
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name"`
+	BoundAt    int64  `json:"bound_at"`
+}
+
+// WebAppPayload 是 kind=web_app 的载荷：用户保存的单文件网页应用（html 不超过 1 MiB）。
+type WebAppPayload struct {
+	Name                 string `json:"name"`
+	Icon                 string `json:"icon,omitempty"`
+	HTML                 string `json:"html"`
+	OriginConversationID string `json:"origin_conversation_id,omitempty"`
+}
+
 // ── kind ↔ 载荷类型 ─────────────────────────────────────────────────────────
 
 // payloadTypes 是「哪种 kind 对应哪个载荷类型」这件事的唯一答案。
@@ -444,6 +595,9 @@ var payloadTypes = map[string]reflect.Type{
 	KindDeviceCLIPath:   reflect.TypeOf(DeviceCLIPathPayload{}),
 	KindProjectAgent:    reflect.TypeOf(ProjectAgentPayload{}),
 	KindProjectLocation: reflect.TypeOf(ProjectLocationPayload{}),
+	KindPluginSource:    reflect.TypeOf(PluginSourcePayload{}),
+	KindPlugin:          reflect.TypeOf(PluginPayload{}),
+	KindWebApp:          reflect.TypeOf(WebAppPayload{}),
 	KindMemory:          reflect.TypeOf(MemoryPayload{}),
 	KindLLMProvider:     reflect.TypeOf(LLMProviderPayload{}),
 	KindLabel:           reflect.TypeOf(LabelPayload{}),

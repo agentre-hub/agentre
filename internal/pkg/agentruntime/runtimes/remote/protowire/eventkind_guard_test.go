@@ -30,6 +30,7 @@ func TestDeclaredEventKindMatchesTheRuntimeVocabulary(t *testing.T) {
 		agentruntime.ToolPermissionRequest{}, agentruntime.ToolPermissionResolved{},
 		agentruntime.ExecApprovalRequested{}, agentruntime.ExecApprovalResolved{},
 		agentruntime.ToolApprovalRequested{}, agentruntime.ToolApprovalResolved{},
+		agentruntime.PluginPage{}, agentruntime.PluginNotice{},
 		agentruntime.PermissionModeChanged{}, agentruntime.SubagentStarted{},
 		agentruntime.SubagentProgress{}, agentruntime.SubagentDone{}, agentruntime.SubagentModel{},
 		agentruntime.Retry{}, agentruntime.UsageUpdate{}, agentruntime.ContextWindowUpdated{},

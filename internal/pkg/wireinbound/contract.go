@@ -56,6 +56,9 @@ const (
 	// CallerServerBackend 是 server 自己的 Go 后端(mirror_svc / activity_svc /
 	// sessionimport_svc),经 wirecall 直接说 wire 协议。与浏览器同样不天然筛 kind。
 	CallerServerBackend Caller = "server 后端 → 机器"
+	// CallerAgentredToExecutor 是同账号的一台 agentred 经中继拨到另一台执行端
+	// （桌面端或 agentred），用于固定设备的插件工具转发与事件投递。
+	CallerAgentredToExecutor Caller = "agentred → 执行端"
 )
 
 // Requirement 是一个方法的实现义务。
@@ -227,6 +230,38 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_LOGIN, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_LOGOUT, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_BACKEND_CONNECTION_TEST, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
+
+		// ── 插件与应用:桌面端与 agentred 两种执行端都实现这一族 ──
+		// 控制台、同账号桌面端与局域网已配对桌面端均可调用设备管理方法；
+		// PLUGIN_EVENTS 与 PLUGIN_CALL_TOOL 仅在执行端之间调用。
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_SET_SECRETS, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"插件与应用的密钥直接下发到目标在线执行端，不经同步存储"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_RETRY, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 plugin.setSecrets"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_LOG, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 plugin.setSecrets"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_START, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "OAuth 校验值留在目标执行端，控制台与桌面端均可发起"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_FINISH, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 plugin.oauthStart"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_START, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "协作插件的 6 位绑定码在固定设备上生成与核验"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_STATUS, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 plugin.bindStart"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_EVENTS, []Caller{CallerDesktopToAgentred, CallerDesktopToDesktop, CallerAgentredToExecutor}, both,
+			"由产生事件的执行端投递到插件固定所在的执行端"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_TOOL, []Caller{CallerDesktopToAgentred, CallerDesktopToDesktop, CallerAgentredToExecutor}, both,
+			"会话所在执行端在通过工具闸门后转发到固定设备执行"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"前端插件页面向会话所在执行端发起同插件工具调用，仍走闸门"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CATALOG, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"读取市场来源目录，支持本地缓存与强制刷新"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_LIST, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"列举目标执行端上已安装的程序应用"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_INSTALL, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 app.list"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_CONTROL, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 app.list"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_UPDATE, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 app.list"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_LOG, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both, "同 app.list"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_OPEN, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop, CallerServerBackend}, both,
+			"打开本机程序应用的端口转发映射，供转发与分享入口使用"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"回答程序应用发起的使用 agent 授权请求"},
+		{agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS, []Caller{CallerConsole, CallerDesktopToAgentred, CallerDesktopToDesktop}, both,
+			"列出指定程序应用发起过的会话"},
 
 		// ── 只有桌面端会被问到的 ──
 		{agentrewire.RpcMethod_RPC_METHOD_PROJECT_SET_LOCAL_PATH, []Caller{CallerConsole}, []HostKind{HostDesktop},

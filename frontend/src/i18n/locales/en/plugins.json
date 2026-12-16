@@ -1,0 +1,12 @@
+{
+  "pluginsPage": {
+    "commandPalette": {
+      "market": "Plugin Market"
+    },
+    "pickDirectoryTitle": "Choose plugin directory",
+    "notFoundBanner": "That plugin wasn't found. It may have been uninstalled or removed from this account.",
+    "dismissNotice": "Dismiss",
+    "secretsPartialFailed": "Couldn't save secrets on: {{devices}}. Check device connectivity and retry in plugin settings.",
+    "secretsFailed": "Couldn't save secrets on: {{devices}}."
+  }
+}

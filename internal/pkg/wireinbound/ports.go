@@ -89,6 +89,42 @@ type BackendCredentialPort interface {
 	TestConnection(ctx context.Context, request *agentrewire.BackendConnectionTestRequest) (*agentrewire.BackendConnectionTestResponse, error)
 }
 
+// PluginPort 是这台设备上的插件宿主与目录面：密钥写入、重试、日志、OAuth 登录、
+// 绑定码、事件投递、固定设备工具转发、插件页面调用以及来源目录拉取。
+//
+// 直接收发线上的载体，与 PortForwardPort / BackendCredentialPort 同一条判据：
+// 两种执行端各自交出按本机存储与插件宿主实现的这一面，线形状只有这一份。
+// 实现方承担「明文密钥与令牌不出现在应答里」这条不变量。
+type PluginPort interface {
+	SetSecrets(ctx context.Context, request *agentrewire.PluginSetSecretsRequest) (*agentrewire.PluginSetSecretsResponse, error)
+	Retry(ctx context.Context, request *agentrewire.PluginRetryRequest) (*agentrewire.PluginRetryResponse, error)
+	Log(ctx context.Context, request *agentrewire.PluginLogRequest) (*agentrewire.PluginLogResponse, error)
+	OAuthStart(ctx context.Context, request *agentrewire.PluginOAuthStartRequest) (*agentrewire.PluginOAuthStartResponse, error)
+	OAuthFinish(ctx context.Context, request *agentrewire.PluginOAuthFinishRequest) (*agentrewire.PluginOAuthFinishResponse, error)
+	BindStart(ctx context.Context, request *agentrewire.PluginBindStartRequest) (*agentrewire.PluginBindStartResponse, error)
+	BindStatus(ctx context.Context, request *agentrewire.PluginBindStatusRequest) (*agentrewire.PluginBindStatusResponse, error)
+	Events(ctx context.Context, request *agentrewire.PluginEventsRequest) (*agentrewire.PluginEventsResponse, error)
+	CallTool(ctx context.Context, request *agentrewire.PluginCallToolRequest) (*agentrewire.PluginCallToolResponse, error)
+	PageCall(ctx context.Context, request *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error)
+	Catalog(ctx context.Context, request *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error)
+}
+
+// AppPort 是这台设备上的程序应用管理面：列举、安装、启停/删除/重试、更新设置、
+// 读取日志、打开端口转发映射以及回答应用使用 agent 的授权请求。
+//
+// 直接收发线上的载体，与 PluginPort 同一条判据；实现方承担「明文密钥不出现在
+// 应答里」这条不变量。
+type AppPort interface {
+	List(ctx context.Context, request *agentrewire.AppListRequest) (*agentrewire.AppListResponse, error)
+	Install(ctx context.Context, request *agentrewire.AppInstallRequest) (*agentrewire.AppInstallResponse, error)
+	Control(ctx context.Context, request *agentrewire.AppControlRequest) (*agentrewire.AppControlResponse, error)
+	Update(ctx context.Context, request *agentrewire.AppUpdateRequest) (*agentrewire.AppUpdateResponse, error)
+	Log(ctx context.Context, request *agentrewire.AppLogRequest) (*agentrewire.AppLogResponse, error)
+	Open(ctx context.Context, request *agentrewire.AppOpenRequest) (*agentrewire.AppOpenResponse, error)
+	AgentAnswer(ctx context.Context, request *agentrewire.AppAgentAnswerRequest) (*agentrewire.AppAgentAnswerResponse, error)
+	Sessions(ctx context.Context, request *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error)
+}
+
 // PeripheralDeps 是宿主交出的那一份能力。
 //
 // **缺席就是一种回答。** 某一格为 nil 表示这台机器没有这个能力,本包据此**不注册**
@@ -111,4 +147,8 @@ type PeripheralDeps struct {
 	// BackendCredentials 的闸门与其余外围方法相同(Authenticated):调用方是已经能在
 	// 这台设备上发起对话的对端 —— 同账号认证的桌面端与控制台、与它配对的桌面端。
 	BackendCredentials BackendCredentialPort
+	// Plugins 与 Apps 分别为 nil 时，本包仍注册全部 18 个方法，并在通过鉴权闸门后
+	// 以 method not found（-32601）应答：不带插件/应用能力的执行端借此给出明确答复。
+	Plugins PluginPort
+	Apps    AppPort
 }

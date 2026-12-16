@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -40,4 +41,21 @@ func TestWithAllowedTools_AppendsAndSkipsEmpty(t *testing.T) {
 	c := New(WithAllowedTools("Read"), WithAllowedTools("Bash", ""))
 	// 第二次调用 append 到第一次之上，"" 被丢弃，顺序保留。
 	assert.Equal(t, []string{"Read", "Bash"}, c.AllowedTools())
+}
+
+func TestWithDisallowedTools_AppendsSkipsEmptyAndPropagatesToArgs(t *testing.T) {
+	c := New(WithDisallowedTools("Skill(agentre:agentre-visualize)"), WithDisallowedTools("", "Bash"))
+	assert.Equal(t, []string{"Skill(agentre:agentre-visualize)", "Bash"}, c.DisallowedTools())
+
+	var capturedArgs []string
+	c.spawner = func(_ context.Context, spec processSpec) (*process, error) {
+		capturedArgs = spec.args
+		return nil, assert.AnError
+	}
+	_, _ = c.OpenSession(context.Background())
+	assert.Contains(t, strings.Join(capturedArgs, " "), "--disallowedTools Skill(agentre:agentre-visualize),Bash")
+
+	capturedArgs = nil
+	_, _ = c.Stream(context.Background(), "hi")
+	assert.Contains(t, strings.Join(capturedArgs, " "), "--disallowedTools Skill(agentre:agentre-visualize),Bash")
 }

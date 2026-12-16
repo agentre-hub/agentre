@@ -138,6 +138,15 @@ describe("CommandPalette", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/memory");
   });
 
+  it("Given the palette, When the Apps page entry is picked, Then it navigates to /apps", async () => {
+    renderPalette();
+    act(() => useCommandPaletteStore.getState().setOpen(true));
+    const input = await screen.findByPlaceholderText("Search sessions...");
+    await userEvent.type(input, "Apps");
+    await userEvent.click(await screen.findByText("Apps"));
+    expect(screen.getByTestId("location")).toHaveTextContent("/apps");
+  });
+
   it("Given command mode, when New agent is selected, then it navigates to org and requests the dialog", async () => {
     useNewAgentIntentStore.getState().consume();
     renderPalette();

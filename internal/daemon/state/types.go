@@ -2,7 +2,11 @@
 // It is the only place that writes state.json; all callers go through Load/Mutate.
 package state
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/agentre-hub/agentre/internal/pkg/apphost"
+)
 
 // State is the on-disk shape persisted to <AppDataDir>/state.json.
 type State struct {
@@ -30,6 +34,18 @@ type State struct {
 	// keyed by the backendcred slot name. They belong to the account's
 	// backends, so Logout drops them with the claim.
 	BackendCredentials map[string]string `json:"backendCredentials,omitempty"`
+	// PluginSecrets 存放本机已安装的账号插件的密钥与 OAuth 凭据（按 plugin_sync_id -> key
+	// 组织）。归属当前登录账号，随 state.json 以 0600 落盘；Logout 白名单与账号切换会清除它。
+	PluginSecrets map[string]map[string]string `json:"pluginSecrets,omitempty"`
+	// Apps 存放本机已安装的程序应用记录（含 LastPort、配置与 agent 授权状态）。
+	// 应用属于这台设备而非账号：Logout 与切换账号保留应用本体，仅清空其 AgentAccess 授权。
+	Apps map[string]apphost.Record `json:"apps,omitempty"`
+	// AppSecrets 存放本机已安装程序应用的密钥（按 app_id -> key 组织），归属设备而非账号，
+	// 随 state.json 以 0600 落盘；Logout 与切换账号不清除它，仅随应用删除清除。
+	AppSecrets map[string]map[string]string `json:"appSecrets,omitempty"`
+	// ExtSessions 存放经应用或插件专用身份在本机发起的会话归属（conversation_id -> 归属主体）。
+	// 归属当前登录账号：Logout 与切换账号会清除它。
+	ExtSessions map[string]ExtSessionOwner `json:"extSessions,omitempty"`
 	// HermesIdentities are the non-sensitive display identities of the Hermes
 	// serves this daemon is logged into, keyed by normalized serve URL.
 	HermesIdentities map[string]HermesIdentity `json:"hermesIdentities,omitempty"`
@@ -40,6 +56,8 @@ type State struct {
 	logins uint64 `json:"-"`
 	// accountDataUsable 回答账号快照里的供应商元数据此刻能不能用(见 GateAccountProviders)。
 	accountDataUsable func() bool `json:"-"`
+	// accountObservers 在登录、登出或采纳盘上登录时被通知，只在内存里。
+	accountObservers []func() `json:"-"`
 	// accountProvidersHidden 是 Snapshot 那一刻的答案:为真时 LLMProviders 不算数。
 	accountProvidersHidden bool `json:"-"`
 }
@@ -134,6 +152,14 @@ type AccountCredential struct {
 type DirectCredential struct {
 	Credential string `json:"credential"`
 	AccountID  string `json:"accountId"`
+}
+
+// ExtSessionOwner 记录一条经应用或插件专用身份发起的会话的归属主体。
+type ExtSessionOwner struct {
+	SubjectKind string `json:"subjectKind"`
+	SubjectID   string `json:"subjectId"`
+	Person      string `json:"person,omitempty"`
+	CreatedAt   int64  `json:"createdAt"`
 }
 
 // HermesIdentity is what a Hermes login reports about who logged in. It is

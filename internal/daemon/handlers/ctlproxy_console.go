@@ -33,6 +33,7 @@ type CtlAccount interface {
 	GetSession(ctx context.Context, id string) (*ctlaccount.SessionDetail, error)
 	Messages(ctx context.Context, id string, last int, before int64, full bool) (ctlaccount.MessagesPage, error)
 	Pending(ctx context.Context, id string) ([]ctlaccount.PendingItem, error)
+	Answer(ctx context.Context, in ctlaccount.AnswerInput) (string, error)
 	Tail(ctx context.Context, w io.Writer, id, from string, untilIdle bool) error
 	Close()
 }

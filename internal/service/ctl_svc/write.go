@@ -219,27 +219,31 @@ func (h *ctlHandler) approveInSession(w http.ResponseWriter, r *http.Request, pl
 		writeErr(w, http.StatusConflict, fmt.Sprintf("cannot ask for approval in session #%d: %v", sessionID, err))
 		return
 	}
-	finish := func(ctx context.Context, status, result string) {
-		if err := h.approvals.FinishToolApproval(ctx, sessionID, requestID, status, result); err != nil {
+	finish := func(ctx context.Context, status, result string, decision agenttool.Decision) {
+		if err := h.approvals.FinishToolApproval(ctx, sessionID, requestID, status, result, decision); err != nil {
 			logger.Ctx(ctx).Warn("ctl_svc.approveInSession: finish approval failed",
 				zap.Int64("sessionId", sessionID), zap.String("requestId", requestID), zap.Error(err))
 		}
 	}
 	announcePending(w, fmt.Sprintf("session=%d", sessionID))
-	switch h.await(r.Context(), ch) {
-	case outcomeApproved:
+	select {
+	case dec := <-ch:
+		// ctl 内置写操作不开放 session/always，非 deny 决议收敛为 once。
+		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
+		if !dec.Allowed() {
+			finish(r.Context(), "denied", "", dec)
+			writeErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
+			return
+		}
 		ctx := context.WithoutCancel(r.Context())
 		done, err := h.executeApproved(ctx, w, r, plan, caller)
 		if err != nil {
-			finish(ctx, "approved", "执行失败："+err.Error())
+			finish(ctx, "approved", "执行失败："+err.Error(), dec)
 			return
 		}
-		finish(ctx, "approved", blocks.CtlResultText(done.change))
-	case outcomeRejected:
-		finish(r.Context(), "denied", "")
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
-	case outcomeGone:
-		finish(context.Background(), "expired", "") // 请求 ctx 已死
+		finish(ctx, "approved", blocks.CtlResultText(done.change), dec)
+	case <-r.Context().Done():
+		finish(context.Background(), "expired", "", agenttool.Decision{}) // 请求 ctx 已死
 	}
 }
 

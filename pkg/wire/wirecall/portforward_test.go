@@ -459,6 +459,11 @@ func TestPortForwardOpenRequest_GivenTheLoopbackOnlyInvariant_ThenTheSchemaCarri
 	fields := (&agentrewire.PortForwardOpenRequest{}).ProtoReflect().Descriptor().Fields()
 	for i := range fields.Len() {
 		name := string(fields.Get(i).Name())
+		// public_host 是浏览器访问转发入口时的公开 Host,只用于设备侧改写同源的
+		// Origin / Referer 请求头,绝不参与拨号目标的决定。
+		if name == "public_host" {
+			continue
+		}
 		require.NotContains(t, name, "host",
 			"open 请求不得携带目标主机:设备侧恒连环回地址")
 		require.NotContains(t, name, "addr",

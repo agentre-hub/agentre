@@ -79,6 +79,46 @@ func TestRunParamsProtobufCarriesForkSession(t *testing.T) {
 	require.False(t, ordinary.GetForkSession(), "普通续轮不得带分叉标志")
 }
 
+// Given RuntimeRunRequest 带有 optional ui_enabled 与 origin，
+// When  翻上线再翻回来，
+// Then  缺席 / false / true 三态与 origin 字段均精确保留，不会把缺席与 false 混为一谈。
+func TestRunParamsProtobufCarriesUIEnabledAndOrigin(t *testing.T) {
+	disabled := false
+	enabled := true
+
+	pbOff, err := RunRequestToProto(wire.RunParams{
+		ConversationID: convID(42),
+		UIEnabled:      &disabled,
+		Origin:         &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, pbOff.UiEnabled)
+	require.False(t, pbOff.GetUiEnabled())
+	require.Equal(t, &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, pbOff.GetOrigin())
+
+	gotOff, err := RunRequestFromProto(pbOff)
+	require.NoError(t, err)
+	require.NotNil(t, gotOff.UIEnabled)
+	require.False(t, *gotOff.UIEnabled)
+	require.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, gotOff.Origin)
+
+	pbOn, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42), UIEnabled: &enabled})
+	require.NoError(t, err)
+	gotOn, err := RunRequestFromProto(pbOn)
+	require.NoError(t, err)
+	require.NotNil(t, gotOn.UIEnabled)
+	require.True(t, *gotOn.UIEnabled)
+
+	pbAbsent, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42)})
+	require.NoError(t, err)
+	require.Nil(t, pbAbsent.UiEnabled)
+	require.Nil(t, pbAbsent.GetOrigin())
+	gotAbsent, err := RunRequestFromProto(pbAbsent)
+	require.NoError(t, err)
+	require.Nil(t, gotAbsent.UIEnabled)
+	require.Nil(t, gotAbsent.Origin)
+}
+
 // Given 这一轮跑在引擎配置上（RunParams 点名了配置 ID，Backend 是配置摊成的视图，带着这台
 // 目标设备上这种运行时的 CLI 路径），When 翻上线，Then runtime.run 带上引擎配置（设置与
 // 配置自己的同步身份，不带设备）与单列的 cli_path；翻回来 EngineProfileID 不丢。

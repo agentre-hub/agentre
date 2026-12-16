@@ -39,6 +39,7 @@ type AgentToolDTO struct {
 // AgentItem 单条 Agent 记录（已 join 部门名 + 生效的引擎配置）。
 type AgentItem struct {
 	ID              int64          `json:"id"`
+	SyncID          string         `json:"syncId,omitempty"`
 	Name            string         `json:"name"`
 	Description     string         `json:"description"`
 	AvatarColor     string         `json:"avatarColor"`
@@ -51,6 +52,7 @@ type AgentItem struct {
 	ParentAgentName string         `json:"parentAgentName"`
 	SortOrder       int            `json:"sortOrder"`
 	Pinned          bool           `json:"pinned"`
+	UIEnabled       bool           `json:"uiEnabled"`
 	Prompt          []string       `json:"prompt"`
 	Tools           []AgentToolDTO `json:"tools"`
 	// EngineProfileID 成员自己引用的引擎配置；0 = 跟随部门。

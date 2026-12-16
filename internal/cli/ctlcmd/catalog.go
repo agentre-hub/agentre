@@ -55,10 +55,14 @@ func newCatalog(x *executor, args []string) *catalog {
 	return &catalog{x: x, args: args, site: -1, res: ctlaccount.NewResourceCatalog(x.postResources)}
 }
 
-// supports 挡住执行者不提供的资源：记忆只在 Agentre 会话与本机桌面里有，账号 server 上没有。
+// supports 挡住执行者不提供的资源：记忆与程序应用只在 Agentre 会话与本机桌面里有，账号 server 上没有。
 func (c *catalog) supports(spec *kindSpec) error {
 	if c.x.kind == execAccount && spec == kindMemory {
 		return errors.New("memory lives in the Agentre desktop, not in the account: " +
+			"use --desktop on the machine running it, or run the command inside an Agentre session")
+	}
+	if c.x.kind == execAccount && spec == kindApp {
+		return errors.New("apps live on a device, not in the account: " +
 			"use --desktop on the machine running it, or run the command inside an Agentre session")
 	}
 	return nil
@@ -204,7 +208,12 @@ func (c *catalog) ambiguous(spec *kindSpec, ref string, matches []*agentrewire.C
 	tw := tabwriter.NewWriter(&b, 0, 0, 3, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "  ID\tPATH")
 	for _, m := range matches {
-		id := docOf(m).id
+		d := docOf(m)
+		if d.stringID != "" {
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\n", d.stringID, d.name)
+			continue
+		}
+		id := d.id
 		_, _ = fmt.Fprintf(tw, "  %d\t%s\n", id, c.path(spec.kind, id))
 	}
 	_ = tw.Flush()
@@ -219,6 +228,9 @@ func (c *catalog) ambiguous(spec *kindSpec, ref string, matches []*agentrewire.C
 // uniqueLocator 是示例命令里用来替换的定位：层级资源优先用第一个能唯一定位的完整路径，
 // 否则（包括完整路径本身仍会命中多条时）用第一个候选的 id。
 func (c *catalog) uniqueLocator(spec *kindSpec, matches []*agentrewire.CtlResource) string {
+	if d := docOf(matches[0]); d.stringID != "" {
+		return d.stringID
+	}
 	if spec.hierarchical {
 		items, _ := c.list(spec.kind)
 		for _, m := range matches {
@@ -265,6 +277,7 @@ func replaceRef(args []string, site int, ref, replacement string) []string {
 // doc 是各类资源文档的共同投影，供定位与展示使用。
 type doc struct {
 	id         int64
+	stringID   string
 	name       string
 	parentID   int64
 	providerID int64
@@ -272,7 +285,7 @@ type doc struct {
 
 func docOf(r *agentrewire.CtlResource) doc {
 	d := ctlaccount.DocOf(r)
-	return doc{id: d.ID, name: d.Name, parentID: d.ParentID, providerID: d.ProviderID}
+	return doc{id: d.ID, stringID: d.StringID, name: d.Name, parentID: d.ParentID, providerID: d.ProviderID}
 }
 
 // nameBySyncID 是同步标识对应资源的名字（只有引擎配置与项目带同步标识）；目录里没有时原样

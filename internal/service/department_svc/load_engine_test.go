@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/service/department_svc/mock_deps"
 )
 
@@ -36,6 +37,7 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 			return &agent_entity.Agent{
 				ID: id, Name: "a", Status: 1, DepartmentID: deptID, ParentAgentID: parentAgentID,
 				EngineProfileID: engineProfileID, PromptJSON: "[]", ToolsJSON: "[]",
+				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-sync-10"},
 			}
 		}
 
@@ -78,6 +80,7 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 			assert.Equal(t, int64(8), got[14].EngineProfileID)
 
 			assert.Equal(t, int64(9), resp.Agents[0].EngineProfileID)
+			assert.Equal(t, "ag-sync-10", resp.Agents[0].SyncID)
 			assert.Equal(t, int64(77), resp.Agents[4].EngineProfileID)
 
 			deptDefaults := map[int64]int64{}

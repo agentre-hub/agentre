@@ -36,6 +36,12 @@ const (
 	// KindDeviceCLIPath 是某种运行时在某台设备上的 CLI 路径覆盖;自然键(运行时类型,
 	// 设备指纹)在列上:ScopeSyncID 装运行时类型,AgentredFingerprint 装设备。
 	KindDeviceCLIPath = "device_cli_path"
+	// KindPluginSource / KindPlugin / KindWebApp 分别是自定义插件市场来源、已安装插件定义
+	// （不含密钥值）与用户保存的单文件网页应用。插件引用市场来源与 Agent，因此三者排在
+	// agent 之后、memory 之前，且 plugin_source 在 plugin 之前。
+	KindPluginSource = "plugin_source"
+	KindPlugin       = "plugin"
+	KindWebApp       = "web_app"
 	// KindMemory 是 Agent 记忆条目。归属(全局 / 部门 / agent / 项目)用同步标识引用,
 	// 因此排在 department / agent / project 之后。
 	KindMemory = "memory"
@@ -64,6 +70,10 @@ var Kinds = []string{
 	KindAgent,
 	KindProjectAgent,
 	KindProjectLocation,
+	// 插件引用市场来源与 Agent；三者排在 agent 之后、memory 之前，市场来源在插件之前。
+	KindPluginSource,
+	KindPlugin,
+	KindWebApp,
 	// 记忆引用部门 / Agent / 项目三者之一，三者都排在上面。
 	KindMemory,
 	KindLLMProvider,

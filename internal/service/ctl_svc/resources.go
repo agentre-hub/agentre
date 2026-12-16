@@ -10,6 +10,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
@@ -80,6 +81,8 @@ type Resources struct {
 	Probes ProviderProbes
 	// CLIModels 是 get agent 解析「跟随 CLI 默认」实际型号用的本机 CLI 目录；缺席时只写原因。
 	CLIModels CLIModelCatalog
+	// Apps 是本机程序应用管理器；缺席时 app 资源请求 503（不影响 ready）。
+	Apps AppGateway
 }
 
 func (r Resources) ready() bool {
@@ -115,19 +118,59 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 		writeErr(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if bindReq := req.GetBind(); bindReq != nil {
+		h.serveBind(w, r, cred, bindReq)
+		return
+	}
 	if requestKind(&req) == agentrewire.CtlKind_CTL_KIND_MEMORY {
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
 		h.serveMemory(w, r, cred, &req)
+		return
+	}
+	if requestKind(&req) == agentrewire.CtlKind_CTL_KIND_APP {
+		h.serveApp(w, r, cred, &req)
 		return
 	}
 	switch op := req.GetOp().(type) {
 	case *agentrewire.CtlRequest_List:
+		if cred.ext {
+			resource := ""
+			if op.List.GetKind() == agentrewire.CtlKind_CTL_KIND_AGENT {
+				resource = extidentity.ResourceAgents
+			}
+			if h.ext == nil || h.ext.gate == nil {
+				writeExtErr(w, extidentity.ErrNotAllowed)
+				return
+			}
+			if err := h.ext.gate.AllowResourceList(cred.subject, resource); err != nil {
+				writeExtErr(w, err)
+				return
+			}
+		}
 		items, err := h.listResources(r.Context(), op.List.GetKind())
 		if err != nil {
 			h.writeResourceErr(w, r, err)
 			return
 		}
+		if cred.ext && op.List.GetKind() == agentrewire.CtlKind_CTL_KIND_AGENT {
+			allowed := h.allowedAgentSyncIDs(cred.subject)
+			filtered := make([]*agentrewire.CtlResource, 0, len(items))
+			for _, it := range items {
+				if allowed[it.GetAgent().GetSyncId()] {
+					filtered = append(filtered, it)
+				}
+			}
+			items = filtered
+		}
 		writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_List{List: &agentrewire.CtlListResponse{Items: items}}})
 	case *agentrewire.CtlRequest_Get:
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
 		res, err := h.getResource(r.Context(), op.Get.GetKind(), op.Get.GetId())
 		if err != nil {
 			h.writeResourceErr(w, r, err)
@@ -138,9 +181,13 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 		}
 		writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_Get{Get: &agentrewire.CtlGetResponse{Resource: res}}})
 	case *agentrewire.CtlRequest_Write:
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
 		h.serveWrite(w, r, cred, op.Write)
 	default:
-		writeErr(w, http.StatusBadRequest, "empty request: one of list, get, write is required")
+		writeErr(w, http.StatusBadRequest, "empty request: one of list, get, write, bind is required")
 	}
 }
 

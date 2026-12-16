@@ -23,14 +23,22 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 )
+
+// SessionOriginLookup 按 conversationID 批量查询由应用或插件发起的会话来源。
+// 通过端口注入以保持 peerstream 不反向依赖 app/plugin 域。
+type SessionOriginLookup func(ctx context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin
 
 // Publisher 是一台桌面端对账号对端的会话出口。零值可用;chat_svc 用 New 构造。
 type Publisher struct {
 	// peerPublications keeps remote account peers in a separate ordered stream,
 	// so attachment adds presence without replacing the desktop Wails emitter.
 	peerPublications sync.Map
+
+	// originLookup 可选：批量查询会话由哪个应用或插件发起；nil 时摘要的 Origin 留空。
+	originLookup SessionOriginLookup
 
 	// now / afterFunc 是预览文本合帧的时钟与尾巴定时器,零值走真实时钟,单测注入假的。
 	now       func() time.Time
@@ -39,6 +47,12 @@ type Publisher struct {
 
 // New 构造一个空的出口。
 func New() *Publisher { return &Publisher{} }
+
+// WithOriginLookup 注入会话来源批量查询端口。
+func (s *Publisher) WithOriginLookup(fn SessionOriginLookup) *Publisher {
+	s.originLookup = fn
+	return s
+}
 
 // peerstreamErrors 是本包的错误报告口。CallerSkip=1 抵消下面那层薄 wrapper,
 // 让日志的 caller 字段仍然指向真正的业务调用点。

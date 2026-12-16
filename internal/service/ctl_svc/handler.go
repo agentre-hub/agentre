@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -42,6 +43,8 @@ type ctlHandler struct {
 	// approvals 在会话里出审批卡；external 是桌面端弹窗的待审批队列（nil = 不可用）。
 	approvals SessionApprovals
 	external  ExternalApprovals
+	// ext 是应用与插件专用身份（agx_…）的验签、策略与宿主端口。
+	ext *ctlExtIdentity
 }
 
 func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +58,16 @@ func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "a session token cannot call "+route)
 		return
 	}
+	if cred.ext {
+		if h.ext == nil || h.ext.gate == nil {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
+		if err := h.ext.gate.AllowRoute(cred.subject.Kind, route); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+	}
 	switch route {
 	case "resources":
 		h.serveResources(w, r, cred)
@@ -63,7 +76,7 @@ func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "provider-discover":
 		h.serveProviderDiscover(w, r)
 	case "agents":
-		h.serveAgents(w, r)
+		h.serveAgents(w, r, cred)
 	case "projects":
 		h.serveProjects(w, r)
 	case "sessions":
@@ -71,25 +84,25 @@ func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "send":
 		h.serveSend(w, r, cred)
 	case "stop":
-		h.serveStop(w, r)
+		h.serveStop(w, r, cred)
 	case "answer-permission":
 		h.serveAnswerPermission(w, r)
 	case "stream":
 		h.serveStream(w, r)
 	case "wait":
-		h.serveWait(w, r)
+		h.serveWait(w, r, cred)
 	case "tail":
-		h.serveTail(w, r)
+		h.serveTail(w, r, cred)
 	case "conversations":
-		h.serveConversations(w, r)
+		h.serveConversations(w, r, cred)
 	case "conversation":
-		h.serveConversation(w, r)
+		h.serveConversation(w, r, cred)
 	case "messages":
-		h.serveMessages(w, r)
+		h.serveMessages(w, r, cred)
 	case "pending":
-		h.servePending(w, r)
+		h.servePending(w, r, cred)
 	case "answer":
-		h.serveAnswer(w, r)
+		h.serveAnswer(w, r, cred)
 	default:
 		writeErr(w, http.StatusNotFound, "unknown control endpoint")
 	}
@@ -103,7 +116,13 @@ type agentDTO struct {
 	DepartmentID int64  `json:"departmentId,omitempty"`
 }
 
-func (h *ctlHandler) serveAgents(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveAgents(w http.ResponseWriter, r *http.Request, cred credential) {
+	if cred.ext {
+		if err := h.ext.gate.AllowResourceList(cred.subject, extidentity.ResourceAgents); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+	}
 	if h.agents == nil {
 		writeErr(w, http.StatusServiceUnavailable, "control service not ready")
 		return
@@ -113,9 +132,16 @@ func (h *ctlHandler) serveAgents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	var allowed map[string]bool
+	if cred.ext {
+		allowed = h.allowedAgentSyncIDs(cred.subject)
+	}
 	out := make([]agentDTO, 0, len(list))
 	for _, a := range list {
 		if a == nil {
+			continue
+		}
+		if cred.ext && !allowed[a.SyncID] {
 			continue
 		}
 		out = append(out, agentDTO{
@@ -169,6 +195,8 @@ type sendRequest struct {
 	// 指纹(本机也算一台,「本机」「local」都认),Engine 是本会话换用的引擎配置的名字或 id。
 	Device string `json:"device,omitempty"`
 	Engine string `json:"engine,omitempty"`
+	// As 是插件专用身份必须声明的外部账号标识（应用不得传）。
+	As string `json:"as,omitempty"`
 }
 
 func (r sendRequest) continuing() bool { return strings.TrimSpace(r.ConversationID) != "" }
@@ -230,10 +258,29 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 		writeErr(w, http.StatusBadRequest, "--steer cannot carry images")
 		return
 	}
+	if cred.ext {
+		if err := h.ext.gate.CheckSendOptions(cred.subject, extidentity.SendOptions{
+			Isolated: req.Isolated, ProjectID: req.ProjectID, Engine: req.Engine,
+			Model: req.Model, CLIModel: req.CLIModel, Effort: req.Effort,
+		}); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+		// 插件回复运行中的会话时按规格自动排队，不要求插件显式传 --steer。
+		if cred.subject.Kind == extidentity.KindPlugin && req.continuing() && len(req.Images) == 0 {
+			req.Steer = true
+		}
+	}
 	ctx := r.Context()
 	overrides := req.overrides()
 
 	if req.continuing() {
+		if cred.ext {
+			if err := h.ext.gate.CheckContinue(cred.subject, strings.TrimSpace(req.ConversationID), req.As, req.PermissionMode); err != nil {
+				writeExtErr(w, err)
+				return
+			}
+		}
 		c, ok := h.lookupConversation(w, r, req.ConversationID)
 		if !ok {
 			return
@@ -255,17 +302,45 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 			writeOverrideErr(w, err)
 			return
 		}
-		if isActive(c.Status) && h.steer(w, r, req, c) {
+		if isActive(c.Status) && h.steer(w, r, cred, req, c) {
 			return
 		}
 		// 不在跑,或插话没排上(这一轮恰好收口了):按普通继续处理。
-		h.dispatch(w, r, cred, req, c)
+		h.dispatch(w, r, cred, req, c, nil)
 		return
+	}
+	if cred.ext {
+		if err := h.ext.gate.ValidateCreateInputs(cred.subject, req.As, req.PermissionMode, req.Device); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+		if err := h.ensureExtAppAccess(ctx, cred.subject); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	a, err := h.resolveAgent(r, req.Agent, req.AgentID)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err.Error())
+		if cred.ext {
+			writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
+		} else {
+			writeErr(w, http.StatusNotFound, err.Error())
+		}
 		return
+	}
+	var releaseSlot func()
+	if cred.ext {
+		if err := h.ext.gate.CheckCreate(cred.subject, a.SyncID, req.As, req.PermissionMode, req.Device); err != nil {
+			writeExtErr(w, err)
+			return
+		}
+		release, err := h.ext.gate.Policy().Reserve(cred.subject)
+		if err != nil {
+			writeExtErr(w, err)
+			return
+		}
+		releaseSlot = release
+		defer releaseSlot()
 	}
 	target, ok := h.pickDispatch(w, r, req, a)
 	if !ok {
@@ -275,7 +350,7 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 		writeOverrideErr(w, err)
 		return
 	}
-	c, ok := h.createConversation(w, r, req, a, target.engineProfileID)
+	c, ok := h.createConversation(w, r, cred, req, a, target.engineProfileID)
 	if !ok {
 		return
 	}
@@ -288,7 +363,17 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 		writeOverrideErr(w, err)
 		return
 	}
-	h.dispatch(w, r, cred, req, c)
+	if cred.ext && h.ext != nil && h.ext.host != nil {
+		person := ""
+		if cred.subject.Kind == extidentity.KindPlugin {
+			person = strings.TrimSpace(req.As)
+		}
+		if err := h.ext.host.RecordSessionOwner(ctx, c.ConversationID, cred.subject, person); err != nil {
+			writeErr(w, http.StatusInternalServerError, "record session owner failed: "+err.Error())
+			return
+		}
+	}
+	h.dispatch(w, r, cred, req, c, releaseSlot)
 }
 
 // dispatchTarget 是新会话派发的结果:用哪份引擎配置、跑在哪台设备上。
@@ -380,7 +465,7 @@ func verdictOf(d chat_svc.CtlDevice) ctlaccount.DeviceVerdict {
 // createConversation 为一次新派发建会话并带回它的对话身份。engineProfileID 是它随后要钉住的
 // 引擎配置(0 = 成员生效的那份),新会话的权限模式按它的默认档算。
 func (h *ctlHandler) createConversation(
-	w http.ResponseWriter, r *http.Request, req sendRequest, a agentResolved, engineProfileID int64,
+	w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, a agentResolved, engineProfileID int64,
 ) (*chat_svc.CtlConversation, bool) {
 	purpose := chat_svc.SessionPurposeUserChat
 	if req.Isolated {
@@ -388,7 +473,11 @@ func (h *ctlHandler) createConversation(
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		title = "ctl: " + a.Name
+		if cred.ext {
+			title = extSessionTitle(req.Text, a.Name)
+		} else {
+			title = "ctl: " + a.Name
+		}
 	}
 	ensured, err := h.chat.EnsureSession(r.Context(), &chat_svc.EnsureSessionRequest{
 		Purpose: purpose, AgentID: a.ID, ProjectID: req.ProjectID, Title: title, EngineProfileID: engineProfileID,
@@ -408,9 +497,20 @@ func (h *ctlHandler) createConversation(
 
 // steer 把插话排进正在跑的这一轮并写响应;这一轮恰好已收口时什么都不写、交回 false,
 // 由调用方按普通继续处理。
-func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, req sendRequest, c *chat_svc.CtlConversation) bool {
-	queuedID, err := h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text)
+func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, c *chat_svc.CtlConversation) bool {
+	var queuedID string
+	var err error
+	undoTurn := h.noteExtPluginTurn(cred, c.ConversationID, req.As)
+	if cred.ext {
+		queuedID, err = h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text, chat_svc.CtlSteerOrigin{
+			Display: h.extOrigin(r.Context(), cred, req.As),
+			Event:   h.extEventOrigin(cred, req.As),
+		})
+	} else {
+		queuedID, err = h.conversations.SteerCtlConversation(r.Context(), c.SessionID, req.Text)
+	}
 	if err != nil {
+		undoTurn()
 		if hasErrCode(err, code.ChatSteerNoActive) {
 			return false
 		}
@@ -452,7 +552,8 @@ func (h *ctlHandler) afterFirstTurn(ctx context.Context, target *chat_svc.CtlCon
 }
 
 // dispatch 在 target 上起一轮,按 req.Wait 立即返回或等到结果。
-func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, target *chat_svc.CtlConversation) {
+// onStarted 若非 nil，在 Send 起轮成功（已计入运行态）后立即调用一次（用于释放并发预留名额，避免 --wait 期间双计）。
+func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, target *chat_svc.CtlConversation, onStarted func()) {
 	sessionID := target.SessionID
 	// 派发关系:登记同样先于起轮;只有会话 token 才有派发方。
 	dispatch := h.beginDispatch(r.Context(), cred, req, sessionID)
@@ -485,23 +586,34 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	if !req.continuing() {
 		agentID = target.AgentID
 	}
+	undoTurn := h.noteExtPluginTurn(cred, target.ConversationID, req.As)
 	sendResp, err := h.chat.Send(r.Context(), &chat_svc.SendRequest{
 		SessionID:             sessionID,
 		AgentID:               agentID,
 		Text:                  req.Text,
 		Images:                toSendImages(req.Images),
+		Origin:                h.extOrigin(r.Context(), cred, req.As),
+		EventOrigin:           h.extEventOrigin(cred, req.As),
 		EmitTurnStartedBypass: req.Isolated, // 隔离会话不需要前端正常轮起始事件；可见会话要
 	})
 	if err != nil {
-		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
+		undoTurn()
 		if isSessionRunningErr(err) {
+			if req.Steer && req.continuing() && h.steer(w, r, cred, req, target) {
+				return
+			}
+			dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 			writeErr(w, http.StatusConflict, errSessionRunning)
 			return
 		}
+		dispatch.finish(r.Context(), chat_svc.DispatchOutcome{Status: chat_svc.CtlSendFailed})
 		writeErr(w, http.StatusInternalServerError, "start turn failed: "+err.Error())
 		return
 	}
 	dispatch.started(r.Context())
+	if onStarted != nil {
+		onStarted()
+	}
 	target = h.afterFirstTurn(r.Context(), target)
 	logger.Ctx(r.Context()).Info("ctl_svc.serveSend: dispatched",
 		zap.Int64("agentId", target.AgentID),
@@ -607,7 +719,7 @@ func (h *ctlHandler) finishCardLater(
 // detachedCardMaxWait 是提前返回之后子代理卡最多跟一轮多久;过了就收成已取消。
 const detachedCardMaxWait = 24 * time.Hour
 
-// resolveAgent 优先按 id，否则按名称(名称是纯数字且没有同名 agent 时按 id);
+// resolveAgent 优先按 id，否则按名称(名称是纯数字且没有同名 agent 时按 id)，再按 SyncID 匹配;
 // 找不到返回错误(供上层转 404)。
 func (h *ctlHandler) resolveAgent(r *http.Request, agentName string, agentID int64) (agentResolved, error) {
 	if agentID > 0 {
@@ -615,7 +727,7 @@ func (h *ctlHandler) resolveAgent(r *http.Request, agentName string, agentID int
 		if err != nil || a == nil {
 			return agentResolved{}, errAgentNotFound(agentName, agentID)
 		}
-		return agentResolved{ID: a.ID, Name: a.Name}, nil
+		return agentResolved{ID: a.ID, Name: a.Name, SyncID: a.SyncID}, nil
 	}
 	name := strings.TrimSpace(agentName)
 	if name == "" {
@@ -623,19 +735,27 @@ func (h *ctlHandler) resolveAgent(r *http.Request, agentName string, agentID int
 	}
 	a, err := h.agents.FindByName(r.Context(), name)
 	if err == nil && a != nil {
-		return agentResolved{ID: a.ID, Name: a.Name}, nil
+		return agentResolved{ID: a.ID, Name: a.Name, SyncID: a.SyncID}, nil
 	}
 	if id, perr := strconv.ParseInt(name, 10, 64); perr == nil && id > 0 {
 		if a, err := h.agents.Find(r.Context(), id); err == nil && a != nil {
-			return agentResolved{ID: a.ID, Name: a.Name}, nil
+			return agentResolved{ID: a.ID, Name: a.Name, SyncID: a.SyncID}, nil
+		}
+	}
+	if list, lerr := h.agents.List(r.Context()); lerr == nil {
+		for _, item := range list {
+			if item != nil && item.SyncID != "" && item.SyncID == name {
+				return agentResolved{ID: item.ID, Name: item.Name, SyncID: item.SyncID}, nil
+			}
 		}
 	}
 	return agentResolved{}, errAgentNotFound(agentName, agentID)
 }
 
 type agentResolved struct {
-	ID   int64
-	Name string
+	ID     int64
+	Name   string
+	SyncID string
 }
 
 // toSendImages 把控制 API 的图片 DTO 映射到 chat_svc 的 SendImage(同形,显式转换)。
@@ -678,7 +798,7 @@ func (h *ctlHandler) serveSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	c, ok := h.createConversation(w, r, sendRequest{ProjectID: req.ProjectID}, a, 0)
+	c, ok := h.createConversation(w, r, credential{}, sendRequest{ProjectID: req.ProjectID}, a, 0)
 	if !ok {
 		return
 	}
@@ -689,6 +809,7 @@ func (h *ctlHandler) serveSessions(w http.ResponseWriter, r *http.Request) {
 
 type stopRequest struct {
 	ConversationID string `json:"conversationId"`
+	As             string `json:"as,omitempty"`
 }
 
 // stopDTO:Running=false 表示会话本就没在跑(什么都没做);DroppedSteers 是被丢弃的、
@@ -699,7 +820,7 @@ type stopDTO struct {
 	DroppedSteers int  `json:"droppedSteers"`
 }
 
-func (h *ctlHandler) serveStop(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveStop(w http.ResponseWriter, r *http.Request, cred credential) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "stop requires POST")
 		return
@@ -712,6 +833,12 @@ func (h *ctlHandler) serveStop(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
+	}
+	if cred.ext {
+		if err := h.ext.gate.CheckSession(cred.subject, strings.TrimSpace(req.ConversationID), req.As, extidentity.OpStop); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	c, ok := h.lookupConversation(w, r, req.ConversationID)
 	if !ok {

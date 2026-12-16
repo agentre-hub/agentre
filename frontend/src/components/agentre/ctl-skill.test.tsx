@@ -23,11 +23,11 @@ function lastErrorToast(): { title: string; detail: string | null } {
 type AppMock = Record<string, ReturnType<typeof vi.fn>>;
 
 const NOT_INSTALLED = {
-  pluginId: "agrctl@agentre",
+  pluginId: "agentre@agentre",
   pluginInstalled: false,
-  pluginPath: "/Users/tester/.claude/plugins/marketplaces/agentre/agrctl",
+  pluginPath: "/Users/tester/.claude/plugins/marketplaces/agentre/agentre",
   universalInstalled: false,
-  universalPath: "/Users/tester/.agents/skills/agrctl",
+  universalPath: "/Users/tester/.agents/skills",
 };
 
 const INSTALLED = {
@@ -87,7 +87,7 @@ describe("CtlSkillPanel", () => {
     expect(app.InstallCtlSkill).toHaveBeenCalledTimes(1);
   });
 
-  it("Given the skill is installed, When the user clicks uninstall, Then it calls the binding exactly once and flips back to not installed", async () => {
+  it("Given the skill is installed, When the user clicks uninstall and cancels, Then it explains the impact and does not call the binding", async () => {
     const user = userEvent.setup();
     const app = installCtlSkillBindings({
       GetCtlSkillStatus: vi.fn(() => Promise.resolve(INSTALLED)),
@@ -98,6 +98,35 @@ describe("CtlSkillPanel", () => {
       name: "Uninstall",
     });
     await user.click(uninstallButton);
+
+    expect(
+      await screen.findByText(
+        /no longer draw interfaces, make apps, or use agrctl/i,
+      ),
+    ).toBeInTheDocument();
+    expect(app.UninstallCtlSkill).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(app.UninstallCtlSkill).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Uninstall" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the skill is installed, When the user confirms uninstall, Then it calls the binding exactly once and flips back to not installed", async () => {
+    const user = userEvent.setup();
+    const app = installCtlSkillBindings({
+      GetCtlSkillStatus: vi.fn(() => Promise.resolve(INSTALLED)),
+    });
+    render(<CtlSkillPanel />);
+
+    const uninstallButton = await screen.findByRole("button", {
+      name: "Uninstall",
+    });
+    await user.click(uninstallButton);
+    await user.click(
+      await screen.findByRole("button", { name: "Confirm uninstall" }),
+    );
 
     await waitFor(() =>
       expect(
@@ -141,11 +170,11 @@ describe("CtlSkillPanel", () => {
 
     await waitFor(() => expect(sonnerMocks.toast.error).toHaveBeenCalled());
     const { title, detail } = lastErrorToast();
-    expect(title).toBe("Failed to install the ctl skill");
+    expect(title).toBe("Failed to install the Agentre skill pack");
     expect(detail).toBe(raw);
   });
 
-  it("Given the uninstall binding rejects with machine text, When the user clicks uninstall, Then the toast title is the localized fact and the raw text only sits in the folded detail", async () => {
+  it("Given the uninstall binding rejects with machine text, When the user confirms uninstall, Then the toast title is the localized fact and the raw text only sits in the folded detail", async () => {
     const raw = "remove /Users/tester/.agents/skills/agrctl: busy";
     const user = userEvent.setup();
     installCtlSkillBindings({
@@ -155,10 +184,13 @@ describe("CtlSkillPanel", () => {
     render(<CtlSkillPanel />);
 
     await user.click(await screen.findByRole("button", { name: "Uninstall" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Confirm uninstall" }),
+    );
 
     await waitFor(() => expect(sonnerMocks.toast.error).toHaveBeenCalled());
     const { title, detail } = lastErrorToast();
-    expect(title).toBe("Failed to uninstall the ctl skill");
+    expect(title).toBe("Failed to uninstall the Agentre skill pack");
     expect(detail).toBe(raw);
   });
 });

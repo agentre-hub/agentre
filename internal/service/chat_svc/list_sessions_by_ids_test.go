@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
 // ListSessionsByIDs 给恢复出来、还没激活过的会话标签补元数据（规格
@@ -74,4 +75,34 @@ func TestListSessionsByIDs_PropagatesRepoError(t *testing.T) {
 	svc := &chatSvc{}
 	_, err := svc.ListSessionsByIDs(ctx, &ListSessionsByIDsRequest{IDs: []int64{6}})
 	assert.Error(t, err)
+}
+
+// Given 已登记会话来源查询钩子，When ListSessionsByIDs 返回应用发起的会话行，
+// Then ChatSessionLite.Origin 携带该应用的来源信息，普通会话保持 nil。
+func TestListSessionsByIDs_PopulatesTurnOriginFromLookup(t *testing.T) {
+	repo := withMockSessionRepo(t)
+	ctx := context.Background()
+
+	prev := RegisterSessionOriginLookup(func(_ context.Context, conversationIDs []string) map[string]*agentruntime.TurnOrigin {
+		out := make(map[string]*agentruntime.TurnOrigin)
+		for _, cid := range conversationIDs {
+			if cid == "conv-app-1" {
+				out[cid] = &agentruntime.TurnOrigin{Kind: "app", Name: "状态面板"}
+			}
+		}
+		return out
+	})
+	t.Cleanup(func() { RegisterSessionOriginLookup(prev) })
+
+	repo.EXPECT().FindByIDs(ctx, []int64{10, 11}).Return([]*chat_entity.Session{
+		{ID: 10, AgentID: 3, ConversationID: "conv-app-1", Title: "巡检任务"},
+		{ID: 11, AgentID: 3, ConversationID: "conv-normal", Title: "普通对话"},
+	}, nil)
+
+	svc := &chatSvc{}
+	got, err := svc.ListSessionsByIDs(ctx, &ListSessionsByIDsRequest{IDs: []int64{10, 11}})
+	require.NoError(t, err)
+	require.Len(t, got.Sessions, 2)
+	assert.Equal(t, &agentruntime.TurnOrigin{Kind: "app", Name: "状态面板"}, got.Sessions[0].Origin)
+	assert.Nil(t, got.Sessions[1].Origin)
 }

@@ -65,26 +65,50 @@ func TestInstall_WritesBothForms(t *testing.T) {
 
 	marketplaceManifest := filepath.Join(marketplaceDir(home), ".claude-plugin", "marketplace.json")
 	pluginManifest := filepath.Join(pluginDir(home), ".claude-plugin", "plugin.json")
-	pluginSkill := filepath.Join(pluginDir(home), "skills", pluginName, "SKILL.md")
-	pluginRef := filepath.Join(pluginDir(home), "skills", pluginName, "references", "commands.md")
-	universalSkill := filepath.Join(universalDir(home), "SKILL.md")
-	universalRef := filepath.Join(universalDir(home), "references", "commands.md")
+	pluginAgrctlSkill := filepath.Join(pluginDir(home), "skills", "agrctl", "SKILL.md")
+	pluginAgrctlRef := filepath.Join(pluginDir(home), "skills", "agrctl", "references", "commands.md")
+	pluginVisualizeSkill := filepath.Join(pluginDir(home), "skills", "agentre-visualize", "SKILL.md")
+	pluginAppSkill := filepath.Join(pluginDir(home), "skills", "agentre-app", "SKILL.md")
 
-	for _, path := range []string{marketplaceManifest, pluginManifest, pluginSkill, pluginRef, universalSkill, universalRef} {
+	universalAgrctlSkill := filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md")
+	universalAgrctlRef := filepath.Join(universalSkillDir(home, "agrctl"), "references", "commands.md")
+	universalVisualizeSkill := filepath.Join(universalSkillDir(home, "agentre-visualize"), "SKILL.md")
+	universalAppSkill := filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md")
+
+	for _, path := range []string{
+		marketplaceManifest, pluginManifest,
+		pluginAgrctlSkill, pluginAgrctlRef, pluginVisualizeSkill, pluginAppSkill,
+		universalAgrctlSkill, universalAgrctlRef, universalVisualizeSkill, universalAppSkill,
+	} {
 		if !exists(path) {
 			t.Fatalf("missing installed file %s", path)
 		}
 	}
 
-	skill := readFileString(t, pluginSkill)
+	skill := readFileString(t, pluginAgrctlSkill)
 	if !strings.Contains(skill, testAgrctl) {
 		t.Fatalf("SKILL.md does not carry the injected agrctl path:\n%s", skill)
 	}
 	if strings.Contains(skill, "{{") {
 		t.Fatalf("SKILL.md still carries a placeholder:\n%s", skill)
 	}
-	if got := readFileString(t, universalSkill); got != skill {
-		t.Fatal("universal SKILL.md differs from the plugin SKILL.md")
+	if got := readFileString(t, universalAgrctlSkill); got != skill {
+		t.Fatal("universal agrctl SKILL.md differs from the plugin SKILL.md")
+	}
+	// Codex / Pi 的技能目录是全局的，正文要先查标记；Claude Code 插件只有 Agentre 启动的会话看得到，
+	// 再查一次会在默认权限模式下先弹一张审批，所以那份不带这一步。
+	universalVisualize, pluginVisualize := readFileString(t, universalVisualizeSkill), readFileString(t, pluginVisualizeSkill)
+	if !strings.Contains(universalVisualize, "printenv AGENTRE_UI") {
+		t.Fatal("universal agentre-visualize SKILL.md must check the AGENTRE_UI marker")
+	}
+	if strings.Contains(pluginVisualize, "AGENTRE_UI") || strings.Contains(pluginVisualize, "outside-agentre") || strings.Contains(universalVisualize, "outside-agentre") {
+		t.Fatal("plugin agentre-visualize SKILL.md must not ask for a shell check, and no template marker may remain")
+	}
+	if !strings.HasSuffix(universalVisualize, pluginVisualize[strings.Index(pluginVisualize, "## 什么时候画"):]) {
+		t.Fatal("both agentre-visualize variants must share the same body")
+	}
+	if got := readFileString(t, universalAppSkill); got != readFileString(t, pluginAppSkill) {
+		t.Fatal("universal agentre-app SKILL.md differs from the plugin SKILL.md")
 	}
 
 	manifest := readJSONMap(t, marketplaceManifest)
@@ -95,7 +119,7 @@ func TestInstall_WritesBothForms(t *testing.T) {
 		t.Fatalf("plugin name = %v, want %q", readJSONMap(t, pluginManifest)["name"], pluginName)
 	}
 	// 通用形态不带插件专有的 commands/。
-	if exists(filepath.Join(universalDir(home), "commands")) {
+	if exists(filepath.Join(universalSkillDir(home, "agrctl"), "commands")) {
 		t.Fatal("universal form must not carry a commands/ directory")
 	}
 }
@@ -204,8 +228,8 @@ func TestInstall_SameVersionIsNoop(t *testing.T) {
 	home := t.TempDir()
 	mustInstall(t, home, "v1")
 
-	pluginSkill := filepath.Join(pluginDir(home), "skills", pluginName, "SKILL.md")
-	universalSkill := filepath.Join(universalDir(home), "SKILL.md")
+	pluginSkill := filepath.Join(pluginDir(home), "skills", "agrctl", "SKILL.md")
+	universalSkill := filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md")
 	writeFileString(t, pluginSkill, "TOUCHED-PLUGIN")
 	writeFileString(t, universalSkill, "TOUCHED-UNIVERSAL")
 
@@ -223,8 +247,8 @@ func TestInstall_VersionChangeRewrites(t *testing.T) {
 	home := t.TempDir()
 	mustInstall(t, home, "v1")
 
-	pluginSkill := filepath.Join(pluginDir(home), "skills", pluginName, "SKILL.md")
-	universalSkill := filepath.Join(universalDir(home), "SKILL.md")
+	pluginSkill := filepath.Join(pluginDir(home), "skills", "agrctl", "SKILL.md")
+	universalSkill := filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md")
 	writeFileString(t, pluginSkill, "STALE")
 	writeFileString(t, universalSkill, "STALE")
 
@@ -268,8 +292,10 @@ func TestInstall_SkipsSymlinkedPluginTarget(t *testing.T) {
 		t.Fatal("skipped plugin form must not register anything")
 	}
 	// 通用形态不受影响，仍然安装。
-	if !exists(filepath.Join(universalDir(home), "SKILL.md")) {
-		t.Fatal("universal form must still install when only the plugin target is symlinked")
+	for _, name := range skillNames {
+		if !exists(filepath.Join(universalSkillDir(home, name), "SKILL.md")) {
+			t.Fatalf("universal skill %s must still install when only the plugin target is symlinked", name)
+		}
 	}
 }
 
@@ -322,6 +348,8 @@ func TestUninstall_RemovesTreesAndOnlyOurKeys(t *testing.T) {
 	writeFileString(t, filepath.Join(pluginsDir, "known_marketplaces.json"), `{"shop":{"installLocation":"/keep"}}`)
 	writeFileString(t, filepath.Join(home, ".claude", "settings.json"),
 		`{"model":"opus","enabledPlugins":{"other@shop":true},"extraKnownMarketplaces":{"shop":{}}}`)
+	foreignSkill := filepath.Join(universalSkillDir(home, "user-custom"), "SKILL.md")
+	writeFileString(t, foreignSkill, "keep-me")
 	mustInstall(t, home, "v1")
 
 	if err := Uninstall(home); err != nil {
@@ -331,8 +359,13 @@ func TestUninstall_RemovesTreesAndOnlyOurKeys(t *testing.T) {
 	if exists(marketplaceDir(home)) {
 		t.Fatal("marketplace tree still present after uninstall")
 	}
-	if exists(universalDir(home)) {
-		t.Fatal("universal skill tree still present after uninstall")
+	for _, name := range skillNames {
+		if exists(universalSkillDir(home, name)) {
+			t.Fatalf("universal skill %s still present after uninstall", name)
+		}
+	}
+	if !exists(foreignSkill) {
+		t.Fatal("uninstall removed a foreign universal skill")
 	}
 
 	installed := readJSONMap(t, filepath.Join(pluginsDir, "installed_plugins.json"))
@@ -476,8 +509,11 @@ func TestStatus_ReportsBothForms(t *testing.T) {
 		t.Fatalf("Status paths = %+v", got)
 	}
 
-	// 半装：只有通用目录。
-	writeFileString(t, filepath.Join(universalDir(home), "SKILL.md"), "x")
+	// 半装：只有通用目录的三个技能齐全。
+	writeFileString(t, filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md"), "x")
+	writeFileString(t, filepath.Join(universalSkillDir(home, "agrctl"), "references", "commands.md"), "x")
+	writeFileString(t, filepath.Join(universalSkillDir(home, "agentre-visualize"), "SKILL.md"), "x")
+	writeFileString(t, filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md"), "x")
 	got = Status(home)
 	if got.PluginInstalled {
 		t.Fatalf("plugin reported installed with only the universal form: %+v", got)
@@ -490,5 +526,144 @@ func TestStatus_ReportsBothForms(t *testing.T) {
 	got = Status(home)
 	if !got.PluginInstalled || !got.UniversalInstalled {
 		t.Fatalf("full install not reported: %+v", got)
+	}
+	if got.PluginID != PluginID {
+		t.Fatalf("Status.PluginID = %q, want %q", got.PluginID, PluginID)
+	}
+}
+
+// TestInstall_UpgradesFromLegacyAgrctlPlugin 验证升级清理：旧 agrctl 插件目录、marketplace 条目、
+// installed_plugins 与 enabledPlugins 里的 agrctl@agentre 都被移除，用户的其他条目原样保留。
+func TestInstall_UpgradesFromLegacyAgrctlPlugin(t *testing.T) {
+	home := t.TempDir()
+	legacyDir := filepath.Join(marketplaceDir(home), "agrctl")
+	writeFileString(t, filepath.Join(legacyDir, ".claude-plugin", "plugin.json"), `{"name":"agrctl"}`)
+	writeFileString(t, filepath.Join(marketplaceDir(home), ".claude-plugin", "marketplace.json"),
+		`{"name":"agentre","plugins":[{"name":"agrctl","source":"./agrctl","version":"v0"}]}`)
+
+	pluginsDirPath := filepath.Join(home, ".claude", "plugins")
+	writeFileString(t, filepath.Join(pluginsDirPath, "installed_plugins.json"),
+		`{"version":2,"plugins":{"agrctl@agentre":[{"scope":"user","installPath":"`+legacyDir+`","version":"v0"}],"other@shop":[{"scope":"user","installPath":"/keep","version":"9","extra":"keep"}]}}`)
+	writeFileString(t, filepath.Join(pluginsDirPath, "known_marketplaces.json"),
+		`{"agentre":{"installLocation":"`+marketplaceDir(home)+`"},"shop":{"installLocation":"/keep"}}`)
+	writeFileString(t, filepath.Join(home, ".claude", "settings.json"),
+		`{"model":"opus","enabledPlugins":{"agrctl@agentre":false,"other@shop":true},"extraKnownMarketplaces":{"agentre":{"source":{"source":"directory","path":"`+marketplaceDir(home)+`"}},"shop":{"source":{"source":"github","repo":"a/b"}}}}`)
+
+	mustInstall(t, home, "v2")
+
+	if exists(legacyDir) {
+		t.Fatalf("legacy plugin dir %s was not removed", legacyDir)
+	}
+	if !exists(filepath.Join(pluginDir(home), ".claude-plugin", "plugin.json")) {
+		t.Fatal("new agentre plugin was not installed")
+	}
+
+	installed := readJSONMap(t, filepath.Join(pluginsDirPath, "installed_plugins.json"))
+	plugins, _ := installed["plugins"].(map[string]any)
+	if _, hasLegacy := plugins[LegacyPluginID]; hasLegacy {
+		t.Fatalf("installed_plugins still contains %s: %v", LegacyPluginID, plugins)
+	}
+	if plugins[PluginID] == nil {
+		t.Fatalf("installed_plugins missing %s: %v", PluginID, plugins)
+	}
+	foreign, _ := plugins["other@shop"].([]any)
+	if len(foreign) != 1 || foreign[0].(map[string]any)["extra"] != "keep" {
+		t.Fatalf("foreign plugin entry altered: %v", plugins["other@shop"])
+	}
+
+	settings := readJSONMap(t, filepath.Join(home, ".claude", "settings.json"))
+	if settings["model"] != "opus" {
+		t.Fatalf("unrelated setting lost: %v", settings)
+	}
+	enabled, _ := settings["enabledPlugins"].(map[string]any)
+	if _, hasLegacy := enabled[LegacyPluginID]; hasLegacy {
+		t.Fatalf("enabledPlugins still contains %s: %v", LegacyPluginID, enabled)
+	}
+	if enabled[PluginID] != false {
+		t.Fatalf("enabledPlugins[%s] = %v, want false", PluginID, enabled[PluginID])
+	}
+	if enabled["other@shop"] != true {
+		t.Fatalf("foreign enabledPlugins entry altered: %v", enabled)
+	}
+}
+
+// TestInstall_UpgradesLegacyGloballyEnabledToNewPlugin 用户原来在终端里手动启用过 agrctl@agentre，
+// 升级后新包 agentre@agentre 保持全局启用，旧键被摘除。
+func TestInstall_UpgradesLegacyGloballyEnabledToNewPlugin(t *testing.T) {
+	home := t.TempDir()
+	writeFileString(t, filepath.Join(home, ".claude", "settings.json"),
+		`{"enabledPlugins":{"agrctl@agentre":true,"other@shop":true}}`)
+
+	mustInstall(t, home, "v2")
+
+	settings := readJSONMap(t, filepath.Join(home, ".claude", "settings.json"))
+	enabled, _ := settings["enabledPlugins"].(map[string]any)
+	if _, hasLegacy := enabled[LegacyPluginID]; hasLegacy {
+		t.Fatalf("enabledPlugins still contains %s: %v", LegacyPluginID, enabled)
+	}
+	if enabled[PluginID] != true {
+		t.Fatalf("enabledPlugins[%s] = %v, want true preserved from legacy", PluginID, enabled[PluginID])
+	}
+	if enabled["other@shop"] != true {
+		t.Fatalf("foreign enabledPlugins entry altered: %v", enabled)
+	}
+}
+
+// TestInstall_ReinstallsWhenContentMissing 版本标记还在、但某个技能文件缺失时，同版本再装一次
+// （下次启动）必须补装回缺失内容，Status 也能如实报出未装全。
+func TestInstall_ReinstallsWhenContentMissing(t *testing.T) {
+	home := t.TempDir()
+	mustInstall(t, home, "v1")
+
+	missingPlugin := filepath.Join(pluginDir(home), "skills", "agentre-visualize", "SKILL.md")
+	missingUniversal := filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md")
+	if err := os.Remove(missingPlugin); err != nil {
+		t.Fatalf("remove plugin skill: %v", err)
+	}
+	if err := os.Remove(missingUniversal); err != nil {
+		t.Fatalf("remove universal skill: %v", err)
+	}
+
+	got := Status(home)
+	if got.PluginInstalled || got.UniversalInstalled {
+		t.Fatalf("Status should report missing content as not installed: %+v", got)
+	}
+
+	mustInstall(t, home, "v1")
+
+	if !exists(missingPlugin) || !exists(missingUniversal) {
+		t.Fatal("same-version reinstall did not restore missing skill files")
+	}
+	got = Status(home)
+	if !got.PluginInstalled || !got.UniversalInstalled {
+		t.Fatalf("Status after restore = %+v, want both installed", got)
+	}
+}
+
+// TestInstall_SkipsSymlinkedUniversalSkillDir 单个通用技能目录是软链时跳过它、不穿透覆写，
+// 其他非软链的技能照常安装。
+func TestInstall_SkipsSymlinkedUniversalSkillDir(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	writeFileString(t, filepath.Join(repo, "SKILL.md"), "REPO-VISUALIZE")
+
+	skillsRoot := universalDir(home)
+	if err := os.MkdirAll(skillsRoot, 0o755); err != nil {
+		t.Fatalf("mkdir skills root: %v", err)
+	}
+	if err := os.Symlink(repo, universalSkillDir(home, "agentre-visualize")); err != nil {
+		t.Fatalf("symlink visualize dir: %v", err)
+	}
+
+	mustInstall(t, home, "v1")
+
+	if got := readFileString(t, filepath.Join(repo, "SKILL.md")); got != "REPO-VISUALIZE" {
+		t.Fatalf("install overwrote symlinked skill dir: %q", got)
+	}
+	if !exists(filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md")) {
+		t.Fatal("non-symlinked agrctl skill was not installed")
+	}
+	if !exists(filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md")) {
+		t.Fatal("non-symlinked agentre-app skill was not installed")
 	}
 }

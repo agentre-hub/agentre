@@ -418,6 +418,7 @@ const shellAndSettingsKeys = [
   "nav.hooks",
   "nav.issues",
   "nav.org",
+  "nav.plugins",
   "nav.projects",
   "nav.settings",
   "settings.engineProfile.description",

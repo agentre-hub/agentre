@@ -108,6 +108,8 @@ type ChatTranscriptProps = {
   loadingEarlier?: boolean;
   /** 取回更早那一段正文;未传 = 不给入口(只读调用方)。 */
   onLoadEarlier?: () => void;
+  /** 会话处于只读或不可发送态：卡片按钮禁用并说明原因，插件页面禁调工具与填输入框。 */
+  readOnly?: boolean;
 };
 
 export type ChatTranscriptHandle = {
@@ -156,6 +158,7 @@ export const ChatTranscript = React.forwardRef<
     hasEarlierMessages = false,
     loadingEarlier = false,
     onLoadEarlier,
+    readOnly = false,
   },
   ref,
 ) {
@@ -196,6 +199,7 @@ export const ChatTranscript = React.forwardRef<
     liveCompacting,
     reconnecting,
     fallbackModel,
+    readOnly,
   });
 
   // 虚拟化、贴底与滚动位置还原整块住在 useTranscriptVirtualizer 里 —— 连那两个只被

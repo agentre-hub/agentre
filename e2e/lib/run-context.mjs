@@ -133,7 +133,10 @@ export function playwrightEnvironment(run, parentEnv = process.env) {
     AGENTRE_E2E_BASE_URL: run.baseURL,
     AGENTRE_E2E_RUN_ID: basename(run.runRoot),
     AGENTRE_E2E_PLAYWRIGHT_DIR: run.playwrightDir,
+    AGENTRE_E2E_LOGS_DIR: run.logsDir,
     AGENTRE_E2E_CONTROL_TOKEN: run.controlToken,
+    ...(run.pluginFixtureDir ? { AGENTRE_E2E_PLUGIN_DIR: run.pluginFixtureDir } : {}),
+    ...(run.appFixtureDir ? { AGENTRE_E2E_APP_DIR: run.appFixtureDir } : {}),
     ...(run.syncIdentity
       ? {
           AGENTRE_E2E_SYNC_SERVER_URL: run.syncIdentity.serverURL,

@@ -114,6 +114,7 @@
         "subtitleNoDevice": "{{runtime}} · 没有能跑它的在线设备，只列出推荐与已授权的包"
       },
       "skillCatalog": {
+        "agentrePackName": "Agentre 技能包",
         "group": {
           "available": "可安装 · MARKETPLACE",
           "inheritedOn": "继承(全局已开)",
@@ -124,6 +125,10 @@
         "globalDisabled": "全局未启用"
       },
       "systemPrompt": "系统提示词",
+      "uiCards": {
+        "label": "需要时在对话里画卡片",
+        "description": "允许 agent 在回复中生成可交互的对话卡片。"
+      },
       "localMachine": "本机"
     },
     "department": {

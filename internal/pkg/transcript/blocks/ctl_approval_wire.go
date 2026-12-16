@@ -19,6 +19,7 @@ var CtlKindNames = map[agentrewire.CtlKind]string{
 	agentrewire.CtlKind_CTL_KIND_MODEL:      "model",
 	agentrewire.CtlKind_CTL_KIND_ENGINE:     "engine",
 	agentrewire.CtlKind_CTL_KIND_MEMORY:     "memory",
+	agentrewire.CtlKind_CTL_KIND_APP:        "app",
 }
 
 // CtlOpName 是 create | update | delete；不认识的 op 原样写出枚举名。

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -161,6 +162,7 @@ func launchIdentity(req agentruntime.RunRequest, cwd string) string {
 		req.EffectiveProviderKey(),
 		cwd,
 		strings.Join(names, ","),
+		strconv.FormatBool(req.UIEnabled),
 	}, "\x00")
 }
 
@@ -244,7 +246,9 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 			return nil, err
 		}
 	}
-	env, err := agentruntime.BuildPiAgentEnv(req.Backend, agentruntime.CLIDeps{Ctl: req.CtlCredentials(), Session: req.ConversationID})
+	env, err := agentruntime.BuildPiAgentEnv(req.Backend, agentruntime.CLIDeps{
+		Ctl: req.CtlCredentials(), Session: req.ConversationID, UIEnabled: req.UIEnabled,
+	})
 	if err != nil {
 		logger.Ctx(ctx).Error("piagent runtime: BuildPiAgentEnv failed", zap.Int64("sessionID", req.SessionID), zap.Error(err))
 		return nil, err

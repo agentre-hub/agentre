@@ -2296,6 +2296,7 @@ type daemonPreparedPiRun struct {
 	events            chan agentruntime.Event
 	closed            chan struct{}
 	closeOnce         sync.Once
+	finishOnce        sync.Once
 }
 
 func (p *daemonPreparedPiRun) ProviderSessionID() string { return p.providerSessionID }
@@ -2304,10 +2305,14 @@ func (p *daemonPreparedPiRun) Start(context.Context) (<-chan agentruntime.Event,
 	return p.events, &agentruntime.RunResult{ProviderSessionID: p.providerSessionID}, nil
 }
 
+func (p *daemonPreparedPiRun) finish() {
+	p.finishOnce.Do(func() { close(p.events) })
+}
+
 func (p *daemonPreparedPiRun) Close(context.Context) error {
 	p.closeOnce.Do(func() {
 		close(p.closed)
-		close(p.events)
+		p.finish()
 	})
 	return nil
 }
@@ -2385,6 +2390,58 @@ func TestDaemon_ShutdownClosesRunningPiGenerationBeforeReturning(t *testing.T) {
 		assert.NoError(t, runErr)
 	case <-time.After(daemonStopWait):
 		t.Fatal("daemon Run did not wait boundedly for connection runtime cleanup")
+	}
+}
+
+func TestDaemon_StartedPiTurnSurvivesConnectionCloseAndAllowsNextConnectionRun(t *testing.T) {
+	runtime := newDaemonPreparedPiRT("survive-native-1", "survive-native-2")
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, runtime)
+	t.Cleanup(restore)
+	d, stop := startTaskDaemon(t)
+	defer stop()
+
+	first, pair := pairDaemonClient(t, d, "sha256:pi-survive")
+	second := connectDaemonClient(t, d, "sha256:pi-survive", pair)
+	params := daemonPiRunParams(t, convID(503), "generation-survive-1")
+	ack := prepareDaemonPi(t, first, params)
+	params.ProviderSessionID = ack.ProviderSessionID
+	callCtx, cancelCall := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelCall()
+	runRequest, err := protowire.RunRequestToProto(params)
+	require.NoError(t, err)
+	require.NoError(t, protorpc.CallMessage(callCtx, first.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), runRequest, &agentrewire.RuntimeRunResponse{}))
+
+	// 关闭发起该轮的连接，轮次不得被中止。
+	require.NoError(t, first.Close())
+	select {
+	case <-runtime.prepared[0].closed:
+		t.Fatal("closing the originating connection aborted a started Pi turn")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// 自然结束后资源回收、会话落回 idle，另一条连接可以开启新一轮。
+	runtime.prepared[0].finish()
+	select {
+	case <-runtime.prepared[0].closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("started Pi turn did not finalize after completing")
+	}
+	require.Eventually(t, func() bool {
+		rec, findErr := d.sessionStore.Find(context.Background(), "sha256:pi-survive", convID(503))
+		return findErr == nil && rec != nil && rec.LifecycleState == wire.SessionLifecycleIdle
+	}, 2*time.Second, 10*time.Millisecond, "persisted session must settle back to idle")
+
+	nextParams := daemonPiRunParams(t, convID(503), "generation-survive-2")
+	nextAck := prepareDaemonPi(t, second, nextParams)
+	nextParams.ProviderSessionID = nextAck.ProviderSessionID
+	nextReq, err := protowire.RunRequestToProto(nextParams)
+	require.NoError(t, err)
+	require.NoError(t, protorpc.CallMessage(callCtx, second.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), nextReq, &agentrewire.RuntimeRunResponse{}))
+	runtime.prepared[1].finish()
+	select {
+	case <-runtime.prepared[1].closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("next connection Pi turn did not finalize")
 	}
 }
 

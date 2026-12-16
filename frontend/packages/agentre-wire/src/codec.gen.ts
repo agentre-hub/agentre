@@ -419,6 +419,18 @@ export interface RunParams extends WireObject {
    * 配置 + 项目」通过派发后照此钉住执行，绝不重挑；空 = 成员生效的那份。
    */
   engineProfileSyncId?: string;
+
+  /**
+   * UIEnabled 控制本轮是否允许 agent 画可交互界面；nil 表示跟随 Agent 配置（默认开），
+   * 显式 false 则本轮关闭。
+   */
+  uiEnabled?: boolean;
+
+  /** Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。 */
+  origin?: unknown;
+
+  /** CardAnswer 是用户在对话卡片里点按钮发起本轮时附带的结构化答案。 */
+  cardAnswer?: unknown;
 }
 
 export function decodeRunParams(v: unknown): RunParams {
@@ -473,6 +485,7 @@ export function decodeRunParams(v: unknown): RunParams {
       o.engineProfileSyncId,
       "RunParams.engineProfileSyncId",
     );
+    o.uiEnabled = optBool(o.uiEnabled, "RunParams.uiEnabled");
   });
 }
 
@@ -609,6 +622,7 @@ export interface SteerParams extends WireObject {
   peerFingerprint?: string;
   queuedId?: string;
   text: string;
+  cardAnswer?: unknown;
 }
 
 export function decodeSteerParams(v: unknown): SteerParams {
@@ -1022,6 +1036,25 @@ export function encodeSubmitToolPermissionParams(
   return encodeWire(v);
 }
 
+/** TurnOrigin 标记一条会话由哪个应用或插件发起。 */
+export interface TurnOrigin extends WireObject {
+  kind: string;
+  name: string;
+  person?: string;
+}
+
+export function decodeTurnOrigin(v: unknown): TurnOrigin {
+  return decodeWire<TurnOrigin>(v, "TurnOrigin", (o) => {
+    o.kind = reqStr(o.kind, "TurnOrigin.kind");
+    o.name = reqStr(o.name, "TurnOrigin.name");
+    o.person = optStr(o.person, "TurnOrigin.person");
+  });
+}
+
+export function encodeTurnOrigin(v: TurnOrigin): string {
+  return encodeWire(v);
+}
+
 /**
  * SessionSummary 是会话清单里的一条:标识 + 生命周期状态 + 是否正在等待输入 + 最新 seq。
  *
@@ -1100,6 +1133,9 @@ export interface SessionSummary extends WireObject {
    * 远端执行的会话时才填;本机执行的会话留空。
    */
   carrierFingerprint?: string;
+
+  /** Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。 */
+  origin?: TurnOrigin | null;
 }
 
 export function decodeSessionSummary(v: unknown): SessionSummary {
@@ -1144,6 +1180,7 @@ export function decodeSessionSummary(v: unknown): SessionSummary {
       o.carrierFingerprint,
       "SessionSummary.carrierFingerprint",
     );
+    o.origin = optOf(o.origin, decodeTurnOrigin);
   });
 }
 

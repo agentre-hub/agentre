@@ -105,6 +105,26 @@ func killProcessTree(process *os.Process) error {
 	return nil
 }
 
+// killProcessGroup 按启动时记下的 pgid 强杀整组(包含已退出并被回收的组长留下的孙进程)。
+//
+// 之所以可以绕过 Getpgid 直接对 -pgid 投递:前提是该进程组由 ApplyProcessGroup(Setpgid)
+// 建出且 pgid 在 Start 后立刻记下。只要组里还有任何一个成员活着,内核就不会把这个 pgid
+// 复用给别的进程组;如果组里已经没有任何活着的成员,kill(-pgid) 返回 ESRCH,视为收尾成功。
+// 仍然守住 pgid <= 1 与调用方自己的进程组,防止误伤宿主。
+func killProcessGroup(pgid int) error {
+	if pgid <= 1 || pgid == syscall.Getpgrp() {
+		return nil
+	}
+	if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
+		if errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		return err
+	}
+	redeliverGroupKill(pgid)
+	return nil
+}
+
 // redeliverGroupKill 对同一个组补投几刀,不上报任何结果:第一刀已经投出去了,这里补的
 // 是「挨刀那一瞬刚 fork 出来、赶不上那次枚举」的成员。投不动了(组里只剩僵尸时内核会
 // 回 EPERM)就到此为止。

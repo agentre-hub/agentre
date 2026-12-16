@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.5.0";
+option (agentre.wire.protocol_version) = "0.6.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -127,6 +127,25 @@ enum RpcMethod {
   RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 80;
   RPC_METHOD_DEVICE_FACTS = 81;
   RPC_METHOD_WORKSPACE_FS_STAT = 82;
+  RPC_METHOD_PLUGIN_SET_SECRETS = 83;
+  RPC_METHOD_PLUGIN_RETRY = 84;
+  RPC_METHOD_PLUGIN_LOG = 85;
+  RPC_METHOD_PLUGIN_OAUTH_START = 86;
+  RPC_METHOD_PLUGIN_OAUTH_FINISH = 87;
+  RPC_METHOD_PLUGIN_BIND_START = 88;
+  RPC_METHOD_PLUGIN_BIND_STATUS = 89;
+  RPC_METHOD_PLUGIN_EVENTS = 90;
+  RPC_METHOD_PLUGIN_CALL_TOOL = 91;
+  RPC_METHOD_PLUGIN_PAGE_CALL = 92;
+  RPC_METHOD_PLUGIN_CATALOG = 93;
+  RPC_METHOD_APP_LIST = 94;
+  RPC_METHOD_APP_INSTALL = 95;
+  RPC_METHOD_APP_CONTROL = 96;
+  RPC_METHOD_APP_UPDATE = 97;
+  RPC_METHOD_APP_LOG = 98;
+  RPC_METHOD_APP_OPEN = 99;
+  RPC_METHOD_APP_AGENT_ANSWER = 100;
+  RPC_METHOD_APP_SESSIONS = 101;
 }
 
 message WireFrame {
@@ -437,6 +456,10 @@ message DeviceFactsResponse {
   repeated DeviceACPEngineFact acp_engines = 3;
   repeated DeviceServiceEngineFact service_engines = 4;
   repeated DeviceSkillPacks skill_packs = 5;
+  // 本机插件运行状态；只含非敏感信息与已保存密钥的键名。
+  repeated DevicePluginState plugins = 6;
+  // 本机程序应用运行状态。
+  repeated DeviceAppState apps = 7;
 }
 message DeviceRuntimeFact {
   // The runtime type: claudecode / codex / piagent / antigravity.
@@ -640,6 +663,8 @@ message SessionSummary {
   // carrier_fingerprint 是实际执行这条会话的 agentred 的承载者指纹；只有远端执行的
   // 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。
   string carrier_fingerprint = 19;
+  // 发起这条会话的应用或插件；未设置表示由人直接发起。
+  TurnOrigin origin = 20;
 }
 
 // ActivityRollup is the counts-only channel behind the account's activity
@@ -823,7 +848,14 @@ message RuntimeCapabilitiesResponse {
   PermissionModeMeta permission_mode = 2;
 }
 
-message RuntimeSteerRequest { string conversation_id = 1; string peer_fingerprint = 2; string queued_id = 3; string text = 4; }
+message RuntimeSteerRequest {
+  string conversation_id = 1;
+  string peer_fingerprint = 2;
+  string queued_id = 3;
+  string text = 4;
+  // 由对话卡片按钮触发插话时携带结构化答案，随插话落转录。
+  CardAnswer card_answer = 5;
+}
 // RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
 // cancellable 说的是这条链路上撤不撤得掉。
@@ -901,14 +933,19 @@ message RuntimeSubmitToolPermissionRequest {
 }
 message PeerSessionControlResponse { bool already_handled = 1; }
 
-// ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（agent 内置写工具的审批：
-// org / ctl / hook …）。它对所有 toolKey 通用——审批卡是同一种块，按 toolKey 各开一个
-// 方法只会重复。会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
+// ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（内置写工具与插件工具共用）。
+// 会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
 // 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
+// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
+// （true 视作 "once"，false 视作 "deny"）。
+// answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
+// 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 message ToolApprovalAnswerRequest {
   string conversation_id = 1;
   string request_id = 2;
   bool allow = 3;
+  string decision = 4;
+  string answered_by = 5;
 }
 message ToolApprovalAnswerResponse {}
 
@@ -1047,6 +1084,34 @@ message RuntimeRunRequest {
   // and rewrite the source session, which is why the protocol version moved with
   // it.
   bool fork_session = 33;
+  // 本轮是否允许 agent 在对话里输出可交互界面；缺席表示跟随 Agent 配置（默认开），
+  // 显式 false 则本轮不注入画界面标记。
+  optional bool ui_enabled = 34;
+  // 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
+  // 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
+  TurnOrigin origin = 35;
+  // 由对话卡片按钮发起本轮时携带结构化答案，随用户消息落转录。
+  CardAnswer card_answer = 36;
+}
+
+// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
+// 卡片是否定格由之后的用户消息里存在相同 digest + index 的 card_answer 推出，不另存状态。
+message CardAnswer {
+  string digest = 1;
+  int32 index = 2;
+  string action = 3;
+  string button_text = 4;
+  bytes values_json = 5;
+}
+
+// TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
+message TurnOrigin {
+  // 来源种类："app" | "plugin"。
+  string kind = 1;
+  // 应用或插件的显示名。
+  string name = 2;
+  // 插件回调时已绑定用户的显示名；应用发起时为空。
+  string person = 3;
 }
 
 // ProviderLease is one provider's credential for a bounded time: the key, the
@@ -1386,6 +1451,8 @@ message RuntimeEventNotification {
     UnsupportedRequestNotice unsupported_request_notice = 32 [(agentre.wire.event_kind) = "unsupported_request_notice"];
     ToolApprovalRequested tool_approval_requested = 33 [(agentre.wire.event_kind) = "tool_approval_requested"];
     ToolApprovalResolved tool_approval_resolved = 34 [(agentre.wire.event_kind) = "tool_approval_resolved"];
+    PluginPage plugin_page = 35 [(agentre.wire.event_kind) = "plugin_page"];
+    PluginNotice plugin_notice = 36 [(agentre.wire.event_kind) = "plugin_notice"];
   }
 }
 
@@ -1435,6 +1502,10 @@ message UserMessage {
   string text = 1;
   string source_device = 2;
   string source_device_name = 3;
+  // 由应用或插件回调发起时携带来源标记，供转录渲染「来自 …」。
+  TurnOrigin origin = 4;
+  // 由对话卡片按钮回话时携带结构化答案，供转录判定对应卡片已定格。
+  CardAnswer card_answer = 5;
 }
 
 message Usage {
@@ -1524,6 +1595,7 @@ message ConsumedSteer {
   string text = 2;
   string source_peer = 3;
   string source_name = 4;
+  CardAnswer card_answer = 5;
 }
 message SteerConsumed { repeated ConsumedSteer steers = 1; }
 message AskOption { string label = 1; string description = 2; string preview = 3; }
@@ -1557,12 +1629,53 @@ message ExecApprovalRequested {
   string publish_target = 21; string publish_visibility = 22; string automation_name = 23;
 }
 message ExecApprovalResolved { string id = 1; string status = 2; string decision = 3; string resolved_by = 4; int64 resolved_at_ms = 5; }
-// ToolApprovalRequested / ToolApprovalResolved 是 agent 内置写工具(org / hook / ctl …)
-// 服务端审批卡(tool_approval 块)的持久帧:只由历史投影产出,请求一帧、终态
+// ToolApprovalRequested / ToolApprovalResolved 是内置写工具与插件工具
+// 服务端审批卡(tool_approval 块)的持久帧:请求一帧、终态
 // (approved / denied / expired)再回填一帧。tool_input 是块里的原始 JSON 字节,与
 // ToolPermissionRequest.input 同一约定。作答走 RPC_METHOD_TOOL_APPROVAL_ANSWER。
-message ToolApprovalRequested { string tool_key = 1; string request_id = 2; string tool_name = 3; bytes tool_input = 4; }
-message ToolApprovalResolved { string request_id = 1; string status = 2; string result = 3; }
+message ToolApprovalRequested {
+  string tool_key = 1;
+  string request_id = 2;
+  string tool_name = 3;
+  bytes tool_input = 4;
+  // 归属插件时携带同步标识、显示名与图标，供审批卡展示来源插件。
+  string plugin_sync_id = 5;
+  string plugin_name = 6;
+  string plugin_icon = 7;
+  // 本张审批卡开放的回答集合（如 ["once","session","always","deny"]）；空表示仅支持 once / deny。
+  repeated string offers = 8;
+}
+message ToolApprovalResolved {
+  string request_id = 1;
+  string status = 2;
+  string result = 3;
+  // 最终生效的四选决议："once" | "session" | "always" | "deny"。
+  string decision = 4;
+  // 由谁从何处作答（如外部绑定成员经插件回复时记录展示名与来源）。
+  string answered_by = 5;
+}
+
+// PluginPage 是插件工具返回自带界面时落进转录的持久帧；内容随会话保存，
+// 即使插件后续更新或卸载，旧会话仍能按当时的 HTML 与声明域名渲染页面。
+message PluginPage {
+  string plugin_sync_id = 1;
+  string plugin_name = 2;
+  string tool = 3;
+  string call_id = 4;
+  string html = 5;
+  bytes result_json = 6;
+  repeated string domains = 7;
+  // plugin_icon 是插件图标的 data URI，与审批卡同一份；没有图标时为空。
+  string plugin_icon = 8;
+}
+
+// PluginNotice 是会话开始时某个已授权插件不可用的行内提示帧，说明原因并引导处理。
+message PluginNotice {
+  string plugin_sync_id = 1;
+  string plugin_name = 2;
+  string state = 3;
+  string reason = 4;
+}
 message SubagentRun {
   string id = 1; int32 index = 2; string agent = 3; string profile = 4; string agent_source = 5;
   string task = 6; string requested_model = 7; string model = 8; string status = 9;
@@ -1724,6 +1837,11 @@ message PortForwardOpenRequest {
   // mapping_id 是要打开的那条声明在**那台设备**上的主键(PortForwardMapping.id)。
   // 设备只拨这条声明里存着的目标;**没有目标那一格**,理由见本节开头。
   int64 mapping_id = 8;
+  // public_host 是浏览器访问转发入口时用的 host[:port](来自宿主的 r.Host)。
+  // 设备把 Host 改写成目标地址时,用来辨认并一并改写同源的 Origin / Referer,
+  // 避免被转发的应用做「Origin 主机 == Host」防跨站检查时误拒自己的页面。
+  // 它只参与请求头比对,绝不参与拨号目标的决定。
+  string public_host = 9;
 }
 message PortForwardOpenResponse { string stream_id = 1; }
 
@@ -1959,6 +2077,8 @@ enum CtlKind {
   CTL_KIND_MEMORY = 6;
   // 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
   CTL_KIND_ENGINE = 7;
+  // 程序应用：供会话内的 agent 登记、列举或删除本机应用（写操作走会话审批）。
+  CTL_KIND_APP = 8;
 }
 
 // CtlOp 是写操作的种类。
@@ -2164,6 +2284,19 @@ message CtlMemory {
   int64 changed_at = 8;
 }
 
+// CtlApp 是本机程序应用在 agrctl 资源面上的文档。
+message CtlApp {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  // 应用类型："program" | "web"。
+  string kind = 4;
+  // 运行状态："running" | "starting" | "stopped" | "failed"。
+  string state = 5;
+  // 创建登记时传入的本机应用目录路径。
+  string dir = 6;
+}
+
 // CtlResource 是任意一类资源的文档。
 message CtlResource {
   oneof doc {
@@ -2174,6 +2307,7 @@ message CtlResource {
     CtlModel model = 5;
     CtlMemory memory = 6;
     CtlEngine engine = 7;
+    CtlApp app = 8;
   }
 }
 
@@ -2219,6 +2353,8 @@ message CtlWriteRequest {
   string command = 11;
   // 仅 EXTERNAL：调用方进程信息，供桌面审批弹窗展示；只作提示，不作为信任依据。
   CtlCallerInfo caller_info = 12;
+  // 插件回调操作时必须声明的外部用户标识，执行端据此核对绑定关系与权限。
+  string as_external_id = 13;
 }
 
 // CtlCallerInfo 是 agrctl 上报的调用方进程：父进程名（取不到为空）、父进程 pid、工作目录。
@@ -2261,12 +2397,28 @@ message CtlWriteResponse {
   CtlResource resource = 6;
 }
 
+// CtlBindRequest 是插件经 agrctl bind 兑换 6 位绑定码的请求。
+message CtlBindRequest {
+  string code = 1;
+  string external_id = 2;
+  string name = 3;
+}
+
+// CtlBindResponse 回报本次绑定码兑换后的状态与外部成员信息。
+message CtlBindResponse {
+  // "waiting" | "claimed" | "confirmed" | "expired"。
+  string state = 1;
+  string external_id = 2;
+  string name = 3;
+}
+
 // CtlRequest 是 `POST /ctl/v1/resources` 的请求体。
 message CtlRequest {
   oneof op {
     CtlListRequest list = 1;
     CtlGetRequest get = 2;
     CtlWriteRequest write = 3;
+    CtlBindRequest bind = 4;
   }
 }
 
@@ -2276,6 +2428,7 @@ message CtlResponse {
     CtlListResponse list = 1;
     CtlGetResponse get = 2;
     CtlWriteResponse write = 3;
+    CtlBindResponse bind = 4;
   }
 }
 
@@ -2306,4 +2459,351 @@ message CLIModelsListResponse {
   repeated CLIModel models = 1;
   string effective_value = 2;
   string effective_model_id = 3;
+}
+
+// ─── 插件与应用（PLUGIN_* / APP_*）───
+//
+// 目标设备就是被调用的执行端，因此请求消息不携带设备指纹。
+// 明文密钥只出现在写入请求里，任何响应与设备状态消息都绝不返回密钥或令牌。
+
+// SecretSubject 指明一次密钥写入归属哪个本机插件或程序应用。
+message SecretSubject {
+  // "plugin" | "app"。
+  string kind = 1;
+  // 插件填同步标识，应用填应用 id。
+  string id = 2;
+}
+
+// DevicePluginTool 是某台设备上插件实际暴露出的一条工具元数据。
+message DevicePluginTool {
+  string name = 1;
+  string title = 2;
+  string description = 3;
+  bool read_only = 4;
+  // 对模型隐藏（如仅供插件页面或事件投递调用的工具）。
+  bool hidden = 5;
+}
+
+// DevicePluginState 是某台设备上单个插件的实时状态；只报告已保存密钥的键名，不含值。
+message DevicePluginState {
+  string sync_id = 1;
+  string key = 2;
+  string version = 3;
+  // "ready" | "needs_config" | "needs_login" | "missing_runtime" | "failed" | "stopped"。
+  string state = 4;
+  string reason = 5;
+  repeated string missing_config = 6;
+  repeated string secrets_set = 7;
+  string account = 8;
+  repeated DevicePluginTool tools = 9;
+}
+
+// DeviceAppAgentAccess 报告本机程序应用使用 agent 的当前授权与待确认状态。
+message DeviceAppAgentAccess {
+  bool enabled = 1;
+  repeated string agent_sync_ids = 2;
+  bool pending = 3;
+}
+
+// DeviceAppConfigField 描述应用清单声明的单个配置项，不含任何密钥值。
+message DeviceAppConfigField {
+  string key = 1;
+  string title = 2;
+  string description = 3;
+  // "string" | "number" | "boolean" | "select"。
+  string type = 4;
+  repeated string options = 5;
+  bool secret = 6;
+  bool required = 7;
+  string default_value = 8;
+}
+
+// DeviceAppState 是某台设备上单个程序应用的实时状态。
+message DeviceAppState {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string icon = 4;
+  string version = 5;
+  // "program" | "web"。
+  string kind = 6;
+  // "running" | "starting" | "stopped" | "failed"。
+  string state = 7;
+  string reason = 8;
+  string source = 9;
+  bool autostart = 10;
+  bool uses_agents = 11;
+  bool visitor_aware = 12;
+  DeviceAppAgentAccess agent_access = 13;
+  string entry = 14;
+  // 以下配置字段仅在实时 App RPC 响应中填充，设备情况（DeviceFacts）不携带。
+  repeated DeviceAppConfigField config_fields = 15;
+  // 仅包含非密钥配置项的当前值；清单标为 secret 的键绝不出现在此。
+  map<string, string> config = 16;
+  // 已保存密钥的键名列表，绝不包含密钥明文。
+  repeated string secrets_set = 17;
+  repeated string missing_config = 18;
+}
+
+// PluginSetSecretsRequest 在目标设备上写入或清除插件/应用的密钥；插件与应用共用此方法。
+message PluginSetSecretsRequest {
+  SecretSubject subject = 1;
+  // 写入的明文密钥；绝不落日志、同步或任何应答。
+  map<string, string> values = 2;
+  // 要删除的密钥键名列表。
+  repeated string remove = 3;
+}
+
+// PluginSetSecretsResponse 只返回当前已保存的密钥键名列表，不返回任何密钥值。
+message PluginSetSecretsResponse {
+  repeated string secrets_set = 1;
+}
+
+// PluginRetryRequest 要求设备重新连接或重启处于失败状态的插件。
+message PluginRetryRequest {
+  string plugin_sync_id = 1;
+}
+
+message PluginRetryResponse {
+  DevicePluginState plugin = 1;
+}
+
+// PluginLogRequest 读取该插件进程保留的近期 stderr 日志（设备侧已做密钥遮盖）。
+message PluginLogRequest {
+  string plugin_sync_id = 1;
+}
+
+message PluginLogResponse {
+  string text = 1;
+}
+
+// PluginOAuthStartRequest 在目标设备上启动一次 OAuth 授权，PKCE 校验值始终留在设备本机。
+message PluginOAuthStartRequest {
+  string plugin_sync_id = 1;
+  string redirect_uri = 2;
+}
+
+message PluginOAuthStartResponse {
+  string authorize_url = 1;
+  string state = 2;
+  // unix 毫秒。
+  int64 expires_at = 3;
+}
+
+// PluginOAuthFinishRequest 把浏览器回调收到的授权码或错误交回发起 OAuth 的目标设备换取令牌。
+message PluginOAuthFinishRequest {
+  string plugin_sync_id = 1;
+  string state = 2;
+  string code = 3;
+  string error = 4;
+}
+
+message PluginOAuthFinishResponse {
+  DevicePluginState plugin = 1;
+}
+
+// PluginBindStartRequest 为固定在本机运行的协作插件生成一次性的 6 位绑定码。
+message PluginBindStartRequest {
+  string plugin_sync_id = 1;
+}
+
+message PluginBindStartResponse {
+  string code = 1;
+  // unix 毫秒。
+  int64 expires_at = 2;
+}
+
+// PluginBindStatusRequest 查询、确认或取消某个绑定码的当前状态。
+message PluginBindStatusRequest {
+  string plugin_sync_id = 1;
+  string code = 2;
+  bool confirm = 3;
+  bool cancel = 4;
+}
+
+message PluginBindStatusResponse {
+  // "waiting" | "claimed" | "confirmed" | "expired"。
+  string state = 1;
+  string external_id = 2;
+  string name = 3;
+}
+
+// PluginEvent 是一条发往插件的事件信封；json 是序列化后的事件载荷。
+message PluginEvent {
+  string id = 1;
+  string kind = 2;
+  // unix 毫秒。
+  int64 at = 3;
+  bytes json = 4;
+}
+
+// PluginEventsRequest 由产生事件的执行端向插件固定所在的执行端投递一批事件。
+message PluginEventsRequest {
+  string plugin_sync_id = 1;
+  repeated PluginEvent events = 2;
+}
+
+// PluginEventsResponse 返回本次已受理的事件 id 列表，便于来源端清理离线保留队列。
+message PluginEventsResponse {
+  repeated string accepted_ids = 1;
+}
+
+// PluginCallToolRequest 由会话所在执行端把已通过闸门校验的插件工具调用转发到固定设备执行。
+message PluginCallToolRequest {
+  string plugin_sync_id = 1;
+  string tool = 2;
+  bytes arguments_json = 3;
+  string conversation_id = 4;
+  string agent_sync_id = 5;
+}
+
+// PluginCallToolResponse 返回工具执行结果；若结果带 _meta.ui.resourceUri 且在执行设备读取页面成功，
+// 在同一响应里随带页面 HTML 与 CSP 域名列表，避免跨设备插件页面丢失。
+message PluginCallToolResponse {
+  bytes result_json = 1;
+  bool is_error = 2;
+  string page_html = 3;
+  repeated string page_domains = 4;
+}
+
+// PluginPageCallRequest 由前端插件页面发起，发往会话所在执行端并经过同一套工具闸门与审批。
+message PluginPageCallRequest {
+  string conversation_id = 1;
+  string plugin_sync_id = 2;
+  string call_id = 3;
+  string tool = 4;
+  bytes arguments_json = 5;
+}
+
+message PluginPageCallResponse {
+  bytes result_json = 1;
+  bool is_error = 2;
+}
+
+// PluginCatalogRequest 要求设备读取指定来源的市场目录（带本地缓存，refresh 强制刷新）。
+message PluginCatalogRequest {
+  string url = 1;
+  string ref = 2;
+  bool refresh = 3;
+}
+
+message PluginCatalogResponse {
+  bytes catalog_json = 1;
+  // unix 毫秒。
+  int64 fetched_at = 2;
+  string error = 3;
+}
+
+// AppListRequest 列举本机已安装的程序应用。
+message AppListRequest {}
+
+message AppListResponse {
+  repeated DeviceAppState apps = 1;
+}
+
+// AppInstallSource 描述要安装的程序应用来源。
+message AppInstallSource {
+  // "git" | "index" | "directory"。
+  string type = 1;
+  string url = 2;
+  string ref = 3;
+  string commit = 4;
+  string path = 5;
+  string archive = 6;
+  string sha256 = 7;
+}
+
+// AppInstallRequest 在目标设备上安装并启动一个程序应用；secrets 仅写入本机密钥存储。
+message AppInstallRequest {
+  AppInstallSource source = 1;
+  map<string, string> config = 2;
+  map<string, string> secrets = 3;
+}
+
+message AppInstallResponse {
+  DeviceAppState app = 1;
+}
+
+// AppControlRequest 对本机程序应用执行生命周期控制动作。
+message AppControlRequest {
+  string app_id = 1;
+  // "start" | "stop" | "restart" | "delete" | "retry"。
+  string action = 2;
+}
+
+// AppControlResponse 返回操作后的应用状态；delete 成功后 app 为空。
+message AppControlResponse {
+  DeviceAppState app = 1;
+}
+
+// AppAgentAccess 是更新应用使用 agent 授权时的目标配置。
+message AppAgentAccess {
+  bool enabled = 1;
+  repeated string agent_sync_ids = 2;
+}
+
+// AppUpdateRequest 修改本机程序应用的自启、普通配置或 agent 授权设置。
+message AppUpdateRequest {
+  string app_id = 1;
+  optional bool autostart = 2;
+  map<string, string> config = 3;
+  // 显式标记是否替换 config，使清空配置与不修改配置可区分。
+  bool config_set = 4;
+  AppAgentAccess access = 5;
+}
+
+message AppUpdateResponse {
+  DeviceAppState app = 1;
+}
+
+// AppLogRequest 读取本机程序应用进程保留的近期日志（已遮盖密钥）。
+message AppLogRequest {
+  string app_id = 1;
+}
+
+message AppLogResponse {
+  string text = 1;
+}
+
+// AppOpenRequest 为本机程序应用获取或建立端口转发映射，供转发与分享入口使用。
+message AppOpenRequest {
+  string app_id = 1;
+}
+
+message AppOpenResponse {
+  int64 mapping_id = 1;
+  int32 local_port = 2;
+  string path = 3;
+}
+
+// AppAgentAnswerRequest 回答一个程序应用发起的使用 agent 授权请求。
+message AppAgentAnswerRequest {
+  string app_id = 1;
+  bool allow = 2;
+  repeated string agent_sync_ids = 3;
+}
+
+message AppAgentAnswerResponse {
+  DeviceAppState app = 1;
+}
+
+// AppSessionsRequest 列出指定程序应用在本机发起过的会话（按时间倒序，最多 50 条）。
+message AppSessionsRequest {
+  string app_id = 1;
+}
+
+// AppStartedSession 描述一条由应用发起过的会话摘要。
+message AppStartedSession {
+  string conversation_id = 1;
+  string title = 2;
+  string agent_sync_id = 3;
+  string agent_name = 4;
+  // 与桌面端 AppStartedSessionView.state 同词表：running / waiting / done / failed / stopped。
+  string state = 5;
+  // 会话创建时间（Unix 毫秒）。
+  int64 created_at = 6;
+}
+
+message AppSessionsResponse {
+  repeated AppStartedSession sessions = 1;
 }

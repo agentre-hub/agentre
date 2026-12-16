@@ -279,14 +279,39 @@ export function markToolApprovalResolvedBlocks(
   );
   if (targetIdx < 0) return null;
   const existing = blocks[targetIdx];
+  const definedPatch = Object.fromEntries(
+    Object.entries(payload).filter(([, v]) => v !== undefined),
+  ) as Partial<ToolApprovalData>;
   const merged: ChatBlockData = {
     ...existing,
     toolApproval: {
       ...(existing.toolApproval ?? payload),
-      ...payload,
+      ...definedPatch,
     } as ToolApprovalData,
   };
   return replaceBlock(blocks, targetIdx, merged);
+}
+
+/** appendPluginPageBlock 追加一张插件工具自带页面块。 */
+export function appendPluginPageBlock(
+  blocks: ChatBlockData[],
+  payload: Omit<chat_svc.ChatBlockPluginPage, "convertValues">,
+): ChatBlockData[] {
+  return [
+    ...blocks,
+    { type: "plugin_page", pluginPage: payload } as ChatBlockData,
+  ];
+}
+
+/** appendPluginNoticeBlock 追加一条已授权插件不可用的行内提示块。 */
+export function appendPluginNoticeBlock(
+  blocks: ChatBlockData[],
+  payload: Omit<chat_svc.ChatBlockPluginNotice, "convertValues">,
+): ChatBlockData[] {
+  return [
+    ...blocks,
+    { type: "plugin_notice", pluginNotice: payload } as ChatBlockData,
+  ];
 }
 
 /**

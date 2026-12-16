@@ -2,6 +2,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  MemberPluginsBlock,
   OrgEngineField,
   OrgExecConstraintField,
   OrgMemberAvailability,
@@ -16,7 +17,9 @@ import type {
   engine_profile_svc,
   department_svc,
 } from "../../../../wailsjs/go/models";
+import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
+import { createDesktopPluginsPort } from "../plugins-page/plugins-port-desktop";
 import { openDeviceInSettings } from "../settings/device-focus";
 import { openEngineProfileCreate } from "../settings/engine-profile-create";
 import {
@@ -32,6 +35,21 @@ import { useMemberExecution } from "./use-member-execution";
 import { useMemberModelCatalog } from "./use-member-model-catalog";
 
 type Wrap = <R>(fn: () => Promise<R>) => Promise<R | null>;
+
+const PLUGIN_SUPPORTED_RUNTIMES = new Set([
+  "claudecode",
+  "codex",
+  "piagent",
+  "acp",
+]);
+
+function fallbackPluginBackendSupported(
+  runtimeType: string | undefined,
+): boolean {
+  const normalized = (runtimeType ?? "").trim().toLowerCase();
+  if (!normalized) return true;
+  return PLUGIN_SUPPORTED_RUNTIMES.has(normalized);
+}
 
 /**
  * 三栏里的「执行」栏（规格 2026-11-25「成员详情『执行』栏」）：自上而下 引擎（卡下沿接
@@ -59,6 +77,36 @@ export function OrgDetailAgentExecution({
   ].join(":");
   const exec = useMemberExecution(agent.id, refreshKey);
   const { view, applyView, reloadAvailability, reloadCatalog } = exec;
+
+  const pluginsPort = React.useMemo(() => createDesktopPluginsPort(), []);
+  const [pluginRefreshKey, setPluginRefreshKey] = React.useState(0);
+  const prevExecRefreshKeyRef = React.useRef(refreshKey);
+  React.useEffect(() => {
+    if (prevExecRefreshKeyRef.current !== refreshKey) {
+      prevExecRefreshKeyRef.current = refreshKey;
+      setPluginRefreshKey((n) => n + 1);
+    }
+  }, [refreshKey]);
+
+  React.useEffect(() => {
+    const bump = () => setPluginRefreshKey((n) => n + 1);
+    const offs: Array<() => void> = [];
+    for (const eventName of [
+      "plugins:changed",
+      "config:changed",
+      "sync:applied",
+    ]) {
+      try {
+        const off = EventsOn(eventName, bump);
+        if (typeof off === "function") offs.push(off);
+      } catch {
+        // 无 Wails runtime（例如脱离外壳的单测环境）时跳过事件订阅。
+      }
+    }
+    return () => {
+      for (const off of offs) off();
+    };
+  }, []);
 
   const options = React.useMemo(
     () => engineProfiles.map(engineProfileOption),
@@ -186,6 +234,14 @@ export function OrgDetailAgentExecution({
         error={exec.catalogError}
         onLoad={reloadCatalog}
         onChange={setSkills}
+      />
+      <MemberPluginsBlock
+        port={pluginsPort}
+        agentSyncId={agent.syncId ?? ""}
+        backendSupported={fallbackPluginBackendSupported(
+          agent.effectiveEngine?.runtimeType,
+        )}
+        refreshKey={pluginRefreshKey}
       />
       <OrgExecConstraintField
         value={constraint}

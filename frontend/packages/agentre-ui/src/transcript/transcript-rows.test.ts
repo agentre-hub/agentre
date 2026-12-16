@@ -630,6 +630,28 @@ describe("buildTranscriptRows source device (R17)", () => {
 });
 
 describe("buildSourceByMessageId (R17 caller side)", () => {
+  it("应用或插件发来的消息已有自己的来源标记，不再重复标执行它的设备", () => {
+    const out = buildSourceByMessageId(
+      [
+        {
+          id: 1,
+          role: "user",
+          sourceDevice: "sha256:daemon",
+          sourceDeviceName: "agentred",
+          blocks: [
+            {
+              type: "text",
+              text: "hi",
+              origin: { kind: "app", name: "状态面板" },
+            },
+          ],
+        },
+      ] as unknown as Parameters<typeof buildSourceByMessageId>[0],
+      "sha256:me",
+    );
+    expect(out.size).toBe(0);
+  });
+
   const foreign = (
     id: number,
     sourceDevice: string,

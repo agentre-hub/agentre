@@ -45,7 +45,10 @@ func TestEnsureSession_UserChat(t *testing.T) {
 				return nil
 			})
 
-		svc := chat_svc.NewChat(chat_svc.NoopEmitter{})
+		var emitted []string
+		svc := chat_svc.NewChat(chat_svc.EmitterFunc(func(_ context.Context, name string, _ any) {
+			emitted = append(emitted, name)
+		}))
 		resp, err := svc.EnsureSession(ctx, &chat_svc.EnsureSessionRequest{
 			Purpose:   chat_svc.SessionPurposeUserChat,
 			AgentID:   9,
@@ -55,6 +58,7 @@ func TestEnsureSession_UserChat(t *testing.T) {
 		So(err, ShouldBeNil)
 		So(resp.SessionID, ShouldEqual, 303)
 		So(resp.Created, ShouldBeTrue)
+		So(emitted, ShouldContain, chat_svc.SessionsChangedEvent)
 	})
 
 	Convey("Given SessionPurposeUserChat with agentID=0, When EnsureSession is called, Then it returns an error", t, func() {
