@@ -892,6 +892,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		}
 		resp.Messages = append(resp.Messages, cm)
 	}
+	s.reconcilePendingAskBlocks(ctx, sess, activeTurn, resp.Messages)
 	return resp, nil
 }
 

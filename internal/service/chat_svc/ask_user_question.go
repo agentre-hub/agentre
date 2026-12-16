@@ -7,6 +7,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -15,6 +17,114 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
+
+// hasUnresolvedAsk 快速扫描消息里是否存在尚未终态(未答、未跳过、未失效)的提问卡。
+// 绝大多数读路径都不含挂起提问,先扫一遍能零开销跳过 waiter 查询。
+func hasUnresolvedAsk(msgs []ChatMessage) bool {
+	for i := range msgs {
+		for j := range msgs[i].Blocks {
+			b := &msgs[i].Blocks[j]
+			if b.Type == ChatBlockTypeAskUserQuestion && b.AskUserQuestion != nil &&
+				!b.AskUserQuestion.Answered && !b.AskUserQuestion.Skipped && !b.AskUserQuestion.Expired {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// reconcilePendingAskBlocks 用运行时真实的待决策快照校对读回的提问卡:
+// 桌面端重启后 finalize 未及运行,库里可能残留 Expired=false 的 AskUserQuestion 块;
+// 只要对应 waiter 已不在,就在投影出口标成 expired(与 agrctl pending 同一真相源),
+// 避免前端把已丢失的提问画成可回答、点提交才报错。
+//
+// 执行端后端视图走 peerSessionExecBackend(与 PendingCtlWaiters / PendingPeerSessionWaiters
+// 同源,直接读会话行上记着的远端设备指纹),避免 LoadSession 里 sessionPlace 不可用时把
+// 远端会话误判成本机;执行端无法解析时不误标 expired。
+func (s *chatSvc) reconcilePendingAskBlocks(
+	ctx context.Context,
+	sess *chat_entity.Session,
+	activeTurn bool,
+	msgs []ChatMessage,
+) {
+	if !hasUnresolvedAsk(msgs) || sess == nil {
+		return
+	}
+	be, err := s.peerSessionExecBackend(ctx, sess)
+	if err != nil || be == nil {
+		return
+	}
+	live, known := s.liveAskWaiterIDs(ctx, sess, be, activeTurn)
+	if !known {
+		return
+	}
+	for i := range msgs {
+		for j := range msgs[i].Blocks {
+			b := &msgs[i].Blocks[j]
+			if b.Type != ChatBlockTypeAskUserQuestion || b.AskUserQuestion == nil {
+				continue
+			}
+			if b.AskUserQuestion.Answered || b.AskUserQuestion.Skipped || b.AskUserQuestion.Expired {
+				continue
+			}
+			if _, ok := live[b.AskUserQuestion.RequestID]; ok {
+				continue
+			}
+			b.AskUserQuestion.Expired = true
+			if b.Canonical != nil && b.Canonical.UserAsk != nil {
+				b.Canonical.UserAsk.Expired = true
+			}
+		}
+	}
+}
+
+// liveAskWaiterIDs 返回当前会话仍在等待回答的提问 requestID 集合;
+// known=false 表示此刻无法权威确认(如远端 daemon 尚未重连且会话仍标记为 waiting/running,
+// 或不实现 WaiterLister 的本机后端仍有活跃轮次),调用方不该误把提问标成已失效。
+func (s *chatSvc) liveAskWaiterIDs(
+	ctx context.Context,
+	sess *chat_entity.Session,
+	be *engine_profile_entity.Backend,
+	activeTurn bool,
+) (map[string]struct{}, bool) {
+	if be == nil {
+		return nil, false
+	}
+	if backendTargetsRemote(be) {
+		if deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint); ok {
+			if rt := s.cachedRemoteRuntime(deviceID); rt != nil {
+				if res, err := rt.PendingWaiters(ctx, sess.ID); err == nil {
+					return askWaiterIDSet(res.AskUserQuestions), true
+				}
+			}
+		}
+		if sess != nil && (sess.AgentStatus == "waiting" || sess.AgentStatus == "running") {
+			return nil, false
+		}
+		return nil, true
+	}
+	if lister := localWaiterLister(be); lister != nil {
+		snapshot := lister.PendingWaiters(ctx, sess.ID)
+		return askWaiterIDSet(snapshot.AskUserQuestions), true
+	}
+	if activeTurn {
+		return nil, false
+	}
+	return nil, true
+}
+
+func askWaiterIDSet(asks []agentruntime.PendingAskUserQuestion) map[string]struct{} {
+	if len(asks) == 0 {
+		return nil
+	}
+	out := make(map[string]struct{}, len(asks))
+	for _, a := range asks {
+		if a.RequestID != "" {
+			out[a.RequestID] = struct{}{}
+		}
+	}
+	return out
+}
 
 // askUserQuestionBlockToChatBlock 把持久化的 blocks.UserAskBlock 投影到前端
 // 显示用的 ChatBlock。history 回放走 toChatMessage 时调用。Canonical 字段让

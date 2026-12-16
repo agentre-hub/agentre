@@ -2,12 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import { isAskExpiredError } from "./ask-expired";
 
-// 运行时哨兵 ErrWaiterNotFound 的文本（internal/pkg/agentruntime/errors.go）。
+// 运行时哨兵 ErrWaiterNotFound / ErrNoActiveTurn 的文本（internal/pkg/agentruntime/errors.go）。
 const SENTINEL = "agentruntime: no waiting request for requestID";
+const NO_ACTIVE_TURN = "agentruntime: no active turn for session";
 
 describe("isAskExpiredError", () => {
   it.each<[string, unknown, boolean]>([
     ["裸哨兵（hermes / openclaw / remote）", new Error(SENTINEL), true],
+    ["会话无活跃轮次（重启后提交回答）", new Error(NO_ACTIVE_TURN), true],
+    [
+      "Wails 包装后的无活跃轮次哨兵",
+      `操作失败\n${NO_ACTIVE_TURN}`,
+      true,
+    ],
     [
       "claudecode 包了一层的哨兵",
       new Error(
