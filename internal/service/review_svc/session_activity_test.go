@@ -66,6 +66,7 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 			},
 		), nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(101), "user", math.MaxInt32).Return(nil, nil)
 
 	// 2. waiting + ToolPermission（工具名 + 短说明；跳过已解决）
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-perm").Return(&chat_entity.Session{
@@ -90,6 +91,7 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 			},
 		), nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(102), "user", math.MaxInt32).Return(nil, nil)
 
 	// 3. waiting + ToolApproval（pending 审批卡）
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-approval").Return(&chat_entity.Session{
@@ -106,6 +108,7 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 			},
 		), nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(103), "user", math.MaxInt32).Return(nil, nil)
 
 	// 4. waiting + ExecApproval（pending 执行审批）
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-exec").Return(&chat_entity.Session{
@@ -120,6 +123,7 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 			},
 		), nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(104), "user", math.MaxInt32).Return(nil, nil)
 
 	// 5. running + 最近一次工具调用（超长文本折成单行并截断）
 	longCmd := "go test -race " + strings.Repeat("./internal/service/review_svc ", 10)
@@ -156,6 +160,7 @@ func TestReviewSvc_LookupConversationsPendingAskLatestStepAndDegrade(t *testing.
 	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(108), "assistant", math.MaxInt32).Return(
 		&transcript_entity.Message{ID: 1080, SessionID: 108, Role: "assistant", Seq: 2, BlocksJSON: "{not-json"}, nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(108), "user", math.MaxInt32).Return(nil, nil)
 
 	// 9. 不存在的会话 + 去重 + 空串
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-gone").Return(nil, nil)
@@ -253,6 +258,9 @@ func TestReviewSvc_LookupConversationsActivitySinceFollowsCurrentActivity(t *tes
 			},
 		), nil,
 	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(201), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 2011, SessionID: 201, Role: "user", Seq: 1, Createtime: longAgo}, nil,
+	)
 
 	// 2. running：用户发起的一轮 → 从触发这一轮的那条 user 消息算起（这一轮刚开跑）。
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-run").Return(&chat_entity.Session{
@@ -267,7 +275,7 @@ func TestReviewSvc_LookupConversationsActivitySinceFollowsCurrentActivity(t *tes
 		&transcript_entity.Message{ID: 2021, SessionID: 202, Role: "user", Seq: 1, Createtime: now - 1500}, nil,
 	)
 
-	// 3. running + 自主续轮（后台任务）：没有新的 user 消息，从这条 assistant 消息算起，且不再查 user 消息。
+	// 3. running + 自主续轮（后台任务）：在上一条 user 消息（seq 1）之后自主跑出（seq 2），从这条 assistant 消息算起。
 	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-auto").Return(&chat_entity.Session{
 		ID: 203, AgentStatus: "running", Updatetime: longAgo,
 	}, nil)
@@ -275,6 +283,9 @@ func TestReviewSvc_LookupConversationsActivitySinceFollowsCurrentActivity(t *tes
 		assistantMsg(203, now-60_000, "background_task",
 			cagoblocks.ToolUseBlock{ID: "tu-2", Name: "Bash", Input: map[string]any{"command": "go test ./..."}},
 		), nil,
+	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(203), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 2031, SessionID: 203, Role: "user", Seq: 1, Createtime: longAgo}, nil,
 	)
 
 	// 4. waiting 但转录里已查不到待回答的块（例如询问已被回答、状态还来不及落库）
@@ -327,4 +338,74 @@ func TestReviewSvc_LookupConversationsActivitySinceFollowsCurrentActivity(t *tes
 	assert.Equal(t, now-700, res[4].ActivitySince)
 	assert.Equal(t, now-300, res[5].ActivitySince)
 	assert.Equal(t, int64(0), res[6].ActivitySince)
+}
+
+// Given 上一轮结束（含工具调用，甚至可能是自主续轮 TurnTrigger != ""）后用户发了新一轮消息
+// （user.Seq > assistant.Seq），且新一条 assistant 消息尚未落库，
+// When LookupConversations 查这条 running 会话，
+// Then 不借用上一轮的 LatestStep，且 ActivitySince 取新一轮 user 消息的时间而非上一轮。
+func TestReviewSvc_LookupConversationsIgnoresPreviousTurnAssistantWhenNewUserTurnStarted(t *testing.T) {
+	ctx := context.Background()
+	ctrl := gomock.NewController(t)
+
+	mockSess := mock_chat_repo.NewMockSessionRepo(ctrl)
+	prevSess := chat_repo.Session()
+	chat_repo.RegisterSession(mockSess)
+	t.Cleanup(func() { chat_repo.RegisterSession(prevSess) })
+
+	mockMsg := mock_transcript_repo.NewMockMessageRepo(ctrl)
+	prevMsg := transcript_repo.Message()
+	transcript_repo.RegisterMessage(mockMsg)
+	t.Cleanup(func() { transcript_repo.RegisterMessage(prevMsg) })
+
+	svc := review_svc.New(review_svc.Options{})
+
+	const now = int64(1_764_900_000_000)
+	prevTurnAssistant := func(sessionID, createTime int64, trigger, cmd string) *transcript_entity.Message {
+		t.Helper()
+		m := &transcript_entity.Message{
+			ID:          sessionID * 10,
+			SessionID:   sessionID,
+			Role:        "assistant",
+			Seq:         2,
+			Createtime:  createTime,
+			TurnTrigger: trigger,
+		}
+		require.NoError(t, m.SetBlocks([]cagoblocks.ContentBlock{
+			cagoblocks.ToolUseBlock{ID: "tu-old", Name: "Bash", Input: map[string]any{"command": cmd}},
+		}))
+		return m
+	}
+
+	// 1. 普通多轮：seq 2 是上一轮 assistant（含 Bash），seq 3 是刚发的新一轮 user 消息。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-turn2").Return(&chat_entity.Session{
+		ID: 301, AgentStatus: "running", Updatetime: now - 300,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(301), "assistant", math.MaxInt32).Return(
+		prevTurnAssistant(301, now-60_000, "", "go test ./old"), nil,
+	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(301), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 3013, SessionID: 301, Role: "user", Seq: 3, Createtime: now - 300}, nil,
+	)
+
+	// 2. 上一轮是自主续轮（TurnTrigger 非空，1 小时前），随后用户发了新一轮 user 消息（seq 3）。
+	mockSess.EXPECT().FindByConversationID(gomock.Any(), "conv-after-auto").Return(&chat_entity.Session{
+		ID: 302, AgentStatus: "running", Updatetime: now - 200,
+	}, nil)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(302), "assistant", math.MaxInt32).Return(
+		prevTurnAssistant(302, now-3_600_000, "background_task", "bg-job"), nil,
+	)
+	mockMsg.EXPECT().LatestBeforeSeq(gomock.Any(), int64(302), "user", math.MaxInt32).Return(
+		&transcript_entity.Message{ID: 3023, SessionID: 302, Role: "user", Seq: 3, Createtime: now - 200}, nil,
+	)
+
+	res, err := svc.LookupConversations(ctx, []string{"conv-turn2", "conv-after-auto"})
+	require.NoError(t, err)
+	require.Len(t, res, 2)
+
+	assert.Empty(t, res[0].LatestStep)
+	assert.Equal(t, now-300, res[0].ActivitySince)
+
+	assert.Empty(t, res[1].LatestStep)
+	assert.Equal(t, now-200, res[1].ActivitySince)
 }

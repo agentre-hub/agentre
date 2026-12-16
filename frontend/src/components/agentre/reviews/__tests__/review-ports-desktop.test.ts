@@ -1891,4 +1891,136 @@ describe("review-ports-desktop", () => {
     expect(live["conv-activity-since"].state).toBe("waiting");
     expect(live["conv-activity-since"].since).toBe(now - 5000);
   });
+
+  it("Given an active LiveStream whose AskUserQuestion was skipped or expired and agentStatus is running, When readLiveSessions runs, Then it stays running with no pending ask", () => {
+    useSessionStatusStore.getState().__reset();
+    useSessionStatusStore.getState().upsert(81, {
+      agentStatus: "running",
+      needsAttention: false,
+      permissionMode: "default",
+    });
+    useSessionStatusStore.getState().upsert(82, {
+      agentStatus: "running",
+      needsAttention: false,
+      permissionMode: "default",
+    });
+    useChatStreamsStore.setState({
+      streams: new Map([
+        [
+          81,
+          new Map([
+            [
+              1,
+              {
+                sessionId: 81,
+                messageId: 1,
+                streamStartedAt: 2000,
+                liveBlocks: [
+                  {
+                    type: "ask_user_question",
+                    askUserQuestion: {
+                      requestId: "ask-skip",
+                      questions: [{ question: "Skipped question?" }],
+                      answered: false,
+                      skipped: true,
+                    },
+                  },
+                  { type: "tool_use", toolName: "Read" },
+                ],
+              } as never,
+            ],
+          ]),
+        ],
+        [
+          82,
+          new Map([
+            [
+              2,
+              {
+                sessionId: 82,
+                messageId: 2,
+                streamStartedAt: 2100,
+                liveBlocks: [
+                  {
+                    type: "ask_user_question",
+                    askUserQuestion: {
+                      requestId: "ask-exp",
+                      questions: [{ question: "Expired question?" }],
+                      answered: false,
+                      expired: true,
+                    },
+                  },
+                  { type: "tool_use", toolName: "Bash" },
+                ],
+              } as never,
+            ],
+          ]),
+        ],
+      ]),
+    });
+
+    const live = readLiveSessions(["conv-skip", "conv-exp"], {
+      "conv-skip": {
+        sessionId: 81,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 1000,
+      },
+      "conv-exp": {
+        sessionId: 82,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: 1000,
+      },
+    });
+
+    expect(live["conv-skip"].state).toBe("running");
+    expect(live["conv-skip"].ask).toBeUndefined();
+    expect(live["conv-skip"].step).toBe("Read");
+
+    expect(live["conv-exp"].state).toBe("running");
+    expect(live["conv-exp"].ask).toBeUndefined();
+    expect(live["conv-exp"].step).toBe("Bash");
+  });
+
+  it("Given a cached activitySince from an earlier turn and a newer active LiveStream, When readLiveSessions runs, Then since uses the fresher active stream start", () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    useSessionStatusStore.getState().__reset();
+    useSessionStatusStore.getState().upsert(83, {
+      agentStatus: "running",
+      needsAttention: false,
+      permissionMode: "default",
+    });
+    useChatStreamsStore.setState({
+      streams: new Map([
+        [
+          83,
+          new Map([
+            [
+              3,
+              {
+                sessionId: 83,
+                messageId: 3,
+                streamStartedAt: now - 2000,
+                liveBlocks: [{ type: "tool_use", toolName: "Edit" }],
+              } as never,
+            ],
+          ]),
+        ],
+      ]),
+    });
+
+    const live = readLiveSessions(["conv-newer-turn"], {
+      "conv-newer-turn": {
+        sessionId: 83,
+        exists: true,
+        agentStatus: "running",
+        updatedAt: now - 600_000,
+        activitySince: now - 600_000,
+      },
+    });
+
+    expect(live["conv-newer-turn"].state).toBe("running");
+    expect(live["conv-newer-turn"].since).toBe(now - 2000);
+  });
 });

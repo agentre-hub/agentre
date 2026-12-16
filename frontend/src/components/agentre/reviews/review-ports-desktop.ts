@@ -989,7 +989,12 @@ function extractPendingAsk(stream: LiveStream | undefined): string | undefined {
     if (b.toolApproval && b.toolApproval.status === "pending") {
       return b.toolApproval.toolName || b.toolApproval.toolKey;
     }
-    if (b.askUserQuestion && !b.askUserQuestion.answered) {
+    if (
+      b.askUserQuestion &&
+      !b.askUserQuestion.answered &&
+      !b.askUserQuestion.skipped &&
+      !b.askUserQuestion.expired
+    ) {
       const first = b.askUserQuestion.questions?.[0];
       return first?.question || first?.header;
     }
@@ -1071,12 +1076,16 @@ export function readLiveSessions(
     }
 
     // 「开始了多久」按当前活动算：running 取这一轮开跑、waiting 取这次提问 / 审批出现的
-    // 那一刻（后端从转录给出的 activitySince）。会话本身可能是十几小时前建的，它的
-    // updatedAt / 末条消息时间都不是这次活动的起点，只能当拿不到活动起点时的兜底。
+    // 那一刻（后端从转录给出的 activitySince）。打开着对话面板开始新一轮时，convCache 里
+    // 的 activitySince 可能还停在上一轮，取与当前流起点的较新值，免得新轮显示上一轮的年龄。
     const activitySince = looked.activitySince ?? 0;
+    const activeSince =
+      state === "running" || state === "waiting"
+        ? Math.max(activitySince, stream?.streamStartedAt ?? 0)
+        : 0;
     const since =
-      activitySince > 0 && (state === "running" || state === "waiting")
-        ? activitySince
+      activeSince > 0
+        ? activeSince
         : stream?.streamStartedAt ||
           meta?.lastMessageAt ||
           looked.updatedAt ||

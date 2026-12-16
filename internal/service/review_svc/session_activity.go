@@ -91,7 +91,9 @@ type sessionActivityDetail struct {
 
 // lookupSessionActivityDetail 从会话持久化转录的最后一条 assistant 消息里提取单行
 // pendingAsk（waiting 态）或 latestStep（running 态），并给出这次活动的起点：
-//   - waiting 且这条消息里还有待回答的块 → 就是提出问题的这一刻；
+//   - 若最新消息是 user（新一轮刚由用户发起，assistant 尚未落库）→ 不借用上一轮的
+//     assistant 块，起点即该条 user 消息落库的时刻；
+//   - waiting 且当前轮 assistant 消息里还有待回答的块 → 提出问题的这一刻；
 //   - 其余情形 → 这一轮开跑的时刻（见 sessionTurnStart）。
 //
 // 读取或解码失败时记一次 warn 并返回空串，让活动行按规格降级展示基础状态。
@@ -105,6 +107,18 @@ func lookupSessionActivityDetail(ctx context.Context, sessionID int64, agentStat
 	if err != nil {
 		logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to load latest assistant message",
 			zap.Int64("sessionId", sessionID), zap.Error(err))
+		return out
+	}
+	userMsg, userErr := msgRepo.LatestBeforeSeq(ctx, sessionID, "user", math.MaxInt32)
+	if userErr != nil {
+		logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to load turn start message",
+			zap.Int64("sessionId", sessionID), zap.Error(userErr))
+	}
+	// 最新消息是 user（userMsg.Seq > msg.Seq）：上一轮 assistant 已结束，不借用它的步骤、提问或起点。
+	if userMsg != nil && (msg == nil || userMsg.Seq > msg.Seq) {
+		if userMsg.Createtime > 0 {
+			out.since = userMsg.Createtime
+		}
 		return out
 	}
 	if msg != nil {
@@ -126,28 +140,21 @@ func lookupSessionActivityDetail(ctx context.Context, sessionID int64, agentStat
 		out.since = msg.Createtime
 		return out
 	}
-	out.since = sessionTurnStart(ctx, sessionID, msg)
+	out.since = sessionTurnStart(msg, userMsg)
 	return out
 }
 
-// sessionTurnStart 求当前这一轮开跑的时刻（unix ms）。用户发起的一轮从触发它的那条
-// user 消息算起；自主续轮（后台任务、断线补齐、外部唤醒）没有新的 user 消息，就从这
-// 一轮的 assistant 消息算起。两者都拿不到时返回 0，交给调用方回退。
+// sessionTurnStart 求当前这一轮开跑的时刻（unix ms）。自主续轮（后台任务、断线补齐、
+// 外部唤醒）从这一轮的 assistant 消息算起；用户发起的一轮从触发它的那条 user 消息算起。
+// 两者都拿不到时返回 0，交给调用方回退。
 //
 // 注意消息的 Updatetime 是块版本号而不是时间，只有 Createtime 能当时间用。
-func sessionTurnStart(ctx context.Context, sessionID int64, msg *transcript_entity.Message) int64 {
+func sessionTurnStart(msg, userMsg *transcript_entity.Message) int64 {
 	if msg != nil && strings.TrimSpace(msg.TurnTrigger) != "" {
 		return msg.Createtime
 	}
-	msgRepo := transcript_repo.Message()
-	if msgRepo != nil {
-		userMsg, err := msgRepo.LatestBeforeSeq(ctx, sessionID, "user", math.MaxInt32)
-		if err != nil {
-			logger.Ctx(ctx).Warn("review_svc.LookupConversations: failed to load turn start message",
-				zap.Int64("sessionId", sessionID), zap.Error(err))
-		} else if userMsg != nil && userMsg.Createtime > 0 {
-			return userMsg.Createtime
-		}
+	if userMsg != nil && userMsg.Createtime > 0 {
+		return userMsg.Createtime
 	}
 	if msg == nil {
 		return 0
