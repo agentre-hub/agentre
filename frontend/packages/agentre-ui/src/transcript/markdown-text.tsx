@@ -64,7 +64,8 @@ export type MarkdownInlineSegment<T> =
 // 注意用方法简写签名(而非箭头属性):strictFunctionTypes 对方法参数做双变检查,
 // 让 Decorator<具体 T> 可以赋给组件 props 的 Decorator<unknown>。
 export type MarkdownInlineDecorator<T = unknown> = {
-  tokenize(text: string): MarkdownInlineSegment<T>[];
+  /** parentTag 是文本节点所在元素的标签名（根节点下为 undefined），供按上下文决定如何切分。 */
+  tokenize(text: string, parentTag?: string): MarkdownInlineSegment<T>[];
   render(data: T): React.ReactNode;
 };
 
@@ -85,7 +86,10 @@ const INLINE_TOKEN_TAG = "markdown-inline-token";
 // properties.payload,由 components 映射里的同名条目渲染回 React 节点。
 function decorateHastText(
   node: HastNode,
-  tokenize: (text: string) => MarkdownInlineSegment<unknown>[],
+  tokenize: (
+    text: string,
+    parentTag?: string,
+  ) => MarkdownInlineSegment<unknown>[],
 ): void {
   if (
     node.type === "element" &&
@@ -102,7 +106,7 @@ function decorateHastText(
       i += 1;
       continue;
     }
-    const segments = tokenize(child.value);
+    const segments = tokenize(child.value, node.tagName);
     if (!segments.some((s) => s.type === "token")) {
       i += 1;
       continue;
@@ -123,7 +127,10 @@ function decorateHastText(
 }
 
 function rehypeInlineTokens(
-  tokenize: (text: string) => MarkdownInlineSegment<unknown>[],
+  tokenize: (
+    text: string,
+    parentTag?: string,
+  ) => MarkdownInlineSegment<unknown>[],
 ) {
   return () => (tree: HastNode) => {
     decorateHastText(tree, tokenize);

@@ -14,6 +14,7 @@ const {
   reviewAttachmentURLMock,
   reviewAttachmentTextMock,
   reviewAddReviewerMock,
+  reviewRemoveReviewerMock,
   reviewResumeWorkMock,
   eventHandlers,
 } = vi.hoisted(() => ({
@@ -27,6 +28,7 @@ const {
   reviewAttachmentURLMock: vi.fn(),
   reviewAttachmentTextMock: vi.fn(),
   reviewAddReviewerMock: vi.fn(),
+  reviewRemoveReviewerMock: vi.fn(),
   reviewResumeWorkMock: vi.fn(),
   eventHandlers: new Map<string, Set<(payload: unknown) => void>>(),
 }));
@@ -55,6 +57,7 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
     ReviewAttachmentURL: reviewAttachmentURLMock,
     ReviewAttachmentText: reviewAttachmentTextMock,
     ReviewAddReviewer: reviewAddReviewerMock,
+    ReviewRemoveReviewer: reviewRemoveReviewerMock,
     ReviewResumeWork: reviewResumeWorkMock,
     ReviewPendingCommits: vi.fn().mockResolvedValue({ count: 0 }),
     ProjectListTree: vi.fn().mockResolvedValue([]),
@@ -982,6 +985,32 @@ describe("review-ports-desktop", () => {
     await expect(
       ports.setReviewer("rev-1", "ag-1", true),
     ).resolves.toBeUndefined();
+  });
+
+  it("Given removing the last pending reviewer approves the review, When the approval message to the origin is queued or fails, Then the port tracks it like any other delivery", async () => {
+    // 移开最后一个待审者让审阅变为通过时，后端会把「审阅已通过」投递给来源会话（与网页端同一处理）：
+    // 排队的要能撤回，失败要让用户知道。
+    const ports = createDesktopReviewPorts();
+    reviewRemoveReviewerMock.mockResolvedValue({
+      delivery: { state: "failed", err: "origin offline" },
+    });
+    await expect(ports.setReviewer("rev-1", "ag-1", false)).rejects.toThrow(
+      "origin offline",
+    );
+
+    reviewRemoveReviewerMock.mockResolvedValue({
+      delivery: {
+        state: "queued",
+        sessionId: 77,
+        queueId: "q-approved",
+        text: "审阅已通过",
+      },
+    });
+    await expect(
+      ports.setReviewer("rev-1", "ag-1", false),
+    ).resolves.toBeUndefined();
+    const queued = useQueuedMessagesStore.getState().queuedBySession.get(77);
+    expect(queued?.items.map((it) => it.id)).toContain("q-approved");
   });
 
   it("Given a Wails binding rejects with a coded string, When a port action fails, Then the port rejects with an Error carrying only the localized message", async () => {

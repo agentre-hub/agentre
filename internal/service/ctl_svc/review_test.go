@@ -773,6 +773,20 @@ func TestReview_OpenThread_WholeFilePathNamesCodeFileVsAttachment(t *testing.T) 
 		assert.Equal(t, "notes body\n", blob)
 	})
 
+	// 代码文件没有整文件评论，所以整文件评论只可能指同名附件：仓库里恰好也有 notes.md 时，
+	// 不能把它当代码文件拒掉（attachment: 前缀在整文件位置上也不带任何区分）。
+	t.Run("attachment sharing its name with a repo file is still commented as a whole file", func(t *testing.T) {
+		rev, h, _ := newRev()
+		rev.fileAtFn = func(string, string) (*review_svc.FileAtResult, error) {
+			return &review_svc.FileAtResult{Exists: true, Content: []byte("# repo notes\n")}, nil
+		}
+		res := openWholeFile(t, h, "notes.md")
+		require.Nil(t, res.GetRefusal())
+		require.NotNil(t, rev.openReq)
+		assert.Equal(t, sharedreview.AnchorFile, rev.openReq.Anchor)
+		assert.Equal(t, "notes.md", rev.openReq.Path)
+	})
+
 	t.Run("host unavailable does not block a whole-file comment on a real attachment", func(t *testing.T) {
 		att := newFakeAttachmentGateway()
 		savedAtt, err := att.Put(context.Background(), strings.NewReader("notes body\n"), "notes.md", "text/markdown")

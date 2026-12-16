@@ -316,6 +316,52 @@ describe("Review prose soft line breaks and origin title clamping", () => {
     expect(br?.nextElementSibling).toHaveTextContent("@Reviewer");
   });
 
+  it("Given lines that start and end with inline markup When rendered Then the newline between them still becomes a break", async () => {
+    // 两行都是反引号路径时，换行单独成一个只含 "\n" 的文本节点（夹在两个 <code> 之间），
+    // 不能因为它是纯空白就当成块级元素之间的换行放过。
+    const detail = makeDetail({
+      id: "rev-inline-lines",
+      threads: [
+        makeThread({
+          id: "th-inline-lines",
+          messages: [
+            {
+              id: "m-1",
+              author: SAMPLE_AGENT,
+              at: 1000,
+              body: "`src/a.ts`\n`src/b.ts`",
+            },
+            {
+              id: "m-2",
+              author: SAMPLE_AGENT,
+              at: 2000,
+              body: "**Fix**\n**Then**",
+            },
+          ],
+        }),
+      ],
+      timeline: [{ id: "e-1", at: 1000, actor: SAMPLE_AGENT, kind: "created" }],
+    });
+    const ports = createMockPorts({ get: vi.fn().mockResolvedValue(detail) });
+    renderWithI18n(
+      <ReviewDetailPage
+        id="rev-inline-lines"
+        ports={ports}
+        nav={createMockNav()}
+      />,
+    );
+
+    const messages = await screen.findAllByTestId("thread-message");
+    const codeBr = messages[0].querySelector("p br");
+    expect(codeBr).not.toBeNull();
+    expect(codeBr?.previousElementSibling).toHaveTextContent("src/a.ts");
+    expect(codeBr?.nextElementSibling).toHaveTextContent("src/b.ts");
+    const strongBr = messages[1].querySelector("p br");
+    expect(strongBr).not.toBeNull();
+    expect(strongBr?.previousElementSibling).toHaveTextContent("Fix");
+    expect(strongBr?.nextElementSibling).toHaveTextContent("Then");
+  });
+
   it("Given a very long multi-line origin session title When rendered in info sidebar Then it is clamped, hover keeps full title, and link stays clickable", async () => {
     const nav = createMockNav();
     const longTitle = `${"第一段很长很长的会话标题".repeat(8)}\n\n${"第二段也很长".repeat(8)}`;

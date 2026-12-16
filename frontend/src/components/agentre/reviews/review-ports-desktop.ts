@@ -1733,13 +1733,12 @@ export function createDesktopReviewPorts(): ReviewPorts {
         agentSyncId: agentId,
         kind: "agent",
       } as appModels.ReviewReviewerRequest;
-      if (on) {
-        const res = await ReviewAddReviewer(req);
-        recordQueuedDeliveries(res?.delivery, res?.deliveries);
-        throwIfUndelivered(mapDelivery(res?.delivery));
-      } else {
-        await ReviewRemoveReviewer(req);
-      }
+      // 移开最后一个待审者让审阅通过时，后端同样会投递「审阅已通过」给来源会话。
+      const res = on
+        ? await ReviewAddReviewer(req)
+        : await ReviewRemoveReviewer(req);
+      recordQueuedDeliveries(res?.delivery, res?.deliveries);
+      throwIfUndelivered(mapDelivery(res?.delivery));
     },
 
     async withdraw(id: string, messageId: string): Promise<WithdrawResult> {

@@ -177,30 +177,58 @@ func (m *chatMessenger) runSessionWatch(sessionID int64, entry *sessionWatchEntr
 		}
 	}()
 
+	// 节流窗口内被压下的工具结果在窗口到期时补发一次：之后若是一条长时间运行的工具，
+	// 不会再有任何事件，活动行不能停在旧的一步。任何一次通知都会顺带清掉待补发。
 	var lastToolNotify time.Time
-	for ev := range ch {
-		switch ev.Kind {
-		case chat_svc.StreamSessionStatus:
-			if ev.SessionStatus != nil && (ev.SessionStatus.AgentStatus != "" || ev.SessionStatus.NeedsAttention) {
-				notifyLive()
-			}
-		case chat_svc.StreamToolPermissionRequest,
-			chat_svc.StreamAskUserQuestion,
-			chat_svc.StreamExecApproval:
+	var trailing *time.Timer
+	var trailingC <-chan time.Time
+	stopTrailing := func() {
+		if trailing != nil {
+			trailing.Stop()
+			trailing, trailingC = nil, nil
+		}
+	}
+	defer stopTrailing()
+	emit := func() {
+		stopTrailing()
+		notifyLive()
+	}
+	for {
+		select {
+		case <-trailingC:
+			trailing, trailingC = nil, nil
+			lastToolNotify, _ = currentToolResultThrottle()
 			notifyLive()
-		case chat_svc.StreamToolResult:
-			// 高频工具调用按会话节流，避免每完成一步就驱动前端重查转录。
-			now, interval := currentToolResultThrottle()
-			if lastToolNotify.IsZero() || interval <= 0 || now.Sub(lastToolNotify) >= interval {
-				lastToolNotify = now
-				notifyLive()
+		case ev, ok := <-ch:
+			if !ok {
+				return
 			}
-		case chat_svc.StreamDone,
-			chat_svc.StreamError,
-			chat_svc.StreamAborted,
-			chat_svc.StreamClosed:
-			notifyLive()
-			return
+			switch ev.Kind {
+			case chat_svc.StreamSessionStatus:
+				if ev.SessionStatus != nil && (ev.SessionStatus.AgentStatus != "" || ev.SessionStatus.NeedsAttention) {
+					emit()
+				}
+			case chat_svc.StreamToolPermissionRequest,
+				chat_svc.StreamAskUserQuestion,
+				chat_svc.StreamExecApproval:
+				emit()
+			case chat_svc.StreamToolResult:
+				// 高频工具调用按会话节流，避免每完成一步就驱动前端重查转录。
+				now, interval := currentToolResultThrottle()
+				if lastToolNotify.IsZero() || interval <= 0 || now.Sub(lastToolNotify) >= interval {
+					lastToolNotify = now
+					emit()
+				} else if trailing == nil {
+					trailing = time.NewTimer(interval - now.Sub(lastToolNotify))
+					trailingC = trailing.C
+				}
+			case chat_svc.StreamDone,
+				chat_svc.StreamError,
+				chat_svc.StreamAborted,
+				chat_svc.StreamClosed:
+				emit()
+				return
+			}
 		}
 	}
 }

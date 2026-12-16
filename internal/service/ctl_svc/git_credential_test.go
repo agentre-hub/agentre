@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
@@ -243,8 +244,10 @@ type fakeGitCredentialServer struct {
 	stateErr error
 	repos    []server_svc.GitRepoInfo
 	reposErr error
-	cred     *server_svc.GitCredential
-	credErr  error
+	// reposBlock 让仓库列表一直挂到 ctx 结束。
+	reposBlock bool
+	cred       *server_svc.GitCredential
+	credErr    error
 }
 
 func (f *fakeGitCredentialServer) GetState(context.Context) (*server_state_entity.ServerState, error) {
@@ -255,7 +258,11 @@ func (f *fakeGitCredentialServer) MintGitCredentials(context.Context) (*server_s
 	return f.cred, f.credErr
 }
 
-func (f *fakeGitCredentialServer) ListGitRepos(context.Context) ([]server_svc.GitRepoInfo, error) {
+func (f *fakeGitCredentialServer) ListGitRepos(ctx context.Context) ([]server_svc.GitRepoInfo, error) {
+	if f.reposBlock {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	return f.repos, f.reposErr
 }
 
@@ -291,6 +298,34 @@ func TestServerGitCredentialMinter_PublicURLsFromHostedRepos(t *testing.T) {
 			t.Fatalf("PublicURLs = %v", got.PublicURLs)
 		}
 		if got.Password != "agr_git_minted" {
+			t.Fatalf("unexpected credential: %+v", got)
+		}
+	})
+
+	// 凭据助手整体只有 4 秒：列表慢时不能把已签好的凭据一起拖超时。
+	t.Run("托管仓库列表迟迟不回时按短超时放弃，凭据照常返回", func(t *testing.T) {
+		prevTimeout := gitCredentialRepoListTimeout
+		gitCredentialRepoListTimeout = 50 * time.Millisecond
+		t.Cleanup(func() { gitCredentialRepoListTimeout = prevTimeout })
+		server_svc.SetDefault(&fakeGitCredentialServer{
+			state: &server_state_entity.ServerState{
+				ServerURL: "https://app.agentrehub.com", ServerUserID: 7, DeviceID: 42, KeychainAccount: "k",
+			},
+			//nolint:gosec // G101: 单测假凭据，非真实密钥
+			cred:       &server_svc.GitCredential{Username: "agentre", Password: "agr_git_minted", ExpiresAt: 123},
+			reposBlock: true,
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		started := time.Now()
+		got, err := ServerGitCredentialMinter().MintGitCredential(ctx)
+		if err != nil {
+			t.Fatalf("MintGitCredential: %v", err)
+		}
+		if elapsed := time.Since(started); elapsed > time.Second {
+			t.Fatalf("MintGitCredential waited %v for the repo list", elapsed)
+		}
+		if got.Password != "agr_git_minted" || len(got.PublicURLs) != 0 {
 			t.Fatalf("unexpected credential: %+v", got)
 		}
 	})

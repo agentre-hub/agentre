@@ -387,6 +387,58 @@ func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
 			cancelMu.Unlock()
 		})
 
+		// 窗口内被压下的工具结果不能就此丢掉：之后接着是一条要跑几分钟的工具时，不会再有任何事件，
+		// 活动行会一直停在旧的一步。窗口到期补发一次；终态之后不再补发。
+		Convey("When 节流窗口内的工具结果被压下且之后没有新事件，Then 窗口到期补发一次 review_live", func() {
+			evCh := make(chan chat_svc.ChatStreamEvent, 16)
+			var cancelOnce sync.Once
+			fakeChat := &fakeChatSvc{
+				sendFn: func(_ context.Context, _ *chat_svc.SendRequest) (*chat_svc.SendResponse, error) {
+					return &chat_svc.SendResponse{SessionID: 43}, nil
+				},
+				subscribeFn: func(int64) (<-chan chat_svc.ChatStreamEvent, func()) {
+					return evCh, func() { cancelOnce.Do(func() { close(evCh) }) }
+				},
+			}
+			mockSess.EXPECT().Find(ctx, int64(43)).Return(&chat_entity.Session{
+				ID: 43, ConversationID: "conv-rev-43", AgentID: 2, Title: "Review",
+			}, nil)
+			restoreThrottle := review_svc.SetToolResultNotifyThrottleForTest(150*time.Millisecond, time.Now)
+			t.Cleanup(restoreThrottle)
+
+			m := review_svc.NewChatMessenger(fakeChat)
+			res := m.Deliver(ctx, review_svc.DeliveryTarget{Role: review_svc.DeliveryRoleReviewer, AgentID: 2, ProjectID: 3}, "请审阅", nil)
+			So(res.State, ShouldEqual, review_svc.DeliveryStateSent)
+
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-1"}
+			_, ok := waitForNotify()
+			So(ok, ShouldBeTrue)
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-2"}
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-3"}
+			got, ok := waitForNotify()
+			So(ok, ShouldBeTrue)
+			So(got, ShouldResemble, []string{review_svc.LiveChangedEvent})
+			select {
+			case extra := <-notifyCh:
+				t.Fatalf("suppressed results must be flushed once, got another %v", extra)
+			case <-time.After(300 * time.Millisecond):
+			}
+
+			// 压下之后马上结束：终态立即通知，不再有补发。
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-4"}
+			_, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-5"}
+			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamDone}
+			_, ok = waitForNotify()
+			So(ok, ShouldBeTrue)
+			select {
+			case extra := <-notifyCh:
+				t.Fatalf("no flush after the turn ended, got %v", extra)
+			case <-time.After(300 * time.Millisecond):
+			}
+		})
+
 		Convey("When 已有会话重复投递与投递失败时，Then 同会话去重订阅且失败不泄漏订阅", func() {
 			evCh := make(chan chat_svc.ChatStreamEvent, 8)
 			subCalls := 0

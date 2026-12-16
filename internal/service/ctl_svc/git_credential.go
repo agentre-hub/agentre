@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/pkg/gitorigin"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 )
 
@@ -40,6 +41,9 @@ type gitCredentialSource interface {
 	ListGitRepos(ctx context.Context) ([]server_svc.GitRepoInfo, error)
 }
 
+// gitCredentialRepoListTimeout 限制签发凭据时顺带查托管仓库公开源站的时间：凭据助手整体只有 4 秒。
+var gitCredentialRepoListTimeout = 1500 * time.Millisecond
+
 type serverGitCredentialMinter struct{}
 
 // ServerGitCredentialMinter 返回面向 server_svc.Server() 的生产实现。
@@ -66,9 +70,11 @@ func (serverGitCredentialMinter) MintGitCredential(ctx context.Context) (*GitCre
 		return nil, err
 	}
 	var publicURLs []string
-	if repos, listErr := src.ListGitRepos(ctx); listErr == nil {
+	listCtx, cancelList := context.WithTimeout(ctx, gitCredentialRepoListTimeout)
+	if repos, listErr := src.ListGitRepos(listCtx); listErr == nil {
 		publicURLs = hostedRepoPublicOrigins(repos)
 	}
+	cancelList()
 	return &GitCredential{
 		ServerURL:  strings.TrimRight(strings.TrimSpace(st.ServerURL), "/"),
 		PublicURLs: publicURLs,
@@ -79,28 +85,12 @@ func (serverGitCredentialMinter) MintGitCredential(ctx context.Context) (*GitCre
 }
 
 // hostedRepoPublicOrigins 从 server 返回的托管仓库地址提取 scheme://host 源站（去重）。
-// 相对地址（server 未配 public_url）不产生源站，绝不凭空构造地址。
 func hostedRepoPublicOrigins(repos []server_svc.GitRepoInfo) []string {
-	seen := make(map[string]struct{}, len(repos))
-	out := make([]string, 0, len(repos))
+	urls := make([]string, 0, len(repos))
 	for _, repo := range repos {
-		u, err := url.Parse(strings.TrimSpace(repo.URL))
-		if err != nil || u.Host == "" {
-			continue
-		}
-		scheme := strings.ToLower(u.Scheme)
-		if scheme != "http" && scheme != "https" {
-			continue
-		}
-		origin := scheme + "://" + u.Host
-		key := strings.ToLower(origin)
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, origin)
+		urls = append(urls, repo.URL)
 	}
-	return out
+	return gitorigin.PublicOrigins(urls)
 }
 
 // serveGitCredential 向已鉴权的握手或存活会话返回短期 git 凭据（仅用于 /git/*，1 小时内可 push 当前账号仓库）。

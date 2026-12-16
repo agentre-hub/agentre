@@ -45,7 +45,8 @@ func (s *service) PutAttachment(ctx context.Context, sha256Hex string, body io.R
 		if _, err := body.Seek(0, io.SeekStart); err != nil {
 			return fmt.Errorf("server: rewind attachment body: %w", err)
 		}
-		return s.getClient().putAttachmentRaw(ctx, path, body, size)
+		// NopCloser：传输层发完会关掉 io.Closer 请求体，调用方的 *os.File 被关了 401 后就倒不回去。
+		return s.getClient().putAttachmentRaw(ctx, path, io.NopCloser(body), size)
 	})
 }
 

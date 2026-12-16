@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 
@@ -91,6 +92,22 @@ func TestPutAttachment(t *testing.T) {
 		So(err, ShouldBeNil)
 		So(putCalls.Load(), ShouldEqual, int32(2))
 		So(secondBody, ShouldResemble, payload)
+
+		Convey("上传队列传的是 *os.File：传输层发完会关掉请求体，重试前倒回不能失败", func() {
+			putCalls.Store(0)
+			secondBody = nil
+			f, ferr := os.CreateTemp(t.TempDir(), "att-*")
+			So(ferr, ShouldBeNil)
+			defer func() { _ = f.Close() }()
+			_, ferr = f.Write(payload)
+			So(ferr, ShouldBeNil)
+			_ = kc.Set(st.KeychainAccount, "rt-1")
+
+			err := attachmentClient(svc).PutAttachment(context.Background(), hash, f, int64(len(payload)))
+			So(err, ShouldBeNil)
+			So(putCalls.Load(), ShouldEqual, int32(2))
+			So(secondBody, ShouldResemble, payload)
+		})
 	})
 
 	Convey("PutAttachment 正确映射 413 too_large、507 quota、未登录与不可达", t, func() {

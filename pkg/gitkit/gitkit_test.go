@@ -262,6 +262,39 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+// 分支与同名标签并存时，分支名要解析成分支：git 的消歧顺序是 refs/tags 先于 refs/heads，
+// 不处理的话审阅会把标签那次提交记成 head，合并时按 refs/heads/<name> 比对永远 source_moved。
+func TestResolveBranchSharingNameWithTag(t *testing.T) {
+	ctx := context.Background()
+	dir := initTestRepo(t)
+	writeRepoFile(t, dir, "a.txt", []byte("hello\n"))
+	mainSHA := commitAll(t, dir, "init")
+	testGit(t, dir, nil, "tag", "release", mainSHA)
+	testGit(t, dir, nil, "checkout", "-q", "-b", "release")
+	writeRepoFile(t, dir, "b.txt", []byte("feature\n"))
+	branchSHA := commitAll(t, dir, "feature")
+	r := gitkit.Repo{Dir: dir}
+
+	got, err := r.Resolve(ctx, "release")
+	if err != nil {
+		t.Fatalf("Resolve(release): %v", err)
+	}
+	if got != branchSHA {
+		t.Fatalf("Resolve(release) = %q, want branch %q (tag points at %q)", got, branchSHA, mainSHA)
+	}
+	rng, err := r.Changes(ctx, "main", "release", gitkit.RangeMergeBase)
+	if err != nil {
+		t.Fatalf("Changes: %v", err)
+	}
+	if rng.Head != branchSHA || len(rng.Files) != 1 {
+		t.Fatalf("Changes head = %q files = %d, want %q and 1 file", rng.Head, len(rng.Files), branchSHA)
+	}
+	// 显式写 refs/tags/ 仍然得到标签。
+	if got, err := r.Resolve(ctx, "refs/tags/release"); err != nil || got != mainSHA {
+		t.Fatalf("Resolve(refs/tags/release) = %q, %v; want %q", got, err, mainSHA)
+	}
+}
+
 func TestCommits(t *testing.T) {
 	ctx := context.Background()
 	dir := initTestRepo(t)

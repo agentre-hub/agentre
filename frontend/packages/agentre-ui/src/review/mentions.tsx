@@ -237,6 +237,24 @@ type MentionSegment =
   | { type: "text"; value: string }
   | { type: "token"; data: MentionToken };
 
+/** 只装行内内容的元素：其中的纯换行文本节点是正文软换行，而不是块级元素之间的分隔。 */
+const PHRASING_PARENTS = new Set([
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "a",
+  "strong",
+  "em",
+  "del",
+  "span",
+  "td",
+  "th",
+]);
+
 /** 审阅评论 / 回复 / 整体意见 / 交付说明按 GitHub 评论习惯保留单个换行（其余聊天 markdown 不启用）。 */
 function pushLineBreakSegments(out: MentionSegment[], text: string) {
   for (const part of text.split(/(\r?\n)/)) {
@@ -258,10 +276,13 @@ export function MentionText({ text }: { text: string }) {
     const re =
       names.length > 0 ? new RegExp(`(@(?:${names.join("|")}))`) : null;
     return {
-      tokenize: (s: string): MentionSegment[] => {
+      tokenize: (s: string, parentTag?: string): MentionSegment[] => {
         // 块级元素之间的空白文本节点（只含换行）不是正文软换行，原样保留；否则会变成多余的 <br>，甚至插进 ul / table / tbody 等非法嵌套位置。
+        // 按所在元素判断：段落等行内内容里夹在两个行内元素（`a` / **b** / 链接）之间的纯换行节点是正文软换行。
         // 必须对整段 hast 文本节点判断：两个 mention 之间的换行去掉 mention 后也是纯空白，但它是正文软换行。
-        if (!s.trim()) return [{ type: "text", value: s }];
+        if (!s.trim() && !(parentTag && PHRASING_PARENTS.has(parentTag))) {
+          return [{ type: "text", value: s }];
+        }
         const out: MentionSegment[] = [];
         const chunks = re ? s.split(re).filter(Boolean) : [s];
         for (const chunk of chunks) {

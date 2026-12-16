@@ -63,6 +63,22 @@ func (r Repo) Resolve(ctx context.Context, ref string) (string, error) {
 		return "", err
 	}
 
+	// 裸分支名优先按 refs/heads/ 解析：git 的消歧顺序里 refs/tags 先于 refs/heads，
+	// 分支与同名标签并存时直接 rev-parse 会拿到标签。完整 SHA 与 refs/ 全名不走这一步。
+	if !strings.HasPrefix(ref, "refs/") && !isFullHexSHA(ref) {
+		br, brErr := r.run(ctx, runOpts{readOnly: true},
+			"rev-parse", "--verify", "--quiet", "--end-of-options", "refs/heads/"+ref+"^{commit}",
+		)
+		if brErr != nil {
+			return "", brErr
+		}
+		if br.err == nil {
+			if sha := strings.TrimSpace(string(br.stdout)); sha != "" {
+				return sha, nil
+			}
+		}
+	}
+
 	res, err := r.run(ctx, runOpts{readOnly: true},
 		"rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}",
 	)
@@ -86,6 +102,19 @@ func (r Repo) Resolve(ctx context.Context, ref string) (string, error) {
 		return "", &Error{Code: ErrCodeRefNotFound, Detail: fmt.Sprintf("ref %q not found", ref)}
 	}
 	return sha, nil
+}
+
+// isFullHexSHA 判断 ref 是否是完整的 SHA-1 / SHA-256 十六进制串。
+func isFullHexSHA(ref string) bool {
+	if len(ref) != 40 && len(ref) != 64 {
+		return false
+	}
+	for _, c := range ref {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // Commits 返回 base..head 之间的提交列表，按最新在前排序，时间戳为 Unix 毫秒。

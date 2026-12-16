@@ -766,7 +766,12 @@ func (h *ctlHandler) execOpenThread(ctx context.Context, actor review_svc.Actor,
 		}
 		req.AttachmentSHA256 = att.SHA256
 	case sharedreview.AnchorFile:
-		// 路径是代码文件时与按行评论同一优先级：代码优先于同名附件；代码文件没有整文件评论，提示需要行号。
+		// 代码文件没有整文件评论，整文件评论只可能指附件：本轮有这个附件就评论它（仓库里同名文件不算冲突）；
+		// 没有这个附件而路径是代码文件时，提示需要行号。
+		if att := findRoundAttachment(detail, detail.Review.Round, path); att != nil {
+			req.AttachmentSHA256 = att.SHA256
+			break
+		}
 		if detail.Review.HasCode {
 			if commit := strings.TrimSpace(detail.Review.HeadSHA); commit != "" {
 				file, err := h.resources.Reviews.FileAt(ctx, &review_svc.FileAtRequest{
@@ -775,7 +780,7 @@ func (h *ctlHandler) execOpenThread(ctx context.Context, actor review_svc.Actor,
 					Path:      path,
 				})
 				if err != nil {
-					// 宿主不可用时整份附件的评论仍照常可用，回退按附件名查找；能确定是代码文件才拒绝。
+					// 宿主不可用时确定不了是不是代码文件，按「附件不存在」回答。
 					var hostErr *review_svc.HostUnavailableError
 					if !errors.As(err, &hostErr) {
 						return errorToActionResult(err)
@@ -785,11 +790,7 @@ func (h *ctlHandler) execOpenThread(ctx context.Context, actor review_svc.Actor,
 				}
 			}
 		}
-		att := findRoundAttachment(detail, detail.Review.Round, path)
-		if att == nil {
-			return refusalResult("not_found", fmt.Sprintf("attachment %q not found in current round", path))
-		}
-		req.AttachmentSHA256 = att.SHA256
+		return refusalResult("not_found", fmt.Sprintf("attachment %q not found in current round", path))
 	case sharedreview.AnchorChecklist:
 		if req.ItemID == "" {
 			return refusalResult("invalid_input", "checklist item id is required")
