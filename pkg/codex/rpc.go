@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
+	"github.com/agentre-hub/agentre/internal/pkg/orderedpipe"
 )
 
 type rpcError struct {
@@ -81,8 +82,9 @@ type appClient struct {
 	// 当作有意的关闭;但此时还不丢帧 —— 进程退出前写出的输出要照常送到消费方。
 	terminating atomic.Bool
 	// dispatchDone 在 dispatchIncoming 退出时关闭(测试里手搓的 appClient 可为 nil)。
-	dispatchDone chan struct{}
-	stderr       *lockedBuffer
+	dispatchDone  chan struct{}
+	stderr        *lockedBuffer
+	sessionEvents *orderedpipe.Pipe[Event]
 	// rawSink 若非 nil,readLoop 每读到一行原始 stdout 就同步回调一次。见 Client.rawSink。
 	rawSink func([]byte)
 }
@@ -93,15 +95,16 @@ func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions,
 		return nil, err
 	}
 	c := &appClient{
-		proc:         proc,
-		pending:      map[string]chan rpcResponse{},
-		incoming:     make(chan appInbound),
-		queueSig:     make(chan struct{}, 1),
-		done:         make(chan struct{}),
-		stop:         make(chan struct{}),
-		stderr:       &lockedBuffer{},
-		dispatchDone: make(chan struct{}),
-		rawSink:      rawSink,
+		proc:          proc,
+		pending:       map[string]chan rpcResponse{},
+		incoming:      make(chan appInbound),
+		queueSig:      make(chan struct{}, 1),
+		done:          make(chan struct{}),
+		stop:          make(chan struct{}),
+		stderr:        &lockedBuffer{},
+		dispatchDone:  make(chan struct{}),
+		sessionEvents: orderedpipe.New[Event](),
+		rawSink:       rawSink,
 	}
 	go func() { _, _ = io.Copy(c.stderr, proc.Stderr()) }()
 	go c.dispatchIncoming()
@@ -111,6 +114,12 @@ func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions,
 
 func (c *appClient) Incoming() <-chan appInbound { return c.incoming }
 func (c *appClient) Done() <-chan struct{}       { return c.done }
+func (c *appClient) SessionEvents() <-chan Event {
+	if c == nil || c.sessionEvents == nil {
+		return nil
+	}
+	return c.sessionEvents.Out()
+}
 
 func (c *appClient) Err() error {
 	c.doneMu.Lock()
@@ -231,6 +240,9 @@ scan:
 	c.setDoneErr(readErr)
 	c.failPending(failErr)
 	c.closeIncomingQueue()
+	if c.sessionEvents != nil {
+		c.sessionEvents.Close()
+	}
 	close(c.done)
 }
 
@@ -254,12 +266,58 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 	if msg.Method == "" {
 		return true
 	}
+	if len(msg.ID) == 0 && c.tryHandleSessionNotification(msg.Method, msg.Params) {
+		return true
+	}
 	in := appInbound{Kind: appInboundNotification, Method: msg.Method, Params: append(json.RawMessage(nil), msg.Params...)}
 	if len(msg.ID) > 0 {
 		in.Kind = appInboundRequest
 		in.ID = append(json.RawMessage(nil), msg.ID...)
 	}
 	return c.enqueueIncoming(in)
+}
+
+func (c *appClient) tryHandleSessionNotification(method string, params json.RawMessage) bool {
+	switch method {
+	case appMethodThreadNameUpdated:
+		var p struct {
+			ThreadID   string  `json:"threadId"`
+			ThreadName *string `json:"threadName"`
+		}
+		if err := json.Unmarshal(params, &p); err == nil && p.ThreadName != nil {
+			if name := strings.TrimSpace(*p.ThreadName); name != "" && c.sessionEvents != nil {
+				c.sessionEvents.Push(Event{
+					Kind:      EventSessionTitleChanged,
+					SessionID: p.ThreadID,
+					Text:      name,
+					Raw:       append(json.RawMessage(nil), params...),
+				})
+			}
+		}
+		return true
+	case appMethodThreadPredictionUpdated:
+		var p struct {
+			ThreadID     string `json:"threadId"`
+			SourceTurnID string `json:"sourceTurnId"`
+			Result       struct {
+				Type string  `json:"type"`
+				Text *string `json:"text"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(params, &p); err == nil && p.Result.Type == "completed" && p.Result.Text != nil {
+			if text := strings.TrimSpace(*p.Result.Text); text != "" && c.sessionEvents != nil {
+				c.sessionEvents.Push(Event{
+					Kind:      EventPromptSuggestion,
+					SessionID: p.ThreadID,
+					Text:      text,
+					Raw:       append(json.RawMessage(nil), params...),
+				})
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 // enqueueIncoming keeps stdout reading independent from stream consumption.

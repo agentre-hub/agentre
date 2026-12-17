@@ -21,22 +21,24 @@ import (
 )
 
 type mockPorts struct {
-	depts     *mock_ctl_svc.MockDepartmentService
-	agents    *mock_ctl_svc.MockAgentService
-	projects  *mock_ctl_svc.MockProjectService
-	providers *mock_ctl_svc.MockProviderService
-	engines   *mock_ctl_svc.MockEngineProfileService
-	ports     servicePorts
+	depts       *mock_ctl_svc.MockDepartmentService
+	agents      *mock_ctl_svc.MockAgentService
+	projects    *mock_ctl_svc.MockProjectService
+	providers   *mock_ctl_svc.MockProviderService
+	engines     *mock_ctl_svc.MockEngineProfileService
+	automations *mock_ctl_svc.MockAutomationService
+	ports       servicePorts
 }
 
 func newMockPorts(t *testing.T) *mockPorts {
 	ctrl := gomock.NewController(t)
 	m := &mockPorts{
-		depts:     mock_ctl_svc.NewMockDepartmentService(ctrl),
-		agents:    mock_ctl_svc.NewMockAgentService(ctrl),
-		projects:  mock_ctl_svc.NewMockProjectService(ctrl),
-		providers: mock_ctl_svc.NewMockProviderService(ctrl),
-		engines:   mock_ctl_svc.NewMockEngineProfileService(ctrl),
+		depts:       mock_ctl_svc.NewMockDepartmentService(ctrl),
+		agents:      mock_ctl_svc.NewMockAgentService(ctrl),
+		projects:    mock_ctl_svc.NewMockProjectService(ctrl),
+		providers:   mock_ctl_svc.NewMockProviderService(ctrl),
+		engines:     mock_ctl_svc.NewMockEngineProfileService(ctrl),
+		automations: mock_ctl_svc.NewMockAutomationService(ctrl),
 	}
 	m.ports = servicePorts{
 		departments: func() DepartmentService { return m.depts },
@@ -44,6 +46,7 @@ func newMockPorts(t *testing.T) *mockPorts {
 		projects:    func() ProjectService { return m.projects },
 		providers:   func() ProviderService { return m.providers },
 		engines:     func() EngineProfileService { return m.engines },
+		automations: func() AutomationService { return m.automations },
 	}
 	return m
 }

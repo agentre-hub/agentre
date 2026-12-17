@@ -33,7 +33,9 @@ func ResolvePeerConversation(ctx context.Context, conversationID string) (int64,
 // peerStream 惰性构造这台桌面端的对端出口。惰性是必需的:不少单测直接字面量构造
 // chatSvc,拿不到 NewChat 的构造时机(与 goals() / remotePool() 同一理由)。
 func (s *chatSvc) peerStream() *peerstream.Publisher {
-	s.peerStreamOnce.Do(func() { s.peerStreamImpl = peerstream.New() })
+	s.peerStreamOnce.Do(func() {
+		s.peerStreamImpl = peerstream.New().WithOriginLookup(lookupRegisteredSessionOrigins)
+	})
 	return s.peerStreamImpl
 }
 

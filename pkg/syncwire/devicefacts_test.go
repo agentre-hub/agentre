@@ -29,6 +29,18 @@ func TestDeviceFactsReport_GivenAFullReport_WhenEncoded_ThenItRoundTripsWithCont
 		},
 		SkillPacks: []syncwire.RuntimeSkillPacks{{Runtime: "claudecode", PackIDs: []string{"superpowers@claude-plugins-official"}}},
 		LocalPaths: []syncwire.LocalPathItem{{ProjectSyncID: "p-1", Path: "/work/p1"}},
+		Plugins: []syncwire.DevicePlugin{{
+			SyncID: "plug-1", Key: "github", Version: "1.0.0", State: syncwire.PluginStateReady,
+			Reason: "", MissingConfig: []string{"ORG"}, SecretsSet: []string{"TOKEN"}, Account: "octocat",
+			Tools: []syncwire.DevicePluginTool{{Name: "create_issue", Title: "Create Issue", Description: "Create a GitHub issue", ReadOnly: false, Hidden: false}},
+		}},
+		Apps: []syncwire.DeviceApp{{
+			ID: "app-1", Name: "Dashboard", Description: "Ops dashboard", Icon: "chart", Version: "0.1.0",
+			Kind: syncwire.AppKindProgram, State: syncwire.AppStateRunning, Source: "git",
+			Autostart: true, UsesAgents: true, VisitorAware: true,
+			AgentAccess: &syncwire.DeviceAppAgentAccess{Enabled: true, AgentSyncIDs: []string{"agent-1"}, Pending: false},
+			Entry:       "/",
+		}},
 	}
 
 	raw, err := json.Marshal(report)
@@ -36,9 +48,11 @@ func TestDeviceFactsReport_GivenAFullReport_WhenEncoded_ThenItRoundTripsWithCont
 
 	var keys map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(raw, &keys))
-	for _, key := range []string{"collected_at", "runtimes", "acp_engines", "service_engines", "skill_packs", "local_paths"} {
+	for _, key := range []string{"collected_at", "runtimes", "acp_engines", "service_engines", "skill_packs", "local_paths", "plugins", "apps"} {
 		assert.Contains(t, keys, key)
 	}
+	assert.Contains(t, string(raw), `"secrets_set":["TOKEN"]`)
+	assert.Contains(t, string(raw), `"agent_access":{"enabled":true,"agent_sync_ids":["agent-1"]}`)
 	assert.Contains(t, string(raw), `"native_login":"loggedIn","native_login_method":"claudeAccount"`)
 	assert.Contains(t, string(raw), `{"runtime":"piagent","found":false,"below_minimum":false}`) // 没有登录态与方式时两个键都不出现
 	assert.Contains(t, string(raw), `"below_minimum":true`)
@@ -78,6 +92,24 @@ func TestDeviceFactsReport_NativeLoginMethodVocabulary(t *testing.T) {
 	assert.Equal(t, "apiKey", syncwire.NativeLoginMethodAPIKey)
 }
 
+// 插件与应用的设备状态、应用种类是闭合词表，两端按字面量通信。
+func TestDeviceFactsReport_PluginAndAppVocabulary(t *testing.T) {
+	assert.Equal(t, "ready", syncwire.PluginStateReady)
+	assert.Equal(t, "needs_config", syncwire.PluginStateNeedsConfig)
+	assert.Equal(t, "needs_login", syncwire.PluginStateNeedsLogin)
+	assert.Equal(t, "missing_runtime", syncwire.PluginStateMissingRuntime)
+	assert.Equal(t, "failed", syncwire.PluginStateFailed)
+	assert.Equal(t, "stopped", syncwire.PluginStateStopped)
+
+	assert.Equal(t, "running", syncwire.AppStateRunning)
+	assert.Equal(t, "starting", syncwire.AppStateStarting)
+	assert.Equal(t, "stopped", syncwire.AppStateStopped)
+	assert.Equal(t, "failed", syncwire.AppStateFailed)
+
+	assert.Equal(t, "program", syncwire.AppKindProgram)
+	assert.Equal(t, "web", syncwire.AppKindWeb)
+}
+
 // secretWords 是「名字在说它装着一枚秘密」的词根(归一化后的子串)。
 var secretWords = []string{"apikey", "token", "secret", "password", "passwd", "credential", "cookie", "privatekey", "bearer", "env", "auth"}
 
@@ -90,20 +122,35 @@ func TestDeviceFactsReport_GivenEveryField_ThenNoneIsSecretShaped(t *testing.T) 
 	assert.Empty(t, secretShapedFields(reflect.TypeOf(syncwire.DeviceFactsReport{}), "DeviceFactsReport"))
 }
 
-// 守卫本身要能红:一个装着 token 字符串的结构必须被它认出来,否则上面那条全绿只说明
-// 守卫是瞎的。
+// 守卫本身要能红:一个装着 token 字符串的结构、map 或任意非豁免的 secrets_set 都必须被它认出来,
+// 否则上面那条全绿只说明守卫是瞎的。
 func TestDeviceFactsGuard_GivenASecretCarryingShape_ThenItIsFlagged(t *testing.T) {
 	type leaky struct {
-		Runtime string            `json:"runtime"`
-		Token   string            `json:"gateway_token"`
-		Env     map[string]string `json:"env"`
-		HasAuth bool              `json:"has_auth"`
+		Runtime       string            `json:"runtime"`
+		Token         string            `json:"gateway_token"`
+		Env           map[string]string `json:"env"`
+		SecretsMap    map[string]string `json:"secrets_set"`
+		SecretValue   string            `json:"secret_value"`
+		OtherKeyNames []string          `json:"secrets_names"`
+		HasAuth       bool              `json:"has_auth"`
 	}
 	flagged := secretShapedFields(reflect.TypeOf(leaky{}), "leaky")
 	assert.Contains(t, flagged, "leaky.gateway_token")
 	assert.Contains(t, flagged, "leaky.env")
+	assert.Contains(t, flagged, "leaky.secrets_set")
+	assert.Contains(t, flagged, "leaky.secret_value")
+	assert.Contains(t, flagged, "leaky.secrets_names")
 	assert.NotContains(t, flagged, "leaky.has_auth")
 	assert.NotContains(t, flagged, "leaky.runtime")
+}
+
+// isAllowedSecretKeyNameList 仅对 DevicePlugin.SecretsSet（[]string）放行：它只上报
+// 这台设备上哪些密钥键名已存有值，不包含任何密钥值；改成 map 或 string 或放到别的
+// 结构体上都会被守卫拒绝。
+func isAllowedSecretKeyNameList(owner reflect.Type, field reflect.StructField) bool {
+	return owner == reflect.TypeOf(syncwire.DevicePlugin{}) &&
+		field.Name == "SecretsSet" &&
+		field.Type == reflect.TypeOf([]string(nil))
 }
 
 // secretShapedFields 列出结构树里每一个「名字像秘密却不是布尔」的字段与每一个 map 字段。
@@ -129,6 +176,9 @@ func secretShapedFields(root reflect.Type, rootPath string) []string {
 			fieldPath := path + "." + name
 			if field.Type.Kind() == reflect.Map {
 				flagged = append(flagged, fieldPath)
+				continue
+			}
+			if isAllowedSecretKeyNameList(typ, field) {
 				continue
 			}
 			if field.Type.Kind() != reflect.Bool && (namesSecret(name) || namesSecret(field.Name)) {

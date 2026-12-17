@@ -52,6 +52,7 @@ export function useTranscriptRowView({
   liveCompacting,
   reconnecting,
   fallbackModel,
+  readOnly = false,
 }: {
   agentName: string;
   agentColor: AgentColor;
@@ -84,6 +85,7 @@ export function useTranscriptRowView({
   liveCompacting: boolean;
   reconnecting: boolean;
   fallbackModel: string;
+  readOnly?: boolean;
 }): {
   renderCtx: TranscriptRenderContextValue;
   renderRowView: (row: TranscriptRow) => React.ReactElement;
@@ -167,6 +169,7 @@ export function useTranscriptRowView({
       canFork,
       sessionId: sessionId ?? 0,
       tabStateKey,
+      ...(readOnly ? { readOnly: true } : {}),
     }),
     [
       agentColor,
@@ -183,6 +186,7 @@ export function useTranscriptRowView({
       hasFork,
       hasStopSubagent,
       hasOpenReviewMessage,
+      readOnly,
       sessionId,
       stableOnEdit,
       stableOnContinue,

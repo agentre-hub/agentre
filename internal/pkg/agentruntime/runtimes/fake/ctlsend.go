@@ -36,7 +36,7 @@ import (
 const CtlSendDirectivePrefix = "e2e-agrctl-send:"
 
 // ChildStepsDirectivePrefix 触发「慢速产出 n 条成对 Bash 步骤」:e2e-child-steps:<n>。
-// 步骤之间停 AGENTRE_E2E_FAKE_STEP_DELAY_MS(默认 1500ms),给 spec 留出观察实时嵌套步骤的窗口。
+// 步骤之间停 AGENTRE_E2E_FAKE_STEP_DELAY_MS(默认 4000ms),给 spec 在高负载机器上也留足观察实时嵌套步骤的窗口。
 const ChildStepsDirectivePrefix = "e2e-child-steps:"
 
 // childStepsPerSend 是 ctl-send 接缝派给子会话的步骤数。
@@ -275,7 +275,7 @@ func postCtlSendHTTP(ctx context.Context, c agentruntime.CtlCredentials,
 // runChildSteps 产出 n 对 Bash 步骤(调用+结果),每对之后停一个步骤间隔。第一对出完时
 // 通知在等这个标签的 late 父轮(markChildStarted)。
 func runChildSteps(ctx context.Context, out chan<- agentruntime.Event, sessionID int64, n int, label string) bool {
-	delay := envDuration("AGENTRE_E2E_FAKE_STEP_DELAY_MS", 1500*time.Millisecond)
+	delay := envDuration("AGENTRE_E2E_FAKE_STEP_DELAY_MS", 4000*time.Millisecond)
 	for i := 1; i <= n; i++ {
 		id := fmt.Sprintf("e2e-step-%d-%d", sessionID, i)
 		raw, _ := json.Marshal(map[string]any{"command": fmt.Sprintf("echo e2e-step-%d", i)})

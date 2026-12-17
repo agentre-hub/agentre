@@ -22,13 +22,15 @@ vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
 const focusMocks = vi.hoisted(() => ({ isWindowFocused: vi.fn(() => true) }));
 vi.mock("@/lib/window-focus", () => focusMocks);
 
+import i18n from "@/i18n";
+
 import { ExternalApprovalDialog } from "../external-approval-dialog";
 
 type Item = {
   requestId: string;
   command: string;
   changes: Array<{
-    op: "create" | "update" | "delete";
+    op: "create" | "update" | "delete" | "run" | "dry_run";
     kind: string;
     id?: number;
     name: string;
@@ -68,6 +70,45 @@ function deleteItem(): Item {
     requestId: "r2",
     command: "agrctl delete department temp --cascade",
     changes: [{ op: "delete", kind: "department", id: 2, name: "temp" }],
+  };
+}
+
+// runItem 是 `agrctl run automation` 的外部调用：op 是运行 / 试运行，卡上带着执行者算出的
+// 事实，而不是写入的 create/update/delete。
+function runItem(): Item {
+  return {
+    requestId: "r3",
+    command: "agrctl run automation daily",
+    changes: [
+      {
+        op: "run",
+        kind: "automation",
+        id: 5,
+        name: "daily",
+        fields: [{ field: "agentId", after: "reviewer" }],
+      },
+    ],
+  };
+}
+
+function dryRunItem(): Item {
+  return {
+    requestId: "r4",
+    command: "agrctl run automation daily --dry-run",
+    changes: [
+      {
+        op: "dry_run",
+        kind: "automation",
+        id: 5,
+        name: "daily",
+        fields: [{ field: "script", after: "echo ok" }],
+      },
+    ],
+    caller: {
+      parentProcess: "codex",
+      pid: 48214,
+      workingDir: "~/Code/agentre",
+    },
   };
 }
 
@@ -142,6 +183,85 @@ describe("ExternalApprovalDialog", () => {
       name: /approve delete/i,
     });
     expect(approveButton.className).toMatch(/destructive/);
+  });
+
+  it("shows a run request with automation-run title, facts and no danger form (it changes no configuration)", async () => {
+    render(<ExternalApprovalDialog />);
+    await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
+    emitQueue([runItem()]);
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(
+      screen.getByText("An external program wants to run an automation"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("An external program wants to change configuration"),
+    ).toBeNull();
+    expect(screen.getByText("agrctl run automation daily")).toBeInTheDocument();
+    expect(screen.getByText("Run")).toBeInTheDocument();
+    expect(screen.getByText("daily")).toBeInTheDocument();
+    expect(screen.getByText("Agent:")).toBeInTheDocument();
+    const approveButton = screen.getByRole("button", { name: /^approve$/i });
+    expect(approveButton.className).not.toMatch(/destructive/);
+  });
+
+  it("uses the automation-run title for dry_run and keeps config-change title for writes, mixed or empty changes", async () => {
+    render(<ExternalApprovalDialog />);
+    await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
+
+    emitQueue([dryRunItem()]);
+    expect(
+      await screen.findByText("An external program wants to run an automation"),
+    ).toBeInTheDocument();
+
+    emitQueue([
+      {
+        requestId: "r-mixed",
+        command: "agrctl run automation daily",
+        changes: [
+          { op: "run", kind: "automation", id: 5, name: "daily" },
+          { op: "update", kind: "automation", id: 5, name: "daily" },
+        ],
+      },
+    ]);
+    expect(
+      await screen.findByText(
+        "An external program wants to change configuration",
+      ),
+    ).toBeInTheDocument();
+
+    emitQueue([
+      {
+        requestId: "r-empty",
+        command: "agrctl run automation daily",
+        changes: [],
+      },
+    ]);
+    expect(
+      await screen.findByText(
+        "An external program wants to change configuration",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows Chinese automation-run copy for dialog title and unfocused notification", async () => {
+    await i18n.changeLanguage("zh-CN");
+    focusMocks.isWindowFocused.mockReturnValue(false);
+    render(<ExternalApprovalDialog />);
+    await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
+
+    emitQueue([dryRunItem()]);
+
+    expect(
+      await screen.findByText("外部程序请求运行自动化"),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(appMocks.ShowNotification).toHaveBeenCalledWith({
+        title: "Agentre · 需要你批准",
+        body: "codex 请求运行自动化",
+        sessionId: 0,
+      }),
+    );
   });
 
   it("says closing rejects, without promising an auto-reject deadline", async () => {
@@ -275,7 +395,7 @@ describe("ExternalApprovalDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("sends a system notification for a new arrival while the window is unfocused", async () => {
+  it("sends a system notification with config-change copy for writes and automation-run copy for runs while unfocused", async () => {
     focusMocks.isWindowFocused.mockReturnValue(false);
     render(<ExternalApprovalDialog />);
     await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
@@ -283,7 +403,21 @@ describe("ExternalApprovalDialog", () => {
     emitQueue([updateItem()]);
 
     await waitFor(() =>
-      expect(appMocks.ShowNotification).toHaveBeenCalledTimes(1),
+      expect(appMocks.ShowNotification).toHaveBeenCalledWith({
+        title: "Agentre · Needs your approval",
+        body: "codex wants to change configuration",
+        sessionId: 0,
+      }),
+    );
+
+    emitQueue([updateItem(), runItem()]);
+
+    await waitFor(() =>
+      expect(appMocks.ShowNotification).toHaveBeenLastCalledWith({
+        title: "Agentre · Needs your approval",
+        body: "External program wants to run an automation",
+        sessionId: 0,
+      }),
     );
   });
 

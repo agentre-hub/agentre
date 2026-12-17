@@ -13,7 +13,12 @@
       "latestSeq": 12,
       "lastMessageAt": 1754800000000,
       "reasoningEffort": "high",
-      "carrierFingerprint": "sha256:agentred-exec"
+      "carrierFingerprint": "sha256:agentred-exec",
+      "origin": {
+        "kind": "plugin",
+        "name": "Telegram",
+        "person": "Alice"
+      }
     },
     {
       "conversationId": "00000000-0000-7000-8000-000000000008",

@@ -92,6 +92,10 @@ type DeviceFactsReport struct {
 	SkillPacks []RuntimeSkillPacks `json:"skill_packs"`
 	// LocalPaths 是这台设备上配了本机路径的项目;agentred 没有本机项目路径,恒为空。
 	LocalPaths []LocalPathItem `json:"local_paths"`
+	// Plugins 是这台设备上已安装的插件运行状态与工具目录（只报已设密钥的键名，从不带值）。
+	Plugins []DevicePlugin `json:"plugins,omitempty"`
+	// Apps 是这台设备上已安装的应用运行状态与授权情况。
+	Apps []DeviceApp `json:"apps,omitempty"`
 }
 
 // RuntimeFact 是一种已知运行时在这台设备上的情况。
@@ -147,4 +151,76 @@ const (
 type RuntimeSkillPacks struct {
 	Runtime string   `json:"runtime"`
 	PackIDs []string `json:"pack_ids"`
+}
+
+// 插件在单台设备上的状态（DevicePlugin.State）。离线由调用方据设备在线状态得出。
+const (
+	PluginStateReady          = "ready"
+	PluginStateNeedsConfig    = "needs_config"
+	PluginStateNeedsLogin     = "needs_login"
+	PluginStateMissingRuntime = "missing_runtime"
+	PluginStateFailed         = "failed"
+	PluginStateStopped        = "stopped"
+)
+
+// 应用在单台设备上的状态（DeviceApp.State）。
+const (
+	AppStateRunning  = "running"
+	AppStateStarting = "starting"
+	AppStateStopped  = "stopped"
+	AppStateFailed   = "failed"
+)
+
+// 应用种类（DeviceApp.Kind）。
+const (
+	AppKindProgram = "program"
+	AppKindWeb     = "web"
+)
+
+// DevicePlugin 是一个插件在某台设备上的运行状态与工具目录。
+// SecretsSet 只列出本机已存有值的密钥键名，从不包含任何密钥值。
+type DevicePlugin struct {
+	SyncID        string             `json:"sync_id"`
+	Key           string             `json:"key"`
+	Version       string             `json:"version,omitempty"`
+	State         string             `json:"state"`
+	Reason        string             `json:"reason,omitempty"`
+	MissingConfig []string           `json:"missing_config,omitempty"`
+	SecretsSet    []string           `json:"secrets_set,omitempty"`
+	Account       string             `json:"account,omitempty"`
+	Tools         []DevicePluginTool `json:"tools,omitempty"`
+}
+
+// DevicePluginTool 是插件暴露的单个工具元数据。
+type DevicePluginTool struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	ReadOnly    bool   `json:"read_only,omitempty"`
+	Hidden      bool   `json:"hidden,omitempty"`
+}
+
+// DeviceApp 是一个应用在某台设备上的运行状态与授权情况。
+type DeviceApp struct {
+	ID           string                `json:"id"`
+	Name         string                `json:"name"`
+	Description  string                `json:"description,omitempty"`
+	Icon         string                `json:"icon,omitempty"`
+	Version      string                `json:"version,omitempty"`
+	Kind         string                `json:"kind"`
+	State        string                `json:"state"`
+	Reason       string                `json:"reason,omitempty"`
+	Source       string                `json:"source,omitempty"`
+	Autostart    bool                  `json:"autostart,omitempty"`
+	UsesAgents   bool                  `json:"uses_agents,omitempty"`
+	VisitorAware bool                  `json:"visitor_aware,omitempty"`
+	AgentAccess  *DeviceAppAgentAccess `json:"agent_access,omitempty"`
+	Entry        string                `json:"entry,omitempty"`
+}
+
+// DeviceAppAgentAccess 是应用调用 Agent 的授权状态。
+type DeviceAppAgentAccess struct {
+	Enabled      bool     `json:"enabled"`
+	AgentSyncIDs []string `json:"agent_sync_ids,omitempty"`
+	Pending      bool     `json:"pending,omitempty"`
 }

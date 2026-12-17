@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -87,6 +89,9 @@ type Manager struct {
 	// members 是快照成员一节,按成员同步标识存放,同样只在内存里。它只随整份快照换,不留
 	// 最后副本:成员没了,跟随它的会话就按引擎配置跑。
 	members map[string]Member
+	// plugins 是快照插件一节,按插件同步标识存放,同样只在内存里。只随整份快照整份替换,
+	// 不含任何密钥值。
+	plugins map[string]syncwire.SnapshotPlugin
 }
 
 // Profile 是快照里一份账号级引擎配置:类型、独占设置(整份 syncwire.EngineProfileConfig)
@@ -106,10 +111,12 @@ type Profile struct {
 	EnvJSON         string
 }
 
-// Member 是快照成员一节里的一名成员:它**生效**的引擎配置(同步标识,空 = 一份都没有)与
+// Member 是快照成员一节里的一名成员:它的显示名、**生效**的引擎配置(同步标识,空 = 一份都没有)与
 // 它的模型 / 力度覆盖。只点名引擎配置的一轮据此叠上成员那一层。
 type Member struct {
+	Name                string
 	EngineProfileSyncID string
+	UIEnabled           bool
 	Override            syncwire.MemberOverride
 }
 
@@ -235,9 +242,19 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 	for _, member := range snapshot.Members {
 		if key := strings.TrimSpace(member.SyncID); key != "" {
 			members[key] = Member{
+				Name:                strings.TrimSpace(member.Name),
 				EngineProfileSyncID: strings.TrimSpace(member.EngineProfileSyncID),
+				UIEnabled:           member.UIEnabled,
 				Override:            cloneMemberOverride(member.MemberOverride),
 			}
+		}
+	}
+	plugins := make(map[string]syncwire.SnapshotPlugin, len(snapshot.Plugins))
+	for _, plugin := range snapshot.Plugins {
+		if key := strings.TrimSpace(plugin.SyncID); key != "" {
+			cp := cloneSnapshotPlugin(plugin)
+			cp.SyncID = key
+			plugins[key] = cp
 		}
 	}
 
@@ -245,7 +262,7 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 		if err := m.state.ReplaceLLMProviders(connection, providers); err != nil {
 			return fmt.Errorf("persist: %w", err)
 		}
-		m.replace(epoch, account, paths, profiles, members)
+		m.replace(epoch, account, paths, profiles, members, plugins)
 		return nil
 	})
 	if err != nil {
@@ -262,7 +279,8 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 
 // replace 换上一份新快照,并留下仍属同一账号、却已不在快照里的配置的最后副本。
 func (m *Manager) replace(
-	epoch uint64, account string, paths map[string]string, profiles map[string]Profile, members map[string]Member,
+	epoch uint64, account string, paths map[string]string, profiles map[string]Profile,
+	members map[string]Member, plugins map[string]syncwire.SnapshotPlugin,
 ) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -283,6 +301,7 @@ func (m *Manager) replace(
 	m.profiles = profiles
 	m.removed = removed
 	m.members = members
+	m.plugins = plugins
 	m.account = account
 	m.epoch = epoch
 }
@@ -391,6 +410,101 @@ func cloneMemberOverride(o syncwire.MemberOverride) syncwire.MemberOverride {
 		o.Model = &model
 	}
 	return o
+}
+
+// Plugins 返回当前有效快照里的全部插件定义（按 SyncID 排序的深拷贝副本）以及该列表是否权威有效；
+// 未登录、未拉取、版本暂停或段号已变化时返回 (nil, false)；已成功拉取且账号下无插件时返回 (nil, true)。
+func (m *Manager) Plugins() ([]syncwire.SnapshotPlugin, bool) {
+	epoch, usable := m.usableEpoch()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !usable || m.epoch != epoch {
+		return nil, false
+	}
+	if len(m.plugins) == 0 {
+		return nil, true
+	}
+	out := make([]syncwire.SnapshotPlugin, 0, len(m.plugins))
+	for _, p := range m.plugins {
+		out = append(out, cloneSnapshotPlugin(p))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].SyncID < out[j].SyncID })
+	return out, true
+}
+
+// Paused 报告账号连接此刻是否因同步契约版本不一致而暂停。
+func (m *Manager) Paused() bool {
+	if m.gate == nil {
+		return false
+	}
+	_, paused := m.gate.Current()
+	return paused != nil
+}
+
+// ResolvePlugin 按插件同步标识查询当前有效快照里的单条插件定义（深拷贝副本）。
+func (m *Manager) ResolvePlugin(syncID string) (syncwire.SnapshotPlugin, bool) {
+	key := strings.TrimSpace(syncID)
+	if key == "" {
+		return syncwire.SnapshotPlugin{}, false
+	}
+	epoch, usable := m.usableEpoch()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !usable || m.epoch != epoch {
+		return syncwire.SnapshotPlugin{}, false
+	}
+	p, ok := m.plugins[key]
+	if !ok {
+		return syncwire.SnapshotPlugin{}, false
+	}
+	return cloneSnapshotPlugin(p), true
+}
+
+func cloneSnapshotPlugin(in syncwire.SnapshotPlugin) syncwire.SnapshotPlugin {
+	out := in
+	out.Config = maps.Clone(in.Config)
+	out.ToolModes = maps.Clone(in.ToolModes)
+	out.AgentSyncIDs = slices.Clone(in.AgentSyncIDs)
+	out.Manifest = clonePluginManifest(in.Manifest)
+	if in.Link != nil {
+		link := *in.Link
+		link.Events = maps.Clone(in.Link.Events)
+		link.CreateAgentSyncIDs = slices.Clone(in.Link.CreateAgentSyncIDs)
+		link.People = slices.Clone(in.Link.People)
+		out.Link = &link
+	}
+	return out
+}
+
+func clonePluginManifest(in syncwire.PluginManifest) syncwire.PluginManifest {
+	out := in
+	if len(in.Servers) > 0 {
+		out.Servers = make([]syncwire.PluginManifestServer, len(in.Servers))
+		for i, s := range in.Servers {
+			s.Args = slices.Clone(s.Args)
+			s.EnvKeys = slices.Clone(s.EnvKeys)
+			s.HeaderKeys = slices.Clone(s.HeaderKeys)
+			out.Servers[i] = s
+		}
+	}
+	if len(in.Config) > 0 {
+		out.Config = make([]syncwire.PluginConfigItem, len(in.Config))
+		for i, item := range in.Config {
+			item.Options = slices.Clone(item.Options)
+			if item.Header != nil {
+				hdr := *item.Header
+				item.Header = &hdr
+			}
+			out.Config[i] = item
+		}
+	}
+	out.Events = slices.Clone(in.Events)
+	out.Callbacks = slices.Clone(in.Callbacks)
+	out.Domains = slices.Clone(in.Domains)
+	out.Permissions = slices.Clone(in.Permissions)
+	out.Categories = slices.Clone(in.Categories)
+	out.Skills = slices.Clone(in.Skills)
+	return out
 }
 
 // usableEpoch 交回此刻能用的是哪一段的快照。没登录、或账号连接因版本不一致暂停时没有

@@ -344,7 +344,7 @@ describe("Memory page · an owner", () => {
     expect(
       await within(main).findByRole("heading", { level: 1, name: "Eva" }),
     ).toBeInTheDocument();
-    expect(within(main).getByRole("meter")).toHaveAttribute(
+    expect(await within(main).findByRole("meter")).toHaveAttribute(
       "data-over",
       "true",
     );

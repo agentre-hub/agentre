@@ -4,14 +4,18 @@ import {
   Brain,
   GitPullRequest,
   LayoutDashboard,
+  LayoutGrid,
   MessageCircle,
+  Puzzle,
   Settings,
+  Store,
   Users,
-  Webhook,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
 import i18n from "@/i18n";
+import { appsPath, pluginMarketPath, pluginsPath } from "@/lib/app-routing";
 import { openSettings } from "@/stores/settings-dialog-store";
 import { cn } from "@agentre-hub/agentre-ui";
 
@@ -43,16 +47,34 @@ const NAV_ITEMS: NavigationItem[] = [
   },
   { key: "nav-org", path: "/org", labelKey: "nav.org", icon: Users },
   {
-    key: "nav-hooks",
-    path: "/hooks",
-    labelKey: "nav.hooks",
-    icon: Webhook,
+    key: "nav-automations",
+    path: "/automations",
+    labelKey: "nav.automations",
+    icon: Zap,
   },
   {
     key: "nav-memory",
     path: "/memory",
     labelKey: "memoryPage.nav",
     icon: Brain,
+  },
+  {
+    key: "nav-plugins",
+    path: pluginsPath,
+    labelKey: "nav.plugins",
+    icon: Puzzle,
+  },
+  {
+    key: "nav-plugin-market",
+    path: pluginMarketPath(),
+    labelKey: "pluginsPage.commandPalette.market",
+    icon: Store,
+  },
+  {
+    key: "nav-apps",
+    path: appsPath,
+    labelKey: "appsPage.nav",
+    icon: LayoutGrid,
   },
   {
     key: "nav-settings",

@@ -96,6 +96,12 @@ const (
 	//
 	// 与 usage / 正文增量同规矩:parent_tool_use_id 非空的子代理内部帧不产出。
 	EventContentBlockStart EventKind = "content_block_start"
+	// EventPromptSuggestion 来自 CLI 轮末异步发出的 prompt_suggestion 帧，
+	// Text 携带预测的下一条用户输入；经 Session.SessionEvents 投递，不归属任何 Turn。
+	EventPromptSuggestion EventKind = "prompt_suggestion"
+	// EventSessionTitleChanged 来自 CLI 的 system{subtype:"session_title_changed"} 帧，
+	// Text 携带当前会话显示名；经 Session.SessionEvents 投递，不归属任何 Turn。
+	EventSessionTitleChanged EventKind = "session_title_changed"
 )
 
 // ToolEvent 在 EventPreToolUse / EventPostToolUse 上携带。

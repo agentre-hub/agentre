@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -161,6 +163,7 @@ func writeAwaitErr(w http.ResponseWriter, err error) {
 type waitRequest struct {
 	ConversationID string `json:"conversationId"`
 	TimeoutMs      int64  `json:"timeoutMs,omitempty"`
+	As             string `json:"as,omitempty"`
 }
 
 type waitDTO struct {
@@ -168,7 +171,7 @@ type waitDTO struct {
 	outcomeDTO
 }
 
-func (h *ctlHandler) serveWait(w http.ResponseWriter, r *http.Request) {
+func (h *ctlHandler) serveWait(w http.ResponseWriter, r *http.Request, cred credential) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "wait requires POST")
 		return
@@ -181,6 +184,12 @@ func (h *ctlHandler) serveWait(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
+	}
+	if cred.ext {
+		if err := h.ext.gate.CheckSession(cred.subject, strings.TrimSpace(req.ConversationID), req.As, extidentity.OpWait); err != nil {
+			writeExtErr(w, err)
+			return
+		}
 	}
 	c, ok := h.lookupConversation(w, r, req.ConversationID)
 	if !ok {

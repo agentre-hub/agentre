@@ -56,7 +56,7 @@ vi.mock("../../../../../wailsjs/runtime/runtime", async (importOriginal) => {
 });
 
 import {
-  breadcrumbKeyForPath,
+  getPageBreadcrumbKey,
   navItems,
   pageBreadcrumbKeys,
 } from "@/lib/app-routing";
@@ -92,8 +92,8 @@ describe("reviews nav, routing, shortcut, and needs-me badge", () => {
     expect(issuesIdx).toBeGreaterThanOrEqual(0);
     expect(reviewsIdx).toBe(issuesIdx + 1);
     expect(pageBreadcrumbKeys["/reviews"]).toBe("nav.reviews");
-    expect(breadcrumbKeyForPath("/reviews")).toBe("nav.reviews");
-    expect(breadcrumbKeyForPath("/reviews/rev-123")).toBe("nav.reviews");
+    expect(getPageBreadcrumbKey("/reviews")).toBe("nav.reviews");
+    expect(getPageBreadcrumbKey("/reviews/rev-123")).toBe("nav.reviews");
     expect(getDef("nav.reviews")).toBeDefined();
   });
 

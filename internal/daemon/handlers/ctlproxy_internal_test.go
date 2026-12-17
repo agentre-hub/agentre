@@ -250,7 +250,9 @@ type fakeCtlServer struct {
 	calls []serverCall
 	// answer 按 path(含 query)给应答;缺席 = 200 + 空 CtlResponse。
 	answer func(path string) (int, string)
-	err    error
+	// answerBody 需要看正文时用(同一个 resources 端点按 op 给不同的应答)。
+	answerBody func(path string, body []byte) (int, string)
+	err        error
 	// during 非 nil 时在每次调用里先跑(模拟 server 写入进行中)。
 	during func(ctx context.Context, path string)
 }
@@ -265,6 +267,10 @@ func (f *fakeCtlServer) Post(ctx context.Context, path string, body []byte) (int
 	if f.err != nil {
 		return 0, nil, f.err
 	}
+	if f.answerBody != nil {
+		s, b := f.answerBody(path, body)
+		return s, []byte(b), nil
+	}
 	if f.answer != nil {
 		s, b := f.answer(path)
 		return s, []byte(b), nil
@@ -275,6 +281,19 @@ func (f *fakeCtlServer) Post(ctx context.Context, path string, body []byte) (int
 // Get 走跟 Post 一样的 answer 表(空正文;测试里没有区分 GET/POST 的需要)。
 func (f *fakeCtlServer) Get(ctx context.Context, path string) (int, []byte, error) {
 	return f.Post(ctx, path, nil)
+}
+
+// pathsFor 是某个路径上全部调用的正文:既看顺序,也看发过去的是什么。
+func (f *fakeCtlServer) pathsFor(path string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if c.path == path {
+			out = append(out, c.body)
+		}
+	}
+	return out
 }
 
 func (f *fakeCtlServer) paths() []string {
@@ -318,10 +337,18 @@ func (f *fakeApprovalSink) beginApproval(_ context.Context, blk *transcriptblock
 	return f.sessionID, nil
 }
 
-func (f *fakeApprovalSink) resolveApproval(_ context.Context, requestID, status, result string) {
+func (f *fakeApprovalSink) resolveApproval(_ context.Context, requestID, status, result string, _ agenttool.Decision) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resolved = append(f.resolved, resolvedApproval{requestID, status, result})
+}
+
+func (f *fakeApprovalSink) appendPluginPage(context.Context, transcriptblocks.PluginPageBlock) error {
+	return nil
+}
+
+func (f *fakeApprovalSink) appendPluginNotice(context.Context, transcriptblocks.PluginNoticeBlock) error {
+	return nil
 }
 
 func (f *fakeApprovalSink) snapshot() ([]transcriptblocks.ToolApprovalBlock, []resolvedApproval) {
@@ -636,7 +663,7 @@ func TestCtlSessions_GivenUnknownOrForeignCard_WhenAnswered_ThenNoPendingError(t
 		ConversationId: ctlTestConversation, RequestId: "req-1", Allow: false,
 	})
 	require.NoError(t, err)
-	assert.False(t, <-ch)
+	assert.Equal(t, agenttool.DecisionDeny, (<-ch).Kind)
 }
 
 // toolApproval.answer 用 agentred 自己的设备凭据提交写入:只收已登录账号的调用方

@@ -39,6 +39,9 @@ const (
 	statusFailed  = "failed"
 )
 
+// asFlag 是插件专用身份必须声明的外部账号标识（应用不得使用）。
+var asFlag = &flagDef{name: "as", value: "<external_id>", usage: "plugin callback: bound external account id (required for plugins, forbidden for apps)"}
+
 // connFlags 是会话命令共有的连接 flag。
 var connFlags = []*flagDef{
 	{name: "endpoint", value: "<url>", usage: "control endpoint URL   (env AGENTRE_CTL_ENDPOINT)"},
@@ -48,13 +51,15 @@ var connFlags = []*flagDef{
 var (
 	waitFlags = append([]*flagDef{
 		{name: "timeout", value: "<duration>", usage: "give up after this long (e.g. 90s, 10m) — exit 5; default: no timeout"},
+		asFlag,
 		outputFlag, outputFlagLong,
 	}, connFlags...)
 	tailFlags = append([]*flagDef{
 		{name: "from", value: "<cursor>", usage: "resume after this cursor (missed events first, then live ones)"},
 		{name: "until-idle", usage: "exit when the session goes idle (exit 0) or waits for input (exit 4)"},
+		asFlag,
 	}, connFlags...)
-	stopFlags = append([]*flagDef{outputFlag, outputFlagLong}, connFlags...)
+	stopFlags = append([]*flagDef{asFlag, outputFlag, outputFlagLong}, connFlags...)
 )
 
 // checkSessionRef:会话一律用完整的 conversation UUID 指称;别的写法是用法错误。
@@ -65,12 +70,19 @@ func checkSessionRef(id string) error {
 	return nil
 }
 
-// conversationErr 把执行者的拒绝换算成退出码:400 / 422(向自己发送、值不被支持等)是用法
-// 错误,其余(运行中、看不到、越权、连不上)是执行失败。消息原样透出。
+// conversationErr 把执行者的拒绝换算成退出码:not_bound 是退出码 3,400 / 422(向自己发送、值
+// 不被支持等)是用法错误,其余(运行中、看不到、越权、连不上)是执行失败。消息原样透出。
 func conversationErr(err error) error {
+	return conversationErrJSON(err, false)
+}
+
+func conversationErrJSON(err error, asJSON bool) error {
 	var se *ctlclient.ServerError
 	if !errors.As(err, &se) {
 		return err
+	}
+	if se.Code != "" {
+		return codedErr(se, asJSON)
 	}
 	if se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity {
 		return usageErrorf("%s", se.Message)
@@ -91,17 +103,26 @@ type conversationReply struct {
 }
 
 func (r conversationReply) outcome() outcome {
-	return outcome{Session: r.ConversationID, Status: r.Status, Text: r.Text, Error: r.Error, Pending: r.Pending, Steered: r.Steered}
+	return outcome{
+		Session:        r.ConversationID,
+		ConversationID: r.ConversationID,
+		Status:         r.Status,
+		Text:           r.Text,
+		Error:          r.Error,
+		Pending:        r.Pending,
+		Steered:        r.Steered,
+	}
 }
 
-// outcome 是一次派发或等待的结果,也是它的 -o json 形状(字段名稳定)。
+// outcome 是一次派发或等待的结果,也是它的 -o json 形状(字段名稳定;同时保留 session 与 conversationId)。
 type outcome struct {
-	Session string          `json:"session"`
-	Status  string          `json:"status"`
-	Text    string          `json:"text,omitempty"`
-	Error   string          `json:"error,omitempty"`
-	Pending json.RawMessage `json:"pending,omitempty"`
-	Steered bool            `json:"steered,omitempty"`
+	Session        string          `json:"session"`
+	ConversationID string          `json:"conversationId,omitempty"`
+	Status         string          `json:"status"`
+	Text           string          `json:"text,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	Pending        json.RawMessage `json:"pending,omitempty"`
+	Steered        bool            `json:"steered,omitempty"`
 }
 
 // printOutcome 按 spec「等待」输出结果并换算退出码:空闲 0(stdout 最终文本)、失败 1、
@@ -193,10 +214,13 @@ func runWait(args []string, s *sys) error {
 	connected := false
 	for attempt := 0; ; attempt++ {
 		body := map[string]any{"conversationId": id}
+		if v := last(p, "as"); v != "" {
+			body["as"] = v
+		}
 		if timeout > 0 {
 			remaining := timeout - time.Since(start)
 			if remaining <= 0 {
-				return printOutcome(s, outcome{Session: id, Status: statusRunning}, asJSON)
+				return printOutcome(s, outcome{Session: id, ConversationID: id, Status: statusRunning}, asJSON)
 			}
 			body["timeoutMs"] = max(remaining.Milliseconds(), 1)
 		}
@@ -206,7 +230,7 @@ func runWait(args []string, s *sys) error {
 			return printOutcome(s, out.outcome(), asJSON)
 		}
 		if !retryable(err, connected, attempt) {
-			return conversationErr(err)
+			return conversationErrJSON(err, asJSON)
 		}
 		connected = connected || !isDialErr(err)
 		time.Sleep(reconnectDelay)
@@ -256,6 +280,9 @@ func runTail(args []string, s *sys) error {
 		}
 		if untilIdle {
 			q.Set("untilIdle", "true")
+		}
+		if v := last(p, "as"); v != "" {
+			q.Set("as", v)
 		}
 		stream, err := ep.OpenStream(ctx, "/ctl/v1/tail?"+q.Encode())
 		if err != nil {
@@ -350,8 +377,14 @@ func runStop(args []string, s *sys) error {
 			return err
 		}
 		out.Stopped, out.Running, out.DroppedSteers = r.Stopped, r.Running, r.DroppedSteers
-	} else if err := x.ep.Post("/ctl/v1/stop", map[string]any{"conversationId": id}, &out); err != nil {
-		return conversationErr(err)
+	} else {
+		body := map[string]any{"conversationId": id}
+		if v := last(p, "as"); v != "" {
+			body["as"] = v
+		}
+		if err := x.ep.Post("/ctl/v1/stop", body, &out); err != nil {
+			return conversationErrJSON(err, asJSON)
+		}
 	}
 	if asJSON {
 		return printJSON(s.stdout, map[string]any{

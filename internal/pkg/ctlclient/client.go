@@ -77,9 +77,15 @@ const codexSandboxHint = "the Codex sandbox blocks the local Agentre gateway"
 // 没有会话 token 的 Codex 不是 Agentre 带凭证启动的，这条出口对它不成立。
 const codexSandboxEngineProfileAdvice = ": set the sandbox of this Agentre engine profile to workspace-write"
 
-// ServerError 是控制 API 回的非 2xx 响应;Message 是执行者给出的原始错误消息。
+// ctlHTTPClient 是本机/会话控制请求共用的 HTTP client，不设固定超时，
+// 以允许应用首次授权弹窗（最长 10 分钟）、审批挂起与 --wait，取消一律经 context 控制。
+var ctlHTTPClient = &http.Client{Timeout: 0}
+
+// ServerError 是控制 API 回的非 2xx 响应;Message 是执行者给出的原始错误消息，
+// Code 是可选的稳定机器可读错误码（如 not_bound / busy / not_granted / agent_not_allowed）。
 type ServerError struct {
 	Status  int
+	Code    string
 	Message string
 }
 
@@ -232,14 +238,15 @@ func (e Endpoint) roundTrip(ctx context.Context, method, path string, body []byt
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ctlHTTPClient.Do(req)
 	if err != nil {
 		return nil, e.dialFailure(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return nil, &ServerError{Status: resp.StatusCode, Message: serverErrMsg(raw)}
+		errCode, errMsg := parseServerErr(raw)
+		return nil, &ServerError{Status: resp.StatusCode, Code: errCode, Message: errMsg}
 	}
 	return raw, nil
 }
@@ -253,25 +260,27 @@ func (e Endpoint) OpenStream(ctx context.Context, path string) (io.ReadCloser, e
 	}
 	req.Header.Set("Authorization", "Bearer "+e.Token)
 	req.Header.Set("Accept", "text/event-stream")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ctlHTTPClient.Do(req)
 	if err != nil {
 		return nil, e.dialFailure(err)
 	}
 	if resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		return nil, &ServerError{Status: resp.StatusCode, Message: serverErrMsg(raw)}
+		errCode, errMsg := parseServerErr(raw)
+		return nil, &ServerError{Status: resp.StatusCode, Code: errCode, Message: errMsg}
 	}
 	return resp.Body, nil
 }
 
-// serverErrMsg 从 {"error": "..."} 里取消息，取不到就回原始文本。
-func serverErrMsg(raw []byte) string {
+// parseServerErr 从 {"error": "...", "code": "..."} 里取错误码与消息，取不到就回原始文本。
+func parseServerErr(raw []byte) (string, string) {
 	var e struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
 	}
-	if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-		return e.Error
+	if json.Unmarshal(raw, &e) == nil && (e.Error != "" || e.Code != "") {
+		return strings.TrimSpace(e.Code), strings.TrimSpace(e.Error)
 	}
-	return strings.TrimSpace(string(raw))
+	return "", strings.TrimSpace(string(raw))
 }

@@ -2,6 +2,7 @@ package ctlcmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,8 +25,10 @@ type fakeExecutor struct {
 	mu     sync.Mutex
 	items  map[agentrewire.CtlKind][]*agentrewire.CtlResource
 	writes []*agentrewire.CtlWriteRequest
-	// writeErr 非空时，写请求一律以 409 + 这条消息失败（审批之后，如被拒、超时、服务层拒绝）。
-	writeErr string
+	// writeErr 非空时，写请求一律以 409（writeStatus 非 0 时用它）+ 这条消息失败（审批之后，
+	// 如被拒、超时、服务层拒绝）。
+	writeErr    string
+	writeStatus int
 	// failBeforeApproval 非空时，写请求在出审批之前就以 404 + 这条消息失败（如目标不存在）。
 	failBeforeApproval string
 	// nextID 是 create 返回的新 id。
@@ -36,6 +39,10 @@ type fakeExecutor struct {
 	probes     []string
 	probeTest  string
 	probeModel []string
+	// runs 是 run automation 收到的请求体（普通 JSON，不是 protojson）；runReply / runStatus 是应答。
+	runs      []string
+	runReply  string
+	runStatus int
 }
 
 func deptDoc(d *agentrewire.CtlDepartment) *agentrewire.CtlResource {
@@ -56,6 +63,10 @@ func modelDoc(m *agentrewire.CtlModel) *agentrewire.CtlResource {
 
 func engineDoc(e *agentrewire.CtlEngine) *agentrewire.CtlResource {
 	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: e}}
+}
+
+func automationDoc(a *agentrewire.CtlAutomation) *agentrewire.CtlResource {
+	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: a}}
 }
 
 // newFakeExecutor 起一个带固定数据集的假执行者。数据集里故意放了两个同名的 docs 项目
@@ -99,11 +110,36 @@ func newFakeExecutor(t *testing.T, token string) (*fakeExecutor, *httptest.Serve
 			engineDoc(&agentrewire.CtlEngine{Id: 9, Name: "codex-main", Type: "codex", ProviderId: 4, ModelId: 21}),
 			engineDoc(&agentrewire.CtlEngine{Id: 10, Name: "claw", Type: "openclaw"}),
 		},
+		agentrewire.CtlKind_CTL_KIND_AUTOMATION: {
+			automationDoc(&agentrewire.CtlAutomation{
+				Id: 5, Name: "每早审查", Enabled: true,
+				ExecutionDevice: "sha256:ab", ExecutionDeviceName: "build-box",
+				ScheduleEnabled: true, Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai",
+				WebhookEnabled: true,
+				SourceEnabled:  true, Interpreter: "bash", InterpreterPath: "", Script: "echo hi\necho there",
+				Env: []*agentrewire.CtlAutomationEnv{
+					{Key: "TOKEN", Value: "********", Secret: true},
+					{Key: "BRANCH", Value: "main"},
+				},
+				ProjectId: 1, AgentId: 12, EngineId: 5,
+				Device: "sha256:ab", DeviceName: "build-box",
+				ProviderId: 4, ModelId: 21, PermissionMode: "plan", Prompt: "审一遍 {{items}}",
+				LastRunStatus: "completed", LastRunAt: 1764900000000,
+				RecentRuns: []*agentrewire.CtlAutomationRun{{
+					Status: "completed", Trigger: "schedule", FiredAt: 1764900000000, DurationMs: 4200,
+					ItemCount: 2, Reason: "2 new items", ConversationId: "c-1", SessionTitle: "每早审查 · 12-05",
+				}},
+			}),
+			automationDoc(&agentrewire.CtlAutomation{
+				Id: 6, Name: "盯 PR", ExecutionDevice: "", AgentId: 3, Prompt: "看看新 PR",
+			}),
+		},
 	}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ctl/v1/resources", f.serve)
 	mux.HandleFunc("/ctl/v1/provider-test", f.serveProbe)
 	mux.HandleFunc("/ctl/v1/provider-discover", f.serveProbe)
+	mux.HandleFunc(automationRunPath, f.serveAutomationRun)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -157,7 +193,11 @@ func (f *fakeExecutor) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Del(approvalPendingHeader)
 		if f.writeErr != "" {
-			w.WriteHeader(http.StatusConflict)
+			status := f.writeStatus
+			if status == 0 {
+				status = http.StatusConflict
+			}
+			w.WriteHeader(status)
 			_, _ = io.WriteString(w, `{"error":"`+f.writeErr+`"}`)
 			return
 		}
@@ -205,6 +245,50 @@ func (f *fakeExecutor) serveProbe(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, `{"models":[`+strings.Join(out, ",")+`]}`)
 }
 
+// serveAutomationRun 是桌面的运行接口：记下请求体，按 runReply / runStatus 作答。
+func (f *fakeExecutor) serveAutomationRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+f.token {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":"invalid control token"}`)
+		return
+	}
+	raw, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	f.runs = append(f.runs, string(raw))
+	reply, status := f.runReply, f.runStatus
+	f.mu.Unlock()
+	if reply == "" {
+		reply = `{"outcome":"started","runId":12,"status":"running"}`
+	}
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, reply)
+}
+
+// onlyRun 断言恰好收到一次运行请求并交出它的请求体。
+func (f *fakeExecutor) onlyRun(t *testing.T) automationRunRequest {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.runs) != 1 {
+		t.Fatalf("executor received %d run requests, want exactly 1", len(f.runs))
+	}
+	var req automationRunRequest
+	if err := json.Unmarshal([]byte(f.runs[0]), &req); err != nil {
+		t.Fatalf("run request is not JSON: %v (%s)", err, f.runs[0])
+	}
+	return req
+}
+
+func (f *fakeExecutor) runCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.runs)
+}
+
 func (f *fakeExecutor) probeLog() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -236,6 +320,8 @@ func docID(r *agentrewire.CtlResource) int64 {
 		return d.Engine.GetId()
 	case *agentrewire.CtlResource_Memory:
 		return d.Memory.GetId()
+	case *agentrewire.CtlResource_Automation:
+		return d.Automation.GetId()
 	}
 	return 0
 }

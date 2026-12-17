@@ -61,15 +61,16 @@
     "zh-CN": "中文"
   },
   "nav": {
+    "automations": "自动化",
     "chat": "对话",
     "chatPendingApprovals_one": "，{{count}} 个待审批",
     "chatPendingApprovals_other": "，{{count}} 个待审批",
-    "hooks": "Hooks",
     "issues": "看板",
     "reviews": "审阅",
     "reviewsNeedsMe_one": "，{{count}} 条待处理",
     "reviewsNeedsMe_other": "，{{count}} 条待处理",
     "org": "组织",
+    "plugins": "插件",
     "projects": "项目",
     "settings": "设置",
     "settingsUpdateAvailable": "设置(有新版本)"

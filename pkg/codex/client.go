@@ -44,6 +44,7 @@ type Session struct {
 	mu          sync.Mutex
 	turnMu      sync.Mutex
 	sid         string
+	lastTurnID  string
 	model       string
 	threadReady bool
 	closed      bool
@@ -146,6 +147,65 @@ func (s *Session) Model() string {
 	return s.model
 }
 
+func (s *Session) LastTurnID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastTurnID
+}
+
+// SessionEvents 返回会话级异步通知流（thread/prediction/updated 与 thread/name/updated）。
+// app-server 进程退出时关闭。
+func (s *Session) SessionEvents() <-chan Event {
+	if s == nil || s.app == nil {
+		return nil
+	}
+	return s.app.SessionEvents()
+}
+
+// SetThreadName 调用 app-server 的 thread/name/set 同步会话标题。
+func (s *Session) SetThreadName(ctx context.Context, name string) error {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return errors.New("codex: thread name must not be empty")
+	}
+	threadID := strings.TrimSpace(s.ID())
+	if threadID == "" {
+		return errors.New("codex: thread id is required for thread/name/set")
+	}
+	thread, err := s.ensureThread(ctx, runSpec{
+		resumeID: threadID,
+		cwd:      s.client.cwd,
+		sandbox:  s.client.sandbox,
+		approval: s.client.approval,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.app.Call(ctx, appMethodThreadNameSet, map[string]any{
+		"threadId": thread.ThreadID,
+		"name":     trimmed,
+	})
+	return err
+}
+
+// RequestThreadPrediction 调用实验性协议 thread/prediction/request 请求预测下一条用户输入。
+// 预测结果由 app-server 异步通过 thread/prediction/updated 推送到 SessionEvents()。
+func (s *Session) RequestThreadPrediction(ctx context.Context, sourceTurnID string) error {
+	threadID := strings.TrimSpace(s.ID())
+	sourceTurnID = strings.TrimSpace(sourceTurnID)
+	if threadID == "" {
+		return errors.New("codex: thread id is required for thread/prediction/request")
+	}
+	if sourceTurnID == "" {
+		return errors.New("codex: sourceTurnId is required for thread/prediction/request")
+	}
+	_, err := s.app.Call(ctx, appMethodThreadPredictionRequest, map[string]any{
+		"threadId":     threadID,
+		"sourceTurnId": sourceTurnID,
+	})
+	return err
+}
+
 func (s *Session) Stream(ctx context.Context, prompt string, opts ...RunOption) (*Stream, error) {
 	return s.StreamInput(ctx, userInput(prompt), opts...)
 }
@@ -190,11 +250,12 @@ func (s *Session) StreamInput(ctx context.Context, input []UserInput, opts ...Ru
 	// turn/start 的 model 覆盖本轮及其后各轮（codex 语义），被接受之后线程跑的就是它。
 	// app-server 不在 turn/start 应答里回报 model，这里按「请求值已生效」记账；
 	// 之后任何一次 thread/start|resume 都以 CLI 回报的 model 为准覆盖。
+	s.mu.Lock()
+	s.lastTurnID = turn.Turn.ID
 	if spec.turnModel != "" {
-		s.mu.Lock()
 		s.model = spec.turnModel
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 	stream := s.client.newStream(s.app, thread.ThreadID, turn.Turn.ID, "")
 	stream.closeAppOnDrain = false
 	stream.history = s.history

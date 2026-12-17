@@ -58,28 +58,66 @@ func TestEngineSnapshot_GivenAFullSnapshot_WhenEncoded_ThenItCarriesMetadataButN
 	assert.Equal(t, snapshot, back)
 }
 
-// Given 快照里的成员一节,When 编成 JSON,Then 每名成员带同步 id、生效引擎配置的同步 id 与它的
-// 覆盖(与成员载荷同一组键),往返无损;没有覆盖的成员不带覆盖的键。
+// Given 快照里的成员一节,When 编成 JSON,Then 每名成员带同步 id、生效引擎配置的同步 id、
+// 画界面开关与它的覆盖(与成员载荷同一组键),往返无损;没有覆盖的成员不带覆盖的键。
 func TestEngineSnapshot_GivenMembers_WhenEncoded_ThenEachCarriesItsEffectiveEngineAndOverride(t *testing.T) {
 	snapshot := syncwire.EngineSnapshot{
 		Members: []syncwire.SnapshotMember{
 			{
-				SyncID: "agent-1", EngineProfileSyncID: "eng-1",
+				SyncID: "agent-1", EngineProfileSyncID: "eng-1", UIEnabled: true,
 				MemberOverride: syncwire.MemberOverride{
 					Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk-1", ModelKey: "mk-2"},
 					ReasoningEffort: "high",
 				},
 			},
-			{SyncID: "agent-2", EngineProfileSyncID: ""},
+			{SyncID: "agent-2", EngineProfileSyncID: "", UIEnabled: false},
 		},
 	}
 
 	raw, err := json.Marshal(snapshot)
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"members":[`+
-		`{"sync_id":"agent-1","engine_profile_sync_id":"eng-1",`+
+		`{"sync_id":"agent-1","engine_profile_sync_id":"eng-1","ui_enabled":true,`+
 		`"model_override":{"source":"provider","provider_key":"pk-1","model_key":"mk-2"},"reasoning_effort_override":"high"},`+
-		`{"sync_id":"agent-2","engine_profile_sync_id":""}]`)
+		`{"sync_id":"agent-2","engine_profile_sync_id":"","ui_enabled":false}]`)
+
+	var back syncwire.EngineSnapshot
+	require.NoError(t, json.Unmarshal(raw, &back))
+	assert.Equal(t, snapshot, back)
+}
+
+// Given 快照里的插件一节,When 编成 JSON,Then 每条插件带同步 id 与插件载荷(不含密钥),往返无损。
+func TestEngineSnapshot_GivenPlugins_WhenEncoded_ThenEachCarriesSyncIDAndPayload(t *testing.T) {
+	snapshot := syncwire.EngineSnapshot{
+		Plugins: []syncwire.SnapshotPlugin{{
+			SyncID: "plug-1",
+			PluginPayload: syncwire.PluginPayload{
+				Key:     "github",
+				Name:    "GitHub",
+				Version: "1.0.0",
+				Enabled: true,
+				Source:  syncwire.PluginSourceRef{Type: syncwire.PluginSourceRemote, URL: "https://mcp.example/github"},
+				Manifest: syncwire.PluginManifest{
+					Servers: []syncwire.PluginManifestServer{{
+						Name:       "main",
+						Type:       "http",
+						URL:        "https://mcp.example/github",
+						HeaderKeys: []string{"Authorization"},
+					}},
+					Config: []syncwire.PluginConfigItem{{
+						Key:    "TOKEN",
+						Secret: true,
+					}},
+				},
+				Placement:    syncwire.PluginPlacement{Mode: syncwire.PluginPlacementSession},
+				AgentSyncIDs: []string{"agent-1"},
+			},
+		}},
+	}
+
+	raw, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"plugins":[{"sync_id":"plug-1","key":"github"`)
 
 	var back syncwire.EngineSnapshot
 	require.NoError(t, json.Unmarshal(raw, &back))

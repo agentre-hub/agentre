@@ -17,7 +17,7 @@ import (
 // desktop 侧收到了却重放不了(见 remote.handleMCPProxy)。
 
 // mcpTunnelErrorCode 是隧道够不着发起端时用的 JSON-RPC「server error」码,复用
-// org/subagent/hooktool_svc 的 writeRPCError 已经在用的 -32000(工具执行期失败的通用码,
+// pkg/agenttool 的 writeRPCError 已经在用的 -32000(工具执行期失败的通用码,
 // 落在 JSON-RPC 保留的 -32000~-32099 应用错误段)——让这条代答的应答,在 MCP 客户端眼里
 // 与「真服务器执行工具时失败了」的应答别无二致。
 const mcpTunnelErrorCode = -32000

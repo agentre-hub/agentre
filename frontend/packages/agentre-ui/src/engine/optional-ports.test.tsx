@@ -184,19 +184,55 @@ describe("engine settings backend capabilities", () => {
 });
 
 describe("engine settings CLI probing", () => {
-  it("Given a host without resolveBackendCLIPath, When the create dialog probes, Then every CLI type reads as not probed rather than not installed", async () => {
+  it("Given a host without resolveBackendCLIPath, When the create dialog opens, Then no probe badge is rendered", async () => {
     const user = userEvent.setup();
     renderPanel(createPorts());
 
-    await openCreateDialog(user);
+    const dialog = await openCreateDialog(user);
 
-    await waitFor(() =>
-      // claudecode / codex / piagent / antigravity 四个要探可执行文件的类型。
-      expect(document.querySelectorAll("[data-probe-state]").length).toBe(4),
-    );
-    for (const badge of document.querySelectorAll("[data-probe-state]")) {
-      expect(badge.getAttribute("data-probe-state")).toBe("failed");
-    }
+    expect(
+      within(dialog).getByRole("radio", { name: /^Claude Code/ }),
+    ).toBeTruthy();
+    expect(dialog.querySelectorAll("[data-probe-state]").length).toBe(0);
+  });
+
+  it("Given a host with resolveBackendCLIPath, When probes return found, not found, or throw, Then each CLI type shows the matching badge", async () => {
+    const user = userEvent.setup();
+    const resolveBackendCLIPath = vi.fn(async (backendType: string) => {
+      if (backendType === "claudecode") {
+        return { found: true, path: "/usr/local/bin/claude" };
+      }
+      if (backendType === "codex") {
+        return { found: false, path: "" };
+      }
+      throw new Error("spawn failed");
+    });
+    renderPanel(createPorts({ resolveBackendCLIPath }));
+
+    const dialog = await openCreateDialog(user);
+
+    await waitFor(() => {
+      expect(
+        dialog
+          .querySelector('[data-backend-type="claudecode"] [data-probe-state]')
+          ?.getAttribute("data-probe-state"),
+      ).toBe("installed");
+      expect(
+        dialog
+          .querySelector('[data-backend-type="codex"] [data-probe-state]')
+          ?.getAttribute("data-probe-state"),
+      ).toBe("missing");
+      expect(
+        dialog
+          .querySelector('[data-backend-type="piagent"] [data-probe-state]')
+          ?.getAttribute("data-probe-state"),
+      ).toBe("failed");
+      expect(
+        dialog
+          .querySelector('[data-backend-type="antigravity"] [data-probe-state]')
+          ?.getAttribute("data-probe-state"),
+      ).toBe("failed");
+    });
   });
 });
 

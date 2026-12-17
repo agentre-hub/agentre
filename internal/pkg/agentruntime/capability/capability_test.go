@@ -57,5 +57,8 @@ func TestCapabilityWireStrings(t *testing.T) {
 		// memory:远程设备上报它就等于「随它发布的 agrctl 认识记忆命令」,旧设备不报
 		// (spec 2026-11-11 决策 12);改名会让新设备也被当成旧设备。
 		So(string(CapMemory), ShouldEqual, "memory")
+		So(string(CapPromptSuggestion), ShouldEqual, "prompt_suggestion")
+		So(string(CapGenerateTitle), ShouldEqual, "generate_title")
+		So(string(CapRenameSession), ShouldEqual, "rename_session")
 	})
 }

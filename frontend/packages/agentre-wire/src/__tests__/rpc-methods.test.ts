@@ -50,12 +50,245 @@ describe("typed protobuf RPC methods", () => {
       77,
       81,
       82,
-      83,
-      84,
-      85,
-      86,
-      87,
+      ...Array.from({ length: 24 }, (_, index) => index + 83),
     ]);
+  });
+
+  it("Given the 18 plugin and app RPC methods, When encoded and decoded, Then requests and responses round-trip", () => {
+    const cases = [
+      [
+        rpcMethods.pluginSetSecrets,
+        {
+          subject: { kind: "plugin", id: "plg-1" },
+          values: { TOKEN: "s" },
+          remove: ["OLD"],
+        },
+        { secretsSet: ["TOKEN"] },
+      ],
+      [
+        rpcMethods.pluginRetry,
+        { pluginSyncId: "plg-1" },
+        { plugin: { syncId: "plg-1", state: "ready" } },
+      ],
+      [rpcMethods.pluginLog, { pluginSyncId: "plg-1" }, { text: "ok\n" }],
+      [
+        rpcMethods.pluginOAuthStart,
+        { pluginSyncId: "plg-1", redirectUri: "http://127.0.0.1/cb" },
+        {
+          authorizeUrl: "https://auth.example.com",
+          state: "st",
+          expiresAt: 1000n,
+        },
+      ],
+      [
+        rpcMethods.pluginOAuthFinish,
+        { pluginSyncId: "plg-1", state: "st", code: "cd", error: "" },
+        { plugin: { syncId: "plg-1", state: "ready" } },
+      ],
+      [
+        rpcMethods.pluginBindStart,
+        { pluginSyncId: "plg-1" },
+        { code: "123456", expiresAt: 2000n },
+      ],
+      [
+        rpcMethods.pluginBindStatus,
+        { pluginSyncId: "plg-1", code: "123456", confirm: true, cancel: false },
+        { state: "confirmed", externalId: "u1", name: "Alice" },
+      ],
+      [
+        rpcMethods.pluginEvents,
+        {
+          pluginSyncId: "plg-1",
+          events: [
+            {
+              id: "ev-1",
+              kind: "turn.ended",
+              at: 3000n,
+              json: new Uint8Array([123, 125]),
+            },
+          ],
+        },
+        { acceptedIds: ["ev-1"] },
+      ],
+      [
+        rpcMethods.pluginCallTool,
+        {
+          pluginSyncId: "plg-1",
+          tool: "run",
+          argumentsJson: new Uint8Array([123, 125]),
+          conversationId: CONVERSATION_ID,
+          agentSyncId: "ag-1",
+        },
+        { resultJson: new Uint8Array([123, 125]), isError: false },
+      ],
+      [
+        rpcMethods.pluginPageCall,
+        {
+          conversationId: CONVERSATION_ID,
+          pluginSyncId: "plg-1",
+          callId: "c1",
+          tool: "run",
+          argumentsJson: new Uint8Array([123, 125]),
+        },
+        { resultJson: new Uint8Array([123, 125]), isError: false },
+      ],
+      [
+        rpcMethods.pluginCatalog,
+        { url: "https://example.com/index.json", ref: "main", refresh: true },
+        {
+          catalogJson: new Uint8Array([123, 125]),
+          fetchedAt: 4000n,
+          error: "",
+        },
+      ],
+      [
+        rpcMethods.appList,
+        {},
+        { apps: [{ id: "app-1", name: "Status", state: "running" }] },
+      ],
+      [
+        rpcMethods.appInstall,
+        {
+          source: { type: "directory", path: "/tmp/app" },
+          config: { PORT: "8080" },
+          secrets: { KEY: "v" },
+        },
+        { app: { id: "app-1", state: "starting" } },
+      ],
+      [
+        rpcMethods.appControl,
+        { appId: "app-1", action: "restart" },
+        { app: { id: "app-1", state: "running" } },
+      ],
+      [
+        rpcMethods.appUpdate,
+        {
+          appId: "app-1",
+          autostart: true,
+          config: { A: "1" },
+          configSet: true,
+          access: { enabled: true, agentSyncIds: ["ag-1"] },
+        },
+        { app: { id: "app-1", autostart: true } },
+      ],
+      [rpcMethods.appLog, { appId: "app-1" }, { text: "listening\n" }],
+      [
+        rpcMethods.appOpen,
+        { appId: "app-1" },
+        { mappingId: 9n, localPort: 8080, path: "/" },
+      ],
+      [
+        rpcMethods.appAgentAnswer,
+        { appId: "app-1", allow: true, agentSyncIds: ["ag-1"] },
+        { app: { id: "app-1" } },
+      ],
+      [
+        rpcMethods.appSessions,
+        { appId: "app-1" },
+        {
+          sessions: [
+            {
+              conversationId: "conv-1",
+              title: "Daily check",
+              agentSyncId: "ag-1",
+              agentName: "Ops",
+              state: "done",
+              createdAt: 1700000000000n,
+            },
+          ],
+        },
+      ],
+    ] as const;
+
+    for (const [descriptor, req, resp] of cases) {
+      const encodedReq = encodeRpcMethodRequest(1n, descriptor, req as never);
+      expect(ProtobufRpcCodec.decode(encodedReq).body).toMatchObject({
+        case: "typedMethodRequest",
+        methodId: descriptor.id,
+        method: descriptor.name,
+      });
+      const encodedResp = ProtobufRpcCodec.encodeTypedMethodResponse(
+        1n,
+        descriptor,
+        resp as never,
+      );
+      expect(decodeRpcMethodResponse(encodedResp, descriptor)).toMatchObject(
+        resp as never,
+      );
+    }
+  });
+
+  it("Given extended ToolApprovalAnswerRequest, RuntimeRunRequest and DeviceFactsResponse fields, When encoded and decoded, Then new fields round-trip", () => {
+    const answer = encodeRpcMethodRequest(2n, rpcMethods.toolApprovalAnswer, {
+      conversationId: CONVERSATION_ID,
+      requestId: "req-1",
+      allow: true,
+      decision: "session",
+      answeredBy: "Telegram · Alice",
+    });
+    expect(ProtobufRpcCodec.decode(answer).body).toMatchObject({
+      case: "typedMethodRequest",
+      method: "toolApprovalAnswer",
+      value: {
+        requestId: "req-1",
+        allow: true,
+        decision: "session",
+        answeredBy: "Telegram · Alice",
+      },
+    });
+
+    const run = encodeRpcMethodRequest(3n, rpcMethods.runtimeRun, {
+      conversationId: CONVERSATION_ID,
+      uiEnabled: false,
+      origin: { kind: "plugin", name: "Telegram", person: "Alice" },
+    });
+    expect(ProtobufRpcCodec.decode(run).body).toMatchObject({
+      case: "typedMethodRequest",
+      method: "runtimeRun",
+      value: {
+        uiEnabled: false,
+        origin: { kind: "plugin", name: "Telegram", person: "Alice" },
+      },
+    });
+
+    const facts = ProtobufRpcCodec.encodeTypedMethodResponse(
+      4n,
+      rpcMethods.deviceFacts,
+      {
+        collectedAtMs: 1_800_000_000_000n,
+        plugins: [
+          {
+            syncId: "plg-1",
+            key: "github",
+            state: "ready",
+            secretsSet: ["TOKEN"],
+            tools: [{ name: "list_issues", readOnly: true, hidden: false }],
+          },
+        ],
+        apps: [
+          {
+            id: "status",
+            name: "Status",
+            kind: "program",
+            state: "running",
+            usesAgents: true,
+            visitorAware: true,
+            agentAccess: {
+              enabled: true,
+              agentSyncIds: ["ag-1"],
+              pending: false,
+            },
+            entry: "/",
+          },
+        ],
+      },
+    );
+    expect(
+      decodeRpcMethodResponse(facts, rpcMethods.deviceFacts),
+    ).toMatchObject({
+      plugins: [{ syncId: "plg-1", key: "github", secretsSet: ["TOKEN"] }],
+      apps: [{ id: "status", kind: "program", state: "running" }],
+    });
   });
 
   it("Given workspaceFsStat probes candidates, When encoded and decoded, Then root, relPaths, exists, relPath and isDir round-trip", () => {

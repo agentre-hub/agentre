@@ -75,6 +75,46 @@ func (a *cxClientAdapter) Exited() <-chan struct{} {
 	return sess.Exited()
 }
 
+func (a *cxClientAdapter) SessionEvents() <-chan codex.Event {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.SessionEvents()
+}
+
+func (a *cxClientAdapter) LastTurnID() string {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return ""
+	}
+	return sess.LastTurnID()
+}
+
+func (a *cxClientAdapter) SetThreadName(ctx context.Context, name string) error {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.SetThreadName(ctx, name)
+}
+
+func (a *cxClientAdapter) RequestThreadPrediction(ctx context.Context, sourceTurnID string) error {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.RequestThreadPrediction(ctx, sourceTurnID)
+}
+
 func (a *cxClientAdapter) Close(ctx context.Context) error {
 	a.streamMu.Lock()
 	sess := a.sess
@@ -382,7 +422,7 @@ type codexLaunchSpec struct {
 // 也要装配，否则 chat_svc 签的 token 永远传不到 BuildCodexConfig，登录态无法被接管。
 // 会话级 agrctl 凭证（Ctl）与网关门控无关，两种情况都带。
 func gatewayDeps(req agentruntime.RunRequest) agentruntime.CLIDeps {
-	deps := agentruntime.CLIDeps{Ctl: req.CtlCredentials(), Session: req.ConversationID}
+	deps := agentruntime.CLIDeps{Ctl: req.CtlCredentials(), Session: req.ConversationID, UIEnabled: req.UIEnabled}
 	if req.Backend == nil || req.EffectiveProviderKey() == "" {
 		return deps
 	}

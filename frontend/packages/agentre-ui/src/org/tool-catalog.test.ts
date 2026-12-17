@@ -47,7 +47,7 @@ describe("buildOrgToolList", () => {
     );
     const byKey = new Map(items.map((it) => [it.key, it]));
     expect(byKey.get("org")?.approval).toBe(true);
-    // 未授权的「脚本 Hook」不标：它属于需审批集合，但还没有写操作可言。
+    // 未授权的「自动化」不标：它属于需审批集合，但还没有写操作可言。
     expect(byKey.get("hook")?.approval).toBe(false);
     expect(byKey.get("subagent")?.approval).toBe(false);
     expect(

@@ -7,8 +7,14 @@ import (
 )
 
 // TestAssets_ManifestsMatchConstants 守卫：嵌入的两份清单是合法 JSON，且其中的名字
-// 与注册用的 Go 常量同源——名字漂了，`claude plugin list` 就报不出 agrctl@agentre。
+// 与注册用的 Go 常量同源——名字漂了，`claude plugin list` 就报不出 agentre@agentre。
 func TestAssets_ManifestsMatchConstants(t *testing.T) {
+	if PluginID != "agentre@agentre" {
+		t.Fatalf("PluginID = %q, want %q", PluginID, "agentre@agentre")
+	}
+	if LegacyPluginID != "agrctl@agentre" {
+		t.Fatalf("LegacyPluginID = %q, want %q", LegacyPluginID, "agrctl@agentre")
+	}
 	var plugin struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
@@ -167,6 +173,12 @@ func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
 		}
 	}
 	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	// 解释器的取值只有注册表里那几个：python3 / zsh 都不是，文档里出现会让人写出跑不了的脚本。
+	for _, banned := range []string{"python3", "zsh"} {
+		if strings.Contains(skill, banned) || strings.Contains(commands, banned) {
+			t.Fatalf("the skill mentions %q, which is not an interpreter key", banned)
+		}
+	}
 	for _, want := range []string{
 		"update agent reviewer --model openai/gpt-5.1-mini --effort high",
 		"update agent coder --cli-model sonnet",
@@ -228,6 +240,147 @@ func TestAssets_SkillDocumentsReviews(t *testing.T) {
 	} {
 		if !strings.Contains(commands, want) {
 			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
+// TestAssets_SkillDocumentsAutomations 守卫 spec 2026-12-10「agrctl」：automation 资源的
+// 增删改查、触发摘要与设备列、密钥环境变量只在终端里取值、Webhook 只在界面管理，都写进了技能。
+func TestAssets_SkillDocumentsAutomations(t *testing.T) {
+	skill := strings.Join(strings.Fields(assetSkillMD()), " ")
+	for _, want := range []string{
+		"`list automations`",
+		"get automation <name|id>",
+		"create automation --name",
+		"`--secret-env KEY`",
+		"managed in the automation editor",
+		"written in double braces",
+		"`--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`",
+		"`--script-file` defaults it to `bash`",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Fatalf("SKILL.md does not document %q", want)
+		}
+	}
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	// 解释器的取值只有注册表里那几个：python3 / zsh 都不是，文档里出现会让人写出跑不了的脚本。
+	for _, banned := range []string{"python3", "zsh"} {
+		if strings.Contains(skill, banned) || strings.Contains(commands, banned) {
+			t.Fatalf("the skill mentions %q, which is not an interpreter key", banned)
+		}
+	}
+	for _, want := range []string{
+		"| `automation` | id or name (unique) |",
+		"`ID`, `NAME`, `ENABLED`, `TRIGGER`, `AGENT`, `DEVICE`, `LAST RUN`",
+		"`this device` when it is the machine you are on",
+		"the last 5 runs, which carry the reason but never the prompt",
+		"a new automation is enabled unless `--disable` is given",
+		"There is no `--secret-env KEY=VALUE` form",
+		"`--interpreter` takes `bash`, `sh`, `node`, `python`, `pwsh`, `powershell` or `cmd`",
+		"`--script-file` defaults it to `bash`",
+		"this computer's IANA time zone",
+		"an unknown or ambiguous name is a usage error",
+		"writing `webhookEnabled` fails with a message saying so",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
+// TestAssets_VisualizeSkillMatchesFinalPrompt 守卫：agentre-visualize 技能的 name、description、
+// 大小上限（≤ 6 KB）与卡片写法，并检查 AGENTRE_UI 标记且不再残留旧 HTML 语法。
+func TestAssets_VisualizeSkillMatchesFinalPrompt(t *testing.T) {
+	got := assetVisualizeSkillMD(false)
+	wantFrontmatter := strings.Join([]string{
+		"---",
+		"name: agentre-visualize",
+		`description: "Answer format for Agentre chat: how to put an interactive card inside a reply. Load this BEFORE writing the answer whenever the user asks to compare options, estimate cost/capacity/loan/time, judge whether a change pays off, look at a series of numbers for a trend or anomaly, break down a bill, recap an incident or schedule as a timeline, explain how states or steps evolve, or needs to fill in or choose several things before you continue - even if they did not ask for a chart, form or card. Skip for one-line answers, translation, code edits, debugging and command execution."`,
+		"---",
+	}, "\n")
+	if !strings.HasPrefix(got, wantFrontmatter) {
+		t.Fatalf("agentre-visualize SKILL.md frontmatter mismatch:\ngot:\n%s", got)
+	}
+	if len(got) > 6*1024 {
+		t.Fatalf("agentre-visualize SKILL.md is %d bytes, want <= 6144", len(got))
+	}
+	for _, want := range []string{
+		"AGENTRE_UI",
+		"<card",
+		"<slider",
+		"<calc",
+		"<when",
+		"<steps",
+		"<tabs",
+		"<checklist",
+		"<rating",
+		"<carousel",
+		"<collage",
+		`layout="grid"`,
+		`mode="range"`,
+		"<flashcards",
+		"paged",
+		"value-sub",
+		"value-tone",
+		"controls",
+		"badge-tone",
+		"agentre-app",
+		"纯展示",
+		"连写",
+		// 卡片库的 && || 只得真/假、不返回原值；不写明时 agent 会照 JS 写 (x||10) 兜底，结果恒为 1×…
+		"`&& || !`（得真/假）",
+		"密码",
+		"500",
+		"200",
+		"结论由算式从原始数据算出",
+		"示例",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("agentre-visualize SKILL.md missing %q", want)
+		}
+	}
+	for _, banned := range []string{"```agentre-ui", "<ui-chart", "ui.sendMessage"} {
+		if strings.Contains(got, banned) {
+			t.Fatalf("agentre-visualize SKILL.md still contains legacy HTML syntax %q", banned)
+		}
+	}
+}
+
+// TestAssets_AppSkillFrontmatterAndBody 守卫：agentre-app 技能保留验证通过的 name 与 description，
+// 正文涵盖程序应用与单文件网页应用的 app.json 必填字段、PORT、AGENTRE_APP_DATA、30 秒启动时限、
+// config、usesAgents 与 agrctl send --agent … --wait。
+func TestAssets_AppSkillFrontmatterAndBody(t *testing.T) {
+	got := assetAppSkillMD()
+	wantFrontmatter := strings.Join([]string{
+		"---",
+		"name: agentre-app",
+		`description: "Build a small program or web page that keeps running on the user's device and register it as an app in Agentre. Use when the user wants a tool to open again later, something that keeps watching or running in the background, or a page to share with others. Not for a one-off answer, a script to run once, or changes to an existing project."`,
+		"---",
+	}, "\n")
+	if !strings.HasPrefix(got, wantFrontmatter) {
+		t.Fatalf("agentre-app SKILL.md frontmatter mismatch:\ngot:\n%s", got)
+	}
+	for _, want := range []string{
+		"AGENTRE_CTL_ENDPOINT",
+		"id",
+		"version",
+		"kind",
+		"program",
+		"web",
+		"html",
+		"网页应用",
+		"PORT",
+		"AGENTRE_APP_DATA",
+		"30",
+		"数据目录",
+		"config",
+		"usesAgents",
+		"agrctl send --agent",
+		"--wait",
+		"agrctl create app --dir",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("agentre-app SKILL.md missing %q", want)
 		}
 	}
 }

@@ -12,7 +12,9 @@ import {
   SessionLocationProvider,
   TooltipProvider,
   TranscriptJumpControl,
+  TranscriptPortsProvider,
   TranscriptSkeleton,
+  type FillComposerInput,
   type PickerEngineSection,
   type ReasoningEffortValue,
   useTranscriptScroll,
@@ -51,6 +53,8 @@ import {
   type QueuedMessage,
 } from "@/stores/queued-messages-store";
 import { useSessionConnectionState } from "@/stores/session-conn-store";
+import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionReadStore } from "@/stores/session-read-store";
 import { useSessionRoot } from "@/stores/session-root-store";
 
@@ -90,6 +94,7 @@ import {
 } from "./chat-panel/use-panel-stream-summary";
 import { useAutonomousTurnEvents } from "./chat-panel/use-autonomous-turn-events";
 import { useChatActions } from "./chat-panel/use-chat-actions";
+import { useSessionTranscriptPorts } from "./chat-panel/use-session-transcript-ports";
 import { useLocalCommandLauncher } from "./chat-panel/use-local-command-launcher";
 import { useTranscriptCatchUp } from "./chat-panel/use-transcript-catchup";
 import { usePlanActionStarted } from "./chat-panel/use-plan-action-started";
@@ -127,6 +132,7 @@ import type { AgentColor, AgentStatus } from "./types";
 import { agentIconColorClassName } from "./types";
 
 import {
+  GenerateChatSessionTitle,
   KillSessionProcess,
   MarkChatSessionRead,
   OpenSessionProcessPort,
@@ -212,6 +218,8 @@ type ChatPanelProps = {
   scrollStateKey?: string;
   /** 从「变更」工具窗发起或打开已有审阅时的导航回调。*/
   onOpenReview?: (id: string) => void;
+  /** 会话处于只读或已归档态：禁用卡片发送与插件页面写操作，保留查看与字段试算。*/
+  readOnly?: boolean;
 };
 
 function ChatPanel({
@@ -228,6 +236,7 @@ function ChatPanel({
   active = true,
   scrollStateKey,
   onOpenReview,
+  readOnly = false,
 }: ChatPanelProps) {
   const { t } = useTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
@@ -308,6 +317,16 @@ function ChatPanel({
   }, [focusComposerOnMount, sessionId]);
   // 发送 RPC 在途时禁用发送按钮并显示 spinner。
   const [sendInFlight, setSendInFlight] = React.useState(false);
+  const [titleRegenerating, setTitleRegenerating] = React.useState(false);
+
+  const rawPromptSuggestion = usePromptSuggestionStore((s) =>
+    sessionId > 0 ? (s.suggestions.get(sessionId) ?? null) : null,
+  );
+  const handleDismissPromptSuggestion = React.useCallback(() => {
+    if (sessionId > 0) {
+      usePromptSuggestionStore.getState().clearSuggestion(sessionId);
+    }
+  }, [sessionId]);
 
   const { reason: attentionReason } = useSessionAttention(sessionId);
 
@@ -326,8 +345,16 @@ function ChatPanel({
   const currentSessionId = session?.id ?? 0;
   const composerCwd = React.useMemo(
     () =>
-      session?.cwd ?? findProjectPath(tree, newSessionContext?.projectId ?? 0),
-    [newSessionContext?.projectId, session?.cwd, tree],
+      session?.cwd ||
+      findProjectPath(tree, newSessionContext?.projectId ?? 0) ||
+      (sessionId === 0 ? (newSessionSeed?.cwd ?? "") : ""),
+    [
+      newSessionContext?.projectId,
+      newSessionSeed?.cwd,
+      session?.cwd,
+      sessionId,
+      tree,
+    ],
   );
   const newSessionProjectName = React.useMemo(() => {
     const projectId = newSessionContext?.projectId ?? 0;
@@ -483,6 +510,7 @@ function ChatPanel({
   const supportsImageInput = composerCaps.supportsImageInput;
   const supportsCompactRPC = composerCaps.supportsCompact;
   const canSteer = composerCaps.canSteer;
+  const canGenerateTitle = Boolean(caps?.has("generate_title"));
   // 重新生成 / 编辑 / 分叉同属 fork_session 一组（spec 2026-12-04 决策 5/6）：
   // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
   // 点了才报错的按钮。
@@ -871,6 +899,7 @@ function ChatPanel({
   // 顶带)共用这里的 doStop 与 stopping。
   const {
     doSend,
+    doSendCardAnswer,
     doStop,
     stopping,
     doCancelQueued,
@@ -883,6 +912,7 @@ function ChatPanel({
     session,
     newSessionAgent,
     newSessionContext,
+    newSessionCwd: sessionId === 0 ? (newSessionSeed?.cwd ?? "") : "",
     setMessages,
     reloadSession,
     openStream,
@@ -918,8 +948,63 @@ function ChatPanel({
     confirmEdit,
   });
 
+  const handleFillComposer = React.useCallback((input: FillComposerInput) => {
+    composerRef.current?.insertText(input.text, { source: input.source });
+  }, []);
+
+  // 会话只读、已归档，或远端设备已移除/当前离线时：卡片按钮禁用并说明原因，
+  // 字段与当场计算仍可用，插件页面仍可查看但禁用工具调用与填输入框。
+  const transcriptReadOnly = Boolean(
+    readOnly ||
+    (session &&
+      session.deviceID &&
+      (session.deviceRemoved || session.online === false)),
+  );
+
+  const sessionTranscriptPorts = useSessionTranscriptPorts({
+    sessionId: session?.id ?? sessionId,
+    conversationId: session?.conversationId ?? "",
+    readOnly: transcriptReadOnly,
+    onSendCardAnswer: doSendCardAnswer,
+    onFillComposer: handleFillComposer,
+  });
+
   // ── composer 的 props(身份稳定,见文件顶 useLatestCallback 那段)──
-  const handleComposerSubmitStable = useLatestCallback(handleComposerSubmit);
+  const handleComposerSubmitStable = useLatestCallback(
+    (payload: Parameters<typeof handleComposerSubmit>[0]) => {
+      if (sessionId > 0) {
+        usePromptSuggestionStore.getState().clearSuggestion(sessionId);
+      }
+      return handleComposerSubmit(payload);
+    },
+  );
+  const handleRegenerateTitle = React.useCallback(
+    async (targetSessionId: number) => {
+      if (titleRegenerating) return;
+      setTitleRegenerating(true);
+      try {
+        const res = await GenerateChatSessionTitle({
+          sessionId: targetSessionId,
+        } as never);
+        const nextTitle = res?.title?.trim();
+        if (nextTitle) {
+          useSessionMetaStore
+            .getState()
+            .bulkUpsert([[targetSessionId, { title: nextTitle }]]);
+        }
+      } catch (e) {
+        const { msg, detail } = splitErrorDetail(e);
+        setNotice({
+          kind: "error",
+          text: t("chatPanel.errors.generateTitle", { msg }),
+          detail,
+        });
+      } finally {
+        setTitleRegenerating(false);
+      }
+    },
+    [setNotice, t, titleRegenerating],
+  );
   const handleCancelEdit = React.useCallback(
     () => setEditingMessage(null),
     [setEditingMessage],
@@ -962,8 +1047,15 @@ function ChatPanel({
     if (!newSessionSeed || sessionId > 0) return;
     if (seedTextAppliedRef.current !== newSessionSeed) {
       seedTextAppliedRef.current = newSessionSeed;
-      if (newSessionSeed.text)
-        composerRef.current?.appendDraft(newSessionSeed.text);
+      if (newSessionSeed.text) {
+        if (newSessionSeed.source) {
+          composerRef.current?.insertText(newSessionSeed.text, {
+            source: newSessionSeed.source,
+          });
+        } else {
+          composerRef.current?.appendDraft(newSessionSeed.text);
+        }
+      }
     }
     if (seedModelApplied === newSessionSeed || !newSessionSeed.providerKey) {
       return;
@@ -1212,18 +1304,30 @@ function ChatPanel({
   // 头部在「已有会话 / 新建未首发 / 加载中 / 加载失败」四态都渲染，高度写死为两行
   // 标题的高度、内容整块垂直居中：首发消息落地、切 tab、标题长短都不再顶动版面
   // （规格 2026-08-23 决策 2/3）。
+  const liveSessionTitle = useSessionMetaStore((s) =>
+    session ? s.metas.get(session.id)?.title : undefined,
+  );
+  const resolvedSessionTitle = liveSessionTitle ?? session?.title ?? "";
   const headerTitle = session
-    ? session.title || t("chatPanel.untitled")
+    ? resolvedSessionTitle || t("chatPanel.untitled")
     : showNewSessionPrompt
       ? t("chatPanel.header.newSessionTitle", { name: newSessionAgent.name })
       : sessionError
         ? t("chatPanel.header.unavailableTitle")
         : t("chatPanel.loading.aria");
+  const visiblePromptSuggestion =
+    session &&
+    !canStop &&
+    (currentQueued?.length ?? 0) === 0 &&
+    !attentionReason &&
+    !fileFull
+      ? rawPromptSuggestion
+      : null;
   // meta 行的三段：项目/分支 · 谁在跑 · 多久没动（新建态换成将要用的后端与模型）。
   const headerToplineNode =
     effectiveTopline ??
-    (showNewSessionPrompt && newSessionProjectName
-      ? newSessionProjectName
+    (showNewSessionPrompt && (newSessionProjectName || newSessionSeed?.cwd)
+      ? newSessionProjectName || newSessionSeed?.cwd
       : null);
   const headerAgentName = session
     ? session.agentName
@@ -1376,8 +1480,14 @@ function ChatPanel({
                   stopping={stopping}
                   onStop={(id) => void doStop(id)}
                   onRename={(target) =>
-                    setPendingRename({ id: target.id, draft: target.title })
+                    setPendingRename({
+                      id: target.id,
+                      draft: liveSessionTitle ?? target.title,
+                    })
                   }
+                  canGenerateTitle={canGenerateTitle}
+                  titleRegenerating={titleRegenerating}
+                  onRegenerateTitle={(id) => void handleRegenerateTitle(id)}
                   onCopyLaunchCommand={(id) => void handleCopyLaunchCommand(id)}
                   onDelete={(id) => handleDelete(id)}
                 />
@@ -1442,64 +1552,67 @@ function ChatPanel({
                       <TranscriptSkeleton className="ml-10 max-w-measure py-2" />
                     ) : (
                       <>
-                        <LiveChatTranscript
-                          ref={transcriptHandleRef}
-                          liveSessionId={sessionId}
-                          liveActive={active && panelShown}
-                          onLiveContentCommitted={followLiveContent}
-                          agentName={session?.agentName ?? "Agent"}
-                          agentColor={
-                            (session?.agentColor as AgentColor) || "agent-1"
-                          }
-                          cwd={session?.cwd}
-                          sessionId={session?.id ?? 0}
-                          scrollElement={transcriptElement}
-                          virtualize
-                          active={transcriptShown}
-                          messages={messages}
-                          hasEarlierMessages={hasEarlierBlocks}
-                          loadingEarlier={loadingEarlierBlocks}
-                          onLoadEarlier={() => void loadEarlierBlocks()}
-                          fallbackModel={providerPill.resolvedModelId}
-                          streaming={streaming}
-                          liveCompacting={liveCompacting}
-                          reconnecting={reconnecting}
-                          onContinue={() => {
-                            if (!session) return;
-                            void doSend(session.id, session.agentId, {
-                              text: t("chatPanel.errorCard.continueMessage"),
-                            });
-                          }}
-                          onRetryTurn={
-                            supportsForkSession
-                              ? (messageId) => handleRetryTurn(messageId)
-                              : undefined
-                          }
-                          backendType={session?.backendType}
-                          onRerun={
-                            supportsForkSession
-                              ? (messageId) => handleRegenerate(messageId)
-                              : undefined
-                          }
-                          onEdit={
-                            supportsForkSession
-                              ? (messageId) => handleEdit(messageId)
-                              : undefined
-                          }
-                          onFork={
-                            supportsForkSession
-                              ? (messageId) => handleFork(messageId)
-                              : undefined
-                          }
-                          onOpenReviewMessage={handleOpenReviewMessage}
-                          canFork={canForkMessage}
-                          onPlanActionStarted={handlePlanActionStarted}
-                          onStopSubagent={
-                            canStopBackgroundTask ? stopSubagent : undefined
-                          }
-                          onStopLocalCommand={handleStopLocalCommand}
-                          tabStateKey={scrollStateKey}
-                        />
+                        <TranscriptPortsProvider ports={sessionTranscriptPorts}>
+                          <LiveChatTranscript
+                            ref={transcriptHandleRef}
+                            liveSessionId={sessionId}
+                            liveActive={active && panelShown}
+                            onLiveContentCommitted={followLiveContent}
+                            agentName={session?.agentName ?? "Agent"}
+                            agentColor={
+                              (session?.agentColor as AgentColor) || "agent-1"
+                            }
+                            cwd={session?.cwd}
+                            sessionId={session?.id ?? 0}
+                            scrollElement={transcriptElement}
+                            virtualize
+                            active={transcriptShown}
+                            messages={messages}
+                            hasEarlierMessages={hasEarlierBlocks}
+                            loadingEarlier={loadingEarlierBlocks}
+                            onLoadEarlier={() => void loadEarlierBlocks()}
+                            fallbackModel={providerPill.resolvedModelId}
+                            streaming={streaming}
+                            liveCompacting={liveCompacting}
+                            reconnecting={reconnecting}
+                            readOnly={transcriptReadOnly}
+                            onContinue={() => {
+                              if (!session) return;
+                              void doSend(session.id, session.agentId, {
+                                text: t("chatPanel.errorCard.continueMessage"),
+                              });
+                            }}
+                            onRetryTurn={
+                              supportsForkSession
+                                ? (messageId) => handleRetryTurn(messageId)
+                                : undefined
+                            }
+                            backendType={session?.backendType}
+                            onRerun={
+                              supportsForkSession
+                                ? (messageId) => handleRegenerate(messageId)
+                                : undefined
+                            }
+                            onEdit={
+                              supportsForkSession
+                                ? (messageId) => handleEdit(messageId)
+                                : undefined
+                            }
+                            onFork={
+                              supportsForkSession
+                                ? (messageId) => handleFork(messageId)
+                                : undefined
+                            }
+                            onOpenReviewMessage={handleOpenReviewMessage}
+                            canFork={canForkMessage}
+                            onPlanActionStarted={handlePlanActionStarted}
+                            onStopSubagent={
+                              canStopBackgroundTask ? stopSubagent : undefined
+                            }
+                            onStopLocalCommand={handleStopLocalCommand}
+                            tabStateKey={scrollStateKey}
+                          />
+                        </TranscriptPortsProvider>
                         {showBackToBottom ? (
                           <TranscriptJumpControl
                             catchUp={catchUp}
@@ -1635,6 +1748,8 @@ function ChatPanel({
                       textOnlyModelName={textOnlyModelName}
                       onCommandSubmit={handleCommandSubmit}
                       onSlashRpc={handleSlashRpc}
+                      promptSuggestion={visiblePromptSuggestion}
+                      onDismissPromptSuggestion={handleDismissPromptSuggestion}
                     />
                   </div>
                 </div>

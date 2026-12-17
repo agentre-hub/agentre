@@ -42,6 +42,8 @@ import (
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlskill"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/turnstats"
@@ -137,6 +139,11 @@ type RuntimeDeps struct {
 	// Ctl 是 Daemon 级的 agrctl 会话表(见 CtlSessions):runtime.run 在交给 backend 之前
 	// 把会话与它的归属登记进去,CLI 子进程拿到的会话级 token 才解得出来。nil = 不接 ctl。
 	Ctl *CtlSessions
+	// PluginMCP 为已登录 agentred 上的每轮会话组装本机插件网关 MCP 服务与不可用提示。
+	// nil 或未登录时返回空（桌面端经既有 MCP 隧道提供插件）。
+	PluginMCP func(ctx context.Context, sess plugingate.Session) ([]agentruntime.MCPServerSpec, []plugingate.Notice)
+	// PluginEvents 在轮次结束、故障与审批/提问等待处发射插件事件。
+	PluginEvents PluginEventSink
 }
 
 // AccountDataPort is the account connection's sync version state
@@ -187,11 +194,19 @@ type RuntimeHandlers struct {
 	// sessions 的键是**按对端隔离过的 backend 会话键**(runtimeSessionID),不是客户端
 	// 报的会话 id:同一台 daemon 服务着多个对端,按裸 id 存放会让同号会话互相顶掉。
 	sessions map[int64]*runtimeSession
-	closed   bool
+	// settlingPi 暂存已完成资源释放、正在发终态帧(NotifyRunResultDone)的 Pi 属主:
+	// 会话表槽位与 GenerationRegistry 预约在发终态帧之前就已交还，避免客户端一收到
+	// 终态就发新一轮撞上 stale Pi generation；而并发到达的 Abort 仍通过这里等到终态
+	// 帧送出后再返回。
+	settlingPi map[int64]*runtimeSession
+	closed     bool
 
-	cleanupOnce sync.Once
-	cleanupDone chan struct{}
-	cleanupErr  error
+	disconnectOnce sync.Once
+	disconnectDone chan struct{}
+	disconnectErr  error
+	shutdownOnce   sync.Once
+	shutdownDone   chan struct{}
+	shutdownErr    error
 	// runtimeFor mirrors deps.RuntimeFor but is swappable at runtime via
 	// SwapRuntimeFor (used by tests that need to flip the runtime registry
 	// after a session is already live).
@@ -211,6 +226,25 @@ type RuntimeHandlers struct {
 	// procs 是 deps.Processes(没注入时这个 handler 自己一份):任务归属、进程退出收尾、每个
 	// 进程的自主续轮转发去重,见 AgentProcesses。
 	procs *AgentProcesses
+	// piHooks 仅由单测经 export_test.go 注入，用于在 Pi 交棒竞态窗口确定性停放协程。
+	piHooks piHandoverHooks
+}
+
+type piHandoverHooks struct {
+	beforeSucceedHandover        func()
+	beforeClaimedAbort           func()
+	beforeHandoverAbort          func()
+	beforeFinalizationWait       func()
+	beforeMalformedStartFinalize func()
+}
+
+func (h *RuntimeHandlers) callPiHook(pick func(*piHandoverHooks) func()) {
+	h.mu.RLock()
+	fn := pick(&h.piHooks)
+	h.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 type runtimeSession struct {
@@ -246,13 +280,19 @@ type runtimeSession struct {
 	terminalClaimed bool
 	finalizing      bool
 	aborting        bool
-	// stop 记「这一轮被 runtime.abort 要求停止」(非 Pi 后端;Pi 走 cancelRequested),见
-	// turnStop。只有真在跑一轮的属主(newTurnOwner)才有;占位行(adopted)与 Pi 属主为 nil。
+	// piHandover 标记这是 Pi 轮末交棒窗口里暂占会话表的 holder（旧代正在关闭、残留插话
+	// 补发尚未开跑）：期间到达的 Abort 必须阻止补发并返回成功，WaitActivePiGenerations 也
+	// 必须继续等待。
+	piHandover bool
+	// stop 记「这一轮被 runtime.abort 要求停止」，见 turnStop。非 Pi 属主与已启动的
+	// Pi 属主都会登记（后者在 h.mu 内与 started 一并写入，保证并发 Shutdown/Abort 可见）。
 	// 随属主走:下一轮是另一个属主,不继承。
-	stop         *turnStop
-	terminalDone chan struct{}
-	terminalOnce sync.Once
-	finalErr     error
+	stop              *turnStop
+	terminalDone      chan struct{}
+	terminalOnce      sync.Once
+	finalErr          error
+	closePreparedOnce sync.Once
+	closePreparedErr  error
 }
 
 // turnStop 是一轮(非 Pi)的停止记号:每次 abort 在下发中断之前 begin(),回执回来 end();
@@ -270,12 +310,28 @@ type turnStop struct {
 	mu        sync.Mutex
 	inFlight  int
 	delivered bool
+	// handover 标记这一轮正处于 Pi 轮末交棒窗口（旧代收尾、补发轮尚未对外接棒）；
+	// handoverAborted 仅记交棒窗口内确认落下的停止请求，绝不提前写入 delivered，
+	// 避免交棒窗口内中断失败时污染补发轮自己的收尾判定。
+	handover         bool
+	handoverAborted  bool
+	handoverDone     chan struct{}
+	handoverDoneOnce sync.Once
+	handoverOutcome  agentruntime.AbortOutcome
+	handoverErr      error
 }
 
-func (s *turnStop) begin() {
+// errPiHandoverAbortNotDelivered 表示交棒窗口内对刚提交补发轮下发的中断未实际打断该轮
+// （backend 返回 TurnKindNone），等待中的 Abort 不得据此报告成功。
+var errPiHandoverAbortNotDelivered = errors.New("runtime.abort: replay turn was not interrupted")
+
+// begin 只登记本次在途尝试并回报此刻是否处于交棒窗口；绝不提前把 delivered 置真，
+// 只有中断真正送达或交棒窗口确认拦截后才算数。
+func (s *turnStop) begin() bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.inFlight++
-	s.mu.Unlock()
+	return s.handover
 }
 
 func (s *turnStop) end(delivered bool) {
@@ -287,13 +343,134 @@ func (s *turnStop) end(delivered bool) {
 	s.mu.Unlock()
 }
 
+func (s *turnStop) enterHandover() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.handover = true
+	if s.handoverDone == nil {
+		s.handoverDone = make(chan struct{})
+	}
+	s.mu.Unlock()
+}
+
+func (s *turnStop) markDelivered() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.delivered = true
+	s.mu.Unlock()
+}
+
+// requestHandoverStop 在交棒窗口仍开着(handover=true)时原子记下 handoverAborted 并返回 true，
+// 交棒方必然看见该标记并阻止或中断补发；不写 delivered（避免中断失败时污染补发轮）；
+// 若交棒已结束(handover=false)，不改动状态并返回 false 由调用方重解析当前属主。
+func (s *turnStop) requestHandoverStop() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.handover {
+		return false
+	}
+	s.handoverAborted = true
+	return true
+}
+
+// endAndRequestHandoverStop 在交棒窗口内的跨连接 abort 收到 ErrNoActiveTurn 时，
+// 在同一把锁内撤销本次在途计数并原子判定交棒窗口是否仍开着：仍开着则记 handoverAborted
+// 返回 true；已关闭则不留记号并返回 false，交由调用方重解析当前属主。
+func (s *turnStop) endAndRequestHandoverStop() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inFlight--
+	if !s.handover {
+		return false
+	}
+	s.handoverAborted = true
+	return true
+}
+
+// leaveHandoverIfUnrequested 在旧轮记号尚未收到任何停止请求时关闭其交棒窗口并返回 true，
+// 供 succeedHandover 原子切换到新交棒记号；若已有停止请求或仍在途的跨连接 abort，
+// 保持 handover 打开并返回 false，使在途 abort 拿到 ErrNoActiveTurn 后可进入交棒等待。
+func (s *turnStop) leaveHandoverIfUnrequested() bool {
+	if s == nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.delivered || s.handoverAborted || s.inFlight > 0 {
+		return false
+	}
+	s.handover = false
+	return true
+}
+
+// handoverStopRequested 只看已确认的交棒停止或已送达中断，不把尚未有结果的在途
+// 跨连接 abort 当作已停止，避免失败的跨连接 abort 提前掐掉补发。
+func (s *turnStop) handoverStopRequested() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.delivered || s.handoverAborted
+}
+
+func (s *turnStop) finishHandover() (aborted, alreadyDelivered bool) {
+	if s == nil {
+		return false, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handover = false
+	aborted = s.handoverAborted
+	alreadyDelivered = s.delivered
+	s.handoverAborted = false
+	return aborted, alreadyDelivered
+}
+
+func (s *turnStop) handoverDoneChan() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	ch := s.handoverDone
+	s.mu.Unlock()
+	return ch
+}
+
+func (s *turnStop) signalHandoverDone(outcome agentruntime.AbortOutcome, err error) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	done := s.handoverDone
+	s.mu.Unlock()
+	if done == nil {
+		return
+	}
+	s.handoverDoneOnce.Do(func() {
+		s.handoverOutcome = outcome
+		s.handoverErr = err
+		close(done)
+	})
+}
+
 func (s *turnStop) requested() bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.delivered || s.inFlight > 0
+	return s.delivered || s.handoverAborted || s.inFlight > 0
 }
 
 // turnStopTable 是「会话键 → 正在跑的那一轮的停止记号」。它与 backend 的轮次表同一个作用域:
@@ -344,6 +521,55 @@ func (t *turnStopTable) succeed(sid int64, prev *turnStop) (*turnStop, bool) {
 	return next, true
 }
 
+// succeedHandover 在 Pi 轮末从上一轮(prev)进入残留插话交棒窗口时登记一枚交棒记号：
+// prev 已被要求停止时返回 false；否则原子装入 handover=true 的记号，覆盖旧代关闭到
+// 补发轮开跑之间的整段空窗。
+func (t *turnStopTable) succeedHandover(sid int64, prev *turnStop) (*turnStop, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !prev.leaveHandoverIfUnrequested() {
+		return nil, false
+	}
+	next := &turnStop{handover: true, handoverDone: make(chan struct{})}
+	t.live[sid] = next
+	return next, true
+}
+
+type piStopOutcome int
+
+const (
+	// piStopNone 表示会话在 liveTurnStops 中已无活跃记号（旧轮已收尾摘除，无补发）。
+	piStopNone piStopOutcome = iota
+	// piStopMarkedPrev 命中并标记了旧 Pi 属主自己的记号，后续 succeedHandover 会拒绝交棒。
+	piStopMarkedPrev
+	// piStopMarkedHandover 原子命中仍在交棒窗口内的记号并标记 delivered。
+	piStopMarkedHandover
+	// piStopHandoverFinished 当前 live 记号已结束交棒（补发或新轮已接棒），未改动其状态，
+	// 调用方必须重新解析会话当前属主按在跑轮次路径中断。
+	piStopHandoverFinished
+)
+
+// requestPiStop 在表锁下对会话当前活跃记号原子判定并记录 Pi 停止请求。
+// 与 succeedHandover 互斥：命中旧轮记号(prev)则直接记 delivered 使随后的交棒被拒；
+// 命中已切入交棒的新记号则走 requestHandoverStop 原子判定；若交棒已结束则不写记号并
+// 返回 piStopHandoverFinished，避免误标正在跑的补发轮。
+func (t *turnStopTable) requestPiStop(sid int64, prev *turnStop) (*turnStop, piStopOutcome) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cur := t.live[sid]
+	if cur == nil {
+		return nil, piStopNone
+	}
+	if prev != nil && cur == prev {
+		cur.markDelivered()
+		return cur, piStopMarkedPrev
+	}
+	if cur.requestHandoverStop() {
+		return cur, piStopMarkedHandover
+	}
+	return nil, piStopHandoverFinished
+}
+
 // close 撤下 sid 上这一轮的记号;已经被下一轮顶掉的不动。
 func (t *turnStopTable) close(sid int64, s *turnStop) {
 	if s == nil {
@@ -356,17 +582,16 @@ func (t *turnStopTable) close(sid int64, s *turnStop) {
 	t.mu.Unlock()
 }
 
-// begin 把一次 abort 记到 sid 上正在跑的那一轮身上(在下发中断之前),交回它的记号;
-// 没有在跑的一轮时交回一枚谁都不看的记号 —— 交给 backend 去判。
-func (t *turnStopTable) begin(sid int64) *turnStop {
+// begin 把一次 abort 记到 sid 上正在跑的那一轮身上(在下发中断之前),交回它的记号以及
+// 该记号此刻是否正处于 Pi 交棒窗口;没有在跑的一轮时交回一枚谁都不看的记号 —— 交给 backend 去判。
+func (t *turnStopTable) begin(sid int64) (*turnStop, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.live[sid]
 	if s == nil {
 		s = &turnStop{}
 	}
-	s.begin()
-	return s
+	return s, s.begin()
 }
 
 // turnOriginTable 记着每条会话最近一次开轮用的 runtime 与请求。两处用它:
@@ -416,10 +641,15 @@ func (t *turnOriginTable) forget(sid int64) {
 	delete(t.latest, sid)
 }
 
-// newTurnOwner 是真开起来的一轮(非 Pi)的属主:streaming 在登记那一刻就置上(见 Run),
+// newTurnOwner 是真开起来的一轮(非 Pi 或 Pi 补发/交棒占位)的属主:streaming 在登记那一刻就置上(见 Run),
 // stop 是已经登记进 liveTurnStops 的这一轮的停止记号。
 func newTurnOwner(bt engine_profile_entity.BackendType, stop *turnStop) *runtimeSession {
-	return &runtimeSession{backendType: bt, streaming: true, stop: stop}
+	return &runtimeSession{
+		backendType:  bt,
+		streaming:    true,
+		stop:         stop,
+		terminalDone: make(chan struct{}),
+	}
 }
 
 const (
@@ -443,11 +673,13 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 		deps.Processes = &AgentProcesses{}
 	}
 	h := &RuntimeHandlers{
-		deps:        deps,
-		sessions:    map[int64]*runtimeSession{},
-		runtimeFor:  deps.RuntimeFor,
-		cleanupDone: make(chan struct{}),
-		procs:       deps.Processes,
+		deps:           deps,
+		sessions:       map[int64]*runtimeSession{},
+		settlingPi:     map[int64]*runtimeSession{},
+		runtimeFor:     deps.RuntimeFor,
+		disconnectDone: make(chan struct{}),
+		shutdownDone:   make(chan struct{}),
+		procs:          deps.Processes,
 	}
 	h.sessionTokens = agentruntime.NewSessionTokenCache(
 		"handlers.ensureSessionToken",
@@ -523,35 +755,89 @@ func (h *RuntimeHandlers) SwapRuntimeFor(fn func(engine_profile_entity.BackendTy
 	h.mu.Unlock()
 }
 
-// Close cancels and closes every Pi generation owned by this connection's
-// handler. Cleanup starts once, is internally bounded, and callers may impose a
-// tighter wait through ctx. Non-Pi runtime sessions keep their existing
-// lifecycle behavior.
+// Close 清理这条连接名下尚未启动(register/prepare/start 未完成)的 Pi generation；
+// 已经进入流式运行的 Pi 轮次与 Claude Code / Codex 一样活过发起它的连接，由 fanout
+// 自行跑到收尾落库。daemon 已进入关机(agentruntime.AdmitTurn() != nil)时转走 Shutdown，
+// 一并中止并回收所有仍在运行的 Pi generation。两类清理各自有界且幂等，调用方可通过 ctx
+// 施加更紧的时限。
 func (h *RuntimeHandlers) Close(ctx context.Context) error {
+	if agentruntime.AdmitTurn() != nil {
+		return h.Shutdown(ctx)
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	h.cleanupOnce.Do(func() {
+	h.disconnectOnce.Do(func() {
 		go func() {
-			h.cleanupErr = h.cleanupConnectionPiGenerations()
-			close(h.cleanupDone)
+			h.disconnectErr = h.cleanupConnectionPiGenerations(false)
+			close(h.disconnectDone)
 		}()
 	})
 	select {
-	case <-h.cleanupDone:
-		return h.cleanupErr
+	case <-h.disconnectDone:
+		return h.disconnectErr
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-type runtimeSessionCleanup struct {
-	sessionID int64
-	owner     *runtimeSession
-	finalize  bool
+// Shutdown 在 daemon 关机时中止并回收这条连接名下所有（含已启动在跑与正在发终态帧的）
+// Pi generation。幂等且有界，可在 Close(普通断连) 之后再次调用。
+func (h *RuntimeHandlers) Shutdown(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h.shutdownOnce.Do(func() {
+		go func() {
+			h.shutdownErr = h.cleanupConnectionPiGenerations(true)
+			close(h.shutdownDone)
+		}()
+	})
+	select {
+	case <-h.shutdownDone:
+		return h.shutdownErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
-func (h *RuntimeHandlers) cleanupConnectionPiGenerations() error {
+// WaitActivePiGenerations 等待这条 handler 名下所有已启动、活过断连的 Pi generation
+// （含残留插话交棒窗口与补发轮）完成收尾（自然结束或被关机关闭）。用于在连接断开后把
+// handler 暂时留在 daemon.runtimeHandlers 里直到轮次结束，既不泄漏条目，又保证期间发生
+// 关机时 closeRuntimeConnections 仍能回收这些运行中的 Pi 资源。
+func (h *RuntimeHandlers) WaitActivePiGenerations() {
+	for {
+		h.mu.RLock()
+		var done chan struct{}
+		for _, owner := range h.sessions {
+			if owner.backendType == engine_profile_entity.TypePiAgent && !owner.adopted && (owner.ctx == nil || owner.started) {
+				done = owner.terminalDone
+				break
+			}
+		}
+		if done == nil {
+			for _, owner := range h.settlingPi {
+				done = owner.terminalDone
+				break
+			}
+		}
+		h.mu.RUnlock()
+		if done == nil {
+			return
+		}
+		<-done
+	}
+}
+
+type runtimeSessionCleanup struct {
+	sessionID    int64
+	owner        *runtimeSession
+	finalize     bool
+	handoverStop *turnStop
+	abortReplay  bool
+}
+
+func (h *RuntimeHandlers) cleanupConnectionPiGenerations(includeStarted bool) error {
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), runtimeConnectionCleanupTimeout)
 	defer cancel()
 
@@ -559,7 +845,29 @@ func (h *RuntimeHandlers) cleanupConnectionPiGenerations() error {
 	h.closed = true
 	owned := make([]runtimeSessionCleanup, 0, len(h.sessions))
 	for sessionID, owner := range h.sessions {
-		if owner.backendType != engine_profile_entity.TypePiAgent || owner.ctx == nil {
+		if owner.backendType != engine_profile_entity.TypePiAgent || owner.adopted {
+			continue
+		}
+		if owner.ctx == nil {
+			// Pi 残留插话交棒占位与补发轮同样活过普通断连，只在 daemon 关机时收尾。
+			if !includeStarted {
+				continue
+			}
+			item := runtimeSessionCleanup{
+				sessionID: sessionID,
+				owner:     owner,
+			}
+			if owner.piHandover {
+				item.handoverStop = owner.stop
+			} else {
+				item.abortReplay = true
+			}
+			owned = append(owned, item)
+			continue
+		}
+		// 已经启动并进入流式运行的 Pi 轮次不得随发起连接一起被杀（例如中继连接池空闲回收），
+		// 只有尚未 Start 的三段握手半成品在普通断连时清理；daemon 关机时全部回收。
+		if !includeStarted && owner.started {
 			continue
 		}
 		owner.disconnected = true
@@ -570,9 +878,28 @@ func (h *RuntimeHandlers) cleanupConnectionPiGenerations() error {
 			finalize:  !owner.preparing && !owner.starting && !owner.terminalClaimed && !owner.finalizing,
 		})
 	}
+	if includeStarted {
+		for sessionID, owner := range h.settlingPi {
+			owned = append(owned, runtimeSessionCleanup{
+				sessionID: sessionID,
+				owner:     owner,
+				finalize:  false,
+			})
+		}
+	}
 	h.mu.Unlock()
 
 	for _, item := range owned {
+		if item.handoverStop != nil && !item.handoverStop.requestHandoverStop() {
+			item.abortReplay = true
+		}
+		if item.abortReplay {
+			if aborter, ok := h.lookupRuntimeByType(item.owner.backendType).(agentruntime.Aborter); ok {
+				go func(sid int64) {
+					_, _ = aborter.Abort(cleanupCtx, sid, 0)
+				}(item.sessionID)
+			}
+		}
 		if item.owner.cancel != nil {
 			item.owner.cancel()
 		}
@@ -984,6 +1311,15 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, err
 	}
 
+	if piPreparer != nil {
+		h.mu.RLock()
+		prepared := h.sessions[em.rid] == piOwner && piOwner.prepared != nil
+		h.mu.RUnlock()
+		if prepared {
+			return h.startPreparedPi(em, request, &be, piOwner, bt, providerFallbackKey, engineProfile)
+		}
+	}
+
 	var gatewayURL, gatewayToken string
 	if provider != nil {
 		var terr error
@@ -1000,11 +1336,38 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 
 	history, err := decodeHistory(protowire.HistoryMessagesFromProto(request.GetHistory()))
 	if err != nil {
+		if piPreparer != nil {
+			err = errors.Join(fmt.Errorf("decode history: %w", err), h.finalizeRegisteredPiPreStart(em.rid, piOwner))
+			return nil, err
+		}
 		return nil, fmt.Errorf("decode history: %w", err)
 	}
 	userBlocks, err := decodeUserBlocks(protowire.StoredBlocksFromProto(request.GetUserBlocks()))
 	if err != nil {
+		if piPreparer != nil {
+			err = errors.Join(fmt.Errorf("decode user blocks: %w", err), h.finalizeRegisteredPiPreStart(em.rid, piOwner))
+			return nil, err
+		}
 		return nil, fmt.Errorf("decode user blocks: %w", err)
+	}
+
+	mcpServers := rewriteMCPServersForDaemon(
+		protowire.MCPServersFromProto(request.GetMcpServers()),
+		func() string { return daemonGatewayBase(h.deps.Gateway) },
+		string(em.peer),
+		em.conversationID,
+	)
+	var pluginNotices []plugingate.Notice
+	if h.deps.PluginMCP != nil {
+		localPlugins, notices := h.deps.PluginMCP(ctx, plugingate.Session{
+			AgentSyncID:        request.GetAgentSyncId(),
+			AgentID:            request.GetAgentId(),
+			SessionID:          em.rid,
+			ConversationID:     em.conversationID,
+			BackendSupportsMCP: rt.Capabilities().Has(capability.CapMCPTools),
+		})
+		mcpServers = mergeDaemonPluginMCPServers(mcpServers, localPlugins)
+		pluginNotices = notices
 	}
 
 	req := agentruntime.RunRequest{
@@ -1032,14 +1395,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		CLIModel:          request.GetCliModel(),
 		// 内置工具 MCP server 的 URL 是 desktop 的 127.0.0.1(在 daemon 主机拨不到),
 		// 改写成 daemon 本机 gateway base → CLI 打到本地 /mcp/ 隧道入口,再反向请求回
-		// desktop 执行。Headers(desktop 签的 token)/ Tools / Name 原样保留。
-		MCPServers: rewriteMCPServersForDaemon(
-			protowire.MCPServersFromProto(request.GetMcpServers()),
-			func() string { return daemonGatewayBase(h.deps.Gateway) },
-			string(em.peer),
-			em.conversationID,
-		),
-		EnabledPlugins: request.GetEnabledPlugins(),
+		// desktop 执行；已登录 agentred 的本机插件服务已直接追加，不走桌面隧道改写。
+		MCPServers:     mcpServers,
+		EnabledPlugins: enabledPluginsForDaemon(bt, request.GetEnabledPlugins()),
+		UIEnabled:      h.resolveUIEnabled(bt, request),
 	}
 	if piPreparer != nil {
 		// PermissionMode carries only the remote transport generation owner for
@@ -1048,13 +1407,9 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	}
 
 	if piPreparer != nil {
-		h.mu.RLock()
-		prepared := h.sessions[em.rid] == piOwner && piOwner.prepared != nil
-		h.mu.RUnlock()
-		if prepared {
-			return h.startPreparedPi(em, request, &be, piOwner, bt, providerFallbackKey, engineProfile)
-		}
-		return h.preparePi(em, request, &be, piOwner, piPreparer, &turnOrigin{rt: rt, req: req, engineProfile: engineProfile})
+		return h.preparePi(em, request, &be, piOwner, piPreparer, &turnOrigin{
+			rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle(), pluginNotices: pluginNotices,
+		})
 	}
 
 	// 续话(决策 8):provider_session_id 已由上一轮在这台 daemon 上落库,调用方不再需要
@@ -1120,7 +1475,8 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// turnStarted 之后(用户那一帧要排在开轮帧后面,与本轮之前的帧序一字不差)。
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
-	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile}
+	h.appendPluginNotices(em.ctx, em.conversationID, pluginNotices)
+	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle()}
 	latestTurnOrigins.record(em.rid, origin)
 	// 跑这一轮的进程退出时,收尾它仍拥有的卡;这一轮与下面的自主续轮转发都处理完才收。
 	// 必须先于两者登记:转发的那份消费挂在这里建出的条目上。
@@ -1241,6 +1597,20 @@ func (h *RuntimeHandlers) preparePi(
 	return &agentrewire.RuntimeRunResponse{ConversationId: request.GetConversationId(), ProviderSessionId: providerSessionID}, nil
 }
 
+func (h *RuntimeHandlers) finalizeRegisteredPiPreStart(rid int64, owner *runtimeSession) error {
+	if owner == nil {
+		return nil
+	}
+	h.mu.RLock()
+	canFinalize := h.sessions[rid] == owner && owner.backendType == engine_profile_entity.TypePiAgent &&
+		!owner.preparing && !owner.starting && !owner.started && !owner.finalizing && owner.prepared == nil
+	h.mu.RUnlock()
+	if !canFinalize {
+		return nil
+	}
+	return h.finalizePiGeneration(context.Background(), rid, owner)
+}
+
 func (h *RuntimeHandlers) startPreparedPi(
 	em *sessionEmitter,
 	request *agentrewire.RuntimeRunRequest,
@@ -1250,6 +1620,10 @@ func (h *RuntimeHandlers) startPreparedPi(
 	providerFallbackKey string,
 	engineProfile turnEngineProfile,
 ) (*agentrewire.RuntimeRunResponse, error) {
+	// 与非 Pi 那一路同一条纪律：附件解不开就赶在 prepared.Start（及 owner.starting）
+	// 之前拒绝并回收已准备的 generation，避免已启动的进程与属主泄漏。
+	piUserBlocks, decodeErr := decodeUserBlocks(protowire.StoredBlocksFromProto(request.GetUserBlocks()))
+
 	h.mu.Lock()
 	providerSessionID := owner.providerSessionID
 	prepared := owner.prepared
@@ -1258,6 +1632,15 @@ func (h *RuntimeHandlers) startPreparedPi(
 		strings.TrimSpace(request.GetProviderSessionId()) != providerSessionID {
 		h.mu.Unlock()
 		return nil, errors.New("runtime.run: Pi start does not own the prepared generation")
+	}
+	if decodeErr != nil {
+		// 在同一临界区内把属主标为已取消再解锁，阻止并发到达的同代合法 start 在
+		// finalizePiGeneration 设 finalizing 之前穿过归属检查启动 prepared。
+		owner.cancelRequested = true
+		h.mu.Unlock()
+		h.callPiHook(func(hooks *piHandoverHooks) func() { return hooks.beforeMalformedStartFinalize })
+		cleanupErr := h.finalizePiGeneration(context.Background(), em.rid, owner)
+		return nil, errors.Join(fmt.Errorf("decode user blocks: %w", decodeErr), cleanupErr)
 	}
 	owner.starting = true
 	h.mu.Unlock()
@@ -1268,6 +1651,9 @@ func (h *RuntimeHandlers) startPreparedPi(
 	canceled := h.sessions[em.rid] != owner || owner.cancelRequested || owner.disconnected ||
 		owner.finalizing || owner.ctx.Err() != nil
 	if err == nil && !canceled {
+		// 跨连接停止记号在 h.mu 内与 started 一并发布，保证并发 Shutdown/Abort 看到的
+		// owner.stop 始终一致且不会留下未关闭的 liveTurnStops 条目。
+		owner.stop = liveTurnStops.open(em.rid)
 		owner.started = true
 	}
 	h.mu.Unlock()
@@ -1309,14 +1695,12 @@ func (h *RuntimeHandlers) startPreparedPi(
 	h.markStreaming(owner)
 	// 与非 Pi 那一路同一条纪律:转录起手留在同步段,用户那一行的最高持久帧号随应答
 	// 交回发起方(spec 2026-09-07 决策 1)。
-	// 附件与非 Pi 那一路同一条:解不开就拒绝整轮,而不是丢掉附件照跑 —— 静默跑一轮
-	// 「用户以为发了图、模型没看见」的对话,比一个明确的错误更糟(决策 3)。
-	piUserBlocks, err := decodeUserBlocks(protowire.StoredBlocksFromProto(request.GetUserBlocks()))
-	if err != nil {
-		return nil, fmt.Errorf("decode user blocks: %w", err)
-	}
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
+	if owner.origin != nil && len(owner.origin.pluginNotices) > 0 {
+		h.appendPluginNotices(em.ctx, em.conversationID, owner.origin.pluginNotices)
+		owner.origin.pluginNotices = nil
+	}
 	processHold := h.watchProcessExit(em, result)
 	leaseToken := h.claimRunLeases(em.rid)
 	h.background.Go(func() {
@@ -1414,7 +1798,7 @@ func interruptedByShutdown(frame *wire.RunResultDoneFrame) bool {
 // 补上 stop sentinel 码,settleSession 与转录据 wire.IsTurnFailure 同一句话落 idle。
 // 没有 abort 请求的错误原样保留,仍是故障。
 func (h *RuntimeHandlers) markAbortedStop(owner *runtimeSession, frame *wire.RunResultDoneFrame) {
-	if owner.stop.requested() && frame.StopErrMsg != "" {
+	if h.piAbortRequested(owner) && frame.StopErrMsg != "" {
 		frame.StopErrCode = turnstate.AbortedCode
 	}
 }
@@ -1448,7 +1832,20 @@ func (h *RuntimeHandlers) finishSession(em *sessionEmitter) {
 // 进转录,预览那条挂在预览尾巴上,要等下一个持久帧才消失)。留下的是持久帧那一条:
 // 它带号、进转录、参与补齐,标记这三样一样都没有。
 func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource {
-	return transcript.UserSource{Device: devicefp.Initiator(request.GetSourceDevice()), Name: request.GetSourceDeviceName()}
+	var origin *agentruntime.TurnOrigin
+	if o := request.GetOrigin(); o != nil && o.GetKind() != "" {
+		origin = &agentruntime.TurnOrigin{
+			Kind:   o.GetKind(),
+			Name:   o.GetName(),
+			Person: o.GetPerson(),
+		}
+	}
+	return transcript.UserSource{
+		Device:     devicefp.Initiator(request.GetSourceDevice()),
+		Name:       request.GetSourceDeviceName(),
+		Origin:     origin,
+		CardAnswer: protowire.CardAnswerFromProto(request.GetCardAnswer()),
+	}
 }
 
 // fanout 把 backend events channel 抽干推到 runtime.event,channel close 后再发
@@ -1470,12 +1867,18 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	// 「哪条事件动哪一下表」归 internal/pkg/turnstats,与 chat_svc 共用一份。
 	meter := turnMeter{}
 	meter.clock.StartGenerationAt(startedAt)
+	var body turnBodyCollector
+	eventOrigin := origin
+	if eventOrigin == nil {
+		eventOrigin = owner.origin
+	}
 	// 本轮的转录由调用方起手(beginTranscript)并传进来:用户那一行的取号要随应答
 	// 交给发起方,所以它必须发生在 Run 的同步段,而这里是协程(spec 2026-09-07 决策 1)。
 	// 它与推送是两件事:推出去的是即时呈现用的预览帧,落进库的是块(2026-09-05 决策 1/4);
 	// 轮内每个定稿时刻 checkpoint 一次。
 	for ev := range ch {
 		meter.observe(ev)
+		body.observe(ev)
 		// R17:SteerConsumed 里的每条 steer 都带着它的提交方来源 —— 实时消费路径
 		// 在这里把 Steer RPC 时记下的对端盖回去(轮末残留的补发时同表消费,见 takeLeftoverSteers)。
 		// 盖在**密封事件内部**:远端 runtime 把 EventFrame 原样传递、会丢外层字段。
@@ -1498,6 +1901,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 			continue
 		}
 		scribe.observe(em.ctx, ev)
+		h.observePluginTurnEvent(em, eventOrigin, ev)
 		if em.emit(origin.eventMethod(), &wire.EventFrame{
 			ConversationID: cid,
 			Event:          ev,
@@ -1531,6 +1935,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		liveTurnStops.close(rid, owner.stop)
 		if next == nil && !interrupted {
 			h.settleSession(em, frame)
+			h.emitPluginTurnSettled(em, eventOrigin, scribe, frame, body.text())
 		}
 		scribe.finish(em.ctx, frame)
 		emitLeftoverConsumed(em, origin, leftover)
@@ -1564,7 +1969,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	current := h.claimPiTerminal(rid, owner)
 	var next *steerReplay
 	if current {
-		next = h.settlePiTurn(em, owner, scribe, result, frame)
+		next = h.settlePiTurn(em, owner, scribe, result, frame, body.text())
 	}
 	h.logFanoutSummary(em, owner, startedAt, current, count, kindHist, frame)
 	if next != nil {
@@ -1589,24 +1994,57 @@ func (h *RuntimeHandlers) handOverProcessHold(em *sessionEmitter, next *steerRep
 // settlePiTurn 给已经认领了终态的 Pi generation 收尾,交回据残留插话开起来的下一轮
 // (没有则为 nil)。
 //
-// 与 fanout 的另一路同一条纪律:有插话要续时会话行不落回 idle。不同的是下一轮要等这个
-// generation 把进程放掉才开得起来,而放掉又必须在终态帧之后 —— 中间那一截由 holder
-// 占着会话表,到达的插话照样解得出会话,另起的一轮照样被拒。
-func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame) *steerReplay {
+// 没有残留插话时，在会话行落回 idle 与发出终态帧之前就先释放 Pi 资源、会话表槽位与
+// GenerationRegistry 预约，让一收到终态就发起下一轮的客户端不会撞上旧属主；同时把
+// owner 暂留在 settlingPi 里直到终态帧送出，保证并发 Abort 仍等到终态送出后才返回。
+//
+// 有残留插话时，会话行不落回 idle，中间由 holder 占着会话表，到达的插话照样解得出会话、
+// 另起的一轮照样被拒；补发开不起来时，先摘掉 holder 再落回 idle，避免紧跟 Finish 到来的
+// 新一轮在内存表里撞上 holder。
+func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame, body string) *steerReplay {
 	var leftover []agentruntime.ConsumedSteer
+	var holderStop *turnStop
+	var emptyHandoverStop *turnStop
 	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin, result) {
-		leftover = h.takeLeftoverSteers(em, owner.origin)
+		h.callPiHook(func(hooks *piHandoverHooks) func() { return hooks.beforeSucceedHandover })
+		h.mu.RLock()
+		prevStop := owner.stop
+		h.mu.RUnlock()
+		if stop, ok := liveTurnStops.succeedHandover(em.rid, prevStop); ok {
+			leftover = h.takeLeftoverSteers(em, owner.origin)
+			if len(leftover) == 0 {
+				liveTurnStops.close(em.rid, stop)
+				emptyHandoverStop = stop
+			} else {
+				holderStop = stop
+			}
+		}
 	}
 	interrupted := interruptedByShutdown(&frame)
-	var holder *runtimeSession
 	if len(leftover) == 0 {
+		closeErr := h.releasePiTurn(context.Background(), em.rid, owner)
+		if closeErr != nil {
+			logger.Ctx(em.ctx).Error("handlers.RuntimeHandlers.fanout: generation finalization failed",
+				zap.String("conversationId", em.conversationID),
+				zap.String("peerFingerprint", string(em.peer)),
+				zap.String("errorType", fmt.Sprintf("%T", closeErr)),
+				zap.Error(closeErr))
+		}
 		if !interrupted {
 			h.settleSession(em, frame)
+			h.emitPluginTurnSettled(em, owner.origin, scribe, frame, body)
 		}
-	} else {
-		holder = newTurnOwner(owner.backendType, liveTurnStops.open(em.rid))
-		h.handOver(em.rid, owner, holder)
+		scribe.finish(em.ctx, frame)
+		if !interrupted {
+			em.emit(wire.NotifyRunResultDone, &frame)
+		}
+		h.completePiSettlement(em.rid, owner, closeErr)
+		emptyHandoverStop.signalHandoverDone(agentruntime.AbortOutcome{}, closeErr)
+		return nil
 	}
+	holder := newTurnOwner(owner.backendType, holderStop)
+	holder.piHandover = true
+	h.handOver(em.rid, owner, holder)
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, owner.origin, leftover)
 	if !interrupted {
@@ -1619,24 +2057,62 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 			zap.String("errorType", fmt.Sprintf("%T", cleanupErr)),
 			zap.Error(cleanupErr))
 	}
-	if holder == nil {
-		return nil
+	var next *steerReplay
+	if !holderStop.handoverStopRequested() && agentruntime.AdmitTurn() == nil {
+		next = h.openSteerReplay(em, owner.origin, result, leftover, holderStop)
 	}
-	next := h.openSteerReplay(em, owner.origin, result, leftover, holder.stop)
 	if next == nil {
-		liveTurnStops.close(em.rid, holder.stop)
-		h.settleSession(em, frame)
-		h.unregister(em.rid, holder)
+		liveTurnStops.close(em.rid, holderStop)
+		h.beginPiHolderSettlement(em.rid, holder)
+		if !interrupted && agentruntime.AdmitTurn() == nil {
+			h.settleSession(em, frame)
+			h.emitPluginTurnSettled(em, owner.origin, scribe, frame, body)
+		}
+		h.completePiSettlement(em.rid, holder, nil)
+		holderStop.signalHandoverDone(agentruntime.AbortOutcome{}, nil)
 		return nil
 	}
 	h.handOver(em.rid, holder, next.owner)
+	abortedDuringOpen, alreadyDelivered := holderStop.finishHandover()
+	var handoverOutcome agentruntime.AbortOutcome
+	var handoverErr error
+	if abortedDuringOpen && !alreadyDelivered {
+		// 补发开跑途中收到了停止请求：立刻向刚开起来的这一轮下发中断，并把真实回执带回
+		// 给等待中的 Abort；未实际打断（报错、TurnKindNone 或不支持 Aborter）时绝不把
+		// delivered 置真，避免补发轮后续自己的收尾被误判成用户中止。
+		if aborter, ok := owner.origin.rt.(agentruntime.Aborter); ok {
+			var turnToken uint64
+			if next.result != nil {
+				turnToken = next.result.TurnToken
+			}
+			holderStop.begin()
+			outcome, err := aborter.Abort(em.ctx, em.rid, turnToken)
+			delivered := err == nil && outcome.TurnKind != agentruntime.TurnKindNone
+			holderStop.end(delivered)
+			if err != nil {
+				handoverErr = err
+			} else if !delivered {
+				handoverErr = errPiHandoverAbortNotDelivered
+			} else {
+				handoverOutcome = outcome
+			}
+		} else {
+			handoverErr = agentruntime.ErrUnsupported
+		}
+	}
+	holderStop.signalHandoverDone(handoverOutcome, handoverErr)
 	return next
 }
 
 func (h *RuntimeHandlers) piAbortRequested(owner *runtimeSession) bool {
+	if owner == nil {
+		return false
+	}
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return owner.cancelRequested || owner.aborting
+	requested := owner.cancelRequested || owner.aborting
+	stop := owner.stop
+	h.mu.RUnlock()
+	return requested || stop.requested()
 }
 
 // emitLeftoverConsumed 告诉这一轮的订阅者这几条插话已经被取走(发起方据此清掉排队标记)。
@@ -1668,6 +2144,8 @@ type turnOrigin struct {
 	replay bool
 	// engineProfile 是 req 里的设置按哪份账号配置来的。
 	engineProfile turnEngineProfile
+	title         string
+	pluginNotices []plugingate.Notice
 }
 
 func (o *turnOrigin) eventMethod() string {
@@ -1815,14 +2293,21 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 		zap.String("peerFingerprint", string(em.peer)),
 		zap.Int("steerCount", len(steers)))
 	replay := &steerReplay{
-		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile},
+		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile, title: origin.title},
 		owner:  newTurnOwner(engine_profile_entity.BackendType(req.Backend.Type), stop),
 		events: events,
 		result: nextResult,
 	}
 	for _, st := range steers {
 		if st.SourcePeer != "" || st.SourceName != "" {
-			replay.source = transcript.UserSource{Device: st.SourcePeer, Name: st.SourceName}
+			replay.source.Device = st.SourcePeer
+			replay.source.Name = st.SourceName
+			break
+		}
+	}
+	for _, st := range steers {
+		if st.CardAnswer != nil {
+			replay.source.CardAnswer = st.CardAnswer
 			break
 		}
 	}
@@ -1888,13 +2373,14 @@ func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agent
 	out := make([]agentruntime.ConsumedSteer, len(sc.Steers))
 	copied := false
 	for i, st := range sc.Steers {
-		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "") {
+		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || entry.CardAnswer != nil) {
 			if !copied {
 				copy(out, sc.Steers)
 				copied = true
 			}
 			out[i].SourcePeer = entry.Peer
 			out[i].SourceName = entry.Name
+			out[i].CardAnswer = entry.CardAnswer
 		}
 	}
 	if !copied {
@@ -1962,9 +2448,13 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	// CompletedTask 上(那一帧本身不进事件流),这里是它唯一的落点。与桌面端
 	// driveAutonomousTurn 同一条路:定向翻转那张卡。
 	scribe.finishBackgroundTask(em.ctx, at.CompletedTask)
+	var autoBody turnBodyCollector
+	autoOrigin := latestTurnOrigins.get(em.rid)
 	for ev := range at.Events {
 		count++
+		autoBody.observe(ev)
 		scribe.observe(em.ctx, ev)
+		h.observePluginTurnEvent(em, autoOrigin, ev)
 		em.emit(wire.NotifyAutonomousTurnEvent, &wire.EventFrame{
 			ConversationID: cid,
 			Event:          ev,
@@ -1988,6 +2478,7 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 		h.register(em.rid, next.owner)
 	} else if !interrupted {
 		h.settleSession(em, frame)
+		h.emitPluginTurnSettled(em, origin, scribe, frame, autoBody.text())
 	}
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, origin, leftover)
@@ -2294,8 +2785,9 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	// 要在交给 backend **之前**记:它可能在 Steer 返回之前就已经消费。没交出去就清掉。
 	if req.GetQueuedId() != "" {
 		h.deps.SteerSource.Record(req.GetQueuedId(), SteerSourceEntry{
-			Peer: peerFingerprint(ctx),
-			Name: peerName(ctx),
+			Peer:       peerFingerprint(ctx),
+			Name:       peerName(ctx),
+			CardAnswer: protowire.CardAnswerFromProto(req.GetCardAnswer()),
 		})
 	}
 	if err := s.Steer(ctx, rid, req.GetQueuedId(), req.GetText()); err != nil {
@@ -2344,76 +2836,157 @@ func (h *RuntimeHandlers) Abort(ctx context.Context, req *agentrewire.RuntimeAbo
 		return nil, err
 	}
 	rid := runtimeSessionID(req.GetConversationId())
-	h.mu.Lock()
-	owner := h.sessions[rid]
-	if owner == nil {
-		h.mu.Unlock()
-		return nil, agentruntime.ErrNoActiveTurn
-	}
-	if owner.backendType == engine_profile_entity.TypePiAgent && owner.ctx != nil {
-		if owner.terminalClaimed || owner.finalizing || owner.aborting {
+	// retried 是上一圈判定「交棒已结束」时看到的属主：重解析后仍是它（例如它还在关闭、
+	// 尚未摘表）就不再空转，按它的收尾等待。
+	var retried *runtimeSession
+	for {
+		h.mu.Lock()
+		owner := h.sessions[rid]
+		if owner != nil && owner == retried {
 			h.mu.Unlock()
 			return nil, h.waitPiFinalization(ctx, owner)
 		}
-		owner.cancelRequested = true
-		owner.aborting = true
-		preparing := owner.preparing
-		starting := owner.starting
-		accepted := owner.started
-		h.mu.Unlock()
-
-		if owner.cancel != nil {
-			owner.cancel()
-		}
-		if preparing || starting {
-			return nil, h.waitPiFinalization(ctx, owner)
-		}
-		if !accepted {
-			return nil, h.finalizePiGeneration(ctx, rid, owner)
-		}
-
-		// An acknowledged prompt owns one terminal settlement. Runtime Abort is
-		// invoked without h.mu; fanout may claim delivery concurrently and, if it
-		// does, this RPC waits only for the bounded exact-owner finalization.
-		var abortErr error
-		if aborter, ok := h.lookupRuntimeByType(owner.backendType).(agentruntime.Aborter); ok {
-			_, abortErr = aborter.Abort(ctx, rid, req.GetTurnToken())
-			if errors.Is(abortErr, agentruntime.ErrNoActiveTurn) {
-				abortErr = nil
+		if owner == nil {
+			if settling := h.settlingPi[rid]; settling != nil {
+				h.mu.Unlock()
+				return nil, h.waitPiFinalization(ctx, settling)
 			}
+			h.mu.Unlock()
+			return nil, agentruntime.ErrNoActiveTurn
 		}
-		if abortErr != nil {
-			cleanupErr := h.finalizePiGeneration(ctx, rid, owner)
-			return nil, errors.Join(abortErr, cleanupErr)
+		if owner.backendType == engine_profile_entity.TypePiAgent && owner.ctx != nil {
+			if owner.terminalClaimed || owner.finalizing || owner.aborting {
+				started := owner.started
+				prevStop := owner.stop
+				h.mu.Unlock()
+				h.callPiHook(func(hooks *piHandoverHooks) func() { return hooks.beforeClaimedAbort })
+				if started {
+					stop, outcome := liveTurnStops.requestPiStop(rid, prevStop)
+					switch outcome {
+					case piStopMarkedHandover:
+						if err := h.waitPiFinalization(ctx, owner); err != nil {
+							return nil, err
+						}
+						abortOutcome, err := waitTurnStopHandover(ctx, stop)
+						if err != nil {
+							return nil, err
+						}
+						return &agentrewire.RuntimeAbortResponse{TurnKind: string(abortOutcome.TurnKind)}, nil
+					case piStopHandoverFinished:
+						retried = owner
+						continue
+					}
+				}
+				return nil, h.waitPiFinalization(ctx, owner)
+			}
+			owner.cancelRequested = true
+			owner.aborting = true
+			preparing := owner.preparing
+			starting := owner.starting
+			accepted := owner.started
+			prepared := owner.prepared
+			prevStop := owner.stop
+			h.mu.Unlock()
+			if accepted {
+				_, _ = liveTurnStops.requestPiStop(rid, prevStop)
+			}
+
+			if owner.cancel != nil {
+				owner.cancel()
+			}
+			if preparing || starting {
+				return nil, h.waitPiFinalization(ctx, owner)
+			}
+			if !accepted {
+				return nil, h.finalizePiGeneration(ctx, rid, owner)
+			}
+
+			// An acknowledged prompt owns one terminal settlement. Runtime Abort is
+			// invoked without h.mu; fanout may claim delivery concurrently and, if it
+			// does, this RPC waits only for the bounded exact-owner finalization.
+			var abortErr error
+			if aborter, ok := h.lookupRuntimeByType(owner.backendType).(agentruntime.Aborter); ok {
+				_, abortErr = aborter.Abort(ctx, rid, req.GetTurnToken())
+				if errors.Is(abortErr, agentruntime.ErrNoActiveTurn) {
+					abortErr = nil
+				}
+			}
+			if abortErr != nil {
+				h.mu.RLock()
+				terminalOwned := owner.terminalClaimed || owner.finalizing
+				h.mu.RUnlock()
+				var closeErr error
+				if !terminalOwned {
+					// 已启动的 Pi 轮次始终由 fanout 独占终态收尾（落库 idle + 发终态帧 + 摘表）；
+					// Abort 失败只关掉底层进程逼事件流收口，不调用 finalizePiGeneration 抢走收尾权。
+					closeErr = owner.closePrepared(ctx, prepared)
+				}
+				waitErr := h.waitPiFinalization(ctx, owner)
+				if closeErr != nil && !errors.Is(waitErr, closeErr) {
+					return nil, errors.Join(abortErr, closeErr, waitErr)
+				}
+				return nil, errors.Join(abortErr, waitErr)
+			}
+			waitErr := h.waitPiFinalization(ctx, owner)
+			if waitErr == nil {
+				return nil, nil
+			}
+			h.mu.RLock()
+			terminalOwned := owner.terminalClaimed || owner.finalizing
+			h.mu.RUnlock()
+			if terminalOwned {
+				return nil, waitErr
+			}
+			// 中断未报错但事件流在等待窗口内未收口：同样只关底层进程逼停，终态收尾留给 fanout。
+			closeErr := owner.closePrepared(context.Background(), prepared)
+			return nil, errors.Join(waitErr, closeErr)
 		}
-		waitErr := h.waitPiFinalization(ctx, owner)
-		if waitErr == nil {
-			return nil, nil
+		if owner.piHandover {
+			stop := owner.stop
+			h.mu.Unlock()
+			h.callPiHook(func(hooks *piHandoverHooks) func() { return hooks.beforeHandoverAbort })
+			if stop.requestHandoverStop() {
+				if err := h.waitPiFinalization(ctx, owner); err != nil {
+					return nil, err
+				}
+				abortOutcome, err := waitTurnStopHandover(ctx, stop)
+				if err != nil {
+					return nil, err
+				}
+				return &agentrewire.RuntimeAbortResponse{TurnKind: string(abortOutcome.TurnKind)}, nil
+			}
+			// 交棒在记号写入前已经结束（finishHandover 已将 handover 翻为 false，补发轮已接棒），
+			// 不得污染补发轮记号或凭已关闭的 holder.terminalDone 返回成功：重新解析当前属主按在跑轮次中断。
+			retried = owner
+			continue
 		}
-		h.mu.RLock()
-		terminalOwned := owner.terminalClaimed || owner.finalizing
-		h.mu.RUnlock()
-		if terminalOwned {
-			return nil, waitErr
+		// 「这一轮被要求停止」在下发中断**之前**记下(与桌面端 takeActiveTurn 先记 aborted 同序):
+		// backend 的收尾帧与中断回执没有先后保证,等回执回来再补就会把抢先到的收尾记成故障。
+		//
+		// 记号记到正在跑的那一轮自己身上(liveTurnStops,见 turnStop):这条连接手里可能只是
+		// attach 放进来的占位行,也可能是刚收场、正交棒给续跑那一轮的上一轮。
+		h.mu.Unlock()
+		stop, inHandover := liveTurnStops.begin(rid)
+		outcome, err := h.abortNonPi(ctx, req)
+		if inHandover && errors.Is(err, agentruntime.ErrNoActiveTurn) {
+			if stop.endAndRequestHandoverStop() {
+				abortOutcome, waitErr := waitTurnStopHandover(ctx, stop)
+				if waitErr != nil {
+					return nil, waitErr
+				}
+				return &agentrewire.RuntimeAbortResponse{TurnKind: string(abortOutcome.TurnKind)}, nil
+			}
+			// 交棒在收到 ErrNoActiveTurn 前已关闭，不留停止记号，重解析当前属主按在跑轮次中断。
+			continue
 		}
-		cleanupErr := h.finalizePiGeneration(ctx, rid, owner)
-		return nil, errors.Join(waitErr, cleanupErr)
+		// 中断没下发下去,或 backend 说没有可停的一轮(过期的轮 token):这一次只撤回它自己,
+		// 这一轮之后的真故障照旧是故障 —— 除非另一次 abort 已经把中断下发到了这一轮。
+		stop.end(err == nil && outcome.TurnKind != agentruntime.TurnKindNone)
+		if err != nil {
+			return nil, err
+		}
+		return &agentrewire.RuntimeAbortResponse{TurnKind: string(outcome.TurnKind)}, nil
 	}
-	// 「这一轮被要求停止」在下发中断**之前**记下(与桌面端 takeActiveTurn 先记 aborted 同序):
-	// backend 的收尾帧与中断回执没有先后保证,等回执回来再补就会把抢先到的收尾记成故障。
-	//
-	// 记号记到正在跑的那一轮自己身上(liveTurnStops,见 turnStop):这条连接手里可能只是
-	// attach 放进来的占位行,也可能是刚收场、正交棒给续跑那一轮的上一轮。
-	h.mu.Unlock()
-	stop := liveTurnStops.begin(rid)
-	outcome, err := h.abortNonPi(ctx, req)
-	// 中断没下发下去,或 backend 说没有可停的一轮(过期的轮 token):这一次只撤回它自己,
-	// 这一轮之后的真故障照旧是故障 —— 除非另一次 abort 已经把中断下发到了这一轮。
-	stop.end(err == nil && outcome.TurnKind != agentruntime.TurnKindNone)
-	if err != nil {
-		return nil, err
-	}
-	return &agentrewire.RuntimeAbortResponse{TurnKind: string(outcome.TurnKind)}, nil
 }
 
 // abortNonPi 把中断交给会话所在的 backend(非 Pi 后端)。
@@ -2956,16 +3529,23 @@ func (h *RuntimeHandlers) continuesPiGeneration(sid int64, be *engine_profile_en
 // 当前属主。
 func (h *RuntimeHandlers) handOver(sid int64, from, to *runtimeSession) bool {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	current := h.sessions[sid] == from
 	h.sessions[sid] = to
+	h.mu.Unlock()
+	if from != nil && from.ctx == nil {
+		from.signalTerminal()
+	}
 	return current
 }
 
 func (h *RuntimeHandlers) register(sid int64, row *runtimeSession) {
 	h.mu.Lock()
+	prev := h.sessions[sid]
 	h.sessions[sid] = row
 	h.mu.Unlock()
+	if prev != nil && prev != row && prev.ctx == nil {
+		prev.signalTerminal()
+	}
 }
 
 func (h *RuntimeHandlers) registerPiIfAbsent(sid int64, row *runtimeSession) bool {
@@ -3006,6 +3586,9 @@ func (h *RuntimeHandlers) unregister(sid int64, owner *runtimeSession) bool {
 	// 预约仍然记在这个 owner 名下。ReleaseConnection 按 (连接, token)
 	// 精确匹配,重复调用与非属主调用都是 no-op。
 	h.releaseGeneration(sid, owner)
+	if owner != nil && owner.ctx == nil {
+		owner.signalTerminal()
+	}
 	return current
 }
 
@@ -3030,7 +3613,64 @@ func (h *RuntimeHandlers) claimPiTerminal(sid int64, owner *runtimeSession) bool
 		return false
 	}
 	owner.terminalClaimed = true
+	owner.stop.enterHandover()
 	return true
+}
+
+// beginPiHolderSettlement 把未能进入补发的 Pi 交棒 holder 从 sessions 挪进 settlingPi：
+// 会话表槽位在落库 idle 前就已释放（避免紧跟 Finish 到来的新一轮撞上 holder），同时
+// WaitActivePiGenerations 与并发 Abort 仍等到 settleSession 完成后由 completePiSettlement 唤醒。
+func (h *RuntimeHandlers) beginPiHolderSettlement(sid int64, holder *runtimeSession) {
+	if holder == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.sessions[sid] == holder {
+		delete(h.sessions, sid)
+	}
+	h.settlingPi[sid] = holder
+	h.mu.Unlock()
+}
+
+// releasePiTurn 在终态可观察前先关闭 Pi 资源并归还会话表槽位与 GenerationRegistry 预约，
+// 同时把 owner 留在 settlingPi 里，直到 completePiSettlement 在终态帧送出后唤醒等待中的 Abort。
+func (h *RuntimeHandlers) releasePiTurn(ctx context.Context, sid int64, owner *runtimeSession) error {
+	if owner == nil {
+		return nil
+	}
+	h.mu.Lock()
+	if owner.finalizing {
+		h.mu.Unlock()
+		return h.waitPiFinalization(ctx, owner)
+	}
+	owner.finalizing = true
+	h.settlingPi[sid] = owner
+	prepared := owner.prepared
+	stop := owner.stop
+	h.mu.Unlock()
+
+	liveTurnStops.close(sid, stop)
+	if owner.cancel != nil {
+		owner.cancel()
+	}
+	closeErr := owner.closePrepared(ctx, prepared)
+	h.unregister(sid, owner)
+	return closeErr
+}
+
+func (h *RuntimeHandlers) completePiSettlement(sid int64, owner *runtimeSession, closeErr error) {
+	if owner == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.settlingPi[sid] == owner {
+		delete(h.settlingPi, sid)
+	}
+	owner.finalErr = closeErr
+	stop := owner.stop
+	h.mu.Unlock()
+	owner.signalTerminal()
+	stop.signalHandoverDone(agentruntime.AbortOutcome{}, closeErr)
 }
 
 func (h *RuntimeHandlers) finalizePiGeneration(ctx context.Context, sid int64, owner *runtimeSession) error {
@@ -3044,30 +3684,61 @@ func (h *RuntimeHandlers) finalizePiGeneration(ctx context.Context, sid int64, o
 	}
 	owner.finalizing = true
 	prepared := owner.prepared
+	stop := owner.stop
 	h.mu.Unlock()
 
+	liveTurnStops.close(sid, stop)
 	if owner.cancel != nil {
 		owner.cancel()
 	}
-	var closeErr error
-	if prepared != nil {
-		closeBase := ctx
-		if closeBase == nil || closeBase.Err() != nil {
-			closeBase = context.Background()
-		}
-		closeCtx, cancel := context.WithTimeout(closeBase, runtimeConnectionCleanupTimeout)
-		closeErr = prepared.Close(closeCtx)
-		cancel()
-	}
+	closeErr := owner.closePrepared(ctx, prepared)
 	h.unregister(sid, owner)
 	h.mu.Lock()
 	owner.finalErr = closeErr
 	h.mu.Unlock()
 	owner.signalTerminal()
+	stop.signalHandoverDone(agentruntime.AbortOutcome{}, closeErr)
 	return closeErr
 }
 
+func (s *runtimeSession) closePrepared(ctx context.Context, prepared piagentrt.PreparedRun) error {
+	if s == nil || prepared == nil {
+		return nil
+	}
+	s.closePreparedOnce.Do(func() {
+		closeBase := ctx
+		if closeBase == nil || closeBase.Err() != nil {
+			closeBase = context.Background()
+		}
+		closeCtx, cancel := context.WithTimeout(closeBase, runtimeConnectionCleanupTimeout)
+		s.closePreparedErr = prepared.Close(closeCtx)
+		cancel()
+	})
+	return s.closePreparedErr
+}
+
+func waitTurnStopHandover(ctx context.Context, stop *turnStop) (agentruntime.AbortOutcome, error) {
+	done := stop.handoverDoneChan()
+	if done == nil {
+		return agentruntime.AbortOutcome{}, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timer := time.NewTimer(runtimePiTerminalWaitTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return stop.handoverOutcome, stop.handoverErr
+	case <-ctx.Done():
+		return agentruntime.AbortOutcome{}, ctx.Err()
+	case <-timer.C:
+		return agentruntime.AbortOutcome{}, context.DeadlineExceeded
+	}
+}
+
 func (h *RuntimeHandlers) waitPiFinalization(ctx context.Context, owner *runtimeSession) error {
+	h.callPiHook(func(hooks *piHandoverHooks) func() { return hooks.beforeFinalizationWait })
 	if owner == nil || owner.terminalDone == nil {
 		return nil
 	}
@@ -3131,4 +3802,33 @@ func decodeUserBlocks(in []blocks.StoredBlock) ([]blocks.ContentBlock, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// enabledPluginsForDaemon 把 Claude Code 的 Agentre 技能包默认启用规则叠加到本轮覆盖上，
+// 让控制台发起、未带 EnabledPlugins 的会话也能自动启用该包，同时尊重成员显式关闭。
+func enabledPluginsForDaemon(bt engine_profile_entity.BackendType, requested map[string]bool) map[string]bool {
+	if bt == engine_profile_entity.TypeClaudeCode {
+		return ctlskill.ApplyDefaultEnabledPlugins(requested)
+	}
+	return requested
+}
+
+// resolveUIEnabled 决定本轮是否向支持画卡片的后端（Claude Code / Codex / Pi）开启画界面标记：
+// 不支持的后端恒为 false；请求显式携带 ui_enabled 时按请求取值；否则（控制台发起）取引擎快照
+// 中该成员的 ui_enabled，成员缺失时默认 true。
+func (h *RuntimeHandlers) resolveUIEnabled(bt engine_profile_entity.BackendType, request *agentrewire.RuntimeRunRequest) bool {
+	if !agentruntime.SupportsUIMarker(bt) {
+		return false
+	}
+	if request != nil && request.UiEnabled != nil {
+		return request.GetUiEnabled()
+	}
+	if request != nil && h.deps.MemberForSyncID != nil {
+		if agentSyncID := strings.TrimSpace(request.GetAgentSyncId()); agentSyncID != "" {
+			if member, ok := h.deps.MemberForSyncID(agentSyncID); ok {
+				return member.UIEnabled
+			}
+		}
+	}
+	return true
 }

@@ -315,3 +315,62 @@ var BackendConnectionTest = Define[*agentrewire.BackendConnectionTestRequest](ag
 
 var DeviceFacts = Define[*agentrewire.DeviceFactsRequest](agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS,
 	func() *agentrewire.DeviceFactsResponse { return &agentrewire.DeviceFactsResponse{} })
+
+// ── 插件与应用:两种执行端共用这一套协议面,密钥只朝设备一个方向走 ──
+
+var PluginSetSecrets = Define[*agentrewire.PluginSetSecretsRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_SET_SECRETS,
+	func() *agentrewire.PluginSetSecretsResponse { return &agentrewire.PluginSetSecretsResponse{} })
+
+var PluginRetry = Define[*agentrewire.PluginRetryRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_RETRY,
+	func() *agentrewire.PluginRetryResponse { return &agentrewire.PluginRetryResponse{} })
+
+var PluginLog = Define[*agentrewire.PluginLogRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_LOG,
+	func() *agentrewire.PluginLogResponse { return &agentrewire.PluginLogResponse{} })
+
+var PluginOAuthStart = Define[*agentrewire.PluginOAuthStartRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_START,
+	func() *agentrewire.PluginOAuthStartResponse { return &agentrewire.PluginOAuthStartResponse{} })
+
+var PluginOAuthFinish = Define[*agentrewire.PluginOAuthFinishRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_FINISH,
+	func() *agentrewire.PluginOAuthFinishResponse { return &agentrewire.PluginOAuthFinishResponse{} })
+
+var PluginBindStart = Define[*agentrewire.PluginBindStartRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_START,
+	func() *agentrewire.PluginBindStartResponse { return &agentrewire.PluginBindStartResponse{} })
+
+var PluginBindStatus = Define[*agentrewire.PluginBindStatusRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_STATUS,
+	func() *agentrewire.PluginBindStatusResponse { return &agentrewire.PluginBindStatusResponse{} })
+
+var PluginEvents = Define[*agentrewire.PluginEventsRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_EVENTS,
+	func() *agentrewire.PluginEventsResponse { return &agentrewire.PluginEventsResponse{} })
+
+var PluginCallTool = Define[*agentrewire.PluginCallToolRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_TOOL,
+	func() *agentrewire.PluginCallToolResponse { return &agentrewire.PluginCallToolResponse{} })
+
+var PluginPageCall = Define[*agentrewire.PluginPageCallRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL,
+	func() *agentrewire.PluginPageCallResponse { return &agentrewire.PluginPageCallResponse{} })
+
+var PluginCatalog = Define[*agentrewire.PluginCatalogRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CATALOG,
+	func() *agentrewire.PluginCatalogResponse { return &agentrewire.PluginCatalogResponse{} })
+
+var AppList = Define[*agentrewire.AppListRequest](agentrewire.RpcMethod_RPC_METHOD_APP_LIST,
+	func() *agentrewire.AppListResponse { return &agentrewire.AppListResponse{} })
+
+var AppInstall = Define[*agentrewire.AppInstallRequest](agentrewire.RpcMethod_RPC_METHOD_APP_INSTALL,
+	func() *agentrewire.AppInstallResponse { return &agentrewire.AppInstallResponse{} })
+
+var AppControl = Define[*agentrewire.AppControlRequest](agentrewire.RpcMethod_RPC_METHOD_APP_CONTROL,
+	func() *agentrewire.AppControlResponse { return &agentrewire.AppControlResponse{} })
+
+var AppUpdate = Define[*agentrewire.AppUpdateRequest](agentrewire.RpcMethod_RPC_METHOD_APP_UPDATE,
+	func() *agentrewire.AppUpdateResponse { return &agentrewire.AppUpdateResponse{} })
+
+var AppLog = Define[*agentrewire.AppLogRequest](agentrewire.RpcMethod_RPC_METHOD_APP_LOG,
+	func() *agentrewire.AppLogResponse { return &agentrewire.AppLogResponse{} })
+
+var AppOpen = Define[*agentrewire.AppOpenRequest](agentrewire.RpcMethod_RPC_METHOD_APP_OPEN,
+	func() *agentrewire.AppOpenResponse { return &agentrewire.AppOpenResponse{} })
+
+var AppAgentAnswer = Define[*agentrewire.AppAgentAnswerRequest](agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER,
+	func() *agentrewire.AppAgentAnswerResponse { return &agentrewire.AppAgentAnswerResponse{} })
+
+var AppSessions = Define[*agentrewire.AppSessionsRequest](agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS,
+	func() *agentrewire.AppSessionsResponse { return &agentrewire.AppSessionsResponse{} })

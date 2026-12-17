@@ -163,19 +163,61 @@ const (
 
 // Hook / 信号源 16000~16999
 const (
-	HookSourceNotFound          = iota + 16000 // 信号源不存在
-	HookSourceNameDuplicated                   // 信号源名称已存在
-	HookInvalidSourceType                      // 信号源类型不支持
-	HookInvalidConfig                          // 信号源配置 / payload JSON 不合法
-	HookRuleNotFound                           // 路由规则不存在
-	HookRuleTargetAgentNotFound                // 路由目标 Agent 不存在
-	HookRuleFallbackImmutable                  // 兜底规则不可删除
-	HookEventNotFound                          // Hook 事件不存在
-	HookInvalidEventStatus                     // Hook 事件状态不合法
-	HookNotFound                               // 脚本 Hook 不存在
-	HookNameDuplicated                         // Hook 名称已存在
-	HookInvalidInterpreter                     // 不支持的解释器
-	HookInvalidSchedule                        // 调度表达式无效
+	HookSourceNotFound                 = iota + 16000 // 信号源不存在
+	HookSourceNameDuplicated                          // 信号源名称已存在
+	HookInvalidSourceType                             // 信号源类型不支持
+	HookInvalidConfig                                 // 信号源配置 / payload JSON 不合法
+	HookRuleNotFound                                  // 路由规则不存在
+	HookRuleTargetAgentNotFound                       // 路由目标 Agent 不存在
+	HookRuleFallbackImmutable                         // 兜底规则不可删除
+	HookEventNotFound                                 // Hook 事件不存在
+	HookInvalidEventStatus                            // Hook 事件状态不合法
+	HookNotFound                                      // 脚本 Hook 不存在
+	HookNameDuplicated                                // Hook 名称已存在
+	HookInvalidInterpreter                            // 不支持的解释器
+	HookInvalidSchedule                               // 调度表达式无效
+	AutomationNotFound                                // 自动化不存在
+	AutomationNameRequired                            // 自动化名称必填
+	AutomationNameDuplicated                          // 自动化名称已存在
+	AutomationAgentRequired                           // 自动化必须选择 Agent
+	AutomationPromptRequired                          // 提示词必填
+	AutomationInvalidSchedule                         // 定时表达式无效
+	AutomationInvalidTimezone                         // 时区无法加载
+	AutomationInvalidInterpreter                      // 不支持的数据源解释器
+	AutomationScriptRequired                          // 数据源脚本必填
+	AutomationInvalidEnv                              // 环境变量 JSON 不合法
+	AutomationInvalidState                            // state JSON 不合法
+	AutomationAgentNotFound                           // 自动化选择的 Agent 不存在
+	AutomationLoginRequired                           // 该操作需要登录账号
+	AutomationExecutionDeviceInvalid                  // 执行设备不是账号里的桌面端
+	AutomationDryRunNotExecutionDevice                // 只能在该自动化的执行设备上试运行
+	AutomationScriptTimedOut                          // 数据源脚本执行超时
+	AutomationScriptExitNonZero                       // 数据源脚本非零退出
+	AutomationScriptBadOutput                         // 数据源脚本输出不是合法 JSON
+	AutomationOutputTruncated                         // 数据源脚本输出超过上限被截断
+	AutomationScriptStartFailed                       // 数据源脚本无法启动
+	// 不是错误：没有数据源时事件条目的标题（走 i18n.T 落到条目 / 提示词 / 运行记录里）。
+	AutomationWebhookItemTitle   // Webhook 事件条目标题（%s 是事件类型）
+	AutomationRemoteItemTitle    // 远程运行条目标题
+	AutomationNotExecutionDevice // 只能在该自动化的执行设备上触发
+	AutomationSessionGone        // 这次运行的会话已不存在
+	AutomationSkippedRunning     // 上一次运行的会话还没结束，这次跳过（%s 是会话标题）
+	AutomationSkippedQueued      // 已经有一条运行在排队
+	AutomationScriptStderrTail   // 运行记录里的 stderr 尾部
+	AutomationScriptStdoutTail   // stderr 为空时的 stdout 尾部
+	// 自动化把派发失败的原因写进运行记录，用户读的就是这句：按界面语言渲染，不出现命令行
+	// 写法与原始设备指纹（派发原因正文仍用 code.DispatchReason*）。
+	AutomationDispatchNoDevice                  // 没有能跑这名 Agent 的设备（表头）
+	AutomationDispatchDeviceUnavailable         // 选定的会话设备跑不了这名 Agent（表头）
+	AutomationDispatchDeviceGone                // 选定的会话设备已不存在
+	AutomationDispatchDeviceUnnamed             // 给用户看的设备名：没有名字的设备
+	AutomationDispatchModelUnsupported          // 选的模型目标后端不支持
+	AutomationDispatchPermissionModeUnsupported // 选的权限模式目标后端不支持
+	AutomationDispatchStartTurnFailed           // 这一轮回话起不来
+	AutomationNotSynced                         // 这条自动化还没同步到账号，稍后重试
+	AutomationServerRejected                    // server 拒绝并给出了自己的原因（%s）
+	AutomationServerRefused                     // server 拒绝了这次请求，没给原因
+	AutomationQueueFull                         // 排队运行合并的事件已到上限，这次触发整批拒绝
 )
 
 // Department 13000~13999

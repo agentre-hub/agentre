@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlendpoint"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
@@ -53,16 +54,22 @@ func (w *e2eWriter) count() int {
 // answeringApprovals 立即以 allow 作答的会话审批卡 / 桌面队列。
 type answeringApprovals struct{ allow bool }
 
-func (a answeringApprovals) BeginToolApproval(context.Context, int64, *blocks.ToolApprovalBlock) (<-chan bool, error) {
-	ch := make(chan bool, 1)
-	ch <- a.allow
+func (a answeringApprovals) BeginToolApproval(context.Context, int64, *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
+	ch := make(chan agenttool.Decision, 1)
+	kind := agenttool.DecisionDeny
+	if a.allow {
+		kind = agenttool.DecisionOnce
+	}
+	ch <- agenttool.Decision{Kind: kind}
 	return ch, nil
 }
-func (a answeringApprovals) FinishToolApproval(context.Context, int64, string, string, string) error {
+func (a answeringApprovals) FinishToolApproval(context.Context, int64, string, string, string, agenttool.Decision) error {
 	return nil
 }
 func (a answeringApprovals) Enqueue(context.Context, ctl_svc.ExternalApproval) (<-chan bool, error) {
-	return a.BeginToolApproval(context.Background(), 0, nil)
+	ch := make(chan bool, 1)
+	ch <- a.allow
+	return ch, nil
 }
 func (a answeringApprovals) Answer(string, bool) error              { return nil }
 func (a answeringApprovals) Withdraw(string) bool                   { return true }

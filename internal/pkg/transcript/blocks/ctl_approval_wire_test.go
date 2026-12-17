@@ -26,6 +26,21 @@ func TestRedactCtlCommand_GivenSecretInCommandThenMasked(t *testing.T) {
 	assert.Equal(t, "agrctl update provider x --api-key=… --token=gw-456", RedactCtlCommand(req))
 }
 
+// 自动化的密钥环境变量值也不许留在卡上的命令行里：它是另一种只写字段，和供应商 API key
+// 一样由执行端再抹一遍。
+func TestRedactCtlCommand_GivenSecretEnvValueInCommandThenMasked(t *testing.T) {
+	req := &agentrewire.CtlWriteRequest{
+		Command: "agrctl update automation daily --secret-env TOKEN=hunter2 --env BRANCH=main",
+		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: &agentrewire.CtlAutomation{
+			Env: []*agentrewire.CtlAutomationEnv{
+				{Key: "TOKEN", Value: "hunter2", Secret: true},
+				{Key: "BRANCH", Value: "main"},
+			},
+		}}},
+	}
+	assert.Equal(t, "agrctl update automation daily --secret-env TOKEN=… --env BRANCH=main", RedactCtlCommand(req))
+}
+
 func TestNewCtlApprovalChange(t *testing.T) {
 	after := "qa"
 	got := NewCtlApprovalChange(&agentrewire.CtlChange{
@@ -42,8 +57,12 @@ func TestCtlKindNames_GivenEveryResourceKind_ThenEachHasAName(t *testing.T) {
 		agentrewire.CtlKind_CTL_KIND_AGENT, agentrewire.CtlKind_CTL_KIND_DEPARTMENT, agentrewire.CtlKind_CTL_KIND_PROJECT,
 		agentrewire.CtlKind_CTL_KIND_PROVIDER, agentrewire.CtlKind_CTL_KIND_MODEL,
 		agentrewire.CtlKind_CTL_KIND_ENGINE, agentrewire.CtlKind_CTL_KIND_MEMORY,
+		agentrewire.CtlKind_CTL_KIND_APP,
+		agentrewire.CtlKind_CTL_KIND_AUTOMATION,
 	} {
 		assert.NotEmpty(t, CtlKindNames[kind], kind.String())
 	}
 	assert.Equal(t, "engine", CtlKindNames[agentrewire.CtlKind_CTL_KIND_ENGINE])
+	assert.Equal(t, "app", CtlKindNames[agentrewire.CtlKind_CTL_KIND_APP])
+	assert.Equal(t, "automation", CtlKindNames[agentrewire.CtlKind_CTL_KIND_AUTOMATION])
 }

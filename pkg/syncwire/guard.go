@@ -24,6 +24,16 @@ var ErrPayloadAvatarContent = errors.New("sync payload carries avatar content in
 // 结构体零值证明不了「键在」,只有键在且非 null 才是显式的空值。
 var ErrPayloadMissingField = errors.New("sync payload is missing a required field")
 
+// ErrPayloadSecretValue 表示自动化载荷里有一个密钥类环境变量带着值。密钥的值只存在
+// 执行设备上,既不进同步数据,也不上 server。
+var ErrPayloadSecretValue = errors.New("sync payload carries a secret env value")
+
+// ErrPayloadPluginUndeclaredConfig 表示 kind=plugin 载荷的 config 里出现了清单未声明的键。
+var ErrPayloadPluginUndeclaredConfig = errors.New("sync payload plugin config carries an undeclared key")
+
+// ErrPayloadWebAppHTMLTooLarge 表示 kind=web_app 载荷的 html 超过了 1 MiB 上限。
+var ErrPayloadWebAppHTMLTooLarge = errors.New("sync payload web_app html exceeds 1 MiB limit")
+
 // MissingPayloadFieldError 点名缺的是哪个 kind 的哪个字段。它不携带载荷内容——
 // 错误文本会进日志,可能被上传或贴进对话。
 type MissingPayloadFieldError struct {
@@ -42,10 +52,17 @@ func (e *MissingPayloadFieldError) Unwrap() error { return ErrPayloadMissingFiel
 // 嵌套的模式键也在此列：缺了会解成零值，可能被读成放宽。正常业务里可以缺席的字段
 // （父引用、没有归属、配置里没设的键等）不在此列。
 var requiredPayloadFields = map[string][]string{
-	KindProject:        {"default_device_fingerprint"},
-	KindDepartment:     {"default_engine_profile_sync_id"},
-	KindAgent:          {"memory_enabled", "engine", "engine.exec_constraint.mode"},
-	KindIssue:          {"device_fingerprint"},
+	KindProject:    {"default_device_fingerprint"},
+	KindDepartment: {"default_engine_profile_sync_id"},
+	KindAgent:      {"memory_enabled", "engine", "engine.exec_constraint.mode"},
+	KindIssue:      {"device_fingerprint"},
+	// 自动化：布尔开关与两个设备指纹的缺席会被解成零值，而空串 / false 在本类型里
+	// 都是明确的取值（「用本机」「自动」「关」），两者不能混；时区也必须在场，
+	// 免得一份旧载荷让下一次运行悄悄换一个时区。
+	KindAutomation: {
+		"enabled", "schedule_enabled", "schedule_timezone", "webhook_enabled", "source_enabled",
+		"execution_device_fingerprint", "session_device_fingerprint",
+	},
 	KindLLMProvider:    {"reach", "reach.mode"},
 	KindReview:         {"project_sync_id", "status"},
 	KindReviewActivity: {"review_sync_id", "kind"},
@@ -99,7 +116,13 @@ func GuardPayload(kind string, payload []byte) error {
 	}
 	// 先跑原有的键名黑名单:既带本地 ID / 凭据又缺必填字段的载荷仍然按原来的
 	// 原因拒绝,黑名单的判定次序与错误类型都不变。
-	if err := walkPayload(kind, obj); err != nil {
+	if err := walkPayload(kind, obj, true, false); err != nil {
+		return err
+	}
+	if err := checkKindSpecificPayload(kind, obj); err != nil {
+		return err
+	}
+	if err := checkSecretEnvValues(kind, obj); err != nil {
 		return err
 	}
 	return checkRequiredPayloadFields(kind, obj)
@@ -150,20 +173,23 @@ func payloadFieldPresent(obj map[string]any, field string) bool {
 	return node != nil
 }
 
-func walkPayload(kind string, node any) error {
+func walkPayload(kind string, node any, atRoot, inPluginConfig bool) error {
 	switch t := node.(type) {
 	case map[string]any:
 		for key, value := range t {
-			if err := checkPayloadKey(kind, key, value); err != nil {
+			if err := checkPayloadKey(kind, key, value, inPluginConfig); err != nil {
 				return err
 			}
-			if err := walkPayload(kind, value); err != nil {
+			// 仅对 kind=plugin 顶层 config 对象的直接键放行 api_key 键名黑名单，
+			// 由 checkPluginConfig 按 manifest.config 的声明与 secret 标记裁决。
+			nextInPluginConfig := atRoot && kind == KindPlugin && key == "config"
+			if err := walkPayload(kind, value, false, nextInPluginConfig); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for _, value := range t {
-			if err := walkPayload(kind, value); err != nil {
+			if err := walkPayload(kind, value, false, false); err != nil {
 				return err
 			}
 		}
@@ -171,9 +197,9 @@ func walkPayload(kind string, node any) error {
 	return nil
 }
 
-func checkPayloadKey(kind, key string, value any) error {
+func checkPayloadKey(kind, key string, value any, inPluginConfig bool) error {
 	norm := normalizePayloadKey(key)
-	if norm == "apikey" && kind != KindLLMProvider {
+	if norm == "apikey" && kind != KindLLMProvider && !inPluginConfig {
 		return ErrPayloadCredential
 	}
 	if norm == "clipath" && kind == KindEngineProfile {
@@ -200,6 +226,122 @@ func checkPayloadKey(kind, key string, value any) error {
 	return nil
 }
 
+// checkSecretEnvValues 只对自动化生效：source_env 里 secret 为真的项不得带值。
+// 字段名按归一化后的形状认，value / secret 的写法变体不会绕过这一条。
+func checkSecretEnvValues(kind string, obj map[string]any) error {
+	if kind != KindAutomation {
+		return nil
+	}
+	for key, raw := range obj {
+		if normalizePayloadKey(key) != "sourceenv" {
+			continue
+		}
+		entries, ok := raw.([]any)
+		if !ok {
+			continue
+		}
+		for _, rawEntry := range entries {
+			entry, ok := rawEntry.(map[string]any)
+			if !ok {
+				continue
+			}
+			var (
+				secret   bool
+				value    any
+				hasValue bool
+			)
+			for key, v := range entry {
+				switch normalizePayloadKey(key) {
+				case "secret":
+					secret, _ = v.(bool)
+				case "value":
+					value, hasValue = v, true
+				}
+			}
+			if !secret || !hasValue || value == nil {
+				continue
+			}
+			if s, isString := value.(string); !isString || s != "" {
+				return ErrPayloadSecretValue
+			}
+		}
+	}
+	return nil
+}
+
+func checkKindSpecificPayload(kind string, obj map[string]any) error {
+	switch kind {
+	case KindPlugin:
+		return checkPluginConfig(obj)
+	case KindWebApp:
+		return checkWebAppHTMLSize(obj)
+	default:
+		return nil
+	}
+}
+
+// checkPluginConfig 校验 kind=plugin 载荷的 config：每个键必须在 manifest.config 中声明，
+// 且不得标为 secret=true；错误文本只带键名，绝不带值。
+func checkPluginConfig(obj map[string]any) error {
+	rawConfig, present := obj["config"]
+	if !present || rawConfig == nil {
+		return nil
+	}
+	cfg, ok := rawConfig.(map[string]any)
+	if !ok {
+		return fmt.Errorf("plugin config must be a json object: %w", ErrPayloadNotObject)
+	}
+	if len(cfg) == 0 {
+		return nil
+	}
+	declared := pluginDeclaredConfigKeys(obj)
+	for key := range cfg {
+		isSecret, ok := declared[key]
+		if !ok {
+			return fmt.Errorf("plugin config key %q: %w", key, ErrPayloadPluginUndeclaredConfig)
+		}
+		if isSecret {
+			return fmt.Errorf("plugin config key %q is declared secret: %w", key, ErrPayloadCredential)
+		}
+	}
+	return nil
+}
+
+func pluginDeclaredConfigKeys(obj map[string]any) map[string]bool {
+	out := make(map[string]bool)
+	manifest, ok := obj["manifest"].(map[string]any)
+	if !ok {
+		return out
+	}
+	items, ok := manifest["config"].([]any)
+	if !ok {
+		return out
+	}
+	for _, raw := range items {
+		item, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		key, ok := item["key"].(string)
+		if !ok || key == "" {
+			continue
+		}
+		secret, _ := item["secret"].(bool)
+		out[key] = out[key] || secret
+	}
+	return out
+}
+
+func checkWebAppHTMLSize(obj map[string]any) error {
+	rawHTML, ok := obj["html"].(string)
+	if !ok {
+		return nil
+	}
+	if len(rawHTML) > MaxWebAppHTMLBytes {
+		return ErrPayloadWebAppHTMLTooLarge
+	}
+	return nil
+}
 // normalizePayloadKey 把 engine_profile_id / engineProfileId / engine-profile-id 归一成
 // 同一个形状，免得换个命名风格就绕过守卫。
 func normalizePayloadKey(key string) string {

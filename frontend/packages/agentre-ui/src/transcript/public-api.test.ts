@@ -14,6 +14,15 @@ describe("转录的对外契约（手机形态新件）", () => {
       "DecisionCardEnvProvider",
       "ShortcutHintsProvider",
       "isPendingToolPermission",
+      "PluginIcon",
+      "PluginPageCard",
+      "PluginNoticeRow",
+      "TurnOriginLabel",
+      "formatTurnOrigin",
+      "messageTurnOrigin",
+      "sessionTurnOrigin",
+      "summarizeTranscriptBlock",
+      "summarizeTranscriptBlocks",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

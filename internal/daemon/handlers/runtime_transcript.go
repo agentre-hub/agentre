@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/cago-frame/agents/agent/blocks"
@@ -21,6 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
@@ -237,7 +239,7 @@ func (t *turnTranscript) beginApproval(ctx context.Context, blk *transcriptblock
 
 // resolveApproval 把卡原地改成终态并 checkpoint 它所属的那条消息:决议随之作为持久帧推出
 // (tool_approval_resolved)。这一轮已经收口时卡已由 finish 置为 expired,不再改写。
-func (t *turnTranscript) resolveApproval(ctx context.Context, requestID, status, result string) {
+func (t *turnTranscript) resolveApproval(ctx context.Context, requestID, status, result string, decision agenttool.Decision) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.finished {
@@ -246,11 +248,51 @@ func (t *turnTranscript) resolveApproval(ctx context.Context, requestID, status,
 	for _, card := range t.approvals {
 		if card.blk.RequestID == requestID {
 			// 经累加器改:卡被标为改动过,增量 checkpoint 才会重写它。
-			card.acc.MutateBlock(card.blk, func() { card.blk.Status, card.blk.Result = status, result })
+			card.acc.MutateBlock(card.blk, func() {
+				card.blk.Status = status
+				card.blk.Result = result
+				if decision.Kind != "" {
+					card.blk.Decision = string(decision.Kind)
+				}
+				if decision.AnsweredBy != "" {
+					card.blk.AnsweredBy = decision.AnsweredBy
+				}
+			})
 			t.persistApproval(ctx, card)
 			return
 		}
 	}
+}
+
+// appendPluginPage 把一张插件自带页面块落进本轮当前 assistant 消息并 checkpoint 推出持久帧。
+func (t *turnTranscript) appendPluginPage(ctx context.Context, page transcriptblocks.PluginPageBlock) error {
+	if err := page.Validate(); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.finished {
+		return errTurnFinished
+	}
+	cp := page
+	cp.ResultJSON = append(json.RawMessage(nil), page.ResultJSON...)
+	cp.Domains = slices.Clone(page.Domains)
+	t.acc.AddBlock(&cp, "")
+	t.checkpoint(ctx)
+	return nil
+}
+
+// appendPluginNotice 把一条已授权插件不可用提示块落进本轮当前 assistant 消息并 checkpoint 推出持久帧。
+func (t *turnTranscript) appendPluginNotice(ctx context.Context, notice transcriptblocks.PluginNoticeBlock) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.finished {
+		return errTurnFinished
+	}
+	cp := notice
+	t.acc.AddBlock(&cp, "")
+	t.checkpoint(ctx)
+	return nil
 }
 
 // persistApproval 把一张卡的改动落进它所属的那条消息。还是在途那一条时走常规 checkpoint;

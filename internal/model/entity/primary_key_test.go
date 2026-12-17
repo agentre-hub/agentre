@@ -7,16 +7,18 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/hook_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
@@ -33,12 +35,16 @@ func allEntities() []any {
 	return []any{
 		&engine_profile_entity.EngineProfile{},
 		&agent_entity.Agent{},
+		&app_entity.AppSession{},
+		&app_entity.DeviceApp{},
+		&app_entity.WebApp{},
 		&app_setting_entity.AppSetting{},
+		&automation_entity.Automation{},
+		&automation_entity.AutomationRun{},
+		&automation_entity.AutomationSeenKey{},
 		&chat_entity.PendingDelete{},
 		&chat_entity.Session{},
 		&department_entity.Department{},
-		&hook_entity.Hook{},
-		&hook_entity.HookEvent{},
 		&issue_entity.Issue{},
 		&issue_entity.IssueLabel{},
 		&issue_entity.Label{},
@@ -46,6 +52,8 @@ func allEntities() []any {
 		&llm_provider_model_entity.LLMProviderModel{},
 		&memory_entity.Memory{},
 		&paired_agentred_entity.PairedAgentred{},
+		&plugin_entity.Plugin{},
+		&plugin_entity.PluginSource{},
 		&port_forward_entity.PortForward{},
 		&project_entity.Project{},
 		&project_entity.ProjectAgent{},

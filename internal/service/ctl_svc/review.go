@@ -10,12 +10,8 @@ import (
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/i18n"
-	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
-	"github.com/google/uuid"
-	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
@@ -385,54 +381,27 @@ func reviewApprovalInput(r *http.Request, act *agentrewire.CtlReviewAction, acti
 	}
 }
 
-func (h *ctlHandler) approveReviewInSession(w http.ResponseWriter, r *http.Request, cred credential, caller Caller, act *agentrewire.CtlReviewAction, actionName string) {
-	if h.approvals == nil {
-		writeErr(w, http.StatusServiceUnavailable, "control service not ready")
-		return
-	}
-	sessionID := caller.Session.SessionID
-	requestID := uuid.NewString()
-	ch, err := h.approvals.BeginToolApproval(r.Context(), sessionID, &blocks.ToolApprovalBlock{
-		ToolKey:   agenttool.KeyCtl,
-		RequestID: requestID,
-		ToolName:  "ctl_" + actionName + "_review",
-		ToolInput: reviewApprovalInput(r, act, actionName).ToolInput(),
-		Status:    "pending",
-	})
-	if err != nil {
-		writeErr(w, http.StatusConflict, fmt.Sprintf("cannot ask for approval in session #%d: %v", sessionID, err))
-		return
-	}
-	finish := func(ctx context.Context, status, result string) {
-		if err := h.approvals.FinishToolApproval(ctx, sessionID, requestID, status, result); err != nil {
-			logger.Ctx(ctx).Warn("ctl_svc.approveReviewInSession: finish approval failed",
-				zap.Int64("sessionId", sessionID), zap.String("requestId", requestID), zap.Error(err))
-		}
-	}
-	announcePending(w, fmt.Sprintf("session=%d", sessionID))
-	switch h.await(r.Context(), ch) {
-	case outcomeApproved:
-		ctx := context.WithoutCancel(r.Context())
-		res := h.executeReviewAction(ctx, cred, act)
-		if res.GetRefusal() != nil {
-			finish(ctx, "approved", "执行失败："+res.GetRefusal().GetDetail())
-		} else {
-			finish(ctx, "approved", fmt.Sprintf("已执行 review %s (%s)", act.GetRef(), actionName))
-		}
-		writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_ReviewAction{ReviewAction: res}})
-	case outcomeRejected:
-		finish(r.Context(), "denied", "")
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
-	case outcomeGone:
-		finish(context.Background(), "expired", "")
+func (h *ctlHandler) reviewApprovalRequest(r *http.Request, cred credential, act *agentrewire.CtlReviewAction, actionName string) approvalRequest {
+	return approvalRequest{
+		toolName: "ctl_" + actionName + "_review",
+		input:    reviewApprovalInput(r, act, actionName),
+		execute: func(ctx context.Context, w http.ResponseWriter) (string, error) {
+			res := h.executeReviewAction(ctx, cred, act)
+			writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_ReviewAction{ReviewAction: res}})
+			if res.GetRefusal() != nil {
+				return "", errors.New(res.GetRefusal().GetDetail())
+			}
+			return fmt.Sprintf("已执行 review %s (%s)", act.GetRef(), actionName), nil
+		},
 	}
 }
 
+func (h *ctlHandler) approveReviewInSession(w http.ResponseWriter, r *http.Request, cred credential, caller Caller, act *agentrewire.CtlReviewAction, actionName string) {
+	h.approveInSession(w, r, caller, h.reviewApprovalRequest(r, cred, act, actionName))
+}
+
 func (h *ctlHandler) approveReviewInDesktop(w http.ResponseWriter, r *http.Request, cred credential, act *agentrewire.CtlReviewAction, actionName string) {
-	h.approveInDesktop(w, r, reviewApprovalInput(r, act, actionName), reviewCallerInfoFromRequest(r),
-		func(ctx context.Context) {
-			h.executeReviewActionAndRespond(ctx, w, r, cred, act)
-		})
+	h.approveInDesktop(w, r, h.reviewApprovalRequest(r, cred, act, actionName), callerInfoOf(reviewCallerInfoFromRequest(r)))
 }
 
 func (h *ctlHandler) executeReviewActionAndRespond(ctx context.Context, w http.ResponseWriter, _ *http.Request, cred credential, act *agentrewire.CtlReviewAction) {

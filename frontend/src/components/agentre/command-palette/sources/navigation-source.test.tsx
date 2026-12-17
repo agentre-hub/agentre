@@ -48,6 +48,15 @@ describe("navigationSource", () => {
     expect(useSettingsDialogStore.getState().open).toBe(false);
   });
 
+  it("Given the Automations item, When it is selected, Then it navigates to /automations", () => {
+    const ctx = mkCtx();
+
+    navigationSource.onSelect(itemFor("nav.automations"), ctx);
+
+    expect(ctx.close).toHaveBeenCalledTimes(1);
+    expect(ctx.navigate).toHaveBeenCalledWith("/automations");
+  });
+
   it("does not show a /settings route under the Settings row", () => {
     render(
       <>

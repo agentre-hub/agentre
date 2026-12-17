@@ -75,6 +75,26 @@ func TestInstallOnBoot_InstallsWhenNeitherGateHits(t *testing.T) {
 		info := ctlskill.Status(svc.mustHome(t))
 		assert.True(t, info.PluginInstalled)
 		assert.True(t, info.UniversalInstalled)
+		assert.Equal(t, ctlskill.PluginID, info.PluginID)
+	})
+}
+
+func TestInstallOnBoot_ReinstallsWhenSkillContentMissing(t *testing.T) {
+	convey.Convey("技能包内容缺失时，下次启动自动补装", t, func() {
+		ctx, repo, svc := setupSvcTest(t)
+		repo.EXPECT().Get(gomock.Any(), app_setting_entity.KeyCtlSkillDeclined).
+			Return(&app_setting_entity.AppSetting{Key: app_setting_entity.KeyCtlSkillDeclined, Value: "false"}, nil).Times(2)
+
+		svc.InstallOnBoot(ctx)
+
+		home := svc.mustHome(t)
+		missing := filepath.Join(home, ".agents", "skills", "agentre-app", "SKILL.md")
+		assert.NoError(t, os.Remove(missing))
+		assert.False(t, ctlskill.Status(home).UniversalInstalled)
+
+		svc.InstallOnBoot(ctx)
+
+		assert.True(t, ctlskill.Status(home).UniversalInstalled)
 	})
 }
 

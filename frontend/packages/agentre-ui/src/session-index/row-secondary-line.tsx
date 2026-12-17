@@ -1,5 +1,8 @@
 import * as React from "react";
 
+import { useUiTranslation } from "../i18n";
+import type { TranscriptTurnOrigin } from "../transcript/dto";
+import { formatTurnOrigin } from "../transcript/turn-origin";
 import type { IndexAxis } from "./axis-groups";
 import { AgentAvatar } from "../ui/agent-avatar";
 import { StatusMark } from "../ui/status-mark";
@@ -40,6 +43,8 @@ export type RowSecondaryLineProps = {
   } | null;
   project?: ProjectGlyphInfo | null;
   machine?: { name: string; online: boolean } | null;
+  /** 应用或插件发起会话的来源标记（例如「来自「状态面板」」），在任意分组轴上展示。 */
+  origin?: TranscriptTurnOrigin | null;
   /**
    * 项目那一维缺席时的文案（桌面端的「随手对话」）。给了就如实写出来并把字形置灰
    * ——决策 7 说它是一个正当的去处，空白读起来像「项目丢了」。不给就整段省略。
@@ -56,10 +61,12 @@ export function RowSecondaryLine({
   agent,
   project,
   machine,
+  origin,
   freeLabel,
   agentGlyph,
   testId = "row-secondary-line",
 }: RowSecondaryLineProps) {
+  const { t } = useUiTranslation();
   const agentPart =
     agent && agent.name ? (
       <>
@@ -100,17 +107,30 @@ export function RowSecondaryLine({
     </>
   ) : null;
 
-  // 决策 8：说哪几维由轴决定，说的顺序在四个轴上是同一套（Agent → 项目 → 机器）。
+  const originPart =
+    origin && origin.name ? (
+      <span className="truncate">{formatTurnOrigin(origin, t)}</span>
+    ) : null;
+
+  // 决策 8：说哪几维由轴决定，说的顺序在四个轴上是同一套（Agent → 项目 → 机器）；
+  // 外部发起的应用/插件来源正交于分组轴，任意轴上都附在末尾。
   const dimensions: [string, React.ReactNode][] =
     axis === "time"
       ? [
           ["agent", agentPart],
           ["project", projectPart],
           ["machine", machinePart],
+          ["origin", originPart],
         ]
       : axis === "machine"
-        ? [["project", projectPart]]
-        : [["machine", machinePart]];
+        ? [
+            ["project", projectPart],
+            ["origin", originPart],
+          ]
+        : [
+            ["machine", machinePart],
+            ["origin", originPart],
+          ];
   const parts = dimensions.filter(([, node]) => node !== null);
 
   // 一维都不剩时不画一条空行（组头 + 行首已经把话说完了）。

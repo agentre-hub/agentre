@@ -18,6 +18,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/connection"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
@@ -44,6 +47,9 @@ type SessionCatchupDeps struct {
 	// PendingApprovals lists the open ctl / org approval cards of one conversation
 	// (CtlSessions.PendingApprovals). nil = this host raises none.
 	PendingApprovals func(conversationID string) []PendingApproval
+	// SessionOrigins 批量查询一组会话由哪个应用或插件发起；nil 时摘要的 Origin 留空。
+	// 查询失败时记录日志并留空，绝不令清单 RPC 失败。
+	SessionOrigins func(ctx context.Context, conversationIDs []string) (map[string]*agentrewire.TurnOrigin, error)
 }
 
 // SessionCatchupHandlers 实现补齐族的四个 RPC。无状态:它的全部事实要么在存储里,
@@ -127,6 +133,23 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 	if err != nil {
 		return nil, fmt.Errorf("read latest seq: %w", err)
 	}
+	var origins map[string]*agentrewire.TurnOrigin
+	if h.deps.SessionOrigins != nil && len(rows) > 0 {
+		cids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if conversationid.Validate(row.PeerSessionID) == nil {
+				cids = append(cids, row.PeerSessionID)
+			}
+		}
+		if len(cids) > 0 {
+			var originErr error
+			origins, originErr = h.deps.SessionOrigins(ctx, cids)
+			if originErr != nil {
+				logger.Ctx(ctx).Warn("handlers.SessionCatchupHandlers.List: lookup session origins failed", zap.Error(originErr))
+				origins = nil
+			}
+		}
+	}
 	out := &agentrewire.SessionListResponse{
 		Sessions: make([]*agentrewire.SessionSummary, 0, len(rows)),
 	}
@@ -156,6 +179,7 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 			ReasoningEffort:   row.ReasoningEffort,
 			CliModelMode:      row.CLIModelMode,
 			CliModel:          row.CLIModel,
+			Origin:            origins[conversationID],
 		}
 		// Origin 只标在**别的对端**发起的那些会话上。空 origin 的语义是
 		// ResolveSessionPeer 的入口约定 ——「省略 = 调用方自己的对端」—— 而清单是客户端

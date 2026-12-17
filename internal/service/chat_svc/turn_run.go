@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -77,6 +78,8 @@ type turnRun struct {
 	mu sync.Mutex
 	// approvals 本轮登记的审批卡;transcriptClosed 之后不再登记、不再改写。都由 mu 守。
 	approvals []*turnApproval
+	// approvalDone 在 closeApprovals 收口时关闭（由 mu 守，惰性创建），唤醒仍在等审批的插件调用。
+	approvalDone chan struct{}
 	// transcriptClosed 这一轮已收口(closeApprovals):此后转录归 finalize,事件循环之外的
 	// 写入方(审批卡、agrctl send 绑定的卡)都不再碰这一轮的累加器。由 mu 守。
 	transcriptClosed bool
@@ -87,6 +90,13 @@ type turnRun struct {
 	// 收口(transcriptClosed)到落库之间,别处对这条消息的定向写入会被收尾那一发整条覆盖
 	// 掉;父轮结束后还要往原消息里写的(agrctl send 绑定的卡,ctl_subagent.go)等它再写。
 	persisted chan struct{}
+}
+
+// eventOrigin 返回当前轮次的插件事件归属（线程安全）。
+func (t *turnRun) eventOrigin() *pluginevents.Origin {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return clonePluginOrigin(t.extras.eventOrigin)
 }
 
 // persistedSignal 交回「这一轮的 assistant 已整条落库」的信号,见 turnRun.persisted。
@@ -149,6 +159,9 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	// 去重,重复调用幂等。watcher 在子进程 evict / CloseSession(channel close)时自行退出。
 	if src, ok := t.runner.(agentruntime.AutonomousTurnSource); ok {
 		t.svc.startAutonomousWatcher(t.sess.ID, t.processID(), t.be, src)
+	}
+	if src, ok := t.runner.(agentruntime.SessionHintsSource); ok && t.sess.Purpose == "" {
+		t.svc.startSessionHintsWatcher(t.sess.ID, t.processID(), src)
 	}
 	// runtime 若支持「后台 subagent 内部活动流」(本地 claudecode 在
 	// run_in_background subagent 空闲态产出内部工具调用),惰性起每进程 watcher 把每轮活动
@@ -215,6 +228,10 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 	}
 	steers := t.pendingSteers
 	t.pendingSteers = nil
+	if steerEventOrigin := t.svc.consumeSteerEventOrigin(steers); steerEventOrigin != nil {
+		// 中途由聊天插件插话：让本轮后续的等待与收尾事件归属到该插件与发话人。
+		t.extras.eventOrigin = steerEventOrigin
+	}
 	nextAssistant, payload, perr := t.svc.persistConsumedSteers(
 		ctx, t.sess, t.be, t.assistantMsg, t.acc, t.segmentStart,
 		t.assistantMsg.Model, steers, t.turnCtx,
@@ -296,7 +313,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 			return
 		}
 		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName,
+			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, CardAnswer: um.CardAnswer,
 		})
 		// 工具在途时先不分段,理由与 SteerConsumed 那一处同源(见 applyLive)。
 		if !t.acc.HasOpenToolUse() {
@@ -363,6 +380,7 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 	// Peer fanout observes the original canonical event before local reduction;
 	// it never replaces the desktop emitter or dispatcher.
 	t.svc.publishPeerEvent(t.sess.ID, ev)
+	t.svc.observeRuntimePendingEvent(ctx, t.sess, t.a, t.extras.eventOrigin, ev)
 	// 这一轮若是某次 `agrctl send --wait` 建出的子会话,同一份原始事件交给父转录里的
 	// 子代理卡(ctl_subagent.go)。只入队、不等父轮的锁。
 	t.svc.mirrorCtlSendChild(t.sess.ID, t.assistantMsg.Model, ev)
@@ -399,6 +417,9 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 		// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉:
 		// 它是呈现,不是转录。
 		if preview {
+			if steerEventOrigin := t.svc.consumeSteerEventOrigin(e.Steers); steerEventOrigin != nil {
+				t.extras.eventOrigin = steerEventOrigin
+			}
 			t.previewAcc = nil
 			t.svc.emitter.Emit(ctx, t.stream, ChatStreamEvent{
 				Kind: StreamSteerConsumed, QueuedIDs: consumedSteerIDs(e.Steers),
@@ -761,6 +782,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 	terminal.Message = chatMessageForEvent(t.sess, t.assistantMsg)
 	t.svc.emitter.Emit(finalCtx, t.stream, terminal)
 	t.svc.announceTurnEnd(finalCtx, t.sess, t.assistantMsg, t.stream, end)
+	t.svc.emitTurnSettledEvent(finalCtx, t.sess, t.a, t.assistantMsg, finalBlocks, stopErr, aborted, anchorPersistErr, t.eventOrigin())
 	// turn 正常收尾(含 abort)的唯一终态回灌点。错误路径走 failTurn 后 return,
 	// 自动接续路径在递归 runTurn 的 finalize 回灌(本帧 len(pending)>0 已提前 return)。
 	t.svc.publishTurnResult(t.sess.ID, TurnResult{
@@ -769,6 +791,13 @@ func (t *turnRun) finalize(ctx context.Context) {
 		Aborted:            aborted,
 		Err:                stopErr,
 	})
+	if !aborted && stopErr == nil && !t.compact &&
+		t.sess.Purpose == "" &&
+		t.userMsg != nil && t.userMsg.Seq == 1 &&
+		t.sess.TitleSource != chat_entity.TitleSourceCustom &&
+		t.sess.TitleSource != chat_entity.TitleSourceAuto {
+		t.svc.maybeAutoGenerateTitle(finalCtx, t.sess, t.runner, textOfMessage(t.userMsg))
+	}
 }
 
 // claimForkedSession 是一轮派生成败的唯一判决点:交回非 nil 表示这一轮按失败收口。

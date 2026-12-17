@@ -128,12 +128,6 @@ function collectStaticCommonI18nKeys(): string[] {
  * 每条前缀后面的注释指出拼它的代码位置。
  */
 const DYNAMIC_KEY_PREFIXES = [
-  // components/agentre/hooks-page/script-tab.tsx / hooks-page-header.tsx:
-  //   t(`hooks.interp.${opt.key}`) / t(`hooks.status.${hookStatus(…)}`)
-  "hooks.interp.",
-  "hooks.status.",
-  // components/agentre/hooks-page.tsx: t(`hooks.tabs.${tab}`)
-  "hooks.tabs.",
   // not-chattable/mapping.ts 的 copyKey + not-chattable-dialog.tsx:
   //   t(`${reasonKey}.title`) / t(`${reasonKey}.description`)
   "chatPage.notChattable.reasons.",
@@ -414,10 +408,11 @@ const shellAndSettingsKeys = [
   "app.window.close",
   "app.window.maximize",
   "app.window.minimize",
+  "nav.automations",
   "nav.chat",
-  "nav.hooks",
   "nav.issues",
   "nav.org",
+  "nav.plugins",
   "nav.projects",
   "nav.settings",
   "settings.engineProfile.description",

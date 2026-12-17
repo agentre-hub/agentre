@@ -11,6 +11,7 @@
 // 不持久化: 重启后由上面三条路重新填。
 
 import { create } from "zustand";
+import type { TranscriptTurnOrigin } from "@agentre-hub/agentre-ui";
 
 import { ListChatSessionsByIDs } from "../../wailsjs/go/app/App";
 import type { SessionMetaSnapshot } from "./types";
@@ -38,6 +39,19 @@ type Actions = {
   __reset: () => void;
 };
 
+function isSameOrigin(
+  a?: TranscriptTurnOrigin,
+  b?: TranscriptTurnOrigin,
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.kind === b.kind &&
+    a.name === b.name &&
+    (a.person ?? "") === (b.person ?? "")
+  );
+}
+
 function isSameMeta(a: SessionMeta, b: SessionMeta): boolean {
   return (
     a.agentId === b.agentId &&
@@ -47,6 +61,8 @@ function isSameMeta(a: SessionMeta, b: SessionMeta): boolean {
     a.title === b.title &&
     (a.lastMessageAt ?? 0) === (b.lastMessageAt ?? 0) &&
     (a.lastReadAt ?? 0) === (b.lastReadAt ?? 0) &&
+    (a.conversationId ?? "") === (b.conversationId ?? "") &&
+    isSameOrigin(a.origin, b.origin) &&
     (a.permissionModeAtLaunch ?? "") === (b.permissionModeAtLaunch ?? "")
   );
 }
@@ -58,6 +74,7 @@ export type IndexRowMeta = {
   title?: string;
   lastMessageAt?: number;
   lastReadAt?: number;
+  origin?: TranscriptTurnOrigin;
 };
 
 /**
@@ -69,6 +86,7 @@ export function metaPatchFromIndexRow(s: IndexRowMeta): Partial<SessionMeta> {
   return {
     ...(s.agentId === undefined ? {} : { agentId: s.agentId }),
     ...(s.projectId === undefined ? {} : { projectId: s.projectId }),
+    ...(s.origin === undefined ? {} : { origin: s.origin }),
     title: s.title || "",
     lastMessageAt: s.lastMessageAt ?? 0,
     lastReadAt: s.lastReadAt ?? 0,

@@ -16,6 +16,7 @@ import (
 	memory_entity "github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	project_entity "github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	agent_svc "github.com/agentre-hub/agentre/internal/service/agent_svc"
+	automation_svc "github.com/agentre-hub/agentre/internal/service/automation_svc"
 	department_svc "github.com/agentre-hub/agentre/internal/service/department_svc"
 	engine_profile_svc "github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	llm_provider_svc "github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
@@ -710,6 +711,134 @@ func (m *MockEngineProfileService) Update(ctx context.Context, req *engine_profi
 func (mr *MockEngineProfileServiceMockRecorder) Update(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockEngineProfileService)(nil).Update), ctx, req)
+}
+
+// MockAutomationService is a mock of AutomationService interface.
+type MockAutomationService struct {
+	ctrl     *gomock.Controller
+	recorder *MockAutomationServiceMockRecorder
+	isgomock struct{}
+}
+
+// MockAutomationServiceMockRecorder is the mock recorder for MockAutomationService.
+type MockAutomationServiceMockRecorder struct {
+	mock *MockAutomationService
+}
+
+// NewMockAutomationService creates a new mock instance.
+func NewMockAutomationService(ctrl *gomock.Controller) *MockAutomationService {
+	mock := &MockAutomationService{ctrl: ctrl}
+	mock.recorder = &MockAutomationServiceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockAutomationService) EXPECT() *MockAutomationServiceMockRecorder {
+	return m.recorder
+}
+
+// Create mocks base method.
+func (m *MockAutomationService) Create(ctx context.Context, req *automation_svc.SaveAutomationRequest) (*automation_svc.AutomationItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Create", ctx, req)
+	ret0, _ := ret[0].(*automation_svc.AutomationItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Create indicates an expected call of Create.
+func (mr *MockAutomationServiceMockRecorder) Create(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockAutomationService)(nil).Create), ctx, req)
+}
+
+// Delete mocks base method.
+func (m *MockAutomationService) Delete(ctx context.Context, id int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Delete", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Delete indicates an expected call of Delete.
+func (mr *MockAutomationServiceMockRecorder) Delete(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockAutomationService)(nil).Delete), ctx, id)
+}
+
+// Get mocks base method.
+func (m *MockAutomationService) Get(ctx context.Context, id int64) (*automation_svc.AutomationItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", ctx, id)
+	ret0, _ := ret[0].(*automation_svc.AutomationItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MockAutomationServiceMockRecorder) Get(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockAutomationService)(nil).Get), ctx, id)
+}
+
+// List mocks base method.
+func (m *MockAutomationService) List(ctx context.Context) ([]*automation_svc.AutomationItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "List", ctx)
+	ret0, _ := ret[0].([]*automation_svc.AutomationItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// List indicates an expected call of List.
+func (mr *MockAutomationServiceMockRecorder) List(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockAutomationService)(nil).List), ctx)
+}
+
+// ListExecDevices mocks base method.
+func (m *MockAutomationService) ListExecDevices(ctx context.Context) ([]*automation_svc.AutomationExecutionDevice, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListExecDevices", ctx)
+	ret0, _ := ret[0].([]*automation_svc.AutomationExecutionDevice)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListExecDevices indicates an expected call of ListExecDevices.
+func (mr *MockAutomationServiceMockRecorder) ListExecDevices(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListExecDevices", reflect.TypeOf((*MockAutomationService)(nil).ListExecDevices), ctx)
+}
+
+// ListRuns mocks base method.
+func (m *MockAutomationService) ListRuns(ctx context.Context, automationID int64, limit int) ([]*automation_svc.AutomationRunItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListRuns", ctx, automationID, limit)
+	ret0, _ := ret[0].([]*automation_svc.AutomationRunItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListRuns indicates an expected call of ListRuns.
+func (mr *MockAutomationServiceMockRecorder) ListRuns(ctx, automationID, limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRuns", reflect.TypeOf((*MockAutomationService)(nil).ListRuns), ctx, automationID, limit)
+}
+
+// Update mocks base method.
+func (m *MockAutomationService) Update(ctx context.Context, req *automation_svc.SaveAutomationRequest) (*automation_svc.AutomationItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Update", ctx, req)
+	ret0, _ := ret[0].(*automation_svc.AutomationItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Update indicates an expected call of Update.
+func (mr *MockAutomationServiceMockRecorder) Update(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockAutomationService)(nil).Update), ctx, req)
 }
 
 // MockCLIModelCatalog is a mock of CLIModelCatalog interface.

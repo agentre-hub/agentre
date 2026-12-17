@@ -28,6 +28,7 @@ import { ImageViewer } from "../image-viewer/image-viewer";
 import { COMPOSER_ICON_CONTROLS } from "../lib/composer-icon-controls";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
+import { PromptSuggestionChip } from "./prompt-suggestion-chip";
 
 export type ChatImageAttachment = {
   dataUrl: string;
@@ -44,6 +45,11 @@ export type ChatComposerDraft = {
 export type ChatComposerSubmit = {
   images?: ChatImageAttachment[];
   text: string;
+};
+
+export type ChatComposerInsertOptions = {
+  /** 填入来源（插件名），非空时在输入框顶部显示「<插件> 的页面填的」可关闭提示。 */
+  source?: string;
 };
 
 /**
@@ -68,6 +74,11 @@ export type ChatComposerHandle = {
    * 得知）、没有可撤的追加、或追加还在编辑期暂存里时都不动作，返回 false。
    */
   removeLastAppend: () => boolean;
+  /**
+   * 把插件页面等来源的文本填入输入框（永不自动发送）：已有内容时另起一行（单换行）追加；
+   * 带 `source` 时显示可关闭的「<插件> 的页面填的」提示，清空或发送后自动消失。
+   */
+  insertText: (text: string, options?: ChatComposerInsertOptions) => void;
 };
 
 /** 宿主注入的原生拖入通道。浏览器里拿不到落盘绝对路径，所以这是可选的。 */
@@ -142,6 +153,13 @@ export type ChatComposerProps = Omit<
    * Esc 停止照旧。省略时与桌面端一致。
    */
   inputMode?: "touch";
+  /**
+   * 底层 CLI 异步预测的下一条用户输入（A2 轻胶囊挂在输入框上方）。
+   * 仅在空闲且草稿为空、非编辑/命令模式下显示；Tab 或点击填入编辑框，不直接发送。
+   */
+  promptSuggestion?: string | null;
+  /** 用户采纳、关闭（× / Esc）或开始打字时通知宿主清除本轮建议。 */
+  onDismissPromptSuggestion?: () => void;
   /**
    * 输入区的最大高度（px）。省略 = 沿用编辑器默认的 25vh。软键盘升起时可视区只剩一小块，
    * 宿主按可视视口算出约 1/3 传进来，长草稿就不会把转录挤没。
@@ -278,6 +296,8 @@ export const ChatComposer = React.forwardRef<
     onPasteCapture,
     inputMode,
     maxHeight,
+    promptSuggestion,
+    onDismissPromptSuggestion,
     ...inputProps
   },
   ref,
@@ -314,6 +334,16 @@ export const ChatComposer = React.forwardRef<
   const viewerReturnFocusRef = React.useRef<HTMLElement | null>(null);
   const [imageError, setImageError] = React.useState("");
   const [commandMode, setCommandMode] = React.useState(false);
+  const [insertSource, setInsertSource] = React.useState<string | null>(null);
+  const [tabNudged, setTabNudged] = React.useState(false);
+  const tabNudgeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  React.useEffect(() => {
+    return () => {
+      if (tabNudgeTimerRef.current) clearTimeout(tabNudgeTimerRef.current);
+    };
+  }, []);
   // 停止只在宿主真的接了 onStop 时出现 —— agentre-server 不接，行为与从前一样。
   const stopAvailable = running && !!onStop && !editing;
   const touch = inputMode === "touch";
@@ -327,6 +357,9 @@ export const ChatComposer = React.forwardRef<
     if (editing) editingRef.current = true;
   }, [editing]);
   const deferredAppendsRef = React.useRef<string[]>([]);
+  const deferredInsertsRef = React.useRef<
+    { text: string; options?: ChatComposerInsertOptions }[]
+  >([]);
 
   const reportDraft = React.useCallback(() => {
     const report = onDraftChangeRef.current;
@@ -347,6 +380,7 @@ export const ChatComposer = React.forwardRef<
   const handleTextChange = React.useCallback(
     (text: string) => {
       draftTextRef.current = text;
+      if (text.length === 0) setInsertSource(null);
       reportDraft();
     },
     [reportDraft],
@@ -360,16 +394,20 @@ export const ChatComposer = React.forwardRef<
     ref,
     () => ({
       clearDraft: () => {
+        draftTextRef.current = "";
         draftImagesRef.current = [];
         inputRef.current?.clear();
         setImages([]);
         setImageError("");
+        setInsertSource(null);
       },
       restoreDraft: (text: string, restoreImages: ChatImageAttachment[]) => {
+        draftTextRef.current = text;
         draftImagesRef.current = restoreImages;
         inputRef.current?.loadDraft(text);
         setImages(restoreImages);
         setImageError("");
+        if (!text) setInsertSource(null);
       },
       appendDraft: (text: string) => {
         if (editingRef.current) {
@@ -381,6 +419,19 @@ export const ChatComposer = React.forwardRef<
       // 追加的记录与比对归编辑器那一层（它握着文档）；编辑期暂存里的追加还没落进
       // 编辑器，这里自然撤不到。
       removeLastAppend: () => inputRef.current?.removeLastAppend() ?? false,
+      insertText: (text: string, options?: ChatComposerInsertOptions) => {
+        if (!text) return;
+        if (editingRef.current) {
+          deferredInsertsRef.current.push({ text, options });
+          return;
+        }
+        const current = draftTextRef.current;
+        const next = current.length > 0 ? `${current}\n${text}` : text;
+        draftTextRef.current = next;
+        inputRef.current?.loadDraft(next);
+        const src = options?.source?.trim();
+        if (src) setInsertSource(src);
+      },
     }),
     [inputRef],
   );
@@ -396,9 +447,21 @@ export const ChatComposer = React.forwardRef<
       setImageError("");
     } else if (wasEditingRef.current) {
       inputRef.current?.clear();
+      draftTextRef.current = "";
       const deferred = deferredAppendsRef.current;
       deferredAppendsRef.current = [];
       for (const text of deferred) inputRef.current?.appendDraft(text);
+      const deferredInserts = deferredInsertsRef.current;
+      deferredInsertsRef.current = [];
+      for (const entry of deferredInserts) {
+        const current = draftTextRef.current;
+        const next =
+          current.length > 0 ? `${current}\n${entry.text}` : entry.text;
+        draftTextRef.current = next;
+        inputRef.current?.loadDraft(next);
+        const src = entry.options?.source?.trim();
+        if (src) setInsertSource(src);
+      }
       editingRef.current = false;
       reportDraft();
     }
@@ -513,9 +576,11 @@ export const ChatComposer = React.forwardRef<
       const body = text.trim();
       if (!body && images.length === 0) return;
       onSubmit(images.length ? { images, text: body } : { text: body });
+      draftTextRef.current = "";
       draftImagesRef.current = [];
       setImages([]);
       setImageError("");
+      setInsertSource(null);
     },
     [disabled, images, onSubmit],
   );
@@ -541,13 +606,72 @@ export const ChatComposer = React.forwardRef<
     void addFiles(pasted);
   }
 
-  // 编辑器里的 Esc：编辑态取消编辑；否则一轮在跑、草稿为空时停止这一轮。由编辑器的
-  // 按键处理转来：那里已经排除了 slash / mention / 命令历史弹层吃掉的 Esc 与 IME 组词
-  // 中的 Esc。不能在 form 层判 —— ProseMirror 对每个真实 Esc 都会 preventDefault，
-  // 冒泡上来时已分不清是不是弹层吃掉的。
+  const normalizedSuggestion = React.useMemo(
+    () => (promptSuggestion ?? "").trim(),
+    [promptSuggestion],
+  );
+  const showPromptSuggestion =
+    normalizedSuggestion.length > 0 &&
+    empty &&
+    images.length === 0 &&
+    !editing &&
+    !commandMode &&
+    !disabled &&
+    !sending &&
+    !running;
+
+  const dismissPromptSuggestionRef = React.useRef(onDismissPromptSuggestion);
+  React.useLayoutEffect(() => {
+    dismissPromptSuggestionRef.current = onDismissPromptSuggestion;
+  });
+  const dismissedSuggestionRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (dismissedSuggestionRef.current !== normalizedSuggestion) {
+      dismissedSuggestionRef.current = null;
+    }
+  }, [normalizedSuggestion]);
+
+  const dismissPromptSuggestionOnce = React.useCallback(() => {
+    if (!normalizedSuggestion) return;
+    if (dismissedSuggestionRef.current === normalizedSuggestion) return;
+    dismissedSuggestionRef.current = normalizedSuggestion;
+    dismissPromptSuggestionRef.current?.();
+  }, [normalizedSuggestion]);
+
+  const acceptPromptSuggestion = React.useCallback(() => {
+    if (!normalizedSuggestion) return;
+    dismissPromptSuggestionOnce();
+    inputRef.current?.loadDraft(normalizedSuggestion);
+    inputRef.current?.focus();
+  }, [dismissPromptSuggestionOnce, inputRef, normalizedSuggestion]);
+
+  const triggerTabNudge = React.useCallback(() => {
+    setTabNudged(true);
+    if (tabNudgeTimerRef.current) clearTimeout(tabNudgeTimerRef.current);
+    tabNudgeTimerRef.current = setTimeout(() => {
+      setTabNudged(false);
+      tabNudgeTimerRef.current = null;
+    }, 320);
+  }, []);
+
+  const handleTextChangeWithSuggestion = React.useCallback(
+    (text: string) => {
+      if (text.length > 0 && normalizedSuggestion) {
+        dismissPromptSuggestionOnce();
+      }
+      handleTextChange(text);
+    },
+    [dismissPromptSuggestionOnce, handleTextChange, normalizedSuggestion],
+  );
+
+  // 编辑器里的 Esc：编辑态取消编辑；否则若有可见的下一轮提示先收起提示；否则一轮在跑、草稿为空时停止这一轮。
   function editorEscape(): boolean {
     if (editing) {
       onCancelEdit?.();
+      return true;
+    }
+    if (showPromptSuggestion) {
+      dismissPromptSuggestionOnce();
       return true;
     }
     if (!stopAvailable || stopping || !empty || images.length > 0) return false;
@@ -599,6 +723,31 @@ export const ChatComposer = React.forwardRef<
       return;
     }
     if (
+      !touch &&
+      showPromptSuggestion &&
+      !event.defaultPrevented &&
+      !event.nativeEvent.isComposing &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      if (event.key === "Tab" && !event.shiftKey) {
+        event.preventDefault();
+        acceptPromptSuggestion();
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        triggerTabNudge();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        dismissPromptSuggestionOnce();
+        return;
+      }
+    }
+    if (
       !event.defaultPrevented &&
       !editing &&
       onShiftTab &&
@@ -622,8 +771,8 @@ export const ChatComposer = React.forwardRef<
   const hasDraft = !empty || images.length > 0;
   // 触屏档的外壳：草稿为空是一行胶囊（＋ · 输入框 · 提交位），有内容长成卡片。两种
   // 形态只换类名、不换树 —— 编辑器挂在同一个位置上，切换时不重挂载、焦点不丢。
-  // 附件报错要占一行，摆不进胶囊，按卡片画。
-  const pill = touch && !hasDraft && !editing && !imageError;
+  // 附件报错或来源提示要占一行，摆不进胶囊，按卡片画。
+  const pill = touch && !hasDraft && !editing && !imageError && !insertSource;
   const showImageEntry = supportsImageInput && !editing;
   const showHostControls = !editing && !commandMode && !pill;
   // 发送 / 换行人人都会，平时不摆常驻教学文案；编辑态的保存 / 取消不显然，留着。
@@ -663,7 +812,7 @@ export const ChatComposer = React.forwardRef<
       disabled={disabled}
       keyboardSubmit={!touch}
       onEmptyChange={setEmpty}
-      onTextChange={handleTextChange}
+      onTextChange={handleTextChangeWithSuggestion}
       onEscape={handleEditorEscape}
       onCommandModeChange={handleCommandModeChange}
       onSubmit={submit}
@@ -671,264 +820,296 @@ export const ChatComposer = React.forwardRef<
   );
 
   return (
-    <form
-      ref={formRef}
-      className={cn(
-        // @container/composer：底栏按 composer 自身宽度分档降级 —— 面板实际宽度
-        // 取决于宿主的侧栏 / 右侧面板开合，视口宽度读不到它。
-        // 无边填充字段：静止态相对前景色填充、圆角比普通字段大一档；聚焦时底色回到
-        // 内容页色、只出焦点环（与字段一族同一写法）。编辑态靠顶部的横幅说明。
-        // 悬停加深只在未聚焦时生效：打字时鼠标常停在输入框上，hover 的变体排在
-        // focus-within 之后，不加 not-focus-within 会把内容页色盖回填充色。
-        "@container/composer relative flex w-full flex-col overflow-hidden rounded-xl bg-field-fill transition-colors not-focus-within:hover:bg-field-fill-hover",
-        "focus-within:bg-sheet focus-within:focus-outline",
-        touch && (pill ? "rounded-[25px]" : "rounded-[22px]"),
-        className,
-      )}
-      data-shape={touch ? (pill ? "pill" : "card") : undefined}
-      style={
-        maxHeight !== undefined
-          ? ({
-              "--chat-composer-max-h": `${maxHeight}px`,
-            } as React.CSSProperties)
-          : undefined
-      }
-      onSubmit={handleFormSubmit}
-      onKeyDown={handleFormKeyDown}
-      onPasteCapture={handlePasteCapture}
-    >
-      {isDragOver ? (
-        <div
-          className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-md border-2 border-dashed border-ring bg-background/85 text-sm font-medium text-foreground"
-          aria-hidden="true"
-        >
-          {t("chatComposer.dropHint")}
-        </div>
+    <div className="flex w-full flex-col gap-1.5">
+      {showPromptSuggestion ? (
+        <PromptSuggestionChip
+          suggestion={normalizedSuggestion}
+          touch={touch}
+          nudged={tabNudged}
+          onAccept={acceptPromptSuggestion}
+          onDismiss={dismissPromptSuggestionOnce}
+        />
       ) : null}
-      {topSlot}
-      {editing ? (
-        <div
-          role="status"
-          aria-label={t("chatComposer.editing.aria")}
-          className="flex items-center gap-2 bg-primary-soft px-3 py-1.5 text-meta"
-        >
-          <Pencil
-            className="size-3 shrink-0 text-primary-text"
-            aria-hidden="true"
-          />
-          <span className="font-semibold text-primary-text">
-            {t("chatComposer.editing.title")}
-          </span>
-          <span className="text-muted-foreground">·</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            {t("chatComposer.editing.description")}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-5 shrink-0"
-            aria-label={t("chatComposer.editing.cancel")}
-            title={
-              touch
-                ? t("chatComposer.editing.cancel")
-                : t("chatComposer.editing.cancelTitle")
-            }
-            onClick={() => onCancelEdit?.()}
-          >
-            <X className="size-3" aria-hidden="true" />
-          </Button>
-        </div>
-      ) : null}
-      {!editing && commandMode ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 bg-primary-soft px-3 py-1.5 text-meta"
-        >
-          <SquareTerminal
-            className="size-3 shrink-0 text-primary-text"
-            aria-hidden="true"
-          />
-          <span className="min-w-0 flex-1 truncate font-medium text-primary-text">
-            {touch
-              ? t("chatComposer.touch.commandBanner")
-              : t("chatComposer.command.banner")}
-          </span>
-          <span className="inline-flex items-center gap-1 text-muted-foreground">
-            <EyeOff className="size-3" aria-hidden="true" />
-            {t("localCommand.notSharedWithAI")}
-          </span>
-        </div>
-      ) : null}
-      <div
-        className={
-          pill
-            ? "flex flex-row items-center gap-1 py-0.5 pr-3.5 pl-0.5"
-            : touch
-              ? "flex flex-col gap-1 px-3.5 pt-2.5 pb-0"
-              : "flex flex-col gap-1 px-3.5 pt-2.5 pb-1"
+      <form
+        ref={formRef}
+        className={cn(
+          // @container/composer：底栏按 composer 自身宽度分档降级 —— 面板实际宽度
+          // 取决于宿主的侧栏 / 右侧面板开合，视口宽度读不到它。
+          // 无边填充字段：静止态相对前景色填充、圆角比普通字段大一档；聚焦时底色回到
+          // 内容页色、只出焦点环（与字段一族同一写法）。编辑态靠顶部的横幅说明。
+          // 悬停加深只在未聚焦时生效：打字时鼠标常停在输入框上，hover 的变体排在
+          // focus-within 之后，不加 not-focus-within 会把内容页色盖回填充色。
+          "@container/composer relative flex w-full flex-col overflow-hidden rounded-xl bg-field-fill transition-colors not-focus-within:hover:bg-field-fill-hover",
+          "focus-within:bg-sheet focus-within:focus-outline",
+          touch && (pill ? "rounded-[25px]" : "rounded-[22px]"),
+          className,
+        )}
+        data-shape={touch ? (pill ? "pill" : "card") : undefined}
+        style={
+          maxHeight !== undefined
+            ? ({
+                "--chat-composer-max-h": `${maxHeight}px`,
+              } as React.CSSProperties)
+            : undefined
         }
+        onSubmit={handleFormSubmit}
+        onKeyDown={handleFormKeyDown}
+        onPasteCapture={handlePasteCapture}
       >
-        {!editing && images.length ? (
-          <div className="flex flex-wrap gap-2 pb-1">
-            {images.map((image, index) => (
-              <div
-                key={`${image.name}-${index}`}
-                className="group relative h-16 w-20 overflow-hidden rounded-md bg-muted"
-              >
-                <button
-                  type="button"
-                  aria-label={
-                    image.name
-                      ? t("imageViewer.openWithName", { name: image.name })
-                      : t("imageViewer.open")
-                  }
-                  onClick={(event) => {
-                    viewerReturnFocusRef.current = event.currentTarget;
-                    setViewing(image);
-                  }}
-                  className="block h-full w-full cursor-zoom-in focus-visible:focus-outline-inset"
+        {isDragOver ? (
+          <div
+            className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-md border-2 border-dashed border-ring bg-background/85 text-sm font-medium text-foreground"
+            aria-hidden="true"
+          >
+            {t("chatComposer.dropHint")}
+          </div>
+        ) : null}
+        {topSlot}
+        {editing ? (
+          <div
+            role="status"
+            aria-label={t("chatComposer.editing.aria")}
+            className="flex items-center gap-2 bg-primary-soft px-3 py-1.5 text-meta"
+          >
+            <Pencil
+              className="size-3 shrink-0 text-primary-text"
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-primary-text">
+              {t("chatComposer.editing.title")}
+            </span>
+            <span className="text-muted-foreground">·</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              {t("chatComposer.editing.description")}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-5 shrink-0"
+              aria-label={t("chatComposer.editing.cancel")}
+              title={
+                touch
+                  ? t("chatComposer.editing.cancel")
+                  : t("chatComposer.editing.cancelTitle")
+              }
+              onClick={() => onCancelEdit?.()}
+            >
+              <X className="size-3" aria-hidden="true" />
+            </Button>
+          </div>
+        ) : null}
+        {!editing && commandMode ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 bg-primary-soft px-3 py-1.5 text-meta"
+          >
+            <SquareTerminal
+              className="size-3 shrink-0 text-primary-text"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 flex-1 truncate font-medium text-primary-text">
+              {touch
+                ? t("chatComposer.touch.commandBanner")
+                : t("chatComposer.command.banner")}
+            </span>
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              <EyeOff className="size-3" aria-hidden="true" />
+              {t("localCommand.notSharedWithAI")}
+            </span>
+          </div>
+        ) : null}
+        {!editing && !commandMode && insertSource ? (
+          <div
+            role="status"
+            data-testid="composer-insert-source"
+            className="flex items-center gap-1.5 px-3.5 pt-2 text-2xs text-muted-foreground"
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {t("chatComposer.insertedFrom", { source: insertSource })}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="size-4 shrink-0"
+              aria-label={t("chatComposer.dismissInsertedFrom")}
+              onClick={() => setInsertSource(null)}
+            >
+              <X className="size-3" aria-hidden="true" />
+            </Button>
+          </div>
+        ) : null}
+        <div
+          className={
+            pill
+              ? "flex flex-row items-center gap-1 py-0.5 pr-3.5 pl-0.5"
+              : touch
+                ? "flex flex-col gap-1 px-3.5 pt-2.5 pb-0"
+                : "flex flex-col gap-1 px-3.5 pt-2.5 pb-1"
+          }
+        >
+          {!editing && images.length ? (
+            <div className="flex flex-wrap gap-2 pb-1">
+              {images.map((image, index) => (
+                <div
+                  key={`${image.name}-${index}`}
+                  className="group relative h-16 w-20 overflow-hidden rounded-md bg-muted"
                 >
-                  <img
-                    src={image.dataUrl}
-                    alt={image.name || t("chatComposer.images.attachmentAlt")}
-                    className="h-full w-full object-cover"
-                  />
-                </button>
+                  <button
+                    type="button"
+                    aria-label={
+                      image.name
+                        ? t("imageViewer.openWithName", { name: image.name })
+                        : t("imageViewer.open")
+                    }
+                    onClick={(event) => {
+                      viewerReturnFocusRef.current = event.currentTarget;
+                      setViewing(image);
+                    }}
+                    className="block h-full w-full cursor-zoom-in focus-visible:focus-outline-inset"
+                  >
+                    <img
+                      src={image.dataUrl}
+                      alt={image.name || t("chatComposer.images.attachmentAlt")}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className={cn(
+                      "absolute top-1 right-1 bg-background/90",
+                      // 触屏没有悬停：移除键常驻，热区用伪元素撑到 44px（缩略图只有
+                      // 64px 高，键本身放大会盖住半张图）。
+                      touch
+                        ? "size-6 after:absolute after:-inset-2.5 after:content-['']"
+                        : "size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                    )}
+                    aria-label={t("chatComposer.images.remove", {
+                      name: image.name || index + 1,
+                    })}
+                    onClick={() =>
+                      setImages((current) =>
+                        current.filter((_, i) => i !== index),
+                      )
+                    }
+                  >
+                    <X aria-hidden="true" className="size-3" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {!editing && images.length > 0 && textOnlyModelName ? (
+            <p
+              role="status"
+              className="flex items-center gap-1.5 pb-1 text-xs text-status-waiting-text"
+            >
+              <ImageOff aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="min-w-0">
+                {t("chatComposer.images.modelUnsupported", {
+                  model: textOnlyModelName,
+                })}
+              </span>
+            </p>
+          ) : null}
+          <ImageViewer
+            images={images}
+            startIndex={Math.max(viewingIndex, 0)}
+            open={viewingIndex >= 0}
+            onOpenChange={(open) => {
+              if (!open) setViewing(null);
+            }}
+            returnFocusTo={viewerReturnFocusRef}
+          />
+          {touch ? (
+            <div
+              data-slot="composer-editor"
+              className={pill ? "min-w-0 flex-1" : undefined}
+            >
+              {input}
+            </div>
+          ) : (
+            input
+          )}
+          {/* 底栏恒为单行（Hard invariant 1），且不得横向溢出（Hard invariant 2）。 */}
+          {/* 胶囊里底栏拆进同一行（contents）：＋ 排到输入框前，提交位留在最右。 */}
+          <div
+            data-slot="composer-bar"
+            // 触屏卡片：宿主控件按这个祖先标记退成图标（见 lib/composer-icon-controls.ts）。
+            data-controls={touch && !pill ? COMPOSER_ICON_CONTROLS : undefined}
+            className={
+              pill
+                ? "contents"
+                : touch
+                  ? // 底距 2px，与胶囊里 44px 键在 48px 里居中的底距一致，翻形态时 ■/↑ 纵向不动。
+                    "flex flex-nowrap items-center gap-2 pt-1 pb-0.5"
+                  : "flex flex-nowrap items-center gap-2 py-1"
+            }
+          >
+            {showImageEntry ? (
+              <>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept={IMAGE_ACCEPT}
+                  multiple
+                  className="hidden"
+                  aria-label={t("chatComposer.images.add")}
+                  onChange={(event) => void addFiles(event.target.files)}
+                />
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
                   className={cn(
-                    "absolute top-1 right-1 bg-background/90",
-                    // 触屏没有悬停：移除键常驻，热区用伪元素撑到 44px（缩略图只有
-                    // 64px 高，键本身放大会盖住半张图）。
-                    touch
-                      ? "size-6 after:absolute after:-inset-2.5 after:content-['']"
-                      : "size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                    "shrink-0",
+                    touch && "size-11",
+                    pill && "-order-1",
                   )}
-                  aria-label={t("chatComposer.images.remove", {
-                    name: image.name || index + 1,
-                  })}
-                  onClick={() =>
-                    setImages((current) =>
-                      current.filter((_, i) => i !== index),
-                    )
-                  }
+                  aria-label={t("chatComposer.images.add")}
+                  disabled={disabled || images.length >= MAX_IMAGE_COUNT}
+                  onClick={() => fileRef.current?.click()}
                 >
-                  <X aria-hidden="true" className="size-3" />
+                  <ImagePlus aria-hidden="true" className="size-4" />
                 </Button>
-              </div>
-            ))}
+              </>
+            ) : null}
+            {hint}
+            {showHostControls ? leadingControls : null}
+            <div
+              data-slot="composer-gap"
+              className={pill ? "hidden" : "min-w-0 flex-1"}
+            />
+            {showHostControls ? trailingControls : null}
+            <SubmitControl
+              commandMode={commandMode}
+              disabled={disabled}
+              editing={editing}
+              empty={empty}
+              hasImages={images.length > 0}
+              sending={sending}
+              onStop={stopAvailable ? onStop : undefined}
+              stopping={stopping}
+              testId={sendButtonTestId}
+              touch={touch}
+            />
           </div>
-        ) : null}
-        {!editing && images.length > 0 && textOnlyModelName ? (
-          <p
-            role="status"
-            className="flex items-center gap-1.5 pb-1 text-xs text-status-waiting-text"
-          >
-            <ImageOff aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0">
-              {t("chatComposer.images.modelUnsupported", {
-                model: textOnlyModelName,
-              })}
-            </span>
-          </p>
-        ) : null}
-        <ImageViewer
-          images={images}
-          startIndex={Math.max(viewingIndex, 0)}
-          open={viewingIndex >= 0}
-          onOpenChange={(open) => {
-            if (!open) setViewing(null);
-          }}
-          returnFocusTo={viewerReturnFocusRef}
-        />
-        {touch ? (
-          <div
-            data-slot="composer-editor"
-            className={pill ? "min-w-0 flex-1" : undefined}
-          >
-            {input}
-          </div>
-        ) : (
-          input
-        )}
-        {/* 底栏恒为单行（Hard invariant 1），且不得横向溢出（Hard invariant 2）。 */}
-        {/* 胶囊里底栏拆进同一行（contents）：＋ 排到输入框前，提交位留在最右。 */}
-        <div
-          data-slot="composer-bar"
-          // 触屏卡片：宿主控件按这个祖先标记退成图标（见 lib/composer-icon-controls.ts）。
-          data-controls={touch && !pill ? COMPOSER_ICON_CONTROLS : undefined}
-          className={
-            pill
-              ? "contents"
-              : touch
-                ? // 底距 2px，与胶囊里 44px 键在 48px 里居中的底距一致，翻形态时 ■/↑ 纵向不动。
-                  "flex flex-nowrap items-center gap-2 pt-1 pb-0.5"
-                : "flex flex-nowrap items-center gap-2 py-1"
-          }
-        >
-          {showImageEntry ? (
-            <>
-              <input
-                ref={fileRef}
-                type="file"
-                accept={IMAGE_ACCEPT}
-                multiple
-                className="hidden"
-                aria-label={t("chatComposer.images.add")}
-                onChange={(event) => void addFiles(event.target.files)}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className={cn(
-                  "shrink-0",
-                  touch && "size-11",
-                  pill && "-order-1",
-                )}
-                aria-label={t("chatComposer.images.add")}
-                disabled={disabled || images.length >= MAX_IMAGE_COUNT}
-                onClick={() => fileRef.current?.click()}
-              >
-                <ImagePlus aria-hidden="true" className="size-4" />
-              </Button>
-            </>
+          {imageError ? (
+            // 触屏卡片的外层底内边距是 0（让给提交位对齐），报错是最后一行时自己补回 4px，
+            // 不贴着 22px 圆角的底边。
+            <p
+              role="alert"
+              className={cn("text-xs text-destructive-text", touch && "pb-1")}
+            >
+              {imageError}
+            </p>
           ) : null}
-          {hint}
-          {showHostControls ? leadingControls : null}
-          <div
-            data-slot="composer-gap"
-            className={pill ? "hidden" : "min-w-0 flex-1"}
-          />
-          {showHostControls ? trailingControls : null}
-          <SubmitControl
-            commandMode={commandMode}
-            disabled={disabled}
-            editing={editing}
-            empty={empty}
-            hasImages={images.length > 0}
-            sending={sending}
-            onStop={stopAvailable ? onStop : undefined}
-            stopping={stopping}
-            testId={sendButtonTestId}
-            touch={touch}
-          />
         </div>
-        {imageError ? (
-          // 触屏卡片的外层底内边距是 0（让给提交位对齐），报错是最后一行时自己补回 4px，
-          // 不贴着 22px 圆角的底边。
-          <p
-            role="alert"
-            className={cn("text-xs text-destructive-text", touch && "pb-1")}
-          >
-            {imageError}
-          </p>
-        ) : null}
-      </div>
-    </form>
+      </form>
+    </div>
   );
 });
 

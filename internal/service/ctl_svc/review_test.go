@@ -380,15 +380,19 @@ type reviewTestApprovals struct {
 	last   string
 }
 
-func (f *reviewTestApprovals) BeginToolApproval(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+func (f *reviewTestApprovals) BeginToolApproval(_ context.Context, _ int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 	f.called++
 	f.last = blk.ToolName
-	ch := make(chan bool, 1)
-	ch <- f.allow
+	ch := make(chan agenttool.Decision, 1)
+	if f.allow {
+		ch <- agenttool.Decision{Kind: agenttool.DecisionOnce}
+	} else {
+		ch <- agenttool.Decision{Kind: agenttool.DecisionDeny}
+	}
 	return ch, nil
 }
 
-func (f *reviewTestApprovals) FinishToolApproval(_ context.Context, _ int64, _, _, _ string) error {
+func (f *reviewTestApprovals) FinishToolApproval(_ context.Context, _ int64, _, _, _ string, _ agenttool.Decision) error {
 	return nil
 }
 

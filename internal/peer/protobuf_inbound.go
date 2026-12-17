@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
@@ -69,10 +70,10 @@ type ProtobufInboundDeps struct {
 	CancelSteerSession   func(context.Context, remotewire.CancelSteerParams) (*chat_svc.CancelQueuedResponse, error)
 	SubmitAnswer         func(context.Context, remotewire.SubmitAnswerParams) (chat_svc.PeerSessionControlResult, error)
 	SubmitToolPermission func(context.Context, remotewire.SubmitToolPermissionParams) (chat_svc.PeerSessionControlResult, error)
-	// AnswerToolApproval 答一张挂起的 tool_approval 卡(agent 内置写工具的审批,任何
+	// AnswerToolApproval 答一张挂起的 tool_approval 卡(agent 内置写工具与插件工具的审批,任何
 	// toolKey)。与 SubmitToolPermission 不是一回事:那一条答的是 CLI 自己发起的权限
-	// 请求,这一条答的是本机工具服务(orgtool / hooktool / ctl)挂起的写操作。
-	AnswerToolApproval func(ctx context.Context, conversationID, requestID string, allow bool) error
+	// 请求,这一条答的是本机工具服务(orgtool / hooktool / ctl / plugin)挂起的审批。
+	AnswerToolApproval func(ctx context.Context, conversationID, requestID string, decision agenttool.Decision) error
 	// DeviceFacts 是这台桌面端自己的设备情况(device_facts_svc 的本机上报器):另一台桌面端在
 	// 设备页点这台电脑的「刷新」时经账号中继调 device.facts。nil = 不注册。
 	DeviceFacts handlers.DeviceFactsSource
@@ -166,6 +167,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			}
 			conn.SetAuth(protorpc.AuthState{
 				Authenticated: true, DeviceFingerprint: verified.PeerFingerprint, AccountID: verified.AccountID,
+				Kind: verified.Kind,
 			})
 			// 回写对端认定的身份:调用方在请求体里已经报不了自己是谁,它在这条连接上
 			// 的身份(conversation_id 的派生输入)只能由这里说了算。
@@ -416,7 +418,20 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 			if err := conversationid.Validate(request.GetConversationId()); err != nil {
 				return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: "invalid conversation id"}
 			}
-			if err := deps.AnswerToolApproval(ctx, request.GetConversationId(), request.GetRequestId(), request.GetAllow()); err != nil {
+			kind, err := agenttool.ParseDecision(request.GetDecision(), request.GetAllow())
+			if err != nil {
+				return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: err.Error()}
+			}
+			answeredBy := agenttool.SanitizeAnsweredBy(request.GetAnsweredBy())
+			if answeredBy == "" {
+				if conn := protorpc.ConnFromContext(ctx); conn != nil {
+					answeredBy = conn.Auth().DeviceName
+				}
+			}
+			if err := deps.AnswerToolApproval(ctx, request.GetConversationId(), request.GetRequestId(), agenttool.Decision{
+				Kind:       kind,
+				AnsweredBy: answeredBy,
+			}); err != nil {
 				return nil, err
 			}
 			return &agentrewire.ToolApprovalAnswerResponse{}, nil

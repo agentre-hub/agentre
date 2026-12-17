@@ -14,10 +14,12 @@ vi.mock("../../../wailsjs/go/app/App", () => ({
   AnswerToolApproval: vi.fn(),
   AnswerToolPermission: vi.fn(),
   AnswerUserQuestion: vi.fn(),
+  CallPluginPage: vi.fn(),
   OpenPath: vi.fn(),
   ResolveSessionURL: vi.fn(),
   ResolveExecApproval: vi.fn(),
   ResolvePlanAction: vi.fn(),
+  SendChatMessage: vi.fn(),
   StopChatMessage: vi.fn(),
   WorkspaceFsClaimPath: vi.fn(),
   WorkspaceFsReadFile: vi.fn(),
@@ -29,17 +31,24 @@ vi.mock("../../../wailsjs/runtime/runtime", () => ({
 }));
 
 import {
+  AnswerToolApproval,
+  CallPluginPage,
   ResolveSessionURL,
   StopChatMessage,
   WorkspaceFsClaimPath,
   WorkspaceFsStat,
 } from "../../../wailsjs/go/app/App";
-import type { chat_svc, workspace_fs_svc } from "../../../wailsjs/go/models";
+import type {
+  chat_svc,
+  plugin_svc,
+  workspace_fs_svc,
+} from "../../../wailsjs/go/models";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useFileSettingsStore } from "@/stores/file-settings-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionRootStore } from "@/stores/session-root-store";
 import { useSessionTerminalsStore } from "@/stores/session-terminals-store";
 import {
@@ -366,5 +375,130 @@ describe("useDesktopTranscriptPorts 的 statWorkspacePath", () => {
       relPath: undefined,
       isDir: undefined,
     });
+  });
+});
+
+describe("useDesktopTranscriptPorts 的插件与卡片端口", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useSessionMetaStore.getState().__reset();
+    vi.mocked(AnswerToolApproval).mockReset();
+    vi.mocked(CallPluginPage).mockReset();
+  });
+
+  it("Given a 4-way plugin approval decision, When answerToolApproval is called, Then decision is forwarded to AnswerToolApproval", async () => {
+    vi.mocked(AnswerToolApproval).mockResolvedValue(
+      {} as chat_svc.AnswerToolApprovalResponse,
+    );
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+
+    await result.current.answerToolApproval({
+      sessionId: 12,
+      requestId: "req-4way",
+      allow: true,
+      decision: "always",
+    });
+
+    expect(AnswerToolApproval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 12,
+        requestId: "req-4way",
+        allow: true,
+        decision: "always",
+      }),
+    );
+  });
+
+  it("Given openPluginSettings is called with a syncId, When invoked, Then it navigates to /plugins/<syncId>", () => {
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+
+    result.current.openPluginSettings?.("plg-linear");
+
+    expect(navigate).toHaveBeenCalledWith("/plugins/plg-linear");
+  });
+
+  it("Given loadCardDraft and saveCardDraft ports, When saving and loading drafts, Then values persist in localStorage and clear on null", () => {
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+
+    result.current.saveCardDraft?.("card-draft:12:99:dig:0", { tb: 8 });
+    expect(result.current.loadCardDraft?.("card-draft:12:99:dig:0")).toEqual({
+      tb: 8,
+    });
+
+    result.current.saveCardDraft?.("card-draft:12:99:dig:0", null);
+    expect(
+      result.current.loadCardDraft?.("card-draft:12:99:dig:0"),
+    ).toBeUndefined();
+  });
+
+  it("Given a session with conversationId, When callPluginPage runs, Then it forwards to Wails CallPluginPage and decodes resultJson", async () => {
+    useSessionMetaStore.getState().setMeta(12, {
+      agentId: 1,
+      agentName: "Eva",
+      agentColor: "agent-1",
+      title: "DB",
+      conversationId: "conv-12",
+    });
+    vi.mocked(CallPluginPage).mockResolvedValue({
+      resultJson: {
+        content: [{ type: "text", text: "ok" }],
+        _meta: { page: 2 },
+      },
+      isError: false,
+    } as unknown as plugin_svc.CallPluginPageResult);
+
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+    const out = await result.current.callPluginPage?.({
+      sessionId: 12,
+      pluginSyncId: "plg-db",
+      callId: "call-1",
+      tool: "run_query",
+      arguments: { sql: "select 1" },
+    });
+
+    expect(CallPluginPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "conv-12",
+        pluginSyncId: "plg-db",
+        callId: "call-1",
+        tool: "run_query",
+        arguments: { sql: "select 1" },
+      }),
+    );
+    expect(out).toEqual({
+      resultJson: {
+        content: [{ type: "text", text: "ok" }],
+        _meta: { page: 2 },
+      },
+      isError: false,
+    });
+  });
+
+  it("Given CallPluginPage rejects with a raw backend error, When callPluginPage runs, Then it throws a localized message without raw peer details", async () => {
+    useSessionMetaStore.getState().setMeta(12, {
+      agentId: 1,
+      agentName: "Eva",
+      agentColor: "agent-1",
+      title: "DB",
+      conversationId: "conv-12",
+    });
+    vi.mocked(CallPluginPage).mockRejectedValue(
+      new Error("agentre-plugin:plugin_device_offline dial tcp 10.0.0.9:7456"),
+    );
+
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+    const err = await result.current
+      .callPluginPage?.({
+        sessionId: 12,
+        pluginSyncId: "plg-db",
+        callId: "call-1",
+        tool: "run_query",
+        arguments: {},
+      })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).not.toContain("10.0.0.9");
+    expect((err as Error).message).not.toContain("agentre-plugin:");
   });
 });

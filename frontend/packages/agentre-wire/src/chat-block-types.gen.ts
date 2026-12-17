@@ -92,6 +92,12 @@ export const ChatBlockTypeExecApproval = "exec_approval";
  */
 export const ChatBlockTypeToolApproval = "tool_approval";
 
+/** ChatBlockTypePluginPage 插件工具返回自带界面时落库的页面块,载荷在 .PluginPage。 */
+export const ChatBlockTypePluginPage = "plugin_page";
+
+/** ChatBlockTypePluginNotice 会话开始时已授权插件不可用的行内提示块,载荷在 .PluginNotice。 */
+export const ChatBlockTypePluginNotice = "plugin_notice";
+
 /** ChatBlockTypePlan 计划卡,文本在 .Text、结构化步骤在 .Canonical。 */
 export const ChatBlockTypePlan = "plan";
 
@@ -124,5 +130,7 @@ export type ChatBlockType =
   | typeof ChatBlockTypeToolPermissionRequest
   | typeof ChatBlockTypeExecApproval
   | typeof ChatBlockTypeToolApproval
+  | typeof ChatBlockTypePluginPage
+  | typeof ChatBlockTypePluginNotice
   | typeof ChatBlockTypePlan
   | typeof ChatBlockTypeUnknown;

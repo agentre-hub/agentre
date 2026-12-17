@@ -62,7 +62,11 @@ export type ChatStreamEvent = {
     | "autonomous_started"
     | "subagent_activity_started"
     | "autonomous_finished"
-    | "connection_state";
+    | "connection_state"
+    | "plugin_page"
+    | "plugin_notice"
+    | "prompt_suggestion"
+    | "session_title";
   delta?: string;
   message?: chat_svc.ChatMessage;
   error?: string;
@@ -125,6 +129,16 @@ export type ChatStreamEvent = {
   requestId?: string;
   status?: string;
   result?: string;
+  pluginSyncId?: string;
+  pluginName?: string;
+  pluginIcon?: string;
+  offers?: string[];
+  decision?: string;
+  answeredBy?: string;
+
+  // plugin_page / plugin_notice: 插件工具自带页面与插件不可用行内提示。
+  pluginPage?: Omit<chat_svc.ChatBlockPluginPage, "convertValues">;
+  pluginNotice?: Omit<chat_svc.ChatBlockPluginNotice, "convertValues">;
 
   // session_status: 后端推上来的 session 级 status patch
   // （agentStatus + needsAttention）。ChatStreamsHost 把它写到 LiveStream
@@ -201,6 +215,10 @@ export type ChatStreamEvent = {
   // chat-panel-catchup-state 按转录行数现算。
   caughtUpCount?: number;
   pendingDecisions?: number;
+
+  // prompt_suggestion / session_title: 会话级异步提示与标题同步
+  promptSuggestion?: string;
+  sessionTitle?: string;
 };
 
 /**

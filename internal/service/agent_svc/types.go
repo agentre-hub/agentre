@@ -32,6 +32,7 @@ type UpdateAgentRequest struct {
 	AvatarIcon  string                        `json:"avatarIcon"`
 	Prompt      []string                      `json:"prompt"`
 	Tools       []department_svc.AgentToolDTO `json:"tools"`
+	UIEnabled   *bool                         `json:"uiEnabled,omitempty"`
 }
 
 type UpdateAgentResponse struct {
@@ -102,6 +103,17 @@ type SetMemoryEnabledRequest struct {
 }
 
 type SetMemoryEnabledResponse struct {
+	ID      int64 `json:"id"`
+	Enabled bool  `json:"enabled"`
+}
+
+// SetUIEnabledRequest 切换 Agent 的画界面开关。
+type SetUIEnabledRequest struct {
+	ID      int64 `json:"id" binding:"required"`
+	Enabled bool  `json:"enabled"`
+}
+
+type SetUIEnabledResponse struct {
 	ID      int64 `json:"id"`
 	Enabled bool  `json:"enabled"`
 }

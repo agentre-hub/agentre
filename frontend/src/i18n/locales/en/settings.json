@@ -94,12 +94,18 @@
     },
     "ctlSkill": {
       "actions": {
+        "cancel": "Cancel",
+        "confirmUninstall": "Confirm uninstall",
         "install": "Install",
         "installing": "Installing…",
         "uninstall": "Uninstall",
         "uninstalling": "Uninstalling…"
       },
-      "description": "Deliver the ctl control channel to agents as a skill, so an authorized agent knows it exists and can dispatch cross-project work through it.",
+      "confirmUninstall": {
+        "description": "After uninstalling, agents will no longer draw interfaces, make apps, or use agrctl on their own. You can reinstall it here anytime.",
+        "title": "Uninstall Agentre Skill Pack?"
+      },
+      "description": "Deliver the three built-in Agentre skills (draw interfaces, make apps, and agrctl) as one pack, enabled by default in Agentre sessions.",
       "hosts": {
         "description": "The universal skill directory is read by these hosts on their next startup.",
         "title": "Benefiting hosts"
@@ -107,16 +113,16 @@
       "plugin": {
         "label": "Claude Code plugin"
       },
-      "sectionDescription": "Installs to two locations at once: a Claude Code plugin (so it can be authorized per agent in the org chart) and a universal skill directory read by several other CLIs.",
-      "sectionTitle": "ctl control channel skill",
+      "sectionDescription": "Installs to two locations at once: a Claude Code plugin (enabled by default for Agentre sessions, can be turned off per agent in the org chart) and a universal skill directory read by several other CLIs.",
+      "sectionTitle": "Agentre Skill Pack",
       "status": {
         "installed": "Installed",
         "notInstalled": "Not installed"
       },
       "title": "Skills / Tools",
       "toast": {
-        "installFailed": "Failed to install the ctl skill",
-        "uninstallFailed": "Failed to uninstall the ctl skill"
+        "installFailed": "Failed to install the Agentre skill pack",
+        "uninstallFailed": "Failed to uninstall the Agentre skill pack"
       },
       "universal": {
         "label": "Universal skill directory"

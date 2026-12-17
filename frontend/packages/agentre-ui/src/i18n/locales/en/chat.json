@@ -2,6 +2,9 @@
   "chat": {
     "message": {
       "fromDevice": "From {{device}}",
+      "originApp": "From \"{{name}}\"",
+      "originPlugin": "From {{plugin}}",
+      "originPluginPerson": "From {{plugin}} · {{person}}",
       "me": "Me"
     },
     "meta": {
@@ -224,6 +227,16 @@
     "title": "Org structure operation approval",
     "approve": "Approve",
     "deny": "Reject",
+    "allowOnce": "Allow once",
+    "allowSession": "Allow for session",
+    "allowAlways": "Always allow",
+    "resolvedOnce": "Allowed once",
+    "resolvedSession": "Allowed for session",
+    "resolvedAlways": "Always allowed",
+    "resolvedDeny": "Denied",
+    "answeredBy": "Handled by {{by}}",
+    "expandInput": "Show full input",
+    "collapseInput": "Collapse",
     "submitFailed": "Approval submission failed",
     "tools": {
       "org_create_department": "Create department",
@@ -236,6 +249,7 @@
   },
   "ctlApproval": {
     "title": "Config change",
+    "runTitle": "Run automation",
     "needsApproval": "Approval needed",
     "kind": {
       "agent": "Agent",
@@ -244,10 +258,37 @@
       "provider": "LLM provider",
       "model": "Model",
       "engine": "Engine profile",
-      "memory": "Memory"
+      "memory": "Memory",
+      "app": "App",
+      "automation": "Automation"
+    },
+    "op": {
+      "run": "Run",
+      "dry_run": "Dry run"
     },
     "secretUpdated": "Updated (value hidden)",
-    "cascade": "--cascade: also deletes {{departments}} sub-department(s) and {{agents}} agent(s)"
+    "cascade": "--cascade: also deletes {{departments}} sub-department(s) and {{agents}} agent(s)",
+    "field": {
+      "name": "Name",
+      "enabled": "Enabled",
+      "executionDevice": "Execution device",
+      "scheduleEnabled": "Schedule",
+      "cron": "Cron",
+      "timezone": "Timezone",
+      "sourceEnabled": "Data source",
+      "interpreter": "Interpreter",
+      "interpreterPath": "Interpreter path",
+      "script": "Script",
+      "env": "Environment",
+      "projectId": "Project",
+      "agentId": "Agent",
+      "engineId": "Engine profile",
+      "device": "Session device",
+      "providerId": "LLM provider",
+      "modelId": "Model",
+      "permissionMode": "Permission mode",
+      "prompt": "Prompt"
+    }
   },
   "slashCommands": {
     "aria": "Command and skill suggestions",
@@ -286,6 +327,8 @@
       "readFailed": "Could not read the selected image"
     },
     "dropHint": "Drop to add files / folder paths",
+    "insertedFrom": "Filled by {{source}} page",
+    "dismissInsertedFrom": "Dismiss source hint",
     "sending": "Sending…",
     "sendTitle": "Send (Enter)",
     "sendAfterAITitle": "Insert after AI finishes (Enter)",
@@ -311,6 +354,12 @@
       "sendAfterAITitle": "Insert after AI finishes",
       "stopTitle": "Stop current turn",
       "commandBanner": "Command mode · runs in the project directory · delete ! to exit"
+    },
+    "promptSuggestion": {
+      "tabKey": "Tab",
+      "fill": "Fill",
+      "dismiss": "Dismiss suggestion",
+      "dismissTitle": "Dismiss suggestion (Esc)"
     }
   },
   "contextMeter": {

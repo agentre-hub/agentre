@@ -353,3 +353,31 @@ func TestListIndexSessions_AgentScope(t *testing.T) {
 		}
 	})
 }
+
+func TestListIndexSessions_ExposesSessionIdentifiers(t *testing.T) {
+	t.Run("Given a session with conversation_id and provider_session_id, When listing, Then ChatSessionLite includes both", func(t *testing.T) {
+		repo := withMockSessionRepo(t)
+		ctx := context.Background()
+
+		repo.EXPECT().ListIndexPaged(ctx, chat_repo.SessionIndexFilter{Keyword: "019b"}, 0, 50).Return([]*chat_entity.Session{
+			{
+				ID:                5530,
+				ConversationID:    "019b8a1c-0000-7000-8000-000000005530",
+				ProviderSessionID: "claude-sess-xyz",
+				AgentID:           2,
+				Title:             "上下文排查",
+			},
+		}, nil)
+		repo.EXPECT().CountIndex(ctx, chat_repo.SessionIndexFilter{Keyword: "019b"}).Return(int64(1), nil)
+
+		svc := &chatSvc{}
+		got, err := svc.ListIndexSessions(ctx, &ListIndexSessionsRequest{
+			Scope: SessionScopeRecent, Keyword: "019b", Limit: 50,
+		})
+
+		require.NoError(t, err)
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, "019b8a1c-0000-7000-8000-000000005530", got.Sessions[0].ConversationID)
+		assert.Equal(t, "claude-sess-xyz", got.Sessions[0].ProviderSessionID)
+	})
+}

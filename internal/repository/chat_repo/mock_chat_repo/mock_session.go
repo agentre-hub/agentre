@@ -598,3 +598,18 @@ func (mr *MockSessionRepoMockRecorder) UpdateReasoningEffort(ctx, sessionID, eff
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateReasoningEffort", reflect.TypeOf((*MockSessionRepo)(nil).UpdateReasoningEffort), ctx, sessionID, effort)
 }
+
+// UpdateTitle mocks base method.
+func (m *MockSessionRepo) UpdateTitle(ctx context.Context, sessionID int64, title, titleSource string, onlyIfNotCustom bool) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateTitle", ctx, sessionID, title, titleSource, onlyIfNotCustom)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateTitle indicates an expected call of UpdateTitle.
+func (mr *MockSessionRepoMockRecorder) UpdateTitle(ctx, sessionID, title, titleSource, onlyIfNotCustom any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateTitle", reflect.TypeOf((*MockSessionRepo)(nil).UpdateTitle), ctx, sessionID, title, titleSource, onlyIfNotCustom)
+}

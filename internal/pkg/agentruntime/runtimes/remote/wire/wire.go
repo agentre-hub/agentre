@@ -465,6 +465,13 @@ type RunParams struct {
 	// 同步身份（两台机器的本地 ID 不同，只有同步身份能对上）。接收方复核自己对「成员 + 这份
 	// 配置 + 项目」通过派发后照此钉住执行，绝不重挑；空 = 成员生效的那份。
 	EngineProfileSyncID string `json:"engineProfileSyncId,omitempty"`
+	// UIEnabled 控制本轮是否允许 agent 画可交互界面；nil 表示跟随 Agent 配置（默认开），
+	// 显式 false 则本轮关闭。
+	UIEnabled *bool `json:"uiEnabled,omitempty"`
+	// Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。
+	Origin *agentruntime.TurnOrigin `json:"origin,omitempty"`
+	// CardAnswer 是用户在对话卡片里点按钮发起本轮时附带的结构化答案。
+	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 }
 
 // MCPProxyRequest 是 daemon→desktop 隧道里一次 MCP HTTP 请求的封装。daemon 把 CLI 子进程
@@ -523,10 +530,11 @@ type RunAck struct {
 
 // SteerParams 等同 agentruntime.Steerer.Steer 的入参。
 type SteerParams struct {
-	ConversationID  string             `json:"conversationId"`
-	PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
-	QueuedID        string             `json:"queuedId,omitempty"`
-	Text            string             `json:"text"`
+	ConversationID  string                   `json:"conversationId"`
+	PeerFingerprint devicefp.Initiator       `json:"peerFingerprint,omitempty"`
+	QueuedID        string                   `json:"queuedId,omitempty"`
+	Text            string                   `json:"text"`
+	CardAnswer      *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 }
 
 // SteerResult 把这条插话在**执行端**的句柄交回调用方。
@@ -700,6 +708,13 @@ const (
 	MaxSessionPullLimit     = 1000
 )
 
+// TurnOrigin 标记一条会话由哪个应用或插件发起。
+type TurnOrigin struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Person string `json:"person,omitempty"`
+}
+
 // SessionSummary 是会话清单里的一条:标识 + 生命周期状态 + 是否正在等待输入 + 最新 seq。
 //
 // LatestSeq 是 daemon 帧编号台账里该会话的末尾,客户端拿它与自己
@@ -757,6 +772,8 @@ type SessionSummary struct {
 	// CarrierFingerprint 是实际执行这条会话的 agentred 的承载者指纹。只有桌面端上报
 	// 远端执行的会话时才填;本机执行的会话留空。
 	CarrierFingerprint devicefp.Carrier `json:"carrierFingerprint,omitempty"`
+	// Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。
+	Origin *TurnOrigin `json:"origin,omitempty"`
 }
 
 // SessionListParams 是 MethodSessionList 的请求:一页会话。

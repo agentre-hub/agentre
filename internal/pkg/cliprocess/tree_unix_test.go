@@ -92,6 +92,28 @@ func TestSignalProcessTree_GivenReapedPID_WhenSignaling_ThenCallersGroupIsSpared
 	}
 }
 
+// Given 组长已经自己退出并被回收,但孙进程还留在同一个进程组里, When 按记下的 pgid 杀整组,
+// Then 孙进程也被清理干净。
+func TestKillProcessGroup_GivenGrandchildAfterLeaderExited_WhenKillingGroup_ThenGrandchildDiesToo(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
+	// 组长派生后台孙进程后立刻退出,制造「父进程已回收、孙进程仍存活」的孤儿场景。
+	// #nosec G204 -- 固定的 shell 脚本,唯一参数是测试自有的临时路径。
+	cmd := exec.Command("/bin/sh", "-c", `sleep 30 >/dev/null 2>&1 & printf '%s\n' "$!" > "$1"`, "sh", pidFile)
+	applyProcessGroup(cmd)
+	require.NoError(t, cmd.Start())
+	pgid := cmd.Process.Pid
+	t.Cleanup(func() {
+		_ = KillProcessGroup(pgid)
+	})
+
+	grandchild := readPIDEventually(t, pidFile)
+	require.NoError(t, cmd.Wait())
+	require.True(t, processAlive(grandchild), "组长退出后孙进程仍活着,测试前置条件成立")
+
+	require.NoError(t, KillProcessGroup(pgid))
+	assertProcessGoneEventually(t, grandchild)
+}
+
 func readPIDEventually(t *testing.T, path string) int {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)

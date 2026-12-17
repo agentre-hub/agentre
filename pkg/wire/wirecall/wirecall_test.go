@@ -77,6 +77,9 @@ func TestPairing_GivenAMethod_ThenItsRequestTypeFollowsTheNamingConvention(t *te
 		// 产品名写作 OpenClaw(两个大写词首),而枚举名里 OPENCLAW 是一个词,逐字照约定
 		// 会得到 OpenclawTokenSetRequest —— 与仓库里所有 OpenClaw 标识符对不上。
 		agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET: "OpenClawTokenSetRequest",
+		// OAuth 两个词首大写,逐字照约定会得到 Oauth,与 Go / TS 侧既有命名不一致。
+		agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_START:  "PluginOAuthStartRequest",
+		agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_FINISH: "PluginOAuthFinishRequest",
 	}
 
 	for method, pairing := range wirecall.Covered() {
@@ -127,6 +130,8 @@ func TestPairing_GivenAMethod_ThenItsResponseTypeFollowsTheNamingConvention(t *t
 	exceptions[agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG] = "SkillCatalogResponse"
 	exceptions[agentrewire.RpcMethod_RPC_METHOD_SKILLS_COMMANDS] = "SkillCommandsResponse"
 	exceptions[agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET] = "OpenClawTokenSetResponse"
+	exceptions[agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_START] = "PluginOAuthStartResponse"
+	exceptions[agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_FINISH] = "PluginOAuthFinishResponse"
 
 	for method, pairing := range wirecall.Covered() {
 		want, ok := exceptions[method]

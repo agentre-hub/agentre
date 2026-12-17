@@ -28,6 +28,53 @@ func ToWire(report syncwire.DeviceFactsReport) *agentrewire.DeviceFactsResponse 
 	for _, s := range report.SkillPacks {
 		out.SkillPacks = append(out.SkillPacks, &agentrewire.DeviceSkillPacks{Runtime: s.Runtime, PackIds: append([]string(nil), s.PackIDs...)})
 	}
+	for _, p := range report.Plugins {
+		pb := &agentrewire.DevicePluginState{
+			SyncId:        p.SyncID,
+			Key:           p.Key,
+			Version:       p.Version,
+			State:         p.State,
+			Reason:        p.Reason,
+			MissingConfig: append([]string(nil), p.MissingConfig...),
+			SecretsSet:    append([]string(nil), p.SecretsSet...),
+			Account:       p.Account,
+		}
+		for _, tl := range p.Tools {
+			pb.Tools = append(pb.Tools, &agentrewire.DevicePluginTool{
+				Name:        tl.Name,
+				Title:       tl.Title,
+				Description: tl.Description,
+				ReadOnly:    tl.ReadOnly,
+				Hidden:      tl.Hidden,
+			})
+		}
+		out.Plugins = append(out.Plugins, pb)
+	}
+	for _, a := range report.Apps {
+		pb := &agentrewire.DeviceAppState{
+			Id:           a.ID,
+			Name:         a.Name,
+			Description:  a.Description,
+			Icon:         a.Icon,
+			Version:      a.Version,
+			Kind:         a.Kind,
+			State:        a.State,
+			Reason:       a.Reason,
+			Source:       a.Source,
+			Autostart:    a.Autostart,
+			UsesAgents:   a.UsesAgents,
+			VisitorAware: a.VisitorAware,
+			Entry:        a.Entry,
+		}
+		if a.AgentAccess != nil {
+			pb.AgentAccess = &agentrewire.DeviceAppAgentAccess{
+				Enabled:      a.AgentAccess.Enabled,
+				AgentSyncIds: append([]string(nil), a.AgentAccess.AgentSyncIDs...),
+				Pending:      a.AgentAccess.Pending,
+			}
+		}
+		out.Apps = append(out.Apps, pb)
+	}
 	return out
 }
 
@@ -59,6 +106,62 @@ func FromWire(resp *agentrewire.DeviceFactsResponse) syncwire.DeviceFactsReport 
 	}
 	for _, s := range resp.GetSkillPacks() {
 		out.SkillPacks = append(out.SkillPacks, syncwire.RuntimeSkillPacks{Runtime: s.GetRuntime(), PackIDs: append([]string(nil), s.GetPackIds()...)})
+	}
+	for _, p := range resp.GetPlugins() {
+		if p == nil {
+			continue
+		}
+		dp := syncwire.DevicePlugin{
+			SyncID:        p.GetSyncId(),
+			Key:           p.GetKey(),
+			Version:       p.GetVersion(),
+			State:         p.GetState(),
+			Reason:        p.GetReason(),
+			MissingConfig: append([]string(nil), p.GetMissingConfig()...),
+			SecretsSet:    append([]string(nil), p.GetSecretsSet()...),
+			Account:       p.GetAccount(),
+		}
+		for _, tl := range p.GetTools() {
+			if tl == nil {
+				continue
+			}
+			dp.Tools = append(dp.Tools, syncwire.DevicePluginTool{
+				Name:        tl.GetName(),
+				Title:       tl.GetTitle(),
+				Description: tl.GetDescription(),
+				ReadOnly:    tl.GetReadOnly(),
+				Hidden:      tl.GetHidden(),
+			})
+		}
+		out.Plugins = append(out.Plugins, dp)
+	}
+	for _, a := range resp.GetApps() {
+		if a == nil {
+			continue
+		}
+		da := syncwire.DeviceApp{
+			ID:           a.GetId(),
+			Name:         a.GetName(),
+			Description:  a.GetDescription(),
+			Icon:         a.GetIcon(),
+			Version:      a.GetVersion(),
+			Kind:         a.GetKind(),
+			State:        a.GetState(),
+			Reason:       a.GetReason(),
+			Source:       a.GetSource(),
+			Autostart:    a.GetAutostart(),
+			UsesAgents:   a.GetUsesAgents(),
+			VisitorAware: a.GetVisitorAware(),
+			Entry:        a.GetEntry(),
+		}
+		if acc := a.GetAgentAccess(); acc != nil {
+			da.AgentAccess = &syncwire.DeviceAppAgentAccess{
+				Enabled:      acc.GetEnabled(),
+				AgentSyncIDs: append([]string(nil), acc.GetAgentSyncIds()...),
+				Pending:      acc.GetPending(),
+			}
+		}
+		out.Apps = append(out.Apps, da)
 	}
 	return out
 }

@@ -1,0 +1,413 @@
+/**
+ * 插件页与市场视图共用的领域契约（前端视图模型与宿主端口）。
+ *
+ * 词表对齐跨端同步/设备协议：字段采用前端 camelCase，蛇形/驼峰映射留在各自宿主适配层。
+ * 本包零宿主耦合，所有读写均经 `PluginsPort` 异步注入。
+ */
+
+export type PluginToolMode = "allow" | "ask" | "off";
+
+export type PluginDeviceStatus =
+  | "ready"
+  | "needs_config"
+  | "needs_login"
+  | "missing_runtime"
+  | "failed"
+  | "stopped"
+  | "offline";
+
+export type PluginPlacementMode = "session" | "device";
+
+export type PluginEventKind =
+  | "turn.ended"
+  | "session.waiting"
+  | "session.failed"
+  | "app.stopped";
+
+export type PluginCallbackCapability = "reply" | "approve" | "create";
+
+export type PluginSourceType =
+  | "remote"
+  | "command"
+  | "git"
+  | "index"
+  | "directory";
+
+export type PluginConfigFieldType = "string" | "number" | "boolean" | "select";
+
+export type PluginBindState = "waiting" | "claimed" | "confirmed" | "expired";
+
+export type MarketItemKind = "plugin" | "app";
+
+export interface PluginConfigHeaderSpec {
+  name: string;
+  prefix?: string;
+}
+
+export interface PluginConfigFieldSpec {
+  key: string;
+  title: string;
+  description?: string;
+  type: PluginConfigFieldType;
+  options?: string[];
+  secret?: boolean;
+  required?: boolean;
+  default?: string;
+  header?: PluginConfigHeaderSpec;
+}
+
+export interface PluginServerSummary {
+  name: string;
+  type: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  url?: string;
+}
+
+export interface PluginManifestView {
+  displayName?: string;
+  icon?: string;
+  publisher?: string;
+  categories?: string[];
+  placement?: PluginPlacementMode;
+  permissions?: string[];
+  domains?: string[];
+  config?: PluginConfigFieldSpec[];
+  events?: PluginEventKind[];
+  eventBody?: boolean;
+  callbacks?: PluginCallbackCapability[];
+  servers?: PluginServerSummary[];
+  oauth?: boolean;
+  homepage?: string;
+  botHandle?: string;
+}
+
+export interface PluginOriginView {
+  type: PluginSourceType;
+  url?: string;
+  ref?: string;
+  commit?: string;
+  path?: string;
+  archive?: string;
+  sha256?: string;
+  sourceSyncId?: string;
+  sourceName?: string;
+  localOnly?: boolean;
+  official?: boolean;
+}
+
+export interface PluginToolView {
+  name: string;
+  title?: string;
+  description?: string;
+  readOnly?: boolean;
+  hidden?: boolean;
+}
+
+export interface PluginDeviceStateView {
+  fingerprint: string;
+  name: string;
+  kind?: string;
+  online: boolean;
+  state: PluginDeviceStatus;
+  reason?: string;
+  reasonCode?: string;
+  missingConfig?: string[];
+  missingCommand?: string;
+  secretsSet?: string[];
+  account?: string;
+  version?: string;
+  tools?: PluginToolView[];
+  needsUpgrade?: boolean;
+}
+
+export interface PluginBoundPersonView {
+  externalId: string;
+  name: string;
+  boundAt: number;
+}
+
+export interface PluginLinkView {
+  events: Partial<Record<PluginEventKind, boolean>>;
+  includeBody: boolean;
+  can: {
+    reply: boolean;
+    approve: boolean;
+    create: boolean;
+  };
+  createAgentSyncIds: string[];
+  defaultAgentSyncId?: string;
+  people: PluginBoundPersonView[];
+}
+
+export interface PluginPlacementView {
+  mode: PluginPlacementMode;
+  deviceFingerprint?: string;
+}
+
+export interface PluginUpdateDiffChange {
+  kind: "permission" | "tool" | "command" | "url" | "callback" | "domain";
+  action: "added" | "removed" | "changed";
+  label: string;
+  detail?: string;
+}
+
+export interface PluginUpdateAvailableView {
+  version: string;
+  commit?: string;
+  changes: PluginUpdateDiffChange[];
+}
+
+export interface PluginView {
+  syncId: string;
+  key: string;
+  name: string;
+  version: string;
+  description?: string;
+  icon?: string;
+  enabled: boolean;
+  localOnly?: boolean;
+  source: PluginOriginView;
+  manifest: PluginManifestView;
+  /** 仅含非密钥配置项，绝不包含 secret 值。 */
+  config: Record<string, string>;
+  placement: PluginPlacementView;
+  toolModes: Record<string, PluginToolMode>;
+  agentSyncIds: string[];
+  link?: PluginLinkView;
+  devices: PluginDeviceStateView[];
+  updateAvailable?: PluginUpdateAvailableView;
+  updatedAt?: number;
+}
+
+export interface PluginDeviceOption {
+  fingerprint: string;
+  name: string;
+  kind?: string;
+  online: boolean;
+  isCurrent?: boolean;
+  needsUpgrade?: boolean;
+}
+
+export interface PluginAgentOption {
+  syncId: string;
+  name: string;
+  avatarColor?: string;
+  avatarDataUrl?: string;
+  iconKey?: string;
+  backendSupported: boolean;
+  backendName?: string;
+}
+
+export interface MarketSourceView {
+  syncId: string;
+  name: string;
+  url: string;
+  ref?: string;
+  official?: boolean;
+  error?: string;
+  errorCode?: string;
+  fetchedAt?: number;
+  stale?: boolean;
+}
+
+export interface MarketCatalogItemView {
+  id: string;
+  kind: MarketItemKind;
+  key: string;
+  name: string;
+  version: string;
+  description: string;
+  icon?: string;
+  publisher?: string;
+  categories: string[];
+  sourceSyncId: string;
+  sourceName: string;
+  official: boolean;
+  homepage?: string;
+  runsSummary?: string;
+  runsSubprocess?: boolean;
+  usesAgents?: boolean;
+  needsConfigSummary?: string;
+  permissions: string[];
+  domains?: string[];
+  callbacks?: PluginCallbackCapability[];
+  events?: PluginEventKind[];
+  tools?: PluginToolView[];
+  placementRequired?: PluginPlacementMode;
+  appKind?: "program" | "web";
+  installedSyncId?: string;
+  installedVersion?: string;
+  updateAvailable?: PluginUpdateAvailableView;
+  sourceSpec: PluginOriginView;
+}
+
+export interface MarketCatalogResult {
+  items: MarketCatalogItemView[];
+  fetchedAt?: number;
+  stale?: boolean;
+  error?: string;
+  errorCode?: string;
+  offlineOnly?: boolean;
+}
+
+export type AddPluginInput =
+  | {
+      type: "remote";
+      name: string;
+      url: string;
+      headers?: Record<string, string>;
+    }
+  | {
+      type: "command";
+      name: string;
+      command: string;
+      env?: Record<string, string>;
+    }
+  | {
+      type: "git";
+      url: string;
+      ref?: string;
+      path?: string;
+      placement?: PluginPlacementView;
+    }
+  | {
+      type: "directory";
+      path: string;
+      placement?: PluginPlacementView;
+    };
+
+export interface PluginInspectPreview {
+  key: string;
+  name: string;
+  version: string;
+  commit?: string;
+  description?: string;
+  publisher?: string;
+  official?: boolean;
+  runsSummary?: string;
+  runsSubprocess?: boolean;
+  needsConfig: string[];
+  permissions: string[];
+  domains?: string[];
+  callbacks?: PluginCallbackCapability[];
+  events?: PluginEventKind[];
+  placementRequired?: PluginPlacementMode;
+  source: PluginOriginView;
+}
+
+export interface PluginBindStartResult {
+  code: string;
+  expiresAt: number;
+  botHandle?: string;
+}
+
+export interface PluginBindStatusResult {
+  state: PluginBindState;
+  externalId?: string;
+  name?: string;
+}
+
+export interface PluginOAuthStartResult {
+  authorizeUrl?: string;
+  state?: string;
+  expiresAt?: number;
+}
+
+export interface PluginInstallMarketInput {
+  item: MarketCatalogItemView;
+  deviceFingerprint?: string;
+}
+
+export interface PluginPatchInput {
+  enabled?: boolean;
+  config?: Record<string, string>;
+  placement?: PluginPlacementView;
+  toolModes?: Record<string, PluginToolMode>;
+  agentSyncIds?: string[];
+  link?: PluginLinkView;
+}
+
+export interface PluginsPort {
+  listPlugins(): Promise<PluginView[]>;
+  getPlugin(syncId: string): Promise<PluginView | null>;
+  listDevices(): Promise<PluginDeviceOption[]>;
+  listAgents(): Promise<PluginAgentOption[]>;
+
+  inspectPluginSource?(
+    input: Extract<AddPluginInput, { type: "git" | "directory" }>,
+  ): Promise<PluginInspectPreview>;
+  addPlugin(input: AddPluginInput): Promise<PluginView>;
+  installFromMarket(
+    input: PluginInstallMarketInput,
+  ): Promise<{ syncId?: string; appId?: string }>;
+  updatePlugin(syncId: string): Promise<PluginView>;
+  uninstallPlugin(syncId: string): Promise<void>;
+
+  patchPlugin(syncId: string, patch: PluginPatchInput): Promise<PluginView>;
+  setSecrets(
+    syncId: string,
+    input: { secrets: Record<string, string>; deviceFingerprints: string[] },
+  ): Promise<void>;
+  startOAuth(
+    syncId: string,
+    deviceFingerprint: string,
+  ): Promise<PluginOAuthStartResult | void>;
+  logoutOAuth?(syncId: string, deviceFingerprint: string): Promise<void>;
+  retryDevice(syncId: string, deviceFingerprint: string): Promise<void>;
+  getDeviceLog(syncId: string, deviceFingerprint: string): Promise<string>;
+
+  startBind(syncId: string): Promise<PluginBindStartResult>;
+  pollBindStatus(
+    syncId: string,
+    code: string,
+    options?: { confirm?: boolean; cancel?: boolean },
+  ): Promise<PluginBindStatusResult>;
+  unbindPerson(syncId: string, externalId: string): Promise<void>;
+
+  listSources(): Promise<MarketSourceView[]>;
+  addSource(input: {
+    name?: string;
+    url: string;
+    ref?: string;
+  }): Promise<MarketSourceView>;
+  removeSource(syncId: string): Promise<void>;
+  getCatalog(options?: { refresh?: boolean }): Promise<MarketCatalogResult>;
+  getCatalogItem?(id: string): Promise<MarketCatalogItemView | null>;
+
+  /** 缺省时隐藏「本地目录」添加入口（网页控制台无本机目录）。 */
+  pickDirectory?: () => Promise<string | null>;
+  openApp?: (appId: string) => void;
+  openExternalUrl?: (url: string) => void;
+}
+
+/** 供视图路由控制的选中目标：`"market"` 为市场，其余非空串为插件 syncId，`null` 表示列表态。 */
+export type PluginsSelection = "market" | string | null;
+
+/** 事件或回调类插件必须固定在一台设备，不允许「跟随会话所在设备」。 */
+export function requiresDevicePlacement(manifest: PluginManifestView): boolean {
+  return (
+    manifest.placement === "device" ||
+    Boolean(manifest.events && manifest.events.length > 0) ||
+    Boolean(manifest.callbacks && manifest.callbacks.length > 0)
+  );
+}
+
+/** 是否显示「通知与回复」页签。 */
+export function hasPluginLinkTab(plugin: PluginView): boolean {
+  return Boolean(
+    plugin.link ||
+    (plugin.manifest.events && plugin.manifest.events.length > 0) ||
+    (plugin.manifest.callbacks && plugin.manifest.callbacks.length > 0),
+  );
+}
+
+/** 判断远程服务类插件（不能运行本地回调）。 */
+export function isRemoteOnlyPlugin(plugin: PluginView): boolean {
+  if (plugin.source.type === "remote") return true;
+  const servers = plugin.manifest.servers;
+  if (servers && servers.length > 0) {
+    return servers.every((server) => server.type === "http");
+  }
+  return false;
+}

@@ -11,6 +11,7 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
+import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
@@ -88,6 +89,12 @@ export function ChatStreamsHost(): React.ReactElement | null {
   const markToolApprovalResolved = useChatStreamsStore(
     (s) => s.markToolApprovalResolved,
   );
+  const appendLivePluginPage = useChatStreamsStore(
+    (s) => s.appendLivePluginPage,
+  );
+  const appendLivePluginNotice = useChatStreamsStore(
+    (s) => s.appendLivePluginNotice,
+  );
   const appendLiveExecApproval = useChatStreamsStore(
     (s) => s.appendLiveExecApproval,
   );
@@ -113,6 +120,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
       switch (ev.kind) {
         case "chunk":
           if (ev.delta) {
+            usePromptSuggestionStore.getState().clearSuggestion(sessionId);
             clearLiveRetry(sessionId, assistantMessageId);
             appendLiveText(sessionId, assistantMessageId, ev.delta);
           }
@@ -241,7 +249,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
           }
           return;
         case "tool_approval": {
-          // 内置写工具审批。pending=新卡,其余=同 requestId 决议更新。
+          // 内置写工具与插件工具审批。pending=新卡,其余=同 requestId 决议更新。
           if (!ev.requestId) return;
           clearLiveRetry(sessionId, assistantMessageId);
           const payload = {
@@ -251,12 +259,42 @@ export function ChatStreamsHost(): React.ReactElement | null {
             toolInput: ev.toolInput,
             status: ev.status ?? "",
             result: ev.result,
+            ...(ev.pluginSyncId !== undefined
+              ? { pluginSyncId: ev.pluginSyncId }
+              : {}),
+            ...(ev.pluginName !== undefined
+              ? { pluginName: ev.pluginName }
+              : {}),
+            ...(ev.pluginIcon !== undefined
+              ? { pluginIcon: ev.pluginIcon }
+              : {}),
+            ...(ev.offers !== undefined ? { offers: ev.offers } : {}),
+            ...(ev.decision !== undefined ? { decision: ev.decision } : {}),
+            ...(ev.answeredBy !== undefined
+              ? { answeredBy: ev.answeredBy }
+              : {}),
           };
           if (ev.status === "pending") {
             appendLiveToolApproval(sessionId, assistantMessageId, payload);
           } else {
             markToolApprovalResolved(sessionId, assistantMessageId, payload);
           }
+          return;
+        }
+        case "plugin_page": {
+          if (!ev.pluginPage) return;
+          clearLiveRetry(sessionId, assistantMessageId);
+          appendLivePluginPage(sessionId, assistantMessageId, ev.pluginPage);
+          return;
+        }
+        case "plugin_notice": {
+          if (!ev.pluginNotice) return;
+          clearLiveRetry(sessionId, assistantMessageId);
+          appendLivePluginNotice(
+            sessionId,
+            assistantMessageId,
+            ev.pluginNotice,
+          );
           return;
         }
         case "exec_approval": {
@@ -319,6 +357,9 @@ export function ChatStreamsHost(): React.ReactElement | null {
                 },
               );
             }
+          }
+          if (hasStatus && nextStatus === "running") {
+            usePromptSuggestionStore.getState().clearSuggestion(sessionId);
           }
           useSessionStatusStore.getState().upsert(sessionId, {
             // Wails boundary: backend sends agentStatus as string; cast to AgentStatus.
@@ -395,6 +436,8 @@ export function ChatStreamsHost(): React.ReactElement | null {
       markToolPermissionResolved,
       appendLiveToolApproval,
       markToolApprovalResolved,
+      appendLivePluginPage,
+      appendLivePluginNotice,
       appendLiveExecApproval,
       markExecApprovalResolved,
       patchLiveUsage,

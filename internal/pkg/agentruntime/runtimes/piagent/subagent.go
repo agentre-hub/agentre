@@ -134,15 +134,16 @@ func classifySubagentInvocation(input []byte) (subagentInvocation, bool) {
 	profile = strings.TrimSpace(profile)
 	model = strings.TrimSpace(model)
 	agentActive := agentPresent && taskPresent && agent != "" && task != ""
+	flatActive := !agentActive && taskPresent && profilePresent && task != "" && profile != ""
 	parallelActive := tasksPresent && len(tasks) > 0
 	chainActive := chainPresent && len(chain) > 0
-	activeOfficial := 0
-	for _, active := range []bool{agentActive, parallelActive, chainActive} {
+	activeModes := 0
+	for _, active := range []bool{agentActive || flatActive, parallelActive, chainActive} {
 		if active {
-			activeOfficial++
+			activeModes++
 		}
 	}
-	if activeOfficial > 1 {
+	if activeModes > 1 {
 		return subagentInvocation{}, false
 	}
 
@@ -164,7 +165,7 @@ func classifySubagentInvocation(input []byte) (subagentInvocation, bool) {
 		inv.Mode = subagentModeChain
 		inv.Envelope = envelopeOfficial
 		inv.Runs = chain
-	case taskPresent && profilePresent && task != "" && profile != "":
+	case flatActive:
 		inv.Mode = subagentModeSingle
 		inv.Envelope = envelopeFlat
 		inv.Runs = []invocationRun{{ID: "run-0", Profile: profile, Task: task, RequestedModel: model}}
@@ -212,6 +213,10 @@ func readInvocationRuns(fields map[string]json.RawMessage, key string, limit int
 		if !ok {
 			return nil, true, false
 		}
+		profile, presentProfile, ok := readOptionalString(entry, "profile")
+		if !ok {
+			return nil, true, false
+		}
 		task, presentTask, ok := readOptionalString(entry, "task")
 		if !ok {
 			return nil, true, false
@@ -227,14 +232,16 @@ func readInvocationRuns(fields map[string]json.RawMessage, key string, limit int
 			return nil, true, false
 		}
 		agent = strings.TrimSpace(agent)
+		profile = strings.TrimSpace(profile)
 		task = strings.TrimSpace(task)
 		model = strings.TrimSpace(model)
-		if !presentAgent || !presentTask || agent == "" || task == "" {
+		hasIdentity := (presentAgent && agent != "") || (presentProfile && profile != "")
+		if !hasIdentity || !presentTask || task == "" {
 			return nil, true, false
 		}
 		runs = append(runs, invocationRun{
 			ID: fmt.Sprintf("run-%d", index), Index: index,
-			Agent: agent, Task: task, RequestedModel: model,
+			Agent: agent, Profile: profile, Task: task, RequestedModel: model,
 		})
 	}
 	return runs, true, true

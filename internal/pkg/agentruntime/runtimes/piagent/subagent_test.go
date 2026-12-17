@@ -103,6 +103,43 @@ func TestClassifySubagentInvocation_SingleAndFlatContracts(t *testing.T) {
 		assert.Equal(t, "chain", chainSpawn.Mode)
 	})
 
+	t.Run("profile grouped modes preserve per-run profile without requiring agent", func(t *testing.T) {
+		parallelInput := []byte(`{"tasks":[
+			{"profile":" write ","task":" one ","model":" requested-model ","thinking":"high","cwd":"/tmp/work","resume":"subagent-abc"},
+			{"profile":"read-only","task":"two"}
+		]}`)
+		parallel, ok := classifySubagentInvocation(parallelInput)
+		require.True(t, ok)
+		assert.Equal(t, subagentModeParallel, parallel.Mode)
+		assert.Equal(t, envelopeOfficial, parallel.Envelope)
+		require.Len(t, parallel.Runs, 2)
+		assert.Equal(t, "write", parallel.Runs[0].Profile)
+		assert.Empty(t, parallel.Runs[0].Agent)
+		assert.Equal(t, "one", parallel.Runs[0].Task)
+		assert.Equal(t, "requested-model", parallel.Runs[0].RequestedModel)
+		assert.Equal(t, "read-only", parallel.Runs[1].Profile)
+		assert.Empty(t, parallel.Runs[1].Agent)
+
+		parallelTracker, parallelSpawn := defaultSubagentSelector.selectCandidate("subagent", "outer-profile-parallel", parallelInput)
+		require.NotNil(t, parallelTracker)
+		require.NotNil(t, parallelSpawn)
+		assert.Equal(t, "parallel", parallelSpawn.Mode)
+		require.Len(t, parallelSpawn.Runs, 2)
+		assert.Equal(t, "write", parallelSpawn.Runs[0].Profile)
+		assert.Equal(t, "read-only", parallelSpawn.Runs[1].Profile)
+		assert.Equal(t, "write", parallelTracker.info().Runs[0].Profile)
+		assert.Equal(t, "read-only", parallelTracker.info().Runs[1].Profile)
+
+		chainInput := []byte(`{"chain":[{"profile":"read-only","task":"scout"},{"profile":"write","task":"apply"}]}`)
+		chain, ok := classifySubagentInvocation(chainInput)
+		require.True(t, ok)
+		assert.Equal(t, subagentModeChain, chain.Mode)
+		assert.Equal(t, envelopeOfficial, chain.Envelope)
+		require.Len(t, chain.Runs, 2)
+		assert.Equal(t, "read-only", chain.Runs[0].Profile)
+		assert.Equal(t, "write", chain.Runs[1].Profile)
+	})
+
 	for name, input := range map[string]string{
 		"malformed json":                `{`,
 		"non object":                    `[]`,
@@ -111,8 +148,12 @@ func TestClassifySubagentInvocation_SingleAndFlatContracts(t *testing.T) {
 		"null optional string poison":   `{"agent":"worker","task":"inspect","model":null}`,
 		"null unused string poison":     `{"tasks":[{"agent":"worker","task":"inspect"}],"profile":null}`,
 		"null grouped model poison":     `{"tasks":[{"agent":"worker","task":"inspect","model":null}]}`,
+		"null grouped profile poison":   `{"tasks":[{"profile":null,"task":"inspect"}]}`,
+		"blank grouped profile poison":  `{"tasks":[{"profile":"   ","task":"inspect"}]}`,
+		"grouped item without identity": `{"tasks":[{"task":"inspect"}]}`,
 		"null confirmation bool poison": `{"agent":"worker","task":"inspect","confirmProjectAgents":null}`,
 		"ambiguous official":            `{"agent":"worker","task":"inspect","tasks":[{"agent":"other","task":"other"}]}`,
+		"ambiguous flat and parallel":   `{"task":"audit","profile":"read-only","tasks":[{"profile":"write","task":"other"}]}`,
 		"oversized parallel":            `{"tasks":[{"agent":"a","task":"1"},{"agent":"a","task":"2"},{"agent":"a","task":"3"},{"agent":"a","task":"4"},{"agent":"a","task":"5"},{"agent":"a","task":"6"},{"agent":"a","task":"7"},{"agent":"a","task":"8"},{"agent":"a","task":"9"}]}`,
 		"task without identity":         `{"task":"inspect"}`,
 	} {
@@ -812,6 +853,67 @@ func TestDrainStream_SubagentOrderingAndUnsupportedFallback(t *testing.T) {
 		assert.Equal(t, "completed", done.Info.Status)
 		assert.Equal(t, "parallel done", got[8].(agentruntime.ToolResult).Content)
 		assert.IsType(t, agentruntime.Done{}, got[9])
+	})
+
+	t.Run("profile parallel tasks stream official envelope and preserve per-run profiles", func(t *testing.T) {
+		stream := &scriptedStream{events: []pkgpi.Event{
+			{Kind: pkgpi.EventPreToolUse, Tool: pkgpi.ToolEvent{
+				ID: "outer-profile-parallel", Name: "subagent",
+				Input: []byte(`{"tasks":[
+					{"profile":"write","task":"implement one","model":"huu/deepseek-v4-flash"},
+					{"profile":"read-only","task":"inspect two"}
+				]}`),
+			}},
+			{Kind: pkgpi.EventToolUseUpdate, Tool: pkgpi.ToolEvent{
+				ID: "outer-profile-parallel", Name: "subagent",
+				PartialResult: []byte(`{"details":{"mode":"parallel","results":[
+					{"task":"implement one","profile":"write","status":"running","exitCode":-1,"model":"huu/deepseek-v4-flash","messages":[
+						{"role":"assistant","timestamp":100,"content":[{"type":"toolCall","id":"c1","name":"edit","arguments":{"path":"a.go"}}],"stopReason":"toolUse"}
+					]},
+					{"task":"inspect two","profile":"read-only","status":"pending","exitCode":-1,"messages":[]}
+				]}}`),
+			}},
+			{Kind: pkgpi.EventPostToolUse, Tool: pkgpi.ToolEvent{
+				ID: "outer-profile-parallel", Name: "subagent", Content: "Parallel: 2/2 succeeded",
+				Details: []byte(`{"mode":"parallel","results":[
+					{"task":"implement one","profile":"write","status":"completed","exitCode":0,"model":"huu/deepseek-v4-flash","usage":{"contextTokens":1200},"messages":[
+						{"role":"assistant","timestamp":100,"content":[{"type":"toolCall","id":"c1","name":"edit","arguments":{"path":"a.go"}}],"stopReason":"toolUse"},
+						{"role":"toolResult","timestamp":110,"toolCallId":"c1","content":[{"type":"text","text":"ok"}]},
+						{"role":"assistant","timestamp":120,"content":[{"type":"text","text":"implemented"}],"stopReason":"stop"}
+					]},
+					{"task":"inspect two","profile":"read-only","status":"completed","exitCode":0,"model":"parent/model","usage":{"contextTokens":800},"messages":[
+						{"role":"assistant","timestamp":130,"content":[{"type":"text","text":"inspected"}],"stopReason":"stop"}
+					]}
+				]}`),
+			}},
+		}}
+		got := drainForTest(t, stream)
+		call := got[0].(agentruntime.ToolCall)
+		spawn, ok := call.Canonical.(canonical.AgentSpawn)
+		require.True(t, ok)
+		assert.Equal(t, "parallel", spawn.Mode)
+		require.Len(t, spawn.Runs, 2)
+		assert.Equal(t, "write", spawn.Runs[0].Profile)
+		assert.Equal(t, "read-only", spawn.Runs[1].Profile)
+
+		var done agentruntime.SubagentDone
+		var foundDone bool
+		for _, ev := range got {
+			if d, ok := ev.(agentruntime.SubagentDone); ok {
+				done = d
+				foundDone = true
+			}
+		}
+		require.True(t, foundDone)
+		assert.Equal(t, "completed", done.Info.Status)
+		assert.Equal(t, 2000, done.Info.TotalTokens)
+		require.Len(t, done.Info.Runs, 2)
+		assert.Equal(t, "write", done.Info.Runs[0].Profile)
+		assert.Equal(t, "completed", done.Info.Runs[0].Status)
+		assert.Equal(t, "implemented", done.Info.Runs[0].Summary)
+		assert.Equal(t, "read-only", done.Info.Runs[1].Profile)
+		assert.Equal(t, "completed", done.Info.Runs[1].Status)
+		assert.Equal(t, "inspected", done.Info.Runs[1].Summary)
 	})
 
 	t.Run("nonmatching name stays ordinary even with valid details", func(t *testing.T) {

@@ -11,6 +11,7 @@ package chat_repo
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,6 +148,10 @@ type SessionRepo interface {
 	// agent_status=running / last_message_at 会被那份旧快照原样拍回去,会话在库里退
 	// 回 idle(sess-2974)。所以这里只碰 context_window 一列。
 	UpdateContextWindow(ctx context.Context, sessionID int64, tokens int) error
+	// UpdateTitle 窄写 title 与 title_source，不碰轮中状态列。
+	// onlyIfNotCustom=true 时在 WHERE 里守 title_source != 'custom'，保证并发手动改名
+	// 不会被异步自动标题覆盖；返回是否真的更新了行。
+	UpdateTitle(ctx context.Context, sessionID int64, title, titleSource string, onlyIfNotCustom bool) (updated bool, err error)
 	// SaveMemorySnapshot 在会话首个回合存下它的记忆快照(spec 2026-11-11 决策 11),
 	// 空串同样是一份快照:「这条会话不带记忆」也在首个回合定下。只在还没取过时写入,
 	// saved=false 表示这条会话早已有快照(或已不存在),调用方应改用库里那份。快照两列
@@ -499,9 +504,10 @@ type SessionIndexFilter struct {
 	// 又一个分组维度：调用方已经知道自己要哪几条时（远端详情页要一条摘要、账号要它
 	// 保存过的那些），这比翻整份清单去找它们便宜一个数量级。
 	ConversationIDs []string
-	// Keyword 是索引搜索框里那个词。命中三个字段：会话标题、agent 名、项目名
-	// （合并前前端的口径，见规格决策 8）—— 后两维靠 LEFT JOIN 取回，所以语义
-	// 只有这一份，不再由调用方各自拼。空串 / 全空白 = 不搜。
+	// Keyword 是索引搜索框里那个词。命中会话标题、agent 名、项目名、conversation_id、
+	// provider_session_id，以及可解析为 `sess-<正整数>` / 纯正整数时的 chat_sessions.id
+	// —— 后两维名字靠 LEFT JOIN 取回，所以语义只有这一份，不再由调用方各自拼。
+	// 空串 / 全空白 = 不搜。
 	Keyword string
 }
 
@@ -518,6 +524,28 @@ type SessionCleanupFilter struct {
 	// Subagent 取反：false 取用户看得见的顶层会话，true 只取子 agent 委派会话
 	// （它们随清理一起删，但不计入展示的数量）。
 	Subagent bool
+}
+
+// parseSessionKeywordID 把 `sess-<正整数>`（大小写不敏感）或纯正整数解析成
+// chat_sessions.id；不接受符号位、非数字字符、0 或溢出值。
+func parseSessionKeywordID(kw string) (int64, bool) {
+	raw := kw
+	if len(raw) > len("sess-") && strings.EqualFold(raw[:len("sess-")], "sess-") {
+		raw = raw[len("sess-"):]
+	}
+	if raw == "" {
+		return 0, false
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
 // indexScope 是索引全部查询共用的 WHERE。列名一律带 `chat_sessions.` 前缀：
@@ -546,12 +574,20 @@ func indexScope(f SessionIndexFilter) func(*gorm.DB) *gorm.DB {
 			return d
 		}
 		like := "%" + repoquery.EscapeLike(kw) + "%"
-		// LEFT JOIN 而不是 INNER：agent / 项目档被删掉的会话照样要能按标题搜到。
-		return d.
+		// LEFT JOIN 而不是 INNER：agent / 项目档被删掉的会话照样要能按标题或 ID 搜到。
+		d = d.
 			Joins("LEFT JOIN agents ON agents.id = chat_sessions.agent_id").
-			Joins("LEFT JOIN projects ON projects.id = chat_sessions.project_id").
-			Where(`chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\'`,
-				like, like, like)
+			Joins("LEFT JOIN projects ON projects.id = chat_sessions.project_id")
+		if id, ok := parseSessionKeywordID(kw); ok {
+			return d.Where(
+				`chat_sessions.id = ? OR chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`,
+				id, like, like, like, like, like,
+			)
+		}
+		return d.Where(
+			`chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`,
+			like, like, like, like, like,
+		)
 	}
 }
 
@@ -779,6 +815,23 @@ func (r *sessionRepo) UpdateReasoningEffort(ctx context.Context, sessionID int64
 			"reasoning_effort": effort,
 			"updatetime":       time.Now().UnixMilli(),
 		}).Error
+}
+
+func (r *sessionRepo) UpdateTitle(ctx context.Context, sessionID int64, title, titleSource string, onlyIfNotCustom bool) (bool, error) {
+	q := db.Ctx(ctx).Model(&chat_entity.Session{}).
+		Where("id = ? AND status = ?", sessionID, consts.ACTIVE)
+	if onlyIfNotCustom {
+		q = q.Where("title_source != ?", chat_entity.TitleSourceCustom)
+	}
+	res := q.Updates(map[string]any{
+		"title":        title,
+		"title_source": titleSource,
+		"updatetime":   time.Now().UnixMilli(),
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 func (r *sessionRepo) UpdateContextWindow(ctx context.Context, sessionID int64, tokens int) error {

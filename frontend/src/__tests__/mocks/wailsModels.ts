@@ -59,6 +59,7 @@ export const agent_svc = {
   DeleteAvatarRequest: ModelClass,
   SetMemberModelOverrideRequest: ModelClass,
   SetMemberReasoningEffortOverrideRequest: ModelClass,
+  SetUIEnabledRequest: ModelClass,
   // 成员执行设置视图里的覆盖与生效值（形状同 Go 的 json tag）。
   MemberModelOverrideDTO: ModelClass,
   MemberModelView: ModelClass,
@@ -79,16 +80,36 @@ export const httpgateway = {};
 
 export const chat_svc = {
   SendRequest: ModelClass,
+  EnqueueRequest: ModelClass,
   AnswerToolApprovalRequest: ModelClass,
   AnswerToolApprovalResponse: ModelClass,
   ReadDroppedImagesRequest: ModelClass,
 };
 
-export const hook_svc = {
-  CreateHookRequest: ModelClass,
-  UpdateHookRequest: ModelClass,
+export const automation_svc = {
+  SaveAutomationRequest: ModelClass,
+  DryRunRequest: ModelClass,
 };
 
 export const app = {
   MemoryCreateRequest: ModelClass,
+};
+
+export const plugin_svc = {
+  AddPluginInput: ModelClass,
+  AddSourceInput: ModelClass,
+  CallPluginPageInput: ModelClass,
+  InspectPluginSourceInput: ModelClass,
+  InstallMarketInput: ModelClass,
+  PluginPatchInput: ModelClass,
+  SetPluginSecretsInput: ModelClass,
+};
+
+export const app_svc = {
+  AppUpdateInput: ModelClass,
+  AppShareUpdateInput: ModelClass,
+  AppRegisterDirectoryInput: ModelClass,
+  CreateWebAppInput: ModelClass,
+  UpdateWebAppInput: ModelClass,
+  InstallMarketAppInput: ModelClass,
 };

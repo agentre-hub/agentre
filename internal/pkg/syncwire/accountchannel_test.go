@@ -68,3 +68,46 @@ func TestDecodeAccountChannelFrameGivenAnotherKnownNotification_ThenItIsIgnored(
 	require.False(t, known)
 	require.Empty(t, frame.Type)
 }
+
+// 自动化收件箱提醒携带目标执行设备的指纹列表；每台桌面端按自己的指纹过滤，
+// 空列表不指向任何设备，但本身仍是合法信号，不能当未知帧或报错处理。
+func TestDecodeAccountChannelFrameAutomationInbox(t *testing.T) {
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountAutomationInbox{
+				AccountAutomationInbox: &agentrewire.AccountAutomationInbox{
+					DeviceFingerprints: []string{"fp-desktop-a", "fp-desktop-b"},
+				},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	frame, known, err := syncwire.DecodeAccountChannelFrame(payload)
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, syncwire.AccountChannelFrame{
+		Type:               syncwire.AccountChannelAutomationInbox,
+		DeviceFingerprints: []string{"fp-desktop-a", "fp-desktop-b"},
+	}, frame)
+}
+
+func TestDecodeAccountChannelFrameAutomationInboxEmptyList(t *testing.T) {
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountAutomationInbox{
+				AccountAutomationInbox: &agentrewire.AccountAutomationInbox{},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	frame, known, err := syncwire.DecodeAccountChannelFrame(payload)
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, syncwire.AccountChannelAutomationInbox, frame.Type)
+	require.Zero(t, frame.Version)
+	require.Empty(t, frame.DeviceFingerprints)
+}

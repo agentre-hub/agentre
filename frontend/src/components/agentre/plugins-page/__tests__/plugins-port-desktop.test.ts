@@ -1,0 +1,237 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const appMocks = vi.hoisted(() => ({
+  ListPlugins: vi.fn(),
+  GetPlugin: vi.fn(),
+  ListPluginDevices: vi.fn(),
+  ListPluginAgents: vi.fn(),
+  InspectPluginSource: vi.fn(),
+  AddPlugin: vi.fn(),
+  InstallFromMarket: vi.fn(),
+  UpdatePlugin: vi.fn(),
+  UninstallPlugin: vi.fn(),
+  PatchPlugin: vi.fn(),
+  SetPluginSecrets: vi.fn(),
+  StartPluginOAuth: vi.fn(),
+  LogoutPluginOAuth: vi.fn(),
+  RetryPluginDevice: vi.fn(),
+  GetPluginDeviceLog: vi.fn(),
+  StartPluginBind: vi.fn(),
+  PollPluginBindStatus: vi.fn(),
+  UnbindPluginPerson: vi.fn(),
+  ListPluginSources: vi.fn(),
+  AddPluginSource: vi.fn(),
+  RemovePluginSource: vi.fn(),
+  GetPluginCatalog: vi.fn(),
+  GetPluginCatalogItem: vi.fn(),
+  SelectDirectory: vi.fn(),
+}));
+
+const runtimeMocks = vi.hoisted(() => ({
+  BrowserOpenURL: vi.fn(),
+}));
+
+const toastMocks = vi.hoisted(() => ({
+  warning: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  success: vi.fn(),
+}));
+
+vi.mock("../../../../../wailsjs/go/app/App", () => appMocks);
+vi.mock("../../../../../wailsjs/runtime/runtime", () => runtimeMocks);
+vi.mock("sonner", () => ({ toast: toastMocks }));
+
+import { DesktopPluginPortError } from "@/lib/plugin-page-errors";
+import { createDesktopPluginsPort } from "../plugins-port-desktop";
+
+beforeEach(() => {
+  for (const fn of Object.values(appMocks)) fn.mockReset();
+  runtimeMocks.BrowserOpenURL.mockReset();
+  for (const fn of Object.values(toastMocks)) fn.mockReset();
+});
+
+describe("createDesktopPluginsPort", () => {
+  it("Given Go PluginView DTOs, When listPlugins maps them, Then Go reason codes normalize to shared PluginErrorCode and plugin_starting matches isDeviceStarting", async () => {
+    appMocks.ListPlugins.mockResolvedValue([
+      {
+        syncId: "plg-gh",
+        key: "github",
+        name: "GitHub",
+        version: "1.0.0",
+        enabled: true,
+        source: { type: "index", official: true },
+        manifest: { displayName: "GitHub" },
+        config: {},
+        placement: { mode: "session" },
+        toolModes: {},
+        agentSyncIds: [],
+        updateAvailable: {
+          version: "1.1.0",
+          commit: "abcdef1234567",
+          confirmToken: "tok-update-1",
+          changes: [{ kind: "tool", action: "added", label: "create_issue" }],
+        },
+        devices: [
+          {
+            fingerprint: "fp-mac",
+            name: "MacBook",
+            online: true,
+            state: "stopped",
+            reason: "starting",
+            reasonCode: "plugin_starting",
+          },
+          {
+            fingerprint: "fp-linux",
+            name: "Linux Box",
+            online: true,
+            state: "missing_runtime",
+            reason: 'exec: "node": executable file not found',
+            reasonCode: "plugin_missing_runtime",
+            missingCommand: "node",
+          },
+          {
+            fingerprint: "fp-off",
+            name: "NAS",
+            online: false,
+            state: "offline",
+            reasonCode: "plugin_device_offline",
+          },
+        ],
+      },
+    ]);
+
+    const port = createDesktopPluginsPort();
+    const list = await port.listPlugins();
+
+    expect(list).toHaveLength(1);
+    const [mac, linux, nas] = list[0].devices;
+    expect(mac.state).toBe("stopped");
+    expect(mac.reasonCode).toBe("starting");
+    expect(linux.reasonCode).toBe("missing_runtime");
+    expect(linux.missingCommand).toBe("node");
+    expect(nas.reasonCode).toBe("device_offline");
+
+    // 确认更新时自动携带之前缓存的 confirmToken
+    appMocks.UpdatePlugin.mockResolvedValue({
+      ...list[0],
+      version: "1.1.0",
+      updateAvailable: undefined,
+    });
+    const updated = await port.updatePlugin("plg-gh");
+    expect(appMocks.UpdatePlugin).toHaveBeenCalledWith(
+      "plg-gh",
+      "tok-update-1",
+    );
+    expect(updated.version).toBe("1.1.0");
+  });
+
+  it("Given StartPluginOAuth returns an http(s) authorizeUrl, When startOAuth runs, Then it opens the URL via BrowserOpenURL and ignores unsafe schemes", async () => {
+    const port = createDesktopPluginsPort();
+
+    appMocks.StartPluginOAuth.mockResolvedValueOnce({
+      authorizeUrl: "https://linear.app/oauth/authorize?state=abc",
+      state: "abc",
+      expiresAt: 1700000000000,
+    });
+    const res = await port.startOAuth("plg-linear", "fp-mac");
+    expect(runtimeMocks.BrowserOpenURL).toHaveBeenCalledWith(
+      "https://linear.app/oauth/authorize?state=abc",
+    );
+    expect(res).toEqual({
+      authorizeUrl: "https://linear.app/oauth/authorize?state=abc",
+      state: "abc",
+      expiresAt: 1700000000000,
+    });
+
+    runtimeMocks.BrowserOpenURL.mockReset();
+    appMocks.StartPluginOAuth.mockResolvedValueOnce({
+      authorizeUrl: "javascript:alert(1)",
+      state: "bad",
+    });
+    await port.startOAuth("plg-linear", "fp-mac");
+    expect(runtimeMocks.BrowserOpenURL).not.toHaveBeenCalled();
+  });
+
+  it("Given pickDirectory, When SelectDirectory returns a path or empty string, Then it returns the path or null", async () => {
+    const port = createDesktopPluginsPort();
+    appMocks.SelectDirectory.mockResolvedValueOnce("/Users/dev/my-plugin");
+    expect(await port.pickDirectory?.()).toBe("/Users/dev/my-plugin");
+
+    appMocks.SelectDirectory.mockResolvedValueOnce("");
+    expect(await port.pickDirectory?.()).toBeNull();
+  });
+
+  it("Given multiple target devices where one fails during setSecrets, When saving secrets, Then it names the failed device in toast and error without leaking secret values", async () => {
+    appMocks.ListPluginDevices.mockResolvedValue([
+      { fingerprint: "fp-mac", name: "MacBook Pro", online: true },
+      { fingerprint: "fp-linux", name: "Build Server", online: true },
+    ]);
+    appMocks.SetPluginSecrets.mockImplementation(
+      (_syncId: string, req: { deviceFingerprints: string[] }) => {
+        if (req.deviceFingerprints[0] === "fp-linux") {
+          return Promise.reject(
+            new Error(
+              "agentre-plugin:plugin_device_offline target device is offline",
+            ),
+          );
+        }
+        return Promise.resolve();
+      },
+    );
+
+    const port = createDesktopPluginsPort();
+    await port.listDevices();
+
+    const secretToken = "ghp_super_secret_token_99999";
+    let caught: unknown;
+    try {
+      await port.setSecrets("plg-gh", {
+        secrets: { GITHUB_TOKEN: secretToken },
+        deviceFingerprints: ["fp-mac", "fp-linux"],
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(DesktopPluginPortError);
+    const err = caught as DesktopPluginPortError;
+    expect(err.code).toBe("device_offline");
+    expect(err.message).toContain("Build Server");
+    expect(err.message).not.toContain("MacBook Pro");
+    expect(err.message).not.toContain(secretToken);
+    expect(toastMocks.warning).toHaveBeenCalledTimes(1);
+    expect(String(toastMocks.warning.mock.calls[0][0])).toContain(
+      "Build Server",
+    );
+    expect(String(toastMocks.warning.mock.calls[0][0])).not.toContain(
+      secretToken,
+    );
+  });
+
+  it("Given backend returns agentre-plugin error codes, When any port call fails, Then it throws DesktopPluginPortError with mapped shared PluginErrorCode", async () => {
+    const port = createDesktopPluginsPort();
+    appMocks.AddPlugin.mockRejectedValueOnce(
+      new Error("agentre-plugin:plugin_key_exists plugin key already exists"),
+    );
+
+    await expect(
+      port.addPlugin({
+        type: "remote",
+        name: "Linear",
+        url: "https://mcp.linear.app",
+      }),
+    ).rejects.toMatchObject({
+      name: "DesktopPluginPortError",
+      code: "duplicate_key",
+    });
+
+    appMocks.GetPluginCatalog.mockResolvedValueOnce({
+      items: [],
+      errorCode: "checksum_mismatch",
+      error: "sha256 mismatch",
+    });
+    const catalog = await port.getCatalog({ refresh: true });
+    expect(catalog.errorCode).toBe("checksum_mismatch");
+  });
+});

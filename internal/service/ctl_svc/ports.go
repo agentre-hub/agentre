@@ -6,6 +6,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
@@ -78,6 +79,21 @@ type EngineProfileService interface {
 	Delete(ctx context.Context, req *engine_profile_svc.DeleteEngineProfileRequest) (*engine_profile_svc.DeleteEngineProfileResponse, error)
 }
 
+// AutomationService 自动化定义的读写与两个只读投影（automation_svc）。触发、运行记录上报与
+// Webhook 管理都不经过 ctl 资源接口：agrctl 只改定义。
+type AutomationService interface {
+	List(ctx context.Context) ([]*automation_svc.AutomationItem, error)
+	Get(ctx context.Context, id int64) (*automation_svc.AutomationItem, error)
+	Create(ctx context.Context, req *automation_svc.SaveAutomationRequest) (*automation_svc.AutomationItem, error)
+	Update(ctx context.Context, req *automation_svc.SaveAutomationRequest) (*automation_svc.AutomationItem, error)
+	Delete(ctx context.Context, id int64) error
+	// ListRuns 读运行记录（新的在前）：本机执行的读本地，别的设备执行的从 server 读。
+	ListRuns(ctx context.Context, automationID int64, limit int) ([]*automation_svc.AutomationRunItem, error)
+	// ListExecDevices 是账号里可做执行设备的桌面端；未登录时为 null，读不到时交回错误
+	// （调用方按「清单未知」处理：不能当成「账号里没有桌面端」）。
+	ListExecDevices(ctx context.Context) ([]*automation_svc.AutomationExecutionDevice, error)
+}
+
 // CLIModelCatalog 引擎配置在某台设备上的 CLI 模型目录（engine_profile_svc 的设备服务）：get agent
 // 据它写出「跟随 CLI 默认」实际是哪个型号，按本机查——与成员详情同一条。
 type CLIModelCatalog interface {
@@ -105,6 +121,7 @@ type servicePorts struct {
 	projects    func() ProjectService
 	providers   func() ProviderService
 	engines     func() EngineProfileService
+	automations func() AutomationService
 }
 
 func productionPorts() servicePorts {
@@ -114,5 +131,6 @@ func productionPorts() servicePorts {
 		projects:    func() ProjectService { return project_svc.Default() },
 		providers:   func() ProviderService { return llm_provider_svc.LLMProvider() },
 		engines:     func() EngineProfileService { return engine_profile_svc.EngineProfile() },
+		automations: func() AutomationService { return automation_svc.Automation() },
 	}
 }

@@ -695,6 +695,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		return wire.RunParams{}, fmt.Errorf("encode user blocks: %w", err)
 	}
 	desktopCtlToken, desktopSessionID := desktopCtlCredentials(req)
+	uiEnabled := req.UIEnabled
 	return wire.RunParams{
 		Backend:           backendJSON,
 		EngineProfileID:   req.EngineProfileID,
@@ -709,6 +710,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		FreshSession:      req.FreshSession,
 		UserText:          req.UserText,
 		UserBlocks:        userBlocks,
+		CardAnswer:        req.CardAnswer,
 		History:           history,
 		Compact:           req.Compact,
 		ForkAnchor:        req.ForkAnchor,
@@ -726,6 +728,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		ReasoningEffort:  remoteReasoningEffort(req),
 		DesktopCtlToken:  desktopCtlToken,
 		DesktopSessionID: desktopSessionID,
+		UIEnabled:        &uiEnabled,
 	}, nil
 }
 
@@ -1060,10 +1063,20 @@ func stopErrFromFrame(f wire.RunResultDoneFrame) error {
 // ── control RPCs ────────────────────────────────────────────────────────────
 
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
+	return r.SteerWithCardAnswer(ctx, sessionID, queuedID, text, nil)
+}
+
+func (r *Runtime) SteerWithCardAnswer(ctx context.Context, sessionID int64, queuedID, text string, answer *agentruntime.CardAnswer) error {
 	if !r.hasSession(sessionID) {
 		return agentruntime.ErrNoActiveTurn
 	}
-	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, &agentrewire.RuntimeSteerRequest{ConversationId: r.conversationID(sessionID), PeerFingerprint: string(r.originFor(sessionID)), QueuedId: queuedID, Text: text})
+	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, &agentrewire.RuntimeSteerRequest{
+		ConversationId:  r.conversationID(sessionID),
+		PeerFingerprint: string(r.originFor(sessionID)),
+		QueuedId:        queuedID,
+		Text:            text,
+		CardAnswer:      protowire.CardAnswerToProto(answer),
+	})
 	if err == nil && res.GetCancellable() {
 		r.cancellableSteers.Store(queuedID, struct{}{})
 	}

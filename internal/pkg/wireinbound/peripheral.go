@@ -11,6 +11,7 @@ import (
 	workspacewire "github.com/agentre-hub/agentre/internal/pkg/workspacefs/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 func ConvertError(err error) error {
@@ -32,6 +33,163 @@ func RegisterPeripheralMethods(registry *protorpc.Registry, deps PeripheralDeps)
 	registerProtobufTranscriptImport(registry, deps.TranscriptImport)
 	registerProtobufPortForward(registry, deps.PortForward)
 	registerProtobufBackendCredentials(registry, deps.BackendCredentials)
+	registerProtobufPlugins(registry, deps.Plugins)
+	registerProtobufApps(registry, deps.Apps)
+}
+
+// methodNotSupported 是执行端未装配某项可选能力（如端口为 nil）时的统一应答。
+func methodNotSupported[Req any, Resp any](_ context.Context, _ Req) (Resp, error) {
+	var zero Resp
+	return zero, &protorpc.Error{Code: protorpc.CodeMethodNotFound, Message: "method not found"}
+}
+
+// RequireAuthenticatedExecutor 要求对端不仅已鉴权，而且身份必须是执行端：
+// 同账号桌面端("desktop")、同账号 agentred("agentred")，或局域网直连配对的
+// 桌面端(Kind 为空)。浏览器控制台("relay_client")与服务端镜像("server_mirror")
+// 等非执行端调用方一律以 CodeScopeDenied 拒绝。
+func RequireAuthenticatedExecutor(ctx context.Context) error {
+	if err := RequireAuthenticated(ctx); err != nil {
+		return err
+	}
+	kind := protorpc.ConnFromContext(ctx).Auth().Kind
+	switch kind {
+	case "", "desktop", "agentred":
+		return nil
+	default:
+		return &protorpc.Error{Code: rpcerror.CodeScopeDenied, Message: "only executor peers may call this method"}
+	}
+}
+
+func AuthenticatedExecutor[Req any, Resp any](handler func(context.Context, Req) (Resp, error)) func(context.Context, Req) (Resp, error) {
+	return func(ctx context.Context, request Req) (Resp, error) {
+		var zero Resp
+		if err := RequireAuthenticatedExecutor(ctx); err != nil {
+			return zero, err
+		}
+		return handler(ctx, request)
+	}
+}
+
+func optionalConverted[Req any, Resp any](port func(context.Context, Req) (Resp, error)) func(context.Context, Req) (Resp, error) {
+	if port == nil {
+		return methodNotSupported[Req, Resp]
+	}
+	return converted(port)
+}
+
+// registerProtobufPlugins 挂上全部 11 个 PLUGIN_* 方法。
+// 端口为 nil 时同样注册，在鉴权闸门之后统一答 method not found，使不带插件宿主的
+// 执行端行为明确且不会暴露未鉴权状态。
+func registerProtobufPlugins(registry *protorpc.Registry, plugins PluginPort) {
+	var (
+		setSecrets  func(context.Context, *agentrewire.PluginSetSecretsRequest) (*agentrewire.PluginSetSecretsResponse, error)
+		retry       func(context.Context, *agentrewire.PluginRetryRequest) (*agentrewire.PluginRetryResponse, error)
+		logFn       func(context.Context, *agentrewire.PluginLogRequest) (*agentrewire.PluginLogResponse, error)
+		oauthStart  func(context.Context, *agentrewire.PluginOAuthStartRequest) (*agentrewire.PluginOAuthStartResponse, error)
+		oauthFinish func(context.Context, *agentrewire.PluginOAuthFinishRequest) (*agentrewire.PluginOAuthFinishResponse, error)
+		bindStart   func(context.Context, *agentrewire.PluginBindStartRequest) (*agentrewire.PluginBindStartResponse, error)
+		bindStatus  func(context.Context, *agentrewire.PluginBindStatusRequest) (*agentrewire.PluginBindStatusResponse, error)
+		events      func(context.Context, *agentrewire.PluginEventsRequest) (*agentrewire.PluginEventsResponse, error)
+		callTool    func(context.Context, *agentrewire.PluginCallToolRequest) (*agentrewire.PluginCallToolResponse, error)
+		pageCall    func(context.Context, *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error)
+		catalog     func(context.Context, *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error)
+	)
+	if plugins != nil {
+		setSecrets = plugins.SetSecrets
+		retry = plugins.Retry
+		logFn = plugins.Log
+		oauthStart = plugins.OAuthStart
+		oauthFinish = plugins.OAuthFinish
+		bindStart = plugins.BindStart
+		bindStatus = plugins.BindStatus
+		events = plugins.Events
+		callTool = plugins.CallTool
+		pageCall = plugins.PageCall
+		catalog = plugins.Catalog
+	}
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_SET_SECRETS),
+		func() *agentrewire.PluginSetSecretsRequest { return &agentrewire.PluginSetSecretsRequest{} },
+		Authenticated(optionalConverted(setSecrets)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_RETRY),
+		func() *agentrewire.PluginRetryRequest { return &agentrewire.PluginRetryRequest{} },
+		Authenticated(optionalConverted(retry)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_LOG),
+		func() *agentrewire.PluginLogRequest { return &agentrewire.PluginLogRequest{} },
+		Authenticated(optionalConverted(logFn)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_START),
+		func() *agentrewire.PluginOAuthStartRequest { return &agentrewire.PluginOAuthStartRequest{} },
+		Authenticated(optionalConverted(oauthStart)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_OAUTH_FINISH),
+		func() *agentrewire.PluginOAuthFinishRequest { return &agentrewire.PluginOAuthFinishRequest{} },
+		Authenticated(optionalConverted(oauthFinish)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_START),
+		func() *agentrewire.PluginBindStartRequest { return &agentrewire.PluginBindStartRequest{} },
+		Authenticated(optionalConverted(bindStart)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_STATUS),
+		func() *agentrewire.PluginBindStatusRequest { return &agentrewire.PluginBindStatusRequest{} },
+		Authenticated(optionalConverted(bindStatus)))
+	// PLUGIN_EVENTS 与 PLUGIN_CALL_TOOL 仅限执行端之间调用：闸门已在会话所在设备过完，
+	// 浏览器控制台不得绕过闸门直接向固定设备转发工具调用或注入事件。
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_EVENTS),
+		func() *agentrewire.PluginEventsRequest { return &agentrewire.PluginEventsRequest{} },
+		AuthenticatedExecutor(optionalConverted(events)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_TOOL),
+		func() *agentrewire.PluginCallToolRequest { return &agentrewire.PluginCallToolRequest{} },
+		AuthenticatedExecutor(optionalConverted(callTool)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL),
+		func() *agentrewire.PluginPageCallRequest { return &agentrewire.PluginPageCallRequest{} },
+		Authenticated(optionalConverted(pageCall)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CATALOG),
+		func() *agentrewire.PluginCatalogRequest { return &agentrewire.PluginCatalogRequest{} },
+		Authenticated(optionalConverted(catalog)))
+}
+
+// registerProtobufApps 挂上全部 8 个 APP_* 方法；端口为 nil 时同样在鉴权后答 method not found。
+func registerProtobufApps(registry *protorpc.Registry, apps AppPort) {
+	var (
+		list        func(context.Context, *agentrewire.AppListRequest) (*agentrewire.AppListResponse, error)
+		install     func(context.Context, *agentrewire.AppInstallRequest) (*agentrewire.AppInstallResponse, error)
+		control     func(context.Context, *agentrewire.AppControlRequest) (*agentrewire.AppControlResponse, error)
+		update      func(context.Context, *agentrewire.AppUpdateRequest) (*agentrewire.AppUpdateResponse, error)
+		logFn       func(context.Context, *agentrewire.AppLogRequest) (*agentrewire.AppLogResponse, error)
+		openFn      func(context.Context, *agentrewire.AppOpenRequest) (*agentrewire.AppOpenResponse, error)
+		agentAnswer func(context.Context, *agentrewire.AppAgentAnswerRequest) (*agentrewire.AppAgentAnswerResponse, error)
+		sessions    func(context.Context, *agentrewire.AppSessionsRequest) (*agentrewire.AppSessionsResponse, error)
+	)
+	if apps != nil {
+		list = apps.List
+		install = apps.Install
+		control = apps.Control
+		update = apps.Update
+		logFn = apps.Log
+		openFn = apps.Open
+		agentAnswer = apps.AgentAnswer
+		sessions = apps.Sessions
+	}
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_LIST),
+		func() *agentrewire.AppListRequest { return &agentrewire.AppListRequest{} },
+		Authenticated(optionalConverted(list)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_INSTALL),
+		func() *agentrewire.AppInstallRequest { return &agentrewire.AppInstallRequest{} },
+		Authenticated(optionalConverted(install)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_CONTROL),
+		func() *agentrewire.AppControlRequest { return &agentrewire.AppControlRequest{} },
+		Authenticated(optionalConverted(control)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_UPDATE),
+		func() *agentrewire.AppUpdateRequest { return &agentrewire.AppUpdateRequest{} },
+		Authenticated(optionalConverted(update)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_LOG),
+		func() *agentrewire.AppLogRequest { return &agentrewire.AppLogRequest{} },
+		Authenticated(optionalConverted(logFn)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_OPEN),
+		func() *agentrewire.AppOpenRequest { return &agentrewire.AppOpenRequest{} },
+		Authenticated(optionalConverted(openFn)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER),
+		func() *agentrewire.AppAgentAnswerRequest { return &agentrewire.AppAgentAnswerRequest{} },
+		Authenticated(optionalConverted(agentAnswer)))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS),
+		func() *agentrewire.AppSessionsRequest { return &agentrewire.AppSessionsRequest{} },
+		Authenticated(optionalConverted(sessions)))
 }
 
 // registerProtobufBackendCredentials 把设备本地后端凭据一族挂上。端口缺席就不注册。

@@ -2,6 +2,9 @@
   "chat": {
     "message": {
       "fromDevice": "来自 {{device}}",
+      "originApp": "来自「{{name}}」",
+      "originPlugin": "来自 {{plugin}}",
+      "originPluginPerson": "来自 {{plugin}} · {{person}}",
       "me": "我"
     },
     "meta": {
@@ -224,6 +227,16 @@
     "title": "组织架构操作审批",
     "approve": "批准",
     "deny": "拒绝",
+    "allowOnce": "允许一次",
+    "allowSession": "本会话都允许",
+    "allowAlways": "以后都允许",
+    "resolvedOnce": "允许一次",
+    "resolvedSession": "本会话都允许",
+    "resolvedAlways": "以后都允许",
+    "resolvedDeny": "已拒绝",
+    "answeredBy": "由 {{by}} 处理",
+    "expandInput": "展开全文",
+    "collapseInput": "收起",
     "submitFailed": "审批提交失败",
     "tools": {
       "org_create_department": "创建部门",
@@ -236,6 +249,7 @@
   },
   "ctlApproval": {
     "title": "配置变更",
+    "runTitle": "运行自动化",
     "needsApproval": "需要你批准",
     "kind": {
       "agent": "Agent",
@@ -244,10 +258,37 @@
       "provider": "LLM 提供方",
       "model": "模型",
       "engine": "引擎配置",
-      "memory": "记忆"
+      "memory": "记忆",
+      "app": "应用",
+      "automation": "自动化"
+    },
+    "op": {
+      "run": "运行",
+      "dry_run": "试运行"
     },
     "secretUpdated": "已更新（值不显示）",
-    "cascade": "--cascade：连同 {{departments}} 个子部门、{{agents}} 个 Agent 一起删除"
+    "cascade": "--cascade：连同 {{departments}} 个子部门、{{agents}} 个 Agent 一起删除",
+    "field": {
+      "name": "名称",
+      "enabled": "启用",
+      "executionDevice": "执行设备",
+      "scheduleEnabled": "定时触发",
+      "cron": "Cron 表达式",
+      "timezone": "时区",
+      "sourceEnabled": "数据源脚本",
+      "interpreter": "解释器",
+      "interpreterPath": "解释器路径",
+      "script": "脚本",
+      "env": "环境变量",
+      "projectId": "项目",
+      "agentId": "Agent",
+      "engineId": "引擎配置",
+      "device": "会话设备",
+      "providerId": "LLM 供应商",
+      "modelId": "模型",
+      "permissionMode": "权限模式",
+      "prompt": "提示词"
+    }
   },
   "slashCommands": {
     "aria": "命令与 Skill 提示",
@@ -286,6 +327,8 @@
       "readFailed": "无法读取所选图片"
     },
     "dropHint": "松开以添加文件 / 文件夹路径",
+    "insertedFrom": "{{source}} 的页面填的",
+    "dismissInsertedFrom": "关闭来源提示",
     "sending": "正在发送…",
     "sendTitle": "发送 (Enter)",
     "sendAfterAITitle": "AI 完成后插入 (Enter)",
@@ -311,6 +354,12 @@
       "sendAfterAITitle": "AI 完成后插入",
       "stopTitle": "停止当前回合",
       "commandBanner": "命令模式 · 在项目目录直接执行 · 删除 ! 退出"
+    },
+    "promptSuggestion": {
+      "tabKey": "Tab",
+      "fill": "填入",
+      "dismiss": "关闭提示",
+      "dismissTitle": "关闭本轮提示 (Esc)"
     }
   },
   "contextMeter": {

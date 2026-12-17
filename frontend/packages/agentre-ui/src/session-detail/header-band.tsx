@@ -56,6 +56,10 @@ export type SessionHeaderBandProps = {
    * 不给就整行不画：控制台的路由页形态里，标题由壳的顶栏呈现。
    */
   title?: string;
+  /** 双击标题的快捷动作（如打开重命名）。不传则标题不可双击交互。 */
+  onTitleDoubleClick?: () => void;
+  /** 紧贴标题右侧的轻指示器（如重新生成标题时的旋转图标），不改变行高。 */
+  titleTrailing?: React.ReactNode;
   /** mono meta 行的各段。一段都没有时这一行不画。 */
   meta?: SessionHeaderMetaPart[];
   /** 右端那一组控件（宿主自带语义，例如桌面端的 `role="toolbar"`）。 */
@@ -68,6 +72,8 @@ export type SessionHeaderBandProps = {
 export function SessionHeaderBand({
   leading,
   title,
+  onTitleDoubleClick,
+  titleTrailing,
   meta,
   actions,
   className,
@@ -89,12 +95,23 @@ export function SessionHeaderBand({
       {leading}
       <div className="min-w-0 flex-1">
         {title ? (
-          <h2
-            className="line-clamp-1 break-all text-sm font-semibold leading-snug"
-            title={title}
-          >
-            {title}
-          </h2>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2
+              className={cn(
+                "line-clamp-1 min-w-0 break-all text-sm font-semibold leading-snug",
+                onTitleDoubleClick && "cursor-text",
+              )}
+              title={title}
+              onDoubleClick={onTitleDoubleClick}
+            >
+              {title}
+            </h2>
+            {titleTrailing ? (
+              <span className="inline-flex shrink-0 items-center">
+                {titleTrailing}
+              </span>
+            ) : null}
+          </div>
         ) : null}
         {parts.length > 0 ? (
           <div

@@ -17,6 +17,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo/mock_memory_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
+	"github.com/agentre-hub/agentre/internal/repository/plugin_repo/mock_plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
@@ -46,6 +48,9 @@ func TestRemoveOwner_DeletesItsMemoriesAndQueuesTombstonesForTheOnesOnTheAccount
 				m := mock_agent_repo.NewMockAgentRepo(ctrl)
 				m.EXPECT().Delete(gomock.Any(), int64(5)).Return(nil)
 				agent_repo.RegisterAgent(m)
+				p := mock_plugin_repo.NewMockPluginRepo(ctrl)
+				p.EXPECT().List(gomock.Any()).Return(nil, nil)
+				plugin_repo.RegisterPlugin(p)
 			},
 		},
 		{

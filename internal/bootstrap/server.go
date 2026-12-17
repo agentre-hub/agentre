@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/attachment_repo"
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
@@ -60,6 +62,8 @@ func InitServer(ctx context.Context) error {
 	sync_svc.SetDefault(syncSvc)
 	initDeviceFacts(svc, syncSvc)
 	initAttachments(ctx, svc)
+	initAutomation(svc)
+	initAutomationAccount(syncSvc)
 	logger.Ctx(ctx).Debug("bootstrap.InitServer: services initialized",
 		zap.Bool("hasServerURL", baseURL != ""))
 	return nil
@@ -102,13 +106,15 @@ func initAttachments(ctx context.Context, server server_svc.ServerSvc) {
 	attSvc.Start(ctx)
 }
 
+var errServerCapabilityUnavailable = errors.New("bootstrap: server service capability unavailable")
+
 // replayOnLoginServer 在 server_svc 报告账号登录成功 / 服务端恢复可达时，补发记在 server
 // 目标上的待删除。它包住 SetEmitter：app 之后装上的界面 emitter 照常收到每个事件，
 // 补发只是多挂了一个旁路，不阻塞事件分发（补发在 chat_svc 里后台单飞）。
 //
-// Go 嵌入接口只提升 ServerSvc 自身的方法，不会把内层动态具体类型满足的能力接口
-// （git 托管、附件、设备情况）一并带出来。这里显式把所有能力转发给内层：否则
-// server_svc.Server() 上的类型断言会因装饰层而失败，已登录的默认实例被当成未登录。
+// Go 嵌入接口只提升 ServerSvc 自身的方法，不会把内层动态具体类型满足的可选能力接口
+// （git 托管、附件、自动化、设备情况、账号通道）一并带出来。这里显式把所有能力转发给内层，
+// 避免经 server_svc.Server() 断言可选能力的调用方被装饰器静默遮断。
 type replayOnLoginServer struct {
 	server_svc.ServerSvc
 }
@@ -117,8 +123,10 @@ var (
 	_ server_svc.GitHostingClient      = (*replayOnLoginServer)(nil)
 	_ server_svc.GitHostingAdminClient = (*replayOnLoginServer)(nil)
 	_ server_svc.AttachmentClient      = (*replayOnLoginServer)(nil)
+	_ server_svc.AutomationClient      = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReporter   = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReader     = (*replayOnLoginServer)(nil)
+	_ sync_svc.AccountChannelDialer    = (*replayOnLoginServer)(nil)
 )
 
 func (s *replayOnLoginServer) ListGitRepos(ctx context.Context) ([]server_svc.GitRepoInfo, error) {
@@ -228,23 +236,6 @@ func (s *replayOnLoginServer) GetAttachment(ctx context.Context, sha256Hex strin
 	}
 	return c.GetAttachment(ctx, sha256Hex)
 }
-
-func (s *replayOnLoginServer) ReportDeviceFacts(ctx context.Context, report *syncwire.DeviceFactsReport) error {
-	c, ok := s.ServerSvc.(server_svc.DeviceFactsReporter)
-	if !ok {
-		return server_svc.ErrNotLoggedIn
-	}
-	return c.ReportDeviceFacts(ctx, report)
-}
-
-func (s *replayOnLoginServer) ListDeviceFacts(ctx context.Context) (syncwire.DeviceFactsList, error) {
-	c, ok := s.ServerSvc.(server_svc.DeviceFactsReader)
-	if !ok {
-		return syncwire.DeviceFactsList{}, server_svc.ErrNotLoggedIn
-	}
-	return c.ListDeviceFacts(ctx)
-}
-
 func (s *replayOnLoginServer) SetEmitter(emit func(any)) {
 	s.ServerSvc.SetEmitter(func(payload any) {
 		if emit != nil {
@@ -263,6 +254,102 @@ func (s *replayOnLoginServer) SetEmitter(emit func(any)) {
 			}
 		}
 	})
+}
+
+func (s *replayOnLoginServer) ClaimAutomationInbox(ctx context.Context, limit int) (*syncwire.AutomationInboxClaim, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.ClaimAutomationInbox(ctx, limit)
+}
+
+func (s *replayOnLoginServer) AckAutomationInbox(ctx context.Context, eventIDs []string) error {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return errServerCapabilityUnavailable
+	}
+	return c.AckAutomationInbox(ctx, eventIDs)
+}
+
+func (s *replayOnLoginServer) ReportAutomationRuns(ctx context.Context, runs []syncwire.AutomationRunReport) (*syncwire.AutomationRunsResult, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.ReportAutomationRuns(ctx, runs)
+}
+
+func (s *replayOnLoginServer) ListAutomationRuns(ctx context.Context, automationSyncID string, limit int) ([]syncwire.AutomationRunReport, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.ListAutomationRuns(ctx, automationSyncID, limit)
+}
+
+func (s *replayOnLoginServer) ListAutomationLastRuns(ctx context.Context) ([]syncwire.AutomationLastRun, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.ListAutomationLastRuns(ctx)
+}
+
+func (s *replayOnLoginServer) RequestAutomationRun(ctx context.Context, automationSyncID string) (*syncwire.AutomationRunResult, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.RequestAutomationRun(ctx, automationSyncID)
+}
+
+func (s *replayOnLoginServer) OpenAutomationWebhook(ctx context.Context, automationSyncID string) (*syncwire.AutomationWebhook, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.OpenAutomationWebhook(ctx, automationSyncID)
+}
+
+func (s *replayOnLoginServer) RotateAutomationWebhook(ctx context.Context, automationSyncID string) (*syncwire.AutomationWebhook, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.RotateAutomationWebhook(ctx, automationSyncID)
+}
+
+func (s *replayOnLoginServer) SetAutomationWebhookSecret(ctx context.Context, automationSyncID, secret string) (*syncwire.AutomationWebhook, error) {
+	c, ok := s.ServerSvc.(server_svc.AutomationClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.SetAutomationWebhookSecret(ctx, automationSyncID, secret)
+}
+
+func (s *replayOnLoginServer) ReportDeviceFacts(ctx context.Context, report *syncwire.DeviceFactsReport) error {
+	r, ok := s.ServerSvc.(server_svc.DeviceFactsReporter)
+	if !ok {
+		return errServerCapabilityUnavailable
+	}
+	return r.ReportDeviceFacts(ctx, report)
+}
+
+func (s *replayOnLoginServer) ListDeviceFacts(ctx context.Context) (syncwire.DeviceFactsList, error) {
+	r, ok := s.ServerSvc.(server_svc.DeviceFactsReader)
+	if !ok {
+		return syncwire.DeviceFactsList{}, errServerCapabilityUnavailable
+	}
+	return r.ListDeviceFacts(ctx)
+}
+
+func (s *replayOnLoginServer) DialAccountChannel(ctx context.Context) (<-chan localsync.AccountChannelFrame, error) {
+	d, ok := s.ServerSvc.(sync_svc.AccountChannelDialer)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return d.DialAccountChannel(ctx)
 }
 
 // SyncBoot 起 30 秒周期的下行轮询（R3）。与 ServerBoot 一样由 app.go.startup 调用。

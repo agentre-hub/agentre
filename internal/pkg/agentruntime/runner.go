@@ -67,11 +67,15 @@ const (
 	// approval lifecycle. Approval resolution is not tool execution completion.
 	EventExecApprovalRequested EventKind = "exec_approval_requested"
 	EventExecApprovalResolved  EventKind = "exec_approval_resolved"
-	// EventToolApprovalRequested / Resolved 是 agent 内置写工具(org / ctl …)
+	// EventToolApprovalRequested / Resolved 是 agent 内置写工具与插件工具
 	// 服务端审批卡(tool_approval 块)的持久帧:请求一帧,终态再回填一帧。只由历史
 	// 投影产出,见 event.go 的 ToolApprovalRequested。
 	EventToolApprovalRequested EventKind = "tool_approval_requested"
 	EventToolApprovalResolved  EventKind = "tool_approval_resolved"
+	// EventPluginPage 是插件工具返回自带界面时落进转录的持久帧。
+	EventPluginPage EventKind = "plugin_page"
+	// EventPluginNotice 是会话开始时某个已授权插件不可用的行内提示帧。
+	EventPluginNotice EventKind = "plugin_notice"
 	// EventPermissionModeChanged claudecode CLI 通报自身 permission mode 已变更
 	// （被动 ExitPlanMode 流程 / 主动 set_permission_mode 回执）。
 	// chat_svc 接住后落 chat_sessions.permission_mode 并推 StreamSessionStatus patch。
@@ -216,6 +220,7 @@ type ConsumedSteer struct {
 	// tag 会改掉这两个字段的线上名)。
 	SourcePeer devicefp.Initiator `json:"sourcePeer,omitempty"`
 	SourceName string             `json:"sourceName,omitempty"`
+	CardAnswer *CardAnswer        `json:"cardAnswer,omitempty"`
 }
 
 // ToolPermissionSink 由具体 backend runner 在 Run 启动时把 session-scoped 句柄
@@ -402,6 +407,7 @@ type RunRequest struct {
 	FreshSession bool
 	UserText     string
 	UserBlocks   []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
+	CardAnswer   *CardAnswer           // 由对话卡片按钮发起本轮时附带，随用户消息落转录
 	History      []HistoryMessage      // 仅 builtin
 	GatewayURL   string                // 关联 provider 的 CLI 后端要；builtin 不用
 	GatewayToken string                // 同上，一次性 token
@@ -416,6 +422,11 @@ type RunRequest struct {
 	// 仅声明 CapSkills 的 runtime 消费:claudecode 渲进 --settings,codex 渲进 --config;
 	// 其它 runtime 忽略。
 	EnabledPlugins map[string]bool
+
+	// UIEnabled 控制本轮是否允许 agent 在对话里画卡片：
+	// Claude Code / Codex / Pi 在为 true 时注入 AGENTRE_UI=1；
+	// Claude Code 在为 false 时额外通过 --disallowedTools 禁用画卡片技能；其余后端忽略。
+	UIEnabled bool
 
 	// DisableNativeAutoMemory = true 时,claudecode 新启动的进程在 --settings 里带
 	// autoMemoryEnabled:false,关掉 Claude Code 自带的 auto-memory。零值 = 保留。
@@ -563,6 +574,11 @@ type RunResult struct {
 // for anything the backend cannot take right now (codex and pi while compacting).
 type Steerer interface {
 	Steer(ctx context.Context, sessionID int64, queuedID, text string) error
+}
+
+// CardAnswerSteerer 是支持随插话附带卡片答案的 Steerer 扩展（远端执行端经 wire 透传）。
+type CardAnswerSteerer interface {
+	SteerWithCardAnswer(ctx context.Context, sessionID int64, queuedID, text string, answer *CardAnswer) error
 }
 
 // SteerCanceler is implemented by BackendRunners that allow withdrawing

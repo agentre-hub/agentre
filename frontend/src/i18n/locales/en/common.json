@@ -61,15 +61,16 @@
     "zh-CN": "中文"
   },
   "nav": {
+    "automations": "Automations",
     "chat": "Chat",
     "chatPendingApprovals_one": ", {{count}} approval pending",
     "chatPendingApprovals_other": ", {{count}} approvals pending",
-    "hooks": "Hooks",
     "issues": "Board",
     "reviews": "Reviews",
     "reviewsNeedsMe_one": ", {{count}} needs attention",
     "reviewsNeedsMe_other": ", {{count}} need attention",
     "org": "Organization",
+    "plugins": "Plugins",
     "projects": "Projects",
     "settings": "Settings",
     "settingsUpdateAvailable": "Settings (update available)"

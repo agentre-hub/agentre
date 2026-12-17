@@ -3,6 +3,19 @@ import type { TFunction } from "i18next";
 import type { CatalogItem } from "../capability/catalog";
 import type { skill_svc } from "../../../../wailsjs/go/models";
 
+export const AGENTRE_SKILL_PACK_ID = "agentre@agentre";
+export const LEGACY_AGRCTL_SKILL_PACK_ID = "agrctl@agentre";
+
+export function skillPackDisplayName(
+  pack: Pick<skill_svc.SkillPackDTO, "id" | "name">,
+  t: TFunction,
+): string {
+  if (pack.id === AGENTRE_SKILL_PACK_ID) {
+    return t("org.agent.skillCatalog.agentrePackName");
+  }
+  return pack.name;
+}
+
 // skillPacksToCatalog 把后端 SkillPackDTO[] 适配为 CapabilityPicker 的 CatalogItem[]。
 // 分组按"继承(全局已开)/ 可启用(已安装·全局未开)/ 可安装(未装)"。
 // 已安装的行给 state（三态由 org-detail 用本地授权 overlay 覆盖），未安装行禁用。
@@ -21,7 +34,7 @@ export function skillPacksToCatalog(
         : t("org.agent.skillCatalog.group.enableable");
     return {
       id: p.id,
-      name: p.name,
+      name: skillPackDisplayName(p, t),
       description: p.installed
         ? `${p.description} · ${globalNote}`
         : p.description,

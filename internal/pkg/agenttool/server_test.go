@@ -28,7 +28,7 @@ func agentWithTool(id int64, key string, enabled bool) *agent_entity.Agent {
 // 往 ch 里 push(不 push 即触发超时分支)。
 type recordingApproval struct {
 	mu        sync.Mutex
-	ch        chan bool
+	ch        chan Decision
 	beginErr  error
 	begins    []beginCall
 	finishes  []finishCall
@@ -58,12 +58,12 @@ type execCall struct {
 }
 
 func newRecordingApproval() *recordingApproval {
-	return &recordingApproval{ch: make(chan bool, 1), execOut: "已执行"}
+	return &recordingApproval{ch: make(chan Decision, 1), execOut: "已执行"}
 }
 
 func (a *recordingApproval) gate() *WriteGate {
 	return &WriteGate{
-		Begin: func(_ context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan bool, error) {
+		Begin: func(_ context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan Decision, error) {
 			a.mu.Lock()
 			a.begins = append(a.begins, beginCall{sessionID: sessionID, requestID: requestID, tool: tool, input: input})
 			a.mu.Unlock()
@@ -72,7 +72,7 @@ func (a *recordingApproval) gate() *WriteGate {
 			}
 			return a.ch, nil
 		},
-		Finish: func(ctx context.Context, sessionID int64, requestID, status, result string) error {
+		Finish: func(ctx context.Context, sessionID int64, requestID, status, result string, _ Decision) error {
 			a.mu.Lock()
 			a.finishes = append(a.finishes, finishCall{
 				sessionID: sessionID, requestID: requestID, status: status, result: result,
@@ -127,8 +127,8 @@ func call(h http.Handler, body, token string) *httptest.ResponseRecorder {
 // TestServer_TokenAuthorizesOnlyItsOwnResource 是本共享缝最重要的断言:令牌只对签发它
 // 的那个 server 与那一对 (agent, session) 有效。lookup 若在这里出错就是提权,不是风格问题。
 func TestServer_TokenAuthorizesOnlyItsOwnResource(t *testing.T) {
-	Convey("Given 两个各自签发令牌的工具服务器(org 与 hook)", t, func() {
-		var orgFinds, hookFinds []int64
+	Convey("Given 两个各自签发令牌的工具服务器(org 与 automation)", t, func() {
+		var orgFinds, automationFinds []int64
 		var mu sync.Mutex
 		orgSrv := NewServer(ServerConfig{
 			ToolKey: KeyOrg, ServerName: "agentre-org", Ready: func() bool { return true },
@@ -140,30 +140,30 @@ func TestServer_TokenAuthorizesOnlyItsOwnResource(t *testing.T) {
 			},
 			Read: map[string]ReadHandler{"org_get": func(context.Context, Ref, json.RawMessage) (string, error) { return "org", nil }},
 		})
-		hookSrv := NewServer(ServerConfig{
-			ToolKey: KeyHook, ServerName: "agentre-hook", Ready: func() bool { return true },
+		automationSrv := NewServer(ServerConfig{
+			ToolKey: KeyHook, ServerName: "agentre-automation", Ready: func() bool { return true },
 			LookupAgent: func(_ context.Context, id int64) (*agent_entity.Agent, error) {
 				mu.Lock()
-				hookFinds = append(hookFinds, id)
+				automationFinds = append(automationFinds, id)
 				mu.Unlock()
 				return agentWithTool(id, KeyHook, true), nil
 			},
-			Read: map[string]ReadHandler{"hook_list": func(context.Context, Ref, json.RawMessage) (string, error) { return "hooks", nil }},
+			Read: map[string]ReadHandler{"automation_list": func(context.Context, Ref, json.RawMessage) (string, error) { return "automations", nil }},
 		})
 
 		orgToken := orgSrv.MintToken(7, 99)
-		hookToken := hookSrv.MintToken(7, 99)
+		automationToken := automationSrv.MintToken(7, 99)
 
-		Convey("When 持 org 令牌调用 hook 服务器, Then 401 且不查任何 agent", func() {
-			w := call(hookSrv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hook_list"}}`, orgToken)
+		Convey("When 持 org 令牌调用 automation 服务器, Then 401 且不查任何 agent", func() {
+			w := call(automationSrv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"automation_list"}}`, orgToken)
 			So(w.Code, ShouldEqual, http.StatusUnauthorized)
 			mu.Lock()
 			defer mu.Unlock()
-			So(hookFinds, ShouldBeEmpty)
+			So(automationFinds, ShouldBeEmpty)
 		})
 
-		Convey("When 持 hook 令牌调用 org 服务器, Then 401 且不查任何 agent", func() {
-			w := call(orgSrv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_get"}}`, hookToken)
+		Convey("When 持 automation 令牌调用 org 服务器, Then 401 且不查任何 agent", func() {
+			w := call(orgSrv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_get"}}`, automationToken)
 			So(w.Code, ShouldEqual, http.StatusUnauthorized)
 			mu.Lock()
 			defer mu.Unlock()
@@ -171,7 +171,7 @@ func TestServer_TokenAuthorizesOnlyItsOwnResource(t *testing.T) {
 		})
 
 		Convey("Then 两个服务器对同一 (agent, session) 签出的令牌不相同(各自 per-instance 密钥)", func() {
-			So(orgToken, ShouldNotEqual, hookToken)
+			So(orgToken, ShouldNotEqual, automationToken)
 		})
 
 		Convey("When 持本服务器的令牌, Then 200 且查的是令牌里的 agent", func() {
@@ -225,7 +225,7 @@ func TestServer_TokenAuthorizesOnlyItsOwnResource(t *testing.T) {
 		srv := orgLikeServer(func(_ context.Context, id int64) (*agent_entity.Agent, error) {
 			return agentWithTool(id, KeyOrg, true), nil
 		}, apv.gate())
-		apv.ch <- true
+		apv.ch <- Decision{Kind: DecisionOnce}
 		w := call(srv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_agent","arguments":{"sessionId":100}}}`, srv.MintToken(7, 99))
 
 		Convey("Then 审批登记与执行都落在令牌绑定的 session 99 / agent 7", func() {
@@ -385,6 +385,22 @@ func TestServer_ToolDispatch(t *testing.T) {
 			So(w.Body.String(), ShouldContainSubstring, "缺少 id")
 		})
 
+		// 「调用合法、执行结果就是失败」按 MCP 的约定是工具结果(isError),不是协议错误:
+		// agent 看到的是可读的失败原因,可以自己纠错;协议错误会让整次调用看起来坏掉。
+		Convey("When 只读处理器返回 ToolFailure, Then 200 + isError 工具结果,不是 JSON-RPC 错误", func() {
+			srv := NewServer(ServerConfig{
+				ToolKey: KeyOrg, ServerName: "agentre-org", Ready: func() bool { return true }, LookupAgent: enabled,
+				Read: map[string]ReadHandler{"org_get": func(context.Context, Ref, json.RawMessage) (string, error) {
+					return "", ToolFailure("自动化不存在")
+				}},
+			})
+			w := call(srv, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_get"}}`, srv.MintToken(7, 99))
+			So(w.Code, ShouldEqual, http.StatusOK)
+			So(w.Body.String(), ShouldContainSubstring, `"isError":true`)
+			So(w.Body.String(), ShouldContainSubstring, "自动化不存在")
+			So(w.Body.String(), ShouldNotContainSubstring, "-32000")
+		})
+
 		Convey("When 工具名不在注册表里, Then -32601 unknown tool 且不登记审批", func() {
 			apv := newRecordingApproval()
 			srv := orgLikeServer(enabled, apv.gate())
@@ -413,7 +429,7 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 		Convey("When 用户批准, Then 执行并以 approved 收尾,结果回给 agent", func() {
 			apv := newRecordingApproval()
 			srv := orgLikeServer(enabled, apv.gate())
-			apv.ch <- true
+			apv.ch <- Decision{Kind: DecisionOnce}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Code, ShouldEqual, http.StatusOK)
@@ -431,10 +447,31 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 			So(finishes[0].result, ShouldEqual, "已执行")
 		})
 
+		// 审批卡展示的是「这次要对什么动手」:写工具参数里可能夹着密钥明文(如自动化 env 的
+		// secret 条目),卡片只该看到占位;真正执行时仍要用原始参数。
+		Convey("When 写工具参数带密钥明文, Then 审批卡入参被脱敏,执行仍拿到原始参数", func() {
+			apv := newRecordingApproval()
+			gate := apv.gate()
+			gate.RedactInput = func(_ string, input map[string]any) map[string]any {
+				input["name"] = "********"
+				return input
+			}
+			srv := orgLikeServer(enabled, gate)
+			apv.ch <- Decision{Kind: DecisionOnce}
+			w := call(srv, writeBody, srv.MintToken(7, 99))
+
+			So(w.Code, ShouldEqual, http.StatusOK)
+			begins, _, execs := apv.snapshot()
+			So(len(begins), ShouldEqual, 1)
+			So(begins[0].input["name"], ShouldEqual, "********")
+			So(len(execs), ShouldEqual, 1)
+			So(execs[0].args, ShouldContainSubstring, "市场部")
+		})
+
 		Convey("When 用户拒绝, Then 不执行,以 denied 收尾并告知 agent", func() {
 			apv := newRecordingApproval()
 			srv := orgLikeServer(enabled, apv.gate())
-			apv.ch <- false
+			apv.ch <- Decision{Kind: DecisionDeny}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Code, ShouldEqual, http.StatusOK)
@@ -449,7 +486,7 @@ func TestServer_WriteApprovalGate(t *testing.T) {
 			apv := newRecordingApproval()
 			apv.execErr = errors.New("循环挂载")
 			srv := orgLikeServer(enabled, apv.gate())
-			apv.ch <- true
+			apv.ch <- Decision{Kind: DecisionOnce}
 			w := call(srv, writeBody, srv.MintToken(7, 99))
 
 			So(w.Body.String(), ShouldContainSubstring, "已批准但执行失败: 循环挂载")

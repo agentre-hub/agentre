@@ -2,6 +2,7 @@ package syncwire_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -171,6 +172,42 @@ func TestGuardPayload_GivenTheEngineAndDevicePayloads_PassesOnlyWithoutKeysOrLoc
 		[]byte(`{"engine":{"api_key":"sk"}}`)), syncwire.ErrPayloadCredential)
 }
 
+// TestGuardPayload_GivenAnAutomationSecretEnvValue_ThenRejected 密钥类环境变量的值只
+// 存在执行设备上（规格硬不变量）：下行载荷可以带键与「是否密钥」，但密钥项一旦
+// 带上了值，这一个载荷就带着一段本就不该离开执行设备的凭据。守卫是最后一道防线
+// ——桌面端上行前与 server 落库前跑的是同一份实现。
+func TestGuardPayload_GivenAnAutomationSecretEnvValue_ThenRejected(t *testing.T) {
+	for _, payload := range []string{
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"TOKEN","value":"sk-live","secret":true}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"A","value":"x","secret":true},{"key":"B","value":"y","secret":false}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"sourceEnv":[{"key":"TOKEN","value":"sk-live","secret":true}]}`,
+	} {
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindAutomation, []byte(payload)),
+			syncwire.ErrPayloadSecretValue, payload)
+	}
+	for _, payload := range []string{
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"TOKEN","secret":true}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"TOKEN","value":"","secret":true}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"REGION","value":"us-east-1","secret":false}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":""}`,
+	} {
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindAutomation, []byte(payload)), payload)
+	}
+}
+
 // requiredPayloadFieldCases 是「哪些字段是必填」的唯一测试表：每个 kind 一份所有
 // 必填字段明确为空的最小载荷，以及一份带真实取值的载荷。缺失、JSON null、明确空值、
 // 有值四种情形由同一张表驱动。
@@ -269,6 +306,27 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 				"item_id":        "item-1",
 			},
 		},
+		{
+			kind: syncwire.KindAutomation,
+			empty: map[string]any{
+				"enabled":                      false,
+				"schedule_enabled":             false,
+				"schedule_timezone":            "",
+				"webhook_enabled":              false,
+				"source_enabled":               false,
+				"execution_device_fingerprint": "",
+				"session_device_fingerprint":   "",
+			},
+			values: map[string]any{
+				"enabled":                      true,
+				"schedule_enabled":             true,
+				"schedule_timezone":            "Asia/Shanghai",
+				"webhook_enabled":              true,
+				"source_enabled":               true,
+				"execution_device_fingerprint": "sha256:dev-a",
+				"session_device_fingerprint":   "sha256:dev-b",
+			},
+		},
 	}
 }
 
@@ -365,4 +423,75 @@ func TestRequirePayloadFields_DoesNotApplyTheUplinkDenyList(t *testing.T) {
 	payload := []byte(`{"default_device_fingerprint":"","api_key":"sk"}`)
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindProject, payload), syncwire.ErrPayloadCredential)
 	assert.NoError(t, syncwire.RequirePayloadFields(syncwire.KindProject, payload))
+}
+
+// Given kind=plugin 的同步载荷，When config 包含清单标为 secret 的键或未在清单声明的键，
+// Then 守卫拒绝该条；合法的非密钥声明键（含与黑名单同名但显式声明为非密钥的键）放行，
+// 而 config 之外的 api_key 与其他 kind 的旧黑名单保持严格不变。
+func TestGuardPayload_GivenPluginConfig_ThenEnforcesManifestSecretAndDeclaredKeys(t *testing.T) {
+	manifest := `{"config":[{"key":"TOKEN","secret":true},{"key":"API_KEY","secret":true},{"key":"BASE_URL","secret":false},{"key":"api_key","secret":false}]}`
+
+	t.Run("non-secret declared config passes", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"BASE_URL":"https://example.com"}}`)
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, payload))
+	})
+
+	t.Run("declared non-secret key named api_key in plugin config passes", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"api_key":"public-header-name"}}`)
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, payload))
+	})
+
+	t.Run("secret declared config key is rejected", func(t *testing.T) {
+		for _, key := range []string{"TOKEN", "API_KEY"} {
+			payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"` + key + `":"secret-val"}}`)
+			err := syncwire.GuardPayload(syncwire.KindPlugin, payload)
+			assert.ErrorIs(t, err, syncwire.ErrPayloadCredential, key)
+			assert.NotContains(t, err.Error(), "secret-val")
+		}
+	})
+
+	t.Run("undeclared config key is rejected", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":{"EXTRA_KEY":"value"}}`)
+		err := syncwire.GuardPayload(syncwire.KindPlugin, payload)
+		assert.ErrorIs(t, err, syncwire.ErrPayloadPluginUndeclaredConfig)
+		assert.NotContains(t, err.Error(), "value")
+	})
+
+	t.Run("config without manifest is rejected when non-empty", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","config":{"BASE_URL":"https://example.com"}}`)
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindPlugin, payload), syncwire.ErrPayloadPluginUndeclaredConfig)
+	})
+
+	t.Run("empty or omitted config passes", func(t *testing.T) {
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, []byte(`{"key":"demo","manifest":`+manifest+`}`)))
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindPlugin, []byte(`{"key":"demo","manifest":`+manifest+`,"config":{}}`)))
+	})
+
+	t.Run("non-object config is rejected", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","manifest":` + manifest + `,"config":["bad"]}`)
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindPlugin, payload), syncwire.ErrPayloadNotObject)
+	})
+
+	t.Run("api_key outside plugin config is still rejected", func(t *testing.T) {
+		payload := []byte(`{"key":"demo","api_key":"sk-leak","manifest":` + manifest + `}`)
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindPlugin, payload), syncwire.ErrPayloadCredential)
+	})
+}
+
+// Given kind=web_app 的同步载荷，When html 超过 1 MiB，Then 守卫以具名错误拒绝；
+// 恰好等于 1 MiB 时放行。
+func TestGuardPayload_GivenWebAppHTMLSize_ThenEnforcesOneMiBLimit(t *testing.T) {
+	atLimit, err := json.Marshal(syncwire.WebAppPayload{
+		Name: "ok",
+		HTML: strings.Repeat("a", syncwire.MaxWebAppHTMLBytes),
+	})
+	require.NoError(t, err)
+	assert.NoError(t, syncwire.GuardPayload(syncwire.KindWebApp, atLimit))
+
+	overLimit, err := json.Marshal(syncwire.WebAppPayload{
+		Name: "too-big",
+		HTML: strings.Repeat("a", syncwire.MaxWebAppHTMLBytes+1),
+	})
+	require.NoError(t, err)
+	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindWebApp, overLimit), syncwire.ErrPayloadWebAppHTMLTooLarge)
 }

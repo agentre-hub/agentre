@@ -12,6 +12,8 @@ import { useShallow } from "zustand/react/shallow";
 
 import {
   appendCompactBoundaryBlock,
+  appendPluginNoticeBlock,
+  appendPluginPageBlock,
   appendToolApprovalBlock,
   appendToolPermissionRequestBlock,
   appendToolResultBlock,
@@ -462,6 +464,30 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
             payload,
           );
           return liveBlocks ? { ...cur, liveBlocks } : null;
+        }),
+      ),
+
+    appendLivePluginPage: (sessionId, assistantMessageId, payload) =>
+      flushingSet((state) =>
+        updateStream(state, sessionId, assistantMessageId, (cur) => {
+          if (!payload) return null;
+          const flushed = flushLiveSegment(cur);
+          return {
+            ...flushed,
+            liveBlocks: appendPluginPageBlock(flushed.liveBlocks, payload),
+          };
+        }),
+      ),
+
+    appendLivePluginNotice: (sessionId, assistantMessageId, payload) =>
+      flushingSet((state) =>
+        updateStream(state, sessionId, assistantMessageId, (cur) => {
+          if (!payload) return null;
+          const flushed = flushLiveSegment(cur);
+          return {
+            ...flushed,
+            liveBlocks: appendPluginNoticeBlock(flushed.liveBlocks, payload),
+          };
         }),
       ),
 

@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
@@ -14,8 +15,8 @@ const ApprovalPendingHeader = "Agentre-Ctl-Approval"
 
 // SessionApprovals 在会话的对话流里登记 / 决议审批卡（chat_svc 通用工具审批的窄投影）。
 type SessionApprovals interface {
-	BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error)
-	FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string) error
+	BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error)
+	FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error
 }
 
 // ExternalApproval 是一条等桌面端用户审批的外部调用写请求。
@@ -53,10 +54,10 @@ type ExternalApprovals interface {
 // chatApprovals 是生产用的会话审批网关：每次现取 chat_svc 单例。
 type chatApprovals struct{}
 
-func (chatApprovals) BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan bool, error) {
+func (chatApprovals) BeginToolApproval(ctx context.Context, sessionID int64, blk *blocks.ToolApprovalBlock) (<-chan agenttool.Decision, error) {
 	return chat_svc.Chat().BeginToolApproval(ctx, sessionID, blk)
 }
 
-func (chatApprovals) FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string) error {
-	return chat_svc.Chat().FinishToolApproval(ctx, sessionID, requestID, status, result)
+func (chatApprovals) FinishToolApproval(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error {
+	return chat_svc.Chat().FinishToolApproval(ctx, sessionID, requestID, status, result, decision)
 }

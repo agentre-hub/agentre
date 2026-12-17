@@ -444,6 +444,9 @@ export const SetAgentMemoryEnabled = windowBackedMock(
   "SetAgentMemoryEnabled",
   () => missingWailsBinding("SetAgentMemoryEnabled"),
 );
+export const SetAgentUIEnabled = windowBackedMock("SetAgentUIEnabled", () =>
+  Promise.resolve({ id: 0, enabled: true }),
+);
 export const ProjectListTree = windowBackedMock("ProjectListTree", () =>
   Promise.resolve([]),
 );
@@ -639,29 +642,72 @@ export const ConfirmQuit = windowBackedMock("ConfirmQuit", () =>
   Promise.resolve(),
 );
 
-// Hook bindings（脚本驱动 Hooks 页）。页面改成直接 import 这些绑定之后，缺一条就是
-// 「undefined 不是函数」——挂在 effect 里会把整页渲染打断，而不是像旧的
-// window.go 桥那样被 getBridgeMethod 的 catch 吞掉。
-export const LoadHooks = windowBackedMock("LoadHooks", () =>
-  Promise.resolve({ hooks: [], events: [] }),
+// Automation bindings（自动化页与侧栏监听）。默认返回空数据，测试按需经
+// window.go.app.App.* 覆盖。
+export const ListAutomations = windowBackedMock("ListAutomations", () =>
+  Promise.resolve([]),
 );
-export const CreateHook = windowBackedMock("CreateHook", () =>
+export const GetAutomation = windowBackedMock("GetAutomation", () =>
   Promise.resolve({ id: 0 }),
 );
-export const UpdateHook = windowBackedMock("UpdateHook", () =>
+export const CreateAutomation = windowBackedMock("CreateAutomation", () =>
   Promise.resolve({ id: 0 }),
 );
-export const DeleteHook = windowBackedMock("DeleteHook", () =>
+export const UpdateAutomation = windowBackedMock("UpdateAutomation", () =>
+  Promise.resolve({ id: 0 }),
+);
+export const DeleteAutomation = windowBackedMock("DeleteAutomation", () =>
   Promise.resolve(),
 );
-export const ToggleHook = windowBackedMock("ToggleHook", () =>
-  Promise.resolve({ id: 0 }),
+export const SetAutomationEnabled = windowBackedMock(
+  "SetAutomationEnabled",
+  () => Promise.resolve({ id: 0 }),
 );
-export const RunHook = windowBackedMock("RunHook", () =>
-  Promise.resolve({ events: [], newCount: 0, dupCount: 0, persisted: false }),
+export const RunAutomationNow = windowBackedMock("RunAutomationNow", () =>
+  Promise.resolve({
+    outcome: "started",
+    runId: 0,
+    status: "running",
+    reason: "",
+  }),
+);
+export const DryRunAutomation = windowBackedMock("DryRunAutomation", () =>
+  Promise.resolve({
+    exitCode: 0,
+    durationMs: 0,
+    timedOut: false,
+    failed: false,
+    reason: "",
+    stdout: "",
+    stderr: "",
+    parseError: "",
+    truncated: false,
+    items: [],
+    newCount: 0,
+    prompt: "",
+  }),
+);
+export const ListAutomationRuns = windowBackedMock("ListAutomationRuns", () =>
+  Promise.resolve([]),
 );
 export const ProbeInterpreters = windowBackedMock("ProbeInterpreters", () =>
   Promise.resolve([]),
+);
+export const ListAutomationExecDevices = windowBackedMock(
+  "ListAutomationExecDevices",
+  () => Promise.resolve(null),
+);
+export const GetAutomationWebhook = windowBackedMock(
+  "GetAutomationWebhook",
+  () => Promise.resolve({ url: "", hasSecret: false }),
+);
+export const RotateAutomationWebhook = windowBackedMock(
+  "RotateAutomationWebhook",
+  () => Promise.resolve({ url: "", hasSecret: false }),
+);
+export const SetAutomationWebhookSecret = windowBackedMock(
+  "SetAutomationWebhookSecret",
+  () => Promise.resolve({ url: "", hasSecret: false }),
 );
 
 // File drop bindings
@@ -675,7 +721,7 @@ export const ChatReadDroppedImages = windowBackedMock(
 // shape; settings-page tests override GetCtlSkillStatus/InstallCtlSkill/
 // UninstallCtlSkill via window.go.app.App.*.
 const CTL_SKILL_NOT_INSTALLED = {
-  pluginId: "agrctl@agentre",
+  pluginId: "agentre@agentre",
   pluginInstalled: false,
   pluginPath: "",
   universalInstalled: false,
@@ -689,4 +735,260 @@ export const InstallCtlSkill = windowBackedMock("InstallCtlSkill", () =>
 );
 export const UninstallCtlSkill = windowBackedMock("UninstallCtlSkill", () =>
   Promise.resolve(CTL_SKILL_NOT_INSTALLED),
+);
+
+// Plugin & market bindings (PluginsPort + plugin page tool calls).
+export const ListPlugins = windowBackedMock("ListPlugins", () =>
+  Promise.resolve([]),
+);
+export const GetPlugin = windowBackedMock("GetPlugin", () =>
+  Promise.resolve(null),
+);
+export const ListPluginDevices = windowBackedMock("ListPluginDevices", () =>
+  Promise.resolve([]),
+);
+export const ListPluginAgents = windowBackedMock("ListPluginAgents", () =>
+  Promise.resolve([]),
+);
+export const InspectPluginSource = windowBackedMock("InspectPluginSource", () =>
+  Promise.resolve({
+    key: "",
+    name: "",
+    version: "",
+    needsConfig: [],
+    permissions: [],
+    source: { type: "git" },
+  }),
+);
+export const AddPlugin = windowBackedMock("AddPlugin", () =>
+  Promise.resolve({
+    syncId: "",
+    key: "",
+    name: "",
+    version: "",
+    enabled: true,
+    source: { type: "remote" },
+    manifest: {},
+    config: {},
+    placement: { mode: "session" },
+    toolModes: {},
+    agentSyncIds: [],
+    devices: [],
+  }),
+);
+export const InstallFromMarket = windowBackedMock("InstallFromMarket", () =>
+  Promise.resolve({}),
+);
+export const PreviewPluginUpdate = windowBackedMock("PreviewPluginUpdate", () =>
+  Promise.resolve({ hasUpdate: false, changes: [] }),
+);
+export const UpdatePlugin = windowBackedMock("UpdatePlugin", () =>
+  Promise.resolve({
+    syncId: "",
+    key: "",
+    name: "",
+    version: "",
+    enabled: true,
+    source: { type: "git" },
+    manifest: {},
+    config: {},
+    placement: { mode: "session" },
+    toolModes: {},
+    agentSyncIds: [],
+    devices: [],
+  }),
+);
+export const UninstallPlugin = windowBackedMock("UninstallPlugin", () =>
+  Promise.resolve(),
+);
+export const PatchPlugin = windowBackedMock("PatchPlugin", () =>
+  Promise.resolve({
+    syncId: "",
+    key: "",
+    name: "",
+    version: "",
+    enabled: true,
+    source: { type: "remote" },
+    manifest: {},
+    config: {},
+    placement: { mode: "session" },
+    toolModes: {},
+    agentSyncIds: [],
+    devices: [],
+  }),
+);
+export const SetPluginSecrets = windowBackedMock("SetPluginSecrets", () =>
+  Promise.resolve(),
+);
+export const StartPluginOAuth = windowBackedMock("StartPluginOAuth", () =>
+  Promise.resolve({}),
+);
+export const LogoutPluginOAuth = windowBackedMock("LogoutPluginOAuth", () =>
+  Promise.resolve(),
+);
+export const RetryPluginDevice = windowBackedMock("RetryPluginDevice", () =>
+  Promise.resolve(),
+);
+export const GetPluginDeviceLog = windowBackedMock("GetPluginDeviceLog", () =>
+  Promise.resolve(""),
+);
+export const StartPluginBind = windowBackedMock("StartPluginBind", () =>
+  Promise.resolve({ code: "", expiresAt: 0 }),
+);
+export const PollPluginBindStatus = windowBackedMock(
+  "PollPluginBindStatus",
+  () => Promise.resolve({ state: "waiting" }),
+);
+export const UnbindPluginPerson = windowBackedMock("UnbindPluginPerson", () =>
+  Promise.resolve(),
+);
+export const ListPluginSources = windowBackedMock("ListPluginSources", () =>
+  Promise.resolve([]),
+);
+export const AddPluginSource = windowBackedMock("AddPluginSource", () =>
+  Promise.resolve({ syncId: "", name: "", url: "" }),
+);
+export const RemovePluginSource = windowBackedMock("RemovePluginSource", () =>
+  Promise.resolve(),
+);
+export const GetPluginCatalog = windowBackedMock("GetPluginCatalog", () =>
+  Promise.resolve({ items: [] }),
+);
+export const GetPluginCatalogItem = windowBackedMock(
+  "GetPluginCatalogItem",
+  () => Promise.resolve(null),
+);
+export const CallPluginPage = windowBackedMock("CallPluginPage", () =>
+  Promise.resolve({ isError: false }),
+);
+
+// App bindings (网页应用与程序应用管理、打开、授权与分享)
+export const ListApps = windowBackedMock("ListApps", () => Promise.resolve([]));
+export const GetApp = windowBackedMock("GetApp", () => Promise.resolve(null));
+export const ListAppDevices = windowBackedMock("ListAppDevices", () =>
+  Promise.resolve([]),
+);
+export const ListAppAgents = windowBackedMock("ListAppAgents", () =>
+  Promise.resolve([]),
+);
+export const CreateWebApp = windowBackedMock("CreateWebApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "web",
+    state: "running",
+    source: { type: "file" },
+  }),
+);
+export const UpdateWebApp = windowBackedMock("UpdateWebApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "web",
+    state: "running",
+    source: { type: "file" },
+  }),
+);
+export const DeleteWebApp = windowBackedMock("DeleteWebApp", () =>
+  Promise.resolve(),
+);
+export const RegisterDirectoryApp = windowBackedMock(
+  "RegisterDirectoryApp",
+  () =>
+    Promise.resolve({
+      id: "",
+      name: "",
+      kind: "program",
+      state: "running",
+      source: { type: "directory" },
+    }),
+);
+export const InstallAppFromMarket = windowBackedMock(
+  "InstallAppFromMarket",
+  () =>
+    Promise.resolve({
+      id: "",
+      name: "",
+      kind: "program",
+      state: "running",
+      source: { type: "market", managed: true },
+    }),
+);
+export const ControlApp = windowBackedMock("ControlApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "program",
+    state: "running",
+    source: { type: "directory" },
+  }),
+);
+export const DeleteApp = windowBackedMock("DeleteApp", () => Promise.resolve());
+export const UpdateApp = windowBackedMock("UpdateApp", () =>
+  Promise.resolve({
+    id: "",
+    name: "",
+    kind: "program",
+    state: "running",
+    source: { type: "directory" },
+  }),
+);
+export const SetAppSecrets = windowBackedMock("SetAppSecrets", () =>
+  Promise.resolve(),
+);
+export const GetAppLog = windowBackedMock("GetAppLog", () =>
+  Promise.resolve(""),
+);
+export const AnswerAppAgentAccess = windowBackedMock(
+  "AnswerAppAgentAccess",
+  () =>
+    Promise.resolve({
+      id: "",
+      name: "",
+      kind: "program",
+      state: "running",
+      source: { type: "directory" },
+    }),
+);
+export const PendingAppAgentAccessRequests = windowBackedMock(
+  "PendingAppAgentAccessRequests",
+  () => Promise.resolve([]),
+);
+export const ListAppSessions = windowBackedMock("ListAppSessions", () =>
+  Promise.resolve([]),
+);
+export const OpenApp = windowBackedMock("OpenApp", () =>
+  Promise.resolve({ kind: "program", url: "" }),
+);
+export const GetAppShare = windowBackedMock("GetAppShare", () =>
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
+);
+export const UpdateAppShare = windowBackedMock("UpdateAppShare", () =>
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
+);
+export const RotateAppShare = windowBackedMock("RotateAppShare", () =>
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
+);
+export const RefreshWebAppShare = windowBackedMock("RefreshWebAppShare", () =>
+  Promise.resolve({
+    enabled: false,
+    hasPassword: false,
+    expiry: "never",
+    openCount: 0,
+  }),
 );

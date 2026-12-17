@@ -36,6 +36,15 @@ const (
 	// 写入),会话因此带上完整的记忆段落(spec 2026-11-11 决策 12)。远程设备按自身
 	// 构建上报:随它发布的 agrctl 认识记忆命令时才有这一项,旧设备不报即不带。
 	CapMemory Capability = "memory"
+	// CapPromptSuggestion 标记 runtime 会通过原生协议在轮末异步推送下一轮输入预测
+	// （claudecode: prompt_suggestion；codex: thread/prediction/updated）。
+	CapPromptSuggestion Capability = "prompt_suggestion"
+	// CapGenerateTitle 标记 runtime 实现 SessionTitleGenerator，支持原生 AI 起标题
+	// （当前为 claudecode 的 generate_session_title 控制请求）。
+	CapGenerateTitle Capability = "generate_title"
+	// CapRenameSession 标记 runtime 实现 SessionTitleSyncer，支持把改名同步写回底层 CLI
+	// （claudecode: rename_session；codex: thread/name/set）。
+	CapRenameSession Capability = "rename_session"
 )
 
 // Capabilities 一个 runtime 的能力矩阵 + permission mode 元数据。

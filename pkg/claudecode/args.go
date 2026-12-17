@@ -30,6 +30,7 @@ const (
 	// 发一帧 control_request{subtype:"can_use_tool"}，等 host 写一帧 control_response
 	// 才继续推进。host 用 Session.RespondToControl 配对回写。
 	flagPermissionPromptTool cliFlag = "--permission-prompt-tool"
+	flagPromptSuggestions    cliFlag = "--prompt-suggestions"
 )
 
 const formatStreamJSON = "stream-json"
@@ -54,6 +55,7 @@ type runSpec struct {
 	// permissionPromptTool 非空 → 写入 --permission-prompt-tool 实参。固定值
 	// "stdio" 把许可决策走 stdio control protocol（hapi 项目已验证机制）。
 	permissionPromptTool string
+	promptSuggestions    bool
 	extraArgs            []string
 }
 
@@ -111,6 +113,9 @@ func buildArgs(spec runSpec) []string {
 	}
 	if spec.permissionPromptTool != "" {
 		args = append(args, string(flagPermissionPromptTool), spec.permissionPromptTool)
+	}
+	if spec.promptSuggestions {
+		args = append(args, string(flagPromptSuggestions))
 	}
 	if len(spec.extraArgs) > 0 {
 		args = append(args, spec.extraArgs...)

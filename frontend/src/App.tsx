@@ -18,7 +18,6 @@ import {
   LocalCommandsProvider,
   TerminalTransportProvider,
   TranscriptLiveStateProvider,
-  TranscriptPortsProvider,
   useAutoHideScrollbars,
 } from "@agentre-hub/agentre-ui";
 import { useTranslation } from "react-i18next";
@@ -59,9 +58,13 @@ import { LayoutToggles } from "@/components/agentre/tool-windows/layout-toggles"
 import { desktopLocalCommandHistoryAccess } from "@/components/agentre/local-command-history-access-desktop";
 import { desktopLocalCommandsAccess } from "@/components/agentre/local-commands-access-desktop";
 import { desktopTranscriptLiveState } from "@/components/agentre/transcript-live-state-desktop";
-import { useDesktopTranscriptPorts } from "@/components/agentre/transcript-ports-desktop";
+import {
+  DesktopTranscriptPortsProvider,
+  useDesktopTranscriptPorts,
+} from "@/components/agentre/transcript-ports-desktop";
 import { desktopTerminalTransport } from "@/components/agentre/terminal/terminal-transport-desktop";
 import { ChatPanelHost } from "@/components/agentre/chat-tabs/chat-panel-host";
+import { AppAgentAccessHost } from "@/components/agentre/apps-page/app-agent-access-host";
 import { useChatRailClick } from "@/components/agentre/session-index/use-chat-rail-click";
 import { useChatAgents } from "@/hooks/use-chat-agents";
 import {
@@ -87,7 +90,7 @@ import { usePreventGlobalSelectAll } from "./hooks/use-prevent-global-select-all
 import {
   navItems,
   settingsNavItem,
-  breadcrumbKeyForPath,
+  getPageBreadcrumbKey,
   writeStoredLastPath,
   getInitialPath,
   isNavItemActive,
@@ -99,6 +102,7 @@ import {
   hasWailsRuntime,
   type RuntimeMode,
 } from "./lib/platform";
+import { RouteLeaveGuardProvider } from "./lib/route-leave-guard";
 
 // 图标栏导航项 → 快捷键绑定 id（shortcuts/registry.ts 的 nav.*）。
 const NAV_BINDING_IDS: Record<string, string> = {
@@ -106,7 +110,7 @@ const NAV_BINDING_IDS: Record<string, string> = {
   "/issues": "nav.issues",
   "/reviews": "nav.reviews",
   "/org": "nav.org",
-  "/hooks": "nav.hooks",
+  "/automations": "nav.automations",
   "/memory": "nav.memory",
 };
 
@@ -125,14 +129,19 @@ function RailButton({
 
 // 非聊天路由、设置对话框、命令面板不进启动包：第一次用到才拉 chunk。
 // 聊天视图（SessionIndexPage + ChatPanelHost）仍是同步的，首屏不受影响。
-const HooksPage = lazyView(() =>
-  import("@/components/agentre/hooks-page").then((m) => ({
-    default: m.HooksPage,
+const AutomationsPage = lazyView(() =>
+  import("@/components/agentre/automations-page").then((m) => ({
+    default: m.AutomationsPage,
   })),
 );
 const MemoryPage = lazyView(() =>
   import("@/components/agentre/memory-page").then((m) => ({
     default: m.MemoryPage,
+  })),
+);
+const AppsPage = lazyView(() =>
+  import("@/components/agentre/apps-page").then((m) => ({
+    default: m.AppsPage,
   })),
 );
 const IssuesPage = lazyView(() =>
@@ -148,6 +157,11 @@ const ReviewsPage = lazyView(() =>
 const OrgChartPage = lazyView(() =>
   import("@/components/agentre/org-chart-page").then((m) => ({
     default: m.OrgChartPage,
+  })),
+);
+const PluginsPage = lazyView(() =>
+  import("@/components/agentre/plugins-page").then((m) => ({
+    default: m.PluginsPage,
   })),
 );
 const SettingsDialog = lazyView(
@@ -278,7 +292,7 @@ function AppLayout() {
     reconcileMissingSessions(existing);
   }, [agents, reconcileMissingSessions]);
 
-  const breadcrumbKey = breadcrumbKeyForPath(location.pathname);
+  const breadcrumbKey = getPageBreadcrumbKey(location.pathname);
   const breadcrumb = breadcrumbKey ? t(breadcrumbKey) : "";
   const hasChat = location.pathname === "/chat";
 
@@ -294,7 +308,7 @@ function AppLayout() {
     // 端口挂在应用根而不是转录子树：markdown-text 被三棵树共用(转录、文件预览
     // 面板、聊天输入的提及回显),它底下的 rich-link / markdown-image 要用宿主
     // 能力(打开路径 / 外部链接 / 读工作区文件),只挂转录上另外两棵会取不到。
-    <TranscriptPortsProvider ports={ports}>
+    <DesktopTranscriptPortsProvider ports={ports}>
       <TranscriptLiveStateProvider value={desktopTranscriptLiveState}>
         {/* 终端传输同样挂在应用根：终端标签页由 ChatPanelHost 渲染，
             而本地命令卡片(转录里)未来也要盯同一条 PTY。 */}
@@ -418,7 +432,7 @@ function AppLayout() {
           </LocalCommandsProvider>
         </TerminalTransportProvider>
       </TranscriptLiveStateProvider>
-    </TranscriptPortsProvider>
+    </DesktopTranscriptPortsProvider>
   );
 }
 
@@ -427,32 +441,43 @@ function App() {
     // 主题挂在最外层：<html> 上那次 class 写入要早于任何页面渲染，晚一帧就是一次白闪。
     <ThemeProvider>
       <MemoryRouter initialEntries={[getInitialPath()]}>
-        {/* 跨路由长存的流式订阅器:用户切到别的页面时,/chat 整棵会
+        <RouteLeaveGuardProvider>
+          {/* 跨路由长存的流式订阅器:用户切到别的页面时,/chat 整棵会
           unmount,但这里继续维持 Wails EventsOn,把 chunk/tool 事件累到全局
           store,切回来时 ChatPanel 能从 store 还原完整流式状态。*/}
-        <ChatStreamsHost />
-        <TurnCompleteNotifier />
-        {/* 多端同步落地什么就刷什么：项目树没有推送通道，此前靠项目页那条 1 秒
+          <ChatStreamsHost />
+          <TurnCompleteNotifier />
+          {/* 多端同步落地什么就刷什么：项目树没有推送通道，此前靠项目页那条 1 秒
           轮询兜着，轮询随单一会话索引一起删掉了。挂在根上，因为左栏的数据源
           与当前路由无关。*/}
-        <SyncAppliedHost />
-        <NotificationToastViewport />
-        {/* 退出二次确认:常驻订阅 "app:quit-blocked",活跃会话存在时拦截退出弹框。*/}
-        <QuitConfirmDialog />
-        {/* 外部调用（非 TTY、无会话 token 的 agrctl 写命令）的全局审批弹窗:不论当前在
+          <SyncAppliedHost />
+          <NotificationToastViewport />
+          {/* 退出二次确认:常驻订阅 "app:quit-blocked",活跃会话存在时拦截退出弹框。*/}
+          <QuitConfirmDialog />
+          {/* 外部调用（非 TTY、无会话 token 的 agrctl 写命令）的全局审批弹窗:不论当前在
           哪个页面都要能弹出,常驻挂在这里、跟 QuitConfirmDialog 同一层。*/}
-        <ExternalApprovalDialog />
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route path="/chat" element={<SessionIndexPage />} />
-            <Route path="/issues" element={<IssuesPage />} />
-            <Route path="/reviews/*" element={<ReviewsPage />} />
-            <Route path="/hooks" element={<HooksPage />} />
-            <Route path="/memory" element={<MemoryPage />} />
-            <Route path="/org" element={<OrgChartPage />} />
-            <Route path="*" element={<Navigate to="/chat" replace />} />
-          </Route>
-        </Routes>
+          <ExternalApprovalDialog />
+          {/* 应用首次请求使用 agent 的全局授权弹窗：不论当前在哪个页面都要能弹出。 */}
+          <AppAgentAccessHost />
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<SessionIndexPage />} />
+              <Route path="/issues" element={<IssuesPage />} />
+              <Route path="/reviews/*" element={<ReviewsPage />} />
+              <Route path="/automations" element={<AutomationsPage />} />
+              <Route
+                path="/hooks"
+                element={<Navigate to="/automations" replace />}
+              />
+              <Route path="/memory" element={<MemoryPage />} />
+              <Route path="/plugins/:pluginSyncId?" element={<PluginsPage />} />
+              <Route path="/apps" element={<AppsPage />} />
+              <Route path="/apps/:appId" element={<AppsPage />} />
+              <Route path="/org" element={<OrgChartPage />} />
+              <Route path="*" element={<Navigate to="/chat" replace />} />
+            </Route>
+          </Routes>
+        </RouteLeaveGuardProvider>
       </MemoryRouter>
     </ThemeProvider>
   );

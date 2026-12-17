@@ -6,7 +6,9 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
+	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
+	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -39,6 +41,20 @@ func selfDeps(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) device_fact
 		Fingerprint: func() (devicefp.Carrier, error) { return remote_device_svc.Default().DeviceFingerprint() },
 		// 同步版本不一致时 server 不收，和没登录一样不必采集；恢复后下一次周期检查会补报。
 		CanUpload: func() bool { return server.AccessToken() != "" && server.SyncVersionMismatch() == nil },
+		// 本机已同步插件的运行状态与工具目录（只报已设密钥键名，不含任何密钥值）。
+		Plugins: func(ctx context.Context) []syncwire.DevicePlugin {
+			if svc := plugin_svc.Plugin(); svc != nil {
+				return svc.DeviceFactsPlugins(ctx)
+			}
+			return nil
+		},
+		// 本机已安装程序应用的运行状态与授权情况（已按契约 §3 截断）。
+		Apps: func(ctx context.Context) []syncwire.DeviceApp {
+			if svc := app_svc.App(); svc != nil {
+				return svc.DeviceFactsApps(ctx)
+			}
+			return nil
+		},
 	}
 	if reporter, ok := server.(server_svc.DeviceFactsReporter); ok {
 		deps.Upload = reporter.ReportDeviceFacts
@@ -81,5 +97,11 @@ func DeviceFactsBoot(ctx context.Context) {
 	if s := device_facts_svc.Default(); s != nil {
 		logger.Ctx(ctx).Debug("bootstrap.DeviceFactsBoot: starting device facts change checks")
 		s.Start(ctx)
+	}
+}
+
+func notifyDeviceFactsFastChange() {
+	if s := device_facts_svc.Default(); s != nil {
+		s.NotifyFastChange()
 	}
 }

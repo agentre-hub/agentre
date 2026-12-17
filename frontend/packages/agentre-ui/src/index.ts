@@ -445,6 +445,7 @@ export type {
   ChatComposerDraft,
   ChatComposerDropZone,
   ChatComposerHandle,
+  ChatComposerInsertOptions,
   ChatComposerProps,
   ChatComposerSubmit,
   ChatImageAttachment,
@@ -611,7 +612,10 @@ export {
 // 变更清单卡的纯展示部分（T5）：桌面端全局审批弹窗（非会话内的外部调用，T6）复用同一份
 // 渲染，只是外壳换成 DialogShell 而不是 TranscriptCard——只导出这个宿主无关的切片，
 // toolKey=ctl 会话内卡片（CtlApprovalCard）本身仍是包内私有。
-export { CtlChangeList } from "./transcript/tool-approval/ctl-approval-card";
+export {
+  CtlChangeList,
+  isCtlAutomationRun,
+} from "./transcript/tool-approval/ctl-approval-card";
 export type { CtlChangeListProps } from "./transcript/tool-approval/ctl-approval-card";
 export { TranscriptUIStateProvider } from "./transcript/transcript-ui-state";
 export { TranscriptPortsProvider } from "./transcript/ports-context";
@@ -634,20 +638,52 @@ export type { AgentStatus } from "./transcript/agent-status";
 // 消息外壳:头像列 + 内容列的布局骨架。头像节点由调用方给(见 message-row.tsx)。
 export { MESSAGE_AVATAR_CLASS } from "./transcript/message-row";
 export type {
+  AnswerToolApprovalInput,
   AnswerToolPermissionInput,
   AnswerUserQuestionInput,
+  CallPluginPageInput,
+  CallPluginPageResult,
+  FillComposerInput,
   ReadFileResult,
   ResolvedWorkspacePath,
+  SendCardAnswerInput,
+  ToolApprovalDecision,
   TranscriptPorts,
 } from "./transcript/ports";
 export type {
   RetryNotice,
+  ToolApprovalDecisionDTO,
   TranscriptBlock,
   TranscriptBlockExecApproval,
+  TranscriptBlockPluginNotice,
+  TranscriptBlockPluginPage,
   TranscriptBlockToolApproval,
   TranscriptLocalCommand,
   TranscriptMessage,
+  TranscriptTurnOrigin,
 } from "./transcript/dto";
+export { PluginIcon } from "./transcript/plugin-icon";
+export type { PluginIconProps } from "./transcript/plugin-icon";
+export {
+  MAX_PLUGIN_PAGE_HTML_BYTES,
+  normalizePluginPageToolResult,
+  PluginPageCard,
+} from "./transcript/plugin-page/card";
+export type { PluginPageCardProps } from "./transcript/plugin-page/card";
+export { PluginNoticeRow } from "./transcript/plugin-notice/row";
+export type { PluginNoticeRowProps } from "./transcript/plugin-notice/row";
+export {
+  formatTurnOrigin,
+  messageTurnOrigin,
+  sessionTurnOrigin,
+  TurnOriginLabel,
+} from "./transcript/turn-origin";
+export type { TurnOriginLabelProps } from "./transcript/turn-origin";
+export {
+  extractPluginResultText,
+  summarizeTranscriptBlock,
+  summarizeTranscriptBlocks,
+} from "./transcript/block-summary";
 // wire 事件帧的归约 —— 上面那份 DTO 的**另一条入口**。桌面端自己的会话由 Go 侧
 // 把块算好直接喂 DTO 进来;只拿得到 wire 事件流的那两个面(agentre-server 的 relay、
 // 桌面端 Peer Tab 的 peer_svc 事件)在浏览器里补上同一次投影。帧来源留在各宿主。
@@ -1048,3 +1084,277 @@ export type {
   UpstreamResult,
   WithdrawResult,
 } from "./review";
+
+// ── 自动化 ────────────────────────────────────────────────────────────
+// 桌面端与网页控制台共用的自动化页外壳、设置编辑器、区块卡与视图契约；数据读写与导航
+// 由宿主通过 props / ports 注入，设置编辑器经 renderSettings 插槽挂入。
+export { AutomationPage } from "./automation/automation-page";
+export { AutomationEditor } from "./automation/automation-editor";
+export { AutomationSectionCard } from "./automation/section-card";
+export type { AutomationSectionCardProps } from "./automation/section-card";
+export {
+  formatAutomationClock,
+  formatAutomationDuration,
+  formatAutomationTriggerSummary,
+} from "./automation/format";
+export {
+  AUTOMATION_RUN_STATUSES,
+  AUTOMATION_TRIGGERS,
+} from "./automation/types";
+export { AUTOMATION_TIMEZONES } from "./automation/editor-types";
+export type {
+  AutomationDraft,
+  AutomationDryRunItem,
+  AutomationDryRunPort,
+  AutomationDryRunResult,
+  AutomationEditorField,
+  AutomationEditorProps,
+  AutomationEnvRow,
+  AutomationFieldErrors,
+  AutomationInterpreterOption,
+  AutomationScheduleDraft,
+  AutomationSourceDraft,
+  AutomationWebhookPort,
+  AutomationWebhookStatus,
+} from "./automation/editor-types";
+export type {
+  AutomationAgentIdentity,
+  AutomationDiscardConfirm,
+  AutomationExecDeviceView,
+  AutomationLastRunView,
+  AutomationLoadError,
+  AutomationLoadState,
+  AutomationPageProps,
+  AutomationRunItemView,
+  AutomationRunSessionView,
+  AutomationRunStatus,
+  AutomationRunsState,
+  AutomationRunView,
+  AutomationScheduleView,
+  AutomationSourceSummary,
+  AutomationTab,
+  AutomationTrigger,
+  AutomationView,
+} from "./automation/types";
+
+// ── 两层隔离框（插件页面与网页应用）────────────────────────────────────
+// 外层与内层均以 sandbox="allow-scripts allow-forms" 与严格 CSP 隔离，
+// 经 MCP Apps (2026-01-26) JSON-RPC 2.0 协议与宿主通信。
+export { SandboxFrame } from "./sandbox/sandbox-frame";
+export { OpenLinkConfirmDialog } from "./sandbox/open-link-confirm-dialog";
+export type { OpenLinkConfirmDialogProps } from "./sandbox/open-link-confirm-dialog";
+export type {
+  SandboxFrameHandle,
+  SandboxFrameProps,
+} from "./sandbox/sandbox-frame";
+export {
+  buildFrameHtml,
+  buildInnerCsp,
+  buildOuterCsp,
+  SANDBOX_ATTRIBUTES,
+  validateAllowedDomains,
+} from "./sandbox/frame-html";
+export type {
+  BuildFrameHtmlOptions,
+  BuiltFrameHtml,
+} from "./sandbox/frame-html";
+export {
+  buildHostContextChangedNotification,
+  buildJsonRpcError,
+  buildJsonRpcResult,
+  buildResourceTeardownRequest,
+  buildToolInputNotification,
+  buildToolResultNotification,
+  isAllowedMessageSource,
+  MAX_SANDBOX_ERROR_LENGTH,
+  MAX_SANDBOX_FRAME_HEIGHT,
+  MAX_SANDBOX_MESSAGE_LENGTH,
+  MAX_SANDBOX_TOOL_ARGS_BYTES,
+  MAX_SANDBOX_TOOL_NAME_LENGTH,
+  MAX_SANDBOX_URL_LENGTH,
+  MCP_APPS_PROTOCOL_VERSION,
+  MIN_SANDBOX_FRAME_HEIGHT,
+  parseAllowedLinkUrl,
+  parseFrameMessage,
+} from "./sandbox/protocol";
+export type {
+  HostContextChangedOptions,
+  McpUiDisplayMode,
+  ParsedFrameMessage,
+  SandboxErrorEvent,
+  SandboxErrorPhase,
+  SandboxRpcId,
+  SandboxToolCallRequest,
+  SandboxToolCallResult,
+} from "./sandbox/protocol";
+export {
+  buildHostStyleVariables,
+  buildThemeStyle,
+  defaultSandboxTheme,
+  normalizeSandboxTheme,
+  readHostTheme,
+  SANDBOX_THEME_TOKENS,
+} from "./sandbox/theme";
+export type {
+  SandboxColorScheme,
+  SandboxTheme,
+  SandboxThemeToken,
+} from "./sandbox/theme";
+// 插件页与市场共享视图：两端共用同一份列表、四页签详情、市场浏览与弹窗；
+// 宿主数据、路由与跨设备操作均经 PluginsPort 注入。
+export { PluginsView } from "./plugins/plugins-view";
+export type { PluginsViewProps } from "./plugins/plugins-view";
+export { MemberPluginsBlock } from "./plugins/member-plugins-block";
+export type {
+  MemberPluginsBlockProps,
+  MemberPluginsPort,
+} from "./plugins/member-plugins-block";
+export { PluginDetail } from "./plugins/plugin-detail";
+export type { PluginDetailProps } from "./plugins/plugin-detail";
+export { AddPluginDialog } from "./plugins/add-plugin-dialog";
+export type { AddPluginDialogProps } from "./plugins/add-plugin-dialog";
+export { PluginSecretDialog } from "./plugins/plugin-secret-dialog";
+export type { PluginSecretDialogProps } from "./plugins/plugin-secret-dialog";
+export { UpdatePluginDiffDialog } from "./plugins/update-plugin-diff-dialog";
+export type { UpdatePluginDiffDialogProps } from "./plugins/update-plugin-diff-dialog";
+export { PluginBindDialog } from "./plugins/plugin-bind-dialog";
+export type { PluginBindDialogProps } from "./plugins/plugin-bind-dialog";
+export { PluginLogDialog } from "./plugins/plugin-log-dialog";
+export type { PluginLogDialogProps } from "./plugins/plugin-log-dialog";
+export { UninstallPluginDialog } from "./plugins/uninstall-plugin-dialog";
+export type { UninstallPluginDialogProps } from "./plugins/uninstall-plugin-dialog";
+export {
+  PLUGIN_ERROR_CODES,
+  PluginErrorText,
+  extractErrorInfo,
+  formatPluginErrorText,
+  resolvePluginError,
+} from "./plugins/error-text";
+export type {
+  FormatPluginErrorOptions,
+  PluginErrorCode,
+  PluginErrorSubject,
+  PluginErrorTextProps,
+  PluginErrorTranslate,
+  ResolvePluginErrorInput,
+  ResolvedPluginError,
+} from "./plugins/error-text";
+export { PluginIcon as PluginAvatar } from "./plugins/plugin-icon";
+export type { PluginIconProps as PluginAvatarProps } from "./plugins/plugin-icon";
+export {
+  hasPluginLinkTab,
+  isRemoteOnlyPlugin,
+  requiresDevicePlacement,
+} from "./plugins/types";
+export type {
+  AddPluginInput,
+  MarketCatalogItemView,
+  MarketCatalogResult,
+  MarketItemKind,
+  MarketSourceView,
+  PluginAgentOption,
+  PluginBindStartResult,
+  PluginBindState,
+  PluginBindStatusResult,
+  PluginBoundPersonView,
+  PluginCallbackCapability,
+  PluginConfigFieldSpec,
+  PluginConfigFieldType,
+  PluginConfigHeaderSpec,
+  PluginDeviceOption,
+  PluginDeviceStateView,
+  PluginDeviceStatus,
+  PluginEventKind,
+  PluginInspectPreview,
+  PluginInstallMarketInput,
+  PluginLinkView,
+  PluginManifestView,
+  PluginOAuthStartResult,
+  PluginOriginView,
+  PluginPatchInput,
+  PluginPlacementMode,
+  PluginPlacementView,
+  PluginServerSummary,
+  PluginSourceType,
+  PluginToolMode,
+  PluginToolView,
+  PluginUpdateAvailableView,
+  PluginUpdateDiffChange,
+  PluginView,
+  PluginsPort,
+  PluginsSelection,
+} from "./plugins/types";
+export { MarketView } from "./market/market-view";
+export type { MarketViewProps } from "./market/market-view";
+export { MarketSourcesDialog } from "./market/market-sources-dialog";
+export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
+export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
+export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";
+
+// ── 对话卡片适配层（simple-intelligent-ui）──────────────────────────────
+export { CardMessage } from "./cards/card-message";
+export type { CardMessageProps } from "./cards/card-message";
+export {
+  buildCardAnswerIndex,
+  buildCardDraftKey,
+  cardAnswerKey,
+  cardStateFromAnswer,
+  collectAssistantCardCoords,
+  countReplyCards,
+  formatCardAnswerText,
+  parseCardAnswerValues,
+} from "./cards/frozen";
+export type {
+  CardAnswerIndex,
+  MessageCardAnswers,
+  ResolvedCardAnswer,
+} from "./cards/frozen";
+export { renderCardIcon } from "./cards/icons";
+export { useCardMessages } from "./cards/messages";
+export type { TranscriptCardAnswer } from "./transcript/dto";
+
+// 应用页共享视图：两端共用列表、三页签详情、agent 授权弹窗、分享窗口与目录登记/删除确认；
+// 宿主数据、页面内嵌/新标签页渲染及跨设备操作均经 AppsPort 与 renderApp 注入。
+export { AppsView } from "./apps/apps-view";
+export type { AppsViewProps } from "./apps/apps-view";
+export { AppDetail } from "./apps/app-detail";
+export type { AppDetailProps } from "./apps/app-detail";
+export { AgentAccessDialog } from "./apps/agent-access-dialog";
+export type { AgentAccessDialogProps } from "./apps/agent-access-dialog";
+export { ShareDialog } from "./apps/share-dialog";
+export type { ShareDialogProps } from "./apps/share-dialog";
+export { AddDirectoryAppDialog } from "./apps/add-directory-app-dialog";
+export type { AddDirectoryAppDialogProps } from "./apps/add-directory-app-dialog";
+export { DeleteAppDialog } from "./apps/delete-app-dialog";
+export type { DeleteAppDialogProps } from "./apps/delete-app-dialog";
+export { AppSecretDialog } from "./apps/app-secret-dialog";
+export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
+export { decodeProgramAppId, encodeProgramAppId } from "./apps/program-app-id";
+export {
+  appOriginFromDevice,
+  effectiveAppStatus,
+  isCrashLoopStopped,
+  isDirectoryApp,
+  isMarketManagedApp,
+  isShareExpired,
+  requiresShareVisitorAck,
+} from "./apps/types";
+export type {
+  AppAgentAccessView,
+  AppAgentOption,
+  AppControlAction,
+  AppEffectiveStatus,
+  AppKind,
+  AppOriginView,
+  AppRegisterDirectoryInput,
+  AppRuntimeState,
+  AppShareExpiry,
+  AppShareUnavailableReason,
+  AppShareUpdateInput,
+  AppShareView,
+  AppSourceKind,
+  AppStartedSessionView,
+  AppUpdateInput,
+  AppView,
+  AppsPort,
+} from "./apps/types";

@@ -161,6 +161,12 @@ type rawFrame struct {
 	// 如 "Background command \"…\" completed (exit code 0)"。
 	Summary string `json:"summary,omitempty"`
 
+	// Suggestion 仅 type=="prompt_suggestion" 帧带：CLI 预测的下一条用户输入。
+	Suggestion string `json:"suggestion,omitempty"`
+
+	// Title 仅 system{subtype:"session_title_changed"} 帧带：CLI 当前会话显示名。
+	Title string `json:"title,omitempty"`
+
 	// Tasks 仅 system.subtype == "background_tasks_changed" 帧带:此刻仍在跑的后台任务全集
 	// (CLI 2.1.205 起)。只关心条数,元素不解码。
 	Tasks []json.RawMessage `json:"tasks,omitempty"`

@@ -132,15 +132,28 @@ func TestStreamSuppressesRetriedAgentEndErrorUntilSettled(t *testing.T) {
 		`{"type":"response","command":"prompt","success":true}`,
 		`{"type":"message_update","assistantMessageEvent":{"type":"error","reason":"provider overloaded"}}`,
 		`{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"temporary failure"}],"stopReason":"error","errorMessage":"provider overloaded"}],"willRetry":true}`,
-		`{"type":"auto_retry_start","errorMessage":"provider overloaded"}`,
+		`{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"provider overloaded"}`,
 		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"retry succeeded"}}`,
 		`{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"retry succeeded"}],"stopReason":"stop"}],"willRetry":false}`,
 		preSettlementBarrierFrame(),
 	)
 	preSettled := assertPreSettlementBarrier(t, s, proc, []EventKind{
-		EventRuntimeStatus,
+		EventRetry,
 		EventTextDelta,
 	})
+	var gotRetry *RetryEvent
+	for _, ev := range preSettled {
+		if ev.Kind == EventRetry {
+			gotRetry = ev.Retry
+		}
+	}
+	require.NotNil(t, gotRetry)
+	assert.Equal(t, RetryEvent{
+		Attempt:      1,
+		MaxAttempts:  3,
+		DelayMs:      2000,
+		ErrorMessage: "provider overloaded",
+	}, *gotRetry)
 
 	reader.Push(
 		`{"type":"agent_settled"}`,
@@ -195,6 +208,91 @@ func TestStreamReportsSettledFinalAgentEndError(t *testing.T) {
 	assert.JSONEq(t, `{"type":"agent_end","stopReason":"error","willRetry":false}`, diagnostics.FinalErrorFrame)
 	assert.Empty(t, diagnostics.StderrTail)
 	assert.NotContains(t, diagnostics.FinalErrorFrame, "final provider failure")
+}
+
+// Given Pi reports a provider failure message or streaming error reason,
+// when the turn settles, then the exact message is surfaced verbatim (with a
+// fallback only when the field is empty).
+func TestStreamPreservesProviderFailureMessageVerbatim(t *testing.T) {
+	const upstream503 = `agentre-88a1370e API error (503): {"message":"system cpu overloaded (current: 92.8%, threshold: 90%)","type":"new_api_error","code":"system_cpu_overloaded"}`
+
+	tests := []struct {
+		name      string
+		lines     []string
+		wantError string
+	}{
+		{
+			name: "agent_end error preserves upstream provider message verbatim",
+			lines: []string{
+				`{"type":"response","command":"prompt","success":true}`,
+				`{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":` + quotedJSON(t, upstream503) + `}],"willRetry":false}`,
+				`{"type":"agent_settled"}`,
+			},
+			wantError: "piagent: " + upstream503,
+		},
+		{
+			name: "agent_end error falls back when errorMessage is blank",
+			lines: []string{
+				`{"type":"response","command":"prompt","success":true}`,
+				`{"type":"agent_end","messages":[{"role":"assistant","stopReason":"error","errorMessage":"   "}],"willRetry":false}`,
+				`{"type":"agent_settled"}`,
+			},
+			wantError: "piagent: unknown error",
+		},
+		{
+			name: "agent_end aborted preserves custom errorMessage verbatim",
+			lines: []string{
+				`{"type":"response","command":"prompt","success":true}`,
+				`{"type":"agent_end","messages":[{"role":"assistant","stopReason":"aborted","errorMessage":"request timed out after 30s"}],"willRetry":false}`,
+				`{"type":"agent_settled"}`,
+			},
+			wantError: "piagent: request timed out after 30s",
+		},
+		{
+			name: "assistant error delta preserves reason verbatim when settled without agent_end error",
+			lines: []string{
+				`{"type":"response","command":"prompt","success":true}`,
+				`{"type":"message_update","assistantMessageEvent":{"type":"error","reason":"terminated: other side closed (UND_ERR_SOCKET)"}}`,
+				`{"type":"agent_settled"}`,
+			},
+			wantError: "piagent: terminated: other side closed (UND_ERR_SOCKET)",
+		},
+		{
+			name: "assistant error delta falls back when reason is blank",
+			lines: []string{
+				`{"type":"response","command":"prompt","success":true}`,
+				`{"type":"message_update","assistantMessageEvent":{"type":"error","reason":"  "}}`,
+				`{"type":"agent_settled"}`,
+			},
+			wantError: "piagent: assistant stream failed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, _ := newCaptureClient(strings.Join(append(tt.lines, ""), "\n"))
+			s, err := client.Stream(context.Background(), "trigger failure")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = s.Close(context.Background()) })
+
+			var gotErr Event
+			var sawDone bool
+			for s.Next() {
+				ev := s.Event()
+				switch ev.Kind {
+				case EventError:
+					gotErr = ev
+				case EventDone:
+					sawDone = true
+				}
+			}
+
+			assert.False(t, sawDone)
+			require.Equal(t, EventError, gotErr.Kind)
+			assert.EqualError(t, gotErr.Err, tt.wantError)
+			assert.EqualError(t, s.Err(), tt.wantError)
+		})
+	}
 }
 
 // Given Pi's documented aborted stream sequence, when the assistant's

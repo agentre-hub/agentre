@@ -414,8 +414,8 @@ func TestSessionRepo_Create(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO `chat_sessions`").
 		WithArgs(
-			sqlmock.AnyArg(),                                  // conversation_id —— 建档那一刻铸的 uuid
-			int64(7), "draft", "idle", int64(0), int64(0), "", // agent_id, title, agent_status, last_message_at, last_read_at, provider_session_id
+			sqlmock.AnyArg(),                                      // conversation_id —— 建档那一刻铸的 uuid
+			int64(7), "draft", "", "idle", int64(0), int64(0), "", // agent_id, title, title_source, agent_status, last_message_at, last_read_at, provider_session_id
 			int64(0),          // project_id
 			"",                // cwd —— 不钉工作目录,按老规矩每轮现算
 			"",                // purpose
@@ -645,6 +645,40 @@ func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 
 	require.NoError(t, repo.UpdateContextWindow(ctx, 42, 1000000))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestSessionRepo_UpdateTitle(t *testing.T) {
+	t.Run("unconditional update writes title and title_source", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		repo := chat_repo.NewSession()
+
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `chat_sessions` SET `title`=\\?,`title_source`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+			WithArgs("Custom Title", chat_entity.TitleSourceCustom, sqlmock.AnyArg(), int64(42), consts.ACTIVE).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		updated, err := repo.UpdateTitle(ctx, 42, "Custom Title", chat_entity.TitleSourceCustom, false)
+		require.NoError(t, err)
+		require.True(t, updated)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("onlyIfNotCustom guards against overwriting custom title", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		repo := chat_repo.NewSession()
+
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `chat_sessions` SET `title`=\\?,`title_source`=\\?,`updatetime`=\\? WHERE \\(id = \\? AND status = \\?\\) AND title_source != \\?").
+			WithArgs("Auto Title", chat_entity.TitleSourceAuto, sqlmock.AnyArg(), int64(42), consts.ACTIVE, chat_entity.TitleSourceCustom).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
+
+		updated, err := repo.UpdateTitle(ctx, 42, "Auto Title", chat_entity.TitleSourceAuto, true)
+		require.NoError(t, err)
+		require.False(t, updated)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 // TestSessionRepo_CompleteFork 钉死分支首轮派生成功后的落地:provider_session_id 换成派生
@@ -1411,19 +1445,21 @@ func TestSessionRepo_ListIndexPaged(t *testing.T) {
 // TestSessionRepo_ListIndexPagedKeyword 钉死搜索的命中口径。它是这次修复的核心：
 // 搜索此前只在前端已加载的那一页上做子串匹配，命中范围等于「首屏窗口」而不是全量。
 //
-// 三个字段（会话标题 / agent 名 / 项目名）与合并前的前端口径同源（决策 8），但语义现在
-// 只有 SQL 这一份 —— 名字两维靠 LEFT JOIN 取回，所以 SELECT 必须显式收成
-// `chat_sessions.*`，否则 agents/projects 的 id、name、status 会覆盖掉会话自己的列。
+// 命中口径包含会话标题 / agent 名 / 项目名 / conversation_id / provider_session_id，
+// 关键词是 `sess-<正整数>`（大小写不敏感）或纯正整数时再叠加 `chat_sessions.id = ?`。
+// 名字两维靠 LEFT JOIN 取回，所以 SELECT 必须显式收成 `chat_sessions.*`，
+// 否则 agents/projects 的 id、name、status 会覆盖掉会话自己的列。
 func TestSessionRepo_ListIndexPagedKeyword(t *testing.T) {
-	t.Run("Given a keyword, When listing, Then title, agent name and project name are all matched", func(t *testing.T) {
+	t.Run("Given a keyword, When listing, Then title, agent name, project name, conversation_id and provider_session_id are all matched", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
 
 		mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+
 			"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
 			"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
 			"WHERE chat_sessions.project_id = \\? AND chat_sessions.status = \\? AND chat_sessions.purpose <> \\? "+
-			"AND \\(chat_sessions.title LIKE \\? ESCAPE '\\\\' OR agents.name LIKE \\? ESCAPE '\\\\' OR projects.name LIKE \\? ESCAPE '\\\\'\\)").
-			WithArgs(int64(1), consts.ACTIVE, chat_entity.SessionPurposeSubagent, "%happy%", "%happy%", "%happy%", 50).
+			"AND \\(chat_sessions.title LIKE \\? ESCAPE '\\\\' OR agents.name LIKE \\? ESCAPE '\\\\' OR projects.name LIKE \\? ESCAPE '\\\\' "+
+			"OR chat_sessions.conversation_id LIKE \\? ESCAPE '\\\\' OR chat_sessions.provider_session_id LIKE \\? ESCAPE '\\\\'\\)").
+			WithArgs(int64(1), consts.ACTIVE, chat_entity.SessionPurposeSubagent, "%happy%", "%happy%", "%happy%", "%happy%", "%happy%", 50).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "title"}).AddRow(int64(3495), "看看happy是怎么实现中继的"))
 
 		rows, err := chat_repo.NewSession().ListIndexPaged(ctx,
@@ -1434,13 +1470,73 @@ func TestSessionRepo_ListIndexPagedKeyword(t *testing.T) {
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("Given a sess-<id> keyword (case-insensitive), When listing, Then it matches chat_sessions.id alongside LIKE columns", func(t *testing.T) {
+		for _, kw := range []string{"sess-5530", "SESS-5530", "  Sess-5530  "} {
+			t.Run(kw, func(t *testing.T) {
+				ctx, _, mock := testutils.Database(t)
+				trimmed := strings.TrimSpace(kw)
+				like := "%" + trimmed + "%"
+
+				mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+
+					"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
+					"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
+					"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? "+
+					"AND \\(chat_sessions.id = \\? OR chat_sessions.title LIKE \\? ESCAPE '\\\\' OR agents.name LIKE \\? ESCAPE '\\\\' OR projects.name LIKE \\? ESCAPE '\\\\' "+
+					"OR chat_sessions.conversation_id LIKE \\? ESCAPE '\\\\' OR chat_sessions.provider_session_id LIKE \\? ESCAPE '\\\\'\\)").
+					WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent, int64(5530), like, like, like, like, like, 50).
+					WillReturnRows(sqlmock.NewRows([]string{"id", "title"}).AddRow(int64(5530), "上下文压缩排查"))
+
+				rows, err := chat_repo.NewSession().ListIndexPaged(ctx,
+					chat_repo.SessionIndexFilter{Keyword: kw}, 0, 50)
+				assert.NoError(t, err)
+				require.Len(t, rows, 1)
+				assert.Equal(t, int64(5530), rows[0].ID)
+				assert.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	})
+
+	t.Run("Given a plain positive integer keyword, When listing, Then it matches chat_sessions.id alongside LIKE columns", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+
+		mock.ExpectQuery("AND \\(chat_sessions.id = \\? OR chat_sessions.title LIKE \\? ESCAPE '\\\\'").
+			WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent, int64(5530), "%5530%", "%5530%", "%5530%", "%5530%", "%5530%", 50).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "title"}).AddRow(int64(5530), "排查"))
+
+		rows, err := chat_repo.NewSession().ListIndexPaged(ctx,
+			chat_repo.SessionIndexFilter{Keyword: "5530"}, 0, 50)
+		assert.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, int64(5530), rows[0].ID)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a non-positive or malformed session id keyword, When listing, Then chat_sessions.id equality is not emitted", func(t *testing.T) {
+		for _, kw := range []string{"0", "sess-0", "sess--1", "sess-abc", "+5530", "99999999999999999999"} {
+			t.Run(kw, func(t *testing.T) {
+				ctx, _, mock := testutils.Database(t)
+				like := "%" + kw + "%"
+
+				mock.ExpectQuery("AND \\(chat_sessions.title LIKE \\? ESCAPE '\\\\' OR agents.name LIKE \\? ESCAPE '\\\\' OR projects.name LIKE \\? ESCAPE '\\\\' "+
+					"OR chat_sessions.conversation_id LIKE \\? ESCAPE '\\\\' OR chat_sessions.provider_session_id LIKE \\? ESCAPE '\\\\'\\)").
+					WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent, like, like, like, like, like, 20).
+					WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+				_, err := chat_repo.NewSession().ListIndexPaged(ctx,
+					chat_repo.SessionIndexFilter{Keyword: kw}, 0, 20)
+				assert.NoError(t, err)
+				assert.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	})
+
 	t.Run("Given a keyword holding LIKE wildcards, When listing, Then they are escaped into literals", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
 
 		// 不转义的话「100%」会退化成「1、0、0 加任意后缀」，搜得越具体命中越宽。
 		mock.ExpectQuery("LEFT JOIN agents").
 			WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent,
-				"%100\\%\\_a\\\\b%", "%100\\%\\_a\\\\b%", "%100\\%\\_a\\\\b%", 20).
+				"%100\\%\\_a\\\\b%", "%100\\%\\_a\\\\b%", "%100\\%\\_a\\\\b%", "%100\\%\\_a\\\\b%", "%100\\%\\_a\\\\b%", 20).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
 		_, err := chat_repo.NewSession().ListIndexPaged(ctx,
@@ -1500,12 +1596,28 @@ func TestSessionRepo_CountIndex(t *testing.T) {
 			"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
 			"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
 			"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? AND \\(chat_sessions.title LIKE \\?").
-			WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent, "%happy%", "%happy%", "%happy%").
+			WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent, "%happy%", "%happy%", "%happy%", "%happy%", "%happy%").
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(17))
 
 		n, err := chat_repo.NewSession().CountIndex(ctx, chat_repo.SessionIndexFilter{Keyword: "happy"})
 		assert.NoError(t, err)
 		assert.Equal(t, int64(17), n)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a sess-<id> keyword, When counting, Then chat_sessions.id equality narrows the count identically", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+
+		mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` "+
+			"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
+			"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
+			"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? AND \\(chat_sessions.id = \\? OR chat_sessions.title LIKE \\?").
+			WithArgs(consts.ACTIVE, chat_entity.SessionPurposeSubagent, int64(5530), "%sess-5530%", "%sess-5530%", "%sess-5530%", "%sess-5530%", "%sess-5530%").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+		n, err := chat_repo.NewSession().CountIndex(ctx, chat_repo.SessionIndexFilter{Keyword: "sess-5530"})
+		assert.NoError(t, err)
+		assert.Equal(t, int64(1), n)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 }
@@ -1558,7 +1670,7 @@ func TestSessionRepo_Create_GivenNoConversationID_ThenMintsOne(t *testing.T) {
 	mock.ExpectExec("INSERT INTO `chat_sessions`").
 		WithArgs(
 			sqlmock.AnyArg(), // conversation_id
-			int64(7), "draft", "idle", int64(0), int64(0), "",
+			int64(7), "draft", "", "idle", int64(0), int64(0), "",
 			int64(0),
 			"",
 			"",
@@ -1591,7 +1703,7 @@ func TestSessionRepo_Create_GivenACallerSuppliedConversationID_ThenKeepsItVerbat
 	mock.ExpectExec("INSERT INTO `chat_sessions`").
 		WithArgs(
 			given,
-			int64(7), "draft", "idle", int64(0), int64(0), "",
+			int64(7), "draft", "", "idle", int64(0), int64(0), "",
 			int64(0),
 			"",
 			"",

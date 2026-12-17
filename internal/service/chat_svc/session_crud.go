@@ -69,10 +69,11 @@ func (s *chatSvc) Rename(ctx context.Context, req *RenameRequest) (*RenameRespon
 	if sess == nil {
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
-	sess.Title = title
-	if err := chat_repo.Session().Update(ctx, sess); err != nil {
+	if _, err := chat_repo.Session().UpdateTitle(ctx, req.SessionID, title, chat_entity.TitleSourceCustom, false); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
+	s.emitSessionTitle(ctx, req.SessionID, title)
+	s.syncSessionTitleToRuntime(ctx, sess, title)
 	return &RenameResponse{}, nil
 }
 
@@ -290,6 +291,9 @@ func (s *chatSvc) createUserChatSession(ctx context.Context, req *EnsureSessionR
 	}
 	if err := chat_repo.Session().Create(ctx, sess); err != nil {
 		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", req.AgentID))
+	}
+	if s.emitter != nil {
+		s.emitter.Emit(ctx, SessionsChangedEvent, sess.ID)
 	}
 	return &EnsureSessionResponse{SessionID: sess.ID, Created: true}, nil
 }

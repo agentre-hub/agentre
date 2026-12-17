@@ -155,8 +155,16 @@ func tableOf(kind string) (string, error) {
 		return "issues", nil
 	case syncwire.KindIssueLabel:
 		return "issue_labels", nil
+	case syncwire.KindAutomation:
+		return "automations", nil
 	case syncwire.KindMemory:
 		return "memories", nil
+	case syncwire.KindPluginSource:
+		return "plugin_sources", nil
+	case syncwire.KindPlugin:
+		return "plugins", nil
+	case syncwire.KindWebApp:
+		return "web_apps", nil
 	case syncwire.KindEngineProfile:
 		return "engine_profiles", nil
 	case syncwire.KindDevicePref:
@@ -269,6 +277,12 @@ func hasStatusColumn(kind string) bool {
 	}
 }
 
+// hasLocalOnlyColumn 报告某张同步表是否带 local_only 列（目前仅 plugins）。
+// local_only = 1 的「仅此设备」插件永不归入任何账号、永不上行，也不受换账号重置影响。
+func hasLocalOnlyColumn(kind string) bool {
+	return kind == syncwire.KindPlugin
+}
+
 func (r *syncStateRepo) ClaimForAccount(ctx context.Context, kind string, accountID int64) ([]ClaimedRow, error) {
 	table, err := tableOf(kind)
 	if err != nil {
@@ -293,6 +307,9 @@ func (r *syncStateRepo) ClaimForAccount(ctx context.Context, kind string, accoun
 		Where("(sync_account_id = 0 OR sync_account_id <> ?) AND sync_deleted_at = 0", accountID)
 	if hasStatusColumn(kind) {
 		query = query.Where("status = ?", consts.ACTIVE)
+	}
+	if hasLocalOnlyColumn(kind) {
+		query = query.Where("local_only = ?", false)
 	}
 	var rows []struct {
 		LocalID       int64  `gorm:"column:id"`
@@ -425,6 +442,9 @@ func (r *syncStateRepo) ResetVersions(ctx context.Context, kind string) error {
 	if hasStatusColumn(kind) {
 		query = query.Where("status = ?", consts.ACTIVE)
 	}
+	if hasLocalOnlyColumn(kind) {
+		query = query.Where("local_only = ?", false)
+	}
 	return query.Update("sync_version", 0).Error
 }
 
@@ -443,6 +463,9 @@ func (r *syncStateRepo) ListUnversioned(ctx context.Context, kind string, accoun
 		Where("sync_account_id = ? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''", accountID)
 	if hasStatusColumn(kind) {
 		query = query.Where("status = ?", consts.ACTIVE)
+	}
+	if hasLocalOnlyColumn(kind) {
+		query = query.Where("local_only = ?", false)
 	}
 	var rows []struct {
 		SyncID string `gorm:"column:sync_id"`
@@ -479,10 +502,13 @@ func (r *syncStateRepo) ListUnsyncedTombstones(
 		SyncID      string `gorm:"column:sync_id"`
 		SyncVersion int64  `gorm:"column:sync_version"`
 	}
-	if err := db.Ctx(ctx).Table(table).
+	query := db.Ctx(ctx).Table(table).
 		Where("sync_account_id = ? AND sync_version != 0 AND sync_deleted_at = 0 AND sync_id != ''", accountID).
-		Where("status = ?", consts.DELETE).
-		Select("sync_id", "sync_version").Scan(&rows).Error; err != nil {
+		Where("status = ?", consts.DELETE)
+	if hasLocalOnlyColumn(kind) {
+		query = query.Where("local_only = ?", false)
+	}
+	if err := query.Select("sync_id", "sync_version").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]ClaimedRow, 0, len(rows))

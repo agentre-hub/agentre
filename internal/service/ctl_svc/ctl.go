@@ -45,6 +45,10 @@ type ctlSvc struct {
 	external  ExternalApprovals
 	// gitCreds 换取仅限 /git/* 的短期凭据；nil 时默认回落到 ServerGitCredentialMinter()。
 	gitCreds GitCredentialMinter
+	// apps 是本机程序应用管理器（供 create/list/update/delete app 使用）。
+	apps AppGateway
+	// ext 是应用与插件专用身份（agx_…）的验签、策略与宿主端口。
+	ext *ctlExtIdentity
 	// endpoint 是注入会话的控制 API base URL；空 = 还没发布，不签会话凭证。
 	endpoint string
 	// uploads 是跨请求的分块上传会话与上传记录：ControlHandler 每个请求现建 ctlHandler，
@@ -76,6 +80,24 @@ func (s *ctlSvc) RegisterDeps(agents AgentGateway, projects ProjectGateway, chat
 func (s *ctlSvc) RegisterResources(r Resources) {
 	s.mu.Lock()
 	s.resources = r
+	s.mu.Unlock()
+}
+
+// RegisterApps 注册本机程序应用管理器，供 agrctl 管理本机程序应用。
+func (s *ctlSvc) RegisterApps(apps AppGateway) {
+	s.mu.Lock()
+	s.apps = apps
+	s.mu.Unlock()
+}
+
+// RegisterExtIdentity 注册应用与插件专用身份的验签、策略与宿主端口。
+func (s *ctlSvc) RegisterExtIdentity(cfg ExtIdentityConfig) {
+	s.mu.Lock()
+	if cfg.Verifier == nil && cfg.Policy == nil && cfg.Host == nil {
+		s.ext = nil
+	} else {
+		s.ext = newCtlExtIdentity(cfg)
+	}
 	s.mu.Unlock()
 }
 
@@ -168,12 +190,16 @@ func (s *ctlSvc) SessionCredentials(agentID, sessionID int64) agentruntime.CtlCr
 func (s *ctlSvc) ControlHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
+		res := s.resources
+		if res.Apps == nil {
+			res.Apps = s.apps
+		}
 		h := &ctlHandler{
 			token: s.token, sessions: s.sessions,
-			agents: s.agents, projects: s.projects, chat: s.chat, resources: s.resources, cards: s.cards, dispatches: s.dispatches,
+			agents: s.agents, projects: s.projects, chat: s.chat, resources: res, cards: s.cards, dispatches: s.dispatches,
 			conversations: s.conversationsPort(),
 			approvals:     s.approvals, external: s.external, gitCreds: s.gitCreds,
-			uploads: s.uploads,
+			uploads: s.uploads, ext: s.ext,
 		}
 		s.mu.RUnlock()
 		h.ServeHTTP(w, r)

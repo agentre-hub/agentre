@@ -14,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // writePlan 是一次写请求在执行前就定下来的全部内容：交给网关的写入与变更清单。
@@ -36,17 +37,37 @@ func (h *ctlHandler) serveWrite(w http.ResponseWriter, r *http.Request, cred cre
 		h.writeResourceErr(w, r, err)
 		return
 	}
+	approval := approvalRequest{
+		toolName: "ctl_" + opName(plan.req.GetOp()) + "_" + kindNames[plan.req.GetKind()],
+		input:    approvalInput(plan.command, plan.change, plan.cascade),
+		execute: func(ctx context.Context, w http.ResponseWriter) (string, error) {
+			done, err := h.executeApproved(ctx, w, r, plan, caller)
+			if err != nil {
+				return "", err
+			}
+			return blocks.CtlResultText(done.change), nil
+		},
+	}
 	switch caller.Class {
 	case CallerHuman:
 		_ = h.executeAndRespond(r.Context(), w, r, plan, caller) // 结果已写进响应
 	case CallerSession:
-		h.approveInSession(w, r, plan, caller)
+		h.approveInSession(w, r, caller, approval)
 	default:
-		h.approveInDesktop(w, r, approvalInput(plan.command, plan.change, plan.cascade), plan.req.GetCallerInfo(),
-			func(ctx context.Context) {
-				_, _ = h.executeApproved(ctx, w, r, plan, caller) // 结果已写进响应
-			})
+		h.approveInDesktop(w, r, approval, callerInfoOf(plan.req.GetCallerInfo()))
 	}
+}
+
+// approvalRequest 是一次需要审批的动作：卡上写什么、批准之后执行什么。写操作与「立即运行 /
+// 试运行一条自动化」共用这一套分流——人工直接执行、会话里出审批卡、外部调用挂到桌面端弹窗；
+// 执行本身与卡上的结果行各由调用方给。
+type approvalRequest struct {
+	// toolName 是卡上的工具名（ctl_<op>_<kind> 这类写法）。
+	toolName string
+	// input 是卡的内容。
+	input blocks.CtlApprovalInput
+	// execute 执行这个动作并把结果写进响应，交回卡上的结果行（批准之后）。
+	execute func(ctx context.Context, w http.ResponseWriter) (result string, err error)
 }
 
 func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteRequest) (*writePlan, error) {
@@ -107,10 +128,21 @@ func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteReq
 	if op == agentrewire.CtlOp_CTL_OP_CREATE && kind == agentrewire.CtlKind_CTL_KIND_PROVIDER && next.GetProvider().GetEnabled() {
 		return nil, errBadRequest(i18n.T(ctx, code.LLMProviderCreateEnabled))
 	}
+	// 自动化的两个设备字段交来的可能是名字：在出审批之前解析成指纹——不认识 / 对上多台在这里
+	// 就是 422（不会让人先批准一条跑不到的自动化），网关也只认指纹。
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
+		if err := h.resolveAutomationDevices(ctx, next.GetAutomation(), plan.write.Cur.GetAutomation(), plan.write.Fields); err != nil {
+			return nil, err
+		}
+	}
 	plan.write.Next = next
 	change.Fields, err = nm.fieldChanges(kind, plan.write.Cur, next, fields)
 	if err != nil {
 		return nil, err
+	}
+	// 密钥环境变量的值也可能内嵌在脚本或提示词里：卡上显示的正文同样要抹掉。
+	if kind == agentrewire.CtlKind_CTL_KIND_AUTOMATION {
+		ctldoc.RedactAutomationChange(change, next.GetAutomation())
 	}
 	if plan.write.Cur != nil {
 		change.Name = nm.label(plan.write.Cur)
@@ -201,7 +233,7 @@ func (h *ctlHandler) await(ctx context.Context, ch <-chan bool) approvalOutcome 
 }
 
 // approveInSession 在 token 绑定的会话里出一张 toolKey=ctl 的审批卡，批准后才执行。
-func (h *ctlHandler) approveInSession(w http.ResponseWriter, r *http.Request, plan *writePlan, caller Caller) {
+func (h *ctlHandler) approveInSession(w http.ResponseWriter, r *http.Request, caller Caller, req approvalRequest) {
 	if h.approvals == nil {
 		writeErr(w, http.StatusServiceUnavailable, "control service not ready")
 		return
@@ -211,41 +243,45 @@ func (h *ctlHandler) approveInSession(w http.ResponseWriter, r *http.Request, pl
 	ch, err := h.approvals.BeginToolApproval(r.Context(), sessionID, &blocks.ToolApprovalBlock{
 		ToolKey:   agenttool.KeyCtl,
 		RequestID: requestID,
-		ToolName:  "ctl_" + opName(plan.req.GetOp()) + "_" + kindNames[plan.req.GetKind()],
-		ToolInput: approvalInput(plan.command, plan.change, plan.cascade).ToolInput(),
+		ToolName:  req.toolName,
+		ToolInput: req.input.ToolInput(),
 		Status:    "pending",
 	})
 	if err != nil {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("cannot ask for approval in session #%d: %v", sessionID, err))
 		return
 	}
-	finish := func(ctx context.Context, status, result string) {
-		if err := h.approvals.FinishToolApproval(ctx, sessionID, requestID, status, result); err != nil {
+	finish := func(ctx context.Context, status, result string, decision agenttool.Decision) {
+		if err := h.approvals.FinishToolApproval(ctx, sessionID, requestID, status, result, decision); err != nil {
 			logger.Ctx(ctx).Warn("ctl_svc.approveInSession: finish approval failed",
 				zap.Int64("sessionId", sessionID), zap.String("requestId", requestID), zap.Error(err))
 		}
 	}
 	announcePending(w, fmt.Sprintf("session=%d", sessionID))
-	switch h.await(r.Context(), ch) {
-	case outcomeApproved:
-		ctx := context.WithoutCancel(r.Context())
-		done, err := h.executeApproved(ctx, w, r, plan, caller)
-		if err != nil {
-			finish(ctx, "approved", "执行失败："+err.Error())
+	select {
+	case dec := <-ch:
+		// ctl 内置写操作不开放 session/always，非 deny 决议收敛为 once。
+		dec.Kind = agenttool.ClampDecision(dec.Kind, nil)
+		if !dec.Allowed() {
+			finish(r.Context(), "denied", "", dec)
+			writeErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
 			return
 		}
-		finish(ctx, "approved", blocks.CtlResultText(done.change))
-	case outcomeRejected:
-		finish(r.Context(), "denied", "")
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("rejected in session #%d", sessionID))
-	case outcomeGone:
-		finish(context.Background(), "expired", "") // 请求 ctx 已死
+		ctx := context.WithoutCancel(r.Context())
+		result, err := req.execute(ctx, w)
+		if err != nil {
+			finish(ctx, "approved", "执行失败："+err.Error(), dec)
+			return
+		}
+		finish(ctx, "approved", result, dec)
+	case <-r.Context().Done():
+		finish(context.Background(), "expired", "", agenttool.Decision{}) // 请求 ctx 已死
 	}
 }
 
-// approveInDesktop 把外部调用挂到桌面端待审批队列；批准后调 run 执行并写响应（run 的 ctx
-// 脱离请求的取消：人已经批准了，调用方断开也不中止写入）。不设时限，调用方断开即撤下。
-func (h *ctlHandler) approveInDesktop(w http.ResponseWriter, r *http.Request, input blocks.CtlApprovalInput, info *agentrewire.CtlCallerInfo, run func(ctx context.Context)) {
+// approveInDesktop 把外部调用挂到桌面端待审批队列；批准后执行（执行的 ctx 脱离请求的取消：
+// 人已经批准了，调用方断开也不中止它）。不设时限，调用方断开即撤下。
+func (h *ctlHandler) approveInDesktop(w http.ResponseWriter, r *http.Request, req approvalRequest, info *CallerInfo) {
 	if h.external == nil {
 		writeErr(w, http.StatusServiceUnavailable, "approval in the Agentre desktop is not available")
 		return
@@ -253,8 +289,8 @@ func (h *ctlHandler) approveInDesktop(w http.ResponseWriter, r *http.Request, in
 	requestID := uuid.NewString()
 	ch, err := h.external.Enqueue(r.Context(), ExternalApproval{
 		RequestID: requestID,
-		Input:     input,
-		Caller:    callerInfoOf(info),
+		Input:     req.input,
+		Caller:    info,
 	})
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "cannot ask for approval in the Agentre desktop: "+err.Error())
@@ -263,7 +299,7 @@ func (h *ctlHandler) approveInDesktop(w http.ResponseWriter, r *http.Request, in
 	announcePending(w, "desktop")
 	switch h.await(r.Context(), ch) {
 	case outcomeApproved:
-		run(context.WithoutCancel(r.Context()))
+		_, _ = req.execute(context.WithoutCancel(r.Context()), w)
 	case outcomeRejected:
 		writeErr(w, http.StatusForbidden, "rejected in the Agentre desktop")
 	case outcomeGone:

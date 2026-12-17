@@ -29,7 +29,7 @@ const (
 	StateTooLarge  = "too_large" // 服务端返回 413 超过上限：永不重试
 )
 
-// Attachment 对应 migrations/202612140201_reviews.go 建的 review_attachments 表。
+// Attachment 对应 migrations/202612170101_reviews.go 建的 review_attachments 表。
 type Attachment struct {
 	ID               int64  `gorm:"column:id;primaryKey;autoIncrement"`
 	SHA256           string `gorm:"column:sha256;uniqueIndex;not null"`

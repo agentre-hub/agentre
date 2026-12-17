@@ -57,6 +57,11 @@ type ChatPanelHeaderProps = {
   stopping?: boolean;
   onStop: (sessionId: number) => void;
   onRename: (session: ChatSessionDetail) => void;
+  /** 后端支持原生 AI 起标题（generate_title）时才显示菜单项。 */
+  canGenerateTitle?: boolean;
+  /** 手动触发「重新生成标题」在途，标题右侧显示小旋转图标。 */
+  titleRegenerating?: boolean;
+  onRegenerateTitle?: (sessionId: number) => void;
   onCopyLaunchCommand: (sessionId: number) => void;
   onDelete: (sessionId: number) => void;
 };
@@ -92,6 +97,9 @@ function ChatPanelHeader({
   stopping = false,
   onStop,
   onRename,
+  canGenerateTitle = false,
+  titleRegenerating = false,
+  onRegenerateTitle,
   onCopyLaunchCommand,
   onDelete,
 }: ChatPanelHeaderProps) {
@@ -254,6 +262,16 @@ function ChatPanelHeader({
         metaTestId="chat-header-meta"
         className="px-5"
         title={clampSessionTitle(title)}
+        onTitleDoubleClick={session ? () => onRename(session) : undefined}
+        titleTrailing={
+          titleRegenerating ? (
+            <LoaderCircle
+              data-testid="chat-header-title-regenerating"
+              className="size-3.5 animate-spin text-muted-foreground"
+              aria-hidden="true"
+            />
+          ) : null
+        }
         meta={metaParts}
         actions={
           /* role="toolbar" 只包这一组控件；标题与 meta 是内容，不在其中（决策 9 之外
@@ -324,6 +342,14 @@ function ChatPanelHeader({
                   <DropdownMenuItem onClick={() => onRename(session)}>
                     {t("chatPanel.actions.rename")}
                   </DropdownMenuItem>
+                  {canGenerateTitle && onRegenerateTitle ? (
+                    <DropdownMenuItem
+                      disabled={titleRegenerating}
+                      onClick={() => onRegenerateTitle(session.id)}
+                    >
+                      {t("chatPanel.actions.regenerateTitle")}
+                    </DropdownMenuItem>
+                  ) : null}
                   {(session.backendType === "claudecode" ||
                     session.backendType === "codex" ||
                     session.backendType === "piagent") && (

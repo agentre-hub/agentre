@@ -426,3 +426,38 @@ func TestResolveDesktop_GivenAStaleHandshakeFileThenDialingSaysTheDesktopIsNotRu
 		t.Fatalf("PostRaw to a stale handshake = %v, want ErrDesktopNotRunning", err)
 	}
 }
+
+func TestPostContext_PreservesServerErrorCodeAndAllowsLongWaitWithCancel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ctl/v1/busy":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":"busy: too many concurrent sessions (max 3)","code":"busy"}`))
+		case "/ctl/v1/plain":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"plain error"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	ep := Endpoint{Base: srv.URL, Token: "agx_test"}
+	err := ep.PostContext(context.Background(), "/ctl/v1/busy", map[string]any{}, nil)
+	var se *ServerError
+	if !errors.As(err, &se) {
+		t.Fatalf("err = %v, want *ServerError", err)
+	}
+	if se.Status != http.StatusTooManyRequests || se.Code != "busy" || se.Message != "busy: too many concurrent sessions (max 3)" {
+		t.Fatalf("ServerError = %+v", se)
+	}
+
+	err = ep.PostContext(context.Background(), "/ctl/v1/plain", map[string]any{}, nil)
+	se = nil
+	if !errors.As(err, &se) || se.Code != "" || se.Message != "plain error" {
+		t.Fatalf("plain ServerError = %+v (err=%v)", se, err)
+	}
+	if ctlHTTPClient.Timeout != 0 {
+		t.Fatalf("ctlHTTPClient.Timeout = %v, want 0 (no short timeout for 10m access waits)", ctlHTTPClient.Timeout)
+	}
+}

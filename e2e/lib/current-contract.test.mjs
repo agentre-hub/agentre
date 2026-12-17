@@ -298,6 +298,7 @@ test("Given automated E2E and formal verification guards, when their test lists 
     "lib/fake-sync-server.test.mjs",
     "lib/fork-oracle.test.mjs",
     "lib/guard-suite.test.mjs",
+    "lib/plugin-fixtures.test.mjs",
     "lib/run-context.test.mjs",
   ]);
   assert.equal(guardSuite.AUTOMATED_GUARD_TESTS.includes("lib/target.test.mjs"), false);
@@ -308,6 +309,7 @@ test("Given automated E2E and formal verification guards, when their test lists 
     "lib/fake-sync-server.test.mjs",
     "lib/fork-oracle.test.mjs",
     "lib/guard-suite.test.mjs",
+    "lib/plugin-fixtures.test.mjs",
     "lib/run-context.test.mjs",
     "lib/target.test.mjs",
   ]);
@@ -368,7 +370,15 @@ test("Given the dedicated E2E app generates ignored Wails bindings, when Wails a
 test("Given the replacement suite, when its public entries are inspected, then only unified automation and real verification remain", () => {
   assert.deepEqual(
     readdirSync(join(REPO_ROOT, "e2e", "tests")).filter((name) => name.endsWith(".spec.ts")).sort(),
-    ["desktop.spec.ts", "remote-peer.spec.ts", "review.spec.ts", "sync-client.spec.ts"],
+    [
+      "apps.spec.ts",
+      "cards.spec.ts",
+      "desktop.spec.ts",
+      "plugins.spec.ts",
+      "remote-peer.spec.ts",
+      "review.spec.ts",
+      "sync-client.spec.ts",
+    ],
   );
 
   const makefile = read("Makefile");

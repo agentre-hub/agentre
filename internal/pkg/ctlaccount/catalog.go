@@ -35,6 +35,14 @@ func NewResourceCatalog(post func(ctx context.Context, body []byte) ([]byte, err
 	return &ResourceCatalog{post: post, lists: map[agentrewire.CtlKind][]*agentrewire.CtlResource{}}
 }
 
+// serverMessageError 保持 Error() 为执行者原话，同时允许 errors.As 解出原始 *ctlclient.ServerError（含错误码）。
+type serverMessageError struct {
+	se *ctlclient.ServerError
+}
+
+func (e *serverMessageError) Error() string { return e.se.Message }
+func (e *serverMessageError) Unwrap() error { return e.se }
+
 // Call 发一次 Ctl* 请求。执行者的拒绝消息原样透出（spec：服务层的拒绝原样展示）。
 func (c *ResourceCatalog) Call(ctx context.Context, req *agentrewire.CtlRequest) (*agentrewire.CtlResponse, error) {
 	body, err := protojson.Marshal(req)
@@ -45,7 +53,7 @@ func (c *ResourceCatalog) Call(ctx context.Context, req *agentrewire.CtlRequest)
 	if err != nil {
 		var se *ctlclient.ServerError
 		if errors.As(err, &se) {
-			return nil, errors.New(se.Message)
+			return nil, &serverMessageError{se: se}
 		}
 		return nil, err
 	}
@@ -141,6 +149,8 @@ func (c *ResourceCatalog) Matches(kind agentrewire.CtlKind, it *agentrewire.CtlR
 		// 按第一个 / 切：前面是提供方，后面整段是 ModelID（ModelID 自己可以带 /）。
 		provider, modelID, _ := strings.Cut(ref, "/")
 		return d.Name == modelID && c.Path(agentrewire.CtlKind_CTL_KIND_PROVIDER, d.ProviderID) == provider
+	case agentrewire.CtlKind_CTL_KIND_APP:
+		return d.StringID == ref || d.Name == ref
 	default:
 		return d.Name == ref
 	}
@@ -196,6 +206,10 @@ func KindName(kind agentrewire.CtlKind) string {
 		return "engine"
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return "memory"
+	case agentrewire.CtlKind_CTL_KIND_APP:
+		return "app"
+	case agentrewire.CtlKind_CTL_KIND_AUTOMATION:
+		return "automation"
 	}
 	return "resource"
 }
@@ -203,6 +217,7 @@ func KindName(kind agentrewire.CtlKind) string {
 // Doc 是各类资源文档的共同投影，供定位与展示使用。
 type Doc struct {
 	ID         int64
+	StringID   string
 	Name       string
 	ParentID   int64
 	ProviderID int64
@@ -227,6 +242,10 @@ func DocOf(r *agentrewire.CtlResource) Doc {
 	case *agentrewire.CtlResource_Memory:
 		// 记忆没有名字：按编号定位，名字一栏放摘要只供展示。
 		return Doc{ID: d.Memory.GetId(), Name: d.Memory.GetSummary()}
+	case *agentrewire.CtlResource_App:
+		return Doc{StringID: d.App.GetId(), Name: d.App.GetName()}
+	case *agentrewire.CtlResource_Automation:
+		return Doc{ID: d.Automation.GetId(), Name: d.Automation.GetName()}
 	}
 	return Doc{}
 }

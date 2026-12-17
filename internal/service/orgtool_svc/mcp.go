@@ -26,13 +26,13 @@ func (s *orgtoolSvc) newMCPServer() *agenttool.Server {
 		},
 		Read: map[string]agenttool.ReadHandler{"org_get": s.handleOrgGet},
 		Write: &agenttool.WriteGate{
-			Begin: func(ctx context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan bool, error) {
+			Begin: func(ctx context.Context, sessionID int64, requestID, tool string, input map[string]any) (<-chan agenttool.Decision, error) {
 				return s.approval.BeginToolApproval(ctx, sessionID, &blocks.ToolApprovalBlock{
 					ToolKey: agenttool.KeyOrg, RequestID: requestID, ToolName: tool, ToolInput: input, Status: "pending",
 				})
 			},
-			Finish: func(ctx context.Context, sessionID int64, requestID, status, result string) error {
-				return s.approval.FinishToolApproval(ctx, sessionID, requestID, status, result)
+			Finish: func(ctx context.Context, sessionID int64, requestID, status, result string, decision agenttool.Decision) error {
+				return s.approval.FinishToolApproval(ctx, sessionID, requestID, status, result, decision)
 			},
 			Exec: s.execWriteTool,
 		},
