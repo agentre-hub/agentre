@@ -19,10 +19,15 @@ var errRefMissing = errors.New("sync: referenced object has not arrived yet")
 //   - Kind + SyncID：同步组里的另一个对象，解析成接收端的本地自增 ID；
 //   - Fingerprint：一台 agentred，解析成本机 paired_agentreds 里同指纹那行的本地 ID
 //     （R2b：本机没有配对它时解析不出）。
+//
+// Optional 标记「解析不出也要把本行落下来」的软引用：审阅引用的 Agent 与任务就是
+// 这一类——本机不认识那个 Agent，不代表账号里没有它，把整条审阅按 R2a 暂缓反而让
+// 用户看不到本该能读的审阅；原样保留的同步标识让下一次推送不会把引用擦成空串。
 type ref struct {
 	Kind        string
 	SyncID      string
 	Fingerprint string
+	Optional    bool
 }
 
 func (r ref) key() string {
@@ -60,6 +65,19 @@ type adapter interface {
 	children(ctx context.Context, syncID string) ([]relatedRow, error)
 }
 
+// localCascader 是删除路径的另一半：children 决定哪些墓碑要上行，cascadeLocal 决定
+// 本机这一侧哪些行随之消失或断链。两者分开是因为本机删除与远端墓碑到达走的是两条
+// 路——远端墓碑在 remove 里自己级联，本地删除没有任何域服务会替同步层做这件事
+// （审阅模块在这一轮里还没有服务层），而「删了项目，名下审阅还留在界面上」不是可以
+// 留给下一次同步去收拾的状态。
+//
+// 它不属于同步：未登录时本机删除同样要跑它（R12 说的是不上云，不是不清理）。
+// 返回的 updated 是本机级联改写了同步内容、因此需要以 OpUpdate 推回账号的关联行
+// （例如本机删任务清掉了审阅的 issue_sync_id，账号副本不能继续指着已删任务）。
+type localCascader interface {
+	cascadeLocal(ctx context.Context, syncID string) (updated []relatedRow, err error)
+}
+
 // baseAdapter 给不需要从属行 / 子行的对象类型兜底。
 type baseAdapter struct{}
 
@@ -91,6 +109,11 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&labelAdapter{},
 		&issueAdapter{},
 		&issueLabelAdapter{},
+		&reviewAdapter{},
+		&reviewActivityAdapter{},
+		&reviewThreadAdapter{},
+		&reviewCommentAdapter{},
+		&reviewMarkAdapter{},
 	}
 	out := make(map[string]adapter, len(list))
 	for _, a := range list {
@@ -122,6 +145,9 @@ func resolveRefs(ctx context.Context, refs []ref) (map[string]int64, ref, error)
 			return nil, ref{}, err
 		}
 		if id == 0 {
+			if r.Optional {
+				continue
+			}
 			return nil, r, errRefMissing
 		}
 		out[r.key()] = id

@@ -110,7 +110,23 @@
       "viewLabel": "显示方式",
       "viewTree": "按目录显示",
       "viewList": "按列表显示",
-      "notARepo": "这个目录不是 git 仓库，无法列出改动"
+      "notARepo": "这个目录不是 git 仓库，无法列出改动",
+      "startReview": "发起审阅",
+      "startReviewFailed": "无法发起审阅",
+      "reviewDisabledNoProject": "当前会话未归属项目，无法发起审阅",
+      "reviewDisabledNotRepo": "当前目录不是 git 仓库，无法发起审阅"
+    },
+    "review": {
+      "label": "审阅",
+      "arrangeFailed": "发送「整理成审阅」请求失败",
+      "openMessageFailed": "无法打开该审阅",
+      "openMessageNotFound": "该审阅已不存在",
+      "arrangeUnavailable": {
+        "builtin": "内置后端不支持运行 agrctl",
+        "codexReadOnly": "Codex 只读沙箱下无法运行 agrctl",
+        "noBackend": "当前会话未配置可运行 agrctl 的引擎",
+        "unsupported": "当前会话的引擎无法运行 agrctl"
+      }
     },
     "row": {
       "menu": "更多操作",

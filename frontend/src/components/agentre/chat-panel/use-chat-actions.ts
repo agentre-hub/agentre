@@ -99,6 +99,11 @@ type UseChatActionsOptions = {
   execDevice: string;
   /** 新会话「这次改用」的引擎配置；0 = 成员生效的那份。仅首发随 Send 透传。 */
   engineProfileId: number;
+  /**
+   * 看板任务「开始会话」的任务 id；仅首发随 Send 透传，后端据此在首轮附上交付审阅的开工
+   * 说明。省略或 0 = 普通会话。
+   */
+  issueId?: number;
   providerKey: string;
   modelKey: string;
   cliModelMode?: string;
@@ -168,6 +173,7 @@ function useChatActions({
   newSessionTarget,
   execDevice,
   engineProfileId,
+  issueId = 0,
   providerKey,
   modelKey,
   cliModelMode,
@@ -274,6 +280,7 @@ function useChatActions({
         ...(targetSessionId === 0 && engineProfileId > 0
           ? { engineProfileId }
           : {}),
+        ...(targetSessionId === 0 && issueId > 0 ? { issueId } : {}),
         ...(targetSessionId === 0 && newSessionCwd
           ? { cwd: newSessionCwd }
           : {}),

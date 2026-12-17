@@ -247,6 +247,30 @@ order, at the start of the next one.
   (`commands.md` has the output shapes). From inside an Agentre session you can read, but
   `answer` is refused: pending items are answered by a person or by a program outside a session.
 
+## Reviews
+
+Use reviews to deliver finished work — either a committed code branch or a non-code deliverable
+(design doc, report, screenshots) — so a person or reviewer agent can inspect it, comment, and
+approve it in Agentre.
+
+- **When to create a review**: after committing your branch changes, run `create review` (inside
+  a session, project, directory, current branch and origin session are inferred automatically).
+  For non-code deliverables, pass `--no-code` with `--note`, `--checklist` and/or `--attach`.
+- **Writing a judgeable checklist (`--checklist FILE|-`)**: pass a JSON array of items
+  `{"id?","title","note","state":"done|partial|skipped","reason","evidence":[{"kind":"attachment|file|commit","ref","label"}]}`.
+  Break deliverables into concrete, verifiable items; `partial` and `skipped` require a `reason`;
+  attach `evidence` pointing to the relevant files, commits or attachments so each item can be
+  marked `approved` or `changes` independently.
+- **Attachments**: pass `--attach <file>` (repeatable, up to 25 MiB per file) on `create review`,
+  `--ready`, `--comment`, `--reply` or `--submit`. Fetch any attachment mentioned in a review
+  with `get attachment <id> -o <path|->`.
+- **Answering comments and requesting re-review**: read open threads with
+  `get review <ref> --unresolved`, reply directly in each thread with
+  `update review <ref> --reply <thread> --body <text>` (replies only count as part of the thread
+  when posted via `--reply`), then deliver the next round with
+  `update review <ref> --ready [--note ...] [--checklist ...] [--attach ...] [--remove-attach ...]`.
+- Review actions by agents run without an approval prompt, except `--merge` and `--close`.
+
 ## Running as an ACP agent (`agrctl acp`)
 
 Besides controlling the desktop, `agrctl` can itself run as an **ACP v1 agent** on stdio. An

@@ -32,6 +32,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	watcher "github.com/agentre-hub/agentre/internal/service/remote_device_watcher_svc"
+	"github.com/agentre-hub/agentre/internal/service/review_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -121,6 +122,13 @@ type App struct {
 
 	lastImportPath   string
 	lastImportPathMu sync.Mutex
+
+	// reviewAttachmentsMu 保护审阅附件的本机回环 HTTP 服务与分块上传临时状态（懒初始化，
+	// 零值 App 也能用；退出时由 closeReviewAttachments 回收）。
+	reviewAttachmentsMu sync.Mutex
+	reviewAttServer     *reviewAttachmentServer
+	reviewAttToken      string
+	reviewUploads       map[string]*reviewUploadState
 }
 
 // AppInfo contains build and runtime metadata exposed to the frontend.
@@ -200,6 +208,7 @@ func (a *App) Startup(ctx context.Context) {
 	// chat_svc，只要 a.ctx 就绪即可推事件（ctl_svc.RegisterDeps 在 registerChatService
 	// 里另外接，互不影响）。
 	a.registerCtlExternalApprovals()
+	a.registerHostingService()
 	// 自动化的调度排在聊天服务注册与启动清理之后：恢复「运行中 / 等你处理」的记录要跟会话，
 	// 而那时 chat_svc 才刚就绪。运行记录 / 定义的变化推给界面（定时与远程触发没有用户操作）。
 	if svc := automation_svc.Automation(); svc != nil {
@@ -268,6 +277,10 @@ func (a *App) Startup(ctx context.Context) {
 	sync_svc.SetConfigChangeEmitter(func(kinds []string) {
 		wailsruntime.EventsEmit(a.ctx, sync_svc.ConfigChangedEvent, kinds)
 	})
+	// 审阅关联会话的实时态（等批准 / 提问、恢复运行、轮次结束）走自己的事件，只唤醒审阅界面。
+	review_svc.SetLiveEmitter(func() {
+		wailsruntime.EventsEmit(a.ctx, review_svc.LiveChangedEvent)
+	})
 
 	// Remote device watcher：注入 wails 事件 emitter,Boot 拉起所有 ACTIVE 设备的 watcher。
 	// 顺带把 device online/offline 事件接到 cc_usage_svc(动态起/停 per-device 配额 ticker)。
@@ -335,6 +348,8 @@ func (a *App) onRemoteDeviceOnline(id int64, online bool) {
 	if !online {
 		return
 	}
+	// 设备重新上线后异步补齐托管项目的 agentre remote（幂等、限频、不阻塞 watcher）。
+	ensureDeviceRemotesAsync(id)
 	svc := chat_svc.Chat()
 	if svc == nil {
 		return
@@ -561,6 +576,7 @@ func (a *App) cleanupResources(ctx context.Context) {
 	if a.terminalSvc != nil {
 		a.terminalSvc.Shutdown()
 	}
+	a.closeReviewAttachments()
 	// 优雅停止全部插件与本机程序应用子进程、事件发布器与回环监听，不留孤儿进程。
 	_ = bootstrap.AppShutdown(ctx)
 	_ = bootstrap.PluginShutdown(ctx)

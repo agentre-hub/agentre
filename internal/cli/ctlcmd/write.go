@@ -145,6 +145,16 @@ func runWrite(verb string, args []string, s *sys) error {
 	if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
 		return usageErrorf("%s needs a resource: %s", verb, kindNames())
 	}
+	if isReviewResource(rest[0]) {
+		switch verb {
+		case "create":
+			return runCreateReview(args, rest[1:], s)
+		case "update":
+			return runUpdateReview(args, rest[1:], s)
+		default:
+			return usageErrorf("reviews cannot be deleted; use 'agrctl update review <ref> --close'")
+		}
+	}
 	spec := lookupKind(rest[0])
 	if spec == nil {
 		return usageErrorf("unknown resource %q (one of: %s)", rest[0], kindNames())

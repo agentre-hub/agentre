@@ -160,6 +160,8 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.serveConsoleAutomationRun(w, r, owner, body)
 	case ctlSendPath:
 		p.serveConsoleSend(w, r, owner, body)
+	case ctlGitCredentialPath:
+		p.serveConsoleGitCredential(w, r)
 	default:
 		if isConsoleReadPath(r.URL.Path) {
 			p.serveConsoleRead(w, r, owner, r.URL.Path, body)
@@ -326,8 +328,8 @@ func logCtlNotBound(ctx context.Context, where string, owner ctlSession, reason 
 }
 
 // needsCtlApproval 判断转发前是否先替桌面端报出等待行：要审批的资源写入，以及每一次运行
-// （转发时携带的是桌面端自己的会话 token，桌面端会在那条会话里出审批卡）。记忆写入免审批，
-// 读请求不需要。
+// （转发时携带的是桌面端自己的会话 token，桌面端会在那条会话里出审批卡）。记忆写入与非破坏性
+// 审阅动作免审批，审阅的 merge / close 沿用破坏性写入规则需要审批；读请求不需要。
 func needsCtlApproval(path string, body []byte) bool {
 	if path == ctlAutomationRunPath {
 		return true
@@ -335,14 +337,32 @@ func needsCtlApproval(path string, body []byte) bool {
 	return path == ctlResourcesPath && awaitsCtlApproval(body)
 }
 
-// awaitsCtlApproval 判断请求是不是一次要审批的写入(要发等待行)。记忆写入在会话里免审批
-// (spec 2026-11-11 决策 10),由桌面端直接执行,不发。解不开的正文交给执行者报错。
+// awaitsCtlApproval 判断请求是不是一次要审批的写入(要发等待行)。记忆写入与非破坏性审阅动作
+// 在会话里免审批,由桌面端直接执行,不发;审阅的 merge / close 沿用破坏性写入规则,需要审批。
+// 解不开的正文交给执行者报错。
 func awaitsCtlApproval(body []byte) bool {
 	var req agentrewire.CtlRequest
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, &req); err != nil {
 		return false
 	}
+	if _, destructive := destructiveReviewAction(req.GetReviewAction()); destructive {
+		return true
+	}
 	return req.GetWrite() != nil && req.GetWrite().GetKind() != agentrewire.CtlKind_CTL_KIND_MEMORY
+}
+
+func destructiveReviewAction(act *agentrewire.CtlReviewAction) (string, bool) {
+	if act == nil {
+		return "", false
+	}
+	switch act.GetAction().(type) {
+	case *agentrewire.CtlReviewAction_Merge:
+		return "merge", true
+	case *agentrewire.CtlReviewAction_Close:
+		return "close", true
+	default:
+		return "", false
+	}
 }
 
 // ── 控制台拥有的会话 ─────────────────────────────────────────────────────────
@@ -351,6 +371,14 @@ func (p *ctlProxy) serveConsoleResources(w http.ResponseWriter, r *http.Request,
 	var req agentrewire.CtlRequest
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, &req); err != nil {
 		writeCtlErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if actionName, destructive := destructiveReviewAction(req.GetReviewAction()); destructive {
+		if owner.turn == nil {
+			writeCtlErr(w, http.StatusConflict, "cannot ask for approval in this session: no turn is running")
+			return
+		}
+		p.approveConsoleReviewAction(w, r, owner, req.GetReviewAction(), actionName, body)
 		return
 	}
 	write := req.GetWrite()
@@ -363,6 +391,32 @@ func (p *ctlProxy) serveConsoleResources(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	p.approveConsoleWrite(w, r, owner, write, body)
+}
+
+// approveConsoleReviewAction 对控制台会话里的破坏性审阅动作（merge / close）出审批卡，
+// 批准后原样转发给 server。
+func (p *ctlProxy) approveConsoleReviewAction(w http.ResponseWriter, r *http.Request, owner ctlSession, act *agentrewire.CtlReviewAction, actionName string, body []byte) {
+	after := actionName
+	card := &transcriptblocks.ToolApprovalBlock{
+		ToolKey:   agenttool.KeyCtl,
+		RequestID: uuid.NewString(),
+		ToolName:  "ctl_" + actionName + "_review",
+		ToolInput: transcriptblocks.CtlApprovalInput{
+			Command: fmt.Sprintf("agrctl update review %s --%s", act.GetRef(), actionName),
+			Changes: []transcriptblocks.CtlApprovalChange{{
+				Op:   "update",
+				Kind: "review",
+				Name: act.GetRef(),
+				Fields: []transcriptblocks.CtlApprovalField{{
+					Field: "action",
+					After: &after,
+				}},
+			}},
+		}.ToolInput(),
+		Status: "pending",
+	}
+	p.consoleApproval(w, r, owner, serverResourcesPath, body, card,
+		func(_ []byte) string { return fmt.Sprintf("已执行 review %s (%s)", act.GetRef(), actionName) })
 }
 
 // consoleRunRequest 是运行请求里代理要看的那几项（其余原样交给 server）。

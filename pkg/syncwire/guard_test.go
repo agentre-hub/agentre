@@ -254,6 +254,59 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 			values: map[string]any{"reach": map[string]any{"mode": "devices", "devices": []string{"sha256:dev-a"}}},
 		},
 		{
+			kind: syncwire.KindReview,
+			empty: map[string]any{
+				"project_sync_id": "",
+				"status":          "",
+			},
+			values: map[string]any{
+				"project_sync_id": "proj-1",
+				"status":          "pending",
+			},
+		},
+		{
+			kind: syncwire.KindReviewActivity,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"kind":           "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"kind":           "created",
+			},
+		},
+		{
+			kind: syncwire.KindReviewThread,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"anchor":         "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"anchor":         "code",
+			},
+		},
+		{
+			kind: syncwire.KindReviewComment,
+			empty: map[string]any{
+				"review_sync_id": "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+			},
+		},
+		{
+			kind: syncwire.KindReviewMark,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"item_id":        "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"item_id":        "item-1",
+			},
+		},
+		{
 			kind: syncwire.KindAutomation,
 			empty: map[string]any{
 				"enabled":                      false,

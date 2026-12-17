@@ -1,6 +1,14 @@
 package wirecall
 
-import "github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+import (
+	"time"
+
+	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+)
+
+// gitNetworkCallTimeout 略大于被调端 2 分钟的网络操作预算，确保未显式设 deadline 的
+// 调用方不会被连接的 DefaultCallTimeout（60s）提前掐断。
+const gitNetworkCallTimeout = 2*time.Minute + 15*time.Second
 
 // 本文件是配对表本身:一个方法一行。顺序按域分组,与 wire.proto 里 RpcMethod 的
 // 分组一致。加一个 RPC 方法就在这里加一行 —— 漏了的话 wirecall 的完备性守卫判红。
@@ -100,6 +108,23 @@ var WorkspaceFsSearchFiles = Define[*agentrewire.WorkspaceFsSearchFilesRequest](
 
 var WorkspaceFsStat = Define[*agentrewire.WorkspaceFsStatRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT,
 	func() *agentrewire.WorkspaceFsStatResponse { return &agentrewire.WorkspaceFsStatResponse{} })
+
+var WorkspaceFsGitHeads = Define[*agentrewire.WorkspaceFsGitHeadsRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_HEADS,
+	func() *agentrewire.WorkspaceFsGitHeadsResponse { return &agentrewire.WorkspaceFsGitHeadsResponse{} })
+
+var WorkspaceFsGitRange = Define[*agentrewire.WorkspaceFsGitRangeRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_RANGE,
+	func() *agentrewire.WorkspaceFsGitRangeResponse { return &agentrewire.WorkspaceFsGitRangeResponse{} })
+
+var WorkspaceFsGitFileAt = Define[*agentrewire.WorkspaceFsGitFileAtRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT,
+	func() *agentrewire.WorkspaceFsGitFileAtResponse { return &agentrewire.WorkspaceFsGitFileAtResponse{} })
+
+var WorkspaceFsGitMerge = DefineWithMinTimeout[*agentrewire.WorkspaceFsGitMergeRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_MERGE, gitNetworkCallTimeout,
+	func() *agentrewire.WorkspaceFsGitMergeResponse { return &agentrewire.WorkspaceFsGitMergeResponse{} })
+
+var WorkspaceFsGitSyncRemote = DefineWithMinTimeout[*agentrewire.WorkspaceFsGitSyncRemoteRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE, gitNetworkCallTimeout,
+	func() *agentrewire.WorkspaceFsGitSyncRemoteResponse {
+		return &agentrewire.WorkspaceFsGitSyncRemoteResponse{}
+	})
 
 // ── 终端 ────────────────────────────────────────────────────────
 

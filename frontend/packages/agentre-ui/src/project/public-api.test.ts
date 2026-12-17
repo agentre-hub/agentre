@@ -61,6 +61,11 @@ describe("项目这一面的对外契约", () => {
       "ProjectFieldValues",
       "ProjectWriteOutcome",
       "ProjectWriteFailure",
+      // 「Agentre 托管」那一节（规格 2026-12-10）：两端的适配器都得说得出这三样
+      "ProjectHostingPort",
+      "ProjectHostingView",
+      "ProjectHostingAction",
+      "ProjectHostingOutcome",
       "ProjectCreatePorts",
       "ProjectDeletePorts",
       "ProjectHeaderActionsProps",

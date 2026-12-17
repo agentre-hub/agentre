@@ -160,6 +160,10 @@
           "hint": "Board / task list",
           "label": "Switch to Board"
         },
+        "reviews": {
+          "hint": "Deliverable and branch reviews",
+          "label": "Switch to Reviews"
+        },
         "org": {
           "hint": "Org chart and Agent roles",
           "label": "Switch to Organization"
@@ -221,6 +225,10 @@
         "relations": {
           "hint": "Same as clicking its icon on the tool window strip",
           "label": "Show / Hide Relations"
+        },
+        "review": {
+          "hint": "Same as clicking its icon on the tool window strip",
+          "label": "Show / Hide Review"
         },
         "returnFocus": {
           "hint": "Moves focus from a tool window back to the input box",

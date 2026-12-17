@@ -39,3 +39,11 @@ func TestErrScopeDenied_GivenAMissingScope_ThenCarriesItsOwnCodeAndNamesTheScope
 	require.Equal(t, "token lacks scope chat", err.Error())
 	require.NotEqual(t, rpcerror.CodeUnauthorized, err.Code)
 }
+
+func TestIsMethodNotFound_GivenWrappedOrDirectMethodNotFound_ThenClassifiesForUpgrade(t *testing.T) {
+	require.True(t, rpcerror.IsMethodNotFound(rpcerror.ErrMethodNotFound))
+	require.True(t, rpcerror.IsMethodNotFound(fmt.Errorf("remote git heads: %w", &rpcerror.Error{Code: rpcerror.CodeMethodNotFound, Message: "method not found"})))
+	require.False(t, rpcerror.IsMethodNotFound(rpcerror.ErrInvalidParams))
+	require.False(t, rpcerror.IsMethodNotFound(errors.New("other")))
+	require.False(t, rpcerror.IsMethodNotFound(nil))
+}

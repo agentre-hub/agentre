@@ -44,6 +44,7 @@ import { BoardModelPill } from "./board/model-pill";
 import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
 import { planStartSession } from "./board/start-session";
 import { useBoardDrag } from "./board/use-board-drag";
+import { useIssueReviews } from "./board/use-issue-reviews";
 import { useIssueSessions } from "./board/use-issue-sessions";
 
 /** 任务表单里的执行字段：共享包的端口只画 pill，值留在宿主这一层。 */
@@ -177,15 +178,15 @@ function IssuesPage() {
     [navigate],
   );
 
-  const sessionsOf = useIssueSessions(
-    React.useMemo(
-      () =>
-        BOARD_STAGES.flatMap((stage) =>
-          (board.viewModel.columns[stage]?.cards ?? []).map((card) => card.id),
-        ),
-      [board.viewModel.columns],
-    ),
+  const visibleIssueIds = React.useMemo(
+    () =>
+      BOARD_STAGES.flatMap((stage) =>
+        (board.viewModel.columns[stage]?.cards ?? []).map((card) => card.id),
+      ),
+    [board.viewModel.columns],
   );
+  const sessionsOf = useIssueSessions(visibleIssueIds);
+  const reviewsByIssue = useIssueReviews(visibleIssueIds);
   const viewModel = React.useMemo(
     () => ({
       ...board.viewModel,
@@ -198,14 +199,20 @@ function IssuesPage() {
               ...column,
               cards: column.cards.map((card) => {
                 const sessions = sessionsOf(card.id);
-                return sessions ? { ...card, sessions } : card;
+                const reviews = reviewsByIssue.get(card.id);
+                if (!sessions && !reviews) return card;
+                return {
+                  ...card,
+                  ...(sessions ? { sessions } : {}),
+                  ...(reviews ? { reviews } : {}),
+                };
               }),
             },
           ];
         }),
       ),
     }),
-    [board.viewModel, sessionsOf],
+    [board.viewModel, reviewsByIssue, sessionsOf],
   );
 
   const totals = board.viewModel.columns;
@@ -304,6 +311,8 @@ function IssuesPage() {
         ports={{
           onStartSession: startSession,
           onOpenSession: openLinkedSession,
+          onOpenReview: (reviewId) =>
+            navigate(`/reviews/${encodeURIComponent(reviewId)}`),
           onEdit: openTask,
           onDelete: (cardId) => void board.deleteTask(cardId),
           onMove: (cardId, stage) => void board.moveIssue(cardId, stage, 0),

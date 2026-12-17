@@ -41,6 +41,56 @@
       "members": "Members",
       "paths": "Machines and paths"
     },
+    "hosting": {
+      "title": "Agentre hosting",
+      "needLogin": "Sign-in required",
+      "loadFailed": "Couldn't read the hosting state.",
+      "enable": "Enable hosting",
+      "disable": "Disable hosting",
+      "repo": "Repository URL",
+      "upstream": "Upstream",
+      "upstreamPlaceholder": "https://github.com/org/repo.git",
+      "token": "Access token",
+      "tokenPlaceholder": "Access token for the upstream",
+      "tokenSet": "Set",
+      "tokenRemove": "Remove",
+      "httpsOnly": "The upstream URL must start with https://",
+      "lastSync": "Last sync",
+      "never": "Never synced",
+      "syncOk": "{{time}} · OK",
+      "syncFail": "{{time}} · failed: {{reason}}",
+      "syncNow": "Sync now",
+      "storage": "Storage",
+      "usage": "{{used}} / {{quota}}",
+      "machines": "Remote on each machine",
+      "remote": {
+        "ok": "Configured",
+        "conflict": "remote name conflict",
+        "missing": "Not configured"
+      },
+      "basePush": {
+        "empty": "The repository is still empty — push the base branch.",
+        "push": "Push",
+        "pushing": "Pushing…",
+        "problem": {
+          "no_machine": "No local or online machine path is available",
+          "no_commits": "Repository has no commits or branches yet",
+          "not_a_repo": "Directory is not a git repository",
+          "conflict": "Remote name conflict",
+          "auth_failed": "Authentication failed",
+          "network": "Network error",
+          "credential_failed": "Could not obtain a short-lived credential",
+          "push_failed": "Push failed",
+          "inspect_failed": "Could not inspect repository branches"
+        }
+      },
+      "deleteRepo": "Delete repository",
+      "deleteConfirm": "Delete the repository?",
+      "state": {
+        "enabled": "Enabled",
+        "disabled": "Not enabled"
+      }
+    },
     "field": {
       "parent": "Parent project",
       "noParent": "None (top level)"
@@ -184,6 +234,7 @@
     },
     "aria": "Board",
     "cardMenu": "Task actions",
+    "reviewChip": "Open review {{title}}",
     "startSession": "Start session",
     "edit": "Edit",
     "moveTo": "Move to",

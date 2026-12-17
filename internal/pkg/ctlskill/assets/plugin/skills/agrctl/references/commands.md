@@ -589,6 +589,32 @@ writes and sending, stopping or answering fail (exit `1`) with a message to use 
 credential instead. `memory` and a project's local `--path` are not available on the account;
 `--desktop` reaches the desktop.
 
+## Reviews
+
+```
+{{AGRCTL_PATH}} list reviews [--project <p>] [--status <s[,s]>] [-o json]
+{{AGRCTL_PATH}} get review <ref> [--unresolved] [-o json]
+{{AGRCTL_PATH}} get attachment <id> -o <path|-> [--force]
+{{AGRCTL_PATH}} create review [--title <t>] [--note <t|->|--note-file <f>] [--base <b>] [--source <s>] [--project <p>] [--reviewer <agent>]... [--issue <n>] [--no-code] [--attach <file>]... [--checklist <file|->]
+{{AGRCTL_PATH}} update review <ref> --ready [--note <t|->|--note-file <f>] [--checklist <file|->] [--attach <file>]... [--remove-attach <name>]...
+{{AGRCTL_PATH}} update review <ref> --comment [PATH:START[-END] | ATTACHMENT[:START[-END]] | ATTACHMENT@X,Y | note:START[-END] | item:<id>] [--side base] --body <t|-> [--attach <file>]...
+{{AGRCTL_PATH}} update review <ref> --reply <thread> --body <t|-> [--attach <file>]...
+{{AGRCTL_PATH}} update review <ref> --submit changes|approve [--body <t|->] [--attach <file>]... [--fixer <agent>]
+{{AGRCTL_PATH}} update review <ref> --mark <item>=approved|changes
+{{AGRCTL_PATH}} update review <ref> --resolve <thread> | --unresolve <thread>
+{{AGRCTL_PATH}} update review <ref> --close | --reopen | --merge [squash|merge]
+```
+
+`<ref>` is the local number (`7` or `#7`), full id, or short id. Inside an Agentre session,
+project, directory, source branch and origin session are inferred; outside a session `--project`
+is required. Exactly one action per `update review` call (conflicting flags exit `2`). `--body`
+and `--body-file` are aliases of `--note` and `--note-file`; `-` reads stdin. A line comment
+`PATH:START[-END]` targets the code file and falls back to a same-named attachment when the review
+has no such code file; a location without a line comments that attachment as a whole (code files
+only take lines); `attachment:NAME...` always targets the attachment. Business
+refusals exit `1` with the reason on stderr (and conflicting files on merge conflict). Agent
+review actions run without an approval prompt, except `--merge` and `--close`.
+
 ## `acp` (run as an ACP agent)
 
 `agrctl acp` is not a control command: it makes `agrctl` itself an **ACP v1 agent on stdio**

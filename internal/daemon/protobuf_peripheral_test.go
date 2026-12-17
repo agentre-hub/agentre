@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -12,8 +13,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/remotefs"
 	"github.com/agentre-hub/agentre/internal/daemon/workspacefs"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
+	"github.com/agentre-hub/agentre/pkg/gitkit"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
 func TestProtobufPeripheralMethodsPreserveNativeBinaryPayloads(t *testing.T) {
@@ -134,4 +137,69 @@ func TestDaemonProtobufRegistryIncludesStaticPeripheralMethods(t *testing.T) {
 		&agentrewire.SkillCommandsRequest{BackendType: "nonesuch"}, func() *agentrewire.SkillCommandsResponse { return &agentrewire.SkillCommandsResponse{} })
 	require.NoError(t, err)
 	require.Equal(t, "unsupported", commands.Discovery)
+}
+
+func TestDaemonProtobufRegistryServesReviewGitRPCs(t *testing.T) {
+	daemon, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(daemon.db) })
+
+	root := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...) //nolint:gosec // G204: 测试内常量参数
+		cmd.Dir = root
+		out, gerr := cmd.CombinedOutput()
+		require.NoError(t, gerr, "git %v: %s", args, string(out))
+	}
+	runGit("init", "-q", "-b", "main")
+	runGit("config", "user.email", "d@d")
+	runGit("config", "user.name", "d")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\n"), 0o600))
+	runGit("add", "a.txt")
+	runGit("commit", "-q", "-m", "init")
+	runGit("checkout", "-q", "-b", "feat/daemon")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "b.txt"), []byte("b\n"), 0o600))
+	runGit("add", "b.txt")
+	runGit("commit", "-q", "-m", "feat")
+
+	clientTransport, serverTransport := protobufTestPipePair()
+	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
+	server := protorpc.NewConn(serverTransport, daemon.protobufRegistry.Clone())
+	server.SetAuth(protorpc.AuthState{Authenticated: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go client.Serve(ctx)
+	go server.Serve(ctx)
+
+	heads, err := wirecall.WorkspaceFsGitHeads(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitHeadsRequest{Root: root})
+	require.NoError(t, err)
+	require.Equal(t, "main", heads.GetDefaultBase())
+
+	rng, err := wirecall.WorkspaceFsGitRange(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitRangeRequest{
+		Root: root, Base: "main", Head: "feat/daemon",
+	})
+	require.NoError(t, err)
+	require.Len(t, rng.GetFiles(), 1)
+
+	fileAt, err := wirecall.WorkspaceFsGitFileAt(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitFileAtRequest{
+		Root: root, Commit: rng.GetHead(), Path: "b.txt",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "b\n", string(fileAt.GetContent()))
+
+	merged, err := wirecall.WorkspaceFsGitMerge(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitMergeRequest{
+		Root: root, Base: "main", Source: "feat/daemon", ExpectedSource: rng.GetHead(),
+		Method: gitkit.MergeMethodSquash, Title: "Merge feat/daemon",
+	})
+	require.NoError(t, err)
+	require.Empty(t, merged.GetErrorCode())
+	require.Len(t, merged.GetMergedSha(), 40)
+
+	synced, err := wirecall.WorkspaceFsGitSyncRemote(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitSyncRemoteRequest{
+		Root: root, RemoteName: "agentre", Url: "https://app.agentrehub.com/git/p2.git",
+	})
+	require.NoError(t, err)
+	require.False(t, synced.GetConflict())
+	require.Empty(t, synced.GetErrorCode())
 }

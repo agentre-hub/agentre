@@ -20,6 +20,7 @@ describe("shortcut registry", () => {
       "nav.chat",
       "nav.projects",
       "nav.issues",
+      "nav.reviews",
       "nav.org",
       "nav.automations",
       "nav.memory",

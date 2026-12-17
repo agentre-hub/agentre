@@ -34,6 +34,15 @@ const MaxPayloadBytes int64 = 10 << 20
 // 事故防线;它照样生效,因为一条消息能带多少附件不该因为它这一轮恰好跑在哪儿而不同。
 const MaxAttachmentBytes int64 = MaxPayloadBytes * 2 / 3
 
+// CtlAttachmentChunkBytes 是一块 ctl 附件内容的字节上限,CtlAttachmentPut.data 与
+// CtlAttachmentGetResponse.data 共用这一个数。
+//
+// 它不取 MaxPayloadBytes 的量级:ctl 请求走的是账号服务端的 HTTP 接口(protojson),
+// 那里的请求体上限是 1 MiB,而 bytes 在 protojson 里按 base64 膨胀 4/3 —— 512 KiB 的
+// 原始字节加上元数据正好留得下余量。它同时远小于一条 wire 帧的预算,所以中继上的
+// agentred 只是原样转发,也不会因为一块附件把整条物理连接拆掉。
+const CtlAttachmentChunkBytes int64 = 512 << 10
+
 // PortForwardChunkBytes 是一条转发流上一块响应体分片的目标大小。
 //
 // 它离 MaxPayloadBytes 有两个数量级的余量,这是有意的:超限的后果不是「这一块没送

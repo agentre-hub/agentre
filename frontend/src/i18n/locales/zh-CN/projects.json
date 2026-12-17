@@ -22,7 +22,10 @@
       "linkFailed": "会话已创建，但没能关联到这个任务"
     },
     "deleted": "已删除「{{title}}」",
-    "undo": "撤销"
+    "undo": "撤销",
+    "startSession": {
+      "reviewHint": "完成后请通过 `agrctl create review` 提交带完成清单的审阅。"
+    }
   },
   "projectMerge": {
     "title": "合并「{{name}}」与另一个项目",

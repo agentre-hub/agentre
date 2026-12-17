@@ -8,6 +8,7 @@ import appsIcon from "@iconify-icons/tabler/apps";
 import boltIcon from "@iconify-icons/tabler/bolt";
 import brainIcon from "@iconify-icons/tabler/brain";
 import buildingCommunityIcon from "@iconify-icons/tabler/building-community";
+import gitPullRequestIcon from "@iconify-icons/tabler/git-pull-request";
 import layoutKanbanIcon from "@iconify-icons/tabler/layout-kanban";
 import messageCircleIcon from "@iconify-icons/tabler/message-circle";
 import puzzleIcon from "@iconify-icons/tabler/puzzle";
@@ -113,6 +114,11 @@ export const navItems: NavItem[] = [
     icon: layoutKanbanIcon,
   },
   {
+    path: "/reviews",
+    labelKey: "nav.reviews",
+    icon: gitPullRequestIcon,
+  },
+  {
     path: "/org",
     labelKey: "nav.org",
     icon: buildingCommunityIcon,
@@ -150,13 +156,14 @@ export const pageBreadcrumbKeys: Record<string, string> = {
   "/chat": "nav.chat",
   "/automations": "nav.automations",
   "/issues": "nav.issues",
+  "/reviews": "nav.reviews",
   "/org": "nav.org",
   [memoryPath]: "memoryPage.nav",
   [pluginsPath]: "nav.plugins",
   [appsPath]: "appsPage.nav",
 };
 
-/** 解析页面路径对应的顶栏面包屑文案键（支持 `/plugins/<syncId>` 等子路由）。 */
+/** 解析页面路径对应的顶栏面包屑文案键（支持 `/reviews/:id`、`/plugins/<syncId>` 等子路由）。 */
 export function getPageBreadcrumbKey(pathname: string): string | undefined {
   if (pathname in pageBreadcrumbKeys) {
     return pageBreadcrumbKeys[pathname];

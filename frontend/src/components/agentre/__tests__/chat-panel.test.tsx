@@ -8316,6 +8316,8 @@ describe("新建会话种子（看板「开始会话」）", () => {
           execDevice: "sha256:box",
           providerKey: "acme-anthropic",
           modelKey: "claude-sonnet-4-5",
+          // 规格「看板任务自动交付」：开工说明由后端按任务附上，首发要带上任务。
+          issueId: 5,
         }),
       ),
     );

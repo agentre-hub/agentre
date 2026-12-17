@@ -77,7 +77,7 @@ make install          # build + install app bundle (default Dev: /Applications/A
 make generate         # wails generate module — refresh frontend/wailsjs/ bindings; like `make build`, it starts
                       # the app once, with throwaway data and keychain dirs (scripts/wails-isolated.sh)
 make test             # backend Go tests + frontend Vitest (runs `generate` first)
-make test-backend     # Go tests excluding /frontend/
+make test-backend     # Go tests excluding /frontend/ (also tests pkg/wire, pkg/syncwire, pkg/gitkit)
 make test-frontend    # wails generate + frontend tsc typecheck + Vitest
 make test-cover       # coverage.out + coverage.html
 make lint / lint-fix  # golangci-lint + frontend ESLint (runs `generate` first)

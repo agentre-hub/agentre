@@ -25,8 +25,9 @@ const (
 
 Creates a personal token on the account server for a program that must drive agrctl without a
 person: set it as AGENTRE_TOKEN (or pass --token). Needs agrctl login and a person at a terminal.
-Scopes: read, chat, approve, resources:write, devices:write. --expires takes a duration such as
-30m, 12h or 90d (default 30d) or "never". The secret is printed once and cannot be shown again.`
+Scopes: read, chat, approve, resources:write, devices:write, git:read, git:write (clone / fetch /
+push of this account's Agentre-hosted repositories). --expires takes a duration such as 30m, 12h
+or 90d (default 30d) or "never". The secret is printed once and cannot be shown again.`
 	//nolint:gosec // G101: usage text, not a credential.
 	tokenRotateUsage = `agrctl rotate token <name> [--expires <duration>|never]
 
@@ -122,7 +123,7 @@ func runToken(action string, args []string, s *sys) error {
 		}
 		scopes := splitScopes(p.values("scope"))
 		if len(scopes) == 0 {
-			return usageErrorf("create token: --scope is required (read, chat, approve, resources:write, devices:write)")
+			return usageErrorf("create token: --scope is required (read, chat, approve, resources:write, devices:write, git:read, git:write)")
 		}
 		body = map[string]any{"name": name, "scopes": scopes}
 	case "rotate":

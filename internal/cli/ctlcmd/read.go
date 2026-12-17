@@ -19,6 +19,9 @@ func runList(args []string, s *sys) error {
 	if isSessionResource(args[0]) {
 		return runListSessions(args[1:], s)
 	}
+	if isReviewResource(args[0]) {
+		return runListReviews(args[1:], s)
+	}
 	spec := lookupKind(args[0])
 	if spec == nil {
 		return usageErrorf("unknown resource %q (one of: %s)", args[0], kindNames())
@@ -120,6 +123,12 @@ func runGet(args []string, s *sys) error {
 	}
 	if isSessionResource(args[0]) {
 		return runGetSession(args[1:], s)
+	}
+	if isReviewResource(args[0]) {
+		return runGetReview(args[1:], s)
+	}
+	if isAttachmentResource(args[0]) {
+		return runGetAttachment(args[1:], s)
 	}
 	spec := lookupKind(args[0])
 	if spec == nil {

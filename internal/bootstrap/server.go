@@ -3,19 +3,27 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 
 	"github.com/cago-frame/cago/pkg/gogo"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
+	"github.com/agentre-hub/agentre/internal/repository/attachment_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/sync_account_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/internal/service/attachment_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
+
+// bootstrapGitHostingClient 是 InitServer 建好的账号服务端 git 托管客户端，Init 稍后交给审阅宿主。
+var bootstrapGitHostingClient server_svc.GitHostingClient
 
 // InitServer wires the server_state_repo + server_svc defaults.
 // The server_svc starts WITHOUT a wails event emitter; app.go.startup binds it
@@ -36,6 +44,11 @@ func InitServer(ctx context.Context) error {
 		baseURL = row.ServerURL
 	}
 	svc := server_svc.New(server_svc.NewHTTPClient(baseURL, ""), nil)
+	if gh, ok := svc.(server_svc.GitHostingClient); ok {
+		bootstrapGitHostingClient = gh
+	} else {
+		bootstrapGitHostingClient = nil
+	}
 	server_svc.SetDefault(&replayOnLoginServer{ServerSvc: svc})
 
 	// 工作区多端同步：server_svc 充当网络出入口，域服务通过 sync_svc.Notify 交出
@@ -48,11 +61,49 @@ func InitServer(ctx context.Context) error {
 	syncSvc := sync_svc.New(svc)
 	sync_svc.SetDefault(syncSvc)
 	initDeviceFacts(svc, syncSvc)
+	initAttachments(ctx, svc)
 	initAutomation(svc)
 	initAutomationAccount(syncSvc)
 	logger.Ctx(ctx).Debug("bootstrap.InitServer: services initialized",
 		zap.Bool("hasServerURL", baseURL != ""))
 	return nil
+}
+
+func initAttachments(ctx context.Context, server server_svc.ServerSvc) {
+	if prev := attachment_svc.Default(); prev != nil {
+		prev.Stop()
+	}
+	var client server_svc.AttachmentClient
+	if c, ok := server.(server_svc.AttachmentClient); ok {
+		client = c
+	}
+	attSvc := attachment_svc.New(attachment_svc.Options{
+		Repo:   attachment_repo.AttachmentStore(),
+		Server: client,
+		AccountID: func(ctx context.Context) (int64, bool) {
+			row, err := server_state_repo.ServerState().Get(ctx)
+			if err != nil || row == nil || !row.IsLoggedIn() {
+				return 0, false
+			}
+			u := strings.TrimRight(strings.TrimSpace(row.ServerURL), "/")
+			if u == "" || row.ServerUserID <= 0 {
+				return 0, false
+			}
+			key, err := sync_account_repo.SyncAccount().EnsureKey(ctx, u, row.ServerUserID)
+			if err != nil || key <= 0 {
+				return 0, false
+			}
+			return key, true
+		},
+		ReferencedHashes: func(ctx context.Context) (map[string]struct{}, error) {
+			if r := review_repo.Review(); r != nil {
+				return r.ReferencedAttachmentHashes(ctx)
+			}
+			return nil, nil
+		},
+	})
+	attachment_svc.Register(attSvc)
+	attSvc.Start(ctx)
 }
 
 var errServerCapabilityUnavailable = errors.New("bootstrap: server service capability unavailable")
@@ -61,20 +112,130 @@ var errServerCapabilityUnavailable = errors.New("bootstrap: server service capab
 // 目标上的待删除。它包住 SetEmitter：app 之后装上的界面 emitter 照常收到每个事件，
 // 补发只是多挂了一个旁路，不阻塞事件分发（补发在 chat_svc 里后台单飞）。
 //
-// 同时透传 *server_svc.service 实现的可选接口（AutomationClient / DeviceFactsReporter /
-// DeviceFactsReader / AccountChannelDialer），避免任何经 server_svc.Server() 断言可选能力的
-// 调用方被装饰器静默遮断。
+// Go 嵌入接口只提升 ServerSvc 自身的方法，不会把内层动态具体类型满足的可选能力接口
+// （git 托管、附件、自动化、设备情况、账号通道）一并带出来。这里显式把所有能力转发给内层，
+// 避免经 server_svc.Server() 断言可选能力的调用方被装饰器静默遮断。
 type replayOnLoginServer struct {
 	server_svc.ServerSvc
 }
 
 var (
-	_ server_svc.AutomationClient    = (*replayOnLoginServer)(nil)
-	_ server_svc.DeviceFactsReporter = (*replayOnLoginServer)(nil)
-	_ server_svc.DeviceFactsReader   = (*replayOnLoginServer)(nil)
-	_ sync_svc.AccountChannelDialer  = (*replayOnLoginServer)(nil)
+	_ server_svc.GitHostingClient      = (*replayOnLoginServer)(nil)
+	_ server_svc.GitHostingAdminClient = (*replayOnLoginServer)(nil)
+	_ server_svc.AttachmentClient      = (*replayOnLoginServer)(nil)
+	_ server_svc.AutomationClient      = (*replayOnLoginServer)(nil)
+	_ server_svc.DeviceFactsReporter   = (*replayOnLoginServer)(nil)
+	_ server_svc.DeviceFactsReader     = (*replayOnLoginServer)(nil)
+	_ sync_svc.AccountChannelDialer    = (*replayOnLoginServer)(nil)
 )
 
+func (s *replayOnLoginServer) ListGitRepos(ctx context.Context) ([]server_svc.GitRepoInfo, error) {
+	if c, ok := s.ServerSvc.(server_svc.GitHostingClient); ok {
+		return c.ListGitRepos(ctx)
+	}
+	if c, ok := s.ServerSvc.(server_svc.GitHostingAdminClient); ok {
+		return c.ListGitRepos(ctx)
+	}
+	return nil, server_svc.ErrNotLoggedIn
+}
+
+func (s *replayOnLoginServer) GitRepoHeads(ctx context.Context, projectSyncID string) (*server_svc.GitHeadsResponse, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.GitRepoHeads(ctx, projectSyncID)
+}
+
+func (s *replayOnLoginServer) GitRepoRange(ctx context.Context, projectSyncID, base, head string, direct bool) (*server_svc.GitRangeResponse, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.GitRepoRange(ctx, projectSyncID, base, head, direct)
+}
+
+func (s *replayOnLoginServer) GitRepoFile(ctx context.Context, projectSyncID, commit, path string) (*server_svc.GitFileResponse, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.GitRepoFile(ctx, projectSyncID, commit, path)
+}
+
+func (s *replayOnLoginServer) GitRepoMerge(ctx context.Context, projectSyncID string, req server_svc.GitMergeRequest) (*server_svc.GitMergeResponse, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.GitRepoMerge(ctx, projectSyncID, req)
+}
+
+func (s *replayOnLoginServer) GitRepoPushUpstream(ctx context.Context, projectSyncID string, req server_svc.GitPushUpstreamRequest) (*server_svc.GitPushUpstreamResponse, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.GitRepoPushUpstream(ctx, projectSyncID, req)
+}
+
+func (s *replayOnLoginServer) EnableGitRepo(ctx context.Context, projectSyncID string, req server_svc.EnableGitRepoRequest) (*server_svc.GitRepoInfo, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingAdminClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.EnableGitRepo(ctx, projectSyncID, req)
+}
+
+func (s *replayOnLoginServer) SyncGitRepo(ctx context.Context, projectSyncID string) (*server_svc.GitRepoInfo, error) {
+	c, ok := s.ServerSvc.(server_svc.GitHostingAdminClient)
+	if !ok {
+		return nil, server_svc.ErrNotLoggedIn
+	}
+	return c.SyncGitRepo(ctx, projectSyncID)
+}
+
+func (s *replayOnLoginServer) DisableGitRepo(ctx context.Context, projectSyncID string) error {
+	c, ok := s.ServerSvc.(server_svc.GitHostingAdminClient)
+	if !ok {
+		return server_svc.ErrNotLoggedIn
+	}
+	return c.DisableGitRepo(ctx, projectSyncID)
+}
+
+func (s *replayOnLoginServer) DeleteGitRepo(ctx context.Context, projectSyncID string) error {
+	c, ok := s.ServerSvc.(server_svc.GitHostingAdminClient)
+	if !ok {
+		return server_svc.ErrNotLoggedIn
+	}
+	return c.DeleteGitRepo(ctx, projectSyncID)
+}
+
+func (s *replayOnLoginServer) MintGitCredentials(ctx context.Context) (*server_svc.GitCredential, error) {
+	if c, ok := s.ServerSvc.(server_svc.GitHostingClient); ok {
+		return c.MintGitCredentials(ctx)
+	}
+	if c, ok := s.ServerSvc.(server_svc.GitHostingAdminClient); ok {
+		return c.MintGitCredentials(ctx)
+	}
+	return nil, server_svc.ErrNotLoggedIn
+}
+
+func (s *replayOnLoginServer) PutAttachment(ctx context.Context, sha256Hex string, body io.ReadSeeker, size int64) error {
+	c, ok := s.ServerSvc.(server_svc.AttachmentClient)
+	if !ok {
+		return server_svc.ErrNotLoggedIn
+	}
+	return c.PutAttachment(ctx, sha256Hex, body, size)
+}
+
+func (s *replayOnLoginServer) GetAttachment(ctx context.Context, sha256Hex string) (io.ReadCloser, int64, error) {
+	c, ok := s.ServerSvc.(server_svc.AttachmentClient)
+	if !ok {
+		return nil, 0, server_svc.ErrNotLoggedIn
+	}
+	return c.GetAttachment(ctx, sha256Hex)
+}
 func (s *replayOnLoginServer) SetEmitter(emit func(any)) {
 	s.ServerSvc.SetEmitter(func(payload any) {
 		if emit != nil {
@@ -83,6 +244,13 @@ func (s *replayOnLoginServer) SetEmitter(emit func(any)) {
 		if m, ok := payload.(map[string]any); ok {
 			if kind, _ := m["kind"].(string); kind == "logged_in" || kind == "server_online" {
 				pendingDeleteReplay.Server()
+				if att := attachment_svc.Default(); att != nil {
+					if kind == "logged_in" {
+						att.OnLogin(context.Background())
+					} else {
+						att.OnNetworkRecovery(context.Background())
+					}
+				}
 			}
 		}
 	})
@@ -239,6 +407,9 @@ func ServerBoot(ctx context.Context) {
 		server_svc.Server().RefreshWithBackoff(ctx)
 		// 登录刷新过了：补发 server 那一份没删成的待删除（没登录则原样留着）。
 		pendingDeleteReplay.Server()
+		if att := attachment_svc.Default(); att != nil {
+			att.OnNetworkRecovery(ctx)
+		}
 		logger.Ctx(ctx).Debug("bootstrap.ServerBoot: refresh completed",
 			zap.Int64("userId", row.ServerUserID), zap.Int64("deviceId", row.DeviceID))
 		return nil

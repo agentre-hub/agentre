@@ -38,10 +38,21 @@ Prerequisites are Go, Node 24+, pnpm, the Wails CLI, Chromium, and the platform 
 | `tests/sync-client.spec.ts` | Desktop sync client against a loopback protocol recorder; push/pull identity, payload, version/cursor and UI/SQLite convergence; rejection/invalid-response queue retention and visible error state. |
 | `accountpeer/` (Go, `go test ./e2e/accountpeer`) | Headless agrctl account peer, no desktop: the test builds `cmd/agrctl` into a run-scoped temp dir and runs it with a scrubbed environment and an isolated `AGENTRE_DATA_DIR`/`HOME` against a loopback fake account server (RFC 8628 Device Flow that approves at once, `/v1/ctl/resources`, dispatch plan, devices, saved sessions), the real `relaypeertest` relay and a scripted fake agentred. Chain: `login` (0600 credentials) → async `send --agent` (stdout is the conversation UUID) → `wait` exits 4 with the pending question → `pending -o json` → `answer --option` → `wait` exits 0 with the final text → `messages` shows the user and final text. `send` and `answer` run on a pseudo-terminal because a logged-in account only writes as a person at a terminal. |
 | `tests/remote-peer.spec.ts` | Desktop direct remote transport against a loopback binary Protobuf RPC/WebSocket peer; auth/capability/session/run protocol, streamed persistence, reconnect/disconnect terminal state, protocol-error terminal state, and credential redaction. A new session whose agent may run anywhere is moved from this computer to the paired peer through the new-session device chip; the turn reaches the peer (`runtime.run`) and the session is pinned to its fingerprint. |
+| `tests/review.spec.ts` | Review module end-to-end: (1) code branch flow — fake agent runs the real built `agrctl` against the desktop control channel to create a review linked to a task, reviewer adds a line comment and requests changes, message reaches the conversation, agent commits and runs `agrctl update review --ready`, round 2 shows the thread outdated, approve + squash merge updates the base branch without touching the work tree or `HEAD`, moves the linked task to `done`, and delivers the merged message; (2) no-code delivery flow — note, checklist, Markdown and PNG via `agrctl`, line comment on Markdown, pin on PNG, checklist item marked needs-changes blocks approve, request changes reaches conversation, round 2 shows both versions in "Since last round" with outdated pin, approve finishes the task; (3) conversation side window — "Organize into review" reaches the session, and a comment written while the agent is running shows Queued and can be withdrawn; (4) base checked out without `origin` refuses merge with reason and keeps the review approved; (5) diff screenshot comparison (unified/split × light/dark with unresolved line marks). |
 | `tests/plugins.spec.ts` | Local-directory stdio MCP plugin written to the run root (read tool, write tool, one required secret): Plugins page add local directory → install confirmation → `Needs config` → fill secret → `Ready` → grant test agent → chat fake directive `e2e-plugin-call:<pluginKey>:<tool>:<jsonArgs>` calls the write tool via the real injected `plugin-<key>` MCP gateway → approval card appears → `Allow once` returns the secret-derived digest without printing the secret; `Reject` returns a refusal to the runtime; secret value appears in no SQLite row and no run log file. |
 | `tests/cards.spec.ts` | Interactive chat card via fake directive `e2e-card:<title>` streaming raw `<card>` markup with `<calc>`, `<slider>`, `<stat>`, and a submit button: moving the slider with keyboard updates computed text live, clicking submit sends a user message and freezes the card, and the card remains frozen after reload. |
 | `tests/apps.spec.ts` | Local-directory program app written to the run root (Node HTTP server calling `/ctl/v1/send` with its injected `AGENTRE_CTL_ENDPOINT` / `AGENTRE_CTL_TOKEN`): register from Apps page → start → open embedded iframe → app asks to use an agent → agent access dialog appears → choose agent and `Allow` → app displays the fake runtime reply and the started session appears under the app's Settings tab. |
 | `isolation/sandbox-isolation.spec.ts` | Headless Playwright project (Chromium and WebKit, no desktop) serving the shared `SandboxFrame` holding a hostile page against a loopback probe server: asserts fetch/XHR/WebSocket/beacon/img/script/css blocked with zero probe hits, localStorage/cookies/indexedDB unavailable, parent/top DOM access throws, top navigation and popups blocked, nested iframe blocked, outbound form submission blocked while JS `submit` events fire, unsolicited `ui/message` refused and click-triggered message accepted. |
+
+### Diff screenshot baselines
+
+`tests/review.spec.ts` compares the pierre diff renderer (`unified` / `split` × `light` / `dark`, with an unresolved line comment) against per-platform baselines under `e2e/tests/review.spec.ts-snapshots/`.
+
+- **Refresh baselines** (run in the target environment whose OS/fonts match where CI runs — GitHub Actions E2E runs on `ubuntu-22.04` Linux):
+  ```bash
+  cd e2e && node run-e2e.mjs tests/review.spec.ts --grep "screenshots match" --update-snapshots
+  ```
+- **Missing platform baseline**: if the current platform (`process.platform`) has no checked-in baseline and `--update-snapshots` is not set, the visual comparison test skips with an explicit message instead of failing against another OS's font rendering.
 
 The account-peer smoke needs no desktop and no Playwright; it is the only coverage of agrctl's account mode in this suite.
 
@@ -92,13 +103,13 @@ The canonical automated check remains `make e2e`; passing only a focused fake or
 | `fakepeer/`, `cmd/fake-peer/` | Loopback remote binary Protobuf RPC/WebSocket peer and executable; it answers `device.facts` with an installed, logged-in claudecode so dispatch treats it as able to run the seeded engine profiles. |
 | `lib/run-context.mjs` | Random run allocation, dynamic ports, process ownership, run-scoped evidence, artifact sanitization. |
 | `lib/fake-sync-server.mjs` | Loopback sync protocol fake and recorder; speaks the `pkg/syncwire` contract version (healthz `sync_version`, the 426/30506 gate before reading a gated request body, and a control route to switch the version for tests). |
-| `lib/app-overlay.mjs` | Run-local deterministic failure directive for the E2E runtime source. |
+| `lib/app-overlay.mjs` | Run-local deterministic directives (`e2e-runtime-fail:`, `e2e-exec-agrctl:`, `e2e-hold:`) for the E2E runtime source. |
 | `lib/plugin-fixtures.mjs` | Writes run-scoped local-directory stdio MCP plugin and program app fixtures. |
 | `isolation/` | Standalone Chromium + WebKit Playwright project serving the shared `SandboxFrame` to probe iframe/CSP/storage/gesture isolation without booting desktop. |
 | `playwright.config.ts` | Single serial Playwright configuration and exact committed desktop spec list. |
 | `run-e2e.mjs` | Single automated orchestrator. |
 | `fixtures/` | Read-only SQLite oracle and fake-sync controls. |
-| `tests/` | The six committed desktop E2E specs. |
+| `tests/` | The seven committed desktop E2E specs. |
 
 ## Local real verification
 

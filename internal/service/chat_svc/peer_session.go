@@ -101,6 +101,7 @@ func (s *chatSvc) publishPeerTurnStarted(sessionID int64) {
 func (s *chatSvc) publishPeerTurnEnded(sessionID int64, msg *chat_entity.Message, stopErr error) {
 	s.peerStream().PublishRunResultDone(sessionID, peerTurnEndFrame(msg, stopErr))
 	s.emitRunStateChanged(sessionID)
+	s.dispatchTurnEnded(sessionID, msg, stopErr)
 }
 
 // publishPeerAutonomousTurnStarted 在后端自己续起的一轮宣告开轮时调。

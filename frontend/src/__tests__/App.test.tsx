@@ -855,9 +855,10 @@ describe("App", () => {
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));
 
-    expect(labels.slice(0, 6)).toEqual([
+    expect(labels.slice(0, 7)).toEqual([
       "Chat",
       "Board",
+      "Reviews",
       "Organization",
       "Automations",
       "Memory",

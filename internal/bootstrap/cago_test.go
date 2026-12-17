@@ -153,6 +153,13 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},
 		// 工作根认领集合(spec 2026-11-24「识别信号 · 认领」):重启后仍在。
 		"session_work_roots": {"session_id", "path", "worktree"},
+		// 审阅模块 v2：五张同步表 + 仅本地的附件缓存状态表。
+		"reviews":            {"reviewers_json", "human_verdict", "human_verdict_round", "sync_id", "sync_origin_fingerprint"},
+		"review_activities":  {"note", "attachments_json", "checklist_json", "thread_sync_ids_json", "to_agent_id", "to_agent_sync_id", "sync_id", "sync_origin_fingerprint"},
+		"review_threads":     {"anchor", "attachment_sha256", "x", "y", "item_id", "chat_reply_conversation", "chat_reply_message", "chat_reply_agent_id", "chat_reply_agent_sync_id", "chat_reply_at", "sync_id", "sync_origin_fingerprint"},
+		"review_comments":    {"attachments_json", "to_agents_json", "delivered_conversation", "delivered_queue_id", "sync_id", "sync_origin_fingerprint"},
+		"review_marks":       {"review_id", "round", "item_id", "actor_kind", "actor_agent_id", "actor_agent_sync_id", "mark", "draft", "sync_id", "sync_origin_fingerprint"},
+		"review_attachments": {"id", "sha256", "size", "mime", "state", "upload_error", "attempts", "next_retry_at", "last_referenced_at", "createtime", "updatetime"},
 	} {
 		if !gormDB.Migrator().HasTable(table) {
 			t.Errorf("current table %q was not created", table)
@@ -184,6 +191,9 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"issues": {"agent_backend_id"},
 		// 引擎配置不带设备：设备字段与 CLI 路径都不属于它（决策 2 / 13）。
 		"engine_profiles": {"device_fingerprint", "cli_path"},
+		// 审阅 v2 移除的旧列：描述归入轮次动态，审阅者收进 reviewers_json，评论不再挂 activity_id。
+		"reviews":         {"description", "reviewer_kind", "reviewer_agent_id", "reviewer_agent_sync_id", "reviewer_conversation", "reviewer_device_fingerprint"},
+		"review_comments": {"activity_id"},
 	} {
 		present := realColumns(t, gormDB, table)
 		for _, column := range columns {

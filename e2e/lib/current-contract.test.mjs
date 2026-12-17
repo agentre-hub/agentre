@@ -376,6 +376,7 @@ test("Given the replacement suite, when its public entries are inspected, then o
       "desktop.spec.ts",
       "plugins.spec.ts",
       "remote-peer.spec.ts",
+      "review.spec.ts",
       "sync-client.spec.ts",
     ],
   );

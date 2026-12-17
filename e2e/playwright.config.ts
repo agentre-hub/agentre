@@ -11,6 +11,7 @@ export default defineConfig({
   testDir: "./tests",
   testMatch: [
     "desktop.spec.ts",
+    "review.spec.ts",
     "sync-client.spec.ts",
     "remote-peer.spec.ts",
     "plugins.spec.ts",

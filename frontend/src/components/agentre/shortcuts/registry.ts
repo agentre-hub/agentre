@@ -40,6 +40,12 @@ const NAV_REGISTRY: ShortcutDef[] = [
     "B",
   ),
   navDef(
+    "nav.reviews",
+    i18n.t("shortcuts.registry.nav.reviews.label"),
+    i18n.t("shortcuts.registry.nav.reviews.hint"),
+    "R",
+  ),
+  navDef(
     "nav.org",
     i18n.t("shortcuts.registry.nav.org.label"),
     i18n.t("shortcuts.registry.nav.org.hint"),
@@ -146,6 +152,7 @@ const PALETTE_REGISTRY: ShortcutDef[] = [
 export const TOOL_WINDOW_TOGGLE_IDS: Readonly<Record<ToolWindowId, string>> = {
   outline: "toolWindow.toggle.outline",
   changes: "toolWindow.toggle.changes",
+  review: "toolWindow.toggle.review",
   directory: "toolWindow.toggle.directory",
   relations: "toolWindow.toggle.relations",
   sessionInfo: "toolWindow.toggle.sessionInfo",
@@ -216,6 +223,12 @@ const TOOL_WINDOW_REGISTRY: ShortcutDef[] = [
     i18n.t("shortcuts.registry.toolWindows.webPreview.label"),
     i18n.t("shortcuts.registry.toolWindows.webPreview.hint"),
     { mod: "secondary", key: "6" },
+  ),
+  fixedToolWindowDef(
+    TOOL_WINDOW_TOGGLE_IDS.review,
+    i18n.t("shortcuts.registry.toolWindows.review.label"),
+    i18n.t("shortcuts.registry.toolWindows.review.hint"),
+    { mod: "secondary", key: "7" },
   ),
   fixedToolWindowDef(
     TOOL_WINDOW_TOGGLE_IDS.terminal,

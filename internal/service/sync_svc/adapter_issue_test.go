@@ -24,6 +24,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo/mock_issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo/mock_review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo/mock_session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
@@ -359,6 +361,7 @@ func TestIssueAdapter_RemoveSoftDeletes(t *testing.T) {
 	links := mock_session_issue_link_repo.NewMockSessionIssueLinkRepo(ctrl)
 	links.EXPECT().DeleteByIssue(gomock.Any(), int64(3)).Return(nil)
 	session_issue_link_repo.RegisterSessionIssueLink(links)
+	registerClearingReviewLink(ctrl)
 
 	require.NoError(t, issueAdapter{}.remove(context.Background(), &inbound{
 		Kind: syncwire.KindIssue, SyncID: "issue-1", DeletedAt: 1700,
@@ -378,6 +381,7 @@ func TestIssueAdapter_RemoveCleansTheIssuesSessionLinks(t *testing.T) {
 	session_issue_link_repo.RegisterSessionIssueLink(links)
 
 	t.Run("links first then the issue", func(t *testing.T) {
+		registerClearingReviewLink(ctrl)
 		gomock.InOrder(
 			links.EXPECT().DeleteByIssue(gomock.Any(), int64(3)).Return(nil),
 			issues.EXPECT().Delete(gomock.Any(), int64(3)).Return(nil),
@@ -388,6 +392,7 @@ func TestIssueAdapter_RemoveCleansTheIssuesSessionLinks(t *testing.T) {
 		}))
 	})
 	t.Run("cleanup failure keeps the issue and reports", func(t *testing.T) {
+		registerClearingReviewLink(ctrl)
 		links.EXPECT().DeleteByIssue(gomock.Any(), int64(3)).Return(errors.New("locked"))
 		state.EXPECT().FindLocalID(gomock.Any(), syncwire.KindIssue, "issue-1").Return(int64(3), nil)
 		assert.Error(t, issueAdapter{}.remove(context.Background(), &inbound{
@@ -395,6 +400,7 @@ func TestIssueAdapter_RemoveCleansTheIssuesSessionLinks(t *testing.T) {
 		}))
 	})
 	t.Run("unknown issue touches nothing", func(t *testing.T) {
+		registerClearingReviewLink(ctrl)
 		state.EXPECT().FindLocalID(gomock.Any(), syncwire.KindIssue, "issue-1").Return(int64(0), nil)
 		require.NoError(t, issueAdapter{}.remove(context.Background(), &inbound{
 			Kind: syncwire.KindIssue, SyncID: "issue-1", DeletedAt: 1700,
@@ -631,4 +637,12 @@ func TestIssueAdapter_ChildrenSkipsLinksAlreadyTombstoned(t *testing.T) {
 	require.Len(t, kids, 1)
 	assert.Equal(t, "link-live", kids[0].SyncID,
 		"送达过的那条删除不该再发一遍——server 只会回「已是墓碑」，白记一条错账")
+}
+
+// registerClearingReviewLink 让「任务被删」那几条用例里清空审阅关联的那一步有落点：
+// 关联只存本机，任务删掉时审阅留着、只断链。
+func registerClearingReviewLink(ctrl *gomock.Controller) {
+	reviews := mock_review_repo.NewMockReviewRepo(ctrl)
+	reviews.EXPECT().ClearIssueLink(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	review_repo.RegisterReview(reviews)
 }

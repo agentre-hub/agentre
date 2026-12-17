@@ -18,11 +18,11 @@ import (
 
 func TestAgentDocFrom(t *testing.T) {
 	got := agentDocFrom(&department_svc.AgentItem{
-		ID: 3, Name: "architect", Description: "d", DepartmentID: 2, Pinned: true,
+		ID: 3, SyncID: "01AG3", Name: "architect", Description: "d", DepartmentID: 2, Pinned: true,
 		AvatarColor: "blue", AvatarIcon: "bot", SystemBadge: "system",
 	})
 	assert.Equal(t, &agentrewire.CtlAgent{
-		Id: 3, Name: "architect", Description: "d", DepartmentId: 2, Pinned: true,
+		Id: 3, SyncId: "01AG3", Name: "architect", Description: "d", DepartmentId: 2, Pinned: true,
 		AvatarColor: "blue", AvatarIcon: "bot", SystemBadge: "system",
 	}, got, "没有生效的引擎配置：engineId 为 0")
 }

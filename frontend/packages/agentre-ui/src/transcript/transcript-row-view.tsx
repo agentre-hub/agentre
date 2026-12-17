@@ -22,6 +22,11 @@ import {
   prepareMentionText,
 } from "../chat-input/mentions/transcript";
 import { useUiTranslation } from "../i18n";
+import {
+  ChatReviewMessage,
+  parseReviewMessage,
+  type ParsedReviewMessage,
+} from "../review";
 import { ImageViewer, type ViewerImage } from "../image-viewer/image-viewer";
 import { copyImageWithToast } from "../lib/clipboard-image";
 import {
@@ -164,6 +169,8 @@ export type TranscriptRenderContextValue = {
    * 改用 `ShortcutHintsProvider`。不传与桌面一致。
    */
   hideShortcutHints?: boolean;
+  /** 点击对话流里审阅消息上的审阅标识时回调宿主（打开侧边审阅面板或编辑区 diff）。 */
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
   /** 会话处于只读或已归档态：插件页面仍可查看，但不允许工具调用或填入输入框。 */
   readOnly?: boolean;
   /** 可选：整条对话推导出的卡片定格索引；缺省时优先使用行对象自身携带的 cardAnswers。 */
@@ -1300,11 +1307,19 @@ function MessageBody({
   text,
   cwd,
   sessionId,
+  isAssistant,
+  onOpenReviewMessage,
 }: {
   text: string;
   cwd?: string;
   sessionId?: number;
+  isAssistant?: boolean;
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
 }) {
+  const parsedReview = React.useMemo(
+    () => (isAssistant ? null : parseReviewMessage(text)),
+    [isAssistant, text],
+  );
   const { text: mentionText, refs: mentionRefs } = React.useMemo(
     () => prepareMentionText(text),
     [text],
@@ -1314,6 +1329,15 @@ function MessageBody({
       mentionRefs.length > 0 ? makeMentionDecorator(mentionRefs) : undefined,
     [mentionRefs],
   );
+  if (parsedReview) {
+    return (
+      <ChatReviewMessage
+        text={text}
+        parsed={parsedReview}
+        onOpenReview={onOpenReviewMessage}
+      />
+    );
+  }
   return (
     <MarkdownText
       cwd={cwd}
@@ -1368,7 +1392,7 @@ type RenderItemViewProps = {
   running: boolean;
   /** 消息级耗时(块级无来源),活动块组头的耗时槽用;运行中不显示。 */
   durationMs?: number;
-  /** 仅助手消息文本块才解析内联 `<card>`，用户消息始终按普通文本呈现。 */
+  /** 是否为助手消息；仅助手消息解析内联 `<card>`，仅用户消息参与审阅消息卡片识别。 */
   isAssistant?: boolean;
   /** 本消息已推导出的卡片定格表。 */
   cardAnswers?: MessageCardAnswers;
@@ -1434,6 +1458,8 @@ function RenderItemContent({
           text={item.text}
           cwd={ctx?.cwd}
           sessionId={ctx?.sessionId}
+          isAssistant={isAssistant}
+          onOpenReviewMessage={ctx?.onOpenReviewMessage}
         />
       );
     case "plan":

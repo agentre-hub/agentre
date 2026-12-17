@@ -48,6 +48,11 @@ type WorkspaceFSPort interface {
 	SearchFiles(ctx context.Context, req workspacewire.SearchFilesReq) (*workspacewire.SearchFilesResp, error)
 	GitState(ctx context.Context, req workspacewire.GitStateReq) (*workspacewire.GitStateResp, error)
 	Stat(ctx context.Context, req workspacewire.StatReq) (*workspacewire.StatResp, error)
+	GitHeads(ctx context.Context, req *agentrewire.WorkspaceFsGitHeadsRequest) (*agentrewire.WorkspaceFsGitHeadsResponse, error)
+	GitRange(ctx context.Context, req *agentrewire.WorkspaceFsGitRangeRequest) (*agentrewire.WorkspaceFsGitRangeResponse, error)
+	GitFileAt(ctx context.Context, req *agentrewire.WorkspaceFsGitFileAtRequest) (*agentrewire.WorkspaceFsGitFileAtResponse, error)
+	GitMerge(ctx context.Context, req *agentrewire.WorkspaceFsGitMergeRequest) (*agentrewire.WorkspaceFsGitMergeResponse, error)
+	GitSyncRemote(ctx context.Context, req *agentrewire.WorkspaceFsGitSyncRemoteRequest) (*agentrewire.WorkspaceFsGitSyncRemoteResponse, error)
 }
 
 // TranscriptImportPort 读这台机器磁盘上的历史转录并导入。

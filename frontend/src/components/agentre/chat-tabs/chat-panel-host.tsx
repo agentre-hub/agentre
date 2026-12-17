@@ -99,9 +99,12 @@ function tabsByPanelOrder(tabs: ChatTab[], order: string[]) {
 
 export function ChatPanelHost({
   shown = true,
+  onOpenReview,
 }: {
   /** 整块对话区此刻是否摆在用户眼前（离开对话页时宿主只把它藏起来、不卸载）。 */
   shown?: boolean;
+  /** 从对话工具窗跳转到审阅详情页。 */
+  onOpenReview?: (id: string) => void;
 } = {}) {
   const tabs = useChatTabsStore((s) => s.tabs);
   const activeTabId = useChatTabsStore((s) => s.activeTabId);
@@ -156,6 +159,7 @@ export function ChatPanelHost({
             tab={t}
             active={t.id === activeTabId}
             shown={shown && t.id === activeTabId}
+            onOpenReview={onOpenReview}
           />
         ) : (
           // 恢复后还没被点开过的对话 tab 不挂面板（启动时只有活动 tab 发请求）。
@@ -440,11 +444,13 @@ const HostedPanel = React.memo(function HostedPanel({
   tab,
   active,
   shown,
+  onOpenReview,
 }: {
   tab: ChatTab;
   active: boolean;
   /** 当前 Tab 且对话区可见；面板里的浮层据此收起。 */
   shown: boolean;
+  onOpenReview?: (id: string) => void;
 }) {
   const sid = tab.meta.kind === "session" ? tab.meta.sessionId : 0;
   const isNewTab = tab.meta.kind === "new";
@@ -561,6 +567,7 @@ const HostedPanel = React.memo(function HostedPanel({
             active={active}
             scrollStateKey={tab.id}
             sessionId={sid}
+            onOpenReview={onOpenReview}
             newSessionAgent={isNewTab ? agent : null}
             newSessionContext={newSessionContext}
             newSessionSeed={newSeed}

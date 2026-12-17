@@ -105,6 +105,9 @@ type Resources struct {
 	Probes ProviderProbes
 	// CLIModels 是 get agent 解析「跟随 CLI 默认」实际型号用的本机 CLI 目录；缺席时只写原因。
 	CLIModels CLIModelCatalog
+	// Reviews / Attachments 是审阅与附件读写网关；缺席时对应请求 503（不影响 ready）。
+	Reviews     ReviewService
+	Attachments AttachmentService
 	// Apps 是本机程序应用管理器；缺席时 app 资源请求 503（不影响 ready）。
 	Apps AppGateway
 }
@@ -174,6 +177,10 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 				return
 			}
 		}
+		if op.List.GetKind() == agentrewire.CtlKind_CTL_KIND_REVIEW {
+			h.serveListReviews(w, r, cred, op.List)
+			return
+		}
 		items, err := h.listResources(r.Context(), op.List.GetKind())
 		if err != nil {
 			h.writeResourceErr(w, r, err)
@@ -195,6 +202,10 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 			writeExtErr(w, extidentity.ErrNotAllowed)
 			return
 		}
+		if op.Get.GetKind() == agentrewire.CtlKind_CTL_KIND_REVIEW {
+			h.serveGetReview(w, r, cred, op.Get)
+			return
+		}
 		res, err := h.getResource(r.Context(), op.Get.GetKind(), op.Get.GetId())
 		if err != nil {
 			h.writeResourceErr(w, r, err)
@@ -210,8 +221,26 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 			return
 		}
 		h.serveWrite(w, r, cred, op.Write)
+	case *agentrewire.CtlRequest_ReviewAction:
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
+		h.serveReviewAction(w, r, cred, op.ReviewAction)
+	case *agentrewire.CtlRequest_AttachmentPut:
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
+		h.serveAttachmentPut(w, r, op.AttachmentPut)
+	case *agentrewire.CtlRequest_AttachmentGet:
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
+		h.serveAttachmentGet(w, r, op.AttachmentGet)
 	default:
-		writeErr(w, http.StatusBadRequest, "empty request: one of list, get, write, bind is required")
+		writeErr(w, http.StatusBadRequest, "empty request: one of list, get, write, bind, review_action, attachment_put, attachment_get is required")
 	}
 }
 

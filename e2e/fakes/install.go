@@ -71,7 +71,7 @@ func Install(ctx context.Context) error {
 	if err := installE2ELoggedInAccount(ctx); err != nil {
 		return fmt.Errorf("seed logged-in account: %w", err)
 	}
-	agentruntime.RegisterRuntime(engine_profile_entity.TypeClaudeCode, fakert.New())
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeClaudeCode, newSteerableFake(fakert.New()))
 	// 派发看设备情况判「本机装没装 claudecode」：让本机的情况说出被替换后的真相。
 	if facts := device_facts_svc.Default(); facts != nil {
 		device_facts_svc.SetDefault(WithFakeLocalRuntime(facts))

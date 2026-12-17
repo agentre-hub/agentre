@@ -531,3 +531,55 @@ const (
 	MemoryNoPrevious                      // 没有上一版可恢复
 	MemoryNotOwnLayer                     // AI 写入的层不是本会话 agent 所属的层(决策 7)
 )
+
+// 审阅附件 21200~21299
+const (
+	AttachmentTooLarge      = iota + 21200 // 单个附件超过 25 MiB 上限
+	AttachmentNotFound                     // 附件不存在
+	AttachmentNotUploaded                  // 附件尚未上传到服务端
+	AttachmentQuotaExceeded                // 账号托管空间已满
+	AttachmentOffline                      // 无法连接到服务端，暂时无法获取附件
+	AttachmentNotText                      // 附件不是可按行阅读的 UTF-8 文本或超过 1 MiB
+	AttachmentHashMismatch                 // 附件内容哈希校验失败
+	AttachmentAmbiguousID                  // 附件短标识前缀不唯一
+)
+
+// 审阅模块 21300~21399
+const (
+	ReviewNothingToReview      = iota + 21300 // 没有可审阅的交付物，或源分支相对基线没有新提交
+	ReviewNothingNew                          // 相对上一轮没有任何新改动
+	ReviewNeedsReason                         // 部分完成或未做的清单项必须填写原因
+	ReviewTooMany                             // 附件或清单项数量超过上限
+	ReviewTooLarge                            // 说明、正文或附件体积超过上限
+	ReviewNeedsContent                        // 提交「需修改」至少需要一条评论、一条「要改」标记、整体意见或附件
+	ReviewNeedsFixer                          // 来源会话已不可用，提交「需修改」前需要指定修复 Agent
+	ReviewMarksNotApproved                    // 完成清单里仍有标记为「要改」的条目，不能通过
+	ReviewStaleRound                          // 审阅已交付新一轮，请先查看最新一轮再通过
+	ReviewNotOpen                             // 审阅已合并或已关闭，不允许此操作
+	ReviewNotReviewer                         // 只有审阅者列表中的 Agent 才能提交审阅结论
+	ReviewHasVerdict                          // 该审阅者已在本轮给出结论，不能移开
+	ReviewLastReviewer                        // 至少需要保留一位审阅者
+	ReviewNoCode                              // 无代码审阅不能执行合并
+	ReviewNotApproved                         // 审阅尚未通过，不能合并
+	ReviewSourceMoved                         // 通过后源分支有新提交，需要重新审阅后再合并
+	ReviewWrongStatus                         // 当前审阅状态不允许此操作
+	ReviewAmbiguousID                         // 审阅标识（同步标识末尾）匹配到多条审阅，请提供更多位或本机编号
+	ReviewNotFound                            // 审阅或对话串不存在
+	ReviewNotDraft                            // 只能编辑或删除尚未发布的草稿对话串
+	ReviewNotAuthor                           // 只能操作自己创建的内容
+	ReviewCommentAlreadyTaken                 // 该评论已被 Agent 取走或不再处于排队中，无法撤回
+	ReviewPushFailed                          // 推送源分支到托管仓库失败
+	ReviewArrangeUnavailable                  // 当前会话无法运行 agrctl（例如只读沙箱或内置后端）
+	ReviewArrangePending                      // 该会话已有正在进行的「整理成审阅」请求
+	ReviewConversationNotFound                // 找不到对应的会话
+	ReviewHostUnavailable                     // 审阅宿主当前不可用
+
+	ReviewHostUnavailableDetail // 审阅宿主当前不可用（带具体原因）
+)
+
+// Git 托管 21400~21499
+const (
+	HostingInvalidProject = iota + 21400 // 项目不存在或尚未生成同步标识
+	HostingNotLoggedIn                   // 未登录 Agentre 账号，无法操作托管
+	HostingNotEnabled                    // 该项目尚未启用 Agentre 托管
+)

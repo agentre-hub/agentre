@@ -67,6 +67,7 @@ func (a *App) onServerStateEvent(payload any) {
 		// 重建而不是「已经有了就跳过」：登记在建立时就绑定了服务端地址与设备凭据，
 		// 而登录事件恰恰意味着这两样可能都变了。跳过等于继续以上一次登录的身份挂在
 		// 上一个服务端上 —— 新账号那边看不到这台桌面端，旧账号那边它还在线。
+		invalidateHostingCaches()
 		a.restartInboundPeer(context.Background())
 		dropAccountChannel()
 		// 登录之后立刻拉一次自动化收件箱、补报一次运行记录；调度器没起(非主实例)时是空操作。
@@ -74,6 +75,7 @@ func (a *App) onServerStateEvent(payload any) {
 	case "logged_out":
 		// 登记挂在 context.Background() 上，不主动停就要一直活到应用退出：已经登出的
 		// 桌面端仍以旧凭据在旧服务端上保持可寻址。
+		invalidateHostingCaches()
 		a.stopInboundPeer(context.Background())
 		dropAccountChannel()
 		// 收编来的设备行的依据就是「账号说有这台机器」，账号断了依据就没了。

@@ -1,5 +1,10 @@
 import * as React from "react";
 
+import type {
+  ReviewPorts,
+  ReviewSideFocusTarget,
+} from "@agentre-hub/agentre-ui";
+
 import { RelationsToolWindow } from "../tool-windows/relations-tool-window";
 import {
   SessionInfoToolWindow,
@@ -10,6 +15,7 @@ import type { SessionRelations } from "../tool-windows/use-session-relations";
 import { WebPreviewToolWindow } from "../tool-windows/web-preview-tool-window";
 
 import type { OutlineItem } from "./derive";
+import { ReviewSideToolWindow } from "./review-tool-window";
 import { ChangesPanel } from "./views/changes-panel";
 import { DirectoryPanel } from "./views/directory-panel";
 import { OutlineView } from "./views/outline-view";
@@ -46,6 +52,20 @@ export type ChatContextData = {
   sessionInfo: SessionInfoData;
   /** 立刻重取会话的进程与端口（网页预览的端口标签来源）；宿主没给时不重取。 */
   refreshProcesses?: () => void;
+  /** 从「变更」工具窗发起或打开已有审阅时的导航回调。 */
+  onOpenReview?: (id: string) => void;
+  /** 打开对话侧边「审阅」工具窗并定位到指定审阅。 */
+  onOpenSideReview?: (reviewId: string) => void;
+  /** 当前会话跨端 UUID（用于匹配本会话审阅）。 */
+  conversation: string;
+  /** 当前会话 Agent 名称（用于「整理中」提示）。 */
+  agentName?: string;
+  /** 桌面端审阅 ports（侧边工具窗与角标共享同一份实例）。 */
+  reviewPorts: ReviewPorts;
+  /** 本会话是否已存在关联审阅（用于退出「整理中」态）。 */
+  hasConversationReview: boolean;
+  /** 外部请求侧边审阅定位的目标。 */
+  reviewFocusTarget?: ReviewSideFocusTarget | null;
 };
 
 export const ChatContextDataContext =
@@ -94,9 +114,30 @@ export function ChangesToolWindow() {
       sessionId={d.sessionId}
       cwd={d.workRoot}
       remote={d.remote}
+      projectId={d.projectId}
+      branch={d.gitState?.branch}
+      onOpenReview={d.onOpenReview}
+      onOpenSideReview={d.onOpenSideReview}
       gitAvailable={d.gitAvailable}
       git={d.git.state}
       onRetry={d.git.reload}
+    />
+  );
+}
+
+/** 「审阅」工具窗：本会话关联审阅的窄栏概览、清单、附件与提交意见。 */
+export function ReviewToolWindowEntry() {
+  const d = useChatContextData();
+  return (
+    <ReviewSideToolWindow
+      sessionId={d.sessionId}
+      conversation={d.conversation}
+      agentName={d.agentName}
+      gitAvailable={d.gitAvailable}
+      hasReview={d.hasConversationReview}
+      ports={d.reviewPorts}
+      focusTarget={d.reviewFocusTarget}
+      onOpenReviewModule={d.onOpenReview}
     />
   );
 }

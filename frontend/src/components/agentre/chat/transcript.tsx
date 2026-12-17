@@ -14,6 +14,7 @@ import {
   TranscriptUIStateProvider,
   type LiveRowContent,
   type LiveTurnInput,
+  type ParsedReviewMessage,
   type PlanActionStream,
 } from "@agentre-hub/agentre-ui";
 import { CompactHistoryFold } from "../compact-history-fold";
@@ -95,6 +96,8 @@ type ChatTranscriptProps = {
   onStopSubagent?: (toolUseId: string) => void;
   /** 停掉 ChatPanel 启动并持有生命周期的本地命令；只读调用方不传。 */
   onStopLocalCommand?: (terminalId: string) => void | Promise<void>;
+  /** 点击对话流里审阅消息卡片上的审阅标识时回调宿主。 */
+  onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
   /** Stable mounted chat tab key for UI drafts that survive route/tab remounts. */
   tabStateKey?: string;
   /** 占位 assistant 的 model 为空时，脚注用会话当前模型。 */
@@ -150,6 +153,7 @@ export const ChatTranscript = React.forwardRef<
     onPlanActionStarted,
     onStopSubagent,
     onStopLocalCommand,
+    onOpenReviewMessage,
     tabStateKey,
     streaming = false,
     liveCompacting = false,
@@ -193,6 +197,7 @@ export const ChatTranscript = React.forwardRef<
     onPlanActionStarted,
     onStopSubagent,
     onStopLocalCommand,
+    onOpenReviewMessage,
     liveByMessageId,
     lastAssistantId,
     streaming,

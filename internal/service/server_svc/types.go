@@ -53,4 +53,10 @@ var (
 	// App process is not currently registered with the relay. It is deliberately
 	// distinct from client.ErrRelayDaemonOffline, which remains agentred-only.
 	ErrDesktopAppNotRunning = errors.New("relay: Agentre App is not running on the target desktop")
+	// ErrAttachmentNotFound 表示服务端尚无该内容哈希对应的附件（常见于上传端尚未传完）。
+	ErrAttachmentNotFound = errors.New("server: attachment not found")
+	// ErrAttachmentTooLarge 表示附件超过服务端体积上限（HTTP 413），不重试。
+	ErrAttachmentTooLarge = errors.New("server: attachment too large")
+	// ErrAttachmentQuotaExceeded 表示账号托管存储配额已满（HTTP 507）。
+	ErrAttachmentQuotaExceeded = errors.New("server: attachment quota exceeded")
 )

@@ -95,6 +95,7 @@ import {
   getInitialPath,
   isNavItemActive,
 } from "./lib/app-routing";
+import { useReviewNeedsMe } from "./components/agentre/reviews/use-review-needs-me";
 import {
   normalizePlatform,
   detectBrowserPlatform,
@@ -107,6 +108,7 @@ import { RouteLeaveGuardProvider } from "./lib/route-leave-guard";
 const NAV_BINDING_IDS: Record<string, string> = {
   "/chat": "nav.chat",
   "/issues": "nav.issues",
+  "/reviews": "nav.reviews",
   "/org": "nav.org",
   "/automations": "nav.automations",
   "/memory": "nav.memory",
@@ -145,6 +147,11 @@ const AppsPage = lazyView(() =>
 const IssuesPage = lazyView(() =>
   import("@/components/agentre/issues-page").then((m) => ({
     default: m.IssuesPage,
+  })),
+);
+const ReviewsPage = lazyView(() =>
+  import("@/components/agentre/reviews/reviews-page").then((m) => ({
+    default: m.ReviewsPage,
   })),
 );
 const OrgChartPage = lazyView(() =>
@@ -295,6 +302,7 @@ function AppLayout() {
     statusBarState.approvalIds.length,
     hasChat,
   );
+  const reviewNeedsMeCount = useReviewNeedsMe();
 
   return (
     // 端口挂在应用根而不是转录子树：markdown-text 被三棵树共用(转录、文件预览
@@ -330,6 +338,14 @@ function AppLayout() {
                       {navItems.map((item) => {
                         const pendingApprovals =
                           item.path === "/chat" ? railApprovals : 0;
+                        const reviewsPending =
+                          item.path === "/reviews" ? reviewNeedsMeCount : 0;
+                        const label =
+                          pendingApprovals > 0
+                            ? `${t(item.labelKey)}${t("nav.chatPendingApprovals", { count: pendingApprovals })}`
+                            : reviewsPending > 0
+                              ? `${t(item.labelKey)}${t("nav.reviewsNeedsMe", { count: reviewsPending })}`
+                              : t(item.labelKey);
                         return (
                           <RailButton
                             key={item.labelKey}
@@ -337,12 +353,8 @@ function AppLayout() {
                               item.path ? NAV_BINDING_IDS[item.path] : undefined
                             }
                             data-testid={`nav-${item.path?.slice(1) ?? item.labelKey}`}
-                            label={
-                              pendingApprovals > 0
-                                ? `${t(item.labelKey)}${t("nav.chatPendingApprovals", { count: pendingApprovals })}`
-                                : t(item.labelKey)
-                            }
-                            badge={pendingApprovals > 0}
+                            label={label}
+                            badge={pendingApprovals > 0 || reviewsPending > 0}
                             badgeTone="waiting"
                             icon={item.icon}
                             active={
@@ -381,7 +393,12 @@ function AppLayout() {
                       style={{ display: hasChat ? "flex" : "none" }}
                     >
                       <TabStrip />
-                      <ChatPanelHost shown={hasChat} />
+                      <ChatPanelHost
+                        shown={hasChat}
+                        onOpenReview={(id) =>
+                          navigate(`/reviews/${encodeURIComponent(id)}`)
+                        }
+                      />
                     </div>
                   </div>
 
@@ -446,6 +463,7 @@ function App() {
             <Route element={<AppLayout />}>
               <Route path="/chat" element={<SessionIndexPage />} />
               <Route path="/issues" element={<IssuesPage />} />
+              <Route path="/reviews/*" element={<ReviewsPage />} />
               <Route path="/automations" element={<AutomationsPage />} />
               <Route
                 path="/hooks"

@@ -14,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 
@@ -104,16 +105,39 @@ func (projectAdapter) remove(ctx context.Context, in *inbound) error {
 	if err := removeOwnedMemories(ctx, memory_entity.Owner{Kind: memory_entity.OwnerProject, ID: id}); err != nil {
 		return err
 	}
+	// 远端项目墓碑到达时，名下审阅与子行同步软删（与审阅各自到达的墓碑幂等）。
+	if err := review_repo.Review().DeleteByProject(ctx, id); err != nil {
+		return err
+	}
 	return project_repo.Project().Delete(ctx, id)
 }
 
-// children 删项目时它名下的路径记录与成员关系一并落墓碑（R6）。
+// children 删项目时它名下的路径记录与成员关系一并落墓碑（R6）；审阅模块并入同步组
+// 之后，名下每篇审阅及其动态 / 对话串 / 评论也在这一份里。
 func (projectAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindProject, syncID)
 	if err != nil || id == 0 {
 		return nil, err
 	}
-	return projectRefHolders(ctx, id)
+	out, err := projectRefHolders(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	reviews, err := projectReviewRows(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, reviews...), nil
+}
+
+// cascadeLocal 本机删项目：名下审阅与它们的子行在本机一起软删（墓碑由 children 一并
+// 入队）。
+func (projectAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relatedRow, error) {
+	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindProject, syncID)
+	if err != nil || id == 0 {
+		return nil, err
+	}
+	return nil, review_repo.Review().DeleteByProject(ctx, id)
 }
 
 // dependentsOnClaim 项目刚拿到身份（R12a 认领）时，把**引用它的那些行**一并重发一次：
@@ -143,6 +167,18 @@ func (projectAdapter) dependentsOnClaim(ctx context.Context, syncID string) ([]r
 	for _, row := range children {
 		out = append(out, relatedRow{
 			Kind: syncwire.KindProject, LocalID: row.ID,
+			SyncID: row.SyncID, Version: row.SyncVersion,
+		})
+	}
+	// 项目还没有同步标识时发起的审阅，载荷里的 project_sync_id 只能是空串（server 上
+	// 成了孤儿行）。跟着项目一起重发是它们唯一能补正引用的机会。
+	reviews, err := review_repo.Review().ListUntombstonedByProject(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range reviews {
+		out = append(out, relatedRow{
+			Kind: syncwire.KindReview, LocalID: row.ID,
 			SyncID: row.SyncID, Version: row.SyncVersion,
 		})
 	}

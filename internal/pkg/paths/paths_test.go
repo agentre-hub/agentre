@@ -221,3 +221,25 @@ func TestDefaultAppDataDir(t *testing.T) {
 		So(DefaultAppDataDir(base, ChannelDev), ShouldEqual, filepath.Join(base, "agentre-dev"))
 	})
 }
+
+func TestReviewAttachmentsDir(t *testing.T) {
+	Convey("ReviewAttachmentsDir", t, func() {
+		Convey("when AGENTRE_DATA_DIR is set, then it returns <AGENTRE_DATA_DIR>/review-attachments", func() {
+			custom := t.TempDir()
+			t.Setenv("AGENTRE_DATA_DIR", custom)
+			dir, err := ReviewAttachmentsDir()
+			So(err, ShouldBeNil)
+			So(dir, ShouldEqual, filepath.Join(custom, ReviewAttachmentsDirName))
+		})
+
+		Convey("when AGENTRE_DATA_DIR is unset, then it sits beneath AppDataDir", func() {
+			t.Setenv("AGENTRE_DATA_DIR", "")
+			SetBuildChannelForTest(t, "dev")
+			base, err := AppDataDir()
+			So(err, ShouldBeNil)
+			dir, err := ReviewAttachmentsDir()
+			So(err, ShouldBeNil)
+			So(dir, ShouldEqual, filepath.Join(base, "review-attachments"))
+		})
+	})
+}

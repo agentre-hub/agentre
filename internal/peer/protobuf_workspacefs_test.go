@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	workspacewire "github.com/agentre-hub/agentre/internal/pkg/workspacefs/wire"
+	"github.com/agentre-hub/agentre/pkg/gitkit"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
 // 控制台的文件预览按**会话目标机**拨号,不筛 kind(filePreviewPorts.ts:117 / :137
@@ -117,4 +119,52 @@ func TestProductionInboundRejectsWorkspaceFSGitFileContentWithoutCwd(t *testing.
 
 	requireWorkspaceFSRefusal(t, err, workspacewire.ErrCodeNoCwd,
 		"空 cwd 没有被答成 noCwd")
+}
+
+// TestProductionInboundServesReviewGitRPCs 验证桌面端生产入站注册面答得出审阅模块
+// 的四个只读/合并 git RPC（HEADS / RANGE / FILE_AT / MERGE）。
+func TestProductionInboundServesReviewGitRPCs(t *testing.T) {
+	ctx, client := dialProductionInbound(t)
+	root := t.TempDir()
+	peerTestGit(t, root, "init", "-q", "-b", "main")
+	peerTestGit(t, root, "config", "user.email", "t@t")
+	peerTestGit(t, root, "config", "user.name", "t")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "a.txt"), []byte("base\n"), 0o600))
+	peerTestGit(t, root, "add", "a.txt")
+	peerTestGit(t, root, "commit", "-q", "-m", "base")
+
+	peerTestGit(t, root, "checkout", "-q", "-b", "feat/peer")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "b.txt"), []byte("feature\n"), 0o600))
+	peerTestGit(t, root, "add", "b.txt")
+	peerTestGit(t, root, "commit", "-q", "-m", "add b")
+
+	heads, err := wirecall.WorkspaceFsGitHeads(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitHeadsRequest{Root: root})
+	require.NoError(t, err)
+	require.Empty(t, heads.GetErrorCode())
+	require.Equal(t, "main", heads.GetDefaultBase())
+	require.Len(t, heads.GetHeads(), 2)
+
+	rng, err := wirecall.WorkspaceFsGitRange(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitRangeRequest{
+		Root: root, Base: "main", Head: "feat/peer",
+	})
+	require.NoError(t, err)
+	require.Empty(t, rng.GetErrorCode())
+	require.Len(t, rng.GetFiles(), 1)
+	require.Equal(t, "b.txt", rng.GetFiles()[0].GetPath())
+
+	fileAt, err := wirecall.WorkspaceFsGitFileAt(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitFileAtRequest{
+		Root: root, Commit: rng.GetHead(), Path: "b.txt",
+	})
+	require.NoError(t, err)
+	require.True(t, fileAt.GetExists())
+	require.Equal(t, "feature\n", string(fileAt.GetContent()))
+
+	merged, err := wirecall.WorkspaceFsGitMerge(ctx, wirecall.On(client), &agentrewire.WorkspaceFsGitMergeRequest{
+		Root: root, Base: "main", Source: "feat/peer", ExpectedSource: rng.GetHead(),
+		Method: gitkit.MergeMethodSquash, Title: "Merge feat/peer",
+	})
+	require.NoError(t, err)
+	require.Empty(t, merged.GetErrorCode())
+	require.False(t, merged.GetPushed())
+	require.Len(t, merged.GetMergedSha(), 40)
 }

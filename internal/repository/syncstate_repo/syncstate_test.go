@@ -571,6 +571,35 @@ func TestFindLocalIDAndSaveMeta_GivenEngineDeviceKinds_ResolveTable(t *testing.T
 	}
 }
 
+// 审阅五个类型也是账号级软删表（有 status 与自增 id）：认领 / 清版本 / 补墓碑 /
+// 引用解析都必须认得它们，否则新类型一上线就以 ErrUnknownKind 打断整轮同步。
+func TestSyncState_GivenTheReviewKinds_ResolvesEveryTable(t *testing.T) {
+	for _, tc := range []struct{ kind, table string }{
+		{syncwire.KindReview, "reviews"},
+		{syncwire.KindReviewActivity, "review_activities"},
+		{syncwire.KindReviewThread, "review_threads"},
+		{syncwire.KindReviewComment, "review_comments"},
+		{syncwire.KindReviewMark, "review_marks"},
+	} {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT id FROM `" + tc.table + "` WHERE sync_id = \\? AND sync_id != ''$").
+			WithArgs("x-1").
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(3)))
+		id, err := NewSyncState().FindLocalID(ctx, tc.kind, "x-1")
+		require.NoError(t, err, tc.kind)
+		assert.Equal(t, int64(3), id)
+
+		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `"+tc.table+
+			"` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\?").
+			WithArgs(int64(7), consts.ACTIVE).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+		rows, err := NewSyncState().ClaimForAccount(ctx, tc.kind, 7)
+		require.NoError(t, err, tc.kind)
+		assert.Empty(t, rows)
+		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
+	}
+}
+
 // 自动化定义的同步入口必须认得 automations 表：它是软删表、有自增 id，认领（R12a）、
 // 按同步标识取本地行与写回元数据都会走到这里；漏掉白名单就在第一轮同步上报
 // ErrUnknownKind，把整轮同步一起打断。

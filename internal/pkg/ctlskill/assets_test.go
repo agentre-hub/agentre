@@ -211,6 +211,39 @@ func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
 	}
 }
 
+// TestAssets_SkillDocumentsReviews 守卫审阅命令、无代码交付、完成清单、附件与 --ready 的技能说明。
+func TestAssets_SkillDocumentsReviews(t *testing.T) {
+	skill := strings.Join(strings.Fields(assetSkillMD()), " ")
+	for _, want := range []string{
+		"## Reviews",
+		"`create review`",
+		"`--no-code`",
+		"`--checklist`",
+		"`--attach`",
+		"`--reply`",
+		"`--ready`",
+		"`get attachment <id> -o <path|->`",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Fatalf("SKILL.md does not document %q", want)
+		}
+	}
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	for _, want := range []string{
+		"## Reviews",
+		"list reviews",
+		"get review",
+		"get attachment",
+		"create review",
+		"update review",
+		"--ready",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
 // TestAssets_SkillDocumentsAutomations 守卫 spec 2026-12-10「agrctl」：automation 资源的
 // 增删改查、触发摘要与设备列、密钥环境变量只在终端里取值、Webhook 只在界面管理，都写进了技能。
 func TestAssets_SkillDocumentsAutomations(t *testing.T) {

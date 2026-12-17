@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
@@ -41,8 +42,11 @@ type ctlHandler struct {
 	// dispatches 登记会话间的派发关系(nil = 不登记),见 dispatch.go。
 	dispatches chat_svc.DispatchRecorder
 	// approvals 在会话里出审批卡；external 是桌面端弹窗的待审批队列（nil = 不可用）。
-	approvals SessionApprovals
-	external  ExternalApprovals
+	approvals   SessionApprovals
+	external    ExternalApprovals
+	gitCreds    GitCredentialMinter
+	uploadsOnce sync.Once
+	uploads     *attachmentUploadStore
 	// ext 是应用与插件专用身份（agx_…）的验签、策略与宿主端口。
 	ext *ctlExtIdentity
 }
@@ -105,6 +109,12 @@ func (h *ctlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.servePending(w, r, cred)
 	case "answer":
 		h.serveAnswer(w, r, cred)
+	case "git-credential":
+		if cred.ext {
+			writeExtErr(w, extidentity.ErrNotAllowed)
+			return
+		}
+		h.serveGitCredential(w, r)
 	default:
 		writeErr(w, http.StatusNotFound, "unknown control endpoint")
 	}

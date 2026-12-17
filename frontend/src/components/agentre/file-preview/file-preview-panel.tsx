@@ -1,15 +1,21 @@
 import * as React from "react";
 
+import { X } from "lucide-react";
+
 import {
   FilePreviewPanel as SharedFilePreviewPanel,
+  PreviewTabStrip,
+  SingleFileReview,
   cn,
   pathBasename,
   previewNeedsMonaco,
+  useTheme,
   useUiTranslation,
   type FilePreviewFailure,
   type FilePreviewFailureKind,
   type FilePreviewTab as SharedPreviewTab,
   type FilePreviewPorts,
+  type ReviewPorts,
 } from "@agentre-hub/agentre-ui";
 
 import {
@@ -25,8 +31,24 @@ import { useSessionStatus } from "@/stores/session-status-store";
 
 import { useOpenFile } from "../chat-context-sidebar/views/use-open-file";
 import { FileTypeIcon } from "../file-type-icon";
+import {
+  getDesktopReviewPorts,
+  reviewPortErrorCode,
+} from "../reviews/review-ports-desktop";
 
 import { useMonaco } from "./use-monaco";
+
+/** internal/pkg/code/code.go 中的 code.ReviewNotFound 数值码。 */
+const CODE_REVIEW_NOT_FOUND = 21318;
+
+function isReviewNotFoundError(err: unknown): boolean {
+  return reviewPortErrorCode(err) === CODE_REVIEW_NOT_FOUND;
+}
+
+function parentDir(path: string): string {
+  const idx = path.lastIndexOf("/");
+  return idx > 0 ? path.slice(0, idx) : "";
+}
 
 type Props = {
   sessionId: number;
@@ -73,6 +95,26 @@ function renderFileIcon(path: string, slot: "tab" | "overflow" | "header") {
  * 对话记录显示。轮次结束（doneTick）是「文件可能变了」的唯一强信号，接成包那侧的
  * `refreshToken`。
  */
+function ReviewSingleFileBody({
+  reviewId,
+  path,
+  ports,
+}: {
+  reviewId: string;
+  path: string;
+  ports: ReviewPorts;
+}) {
+  const { effectiveTheme } = useTheme();
+  return (
+    <SingleFileReview
+      reviewId={reviewId}
+      path={path}
+      ports={ports}
+      theme={effectiveTheme}
+    />
+  );
+}
+
 export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
   const { t: uiT } = useUiTranslation();
   const entry = useFilePreviewTabsStore(
@@ -116,6 +158,7 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
   const sharedTabs = React.useMemo((): SharedPreviewTab[] => {
     const known = workRoots.length > 0;
     return (entry?.tabs ?? []).map((tab) => {
+      if (tab.sourceMode === "review") return tab;
       if (tab.root === "" || tab.root === cwd) return tab;
       const claimed = workRoots.find((r) => r.path === tab.root);
       if (claimed?.isPrimary) return tab;
@@ -131,8 +174,44 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
       (tab) => tab.root === tabRoot && tab.path === activeTab?.path,
     )?.removed === true;
 
-  // 图片不碰 Monaco，不为它把那个懒加载 chunk 拉下来。
-  const monaco = useMonaco(previewNeedsMonaco(activeTab));
+  // 图片与审阅 diff（由 pierre 渲染）不碰 Monaco，不为它把懒加载 chunk 拉下来。
+  const isReviewTab =
+    activeTab?.sourceMode === "review" && Boolean(activeTab.reviewId);
+  const monaco = useMonaco(!isReviewTab && previewNeedsMonaco(activeTab));
+
+  const onReviewMissingRef = React.useRef<((reviewId: string) => void) | null>(
+    null,
+  );
+  React.useEffect(() => {
+    onReviewMissingRef.current = (missingReviewId: string) => {
+      const current =
+        useFilePreviewTabsStore.getState().previewTabsBySession[sessionId];
+      if (!current) return;
+      for (const tab of current.tabs) {
+        if (tab.sourceMode === "review" && tab.reviewId === missingReviewId) {
+          closePreviewTab(sessionId, { root: tab.root, path: tab.path });
+        }
+      }
+    };
+  }, [closePreviewTab, sessionId]);
+
+  // 重启恢复的审阅 diff 标签若对应审阅已不存在，安静关掉，不留报错卡片。
+  const reviewTabPorts = React.useMemo<ReviewPorts>(() => {
+    const base = getDesktopReviewPorts();
+    return {
+      ...base,
+      get: async (id: string) => {
+        try {
+          return await base.get(id);
+        } catch (err) {
+          if (isReviewNotFoundError(err)) {
+            onReviewMissingRef.current?.(id);
+          }
+          throw err;
+        }
+      },
+    };
+  }, []);
 
   // 与侧栏行菜单「用系统默认应用打开」同一份路径解析与失败提示。远端会话同样
   // 给：文件不在本机时由 OpenPath 判出「本机没有」，提示说事实（spec 决策 10）。
@@ -223,6 +302,9 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
 
   if (!activeTab) return null;
 
+  const activeReviewId =
+    activeTab.sourceMode === "review" ? activeTab.reviewId : undefined;
+
   return (
     <aside
       aria-label={uiT("filePreview.panelAria")}
@@ -233,38 +315,112 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
           : "animate-in slide-in-from-right-6 duration-200 ease-out motion-reduce:animate-none",
       )}
     >
-      <SharedFilePreviewPanel
-        tabs={sharedTabs}
-        activePath={activeTab.path}
-        activeRoot={activeTab.root}
-        segment={activeTab.segment}
-        sourceMode={activeTab.sourceMode}
-        revealTarget={activeTab.reveal ?? undefined}
-        ports={ports}
-        // 取数目标的身份：哪个会话的哪个工作根（见包那侧 sourceKey 的注释）。
-        sourceKey={`${sessionId}\n${rootArg}\n${activeRemoved}`}
-        refreshToken={doneTick}
-        monaco={monaco}
-        renderFileIcon={renderFileIcon}
-        onSegmentChange={(segment) => setPreviewSegment(sessionId, segment)}
-        onActivate={(path, tabRoot = "") =>
-          activatePreviewTab(sessionId, { root: tabRoot, path })
-        }
-        // 「双击转常驻」在 store 里是「先切过去，再把活动的临时标签转常驻」两步。
-        onPromote={(path, tabRoot = "") => {
-          activatePreviewTab(sessionId, { root: tabRoot, path });
-          promoteActivePreviewTab(sessionId);
-        }}
-        onPin={(path, tabRoot = "") =>
-          togglePreviewTabPin(sessionId, { root: tabRoot, path })
-        }
-        onClose={handleClose}
-        onCloseOthers={(path, tabRoot = "") =>
-          closeOtherPreviewTabs(sessionId, { root: tabRoot, path })
-        }
-        onCloseAll={() => closeAllPreviewTabs(sessionId)}
-        className={actions ? "[&>:first-child]:pr-14" : undefined}
-      />
+      {activeReviewId ? (
+        <div
+          data-testid="file-preview-panel"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-hidden",
+            actions ? "[&>:first-child]:pr-14" : undefined,
+          )}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
+            event.preventDefault();
+            handleClose(activeTab.path, activeTab.root);
+          }}
+        >
+          <PreviewTabStrip
+            tabs={sharedTabs}
+            activePath={activeTab.path}
+            activeRoot={activeTab.root}
+            onActivate={(path, tRoot = "") =>
+              activatePreviewTab(sessionId, { root: tRoot, path })
+            }
+            onPromote={(path, tRoot = "") => {
+              activatePreviewTab(sessionId, { root: tRoot, path });
+              promoteActivePreviewTab(sessionId);
+            }}
+            onPin={(path, tRoot = "") =>
+              togglePreviewTabPin(sessionId, { root: tRoot, path })
+            }
+            onClose={handleClose}
+            onCloseOthers={(path, tRoot = "") =>
+              closeOtherPreviewTabs(sessionId, { root: tRoot, path })
+            }
+            onCloseAll={() => closeAllPreviewTabs(sessionId)}
+            renderFileIcon={renderFileIcon}
+          />
+          <header
+            className="flex h-10 shrink-0 items-center gap-1.5 pl-3 pr-2"
+            data-testid="file-preview-header"
+          >
+            {renderFileIcon(activeTab.path, "header")}
+            <span
+              className="shrink truncate font-mono text-xs font-semibold"
+              title={activeTab.path}
+            >
+              {pathBasename(activeTab.path)}
+            </span>
+            {parentDir(activeTab.path) ? (
+              <span
+                className="min-w-0 flex-1 truncate font-mono text-3xs text-muted-foreground"
+                title={parentDir(activeTab.path)}
+              >
+                {parentDir(activeTab.path)}
+              </span>
+            ) : (
+              <span className="flex-1" />
+            )}
+            <button
+              type="button"
+              aria-label={uiT("filePreview.close")}
+              title={uiT("filePreview.close")}
+              onClick={() => handleClose(activeTab.path, activeTab.root)}
+              className="ml-0.5 shrink-0 cursor-pointer rounded-md p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </header>
+          <ReviewSingleFileBody
+            key={`${activeReviewId}:${activeTab.path}`}
+            reviewId={activeReviewId}
+            path={activeTab.path}
+            ports={reviewTabPorts}
+          />
+        </div>
+      ) : (
+        <SharedFilePreviewPanel
+          tabs={sharedTabs}
+          activePath={activeTab.path}
+          activeRoot={activeTab.root}
+          segment={activeTab.segment}
+          sourceMode={activeTab.sourceMode === "git" ? "git" : "directory"}
+          revealTarget={activeTab.reveal ?? undefined}
+          ports={ports}
+          // 取数目标的身份：哪个会话的哪个工作根（见包那侧 sourceKey 的注释）。
+          sourceKey={`${sessionId}\n${rootArg}\n${activeRemoved}`}
+          refreshToken={doneTick}
+          monaco={monaco}
+          renderFileIcon={renderFileIcon}
+          onSegmentChange={(segment) => setPreviewSegment(sessionId, segment)}
+          onActivate={(path, tRoot = "") =>
+            activatePreviewTab(sessionId, { root: tRoot, path })
+          }
+          // 「双击转常驻」在 store 里是「先切过去，再把活动的临时标签转常驻」两步。
+          onPromote={(path, tRoot = "") => {
+            activatePreviewTab(sessionId, { root: tRoot, path });
+            promoteActivePreviewTab(sessionId);
+          }}
+          onPin={(path, tRoot = "") =>
+            togglePreviewTabPin(sessionId, { root: tRoot, path })
+          }
+          onClose={handleClose}
+          onCloseOthers={(path, tRoot = "") =>
+            closeOtherPreviewTabs(sessionId, { root: tRoot, path })
+          }
+          onCloseAll={() => closeAllPreviewTabs(sessionId)}
+          className={actions ? "[&>:first-child]:pr-14" : undefined}
+        />
+      )}
       {actions ? (
         <div
           className={cn(

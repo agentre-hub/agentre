@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -73,6 +74,13 @@ func (s *chatSvc) LoadMessageBlocks(ctx context.Context, req *LoadMessageBlocksR
 			return nil, i18n.NewError(ctx, code.ChatBlocksMalformed)
 		}
 		resp.Messages = append(resp.Messages, cm)
+	}
+	if hasUnresolvedAsk(resp.Messages) {
+		if sess, err := chat_repo.Session().Find(ctx, req.SessionID); err == nil && sess != nil {
+			_, activeTurn := s.activeCancels.Load(sess.ID)
+			activeTurn = activeTurn || s.anyTurnOpen(sess.ID)
+			s.reconcilePendingAskBlocks(ctx, sess, activeTurn, resp.Messages)
+		}
 	}
 	logger.Ctx(ctx).Debug("chat_svc: LoadMessageBlocks served",
 		zap.Int64("sessionId", req.SessionID),

@@ -1,5 +1,6 @@
 import type * as React from "react";
 
+import type { ReviewSummary } from "../review/types";
 import type { ProjectGlyphInfo } from "../session-index/project-glyph";
 
 /**
@@ -72,6 +73,12 @@ export interface BoardCardView {
   project?: BoardCardProject | null;
   /** 与这张卡关联的会话；缺省或空 = 不画那一块（网页端不提供）。 */
   sessions?: BoardLinkedSession[];
+  /**
+   * 这张任务关联的审阅（一个任务至多关联一条，这里是 0..n 条以防历史数据）。
+   * 卡片只画一条：没结束的里最新的那条，都结束了就画最新的 —— 选择在包里做，
+   * 两端看到的必须是同一条。缺省或空 = 不画胶囊。
+   */
+  reviews?: ReviewSummary[];
 }
 
 export interface BoardColumnView {
@@ -118,6 +125,11 @@ export interface BoardPorts {
   onStartSession?: (cardId: number) => void;
   /** 点关联会话行打开该会话。 */
   onOpenSession?: (sessionId: number) => void;
+  /**
+   * 点卡片上的审阅胶囊打开那条审阅。不给时**不画胶囊**：一个点了没反应的入口
+   * 比没有更糟（网页端看板还没有审阅路由时就属于这一档）。
+   */
+  onOpenReview?: (reviewId: string) => void;
 }
 
 /**

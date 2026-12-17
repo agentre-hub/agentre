@@ -702,3 +702,152 @@ describe("这一端没有的那一格", () => {
     ).toBeNull();
   });
 });
+
+describe("Agentre 托管接缝", () => {
+  const hostingBindings = {
+    ProjectHostingGet: vi.fn(),
+    ProjectHostingEnable: vi.fn(),
+    ProjectHostingPushBase: vi.fn(),
+    ProjectHostingUpdateUpstream: vi.fn(),
+    ProjectHostingClearToken: vi.fn(),
+    ProjectHostingSync: vi.fn(),
+    ProjectHostingDisable: vi.fn(),
+    ProjectHostingDelete: vi.fn(),
+  };
+
+  beforeEach(() => {
+    Object.values(hostingBindings).forEach((fn) => fn.mockReset());
+    window.go = { app: { App: { ...hostingBindings } } };
+  });
+
+  afterEach(() => {
+    delete window.go;
+  });
+
+  // 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」
+  it("停用后仓库还在时带回上游地址并可删除仓库", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValue({
+      state: "disabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+      upstreamUrl: "https://github.com/org/repo.git",
+      tokenSet: true,
+      repoExists: true,
+    });
+
+    renderDrawer();
+    const upstream = (await screen.findByTestId(
+      "hosting-upstream",
+    )) as HTMLInputElement;
+    expect(upstream.value).toBe("https://github.com/org/repo.git");
+    expect(screen.getByTestId("hosting-delete")).toBeTruthy();
+  });
+
+  it("未登录时展示需要登录态", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValue({ state: "signedOut" });
+
+    renderDrawer();
+    expect(await screen.findByTestId("hosting-need-login")).toBeTruthy();
+    expect(hostingBindings.ProjectHostingGet).toHaveBeenCalledWith(1);
+  });
+
+  it("启用、同步、清令牌、停用与删除均经 Wails 绑定透传", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValue({
+      state: "disabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+    });
+    hostingBindings.ProjectHostingEnable.mockResolvedValue({
+      state: "enabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+      upstreamUrl: "https://github.com/org/repo.git",
+      tokenSet: true,
+      machines: [
+        {
+          id: "local",
+          name: "Mac",
+          online: true,
+          remote: "conflict",
+          remoteUrl: "https://other.example/repo.git",
+        },
+      ],
+    });
+    hostingBindings.ProjectHostingSync.mockResolvedValue({
+      state: "enabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+      upstreamUrl: "https://github.com/org/repo.git",
+      tokenSet: true,
+      lastSync: { at: Date.now(), ok: true },
+    });
+    hostingBindings.ProjectHostingClearToken.mockResolvedValue({
+      state: "enabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+      upstreamUrl: "https://github.com/org/repo.git",
+      tokenSet: false,
+    });
+    hostingBindings.ProjectHostingDisable.mockResolvedValue({
+      state: "disabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+    });
+
+    const user = setupUser();
+    renderDrawer();
+
+    const upstreamInput = await screen.findByTestId("hosting-upstream");
+    await user.type(upstreamInput, "https://github.com/org/repo.git");
+    await user.type(screen.getByTestId("hosting-token"), "ghp_secret");
+    await user.click(screen.getByTestId("hosting-enable"));
+
+    await waitFor(() =>
+      expect(hostingBindings.ProjectHostingEnable).toHaveBeenCalledWith(
+        1,
+        "https://github.com/org/repo.git",
+        "ghp_secret",
+      ),
+    );
+    expect(await screen.findByTestId("hosting-sync-now")).toBeTruthy();
+
+    await user.click(screen.getByTestId("hosting-sync-now"));
+    await waitFor(() =>
+      expect(hostingBindings.ProjectHostingSync).toHaveBeenCalledWith(1),
+    );
+
+    await user.click(screen.getByTestId("hosting-token-remove"));
+    await waitFor(() =>
+      expect(hostingBindings.ProjectHostingClearToken).toHaveBeenCalledWith(1),
+    );
+
+    await user.click(screen.getByTestId("hosting-disable"));
+    await waitFor(() =>
+      expect(hostingBindings.ProjectHostingDisable).toHaveBeenCalledWith(1),
+    );
+  });
+
+  it("空仓补推经 ProjectHostingPushBase 透传并剥离 agentre-code 前缀", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValue({
+      state: "enabled",
+      repoUrl: "https://app.agentrehub.com/git/proj-1.git",
+      upstreamUrl: "",
+      tokenSet: false,
+      basePush: {
+        problems: [{ machine: "Mac", code: "no_commits" }],
+      },
+    });
+    hostingBindings.ProjectHostingPushBase.mockRejectedValue(
+      new Error("agentre-code:21401 请先登录 Agentre 账号"),
+    );
+
+    const user = setupUser();
+    renderDrawer();
+
+    await user.click(await screen.findByTestId("hosting-push-base"));
+    await waitFor(() =>
+      expect(hostingBindings.ProjectHostingPushBase).toHaveBeenCalledWith(1),
+    );
+    expect((await screen.findByTestId("hosting-error")).textContent).toBe(
+      "请先登录 Agentre 账号",
+    );
+  });
+});

@@ -69,6 +69,17 @@ import {
   type ChatTranscriptHandle,
 } from "./chat";
 import { ChatContextToolWindows } from "./chat-context-sidebar";
+import {
+  mintReviewFocusNonce,
+  resolveReviewMessageTarget,
+  useSessionConversation,
+} from "./chat-context-sidebar/review-tool-window";
+import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
+import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
+import type {
+  ParsedReviewMessage,
+  ReviewSideFocusTarget,
+} from "@agentre-hub/agentre-ui";
 import { ChatPanelHeader } from "./chat-panel/chat-panel-header";
 import { ChatPanelConfirmDialogs } from "./chat-panel/confirm-dialogs";
 import type { ChatPanelNotice } from "./chat-panel/notice";
@@ -205,6 +216,8 @@ type ChatPanelProps = {
   active?: boolean;
   /** 当前 mounted tab 的稳定 id。用于跨路由 remount 恢复滚动；关闭 tab 后新 id 不复用。*/
   scrollStateKey?: string;
+  /** 从「变更」工具窗发起或打开已有审阅时的导航回调。*/
+  onOpenReview?: (id: string) => void;
   /** 会话处于只读或已归档态：禁用卡片发送与插件页面写操作，保留查看与字段试算。*/
   readOnly?: boolean;
 };
@@ -222,6 +235,7 @@ function ChatPanel({
   emptyState,
   active = true,
   scrollStateKey,
+  onOpenReview,
   readOnly = false,
 }: ChatPanelProps) {
   const { t } = useTranslation();
@@ -920,6 +934,7 @@ function ChatPanel({
     newSessionTarget: newSessionTarget ?? null,
     execDevice: manualDevice,
     engineProfileId: engineOverride,
+    issueId: newSessionSeed?.issueId,
     engineProfileSyncId: newSessionEngine?.syncId,
     cliModelMode: providerPill.cliModelMode,
     cliModel: providerPill.cliModel,
@@ -1332,6 +1347,48 @@ function ChatPanel({
       ? providerPill.resolvedModelLabel || newSessionAgent.backendType
       : "";
 
+  const conversation = useSessionConversation(
+    session?.id ?? 0,
+    Boolean(session && !showNewSessionPrompt),
+  );
+  const [reviewFocusTarget, setReviewFocusTarget] =
+    React.useState<ReviewSideFocusTarget | null>(null);
+  const handleOpenReviewMessage = React.useCallback(
+    (target: ParsedReviewMessage) => {
+      const sid = session?.id ?? 0;
+      void resolveReviewMessageTarget(target, conversation).then((res) => {
+        if (!res.ok) {
+          toast.error(t("chatContext.review.openMessageFailed"), {
+            description:
+              res.reason ||
+              (res.notFound
+                ? t("chatContext.review.openMessageNotFound")
+                : undefined),
+          });
+          return;
+        }
+        const resolved = res.target;
+        if (resolved.codeFilePath && sid > 0) {
+          useFilePreviewTabsStore
+            .getState()
+            .openReviewPreview(sid, resolved.reviewId, resolved.codeFilePath);
+        }
+        if (resolved.inConversation) {
+          setReviewFocusTarget({
+            reviewId: resolved.reviewId,
+            itemId: resolved.itemId,
+            threadId: resolved.threadId,
+            nonce: mintReviewFocusNonce(),
+          });
+          useToolWindowLayout.getState().show("review");
+        } else {
+          onOpenReview?.(resolved.reviewId);
+        }
+      });
+    },
+    [conversation, onOpenReview, session?.id, t],
+  );
+
   const panel = (
     <TooltipProvider delayDuration={200}>
       {/* Wails 事件订阅器现在挂在 App 顶层的 <ChatStreamsHost />,跨路由长存,
@@ -1363,6 +1420,10 @@ function ChatPanel({
           sessionInfo={sessionInfoInput}
           processes={sessionProcessesKnown ? sessionProcesses : undefined}
           onRefreshProcesses={refreshProcesses}
+          onOpenReview={onOpenReview}
+          conversation={conversation}
+          agentName={session?.agentName}
+          reviewFocusTarget={reviewFocusTarget}
           hidden={Boolean(showNewSessionPrompt)}
         >
           <EditorSplit
@@ -1542,6 +1603,7 @@ function ChatPanel({
                                 ? (messageId) => handleFork(messageId)
                                 : undefined
                             }
+                            onOpenReviewMessage={handleOpenReviewMessage}
                             canFork={canForkMessage}
                             onPlanActionStarted={handlePlanActionStarted}
                             onStopSubagent={

@@ -383,9 +383,12 @@ func (d *Daemon) registerProtobufMethods() {
 	wireinbound.RegisterSessionMethods(d.protobufRegistry, d.daemonSessionPorts())
 
 	wireinbound.RegisterPeripheralMethods(d.protobufRegistry, wireinbound.PeripheralDeps{
-		Skills:      handlers.NewSkillsHandlers(),
-		RemoteFS:    remotefs.NewHandlers(remotefs.Options{}),
-		WorkspaceFS: workspacefs.NewHandlers(workspacefs.Options{}),
+		Skills:   handlers.NewSkillsHandlers(),
+		RemoteFS: remotefs.NewHandlers(remotefs.Options{}),
+		WorkspaceFS: workspacefs.NewHandlers(workspacefs.Options{
+			MintGitCredential: d.mintGitCredential,
+			ServerURL:         d.relayServerURL,
+		}),
 		// 读取器由 runtime_imports.go 里那几个 blank import 在 init() 时注册进
 		// internal/pkg/transcriptimport 的注册表 —— daemon 侧不写第二套解析。
 		//
@@ -551,4 +554,16 @@ func (d *Daemon) daemonSessionPorts() wireinbound.SessionPorts {
 		SetSessionCLIModel: d.sessionCLIModel.SetCLIModel,
 		AnswerToolApproval: d.answerToolApproval,
 	}
+}
+
+// mintGitCredential 用 agentred 自己的设备凭据向账号服务端换取 1 小时有效的短期 git 凭据；
+// 未登录账号时返回 ErrCtlServerUnavailable，由 workspacefs.GitSyncRemote 回落到桌面端传入的凭据。
+func (d *Daemon) mintGitCredential(ctx context.Context) (string, error) {
+	srv := &handlers.CtlServerClient{
+		ServerURL:   d.relayServerURL,
+		AccessToken: d.currentAccessToken,
+		Refresh:     d.credRefresher.refreshNow,
+	}
+	_, password, _, err := handlers.MintGitCredentialUsingServer(ctx, srv)
+	return password, err
 }

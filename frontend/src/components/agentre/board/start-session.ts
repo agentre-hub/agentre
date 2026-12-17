@@ -1,9 +1,10 @@
 import type { TaskFormValue } from "@agentre-hub/agentre-ui";
 
+import i18n from "@/i18n";
 import type { NewSessionSeed } from "@/stores/chat-tabs-store";
 
-/** 开始会话要的 Agent 信息：只认 id 与能不能对话。 */
-type StartAgent = { id: number; chattable?: boolean };
+/** 开始会话要的 Agent 信息：只认 id、能不能对话与已知的后端类型。 */
+type StartAgent = { id: number; chattable?: boolean; backendType?: string };
 
 export type StartSessionPlan = {
   projectId: number;
@@ -11,10 +12,32 @@ export type StartSessionPlan = {
   seed: NewSessionSeed;
 };
 
-/** 输入框预填：任务标题，有描述时空一行再接描述。 */
-export function startSessionText(task: TaskFormValue): string {
+/**
+ * 输入框预填：任务标题，有描述时空一行再接描述；默认追加一句提醒 agent 完成后
+ * 用 `agrctl create review` 交审阅的话，用户发之前可见可改。
+ */
+export function startSessionText(
+  task: TaskFormValue,
+  options?: { includeReviewHint?: boolean },
+): string {
   const body = task.description.trim();
-  return body ? `${task.title}\n\n${body}` : task.title;
+  const base = body ? `${task.title}\n\n${body}` : task.title;
+  if (options?.includeReviewHint === false) {
+    return base;
+  }
+  const hint = i18n.t("issues.startSession.reviewHint").trim();
+  return hint ? `${base}\n\n${hint}` : base;
+}
+
+/** 仅在明确知道目标引擎不能运行 agrctl（未覆盖引擎配置且为内置后端）时省略提示。 */
+function shouldIncludeReviewHint(
+  task: TaskFormValue,
+  agent: StartAgent,
+  assigned: boolean,
+): boolean {
+  if (assigned && task.engineProfileId) return true;
+  if (agent.backendType === "builtin") return false;
+  return true;
 }
 
 /**
@@ -35,7 +58,13 @@ export function planStartSession(
   if (!agent) return null;
 
   const seed: NewSessionSeed = {
-    text: startSessionText(task),
+    text: startSessionText(task, {
+      includeReviewHint: shouldIncludeReviewHint(
+        task,
+        agent,
+        Boolean(assigned),
+      ),
+    }),
     issueId: task.id,
   };
   // 引擎配置、设备与模型是指定给那个 Agent 的：换了 Agent 就不再成立。引擎配置作本会话

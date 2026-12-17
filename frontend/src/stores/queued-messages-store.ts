@@ -109,18 +109,36 @@ function withQueue(
   return map;
 }
 
+/**
+ * 还没挂上队列就已被 AI 取走的句柄。入队应答要等后端把整个动作做完才回来（审阅的一次
+ * 提交可能投递给好几个会话），消费事件会先到；晚到的 append 若照样挂上，这条就再也没人
+ * 来摘，轮末还会被当成未送达。
+ */
+const consumedBeforeAppend = new Set<string>();
+const MAX_CONSUMED_BEFORE_APPEND = 200;
+
+function rememberConsumed(ids: Iterable<string>): void {
+  for (const id of ids) consumedBeforeAppend.add(id);
+  for (const id of consumedBeforeAppend) {
+    if (consumedBeforeAppend.size <= MAX_CONSUMED_BEFORE_APPEND) break;
+    consumedBeforeAppend.delete(id);
+  }
+}
+
 export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
   queuedBySession: new Map(),
   dropped: null,
 
-  append: (sessionId, msg) =>
+  append: (sessionId, msg) => {
+    if (consumedBeforeAppend.delete(msg.id)) return;
     set((state) => ({
       queuedBySession: withQueue(
         state,
         sessionId,
         enqueueSettledSteer(queueOf(state, sessionId), msg),
       ),
-    })),
+    }));
+  },
 
   consume: (sessionId, ids) => {
     const current = queueOf(get(), sessionId);
@@ -137,6 +155,10 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
     }
     const idSet = new Set(ids);
     const removed = current.items.filter((m) => idSet.has(m.id));
+    const known = new Set(
+      [...current.items, ...(get().dropped?.items ?? [])].map((m) => m.id),
+    );
+    rememberConsumed(ids.filter((id) => !known.has(id)));
     set((state) => ({
       queuedBySession: withQueue(
         state,
@@ -190,5 +212,8 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
     return dropped.items.map((item) => item.text).join("\n\n");
   },
 
-  __reset: () => set({ queuedBySession: new Map(), dropped: null }),
+  __reset: () => {
+    consumedBeforeAppend.clear();
+    set({ queuedBySession: new Map(), dropped: null });
+  },
 }));

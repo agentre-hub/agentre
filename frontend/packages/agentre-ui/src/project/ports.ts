@@ -334,6 +334,130 @@ export interface ProjectSettingsPorts {
    * 把它换掉（决策 11）。返回 null = 用户取消了。
    */
   pickLocalDirectory?(): Promise<string | null>;
+  /**
+   * 「Agentre 托管」那一节（规格 2026-12-10「Git 托管」）。挂了才画，没挂整节不出现
+   * —— 与「本机路径」那格同一条：没有那个能力就不摆一个按了没反应的入口。
+   */
+  hosting?: ProjectHostingPort;
+}
+
+// ─── Agentre 托管 ───────────────────────────────────────────────────────────
+
+/** 一次上游同步的结果；`at` 是毫秒时间戳（与看板的 `updatedAt` 同一个单位）。 */
+export interface ProjectHostingSync {
+  at: number;
+  ok: boolean;
+  /** 失败原因由 server 给：上游已前进 / 令牌失效 / 网络，这三种说法只它说得准。 */
+  reason?: string;
+}
+
+/**
+ * `agentre` remote 在一台机器上的处境：已配好 / 同名但地址不同 / 还没配上。
+ *
+ * 冲突单独一档，因为这一档**只能由人来决定**：项目目录里那个同名 remote 指向别处，
+ * 覆盖它就是改别人的仓库配置，所以设置里只说「remote 名冲突」，不自动改。
+ */
+export type ProjectHostingRemote = "ok" | "conflict" | "missing";
+
+export interface ProjectHostingMachineView {
+  /** 宿主用来定位这台机器的键（指纹 / id，两端不同源）。 */
+  id: string;
+  name: string;
+  online?: boolean;
+  remote?: ProjectHostingRemote;
+  /** 冲突时那个同名 remote 现在指向哪里。 */
+  remoteUrl?: string;
+}
+
+/** 存储用量与账号配额（同一单位：字节）。 */
+export interface ProjectHostingUsageView {
+  bytes: number;
+  quotaBytes: number;
+}
+
+/** 初始基线分支推送失败的原因码（由共享包按语言翻译，detail 作原样可选中文本展示）。 */
+export type ProjectHostingBasePushProblemCode =
+  | "no_machine"
+  | "no_commits"
+  | "not_a_repo"
+  | "conflict"
+  | "auth_failed"
+  | "network"
+  | "credential_failed"
+  | "push_failed"
+  | "inspect_failed";
+
+export interface ProjectHostingBasePushProblem {
+  machine: string;
+  code: ProjectHostingBasePushProblemCode;
+  detail?: string;
+}
+
+/** 仓库已启用、无上游且仍为空时出现，引导补推基线分支。 */
+export interface ProjectHostingBasePush {
+  problems?: ProjectHostingBasePushProblem[];
+}
+
+/**
+ * 托管的三档状态。**没登录是一档，不是「没启用」** —— 前者说明白就能做的一件事（去登录），
+ * 后者才该摆「启用」。
+ */
+export type ProjectHostingView =
+  | { state: "signedOut" }
+  | {
+      state: "disabled";
+      repoUrl: string;
+      /** 停用前保存的上游地址：重新启用时原样带回，不丢配置。 */
+      upstreamUrl?: string;
+      tokenSet?: boolean;
+      /** 停用只停同步、不删仓库：仓库还在时可以单独确认删除。 */
+      repoExists?: boolean;
+    }
+  | {
+      state: "enabled";
+      repoUrl: string;
+      upstreamUrl: string;
+      /** 令牌**只写不读**：这里只有「有没有」，没有值，也永远不会有。 */
+      tokenSet: boolean;
+      lastSync?: ProjectHostingSync;
+      usage?: ProjectHostingUsageView;
+      machines?: ProjectHostingMachineView[];
+      /** 无上游且仓库仍为空时出现；推送成功后消失。 */
+      basePush?: ProjectHostingBasePush;
+    };
+
+/**
+ * 一次写要干什么。分动作而不是递一个 patch：`sync` / `disable` / `deleteRepo` 三个
+ * 根本不是一个字段的修改，折成 patch 只会让宿主去猜「同时给了 enabled=false 和
+ * deleteRepo=true 是什么意思」。
+ */
+export type ProjectHostingAction =
+  | { kind: "enable"; upstreamUrl: string; token?: string }
+  | { kind: "pushBase" }
+  | { kind: "updateUpstream"; upstreamUrl: string; token?: string }
+  | { kind: "clearToken" }
+  | { kind: "sync" }
+  | { kind: "disable" }
+  | { kind: "deleteRepo" };
+
+/** 写的结果：成功带一份新视图，失败带 server 自己那句话（原样显示，不改写）。 */
+export type ProjectHostingOutcome =
+  | { ok: true; view: ProjectHostingView }
+  | { ok: false; message: string };
+
+export interface ProjectHostingPort {
+  load(projectId: string): Promise<ProjectHostingView>;
+  /**
+   * 这一端只能看（agentre-server 控制台）：状态与地址之外什么都不画，也不调 `write`。
+   */
+  readonly?: boolean;
+  /**
+   * 写。只读端不实现 —— `readonly` 为 true 时包里一次都不会调它。
+   */
+  write?(
+    projectId: string,
+    action: ProjectHostingAction,
+  ): Promise<ProjectHostingOutcome>;
 }
 
 // ─── 新建 / 删除 ─────────────────────────────────────────────────────────────

@@ -72,11 +72,12 @@ describe("tool-window-layout-store", () => {
   });
 
   describe("槽位与默认", () => {
-    it("Given 七个工具窗, Then 默认槽位是 右上 大纲/变更/网页预览、右下 目录/关联/会话信息、底部左 终端、底部右为空", () => {
-      expect(TOOL_WINDOW_IDS).toHaveLength(7);
+    it("Given 八个工具窗, Then 默认槽位是 右上 大纲/变更/审阅/网页预览、右下 目录/关联/会话信息、底部左 终端、底部右为空", () => {
+      expect(TOOL_WINDOW_IDS).toHaveLength(8);
       expect(DEFAULT_TOOL_WINDOW_SLOTS).toEqual({
         outline: "rightTop",
         changes: "rightTop",
+        review: "rightTop",
         webPreview: "rightTop",
         directory: "rightBottom",
         relations: "rightBottom",
@@ -877,6 +878,63 @@ describe("tool-window-layout-store", () => {
       persistLayout({ sessionListCollapsed: "yes" });
       await rehydrate();
       expect(useToolWindowLayout.getState().sessionListCollapsed).toBe(false);
+    });
+
+    it("Given 旧版本存下来的 7 窗布局没有 review 字段, When 读回, Then 其余 7 个窗口保留原位且审阅落到默认槽位与模式", async () => {
+      persistLayout({
+        slotOf: {
+          outline: "rightBottom",
+          changes: "bottomRight",
+          webPreview: "rightTop",
+          directory: "rightTop",
+          relations: "bottomLeft",
+          sessionInfo: "rightBottom",
+          terminal: "bottomRight",
+        },
+        shown: {
+          rightTop: "directory",
+          rightBottom: "outline",
+          bottomLeft: "relations",
+          bottomRight: "changes",
+        },
+        mode: {
+          outline: "autoHide",
+          changes: "float",
+          webPreview: "pinned",
+          directory: "pinned",
+          relations: "autoHide",
+          sessionInfo: "pinned",
+          terminal: "pinned",
+        },
+      });
+      await rehydrate();
+      const s = useToolWindowLayout.getState();
+      expect(s.slotOf).toEqual({
+        outline: "rightBottom",
+        changes: "bottomRight",
+        review: "rightTop",
+        webPreview: "rightTop",
+        directory: "rightTop",
+        relations: "bottomLeft",
+        sessionInfo: "rightBottom",
+        terminal: "bottomRight",
+      });
+      expect(s.mode).toEqual({
+        outline: "autoHide",
+        changes: "float",
+        review: "pinned",
+        webPreview: "pinned",
+        directory: "pinned",
+        relations: "autoHide",
+        sessionInfo: "pinned",
+        terminal: "pinned",
+      });
+      expect(s.shown).toEqual({
+        rightTop: "directory",
+        rightBottom: "outline",
+        bottomLeft: "relations",
+        bottomRight: "changes",
+      });
     });
 
     it("Given 已存的布局只有槽位与显示, When 读回, Then 其余字段全部取默认", async () => {
