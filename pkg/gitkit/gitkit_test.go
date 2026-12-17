@@ -1226,3 +1226,46 @@ func TestMergeIntoRefUnrelatedHistoriesIsNotAConflict(t *testing.T) {
 		t.Fatalf("unrelated histories reported as conflict: %v", err)
 	}
 }
+
+// Given 一台没有全局 git 身份的机器（全新安装的桌面、CI runner、只在仓库里配了身份的克隆），
+// When  审阅以 squash / merge 合并，调用方没有指定作者（桌面端由人合并，没有固定的作者可填），
+// Then  合并提交照样能造出来：作者由本包兜底，绝不依赖进程环境或全局 git 配置；
+//
+//	兜底身份不落到任何真人的名字与邮箱上。
+func TestMergeIntoRef_GivenNoAuthorAndNoGlobalIdentity_WhenMerged_ThenFallbackAuthorIsUsed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
+		t.Setenv(k, "") // 置空而不是 Unsetenv：证明兜底不读环境里的这几个键
+	}
+	// 仓库里也不配身份：很多桌面克隆是靠全局配置提交的，合并时不能假设它存在。
+	dir := initTestRepo(t)
+	testGit(t, dir, nil, "config", "--unset-all", "user.name")
+	testGit(t, dir, nil, "config", "--unset-all", "user.email")
+	writeRepoFile(t, dir, "base.txt", []byte("base\n"))
+	baseSHA := commitAll(t, dir, "base")
+	testGit(t, dir, nil, "checkout", "-b", "feat")
+	writeRepoFile(t, dir, "feat.txt", []byte("feat\n"))
+	sourceSHA := commitAll(t, dir, "feat")
+
+	r := gitkit.Repo{Dir: dir}
+	res, err := r.MergeIntoRef(context.Background(), gitkit.MergeSpec{
+		Base:           "main",
+		Source:         "feat",
+		ExpectedSource: sourceSHA,
+		Method:         gitkit.MergeMethodSquash,
+		Title:          "feat: squash merge",
+	})
+	if err != nil {
+		t.Fatalf("MergeIntoRef without an author on a machine without a global git identity: %v", err)
+	}
+	author := strings.TrimSpace(testGit(t, dir, nil, "show", "-s", "--format=%an <%ae>", res.SHA))
+	if author == "" || strings.Contains(author, "<>") {
+		t.Fatalf("merged commit has no author: %q", author)
+	}
+	parents := strings.Fields(testGit(t, dir, nil, "show", "-s", "--format=%P", res.SHA))
+	if len(parents) != 1 || parents[0] != baseSHA {
+		t.Fatalf("squash parents = %v, want [%s]", parents, baseSHA)
+	}
+}

@@ -265,6 +265,13 @@ func (r Repo) isBranchCheckedOut(ctx context.Context, branch string) (bool, erro
 }
 
 // computeMergeCommit 使用 `git merge-tree --write-tree` + `git commit-tree` 在对象库中生成合并提交。
+// fallbackMergeAuthor* 是调用方没指定作者时合并提交用的身份。它必须是一个 git 接受的
+// 非空身份，又不能冒充任何真人：保留 .invalid 顶级域，任何回复都到不了人。
+const (
+	fallbackMergeAuthorName  = "Agentre"
+	fallbackMergeAuthorEmail = "agentre@merge.invalid"
+)
+
 func (r Repo) computeMergeCommit(ctx context.Context, baseSHA, sourceSHA string, spec MergeSpec) (string, error) {
 	mtRes, err := r.run(ctx, runOpts{}, "merge-tree", "--write-tree", "--name-only", "-z", baseSHA, sourceSHA)
 	if err != nil {
@@ -308,18 +315,22 @@ func (r Repo) computeMergeCommit(ctx context.Context, baseSHA, sourceSHA string,
 	}
 
 	var extraEnv []string
-	if spec.Author.Name != "" {
-		extraEnv = append(extraEnv,
-			"GIT_AUTHOR_NAME="+spec.Author.Name,
-			"GIT_COMMITTER_NAME="+spec.Author.Name,
-		)
+	author := spec.Author
+	// 调用方没给作者时由本包兑底：合并提交不能依赖进程环境或全局 git 配置里的身份
+	// （全新安装的桌面、CI runner、只在仓库里配了身份的克隆都没有），否则 commit-tree 直接
+	// 报「Author identity unknown」。兑底身份不落在任何真人上，只说明这次提交由 Agentre 造出。
+	if author.Name == "" {
+		author.Name = fallbackMergeAuthorName
 	}
-	if spec.Author.Email != "" {
-		extraEnv = append(extraEnv,
-			"GIT_AUTHOR_EMAIL="+spec.Author.Email,
-			"GIT_COMMITTER_EMAIL="+spec.Author.Email,
-		)
+	if author.Email == "" {
+		author.Email = fallbackMergeAuthorEmail
 	}
+	extraEnv = append(extraEnv,
+		"GIT_AUTHOR_NAME="+author.Name,
+		"GIT_COMMITTER_NAME="+author.Name,
+		"GIT_AUTHOR_EMAIL="+author.Email,
+		"GIT_COMMITTER_EMAIL="+author.Email,
+	)
 
 	msg := spec.Title
 	if spec.Body != "" {
