@@ -117,7 +117,7 @@ type WailsBindings = { go?: { app?: { App?: Record<string, unknown> } } };
 
 /**
  * 把界面语言报给后端（Wails 绑定 `App.SetUILanguage`）：注入会话的记忆段落里的
- * 固定文字跟随它（spec 2026-11-11 决策 16）。启动时报一次，之后每次切换语言再报。
+ * 固定文字跟随它（spec 2026-11-11 决策 16）。何时开始报见 startReportingLanguage。
  *
  * 走 `window.go` 而不是 import wailsjs：这个模块在测试 setup 里最先加载，测试把
  * wailsjs 换成了一份桩，不在桩里的绑定会让所有测试在导入时就挂掉。不在 Wails 宿主里
@@ -136,7 +136,17 @@ export function reportLanguageToBackend(language: string): void {
   });
 }
 
-i18n.on("languageChanged", reportLanguageToBackend);
-reportLanguageToBackend(i18n.language);
+let reportingLanguage = false;
+
+/**
+ * 开始把界面语言报给后端：先报一次当前语言，之后每次切换再报。要等后端初始化就绪
+ * 才能调（启动门就绪时由 app-root 调用）：模块加载时后端的服务可能还没装好。
+ */
+export function startReportingLanguage(): void {
+  if (reportingLanguage) return;
+  reportingLanguage = true;
+  i18n.on("languageChanged", reportLanguageToBackend);
+  reportLanguageToBackend(i18n.language);
+}
 
 export default i18n;

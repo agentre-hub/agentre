@@ -4,17 +4,19 @@
 import App from "./App";
 import { AppErrorBoundary } from "./components/agentre/boot/app-error-boundary";
 import { BootGate } from "./components/agentre/boot/boot-gate";
+import { startReportingLanguage } from "./i18n";
 import { useTabSettingsStore } from "./stores/tab-settings-store";
 
-/** 主界面挂载前要读好的设置（新开标签的位置要用）。 */
-function loadStartupSettings() {
+/** 后端就绪后才能做的启动期读写：新开标签位置的设置、把界面语言报给后端。 */
+function onBootReady() {
   void useTabSettingsStore.getState().load();
+  startReportingLanguage();
 }
 
 export function AppRoot() {
   return (
     <AppErrorBoundary>
-      <BootGate onReady={loadStartupSettings}>
+      <BootGate onReady={onBootReady}>
         <App />
       </BootGate>
     </AppErrorBoundary>

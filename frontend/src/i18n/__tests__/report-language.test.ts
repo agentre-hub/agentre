@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import i18n, { reportLanguageToBackend } from "@/i18n";
+import i18n, { reportLanguageToBackend, startReportingLanguage } from "@/i18n";
 
 type WailsWindow = { go?: { app?: { App?: Record<string, unknown> } } };
 
@@ -16,9 +16,10 @@ describe("界面语言上报给后端", () => {
     delete (window as unknown as WailsWindow).go;
   });
 
-  it("Given the Wails host, When the user switches the language, Then the new language is reported", async () => {
+  it("Given reporting has started, When the user switches the language, Then the new language is reported", async () => {
     const setUILanguage = vi.fn(() => Promise.resolve());
     installBinding(setUILanguage);
+    startReportingLanguage();
 
     await i18n.changeLanguage("zh-CN");
 
@@ -32,6 +33,18 @@ describe("界面语言上报给后端", () => {
     reportLanguageToBackend("en");
 
     expect(setUILanguage).toHaveBeenCalledWith("en");
+  });
+
+  it("Given the Wails host, When the i18n module loads, Then nothing is reported yet (the backend may still be initializing)", async () => {
+    const setUILanguage = vi.fn(() => Promise.resolve());
+    installBinding(setUILanguage);
+    // 前面的用例已经开始上报，监听挂在同一个 i18next 实例上；先摘掉，只看模块加载本身。
+    i18n.off("languageChanged", reportLanguageToBackend);
+    vi.resetModules();
+
+    await import("@/i18n");
+
+    expect(setUILanguage).not.toHaveBeenCalled();
   });
 
   it("Given an unsupported language value, When reporting, Then nothing is sent", () => {

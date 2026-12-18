@@ -15,10 +15,12 @@ type Bindings = Record<string, (...args: unknown[]) => unknown>;
 
 let phase = "booting";
 const listChatAgents = vi.fn(() => Promise.resolve({ items: [] }));
+const setUILanguage = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   phase = "booting";
   listChatAgents.mockClear();
+  setUILanguage.mockClear();
   const bindings: Bindings = {
     BootStatus: () =>
       Promise.resolve({
@@ -34,6 +36,7 @@ beforeEach(() => {
         dataDirExists: false,
       }),
     ListChatAgents: listChatAgents,
+    SetUILanguage: setUILanguage,
   };
   Object.defineProperty(window, "go", {
     configurable: true,
@@ -57,11 +60,15 @@ describe("AppRoot", () => {
     ).not.toBeInTheDocument();
     expect(listChatAgents).not.toHaveBeenCalled();
     expect(load).not.toHaveBeenCalled();
+    expect(setUILanguage).not.toHaveBeenCalled();
 
     phase = "ready";
     expect(
       await screen.findByRole("complementary", { name: "Primary navigation" }),
     ).toBeInTheDocument();
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    // 界面语言要等后端就绪才报（注入会话的记忆段落跟随它）。
+    expect(setUILanguage).toHaveBeenCalledTimes(1);
+    expect(setUILanguage).toHaveBeenCalledWith("en");
   });
 });
