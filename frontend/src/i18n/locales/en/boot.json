@@ -1,0 +1,37 @@
+{
+  "boot": {
+    "loading": "Starting",
+    "step": {
+      "dataDir": "Preparing the data folder…",
+      "database": "Opening local data…",
+      "keychain": "Opening the keychain…",
+      "migrate": "Upgrading local data…",
+      "services": "Setting up your account and remote devices…"
+    },
+    "failure": {
+      "title": "{{name}} couldn't start",
+      "reason": {
+        "dataDir": "Couldn't create the data or log folder.",
+        "database": "Couldn't open the local database.",
+        "keychain": "Couldn't open the system keychain.",
+        "migrate": "Upgrading local data failed. Your data was left unchanged.",
+        "services": "Setting up account sync or remote devices failed.",
+        "unknown": "Something went wrong during startup."
+      },
+      "retry": "Try again",
+      "quit": "Quit"
+    },
+    "crash": {
+      "title": "{{name}} hit an interface error",
+      "description": "The interface ran into an unexpected error. Sessions running in the background are not affected; reload to continue.",
+      "reload": "Reload",
+      "quit": "Quit"
+    },
+    "location": {
+      "logs": "Logs",
+      "data": "Data",
+      "open": "Open",
+      "openLabel": "Open {{label}}"
+    }
+  }
+}

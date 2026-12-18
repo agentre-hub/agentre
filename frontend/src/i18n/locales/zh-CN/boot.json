@@ -1,0 +1,37 @@
+{
+  "boot": {
+    "loading": "正在启动",
+    "step": {
+      "dataDir": "正在准备数据目录…",
+      "database": "正在打开本地数据…",
+      "keychain": "正在打开钥匙串…",
+      "migrate": "正在升级本地数据…",
+      "services": "正在初始化账号与远端设备…"
+    },
+    "failure": {
+      "title": "{{name}} 启动失败",
+      "reason": {
+        "dataDir": "无法创建数据目录或日志目录。",
+        "database": "无法打开本地数据库。",
+        "keychain": "无法打开系统钥匙串。",
+        "migrate": "升级本地数据时出错，数据没有被改动。",
+        "services": "初始化账号同步或远端设备时出错。",
+        "unknown": "初始化时出错。"
+      },
+      "retry": "重试",
+      "quit": "退出"
+    },
+    "crash": {
+      "title": "{{name}} 界面出错",
+      "description": "界面遇到意外错误。后台正在运行的会话不受影响，重新加载后可以继续。",
+      "reload": "重新加载",
+      "quit": "退出"
+    },
+    "location": {
+      "logs": "日志",
+      "data": "数据",
+      "open": "打开",
+      "openLabel": "打开{{label}}"
+    }
+  }
+}

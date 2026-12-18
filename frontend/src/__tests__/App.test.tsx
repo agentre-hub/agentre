@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import { AppRoot } from "../app-root";
 import * as appRouting from "@/lib/app-routing";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
@@ -874,7 +875,7 @@ describe("App", () => {
       JSON.stringify({ height: 720, width: 1120 }),
     );
 
-    render(<App />);
+    render(<AppRoot />);
 
     await waitFor(() => {
       expect(runtime.WindowSetSize).toHaveBeenCalledWith(1120, 720);
@@ -908,7 +909,7 @@ describe("App", () => {
         windowSizeStorageKey,
         JSON.stringify({ height: 720, width: 1120 }),
       );
-      render(<App />);
+      render(<AppRoot />);
       fireEvent(window, new Event("resize"));
       fireEvent(window, new Event("beforeunload"));
       fireEvent(window, new Event("pagehide"));
@@ -927,7 +928,7 @@ describe("App", () => {
   it("stores the normal Wails window size after resize", async () => {
     const runtime = mockWailsRuntime({ size: { h: 760, w: 1180 } });
 
-    render(<App />);
+    render(<AppRoot />);
 
     await waitFor(() => {
       expect(runtime.WindowShow).toHaveBeenCalled();
@@ -952,7 +953,7 @@ describe("App", () => {
       JSON.stringify({ height: 760, width: 1180 }),
     );
 
-    render(<App />);
+    render(<AppRoot />);
 
     await waitFor(() => {
       expect(runtime.WindowShow).toHaveBeenCalled();
@@ -978,7 +979,7 @@ describe("App", () => {
       JSON.stringify({ height: 760, width: 1180 }),
     );
 
-    render(<App />);
+    render(<AppRoot />);
 
     await waitFor(() => {
       expect(runtime.WindowShow).toHaveBeenCalled();

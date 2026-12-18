@@ -24,9 +24,60 @@
         }
       })();
     </script>
+    <style>
+      /* 内联启动页：脚本与样式表加载之前就画出来，React 的启动门挂上后把它移除
+         （src/components/agentre/boot/boot-gate.tsx）。此时设计 token 还没加载，颜色
+         只能直接写：与 tokens.css 的 chrome / muted-foreground 两档同值，布局与 React
+         加载页一致（logo、转圈、一行文字高度的空位），接手时不跳。 */
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: #ececee;
+        --wails-draggable: drag;
+      }
+      .dark #boot {
+        background: #111214;
+      }
+      #boot img {
+        width: 64px;
+        height: 64px;
+      }
+      #boot svg {
+        width: 20px;
+        height: 20px;
+        color: #65656d;
+        animation: boot-spin 1s linear infinite;
+      }
+      .dark #boot svg {
+        color: #909399;
+      }
+      #boot span {
+        height: 16px;
+      }
+      @keyframes boot-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot svg {
+          animation: none;
+        }
+      }
+    </style>
 </head>
 <body>
 <div id="root"></div>
+<div id="boot" aria-hidden="true">
+  <img alt="" src="/packages/agentre-ui/src/engine/assets/images/logo-mark.svg"/>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+  <span></span>
+</div>
 <script src="./src/main.tsx" type="module"></script>
 </body>
 </html>

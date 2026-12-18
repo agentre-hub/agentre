@@ -85,7 +85,6 @@ import { useSessionStatusStore } from "@/stores/session-status-store";
 import { Environment } from "../wailsjs/runtime/runtime";
 import { Info as FetchAppInfo } from "../wailsjs/go/app/App";
 
-import { usePersistedWindowSize } from "./hooks/use-persisted-window-size";
 import { usePreventGlobalSelectAll } from "./hooks/use-prevent-global-select-all";
 import {
   navItems,
@@ -100,7 +99,6 @@ import {
   normalizePlatform,
   detectBrowserPlatform,
   hasWailsRuntime,
-  type RuntimeMode,
 } from "./lib/platform";
 import { RouteLeaveGuardProvider } from "./lib/route-leave-guard";
 
@@ -192,7 +190,6 @@ function AppLayout() {
     detectBrowserPlatform,
   );
   const [appVersion, setAppVersion] = useState<string>("dev");
-  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>("unknown");
   const location = useLocation();
   const navigate = useNavigate();
   // 「对话」图标：在别的页面时回到对话页，已在对话页时收起 / 展开会话列表。
@@ -201,7 +198,6 @@ function AppLayout() {
   const { effectiveTheme, setThemePreference, themePreference } = useTheme();
 
   usePreventGlobalSelectAll(platform);
-  usePersistedWindowSize(runtimeMode);
   useAutoHideScrollbars();
 
   useEffect(() => {
@@ -227,10 +223,6 @@ function AppLayout() {
       try {
         const info = await FetchAppInfo();
         if (!mounted) return;
-        const mode = info?.runtimeMode;
-        setRuntimeMode(
-          mode === "interactive" || mode === "headless" ? mode : "unknown",
-        );
         useUpdateStore.getState().setChannel(info?.channel);
         const ver = info?.version?.trim();
         if (ver) setAppVersion(ver);

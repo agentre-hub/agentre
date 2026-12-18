@@ -62,6 +62,32 @@ export const Info = vi.fn(() =>
   }),
 );
 
+// 启动门：默认初始化已就绪，渲染主界面的用例不必等加载页。
+export const BootStatus = windowBackedMock("BootStatus", () =>
+  Promise.resolve({
+    phase: "ready",
+    step: "services",
+    error: "",
+    displayName: "Agentre",
+    version: "dev",
+    commit: "dev",
+    platform: "darwin/arm64",
+    logsDir: "",
+    dataDir: "",
+    dataDirExists: false,
+  }),
+);
+export const OpenLogsDir = windowBackedMock("OpenLogsDir", () =>
+  Promise.resolve(),
+);
+export const OpenDataDir = windowBackedMock("OpenDataDir", () =>
+  Promise.resolve(),
+);
+export const RestartApp = windowBackedMock("RestartApp", () =>
+  Promise.resolve(),
+);
+export const LogClient = windowBackedMock("LogClient", () => Promise.resolve());
+
 // LLM provider bindings — used by llm-providers.tsx and engine-profiles.tsx.
 // Tests override these via window.go.app.App.* or vi.mock at test level.
 export const ListLLMProviders = windowBackedMock("ListLLMProviders", () =>
