@@ -59,6 +59,11 @@ const (
 type App struct {
 	ctx         context.Context
 	runtimeMode RuntimeMode
+	// boot 是启动初始化的进度，启动页经 BootStatus 轮询它；bootFn 由 UseBoot 装上，
+	// startServicesHook 只给测试换掉真实服务。见 boot.go。
+	boot              bootState
+	bootFn            BootFunc
+	startServicesHook func(context.Context)
 	// automationSchedulerCancel 停自动化的调度器与它所有的会话跟随器。
 	automationSchedulerCancel context.CancelFunc
 	// automationSchedulerMu 串行化调度器的启动与关停：启动要等主实例确认，可能晚于退出开始。
@@ -200,8 +205,20 @@ func (a *App) primaryConfirmed() chan struct{} {
 
 // Startup is wired to wails OnStartup. The context is saved so we can call
 // the runtime methods.
+//
+// 装了启动函数（UseBoot）时，初始化放进后台、窗口不等它，成功后才启动服务；
+// 否则直接启动服务。
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+	if a.bootFn != nil {
+		go a.runBoot(ctx)
+		return
+	}
+	a.startServices(ctx)
+}
+
+// startServices 启动依赖数据库与服务的全部部分，只能在初始化成功之后调用。
+func (a *App) startServices(ctx context.Context) {
 	a.registerNotificationHandlers()
 	a.runStartupRecovery(ctx, a.registerChatService)
 	// 桌面端全局审批弹窗背后的队列：装在这里而不是 registerChatService，因为它不依赖
@@ -422,6 +439,11 @@ func (a *App) resetStaleSessionsOnStartup(ctx context.Context) {
 // 所有 agent 共用)。其余资源清理放进 goroutine,不等 —— 卡住的连接或外部进程不得拖住退出;
 // 整个进程的存活上限由 armForcedExit 兜底。
 func (a *App) Shutdown(ctx context.Context) {
+	if !a.servicesStarted() {
+		// 初始化没成功（或还没结束）：服务从没启动过，没有要收尾的。
+		logger.Ctx(ctx).Info("app.Shutdown: services never started, nothing to clean up")
+		return
+	}
 	quitConfirmed := a.quitConfirmed.Load()
 	logger.Ctx(ctx).Info("app.Shutdown: shutdown started",
 		zap.Bool("quitConfirmed", quitConfirmed))

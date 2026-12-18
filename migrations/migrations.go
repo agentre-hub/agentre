@@ -28,6 +28,29 @@ func RunMigrations(db *gorm.DB) error {
 	return m.Migrate()
 }
 
+// HasPending 报告是否还有没跑过的迁移，供启动页决定是否显示「正在升级本地数据」。
+// 读不出迁移记录时按「有」处理：随后的 RunMigrations 会给出真正的错误。
+func HasPending(db *gorm.DB) bool {
+	options := *gormigrate.DefaultOptions
+	if !db.Migrator().HasTable(options.TableName) {
+		return true
+	}
+	var applied []string
+	if err := db.Table(options.TableName).Pluck(options.IDColumnName, &applied).Error; err != nil {
+		return true
+	}
+	done := make(map[string]struct{}, len(applied))
+	for _, id := range applied {
+		done[id] = struct{}{}
+	}
+	for _, m := range migrationList() {
+		if _, ok := done[m.ID]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
 // migrationList 按时间升序列出全部迁移构造函数。新增迁移取当天日期编号,追加在末尾。
 //
 // 首个版本基线（七份，按领域划分）：引擎、组织、设备、项目与看板、会话、账号与同步、应用。

@@ -66,8 +66,9 @@ func runE2E(ctx context.Context, env preflight.Environment, deps e2eDependencies
 	}
 
 	if err := deps.runDesktop(ctx, desktop.Options{
-		Assets:      assets,
-		RuntimeMode: app.RuntimeModeHeadless,
+		Assets:            assets,
+		RuntimeMode:       app.RuntimeModeHeadless,
+		QuitOnBootFailure: true,
 		AfterBootstrap: func(ctx context.Context, runtime *bootstrap.Runtime) error {
 			if err := attestDataDir("bootstrap runtime", deps.runtimeDataDir(runtime), manifestDataDir); err != nil {
 				return err

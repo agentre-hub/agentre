@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	"github.com/agentre-hub/agentre/internal/app"
 	"github.com/agentre-hub/agentre/internal/bootstrap"
@@ -22,6 +23,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"go.uber.org/zap"
 )
 
@@ -40,30 +42,23 @@ type Options struct {
 	GOOS           string
 	RuntimeMode    app.RuntimeMode
 	AfterBootstrap func(context.Context, *bootstrap.Runtime) error
+	// QuitOnBootFailure 让初始化失败时直接退出并由 Run 返回该错误，而不是停在失败页。
+	// 给无人值守的入口（E2E 应用）用：它的存储隔离检查失败必须立刻终止。
+	QuitOnBootFailure bool
 }
 
 var (
-	bootstrapDesktop = bootstrap.Init
+	bootstrapDesktop = bootstrap.InitWithProgress
 	runWails         = wails.Run
 	userConfigDir    = os.UserConfigDir
+	quitApp          = wailsruntime.Quit
 )
 
-// Run initializes persistent production services, optionally installs entrypoint
-// composition, then starts Wails. Callers that need preflight must run it before
-// invoking Run, because bootstrap creates logs and opens the database.
+// Run 先开窗口，再由 App.Startup 在后台初始化（数据目录、数据库、迁移、服务），进度与
+// 失败原因经 App.BootStatus 交给启动页。初始化失败时窗口停在失败页，进程不退出
+// （QuitOnBootFailure 除外）。Callers that need preflight must run it before invoking
+// Run, because bootstrap creates logs and opens the database.
 func Run(ctx context.Context, opts Options) error {
-	boot, err := bootstrapDesktop(ctx)
-	if err != nil {
-		return fmt.Errorf("init cago: %w", err)
-	}
-	defer boot.Close()
-
-	if opts.AfterBootstrap != nil {
-		if err := opts.AfterBootstrap(ctx, boot); err != nil {
-			return fmt.Errorf("install desktop composition: %w", err)
-		}
-	}
-
 	goos := opts.GOOS
 	if goos == "" {
 		goos = runtime.GOOS
@@ -72,15 +67,76 @@ func Run(ctx context.Context, opts Options) error {
 	if appInst == nil {
 		appInst = app.NewApp(opts.RuntimeMode)
 	}
-	if err := runWails(newWailsOptions(appInst, opts.Assets, goos, boot.DataDir())); err != nil {
+	// 单实例锁按数据目录区分，要在初始化之前就定下来；取不到时初始化会在第一步失败并显示出来。
+	dataDir, _ := paths.AppDataDir()
+
+	boot := &bootRunner{opts: opts}
+	app.UseBoot(appInst, boot.boot)
+	if err := runWails(newWailsOptions(appInst, opts.Assets, goos, dataDir)); err != nil {
 		logger.Default().Error("desktop.Run: wails run failed", zap.Error(err))
 		return fmt.Errorf("wails run: %w", err)
+	}
+	return boot.finish(appInst)
+}
+
+// bootRunner 是桌面端的初始化：bootstrap 加上入口自带的装配（AfterBootstrap）。
+type bootRunner struct {
+	opts Options
+
+	mu      sync.Mutex
+	runtime *bootstrap.Runtime
+	failure error
+}
+
+// boot 是交给 App 的 BootFunc，在窗口打开后的后台协程里跑。
+func (b *bootRunner) boot(ctx context.Context, report func(string)) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = b.failed(ctx, fmt.Errorf("panic: %v", r))
+		}
+	}()
+	rt, err := bootstrapDesktop(ctx, func(s bootstrap.Step) { report(string(s)) })
+	if err != nil {
+		return b.failed(ctx, err)
+	}
+	b.mu.Lock()
+	b.runtime = rt
+	b.mu.Unlock()
+
+	report(string(bootstrap.StepServices))
+	if b.opts.AfterBootstrap != nil {
+		if err := b.opts.AfterBootstrap(ctx, rt); err != nil {
+			return b.failed(ctx, fmt.Errorf("install desktop composition: %w", err))
+		}
+	}
+	return nil
+}
+
+func (b *bootRunner) failed(ctx context.Context, err error) error {
+	if b.opts.QuitOnBootFailure {
+		b.mu.Lock()
+		b.failure = err
+		b.mu.Unlock()
+		quitApp(ctx)
+	}
+	return err
+}
+
+// finish 在窗口关闭后收尾：初始化已经结束时释放 runtime；仍在初始化时不去动它，进程随即退出。
+func (b *bootRunner) finish(a *app.App) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.runtime != nil && a.BootStatus().Phase != app.BootPhaseBooting {
+		b.runtime.Close()
+	}
+	if b.failure != nil {
+		return fmt.Errorf("boot: %w", b.failure)
 	}
 	return nil
 }
 
 func newWailsOptions(a *app.App, assets fs.FS, goos, dataDir string) *options.App {
-	// bootstrap.Init 已经在渠道标记非法时拒绝启动，走到这里渠道必然合法。
+	// 渠道标记非法时标题留空：初始化会在第一步拒绝这种构建，并显示在失败页上。
 	channel, _ := paths.CurrentChannel()
 
 	appOptions := &options.App{

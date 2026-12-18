@@ -98,6 +98,18 @@ type Runtime struct {
 // Init initializes the cago config/logger/database stack for the process.
 // 启动顺序：dataDir → logger → SQLite(db.Database 组件) → migrations。
 func Init(ctx context.Context) (*Runtime, error) {
+	return InitWithProgress(ctx, nil)
+}
+
+// InitWithProgress 与 Init 相同，并在进入每一步时调用 progress（可为 nil）。
+// 出错时最后一次上报的步骤就是出错的那一步；启动页据此显示进度与失败原因。
+func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error) {
+	report := func(s Step) {
+		if progress != nil {
+			progress(s)
+		}
+	}
+	report(StepDataDir)
 	dataDir, err := AppDataDir()
 	if err != nil {
 		return nil, err
@@ -120,6 +132,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 		return nil, fmt.Errorf("init cago logger: %w", err)
 	}
 	// 注册 SQLite 数据库组件。cago 启动 db 失败时会 panic，由调用方 recover/log。
+	report(StepDatabase)
 	cago.New(ctx, cfg).Registry(db.Database())
 	// 协议引擎 pkg/wire/protorpc 不绑 cago：把它的日志接到 cago 的 context logger 上，
 	// 去向、级别与 ctx 关联字段与桌面端其余日志相同。
@@ -132,13 +145,18 @@ func Init(ctx context.Context) (*Runtime, error) {
 
 	// keychain 后端本身不碰数据库、也不依赖任何服务;放在迁移之前是纯粹的顺序
 	// 安排,装配 Server / Remote Device 时仍然捕获的是同一个实例。
+	report(StepKeychain)
 	if err := initKeychain(ctx); err != nil {
 		return nil, fmt.Errorf("init keychain: %w", err)
 	}
 
+	if migrations.HasPending(db.Default()) {
+		report(StepMigrate)
+	}
 	if err := migrations.RunMigrations(db.Default()); err != nil {
 		return nil, fmt.Errorf("run migrations: %w", err)
 	}
+	report(StepServices)
 
 	// 注入 repository 默认实现，service 层调 llm_provider_repo.LLMProvider() 直接拿到 GORM 版。
 	llm_provider_repo.RegisterLLMProvider(llm_provider_repo.NewLLMProvider())

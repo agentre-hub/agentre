@@ -291,6 +291,9 @@ func TestRunE2EAttestsCanonicalStorageBeforeHeadlessCompositionAndWails(t *testi
 			if opts.AfterBootstrap == nil {
 				t.Fatal("AfterBootstrap must attest storage and install E2E composition")
 			}
+			if !opts.QuitOnBootFailure {
+				t.Fatal("QuitOnBootFailure must be set: a failed storage attestation has to end the run, not wait on a failure page")
+			}
 			if err := opts.AfterBootstrap(ctx, &bootstrap.Runtime{}); err != nil {
 				return err
 			}

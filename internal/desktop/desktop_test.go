@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -15,48 +17,121 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
-func TestRunOrdersBootstrapCompositionAndWails(t *testing.T) {
-	originalBootstrap := bootstrapDesktop
-	originalWailsRun := runWails
+func swapBootSeams(t *testing.T) {
+	t.Helper()
+	originalBootstrap, originalWailsRun, originalQuit := bootstrapDesktop, runWails, quitApp
 	t.Cleanup(func() {
-		bootstrapDesktop = originalBootstrap
-		runWails = originalWailsRun
+		bootstrapDesktop, runWails, quitApp = originalBootstrap, originalWailsRun, originalQuit
 	})
+}
 
+func TestRunOpensTheWindowBeforeBooting(t *testing.T) {
+	swapBootSeams(t)
 	var order []string
-	runtime := &bootstrap.Runtime{}
-	bootstrapDesktop = func(context.Context) (*bootstrap.Runtime, error) {
+	bootstrapDesktop = func(context.Context, func(bootstrap.Step)) (*bootstrap.Runtime, error) {
 		order = append(order, "bootstrap")
-		return runtime, nil
+		return &bootstrap.Runtime{}, nil
 	}
-	runWails = func(_ *options.App) error {
-		order = append(order, "wails")
+	runWails = func(opts *options.App) error {
+		order = append(order, "window")
+		if opts.OnStartup == nil || opts.OnShutdown == nil {
+			t.Fatal("Startup / Shutdown must be wired: they run the boot and its cleanup")
+		}
 		return nil
 	}
 
-	err := Run(context.Background(), Options{
-		Assets:      fstest.MapFS{},
-		GOOS:        "darwin",
-		RuntimeMode: app.RuntimeModeHeadless,
-		AfterBootstrap: func(_ context.Context, got *bootstrap.Runtime) error {
+	a := app.NewApp(app.RuntimeModeHeadless)
+	if err := Run(context.Background(), Options{App: a, Assets: fstest.MapFS{}, GOOS: "darwin"}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	// 窗口关闭前 OnStartup 没被调用：bootstrap 不能在 Run 里、窗口之前同步跑。
+	if want := []string{"window"}; !slices.Equal(order, want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+	if got := a.BootStatus().Phase; got != app.BootPhaseBooting {
+		t.Fatalf("phase = %q, want booting (boot belongs to Startup)", got)
+	}
+}
+
+func TestBootRunsBootstrapThenComposition(t *testing.T) {
+	t.Run("Given every step succeeds Then bootstrap steps are forwarded and composition runs on the services step", func(t *testing.T) {
+		swapBootSeams(t)
+		runtime := &bootstrap.Runtime{}
+		bootstrapDesktop = func(_ context.Context, progress func(bootstrap.Step)) (*bootstrap.Runtime, error) {
+			progress(bootstrap.StepDataDir)
+			progress(bootstrap.StepMigrate)
+			return runtime, nil
+		}
+		var steps []string
+		b := &bootRunner{opts: Options{AfterBootstrap: func(_ context.Context, got *bootstrap.Runtime) error {
 			if got != runtime {
 				t.Fatalf("AfterBootstrap runtime = %p, want %p", got, runtime)
 			}
-			order = append(order, "composition")
+			steps = append(steps, "composition")
 			return nil
-		},
-	})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	want := []string{"bootstrap", "composition", "wails"}
-	if len(order) != len(want) {
-		t.Fatalf("order = %v, want %v", order, want)
-	}
-	for i := range want {
-		if order[i] != want[i] {
-			t.Fatalf("order = %v, want %v", order, want)
+		}}}
+
+		if err := b.boot(context.Background(), func(s string) { steps = append(steps, s) }); err != nil {
+			t.Fatalf("boot: %v", err)
 		}
+		if want := []string{"dataDir", "migrate", "services", "composition"}; !slices.Equal(steps, want) {
+			t.Fatalf("steps = %v, want %v", steps, want)
+		}
+	})
+
+	t.Run("Given bootstrap fails Then composition is skipped and the error is returned as is", func(t *testing.T) {
+		swapBootSeams(t)
+		migrateErr := errors.New("run migrations: SQL logic error: table llm_providers already exists (1)")
+		bootstrapDesktop = func(context.Context, func(bootstrap.Step)) (*bootstrap.Runtime, error) {
+			return nil, migrateErr
+		}
+		quitApp = func(context.Context) { t.Fatal("must not quit: the failure page waits for the user") }
+		b := &bootRunner{opts: Options{AfterBootstrap: func(context.Context, *bootstrap.Runtime) error {
+			t.Fatal("composition ran after a failed bootstrap")
+			return nil
+		}}}
+
+		if err := b.boot(context.Background(), func(string) {}); err != migrateErr {
+			t.Fatalf("boot error = %v, want %v", err, migrateErr)
+		}
+		if err := b.finish(app.NewApp()); err != nil {
+			t.Fatalf("finish = %v, want nil", err)
+		}
+	})
+
+	t.Run("Given bootstrap panics Then the panic becomes the boot error", func(t *testing.T) {
+		swapBootSeams(t)
+		bootstrapDesktop = func(context.Context, func(bootstrap.Step)) (*bootstrap.Runtime, error) {
+			panic("database is locked")
+		}
+		err := (&bootRunner{}).boot(context.Background(), func(string) {})
+		if err == nil || !strings.Contains(err.Error(), "database is locked") {
+			t.Fatalf("boot error = %v, want the panic message", err)
+		}
+	})
+}
+
+func TestBootQuitsOnFailureWhenAsked(t *testing.T) {
+	swapBootSeams(t)
+	bootstrapDesktop = func(context.Context, func(bootstrap.Step)) (*bootstrap.Runtime, error) {
+		return &bootstrap.Runtime{}, nil
+	}
+	var quits int
+	quitApp = func(context.Context) { quits++ }
+	isolationErr := errors.New("storage isolation")
+	b := &bootRunner{opts: Options{
+		QuitOnBootFailure: true,
+		AfterBootstrap:    func(context.Context, *bootstrap.Runtime) error { return isolationErr },
+	}}
+
+	if err := b.boot(context.Background(), func(string) {}); !errors.Is(err, isolationErr) {
+		t.Fatalf("boot error = %v, want it to wrap %v", err, isolationErr)
+	}
+	if quits != 1 {
+		t.Fatalf("quit called %d times, want 1", quits)
+	}
+	if err := b.finish(app.NewApp()); !errors.Is(err, isolationErr) {
+		t.Fatalf("Run's result = %v, want it to wrap %v", err, isolationErr)
 	}
 }
 
@@ -69,7 +144,7 @@ func TestRunBindsTheSuppliedAppInstance(t *testing.T) {
 	})
 
 	supplied := app.NewApp(app.RuntimeModeHeadless)
-	bootstrapDesktop = func(context.Context) (*bootstrap.Runtime, error) {
+	bootstrapDesktop = func(context.Context, func(bootstrap.Step)) (*bootstrap.Runtime, error) {
 		return &bootstrap.Runtime{}, nil
 	}
 	runWails = func(opts *options.App) error {
@@ -81,36 +156,6 @@ func TestRunBindsTheSuppliedAppInstance(t *testing.T) {
 
 	if err := Run(context.Background(), Options{App: supplied, Assets: fstest.MapFS{}, GOOS: "darwin"}); err != nil {
 		t.Fatalf("Run: %v", err)
-	}
-}
-
-func TestRunDoesNotStartWailsWhenCompositionFails(t *testing.T) {
-	originalBootstrap := bootstrapDesktop
-	originalWailsRun := runWails
-	t.Cleanup(func() {
-		bootstrapDesktop = originalBootstrap
-		runWails = originalWailsRun
-	})
-
-	bootstrapDesktop = func(context.Context) (*bootstrap.Runtime, error) {
-		return &bootstrap.Runtime{}, nil
-	}
-	runWails = func(_ *options.App) error {
-		t.Fatal("wails.Run must not be called after composition failure")
-		return nil
-	}
-	installErr := errors.New("install failed")
-
-	err := Run(context.Background(), Options{
-		Assets:      fstest.MapFS{},
-		GOOS:        "darwin",
-		RuntimeMode: app.RuntimeModeHeadless,
-		AfterBootstrap: func(context.Context, *bootstrap.Runtime) error {
-			return installErr
-		},
-	})
-	if !errors.Is(err, installErr) {
-		t.Fatalf("Run error = %v, want %v", err, installErr)
 	}
 }
 

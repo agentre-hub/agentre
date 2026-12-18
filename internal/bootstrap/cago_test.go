@@ -1726,3 +1726,62 @@ func TestInitRegistersPluginAndAppReposAndExercisesRealSQLite(t *testing.T) {
 		t.Fatalf("CEO agent after SetUIEnabled(false) = %+v, %v; want UIEnabled=false", ceoAfter, err)
 	}
 }
+
+func TestInitWithProgressReportsEachStepInOrder(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+
+	run := func() []Step {
+		var steps []Step
+		runtime, err := InitWithProgress(context.Background(), func(s Step) { steps = append(steps, s) })
+		if err != nil {
+			t.Fatalf("InitWithProgress() error = %v", err)
+		}
+		runtime.Close()
+		return steps
+	}
+
+	t.Run("Given a fresh data dir When booting Then the migration step is reported between keychain and services", func(t *testing.T) {
+		got := run()
+		want := []Step{StepDataDir, StepDatabase, StepKeychain, StepMigrate, StepServices}
+		if !slices.Equal(got, want) {
+			t.Fatalf("steps = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("Given every migration already applied When booting again Then no migration step is reported", func(t *testing.T) {
+		got := run()
+		want := []Step{StepDataDir, StepDatabase, StepKeychain, StepServices}
+		if !slices.Equal(got, want) {
+			t.Fatalf("steps = %v, want %v", got, want)
+		}
+	})
+}
+
+func TestInitWithProgressAttributesAFailedMigrationToTheMigrationStep(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+
+	// 旧库：建过表、却没有新基线的迁移记录——与本机 Beta 的旧数据库同形。
+	seed, err := gorm.Open(sqlite.Open(filepath.Join(dataDir, dbFileName)), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open seed db: %v", err)
+	}
+	if err := seed.Exec("CREATE TABLE llm_providers (id INTEGER PRIMARY KEY)").Error; err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if sqlDB, err := seed.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+
+	var last Step
+	_, err = InitWithProgress(context.Background(), func(s Step) { last = s })
+	if err == nil {
+		t.Fatal("InitWithProgress() succeeded on a database that already has a schema, want failure")
+	}
+	if last != StepMigrate {
+		t.Fatalf("last reported step = %q, want %q (err = %v)", last, StepMigrate, err)
+	}
+}
