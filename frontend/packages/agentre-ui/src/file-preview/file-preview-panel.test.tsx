@@ -38,6 +38,7 @@ function createFakeMonaco(): FakeMonaco {
         getModel: vi.fn(() => ({
           getLineCount: () => 100,
           getLineMaxColumn: () => 1,
+          dispose: vi.fn(),
         })),
         revealLineInCenter: vi.fn(),
         setSelection: vi.fn(),

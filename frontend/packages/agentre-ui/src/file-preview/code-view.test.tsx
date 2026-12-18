@@ -8,11 +8,18 @@ import type { MonacoNS } from "./monaco";
 // （Vite `?worker` 进不了本包的纯 tsc 构建）。包里的唯一接缝因此是 `monaco` prop：
 // 用例注入一个只实现被用到的那几个 API 的 fake 命名空间，断言组件把正确的选项
 // 转发给 Monaco。
+type FakeModel = {
+  getLineCount: () => number;
+  getLineMaxColumn: (line: number) => number;
+  dispose: ReturnType<typeof vi.fn>;
+};
+
 type FakeEditor = {
   options: Record<string, unknown>;
   setValue: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   getModel: ReturnType<typeof vi.fn>;
+  model: FakeModel;
   revealLineInCenter: ReturnType<typeof vi.fn>;
   setSelection: ReturnType<typeof vi.fn>;
 };
@@ -30,10 +37,11 @@ function createFakeMonaco() {
         options: Record<string, unknown>,
       ): FakeEditor => {
         let text = String(options.value ?? "");
-        const model = {
+        const model: FakeModel = {
           getLineCount: () => text.split("\n").length,
           getLineMaxColumn: (line: number) =>
             (text.split("\n")[line - 1]?.length ?? 0) + 1,
+          dispose: vi.fn(),
         };
         const e: FakeEditor = {
           options,
@@ -42,6 +50,7 @@ function createFakeMonaco() {
           }),
           dispose: vi.fn(),
           getModel: vi.fn(() => model),
+          model,
           revealLineInCenter: vi.fn(),
           setSelection: vi.fn(),
         };
@@ -102,15 +111,26 @@ describe("CodePreview", () => {
     expect(editors[0].setValue).toHaveBeenCalledWith("v2");
   });
 
-  it("disposes the editor on unmount", () => {
+  // editor.create({ value }) 会在 Monaco 的全局模型表里登记一个模型，editor.dispose()
+  // 不释放它：编辑器重建（换语言）和卸载都必须先释放编辑器、再释放它的模型。
+  it("disposes the editor and then its model on recreate and on unmount", () => {
     const { monaco, editors } = createFakeMonaco();
+    const order: string[] = [];
 
-    const { unmount } = render(
+    const { rerender, unmount } = render(
       <CodePreview value="x" path="a.go" monaco={monaco} />,
     );
-    unmount();
+    editors[0].dispose.mockImplementation(() => order.push("editor"));
+    editors[0].model.dispose.mockImplementation(() => order.push("model"));
 
+    rerender(<CodePreview value="x" path="a.ts" monaco={monaco} />);
     expect(editors[0].dispose).toHaveBeenCalledTimes(1);
+    expect(editors[0].model.dispose).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["editor", "model"]);
+
+    unmount();
+    expect(editors[1].dispose).toHaveBeenCalledTimes(1);
+    expect(editors[1].model.dispose).toHaveBeenCalledTimes(1);
   });
 
   // 宿主的装载是异步的（懒加载一个独立 chunk）：命名空间到位之前 prop 是 null，

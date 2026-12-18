@@ -12,6 +12,7 @@ function createFakeMonaco() {
         options,
         setValue: vi.fn(),
         dispose: vi.fn(),
+        getModel: vi.fn(() => ({ dispose: vi.fn() })),
       }),
     ),
   };

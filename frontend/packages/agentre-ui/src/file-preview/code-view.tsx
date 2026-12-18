@@ -70,7 +70,12 @@ export function CodePreview({
     editorRef.current = editor;
     revealedNonceRef.current = null;
     return () => {
+      // create({ value }) 建的模型登记在 Monaco 的全局模型表里，editor.dispose()
+      // 不释放它（与 diff-view 同因）；不显式释放，每次关预览 / 换语言重建都会把
+      // 整份正文留在内存里。先 dispose 编辑器解除引用，再释放模型。
+      const model = editor.getModel();
       editor.dispose();
+      model?.dispose();
       editorRef.current = null;
     };
     // value 故意不进 deps：见上方注释，由 [value] effect 维护。

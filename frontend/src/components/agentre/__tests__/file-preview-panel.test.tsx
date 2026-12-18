@@ -70,6 +70,7 @@ function createFakeMonaco(): FakeMonaco {
             getLineCount: () => text.split("\n").length,
             getLineMaxColumn: (line: number) =>
               (text.split("\n")[line - 1]?.length ?? 0) + 1,
+            dispose: vi.fn(),
           })),
           revealLineInCenter: vi.fn(),
           setSelection: vi.fn(),

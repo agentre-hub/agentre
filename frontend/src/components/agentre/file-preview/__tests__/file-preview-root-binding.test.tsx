@@ -18,7 +18,11 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
 vi.mock("@/lib/file-preview/monaco-loader", () => ({
   loadMonaco: vi.fn(async () => ({
     editor: {
-      create: () => ({ setValue() {}, dispose() {} }),
+      create: () => ({
+        setValue() {},
+        dispose() {},
+        getModel: () => ({ dispose() {} }),
+      }),
       createDiffEditor: () => ({ setModel() {}, dispose() {} }),
       createModel: () => ({ dispose() {} }),
       setTheme() {},

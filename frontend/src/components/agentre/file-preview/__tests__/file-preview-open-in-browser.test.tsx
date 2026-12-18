@@ -26,7 +26,11 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
 const loaderMocks = vi.hoisted(() => ({
   loadMonaco: vi.fn(async () => ({
     editor: {
-      create: () => ({ setValue() {}, dispose() {} }),
+      create: () => ({
+        setValue() {},
+        dispose() {},
+        getModel: () => ({ dispose() {} }),
+      }),
       createDiffEditor: () => ({ setModel() {}, dispose() {} }),
       createModel: () => ({ dispose() {} }),
       setTheme() {},
