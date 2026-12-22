@@ -25,7 +25,7 @@
 |---|---|---|
 | Claude ≥ 2.1.205 | 子代理、后台命令 | `background_tasks_changed` 每次报完整清单，带 `task_type` |
 | Claude 旧版（真机 2.1.162） | 同上 | 没有完整清单，`task_started` 也不带是否后台，只能看工具入参 |
-| Codex | 子代理 | 父线程的 `subAgentActivity`（`started` / `completed` / `interrupted`）和子线程的 `thread/status/changed`，主轮结束后照常推送；观察到的约 45 秒里主对话没有自动续轮 |
+| Codex | 子代理 | 两套子代理工具，用哪套由模型决定：新的一套在父线程上报 `subAgentActivity`（`started` / `completed` / `interrupted`），旧的一套（`multi_agent_v1`）报 `collabAgentToolCall`；两套都靠子线程的 `thread/status/changed` 判断是否还在跑，主轮结束后照常推送；观察到的约 45 秒里主对话没有自动续轮 |
 | Pi | 无，子代理在主轮内同步跑完 | — |
 
 Windows 上 PowerShell 工具的后台命令同样标为 `local_bash`；子代理自己开的前台命令不进清单。Windows 上的 Codex 没有实测。
@@ -85,7 +85,7 @@ Windows 上 PowerShell 工具的后台命令同样标为 `local_bash`；子代�
 | Seam | What it verifies |
 |---|---|
 | `pkg/claudecode` 解析 | 完整清单；旧版退路（Agent 默认后台、Bash / PowerShell 默认前台、子代理自己的命令不算）；进程退出清空 |
-| `pkg/codex` 解析 | 用实测的消息顺序：开始、主轮结束、完成；再次叫起；中断；进程退出清空 |
+| `pkg/codex` 解析 | 两套子代理工具都用实测的消息顺序：开始、主轮结束、完成；再次叫起；中断或关闭；子线程的结束先于登记到达；进程退出清空 |
 | 引擎公共测试 | Claude 和 Codex 跑同一套：登记时先收到当前清单、之后每次变化都收到、进程退出时收到空清单 |
 | 空闲回收 | 有子代理在跑的 Codex 进程不被回收 |
 | 聊天服务 | 清单与卡片的合并；只算子代理；退出计数不重复；后台变化发应用级事件 |

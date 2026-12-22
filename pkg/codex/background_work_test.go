@@ -80,3 +80,53 @@ func TestBackgroundWork_OtherNotificationsPassThrough(t *testing.T) {
 	assert.Equal(t, [][]string{{}, {"one"}}, *seen)
 	assert.Len(t, c.queue, 2)
 }
+
+// collab 是 multi_agent_v1 那套子代理工具的通知(用哪套由模型决定):没有 subAgentActivity,
+// 子线程 id 只在工具调用完成时带出来。
+func collab(tool, thread, prompt string) [2]string {
+	return [2]string{"item/completed", `{"threadId":"main","turnId":"turn-1","item":{"type":"collabAgentToolCall","id":"call-` + tool + `","tool":"` + tool + `","status":"completed","senderThreadId":"main","receiverThreadIds":["` + thread + `"],"prompt":"` + prompt + `","agentsStates":{"` + thread + `":{"status":"running","message":null}}}}`}
+}
+
+// 0.172.0 实测顺序。
+func TestBackgroundWork_CollabToolChildOutlivesTheMainTurn(t *testing.T) {
+	_, seen := observeAgents(t,
+		[2]string{"item/started", `{"threadId":"main","turnId":"turn-1","item":{"type":"collabAgentToolCall","id":"call-spawnAgent","tool":"spawnAgent","status":"inProgress","senderThreadId":"main","receiverThreadIds":[],"prompt":"review","agentsStates":{}}}`},
+		collab("spawnAgent", "child", "review"),
+		threadStatus("child", "idle"),
+		threadStatus("child", "active"),
+		threadStatus("main", "idle"),
+		[2]string{"turn/completed", `{"threadId":"main","turn":{"id":"turn-1","status":"completed"}}`},
+		threadStatus("child", "idle"),
+	)
+	assert.Equal(t, [][]string{{}, {"review"}, {}}, *seen)
+}
+
+// 给已完成的子代理再发消息,它重新 active 就重新算在跑;关掉后离开清单。
+func TestBackgroundWork_CollabToolChildReinvokedThenClosed(t *testing.T) {
+	_, seen := observeAgents(t,
+		collab("spawnAgent", "child", "review"),
+		threadStatus("child", "active"),
+		threadStatus("child", "idle"),
+		collab("sendInput", "child", "again"),
+		threadStatus("child", "active"),
+		collab("closeAgent", "child", ""),
+	)
+	assert.Equal(t, [][]string{{}, {"review"}, {}, {"review"}, {}}, *seen)
+}
+
+// 子线程的通知与父线程的分开推送,可能先于登记到达:已经跑完的不能再算成在跑。
+func TestBackgroundWork_ChildFinishedBeforeItWasRegistered(t *testing.T) {
+	for name, registered := range map[string][2]string{
+		"activity":  activity("item/started", "started", "child", "/root/quick"),
+		"collab v1": collab("spawnAgent", "child", "quick"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, seen := observeAgents(t,
+				threadStatus("child", "active"),
+				threadStatus("child", "idle"),
+				registered,
+			)
+			assert.Equal(t, [][]string{{}}, *seen)
+		})
+	}
+}
