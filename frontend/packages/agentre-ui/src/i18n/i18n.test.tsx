@@ -169,6 +169,8 @@ const DYNAMIC_KEY_PREFIXES = [
   // engine/engine-device-reason.ts: t(`engineProfiles.profile.reason.${reason.code}`)
   // 键名就是派发原因码（pkg/syncwire/dispatch 的 ReasonCode）。
   "engineProfiles.profile.reason.",
+  // engine/cli-scan/cli-scan-list.tsx: t(`engineProfiles.scan.status.${row.status}`)
+  "engineProfiles.scan.status.",
   // project/directory-picker.tsx: t(`directoryPicker.failure.${key}`)
   "directoryPicker.failure.",
   // project/hosting-section.tsx: t(`projectSettings.hosting.basePush.problem.${p.code}`)
