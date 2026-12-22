@@ -36,11 +36,12 @@ func DiscoverSkillPacks(ctx context.Context, runtime, cliPath string) ([]string,
 // ResolveCommand 判一条 ACP 命令在本机能否解析成一个可执行文件:带路径的看那个文件,
 // 裸命令按运行时同一套增强 PATH 找(clienv,与 ACP 子进程启动同一口径)。
 func ResolveCommand(command string) bool {
-	_, ok := resolveExecutable(command)
+	_, ok := ResolveExecutable(command)
 	return ok
 }
 
-func resolveExecutable(command string) (string, bool) {
+// ResolveExecutable 把一条命令或路径解析成本机真能执行的文件;带路径的必须指向存在的可执行文件。
+func ResolveExecutable(command string) (string, bool) {
 	path, ok := clienv.ResolveBinary(strings.TrimSpace(command))
 	if !ok || !clienv.IsExecutableFile(path) {
 		return "", false

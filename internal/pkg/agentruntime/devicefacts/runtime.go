@@ -46,7 +46,7 @@ func DefaultRuntimeProbe(cliOverride func(runtime string) string) RuntimeProbe {
 		Resolve: func(runtime string) (string, bool) {
 			if cliOverride != nil {
 				if path := strings.TrimSpace(cliOverride(runtime)); path != "" {
-					return resolveExecutable(path)
+					return ResolveExecutable(path)
 				}
 			}
 			path, found, err := cliprober.ResolveCLIPath(runtime)

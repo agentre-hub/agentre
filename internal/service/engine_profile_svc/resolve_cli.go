@@ -9,6 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 
@@ -18,12 +19,11 @@ import (
 // ResolveCLIPath 把 CLI 后端类型解析成「目标机」CLI 搜索路径中的可执行文件绝对路径。
 //
 // 路由按 req.DeviceID 分发：
-//   - 空串 → 本地，主进程走 cliprober 扫本机 $PATH；
+//   - 空串 → 本地：用户给本机固定过路径就只看那条（会话用的也是它），否则走 cliprober 扫 $PATH；
 //   - 非空 → 远端，主进程拨该 device 调 daemon cli.resolvePath，让远端扫它自己的 $PATH。
 //
-// 命中后会过滤 cmux.app / Claude.app 这种 App Bundle 内的 CLI shim
-// （路径含 ".app/Contents/"）：那种二进制运行后通常会拉起 GUI 而不是真 CLI，
-// 不能直接给 claudecode / codex 后端用。该过滤逻辑在 cliprober/clienv 内部完成。
+// PATH 目录本身在 App Bundle 里（".app/Contents/"，如 cmux.app）的 CLI shim 会被跳过：
+// 那种二进制运行后通常会拉起 GUI 而不是真 CLI。该过滤逻辑在 clienv 内部完成。
 //
 // 非 CLI 类型（builtin / 未知）才以 EngineProfileInvalidType 报错。
 func (s *engineDeviceSvc) ResolveCLIPath(ctx context.Context, req *ResolveCLIPathRequest) (*ResolveCLIPathResponse, error) {
@@ -49,6 +49,13 @@ func (s *engineDeviceSvc) resolveCLIPathLocal(ctx context.Context, backendType s
 	if err != nil {
 		// cliprober 当前只在 backendType 非 claudecode/codex/piagent 时返回 ErrInvalidType。
 		return nil, i18n.NewError(ctx, code.EngineProfileInvalidType)
+	}
+	pinned, err := pinnedCLIPath(ctx, backendType, "")
+	if err != nil {
+		return nil, err
+	}
+	if pinned = strings.TrimSpace(pinned); pinned != "" {
+		path, found = devicefacts.ResolveExecutable(pinned)
 	}
 	return &ResolveCLIPathResponse{Path: path, Found: found}, nil
 }

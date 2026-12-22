@@ -60,24 +60,30 @@ func (s *engineDeviceSvc) ListEngineProfileCLIModels(ctx context.Context, req *L
 	backend := *engine_profile_entity.NewBackend(profile, req.Device)
 	// 视图把行身份清零了；缓存键与日志按这条配置自己的 id。
 	backend.ID = profile.ID
-	pathDevice := req.Device
-	if pathDevice == "" {
+	if backend.CLIPath, err = pinnedCLIPath(ctx, backend.Type, req.Device); err != nil {
+		return nil, err
+	}
+	return s.queryCLIModels(ctx, backend, req.Refresh), nil
+}
+
+// pinnedCLIPath 读用户在一台设备上给某种运行时固定的 CLI 路径（device_cli_paths）；
+// device 空 = 本机，没固定过为空串。
+func pinnedCLIPath(ctx context.Context, runtimeType string, device devicefp.Carrier) (string, error) {
+	if device == "" {
 		if rds := remote_device_svc.Default(); rds != nil {
 			if fp, err := rds.DeviceFingerprint(); err == nil {
-				pathDevice = fp
+				device = fp
 			}
 		}
 	}
-	if pathDevice != "" {
-		row, err := device_pref_repo.CLIPath().Find(ctx, backend.Type, pathDevice)
-		if err != nil {
-			return nil, err
-		}
-		if row != nil {
-			backend.CLIPath = row.CLIPath
-		}
+	if device == "" {
+		return "", nil
 	}
-	return s.queryCLIModels(ctx, backend, req.Refresh), nil
+	row, err := device_pref_repo.CLIPath().Find(ctx, runtimeType, device)
+	if err != nil || row == nil {
+		return "", err
+	}
+	return row.CLIPath, nil
 }
 
 // queryCLIModels 查询并缓存 CLI 目录：backend 已带上执行设备与该设备上的 CLI 路径。

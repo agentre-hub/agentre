@@ -1,8 +1,13 @@
 package scriptexec
 
 import (
+	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +97,53 @@ func TestResolve_PathOverrideMissingFile(t *testing.T) {
 	_, err := resolve("python", "/no/such/bin")
 	if !errors.Is(err, errInterpreterNotInstalled) {
 		t.Errorf("err = %v, want errInterpreterNotInstalled", err)
+	}
+}
+
+// 从 Dock / Finder 启动的桌面端只继承 launchd 的最小 PATH，解释器却常装在 ~/.local/bin、
+// Homebrew 一类目录里：探测与执行都要用补全后的 PATH。
+func TestInterpreters_GivenMinimalLaunchdPATH_ThenUserToolDirsAreSearched(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("launchd-style PATH is a Unix concern")
+	}
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pwsh := filepath.Join(bin, "pwsh")
+	if err := os.WriteFile(pwsh, []byte("#!/bin/sh\necho from-user-bin\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+
+	var got Available
+	for _, a := range Probe(runtime.GOOS) {
+		if a.Key == "pwsh" {
+			got = a
+		}
+	}
+	if !got.Installed {
+		t.Errorf("Probe pwsh = %+v, want installed", got)
+	}
+	if _, err := resolve("pwsh", ""); err != nil {
+		t.Errorf("resolve pwsh: %v", err)
+	}
+
+	res, err := NewOSRunner().Run(context.Background(), RunSpec{Interpreter: "sh", Command: `echo "$PATH"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := filepath.SplitList(strings.TrimSpace(string(res.Stdout)))
+	if dirs[0] != "/usr/bin" {
+		t.Errorf("script PATH starts with %q, want the inherited order kept", dirs[0])
+	}
+	found := false
+	for _, d := range dirs {
+		found = found || d == bin
+	}
+	if !found {
+		t.Errorf("script PATH %v misses %s", dirs, bin)
 	}
 }

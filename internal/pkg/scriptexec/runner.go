@@ -7,10 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 )
 
 var (
@@ -57,7 +58,7 @@ type RunResult struct {
 
 // interp 描述一个解释器如何被调用。
 type interp struct {
-	Bin  string   // 已 LookPath 解析的绝对/可执行名
+	Bin  string   // 已按补全后的 PATH 解析出的路径
 	Args []string // 脚本文件路径之前的固定参数
 	Ext  string   // 临时脚本文件扩展名
 }
@@ -106,7 +107,7 @@ func Probe(goos string) []Available {
 		}
 		a := Available{Key: key}
 		for _, name := range def.candidates {
-			if bin, err := exec.LookPath(name); err == nil {
+			if bin, ok := clienv.ResolveBinary(name); ok {
 				a.Path, a.Installed = bin, true
 				break
 			}
@@ -129,7 +130,7 @@ func resolve(interpreter, interpreterPath string) (*interp, error) {
 		return &interp{Bin: p, Args: def.args, Ext: def.ext}, nil
 	}
 	for _, name := range def.candidates {
-		if bin, err := exec.LookPath(name); err == nil {
+		if bin, ok := clienv.ResolveBinary(name); ok {
 			return &interp{Bin: bin, Args: def.args, Ext: def.ext}, nil
 		}
 	}

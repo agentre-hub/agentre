@@ -15,6 +15,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -90,6 +92,11 @@ func TestResolveCLIPath_RemoteDispatch(t *testing.T) {
 		convey.Convey("DeviceID 空 → 不调远端", func() {
 			fake := &fakeRemoteCLI{}
 			s := newSvcWithRemote(t, fake)
+			paths := mock_device_pref_repo.NewMockCLIPathRepo(gomock.NewController(t))
+			paths.EXPECT().Find(gomock.Any(), "claudecode", gomock.Any()).Return(nil, nil).AnyTimes()
+			prev := device_pref_repo.CLIPath()
+			device_pref_repo.RegisterCLIPath(paths)
+			t.Cleanup(func() { device_pref_repo.RegisterCLIPath(prev) })
 			resp, err := s.ResolveCLIPath(ctx, &ResolveCLIPathRequest{Type: "claudecode", DeviceID: ""})
 			require.NoError(t, err)
 			require.NotNil(t, resp)

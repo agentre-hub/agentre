@@ -2,22 +2,14 @@
 package clienv
 
 import (
-	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
-	"time"
-)
-
-const loginShellPathTimeout = 800 * time.Millisecond
-
-var (
-	loginShellPathOnce sync.Once
-	loginShellPathVal  string
 )
 
 // BuildEnv returns os.Environ merged with caller-provided variables, then
@@ -162,7 +154,10 @@ func Lookup(env []string, key string) (string, bool) {
 }
 
 // ResolveBinaryInPath walks searchPath and returns the first executable file
-// that is not inside a macOS .app bundle wrapper.
+// whose own path is not inside a macOS .app bundle (GUI apps such as cmux put
+// their bundled shim dir on PATH). Symlink targets are deliberately not checked:
+// Claude Code's native install links ~/.local/bin/claude to the real CLI inside
+// a claude.app.
 func ResolveBinaryInPath(binary, searchPath string) (string, bool) {
 	binary = strings.TrimSpace(binary)
 	if binary == "" {
@@ -171,20 +166,52 @@ func ResolveBinaryInPath(binary, searchPath string) (string, bool) {
 	if strings.ContainsAny(binary, `/\`) {
 		return binary, true
 	}
+	names := []string{binary}
+	if runtime.GOOS == "windows" {
+		names = windowsExecutableNames(binary, os.Getenv("PATHEXT"))
+	}
+	return resolveInPath(names, searchPath)
+}
+
+// resolveInPath tries every name in one directory before moving to the next.
+func resolveInPath(names []string, searchPath string) (string, bool) {
 	for _, dir := range filepath.SplitList(searchPath) {
 		if dir == "" {
 			dir = "."
 		}
-		candidate := filepath.Join(dir, binary)
-		if !IsExecutableFile(candidate) {
-			continue
+		for _, name := range names {
+			candidate := filepath.Join(dir, name)
+			if IsExecutableFile(candidate) && !ContainsAppBundle(candidate) {
+				return candidate, true
+			}
 		}
-		if IsAppBundleWrapper(candidate) {
-			continue
-		}
-		return candidate, true
 	}
 	return "", false
+}
+
+// windowsExecutableNames lists the file names a bare command can have on
+// Windows, where the extension is what makes a file executable. The bare name
+// itself is not one of them: npm puts an extensionless shell script for Git
+// Bash next to the .cmd that can actually be started.
+func windowsExecutableNames(binary, pathext string) []string {
+	if strings.TrimSpace(pathext) == "" {
+		pathext = ".com;.exe;.bat;.cmd"
+	}
+	var names []string
+	for ext := range strings.SplitSeq(pathext, ";") {
+		ext = strings.TrimSpace(ext)
+		if ext == "" {
+			continue
+		}
+		if !strings.HasPrefix(ext, ".") {
+			ext = "." + ext
+		}
+		if strings.EqualFold(filepath.Ext(binary), ext) {
+			return []string{binary}
+		}
+		names = append(names, binary+strings.ToLower(ext))
+	}
+	return names
 }
 
 // SearchPathFrom returns basePath plus CLI locations that GUI-launched macOS
@@ -215,7 +242,7 @@ func SearchPathFrom(basePath, binary string) string {
 
 	add(binaryDir(binary))
 	addPath(basePath)
-	addPath(loginShellPath())
+	addPath(loginShell.get())
 	for _, dir := range commonPathDirs() {
 		add(dir)
 	}
@@ -237,19 +264,6 @@ func IsExecutableFile(p string) bool {
 		return true
 	}
 	return info.Mode()&0o111 != 0
-}
-
-// IsAppBundleWrapper checks both the candidate and its symlink target for a
-// macOS app bundle path.
-func IsAppBundleWrapper(candidate string) bool {
-	if ContainsAppBundle(candidate) {
-		return true
-	}
-	resolved, err := filepath.EvalSymlinks(candidate)
-	if err != nil {
-		return false
-	}
-	return ContainsAppBundle(resolved)
 }
 
 // ContainsAppBundle reports whether p contains a "<name>.app/Contents/" segment.
@@ -282,54 +296,6 @@ func binaryDir(binary string) string {
 	return dir
 }
 
-func loginShellPath() string {
-	loginShellPathOnce.Do(func() {
-		for _, shell := range candidateShells() {
-			if out := readLoginShellPath(shell); strings.TrimSpace(out) != "" {
-				loginShellPathVal = strings.TrimSpace(out)
-				return
-			}
-		}
-	})
-	return loginShellPathVal
-}
-
-func candidateShells() []string {
-	candidates := []string{}
-	if shell := strings.TrimSpace(os.Getenv("SHELL")); shell != "" {
-		candidates = append(candidates, shell)
-	}
-	candidates = append(candidates, "/bin/zsh", "/bin/bash")
-
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(candidates))
-	for _, shell := range candidates {
-		if !filepath.IsAbs(shell) || !IsExecutableFile(shell) {
-			continue
-		}
-		if _, ok := seen[shell]; ok {
-			continue
-		}
-		seen[shell] = struct{}{}
-		out = append(out, shell)
-	}
-	return out
-}
-
-func readLoginShellPath(shell string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), loginShellPathTimeout)
-	defer cancel()
-	// #nosec G204 -- shell is the user's login shell or a fixed system shell;
-	// reading PATH from it is the intended desktop-app environment recovery.
-	cmd := exec.CommandContext(ctx, shell, "-l", "-c", `printf %s "$PATH"`)
-	cmd.Env = os.Environ()
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
-}
-
 func commonPathDirs() []string {
 	return []string{
 		"/opt/homebrew/bin",
@@ -352,11 +318,15 @@ func userToolDirs() []string {
 	out := []string{
 		filepath.Join(home, ".volta", "bin"),
 		filepath.Join(home, ".asdf", "shims"),
+		filepath.Join(home, ".local", "share", "mise", "shims"),
 		filepath.Join(home, ".mise", "shims"),
 		filepath.Join(home, ".local", "bin"),
 		filepath.Join(home, "bin"),
 		filepath.Join(home, ".bun", "bin"),
 		filepath.Join(home, ".cargo", "bin"),
+		filepath.Join(home, ".npm-global", "bin"),
+		filepath.Join(home, "Library", "pnpm"),
+		filepath.Join(home, ".local", "share", "pnpm"),
 	}
 	for _, pattern := range []string{
 		filepath.Join(home, ".nvm", "versions", "node", "*", "bin"),
@@ -364,8 +334,30 @@ func userToolDirs() []string {
 		filepath.Join(home, ".local", "share", "fnm", "node-versions", "*", "installation", "bin"),
 	} {
 		matches, _ := filepath.Glob(pattern)
-		sort.Strings(matches)
+		slices.SortFunc(matches, func(a, b string) int {
+			return slices.Compare(nodeVersion(b), nodeVersion(a)) // newest first
+		})
 		out = append(out, matches...)
 	}
 	return out
+}
+
+var nodeVersionPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
+
+// nodeVersion reads the version from the path element a node version manager
+// names after it; nil (sorts as oldest) when there is none.
+func nodeVersion(dir string) []int {
+	for element := range strings.SplitSeq(filepath.ToSlash(dir), "/") {
+		m := nodeVersionPattern.FindStringSubmatch(element)
+		if m == nil {
+			continue
+		}
+		version := make([]int, 0, 3)
+		for _, part := range m[1:] {
+			n, _ := strconv.Atoi(part)
+			version = append(version, n)
+		}
+		return version
+	}
+	return nil
 }

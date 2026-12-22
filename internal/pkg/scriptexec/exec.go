@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 )
 
@@ -43,7 +44,9 @@ func (osScriptRunner) Run(ctx context.Context, spec RunSpec) (*RunResult, error)
 	args := append(append([]string{}, in.Args...), file)
 	//nolint:gosec // G204: 按设计执行用户自定义脚本；解释器经 Resolve allowlist 校验,脚本本就是自动化的功能本体。
 	cmd := exec.CommandContext(runCtx, in.Bin, args...)
-	cmd.Env = append(os.Environ(), envSlice(spec.Env)...)
+	// 桌面端从 Dock 启动时只有 launchd 的最小 PATH，脚本里调 gh / node 会找不到。不传解释器
+	// 路径：它的目录会被放到 PATH 最前，改掉脚本里其他命令的查找顺序。
+	cmd.Env = clienv.BuildEnv(spec.Env, "")
 	cliprocess.ApplyProcessGroup(cmd) // 平台钩子：独立进程组
 
 	limit := spec.MaxOutputBytes
@@ -97,14 +100,6 @@ func (osScriptRunner) Run(ctx context.Context, spec RunSpec) (*RunResult, error)
 		}
 	}
 	return res, nil
-}
-
-func envSlice(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k, v := range m {
-		out = append(out, k+"="+v)
-	}
-	return out
 }
 
 // cappedWriter 截断超限输出但继续吞剩余字节避免子进程阻塞，并记下发生过截断。

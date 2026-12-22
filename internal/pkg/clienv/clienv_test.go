@@ -1,11 +1,13 @@
 package clienv
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,6 +66,46 @@ func TestResolveBinaryForEnvUsesAugmentedPATH(t *testing.T) {
 
 	require.True(t, ok)
 	assert.Equal(t, binary, got)
+}
+
+// Claude Code 的原生安装（2.1.354 起）把真 CLI 放进 claude.app，再从 ~/.local/bin 链过去：
+// 入口本身不在 .app 里，就是用户装的 CLI，不能因为链接目标在 .app 里而跳过。
+func TestResolveBinaryInPath_GivenAppBundle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink and exec-bit lookup differ on Windows")
+	}
+	writeCLI := func(t *testing.T, dir string) string {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		p := filepath.Join(dir, "claude")
+		require.NoError(t, os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755))
+		return p
+	}
+
+	t.Run("PATH 里的链接指向 .app 内的 CLI，返回该链接", func(t *testing.T) {
+		root := t.TempDir()
+		target := writeCLI(t, filepath.Join(root, "versions", "bundles", "2.1.355", "claude.app", "Contents", "MacOS"))
+		version := filepath.Join(root, "versions", "2.1.355")
+		require.NoError(t, os.Symlink(target, version))
+		binDir := filepath.Join(root, "bin")
+		require.NoError(t, os.MkdirAll(binDir, 0o755))
+		link := filepath.Join(binDir, "claude")
+		require.NoError(t, os.Symlink(version, link))
+
+		got, ok := ResolveBinaryInPath("claude", binDir)
+
+		require.True(t, ok)
+		assert.Equal(t, link, got)
+	})
+	t.Run("PATH 目录本身在 .app 里，跳过", func(t *testing.T) {
+		wrapperDir := filepath.Join(t.TempDir(), "cmux.app", "Contents", "Resources", "bin")
+		writeCLI(t, wrapperDir)
+
+		got, ok := ResolveBinaryInPath("claude", wrapperDir)
+
+		assert.False(t, ok)
+		assert.Empty(t, got)
+	})
 }
 
 // Windows 的环境变量名不分大小写，系统里一般写作 Path；exec 去重同名不同写法时只留最后
@@ -142,4 +184,94 @@ func TestWithoutKeys_GivenCaseInsensitiveEnv_ThenAnySpellingIsRemoved(t *testing
 	assert.Equal(t, []string{"OTHER=c"}, withoutKeys(environ, []string{"GOOGLE_API_KEY"}, true))
 	assert.Equal(t, []string{"google_api_key=a", "OTHER=c"}, withoutKeys(environ, []string{"GOOGLE_API_KEY"}, false))
 	assert.Equal(t, environ, withoutKeys(environ, nil, true), "no keys = environment untouched")
+}
+
+// fakeHome 把家目录换成一个空目录，并让登录 shell 探测答空，只留下「常见目录」这一条查找来源。
+func fakeHome(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix-style tool dirs do not apply to Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	prev := loginShell
+	loginShell = &shellPathCache{probe: func() (string, bool) { return "", true }, now: time.Now}
+	t.Cleanup(func() { loginShell = prev })
+	return home
+}
+
+func writeTool(t *testing.T, dir, name string) string {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	p := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	return p
+}
+
+func TestResolveBinary_GivenPackageManagerDirsOutsidePATH_ThenFindsTheCLI(t *testing.T) {
+	for _, dir := range []string{
+		"Library/pnpm", ".local/share/pnpm", ".npm-global/bin", ".local/share/mise/shims",
+	} {
+		t.Run(dir, func(t *testing.T) {
+			home := fakeHome(t)
+			want := writeTool(t, filepath.Join(home, filepath.FromSlash(dir)), "agentre-cli-test")
+
+			got, ok := ResolveBinary("agentre-cli-test")
+
+			require.True(t, ok)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestResolveBinary_GivenSeveralNodeVersions_ThenPicksTheNewest(t *testing.T) {
+	for _, layout := range []string{".nvm/versions/node/%s/bin", ".local/share/fnm/node-versions/%s/installation/bin"} {
+		t.Run(layout, func(t *testing.T) {
+			home := fakeHome(t)
+			paths := map[string]string{}
+			for _, v := range []string{"v9.11.2", "v18.20.0", "v22.9.0", "v22.11.0"} {
+				dir := filepath.Join(home, filepath.FromSlash(fmt.Sprintf(layout, v)))
+				paths[v] = writeTool(t, dir, "agentre-cli-test")
+			}
+
+			got, ok := ResolveBinary("agentre-cli-test")
+
+			require.True(t, ok)
+			assert.Equal(t, paths["v22.11.0"], got)
+		})
+	}
+}
+
+// Windows 上可执行文件靠扩展名认：原生安装只有 claude.exe；npm 安装则同时放一个给 Git Bash
+// 用的无扩展名脚本 codex 和真正能启动的 codex.cmd。
+func TestResolveInPath_GivenWindowsExtensions(t *testing.T) {
+	names := func(binary string) []string { return windowsExecutableNames(binary, ".COM;.EXE;.BAT;.CMD") }
+
+	t.Run("只有 .exe 也能找到", func(t *testing.T) {
+		dir := t.TempDir()
+		want := writeTool(t, dir, "claude.exe")
+		got, ok := resolveInPath(names("claude"), dir)
+		require.True(t, ok)
+		assert.Equal(t, want, got)
+	})
+	t.Run("跳过无扩展名脚本，取 .cmd", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTool(t, dir, "codex")
+		want := writeTool(t, dir, "codex.cmd")
+		got, ok := resolveInPath(names("codex"), dir)
+		require.True(t, ok)
+		assert.Equal(t, want, got)
+	})
+	t.Run("只有无扩展名脚本时算没找到", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTool(t, dir, "codex")
+		_, ok := resolveInPath(names("codex"), dir)
+		assert.False(t, ok)
+	})
+	t.Run("名字已带可执行扩展名时原样查找", func(t *testing.T) {
+		assert.Equal(t, []string{"agy.EXE"}, names("agy.EXE"))
+	})
+	t.Run("PATHEXT 为空时用系统默认", func(t *testing.T) {
+		assert.Equal(t, []string{"pi.com", "pi.exe", "pi.bat", "pi.cmd"}, windowsExecutableNames("pi", ""))
+	})
 }
