@@ -71,12 +71,13 @@ type interpDef struct {
 }
 
 var registry = map[string]interpDef{
-	"bash":       {candidates: []string{"bash"}, ext: ".sh"},
-	"sh":         {candidates: []string{"sh"}, ext: ".sh"},
-	"node":       {candidates: []string{"node"}, ext: ".mjs"},
-	"python":     {candidates: []string{"python3", "python"}, ext: ".py"},
-	"pwsh":       {candidates: []string{"pwsh"}, args: []string{"-NoProfile", "-File"}, ext: ".ps1"},
-	"powershell": {candidates: []string{"powershell"}, args: []string{"-NoProfile", "-File"}, ext: ".ps1", goos: []string{"windows"}},
+	"bash":   {candidates: []string{"bash"}, ext: ".sh"},
+	"sh":     {candidates: []string{"sh"}, ext: ".sh"},
+	"node":   {candidates: []string{"node"}, ext: ".mjs"},
+	"python": {candidates: []string{"python3", "python"}, ext: ".py"},
+	"pwsh":   {candidates: []string{"pwsh"}, args: []string{"-NoProfile", "-File"}, ext: ".ps1"},
+	// Windows PowerShell 的系统默认执行策略不让运行任何脚本文件，只对这一次执行放开。
+	"powershell": {candidates: []string{"powershell"}, args: []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File"}, ext: ".ps1", goos: []string{"windows"}},
 	"cmd":        {candidates: []string{"cmd"}, args: []string{"/c"}, ext: ".bat", goos: []string{"windows"}},
 }
 

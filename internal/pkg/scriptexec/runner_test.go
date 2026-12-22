@@ -58,7 +58,7 @@ func TestProbe_DarwinHidesWindowsOnly(t *testing.T) {
 	if _, ok := keys["sh"]; !ok {
 		t.Fatal("Probe(darwin) should list sh")
 	}
-	if !keys["sh"].Installed || keys["sh"].Path == "" {
+	if runtime.GOOS != "windows" && (!keys["sh"].Installed || keys["sh"].Path == "") {
 		t.Errorf("sh should resolve on unix CI, got %+v", keys["sh"])
 	}
 }

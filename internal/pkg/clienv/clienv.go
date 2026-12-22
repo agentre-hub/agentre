@@ -181,7 +181,7 @@ func resolveInPath(names []string, searchPath string) (string, bool) {
 		}
 		for _, name := range names {
 			candidate := filepath.Join(dir, name)
-			if IsExecutableFile(candidate) && !ContainsAppBundle(candidate) {
+			if IsExecutableFile(candidate) && !ContainsAppBundle(candidate) && !isStoreStub(candidate) {
 				return candidate, true
 			}
 		}
