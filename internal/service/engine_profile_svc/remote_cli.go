@@ -34,8 +34,6 @@ var ErrRemoteDeviceNotFound = errors.New("remote device not found")
 type remoteCLIPort interface {
 	ResolveCLIPath(ctx context.Context, deviceID int64, backendType string) (*ResolveCLIPathResponse, error)
 	Probe(ctx context.Context, deviceID int64, req handlers.CLIProbeParams) (*handlers.CLIProbeResult, error)
-	// ScanCLIs 回这台设备上找到的 CLI 后端类型。
-	ScanCLIs(ctx context.Context, deviceID int64) ([]string, error)
 }
 
 // realRemoteCLI 拨远端 device 调 daemon cli.* RPC 的生产实现。

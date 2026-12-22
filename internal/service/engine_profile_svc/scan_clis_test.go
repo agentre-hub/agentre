@@ -5,12 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
@@ -21,6 +23,33 @@ import (
 
 // 规格 2026-12-18「扫描 CLI」的桌面端一侧：本机带绝对路径并遵守用户固定的路径，
 // 远程设备只说找到了哪些；一台设备问不到不拖累其余。
+
+// scanRemote 记下拨过哪几台；find 决定一台设备上某个类型找没找到。多台并发问，所以加锁。
+type scanRemote struct {
+	mu     sync.Mutex
+	dialed map[int64]bool
+	find   func(deviceID int64, backendType string) (bool, error)
+}
+
+func (r *scanRemote) ResolveCLIPath(_ context.Context, deviceID int64, backendType string) (*ResolveCLIPathResponse, error) {
+	r.mu.Lock()
+	if r.dialed == nil {
+		r.dialed = map[int64]bool{}
+	}
+	r.dialed[deviceID] = true
+	r.mu.Unlock()
+	found, err := r.find(deviceID, backendType)
+	if err != nil {
+		return nil, err
+	}
+	return &ResolveCLIPathResponse{Path: "/remote/bin/" + backendType, Found: found}, nil
+}
+
+func (r *scanRemote) Probe(context.Context, int64, handlers.CLIProbeParams) (*handlers.CLIProbeResult, error) {
+	return nil, errors.New("scanning must not run a probe")
+}
+
+func onlyCodex(_ int64, backendType string) (bool, error) { return backendType == "codex", nil }
 
 // pinLocalCLI 给本机固定一条 claude 路径，其余类型没有固定。
 func pinLocalCLI(t *testing.T, path string, err error) {
@@ -54,7 +83,7 @@ func installDevices(t *testing.T, devices []*remote_device_svc.DeviceView, err e
 func executable(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
-	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700)) //nolint:gosec // 测试用的可执行文件
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700))
 	return path
 }
 
@@ -62,7 +91,7 @@ func TestScanCLIs_GivenAPinnedPath_WhenScanningThisMachine_ThenThatPathIsReporte
 	pinned := executable(t)
 	pinLocalCLI(t, pinned, nil)
 	installDevices(t, []*remote_device_svc.DeviceView{{ID: 1, Name: "box", Online: true}}, nil)
-	remote := &fakeRemoteCLI{}
+	remote := &scanRemote{find: onlyCodex}
 
 	resp, err := (&engineDeviceSvc{remoteCLI: remote}).ScanCLIs(context.Background(), &ScanCLIsRequest{LocalOnly: true})
 
@@ -72,7 +101,7 @@ func TestScanCLIs_GivenAPinnedPath_WhenScanningThisMachine_ThenThatPathIsReporte
 	assert.True(t, local.IsLocal)
 	assert.Equal(t, CLIScanScanned, local.Status)
 	assert.Contains(t, local.CLIs, &CLIScanItem{Type: "claudecode", Path: pinned})
-	assert.Zero(t, remote.scanCalls.Load())
+	assert.Empty(t, remote.dialed)
 }
 
 func TestScanCLIs_GivenAPinnedPathThatNoLongerExists_WhenScanning_ThenTheRuntimeIsNotFound(t *testing.T) {
@@ -95,11 +124,11 @@ func TestScanCLIs_GivenOnlineOfflineAndBrokenDevices_WhenScanningAll_ThenEachRep
 		{ID: 3, Name: "broken", DaemonFingerprint: "sha256:broken", Online: true},
 		{ID: 4, Name: "me again", DaemonFingerprint: "sha256:self", Online: true},
 	}, nil)
-	remote := &fakeRemoteCLI{scan: func(id int64) ([]string, error) {
+	remote := &scanRemote{find: func(id int64, backendType string) (bool, error) {
 		if id == 3 {
-			return nil, errors.New("rpc engine.scan: timeout")
+			return false, errors.New("rpc cli.resolvePath: timeout")
 		}
-		return []string{"codex"}, nil
+		return onlyCodex(id, backendType)
 	}}
 
 	resp, err := (&engineDeviceSvc{remoteCLI: remote}).ScanCLIs(context.Background(), &ScanCLIsRequest{})
@@ -112,13 +141,13 @@ func TestScanCLIs_GivenOnlineOfflineAndBrokenDevices_WhenScanningAll_ThenEachRep
 		{Name: "laptop", Status: CLIScanOffline, CLIs: []*CLIScanItem{}},
 		{Name: "broken", Status: CLIScanFailed, CLIs: []*CLIScanItem{}},
 	}, resp.Devices[1:])
-	assert.EqualValues(t, 2, remote.scanCalls.Load(), "离线设备不拨号")
+	assert.Equal(t, map[int64]bool{1: true, 3: true}, remote.dialed, "离线设备与本机自己不拨号")
 }
 
 func TestScanCLIs_GivenThisMachineCannotBeRead_WhenScanningAll_ThenRemoteResultsAreStillReturned(t *testing.T) {
 	pinLocalCLI(t, "", errors.New("db is locked"))
 	installDevices(t, []*remote_device_svc.DeviceView{{ID: 1, Name: "build", DaemonFingerprint: "sha256:build", Online: true}}, nil)
-	remote := &fakeRemoteCLI{scan: func(int64) ([]string, error) { return []string{"codex"}, nil }}
+	remote := &scanRemote{find: onlyCodex}
 
 	resp, err := (&engineDeviceSvc{remoteCLI: remote}).ScanCLIs(context.Background(), &ScanCLIsRequest{})
 

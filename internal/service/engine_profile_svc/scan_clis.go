@@ -2,8 +2,6 @@ package engine_profile_svc
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"sync"
 	"time"
 
@@ -12,11 +10,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
-	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
-	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
 // remoteScanTimeout 一台远程设备最多等这么久：扫描只是查几个文件，超过它就当没有回应，
@@ -66,12 +61,20 @@ func (s *engineDeviceSvc) ScanCLIs(ctx context.Context, req *ScanCLIsRequest) (*
 
 // scanLocalCLIs 与「类型选择器上装没装」同一条判断：用户给本机固定过路径就只看那条。
 func (s *engineDeviceSvc) scanLocalCLIs(ctx context.Context) ([]*CLIScanItem, error) {
+	return findAutoCreateCLIs(func(backendType string) (*ResolveCLIPathResponse, error) {
+		return s.resolveCLIPathLocal(ctx, backendType)
+	})
+}
+
+// findAutoCreateCLIs 逐个问「找到就能直接建出引擎配置」的 CLI；任何一个问不到就整台算失败，
+// 不把「没问到」报成「没装」。
+func findAutoCreateCLIs(resolve func(backendType string) (*ResolveCLIPathResponse, error)) ([]*CLIScanItem, error) {
 	items := []*CLIScanItem{}
 	for _, r := range engineruntime.WithCLI() {
 		if !r.CLI.AutoCreate {
 			continue
 		}
-		resolved, err := s.resolveCLIPathLocal(ctx, r.ID)
+		resolved, err := resolve(r.ID)
 		if err != nil {
 			return []*CLIScanItem{}, err
 		}
@@ -82,6 +85,8 @@ func (s *engineDeviceSvc) scanLocalCLIs(ctx context.Context) ([]*CLIScanItem, er
 	return items, nil
 }
 
+// scanRemoteCLIs 用 cli.resolvePath 而不是 engine.scan：后者要求对方登录了账号，只做了局域网
+// 配对的 agentred 会一律拒绝。
 func (s *engineDeviceSvc) scanRemoteCLIs(ctx context.Context, deviceID int64, out *CLIScanDevice) {
 	remote := s.remoteCLI
 	if remote == nil {
@@ -89,7 +94,9 @@ func (s *engineDeviceSvc) scanRemoteCLIs(ctx context.Context, deviceID int64, ou
 	}
 	ctx, cancel := context.WithTimeout(ctx, remoteScanTimeout)
 	defer cancel()
-	types, err := remote.ScanCLIs(ctx, deviceID)
+	clis, err := findAutoCreateCLIs(func(backendType string) (*ResolveCLIPathResponse, error) {
+		return remote.ResolveCLIPath(ctx, deviceID, backendType)
+	})
 	if err != nil {
 		logger.Ctx(ctx).Warn("engine_profile_svc.ScanCLIs: remote scan failed",
 			zap.Int64("deviceID", deviceID), zap.Error(err))
@@ -97,8 +104,9 @@ func (s *engineDeviceSvc) scanRemoteCLIs(ctx context.Context, deviceID int64, ou
 		return
 	}
 	out.Status = CLIScanScanned
-	for _, t := range types {
-		out.CLIs = append(out.CLIs, &CLIScanItem{Type: t})
+	for _, cli := range clis {
+		// 路径不往外给：磁盘布局是那台机器自己的事。
+		out.CLIs = append(out.CLIs, &CLIScanItem{Type: cli.Type})
 	}
 }
 
@@ -121,28 +129,4 @@ func scannableRemotes(ctx context.Context) ([]*remote_device_svc.DeviceView, err
 		}
 	}
 	return out, nil
-}
-
-// ScanCLIs 问远端 daemon 它的 PATH 上有哪些 CLI。对方刻意不回路径，只说认不认得出。
-func (realRemoteCLI) ScanCLIs(ctx context.Context, deviceID int64) ([]string, error) {
-	lease, err := remote_device_svc.Default().Pool().Borrow(ctx, deviceID)
-	if err != nil {
-		if errors.Is(err, remote_device_svc.ErrDeviceNotFound) {
-			return nil, ErrRemoteDeviceNotFound
-		}
-		return nil, fmt.Errorf("%w: %v", ErrRemoteDialFailed, err)
-	}
-	defer lease.Release()
-
-	resp, err := wirecall.EngineScan(ctx, lease.Client(), &agentrewire.EngineScanRequest{})
-	if err != nil {
-		return nil, fmt.Errorf("rpc engine.scan: %w", err)
-	}
-	var found []string
-	for _, item := range resp.GetItems() {
-		if item.GetStatus() == wireinbound.EngineScanStatus(true) {
-			found = append(found, item.GetBackendType())
-		}
-	}
-	return found, nil
 }

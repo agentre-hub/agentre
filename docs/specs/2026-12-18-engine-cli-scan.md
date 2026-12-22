@@ -28,7 +28,7 @@
 | 1 | 账号**从未有过**引擎配置时自动添加，不问 | user-decided（方案 A）。Rejected: 空态里列出扫描结果、点一下才建（方案 B）——多一步 |
 | 2 | 「从未有过」= 账号的引擎配置列表为空 | 账号默认那份两端都禁止删除（`engine_profile_svc/engine_profile.go` `Delete`、agentre-server `engine_svc/engine_profile.go` `DeleteEngineProfile`，均返回 `EngineProfileAccountDefaultUndeletable`，verified），而第一份配置必为默认，所以有过配置的账号列表不会变空。Rejected: 查墓碑——服务端墓碑 30 天后回收（`sync_svc.TombstoneWindow`），判断会失效，还要多一个接口字段；本地标记——换设备/换浏览器会再加一遍 |
 | 3 | 桌面端已登录时，必须先完成该账号的一轮下行同步才判断（`SyncStatus` 的 `enabled`、本轮新增的 `caughtUp`，且没有暂缓落地的行；`lastSuccessAt` 每落一页就更新，首轮拉到一半也非零，不能用）；未登录直接判断 | 新装桌面端的本地库是空的，不等同步就会给已有配置的账号再建一套。Rejected: 不等同步 |
-| 4 | 桌面端自动添加只扫本机；手动「扫描 CLI」扫本机 + 当时在线的远程设备 | 启动时远程设备多半还没连上，扫一半会让结果随时机变化；手动扫描是补齐入口 |
+| 4 | 桌面端自动添加只扫本机；手动「扫描 CLI」扫本机 + 当时在线的远程设备（经 `cli.resolvePath`：`engine.scan` 要求对方登录了账号，只做局域网配对的 agentred 会拒绝） | 启动时远程设备多半还没连上，扫一半会让结果随时机变化；手动扫描是补齐入口 |
 | 5 | 控制台没有本机：自动添加与手动扫描都经中继问账号下在线的设备（`engine.scan`） | 控制台只能经中继触达设备（`enginePorts.ts` `relayCall`，verified）|
 | 6 | 只扫 Claude Code / Codex / Pi；不扫 Antigravity / Hermes / OpenClaw / 内置 | 与 `ScanAllCLIs` 一致：Antigravity 必须绑 Gemini 供应商，自动建会失败（resolve.go 注释）；其余不是 PATH 上的 CLI |
 | 7 | 扫描建的配置走 CLI 自身登录（不绑供应商），名称 = 运行时名（`Claude Code CLI` / `Codex CLI` / `Pi Agent CLI`） | 与编辑器新建时的默认名一致；名称不唯一，无冲突处理（verified：引擎配置无重名错误码） |
@@ -62,7 +62,7 @@
 对话框（外观沿用「发现模型」对话框：`discover-dialog.tsx` / `discover-model-list.tsx`）：
 - 头部：标题「扫描 CLI」，说明（桌面：「在这台 Mac 与在线的远程设备上查找 claude / codex / pi，为找到的运行时各建一份走 CLI 自身登录的引擎配置。」；控制台：「在账号下在线的设备上查找 …」），完成后右上角「扫描完成」。
 - 状态行：已扫描的设备名、离线未扫描的设备名；右侧计数「找到 N · 新 M · 已有 K」。
-- 每个运行时一行：勾选框、运行时图标与名称、在哪些设备上找到（桌面端本机附绝对路径；远程设备只有设备名——`engine.scan` 刻意不回路径）、将写入的权限（`bypassPermissions · IS_SANDBOX=1` / `danger-full-access · never` / Pi 无），以及状态标记「新」「已有配置 · 跳过」（不可勾，悬停显示已有配置名）「未找到」（不可勾，说明「哪台设备的 PATH 里都没有 <binary>」）。「新」默认勾上。
+- 每个运行时一行：勾选框、运行时图标与名称、在哪些设备上找到（桌面端本机附绝对路径；远程设备只有设备名）、将写入的权限（`bypassPermissions · IS_SANDBOX=1` / `danger-full-access · never` / Pi 无），以及状态标记「新」「已有配置 · 跳过」（不可勾，悬停显示已有配置名）「未找到」（不可勾，说明「哪台设备的 PATH 里都没有 <binary>」）。「新」默认勾上。
 - 底部：「将新建 N 个引擎配置」；按钮「取消」「重新扫描」「添加」（N=0 时禁用）。
 - 扫描中：列表位置显示加载态；扫描整体失败：在对话框内显示失败原因与「重新扫描」，不关闭对话框。
 - 添加成功：关闭对话框，toast「已添加 N 个引擎配置」，列表刷新并可见新行；部分失败：已成功的保留，对话框内列出失败的运行时与原因。
