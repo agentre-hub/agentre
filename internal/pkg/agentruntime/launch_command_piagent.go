@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/pkg/piagent"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 func buildPiAgentShellCommand(spec LaunchCommandSpec, cwd string) (string, error) {
@@ -14,7 +15,7 @@ func buildPiAgentShellCommand(spec LaunchCommandSpec, cwd string) (string, error
 	}
 	binary := strings.TrimSpace(spec.Backend.CLIPath)
 	if binary == "" {
-		binary = "pi"
+		binary = engineruntime.PiAgentBinary
 	}
 	argv := []string{binary}
 	if sessionID := strings.TrimSpace(spec.ProviderSessionID); sessionID != "" {

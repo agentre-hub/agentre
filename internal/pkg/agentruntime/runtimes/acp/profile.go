@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // backendProfile 是同一套 ACP runtime 在不同后端类型之间的全部差异:池键里的类型、
@@ -44,13 +45,9 @@ var acpProfile = backendProfile{
 	},
 }
 
-// antigravityDefaultBinary / antigravityAuthMethod:agy 默认按 PATH 查找,经
-// gemini-api-key 认证(GEMINI_API_KEY 里是会话网关 token,agy 不校验它,真正的
+// antigravityAuthMethod:agy 经 gemini-api-key 认证(GEMINI_API_KEY 里是会话网关 token,agy 不校验它,真正的
 // 校验在网关)。没有这一步 agy 的 session/new 回 -32000 "Authentication required"。
-const (
-	antigravityDefaultBinary = "agy"
-	antigravityAuthMethod    = "gemini-api-key"
-)
+const antigravityAuthMethod = "gemini-api-key"
 
 // antigravityProfile 是 agy(`agy acp`):绑定 gemini 供应商,LLM 流量经 Agentre 网关,
 // 用户在 Agentre 里选的模型就是实际调用的模型(网关按 token 的目标改写路径模型)。
@@ -60,7 +57,7 @@ var antigravityProfile = backendProfile{
 		// cli_path 已含按设备覆盖(agentred 在选 runtime 前把覆盖写进 be.CLIPath)。
 		command := strings.TrimSpace(b.CLIPath)
 		if command == "" {
-			command = antigravityDefaultBinary
+			command = engineruntime.AntigravityBinary
 		}
 		return command, []string{"acp"}, nil
 	},

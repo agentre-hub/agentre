@@ -13,17 +13,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
-
-// KnownRuntimes 是设备要逐一报告的已知运行时,顺序即上报顺序。
-var KnownRuntimes = []string{"claudecode", "codex", "piagent", "antigravity"}
-
-// minimumVersions 是有版本下限的运行时。Antigravity 的 1.5 与 cliprober 探测时的
-// 门槛是同一个数(probe_antigravity.go 的 antigravityMinMajor/Minor)。
-var minimumVersions = map[string]string{"antigravity": "1.5"}
-
-// nativeLoginRuntimes 是有「CLI 原生登录」概念、要报登录态的运行时。
-var nativeLoginRuntimes = map[string]bool{"claudecode": true, "codex": true}
 
 // versionProbeTimeout 是一次 `--version` 的上限:卡住的 CLI 不该拖住整份上报。
 const versionProbeTimeout = 10 * time.Second
@@ -57,11 +48,13 @@ func DefaultRuntimeProbe(cliOverride func(runtime string) string) RuntimeProbe {
 	}
 }
 
-// Probe 每种已知运行时报一项,没装的也在。
+// Probe 每种要装 CLI 的运行时报一项,没装的也在;顺序即 engineruntime 清单的顺序。
 func (p RuntimeProbe) Probe(ctx context.Context) []syncwire.RuntimeFact {
-	out := make([]syncwire.RuntimeFact, 0, len(KnownRuntimes))
-	for _, runtime := range KnownRuntimes {
-		fact := syncwire.RuntimeFact{Runtime: runtime, MinimumVersion: minimumVersions[runtime]}
+	known := engineruntime.WithCLI()
+	out := make([]syncwire.RuntimeFact, 0, len(known))
+	for _, r := range known {
+		runtime := r.ID
+		fact := syncwire.RuntimeFact{Runtime: runtime, MinimumVersion: r.CLI.MinimumVersion}
 		if path, found := p.Resolve(runtime); found {
 			fact.Found = true
 			fact.Path = path
@@ -70,7 +63,7 @@ func (p RuntimeProbe) Probe(ctx context.Context) []syncwire.RuntimeFact {
 			}
 			fact.BelowMinimum = BelowMinimum(fact.Version, fact.MinimumVersion)
 		}
-		if nativeLoginRuntimes[runtime] && p.Login != nil {
+		if r.CLI.NativeLogin && p.Login != nil {
 			login := p.Login(runtime)
 			fact.NativeLogin, fact.NativeLoginMethod = login.State, login.Method
 		}

@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // DeviceKind 是设备类型。只有 KindDesktop 与 KindAgentred 参与派发,其它值(cli、web、
@@ -211,14 +212,14 @@ type Result struct {
 
 // 运行时类型名(与引擎配置 runtime 类型一致)。
 const (
-	runtimeACP         = "acp"
-	runtimeAntigravity = "antigravity"
-	runtimeBuiltin     = "builtin"
-	runtimeClaudeCode  = "claudecode"
-	runtimeCodex       = "codex"
-	runtimeHermes      = "hermes"
-	runtimeOpenClaw    = "openclaw"
-	runtimePiAgent     = "piagent"
+	runtimeACP         = engineruntime.ACP
+	runtimeAntigravity = engineruntime.Antigravity
+	runtimeBuiltin     = engineruntime.Builtin
+	runtimeClaudeCode  = engineruntime.ClaudeCode
+	runtimeCodex       = engineruntime.Codex
+	runtimeHermes      = engineruntime.Hermes
+	runtimeOpenClaw    = engineruntime.OpenClaw
+	runtimePiAgent     = engineruntime.PiAgent
 )
 
 // Evaluate 对每台参与派发的设备做检查、排序并选出第一台全部通过的设备。
@@ -293,10 +294,12 @@ func check(in Input, d Device) Reason {
 	if r := checkConstraint(in.Constraint, d); r.Code != ReasonNone {
 		return r
 	}
-	if d.Kind != KindDesktop && (rt == runtimeBuiltin || rt == runtimeHermes || rt == runtimeOpenClaw) {
+	info, _ := engineruntime.Lookup(rt)
+	// 只在桌面端跑的运行时不看设备上装了什么。
+	external := info.DesktopOnly
+	if d.Kind != KindDesktop && external {
 		return Reason{Code: ReasonRuntimeDesktopOnly, Runtime: rt}
 	}
-	external := rt == runtimeBuiltin || rt == runtimeHermes || rt == runtimeOpenClaw
 	if !external {
 		if rt == runtimeACP {
 			if !d.ACPResolvable[in.Engine.SyncID] {

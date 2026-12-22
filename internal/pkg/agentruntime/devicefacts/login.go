@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/ccoauth"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // LoginProbe 判 Claude Code 与 Codex 的原生登录态:登录态只看 CLI 自己的凭据**在不在**,
@@ -53,9 +54,9 @@ var (
 func LoginFor(p LoginProbe) func(runtime string) NativeLogin {
 	return func(runtime string) NativeLogin {
 		switch runtime {
-		case "claudecode":
+		case engineruntime.ClaudeCode:
 			return p.ClaudeCode()
-		case "codex":
+		case engineruntime.Codex:
 			return p.Codex()
 		}
 		return NativeLogin{}

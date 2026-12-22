@@ -106,18 +106,27 @@ A new backend = one cut along each of the following layers:
 
 | Layer | Location | Mandatory? |
 | --- | --- | --- |
+| 0. Runtime catalog | `pkg/syncwire/engineruntime` (one row), then regenerate `engine-runtimes.gen.ts` | Yes |
 | 1. Entity type | `internal/model/entity/engine_profile_entity/{backend.go, kinds.go, engine_profile.go, config.go}` | Yes |
 | 2. Database migration | `migrations/YYYYMMDDNNNN_*.go` + append to the end of `migrationList()` | Only for a column **shared across runtime types**; settings only your type owns need no migration (see 2.1) |
 | 3. Probe/config wiring | CLI: `clienv.go` + prober/resolve-cli; Gateway: a leaf protocol client + service-owned secret/config resolver | Yes; exact files depend on transport |
 | 4. Runtime + Translator | `internal/pkg/agentruntime/runtimes/<name>/{runtime.go, translator.go}` | Yes |
 | 5. Daemon import + wire profile fields | blank import in `internal/daemon/runtime_imports.go`; settings the daemon needs on the `EngineProfile` message (`pkg/wire/proto/agentre/wire/wire.proto`) | Mandatory if the runtime runs on `agentred` |
-| 6. Device facts + dispatch | `internal/pkg/agentruntime/devicefacts` (CLI runtimes); `pkg/syncwire/dispatch` (desktop-only or CLI-less runtimes) | Yes, so dispatch can tell which device can run it |
+| 6. Device facts + dispatch | Covered by the catalog row; code only for a native login (`devicefacts/login.go`) or a new kind of eligibility (`pkg/syncwire/dispatch`) | Only in those two cases |
 | 7. Wails bindings and svc types | `internal/service/engine_profile_svc/engine_profile_types.go` (+ `types.go` for tests and probes) + one thin `internal/app/<domain>.go` binding file | Only when new fields/actions are introduced |
 | 8. Frontend bindings + UI gating | regenerate `frontend/wailsjs/` (`make generate`) + engine-profile editor + capability pill / selector | Yes |
 
 ---
 
 ## 2. What must be done at each layer
+
+### 2.0 Runtime catalog (`engineruntime`)
+
+`pkg/syncwire/engineruntime` is the only list of runtimes. Start here: add the ID constant and one row to `runtimes` — product name, whether it only runs on a desktop, and for a CLI runtime its command name, minimum version, whether it has its own login, and whether finding the CLI is enough to create a usable profile (`AutoCreate`). Then regenerate the frontend's copy (`engine-runtimes.gen.ts`, [architecture.md](architecture.md#generated--self-managed-files)).
+
+Device facts, CLI lookup and scanning, dispatch's desktop-only rule, default profile names, default command names, and the frontend's device page and "installed" probes all read it; never write another list of runtime IDs or a CLI name literal. The catalog holds facts only — behavior stays behind `BackendKind`, `cliprober`, `Prober` and `Runtime`. Tests compare `backendKinds`, `cliprober.probers`, `devicefacts.LoginFor` and `agrctl`'s `engineTypes` with it, so they fail until the new row has its implementation.
+
+`agentre-server` still has its own runtime lists (`internal/service/engine_svc`, `frontend/src/lib/enginePorts.ts`, `pluginsPort.ts`); update them in the paired change.
 
 ### 2.1 Entity (`engine_profile_entity`)
 
@@ -151,7 +160,7 @@ A new backend = one cut along each of the following layers:
 
 - The `IsXxx()` convenience predicate methods are not mandatory, but adding them improves readability for chat_svc / the frontend (see `IsClaudeCode/IsCodex/IsPiAgent`).
 - Rich domain model boundary: **new fields go into the entity first, and the methods (validation, defaults, serialization) are written in the entity too**; the service only does cross-entity orchestration. `Backend.Check` already dispatches to `BackendKind.ValidateExtra`, and `EngineProfile.Check` runs the same rules on a `Backend` built from the profile — never write another switch in the service.
-- Add the product name to `runtimeDisplayNames` in `engine_profile.go`; a new profile created without a name is named after its runtime (`DefaultEngineProfileName`).
+- A new profile created without a name is named after its runtime (`DefaultEngineProfileName`, from the catalog's product name).
 
 ### 2.2 Database migration
 
@@ -179,14 +188,14 @@ Only touch this when there are new fields. Rules:
   ```
 
 - If a CLI-kind backend wants to test through a local gateway, extract the env wiring into `internal/pkg/agentruntime/clienv.go` (`BuildClaudeCodeEnv` / `BuildCodexEnv` / `BuildPiAgentEnv` are all here), **sharing the same wiring rules as the chat-path runtime** (the actual chat run and Test must not drift; see `BuildClaudeCodeEnv` / `BuildCodexEnv` / `BuildPiAgentEnv`). Backends like piagent that do not go through the Agentre gateway must also share the same env builder, to avoid the prober and the runtime drifting in their understanding of `env_json` / reserved keys.
-- If it is the CLI kind, add a `Type` branch in `internal/pkg/cliprober/` (currently `cliprober.ResolveCLIPath` recognizes `claudecode` / `codex` / `piagent` / `antigravity`; any other value returns `ErrInvalidType`), so the binary's absolute path can be scanned. `engine_profile_svc/resolve_cli.go` is the entry adapter; it does not classify types itself and does not need changing.
+- If it is the CLI kind, add its self-check to `probers` in `internal/pkg/cliprober/probe.go`. Finding the binary needs no code: `cliprober.ResolveCLIPath` reads the command name from the catalog. `engine_profile_svc/resolve_cli.go` is the entry adapter; it does not classify types itself and does not need changing.
 
 ### 2.3.1 Device facts and dispatch
 
 Dispatch only sends a session to a device whose reported facts say it can run the profile's runtime, so a new type has to show up in the facts and in the shared rule:
 
-- **CLI runtime** — add it to `devicefacts.KnownRuntimes` (`internal/pkg/agentruntime/devicefacts/runtime.go`); every device then reports whether the CLI is found (through `cliprober.ResolveCLIPath`, with this device's `device_cli_paths` override first), its path and `--version`. A minimum version goes into `minimumVersions`; a runtime with its own login (as Claude Code and Codex have) goes into `nativeLoginRuntimes` with a probe in `login.go` that only checks whether the CLI's credential **exists** — never read or report its value. The desktop and `agentred` share this collector, so there is nothing to add per host.
-- **No local CLI, or desktop only** — `pkg/syncwire/dispatch.Evaluate` skips the installed-runtime check for builtin / hermes / openclaw and refuses builtin / hermes / openclaw on a non-desktop device (`ReasonRuntimeDesktopOnly`). A new type of either shape needs its branch there, with a `dispatch_test.go` case, because the desktop and `agentre-server` both evaluate the same function. A type with a device-local credential reports its presence per profile from `devicefacts` (as Hermes / OpenClaw do) and dispatch checks it (`ReasonNoCredential`).
+- **CLI runtime** — nothing to register beyond its catalog row ([§2.0](#20-runtime-catalog-engineruntime)): every device reports whether the CLI is found (through `cliprober.ResolveCLIPath`, with this device's `device_cli_paths` override first), its path and `--version`, against the row's `MinimumVersion`. A row with `NativeLogin` (as Claude Code and Codex have) also needs a branch in `devicefacts.LoginFor` (`login.go`) that only checks whether the CLI's credential **exists** — never read or report its value. The desktop and `agentred` share this collector, so there is nothing to add per host.
+- **No local CLI, or desktop only** — a catalog row with `DesktopOnly` (builtin / hermes / openclaw) makes `pkg/syncwire/dispatch.Evaluate` skip the installed-runtime check and refuse the profile on a non-desktop device (`ReasonRuntimeDesktopOnly`). A type that has no CLI but can run on `agentred` (as acp) needs its own branch there. Either way add a `dispatch_test.go` case, because the desktop and `agentre-server` both evaluate the same function. A type with a device-local credential reports its presence per profile from `devicefacts` (as Hermes / OpenClaw do) and dispatch checks it (`ReasonNoCredential`).
 
 ### 2.4 Runtime (core)
 
@@ -788,8 +797,9 @@ repo unit tests always use `testutils.Database(t)` + sqlmock, **never start a re
 
 ## 6. Pre-commit self-check checklist
 
-- [ ] New `BackendType` constant + `BackendKind` implementation + registered in `backendKinds`; type-specific settings on `EngineProfile` (`Backend` embeds it), in `syncwire.EngineProfileConfig`, and in `runtimeDisplayNames`
-- [ ] The runtime is visible to dispatch: CLI runtimes in `devicefacts.KnownRuntimes`, desktop-only or CLI-less runtimes handled in `pkg/syncwire/dispatch`
+- [ ] Row in `pkg/syncwire/engineruntime`, `engine-runtimes.gen.ts` regenerated, and `agentre-server`'s own lists updated
+- [ ] New `BackendType` constant + `BackendKind` implementation + registered in `backendKinds`; type-specific settings on `EngineProfile` (`Backend` embeds it), and in `syncwire.EngineProfileConfig`
+- [ ] The runtime is visible to dispatch: its catalog row says whether it has a CLI or is desktop-only; anything else is handled in `pkg/syncwire/dispatch`
 - [ ] The migration file for new fields is appended to the end of `migrationList()`, the DDL uses native SQL, and the default value lets existing rows pass Check
 - [ ] The new runtime package's `init()` only calls `RegisterRuntime`, with no side effects
 - [ ] The Capabilities declaration matches the actually implemented sub-interfaces (the matrix test passes)

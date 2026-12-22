@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // EngineProfile 引擎配置（spec 2026-11-25 决策 2）：今天的后端去掉「在哪台设备上」与
@@ -239,23 +240,11 @@ func (p *EngineProfile) Check(ctx context.Context) error {
 	return (&Backend{EngineProfile: *p}).Check(ctx)
 }
 
-// runtimeDisplayNames 运行时的产品名，新建引擎配置时没填名称就用它（「新建时默认名称为
-// 运行时名」）。产品名不随界面语言变化。
-var runtimeDisplayNames = map[BackendType]string{
-	TypeBuiltin:     "Builtin",
-	TypeClaudeCode:  "Claude Code",
-	TypeCodex:       "Codex",
-	TypePiAgent:     "Pi Agent",
-	TypeOpenClaw:    "OpenClaw",
-	TypeHermes:      "Hermes",
-	TypeACP:         "ACP",
-	TypeAntigravity: "Antigravity",
-}
-
-// DefaultEngineProfileName 返回运行时名；未知类型退回类型串本身。
+// DefaultEngineProfileName 返回运行时的产品名，新建引擎配置时没填名称就用它；未知类型退回
+// 类型串本身。
 func DefaultEngineProfileName(t string) string {
-	if name, ok := runtimeDisplayNames[BackendType(t)]; ok {
-		return name
+	if r, ok := engineruntime.Lookup(t); ok {
+		return r.Name
 	}
 	return t
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // fakeFS 回答「这个文件在不在」与文件正文。Claude Code 的凭据只看在不在;Codex 的
@@ -213,5 +214,15 @@ func TestLoginProbe_GivenRealSecrets_ThenNoValueReachesTheReportOrTheLogs(t *tes
 	}
 	if !strings.Contains(string(raw), `"native_login_method":"chatgpt"`) || !strings.Contains(string(raw), `"native_login_method":"claudeAccount"`) {
 		t.Fatalf("expected both login methods in the report, got %s", raw)
+	}
+}
+
+// 清单标了 NativeLogin 的运行时必须真有登录探测，反之不该有：漏写分支会一直报空登录态。
+func TestLoginFor_CoversExactlyTheNativeLoginRuntimes(t *testing.T) {
+	login := devicefacts.LoginFor(devicefacts.LoginProbe{})
+	for _, r := range engineruntime.All() {
+		if got := login(r.ID).State != ""; got != r.CLI.NativeLogin {
+			t.Errorf("%s: has login probe = %v, catalog says %v", r.ID, got, r.CLI.NativeLogin)
+		}
 	}
 }

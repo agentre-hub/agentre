@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/codex"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 func init() {
@@ -92,7 +93,7 @@ func parsePluginList(b []byte) ([]agentskill.SkillPack, error) {
 
 // Discover 调用 codex plugin list --json 枚举已安装插件。CLI 不可用时软降级返回空。
 func (d Discoverer) Discover(ctx context.Context, q agentskill.DiscoverQuery) ([]agentskill.SkillPack, error) {
-	return agentskill.DiscoverPluginList(ctx, d.runner(), q.CLIPath, "codex", parsePluginList)
+	return agentskill.DiscoverPluginList(ctx, d.runner(), q.CLIPath, engineruntime.CodexBinary, parsePluginList)
 }
 
 // DiscoverCommands delegates to Codex app-server skills/list so plugin, user,
@@ -100,7 +101,7 @@ func (d Discoverer) Discover(ctx context.Context, q agentskill.DiscoverQuery) ([
 func (d Discoverer) DiscoverCommands(ctx context.Context, q agentskill.CommandDiscoverQuery) ([]agentskill.SkillCommand, error) {
 	bin := strings.TrimSpace(q.CLIPath)
 	if bin == "" {
-		bin = "codex"
+		bin = engineruntime.CodexBinary
 	}
 	cwd := strings.TrimSpace(q.Cwd)
 	if cwd == "" {

@@ -6,17 +6,12 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // LaunchCommandTokenPlaceholder 是 gateway token 的字面量占位符，
 // 当调用方未提供真实 token（Spec.Token == ""）时落到命令里给用户自行替换。
 const LaunchCommandTokenPlaceholder = "<TOKEN>"
-
-// claudeCodeBinaryDefault / codexBinaryDefault 与 claudecode.go / codex.go 的默认值保持一致。
-const (
-	claudeCodeBinaryDefault = "claude"
-	codexBinaryDefault      = "codex"
-)
 
 // LaunchCommandSpec 是 BuildLaunchCommand 的入参。
 // Effective 可为 nil（CLI 未绑定 LLM 供应商时不写 BASE_URL / API_KEY）。
@@ -85,7 +80,7 @@ func buildClaudeCodeShellCommand(spec LaunchCommandSpec, cwd string) (string, er
 
 	binary := strings.TrimSpace(spec.Backend.CLIPath)
 	if binary == "" {
-		binary = claudeCodeBinaryDefault
+		binary = engineruntime.ClaudeCodeBinary
 	}
 
 	argv := []string{binary}
@@ -116,7 +111,7 @@ func buildCodexShellCommand(spec LaunchCommandSpec, cwd string) (string, error) 
 
 	binary := strings.TrimSpace(spec.Backend.CLIPath)
 	if binary == "" {
-		binary = codexBinaryDefault
+		binary = engineruntime.CodexBinary
 	}
 
 	argv := []string{binary}

@@ -1,20 +1,18 @@
-// 运行时的呈现辅助：每台设备都按这四种已知运行时报告（spec「上报的内容」），名字取引擎
+// 运行时的呈现辅助：每台设备都按清单里要装 CLI 的运行时报告（spec「上报的内容」），名字取引擎
 // 类型标签（Claude Code / Codex…），不显示内部 id。
+import {
+  CLI_RUNTIMES,
+  NATIVE_LOGIN_RUNTIMES,
+} from "../engine/engine-runtimes.gen";
+
 import type { DeviceFactsReportDTO } from "./types";
 
 /** 设备页逐行列出的已知运行时，顺序即显示顺序。 */
-export const DEVICE_KNOWN_RUNTIMES = [
-  "claudecode",
-  "codex",
-  "piagent",
-  "antigravity",
-] as const;
+export const DEVICE_KNOWN_RUNTIMES = CLI_RUNTIMES;
 
 /** 报告原生登录态的运行时。 */
-export const DEVICE_NATIVE_LOGIN_RUNTIMES: readonly string[] = [
-  "claudecode",
-  "codex",
-];
+export const DEVICE_NATIVE_LOGIN_RUNTIMES: readonly string[] =
+  NATIVE_LOGIN_RUNTIMES;
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 

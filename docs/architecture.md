@@ -369,6 +369,7 @@ When one of these values crosses a repository boundary, name the role in the loc
 | `frontend/wailsjs/**`               | Wails (from `App` bindings + Go structs) | `make generate`             |
 | `build/windows/installer/wails_tools.nsh` | Wails Windows installer tooling | Windows `wails build -nsis` |
 | `frontend/packages/agentre-ui/src/engine/dispatch-vocabulary.gen.ts` | `pkg/syncwire/dispatch/vocabulary_test.go` | `(cd pkg/syncwire && DISPATCH_TS_WRITE=1 go test ./dispatch -run TestWriteDispatchVocabularyTS)` |
+| `frontend/packages/agentre-ui/src/engine/engine-runtimes.gen.ts` | `pkg/syncwire/engineruntime/engineruntime_test.go` | `(cd pkg/syncwire && ENGINE_RUNTIMES_TS_WRITE=1 go test ./engineruntime -run TestWriteEngineRuntimesTS)` |
 | `internal/**/mock_*/`, `internal/**/mocks/`, co-located `mock_*_test.go` | `mockgen` | `make mock` |
 | `frontend/dist/`                    | Vite (embedded via `//go:embed`)         | `wails build`               |
 | `<AppDataDir>/agentre.db`           | gorm + gormigrate                        | migrations run on startup   |

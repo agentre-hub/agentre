@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/pkg/piagent"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 func probePiAgent(ctx context.Context, req ProbeRequest) (*ProbeResponse, error) {
 	binary := strings.TrimSpace(req.CLIPath)
 	if binary == "" {
-		binary = "pi"
+		binary = engineruntime.PiAgentBinary
 	}
 	cwd, err := os.MkdirTemp("", "agentre-piagent-test-*")
 	if err != nil {

@@ -1,22 +1,17 @@
-// CLI 引擎在本机 $PATH 里的探测：新建时对几个 CLI 引擎各探一次，给类型选择器上
-// 「已安装 / 未安装」徽标。引擎配置不属于某台设备，可执行文件路径是设备事实（设置 ›
-// 设备），这里不读也不写路径。
+// CLI 引擎在本机的探测：新建时对几个 CLI 引擎各探一次，给类型选择器上「已安装 /
+// 未安装」徽标。用户在「设置 › 设备」里固定过路径时由后端按那条路径回答，这里不读也不写路径。
 import * as React from "react";
 
+import { CLI_RUNTIMES } from "../engine-runtimes.gen";
 import { engine_profile_svc } from "../port-bridge";
 import type { EngineSettingsBridge } from "../port-bridge";
 import type { BackendType, CLIProbe } from "../engine-profiles-shared";
 
 import type { EditorState } from "./editor-types";
 
-// 打开新建对话框时会对这几个类型各探一次本机的 $PATH。hermes 不在其中：它连接
+// 打开新建对话框时会对这几个类型各探一次本机的 CLI。hermes 不在其中：它连接
 // 一个已在运行的 `hermes serve`，没有 CLI 可探。
-const CLI_BACKEND_TYPES: BackendType[] = [
-  "claudecode",
-  "codex",
-  "piagent",
-  "antigravity",
-];
+const CLI_BACKEND_TYPES: readonly BackendType[] = CLI_RUNTIMES;
 
 export function useCliProbes(args: {
   stateKind: EditorState["kind"];

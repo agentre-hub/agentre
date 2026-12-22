@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/pkg/claudecode"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // fixedTestPrompt 与 service/engine_profile_svc/engine_device.go 中保持字面一致；
@@ -15,7 +16,7 @@ const fixedTestPrompt = "Reply with the single word 'pong' and nothing else."
 func probeClaudeCode(ctx context.Context, req ProbeRequest) (*ProbeResponse, error) {
 	binary := strings.TrimSpace(req.CLIPath)
 	if binary == "" {
-		binary = "claude"
+		binary = engineruntime.ClaudeCodeBinary
 	}
 	cwd, err := os.MkdirTemp("", "agentre-claudecode-test-*")
 	if err != nil {

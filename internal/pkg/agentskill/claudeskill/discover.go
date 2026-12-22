@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 func init() {
@@ -103,5 +104,5 @@ func (d Discoverer) parsePluginList(b []byte) ([]agentskill.SkillPack, error) {
 
 // Discover 调用 claude plugin list --json 枚举已安装技能包。CLI 不可用时软降级返回空。
 func (d Discoverer) Discover(ctx context.Context, q agentskill.DiscoverQuery) ([]agentskill.SkillPack, error) {
-	return agentskill.DiscoverPluginList(ctx, d.runner(), q.CLIPath, "claude", d.parsePluginList)
+	return agentskill.DiscoverPluginList(ctx, d.runner(), q.CLIPath, engineruntime.ClaudeCodeBinary, d.parsePluginList)
 }

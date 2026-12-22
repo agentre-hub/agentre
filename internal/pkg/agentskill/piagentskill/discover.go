@@ -9,6 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/piagent"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 func init() {
@@ -40,7 +41,7 @@ func (d Discoverer) commands(ctx context.Context, binary, cwd string) ([]piagent
 func (d Discoverer) DiscoverCommands(ctx context.Context, q agentskill.CommandDiscoverQuery) ([]agentskill.SkillCommand, error) {
 	binary := strings.TrimSpace(q.CLIPath)
 	if binary == "" {
-		binary = "pi"
+		binary = engineruntime.PiAgentBinary
 	}
 	cwd := strings.TrimSpace(q.Cwd)
 	if cwd == "" {

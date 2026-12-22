@@ -12,22 +12,13 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
-
-// antigravityBinary 是 Antigravity CLI 安装后的命令名（下载包内的可执行文件叫 antigravity，
-// 安装后的命令是 agy）。
-const antigravityBinary = "agy"
 
 // resolveAntigravityBinary 是查找 agy 的注入点：clienv 的增强 PATH 还会并入登录 shell
 // 的 PATH 与用户工具目录（~/.local/bin 等），装了 agy 的机器上「PATH 里没有」的用例
 // 照样找得到。生产恒为 clienv.ResolveBinaryForEnv，只有单测替换。
 var resolveAntigravityBinary = clienv.ResolveBinaryForEnv
-
-// antigravityMinMajor / antigravityMinMinor 是 agy 的最低版本门槛（1.5）。
-const (
-	antigravityMinMajor = 1
-	antigravityMinMinor = 5
-)
 
 // probeAntigravity 探测 agy：解析可执行文件（CLIPath 覆盖优先，否则按 agy 在 PATH 上找），
 // 跑 `agy --version`，校验 ≥1.5，成功时回版本串。--version 不需要登录与网络，
@@ -36,7 +27,7 @@ const (
 func probeAntigravity(ctx context.Context, req ProbeRequest) (*ProbeResponse, error) {
 	requested := strings.TrimSpace(req.CLIPath)
 	if requested == "" {
-		requested = antigravityBinary
+		requested = engineruntime.AntigravityBinary
 	}
 	binary, ok := resolveAntigravityBinary(requested, clienv.BuildEnv(req.Env, requested))
 	if !ok {
@@ -68,8 +59,9 @@ func probeAntigravity(ctx context.Context, req ProbeRequest) (*ProbeResponse, er
 	if !ok {
 		return nil, fmt.Errorf("无法识别 agy 版本: %q", truncateStderr(version))
 	}
-	if major < antigravityMinMajor || (major == antigravityMinMajor && minor < antigravityMinMinor) {
-		return nil, fmt.Errorf("agy %s 版本过低，需要 %d.%d 或更新", version, antigravityMinMajor, antigravityMinMinor)
+	minMajor, minMinor, _ := parseMajorMinor(engineruntime.AntigravityMinimumVersion)
+	if major < minMajor || (major == minMajor && minor < minMinor) {
+		return nil, fmt.Errorf("agy %s 版本过低，需要 %s 或更新", version, engineruntime.AntigravityMinimumVersion)
 	}
 	return &ProbeResponse{Text: version}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 	"github.com/agentre-hub/agentre/pkg/codex"
 	"github.com/agentre-hub/agentre/pkg/piagent"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 // ProbeRequest 调用方装配好的 CLI 子进程参数。Env 必须完整 —— 包括
@@ -35,20 +36,21 @@ type ProbeResponse struct {
 	Text string // assistant 末轮文本，通常是 "pong"
 }
 
+// probers 是每种 CLI 运行时的探测实现；测试保证它与 engineruntime 清单里有 CLI 的运行时一一对应。
+var probers = map[string]func(context.Context, ProbeRequest) (*ProbeResponse, error){
+	engineruntime.ClaudeCode:  probeClaudeCode,
+	engineruntime.Codex:       probeCodex,
+	engineruntime.PiAgent:     probePiAgent,
+	engineruntime.Antigravity: probeAntigravity,
+}
+
 // Probe 按 req.Type 派发到对应 prober 实现。
 func Probe(ctx context.Context, req ProbeRequest) (*ProbeResponse, error) {
-	switch strings.TrimSpace(req.Type) {
-	case "claudecode":
-		return probeClaudeCode(ctx, req)
-	case "codex":
-		return probeCodex(ctx, req)
-	case "piagent":
-		return probePiAgent(ctx, req)
-	case "antigravity":
-		return probeAntigravity(ctx, req)
-	default:
+	probe, ok := probers[strings.TrimSpace(req.Type)]
+	if !ok {
 		return nil, ErrInvalidType
 	}
+	return probe(ctx, req)
 }
 
 // 子进程错误整形辅助 —— 从 service/engine_profile_svc/prober.go 完整迁过来。

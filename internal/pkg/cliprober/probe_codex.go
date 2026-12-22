@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/pkg/codex"
+	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
 func probeCodex(ctx context.Context, req ProbeRequest) (*ProbeResponse, error) {
 	binary := strings.TrimSpace(req.CLIPath)
 	if binary == "" {
-		binary = "codex"
+		binary = engineruntime.CodexBinary
 	}
 	cwd, err := os.MkdirTemp("", "agentre-codex-test-*")
 	if err != nil {
