@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useUiTranslation as useTranslation } from "../i18n";
-import { ExternalLink, Loader2, Plus } from "lucide-react";
+import { ExternalLink, Loader2, Plus, ScanSearch } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "../ui/button";
@@ -27,6 +27,13 @@ import {
   EngineSettingsPortsProvider,
   useEngineSettingsPorts,
 } from "./ports-context";
+import {
+  useAutoAddEngineProfiles,
+  type AutoAddResult,
+} from "./cli-scan/auto-add";
+import { AutoAddedNotice } from "./cli-scan/auto-added-notice";
+import { CLIScanDialog } from "./cli-scan/cli-scan-dialog";
+import { anyDeviceOnline } from "./cli-scan/scan";
 import { LoadFailureNotice } from "./llm-provider-models/load-failure";
 import {
   envAfterTypeChange,
@@ -130,6 +137,11 @@ type EngineProfilesPanelProps = {
   // 宿主别处的「新建」入口（如组织页引擎选择弹层的「新建引擎配置」）：每个新值开一次
   // 新建编辑框，挂载时带着的值也算；同一个值不重开。不传则没有这条入口。
   createRequest?: number;
+  // 账号还没有任何引擎配置时，由面板扫描 CLI 并自动建好。启动时已自己做过这件事的宿主
+  // （桌面端）不开它，改用 autoAddResult 把结果交进来，面板只负责显示那条提示。
+  autoAdd?: boolean;
+  autoAddResult?: AutoAddResult | null;
+  onAutoAddDismiss?: () => void;
 };
 
 type EngineProfileEditorTarget = number | "new";
@@ -157,6 +169,9 @@ function EngineProfilesPanelBody({
   onSelect,
   onOpenDevice,
   createRequest,
+  autoAdd = false,
+  autoAddResult = null,
+  onAutoAddDismiss,
 }: EngineProfilesPanelProps) {
   const ports = useEngineSettingsPorts();
   // 引擎配置：行上没有设备，编辑框没有「运行设备」「CLI 路径」、末尾是「各设备上」。
@@ -396,6 +411,25 @@ function EngineProfilesPanelBody({
     void reload({ quiet: true });
   }, [refreshSignal, reload]);
 
+  const autoAddState = useAutoAddEngineProfiles(
+    ports,
+    autoAdd &&
+      layer !== "editor" &&
+      !loading &&
+      !loadFailed &&
+      backends.length === 0,
+    (result) => {
+      if (result && result.added.length > 0) void reload({ quiet: true });
+    },
+  );
+  const [ownNoticeDismissed, setOwnNoticeDismissed] = React.useState(false);
+  const ownAutoAdd =
+    autoAddState.status === "done" ? autoAddState.result : null;
+  const autoAddNotice =
+    autoAddResult ?? (ownNoticeDismissed ? null : ownAutoAdd);
+  const [scanOpen, setScanOpen] = React.useState(false);
+  const openScan = ports.scanCLIs ? () => setScanOpen(true) : undefined;
+
   // 宿主的新建请求：清单落定后再开，免得首屏加载把刚开的编辑框盖回清单态。
   const handledCreateRequestRef = React.useRef<number | undefined>(undefined);
   React.useEffect(() => {
@@ -441,16 +475,30 @@ function EngineProfilesPanelBody({
   const headerActions = (
     <>
       {loading || visibleBackends.length === 0 ? null : (
-        <Button
-          type="button"
-          size="sm"
-          data-testid="agent-backend-create"
-          className="h-[30px] gap-1.5 px-3 text-xs"
-          onClick={openCreate}
-        >
-          <Plus data-icon="inline-start" aria-hidden="true" />
-          {t("engineProfiles.profile.add")}
-        </Button>
+        <>
+          {openScan ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-[30px] gap-1.5 px-3 text-xs"
+              onClick={openScan}
+            >
+              <ScanSearch data-icon="inline-start" aria-hidden="true" />
+              {t("engineProfiles.scan.title")}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            data-testid="agent-backend-create"
+            className="h-[30px] gap-1.5 px-3 text-xs"
+            onClick={openCreate}
+          >
+            <Plus data-icon="inline-start" aria-hidden="true" />
+            {t("engineProfiles.profile.add")}
+          </Button>
+        </>
       )}
     </>
   );
@@ -507,6 +555,16 @@ function EngineProfilesPanelBody({
       {renderHeader?.(headerActions)}
       <section className="min-w-0 overflow-hidden rounded-lg bg-field-fill">
         <FlashBanner failure={flash} onDismiss={() => setFlash(null)} />
+        {autoAddNotice && autoAddNotice.added.length > 0 ? (
+          <AutoAddedNotice
+            result={autoAddNotice}
+            onOpenScan={openScan}
+            onDismiss={() => {
+              setOwnNoticeDismissed(true);
+              onAutoAddDismiss?.();
+            }}
+          />
+        ) : null}
         <div className="flex min-w-0 flex-col">
           {loading ? (
             <div className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-muted-foreground">
@@ -520,8 +578,22 @@ function EngineProfilesPanelBody({
               description={t("engineProfiles.loadFailed.description")}
               onRetry={() => void reload()}
             />
+          ) : visibleBackends.length === 0 &&
+            // 建完到清单重拉回来之间也算在途，不闪一下空态。
+            (autoAddState.status === "running" ||
+              (!loadFailed && (ownAutoAdd?.added.length ?? 0) > 0)) ? (
+            <div
+              role="status"
+              className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-muted-foreground"
+            >
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              {t("engineProfiles.scan.scanning")}
+            </div>
           ) : visibleBackends.length === 0 ? (
             <EngineProfilesEmptyState
+              noDeviceOnline={
+                ownAutoAdd !== null && !anyDeviceOnline(ownAutoAdd.devices)
+              }
               onCreate={openCreate}
               onOpenLlmProviders={onOpenLlmProviders}
             />
@@ -556,6 +628,14 @@ function EngineProfilesPanelBody({
         </div>
 
         {layer === undefined ? editorNode : null}
+
+        {scanOpen ? (
+          <CLIScanDialog
+            profiles={backends}
+            onClose={() => setScanOpen(false)}
+            onChanged={() => reload({ quiet: true })}
+          />
+        ) : null}
 
         {pendingDelete ? (
           <DeleteDialog

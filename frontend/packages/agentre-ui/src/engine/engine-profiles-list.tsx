@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Puzzle,
+  ScanSearch,
   SendHorizontal,
   Star,
   Trash2,
@@ -38,9 +39,12 @@ import { BackendLogo, LlmModelLogo, LlmProviderLogo } from "./ai-brand-logo";
 export function EngineProfilesEmptyState({
   onCreate,
   onOpenLlmProviders,
+  noDeviceOnline = false,
 }: {
   onCreate: () => void;
   onOpenLlmProviders?: () => void;
+  /** 本该自动扫描添加，但没有在线的设备可问：说明原因，只留手动新建。 */
+  noDeviceOnline?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -49,14 +53,22 @@ export function EngineProfilesEmptyState({
         aria-hidden="true"
         className="relative flex size-12 items-center justify-center rounded-full bg-primary-soft text-primary-text"
       >
-        <Puzzle className="size-5" />
+        {noDeviceOnline ? (
+          <ScanSearch className="size-5" />
+        ) : (
+          <Puzzle className="size-5" />
+        )}
       </div>
       <div className="flex max-w-md flex-col gap-1">
         <p className="text-sm font-semibold">
-          {t("engineProfiles.profile.empty.title")}
+          {noDeviceOnline
+            ? t("engineProfiles.scan.noDevice.title")
+            : t("engineProfiles.profile.empty.title")}
         </p>
         <p className="text-2xs leading-relaxed text-muted-foreground">
-          {t("engineProfiles.profile.empty.description")}
+          {noDeviceOnline
+            ? t("engineProfiles.scan.noDevice.description")
+            : t("engineProfiles.profile.empty.description")}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -67,9 +79,11 @@ export function EngineProfilesEmptyState({
           onClick={onCreate}
         >
           <Plus data-icon="inline-start" aria-hidden="true" />
-          {t("engineProfiles.profile.empty.addFirst")}
+          {noDeviceOnline
+            ? t("engineProfiles.scan.noDevice.create")
+            : t("engineProfiles.profile.empty.addFirst")}
         </Button>
-        {onOpenLlmProviders ? (
+        {onOpenLlmProviders && !noDeviceOnline ? (
           <Button
             type="button"
             size="sm"

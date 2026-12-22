@@ -749,6 +749,42 @@
         "no_project_path": "No path for {{project}}",
         "unknown": "Can't run here"
       }
+    },
+    "scan": {
+      "title": "Scan CLIs",
+      "descriptionLocal": "Looks for claude / codex / pi on this computer and on remote devices that are online, and creates one engine profile per runtime found, using the CLI's own login.",
+      "descriptionAccount": "Looks for claude / codex / pi on the account's devices that are online, and creates one engine profile per runtime found, using the CLI's own login.",
+      "done": "Scan complete",
+      "scanning": "Looking for installed CLIs…",
+      "failed": "Couldn't scan: {{reason}}",
+      "rescan": "Scan again",
+      "add": "Add",
+      "scanned": "Scanned {{names}}",
+      "offline_one": "{{names}} is offline, not scanned",
+      "offline_other": "{{names}} are offline, not scanned",
+      "noReply": "No answer from {{names}}, not scanned",
+      "counts": "Found {{found}} · new {{fresh}} · existing {{existing}}",
+      "willAdd_one": "Will create {{count}} engine profile",
+      "willAdd_other": "Will create {{count}} engine profiles",
+      "added_one": "Added {{count}} engine profile",
+      "added_other": "Added {{count}} engine profiles",
+      "rowFailed": "Not added: {{reason}}",
+      "notOnPath": "No scanned device has {{binary}} on its PATH",
+      "thisComputer": "This computer",
+      "nameSeparator": ", ",
+      "status": {
+        "new": "New",
+        "existing": "Already set up · skip",
+        "missing": "Not found"
+      },
+      "noDevice": {
+        "title": "No device online to scan",
+        "description": "Open the desktop app or start agentred and it will scan automatically. You can also create a profile by hand.",
+        "create": "Create manually"
+      },
+      "autoAdded": "Added {{names}} from the scan of {{devices}}",
+      "autoAddedLocal": "Added {{names}} found on this computer",
+      "details": "Scan details"
     }
   },
   "providerPill": {
