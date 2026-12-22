@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/utils/httputils"
@@ -37,6 +38,15 @@ type fakeRemoteCLI struct {
 	probeCalls int
 	probeResp  *handlers.CLIProbeResult
 	probeErr   error
+
+	// ScanCLIs 会并发拨多台设备，所以计数用原子量。
+	scanCalls atomic.Int32
+	scan      func(deviceID int64) ([]string, error)
+}
+
+func (f *fakeRemoteCLI) ScanCLIs(_ context.Context, deviceID int64) ([]string, error) {
+	f.scanCalls.Add(1)
+	return f.scan(deviceID)
 }
 
 func (f *fakeRemoteCLI) ResolveCLIPath(_ context.Context, deviceID int64, backendType string) (*ResolveCLIPathResponse, error) {

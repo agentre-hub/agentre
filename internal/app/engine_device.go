@@ -21,6 +21,12 @@ func (a *App) ResolveEngineProfileCLIPath(req *engine_profile_svc.ResolveCLIPath
 	return engine_profile_svc.EngineDevice().ResolveCLIPath(a.ctx, req)
 }
 
+// ScanEngineCLIs 在本机与在线的远程设备上找已装的 claude / codex / pi，供引擎配置自动添加
+// 与「扫描 CLI」对话框使用。
+func (a *App) ScanEngineCLIs(req *engine_profile_svc.ScanCLIsRequest) (*engine_profile_svc.ScanCLIsResponse, error) {
+	return engine_profile_svc.EngineDevice().ScanCLIs(a.ctx, req)
+}
+
 // ListHermesAuthProviders 读取一个 hermes serve 支持的认证 provider（供弹窗下拉，不硬编码）。
 func (a *App) ListHermesAuthProviders(req *engine_profile_svc.ListHermesAuthProvidersRequest) (*engine_profile_svc.ListHermesAuthProvidersResponse, error) {
 	return engine_profile_svc.EngineDevice().ListHermesAuthProviders(a.ctx, req)
