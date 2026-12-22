@@ -149,6 +149,9 @@ type Status struct {
 	Cursor int64 `json:"cursor"`
 	// LastSuccessAt 上次成功同步的时间（毫秒 epoch）。
 	LastSuccessAt int64 `json:"lastSuccessAt"`
+	// CaughtUp 本次运行期间已经把当前账号的历史拉到头。为 true 时才能说「账号里没有某样
+	// 东西」；LastSuccessAt 每落一页就更新，首轮拉到一半也非零，不能这么用。
+	CaughtUp bool `json:"caughtUp"`
 	// PendingCount 待同步（出站队列 + 暂缓落地）的条数。
 	PendingCount int `json:"pendingCount"`
 	// DeferredCount 因引用目标未到达而暂缓落地的条数（R2a）。

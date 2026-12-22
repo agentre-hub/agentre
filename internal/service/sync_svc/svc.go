@@ -132,7 +132,9 @@ type service struct {
 	transport Transport
 	emit      Emitter
 	lastErr   string
-	stopCh    chan struct{}
+	// caughtUpAccount 是本次运行期间已经拉到头的账号，0 = 还没有。换账号后自然不再匹配。
+	caughtUpAccount int64
+	stopCh          chan struct{}
 	// channelCancel 踢掉当前这一条账号级实时通道；channelRedialNow 让紧接着的那次
 	// 重连跳过重连窗口（DropAccountChannel）。
 	channelCancel    context.CancelFunc
@@ -192,6 +194,18 @@ func (s *service) getEmitter() Emitter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.emit
+}
+
+func (s *service) markCaughtUp(accountID int64) {
+	s.mu.Lock()
+	s.caughtUpAccount = accountID
+	s.mu.Unlock()
+}
+
+func (s *service) hasCaughtUp(accountID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.caughtUpAccount == accountID
 }
 
 func (s *service) setLastErr(err error) {
@@ -488,6 +502,9 @@ func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 		}
 	}
 	s.setLastErr(nil)
+	if caughtUp && err == nil {
+		s.markCaughtUp(accountID)
+	}
 	logger.Ctx(ctx).Debug("sync_svc.SyncOnce: completed",
 		zap.Int64("accountId", accountID), zap.Int64("deviceId", deviceID),
 		zap.Duration("duration", time.Since(started)))
