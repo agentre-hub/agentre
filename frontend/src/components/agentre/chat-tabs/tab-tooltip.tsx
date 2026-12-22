@@ -13,6 +13,10 @@ import {
   statusConfig,
 } from "@agentre-hub/agentre-ui";
 
+import {
+  reasonToDisplayStatus,
+  reasonToPillText,
+} from "@/lib/attention-display";
 import type { AttentionReason } from "@/stores/attention-store";
 
 type Props = {
@@ -20,7 +24,7 @@ type Props = {
   projectChain: string[] | null;
   projectColor: string | null;
   status: "idle" | "running" | "waiting" | "error";
-  /** 与 Tab 同一个判定：一轮已结束、后台任务还在跑时，Tab 画绿点，这里也不能写「空闲」。 */
+  /** 与 Tab、侧栏同一个判定：后台任务在跑、未读时状态仍是 idle，不能写「空闲」。 */
   reason?: AttentionReason | null;
   worktreeBranch: string | null;
   keyboardIndex: number | null;
@@ -87,8 +91,7 @@ export function TabTooltip({
 }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
-  const bgRunning = status === "idle" && reason === "bg_running";
-  const shownStatus = bgRunning ? "running" : status;
+  const shownStatus = reasonToDisplayStatus(reason, status);
 
   React.useEffect(
     () =>
@@ -156,9 +159,11 @@ export function TabTooltip({
                 status={shownStatus}
                 size="xs"
               />
-              {bgRunning
+              {reason === "bg_running"
                 ? t("chatTabs.status.bgRunning")
-                : t(`chatTabs.status.${status}`)}
+                : reason === "unread"
+                  ? reasonToPillText(reason)
+                  : t(`chatTabs.status.${shownStatus}`)}
             </span>
             {lastMessageAt && lastMessageAt > 0 ? (
               <>

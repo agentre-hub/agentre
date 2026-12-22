@@ -147,19 +147,22 @@ describe("TabTooltip · 状态点来自共享 statusConfig", () => {
   );
 });
 
-describe("TabTooltip · 后台任务", () => {
+describe("TabTooltip · 与 Tab 说同一句话", () => {
   it.each([
-    ["running", "Running"],
-    ["waiting", "Needs you"],
-    ["error", "Error"],
+    ["bg_running", "Background tasks running", "bg-status-running"],
+    ["unread", "Unread", "bg-status-waiting"],
+    ["needs_attention", "Needs you", "bg-status-waiting"],
   ] as const)(
-    "Given 后台任务在跑但会话本身是 %s, When 浮窗展开, Then 仍写会话本身的状态",
-    async (status, label) => {
-      renderTooltip({ status, reason: "bg_running" });
+    "Given 会话空闲但理由是 %s, When 浮窗展开, Then 写「%s」而不是空闲",
+    async (reason, label, dotClass) => {
+      renderTooltip({ status: "idle", reason });
 
       await open(label);
 
-      expect(screen.queryAllByText("Background tasks running")).toHaveLength(0);
+      expect(screen.queryAllByText("Idle")).toHaveLength(0);
+      expect(screen.getAllByTestId("tab-tooltip-status-dot")[0]).toHaveClass(
+        dotClass,
+      );
     },
   );
 });

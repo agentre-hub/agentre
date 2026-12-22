@@ -891,8 +891,14 @@ function ChatPanel({
   //      已 running 但前端 agentStatus 还是上轮 idle」窗口。
   //   2. status === running/waiting —— 服务端权威态，覆盖「app 重启时另一会话仍在跑」
   //      场景（store 里没 entry）。
+  // 不看 headerStatus：它是显示色，把「只有后台任务在跑」折成 running、「未读」折成
+  // waiting，那两种都没有可停的一轮，停止键点了没反应。
   const canStop =
-    streaming || headerStatus === "running" || headerStatus === "waiting";
+    streaming ||
+    session?.agentStatus === "running" ||
+    session?.agentStatus === "waiting" ||
+    attentionReason === "running" ||
+    attentionReason === "needs_attention";
 
   // composer / 头部触发的那一族会话 RPC(首发与续发、压缩、goal、排队与撤销、软中断、
   // 复制启动命令)与回车的分派整块住在 useChatActions 里。停止的两个入口(提交位与

@@ -46,6 +46,7 @@ import i18n from "@/i18n";
 import { useProjectListStore } from "@/stores/project-list-store";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
 
 import { IssuesPage } from "../issues-page";
 
@@ -94,6 +95,7 @@ beforeEach(() => {
   appMocks.IssueSessionsOfIssues.mockResolvedValue([]);
   appMocks.IssueLinkSession.mockResolvedValue(undefined);
   useChatTabsStore.setState({ tabs: [], activeTabId: null });
+  useSessionStatusStore.getState().__reset();
   appMocks.SyncStatus.mockResolvedValue({
     enabled: true,
     boardJoinNoticePending: false,
@@ -803,6 +805,36 @@ describe("IssuesPage 开始会话与关联会话", () => {
 
     await userEvent.setup({ pointerEventsCheck: 0 }).click(rows[1]);
     expect(newTabMeta()).toEqual({ kind: "session", sessionId: 32 });
+  });
+
+  it("Given a linked session whose turn ended but background tasks still run, When the board renders, Then it reads as running like the sidebar row", async () => {
+    useSessionStatusStore.getState().upsert(33, {
+      agentStatus: "idle",
+      needsAttention: false,
+      bgRunning: true,
+    });
+    appMocks.IssueSessionsOfIssues.mockImplementation(async (ids: number[]) =>
+      ids.includes(142)
+        ? [
+            {
+              issueID: 142,
+              sessions: [
+                {
+                  sessionID: 33,
+                  title: "全量扫描",
+                  agentID: 7,
+                  agentName: "Reviewer",
+                  agentStatus: "idle",
+                },
+              ],
+            },
+          ]
+        : [],
+    );
+    render(<IssuesPage />);
+
+    const block = await screen.findByTestId("board-card-sessions-142");
+    expect(within(block).getByLabelText("Running")).toBeInTheDocument();
   });
 
   it("Given no linked sessions, When the board renders, Then the whole board is fetched in one call and no sessions block is shown", async () => {
