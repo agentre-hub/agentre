@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"testing"
 
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
@@ -477,5 +479,20 @@ func TestDispatcherEmitter_ToolEventsCarryCwd(t *testing.T) {
 		So(em.events, ShouldHaveLength, 2)
 		So(em.events[0].Cwd, ShouldEqual, "/repo")
 		So(em.events[1].Cwd, ShouldEqual, "/repo/wt")
+	})
+}
+
+func TestDispatcherEmitter_Notice(t *testing.T) {
+	Convey("Given a model fallback notice raised mid-turn, When it is emitted, Then the frontend gets the same block a reload would show", t, func() {
+		de, em := newTestDispatcherEmitter()
+		text := agentruntime.ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"}.NoticeText()
+		de.Emit(context.Background(), "s", map[string]any{"kind": "notice", "level": "warning", "text": text})
+		So(em.events, ShouldHaveLength, 1)
+		So(em.events[0].Kind, ShouldEqual, StreamNotice)
+		So(em.events[0].Notice, ShouldResemble, &ChatBlock{
+			Type: ChatBlockTypeNotice, Level: "warning", NoticeKind: "model_fallback",
+			CLIModel: "claude-opus-5-6", ActualModel: "claude-opus-4-8", FallbackReason: "cyber",
+		})
+		So(*em.events[0].Notice, ShouldResemble, noticeBlockToChatBlock(cagoblocks.NoticeBlock{Level: "warning", Text: text}))
 	})
 }

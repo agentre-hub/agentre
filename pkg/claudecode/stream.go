@@ -205,6 +205,11 @@ type rawFrame struct {
 	CompactMetadata      json.RawMessage `json:"compact_metadata,omitempty"`
 	CompactMetadataCamel json.RawMessage `json:"compactMetadata,omitempty"`
 
+	// system.subtype == "model_refusal_fallback" 的字段,见 modelFallbackEvent。
+	OriginalModel      string `json:"original_model,omitempty"`
+	FallbackModel      string `json:"fallback_model,omitempty"`
+	APIRefusalCategory string `json:"api_refusal_category,omitempty"`
+
 	// type == "stream_event" 帧的内层 event(Anthropic SSE delta)。--include-partial-messages
 	// 模式下 CLI 把上游 SSE 原样推出。我们只用其中的 message_delta.usage 拿
 	// 「这次内部 API call 的最终 per-call 用量」—— GLM / openrouter 等 provider 经
@@ -269,6 +274,23 @@ func (f rawFrame) resultText() string {
 		return ""
 	}
 	return text
+}
+
+// modelFallbackEvent 把主线的 model_refusal_fallback 帧翻成 EventModelFallback。current 是
+// 切换前 CLI 报过的模型,帧里没写原模型时用它。没写换成哪个模型、或切换发生在子代理内部时
+// 返回 false。
+func modelFallbackEvent(f rawFrame, sid, current string) (Event, bool) {
+	if f.Subtype != "model_refusal_fallback" || f.FallbackModel == "" || f.ParentToolUseID != "" {
+		return Event{}, false
+	}
+	from := f.OriginalModel
+	if from == "" {
+		from = current
+	}
+	return Event{
+		Kind: EventModelFallback, SessionID: sid, Model: f.FallbackModel,
+		ModelFallback: &ModelFallbackEvent{FromModel: from, Reason: f.APIRefusalCategory},
+	}, true
 }
 
 // errorsText 把终态帧的 errors 数组拼成一句可读的失败原因;空数组(或全是空串)
@@ -449,6 +471,10 @@ func (d *frameDecoder) decodeLine(line []byte) ([]Event, bool) {
 			if f.Model != "" || f.Cwd != "" {
 				return []Event{{Kind: EventInit, SessionID: d.sessionID, Model: f.Model, Cwd: f.Cwd}}, true
 			}
+		}
+		if ev, ok := modelFallbackEvent(f, d.sessionID, d.model); ok {
+			d.model = ev.Model
+			return []Event{ev}, true
 		}
 		if ev, ok := d.decodeSystemTask(f); ok {
 			return []Event{ev}, true

@@ -92,6 +92,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
   const appendLivePluginPage = useChatStreamsStore(
     (s) => s.appendLivePluginPage,
   );
+  const appendLiveNotice = useChatStreamsStore((s) => s.appendLiveNotice);
   const appendLivePluginNotice = useChatStreamsStore(
     (s) => s.appendLivePluginNotice,
   );
@@ -397,6 +398,11 @@ export function ChatStreamsHost(): React.ReactElement | null {
             at: ev.compact.at,
           });
           return;
+        case "notice":
+          if (!ev.notice) return;
+          clearLiveRetry(sessionId, assistantMessageId);
+          appendLiveNotice(sessionId, assistantMessageId, ev.notice);
+          return;
         case "runtime_status":
           // claudecode CLI 的会话级运行状态过渡 (manual /compact 或 auto 阈值开始
           // 时一帧 compacting:true,压缩结束由 compact_boundary 自动清旗)。
@@ -437,6 +443,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
       appendLiveToolApproval,
       markToolApprovalResolved,
       appendLivePluginPage,
+      appendLiveNotice,
       appendLivePluginNotice,
       appendLiveExecApproval,
       markExecApprovalResolved,

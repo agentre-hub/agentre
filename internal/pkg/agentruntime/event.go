@@ -440,6 +440,15 @@ type UnsupportedRequestNotice struct {
 	Purpose UnsupportedRequestPurpose
 }
 
+// ModelFallback 模型的安全机制拦下了这条回复,CLI 当场把会话换到另一个模型(claudecode 的
+// system.model_refusal_fallback 帧)。From / To 是模型 id,Reason 是拦截类别(如 "cyber"),
+// 未给时为空。
+type ModelFallback struct {
+	From   string
+	To     string
+	Reason string
+}
+
 func (TextDelta) isEvent()                {}
 func (ThinkingDelta) isEvent()            {}
 func (OutputActivity) isEvent()           {}
@@ -473,6 +482,7 @@ func (ToolApprovalResolved) isEvent()     {}
 func (PluginPage) isEvent()               {}
 func (PluginNotice) isEvent()             {}
 func (UnsupportedRequestNotice) isEvent() {}
+func (ModelFallback) isEvent()            {}
 
 type ExecApprovalResolution struct {
 	Status   string

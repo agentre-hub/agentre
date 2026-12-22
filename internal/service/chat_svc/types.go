@@ -86,6 +86,9 @@ const (
 	// (DB 保留,展开可见)。同时 chat_svc 在当前 assistant message blocks 末尾追加
 	// CompactBoundaryBlock 持久化,LoadSession 重放可重建 UI。
 	StreamCompactBoundary ChatStreamEventKind = "compact_boundary"
+	// StreamNotice 轮中产生的持久提示(目前只有安全拦截切换模型)。前端把 Notice 接在当前
+	// 位置,形状与重开会话后 LoadSession 投影出的同一块一致。
+	StreamNotice ChatStreamEventKind = "notice"
 	// StreamRuntimeStatus runtime 中间状态通知（如 compacting）。
 	// 前端 chat-streams-host 据此切 typing indicator 样式。
 	StreamRuntimeStatus ChatStreamEventKind = "runtime_status"
@@ -219,6 +222,9 @@ type ChatStreamEvent struct {
 	// (前端按 messageId + boundary 在 blocks 中的位置切分折叠)。
 	Compact *ChatCompactBoundary `json:"compact,omitempty"`
 
+	// StreamNotice 事件填充。
+	Notice *ChatBlock `json:"notice,omitempty"`
+
 	// StreamRuntimeStatus 事件填充：runtime 中间状态快照。
 	RuntimeStatus *ChatRuntimeStatus `json:"runtimeStatus,omitempty"`
 
@@ -310,6 +316,9 @@ type ChatBlock struct {
 	CLIModelMode string `json:"cliModelMode,omitempty"`
 	CLIModel     string `json:"cliModel,omitempty"`
 	ActualModel  string `json:"actualModel,omitempty"`
+	// FallbackReason 仅 noticeKind="model_fallback" 时有值:安全拦截的类别(如 "cyber")。
+	// 该 kind 下 CLIModel 是原模型,ActualModel 是换过去的模型。
+	FallbackReason string `json:"fallbackReason,omitempty"`
 
 	Type  string `json:"type"`
 	Text  string `json:"text,omitempty"`  // text / thinking / tool_result / notice 文本

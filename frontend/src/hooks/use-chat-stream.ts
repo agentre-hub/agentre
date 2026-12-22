@@ -58,6 +58,7 @@ export type ChatStreamEvent = {
     | "session_status"
     | "usage"
     | "compact_boundary"
+    | "notice"
     | "runtime_status"
     | "autonomous_started"
     | "subagent_activity_started"
@@ -139,6 +140,9 @@ export type ChatStreamEvent = {
   // plugin_page / plugin_notice: 插件工具自带页面与插件不可用行内提示。
   pluginPage?: Omit<chat_svc.ChatBlockPluginPage, "convertValues">;
   pluginNotice?: Omit<chat_svc.ChatBlockPluginNotice, "convertValues">;
+
+  // notice: 轮中产生的持久提示（安全拦截切换模型），与重开会话后的同一块同形。
+  notice?: Omit<chat_svc.ChatBlock, "convertValues">;
 
   // session_status: 后端推上来的 session 级 status patch
   // （agentStatus + needsAttention）。ChatStreamsHost 把它写到 LiveStream

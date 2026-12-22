@@ -69,6 +69,10 @@
         "followBackend": "Changed back to following the engine profile",
         "sentence": "Reasoning effort · {{level}} from here"
       },
+      "modelFallback": {
+        "cyber": "{{from}} safeguards blocked this reply (cybersecurity). This session switched to {{to}}.",
+        "sentence": "{{from}} safeguards blocked this reply. This session switched to {{to}}."
+      },
       "hermesUnsupportedRequest": {
         "sentence": "Hermes requested {{purpose}}, which Agentre does not support yet; skipped",
         "purpose": {

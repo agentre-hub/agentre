@@ -814,7 +814,8 @@ func drainStream(stream ccStream, out chan<- agentruntime.Event, result *agentru
 	}
 	for stream.Next() {
 		ev := stream.Event()
-		if active != nil && (ev.Kind == claudecode.EventInit || ev.Kind == claudecode.EventDone) && ev.Model != "" {
+		if active != nil && ev.Model != "" &&
+			(ev.Kind == claudecode.EventInit || ev.Kind == claudecode.EventDone || ev.Kind == claudecode.EventModelFallback) {
 			active.modelMu.Lock()
 			active.modelState.ModelID = ev.Model
 			active.modelState.Error = ""

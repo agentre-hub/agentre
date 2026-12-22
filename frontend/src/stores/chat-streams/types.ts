@@ -274,6 +274,12 @@ export type Actions = {
     assistantMessageId: number,
     payload: Omit<chat_svc.ChatBlockPluginPage, "convertValues">,
   ) => void;
+  // 轮中的持久提示（安全拦截切换模型）：先冲掉在途文本，再接在当前位置。
+  appendLiveNotice: (
+    sessionId: number,
+    assistantMessageId: number,
+    notice: ChatBlockData,
+  ) => void;
   appendLivePluginNotice: (
     sessionId: number,
     assistantMessageId: number,

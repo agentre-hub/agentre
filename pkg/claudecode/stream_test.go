@@ -854,3 +854,56 @@ func TestStream_ResultIsError(t *testing.T) {
 	require.NotNil(t, errEvent, "is_error:true 的 result 帧必须交出一条 EventError")
 	assert.Contains(t, errEvent.Err.Error(), "403")
 }
+
+// modelFallbackFrame 是 CLI 2.1.354 stdout 上真实的安全拦截切换帧(sess-5728),只留用得到的字段。
+const modelFallbackFrame = `{"type":"system","subtype":"model_refusal_fallback","trigger":"refusal","direction":"retry","scope":"session","original_model":"claude-opus-5-6","fallback_model":"claude-opus-4-8","api_refusal_category":"cyber","content":"Switched to Opus 4.8.","session_id":"s"}`
+
+// Given CLI 在一轮中途因安全拦截换了模型, When 解码这一轮,
+// Then 交出一条带新旧模型与类别的事件,且本轮收尾报的是真正答完它的那个模型。
+func TestStream_ModelFallback(t *testing.T) {
+	d := newFrameDecoder(strings.NewReader(
+		`{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-6"}` + "\n" +
+			modelFallbackFrame + "\n" +
+			`{"type":"result","subtype":"success","session_id":"s"}` + "\n",
+	))
+	var fallback, done *Event
+	for d.Next() {
+		e := d.Event()
+		switch e.Kind {
+		case EventModelFallback:
+			fallback = &e
+		case EventDone:
+			done = &e
+		}
+	}
+	require.NoError(t, d.Err())
+	require.NotNil(t, fallback, "切换模型的帧不能丢")
+	assert.Equal(t, "claude-opus-4-8", fallback.Model)
+	assert.Equal(t, &ModelFallbackEvent{FromModel: "claude-opus-5-6", Reason: "cyber"}, fallback.ModelFallback)
+	require.NotNil(t, done)
+	assert.Equal(t, "claude-opus-4-8", done.Model)
+}
+
+// Given 帧里没写换成了哪个模型,或这次切换发生在子代理内部, When 解码,
+// Then 不报主线切换,主线模型也不变。
+func TestStream_ModelFallback_NotAMainThreadSwitch(t *testing.T) {
+	for name, frame := range map[string]string{
+		"没有目标模型": `{"type":"system","subtype":"model_refusal_fallback","original_model":"claude-opus-5-6"}`,
+		"子代理内部":  strings.Replace(modelFallbackFrame, `"trigger"`, `"parent_tool_use_id":"toolu_1","trigger"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newFrameDecoder(strings.NewReader(
+				`{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-6"}` + "\n" +
+					frame + "\n" + `{"type":"result","subtype":"success","session_id":"s"}` + "\n",
+			))
+			for d.Next() {
+				e := d.Event()
+				assert.NotEqual(t, EventModelFallback, e.Kind)
+				if e.Kind == EventDone {
+					assert.Equal(t, "claude-opus-5-6", e.Model)
+				}
+			}
+			require.NoError(t, d.Err())
+		})
+	}
+}

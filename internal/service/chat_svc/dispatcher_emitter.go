@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
@@ -160,6 +161,10 @@ func (d *dispatcherEmitter) Emit(ctx context.Context, stream string, raw any) {
 			Trigger:   stringOf(m, "trigger"),
 			At:        int64Of(m, "at"),
 		}
+
+	case string(StreamNotice):
+		block := noticeBlockToChatBlock(cagoblocks.NoticeBlock{Level: stringOf(m, "level"), Text: stringOf(m, "text")})
+		ev.Notice = &block
 
 	case string(StreamRuntimeStatus):
 		ev.RuntimeStatus = &ChatRuntimeStatus{

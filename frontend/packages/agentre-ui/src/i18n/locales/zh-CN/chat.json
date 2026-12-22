@@ -69,6 +69,10 @@
         "followBackend": "已改回跟随引擎配置",
         "sentence": "自此思考力度 · {{level}}"
       },
+      "modelFallback": {
+        "cyber": "{{from}} 的安全机制拦下了这条回复（网络安全），本会话已切换到 {{to}}",
+        "sentence": "{{from}} 的安全机制拦下了这条回复，本会话已切换到 {{to}}"
+      },
       "hermesUnsupportedRequest": {
         "sentence": "Hermes 请求了{{purpose}}，Agentre 暂不支持，已跳过",
         "purpose": {

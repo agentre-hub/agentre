@@ -37,6 +37,7 @@ type NoticeBlock = {
   cliModel?: string;
   actualModel?: string;
   noticePurpose?: string;
+  fallbackReason?: string;
 };
 
 function noticeRow(block: NoticeBlock): TranscriptRow {
@@ -263,6 +264,35 @@ describe("transcript notice block", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    [
+      "a known category",
+      { cliModel: "claude-opus-5-6", fallbackReason: "cyber" },
+      "claude-opus-5-6 的安全机制拦下了这条回复（网络安全），本会话已切换到 claude-opus-4-8",
+      "claude-opus-5-6 safeguards blocked this reply (cybersecurity). This session switched to claude-opus-4-8.",
+    ],
+    [
+      "a category we do not know",
+      { cliModel: "claude-opus-5-6", fallbackReason: "something_new" },
+      "claude-opus-5-6 的安全机制拦下了这条回复，本会话已切换到 claude-opus-4-8",
+      "claude-opus-5-6 safeguards blocked this reply. This session switched to claude-opus-4-8.",
+    ],
+  ])(
+    "Given a safety fallback with %s, When rendered, Then it warns which model took over and why",
+    (_name, block, zh, en) => {
+      renderRow(
+        noticeRow({
+          noticeKind: "model_fallback",
+          actualModel: "claude-opus-4-8",
+          ...block,
+        }),
+      );
+      const notice = screen.getByTestId("transcript-notice");
+      expect([zh, en]).toContain(notice.textContent);
+      expect(notice.querySelector("svg")).not.toBeNull();
+    },
+  );
 
   it("Given a reasoning-effort switch notice, When it carries a level, Then it reads out which level took over（spec 2026-09-01 决策 7）", () => {
     // 后端把切换编码成 kind=reasoning_effort + reasoningEffort，Text 恒为空 ——

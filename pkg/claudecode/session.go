@@ -904,6 +904,11 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 				return []Event{{Kind: EventInit, SessionID: s.sessionID, Model: f.Model, Cwd: f.Cwd}}, false
 			}
 		}
+		if ev, ok := modelFallbackEvent(f, s.sessionID, s.model); ok {
+			// 本轮剩下的内容由新模型答完,Done 要报它,不能还是 init 帧那个。
+			s.model = ev.Model
+			return []Event{ev}, false
+		}
 		if ev, ok := parseSystemTask(f, s.sessionID); ok {
 			return []Event{ev}, false
 		}

@@ -66,6 +66,10 @@ const (
 	// 紧接着才发 compact_boundary 帧。我们刻意只 emit 非空状态;清理信号留给 compact_boundary
 	// / done / error 路径 —— 这样无法识别的未来 status:null 帧仍能保持前向兼容地被静默忽略。
 	EventStatus EventKind = "status"
+	// EventModelFallback 来自 CLI 的 system{subtype:"model_refusal_fallback"} 帧:模型的安全
+	// 机制拦下了主线回复,CLI 当场换成另一个模型重答,此后整个会话都用它。Model 是换过去的
+	// 模型,ModelFallback 带原模型与拦截类别。子代理内部的切换不产出本事件。
+	EventModelFallback EventKind = "model_fallback"
 	// EventInit 来自 CLI 的 system{subtype:"init"} 帧。仅在该帧带 model 或 cwd 字段时 emit
 	// (老 CLI 不报 model → Model 为空,上层走 EventDone.Model 兜底)。携带 SessionID + Model
 	// + Cwd(CLI 所在目录,AI 当前位置的初值),
@@ -239,6 +243,9 @@ type Event struct {
 	// EventCompactBoundary 携带：CLI system.compact_boundary 帧的压缩元数据。
 	Compact *CompactEvent
 
+	// EventModelFallback 携带:原模型与拦截类别。
+	ModelFallback *ModelFallbackEvent
+
 	// EventError 携带终止错误。
 	Err error
 
@@ -261,4 +268,11 @@ type Event struct {
 	// 已知值 "requesting" / "compacting";其他由 CLI 未来引入。上层透传给 UI,
 	// 不在底层做语义映射。
 	Status string
+}
+
+// ModelFallbackEvent 是 EventModelFallback 的载荷。Reason 是 API 给的拦截类别(如 "cyber"),
+// CLI 没给时为空。
+type ModelFallbackEvent struct {
+	FromModel string
+	Reason    string
 }

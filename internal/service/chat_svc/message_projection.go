@@ -46,6 +46,7 @@ func noticeBlockToChatBlock(tb blocks.NoticeBlock) ChatBlock {
 			CLIModelMode:    p.CLIModelMode,
 			CLIModel:        p.CLIModel,
 			ActualModel:     p.ActualModel,
+			FallbackReason:  p.FallbackReason,
 		}
 	}
 	return ChatBlock{Type: ChatBlockTypeNotice, Level: tb.Level, Text: tb.Text}

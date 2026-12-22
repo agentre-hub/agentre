@@ -81,6 +81,21 @@ func cliModelDeviation(req agentruntime.RunRequest, actual string, models []agen
 	return &blocks.NoticeBlock{Level: "warning", Text: string(text)}
 }
 
+// hasModelFallbackNotice 报告这一轮是否已经提示过安全拦截切换模型。提示过就不必再追加一条
+// 「所选模型未生效」说同一件事。
+func hasModelFallbackNotice(bs []blocks.ContentBlock) bool {
+	for _, b := range bs {
+		notice, ok := b.(*blocks.NoticeBlock)
+		if !ok {
+			continue
+		}
+		if p, ok := view.DecodeProviderNotice(notice.Text); ok && p.Kind == agentruntime.ModelFallbackNoticeKind {
+			return true
+		}
+	}
+	return false
+}
+
 // cliModelStateReader 取这条会话 CLI 模型账的读侧。远端只看本机已开着的那条连接
 // （pairedDeviceID 是调用方已解析好的配对行，0 = 本机没配对那台设备），不为打开会话
 // 拨号、占池引用或改执行归属；与 remotePendingSessionWaiters 不同，轮间 lease 已还给池

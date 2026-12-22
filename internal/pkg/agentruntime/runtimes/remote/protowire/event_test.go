@@ -97,7 +97,7 @@ func sealedEventSpecimens() []agentruntime.Event {
 		agentruntime.CompactBoundary{}, agentruntime.RuntimeStatus{}, agentruntime.PlanUpdated{},
 		agentruntime.Done{}, agentruntime.ErrorEvent{}, agentruntime.UserMessageEvent{},
 		agentruntime.UnrecognizedBlock{}, agentruntime.ImageBlockEvent{},
-		agentruntime.UnsupportedRequestNotice{},
+		agentruntime.UnsupportedRequestNotice{}, agentruntime.ModelFallback{},
 	}
 }
 
@@ -174,6 +174,7 @@ func TestEventNotificationPreservesEveryField(t *testing.T) {
 		agentruntime.UnrecognizedBlock{BlockType: "future_block", Data: json.RawMessage(`{"nested":{"keep":true}}`)},
 		agentruntime.ImageBlockEvent{MediaType: "image/png", Inline: []byte{0x89, 0x50, 0x4e, 0x47}, URL: "https://example.test/a.png"},
 		agentruntime.UnsupportedRequestNotice{Purpose: agentruntime.UnsupportedRequestSudoPassword},
+		agentruntime.ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"},
 	}
 	require.Len(t, specimens, len(sealedEventSpecimens()),
 		"每个 sealed event 都要有一份填满字段的 specimen")

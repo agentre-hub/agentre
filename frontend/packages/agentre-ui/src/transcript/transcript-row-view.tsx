@@ -1619,40 +1619,56 @@ function RenderItemContent({
                 selected: item.block.cliModel,
                 actual: item.block.actualModel,
               })
-            : noticeKind === "hermes_unsupported_request"
-              ? t("chat.notice.hermesUnsupportedRequest.sentence", {
-                  purpose: t(
-                    `chat.notice.hermesUnsupportedRequest.purpose.${unsupportedRequestPurposeKey(item.block.noticePurpose)}`,
-                  ),
-                })
-              : noticeKind === "reasoning_effort"
-                ? item.block.reasoningEffort
-                  ? t("chat.notice.reasoningEffortSwitch.sentence", {
-                      level: item.block.reasoningEffort,
-                    })
-                  : t("chat.notice.reasoningEffortSwitch.followBackend")
-                : noticeKind === "switch"
-                  ? providerKey
-                    ? modelKey
-                      ? t("chat.notice.providerSwitch.fixedModel", {
-                          provider: providerLabel,
-                          model: modelLabel,
-                        })
-                      : t("chat.notice.providerSwitch.sentence", {
-                          provider: providerLabel,
-                        })
-                    : t("chat.notice.providerSwitch.followAgentBinding")
-                  : providerKey
-                    ? t("chat.notice.providerFallback.sentence", {
-                        provider: providerLabel,
+            : noticeKind === "model_fallback"
+              ? t(
+                  item.block.fallbackReason === "cyber"
+                    ? "chat.notice.modelFallback.cyber"
+                    : "chat.notice.modelFallback.sentence",
+                  {
+                    from: item.block.cliModel,
+                    to: item.block.actualModel,
+                  },
+                )
+              : noticeKind === "hermes_unsupported_request"
+                ? t("chat.notice.hermesUnsupportedRequest.sentence", {
+                    purpose: t(
+                      `chat.notice.hermesUnsupportedRequest.purpose.${unsupportedRequestPurposeKey(item.block.noticePurpose)}`,
+                    ),
+                  })
+                : noticeKind === "reasoning_effort"
+                  ? item.block.reasoningEffort
+                    ? t("chat.notice.reasoningEffortSwitch.sentence", {
+                        level: item.block.reasoningEffort,
                       })
-                    : (item.block.text ?? "");
+                    : t("chat.notice.reasoningEffortSwitch.followBackend")
+                  : noticeKind === "switch"
+                    ? providerKey
+                      ? modelKey
+                        ? t("chat.notice.providerSwitch.fixedModel", {
+                            provider: providerLabel,
+                            model: modelLabel,
+                          })
+                        : t("chat.notice.providerSwitch.sentence", {
+                            provider: providerLabel,
+                          })
+                      : t("chat.notice.providerSwitch.followAgentBinding")
+                    : providerKey
+                      ? t("chat.notice.providerFallback.sentence", {
+                          provider: providerLabel,
+                        })
+                      : (item.block.text ?? "");
       return (
         <section
           role="status"
           data-testid="transcript-notice"
           className="flex w-full max-w-measure items-start gap-2 rounded-lg bg-field-fill px-3 py-2 text-aux text-muted-foreground"
         >
+          {noticeKind === "model_fallback" ? (
+            <TriangleAlert
+              className="mt-0.5 size-3.5 shrink-0 text-status-waiting"
+              aria-hidden="true"
+            />
+          ) : null}
           <span className="min-w-0 flex-1 break-words">{content}</span>
         </section>
       );

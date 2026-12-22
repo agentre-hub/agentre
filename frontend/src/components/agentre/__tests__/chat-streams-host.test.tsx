@@ -291,6 +291,37 @@ describe("ChatStreamsHost", () => {
     expect(stream?.liveDelta).toBe("");
   });
 
+  it("Given the CLI switches models mid-turn, When the notice event arrives, Then it lands right after the text streamed so far", async () => {
+    useChatStreamsStore.getState().openStream({
+      assistantMessageId: 1001,
+      name: "chat:event:42:1001",
+      sessionId: 42,
+      streamStartedAt: Date.now(),
+    });
+    useChatStreamsStore.getState().appendLiveText(42, 1001, "before");
+    render(<ChatStreamsHost />);
+    await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
+    const notice = {
+      type: "notice",
+      level: "warning",
+      noticeKind: "model_fallback",
+      cliModel: "claude-opus-5-6",
+      actualModel: "claude-opus-4-8",
+      fallbackReason: "cyber",
+    };
+
+    act(() => registeredHandler()({ kind: "notice", notice }));
+
+    const stream = streamForMessage(useChatStreamsStore.getState(), 42, 1001);
+    expect(stream?.liveBlocks).toHaveLength(2);
+    expect(stream?.liveBlocks[0]).toMatchObject({
+      type: "text",
+      text: "before",
+    });
+    expect(stream?.liveBlocks[1]).toEqual(notice);
+    expect(stream?.liveDelta).toBe("");
+  });
+
   it("runtime_status compacting=true sets liveCompacting; compact_boundary clears it", async () => {
     useChatStreamsStore.getState().openStream({
       assistantMessageId: 1001,

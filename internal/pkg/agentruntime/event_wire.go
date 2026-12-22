@@ -426,6 +426,10 @@ func (e UnsupportedRequestNotice) MarshalJSON() ([]byte, error) {
 	}{EventUnsupportedRequestNotice, e.Purpose})
 }
 
+func (e ModelFallback) MarshalJSON() ([]byte, error) {
+	return json.Marshal(e.StoredNotice())
+}
+
 // EventContextWindowUpdated 给 ContextWindowUpdated 事件做 wire discriminator。
 // 老 RuntimeEvent 时 ContextWindow 走 RunResult,因此 runner.go 的 EventKind 列表里
 // 没这个常量,这里补上。
@@ -807,7 +811,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
 		}
-		return UnrecognizedBlock{BlockType: w.BlockType, Data: w.Data}, nil
+		return EventFromStoredNotice(UnrecognizedBlock{BlockType: w.BlockType, Data: w.Data}), nil
 	case EventImage:
 		var w struct {
 			MediaType string `json:"mediaType"`

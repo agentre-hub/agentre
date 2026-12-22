@@ -2970,3 +2970,39 @@ func TestSession_HasBackgroundTasksFollowsCLISnapshot(t *testing.T) {
 	assert.Eventually(t, func() bool { return !sess.HasBackgroundTasks() }, 2*time.Second, 10*time.Millisecond,
 		"空闲态到达的空快照必须被记下,否则会话永远不能被回收")
 }
+
+// Given 常驻会话的一轮中途 CLI 因安全拦截换了模型, When 这一轮收尾,
+// Then 事件流里有那条切换,Done 报的是换过去的模型。
+func TestSession_ModelFallbackReachesTurnAndCorrectsDoneModel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c := New(WithBinary("fake"), pipeSpawner(t, func(stdin io.Reader, stdout io.Writer) {
+		sc := bufio.NewScanner(stdin)
+		sc.Buffer(make([]byte, 0, 64<<10), maxFrameBytes)
+		for sc.Scan() {
+			if !strings.Contains(sc.Text(), `"type":"user"`) {
+				continue
+			}
+			writeFrame(stdout, `{"type":"system","subtype":"init","session_id":%q,"model":"claude-opus-5-6"}`, "s")
+			writeFrame(stdout, "%s", modelFallbackFrame)
+			writeFrame(stdout, `{"type":"result","subtype":"success","session_id":%q}`, "s")
+		}
+	}))
+	sess, err := c.OpenSession(ctx)
+	require.NoError(t, err)
+	ch, err := sess.Turn(ctx, "hi")
+	require.NoError(t, err)
+	var fallbacks int
+	var doneModel string
+	for ev := range ch {
+		switch ev.Kind {
+		case EventModelFallback:
+			fallbacks++
+		case EventDone:
+			doneModel = ev.Model
+		}
+	}
+	assert.Equal(t, 1, fallbacks)
+	assert.Equal(t, "claude-opus-4-8", doneModel)
+	require.NoError(t, sess.Close(ctx))
+}

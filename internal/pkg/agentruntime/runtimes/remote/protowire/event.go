@@ -186,6 +186,8 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 			m.Actions = append(m.Actions, &agentrewire.PlanAction{Id: action.ID, Kind: string(action.Kind), RequiresFeedback: action.RequiresFeedback})
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_PlanUpdated{PlanUpdated: m}
+	case agentruntime.ModelFallback:
+		return marshalEvent(frame, value.StoredNotice())
 	case agentruntime.UnrecognizedBlock:
 		frame.Event = &agentrewire.RuntimeEventNotification_UnrecognizedBlock{UnrecognizedBlock: &agentrewire.UnrecognizedBlock{BlockType: value.BlockType, Data: value.Data}}
 	case agentruntime.ImageBlockEvent:
@@ -353,7 +355,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return agentruntime.PlanUpdated{Plan: plan}, nil
 	case *agentrewire.RuntimeEventNotification_UnrecognizedBlock:
 		v := value.UnrecognizedBlock
-		return agentruntime.UnrecognizedBlock{BlockType: v.GetBlockType(), Data: v.GetData()}, nil
+		return agentruntime.EventFromStoredNotice(agentruntime.UnrecognizedBlock{BlockType: v.GetBlockType(), Data: v.GetData()}), nil
 	case *agentrewire.RuntimeEventNotification_Image:
 		v := value.Image
 		// GetSource() 对 nil 安全,两格因此都还原成零值 —— 与发方「两格都空」同义。

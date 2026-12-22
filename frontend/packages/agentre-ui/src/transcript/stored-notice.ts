@@ -26,6 +26,7 @@ const PAYLOAD_FIELDS = [
   ["cliModelMode", "cliModelMode"],
   ["cliModel", "cliModel"],
   ["actualModel", "actualModel"],
+  ["fallbackReason", "fallbackReason"],
 ] as const satisfies readonly (readonly [string, keyof TranscriptBlock])[];
 
 type PayloadField = (typeof PAYLOAD_FIELDS)[number][1];

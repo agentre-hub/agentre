@@ -27,6 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 )
 
 // turn_end_persist_test.go 钉住收尾那一发(轮末 / 中止 / 插话分段 / 出错)的写法:块行只写
@@ -403,4 +404,25 @@ func TestFailAndAbortBeforeStream_GivenPersistFails_ThenLogsErrorWithSessionAndA
 			assert.Equal(t, "database is locked", fields["error"])
 		})
 	}
+}
+
+// Given 会话固定了模型,这一轮中途被安全机制换成了别的模型并已提示过
+// When  finalize 收尾
+// Then  模型名记成真正答完的那个,且不再追加一条「所选模型未生效」说同一件事。
+func TestTurnRunFinalize_GivenModelFallbackOnFixedModel_ThenNoSecondNotice(t *testing.T) {
+	rig := newTurnEndRig(t)
+	tr := rig.tr
+	tr.svc.cliModels = &fakeCLIModels{resp: &engine_profile_svc.ListCLIModelsResponse{
+		Models: []agentruntime.CLIModel{{Value: "claude-opus-5-6"}},
+	}}
+	tr.req = agentruntime.RunRequest{EngineProfileID: 12, CLIModelMode: agentruntime.CLIModelModeFixed, CLIModel: "claude-opus-5-6"}
+	notice := &cagoblocks.NoticeBlock{Level: "warning", Text: agentruntime.ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8"}.NoticeText()}
+	tr.acc.AddBlock(notice, "")
+	tr.result = &agentruntime.RunResult{Model: "claude-opus-4-8"}
+
+	tr.finalize(rig.ctx)
+
+	_, wantRows := fullRewriteRows(t, tr.assistantMsg.ID, []cagoblocks.ContentBlock{notice})
+	assert.Equal(t, wantRows, rig.store.persisted(tr.assistantMsg.ID))
+	assert.Equal(t, "claude-opus-4-8", tr.assistantMsg.Model)
 }

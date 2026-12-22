@@ -479,6 +479,14 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         }),
       ),
 
+    appendLiveNotice: (sessionId, assistantMessageId, notice) =>
+      flushingSet((state) =>
+        updateStream(state, sessionId, assistantMessageId, (cur) => {
+          const flushed = flushLiveSegment(cur);
+          return { ...flushed, liveBlocks: [...flushed.liveBlocks, notice] };
+        }),
+      ),
+
     appendLivePluginNotice: (sessionId, assistantMessageId, payload) =>
       flushingSet((state) =>
         updateStream(state, sessionId, assistantMessageId, (cur) => {

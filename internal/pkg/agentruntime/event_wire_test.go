@@ -358,7 +358,7 @@ func TestUnmarshalEvent_AllKindsCovered(t *testing.T) {
 		PermissionModeChanged{},
 		SubagentStarted{}, SubagentProgress{}, SubagentDone{}, SubagentModel{},
 		Retry{}, UsageUpdate{}, ContextWindowUpdated{}, CompactBoundary{}, RuntimeStatus{}, PlanUpdated{},
-		Done{}, ErrorEvent{}, UserMessageEvent{}, UnsupportedRequestNotice{},
+		Done{}, ErrorEvent{}, UserMessageEvent{}, UnsupportedRequestNotice{}, ModelFallback{},
 	}
 	for _, sp := range specimens {
 		b, err := json.Marshal(sp)
@@ -545,4 +545,34 @@ func TestToolEvents_CwdUsesLowerCamelWireFieldAndIsOmittedWhenEmpty(t *testing.T
 		require.NoError(t, err)
 		assert.NotContains(t, string(wire), `"cwd"`)
 	}
+}
+
+// Given 一条模型降级, When 它跨进程送给对端,
+// Then 走的是对端早已认得的落库 notice 原件(不占新的判别值,旧版对端照样解得开),
+// 新版对端解回同一个事件;别的 notice 仍原样保留。
+func TestModelFallback_TravelsAsStoredNotice(t *testing.T) {
+	in := ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"}
+	encoded, err := json.Marshal(in)
+	require.NoError(t, err)
+
+	var raw struct {
+		Kind      EventKind `json:"kind"`
+		BlockType string    `json:"blockType"`
+		Data      struct {
+			Level string `json:"level"`
+			Text  string `json:"text"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(encoded, &raw))
+	assert.Equal(t, EventUnrecognizedBlock, raw.Kind)
+	assert.Equal(t, "notice", raw.BlockType)
+	assert.Equal(t, "warning", raw.Data.Level)
+	assert.JSONEq(t, `{"kind":"model_fallback","cliModel":"claude-opus-5-6","actualModel":"claude-opus-4-8","fallbackReason":"cyber"}`, raw.Data.Text)
+
+	out, err := UnmarshalEvent(encoded)
+	require.NoError(t, err)
+	assert.Equal(t, in, out)
+
+	other := UnrecognizedBlock{BlockType: "notice", Data: json.RawMessage(`{"level":"info","text":"{\"kind\":\"cli_model\"}"}`)}
+	assert.Equal(t, other, EventFromStoredNotice(other))
 }

@@ -628,7 +628,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 		// 由 ListCLIModels 按后端所在设备路由，本机与远端同一条判据。CLI 报的正是所选值
 		// 时无需解析，也不为此起查询进程。
 		models, catalogKnown := t.cliModelCatalog(ctx)
-		if notice := cliModelDeviation(t.req, t.result.Model, models, catalogKnown); notice != nil {
+		if notice := cliModelDeviation(t.req, t.result.Model, models, catalogKnown); notice != nil && !hasModelFallbackNotice(finalBlocks) {
 			finalBlocks = append(finalBlocks, *notice)
 		}
 	}

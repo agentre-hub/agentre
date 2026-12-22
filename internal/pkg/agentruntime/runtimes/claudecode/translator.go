@@ -127,6 +127,12 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 			info.DurationMs = ev.Compact.DurationMs
 		}
 		events = append(events, info)
+	case claudecode.EventModelFallback:
+		if ev.ModelFallback != nil {
+			events = append(events, agentruntime.ModelFallback{
+				From: ev.ModelFallback.FromModel, To: ev.Model, Reason: ev.ModelFallback.Reason,
+			})
+		}
 	case claudecode.EventStatus:
 		// system{subtype:"status",status:<非空>} 帧:CLI 通报运行状态过渡 (compacting 等)。
 		// 空 Status 不 emit —— 静默忽略与 EventPermissionModeChanged 同款守门规则。

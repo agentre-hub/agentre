@@ -102,6 +102,9 @@ type ProviderNotice struct {
 	CLIModelMode    string `json:"cliModelMode,omitempty"`
 	CLIModel        string `json:"cliModel,omitempty"`
 	ActualModel     string `json:"actualModel,omitempty"`
+	// FallbackReason 只在 kind=model_fallback 时有意义(负载由 agentruntime.ModelFallback
+	// 产出):安全拦截的类别,此时 CLIModel 是原模型、ActualModel 是换过去的模型。
+	FallbackReason string `json:"fallbackReason,omitempty"`
 }
 
 // NoticeKindSwitch 见 ProviderNotice 的 kind 说明。回退提示不写 kind。

@@ -109,6 +109,28 @@ describe("落库的会话设置切换 notice 经帧归约成桌面端同一个�
     });
   });
 
+  it("安全拦截切换模型：带新旧模型与拦截类别", () => {
+    const block = onlyBlock([
+      storedNoticeFrame(
+        JSON.stringify({
+          kind: "model_fallback",
+          cliModel: "claude-opus-5-6",
+          actualModel: "claude-opus-4-8",
+          fallbackReason: "cyber",
+        }),
+        "warning",
+      ),
+    ]);
+    expect(block).toEqual({
+      type: "notice",
+      level: "warning",
+      noticeKind: "model_fallback",
+      cliModel: "claude-opus-5-6",
+      actualModel: "claude-opus-4-8",
+      fallbackReason: "cyber",
+    });
+  });
+
   it("推理强度切换：带 reasoningEffort", () => {
     const block = onlyBlock([
       storedNoticeFrame(

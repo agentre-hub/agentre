@@ -705,3 +705,23 @@ func TestTranslate_PostToolUse_AsyncLaunchReceiptNotEmitted(t *testing.T) {
 		})
 	})
 }
+
+// Given CLI 因安全拦截换了模型, When 这一轮的事件流过 drainStream,
+// Then 上层立刻收到一条 ModelFallback,CLI 模型账也同时改成新模型,不等轮末。
+func TestDrainStream_ModelFallback(t *testing.T) {
+	a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-fallback"}
+	out := make(chan agentruntime.Event, 8)
+	drainStream(&eventCCStream{events: []claudecode.Event{{
+		Kind: claudecode.EventModelFallback, Model: "claude-opus-4-8",
+		ModelFallback: &claudecode.ModelFallbackEvent{FromModel: "claude-opus-5-6", Reason: "cyber"},
+	}}}, out, &agentruntime.RunResult{}, a)
+	close(out)
+	var got []agentruntime.Event
+	for ev := range out {
+		got = append(got, ev)
+	}
+	assert.Equal(t, []agentruntime.Event{
+		agentruntime.ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"},
+	}, got)
+	assert.Equal(t, "claude-opus-4-8", a.modelState.ModelID)
+}
