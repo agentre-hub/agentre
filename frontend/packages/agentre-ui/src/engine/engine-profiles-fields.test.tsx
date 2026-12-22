@@ -300,13 +300,13 @@ describe("DefaultPermissionModeField 的整屏排法", () => {
     expect(trigger).not.toHaveClass("w-[170px]");
   });
 
-  it("Given the dialog form, When it renders, Then the select stays a 170px compact box beside the label", () => {
+  it("Given the dialog form, When it renders, Then the select is a compact box that grows with the option text", () => {
     render(<DefaultPermissionModeField {...base} />);
 
     const trigger = screen.getByRole("combobox", {
       name: "Default Permission Mode",
     });
-    expect(trigger).toHaveClass("h-7", "w-[170px]", "text-2xs");
+    expect(trigger).toHaveClass("h-7", "w-fit", "min-w-[170px]", "text-2xs");
   });
 });
 

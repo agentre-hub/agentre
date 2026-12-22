@@ -29,6 +29,10 @@ import {
 } from "./ports-context";
 import { LoadFailureNotice } from "./llm-provider-models/load-failure";
 import {
+  envAfterTypeChange,
+  newEngineProfileDefaults,
+} from "./engine-profile-defaults";
+import {
   EngineProfilesEmptyState,
   EngineProfileRow,
 } from "./engine-profiles-list";
@@ -630,6 +634,10 @@ function EngineProfileEditor({
       : (firstSupportedType ?? "claudecode"));
 
   const [type, setType] = React.useState<BackendType>(initialType);
+  // 只有新建才套默认值；编辑既有配置显示库里的原值，空着就是空着。
+  const [createDefaults] = React.useState(() =>
+    editing ? null : newEngineProfileDefaults(initialType),
+  );
   // 新建时默认名就是运行时名（规格「引擎配置」）；切换类型时 handleTypeChange 同样跟着走。
   const [name, setName] = React.useState(
     () => editing?.name ?? t(`engineProfiles.backendType.${initialType}.label`),
@@ -654,20 +662,23 @@ function EngineProfileEditor({
       ),
   );
   const [sandbox, setSandbox] = React.useState<SandboxValue>(
-    (editing?.sandbox as SandboxValue) ?? "",
+    createDefaults?.sandbox ?? (editing?.sandbox as SandboxValue) ?? "",
   );
   const [approval, setApproval] = React.useState<ApprovalValue>(
-    (editing?.approval as ApprovalValue) ?? "",
+    createDefaults?.approval ?? (editing?.approval as ApprovalValue) ?? "",
   );
-  const [envEntries, setEnvEntries] = React.useState<EnvEntry[]>(() =>
-    safeParseEnv(editing?.envJson ?? ""),
+  const [envEntries, setEnvEntries] = React.useState<EnvEntry[]>(
+    () => createDefaults?.env ?? safeParseEnv(editing?.envJson ?? ""),
   );
   const [reasoningEffort, setReasoningEffort] =
     React.useState<ReasoningEffortValue>(
       (editing?.reasoningEffort as ReasoningEffortValue) || "",
     );
   const [defaultPermissionMode, setDefaultPermissionMode] =
-    React.useState<string>(editing?.defaultPermissionMode || "");
+    React.useState<string>(
+      createDefaults?.defaultPermissionMode ??
+        (editing?.defaultPermissionMode || ""),
+    );
   const [defaultModel, setDefaultModel] = React.useState<string>(
     editing?.defaultModel || "",
   );
@@ -760,14 +771,16 @@ function EngineProfileEditor({
     setLlmProviderKey("");
     setLlmModelKey("");
     setRoutes(emptyRoutes());
-    setSandbox("");
-    setApproval("");
+    // 选类型只在新建时有，所以清空之后一律套新类型的默认值。
+    const defaults = newEngineProfileDefaults(nextType);
+    setSandbox(defaults.sandbox);
+    setApproval(defaults.approval);
+    setDefaultPermissionMode(defaults.defaultPermissionMode);
+    setEnvEntries((prev) => envAfterTypeChange(prev, type, nextType));
     setTestResult(null);
     openClaw.resetForType(nextType);
-    // 切离 claudecode 时清空 default permission mode / default model：
-    // entity.Check 仅放行 claudecode + 非空。
+    // 切离 claudecode 时清空 default model。
     if (nextType !== "claudecode") {
-      setDefaultPermissionMode("");
       setDefaultModel("");
     }
     // hermes 独占参数不跨类型残留（hermesKind.ValidateExtra 会拒入其它类型）。

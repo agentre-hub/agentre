@@ -608,7 +608,7 @@
     },
     "permission": {
       "addIsSandbox": "Add IS_SANDBOX=1",
-      "bypassWarning": "New sessions start by bypassing the permission gate. Runtime can still switch among the 4 modes. Use only in isolated sandboxes or CI.",
+      "bypassNote": "Tool calls, file edits and commands run without asking.",
       "hint": "Which permission mode new sessions start in",
       "isSandboxConfigured": "Configured in env_json",
       "label": "Default Permission Mode",
