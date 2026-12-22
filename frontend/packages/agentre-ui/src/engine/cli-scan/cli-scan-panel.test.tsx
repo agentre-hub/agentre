@@ -175,6 +175,23 @@ describe("Scan CLIs dialog", () => {
     expect(within(dialog).queryByText("Scan complete")).toBeNull();
   });
 
+  it("Given every online device failed to answer, Then the dialog reports the failure instead of calling the CLIs missing", async () => {
+    const h = host(
+      [profile({})],
+      [{ name: "studio", status: "failed", clis: [] }, devBox],
+    );
+    const dialog = await openScan(h.ports);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "No answer from studio",
+    );
+    expect(within(dialog).queryByText("Not found")).toBeNull();
+    expect(within(dialog).queryByText("Scan complete")).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Scan again" }),
+    ).toBeEnabled();
+  });
+
   it("Given a host without the scan capability, Then there is no scan button", async () => {
     const h = host([profile({})]);
     render(

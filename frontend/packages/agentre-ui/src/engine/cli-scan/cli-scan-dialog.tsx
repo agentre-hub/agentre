@@ -75,8 +75,9 @@ export function CLIScanDialog({
 
   const devices = scan.status === "done" ? scan.devices : [];
   const online = anyDeviceOnline(devices);
-  const rows =
-    scan.status === "done" && online ? cliScanRows(devices, profiles) : [];
+  // 在线的全都没答上来就是整次扫描失败：没问到，不能说成没装。
+  const answered = devices.some((device) => device.status === "scanned");
+  const rows = answered ? cliScanRows(devices, profiles) : [];
   const selected = rows
     .filter((row) => row.status === "new" && !unticked.has(row.type))
     .map((row) => row.type);
@@ -128,6 +129,15 @@ export function CLIScanDialog({
       devices.filter((device) => device.status === status),
       t,
     );
+  const noReply =
+    names("failed") &&
+    t("engineProfiles.scan.noReply", { names: names("failed") });
+  const failure =
+    scan.status === "failed"
+      ? scan.reason
+      : online && !answered
+        ? noReply
+        : null;
   const coverage = [
     names("scanned") &&
       t("engineProfiles.scan.scanned", { names: names("scanned") }),
@@ -136,8 +146,7 @@ export function CLIScanDialog({
         names: names("offline"),
         count: devices.filter((d) => d.status === "offline").length,
       }),
-    names("failed") &&
-      t("engineProfiles.scan.noReply", { names: names("failed") }),
+    failure === null && noReply,
   ].filter(Boolean);
 
   return (
@@ -186,9 +195,9 @@ export function CLIScanDialog({
               <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
               {t("engineProfiles.scan.scanning")}
             </div>
-          ) : scan.status === "failed" ? (
+          ) : failure !== null ? (
             <p role="alert" className="py-4 text-xs text-destructive-text">
-              {t("engineProfiles.scan.failed", { reason: scan.reason })}
+              {t("engineProfiles.scan.failed", { reason: failure })}
             </p>
           ) : !online ? (
             <p className="py-6 text-center text-xs font-semibold">
