@@ -38,12 +38,15 @@ import { BackendLogo, LlmModelLogo, LlmProviderLogo } from "./ai-brand-logo";
 
 export function EngineProfilesEmptyState({
   onCreate,
+  onScan,
   onOpenLlmProviders,
   noDeviceOnline = false,
 }: {
   onCreate: () => void;
+  /** 打开「扫描 CLI」；宿主不会扫描时不给。 */
+  onScan?: () => void;
   onOpenLlmProviders?: () => void;
-  /** 本该自动扫描添加，但没有在线的设备可问：说明原因，只留手动新建。 */
+  /** 本该自动扫描添加，但没有在线的设备可问：说明原因，不再引去配供应商。 */
   noDeviceOnline?: boolean;
 }) {
   const { t } = useTranslation();
@@ -83,6 +86,18 @@ export function EngineProfilesEmptyState({
             ? t("engineProfiles.scan.noDevice.create")
             : t("engineProfiles.profile.empty.addFirst")}
         </Button>
+        {onScan ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-[30px] gap-1.5 px-3 text-xs"
+            onClick={onScan}
+          >
+            <ScanSearch data-icon="inline-start" aria-hidden="true" />
+            {t("engineProfiles.scan.title")}
+          </Button>
+        ) : null}
         {onOpenLlmProviders && !noDeviceOnline ? (
           <Button
             type="button"

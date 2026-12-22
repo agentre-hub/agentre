@@ -595,6 +595,7 @@ function EngineProfilesPanelBody({
                 ownAutoAdd !== null && !anyDeviceOnline(ownAutoAdd.devices)
               }
               onCreate={openCreate}
+              onScan={openScan}
               onOpenLlmProviders={onOpenLlmProviders}
             />
           ) : (

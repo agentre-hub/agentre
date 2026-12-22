@@ -232,6 +232,55 @@ describe("Scan CLIs dialog", () => {
   });
 });
 
+describe("scanning from the empty list", () => {
+  it("Given an empty list, When a CLI is installed later and scanned from there, Then the added profile replaces the empty state", async () => {
+    const h = host([]);
+    // 不渲染页头：只剩空态自己的入口。
+    render(<EngineProfilesPanel ports={h.ports} renderHeader={() => null} />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Scan CLIs" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Scan CLIs" });
+    await within(dialog).findByText("/opt/homebrew/bin/claude");
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Codex CLI" }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+
+    const list = await screen.findByRole("list");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(list).toHaveTextContent("Claude Code CLI");
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Scan CLIs" })).toBeNull();
+  });
+
+  it("Given no device was online, When one comes back, Then scanning again from the empty list finds its CLIs", async () => {
+    const h = host([], [devBox]);
+    render(
+      <EngineProfilesPanel ports={h.ports} renderHeader={() => null} autoAdd />,
+    );
+    await screen.findByText("No device online to scan");
+
+    h.scan.mockResolvedValue([thisMac]);
+    await userEvent.click(screen.getByRole("button", { name: "Scan CLIs" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Scan CLIs" });
+    expect(
+      await within(dialog).findByText("/opt/homebrew/bin/claude"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given a host without the scan capability, Then the empty list offers no scan", async () => {
+    const h = host([]);
+    delete (h.ports as { scanCLIs?: unknown }).scanCLIs;
+    render(<EngineProfilesPanel ports={h.ports} renderHeader={() => null} />);
+
+    expect(await screen.findByText(/No engine profiles/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Scan CLIs" })).toBeNull();
+  });
+});
+
 describe("auto add on the panel", () => {
   const online: CLIScanDeviceView = {
     name: "studio",
