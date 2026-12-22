@@ -11,9 +11,11 @@ const app = vi.hoisted(() => ({
   CreateEngineProfile: vi.fn(),
   ScanEngineCLIs: vi.fn(),
   SyncStatus: vi.fn(),
+  ListChatAgents: vi.fn(),
 }));
 vi.mock("../../../../../wailsjs/go/app/App", () => app);
 
+import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { SYNC_POLL_MS, EngineAutoAddHost } from "../engine-auto-add-host";
 import { useEngineAutoAddStore } from "../engine-auto-add-store";
@@ -45,6 +47,8 @@ beforeEach(() => {
   }));
   app.ScanEngineCLIs.mockResolvedValue(found);
   app.SyncStatus.mockResolvedValue({ enabled: false });
+  app.ListChatAgents.mockResolvedValue({ agents: [] });
+  useChatAgentsStore.getState().__reset();
   useEngineAutoAddStore.setState({ result: null });
   useSettingsDialogStore.setState({ open: false, page: "appearance" });
 });
@@ -74,6 +78,28 @@ describe("EngineAutoAddHost", () => {
       open: true,
       page: "engine-profile",
     });
+  });
+
+  it("Given an agent had no engine to run on, When the profiles are added, Then the agent list on screen learns it can chat now", async () => {
+    // 建好之后再读才读得到账号默认；首页的引导只看这份列表。
+    app.ListChatAgents.mockImplementation(async () => ({
+      agents: [
+        {
+          id: 1,
+          name: "CEO",
+          chattable: app.CreateEngineProfile.mock.calls.length > 0,
+          sessions: [],
+        },
+      ],
+    }));
+    await useChatAgentsStore.getState().load();
+    expect(useChatAgentsStore.getState().agents[0].chattable).toBe(false);
+
+    mount();
+
+    await waitFor(() =>
+      expect(useChatAgentsStore.getState().agents[0].chattable).toBe(true),
+    );
   });
 
   it("Given a signed-in account whose history is still arriving, When it has caught up, Then only then is the scan run", async () => {
