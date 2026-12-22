@@ -82,7 +82,12 @@ export function CLIScanList({
                           ·
                         </span>
                       ) : null}
-                      <span className="shrink-0">
+                      {/* 真实设备名可以很长：手机上换行，不顶到右边的状态。 */}
+                      <span
+                        className={
+                          device.isLocal ? "shrink-0" : "min-w-0 wrap-anywhere"
+                        }
+                      >
                         {device.isLocal
                           ? t("engineProfiles.scan.thisComputer")
                           : device.name}
