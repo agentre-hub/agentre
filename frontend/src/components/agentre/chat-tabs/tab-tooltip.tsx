@@ -13,11 +13,23 @@ import {
   statusConfig,
 } from "@agentre-hub/agentre-ui";
 
+import {
+  reasonToDisplayStatus,
+  reasonToPillText,
+} from "@/lib/attention-display";
+import type { AttentionReason } from "@/stores/attention-store";
+
 type Props = {
   title: string;
   projectChain: string[] | null;
   projectColor: string | null;
   status: "idle" | "running" | "waiting" | "error";
+  /** 与 Tab、侧栏同一个判定：子代理在跑、未读时状态仍是 idle，不能写「空闲」。 */
+  reason?: AttentionReason | null;
+  /** 还在跑的子代理数；主对话已结束时写出来。 */
+  bgAgents?: number;
+  /** 还在跑的后台命令数；不算运行中，只在没有 AI 干活时补一句。 */
+  bgCommands?: number;
   worktreeBranch: string | null;
   keyboardIndex: number | null;
   /** 最近一次消息时间, ms epoch; 0/未知时跳过时间那一段。*/
@@ -73,6 +85,9 @@ export function TabTooltip({
   projectChain,
   projectColor,
   status,
+  reason = null,
+  bgAgents = 0,
+  bgCommands = 0,
   worktreeBranch,
   keyboardIndex,
   lastMessageAt,
@@ -82,6 +97,7 @@ export function TabTooltip({
 }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
+  const shownStatus = reasonToDisplayStatus(reason, status);
 
   React.useEffect(
     () =>
@@ -141,16 +157,30 @@ export function TabTooltip({
             <span
               className={cn(
                 "inline-flex shrink-0 items-center gap-1.5",
-                statusConfig[status].textClassName,
+                statusConfig[shownStatus].textClassName,
               )}
             >
               <StatusDot
                 data-testid="tab-tooltip-status-dot"
-                status={status}
+                status={shownStatus}
                 size="xs"
               />
-              {t(`chatTabs.status.${status}`)}
+              {reason === "bg_running"
+                ? t("chatTabs.status.agentsRunning", { count: bgAgents })
+                : reason === "unread"
+                  ? reasonToPillText(reason)
+                  : t(`chatTabs.status.${shownStatus}`)}
             </span>
+            {shownStatus !== "running" && bgCommands > 0 ? (
+              <>
+                <span aria-hidden="true" className="text-border-strong">
+                  ·
+                </span>
+                <span className="shrink-0">
+                  {t("chatTabs.status.commands", { count: bgCommands })}
+                </span>
+              </>
+            ) : null}
             {lastMessageAt && lastMessageAt > 0 ? (
               <>
                 <span aria-hidden="true" className="text-border-strong">

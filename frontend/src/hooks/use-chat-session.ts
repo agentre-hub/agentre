@@ -19,6 +19,7 @@ import { useSessionConnStore } from "@/stores/session-conn-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   normalizeSessionSnapshot,
+  sessionWorkOf,
   useSessionStatusStore,
 } from "@/stores/session-status-store";
 import { useSessionWithOverlays } from "./use-session-with-overlays";
@@ -457,7 +458,7 @@ export function useChatSession(sessionId: number) {
           agentStatus: resp.session.agentStatus as AgentStatus,
           needsAttention: resp.session.needsAttention,
           permissionMode: resp.session.permissionMode,
-          bgRunning: resp.session.bgRunning ?? false,
+          ...sessionWorkOf(resp.session),
         },
         !!live,
       );

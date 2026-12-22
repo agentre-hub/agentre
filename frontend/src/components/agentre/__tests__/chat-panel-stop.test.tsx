@@ -144,6 +144,11 @@ import {
   TerminalTransportProvider,
 } from "@agentre-hub/agentre-ui";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
+import {
+  useSessionMetaStore,
+  type SessionMeta,
+} from "@/stores/session-meta-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
 import { desktopLocalCommandsAccess } from "../local-commands-access-desktop";
 import { desktopTerminalTransport } from "../terminal/terminal-transport-desktop";
 
@@ -195,6 +200,8 @@ describe("ChatPanel · stop entries", () => {
     composerProps.length = 0;
     appMocks.StopChatMessage.mockReset();
     useChatStreamsStore.getState().streams.clear();
+    useSessionMetaStore.getState().__reset();
+    useSessionStatusStore.getState().__reset();
   });
 
   it("Given an idle session, When rendered, Then the composer is told no turn is running", () => {
@@ -252,6 +259,39 @@ describe("ChatPanel · stop entries", () => {
 
     expect(lastComposer().running).toBe(false);
   });
+
+  // 主对话已经结束、没有可停的一轮（后端对停止回 ChatStopNoActive）：后台任务有它自己的
+  // 停止入口，未读更与停止无关。显示色把这两种折成「运行中 / 等你」，不能拿来当判据。
+  it.each([
+    ["only a background task is running", { bgRunning: true }, 100],
+    ["the last reply is unread", { bgRunning: false }, 0],
+  ])(
+    "Given an idle session where %s, When rendered, Then neither stop entry is offered",
+    (_name, status, lastReadAt) => {
+      sessionStore.session = makeSession({ agentStatus: "idle" });
+      useSessionMetaStore.getState().setMeta(42, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "Test session",
+        lastMessageAt: 100,
+        lastReadAt,
+      } as SessionMeta);
+      useSessionStatusStore.getState().upsert(42, {
+        agentStatus: "idle",
+        needsAttention: false,
+        ...status,
+      });
+
+      render(<ChatPanel sessionId={42} />);
+
+      expect(lastComposer().running).toBe(false);
+      expect(
+        screen.queryByRole("button", { name: "Stop" }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("Given a running turn, When stop is pressed in the composer, Then the turn is stopped and both stop entries show the same stopping state", async () => {
     // 停止 RPC 已回、aborted 事件还没到：会话仍是 running。

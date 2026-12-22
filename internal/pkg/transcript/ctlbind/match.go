@@ -19,11 +19,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// shellToolNames 是三个后端的外层 shell 工具名:Claude `Bash`、Codex
+// shellToolNames 是三个后端的外层 shell 工具名:Claude `Bash`(Windows 上还有 `PowerShell`)、Codex
 // `command_execution`、Pi `bash`。只看外层调用 —— Pi subagent 扩展拉起的子进程继承了
 // 父会话的 token,它跑的 send 对应的是嵌套块,参与匹配会和 Pi 的 tracker 抢同一张卡。
 var shellToolNames = map[string]bool{
 	"Bash":              true,
+	"PowerShell":        true,
 	"command_execution": true,
 	"bash":              true,
 }

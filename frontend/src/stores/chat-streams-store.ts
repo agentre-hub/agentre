@@ -28,7 +28,11 @@ import {
   upsertPlanBlock,
   findLastBlockIndex,
 } from "./chat-block-reducers";
-import { useSessionStatusStore, type DoneEvent } from "./session-status-store";
+import {
+  sessionWorkOf,
+  useSessionStatusStore,
+  type DoneEvent,
+} from "./session-status-store";
 import { useQueuedMessagesStore } from "./queued-messages-store";
 import type { AgentStatus } from "./types";
 
@@ -608,7 +612,7 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
           agentStatus: event.sessionStatus.agentStatus as AgentStatus,
           needsAttention: event.sessionStatus.needsAttention,
           permissionMode: status.statuses.get(sessionId)?.permissionMode,
-          bgRunning: event.sessionStatus.bgRunning ?? false,
+          ...sessionWorkOf(event.sessionStatus),
         });
       }
     },

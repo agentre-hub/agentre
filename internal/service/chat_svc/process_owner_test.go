@@ -95,15 +95,15 @@ func TestWatchers_ANewProcessIsConsumedWhileTheOldOneDrains(t *testing.T) {
 }
 
 func bgRunningIDs(s *chatSvc, sessionID int64) []string {
-	v, ok := s.bgRunning.Load(sessionID)
+	v, ok := s.backgroundWork.Load(sessionID)
 	if !ok {
 		return nil
 	}
-	set := v.(*bgRunningSet)
-	set.mu.Lock()
-	defer set.mu.Unlock()
+	work := v.(*sessionWork)
+	work.mu.Lock()
+	defer work.mu.Unlock()
 	var out []string
-	for id := range set.ids {
+	for id := range work.cards {
 		out = append(out, id)
 	}
 	sort.Strings(out)

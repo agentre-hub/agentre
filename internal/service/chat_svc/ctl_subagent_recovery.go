@@ -148,7 +148,7 @@ func resumeOrSettleAsyncCard(
 // followCtlSendChild 登记子会话、把卡片写入端挂上,再起轮询等这一轮收口。
 func followCtlSendChild(ctx context.Context, svc *chatSvc, c transcript_repo.OpenAgrctlCard, sink ctlSendSink) {
 	w := svc.WatchCtlSend(c.ChildSessionID).(*ctlSendWatch)
-	w.attach(ctx, sink)
+	w.attach(ctx, c.SessionID, sink)
 	logger.Ctx(ctx).Info("chat_svc.SettleOrphanedAgrctlCards: following an open async card's child",
 		zap.Int64("sessionId", c.SessionID),
 		zap.Int64("childSessionId", c.ChildSessionID),

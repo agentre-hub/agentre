@@ -111,6 +111,31 @@ describe("QuitConfirmDialog", () => {
     expect(waitingRow.querySelector('[data-slot="status-mark"]')).toBeNull();
   });
 
+  it("Given only subagents still work in a session, When quit is blocked, Then that session is listed as running", async () => {
+    installConfirmQuit();
+    seedSession(1, "idle", "Backend refactor", "Drop group table");
+    seedSession(2, "idle", "Dev server only", "Preview");
+    act(() => {
+      useSessionStatusStore
+        .getState()
+        .setWork(1, { bgRunning: true, bgAgents: 1, bgCommands: 0 });
+      useSessionStatusStore
+        .getState()
+        .setWork(2, { bgRunning: false, bgAgents: 0, bgCommands: 1 });
+    });
+    render(<QuitConfirmDialog />);
+    await waitFor(() => expect(runtimeMocks.EventsOn).toHaveBeenCalled());
+    emitQuitBlocked(1);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Backend refactor")).toBeInTheDocument();
+    expect(dialog.querySelector('[data-slot="status-mark"]')).toHaveAttribute(
+      "data-state",
+      "running",
+    );
+    expect(within(dialog).queryByText("Dev server only")).toBeNull();
+  });
+
   it("quits when the user confirms", async () => {
     const ConfirmQuit = installConfirmQuit();
     seedSession(1, "running", "Backend refactor", "Drop group table");

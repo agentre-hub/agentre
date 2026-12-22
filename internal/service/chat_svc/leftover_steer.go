@@ -102,7 +102,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 		zap.Bool("aborted", false),
 		zap.Int("pending", 0))
 	l.svc.emitter.Emit(ctx, l.stream, ChatStreamEvent{
-		Kind: StreamSessionStatus, SessionStatus: l.svc.turnEndStatus(l.sess),
+		Kind: StreamSessionStatus, SessionStatus: l.svc.sessionStatusPatch(l.sess),
 	})
 	return false
 }

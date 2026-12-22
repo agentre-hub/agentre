@@ -64,8 +64,8 @@ export const Tab = React.forwardRef<
 ) {
   const { t } = useTranslation();
 
-  const running = status === "running";
-  const bgRunning = !running && reason === "bg_running";
+  // 主对话在跑、或只剩子代理在跑，都是 AI 在干活，画法一样。
+  const running = status === "running" || reason === "bg_running";
   const badge = attentionBadgeOf(reason);
   // 需要你的 tab 标题提一档：不读胶囊、不看角标也能一眼扫出来。活动 tab 本来就是最亮的。
   const emphasize = !active && badge !== null;
@@ -199,15 +199,6 @@ export const Tab = React.forwardRef<
               className="absolute inset-0 rounded-full bg-status-running opacity-75 motion-safe:animate-ping"
             />
           </span>
-        ) : bgRunning ? (
-          <span
-            data-testid="tab-bg-running-dot"
-            aria-hidden="true"
-            className={cn(
-              "absolute -right-[3px] -bottom-[3px] inline-flex size-[6px] rounded-full bg-status-running opacity-75",
-              cornerCutout,
-            )}
-          />
         ) : null}
       </span>
       {isPinned ? (

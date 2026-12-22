@@ -35,7 +35,7 @@ export type AttentionInput = {
   lastMessageAt: number;
   /** 这个身份最后一次读它的时刻；从没打开过时是 0。 */
   lastReadAt: number;
-  /** 这条会话有后台子任务在跑。 */
+  /** 主对话之外还有 AI 在干活（子代理、派出去的任务）；后台命令不算。 */
   bgRunning?: boolean;
 };
 
@@ -48,7 +48,8 @@ export type AttentionInput = {
  *   - `running` 排在 `error` 之前：跑着的那条随时会自己变成别的，出错的那条不会。
  *     把 error 排前面会让一条正在重跑的会话固定显示上一轮的失败。
  *   - `error` 要**未读**才算：你已经看过的那次失败不该继续拦着你。
- *   - `bg_running` 独立于已读未读（后台子任务与你读没读过它无关），但让位给上面两档。
+ *   - `bg_running` 独立于已读未读（子代理还在跑与你读没读过它无关），但让位给上面两档。
+ *     它与 `running` 画得一样 —— 都是 AI 在干活；分成两个理由只为了能说清是谁在跑。
  *   - `unread` 是最后一档，也是最弱的一档。
  */
 export function computeAttention(
@@ -83,7 +84,7 @@ export function reasonToDisplayStatus(
  * reason → 行尾那枚 pill 的文案。取词器由宿主给（包不建 i18next 实例，见
  * `src/i18n`），key 落在包自己的 `agentreUi` namespace 下，两端因此是同一句话。
  *
- * `running` 没有 pill：那一档的行尾画转圈（`trailingMark`）。null 同理 —— 没有理由的行不需要解释自己。
+ * `running` / `bg_running` 没有 pill：那一档的行尾画转圈（`trailingMark`）。null 同理 —— 没有理由的行不需要解释自己。
  */
 export function reasonToPillText(
   reason: AttentionReason | null,
@@ -92,7 +93,6 @@ export function reasonToPillText(
   if (reason === "needs_attention") return t("attention.needsAttention");
   if (reason === "error") return t("attention.error");
   if (reason === "unread") return t("attention.unread");
-  if (reason === "bg_running") return t("attention.background");
   return null;
 }
 
@@ -156,8 +156,6 @@ function attentionTrailing(
   relativeTime: (ms: number) => string,
   t: (key: string) => string,
 ): Pick<SessionRowModel, "trailingLabel" | "trailingMark"> {
-  if (reason === "bg_running")
-    return { trailingLabel: reasonToPillText(reason, t) ?? "" };
   if (status === "running") return { trailingMark: "running" };
   if (status === "waiting")
     return { trailingLabel: reasonToPillText(reason, t) ?? "" };

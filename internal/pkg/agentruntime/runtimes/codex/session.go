@@ -51,6 +51,10 @@ type cxClientAdapter struct {
 	streamMu sync.Mutex
 	stream   *codex.Stream
 	sess     *codex.Session
+
+	// work 是 sess 的后台工作清单口,与 sess 同进同退;pid 是那个 app-server 进程的身份。
+	work backgroundWorker
+	pid  agentruntime.ProcessID
 }
 
 func (a *cxClientAdapter) ID() string { return a.sid }
@@ -119,7 +123,7 @@ func (a *cxClientAdapter) Close(ctx context.Context) error {
 	a.streamMu.Lock()
 	sess := a.sess
 	a.stream = nil
-	a.sess = nil
+	a.sess, a.work = nil, nil
 	a.streamMu.Unlock()
 	if sess != nil {
 		return sess.Close(ctx)
@@ -149,7 +153,7 @@ func (a *cxClientAdapter) ensureSession(ctx context.Context) (*codex.Session, er
 		_ = sess.Close(context.Background())
 		sess = a.sess
 	} else {
-		a.sess = sess
+		a.sess, a.work, a.pid = sess, sess, agentruntime.NewProcessID()
 	}
 	a.streamMu.Unlock()
 	return sess, nil

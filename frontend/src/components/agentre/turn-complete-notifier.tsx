@@ -30,6 +30,9 @@ function sessionTitle(sessionId: number): string | undefined {
     )?.title;
 }
 
+// 子代理全部结束后等这么久：CLI 往往随即自动开始新的一轮，那一轮结束才算完成。
+const SETTLE_MS = 3_000;
+
 // TurnCompleteNotifier 常驻 App 根、不渲染任何 UI；订阅 session 状态转换并在合适时机通知。
 export function TurnCompleteNotifier(): null {
   const { t } = useTranslation();
@@ -85,6 +88,23 @@ export function TurnCompleteNotifier(): null {
   React.useEffect(() => {
     const prev = new Map<number, string>();
     const prevAttention = new Map<number, boolean>();
+    // 主对话已正常结束、但子代理还在跑的会话：先不通知。值是子代理结束后的那个定时器，
+    // 子代理还在跑时为 null。
+    const deferred = new Map<number, ReturnType<typeof setTimeout> | null>();
+    const cancelTimer = (id: number) => {
+      const timer = deferred.get(id);
+      if (timer) clearTimeout(timer);
+    };
+    const drop = (id: number) => {
+      cancelTimer(id);
+      deferred.delete(id);
+    };
+    const settle = (id: number) => {
+      deferred.delete(id);
+      const v = useSessionStatusStore.getState().statuses.get(id);
+      if (v && v.lastDoneEvent?.kind !== "aborted")
+        maybeNotify(id, "done", deps);
+    };
     for (const [id, v] of useSessionStatusStore.getState().statuses) {
       prev.set(id, v.agentStatus);
       prevAttention.set(id, v.needsAttention);
@@ -102,17 +122,34 @@ export function TurnCompleteNotifier(): null {
         ) {
           useNotificationToastStore.getState().dismissBySession(id);
         }
-        if (before === after) continue;
+        if (before === after) {
+          if (!deferred.has(id)) continue;
+          if (v.bgRunning) {
+            cancelTimer(id);
+            deferred.set(id, null);
+          } else if (deferred.get(id) === null) {
+            deferred.set(
+              id,
+              setTimeout(() => settle(id), SETTLE_MS),
+            );
+          }
+          continue;
+        }
         prev.set(id, after);
+        drop(id);
         const kind = classifyTransition(
           before as never,
           after,
           v.lastDoneEvent?.kind,
         );
-        if (kind) maybeNotify(id, kind, deps);
+        if (kind === "done" && v.bgRunning) deferred.set(id, null);
+        else if (kind) maybeNotify(id, kind, deps);
       }
     });
-    return unsub;
+    return () => {
+      unsub();
+      for (const id of deferred.keys()) cancelTimer(id);
+    };
   }, [deps]);
 
   return null;

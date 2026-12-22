@@ -100,6 +100,37 @@ describe("TabStrip", () => {
     ).toHaveTextContent("1");
   });
 
+  it("Given 一轮已结束但后台任务还在跑（tab 上是绿点）, When 悬停, Then 卡片同样说后台任务在跑，而不是空闲", async () => {
+    useChatTabsStore.getState().openSessionInNewTab(1);
+    useSessionMetaStore.getState().setMeta(1, {
+      agentId: 1,
+      agentName: "A",
+      agentColor: "agent-1",
+      projectId: 0,
+      title: "s1",
+      lastMessageAt: 100,
+      lastReadAt: 100,
+    } as SessionMeta);
+    useSessionStatusStore.getState().upsert(1, {
+      agentStatus: "idle",
+      needsAttention: false,
+      bgRunning: true,
+      bgAgents: 1,
+    });
+    render(<TabStrip />);
+    expect(screen.getByTestId("tab-running-dot")).toBeInTheDocument();
+
+    await userEvent
+      .setup({ pointerEventsCheck: 0 })
+      .hover(screen.getByRole("tab"));
+
+    const [dot] = await screen.findAllByTestId("tab-tooltip-status-dot");
+    expect(dot).toHaveClass("bg-status-running");
+    const card = dot.closest("[data-slot=tab-hover-card]") as HTMLElement;
+    expect(card).toHaveTextContent("1 subagent running");
+    expect(card).not.toHaveTextContent("Idle");
+  });
+
   it("Given 需要你的 tab 只是被压到下限（窄、角标代替胶囊）但仍在可视区, When 渲染, Then 溢出按钮不计它——角标和标题就在眼前", () => {
     // 真实环境里每格都压到 120px 下限：观察器回报的宽度都小于胶囊那条线。
     class NarrowResizeObserver {

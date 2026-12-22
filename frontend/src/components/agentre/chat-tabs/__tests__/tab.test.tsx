@@ -456,18 +456,12 @@ describe("Tab · 窄到放不下胶囊时，需要你的理由画在身份方块
     expect(pill).not.toHaveClass("bg-status-waiting-bg");
   });
 
-  it("Given 后台任务, When 渲染, Then 胶囊用运行绿色且头像右下角挂轻量绿点（窄档下不隐身）", () => {
-    render(<Tab {...baseProps} pillText="Background" reason="bg_running" />);
+  it("Given 主对话已结束、子代理还在跑, When 渲染, Then 与自己在跑画得一样：头像右下角脉冲绿点、标题提亮", () => {
+    render(<Tab {...baseProps} reason="bg_running" />);
 
-    const pill = screen.getByText("Background");
-    expect(pill).toHaveClass(
-      "bg-status-running-bg",
-      "text-status-running-text",
+    expect(screen.getByTestId("tab-running-dot")).toHaveClass(
+      "bg-status-running",
     );
-    const bgDot = screen.getByTestId("tab-bg-running-dot");
-    expect(bgDot).toHaveClass("bg-status-running");
-    expect(screen.getByText("处理周一例会纪要")).toHaveClass(
-      "text-muted-foreground",
-    );
+    expect(screen.getByText("处理周一例会纪要")).toHaveClass("text-foreground");
   });
 });

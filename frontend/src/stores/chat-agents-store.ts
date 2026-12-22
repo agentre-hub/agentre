@@ -24,6 +24,7 @@ import type { chat_svc } from "../../wailsjs/go/models";
 import { hasSessionStream, useChatStreamsStore } from "./chat-streams-store";
 import {
   normalizeSessionSnapshot,
+  sessionWorkOf,
   useSessionStatusStore,
   type SessionStatusPatch,
 } from "./session-status-store";
@@ -143,7 +144,7 @@ export const useChatAgentsStore = create<State & Actions>((set) => {
                 {
                   agentStatus: snapshotStatus,
                   needsAttention: s.needsAttention ?? false,
-                  bgRunning: s.bgRunning ?? false,
+                  ...sessionWorkOf(s),
                 },
                 hasActiveStream,
               ),

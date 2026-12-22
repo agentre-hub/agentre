@@ -150,11 +150,8 @@ type Session struct {
 	// 只在持 sinkMu 时读写。
 	backgroundTaskIDs map[string]string
 
-	// backgroundTasks 是 CLI 最近一次 system{subtype:"background_tasks_changed"} 报出的
-	// 后台任务条数(含后台 subagent 自己派出的子任务)。那一帧每次都是当前全集,不是增量,
-	// 所以直接覆盖;比自己配对 task_started / task_notification 可靠 —— 后者在子进程被杀、
-	// 通知没发出来时会永远对不上。readLoop 写、任意 goroutine 读。
-	backgroundTasks atomic.Int32
+	// work 是主线那一轮之外仍在跑的后台工作清单,见 background_work.go。
+	work backgroundWork
 
 	// resumeBootstrapPending 只在 --resume 重开的会话上为真,由 readLoop 单 goroutine
 	// 读写。它给「这个进程的第一条 result 可能是恢复应答而不是某一轮的终点」开一次性
@@ -256,11 +253,11 @@ func newSession(p *process, rawSink func([]byte), sessionID string) *Session {
 	sc := bufio.NewScanner(p.stdout)
 	sc.Buffer(make([]byte, 0, 64<<10), maxFrameBytes)
 	return &Session{
-		proc:         p,
-		scanner:      sc,
-		rawSink:      rawSink,
-		sessionID:    sessionID,
-		pendingTurns: make(chan *activeTurn, 4),
+		proc:            p,
+		scanner:         sc,
+		rawSink:         rawSink,
+		sessionID:       sessionID,
+		pendingTurns:    make(chan *activeTurn, 4),
 		autoCh:          make(chan *AutoTurn, 8),
 		subagentCh:      orderedpipe.New[*SubagentActivity](),
 		sessionEventsCh: orderedpipe.New[Event](),
@@ -436,10 +433,7 @@ func (s *Session) route(f rawFrame, events []Event, done bool) {
 	if f.Type == "system" && f.Subtype == "task_started" {
 		s.rememberBackgroundTask(f.ToolUseID, f.TaskID)
 	}
-	// 后台任务全集快照同理,而且收尾那一帧(任务清空)恰恰落在空闲态、不属于任何一轮。
-	if f.Type == "system" && f.Subtype == "background_tasks_changed" {
-		s.backgroundTasks.Store(int32(len(f.Tasks)))
-	}
+	s.work.observe(f, events)
 	at := s.currentTurn(f)
 	if at == nil {
 		// 自主轮起始标记(已建立 active 并吐 autoCh),或空闲态的非 turn 帧
@@ -817,6 +811,7 @@ func (s *Session) finishActiveTurn(at *activeTurn) {
 // 重试,让「回执不会再来」这个事实先对所有等待者可见,少一个中间态。
 func (s *Session) shutdownReader() {
 	close(s.readerDone)
+	s.work.book.Close()
 	s.sinkMu.Lock()
 	at := s.active
 	s.active = nil

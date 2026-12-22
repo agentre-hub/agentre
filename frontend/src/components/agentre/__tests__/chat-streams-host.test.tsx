@@ -435,6 +435,33 @@ describe("ChatStreamsHost", () => {
     );
   });
 
+  it("Given a session without an open panel, When its background work changes, Then only the background fields are updated", () => {
+    useSessionStatusStore.getState().upsert(7, {
+      agentStatus: "idle",
+      needsAttention: true,
+    });
+    render(<ChatStreamsHost />);
+    const emit = handlerFor("chat:background-work") as unknown as (
+      ev: object,
+    ) => void;
+
+    act(() =>
+      emit({ sessionId: 7, bgRunning: true, bgAgents: 2, bgCommands: 1 }),
+    );
+    expect(useSessionStatusStore.getState().statuses.get(7)).toMatchObject({
+      agentStatus: "idle",
+      needsAttention: true,
+      bgRunning: true,
+      bgAgents: 2,
+      bgCommands: 1,
+    });
+
+    act(() =>
+      emit({ sessionId: 8, bgRunning: true, bgAgents: 1, bgCommands: 0 }),
+    );
+    expect(useSessionStatusStore.getState().statuses.has(8)).toBe(false);
+  });
+
   it("session_status event with bgRunning:true ingests bgRunning into session-status-store", async () => {
     useChatStreamsStore.getState().openStream({
       assistantMessageId: 1001,

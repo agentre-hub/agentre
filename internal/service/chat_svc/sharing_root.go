@@ -129,14 +129,7 @@ func (s *chatSvc) runningCandidates(ctx context.Context, selfID int64) ([]*chat_
 	for _, sess := range rows {
 		add(sess)
 	}
-	var bgIDs []int64
-	s.bgRunning.Range(func(k, _ any) bool {
-		if id, ok := k.(int64); ok && s.bgRunningActive(id) {
-			bgIDs = append(bgIDs, id)
-		}
-		return true
-	})
-	for _, id := range bgIDs {
+	for _, id := range s.sessionsWithBackgroundAgents() {
 		if _, dup := seen[id]; dup {
 			continue
 		}

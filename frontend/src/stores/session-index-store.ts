@@ -24,6 +24,7 @@ import {
 } from "./session-meta-store";
 import {
   normalizeSessionSnapshot,
+  sessionWorkOf,
   useSessionStatusStore,
 } from "./session-status-store";
 import type { AgentStatus, SessionStatusPatch } from "./types";
@@ -140,6 +141,8 @@ type IndexSessionLite = {
   status?: string;
   needsAttention?: boolean;
   bgRunning?: boolean;
+  bgAgents?: number;
+  bgCommands?: number;
   lastMessageAt?: number;
   lastReadAt?: number;
 };
@@ -163,7 +166,7 @@ function fanOutToStores(sessions: IndexSessionLite[]): void {
         {
           agentStatus: (s.status as AgentStatus) || "idle",
           needsAttention: s.needsAttention ?? false,
-          bgRunning: s.bgRunning ?? false,
+          ...sessionWorkOf(s),
         },
         hasSessionStream(streamsState, s.id),
       ),

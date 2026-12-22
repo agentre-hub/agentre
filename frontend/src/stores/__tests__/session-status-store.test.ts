@@ -272,3 +272,46 @@ describe("session-status-store", () => {
     );
   });
 });
+
+describe("session-status-store · 后台工作", () => {
+  const work = { bgRunning: true, bgAgents: 2, bgCommands: 1 };
+  const store = () => useSessionStatusStore.getState();
+  beforeEach(() => store().__reset());
+
+  it("setWork 只更新后台工作，不碰主对话的状态；同值不换引用", () => {
+    store().upsert(1, { agentStatus: "waiting", needsAttention: true });
+    store().setWork(1, work);
+    const first = store().statuses.get(1);
+    expect(first).toMatchObject({
+      agentStatus: "waiting",
+      needsAttention: true,
+      ...work,
+    });
+
+    store().setWork(1, { ...work });
+    expect(store().statuses.get(1)).toBe(first);
+  });
+
+  it("setWork 不给未知会话新建条目", () => {
+    store().setWork(9, work);
+    expect(store().statuses.has(9)).toBe(false);
+  });
+
+  it("状态写入与一轮结束都不丢后台工作；只有计数变化也算变化", () => {
+    store().upsert(1, {
+      agentStatus: "running",
+      needsAttention: false,
+      ...work,
+    });
+    store().upsert(1, { agentStatus: "idle", needsAttention: false });
+    store().bumpDone(1, { kind: "done" });
+    expect(store().statuses.get(1)).toMatchObject(work);
+
+    store().upsert(1, {
+      agentStatus: "idle",
+      needsAttention: false,
+      bgAgents: 1,
+    });
+    expect(store().statuses.get(1)?.bgAgents).toBe(1);
+  });
+});

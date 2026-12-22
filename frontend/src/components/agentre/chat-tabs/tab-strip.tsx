@@ -114,6 +114,9 @@ export function TabStrip({
                 projectChain={t.projectChain}
                 projectColor={t.projectColor}
                 status={t.status}
+                reason={t.reason}
+                bgAgents={t.bgAgents}
+                bgCommands={t.bgCommands}
                 worktreeBranch={t.worktreeBranch}
                 keyboardIndex={idx < 9 ? idx + 1 : null}
                 lastMessageAt={t.lastMessageAt}

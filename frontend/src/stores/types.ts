@@ -50,14 +50,21 @@ export type UnsavedTurn = {
   savedStatus: AgentStatus;
 };
 
+// SessionWork: 主对话之外还在跑的工作，后端每次报完整的当前值（chat_svc/background_work.go）。
+// bgRunning = AI 在干活（bgAgents > 0）；后台命令只计数，不算「运行中」。
+export type SessionWork = {
+  bgRunning: boolean;
+  bgAgents: number;
+  bgCommands: number;
+};
+
 // SessionStatusPatch: session-status-store upsert 接受的入参类型。
 // 与 session-status-store.ts 的 SessionStatusPatch 对齐（不含 doneTick/lastDoneEvent）。
 export type SessionStatusPatch = {
   agentStatus: AgentStatus;
   needsAttention: boolean;
   permissionMode?: string;
-  bgRunning?: boolean;
-};
+} & Partial<SessionWork>;
 
 // SessionView: useSessionWithOverlays 返回的合并投影。
 // 包含 session 静态字段 + 运行时态 + 合并后的已读时间戳。
@@ -89,5 +96,4 @@ export type ChatSessionStatusEvent = {
   needsAttention: boolean;
   permissionMode?: string;
   contextWindow?: number;
-  bgRunning?: boolean;
-};
+} & Partial<SessionWork>;

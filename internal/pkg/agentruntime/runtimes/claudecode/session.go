@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
@@ -172,6 +173,14 @@ func (a *ccClientAdapter) HasBackgroundTasks() bool {
 		return false
 	}
 	return a.sess.HasBackgroundTasks()
+}
+
+// ObserveBackgroundWork 转发到底层 claudecode.Session.ObserveBackgroundWork。没开 session
+// 时没有清单可报。
+func (a *ccClientAdapter) ObserveBackgroundWork(fn func([]bgwork.Item)) {
+	if a.sess != nil {
+		a.sess.ObserveBackgroundWork(fn)
+	}
 }
 
 // SetPermissionMode 转发到底层 claudecode.Session.SetPermissionMode。抢 turnMu,

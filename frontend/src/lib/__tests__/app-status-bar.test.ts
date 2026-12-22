@@ -43,6 +43,29 @@ describe("deriveAppStatusBarState", () => {
     expect(state.indicatorStatus).toBe("running");
   });
 
+  it("counts a session whose subagents still work as running, not as unread", () => {
+    const state = deriveAppStatusBarState(
+      [
+        {
+          sessions: [
+            { id: 1, status: "idle", lastMessageAt: 200, lastReadAt: 100 },
+            { id: 2, status: "waiting", needsAttention: true },
+          ],
+        },
+      ],
+      new Map([
+        [1, { agentStatus: "idle", needsAttention: false, bgRunning: true }],
+        [2, { agentStatus: "waiting", needsAttention: true, bgRunning: true }],
+      ]),
+      new Map(),
+      new Map(),
+    );
+
+    expect(state.runningCount).toBe(1);
+    expect(state.unreadIds).toEqual([]);
+    expect(state.approvalIds).toEqual([2]);
+  });
+
   it("collects approval and unread session ids for attention", () => {
     const state = deriveAppStatusBarState(
       [

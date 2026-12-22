@@ -1,3 +1,4 @@
+import { attentionReasonFor } from "@/stores/attention-store";
 import type { AgentStatus } from "@/stores/types";
 
 type StatusBarSession = {
@@ -7,6 +8,7 @@ type StatusBarSession = {
   lastReadAt?: number;
   needsAttention?: boolean;
   status?: string;
+  bgRunning?: boolean;
 };
 
 export type StatusBarAgent = {
@@ -20,6 +22,7 @@ export type StatusBarAgent = {
 export type StatusBarSessionStatus = {
   agentStatus: AgentStatus;
   needsAttention: boolean;
+  bgRunning?: boolean;
 };
 
 export type StatusBarSessionMeta = {
@@ -109,7 +112,21 @@ export function deriveAppStatusBarState(
     );
     const isWaitingForUser = needsAttention || agentStatus === "waiting";
 
-    if (agentStatus === "running") {
+    // 主对话已结束、子代理还在跑的会话也在运行，与 Tab、侧栏同一个判定。
+    const isRunning =
+      agentStatus === "running" ||
+      (!isWaitingForUser &&
+        attentionReasonFor(
+          { lastMessageAt, lastReadAt },
+          {
+            agentStatus,
+            needsAttention,
+            bgRunning: liveStatus?.bgRunning ?? session.bgRunning,
+          },
+          undefined,
+        ) === "bg_running");
+
+    if (isRunning) {
       runningCount += 1;
     }
 
@@ -119,7 +136,7 @@ export function deriveAppStatusBarState(
       continue;
     }
 
-    if (agentStatus !== "running" && lastMessageAt > lastReadAt) {
+    if (!isRunning && lastMessageAt > lastReadAt) {
       unreadIds.push(sessionId);
       unread.push(toItem(sessionId, session));
     }

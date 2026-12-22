@@ -58,6 +58,7 @@ const (
 	appMethodRawResponseItemCompleted      = "rawResponseItem/completed"
 	appMethodThreadTokenUsageUpdated       = "thread/tokenUsage/updated"
 	appMethodThreadCompacted               = "thread/compacted"
+	appMethodThreadStatusChanged           = "thread/status/changed"
 	appMethodTurnPlanUpdated               = "turn/plan/updated"
 	appMethodServerRequestResolved         = "serverRequest/resolved"
 	appMethodError                         = "error"

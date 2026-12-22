@@ -1,5 +1,5 @@
 // QuitConfirmDialog 是退出 App 的二次确认框。后端 OnBeforeClose 检测到还有
-// 进行中(running|waiting)的会话时拦截退出并 emit "app:quit-blocked"{count},
+// 进行中(running|waiting,或子代理还在跑)的会话时拦截退出并 emit "app:quit-blocked"{count},
 // 本组件据此弹框;用户点「仍然退出」→ App.ConfirmQuit() 真正退出,点「取消」→ 关闭。
 //
 // 常驻挂载在 App 根(<ChatStreamsHost/> 旁),跨路由存活。会话列表从 session-status-store
@@ -102,11 +102,12 @@ export function QuitConfirmDialog() {
   const active = useMemo<ActiveRow[]>(() => {
     const rows: ActiveRow[] = [];
     for (const [sessionId, status] of statuses) {
-      if (!ACTIVE_STATUSES.includes(status.agentStatus)) continue;
+      const ownActive = ACTIVE_STATUSES.includes(status.agentStatus);
+      if (!ownActive && !status.bgRunning) continue;
       const meta = metas.get(sessionId);
       rows.push({
         sessionId,
-        status: status.agentStatus,
+        status: ownActive ? status.agentStatus : "running",
         agentId: meta?.agentId ?? 0,
         agentName: meta?.agentName ?? t("quitConfirm.unknownSession"),
         agentColor: meta?.agentColor ?? "neutral",

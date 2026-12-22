@@ -390,6 +390,10 @@
       "openTabs": "打开的 Tab ({{count}})"
     },
     "status": {
+      "agentsRunning_one": "{{count}} 个子代理运行中",
+      "agentsRunning_other": "{{count}} 个子代理运行中",
+      "commands_one": "{{count}} 个后台命令",
+      "commands_other": "{{count}} 个后台命令",
       "error": "出错",
       "errorLabel": "出错",
       "idle": "空闲",

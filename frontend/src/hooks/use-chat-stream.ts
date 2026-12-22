@@ -7,6 +7,7 @@ import type { chat_svc, view } from "../../wailsjs/go/models";
 import type {
   ChatSessionStatusEvent,
   SessionConnectionState,
+  SessionWork,
 } from "@/stores/types";
 export type ChatSessionStatusPatch = ChatSessionStatusEvent;
 
@@ -235,6 +236,15 @@ export type TurnEndEvent = ChatStreamEvent & { sessionId: number };
 
 /** 与后端 chat_svc.TurnEndEvent 同名。 */
 export const TURN_END_EVENT = "chat:turn-end";
+
+/**
+ * 会话的后台工作变了（后端 chat_svc.ChatBackgroundWork）。应用级事件：没打开的会话也要更新，
+ * 而会话级流只有打开着的对话面板在听。
+ */
+export type BackgroundWorkEvent = SessionWork & { sessionId: number };
+
+/** 与后端 chat_svc.BackgroundWorkEvent 同名。 */
+export const BACKGROUND_WORK_EVENT = "chat:background-work";
 
 export function useChatStream(
   stream: string | null,

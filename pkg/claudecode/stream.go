@@ -168,8 +168,11 @@ type rawFrame struct {
 	Title string `json:"title,omitempty"`
 
 	// Tasks 仅 system.subtype == "background_tasks_changed" 帧带:此刻仍在跑的后台任务全集
-	// (CLI 2.1.205 起)。只关心条数,元素不解码。
+	// (CLI 2.1.205 起),元素的解码见 background_work.go。
 	Tasks []json.RawMessage `json:"tasks,omitempty"`
+
+	// IsBackgrounded 仅 task_started 带:这个任务是不是后台的。旧版 CLI 不带(nil)。
+	IsBackgrounded *bool `json:"is_backgrounded,omitempty"`
 
 	// system.subtype == "api_retry" 的字段：CLI 把 Anthropic SDK 的可重试错误（429/5xx 等）
 	// 包成 first-class 协议帧推到 stdout。字段直接放在帧顶层，不嵌在 usage / message 里。

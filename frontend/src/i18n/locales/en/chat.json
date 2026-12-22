@@ -390,6 +390,10 @@
       "openTabs": "Open Tabs ({{count}})"
     },
     "status": {
+      "agentsRunning_one": "{{count}} subagent running",
+      "agentsRunning_other": "{{count}} subagents running",
+      "commands_one": "{{count}} background command",
+      "commands_other": "{{count}} background commands",
       "error": "Error",
       "errorLabel": "Error",
       "idle": "Idle",

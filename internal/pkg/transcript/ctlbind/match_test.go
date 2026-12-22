@@ -52,6 +52,12 @@ func TestMatch(t *testing.T) {
 			want:   Binding{ToolCallID: "tc-1"},
 		},
 		{
+			name:   "Windows 上从 PowerShell 工具发出的 send",
+			calls:  []turn.OuterToolUse{shell("sh-1", "PowerShell", `agrctl send --wait --agent-id 42 "跑测试"`, nil, false)},
+			target: Target{AgentID: 42, Task: "跑测试"},
+			want:   Binding{ToolCallID: "sh-1"},
+		},
+		{
 			name:   "--agent-id 指定目标时按 id 值认",
 			calls:  []turn.OuterToolUse{shell("sh-1", "Bash", `agrctl send --wait --agent-id 42 "跑测试"`, nil, false)},
 			target: Target{AgentID: 42, Task: "跑测试"},
