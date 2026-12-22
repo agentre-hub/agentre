@@ -85,6 +85,7 @@ type appClient struct {
 	dispatchDone  chan struct{}
 	stderr        *lockedBuffer
 	sessionEvents *orderedpipe.Pipe[Event]
+	work          backgroundWork
 	// rawSink 若非 nil,readLoop 每读到一行原始 stdout 就同步回调一次。见 Client.rawSink。
 	rawSink func([]byte)
 }
@@ -238,6 +239,7 @@ scan:
 		failErr = ErrProcessDead
 	}
 	c.setDoneErr(readErr)
+	c.work.book.Close()
 	c.failPending(failErr)
 	c.closeIncomingQueue()
 	if c.sessionEvents != nil {
@@ -266,6 +268,7 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 	if msg.Method == "" {
 		return true
 	}
+	c.work.observe(msg.Method, msg.Params)
 	if len(msg.ID) == 0 && c.tryHandleSessionNotification(msg.Method, msg.Params) {
 		return true
 	}
