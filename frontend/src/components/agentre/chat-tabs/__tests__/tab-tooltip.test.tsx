@@ -147,6 +147,23 @@ describe("TabTooltip · 状态点来自共享 statusConfig", () => {
   );
 });
 
+describe("TabTooltip · 后台任务", () => {
+  it.each([
+    ["running", "Running"],
+    ["waiting", "Needs you"],
+    ["error", "Error"],
+  ] as const)(
+    "Given 后台任务在跑但会话本身是 %s, When 浮窗展开, Then 仍写会话本身的状态",
+    async (status, label) => {
+      renderTooltip({ status, reason: "bg_running" });
+
+      await open(label);
+
+      expect(screen.queryAllByText("Background tasks running")).toHaveLength(0);
+    },
+  );
+});
+
 describe("TabTooltip · 无边框", () => {
   it("Given the tooltip, When it opens, Then the shortcut sits on the project row as a filled key cap and nothing draws a line", async () => {
     renderTooltip({ title: "Fix login flow", keyboardIndex: 1 });

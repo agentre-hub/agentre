@@ -390,6 +390,7 @@
       "openTabs": "打开的 Tab ({{count}})"
     },
     "status": {
+      "bgRunning": "后台任务运行中",
       "error": "出错",
       "errorLabel": "出错",
       "idle": "空闲",

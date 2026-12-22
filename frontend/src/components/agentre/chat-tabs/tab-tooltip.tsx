@@ -13,11 +13,15 @@ import {
   statusConfig,
 } from "@agentre-hub/agentre-ui";
 
+import type { AttentionReason } from "@/stores/attention-store";
+
 type Props = {
   title: string;
   projectChain: string[] | null;
   projectColor: string | null;
   status: "idle" | "running" | "waiting" | "error";
+  /** 与 Tab 同一个判定：一轮已结束、后台任务还在跑时，Tab 画绿点，这里也不能写「空闲」。 */
+  reason?: AttentionReason | null;
   worktreeBranch: string | null;
   keyboardIndex: number | null;
   /** 最近一次消息时间, ms epoch; 0/未知时跳过时间那一段。*/
@@ -73,6 +77,7 @@ export function TabTooltip({
   projectChain,
   projectColor,
   status,
+  reason = null,
   worktreeBranch,
   keyboardIndex,
   lastMessageAt,
@@ -82,6 +87,8 @@ export function TabTooltip({
 }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
+  const bgRunning = status === "idle" && reason === "bg_running";
+  const shownStatus = bgRunning ? "running" : status;
 
   React.useEffect(
     () =>
@@ -141,15 +148,17 @@ export function TabTooltip({
             <span
               className={cn(
                 "inline-flex shrink-0 items-center gap-1.5",
-                statusConfig[status].textClassName,
+                statusConfig[shownStatus].textClassName,
               )}
             >
               <StatusDot
                 data-testid="tab-tooltip-status-dot"
-                status={status}
+                status={shownStatus}
                 size="xs"
               />
-              {t(`chatTabs.status.${status}`)}
+              {bgRunning
+                ? t("chatTabs.status.bgRunning")
+                : t(`chatTabs.status.${status}`)}
             </span>
             {lastMessageAt && lastMessageAt > 0 ? (
               <>

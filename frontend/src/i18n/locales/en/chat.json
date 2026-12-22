@@ -390,6 +390,7 @@
       "openTabs": "Open Tabs ({{count}})"
     },
     "status": {
+      "bgRunning": "Background tasks running",
       "error": "Error",
       "errorLabel": "Error",
       "idle": "Idle",
