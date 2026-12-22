@@ -27,7 +27,7 @@
 |---|---|---|
 | 1 | 账号**从未有过**引擎配置时自动添加，不问 | user-decided（方案 A）。Rejected: 空态里列出扫描结果、点一下才建（方案 B）——多一步 |
 | 2 | 「从未有过」= 账号的引擎配置列表为空 | 账号默认那份两端都禁止删除（`engine_profile_svc/engine_profile.go` `Delete`、agentre-server `engine_svc/engine_profile.go` `DeleteEngineProfile`，均返回 `EngineProfileAccountDefaultUndeletable`，verified），而第一份配置必为默认，所以有过配置的账号列表不会变空。Rejected: 查墓碑——服务端墓碑 30 天后回收（`sync_svc.TombstoneWindow`），判断会失效，还要多一个接口字段；本地标记——换设备/换浏览器会再加一遍 |
-| 3 | 桌面端已登录时，必须先完成该账号的一轮下行同步才判断（`SyncStatus` 的 `enabled` 与 `lastSuccessAt`）；未登录直接判断 | 新装桌面端的本地库是空的，不等同步就会给已有配置的账号再建一套。Rejected: 不等同步 |
+| 3 | 桌面端已登录时，必须先完成该账号的一轮下行同步才判断（`SyncStatus` 的 `enabled`、本轮新增的 `caughtUp`，且没有暂缓落地的行；`lastSuccessAt` 每落一页就更新，首轮拉到一半也非零，不能用）；未登录直接判断 | 新装桌面端的本地库是空的，不等同步就会给已有配置的账号再建一套。Rejected: 不等同步 |
 | 4 | 桌面端自动添加只扫本机；手动「扫描 CLI」扫本机 + 当时在线的远程设备 | 启动时远程设备多半还没连上，扫一半会让结果随时机变化；手动扫描是补齐入口 |
 | 5 | 控制台没有本机：自动添加与手动扫描都经中继问账号下在线的设备（`engine.scan`） | 控制台只能经中继触达设备（`enginePorts.ts` `relayCall`，verified）|
 | 6 | 只扫 Claude Code / Codex / Pi；不扫 Antigravity / Hermes / OpenClaw / 内置 | 与 `ScanAllCLIs` 一致：Antigravity 必须绑 Gemini 供应商，自动建会失败（resolve.go 注释）；其余不是 PATH 上的 CLI |
@@ -41,7 +41,7 @@
 
 ## 自动添加（两端）
 
-**桌面端。** 前置：启动完成；账号的引擎配置列表为空；已登录时该账号至少完成过一轮下行同步，未登录则不等。动作：扫本机 PATH 上的 claude / codex / pi，为找到的每个运行时各建一份配置（决策 7、9）。结果：
+**桌面端。** 前置：启动完成；账号的引擎配置列表为空；已登录时该账号至少完成过一轮下行同步，未登录则不等。动作：扫本机 PATH 上的 claude / codex / pi（用户给本机固定过 CLI 路径的，以那条为准），为找到的每个运行时各建一份配置（决策 7、9）。结果：
 - 建出至少一份时弹一条 toast「已添加 Claude Code CLI、Codex CLI」，带「查看」打开 设置 › 引擎配置；引擎配置页顶部出现一条可关闭的提示「已按本机扫描结果添加 …」，带「扫描详情」打开扫描对话框，关掉后不再出现。
 - 第一份建出的配置按现有规则成为账号默认（`engine_profile.go` 新建时无默认即设为默认，verified）；顺序 Claude Code → Codex → Pi。
 - 一个都没找到：什么也不建、不提示，引擎配置页保持现有空态。

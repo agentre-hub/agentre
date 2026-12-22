@@ -24,6 +24,7 @@ import {
   LookupLLMModel,
   PreviewLLMModels,
   ResolveEngineProfileCLIPath,
+  ScanEngineCLIs,
   SetAccountDefaultEngineProfile,
   SetLLMModelDefault,
   SetLLMModelEnabled,
@@ -44,6 +45,7 @@ import {
   llm_provider_svc,
 } from "../../../wailsjs/go/models";
 import type {
+  CLIScanDeviceView,
   EngineProfileView,
   EngineDeviceStatusView,
   EngineSettingsPorts,
@@ -514,6 +516,17 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
         type: backendType,
         deviceId: "",
       } as engine_profile_svc.ResolveCLIPathRequest);
+    },
+    async scanCLIs(options) {
+      const response = await ScanEngineCLIs({
+        localOnly: options?.localOnly === true,
+      });
+      return (response.devices ?? []).map((device) => ({
+        name: device.name,
+        isLocal: device.isLocal,
+        status: device.status as CLIScanDeviceView["status"],
+        clis: device.clis ?? [],
+      }));
     },
     async cancelEngineProfileTest(requestId) {
       await CancelTestEngineProfile({

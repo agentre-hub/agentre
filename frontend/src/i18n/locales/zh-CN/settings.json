@@ -73,7 +73,10 @@
   "settings": {
     "engineProfile": {
       "description": "Agent 与部门引用的执行引擎：运行时、模型来源、权限与环境。在哪台设备上跑由设备页与派发规则决定。",
-      "title": "引擎配置"
+      "title": "引擎配置",
+      "autoAdded": "已添加 {{names}}",
+      "nameSeparator": "、",
+      "viewAutoAdded": "查看"
     },
     "appearance": {
       "colorMode": {
