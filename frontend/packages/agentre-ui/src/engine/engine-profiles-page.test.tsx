@@ -282,8 +282,6 @@ describe("EngineProfilesPanel editor page mode", () => {
   });
 });
 
-// 草稿保护是宿主显式开启的（规格 2026-11-10 B7 / Compatibility）：不传 guardDraft 的
-// 宿主（agentre-server）点遮罩照旧关窗；保存中不可关闭则是两端共同的默认行为。
 describe("EngineProfilesPanel editor dialog draft guard", () => {
   // Radix 在打开后的下一拍才挂上 document 的 pointerdown 监听，所以先等一拍。
   async function pointerDownOnOverlay() {
@@ -298,10 +296,10 @@ describe("EngineProfilesPanel editor dialog draft guard", () => {
     );
   }
 
-  async function openEditorWithDraft(guardDraft?: boolean) {
+  async function openEditorWithDraft() {
     const { ports } = setup();
     const user = userEvent.setup();
-    render(<EngineProfilesPanel ports={ports} guardDraft={guardDraft} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit My Claude" }),
     );
@@ -309,16 +307,8 @@ describe("EngineProfilesPanel editor dialog draft guard", () => {
     await user.type(within(dialog).getByDisplayValue("My Claude"), " 2");
   }
 
-  it("Given a host that did not opt in, When the backdrop is clicked on a typed draft, Then the dialog closes as it always did", async () => {
+  it("When the backdrop is clicked on a typed draft, Then the dialog stays open", async () => {
     await openEditorWithDraft();
-
-    await pointerDownOnOverlay();
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  });
-
-  it("Given a host that passes guardDraft, When the backdrop is clicked on a typed draft, Then the dialog stays open", async () => {
-    await openEditorWithDraft(true);
 
     await pointerDownOnOverlay();
 

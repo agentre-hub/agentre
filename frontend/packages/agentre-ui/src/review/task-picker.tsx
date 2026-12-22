@@ -10,6 +10,7 @@ import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { SearchInput } from "../ui/search-input";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import type { ReviewTaskOption } from "./types";
 
@@ -38,6 +39,7 @@ export function ReviewTaskPill({
   onChange: (id: string | null) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const [open, setOpen] = React.useState(false);
   const [keyword, setKeyword] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
@@ -132,7 +134,11 @@ export function ReviewTaskPill({
           type="button"
           data-testid="new-review-task"
           data-task-id={selected?.id ?? ""}
-          className={cn(TASK_PILL_CLASS, "max-w-[16rem]")}
+          className={cn(
+            isTouch && TOUCH_HIT_AREA,
+            TASK_PILL_CLASS,
+            "max-w-[16rem]",
+          )}
         >
           <SquareKanban
             className="size-3 shrink-0 text-muted-foreground"
@@ -201,7 +207,11 @@ export function ReviewTaskPill({
                     aria-selected={c.id === value}
                     data-active={isActive ? "true" : undefined}
                     data-testid={`new-review-task-option-${c.id}`}
-                    className={cn(ROW, isActive && "bg-rail-accent")}
+                    className={cn(
+                      ROW,
+                      isActive && "bg-rail-accent",
+                      isTouch && "min-h-11 items-center",
+                    )}
                     onMouseEnter={() => {
                       if (idx >= 0) setActiveIndex(idx);
                     }}

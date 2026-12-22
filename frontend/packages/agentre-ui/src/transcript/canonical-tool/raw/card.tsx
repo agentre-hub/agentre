@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import * as React from "react";
 import {
   ChevronRight,
@@ -34,6 +35,7 @@ import {
   type CommandResult,
 } from "../command-result";
 import type { CanonicalCardProps } from "../props";
+import { useToolDisplayName } from "../use-tool-display-name";
 
 import { ToolPermissionOverlay } from "./tool-permission-overlay";
 
@@ -62,7 +64,8 @@ export const RawToolCard: React.FC<CanonicalCardProps> = ({
   const bgRunning = isBackgroundRunningBlock(toolBlock as TranscriptBlock);
   const bgTaskId = bgSubagent?.taskId ?? undefined;
   const isShellShape = typeof input?.command === "string";
-  const toolLabel = isShellShape ? "Bash" : toolName;
+  const shownName = useToolDisplayName(toolName);
+  const toolLabel = isShellShape ? "Bash" : shownName;
   const ToolIcon = isShellShape ? Terminal : Wrench;
 
   const summary = React.useMemo(
@@ -97,7 +100,7 @@ export const RawToolCard: React.FC<CanonicalCardProps> = ({
 
   const params = React.useMemo(() => toolInputEntries(input), [input]);
   const resultMeta = commandResult
-    ? formatCommandMeta(commandResult)
+    ? formatCommandMeta(commandResult, t)
     : hasResult
       ? null
       : t("canonical.raw.waitingResult");
@@ -112,7 +115,7 @@ export const RawToolCard: React.FC<CanonicalCardProps> = ({
   return (
     <TranscriptCard
       data-testid="raw-tool-card"
-      aria-label={t("canonical.raw.aria", { tool: toolName })}
+      aria-label={t("canonical.raw.aria", { tool: shownName })}
       tone={isError ? "error" : "default"}
       className="font-mono text-aux"
     >
@@ -314,10 +317,10 @@ function Section({
   );
 }
 
-function formatCommandMeta(result: CommandResult): string {
+function formatCommandMeta(result: CommandResult, t: TFunction): string {
   const parts: string[] = [];
   if (typeof result.exitCode === "number")
-    parts.push(`exit ${result.exitCode}`);
+    parts.push(t("activity.row.exit", { code: result.exitCode }));
   if (result.status) parts.push(result.status);
   return parts.join(" · ");
 }

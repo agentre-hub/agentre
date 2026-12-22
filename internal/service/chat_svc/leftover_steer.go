@@ -35,6 +35,8 @@ type leftoverTurn struct {
 
 	nextUser      *chat_entity.Message // 压缩轮没有用户那一行
 	nextAssistant *chat_entity.Message
+	// releaseLive 撤销 begin 对沿用的那条流的登记(见 live_snapshot.go)。
+	releaseLive func()
 }
 
 // takeLeftover 取走 runner 里的下一批残留插话。
@@ -68,6 +70,8 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 		ctx, l.sess, l.be, l.previous, l.previous.Model, l.stream, l.pending, l.compacts())
 	if err == nil {
 		l.nextUser, l.nextAssistant = nextUser, nextAssistant
+		// 上一轮的事件循环已经退出,下一轮还没起跑:此刻先登记,中间到的快照请求由下一轮来答。
+		_, l.releaseLive = l.svc.openLiveStream(l.sess.ID, l.stream, nextAssistant.ID)
 		l.svc.emitter.Emit(ctx, l.stream, *payload)
 		return true
 	}
@@ -110,6 +114,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 // run 跑 begin 落下的那一轮,直到它(以及它收尾时再续的)结束。ctx 是这一轮的取消域,
 // finalCtx 只带 DB 句柄、不受取消影响。
 func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
+	defer l.releaseLive()
 	s := l.svc
 	if l.be.IsClaudeCode() || l.be.IsCodex() || l.be.IsPiAgent() {
 		s.permissionModes().RefreshForAutoContinue(finalCtx, l.sess)
@@ -178,6 +183,7 @@ func (t *autonomousTurnRun) runLeftover(ctx context.Context, next *leftoverTurn,
 	s.activeCancels.Store(sid, control)
 	gogo.Go(func() error {
 		defer lock.Unlock()
+		defer next.releaseLive()
 		defer s.markStreamDoneForTest(assistantID)
 		defer func() {
 			s.activeCancels.CompareAndDelete(sid, control)

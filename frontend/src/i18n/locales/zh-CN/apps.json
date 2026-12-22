@@ -15,11 +15,11 @@
       "editWithAgentDir": "请修改位于 {{directory}} 的应用「{{name}}」："
     },
     "accessRequest": {
-      "notificationTitle": "应用请求使用 agent",
-      "notificationBody": "「{{name}}」正在请求使用 agent，请确认是否允许。"
+      "notificationTitle": "应用请求使用 Agent",
+      "notificationBody": "「{{name}}」正在请求使用 Agent，请确认是否允许。"
     },
     "errors": {
-      "noAgent": "还没有可对话的 agent，请先在组织页添加。",
+      "noAgent": "还没有可对话的 Agent，请先在组织页添加。",
       "sessionNotFound": "在当前设备上找不到这条会话。"
     }
   }

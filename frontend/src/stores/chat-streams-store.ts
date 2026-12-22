@@ -18,6 +18,7 @@ import {
   appendToolPermissionRequestBlock,
   appendToolResultBlock,
   appendToolUseBlock,
+  collapsePlanUpdateBlocks,
   markAskUserQuestionAnsweredBlocks,
   markExecApprovalResolvedBlocks,
   markToolApprovalResolvedBlocks,
@@ -544,6 +545,33 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         }),
       ),
 
+    applyLiveSnapshot: (sessionId, assistantMessageId, event) => {
+      const snapshot = event.liveSnapshot;
+      if (!snapshot || !get().streams.get(sessionId)?.has(assistantMessageId)) {
+        return;
+      }
+      const row = event.assistantMessage;
+      const messageId = row?.id ?? assistantMessageId;
+      if (messageId !== assistantMessageId) {
+        // 换行的事件发在订阅之前,没收到:按收到它处理 —— 流挪到新的一行,转录重取。
+        get().consumeSteer(sessionId, assistantMessageId, {
+          kind: "steer_consumed",
+          assistantMessage: row,
+        });
+      }
+      // 缓冲里还没落表的文字都在快照之前、已含在里面:flushingSet 先让它们落下,再整体替换。
+      flushingSet((state) =>
+        updateStream(state, sessionId, messageId, (cur) => ({
+          ...cur,
+          liveBlocks: collapsePlanUpdateBlocks(snapshot.blocks),
+          liveDelta: snapshot.text ?? "",
+          liveThinking: snapshot.thinking ?? "",
+          startsEmpty: true,
+          needsSnapshot: false,
+        })),
+      );
+    },
+
     finishStream: (sessionId, assistantMessageId, event) =>
       flushingSet((state) => {
         const next = dropStream(state, sessionId, assistantMessageId);
@@ -631,6 +659,10 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
             ...cur,
             assistantMessageId: nextId,
             streamStartedAt: Date.now(),
+            // 换到的是刚建出的一行:正文从空的开始,也从头看着,不需要快照。
+            ...(event.assistantMessage
+              ? { startsEmpty: true, needsSnapshot: false }
+              : {}),
             liveDelta: "",
             liveThinking: "",
             liveBlocks: [],

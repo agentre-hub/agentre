@@ -80,7 +80,6 @@ function EngineProfilesPanel(props: {
     <SharedEngineProfilesPanel
       ports={createDesktopEngineSettingsPorts()}
       refreshSignal={refreshSignal}
-      guardDraft
       renderHeader={(actions) => <div data-testid="page-header">{actions}</div>}
       {...props}
     />

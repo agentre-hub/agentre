@@ -402,6 +402,27 @@ export function hasPluginLinkTab(plugin: PluginView): boolean {
   );
 }
 
+/**
+ * 插件启用着，却没有任何 Agent 能用它：没授权，或授权的 Agent 后端都不支持插件。
+ * 只收发通知、没有工具的插件不需要授权，不算。
+ */
+export function lacksAgentAccess(
+  plugin: PluginView,
+  agents: PluginAgentOption[],
+): boolean {
+  if (!plugin.enabled) return false;
+  if (
+    hasPluginLinkTab(plugin) &&
+    !plugin.devices.some((d) => d.tools?.some((tool) => !tool.hidden))
+  ) {
+    return false;
+  }
+  return !agents.some(
+    (agent) =>
+      agent.backendSupported && plugin.agentSyncIds.includes(agent.syncId),
+  );
+}
+
 /** 判断远程服务类插件（不能运行本地回调）。 */
 export function isRemoteOnlyPlugin(plugin: PluginView): boolean {
   if (plugin.source.type === "remote") return true;

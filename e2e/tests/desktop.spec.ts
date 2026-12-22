@@ -171,7 +171,7 @@ test.describe.serial("desktop smoke", () => {
     // 分叉点是最后一条回复 = claudecode 整段派生，不带位置。
     expect(branch.pending_fork_anchor).toBe("");
     expect(sessionMessageCounts(branch.id)).toEqual({ user: 1, assistant: 1 });
-    expect(branch.title).toBe(`${sourceTitle} · 分支`);
+    expect(branch.title).toBe(`${sourceTitle} · 分叉`);
     await expect(page.locator('[role="tab"][data-active="true"]')).toContainText(branch.title);
 
     // 复制过来的历史原样出现在新对话里。头部「分叉自」那段也写着来源标题，所以按转录

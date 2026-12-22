@@ -2090,7 +2090,8 @@ describe("App · Automations leave guard", () => {
     const nameInput = await screen.findByLabelText("Name");
     await user.clear(nameInput);
     await user.type(nameInput, "Jira saved");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    // 头部与表单末尾各有一颗「Save」，按哪颗都一样。
+    await user.click(screen.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() => {
       expect(app.UpdateAutomation).toHaveBeenCalledTimes(1);
     });

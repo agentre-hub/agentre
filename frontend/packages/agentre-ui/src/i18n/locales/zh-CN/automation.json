@@ -22,6 +22,32 @@
       "webhook": "Webhook",
       "manualOnly": "仅手动"
     },
+    "cron": {
+      "separator": "、",
+      "at": "{{days}} {{times}}",
+      "recurring": "{{days}} {{pattern}}",
+      "window": "{{days}} {{from}}–{{to}} {{pattern}}",
+      "inTimezone": "{{text}}（{{timezone}}）",
+      "everyDay": "每天",
+      "workdays": "工作日",
+      "weekend": "周末",
+      "weekdays": "每周{{weekdays}}",
+      "days": "每月 {{days}} 日",
+      "daysOrWeekdays": "每月 {{days}} 日或每周{{weekdays}}",
+      "everyMinute": "每分钟",
+      "everyMinutes": "每 {{step}} 分钟",
+      "everyHour": "每小时第 {{minutes}} 分",
+      "everyHours": "每 {{step}} 小时一次，第 {{minute}} 分",
+      "weekdayNames": {
+        "mon": "一",
+        "tue": "二",
+        "wed": "三",
+        "thu": "四",
+        "fri": "五",
+        "sat": "六",
+        "sun": "日"
+      }
+    },
     "status": {
       "disabled": "停用",
       "neverRun": "未运行",
@@ -43,6 +69,7 @@
       "execOn": "由 {{device}} 执行",
       "runNow": "立即运行",
       "saveAndRun": "保存并运行",
+      "runNeedsName": "填写名称后可以运行",
       "enable": "启用",
       "disable": "停用",
       "more": "更多操作",
@@ -83,8 +110,7 @@
         "title": "触发",
         "cron": "cron 表达式",
         "timezone": "时区",
-        "cronInvalid": "无效",
-        "nextRunNone": "下次 —"
+        "cronInvalid": "无效"
       },
       "webhook": {
         "loginRequired": "需要登录账号才能启用 Webhook",
@@ -126,10 +152,11 @@
         "secretStoredOnExecDevice": "仅保存在执行设备上",
         "removeEnv": "删除环境变量",
         "secretMissingOnDevice": "需在 {{device}} 上填写",
-        "secretMissing": "需在执行设备上填写"
+        "secretMissing": "需在执行设备上填写",
+        "secretMissingLocal": "还没填"
       },
       "dryRun": {
-        "exitCode": "exit {{code}}",
+        "exitCode": "退出码 {{code}}",
         "itemSummary": "{{total}} 条，{{fresh}} 条新",
         "noSideEffects": "未保存、未调用 Agent",
         "timedOut": "脚本超时",

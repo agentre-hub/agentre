@@ -38,10 +38,24 @@ const (
 	BasePushProblemInspectFailed    = "inspect_failed"
 )
 
+// 上游同步失败的原因码，由共享 UI 按语言翻译展示；前四个沿用服务端的分类。
+const (
+	SyncFailDiverged       = "diverged"
+	SyncFailAuth           = "auth_failed"
+	SyncFailNetwork        = "network"
+	SyncFailRejected       = "rejected"
+	SyncFailQuota          = "quota_exceeded"
+	SyncFailPrivateAddress = "private_address"
+	SyncFailBaseMissing    = "base_missing"
+)
+
 // SyncStatus 描述最近一次上游同步结果。
 type SyncStatus struct {
-	At     int64  `json:"at"`
-	OK     bool   `json:"ok"`
+	At int64 `json:"at"`
+	OK bool  `json:"ok"`
+	// Code 是失败原因码（SyncFail*），服务端没给分类时为空。
+	Code string `json:"code,omitempty"`
+	// Reason 是服务端记录的原文，只供排查。
 	Reason string `json:"reason,omitempty"`
 }
 

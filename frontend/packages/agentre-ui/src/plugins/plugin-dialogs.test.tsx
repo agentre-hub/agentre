@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -180,6 +180,73 @@ describe("AddPluginDialog", () => {
     });
     expect(onAdded).toHaveBeenCalledWith(sampleGithubPlugin);
   });
+
+  it("Given the typed source has moved on to the confirmation step, When the backdrop is clicked, Then the dialog stays open", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <AddPluginDialog
+        open
+        onOpenChange={onOpenChange}
+        devices={sampleDevices}
+        port={createMockPluginsPort()}
+        onAdded={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("tab", { name: /Git/i }));
+    await userEvent.type(
+      screen.getByLabelText(/Repository URL/i),
+      "https://github.com/acme/demo",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await screen.findByText(/Demo Git Plugin/);
+
+    // 输入框已经随第一步卸载，只看输入框会以为什么都没填。
+    fireEvent.pointerDown(
+      document.querySelector('[data-slot="dialog-shell-overlay"]')!,
+      { button: 0 },
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["source_dir_not_found", /directory doesn't exist/i],
+    ["source_manifest_missing", /no plugin\.json/i],
+    ["manifest_invalid", /manifest/i],
+    // 人就在插件页，兜底也不能让他「到插件页检查」。
+    ["plugin_failed", /something went wrong/i],
+  ])(
+    "Given inspecting the source fails with %s, Then the dialog says what is wrong and keeps the raw text behind details",
+    async (code, message) => {
+      const raw = "open /tmp/x: no such file or directory";
+      const port = createMockPluginsPort({
+        inspectPluginSource: vi.fn(async () => {
+          throw Object.assign(new Error(raw), { code });
+        }),
+      });
+      render(
+        <AddPluginDialog
+          open
+          onOpenChange={vi.fn()}
+          devices={sampleDevices}
+          port={port}
+          onAdded={vi.fn()}
+        />,
+      );
+      await userEvent.click(screen.getByRole("tab", { name: /Git/i }));
+      await userEvent.type(
+        screen.getByLabelText(/Repository URL/i),
+        "https://github.com/acme/demo",
+      );
+      await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(alert).not.toHaveTextContent(/Plugins page/i);
+      expect(alert).not.toHaveTextContent(raw);
+      await userEvent.click(screen.getByRole("button", { name: /details/i }));
+      expect(alert).toHaveTextContent(raw);
+    },
+  );
 
   it("Given remote source submission fails with duplicate key, Then friendly error is displayed", async () => {
     const port = createMockPluginsPort({

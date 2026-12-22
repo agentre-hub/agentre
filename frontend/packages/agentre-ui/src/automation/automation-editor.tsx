@@ -21,12 +21,14 @@ import {
 } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
+import { useTouch } from "../ui/touch";
 import { AutomationSourceCard } from "./automation-source-card";
 import { AutomationWebhookBlock } from "./automation-webhook-block";
 import {
   AUTOMATION_TIMEZONES,
   type AutomationEditorProps,
 } from "./editor-types";
+import { describeAutomationCron } from "./cron-description";
 import { formatAutomationClock } from "./format";
 import { AutomationSectionCard } from "./section-card";
 
@@ -77,6 +79,7 @@ export function AutomationEditor({
   const nameId = React.useId();
   const execDeviceId = React.useId();
   const cronId = React.useId();
+  const cronHintId = React.useId();
   const timezoneId = React.useId();
   const promptId = React.useId();
   const promptRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -115,7 +118,7 @@ export function AutomationEditor({
           time: formatAutomationClock(nextRunAt),
         });
       }
-      return t("automation.editor.trigger.nextRunNone");
+      return undefined;
     }
     if (draft.webhookEnabled) {
       return t("automation.trigger.webhook");
@@ -123,6 +126,15 @@ export function AutomationEditor({
     return t("automation.trigger.manualOnly");
   }, [draft.schedule.enabled, draft.webhookEnabled, cronValid, nextRunAt, t]);
 
+  const cronDescription = cronValid
+    ? describeAutomationCron(draft.schedule.cron, t)
+    : null;
+
+  // 清单里选着的那台说了算；没有清单（未登录）时，能填密钥的就是执行设备本身。
+  const execDeviceIsLocal =
+    selectedExecDevice?.isCurrent ?? (secretsEditable && !execDeviceRemoved);
+
+  const touch = useTouch();
   const hasItemsContext =
     Boolean(draft.source?.enabled) || draft.webhookEnabled;
   const variableChips = hasItemsContext
@@ -269,6 +281,9 @@ export function AutomationEditor({
                   value={draft.schedule.cron}
                   disabled={controlsDisabled}
                   aria-invalid={Boolean(errors?.cron) || !cronValid}
+                  aria-describedby={
+                    cronDescription && !errors?.cron ? cronHintId : undefined
+                  }
                   onChange={(e) =>
                     onChange({
                       ...draft,
@@ -280,6 +295,13 @@ export function AutomationEditor({
                 {errors?.cron ? (
                   <p role="alert" className="text-2xs text-destructive-text">
                     {errors.cron}
+                  </p>
+                ) : cronDescription ? (
+                  <p
+                    id={cronHintId}
+                    className="w-44 text-2xs text-muted-foreground"
+                  >
+                    {cronDescription.text}
                   </p>
                 ) : null}
               </div>
@@ -345,6 +367,7 @@ export function AutomationEditor({
         dryRun={dryRun}
         secretsEditable={secretsEditable}
         execDeviceName={selectedExecDevice?.name}
+        execDeviceIsLocal={execDeviceIsLocal}
         lastCheckedAt={lastCheckedAt}
         now={currentNow}
         errors={errors}
@@ -449,7 +472,10 @@ export function AutomationEditor({
               disabled={controlsDisabled}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertVariableAtCaret(token)}
-              className="cursor-pointer rounded-full bg-button-fill px-2 py-0.5 font-mono text-3xs text-muted-foreground transition-colors hover:bg-button-fill-hover hover:text-foreground focus-visible:focus-outline disabled:cursor-not-allowed disabled:opacity-50"
+              className={cn(
+                "cursor-pointer rounded-full bg-button-fill px-2 py-0.5 font-mono text-3xs text-muted-foreground transition-colors hover:bg-button-fill-hover hover:text-foreground focus-visible:focus-outline disabled:cursor-not-allowed disabled:opacity-50",
+                touch && "min-h-11 px-3 text-xs",
+              )}
             >
               {token}
             </button>

@@ -13,13 +13,16 @@ import {
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
+import { useTouch } from "../ui/touch";
 
 import { fileIconFor, formatFileSize } from "./attachments";
 import { DeliverableDocCard } from "./deliverable-doc";
 import { DeliverableFileCard } from "./deliverable-file";
 import { DeliverableImageCard } from "./deliverable-image";
 import { isAttachmentAnchor, threadMatchesDeliverable } from "./outdated";
-import { notifyPortError, type ThreadUi } from "./thread";
+import { useNotifyFailure } from "./failure";
+import { type ThreadUi } from "./thread";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type {
   DeliverableAttachment,
   DiffRange,
@@ -59,6 +62,7 @@ export function AttachmentInlineDetail({
   onSwitchToIncremental?: () => void;
 }) {
   const itemThreads = threads.filter((c) => threadMatchesDeliverable(c, item));
+  const notifyFailure = useNotifyFailure(ports);
 
   if (item.kind === "image") {
     return (
@@ -88,7 +92,7 @@ export function AttachmentInlineDetail({
           ports.updateDraft(review.id, tid, body, atts)
         }
         onDeleteDraft={(tid) =>
-          notifyPortError(ports.deleteDraft(review.id, tid))
+          notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
         }
         onReply={(tid, input) => ports.reply(review.id, tid, input)}
         onResolve={(tid, res) => ports.resolveThread(review.id, tid, res)}
@@ -126,7 +130,7 @@ export function AttachmentInlineDetail({
           ports.updateDraft(review.id, tid, body, atts)
         }
         onDeleteDraft={(tid) =>
-          notifyPortError(ports.deleteDraft(review.id, tid))
+          notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
         }
         onReply={(tid, input) => ports.reply(review.id, tid, input)}
         onResolve={(tid, res) => ports.resolveThread(review.id, tid, res)}
@@ -159,7 +163,7 @@ export function AttachmentInlineDetail({
         ports.updateDraft(review.id, tid, body, atts)
       }
       onDeleteDraft={(tid) =>
-        notifyPortError(ports.deleteDraft(review.id, tid))
+        notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
       }
       onReply={(tid, input) => ports.reply(review.id, tid, input)}
       onResolve={(tid, res) => ports.resolveThread(review.id, tid, res)}
@@ -199,6 +203,7 @@ export function AttachmentSection({
   onSwitchToIncremental?: () => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
 
   // 较早轮次被移除但仍有讨论的附件不在 items 里，合成为已删除占位项，保证侧边栏也可见可展开。
   const removedPlaceholders: DeliverableAttachment[] = [];
@@ -277,6 +282,7 @@ export function AttachmentSection({
                 className={cn(
                   "group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg bg-field-fill text-left transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
                   active && "bg-primary-soft",
+                  isTouch && "min-h-11",
                 )}
               >
                 <div className="relative flex h-24 w-full items-center justify-center overflow-hidden bg-muted/40">
@@ -356,6 +362,7 @@ export function AttachmentSection({
                 className={cn(
                   "inline-flex max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
                   active && "bg-primary-soft text-primary-text",
+                  isTouch && "min-h-11",
                 )}
               >
                 <Icon
@@ -404,7 +411,10 @@ export function AttachmentSection({
               size="icon-xs"
               aria-label={t("review.thread.collapse")}
               onClick={() => onExpandedChange(null)}
-              className="cursor-pointer text-muted-foreground hover:text-foreground"
+              className={cn(
+                "cursor-pointer text-muted-foreground hover:text-foreground",
+                isTouch && TOUCH_ICON_BUTTON,
+              )}
             >
               <X className="size-3.5" aria-hidden="true" />
             </Button>

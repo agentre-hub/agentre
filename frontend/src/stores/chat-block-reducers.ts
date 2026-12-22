@@ -122,6 +122,20 @@ export function upsertPlanBlock(
     : [...blocks, nextBlock];
 }
 
+/** collapsePlanUpdateBlocks 让一整份块列表符合 upsertPlanBlock 的规则:只留最新那张计划。 */
+export function collapsePlanUpdateBlocks(
+  blocks: ChatBlockData[],
+): ChatBlockData[] {
+  const isPlanUpdate = (b: ChatBlockData) =>
+    b.type === "plan" && b.canonical?.kind === "plan.update";
+  const latest = blocks[findLastBlockIndex(blocks, isPlanUpdate)];
+  if (!latest) return blocks;
+  const at = blocks.findIndex(isPlanUpdate);
+  return blocks.flatMap((b, i) =>
+    isPlanUpdate(b) ? (i === at ? [latest] : []) : [b],
+  );
+}
+
 /**
  * mergeSubagentMetaBlocks 把 subagent_started/progress/done/model 事件携带的元数据合并
  * 到对应外层 Agent tool_use block 上(按 toolUseId 匹配最近一个)。字段做浅 merge;runs

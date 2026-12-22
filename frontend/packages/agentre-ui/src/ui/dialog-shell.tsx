@@ -35,6 +35,7 @@ import { useUiTranslation } from "../i18n";
 import { Button } from "./button";
 import { OpenerKeeper, focusOpenerOnClose } from "./dialog";
 import { useTouch } from "./touch";
+import { useTypedGuard } from "./typed-guard";
 import { cn } from "../lib/utils";
 
 export type DialogShellSize = "sm" | "md" | "lg";
@@ -55,8 +56,8 @@ export interface DialogShellProps {
   /** busy 期间不许 Esc / 点遮罩关窗（规范 5）。 */
   busy?: boolean;
   /**
-   * 表单里有还没提交的草稿：点遮罩不关窗，Esc 与 × 照常（规范 5）。草稿算不算
-   * 「有」由调用方判定 —— 外壳不知道哪几格是初值。不给就和以前一样。
+   * 表单里有还没提交的草稿：点遮罩不关窗，Esc 与 × 照常（规范 5）。不给时自动判断
+   * ——打过字就算（见 typed-guard.ts）；给了以它为准，即时保存的弹窗传 `false`。
    */
   dirty?: boolean;
   danger?: boolean;
@@ -79,7 +80,7 @@ export function DialogShell({
   onOpenChange,
   size = "md",
   busy = false,
-  dirty = false,
+  dirty,
   danger = false,
   className,
   onSubmit,
@@ -88,17 +89,20 @@ export function DialogShell({
 }: DialogShellProps) {
   const isTouch = useTouch(touch);
   const openerRef = React.useRef<HTMLElement | null>(null);
+  const guard = useTypedGuard(dirty);
   const blockWhileBusy = React.useCallback(
-    (event: { preventDefault: () => void }) => {
+    (event: KeyboardEvent) => {
       if (busy) event.preventDefault();
+      guard.blockImeEscape(event);
     },
-    [busy],
+    [busy, guard],
   );
   const blockOutsideWhileBusyOrDirty = React.useCallback(
-    (event: { preventDefault: () => void }) => {
-      if (busy || dirty) event.preventDefault();
+    (event: Event) => {
+      if (busy) event.preventDefault();
+      guard.blockOutside(event);
     },
-    [busy, dirty],
+    [busy, guard],
   );
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -114,6 +118,8 @@ export function DialogShell({
           onEscapeKeyDown={blockWhileBusy}
           onPointerDownOutside={blockOutsideWhileBusyOrDirty}
           onInteractOutside={blockOutsideWhileBusyOrDirty}
+          onFocusCapture={guard.onFocusCapture}
+          onInputCapture={guard.onInputCapture}
           onCloseAutoFocus={
             isTouch
               ? (event) => focusOpenerOnClose(event, openerRef)

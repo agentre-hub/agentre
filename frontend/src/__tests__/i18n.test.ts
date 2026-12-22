@@ -53,7 +53,7 @@ function walkSourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== "__tests__" && entry.name !== "i18n") {
+      if (!["__tests__", "__testing__", "i18n"].includes(entry.name)) {
         walkSourceFiles(fullPath, out);
       }
       continue;

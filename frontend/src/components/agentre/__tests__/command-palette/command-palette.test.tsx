@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -8,6 +8,8 @@ import type { AgentSlim } from "@/hooks/use-chat-agents";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
 
 // 直接 mock 整个 useChatAgents hook —— 避开 Wails 模块多层 mock 的解析路径风险。
 const hookMocks = vi.hoisted(() => ({
@@ -61,6 +63,8 @@ const MOCK_AGENTS = [
 
 beforeEach(() => {
   useCommandPaletteStore.setState({ open: false });
+  useSessionMetaStore.getState().__reset();
+  useSessionStatusStore.setState({ statuses: new Map() });
   useChatTabsStore.setState({ tabs: [], activeTabId: null });
   hookMocks.useChatAgents.mockReturnValue({
     agents: MOCK_AGENTS,
@@ -101,6 +105,49 @@ describe("CommandPalette", () => {
     );
     expect(await screen.findByText("年度报告 v2")).toBeInTheDocument();
     expect(screen.getByText("周报草稿")).toBeInTheDocument();
+  });
+
+  it("Given a finished session nobody has read, Then its row says Unread like the sidebar, not Waiting", async () => {
+    useSessionMetaStore.getState().bulkUpsert([
+      [101, { title: "年度报告 v2", lastMessageAt: 100, lastReadAt: 100 }],
+      [102, { title: "周报草稿", lastMessageAt: 100, lastReadAt: 1 }],
+    ]);
+    useSessionStatusStore
+      .getState()
+      .bulkUpsert([[101, { agentStatus: "running", needsAttention: false }]]);
+    renderPalette();
+    act(() => useCommandPaletteStore.getState().setOpen(true));
+    const row = async (title: string) =>
+      (await screen.findByText(title)).closest<HTMLElement>("[cmdk-item]")!;
+
+    const unread = await row("周报草稿");
+    expect(within(unread).getByText("Unread")).toBeInTheDocument();
+    expect(within(unread).queryByText("Waiting")).toBeNull();
+    expect(
+      (await row("年度报告 v2")).querySelector('[data-slot="status-mark"]'),
+    ).toHaveAttribute("data-state", "running");
+  });
+
+  it("Given the palette opens, Then only the session group says it is sorted active-first", async () => {
+    renderPalette();
+    act(() => useCommandPaletteStore.getState().setOpen(true));
+    await screen.findByText("年度报告 v2");
+    expect(screen.getAllByText(/Active first/)).toHaveLength(1);
+
+    act(() => useCommandPaletteStore.getState().setOpen(false));
+    act(() => useCommandPaletteStore.getState().openWith("> "));
+    await screen.findByText("New agent");
+    expect(screen.queryByText(/Active first/)).toBeNull();
+  });
+
+  it("Given a query nothing matches, Then it says so without claiming only sessions were searched", async () => {
+    renderPalette();
+    act(() => useCommandPaletteStore.getState().setOpen(true));
+    await userEvent.type(
+      await screen.findByPlaceholderText("Search sessions..."),
+      "zzqqxx",
+    );
+    expect(await screen.findByText("No matches")).toBeInTheDocument();
   });
 
   it("filters by pinyin (ndbg → 年度报告)", async () => {

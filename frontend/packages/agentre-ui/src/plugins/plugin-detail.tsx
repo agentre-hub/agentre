@@ -15,6 +15,7 @@ import {
   SegmentedControlItem,
 } from "../ui/segmented-control";
 import { Switch } from "../ui/switch";
+import { PageHeaderFrame, usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   PluginErrorText,
   extractErrorInfo,
@@ -32,6 +33,7 @@ import { UninstallPluginDialog } from "./uninstall-plugin-dialog";
 import { UpdatePluginDiffDialog } from "./update-plugin-diff-dialog";
 import {
   hasPluginLinkTab,
+  lacksAgentAccess,
   type PluginAgentOption,
   type PluginDeviceOption,
   type PluginView,
@@ -65,8 +67,11 @@ export function PluginDetail({
   onUninstalled,
 }: PluginDetailProps) {
   const { t } = useUiTranslation();
+  const headerSlot = usePageHeaderSlot();
   const showLinkTab = hasPluginLinkTab(plugin);
+  const noAccess = lacksAgentAccess(plugin, agents);
   const [tab, setTab] = React.useState<DetailTab>("setup");
+  const tabListRef = React.useRef<HTMLDivElement>(null);
   const [toggling, setToggling] = React.useState(false);
   const [headerError, setHeaderError] =
     React.useState<ResolvePluginErrorInput | null>(null);
@@ -93,6 +98,14 @@ export function PluginDetail({
   const effectiveTab: DetailTab =
     tab === "link" && !showLinkTab ? "setup" : tab;
 
+  const openGrants = () => {
+    setTab("grants");
+    // 被点的那个入口随「设置」页签一起卸载，焦点要落到新页签上。
+    tabListRef.current
+      ?.querySelector<HTMLElement>('[data-value="grants"]')
+      ?.focus();
+  };
+
   const firstOnlineDevice = React.useMemo(
     () => plugin.devices.find((d) => d.online) ?? devices.find((d) => d.online),
     [devices, plugin.devices],
@@ -117,21 +130,61 @@ export function PluginDetail({
     }
   };
 
-  return (
+  const moreMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-7"
+          aria-label={t("plugins.actions.more")}
+        >
+          <MoreHorizontal className="size-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {firstOnlineDevice ? (
+          <DropdownMenuItem
+            onSelect={() =>
+              setLogDevice({
+                fingerprint: firstOnlineDevice.fingerprint,
+                name: firstOnlineDevice.name,
+              })
+            }
+          >
+            <Terminal className="size-3.5" aria-hidden="true" />
+            {t("plugins.log.view")}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem
+          className="text-destructive-text focus:text-destructive-text"
+          onSelect={() => setUninstallOpen(true)}
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+          {t("plugins.actions.uninstall")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const page = (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-sheet">
       <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5 px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 flex-1 items-start gap-3">
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-8 shrink-0 md:hidden"
-              aria-label={t("plugins.backToList")}
-              onClick={onBack}
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
-            </Button>
+            {headerSlot ? null : (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-8 shrink-0 md:hidden"
+                aria-label={t("plugins.backToList")}
+                onClick={onBack}
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />
+              </Button>
+            )}
 
             <PluginIcon
               name={plugin.name}
@@ -142,9 +195,11 @@ export function PluginDetail({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="break-words text-sm font-semibold text-foreground">
-                  {plugin.name}
-                </h1>
+                {headerSlot ? null : (
+                  <h1 className="break-words text-sm font-semibold text-foreground">
+                    {plugin.name}
+                  </h1>
+                )}
                 <span className="font-mono text-2xs text-muted-foreground">
                   v{plugin.version}
                 </span>
@@ -191,41 +246,7 @@ export function PluginDetail({
               onCheckedChange={(checked) => void handleToggleEnabled(checked)}
             />
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="size-7"
-                  aria-label={t("plugins.actions.more")}
-                >
-                  <MoreHorizontal className="size-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {firstOnlineDevice ? (
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      setLogDevice({
-                        fingerprint: firstOnlineDevice.fingerprint,
-                        name: firstOnlineDevice.name,
-                      })
-                    }
-                  >
-                    <Terminal className="size-3.5" aria-hidden="true" />
-                    {t("plugins.log.view")}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  className="text-destructive-text focus:text-destructive-text"
-                  onSelect={() => setUninstallOpen(true)}
-                >
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                  {t("plugins.actions.uninstall")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {headerSlot ? null : moreMenu}
           </div>
         </div>
 
@@ -239,6 +260,7 @@ export function PluginDetail({
         ) : null}
 
         <SegmentedControl
+          ref={tabListRef}
           value={effectiveTab}
           onValueChange={(next) => setTab(next as DetailTab)}
           aria-label={t("plugins.detailTabsLabel")}
@@ -268,6 +290,14 @@ export function PluginDetail({
             aria-controls="plugin-panel-grants"
           >
             {t("plugins.tabs.grants")}
+            {noAccess ? (
+              <span
+                role="img"
+                aria-label={t("plugins.grants.nobody")}
+                title={t("plugins.grants.nobody")}
+                className="size-1.5 shrink-0 rounded-full bg-status-waiting"
+              />
+            ) : null}
           </SegmentedControlItem>
         </SegmentedControl>
 
@@ -291,6 +321,7 @@ export function PluginDetail({
                 })
               }
               onOpenLog={(dev) => setLogDevice(dev)}
+              onOpenGrants={noAccess ? openGrants : undefined}
             />
           ) : effectiveTab === "link" ? (
             <PluginLinkTab
@@ -384,5 +415,10 @@ export function PluginDetail({
         onUninstalled={onUninstalled}
       />
     </div>
+  );
+  return (
+    <PageHeaderFrame title={plugin.name} onBack={onBack} actions={moreMenu}>
+      {page}
+    </PageHeaderFrame>
   );
 }

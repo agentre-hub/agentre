@@ -1,6 +1,7 @@
 {
   "plugins": {
     "title": "插件",
+    "loadFailed": "没能读取插件",
     "searchPlaceholder": "搜索插件",
     "backToList": "返回插件列表",
     "detailTabsLabel": "插件详情页签",
@@ -10,7 +11,7 @@
     "selectPrompt": "从左侧选择一个插件查看设置，或浏览市场添加新能力。",
     "empty": {
       "title": "还没有插件",
-      "description": "安装插件让 agent 连接外部服务，或在聊天软件里收发通知与审批。",
+      "description": "安装插件让 Agent 连接外部服务，或在聊天软件里收发通知与审批。",
       "browseMarket": "逛市场",
       "addManually": "手动添加"
     },
@@ -81,10 +82,10 @@
       "eventsHeading": "通知事件",
       "includeBody": "通知里带上回答正文",
       "callbacksHeading": "从 {{name}} 可以做",
-      "createAgentsLabel": "允许开启会话的 agent",
-      "defaultAgentLabel": "默认 agent（必选）",
-      "defaultAgentPlaceholder": "选择默认 agent",
-      "selectCreateAgentRequired": "开启「开新会话」时，请至少勾选一个可用的 agent 并指定默认 agent。",
+      "createAgentsLabel": "允许开启会话的 Agent",
+      "defaultAgentLabel": "默认 Agent（必选）",
+      "defaultAgentPlaceholder": "选择默认 Agent",
+      "selectCreateAgentRequired": "开启「开新会话」时，请至少勾选一个可用的 Agent 并指定默认 Agent。",
       "saveCreate": "保存开新会话设置"
     },
     "tools": {
@@ -100,8 +101,9 @@
       }
     },
     "grants": {
-      "heading": "哪些 agent 可以用",
-      "empty": "还没有可授权的 agent。",
+      "heading": "哪些 Agent 可以用",
+      "nobody": "还没有 Agent 能用",
+      "empty": "还没有可授权的 Agent。",
       "unsupportedBackend": "这个后端不支持插件"
     },
     "memberBlock": {
@@ -122,7 +124,7 @@
       "configSaved": "配置已保存",
       "linkUpdated": "通知与回复设置已更新",
       "toolModesUpdated": "工具权限已更新",
-      "grantsUpdated": "agent 授权已更新"
+      "grantsUpdated": "Agent 授权已更新"
     },
     "confirm": {
       "publisher": "发布者",
@@ -135,7 +137,7 @@
       "callbacksTitle": "能够回调的操作",
       "unreviewedWarning": "该来源未经官方审核，请确认你信任其作者与代码。",
       "subprocessWarning": "它会以你的系统用户身份运行，能读写文件与访问网络，没有沙箱隔离。",
-      "usesAgentsWarning": "这个应用可能会请求使用你的 agent 并在后台消耗额度，首次请求前会向你确认。",
+      "usesAgentsWarning": "这个应用可能会请求使用你的 Agent 并在后台消耗额度，首次请求前会向你确认。",
       "pickDevice": "运行设备"
     },
     "secrets": {
@@ -226,6 +228,9 @@
       "connectFailed": "连接或启动失败。",
       "crashLoop": "插件进程在 10 分钟内多次退出，已停止重连。",
       "manifestInvalid": "插件清单格式无效，请检查 plugin.json 后重试。",
+      "sourceDirNotFound": "找不到这个目录，请检查路径。",
+      "sourceManifestMissing": "这个目录里没有 plugin.json，它不是插件目录。",
+      "sourceInvalid": "仓库地址或子目录不对，请检查后重试。",
       "pathTraversal": "插件包含越界路径或指向目录外的符号链接，已拒绝安装。",
       "checksumMismatch": "文件校验值不匹配，已拒绝安装，请检查来源后重试。",
       "duplicateKey": "同一账号内已存在同标识的插件，请先卸载已有的插件后再安装。",
@@ -242,7 +247,7 @@
       "disabled": "该插件已停用，无法调用工具，请先在插件页启用。",
       "notFound": "设备上未安装该插件，无法调用工具，请到插件页检查状态。",
       "unavailable": "该插件当前不可用，请到插件页检查状态后重试。",
-      "wrongDevice": "该插件固定在另一台设备上且当前不可达，请检查设备在线状态。",
+      "wrongDevice": "该插件固定在另一台设备上且现在连不上，请检查那台设备是否在线。",
       "toolNotFound": "未找到该插件工具，插件可能已更新，请刷新后重试。",
       "toolOff": "该工具已关闭，如需使用请在插件设置里开启。",
       "agentNotGranted": "当前成员未获得该插件的授权，无法调用工具，请先在插件授权里开启。",

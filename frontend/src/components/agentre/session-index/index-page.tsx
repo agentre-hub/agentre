@@ -32,7 +32,7 @@ import { useNewChatContextStore } from "@/stores/new-chat-context-store";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 
-import { SessionsPopover } from "../sessions-popover";
+import { SessionsPopover, popoverItemFromLite } from "../sessions-popover";
 import { agentIdentityOf } from "../use-agent-identity";
 import * as WailsApp from "../../../../wailsjs/go/app/App";
 import type { app } from "../../../../wailsjs/go/models";
@@ -368,12 +368,7 @@ export function SessionIndexPage() {
                 limit,
               } as never);
               return {
-                sessions: (resp?.sessions ?? []).map((x) => ({
-                  id: x.id,
-                  title: x.title ?? "",
-                  status: x.status ?? "idle",
-                  lastMessageAt: x.lastMessageAt ?? 0,
-                })),
+                sessions: (resp?.sessions ?? []).map(popoverItemFromLite),
                 total: resp?.total ?? 0,
                 hasMore: resp?.hasMore ?? false,
               };
@@ -400,12 +395,7 @@ export function SessionIndexPage() {
               limit,
             } as never);
             return {
-              sessions: (resp?.sessions ?? []).map((x) => ({
-                id: x.id,
-                title: x.title ?? "",
-                status: x.status ?? "idle",
-                lastMessageAt: x.lastMessageAt ?? 0,
-              })),
+              sessions: (resp?.sessions ?? []).map(popoverItemFromLite),
               total: resp?.total ?? 0,
               hasMore: resp?.hasMore ?? false,
             };

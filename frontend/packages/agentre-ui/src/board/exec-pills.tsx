@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
-import { TASK_PILL_CLASS } from "./task-form-pills";
+import { useTaskPillClass } from "./task-form-pills";
 import type {
   BoardAgentOption,
   DevicePort,
@@ -32,13 +32,9 @@ export interface TaskExecPillsProps {
 
 /** 未选 Agent 时那几颗禁用 pill：形状照旧在，只是按不动。 */
 function DisabledPill({ testId, label }: { testId: string; label: string }) {
+  const pillClass = useTaskPillClass();
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      disabled
-      className={TASK_PILL_CLASS}
-    >
+    <button type="button" data-testid={testId} disabled className={pillClass}>
       <span className="truncate text-muted-foreground">{label}</span>
     </button>
   );
@@ -65,8 +61,9 @@ export function TaskExecPills({
 }: TaskExecPillsProps) {
   const { t } = useUiTranslation();
   const agent = agentOptions.find((option) => option.id === agentId);
+  const pillClass = useTaskPillClass();
   const context = {
-    className: TASK_PILL_CLASS,
+    className: pillClass,
     agentId: agentId ?? 0,
     projectId,
     disabled,
@@ -80,7 +77,7 @@ export function TaskExecPills({
             type="button"
             data-testid="task-pill-agent"
             disabled={disabled}
-            className={TASK_PILL_CLASS}
+            className={pillClass}
           >
             {agent ? (
               <AgentAvatar

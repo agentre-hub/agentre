@@ -244,4 +244,23 @@ describe("ThinkingBlock", () => {
       expect(screen.getByText("· 9s · 3 chars")).toBeInTheDocument();
     });
   });
+
+  describe("markdown", () => {
+    const text = "**先看入口**\n\n- 第一步\n- 第二步";
+
+    it("Given the full thought, When it is expanded, Then it is rendered as markdown", () => {
+      render(<ThinkingBlock text={text} streaming={false} />);
+      fireEvent.click(screen.getByRole("button"));
+      expect(screen.getByText("先看入口").tagName).toBe("STRONG");
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    });
+
+    it("Given it is still streaming, Then the raw text is shown", () => {
+      const { container } = render(<ThinkingBlock text={text} streaming />);
+      expect(
+        container.querySelector('[data-slot="thinking-streaming-body"]'),
+      ).toHaveTextContent("**先看入口**");
+      expect(container.querySelector("strong")).toBeNull();
+    });
+  });
 });

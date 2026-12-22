@@ -90,6 +90,10 @@ export type MemoryRowProps = {
   onSave: (draft: MemoryDraft) => Promise<MemoryWriteResult>;
   onAction: (action: MemoryRowAction) => Promise<MemoryWriteResult>;
   moveTargets: MemoryMoveTarget[];
+  /** 这一条上次没写完的内容；编辑从它开始。 */
+  draft?: MemoryDraft;
+  /** 编辑内容变了；改回条目原文时给 null（没有东西要留）。 */
+  onDraftChange?: (draft: MemoryDraft | null) => void;
   /** 「超出预算，本次不带」组里的行变淡。 */
   dimmed?: boolean;
 };
@@ -115,4 +119,7 @@ export type MemoryEntryGroupsProps = {
   onSave: (id: number, draft: MemoryDraft) => Promise<MemoryWriteResult>;
   onAction: (id: number, action: MemoryRowAction) => Promise<MemoryWriteResult>;
   moveTargetsFor: (entry: MemoryEntryView) => MemoryMoveTarget[];
+  /** 见 `MemoryRowProps.draft` / `onDraftChange`。 */
+  draftFor?: (id: number) => MemoryDraft | undefined;
+  onDraftChange?: (id: number, draft: MemoryDraft | null) => void;
 };

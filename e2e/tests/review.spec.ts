@@ -361,6 +361,11 @@ test.describe.serial("review module e2e", () => {
     const mergeBtn = page.getByTestId("review-merge");
     await expect(mergeBtn).toBeVisible();
     await mergeBtn.click();
+    // 还有没解决的讨论，合并前先确认一次。
+    await page
+      .getByRole("dialog", { name: "Merge into main?" })
+      .getByRole("button", { name: "Squash and merge" })
+      .click();
     await expect.poll(() => reviewByTitle(reviewTitle)?.review_status).toBe("merged");
 
     // 7. 校验基线分支包含合并提交、工作区与 HEAD 完全未动、关联任务进入已完成、会话收到合并通知。
@@ -778,7 +783,8 @@ test.describe.serial("review module e2e", () => {
     await addPierreLineComment(diffHost, 3, "Include min and max values in the error message.");
     await page.getByTestId("review-submit-open").click();
     await page.getByTestId("submit-form").getByTestId("review-request-changes").click();
-    await expect(diffHost.getByTestId("review-thread")).toBeVisible();
+    // 提交落定后评论才从「待提交」变成已发出；截图要的是已发出的样子。
+    await expect(diffHost.getByTestId("review-thread").getByText("Resolve")).toBeVisible();
     await expect.poll(() => runningSessionCount()).toBe(0);
 
     const setTheme = async (theme: "light" | "dark") => {

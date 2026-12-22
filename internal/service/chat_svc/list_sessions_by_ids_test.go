@@ -106,3 +106,21 @@ func TestListSessionsByIDs_PopulatesTurnOriginFromLookup(t *testing.T) {
 	assert.Equal(t, &agentruntime.TurnOrigin{Kind: "app", Name: "状态面板"}, got.Sessions[0].Origin)
 	assert.Nil(t, got.Sessions[1].Origin)
 }
+
+// Given 一条从别的对话分出来的会话，When 取会话索引行，Then 行上标着它是分叉来的
+// （标题只差末尾的后缀，列表与标签截断后分不清哪条是原来的），普通会话不带。
+func TestListSessionsByIDs_MarksForkedSessions(t *testing.T) {
+	repo := withMockSessionRepo(t)
+	ctx := context.Background()
+	repo.EXPECT().FindByIDs(ctx, []int64{20, 21}).Return([]*chat_entity.Session{
+		{ID: 20, AgentID: 3, Title: "原标题"},
+		{ID: 21, AgentID: 3, Title: "原标题 · 分支", ForkedFromSessionID: 20},
+	}, nil)
+
+	svc := &chatSvc{}
+	got, err := svc.ListSessionsByIDs(ctx, &ListSessionsByIDsRequest{IDs: []int64{20, 21}})
+	require.NoError(t, err)
+	require.Len(t, got.Sessions, 2)
+	assert.False(t, got.Sessions[0].Forked)
+	assert.True(t, got.Sessions[1].Forked)
+}

@@ -331,6 +331,7 @@ const TabBody = React.memo(function TabBody({
       <ContextMenuTrigger asChild>
         <Tab
           title={tab.title}
+          forked={tab.forked}
           kind={tab.kind}
           avatar={tab.avatar}
           active={active}

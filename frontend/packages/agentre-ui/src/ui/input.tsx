@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { cn } from "../lib/utils";
+import { TOUCH_TEXT, useTouch } from "./touch";
 
 // 默认是填充字段：静止无边、5% 填充（悬停 7%），聚焦时底色回到内容页色、只出焦点环。
 // inline 是就地编辑的文字（看起来是文字、点了才能改）：不填充，聚焦只出焦点环。
@@ -20,6 +21,7 @@ function Input({
   type,
   ...props
 }: React.ComponentProps<"input"> & { variant?: keyof typeof VARIANT }) {
+  const isTouch = useTouch();
   return (
     <input
       type={type}
@@ -34,6 +36,7 @@ function Input({
         "focus-visible:focus-outline",
         VARIANT[variant],
         className,
+        isTouch && [TOUCH_TEXT, variant === "default" && "min-h-11"],
       )}
       {...props}
     />

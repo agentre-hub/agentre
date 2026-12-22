@@ -45,7 +45,10 @@ describe("composer icon-only controls (touch card)", () => {
     );
 
     const desktop = render(<ChatComposer onSubmit={vi.fn()} />);
-    expect(bar(desktop.container)).not.toHaveAttribute("data-controls");
+    expect(bar(desktop.container)).not.toHaveAttribute(
+      "data-controls",
+      "icons",
+    );
   });
 
   it("ContextMeter: percent goes sr-only, the cell becomes a 32px square that does not clip its hit area", () => {
@@ -122,5 +125,53 @@ describe("composer icon-only controls (touch card)", () => {
     expect(screen.getByText(/Sonnet 4\.6/).className).toContain(
       `${ICONS}sr-only`,
     );
+  });
+
+  /**
+   * 桌面窄输入框（开着右侧工具窗的默认窗口就在这一档）：五个控件带文字约要 320px，
+   * 底栏只有 236px，发送与停止会被挤出可点的范围。按输入框自身宽度退成 24px 图标格，
+   * 不带触屏那套 44px 点按区。
+   */
+  describe("desktop narrow composer", () => {
+    const NARROW = "in-data-[controls=fit]:@max-[420px]/composer:";
+
+    it("Given desktop input mode, Then the bar opts into width-driven icon controls; the touch card keeps its own mark", () => {
+      const desktop = render(<ChatComposer onSubmit={vi.fn()} />);
+      expect(bar(desktop.container)).toHaveAttribute("data-controls", "fit");
+      expect(bar(desktop.container).className).toContain(
+        "@max-[420px]/composer:gap-1",
+      );
+    });
+
+    it("Given a narrow composer, Then meter, effort, permission and model collapse to a 24px cell with text and chevron gone", () => {
+      render(
+        <>
+          <ContextMeter used={24} max={100} dataTestId="meter" />
+          <ReasoningEffortPicker
+            value="high"
+            backendValue=""
+            onChange={vi.fn()}
+            dataTestId="effort"
+          />
+          <PickerTrigger
+            open={false}
+            disabled={false}
+            invalid={false}
+            compact={false}
+            testId="model"
+            ariaLabel="Model"
+            selectedLabel=""
+            triggerText="Sonnet"
+          />
+        </>,
+      );
+      for (const id of ["meter", "effort", "model"]) {
+        expect(screen.getByTestId(id).className).toContain(`${NARROW}min-w-6`);
+      }
+      expect(screen.getByText("24%").className).toContain(`${NARROW}sr-only`);
+      expect(
+        screen.getByTestId("effort-chevron").getAttribute("class"),
+      ).toContain(`${NARROW}hidden`);
+    });
   });
 });

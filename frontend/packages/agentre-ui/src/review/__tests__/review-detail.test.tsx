@@ -349,7 +349,7 @@ describe("ReviewDetailPage", () => {
           resolveMerge = resolve;
         }),
     );
-    const detail = makeDetail({ status: "approved" });
+    const detail = makeDetail({ status: "approved", threads: [] });
     const ports = createMockPorts({
       get: vi.fn().mockResolvedValue(detail),
       merge: mergeMock,
@@ -385,6 +385,7 @@ describe("ReviewDetailPage", () => {
   it("Given approved review on an outdated machine When merge is refused Then says which host needs upgrading", async () => {
     const detail = makeDetail({
       status: "approved",
+      threads: [],
       host: { kind: "agentred", deviceName: "dev-box", online: true },
     });
     const ports = createMockPorts({
@@ -687,7 +688,7 @@ describe("ReviewDetailPage", () => {
   ])(
     "Given merge fails with refusal reason %s When merged Then shows refusal message with detail",
     async (reason, detailText) => {
-      const detail = makeDetail({ status: "approved" });
+      const detail = makeDetail({ status: "approved", threads: [] });
       const ports = createMockPorts({
         get: vi.fn().mockResolvedValue(detail),
         merge: vi.fn().mockResolvedValue({
@@ -797,8 +798,10 @@ describe("ReviewDetailPage", () => {
     fireEvent.click(screen.getByTestId("review-submit-open"));
     fireEvent.click(await screen.findByTestId("review-request-changes"));
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
-        description: "session gone",
+      expect(errorSpy).toHaveBeenCalledWith("已保存，但消息没有发到会话", {
+        description: expect.objectContaining({
+          props: { detail: "session gone" },
+        }),
       });
     });
     unmount();
@@ -832,7 +835,10 @@ describe("ReviewDetailPage", () => {
 
     // 3. merge failed delivery
     errorSpy.mockClear();
-    const approvedDetail = makeDetail({ status: "approved" });
+    const approvedDetail = makeDetail({
+      status: "approved",
+      threads: [],
+    });
     const ports3 = createMockPorts({
       get: vi.fn().mockResolvedValue(approvedDetail),
       merge: vi.fn().mockResolvedValue({
@@ -851,8 +857,10 @@ describe("ReviewDetailPage", () => {
     );
     fireEvent.click(await screen.findByTestId("review-merge"));
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
-        description: "relay timeout",
+      expect(errorSpy).toHaveBeenCalledWith("已保存，但消息没有发到会话", {
+        description: expect.objectContaining({
+          props: { detail: "relay timeout" },
+        }),
       });
     });
   });

@@ -18,7 +18,10 @@ export type CliModelCatalog = {
   models: CliModelOption[];
   effectiveValue?: string;
   effectiveModelId?: string;
+  // 查询失败的机器原文：弹层归类成事实句，原文只进折叠详情。
   error?: string;
+  // 现在读不了但不算失败（配置还没保存、宿主不支持）：本地化的一句话，原样显示、不给重试。
+  notice?: string;
 };
 
 // 宿主负责 Wails / HTTP / 设备路由，Picker 不接触传输。
@@ -48,6 +51,33 @@ export type CliModelPickerState = CliModelCatalog & {
   ) => void | boolean | Promise<void | boolean>;
   onRefresh: () => void;
 };
+
+export type CliModelFailureKind =
+  | "unsupported"
+  | "missing"
+  | "timeout"
+  | "login"
+  | "generic";
+
+// 原文来自各家 CLI 与执行端（本机绑定或远端 agentred），两个宿主拿到的都是同一串，
+// 所以归类放在这里而不是各自的端口里。
+export function cliModelFailure(raw: string): CliModelFailureKind {
+  if (/CLI model discovery is not supported/i.test(raw)) return "unsupported";
+  if (
+    /executable file not found|command not found|no such file or directory/i.test(
+      raw,
+    )
+  ) {
+    return "missing";
+  }
+  if (/deadline exceeded|timed out|timeout/i.test(raw)) return "timeout";
+  if (
+    /not logged in|not signed in|\/login|unauthori[sz]ed|\b401\b/i.test(raw)
+  ) {
+    return "login";
+  }
+  return "generic";
+}
 
 // resolveCLIPillState 只把会话报告当作实际模型；目录默认仅描述可选择的默认项。
 export function resolveCLIPillState(input: {

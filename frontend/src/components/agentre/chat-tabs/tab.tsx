@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   AgentAvatar,
+  SessionForkMark,
   StatusDot,
   cn,
   statusConfig,
@@ -20,6 +21,8 @@ export type TabStatus = "idle" | "running" | "waiting" | "error";
 
 export type TabProps = {
   title: string;
+  /** 从别的对话分出来的：标题前画分叉图标。 */
+  forked?: boolean;
   kind?: "session" | "new" | "terminal" | "run" | "peer";
   avatar: SessionAvatar;
   active: boolean;
@@ -45,6 +48,7 @@ export const Tab = React.forwardRef<
 >(function Tab(
   {
     title,
+    forked = false,
     kind,
     avatar,
     active,
@@ -208,6 +212,7 @@ export const Tab = React.forwardRef<
           aria-hidden="true"
         />
       ) : null}
+      {forked ? <SessionForkMark /> : null}
       <span
         className={cn(
           "min-w-0 flex-1 truncate",

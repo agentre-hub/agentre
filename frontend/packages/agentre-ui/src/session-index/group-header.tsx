@@ -35,13 +35,14 @@ export function groupGlyphClassName(depth: number): string {
   return "size-6 rounded-md";
 }
 
-/** 名字这一档的字号 / 字重。深一层就退成 mono 小标题，让树的层级读得出来。 */
+/** 名字这一档的字号 / 字重。深一层就退成 mono 小标题，让树的层级读得出来。
+ * 名字是用户起的，不改写大小写。 */
 function groupLabelClassName(depth: number): string {
   if (depth >= 2) {
-    return "font-mono text-[9px] font-medium uppercase tracking-widest text-muted-foreground";
+    return "font-mono text-[9px] font-medium text-muted-foreground";
   }
   if (depth === 1) {
-    return "font-mono text-2xs font-semibold uppercase tracking-wider text-muted-foreground";
+    return "font-mono text-2xs font-semibold text-muted-foreground";
   }
   return "text-prose font-semibold";
 }

@@ -19,8 +19,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import { ChecklistItemDetail } from "./checklist-item-detail";
+import { useDraftedEditing } from "./input-drafts";
 import type { ThreadUi } from "./thread";
 import { ReviewNarrowContext } from "./use-submit-variant";
 import type {
@@ -108,6 +110,7 @@ export function CompactChecklistList({
   onOpen?: (id?: string) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   if (items.length === 0) return null;
   const done = items.filter((x) => x.state === "done").length;
   return (
@@ -126,7 +129,10 @@ export function CompactChecklistList({
               data-testid="conversation-checklist-row"
               data-checklist-id={x.id}
               onClick={() => onOpen?.(x.id)}
-              className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-left text-sm leading-relaxed transition-colors hover:bg-field-fill focus-visible:focus-outline"
+              className={cn(
+                "-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-left text-sm leading-relaxed transition-colors hover:bg-field-fill focus-visible:focus-outline",
+                isTouch && "min-h-11 py-2.5",
+              )}
             >
               <span className="mt-[3px] shrink-0">
                 <ChecklistLeadIcon item={x} />
@@ -198,15 +204,22 @@ export function ChecklistSection({
   onJumpChatReply?: (ref: NonNullable<ReviewThread["chatReplyRef"]>) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const narrow = Boolean(React.useContext(ReviewNarrowContext));
-  const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
-  const [keptOpen, setKeptOpen] = React.useState(false);
-  const [editing, setEditing] = React.useState<{
+  const [editing, setEditing] = useDraftedEditing<{
     itemId: string;
     id?: string;
     text: string;
     attachments: Attachment[];
-  } | null>(null);
+    restored?: boolean;
+  }>("checklist", { threads, readOnly });
+  // 恢复出来的编辑框所在的那一项要展开着，否则看不到它。
+  const [expanded, setExpanded] = React.useState<Set<string>>(
+    () => new Set(editing ? [editing.itemId] : []),
+  );
+  const [keptOpen, setKeptOpen] = React.useState(() =>
+    items.some((it) => it.id === editing?.itemId && it.keptApproved),
+  );
 
   React.useEffect(() => {
     if (!highlightItemId) return;
@@ -315,6 +328,8 @@ export function ChecklistSection({
           className={cn(
             "flex items-start gap-2.5 rounded-lg transition-colors hover:bg-field-fill",
             compact ? "px-2 py-2" : "px-2.5 py-2.5",
+            // 上下留白挪进展开键自己，整行高度都点得中。
+            isTouch && "py-0",
           )}
         >
           <button
@@ -322,7 +337,10 @@ export function ChecklistSection({
             data-testid="checklist-item-toggle"
             aria-expanded={isOpen}
             onClick={() => toggleExpand(item.id)}
-            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left focus-visible:focus-outline"
+            className={cn(
+              "flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left focus-visible:focus-outline",
+              isTouch && "min-h-11 py-3",
+            )}
           >
             <span className="mt-0.5 shrink-0">
               <ChecklistLeadIcon item={item} />
@@ -406,7 +424,12 @@ export function ChecklistSection({
 
           {!readOnly && !isRemoved ? (
             <TooltipProvider delayDuration={300}>
-              <div className="flex shrink-0 items-center gap-1">
+              <div
+                className={cn(
+                  "flex shrink-0 items-center gap-1",
+                  isTouch && "min-h-11 gap-2",
+                )}
+              >
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -419,6 +442,7 @@ export function ChecklistSection({
                         handleMark(item, "approved");
                       }}
                       className={cn(
+                        isTouch && TOUCH_HIT_AREA,
                         "flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md text-xs transition-colors focus-visible:focus-outline",
                         compact ? "w-7" : "px-2.5",
                         mark === "approved"
@@ -451,6 +475,7 @@ export function ChecklistSection({
                         handleMark(item, "changes");
                       }}
                       className={cn(
+                        isTouch && TOUCH_HIT_AREA,
                         "flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md text-xs transition-colors focus-visible:focus-outline",
                         compact ? "w-7" : "px-2.5",
                         mark === "changes"
@@ -490,6 +515,7 @@ export function ChecklistSection({
                       id: editing.id,
                       text: editing.text,
                       attachments: editing.attachments,
+                      restored: editing.restored,
                     }
                   : null
               }
@@ -549,7 +575,10 @@ export function ChecklistSection({
               type="button"
               data-testid="checklist-approve-all"
               onClick={onApproveAll}
-              className="cursor-pointer rounded-md px-2 py-0.5 text-2xs font-medium text-primary-text transition-colors hover:bg-primary-soft focus-visible:focus-outline"
+              className={cn(
+                "cursor-pointer rounded-md px-2 py-0.5 text-2xs font-medium text-primary-text transition-colors hover:bg-primary-soft focus-visible:focus-outline",
+                isTouch && "min-h-11",
+              )}
             >
               {t("review.checklist.approveAll")}
             </button>
@@ -569,6 +598,7 @@ export function ChecklistSection({
             className={cn(
               "flex w-full cursor-pointer items-center gap-1.5 rounded-lg py-1.5 text-left text-2xs text-muted-foreground transition-colors hover:bg-field-fill hover:text-foreground focus-visible:focus-outline",
               compact ? "px-2" : "px-2.5",
+              isTouch && "min-h-11",
             )}
           >
             {keptOpen ? (

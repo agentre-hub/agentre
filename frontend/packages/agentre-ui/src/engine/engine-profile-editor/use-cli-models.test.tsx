@@ -74,7 +74,8 @@ describe("useCLIModels", () => {
     );
     rerender({ configurationChanged: true });
     expect(result.current.catalog.effectiveModelId).toBeUndefined();
-    expect(result.current.catalog.error).toMatch(/Save configuration changes/);
+    expect(result.current.catalog.notice).toMatch(/Save configuration changes/);
+    expect(result.current.catalog.error).toBeUndefined();
     act(() => result.current.refresh());
     expect(listCLIModels).toHaveBeenCalledTimes(1);
   });

@@ -1,6 +1,7 @@
 {
   "review": {
     "title": "审阅",
+    "detailTitle": "审阅",
     "newReview": "新建审阅",
     "retry": "重试",
     "status": {
@@ -82,7 +83,6 @@
       "largeFileNotice": "改动超过 {{lines}} 行，已默认折叠",
       "loadLargeFile": "展开查看改动",
       "tooLargeNotice": "文件过大，无法显示 diff",
-      "loadFailed": "加载文件内容失败",
       "loadingFile": "正在加载文件内容…",
       "noChanges": "没有文件改动",
       "truncatedNotice": "改动文件过多，列表已截断",
@@ -116,7 +116,7 @@
       "comments_one": "{{count}} 条评论",
       "comments_other": "{{count}} 条评论",
       "doneOf": "完成 {{done}} / {{total}}",
-      "write": "写评论或整体意见，@ 可以请其他 agent 来审",
+      "write": "写评论或整体意见，@ 可以请其他 Agent 来审",
       "asked": "请",
       "toReview": "来审阅",
       "wantsMerge": "请求合并到",
@@ -146,9 +146,9 @@
       "approveNewRound": "第 {{n}} 轮已交付，看过再通过"
     },
     "mention": {
-      "label": "提及 agent",
+      "label": "提及 Agent",
       "invite": "请来审阅",
-      "add": "请 agent 来审阅",
+      "add": "请 Agent 来审阅",
       "remove": "不再请 {{name}} 审阅",
       "none": "还没有结论"
     },
@@ -313,7 +313,7 @@
       "summaryChangesOnly": "{{changes}} 条要改",
       "summaryCommentsOnly": "{{comments}} 条未提交的评论",
       "needContent": "写意见、标要改或加评论后可提交「需修改」",
-      "needFixer": "先选一位修改人"
+      "needFixer": "先选一位修改人，才能提交「需修改」"
     },
     "ready": {
       "button": "请求重审",
@@ -323,10 +323,13 @@
     },
     "delivery": {
       "queued": "会话忙，已排队",
-      "failed": "意见已保存，但没有发到会话"
+      "failed": "已保存，但消息没有发到会话"
     },
     "merge": {
       "button": "合并",
+      "confirmTitle": "合并到 {{base}}？",
+      "willPush": "合并后会推送到 {{target}}",
+      "wontPush": "合并后不会推送到远端",
       "refused": "无法合并",
       "conflict": "与 {{base}} 有冲突：{{detail}}",
       "baseCheckedOut": "基线分支正被检出：{{detail}}",
@@ -356,6 +359,33 @@
       "otherDesktop": "仓库在另一台桌面端（{{name}}）上，当前无法访问",
       "retry": "重试",
       "threads": "评论"
+    },
+    "failure": {
+      "list": "审阅列表没加载出来",
+      "detail": "这条审阅没加载出来",
+      "files": "改动文件没加载出来",
+      "file": "文件内容没加载出来",
+      "projects": "项目列表没加载出来",
+      "branches": "分支没加载出来",
+      "create": "审阅没创建成功",
+      "comment": "评论没发出去",
+      "reply": "回复没发出去",
+      "submit": "意见没提交成功",
+      "saveComment": "评论没存下来",
+      "deleteDraft": "评论没删掉",
+      "mark": "清单标记没存下来",
+      "resolve": "没能标记已解决",
+      "unresolve": "没能重新打开讨论",
+      "withdraw": "没能撤回",
+      "stop": "没能停止",
+      "resume": "没能让它继续",
+      "addReviewer": "没能请它来审阅",
+      "removeReviewer": "没能移开审阅者",
+      "ready": "没能请求重审",
+      "merge": "没能合并",
+      "upstream": "没能推送到上游",
+      "close": "没能关闭审阅",
+      "reopen": "没能重新打开审阅"
     },
     "actions": {
       "more": "更多操作",

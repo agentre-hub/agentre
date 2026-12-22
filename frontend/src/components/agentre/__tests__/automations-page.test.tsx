@@ -248,6 +248,11 @@ function renderPage() {
   );
 }
 
+/** 表单末尾那颗「保存」；有未保存修改时头部还有一颗同名的。 */
+function formSaveButton() {
+  return screen.getAllByRole("button", { name: "Save" }).at(-1)!;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   runtimeMocks.listeners.clear();
@@ -442,7 +447,7 @@ describe("AutomationsPage", () => {
     );
     await user.type(nameInput, "Existing Auto");
     await user.type(screen.getByLabelText("Prompt"), "Check today");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(formSaveButton());
 
     expect(
       await screen.findByText("Automation name already exists"),
@@ -460,7 +465,7 @@ describe("AutomationsPage", () => {
 
     await user.clear(nameInput);
     await user.type(nameInput, "Daily Digest");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(formSaveButton());
 
     await waitFor(() => {
       expect(appMocks.CreateAutomation).toHaveBeenCalledTimes(2);
@@ -470,6 +475,29 @@ describe("AutomationsPage", () => {
     expect(screen.getAllByText("Daily Digest").length).toBeGreaterThanOrEqual(
       2,
     );
+  });
+
+  it("Given unsaved edits, When Save in the header is clicked, Then it only saves and never runs", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(await screen.findByLabelText("Name"), " v2");
+
+    const saveInHeader = within(
+      screen.getByRole("button", { name: "Save & Run" }).parentElement!,
+    ).getByRole("button", { name: "Save" });
+    await user.click(saveInHeader);
+
+    await waitFor(() => {
+      expect(appMocks.UpdateAutomation).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "PR Review v2" }),
+      );
+    });
+    expect(appMocks.RunAutomationNow).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Save & Run" }),
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("Given unsaved edits, When switching automation or receiving live refresh events, Then dirty guard prompts on leave and refresh does NOT overwrite unsaved edits", async () => {
@@ -1291,7 +1319,7 @@ describe("AutomationsPage", () => {
     await user.click(
       screen.getByRole("switch", { name: "Data source script" }),
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(formSaveButton());
 
     await waitFor(() => {
       expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
@@ -1353,7 +1381,7 @@ describe("AutomationsPage", () => {
     ).not.toBeInTheDocument();
 
     await user.type(nameInput, " v2");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(formSaveButton());
 
     await waitFor(() => {
       expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
@@ -1387,7 +1415,7 @@ describe("AutomationsPage", () => {
     await user.click(
       screen.getByRole("switch", { name: "Data source script" }),
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(formSaveButton());
 
     await waitFor(() => {
       expect(appMocks.UpdateAutomation).toHaveBeenCalledTimes(1);
@@ -1592,7 +1620,7 @@ describe("登录态与读不到的设备清单", () => {
 
     await user.type(nameInput, "Daily Digest");
     await user.type(screen.getByLabelText("Prompt"), "Check today");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(formSaveButton());
 
     await waitFor(() =>
       expect(appMocks.CreateAutomation).toHaveBeenCalledTimes(1),

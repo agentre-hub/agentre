@@ -25,7 +25,10 @@ import {
 } from "../chat-input/use-file-drop";
 import { useUiTranslation } from "../i18n";
 import { ImageViewer } from "../image-viewer/image-viewer";
-import { COMPOSER_ICON_CONTROLS } from "../lib/composer-icon-controls";
+import {
+  COMPOSER_FIT_CONTROLS,
+  COMPOSER_ICON_CONTROLS,
+} from "../lib/composer-icon-controls";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { PromptSuggestionChip } from "./prompt-suggestion-chip";
@@ -1038,15 +1041,22 @@ export const ChatComposer = React.forwardRef<
           {/* 胶囊里底栏拆进同一行（contents）：＋ 排到输入框前，提交位留在最右。 */}
           <div
             data-slot="composer-bar"
-            // 触屏卡片：宿主控件按这个祖先标记退成图标（见 lib/composer-icon-controls.ts）。
-            data-controls={touch && !pill ? COMPOSER_ICON_CONTROLS : undefined}
+            // 宿主控件按这个祖先标记退成图标：触屏卡片恒为图标，桌面随输入框宽度
+            // （见 lib/composer-icon-controls.ts）。
+            data-controls={
+              pill
+                ? undefined
+                : touch
+                  ? COMPOSER_ICON_CONTROLS
+                  : COMPOSER_FIT_CONTROLS
+            }
             className={
               pill
                 ? "contents"
                 : touch
                   ? // 底距 2px，与胶囊里 44px 键在 48px 里居中的底距一致，翻形态时 ■/↑ 纵向不动。
                     "flex flex-nowrap items-center gap-2 pt-1 pb-0.5"
-                  : "flex flex-nowrap items-center gap-2 py-1"
+                  : "flex flex-nowrap items-center gap-2 py-1 @max-[420px]/composer:gap-1"
             }
           >
             {showImageEntry ? (

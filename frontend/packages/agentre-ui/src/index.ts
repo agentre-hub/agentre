@@ -257,6 +257,12 @@ export { Textarea } from "./ui/textarea";
 export { Toggle } from "./ui/toggle";
 export { TouchProvider, useTouch } from "./ui/touch";
 export {
+  PageHeaderSlotProvider,
+  usePageHeaderSlot,
+  type PageHeaderSlotProps,
+  type PageHeaderSlotRender,
+} from "./ui/page-header-slot";
+export {
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -341,6 +347,7 @@ export { SessionFilterChips } from "./session-index/session-filter-chips";
 export type { SessionFilterValue } from "./session-index/session-filter-chips";
 export { SessionIndexEmpty } from "./session-index/session-index-empty";
 export { SessionRow } from "./session-index/session-row";
+export { SessionForkMark } from "./session-index/session-fork-mark";
 // 行的链接渲染端口：宿主拿到行的原始字符串身份，自己算导航目标；包不把宿主约定
 // 注入 DOM。
 export type { SessionRowLinkRenderer } from "./session-index/session-row";
@@ -644,12 +651,14 @@ export type {
   CallPluginPageInput,
   CallPluginPageResult,
   FillComposerInput,
+  PluginNameSource,
   ReadFileResult,
   ResolvedWorkspacePath,
   SendCardAnswerInput,
   ToolApprovalDecision,
   TranscriptPorts,
 } from "./transcript/ports";
+export { createPluginNameSource } from "./transcript/plugin-name-source";
 export type {
   RetryNotice,
   ToolApprovalDecisionDTO,
@@ -1332,6 +1341,7 @@ export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
 export { decodeProgramAppId, encodeProgramAppId } from "./apps/program-app-id";
 export {
   appOriginFromDevice,
+  awaitsAgentAccess,
   effectiveAppStatus,
   isCrashLoopStopped,
   isDirectoryApp,

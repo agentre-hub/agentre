@@ -121,9 +121,6 @@ type EngineProfilesPanelProps = {
   layer?: "list" | "editor";
   selectedId?: EngineProfileEditorTarget | null;
   onSelect?: (target: EngineProfileEditorTarget | null) => void;
-  // 编辑弹窗的草稿保护，宿主显式开启：表单被改过之后点遮罩不关窗（Esc 与 × 照常）。
-  // 不传时点遮罩照旧关窗。保存 / 同步供应商期间不可关闭与它无关，那是默认行为。
-  guardDraft?: boolean;
   // 编辑框「各设备上」里点一台设备，宿主打开「设备」页并展开它。缺席时那一节只读。
   onOpenDevice?: (fingerprint: string) => void;
   // 宿主别处的「新建」入口（如组织页引擎选择弹层的「新建引擎配置」）：每个新值开一次
@@ -154,7 +151,6 @@ function EngineProfilesPanelBody({
   layer,
   selectedId,
   onSelect,
-  guardDraft = false,
   onOpenDevice,
   createRequest,
 }: EngineProfilesPanelProps) {
@@ -486,7 +482,6 @@ function EngineProfilesPanelBody({
         hasLocalDevice={hasLocalDevice}
         onOpenDevice={onOpenDevice}
         presentation={layer === "editor" ? "page" : "dialog"}
-        guardDraft={guardDraft}
       />
     ) : null;
 
@@ -595,7 +590,6 @@ function EngineProfileEditor({
   hasLocalDevice,
   onOpenDevice,
   presentation = "dialog",
-  guardDraft = false,
 }: {
   listCLIModels?: ListCliModels;
   state: EditorState;
@@ -613,8 +607,6 @@ function EngineProfileEditor({
   onOpenDevice?: (fingerprint: string) => void;
   // page：手机上的整屏编辑页（见 ./engine-profile-editor/editor-page）；字段与保存同一份。
   presentation?: "dialog" | "page";
-  // 弹窗档的草稿保护（宿主开启）：表单被改过之后点遮罩不关窗。
-  guardDraft?: boolean;
 }) {
   const bridge = useEngineSettingsBridge();
   const {
@@ -1461,7 +1453,7 @@ function EngineProfileEditor({
           onSubmit={handleSubmit}
           // 写请求在飞（保存 / 往远端同步供应商）时不可关闭：关掉只会让人以为没提交。
           busy={busy}
-          dirty={guardDraft && hasDraft}
+          dirty={hasDraft}
         >
           <DialogShellHeader
             title={editorTitle}

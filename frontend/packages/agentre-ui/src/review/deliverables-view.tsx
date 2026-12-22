@@ -11,6 +11,7 @@ import {
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { useTouch } from "../ui/touch";
 import { AttachmentList, fileIconFor } from "./attachments";
 import {
   CHECKLIST_KEY,
@@ -25,7 +26,8 @@ import {
   isAttachmentLineCommentable,
   threadMatchesDeliverable,
 } from "./outdated";
-import { NOTE_KEY, notifyPortError, type ThreadUi } from "./thread";
+import { useNotifyFailure } from "./failure";
+import { NOTE_KEY, type ThreadUi } from "./thread";
 import type {
   Attachment,
   ChecklistEvidence,
@@ -127,6 +129,11 @@ export function DeliverableTreeRows({
   onSelect: (key: string) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
+  const hitCls = cn(
+    "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline",
+    isTouch && "min-h-11",
+  );
   const rowCls =
     "group/row flex items-center gap-1.5 rounded-md pr-1.5 pl-2 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:on-accent";
   return (
@@ -145,7 +152,7 @@ export function DeliverableTreeRows({
           <button
             type="button"
             onClick={() => onSelect(NOTE_KEY)}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline"
+            className={hitCls}
           >
             <span aria-hidden="true" className="w-3.5 shrink-0" />
             <NotebookText className="size-3.5 shrink-0" aria-hidden="true" />
@@ -182,7 +189,7 @@ export function DeliverableTreeRows({
           <button
             type="button"
             onClick={() => onSelect(CHECKLIST_KEY)}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline"
+            className={hitCls}
           >
             <span aria-hidden="true" className="w-3.5 shrink-0" />
             <ListChecks className="size-3.5 shrink-0" aria-hidden="true" />
@@ -234,7 +241,7 @@ export function DeliverableTreeRows({
             <button
               type="button"
               onClick={() => onSelect(it.name)}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline"
+              className={hitCls}
             >
               <span
                 aria-hidden="true"
@@ -317,12 +324,13 @@ export function DeliverableCards({
   const hasNote =
     deliverables.note.trim() !== "" || deliverables.noteAttachments.length > 0;
   const shownRound = range.kind === "round" ? range.n : review.round;
+  const notifyFailure = useNotifyFailure(ports);
   const threadsOf = (item: DeliverableAttachment) =>
     threads.filter((th) => threadMatchesDeliverable(th, item));
 
   const handleApproveAll = () => {
     if (ports.approveAllChecklist) {
-      notifyPortError(ports.approveAllChecklist(review.id));
+      notifyFailure(ports.approveAllChecklist(review.id), "mark");
       return;
     }
     if (!ports.setChecklistMark) return;
@@ -333,7 +341,10 @@ export function DeliverableCards({
         !it.draftMark &&
         !it.mark
       ) {
-        notifyPortError(ports.setChecklistMark(review.id, it.id, "approved"));
+        notifyFailure(
+          ports.setChecklistMark(review.id, it.id, "approved"),
+          "mark",
+        );
       }
     }
   };
@@ -359,7 +370,10 @@ export function DeliverableCards({
           highlightItemId={highlightChecklistId}
           onToggleViewed={() => onToggleViewed(CHECKLIST_KEY)}
           onSetMark={(itemId, mark) =>
-            notifyPortError(ports.setChecklistMark?.(review.id, itemId, mark))
+            notifyFailure(
+              ports.setChecklistMark?.(review.id, itemId, mark),
+              "mark",
+            )
           }
           onApproveAll={handleApproveAll}
           onAddThread={(item, body, atts) =>
@@ -377,7 +391,7 @@ export function DeliverableCards({
             ports.updateDraft(review.id, tid, body, atts)
           }
           onDeleteDraft={(tid) =>
-            notifyPortError(ports.deleteDraft(review.id, tid))
+            notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
           }
           onReply={(tid, input) => ports.reply(review.id, tid, input)}
           onResolve={(tid, r) => ports.resolveThread(review.id, tid, r)}
@@ -420,7 +434,7 @@ export function DeliverableCards({
                 ports.updateDraft(review.id, tid, body, atts)
               }
               onDeleteDraft={(tid) =>
-                notifyPortError(ports.deleteDraft(review.id, tid))
+                notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
               }
               onReply={(tid, input) => ports.reply(review.id, tid, input)}
               onResolve={(tid, r) => ports.resolveThread(review.id, tid, r)}
@@ -458,7 +472,7 @@ export function DeliverableCards({
                 ports.updateDraft(review.id, tid, body, atts)
               }
               onDeleteDraft={(tid) =>
-                notifyPortError(ports.deleteDraft(review.id, tid))
+                notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
               }
               onReply={(tid, input) => ports.reply(review.id, tid, input)}
               onResolve={(tid, r) => ports.resolveThread(review.id, tid, r)}
@@ -493,7 +507,7 @@ export function DeliverableCards({
               ports.updateDraft(review.id, tid, body, atts)
             }
             onDeleteDraft={(tid) =>
-              notifyPortError(ports.deleteDraft(review.id, tid))
+              notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
             }
             onReply={(tid, input) => ports.reply(review.id, tid, input)}
             onResolve={(tid, r) => ports.resolveThread(review.id, tid, r)}

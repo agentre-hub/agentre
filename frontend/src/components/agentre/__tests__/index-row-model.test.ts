@@ -27,6 +27,11 @@ describe("indexRowFromMeta", () => {
     expect(row({ title: "" }).title).toBe("sessionIndex.untitledSession");
   });
 
+  it("Given a forked chat, When the row is built, Then it says so", () => {
+    expect(row({ forked: true }).forked).toBe(true);
+    expect(row({}).forked).toBeUndefined();
+  });
+
   it("Given no attention reason, When the row is built, Then the raw run state drives the dot", () => {
     expect(row({ agentStatus: "running" }).status).toBe("running");
     expect(row({ agentStatus: "idle" }).status).toBe("idle");

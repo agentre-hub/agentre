@@ -1142,3 +1142,73 @@ describe("agrctl 子代理卡的实时升级", () => {
     expect(live(7)!.liveBlocks).toHaveLength(0);
   });
 });
+
+describe("applyLiveSnapshot", () => {
+  beforeEach(resetStore);
+
+  const snapshotOf = (
+    blocks: unknown[],
+    tail: { text?: string; thinking?: string } = {},
+    messageId = 1,
+  ) => ({
+    kind: "live_snapshot" as const,
+    assistantMessage: { id: messageId } as chat_svc.ChatMessage,
+    liveSnapshot: { blocks: blocks as never, ...tail },
+  });
+
+  it("Given output already buffered or drawn, When the snapshot arrives, Then it replaces all of it and later output continues the unfinished text", () => {
+    const store = useChatStreamsStore.getState();
+    store.openStream({ ...baseStream(7), needsSnapshot: true });
+    store.appendLiveToolUse(7, 1, { toolUseId: "tu-1" });
+    // 节流窗口里还没落表的文字也在快照之前,不能等快照落完再补上去。
+    store.__setDeltaFlushMs(10_000);
+    store.appendLiveText(7, 1, "half");
+    store.applyLiveSnapshot(
+      7,
+      1,
+      snapshotOf([{ type: "text", text: "a" }], {
+        text: "half",
+        thinking: "hm",
+      }),
+    );
+    store.__setDeltaFlushMs(0);
+    store.appendLiveText(7, 1, " done");
+
+    expect(live(7)).toMatchObject({
+      liveBlocks: [{ type: "text", text: "a" }],
+      liveDelta: "half done",
+      liveThinking: "hm",
+      startsEmpty: true,
+      needsSnapshot: false,
+    });
+  });
+
+  // 轮内每次更新计划都落一块,而在屏的一轮只留最新那张:快照也按同一条规则,否则中途打开
+  // 就比一直看着的多出几张旧计划。
+  it("Given several plan updates in the turn, When the snapshot arrives, Then only the latest plan is kept", () => {
+    const plan = (text: string) => ({
+      type: "plan",
+      text,
+      canonical: { kind: "plan.update" },
+    });
+    const store = useChatStreamsStore.getState();
+    store.openStream(baseStream(7));
+    store.applyLiveSnapshot(
+      7,
+      1,
+      snapshotOf([plan("v1"), { type: "text", text: "a" }, plan("v2")]),
+    );
+    expect(live(7)?.liveBlocks).toEqual([
+      plan("v2"),
+      { type: "text", text: "a" },
+    ]);
+  });
+
+  it("Given the stream is gone, When a snapshot arrives late, Then it is ignored", () => {
+    const before = useChatStreamsStore.getState().streams;
+    useChatStreamsStore
+      .getState()
+      .applyLiveSnapshot(7, 1, snapshotOf([{ type: "text", text: "a" }]));
+    expect(useChatStreamsStore.getState().streams).toBe(before);
+  });
+});

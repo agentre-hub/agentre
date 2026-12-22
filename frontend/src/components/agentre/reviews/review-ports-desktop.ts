@@ -87,7 +87,12 @@ import {
 import type { app as appModels } from "../../../../wailsjs/go/models";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
+import { AGENTRE_UI_NAMESPACE } from "@agentre-hub/agentre-ui/i18n";
+
+import i18n from "@/i18n";
 import { errorText, parseCodedError } from "@/lib/app-error";
+import { splitErrorDetail } from "@/lib/error-detail";
+import { loadCardDraft, saveCardDraft } from "@/lib/card-drafts";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
 import type { LiveStream } from "@/stores/chat-streams/types";
 import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
@@ -210,6 +215,7 @@ export type ReviewMappingContext = {
   issuesById: Map<number, ReviewTaskLink>;
   conversations: Record<string, ConversationLookupEntry>;
   newCommitsCount?: number;
+  mergePushTarget?: string;
 };
 
 const REVIEW_NOTE_KEY = "__note__";
@@ -832,6 +838,7 @@ export function mapDetail(
     threads,
     timeline,
     newCommitsCount: ctx.newCommitsCount || undefined,
+    mergePushTarget: ctx.mergePushTarget,
     upstream,
   };
 }
@@ -1154,6 +1161,23 @@ function toReadableError(err: unknown): unknown {
   return new ReviewPortError(raw, undefined, err);
 }
 
+/**
+ * 带业务码的失败本身就是一句本地化事实，接在「什么没成」后面说；不带码的是机器原话，
+ * 交回共享包：正文只说「什么没成」，原文进详情。
+ */
+export function describeReviewFailure(
+  err: unknown,
+  what: string,
+): { message: string; detail?: string } | undefined {
+  if (reviewPortErrorCode(err) === undefined) return undefined;
+  const { msg, detail } = splitErrorDetail(err);
+  const uiT = i18n.getFixedT(null, AGENTRE_UI_NAMESPACE);
+  return {
+    message: uiT("review.labelValue", { label: what, value: msg }),
+    detail,
+  };
+}
+
 function withReadableErrors(ports: ReviewPorts): ReviewPorts {
   const wrapped: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(ports)) {
@@ -1467,10 +1491,13 @@ export function createDesktopReviewPorts(): ReviewPorts {
       const [ctx, pending] = await Promise.all([
         loadContext([...convs]),
         dto.review.hasCode
-          ? ReviewPendingCommits(id).catch(() => ({ count: 0 }))
-          : Promise.resolve({ count: 0 }),
+          ? ReviewPendingCommits(id).catch(() => null)
+          : Promise.resolve(null),
       ]);
       ctx.newCommitsCount = pending?.count ?? 0;
+      ctx.mergePushTarget = pending?.pushTargetKnown
+        ? pending.pushTarget
+        : undefined;
       const detail = mapDetail(dto, ctx);
       return { dto, detail };
     })().finally(() => {
@@ -1722,6 +1749,14 @@ export function createDesktopReviewPorts(): ReviewPorts {
       } as appModels.ReviewEditThreadRequest);
     },
 
+    // 与对话卡片共用同一份本机草稿存储（键以 review: 开头，不会撞上），一起受上限约束。
+    loadInputDraft(key) {
+      return loadCardDraft(key);
+    },
+    saveInputDraft(key, values) {
+      saveCardDraft(key, values);
+    },
+
     async deleteDraft(id, threadId): Promise<void> {
       await ReviewDeleteThread(id, threadId);
     },
@@ -1738,18 +1773,23 @@ export function createDesktopReviewPorts(): ReviewPorts {
       return { delivery: mapDelivery(res?.delivery) };
     },
 
+    commentPublishesDrafts: true,
+
+    describeFailure: describeReviewFailure,
+
     async comment(id, input): Promise<ActionResult> {
       const res = await ReviewComment({
         reviewRef: id,
         body: input.body,
         attachments: toAttachmentInputDTOs(input.attachments),
         toAgents: input.toAgentIds ?? [],
+        publishDrafts: input.publishDrafts ?? false,
       } as appModels.ReviewCommentRequest);
       recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
-    async setReviewer(id, agentId, on): Promise<void> {
+    async setReviewer(id, agentId, on): Promise<ActionResult> {
       const req = {
         reviewRef: id,
         agentId: Number.isInteger(Number(agentId)) ? Number(agentId) : 0,
@@ -1761,7 +1801,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
         ? await ReviewAddReviewer(req)
         : await ReviewRemoveReviewer(req);
       recordQueuedDeliveries(res?.delivery, res?.deliveries);
-      throwIfUndelivered(mapDelivery(res?.delivery));
+      return { delivery: mapDelivery(res?.delivery) };
     },
 
     async withdraw(id: string, messageId: string): Promise<WithdrawResult> {

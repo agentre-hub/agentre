@@ -3,6 +3,9 @@ package plugin_svc
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
@@ -31,6 +34,9 @@ const (
 	ReasonCatalogInvalidSource    = "catalog_invalid_source"
 	ReasonCatalogChecksumMismatch = "checksum_mismatch"
 	ReasonAppInstallUnsupported   = "app_install_unsupported"
+	ReasonSourceDirNotFound       = "plugin_source_dir_not_found"
+	ReasonSourceManifestMissing   = "plugin_source_manifest_missing"
+	ReasonSourceInvalid           = "plugin_source_invalid"
 )
 
 var (
@@ -40,6 +46,9 @@ var (
 	ErrDevicePlacementRequired = &pluginrpc.Error{Code: -32112, Reason: ReasonDevicePlacementReq, Message: "plugin requires fixed device placement"}
 	ErrPageCallMismatch        = &pluginrpc.Error{Code: -32113, Reason: ReasonPageCallMismatch, Message: "plugin page call does not match stored page"}
 	ErrAppInstallUnsupported   = &pluginrpc.Error{Code: -32114, Reason: ReasonAppInstallUnsupported, Message: "app installation is not wired on this host"}
+	ErrSourceDirNotFound       = &pluginrpc.Error{Code: -32115, Reason: ReasonSourceDirNotFound, Message: "source directory does not exist"}
+	ErrSourceManifestMissing   = &pluginrpc.Error{Code: -32116, Reason: ReasonSourceManifestMissing, Message: "source does not contain plugin.json"}
+	ErrSourceInvalid           = &pluginrpc.Error{Code: -32117, Reason: ReasonSourceInvalid, Message: "source url or path is invalid"}
 	ErrDeviceOffline           = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonPluginOffline, Message: "target device is offline"}
 )
 
@@ -93,6 +102,8 @@ func ReasonCodeOf(err error) string {
 		return ReasonPluginMissingRuntime
 	case errors.Is(err, pluginstore.ErrInvalidSource):
 		return ReasonCatalogInvalidSource
+	case errors.Is(err, pluginstore.ErrGitFailed):
+		return ReasonPluginDownloadFailed
 	case errors.Is(err, pluginstore.ErrChecksumMismatch):
 		return ReasonCatalogChecksumMismatch
 	case errors.As(err, &specErr):
@@ -100,6 +111,25 @@ func ReasonCodeOf(err error) string {
 	default:
 		return ReasonPluginFailed
 	}
+}
+
+// addSourceError 给用户手填来源（git / 本地目录）的取回失败标上具体原因：取回层对缺目录、
+// 缺清单只返回系统的 not exist 错误，分不清是哪一个；地址或子目录不对时返回的又是市场来源的错误。
+func addSourceError(src pluginstore.Source, err error) error {
+	if src.Type == pluginstore.SourceTypeDirectory && src.Path != "" {
+		info, serr := os.Stat(src.Path)
+		if errors.Is(serr, fs.ErrNotExist) || (serr == nil && !info.IsDir()) {
+			return ErrSourceDirNotFound.WithMessage(err.Error())
+		}
+	}
+	var pathErr *fs.PathError
+	if errors.Is(err, fs.ErrNotExist) && errors.As(err, &pathErr) && filepath.Base(pathErr.Path) == "plugin.json" {
+		return ErrSourceManifestMissing.WithMessage(err.Error())
+	}
+	if errors.Is(err, pluginstore.ErrInvalidSource) {
+		return ErrSourceInvalid.WithMessage(err.Error())
+	}
+	return err
 }
 
 // ReasonCodeForStatus 根据插件在单台设备上的状态与诊断原文推导出稳定 reasonCode 与缺失命令名。

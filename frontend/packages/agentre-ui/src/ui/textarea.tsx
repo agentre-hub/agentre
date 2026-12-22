@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { cn } from "../lib/utils";
+import { TOUCH_TEXT, useTouch } from "./touch";
 
 // 与 Input 同一组变体语义（见 input.tsx）。
 const VARIANT = {
@@ -14,6 +15,7 @@ function Textarea({
   variant = "default",
   ...props
 }: React.ComponentProps<"textarea"> & { variant?: keyof typeof VARIANT }) {
+  const isTouch = useTouch();
   return (
     <textarea
       data-slot="textarea"
@@ -27,6 +29,7 @@ function Textarea({
         "focus-visible:focus-outline",
         VARIANT[variant],
         className,
+        isTouch && TOUCH_TEXT,
       )}
       {...props}
     />

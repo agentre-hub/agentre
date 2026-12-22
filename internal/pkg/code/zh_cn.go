@@ -136,7 +136,7 @@ var zhCN = map[int]string{
 	AutomationExecutionDeviceInvalid:            "执行设备必须是账号里的一台桌面端",
 	AutomationDryRunNotExecutionDevice:          "只能在这条自动化的执行设备上试运行",
 	AutomationScriptTimedOut:                    "数据源脚本执行超时（上限 30 秒）",
-	AutomationScriptExitNonZero:                 "数据源脚本执行失败（退出码 %s）",
+	AutomationScriptExitNonZero:                 "数据源脚本执行失败（退出码 %d）",
 	AutomationScriptBadOutput:                   "数据源脚本的输出不是合法的 JSON",
 	AutomationOutputTruncated:                   "数据源脚本输出超过 256 KB 上限，结果已被截断",
 	AutomationScriptStartFailed:                 "数据源脚本无法启动：%s",
@@ -211,7 +211,7 @@ var zhCN = map[int]string{
 	ChatForkNoAnchor:                   "无法确定这条回复在原会话里的位置，不能分叉",
 	ChatForkUnsupported:                "当前后端暂不支持分叉",
 	ChatForkSourceGone:                 "原对话的 CLI 会话已不存在，无法分叉",
-	ChatForkBranchTitleSuffix:          " · 分支",
+	ChatForkBranchTitleSuffix:          " · 分叉",
 
 	ChatExecTargetDeviceLocal: "本机",
 
@@ -274,7 +274,7 @@ var zhCN = map[int]string{
 
 	// Server 接入
 	ServerURLInvalid:          "Server URL 不合法",
-	ServerUnreachable:         "Server 不可达",
+	ServerUnreachable:         "连不上服务器",
 	ServerVersionMismatch:     "Server 版本不兼容",
 	ServerLoginPending:        "等待浏览器授权",
 	ServerLoginExpired:        "device code 已过期，请重试",

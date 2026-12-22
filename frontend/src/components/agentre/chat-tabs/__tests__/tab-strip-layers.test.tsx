@@ -13,6 +13,7 @@ function view(id: string, over: Partial<TabView> = {}): TabView {
   return {
     id,
     title: `会话 ${id}`,
+    forked: false,
     kind: "session",
     avatar: { letter: "c", color: "var(--agent-1)" },
     isPreview: false,

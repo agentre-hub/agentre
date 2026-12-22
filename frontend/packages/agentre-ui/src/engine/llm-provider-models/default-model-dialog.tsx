@@ -4,14 +4,11 @@ import { Loader2, RefreshCw } from "lucide-react";
 
 import { Button } from "../../ui/button";
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../../ui/dialog";
+  DialogShell,
+  DialogShellBody,
+  DialogShellFooter,
+  DialogShellHeader,
+} from "../../ui/dialog-shell";
 
 import { modelDisplayName } from "../model-display-name";
 import { useEngineSettingsBridge } from "../port-bridge";
@@ -129,101 +126,99 @@ export function DefaultModelDialog({
   const hasRefs = totalReferences(counts) > 0;
 
   return (
-    <Dialog
+    <DialogShell
       open={open}
       onOpenChange={(next) => {
         if (!next && !saving) onClose();
       }}
+      className="sm:max-w-[440px]"
+      busy={saving}
     >
-      <DialogContent className="max-w-[440px]">
-        <DialogHeader>
-          <DialogTitle>
-            {t("llmProviders.defaultSet.title", {
-              model: target ? modelDisplayName(target.model) : "",
-              provider: target?.provider.name ?? "",
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t("llmProviders.defaultSet.description")}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogShellHeader
+        title={t("llmProviders.defaultSet.title", {
+          model: target ? modelDisplayName(target.model) : "",
+          provider: target?.provider.name ?? "",
+        })}
+        subtitle={t("llmProviders.defaultSet.description")}
+        onClose={onClose}
+        busy={saving}
+      />
 
-        <DialogBody className="space-y-3">
-          {error ? (
-            <p className="text-2xs text-destructive-text">{error}</p>
-          ) : state.phase === "loading" ? (
-            <div className="flex items-center gap-2 text-2xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {t("llmProviders.defaultSet.checking")}
-            </div>
-          ) : (
-            <>
-              <p className="text-2xs leading-relaxed text-muted-foreground">
-                {t("llmProviders.defaultSet.confirmHint", {
-                  model: target ? modelDisplayName(target.model) : "",
-                })}
-              </p>
-              {hasRefs ? (
-                <div
-                  role="alert"
-                  className="flex flex-col gap-2 rounded-md bg-status-waiting-bg px-3 py-2.5"
-                >
-                  <div className="flex items-start gap-2 text-xs">
-                    <RefreshCw
-                      className="mt-0.5 size-4 shrink-0 text-status-waiting"
-                      aria-hidden="true"
-                    />
-                    <div className="flex flex-col gap-0.5">
-                      <span className="font-semibold text-status-waiting-text">
-                        {t("llmProviders.defaultSet.impactTitle")}
-                      </span>
-                      <span className="text-2xs leading-relaxed text-muted-foreground">
-                        {t("llmProviders.defaultSet.impactDetail", {
-                          refs: refsDetail(counts, t),
-                        })}
-                      </span>
-                    </div>
+      <DialogShellBody className="space-y-3">
+        {error ? (
+          <p className="text-2xs text-destructive-text">{error}</p>
+        ) : state.phase === "loading" ? (
+          <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            {t("llmProviders.defaultSet.checking")}
+          </div>
+        ) : (
+          <>
+            <p className="text-2xs leading-relaxed text-muted-foreground">
+              {t("llmProviders.defaultSet.confirmHint", {
+                model: target ? modelDisplayName(target.model) : "",
+              })}
+            </p>
+            {hasRefs ? (
+              <div
+                role="alert"
+                className="flex flex-col gap-2 rounded-md bg-status-waiting-bg px-3 py-2.5"
+              >
+                <div className="flex items-start gap-2 text-xs">
+                  <RefreshCw
+                    className="mt-0.5 size-4 shrink-0 text-status-waiting"
+                    aria-hidden="true"
+                  />
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-semibold text-status-waiting-text">
+                      {t("llmProviders.defaultSet.impactTitle")}
+                    </span>
+                    <span className="text-2xs leading-relaxed text-muted-foreground">
+                      {t("llmProviders.defaultSet.impactDetail", {
+                        refs: refsDetail(counts, t),
+                      })}
+                    </span>
                   </div>
                 </div>
-              ) : null}
-              <p className="text-2xs leading-relaxed text-muted-foreground">
-                {t("llmProviders.defaultSet.dynamicHint")}
-              </p>
-            </>
-          )}
-        </DialogBody>
+              </div>
+            ) : null}
+            <p className="text-2xs leading-relaxed text-muted-foreground">
+              {t("llmProviders.defaultSet.dynamicHint")}
+            </p>
+          </>
+        )}
+      </DialogShellBody>
 
-        <DialogFooter>
+      <DialogShellFooter>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs"
+          onClick={onClose}
+          disabled={saving}
+        >
+          {t("common.cancel")}
+        </Button>
+        {state.phase === "confirm" ? (
           <Button
             type="button"
-            variant="ghost"
             size="sm"
-            className="h-8 text-xs"
-            onClick={onClose}
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => void confirm()}
             disabled={saving}
           >
-            {t("common.cancel")}
+            {saving ? (
+              <Loader2
+                className="size-3.5 animate-spin"
+                data-icon="inline-start"
+                aria-hidden="true"
+              />
+            ) : null}
+            {t("llmProviders.defaultSet.confirmButton")}
           </Button>
-          {state.phase === "confirm" ? (
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 gap-1.5 text-xs"
-              onClick={() => void confirm()}
-              disabled={saving}
-            >
-              {saving ? (
-                <Loader2
-                  className="size-3.5 animate-spin"
-                  data-icon="inline-start"
-                  aria-hidden="true"
-                />
-              ) : null}
-              {t("llmProviders.defaultSet.confirmButton")}
-            </Button>
-          ) : null}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        ) : null}
+      </DialogShellFooter>
+    </DialogShell>
   );
 }

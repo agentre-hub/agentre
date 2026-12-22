@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Clock, ExternalLink, Loader2 } from "lucide-react";
+import { ChevronLeft, Clock, ExternalLink, Loader2 } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
@@ -15,29 +15,56 @@ import {
 } from "./format";
 import type { AutomationRunsState, AutomationRunView } from "./types";
 
+/**
+ * 窄到放不下「列表 + 详情」两栏时隐藏。看的是详情区自己的宽度（`@container/automation`）
+ * 而不是视口：桌面窗口去掉导航与左栏后，这里比窗口窄得多。
+ */
+export const HIDDEN_WHEN_NARROW = "@max-[656px]/automation:hidden";
+
 export interface AutomationRunsTabProps {
   runs: AutomationRunsState;
   now: number;
+  /** 已打开的那条；null 时窄容器只显示列表，宽容器显示第一条。 */
+  openRun: AutomationRunView | null;
+  onOpenRunChange: (runId: string | null) => void;
+  /** 窄容器里不画「‹ 运行记录」（宿主自己有返回键）。 */
+  hideBack?: boolean;
   onOpenSession?: (run: AutomationRunView) => void;
 }
 
-/** 运行记录页签：左侧记录列表 + 右侧运行详情；列表刷新时若选中项仍在则保持选中。 */
+/** 运行记录页签：记录列表 + 运行详情；宽容器并排，窄容器一次只显示一个。 */
 export function AutomationRunsTab({
   runs,
   now,
+  openRun,
+  onOpenRunChange,
+  hideBack = false,
   onOpenSession,
 }: AutomationRunsTabProps) {
   const { t } = useUiTranslation();
-  const [pickedRunId, setPickedRunId] = React.useState<string | null>(null);
+  const selectedRun = openRun ?? runs.items[0] ?? null;
 
-  const selectedRun = React.useMemo(() => {
-    if (runs.items.length === 0) return null;
-    if (pickedRunId !== null) {
-      const existing = runs.items.find((r) => r.id === pickedRunId);
-      if (existing) return existing;
+  // 窄容器里列表与详情共用一个滚动区：打开时从详情开头看起，返回时回到刚才那条。
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const detailRef = React.useRef<HTMLDivElement>(null);
+  const openRunId = openRun?.id ?? null;
+  const lastOpenRunIdRef = React.useRef(openRunId);
+  React.useLayoutEffect(() => {
+    const previous = lastOpenRunIdRef.current;
+    lastOpenRunIdRef.current = openRunId;
+    if (previous === openRunId) return;
+    const isHidden = (el: HTMLElement | null) =>
+      el !== null && getComputedStyle(el).display === "none";
+    if (openRunId !== null) {
+      if (isHidden(listRef.current)) {
+        detailRef.current?.scrollIntoView({ block: "start" });
+      }
+    } else if (isHidden(detailRef.current)) {
+      Array.from(listRef.current?.children ?? [])
+        .find((row) => (row as HTMLElement).dataset.runId === previous)
+        ?.scrollIntoView({ block: "center" });
     }
-    return runs.items[0];
-  }, [runs.items, pickedRunId]);
+  }, [openRunId]);
 
   if (runs.status === "loading") {
     return (
@@ -70,7 +97,13 @@ export function AutomationRunsTab({
 
   return (
     <div className="flex gap-4">
-      <div className="flex w-80 shrink-0 flex-col gap-1">
+      <div
+        ref={listRef}
+        className={cn(
+          "flex w-80 shrink-0 flex-col gap-1 @max-[656px]/automation:w-full",
+          openRun && HIDDEN_WHEN_NARROW,
+        )}
+      >
         {runs.items.map((run) => {
           const meta = RUN_STATUS_META[run.status];
           const Icon = meta.icon;
@@ -79,13 +112,18 @@ export function AutomationRunsTab({
             <button
               key={run.id}
               type="button"
-              onClick={() => setPickedRunId(run.id)}
+              data-run-id={run.id}
+              onClick={() => onOpenRunChange(run.id)}
               aria-current={isSelected ? "true" : undefined}
               className={cn(
                 "flex cursor-pointer flex-col gap-1 rounded-md px-3 py-2.5 text-left transition-colors outline-none focus-visible:focus-outline",
                 isSelected
                   ? "bg-button-fill"
                   : "bg-field-fill hover:bg-field-fill-hover",
+                // 窄容器只有列表时没有「当前这条」。
+                isSelected &&
+                  !openRun &&
+                  "@max-[656px]/automation:bg-field-fill",
               )}
             >
               <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
@@ -127,7 +165,25 @@ export function AutomationRunsTab({
           );
         })}
       </div>
-      <div className="min-w-0 flex-1">
+      <div
+        ref={detailRef}
+        className={cn(
+          "min-w-0 flex-1 scroll-mt-5",
+          !openRun && HIDDEN_WHEN_NARROW,
+        )}
+      >
+        {openRun && !hideBack ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mb-2 -ml-2.5 cursor-pointer @min-[656px]/automation:hidden"
+            onClick={() => onOpenRunChange(null)}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
+            {t("automation.tabs.runs")}
+          </Button>
+        ) : null}
         {selectedRun ? (
           <AutomationRunDetail
             run={selectedRun}

@@ -1,6 +1,7 @@
 {
   "apps": {
     "title": "Apps",
+    "loadFailed": "Couldn't load apps",
     "searchPlaceholder": "Search apps",
     "backToList": "Back to apps",
     "detailTabsLabel": "App detail tabs",
@@ -19,6 +20,7 @@
       "offline": "Offline"
     },
     "badges": {
+      "requestsAgent": "Wants to use agents",
       "shared": "Shared"
     },
     "empty": {

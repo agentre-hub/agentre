@@ -8,14 +8,14 @@
  * 三条定死的规矩：
  * 1. 令牌**只写不读**：输入框从不预填，占位是「已设置」，存完立刻清空。
  * 2. 上游只支持 HTTPS，别的协议在这里就挡住，不必等 server 回一句。
- * 3. 失败**就地**说：server 那句话原样显示，用户填的东西留在框里 —— 折成一句「保存
- *    失败」等于把唯一说得准的那句话扔掉。
+ * 3. 失败**就地**说，用户填的东西留在框里：能给人看的事实写在正文，机器原文收进详情。
  */
 import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
+import { FailureDetail, failureDetailText } from "../transcript/failure-detail";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
@@ -24,6 +24,7 @@ import type {
   ProjectHostingMachineView,
   ProjectHostingPort,
   ProjectHostingRemote,
+  ProjectHostingSyncFailure,
   ProjectHostingView,
 } from "./ports";
 import { Section } from "./section";
@@ -60,6 +61,29 @@ const REMOTE_TONE: Record<ProjectHostingRemote, string> = {
   missing: "bg-button-fill text-muted-foreground",
 };
 
+// 键写全而不是拼出来：语言包的「无人引用」守卫认得出它们有读者。
+const SYNC_FAILURE: Record<ProjectHostingSyncFailure, string> = {
+  diverged: "projectSettings.hosting.syncReason.diverged",
+  auth_failed: "projectSettings.hosting.syncReason.authFailed",
+  network: "projectSettings.hosting.syncReason.network",
+  rejected: "projectSettings.hosting.syncReason.rejected",
+  quota_exceeded: "projectSettings.hosting.syncReason.quotaExceeded",
+  private_address: "projectSettings.hosting.syncReason.privateAddress",
+  base_missing: "projectSettings.hosting.syncReason.baseMissing",
+};
+
+const WRITE_FAILURE: Record<ProjectHostingAction["kind"], string> = {
+  enable: "projectSettings.hosting.writeFailed.enable",
+  pushBase: "projectSettings.hosting.writeFailed.pushBase",
+  updateUpstream: "projectSettings.hosting.writeFailed.updateUpstream",
+  clearToken: "projectSettings.hosting.writeFailed.clearToken",
+  sync: "projectSettings.hosting.writeFailed.sync",
+  disable: "projectSettings.hosting.writeFailed.disable",
+  deleteRepo: "projectSettings.hosting.writeFailed.deleteRepo",
+};
+
+type WriteFailure = { message: string; detail?: string };
+
 /**
  * 刚启用（或刚配置上游）且尚无首次同步结果时，server 正在后台克隆上游仓库。
  * 用有上限的顺序退避轮询刷新状态：拿到首次结果、开始写操作、切换项目或卸载后立刻停止。
@@ -79,8 +103,9 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
     ProjectHostingAction["kind"] | null
   >(null);
   const writing = pending !== null;
-  /** server 的原话（写失败）；与下面的 `upstreamError` 分开：那一条是本地校验。 */
-  const [error, setError] = React.useState<string | null>(null);
+  /** 写失败；与下面的 `upstreamError` 分开：那一条是本地校验。 */
+  const [error, setError] = React.useState<WriteFailure | null>(null);
+  const [signingIn, setSigningIn] = React.useState(false);
   const [upstreamError, setUpstreamError] = React.useState<string | null>(null);
   const [upstream, setUpstream] = React.useState("");
   const [token, setToken] = React.useState("");
@@ -131,7 +156,10 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
         (outcome) => {
           setPending(null);
           if (!outcome.ok) {
-            setError(outcome.message);
+            setError({
+              message: outcome.message.trim() || t(WRITE_FAILURE[action.kind]),
+              detail: outcome.detail,
+            });
             return;
           }
           apply(outcome.view);
@@ -139,12 +167,27 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
         (e: unknown) => {
           // port 约定是交判别式结果；宿主抛了也不能把这一节锁死在「写」上。
           setPending(null);
-          setError(e instanceof Error ? e.message : String(e));
+          setError({
+            message: t(WRITE_FAILURE[action.kind]),
+            detail: failureDetailText(e),
+          });
         },
       );
     },
-    [apply, port, projectId],
+    [apply, port, projectId, t],
   );
+
+  const signIn = () => {
+    if (!port.signIn) return;
+    setSigningIn(true);
+    void port.signIn().then(
+      (done) => {
+        setSigningIn(false);
+        if (done) reload();
+      },
+      () => setSigningIn(false),
+    );
+  };
 
   const submitUpstream = (kind: "enable" | "updateUpstream") => {
     const next = upstream.trim();
@@ -224,39 +267,52 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
       ? t("projectSettings.hosting.syncOk", {
           time: formatRelativeTime(sync.at, now, t),
         })
-      : t("projectSettings.hosting.syncFail", {
-          time: formatRelativeTime(sync.at, now, t),
-          reason: sync.reason ?? "",
-        });
+      : sync.code && Object.hasOwn(SYNC_FAILURE, sync.code)
+        ? t("projectSettings.hosting.syncFailReason", {
+            time: formatRelativeTime(sync.at, now, t),
+            reason: t(SYNC_FAILURE[sync.code as ProjectHostingSyncFailure]),
+          })
+        : t("projectSettings.hosting.syncFail", {
+            time: formatRelativeTime(sync.at, now, t),
+          });
 
   // 删除仓库要单独确认；启用中与停用后（仓库还在）共用同一组按钮。
-  const deleteControls = () =>
+  const deleteControls = (repo: { repoUrl: string; upstreamUrl?: string }) =>
     confirmDelete ? (
-      <span className="flex items-center gap-2">
-        <span
-          data-testid="hosting-delete-confirm-text"
-          className="text-2xs text-destructive-text"
-        >
-          {t("projectSettings.hosting.deleteConfirm")}
-        </span>
-        <Button
-          data-testid="hosting-delete-confirm"
-          variant="destructive"
-          size="xs"
-          disabled={writing}
-          onClick={() => runWrite({ kind: "deleteRepo" })}
-        >
-          {t("common.delete")}
-        </Button>
-        <Button
-          data-testid="hosting-delete-cancel"
-          variant="outline"
-          size="xs"
-          onClick={() => setConfirmDelete(false)}
-        >
-          {t("common.cancel")}
-        </Button>
-      </span>
+      <div className="flex w-full flex-col gap-2 rounded-md bg-secondary/50 px-2.5 py-2">
+        <div data-testid="hosting-delete-confirm-text" className="text-xs">
+          <p className="font-medium break-all">
+            {t("projectSettings.hosting.deleteConfirm", {
+              repo: repo.repoUrl.replace(/^https?:\/\//i, ""),
+            })}
+          </p>
+          <p className="mt-0.5 text-muted-foreground">
+            {t("projectSettings.hosting.deleteConsequence")}{" "}
+            {repo.upstreamUrl
+              ? t("projectSettings.hosting.deleteKeepsUpstream")
+              : t("projectSettings.hosting.deleteKeepsLocal")}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            data-testid="hosting-delete-confirm"
+            variant="destructive"
+            size="xs"
+            disabled={writing}
+            onClick={() => runWrite({ kind: "deleteRepo" })}
+          >
+            {t("common.delete")}
+          </Button>
+          <Button
+            data-testid="hosting-delete-cancel"
+            variant="outline"
+            size="xs"
+            onClick={() => setConfirmDelete(false)}
+          >
+            {t("common.cancel")}
+          </Button>
+        </div>
+      </div>
     ) : (
       <Button
         data-testid="hosting-delete"
@@ -299,9 +355,22 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
       return (
         <p
           data-testid="hosting-need-login"
-          className="pb-1 text-xs text-muted-foreground"
+          className="flex items-center gap-2 pb-1 text-xs text-muted-foreground"
         >
-          {t("projectSettings.hosting.needLogin")}
+          <span className="flex-1">
+            {t("projectSettings.hosting.needLogin")}
+          </span>
+          {port.signIn ? (
+            <Button
+              data-testid="hosting-sign-in"
+              variant="outline"
+              size="xs"
+              disabled={signingIn}
+              onClick={signIn}
+            >
+              {t("projectSettings.hosting.signIn")}
+            </Button>
+          ) : null}
         </p>
       );
     }
@@ -377,7 +446,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
             >
               {t("projectSettings.hosting.enable")}
             </Button>
-            {view.repoExists ? deleteControls() : null}
+            {view.repoExists ? deleteControls(view) : null}
           </div>
         </>
       );
@@ -449,7 +518,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
             {t("projectSettings.hosting.lastSync")}
           </span>
           <div className="flex min-w-0 items-center gap-2">
-            <span
+            <div
               data-testid="hosting-last-sync"
               className={cn(
                 "min-w-0 flex-1 text-2xs",
@@ -459,7 +528,8 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
               )}
             >
               {syncText}
-            </span>
+              {sync && !sync.ok ? <FailureDetail detail={sync.reason} /> : null}
+            </div>
             <Button
               data-testid="hosting-sync-now"
               variant="outline"
@@ -522,14 +592,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
                       {p.machine}:{" "}
                       {t(`projectSettings.hosting.basePush.problem.${p.code}`)}
                     </span>
-                    {p.detail ? (
-                      <p
-                        data-selectable-text="true"
-                        className="font-mono text-2xs text-destructive-text select-text"
-                      >
-                        {p.detail}
-                      </p>
-                    ) : null}
+                    <FailureDetail detail={p.detail} />
                   </li>
                 ))}
               </ul>
@@ -559,7 +622,7 @@ export function HostingSection({ projectId, port }: HostingSectionProps) {
           >
             {t("projectSettings.hosting.disable")}
           </Button>
-          {deleteControls()}
+          {deleteControls(view)}
         </div>
       </>
     );
@@ -595,42 +658,56 @@ function HostingMachineRow({
   return (
     <li
       data-testid={`hosting-remote-${machine.id}`}
-      className="flex items-center gap-2 rounded-md bg-secondary/50 px-2.5 py-1.5 text-xs"
+      className="rounded-md bg-secondary/50 px-2.5 py-1.5 text-xs"
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          machine.online === false
-            ? "bg-muted-foreground/40"
-            : "bg-status-running",
-        )}
-      />
-      <span className="min-w-0 flex-1 truncate">{machine.name}</span>
-      {remote ? (
+      <div className="flex items-center gap-2">
         <span
-          title={remote === "conflict" ? machine.remoteUrl : undefined}
+          aria-hidden="true"
           className={cn(
-            "shrink-0 rounded-sm px-1.5 py-0.5 text-2xs",
-            REMOTE_TONE[remote],
+            "size-1.5 shrink-0 rounded-full",
+            machine.online === false
+              ? "bg-muted-foreground/40"
+              : "bg-status-running",
           )}
+        />
+        <span className="min-w-0 flex-1 truncate">{machine.name}</span>
+        {remote ? (
+          <span
+            className={cn(
+              "shrink-0 rounded-sm px-1.5 py-0.5 text-2xs",
+              REMOTE_TONE[remote],
+            )}
+          >
+            {t(REMOTE_LABEL[remote])}
+          </span>
+        ) : null}
+      </div>
+      {remote === "conflict" ? (
+        <p
+          data-selectable-text="true"
+          className="mt-1 text-2xs break-all text-muted-foreground"
         >
-          {t(REMOTE_LABEL[remote])}
-        </span>
+          {machine.remoteUrl
+            ? t("projectSettings.hosting.conflictAt", {
+                url: machine.remoteUrl,
+              })
+            : t("projectSettings.hosting.conflictUnknown")}{" "}
+          {t("projectSettings.hosting.conflictFix")}
+        </p>
       ) : null}
     </li>
   );
 }
 
 /**
- * 两条失败各归各位：本地那条（上游不是 HTTPS）紧贴输入框，server 那条在本节底部 ——
+ * 两条失败各归各位：本地那条（上游不是 HTTPS）紧贴输入框，写失败那条在本节底部 ——
  * 一个写动作失败可能压根与某一格无关（配额、仓库不可达），塞进输入框下面会指错地方。
  */
 function Feedback({
   error,
   upstreamError,
 }: {
-  error: string | null;
+  error: WriteFailure | null;
   upstreamError: string | null;
 }) {
   return (
@@ -644,12 +721,13 @@ function Feedback({
         </p>
       ) : null}
       {error ? (
-        <p
+        <div
           data-testid="hosting-error"
           className="pb-1 text-2xs text-destructive-text"
         >
-          {error}
-        </p>
+          <p data-selectable-text="true">{error.message}</p>
+          <FailureDetail detail={error.detail} />
+        </div>
       ) : null}
     </>
   );

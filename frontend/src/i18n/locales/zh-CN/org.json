@@ -127,7 +127,7 @@
       "systemPrompt": "系统提示词",
       "uiCards": {
         "label": "需要时在对话里画卡片",
-        "description": "允许 agent 在回复中生成可交互的对话卡片。"
+        "description": "允许 Agent 在回复中生成可交互的对话卡片。"
       },
       "localMachine": "本机"
     },

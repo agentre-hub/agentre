@@ -2,25 +2,20 @@
   "commandPalette": {
     "chatSessions": {
       "heading": "聊天会话",
-      "status": {
-        "error": "出错",
-        "running": "运行中",
-        "waiting": "等待"
-      },
       "untitled": "(未命名会话)"
     },
     "close": "关闭命令面板",
     "context": {
-      "freeModeHint": "新会话挂在自由会话",
+      "freeModeHint": "新会话会建成随手对话",
       "projectModeHint": "成员优先 · 非成员置灰",
       "switchProject": "切项目",
       "title": "上下文"
     },
     "description": "搜索会话 · 跳转 · 执行动作",
     "empty": {
-      "commandHint": "输入命令名（例：New chat with）",
+      "commandHint": "输入命令名（例：新建对话）",
       "noCommands": "未找到匹配的命令",
-      "noSessions": "未找到匹配的会话",
+      "noResults": "没有匹配的结果",
       "sessionHint": "暂无会话 · 先开一个 Agent 对话"
     },
     "footer": {
@@ -45,7 +40,7 @@
     "newAgent": {
       "description": "在组织架构里创建新的助手/员工",
       "heading": "操作",
-      "title": "New agent"
+      "title": "新建 Agent"
     },
     "newChat": {
       "heading": "新建对话",
@@ -119,10 +114,6 @@
     },
     "sidebar": "会话索引",
     "untitledSession": "未命名会话"
-  },
-  "sessionsPopover": {
-    "untitled": "(未命名)",
-    "waiting": "等你"
   },
   "shortcuts": {
     "chatTab": {

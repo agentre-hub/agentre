@@ -5,7 +5,9 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../i18n";
+import { TouchProvider } from "../ui/touch";
 import { AutomationPage } from "./automation-page";
+import { AutomationSidebar } from "./automation-sidebar";
 import type {
   AutomationPageProps,
   AutomationRunStatus,
@@ -14,6 +16,9 @@ import type {
 } from "./types";
 
 const NOW = new Date(2026, 11, 10, 10, 0, 0).getTime();
+const LOCAL_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const OTHER_TIMEZONE =
+  LOCAL_TIMEZONE === "America/New_York" ? "Asia/Tokyo" : "America/New_York";
 
 function makeAutomation(
   overrides: Partial<AutomationView> = {},
@@ -185,7 +190,7 @@ describe("AutomationPage", () => {
           schedule: {
             enabled: true,
             cron: "0 9 * * *",
-            timezone: "UTC",
+            timezone: LOCAL_TIMEZONE,
             nextRunAt: 0,
           },
           webhookEnabled: false,
@@ -234,7 +239,7 @@ describe("AutomationPage", () => {
         name: /Waiting Auto/,
       });
       expect(waitingBtn).toHaveAttribute("aria-current", "true");
-      expect(waitingBtn).toHaveTextContent("0 9 * * * · Reviewer");
+      expect(waitingBtn).toHaveTextContent("Daily at 9:00 · Reviewer");
       expect(
         within(waitingBtn).getByRole("img", { name: "Needs you" }),
       ).toHaveClass("bg-status-waiting");
@@ -253,7 +258,9 @@ describe("AutomationPage", () => {
       const bothBtn = within(sidebar).getByRole("button", {
         name: /Both Triggers/,
       });
-      expect(bothBtn).toHaveTextContent("*/15 * * * * · Webhook · Reviewer");
+      expect(bothBtn).toHaveTextContent(
+        "Every 15 minutes · Webhook · Reviewer",
+      );
       expect(
         within(bothBtn).getByRole("img", { name: "Script failed" }),
       ).toHaveClass("bg-status-error");
@@ -304,6 +311,99 @@ describe("AutomationPage", () => {
         "s",
       );
       expect(onQueryChange).toHaveBeenCalled();
+    });
+  });
+
+  describe("schedule in plain words", () => {
+    const scheduled = (cron: string, timezone: string) =>
+      makeAutomation({
+        schedule: { enabled: true, cron, timezone, nextRunAt: 0 },
+        lastRun: null,
+      });
+
+    it("Given a recognizable cron, Then the list and header read it in words, and the search box finds it by those words", () => {
+      const auto = scheduled("0 9 * * 1-5", LOCAL_TIMEZONE);
+      const { rerenderPage } = renderPage({ automations: [auto] }, "zh-CN");
+      const row = within(screen.getByRole("complementary")).getByRole(
+        "button",
+        { name: /PR Review/ },
+      );
+      expect(row).toHaveTextContent("工作日 9:00 · Reviewer");
+      expect(
+        within(screen.getByRole("main")).getByText("工作日 9:00"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/0 9 \* \* 1-5/)).toBeNull();
+
+      rerenderPage({ automations: [auto], query: "工作日" });
+      expect(
+        within(screen.getByRole("complementary")).getByRole("button", {
+          name: /PR Review/,
+        }),
+      ).toBeInTheDocument();
+      // 按原表达式搜仍然找得到。
+      rerenderPage({ automations: [auto], query: "0 9 * *" });
+      expect(
+        within(screen.getByRole("complementary")).getByRole("button", {
+          name: /PR Review/,
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("Given a schedule in another timezone, Then the words name that timezone", () => {
+      renderPage(
+        { automations: [scheduled("0 9 * * *", OTHER_TIMEZONE)] },
+        "zh-CN",
+      );
+      expect(
+        within(screen.getByRole("main")).getByText(
+          `每天 9:00（${OTHER_TIMEZONE}）`,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("Given a cron that cannot be read reliably, Then the original expression stays", () => {
+      renderPage({ automations: [scheduled("0 9 1 1 *", LOCAL_TIMEZONE)] });
+      expect(
+        within(screen.getByRole("main")).getByText("0 9 1 1 *"),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("hosts with their own page header", () => {
+    it("Given hideListHeader, Then the list drops its title, count and create button but keeps search", () => {
+      const { rerenderPage } = renderPage();
+      const sidebar = screen.getByRole("complementary");
+      expect(within(sidebar).getByText("Automations")).toBeInTheDocument();
+      expect(
+        within(sidebar).getByRole("button", { name: "New automation" }),
+      ).toBeInTheDocument();
+
+      rerenderPage({ hideListHeader: true });
+      expect(within(sidebar).queryByText("Automations")).toBeNull();
+      expect(
+        within(sidebar).queryByRole("button", { name: "New automation" }),
+      ).toBeNull();
+      expect(
+        within(sidebar).getByLabelText("Search automations"),
+      ).toBeInTheDocument();
+    });
+
+    it("Given hideDetailTitle, Then the header keeps status, summary and actions without repeating the name and avatar", () => {
+      const { rerenderPage } = renderPage();
+      const main = screen.getByRole("main");
+      expect(within(main).getByText("PR Review")).toBeInTheDocument();
+      expect(
+        within(main).getByRole("img", { name: "Reviewer" }),
+      ).toBeInTheDocument();
+
+      rerenderPage({ hideDetailTitle: true });
+      expect(within(main).queryByText("PR Review")).toBeNull();
+      expect(within(main).queryByRole("img", { name: "Reviewer" })).toBeNull();
+      expect(within(main).getByText("Needs you")).toBeInTheDocument();
+      expect(within(main).getByText(/^Weekdays at 9:00/)).toBeInTheDocument();
+      expect(
+        within(main).getByRole("button", { name: "Run now" }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -435,6 +535,69 @@ describe("AutomationPage", () => {
         }),
       );
       expect(onDelete).toHaveBeenCalledWith("a1");
+    });
+  });
+
+  describe("saving from the header", () => {
+    it("Given unsaved changes and onSave, Then Save is the primary action and Save & Run is secondary", async () => {
+      const onSave = vi.fn();
+      const onRunNow = vi.fn();
+      const { rerenderPage } = renderPage({ dirty: true, onSave, onRunNow });
+
+      const save = screen.getByRole("button", { name: "Save" });
+      const saveAndRun = screen.getByRole("button", { name: "Save & Run" });
+      expect(save).toHaveAttribute("data-variant", "default");
+      expect(saveAndRun).toHaveAttribute("data-variant", "outline");
+
+      await userEvent.click(save);
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onRunNow).not.toHaveBeenCalled();
+
+      rerenderPage({ dirty: true, onSave, onRunNow, saving: true });
+      expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Save & Run" })).toBeDisabled();
+
+      // 没有改动时不需要保存，运行回到主按钮。
+      rerenderPage({ dirty: false, onSave, onRunNow });
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Run now" })).toHaveAttribute(
+        "data-variant",
+        "default",
+      );
+    });
+
+    it("Given a new automation not yet named, Then Save is visible and the disabled run button says what is missing", () => {
+      const draft = makeAutomation({ id: "draft", name: "", lastRun: null });
+      const { rerenderPage } = renderPage(
+        {
+          automations: [makeAutomation()],
+          selectedId: null,
+          activeAutomation: draft,
+          onSave: vi.fn(),
+        },
+        "zh-CN",
+      );
+      expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+      const run = screen.getByRole("button", { name: "立即运行" });
+      expect(run).toBeDisabled();
+      expect(run).toHaveAccessibleDescription("填写名称后可以运行");
+
+      rerenderPage({
+        automations: [makeAutomation()],
+        selectedId: null,
+        activeAutomation: { ...draft, name: "日报" },
+        dirty: true,
+        onSave: vi.fn(),
+      });
+      expect(screen.getByRole("button", { name: "保存并运行" })).toBeEnabled();
+      expect(screen.queryByText("填写名称后可以运行")).toBeNull();
+    });
+
+    it("Given a run is in progress, Then the disabled run button adds no explanation", () => {
+      renderPage({ running: true, onSave: vi.fn() });
+      const run = screen.getByRole("button", { name: "Run now" });
+      expect(run).toBeDisabled();
+      expect(run).not.toHaveAccessibleDescription();
     });
   });
 
@@ -659,5 +822,116 @@ describe("AutomationPage", () => {
       expect(screen.getByText("Remote Session")).toBeInTheDocument();
       expect(screen.queryByText("Device")).toBeNull();
     });
+
+    const twoRuns = [
+      makeRun({ id: "r1", status: "completed", prompt: "first prompt" }),
+      makeRun({ id: "r2", status: "failed", prompt: "second prompt" }),
+    ];
+
+    /** 沿祖先找「窄容器里隐藏」的那一层：两栏由容器宽度的样式切换，DOM 始终都在。 */
+    function hiddenWhenNarrow(el: HTMLElement): boolean {
+      for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+        if (/@max-\[[^\]]+\]\/automation:hidden/.test(node.className))
+          return true;
+      }
+      return false;
+    }
+
+    it("Given a narrow container, Then the list shows until a run is opened, and the back action returns to it", async () => {
+      renderPage({ tab: "runs", runs: { status: "ready", items: twoRuns } });
+      const main = screen.getByRole("main");
+      const row = () => within(main).getByRole("button", { name: /Failed/ });
+
+      // 宽容器仍默认显示第一条，窄容器只有列表。
+      expect(hiddenWhenNarrow(screen.getByText("first prompt"))).toBe(true);
+      expect(hiddenWhenNarrow(row())).toBe(false);
+      expect(hiddenWhenNarrow(within(main).getByText("PR Review"))).toBe(false);
+
+      await userEvent.click(row());
+      expect(hiddenWhenNarrow(screen.getByText("second prompt"))).toBe(false);
+      expect(hiddenWhenNarrow(row())).toBe(true);
+      // 详情占满一屏时，头部操作与页签一并让开。
+      expect(hiddenWhenNarrow(screen.getByRole("tablist"))).toBe(true);
+      expect(
+        hiddenWhenNarrow(screen.getByRole("button", { name: "Run now" })),
+      ).toBe(true);
+
+      await userEvent.click(within(main).getByRole("button", { name: "Runs" }));
+      expect(hiddenWhenNarrow(row())).toBe(false);
+      expect(hiddenWhenNarrow(screen.getByText("first prompt"))).toBe(true);
+    });
+
+    it("Given the host controls the open run, Then clicks only report intent and the host decides what is shown", async () => {
+      const onRunIdChange = vi.fn();
+      const runs = { status: "ready" as const, items: twoRuns };
+      const { rerenderPage } = renderPage({
+        tab: "runs",
+        runs,
+        runId: null,
+        onRunIdChange,
+      });
+      await userEvent.click(screen.getByRole("button", { name: /Failed/ }));
+      expect(onRunIdChange).toHaveBeenLastCalledWith("r2");
+      expect(screen.getByText("first prompt")).toBeInTheDocument();
+
+      rerenderPage({ tab: "runs", runs, runId: "r2", onRunIdChange });
+      expect(hiddenWhenNarrow(screen.getByText("second prompt"))).toBe(false);
+      await userEvent.click(screen.getByRole("button", { name: "Runs" }));
+      expect(onRunIdChange).toHaveBeenLastCalledWith(null);
+
+      // 宿主自己有返回键时不再画第二个。
+      rerenderPage({
+        tab: "runs",
+        runs,
+        runId: "r2",
+        onRunIdChange,
+        hideRunBack: true,
+      });
+      expect(screen.queryByRole("button", { name: "Runs" })).toBeNull();
+    });
+
+    it("Given the open run disappears on refresh or another automation is selected, Then the narrow view falls back to the list", async () => {
+      const first = makeAutomation();
+      const second = makeAutomation({ id: "auto-2", name: "Other" });
+      const base = { automations: [first, second], tab: "runs" as const };
+      const { rerenderPage } = renderPage({
+        ...base,
+        runs: { status: "ready", items: twoRuns },
+      });
+      await userEvent.click(screen.getByRole("button", { name: /Failed/ }));
+      rerenderPage({ ...base, runs: { status: "ready", items: [twoRuns[0]] } });
+      expect(hiddenWhenNarrow(screen.getByText("first prompt"))).toBe(true);
+
+      rerenderPage({ ...base, runs: { status: "ready", items: twoRuns } });
+      await userEvent.click(screen.getByRole("button", { name: /Failed/ }));
+      rerenderPage({
+        ...base,
+        selectedId: "auto-2",
+        runs: { status: "ready", items: twoRuns },
+      });
+      expect(hiddenWhenNarrow(screen.getByText("first prompt"))).toBe(true);
+    });
+  });
+
+  it("Given 触屏档 Then 左栏搜索框 16px 字、44px 高", () => {
+    render(
+      <TouchProvider>
+        <AutomationSidebar
+          automations={[makeAutomation()]}
+          filtered={[makeAutomation()]}
+          query=""
+          selectedId={null}
+          dirty={false}
+          onQueryChange={vi.fn()}
+          onSelect={vi.fn()}
+          onCreate={vi.fn()}
+        />
+      </TouchProvider>,
+    );
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveClass("text-base");
+    expect(search.closest('[data-slot="search-input"]')).toHaveClass(
+      "min-h-11",
+    );
   });
 });

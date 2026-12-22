@@ -347,9 +347,20 @@ export interface ProjectSettingsPorts {
 export interface ProjectHostingSync {
   at: number;
   ok: boolean;
-  /** 失败原因由 server 给：上游已前进 / 令牌失效 / 网络，这三种说法只它说得准。 */
+  /** 失败归到哪一类，由包翻译成一句话；认不出的码只说失败。 */
+  code?: ProjectHostingSyncFailure | (string & {});
+  /** server 记下的原文，只进默认收起的详情。 */
   reason?: string;
 }
+
+export type ProjectHostingSyncFailure =
+  | "diverged"
+  | "auth_failed"
+  | "network"
+  | "rejected"
+  | "quota_exceeded"
+  | "private_address"
+  | "base_missing";
 
 /**
  * `agentre` remote 在一台机器上的处境：已配好 / 同名但地址不同 / 还没配上。
@@ -440,10 +451,13 @@ export type ProjectHostingAction =
   | { kind: "disable" }
   | { kind: "deleteRepo" };
 
-/** 写的结果：成功带一份新视图，失败带 server 自己那句话（原样显示，不改写）。 */
+/**
+ * 写的结果：成功带一份新视图。失败时 `message` 是能直接给用户看的本地化事实（业务码自带的
+ * 那句），没有就给空串，由包说「哪件事没成」；`detail` 是机器原文，进默认收起的详情。
+ */
 export type ProjectHostingOutcome =
   | { ok: true; view: ProjectHostingView }
-  | { ok: false; message: string };
+  | { ok: false; message: string; detail?: string };
 
 export interface ProjectHostingPort {
   load(projectId: string): Promise<ProjectHostingView>;
@@ -458,6 +472,11 @@ export interface ProjectHostingPort {
     projectId: string,
     action: ProjectHostingAction,
   ): Promise<ProjectHostingOutcome>;
+  /**
+   * 走宿主自己的登录流程；登录成了给 true（本节随后重读状态），放弃给 false。
+   * 不提供时「需要登录」旁边没有按钮。
+   */
+  signIn?(): Promise<boolean>;
 }
 
 // ─── 新建 / 删除 ─────────────────────────────────────────────────────────────

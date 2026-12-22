@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 export const PLUGIN_ERROR_CODES = [
   "needs_config",
@@ -16,6 +17,9 @@ export const PLUGIN_ERROR_CODES = [
   "connect_failed",
   "crash_loop",
   "manifest_invalid",
+  "source_dir_not_found",
+  "source_manifest_missing",
+  "source_invalid",
   "path_traversal",
   "checksum_mismatch",
   "duplicate_key",
@@ -253,6 +257,14 @@ export function formatPluginErrorText(
       return isApp
         ? t("apps.error.manifestInvalid")
         : t("plugins.error.manifestInvalid");
+    case "source_dir_not_found":
+      return t("plugins.error.sourceDirNotFound");
+    case "source_manifest_missing":
+      return isApp
+        ? t("apps.error.manifestInvalid")
+        : t("plugins.error.sourceManifestMissing");
+    case "source_invalid":
+      return t("plugins.error.sourceInvalid");
     case "path_traversal":
       return isApp
         ? t("apps.error.pathTraversal")
@@ -421,6 +433,7 @@ export function PluginErrorText({
 }: PluginErrorTextProps) {
   const { t } = useUiTranslation();
   const [expanded, setExpanded] = React.useState(false);
+  const touch = useTouch();
   const formatted = useFormattedPluginError(
     {
       code,
@@ -445,7 +458,10 @@ export function PluginErrorText({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex cursor-pointer items-center gap-0.5 rounded text-2xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-outline"
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-0.5 rounded text-2xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-outline",
+              touch && TOUCH_HIT_AREA,
+            )}
           >
             {expanded ? (
               <ChevronDown className="size-3" aria-hidden="true" />
@@ -463,4 +479,19 @@ export function PluginErrorText({
       ) : null}
     </div>
   );
+}
+
+/** 列表读取失败时的「原因」与原文：认不出原因就不给，免得用「操作失败」去说一次读取。 */
+export function usePluginLoadFailure(
+  input: ResolvePluginErrorInput | null,
+  subject: PluginErrorSubject = "plugin",
+): { reason?: string; detail?: string } {
+  const formatted = useFormattedPluginError(input ?? {}, subject);
+  if (!input) return {};
+  const { code } = resolvePluginError(input);
+  const known = code !== "unknown";
+  return {
+    reason: known ? formatted.summary : undefined,
+    detail: formatted.raw,
+  };
 }

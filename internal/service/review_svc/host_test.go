@@ -410,7 +410,7 @@ func TestHost_ResolveTarget_ServerUnreachableKeepsLastKnownHosting(t *testing.T)
 		proj := &project_entity.Project{ID: 1, Path: "/local/proj"}
 		proj.SyncID = "proj-sync-1"
 		projects.EXPECT().Find(gomock.Any(), int64(1)).Return(proj, nil).AnyTimes()
-		srvGit := &stubServerGit{repos: []server_svc.GitRepoInfo{{ProjectSyncID: "proj-sync-1", Enabled: true}}}
+		srvGit := &stubServerGit{repos: []server_svc.GitRepoInfo{{ProjectSyncID: "proj-sync-1", Enabled: true, UpstreamURL: "https://github.com/org/repo.git"}}}
 		now := time.Unix(1700000000, 0)
 		h := review_svc.NewHost(review_svc.HostDeps{
 			LocalFingerprint: func() (devicefp.Carrier, error) { return "sha256:self", nil },
@@ -428,6 +428,11 @@ func TestHost_ResolveTarget_ServerUnreachableKeepsLastKnownHosting(t *testing.T)
 			target, err := h.ResolveTarget(context.Background(), 1, 0)
 			So(err, ShouldBeNil)
 			So(target.Kind, ShouldEqual, sharedreview.HostServer)
+			upstream, known := h.UpstreamURL(context.Background(), target)
+			So(known, ShouldBeTrue)
+			So(upstream, ShouldEqual, "https://github.com/org/repo.git")
+			_, known = h.UpstreamURL(context.Background(), review_svc.Target{Kind: sharedreview.HostServer, ProjectSyncID: "other"})
+			So(known, ShouldBeFalse)
 		})
 
 		Convey("When 已登出，Then 回落到本机", func() {

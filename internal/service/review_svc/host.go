@@ -27,7 +27,11 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-const hostingCacheTTL = 30 * time.Second
+const (
+	hostingCacheTTL = 30 * time.Second
+	// 读上游地址只为决定合并前要不要问一句，不值得让详情页久等。
+	upstreamLookupTimeout = 3 * time.Second
+)
 
 // ErrNoHost 表示项目既未启用托管，在本机或在线 agentred 上也没有可用的仓库路径。
 var ErrNoHost = errors.New("review_svc: no available host for project")
@@ -758,3 +762,14 @@ func mapMachineHostErr(err error) error {
 }
 
 var _ Host = (*DefaultHost)(nil)
+
+// UpstreamURL 从托管仓库列表里读上游地址。
+func (h *DefaultHost) UpstreamURL(ctx context.Context, target Target) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, upstreamLookupTimeout)
+	defer cancel()
+	repo, ok := h.getHostingRepo(ctx, target.ProjectSyncID)
+	if !ok {
+		return "", false
+	}
+	return strings.TrimSpace(repo.UpstreamURL), true
+}

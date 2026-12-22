@@ -357,6 +357,8 @@ func (s *hostingSvc) SyncNow(ctx context.Context, projectID int64) (*HostingView
 		return nil, mapServerErr(ctx, err)
 	}
 	s.invalidateAllCaches()
+	// 撞名的 remote 要用户自己改名或移除；改完点「立即同步」就在这里补上。
+	s.EnsureRemotesForProject(ctx, projectID, true)
 	return s.Status(ctx, projectID, true)
 }
 
@@ -758,6 +760,9 @@ func (s *hostingSvc) buildView(ctx context.Context, serverURL string, proj *proj
 			OK:     info.LastSyncOK,
 			Reason: info.LastSyncError,
 		}
+		if !info.LastSyncOK {
+			view.LastSync.Code = syncFailureCode(info.LastSyncErrorCode, info.LastSyncError)
+		}
 	}
 	if info.QuotaBytes > 0 || info.SizeBytes > 0 {
 		view.Usage = &UsageView{
@@ -891,7 +896,28 @@ func mapServerErr(ctx context.Context, err error) error {
 	if errors.Is(err, server_svc.ErrNotLoggedIn) {
 		return i18n.NewError(ctx, code.HostingNotLoggedIn)
 	}
+	if errors.Is(err, server_svc.ErrServerUnreachable) {
+		return i18n.NewError(ctx, code.ServerUnreachable)
+	}
 	return err
+}
+
+// syncFailureCode 把服务端笼统的「被拒绝」再分开：空间满、内网地址、分支不在，各自的处理办法
+// 完全不同，而服务端只在详情里用固定的英文短句区分它们。
+func syncFailureCode(serverCode, detail string) string {
+	if serverCode != SyncFailRejected {
+		return serverCode
+	}
+	switch detail {
+	case "git storage quota exceeded":
+		return SyncFailQuota
+	case "private upstream address blocked":
+		return SyncFailPrivateAddress
+	case "upstream base branch not found":
+		return SyncFailBaseMissing
+	default:
+		return SyncFailRejected
+	}
 }
 
 func machineKeyForDevice(dev *remote_device_svc.DeviceView) string {

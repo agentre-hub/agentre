@@ -1,9 +1,11 @@
+import * as React from "react";
 import {
   Loader2,
   MoreHorizontal,
   Play,
   Power,
   PowerOff,
+  Save,
   Trash2,
 } from "lucide-react";
 
@@ -34,6 +36,10 @@ export interface AutomationHeaderProps {
   busy: boolean;
   canRunNow: boolean;
   now: number;
+  /** 宿主页头已写着名称：不再重复头像与名称。 */
+  hideTitle?: boolean;
+  saving?: boolean;
+  onSave?: () => void;
   onRunNow: () => void;
   onToggle: (id: string, nextEnabled: boolean) => void;
   onRequestDelete: (automation: AutomationView) => void;
@@ -48,6 +54,9 @@ export function AutomationHeader({
   busy,
   canRunNow,
   now,
+  hideTitle = false,
+  saving = false,
+  onSave,
   onRunNow,
   onToggle,
   onRequestDelete,
@@ -63,6 +72,25 @@ export function AutomationHeader({
     automation.lastRun?.status === "running" ||
     automation.lastRun?.status === "waiting";
 
+  const statusBadge = !showStatusBadge ? null : !automation.enabled ? (
+    <Badge variant="secondary" className="shrink-0 font-mono text-3xs">
+      {t("automation.status.disabled")}
+    </Badge>
+  ) : lastMeta ? (
+    <Badge
+      variant="secondary"
+      className={cn("shrink-0 font-mono text-3xs", lastMeta.toneClass)}
+    >
+      {t(lastMeta.labelKey)}
+    </Badge>
+  ) : null;
+
+  const showSave = onSave !== undefined && (dirty || !persisted);
+  const runHintId = React.useId();
+  // 运行中、保存中按钮上已有转圈，只有「还缺名称」需要说出来。
+  const needsName =
+    !canRunNow && !running && !busy && !saving && automation.name.trim() === "";
+
   const showNextRun =
     automation.enabled &&
     automation.schedule.enabled &&
@@ -75,43 +103,30 @@ export function AutomationHeader({
     showExecDevice && (execDevice.name ?? "").trim() === "";
 
   return (
-    <div className="flex flex-col gap-2.5 px-7 py-4">
-      <div className="flex items-center gap-3.5">
-        <AgentAvatar
-          size="lg"
-          color={automation.agent?.color}
-          name={automation.agent?.name ?? ""}
-          iconKey={automation.agent?.iconKey}
-          avatarDataUrl={automation.agent?.avatarDataUrl}
-          className="h-11 w-11 shrink-0 rounded-lg"
-        />
+    // 标题那组有最小宽度，放不下时按钮整组换到下一行，而不是把名称压成竖排。
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-7 py-4">
+      <div className="flex min-w-[min(100%,16rem)] flex-1 items-start gap-3.5">
+        {hideTitle ? null : (
+          <AgentAvatar
+            size="lg"
+            color={automation.agent?.color}
+            name={automation.agent?.name ?? ""}
+            iconKey={automation.agent?.iconKey}
+            avatarDataUrl={automation.agent?.avatarDataUrl}
+            className="h-11 w-11 shrink-0 rounded-lg"
+          />
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-lg font-semibold text-foreground">
-              {automation.name || t("automation.untitled")}
-            </span>
-            {showStatusBadge ? (
-              !automation.enabled ? (
-                <Badge
-                  variant="secondary"
-                  className="shrink-0 font-mono text-3xs"
-                >
-                  {t("automation.status.disabled")}
-                </Badge>
-              ) : lastMeta ? (
-                <Badge
-                  variant="secondary"
-                  className={cn(
-                    "shrink-0 font-mono text-3xs",
-                    lastMeta.toneClass,
-                  )}
-                >
-                  {t(lastMeta.labelKey)}
-                </Badge>
-              ) : null
-            ) : null}
-          </div>
+          {hideTitle ? null : (
+            <div className="flex items-center gap-2">
+              <span className="truncate text-lg font-semibold text-foreground">
+                {automation.name || t("automation.untitled")}
+              </span>
+              {statusBadge}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 font-mono text-3xs text-muted-foreground">
+            {hideTitle ? statusBadge : null}
             <span>{triggerSummary}</span>
             {showNextRun ? (
               <>
@@ -152,13 +167,33 @@ export function AutomationHeader({
             ) : null}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+      </div>
+      <div className="flex max-w-full flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {showSave ? (
+            <Button
+              type="button"
+              size="sm"
+              className="cursor-pointer"
+              onClick={onSave}
+              disabled={saving || busy || running}
+            >
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              ) : (
+                <Save className="h-3.5 w-3.5" aria-hidden />
+              )}
+              {saving ? t("common.saving") : t("common.save")}
+            </Button>
+          ) : null}
           <Button
             type="button"
+            variant={showSave ? "outline" : "default"}
             size="sm"
             className="cursor-pointer"
             onClick={onRunNow}
             disabled={!canRunNow}
+            aria-describedby={needsName ? runHintId : undefined}
           >
             {running ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -214,6 +249,11 @@ export function AutomationHeader({
             </DropdownMenu>
           ) : null}
         </div>
+        {needsName ? (
+          <p id={runHintId} className="text-2xs text-muted-foreground">
+            {t("automation.header.runNeedsName")}
+          </p>
+        ) : null}
       </div>
     </div>
   );

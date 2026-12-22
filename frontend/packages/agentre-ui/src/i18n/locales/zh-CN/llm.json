@@ -25,7 +25,7 @@
       "apiKey": "API Key",
       "apiKeyHint": "输入新值以更换，不改动则保留当前 Key",
       "apiKeyMissingHint": "尚未配置 API Key，可填写以添加",
-      "apiKeyPlaceholder": "sk-... 或自托管 token，留空走匿名",
+      "apiKeyPlaceholder": "sk-... 或自托管服务的 token",
       "baseUrl": "Base URL（可选）",
       "baseUrlHint": "留空走默认：{{url}}",
       "copyProviderKey": "复制 Provider Key",
@@ -88,10 +88,8 @@
       "batchDisabledPartial_other": "已停用 {{done}} 个模型，{{unprocessed}} 个未处理：{{message}}"
     },
     "form": {
-      "createAriaLabel": "新增 LLM 供应商",
       "createDescription": "配置一组 LLM 凭证。新建后即可在对话中使用。",
       "createTitle": "新增 LLM 供应商",
-      "editAriaLabel": "编辑 LLM 供应商",
       "editDescription": "更新凭证或默认模型；API Key 留空则保留原值",
       "editTitle": "编辑连接 · {{name}}",
       "createSubmit": "创建"
@@ -121,6 +119,7 @@
       "noApiKey": "未配置 API Key"
     },
     "test": {
+      "noProperResponse": "供应商没有正常回应",
       "providerFailed": "\"{{name}}\" 连接失败（{{duration}}）：{{message}}",
       "providerSuccess": "\"{{name}}\" 调用成功（{{duration}}），已发送 hi 并收到模型响应",
       "rowSuccess": "模型 {{model}} 调用成功（{{duration}}），已发送 hi 并收到模型响应",
@@ -263,7 +262,6 @@
       "confirmButton_other": "删除 {{count}} 个模型"
     },
     "modelEdit": {
-      "ariaLabel": "编辑模型",
       "title": "编辑模型 · {{model}}",
       "description": "Model ID 是发送给上游的字符串；Model Key 是稳定标识符，创建后不可修改。",
       "modelKey": "Model Key",
@@ -299,14 +297,18 @@
         "server": "供应商服务端错误（{{code}}）",
         "status": "请求失败（HTTP {{code}}）",
         "network": "连接不上供应商",
+        "badAddress": "地址不对",
+        "unsupported": "不支持拉取模型",
         "generic": "读取模型目录失败"
       },
       "error": {
-        "auth": "供应商拒绝了请求，请检查连接设置中的 API Key 与凭据。",
-        "endpoint": "无法访问供应商端点，请检查 Base URL。",
+        "auth": "供应商拒绝了请求，请检查 API Key。",
+        "endpoint": "供应商没有这个地址，请检查 Base URL。",
         "server": "供应商返回服务端错误，请稍后再试。",
         "status": "供应商返回错误（HTTP {{code}}）。",
-        "network": "无法连接到供应商，请检查网络或端点。",
+        "network": "连不上供应商，请检查网络或 Base URL。",
+        "badAddress": "这个地址用不了，或返回的不是模型列表，请检查 Base URL。",
+        "unsupported": "这类供应商不支持拉取模型，请手动添加。",
         "generic": "无法加载模型目录。"
       },
       "goEditConnection": "前往编辑连接",
@@ -319,7 +321,6 @@
       "importButton_other": "导入 {{count}} 个模型"
     },
     "addModel": {
-      "ariaLabel": "手动添加模型",
       "title": "添加模型 · {{name}}",
       "description": "手动添加一个上游未列出的私有、preview 或代理别名模型。",
       "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口、最大输出与图片输入，可以改。",
@@ -346,13 +347,19 @@
       "heading": "{{cli}} 自带 · CLI 登录账号",
       "login": "{{cli}} 登录账号",
       "loading": "正在向 {{cli}} 读取可用模型…",
-      "error": "{{cli}}：{{error}}",
+      "failure": {
+        "unsupported": "{{cli}} 不支持列出模型，可以在下面填模型 ID。",
+        "missing": "这台设备上找不到 {{cli}}。",
+        "timeout": "{{cli}} 没有及时回应。",
+        "login": "{{cli}} 没有登录，或登录已失效。",
+        "generic": "没能读取 {{cli}} 的模型列表。"
+      },
       "refresh": "刷新 CLI 模型",
       "retry": "重试",
       "followDefault": "跟随 CLI 默认",
       "inUse": "本轮在用",
       "pendingNote": "这一轮仍用 {{current}} 跑完，下一轮起用 {{next}}",
-      "switchFailed": "切换没有生效：{{error}}",
+      "switchFailed": "切换没有生效",
       "switchedFixed": "CLI 模型已切换为 {{model}}",
       "switchedDefault": "已改为跟随 CLI 默认",
       "switchedAgent": "已改为跟随 Agent 绑定",
@@ -597,13 +604,12 @@
       "tokenPlaceholder": "可选 Token",
       "tokenSavedHint": "除非输入新值替换或明确清除，否则保留已保存 Token。",
       "tokenSavedPlaceholder": "Token 已安全保存；输入新值可替换。",
-      "modelOverrideUnauthorized": "该 Gateway 不允许当前 operator 连接覆盖模型,实际会使用 agent 自身的模型。"
+      "modelOverrideUnauthorized": "该 Gateway 不允许当前 operator 连接覆盖模型,实际会使用 Agent 自身的模型。"
     },
     "permission": {
       "addIsSandbox": "添加 IS_SANDBOX=1",
-      "bypassWarning": "会话起手即跳过 permission gate；运行时可在 4 档之间自由切换。仅建议在隔离沙箱 / CI 中使用。",
-      "hint": "--permission-mode · 新会话起手 mode",
-      "hintHuman": "新会话起手用哪种权限模式",
+      "bypassWarning": "会话一开始就跳过全部授权确认；运行中可以在 4 档之间切换。只建议在隔离沙箱或 CI 里用。",
+      "hint": "新会话默认用哪种权限模式",
       "isSandboxConfigured": "已在 env_json 配置",
       "label": "默认权限模式",
       "options": {

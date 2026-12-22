@@ -306,3 +306,97 @@ func TestMarks_SetMarkAndApproveAllMarks(t *testing.T) {
 		So(res.ItemIDs, ShouldResemble, []string{"c1"})
 	})
 }
+
+func TestComment_PublishDrafts_SendsDraftsWithoutChangingStatus(t *testing.T) {
+	// expectDraftSources 给出一条代码行草稿、一条清单「要改」草稿，外加别人已发布的对话串。
+	expectDraftSources := func(env *reviewTestEnv) {
+		created := &review_entity.Activity{ID: 1, ReviewID: 1, Kind: sharedreview.ActivityCreated, Round: 1}
+		_ = created.SetChecklist([]sharedreview.ChecklistItem{{ID: "c1", Title: "补测试", State: sharedreview.ItemDone}})
+		env.activities.EXPECT().ListByReview(env.ctx, int64(1)).Return([]*review_entity.Activity{created}, nil)
+		env.threads.EXPECT().ListByReview(env.ctx, int64(1)).Return([]*review_entity.Thread{
+			{ID: 20, ReviewID: 1, Round: 1, Anchor: sharedreview.AnchorCode, Path: "a.go", Side: sharedreview.SideSource,
+				StartLine: 3, EndLine: 5, Draft: true, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "th-draft-20"}},
+			{ID: 21, ReviewID: 1, Round: 1, Anchor: sharedreview.AnchorCode, Path: "b.go", Side: sharedreview.SideSource,
+				StartLine: 1, EndLine: 1, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "th-public-21"}},
+		}, nil)
+		env.comments.EXPECT().ListByReview(env.ctx, int64(1)).Return([]*review_entity.Comment{
+			{ID: 30, ReviewID: 1, ThreadID: 20, ActorKind: sharedreview.ActorUser, Body: "这里没处理空值"},
+			{ID: 31, ReviewID: 1, ThreadID: 21, ActorKind: sharedreview.ActorAgent, Body: "早就发过的"},
+		}, nil)
+		env.marks.EXPECT().ListByReview(env.ctx, int64(1)).Return([]*review_entity.Mark{
+			{ID: 40, ReviewID: 1, Round: 1, ItemID: "c1", ActorKind: sharedreview.ActorUser, Mark: sharedreview.MarkChanges, Draft: true},
+		}, nil)
+		env.threads.EXPECT().Update(env.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, th *review_entity.Thread) error {
+			So(th.ID, ShouldEqual, int64(20))
+			So(th.Draft, ShouldBeFalse)
+			return nil
+		})
+		env.marks.EXPECT().Update(env.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, m *review_entity.Mark) error {
+			So(m.ID, ShouldEqual, int64(40))
+			So(m.Draft, ShouldBeFalse)
+			return nil
+		})
+	}
+
+	Convey("Given 只写了行评论与清单标记，When 发评论并要求连草稿一起发，Then 草稿全部发布、合成一条消息送到来源会话，不改审阅状态也不建空评论", t, func() {
+		env := newReviewTestEnv(t)
+		row := makeReviewEntity(1, sharedreview.StatusPending, true, nil)
+		env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+		expectDraftSources(env)
+		// 没有 Review.Update / ReviewComment.Create / Activity.Append 的期望：调用即失败。
+
+		res, err := env.svc.Comment(env.ctx, &review_svc.CommentRequest{ReviewID: 1, PublishDrafts: true})
+
+		So(err, ShouldBeNil)
+		So(res.CommentID, ShouldEqual, 0)
+		So(row.ReviewStatus, ShouldEqual, sharedreview.StatusPending)
+		So(env.messenger.delivered, ShouldHaveLength, 1)
+		So(env.messenger.delivered[0].target.Conversation, ShouldEqual, "conv-origin")
+		text := env.messenger.delivered[0].text
+		So(text, ShouldStartWith, "审阅 ")
+		So(text, ShouldContainSubstring, "a.go:3-5")
+		So(text, ShouldContainSubstring, "这里没处理空值")
+		So(text, ShouldContainSubstring, "补测试：要改")
+		So(text, ShouldNotContainSubstring, "早就发过的")
+	})
+
+	Convey("Given 来源会话正忙，When 文字连同草稿一起发并排队，Then 不记可撤回标识：撤回一条评论收不回已发布的草稿", t, func() {
+		env := newReviewTestEnv(t)
+		row := makeReviewEntity(1, sharedreview.StatusPending, true, nil)
+		env.messenger.deliverFn = func(target review_svc.DeliveryTarget, _ string, _ []chat_svc.SendImage) review_svc.DeliveryResult {
+			return review_svc.DeliveryResult{Role: target.Role, State: review_svc.DeliveryStateQueued, Conversation: "conv-origin", QueueID: "q-1"}
+		}
+		env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+		expectDraftSources(env)
+		env.comments.EXPECT().Create(env.ctx, gomock.Any()).Return(nil)
+		// 没有 UpdateDelivery 的期望：调用即失败。
+
+		res, err := env.svc.Comment(env.ctx, &review_svc.CommentRequest{ReviewID: 1, Body: "整体还行", PublishDrafts: true})
+
+		So(err, ShouldBeNil)
+		So(res.Delivery.State, ShouldEqual, review_svc.DeliveryStateQueued)
+		So(env.messenger.delivered[0].text, ShouldContainSubstring, "整体还行")
+		So(env.messenger.delivered[0].text, ShouldContainSubstring, "这里没处理空值")
+	})
+
+	Convey("Given 有草稿但没要求一起发，When 发普通评论，Then 草稿原样留着，连读都不读", t, func() {
+		env := newReviewTestEnv(t)
+		env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(makeReviewEntity(1, sharedreview.StatusPending, true, nil), nil)
+		env.comments.EXPECT().Create(env.ctx, gomock.Any()).Return(nil)
+
+		_, err := env.svc.Comment(env.ctx, &review_svc.CommentRequest{ReviewID: 1, Body: "先说一句"})
+		So(err, ShouldBeNil)
+	})
+
+	Convey("Given 既没写字也没有草稿，When 要求连草稿一起发，Then 仍以缺内容拒绝", t, func() {
+		env := newReviewTestEnv(t)
+		env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(makeReviewEntity(1, sharedreview.StatusPending, true, nil), nil)
+		env.activities.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+		env.threads.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+		env.comments.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+		env.marks.EXPECT().ListByReview(env.ctx, int64(1)).Return(nil, nil)
+
+		_, err := env.svc.Comment(env.ctx, &review_svc.CommentRequest{ReviewID: 1, PublishDrafts: true})
+		So(errCodeOf(err), ShouldEqual, code.ReviewNeedsContent)
+	})
+}

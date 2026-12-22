@@ -13,13 +13,16 @@ import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "../ui/segmented-control";
+import { useTouch } from "../ui/touch";
 
 import { WorkMark, useWorkText } from "./agent-work";
 import { PersonAvatar, StatusIcon, personName, useHostLabel } from "./bits";
+import { FailureText, useDescribeFailure } from "./failure";
 import { NewReviewDialog } from "./new-review-dialog";
 import type {
   AgentWork,
@@ -44,7 +47,7 @@ const FILTERS: Filter[] = [
 export interface ReviewListPageProps {
   ports: ReviewPorts;
   nav: ReviewNav;
-  /** 宿主顶栏已经画出页名（如网页端）时隐藏标题。 */
+  /** 宿主顶栏已经画出页名（如网页端）时隐藏标题；提供了页头插槽的宿主不用传。 */
   hideTitle?: boolean;
   className?: string;
 }
@@ -56,6 +59,9 @@ export function ReviewListPage({
   className,
 }: ReviewListPageProps) {
   const { t } = useUiTranslation();
+  const headerSlot = usePageHeaderSlot();
+  const isTouch = useTouch();
+  const describeFailure = useDescribeFailure(ports);
   const list = usePortsData(ports, () => ports.list(), []);
   const projects = usePortsData(ports, () => ports.projects(), []);
   const [selectedProjectId, setSelectedProjectId] = React.useState<
@@ -126,29 +132,53 @@ export function ReviewListPage({
       data-testid="review-list-page"
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
     >
-      {/* 标题行：只留标题和「新建审阅」 */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-5">
-        {hideTitle ? (
-          <span />
-        ) : (
-          <h1 className="truncate text-base font-semibold tracking-normal">
-            {t("review.title")}
-          </h1>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          className="h-[30px] shrink-0 cursor-pointer"
-          data-testid="review-new"
-          onClick={() => setCreating(true)}
-        >
-          <Plus data-icon="inline-start" aria-hidden="true" />
-          {t("review.newReview")}
-        </Button>
-      </header>
+      {/* 标题行：只留标题和「新建审阅」；手机宿主用自己的页头画。 */}
+      {headerSlot ? (
+        headerSlot({
+          title: t("review.title"),
+          actions: (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              data-testid="review-new"
+              aria-label={t("review.newReview")}
+              onClick={() => setCreating(true)}
+            >
+              <Plus className="size-5" aria-hidden="true" />
+            </Button>
+          ),
+        })
+      ) : (
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-5">
+          {hideTitle ? (
+            <span />
+          ) : (
+            <h1 className="truncate text-base font-semibold tracking-normal">
+              {t("review.title")}
+            </h1>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            className="h-[30px] shrink-0 cursor-pointer"
+            data-testid="review-new"
+            onClick={() => setCreating(true)}
+          >
+            <Plus data-icon="inline-start" aria-hidden="true" />
+            {t("review.newReview")}
+          </Button>
+        </header>
+      )}
 
       {/* 状态筛选与项目筛选同一行 */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-2">
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center gap-2 px-5 pb-2",
+          headerSlot && "pt-2",
+        )}
+      >
         <div className="max-w-full overflow-x-auto">
           <SegmentedControl
             value={filter}
@@ -174,6 +204,7 @@ export function ReviewListPage({
         <ProjectScopePicker
           scope={scope}
           projects={scopeProjects}
+          sheet={isTouch}
           onScopeChange={(next) => {
             if (next.kind === "project") {
               const p = projectList[next.projectId - 1];
@@ -192,7 +223,7 @@ export function ReviewListPage({
             <Alert variant="destructive" data-testid="review-list-error">
               <AlertCircle aria-hidden="true" />
               <AlertDescription className="flex items-center justify-between gap-2">
-                <span data-selectable-text="true">{list.error}</span>
+                <FailureText failure={describeFailure(list.cause, "list")} />
                 <Button
                   type="button"
                   variant="outline"
@@ -331,6 +362,7 @@ function ReviewRow({
   onOpen: () => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const hostLabel = useHostLabel();
   const workText = useWorkText();
 
@@ -392,7 +424,10 @@ function ReviewRow({
         data-needs-me={isNeedsMe ? "true" : "false"}
         title={tipParts.join(" · ")}
         onClick={onOpen}
-        className="group/row flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent/60 hover:on-accent focus-visible:focus-outline"
+        className={cn(
+          "group/row flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent/60 hover:on-accent focus-visible:focus-outline",
+          isTouch && "min-h-11",
+        )}
       >
         <StatusIcon status={r.status} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">

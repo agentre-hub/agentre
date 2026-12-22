@@ -1,6 +1,7 @@
 {
   "plugins": {
     "title": "Plugins",
+    "loadFailed": "Couldn't load plugins",
     "searchPlaceholder": "Search plugins",
     "backToList": "Back to plugins",
     "detailTabsLabel": "Plugin detail tabs",
@@ -101,6 +102,7 @@
     },
     "grants": {
       "heading": "Agents with access",
+      "nobody": "No agent can use it yet",
       "empty": "No agents available.",
       "unsupportedBackend": "This backend does not support plugins"
     },
@@ -226,6 +228,9 @@
       "connectFailed": "Failed to connect or start.",
       "crashLoop": "The plugin exited repeatedly within 10 minutes and stopped reconnecting.",
       "manifestInvalid": "The plugin manifest is invalid. Check plugin.json and try again.",
+      "sourceDirNotFound": "This directory doesn't exist. Check the path.",
+      "sourceManifestMissing": "There's no plugin.json here, so this isn't a plugin directory.",
+      "sourceInvalid": "The repository URL or subdirectory is wrong. Check it and try again.",
       "pathTraversal": "Installation was rejected because a path escapes the plugin directory or uses an external symlink.",
       "checksumMismatch": "File checksum did not match. Installation was rejected; verify the source and retry.",
       "duplicateKey": "A plugin with the same key already exists in this account. Uninstall the existing one first.",

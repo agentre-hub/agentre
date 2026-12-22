@@ -209,6 +209,15 @@ func (a *Accumulator) Snapshot() []cagoblocks.ContentBlock {
 	return append(out, a.tailBlocksLocked()...)
 }
 
+// Parts 与 Snapshot 是同一份内容,但把还没落成块的那段尾巴(思考、正文)单独交出:它还在长,
+// 要接着往后拼的调用方不能把它当成一个已经写完的块。
+func (a *Accumulator) Parts() (settled []cagoblocks.ContentBlock, thinking, text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	settled = append(make([]cagoblocks.ContentBlock, 0, len(a.finalBlocks)), a.finalBlocks...)
+	return settled, a.thinkingBuf.String(), a.textBuf.String()
+}
+
 // Finalize 收尾:flush 剩余段(thinking → text)到末尾。thinking 不再整体
 // 提到 index 0 —— 工具循环里后几轮的思考按真实位置穿插。
 func (a *Accumulator) Finalize() []cagoblocks.ContentBlock {

@@ -112,6 +112,11 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		previews:  previews,
 		acc:       turn.New(),
 	}
+	defer func() {
+		if t.releaseLive != nil {
+			t.releaseLive()
+		}
+	}()
 	t.lazy = t.opensLazily(ctx)
 	t.unopened = t.lazy
 	if !t.lazy && !t.open(ctx) {

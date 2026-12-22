@@ -2,6 +2,7 @@ package review_svc
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/i18n"
@@ -471,18 +472,31 @@ func (s *reviewSvc) PendingCommits(ctx context.Context, req *PendingCommitsReque
 	if curHead == "" {
 		return nil, &HostUnavailableError{Reason: HostUnavailableMissing, Detail: "source branch not found"}
 	}
+	res := &PendingCommitsResult{CurrentHead: curHead, CompareFrom: from}
+	if row.ReviewStatus == sharedreview.StatusApproved {
+		res.PushTarget, res.PushTargetKnown = s.mergePushTarget(ctx, target, row.BaseBranch, heads)
+	}
 	if curHead == from {
-		return &PendingCommitsResult{Count: 0, CurrentHead: curHead, CompareFrom: from}, nil
+		return res, nil
 	}
 	rng, err := s.host.Range(ctx, target, from, curHead, true)
 	if err != nil {
 		return nil, err
 	}
-	return &PendingCommitsResult{
-		Count:       len(rng.Commits),
-		CurrentHead: curHead,
-		CompareFrom: from,
-	}, nil
+	res.Count = len(rng.Commits)
+	return res, nil
+}
+
+// mergePushTarget 说明合并会不会推到远端：托管仓库推回上游；机器仓库的 origin 有这条基线时
+// 直接推过去（见 workspacefs.GitMerge）。
+func (s *reviewSvc) mergePushTarget(ctx context.Context, target Target, base string, heads HostHeads) (string, bool) {
+	if target.Kind == sharedreview.HostServer {
+		return s.host.UpstreamURL(ctx, target)
+	}
+	if slices.Contains(heads.OriginHeads, base) {
+		return "origin", true
+	}
+	return "", true
 }
 
 func (s *reviewSvc) Merge(ctx context.Context, req *MergeRequest) (*MergeResult, error) {

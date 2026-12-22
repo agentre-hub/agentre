@@ -187,6 +187,7 @@ export function AutomationsPage() {
       onCreate={page.onCreate}
       onSelect={page.onSelect}
       onRunNow={page.onRunNow}
+      onSave={page.onSave}
       onToggle={page.onToggle}
       onDelete={page.onDelete}
       onOpenSession={page.onOpenSession}
@@ -194,6 +195,7 @@ export function AutomationsPage() {
       onTabChange={page.setTab}
       runs={page.runsState}
       dirty={page.dirty}
+      saving={page.saving}
       running={page.running}
       busy={page.busy}
       discardConfirm={page.discardConfirm}

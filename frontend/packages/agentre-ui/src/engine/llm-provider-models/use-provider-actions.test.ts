@@ -94,3 +94,56 @@ describe("useProviderActions · handleCopyProviderKey", () => {
     });
   });
 });
+
+describe("useProviderActions · 测试连接失败怎么说", () => {
+  async function flashOf(test: () => Promise<unknown>) {
+    const setFlash = vi.fn<(flash: FlashState) => void>();
+    const { result } = renderHook(() =>
+      useProviderActions({
+        bridge: {
+          SetLLMModelEnabled: vi.fn(),
+          SetLLMProviderEnabled: vi.fn(),
+          TestLLMProvider: vi.fn(test),
+        } as unknown as Parameters<typeof useProviderActions>[0]["bridge"],
+        selectedProvider: null,
+        setFlash,
+        refreshProviders: vi.fn().mockResolvedValue(undefined),
+        refreshModels: vi.fn().mockResolvedValue(undefined),
+      }),
+    );
+    await act(async () => {
+      await result.current.handleTestProvider({
+        id: 1,
+        name: "Gateway",
+      } as Provider);
+    });
+    return setFlash.mock.lastCall![0]!;
+  }
+
+  it.each([
+    ["dial tcp 10.0.0.1:443: connect: connection refused", /Cannot reach/],
+    ["upstream request failed: HTTP status 401", /401/],
+  ])(
+    "Given 上游说「%s」 Then 正文是事实句，原文只在详情里",
+    async (raw, fact) => {
+      const flash = await flashOf(async () => ({ ok: false, message: raw }));
+      expect(flash).toMatchObject({ kind: "err", detail: raw });
+      expect(flash.text).toMatch(fact);
+      expect(flash.text).not.toContain(raw);
+    },
+  );
+
+  it("Given 认不出原因或请求本身失败 Then 也不贴原文", async () => {
+    const raw = "weird: 0x7f";
+    for (const test of [
+      async () => ({ ok: false, message: raw }),
+      async () => {
+        throw new Error(raw);
+      },
+    ]) {
+      const flash = await flashOf(test);
+      expect(flash).toMatchObject({ kind: "err", detail: raw });
+      expect(flash.text).not.toContain(raw);
+    }
+  });
+});

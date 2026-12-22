@@ -16,11 +16,23 @@ import type { DeleteTarget } from "./delete-dialog";
 import { type Model, type Provider } from ".";
 import type { FlashState } from "../engine-profiles-shared";
 import { messageFromError } from "../engine-profiles-utils";
+import { discoverFailure } from "./discover-failure";
 
 export type ProviderActionsBridge = Pick<
   EngineSettingsBridge,
   "SetLLMModelEnabled" | "SetLLMProviderEnabled" | "TestLLMProvider"
 >;
+
+/** 测试没通过的原因：与「拉取模型」同一套归类；认不出就只说没正常回应，原文进详情。 */
+function testFailureReason(
+  err: unknown,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  const { kind, code } = discoverFailure(err, t);
+  return kind === "generic" || kind === "unsupported"
+    ? t("llmProviders.test.noProperResponse")
+    : t(`llmProviders.discover.errorTitle.${kind}`, { code });
+}
 
 export function useProviderActions(args: {
   bridge: ProviderActionsBridge;
@@ -72,17 +84,19 @@ export function useProviderActions(args: {
                 kind: "err",
                 text: t("llmProviders.test.providerFailed", {
                   name: provider.name,
-                  message: resp.message,
+                  message: testFailureReason(resp.message, t),
                   duration,
                 }),
+                detail: resp.message,
               },
         );
       } catch (err) {
         setFlash({
           kind: "err",
           text: t("llmProviders.flash.testFailed", {
-            message: messageFromError(err, t),
+            message: testFailureReason(err, t),
           }),
+          detail: messageFromError(err, t),
         });
       } finally {
         setTestingDefault(false);
@@ -128,9 +142,10 @@ export function useProviderActions(args: {
                 kind: "err",
                 text: t("llmProviders.test.rowFailed", {
                   model: modelDisplayName(model),
-                  message: resp.message,
+                  message: testFailureReason(resp.message, t),
                   duration,
                 }),
+                detail: resp.message,
               },
         );
       } catch (err) {
@@ -143,8 +158,9 @@ export function useProviderActions(args: {
         setFlash({
           kind: "err",
           text: t("llmProviders.flash.testFailed", {
-            message: messageFromError(err, t),
+            message: testFailureReason(err, t),
           }),
+          detail: messageFromError(err, t),
         });
       } finally {
         setTestingModelId(null);

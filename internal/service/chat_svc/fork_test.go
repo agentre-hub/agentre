@@ -136,7 +136,7 @@ func TestFork_CopiesTranscriptUpToChosenReply(t *testing.T) {
 			assert.Equal(t, int64(12), created.EngineProfileID)
 			assert.Equal(t, int64(5), created.ExecDeviceID)
 			assert.Equal(t, "sha256:dev", string(created.ExecDeviceFingerprint))
-			assert.Equal(t, "Old · 分支", created.Title)
+			assert.Equal(t, "Old · 分叉", created.Title)
 			assert.Equal(t, "idle", created.AgentStatus)
 			assert.Equal(t, consts.ACTIVE, created.Status)
 			assert.Empty(t, created.ProviderSessionID, "provider 会话留待首轮派生")
@@ -416,7 +416,7 @@ func TestFork_BranchTitleSuffixFollowsLanguage(t *testing.T) {
 		lang string
 		want string
 	}{
-		{lang: "zh-cn", want: "Old · 分支"},
+		{lang: "zh-cn", want: "Old · 分叉"},
 		{lang: "en", want: "Old · Branch"},
 	}
 	for _, tc := range cases {
@@ -527,7 +527,7 @@ func TestLoadSession_ReportsForkOrigin(t *testing.T) {
 		m := setupChatTest(t)
 		ctx := context.Background()
 		branch := &chat_entity.Session{
-			ID: 200, AgentID: 7, Title: "Old · 分支", ForkedFromSessionID: 100,
+			ID: 200, AgentID: 7, Title: "Old · 分叉", ForkedFromSessionID: 100,
 			ForkedFromMessageID: 104, ForkedFromTitle: "Old at fork time",
 		}
 		m.session.EXPECT().Find(ctx, int64(200)).Return(branch, nil)

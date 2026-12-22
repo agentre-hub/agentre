@@ -269,7 +269,7 @@
     },
     "regenerateDialog": {
       "confirm": "确认重新生成",
-      "description": "重新生成会永久丢失这条回复及之后的所有会话内容，且无法恢复。agent 会基于上一条 user 消息生成新的回复。",
+      "description": "重新生成会永久丢失这条回复及之后的所有会话内容，且无法恢复。Agent 会基于上一条 user 消息生成新的回复。",
       "title": "重新生成回复"
     },
     "renameDialog": {
@@ -378,7 +378,7 @@
         "goOrg": "去组织架构配置 →"
       }
     },
-    "fallbackSession": "(会话)",
+    "fallbackSession": "新对话",
     "missingAgent": {
       "detail": "Agent #{{id}} 可能已被删除，或列表还没有同步。",
       "loadFailed": "加载 Agent 信息失败",
@@ -526,7 +526,7 @@
     "failed": "操作失败",
     "method": {
       "agrctl_send": "agrctl send",
-      "agent_call": "agent 派发"
+      "agent_call": "Agent 派发"
     },
     "isolated": "隔离",
     "lastReply": "最后一条回复",

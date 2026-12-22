@@ -33,6 +33,25 @@ describe("TabOverflowMenu", () => {
     expect(screen.getAllByRole("menuitem")).toHaveLength(2);
   });
 
+  it("分叉出来的对话那一行有分叉图标", async () => {
+    const user = setupUser();
+    useSessionMetaStore.getState().bulkUpsert([
+      [71, { agentId: 1, title: "原标题", forked: false }],
+      [72, { agentId: 1, title: "原标题 · 分支", forked: true }],
+    ]);
+    useChatTabsStore.getState().openSessionInNewTab(71);
+    useChatTabsStore.getState().openSessionInNewTab(72);
+    render(<TabOverflowMenu />);
+    await openMenu(user);
+    const [plain, forked] = screen.getAllByRole("menuitem");
+    expect(
+      within(plain).queryByRole("img", { name: "Forked chat" }),
+    ).toBeNull();
+    expect(
+      within(forked).getByRole("img", { name: "Forked chat" }),
+    ).toBeInTheDocument();
+  });
+
   it("active tab 行高亮", async () => {
     const user = setupUser();
     useChatTabsStore.getState().openSessionInNewTab(1);

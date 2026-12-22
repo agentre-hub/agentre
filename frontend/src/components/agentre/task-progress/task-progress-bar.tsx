@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { cn, StatusMark, type StatusMarkState } from "@agentre-hub/agentre-ui";
 
@@ -8,6 +8,8 @@ import type { Task, TaskProgress } from "./types";
 
 type Props = {
   progress: TaskProgress;
+  /** 这一轮还在进行。计划里的「进行中」不会因为轮次结束而改写，转不转圈得看这个。 */
+  sessionRunning: boolean;
 };
 
 function countCompleted(tasks: Task[]): number {
@@ -27,8 +29,20 @@ const STATUS_MARK_STATE: Record<Task["status"], StatusMarkState> = {
   failed: "failed",
 };
 
-function TaskRow({ index, task }: { index: number; task: Task }) {
-  const isRunning = task.status === "running";
+function TaskRow({
+  index,
+  task,
+  sessionRunning,
+}: {
+  index: number;
+  task: Task;
+  sessionRunning: boolean;
+}) {
+  const isRunning = task.status === "running" && sessionRunning;
+  const mark =
+    task.status === "running" && !sessionRunning
+      ? "stopped"
+      : STATUS_MARK_STATE[task.status];
   return (
     <li
       className={cn(
@@ -36,7 +50,7 @@ function TaskRow({ index, task }: { index: number; task: Task }) {
         isRunning && "bg-primary-soft",
       )}
     >
-      <StatusMark state={STATUS_MARK_STATE[task.status]} className="size-3" />
+      <StatusMark state={mark} className="size-3" />
       <span className="w-5 shrink-0 text-right font-semibold text-muted-foreground">
         {index + 1}.
       </span>
@@ -54,7 +68,7 @@ function TaskRow({ index, task }: { index: number; task: Task }) {
   );
 }
 
-export function TaskProgressBar({ progress }: Props) {
+export function TaskProgressBar({ progress, sessionRunning }: Props) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = React.useState(false);
   const { tasks } = progress;
@@ -88,9 +102,9 @@ export function TaskProgressBar({ progress }: Props) {
         className="flex items-center gap-2 bg-primary-soft px-3 py-2 text-left hover:bg-primary-soft/80"
       >
         {!expanded && running ? (
-          <LoaderCircle
-            className="size-3 shrink-0 animate-spin text-status-running motion-reduce:animate-none"
-            aria-hidden
+          <StatusMark
+            state={sessionRunning ? "running" : "stopped"}
+            className="size-3"
           />
         ) : null}
         <span className="inline-flex shrink-0 items-baseline font-mono text-2xs tabular-nums">
@@ -100,8 +114,8 @@ export function TaskProgressBar({ progress }: Props) {
         </span>
         <span
           className={cn(
-            "min-w-0 flex-1 truncate",
-            !expanded && !running && "text-3xs text-muted-foreground",
+            "min-w-0 flex-1 truncate text-sm",
+            !running && "text-muted-foreground",
           )}
         >
           {expanded ? null : (running?.description ?? recap)}
@@ -129,7 +143,12 @@ export function TaskProgressBar({ progress }: Props) {
       {expanded ? (
         <ul className="flex max-h-64 flex-col overflow-y-auto overscroll-contain">
           {tasks.map((t, i) => (
-            <TaskRow key={t.id} index={i} task={t} />
+            <TaskRow
+              key={t.id}
+              index={i}
+              task={t}
+              sessionRunning={sessionRunning}
+            />
           ))}
         </ul>
       ) : null}

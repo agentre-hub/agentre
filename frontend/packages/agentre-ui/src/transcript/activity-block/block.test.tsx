@@ -853,3 +853,14 @@ describe("ActivityBlock 运行态", () => {
     );
   });
 });
+
+describe("ActivityBlock 思考步", () => {
+  it("Given 折进活动块的一段思考, When 展开它, Then 完整内容按 markdown 渲染", () => {
+    renderBlock({
+      steps: [readStep, thinkingStep("k-think", "**先看入口** 再改")],
+    });
+    fireEvent.click(screen.getByTestId("activity-header"));
+    fireEvent.click(screen.getAllByTestId("activity-row")[1]);
+    expect(screen.getByText("先看入口").tagName).toBe("STRONG");
+  });
+});

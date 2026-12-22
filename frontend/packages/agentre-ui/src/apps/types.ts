@@ -246,6 +246,16 @@ export function requiresShareVisitorAck(app: AppView): boolean {
   return Boolean(app.usesAgents || app.agentAccess?.enabled);
 }
 
+/** 程序应用在等用户答复「能不能用 Agent」，而且此刻答得了（设备在线、已登录）。 */
+export function awaitsAgentAccess(app: AppView): boolean {
+  return (
+    app.kind === "program" &&
+    app.deviceOnline !== false &&
+    Boolean(app.agentAccess?.pending) &&
+    !app.agentAccess?.deviceUnauthenticated
+  );
+}
+
 /**
  * 按桌面端同一规则把设备上报/RPC 返回的 `source` 字符串解析为 `AppOriginView`：
  * - 空串或 `"directory"` → 本地目录（非托管）

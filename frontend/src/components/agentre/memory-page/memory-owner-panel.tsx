@@ -10,6 +10,7 @@ import {
   MemoryEntryGroups,
   Skeleton,
   Switch,
+  type MemoryDraft,
   type MemoryMoveTarget,
   type MemoryRowAction,
 } from "@agentre-hub/agentre-ui";
@@ -32,6 +33,11 @@ import {
   type MemoryDirectory,
   type MemoryDirectoryEntry,
 } from "./directory";
+import {
+  loadMemoryDraft,
+  updateMemoryDraft,
+  type OwnerMemoryDraft,
+} from "./memory-drafts";
 import { memoryWriteFailure, runMemoryWrite } from "./memory-errors";
 import { OwnerMark } from "./owner-mark";
 import { EngineRestriction } from "./engine-restriction";
@@ -71,6 +77,7 @@ export function MemoryOwnerPanel({
   refreshSignal,
   onChanged,
   onOpenOwner,
+  onDraftsChanged,
 }: {
   entry: MemoryDirectoryEntry;
   directory: MemoryDirectory;
@@ -80,6 +87,8 @@ export function MemoryOwnerPanel({
   /** 本页写入成功后：让左列的计数与最近变更跟上。 */
   onChanged: () => void;
   onOpenOwner: (entry: MemoryDirectoryEntry) => void;
+  /** 这个归属从「有没写完的内容」变成没有，或反过来。 */
+  onDraftsChanged: () => void;
 }) {
   const { t } = useTranslation();
   const owner = entry.owner;
@@ -87,8 +96,12 @@ export function MemoryOwnerPanel({
   const engineRestriction = useEngineRestriction(
     owner.kind === "agent" ? owner.id : null,
   );
-  // 正在编辑哪一条归页面持有：后台重拉只换数据，不关掉编辑中的行。
-  const [editingId, setEditingId] = React.useState<number | null>(null);
+  const [draft, setDraft] = React.useState(() => loadMemoryDraft(entry.key));
+  // 正在编辑哪一条归页面持有：后台重拉只换数据，不关掉编辑中的行。回到这个归属时
+  // 接着上次没写完的那一条。
+  const [editingId, setEditingId] = React.useState<number | null>(
+    () => draft.editingId,
+  );
   const [enabledOverride, setEnabledOverride] = React.useState<boolean | null>(
     null,
   );
@@ -103,6 +116,40 @@ export function MemoryOwnerPanel({
     onChanged();
     await reload();
   }, [onChanged, reload]);
+
+  const changeDraft = React.useCallback(
+    (update: (d: OwnerMemoryDraft) => OwnerMemoryDraft) => {
+      const { next, presenceChanged } = updateMemoryDraft(entry.key, update);
+      setDraft(next);
+      if (presenceChanged) onDraftsChanged();
+    },
+    [entry.key, onDraftsChanged],
+  );
+  const setEntryDraft = (id: number, value: MemoryDraft | null) =>
+    changeDraft((d) => {
+      const edits = { ...d.edits };
+      if (value) edits[id] = value;
+      else delete edits[id];
+      const cleared = d.editingId === id ? null : d.editingId;
+      return { ...d, editingId: value ? id : cleared, edits };
+    });
+
+  // 草稿所指的条目已经不在这个归属里（在别处删掉或移走了）就丢掉它。
+  const list = state.status === "ready" ? state.list : null;
+  React.useEffect(() => {
+    if (!list) return;
+    const present = new Set(
+      [...list.carried, ...list.overBudget, ...list.archived].map(
+        (item) => item.id,
+      ),
+    );
+    changeDraft((d) => ({
+      ...d,
+      edits: Object.fromEntries(
+        Object.entries(d.edits).filter(([id]) => present.has(Number(id))),
+      ),
+    }));
+  }, [list, changeDraft]);
 
   const write = async (fn: () => Promise<unknown>) => {
     const result = await runMemoryWrite(fn);
@@ -194,7 +241,12 @@ export function MemoryOwnerPanel({
       ) : null}
 
       <div className="px-6 pb-4">
-        <AddBox owner={owner} onCreated={afterWrite} />
+        <AddBox
+          owner={owner}
+          initialValue={draft.add}
+          onValueChange={(add) => changeDraft((d) => ({ ...d, add }))}
+          onCreated={afterWrite}
+        />
       </div>
 
       <div
@@ -258,16 +310,27 @@ export function MemoryOwnerPanel({
                 };
               })}
               editingId={editingId}
-              onEditingChange={setEditingId}
-              onSave={(id, draft) =>
-                write(() =>
+              onEditingChange={(id) => {
+                // 收起 = 取消或已保存；点开另一行不算，前一行没写完的留着。
+                if (id === null && editingId !== null) {
+                  setEntryDraft(editingId, null);
+                }
+                setEditingId(id);
+              }}
+              draftFor={(id) => draft.edits[id]}
+              onDraftChange={setEntryDraft}
+              onSave={async (id, saved) => {
+                const result = await write(() =>
                   MemoryUpdate({
                     id,
-                    summary: draft.summary,
-                    detail: draft.detail,
+                    summary: saved.summary,
+                    detail: saved.detail,
                   }),
-                )
-              }
+                );
+                // 保存途中可能已经切走、行不再报「收起」，所以在这里也清一次。
+                if (result.ok) setEntryDraft(id, null);
+                return result;
+              }}
               onAction={onAction}
               moveTargetsFor={() =>
                 moveTargets(directory, entry.key, groupLabels)
@@ -283,13 +346,18 @@ export function MemoryOwnerPanel({
 /** 添加框：输入摘要回车即新增，创建者为用户；失败时文字留着、原因写在下面。 */
 function AddBox({
   owner,
+  initialValue,
+  onValueChange,
   onCreated,
 }: {
   owner: MemoryDirectoryEntry["owner"];
+  /** 上次没提交的字。 */
+  initialValue: string;
+  onValueChange: (value: string) => void;
   onCreated: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [value, setValue] = React.useState("");
+  const [value, setValue] = React.useState(initialValue);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<
     { kind: "failed"; reason?: string } | { kind: "existed" } | null
@@ -305,6 +373,7 @@ function AddBox({
         app.MemoryCreateRequest.createFrom({ owner, summary, detail: "" }),
       );
       setValue("");
+      onValueChange("");
       if (res?.existed) setNote({ kind: "existed" });
       await onCreated();
     } catch (error) {
@@ -325,7 +394,10 @@ function AddBox({
         disabled={busy}
         placeholder={t("memoryPage.add.placeholder")}
         aria-label={t("memoryPage.add.placeholder")}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          setValue(e.target.value);
+          onValueChange(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing) {
             e.preventDefault();

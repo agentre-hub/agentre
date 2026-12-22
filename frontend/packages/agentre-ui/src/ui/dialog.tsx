@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { useTouch } from "./touch";
+import { useTypedGuard } from "./typed-guard";
 
 // 浮层关闭后焦点要回到打开它的控件。Radix 只在有 <Trigger> 时才知道回哪儿；这里的
 // 对话框都是受控打开、没有 Trigger，只能退回「打开那一刻的 activeElement」——而 iOS
@@ -102,7 +103,13 @@ function DialogContent({
   children,
   showCloseButton = true,
   onCloseAutoFocus,
+  onPointerDownOutside,
+  onInteractOutside,
+  onEscapeKeyDown,
+  onFocusCapture,
+  onInputCapture,
   touch,
+  dirty,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
@@ -111,10 +118,16 @@ function DialogContent({
    * 不传则跟随最近的 TouchProvider；桌面（含 WKWebView）不开，行为与 Radix 默认一致。
    */
   touch?: boolean;
+  /**
+   * 有没有还没提交的草稿：有就不让点遮罩关窗（Esc 与 × 照常）。不给时自动判断——打过字
+   * 就算；给了以它为准，即时保存的弹窗传 `false`。
+   */
+  dirty?: boolean;
 }) {
   const { t } = useTranslation();
   const isTouch = useTouch(touch);
   const openerRef = React.useRef<HTMLElement | null>(null);
+  const guard = useTypedGuard(dirty);
 
   return (
     <DialogPortal>
@@ -125,6 +138,26 @@ function DialogContent({
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
           focusOpenerOnClose(event, openerRef);
+        }}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event);
+          guard.blockOutside(event);
+        }}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          guard.blockOutside(event);
+        }}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event);
+          guard.blockImeEscape(event);
+        }}
+        onFocusCapture={(event) => {
+          onFocusCapture?.(event);
+          guard.onFocusCapture(event);
+        }}
+        onInputCapture={(event) => {
+          onInputCapture?.(event);
+          guard.onInputCapture(event);
         }}
         className={cn(
           "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-2rem)] max-w-[520px] translate-x-[-50%] translate-y-[-50%] gap-0 rounded-xl bg-card text-card-foreground shadow-overlay outline-none motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:zoom-in-95 motion-safe:data-[state=closed]:slide-out-to-top-[2%] motion-safe:data-[state=open]:slide-in-from-top-[2%]",

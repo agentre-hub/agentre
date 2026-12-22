@@ -1,28 +1,53 @@
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
+  SessionForkMark,
   SessionGroupOverflow,
-  StatusMark,
   isOpenInNewTabModifier,
 } from "@agentre-hub/agentre-ui";
 
-import { useEffectiveSessionStatus } from "@/hooks/use-live-session-status";
+import { attentionReasonFor } from "@/stores/attention-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
+import { useSessionReadStore } from "@/stores/session-read-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
 import { formatCompactRelativeTime as relativeTime } from "@agentre-hub/agentre-ui";
 
+import type { chat_svc } from "../../../wailsjs/go/models";
 import { AgentAvatar, StatusDot } from "./primitives";
-import type { AgentColor, AgentStatus } from "./types";
+import { indexRowFromMeta } from "./session-index/row-model";
+import { SessionStatusTail } from "./session-index/session-status-tail";
+import type { AgentColor } from "./types";
 
 const PAGE_SIZE = 20;
 
 // SessionsPopoverItem —— popover 内列表行需要的最小字段。
-// chat 用 ChatSessionLite（status 字段）直接满足；项目侧用 ProjectSessionItem 时
-// 由调用方先在 loader 出口把 agentStatus 拷到 status 上即可。
 export type SessionsPopoverItem = {
   id: number;
   title: string;
   status: string;
+  needsAttention: boolean;
+  bgRunning: boolean;
   lastMessageAt: number;
+  lastReadAt: number;
+  /** 从别的对话分出来的。 */
+  forked?: boolean;
 };
+
+/** 索引行（ListChatIndexSessions / ListChatAgentSessions 同一种行）→ 弹层要的那几格。 */
+export function popoverItemFromLite(
+  s: chat_svc.ChatSessionLite,
+): SessionsPopoverItem {
+  return {
+    id: s.id,
+    title: s.title ?? "",
+    status: s.status ?? "idle",
+    needsAttention: s.needsAttention ?? false,
+    bgRunning: s.bgRunning ?? false,
+    lastMessageAt: s.lastMessageAt ?? 0,
+    lastReadAt: s.lastReadAt ?? 0,
+    forked: (s as { forked?: boolean }).forked,
+  };
+}
 
 export type SessionsPopoverPage = {
   sessions: SessionsPopoverItem[];
@@ -45,22 +70,14 @@ type HeaderInfo = {
 type SessionsPopoverProps = {
   header: HeaderInfo;
   // loader：每次需要拉一页就调一次；offset 是「已经加载的条数」，limit=PAGE_SIZE。
-  // 调用方负责把 chat / project 的后端 binding 适配到 SessionsPopoverPage 形状。
+  // 调用方负责把后端 binding 适配到 SessionsPopoverPage 形状。
   loader: SessionsPopoverLoader;
   onClose: () => void;
   onSelectSession: (sessionId: number, opts?: { newTab?: boolean }) => void;
 };
 
-function statusOf(s: SessionsPopoverItem): AgentStatus {
-  if (s.status === "running") return "running";
-  if (s.status === "error") return "error";
-  if (s.status === "waiting") return "waiting";
-  return "idle";
-}
-
-// SessionRow 把单行渲染抽出来,这样可以在循环里给每条 session 用 hook 订阅
-// 自己的 live status — turn 进行中后端推 session_status 时,列表行的 status
-// pill 实时跟着翻成 waiting / 审批 而不必等下次 loader 拉。
+// 单行单独成组件：每条各自订阅自己的实时状态、已读与元数据，与侧栏同一个判定、同一份
+// 投影；三个 store 里还没有它（弹层翻到的老会话）时用这一页取回来的那几格。
 function SessionRow({
   session,
   onSelect,
@@ -69,11 +86,23 @@ function SessionRow({
   onSelect: (id: number, opts?: { newTab?: boolean }) => void;
 }) {
   const { t } = useTranslation();
-  const effective = useEffectiveSessionStatus(session.id, {
+  const live = useSessionStatusStore((s) => s.statuses.get(session.id));
+  const meta = useSessionMetaStore((s) => s.metas.get(session.id));
+  const readOverride = useSessionReadStore((s) => s.overrides.get(session.id));
+  const status = live ?? {
     agentStatus: session.status,
-    needsAttention: false,
+    needsAttention: session.needsAttention,
+    bgRunning: session.bgRunning,
+  };
+  const reason = attentionReasonFor(meta ?? session, status, readOverride);
+  const row = indexRowFromMeta({
+    sessionID: session.id,
+    title: session.title,
+    lastMessageAt: session.lastMessageAt,
+    agentStatus: status.agentStatus,
+    reason,
+    t,
   });
-  const status = statusOf({ ...session, status: effective.agentStatus });
   return (
     <button
       type="button"
@@ -82,22 +111,17 @@ function SessionRow({
         onSelect(session.id, { newTab: isOpenInNewTabModifier(e) })
       }
     >
-      <StatusDot status={status} size="xs" className="mt-1.5" />
+      <StatusDot status={row.status} size="xs" className="mt-1.5" />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-xs font-medium text-foreground">
-          {session.title || t("sessionsPopover.untitled")}
+        <div className="flex items-center gap-1 text-xs font-medium text-foreground">
+          {(meta?.forked ?? session.forked) ? <SessionForkMark /> : null}
+          <span className="min-w-0 truncate">{row.title}</span>
         </div>
         <div className="mt-0.5 truncate font-mono text-2xs text-muted-foreground">
           {relativeTime(session.lastMessageAt)}
         </div>
       </div>
-      {status === "running" || status === "error" ? (
-        <StatusMark state={status} className="mt-0.5 self-start" />
-      ) : status === "waiting" ? (
-        <span className="shrink-0 self-start pt-0.5 font-mono text-2xs text-muted-foreground">
-          {t("sessionsPopover.waiting")}
-        </span>
-      ) : null}
+      <SessionStatusTail row={row} reason={reason} />
     </button>
   );
 }

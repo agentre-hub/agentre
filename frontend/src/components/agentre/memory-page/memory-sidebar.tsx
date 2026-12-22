@@ -10,6 +10,7 @@ import { OwnerMark } from "./owner-mark";
 export function MemorySidebar({
   directory,
   counts,
+  draftOwners,
   recentCount,
   selectedKey,
   query,
@@ -19,6 +20,8 @@ export function MemorySidebar({
 }: {
   directory: MemoryDirectory;
   counts: Map<string, number>;
+  /** 留着没写完内容的归属。 */
+  draftOwners: ReadonlySet<string>;
   recentCount: number;
   /** 选中的归属键；选中「最近变更」时为 "recent"。 */
   selectedKey: string;
@@ -33,6 +36,7 @@ export function MemorySidebar({
       key={entry.key}
       label={entry.label}
       count={counts.get(entry.key) ?? 0}
+      unsaved={draftOwners.has(entry.key)}
       depth={entry.depth}
       selected={selectedKey === entry.key}
       icon={<OwnerMark entry={entry} size="xs" />}
@@ -91,6 +95,7 @@ export function MemorySidebar({
 function SidebarRow({
   label,
   count,
+  unsaved = false,
   depth,
   selected,
   icon,
@@ -98,11 +103,13 @@ function SidebarRow({
 }: {
   label: string;
   count: number;
+  unsaved?: boolean;
   depth: number;
   selected: boolean;
   icon: React.ReactNode;
   onClick: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -118,6 +125,14 @@ function SidebarRow({
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
+      {unsaved ? (
+        <span
+          role="img"
+          title={t("memoryPage.sidebar.unsaved")}
+          aria-label={t("memoryPage.sidebar.unsaved")}
+          className="size-1.5 shrink-0 rounded-full bg-primary"
+        />
+      ) : null}
       <span className="font-mono text-2xs text-muted-foreground">{count}</span>
     </button>
   );

@@ -18,6 +18,10 @@ export type MemoryEditFormProps = {
   onSave: (draft: MemoryDraft) => Promise<MemoryWriteResult>;
   onCancel: () => void;
   autoFocus?: boolean;
+  /** 上次没写完的内容：给了就从它开始编辑，同样只在挂载时读一次。 */
+  initialDraft?: MemoryDraft;
+  /** 每改一个字报一次当前两个字段，宿主据此留住没写完的内容。 */
+  onDraftChange?: (draft: MemoryDraft) => void;
 };
 
 /**
@@ -37,10 +41,16 @@ export function MemoryEditForm({
   onSave,
   onCancel,
   autoFocus = true,
+  initialDraft,
+  onDraftChange,
 }: MemoryEditFormProps) {
   const { t } = useUiTranslation();
-  const [summary, setSummary] = React.useState(initialSummary);
-  const [detail, setDetail] = React.useState(initialDetail);
+  const [summary, setSummary] = React.useState(
+    initialDraft?.summary ?? initialSummary,
+  );
+  const [detail, setDetail] = React.useState(
+    initialDraft?.detail ?? initialDetail,
+  );
   const [saving, setSaving] = React.useState(false);
   const [failure, setFailure] = React.useState<{ reason?: string } | null>(
     null,
@@ -60,6 +70,9 @@ export function MemoryEditForm({
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
+    // 组字中的 Esc 是取消候选词；放过去会连没写完的内容一起丢掉。
+    // WebKit 先结束组字再派发按键，只能认 229。
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       onCancel();
@@ -80,7 +93,10 @@ export function MemoryEditForm({
         value={summary}
         autoFocus={autoFocus}
         className="bg-sheet hover:bg-sheet"
-        onChange={(e) => setSummary(e.target.value)}
+        onChange={(e) => {
+          setSummary(e.target.value);
+          onDraftChange?.({ summary: e.target.value, detail });
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -97,7 +113,10 @@ export function MemoryEditForm({
         rows={3}
         placeholder={t("memory.edit.detailPlaceholder")}
         className="resize-y bg-sheet hover:bg-sheet"
-        onChange={(e) => setDetail(e.target.value)}
+        onChange={(e) => {
+          setDetail(e.target.value);
+          onDraftChange?.({ summary, detail: e.target.value });
+        }}
       />
       {failure ? (
         <p role="alert" className="text-xs text-destructive-text">

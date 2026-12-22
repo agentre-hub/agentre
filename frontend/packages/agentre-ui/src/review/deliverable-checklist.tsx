@@ -2,6 +2,8 @@
 import { ListChecks } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
+import { useTouch } from "../ui/touch";
 
 import {
   ChecklistSection,
@@ -57,6 +59,7 @@ export function DeliverableChecklistCard({
   onJumpEvidence?: (ev: ChecklistEvidence) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const { items, threads, readOnly, onApproveAll } = section;
   if (items.length === 0) return null;
   const counts = checklistCounts(items);
@@ -78,7 +81,11 @@ export function DeliverableChecklistCard({
         meta={
           <span
             data-testid="checklist-counts"
-            className="shrink-0 text-xs text-muted-foreground"
+            className={cn(
+              "shrink-0 text-xs text-muted-foreground",
+              // 手机上放不下时计数自己省略，不把右边的键挤出屏幕。
+              isTouch && "min-w-0 flex-[2] truncate",
+            )}
           >
             {t("review.checklist.counts", counts)}
           </span>
@@ -96,7 +103,10 @@ export function DeliverableChecklistCard({
               type="button"
               data-testid="checklist-approve-all"
               onClick={onApproveAll}
-              className="h-6 shrink-0 cursor-pointer rounded-md px-2 text-xs text-primary-text transition-colors hover:bg-primary-soft focus-visible:focus-outline"
+              className={cn(
+                "h-6 shrink-0 cursor-pointer rounded-md px-2 text-xs text-primary-text transition-colors hover:bg-primary-soft focus-visible:focus-outline",
+                isTouch && "min-h-11",
+              )}
             >
               {t("review.checklist.approveAll")}
             </button>

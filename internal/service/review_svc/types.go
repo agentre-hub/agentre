@@ -132,6 +132,8 @@ type Host interface {
 	Merge(ctx context.Context, target Target, req HostMergeRequest) (HostMergeResult, error)
 	PushSource(ctx context.Context, target Target, branch string) error
 	PushUpstream(ctx context.Context, target Target, base string) (HostUpstreamResult, error)
+	// UpstreamURL 返回托管仓库的上游地址（没有上游为空串）；读不到仓库信息时 known 为 false。
+	UpstreamURL(ctx context.Context, target Target) (url string, known bool)
 }
 
 // DiffRange 取值：查看全部 / 指定轮次 / 自上一轮以来。
@@ -181,11 +183,15 @@ type PendingCommitsRequest struct {
 	ReviewRef string
 }
 
-// PendingCommitsResult 是未入轮次的源分支提交数。
+// PendingCommitsResult 是未入轮次的源分支提交数，以及合并会推到哪里。
 type PendingCommitsResult struct {
 	Count       int
 	CurrentHead string
 	CompareFrom string
+	// PushTarget 是合并后会被推送的远端：托管的上游地址，或机器仓库的 "origin"；不推送为空串。
+	PushTarget string
+	// PushTargetKnown 为 false 表示没查（还没通过）或查不到，不能当成「不会推送」。
+	PushTargetKnown bool
 }
 
 // BranchesRequest 是新建审阅对话框查询项目分支清单的请求。
@@ -637,6 +643,9 @@ type CommentRequest struct {
 	Body        string
 	Attachments []AttachmentRefInput
 	ToAgents    []string
+	// PublishDrafts 连同用户还没提交的行评论与清单标记一起发出，不给结论、不改审阅状态；
+	// 有草稿时正文可以为空。只对用户有效：agent 写的对话串本来就即时发布。
+	PublishDrafts bool
 }
 
 // WithdrawCommentRequest 是撤回排队中评论的请求。

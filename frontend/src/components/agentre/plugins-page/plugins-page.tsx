@@ -203,7 +203,8 @@ export function PluginsPage() {
   return (
     <div
       data-testid="plugins-page"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+      // 左列落在外框上，内容页只是右边那一块（与自动化、记忆同一种），它在共享视图里。
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col [&>div>main]:content-sheet"
     >
       {notFoundNotice ? (
         <div

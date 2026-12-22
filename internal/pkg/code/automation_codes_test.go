@@ -2,6 +2,7 @@ package code
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/i18n"
@@ -62,6 +63,17 @@ func TestAutomationCodesHaveBothLanguages(t *testing.T) {
 		}
 		if got := i18n.T(en, c); got == "" {
 			t.Errorf("%s has no en message", name)
+		}
+	}
+}
+
+// 退出码以整数传入：占位符写成 %s 时用户看到的是 %!s(int=3)。
+func TestAutomationScriptExitNonZero_GivenIntExitCode_ThenPrintsNumber(t *testing.T) {
+	for lang, want := range map[string]string{"zh-cn": "退出码 3", "en": "exit code 3"} {
+		ctx := i18n.WithLanguage(context.Background(), lang)
+		got := i18n.NewError(ctx, AutomationScriptExitNonZero, 3).Error()
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: got %q, want it to contain %q", lang, got, want)
 		}
 	}
 }

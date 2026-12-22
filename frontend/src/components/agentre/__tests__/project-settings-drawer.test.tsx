@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +32,22 @@ const appMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
+// 登录流程自己在 remote-devices 那边测过；这里只问「登录完成」有没有接回托管那一节。
+vi.mock("../remote-devices/use-server-login", () => ({
+  useServerLogin: () => ({ state: null, loading: false }),
+}));
+vi.mock("../remote-devices/login-dialog", () => ({
+  LoginDialog: (p: { onLoggedIn: () => void; onClose: () => void }) => (
+    <button
+      type="button"
+      data-testid="stub-login-done"
+      onClick={() => {
+        p.onLoggedIn();
+        p.onClose();
+      }}
+    />
+  ),
+}));
 
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 
@@ -822,6 +839,50 @@ describe("Agentre 托管接缝", () => {
     await waitFor(() =>
       expect(hostingBindings.ProjectHostingDisable).toHaveBeenCalledWith(1),
     );
+  });
+
+  it("需要登录时走现有的登录弹窗，登录完成后重新读托管状态", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValueOnce({
+      state: "signedOut",
+    }).mockResolvedValue({ state: "disabled", repoUrl: "https://h/git/1.git" });
+    renderDrawer();
+
+    fireEvent.click(await screen.findByTestId("hosting-sign-in"));
+    fireEvent.click(await screen.findByTestId("stub-login-done"));
+
+    expect(await screen.findByTestId("hosting-enable")).toBeTruthy();
+    expect(hostingBindings.ProjectHostingGet).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("stub-login-done")).toBeNull();
+  });
+
+  it("上游同步失败的原因码带给界面，原文只进详情；写失败的机器原话也不进正文", async () => {
+    mockProject();
+    hostingBindings.ProjectHostingGet.mockResolvedValue({
+      state: "enabled",
+      repoUrl: "https://h/git/1.git",
+      upstreamUrl: "https://github.com/o/r.git",
+      lastSync: {
+        at: Date.now(),
+        ok: false,
+        code: "quota_exceeded",
+        reason: "git storage quota exceeded",
+      },
+    });
+    hostingBindings.ProjectHostingSync.mockRejectedValue(
+      "server git hosting (500): boom",
+    );
+    renderDrawer();
+
+    const lastSync = await screen.findByTestId("hosting-last-sync");
+    expect(lastSync.textContent).toMatch(/托管空间已满|storage is full/);
+    expect(
+      within(lastSync).getByText("git storage quota exceeded"),
+    ).not.toBeVisible();
+
+    fireEvent.click(screen.getByTestId("hosting-sync-now"));
+    const error = await screen.findByTestId("hosting-error");
+    expect(within(error).getByText(/boom/)).not.toBeVisible();
   });
 
   it("空仓补推经 ProjectHostingPushBase 透传并剥离 agentre-code 前缀", async () => {

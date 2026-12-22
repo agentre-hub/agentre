@@ -2,6 +2,7 @@ import * as React from "react";
 import { Loader2, Plus } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -17,9 +18,10 @@ import {
   SegmentedControlItem,
 } from "../ui/segmented-control";
 import { AutomationHeader } from "./automation-header";
-import { AutomationRunsTab } from "./automation-runs-tab";
+import { AutomationRunsTab, HIDDEN_WHEN_NARROW } from "./automation-runs-tab";
 import { AutomationSidebar } from "./automation-sidebar";
 import { AutomationFailureNotice } from "./failure-notice";
+import { formatAutomationTriggerSummary } from "./format";
 import type {
   AutomationPageProps,
   AutomationTab,
@@ -42,6 +44,7 @@ export function AutomationPage({
   onCreate,
   onSelect,
   onRunNow,
+  onSave,
   onToggle,
   onDelete,
   onOpenSession,
@@ -49,7 +52,13 @@ export function AutomationPage({
   onTabChange,
   runs,
   renderSettings,
+  runId,
+  onRunIdChange,
+  hideRunBack = false,
+  hideListHeader = false,
+  hideDetailTitle = false,
   dirty = false,
+  saving = false,
   running = false,
   busy = false,
   canRunNow,
@@ -72,12 +81,17 @@ export function AutomationPage({
     const q = query.trim().toLowerCase();
     if (!q) return automations;
     return automations.filter((item) => {
-      const haystack = [item.name, item.schedule.cron, item.agent?.name ?? ""]
+      const haystack = [
+        item.name,
+        item.schedule.cron,
+        formatAutomationTriggerSummary(item, t),
+        item.agent?.name ?? "",
+      ]
         .join(" ")
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [automations, query]);
+  }, [automations, query, t]);
 
   const selectedFromList = React.useMemo(
     () =>
@@ -90,11 +104,33 @@ export function AutomationPage({
   const persisted =
     active != null && automations.some((item) => item.id === active.id);
   const effectiveCanRunNow =
-    canRunNow ??
-    (!running &&
-      !busy &&
-      active != null &&
-      (dirty ? active.name.trim().length > 0 : persisted));
+    !saving &&
+    (canRunNow ??
+      (!running &&
+        !busy &&
+        active != null &&
+        (dirty ? active.name.trim().length > 0 : persisted)));
+
+  // 自己管时连同所属自动化一起记：换一条看，打开的记录随之作废。
+  const [ownRun, setOwnRun] = React.useState<{
+    automationId: string;
+    runId: string | null;
+  } | null>(null);
+  const activeId = active?.id;
+  const ownRunId = ownRun?.automationId === activeId ? ownRun?.runId : null;
+  const pickedRunId = runId !== undefined ? runId : ownRunId;
+  // 打开的那条可能在刷新后消失：窄容器里要退回列表，而不是换成另一条的详情。
+  const openRun =
+    runs.status === "ready" && pickedRunId != null
+      ? (runs.items.find((run) => run.id === pickedRunId) ?? null)
+      : null;
+  const handleRunIdChange = (next: string | null) => {
+    if (activeId !== undefined) {
+      setOwnRun({ automationId: activeId, runId: next });
+    }
+    onRunIdChange?.(next);
+  };
+  const runFillsNarrow = tab === "runs" && openRun !== null;
 
   if (loadState === "loading") {
     return (
@@ -125,12 +161,13 @@ export function AutomationPage({
         query={query}
         selectedId={selectedId}
         dirty={dirty}
+        hideHeader={hideListHeader}
         onQueryChange={onQueryChange}
         onSelect={onSelect}
         onCreate={onCreate}
       />
 
-      <main className="content-sheet flex min-w-0 flex-1 flex-col">
+      <main className="content-sheet @container/automation flex min-w-0 flex-1 flex-col">
         {!active ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <p>{t("automation.list.empty")}</p>
@@ -146,20 +183,27 @@ export function AutomationPage({
           </div>
         ) : (
           <>
-            <AutomationHeader
-              automation={active}
-              persisted={persisted}
-              dirty={dirty}
-              running={running}
-              busy={busy}
-              canRunNow={effectiveCanRunNow}
-              now={currentNow}
-              onRunNow={onRunNow}
-              onToggle={onToggle}
-              onRequestDelete={setDeleteTarget}
-            />
+            <div className={cn(runFillsNarrow && HIDDEN_WHEN_NARROW)}>
+              <AutomationHeader
+                automation={active}
+                persisted={persisted}
+                dirty={dirty}
+                running={running}
+                busy={busy}
+                canRunNow={effectiveCanRunNow}
+                now={currentNow}
+                hideTitle={hideDetailTitle}
+                saving={saving}
+                onSave={onSave}
+                onRunNow={onRunNow}
+                onToggle={onToggle}
+                onRequestDelete={setDeleteTarget}
+              />
+            </div>
 
-            <div className="px-7 pt-3">
+            <div
+              className={cn("px-7 pt-3", runFillsNarrow && HIDDEN_WHEN_NARROW)}
+            >
               <SegmentedControl
                 value={tab}
                 onValueChange={(next) => onTabChange(next as AutomationTab)}
@@ -190,6 +234,9 @@ export function AutomationPage({
                   key={active.id}
                   runs={runs}
                   now={currentNow}
+                  openRun={openRun}
+                  onOpenRunChange={handleRunIdChange}
+                  hideBack={hideRunBack}
                   onOpenSession={onOpenSession}
                 />
               )}

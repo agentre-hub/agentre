@@ -537,7 +537,8 @@ describe("SessionIndexPage project tree rendering", () => {
     expect(root.className).not.toMatch(/font-mono/);
     expect(root.className).not.toMatch(/uppercase/);
     expect(sub.className).toMatch(/font-mono/);
-    expect(sub.className).toMatch(/uppercase/);
+    // 名字是用户起的，靠字体与字号分层，不改写大小写。
+    expect(sub.className).not.toMatch(/uppercase/);
   });
 
   it("Given only some projects miss a local path, When the tree renders, Then just that row is badged and no name is greyed", async () => {

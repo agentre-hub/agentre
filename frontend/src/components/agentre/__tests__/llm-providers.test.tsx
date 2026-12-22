@@ -662,6 +662,31 @@ describe("LlmProvidersPanel", () => {
     expect(alert).toHaveTextContent(/\d+ms/);
   });
 
+  it("Given a model ID too long for its column, When the table renders, Then the full ID is in the tooltip and Test is also in the row menu", async () => {
+    const modelId = `internal-${"very-long-".repeat(8)}model`;
+    const mocks = installAppMock({
+      ListLLMProviders: vi.fn(() =>
+        Promise.resolve({ items: [makeProvider()] }),
+      ),
+      ListLLMModels: vi.fn(() =>
+        Promise.resolve({ items: [makeModel({ id: 9, modelId, name: "" })] }),
+      ),
+    });
+    const user = userEvent.setup();
+    render(<LlmProvidersPanel />);
+    await waitForModelTable(/Anthropic models/);
+
+    expect(screen.getAllByTitle(modelId).length).toBeGreaterThan(0);
+    // 窄窗口里行内的「测试」会收起，菜单里那一份就是唯一入口。
+    await user.click(
+      screen.getByRole("button", { name: `More actions for ${modelId}` }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: `Test ${modelId}` }),
+    );
+    await waitFor(() => expect(mocks.TestLLMProvider).toHaveBeenCalled());
+  });
+
   it("Given a non-default model row, When its row Test is clicked, Then TestLLMProvider is called with the concrete modelKey", async () => {
     const mocks = installAppMock({
       ListLLMProviders: vi.fn(() =>
@@ -2653,7 +2678,9 @@ describe("LlmProvidersPanel", () => {
       await screen.findByRole("button", { name: "Test claude-sonnet-4-5" }),
     );
 
-    await screen.findByText(/401 unauthorized/);
+    // 正文说原因，机器原文收在默认折叠的「详情」里。
+    const raw = await screen.findByText("401 unauthorized");
+    expect(raw.closest("details")).not.toHaveAttribute("open");
     expect(
       within(rowForModel("claude-sonnet-4-5")).queryByText("Passed"),
     ).toBeNull();
@@ -2770,7 +2797,7 @@ describe("LlmProvidersPanel", () => {
       ListLLMProviders: vi.fn(() => Promise.resolve({ items: [] })),
       PreviewLLMModels: vi
         .fn()
-        .mockRejectedValueOnce(new Error("401 unauthorized"))
+        .mockRejectedValueOnce(new Error("upstream returned HTTP status 401"))
         .mockResolvedValueOnce({
           items: [
             {
@@ -2812,7 +2839,7 @@ describe("LlmProvidersPanel", () => {
       within(dialog).getByRole("button", { name: "Fetch models" }),
     );
     expect(
-      await within(dialog).findByText(/401 unauthorized/),
+      await within(dialog).findByText(/rejected the request/),
     ).toBeInTheDocument();
     expect(mocks.PreviewLLMModels).toHaveBeenCalledWith(
       expect.objectContaining({

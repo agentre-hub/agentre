@@ -47,6 +47,7 @@ import {
   type Provider,
   type ReferenceCounts,
 } from "./llm-provider-models/index";
+import { FailureDetail } from "../transcript/failure-detail";
 import type { FlashState } from "./engine-profiles-shared";
 
 export type LlmProvidersHeaderContext = {
@@ -276,6 +277,9 @@ function LlmProvidersPanelBody({
             </AlertTitle>
             <AlertDescription className="text-2xs">
               {flash.text}
+              {flash.kind === "err" ? (
+                <FailureDetail detail={flash.detail} />
+              ) : null}
             </AlertDescription>
           </Alert>
         ) : null}

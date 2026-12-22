@@ -77,6 +77,35 @@ describe("MemoryEntryGroups", () => {
     expect(screen.getByTestId("memory-row-4")).toHaveTextContent("old fact");
   });
 
+  it("Given the entry being edited is archived, When the list appears, Then its group is already open so the form is visible", () => {
+    renderGroups({ editingId: 4 });
+    expect(
+      within(screen.getByTestId("memory-row-4")).getByRole("textbox", {
+        name: "Summary",
+      }),
+    ).toHaveValue("old fact");
+  });
+
+  it("Given a kept draft for the edited row, Then the row opens with it, reports edits, and reports null once the text is back to the entry's own", async () => {
+    const onDraftChange = vi.fn();
+    renderGroups({
+      editingId: 2,
+      draftFor: (id) =>
+        id === 2 ? { summary: "secondx", detail: "" } : undefined,
+      onDraftChange,
+    });
+    const summary = screen.getByRole("textbox", { name: "Summary" });
+    expect(summary).toHaveValue("secondx");
+
+    await userEvent.type(summary, "y");
+    expect(onDraftChange).toHaveBeenLastCalledWith(2, {
+      summary: "secondxy",
+      detail: "",
+    });
+    await userEvent.type(summary, "{Backspace}{Backspace}");
+    expect(onDraftChange).toHaveBeenLastCalledWith(2, null);
+  });
+
   it("Given empty over-budget and archived lists, Then those groups are not rendered", () => {
     renderGroups({ overBudget: [], archived: [] });
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(1);

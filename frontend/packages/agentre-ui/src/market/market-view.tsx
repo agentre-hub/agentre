@@ -11,6 +11,8 @@ import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { PageHeaderFrame, usePageHeaderSlot } from "../ui/page-header-slot";
+import { useTouch } from "../ui/touch";
 import { SearchInput } from "../ui/search-input";
 import {
   SegmentedControl,
@@ -91,6 +93,8 @@ export function MarketView({
   className,
 }: MarketViewProps) {
   const { t } = useUiTranslation();
+  const headerSlot = usePageHeaderSlot();
+  const touch = useTouch();
 
   const [internalItemId, setInternalItemId] = React.useState<string | null>(
     null,
@@ -239,7 +243,7 @@ export function MarketView({
       activeItem.installedSyncId && activeItem.updateAvailable,
     );
 
-    return (
+    const detail = (
       <div
         className={cn(
           "flex min-h-0 flex-1 flex-col overflow-y-auto bg-sheet",
@@ -247,18 +251,20 @@ export function MarketView({
         )}
       >
         <div className="mx-auto flex w-full max-w-[780px] flex-col gap-6 px-6 py-5">
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 gap-1 px-2 text-xs"
-              onClick={() => setActiveItemId(null)}
-            >
-              <ArrowLeft className="size-3.5" aria-hidden="true" />
-              {t("market.backToMarket")}
-            </Button>
-          </div>
+          {headerSlot ? null : (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => setActiveItemId(null)}
+              >
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                {t("market.backToMarket")}
+              </Button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-start gap-4">
             <PluginIcon
@@ -269,9 +275,11 @@ export function MarketView({
             />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-sm font-semibold text-foreground">
-                  {activeItem.name}
-                </h1>
+                {headerSlot ? null : (
+                  <h1 className="text-sm font-semibold text-foreground">
+                    {activeItem.name}
+                  </h1>
+                )}
                 <span className="font-mono text-2xs text-muted-foreground">
                   v{activeItem.version}
                 </span>
@@ -305,7 +313,10 @@ export function MarketView({
                 <button
                   type="button"
                   onClick={() => handleOpenExternal(activeItem.homepage!)}
-                  className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded text-2xs text-primary-text hover:underline focus-visible:focus-outline"
+                  className={cn(
+                    "mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded text-2xs text-primary-text hover:underline focus-visible:focus-outline",
+                    touch && "min-h-11",
+                  )}
                 >
                   {t("market.homepage")}
                   <ExternalLink className="size-3" aria-hidden="true" />
@@ -481,6 +492,14 @@ export function MarketView({
         ) : null}
       </div>
     );
+    return (
+      <PageHeaderFrame
+        title={activeItem.name}
+        onBack={() => setActiveItemId(null)}
+      >
+        {detail}
+      </PageHeaderFrame>
+    );
   }
 
   const effectiveError: ResolvePluginErrorInput | null =
@@ -489,7 +508,7 @@ export function MarketView({
       ? { code: catalog.errorCode, raw: catalog.error }
       : null);
 
-  return (
+  const list = (
     <div
       className={cn(
         "flex min-h-0 flex-1 flex-col overflow-y-auto bg-sheet",
@@ -498,7 +517,7 @@ export function MarketView({
     >
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-4 px-6 py-5">
         <div className="flex flex-wrap items-center gap-2">
-          {onBackToList ? (
+          {onBackToList && !headerSlot ? (
             <Button
               type="button"
               size="icon"
@@ -598,6 +617,7 @@ export function MarketView({
               onClick={() => setCategoryFilter("all")}
               className={cn(
                 "h-7 cursor-pointer rounded-full px-3 text-xs transition-colors focus-visible:focus-outline",
+                touch && "min-h-11",
                 categoryFilter === "all"
                   ? "bg-primary-soft text-primary-text"
                   : "bg-field-fill text-foreground hover:bg-field-fill-hover",
@@ -613,6 +633,7 @@ export function MarketView({
                 onClick={() => setCategoryFilter(cat)}
                 className={cn(
                   "h-7 cursor-pointer rounded-full px-3 text-xs transition-colors focus-visible:focus-outline",
+                  touch && "min-h-11",
                   categoryFilter === cat
                     ? "bg-primary-soft text-primary-text"
                     : "bg-field-fill text-foreground hover:bg-field-fill-hover",
@@ -779,5 +800,10 @@ export function MarketView({
         onChanged={() => void load({ refresh: true })}
       />
     </div>
+  );
+  return (
+    <PageHeaderFrame title={t("market.title")} onBack={onBackToList}>
+      {list}
+    </PageHeaderFrame>
   );
 }

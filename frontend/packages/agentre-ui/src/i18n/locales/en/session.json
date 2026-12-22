@@ -17,6 +17,7 @@
     "viewAll": "View all {{count}} sessions"
   },
   "sessionRow": {
+    "forked": "Forked chat",
     "menu": {
       "delete": "Delete",
       "filterAgent": "Only this agent",

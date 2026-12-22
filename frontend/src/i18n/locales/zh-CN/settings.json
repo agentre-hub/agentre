@@ -102,18 +102,18 @@
         "uninstalling": "卸载中…"
       },
       "confirmUninstall": {
-        "description": "卸载后，agent 将不再主动画界面、做应用和使用 agrctl。你可以随时在这里重新安装。",
+        "description": "卸载后，Agent 将不再主动画界面、做应用和使用 agrctl。你可以随时在这里重新安装。",
         "title": "卸载 Agentre 技能包？"
       },
-      "description": "把画界面、做应用与 agrctl 三个内置技能打包交付给 agent，默认对所有 Agentre 会话启用。",
+      "description": "把画界面、做应用与 agrctl 三个内置技能打包交付给 Agent，默认对所有 Agentre 会话启用。",
       "hosts": {
-        "description": "通用技能目录会在下列宿主下次启动时被读取。",
-        "title": "受益宿主"
+        "description": "下列 CLI 下次启动时会读取通用技能目录。",
+        "title": "哪些 CLI 会读取"
       },
       "plugin": {
         "label": "Claude Code 插件"
       },
-      "sectionDescription": "一次安装同时落地两处：一份 Claude Code 插件（默认对所有 Agentre 会话启用，可在组织架构里按 agent 关闭），以及一份被多个其他 CLI 读取的通用技能目录。",
+      "sectionDescription": "一次安装同时落地两处：一份 Claude Code 插件（默认对所有 Agentre 会话启用，可在组织架构里按 Agent 关闭），以及一份被多个其他 CLI 读取的通用技能目录。",
       "sectionTitle": "Agentre 技能包",
       "status": {
         "installed": "已安装",
@@ -138,8 +138,9 @@
     },
     "notifications": {
       "pageTitle": "通知",
-      "masterTitle": "通知",
-      "masterDesc": "总开关 —— 关闭后下面所有方式都不生效。",
+      "pageDescription": "一轮对话结束时用什么方式提醒你。",
+      "masterTitle": "总开关",
+      "masterDesc": "关闭后下面所有方式都不生效。",
       "enableLabel": "启用通知",
       "enableDesc": "一轮对话结束时主动提醒你。",
       "onlyWhenUnfocusedLabel": "仅窗口未激活时通知",
@@ -154,6 +155,8 @@
       "ruleDesc": "默认只在窗口未激活时提醒；关掉上面的开关后，前台时背景会话完成也会提醒。完成、出错、等你输入都会提醒，你手动停止的不会。"
     },
     "files": {
+      "title": "文件",
+      "description": "在对话里单击文件时怎么打开。",
       "openTitle": "打开方式",
       "openDesc": "预览不了的文件始终交给外部应用；远端会话里的文件只能预览。",
       "openAction": {
@@ -164,6 +167,8 @@
       }
     },
     "memory": {
+      "title": "记忆",
+      "description": "除了 Agentre 的记忆，CLI 自带的记忆是否保留。",
       "nativeTitle": "Claude Code 自带记忆",
       "nativeDesc": "只影响这台设备上新启动的 Claude Code 进程；远程执行与已在运行的进程不变。此设置只存本机，不会同步。",
       "native": {

@@ -18,12 +18,14 @@ const claude3: TaskProgress = {
 
 describe("TaskProgressBar", () => {
   it("renders nothing when there are no tasks", () => {
-    const { container } = render(<TaskProgressBar progress={empty} />);
+    const { container } = render(
+      <TaskProgressBar sessionRunning progress={empty} />,
+    );
     expect(container.firstChild).toBeNull();
   });
 
   it("shows ratio and current running task in collapsed mode", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("/")).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument();
@@ -31,7 +33,7 @@ describe("TaskProgressBar", () => {
   });
 
   it("toggles expanded state on header click and lists every task", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     const header = screen.getByRole("button", { expanded: false });
     fireEvent.click(header);
     expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
@@ -41,7 +43,7 @@ describe("TaskProgressBar", () => {
   });
 
   it("Given an expanded list, When rendered, Then no row ends with a status word", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
 
     for (const word of ["DONE", "RUNNING", "QUEUED", "FAILED", "CANCELLED"]) {
@@ -50,7 +52,7 @@ describe("TaskProgressBar", () => {
   });
 
   it("hides the 'current task' row when expanded", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.queryByText("当前")).not.toBeInTheDocument();
   });
@@ -66,6 +68,7 @@ describe("TaskProgressBar", () => {
     (status, state, tone) => {
       render(
         <TaskProgressBar
+          sessionRunning
           progress={{ tasks: [{ id: "t_1", description: "A", status }] }}
         />,
       );
@@ -85,6 +88,7 @@ describe("TaskProgressBar", () => {
   it("Given failed and cancelled rows, When expanded, Then they carry distinct icons and only the cancelled description is struck through", () => {
     render(
       <TaskProgressBar
+        sessionRunning
         progress={{
           tasks: [
             { id: "t_1", description: "F", status: "failed" },
@@ -116,7 +120,7 @@ describe("TaskProgressBar", () => {
         status: "queued" as const,
       })),
     };
-    render(<TaskProgressBar progress={many} />);
+    render(<TaskProgressBar sessionRunning progress={many} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     const list = screen.getByRole("list");
     expect(list.className).toMatch(/overflow-y-auto/);
@@ -132,12 +136,14 @@ describe("TaskProgressBar", () => {
       ],
     };
     try {
-      const { rerender } = render(<TaskProgressBar progress={claude3} />);
+      const { rerender } = render(
+        <TaskProgressBar sessionRunning progress={claude3} />,
+      );
       fireEvent.click(screen.getByRole("button", { expanded: false }));
       expect(
         screen.getByRole("button", { expanded: true }),
       ).toBeInTheDocument();
-      rerender(<TaskProgressBar progress={allDone} />);
+      rerender(<TaskProgressBar sessionRunning progress={allDone} />);
       act(() => {
         vi.advanceTimersByTime(2000);
       });
@@ -153,7 +159,7 @@ describe("TaskProgressBar", () => {
 
 describe("TaskProgressBar · 无边框", () => {
   it("Given an expanded list, When rendered, Then neither the region nor its rows draw dividing lines", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
 
     expect(edgeClasses(screen.getByRole("region"))).toEqual([]);
@@ -162,7 +168,7 @@ describe("TaskProgressBar · 无边框", () => {
 
 describe("TaskProgressBar · 折叠态一行", () => {
   it("Given a running task, When collapsed, Then one header row carries the count, the current task and a thin bar, and no second row", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     const header = screen.getByRole("button", { expanded: false });
 
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
@@ -174,16 +180,16 @@ describe("TaskProgressBar · 折叠态一行", () => {
   });
 
   it("Given a collapsed row, When rendered, Then it repeats neither the title, the completed label nor a percentage", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     const header = screen.getByRole("button", { expanded: false });
 
     expect(header.textContent).not.toMatch(/Task Progress|Completed|%/);
   });
 
   it("Given a running task, When collapsed, Then its spinner uses the status-running token, not status-waiting", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     const header = screen.getByRole("button", { expanded: false });
-    const spinner = header.querySelector("svg.animate-spin");
+    const spinner = header.querySelector('[data-state="running"]');
 
     expect(spinner).toHaveClass("text-status-running");
     expect(spinner).not.toHaveClass("text-status-waiting");
@@ -192,7 +198,7 @@ describe("TaskProgressBar · 折叠态一行", () => {
   // 规格 C6「运行中 spinner 用 status-running」：展开态列表的结构不变，但它那枚
   // 运行中 spinner 与状态词同样不能再借「需要你注意」的琥珀。
   it("Given a running task, When expanded, Then its row spinner uses status-running, not status-waiting", () => {
-    render(<TaskProgressBar progress={claude3} />);
+    render(<TaskProgressBar sessionRunning progress={claude3} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     const row = screen.getByText("B").closest("li")!;
     const spinner = row.querySelector('[data-state="running"]');
@@ -204,6 +210,7 @@ describe("TaskProgressBar · 折叠态一行", () => {
   it("Given every task is completed, When collapsed, Then the single row shows the recap in place of the current task", () => {
     render(
       <TaskProgressBar
+        sessionRunning
         progress={{
           tasks: [{ id: "t_1", description: "A", status: "completed" }],
         }}
@@ -212,5 +219,25 @@ describe("TaskProgressBar · 折叠态一行", () => {
     const header = screen.getByRole("button", { expanded: false });
 
     expect(within(header).getByText(/All done/)).toBeInTheDocument();
+  });
+});
+
+describe("TaskProgressBar · 会话已经停下", () => {
+  it("Given the turn ended with a step still in progress, Then nothing spins, collapsed or expanded, and the step is still named", () => {
+    render(<TaskProgressBar progress={claude3} sessionRunning={false} />);
+    const header = screen.getByRole("button", { expanded: false });
+    expect(within(header).getByText("B")).toBeInTheDocument();
+    expect(header.querySelector(".animate-spin")).toBeNull();
+    expect(within(header).getByRole("img", { name: "Stopped" })).toBeVisible();
+
+    fireEvent.click(header);
+    const row = screen.getByText("B").closest("li")!;
+    expect(row.querySelector(".animate-spin")).toBeNull();
+    expect(row.querySelector('[data-state="stopped"]')).not.toBeNull();
+  });
+
+  it("Given a running step, Then its text is the composer's size", () => {
+    render(<TaskProgressBar progress={claude3} sessionRunning />);
+    expect(screen.getByText("B")).toHaveClass("text-sm");
   });
 });

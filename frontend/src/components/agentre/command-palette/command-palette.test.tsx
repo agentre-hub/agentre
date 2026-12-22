@@ -1007,7 +1007,10 @@ describe("CommandPalette — ⌘N 的项目选择不按路由开关（回归）"
 
     expect(screen.getByText("New project chat with")).toBeTruthy();
     expect(screen.queryByText("New chat with")).toBeNull();
-    expect(await screen.findByText("New chat in Agentre")).toBeTruthy();
+    // 小标题里带着用户起的项目名，不能被强制大写。
+    expect(await screen.findByText("New chat in Agentre")).not.toHaveClass(
+      "uppercase",
+    );
   });
 });
 

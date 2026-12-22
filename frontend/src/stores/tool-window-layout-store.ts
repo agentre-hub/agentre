@@ -159,6 +159,20 @@ export function resolvePresentation(mode: ToolWindowMode): {
 
 export const TOOL_WINDOW_LAYOUT_KEY = "tool-window-layout";
 
+/**
+ * 布局全局一份，只有右侧两个槽位例外：没有项目的对话（没有仓库、目录通常是空的）另有
+ * 自己的一份，默认收起，用户在那里打开过什么就记着什么。
+ */
+export type ToolWindowScope = "project" | "free";
+
+type RightSlotId = "rightTop" | "rightBottom";
+
+/** 随 scope 换的那部分：右侧两个槽位的显示，与右侧区域开关的记录。 */
+type RightSide = {
+  shown: Record<RightSlotId, ToolWindowId | null>;
+  regionMemory: Record<RightSlotId, ToolWindowId | null>;
+};
+
 type PersistedLayout = {
   /** 每个工具窗住在哪个槽位。 */
   slotOf: Record<ToolWindowId, SlotId>;
@@ -185,9 +199,19 @@ type PersistedLayout = {
    * 再次显示这个区域时恢复它们。随布局一起保存，恢复默认布局时清空。
    */
   regionMemory: Record<SlotId, ToolWindowId | null>;
+  /**
+   * 没有项目的对话的右侧。其余字段在存盘时一律是有项目的对话那一份，所以旧版本写的
+   * 布局、旧版本来读都照旧。
+   */
+  freeRight: RightSide;
 };
 
-type ToolWindowLayoutState = PersistedLayout & {
+type ToolWindowLayoutState = Omit<PersistedLayout, "freeRight"> & {
+  /** 眼前的对话属于哪一边；`shown` / `regionMemory` / `focusSnapshot` 就是那一边的。 */
+  scope: ToolWindowScope;
+  /** 另一边的右侧，切过去时换回来。 */
+  parkedRight: RightSide;
+  setScope: (scope: ToolWindowScope) => void;
   /**
    * 刚被图标条点开、等着拿焦点的工具窗。瞬时信号、不持久化：工具窗挂上后自己
    * 把焦点拿走并调用 clearFocusRequest。
@@ -276,6 +300,13 @@ function sanitizeLayout(raw: unknown): PersistedLayout {
       ? sanitizeShown(saved.focusSnapshot, slotOf, EMPTY_SHOWN)
       : null;
   const regionMemory = sanitizeShown(saved.regionMemory, slotOf, EMPTY_SHOWN);
+  const savedFreeRight = asRecord(saved.freeRight);
+  const freeRight: RightSide = {
+    shown: pickRight(sanitizeShown(savedFreeRight.shown, slotOf, EMPTY_SHOWN)),
+    regionMemory: pickRight(
+      sanitizeShown(savedFreeRight.regionMemory, slotOf, EMPTY_SHOWN),
+    ),
+  };
   const savedMode = asRecord(saved.mode);
   const mode = {} as Record<ToolWindowId, ToolWindowMode>;
   for (const id of TOOL_WINDOW_IDS) {
@@ -318,6 +349,62 @@ function sanitizeLayout(raw: unknown): PersistedLayout {
     sessionListCollapsed,
     focusSnapshot,
     regionMemory,
+    freeRight,
+  };
+}
+
+function pickRight<T>(slots: Record<SlotId, T>): Record<RightSlotId, T> {
+  return { rightTop: slots.rightTop, rightBottom: slots.rightBottom };
+}
+
+function emptyRight(): RightSide {
+  return {
+    shown: pickRight(EMPTY_SHOWN),
+    regionMemory: pickRight(EMPTY_SHOWN),
+  };
+}
+
+type ScopedParts = Pick<
+  ToolWindowLayoutState,
+  "shown" | "regionMemory" | "focusSnapshot"
+>;
+
+/** 眼前这一边的右侧。专注中显示着的都收着，记下的是专注之前的。 */
+function takeRight(s: ScopedParts): RightSide {
+  return {
+    shown: pickRight(s.focusSnapshot ?? s.shown),
+    regionMemory: pickRight(s.regionMemory),
+  };
+}
+
+/** 换上另一份右侧。专注跨对话保持，所以专注中换的是退出后要恢复的那份。 */
+function putRight(s: ScopedParts, right: RightSide): ScopedParts {
+  return {
+    ...(s.focusSnapshot === null
+      ? { shown: { ...s.shown, ...right.shown }, focusSnapshot: null }
+      : {
+          shown: s.shown,
+          focusSnapshot: { ...s.focusSnapshot, ...right.shown },
+        }),
+    regionMemory: { ...s.regionMemory, ...right.regionMemory },
+  };
+}
+
+/**
+ * 槽位分配两边共用：在这一边挪了一个工具窗，另一边正显示着它的话也跟着挪过去并显示，
+ * 否则它在那边会凭空不见。
+ */
+function moveInParked(
+  s: ToolWindowLayoutState,
+  id: ToolWindowId,
+  from: SlotId,
+  to: SlotId,
+): RightSide {
+  const visible = { ...s.shown, ...s.parkedRight.shown };
+  if (visible[from] !== id) return s.parkedRight;
+  return {
+    ...s.parkedRight,
+    shown: pickRight({ ...visible, [from]: null, [to]: id }),
   };
 }
 
@@ -373,7 +460,7 @@ function clamp(v: number, min: number, max: number): number {
 
 function defaultLayoutParts(): Omit<
   PersistedLayout,
-  "sessionListCollapsed" | "focusSnapshot"
+  "sessionListCollapsed" | "focusSnapshot" | "freeRight"
 > {
   return {
     slotOf: { ...DEFAULT_TOOL_WINDOW_SLOTS },
@@ -387,7 +474,8 @@ function defaultLayoutParts(): Omit<
 }
 
 /**
- * 对话页工具窗的布局，全局一份（spec 决策 7）：换会话、换标签页、重启都保持。
+ * 对话页工具窗的布局，全局一份（spec 决策 7）：换会话、换标签页、重启都保持；没有项目
+ * 的对话右侧另算（见 ToolWindowScope）。
  */
 export const useToolWindowLayout = create<ToolWindowLayoutState>()(
   persist(
@@ -398,6 +486,23 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
       focusSnapshot: null,
       maximized: null,
       stripMounts: 0,
+      scope: "project",
+      parkedRight: emptyRight(),
+      setScope: (scope) =>
+        set((s) => {
+          if (s.scope === scope) return s;
+          const next = putRight(s, s.parkedRight);
+          const visible = Object.values(next.shown);
+          return {
+            ...next,
+            scope,
+            parkedRight: takeRight(s),
+            maximized: visible.includes(s.maximized) ? s.maximized : null,
+            focusRequest: visible.includes(s.focusRequest)
+              ? s.focusRequest
+              : null,
+          };
+        }),
       mountStrip: () => {
         set((s) => ({ stripMounts: s.stripMounts + 1 }));
         let mounted = true;
@@ -454,6 +559,7 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
           return {
             slotOf: { ...s.slotOf, [id]: slot },
             shown,
+            parkedRight: moveInParked(s, id, from, slot),
             focusRequest: id,
             focusSnapshot: null,
           };
@@ -509,10 +615,18 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
       requestFocus: (id) =>
         set((s) => (s.shown[s.slotOf[id]] === id ? { focusRequest: id } : s)),
       restoreDefaults: () =>
-        set({
-          ...defaultLayoutParts(),
-          focusSnapshot: null,
-          maximized: null,
+        set((s) => {
+          const parts = { ...defaultLayoutParts(), focusSnapshot: null };
+          return {
+            ...parts,
+            maximized: null,
+            ...(s.scope === "project"
+              ? { parkedRight: emptyRight() }
+              : {
+                  ...putRight(parts, emptyRight()),
+                  parkedRight: takeRight(parts),
+                }),
+          };
         }),
       toggleSessionList: () =>
         set((s) => ({ sessionListCollapsed: !s.sessionListCollapsed })),
@@ -532,20 +646,24 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
       name: TOOL_WINDOW_LAYOUT_KEY,
       partialize: (s): PersistedLayout => ({
         slotOf: s.slotOf,
-        shown: s.shown,
+        ...putRight(s, s.scope === "project" ? takeRight(s) : s.parkedRight),
+        freeRight: s.scope === "project" ? s.parkedRight : takeRight(s),
         mode: s.mode,
         floatRect: s.floatRect,
         ratios: s.ratios,
         rightWidth: s.rightWidth,
         sessionListCollapsed: s.sessionListCollapsed,
-        focusSnapshot: s.focusSnapshot,
-        regionMemory: s.regionMemory,
       }),
       // 读回值缺失时同样逐项回落到默认，而不是沿用内存里的当前值。
-      merge: (persisted, current) => ({
-        ...current,
-        ...sanitizeLayout(persisted),
-      }),
+      merge: (persisted, current) => {
+        const { freeRight, ...layout } = sanitizeLayout(persisted);
+        return {
+          ...current,
+          ...layout,
+          scope: "project",
+          parkedRight: freeRight,
+        };
+      },
     },
   ),
 );

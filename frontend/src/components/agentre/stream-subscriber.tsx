@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { useChatStream } from "@/hooks/use-chat-stream";
 
 type ChatStreamEvent = Parameters<Parameters<typeof useChatStream>[1]>[0];
@@ -9,10 +11,21 @@ type ChatStreamEvent = Parameters<Parameters<typeof useChatStream>[1]>[0];
 export function StreamSubscriber({
   streamName,
   onEvent,
+  onSubscribed,
 }: {
   streamName: string;
   onEvent: (ev: ChatStreamEvent) => void;
+  /** 每次订阅上 streamName 之后调一次；此后的事件都收得到。 */
+  onSubscribed?: () => void;
 }): null {
   useChatStream(streamName, onEvent);
+  const onSubscribedRef = useRef(onSubscribed);
+  useEffect(() => {
+    onSubscribedRef.current = onSubscribed;
+  }, [onSubscribed]);
+  // 声明在 useChatStream 之后，同一次提交里就排在它的 EventsOn 之后执行。
+  useEffect(() => {
+    onSubscribedRef.current?.();
+  }, [streamName]);
   return null;
 }

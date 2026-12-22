@@ -154,6 +154,12 @@ export interface MemoryTranscriptPorts {
   save(id: number, draft: MemoryDraft): Promise<MemoryWriteResult>;
 }
 
+/** 可订阅的「插件键 → 显示名」表；`getSnapshot` 在内容没变时要返回同一个对象。 */
+export interface PluginNameSource {
+  getSnapshot(): ReadonlyMap<string, string>;
+  subscribe(listener: () => void): () => void;
+}
+
 export interface TranscriptPorts {
   // ─── 审批与回答：都是「用户对 agent 的一次答复」 ───────────────────────
   answerToolPermission(input: AnswerToolPermissionInput): Promise<void>;
@@ -286,6 +292,11 @@ export interface TranscriptPorts {
   ): void | Promise<void>;
   /** 插件页面发起的 tools/call：由宿主发往会话所在执行端并走同一套工具闸门与审批。 */
   callPluginPage?(input: CallPluginPageInput): Promise<CallPluginPageResult>;
+  /**
+   * 工具行把插件工具写成「插件名 · 工具名」要用的显示名。宿主不提供，或表里没有这个
+   * 插件（已卸载）时写插件键。
+   */
+  pluginNames?: PluginNameSource;
   /** 打开指定插件的设置页（没接上提示条的处理入口）。宿主不提供时不渲染入口按钮。 */
   openPluginSettings?(pluginSyncId: string): void;
 }

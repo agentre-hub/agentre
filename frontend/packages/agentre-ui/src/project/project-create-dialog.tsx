@@ -54,11 +54,6 @@ export interface ProjectCreateDialogProps {
   ports: ProjectCreatePorts;
   onCreated(projectId: string): void;
   /**
-   * 填过内容后点遮罩不关窗（Esc 与 × 照常）。**宿主显式开启**：不给就和以前一样，
-   * 点遮罩即关。
-   */
-  guardDraft?: boolean;
-  /**
    * 建项目超时（请求发出去了，可能已经建好）时给：错误行换成「网络超时，可能已经建好
    * 了」+「刷新看看」，点按调用它并带上这次的草稿——宿主刷新项目列表后，找到就返回
    * 那个项目的 id（弹窗当作建成：`onCreated(id)` 并关窗），找不到返回 null/undefined
@@ -80,7 +75,6 @@ export function ProjectCreateDialog({
   parentName,
   ports,
   onCreated,
-  guardDraft = false,
   onTimeoutRecheck,
 }: ProjectCreateDialogProps) {
   const { t } = useUiTranslation();
@@ -466,7 +460,7 @@ export function ProjectCreateDialog({
         onOpenChange={handleOpenChange}
         size="md"
         busy={busy}
-        dirty={guardDraft && hasDraft}
+        dirty={hasDraft}
       >
         <DialogShellHeader
           title={

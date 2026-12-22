@@ -2,6 +2,7 @@ import * as React from "react";
 import { ExternalLink, KeyRound, Terminal } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../ui/select";
 import { StatusMark, type StatusMarkState } from "../ui/status-mark";
 import { Switch } from "../ui/switch";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 import {
   PluginErrorText,
   extractErrorInfo,
@@ -45,12 +47,13 @@ function isSafeHttpUrl(url?: string): boolean {
 function statusMarkForDevice(
   device: PluginDeviceStateView,
   pluginEnabled: boolean,
+  noAccess: boolean,
 ): StatusMarkState {
   if (!device.online || device.state === "offline") return "offline";
   if (!pluginEnabled) return "stopped";
   switch (device.state) {
     case "ready":
-      return "done";
+      return noAccess ? "unknown" : "done";
     case "needs_config":
     case "needs_login":
       return "unknown";
@@ -73,6 +76,8 @@ export interface PluginSetupTabProps {
     fieldKey?: string;
   }) => void;
   onOpenLog: (device: { fingerprint: string; name: string }) => void;
+  /** 没有任何 Agent 能用这个插件时给：设备状态改写这件事，点它打开「授权」。 */
+  onOpenGrants?: () => void;
 }
 
 export function PluginSetupTab({
@@ -83,8 +88,10 @@ export function PluginSetupTab({
   onReload,
   onOpenSecrets,
   onOpenLog,
+  onOpenGrants,
 }: PluginSetupTabProps) {
   const { t } = useUiTranslation();
+  const touch = useTouch();
   const deviceMandatory = requiresDevicePlacement(plugin.manifest);
   const configFields = React.useMemo(
     () => plugin.manifest.config ?? [],
@@ -284,6 +291,25 @@ export function PluginSetupTab({
     (d) => d.fingerprint === plugin.placement.deviceFingerprint,
   );
 
+  const readyText = (account?: string) =>
+    onOpenGrants ? (
+      <>
+        {account ? `${account} · ` : null}
+        <button
+          type="button"
+          onClick={onOpenGrants}
+          className={cn(
+            "cursor-pointer rounded text-left text-primary-text hover:underline focus-visible:focus-outline",
+            touch && TOUCH_HIT_AREA,
+          )}
+        >
+          {t("plugins.grants.nobody")}
+        </button>
+      </>
+    ) : (
+      account || t("plugins.deviceState.ready")
+    );
+
   return (
     <div className="flex flex-col gap-6">
       {sectionError ? (
@@ -388,7 +414,11 @@ export function PluginSetupTab({
                 >
                   <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
                     <StatusMark
-                      state={statusMarkForDevice(device, plugin.enabled)}
+                      state={statusMarkForDevice(
+                        device,
+                        plugin.enabled,
+                        Boolean(onOpenGrants),
+                      )}
                     />
                     <span className="break-words text-xs font-medium text-foreground sm:truncate">
                       {device.name}
@@ -403,7 +433,7 @@ export function PluginSetupTab({
                       device.reason || device.reasonCode ? (
                         <div className="flex flex-col gap-0.5">
                           <span>
-                            {device.account || t("plugins.deviceState.ready")}
+                            {readyText(device.account)}
                             {device.version ? ` · v${device.version}` : ""}
                           </span>
                           <PluginErrorText
@@ -414,9 +444,7 @@ export function PluginSetupTab({
                           />
                         </div>
                       ) : (
-                        <span>
-                          {device.account || t("plugins.deviceState.ready")}
-                        </span>
+                        <span>{readyText(device.account)}</span>
                       )
                     ) : effectiveState === "offline" ? (
                       <span>{t("plugins.deviceState.offline")}</span>
@@ -646,7 +674,7 @@ export function PluginSetupTab({
                 return (
                   <div
                     key={field.key}
-                    className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[10rem_1fr] sm:gap-3"
+                    className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-3"
                   >
                     <div>
                       <div className="text-xs font-medium text-foreground">
@@ -661,17 +689,19 @@ export function PluginSetupTab({
                         </div>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <KeyRound
-                        className="size-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1 truncate">
-                        {storedDevices.length > 0
-                          ? t("plugins.secrets.savedOnDevices", {
-                              devices: storedDevices.join(", "),
-                            })
-                          : t("plugins.secrets.notSet")}
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="flex min-w-0 flex-[1_1_6rem] items-center gap-2">
+                        <KeyRound
+                          className="size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 break-words">
+                          {storedDevices.length > 0
+                            ? t("plugins.secrets.savedOnDevices", {
+                                devices: storedDevices.join(", "),
+                              })
+                            : t("plugins.secrets.notSet")}
+                        </span>
                       </span>
                       <Button
                         type="button"
@@ -820,7 +850,10 @@ export function PluginSetupTab({
                     );
                   }
                 }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded text-2xs text-primary-text hover:underline focus-visible:focus-outline"
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1 rounded text-2xs text-primary-text hover:underline focus-visible:focus-outline",
+                  touch && "min-h-11",
+                )}
               >
                 {t("market.homepage")}
                 <ExternalLink className="size-3" aria-hidden="true" />

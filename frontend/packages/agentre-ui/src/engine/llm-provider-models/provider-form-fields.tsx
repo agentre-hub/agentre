@@ -17,13 +17,34 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../ui/select";
+import { useTouch } from "../../ui/touch";
 
 import { LlmProviderLogo } from "../ai-brand-logo";
 import { type Provider, providerTypeMeta, providerTypeOrder } from "./index";
 
+const fieldErrorId = (labelId: string) => `${labelId}-error`;
+
+/** 字段下方的错误文字。 */
+export function FieldError({ id, error }: { id: string; error?: string }) {
+  if (!error) return null;
+  return (
+    <p id={id} role="alert" className="text-2xs text-destructive-text">
+      {error}
+    </p>
+  );
+}
+
+/** 有错误时把输入框标成无效，并指向那句错误。 */
+export function fieldErrorProps(id: string, error: string | undefined) {
+  return error
+    ? ({ "aria-invalid": true, "aria-describedby": id } as const)
+    : {};
+}
+
 export function Field({
   children,
   className,
+  error,
   hint,
   icon: Icon,
   label,
@@ -31,6 +52,8 @@ export function Field({
 }: {
   children: React.ReactNode;
   className?: string;
+  /** 这一格的错误，写在它下面；输入框用 fieldErrorProps 关联过来。 */
+  error?: string;
   hint?: string;
   icon?: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   label: string;
@@ -48,6 +71,7 @@ export function Field({
         {label}
       </span>
       {children}
+      <FieldError id={fieldErrorId(labelId)} error={error} />
       {hint ? (
         <span className="text-2xs leading-relaxed text-muted-foreground">
           {hint}
@@ -74,13 +98,48 @@ export interface ProviderIdentityFieldsProps {
   type: string;
   onTypeChange(type: string): void;
   name: string;
+  nameError?: string;
+  nameRef?: React.Ref<HTMLInputElement>;
   onNameChange(name: string): void;
   apiKey: string;
+  apiKeyError?: string;
+  apiKeyRef?: React.Ref<HTMLInputElement>;
   onApiKeyChange(apiKey: string): void;
   showKey: boolean;
   onToggleShowKey(): void;
   baseUrl: string;
   onBaseUrlChange(baseUrl: string): void;
+}
+
+/** 密钥框里的「显示 / 隐藏」。触屏档图标不变，透明点按区补到 44×44。 */
+export function RevealKeyButton({
+  shown,
+  onToggle,
+}: {
+  shown: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const touch = useTouch();
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <button
+      type="button"
+      aria-label={
+        shown
+          ? t("llmProviders.fields.hideApiKey")
+          : t("llmProviders.fields.showApiKey")
+      }
+      className={cn(
+        "absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground",
+        touch &&
+          "before:absolute before:top-1/2 before:left-1/2 before:size-11 before:-translate-1/2",
+      )}
+      onClick={onToggle}
+    >
+      <Icon className="size-3.5" aria-hidden="true" />
+    </button>
+  );
 }
 
 export function ProviderIdentityFields({
@@ -91,8 +150,12 @@ export function ProviderIdentityFields({
   type,
   onTypeChange,
   name,
+  nameError,
+  nameRef,
   onNameChange,
   apiKey,
+  apiKeyError,
+  apiKeyRef,
   onApiKeyChange,
   showKey,
   onToggleShowKey,
@@ -133,14 +196,21 @@ export function ProviderIdentityFields({
           </Select>
         </Field>
 
-        <Field label={t("llmProviders.fields.name")} labelId={labelIds.name}>
+        <Field
+          label={t("llmProviders.fields.name")}
+          labelId={labelIds.name}
+          error={nameError}
+        >
           <Input
+            ref={nameRef}
+            autoFocus
             value={name}
             placeholder={t("llmProviders.fields.namePlaceholder")}
             onChange={(e) => onNameChange(e.currentTarget.value)}
             className="h-9 text-sm"
             aria-labelledby={labelIds.name}
-            required
+            aria-required="true"
+            {...fieldErrorProps(fieldErrorId(labelIds.name), nameError)}
           />
         </Field>
       </div>
@@ -148,6 +218,7 @@ export function ProviderIdentityFields({
       <Field
         label={t("llmProviders.fields.apiKey")}
         labelId={labelIds.apiKey}
+        error={apiKeyError}
         hint={
           isEdit
             ? provider?.hasApiKey
@@ -159,30 +230,17 @@ export function ProviderIdentityFields({
       >
         <div className="relative">
           <Input
+            ref={apiKeyRef}
             type={showKey ? "text" : "password"}
             value={apiKey}
             placeholder={t("llmProviders.fields.apiKeyPlaceholder")}
             onChange={(e) => onApiKeyChange(e.currentTarget.value)}
             className="h-9 pr-9 font-mono text-xs"
             aria-labelledby={labelIds.apiKey}
+            {...fieldErrorProps(fieldErrorId(labelIds.apiKey), apiKeyError)}
             autoComplete="off"
           />
-          <button
-            type="button"
-            aria-label={
-              showKey
-                ? t("llmProviders.fields.hideApiKey")
-                : t("llmProviders.fields.showApiKey")
-            }
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            onClick={onToggleShowKey}
-          >
-            {showKey ? (
-              <EyeOff className="size-3.5" aria-hidden="true" />
-            ) : (
-              <Eye className="size-3.5" aria-hidden="true" />
-            )}
-          </button>
+          <RevealKeyButton shown={showKey} onToggle={onToggleShowKey} />
         </div>
       </Field>
 

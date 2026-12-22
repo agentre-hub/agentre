@@ -41,6 +41,10 @@ type dynamicHost struct {
 	calls int
 }
 
+func (d *dynamicHost) UpstreamURL(context.Context, review_svc.Target) (string, bool) {
+	return "", false
+}
+
 func (d *dynamicHost) ResolveTarget(ctx context.Context, projectID, sessionID int64) (review_svc.Target, error) {
 	d.calls++
 	if d.resolveFn != nil {

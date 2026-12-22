@@ -210,6 +210,17 @@ describe("displayName", () => {
     );
   });
 
+  // 带不带 mcp__ 前缀取决于运行时，都不能把内部名露出来。
+  it.each(["mcp__plugin-github__create_pr", "plugin-github__create_pr"])(
+    "plugin tool %s → plugin display name, or its key when the name is unknown",
+    (raw) => {
+      expect(displayName(raw, new Map([["github", "GitHub"]]))).toBe(
+        "GitHub · create_pr",
+      );
+      expect(displayName(raw)).toBe("github · create_pr");
+    },
+  );
+
   it("plain tool name passes through unchanged", () => {
     expect(displayName("Bash")).toBe("Bash");
   });

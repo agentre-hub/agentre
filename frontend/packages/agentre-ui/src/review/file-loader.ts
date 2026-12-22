@@ -16,7 +16,8 @@ export type LoadedFileState =
       modified: string;
       tooLarge?: boolean;
     }
-  | { status: "error"; error: string };
+  /** cause 是拒绝时的原始值，由界面翻译成事实句。 */
+  | { status: "error"; error: string; cause?: unknown };
 
 const IDLE_STATE: LoadedFileState = { status: "idle" };
 const TOO_LARGE_STATE: LoadedFileState = {
@@ -204,6 +205,7 @@ export function useFileContentLoader({
             setFileState(file.path, {
               status: "error",
               error: err instanceof Error ? err.message : String(err),
+              cause: err,
             });
             pumpRef.current();
           },

@@ -85,12 +85,22 @@ describe("IndexGroupHeader", () => {
     });
     expect(screen.getByTestId("glyph").className).toContain("size-4");
     expect(screen.getByTestId("group-header-label").className).toContain(
-      "uppercase",
+      "font-mono",
     );
     expect(
       screen.getByTestId("group-header-chevron").getAttribute("class"),
     ).toContain("size-3");
   });
+
+  it.each([1, 2])(
+    "第 %i 层的名字是用户起的，不改写大小写（iOS 不能变成 IOS）",
+    (depth) => {
+      renderHeader({ depth, label: "iOS 与 Android" });
+      expect(screen.getByTestId("group-header-label").className).not.toMatch(
+        /uppercase|capitalize/,
+      );
+    },
+  );
 
   it("收起时 chevron 转 90°，aria-expanded 跟着说话", async () => {
     const user = userEvent.setup();

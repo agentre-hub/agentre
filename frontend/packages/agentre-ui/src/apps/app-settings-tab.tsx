@@ -628,7 +628,7 @@ export function AppSettingsTab({
                           port.openSession?.(session.conversationId)
                         }
                         className={cn(
-                          "flex min-h-10 w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:focus-outline",
+                          "flex min-h-11 w-full flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:focus-outline",
                           port.openSession
                             ? "cursor-pointer hover:bg-field-fill-hover"
                             : "cursor-default",

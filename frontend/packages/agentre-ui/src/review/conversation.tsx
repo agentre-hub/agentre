@@ -25,6 +25,8 @@ import * as React from "react";
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
+import { FailureDetail } from "../transcript/failure-detail";
+import { useTouch } from "../ui/touch";
 
 import { QueuedBadge, WithdrawContext, WorkRow } from "./agent-work";
 import {
@@ -32,8 +34,14 @@ import {
   AttachmentPortsContext,
   fileIconFor,
 } from "./attachments";
-import { PersonAvatar, personName, shortSha } from "./bits";
+import {
+  PersonAvatar,
+  isKnownUpstreamCode,
+  personName,
+  shortSha,
+} from "./bits";
 import { CompactChecklistList } from "./checklist-rows";
+import { useDescribeFailure } from "./failure";
 import { MentionText } from "./mentions";
 import {
   isAttachmentAnchor,
@@ -57,6 +65,7 @@ import type {
   LiveSessionsMap,
   Person,
   ReviewDetail,
+  ReviewFailure,
   ReviewNav,
   ReviewPorts,
   ReviewThread,
@@ -75,7 +84,7 @@ export type ConversationProps = {
   nav?: ReviewNav;
   /** 撤回排队的评论后，正文（及可选附件）回到哪个输入框。 */
   onRestoreDraft?: (restored: WithdrawResult) => void;
-  onActionError?: (message: string | null) => void;
+  onActionError?: (failure: ReviewFailure | null) => void;
   onOpenFile?: (name: string) => void;
   onOpenThread?: (threadId: string) => void;
   onOpenChecklist?: (itemId?: string) => void;
@@ -321,6 +330,7 @@ function RailRow({
 function ItemView({ it, ...p }: { it: TimelineItem } & ViewProps) {
   const { t } = useUiTranslation();
   const withdraw = React.useContext(WithdrawContext);
+  const describeFailure = useDescribeFailure(p.ports);
   switch (it.type) {
     case "delivery":
       return <DeliveryItem it={it} {...p} />;
@@ -392,9 +402,7 @@ function ItemView({ it, ...p }: { it: TimelineItem } & ViewProps) {
                   try {
                     req = Promise.resolve(withdraw(it.e.id));
                   } catch (err) {
-                    p.onActionError?.(
-                      err instanceof Error ? err.message : String(err),
-                    );
+                    p.onActionError?.(describeFailure(err, "withdraw"));
                     return;
                   }
                   return req.then(
@@ -402,9 +410,7 @@ function ItemView({ it, ...p }: { it: TimelineItem } & ViewProps) {
                       p.onRestoreDraft?.(restored);
                     },
                     (err: unknown) => {
-                      p.onActionError?.(
-                        err instanceof Error ? err.message : String(err),
-                      );
+                      p.onActionError?.(describeFailure(err, "withdraw"));
                     },
                   );
                 }}
@@ -526,6 +532,7 @@ function DeliveredFiles({
   items: Map<string, DeliverableAttachment>;
   onOpen?: (name: string) => void;
 }) {
+  const isTouch = useTouch();
   const pictured = (n: string) =>
     items.get(n)?.kind === "image" && !!items.get(n)?.url;
   const ordered = [
@@ -562,7 +569,10 @@ function DeliveredFiles({
                 type="button"
                 data-name={n}
                 onClick={() => onOpen?.(n)}
-                className="block max-w-[240px] cursor-pointer overflow-hidden rounded-md bg-button-fill text-left text-xs text-foreground transition-colors hover:bg-button-fill-hover focus-visible:focus-outline"
+                className={cn(
+                  "block max-w-[240px] cursor-pointer overflow-hidden rounded-md bg-button-fill text-left text-xs text-foreground transition-colors hover:bg-button-fill-hover focus-visible:focus-outline",
+                  isTouch && "min-h-11",
+                )}
               >
                 {it?.kind === "image" && it.url ? (
                   <img
@@ -685,13 +695,13 @@ function MinorItem({ e, base }: { e: MinorEvent; base: string }) {
         ) : null
       }
     >
-      {e.kind === "upstream" && e.reason ? (
-        <p
-          data-selectable-text="true"
-          className="text-xs break-words text-destructive-text"
-        >
-          {e.reason}
-        </p>
+      {failed ? (
+        <div className="text-xs text-destructive-text">
+          {isKnownUpstreamCode(e.code) ? (
+            <p data-selectable-text="true">{t(`review.upstream.${e.code}`)}</p>
+          ) : null}
+          <FailureDetail detail={e.reason} />
+        </div>
       ) : null}
     </RailRow>
   );
@@ -745,6 +755,7 @@ function AnchoredThread({
   onOpenThread,
 }: { th: ReviewThread } & ViewProps) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const attPorts = React.useContext(AttachmentPortsContext);
   const {
     icon: Icon,
@@ -872,6 +883,7 @@ function AnchoredThread({
           className={cn(
             "min-w-0 cursor-pointer truncate rounded text-foreground hover:text-primary-text hover:underline focus-visible:focus-outline",
             mono && "font-mono",
+            isTouch && "-my-1.5 min-h-11",
           )}
         >
           {name}
@@ -895,7 +907,10 @@ function AnchoredThread({
             data-testid="conversation-thread-toggle"
             aria-expanded={open}
             onClick={() => ui?.toggleExpanded(th.id, !open)}
-            className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 hover:text-foreground focus-visible:focus-outline"
+            className={cn(
+              "ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 hover:text-foreground focus-visible:focus-outline",
+              isTouch && "-my-1.5 min-h-11",
+            )}
           >
             <CircleCheckBig
               className="size-3.5 text-status-running-text"

@@ -185,6 +185,9 @@ const DYNAMIC_KEY_PREFIXES = [
   // engine/model-target-picker/use-picker-options.ts:
   //   t(`modelTargetPicker.special.${scenario}`)
   "modelTargetPicker.special.",
+  // engine/model-target-picker/picker-chrome.tsx:
+  //   t(`modelTargetPicker.cli.failure.${failure}`)
+  "modelTargetPicker.cli.failure.",
   // transcript/transcript-row-view.tsx:
   //   t(`chat.notice.hermesUnsupportedRequest.purpose.${item.block.noticePurpose ?? ""}`)
   "chat.notice.hermesUnsupportedRequest.purpose.",

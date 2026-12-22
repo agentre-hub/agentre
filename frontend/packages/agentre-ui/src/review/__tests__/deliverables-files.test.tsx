@@ -1089,7 +1089,11 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
 
     fireEvent.click(await screen.findByTestId("checklist-mark-approve"));
     await waitFor(() => {
-      expect(toastErrSpy).toHaveBeenCalledWith("mark failed");
+      expect(toastErrSpy).toHaveBeenCalledWith("清单标记没存下来", {
+        description: expect.objectContaining({
+          props: { detail: "mark failed" },
+        }),
+      });
     });
 
     fireEvent.click(screen.getByTestId("deliverable-file-comment-btn"));

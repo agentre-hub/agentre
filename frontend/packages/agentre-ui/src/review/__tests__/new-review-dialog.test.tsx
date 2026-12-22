@@ -286,8 +286,10 @@ describe("NewReviewDialog", () => {
     await waitFor(() => {
       expect(onCreated).toHaveBeenCalledWith("rev-failed");
     });
-    expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
-      description: "agent offline",
+    expect(errorSpy).toHaveBeenCalledWith("已保存，但消息没有发到会话", {
+      description: expect.objectContaining({
+        props: { detail: "agent offline" },
+      }),
     });
   });
 
@@ -341,6 +343,40 @@ describe("NewReviewDialog", () => {
       );
     });
     expect(onCreated).toHaveBeenCalledWith("rev-nocode");
+  });
+
+  it("Given only a deliverable was uploaded When the backdrop is clicked Then the dialog stays open", async () => {
+    const onOpenChange = vi.fn();
+    const ports = createMockPorts({
+      uploadAttachment: vi.fn().mockResolvedValue({
+        id: "att-up-1",
+        sha256: "abc123",
+        name: "report.md",
+        mime: "text/markdown",
+        size: 42,
+      }),
+    });
+    renderWithI18n(
+      <NewReviewDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        ports={ports}
+        defaultNoCode={true}
+        onCreated={vi.fn()}
+      />,
+    );
+    await screen.findByTestId("new-review-title");
+    fireEvent.change(screen.getByTestId("new-review-deliverable-input"), {
+      target: {
+        files: [new File(["hello"], "report.md", { type: "text/markdown" })],
+      },
+    });
+    await screen.findByText("report.md");
+    fireEvent.pointerDown(
+      document.querySelector('[data-slot="dialog-shell-overlay"]')!,
+      { button: 0 },
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it("Given defaultNoCode and deliverable file upload When user uploads attachment and submits Then passes deliverables without code", async () => {

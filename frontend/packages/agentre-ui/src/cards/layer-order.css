@@ -1,0 +1,6 @@
+/*
+ * 层的先后由第一次出现决定，所以在卡片库样式之前先把顺序说死：卡片（siu）要压过
+ * base 的重置，又要能被 utilities 改写。宿主先引组件还是先引自己的 Tailwind 样式都一样。
+ * properties 是 Tailwind 的变量兜底层，漏写它会让它排到最后、盖过所有工具类。
+ */
+@layer properties, theme, base, components, siu, utilities;

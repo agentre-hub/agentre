@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   LoadChatMessageBlocks,
   LoadChatSession,
@@ -253,6 +254,9 @@ function retainLoadedBlocks(
 // 返回值同时带出**冻住了哪些行**:它们手上的正文比交回的版本旧,下一次增量读的
 // 游标不能越过它们(见 cursorAfterLoad)。
 //
+// 中途打开的流在快照到达之前正文照画,到达之后才让位(startsEmpty 那时才置上),而手上已经有
+// 旧副本 —— 那一份在交出去时盖住,见 hideStoredBlocksOfLiveMessages。
+//
 // 手上没有旧副本(tab 首次挂载,流是它没挂载时开的)但流开在消息刚建出、正文还空的那一刻
 // (startsEmpty)时,「开流那一刻的样子」就是空正文:冻在空上,liveBlocks 独自画全这一轮。
 function retainLiveMessageBlocks(
@@ -280,6 +284,26 @@ function retainLiveMessageBlocks(
     return { ...m, blocks: old.blocks, blocksLoaded: true } as ChatMessage;
   });
   return { messages, frozenIds };
+}
+
+const NO_MESSAGE_IDS: readonly number[] = [];
+
+// hideStoredBlocksOfLiveMessages:liveBlocks 独自画全的那些消息(startsEmpty),库里的正文一律
+// 不交出去。只在交出去时盖住、不改手上那份:流收掉之后它立刻还能用。
+function hideStoredBlocksOfLiveMessages(
+  messages: ChatMessage[],
+  liveOnlyIds: readonly number[],
+): ChatMessage[] {
+  if (
+    !messages.some((m) => liveOnlyIds.includes(m.id) && m.blocks?.length > 0)
+  ) {
+    return messages;
+  }
+  return messages.map((m) =>
+    liveOnlyIds.includes(m.id)
+      ? ({ ...m, blocks: [], blocksLoaded: true } as unknown as ChatMessage)
+      : m,
+  );
 }
 
 export function useChatSession(sessionId: number) {
@@ -424,6 +448,7 @@ export function useChatSession(sessionId: number) {
         lastReadAt: resp.session.lastReadAt ?? 0,
         conversationId: resp.session.conversationId || undefined,
         permissionModeAtLaunch: resp.session.permissionModeAtLaunch ?? "",
+        forked: (resp.session.forkedFromSessionId ?? 0) > 0,
       });
       // 把详情快照里的 agentStatus / needsAttention / permissionMode 灌进
       // session-status-store, 让其它读路径(tab / sidebar / use-tabs-view)拿到
@@ -520,6 +545,11 @@ export function useChatSession(sessionId: number) {
               sessionId,
               assistantMessageId: lastAssistant.id,
               streamStartedAt: Date.now(),
+              // 这一轮已经跑了一段:库里没有的部分由后端在这条流上补一份快照。
+              needsSnapshot: true,
+              startsEmpty:
+                lastAssistant.blocksLoaded !== false &&
+                (lastAssistant.blocks ?? []).length === 0,
             });
           }
           for (const block of pendingApprovals) {
@@ -752,9 +782,24 @@ export function useChatSession(sessionId: number) {
     };
   }, [session, overlay]);
 
+  // 快照落表与这里的让位读的是同一份 store,同一次渲染里一起生效:画面上不会先重复再消失。
+  const liveOnlyIds = useChatStreamsStore(
+    useShallow((s): readonly number[] => {
+      const perMessage = s.streams.get(sessionId);
+      if (!perMessage) return NO_MESSAGE_IDS;
+      return Array.from(perMessage.values())
+        .filter((stream) => stream.startsEmpty)
+        .map((stream) => stream.assistantMessageId);
+    }),
+  );
+  const visibleMessages = useMemo(
+    () => hideStoredBlocksOfLiveMessages(messages, liveOnlyIds),
+    [messages, liveOnlyIds],
+  );
+
   return {
     session: sessionWithLiveStatus,
-    messages,
+    messages: visibleMessages,
     loading,
     error,
     reload,

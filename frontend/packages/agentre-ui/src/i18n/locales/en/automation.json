@@ -22,6 +22,32 @@
       "webhook": "Webhook",
       "manualOnly": "Manual only"
     },
+    "cron": {
+      "separator": ", ",
+      "at": "{{days}} at {{times}}",
+      "recurring": "{{days}}, {{pattern}}",
+      "window": "{{days}}, {{from}}–{{to}}, {{pattern}}",
+      "inTimezone": "{{text}} ({{timezone}})",
+      "everyDay": "Daily",
+      "workdays": "Weekdays",
+      "weekend": "Weekends",
+      "weekdays": "Every {{weekdays}}",
+      "days": "On day {{days}} of each month",
+      "daysOrWeekdays": "On day {{days}} of each month or every {{weekdays}}",
+      "everyMinute": "every minute",
+      "everyMinutes": "every {{step}} minutes",
+      "everyHour": "at minute {{minutes}} of every hour",
+      "everyHours": "every {{step}} hours, at minute {{minute}}",
+      "weekdayNames": {
+        "mon": "Mon",
+        "tue": "Tue",
+        "wed": "Wed",
+        "thu": "Thu",
+        "fri": "Fri",
+        "sat": "Sat",
+        "sun": "Sun"
+      }
+    },
     "status": {
       "disabled": "Disabled",
       "neverRun": "Never run",
@@ -43,6 +69,7 @@
       "execOn": "Runs on {{device}}",
       "runNow": "Run now",
       "saveAndRun": "Save & Run",
+      "runNeedsName": "Add a name to run it",
       "enable": "Enable",
       "disable": "Disable",
       "more": "More actions",
@@ -83,8 +110,7 @@
         "title": "Trigger",
         "cron": "Cron expression",
         "timezone": "Timezone",
-        "cronInvalid": "Invalid",
-        "nextRunNone": "Next —"
+        "cronInvalid": "Invalid"
       },
       "webhook": {
         "loginRequired": "Sign in to enable Webhook",
@@ -126,7 +152,8 @@
         "secretStoredOnExecDevice": "Stored only on the execution device",
         "removeEnv": "Remove variable",
         "secretMissingOnDevice": "Needs value on {{device}}",
-        "secretMissing": "Needs value on execution device"
+        "secretMissing": "Needs value on execution device",
+        "secretMissingLocal": "Not filled in yet"
       },
       "dryRun": {
         "exitCode": "exit {{code}}",

@@ -33,6 +33,7 @@ import {
 } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import {
   AttachmentList,
@@ -42,12 +43,14 @@ import {
   uploadFailureReason,
 } from "./attachments";
 import { HostChip, PersonAvatar, notifyDelivery, useHostLabel } from "./bits";
+import { FailureText, useDescribeFailure } from "./failure";
 import { ReviewTaskPill } from "./task-picker";
 import type {
   Attachment,
   HostUnavailableReason,
   Person,
   ReviewAgent,
+  ReviewFailure,
   ReviewHost,
   ReviewPorts,
   ReviewProject,
@@ -83,6 +86,8 @@ type BranchState =
       reason?: HostUnavailableReason;
       host?: ReviewHost;
       detail?: string;
+      /** 请求本身没成（不是宿主说不可用）。 */
+      failure?: ReviewFailure;
     };
 
 function makeTempAttId(): string {
@@ -111,6 +116,7 @@ export function NewReviewDialog({
   onCreated,
 }: NewReviewDialogProps) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const hostLabel = useHostLabel();
   const [projects, setProjects] = React.useState<ReviewProject[]>([]);
   const [agents, setAgents] = React.useState<ReviewAgent[]>([]);
@@ -132,7 +138,13 @@ export function NewReviewDialog({
   const [tasks, setTasks] = React.useState<ReviewTaskOption[]>([]);
   const [taskId, setTaskId] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<ReviewFailure | null>(null);
+  const describeFailure = useDescribeFailure(ports);
+  // 打开与切项目时的加载只该跟着端口和项目走，换语言不该把填到一半的表单重置。
+  const describeFailureRef = React.useRef(describeFailure);
+  React.useEffect(() => {
+    describeFailureRef.current = describeFailure;
+  });
   const inFlightRef = React.useRef(false);
   const branchReqRef = React.useRef(0);
   const initialProjectRef = React.useRef<string | null>(null);
@@ -176,7 +188,7 @@ export function NewReviewDialog({
         setProjectId(nextId);
       },
       (e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(describeFailureRef.current(e, "projects"));
       },
     );
     void ports.agents().then(
@@ -250,7 +262,7 @@ export function NewReviewDialog({
         if (reqId !== branchReqRef.current) return;
         setBranchState({
           status: "error",
-          detail: e instanceof Error ? e.message : String(e),
+          failure: describeFailureRef.current(e, "branches"),
         });
         setSource(NO_CODE);
       },
@@ -453,20 +465,24 @@ export function NewReviewDialog({
         (e: unknown) => {
           inFlightRef.current = false;
           setBusy(false);
-          setError(e instanceof Error ? e.message : String(e));
+          setError(describeFailure(e, "create"));
         },
       );
   };
 
-  const branchErrorMessage =
+  const branchFailure: ReviewFailure | null =
     branchState.status === "error"
-      ? branchState.reason
-        ? t(`review.hostUnavailable.${branchState.reason}`, {
-            name: branchState.host
-              ? hostLabel(branchState.host)
-              : t("review.host.device"),
-          })
-        : (branchState.detail ?? t("review.hostUnavailable.hosting"))
+      ? (branchState.failure ?? {
+          message: t(
+            `review.hostUnavailable.${branchState.reason ?? "hosting"}`,
+            {
+              name: branchState.host
+                ? hostLabel(branchState.host)
+                : t("review.host.device"),
+            },
+          ),
+          detail: branchState.detail,
+        })
       : null;
 
   const attachmentPorts = React.useMemo(
@@ -485,6 +501,8 @@ export function NewReviewDialog({
         onOpenChange={onOpenChange}
         size="md"
         busy={busy}
+        // 只传了附件也算有草稿；没有附件时交给弹窗按打没打过字判断（标题可能是自动带入的）。
+        dirty={deliverables.length > 0 || undefined}
       >
         <DialogShellHeader
           title={t("review.newDialog.title")}
@@ -494,12 +512,18 @@ export function NewReviewDialog({
           {error ? (
             <Alert variant="destructive" data-testid="new-review-error">
               <AlertCircle aria-hidden="true" />
-              <AlertDescription data-selectable-text="true">
-                {error}
+              <AlertDescription>
+                <FailureText failure={error} />
               </AlertDescription>
             </Alert>
           ) : null}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-1.5",
+              // 胶囊 28px 高：换行后两行的点按区不能叠在一起。
+              isTouch && "gap-x-2 gap-y-4 py-2",
+            )}
+          >
             <TaskProjectPill
               projects={projectNodes}
               projectId={selectedProjectIdx}
@@ -534,21 +558,11 @@ export function NewReviewDialog({
               <Spinner className="size-3.5" aria-hidden="true" />
               <span>{t("review.newDialog.loadingBranches")}</span>
             </div>
-          ) : branchState.status === "error" ? (
+          ) : branchFailure ? (
             <Alert data-testid="new-review-branches-error">
               <CloudOff aria-hidden="true" />
               <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-col gap-0.5">
-                  <span data-selectable-text="true">{branchErrorMessage}</span>
-                  {branchState.reason && branchState.detail ? (
-                    <span
-                      data-selectable-text="true"
-                      className="text-2xs text-muted-foreground"
-                    >
-                      {branchState.detail}
-                    </span>
-                  ) : null}
-                </div>
+                <FailureText failure={branchFailure} />
                 <Button
                   type="button"
                   variant="outline"
@@ -624,6 +638,7 @@ export function NewReviewDialog({
               {t("review.newDialog.titleField")}
             </p>
             <Input
+              autoFocus
               data-testid="new-review-title"
               aria-label={t("review.newDialog.titleField")}
               value={title}
@@ -734,7 +749,7 @@ export function NewReviewDialog({
                   setDeliverables((prev) => prev.filter((a) => a.id !== id));
                 }}
                 onRetry={retryDeliverable}
-                className="mt-2"
+                className={isTouch ? "mt-3" : "mt-2"}
               />
             ) : null}
             {deliverableError ? (
@@ -825,13 +840,18 @@ function ReviewerPill({
   onChange: (p: Person) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           data-testid="new-review-reviewer"
-          className={cn(TASK_PILL_CLASS, "max-w-[12rem]")}
+          className={cn(
+            isTouch && TOUCH_HIT_AREA,
+            TASK_PILL_CLASS,
+            "max-w-[12rem]",
+          )}
         >
           <PersonAvatar person={value} className="size-3.5 text-[9px]" />
           <span className="truncate">

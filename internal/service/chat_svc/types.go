@@ -129,6 +129,10 @@ const (
 	// StreamSessionTitle 经会话级流 AutonomousStreamName(sessionID) 推送：
 	// 会话标题更新（自动生成、手动改名、外部 CLI 推送改名），供顶栏/Tab/侧栏即时同步。
 	StreamSessionTitle ChatStreamEventKind = "session_title"
+	// StreamLiveSnapshot 在 per-turn 流上交出这一轮到此刻为止的全部内容,应
+	// RequestLiveSnapshot 而发。它之前的事件都已含在里面,之后的事件都接在它后面,前端
+	// 收到后整体替换这条流上已有的内容。
+	StreamLiveSnapshot ChatStreamEventKind = "live_snapshot"
 )
 
 // ChatStreamEvent 是 EventsEmit 出去的统一 payload。
@@ -244,7 +248,28 @@ type ChatStreamEvent struct {
 	// StreamAutonomousStarted 时,若该自主轮由后台命令完成触发,带上完成任务身份,
 	// 前端据此把对应 subagent_state(上一条消息里)即时翻成 completed/failed。
 	CompletedTask *CompletedTaskRef `json:"completedTask,omitempty"`
+
+	// StreamLiveSnapshot 事件填充。AssistantMessage 复用上面的字段,是这些内容所属的那一行
+	// (不带正文:内容只在 LiveSnapshot 里)。
+	LiveSnapshot *ChatLiveSnapshot `json:"liveSnapshot,omitempty"`
 }
+
+// ChatLiveSnapshot 是 StreamLiveSnapshot 的载荷。Blocks 是已编码好的 []ChatBlock:块会被
+// 后续事件就地改写,而事件要经异步的订阅者才被读到,所以交出去的只能是编码后的字节。
+type ChatLiveSnapshot struct {
+	Blocks   json.RawMessage `json:"blocks"`
+	Thinking string          `json:"thinking,omitempty"` // 还没写完的思考
+	Text     string          `json:"text,omitempty"`     // 还没写完的正文
+}
+
+// RequestLiveSnapshotRequest 请求 Stream 那条 per-turn 流补发一份快照。
+type RequestLiveSnapshotRequest struct {
+	SessionID int64  `json:"sessionId"`
+	Stream    string `json:"stream"`
+}
+
+// RequestLiveSnapshotResponse 无字段:快照走事件流。
+type RequestLiveSnapshotResponse struct{}
 
 // CompletedTaskRef 标识触发本自主轮的后台命令身份。镜像 agentruntime.CompletedBackgroundTask
 // 中前端需要的字段:ToolCallID 关联到上一条消息里的 subagent_state 块,Status 指明
@@ -641,6 +666,8 @@ type ChatSessionLite struct {
 	LastReadAt int64 `json:"lastReadAt"`
 	// Origin 标明由应用或插件发起的会话来源，供对话列表展示「来自「<应用>」」。
 	Origin *agentruntime.TurnOrigin `json:"origin,omitempty"`
+	// Forked 表示这条会话是从别的对话分出来的，列表行与标签据此画分叉图标。
+	Forked bool `json:"forked,omitempty"`
 }
 
 type ChatSessionDetail struct {

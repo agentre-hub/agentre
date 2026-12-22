@@ -3,16 +3,20 @@ import { AlertCircle, Info, PanelLeft } from "lucide-react";
 import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "../ui/segmented-control";
+import { useTouch } from "../ui/touch";
 
+import { FailureText, useDescribeFailure } from "./failure";
 import type { LoadedFileState } from "./file-loader";
 import { splitLines, toOutdatedThread } from "./outdated";
 import { ThreadCard, type ThreadUi } from "./thread";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type {
   ActionResult,
   DiffViewMode,
@@ -244,21 +248,22 @@ export function LargeFileNotice({ onExpand }: { onExpand: () => void }) {
 export function FileErrorNotice({
   path,
   error,
+  cause,
   onRetry,
 }: {
   path: string;
   error: string;
+  cause?: unknown;
   onRetry: () => void;
 }) {
   const { t } = useUiTranslation();
+  const describeFailure = useDescribeFailure();
   return (
     <div data-testid={`review-file-error-${path}`} className="p-3">
       <Alert variant="destructive">
         <AlertCircle aria-hidden="true" />
         <AlertDescription className="flex items-center justify-between gap-2">
-          <span data-selectable-text="true">
-            {t("review.diff.loadFailed")}: {error}
-          </span>
+          <FailureText failure={describeFailure(cause ?? error, "file")} />
           <Button
             type="button"
             variant="outline"
@@ -379,9 +384,15 @@ export function ReviewFilesToolbar({
   onChangeMode: (next: DiffViewMode) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const canToggleMode = showDiffModeToggle ?? !narrow;
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 bg-sheet px-3">
+    <div
+      className={cn(
+        "flex h-10 shrink-0 items-center gap-2 bg-sheet px-3",
+        isTouch && "h-11 pl-0",
+      )}
+    >
       <Button
         type="button"
         variant="ghost"
@@ -391,13 +402,18 @@ export function ReviewFilesToolbar({
         aria-label={t("review.diff.tree")}
         title={t("review.diff.tree")}
         onClick={onToggleTree}
-        className="cursor-pointer text-muted-foreground hover:text-foreground"
+        className={cn(
+          "cursor-pointer text-muted-foreground hover:text-foreground",
+          isTouch && TOUCH_ICON_BUTTON,
+        )}
       >
         <PanelLeft aria-hidden="true" />
       </Button>
-      <span className="text-2xs text-muted-foreground">
-        {t("review.diff.summary", { count: fileCount })}
-      </span>
+      {fileCount > 0 ? (
+        <span className="text-2xs text-muted-foreground">
+          {t("review.diff.summary", { count: fileCount })}
+        </span>
+      ) : null}
       {showStats ? (
         <span className="font-mono text-3xs font-medium">
           <span className="text-status-running-text">+{totals.a}</span>{" "}

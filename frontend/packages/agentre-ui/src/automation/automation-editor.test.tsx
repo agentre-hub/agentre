@@ -228,6 +228,42 @@ describe("AutomationEditor", () => {
     expect(screen.getByText("无效")).toBeInTheDocument();
   });
 
+  it("Given a cron expression, When rendered, Then it is explained in words next to the field only while it can be read", () => {
+    const withCron = (cron: string) =>
+      makeDraft({
+        schedule: { enabled: true, cron, timezone: "America/New_York" },
+      });
+    const zh = renderEditor({ draft: withCron("0 9 * * 1-5") });
+    // 时区就在旁边的下拉里，这里不再重复。
+    expect(screen.getByLabelText("cron 表达式")).toHaveAccessibleDescription(
+      "工作日 9:00",
+    );
+    zh.unmount();
+
+    const en = renderEditor({ draft: withCron("*/15 * * * *") }, "en");
+    expect(screen.getByText("Every 15 minutes")).toBeInTheDocument();
+    en.unmount();
+
+    const unknown = renderEditor({ draft: withCron("0 9 1 1 *") });
+    expect(
+      screen.getByLabelText("cron 表达式"),
+    ).not.toHaveAccessibleDescription();
+    unknown.unmount();
+
+    // 保存被拒绝时位置让给错误。
+    renderEditor({
+      draft: withCron("0 9 * * 1-5"),
+      errors: { cron: "cron 表达式无效" },
+    });
+    expect(screen.queryByText("工作日 9:00")).not.toBeInTheDocument();
+  });
+
+  it("Given the next run is unknown, When rendered, Then nothing is said about it", () => {
+    renderEditor({ nextRunAt: 0 });
+    expect(screen.queryByText(/下次/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/—/)).not.toBeInTheDocument();
+  });
+
   it("Given schedule disabled, When rendered, Then cron and timezone inputs are hidden", () => {
     renderEditor({
       draft: makeDraft({
@@ -441,6 +477,33 @@ describe("AutomationEditor", () => {
     });
 
     expect(screen.getByText("需在 Mac mini 上填写")).toBeInTheDocument();
+  });
+
+  it("Given a missing secret while this device is the execution device, When rendered logged in or out, Then it just says it is not filled in", () => {
+    const draft = makeDraft({
+      source: {
+        enabled: true,
+        interpreter: "python",
+        commandPath: "",
+        script: "pass",
+        env: [{ key: "API_KEY", value: "", secret: true, missing: true }],
+      },
+    });
+    const loggedIn = renderEditor({ draft });
+    expect(screen.getByText("还没填")).toBeInTheDocument();
+    expect(screen.queryByText(/上填写/)).not.toBeInTheDocument();
+    loggedIn.unmount();
+
+    const loggedOut = renderEditor({
+      draft: { ...draft, execDeviceFingerprint: "" },
+      execDevices: null,
+    });
+    expect(screen.getByText("还没填")).toBeInTheDocument();
+    loggedOut.unmount();
+
+    // 网页端没读到设备清单：不知道是哪台，但肯定不是这里。
+    renderEditor({ draft, execDevices: null, secretsEditable: false });
+    expect(screen.getByText("需在执行设备上填写")).toBeInTheDocument();
   });
 
   it("Given cards in the editor, When rendered, Then they appear in spec order: Name/ExecDevice, Trigger, Data Source, Invoke Agent, Save", () => {
@@ -682,7 +745,7 @@ describe("AutomationEditor", () => {
       },
     });
 
-    expect(screen.getByText(/exit 0/)).toBeInTheDocument();
+    expect(screen.getByText(/退出码 0/)).toBeInTheDocument();
     expect(screen.getByText("2s")).toBeInTheDocument();
     expect(screen.getByText("#418 Dark mode")).toBeInTheDocument();
     expect(screen.getByText("#410 Old PR")).toBeInTheDocument();
@@ -707,7 +770,7 @@ describe("AutomationEditor", () => {
       },
     });
 
-    expect(screen.getByText(/exit 124/)).toBeInTheDocument();
+    expect(screen.getByText(/退出码 124/)).toBeInTheDocument();
     expect(screen.getByText(/超时/)).toBeInTheDocument();
     expect(screen.getByText("Traceback: timeout")).toBeInTheDocument();
     expect(screen.getByText("invalid JSON")).toBeInTheDocument();
@@ -908,7 +971,7 @@ describe("AutomationEditor", () => {
         });
         expect(
           (scrollIntoView.mock.contexts[0] as HTMLElement).textContent,
-        ).toContain("exit 0");
+        ).toContain("退出码 0");
 
         // 后续无关编辑重渲染不得再次滚动
         await user.type(screen.getByLabelText("名称"), "!");

@@ -9,10 +9,13 @@ import {
 import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
+import { useTouch } from "../ui/touch";
 
 import { ChecklistLeadIcon } from "./checklist-rows";
 import { CommentEditor, ThreadCard, type ThreadUi } from "./thread";
+import { TOUCH_TALL_BUTTON } from "./touch-classes";
 import type {
   Attachment,
   ChecklistEvidence,
@@ -45,7 +48,12 @@ export function ChecklistItemDetail({
   ui: ThreadUi;
   live?: LiveSessionsMap;
   readOnly: boolean;
-  editing: { id?: string; text: string; attachments: Attachment[] } | null;
+  editing: {
+    id?: string;
+    text: string;
+    attachments: Attachment[];
+    restored?: boolean;
+  } | null;
   onStartEdit: (init: {
     id?: string;
     text: string;
@@ -68,6 +76,7 @@ export function ChecklistItemDetail({
   showFullTitle?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const [showPrev, setShowPrev] = React.useState(false);
 
   return (
@@ -108,7 +117,10 @@ export function ChecklistItemDetail({
             type="button"
             data-testid="checklist-prev-toggle"
             onClick={() => setShowPrev((v) => !v)}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-field-fill hover:text-foreground focus-visible:focus-outline"
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-field-fill hover:text-foreground focus-visible:focus-outline",
+              isTouch && "min-h-11",
+            )}
           >
             <History className="size-3" aria-hidden="true" />
             {showPrev
@@ -165,7 +177,10 @@ export function ChecklistItemDetail({
                 data-testid="checklist-evidence"
                 data-evidence-kind={ev.kind}
                 onClick={() => onJumpEvidence?.(ev)}
-                className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-field-fill px-2 py-0.5 font-mono text-2xs text-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline"
+                className={cn(
+                  "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-field-fill px-2 py-0.5 font-mono text-2xs text-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
+                  isTouch && "min-h-11",
+                )}
               >
                 <Icon
                   className="size-3 shrink-0 text-muted-foreground"
@@ -208,6 +223,7 @@ export function ChecklistItemDetail({
           compactPadding
           anchor={{ kind: "checklistItem", itemId: item.id, title: item.title }}
           text={editing.text}
+          autoFocus={!editing.restored}
           attachments={editing.attachments}
           existing={Boolean(editing.id)}
           onChange={(text) => onUpdateEditing({ text })}
@@ -228,7 +244,10 @@ export function ChecklistItemDetail({
             size="xs"
             data-testid="checklist-comment-btn"
             onClick={() => onStartEdit({ text: "", attachments: [] })}
-            className="h-6 cursor-pointer gap-1 px-2 text-2xs text-muted-foreground hover:text-foreground"
+            className={cn(
+              "h-6 cursor-pointer gap-1 px-2 text-2xs text-muted-foreground hover:text-foreground",
+              isTouch && TOUCH_TALL_BUTTON,
+            )}
           >
             <MessageSquare className="size-3" aria-hidden="true" />
             {t("review.checklist.comment")}

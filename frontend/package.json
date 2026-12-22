@@ -39,7 +39,7 @@
     "i18next": "^26.3.0",
     "lucide-react": "^0.400.0",
     "monaco-editor": "^0.56.0",
-    "radix-ui": "^1.4.3",
+    "radix-ui": "~1.5.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-i18next": "^17.0.8",

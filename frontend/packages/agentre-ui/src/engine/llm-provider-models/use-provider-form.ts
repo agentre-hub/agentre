@@ -13,8 +13,9 @@ import { useUiTranslation as useTranslation } from "../../i18n";
 import { llm_provider_svc } from "../port-bridge";
 import { useEngineSettingsBridge } from "../port-bridge";
 import { type Provider, isProviderType, providerTypeMeta } from "./index";
-import type { FlashState } from "../engine-profiles-shared";
-import { messageFromError } from "../engine-profiles-utils";
+import { discoverFailure } from "./discover-failure";
+import type { FailureNotice, FlashState } from "../engine-profiles-shared";
+import { failureNotice, messageFromError } from "../engine-profiles-utils";
 
 export type ProviderFormMode =
   | { kind: "create" }
@@ -74,7 +75,11 @@ export function useProviderForm({
   const [defaultModelId, setDefaultModelId] = React.useState("");
   const [showKey, setShowKey] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<FailureNotice | null>(null);
+  // 漏填的必填项各自写在那一格下面；补上了就收回。
+  const [missing, setMissing] = React.useState({ name: false, apiKey: false });
+  const nameRef = React.useRef<HTMLInputElement>(null);
+  const apiKeyRef = React.useRef<HTMLInputElement>(null);
   const [flash, setFlash] = React.useState<FlashState>(null);
   const [fetching, setFetching] = React.useState(false);
   const [fetchedOnce, setFetchedOnce] = React.useState(false);
@@ -132,6 +137,7 @@ export function useProviderForm({
     }
     setShowKey(false);
     setError(null);
+    setMissing({ name: false, apiKey: false });
     setFlash(null);
     setFetchedOnce(false);
     return () => {
@@ -184,7 +190,16 @@ export function useProviderForm({
       );
     } catch (err) {
       if (seq !== fetchSeqRef.current) return;
-      setError(messageFromError(err, t));
+      const failure = discoverFailure(err, t);
+      setError(
+        failureNotice(
+          t(`llmProviders.discover.error.${failure.kind}`, {
+            code: failure.code,
+          }),
+          err,
+          t,
+        ),
+      );
     } finally {
       if (seq === fetchSeqRef.current) setFetching(false);
     }
@@ -236,12 +251,13 @@ export function useProviderForm({
       if (!mode) return;
       setError(null);
       setFlash(null);
-      if (!name.trim()) {
-        setError(t("llmProviders.validation.nameRequired"));
-        return;
-      }
-      if (!isEdit && !apiKey.trim()) {
-        setError(t("llmProviders.validation.apiKeyRequired"));
+      const nextMissing = {
+        name: !name.trim(),
+        apiKey: !isEdit && !apiKey.trim(),
+      };
+      setMissing(nextMissing);
+      if (nextMissing.name || nextMissing.apiKey) {
+        (nextMissing.name ? nameRef : apiKeyRef).current?.focus();
         return;
       }
       const normalized = models.map((m) => ({
@@ -250,23 +266,23 @@ export function useProviderForm({
         name: m.name.trim(),
       }));
       if (normalized.some((m) => !m.modelId)) {
-        setError(t("llmProviders.validation.modelIdRequired"));
+        setError({ text: t("llmProviders.validation.modelIdRequired") });
         return;
       }
       const seen = new Set<string>();
       for (const m of normalized) {
         if (seen.has(m.modelId)) {
-          setError(
-            t("llmProviders.validation.duplicateModelId", {
+          setError({
+            text: t("llmProviders.validation.duplicateModelId", {
               modelId: m.modelId,
             }),
-          );
+          });
           return;
         }
         seen.add(m.modelId);
       }
       if (normalized.length > 0 && !defaultModelId) {
-        setError(t("llmProviders.validation.defaultRequired"));
+        setError({ text: t("llmProviders.validation.defaultRequired") });
         return;
       }
       setSubmitting(true);
@@ -314,8 +330,18 @@ export function useProviderForm({
     type,
     setType: handleTypeChange,
     name,
+    nameRef,
+    nameError:
+      missing.name && !name.trim()
+        ? t("llmProviders.validation.nameRequired")
+        : undefined,
     setName,
     apiKey,
+    apiKeyRef,
+    apiKeyError:
+      missing.apiKey && !apiKey.trim()
+        ? t("llmProviders.validation.apiKeyRequired")
+        : undefined,
     setApiKey: handleApiKeyChange,
     baseUrl,
     setBaseUrl: handleBaseUrlChange,

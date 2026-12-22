@@ -35,7 +35,6 @@ export function EngineProfilesPanel(props: {
       ports={ports}
       refreshSignal={refreshSignal}
       // 桌面端开启草稿保护：编辑窗里填过内容后点遮罩不关（Esc 与 × 照常）。
-      guardDraft
       {...props}
     />
   );

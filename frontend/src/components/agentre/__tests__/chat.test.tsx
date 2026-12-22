@@ -3372,9 +3372,9 @@ describe("ChatTranscript hides AskUserQuestion tool_use", () => {
       />,
     );
 
-    // UserAskCard 渲染(canonical-tool/user-ask;header 显示 user_ask)
+    // UserAskCard 渲染(canonical-tool/user-ask;header 显示标题)
     expect(screen.getByTestId("user-ask-card")).toBeInTheDocument();
-    expect(screen.getByText("user_ask")).toBeInTheDocument();
+    expect(screen.getByText("Agent is asking you")).toBeInTheDocument();
     // 不存在 AskUserQuestion 的独立 tool_use 卡片
     expect(
       screen.queryByRole("region", { name: /Tool call AskUserQuestion/ }),

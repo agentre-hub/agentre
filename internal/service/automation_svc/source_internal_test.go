@@ -131,7 +131,7 @@ func TestRunSource_GivenNonZeroExit_ThenFailsWithExitCodeAndKeepsState(t *testin
 	require.NoError(t, err, "脚本失败是结果，不是服务错误")
 	assert.True(t, res.Failed)
 	assert.Equal(t, 3, res.ExitCode)
-	assert.Contains(t, res.Reason, "3")
+	assert.Contains(t, res.Reason, "退出码 3", "退出码是整数，文案的占位符要能把它印成数字")
 	assert.Equal(t, `{"cursor":1}`, res.State)
 	assert.Empty(t, res.NewItems)
 	assert.Empty(t, res.Items)

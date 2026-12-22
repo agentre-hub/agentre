@@ -133,4 +133,29 @@ describe("cards.css — 卡片库样式接入与主题映射", () => {
     expect(source).toMatch(/import\s+["']\.\/cards\.css["']/);
     expect(source).toContain("CardThemeProvider");
   });
+
+  it("Given a host that loads the card before its own Tailwind sheet, Then the layer order is declared ahead of the library so base resets stay below card styles", () => {
+    // 层的先后由第一次出现决定：库样式先到时 siu 会排在 base 前面，按钮的底色与边框
+    // 就被 base 的重置盖掉（桌面端的入口正是先引组件、后引 globals.css）。
+    const source = readFileSync(locate("src/cards/card-message.tsx"), "utf8");
+    const order = source.indexOf('import "./layer-order.css"');
+    expect(order).toBeGreaterThan(-1);
+    expect(order).toBeLessThan(
+      source.indexOf('import "simple-intelligent-ui/styles.layer.css"'),
+    );
+
+    const layers = declarationsOf("src/cards/layer-order.css")
+      .match(/@layer\s+([^;{]+);/)?.[1]
+      .split(",")
+      .map((name) => name.trim());
+    // properties 是 Tailwind 的变量兜底层：漏写它会让它排到最后、盖过所有工具类。
+    expect(layers).toEqual([
+      "properties",
+      "theme",
+      "base",
+      "components",
+      "siu",
+      "utilities",
+    ]);
+  });
 });

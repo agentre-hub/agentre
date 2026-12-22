@@ -121,6 +121,17 @@ func (s *chatSvc) runAutoGenerateTitle(ctx context.Context, sess *chat_entity.Se
 	if !ok || sess == nil {
 		return
 	}
+	// 手里的 sess 是开轮时读的:首轮进行中用户可能已经改过名。生成会让 CLI 改掉它自己的
+	// 标题,所以要在去问之前拿库里的现值判断,不能只靠写库时的条件兜住。
+	current, err := chat_repo.Session().Find(ctx, sess.ID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.runAutoGenerateTitle: read session failed",
+			zap.Int64("sessionId", sess.ID), zap.Error(err))
+		return
+	}
+	if current == nil || current.TitleSource == chat_entity.TitleSourceCustom {
+		return
+	}
 	raw, err := gen.GenerateSessionTitle(ctx, agentruntime.GenerateTitleRequest{
 		SessionID:   sess.ID,
 		Description: strings.TrimSpace(firstUserText),

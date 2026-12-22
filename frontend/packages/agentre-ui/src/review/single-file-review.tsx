@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { FailureDetail } from "../transcript/failure-detail";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 
@@ -13,9 +14,17 @@ import { AttachmentPortsContext } from "./attachments";
 import { useHostLabel } from "./bits";
 import { useFileContentLoader } from "./file-loader";
 import { MentionContext } from "./mentions";
+import { useReviewInputDrafts } from "./input-drafts";
+import { draftKeyFor, useLineDrafts, type EditingTarget } from "./line-drafts";
 import { extractSnippet, threadMatchesFile } from "./outdated";
-import { ReviewFileSection, type EditingTarget } from "./review-file-section";
-import { notifyPortError, useThreadUi } from "./thread";
+import { ReviewFileSection } from "./review-file-section";
+import {
+  FailureText,
+  ReviewFailureContext,
+  useDescribeFailure,
+  useNotifyFailure,
+} from "./failure";
+import { useThreadUi } from "./thread";
 import type {
   Attachment,
   DiffRange,
@@ -61,13 +70,14 @@ export function SingleFileReview({
 }: SingleFileReviewProps) {
   const { t } = useUiTranslation();
   const hostLabel = useHostLabel();
+  const describeFailure = useDescribeFailure(ports);
+  const notifyFailure = useNotifyFailure(ports);
   const [retrySeq, setRetrySeq] = React.useState(0);
   const [isLargeExpanded, setIsLargeExpanded] = React.useState(false);
-  const [editing, setEditing] = React.useState<EditingTarget | null>(null);
-  const draftTextRef = React.useRef<Record<string, string>>({});
   const measuredHeightsRef = React.useRef<Record<string, number>>({});
 
   const rangeKey = rangeKeyOf(range);
+  const drafts = useReviewInputDrafts(ports, reviewId);
 
   const reviewRes = usePortsData<ReviewDetail>(
     ports,
@@ -146,7 +156,7 @@ export function SingleFileReview({
     }
   }, [fileThreads, loader, matchedFile, roundsByN]);
 
-  const ui = useThreadUi();
+  const ui = useThreadUi(reviewId, drafts);
   const withdraw = React.useCallback(
     (mid: string) => ports.withdraw(reviewId, mid),
     [ports, reviewId],
@@ -183,18 +193,29 @@ export function SingleFileReview({
   const readOnly =
     !review || review.status === "merged" || review.status === "closed";
 
+  const { editing, setEditing, readDraft, writeDraft, clearDraft } =
+    useLineDrafts({
+      drafts,
+      scope: `${reviewId}|${path}`,
+      ready: Boolean(review && matchedFile),
+      round: review?.round ?? 1,
+      rangeKey,
+      paths: matchedFile ? [matchedFile.path] : [],
+      threads: review?.threads ?? [],
+      readOnly,
+    });
+
   const handleStartComment = React.useCallback(
     (filePath: string, anchor: LineAnchor) => {
-      const draftKey = `${filePath}:${anchor.side ?? "r"}:${anchor.startLine}-${anchor.endLine}`;
       setEditing({
         ...anchor,
         path: filePath,
         initialText: "",
         initialAttachments: [],
-        draftKey,
+        draftKey: draftKeyFor(filePath, anchor),
       });
     },
-    [],
+    [setEditing],
   );
 
   const handleEditDraft = React.useCallback(
@@ -215,10 +236,10 @@ export function SingleFileReview({
         id: thread.id,
         initialText: first?.body ?? "",
         initialAttachments: first?.attachments ?? [],
-        draftKey: `edit:${thread.id}`,
+        draftKey: draftKeyFor(filePath, baseAnchor, thread.id),
       });
     },
-    [],
+    [setEditing],
   );
 
   const handleSubmitEdit = React.useCallback(
@@ -256,6 +277,7 @@ export function SingleFileReview({
       });
     },
     [
+      setEditing,
       isIncremental,
       loader,
       matchedFile,
@@ -267,8 +289,9 @@ export function SingleFileReview({
   );
 
   const handleDeleteDraft = React.useCallback(
-    (tid: string) => notifyPortError(ports.deleteDraft(reviewId, tid)),
-    [ports, reviewId],
+    (tid: string) =>
+      notifyFailure(ports.deleteDraft(reviewId, tid), "deleteDraft"),
+    [notifyFailure, ports, reviewId],
   );
 
   const handleReply = React.useCallback(
@@ -282,19 +305,11 @@ export function SingleFileReview({
     [ports, reviewId],
   );
 
-  const readDraftText = React.useCallback(
-    (k: string) => draftTextRef.current[k],
-    [],
-  );
-  const writeDraftText = React.useCallback((k: string, text: string) => {
-    draftTextRef.current[k] = text;
-  }, []);
-  const clearDraftText = React.useCallback((k: string) => {
-    delete draftTextRef.current[k];
-  }, []);
-
   if (!review || !filesData) {
     const loadError = reviewRes.error ?? filesRes.error;
+    const loadFailure = reviewRes.error
+      ? describeFailure(reviewRes.cause, "detail")
+      : describeFailure(filesRes.cause, "files");
     if (loadError) {
       return (
         <div
@@ -304,9 +319,7 @@ export function SingleFileReview({
           <Alert variant="destructive" data-testid="single-file-review-error">
             <AlertCircle aria-hidden="true" />
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span data-selectable-text="true" className="min-w-0 break-words">
-                {loadError}
-              </span>
+              <FailureText failure={loadFailure} />
               <Button
                 type="button"
                 variant="outline"
@@ -357,9 +370,10 @@ export function SingleFileReview({
             name: hostLabel(filesData.host),
           })}
         </p>
-        {filesData.detail ? (
-          <p className="text-2xs text-muted-foreground">{filesData.detail}</p>
-        ) : null}
+        <FailureDetail
+          detail={filesData.detail}
+          className="max-w-full text-2xs text-muted-foreground"
+        />
         <Button
           type="button"
           size="sm"
@@ -395,55 +409,57 @@ export function SingleFileReview({
     <AttachmentPortsContext.Provider value={attachmentPorts}>
       <MentionContext.Provider value={scope}>
         <WithdrawContext.Provider value={withdraw}>
-          <div
-            data-testid="single-file-review"
-            data-review-id={reviewId}
-            data-path={matchedFile.path}
-            className={cn(
-              "min-h-0 min-w-0 flex-1 overflow-auto p-3",
-              className,
-            )}
-          >
-            <ReviewFileSection
-              file={matchedFile}
-              fileState={fileState}
-              fileThreads={fileThreads}
-              roundsByN={roundsByN}
-              getHistoricalContent={loader.getHistoricalContent}
-              seen={viewedSet.has(matchedFile.path)}
-              isNear={true}
-              isLargeExpanded={isLargeExpanded}
-              mode={mode}
-              theme={theme}
-              readOnly={readOnly}
-              shownRound={shownRound}
-              isIncremental={isIncremental}
-              prevRound={prevRound}
-              editing={editing}
-              threadUi={ui}
-              fileActions={fileActions}
-              measuredHeightsRef={measuredHeightsRef}
-              onToggleViewed={toggleViewed}
-              onExpandLarge={() => setIsLargeExpanded(true)}
-              onStartComment={handleStartComment}
-              onKeyboardAddComment={(f) =>
-                handleStartComment(f.path, { startLine: 1, endLine: 1 })
-              }
-              onEditDraft={handleEditDraft}
-              onDeleteDraft={handleDeleteDraft}
-              onReply={handleReply}
-              onResolve={handleResolve}
-              onCancelEdit={() => setEditing(null)}
-              onSubmitEdit={handleSubmitEdit}
-              onRetryLoad={(f) => loader.retry(f)}
-              onMeasure={(p, h) => {
-                measuredHeightsRef.current[p] = h;
-              }}
-              readDraftText={readDraftText}
-              writeDraftText={writeDraftText}
-              clearDraftText={clearDraftText}
-            />
-          </div>
+          <ReviewFailureContext.Provider value={ports}>
+            <div
+              data-testid="single-file-review"
+              data-review-id={reviewId}
+              data-path={matchedFile.path}
+              className={cn(
+                "min-h-0 min-w-0 flex-1 overflow-auto p-3",
+                className,
+              )}
+            >
+              <ReviewFileSection
+                file={matchedFile}
+                fileState={fileState}
+                fileThreads={fileThreads}
+                roundsByN={roundsByN}
+                getHistoricalContent={loader.getHistoricalContent}
+                seen={viewedSet.has(matchedFile.path)}
+                isNear={true}
+                isLargeExpanded={isLargeExpanded}
+                mode={mode}
+                theme={theme}
+                readOnly={readOnly}
+                shownRound={shownRound}
+                isIncremental={isIncremental}
+                prevRound={prevRound}
+                editing={editing}
+                threadUi={ui}
+                fileActions={fileActions}
+                measuredHeightsRef={measuredHeightsRef}
+                onToggleViewed={toggleViewed}
+                onExpandLarge={() => setIsLargeExpanded(true)}
+                onStartComment={handleStartComment}
+                onKeyboardAddComment={(f) =>
+                  handleStartComment(f.path, { startLine: 1, endLine: 1 })
+                }
+                onEditDraft={handleEditDraft}
+                onDeleteDraft={handleDeleteDraft}
+                onReply={handleReply}
+                onResolve={handleResolve}
+                onCancelEdit={() => setEditing(null)}
+                onSubmitEdit={handleSubmitEdit}
+                onRetryLoad={(f) => loader.retry(f)}
+                onMeasure={(p, h) => {
+                  measuredHeightsRef.current[p] = h;
+                }}
+                readDraft={readDraft}
+                writeDraft={writeDraft}
+                clearDraft={clearDraft}
+              />
+            </div>
+          </ReviewFailureContext.Provider>
         </WithdrawContext.Provider>
       </MentionContext.Provider>
     </AttachmentPortsContext.Provider>

@@ -33,7 +33,9 @@ import type { ChatTab, TabKind } from "@/stores/chat-tabs-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { openSettings } from "@/stores/settings-dialog-store";
+import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 import { SessionTerminalsHost } from "../tool-windows/session-terminals-host";
 
 type PanelHostState = {
@@ -115,6 +117,8 @@ export function ChatPanelHost({
     activated: reconcileActivated(new Set(), tabs, activeTabId),
   }));
 
+  useToolWindowScope(tabs, activeTabId);
+
   let current = hostState;
   if (hostState.tabs !== tabs || hostState.activeTabId !== activeTabId) {
     current = nextHostState(hostState, tabs, activeTabId);
@@ -168,6 +172,21 @@ export function ChatPanelHost({
       )}
     </div>
   );
+}
+
+// 工具窗布局按眼前这条对话有没有项目换右侧那一份。在绘制前换好，免得右侧先闪一下；
+// 读索引行就有的 projectId，不等会话详情。还不知道属于哪边（新会话提示页、终端标签、
+// 元数据没到）时保持原样。
+function useToolWindowScope(tabs: ChatTab[], activeTabId: string | null) {
+  const meta = tabs.find((tab) => tab.id === activeTabId)?.meta;
+  const sessionId = meta?.kind === "session" ? meta.sessionId : 0;
+  const projectId = useSessionMetaStore(
+    (s) => s.metas.get(sessionId)?.projectId,
+  );
+  React.useLayoutEffect(() => {
+    if (projectId === undefined) return;
+    useToolWindowLayout.getState().setScope(projectId > 0 ? "project" : "free");
+  }, [projectId]);
 }
 
 // 空聊天态分两档 (spec §7):

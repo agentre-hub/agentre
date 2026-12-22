@@ -13,6 +13,7 @@ import {
   type ActivitySummaryPart,
 } from "../transcript-rows";
 
+import { usePluginNames } from "../canonical-tool/use-tool-display-name";
 import { stepLabel, type PendingOutcome } from "./facts";
 import { ActivityRow } from "./row";
 
@@ -68,6 +69,7 @@ export function ActivityBlock({
   pendingOutcome,
 }: ActivityBlockProps) {
   const { t } = useUiTranslation();
+  const pluginNames = usePluginNames();
   // 自动行为走 fallback、用户选择走 store:运行中 fallback=true(自动展开),
   // 轮次结束 fallback 变回默认值(自动收起);用户点过一次就写进 store,
   // 从此以用户的选择为准,不被自动收起覆盖。
@@ -155,7 +157,7 @@ export function ActivityBlock({
             aria-live="polite"
             className="min-w-0 flex-1 truncate font-mono text-muted-foreground"
           >
-            {currentStepLabel(t, steps, cwd)}
+            {currentStepLabel(t, steps, cwd, pluginNames)}
           </span>
         ) : (
           <SummaryText summary={summary} />
@@ -387,12 +389,17 @@ function categoryLabel(
 function currentStepLabel(
   t: ReturnType<typeof useUiTranslation>["t"],
   steps: ActivityStep[],
-  cwd?: string,
+  cwd: string | undefined,
+  pluginNames: ReadonlyMap<string, string>,
 ): string {
   const last = steps.at(-1);
   if (!last) return "";
   if (last.type === "thinking") return "";
-  const { fileCount, name, summary } = stepLabel(last.toolBlock, cwd);
+  const { fileCount, name, summary } = stepLabel(
+    last.toolBlock,
+    cwd,
+    pluginNames,
+  );
   const tail = fileCount
     ? t("canonical.fileEdit.fileCount", { count: fileCount })
     : summary;

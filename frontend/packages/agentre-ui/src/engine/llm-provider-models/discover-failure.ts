@@ -13,6 +13,8 @@ export type FailureKind =
   | "server"
   | "status"
   | "network"
+  | "badAddress"
+  | "unsupported"
   | "generic";
 
 // 把上游错误归类成可理解的失败原因；原始文本只用于折叠区，不作为主文案。
@@ -22,7 +24,7 @@ export function discoverFailure(
   translate: (key: string) => string,
 ): { kind: FailureKind; code?: string } {
   const msg = messageFromError(err, translate);
-  const status = msg.match(/http\s+(\d{3})/i)?.[1];
+  const status = msg.match(/http\s+(?:status\s+)?(\d{3})/i)?.[1];
   if (status) {
     const code = Number(status);
     if (code === 401 || code === 403) return { kind: "auth", code: status };
@@ -30,8 +32,17 @@ export function discoverFailure(
     if (code >= 500) return { kind: "server", code: status };
     return { kind: "status", code: status };
   }
+  if (/unsupported provider type/i.test(msg)) return { kind: "unsupported" };
+  // 连上了、回来的却不是模型列表，或地址根本拼不成请求：都是地址填错。
   if (
-    /(?:connection refused|no such host|getaddrinfo|timed out|timeout|econnrefused|enotfound|dial tcp|network)/i.test(
+    /(?:invalid upstream|empty upstream response|unsupported protocol scheme|base url is empty)/i.test(
+      msg,
+    )
+  ) {
+    return { kind: "badAddress" };
+  }
+  if (
+    /(?:connection refused|no such host|getaddrinfo|timed out|timeout|deadline exceeded|econnrefused|enotfound|dial tcp|network|tls:|x509:|\beof\b|connection reset)/i.test(
       msg,
     )
   ) {

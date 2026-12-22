@@ -113,6 +113,25 @@ export function saveCardDraft(
   }
 }
 
+/** 本机存着草稿、键以 prefix 开头的那些键；只列键，不算一次读写。 */
+export function listCardDraftKeys(prefix: string): string[] {
+  const storage = getBrowserStorage();
+  if (!storage) return [];
+  try {
+    const full = storageKeyOf(prefix);
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key?.startsWith(full)) {
+        keys.push(key.slice(CARD_DRAFT_STORAGE_PREFIX.length));
+      }
+    }
+    return keys;
+  } catch {
+    return [];
+  }
+}
+
 /** 按会话作用域隔离读取卡片草稿（供占位 sessionId 固定的对端标签页使用）。 */
 export function loadScopedCardDraft(
   scope: string,

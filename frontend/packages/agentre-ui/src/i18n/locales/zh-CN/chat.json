@@ -58,7 +58,7 @@
     },
     "notice": {
       "providerFallback": {
-        "sentence": "所选供应商 {{provider}} 不可用，已回退 agent 绑定"
+        "sentence": "所选供应商 {{provider}} 不可用，已回退 Agent 绑定"
       },
       "providerSwitch": {
         "fixedModel": "自此固定模型 · {{provider}} · {{model}}",
@@ -122,7 +122,7 @@
   "localCommand": {
     "localChip": "本地命令",
     "notSharedWithAI": "不发送给 AI",
-    "exitCode": "exit {{code}}",
+    "exitCode": "退出码 {{code}}",
     "stop": "停止",
     "openInTerminal": "在终端中打开",
     "dismiss": "移除此命令",
@@ -145,7 +145,7 @@
       "projectTitle": "项目：{{name}}",
       "deviceTitle": "设备：{{name}}"
     },
-    "aria": "提及 agent、项目或设备",
+    "aria": "提及 Agent、项目或设备",
     "group": {
       "agents": "Agent",
       "projects": "项目",
@@ -231,12 +231,10 @@
     "title": "组织架构操作审批",
     "approve": "批准",
     "deny": "拒绝",
-    "allowOnce": "允许一次",
-    "allowSession": "本会话都允许",
-    "allowAlways": "以后都允许",
-    "resolvedOnce": "允许一次",
-    "resolvedSession": "本会话都允许",
-    "resolvedAlways": "以后都允许",
+    "allowAlways": "始终允许",
+    "resolvedOnce": "已允许",
+    "resolvedSession": "本会话始终允许",
+    "resolvedAlways": "始终允许",
     "resolvedDeny": "已拒绝",
     "answeredBy": "由 {{by}} 处理",
     "expandInput": "展开全文",

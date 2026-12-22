@@ -1,11 +1,5 @@
 // 吸顶文件头：状态字母、路径、增删行统计、未解决数、快速评论、已看勾选与更多操作菜单。
-import {
-  ChevronDown,
-  ChevronRight,
-  MessageSquare,
-  MessageSquarePlus,
-  MoreHorizontal,
-} from "lucide-react";
+import { MessageSquare, MessageSquarePlus, MoreHorizontal } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { copyTextWithToast } from "../lib/clipboard-toast";
@@ -18,8 +12,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { useTouch } from "../ui/touch";
 
+import { CollapseToggle } from "./bits";
 import { PathLabel, STATUS_META } from "./review-file-notices";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type { ReviewFileActions, ReviewFileChange } from "./types";
 
 export interface FileHeaderProps {
@@ -44,26 +41,18 @@ export function FileHeader({
   onKeyboardAddComment,
 }: FileHeaderProps) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const meta = STATUS_META[f.status] ?? STATUS_META.modified;
   return (
     <div
       data-testid="review-file-header"
-      className="sticky top-0 z-20 flex h-9 items-center gap-2 bg-sheet-header px-3"
+      className={cn(
+        "sticky top-0 z-20 flex h-9 items-center gap-2 bg-sheet-header px-3",
+        // 里面每一颗都是真的 44px，间距与两侧留白让出来给路径。
+        isTouch && "h-11 gap-1 px-0",
+      )}
     >
-      <button
-        type="button"
-        aria-label={
-          seen ? t("review.diff.expandFile") : t("review.diff.collapseFile")
-        }
-        onClick={onToggleViewed}
-        className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent focus-visible:focus-outline"
-      >
-        {seen ? (
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        ) : (
-          <ChevronDown className="size-3.5" aria-hidden="true" />
-        )}
-      </button>
+      <CollapseToggle collapsed={seen} onToggle={onToggleViewed} />
       <span
         aria-hidden="true"
         className={cn(
@@ -106,14 +95,20 @@ export function FileHeader({
           aria-label={t("review.diff.addComment")}
           title={t("review.diff.addComment")}
           onClick={onKeyboardAddComment}
-          className="cursor-pointer text-muted-foreground hover:text-foreground"
+          className={cn(
+            "cursor-pointer text-muted-foreground hover:text-foreground",
+            isTouch && TOUCH_ICON_BUTTON,
+          )}
         >
           <MessageSquarePlus aria-hidden="true" />
         </Button>
       ) : null}
       <label
         data-testid="viewed-toggle"
-        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className={cn(
+          "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+          isTouch && "min-h-11",
+        )}
       >
         <Checkbox
           checked={seen}
@@ -130,7 +125,10 @@ export function FileHeader({
             size="icon-xs"
             data-testid="review-file-menu"
             aria-label={t("review.diff.fileMenu")}
-            className="cursor-pointer text-muted-foreground hover:text-foreground"
+            className={cn(
+              "cursor-pointer text-muted-foreground hover:text-foreground",
+              isTouch && TOUCH_ICON_BUTTON,
+            )}
           >
             <MoreHorizontal aria-hidden="true" />
           </Button>

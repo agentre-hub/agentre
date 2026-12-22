@@ -166,14 +166,18 @@ export type StepLabel = {
 // 几百 KB 的写入 / 一段 unified diff 会整段进到一个 whitespace-nowrap 的行盒里。
 const SUMMARY_MAX_CHARS = 200;
 
-export function stepLabel(block?: TranscriptBlock, cwd?: string): StepLabel {
+export function stepLabel(
+  block?: TranscriptBlock,
+  cwd?: string,
+  pluginNames?: ReadonlyMap<string, string>,
+): StepLabel {
   const input = block?.toolInput as Record<string, unknown> | undefined;
   // RawToolCard 的同一条规矩:input 里有 command 就是 shell 形态,标签用 Bash
   // (codex 的 command_execution 与 claudecode 的 Bash 同形)。
   const name =
     typeof input?.command === "string"
       ? "Bash"
-      : displayName(block?.toolName ?? "tool");
+      : displayName(block?.toolName ?? "tool", pluginNames);
   // canonical.file.edit 的路径只在 canonical 里:codex 的 file_change input 是
   // {changes:[{path,kind,diff}]},没有 path/file_path 键,summarizeRawTool 会退到
   // 「首个键=JSON」把整段 diff 当摘要 —— 路径丢了(旧 FileEditCard 卡头一直显示它),

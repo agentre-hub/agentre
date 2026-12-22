@@ -26,6 +26,7 @@ import type { AgentAvatarProps } from "../ui/agent-avatar";
 import { StatusDot } from "../ui/status-dot";
 import { StatusMark } from "../ui/status-mark";
 import { useTouch } from "../ui/touch";
+import { SessionForkMark } from "./session-fork-mark";
 import type { SessionTrailingMark } from "./types";
 
 /**
@@ -61,6 +62,8 @@ type SessionRowProps = Omit<React.ComponentProps<"button">, "onClick"> & {
   selected?: boolean;
   status: AgentStatus;
   title: string;
+  /** 从别的对话分出来的：标题前画分叉图标。 */
+  forked?: boolean;
   /**
    * 行尾的短标签，按状态着色。不给就**不渲染** —— 给一个空串会留下一个占位的空
    * span，让行尾的间距凭空多一段。
@@ -173,6 +176,7 @@ function SessionRow({
   selected = false,
   status,
   title,
+  forked = false,
   trailingLabel,
   trailingMark,
   href,
@@ -253,6 +257,11 @@ function SessionRow({
     className,
   );
 
+  // 在标题这一格里跟着文字走，标题照旧自己截断。
+  const forkMark = forked ? (
+    <SessionForkMark className="mr-1 align-[-0.125em]" />
+  ) : null;
+
   const titleColumn = (
     <span
       className={cn(
@@ -261,7 +270,10 @@ function SessionRow({
       )}
     >
       {overline}
-      <span className="block truncate">{title}</span>
+      <span className="block truncate">
+        {forkMark}
+        {title}
+      </span>
       {secondaryLabel ? (
         <span className="mt-0.5 block truncate text-2xs text-muted-foreground">
           {secondaryLabel}
@@ -274,6 +286,7 @@ function SessionRow({
     status === "waiting" ? t("sessionRow.status.waiting") : null;
   const phoneTitle = (
     <span className="block truncate text-sm">
+      {forkMark}
       {highlight ? (
         <MatchHighlight segments={splitMatch(title, highlight)} />
       ) : (

@@ -56,6 +56,12 @@ function parseKeyValueLines(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+/** 归不了类的失败不用 plugin_failed 那句：它让人「到插件页检查」，而人就在插件页。 */
+function addErrorInfo(err: unknown): ResolvePluginErrorInput {
+  const info = extractErrorInfo(err);
+  return info.code === "plugin_failed" ? { ...info, code: undefined } : info;
+}
+
 export interface AddPluginDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -235,7 +241,7 @@ export function AddPluginDialog({
         setPreview(inspected);
         setStep("review");
       } catch (err) {
-        setError(extractErrorInfo(err));
+        setError(addErrorInfo(err));
       } finally {
         setBusy(false);
       }
@@ -251,11 +257,25 @@ export function AddPluginDialog({
       onAdded(created);
       onOpenChange(false);
     } catch (err) {
-      setError(extractErrorInfo(err));
+      setError(addErrorInfo(err));
     } finally {
       setBusy(false);
     }
   };
+
+  // 分两步、三个来源页签，输入框会随之卸载，只能按状态判断填没填过。
+  const hasDraft = [
+    remoteName,
+    remoteUrl,
+    remoteHeaders,
+    cmdName,
+    cmdText,
+    cmdEnv,
+    gitUrl,
+    gitRef,
+    gitPath,
+    dirPath,
+  ].some((value) => value.trim() !== "");
 
   const reviewTitle = preview
     ? t("plugins.add.confirmTitle", { name: preview.name })
@@ -267,6 +287,7 @@ export function AddPluginDialog({
       onOpenChange={onOpenChange}
       size="md"
       busy={busy}
+      dirty={hasDraft}
       onSubmit={handleSubmit}
     >
       <DialogShellHeader

@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import { PluginIcon } from "../transcript/plugin-icon";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { useTouch } from "../ui/touch";
 import {
   PluginErrorText,
   extractErrorInfo,
@@ -49,6 +50,7 @@ export function MemberPluginsBlock({
   className,
 }: MemberPluginsBlockProps) {
   const { t } = useUiTranslation();
+  const touch = useTouch();
   const [plugins, setPlugins] = React.useState<PluginView[]>([]);
   const [agentOptions, setAgentOptions] = React.useState<PluginAgentOption[]>(
     [],
@@ -253,7 +255,10 @@ export function MemberPluginsBlock({
                       name: plugin.name,
                     })}
                     onClick={() => onOpenPlugin(plugin.syncId)}
-                    className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:focus-outline"
+                    className={cn(
+                      "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:focus-outline",
+                      touch && "size-11",
+                    )}
                   >
                     <ChevronRight className="size-3.5" aria-hidden="true" />
                   </button>

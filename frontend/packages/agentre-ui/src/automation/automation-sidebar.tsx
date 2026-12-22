@@ -1,9 +1,10 @@
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { AgentAvatar } from "../ui/agent-avatar";
 import { Button } from "../ui/button";
+import { SearchInput } from "../ui/search-input";
 import { formatAutomationTriggerSummary, RUN_STATUS_META } from "./format";
 import type { AutomationView } from "./types";
 
@@ -13,6 +14,7 @@ export interface AutomationSidebarProps {
   query: string;
   selectedId: string | null;
   dirty: boolean;
+  hideHeader?: boolean;
   onQueryChange: (query: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
@@ -25,6 +27,7 @@ export function AutomationSidebar({
   query,
   selectedId,
   dirty,
+  hideHeader = false,
   onQueryChange,
   onSelect,
   onCreate,
@@ -34,38 +37,33 @@ export function AutomationSidebar({
   return (
     <aside className="flex w-64 shrink-0 flex-col bg-chrome">
       <div className="flex flex-col gap-2.5 p-3.5">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-foreground">
-            {t("automation.title")}
-          </span>
-          <span className="font-mono text-2xs text-muted-foreground">
-            {automations.length}
-          </span>
-          <span className="flex-1" />
-          <Button
-            type="button"
-            size="icon-xs"
-            className="cursor-pointer"
-            aria-label={t("automation.list.create")}
-            data-testid="automation-create"
-            onClick={onCreate}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden />
-          </Button>
-        </div>
-        <div className="flex items-center gap-2 rounded-md bg-field-fill px-2.5 hover:bg-field-fill-hover focus-within:bg-sheet focus-within:focus-outline">
-          <Search
-            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <input
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder={t("automation.list.search")}
-            aria-label={t("automation.list.search")}
-            className="h-8 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
-          />
-        </div>
+        {hideHeader ? null : (
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-foreground">
+              {t("automation.title")}
+            </span>
+            <span className="font-mono text-2xs text-muted-foreground">
+              {automations.length}
+            </span>
+            <span className="flex-1" />
+            <Button
+              type="button"
+              size="icon-xs"
+              className="cursor-pointer"
+              aria-label={t("automation.list.create")}
+              data-testid="automation-create"
+              onClick={onCreate}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          </div>
+        )}
+        <SearchInput
+          value={query}
+          onChange={onQueryChange}
+          placeholder={t("automation.list.search")}
+          aria-label={t("automation.list.search")}
+        />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">

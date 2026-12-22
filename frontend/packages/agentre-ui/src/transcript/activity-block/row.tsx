@@ -17,6 +17,7 @@ import {
 import { cn } from "../../lib/utils";
 import { shouldIgnoreClickForSelection } from "../../lib/copyable-text";
 import { useCollapsible } from "../../hooks/use-collapsible";
+import { ThinkingText } from "../thinking-block";
 import { useTranscriptBooleanState } from "../transcript-ui-state";
 import { useUiTranslation } from "../../i18n";
 import { StatusMark } from "../../ui/status-mark";
@@ -24,6 +25,7 @@ import { StatusMark } from "../../ui/status-mark";
 import { FileBlock } from "../canonical-tool/file-edit/hunk-renderer";
 import { FileWriteContent } from "../canonical-tool/file-write/content-renderer";
 import { toolCategory } from "../canonical-tool/tier";
+import { usePluginNames } from "../canonical-tool/use-tool-display-name";
 import type { ActivityStep } from "../transcript-rows";
 
 import {
@@ -102,9 +104,10 @@ export function ActivityRow({
   );
   // 行首标签与组头运行态尾巴共用 stepLabel。summarizeRawTool 的兜底会把整个
   // 入参 JSON.stringify 一遍(几百 KB 的写入 / 一段 diff),按块 memo 掉。
+  const pluginNames = usePluginNames();
   const label = React.useMemo(
-    () => stepLabel(toolBlock, cwd),
-    [toolBlock, cwd],
+    () => stepLabel(toolBlock, cwd, pluginNames),
+    [toolBlock, cwd, pluginNames],
   );
   const name = isThinking ? t("activity.row.thinking") : label.name;
   const summary = isThinking
@@ -324,11 +327,7 @@ function ActivityRowBody({
 }) {
   const { t } = useUiTranslation();
   if (step.type === "thinking") {
-    return (
-      <div className="whitespace-pre-wrap break-words text-aux italic text-muted-foreground">
-        {step.block.text ?? ""}
-      </div>
-    );
+    return <ThinkingText text={step.block.text ?? ""} />;
   }
   const toolBlock = step.toolBlock;
   const canonical = canonicalOf(toolBlock);

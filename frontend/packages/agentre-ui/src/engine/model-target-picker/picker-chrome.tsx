@@ -15,8 +15,10 @@ import {
 import { useUiTranslation as useTranslation } from "../../i18n";
 import { Input } from "../../ui/input";
 import { Button } from "../../ui/button";
+import { FailureDetail } from "../../transcript/failure-detail";
 import { CliModelRow } from "./option-row";
 import {
+  cliModelFailure,
   cliModelResolution,
   type CliModelChoice,
   type CliModelOption,
@@ -87,6 +89,9 @@ export function CliModelSection({
       </div>
     ));
   };
+  const failure = state.error ? cliModelFailure(state.error) : null;
+  // 再查一次也不会有不同结果的，不给刷新与重试。
+  const canRefresh = failure !== "unsupported" && !state.notice;
   const submitManual = () => {
     const value = manual.trim();
     if (value) onSelect({ mode: "fixed", value });
@@ -105,17 +110,19 @@ export function CliModelSection({
         <span className="flex-1">
           {t("modelTargetPicker.cli.heading", { cli })}
         </span>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-6"
-          disabled={state.loading}
-          aria-label={t("modelTargetPicker.cli.refresh")}
-          onClick={state.onRefresh}
-        >
-          <RefreshCw className="size-3" aria-hidden="true" />
-        </Button>
+        {canRefresh ? (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-6"
+            disabled={state.loading}
+            aria-label={t("modelTargetPicker.cli.refresh")}
+            onClick={state.onRefresh}
+          >
+            <RefreshCw className="size-3" aria-hidden="true" />
+          </Button>
+        ) : null}
       </div>
       {state.loading ? (
         <div
@@ -126,21 +133,32 @@ export function CliModelSection({
           {t("modelTargetPicker.cli.loading", { cli })}
         </div>
       ) : null}
-      {state.error ? (
+      {failure === "unsupported" || state.notice ? (
+        <p className="px-2 py-1.5 text-2xs text-muted-foreground">
+          {state.notice ??
+            t("modelTargetPicker.cli.failure.unsupported", { cli })}
+        </p>
+      ) : failure ? (
         <div
           role="alert"
           className="mx-1 my-1 rounded-lg bg-status-waiting-bg p-2 text-2xs text-status-waiting-text"
         >
-          {t("modelTargetPicker.cli.error", { cli, error: state.error })}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={state.loading}
-            onClick={state.onRefresh}
-          >
-            {t("modelTargetPicker.cli.retry")}
-          </Button>
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0">
+              {t(`modelTargetPicker.cli.failure.${failure}`, { cli })}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="shrink-0"
+              disabled={state.loading}
+              onClick={state.onRefresh}
+            >
+              {t("modelTargetPicker.cli.retry")}
+            </Button>
+          </div>
+          <FailureDetail detail={state.error} />
         </div>
       ) : null}
       <div

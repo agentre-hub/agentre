@@ -13,6 +13,8 @@ export function usePortsData<T>(
 ) {
   const [data, setData] = React.useState<T | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  /** 拒绝时的原始值：给界面翻译成事实句用。 */
+  const [cause, setCause] = React.useState<unknown>(undefined);
   const [loading, setLoading] = React.useState<boolean>(enabled);
   const loadRef = React.useRef(load);
   const enabledRef = React.useRef(enabled);
@@ -38,6 +40,7 @@ export function usePortsData<T>(
       (e: unknown) => {
         if (g === gen.current) {
           setError(e instanceof Error ? e.message : String(e));
+          setCause(e);
           setLoading(false);
         }
       },
@@ -56,7 +59,7 @@ export function usePortsData<T>(
 
   React.useEffect(() => ports.subscribe(reload), [ports, reload]);
 
-  return { data, error, loading, reload };
+  return { data, error, cause, loading, reload };
 }
 
 /**
