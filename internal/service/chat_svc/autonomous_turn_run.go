@@ -741,7 +741,7 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	}
 
 	t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-		Kind: StreamSessionStatus, SessionStatus: t.svc.turnEndStatus(t.sess),
+		Kind: StreamSessionStatus, SessionStatus: t.svc.sessionStatusPatch(t.sess),
 	})
 	end := ChatStreamEvent{Kind: StreamDone}
 	if stopErr != nil {

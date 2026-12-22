@@ -169,6 +169,7 @@ type ctlSendWatch struct {
 	queue    []agentruntime.Event
 	model    string
 	binding  ctlSendSink
+	parent   int64               // 派出这次 send 的会话(绑定成卡之后才有)
 	pending  *ctlSendPendingBind // 挂在父轮上、还没解析的绑定
 	finished bool
 	// stopRequested 用户停过这条子会话(noteCtlSendChildStop)。只有重启后继续跟的卡读它:
@@ -265,10 +266,11 @@ func (w *ctlSendWatch) Bind(ctx context.Context, req CtlSendBindRequest) bool {
 }
 
 // attach 挂上已绑定的卡并起镜像 goroutine。待定绑定在父轮的 t.mu 下解析时也走这里。
-func (w *ctlSendWatch) attach(ctx context.Context, b ctlSendSink) {
+func (w *ctlSendWatch) attach(ctx context.Context, parentSessionID int64, b ctlSendSink) {
 	w.mu.Lock()
-	w.binding, w.pending = b, nil
+	w.binding, w.pending, w.parent = b, nil, parentSessionID
 	w.mu.Unlock()
+	w.svc.trackCtlSend(parentSessionID, w.child)
 	go w.run(context.WithoutCancel(ctx))
 	w.signal() // 绑定之前攒下的那些
 }
@@ -321,11 +323,12 @@ func (w *ctlSendWatch) Finish(ctx context.Context, out CtlSendOutcome) {
 		return
 	}
 	w.finished = true // 此后子会话的事件不再入队
-	b := w.binding
+	b, parent := w.binding, w.parent
 	w.mu.Unlock()
 	if b == nil {
 		return
 	}
+	defer w.svc.untrackCtlSend(parent, w.child)
 	close(w.quit)
 	<-w.exited
 	// 镜像 goroutine 已停:剩下的就地搬完,再收尾 —— 步骤不会落在终态之后。
@@ -419,7 +422,7 @@ func (s *chatSvc) bindCtlSend(ctx context.Context, w *ctlSendWatch, req CtlSendB
 			logCtlSendNotBound(ctx, req, w.child, reason, ctlSendDecidedNow)
 			return ctlSendNotBound
 		}
-		w.attach(ctx, r)
+		w.attach(ctx, req.CallerSessionID, r)
 		return ctlSendBound
 	}
 	return t.bindCtlSend(ctx, w, req)
@@ -562,7 +565,7 @@ func (t *turnRun) upgradeCtlSend(ctx context.Context, p *ctlSendPendingBind, bin
 		zap.Int64("childSessionId", child),
 		zap.String("toolCallId", b.toolCallID),
 		zap.String("kind", binding.Kind()))
-	p.watch.attach(p.ctx, b)
+	p.watch.attach(p.ctx, p.req.CallerSessionID, b)
 }
 
 // dropCtlSend 判定不绑并放掉登记攒下的事件。调用方持有 t.mu,负责把 p 移出 t.ctlSends。

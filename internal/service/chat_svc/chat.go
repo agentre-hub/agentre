@@ -367,11 +367,9 @@ type chatSvc struct {
 	// 用它防同一会话上的同一进程重复起后台 subagent 活动 watcher(每进程一个,惰性启动);
 	// watcher 在底层 SubagentActivity channel close(子进程 evict / CloseSession)时退出并清这条。
 	subagentActivityWatchers sync.Map
-	// bgRunning: sessionID(int64) → *bgRunningSet。per-session「运行中后台 subagent 的
-	// tool_use_id 集合」。集合非空 = 该会话有后台 subagent 在跑。后台 subagent 易失
-	// (随 CLI 子进程/重启消失)，故不落库；重启后 map 空 = 0 天然正确。见 bg_running.go。
-	bgRunning sync.Map
-	gateway   httpgateway.TokenRouter
+	// backgroundWork: sessionID(int64) → *sessionWork,见 background_work.go。
+	backgroundWork sync.Map
+	gateway        httpgateway.TokenRouter
 	// chatTokens 是会话常驻 gateway token 的缓存,实现在 agentruntime(桌面与 daemon
 	// 共用同一份签发/改道/撤销规则)。惰性构造(tokenCacheOnce):不少单测直接字面量
 	// 构造 chatSvc,拿不到 NewChat 的构造时机。
@@ -415,11 +413,21 @@ type chatSvc struct {
 
 // ── ListAgents ───────────────────────────────────────────────────────────────
 
-// CountActiveSessions 返回正在进行(running|waiting)的会话总数,供退出二次确认判断。
+// CountActiveSessions 返回正在进行的会话总数,供退出二次确认判断:一轮在跑(running|waiting)
+// 的,加上主对话已结束、但还有 AI 在后台干活的。同一会话只计一次。
 func (s *chatSvc) CountActiveSessions(ctx context.Context) (int, error) {
 	n, err := chat_repo.Session().CountActive(ctx, []string{"running", "waiting"})
 	if err != nil {
 		return 0, err
+	}
+	for _, id := range s.sessionsWithBackgroundAgents() {
+		sess, err := chat_repo.Session().Find(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		if sess != nil && sess.IsActive() && !isInFlightStatus(sess.AgentStatus) {
+			n++
+		}
 	}
 	return int(n), nil
 }
@@ -726,6 +734,7 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 	if sess == nil {
 		return ChatSessionLite{}
 	}
+	work := s.workCounts(sess.ID)
 	return ChatSessionLite{
 		ID:                sess.ID,
 		ConversationID:    sess.ConversationID,
@@ -735,7 +744,9 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 		Title:             sess.Title,
 		Status:            sess.AgentStatus,
 		NeedsAttention:    sess.IsWaitingForUser(),
-		BgRunning:         s.bgRunningActive(sess.ID),
+		BgRunning:         work.agents > 0,
+		BgAgents:          work.agents,
+		BgCommands:        work.commands,
 		LastMessageAt:     sess.LastMessageAt,
 		LastReadAt:        sess.LastReadAt,
 	}
@@ -783,6 +794,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			return nil, operationFailedWithCause(ctx, err)
 		}
 	}
+	work := s.workCounts(sess.ID)
 	resp := &LoadSessionResponse{
 		Session: ChatSessionDetail{
 			ID:                     sess.ID,
@@ -791,7 +803,9 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			Title:                  sess.Title,
 			AgentStatus:            sess.AgentStatus,
 			NeedsAttention:         sess.IsWaitingForUser(),
-			BgRunning:              s.bgRunningActive(sess.ID),
+			BgRunning:              work.agents > 0,
+			BgAgents:               work.agents,
+			BgCommands:             work.commands,
 			LastMessageAt:          sess.LastMessageAt,
 			LastReadAt:             sess.LastReadAt,
 			Createtime:             sess.Createtime,
@@ -2719,12 +2733,8 @@ func (s *chatSvc) markSessionWaiting(ctx context.Context, sess *chat_entity.Sess
 		zap.Bool("needsAttention", sess.NeedsAttention),
 		zap.String("source", "markSessionWaiting"))
 	s.emitter.Emit(ctx, stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    sess.AgentStatus,
-			NeedsAttention: sess.NeedsAttention,
-			BgRunning:      s.bgRunningActive(sess.ID),
-		},
+		Kind:          StreamSessionStatus,
+		SessionStatus: s.sessionStatusPatch(sess),
 	})
 	s.mirrorCtlSendStatus(sess.ID, ctlSendChildWaiting)
 }
@@ -2745,12 +2755,8 @@ func (s *chatSvc) markSessionRunning(ctx context.Context, sess *chat_entity.Sess
 		zap.Bool("needsAttention", sess.NeedsAttention),
 		zap.String("source", "markSessionRunning"))
 	s.emitter.Emit(ctx, stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    sess.AgentStatus,
-			NeedsAttention: sess.NeedsAttention,
-			BgRunning:      s.bgRunningActive(sess.ID),
-		},
+		Kind:          StreamSessionStatus,
+		SessionStatus: s.sessionStatusPatch(sess),
 	})
 	s.mirrorCtlSendStatus(sess.ID, ctlSendChildRunning)
 }

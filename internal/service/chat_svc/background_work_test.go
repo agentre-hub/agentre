@@ -5,9 +5,12 @@ import (
 	"testing"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
@@ -142,7 +145,7 @@ func TestReconcileBgRunningOnComplete_GivenNoTurnStream_ThenItEmitsOnTheSessionS
 	}
 }
 
-func TestRunningBgSubagentIDs(t *testing.T) {
+func TestRunningBackgroundCards(t *testing.T) {
 	blks := []cagoblocks.ContentBlock{
 		// 后台 subagent(显式): Agent tool_use run_in_background=true + running
 		&cagoblocks.ToolUseBlock{ID: "bg-1", Input: map[string]any{"run_in_background": true}},
@@ -159,20 +162,16 @@ func TestRunningBgSubagentIDs(t *testing.T) {
 		// 后台 Bash: local_bash + run_in_background=true → 纳入
 		&cagoblocks.ToolUseBlock{ID: "bash-bg", Input: map[string]any{"run_in_background": true}},
 		&blocks.SubagentStateBlock{ParentToolCallID: "bash-bg", Kind: "local_bash", Status: "running"},
+		// agrctl send 的卡由派发登记跟踪 → 不纳入
+		&cagoblocks.ToolUseBlock{ID: "send", Input: map[string]any{"run_in_background": true}},
+		&blocks.SubagentStateBlock{ParentToolCallID: "send", Kind: "local_bash", Origin: "agrctl", Status: "running"},
 		// 后台但已完成 → status 非 running → 不纳入
 		&cagoblocks.ToolUseBlock{ID: "done-1", Input: map[string]any{"run_in_background": true}},
 		&blocks.SubagentStateBlock{ParentToolCallID: "done-1", Kind: "local_agent", Status: "completed"},
 	}
-	got := runningBgSubagentIDs(blks)
-	want := map[string]bool{"bg-1": true, "bg-default": true, "bash-bg": true}
-	if len(got) != len(want) {
-		t.Fatalf("want %d ids %v, got %v", len(want), want, got)
-	}
-	for _, id := range got {
-		if !want[id] {
-			t.Fatalf("unexpected id %q in %v (want exactly %v)", id, got, want)
-		}
-	}
+	assert.Equal(t, map[string]bgwork.Kind{
+		"bg-1": bgwork.Agent, "bg-default": bgwork.Agent, "bash-bg": bgwork.Command,
+	}, runningBackgroundCards(blks))
 }
 
 // Given 会话的后台运行集合里有进程 pid 名下的任务, When 这个进程已不在(后台活动 channel 关闭),
@@ -266,4 +265,117 @@ func TestMarkSessionRunning_CarriesBgRunning(t *testing.T) {
 	if !ev.SessionStatus.BgRunning {
 		t.Fatal("want BgRunning=true when bg subagent is active")
 	}
+}
+
+// workRecorder 记下应用级的后台工作事件。
+type workRecorder struct{ got []ChatBackgroundWork }
+
+func (r *workRecorder) Emit(_ context.Context, name string, payload any) {
+	if name == BackgroundWorkEvent {
+		r.got = append(r.got, payload.(ChatBackgroundWork))
+	}
+}
+
+// fakeWorkSource 是一个会报后台工作清单的 runner。
+type fakeWorkSource struct {
+	report func(agentruntime.BackgroundWork)
+}
+
+func (f *fakeWorkSource) ObserveBackgroundWork(_ int64, fn func(agentruntime.BackgroundWork)) bool {
+	f.report = fn
+	return true
+}
+
+func agentItem(id string) bgwork.Item   { return bgwork.Item{ID: id, Kind: bgwork.Agent} }
+func commandItem(id string) bgwork.Item { return bgwork.Item{ID: id, Kind: bgwork.Command} }
+
+// Given 会话的进程报出后台工作清单, When 清单变化, Then 应用级事件带着新的数量;只剩命令时
+// 不算有 AI 在干活;数量没变时不重复通知。
+func TestBackgroundWork_ReportedListDrivesTheSessionAndTheAppEvent(t *testing.T) {
+	rec, src := &workRecorder{}, &fakeWorkSource{}
+	s := &chatSvc{emitter: rec}
+	s.observeBackgroundWork(4, src)
+
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("a"), commandItem("c")}})
+	assert.True(t, s.bgRunningActive(4))
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("b"), commandItem("c")}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{commandItem("c")}})
+	assert.False(t, s.bgRunningActive(4), "只剩命令")
+	src.report(agentruntime.BackgroundWork{ProcessID: 1})
+
+	assert.Equal(t, []ChatBackgroundWork{
+		{SessionID: 4, BgRunning: true, BgAgents: 1, BgCommands: 1},
+		{SessionID: 4, BgCommands: 1},
+		{SessionID: 4},
+	}, rec.got)
+}
+
+// Given 进程自己报清单, Then 它名下的转录卡不再参与判断:漏掉一条完成消息的卡不能让会话一直
+// 显示在跑。不报清单的来源(远程会话,进程身份 0)仍按卡片算。
+func TestBackgroundWork_ReportedListOverridesCardsOfThatProcess(t *testing.T) {
+	s, src := &chatSvc{}, &fakeWorkSource{}
+	s.observeBackgroundWork(4, src)
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("a")}})
+	s.addProcessBgRunning(4, 1, "tu-a")
+	assert.Equal(t, workCounts{agents: 1}, s.workCounts(4), "同一件工作只算一次")
+
+	src.report(agentruntime.BackgroundWork{ProcessID: 1})
+	assert.False(t, s.bgRunningActive(4), "卡还停在运行中,以清单为准")
+
+	s.addBgRunning(4, "remote")
+	assert.True(t, s.bgRunningActive(4))
+}
+
+// Given 会话换过进程, When 旧进程收尾, Then 只清走它自己的;新进程的清单不动。
+func TestBackgroundWork_OldProcessExitKeepsTheNewOnesList(t *testing.T) {
+	s, src := &chatSvc{}, &fakeWorkSource{}
+	s.observeBackgroundWork(4, src)
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("old")}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 2, Items: []bgwork.Item{agentItem("new")}})
+	assert.Equal(t, 2, s.workCounts(4).agents)
+
+	s.clearProcessBgRunning(4, 1)
+	assert.Equal(t, 1, s.workCounts(4).agents)
+}
+
+// Given 一次绑定成卡的 agrctl send, Then 从绑定到子会话交出结果,派出它的会话算有 AI 在干活。
+func TestBackgroundWork_CtlSendCountsUntilItFinishes(t *testing.T) {
+	s := &chatSvc{}
+	w := s.WatchCtlSend(90).(*ctlSendWatch)
+	w.attach(context.Background(), 4, &noopCtlSendSink{})
+	assert.Equal(t, workCounts{agents: 1}, s.workCounts(4))
+
+	w.Finish(context.Background(), CtlSendOutcome{Status: CtlSendCanceled})
+	assert.Equal(t, workCounts{}, s.workCounts(4))
+}
+
+type noopCtlSendSink struct{}
+
+func (*noopCtlSendSink) mirror(context.Context, []agentruntime.Event, string) {}
+func (*noopCtlSendSink) finish(context.Context, int64, CtlSendOutcome)        {}
+
+// 退出确认:主对话已结束但还有 AI 在干活的会话也算;一轮在跑的不重复计;只开着命令的不算。
+func TestCountActiveSessions_IncludesBackgroundAgentsOnce(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	prev := chat_repo.Session()
+	chat_repo.RegisterSession(sessRepo)
+	t.Cleanup(func() { chat_repo.RegisterSession(prev) })
+	sessRepo.EXPECT().CountActive(gomock.Any(), []string{"running", "waiting"}).Return(int64(1), nil)
+	sessRepo.EXPECT().Find(gomock.Any(), int64(1)).Return(&chat_entity.Session{ID: 1, Status: 1, AgentStatus: "running"}, nil)
+	sessRepo.EXPECT().Find(gomock.Any(), int64(2)).Return(&chat_entity.Session{ID: 2, Status: 1, AgentStatus: "idle"}, nil)
+
+	s, src := &chatSvc{}, &fakeWorkSource{}
+	s.addBgRunning(1, "a")
+	s.addBgRunning(2, "b")
+	s.observeBackgroundWork(3, src)
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{commandItem("dev server")}})
+
+	n, err := s.CountActiveSessions(context.Background())
+	assert.NoError(t, err)
+	assert.Equal(t, 2, n)
+}
+
+func TestBackgroundWorkEventWireName(t *testing.T) {
+	assert.Equal(t, "chat:background-work", BackgroundWorkEvent)
 }

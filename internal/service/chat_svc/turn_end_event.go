@@ -42,7 +42,7 @@ func (s *chatSvc) announceTurnEnd(
 	ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message, stream string, end ChatStreamEvent,
 ) {
 	end.Stream, end.LaunchMessageID = stream, msg.ID
-	end.SessionStatus = s.turnEndStatus(sess)
+	end.SessionStatus = s.sessionStatusPatch(sess)
 	s.emitter.Emit(ctx, TurnEndEvent, ChatTurnEnd{SessionID: sess.ID, ChatStreamEvent: end})
 }
 
@@ -54,19 +54,11 @@ func (s *chatSvc) emitUnstreamedTurnEnd(
 ) {
 	// session_status 必须先于终态 emit:前端 chat-streams-host 收到终态立刻 finishStream 删
 	// LiveStream entry → StreamSubscriber 紧接着 unmount,后到的 session_status 收不到。
-	s.emitter.Emit(ctx, stream, ChatStreamEvent{Kind: StreamSessionStatus, SessionStatus: s.turnEndStatus(sess)})
+	s.emitter.Emit(ctx, stream, ChatStreamEvent{Kind: StreamSessionStatus, SessionStatus: s.sessionStatusPatch(sess)})
 	end.Message = chatMessageForEvent(sess, msg)
 	s.emitter.Emit(ctx, stream, end)
 	end.UserMessages = userMessagesForEvent(sess, userMsg)
 	s.announceTurnEnd(ctx, sess, msg, stream, end)
-}
-
-func (s *chatSvc) turnEndStatus(sess *chat_entity.Session) *ChatSessionStatusPatch {
-	return &ChatSessionStatusPatch{
-		AgentStatus:    sess.AgentStatus,
-		NeedsAttention: sess.NeedsAttention,
-		BgRunning:      s.bgRunningActive(sess.ID),
-	}
 }
 
 func userMessagesForEvent(sess *chat_entity.Session, userMsg *chat_entity.Message) []ChatMessage {

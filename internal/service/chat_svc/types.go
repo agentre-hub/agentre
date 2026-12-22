@@ -299,9 +299,12 @@ type ChatStreamUsage struct {
 type ChatSessionStatusPatch struct {
 	AgentStatus    string `json:"agentStatus"`
 	NeedsAttention bool   `json:"needsAttention"`
-	// BgRunning 会话是否有后台 subagent 在跑(run_in_background)。总是带最新值；
-	// 独立于 AgentStatus——后台 subagent 期间 AgentStatus 仍为 idle。见 bg_running.go。
-	BgRunning bool `json:"bgRunning"`
+	// BgRunning 主对话之外是否还有 AI 在干活(子代理、agrctl send 派出的任务)。总是带最新值；
+	// 独立于 AgentStatus——那期间 AgentStatus 仍为 idle。BgAgents / BgCommands 是仍在跑的
+	// 子代理数与仍开着的后台命令数。见 background_work.go。
+	BgRunning  bool `json:"bgRunning"`
+	BgAgents   int  `json:"bgAgents"`
+	BgCommands int  `json:"bgCommands"`
 	// PermissionMode 可选：只在 CLI 通报 permission mode 变更时填（被动 ExitPlanMode 流程）。
 	// 缺省（omitempty）时前端不动 ChatSessionDetail.permissionMode；带值时直接覆盖。
 	PermissionMode string `json:"permissionMode,omitempty"`
@@ -630,6 +633,8 @@ type ChatSessionLite struct {
 	Status         string `json:"status"`
 	NeedsAttention bool   `json:"needsAttention"`
 	BgRunning      bool   `json:"bgRunning"`
+	BgAgents       int    `json:"bgAgents"`
+	BgCommands     int    `json:"bgCommands"`
 	LastMessageAt  int64  `json:"lastMessageAt"`
 	// LastReadAt 由 chat_svc.MarkSessionRead 推进；前端 sidebar 折叠态 attention bubble 用
 	// LastMessageAt > LastReadAt 判定「未读」。
@@ -709,6 +714,8 @@ type ChatSessionDetail struct {
 	// BgRunning 会话是否有后台 subagent 在跑；LoadSession 时从内存 bgRunning map 填充，
 	// 与 session_status 事件同源，让页面重载后状态不丢。
 	BgRunning     bool  `json:"bgRunning"`
+	BgAgents      int   `json:"bgAgents"`
+	BgCommands    int   `json:"bgCommands"`
 	LastMessageAt int64 `json:"lastMessageAt"`
 	LastReadAt    int64 `json:"lastReadAt"`
 	Createtime    int64 `json:"createtime"`

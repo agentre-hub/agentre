@@ -289,11 +289,15 @@ func TestTurnRunFinalize_GivenAStoppedTurnOfAnUnknownProcess_ThenBackgroundTasks
 
 // claimedByProcessBg 报告后台运行集合里 id 是否记在 pid 名下。
 func claimedByProcessBg(s *chatSvc, sessionID int64, id string, pid agentruntime.ProcessID) bool {
-	set := s.bgSet(sessionID)
-	set.mu.Lock()
-	defer set.mu.Unlock()
-	owner, ok := set.ids[id]
-	return ok && owner == pid
+	v, ok := s.backgroundWork.Load(sessionID)
+	if !ok {
+		return false
+	}
+	work := v.(*sessionWork)
+	work.mu.Lock()
+	defer work.mu.Unlock()
+	card, ok := work.cards[id]
+	return ok && card.pid == pid
 }
 
 // sessionBgRunning 交回会话级流上最近一帧 session_status 的后台运行标记;没有这样的帧时 ok 为 false。

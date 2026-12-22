@@ -153,6 +153,7 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	// 跑这一轮的本机进程退出时,收尾它仍拥有的任务卡;这一轮与下面起的 watcher 都处理完
 	// 才收。必须先于 watcher 登记:watcher 的那份消费挂在这里建出的条目上。
 	t.watchProcessExit()
+	t.svc.observeBackgroundWork(t.sess.ID, t.runner)
 	// runtime 若支持「自主续轮」(claudecode / remote claudecode 在 run_in_background
 	// 任务完成后**自主**跑一轮),惰性起每会话 watcher 把它落成纯 assistant 轮。session
 	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;按会话 + 进程
@@ -751,12 +752,8 @@ func (t *turnRun) finalize(ctx context.Context) {
 		fields = append(fields, chatRuntimeErrorLogFields(stopErr)...)
 		logger.Ctx(finalCtx).Info("chat_svc.runTurn: session status emit", fields...)
 		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind: StreamSessionStatus,
-			SessionStatus: &ChatSessionStatusPatch{
-				AgentStatus:    t.sess.AgentStatus,
-				NeedsAttention: t.sess.NeedsAttention,
-				BgRunning:      t.svc.bgRunningActive(t.sess.ID),
-			},
+			Kind:          StreamSessionStatus,
+			SessionStatus: t.svc.sessionStatusPatch(t.sess),
 		})
 	}
 
