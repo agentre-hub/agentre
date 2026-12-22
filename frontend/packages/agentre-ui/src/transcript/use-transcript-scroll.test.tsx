@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   COLLAPSED_RESTORE_GUARD_MS,
+  COLLAPSED_RESTORE_POLL_MS,
   __resetChatPanelScrollStateForTesting,
   computeTopVisibleAnchor,
   isCollapsedBelowGuard,
@@ -224,12 +225,13 @@ function Harness(props: HarnessProps) {
 function scroller(
   container: HTMLElement,
   scrollHeight: () => number = () => 4_000,
+  clientHeight: () => number = () => CLIENT_HEIGHT,
 ): HTMLElement {
   const el = container.querySelector("section");
   if (!el) throw new Error("scroller not found");
   Object.defineProperty(el, "clientHeight", {
     configurable: true,
-    get: () => CLIENT_HEIGHT,
+    get: clientHeight,
   });
   Object.defineProperty(el, "scrollHeight", {
     configurable: true,
@@ -493,7 +495,7 @@ describe("useTranscriptScroll", () => {
     expect(anchors.length).toBe(tries + 1);
   });
 
-  it("Given a tab resumes while the virtualized height is collapsed, Then it suppresses paint, ignores the collapsed scroll and restores once the height recovers", async () => {
+  it("Given a tab resumes while the virtualized height is collapsed, Then it stays visible, ignores the collapsed scroll and restores once the height recovers", async () => {
     let height = 8_392;
     const view = render(<Harness tabKey="tab-collapse" />);
     const el = scroller(view.container, () => height);
@@ -514,7 +516,7 @@ describe("useTranscriptScroll", () => {
     });
     view.rerender(<Harness tabKey="tab-collapse" />);
 
-    expect(el.style.visibility).toBe("hidden");
+    expect(el.style.visibility).toBe("");
 
     // 塌陷高度上的滚动事件不许覆盖存好的位置。
     act(() => {
@@ -535,13 +537,12 @@ describe("useTranscriptScroll", () => {
     expect(el.style.visibility).toBe("");
   });
 
-  it("Given the transcript is suppressed while requestAnimationFrame never fires, When the guard deadline elapses, Then it stops suppressing without waiting for a user scroll", async () => {
-    // 窗口被遮挡 / 不在前台时 WebView 会整段停掉 rAF(本地实测 Chromium 停过 6.4s),
-    // 而 setTimeout 只被钳到 ~1s。期限只在 rAF 循环里被比较时,转录区就会无限期
-    // 停在 visibility:hidden,只有用户滚一下才解除。
+  it("Given the content really got shorter while the tab was hidden, When the tab resumes, Then the transcript is visible at once and user scrolls are saved again after the guard deadline", async () => {
+    // 高度变矮未必是塌陷:隐藏期间压缩折叠了旧消息,内容就是短了、不会再长回来。
+    // 这时候把转录区藏起来等「恢复」,用户看到的是整整 COLLAPSED_RESTORE_GUARD_MS 的白屏。
     vi.useFakeTimers();
     let height = 8_392;
-    const view = render(<Harness tabKey="tab-raf-starved" />);
+    const view = render(<Harness tabKey="tab-real-shrink" />);
     const el = scroller(view.container, () => height);
 
     act(() => {
@@ -552,23 +553,80 @@ describe("useTranscriptScroll", () => {
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", () => {});
 
-    view.rerender(<Harness active={false} tabKey="tab-raf-starved" />);
+    view.rerender(<Harness active={false} tabKey="tab-real-shrink" />);
     act(() => {
-      height = 200;
-      el.scrollTop = 0;
+      height = 2_480;
+      el.scrollTop = 2_000;
     });
-    view.rerender(<Harness tabKey="tab-raf-starved" />);
+    view.rerender(<Harness tabKey="tab-real-shrink" />);
 
-    expect(el.style.visibility).toBe("hidden");
+    expect(el.style.visibility).toBe("");
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COLLAPSED_RESTORE_GUARD_MS + 100);
     });
+    act(() => {
+      el.scrollTop = 1_000;
+      fireEvent.scroll(el);
+    });
 
     expect(el.style.visibility).toBe("");
+    expect(loadTranscriptScrollState("tab-real-shrink")).toMatchObject({
+      atBottom: false,
+      scrollTop: 1_000,
+    });
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("Given a bottom-pinned tab whose viewport grew while hidden, When it resumes, Then it pins to the new bottom at once and honours a scroll up well before the guard deadline", () => {
+    // 隐藏期间放大窗口 / 收起底部工具窗:内容没变,只是视口高了 300,maxScrollTop 随之
+    // 少 300。那不是塌陷 —— 判成塌陷的话,接下来 3 秒里用户的上滚全被当噪声丢掉。
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    try {
+      let viewport = CLIENT_HEIGHT;
+      const view = render(<Harness tabKey="tab-viewport-grew" />);
+      const el = scroller(
+        view.container,
+        () => 8_392,
+        () => viewport,
+      );
+      act(() => {
+        el.scrollTop = 7_912;
+        fireEvent.scroll(el);
+      });
+
+      view.rerender(<Harness active={false} tabKey="tab-viewport-grew" />);
+      viewport = CLIENT_HEIGHT + 300;
+      view.rerender(<Harness tabKey="tab-viewport-grew" />);
+
+      expect(el.style.visibility).toBe("");
+      expect(el.scrollTop).toBe(7_612);
+      expect(loadTranscriptScrollState("tab-viewport-grew")).toEqual({
+        atBottom: true,
+        scrollTop: 7_612,
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(COLLAPSED_RESTORE_POLL_MS);
+      });
+      act(() => {
+        el.scrollTop = 7_000;
+        fireEvent.scroll(el);
+      });
+      expect(queryPill()).not.toBeNull();
+      expect(loadTranscriptScrollState("tab-viewport-grew")).toMatchObject({
+        atBottom: false,
+        scrollTop: 7_000,
+      });
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Given a tab resumes with the virtualized height still intact, Then it never suppresses paint at all", () => {
@@ -592,9 +650,9 @@ describe("useTranscriptScroll", () => {
     expect(height).toBe(8_392);
   });
 
-  it("Given the height is collapsed and requestAnimationFrame never fires, When the height recovers, Then paint resumes without waiting out the whole deadline", async () => {
-    // 高度确实塌陷时仍要抑制,但销账不能只挂在 rAF 上:rAF 停摆时转录区会一直
-    // 空到 3s 期限。定时器要按固定节拍复查销账条件,而不只是到点兜底。
+  it("Given the height is collapsed and requestAnimationFrame never fires, When the height recovers, Then the position is restored without waiting out the whole deadline", async () => {
+    // 销账不能只挂在 rAF 上:rAF 停摆时位置会一直等到 3s 期限也恢复不了。
+    // 定时器要按固定节拍复查销账条件,而不只是到点兜底。
     vi.useFakeTimers();
     let height = 8_392;
     const view = render(<Harness tabKey="tab-raf-poll" />);
@@ -614,7 +672,6 @@ describe("useTranscriptScroll", () => {
       el.scrollTop = 0;
     });
     view.rerender(<Harness tabKey="tab-raf-poll" />);
-    expect(el.style.visibility).toBe("hidden");
 
     act(() => {
       height = 8_392;
@@ -623,7 +680,6 @@ describe("useTranscriptScroll", () => {
       await vi.advanceTimersByTimeAsync(COLLAPSED_RESTORE_GUARD_MS / 10);
     });
 
-    expect(el.style.visibility).toBe("");
     expect(el.scrollTop).toBe(7_912);
     vi.clearAllTimers();
     vi.useRealTimers();
@@ -744,42 +800,6 @@ describe("useTranscriptScroll", () => {
         vi.advanceTimersByTime(200);
       });
 
-      expect(el.style.visibility).toBe("");
-    } finally {
-      vi.clearAllTimers();
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("Given a tab is paint-suppressed while collapsed, When it becomes inactive again before height recovers, Then visibility suppression is cleared", () => {
-    vi.useFakeTimers();
-    try {
-      let height = 8_392;
-      const view = render(<Harness tabKey="tab-hide-while-suppressed" />);
-      const el = scroller(view.container, () => height);
-
-      act(() => {
-        el.scrollTop = 7_912;
-        fireEvent.scroll(el);
-      });
-
-      vi.stubGlobal("requestAnimationFrame", () => 1);
-      vi.stubGlobal("cancelAnimationFrame", () => {});
-
-      view.rerender(
-        <Harness active={false} tabKey="tab-hide-while-suppressed" />,
-      );
-      act(() => {
-        height = 200;
-        el.scrollTop = 0;
-      });
-      view.rerender(<Harness active tabKey="tab-hide-while-suppressed" />);
-      expect(el.style.visibility).toBe("hidden");
-
-      view.rerender(
-        <Harness active={false} tabKey="tab-hide-while-suppressed" />,
-      );
       expect(el.style.visibility).toBe("");
     } finally {
       vi.clearAllTimers();

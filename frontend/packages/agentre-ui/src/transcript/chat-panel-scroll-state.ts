@@ -21,7 +21,7 @@ export type ScrollMetrics = {
 
 /**
  * 折叠恢复守卫:tab 切回时虚拟器的总高会先塌陷一瞬,此期间的滚动事件与跟随都
- * 不算数。minMaxScrollTop 是"高度算恢复了"的门槛,until 是这次抑制的期限。
+ * 不算数。minMaxScrollTop 是"高度算恢复了"的门槛,until 是这次守卫的期限。
  */
 export type CollapsedScrollRestoreGuard = TranscriptScrollState & {
   key: string;
@@ -36,8 +36,8 @@ export const COLLAPSED_RESTORE_GUARD_MS = 3_000;
  * 折叠恢复守卫的复查节拍。
  *
  * 销账条件("总高恢复了")本来只在 rAF 收敛循环里被比较,而 WKWebView / 被遮挡的
- * 窗口会让 rAF 整段停摆(见 use-transcript-scroll 的 armCollapsedScrollRestore),
- * 于是抑制只能等 COLLAPSED_RESTORE_GUARD_MS 到点 —— 用户看到整整 3 秒空屏。
+ * 窗口会让 rAF 整段停摆(见 use-transcript-scroll 的 startCollapsedRestoreTimer),
+ * 于是守卫只能等 COLLAPSED_RESTORE_GUARD_MS 到点,位置迟迟恢复不了。
  * 定时器因此改成按这个节拍复查,而不只是到点兜底:后台节流最多把它钳到 ~1s 量级,
  * 仍远好于干等 3s。
  */

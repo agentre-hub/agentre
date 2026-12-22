@@ -3291,7 +3291,7 @@ describe("ChatPanel · transcript scroll restoration", () => {
       <ChatPanel active sessionId={42} scrollStateKey="chat-tab-raf-restore" />,
     );
 
-    expect(scroller.style.visibility).toBe("hidden");
+    expect(scroller.style.visibility).toBe("");
 
     act(() => {
       height = 8_392;
@@ -3303,7 +3303,7 @@ describe("ChatPanel · transcript scroll restoration", () => {
     expect(scroller.style.visibility).toBe("");
   });
 
-  it("Given the transcript is suppressed for restore while requestAnimationFrame never fires, When the guard deadline elapses, Then it stops suppressing without waiting for a user scroll", async () => {
+  it("Given the height is collapsed and requestAnimationFrame never fires, When the tab resumes, Then the transcript is never hidden", async () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.clearAllTimers();
@@ -3327,8 +3327,7 @@ describe("ChatPanel · transcript scroll restoration", () => {
     });
 
     // 窗口被遮挡 / 不在前台时 WebView 会整段停掉 rAF(本地实测 Chromium 停过 6.4s),
-    // 而 setTimeout 只被钳到 ~1s。恢复循环只挂 rAF 时,期限就永远等不到被检查 ——
-    // 转录区无限期停在 visibility:hidden,只有用户滚一下才解除。
+    // 而 setTimeout 只被钳到 ~1s。转录区的可见性不许依赖其中任何一个。
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", () => {});
 
@@ -3347,7 +3346,7 @@ describe("ChatPanel · transcript scroll restoration", () => {
       <ChatPanel active sessionId={42} scrollStateKey="chat-tab-raf-starved" />,
     );
 
-    expect(scroller.style.visibility).toBe("hidden");
+    expect(scroller.style.visibility).toBe("");
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(COLLAPSED_RESTORE_GUARD_MS + 100);
