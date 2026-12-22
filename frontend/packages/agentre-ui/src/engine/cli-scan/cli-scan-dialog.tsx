@@ -53,6 +53,8 @@ export function CLIScanDialog({
   const [failures, setFailures] = React.useState<
     Partial<Record<ScannableRuntime, string>>
   >({});
+  // 这个对话框里已经建出来的：清单重拉失败时 profiles 还是旧的，不能再建第二份。
+  const [created, setCreated] = React.useState<EngineProfileView[]>([]);
   // 只认最后一次扫描的结果。
   const scanSeq = React.useRef(0);
 
@@ -77,7 +79,7 @@ export function CLIScanDialog({
   const online = anyDeviceOnline(devices);
   // 在线的全都没答上来就是整次扫描失败：没问到，不能说成没装。
   const answered = devices.some((device) => device.status === "scanned");
-  const rows = answered ? cliScanRows(devices, profiles) : [];
+  const rows = answered ? cliScanRows(devices, [...profiles, ...created]) : [];
   const selected = rows
     .filter((row) => row.status === "new" && !unticked.has(row.type))
     .map((row) => row.type);
@@ -104,11 +106,12 @@ export function CLIScanDialog({
     const failed: Partial<Record<ScannableRuntime, string>> = {};
     for (const type of selected) {
       try {
-        await createScannedProfile(
+        const profile = await createScannedProfile(
           ports,
           type,
           t(`engineProfiles.backendType.${type}.label`),
         );
+        setCreated((prev) => [...prev, profile]);
       } catch (err) {
         failed[type] = messageFromError(err, t);
       }

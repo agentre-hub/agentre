@@ -15,6 +15,7 @@ package sync_svc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -242,30 +243,40 @@ func (s *service) getLastErr() string {
 // 谁」的判据，且必须与账号键来自同一次读，否则一次并发的登录/登出会让两者错配。
 //
 // 账号键取不到（DB 出错）时按未登录处置：这一轮什么都不做，下一轮再试——拿一个
-// 猜的键去动归属，比停一轮糟得多。
+// 猜的键去动归属，比停一轮糟得多。要分清「没登录」与「读不出来」的用 lookupAccount。
 func (s *service) account(ctx context.Context) (accountID, deviceID int64, fingerprint devicefp.Carrier, serverURL string, ok bool) {
-	row, err := server_state_repo.ServerState().Get(ctx)
+	accountID, deviceID, fingerprint, serverURL, err := s.lookupAccount(ctx)
 	if err != nil {
-		logger.Ctx(ctx).Warn("sync_svc.account: read server state failed", zap.Error(err))
+		logger.Ctx(ctx).Warn("sync_svc.account: resolve account failed", zap.Error(err))
 		return 0, 0, "", "", false
 	}
+	return accountID, deviceID, fingerprint, serverURL, accountID != 0
+}
+
+// lookupAccount 是 account 的完整回答：accountID 为 0 且没有错误 = 未登录。
+func (s *service) lookupAccount(ctx context.Context) (accountID, deviceID int64, fingerprint devicefp.Carrier, serverURL string, err error) {
+	row, err := server_state_repo.ServerState().Get(ctx)
+	if err != nil {
+		return 0, 0, "", "", fmt.Errorf("read server state: %w", err)
+	}
 	if row == nil || !row.IsLoggedIn() {
-		return 0, 0, "", "", false
+		return 0, 0, "", "", nil
 	}
 	accounts := sync_account_repo.SyncAccount()
 	if accounts == nil {
 		// 仓储没装配 = 整个应用没 bootstrap（单机构建 / 只关心本地写入的单测）。
 		// 与 Notify 未装配时是空操作同一条口径：这一轮什么都不做。
-		return 0, 0, "", "", false
+		return 0, 0, "", "", nil
 	}
 	url := normalizeServerURL(row.ServerURL)
 	key, err := accounts.EnsureKey(ctx, url, row.ServerUserID)
-	if err != nil || key == 0 {
-		logger.Ctx(ctx).Warn("sync_svc.account: resolve local account key failed",
-			zap.String("serverURL", url), zap.Error(err))
-		return 0, 0, "", "", false
+	if err != nil {
+		return 0, 0, "", "", fmt.Errorf("resolve local account key for %s: %w", url, err)
 	}
-	return key, row.DeviceID, row.DeviceFingerprint, url, true
+	if key == 0 {
+		return 0, 0, "", "", fmt.Errorf("no local account key for %s", url)
+	}
+	return key, row.DeviceID, row.DeviceFingerprint, url, nil
 }
 
 // Start 起 30 秒周期的轮询（R3），同一个节奏也驱动本机路径的整份快照上报（R16）。

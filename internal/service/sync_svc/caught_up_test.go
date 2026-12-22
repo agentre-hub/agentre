@@ -7,7 +7,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
+	"github.com/agentre-hub/agentre/internal/repository/server_state_repo/mock_server_state_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -47,4 +50,17 @@ func TestStatus_GivenAnotherAccountCaughtUp_ThenThisAccountIsNot(t *testing.T) {
 	assert.False(t, caughtUp(t, h), "当前账号是 7")
 	h.svc.markCaughtUp(7)
 	assert.True(t, caughtUp(t, h))
+}
+
+// 未登录与「读不出登录状态」是两回事：报成未登录，启动时的自动添加就会把还没拉完的账号
+// 当成空账号，再建一套配置。
+func TestStatus_GivenTheSignInStateCannotBeRead_ThenItIsAnErrorNotSignedOut(t *testing.T) {
+	h := newHarness(t, true)
+	broken := mock_server_state_repo.NewMockServerStateRepo(gomock.NewController(t))
+	broken.EXPECT().Get(gomock.Any()).Return(nil, errors.New("database is locked")).AnyTimes()
+	server_state_repo.RegisterServerState(broken)
+
+	_, err := h.svc.Status(context.Background())
+
+	assert.ErrorContains(t, err, "database is locked")
 }

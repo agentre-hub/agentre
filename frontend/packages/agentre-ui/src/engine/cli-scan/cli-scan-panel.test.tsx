@@ -164,6 +164,32 @@ describe("Scan CLIs dialog", () => {
     );
   });
 
+  it("Given the list cannot be read back after a partial failure, When added again, Then the runtime that was created is not created twice", async () => {
+    const h = host([profile({ type: "piagent", name: "Pi" })]);
+    const dialog = await openScan(h.ports);
+    await within(dialog).findByRole("checkbox", { name: "Codex CLI" });
+    // 第一份建成后断网：第二份建不出来，清单也重拉不回来。
+    const create = h.create.getMockImplementation()!;
+    h.create
+      .mockImplementationOnce(create)
+      .mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(h.ports.listEngineProfiles).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    const add = within(dialog).getByRole("button", { name: "Add" });
+    await userEvent.click(add);
+    await within(dialog).findByText(/Not added/);
+
+    await userEvent.click(add);
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(h.create.mock.calls.map(([input]) => input.type)).toEqual([
+      "claudecode",
+      "codex",
+      "codex",
+    ]);
+  });
+
   it("Given no device could be scanned, Then the dialog does not claim the CLIs are missing", async () => {
     const h = host([profile({})], [devBox]);
     const dialog = await openScan(h.ports);

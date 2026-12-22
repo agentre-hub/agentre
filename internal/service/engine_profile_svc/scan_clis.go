@@ -110,7 +110,7 @@ func (s *engineDeviceSvc) scanRemoteCLIs(ctx context.Context, deviceID int64, ou
 	}
 }
 
-// scannableRemotes 列出已配对的远程设备，去掉本机自己。
+// scannableRemotes 列出已配对的远程设备，去掉本机自己与已从账号移除的（设备页也不再列它们）。
 func scannableRemotes(ctx context.Context) ([]*remote_device_svc.DeviceView, error) {
 	rds := remote_device_svc.Default()
 	if rds == nil {
@@ -124,9 +124,10 @@ func scannableRemotes(ctx context.Context) ([]*remote_device_svc.DeviceView, err
 	self, _ := rds.DeviceFingerprint()
 	out := make([]*remote_device_svc.DeviceView, 0, len(views))
 	for _, view := range views {
-		if view != nil && (self == "" || view.DaemonFingerprint != self) {
-			out = append(out, view)
+		if view == nil || view.LeftAccount || (self != "" && view.DaemonFingerprint == self) {
+			continue
 		}
+		out = append(out, view)
 	}
 	return out, nil
 }

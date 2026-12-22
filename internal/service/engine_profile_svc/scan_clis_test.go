@@ -144,6 +144,20 @@ func TestScanCLIs_GivenOnlineOfflineAndBrokenDevices_WhenScanningAll_ThenEachRep
 	assert.Equal(t, map[int64]bool{1: true, 3: true}, remote.dialed, "离线设备与本机自己不拨号")
 }
 
+func TestScanCLIs_GivenADeviceThatLeftTheAccount_WhenScanningAll_ThenItIsNotListed(t *testing.T) {
+	pinLocalCLI(t, executable(t), nil)
+	installDevices(t, []*remote_device_svc.DeviceView{
+		{ID: 1, Name: "removed", DaemonFingerprint: "sha256:removed", LeftAccount: true},
+		{ID: 2, Name: "build", DaemonFingerprint: "sha256:build", Online: true},
+	}, nil)
+
+	resp, err := (&engineDeviceSvc{remoteCLI: &scanRemote{find: onlyCodex}}).ScanCLIs(context.Background(), &ScanCLIsRequest{})
+
+	require.NoError(t, err)
+	require.Len(t, resp.Devices, 2, "已从账号移除的设备不该报成「离线，未扫描」")
+	assert.Equal(t, "build", resp.Devices[1].Name)
+}
+
 func TestScanCLIs_GivenThisMachineCannotBeRead_WhenScanningAll_ThenRemoteResultsAreStillReturned(t *testing.T) {
 	pinLocalCLI(t, "", errors.New("db is locked"))
 	installDevices(t, []*remote_device_svc.DeviceView{{ID: 1, Name: "build", DaemonFingerprint: "sha256:build", Online: true}}, nil)

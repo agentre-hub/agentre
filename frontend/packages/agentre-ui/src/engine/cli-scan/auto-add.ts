@@ -89,7 +89,7 @@ export function useAutoAddEngineProfiles(
     autoAddEngineProfiles(latest.current.ports, (type) =>
       latest.current.t(`engineProfiles.backendType.${type}.label`),
     ).then(finish, (err: unknown) => {
-      // 不打扰用户：页头仍有手动入口，下次打开也会再试。
+      // 不打扰用户：清单仍为空时可以手动新建，下次打开也会再试。
       console.warn("engine profile auto-add failed", err);
       finish(null);
     });
