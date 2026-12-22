@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import {
   parseReviewMessage,
@@ -28,6 +29,7 @@ export function ChatReviewMessage({
   className,
 }: ChatReviewMessageProps) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const [showRaw, setShowRaw] = React.useState(false);
 
   const parsed = React.useMemo(
@@ -91,7 +93,10 @@ export function ChatReviewMessage({
           data-review-short-id={parsed.reviewShortId}
           data-thread-short-id={parsed.threadShortId ?? ""}
           onClick={() => onOpenReview?.(parsed)}
-          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-primary-soft px-2 py-0.5 font-mono text-2xs font-medium text-primary-text transition-colors hover:bg-primary/20 focus-visible:focus-outline"
+          className={cn(
+            isTouch && TOUCH_HIT_AREA,
+            "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-primary-soft px-2 py-0.5 font-mono text-2xs font-medium text-primary-text transition-colors hover:bg-primary/20 focus-visible:focus-outline",
+          )}
         >
           <GitPullRequestArrow className="size-3 shrink-0" aria-hidden="true" />
           <span className="truncate">{refLabel}</span>
@@ -118,7 +123,10 @@ export function ChatReviewMessage({
           data-testid="chat-review-toggle-raw"
           aria-expanded={showRaw}
           onClick={() => setShowRaw((v) => !v)}
-          className="inline-flex cursor-pointer items-center gap-1 text-2xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-outline"
+          className={cn(
+            isTouch && TOUCH_HIT_AREA,
+            "inline-flex cursor-pointer items-center gap-1 text-2xs text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-outline",
+          )}
         >
           {showRaw ? (
             <ChevronDown className="size-3" aria-hidden="true" />

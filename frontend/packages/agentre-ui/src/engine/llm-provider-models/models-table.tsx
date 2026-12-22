@@ -1,6 +1,8 @@
 // 模型表：8 列表头 + 每行一个模型。行内承担的判断全在这里 ——
 // 默认模型不可停用也不可删除、被引用数、本次会话内的「已通过」徽标，以及选中态下
 // 那条「能不能删」的行内结论。选择集合由工作区持有，这里只上报变化。
+// 列宽固定、模型名吃剩下的宽度并截断：再长的 ID 也不会把默认 / 启用 / 操作顶出去。
+// 容器变窄时先收上下文与输出，再收引用数，最后把「测试」留给「更多」菜单。
 import {
   Loader2,
   MoreHorizontal,
@@ -79,11 +81,11 @@ export function ModelsTable({
   return (
     <Table
       aria-label={t("llmProviders.modelsTable.ariaLabel")}
-      className="min-w-[560px] @min-[560px]:min-w-0"
+      className="table-fixed"
     >
       <TableHeader>
         <TableRow className="bg-secondary">
-          <TableHead className="w-[40px] px-4">
+          <TableHead className="w-[40px] px-4 @max-[460px]:w-[36px] @max-[460px]:pl-3">
             <Checkbox
               aria-label={t("llmProviders.modelsTable.selectAll")}
               checked={allVisibleSelected}
@@ -96,25 +98,25 @@ export function ModelsTable({
               }}
             />
           </TableHead>
-          <TableHead className="px-4 font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <TableHead className="px-4 @max-[460px]:px-2 font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("llmProviders.modelsTable.model")}
           </TableHead>
-          <TableHead className="w-[88px] @max-[640px]:hidden font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <TableHead className="w-[72px] @max-[720px]:hidden font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("llmProviders.modelsTable.context")}
           </TableHead>
-          <TableHead className="w-[88px] @max-[640px]:hidden font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <TableHead className="w-[92px] @max-[720px]:hidden font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("llmProviders.modelsTable.maxOutput")}
           </TableHead>
-          <TableHead className="w-[64px] font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <TableHead className="w-[92px] @max-[560px]:hidden font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("llmProviders.modelsTable.references")}
           </TableHead>
-          <TableHead className="w-[64px] font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <TableHead className="w-[68px] @max-[460px]:w-[54px] @max-[460px]:px-1 @max-[460px]:tracking-normal font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("llmProviders.modelsTable.default")}
           </TableHead>
-          <TableHead className="w-[56px] font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <TableHead className="w-[64px] @max-[460px]:w-[48px] @max-[460px]:px-1 @max-[460px]:tracking-normal font-mono text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t("llmProviders.modelsTable.enableColumn")}
           </TableHead>
-          <TableHead className="w-[88px]" />
+          <TableHead className="w-[110px] @max-[460px]:w-[70px]" />
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -138,7 +140,7 @@ export function ModelsTable({
                 !model.enabled && "opacity-55",
               )}
             >
-              <TableCell className="px-4 py-2.5">
+              <TableCell className="px-4 py-2.5 @max-[460px]:pl-3">
                 <Checkbox
                   aria-label={t("llmProviders.modelsTable.selectModel", {
                     model: model.modelId,
@@ -149,22 +151,25 @@ export function ModelsTable({
                   }
                 />
               </TableCell>
-              <TableCell className="px-4 py-2.5">
+              <TableCell className="overflow-hidden px-4 py-2.5 @max-[460px]:px-2">
                 <div className="flex min-w-0 items-start gap-2">
                   <LlmModelLogo
                     providerType={provider.type}
                     providerName={provider.name}
                     baseUrl={provider.baseUrl}
                     model={model.modelId}
-                    className="mt-0.5 size-4"
+                    className="mt-0.5 size-4 @max-[460px]:hidden"
                   />
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate text-xs">
+                      <span
+                        className="truncate text-xs"
+                        title={model.name || model.modelId}
+                      >
                         {model.name || model.modelId}
                       </span>
                       {isDefault ? (
-                        <span className="shrink-0 rounded-sm bg-primary-soft px-1.5 py-0.5 text-2xs font-medium text-primary-text">
+                        <span className="shrink-0 @max-[460px]:hidden rounded-sm bg-primary-soft px-1.5 py-0.5 text-2xs font-medium text-primary-text">
                           {t("llmProviders.modelsTable.defaultBadge")}
                         </span>
                       ) : null}
@@ -175,7 +180,10 @@ export function ModelsTable({
                       )}
                     </span>
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate font-mono text-2xs text-muted-foreground">
+                      <span
+                        className="truncate font-mono text-2xs text-muted-foreground"
+                        title={model.modelId}
+                      >
                         {model.modelId}
                       </span>
                       <TextOnlyBadge textOnly={model.textOnly} />
@@ -193,7 +201,7 @@ export function ModelsTable({
                     {selected.has(model.id) ? (
                       <span
                         className={cn(
-                          "text-2xs",
+                          "whitespace-normal text-2xs",
                           del.kind === "default"
                             ? "text-destructive-text"
                             : refCount > 0
@@ -216,18 +224,18 @@ export function ModelsTable({
                   </div>
                 </div>
               </TableCell>
-              <TableCell className="py-2.5 @max-[640px]:hidden font-mono text-2xs text-muted-foreground">
+              <TableCell className="py-2.5 @max-[720px]:hidden font-mono text-2xs text-muted-foreground">
                 {model.contextWindow > 0
                   ? formatTokens(model.contextWindow)
                   : "—"}
               </TableCell>
-              <TableCell className="py-2.5 @max-[640px]:hidden font-mono text-2xs text-muted-foreground">
+              <TableCell className="py-2.5 @max-[720px]:hidden font-mono text-2xs text-muted-foreground">
                 {model.maxOutput > 0 ? formatTokens(model.maxOutput) : "—"}
               </TableCell>
-              <TableCell className="py-2.5 font-mono text-2xs text-muted-foreground">
+              <TableCell className="py-2.5 @max-[560px]:hidden font-mono text-2xs text-muted-foreground">
                 {refCount > 0 ? refCount : "—"}
               </TableCell>
-              <TableCell className="py-2.5">
+              <TableCell className="py-2.5 @max-[460px]:px-1">
                 <RadioGroup
                   value={isDefault ? model.modelKey : ""}
                   onValueChange={() => onSetDefault(model)}
@@ -249,7 +257,7 @@ export function ModelsTable({
                   />
                 </RadioGroup>
               </TableCell>
-              <TableCell className="py-2.5">
+              <TableCell className="py-2.5 @max-[460px]:px-1">
                 <Switch
                   checked={model.enabled}
                   disabled={!canDisable}
@@ -265,13 +273,13 @@ export function ModelsTable({
                   })}
                 />
               </TableCell>
-              <TableCell className="px-4 py-2.5">
+              <TableCell className="px-3 py-2.5 @max-[460px]:px-2">
                 <div className="flex justify-end gap-1">
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    className="size-[26px] text-muted-foreground"
+                    className="size-[26px] @max-[460px]:hidden text-muted-foreground"
                     aria-label={t("llmProviders.modelsTable.testModelNamed", {
                       model: model.modelId,
                     })}
@@ -322,7 +330,21 @@ export function ModelsTable({
                         <MoreHorizontal data-icon="only" aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
+                    <DropdownMenuContent align="end" className="max-w-80">
+                      <DropdownMenuItem
+                        disabled={testingModelId === model.id}
+                        onSelect={() => onTestModel(model)}
+                      >
+                        <SendHorizontal
+                          className="size-3.5"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          {t("llmProviders.modelsTable.testModelNamed", {
+                            model: model.modelId,
+                          })}
+                        </span>
+                      </DropdownMenuItem>
                       <DropdownMenuItem
                         variant="destructive"
                         disabled={deleteBlocked}
@@ -330,9 +352,11 @@ export function ModelsTable({
                         title={deleteBlockedReason}
                       >
                         <Trash2 className="size-3.5" aria-hidden="true" />
-                        {t("llmProviders.modelsTable.deleteModelNamed", {
-                          model: model.modelId,
-                        })}
+                        <span className="truncate">
+                          {t("llmProviders.modelsTable.deleteModelNamed", {
+                            model: model.modelId,
+                          })}
+                        </span>
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>

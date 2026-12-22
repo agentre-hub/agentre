@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
+import { FailureDetail } from "../transcript/failure-detail";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -27,7 +28,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from "../ui/popover";
 import {
   Select,
   SelectContent,
@@ -35,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
+import { useTouch } from "../ui/touch";
 
 import { authorWork } from "./agent-work";
 import { AttachmentComposer, hasUnsentAttachment } from "./attachments";
@@ -46,8 +53,11 @@ import {
   useHostLabel,
 } from "./bits";
 import { effectiveChecklistMark } from "./checklist-rows";
+import { FailureText, useDescribeFailure } from "./failure";
+import { useReviewInputDrafts, type ReviewInputValue } from "./input-drafts";
 import { extractMentionAgentIds } from "./mentions";
 import { useAnchorLabel, useAnchorTargetName } from "./thread";
+import { TOUCH_ICON_BUTTON, TOUCH_TALL_BUTTON } from "./touch-classes";
 import type {
   ActionResult,
   AgentWork,
@@ -57,38 +67,97 @@ import type {
   MergeRefusal,
   ReviewAgent,
   ReviewDetail,
+  ReviewFailure,
   ReviewPorts,
   ReviewThread,
   UpstreamErrorCode,
 } from "./types";
 
+const EMPTY_FORM = { text: "", attachments: [] as Attachment[], fixer: "" };
+
 export type SubmitState = ReturnType<typeof useSubmitState>;
 
-/** 写了一半的意见、附件、选好的修改人、开没开——放在详情页这一层，切页签 / 失败都不丢。 */
+type SavedForm = ReviewInputValue & { fixer?: string };
+
+/** 写了一半的意见、附件、选好的修改人、开没开——按审阅随写随存，切页签 / 失败 / 离开都不丢。 */
 export function useSubmitState(
   r: ReviewDetail | undefined,
   ports: ReviewPorts,
   viewedRound?: number,
 ) {
   const { t } = useUiTranslation();
-  const [summary, setSummary] = React.useState("");
-  const [attachments, setAttachments] = React.useState<Attachment[]>([]);
-  const [fixer, setFixer] = React.useState("");
+  const [form, setForm] = React.useState<Required<SavedForm>>(EMPTY_FORM);
+  const { text: summary, attachments, fixer } = form;
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<ReviewFailure | null>(null);
+  const describeFailure = useDescribeFailure(ports);
   const [agents, setAgents] = React.useState<ReviewAgent[]>([]);
   const pickedMentionsRef = React.useRef<Map<string, string>>(new Map());
 
   const reviewId = r?.id;
+  const drafts = useReviewInputDrafts(ports, reviewId);
+  const draftsRef = React.useRef(drafts);
+  const formRef = React.useRef(form);
+  const patchForm = React.useCallback(
+    (
+      patch:
+        | Partial<Required<SavedForm>>
+        | ((prev: Required<SavedForm>) => Partial<Required<SavedForm>>),
+    ) => {
+      const prev = formRef.current;
+      const next = {
+        ...prev,
+        ...(typeof patch === "function" ? patch(prev) : patch),
+      };
+      formRef.current = next;
+      setForm(next);
+      draftsRef.current.write<SavedForm>("submit", "form", next);
+    },
+    [],
+  );
+  const setSummary = React.useCallback(
+    (next: string | ((prev: string) => string)) =>
+      patchForm((prev) => ({
+        text: typeof next === "function" ? next(prev.text) : next,
+      })),
+    [patchForm],
+  );
+  const setFixer = React.useCallback(
+    (id: string) => patchForm({ fixer: id }),
+    [patchForm],
+  );
+  const setAttachments = React.useCallback(
+    (next: Attachment[] | ((prev: Attachment[]) => Attachment[])) =>
+      patchForm((prev) => ({
+        attachments: typeof next === "function" ? next(prev.attachments) : next,
+      })),
+    [patchForm],
+  );
+
   React.useEffect(() => {
-    setSummary("");
-    setAttachments([]);
-    setFixer("");
+    draftsRef.current = drafts;
+    const saved = drafts.read<SavedForm>("submit", "form");
+    formRef.current = saved
+      ? { ...EMPTY_FORM, ...saved, fixer: saved.fixer ?? "" }
+      : EMPTY_FORM;
+    setForm(formRef.current);
     setOpen(false);
     setError(null);
     pickedMentionsRef.current.clear();
+    // 端口换了身份但还是同一条审阅时不重来：表单开着的话会被关掉。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewId]);
+
+  /** 发出去了：清掉这条审阅存下的内容；人还停在这条上时表单一起清空收起。 */
+  const finishSent = (sent: typeof drafts) => {
+    sent.write("submit", "form", null);
+    if (draftsRef.current.reviewId !== sent.reviewId) return;
+    pickedMentionsRef.current.clear();
+    formRef.current = EMPTY_FORM;
+    setForm(EMPTY_FORM);
+    setOpen(false);
+  };
 
   const recordMentionPick = React.useCallback((agent: ReviewAgent) => {
     pickedMentionsRef.current.set(agent.name, agent.id);
@@ -109,7 +178,7 @@ export function useSubmitState(
     };
   }, [ports]);
 
-  const drafts = r?.threads.filter((c) => c.draft) ?? [];
+  const draftThreads = r?.threads.filter((c) => c.draft) ?? [];
   const draftChecklistChanges = (r?.checklist ?? []).filter(
     (it) => it.draftMark === "changes",
   );
@@ -122,12 +191,16 @@ export function useSubmitState(
   // 还有没传成的附件（上传中 / 失败 / 配额已满）时不能发：临时 id 会让整条被拒。
   const uploading = hasUnsentAttachment(attachments);
   const hasContent =
-    drafts.length > 0 ||
+    draftThreads.length > 0 ||
     draftChecklistChanges.length > 0 ||
     summary.trim() !== "" ||
     attachments.length > 0;
+  const pendingCount = draftThreads.length + draftChecklistChanges.length;
+  const publishDrafts =
+    Boolean(ports.commentPublishesDrafts) && pendingCount > 0;
   const canComment =
-    !uploading && (summary.trim() !== "" || attachments.length > 0);
+    !uploading &&
+    (summary.trim() !== "" || attachments.length > 0 || publishDrafts);
 
   const comment = () => {
     if (!r || !canComment || busy) return;
@@ -145,14 +218,12 @@ export function useSubmitState(
         body,
         ...(atts ? { attachments: atts } : {}),
         ...(toAgentIds.length > 0 ? { toAgentIds } : {}),
+        ...(publishDrafts ? { publishDrafts } : {}),
       })
       .then(
         (res) => {
           setBusy(false);
-          pickedMentionsRef.current.clear();
-          setSummary("");
-          setAttachments([]);
-          setOpen(false);
+          finishSent(drafts);
           if (res && typeof res === "object" && "delivery" in res) {
             notifyDelivery((res as ActionResult).delivery, t);
           }
@@ -160,7 +231,7 @@ export function useSubmitState(
         (err: unknown) => {
           // 发送失败：保留输入框文字与附件不丢失
           setBusy(false);
-          setError(err instanceof Error ? err.message : String(err));
+          setError(describeFailure(err, "comment"));
         },
       );
   };
@@ -191,10 +262,7 @@ export function useSubmitState(
       .then(
         (res) => {
           setBusy(false);
-          pickedMentionsRef.current.clear();
-          setSummary("");
-          setAttachments([]);
-          setOpen(false);
+          finishSent(drafts);
           const delivery =
             res && typeof res === "object" && "delivery" in res
               ? (res as ActionResult).delivery
@@ -210,7 +278,7 @@ export function useSubmitState(
         },
         (err: unknown) => {
           setBusy(false);
-          setError(err instanceof Error ? err.message : String(err));
+          setError(describeFailure(err, "submit"));
         },
       );
   };
@@ -228,7 +296,7 @@ export function useSubmitState(
     error,
     agents,
     recordMentionPick,
-    drafts,
+    drafts: draftThreads,
     checklistChanges: draftChecklistChanges,
     blockingChecklistCount: allChecklistChanges.length,
     unbound,
@@ -236,7 +304,7 @@ export function useSubmitState(
     comment,
     canComment,
     uploading,
-    count: drafts.length + draftChecklistChanges.length,
+    count: pendingCount,
     dirty: hasContent,
     canChange: !uploading && hasContent && (!unbound || fixer !== ""),
     canApprove: !uploading && allChecklistChanges.length === 0,
@@ -253,6 +321,7 @@ function ChecklistChangeRow({
   onJump?: (itemId: string) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   return (
     <li>
       <button
@@ -260,7 +329,10 @@ function ChecklistChangeRow({
         data-testid="submit-checklist-change"
         data-checklist-id={item.id}
         onClick={() => onJump?.(item.id)}
-        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:focus-outline"
+        className={cn(
+          "flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:focus-outline",
+          isTouch && "min-h-11",
+        )}
       >
         <span className="flex w-full min-w-0 items-center gap-1.5 text-2xs text-status-waiting-text">
           <span className="rounded bg-status-waiting-bg px-1 py-px font-medium">
@@ -285,6 +357,7 @@ function DraftRow({
   th: ReviewThread;
   onJump: (id: string) => void;
 }) {
+  const isTouch = useTouch();
   const range = useAnchorLabel(th.anchor);
   const name = useAnchorTargetName(th.anchor);
   const first = th.messages[0];
@@ -297,7 +370,10 @@ function DraftRow({
         type="button"
         data-testid="submit-draft"
         onClick={() => onJump(th.id)}
-        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:focus-outline"
+        className={cn(
+          "flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:focus-outline",
+          isTouch && "min-h-11",
+        )}
       >
         <span className="flex w-full min-w-0 items-center gap-1.5 font-mono text-2xs text-muted-foreground">
           <span className="truncate">{name}</span>
@@ -331,6 +407,7 @@ export function SubmitForm({
   inline?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const [detailsOpen, setDetailsOpen] = React.useState(false);
   const ref = React.useRef<HTMLTextAreaElement>(null);
 
@@ -388,7 +465,12 @@ export function SubmitForm({
       )}
     >
       {inline ? null : (
-        <div className="flex h-10 shrink-0 items-center gap-2 pr-2 pl-3">
+        <div
+          className={cn(
+            "flex h-10 shrink-0 items-center gap-2 pr-2 pl-3",
+            isTouch && cn("h-11", fullHeight ? "pl-0" : "pr-0"),
+          )}
+        >
           {fullHeight ? (
             <Button
               type="button"
@@ -397,7 +479,10 @@ export function SubmitForm({
               data-testid="submit-close"
               aria-label={t("review.side.back")}
               onClick={onClose}
-              className="cursor-pointer text-muted-foreground hover:text-foreground"
+              className={cn(
+                "cursor-pointer text-muted-foreground hover:text-foreground",
+                isTouch && TOUCH_ICON_BUTTON,
+              )}
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </Button>
@@ -416,7 +501,10 @@ export function SubmitForm({
               data-testid="submit-close"
               aria-label={t("review.submit.collapse")}
               onClick={onClose}
-              className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground"
+              className={cn(
+                "ml-auto cursor-pointer text-muted-foreground hover:text-foreground",
+                isTouch && TOUCH_ICON_BUTTON,
+              )}
             >
               <X aria-hidden="true" />
             </Button>
@@ -452,7 +540,10 @@ export function SubmitForm({
               data-testid="submit-summary-toggle"
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((v) => !v)}
-              className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill hover:text-foreground focus-visible:focus-outline"
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill hover:text-foreground focus-visible:focus-outline",
+                isTouch && "min-h-11",
+              )}
             >
               {detailsOpen ? (
                 <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
@@ -492,13 +583,13 @@ export function SubmitForm({
         )}
       >
         {s.error ? (
-          <p
+          <div
             data-testid="submit-error"
             role="alert"
             className="text-xs text-destructive-text"
           >
-            {s.error}
-          </p>
+            <FailureText failure={s.error} />
+          </div>
         ) : null}
 
         {disabledReason ? (
@@ -576,7 +667,10 @@ export function SubmitForm({
                 disabled={s.busy || !s.canComment}
                 data-testid="review-comment"
                 onClick={s.comment}
-                className="min-w-0 flex-auto cursor-pointer px-2 text-2xs"
+                className={cn(
+                  "min-w-0 flex-auto cursor-pointer px-2 text-2xs",
+                  isTouch && TOUCH_TALL_BUTTON,
+                )}
               >
                 <span className="truncate">{t("review.submit.comment")}</span>
               </Button>
@@ -587,7 +681,10 @@ export function SubmitForm({
                 disabled={s.busy || !s.canChange}
                 data-testid="review-request-changes"
                 onClick={() => s.submit("changes")}
-                className="min-w-0 flex-auto cursor-pointer px-2 text-2xs"
+                className={cn(
+                  "min-w-0 flex-auto cursor-pointer px-2 text-2xs",
+                  isTouch && TOUCH_TALL_BUTTON,
+                )}
               >
                 <span className="truncate">{t("review.submit.changes")}</span>
               </Button>
@@ -598,7 +695,10 @@ export function SubmitForm({
                   disabled={s.busy || !s.canApprove}
                   data-testid="review-approve"
                   onClick={() => s.submit("approve")}
-                  className="min-w-0 flex-auto cursor-pointer px-2 text-2xs"
+                  className={cn(
+                    "min-w-0 flex-auto cursor-pointer px-2 text-2xs",
+                    isTouch && TOUCH_TALL_BUTTON,
+                  )}
                 >
                   <span className="truncate">{t("review.submit.approve")}</span>
                 </Button>
@@ -606,7 +706,13 @@ export function SubmitForm({
             </div>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-2",
+              // 32px 高的按钮换行后，两行的点按区刚好挨着。
+              isTouch && "gap-y-3 pb-1.5",
+            )}
+          >
             {s.unbound || target ? (
               <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
                 <span className="shrink-0">{t("review.submit.fixer")}</span>
@@ -703,7 +809,8 @@ const isOpen = (r: ReviewDetail) =>
 export function useReady(r: ReviewDetail | undefined, ports: ReviewPorts) {
   const { t } = useUiTranslation();
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<ReviewFailure | null>(null);
+  const describeFailure = useDescribeFailure(ports);
   const inFlight = React.useRef(false);
 
   const request = () => {
@@ -722,7 +829,7 @@ export function useReady(r: ReviewDetail | undefined, ports: ReviewPorts) {
       (err: unknown) => {
         inFlight.current = false;
         setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(describeFailure(err, "ready"));
       },
     );
   };
@@ -741,19 +848,37 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
     detail?: string;
     files?: string[];
   } | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<ReviewFailure | null>(null);
+  const describeFailure = useDescribeFailure(ports);
   const [upstreamFailure, setUpstreamFailure] = React.useState<{
     code?: UpstreamErrorCode | (string & {});
+    /** 请求本身没成时的事实句；推送被拒时由 code 说明。 */
+    message?: string;
     reason?: string;
   } | null>(null);
+  const [confirming, setConfirming] = React.useState(false);
   const status = r?.status;
+  const reviewId = r?.id;
   React.useEffect(() => {
     setRefusal(null);
     setError(null);
-  }, [status]);
+    setConfirming(false);
+  }, [reviewId, status]);
+
+  // 只在合并会带来别的后果时才问：讨论还没说完，或者会推到别人也看得到的远端。
+  const unresolved =
+    r?.threads.filter((x) => !x.resolved && !x.draft).length ?? 0;
+  const pushTarget = r?.mergePushTarget ?? (r?.upstream?.url || undefined);
+
+  const requestMerge = () => {
+    if (!r || busy) return;
+    if (unresolved > 0 || pushTarget) setConfirming(true);
+    else merge();
+  };
 
   const merge = () => {
     if (!r || busy) return;
+    setConfirming(false);
     setBusy(true);
     setRefusal(null);
     setError(null);
@@ -780,7 +905,7 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
       },
       (err: unknown) => {
         setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(describeFailure(err, "merge"));
       },
     );
   };
@@ -800,9 +925,8 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
       },
       (err: unknown) => {
         setBusy(false);
-        setUpstreamFailure({
-          reason: err instanceof Error ? err.message : String(err),
-        });
+        const { message, detail } = describeFailure(err, "upstream");
+        setUpstreamFailure({ message, reason: detail });
       },
     );
   };
@@ -814,7 +938,13 @@ export function useMerge(r: ReviewDetail | undefined, ports: ReviewPorts) {
     refusal,
     error,
     upstreamFailure,
-    merge,
+    merge: requestMerge,
+    /** 就地确认开着时的内容；没开为 null。 */
+    confirm: confirming
+      ? { base: r?.code?.base ?? "", unresolved, pushTarget }
+      : null,
+    confirmMerge: merge,
+    cancelMerge: () => setConfirming(false),
     retry,
   };
 }
@@ -828,47 +958,109 @@ export function MergeButton({
   disabled?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const isDisabled = m.busy || Boolean(disabled);
+  const { confirm } = m;
   return (
-    <div className="flex shrink-0 items-center">
-      <Button
-        type="button"
-        size="sm"
-        disabled={isDisabled}
-        data-testid="review-merge"
-        onClick={m.merge}
-        className="cursor-pointer rounded-r-none"
-      >
-        <GitMerge data-icon="inline-start" aria-hidden="true" />
-        {t(`review.method.${m.method}`)}
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            size="sm"
-            disabled={isDisabled}
-            data-testid="review-merge-method"
-            aria-label={t("review.merge.button")}
-            className="ml-px cursor-pointer rounded-l-none px-2"
-          >
-            <ChevronDown aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {(["squash", "merge"] as const).map((x) => (
-            <DropdownMenuItem
-              key={x}
-              data-testid={`merge-method-${x}`}
-              current={x === m.method}
-              onSelect={() => m.setMethod(x)}
+    <Popover
+      open={confirm !== null}
+      onOpenChange={(open) => {
+        if (!open) m.cancelMerge();
+      }}
+    >
+      <PopoverAnchor className="flex shrink-0 items-center">
+        <Button
+          type="button"
+          size="sm"
+          disabled={isDisabled}
+          data-testid="review-merge"
+          onClick={m.merge}
+          className={cn(
+            "cursor-pointer rounded-r-none",
+            isTouch && TOUCH_TALL_BUTTON,
+          )}
+        >
+          <GitMerge data-icon="inline-start" aria-hidden="true" />
+          {t(`review.method.${m.method}`)}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isDisabled}
+              data-testid="review-merge-method"
+              aria-label={t("review.merge.button")}
+              className={cn(
+                "ml-px cursor-pointer rounded-l-none px-2",
+                isTouch && cn("min-w-11", TOUCH_TALL_BUTTON),
+              )}
             >
-              {t(`review.method.${x}`)}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {(["squash", "merge"] as const).map((x) => (
+              <DropdownMenuItem
+                key={x}
+                data-testid={`merge-method-${x}`}
+                current={x === m.method}
+                onSelect={() => m.setMethod(x)}
+              >
+                {t(`review.method.${x}`)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </PopoverAnchor>
+      {confirm ? (
+        <PopoverContent
+          align="end"
+          data-testid="merge-confirm"
+          aria-label={t("review.merge.confirmTitle", { base: confirm.base })}
+          className="w-80 max-w-[calc(100vw-2rem)]"
+        >
+          <p className="text-sm font-semibold">
+            {t("review.merge.confirmTitle", { base: confirm.base })}
+          </p>
+          <ul className="mt-1.5 flex flex-col gap-1 text-xs text-muted-foreground">
+            {confirm.unresolved > 0 ? (
+              <li>
+                {t("review.box.unresolved", { count: confirm.unresolved })}
+              </li>
+            ) : null}
+            {confirm.pushTarget !== undefined ? (
+              <li className="break-all" data-selectable-text="true">
+                {confirm.pushTarget
+                  ? t("review.merge.willPush", { target: confirm.pushTarget })
+                  : t("review.merge.wontPush")}
+              </li>
+            ) : null}
+          </ul>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="merge-confirm-cancel"
+              onClick={m.cancelMerge}
+              className="cursor-pointer"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="merge-confirm-ok"
+              onClick={m.confirmMerge}
+              className="cursor-pointer"
+            >
+              {t(`review.method.${m.method}`)}
+            </Button>
+          </div>
+        </PopoverContent>
+      ) : null}
+    </Popover>
   );
 }
 
@@ -911,7 +1103,7 @@ export function ActionNotice({
   r: ReviewDetail;
   m: MergeState;
   ready?: ReadyState;
-  actionError?: string | null;
+  actionError?: ReviewFailure | null;
   className?: string;
 }) {
   const { t } = useUiTranslation();
@@ -923,7 +1115,7 @@ export function ActionNotice({
   const upstreamFailure =
     m.upstreamFailure ??
     (r.status === "merged" && sync && !sync.ok
-      ? { code: sync.code, reason: sync.reason }
+      ? { code: sync.code, reason: sync.reason, message: undefined }
       : null);
 
   const items: React.ReactNode[] = [];
@@ -978,8 +1170,8 @@ export function ActionNotice({
               name: r.host ? hostLabel(r.host) : "",
             })}
           </span>
-          {!interpolatesDetail && detail ? (
-            <span className="mt-0.5 block text-2xs opacity-90">{detail}</span>
+          {!interpolatesDetail ? (
+            <FailureDetail detail={detail} className="mt-0.5 text-2xs" />
           ) : null}
         </AlertDescription>
       </Alert>,
@@ -993,8 +1185,8 @@ export function ActionNotice({
       >
         <XCircle aria-hidden="true" />
         <AlertTitle>{t("review.merge.refused")}</AlertTitle>
-        <AlertDescription data-selectable-text="true">
-          {m.error}
+        <AlertDescription>
+          <FailureText failure={m.error} />
         </AlertDescription>
       </Alert>,
     );
@@ -1013,25 +1205,14 @@ export function ActionNotice({
         <CloudOff aria-hidden="true" />
         <AlertTitle>{t("review.tl.upstreamFail")}</AlertTitle>
         <AlertDescription>
-          {knownCode ? (
-            <>
-              <span data-selectable-text="true">
-                {t(`review.upstream.${knownCode}`)}
-              </span>
-              {upstreamFailure.reason ? (
-                <span
-                  data-selectable-text="true"
-                  className="mt-0.5 block text-2xs opacity-90"
-                >
-                  {upstreamFailure.reason}
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <span data-selectable-text="true">
-              {upstreamFailure.reason ?? ""}
-            </span>
-          )}
+          <FailureText
+            failure={{
+              message: knownCode
+                ? t(`review.upstream.${knownCode}`)
+                : (upstreamFailure.message ?? t("review.failure.upstream")),
+              detail: upstreamFailure.reason,
+            }}
+          />
           <Button
             type="button"
             variant="outline"
@@ -1052,7 +1233,9 @@ export function ActionNotice({
     items.push(
       <Alert key="ready-error" variant="destructive">
         <XCircle aria-hidden="true" />
-        <AlertDescription>{ready.error}</AlertDescription>
+        <AlertDescription>
+          <FailureText failure={ready.error} />
+        </AlertDescription>
       </Alert>,
     );
   }
@@ -1065,7 +1248,9 @@ export function ActionNotice({
         data-testid="review-action-error"
       >
         <XCircle aria-hidden="true" />
-        <AlertDescription>{actionError}</AlertDescription>
+        <AlertDescription>
+          <FailureText failure={actionError} />
+        </AlertDescription>
       </Alert>,
     );
   }
@@ -1173,11 +1358,12 @@ export function SubmitBottom({
   m: MergeState;
   ready?: ReadyState;
   work?: readonly AgentWork[];
-  actionError?: string | null;
+  actionError?: ReviewFailure | null;
   onJump: (id: string) => void;
   onJumpChecklist?: (itemId: string) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   if (!isOpen(r)) {
     return (
       <div className="flex shrink-0 flex-col gap-2 pb-3">
@@ -1199,16 +1385,29 @@ export function SubmitBottom({
   const staleApproval =
     r.status === "approved" && Boolean(r.code) && (r.newCommitsCount ?? 0) > 0;
 
+  // 手机上表单比页头剩下的地方高时缩到放得下，中间那段自己滚，提交按钮不会掉出屏幕。
+  const shrinks = isTouch && s.open && "min-h-0 shrink";
+
   return (
     <div
       data-testid="review-action-bar"
       data-variant="bottom"
-      className="flex shrink-0 flex-col gap-2 pt-2 pb-3"
+      className={cn("flex shrink-0 flex-col gap-2 pt-2 pb-3", shrinks)}
     >
       <ActionNotice r={r} m={m} ready={ready} actionError={actionError} />
-      <div className="mx-auto flex w-full max-w-[900px] items-end gap-2 px-5">
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-[900px] items-end gap-2 px-5",
+          shrinks,
+        )}
+      >
         {s.open ? (
-          <div className="min-w-0 flex-1 rounded-xl bg-card shadow-sm">
+          <div
+            className={cn(
+              "min-w-0 flex-1 rounded-xl bg-card shadow-sm",
+              isTouch && "flex min-h-0 flex-col self-stretch",
+            )}
+          >
             <SubmitForm
               r={r}
               s={s}
@@ -1223,7 +1422,10 @@ export function SubmitBottom({
             type="button"
             data-testid="review-submit-open"
             onClick={() => s.setOpen(true)}
-            className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-3 text-left text-sm transition-colors hover:bg-field-fill-hover focus-visible:focus-outline"
+            className={cn(
+              "flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-3 text-left text-sm transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
+              isTouch && "min-h-11",
+            )}
           >
             <MessageSquareText
               className="size-4 shrink-0 text-muted-foreground"

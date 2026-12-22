@@ -6,6 +6,8 @@ import { ChatPanelHost } from "../chat-panel-host";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useSessionIndexStore } from "@/stores/session-index-store";
+import { useSessionMetaStore } from "@/stores/session-meta-store";
+import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
 const chatPanelRenderCounts = vi.hoisted(() => new Map<number, number>());
 
@@ -104,6 +106,31 @@ describe("ChatPanelHost", () => {
     useChatTabsStore.setState({ tabs: [], activeTabId: null });
     useChatAgentsStore.getState().__reset();
     useSessionIndexStore.getState().__reset();
+  });
+
+  it("Given 有项目与没有项目的两条对话, When 在两者之间切换, Then 工具窗布局跟着换；还不知道属于哪边时不动", () => {
+    useSessionMetaStore.getState().bulkUpsert([
+      [901, { agentId: 1, title: "p", projectId: 7 }],
+      [902, { agentId: 1, title: "f", projectId: 0 }],
+    ]);
+    const scope = () => useToolWindowLayout.getState().scope;
+    act(() => useChatTabsStore.getState().openSessionInNewTab(901));
+    render(
+      <MemoryRouter>
+        <ChatPanelHost />
+      </MemoryRouter>,
+    );
+    expect(scope()).toBe("project");
+    act(() => useChatTabsStore.getState().openSessionInNewTab(902));
+    expect(scope()).toBe("free");
+    act(() => useChatTabsStore.getState().openSessionInNewTab(903));
+    expect(scope()).toBe("free");
+    act(() =>
+      useSessionMetaStore
+        .getState()
+        .bulkUpsert([[903, { agentId: 1, title: "n", projectId: 7 }]]),
+    );
+    expect(scope()).toBe("project");
   });
 
   it("空 tab 有可对话 Agent 时显示统一空态 hero", () => {

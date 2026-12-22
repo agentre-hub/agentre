@@ -9,6 +9,7 @@ import type {
   SessionConnectionState,
   SessionWork,
 } from "@/stores/types";
+import type { ChatBlockData } from "@/stores/chat-streams/types";
 export type ChatSessionStatusPatch = ChatSessionStatusEvent;
 
 // ChatStreamUsage mirrors backend chat_svc.ChatStreamUsage. Carried on the
@@ -68,7 +69,8 @@ export type ChatStreamEvent = {
     | "plugin_page"
     | "plugin_notice"
     | "prompt_suggestion"
-    | "session_title";
+    | "session_title"
+    | "live_snapshot";
   delta?: string;
   message?: chat_svc.ChatMessage;
   error?: string;
@@ -224,6 +226,18 @@ export type ChatStreamEvent = {
   // prompt_suggestion / session_title: 会话级异步提示与标题同步
   promptSuggestion?: string;
   sessionTitle?: string;
+
+  // live_snapshot: 这一轮到此刻为止的全部内容(assistantMessage 是它所属的那一行,不带
+  // 正文)。它之前的事件都已含在里面,之后的事件都接在它后面。
+  liveSnapshot?: ChatLiveSnapshot;
+};
+
+// ChatLiveSnapshot mirrors backend chat_svc.ChatLiveSnapshot. thinking / text 是还没写完
+// 的那一段,后面的增量接着往后拼。
+export type ChatLiveSnapshot = {
+  blocks: ChatBlockData[];
+  thinking?: string;
+  text?: string;
 };
 
 /**

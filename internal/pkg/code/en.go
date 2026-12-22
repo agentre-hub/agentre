@@ -136,7 +136,7 @@ var enUS = map[int]string{
 	AutomationExecutionDeviceInvalid:            "The execution device must be a desktop in your account",
 	AutomationDryRunNotExecutionDevice:          "A dry run is only available on this automation's execution device",
 	AutomationScriptTimedOut:                    "The data source script timed out (30 second limit)",
-	AutomationScriptExitNonZero:                 "The data source script failed (exit code %s)",
+	AutomationScriptExitNonZero:                 "The data source script failed (exit code %d)",
 	AutomationScriptBadOutput:                   "The data source script did not print valid JSON",
 	AutomationOutputTruncated:                   "The data source script output exceeded the 256 KB limit and was truncated",
 	AutomationScriptStartFailed:                 "The data source script could not start: %s",

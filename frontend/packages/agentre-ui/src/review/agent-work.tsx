@@ -7,10 +7,13 @@ import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { StatusMark } from "../ui/status-mark";
+import { useTouch } from "../ui/touch";
 
 import { PersonAvatar, personName } from "./bits";
+import { FailureText, useDescribeFailure } from "./failure";
 import type {
   AgentWork,
+  ReviewFailure,
   ReviewNav,
   ReviewPorts,
   WithdrawResult,
@@ -118,12 +121,15 @@ export function WorkRow({
   nav?: ReviewNav;
   rail: string;
   compact: boolean;
-  onActionError?: (message: string | null) => void;
+  onActionError?: (failure: ReviewFailure | null) => void;
 }) {
   const { t } = useUiTranslation();
   const now = useTickingNow();
   const [pending, setPending] = React.useState(false);
-  const [localError, setLocalError] = React.useState<string | null>(null);
+  const [localError, setLocalError] = React.useState<ReviewFailure | null>(
+    null,
+  );
+  const describeFailure = useDescribeFailure(ports);
   const text = useWorkText()(w);
   const openSession =
     w.sessionId && nav?.openSession
@@ -132,7 +138,7 @@ export function WorkRow({
   const detail =
     w.state === "waiting" ? w.ask : w.state === "running" ? w.step : undefined;
 
-  const runAction = (fn: () => Promise<void>) => {
+  const runAction = (action: "stop" | "resume", fn: () => Promise<void>) => {
     if (pending) return;
     setPending(true);
     setLocalError(null);
@@ -142,9 +148,9 @@ export function WorkRow({
       p = Promise.resolve(fn());
     } catch (err) {
       setPending(false);
-      const msg = err instanceof Error ? err.message : String(err);
-      if (onActionError) onActionError(msg);
-      else setLocalError(msg);
+      const failure = describeFailure(err, action);
+      if (onActionError) onActionError(failure);
+      else setLocalError(failure);
       return;
     }
     void p.then(
@@ -153,9 +159,9 @@ export function WorkRow({
       },
       (err: unknown) => {
         setPending(false);
-        const msg = err instanceof Error ? err.message : String(err);
-        if (onActionError) onActionError(msg);
-        else setLocalError(msg);
+        const failure = describeFailure(err, action);
+        if (onActionError) onActionError(failure);
+        else setLocalError(failure);
       },
     );
   };
@@ -233,9 +239,9 @@ export function WorkRow({
               </p>
             ) : null}
             {localError ? (
-              <p role="alert" className="mt-1 text-2xs text-destructive-text">
-                {localError}
-              </p>
+              <div role="alert" className="mt-1 text-2xs text-destructive-text">
+                <FailureText failure={localError} />
+              </div>
             ) : null}
           </div>
           <div className="flex min-h-8 shrink-0 items-center gap-2">
@@ -257,7 +263,9 @@ export function WorkRow({
                 data-testid="agent-work-resume"
                 disabled={pending}
                 onClick={() =>
-                  runAction(() => ports.resumeWork(reviewId, w.agent.id))
+                  runAction("resume", () =>
+                    ports.resumeWork(reviewId, w.agent.id),
+                  )
                 }
                 className="cursor-pointer"
               >
@@ -272,7 +280,7 @@ export function WorkRow({
                 data-testid="agent-work-stop"
                 disabled={pending}
                 onClick={() =>
-                  runAction(() => ports.stopWork(reviewId, w.agent.id))
+                  runAction("stop", () => ports.stopWork(reviewId, w.agent.id))
                 }
                 className="cursor-pointer"
               >
@@ -305,6 +313,7 @@ export function QueuedBadge({
   onWithdraw: () => void | Promise<unknown>;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const [pending, setPending] = React.useState(false);
 
   const handleClick = () => {
@@ -336,7 +345,11 @@ export function QueuedBadge({
         data-testid="queued-withdraw"
         disabled={pending}
         onClick={handleClick}
-        className="cursor-pointer rounded text-primary-text hover:underline disabled:pointer-events-none disabled:opacity-50 focus-visible:focus-outline"
+        className={cn(
+          "cursor-pointer rounded text-primary-text hover:underline disabled:pointer-events-none disabled:opacity-50 focus-visible:focus-outline",
+          // 评论卡头会裁掉透明区：真的加高，用负边距抵掉卡头的上下留白。
+          isTouch && "-my-1.5 min-h-11 px-2",
+        )}
       >
         {t("review.work.withdraw")}
       </button>

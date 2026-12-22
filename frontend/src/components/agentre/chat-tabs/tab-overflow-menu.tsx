@@ -7,6 +7,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  SessionForkMark,
   cn,
   statusConfig,
 } from "@agentre-hub/agentre-ui";
@@ -122,6 +123,7 @@ export function TabOverflowMenu({
                       className="size-2.5 shrink-0 rotate-[30deg] text-primary"
                     />
                   ) : null}
+                  {tab.forked ? <SessionForkMark /> : null}
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate whitespace-nowrap",

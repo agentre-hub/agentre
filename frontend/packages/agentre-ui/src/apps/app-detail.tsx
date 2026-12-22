@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -123,6 +124,7 @@ export function AppDetail({
   onDeleted,
 }: AppDetailProps) {
   const { t } = useUiTranslation();
+  const headerSlot = usePageHeaderSlot();
   const status = effectiveAppStatus(app);
   const deviceOnline = app.kind === "web" || app.deviceOnline !== false;
   const isProgram = app.kind === "program";
@@ -222,24 +224,89 @@ export function AppDetail({
     Boolean(app.agentAccess?.pending) &&
     !app.agentAccess?.deviceUnauthenticated;
 
+  const moreMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-8"
+          aria-label={t("apps.actions.more")}
+        >
+          <MoreHorizontal className="size-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {isProgram && status === "stopped" ? (
+          <DropdownMenuItem
+            disabled={!deviceOnline || controlling}
+            onSelect={() => void handleControl("start")}
+          >
+            <Play className="size-3.5" aria-hidden="true" />
+            {t("apps.actions.start")}
+          </DropdownMenuItem>
+        ) : null}
+        {isProgram && (status === "running" || status === "failed") ? (
+          <DropdownMenuItem
+            disabled={!deviceOnline || controlling}
+            onSelect={() => void handleControl("restart")}
+          >
+            <RotateCw className="size-3.5" aria-hidden="true" />
+            {t("apps.actions.restart")}
+          </DropdownMenuItem>
+        ) : null}
+        {isProgram && (status === "running" || status === "starting") ? (
+          <DropdownMenuItem
+            disabled={!deviceOnline || controlling}
+            onSelect={() => void handleControl("stop")}
+          >
+            <Square className="size-3.5" aria-hidden="true" />
+            {t("apps.actions.stop")}
+          </DropdownMenuItem>
+        ) : null}
+        {canEditWithAgent ? (
+          <DropdownMenuItem
+            disabled={!deviceOnline}
+            onSelect={() => port.editWithAgent?.(app)}
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            {t("apps.actions.editWithAgent")}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem
+          disabled={!deviceOnline}
+          className="text-destructive-text focus:text-destructive-text"
+          onSelect={() => setDeleteOpen(true)}
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+          {t("apps.actions.delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sheet">
+      {headerSlot?.({ title: app.name, onBack, actions: moreMenu })}
       <div className="flex w-full shrink-0 flex-col gap-3 px-4 pt-4 pb-3 sm:px-6">
         <div
           data-slot="app-detail-header"
           className="flex items-start justify-between gap-2 sm:gap-3"
         >
           <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:gap-3">
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-8 shrink-0"
-              aria-label={t("apps.backToList")}
-              onClick={onBack}
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
-            </Button>
+            {headerSlot ? null : (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-8 shrink-0"
+                aria-label={t("apps.backToList")}
+                onClick={onBack}
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />
+              </Button>
+            )}
 
             <PluginIcon
               name={app.name}
@@ -250,9 +317,11 @@ export function AppDetail({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="break-words text-sm font-semibold text-foreground">
-                  {app.name}
-                </h1>
+                {headerSlot ? null : (
+                  <h1 className="break-words text-sm font-semibold text-foreground">
+                    {app.name}
+                  </h1>
+                )}
                 {app.version ? (
                   <span className="font-mono text-2xs text-muted-foreground">
                     v{app.version}
@@ -292,66 +361,7 @@ export function AppDetail({
               <span className="hidden sm:inline">{shareButtonLabel}</span>
             </Button>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="size-8"
-                  aria-label={t("apps.actions.more")}
-                >
-                  <MoreHorizontal className="size-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {isProgram && status === "stopped" ? (
-                  <DropdownMenuItem
-                    disabled={!deviceOnline || controlling}
-                    onSelect={() => void handleControl("start")}
-                  >
-                    <Play className="size-3.5" aria-hidden="true" />
-                    {t("apps.actions.start")}
-                  </DropdownMenuItem>
-                ) : null}
-                {isProgram && (status === "running" || status === "failed") ? (
-                  <DropdownMenuItem
-                    disabled={!deviceOnline || controlling}
-                    onSelect={() => void handleControl("restart")}
-                  >
-                    <RotateCw className="size-3.5" aria-hidden="true" />
-                    {t("apps.actions.restart")}
-                  </DropdownMenuItem>
-                ) : null}
-                {isProgram &&
-                (status === "running" || status === "starting") ? (
-                  <DropdownMenuItem
-                    disabled={!deviceOnline || controlling}
-                    onSelect={() => void handleControl("stop")}
-                  >
-                    <Square className="size-3.5" aria-hidden="true" />
-                    {t("apps.actions.stop")}
-                  </DropdownMenuItem>
-                ) : null}
-                {canEditWithAgent ? (
-                  <DropdownMenuItem
-                    disabled={!deviceOnline}
-                    onSelect={() => port.editWithAgent?.(app)}
-                  >
-                    <Sparkles className="size-3.5" aria-hidden="true" />
-                    {t("apps.actions.editWithAgent")}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  disabled={!deviceOnline}
-                  className="text-destructive-text focus:text-destructive-text"
-                  onSelect={() => setDeleteOpen(true)}
-                >
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                  {t("apps.actions.delete")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {headerSlot ? null : moreMenu}
           </div>
         </div>
 

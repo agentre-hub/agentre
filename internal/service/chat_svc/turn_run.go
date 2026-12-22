@@ -50,8 +50,10 @@ type turnRun struct {
 	// 分工:预览帧负责呈现,events 上的持久帧负责转录。本机 runtime 上它是 nil,
 	// events 一条流两件事都干,与今天逐字一致。
 	previews <-chan agentruntime.Event
-	result   *agentruntime.RunResult
-	req      agentruntime.RunRequest
+	// live 是这一轮所在的流的登记:快照请求从它进来,见 live_snapshot.go。
+	live   *liveStream
+	result *agentruntime.RunResult
+	req    agentruntime.RunRequest
 	// releaseProcess 撤销这一轮对跑它的进程的那份消费登记(见 watchProcessExit):这一轮
 	// 收尾之后,进程退出时的任务收尾才能进行。attachRuntime 填,runTurn 收尾后调。
 	releaseProcess func()
@@ -252,6 +254,7 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 		t.previewAcc = nil
 		t.segmentStart = time.Now()
 		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.processID())
+		t.live.moveTo(t.assistantMsg.ID)
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
 	}
 }
@@ -264,10 +267,17 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 func (t *turnRun) consumeEvents(ctx context.Context) {
 	if t.previews == nil {
 		// 本机 runtime:没有两级帧,一条流既呈现也落库。
-		for ev := range t.events {
-			t.locked(func() { t.applyLive(ctx, ev, false) })
+		for {
+			select {
+			case ev, ok := <-t.events:
+				if !ok {
+					return
+				}
+				t.locked(func() { t.applyLive(ctx, ev, false) })
+			case <-t.live.requests():
+				t.locked(func() { t.emitLiveSnapshot(ctx) })
+			}
 		}
-		return
 	}
 	for {
 		select {
@@ -281,6 +291,8 @@ func (t *turnRun) consumeEvents(ctx context.Context) {
 			t.locked(func() { t.applyDurable(ctx, ev) })
 		case preview := <-t.previews:
 			t.locked(func() { t.applyPreview(ctx, preview) })
+		case <-t.live.requests():
+			t.locked(func() { t.emitLiveSnapshot(ctx) })
 		}
 	}
 }

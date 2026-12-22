@@ -13,10 +13,8 @@ import type { AppTheme, AppThemePreference } from "../chrome";
 import { useChatAgents } from "@/hooks/use-chat-agents";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { DataBackupPanel } from "../data-backup";
-import { FileSettingsPanel } from "../file-settings-panel";
 import { MemorySettings } from "./memory";
 import { RemoteDevicesPanel } from "../remote-devices/remote-devices-panel";
-import { NotificationsPanel } from "../notifications-panel";
 import { KeyboardShortcutsPanel } from "../shortcuts";
 import { SyncPanel, useSyncStatus } from "../sync";
 import { UpdateSection } from "../update-section";
@@ -27,7 +25,9 @@ import {
   EngineProfileSettings,
   LocalProxySettings,
   CtlSkillSettings,
+  FileSettings,
   LlmProviderSettings,
+  NotificationsSettings,
   SettingsUnderConstruction,
 } from "./sections";
 
@@ -113,11 +113,11 @@ export function SettingsPage({
           ) : activePage === "data-backup" ? (
             <DataBackupPanel />
           ) : activePage === "files" ? (
-            <FileSettingsPanel />
+            <FileSettings />
           ) : activePage === "memory" ? (
             <MemorySettings />
           ) : activePage === "notifications" ? (
-            <NotificationsPanel />
+            <NotificationsSettings />
           ) : activePage === "skills-tools" ? (
             <CtlSkillSettings />
           ) : activePage === "sync" ? (

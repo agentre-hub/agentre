@@ -9,6 +9,7 @@ const {
   reviewFilesMock,
   reviewOpenThreadMock,
   reviewReplyMock,
+  reviewCommentMock,
   reviewWithdrawCommentMock,
   reviewLookupConversationsMock,
   reviewAttachmentURLMock,
@@ -23,6 +24,7 @@ const {
   reviewFilesMock: vi.fn(),
   reviewOpenThreadMock: vi.fn(),
   reviewReplyMock: vi.fn(),
+  reviewCommentMock: vi.fn(),
   reviewWithdrawCommentMock: vi.fn(),
   reviewLookupConversationsMock: vi.fn(),
   reviewAttachmentURLMock: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
     ReviewFiles: reviewFilesMock,
     ReviewOpenThread: reviewOpenThreadMock,
     ReviewReply: reviewReplyMock,
+    ReviewComment: reviewCommentMock,
     ReviewWithdrawComment: reviewWithdrawCommentMock,
     ReviewLookupConversations: reviewLookupConversationsMock,
     ReviewAttachmentURL: reviewAttachmentURLMock,
@@ -1005,7 +1008,20 @@ describe("review-ports-desktop", () => {
     ).toThrow("remote rejected");
   });
 
-  it("Given the agent could not be reached, When a reviewer is invited or work is resumed, Then the port rejects with the delivery error", async () => {
+  it("Given unsent review text was saved, When a new ports instance is created after a restart, Then it reads the same text back, and null removes it", () => {
+    window.localStorage.clear();
+    createDesktopReviewPorts().saveInputDraft?.("review:rev-1:submit", {
+      form: { text: "写到一半", attachments: [] },
+    });
+    const reopened = createDesktopReviewPorts();
+    expect(reopened.loadInputDraft?.("review:rev-1:submit")).toEqual({
+      form: { text: "写到一半", attachments: [] },
+    });
+    reopened.saveInputDraft?.("review:rev-1:submit", null);
+    expect(reopened.loadInputDraft?.("review:rev-1:submit")).toBeUndefined();
+  });
+
+  it("Given the agent could not be reached, When a reviewer is invited, Then the reviewer stays added and the failed delivery is returned; When work is resumed, Then the port rejects", async () => {
     const ports = createDesktopReviewPorts();
     reviewAddReviewerMock.mockResolvedValue({
       delivery: { state: "failed", err: "device offline" },
@@ -1014,9 +1030,9 @@ describe("review-ports-desktop", () => {
       state: "failed",
       err: "session gone",
     });
-    await expect(ports.setReviewer("rev-1", "ag-1", true)).rejects.toThrow(
-      "device offline",
-    );
+    await expect(ports.setReviewer("rev-1", "ag-1", true)).resolves.toEqual({
+      delivery: { state: "failed", error: "device offline" },
+    });
     await expect(ports.resumeWork("rev-1", "ag-1")).rejects.toThrow(
       "session gone",
     );
@@ -1024,7 +1040,7 @@ describe("review-ports-desktop", () => {
     reviewAddReviewerMock.mockResolvedValue({ delivery: { state: "queued" } });
     await expect(
       ports.setReviewer("rev-1", "ag-1", true),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ delivery: { state: "queued" } });
   });
 
   it("Given removing the last pending reviewer approves the review, When the approval message to the origin is queued or fails, Then the port tracks it like any other delivery", async () => {
@@ -1034,9 +1050,9 @@ describe("review-ports-desktop", () => {
     reviewRemoveReviewerMock.mockResolvedValue({
       delivery: { state: "failed", err: "origin offline" },
     });
-    await expect(ports.setReviewer("rev-1", "ag-1", false)).rejects.toThrow(
-      "origin offline",
-    );
+    await expect(ports.setReviewer("rev-1", "ag-1", false)).resolves.toEqual({
+      delivery: { state: "failed", error: "origin offline" },
+    });
 
     reviewRemoveReviewerMock.mockResolvedValue({
       delivery: {
@@ -1048,7 +1064,7 @@ describe("review-ports-desktop", () => {
     });
     await expect(
       ports.setReviewer("rev-1", "ag-1", false),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ delivery: { state: "queued" } });
     const queued = useQueuedMessagesStore.getState().queuedBySession.get(77);
     expect(queued?.items.map((it) => it.id)).toContain("q-approved");
   });
@@ -1064,11 +1080,43 @@ describe("review-ports-desktop", () => {
     );
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe("审阅已关闭，不能再邀请");
+    // 业务码那句本身就是事实，接在「什么没成」后面说。
+    expect(ports.describeFailure!(err, "没能请它来审阅")?.message).toMatch(
+      /^没能请它来审阅(：|: )审阅已关闭，不能再邀请$/,
+    );
 
     reviewAddReviewerMock.mockRejectedValue("plain failure");
     await expect(ports.setReviewer("rev-1", "ag-1", true)).rejects.toThrow(
       "plain failure",
     );
+    // 不带码的是机器原话：交回共享包，只说「什么没成」、原文进详情。
+    expect(
+      ports.describeFailure!(new Error("plain failure"), "没能请它来审阅"),
+    ).toBeUndefined();
+  });
+
+  it("Given 界面声明把草稿一起发，When 发评论，Then 带给后端；没声明时为 false", async () => {
+    const ports = createDesktopReviewPorts();
+    reviewCommentMock.mockResolvedValue({});
+    expect(ports.commentPublishesDrafts).toBe(true);
+    await ports.comment("rev-1", { body: "", publishDrafts: true });
+    await ports.comment("rev-1", { body: "只说一句" });
+    expect(
+      reviewCommentMock.mock.calls.map(
+        ([req]) => (req as { publishDrafts: boolean }).publishDrafts,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("Given 后端说得出合并会推到哪，When 读详情，Then 带给界面；查不到时不当成「不会推送」", () => {
+    const dto = {
+      review: { syncId: "r1", hasCode: true, status: "approved" },
+    } as unknown as ReviewDetailLike;
+    expect(
+      mapDetail(dto, { ...emptyCtx(), mergePushTarget: "origin" })
+        .mergePushTarget,
+    ).toBe("origin");
+    expect(mapDetail(dto, emptyCtx()).mergePushTarget).toBeUndefined();
   });
 
   it("Given a detail request is still in flight, When a review change arrives, Then both subscribers share one new request instead of the outdated one", async () => {

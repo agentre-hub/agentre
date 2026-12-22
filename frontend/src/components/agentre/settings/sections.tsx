@@ -7,7 +7,9 @@ import { useTranslation } from "react-i18next";
 
 import { EngineProfilesPanel } from "../engine-profiles";
 import { CtlSkillPanel } from "../ctl-skill";
+import { FileSettingsPanel } from "../file-settings-panel";
 import { LlmProvidersPanel } from "../llm-providers";
+import { NotificationsPanel } from "../notifications-panel";
 import { SettingsProxyPanel } from "../settings-proxy";
 import { UnderConstructionPage } from "../under-construction-page";
 
@@ -65,6 +67,34 @@ export function CtlSkillSettings() {
         description={t("settings.ctlSkill.description")}
       />
       <CtlSkillPanel />
+    </>
+  );
+}
+
+export function NotificationsSettings() {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <SettingsPageHeader
+        title={t("settings.notifications.pageTitle")}
+        description={t("settings.notifications.pageDescription")}
+      />
+      <NotificationsPanel />
+    </>
+  );
+}
+
+export function FileSettings() {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <SettingsPageHeader
+        title={t("settings.files.title")}
+        description={t("settings.files.description")}
+      />
+      <FileSettingsPanel />
     </>
   );
 }

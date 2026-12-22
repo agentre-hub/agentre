@@ -75,7 +75,7 @@ export function useCLIModels({
       loading: false,
       catalog: {
         models: [],
-        ...(enabled ? { error: blocked } : {}),
+        ...(enabled ? { notice: blocked } : {}),
       } as CliModelCatalog,
       refresh,
     };

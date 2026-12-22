@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { cn } from "../lib/utils";
+import { useTouch } from "./touch";
 
 /**
  * 分段控件：替代下划线标签。语义仍是 tablist/tab（roving tabindex，方向键与
@@ -103,6 +104,7 @@ function SegmentedControlItem({
   ...props
 }: SegmentedControlItemProps) {
   const ctx = React.useContext(SegmentedControlContext);
+  const isTouch = useTouch();
   if (!ctx) {
     throw new Error(
       "SegmentedControlItem must be used within SegmentedControl",
@@ -122,6 +124,8 @@ function SegmentedControlItem({
         "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:focus-outline disabled:pointer-events-none disabled:opacity-50",
         "data-[state=inactive]:hover:bg-field-fill data-[state=active]:bg-button-fill data-[state=active]:text-foreground",
         className,
+        // 真的加高而不是补透明区：它常坐在横向滚动条里，溢出的透明区会被裁掉。
+        isTouch && "min-h-11",
       )}
       onClick={(event) => {
         onClick?.(event);

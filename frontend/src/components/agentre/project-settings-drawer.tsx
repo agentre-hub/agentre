@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import {
   ProjectSettingsDialog,
   type ProjectCandidateView,
+  type ProjectHostingPort,
   type ProjectMachineView,
   type ProjectMemberView,
   type ProjectSettingsPorts,
@@ -50,6 +51,8 @@ import {
 } from "../../../wailsjs/go/app/App";
 import type { app } from "../../../wailsjs/go/models";
 import { createDesktopHostingPort } from "./hosting-api";
+import { LoginDialog } from "./remote-devices/login-dialog";
+import { useServerLogin } from "./remote-devices/use-server-login";
 import { createRemoteFsPort } from "./remote-fs-port";
 import { useMemoryOwnerEntry } from "./org/use-memory-owner-entry";
 
@@ -121,6 +124,25 @@ async function attempt(
   }
 }
 
+/** 设备页那套登录流程，打开时才读登录态。 */
+function HostingLogin({ onSettled }: { onSettled: (done: boolean) => void }) {
+  const login = useServerLogin();
+  // LoginDialog 只在打开那一刻读上次用的地址，要等它读出来再挂。
+  if (login.loading) return null;
+  return (
+    <LoginDialog
+      open
+      initialUrl={login.state?.ServerURL ?? ""}
+      onClose={() => onSettled(false)}
+      onLoggedIn={() => onSettled(true)}
+      checkURL={login.checkURL}
+      startLogin={login.startLogin}
+      pollLoginToken={login.pollLoginToken}
+      cancelLogin={login.cancelLogin}
+    />
+  );
+}
+
 function ProjectSettingsDrawer({
   projectID,
   focus,
@@ -142,6 +164,26 @@ function ProjectSettingsDrawer({
   const machineFingerprints = React.useRef(new Map<string, string>());
   /** 父项目下拉的候选。整棵树拍平，包会把「它自己」剔掉。 */
   const [tree, setTree] = React.useState<{ id: string; name: string }[]>([]);
+
+  const [loginOpen, setLoginOpen] = React.useState(false);
+  const settleLogin = React.useRef<((done: boolean) => void) | null>(null);
+  // 换身份会让托管那一节重新读一遍，所以整个挂载期只建一次。
+  const hosting = React.useMemo<ProjectHostingPort>(
+    () => ({
+      ...hostingPort,
+      signIn: () =>
+        new Promise<boolean>((resolve) => {
+          settleLogin.current = resolve;
+          setLoginOpen(true);
+        }),
+    }),
+    [],
+  );
+  const handleLoginSettled = (done: boolean) => {
+    setLoginOpen(false);
+    settleLogin.current?.(done);
+    settleLogin.current = null;
+  };
 
   const reload = React.useCallback(async () => {
     if (projectID <= 0) return;
@@ -304,11 +346,11 @@ function ProjectSettingsDrawer({
           await SetProjectDefaultDevice(project.id, fingerprint);
         }),
       fs: fsPort,
-      hosting: hostingPort,
+      hosting,
       pickLocalDirectory: async () =>
         (await SelectDirectory(t("projectSettings.basic.localPath"))) || null,
     }),
-    [project, reload, t],
+    [hosting, project, reload, t],
   );
 
   if (!open || !project) return null;
@@ -352,35 +394,38 @@ function ProjectSettingsDrawer({
     );
 
   return (
-    <ProjectSettingsDialog
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      project={{
-        id: String(project.id),
-        name: project.name,
-        description: project.description,
-        icon: project.icon,
-        color: project.color,
-        parentId: String(project.parentID || ""),
-        members,
-        candidates,
-      }}
-      parentOptions={tree}
-      ports={ports}
-      focus={focus}
-      focusDevice={focusDevice || undefined}
-      memory={
-        memoryEntry
-          ? { count: memoryEntry.count, onOpen: memoryEntry.open }
-          : undefined
-      }
-      onChanged={() => {
-        void reload();
-        onChanged();
-      }}
-    />
+    <>
+      <ProjectSettingsDialog
+        open
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        project={{
+          id: String(project.id),
+          name: project.name,
+          description: project.description,
+          icon: project.icon,
+          color: project.color,
+          parentId: String(project.parentID || ""),
+          members,
+          candidates,
+        }}
+        parentOptions={tree}
+        ports={ports}
+        focus={focus}
+        focusDevice={focusDevice || undefined}
+        memory={
+          memoryEntry
+            ? { count: memoryEntry.count, onOpen: memoryEntry.open }
+            : undefined
+        }
+        onChanged={() => {
+          void reload();
+          onChanged();
+        }}
+      />
+      {loginOpen ? <HostingLogin onSettled={handleLoginSettled} /> : null}
+    </>
   );
 }
 

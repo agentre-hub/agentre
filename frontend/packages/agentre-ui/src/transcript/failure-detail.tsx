@@ -1,4 +1,6 @@
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 /**
  * 从一次失败里取机器原话：`Error.message`、裸字符串（Wails 的 reject 形状）、或带
@@ -32,10 +34,13 @@ export function FailureDetail({
   className?: string;
 }) {
   const { t } = useUiTranslation();
+  const touch = useTouch();
   if (!detail?.trim()) return null;
   return (
     <details className={className}>
-      <summary className="cursor-pointer">{t("common.details")}</summary>
+      <summary className={cn("cursor-pointer", touch && TOUCH_HIT_AREA)}>
+        {t("common.details")}
+      </summary>
       <pre
         data-selectable-text="true"
         className="mt-1 font-mono text-2xs break-all whitespace-pre-wrap select-text"

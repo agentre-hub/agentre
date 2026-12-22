@@ -9,14 +9,20 @@ import {
   Laptop,
   Server,
   SquareKanban,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { FailureDetail } from "../transcript/failure-detail";
 import { AgentAvatar } from "../ui/agent-avatar";
+import { Button } from "../ui/button";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type {
   DeliveryResult,
   Person,
@@ -247,7 +253,9 @@ export function notifyDelivery(
   if (delivery?.state === "failed") {
     toast.error(
       t("review.delivery.failed"),
-      delivery.error ? { description: delivery.error } : undefined,
+      delivery.error
+        ? { description: <FailureDetail detail={delivery.error} /> }
+        : undefined,
     );
     return;
   }
@@ -292,6 +300,7 @@ export function TaskChip({
   className?: string;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const body = (
     <>
       <SquareKanban className="size-3 shrink-0" aria-hidden="true" />
@@ -317,6 +326,7 @@ export function TaskChip({
       title={t("review.task.chipTitle", { title: task.title })}
       onClick={onOpen}
       className={cn(
+        isTouch && TOUCH_HIT_AREA,
         cls,
         "cursor-pointer transition-colors hover:bg-accent focus-visible:focus-outline",
       )}
@@ -327,5 +337,35 @@ export function TaskChip({
     <span data-testid="review-row-task" data-task-id={task.id} className={cls}>
       {body}
     </span>
+  );
+}
+
+/** 文件 / 交付物卡头最左边的折叠键：看过的收起，点一下再展开。 */
+export function CollapseToggle({
+  collapsed,
+  onToggle,
+}: {
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useUiTranslation();
+  const isTouch = useTouch();
+  const Icon = collapsed ? ChevronRight : ChevronDown;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      aria-label={
+        collapsed ? t("review.diff.expandFile") : t("review.diff.collapseFile")
+      }
+      onClick={onToggle}
+      className={cn(
+        "size-5 rounded text-muted-foreground hover:text-muted-foreground dark:hover:bg-accent",
+        isTouch && TOUCH_ICON_BUTTON,
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden="true" />
+    </Button>
   );
 }

@@ -16,6 +16,8 @@ import {
 import type { app_settings_svc } from "../../../../wailsjs/go/models";
 import { toastFailure } from "../failure-toast";
 
+import { SettingsPageHeader } from "./header";
+
 // 只存本机（app_settings），不参与同步；缺省保留。
 const KEY = "memory.claude_native";
 
@@ -60,7 +62,11 @@ export function MemorySettings() {
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <>
+      <SettingsPageHeader
+        title={t("settings.memory.title")}
+        description={t("settings.memory.description")}
+      />
       <section className="overflow-hidden rounded-lg bg-field-fill">
         <header className="px-4 py-3">
           <h2 className="text-sm font-semibold">
@@ -102,6 +108,6 @@ export function MemorySettings() {
           </div>
         </div>
       </section>
-    </div>
+    </>
   );
 }

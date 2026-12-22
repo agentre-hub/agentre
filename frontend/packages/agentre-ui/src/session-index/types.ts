@@ -31,6 +31,8 @@ export type SessionRowModel = {
   selected?: boolean;
   status: AgentStatus;
   title: string;
+  /** 从别的对话分出来的：标题前画分叉图标。 */
+  forked?: boolean;
   trailingLabel?: string;
   /**
    * 行尾的状态图标：运行中转圈、出错红三角。与 `trailingLabel`（文字）二选一 ——

@@ -319,7 +319,13 @@ export function ProjectSettingsDialog({
 
   return (
     <>
-      <DialogShell open={open} onOpenChange={handleOpenChange} size="md">
+      <DialogShell
+        open={open}
+        onOpenChange={handleOpenChange}
+        size="md"
+        // 每一格失焦就存，关窗不会丢东西。
+        dirty={false}
+      >
         <DialogShellHeader
           // 名字已经在正文第一行 —— 标题再说一遍就是同一句话说两遍。
           title={t("projectSettings.title")}

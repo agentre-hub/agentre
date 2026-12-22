@@ -2,11 +2,6 @@
   "commandPalette": {
     "chatSessions": {
       "heading": "Chat Sessions",
-      "status": {
-        "error": "Error",
-        "running": "Running",
-        "waiting": "Waiting"
-      },
       "untitled": "(Untitled session)"
     },
     "close": "Close command palette",
@@ -20,7 +15,7 @@
     "empty": {
       "commandHint": "Type a command name, for example: New chat with",
       "noCommands": "No matching commands",
-      "noSessions": "No matching sessions",
+      "noResults": "No matches",
       "sessionHint": "No sessions yet · start an agent chat first"
     },
     "footer": {
@@ -119,10 +114,6 @@
     },
     "sidebar": "Session index",
     "untitledSession": "Untitled session"
-  },
-  "sessionsPopover": {
-    "untitled": "(Untitled)",
-    "waiting": "Needs you"
   },
   "shortcuts": {
     "chatTab": {

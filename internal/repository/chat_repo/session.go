@@ -755,13 +755,16 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 //   - context_window —— 由 UpdateContextWindow 窄写(Problem 18 的现存缺陷);
 //   - status —— 软删由 SoftDelete 窄写;整行回写若碰它,一份读得早、状态还是
 //     ACTIVE 的旧实体会把并发软删的会话拍回 ACTIVE;
-//   - last_read_at —— 由 MarkRead 窄写。
+//   - last_read_at —— 由 MarkRead 窄写;
+//   - title —— 由 UpdateTitle 窄写(建档时随 Create 写入)。轮次进行中用户照样能改名,
+//     收尾手里的是开轮时读的旧名字,写回去就把用户的改名静默撤销了;
+//   - project_id —— 由 ReassignProject 窄写,同理:轮次中途合并项目后不得写回旧项目。
 //
 // 这份白名单里的列在服务层都有「写实体再整行 Update」的路径,Select 不会丢掉谁的
 // 写入。
 var sessionUpdateWhitelist = []string{
-	"agent_id", "title", "agent_status", "last_message_at",
-	"provider_session_id", "project_id", "purpose", "updatetime",
+	"agent_id", "agent_status", "last_message_at",
+	"provider_session_id", "purpose", "updatetime",
 }
 
 func (r *sessionRepo) Update(ctx context.Context, s *chat_entity.Session) error {

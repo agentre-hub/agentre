@@ -51,6 +51,12 @@ func (a *App) LoadChatSession(req *chat_svc.LoadSessionRequest) (*chat_svc.LoadS
 	return chat_svc.Chat().LoadSession(a.ctx, req)
 }
 
+// RequestChatLiveSnapshot 让一条在跑的 per-turn 流补发一份到此刻为止的全部内容。前端中途打开
+// 会话时,在订阅好 LoadChatSession 给出的 activeStream 之后调它;快照走那条流,不在响应里。
+func (a *App) RequestChatLiveSnapshot(req *chat_svc.RequestLiveSnapshotRequest) (*chat_svc.RequestLiveSnapshotResponse, error) {
+	return chat_svc.Chat().RequestLiveSnapshot(a.ctx, req)
+}
+
 // LoadChatMessageBlocks 取回更早一段消息的正文 —— LoadChatSession 只给最近一个窗口的
 // 完整正文,前端向上滚动时靠它续接转录。
 func (a *App) LoadChatMessageBlocks(req *chat_svc.LoadMessageBlocksRequest) (*chat_svc.LoadMessageBlocksResponse, error) {

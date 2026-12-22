@@ -24,12 +24,14 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import { AttachmentPortsContext, formatFileSize } from "./attachments";
 import {
   DeliverableCardHeader,
   DeliverableUnavailable,
 } from "./deliverable-file";
+import { useDraftedEditing } from "./input-drafts";
 import { isThreadOnPrevVersion, resolveDeliverableThread } from "./outdated";
 import { CommentEditor, ThreadCard, type ThreadUi } from "./thread";
 import type {
@@ -106,6 +108,7 @@ function PinnedViewerContent({
   returnFocusTo?: React.RefObject<HTMLElement | null>;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const [selected, setSelected] = React.useState(() => Math.max(startIndex, 0));
   const index = Math.min(selected, Math.max(images.length - 1, 0));
   const [actual, setActual] = React.useState(false);
@@ -153,6 +156,8 @@ function PinnedViewerContent({
     }
   };
 
+  const barBtn = cn(VIEWER_BAR_BTN, isTouch && "min-h-11 shrink-0");
+
   const closeOnBackdrop = (event: React.MouseEvent<HTMLElement>) => {
     if (event.target === event.currentTarget) onClose();
   };
@@ -196,7 +201,12 @@ function PinnedViewerContent({
       className="fixed inset-0 z-50 flex flex-col text-media-foreground outline-none motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:fade-out-0"
     >
       <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
-      <div className="flex h-12 shrink-0 items-center gap-3 px-4">
+      <div
+        className={cn(
+          "flex h-12 shrink-0 items-center gap-3 px-4",
+          isTouch && "gap-1.5 px-2",
+        )}
+      >
         {image.name ? (
           <span
             data-selectable-text="true"
@@ -217,14 +227,14 @@ function PinnedViewerContent({
         ) : null}
         <div className="min-w-0 flex-1" />
         {failed ? null : (
-          <button type="button" className={VIEWER_BAR_BTN} onClick={copy}>
+          <button type="button" className={barBtn} onClick={copy}>
             <Copy aria-hidden="true" className="size-3.5" />
             {t("imageViewer.copy")}
           </button>
         )}
         <button
           type="button"
-          className={VIEWER_BAR_BTN}
+          className={barBtn}
           onClick={() => setActual((value) => !value)}
         >
           {actual ? (
@@ -236,7 +246,7 @@ function PinnedViewerContent({
         </button>
         <DialogPrimitive.Close
           aria-label={t("imageViewer.close")}
-          className={cn(VIEWER_BAR_BTN, "w-8 justify-center px-0")}
+          className={cn(barBtn, "w-8 justify-center px-0", isTouch && "w-11")}
         >
           <X aria-hidden="true" className="size-4" />
         </DialogPrimitive.Close>
@@ -307,7 +317,7 @@ function PinnedViewerContent({
           <button
             type="button"
             aria-label={t("imageViewer.previous")}
-            className={cn(VIEWER_NAV_BTN, "left-3")}
+            className={cn(VIEWER_NAV_BTN, "left-3", isTouch && "size-11")}
             onClick={() => go(index - 1)}
           >
             <ChevronLeft aria-hidden="true" className="size-5" />
@@ -317,7 +327,7 @@ function PinnedViewerContent({
           <button
             type="button"
             aria-label={t("imageViewer.next")}
-            className={cn(VIEWER_NAV_BTN, "right-3")}
+            className={cn(VIEWER_NAV_BTN, "right-3", isTouch && "size-11")}
             onClick={() => go(index + 1)}
           >
             <ChevronRight aria-hidden="true" className="size-5" />
@@ -341,6 +351,7 @@ type PinDraft = {
   pin: number;
   text: string;
   attachments: Attachment[];
+  restored?: boolean;
 };
 
 function ImageCanvas({
@@ -378,6 +389,7 @@ function ImageCanvas({
   testId?: string;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const imgRef = React.useRef<HTMLImageElement>(null);
 
   const handleImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -445,6 +457,7 @@ function ImageCanvas({
                 onSelectPin(p.id);
               }}
               className={cn(
+                isTouch && TOUCH_HIT_AREA,
                 "absolute flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full font-mono text-2xs font-bold shadow-[0_0_0_2px_var(--background),0_2px_6px_rgba(0,0,0,0.28)] transition-transform focus-visible:focus-outline",
                 p.resolved
                   ? "bg-muted-foreground text-background opacity-75"
@@ -467,7 +480,12 @@ function ImageCanvas({
         ) : null}
       </div>
       <TooltipProvider delayDuration={300}>
-        <div className="absolute top-2 right-2 flex items-center gap-1">
+        <div
+          className={cn(
+            "absolute top-2 right-2 flex items-center gap-1",
+            isTouch && "gap-2",
+          )}
+        >
           {!readOnly && onPlacePin ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -581,7 +599,10 @@ export function DeliverableImageCard({
   const [oldVersionUrls, setOldVersionUrls] = React.useState<
     Record<string, string>
   >({});
-  const [editing, setEditing] = React.useState<PinDraft | null>(null);
+  const [editing, setEditing] = useDraftedEditing<PinDraft>(
+    `image:${item.id}:${round}`,
+    { threads, readOnly },
+  );
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
   const viewerBtnRef = React.useRef<HTMLButtonElement | null>(null);
@@ -847,6 +868,7 @@ export function DeliverableImageCard({
             pin: editing.pin,
           }}
           text={editing.text}
+          autoFocus={!editing.restored}
           attachments={editing.attachments}
           existing={Boolean(editing.id)}
           onChange={(text) => setEditing((e) => (e ? { ...e, text } : e))}

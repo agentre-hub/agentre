@@ -15,6 +15,12 @@ import {
 } from "./deliverables-view";
 import { useFileContentLoader } from "./file-loader";
 import {
+  ReviewInputDraftsContext,
+  useReviewInputDrafts,
+  type ReviewInputDrafts,
+} from "./input-drafts";
+import { draftKeyFor, useLineDrafts, type EditingTarget } from "./line-drafts";
+import {
   deliverableViewedKey,
   extractSnippet,
   isAttachmentLineCommentable,
@@ -28,9 +34,10 @@ import {
   ReviewFilesToolbar,
   fileChangedLines,
 } from "./review-file-notices";
-import { ReviewFileSection, type EditingTarget } from "./review-file-section";
+import { ReviewFileSection } from "./review-file-section";
 import { FileTree, FileTreeDrawer } from "./review-file-tree";
-import { notifyPortError, type ThreadUi } from "./thread";
+import { useNotifyFailure } from "./failure";
+import { type ThreadUi } from "./thread";
 import type {
   Attachment,
   ChecklistEvidence,
@@ -76,6 +83,8 @@ export interface ReviewFilesProps {
   truncated?: boolean;
   ports: ReviewPorts;
   threadUi: ThreadUi;
+  /** 详情页那份未发送内容；不给时按 ports 自己取。 */
+  drafts?: ReviewInputDrafts;
   fileActions?: ReviewFileActions;
   renderFileIcon?: RenderFileIcon;
   highlightChecklistId?: string | null;
@@ -83,11 +92,6 @@ export interface ReviewFilesProps {
   onRetryDeliverables?: () => void;
   /** 从提交面板草稿清单或概览跳转过来时，强制加载/展开目标文件并滚到对应对话串。 */
   focusThread?: { id: string; seq: number } | null;
-}
-
-function draftKeyFor(path: string, anchor: LineAnchor, id?: string): string {
-  if (id) return `draft:${id}`;
-  return `new:${path}:${anchor.side ?? "modified"}:${anchor.startLine}:${anchor.endLine}`;
 }
 
 const defaultFileIcon: RenderFileIcon = () => (
@@ -109,6 +113,7 @@ export function ReviewFiles({
   truncated,
   ports,
   threadUi,
+  drafts: pageDrafts,
   fileActions,
   renderFileIcon = defaultFileIcon,
   highlightChecklistId,
@@ -130,7 +135,6 @@ export function ReviewFiles({
   const [treeHidden, setTreeHidden] = useStoredState<"0" | "1">(TREE_KEY, "0");
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
-  const [editing, setEditing] = React.useState<EditingTarget | null>(null);
   const [expandedLarge, setExpandedLarge] = React.useState<Set<string>>(
     () => new Set(),
   );
@@ -153,6 +157,20 @@ export function ReviewFiles({
     review.status === "closed" ||
     range.kind === "round";
   const shownRound = range.kind === "round" ? range.n : review.round;
+
+  const ownDrafts = useReviewInputDrafts(ports, review.id);
+  const drafts = pageDrafts ?? ownDrafts;
+  const { editing, setEditing, readDraft, writeDraft, clearDraft } =
+    useLineDrafts({
+      drafts,
+      scope: review.id,
+      ready: true,
+      round: review.round,
+      rangeKey: rKey,
+      paths: React.useMemo(() => files.map((f) => f.path), [files]),
+      threads: review.threads,
+      readOnly,
+    });
 
   const hasNote = Boolean(
     deliverables &&
@@ -188,26 +206,14 @@ export function ReviewFiles({
       ? CHECKLIST_KEY
       : (delivItems[0]?.name ?? null);
 
-  // 高度测量与评论未发送草稿放在 ref 里，避免测量与打字触发整页重绘。
+  // 高度测量放在 ref 里，避免测量触发整页重绘。
   const measuredHeightsRef = React.useRef<Record<string, number>>({});
-  const draftTextsRef = React.useRef<Map<string, string>>(new Map());
   const scrollerRef = React.useRef<HTMLDivElement>(null);
 
   const handleMeasure = React.useCallback((path: string, height: number) => {
     const prev = measuredHeightsRef.current[path];
     if (prev !== undefined && Math.abs(prev - height) < 4) return;
     measuredHeightsRef.current[path] = height;
-  }, []);
-
-  const readDraftText = React.useCallback(
-    (key: string) => draftTextsRef.current.get(key),
-    [],
-  );
-  const writeDraftText = React.useCallback((key: string, text: string) => {
-    draftTextsRef.current.set(key, text);
-  }, []);
-  const clearDraftText = React.useCallback((key: string) => {
-    draftTextsRef.current.delete(key);
   }, []);
 
   const { active, selectActive, nearSet } = useReviewFilesViewport(
@@ -485,7 +491,7 @@ export function ReviewFiles({
         draftKey: draftKeyFor(path, anchor),
       });
     },
-    [],
+    [setEditing],
   );
 
   const handleKeyboardAddComment = React.useCallback(
@@ -510,7 +516,7 @@ export function ReviewFiles({
         draftKey: draftKeyFor(f.path, anchor),
       });
     },
-    [clearViewed],
+    [setEditing, clearViewed],
   );
 
   const handleEditDraft = React.useCallback(
@@ -530,10 +536,13 @@ export function ReviewFiles({
         draftKey: draftKeyFor(filePath, anchor, th.id),
       });
     },
-    [],
+    [setEditing],
   );
 
-  const handleCancelEdit = React.useCallback(() => setEditing(null), []);
+  const handleCancelEdit = React.useCallback(
+    () => setEditing(null),
+    [setEditing],
+  );
 
   const handleSubmitEdit = React.useCallback(
     (target: EditingTarget, body: string, attachments?: Attachment[]) => {
@@ -588,7 +597,7 @@ export function ReviewFiles({
         setEditing(null);
       });
     },
-    [files, isIncremental, loader, ports, prevRound, review.id],
+    [setEditing, files, isIncremental, loader, ports, prevRound, review.id],
   );
 
   const handleReply = React.useCallback(
@@ -601,10 +610,11 @@ export function ReviewFiles({
       ports.resolveThread(review.id, threadId, resolved),
     [ports, review.id],
   );
+  const notifyFailure = useNotifyFailure(ports);
   const handleDeleteDraft = React.useCallback(
     (threadId: string) =>
-      notifyPortError(ports.deleteDraft(review.id, threadId)),
-    [ports, review.id],
+      notifyFailure(ports.deleteDraft(review.id, threadId), "deleteDraft"),
+    [notifyFailure, ports, review.id],
   );
 
   const totals = React.useMemo(
@@ -719,7 +729,7 @@ export function ReviewFiles({
       className="relative flex min-h-0 flex-1 flex-col"
     >
       <ReviewFilesToolbar
-        fileCount={totalCount}
+        fileCount={delivItems.length + files.length}
         totals={totals}
         showStats={files.length > 0}
         showDiffModeToggle={showDiffModeToggle}
@@ -757,24 +767,26 @@ export function ReviewFiles({
           className="relative min-h-0 min-w-0 flex-1 overflow-auto"
         >
           {hasDeliverableSection && filteredDeliverables ? (
-            <DeliverableCards
-              review={review}
-              deliverables={filteredDeliverables}
-              range={range}
-              mode={mode}
-              theme={theme}
-              threads={visibleThreads}
-              ui={threadUi}
-              live={live}
-              viewed={viewedDelivShown}
-              readOnly={readOnly}
-              highlightChecklistId={highlightChecklistId}
-              onToggleViewed={toggleViewedDeliv}
-              onRetry={() => onRetryDeliverables?.()}
-              onSwitchToIncremental={onSwitchToIncremental}
-              onJumpEvidence={handleJumpEvidence}
-              ports={ports}
-            />
+            <ReviewInputDraftsContext.Provider value={drafts}>
+              <DeliverableCards
+                review={review}
+                deliverables={filteredDeliverables}
+                range={range}
+                mode={mode}
+                theme={theme}
+                threads={visibleThreads}
+                ui={threadUi}
+                live={live}
+                viewed={viewedDelivShown}
+                readOnly={readOnly}
+                highlightChecklistId={highlightChecklistId}
+                onToggleViewed={toggleViewedDeliv}
+                onRetry={() => onRetryDeliverables?.()}
+                onSwitchToIncremental={onSwitchToIncremental}
+                onJumpEvidence={handleJumpEvidence}
+                ports={ports}
+              />
+            </ReviewInputDraftsContext.Provider>
           ) : null}
 
           {files.length === 0 &&
@@ -820,9 +832,9 @@ export function ReviewFiles({
               onSubmitEdit={handleSubmitEdit}
               onRetryLoad={loader.retry}
               onMeasure={handleMeasure}
-              readDraftText={readDraftText}
-              writeDraftText={writeDraftText}
-              clearDraftText={clearDraftText}
+              readDraft={readDraft}
+              writeDraft={writeDraft}
+              clearDraft={clearDraft}
             />
           ))}
 

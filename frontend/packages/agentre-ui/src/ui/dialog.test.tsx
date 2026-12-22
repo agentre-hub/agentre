@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import * as InternalPrimitives from "radix-ui/internal";
 import * as React from "react";
 import { describe, expect, it } from "vitest";
 
@@ -154,5 +155,32 @@ describe("Dialog · 关闭后焦点回到触发它的控件", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     expect(opener).toHaveFocus();
+  });
+});
+
+describe("菜单里打开弹窗", () => {
+  it("Given 菜单还在播收起动画 When 它打开的弹窗先关掉了 Then 页面仍然点得动", () => {
+    // 菜单收起时先放开「锁住页面」、等动画播完才卸载。弹窗在这中间关掉，锁要能还回去；
+    // 还不回去整个窗口都点不动，只能重启。
+    const { DismissableLayer } = InternalPrimitives;
+    const page = (menuClosing: boolean, dialogOpen: boolean) => (
+      <>
+        <DismissableLayer.Root disableOutsidePointerEvents={!menuClosing}>
+          菜单
+        </DismissableLayer.Root>
+        {dialogOpen ? (
+          <DismissableLayer.Root disableOutsidePointerEvents>
+            弹窗
+          </DismissableLayer.Root>
+        ) : null}
+      </>
+    );
+    const { rerender, unmount } = render(page(false, false));
+    rerender(page(false, true));
+    rerender(page(true, true));
+    rerender(page(true, false));
+    expect(document.body.style.pointerEvents).toBe("");
+    unmount();
+    expect(document.body.style.pointerEvents).toBe("");
   });
 });

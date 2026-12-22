@@ -34,6 +34,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
+	"github.com/agentre-hub/agentre/pkg/gitkit"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -45,20 +46,22 @@ func (passTx) RunInTx(ctx context.Context, fn func(ctx context.Context) error) e
 }
 
 type fakeHost struct {
-	target    review_svc.Target
-	targetErr error
-	heads     review_svc.HostHeads
-	headsErr  error
-	rng       review_svc.HostRange
-	rngErr    error
-	file      review_svc.HostFile
-	fileErr   error
-	mergeRes  review_svc.HostMergeResult
-	mergeErr  error
-	upRes     review_svc.HostUpstreamResult
-	upErr     error
-	pushErr   error
-	pushed    []string
+	target       review_svc.Target
+	targetErr    error
+	heads        review_svc.HostHeads
+	headsErr     error
+	rng          review_svc.HostRange
+	rngErr       error
+	file         review_svc.HostFile
+	fileErr      error
+	mergeRes     review_svc.HostMergeResult
+	mergeErr     error
+	upRes        review_svc.HostUpstreamResult
+	upErr        error
+	upURL        string
+	upURLUnknown bool
+	pushErr      error
+	pushed       []string
 }
 
 func (f *fakeHost) ResolveTarget(_ context.Context, _, _ int64) (review_svc.Target, error) {
@@ -82,6 +85,10 @@ func (f *fakeHost) PushSource(_ context.Context, _ review_svc.Target, branch str
 }
 func (f *fakeHost) PushUpstream(_ context.Context, _ review_svc.Target, _ string) (review_svc.HostUpstreamResult, error) {
 	return f.upRes, f.upErr
+}
+
+func (f *fakeHost) UpstreamURL(_ context.Context, _ review_svc.Target) (string, bool) {
+	return f.upURL, !f.upURLUnknown
 }
 
 type deliveredCall struct {
@@ -979,5 +986,42 @@ func TestCreate_LocalSessionOriginDeviceFingerprint(t *testing.T) {
 			So(saved.OriginDeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:agentred-box"))
 			So(res.Review.OriginDeviceFingerprint, ShouldEqual, devicefp.Carrier("sha256:agentred-box"))
 		})
+	})
+}
+
+func TestPendingCommits_TellsWhereMergeWillPush(t *testing.T) {
+	Convey("Given 已通过的审阅，When 查源分支状态，Then 一并说明合并会推到哪里：托管看上游，机器看 origin 有没有基线", t, func() {
+		for _, c := range []struct {
+			name, status, hostKind, upstream string
+			upstreamUnknown                  bool
+			originHeads                      []string
+			want                             string
+			known                            bool
+		}{
+			{"托管有上游", sharedreview.StatusApproved, sharedreview.HostServer, "https://github.com/org/repo.git", false, nil, "https://github.com/org/repo.git", true},
+			{"托管没有上游", sharedreview.StatusApproved, sharedreview.HostServer, "", false, nil, "", true},
+			{"托管仓库列表没读到", sharedreview.StatusApproved, sharedreview.HostServer, "", true, nil, "", false},
+			{"origin 有基线", sharedreview.StatusApproved, sharedreview.HostMachine, "", false, []string{"main"}, "origin", true},
+			{"origin 没有基线", sharedreview.StatusApproved, sharedreview.HostMachine, "", false, []string{"dev"}, "", true},
+			{"还没通过", sharedreview.StatusPending, sharedreview.HostMachine, "", false, []string{"main"}, "", false},
+		} {
+			Convey(c.name, func() {
+				env := newReviewTestEnv(t)
+				env.host.upURL, env.host.upURLUnknown = c.upstream, c.upstreamUnknown
+				env.host.heads = review_svc.HostHeads{
+					Heads:       []gitkit.Head{{Name: "feat/demo", SHA: "bbbbbbb2"}},
+					OriginHeads: c.originHeads,
+				}
+				row := makeReviewEntity(1, c.status, true, nil)
+				row.ProjectID = 0
+				row.HostKind = c.hostKind
+				env.reviews.EXPECT().Find(env.ctx, int64(1)).Return(row, nil)
+
+				res, err := env.svc.PendingCommits(env.ctx, &review_svc.PendingCommitsRequest{ReviewID: 1})
+				So(err, ShouldBeNil)
+				So(res.PushTarget, ShouldEqual, c.want)
+				So(res.PushTargetKnown, ShouldEqual, c.known)
+			})
+		}
 	})
 }

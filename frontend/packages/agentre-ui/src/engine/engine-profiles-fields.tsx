@@ -48,7 +48,6 @@ import {
   type CliModelCatalog,
   type CliModelPickerState,
 } from "./model-target-picker/cli-models";
-import { useTouch } from "../ui/touch";
 import { ModelTargetPicker, type PickerProvider } from "./model-target-picker";
 import type { HermesAuthProviderView } from "./ports";
 
@@ -918,7 +917,6 @@ export function ReasoningEffortField({
   onChange: (v: ReasoningEffortValue) => void;
 }) {
   const { t } = useTranslation();
-  const touch = useTouch();
   const options = REASONING_EFFORTS_FULL;
   return (
     <div className="flex flex-col gap-1.5 text-xs">
@@ -926,11 +924,6 @@ export function ReasoningEffortField({
         <span className="font-medium">
           {t("engineProfiles.reasoning.label")}
         </span>
-        {touch ? null : (
-          <span className="font-mono text-2xs text-muted-foreground">
-            reasoning_effort
-          </span>
-        )}
       </div>
       <Select
         value={value === "" ? "default" : value}
@@ -1004,7 +997,6 @@ export function DefaultPermissionModeField({
   addIsSandboxError?: string;
 }) {
   const { t } = useTranslation();
-  const touch = useTouch(stacked || undefined);
   const isBypass = value === "bypassPermissions";
   const showRootHint = isBypass && isRemote;
   return (
@@ -1032,15 +1024,9 @@ export function DefaultPermissionModeField({
             ) : null}
             {t("engineProfiles.permission.label")}
           </span>
-          {touch ? (
-            <span className="text-2xs text-muted-foreground">
-              {t("engineProfiles.permission.hintHuman")}
-            </span>
-          ) : (
-            <span className="font-mono text-2xs text-muted-foreground">
-              {t("engineProfiles.permission.hint")}
-            </span>
-          )}
+          <span className="text-2xs text-muted-foreground">
+            {t("engineProfiles.permission.hint")}
+          </span>
         </div>
         <Select
           value={value === "" ? "__inherit__" : value}

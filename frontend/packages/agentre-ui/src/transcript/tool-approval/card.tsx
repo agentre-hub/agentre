@@ -5,6 +5,10 @@ import { Button } from "../../ui/button";
 import { StatusMark } from "../../ui/status-mark";
 import { cn } from "../../lib/utils";
 import { useUiTranslation } from "../../i18n";
+import {
+  ApprovalKeycap,
+  useApprovalKeys,
+} from "../canonical-tool/tool-permission/approval-keys";
 import { CollapsibleCode } from "../collapsible-code";
 import type {
   ToolApprovalDecisionDTO,
@@ -84,23 +88,6 @@ export const ToolApprovalCard: React.FC<{
   const [error, setError] = React.useState<string | null>(null);
   const [inputExpanded, setInputExpanded] = React.useState(false);
 
-  // toolKey="ctl" 分派给方案 B「变更清单卡」(spec 2026-09-22 决策 6)。
-  // 解析不出合法 CtlApprovalInput(损坏、或载荷不是这个形状)时穿透到下面的
-  // 纯 JSON 卡渲染——照样看得见内容,不炸不空白。
-  const ctlInput =
-    approval.toolKey === "ctl"
-      ? parseCtlApprovalInput(approval.toolInput)
-      : null;
-  if (ctlInput) {
-    return (
-      <CtlApprovalCard
-        approval={approval}
-        sessionId={sessionId}
-        input={ctlInput}
-      />
-    );
-  }
-
   const isPending = approval.status === "pending";
   const isApproved = approval.status === "approved";
   const offers = approval.offers ?? [];
@@ -133,6 +120,31 @@ export const ToolApprovalCard: React.FC<{
     }
   };
 
+  // 插件审批与工具授权卡同一套按键;agent 内置写工具的审批保持只点按钮。
+  const { allowRef, cardProps } = useApprovalKeys({
+    pending: isPending && isPluginApproval,
+    busy: submitting,
+    onAllow: () => void answer(true, hasMultiOffer ? "once" : undefined),
+    onDeny: () => void answer(false, hasMultiOffer ? "deny" : undefined),
+  });
+
+  // toolKey="ctl" 分派给方案 B「变更清单卡」(spec 2026-09-22 决策 6)。
+  // 解析不出合法 CtlApprovalInput(损坏、或载荷不是这个形状)时穿透到下面的
+  // 纯 JSON 卡渲染——照样看得见内容,不炸不空白。
+  const ctlInput =
+    approval.toolKey === "ctl"
+      ? parseCtlApprovalInput(approval.toolInput)
+      : null;
+  if (ctlInput) {
+    return (
+      <CtlApprovalCard
+        approval={approval}
+        sessionId={sessionId}
+        input={ctlInput}
+      />
+    );
+  }
+
   const inputJson = approval.toolInput
     ? JSON.stringify(approval.toolInput, null, 2)
     : "";
@@ -150,6 +162,7 @@ export const ToolApprovalCard: React.FC<{
     <TranscriptCard
       data-testid="tool-approval-card"
       data-selectable-text="true"
+      {...cardProps}
       className={cn(
         "text-card-foreground",
         !isPending && !isApproved
@@ -256,12 +269,16 @@ export const ToolApprovalCard: React.FC<{
             <>
               {offers.includes("once") || offers.length === 0 ? (
                 <Button
+                  ref={allowRef}
                   size="sm"
                   disabled={submitting}
                   onClick={() => answer(true, "once")}
                 >
                   <Check className="mr-1 h-3.5 w-3.5" />
-                  {t("toolApproval.allowOnce")}
+                  {t("canonical.toolPermission.allowOnce")}
+                  {isPluginApproval ? (
+                    <ApprovalKeycap primary>↵</ApprovalKeycap>
+                  ) : null}
                 </Button>
               ) : null}
               {hasSessionOffer ? (
@@ -271,7 +288,7 @@ export const ToolApprovalCard: React.FC<{
                   disabled={submitting}
                   onClick={() => answer(true, "session")}
                 >
-                  {t("toolApproval.allowSession")}
+                  {t("canonical.toolPermission.allowSession")}
                 </Button>
               ) : null}
               {hasAlwaysOffer ? (
@@ -293,17 +310,26 @@ export const ToolApprovalCard: React.FC<{
               >
                 <X className="mr-1 h-3.5 w-3.5" />
                 {t("toolApproval.deny")}
+                {isPluginApproval ? <ApprovalKeycap>Esc</ApprovalKeycap> : null}
               </Button>
             </>
           ) : (
             <>
               <Button
+                ref={allowRef}
                 size="sm"
                 disabled={submitting}
                 onClick={() => answer(true)}
               >
                 <Check className="mr-1 h-3.5 w-3.5" />
-                {t("toolApproval.approve")}
+                {isPluginApproval ? (
+                  <>
+                    {t("canonical.toolPermission.allowOnce")}
+                    <ApprovalKeycap primary>↵</ApprovalKeycap>
+                  </>
+                ) : (
+                  t("toolApproval.approve")
+                )}
               </Button>
               <Button
                 size="sm"
@@ -314,6 +340,7 @@ export const ToolApprovalCard: React.FC<{
               >
                 <X className="mr-1 h-3.5 w-3.5" />
                 {t("toolApproval.deny")}
+                {isPluginApproval ? <ApprovalKeycap>Esc</ApprovalKeycap> : null}
               </Button>
             </>
           )}

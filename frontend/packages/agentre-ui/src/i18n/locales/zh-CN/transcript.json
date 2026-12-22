@@ -30,7 +30,7 @@
     "row": {
       "thinking": "思考",
       "thinkingMeta": "{{count}} 字",
-      "exit": "exit {{code}}",
+      "exit": "退出码 {{code}}",
       "failed": "失败",
       "canceled": "已取消",
       "unknown": "结果未知",
@@ -133,7 +133,7 @@
       "feedback": {
         "charCount": "{{count}} 字",
         "collapse": "收起反馈",
-        "description": "(可选，会作为反馈发送给当前 agent)",
+        "description": "(可选，会作为反馈发送给当前 Agent)",
         "placeholder": "例如：步骤 2 不必要 / 漏了 lint 步骤 / 拆得太细...",
         "sendWithFeedback": "发送反馈并继续规划",
         "sendWithoutFeedback": "不填反馈直接继续规划",

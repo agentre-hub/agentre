@@ -12,12 +12,14 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "../ui/segmented-control";
+import { useTouch } from "../ui/touch";
 
 import { AttachmentPortsContext } from "./attachments";
 import {
   DeliverableCardHeader,
   DeliverableUnavailable,
 } from "./deliverable-file";
+import { useDraftedEditing } from "./input-drafts";
 import {
   applyResolvedThread,
   extractSnippet,
@@ -251,6 +253,7 @@ export function DeliverableDocCard({
   onResolve: (threadId: string, resolved: boolean) => void | Promise<unknown>;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const attPorts = React.useContext(AttachmentPortsContext);
   const isMarkdown = item.kind === "markdown";
   const showDiff =
@@ -262,10 +265,14 @@ export function DeliverableDocCard({
   const [view, setView] = React.useState<"preview" | "source">(() =>
     isMarkdown && !showDiff ? "preview" : "source",
   );
-  const [editing, setEditing] = React.useState<
-    | (LineAnchor & { id?: string; text: string; attachments: Attachment[] })
-    | null
-  >(null);
+  const [editing, setEditing] = useDraftedEditing<
+    LineAnchor & {
+      id?: string;
+      text: string;
+      attachments: Attachment[];
+      restored?: boolean;
+    }
+  >(`doc:${item.id}:${round}`, { threads, readOnly });
   const [oldTexts, setOldTexts] = React.useState<Record<string, string | null>>(
     {},
   );
@@ -484,6 +491,7 @@ export function DeliverableDocCard({
           endLine: editing.endLine,
         }}
         text={editing.text}
+        autoFocus={!editing.restored}
         attachments={editing.attachments}
         existing={Boolean(editing.id)}
         onChange={(text) => setEditing((e) => (e ? { ...e, text } : e))}
@@ -647,7 +655,11 @@ export function DeliverableDocCard({
                         onClick={() =>
                           jumpToThreadInSource(blockThreads[0].thread.id)
                         }
-                        className="mt-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-primary-soft px-1.5 py-0.5 font-mono text-2xs font-medium text-primary-text transition-colors hover:bg-primary/20 focus-visible:focus-outline"
+                        className={cn(
+                          "mt-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-primary-soft px-1.5 py-0.5 font-mono text-2xs font-medium text-primary-text transition-colors hover:bg-primary/20 focus-visible:focus-outline",
+                          // 一行字的段落彼此只隔 36px，透明区会盖住下一段的。
+                          isTouch && "min-h-11 min-w-11 justify-center",
+                        )}
                       >
                         <MessageSquare className="size-3" aria-hidden="true" />
                         {blockThreads.length}
@@ -682,6 +694,7 @@ export function DeliverableDocCard({
                     className={cn(
                       "inline-flex max-w-[260px] cursor-pointer items-center gap-1.5 rounded-md bg-field-fill px-2 py-0.5 text-2xs text-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
                       th.resolved && "opacity-60",
+                      isTouch && "min-h-11",
                     )}
                   >
                     <span className="shrink-0 font-mono text-2xs text-primary-text">

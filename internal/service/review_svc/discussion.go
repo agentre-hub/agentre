@@ -338,14 +338,14 @@ func (s *reviewSvc) Reply(ctx context.Context, req *ReplyRequest) (*CommentMutat
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	return s.createComment(ctx, req.Actor, req.ReviewID, req.ReviewRef, req.ThreadID, req.ThreadRef, req.Body, req.Attachments, req.ToAgents, true)
+	return s.createComment(ctx, req.Actor, req.ReviewID, req.ReviewRef, req.ThreadID, req.ThreadRef, req.Body, req.Attachments, req.ToAgents, true, false)
 }
 
 func (s *reviewSvc) Comment(ctx context.Context, req *CommentRequest) (*CommentMutationResult, error) {
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	return s.createComment(ctx, req.Actor, req.ReviewID, req.ReviewRef, 0, "", req.Body, req.Attachments, req.ToAgents, false)
+	return s.createComment(ctx, req.Actor, req.ReviewID, req.ReviewRef, 0, "", req.Body, req.Attachments, req.ToAgents, false, req.PublishDrafts)
 }
 
 func (s *reviewSvc) createComment(
@@ -359,6 +359,7 @@ func (s *reviewSvc) createComment(
 	rawAtts []AttachmentRefInput,
 	rawToAgents []string,
 	isReply bool,
+	publishDrafts bool,
 ) (*CommentMutationResult, error) {
 	actor, sharedActor, err := s.normalizeActor(ctx, rawActor)
 	if err != nil {
@@ -372,8 +373,13 @@ func (s *reviewSvc) createComment(
 	if err != nil {
 		return nil, err
 	}
-	if err := sharedreview.ValidateComment(body, atts); err != nil {
-		return nil, mapReviewError(ctx, err)
+	publishDrafts = publishDrafts && actor.Kind == sharedreview.ActorUser
+	// 正文与附件都空：只有带着草稿时才放行，有没有草稿要到事务里才知道。
+	blank := strings.TrimSpace(body) == "" && len(atts) == 0
+	if !blank || !publishDrafts {
+		if err := sharedreview.ValidateComment(body, atts); err != nil {
+			return nil, mapReviewError(ctx, err)
+		}
 	}
 
 	unlock := s.locks.lock(reviewID)
@@ -407,12 +413,23 @@ func (s *reviewSvc) createComment(
 	var toAgentSyncIDs []string
 	var savedReqActs []*review_entity.Activity
 	var cm *review_entity.Comment
+	var drafts *publishedDrafts
 	now := s.now()
 
 	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
 		cur, err := toSharedReview(row)
 		if err != nil {
 			return err
+		}
+
+		if publishDrafts {
+			drafts, err = publishUserDrafts(txCtx, row, now)
+			if err != nil {
+				return err
+			}
+			if blank && !drafts.hasContent() {
+				return mapReviewError(txCtx, sharedreview.ErrNeedsContent)
+			}
 		}
 
 		// 查找清单项标题（若是清单锚点，给消息文案用）。
@@ -460,15 +477,15 @@ func (s *reviewSvc) createComment(
 					savedReqActs = append(savedReqActs, rae)
 				}
 				if isDeliverer {
-					promptText = buildCommentMessage(row, th, itemTitle, body, atts)
+					promptText = buildCommentMessage(row, th, itemTitle, drafts.bodyWith(body), atts)
 				} else {
-					promptText = buildMentionMessage(row, th, itemTitle, body, atts)
+					promptText = buildMentionMessage(row, th, itemTitle, drafts.bodyWith(body), atts)
 				}
 				mentionTargets = append(mentionTargets, mentionDispatchItem{
 					agentID:     agID,
 					agentSyncID: agSync,
-					text:        promptText,
-					attachments: atts,
+					text:        drafts.appendTo(promptText),
+					attachments: drafts.withAttachments(atts),
 				})
 			}
 			if reviewChanged {
@@ -481,6 +498,9 @@ func (s *reviewSvc) createComment(
 			}
 		}
 
+		if blank {
+			return nil
+		}
 		cm = &review_entity.Comment{
 			ReviewID:         row.ID,
 			ActorKind:        actor.Kind,
@@ -506,7 +526,10 @@ func (s *reviewSvc) createComment(
 	}
 
 	s.ensureUploaded(ctx, attHashes)
-	sync_svc.NotifyCreate(ctx, syncwire.KindReviewComment, cm.ID, cm.SyncMeta)
+	drafts.notifySync(ctx)
+	if cm != nil {
+		sync_svc.NotifyCreate(ctx, syncwire.KindReviewComment, cm.ID, cm.SyncMeta)
+	}
 	if len(savedReqActs) > 0 {
 		s.notifySyncReviewUpdated(ctx, row, savedReqActs...)
 	} else {
@@ -518,12 +541,13 @@ func (s *reviewSvc) createComment(
 		s.clearThreadReplyWatch(th.ID)
 	}
 
+	result := &CommentMutationResult{}
+	if cm != nil {
+		result.CommentID, result.CommentSyncID = cm.ID, cm.SyncID
+	}
 	// agent 写的回复与评论只发布、不投递消息。
 	if actor.Kind != sharedreview.ActorUser || s.messenger == nil {
-		return &CommentMutationResult{
-			CommentID:     cm.ID,
-			CommentSyncID: cm.SyncID,
-		}, nil
+		return result, nil
 	}
 
 	var mainDelivery *DeliveryResult
@@ -605,8 +629,12 @@ func (s *reviewSvc) createComment(
 					}
 				}
 			}
-			text := buildCommentMessage(row, th, itemTitle, body, atts)
-			imgs := s.collectImagesForDelivery(ctx, row.OriginConversation, atts)
+			var text string
+			if mainBody := drafts.bodyWith(body); strings.TrimSpace(mainBody) != "" || len(atts) > 0 {
+				text = buildCommentMessage(row, th, itemTitle, mainBody, atts)
+			}
+			text = drafts.appendTo(text)
+			imgs := s.collectImagesForDelivery(ctx, row.OriginConversation, drafts.withAttachments(atts))
 			d := s.messenger.Deliver(ctx, DeliveryTarget{
 				Role:         DeliveryRoleOrigin,
 				Conversation: row.OriginConversation,
@@ -624,17 +652,13 @@ func (s *reviewSvc) createComment(
 	}
 
 	// 只有唯一一份、且还在排队时才记下排队标识：它就是「可以撤回」的依据，撤回必须拦得住
-	// 这条评论的每一份。
-	if len(deliveries) == 1 && deliveries[0].State == DeliveryStateQueued && deliveries[0].QueueID != "" {
+	// 这条评论的每一份。草稿随它一起发出时也不记：撤回评论收不回已发布的草稿。
+	if cm != nil && !drafts.hasContent() && len(deliveries) == 1 && deliveries[0].State == DeliveryStateQueued && deliveries[0].QueueID != "" {
 		s.recordQueuedDelivery(ctx, cm, deliveries[0].Conversation, deliveries[0].QueueID)
 	}
 
-	return &CommentMutationResult{
-		CommentID:     cm.ID,
-		CommentSyncID: cm.SyncID,
-		Delivery:      mainDelivery,
-		Deliveries:    deliveries,
-	}, nil
+	result.Delivery, result.Deliveries = mainDelivery, deliveries
+	return result, nil
 }
 
 func (s *reviewSvc) recordQueuedDelivery(ctx context.Context, cm *review_entity.Comment, conversation, queueID string) {

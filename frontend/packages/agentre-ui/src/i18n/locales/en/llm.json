@@ -25,7 +25,7 @@
       "apiKey": "API Key",
       "apiKeyHint": "Enter a new value to replace it. Leave unchanged to keep the current key.",
       "apiKeyMissingHint": "No API Key configured yet. Fill it in to add one.",
-      "apiKeyPlaceholder": "sk-... or self-hosted token. Leave empty for anonymous access.",
+      "apiKeyPlaceholder": "sk-... or self-hosted token",
       "baseUrl": "Base URL (optional)",
       "baseUrlHint": "Leave empty to use default: {{url}}",
       "copyProviderKey": "Copy Provider Key",
@@ -88,10 +88,8 @@
       "batchDisabledPartial_other": "Disabled {{done}} models · {{unprocessed}} not processed: {{message}}"
     },
     "form": {
-      "createAriaLabel": "New LLM provider",
       "createDescription": "Configure a set of LLM credentials. New providers can be used in chat immediately.",
       "createTitle": "New LLM Provider",
-      "editAriaLabel": "Edit LLM provider",
       "editDescription": "Update credentials or the default model. Leave API Key empty to keep the current value.",
       "editTitle": "Edit connection · {{name}}",
       "createSubmit": "Create"
@@ -121,6 +119,7 @@
       "noApiKey": "API Key not configured"
     },
     "test": {
+      "noProperResponse": "the provider didn't respond properly",
       "providerFailed": "\"{{name}}\" connection failed ({{duration}}): {{message}}",
       "providerSuccess": "\"{{name}}\" call succeeded ({{duration}}). Sent hi and received a model response.",
       "rowSuccess": "Model {{model}} call succeeded ({{duration}}). Sent hi and received a model response.",
@@ -263,7 +262,6 @@
       "confirmButton_other": "Delete {{count}} models"
     },
     "modelEdit": {
-      "ariaLabel": "Edit model",
       "title": "Edit model · {{model}}",
       "description": "Model ID is the string sent to the upstream; Model Key is the stable identifier and cannot be changed after creation.",
       "modelKey": "Model Key",
@@ -299,14 +297,18 @@
         "server": "Provider server error ({{code}})",
         "status": "Request failed (HTTP {{code}})",
         "network": "Cannot reach the provider",
+        "badAddress": "Wrong address",
+        "unsupported": "Fetching models isn't supported",
         "generic": "Could not read the model catalog"
       },
       "error": {
-        "auth": "The provider rejected the request. Check the API Key and credentials in the connection settings.",
-        "endpoint": "The provider endpoint could not be reached. Check the base URL.",
+        "auth": "The provider rejected the request. Check the API Key.",
+        "endpoint": "The provider doesn't have this address. Check the Base URL.",
         "server": "The provider returned a server error. Try again in a moment.",
         "status": "The provider returned an error (HTTP {{code}}).",
-        "network": "Could not reach the provider. Check the network or endpoint.",
+        "network": "Can't reach the provider. Check the network or the Base URL.",
+        "badAddress": "This address doesn't work or didn't return a model list. Check the Base URL.",
+        "unsupported": "This provider type can't list models. Add them manually.",
         "generic": "Could not load the model catalog."
       },
       "goEditConnection": "Edit connection",
@@ -319,7 +321,6 @@
       "importButton_other": "Import {{count}} models"
     },
     "addModel": {
-      "ariaLabel": "Add model manually",
       "title": "Add model · {{name}}",
       "description": "Manually add a private, preview or proxy-alias model not listed upstream.",
       "catalogMatched": "The built-in catalog matched this ID and filled in the context window, max output, and image input; all stay editable.",
@@ -346,13 +347,19 @@
       "heading": "{{cli}} built-in · CLI login account",
       "login": "{{cli}} login account",
       "loading": "Reading available models from {{cli}}…",
-      "error": "{{cli}}: {{error}}",
+      "failure": {
+        "unsupported": "{{cli}} can't list its models. Enter a model ID below.",
+        "missing": "{{cli}} wasn't found on this device.",
+        "timeout": "{{cli}} didn't respond in time.",
+        "login": "{{cli}} isn't signed in, or the sign-in has expired.",
+        "generic": "Couldn't read the models from {{cli}}."
+      },
       "refresh": "Refresh CLI models",
       "retry": "Retry",
       "followDefault": "Follow CLI default",
       "inUse": "In use this turn",
       "pendingNote": "This turn finishes on {{current}}; {{next}} takes over from the next turn",
-      "switchFailed": "Switch did not take effect: {{error}}",
+      "switchFailed": "Switch did not take effect",
       "switchedFixed": "CLI model set to {{model}}",
       "switchedDefault": "Now following CLI default",
       "switchedAgent": "Now following agent binding",
@@ -602,8 +609,7 @@
     "permission": {
       "addIsSandbox": "Add IS_SANDBOX=1",
       "bypassWarning": "New sessions start by bypassing the permission gate. Runtime can still switch among the 4 modes. Use only in isolated sandboxes or CI.",
-      "hint": "--permission-mode · initial mode for new sessions",
-      "hintHuman": "Which permission mode new sessions start in",
+      "hint": "Which permission mode new sessions start in",
       "isSandboxConfigured": "Configured in env_json",
       "label": "Default Permission Mode",
       "options": {

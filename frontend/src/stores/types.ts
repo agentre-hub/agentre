@@ -36,6 +36,8 @@ export type SessionMetaSnapshot = {
   conversationId?: string;
   // origin 标记由应用或插件发起的会话来源，供对话列表展示「来自「<应用>」」。
   origin?: TranscriptTurnOrigin;
+  // forked 表示这条会话是从别的对话分出来的，标签与列表行据此画分叉图标。
+  forked?: boolean;
   // permissionModeAtLaunch 是 CLI spawn 时下发的快照,session 生命周期内不变。
   // PlanApproveCard 据此判断 ExitPlanMode 弹卡要不要给 bypass 选项。
   permissionModeAtLaunch?: string;

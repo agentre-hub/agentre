@@ -47,6 +47,9 @@ export const PLUGIN_REASON_MAP: Readonly<Record<string, KnownPluginErrorCode>> =
     catalog_invalid_source: "catalog_invalid_source",
     checksum_mismatch: "checksum_mismatch",
     app_install_unsupported: "app_install_unsupported",
+    plugin_source_dir_not_found: "source_dir_not_found",
+    plugin_source_manifest_missing: "source_manifest_missing",
+    plugin_source_invalid: "source_invalid",
 
     // internal/pkg/pluginrpc/errors.go
     invalid_params: "invalid_params",

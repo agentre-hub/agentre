@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	"github.com/google/uuid"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
@@ -94,13 +95,12 @@ func (s *chatSvc) beginToolApproval(ctx context.Context, sessionID int64, blk *b
 		offers: slices.Clone(blk.Offers),
 	}
 	s.toolApprovalWaiters.Store(blk.RequestID, w)
-	snapshot, ended, err := t.beginApproval(ctx, blk)
+	ended, err := t.beginApproval(ctx, blk)
 	if err != nil {
 		s.toolApprovalWaiters.Delete(blk.RequestID)
 		return nil, nil, fmt.Errorf("chat_svc.BeginToolApproval: session %d: %w", sessionID, err)
 	}
 
-	s.emitter.Emit(ctx, t.stream, toolApprovalEventPayload(snapshot))
 	if sess, err := chat_repo.Session().Find(ctx, sessionID); err == nil && sess != nil {
 		s.markSessionWaiting(ctx, sess, t.stream)
 		s.emitToolApprovalWaitingEvent(ctx, sess, t.a, t.eventOrigin(), blk)
@@ -180,12 +180,9 @@ func (s *chatSvc) AppendPluginPage(ctx context.Context, sessionID int64, page bl
 	if t == nil {
 		return fmt.Errorf("chat_svc.AppendPluginPage: no active turn for session %d", sessionID)
 	}
-	snapshot, err := t.appendPluginPage(ctx, page)
-	if err != nil {
+	if err := t.appendPluginPage(ctx, page); err != nil {
 		return fmt.Errorf("chat_svc.AppendPluginPage: session %d: %w", sessionID, err)
 	}
-	cb := pluginPageBlockToChatBlock(snapshot)
-	s.emitter.Emit(ctx, t.stream, ChatStreamEvent{Kind: StreamPluginPage, PluginPage: cb.PluginPage})
 	return nil
 }
 
@@ -195,12 +192,9 @@ func (s *chatSvc) AppendPluginNotice(ctx context.Context, sessionID int64, notic
 	if t == nil {
 		return fmt.Errorf("chat_svc.AppendPluginNotice: no active turn for session %d", sessionID)
 	}
-	snapshot, err := t.appendPluginNotice(ctx, notice)
-	if err != nil {
+	if err := t.appendPluginNotice(ctx, notice); err != nil {
 		return fmt.Errorf("chat_svc.AppendPluginNotice: session %d: %w", sessionID, err)
 	}
-	cb := pluginNoticeBlockToChatBlock(snapshot)
-	s.emitter.Emit(ctx, t.stream, ChatStreamEvent{Kind: StreamPluginNotice, PluginNotice: cb.PluginNotice})
 	return nil
 }
 
@@ -265,14 +259,12 @@ func (s *chatSvc) FinishToolApproval(ctx context.Context, sessionID int64, reque
 	if t == nil {
 		return fmt.Errorf("chat_svc.FinishToolApproval: request %s not found (turn finalized?)", requestID)
 	}
-	snapshot, ok := t.resolveApproval(ctx, requestID, status, result, decision)
-	if !ok {
+	if !t.resolveApproval(ctx, requestID, status, result, decision) {
 		return fmt.Errorf("chat_svc.FinishToolApproval: request %s not found (turn finalized?)", requestID)
 	}
 	if t.sess != nil {
 		s.markPendingClosed(t.sess.ConversationID, requestID)
 	}
-	s.emitter.Emit(ctx, t.stream, toolApprovalEventPayload(snapshot))
 	if sess, err := chat_repo.Session().Find(ctx, sessionID); err == nil && sess != nil {
 		s.markPendingClosed(sess.ConversationID, requestID)
 		s.markSessionRunning(ctx, sess, t.stream)
@@ -331,29 +323,40 @@ func (t *turnRun) approvalDoneLocked() chan struct{} {
 	return t.approvalDone
 }
 
+// addBlock 把事件循环之外产生的一个块追加进这一轮、checkpoint 落库,并在流上宣布。调用方持有
+// mu:追加与宣布分开的话,中间插进来的快照(live_snapshot.go)已含这个块,随后的宣布就在界面
+// 上再添一张。远端执行时呈现用的那只累加器也要有它,快照优先取那一只。
+func (t *turnRun) addBlock(ctx context.Context, blk cagoblocks.ContentBlock, announce any) {
+	t.acc.AddBlock(blk, "")
+	if t.previews != nil {
+		t.liveAcc(true).AddBlock(blk, "")
+	}
+	t.svc.checkpointAssistantNew(ctx, t.assistantMsg, t.acc)
+	t.svc.emitter.Emit(ctx, t.stream, announce)
+}
+
 // beginApproval 把一张 pending 的审批卡落进这一轮的转录:追加进累加器(停在命令发生处)、
 // checkpoint 落库,并随之作为持久帧推出(投影成 tool_approval_requested)。
 // agentred 做宿主时是同一形态(turnTranscript.beginApproval)。
-func (t *turnRun) beginApproval(ctx context.Context, blk *blocks.ToolApprovalBlock) (blocks.ToolApprovalBlock, <-chan struct{}, error) {
+func (t *turnRun) beginApproval(ctx context.Context, blk *blocks.ToolApprovalBlock) (<-chan struct{}, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.transcriptClosed {
-		return blocks.ToolApprovalBlock{}, nil, errTurnFinished
+		return nil, errTurnFinished
 	}
 	ended := t.approvalDoneLocked()
-	t.acc.AddBlock(blk, "")
 	t.approvals = append(t.approvals, &turnApproval{blk: blk, msg: t.assistantMsg, acc: t.acc, at: time.Now().UnixMilli()})
-	t.svc.checkpointAssistantNew(ctx, t.assistantMsg, t.acc)
-	return *blk, ended, nil
+	t.addBlock(ctx, blk, toolApprovalEventPayload(*blk))
+	return ended, nil
 }
 
-// resolveApproval 把卡原地改成终态并 checkpoint 它所在的那条消息:决议随之作为持久帧
-// 推出(tool_approval_resolved)。这一轮已收口或没有这张卡时交回 false。
-func (t *turnRun) resolveApproval(ctx context.Context, requestID, status, result string, decision agenttool.Decision) (blocks.ToolApprovalBlock, bool) {
+// resolveApproval 把卡原地改成终态、checkpoint 它所在的那条消息并在流上宣布:决议随之作为
+// 持久帧推出(tool_approval_resolved)。这一轮已收口或没有这张卡时交回 false。
+func (t *turnRun) resolveApproval(ctx context.Context, requestID, status, result string, decision agenttool.Decision) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.transcriptClosed {
-		return blocks.ToolApprovalBlock{}, false
+		return false
 	}
 	for _, a := range t.approvals {
 		if a.blk.RequestID == requestID {
@@ -369,38 +372,37 @@ func (t *turnRun) resolveApproval(ctx context.Context, requestID, status, result
 				}
 			})
 			t.svc.checkpointAssistantNew(ctx, a.msg, a.acc)
-			return *a.blk, true
+			t.svc.emitter.Emit(ctx, t.stream, toolApprovalEventPayload(*a.blk))
+			return true
 		}
 	}
-	return blocks.ToolApprovalBlock{}, false
+	return false
 }
 
 // appendPluginPage 把一张插件自带页面块追加到本轮当前 assistant 消息并 checkpoint 推出持久帧。
-func (t *turnRun) appendPluginPage(ctx context.Context, page blocks.PluginPageBlock) (blocks.PluginPageBlock, error) {
+func (t *turnRun) appendPluginPage(ctx context.Context, page blocks.PluginPageBlock) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.transcriptClosed {
-		return blocks.PluginPageBlock{}, errTurnFinished
+		return errTurnFinished
 	}
 	cp := page
 	cp.ResultJSON = append(json.RawMessage(nil), page.ResultJSON...)
 	cp.Domains = slices.Clone(page.Domains)
-	t.acc.AddBlock(&cp, "")
-	t.svc.checkpointAssistantNew(ctx, t.assistantMsg, t.acc)
-	return cp, nil
+	t.addBlock(ctx, &cp, ChatStreamEvent{Kind: StreamPluginPage, PluginPage: pluginPageBlockToChatBlock(cp).PluginPage})
+	return nil
 }
 
 // appendPluginNotice 把一条已授权插件不可用提示追加到本轮当前 assistant 消息并 checkpoint 推出持久帧。
-func (t *turnRun) appendPluginNotice(ctx context.Context, notice blocks.PluginNoticeBlock) (blocks.PluginNoticeBlock, error) {
+func (t *turnRun) appendPluginNotice(ctx context.Context, notice blocks.PluginNoticeBlock) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.transcriptClosed {
-		return blocks.PluginNoticeBlock{}, errTurnFinished
+		return errTurnFinished
 	}
 	cp := notice
-	t.acc.AddBlock(&cp, "")
-	t.svc.checkpointAssistantNew(ctx, t.assistantMsg, t.acc)
-	return cp, nil
+	t.addBlock(ctx, &cp, ChatStreamEvent{Kind: StreamPluginNotice, PluginNotice: pluginNoticeBlockToChatBlock(cp).PluginNotice})
+	return nil
 }
 
 // pendingApprovals 列出这一轮上仍待决的审批卡(出卡顺序);这一轮已收口时为空。

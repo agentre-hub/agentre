@@ -37,8 +37,10 @@ describe("AppsView", () => {
     render(<AppsView port={port} selected={null} onSelect={vi.fn()} />);
 
     const alert = await screen.findByRole("alert");
-    // Raw error is summarized behind expandable toggle
-    expect(screen.queryByText(/dial tcp/)).not.toBeInTheDocument();
+    // 原文收在默认折叠的详情里。
+    expect(screen.getByText(/dial tcp/).closest("details")).not.toHaveAttribute(
+      "open",
+    );
     await userEvent.click(
       within(alert).getByRole("button", { name: /Retry/i }),
     );
@@ -923,5 +925,53 @@ describe("AppsView", () => {
     );
     const deleteItem = screen.getByRole("menuitem", { name: /^Delete$/i });
     expect(deleteItem).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("Given 应用在等 Agent 授权 When 看列表 Then 卡片上有「处理授权」，点了才弹窗，答完提示消失", async () => {
+    const port = createMockAppsPort();
+    const onSelect = vi.fn();
+    render(<AppsView port={port} selected={null} onSelect={onSelect} />);
+
+    const card = (await screen.findByText("Local Notes")).closest(
+      '[data-slot="app-card"]',
+    ) as HTMLElement;
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Review request" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(onSelect).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /deny/i }),
+    );
+
+    expect(port.answerAgentAccess).toHaveBeenCalledWith("app-notes", {
+      allow: false,
+      agentSyncIds: [],
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Review request" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("Given 设备离线、未登录或没有请求 Then 卡片上不给「处理授权」", async () => {
+    const pending = { enabled: false, agentSyncIds: [], pending: true };
+    const port = createMockAppsPort({
+      listApps: vi.fn(async () => [
+        { ...sampleOfflineApp, agentAccess: pending },
+        {
+          ...sampleDirectoryApp,
+          agentAccess: { ...pending, deviceUnauthenticated: true },
+        },
+        sampleRunningProgramApp,
+      ]),
+    });
+    render(<AppsView port={port} selected={null} onSelect={vi.fn()} />);
+
+    await screen.findByText("Local Notes");
+    expect(screen.queryByRole("button", { name: "Review request" })).toBeNull();
   });
 });

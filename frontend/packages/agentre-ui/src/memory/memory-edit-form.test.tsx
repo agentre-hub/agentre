@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -104,5 +104,33 @@ describe("MemoryEditForm", () => {
 
     expect(summary).toHaveValue("my local edit");
     expect(screen.getByRole("textbox", { name: "Detail" })).toHaveValue("");
+  });
+
+  it("Given a draft kept from earlier, Then the form opens with it instead of the entry's text and reports every edit", async () => {
+    const onDraftChange = vi.fn();
+    renderForm({
+      initialDraft: { summary: "half typed", detail: "line 1" },
+      onDraftChange,
+    });
+    expect(screen.getByRole("textbox", { name: "Summary" })).toHaveValue(
+      "half typed",
+    );
+    const detail = screen.getByRole("textbox", { name: "Detail" });
+    expect(detail).toHaveValue("line 1");
+
+    await userEvent.type(detail, "!");
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      summary: "half typed",
+      detail: "line 1!",
+    });
+  });
+
+  it("Given an input method is composing, When Escape drops the candidate, Then the edit is not cancelled", () => {
+    const { props } = renderForm();
+    const summary = screen.getByRole("textbox", { name: "Summary" });
+    fireEvent.keyDown(summary, { key: "Escape", isComposing: true });
+    // WebKit 先结束组字再派发这次按键，只剩 keyCode 229 能认出来。
+    fireEvent.keyDown(summary, { key: "Escape", keyCode: 229 });
+    expect(props.onCancel).not.toHaveBeenCalled();
   });
 });

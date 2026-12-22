@@ -4,6 +4,7 @@ import * as React from "react";
 import { useUiTranslation } from "../i18n";
 
 import type { LoadedFileState } from "./file-loader";
+import type { EditingTarget, LineDrafts } from "./line-drafts";
 import {
   applyResolvedThread,
   resolveThreadAnchor,
@@ -37,14 +38,6 @@ import type {
 
 // 懒加载 @pierre/diffs，看板 / 对话等主路径不承担其打包体积。
 const LazyPierreDiff = React.lazy(() => import("./pierre-diff"));
-
-export type EditingTarget = LineAnchor & {
-  path: string;
-  id?: string;
-  initialText: string;
-  initialAttachments: Attachment[];
-  draftKey: string;
-};
 
 export interface ReviewFileSectionProps {
   file: ReviewFileChange;
@@ -91,24 +84,24 @@ export interface ReviewFileSectionProps {
   ) => Promise<unknown> | void;
   onRetryLoad: (file: ReviewFileChange) => void;
   onMeasure: (path: string, height: number) => void;
-  readDraftText: (key: string) => string | undefined;
-  writeDraftText: (key: string, text: string) => void;
-  clearDraftText: (key: string) => void;
+  readDraft: LineDrafts["readDraft"];
+  writeDraft: LineDrafts["writeDraft"];
+  clearDraft: LineDrafts["clearDraft"];
 }
 
 /** 评论输入框的本地态封装：输入文本留在局部状态并同步写入 ref，打字不触发整页或其它文件重绘。 */
 function LocalCommentEditor({
   target,
-  readDraftText,
-  writeDraftText,
-  clearDraftText,
+  readDraft,
+  writeDraft,
+  clearDraft,
   onCancel,
   onSubmit,
 }: {
   target: EditingTarget;
-  readDraftText: (key: string) => string | undefined;
-  writeDraftText: (key: string, text: string) => void;
-  clearDraftText: (key: string) => void;
+  readDraft: LineDrafts["readDraft"];
+  writeDraft: LineDrafts["writeDraft"];
+  clearDraft: LineDrafts["clearDraft"];
   onCancel: () => void;
   onSubmit: (
     target: EditingTarget,
@@ -117,40 +110,58 @@ function LocalCommentEditor({
   ) => Promise<unknown> | void;
 }) {
   const [text, setText] = React.useState(
-    () => readDraftText(target.draftKey) ?? target.initialText,
+    () => readDraft(target.draftKey)?.text ?? target.initialText,
   );
   const [attachments, setAttachments] = React.useState<Attachment[]>(
-    () => target.initialAttachments,
+    () => readDraft(target.draftKey)?.attachments ?? target.initialAttachments,
+  );
+  const latestRef = React.useRef({ text, attachments });
+  const persist = React.useCallback(
+    (patch: Partial<{ text: string; attachments: Attachment[] }>) => {
+      latestRef.current = { ...latestRef.current, ...patch };
+      writeDraft(target, latestRef.current);
+    },
+    [target, writeDraft],
   );
 
   const handleChange = React.useCallback(
     (next: string) => {
       setText(next);
-      writeDraftText(target.draftKey, next);
+      persist({ text: next });
     },
-    [target.draftKey, writeDraftText],
+    [persist],
+  );
+  const handleAttachmentsChange = React.useCallback(
+    (next: Attachment[] | ((prev: Attachment[]) => Attachment[])) => {
+      const value =
+        typeof next === "function" ? next(latestRef.current.attachments) : next;
+      setAttachments(value);
+      persist({ attachments: value });
+    },
+    [persist],
   );
 
   const handleCancel = React.useCallback(() => {
-    clearDraftText(target.draftKey);
+    clearDraft(target.draftKey);
     onCancel();
-  }, [clearDraftText, onCancel, target.draftKey]);
+  }, [clearDraft, onCancel, target.draftKey]);
 
   const handleSubmit = React.useCallback(() => {
     const trimmed = text.trim();
     if (!trimmed && attachments.length === 0) return;
     const atts = attachments.length > 0 ? attachments : undefined;
     return Promise.resolve(onSubmit(target, trimmed, atts)).then(() => {
-      clearDraftText(target.draftKey);
+      clearDraft(target.draftKey);
     });
-  }, [attachments, clearDraftText, onSubmit, target, text]);
+  }, [attachments, clearDraft, onSubmit, target, text]);
 
   return (
     <CommentEditor
       anchor={target}
       text={text}
       attachments={attachments}
-      onAttachmentsChange={setAttachments}
+      autoFocus={!target.restored}
+      onAttachmentsChange={handleAttachmentsChange}
       existing={Boolean(target.id)}
       onChange={handleChange}
       onCancel={handleCancel}
@@ -190,9 +201,9 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
   onSubmitEdit,
   onRetryLoad,
   onMeasure,
-  readDraftText,
-  writeDraftText,
-  clearDraftText,
+  readDraft,
+  writeDraft,
+  clearDraft,
 }: ReviewFileSectionProps) {
   const { t } = useUiTranslation();
 
@@ -399,21 +410,14 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
         <LocalCommentEditor
           key={editing.draftKey}
           target={editing}
-          readDraftText={readDraftText}
-          writeDraftText={writeDraftText}
-          clearDraftText={clearDraftText}
+          readDraft={readDraft}
+          writeDraft={writeDraft}
+          clearDraft={clearDraft}
           onCancel={onCancelEdit}
           onSubmit={onSubmitEdit}
         />
       ) : null,
-    [
-      clearDraftText,
-      editing,
-      onCancelEdit,
-      onSubmitEdit,
-      readDraftText,
-      writeDraftText,
-    ],
+    [clearDraft, editing, onCancelEdit, onSubmitEdit, readDraft, writeDraft],
   );
 
   return (
@@ -458,6 +462,7 @@ export const ReviewFileSection = React.memo(function ReviewFileSection({
             <FileErrorNotice
               path={f.path}
               error={state.error}
+              cause={state.cause}
               onRetry={handleRetry}
             />
           ) : !isNear ? (

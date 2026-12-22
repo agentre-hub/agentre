@@ -23,6 +23,8 @@ import type { TabStatus } from "./tab";
 export type TabView = {
   id: string;
   title: string;
+  /** 从别的对话分出来的。 */
+  forked: boolean;
   kind: "session" | "new" | "terminal" | "peer";
   avatar: SessionAvatar;
   isPreview: boolean;
@@ -83,6 +85,7 @@ function sameTabView(a: TabView, b: TabView): boolean {
   return (
     a.id === b.id &&
     a.title === b.title &&
+    a.forked === b.forked &&
     a.kind === b.kind &&
     a.avatar.letter === b.avatar.letter &&
     a.avatar.color === b.avatar.color &&
@@ -166,6 +169,7 @@ export function useTabsView(): TabView[] {
       return {
         id: tab.id,
         title: tab.title ?? t("chatTabs.peer.title"),
+        forked: false,
         kind: "peer",
         avatar: {
           letter: "⌁",
@@ -197,6 +201,7 @@ export function useTabsView(): TabView[] {
       title: clampSessionTitle(
         meta?.title ?? tab.title ?? t("chatTabs.fallbackSession"),
       ),
+      forked: meta?.forked ?? false,
       kind: tab.meta.kind,
       avatar: avatarFromMeta(meta, identity),
       isPreview: tab.isPreview,

@@ -6,6 +6,7 @@ import {
   Play,
   Plus,
   RotateCw,
+  ShieldAlert,
   Sparkles,
   Store,
 } from "lucide-react";
@@ -20,17 +21,22 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { usePageHeaderSlot } from "../ui/page-header-slot";
 import { SearchInput } from "../ui/search-input";
 import { Skeleton } from "../ui/skeleton";
 import { StatusMark } from "../ui/status-mark";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
+import { LoadFailure } from "../ui/load-failure";
 import {
   PluginErrorText,
   extractErrorInfo,
+  usePluginLoadFailure,
   type ResolvePluginErrorInput,
 } from "../plugins/error-text";
 import { PluginIcon } from "../plugins/plugin-icon";
 import type { PluginDeviceOption } from "../plugins/types";
 import { AddDirectoryAppDialog } from "./add-directory-app-dialog";
+import { AgentAccessDialog } from "./agent-access-dialog";
 import {
   AppDetail,
   statusLabelForApp,
@@ -38,6 +44,7 @@ import {
   type AppDetailTab,
 } from "./app-detail";
 import {
+  awaitsAgentAccess,
   effectiveAppStatus,
   isShareExpired,
   type AppAgentOption,
@@ -73,6 +80,8 @@ export function AppsView({
   className,
 }: AppsViewProps) {
   const { t } = useUiTranslation();
+  const headerSlot = usePageHeaderSlot();
+  const touch = useTouch();
 
   const [loading, setLoading] = React.useState(true);
   const [apps, setApps] = React.useState<AppView[]>([]);
@@ -80,6 +89,7 @@ export function AppsView({
   const [agents, setAgents] = React.useState<AppAgentOption[]>([]);
   const [loadError, setLoadError] =
     React.useState<ResolvePluginErrorInput | null>(null);
+  const loadFailure = usePluginLoadFailure(loadError, "app");
   const [refreshError, setRefreshError] =
     React.useState<ResolvePluginErrorInput | null>(null);
   const [actionError, setActionError] =
@@ -87,6 +97,8 @@ export function AppsView({
   const [busyAppId, setBusyAppId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
   const [addDirOpen, setAddDirOpen] = React.useState(false);
+  // 正在处理哪个应用的授权请求；弹窗只由点「处理授权」打开。
+  const [accessAppId, setAccessAppId] = React.useState<string | null>(null);
   const [announcement, setAnnouncement] = React.useState("");
   const [pendingTab, setPendingTab] = React.useState<{
     appId: string;
@@ -152,6 +164,9 @@ export function AppsView({
     [apps, selected],
   );
 
+  const accessApp =
+    apps.find((a) => a.id === accessAppId && awaitsAgentAccess(a)) ?? null;
+
   const handleAppChanged = React.useCallback(
     (updated: AppView, message?: string) => {
       setApps((prev) =>
@@ -214,6 +229,14 @@ export function AppsView({
         {announcement}
       </span>
 
+      {/* 详情自己带页头；还没有详情可画时（加载、失败、找不到）也要有名字和返回。 */}
+      {headerSlot && (selected === null || loading || loadError || !selectedApp)
+        ? headerSlot({
+            title: t("apps.title"),
+            onBack: selected === null ? undefined : () => onSelect(null),
+          })
+        : null}
+
       {refreshError ? (
         <div
           role="alert"
@@ -253,28 +276,11 @@ export function AppsView({
             <Skeleton className="h-48 w-full rounded-lg" />
           </div>
         ) : loadError ? (
-          <div className="mx-auto flex w-full max-w-[920px] flex-col gap-3 px-4 py-10 sm:px-6">
-            <div
-              role="alert"
-              className="flex flex-col gap-3 rounded-lg bg-destructive-soft p-4 text-destructive-text"
-            >
-              <PluginErrorText
-                code={loadError.code}
-                raw={loadError.raw}
-                subject="app"
-              />
-              <div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void loadAll()}
-                >
-                  {t("apps.actions.retry")}
-                </Button>
-              </div>
-            </div>
-          </div>
+          <LoadFailure
+            title={t("apps.loadFailed")}
+            {...loadFailure}
+            onRetry={() => void loadAll()}
+          />
         ) : selectedApp ? (
           <AppDetail
             key={selectedApp.id}
@@ -320,16 +326,18 @@ export function AppsView({
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-4 py-5 sm:px-6">
             <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold text-foreground">
-                  {t("apps.title")}
-                </h1>
-                {!loading && !loadError ? (
-                  <span className="font-mono text-2xs text-muted-foreground">
-                    {apps.length}
-                  </span>
-                ) : null}
-              </div>
+              {headerSlot ? null : (
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-semibold text-foreground">
+                    {t("apps.title")}
+                  </h1>
+                  {!loading && !loadError ? (
+                    <span className="font-mono text-2xs text-muted-foreground">
+                      {apps.length}
+                    </span>
+                  ) : null}
+                </div>
+              )}
 
               <div
                 data-slot="apps-header-controls"
@@ -416,26 +424,11 @@ export function AppsView({
                 ))}
               </div>
             ) : loadError ? (
-              <div
-                role="alert"
-                className="flex flex-col gap-3 rounded-lg bg-destructive-soft p-4 text-destructive-text"
-              >
-                <PluginErrorText
-                  code={loadError.code}
-                  raw={loadError.raw}
-                  subject="app"
-                />
-                <div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void loadAll()}
-                  >
-                    {t("apps.actions.retry")}
-                  </Button>
-                </div>
-              </div>
+              <LoadFailure
+                title={t("apps.loadFailed")}
+                {...loadFailure}
+                onRetry={() => void loadAll()}
+              />
             ) : apps.length === 0 ? (
               <div className="flex flex-col items-center gap-3 rounded-lg bg-field-fill px-6 py-16 text-center">
                 <LayoutGrid
@@ -514,7 +507,10 @@ export function AppsView({
                     >
                       <button
                         type="button"
-                        className="flex cursor-pointer items-start gap-3 rounded-md text-left focus-visible:focus-outline"
+                        className={cn(
+                          touch && TOUCH_HIT_AREA,
+                          "flex cursor-pointer items-start gap-3 rounded-md text-left focus-visible:focus-outline",
+                        )}
                         onClick={() => {
                           setPendingTab(null);
                           onSelect(app.id);
@@ -549,6 +545,26 @@ export function AppsView({
                           ) : null}
                         </span>
                       </button>
+
+                      {awaitsAgentAccess(app) ? (
+                        <div className="flex items-center justify-between gap-2 rounded-md bg-status-waiting-bg px-2.5 py-1.5 text-2xs text-foreground">
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <ShieldAlert
+                              className="size-3.5 shrink-0 text-status-waiting"
+                              aria-hidden="true"
+                            />
+                            <span>{t("apps.badges.requestsAgent")}</span>
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 shrink-0 text-xs"
+                            onClick={() => setAccessAppId(app.id)}
+                          >
+                            {t("apps.actions.reviewRequest")}
+                          </Button>
+                        </div>
+                      ) : null}
 
                       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1 text-2xs text-muted-foreground">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -641,6 +657,26 @@ export function AppsView({
           </div>
         </div>
       )}
+
+      {accessApp ? (
+        <AgentAccessDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAccessAppId(null);
+          }}
+          appId={accessApp.id}
+          appName={accessApp.name}
+          agents={agents}
+          initialAgentSyncIds={accessApp.agentAccess?.agentSyncIds}
+          onAnswer={async (input) => {
+            const updated = await port.answerAgentAccess(accessApp.id, input);
+            handleAppChanged(
+              updated,
+              t("apps.announcements.agentAccessUpdated"),
+            );
+          }}
+        />
+      ) : null}
 
       {canAddDirectory ? (
         <AddDirectoryAppDialog

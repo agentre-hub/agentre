@@ -70,6 +70,9 @@ export type LiveStream = {
   // 起手)。手上没有这条消息的旧副本时(tab 首次挂载),库里正文与 liveBlocks 是同一段,
   // 正文据此冻在空上(见 use-chat-session 的 retainLiveMessageBlocks)。
   startsEmpty?: boolean;
+  // needsSnapshot:开流时这一轮已经跑了一段(中途打开会话),订阅上之前的内容不在手里。
+  // ChatStreamsHost 订阅好之后据此向后端要一份快照,收到(applyLiveSnapshot)即清掉。
+  needsSnapshot?: boolean;
   // background:这条流不是一轮在跑,而是后台 subagent 在一条**早已收尾**的发起消息上
   // 继续干活(subagent_activity_started 开的流)。它只负责把内层工具调用实时画进派遣卡;
   // 「这个会话此刻有轮次在跑」的会话级读数(typing 指示器 / 停止 / 回车排队)与那条消息
@@ -338,6 +341,13 @@ export type Actions = {
   // 在那些事件入口顺手调一次,避免回复内容已经流出来了 RetryIndicator 还挂着。
   // 无 stream 或 liveRetry 本就是 null 时是 referential no-op,不触发 zustand 重渲染。
   clearLiveRetry: (sessionId: number, assistantMessageId: number) => void;
+  // applyLiveSnapshot 用后端交来的整份内容替换这条流已有的一切,并让库里的那份正文让位
+  // (startsEmpty)。快照属于另一行(开流之后这一轮已经插过话、换了行)时,流一并挪过去。
+  applyLiveSnapshot: (
+    sessionId: number,
+    assistantMessageId: number,
+    event: ChatStreamEvent,
+  ) => void;
   // finishStream 统一处理 done/error/closed:写入 lastDoneEvent 缓存、bump tick、删掉**这一条**
   // stream entry;该会话再无流在跑时才清空排队。给 host 一处调用,避免散落多分支。
   finishStream: (

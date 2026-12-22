@@ -177,12 +177,10 @@ describe("对话头部 · 分叉自", () => {
     ).toBeVisible();
   });
 
-  // Given 头部宽度不够放下整行 meta, Then 只有「分叉自」这一段可以变窄，
-  // 由它自己的来源标题先收成省略号；其余各段不被压到内容宽以下。
-  // （实机 1440×900、右工具窗开着时，每一段都被压低到内容宽以下，里面
-  //  `shrink-0` 的内容照旧画出去：分叉图标压在 sess-N 的尾巴上、时间「now」
-  //  压在 Agent 名上。盒不被压低，才谈得上「先截断、再按 hideAt 收起」。）
-  it("lets only the source title shrink, so the other segments cannot be painted over", () => {
+  // Given 头部宽度不够放下整行 meta, Then 只有「分叉自」这一段可以变窄；来源标题先收成
+  // 省略号，连「分叉自」也放不下时只剩图标。其余各段不被压到内容宽以下，这一段也不会
+  // 窄过图标，所以谁都不会画到邻居（Agent 头像）身上。真实排版在浏览器里核对。
+  it("lets only the fork segment shrink, and never below its icon", () => {
     renderHeader(branch(), <span>sess-7</span>, "now");
 
     const part = (key: string) => {
@@ -193,21 +191,22 @@ describe("对话头部 · 分叉自", () => {
       return node as HTMLElement;
     };
 
-    // 来源标题是这一段里唯一允许收缩的一格。
-    expect(part("fork-origin")).toHaveClass("min-w-0");
+    expect(part("fork-origin")).toHaveClass("min-w-6.5");
     expect(part("fork-origin")).not.toHaveClass("shrink-0");
-    expect(within(forkOrigin()).getByText(SOURCE_TITLE)).toHaveClass(
+
+    // 文字那一格只有一行高、放不下就换行：「分叉自」整个换到看不见的第二行去。
+    const text = within(forkOrigin()).getByText("Forked from").parentElement!;
+    expect(text).toHaveClass("flex-wrap", "h-[1lh]", "overflow-hidden");
+    expect(within(text).getByText(SOURCE_TITLE)).toHaveClass(
       "truncate",
       "min-w-0",
+      "basis-0",
     );
-    expect(within(forkOrigin()).getByText("Forked from")).toHaveClass(
-      "shrink-0",
-    );
+    // 图标是这一格的第一项，永远留在第一行。
+    expect(text.firstElementChild?.tagName.toLowerCase()).toBe("svg");
 
-    // 会话编号、Agent 名与活动时间都不伸缩：它们的盒宽就是内容宽。
     for (const key of ["topline", "agent", "tail"]) {
       expect(part(key)).toHaveClass("shrink-0");
-      expect(part(key)).not.toHaveClass("min-w-0");
     }
   });
 

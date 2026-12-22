@@ -12,8 +12,10 @@ import * as React from "react";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
+import { useTouch } from "../ui/touch";
 
 import { STATUS_META } from "./review-file-notices";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type { RenderFileIcon, ReviewFileChange } from "./types";
 
 type Dir = {
@@ -72,6 +74,7 @@ export const FileTree = React.memo(function FileTree({
   renderFileIcon,
 }: FileTreeProps) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const root = React.useMemo(() => buildTree(files), [files]);
   const [collapsed, setCollapsed] = React.useState<Set<string>>(
     () => new Set(),
@@ -134,7 +137,10 @@ export const FileTree = React.memo(function FileTree({
                       return n;
                     })
                   }
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline"
+                  className={cn(
+                    "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline",
+                    isTouch && "min-h-11",
+                  )}
                 >
                   {open ? (
                     <ChevronDown
@@ -182,7 +188,10 @@ export const FileTree = React.memo(function FileTree({
             <button
               type="button"
               onClick={() => onSelect(f.path)}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline"
+              className={cn(
+                "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left focus-visible:focus-outline",
+                isTouch && "min-h-11",
+              )}
             >
               <span
                 aria-hidden="true"
@@ -247,6 +256,7 @@ export function FileTreeDrawer({
   children: React.ReactNode;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   return (
     <div
       data-testid="review-tree-drawer"
@@ -256,7 +266,12 @@ export function FileTreeDrawer({
       className="absolute inset-0 z-30 flex"
     >
       <div className="flex w-[260px] max-w-[80%] flex-col bg-popover shadow-lg">
-        <div className="flex h-9 shrink-0 items-center justify-between bg-chrome/60 px-3">
+        <div
+          className={cn(
+            "flex h-9 shrink-0 items-center justify-between bg-chrome/60 px-3",
+            isTouch && "h-11 pr-0",
+          )}
+        >
           <span className="text-xs font-medium">{t("review.diff.tree")}</span>
           <Button
             type="button"
@@ -264,7 +279,10 @@ export function FileTreeDrawer({
             size="icon-xs"
             aria-label={t("review.diff.treeClose")}
             onClick={onClose}
-            className="cursor-pointer text-muted-foreground hover:text-foreground"
+            className={cn(
+              "cursor-pointer text-muted-foreground hover:text-foreground",
+              isTouch && TOUCH_ICON_BUTTON,
+            )}
           >
             <X aria-hidden="true" />
           </Button>

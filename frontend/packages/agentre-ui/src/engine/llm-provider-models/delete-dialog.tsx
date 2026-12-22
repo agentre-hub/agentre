@@ -4,14 +4,11 @@ import { AlertTriangle, Loader2, PowerOff, Trash2 } from "lucide-react";
 
 import { Button } from "../../ui/button";
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../../ui/dialog";
+  DialogShell,
+  DialogShellBody,
+  DialogShellFooter,
+  DialogShellHeader,
+} from "../../ui/dialog-shell";
 
 import { modelDisplayName } from "../model-display-name";
 import { useEngineSettingsBridge } from "../port-bridge";
@@ -198,79 +195,81 @@ export function DeleteDialog({
   const countsUnavailable = settled && counts === null;
 
   return (
-    <Dialog
+    <DialogShell
       open={open}
       onOpenChange={(next) => {
         if (!next && !busy) onClose();
       }}
+      className="sm:max-w-[440px]"
+      busy={busy}
     >
-      <DialogContent className="max-w-[440px]">
-        <DialogHeader>
-          <DialogTitle>
-            {target?.kind === "provider"
-              ? t("llmProviders.delete.providerTitle", { name })
-              : t("llmProviders.delete.modelTitle", { model: name })}
-          </DialogTitle>
-          <DialogDescription>
-            {target?.kind === "provider"
-              ? t("llmProviders.delete.providerDescription")
-              : t("llmProviders.delete.modelDescription")}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogShellHeader
+        title={
+          target?.kind === "provider"
+            ? t("llmProviders.delete.providerTitle", { name })
+            : t("llmProviders.delete.modelTitle", { model: name })
+        }
+        subtitle={
+          target?.kind === "provider"
+            ? t("llmProviders.delete.providerDescription")
+            : t("llmProviders.delete.modelDescription")
+        }
+        onClose={onClose}
+        busy={busy}
+      />
 
-        <DialogBody className="space-y-3">
-          {/* 失败信息与正文并存：删除报错时影响披露不该跟着消失。 */}
-          {error ? (
-            <p className="text-2xs text-destructive-text">{error}</p>
-          ) : null}
+      <DialogShellBody className="space-y-3">
+        {/* 失败信息与正文并存：删除报错时影响披露不该跟着消失。 */}
+        {error ? (
+          <p className="text-2xs text-destructive-text">{error}</p>
+        ) : null}
 
-          {state.phase === "loading" ? (
-            <div className="flex items-center gap-2 text-2xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              {t("llmProviders.delete.checking")}
-            </div>
-          ) : referenced && counts ? (
-            <div className="flex flex-col gap-2 rounded-md bg-status-waiting/10 px-3 py-2.5">
-              <div className="flex items-start gap-2 text-xs text-status-waiting-text">
-                <AlertTriangle
-                  className="mt-0.5 size-4 shrink-0"
-                  aria-hidden="true"
-                />
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-semibold">
-                    {t("llmProviders.delete.impactLabel")}
-                  </span>
-                  <span className="text-2xs leading-relaxed">
-                    {refsDetail(counts, t)}
-                  </span>
-                </div>
+        {state.phase === "loading" ? (
+          <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            {t("llmProviders.delete.checking")}
+          </div>
+        ) : referenced && counts ? (
+          <div className="flex flex-col gap-2 rounded-md bg-status-waiting/10 px-3 py-2.5">
+            <div className="flex items-start gap-2 text-xs text-status-waiting-text">
+              <AlertTriangle
+                className="mt-0.5 size-4 shrink-0"
+                aria-hidden="true"
+              />
+              <div className="flex flex-col gap-0.5">
+                <span className="font-semibold">
+                  {t("llmProviders.delete.impactLabel")}
+                </span>
+                <span className="text-2xs leading-relaxed">
+                  {refsDetail(counts, t)}
+                </span>
               </div>
-              <p className="text-2xs leading-relaxed text-muted-foreground">
-                {target?.kind === "provider"
-                  ? t("llmProviders.delete.impactProviderHint")
-                  : t("llmProviders.delete.impactModelHint")}
-              </p>
             </div>
-          ) : countsUnavailable ? (
             <p className="text-2xs leading-relaxed text-muted-foreground">
-              {t("llmProviders.delete.refsUnavailable")}
+              {target?.kind === "provider"
+                ? t("llmProviders.delete.impactProviderHint")
+                : t("llmProviders.delete.impactModelHint")}
             </p>
-          ) : (
-            <div className="flex flex-col gap-2 text-2xs text-muted-foreground">
-              <p className="leading-relaxed">
-                {target?.kind === "provider"
-                  ? t("llmProviders.delete.providerConfirmHint", { name })
-                  : t("llmProviders.delete.modelConfirmHint", { model: name })}
-              </p>
-            </div>
-          )}
-        </DialogBody>
+          </div>
+        ) : countsUnavailable ? (
+          <p className="text-2xs leading-relaxed text-muted-foreground">
+            {t("llmProviders.delete.refsUnavailable")}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2 text-2xs text-muted-foreground">
+            <p className="leading-relaxed">
+              {target?.kind === "provider"
+                ? t("llmProviders.delete.providerConfirmHint", { name })
+                : t("llmProviders.delete.modelConfirmHint", { model: name })}
+            </p>
+          </div>
+        )}
+      </DialogShellBody>
 
-        {/* 有引用时并排给两条路：删（破坏性）与停用（可恢复）。 */}
-        <DialogFooter
-          className={referenced ? "justify-between gap-2" : undefined}
-        >
-          {referenced ? (
+      {/* 有引用时并排给两条路：删（破坏性）与停用（可恢复）。 */}
+      <DialogShellFooter
+        left={
+          referenced ? (
             <Button
               type="button"
               variant="outline"
@@ -295,48 +294,47 @@ export function DeleteDialog({
               )}
               {t("llmProviders.delete.disableInstead")}
             </Button>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 text-xs"
-              onClick={onClose}
-              disabled={busy}
-            >
-              {t("common.cancel")}
-            </Button>
-            {settled ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                className="h-8 gap-1.5 text-xs"
-                onClick={() => void confirmDelete()}
-                disabled={busy}
-              >
-                {deleting ? (
-                  <Loader2
-                    className="size-3.5 animate-spin"
-                    data-icon="inline-start"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Trash2
-                    className="size-3.5"
-                    data-icon="inline-start"
-                    aria-hidden="true"
-                  />
-                )}
-                {target?.kind === "provider"
-                  ? t("llmProviders.delete.providerConfirmButton")
-                  : t("llmProviders.delete.modelConfirmButton")}
-              </Button>
-            ) : null}
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          ) : null
+        }
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs"
+          onClick={onClose}
+          disabled={busy}
+        >
+          {t("common.cancel")}
+        </Button>
+        {settled ? (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => void confirmDelete()}
+            disabled={busy}
+          >
+            {deleting ? (
+              <Loader2
+                className="size-3.5 animate-spin"
+                data-icon="inline-start"
+                aria-hidden="true"
+              />
+            ) : (
+              <Trash2
+                className="size-3.5"
+                data-icon="inline-start"
+                aria-hidden="true"
+              />
+            )}
+            {target?.kind === "provider"
+              ? t("llmProviders.delete.providerConfirmButton")
+              : t("llmProviders.delete.modelConfirmButton")}
+          </Button>
+        ) : null}
+      </DialogShellFooter>
+    </DialogShell>
   );
 }

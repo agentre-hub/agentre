@@ -328,8 +328,10 @@ export function RemoteDevicesPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <header className="flex flex-col items-start justify-between gap-4 sm:flex-row">
-        <div className="flex flex-col gap-1">
+      {/* 登录信息与添加按钮整组占右侧一行；标题那组窄到 16rem 还放不下，整组才换到下一行、
+          仍靠右。按内容区宽度而不是窗口宽度，所以不用断点。 */}
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
           <h1 className="text-2xl font-semibold">
             {t("remoteDevices.panel.title")}
           </h1>
@@ -345,7 +347,7 @@ export function RemoteDevicesPanel({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           <AccountStatus
             loading={serverLogin.loading}
             loggedIn={serverLogin.loggedIn}

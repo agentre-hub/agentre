@@ -11,19 +11,17 @@ describe("useIndexFilter · 运行中", () => {
     useSessionStatusStore.getState().__reset();
     useSessionMetaStore.getState().__reset();
     const seed = (id: number, status: "running" | "idle", agents: number) => {
-      useSessionMetaStore
-        .getState()
-        .bulkUpsert([
-          [
-            id,
-            {
-              agentId: 1,
-              agentName: "Eng",
-              agentColor: "agent-1",
-              title: `s${id}`,
-            },
-          ],
-        ]);
+      useSessionMetaStore.getState().bulkUpsert([
+        [
+          id,
+          {
+            agentId: 1,
+            agentName: "Eng",
+            agentColor: "agent-1",
+            title: `s${id}`,
+          },
+        ],
+      ]);
       useSessionStatusStore.getState().upsert(id, {
         agentStatus: status,
         needsAttention: false,

@@ -8,22 +8,27 @@ import { Button } from "../ui/button";
 import { SearchInput } from "../ui/search-input";
 import { Skeleton } from "../ui/skeleton";
 import { StatusMark, type StatusMarkState } from "../ui/status-mark";
+import { LoadFailure } from "../ui/load-failure";
+import { usePageHeaderSlot } from "../ui/page-header-slot";
+import { useTouch } from "../ui/touch";
 import { AddPluginDialog } from "./add-plugin-dialog";
 import {
   PluginErrorText,
   extractErrorInfo,
+  usePluginLoadFailure,
   type ResolvePluginErrorInput,
 } from "./error-text";
 import { isDeviceStarting } from "./format";
 import { PluginDetail } from "./plugin-detail";
 import { PluginIcon } from "./plugin-icon";
-import type {
-  MarketItemKind,
-  PluginAgentOption,
-  PluginDeviceOption,
-  PluginView,
-  PluginsPort,
-  PluginsSelection,
+import {
+  lacksAgentAccess,
+  type MarketItemKind,
+  type PluginAgentOption,
+  type PluginDeviceOption,
+  type PluginView,
+  type PluginsPort,
+  type PluginsSelection,
 } from "./types";
 
 export interface PluginsViewProps {
@@ -43,6 +48,7 @@ export interface PluginsViewProps {
 
 function summarizePluginRow(
   plugin: PluginView,
+  agents: PluginAgentOption[],
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): { subtitle: string; mark?: StatusMarkState } {
   if (!plugin.enabled) {
@@ -81,6 +87,12 @@ function summarizePluginRow(
       default:
         break;
     }
+  }
+  if (
+    onlineDevices.some((d) => d.state === "ready") &&
+    lacksAgentAccess(plugin, agents)
+  ) {
+    return { subtitle: t("plugins.grants.nobody"), mark: "unknown" };
   }
   if (plugin.updateAvailable) {
     return { subtitle: t("market.updateAvailable") };
@@ -231,6 +243,21 @@ export function PluginsView({
   );
 
   const showingDetail = selected !== null;
+  const loadFailure = usePluginLoadFailure(loadError);
+  const headerSlot = usePageHeaderSlot();
+  const touch = useTouch();
+  const addButton = (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className={headerSlot ? "size-11" : "size-6"}
+      aria-label={t("plugins.add.title")}
+      onClick={() => setAddOpen(true)}
+    >
+      <Plus className={headerSlot ? "size-5" : "size-3.5"} aria-hidden="true" />
+    </Button>
+  );
 
   return (
     <div
@@ -246,26 +273,22 @@ export function PluginsView({
           showingDetail && "max-md:hidden",
         )}
       >
+        {headerSlot && !showingDetail
+          ? headerSlot({ title: t("plugins.title"), actions: addButton })
+          : null}
         <div className="flex flex-col gap-2.5 p-3.5">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-foreground">
-              {t("plugins.title")}
-            </span>
-            <span className="font-mono text-2xs text-muted-foreground">
-              {plugins.length}
-            </span>
-            <span className="flex-1" />
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-6"
-              aria-label={t("plugins.add.title")}
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
+          {headerSlot ? null : (
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">
+                {t("plugins.title")}
+              </span>
+              <span className="font-mono text-2xs text-muted-foreground">
+                {plugins.length}
+              </span>
+              <span className="flex-1" />
+              {addButton}
+            </div>
+          )}
           <SearchInput
             value={query}
             onChange={setQuery}
@@ -284,6 +307,7 @@ export function PluginsView({
             onClick={() => onSelect("market")}
             aria-current={selected === "market" ? "true" : undefined}
             className={cn(
+              touch && "min-h-11",
               "mb-2 flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-semibold text-foreground transition-colors focus-visible:focus-outline",
               selected === "market" ? "bg-raised" : "hover:bg-field-fill-hover",
             )}
@@ -311,20 +335,15 @@ export function PluginsView({
               ))}
             </div>
           ) : loadError ? (
-            <div className="flex flex-col gap-2 px-2 py-3 text-destructive-text">
-              <PluginErrorText code={loadError.code} raw={loadError.raw} />
-              <div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
-                  onClick={() => void loadAll()}
-                >
-                  {t("plugins.actions.retry")}
-                </Button>
-              </div>
-            </div>
+            // 宽屏两栏时右侧会说，这里只在窄屏单栏时露出。
+            showingDetail ? null : (
+              <LoadFailure
+                title={t("plugins.loadFailed")}
+                {...loadFailure}
+                onRetry={() => void loadAll()}
+                className="md:hidden"
+              />
+            )
           ) : filteredPlugins.length === 0 ? (
             <p className="px-2.5 py-4 text-xs text-muted-foreground">
               {query.trim()
@@ -334,7 +353,7 @@ export function PluginsView({
           ) : (
             filteredPlugins.map((plugin) => {
               const isSelected = selected === plugin.syncId;
-              const summary = summarizePluginRow(plugin, t);
+              const summary = summarizePluginRow(plugin, agents, t);
               return (
                 <button
                   key={plugin.syncId}
@@ -381,6 +400,16 @@ export function PluginsView({
           !showingDetail && "max-md:hidden",
         )}
       >
+        {/* 插件详情与市场自己带页头；还没有详情可画时也要有名字和返回。 */}
+        {headerSlot &&
+        showingDetail &&
+        selected !== "market" &&
+        (loading || loadError || !selectedPlugin)
+          ? headerSlot({
+              title: t("plugins.title"),
+              onBack: () => onSelect(null),
+            })
+          : null}
         {refreshError && selected !== "market" ? (
           <div
             role="alert"
@@ -433,20 +462,11 @@ export function PluginsView({
             <Skeleton className="h-32 w-full rounded-lg" />
           </div>
         ) : loadError ? (
-          <div
-            role="alert"
-            className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center text-destructive-text"
-          >
-            <PluginErrorText code={loadError.code} raw={loadError.raw} />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void loadAll()}
-            >
-              {t("plugins.actions.retry")}
-            </Button>
-          </div>
+          <LoadFailure
+            title={t("plugins.loadFailed")}
+            {...loadFailure}
+            onRetry={() => void loadAll()}
+          />
         ) : selectedPlugin ? (
           <PluginDetail
             plugin={selectedPlugin}

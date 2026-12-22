@@ -23,9 +23,14 @@ export function MemoryEntryGroups({
   onSave,
   onAction,
   moveTargetsFor,
+  draftFor,
+  onDraftChange,
 }: MemoryEntryGroupsProps) {
   const { t } = useUiTranslation();
-  const [archivedOpen, setArchivedOpen] = React.useState(false);
+  const [archivedOpen, setArchivedOpen] = React.useState(() =>
+    // 接着写的是一条已归档的：组收着就看不到它。
+    archived.some((entry) => entry.id === editingId),
+  );
   const archivedBodyId = React.useId();
 
   const rows = (entries: MemoryEntryView[], dimmed: boolean) =>
@@ -41,6 +46,8 @@ export function MemoryEntryGroups({
         onSave={(draft) => onSave(entry.id, draft)}
         onAction={(action) => onAction(entry.id, action)}
         moveTargets={moveTargetsFor(entry)}
+        draft={draftFor?.(entry.id)}
+        onDraftChange={(draft) => onDraftChange?.(entry.id, draft)}
       />
     ));
 

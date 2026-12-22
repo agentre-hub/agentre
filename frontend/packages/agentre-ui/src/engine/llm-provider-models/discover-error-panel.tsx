@@ -73,21 +73,24 @@ export function DiscoverErrorPanel({
           <Pencil className="size-3" aria-hidden="true" />
           {t("llmProviders.discover.goEditConnection")}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-7 gap-1.5 text-2xs"
-          onClick={onRetry}
-          disabled={loading}
-        >
-          {loading ? (
-            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-          ) : (
-            <RefreshCw className="size-3" aria-hidden="true" />
-          )}
-          {t("llmProviders.discover.retry")}
-        </Button>
+        {/* 这类供应商本来就不能列模型，再试也一样。 */}
+        {failure.kind === "unsupported" ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 text-2xs"
+            onClick={onRetry}
+            disabled={loading}
+          >
+            {loading ? (
+              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="size-3" aria-hidden="true" />
+            )}
+            {t("llmProviders.discover.retry")}
+          </Button>
+        )}
       </div>
       <button
         type="button"

@@ -18,6 +18,7 @@ import {
 } from "simple-intelligent-ui/react";
 import { toast } from "sonner";
 
+import "./layer-order.css";
 import "simple-intelligent-ui/styles.layer.css";
 import "./cards.css";
 

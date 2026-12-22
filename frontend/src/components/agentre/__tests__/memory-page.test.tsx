@@ -208,6 +208,7 @@ beforeEach(() => {
   for (const fn of Object.values(app)) fn.mockReset();
   toast.error.mockReset();
   runtimeHandlers.clear();
+  localStorage.clear();
   useChatTabsStore.setState({ tabs: [], activeTabId: null });
   seed();
 });
@@ -624,6 +625,138 @@ describe("Memory page · changes from other devices", () => {
       expect(
         within(sidebar()).getByRole("button", { name: /^Global/ }),
       ).toHaveTextContent("2"),
+    );
+  });
+});
+
+describe("Memory page · unfinished text", () => {
+  const seedGlobal = (...entries: Item[]) =>
+    app.MemoryListByOwner.mockImplementation(async (owner: Owner) =>
+      list(owner, { carried: owner.kind === "global" ? entries : [] }),
+    );
+  const ownerButton = (name: string) =>
+    within(sidebar()).getByRole("button", { name: new RegExp(`^${name}`) });
+  const goTo = async (name: string) => userEvent.click(ownerButton(name));
+  const summaryBox = () => screen.findByRole("textbox", { name: "Summary" });
+  const hasDot = (name: string) =>
+    within(ownerButton(name)).queryByRole("img", { name: "Unsaved text" }) !==
+    null;
+  const startEditing = async (label: string, extra: string) => {
+    await userEvent.click(
+      await screen.findByRole("button", { name: `Edit ${label}` }),
+    );
+    await userEvent.type(await summaryBox(), extra);
+  };
+
+  it("Given a half-finished edit, When the user looks at another owner and comes back, Then the edit is still open with the typed text, and the owner carries a dot meanwhile", async () => {
+    seedGlobal(item(1, "Use pnpm", GLOBAL));
+    renderPage();
+    await startEditing("Use pnpm", " 10");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Detail" }),
+      "line 1",
+    );
+
+    await goTo("Eva");
+    expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull();
+    expect(hasDot("Global")).toBe(true);
+    expect(hasDot("Eva")).toBe(false);
+
+    await goTo("Global");
+    expect(await summaryBox()).toHaveValue("Use pnpm 10");
+    expect(screen.getByRole("textbox", { name: "Detail" })).toHaveValue(
+      "line 1",
+    );
+  });
+
+  it("Given a half-finished edit and an unsent new memory, When the user searches, or leaves the page and returns, Then both are still there", async () => {
+    seedGlobal(item(1, "Use pnpm", GLOBAL));
+    const view = renderPage();
+    await startEditing("Use pnpm", " 10");
+    const add = () => screen.getByRole("textbox", { name: /^Add a memory/ });
+    await userEvent.type(add(), "new fact");
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search all memories",
+    });
+    await userEvent.type(search, "x");
+    await userEvent.clear(search);
+    expect(await summaryBox()).toHaveValue("Use pnpm 10");
+    expect(add()).toHaveValue("new fact");
+
+    view.unmount();
+    renderPage();
+    expect(await summaryBox()).toHaveValue("Use pnpm 10");
+    expect(add()).toHaveValue("new fact");
+    expect(hasDot("Global")).toBe(true);
+  });
+
+  it("Given an edit in progress, When another row is opened, Then the first row's text is kept for when it is opened again", async () => {
+    seedGlobal(item(1, "Use pnpm", GLOBAL), item(2, "Run lint", GLOBAL));
+    renderPage();
+    await startEditing("Use pnpm", " 10");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit Run lint" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit Use pnpm" }),
+    );
+    expect(await summaryBox()).toHaveValue("Use pnpm 10");
+  });
+
+  it.each([
+    [
+      "Save",
+      async () => {
+        app.MemoryUpdate.mockResolvedValue({});
+        await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      },
+    ],
+    [
+      "Cancel",
+      () => userEvent.click(screen.getByRole("button", { name: "Cancel" })),
+    ],
+    ["Escape", async () => userEvent.type(await summaryBox(), "{Escape}")],
+  ])(
+    "When the edit ends with %s, Then nothing is kept and the dot goes away",
+    async (_name, finish) => {
+      seedGlobal(item(1, "Use pnpm", GLOBAL));
+      const view = renderPage();
+      await startEditing("Use pnpm", " 10");
+      expect(hasDot("Global")).toBe(true);
+
+      await finish();
+      await waitFor(() => expect(hasDot("Global")).toBe(false));
+      view.unmount();
+      renderPage();
+      await screen.findByRole("button", { name: "Edit Use pnpm" });
+      expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull();
+    },
+  );
+
+  it("Given the edited entry was deleted meanwhile, When its owner is opened again, Then the draft is dropped", async () => {
+    seedGlobal(item(1, "Use pnpm", GLOBAL));
+    renderPage();
+    await startEditing("Use pnpm", " 10");
+    await goTo("Eva");
+    seedGlobal();
+    await goTo("Global");
+    await waitFor(() => expect(hasDot("Global")).toBe(false));
+    expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull();
+  });
+
+  it("When the new memory is added, Then its text is not kept", async () => {
+    app.MemoryCreate.mockResolvedValue({ existed: false });
+    renderPage();
+    const add = await screen.findByRole("textbox", { name: /^Add a memory/ });
+    await userEvent.type(add, "new fact");
+    expect(hasDot("Global")).toBe(true);
+    await userEvent.type(add, "{Enter}");
+    await waitFor(() => expect(hasDot("Global")).toBe(false));
+    await goTo("Eva");
+    await goTo("Global");
+    expect(screen.getByRole("textbox", { name: /^Add a memory/ })).toHaveValue(
+      "",
     );
   });
 });

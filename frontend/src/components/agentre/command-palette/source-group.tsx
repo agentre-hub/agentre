@@ -69,7 +69,9 @@ export function SourceGroup<T extends CommandItemBase>({
 
   const heading = q
     ? t("commandPalette.group.matches", { count: ranked.length })
-    : t("commandPalette.group.activeFirst", { count: ranked.length });
+    : source.activeFirst
+      ? t("commandPalette.group.activeFirst", { count: ranked.length })
+      : null;
 
   if (loading && ranked.length === 0 && !q) {
     return (
@@ -86,7 +88,9 @@ export function SourceGroup<T extends CommandItemBase>({
         <span className="text-2xs font-semibold tracking-wide text-muted-foreground">
           {source.heading}
         </span>
-        <span className="text-2xs text-muted-foreground/70">{heading}</span>
+        {heading ? (
+          <span className="text-2xs text-muted-foreground/70">{heading}</span>
+        ) : null}
       </div>
       <CommandPrimitive.Group className="px-1 pb-1">
         {ranked.map(({ item }, idx) => {
@@ -97,7 +101,7 @@ export function SourceGroup<T extends CommandItemBase>({
             <React.Fragment key={item.key}>
               {showSub ? (
                 <div
-                  className="px-3 pb-1 pt-2 text-2xs font-semibold uppercase tracking-wider text-muted-foreground"
+                  className="px-3 pb-1 pt-2 text-2xs font-semibold text-muted-foreground"
                   aria-hidden="true"
                 >
                   {item.subHeading}

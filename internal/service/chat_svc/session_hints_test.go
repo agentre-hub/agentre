@@ -139,6 +139,8 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 		m := setupChatTest(t)
 		rt := &fakeHintsRuntime{canGen: true, genTitle: "Refined AI Title"}
 
+		m.session.EXPECT().Find(gomock.Any(), int64(12)).
+			Return(&chat_entity.Session{ID: 12, TitleSource: chat_entity.TitleSourceInitial}, nil)
 		m.session.EXPECT().
 			UpdateTitle(gomock.Any(), int64(12), "Refined AI Title", chat_entity.TitleSourceAuto, true).
 			Return(true, nil)
@@ -162,10 +164,27 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 		assert.True(t, rt.genReq.Persist)
 	})
 
+	t.Run("does not ask the CLI for a title when the user renamed during the first turn", func(t *testing.T) {
+		m := setupChatTest(t)
+		rt := &fakeHintsRuntime{canGen: true, genTitle: "Should Not Be Asked"}
+
+		m.session.EXPECT().Find(gomock.Any(), int64(12)).
+			Return(&chat_entity.Session{ID: 12, Title: "用户改的名字", TitleSource: chat_entity.TitleSourceCustom}, nil)
+
+		// 手里这份是开轮时读的旧值,还没有用户改名的痕迹。
+		chat_svc.RunAutoGenerateTitleForTest(context.Background(), m.svc, &chat_entity.Session{
+			ID: 12, Title: "initial", TitleSource: chat_entity.TitleSourceInitial,
+		}, rt, "first message")
+
+		assert.Zero(t, rt.genReq.SessionID, "生成会让 CLI 改掉它自己的标题,已经改过名就不该去问")
+	})
+
 	t.Run("does not overwrite or emit when DB row is custom-locked", func(t *testing.T) {
 		m := setupChatTest(t)
 		rt := &fakeHintsRuntime{canGen: true, genTitle: "Should Not Win"}
 
+		m.session.EXPECT().Find(gomock.Any(), int64(12)).
+			Return(&chat_entity.Session{ID: 12, TitleSource: chat_entity.TitleSourceInitial}, nil)
 		m.session.EXPECT().
 			UpdateTitle(gomock.Any(), int64(12), "Should Not Win", chat_entity.TitleSourceAuto, true).
 			Return(false, nil)

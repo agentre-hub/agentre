@@ -10,8 +10,6 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
-import { toast } from "sonner";
-
 import { useUiTranslation } from "../i18n";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
@@ -22,6 +20,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import { QueuedBadge, WithdrawContext } from "./agent-work";
 import {
@@ -30,41 +29,42 @@ import {
   hasUnsentAttachment,
 } from "./attachments";
 import { PersonAvatar, notifyDelivery, personName } from "./bits";
+import { FailureText, useDescribeFailure } from "./failure";
+import type { ReviewInputDrafts } from "./input-drafts";
 import {
   MentionContext,
   MentionText,
   extractMentionAgentIds,
 } from "./mentions";
+import { TOUCH_TALL_BUTTON } from "./touch-classes";
 import type {
   Attachment,
   LineAnchor,
   LiveSessionsMap,
   ReplyThreadInput,
+  ReviewFailure,
   ReviewThread,
   ThreadAnchor,
   WithdrawResult,
 } from "./types";
 import { isQueued } from "./work";
 
-/** 捕获不阻塞编辑框的异步写操作（如清单标记 / 删除草稿）的异常，统一用 toast 提示而非未处理拒绝。 */
-export function notifyPortError(req: Promise<unknown> | void): void {
-  if (!req) return;
-  void Promise.resolve(req).catch((err: unknown) => {
-    toast.error(err instanceof Error ? err.message : String(err));
-  });
-}
-
 /** 讨论的界面状态（回复框里写了一半的字与附件、已解决的是否展开）——放在渲染器外面，切换不丢。 */
 export type ThreadUi = {
   reply: Record<string, string | undefined>;
   replyAttachments: Record<string, Attachment[] | undefined>;
   expanded: Set<string>;
+  /** 打开页面时恢复出来的回复：不抢焦点。 */
+  restored?: ReadonlySet<string>;
   setReply: (id: string, text: string | undefined) => void;
   setReplyAttachments: (id: string, atts: Attachment[] | undefined) => void;
   toggleExpanded: (id: string, open: boolean) => void;
 };
 
-export function useThreadUi(resetKey?: string): ThreadUi {
+export function useThreadUi(
+  resetKey?: string,
+  drafts?: ReviewInputDrafts,
+): ThreadUi {
   const [reply, setReplyState] = React.useState<
     Record<string, string | undefined>
   >({});
@@ -72,12 +72,21 @@ export function useThreadUi(resetKey?: string): ThreadUi {
     Record<string, Attachment[] | undefined>
   >({});
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
+  const [restored, setRestored] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   React.useEffect(() => {
     if (resetKey === undefined) return;
-    setReplyState({});
-    setReplyAttsState({});
+    const saved = Object.entries(drafts?.readAll("replies") ?? {});
+    setReplyState(Object.fromEntries(saved.map(([k, v]) => [k, v.text])));
+    setReplyAttsState(
+      Object.fromEntries(saved.map(([k, v]) => [k, v.attachments])),
+    );
+    setRestored(new Set(saved.map(([k]) => k)));
     setExpanded(new Set());
+    // 只跟着审阅走：端口换身份时不该把正在写的回复重置一遍。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
   return React.useMemo(
@@ -85,9 +94,27 @@ export function useThreadUi(resetKey?: string): ThreadUi {
       reply,
       replyAttachments,
       expanded,
-      setReply: (id, text) => setReplyState((r) => ({ ...r, [id]: text })),
-      setReplyAttachments: (id, atts) =>
-        setReplyAttsState((r) => ({ ...r, [id]: atts })),
+      restored,
+      setReply: (id, text) => {
+        setReplyState((r) => ({ ...r, [id]: text }));
+        drafts?.write(
+          "replies",
+          id,
+          text === undefined
+            ? null
+            : {
+                text,
+                attachments: drafts.read("replies", id)?.attachments ?? [],
+              },
+        );
+      },
+      setReplyAttachments: (id, atts) => {
+        setReplyAttsState((r) => ({ ...r, [id]: atts }));
+        drafts?.write("replies", id, {
+          text: drafts.read("replies", id)?.text ?? "",
+          attachments: atts ?? [],
+        });
+      },
       toggleExpanded: (id, open) =>
         setExpanded((s) => {
           const n = new Set(s);
@@ -96,7 +123,7 @@ export function useThreadUi(resetKey?: string): ThreadUi {
           return n;
         }),
     }),
-    [reply, replyAttachments, expanded],
+    [reply, replyAttachments, expanded, restored, drafts],
   );
 }
 
@@ -261,6 +288,7 @@ export function ThreadCard({
   bare?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const withdraw = React.useContext(WithdrawContext);
   const { agents } = React.useContext(MentionContext);
   const pickedMentionsRef = React.useRef<Map<string, string>>(new Map());
@@ -269,7 +297,8 @@ export function ThreadCard({
   const replyAtts = ui.replyAttachments[th.id] ?? [];
   const [sending, setSending] = React.useState(false);
   const [resolving, setResolving] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<ReviewFailure | null>(null);
+  const describeFailure = useDescribeFailure();
   const [now] = React.useState(() => Date.now());
 
   const attrs = {
@@ -297,6 +326,7 @@ export function ThreadCard({
             "flex w-full cursor-pointer items-center gap-2 rounded-lg bg-field-fill px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-field-fill-hover focus-visible:focus-outline",
             !bare && "max-w-[760px]",
             highlighted && "bg-primary-soft",
+            isTouch && "min-h-11",
           )}
         >
           <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
@@ -355,7 +385,7 @@ export function ThreadCard({
       },
       (err: unknown) => {
         setSending(false);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(describeFailure(err, "reply"));
       },
     );
   };
@@ -369,7 +399,7 @@ export function ThreadCard({
       p = Promise.resolve(onResolve(!th.resolved));
     } catch (err) {
       setResolving(false);
-      setError(err instanceof Error ? err.message : String(err));
+      setError(describeFailure(err, th.resolved ? "unresolve" : "resolve"));
       return;
     }
     void p.then(
@@ -378,7 +408,7 @@ export function ThreadCard({
       },
       (err: unknown) => {
         setResolving(false);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(describeFailure(err, th.resolved ? "unresolve" : "resolve"));
       },
     );
   };
@@ -390,7 +420,7 @@ export function ThreadCard({
     try {
       p = Promise.resolve(withdraw(messageId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(describeFailure(err, "withdraw"));
       return;
     }
     return p.then(
@@ -401,7 +431,7 @@ export function ThreadCard({
         if (atts && atts.length > 0) ui.setReplyAttachments(th.id, atts);
       },
       (err: unknown) => {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(describeFailure(err, "withdraw"));
       },
     );
   };
@@ -467,7 +497,10 @@ export function ThreadCard({
                 type="button"
                 data-testid="image-pin-old-round-btn"
                 onClick={onSelectOldImageRound}
-                className="cursor-pointer rounded bg-button-fill px-1.5 py-px text-2xs font-medium text-foreground transition-colors hover:bg-button-fill-hover focus-visible:focus-outline"
+                className={cn(
+                  isTouch && TOUCH_HIT_AREA,
+                  "cursor-pointer rounded bg-button-fill px-1.5 py-px text-2xs font-medium text-foreground transition-colors hover:bg-button-fill-hover focus-visible:focus-outline",
+                )}
               >
                 {t("review.deliverable.pinOldRound", { round: oldImageRound })}
               </button>
@@ -478,7 +511,12 @@ export function ThreadCard({
             <span className="flex-1" />
             {th.draft && !readOnly ? (
               <TooltipProvider delayDuration={300}>
-                <div className="flex items-center gap-0.5">
+                <div
+                  className={cn(
+                    "flex items-center gap-0.5",
+                    isTouch && "gap-2",
+                  )}
+                >
                   {onEditDraft ? (
                     <ActionIcon
                       label={t("review.comment.edit")}
@@ -500,7 +538,10 @@ export function ThreadCard({
               <button
                 type="button"
                 onClick={() => ui.toggleExpanded(th.id, false)}
-                className="cursor-pointer rounded px-1.5 py-0.5 text-2xs hover:bg-accent hover:text-foreground focus-visible:focus-outline"
+                className={cn(
+                  isTouch && TOUCH_HIT_AREA,
+                  "cursor-pointer rounded px-1.5 py-0.5 text-2xs hover:bg-accent hover:text-foreground focus-visible:focus-outline",
+                )}
               >
                 {t("review.thread.collapse")}
               </button>
@@ -588,7 +629,10 @@ export function ThreadCard({
               type="button"
               data-testid="thread-chat-reply-link"
               onClick={() => onJumpChatReply?.(th.chatReplyRef!)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded bg-primary-soft px-2 py-0.5 text-xs text-primary-text transition-colors hover:bg-primary/15 focus-visible:focus-outline"
+              className={cn(
+                isTouch && TOUCH_HIT_AREA,
+                "inline-flex cursor-pointer items-center gap-1 rounded bg-primary-soft px-2 py-0.5 text-xs text-primary-text transition-colors hover:bg-primary/15 focus-visible:focus-outline",
+              )}
             >
               <span>
                 {t("review.thread.repliedInChat", {
@@ -601,16 +645,19 @@ export function ThreadCard({
         ) : null}
 
         {error ? (
-          <p role="alert" className="mt-2 pl-7 text-2xs text-destructive-text">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="mt-2 pl-7 text-2xs text-destructive-text"
+          >
+            <FailureText failure={error} />
+          </div>
         ) : null}
 
         {!readOnly && !th.draft ? (
           <div className="mt-3 pl-7">
             {replyText !== undefined ? (
               <AttachmentComposer
-                autoFocus
+                autoFocus={!ui.restored?.has(th.id)}
                 rows={2}
                 value={replyText}
                 onChange={(v) => ui.setReply(th.id, v)}
@@ -666,7 +713,10 @@ export function ThreadCard({
                   type="button"
                   data-testid="thread-reply-open"
                   onClick={() => ui.setReply(th.id, "")}
-                  className="h-7 min-w-[140px] flex-1 cursor-pointer rounded-md bg-sheet/80 px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-sheet hover:text-foreground focus-visible:focus-outline"
+                  className={cn(
+                    "h-7 min-w-[140px] flex-1 cursor-pointer rounded-md bg-sheet/80 px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-sheet hover:text-foreground focus-visible:focus-outline",
+                    isTouch && "min-h-11",
+                  )}
                 >
                   {t("review.thread.replyPlaceholder")}
                 </button>
@@ -677,7 +727,10 @@ export function ThreadCard({
                   data-testid={th.resolved ? "thread-reopen" : "thread-resolve"}
                   disabled={resolving}
                   onClick={handleResolveClick}
-                  className="cursor-pointer text-muted-foreground hover:text-foreground"
+                  className={cn(
+                    "cursor-pointer text-muted-foreground hover:text-foreground",
+                    isTouch && TOUCH_TALL_BUTTON,
+                  )}
                 >
                   {th.resolved ? (
                     <>
@@ -706,6 +759,7 @@ export function CommentEditor({
   text,
   existing,
   compactPadding,
+  autoFocus = true,
   attachments = [],
   onAttachmentsChange,
   onChange,
@@ -716,6 +770,7 @@ export function CommentEditor({
   text: string;
   existing?: boolean;
   compactPadding?: boolean;
+  autoFocus?: boolean;
   attachments?: Attachment[];
   onAttachmentsChange?: (
     next: Attachment[] | ((prev: Attachment[]) => Attachment[]),
@@ -728,7 +783,8 @@ export function CommentEditor({
   const range = useAnchorLabel(anchor);
   const [localAtts, setLocalAtts] = React.useState<Attachment[]>(attachments);
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<ReviewFailure | null>(null);
+  const describeFailure = useDescribeFailure();
   const effectiveAtts = onAttachmentsChange ? attachments : localAtts;
   const setEffectiveAtts = onAttachmentsChange ?? setLocalAtts;
   const canSend =
@@ -745,7 +801,7 @@ export function CommentEditor({
       req = Promise.resolve(onSubmit());
     } catch (err) {
       setSubmitting(false);
-      setError(err instanceof Error ? err.message : String(err));
+      setError(describeFailure(err, "saveComment"));
       return;
     }
     void req.then(
@@ -754,7 +810,7 @@ export function CommentEditor({
       },
       (err: unknown) => {
         setSubmitting(false);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(describeFailure(err, "saveComment"));
       },
     );
   };
@@ -769,7 +825,7 @@ export function CommentEditor({
           {range}
         </p>
         <AttachmentComposer
-          autoFocus
+          autoFocus={autoFocus}
           rows={3}
           value={text}
           onChange={onChange}
@@ -807,9 +863,9 @@ export function CommentEditor({
           }
         />
         {error ? (
-          <p role="alert" className="mt-1.5 text-2xs text-destructive-text">
-            {error}
-          </p>
+          <div role="alert" className="mt-1.5 text-2xs text-destructive-text">
+            <FailureText failure={error} />
+          </div>
         ) : null}
       </div>
     </div>

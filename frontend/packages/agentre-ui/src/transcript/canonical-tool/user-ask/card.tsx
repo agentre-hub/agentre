@@ -322,7 +322,7 @@ export const UserAskCard: React.FC<UserAskCardProps> = ({
         />
         <MessageSquareQuote className="h-3.5 w-3.5 shrink-0 text-primary" />
         <span className="font-mono text-xs font-semibold text-primary-text">
-          {touch ? t("canonical.userAsk.askingTitle") : "user_ask"}
+          {t("canonical.userAsk.askingTitle")}
         </span>
         {headerLabel && (
           <>

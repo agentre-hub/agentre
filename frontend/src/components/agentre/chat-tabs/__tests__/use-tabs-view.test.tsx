@@ -344,7 +344,7 @@ describe("useTabsView 数据派生", () => {
         expect(appMocks.ListChatSessionsByIDs).toHaveBeenCalledTimes(1),
       );
       await Promise.resolve();
-      expect(result.current[0].title).toBe("(session)");
+      expect(result.current[0].title).toBe("New chat");
       expect(result.current[0].avatar.letter).toBe("?");
     });
 

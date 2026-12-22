@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { RequestChatLiveSnapshot } from "../../../wailsjs/go/app/App";
 import {
   BACKGROUND_WORK_EVENT,
   TURN_END_EVENT,
@@ -116,6 +117,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
     (s) => s.appendLiveCompactBoundary,
   );
   const setLiveCompacting = useChatStreamsStore((s) => s.setLiveCompacting);
+  const applyLiveSnapshot = useChatStreamsStore((s) => s.applyLiveSnapshot);
 
   const handleEvent = React.useCallback(
     (sessionId: number, assistantMessageId: number, ev: ChatStreamEvent) => {
@@ -416,6 +418,9 @@ export function ChatStreamsHost(): React.ReactElement | null {
             !!ev.runtimeStatus.compacting,
           );
           return;
+        case "live_snapshot":
+          applyLiveSnapshot(sessionId, assistantMessageId, ev);
+          return;
         case "steer_consumed":
           consumeSteer(sessionId, assistantMessageId, ev);
           return;
@@ -454,6 +459,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
       patchLiveContextWindow,
       appendLiveCompactBoundary,
       setLiveCompacting,
+      applyLiveSnapshot,
     ],
   );
 
@@ -469,6 +475,9 @@ export function ChatStreamsHost(): React.ReactElement | null {
             key={`${sessionId}:${assistantMessageId}`}
             streamName={streamName}
             onEvent={(ev) => handleEvent(sessionId, assistantMessageId, ev)}
+            onSubscribed={() =>
+              void requestMissedOutput(sessionId, assistantMessageId)
+            }
           />
         );
       })}
@@ -490,6 +499,30 @@ export function ChatStreamsHost(): React.ReactElement | null {
       />
     </>
   );
+}
+
+// requestMissedOutput 在一条中途接上的流(needsSnapshot)订阅好之后,向后端要一份到此刻为止的
+// 内容,由 live_snapshot 事件落表。次序不能反:Wails 不给迟到的订阅者重放,先要快照的话,从
+// 快照到订阅之间的输出就没了。要不到时这一轮照常往下显示,缺的那一段等它结束时补齐。
+async function requestMissedOutput(
+  sessionId: number,
+  assistantMessageId: number,
+): Promise<void> {
+  const stream = streamForMessage(
+    useChatStreamsStore.getState(),
+    sessionId,
+    assistantMessageId,
+  );
+  if (!stream?.needsSnapshot) return;
+  try {
+    await RequestChatLiveSnapshot({ sessionId, stream: stream.name });
+  } catch (e: unknown) {
+    clientLog.warn("chat-streams-host", "requesting the live snapshot failed", {
+      sessionId,
+      stream: stream.name,
+      error: e instanceof Error ? e.message : String(e),
+    });
+  }
 }
 
 // onTurnEnd 处理应用级终态（后端 turn_end_event.go）。它常驻订阅、先于任何一轮，所以是终态的

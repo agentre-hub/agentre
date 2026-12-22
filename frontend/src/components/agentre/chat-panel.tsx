@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
   ContextMeter,
+  deviceRuntimeLabel,
   MachineOfflineBanner,
   MachineRemovedBanner,
   PermissionModePill,
@@ -18,6 +19,7 @@ import {
   type PickerEngineSection,
   type ReasoningEffortValue,
   useTranscriptScroll,
+  useUiTranslation,
 } from "@agentre-hub/agentre-ui";
 
 import { useCCUsage } from "@/hooks/use-cc-usage";
@@ -239,6 +241,7 @@ function ChatPanel({
   readOnly = false,
 }: ChatPanelProps) {
   const { t } = useTranslation();
+  const { t: uiT } = useUiTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
   // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到其它路由
   // 再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
@@ -1127,18 +1130,22 @@ function ChatPanel({
   const composerLeadingControls = React.useMemo(
     () =>
       isModeSwitchable || activeBackendType ? (
-        <div className="flex shrink-0 items-center gap-1">
+        // 底栏放不下时先让模型名截断：这一格收缩、权限钉住，发送与停止永远留在框内
+        // （与网页端 SessionComposer 同一写法）。
+        <div className="flex min-w-0 shrink-[999] items-center gap-1">
           {isModeSwitchable ? (
-            <PermissionModePill
-              mode={permissionModeValue}
-              modes={permissionModeMeta.order}
-              onSelect={setPermissionMode}
-              errorMessage={permissionModeError}
-              disabled={modeSwitchingDisabled}
-              runtimeKey={activeBackendType}
-              permissionModeAtLaunch={permissionModeAtLaunch}
-              hasActiveSession={permissionHasActiveSession}
-            />
+            <span className="shrink-0">
+              <PermissionModePill
+                mode={permissionModeValue}
+                modes={permissionModeMeta.order}
+                onSelect={setPermissionMode}
+                errorMessage={permissionModeError}
+                disabled={modeSwitchingDisabled}
+                runtimeKey={activeBackendType}
+                permissionModeAtLaunch={permissionModeAtLaunch}
+                hasActiveSession={permissionHasActiveSession}
+              />
+            </span>
           ) : null}
           {activeBackendType && activeBackendType !== "hermes" ? (
             <ProviderPill {...stableProviderPill} />
@@ -1221,7 +1228,7 @@ function ChatPanel({
   const composerTopSlot = React.useMemo(
     () => (
       <>
-        <TaskProgressBar progress={taskProgress} />
+        <TaskProgressBar progress={taskProgress} sessionRunning={canStop} />
         <QueuedMessagesBar
           queued={queuedItems}
           onCancel={handleCancelQueued}
@@ -1235,6 +1242,7 @@ function ChatPanel({
       </>
     ),
     [
+      canStop,
       composerEditing,
       droppedItems,
       handleCancelQueued,
@@ -1350,7 +1358,10 @@ function ChatPanel({
   const headerMetaTail = session
     ? relativeTime(session.lastMessageAt)
     : showNewSessionPrompt
-      ? providerPill.resolvedModelLabel || newSessionAgent.backendType
+      ? providerPill.resolvedModelLabel ||
+        (newSessionAgent.backendType
+          ? deviceRuntimeLabel(newSessionAgent.backendType, uiT)
+          : "")
       : "";
 
   const conversation = useSessionConversation(

@@ -404,6 +404,11 @@ export type ReviewDetail = ReviewSummary & {
   timeline: TimelineEvent[];
   /** 源分支相对当前轮次头提交的新提交数（> 0 时可请求重审；已通过时合并前须先请求重审）。 */
   newCommitsCount?: number;
+  /**
+   * 合并后还会推送到哪个远端（上游地址，或机器仓库的 `origin`）；空串 = 确知不会推送，
+   * 省略 = 不知道。省略时看 `upstream.url`。
+   */
+  mergePushTarget?: string;
   upstream?: {
     url: string;
     lastSync?: {
@@ -566,6 +571,11 @@ export type CommentReviewInput = {
   body: string;
   attachments?: Attachment[];
   toAgentIds?: string[];
+  /**
+   * 连同我还没提交的行评论与清单标记一起发出，不给结论、不改审阅状态；此时 body 可以为空。
+   * 只有宿主声明了 `commentPublishesDrafts` 才会带上。
+   */
+  publishDrafts?: boolean;
 };
 
 /** 提交意见的输入对象。 */
@@ -577,6 +587,9 @@ export type SubmitReviewInput = {
   toAgentIds?: string[];
   viewedRound: number;
 };
+
+/** 一次失败怎么对用户说：message 是本地化的事实，detail 是只供排查的原文（默认收起）。 */
+export type ReviewFailure = { message: string; detail?: string };
 
 /** 撤回排队消息的返回值：纯正文，或正文 + 附件。 */
 export type WithdrawResult =
@@ -619,8 +632,17 @@ export interface ReviewPorts {
   ): Promise<void | ActionResult>;
   /** 在概览末尾发一条普通评论，立即发出，不改审阅状态。 */
   comment(id: string, input: CommentReviewInput): Promise<void | ActionResult>;
-  /** 请某个 agent 来审 / 不再请它审。 */
-  setReviewer(id: string, agentId: string, on: boolean): Promise<void>;
+  /** 宿主的 comment 认得 `publishDrafts`；不声明时只写了行评论就不能点「评论」。 */
+  commentPublishesDrafts?: boolean;
+  /**
+   * 请某个 agent 来审 / 不再请它审。人已经加上或移开、只是消息没送到时，用返回的投递结果
+   * 说明，不要拒绝：拒绝会被说成「没能移开审阅者」。
+   */
+  setReviewer(
+    id: string,
+    agentId: string,
+    on: boolean,
+  ): Promise<void | ActionResult>;
   /** 撤回一条还在排队的评论或回复，返回原文（及可选附件）放回输入框。 */
   withdraw(id: string, messageId: string): Promise<WithdrawResult>;
   stopWork(id: string, agentId: string): Promise<void>;
@@ -655,6 +677,18 @@ export interface ReviewPorts {
   ): Promise<Attachment>;
   /** 按需获取附件的可访问 URL（图片预览等）。 */
   attachmentUrl?(a: Attachment): Promise<string>;
+  /**
+   * 没发出去的内容（意见、回复、行评论）存在本机哪里：同步读写，值可 JSON 序列化，
+   * 传 null 即删除。宿主不提供时只在本次运行内保留；存不下时静默放弃，不得抛错。
+   */
+  loadInputDraft?(key: string): Record<string, unknown> | undefined;
+  saveInputDraft?(key: string, values: Record<string, unknown> | null): void;
+  /**
+   * 把一次失败翻译成用户看得懂的一句话。`what` 是已翻译的「什么没成」（如「回复没发出去」，
+   * 不带句末标点），认得出原因时由宿主拼上原因。不提供、或返回 undefined 时，
+   * 只说 `what`，错误原文进折叠的详情。
+   */
+  describeFailure?(err: unknown, what: string): ReviewFailure | undefined;
   /** 触发下载附件。 */
   downloadAttachment?(a: Attachment): Promise<void> | void;
   /** 读取文本类附件内容。 */

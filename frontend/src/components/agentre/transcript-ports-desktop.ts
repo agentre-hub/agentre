@@ -37,6 +37,7 @@ import {
   runMemoryWrite,
 } from "./memory-page/memory-errors";
 import { toEntryView } from "./memory-page/to-entry-view";
+import { desktopPluginNames } from "./plugins-page/plugin-names";
 import { openWebPreview } from "./tool-windows/web-preview-store";
 
 import {
@@ -345,6 +346,8 @@ export const desktopTranscriptPorts = {
 
   // 输入框归各 ChatPanel / PeerPanel 实例持有，由会话级 TranscriptPortsProvider 覆写。
   fillComposer() {},
+
+  pluginNames: desktopPluginNames,
 
   // 页面调用可能等待人工审批，不设客户端超时；错误统一折成本地化事实与下一步。
   async callPluginPage(

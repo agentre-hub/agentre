@@ -97,6 +97,9 @@ type ChatSvc interface {
 	// 给恢复的会话标签补标题与 agent 用。不认识的 id 不出现，不算错。
 	ListSessionsByIDs(ctx context.Context, req *ListSessionsByIDsRequest) (*ListSessionsByIDsResponse, error)
 	LoadSession(ctx context.Context, req *LoadSessionRequest) (*LoadSessionResponse, error)
+	// RequestLiveSnapshot 让一条在跑的 per-turn 流补发一份「到此刻为止的全部内容」
+	// (StreamLiveSnapshot)。中途打开会话的前端在订阅好这条流之后调它。
+	RequestLiveSnapshot(ctx context.Context, req *RequestLiveSnapshotRequest) (*RequestLiveSnapshotResponse, error)
 	// LoadMessageBlocks 取回更早一段消息的正文(前端向上滚动时续接转录)。
 	LoadMessageBlocks(ctx context.Context, req *LoadMessageBlocksRequest) (*LoadMessageBlocksResponse, error)
 	// LoadSessionBlocksByType 给派生视图按块类型点查整条会话的那一类块。
@@ -311,6 +314,8 @@ type chatSvc struct {
 	// activeTurns: sessionID(int64) → 当前活跃 turn(*turnRun)。runTurn 起止维护;
 	// 工具审批(BeginToolApproval)据此把审批卡落进这一轮的转录并路由到它的流。
 	activeTurns sync.Map
+	// liveStreams 登记此刻有一轮在跑的 per-turn 流,见 live_snapshot.go。
+	liveStreams liveStreamRegistry
 	// peerNoticeHolds: sessionID(int64) → *peerNoticeHold。轮中落库的会话设置切换
 	// notice 扣到本轮收口之后再发给对端,见 peer_notice_hold.go。
 	peerNoticeHolds sync.Map
@@ -749,6 +754,7 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 		BgCommands:        work.commands,
 		LastMessageAt:     sess.LastMessageAt,
 		LastReadAt:        sess.LastReadAt,
+		Forked:            sess.IsBranch(),
 	}
 }
 
@@ -838,7 +844,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	activeTurn = activeTurn || s.anyTurnOpen(sess.ID)
 	// ActiveStream 让中途打开本会话的前端重挂到 per-turn 实时流(子 agent 调用轮 / 自主轮等
 	// 非前端发起的 turn 没有 Send 响应入口)。无活跃 turn 时为空,前端不重挂。
-	resp.Session.ActiveStream = activeStreamName(activeTurn, sess.ID, msgs)
+	resp.Session.ActiveStream = s.activeStream(activeTurn, sess.ID, msgs)
 	// 连接态随响应同步返回:重挂上来的前端要在订阅 chat:conn:<sid> 之前就知道这条会话
 	// 此刻是不是断着的,否则整个退避窗口里只剩打字指示器。
 	resp.Session.ConnectionState = string(s.sessionConnState(sess.ID))
@@ -3243,6 +3249,9 @@ func (s *chatSvc) runTurn(
 	// 登记本 turn,供工具审批(BeginToolApproval)把审批卡落进这一轮的转录。stream 在
 	// SteerConsumed 分段时不变(同 turn 一个流名),Store 一次即可;收尾时只清自己 ——
 	// 自动接续在同一会话上递归跑下一轮,那一轮的登记不归这一层删。
+	live, releaseLive := s.openLiveStream(sess.ID, stream, assistantMsg.ID)
+	defer releaseLive()
+	t.live = live
 	s.activeTurns.Store(sess.ID, t)
 	defer s.activeTurns.CompareAndDelete(sess.ID, t)
 	t.attachRuntime(ctx)

@@ -58,7 +58,8 @@
       "lastSync": "上次同步",
       "never": "还没有同步过",
       "syncOk": "{{time}} · 成功",
-      "syncFail": "{{time}} · 失败：{{reason}}",
+      "syncFail": "{{time}} · 失败",
+      "syncFailReason": "{{time}} · 失败：{{reason}}",
       "syncNow": "立即同步",
       "storage": "存储",
       "usage": "{{used}} / {{quota}}",
@@ -84,8 +85,33 @@
           "inspect_failed": "无法读取仓库分支"
         }
       },
+      "signIn": "登录",
+      "syncReason": {
+        "diverged": "托管仓库的基线上有上游没有的提交，没有覆盖，需要手动处理",
+        "authFailed": "上游拒绝访问，访问令牌没填、已失效或权限不够",
+        "network": "没能连上上游仓库",
+        "rejected": "这次同步被拒绝",
+        "quotaExceeded": "托管空间已满",
+        "privateAddress": "上游地址在内网，服务端不允许访问",
+        "baseMissing": "上游没有这条基线分支"
+      },
+      "writeFailed": {
+        "enable": "没能启用托管",
+        "pushBase": "没能推送基线分支",
+        "updateUpstream": "上游设置没存下来",
+        "clearToken": "没能移除访问令牌",
+        "sync": "没能开始同步",
+        "disable": "没能停用托管",
+        "deleteRepo": "没能删除仓库"
+      },
+      "conflictAt": "这个目录里已有名为 agentre 的 remote，指向 {{url}}。",
+      "conflictUnknown": "这个目录里已有名为 agentre 的 remote，指向别的地址。",
+      "conflictFix": "把它改名或移除后点「立即同步」，会配上托管仓库的地址。",
+      "deleteConsequence": "Agentre 上的这份仓库删掉后不能恢复，只推到这里、别处没有的提交会一起丢失；用它的审阅看不到改动，也不能合并。",
+      "deleteKeepsLocal": "各机器上的本地代码不受影响。",
+      "deleteKeepsUpstream": "各机器上的本地代码和上游仓库不受影响。",
       "deleteRepo": "删除仓库",
-      "deleteConfirm": "确定删除仓库？",
+      "deleteConfirm": "删除托管仓库 {{repo}}？",
       "state": {
         "enabled": "已启用",
         "disabled": "未启用"
@@ -203,7 +229,7 @@
     "disabled": {
       "bypassAfterLaunch": "该会话启动时未选择 bypassPermissions；Claude CLI 不允许中途进入 bypass。新建会话时选 bypass 即可解锁双向切换。"
     },
-    "footer": "生成中不可切换 · 发送前选择会用于下一轮 turn",
+    "footer": "生成中不可切换 · 发送前选的会用于下一轮",
     "heading": "权限模式",
     "meta": {
       "acceptEdits": {

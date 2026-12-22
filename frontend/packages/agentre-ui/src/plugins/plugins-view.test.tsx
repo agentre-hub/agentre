@@ -443,6 +443,54 @@ describe("PluginsView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  describe("没有任何 Agent 能用的插件", () => {
+    const readyOnly = (overrides: Partial<PluginView>): PluginView => ({
+      ...sampleGithubPlugin,
+      devices: [sampleGithubPlugin.devices[0]],
+      updateAvailable: undefined,
+      ...overrides,
+    });
+    const renderPlugin = async (plugin: PluginView) => {
+      const port = createMockPluginsPort({
+        listPlugins: vi.fn(async () => [plugin]),
+      });
+      render(
+        <PluginsView port={port} selected={plugin.syncId} onSelect={vi.fn()} />,
+      );
+      await screen.findByRole("heading", { name: plugin.name });
+    };
+    const notice = () =>
+      screen.queryByRole("button", { name: "No agent can use it yet" });
+
+    it("Given a ready plugin granted to nobody, When the status is clicked, Then the Access tab opens and its pending dot explains why", async () => {
+      await renderPlugin(readyOnly({ agentSyncIds: [] }));
+
+      const access = screen.getByRole("tab", { name: /^Access/ });
+      expect(access).toHaveAccessibleName("Access No agent can use it yet");
+      expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+
+      await userEvent.click(notice()!);
+      expect(access).toHaveAttribute("aria-selected", "true");
+      expect(access).toHaveFocus();
+    });
+
+    it("Given the only granted agent runs a backend without plugin support, Then it still counts as nobody", async () => {
+      await renderPlugin(readyOnly({ agentSyncIds: ["agent-3"] }));
+      expect(notice()).toBeInTheDocument();
+    });
+
+    it.each([
+      ["granted to an agent", readyOnly({})],
+      ["disabled by the user", readyOnly({ agentSyncIds: [], enabled: false })],
+      // 只收发通知的插件没有工具，不授权也能用。
+      ["a notification plugin without tools", sampleTelegramPlugin],
+    ])("Given %s, Then nothing is flagged", async (_label, plugin) => {
+      await renderPlugin(plugin);
+      expect(notice()).not.toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Access" })).toBeInTheDocument();
+    });
+  });
+
   it("Given PluginSetupTab, When user edits a config field and a new plugin object arrives with changed device states, Then typed draft is preserved", async () => {
     const port = createMockPluginsPort();
     const { rerender } = render(

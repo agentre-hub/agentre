@@ -43,6 +43,8 @@ export function MemoryRow({
   onSave,
   onAction,
   moveTargets,
+  draft,
+  onDraftChange,
   dimmed = false,
 }: MemoryRowProps) {
   const { t } = useUiTranslation();
@@ -100,6 +102,14 @@ export function MemoryRow({
             meta={<MemoryRowMeta entry={entry} showDetailChip={false} />}
             onSave={save}
             onCancel={() => onEditingChange(false)}
+            initialDraft={draft}
+            onDraftChange={(next) =>
+              onDraftChange?.(
+                next.summary === entry.summary && next.detail === entry.detail
+                  ? null
+                  : next,
+              )
+            }
           />
         ) : (
           <>

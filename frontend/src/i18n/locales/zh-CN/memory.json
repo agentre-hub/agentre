@@ -3,7 +3,7 @@
     "nav": "记忆",
     "shortcut": {
       "label": "切换到记忆",
-      "hint": "agent 跨会话记住的事"
+      "hint": "Agent 跨会话记住的事"
     },
     "sidebar": {
       "label": "记忆归属",
@@ -12,14 +12,15 @@
       "global": "全局",
       "departments": "部门",
       "agents": "Agent",
-      "projects": "项目"
+      "projects": "项目",
+      "unsaved": "有没写完的内容"
     },
     "owner": {
       "unknown": "未知归属"
     },
     "header": {
       "memoryEnabled": "启用记忆",
-      "memoryDisabledHint": "已关闭：这个 agent 的新会话不带记忆，它也不会再写。"
+      "memoryDisabledHint": "已关闭：这个 Agent 的新会话不带记忆，它也不会再写。"
     },
     "groups": {
       "own": "自己的",
@@ -36,7 +37,7 @@
     },
     "empty": {
       "title": "还没有记忆",
-      "description": "在上面写一条，或在对话里让 agent 记下来。"
+      "description": "在上面写一条，或在对话里让 Agent 记下来。"
     },
     "loading": "正在加载记忆",
     "loadFailed": "记忆没加载出来。",
@@ -51,7 +52,7 @@
       "subtitle": "近 14 天 · 所有归属",
       "empty": "近 14 天没有变更。",
       "you": "你",
-      "unknownAgent": "某个 agent",
+      "unknownAgent": "某个 Agent",
       "restorePrevious": "恢复上一版",
       "unarchive": "恢复",
       "failed": "没改成，可以再试一次。",

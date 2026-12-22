@@ -58,7 +58,8 @@
       "lastSync": "Last sync",
       "never": "Never synced",
       "syncOk": "{{time}} · OK",
-      "syncFail": "{{time}} · failed: {{reason}}",
+      "syncFail": "{{time}} · failed",
+      "syncFailReason": "{{time}} · failed: {{reason}}",
       "syncNow": "Sync now",
       "storage": "Storage",
       "usage": "{{used}} / {{quota}}",
@@ -84,8 +85,33 @@
           "inspect_failed": "Could not inspect repository branches"
         }
       },
+      "signIn": "Sign in",
+      "syncReason": {
+        "diverged": "the hosted base branch has commits the upstream doesn't have. Nothing was overwritten; it needs to be resolved by hand",
+        "authFailed": "the upstream refused access. The access token is missing, expired or lacks permission",
+        "network": "couldn't reach the upstream repository",
+        "rejected": "the sync was rejected",
+        "quotaExceeded": "the hosting storage is full",
+        "privateAddress": "the upstream is on a private network, which the server doesn't allow",
+        "baseMissing": "the upstream doesn't have the base branch"
+      },
+      "writeFailed": {
+        "enable": "Couldn't enable hosting",
+        "pushBase": "Couldn't push the base branch",
+        "updateUpstream": "Couldn't save the upstream settings",
+        "clearToken": "Couldn't remove the access token",
+        "sync": "Couldn't start the sync",
+        "disable": "Couldn't disable hosting",
+        "deleteRepo": "Couldn't delete the repository"
+      },
+      "conflictAt": "There's already a remote named agentre here. It points to {{url}}.",
+      "conflictUnknown": "There's already a remote named agentre here with a different address.",
+      "conflictFix": "Rename or remove it, then choose Sync now to set up the hosted address.",
+      "deleteConsequence": "The copy on Agentre can't be restored, and commits that exist only there are lost. Reviews that use it can no longer show changes or be merged.",
+      "deleteKeepsLocal": "The local code on your machines isn't affected.",
+      "deleteKeepsUpstream": "The local code on your machines and the upstream repository aren't affected.",
       "deleteRepo": "Delete repository",
-      "deleteConfirm": "Delete the repository?",
+      "deleteConfirm": "Delete the hosted repository {{repo}}?",
       "state": {
         "enabled": "Enabled",
         "disabled": "Not enabled"

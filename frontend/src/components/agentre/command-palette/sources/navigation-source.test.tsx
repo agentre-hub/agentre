@@ -57,6 +57,19 @@ describe("navigationSource", () => {
     expect(ctx.navigate).toHaveBeenCalledWith("/automations");
   });
 
+  it("shows only the page names, never the internal routes", () => {
+    const { container } = render(
+      <>
+        {navigationSource.useItems().items.map((item) => (
+          <div key={item.key}>
+            {navigationSource.renderItem(item, { active: false })}
+          </div>
+        ))}
+      </>,
+    );
+    expect(container.textContent).not.toContain("/");
+  });
+
   it("does not show a /settings route under the Settings row", () => {
     render(
       <>

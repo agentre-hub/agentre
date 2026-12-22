@@ -7118,6 +7118,15 @@ describe("ChatPanel · 头部在四态都在位且恒高", () => {
     ).toBeInTheDocument();
   });
 
+  it("Given 新建会话还没有解析出模型, When 渲染, Then 头部写引擎的名字而不是内部 id", () => {
+    resetStore();
+
+    render(<ChatPanel sessionId={0} newSessionAgent={newSessionAgent} />);
+
+    expect(screen.getByText("Claude Code")).toBeInTheDocument();
+    expect(screen.queryByText("claudecode")).toBeNull();
+  });
+
   it("Given 长短两种标题, When 渲染, Then 头部外壳类不变（标题只占一行，高度不跟着涨）", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42, title: "短" });

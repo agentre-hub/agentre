@@ -5,6 +5,7 @@ import { shouldIgnoreClickForSelection } from "../lib/copyable-text";
 
 import { cn } from "../lib/utils";
 
+import { MarkdownText } from "./markdown-text";
 import {
   TranscriptCard,
   TranscriptCardHeader,
@@ -32,6 +33,15 @@ function streamingTail(text: string): string {
   return text.slice(start);
 }
 
+/** 一段完整的思考：按 markdown 渲染，字号字体仍是思考那一档。活动块里的思考步共用。 */
+export function ThinkingText({ text }: { text: string }) {
+  return (
+    <div className="italic text-muted-foreground [&_.markdown-body]:text-aux">
+      <MarkdownText text={text} />
+    </div>
+  );
+}
+
 type ThinkingBlockProps = {
   text: string;
   /** 该 block 是否正处在流式输出中。父组件根据 stream 上下文判断后传入。 */
@@ -57,6 +67,10 @@ export function ThinkingBlock({
     uiStateKey,
     streaming,
   );
+  // 展开过才解析 markdown：收着的历史思考块很多，滚动时逐条解析没人看得见。收起后留着，
+  // 收起动画里内容不会变回源码。
+  const [opened, setOpened] = React.useState(false);
+  if (!streaming && expanded && !opened) setOpened(true);
   // 自计时回退:仅当外部没传 startedAt 时使用。
   const [internalStartedAt, setInternalStartedAt] = React.useState<
     number | null
@@ -196,6 +210,10 @@ export function ThinkingBlock({
                 className="max-h-[132px] overflow-hidden whitespace-pre-wrap break-words px-3.5 py-3 text-aux italic text-muted-foreground"
               >
                 {streamingTail(text)}
+              </div>
+            ) : opened ? (
+              <div className="px-3.5 py-3">
+                <ThinkingText text={text} />
               </div>
             ) : (
               <div className="whitespace-pre-wrap break-words px-3.5 py-3 text-aux italic text-muted-foreground">

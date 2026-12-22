@@ -13,6 +13,7 @@ import {
   Paperclip,
   RotateCcw,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import * as React from "react";
 
@@ -28,8 +29,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 
 import { useMentionPicker } from "./mentions";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type {
   Attachment,
   DeliverableAttachment,
@@ -173,6 +176,7 @@ export function AttachmentList({
   compact?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const ports = React.useContext(AttachmentPortsContext);
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
@@ -230,7 +234,12 @@ export function AttachmentList({
     <>
       <div
         data-testid="attachment-list"
-        className={cn("flex flex-wrap items-center gap-2", className)}
+        className={cn(
+          "flex flex-wrap items-center gap-2",
+          // 图片右上角的移除键探出去 12px，隔开才不会盖住下一张。
+          isTouch && onRemove && "gap-4",
+          className,
+        )}
       >
         {attachments.map((att) => {
           const state = att.unavailable;
@@ -260,6 +269,7 @@ export function AttachmentList({
                   state.reason === "failed" || state.reason === "quotaFull"
                     ? "bg-destructive-soft text-destructive-text"
                     : "bg-field-fill text-muted-foreground",
+                  isTouch && cn("min-h-11 py-0", onRemove && "pr-0"),
                 )}
               >
                 {state.reason === "uploading" ? (
@@ -284,24 +294,24 @@ export function AttachmentList({
                     type="button"
                     data-testid="attachment-retry"
                     onClick={() => onRetry(att)}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 text-primary-text hover:underline focus-visible:focus-outline"
+                    className={cn(
+                      "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 text-primary-text hover:underline focus-visible:focus-outline",
+                      isTouch && "min-h-11 px-2",
+                    )}
                   >
                     <RotateCcw className="size-3" aria-hidden="true" />
                     {t("review.deliverable.retry")}
                   </button>
                 ) : null}
                 {onRemove ? (
-                  <button
-                    type="button"
-                    data-testid="attachment-remove"
-                    aria-label={t("review.deliverable.removeAttach", {
+                  <ChipAction
+                    testId="attachment-remove"
+                    label={t("review.deliverable.removeAttach", {
                       name: att.name,
                     })}
+                    icon={X}
                     onClick={() => onRemove(att.id)}
-                    className="ml-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-outline"
-                  >
-                    <X className="size-3" aria-hidden="true" />
-                  </button>
+                  />
                 ) : null}
               </span>
             );
@@ -344,9 +354,16 @@ export function AttachmentList({
                       name: att.name,
                     })}
                     onClick={() => onRemove(att.id)}
-                    className="absolute -top-1.5 -right-1.5 flex size-4 cursor-pointer items-center justify-center rounded-full bg-foreground text-background shadow-sm transition-transform hover:scale-105 focus-visible:focus-outline"
+                    className={cn(
+                      isTouch && TOUCH_HIT_AREA,
+                      "absolute -top-1.5 -right-1.5 flex size-4 cursor-pointer items-center justify-center rounded-full bg-foreground text-background shadow-sm transition-transform hover:scale-105 focus-visible:focus-outline",
+                      isTouch && "-top-2 -right-2 size-6",
+                    )}
                   >
-                    <X className="size-2.5" aria-hidden="true" />
+                    <X
+                      className={cn("size-2.5", isTouch && "size-3.5")}
+                      aria-hidden="true"
+                    />
                   </button>
                 ) : null}
               </div>
@@ -360,7 +377,10 @@ export function AttachmentList({
               key={att.id}
               data-testid="attachment-chip"
               data-name={att.name}
-              className="inline-flex h-7 max-w-[240px] items-center gap-1.5 rounded-md bg-field-fill px-2 text-2xs text-foreground"
+              className={cn(
+                "inline-flex h-7 max-w-[240px] items-center gap-1.5 rounded-md bg-field-fill px-2 text-2xs text-foreground",
+                isTouch && (canDownload || onRemove) && "h-11 pr-0",
+              )}
             >
               <Icon
                 className="size-3.5 shrink-0 text-muted-foreground"
@@ -371,28 +391,22 @@ export function AttachmentList({
                 {formatFileSize(att.size)}
               </span>
               {canDownload ? (
-                <button
-                  type="button"
-                  data-testid="attachment-download"
-                  aria-label={`${t("review.deliverable.download")} ${att.name}`}
+                <ChipAction
+                  testId="attachment-download"
+                  label={`${t("review.deliverable.download")} ${att.name}`}
+                  icon={Download}
                   onClick={() => void ports.downloadAttachment?.(att)}
-                  className="ml-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-outline"
-                >
-                  <Download className="size-3" aria-hidden="true" />
-                </button>
+                />
               ) : null}
               {onRemove ? (
-                <button
-                  type="button"
-                  data-testid="attachment-remove"
-                  aria-label={t("review.deliverable.removeAttach", {
+                <ChipAction
+                  testId="attachment-remove"
+                  label={t("review.deliverable.removeAttach", {
                     name: att.name,
                   })}
+                  icon={X}
                   onClick={() => onRemove(att.id)}
-                  className="ml-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-outline"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
+                />
               ) : null}
             </span>
           );
@@ -410,6 +424,37 @@ export function AttachmentList({
         />
       ) : null}
     </>
+  );
+}
+
+/** 附件签末尾的小图标键（下载 / 移除）。 */
+function ChipAction({
+  testId,
+  label,
+  icon: Icon,
+  onClick,
+}: {
+  testId: string;
+  label: string;
+  icon: LucideIcon;
+  onClick: () => void;
+}) {
+  const isTouch = useTouch();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      data-testid={testId}
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        "ml-0.5 size-4 rounded text-muted-foreground hover:text-foreground dark:hover:bg-accent",
+        isTouch && cn("ml-0", TOUCH_ICON_BUTTON),
+      )}
+    >
+      <Icon className="size-3" aria-hidden="true" />
+    </Button>
   );
 }
 

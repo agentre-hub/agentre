@@ -166,6 +166,7 @@ export function useGroupRows(
       const row = indexRowFromMeta({
         sessionID: sid,
         title: meta.title ?? "",
+        forked: meta.forked,
         lastMessageAt: meta.lastMessageAt ?? 0,
         agentStatus: status?.agentStatus ?? "idle",
         reason,

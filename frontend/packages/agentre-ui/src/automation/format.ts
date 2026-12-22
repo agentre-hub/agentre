@@ -10,13 +10,17 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { formatAutomationSchedule } from "./cron-description";
 import type {
   AutomationRunStatus,
   AutomationTrigger,
   AutomationView,
 } from "./types";
 
-export type AutomationTranslate = (key: string) => string;
+export type AutomationTranslate = (
+  key: string,
+  options?: Record<string, unknown>,
+) => string;
 
 /** 触发时间短格式：`MM-DD HH:mm`（本地时区）。 */
 export function formatAutomationClock(ms: number): string {
@@ -40,7 +44,7 @@ export function formatAutomationDuration(ms: number): string {
 }
 
 /**
- * 触发摘要：cron、「Webhook」或二者组合；都未启用时给中性的「仅手动」。
+ * 触发摘要：定时说明、「Webhook」或二者组合；都未启用时给中性的「仅手动」。
  */
 export function formatAutomationTriggerSummary(
   automation: Pick<AutomationView, "schedule" | "webhookEnabled">,
@@ -48,7 +52,13 @@ export function formatAutomationTriggerSummary(
 ): string {
   const parts: string[] = [];
   if (automation.schedule.enabled && automation.schedule.cron.trim()) {
-    parts.push(automation.schedule.cron.trim());
+    parts.push(
+      formatAutomationSchedule(
+        automation.schedule.cron,
+        automation.schedule.timezone,
+        t,
+      ),
+    );
   }
   if (automation.webhookEnabled) {
     parts.push(t("automation.trigger.webhook"));

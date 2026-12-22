@@ -415,6 +415,9 @@ type ReviewFileAtResultDTO struct {
 // ReviewPendingCommitsDTO 是源分支新提交查询结果 DTO。
 type ReviewPendingCommitsDTO struct {
 	Count int `json:"count"`
+	// PushTarget 是合并后会被推送的远端（上游地址或 origin）；只在 PushTargetKnown 为真时可信。
+	PushTarget      string `json:"pushTarget"`
+	PushTargetKnown bool   `json:"pushTargetKnown"`
 }
 
 // ReviewBranchesResultDTO 是项目分支探测结果 DTO。
@@ -476,10 +479,11 @@ type ReviewReplyRequest struct {
 
 // ReviewCommentRequest 是概览普通评论请求。
 type ReviewCommentRequest struct {
-	ReviewRef   string                     `json:"reviewRef"`
-	Body        string                     `json:"body"`
-	Attachments []ReviewAttachmentInputDTO `json:"attachments"`
-	ToAgents    []string                   `json:"toAgents"`
+	ReviewRef     string                     `json:"reviewRef"`
+	Body          string                     `json:"body"`
+	Attachments   []ReviewAttachmentInputDTO `json:"attachments"`
+	ToAgents      []string                   `json:"toAgents"`
+	PublishDrafts bool                       `json:"publishDrafts"`
 }
 
 // ReviewCommentMutationDTO 是评论写入返回 DTO。
@@ -790,7 +794,11 @@ func (a *App) ReviewPendingCommits(ref string) (*ReviewPendingCommitsDTO, error)
 		}
 		return nil, codedError(err)
 	}
-	return &ReviewPendingCommitsDTO{Count: res.Count}, nil
+	return &ReviewPendingCommitsDTO{
+		Count:           res.Count,
+		PushTarget:      res.PushTarget,
+		PushTargetKnown: res.PushTargetKnown,
+	}, nil
 }
 
 // ReviewBranches 探测项目可用分支与宿主状态；宿主不可用时返回结构化原因。
@@ -904,10 +912,11 @@ func (a *App) ReviewReply(req ReviewReplyRequest) (*ReviewCommentMutationDTO, er
 // ReviewComment 发概览普通评论。
 func (a *App) ReviewComment(req ReviewCommentRequest) (*ReviewCommentMutationDTO, error) {
 	res, err := review_svc.Default().Comment(a.ctx, &review_svc.CommentRequest{
-		ReviewRef:   req.ReviewRef,
-		Body:        req.Body,
-		Attachments: toAttachmentRefInputs(req.Attachments),
-		ToAgents:    req.ToAgents,
+		ReviewRef:     req.ReviewRef,
+		Body:          req.Body,
+		Attachments:   toAttachmentRefInputs(req.Attachments),
+		ToAgents:      req.ToAgents,
+		PublishDrafts: req.PublishDrafts,
 	})
 	if err != nil {
 		return nil, codedError(err)

@@ -212,8 +212,10 @@ describe("ThreadCard & CommentEditor", () => {
     });
     fireEvent.click(screen.getByTestId("thread-reply-send"));
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith("意见已保存，但没有发到会话", {
-        description: "channel closed",
+      expect(errorSpy).toHaveBeenCalledWith("已保存，但消息没有发到会话", {
+        description: expect.objectContaining({
+          props: { detail: "channel closed" },
+        }),
       });
     });
   });

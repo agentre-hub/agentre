@@ -31,6 +31,7 @@ import {
   type BackendType,
 } from "../engine-profiles-shared";
 import { resolveTargetLabel } from "./options";
+import { FailureDetail } from "../../transcript/failure-detail";
 import type { CliModelPickerState } from "./cli-models";
 import { CliModelRow } from "./option-row";
 import {
@@ -346,9 +347,8 @@ export function ModelTargetPicker({
 
       {scenario === "chat" && cliState?.switchError ? (
         <PickerNote>
-          {t("modelTargetPicker.cli.switchFailed", {
-            error: cliState.switchError,
-          })}
+          {t("modelTargetPicker.cli.switchFailed")}
+          <FailureDetail detail={cliState.switchError} />
         </PickerNote>
       ) : null}
       {scenario === "chat" && cliState?.pending ? (

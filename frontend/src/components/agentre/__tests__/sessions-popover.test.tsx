@@ -13,7 +13,11 @@ import {
   within,
 } from "@testing-library/react";
 import { Popover, PopoverAnchor } from "@agentre-hub/agentre-ui";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useSessionMetaStore } from "@/stores/session-meta-store";
+import { useSessionReadStore } from "@/stores/session-read-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
 
 import { SessionsPopover, type SessionsPopoverPage } from "../sessions-popover";
 
@@ -26,6 +30,9 @@ function page(offset: number, limit: number, total: number) {
       title: `session ${offset + i + 1}`,
       status: "idle",
       lastMessageAt: 0,
+      lastReadAt: 0,
+      needsAttention: false,
+      bgRunning: false,
     })),
     total,
     hasMore: end < total,
@@ -191,70 +198,83 @@ describe("SessionsPopover paging", () => {
 });
 
 describe("SessionsPopover status marks", () => {
-  function renderWithStatuses(statuses: string[]) {
-    const loader = vi.fn(() =>
-      Promise.resolve({
-        sessions: statuses.map((status, i) => ({
-          id: i + 1,
-          title: `s-${status}`,
-          status,
-          lastMessageAt: 0,
-        })),
-        total: statuses.length,
-        hasMore: false,
-      } satisfies SessionsPopoverPage),
-    );
+  type Row = SessionsPopoverPage["sessions"][number];
+  const base = {
+    lastMessageAt: 100,
+    lastReadAt: 100,
+    needsAttention: false,
+    bgRunning: false,
+  };
+  function renderRows(rows: (Partial<Row> & { id: number; title: string })[]) {
     render(
       <Popover open>
         <PopoverAnchor />
         <SessionsPopover
           header={{ name: "Eng" }}
-          loader={loader}
+          loader={() =>
+            Promise.resolve({
+              sessions: rows.map((r) => ({ status: "idle", ...base, ...r })),
+              total: rows.length,
+              hasMore: false,
+            })
+          }
           onClose={() => {}}
           onSelectSession={() => {}}
         />
       </Popover>,
     );
   }
+  const row = async (title: string) =>
+    (await screen.findByText(title)).closest("button")!;
+  const mark = (el: HTMLElement) =>
+    el.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state");
 
-  const row = (title: string) => screen.getByText(title).closest("button")!;
-
-  it("Given sessions in every status, When the popover renders, Then no uppercase status word is printed", async () => {
-    renderWithStatuses(["running", "error", "waiting", "idle"]);
-    await screen.findByText("s-running");
-
-    for (const word of ["RUNNING", "ERROR", "WAITING", "IDLE"]) {
-      expect(screen.queryByText(word)).not.toBeInTheDocument();
-    }
+  beforeEach(() => {
+    useSessionMetaStore.getState().__reset();
+    useSessionStatusStore.setState({ statuses: new Map() });
+    useSessionReadStore.setState({ overrides: new Map() });
   });
 
-  it("Given a running and an error session, When rendered, Then they show the running and error marks", async () => {
-    renderWithStatuses(["running", "error"]);
-    await screen.findByText("s-running");
+  // 标记与侧栏同一套（computeAttention + 同一份文案），不另说一种话。
+  it("Given sessions that finished unread, wait for approval, run or failed, Then each carries the sidebar's mark; a read one carries none", async () => {
+    renderRows([
+      { id: 1, title: "s-unread", lastReadAt: 1 },
+      { id: 2, title: "s-approval", status: "waiting", needsAttention: true },
+      { id: 3, title: "s-running", status: "running" },
+      { id: 4, title: "s-error", status: "error", lastReadAt: 1 },
+      { id: 5, title: "s-background", bgRunning: true },
+      { id: 6, title: "s-read" },
+    ]);
 
+    expect(within(await row("s-unread")).getByText("Unread")).toBeVisible();
+    expect(within(await row("s-approval")).getByText("Approval")).toBeVisible();
+    expect(mark(await row("s-running"))).toBe("running");
+    expect(mark(await row("s-error"))).toBe("error");
+    expect(mark(await row("s-background"))).toBe("running");
+    expect(mark(await row("s-read"))).toBeUndefined();
     expect(
-      row("s-running").querySelector('[data-slot="status-mark"]'),
-    ).toHaveAttribute("data-state", "running");
-    expect(
-      row("s-error").querySelector('[data-slot="status-mark"]'),
-    ).toHaveAttribute("data-state", "error");
-  });
-
-  it("Given a waiting session, When rendered, Then it shows the text for needs-you and no mark", async () => {
-    renderWithStatuses(["waiting"]);
-    await screen.findByText("s-waiting");
-
-    expect(within(row("s-waiting")).getByText("Needs you")).toBeInTheDocument();
-    expect(
-      row("s-waiting").querySelector('[data-slot="status-mark"]'),
+      within(await row("s-read")).queryByText(/Unread|Approval/),
     ).toBeNull();
   });
 
-  it("Given an idle session, When rendered, Then it carries no mark and no status text", async () => {
-    renderWithStatuses(["idle"]);
-    await screen.findByText("s-idle");
+  it("Given the session was read on this device after the page was fetched, Then it no longer says unread", async () => {
+    useSessionReadStore.setState({ overrides: new Map([[1, 200]]) });
+    renderRows([{ id: 1, title: "s-unread", lastReadAt: 1 }]);
+    expect(within(await row("s-unread")).queryByText("Unread")).toBeNull();
+  });
 
-    expect(row("s-idle").querySelector('[data-slot="status-mark"]')).toBeNull();
-    expect(row("s-idle").textContent).toBe("s-idle");
+  it("Given the live state changed after the page was fetched, Then the live state wins", async () => {
+    useSessionStatusStore
+      .getState()
+      .bulkUpsert([[1, { agentStatus: "running", needsAttention: false }]]);
+    renderRows([{ id: 1, title: "s-live" }]);
+    expect(mark(await row("s-live"))).toBe("running");
+  });
+
+  it("Given a forked chat, Then its row carries the fork mark", async () => {
+    renderRows([{ id: 1, title: "s-fork", forked: true }]);
+    expect(
+      within(await row("s-fork")).getByRole("img", { name: "Forked chat" }),
+    ).toBeInTheDocument();
   });
 });

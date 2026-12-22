@@ -1412,7 +1412,11 @@ describe("ReviewFiles", () => {
     // 1. deleteDraft failure shows toast (no unhandled rejection)
     fireEvent.click(await screen.findByRole("button", { name: "删除" }));
     await waitFor(() => {
-      expect(toastErrSpy).toHaveBeenCalledWith("delete draft failed");
+      expect(toastErrSpy).toHaveBeenCalledWith("评论没删掉", {
+        description: expect.objectContaining({
+          props: { detail: "delete draft failed" },
+        }),
+      });
     });
 
     // 2. Add code comment with attachment -> pending disables submit -> failure keeps text & attachment and shows error

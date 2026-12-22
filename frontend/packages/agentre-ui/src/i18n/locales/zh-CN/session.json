@@ -17,12 +17,13 @@
     "viewAll": "查看全部 {{count}} 个会话"
   },
   "sessionRow": {
+    "forked": "分叉出来的对话",
     "menu": {
       "delete": "删除",
       "filterAgent": "只看这个 Agent",
       "filterMachine": "只看这台机器",
       "openInNewTab": "新标签打开",
-      "rename": "改名",
+      "rename": "重命名",
       "stopTurn": "停止这一轮"
     },
     "status": {

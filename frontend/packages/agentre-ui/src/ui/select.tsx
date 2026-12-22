@@ -3,6 +3,7 @@ import { Select as SelectPrimitive } from "radix-ui";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { TOUCH_MENU_ROW, useTouch } from "./touch";
 
 /**
  * 「空 / 无」那一项的值。
@@ -25,6 +26,7 @@ function SelectTrigger({
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "md";
 }) {
+  const isTouch = useTouch();
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
@@ -41,6 +43,7 @@ function SelectTrigger({
         "aria-invalid:ring-2 aria-invalid:ring-destructive",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
+        isTouch && "min-h-11",
       )}
       {...props}
     >
@@ -148,6 +151,7 @@ function SelectItem({
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+  const isTouch = useTouch();
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -157,6 +161,7 @@ function SelectItem({
         "data-[state=checked]:bg-primary-soft data-[state=checked]:text-primary-text",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
+        isTouch && TOUCH_MENU_ROW,
       )}
       {...props}
     >

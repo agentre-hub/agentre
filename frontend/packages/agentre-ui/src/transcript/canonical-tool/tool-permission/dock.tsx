@@ -7,6 +7,7 @@ import { Spinner } from "../../../ui/spinner";
 import { cn } from "../../../lib/utils";
 import { useUiTranslation } from "../../../i18n";
 
+import { useToolDisplayName } from "../use-tool-display-name";
 import { ToolInputBody } from "./card";
 import { useToolPermissionDecision } from "./use-tool-permission-decision";
 
@@ -57,6 +58,7 @@ export function ToolPermissionDock({
     submit,
     retry,
   } = useToolPermissionDecision({ toolBlock, sessionId, messageId });
+  const toolLabel = useToolDisplayName(payload?.toolName ?? "");
   const managed = connecting !== undefined;
   const notReady = !!connecting;
   const busy = submitting || notReady;
@@ -76,9 +78,9 @@ export function ToolPermissionDock({
     payload.toolName === "Bash"
       ? t("canonical.toolPermission.dock.titleCommand")
       : t("canonical.toolPermission.dock.titleTool", {
-          tool: payload.toolName,
+          tool: toolLabel,
         });
-  const subtitle = [payload.toolName, cwd].filter(Boolean).join(" · ");
+  const subtitle = [toolLabel, cwd].filter(Boolean).join(" · ");
 
   return (
     <section

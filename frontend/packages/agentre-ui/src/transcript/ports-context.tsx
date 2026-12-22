@@ -6,9 +6,8 @@ import type { TranscriptPorts } from "./ports";
  * null 而不是一份 no-op 默认实现：默认实现会让「忘了接线」表现为按钮点了没反应，
  * 那种 bug 只有用户能发现。这里让它在挂载期就抛。
  */
-const TranscriptPortsContext = React.createContext<TranscriptPorts | null>(
-  null,
-);
+export const TranscriptPortsContext =
+  React.createContext<TranscriptPorts | null>(null);
 
 export function TranscriptPortsProvider({
   ports,

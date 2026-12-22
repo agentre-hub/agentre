@@ -188,7 +188,7 @@ export function ProviderPillTrigger({
         <span
           data-testid="provider-pill-short-name"
           aria-hidden="true"
-          className="max-w-[7ch] shrink-0 truncate text-xs font-medium text-foreground"
+          className="max-w-[7ch] shrink-0 truncate in-data-[controls=fit]:@max-[420px]/composer:max-w-[4ch] text-xs font-medium text-foreground"
         >
           {shortName}
         </span>

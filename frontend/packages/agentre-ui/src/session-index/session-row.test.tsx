@@ -41,6 +41,24 @@ describe("SessionRow keyboard focus", () => {
   });
 });
 
+describe("SessionRow fork mark", () => {
+  it.each([undefined, "phone"] as const)(
+    "Given a chat forked from another (variant %s), Then a mark sits before its title; other rows have none",
+    (variant) => {
+      const { rerender } = render(
+        <SessionRow status="idle" title="Dark mode" variant={variant} forked />,
+      );
+      const mark = screen.getByRole("img", { name: "Forked chat" });
+      expect(screen.getByText("Dark mode").firstChild).toBe(mark);
+
+      rerender(
+        <SessionRow status="idle" title="Dark mode" variant={variant} />,
+      );
+      expect(screen.queryByRole("img", { name: "Forked chat" })).toBeNull();
+    },
+  );
+});
+
 describe("SessionRow navigation seam", () => {
   it("Given no href, When the row renders, Then it stays a button (desktop opens a tab, there is no address)", () => {
     render(<SessionRow status="idle" title="session-1" trailingLabel="5m" />);

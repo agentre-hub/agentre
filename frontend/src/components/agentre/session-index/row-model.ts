@@ -26,6 +26,8 @@ import type { AgentSession } from "../agent-list";
 export type IndexRowInput = {
   sessionID: number;
   title: string;
+  /** 从别的对话分出来的。 */
+  forked?: boolean;
   lastMessageAt: number;
   /** 来自 session-status-store 的原始运行态；缺省 "idle"。 */
   agentStatus: string;

@@ -13,6 +13,8 @@ import type {
   ProjectHostingView,
 } from "@agentre-hub/agentre-ui";
 
+import { classifyAppError } from "@/lib/app-error";
+
 type RawHostingMachine = {
   id: string;
   name: string;
@@ -45,6 +47,7 @@ type RawHostingView = {
   lastSync?: {
     at: number;
     ok: boolean;
+    code?: string;
     reason?: string;
   };
   usage?: {
@@ -87,6 +90,7 @@ function toHostingView(raw: RawHostingView): ProjectHostingView {
       ? {
           at: raw.lastSync.at,
           ok: Boolean(raw.lastSync.ok),
+          code: raw.lastSync.code || undefined,
           reason: raw.lastSync.reason || undefined,
         }
       : undefined,
@@ -114,11 +118,10 @@ function toHostingView(raw: RawHostingView): ProjectHostingView {
   };
 }
 
-const CODED_ERROR_PREFIX = /^agentre-code:\d+\s+/;
-
-function errorMessage(err: unknown): string {
-  const raw = err instanceof Error && err.message ? err.message : String(err);
-  return raw.replace(CODED_ERROR_PREFIX, "");
+/** 带业务码的那句是给人看的事实；不带码的是机器原话，正文留空，由共享包说哪件事没成。 */
+function writeFailure(err: unknown): ProjectHostingOutcome {
+  const { message, detail } = classifyAppError(err);
+  return { ok: false, message, detail };
 }
 
 /** 构造桌面端交给共享 `ProjectSettingsDialog` 的 `ProjectHostingPort`。 */
@@ -182,7 +185,7 @@ export function createDesktopHostingPort(): ProjectHostingPort {
         }
         return { ok: true, view: toHostingView(raw) };
       } catch (e) {
-        return { ok: false, message: errorMessage(e) };
+        return writeFailure(e);
       }
     },
   };

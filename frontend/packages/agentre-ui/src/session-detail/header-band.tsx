@@ -44,6 +44,11 @@ export type SessionHeaderMetaPart = {
    * 逐段收起。
    */
   shrink?: boolean;
+  /**
+   * 允许变窄的那一段最窄到哪里（宽度类名，如 `min-w-6`）：里面有一格怎么都不能截的
+   * （图标）就给出它的宽度，否则盒子缩没了、图标照旧画出去压在邻居上。
+   */
+  minWidth?: string;
   /** 显式的 testId。不给就按 `${metaTestId}-${key}` 推。 */
   testId?: string;
 };
@@ -133,7 +138,7 @@ export function SessionHeaderBand({
                   "inline-flex items-center gap-1.5",
                   // 能缩的那一段自己带着可截断的内容；其余各段盒宽即内容宽，
                   // 不被压低就不会盖住邻居（见 `shrink` 的注释）。
-                  part.shrink ? "min-w-0" : "shrink-0",
+                  part.shrink ? (part.minWidth ?? "min-w-0") : "shrink-0",
                   part.hideAt,
                 )}
               >

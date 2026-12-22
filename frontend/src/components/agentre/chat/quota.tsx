@@ -117,6 +117,8 @@ export function QuotaMeter({
             // min-w-0 + 截断:计量器是底栏唯一的让位者(规格决策 11)。断点估窄时
             // 多出来的宽度只吃掉这里,绝不把发送按钮顶出可视区。
             "flex min-w-0 cursor-default items-center gap-1.5 overflow-hidden rounded-sm px-1 py-0.5 whitespace-nowrap",
+            // 最窄一档整个让掉：先保住发送与停止。
+            "@max-[420px]/composer:hidden",
             "font-mono text-meta tabular-nums transition-colors motion-reduce:transition-none",
             "hover:bg-accent",
             "focus-visible:bg-accent focus-visible:focus-outline",

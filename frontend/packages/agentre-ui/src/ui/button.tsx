@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 
 import { cn } from "../lib/utils";
-import { useTouch } from "./touch";
+import { TOUCH_HIT_AREA, useTouch } from "./touch";
 
 // outline 与 secondary 是同一套外观：相对前景色 8% 的填充、悬停 12%，不画边。
 const BUTTON_FILL =
@@ -64,7 +64,7 @@ function Button({
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
-    /** 触屏档：按下时底色加深一档。不传则跟随最近的 TouchProvider。 */
+    /** 触屏档：按下时底色加深一档，点按区补到 44px 高。不传则跟随最近的 TouchProvider。 */
     touch?: boolean;
   }) {
   const isTouch = useTouch(touch);
@@ -76,7 +76,9 @@ function Button({
       data-variant={variant}
       data-size={size}
       className={cn(
-        buttonVariants({ variant, size, className }),
+        buttonVariants({ variant, size }),
+        isTouch && TOUCH_HIT_AREA,
+        className,
         isTouch && BUTTON_PRESSED[variant ?? "default"],
       )}
       {...props}

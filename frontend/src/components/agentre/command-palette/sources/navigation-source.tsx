@@ -105,14 +105,9 @@ function NavigationRow({ item }: { item: NavigationItem }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Icon className="size-4 shrink-0 text-primary-text" aria-hidden="true" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-sm text-foreground">{t(item.labelKey)}</span>
-        {item.path ? (
-          <span className="truncate font-mono text-2xs text-muted-foreground">
-            {item.path}
-          </span>
-        ) : null}
-      </div>
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+        {t(item.labelKey)}
+      </span>
       <kbd
         className={cn(
           "rounded-sm bg-button-fill px-1.5 py-0.5 font-mono text-2xs font-medium text-muted-foreground",

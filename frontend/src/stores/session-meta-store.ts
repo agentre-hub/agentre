@@ -63,6 +63,7 @@ function isSameMeta(a: SessionMeta, b: SessionMeta): boolean {
     (a.lastReadAt ?? 0) === (b.lastReadAt ?? 0) &&
     (a.conversationId ?? "") === (b.conversationId ?? "") &&
     isSameOrigin(a.origin, b.origin) &&
+    (a.forked ?? false) === (b.forked ?? false) &&
     (a.permissionModeAtLaunch ?? "") === (b.permissionModeAtLaunch ?? "")
   );
 }
@@ -75,6 +76,7 @@ export type IndexRowMeta = {
   lastMessageAt?: number;
   lastReadAt?: number;
   origin?: TranscriptTurnOrigin;
+  forked?: boolean;
 };
 
 /**
@@ -87,6 +89,7 @@ export function metaPatchFromIndexRow(s: IndexRowMeta): Partial<SessionMeta> {
     ...(s.agentId === undefined ? {} : { agentId: s.agentId }),
     ...(s.projectId === undefined ? {} : { projectId: s.projectId }),
     ...(s.origin === undefined ? {} : { origin: s.origin }),
+    ...(s.forked === undefined ? {} : { forked: s.forked }),
     title: s.title || "",
     lastMessageAt: s.lastMessageAt ?? 0,
     lastReadAt: s.lastReadAt ?? 0,

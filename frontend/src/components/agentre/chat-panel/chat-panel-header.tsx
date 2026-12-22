@@ -127,7 +127,7 @@ function ChatPanelHeader({
   }
   /* 分支对话的来源（spec 2026-12-04「新对话的来源标识」）：紧跟会话编号那段。
      头部窄了这一段的「分叉自」与来源标题一起收起（640px，与其它段同一套 hideAt
-     规则），只留图标；整段的原生 tooltip 写全「分叉自 <标题>」。来源还在时点它去
+     规则），只留图标；更宽但这一行被别的段占满时同样只留图标（见下）；整段的原生 tooltip 写全「分叉自 <标题>」。来源还在时点它去
      那条对话（已开着就切过去，否则新开一条 tab，分支自己的 tab 留着）；来源已被
      删除时只是文本，标题是它删除那一刻的（后端给出）。 */
   if (session && session.forkedFromSessionId > 0) {
@@ -135,15 +135,19 @@ function ChatPanelHeader({
       title: session.forkedFromTitle,
     });
     const forkOriginContent = (
-      <>
-        <GitFork className="size-3 shrink-0" aria-hidden="true" />
+      // 只有一行高、放不下就换行：图标是第一项，永远留在第一行；「分叉自」放不下时整个
+      // 换到看不见的第二行。标题基准宽 0、有多少占多少，跟着「分叉自」走，自己先收成
+      // 省略号。按容器宽度判断不了「被别的段占满」，所以交给换行。
+      <span className="flex h-[1lh] min-w-0 flex-wrap content-start items-center gap-x-1 overflow-hidden">
+        {/* 占满一行的高度：只有 12px 高的话，窄档第二行会露出一截。 */}
+        <GitFork className="h-[1lh] w-3 shrink-0" aria-hidden="true" />
         <span className="@max-[640px]/header:hidden shrink-0">
           {t("chatPanel.header.forkedFrom")}
         </span>
-        <span className="@max-[640px]/header:hidden min-w-0 truncate text-foreground">
+        <span className="@max-[640px]/header:hidden min-w-0 grow basis-0 truncate text-foreground">
           {session.forkedFromTitle}
         </span>
-      </>
+      </span>
     );
     metaParts.push({
       key: "fork-origin",
@@ -152,10 +156,12 @@ function ChatPanelHeader({
       // 「分叉自」不跟着挤，其余各段也不被压低（压低会让不缩小的时间 / 名字
       // 画到邻居身上）。
       shrink: true,
+      // 分隔符 + 间距 + 图标。
+      minWidth: "min-w-6.5",
       node: session.forkedFromDeleted ? (
         <span
           role="note"
-          className="inline-flex min-w-0 items-center gap-1"
+          className="inline-flex min-w-0 items-center"
           title={forkOriginTitle}
           aria-label={forkOriginTitle}
         >
@@ -164,7 +170,7 @@ function ChatPanelHeader({
       ) : (
         <button
           type="button"
-          className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded hover:text-foreground"
+          className="inline-flex min-w-0 cursor-pointer items-center rounded hover:text-foreground"
           title={forkOriginTitle}
           aria-label={forkOriginTitle}
           onClick={() =>

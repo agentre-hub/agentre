@@ -40,6 +40,8 @@ export interface AutomationSourceCardProps {
   dryRun: AutomationDryRunPort;
   secretsEditable: boolean;
   execDeviceName?: string;
+  /** 执行设备就是正在用的这台：缺的密钥直接在这里填，不必指向别处。 */
+  execDeviceIsLocal: boolean;
   lastCheckedAt?: number;
   now: number;
   errors?: AutomationFieldErrors;
@@ -58,6 +60,7 @@ export function AutomationSourceCard({
   dryRun,
   secretsEditable,
   execDeviceName,
+  execDeviceIsLocal,
   lastCheckedAt = 0,
   now,
   errors,
@@ -430,11 +433,14 @@ export function AutomationSourceCard({
                   {row.secret && row.missing ? (
                     <p className="flex items-center gap-1 text-2xs text-status-waiting-text">
                       <AlertCircle className="h-3 w-3 shrink-0" aria-hidden />
-                      {execDeviceName
-                        ? t("automation.editor.source.secretMissingOnDevice", {
-                            device: execDeviceName,
-                          })
-                        : t("automation.editor.source.secretMissing")}
+                      {execDeviceIsLocal
+                        ? t("automation.editor.source.secretMissingLocal")
+                        : execDeviceName
+                          ? t(
+                              "automation.editor.source.secretMissingOnDevice",
+                              { device: execDeviceName },
+                            )
+                          : t("automation.editor.source.secretMissing")}
                     </p>
                   ) : null}
                 </div>

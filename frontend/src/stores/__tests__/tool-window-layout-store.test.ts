@@ -36,6 +36,7 @@ async function rehydrate() {
 
 function resetToDefaults() {
   useToolWindowLayout.setState({
+    ...useToolWindowLayout.getInitialState(),
     slotOf: { ...DEFAULT_TOOL_WINDOW_SLOTS },
     shown: {
       rightTop: "outline",
@@ -802,6 +803,120 @@ describe("tool-window-layout-store", () => {
       useToolWindowLayout.getState().toggleFocusMode();
       useToolWindowLayout.getState().toggleFocusMode();
       expect(shownWindows()).toEqual(["outline"]);
+    });
+  });
+
+  describe("没有项目的对话", () => {
+    const layout = () => useToolWindowLayout.getState();
+    const saved = () =>
+      JSON.parse(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)!).state;
+
+    beforeEach(() => {
+      // 有项目的对话：右侧大纲 + 目录，底部终端。
+      layout().show("directory");
+      layout().show("terminal");
+    });
+
+    it("Given 从没在这类对话里开过右侧, When 切过去, Then 右侧收起、底部不变；切回有项目的对话原样恢复", () => {
+      layout().setScope("free");
+      expect(shownWindows()).toEqual(["terminal"]);
+
+      layout().setScope("project");
+      expect(shownWindows()).toEqual(["outline", "directory", "terminal"]);
+    });
+
+    it("Given 用户在没有项目的对话里打开了会话信息, When 来回切换, Then 两边各按自己的来", () => {
+      layout().setScope("free");
+      layout().toggle("sessionInfo");
+      layout().setScope("project");
+      expect(shownWindows()).toEqual(["outline", "directory", "terminal"]);
+      layout().toggle("directory");
+      layout().setScope("free");
+      expect(shownWindows()).toEqual(["sessionInfo", "terminal"]);
+    });
+
+    it("Given 停在没有项目的对话里, When 重启, Then 已存的 shown 仍是有项目那份（旧版本读得懂），两边都恢复", async () => {
+      layout().setScope("free");
+      layout().toggle("sessionInfo");
+      expect(saved().shown).toMatchObject({
+        rightTop: "outline",
+        rightBottom: "directory",
+        bottomLeft: "terminal",
+      });
+
+      const raw = localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)!;
+      useToolWindowLayout.setState(useToolWindowLayout.getInitialState());
+      localStorage.setItem(TOOL_WINDOW_LAYOUT_KEY, raw);
+      await rehydrate();
+      expect(shownWindows()).toEqual(["outline", "directory", "terminal"]);
+      layout().setScope("free");
+      expect(shownWindows()).toEqual(["sessionInfo", "terminal"]);
+    });
+
+    it("Given 旧版本存的布局没有这一份、或它坏了, When 读回, Then 没有项目的对话右侧收起，其余照旧", async () => {
+      for (const freeRight of [undefined, 3, { shown: { rightTop: "x" } }]) {
+        persistLayout({
+          shown: {
+            rightTop: "changes",
+            rightBottom: "directory",
+            bottomLeft: null,
+            bottomRight: null,
+          },
+          freeRight,
+        });
+        await rehydrate();
+        expect(shownWindows()).toEqual(["changes", "directory"]);
+        layout().setScope("free");
+        expect(shownWindows()).toEqual([]);
+        layout().setScope("project");
+      }
+    });
+
+    it("Given 右侧收着, When 用标题栏开关显示右侧, Then 开大纲而不是有项目那边记住的窗口；再收起、回到有项目的对话都不受影响", () => {
+      layout().toggleRegion("right");
+      layout().setScope("free");
+      layout().toggleRegion("right");
+      expect(shownWindows()).toEqual(["outline", "terminal"]);
+      layout().toggleRegion("right");
+      layout().setScope("project");
+      layout().toggleRegion("right");
+      expect(shownWindows()).toEqual(["outline", "directory", "terminal"]);
+    });
+
+    it("Given 正在专注, When 换到没有项目的对话再退出专注, Then 仍是专注，退出后只恢复它自己的窗口", () => {
+      layout().toggleFocusMode();
+      layout().setScope("free");
+      expect(shownWindows()).toEqual([]);
+      layout().toggleFocusMode();
+      expect(shownWindows()).toEqual(["terminal"]);
+      layout().setScope("project");
+      expect(shownWindows()).toEqual(["outline", "directory", "terminal"]);
+    });
+
+    it("Given 在没有项目的对话里把目录移到右上, Then 有项目的对话里正显示着的目录跟着移过去，而不是消失", () => {
+      layout().setScope("free");
+      layout().moveTo("directory", "rightTop");
+      expect(shownWindows()).toEqual(["directory", "terminal"]);
+      layout().setScope("project");
+      expect(layout().shown).toMatchObject({
+        rightTop: "directory",
+        rightBottom: null,
+      });
+    });
+
+    it("Given 大纲最大化着, When 换到右侧收起的对话, Then 不留着一个看不见的最大化", () => {
+      layout().toggleMaximize("outline");
+      layout().setScope("free");
+      expect(layout().maximized).toBeNull();
+    });
+
+    it("When 在没有项目的对话里恢复默认布局, Then 右侧收起，有项目的对话回到出厂的变更 + 目录", () => {
+      layout().setScope("free");
+      layout().toggle("sessionInfo");
+      layout().restoreDefaults();
+      expect(shownWindows()).toEqual([]);
+      layout().setScope("project");
+      expect(shownWindows()).toEqual(["changes", "directory"]);
     });
   });
 

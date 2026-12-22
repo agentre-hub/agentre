@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
 import { BOARD_STAGE_META } from "./stages";
@@ -33,6 +34,12 @@ export const TASK_PILL_CLASS = cn(
   "disabled:cursor-not-allowed disabled:opacity-50",
 );
 
+/** 触屏档：胶囊看上去还是 28px，透明点按区补到 44px。 */
+export function useTaskPillClass(): string {
+  const touch = useTouch();
+  return cn(TASK_PILL_CLASS, touch && TOUCH_HIT_AREA);
+}
+
 export interface TaskStagePillProps {
   stage: BoardStage;
   onChange: (stage: BoardStage) => void;
@@ -48,6 +55,7 @@ export function TaskStagePill({
   const { t } = useUiTranslation();
   const meta = BOARD_STAGE_META[stage];
   const Icon = meta.icon;
+  const pillClass = useTaskPillClass();
 
   return (
     <DropdownMenu>
@@ -56,7 +64,7 @@ export function TaskStagePill({
           type="button"
           data-testid="task-pill-stage"
           disabled={disabled}
-          className={TASK_PILL_CLASS}
+          className={pillClass}
         >
           <Icon
             className={cn("size-3 shrink-0", meta.accent)}
@@ -104,6 +112,7 @@ export function TaskProjectPill({
 }: TaskProjectPillProps) {
   const { t } = useUiTranslation();
   const project = projects.find((item) => item.id === projectId);
+  const pillClass = useTaskPillClass();
 
   return (
     <span className="inline-flex items-center">
@@ -113,7 +122,7 @@ export function TaskProjectPill({
             type="button"
             data-testid="task-pill-project"
             disabled={disabled}
-            className={cn(TASK_PILL_CLASS, project && "rounded-r-none pr-1.5")}
+            className={cn(pillClass, project && "rounded-r-none pr-1.5")}
           >
             <ProjectGlyph
               project={
@@ -166,7 +175,7 @@ export function TaskProjectPill({
           aria-label={t("board.form.clearProject")}
           onClick={() => onChange(null)}
           className={cn(
-            TASK_PILL_CLASS,
+            pillClass,
             "ml-px rounded-l-none px-1.5 text-muted-foreground hover:text-foreground",
           )}
         >

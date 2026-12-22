@@ -48,7 +48,8 @@ const ENABLED: ProjectHostingView = {
   lastSync: {
     at: Date.UTC(2026, 11, 10, 9, 0, 0),
     ok: false,
-    reason: "令牌已过期",
+    code: "auth_failed",
+    reason: "fatal: Authentication failed",
   },
   usage: { bytes: 1.2 * 1024 ** 3, quotaBytes: 5 * 1024 ** 3 },
   machines: [
@@ -334,9 +335,12 @@ describe("Agentre 托管：已启用", () => {
     open(hostingPort(async () => ENABLED));
     const section = await hostingSection();
 
+    const lastSync = await within(section).findByTestId("hosting-last-sync");
+    expect(lastSync).toHaveTextContent("the upstream refused access");
+    // server 的原文只在默认收起的详情里。
     expect(
-      (await within(section).findByTestId("hosting-last-sync")).textContent,
-    ).toContain("令牌已过期");
+      within(lastSync).getByText(/fatal: Authentication/),
+    ).not.toBeVisible();
     const usage = within(section).getByTestId("hosting-usage").textContent;
     expect(usage).toContain("1.2 GB");
     expect(usage).toContain("5.0 GB");
@@ -682,7 +686,7 @@ describe("Agentre 托管：首次同步自动刷新", () => {
     vi.useFakeTimers();
     const failed: ProjectHostingView = {
       ...PENDING_SYNC,
-      lastSync: { at: Date.now(), ok: false, reason: "令牌失效" },
+      lastSync: { at: Date.now(), ok: false, code: "diverged", reason: "raw" },
     };
     const load = vi
       .fn<() => Promise<ProjectHostingView>>()
@@ -702,7 +706,7 @@ describe("Agentre 托管：首次同步自动刷新", () => {
     });
     expect(load).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("hosting-last-sync")).toHaveTextContent(
-      "令牌失效",
+      "commits the upstream doesn't have",
     );
 
     await act(async () => {
@@ -783,5 +787,96 @@ describe("Agentre 托管：首次同步自动刷新", () => {
       await vi.advanceTimersByTimeAsync(120_000);
     });
     expect(load).toHaveBeenCalledTimes(callsAfterCap);
+  });
+});
+
+describe("Agentre 托管：出口与失败", () => {
+  it("Given 宿主给了登录入口，When 登录完成，Then 重新读状态；没登录成就停在原处", async () => {
+    const load = vi
+      .fn<() => Promise<ProjectHostingView>>()
+      .mockResolvedValueOnce({ state: "signedOut" })
+      .mockResolvedValue(DISABLED);
+    const signIn = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    open(hostingPort(load, { signIn }));
+
+    fireEvent.click(await screen.findByTestId("hosting-sign-in"));
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("hosting-sign-in"));
+    expect(await screen.findByTestId("hosting-enable")).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("Given 宿主没给登录入口，When 需要登录，Then 只说这件事，不摆一颗没用的按钮", async () => {
+    open(hostingPort(async () => ({ state: "signedOut" })));
+    await screen.findByTestId("hosting-need-login");
+    expect(screen.queryByTestId("hosting-sign-in")).toBeNull();
+  });
+
+  it("Given 要删除仓库，When 点删除，Then 写明是哪个仓库、不能恢复，以及本地代码与上游不动", async () => {
+    open(hostingPort(async () => ENABLED));
+    fireEvent.click(await screen.findByTestId("hosting-delete"));
+    const text = screen.getByTestId("hosting-delete-confirm-text");
+    expect(text).toHaveTextContent("app.agentrehub.com/git/p1.git");
+    expect(text).toHaveTextContent("can't be restored");
+    expect(text).toHaveTextContent("local code");
+    expect(text).toHaveTextContent("upstream repository");
+  });
+
+  it("Given 没有上游，When 点删除，Then 不提上游仓库", async () => {
+    open(hostingPort(async () => ({ ...ENABLED, upstreamUrl: "" })));
+    fireEvent.click(await screen.findByTestId("hosting-delete"));
+    expect(
+      screen.getByTestId("hosting-delete-confirm-text"),
+    ).not.toHaveTextContent("upstream");
+  });
+
+  it("Given remote 撞名，When 渲染，Then 直接写出它指向哪里、怎么处理；不知道指向时只说处理办法", async () => {
+    open(
+      hostingPort(async () => ({
+        ...ENABLED,
+        machines: [
+          ...(ENABLED.state === "enabled" ? (ENABLED.machines ?? []) : []),
+          { id: "m3", name: "box", online: true, remote: "conflict" },
+        ],
+      })),
+    );
+    const row = await screen.findByTestId("hosting-remote-m2");
+    expect(row).toHaveTextContent("https://gitea.icodef.com/me/atlas.git");
+    expect(row).toHaveTextContent("Sync now");
+    const unknown = screen.getByTestId("hosting-remote-m3");
+    expect(unknown).toHaveTextContent("Sync now");
+    expect(unknown).not.toHaveTextContent("points to");
+  });
+
+  it("Given 写失败只有机器原话，When 渲染，Then 说清哪件事没成，原文进详情", async () => {
+    const write = vi.fn(
+      async (): Promise<ProjectHostingOutcome> => ({
+        ok: false,
+        message: "",
+        detail: "server git hosting (500): boom",
+      }),
+    );
+    open(hostingPort(async () => ENABLED, { write }));
+    fireEvent.click(await screen.findByTestId("hosting-sync-now"));
+    const error = await screen.findByTestId("hosting-error");
+    expect(error).toHaveTextContent("Couldn't start the sync");
+    expect(within(error).getByText(/boom/)).not.toBeVisible();
+  });
+
+  it("Given 同步失败没有原因码，When 渲染，Then 只说失败，原文进详情", async () => {
+    open(
+      hostingPort(async () => ({
+        ...ENABLED,
+        lastSync: { at: 1000, ok: false, reason: "weird" },
+      })),
+    );
+    const lastSync = await screen.findByTestId("hosting-last-sync");
+    expect(lastSync).toHaveTextContent("failed");
+    expect(within(lastSync).getByText("weird")).not.toBeVisible();
   });
 });

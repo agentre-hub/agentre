@@ -2,6 +2,7 @@ import * as React from "react";
 import { Search } from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { TOUCH_TEXT, useTouch } from "./touch";
 
 /**
  * 搜索框，两端共用那一份。
@@ -70,6 +71,7 @@ export function SearchInput({
   inputClassName,
   ...props
 }: SearchInputProps) {
+  const isTouch = useTouch();
   return (
     <div
       data-slot="search-input"
@@ -79,6 +81,7 @@ export function SearchInput({
         FRAME[variant],
         variant === "bare" ? "gap-1.5" : FRAME_SIZE[size],
         className,
+        isTouch && "min-h-11",
       )}
     >
       <Search
@@ -104,6 +107,8 @@ export function SearchInput({
           // `<Input>` 的 `text-base md:text-sm` 是同一条口径。
           "max-md:text-base",
           inputClassName,
+          // 百分比高度不吃外框的 min-height：不写这条，点外框空白处不会聚焦。
+          isTouch && cn("min-h-11", TOUCH_TEXT),
         )}
         {...props}
       />

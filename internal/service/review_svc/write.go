@@ -18,8 +18,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/review_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
-	"github.com/agentre-hub/agentre/internal/service/sync_svc"
-	"github.com/agentre-hub/agentre/pkg/syncwire"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -487,12 +485,8 @@ func (s *reviewSvc) Submit(ctx context.Context, req *SubmitRequest) (*MutationRe
 		// 找出本轮上一次把意见发给修改者的时间，以及本 agent 本轮上次提交时间。
 		submitted := make([]sharedreview.Activity, 0, len(acts))
 		var lastAgentSubmitAt int64
-		var roundChecklists []sharedreview.RoundChecklist
+		roundChecklists := roundChecklistsOf(acts)
 		for _, a := range acts {
-			if a.IsRound() {
-				cl, _ := a.Checklist()
-				roundChecklists = append(roundChecklists, sharedreview.RoundChecklist{Round: a.Round, Items: cl})
-			}
 			submitted = append(submitted, sharedreview.Activity{
 				Kind: a.Kind, ActorKind: a.ActorKind, Verdict: a.Verdict, Round: a.Round, At: a.At,
 			})
@@ -533,39 +527,19 @@ func (s *reviewSvc) Submit(ctx context.Context, req *SubmitRequest) (*MutationRe
 		}
 
 		// 处理用户的草稿清单标记（ResolveDraftMarks 决定发布 / 跨轮沿用 / 丢弃）。
-		var myDraftMarks []*review_entity.Mark
-		draftMarkBySync := make(map[string]*review_entity.Mark)
-		myPublishedMarkByItem := make(map[string]*review_entity.Mark)
+		var markPlan draftMarkPlan
+		if actor.Kind == sharedreview.ActorUser {
+			markPlan = planDraftMarks(roundChecklists, marks, cur.Round)
+		}
 		allSharedMarks := make([]sharedreview.Mark, 0, len(marks))
 		for _, m := range marks {
-			if actor.Kind == sharedreview.ActorUser && m.ActorKind == sharedreview.ActorUser && m.Draft {
-				myDraftMarks = append(myDraftMarks, m)
-				draftMarkBySync[m.SyncID] = m
-				continue
-			}
-			allSharedMarks = append(allSharedMarks, m.ToShared())
-			if m.Round == cur.Round && !m.Draft && m.ActorKind == sharedreview.ActorUser {
-				myPublishedMarkByItem[m.ItemID] = m
+			if markPlan.draftBySync[m.SyncID] != m {
+				allSharedMarks = append(allSharedMarks, m.ToShared())
 			}
 		}
-
-		var draftEntries []sharedreview.DraftMark
-		for _, dm := range myDraftMarks {
-			draftEntries = append(draftEntries, sharedreview.DraftMark{
-				SyncID: dm.SyncID,
-				Round:  dm.Round,
-				ItemID: dm.ItemID,
-				Mark:   dm.Mark,
-			})
-		}
-		decisions := sharedreview.ResolveDraftMarks(roundChecklists, cur.Round, draftEntries)
-		decisionBySync := make(map[string]sharedreview.DraftMarkAction, len(decisions))
-		for _, d := range decisions {
-			decisionBySync[d.SyncID] = d.Action
-		}
-		for _, dm := range myDraftMarks {
-			act := decisionBySync[dm.SyncID]
-			if act == sharedreview.DraftMarkPublish || act == sharedreview.DraftMarkCarry {
+		for _, d := range markPlan.decisions {
+			if d.Action == sharedreview.DraftMarkPublish || d.Action == sharedreview.DraftMarkCarry {
+				dm := markPlan.draftBySync[d.SyncID]
 				allSharedMarks = append(allSharedMarks, sharedreview.Mark{
 					Round:     cur.Round,
 					ItemID:    dm.ItemID,
@@ -717,63 +691,14 @@ func (s *reviewSvc) Submit(ctx context.Context, req *SubmitRequest) (*MutationRe
 			})
 		}
 
-		// 同一事务内发布草稿对话串。
-		for _, dt := range draftThreads {
-			dt.Draft = false
-			dt.Updatetime = now
-			if err := review_repo.ReviewThread().Update(txCtx, dt); err != nil {
-				return err
-			}
-			publishedThreads = append(publishedThreads, dt)
+		// 同一事务内发布草稿对话串，发布或清理草稿清单标记。
+		if err := publishDraftThreads(txCtx, draftThreads, now); err != nil {
+			return err
 		}
-
-		// 同一事务内发布或清理用户的草稿清单标记。
-		for _, d := range decisions {
-			dm := draftMarkBySync[d.SyncID]
-			if dm == nil {
-				continue
-			}
-			if d.Action == sharedreview.DraftMarkDiscard {
-				if err := review_repo.ReviewMark().Delete(txCtx, dm.ID); err != nil {
-					return err
-				}
-				deletedMarks = append(deletedMarks, dm)
-				continue
-			}
-			pub := myPublishedMarkByItem[dm.ItemID]
-			if dm.Mark == sharedreview.MarkNone {
-				if err := review_repo.ReviewMark().Delete(txCtx, dm.ID); err != nil {
-					return err
-				}
-				deletedMarks = append(deletedMarks, dm)
-				if pub != nil {
-					if err := review_repo.ReviewMark().Delete(txCtx, pub.ID); err != nil {
-						return err
-					}
-					deletedMarks = append(deletedMarks, pub)
-				}
-				continue
-			}
-			if pub != nil {
-				pub.Mark = dm.Mark
-				pub.Updatetime = now
-				if err := review_repo.ReviewMark().Update(txCtx, pub); err != nil {
-					return err
-				}
-				updatedMarks = append(updatedMarks, pub)
-				if err := review_repo.ReviewMark().Delete(txCtx, dm.ID); err != nil {
-					return err
-				}
-				deletedMarks = append(deletedMarks, dm)
-			} else {
-				dm.Round = cur.Round
-				dm.Draft = false
-				dm.Updatetime = now
-				if err := review_repo.ReviewMark().Update(txCtx, dm); err != nil {
-					return err
-				}
-				updatedMarks = append(updatedMarks, dm)
-			}
+		publishedThreads = draftThreads
+		updatedMarks, deletedMarks, err = markPlan.publish(txCtx, now)
+		if err != nil {
+			return err
 		}
 
 		// 写审阅主行与动态。
@@ -813,15 +738,7 @@ func (s *reviewSvc) Submit(ctx context.Context, req *SubmitRequest) (*MutationRe
 
 	// 持久化完成后通知同步、后台上传附件与看板阶段联动。
 	s.ensureUploaded(ctx, attHashes)
-	for _, dt := range publishedThreads {
-		sync_svc.NotifyUpdate(ctx, syncwire.KindReviewThread, dt.ID, dt.SyncMeta)
-	}
-	for _, um := range updatedMarks {
-		sync_svc.NotifyUpdate(ctx, syncwire.KindReviewMark, um.ID, um.SyncMeta)
-	}
-	for _, dm := range deletedMarks {
-		sync_svc.NotifyDelete(ctx, syncwire.KindReviewMark, dm.ID, dm.SyncMeta)
-	}
+	notifyDraftsPublished(ctx, publishedThreads, updatedMarks, deletedMarks)
 	s.notifySyncReviewUpdated(ctx, row, savedActs...)
 
 	if nextShared.Status == sharedreview.StatusChanges && (actor.Kind == sharedreview.ActorUser || prevStatus != sharedreview.StatusChanges) {

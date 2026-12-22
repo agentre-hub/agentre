@@ -44,6 +44,13 @@ describe("session-meta-store", () => {
     expect(useSessionMetaStore.getState().metas).toBe(first);
   });
 
+  it("只有分叉标志变了也算变化", () => {
+    const meta = { agentId: 3, agentName: "", agentColor: "", title: "a" };
+    useSessionMetaStore.getState().setMeta(12, meta);
+    useSessionMetaStore.getState().bulkUpsert([[12, { forked: true }]]);
+    expect(useSessionMetaStore.getState().metas.get(12)?.forked).toBe(true);
+  });
+
   it("不同 sessionId 互不影响", () => {
     useSessionMetaStore.getState().setMeta(1, {
       agentId: 1,
@@ -144,6 +151,16 @@ describe("session-meta-store", () => {
         lastReadAt: 40,
       });
       expect(useSessionMetaStore.getState().metas.get(8)?.title).toBe("八");
+    });
+
+    it("Given 取回的会话是分叉来的, Then 缓存记下这一点", async () => {
+      appMocks.ListChatSessionsByIDs.mockResolvedValue({
+        sessions: [{ ...row(61, "六 · 分支"), forked: true }, row(62, "六")],
+      });
+      await useSessionMetaStore.getState().loadMissing([61, 62]);
+      const { metas } = useSessionMetaStore.getState();
+      expect(metas.get(61)?.forked).toBe(true);
+      expect(metas.get(62)?.forked).toBeUndefined();
     });
 
     it("Given 一个已缓存、一个非法 id, When loadMissing, Then 只取缺的那个", async () => {

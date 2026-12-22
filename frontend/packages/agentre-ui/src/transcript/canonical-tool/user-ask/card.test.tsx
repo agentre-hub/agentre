@@ -790,10 +790,9 @@ describe("UserAskCard touch / connecting (opt-in props)", () => {
     } as unknown as TranscriptBlock;
   }
 
-  it("without props keeps the desktop look: user_ask title, keycap, compact buttons", () => {
+  it("without props keeps the desktop look: localized title, keycap, compact buttons", () => {
     renderCard(<UserAskCard toolBlock={block()} sessionId={1} />);
-    expect(screen.getByText("user_ask")).toBeDefined();
-    expect(screen.queryByText("Agent is asking you")).toBeNull();
+    expect(screen.getByText("Agent is asking you")).toBeDefined();
     const submit = screen.getByRole("button", { name: /Submit Reply/ });
     expect(submit.querySelector("svg")).not.toBeNull();
     expect(submit.className).not.toContain("min-h-11");
@@ -802,7 +801,6 @@ describe("UserAskCard touch / connecting (opt-in props)", () => {
   it("touch: localized title, 44px targets, no enter keycap", () => {
     renderCard(<UserAskCard toolBlock={block()} sessionId={1} touch />);
     expect(screen.getByText("Agent is asking you")).toBeDefined();
-    expect(screen.queryByText("user_ask")).toBeNull();
     const submit = screen.getByRole("button", { name: /Submit Reply/ });
     expect(submit.querySelector("svg")).toBeNull();
     expect(submit.className).toContain("min-h-11");
@@ -902,12 +900,12 @@ describe("UserAskCard via CanonicalToolRouter and DecisionCardEnvProvider", () =
         <UserAskCard toolBlock={block()} sessionId={1} touch={false} />
       </DecisionCardEnvProvider>,
     );
-    expect(screen.getByText("user_ask")).toBeDefined();
+    expect(screen.getByText("Agent is asking you")).toBeDefined();
   });
 
   it("without provider or props the routed card keeps the desktop look", () => {
     renderCard(<CanonicalToolRouter toolBlock={block()} sessionId={1} />);
-    expect(screen.getByText("user_ask")).toBeDefined();
+    expect(screen.getByText("Agent is asking you")).toBeDefined();
   });
 });
 

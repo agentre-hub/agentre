@@ -79,7 +79,7 @@ test.describe.serial("plugin lifecycle and tool gate", () => {
     await addDialog.getByRole("button", { name: "Install" }).click();
     await expect(addDialog).toBeHidden();
 
-    // 2. 安装后因缺少必填密钥处于「缺少配置」态，填入密钥后收敛为「可用」。
+    // 2. 安装后因缺少必填密钥处于「缺少配置」态，填入密钥后就绪。
     await expect(page.getByText("Needs config").first()).toBeVisible();
     await expect(page.getByText("Missing required fields: API Token")).toBeVisible();
     await page.getByRole("button", { name: "Fill in" }).first().click();
@@ -90,12 +90,12 @@ test.describe.serial("plugin lifecycle and tool gate", () => {
     await secretDialog.getByRole("button", { name: "Save" }).click();
     await expect(secretDialog).toBeHidden();
 
-    await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible({
-      timeout: 30_000,
-    });
+    // 就绪了但还没授权给任何 agent：状态处直说，点它就到「授权」。
+    const nobody = page.getByRole("button", { name: "No agent can use it yet", exact: true });
+    await expect(nobody).toBeVisible({ timeout: 30_000 });
 
     // 3. 授权给测试 agent（CEO 助手）。
-    await page.getByRole("tab", { name: "Access" }).click();
+    await nobody.click();
     const agentRow = page.locator("label", { hasText: agentName }).first();
     await expect(agentRow).toBeVisible();
     await agentRow.getByRole("checkbox").click();
@@ -106,7 +106,7 @@ test.describe.serial("plugin lifecycle and tool gate", () => {
     const allowArgs = JSON.stringify({ note: `allow-${runID}` });
     await send(page, `e2e-plugin-call:${PLUGIN_KEY}:write_note:${allowArgs}`);
 
-    const allowOnceBtn = page.getByRole("button", { name: "Allow once", exact: true });
+    const allowOnceBtn = page.getByRole("button", { name: "Allow", exact: true });
     await expect(allowOnceBtn).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(PLUGIN_DISPLAY_NAME).first()).toBeVisible();
     await expect(page.getByText("write_note").first()).toBeVisible();

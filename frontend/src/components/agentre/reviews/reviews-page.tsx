@@ -100,7 +100,7 @@ export function ReviewsPage() {
   );
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <main className="content-sheet flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         className="min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         style={{ display: detailId ? "none" : "flex" }}

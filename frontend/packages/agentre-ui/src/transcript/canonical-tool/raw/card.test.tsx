@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import i18n from "i18next";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
+import { agentreUiResources } from "../../../i18n";
 import type { TranscriptBlock } from "../../dto";
 import type { TranscriptPorts } from "../../ports";
 import { TranscriptPortsProvider } from "../../ports-context";
@@ -421,5 +423,35 @@ describe("RawToolCard permission integration", () => {
     expect(within(badge).getByRole("img", { name: "Allowed" })).toBeDefined();
     expect(within(badge).getByText("this session")).toBeDefined();
     expect(screen.queryByText("Allowed · session")).toBeNull();
+  });
+});
+
+describe("RawToolCard 中文界面", () => {
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("Given 中文界面, When 展开有退出码的命令结果, Then 结果段写「退出码 N」而不是 exit N", async () => {
+    i18n.addResourceBundle(
+      "zh-CN",
+      "agentreUi",
+      agentreUiResources["zh-CN"],
+      true,
+      true,
+    );
+    await i18n.changeLanguage("zh-CN");
+    render(
+      <RawToolCard
+        toolBlock={bashUse()}
+        resultBlock={result({
+          text: JSON.stringify({ exitCode: 1, output: "boom" }),
+        })}
+      />,
+    );
+    if (!screen.queryByText("boom")) {
+      fireEvent.click(screen.getAllByRole("button")[0]);
+    }
+    expect(screen.getAllByText("退出码 1")).toHaveLength(2);
+    expect(screen.queryByText(/exit 1/)).toBeNull();
   });
 });

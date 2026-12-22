@@ -138,8 +138,9 @@
     },
     "notifications": {
       "pageTitle": "Notifications",
-      "masterTitle": "Notifications",
-      "masterDesc": "Master switch — turning this off disables every method below.",
+      "pageDescription": "Choose how you're alerted when a turn finishes.",
+      "masterTitle": "Master switch",
+      "masterDesc": "Turning this off disables every method below.",
       "enableLabel": "Enable notifications",
       "enableDesc": "Alert you when a turn finishes.",
       "onlyWhenUnfocusedLabel": "Only when app is in background",
@@ -154,6 +155,8 @@
       "ruleDesc": "By default you're only notified when the app is in the background; turn off the switch above to also be notified while focused on a different session. Done, error, and needs-input all notify; ones you stop manually don't."
     },
     "files": {
+      "title": "Files",
+      "description": "Choose what happens when you click a file in a chat.",
       "openTitle": "Open behavior",
       "openDesc": "Files that can't be previewed always go to an external app; files in remote sessions can only be previewed.",
       "openAction": {
@@ -164,6 +167,8 @@
       }
     },
     "memory": {
+      "title": "Memory",
+      "description": "Choose whether a CLI keeps its own memory alongside Agentre's.",
       "nativeTitle": "Claude Code native memory",
       "nativeDesc": "Only affects Claude Code processes newly started on this device; remote execution and already-running processes are unchanged. Stored on this machine only and never synced.",
       "native": {

@@ -47,7 +47,7 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 
 	fetched, err := s.store.Fetch(ctx, src)
 	if err != nil {
-		return nil, err
+		return nil, addSourceError(src, err)
 	}
 	if fetched.Plugin == nil {
 		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("not a valid plugin")
@@ -591,7 +591,7 @@ func (s *Service) prepareGitPlugin(ctx context.Context, req AddPluginInput) (*pl
 	}
 	fetched, err := s.store.Fetch(ctx, storeSrc)
 	if err != nil {
-		return nil, err
+		return nil, addSourceError(storeSrc, err)
 	}
 	if fetched.Plugin == nil {
 		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("git source does not contain a valid plugin")
@@ -619,7 +619,7 @@ func (s *Service) prepareDirectoryPlugin(ctx context.Context, req AddPluginInput
 	}
 	fetched, err := s.store.Fetch(ctx, storeSrc)
 	if err != nil {
-		return nil, err
+		return nil, addSourceError(storeSrc, err)
 	}
 	if fetched.Plugin == nil {
 		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("directory does not contain a valid plugin")

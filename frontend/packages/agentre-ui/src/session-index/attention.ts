@@ -132,6 +132,8 @@ export type IndexRowInput = {
    * agentre-server 是「工作目录 · 后端 · 状态」），那是宿主的真相，包不编。
    */
   title: string;
+  /** 从别的对话分出来的。 */
+  forked?: boolean;
   lastMessageAt: number;
   /** 这一行本来的运行态。reason 会在它之上做投影。 */
   agentStatus: AgentStatus;
@@ -173,6 +175,7 @@ export function indexRowFromMeta(input: IndexRowInput): SessionRowModel {
   const {
     id,
     title,
+    forked,
     lastMessageAt,
     agentStatus,
     reason,
@@ -190,6 +193,7 @@ export function indexRowFromMeta(input: IndexRowInput): SessionRowModel {
     // 不传时**不写这个键** —— 常规列表行没有 rank，写一个 undefined 进去会让
     // 包里那句 `attentionRank !== "selected"` 的判断读起来像「它有 rank」。
     ...(attentionRank !== undefined ? { attentionRank } : {}),
+    ...(forked ? { forked } : {}),
     ...(href !== undefined ? { href } : {}),
   };
 }

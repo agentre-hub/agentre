@@ -90,8 +90,21 @@ export function toolCategory(block: TranscriptBlock): ToolCategory {
   return t === "read" ? "read" : "other";
 }
 
-// displayName 把 `mcp__<server>__<tool>` 形态拆成 "server · tool";其余原样返回。
-export function displayName(toolName: string): string {
+// 插件工具由会话闸门以 `plugin-<插件键>` 为 server 名暴露（internal/pkg/plugingate）；
+// 有的运行时会再加 `mcp__` 前缀。
+const PLUGIN_TOOL = /^(?:mcp__)?plugin-(.+?)__(.+)$/;
+
+// displayName 把 `mcp__<server>__<tool>` 形态拆成 "server · tool";插件工具写
+// "插件显示名 · tool"(pluginNames 里没有就写插件键);其余原样返回。
+export function displayName(
+  toolName: string,
+  pluginNames?: ReadonlyMap<string, string>,
+): string {
+  const plugin = PLUGIN_TOOL.exec(toolName);
+  if (plugin) {
+    const [, key, tool] = plugin;
+    return `${pluginNames?.get(key) ?? key} · ${tool}`;
+  }
   const prefix = "mcp__";
   if (!toolName.startsWith(prefix)) return toolName;
   const rest = toolName.slice(prefix.length);

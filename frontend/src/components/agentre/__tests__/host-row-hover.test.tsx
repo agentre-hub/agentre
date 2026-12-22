@@ -100,7 +100,15 @@ describe("「查看全部 N」弹层的会话行（popover 上）：悬停有底
           loader={() =>
             Promise.resolve({
               sessions: [
-                { id: 1, title: "session 1", status: "idle", lastMessageAt: 0 },
+                {
+                  id: 1,
+                  title: "session 1",
+                  status: "idle",
+                  lastMessageAt: 0,
+                  lastReadAt: 0,
+                  needsAttention: false,
+                  bgRunning: false,
+                },
               ],
               total: 1,
               hasMore: false,

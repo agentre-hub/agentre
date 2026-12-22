@@ -14,6 +14,7 @@ import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { FailureDetail } from "../transcript/failure-detail";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -29,6 +30,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { useTouch } from "../ui/touch";
 
 import { WithdrawContext } from "./agent-work";
 import { AttachmentSection } from "./attachment-section";
@@ -36,6 +38,7 @@ import { AttachmentPortsContext } from "./attachments";
 import { StatusBadge, useHostLabel } from "./bits";
 import { ChecklistSection, effectiveChecklistMark } from "./checklist-rows";
 import { ReviewConversation } from "./conversation";
+import { ReviewInputDraftsContext, useReviewInputDrafts } from "./input-drafts";
 import { MentionContext } from "./mentions";
 import { fileChangedLines } from "./review-file-notices";
 import {
@@ -45,7 +48,13 @@ import {
   useMerge,
   useSubmitState,
 } from "./submit-panel";
-import { notifyPortError, useThreadUi } from "./thread";
+import {
+  FailureText,
+  ReviewFailureContext,
+  useDescribeFailure,
+  useNotifyFailure,
+} from "./failure";
+import { useThreadUi } from "./thread";
 import type {
   ChecklistEvidence,
   DeliverablesResult,
@@ -53,6 +62,7 @@ import type {
   FilesResult,
   LiveSessionsMap,
   ReviewDetail,
+  ReviewFailure,
   ReviewNav,
   ReviewPorts,
   ReviewSummary,
@@ -150,6 +160,7 @@ export function ReviewSidePanel({
   className,
 }: ReviewSidePanelProps) {
   const { t } = useUiTranslation();
+  const describeFailure = useDescribeFailure(ports);
   const listRes = usePortsData<ReviewSummary[]>(ports, () => ports.list(), [
     conversation,
   ]);
@@ -210,9 +221,7 @@ export function ReviewSidePanel({
           <Alert variant="destructive" data-testid="side-review-error">
             <AlertCircle aria-hidden="true" />
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span data-selectable-text="true" className="min-w-0 break-words">
-                {listRes.error}
-              </span>
+              <FailureText failure={describeFailure(listRes.cause, "list")} />
               <Button
                 type="button"
                 variant="outline"
@@ -371,7 +380,13 @@ function ReviewSideBody({
   className?: string;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const hostLabel = useHostLabel();
+  const describeFailure = useDescribeFailure(ports);
+  const notifyFailure = useNotifyFailure(ports);
+  const [actionError, setActionError] = React.useState<ReviewFailure | null>(
+    null,
+  );
   const range: DiffRange = React.useMemo(() => ({ kind: "all" }), []);
   const [retrySeq, setRetrySeq] = React.useState(0);
   const [expandedAttId, setExpandedAttId] = React.useState<string | null>(null);
@@ -410,7 +425,8 @@ function ReviewSideBody({
     return ports.liveSessions ? deriveWork(review, live) : (review.work ?? []);
   }, [review, ports.liveSessions, live]);
 
-  const ui = useThreadUi();
+  const drafts = useReviewInputDrafts(ports, reviewId);
+  const ui = useThreadUi(reviewId, drafts);
   const s = useSubmitState(review ?? undefined, ports);
   const m = useMerge(review ?? undefined, ports);
   const withdraw = React.useCallback(
@@ -469,9 +485,13 @@ function ReviewSideBody({
     <ReviewNarrowContext.Provider value={true}>
       <AttachmentPortsContext.Provider value={attachmentPorts}>
         <MentionContext.Provider value={scope}>
-          <WithdrawContext.Provider value={withdraw}>
-            {node}
-          </WithdrawContext.Provider>
+          <ReviewInputDraftsContext.Provider value={drafts}>
+            <WithdrawContext.Provider value={withdraw}>
+              <ReviewFailureContext.Provider value={ports}>
+                {node}
+              </ReviewFailureContext.Provider>
+            </WithdrawContext.Provider>
+          </ReviewInputDraftsContext.Provider>
         </MentionContext.Provider>
       </AttachmentPortsContext.Provider>
     </ReviewNarrowContext.Provider>
@@ -490,9 +510,9 @@ function ReviewSideBody({
           <Alert variant="destructive" data-testid="side-review-error">
             <AlertCircle aria-hidden="true" />
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span data-selectable-text="true" className="min-w-0 break-words">
-                {reviewRes.error}
-              </span>
+              <FailureText
+                failure={describeFailure(reviewRes.cause, "detail")}
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -692,11 +712,14 @@ function ReviewSideBody({
             readOnly={readOnly}
             highlightItemId={highlightChecklistId}
             onSetMark={(itemId, mark) =>
-              notifyPortError(ports.setChecklistMark?.(review.id, itemId, mark))
+              notifyFailure(
+                ports.setChecklistMark?.(review.id, itemId, mark),
+                "mark",
+              )
             }
             onApproveAll={() => {
               if (ports.approveAllChecklist) {
-                notifyPortError(ports.approveAllChecklist(review.id));
+                notifyFailure(ports.approveAllChecklist(review.id), "mark");
                 return;
               }
               if (!ports.setChecklistMark) return;
@@ -706,8 +729,9 @@ function ReviewSideBody({
                   it.state === "done" &&
                   !effectiveChecklistMark(it)
                 ) {
-                  notifyPortError(
+                  notifyFailure(
                     ports.setChecklistMark(review.id, it.id, "approved"),
+                    "mark",
                   );
                 }
               }
@@ -727,7 +751,7 @@ function ReviewSideBody({
               ports.updateDraft(review.id, tid, body, atts)
             }
             onDeleteDraft={(tid) =>
-              notifyPortError(ports.deleteDraft(review.id, tid))
+              notifyFailure(ports.deleteDraft(review.id, tid), "deleteDraft")
             }
             onReply={(tid, input) => ports.reply(review.id, tid, input)}
             onResolve={(tid, res) => ports.resolveThread(review.id, tid, res)}
@@ -781,14 +805,7 @@ function ReviewSideBody({
                       name: hostLabel(codeRes.data.host),
                     })}
                   </p>
-                  {codeRes.data.detail ? (
-                    <p
-                      data-selectable-text="true"
-                      className="break-words opacity-80"
-                    >
-                      {codeRes.data.detail}
-                    </p>
-                  ) : null}
+                  <FailureDetail detail={codeRes.data.detail} />
                 </div>
               </div>
               <div>
@@ -840,7 +857,10 @@ function ReviewSideBody({
                       data-path={f.path}
                       title={f.path}
                       onClick={() => onOpenCodeFile(f.path, review.id)}
-                      className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-field-fill focus-visible:focus-outline"
+                      className={cn(
+                        "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-field-fill focus-visible:focus-outline",
+                        isTouch && "min-h-11",
+                      )}
                     >
                       <span className="min-w-0 flex-1 truncate font-mono">
                         <span className="font-medium text-foreground">
@@ -894,6 +914,7 @@ function ReviewSideBody({
             live={live}
             ui={ui}
             nav={nav}
+            onActionError={setActionError}
             onRestoreDraft={(restored) => {
               const body =
                 typeof restored === "string" ? restored : restored.body;
@@ -911,7 +932,12 @@ function ReviewSideBody({
       </div>
 
       {/* 底部固定一行：「还有 N 条没看」+「提交意见」按钮 */}
-      <ActionNotice r={review} m={m} className="px-3 pt-1" />
+      <ActionNotice
+        r={review}
+        m={m}
+        actionError={actionError}
+        className="px-3 pt-1"
+      />
       <footer
         data-testid="review-action-bar"
         className="flex min-w-0 shrink-0 items-center gap-2 bg-field-fill/40 px-3 py-2"

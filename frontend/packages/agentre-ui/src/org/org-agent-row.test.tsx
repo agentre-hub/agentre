@@ -251,3 +251,39 @@ describe("OrgAgentRow 引擎配置行尾", () => {
     );
   });
 });
+
+describe("OrgAgentRow 空间不够时", () => {
+  it("Given 名字、上级与引擎配置名放不下一行, Then 名字按自身宽度占位，引擎配置名最先截断并能悬停看全", () => {
+    render(
+      <OrgAgentRow
+        row={
+          {
+            agent: {
+              id: 7,
+              name: "Release Manager",
+              engine: { name: "Claude Code · 工作" },
+            },
+            reportsToName: "Eva",
+          } as unknown as OrgIndexRow
+        }
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    const shrink = (el: Element) =>
+      Number(/shrink-\[(\d+)\]/.exec(el.className)?.[1] ?? 1);
+    const nameBox = screen.getByText("Release Manager").parentElement!;
+    const tail = screen.getByTestId("org-row-tail-7");
+    const reportsTo = document.querySelector(
+      '[data-slot="org-row-reports-to"]',
+    )!;
+
+    // flex-1 的基准宽是 0：名字只分得到别人挑剩的。
+    expect(nameBox).toHaveClass("flex-auto", "min-w-0");
+    expect(tail).toHaveClass("min-w-0", "truncate");
+    expect(tail).toHaveAttribute("title", "Claude Code · 工作");
+    expect(shrink(tail)).toBeGreaterThan(shrink(reportsTo));
+    expect(shrink(reportsTo)).toBeGreaterThan(shrink(nameBox));
+  });
+});

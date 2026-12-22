@@ -5,6 +5,7 @@ import { SuggestionPopover } from "../chat-input/suggestion-popover";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "../transcript/markdown-text";
+import { useTouch } from "../ui/touch";
 
 import { PersonAvatar } from "./bits";
 import type { ReviewAgent } from "./types";
@@ -91,6 +92,7 @@ export function useMentionPicker(
   onPickAgent?: (agent: ReviewAgent) => void,
 ) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const scope = React.useContext(MentionContext);
   const [query, setQuery] = React.useState<string | null>(null);
   const [index, setIndex] = React.useState(0);
@@ -208,6 +210,7 @@ export function useMentionPicker(
             className={cn(
               "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
               i === index && "bg-accent text-accent-foreground",
+              isTouch && "min-h-11",
             )}
           >
             <PersonAvatar

@@ -172,8 +172,8 @@
       "inUseAria": "{{path}} · 在用",
       "lan": "直连",
       "relay": "中转",
-      "unreachableAria": "{{path}} · 不可达",
-      "unreachableLabel": "{{path}} · 不可达"
+      "unreachableAria": "{{path}} · 连不上",
+      "unreachableLabel": "{{path}} · 连不上"
     },
     "portForward": {
       "actionFailed": "操作失败：{{message}}",

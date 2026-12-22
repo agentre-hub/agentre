@@ -16,6 +16,7 @@ import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useRefreshSignal } from "../use-refresh-signal";
 
 import { ownerKey, type MemoryDirectoryEntry } from "./directory";
+import { memoryDraftOwners } from "./memory-drafts";
 import { MemoryOwnerPanel } from "./memory-owner-panel";
 import { MemoryRecentPanel } from "./memory-recent-panel";
 import { MemorySearchPanel } from "./memory-search-panel";
@@ -30,7 +31,8 @@ import { useMemoryDirectory } from "./use-memory-directory";
  *
  * 其他设备同步下来的变更（`sync:applied`）与本机其他入口的写入（`config:changed`）
  * 到达时，左列与右侧就地重拉；正在编辑的行由右侧面板持有编辑态、表单持有草稿，
- * 重拉不会把它覆盖。
+ * 重拉不会把它覆盖。没写完的内容存在页面之外（`memory-drafts.ts`）：换归属、搜索、
+ * 离开这一页都会卸载右侧面板。
  */
 export function MemoryPage() {
   const { t } = useTranslation();
@@ -39,6 +41,12 @@ export function MemoryPage() {
   const selection = parseMemorySelection(location.search);
   const { state, reload, retry } = useMemoryDirectory();
   const [query, setQuery] = React.useState("");
+  const [draftOwners, setDraftOwners] =
+    React.useState<ReadonlySet<string>>(memoryDraftOwners);
+  const reloadDraftOwners = React.useCallback(
+    () => setDraftOwners(memoryDraftOwners()),
+    [],
+  );
   const refreshSignal = useRefreshSignal();
   const sessionMetas = useSessionMetaStore((s) => s.metas);
 
@@ -114,6 +122,7 @@ export function MemoryPage() {
       <MemorySidebar
         directory={dir}
         counts={state.counts}
+        draftOwners={draftOwners}
         recentCount={state.recent.length}
         selectedKey={selectedKey}
         query={query}
@@ -141,6 +150,7 @@ export function MemoryPage() {
             refreshSignal={refreshSignal}
             onChanged={() => void reload()}
             onOpenOwner={openOwner}
+            onDraftsChanged={reloadDraftOwners}
           />
         ) : (
           <MemoryRecentPanel

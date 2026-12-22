@@ -1172,8 +1172,8 @@ func TestSessionRepo_UpdateKeepsContextWindow(t *testing.T) {
 }
 
 // TestSessionRepo_UpdateWritesOnlyWhitelistedColumns 锁住决策 23 的白名单契约本身:
-// 整行回写只写「配置列」(agent_id/title/agent_status/last_message_at/
-// provider_session_id/project_id/purpose/updatetime),窄写方法已经覆盖的列——
+// 整行回写只写「配置列」(agent_id/agent_status/last_message_at/
+// provider_session_id/purpose/updatetime),窄写方法已经覆盖的列——title、project_id、
 // exec_* 四列、permission_mode(_at_launch)、provider_key/model_key、cwd、
 // context_window,以及新纳入这一类的 status(SoftDelete 专用窄写)和
 // last_read_at(MarkRead 专用窄写)——一律不出现在 SET 子句里。漏了配置列,这条用例
@@ -1237,11 +1237,11 @@ func TestSessionRepo_UpdateWritesOnlyWhitelistedColumns(t *testing.T) {
 	require.NoError(t, repo.Update(ctx, sess))
 
 	assert.Equal(t, int64(2), row["agent_id"], "配置列 agent_id 应当照常写入新值")
-	assert.Equal(t, "new title", row["title"], "配置列 title 应当照常写入新值")
 	assert.Equal(t, int64(2), row["last_message_at"], "配置列 last_message_at 应当照常写入新值")
 	assert.Equal(t, "new-provider-session", row["provider_session_id"], "配置列 provider_session_id 应当照常写入新值")
-	assert.Equal(t, int64(2), row["project_id"], "配置列 project_id 应当照常写入新值")
 
+	assert.Equal(t, "old title", row["title"], "title 由 UpdateTitle 窄写,收尾回写不得把轮次中途改的名字改回去")
+	assert.Equal(t, int64(1), row["project_id"], "project_id 由 ReassignProject 窄写,收尾回写不得把合并后的会话写回旧项目")
 	assert.Equal(t, "sentinel-permission-mode", row["permission_mode"], "permission_mode 有专用窄写,整行回写不得碰它")
 	assert.Equal(t, "sentinel-permission-mode-at-launch", row["permission_mode_at_launch"], "permission_mode_at_launch 有专用窄写,整行回写不得碰它")
 	assert.Equal(t, "sentinel-provider-key", row["provider_key"], "provider_key 有专用窄写,整行回写不得碰它")

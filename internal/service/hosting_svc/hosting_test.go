@@ -623,3 +623,82 @@ func TestHostingSvc_EnableInitialPushAndRemoteSetup(t *testing.T) {
 		_ = errors.New
 	})
 }
+
+func TestHostingSvc_SyncFailureCodes(t *testing.T) {
+	Convey("Given 上次上游同步失败，When 读托管状态，Then 失败归成稳定的原因码，原文照旧带着", t, func() {
+		for _, c := range []struct{ serverCode, detail, want string }{
+			{"diverged", "hosted base branch and upstream have diverged", hosting_svc.SyncFailDiverged},
+			{"auth_failed", "fatal: Authentication failed", hosting_svc.SyncFailAuth},
+			{"network", "could not resolve host", hosting_svc.SyncFailNetwork},
+			{"rejected", "git storage quota exceeded", hosting_svc.SyncFailQuota},
+			{"rejected", "private upstream address blocked", hosting_svc.SyncFailPrivateAddress},
+			{"rejected", "upstream base branch not found", hosting_svc.SyncFailBaseMissing},
+			{"rejected", "pre-receive hook declined", hosting_svc.SyncFailRejected},
+			{"", "something else", ""},
+		} {
+			ctrl := gomock.NewController(t)
+			projRepo := mock_project_repo.NewMockProjectRepo(ctrl)
+			locRepo := mock_project_location_repo.NewMockProjectLocationRepo(ctrl)
+			projRepo.EXPECT().Find(gomock.Any(), int64(1)).Return(&project_entity.Project{ID: 1, Name: "demo", SyncID: "proj-1"}, nil).AnyTimes()
+			locRepo.EXPECT().ListByProject(gomock.Any(), int64(1)).Return(nil, nil).AnyTimes()
+			svc := hosting_svc.New(hosting_svc.Deps{
+				ServerState: func(context.Context) (*server_state_entity.ServerState, error) { return loggedInServerState(), nil },
+				ServerAdmin: &fakeServerAdmin{repos: []server_svc.GitRepoInfo{{
+					ProjectSyncID: "proj-1", UpstreamURL: "https://github.com/org/repo.git", Enabled: true,
+					LastSyncAt: 1700000000000, LastSyncError: c.detail, LastSyncErrorCode: c.serverCode,
+				}}},
+				Projects:         projRepo,
+				ProjectLocations: locRepo,
+				MachineGit:       &fakeMachineGit{},
+			})
+
+			v, err := svc.Status(context.Background(), 1, true)
+			So(err, ShouldBeNil)
+			So(v.LastSync.Code, ShouldEqual, c.want)
+			So(v.LastSync.Reason, ShouldEqual, c.detail)
+		}
+	})
+
+	Convey("Given 服务端连不上，When 立即同步，Then 以业务码说明，不把底层错误原样抛给界面", t, func() {
+		ctrl := gomock.NewController(t)
+		projRepo := mock_project_repo.NewMockProjectRepo(ctrl)
+		projRepo.EXPECT().Find(gomock.Any(), int64(1)).Return(&project_entity.Project{ID: 1, Name: "demo", SyncID: "proj-1"}, nil).AnyTimes()
+		svc := hosting_svc.New(hosting_svc.Deps{
+			ServerAdmin: &fakeServerAdmin{syncFn: func(context.Context, string) (*server_svc.GitRepoInfo, error) {
+				return nil, server_svc.ErrServerUnreachable
+			}},
+			Projects: projRepo,
+		})
+		_, err := svc.SyncNow(context.Background(), 1)
+		var coded *httputils.Error
+		So(errors.As(err, &coded), ShouldBeTrue)
+		So(coded.Code, ShouldEqual, code.ServerUnreachable)
+	})
+}
+
+func TestHostingSvc_SyncNowFillsMissingRemote(t *testing.T) {
+	Convey("Given 用户已把撞名的 remote 改掉，When 立即同步，Then 重新在各机器上配 agentre remote（不受限频影响）", t, func() {
+		ctrl := gomock.NewController(t)
+		projRepo := mock_project_repo.NewMockProjectRepo(ctrl)
+		locRepo := mock_project_location_repo.NewMockProjectLocationRepo(ctrl)
+		projRepo.EXPECT().Find(gomock.Any(), int64(1)).Return(&project_entity.Project{ID: 1, Name: "demo", Path: "/repo", SyncID: "proj-1"}, nil).AnyTimes()
+		locRepo.EXPECT().ListByProject(gomock.Any(), int64(1)).Return(nil, nil).AnyTimes()
+		mGit := &fakeMachineGit{}
+		svc := hosting_svc.New(hosting_svc.Deps{
+			ServerState: func(context.Context) (*server_state_entity.ServerState, error) { return loggedInServerState(), nil },
+			ServerAdmin: &fakeServerAdmin{repos: []server_svc.GitRepoInfo{{
+				ProjectSyncID: "proj-1", URL: "https://app.agentrehub.com/git/proj-1.git", Enabled: true,
+			}}},
+			Projects:           projRepo,
+			ProjectLocations:   locRepo,
+			MachineGit:         mGit,
+			InspectLocalRemote: func(context.Context, string, string) (string, bool, bool) { return "", false, true },
+		})
+		for range 2 {
+			_, err := svc.SyncNow(context.Background(), 1)
+			So(err, ShouldBeNil)
+		}
+		So(mGit.calls, ShouldHaveLength, 2)
+		So(mGit.calls[0].req.URL, ShouldEqual, "https://app.agentrehub.com/git/proj-1.git")
+	})
+}

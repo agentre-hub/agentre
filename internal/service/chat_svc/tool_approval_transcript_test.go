@@ -101,6 +101,8 @@ type approvalTurnOpts struct {
 	profile *engine_profile_entity.EngineProfile
 	// recoverPanic 像生产的 dispatchTurn(gogo.WithIgnorePanic)那样吞掉 runTurn 的 panic。
 	recoverPanic bool
+	// emitter 替下默认的 syncRecordEmitter(nil = 用默认的)。
+	emitter Emitter
 }
 
 func startApprovalTurn(t *testing.T) *approvalTurnRig {
@@ -118,6 +120,9 @@ func startApprovalTurnWith(t *testing.T, opts approvalTurnOpts) *approvalTurnRig
 		done:       make(chan struct{}),
 	}
 	deps.svc.emitter = rig.emitter
+	if opts.emitter != nil {
+		deps.svc.emitter = opts.emitter
+	}
 	rig.svc = deps.svc
 	ctx := context.Background()
 

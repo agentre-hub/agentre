@@ -378,7 +378,7 @@
         "goOrg": "Go to org chart setup →"
       }
     },
-    "fallbackSession": "(session)",
+    "fallbackSession": "New chat",
     "missingAgent": {
       "detail": "Agent #{{id}} may have been deleted, or the list has not synced yet.",
       "loadFailed": "Failed to load Agent info",

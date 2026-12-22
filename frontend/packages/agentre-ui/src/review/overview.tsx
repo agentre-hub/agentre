@@ -27,11 +27,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { useTouch } from "../ui/touch";
 
 import { WorkMark, authorWork, useWorkText } from "./agent-work";
-import { HostChip, PersonAvatar, PersonChip, personName } from "./bits";
+import {
+  HostChip,
+  PersonAvatar,
+  PersonChip,
+  notifyDelivery,
+  personName,
+} from "./bits";
 import { checklistCounts } from "./checklist-rows";
 import { ReviewConversation } from "./conversation";
+import { useDescribeFailure } from "./failure";
 import { MentionContext } from "./mentions";
 import {
   ActionNotice,
@@ -44,11 +52,14 @@ import {
 } from "./submit-panel";
 import type { ThreadUi } from "./thread";
 import { samePerson } from "./timeline";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type {
+  ActionResult,
   AgentWork,
   LiveSessionsMap,
   Person,
   ReviewDetail,
+  ReviewFailure,
   ReviewNav,
   ReviewPorts,
   WithdrawResult,
@@ -124,8 +135,8 @@ export interface ReviewOverviewProps {
   ready?: ReadyState;
   work?: readonly AgentWork[];
   live?: LiveSessionsMap;
-  actionError?: string | null;
-  onActionError?: (message: string | null) => void;
+  actionError?: ReviewFailure | null;
+  onActionError?: (failure: ReviewFailure | null) => void;
   onOpenFile: (name: string) => void;
   onOpenThread: (threadId: string) => void;
   onOpenChecklist: (itemId?: string) => void;
@@ -335,7 +346,7 @@ function StatusBox({
   r: ReviewDetail;
   m: MergeState;
   ready?: ReadyState;
-  actionError?: string | null;
+  actionError?: ReviewFailure | null;
   onOpenThread: (id: string) => void;
   onOpenChecklist: (id?: string) => void;
 }) {
@@ -408,16 +419,20 @@ function StatusBox({
           </div>
         ) : (
           <ul className="mt-2 flex flex-col gap-1.5 text-sm">
-            <BoxRow
-              icon={unresolved.length > 0 ? MessageSquare : Check}
-              ok={unresolved.length === 0}
-              action={unresolved.length > 0 ? t("review.box.view") : undefined}
-              onAction={() => onOpenThread(unresolved[0].id)}
-            >
-              {unresolved.length > 0
-                ? t("review.box.unresolved", { count: unresolved.length })
-                : t("review.box.allResolved")}
-            </BoxRow>
+            {r.threads.some((x) => !x.draft) ? (
+              <BoxRow
+                icon={unresolved.length > 0 ? MessageSquare : Check}
+                ok={unresolved.length === 0}
+                action={
+                  unresolved.length > 0 ? t("review.box.view") : undefined
+                }
+                onAction={() => onOpenThread(unresolved[0].id)}
+              >
+                {unresolved.length > 0
+                  ? t("review.box.unresolved", { count: unresolved.length })
+                  : t("review.box.allResolved")}
+              </BoxRow>
+            ) : null}
             {(r.checklist?.length ?? 0) > 0 ? (
               <BoxRow
                 icon={
@@ -465,6 +480,7 @@ function BoxRow({
   action?: string;
   onAction?: () => void;
 }) {
+  const isTouch = useTouch();
   return (
     <li className="flex items-center gap-2 text-muted-foreground">
       <Icon
@@ -476,7 +492,10 @@ function BoxRow({
         <button
           type="button"
           onClick={onAction}
-          className="shrink-0 cursor-pointer rounded text-primary-text hover:underline focus-visible:focus-outline"
+          className={cn(
+            "shrink-0 cursor-pointer rounded text-primary-text hover:underline focus-visible:focus-outline",
+            isTouch && "min-h-11 min-w-11 px-2",
+          )}
         >
           {action}
         </button>
@@ -495,11 +514,13 @@ function Reviewers({
   r: ReviewDetail;
   ports: ReviewPorts;
   work: readonly AgentWork[];
-  onActionError?: (message: string | null) => void;
+  onActionError?: (failure: ReviewFailure | null) => void;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const { agents, authorId } = React.useContext(MentionContext);
   const workText = useWorkText();
+  const describeFailure = useDescribeFailure(ports);
   const [pendingIds, setPendingIds] = React.useState<Set<string>>(
     () => new Set(),
   );
@@ -519,23 +540,36 @@ function Reviewers({
         next.delete(agentId);
         return next;
       });
-    let req: Promise<void>;
+    let req: Promise<void | ActionResult>;
     try {
       req = Promise.resolve(ports.setReviewer(r.id, agentId, on));
     } catch (err) {
       clear();
-      onActionError?.(err instanceof Error ? err.message : String(err));
+      onActionError?.(
+        describeFailure(err, on ? "addReviewer" : "removeReviewer"),
+      );
       return;
     }
-    void req.then(clear, (err: unknown) => {
+    const done = (res: void | ActionResult) => {
       clear();
-      onActionError?.(err instanceof Error ? err.message : String(err));
+      if (res) notifyDelivery(res.delivery, t);
+    };
+    void req.then(done, (err: unknown) => {
+      clear();
+      onActionError?.(
+        describeFailure(err, on ? "addReviewer" : "removeReviewer"),
+      );
     });
   };
 
   return (
     <section data-testid="review-reviewers">
-      <div className="mb-1 flex h-6 items-center justify-between">
+      <div
+        className={cn(
+          "mb-1 flex h-6 items-center justify-between",
+          isTouch && "h-11",
+        )}
+      >
         <h2 className="text-xs font-semibold text-muted-foreground">
           {t("review.reviewer")}
         </h2>
@@ -550,7 +584,10 @@ function Reviewers({
                 disabled={pendingIds.size > 0}
                 aria-label={t("review.mention.add")}
                 title={t("review.mention.add")}
-                className="cursor-pointer text-muted-foreground hover:text-foreground"
+                className={cn(
+                  "cursor-pointer text-muted-foreground hover:text-foreground",
+                  isTouch && TOUCH_ICON_BUTTON,
+                )}
               >
                 <Plus aria-hidden="true" />
               </Button>
@@ -604,7 +641,10 @@ function Reviewers({
               key={p.kind === "me" ? "me" : p.id}
               data-testid="reviewer-row"
               data-state={w ? w.state : (state ?? "none")}
-              className="group/rv flex min-h-6 items-center gap-2"
+              className={cn(
+                "group/rv flex min-h-6 items-center gap-2",
+                isTouch && "min-h-11",
+              )}
             >
               <PersonChip person={p} className="text-sm" />
               <span title={label} className="inline-flex shrink-0 items-center">
@@ -640,7 +680,11 @@ function Reviewers({
                   aria-label={t("review.mention.remove", { name: p.name })}
                   title={t("review.mention.remove", { name: p.name })}
                   onClick={() => handleSetReviewer(p.id, false)}
-                  className="ml-auto cursor-pointer text-muted-foreground opacity-0 group-hover/rv:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                  className={cn(
+                    "ml-auto cursor-pointer text-muted-foreground opacity-0 group-hover/rv:opacity-100 hover:text-foreground focus-visible:opacity-100",
+                    // 手指没有悬停：不常显就没人知道能移开。
+                    isTouch && cn("opacity-100", TOUCH_ICON_BUTTON),
+                  )}
                 >
                   <X aria-hidden="true" />
                 </Button>
@@ -664,7 +708,7 @@ function Sidebar({
   ports: ReviewPorts;
   nav: ReviewNav;
   work: readonly AgentWork[];
-  onActionError?: (message: string | null) => void;
+  onActionError?: (failure: ReviewFailure | null) => void;
 }) {
   const { t } = useUiTranslation();
   const session = r.origin.kind === "session" ? r.origin : null;
@@ -774,6 +818,7 @@ function SideLink({
   taskId?: string;
   title?: string;
 }) {
+  const isTouch = useTouch();
   return (
     <button
       type="button"
@@ -782,7 +827,10 @@ function SideLink({
       title={title}
       disabled={!onClick}
       onClick={onClick}
-      className="flex w-full cursor-pointer items-start gap-2 rounded text-left transition-colors enabled:hover:text-primary-text enabled:hover:underline disabled:cursor-default focus-visible:focus-outline"
+      className={cn(
+        "flex w-full cursor-pointer items-start gap-2 rounded text-left transition-colors enabled:hover:text-primary-text enabled:hover:underline disabled:cursor-default focus-visible:focus-outline",
+        isTouch && "min-h-11 items-center",
+      )}
     >
       <Icon
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"

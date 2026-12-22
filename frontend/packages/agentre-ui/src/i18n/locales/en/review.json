@@ -1,6 +1,7 @@
 {
   "review": {
     "title": "Reviews",
+    "detailTitle": "Review",
     "newReview": "New review",
     "retry": "Retry",
     "status": {
@@ -82,7 +83,6 @@
       "largeFileNotice": "More than {{lines}} changed lines; collapsed by default",
       "loadLargeFile": "Show diff",
       "tooLargeNotice": "File is too large to display diff",
-      "loadFailed": "Failed to load file content",
       "loadingFile": "Loading file content…",
       "noChanges": "No file changes",
       "truncatedNotice": "Too many changed files; list is truncated",
@@ -313,7 +313,7 @@
       "summaryChangesOnly": "{{changes}} changes",
       "summaryCommentsOnly": "{{comments}} pending comments",
       "needContent": "Add a comment, mark an item for changes, or write an overall note",
-      "needFixer": "Pick an agent first"
+      "needFixer": "Pick who will make the fixes to request changes"
     },
     "ready": {
       "button": "Request re-review",
@@ -323,10 +323,13 @@
     },
     "delivery": {
       "queued": "Session busy; queued",
-      "failed": "Saved, but failed to deliver to session"
+      "failed": "Saved, but the message didn't reach the session"
     },
     "merge": {
       "button": "Merge",
+      "confirmTitle": "Merge into {{base}}?",
+      "willPush": "The merge will be pushed to {{target}}",
+      "wontPush": "The merge won't be pushed to a remote",
       "refused": "Can't merge",
       "conflict": "Conflicts with {{base}}: {{detail}}",
       "baseCheckedOut": "Base is checked out: {{detail}}",
@@ -356,6 +359,33 @@
       "otherDesktop": "Repository is on another desktop ({{name}}) and cannot be reached",
       "retry": "Retry",
       "threads": "Comments"
+    },
+    "failure": {
+      "list": "Couldn't load reviews",
+      "detail": "Couldn't load this review",
+      "files": "Couldn't load the changed files",
+      "file": "Couldn't load this file",
+      "projects": "Couldn't load projects",
+      "branches": "Couldn't load branches",
+      "create": "Couldn't create the review",
+      "comment": "Couldn't send the comment",
+      "reply": "Couldn't send the reply",
+      "submit": "Couldn't submit your feedback",
+      "saveComment": "Couldn't save the comment",
+      "deleteDraft": "Couldn't delete the comment",
+      "mark": "Couldn't save the checklist mark",
+      "resolve": "Couldn't mark it as resolved",
+      "unresolve": "Couldn't reopen the discussion",
+      "withdraw": "Couldn't withdraw it",
+      "stop": "Couldn't stop it",
+      "resume": "Couldn't resume it",
+      "addReviewer": "Couldn't add the reviewer",
+      "removeReviewer": "Couldn't remove the reviewer",
+      "ready": "Couldn't request another review",
+      "merge": "Couldn't merge",
+      "upstream": "Couldn't push to the upstream",
+      "close": "Couldn't close the review",
+      "reopen": "Couldn't reopen the review"
     },
     "actions": {
       "more": "More actions",

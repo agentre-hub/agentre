@@ -36,6 +36,15 @@ describe("Tab 组件", () => {
     expect(screen.getByText("处理周一例会纪要")).toHaveClass("truncate");
   });
 
+  it("分叉出来的对话在标题前有分叉图标，普通对话没有", () => {
+    const { rerender } = render(<Tab {...baseProps} forked />);
+    expect(
+      screen.getByRole("img", { name: "Forked chat" }),
+    ).toBeInTheDocument();
+    rerender(<Tab {...baseProps} />);
+    expect(screen.queryByRole("img", { name: "Forked chat" })).toBeNull();
+  });
+
   it("active=true 时加 data-active=true", () => {
     render(<Tab {...baseProps} active />);
     expect(screen.getByRole("tab")).toHaveAttribute("data-active", "true");

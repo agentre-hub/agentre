@@ -29,6 +29,7 @@ export type OnSelectCtx = {
 // 单个命令源契约：
 //   - id：组标识（cmdk CommandGroup 的 value）。
 //   - heading：分组标题文案。
+//   - activeFirst：条目把需要关注的排在前面，标题右侧据此写「活跃优先」；其余源不写。
 //   - modes：该源在哪些模式下激活（"default" = ⌘P 搜索；"command" = ">" 前缀命令）。
 //   - activeFor：可选上下文门 —— 未提供则永远 active；提供时 false 会被 SOURCES.filter 跳过。
 //     用于互斥的命令（选了项目上下文用 "New project chat with"，否则用 "New chat with"）。
@@ -41,6 +42,7 @@ export type OnSelectCtx = {
 export type CommandSource<T extends CommandItemBase> = {
   id: string;
   heading: string;
+  activeFirst?: boolean;
   modes: readonly PaletteMode[];
   activeFor?: (ctx: { hasProjectContext: boolean }) => boolean;
   useItems: (query?: string) => { items: T[]; loading: boolean };

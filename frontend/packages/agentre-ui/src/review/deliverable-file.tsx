@@ -1,8 +1,6 @@
 // 交付物通用卡片壳（吸顶文件头、已看勾选、折叠、…菜单、不可用状态）+ 其他文件（PDF/zip…）的整文件卡与整文件评论。
 import {
   AlertCircle,
-  ChevronDown,
-  ChevronRight,
   CloudOff,
   Download,
   HardDrive,
@@ -25,14 +23,18 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { Spinner } from "../ui/spinner";
+import { useTouch } from "../ui/touch";
 
 import {
   AttachmentPortsContext,
   fileIconFor,
   formatFileSize,
 } from "./attachments";
+import { CollapseToggle } from "./bits";
+import { useDraftedEditing } from "./input-drafts";
 import { resolveDeliverableThread } from "./outdated";
 import { CommentEditor, ThreadCard, type ThreadUi } from "./thread";
+import { TOUCH_ICON_BUTTON } from "./touch-classes";
 import type {
   Attachment,
   DeliverableAttachment,
@@ -76,27 +78,19 @@ export function DeliverableCardHeader({
   copyText?: string;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
   const badge = status ? STATUS_BADGE[status] : null;
   return (
     <div
       data-testid="deliverable-card-header"
-      className="sticky top-0 z-20 flex h-9 min-w-0 items-center gap-1.5 bg-sheet-header px-2.5"
+      className={cn(
+        "sticky top-0 z-20 flex h-9 min-w-0 items-center gap-1.5 bg-sheet-header px-2.5",
+        // 里面每一颗都是真的 44px，间距与两侧留白让出来给名字。
+        isTouch && cn("h-11 gap-1 pr-0", onToggleViewed && "pl-0"),
+      )}
     >
       {onToggleViewed ? (
-        <button
-          type="button"
-          aria-label={
-            seen ? t("review.diff.expandFile") : t("review.diff.collapseFile")
-          }
-          onClick={onToggleViewed}
-          className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent focus-visible:focus-outline"
-        >
-          {seen ? (
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="size-3.5" aria-hidden="true" />
-          )}
-        </button>
+        <CollapseToggle collapsed={seen} onToggle={onToggleViewed} />
       ) : null}
       {badge ? (
         <span
@@ -134,7 +128,10 @@ export function DeliverableCardHeader({
       {onToggleViewed ? (
         <label
           data-testid="viewed-toggle"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className={cn(
+            "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+            isTouch && "min-h-11 min-w-11 justify-center",
+          )}
         >
           <Checkbox
             checked={seen}
@@ -153,7 +150,10 @@ export function DeliverableCardHeader({
               size="icon-xs"
               data-testid="deliverable-card-menu"
               aria-label={t("review.diff.fileMenu")}
-              className="cursor-pointer text-muted-foreground hover:text-foreground"
+              className={cn(
+                "cursor-pointer text-muted-foreground hover:text-foreground",
+                isTouch && TOUCH_ICON_BUTTON,
+              )}
             >
               <MoreHorizontal aria-hidden="true" />
             </Button>
@@ -297,11 +297,12 @@ export function DeliverableFileCard({
 }) {
   const { t } = useUiTranslation();
   const attPorts = React.useContext(AttachmentPortsContext);
-  const [editing, setEditing] = React.useState<{
+  const [editing, setEditing] = useDraftedEditing<{
     id?: string;
     text: string;
     attachments: Attachment[];
-  } | null>(null);
+    restored?: boolean;
+  }>(`file:${item.id}`, { threads, readOnly });
   const fileIconEl = (className: string) =>
     React.createElement(fileIconFor(item.name, item.mime), {
       className,
@@ -502,6 +503,7 @@ export function DeliverableFileCard({
                 <CommentEditor
                   anchor={anchor}
                   text={editing.text}
+                  autoFocus={!editing.restored}
                   attachments={editing.attachments}
                   existing={Boolean(editing.id)}
                   onChange={(text) =>

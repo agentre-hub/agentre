@@ -174,7 +174,9 @@ export function OrgAgentRow({
             className="size-4.5 shrink-0 rounded-[4.5px] text-2xs"
           />
         )}
-        <span className="flex min-w-0 flex-1 flex-col">
+        {/* 名字按自己的宽度占位（flex-auto，不是基准为 0 的 flex-1）；放不下时按 shrink
+            权重先让引擎配置名、再让上级、最后才截名字。 */}
+        <span className="flex min-w-0 flex-auto flex-col">
           <span
             className={cn(
               "truncate",
@@ -207,7 +209,7 @@ export function OrgAgentRow({
         {row.reportsToName && (
           <span
             data-slot="org-row-reports-to"
-            className="shrink-0 font-mono text-2xs text-muted-foreground"
+            className="min-w-0 shrink-[99] truncate font-mono text-2xs text-muted-foreground"
           >
             {t("org.index.reportsToInline", { name: row.reportsToName })}
           </span>
@@ -223,7 +225,8 @@ export function OrgAgentRow({
         {tail && !stacked && (
           <span
             data-testid={`org-row-tail-${agent.id}`}
-            className="shrink-0 text-2xs text-muted-foreground"
+            title={tail}
+            className="min-w-0 shrink-[999999] truncate text-2xs text-muted-foreground"
           >
             {tail}
           </span>

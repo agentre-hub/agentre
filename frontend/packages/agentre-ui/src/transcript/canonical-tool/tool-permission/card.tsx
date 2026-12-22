@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useEffect, useRef } from "react";
 import { Check, ChevronDown, ShieldAlert, X } from "lucide-react";
 
 import { Button } from "../../../ui/button";
@@ -18,7 +17,9 @@ import { useUiTranslation } from "../../../i18n";
 
 import type { CanonicalCardProps } from "../props";
 
-import { useShortcutHintsHidden } from "./shortcut-hints";
+import { useToolDisplayName } from "../use-tool-display-name";
+
+import { ApprovalKeycap, useApprovalKeys } from "./approval-keys";
 import { useToolPermissionDecision } from "./use-tool-permission-decision";
 
 // formatToolSummary 给 header 当一行摘要:Bash 突出 command,Edit/Write 突出路径,
@@ -128,20 +129,6 @@ export function ToolInputBody({
   );
 }
 
-// 焦点在可输入元素里(输入框/选择框/contenteditable)时不抢键盘。
-function isTypingTarget(el: Element | null): boolean {
-  if (!(el instanceof HTMLElement)) return false;
-  return (
-    el.tagName === "INPUT" ||
-    el.tagName === "TEXTAREA" ||
-    el.tagName === "SELECT" ||
-    el.isContentEditable
-  );
-}
-
-const KBD_CLASS =
-  "ml-1 rounded-sm bg-button-fill px-1 font-mono text-2xs text-muted-foreground";
-
 // ToolPermissionCard 渲染 canonical.tool.permission —— 通用工具审批(非
 // ExitPlanMode,后者走 PlanApproveCard)。来源:claudecode can_use_tool 控制请求。
 //
@@ -158,7 +145,6 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
   // submit 必须在任何 early-return 前取到,否则两次 render 之间 hook 数会变化。
   const { payload, isResolved, submitting, error, errorDetail, submit } =
     useToolPermissionDecision({ toolBlock, sessionId, messageId });
-  const hideShortcutHints = useShortcutHintsHidden();
 
   const [collapsed, setCollapsed] = useTranscriptBooleanState(
     uiStateKey,
@@ -166,35 +152,15 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
   );
   const { mounted, onTransitionEnd } = useCollapsible(!collapsed);
 
-  const allowRef = useRef<HTMLButtonElement>(null);
-
-  // 卡片出现且用户不在打字(输入框/另一张审批卡已持有焦点)时,焦点落到「允许」。
-  useEffect(() => {
-    if (isResolved) return;
-    const active = document.activeElement;
-    if (isTypingTarget(active)) return;
-    if (active?.closest("[data-approval-card]")) return;
-    allowRef.current?.focus({ preventScroll: true });
-  }, [isResolved]);
+  const { allowRef, cardProps } = useApprovalKeys({
+    pending: !isResolved,
+    busy: submitting,
+    onAllow: () => void submit(true, false),
+    onDeny: () => void submit(false, false),
+  });
+  const toolLabel = useToolDisplayName(payload?.toolName ?? "");
 
   if (!payload || !payload.requestId) return null;
-
-  // Enter 允许 / Esc 拒绝只在焦点位于本卡内时响应(多张待批卡并存时只有持焦点的
-  // 那张动作);输入法组词中、输入框内、以及其它按钮上的 Enter(原生即触发它自己)不接管。
-  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (isResolved || submitting || event.defaultPrevented) return;
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    const target = event.target as Element;
-    if (isTypingTarget(target)) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      void submit(false, false);
-    } else if (event.key === "Enter") {
-      if (target.closest("button") && target !== allowRef.current) return;
-      event.preventDefault();
-      void submit(true, false);
-    }
-  };
 
   const summary = formatToolSummary(
     payload.toolName,
@@ -206,8 +172,7 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
     <TranscriptCard
       data-testid="tool-permission-card"
       data-selectable-text="true"
-      data-approval-card={isResolved ? undefined : ""}
-      onKeyDown={onKeyDown}
+      {...cardProps}
       className={cn(
         "text-card-foreground",
         isResolved && !payload.allowed
@@ -233,7 +198,7 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
           )}
         />
         <span data-copyable-control-text="true" className="font-medium">
-          {payload.toolName}
+          {toolLabel}
         </span>
         {summary && (
           <span
@@ -291,17 +256,7 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
           >
             <Check className="mr-1 h-3.5 w-3.5" />
             {t("canonical.toolPermission.allowOnce")}
-            {!hideShortcutHints && (
-              <kbd
-                aria-hidden="true"
-                className={cn(
-                  KBD_CLASS,
-                  "text-primary-foreground/80 bg-primary-foreground/15",
-                )}
-              >
-                ↵
-              </kbd>
-            )}
+            <ApprovalKeycap primary>↵</ApprovalKeycap>
           </Button>
           <Button
             size="sm"
@@ -320,11 +275,7 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
           >
             <X className="mr-1 h-3.5 w-3.5" />
             {t("common.reject")}
-            {!hideShortcutHints && (
-              <kbd aria-hidden="true" className={KBD_CLASS}>
-                Esc
-              </kbd>
-            )}
+            <ApprovalKeycap>Esc</ApprovalKeycap>
           </Button>
           {error && (
             <span

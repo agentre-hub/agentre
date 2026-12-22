@@ -43,6 +43,9 @@ type autonomousTurnRun struct {
 	assistantMsg *chat_entity.Message
 	completedRef *CompletedTaskRef
 	stream       string
+	// live / releaseLive 是这一轮所在的流的登记,落行(emitStarted)时才有,见 live_snapshot.go。
+	live        *liveStream
+	releaseLive func()
 
 	acc           *turn.Accumulator
 	dispEmit      *dispatcherEmitter
@@ -330,6 +333,7 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	t.completedRef = completedTaskRef(t.at)
 
 	t.stream = StreamName(t.sessionID, t.assistantMsg.ID)
+	t.live, t.releaseLive = t.svc.openLiveStream(t.sessionID, t.stream, t.assistantMsg.ID)
 	// 这一轮的 assistant 行已落库:此后的切换 notice 在桌面端排在它之后,对端同样扣到
 	// 本轮收口(finalize 的 publishPeerTurnDone)之后再发,见 peer_notice_hold.go。
 	if t.svc.peerTurnOpened(t.sessionID, t.stream) {
@@ -421,6 +425,7 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 		t.previewAcc = nil
 		t.segmentStart = time.Now()
 		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.at.ProcessID)
+		t.live.moveTo(t.assistantMsg.ID)
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
 	}
 }
@@ -485,15 +490,27 @@ func (t *autonomousTurnRun) consumeEvents(ctx context.Context) {
 		}
 	}
 	if t.previews == nil {
-		// 本机执行:没有两级帧,一条流既呈现也落库。
-		for ev := range t.at.Events {
-			t.applyLive(ctx, ev, false)
-		}
+		t.consumeLocalEvents(ctx)
 	} else {
 		t.consumeTwoLevelFrames(ctx)
 	}
 	// 流结束时仍在推迟的分段必须落地:插话已经从 inbox drain 走了,不落就丢。
 	t.flushPendingSteers(ctx)
+}
+
+// consumeLocalEvents 消费本机执行的事件流:没有两级帧,一条流既呈现也落库。
+func (t *autonomousTurnRun) consumeLocalEvents(ctx context.Context) {
+	for {
+		select {
+		case ev, ok := <-t.at.Events:
+			if !ok {
+				return
+			}
+			t.applyLive(ctx, ev, false)
+		case <-t.live.requests():
+			t.emitLiveSnapshot(ctx)
+		}
+	}
 }
 
 // consumeTwoLevelFrames 消费远端执行那一路的两条流:持久帧进转录,预览帧只呈现。
@@ -510,6 +527,8 @@ func (t *autonomousTurnRun) consumeTwoLevelFrames(ctx context.Context) {
 			t.applyDurable(ctx, ev)
 		case preview := <-t.previews:
 			t.applyLive(ctx, preview, true)
+		case <-t.live.requests():
+			t.emitLiveSnapshot(ctx)
 		}
 	}
 }

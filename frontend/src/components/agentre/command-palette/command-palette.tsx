@@ -307,6 +307,6 @@ function emptyText(mode: PaletteMode, payload: string, t: TFunction): string {
       : t("commandPalette.empty.commandHint");
   }
   return hasPayload
-    ? t("commandPalette.empty.noSessions")
+    ? t("commandPalette.empty.noResults")
     : t("commandPalette.empty.sessionHint");
 }

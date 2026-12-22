@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import { useChatAgents, type AgentSlim } from "@/hooks/use-chat-agents";
 import i18n from "@/i18n";
-import { reasonToDisplayStatus } from "@/lib/attention-display";
 import { formatCompactRelativeTime as relativeTime } from "@agentre-hub/agentre-ui";
 import { cn } from "@agentre-hub/agentre-ui";
 import {
@@ -14,6 +13,8 @@ import {
 import { ListChatIndexSessions } from "../../../../../wailsjs/go/app/App";
 import type { chat_svc } from "../../../../../wailsjs/go/models";
 import { AgentAvatar, StatusDot } from "../../primitives";
+import { indexRowFromMeta } from "../../session-index/row-model";
+import { SessionStatusTail } from "../../session-index/session-status-tail";
 import type { AgentColor, AgentStatus } from "../../types";
 import { scoreSuggestion as scoreItem } from "@agentre-hub/agentre-ui";
 import type { CommandSource, OnSelectCtx } from "../types";
@@ -242,7 +243,6 @@ function getScore(query: string, item: ChatSessionItem): number {
 }
 
 // 单行渲染。cmdk 用 data-selected 控制高亮，外层 CommandItem 已绑好。
-// active=true 仅用于显示状态徽章 / ↵ kbd（active 是数据态，不是 cmdk 选中态）。
 function renderItem(item: ChatSessionItem): React.ReactNode {
   return <SessionRow item={item} />;
 }
@@ -250,6 +250,16 @@ function renderItem(item: ChatSessionItem): React.ReactNode {
 type SessionRowProps = { item: ChatSessionItem };
 
 function SessionRow({ item }: SessionRowProps) {
+  const { t } = useTranslation();
+  // 与侧栏同一份投影：未读就写「未读」，不折成「等你」。
+  const row = indexRowFromMeta({
+    sessionID: item.sessionId,
+    title: item.title,
+    lastMessageAt: item.lastMessageAt,
+    agentStatus: item.status,
+    reason: item.attentionReason,
+    t,
+  });
   return (
     <div className="flex w-full items-center gap-3">
       <AgentAvatar
@@ -269,7 +279,7 @@ function SessionRow({ item }: SessionRowProps) {
           {item.title}
         </div>
         <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-          <StatusDot status={item.status} size="xs" />
+          <StatusDot status={row.status} size="xs" />
           {item.agentName ? (
             <span className="truncate">{item.agentName}</span>
           ) : null}
@@ -288,11 +298,7 @@ function SessionRow({ item }: SessionRowProps) {
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {item.active ? (
-          <StatusBadge
-            status={reasonToDisplayStatus(item.attentionReason, item.status)}
-          />
-        ) : null}
+        <SessionStatusTail row={row} reason={item.attentionReason} />
         <kbd
           className={cn(
             "rounded-sm bg-field-fill px-1.5 py-0.5 font-mono text-2xs font-medium text-muted-foreground",
@@ -305,37 +311,6 @@ function SessionRow({ item }: SessionRowProps) {
         </kbd>
       </div>
     </div>
-  );
-}
-
-function StatusBadge({ status }: { status: AgentStatus }) {
-  const { t } = useTranslation();
-  const tone =
-    status === "running"
-      ? "bg-status-running-bg text-status-running-text"
-      : status === "waiting"
-        ? "bg-status-waiting-bg text-status-waiting-text"
-        : status === "error"
-          ? "bg-destructive/15 text-destructive-text"
-          : "bg-muted text-muted-foreground";
-  const label =
-    status === "running"
-      ? t("commandPalette.chatSessions.status.running")
-      : status === "waiting"
-        ? t("commandPalette.chatSessions.status.waiting")
-        : status === "error"
-          ? t("commandPalette.chatSessions.status.error")
-          : "";
-  if (!label) return null;
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-2xs font-medium",
-        tone,
-      )}
-    >
-      {label}
-    </span>
   );
 }
 
@@ -353,6 +328,7 @@ function onSelect(item: ChatSessionItem, ctx: OnSelectCtx): void {
 export const chatSessionsSource: CommandSource<ChatSessionItem> = {
   id: "chat-sessions",
   heading: i18n.t("commandPalette.chatSessions.heading"),
+  activeFirst: true,
   modes: ["default"],
   useItems,
   getScore,

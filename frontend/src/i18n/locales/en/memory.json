@@ -12,7 +12,8 @@
       "global": "Global",
       "departments": "Departments",
       "agents": "Agents",
-      "projects": "Projects"
+      "projects": "Projects",
+      "unsaved": "Unsaved text"
     },
     "owner": {
       "unknown": "Unknown owner"
