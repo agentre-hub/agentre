@@ -15,7 +15,7 @@ func observeAgents(t *testing.T, frames ...[2]string) (*appClient, *[][]string) 
 	c := &appClient{pending: map[string]chan rpcResponse{}, queueSig: make(chan struct{}, 1), stop: make(chan struct{})}
 	seen := &[][]string{}
 	c.work.book.Observe(func(items []bgwork.Item) {
-		cur := []string{}
+		cur := make([]string, 0, len(items))
 		for _, it := range items {
 			assert.Equal(t, bgwork.Agent, it.Kind)
 			cur = append(cur, it.Title)

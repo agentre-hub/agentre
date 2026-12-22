@@ -1,6 +1,5 @@
 {
   "attention": {
-    "background": "后台",
     "error": "出错",
     "needsAttention": "审批",
     "unread": "未读"

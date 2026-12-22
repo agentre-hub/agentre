@@ -22,6 +22,8 @@ function view(id: string, over: Partial<TabView> = {}): TabView {
     worktree: false,
     pillText: null,
     reason: null,
+    bgAgents: 0,
+    bgCommands: 0,
     sessionId: Number(id.replace(/\D/g, "")) || 1,
     projectChain: null,
     worktreeBranch: null,

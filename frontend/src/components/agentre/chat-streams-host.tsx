@@ -2,7 +2,9 @@ import * as React from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import {
+  BACKGROUND_WORK_EVENT,
   TURN_END_EVENT,
+  type BackgroundWorkEvent,
   type ChatStreamEvent,
   type TurnEndEvent,
 } from "@/hooks/use-chat-stream";
@@ -13,7 +15,10 @@ import {
 } from "@/stores/chat-streams-store";
 import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
-import { useSessionStatusStore } from "@/stores/session-status-store";
+import {
+  sessionWorkOf,
+  useSessionStatusStore,
+} from "@/stores/session-status-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
 
 import { isResolvedAskState } from "./ask-event-state";
@@ -372,9 +377,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
               : (prev?.needsAttention ?? false),
             permissionMode:
               ev.sessionStatus.permissionMode || prev?.permissionMode,
-            bgRunning: hasStatus
-              ? (ev.sessionStatus.bgRunning ?? false)
-              : (prev?.bgRunning ?? false),
+            ...(hasStatus ? sessionWorkOf(ev.sessionStatus) : {}),
           });
           return;
         }
@@ -475,6 +478,15 @@ export function ChatStreamsHost(): React.ReactElement | null {
       <StreamSubscriber
         streamName={TURN_END_EVENT}
         onEvent={(ev) => onTurnEnd(ev as TurnEndEvent)}
+      />
+      <StreamSubscriber
+        streamName={BACKGROUND_WORK_EVENT}
+        onEvent={(ev) => {
+          const work = ev as unknown as BackgroundWorkEvent;
+          useSessionStatusStore
+            .getState()
+            .setWork(work.sessionId, sessionWorkOf(work));
+        }}
       />
     </>
   );

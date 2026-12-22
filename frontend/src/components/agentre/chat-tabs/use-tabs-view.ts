@@ -37,6 +37,9 @@ export type TabView = {
    * 也算 error —— 与 pill 同口径。
    */
   reason: AttentionReason | null;
+  /** 还在跑的子代理 / 后台命令数，悬停卡写出来。 */
+  bgAgents: number;
+  bgCommands: number;
   sessionId: number;
   projectChain: string[] | null;
   worktreeBranch: string | null;
@@ -92,6 +95,8 @@ function sameTabView(a: TabView, b: TabView): boolean {
     a.worktree === b.worktree &&
     a.pillText === b.pillText &&
     a.reason === b.reason &&
+    a.bgAgents === b.bgAgents &&
+    a.bgCommands === b.bgCommands &&
     a.sessionId === b.sessionId &&
     sameStringArray(a.projectChain, b.projectChain) &&
     a.worktreeBranch === b.worktreeBranch &&
@@ -173,6 +178,8 @@ export function useTabsView(): TabView[] {
         worktree: false,
         pillText: null,
         reason: null,
+        bgAgents: 0,
+        bgCommands: 0,
         sessionId: 0,
         projectChain: null,
         worktreeBranch: null,
@@ -199,6 +206,8 @@ export function useTabsView(): TabView[] {
       worktree: false,
       pillText,
       reason: shownReason,
+      bgAgents: live?.bgAgents ?? 0,
+      bgCommands: live?.bgCommands ?? 0,
       sessionId: sid,
       projectChain: chain.length > 0 ? chain : null,
       worktreeBranch: null,

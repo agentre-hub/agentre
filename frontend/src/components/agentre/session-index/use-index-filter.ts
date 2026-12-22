@@ -85,7 +85,10 @@ function useIndexFilter({ sessionIDs }: UseIndexFilterOptions): IndexFilter {
     if (statusFilter === null) return null;
     const hit = new Set<number>();
     for (const sid of sessionIDs) {
-      if (reasonBySession.get(sid) === statusFilter) hit.add(sid);
+      const reason = reasonBySession.get(sid);
+      // 只剩子代理在跑的会话也是「运行中」。
+      if ((reason === "bg_running" ? "running" : reason) === statusFilter)
+        hit.add(sid);
     }
     return hit;
   }, [statusFilter, sessionIDs, reasonBySession]);

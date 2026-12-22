@@ -52,7 +52,7 @@ describe("indexRowFromMeta", () => {
   it("Given a background subagent, When the trailing label is built, Then it says so instead of showing a timestamp", () => {
     // 项目页此前从不传 bgRunning，这一档在那边永远显示相对时间（规格问题 3）。
     // reasonToPillText 走的是模块级 i18n 实例（宿主 setup 固定 en），不是这里传的 t。
-    expect(row({ reason: "bg_running" }).trailingLabel).toBe("Background");
+    expect(row({ reason: "bg_running" }).trailingMark).toBe("running");
   });
 
   it("Given running or error, When the row is projected, Then the tail is a status mark and no English literal label is produced", () => {

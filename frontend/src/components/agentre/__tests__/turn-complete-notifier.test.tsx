@@ -142,3 +142,72 @@ describe("TurnCompleteNotifier", () => {
     expect(useNotificationToastStore.getState().toasts).toHaveLength(0);
   });
 });
+
+// 「完成」是 AI 全部干完，不是主对话那一轮结束。
+describe("TurnCompleteNotifier · 子代理还在跑", () => {
+  const status = () => useSessionStatusStore.getState();
+  const work = (bgRunning: boolean) =>
+    act(() =>
+      status().setWork(42, {
+        bgRunning,
+        bgAgents: bgRunning ? 1 : 0,
+        bgCommands: 0,
+      }),
+    );
+  const agent = (agentStatus: "running" | "idle" | "error") =>
+    act(() => status().upsert(42, { agentStatus, needsAttention: false }));
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    render(<TurnCompleteNotifier />);
+    await act(async () => {});
+    agent("running");
+    work(true);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("主对话先结束时不通知；子代理全部结束、3 秒内没有新的一轮，才通知一次", () => {
+    agent("idle");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(showNotification).not.toHaveBeenCalled();
+
+    work(false);
+    act(() => vi.advanceTimersByTime(2_900));
+    expect(showNotification).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(200));
+    expect(showNotification).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("子代理结束后 CLI 自动开始新的一轮：等那一轮结束再通知，只通知一次", () => {
+    agent("idle");
+    work(false);
+    act(() => vi.advanceTimersByTime(500));
+    agent("running");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(showNotification).not.toHaveBeenCalled();
+
+    agent("idle");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("主对话出错照常立即通知，子代理结束后不再补发", () => {
+    agent("error");
+    expect(showNotification).toHaveBeenCalledTimes(1);
+
+    work(false);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(showNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("用户停止的一轮不补发", () => {
+    act(() => status().bumpDone(42, { kind: "aborted" }));
+    agent("idle");
+    work(false);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+});

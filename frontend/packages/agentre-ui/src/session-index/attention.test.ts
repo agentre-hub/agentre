@@ -93,17 +93,17 @@ describe("reasonToDisplayStatus", () => {
 });
 
 describe("reasonToPillText", () => {
-  it("四种有话说的档各取自己那条文案", () => {
+  it("三种有话说的档各取自己那条文案", () => {
     expect(reasonToPillText("needs_attention", echo)).toBe(
       "attention.needsAttention",
     );
     expect(reasonToPillText("error", echo)).toBe("attention.error");
     expect(reasonToPillText("unread", echo)).toBe("attention.unread");
-    expect(reasonToPillText("bg_running", echo)).toBe("attention.background");
   });
 
   it("在跑与无 reason 没有 pill——行上已经有别的东西在说这件事", () => {
     expect(reasonToPillText("running", echo)).toBeNull();
+    expect(reasonToPillText("bg_running", echo)).toBeNull();
     expect(reasonToPillText(null, echo)).toBeNull();
   });
 });
@@ -158,12 +158,20 @@ describe("indexRowFromMeta", () => {
     for (const row of [
       indexRowFromMeta({ ...base, reason: "needs_attention" }),
       indexRowFromMeta({ ...base, reason: "unread" }),
-      indexRowFromMeta({ ...base, reason: "bg_running" }),
       indexRowFromMeta(base),
     ]) {
       expect("trailingMark" in row).toBe(false);
       expect(row.trailingLabel).toBeTruthy();
     }
+  });
+
+  it("子代理还在跑的行与自己在跑的行长得一样：都是 AI 在干活", () => {
+    const own = indexRowFromMeta({
+      ...base,
+      agentStatus: "running",
+      reason: "running",
+    });
+    expect(indexRowFromMeta({ ...base, reason: "bg_running" })).toEqual(own);
   });
 
   it("状态由 reason 投影而来，不是原始 agentStatus", () => {

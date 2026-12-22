@@ -149,13 +149,13 @@ describe("TabTooltip · 状态点来自共享 statusConfig", () => {
 
 describe("TabTooltip · 与 Tab 说同一句话", () => {
   it.each([
-    ["bg_running", "Background tasks running", "bg-status-running"],
+    ["bg_running", "2 subagents running", "bg-status-running"],
     ["unread", "Unread", "bg-status-waiting"],
     ["needs_attention", "Needs you", "bg-status-waiting"],
   ] as const)(
     "Given 会话空闲但理由是 %s, When 浮窗展开, Then 写「%s」而不是空闲",
     async (reason, label, dotClass) => {
-      renderTooltip({ status: "idle", reason });
+      renderTooltip({ status: "idle", reason, bgAgents: 2 });
 
       await open(label);
 
@@ -165,6 +165,27 @@ describe("TabTooltip · 与 Tab 说同一句话", () => {
       );
     },
   );
+});
+
+describe("TabTooltip · 只剩命令开着", () => {
+  it("Given 空闲会话还开着后台命令, When 浮窗展开, Then 仍写空闲，后面补上命令数", async () => {
+    renderTooltip({ status: "idle", bgCommands: 1 });
+
+    await open("1 background command");
+
+    expect(screen.queryAllByText("Idle").length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("tab-tooltip-status-dot")[0]).toHaveClass(
+      "bg-status-idle",
+    );
+  });
+
+  it("Given 一轮正在跑, When 浮窗展开, Then 不提后台命令", async () => {
+    renderTooltip({ status: "running", bgCommands: 1 });
+
+    await open("Running");
+
+    expect(screen.queryAllByText("1 background command")).toHaveLength(0);
+  });
 });
 
 describe("TabTooltip · 无边框", () => {

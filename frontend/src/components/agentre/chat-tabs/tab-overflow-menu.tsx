@@ -32,7 +32,7 @@ export function TabOverflowMenu({
   const closeTab = useChatTabsStore((s) => s.closeTab);
 
   // 滚出可视区、又需要你的 tab 计数（留在可视区的，角标和标题就在眼前）。正看着的活动 tab 不算；
-  // 后台子任务只是通报，也不算（口径见 attentionBadgeOf）。
+  // 子代理在跑只是通报，也不算（口径见 attentionBadgeOf）。
   const unseen = sortedTabs.filter(
     (v) =>
       v.id !== activeTabId &&
@@ -91,7 +91,7 @@ export function TabOverflowMenu({
                   onSelect={() => setActive(tab.id)}
                   className="h-7 w-full gap-2 rounded-none pr-8 pl-3 text-xs"
                 >
-                  {tab.status === "running" ? (
+                  {shown === "running" ? (
                     <Loader2
                       data-testid="overflow-row-running-spinner"
                       aria-hidden="true"

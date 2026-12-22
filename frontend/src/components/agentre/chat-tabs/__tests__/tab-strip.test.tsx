@@ -115,9 +115,10 @@ describe("TabStrip", () => {
       agentStatus: "idle",
       needsAttention: false,
       bgRunning: true,
+      bgAgents: 1,
     });
     render(<TabStrip />);
-    expect(screen.getByTestId("tab-bg-running-dot")).toBeInTheDocument();
+    expect(screen.getByTestId("tab-running-dot")).toBeInTheDocument();
 
     await userEvent
       .setup({ pointerEventsCheck: 0 })
@@ -126,7 +127,7 @@ describe("TabStrip", () => {
     const [dot] = await screen.findAllByTestId("tab-tooltip-status-dot");
     expect(dot).toHaveClass("bg-status-running");
     const card = dot.closest("[data-slot=tab-hover-card]") as HTMLElement;
-    expect(card).toHaveTextContent("Background tasks running");
+    expect(card).toHaveTextContent("1 subagent running");
     expect(card).not.toHaveTextContent("Idle");
   });
 
