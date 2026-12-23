@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { alive } from "./procs.mjs";
@@ -18,6 +18,8 @@ export class IsolationError extends Error {
 }
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+// `open` / `xdg-open` 的替身:网页链接只记日志、不弹开发者自己的浏览器,其余转给系统命令。
+export const SHIMS_DIR = join(REPO_ROOT, "e2e", "shims");
 export const INSTANCE_ID = createHash("sha1").update(REPO_ROOT).digest("hex").slice(0, 8);
 export const INSTANCE_ROOT = join(tmpdir(), "agentre-verify", INSTANCE_ID);
 
@@ -206,6 +208,7 @@ export function launchEnv(target, parentEnv = process.env) {
   }
   return {
     ...env,
+    PATH: env.PATH ? `${SHIMS_DIR}${delimiter}${env.PATH}` : SHIMS_DIR,
     AGENTRE_DATA_DIR: target.dataDir,
     AGENTRE_ENV: "test",
     AGENTRE_KEYCHAIN_DIR: target.keychainDir,

@@ -170,6 +170,65 @@ func TestForwarder_Gemini_StreamsSSEChunkByChunk(t *testing.T) {
 	assert.Equal(t, "data: two\n\n", string(rest))
 }
 
+// bodyHeldUntil 把发往上游的请求体扣住，直到 release 关闭才放行，用来固定「上游先回、
+// 请求体后到」的次序。
+type bodyHeldUntil struct{ release <-chan struct{} }
+
+type heldBody struct {
+	io.ReadCloser
+	release <-chan struct{}
+}
+
+func (b heldBody) Read(p []byte) (int, error) {
+	<-b.release
+	return b.ReadCloser.Read(p)
+}
+
+func (rt bodyHeldUntil) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Body = heldBody{ReadCloser: req.Body, release: rt.release}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// 上游不等请求体收完就开始回（提前报错、边收边回）时，回复不能被截断：网关一写响应头，
+// net/http 就会关掉入站请求体，还没发完的转发若仍在读它，会连同上游连接一起断掉。
+func TestForwarder_Gemini_UpstreamRepliesBeforeBodySent(t *testing.T) {
+	firstChunkSeen := make(chan struct{})
+	gotBody := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).EnableFullDuplex()
+		_, _ = w.Write([]byte("data: one\n\n"))
+		w.(http.Flusher).Flush()
+		body, _ := io.ReadAll(r.Body)
+		gotBody <- string(body)
+		_, _ = w.Write([]byte("data: two\n\n"))
+	}))
+	t.Cleanup(upstream.Close)
+	tokens := NewTokenRegistry()
+	lookup := newFakeLookup(newGeminiProvider("g1", upstream.URL))
+	lookup.withModel(newModel("mk-g1-default", "gemini-bound"))
+	f := NewForwarder(tokens, lookup)
+	f.transport = bodyHeldUntil{release: firstChunkSeen}
+	gw := httptest.NewServer(f.GeminiHandler())
+	t.Cleanup(gw.Close)
+
+	req, _ := http.NewRequest(http.MethodPost, gw.URL+geminiSessionPath+"?alt=sse", strings.NewReader(`{"contents":[]}`))
+	req.Header.Set("x-goog-api-key", issueGeminiToken(t, tokens, "g1"))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	buf := make([]byte, len("data: one\n\n"))
+	_, err = io.ReadFull(resp.Body, buf)
+	require.NoError(t, err)
+	close(firstChunkSeen)
+
+	rest, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "data: two\n\n", string(rest))
+	assert.Equal(t, `{"contents":[]}`, <-gotBody)
+}
+
 // 规格「路径里的模型名一律改写成这个 token 绑定的模型」：Gemini 路由没有 CLI --model
 // 兜底，解析不出绑定模型（lookup 不具备 FindModelByKey、模型不存在 / 已停用）一律 502，
 // 绝不把 agy 的内置模型原样透传到上游。

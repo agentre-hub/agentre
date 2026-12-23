@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -17,6 +17,7 @@ import {
   INSTANCE_ROOT,
   IsolationError,
   REPO_ROOT,
+  SHIMS_DIR,
   assertIsolatedDataDir,
   assertRecordedSession,
   assertSanctionedURL,
@@ -137,7 +138,7 @@ test("Given formal verification with stale E2E variables, when launch input is p
     AGENTRE_E2E_REFRESH_TOKEN: "developer-secret",
   });
 
-  assert.equal(env.PATH, "/test/bin");
+  assert.equal(env.PATH, `${SHIMS_DIR}${delimiter}/test/bin`);
   assert.equal(env.AGENTRE_DATA_DIR, target.dataDir);
   assert.equal(env.AGENTRE_KEYCHAIN_DIR, target.keychainDir);
   assert.equal(env.AGENTRE_E2E_MANIFEST, undefined);
@@ -147,6 +148,42 @@ test("Given formal verification with stale E2E variables, when launch input is p
     assert.equal(statSync(path).mode & 0o777, 0o700);
   }
 });
+
+// 桌面端登录(Wails 的 BrowserOpenURL)与 `agentred login` 在 macOS / Linux 上都是执行 PATH
+// 里的 `open` / `xdg-open`。验证时那会在开发者自己的浏览器里弹出登录页 —— 那里没有播种的
+// 会话。两个名字各用一个假的「系统命令」接在垫片后面,看它有没有被转到。
+for (const opener of ["open", "xdg-open"]) {
+  test(
+    `Given the verification PATH, when ${opener} is run, then web links stay out of the developer's browser and everything else reaches the system command`,
+    { skip: process.platform === "win32" },
+    () => {
+      const systemBin = mkdtempSync(join(tmpdir(), "agentre-shim-"));
+      try {
+        writeFileSync(join(systemBin, opener), '#!/bin/sh\necho "system:$*"\nexit 7\n', {
+          mode: 0o755,
+        });
+        const env = launchEnv(resolveTarget(), { PATH: `${systemBin}${delimiter}/usr/bin:/bin` });
+        const run = (...args) => spawnSync(opener, args, { env, encoding: "utf8" });
+
+        for (const url of [
+          "http://127.0.0.1:18443/device?user_code=ABC-DEF",
+          "https://example.com/a",
+        ]) {
+          const link = run(url);
+          assert.equal(link.status, 0, link.stderr);
+          assert.equal(link.stdout, "", "the system command must not run");
+          assert.ok(link.stderr.includes(url), "the URL must stay findable in the log");
+        }
+
+        const path = run("-R", "/tmp/a file.txt");
+        assert.equal(path.stdout, "system:-R /tmp/a file.txt\n");
+        assert.equal(path.status, 7, "the system command's exit code is passed through");
+      } finally {
+        rmSync(systemBin, { recursive: true, force: true });
+      }
+    },
+  );
+}
 
 // Given 这个 checkout 的 target 上还记着一个活着的会话, When 有人要求 wipe,
 // Then 拒绝而不是把它的数据删掉 —— `prepareDirs` 的 wipe 分支此前完全不查存活,

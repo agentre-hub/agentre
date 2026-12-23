@@ -1,0 +1,23 @@
+#!/bin/sh
+# 验证期间排在 PATH 最前面,顶替系统的 `open` / `xdg-open`(后者是指到这里的软链)。
+# 桌面端登录与 `agentred login` 都靠它打开授权页;真弹出去只会落在开发者自己的浏览器里,
+# 那里没有验证用的会话。网页链接只记日志,其余(在访达里显示文件等)原样转给系统命令。
+for arg in "$@"; do
+  case "$arg" in
+    http://* | https://*)
+      echo "[verify] not opening the system browser: $arg" >&2
+      exit 0
+      ;;
+  esac
+done
+
+name=$(basename "$0")
+shims=$(cd "$(dirname "$0")" && pwd -P)
+IFS=:
+for dir in $PATH; do
+  [ -x "$dir/$name" ] || continue
+  [ "$(cd "$dir" && pwd -P)" = "$shims" ] && continue
+  exec "$dir/$name" "$@"
+done
+echo "[verify] $name: command not found" >&2
+exit 127
