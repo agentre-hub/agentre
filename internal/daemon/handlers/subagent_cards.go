@@ -24,7 +24,10 @@ func (h *RuntimeHandlers) followSubagentCards(em *sessionEmitter, rt agentruntim
 	injector := SubagentCardInjector{
 		NotifyFor: h.deps.NotifyFor, Ctl: h.deps.Ctl, Transcript: h.deps.Transcript, Cards: h.deps.SubagentCards,
 	}
+	// 订阅活着 = 会话进程活着:它还在跑的子代理要继续用桌面端附带的供应商凭据(见 holdRunLeases)。
+	h.sessionProcessStarted(em.rid)
 	h.background.Go(func() {
+		defer h.sessionProcessEnded(em.rid)
 		gone := map[string]bool{} // 找不到的卡不再找:每找一次都可能要等一轮收口
 		for update := range updates {
 			events := cardFrames(update.Events)

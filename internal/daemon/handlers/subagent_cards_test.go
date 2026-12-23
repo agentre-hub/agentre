@@ -106,3 +106,29 @@ func TestRuntime_GivenSubagentResultOvertakesItsTurn_ThenItStillLandsOnTheCard(t
 	}, 5*time.Second, 5*time.Millisecond)
 	close(rt.updates)
 }
+
+// Given 桌面端随这一轮附带了供应商凭据,派出的子代理比这一轮活得久(codex 没有自主续轮)
+// When 这一轮收口
+// Then 凭据留给还在跑的进程用;进程退出后才丢掉
+func TestRuntime_SessionLeases_GivenSubagentsOutliveTheTurn_ThenTheProcessKeepsTheKey(t *testing.T) {
+	events := make(chan agentruntime.Event)
+	rt := cardUpdatesRT{fullRT: &fullRT{}, updates: make(chan agentruntime.SubagentCardUpdate)}
+	rt.runFn = func(context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+		return events, &agentruntime.RunResult{}, nil
+	}
+	rt.autoFn = func(int64) <-chan agentruntime.AutonomousTurn {
+		none := make(chan agentruntime.AutonomousTurn)
+		close(none)
+		return none
+	}
+	f := newSessionLeaseFixture(t, rt)
+	f.run(t, 411, "desk-key")
+	f.endTurn(t, events, 1)
+
+	key, err := f.gatewayKey()
+	require.NoError(t, err)
+	assert.Equal(t, "desk-key", key)
+
+	close(rt.updates)
+	require.Eventually(t, func() bool { _, err := f.gatewayKey(); return err != nil }, 5*time.Second, 5*time.Millisecond)
+}
