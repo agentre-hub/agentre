@@ -443,6 +443,11 @@ func (s *Session) readLoop() {
 		s.deliverLast(at, ended)
 	}
 	s.reportUsageAside(s.usage.atExit(s.sessionID, s.model))
+	// 输出先断、退出状态后到:等到它再收尾,否则调用方看到这一轮结束时 ExitErr 还是空的,
+	// 中途没了的 CLI 就像没出过错。超长的一行是我们自己不读了,进程还活着,没有可等的。
+	if !errors.Is(s.scanner.Err(), bufio.ErrTooLong) {
+		s.proc.awaitExit(exitStatusWait)
+	}
 	if exitErr := s.proc.exitErrIfDone(); exitErr != nil {
 		s.rememberExitErr(exitErr)
 	}

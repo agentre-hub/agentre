@@ -189,7 +189,8 @@ func (r *Runtime) closeMainTurn(ctx context.Context, sessionID int64, a *claudeA
 	overrun := turn.overrun
 	r.steerMu.Unlock()
 
-	if !turn.preempt.Settle(result, stopped) && yielded && result.StopErr != nil && a.handle.ExitErr() == nil {
+	// 让路的一轮 CLI 照样给出 result(Usage 随它来);没等到的是 CLI 中途没了。
+	if !turn.preempt.Settle(result, stopped) && yielded && result.StopErr != nil && result.Usage != nil {
 		result.Preempted, result.StopErr = true, nil
 	}
 	// 自己开的一轮没有宿主替它记着停止:停止到时它哪怕刚好答完也要这么报,排着的已经随停止清掉了,
@@ -273,6 +274,14 @@ func (r *Runtime) stopOverrun(ctx context.Context, sessionID int64, a *claudeAct
 	if err := r.interruptCLI(ctx, sessionID, a, false); err != nil && !errors.Is(err, claudecode.ErrInterruptPending) {
 		logger.Ctx(ctx).Warn("claudecode.Runtime: stop the queued turn failed", zap.Int64("sessionId", sessionID), zap.Error(err))
 	}
+}
+
+// unfinishedErr 说明一轮为什么没等到 CLI 的 result 就断了。
+func (a *claudeActive) unfinishedErr() error {
+	if err := a.handle.ExitErr(); err != nil {
+		return err
+	}
+	return errors.New("agentruntime/runtimes/claudecode: the Claude process ended without finishing the turn")
 }
 
 func (r *Runtime) stoppedByUser(turn *mainTurn) bool {

@@ -43,8 +43,15 @@ const fakeFirstToken = `{"type":"stream_event","session_id":"fake-session","pare
 // relayScript 把子进程的 stdin / stdout 接到 fakeCLIDirEnv 里的两根管道上。
 const relayScript = "#!/bin/sh\ncat \"$AGENTRE_FAKE_CLI_DIR/stdout\" &\nexec cat > \"$AGENTRE_FAKE_CLI_DIR/stdin\"\n"
 
+// lateExitScript:测试一关 stdout,子进程先关掉自己的输出,过一会儿才以 $code 退出。
+func lateExitScript(code int) string {
+	return fmt.Sprintf("#!/bin/sh\nexec 3<&0\ncat <&3 > \"$%[1]s/stdin\" 2>/dev/null &\ncat \"$%[1]s/stdout\"\nexec >&-\nsleep 0.3\nexit %[2]d\n", fakeCLIDirEnv, code)
+}
+
 // cliKind 是要扮演的 CLI 版本。
 type cliKind struct {
+	// script 替换 relayScript。
+	script string
 	// queue:有内置队列。
 	queue   bool
 	version string
@@ -541,7 +548,11 @@ func newCLIFleet(t *testing.T, kind cliKind, size int) *cliFleet {
 	t.Helper()
 	f := &cliFleet{ready: make(chan *fakeCLI, size), byID: map[int64]*fakeCLI{}}
 	binary := filepath.Join(t.TempDir(), "claude")
-	require.NoError(t, os.WriteFile(binary, []byte(relayScript), 0o755))
+	script := relayScript
+	if kind.script != "" {
+		script = kind.script
+	}
+	require.NoError(t, os.WriteFile(binary, []byte(script), 0o755))
 	quit := make(chan struct{})
 	var wg sync.WaitGroup
 	for range size {

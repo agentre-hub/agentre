@@ -369,11 +369,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		// 0-frame 兜底:CLI spawn 起来但立刻退出。语义同顶层 Run。用户停掉的一轮可能 CLI 还没读到
 		// 就被清出队列,同样一帧没有。
 		if result.Usage == nil && result.StopErr == nil && ctx.Err() == nil && !r.stoppedByUser(turn) {
-			if exitErr := a.handle.ExitErr(); exitErr != nil {
-				result.StopErr = exitErr
-			} else {
-				result.StopErr = errors.New("agentruntime/runtimes/claudecode: subprocess produced no events (likely exited on startup)")
-			}
+			result.StopErr = a.unfinishedErr()
 			logger.Ctx(ctx).Warn("claudecode runtime: subprocess produced no events",
 				zap.Int64("sessionID", req.SessionID),
 				zap.String("providerSessionID", result.ProviderSessionID),

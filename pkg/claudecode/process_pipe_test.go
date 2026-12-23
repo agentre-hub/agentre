@@ -101,6 +101,13 @@ func newPipeProcess(t *testing.T, ctx context.Context, fakeCLI fakeCLIFunc, opts
 	return p
 }
 
+// exitedProcess 是已经被回收、正常退出的进程:给直接喂帧的会话用,读循环收尾时不必等它。
+func exitedProcess() *process {
+	p := &process{exit: make(chan struct{})}
+	close(p.exit)
+	return p
+}
+
 // pipeSpawner 把 fakeCLI/选项打包成一个 Option，注入到 Client.spawner 上。
 // 测试里这样用：
 //

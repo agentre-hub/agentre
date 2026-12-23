@@ -666,6 +666,39 @@ func TestSteer_ProcessExitLeavesNothingBehind(t *testing.T) {
 	require.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 }
 
+// Given 一轮正为「立即」让路,或者 CLI 正在回答排着的消息;
+// When  CLI 中途没了,输出先断、退出码后到,哪怕退出码是 0;
+// Then  这一轮算出错:它既不是让路,也不是答完了。
+func TestSteer_ACLIThatDiesMidTurnIsAFailure(t *testing.T) {
+	for name, code := range map[string]int{"crashed": 1, "exited cleanly": 0} {
+		t.Run(name, func(t *testing.T) {
+			kind := killingCLI
+			kind.script = lateExitScript(code)
+			t.Run("making way", func(t *testing.T) {
+				r := newSteerRig(t, kind, nil)
+				r.cli.prime(t, r.rt, r.req)
+				turn := r.run(context.Background(), "first")
+				r.steer("n", now, "text n")
+				_ = r.cli.stdout.Close()
+				require.Error(t, r.wait(turn).result.StopErr)
+				assert.False(t, turn.result.Preempted)
+			})
+			t.Run("answering a queued message", func(t *testing.T) {
+				r := newSteerRig(t, kind, nil)
+				r.cli.prime(t, r.rt, r.req)
+				turn := r.run(context.Background(), "first")
+				r.steer("a", after, "text a")
+				r.inQueue("text a")
+				r.cli.Finish(t)
+				r.wait(turn)
+				own := r.queuedTurn()
+				_ = r.cli.stdout.Close()
+				require.Error(t, r.wait(own).result.StopErr)
+			})
+		})
+	}
+}
+
 // Given 排着的几条合成了一轮,或只有一条开了一轮;
 // When  那一轮结束;
 // Then  UserAnchor 指向提问前面那条回复,重新生成、编辑、分叉从那里起。

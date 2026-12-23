@@ -71,7 +71,7 @@ func (r *Runtime) AutonomousTurns(sessionID int64) <-chan agentruntime.Autonomou
 			if len(queued) > 0 {
 				// 用户的一轮:进程中途没了要算出错,重新生成、编辑、分叉也要找得到它的位置。
 				if result.StopErr == nil && result.Usage == nil {
-					result.StopErr = a.handle.ExitErr()
+					result.StopErr = a.unfinishedErr()
 				}
 				result.StopErr = mapSessionError(result.StopErr)
 				result.UserAnchor = r.userAnchor(a, turn, result.ProviderSessionID, "")

@@ -141,7 +141,8 @@ func TestSession_UsageTotalsPrecedeDoneAndFollowTheUnfinishedCall(t *testing.T) 
 func TestSession_GivenTheTurnIsAbandoned_ThenItsUsageStillComesOut(t *testing.T) {
 	out, in := io.Pipe()
 	s := newReadLoopSession(nil)
-	s.proc = &process{stdin: nopWriteCloser{}}
+	s.proc = exitedProcess()
+	s.proc.stdin = nopWriteCloser{}
 	s.scanner = bufio.NewScanner(out)
 	go s.readLoop()
 
