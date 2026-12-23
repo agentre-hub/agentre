@@ -710,3 +710,59 @@ func TestDaemonPlugins_RPCBindingsAndRetry(t *testing.T) {
 	_ = pluginrpc.ErrPluginNotFound // ensure package used
 	_ = handlers.ErrToolApprovalExpired
 }
+
+// Given daemonPlugins 快照中的插件开启 auto_grant 并排除 ag-excluded，
+// When  检查 ListGranted、snapshotToPluginGrant、LookupPlugin 与 HasStartingPluginForAgent，
+// Then  新 agent 被授权并保留 AutoGrant/ExcludedAgentSyncIDs，被排除 agent 不被授权。
+func TestDaemonPlugins_AutoGrantAndExcludedAgents(t *testing.T) {
+	dir := t.TempDir()
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+	st.Login("acc-1", state.AccountCredential{DeviceID: 1, AccessToken: "tok"})
+	require.NoError(t, st.Save())
+
+	mcpSrv := newTestPluginHTTPMCP(t, struct {
+		onHeader     func(r *http.Request)
+		delayInit    time.Duration
+		onEventBatch func(raw json.RawMessage)
+		withPageTool bool
+	}{})
+	sp := remoteHTTPPlugin("plg-auto", "auto", mcpSrv.URL, nil, map[string]string{"ping": "allow"}, false)
+	sp.AutoGrant = true
+	sp.ExcludedAgentSyncIDs = []string{"ag-excluded"}
+	snap := &fakePluginSnapshot{}
+	snap.Set([]syncwire.SnapshotPlugin{sp})
+
+	dp := newDaemonPlugins(daemonPluginsOptions{
+		DataDir:         dir,
+		SelfFingerprint: "fp-self",
+		State:           st,
+		Snapshot:        snap,
+		GatewayURL:      func() string { return "http://127.0.0.1:19999" },
+	})
+	t.Cleanup(func() { _ = dp.Close(context.Background()) })
+
+	// 尚未应用快照前，needsFirstTurnWait 应识别 auto_grant=true 对新 agent 生效、对被排除 agent 不生效。
+	assert.True(t, dp.needsFirstTurnWait("ag-new"))
+	assert.False(t, dp.needsFirstTurnWait("ag-excluded"))
+
+	grants := &daemonPluginGrants{dp: dp, state: st, snapshot: snap}
+	newGrants, err := grants.ListGranted(context.Background(), "ag-new")
+	require.NoError(t, err)
+	require.Len(t, newGrants, 1)
+	assert.True(t, newGrants[0].AutoGrant)
+	assert.Equal(t, []string{"ag-excluded"}, newGrants[0].ExcludedAgentSyncIDs)
+	assert.True(t, newGrants[0].GrantedTo("ag-new"))
+	assert.False(t, newGrants[0].GrantedTo("ag-excluded"))
+
+	excludedGrants, err := grants.ListGranted(context.Background(), "ag-excluded")
+	require.NoError(t, err)
+	assert.Empty(t, excludedGrants)
+
+	defs := &daemonPluginDefStore{dp: dp, state: st, snapshot: snap}
+	def, ok, err := defs.LookupPlugin(context.Background(), "plg-auto")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.True(t, def.AutoGrant)
+	assert.Equal(t, []string{"ag-excluded"}, def.ExcludedAgentSyncIDs)
+}

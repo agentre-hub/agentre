@@ -863,7 +863,7 @@ func (h *Handlers) checkFixedDeviceCallPolicy(def *PluginDefinition, agentSyncID
 	if !def.Enabled {
 		return ErrPluginDisabled
 	}
-	if !slices.Contains(def.AgentSyncIDs, agentSyncID) {
+	if !syncwire.IsPluginGrantedToAgent(def.AutoGrant, def.AgentSyncIDs, def.ExcludedAgentSyncIDs, agentSyncID) {
 		return ErrPluginAgentNotGranted
 	}
 	if mode, ok := def.ToolModes[tool]; ok && mode != "" {

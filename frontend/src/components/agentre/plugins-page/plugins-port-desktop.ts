@@ -432,6 +432,8 @@ export function mapPluginViewDto(raw: plugin_svc.PluginView): PluginView {
     placement,
     toolModes: mapToolModesDto(raw.toolModes),
     agentSyncIds: [...(raw.agentSyncIds ?? [])],
+    autoGrant: Boolean(raw.autoGrant),
+    excludedAgentSyncIds: [...(raw.excludedAgentSyncIds ?? [])],
     link: mapLinkDto(raw.link),
     devices: (raw.devices ?? []).map(mapDeviceStateDto),
     updateAvailable: mapUpdateAvailableDto(raw.updateAvailable),

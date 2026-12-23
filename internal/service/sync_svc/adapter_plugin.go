@@ -127,24 +127,33 @@ func (pluginAdapter) load(ctx context.Context, syncID string) (*outbound, error)
 	if len(agentSyncIDs) == 0 {
 		agentSyncIDs = nil
 	}
+	excludedAgentSyncIDs, err := row.GetExcludedAgentSyncIDs()
+	if err != nil {
+		return nil, err
+	}
+	if len(excludedAgentSyncIDs) == 0 {
+		excludedAgentSyncIDs = nil
+	}
 	link, err := row.GetLink()
 	if err != nil {
 		return nil, err
 	}
 	payload, err := json.Marshal(syncwire.PluginPayload{
-		Key:          row.Key,
-		Name:         row.Name,
-		Version:      row.Version,
-		Description:  row.Description,
-		Icon:         row.Icon,
-		Enabled:      row.Enabled,
-		Source:       src,
-		Manifest:     manifest,
-		Config:       cfg,
-		Placement:    placement,
-		ToolModes:    modes.ToWire(),
-		AgentSyncIDs: agentSyncIDs,
-		Link:         link,
+		Key:                  row.Key,
+		Name:                 row.Name,
+		Version:              row.Version,
+		Description:          row.Description,
+		Icon:                 row.Icon,
+		Enabled:              row.Enabled,
+		Source:               src,
+		Manifest:             manifest,
+		Config:               cfg,
+		Placement:            placement,
+		ToolModes:            modes.ToWire(),
+		AgentSyncIDs:         agentSyncIDs,
+		AutoGrant:            row.AutoGrant,
+		ExcludedAgentSyncIDs: excludedAgentSyncIDs,
+		Link:                 link,
 	})
 	if err != nil {
 		return nil, err
@@ -210,6 +219,10 @@ func (pluginAdapter) apply(ctx context.Context, in *inbound, _ map[string]int64)
 	if err := row.SetAgentSyncIDs(p.AgentSyncIDs); err != nil {
 		return err
 	}
+	row.AutoGrant = p.AutoGrant
+	if err := row.SetExcludedAgentSyncIDs(p.ExcludedAgentSyncIDs); err != nil {
+		return err
+	}
 	if err := row.SetLink(p.Link); err != nil {
 		return err
 	}
@@ -231,8 +244,8 @@ func (pluginAdapter) remove(ctx context.Context, in *inbound) error {
 	return plugin_repo.Plugin().Delete(ctx, row.ID)
 }
 
-// removeAgentFromPlugins 在 Agent 被同步墓碑删除时，从全部活跃插件的 agent_sync_ids 与
-// link.create_agent_sync_ids 中摘除该 Agent，并为受影响且归属账号的同步插件排上行更新。
+// removeAgentFromPlugins 在 Agent 被同步墓碑删除时，从全部活跃插件的 agent_sync_ids、
+// excluded_agent_sync_ids 与 link.create_agent_sync_ids 中摘除该 Agent，并为受影响且归属账号的同步插件排上行更新。
 func removeAgentFromPlugins(ctx context.Context, agentSyncID string) error {
 	if agentSyncID == "" {
 		return nil

@@ -147,7 +147,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"issue_labels":   {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 		"memories":       {"owner_kind", "owner_id", "summary", "prev_summary", "state", "changed_at", "sync_id", "sync_origin_fingerprint"},
 		"plugin_sources": {"name", "url", "ref", "status", "sync_id", "sync_origin_fingerprint"},
-		"plugins":        {"key", "name", "version", "enabled", "source_json", "manifest_json", "config_json", "placement_json", "tool_modes_json", "agent_sync_ids_json", "link_json", "local_only", "local_dir", "status", "sync_id", "sync_origin_fingerprint"},
+		"plugins":        {"key", "name", "version", "enabled", "source_json", "manifest_json", "config_json", "placement_json", "tool_modes_json", "agent_sync_ids_json", "auto_grant", "excluded_agent_sync_ids_json", "link_json", "local_only", "local_dir", "status", "sync_id", "sync_origin_fingerprint"},
 		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_apps":    {"app_id", "name", "kind", "state", "source", "source_json", "dir", "managed", "autostart", "uses_agents", "visitor_aware", "entry", "config_json", "agent_access_json"},
 		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},

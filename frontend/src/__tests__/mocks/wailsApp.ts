@@ -799,6 +799,8 @@ export const AddPlugin = windowBackedMock("AddPlugin", () =>
     placement: { mode: "session" },
     toolModes: {},
     agentSyncIds: [],
+    autoGrant: false,
+    excludedAgentSyncIds: [],
     devices: [],
   }),
 );
@@ -821,6 +823,8 @@ export const UpdatePlugin = windowBackedMock("UpdatePlugin", () =>
     placement: { mode: "session" },
     toolModes: {},
     agentSyncIds: [],
+    autoGrant: false,
+    excludedAgentSyncIds: [],
     devices: [],
   }),
 );
@@ -840,6 +844,8 @@ export const PatchPlugin = windowBackedMock("PatchPlugin", () =>
     placement: { mode: "session" },
     toolModes: {},
     agentSyncIds: [],
+    autoGrant: false,
+    excludedAgentSyncIds: [],
     devices: [],
   }),
 );

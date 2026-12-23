@@ -943,7 +943,7 @@ func (dp *daemonPlugins) needsFirstTurnWait(agentSyncID string) bool {
 	dp.mu.Unlock()
 
 	for _, sp := range plugins {
-		if !sp.Enabled || !slices.Contains(sp.AgentSyncIDs, agentSyncID) {
+		if !sp.Enabled || !syncwire.IsPluginGrantedToAgent(sp.AutoGrant, sp.AgentSyncIDs, sp.ExcludedAgentSyncIDs, agentSyncID) {
 			continue
 		}
 		if isPinnedToOtherDevice(sp.Placement, dp.selfFingerprint) {
@@ -1597,7 +1597,7 @@ func (g *daemonPluginGrants) ListGranted(_ context.Context, agentSyncID string) 
 	}
 	out := make([]plugingate.PluginGrant, 0, len(plugins))
 	for _, sp := range plugins {
-		if !slices.Contains(sp.AgentSyncIDs, agentSyncID) {
+		if !syncwire.IsPluginGrantedToAgent(sp.AutoGrant, sp.AgentSyncIDs, sp.ExcludedAgentSyncIDs, agentSyncID) {
 			continue
 		}
 		if g.dp != nil {
@@ -1635,15 +1635,17 @@ func snapshotPluginRevision(sp syncwire.SnapshotPlugin) string {
 
 func snapshotToPluginGrant(sp syncwire.SnapshotPlugin) plugingate.PluginGrant {
 	return plugingate.PluginGrant{
-		SyncID:       sp.SyncID,
-		Key:          sp.Key,
-		Name:         sp.Name,
-		Icon:         sp.Icon,
-		Version:      snapshotPluginRevision(sp),
-		Enabled:      sp.Enabled,
-		Placement:    sp.Placement,
-		ToolModes:    maps.Clone(sp.ToolModes),
-		AgentSyncIDs: slices.Clone(sp.AgentSyncIDs),
+		SyncID:               sp.SyncID,
+		Key:                  sp.Key,
+		Name:                 sp.Name,
+		Icon:                 sp.Icon,
+		Version:              snapshotPluginRevision(sp),
+		Enabled:              sp.Enabled,
+		Placement:            sp.Placement,
+		ToolModes:            maps.Clone(sp.ToolModes),
+		AgentSyncIDs:         slices.Clone(sp.AgentSyncIDs),
+		AutoGrant:            sp.AutoGrant,
+		ExcludedAgentSyncIDs: slices.Clone(sp.ExcludedAgentSyncIDs),
 	}
 }
 
@@ -1741,13 +1743,15 @@ func (s *daemonPluginDefStore) LookupPlugin(_ context.Context, syncID string) (*
 		sp = s.dp.applyLocalOverlay(sp)
 	}
 	return &pluginrpc.PluginDefinition{
-		SyncID:       sp.SyncID,
-		Key:          sp.Key,
-		Enabled:      sp.Enabled,
-		Placement:    sp.Placement,
-		Manifest:     sp.Manifest,
-		ToolModes:    maps.Clone(sp.ToolModes),
-		AgentSyncIDs: slices.Clone(sp.AgentSyncIDs),
+		SyncID:               sp.SyncID,
+		Key:                  sp.Key,
+		Enabled:              sp.Enabled,
+		Placement:            sp.Placement,
+		Manifest:             sp.Manifest,
+		ToolModes:            maps.Clone(sp.ToolModes),
+		AgentSyncIDs:         slices.Clone(sp.AgentSyncIDs),
+		AutoGrant:            sp.AutoGrant,
+		ExcludedAgentSyncIDs: slices.Clone(sp.ExcludedAgentSyncIDs),
 	}, true, nil
 }
 

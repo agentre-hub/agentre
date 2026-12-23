@@ -795,7 +795,7 @@ func TestHandlers_CallTool_ReChecksPlacementEnabledGrantAndMode(t *testing.T) {
 
 	t.Run("happy path for allowed tool and default ask tool", func(t *testing.T) {
 		t.Parallel()
-		h, ph, _, _, _, _, _, _, _, _ := newTestHandlers()
+		h, ph, _, defs, _, _, _, _, _, _ := newTestHandlers()
 
 		resp, err := h.PluginPort().CallTool(ctx, &agentrewire.PluginCallToolRequest{
 			PluginSyncId:   "plug-1",
@@ -815,6 +815,19 @@ func TestHandlers_CallTool_ReChecksPlacementEnabledGrantAndMode(t *testing.T) {
 			ArgumentsJson:  []byte(`{}`),
 			ConversationId: "conv-1",
 			AgentSyncId:    "agent-1",
+		})
+		require.NoError(t, err)
+
+		// auto_grant=true 时，不在排除列表中的新 agent 允许经固定设备转发执行。
+		defs.defs["plug-1"].AutoGrant = true
+		defs.defs["plug-1"].AgentSyncIDs = nil
+		defs.defs["plug-1"].ExcludedAgentSyncIDs = []string{"agent-blocked"}
+		_, err = h.PluginPort().CallTool(ctx, &agentrewire.PluginCallToolRequest{
+			PluginSyncId:   "plug-1",
+			Tool:           "read_repo",
+			ArgumentsJson:  []byte(`{}`),
+			ConversationId: "conv-1",
+			AgentSyncId:    "agent-brand-new",
 		})
 		require.NoError(t, err)
 	})
@@ -858,6 +871,17 @@ func TestHandlers_CallTool_ReChecksPlacementEnabledGrantAndMode(t *testing.T) {
 				name:     "agent not granted",
 				mutate:   func(*pluginrpc.PluginDefinition) {},
 				req:      &agentrewire.PluginCallToolRequest{PluginSyncId: "plug-1", Tool: "read_repo", AgentSyncId: "agent-other"},
+				wantErr:  pluginrpc.ErrPluginAgentNotGranted,
+				wantCode: pluginrpc.CodePluginAgentNotGranted,
+			},
+			{
+				name: "agent excluded under auto_grant",
+				mutate: func(d *pluginrpc.PluginDefinition) {
+					d.AutoGrant = true
+					d.AgentSyncIDs = nil
+					d.ExcludedAgentSyncIDs = []string{"agent-excluded"}
+				},
+				req:      &agentrewire.PluginCallToolRequest{PluginSyncId: "plug-1", Tool: "read_repo", AgentSyncId: "agent-excluded"},
 				wantErr:  pluginrpc.ErrPluginAgentNotGranted,
 				wantCode: pluginrpc.CodePluginAgentNotGranted,
 			},

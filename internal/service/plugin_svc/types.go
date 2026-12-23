@@ -166,24 +166,26 @@ type PluginUpdateAvailableView struct {
 }
 
 type PluginView struct {
-	SyncID          string                     `json:"syncId"`
-	Key             string                     `json:"key"`
-	Name            string                     `json:"name"`
-	Version         string                     `json:"version"`
-	Description     string                     `json:"description,omitempty"`
-	Icon            string                     `json:"icon,omitempty"`
-	Enabled         bool                       `json:"enabled"`
-	LocalOnly       bool                       `json:"localOnly,omitempty"`
-	Source          PluginOriginView           `json:"source"`
-	Manifest        PluginManifestView         `json:"manifest"`
-	Config          map[string]string          `json:"config"`
-	Placement       PluginPlacementView        `json:"placement"`
-	ToolModes       map[string]string          `json:"toolModes"`
-	AgentSyncIDs    []string                   `json:"agentSyncIds"`
-	Link            *PluginLinkView            `json:"link,omitempty"`
-	Devices         []PluginDeviceStateView    `json:"devices"`
-	UpdateAvailable *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
-	UpdatedAt       int64                      `json:"updatedAt,omitempty"`
+	SyncID               string                     `json:"syncId"`
+	Key                  string                     `json:"key"`
+	Name                 string                     `json:"name"`
+	Version              string                     `json:"version"`
+	Description          string                     `json:"description,omitempty"`
+	Icon                 string                     `json:"icon,omitempty"`
+	Enabled              bool                       `json:"enabled"`
+	LocalOnly            bool                       `json:"localOnly,omitempty"`
+	Source               PluginOriginView           `json:"source"`
+	Manifest             PluginManifestView         `json:"manifest"`
+	Config               map[string]string          `json:"config"`
+	Placement            PluginPlacementView        `json:"placement"`
+	ToolModes            map[string]string          `json:"toolModes"`
+	AgentSyncIDs         []string                   `json:"agentSyncIds"`
+	AutoGrant            bool                       `json:"autoGrant"`
+	ExcludedAgentSyncIDs []string                   `json:"excludedAgentSyncIds"`
+	Link                 *PluginLinkView            `json:"link,omitempty"`
+	Devices              []PluginDeviceStateView    `json:"devices"`
+	UpdateAvailable      *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
+	UpdatedAt            int64                      `json:"updatedAt,omitempty"`
 }
 
 type PluginDeviceOption struct {
@@ -314,12 +316,14 @@ type PluginUpdatePreview struct {
 }
 
 type PluginPatchInput struct {
-	Enabled      *bool                `json:"enabled,omitempty"`
-	Config       map[string]string    `json:"config,omitempty"`
-	Placement    *PluginPlacementView `json:"placement,omitempty"`
-	ToolModes    map[string]string    `json:"toolModes,omitempty"`
-	AgentSyncIDs *[]string            `json:"agentSyncIds,omitempty"`
-	Link         *PluginLinkView      `json:"link,omitempty"`
+	Enabled              *bool                `json:"enabled,omitempty"`
+	Config               map[string]string    `json:"config,omitempty"`
+	Placement            *PluginPlacementView `json:"placement,omitempty"`
+	ToolModes            map[string]string    `json:"toolModes,omitempty"`
+	AgentSyncIDs         *[]string            `json:"agentSyncIds,omitempty"`
+	AutoGrant            *bool                `json:"autoGrant,omitempty"`
+	ExcludedAgentSyncIDs *[]string            `json:"excludedAgentSyncIds,omitempty"`
+	Link                 *PluginLinkView      `json:"link,omitempty"`
 }
 
 type SetPluginSecretsInput struct {

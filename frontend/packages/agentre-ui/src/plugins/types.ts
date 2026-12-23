@@ -174,6 +174,8 @@ export interface PluginView {
   placement: PluginPlacementView;
   toolModes: Record<string, PluginToolMode>;
   agentSyncIds: string[];
+  autoGrant?: boolean;
+  excludedAgentSyncIds?: string[];
   link?: PluginLinkView;
   devices: PluginDeviceStateView[];
   updateAvailable?: PluginUpdateAvailableView;
@@ -325,6 +327,8 @@ export interface PluginPatchInput {
   placement?: PluginPlacementView;
   toolModes?: Record<string, PluginToolMode>;
   agentSyncIds?: string[];
+  autoGrant?: boolean;
+  excludedAgentSyncIds?: string[];
   link?: PluginLinkView;
 }
 
@@ -403,6 +407,91 @@ export function hasPluginLinkTab(plugin: PluginView): boolean {
 }
 
 /**
+ * 判断插件当前是否授权给指定 agentSyncId（与 Go 侧 syncwire.IsPluginGrantedToAgent 语义一致）。
+ * autoGrant=true 时除 excludedAgentSyncIds 外全部可用；否则仅 agentSyncIds 可用。
+ */
+export function isPluginGrantedToAgent(
+  plugin: Pick<
+    PluginView,
+    "autoGrant" | "agentSyncIds" | "excludedAgentSyncIds"
+  >,
+  agentSyncId: string,
+): boolean {
+  if (!agentSyncId) return false;
+  if (plugin.autoGrant) {
+    return !(plugin.excludedAgentSyncIds ?? []).includes(agentSyncId);
+  }
+  return (plugin.agentSyncIds ?? []).includes(agentSyncId);
+}
+
+/**
+ * 计算切换「新建的 agent 自动可用」开关后的授权补丁，确保 existingAgentSyncIds 中
+ * 每个现有 agent 的可用状态保持不变。
+ */
+export function buildAutoGrantTogglePatch(
+  plugin: Pick<
+    PluginView,
+    "autoGrant" | "agentSyncIds" | "excludedAgentSyncIds"
+  >,
+  nextAutoGrant: boolean,
+  existingAgentSyncIds: readonly string[],
+): Pick<
+  PluginPatchInput,
+  "autoGrant" | "agentSyncIds" | "excludedAgentSyncIds"
+> {
+  const uniqueAgents: string[] = [];
+  const seen = new Set<string>();
+  for (const id of existingAgentSyncIds) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    uniqueAgents.push(id);
+  }
+  if (nextAutoGrant) {
+    return {
+      autoGrant: true,
+      agentSyncIds: [],
+      excludedAgentSyncIds: uniqueAgents.filter(
+        (id) => !isPluginGrantedToAgent(plugin, id),
+      ),
+    };
+  }
+  return {
+    autoGrant: false,
+    agentSyncIds: uniqueAgents.filter((id) =>
+      isPluginGrantedToAgent(plugin, id),
+    ),
+    excludedAgentSyncIds: [],
+  };
+}
+
+/**
+ * 计算勾选或取消单个 agent 时发往 patchPlugin 的授权补丁：
+ * - autoGrant=true：修改 excludedAgentSyncIds；
+ * - autoGrant=false：修改 agentSyncIds。
+ */
+export function buildAgentGrantTogglePatch(
+  plugin: Pick<
+    PluginView,
+    "autoGrant" | "agentSyncIds" | "excludedAgentSyncIds"
+  >,
+  agentSyncId: string,
+  checked: boolean,
+): Pick<PluginPatchInput, "agentSyncIds" | "excludedAgentSyncIds"> {
+  if (plugin.autoGrant) {
+    const currentExcluded = plugin.excludedAgentSyncIds ?? [];
+    const nextExcluded = checked
+      ? currentExcluded.filter((id) => id !== agentSyncId)
+      : Array.from(new Set([...currentExcluded, agentSyncId]));
+    return { excludedAgentSyncIds: nextExcluded };
+  }
+  const currentIds = plugin.agentSyncIds ?? [];
+  const nextIds = checked
+    ? Array.from(new Set([...currentIds, agentSyncId]))
+    : currentIds.filter((id) => id !== agentSyncId);
+  return { agentSyncIds: nextIds };
+}
+
+/**
  * 插件启用着，却没有任何 Agent 能用它：没授权，或授权的 Agent 后端都不支持插件。
  * 只收发通知、没有工具的插件不需要授权，不算。
  */
@@ -419,7 +508,7 @@ export function lacksAgentAccess(
   }
   return !agents.some(
     (agent) =>
-      agent.backendSupported && plugin.agentSyncIds.includes(agent.syncId),
+      agent.backendSupported && isPluginGrantedToAgent(plugin, agent.syncId),
   );
 }
 

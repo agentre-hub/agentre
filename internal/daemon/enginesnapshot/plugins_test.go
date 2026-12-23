@@ -20,14 +20,16 @@ func TestManager_GivenSnapshotWithPlugins_WhenPulledUpdatedOrLoggedOut_ThenResol
 		{
 			SyncID: "plg-b",
 			PluginPayload: syncwire.PluginPayload{
-				Key:          "github",
-				Name:         "GitHub",
-				Version:      "1.0.0",
-				Enabled:      true,
-				Config:       map[string]string{"ORG": "agentre"},
-				Placement:    syncwire.PluginPlacement{Mode: syncwire.PluginPlacementSession},
-				ToolModes:    map[string]string{"list_prs": "allow"},
-				AgentSyncIDs: []string{"agent-1"},
+				Key:                  "github",
+				Name:                 "GitHub",
+				Version:              "1.0.0",
+				Enabled:              true,
+				Config:               map[string]string{"ORG": "agentre"},
+				Placement:            syncwire.PluginPlacement{Mode: syncwire.PluginPlacementSession},
+				ToolModes:            map[string]string{"list_prs": "allow"},
+				AgentSyncIDs:         []string{"agent-1"},
+				AutoGrant:            true,
+				ExcludedAgentSyncIDs: []string{"agent-2"},
 				Link: &syncwire.PluginLink{
 					Events:             map[string]bool{"turn.ended": true},
 					IncludeBody:        true,
@@ -72,6 +74,7 @@ func TestManager_GivenSnapshotWithPlugins_WhenPulledUpdatedOrLoggedOut_ThenResol
 	got.Config["ORG"] = "tampered"
 	got.ToolModes["list_prs"] = "off"
 	got.AgentSyncIDs[0] = "tampered"
+	got.ExcludedAgentSyncIDs[0] = "tampered"
 	got.Link.People[0].Name = "Tampered"
 	got.Link.Events["turn.ended"] = false
 
@@ -80,6 +83,8 @@ func TestManager_GivenSnapshotWithPlugins_WhenPulledUpdatedOrLoggedOut_ThenResol
 	assert.Equal(t, "agentre", again.Config["ORG"])
 	assert.Equal(t, "allow", again.ToolModes["list_prs"])
 	assert.Equal(t, "agent-1", again.AgentSyncIDs[0])
+	assert.True(t, again.AutoGrant)
+	assert.Equal(t, "agent-2", again.ExcludedAgentSyncIDs[0])
 	assert.Equal(t, "Alice", again.Link.People[0].Name)
 	assert.True(t, again.Link.Events["turn.ended"])
 

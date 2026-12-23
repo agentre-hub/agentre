@@ -544,16 +544,19 @@ func pluginEntityToGrant(row *plugin_entity.Plugin) plugingate.PluginGrant {
 	placement, _ := row.GetPlacement()
 	modes, _ := row.GetToolModes()
 	agents, _ := row.GetAgentSyncIDs()
+	excluded, _ := row.GetExcludedAgentSyncIDs()
 	return plugingate.PluginGrant{
-		SyncID:       row.SyncID,
-		Key:          row.Key,
-		Name:         row.Name,
-		Icon:         row.Icon,
-		Version:      pluginEntityRevision(row),
-		Enabled:      row.Enabled,
-		Placement:    placement,
-		ToolModes:    modes.ToWire(),
-		AgentSyncIDs: slices.Clone(agents),
+		SyncID:               row.SyncID,
+		Key:                  row.Key,
+		Name:                 row.Name,
+		Icon:                 row.Icon,
+		Version:              pluginEntityRevision(row),
+		Enabled:              row.Enabled,
+		Placement:            placement,
+		ToolModes:            modes.ToWire(),
+		AgentSyncIDs:         slices.Clone(agents),
+		AutoGrant:            row.AutoGrant,
+		ExcludedAgentSyncIDs: slices.Clone(excluded),
 	}
 }
 

@@ -326,10 +326,12 @@ func payloadCases() []payloadCase {
 					Placement:   syncwire.PluginPlacementDevice,
 					Skills:      []string{"send-msg"},
 				},
-				Config:       map[string]string{"API_BASE": "https://api.telegram.org"},
-				Placement:    syncwire.PluginPlacement{Mode: syncwire.PluginPlacementDevice, DeviceFingerprint: "sha256:box"},
-				ToolModes:    map[string]string{"send_message": "ask"},
-				AgentSyncIDs: []string{"agent-1"},
+				Config:               map[string]string{"API_BASE": "https://api.telegram.org"},
+				Placement:            syncwire.PluginPlacement{Mode: syncwire.PluginPlacementDevice, DeviceFingerprint: "sha256:box"},
+				ToolModes:            map[string]string{"send_message": "ask"},
+				AgentSyncIDs:         []string{"agent-1"},
+				AutoGrant:            true,
+				ExcludedAgentSyncIDs: []string{"agent-2"},
 				Link: &syncwire.PluginLink{
 					Events:             map[string]bool{"turn.ended": true},
 					IncludeBody:        true,
@@ -356,6 +358,7 @@ func payloadCases() []payloadCase {
 				`"config":{"API_BASE":"https://api.telegram.org"},` +
 				`"placement":{"mode":"device","device_fingerprint":"sha256:box"},` +
 				`"tool_modes":{"send_message":"ask"},"agent_sync_ids":["agent-1"],` +
+				`"auto_grant":true,"excluded_agent_sync_ids":["agent-2"],` +
 				`"link":{"events":{"turn.ended":true},"include_body":true,` +
 				`"can":{"reply":true,"approve":true,"create":true},"create_agent_sync_ids":["agent-1"],` +
 				`"default_agent_sync_id":"agent-1",` +

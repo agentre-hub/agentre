@@ -12,7 +12,13 @@ import {
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
-import type { PluginAgentOption, PluginView, PluginsPort } from "./types";
+import {
+  buildAgentGrantTogglePatch,
+  isPluginGrantedToAgent,
+  type PluginAgentOption,
+  type PluginView,
+  type PluginsPort,
+} from "./types";
 
 export type MemberPluginsPort = Pick<
   PluginsPort,
@@ -130,19 +136,14 @@ export function MemberPluginsBlock({
     inFlightWritesRef.current += 1;
     setPendingSyncIds((prev) => new Set(prev).add(plugin.syncId));
 
-    const currentIds = plugin.agentSyncIds ?? [];
-    const nextIds = next
-      ? Array.from(new Set([...currentIds, agentSyncId]))
-      : currentIds.filter((id) => id !== agentSyncId);
+    const patch = buildAgentGrantTogglePatch(plugin, agentSyncId, next);
 
     try {
-      const updated = await port.patchPlugin(plugin.syncId, {
-        agentSyncIds: nextIds,
-      });
+      const updated = await port.patchPlugin(plugin.syncId, patch);
       setPlugins((prev) =>
         prev.map((item) =>
           item.syncId === plugin.syncId
-            ? (updated ?? { ...item, agentSyncIds: nextIds })
+            ? (updated ?? { ...item, ...patch })
             : item,
         ),
       );
@@ -208,7 +209,7 @@ export function MemberPluginsBlock({
         <div className="flex flex-col gap-1 rounded-lg bg-field-fill p-1">
           {plugins.map((plugin) => {
             const checked = Boolean(
-              agentSyncId && (plugin.agentSyncIds ?? []).includes(agentSyncId),
+              agentSyncId && isPluginGrantedToAgent(plugin, agentSyncId),
             );
             const disabled =
               !effectiveBackendSupported ||

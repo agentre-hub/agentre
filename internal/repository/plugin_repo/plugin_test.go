@@ -42,9 +42,9 @@ func TestPluginRepo_CreateStampsTimesAndSyncID(t *testing.T) {
 func TestPluginRepo_UpdateWritesMutableColumnsByID(t *testing.T) {
 	ctx, mock, repo := setupPluginRepo(t)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `plugins` SET `agent_sync_ids_json`=\\?,`config_json`=\\?,`description`=\\?,`enabled`=\\?,`icon`=\\?,`key`=\\?,`link_json`=\\?,`local_dir`=\\?,`local_only`=\\?,`manifest_json`=\\?,`name`=\\?,`placement_json`=\\?,`source_json`=\\?,`status`=\\?,`sync_id`=\\?,`tool_modes_json`=\\?,`updatetime`=\\?,`version`=\\? WHERE id = \\?").
+	mock.ExpectExec("UPDATE `plugins` SET `agent_sync_ids_json`=\\?,`auto_grant`=\\?,`config_json`=\\?,`description`=\\?,`enabled`=\\?,`excluded_agent_sync_ids_json`=\\?,`icon`=\\?,`key`=\\?,`link_json`=\\?,`local_dir`=\\?,`local_only`=\\?,`manifest_json`=\\?,`name`=\\?,`placement_json`=\\?,`source_json`=\\?,`status`=\\?,`sync_id`=\\?,`tool_modes_json`=\\?,`updatetime`=\\?,`version`=\\? WHERE id = \\?").
 		WithArgs(
-			`["agent-1"]`, `{"HOST":"a"}`, "desc", false, "icon", "github-mcp", "", "", false,
+			`["agent-1"]`, true, `{"HOST":"a"}`, "desc", false, `["agent-2"]`, "icon", "github-mcp", "", "", false,
 			"{}", "GitHub", `{"mode":"session"}`, `{"type":"index"}`, consts.ACTIVE, "plg-1",
 			`{"t":"allow"}`, sqlmock.AnyArg(), "1.2.0", int64(5),
 		).
@@ -55,7 +55,7 @@ func TestPluginRepo_UpdateWritesMutableColumnsByID(t *testing.T) {
 		ID: 5, Key: "github-mcp", Name: "GitHub", Version: "1.2.0", Description: "desc", Icon: "icon",
 		Enabled: false, SourceJSON: `{"type":"index"}`, ManifestJSON: "{}", ConfigJSON: `{"HOST":"a"}`,
 		PlacementJSON: `{"mode":"session"}`, ToolModesJSON: `{"t":"allow"}`,
-		AgentSyncIDsJSON: `["agent-1"]`, Status: consts.ACTIVE,
+		AgentSyncIDsJSON: `["agent-1"]`, AutoGrant: true, ExcludedAgentSyncIDsJSON: `["agent-2"]`, Status: consts.ACTIVE,
 	}
 	p.SyncID = "plg-1"
 	require.NoError(t, repo.Update(ctx, p))

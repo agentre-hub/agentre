@@ -72,10 +72,40 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 			return nil, err
 		}
 	}
-	if patch.AgentSyncIDs != nil {
-		if err := row.SetAgentSyncIDs(dedupeNonEmpty(*patch.AgentSyncIDs)); err != nil {
+	if patch.AutoGrant != nil && *patch.AutoGrant != row.AutoGrant && patch.AgentSyncIDs == nil && patch.ExcludedAgentSyncIDs == nil {
+		// 单独切换 auto_grant 开关时按现有全部 agent 折叠或展开列表，保持既有 agent 的可用状态不变。
+		existingAgentIDs, err := s.listAllAgentSyncIDs(ctx)
+		if err != nil {
 			s.rowMu.Unlock()
 			return nil, err
+		}
+		curAgents, _ := row.GetAgentSyncIDs()
+		curExcluded, _ := row.GetExcludedAgentSyncIDs()
+		nextAgents, nextExcluded := syncwire.TogglePluginAutoGrant(row.AutoGrant, curAgents, curExcluded, *patch.AutoGrant, existingAgentIDs)
+		row.AutoGrant = *patch.AutoGrant
+		if err := row.SetAgentSyncIDs(nextAgents); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+		if err := row.SetExcludedAgentSyncIDs(nextExcluded); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+	} else {
+		if patch.AutoGrant != nil {
+			row.AutoGrant = *patch.AutoGrant
+		}
+		if patch.AgentSyncIDs != nil {
+			if err := row.SetAgentSyncIDs(dedupeNonEmpty(*patch.AgentSyncIDs)); err != nil {
+				s.rowMu.Unlock()
+				return nil, err
+			}
+		}
+		if patch.ExcludedAgentSyncIDs != nil {
+			if err := row.SetExcludedAgentSyncIDs(dedupeNonEmpty(*patch.ExcludedAgentSyncIDs)); err != nil {
+				s.rowMu.Unlock()
+				return nil, err
+			}
 		}
 	}
 	if patch.Link != nil {
@@ -306,6 +336,23 @@ func (s *Service) ListDevices(ctx context.Context) ([]PluginDeviceOption, error)
 	return s.loadDeviceSnapshot(ctx).devices, nil
 }
 
+func (s *Service) listAllAgentSyncIDs(ctx context.Context) ([]string, error) {
+	if s.agentsRepo == nil {
+		return nil, nil
+	}
+	agents, err := s.agentsRepo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(agents))
+	for _, a := range agents {
+		if a != nil && a.SyncID != "" {
+			out = append(out, a.SyncID)
+		}
+	}
+	return out, nil
+}
+
 // ListAgents 列出可授权插件的全部 agent 及各自后端是否支持 MCP 插件工具。
 func (s *Service) ListAgents(ctx context.Context) ([]PluginAgentOption, error) {
 	if s.agentsRepo == nil {
@@ -378,6 +425,10 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 	if agents == nil {
 		agents = []string{}
 	}
+	excluded, _ := row.GetExcludedAgentSyncIDs()
+	if excluded == nil {
+		excluded = []string{}
+	}
 	link, _ := row.GetLink()
 
 	s.updatesMu.RLock()
@@ -414,15 +465,17 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 			LocalOnly:    row.LocalOnly,
 			Official:     src.SourceSyncID == OfficialSourceSyncID || isOfficialURL(src.URL, s.officialSourceURL),
 		},
-		Manifest:        manifestToView(manifest),
-		Config:          cfg,
-		Placement:       PluginPlacementView{Mode: placement.Mode, DeviceFingerprint: placement.DeviceFingerprint},
-		ToolModes:       toolModes,
-		AgentSyncIDs:    agents,
-		Link:            linkToView(link),
-		Devices:         s.buildPluginDevicesViewWithSnapshot(ctx, row, snap),
-		UpdateAvailable: updateView,
-		UpdatedAt:       row.Updatetime,
+		Manifest:             manifestToView(manifest),
+		Config:               cfg,
+		Placement:            PluginPlacementView{Mode: placement.Mode, DeviceFingerprint: placement.DeviceFingerprint},
+		ToolModes:            toolModes,
+		AgentSyncIDs:         agents,
+		AutoGrant:            row.AutoGrant,
+		ExcludedAgentSyncIDs: excluded,
+		Link:                 linkToView(link),
+		Devices:              s.buildPluginDevicesViewWithSnapshot(ctx, row, snap),
+		UpdateAvailable:      updateView,
+		UpdatedAt:            row.Updatetime,
 	}
 }
 

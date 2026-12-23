@@ -1654,3 +1654,54 @@ func TestApproval_AlwaysFallsBackToSessionWhenPersistFails(t *testing.T) {
 	}
 	assert.Equal(t, 1, apv.count())
 }
+
+// Given 插件开启 auto_grant 且排除了 ag-blocked，
+// When  新 agent 与被排除 agent 分别构建会话并调用工具，
+// Then  新 agent 自动获得授权，被排除 agent 不被授权且工具调用被拒绝。
+func TestGate_GivenAutoGrantWithExclusion_ThenAllowsNewAgentAndDeniesExcluded(t *testing.T) {
+	host := newFakeHost()
+	host.statuses["plg-auto"] = pluginhost.Status{
+		SyncID: "plg-auto", Key: "auto", State: pluginhost.StateReady, Tools: []pluginhost.Tool{{Name: "run"}},
+	}
+	grants := newFakeGrants(PluginGrant{
+		SyncID:               "plg-auto",
+		Key:                  "auto",
+		Enabled:              true,
+		AutoGrant:            true,
+		ExcludedAgentSyncIDs: []string{"ag-blocked"},
+		ToolModes:            map[string]string{"run": ToolModeAllow},
+	})
+	g := New(Options{Host: host, Grants: grants})
+	g.SetGatewayBaseURL("http://127.0.0.1:9000")
+
+	// 未在列表中的新 agent 自动可用。
+	specsNew, _ := g.BuildTurnMCP(context.Background(), Session{
+		AgentSyncID: "ag-brand-new", AgentID: 1, SessionID: 30, ConversationID: "conv-auto-new", BackendSupportsMCP: true,
+	})
+	require.Len(t, specsNew, 1)
+	tok := strings.TrimPrefix(specsNew[0].Headers["Authorization"], "Bearer ")
+	w := rpcPost(t, g.Handler(), "/mcp/plugin/plg-auto", tok, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "run"},
+	})
+	assert.False(t, decodeCallEnvelope(t, w).Result.IsError)
+
+	// 被排除的 agent 不获得该插件的 MCP 服务。
+	specsBlocked, _ := g.BuildTurnMCP(context.Background(), Session{
+		AgentSyncID: "ag-blocked", AgentID: 2, SessionID: 31, ConversationID: "conv-auto-blocked", BackendSupportsMCP: true,
+	})
+	assert.Empty(t, specsBlocked)
+
+	// 实时把 ag-brand-new 加入排除表后，旧令牌下一次调用立刻被拒。
+	grants.Set(PluginGrant{
+		SyncID:               "plg-auto",
+		Key:                  "auto",
+		Enabled:              true,
+		AutoGrant:            true,
+		ExcludedAgentSyncIDs: []string{"ag-blocked", "ag-brand-new"},
+		ToolModes:            map[string]string{"run": ToolModeAllow},
+	})
+	w2 := rpcPost(t, g.Handler(), "/mcp/plugin/plg-auto", tok, map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "run"},
+	})
+	assert.True(t, decodeCallEnvelope(t, w2).Result.IsError)
+}

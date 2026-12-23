@@ -78,6 +78,51 @@ describe("MemberPluginsBlock", () => {
     expect(linearCheckbox.getAttribute("aria-checked")).toBe("false");
   });
 
+  it("Given an autoGrant=true plugin, When toggling checkboxes in MemberPluginsBlock, Then patchPlugin updates excludedAgentSyncIds", async () => {
+    const autoPlugin: PluginView = {
+      ...sampleGithubPlugin,
+      syncId: "plg-auto",
+      name: "AutoPlugin",
+      autoGrant: true,
+      agentSyncIds: [],
+      excludedAgentSyncIds: ["agent-other"],
+    };
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [autoPlugin]),
+      listAgents: vi.fn(async () => sampleAgents),
+      patchPlugin: vi.fn(async (_syncId, patch) => ({
+        ...autoPlugin,
+        ...patch,
+      })),
+    });
+
+    render(<MemberPluginsBlock port={port} agentSyncId="agent-1" />);
+
+    const block = await screen.findByTestId("member-plugins-block");
+    const cb = await within(block).findByRole("checkbox", {
+      name: /AutoPlugin/,
+    });
+    expect(cb.getAttribute("aria-checked")).toBe("true");
+
+    // 取消勾选：把 agent-1 加入 excludedAgentSyncIds，保留其他已排除成员。
+    fireEvent.click(cb);
+    await waitFor(() => {
+      expect(port.patchPlugin).toHaveBeenCalledWith("plg-auto", {
+        excludedAgentSyncIds: ["agent-other", "agent-1"],
+      });
+    });
+    expect(cb.getAttribute("aria-checked")).toBe("false");
+
+    // 再次勾选：只把 agent-1 移出 excludedAgentSyncIds。
+    fireEvent.click(cb);
+    await waitFor(() => {
+      expect(port.patchPlugin).toHaveBeenCalledWith("plg-auto", {
+        excludedAgentSyncIds: ["agent-other"],
+      });
+    });
+    expect(cb.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("Given no installed plugins, When loaded, Then it shows the empty state notice", async () => {
     const port: MemberPluginsPort = {
       listPlugins: vi.fn(async () => []),

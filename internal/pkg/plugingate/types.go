@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
@@ -90,23 +89,22 @@ type Notice struct {
 
 // PluginGrant 是单条插件定义的实时只读视图（由宿主的 Grants 端口提供）。
 type PluginGrant struct {
-	SyncID       string
-	Key          string
-	Name         string
-	Icon         string
-	Version      string
-	Enabled      bool
-	Placement    syncwire.PluginPlacement
-	ToolModes    map[string]string
-	AgentSyncIDs []string
+	SyncID               string
+	Key                  string
+	Name                 string
+	Icon                 string
+	Version              string
+	Enabled              bool
+	Placement            syncwire.PluginPlacement
+	ToolModes            map[string]string
+	AgentSyncIDs         []string
+	AutoGrant            bool
+	ExcludedAgentSyncIDs []string
 }
 
 // GrantedTo 报告该插件当前是否授权给指定 agentSyncID。
 func (g PluginGrant) GrantedTo(agentSyncID string) bool {
-	if agentSyncID == "" {
-		return false
-	}
-	return slices.Contains(g.AgentSyncIDs, agentSyncID)
+	return syncwire.IsPluginGrantedToAgent(g.AutoGrant, g.AgentSyncIDs, g.ExcludedAgentSyncIDs, agentSyncID)
 }
 
 // ModeFor 返回指定工具当前的权限档位，未知工具缺省为 ToolModeAsk。

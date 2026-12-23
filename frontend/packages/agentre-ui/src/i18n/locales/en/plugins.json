@@ -102,6 +102,8 @@
     },
     "grants": {
       "heading": "Agents with access",
+      "autoGrant": "New agents can use it automatically",
+      "autoGrantDescription": "Switching does not affect existing agents",
       "nobody": "No agent can use it yet",
       "empty": "No agents available.",
       "unsupportedBackend": "This backend does not support plugins"

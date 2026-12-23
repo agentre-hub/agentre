@@ -129,6 +129,8 @@ func samplePluginRow(t *testing.T) plugin_entity.Plugin {
 		"delete_msg":   plugin_entity.ToolModeAsk,
 	}))
 	require.NoError(t, p.SetAgentSyncIDs([]string{"agent-1", "agent-2"}))
+	p.AutoGrant = true
+	require.NoError(t, p.SetExcludedAgentSyncIDs([]string{"agent-3"}))
 	require.NoError(t, p.SetLink(&plugin_entity.Link{
 		Events:             map[string]bool{"turn.ended": true},
 		IncludeBody:        true,
@@ -169,6 +171,8 @@ func TestPluginAdapter_LoadAndApplyRoundTrip(t *testing.T) {
 		assert.Equal(t, "sha256:dev1", p.Placement.DeviceFingerprint)
 		assert.Equal(t, map[string]string{"send_message": "allow", "delete_msg": "ask"}, p.ToolModes)
 		assert.Equal(t, []string{"agent-1", "agent-2"}, p.AgentSyncIDs)
+		assert.True(t, p.AutoGrant)
+		assert.Equal(t, []string{"agent-3"}, p.ExcludedAgentSyncIDs)
 		require.NotNil(t, p.Link)
 		assert.Equal(t, []string{"agent-1"}, p.Link.CreateAgentSyncIDs)
 		assert.Len(t, p.Link.People, 1)
@@ -191,6 +195,10 @@ func TestPluginAdapter_LoadAndApplyRoundTrip(t *testing.T) {
 		assert.Equal(t, "plg-1", landed.SyncID)
 		assert.False(t, landed.LocalOnly)
 		assert.Empty(t, landed.LocalDir)
+		assert.True(t, landed.AutoGrant)
+		excluded, err := landed.GetExcludedAgentSyncIDs()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"agent-3"}, excluded)
 		modes, err := landed.GetToolModes()
 		require.NoError(t, err)
 		assert.Equal(t, plugin_entity.ToolModeAllow, modes["send_message"])

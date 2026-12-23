@@ -504,6 +504,9 @@ func (s *Service) prepareRemotePlugin(req AddPluginInput) (*plugin_entity.Plugin
 	if err := row.SetAgentSyncIDs([]string{}); err != nil {
 		return nil, nil, err
 	}
+	if err := row.SetExcludedAgentSyncIDs([]string{}); err != nil {
+		return nil, nil, err
+	}
 	return row, secretVals, nil
 }
 
@@ -576,6 +579,9 @@ func (s *Service) prepareCommandPlugin(req AddPluginInput) (*plugin_entity.Plugi
 		return nil, nil, err
 	}
 	if err := row.SetAgentSyncIDs([]string{}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetExcludedAgentSyncIDs([]string{}); err != nil {
 		return nil, nil, err
 	}
 	return row, secretVals, nil
@@ -714,6 +720,9 @@ func buildPluginRowFromFetched(
 		return nil, err
 	}
 	if err := row.SetAgentSyncIDs([]string{}); err != nil {
+		return nil, err
+	}
+	if err := row.SetExcludedAgentSyncIDs([]string{}); err != nil {
 		return nil, err
 	}
 	if len(manifest.Events) > 0 || len(manifest.Callbacks) > 0 {

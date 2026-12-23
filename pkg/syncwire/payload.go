@@ -682,19 +682,21 @@ type PluginSourcePayload struct {
 
 // PluginPayload 是 kind=plugin 的载荷：已安装插件的同步定义（不含任何密钥值）。
 type PluginPayload struct {
-	Key          string            `json:"key"`
-	Name         string            `json:"name"`
-	Version      string            `json:"version,omitempty"`
-	Description  string            `json:"description,omitempty"`
-	Icon         string            `json:"icon,omitempty"`
-	Enabled      bool              `json:"enabled"`
-	Source       PluginSourceRef   `json:"source"`
-	Manifest     PluginManifest    `json:"manifest"`
-	Config       map[string]string `json:"config,omitempty"`
-	Placement    PluginPlacement   `json:"placement"`
-	ToolModes    map[string]string `json:"tool_modes,omitempty"`
-	AgentSyncIDs []string          `json:"agent_sync_ids,omitempty"`
-	Link         *PluginLink       `json:"link,omitempty"`
+	Key                  string            `json:"key"`
+	Name                 string            `json:"name"`
+	Version              string            `json:"version,omitempty"`
+	Description          string            `json:"description,omitempty"`
+	Icon                 string            `json:"icon,omitempty"`
+	Enabled              bool              `json:"enabled"`
+	Source               PluginSourceRef   `json:"source"`
+	Manifest             PluginManifest    `json:"manifest"`
+	Config               map[string]string `json:"config,omitempty"`
+	Placement            PluginPlacement   `json:"placement"`
+	ToolModes            map[string]string `json:"tool_modes,omitempty"`
+	AgentSyncIDs         []string          `json:"agent_sync_ids,omitempty"`
+	AutoGrant            bool              `json:"auto_grant,omitempty"`
+	ExcludedAgentSyncIDs []string          `json:"excluded_agent_sync_ids,omitempty"`
+	Link                 *PluginLink       `json:"link,omitempty"`
 }
 
 // PluginSourceRef 描述插件的安装来源；跨机引用市场来源用 SourceSyncID。

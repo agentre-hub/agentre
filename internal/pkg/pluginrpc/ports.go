@@ -16,13 +16,15 @@ import (
 // PluginDefinition 是本机已同步到的单个插件定义视图（不含任何密钥值），
 // 供处理器校验插件存在性、密钥键名声明、放置归属、启用状态、agent 授权与工具档位。
 type PluginDefinition struct {
-	SyncID       string
-	Key          string
-	Enabled      bool
-	Placement    syncwire.PluginPlacement
-	Manifest     syncwire.PluginManifest
-	ToolModes    map[string]string
-	AgentSyncIDs []string
+	SyncID               string
+	Key                  string
+	Enabled              bool
+	Placement            syncwire.PluginPlacement
+	Manifest             syncwire.PluginManifest
+	ToolModes            map[string]string
+	AgentSyncIDs         []string
+	AutoGrant            bool
+	ExcludedAgentSyncIDs []string
 }
 
 // ToolCallRequest 描述一次跨设备转发的插件工具调用请求。

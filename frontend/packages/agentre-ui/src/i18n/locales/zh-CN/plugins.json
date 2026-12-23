@@ -102,6 +102,8 @@
     },
     "grants": {
       "heading": "哪些 Agent 可以用",
+      "autoGrant": "新建的 agent 自动可用",
+      "autoGrantDescription": "切换不影响现有 agent",
       "nobody": "还没有 Agent 能用",
       "empty": "还没有可授权的 Agent。",
       "unsupportedBackend": "这个后端不支持插件"

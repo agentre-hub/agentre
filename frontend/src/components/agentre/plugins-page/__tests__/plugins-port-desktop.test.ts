@@ -66,6 +66,8 @@ describe("createDesktopPluginsPort", () => {
         placement: { mode: "session" },
         toolModes: {},
         agentSyncIds: [],
+        autoGrant: true,
+        excludedAgentSyncIds: ["agent-2"],
         updateAvailable: {
           version: "1.1.0",
           commit: "abcdef1234567",
@@ -105,6 +107,8 @@ describe("createDesktopPluginsPort", () => {
     const list = await port.listPlugins();
 
     expect(list).toHaveLength(1);
+    expect(list[0].autoGrant).toBe(true);
+    expect(list[0].excludedAgentSyncIds).toEqual(["agent-2"]);
     const [mac, linux, nas] = list[0].devices;
     expect(mac.state).toBe("stopped");
     expect(mac.reasonCode).toBe("starting");

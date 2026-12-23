@@ -465,6 +465,7 @@ func cloneSnapshotPlugin(in syncwire.SnapshotPlugin) syncwire.SnapshotPlugin {
 	out.Config = maps.Clone(in.Config)
 	out.ToolModes = maps.Clone(in.ToolModes)
 	out.AgentSyncIDs = slices.Clone(in.AgentSyncIDs)
+	out.ExcludedAgentSyncIDs = slices.Clone(in.ExcludedAgentSyncIDs)
 	out.Manifest = clonePluginManifest(in.Manifest)
 	if in.Link != nil {
 		link := *in.Link

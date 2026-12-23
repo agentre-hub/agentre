@@ -56,14 +56,17 @@ func (a *rpcPluginStoreAdapter) LookupPlugin(ctx context.Context, syncID string)
 	placement, _ := row.GetPlacement()
 	modes, _ := row.GetToolModes()
 	agents, _ := row.GetAgentSyncIDs()
+	excluded, _ := row.GetExcludedAgentSyncIDs()
 	return &pluginrpc.PluginDefinition{
-		SyncID:       row.SyncID,
-		Key:          row.Key,
-		Enabled:      row.Enabled,
-		Placement:    placement,
-		Manifest:     manifest,
-		ToolModes:    modes.ToWire(),
-		AgentSyncIDs: slices.Clone(agents),
+		SyncID:               row.SyncID,
+		Key:                  row.Key,
+		Enabled:              row.Enabled,
+		Placement:            placement,
+		Manifest:             manifest,
+		ToolModes:            modes.ToWire(),
+		AgentSyncIDs:         slices.Clone(agents),
+		AutoGrant:            row.AutoGrant,
+		ExcludedAgentSyncIDs: slices.Clone(excluded),
 	}, true, nil
 }
 
