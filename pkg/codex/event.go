@@ -26,6 +26,10 @@ const (
 	EventError               EventKind = "error"
 	EventPromptSuggestion    EventKind = "prompt_suggestion"
 	EventSessionTitleChanged EventKind = "session_title_changed"
+	// 子代理(见 AgentEvent)。它的步骤仍是 EventPreToolUse / EventPostToolUse,带上 Agent。
+	EventAgentStarted  EventKind = "agent_started"
+	EventAgentProgress EventKind = "agent_progress"
+	EventAgentFinished EventKind = "agent_finished"
 )
 
 type ToolSource string
@@ -109,10 +113,12 @@ type PlanStep struct {
 }
 
 type Event struct {
-	Kind             EventKind
-	SessionID        string
-	Text             string
-	Tool             *ToolEvent
+	Kind      EventKind
+	SessionID string
+	Text      string
+	Tool      *ToolEvent
+	// Agent 非空表示这条事件属于一个子代理,不是主线的。
+	Agent            *AgentEvent
 	Approval         *ApprovalRequestEvent
 	RequestUserInput *RequestUserInputEvent
 	RequestResolved  *RequestResolvedEvent

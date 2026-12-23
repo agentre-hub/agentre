@@ -14,6 +14,7 @@ import (
 func (s *Stream) drain(ctx context.Context) {
 	defer close(s.events)
 	defer s.emitChildCalls()
+	defer s.emitAgentEvents(true)
 	defer s.clearActiveTurn()
 	defer s.closeOnce.Do(func() {
 		if s.closeAppOnDrain {
@@ -64,6 +65,8 @@ func (s *Stream) drain(ctx context.Context) {
 			}
 		case <-s.tracker().signaled():
 			s.emitChildCalls()
+		case <-s.agentSignal():
+			s.emitAgentEvents(false)
 		case <-s.interruptSignal:
 			if interruptTimer == nil {
 				interruptTimer = time.NewTimer(s.interruptGrace())
@@ -261,6 +264,9 @@ func (s *Stream) handleItemStarted(n appNotification, raw json.RawMessage, preSe
 			return
 		}
 	}
+	if s.emitAgentItem(item, false) {
+		return
+	}
 	s.emitPreToolUseIfMissing(item, raw, preSeen)
 }
 
@@ -274,6 +280,9 @@ func (s *Stream) handleItemCompleted(n appNotification, raw json.RawMessage, pre
 		return
 	}
 	if item.ID != "" && !s.markItemCompleted(item.ID) {
+		return
+	}
+	if s.emitAgentItem(item, true) {
 		return
 	}
 	switch item.Type {
@@ -295,30 +304,16 @@ func (s *Stream) handleItemCompleted(n appNotification, raw json.RawMessage, pre
 		s.emit(Event{
 			Kind:      EventPostToolUse,
 			SessionID: s.SessionID(),
-			Tool: &ToolEvent{
-				ID:       item.ID,
-				Name:     toolNameForItem(item),
-				Input:    toolInputForItem(item),
-				Response: toolResponseForItem(item),
-				Err:      toolErrForItem(item),
-				Source:   toolSourceForItem(item),
-			},
-			Raw: raw,
+			Tool:      postToolEvent(item),
+			Raw:       raw,
 		})
 	default:
 		if _, startedAsTool := preSeen[item.ID]; startedAsTool {
 			s.emit(Event{
 				Kind:      EventPostToolUse,
 				SessionID: s.SessionID(),
-				Tool: &ToolEvent{
-					ID:       item.ID,
-					Name:     toolNameForItem(item),
-					Input:    toolInputForItem(item),
-					Response: toolResponseForItem(item),
-					Err:      toolErrForItem(item),
-					Source:   toolSourceForItem(item),
-				},
-				Raw: raw,
+				Tool:      postToolEvent(item),
+				Raw:       raw,
 			})
 		}
 	}
@@ -396,13 +391,8 @@ func (s *Stream) emitPreToolUseIfMissing(item *appThreadItem, raw json.RawMessag
 	s.emit(Event{
 		Kind:      EventPreToolUse,
 		SessionID: s.SessionID(),
-		Tool: &ToolEvent{
-			ID:     item.ID,
-			Name:   toolNameForItem(item),
-			Input:  toolInputForItem(item),
-			Source: toolSourceForItem(item),
-		},
-		Raw: raw,
+		Tool:      preToolEvent(item),
+		Raw:       raw,
 	})
 }
 

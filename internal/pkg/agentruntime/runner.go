@@ -799,4 +799,23 @@ type SubagentActivity struct {
 	ProcessID ProcessID
 }
 
+// SubagentCardSource 由「子代理比派出它的那一轮活得久,而且轮外的进展不走自主续轮」的 runtime
+// 实现(codex)。派出子代理的那一轮里,卡片的一切照常随那一轮的事件流走;那条流关闭之后,同一批
+// 卡片的步骤、进展、收尾与重新叫起从这里交出。
+//
+// 每个进程的更新只交给一个订阅者:会话没有驻留进程、或它的更新已有人在收时返回 nil。进程退出并
+// 交完最后的收尾之后 channel 关闭。消费方可以慢,不会挡住读进程输出。
+type SubagentCardSource interface {
+	SubagentCardUpdates(sessionID int64) <-chan SubagentCardUpdate
+}
+
+// SubagentCardUpdate 是一张卡片按发生顺序的一批事件:SubagentStarted / Progress / Done 与挂在它
+// 下面的 ToolCall / ToolResult。
+//
+// 派出它的那条流虽已关闭,宿主可能还没处理完那一轮:找不到卡片时要等那一轮落库再找。
+type SubagentCardUpdate struct {
+	ToolCallID string
+	Events     []Event
+}
+
 // Errors live in errors.go; registry / RuntimeFor / RegisterRuntime / SwapRuntimeForTest live in registry.go.

@@ -101,6 +101,35 @@ func (a *cxClientAdapter) TakeChildCalls() []codex.ModelCall {
 	return sess.TakeChildCalls()
 }
 
+// AgentSignal / TakeAgentEvents / InterruptAgent 是子代理的会话级口子(见 codex.Session);会话
+// 还没打开时没有信号、没有数据,也没有可停的子代理。
+func (a *cxClientAdapter) AgentSignal() <-chan struct{} {
+	if sess := a.session(); sess != nil {
+		return sess.AgentSignal()
+	}
+	return nil
+}
+
+func (a *cxClientAdapter) TakeAgentEvents() []codex.Event {
+	if sess := a.session(); sess != nil {
+		return sess.TakeAgentEvents()
+	}
+	return nil
+}
+
+func (a *cxClientAdapter) InterruptAgent(ctx context.Context, threadID string) error {
+	if sess := a.session(); sess != nil {
+		return sess.InterruptAgent(ctx, threadID)
+	}
+	return codex.ErrNoActiveTurn
+}
+
+func (a *cxClientAdapter) session() *codex.Session {
+	a.streamMu.Lock()
+	defer a.streamMu.Unlock()
+	return a.sess
+}
+
 func (a *cxClientAdapter) SessionEvents() <-chan codex.Event {
 	a.streamMu.Lock()
 	sess := a.sess

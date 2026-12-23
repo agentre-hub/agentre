@@ -23,8 +23,12 @@ import (
 //   - EventPlanUpdated → 直接 emit PlanUpdated{Plan: canonical.PlanUpdate}
 //     (新 sealed Event,不走 ToolCall 路径)
 //   - EventRequestUserInput → emit UserAskRequest(已结构化,不带 ToolCall canonical)
-//   - 其它工具(command_execution / collabAgent / 自定义)走 raw ToolCall 路径
+//   - 子代理的事件(ev.Agent 非空)→ 子代理卡,见 translateAgent
+//   - 其它工具(command_execution / 自定义)走 raw ToolCall 路径
 func translate(ev codex.Event) (events []agentruntime.Event, usage *provider.Usage, stopErr error) {
+	if ev.Agent != nil {
+		return translateAgent(ev), nil, nil
+	}
 	switch ev.Kind {
 	case codex.EventTextDelta:
 		events = append(events, agentruntime.TextDelta{Text: ev.Text})
@@ -32,22 +36,11 @@ func translate(ev codex.Event) (events []agentruntime.Event, usage *provider.Usa
 		events = append(events, agentruntime.ThinkingDelta{Text: ev.Text})
 	case codex.EventPreToolUse:
 		if ev.Tool != nil {
-			events = append(events, agentruntime.ToolCall{
-				ID:        ev.Tool.ID,
-				Name:      ev.Tool.Name,
-				Input:     ev.Tool.Input,
-				Canonical: recognizeCanonical(ev.Tool.Name, ev.Tool.Input),
-				Cwd:       commandCwd(ev.Tool.Name, ev.Tool.Input),
-			})
+			events = append(events, toolCallOf(ev.Tool, ""))
 		}
 	case codex.EventPostToolUse:
 		if ev.Tool != nil {
-			events = append(events, agentruntime.ToolResult{
-				ToolCallID: ev.Tool.ID,
-				Content:    string(ev.Tool.Response),
-				IsError:    ev.Tool.Err != nil,
-				Cwd:        commandCwd(ev.Tool.Name, ev.Tool.Input),
-			})
+			events = append(events, toolResultOf(ev.Tool, ""))
 		}
 	case codex.EventRequestUserInput:
 		if ev.RequestUserInput != nil {
@@ -136,6 +129,27 @@ func translate(ev codex.Event) (events []agentruntime.Event, usage *provider.Usa
 		usage = &u
 	}
 	return
+}
+
+func toolCallOf(tool *codex.ToolEvent, parentToolCallID string) agentruntime.ToolCall {
+	return agentruntime.ToolCall{
+		ID:               tool.ID,
+		Name:             tool.Name,
+		Input:            tool.Input,
+		Canonical:        recognizeCanonical(tool.Name, tool.Input),
+		ParentToolCallID: parentToolCallID,
+		Cwd:              commandCwd(tool.Name, tool.Input),
+	}
+}
+
+func toolResultOf(tool *codex.ToolEvent, parentToolCallID string) agentruntime.ToolResult {
+	return agentruntime.ToolResult{
+		ToolCallID:       tool.ID,
+		Content:          string(tool.Response),
+		IsError:          tool.Err != nil,
+		ParentToolCallID: parentToolCallID,
+		Cwd:              commandCwd(tool.Name, tool.Input),
+	}
 }
 
 func attachPlanModeActions(ev agentruntime.Event, collaborationMode string) agentruntime.Event {

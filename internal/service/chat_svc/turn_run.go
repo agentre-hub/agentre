@@ -95,6 +95,32 @@ type turnRun struct {
 	// 收口(transcriptClosed)到落库之间,别处对这条消息的定向写入会被收尾那一发整条覆盖
 	// 掉;父轮结束后还要往原消息里写的(agrctl send 绑定的卡,ctl_subagent.go)等它再写。
 	persisted chan struct{}
+	// ended 在这一轮收完尾(落库、会话状态、后台卡登记都写下)之后关闭(由 mu 守,惰性创建),
+	// 见 markOver。
+	ended     chan struct{}
+	endedOnce sync.Once
+}
+
+// over 交回「这一轮已收完尾」的信号。
+func (t *turnRun) over() <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.overLocked()
+}
+
+// markOver 发出 over,可重复调用。自动接续的下一轮在这一轮的收尾里跑,所以要在它开始之前调,
+// 不能只靠 runTurn 返回。
+func (t *turnRun) markOver() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.endedOnce.Do(func() { close(t.overLocked()) })
+}
+
+func (t *turnRun) overLocked() chan struct{} {
+	if t.ended == nil {
+		t.ended = make(chan struct{})
+	}
+	return t.ended
 }
 
 // eventOrigin 返回当前轮次的插件事件归属（线程安全）。
@@ -160,6 +186,7 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	// 才收。必须先于 watcher 登记:watcher 的那份消费挂在这里建出的条目上。
 	t.watchProcessExit()
 	t.svc.observeBackgroundWork(t.sess.ID, t.runner)
+	t.svc.followSubagentCards(t.sess.ID, t.runner)
 	// runtime 若支持「自主续轮」(claudecode / remote claudecode 在 run_in_background
 	// 任务完成后**自主**跑一轮),惰性起每会话 watcher 把它落成纯 assistant 轮。session
 	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;按会话 + 进程
@@ -765,6 +792,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 		})
 	}
 
+	t.markOver()
 	if len(pending) > 0 {
 		next := &leftoverTurn{
 			svc: t.svc, sess: t.sess, a: t.a, be: t.be, prov: t.prov, runner: t.runner,
