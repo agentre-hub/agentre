@@ -24,6 +24,13 @@ export type IdentifiedSegment<TRef = unknown> =
 /** 接管项 → 已经出现过几段。 */
 export type SurfaceCounts = ReadonlyMap<string, number>;
 
+/** 一段被接管内容在当前对话里的位置键（不含摘要，供对话内存索引）。 */
+export function surfaceSlotKey(
+  identity: Pick<SurfaceIdentity, "message" | "surface" | "index">,
+): string {
+  return `${identity.message}:${identity.surface}:${identity.index}`;
+}
+
 function surfaceOf(segment: SurfaceMatchSegment): string {
   return `${segment.placement}:${segment.name}`;
 }

@@ -28,6 +28,7 @@ import {
   decodePluginPageResultJson,
   localizePluginPageError,
 } from "@/lib/plugin-page-errors";
+import { createDesktopSurfaceDraftsPort } from "@/lib/surface-drafts";
 
 import { CallPluginPage } from "../../../../wailsjs/go/app/App";
 import { plugin_svc } from "../../../../wailsjs/go/models";
@@ -118,6 +119,12 @@ export function usePeerTranscriptPorts({
     };
   }, [connected, conversationId, fingerprint, key, t]);
 
+  const surfaceDrafts = React.useMemo(
+    () =>
+      createDesktopSurfaceDraftsPort(`peer:${fingerprint}:${conversationId}`),
+    [fingerprint, conversationId],
+  );
+
   return React.useMemo<TranscriptPorts>(() => {
     // store 的提交口把失败折成 { error } 交回而不是 reject；卡片的失败态（不锁卡、
     // 回滚乐观更新）只认 reject，在这里还原。
@@ -164,6 +171,7 @@ export function usePeerTranscriptPorts({
       resolveExecApproval: unsupported,
       resolvePlanAction: unsupported,
       surfaceReplies,
+      surfaceDrafts,
       fillComposer: (input) => onFillComposerRef.current?.(input),
       // 转发给会话所在对端设备校验并走同一套工具闸门，不设客户端超时。
       callPluginPage: async (
@@ -199,5 +207,5 @@ export function usePeerTranscriptPorts({
         };
       },
     };
-  }, [desktop, fingerprint, conversationId, surfaceReplies]);
+  }, [desktop, fingerprint, conversationId, surfaceDrafts, surfaceReplies]);
 }

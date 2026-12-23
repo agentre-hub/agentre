@@ -19,6 +19,7 @@ import {
   decodePluginPageResultJson,
   localizePluginPageError,
 } from "@/lib/plugin-page-errors";
+import { desktopSurfaceDrafts } from "@/lib/surface-drafts";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useFileSettingsStore } from "@/stores/file-settings-store";
@@ -340,6 +341,8 @@ export const desktopTranscriptPorts = {
   pluginNames: desktopPluginNames,
 
   surfaces: desktopSurfaces,
+
+  surfaceDrafts: desktopSurfaceDrafts,
 
   // 页面调用可能等待人工审批，不设客户端超时；错误统一折成本地化事实与下一步。
   async callPluginPage(

@@ -1,4 +1,5 @@
-import type { SurfaceAction } from "./protocol";
+import type { SurfaceIdentity } from "./identity";
+import type { SurfaceAction, SurfaceValues } from "./protocol";
 import type { SurfacePluginEntry, SurfaceRegistry } from "./registry";
 import type { SurfaceCallHandle } from "./surface-frame";
 import type { SurfaceReply } from "./history";
@@ -65,4 +66,16 @@ export interface SurfaceRepliesPort {
     getSnapshot(sessionId: number): readonly SurfaceReply[];
     subscribe(listener: () => void): () => void;
   };
+}
+
+/** 界面插件未发送值的本机草稿存储；宿主按设备持久化（如 localStorage），不同步到其他设备。 */
+export interface SurfaceDraftsPort {
+  /** 读取一段内容的未发送草稿；不存在、损坏或存储不可用时返回 undefined。 */
+  load(sessionId: number, identity: SurfaceIdentity): SurfaceValues | undefined;
+  /** 保存或清除一段内容的未发送草稿；`values` 为 null 时清除。 */
+  save(
+    sessionId: number,
+    identity: SurfaceIdentity,
+    values: SurfaceValues | null,
+  ): void;
 }

@@ -33,6 +33,8 @@ describe("转录的对外契约（手机形态新件）", () => {
       "SurfaceRegistry",
       "identifySurfaces",
       "useKeepMountedRows",
+      "MAX_SURFACE_VALUES_BYTES",
+      "MAX_SURFACE_TEXT_BYTES",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

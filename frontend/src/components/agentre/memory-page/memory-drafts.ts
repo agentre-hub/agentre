@@ -1,14 +1,14 @@
 // 记忆页没写完的内容：每个归属存「改到一半的条目」和「添加」框里没提交的字。
 //
-// 与对话卡片、审阅共用同一份本机草稿存储（键以 memory: 开头，不会撞上），一起受上限约束。
+// 与界面插件、审阅共用同一份本机草稿存储（键以 memory: 开头，不会撞上），一起受上限约束。
 
 import type { MemoryDraft } from "@agentre-hub/agentre-ui";
 
 import {
-  listCardDraftKeys,
-  loadCardDraft,
-  saveCardDraft,
-} from "@/lib/card-drafts";
+  listLocalDraftKeys,
+  loadLocalDraft,
+  saveLocalDraft,
+} from "@/lib/local-drafts";
 
 const PREFIX = "memory:";
 
@@ -33,7 +33,7 @@ function parseEdits(raw: unknown): Record<number, MemoryDraft> {
 }
 
 export function loadMemoryDraft(ownerKey: string): OwnerMemoryDraft {
-  const raw = loadCardDraft(PREFIX + ownerKey) ?? {};
+  const raw = loadLocalDraft(PREFIX + ownerKey) ?? {};
   const edits = parseEdits(raw.edits);
   const editingId = raw.editingId;
   return {
@@ -58,13 +58,13 @@ export function updateMemoryDraft(
 ): { next: OwnerMemoryDraft; presenceChanged: boolean } {
   const prev = loadMemoryDraft(ownerKey);
   const next = update(prev);
-  saveCardDraft(PREFIX + ownerKey, isEmpty(next) ? null : next);
+  saveLocalDraft(PREFIX + ownerKey, isEmpty(next) ? null : next);
   return { next, presenceChanged: isEmpty(prev) !== isEmpty(next) };
 }
 
 /** 留着没写完内容的归属。 */
 export function memoryDraftOwners(): ReadonlySet<string> {
   return new Set(
-    listCardDraftKeys(PREFIX).map((key) => key.slice(PREFIX.length)),
+    listLocalDraftKeys(PREFIX).map((key) => key.slice(PREFIX.length)),
   );
 }

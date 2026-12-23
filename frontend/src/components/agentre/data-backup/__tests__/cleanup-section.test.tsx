@@ -30,6 +30,7 @@ vi.mock("@/stores/sidebar-reload", () => ({
   reloadSidebarSources: reloadMock,
 }));
 
+import { desktopSurfaceDrafts } from "@/lib/surface-drafts";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useProjectListStore } from "@/stores/project-list-store";
@@ -207,7 +208,17 @@ describe("DataBackupPanel 对话清理区块", () => {
     });
   });
 
-  it("完成：只关已删会话的标签页，刷新侧栏，toast 写已删/待删机器/关闭标签数", async () => {
+  it("完成：只关已删会话的标签页，清除已删会话草稿，刷新侧栏，toast 写已删/待删机器/关闭标签数", async () => {
+    localStorage.clear();
+    const surfaceId = {
+      message: 3,
+      surface: "tag:poll",
+      index: 0,
+      digest: "0123456789abcd",
+    };
+    desktopSurfaceDrafts.save(11, surfaceId, { v: 11 });
+    desktopSurfaceDrafts.save(12, surfaceId, { v: 12 });
+    desktopSurfaceDrafts.save(99, surfaceId, { v: 99 });
     openTab(11);
     openTab(12);
     openTab(99); // 没被删，必须留着
@@ -222,6 +233,9 @@ describe("DataBackupPanel 对话清理区块", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete 3" }));
 
     await waitFor(() => expect(sonnerMocks.toast.success).toHaveBeenCalled());
+    expect(desktopSurfaceDrafts.load(11, surfaceId)).toBeUndefined();
+    expect(desktopSurfaceDrafts.load(12, surfaceId)).toBeUndefined();
+    expect(desktopSurfaceDrafts.load(99, surfaceId)).toEqual({ v: 99 });
     const tabs = useChatTabsStore.getState().tabs;
     expect(
       tabs.map((t) => (t.meta.kind === "session" ? t.meta.sessionId : -1)),

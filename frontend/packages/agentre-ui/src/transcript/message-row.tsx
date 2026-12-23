@@ -111,6 +111,8 @@ function MessageRow({
 
 type MessageCopyButtonProps = {
   text: string;
+  /** 点击时再解析最终要复制的正文（例如合并界面插件的纯文本版本）；未传时直接复制 `text`。 */
+  resolveText?: () => string;
   /** 可见文案，默认 common.copy。 */
   label?: string;
   /** aria-label，默认同可见文案。 */
@@ -129,6 +131,7 @@ type MessageCopyButtonProps = {
 // MessageCopyButton：通用「复制消息正文」按钮。text 为空时不渲染。
 function MessageCopyButton({
   text,
+  resolveText,
   label,
   ariaLabel,
   successTitle,
@@ -140,7 +143,8 @@ function MessageCopyButton({
   if (text.length === 0) return null;
   const visible = label ?? t("common.copy");
   async function handleCopy() {
-    await copyTextWithToast(text, {
+    const content = resolveText ? resolveText() : text;
+    await copyTextWithToast(content, {
       successTitle: successTitle ?? t("common.copied"),
       errorTitle,
     });

@@ -21,7 +21,11 @@ import type {
   MemoryEntryView,
   MemoryWriteResult,
 } from "../memory/types";
-import type { SurfaceRepliesPort, SurfacesPort } from "../surfaces/port";
+import type {
+  SurfaceDraftsPort,
+  SurfaceRepliesPort,
+  SurfacesPort,
+} from "../surfaces/port";
 
 export interface AnswerToolPermissionInput {
   sessionId: number;
@@ -282,6 +286,8 @@ export interface TranscriptPorts {
   surfaces?: SurfacesPort;
   /** 界面插件发出的用户消息。宿主不提供时它们不能发送。 */
   surfaceReplies?: SurfaceRepliesPort;
+  /** 界面插件未发送值的本机草稿存储。宿主不提供时草稿仅保留在当前打开的对话内存里。 */
+  surfaceDrafts?: SurfaceDraftsPort;
 }
 
 /**

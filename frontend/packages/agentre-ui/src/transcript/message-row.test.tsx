@@ -113,4 +113,20 @@ describe("MessageCopyButton", () => {
 
     expect(container.querySelector("button")).toBeNull();
   });
+
+  it("Given resolveText, When rendered and clicked, Then resolveText runs only on click and its result is copied", () => {
+    copySpy.mockClear();
+    const resolveText = vi.fn(() => "resolved plain text");
+    render(<MessageCopyButton text="raw fallback" resolveText={resolveText} />);
+
+    expect(resolveText).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(resolveText).toHaveBeenCalledTimes(1);
+    expect(copySpy).toHaveBeenCalledWith(
+      "resolved plain text",
+      expect.any(Object),
+    );
+  });
 });

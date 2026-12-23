@@ -1318,16 +1318,21 @@ export type {
 export { identifySurfaces } from "./surfaces/identity";
 export type { IdentifiedSegment, SurfaceIdentity } from "./surfaces/identity";
 export { useKeepMountedRows } from "./surfaces/keep-mounted";
+export {
+  MAX_SURFACE_TEXT_BYTES,
+  MAX_SURFACE_VALUES_BYTES,
+} from "./surfaces/protocol";
 export type {
   OpenSurfaceCallInput,
   SendSurfaceReplyInput,
+  SurfaceDraftsPort,
   SurfacePlugin,
   SurfaceRegistrySource,
   SurfaceRepliesPort,
   SurfacesPort,
 } from "./surfaces/port";
 export type { SurfaceReply } from "./surfaces/history";
-export type { SurfaceAction } from "./surfaces/protocol";
+export type { SurfaceAction, SurfaceValues } from "./surfaces/protocol";
 export type { SurfaceCallHandle } from "./surfaces/surface-frame";
 
 // 应用页共享视图：两端共用列表、三页签详情、agent 授权弹窗、分享窗口与目录登记/删除确认；

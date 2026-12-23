@@ -116,4 +116,41 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
     expect(PeerRun).not.toHaveBeenCalled();
     expect(PeerSteer).not.toHaveBeenCalled();
   });
+
+  it("Given two peer conversations sharing the placeholder sessionId, When saving surface drafts, Then each conversation stays isolated", () => {
+    localStorage.clear();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter>{children}</MemoryRouter>
+    );
+    const a = renderHook(
+      () =>
+        usePeerTranscriptPorts({
+          fingerprint,
+          conversationId: "conv-a",
+          onOutcome: vi.fn(),
+        }),
+      { wrapper },
+    ).result.current.surfaceDrafts!;
+    const b = renderHook(
+      () =>
+        usePeerTranscriptPorts({
+          fingerprint,
+          conversationId: "conv-b",
+          onOutcome: vi.fn(),
+        }),
+      { wrapper },
+    ).result.current.surfaceDrafts!;
+    const id = {
+      message: 1,
+      surface: "tag:quiz",
+      index: 0,
+      digest: "0123456789abcd",
+    };
+
+    a.save(-1, id, { choice: "a" });
+    b.save(-1, id, { choice: "b" });
+
+    expect(a.load(-1, id)).toEqual({ choice: "a" });
+    expect(b.load(-1, id)).toEqual({ choice: "b" });
+  });
 });

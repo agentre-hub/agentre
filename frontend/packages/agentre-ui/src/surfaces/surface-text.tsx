@@ -6,10 +6,16 @@ import { isReplyTo, type SurfaceHistory, type SurfaceReply } from "./history";
 import {
   countSurfaces,
   identifySurfaces,
+  surfaceSlotKey,
   type IdentifiedSegment,
   type SurfaceIdentity,
 } from "./identity";
-import type { SurfacePlugin, SurfaceRepliesPort, SurfacesPort } from "./port";
+import type {
+  SurfaceDraftsPort,
+  SurfacePlugin,
+  SurfaceRepliesPort,
+  SurfacesPort,
+} from "./port";
 import type { SurfaceSendRequest } from "./protocol";
 import { SurfaceRegistry } from "./registry";
 import { SurfaceSlot } from "./surface-slot";
@@ -28,6 +34,8 @@ export interface SurfaceTextProps {
   port: SurfacesPort | undefined;
   /** 宿主没有接入发送时不传。 */
   replies: SurfaceRepliesPort | undefined;
+  /** 宿主没有接入本机草稿持久化时不传（仍保留对话内内存兜底）。 */
+  drafts?: SurfaceDraftsPort;
   readOnly: boolean;
   history: SurfaceHistory;
   messageId: number;
@@ -74,6 +82,7 @@ function useQueuedReplies(
 export function SurfaceText({
   port,
   replies,
+  drafts,
   readOnly,
   history,
   messageId,
@@ -148,8 +157,7 @@ export function SurfaceText({
         reply.message === history.distanceOf(identity, registry),
     );
 
-  const slotKeyOf = ({ identity }: SurfaceSegment) =>
-    `${identity.message}:${identity.surface}:${identity.index}`;
+  const slotKeyOf = ({ identity }: SurfaceSegment) => surfaceSlotKey(identity);
   // 写到一半时不能识别不代表写完后也不能：输出期间只记一次，内容定下来后再试一次。
   const attemptOf = ({ complete, identity }: SurfaceSegment) =>
     streaming && !complete ? "writing" : identity.digest;
@@ -199,6 +207,7 @@ export function SurfaceText({
           <SurfaceSlot
             key={`${slotKey}:${segment.plugin.pluginKey}`}
             port={port}
+            drafts={drafts}
             conversation={conversation}
             slotKey={slotKey}
             messageId={messageId}
@@ -210,6 +219,7 @@ export function SurfaceText({
             plugin={segment.plugin}
             content={segment.content}
             complete={segment.complete}
+            streaming={streaming}
             attempt={attemptOf(segment)}
             onUnrecognized={handleUnrecognized}
             onOpenLink={onOpenLink}

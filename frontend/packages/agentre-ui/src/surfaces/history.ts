@@ -77,6 +77,11 @@ export function noteAnswer(
   textsOf.set(message, texts);
 }
 
+/** 读出这条回答已记下的正文分段及各自的前置正文。 */
+export function answerTexts(message: HistoryMessage): readonly AnswerText[] {
+  return textsOf.get(message) ?? [];
+}
+
 /** 这条回答里有哪些被接管的内容。 */
 function keysIn(
   message: HistoryMessage,

@@ -4,9 +4,10 @@ import { useUiTranslation } from "../i18n";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import type { SurfaceConversation } from "./conversation";
+import { createSurfaceDraftWriter } from "./draft-writer";
 import type { SurfaceReply } from "./history";
 import { useHoldRow } from "./keep-mounted";
-import type { SurfacePlugin, SurfacesPort } from "./port";
+import type { SurfaceDraftsPort, SurfacePlugin, SurfacesPort } from "./port";
 import type { SurfacePluginEntry } from "./registry";
 import { surfaceFilesOf } from "./surface-files";
 import type { SurfaceIdentity } from "./identity";
@@ -46,6 +47,7 @@ function useNearViewport(ref: React.RefObject<Element | null>): boolean {
 
 export interface SurfaceSlotProps {
   port: SurfacesPort;
+  drafts?: SurfaceDraftsPort;
   conversation: SurfaceConversation;
   /** 这一段在对话里的位置；内容变化时不变。 */
   slotKey: string;
@@ -58,6 +60,7 @@ export interface SurfaceSlotProps {
   plugin: SurfacePluginEntry<SurfacePlugin>;
   content: string;
   complete: boolean;
+  streaming: boolean;
   /** 标明当前这份内容，随 `onUnrecognized` 交回。 */
   attempt: string;
   onUnrecognized: (slotKey: string, surface: string, attempt: string) => void;
@@ -117,6 +120,7 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
   props: SurfaceSlotProps,
 ) {
   const {
+    drafts,
     conversation,
     slotKey,
     messageId,
@@ -124,6 +128,7 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
     index,
     digest,
     rowKey,
+    sessionId,
     onSend,
   } = props;
   const ref = React.useRef<HTMLDivElement>(null);
@@ -137,13 +142,32 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
   const shown = near || busy;
   const reply = useSettledReply(props);
 
+  const identity = React.useMemo<SurfaceIdentity>(
+    () => ({ message: messageId, surface, index, digest }),
+    [messageId, surface, index, digest],
+  );
+  const draftWriter = React.useMemo(
+    () => createSurfaceDraftWriter(drafts),
+    [drafts],
+  );
+  React.useEffect(
+    () => () => draftWriter.flush(),
+    [draftWriter, sessionId, messageId, surface, index, digest],
+  );
+
+  // 已定格（包括其他设备回答）：立刻取消在途草稿写入并清掉本机草稿。
+  React.useEffect(() => {
+    if (!reply) return;
+    conversation.forgetDraft(slotKey);
+    draftWriter.clear(sessionId, identity);
+  }, [conversation, draftWriter, identity, reply, sessionId, slotKey]);
+
   const send = async (request: SurfaceSendRequest) => {
     setSending(true);
     try {
-      const sent = await onSend(
-        { message: messageId, surface, index, digest },
-        request,
-      );
+      const sent = await onSend(identity, request);
+      conversation.forgetDraft(slotKey);
+      draftWriter.clear(sessionId, identity);
       conversation.rememberReplied(slotKey, surface, sent, false);
       rerender();
     } finally {
@@ -164,6 +188,8 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
       {shown ? (
         <SurfaceContent
           {...props}
+          identity={identity}
+          draftWriter={draftWriter}
           reply={reply}
           onSendRequest={send}
           onOpenCallCountChange={setOpenCalls}
@@ -175,21 +201,28 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
 
 function SurfaceContent({
   port,
+  drafts,
   conversation,
   slotKey,
   surface,
+  digest,
   sessionId,
   plugin: current,
   content,
   complete,
+  streaming,
   attempt,
   onUnrecognized,
   onOpenLink,
+  identity,
+  draftWriter,
   reply,
   cannotSendReason,
   onSendRequest,
   onOpenCallCountChange,
 }: SurfaceSlotProps & {
+  identity: SurfaceIdentity;
+  draftWriter: ReturnType<typeof createSurfaceDraftWriter>;
   onSendRequest: (request: SurfaceSendRequest) => Promise<void>;
   onOpenCallCountChange: (count: number) => void;
 }) {
@@ -200,6 +233,9 @@ function SurfaceContent({
     files.cachedPage(plugin.entryHash),
   );
   const [failed, setFailed] = React.useState(false);
+
+  // 隔离框因滚远被回收时，先把防抖中的草稿落盘。
+  React.useEffect(() => () => draftWriter.flush(), [draftWriter]);
 
   React.useEffect(() => {
     if (page !== undefined || failed) return;
@@ -228,6 +264,41 @@ function SurfaceContent({
     () => (reply ? { values: readValues(reply.values) } : null),
     [reply],
   );
+  // 流式未写完时内容摘要还在变化，不读写草稿；已定格的内容永不接收草稿。
+  const canDraft = !(streaming && !complete) && !reply;
+  const initialDraft = React.useMemo<SurfaceValues | null>(() => {
+    if (!canDraft) return null;
+    if (drafts) {
+      try {
+        const loaded = drafts.load(sessionId, identity);
+        if (loaded !== undefined) return loaded;
+      } catch {
+        // 存储不可用或损坏时静默退回对话内内存态。
+      }
+    }
+    return conversation.draftOf(slotKey, digest) ?? null;
+  }, [canDraft, conversation, digest, drafts, identity, sessionId, slotKey]);
+
+  const handleDraft = (values: SurfaceValues | null) => {
+    if (!canDraft) return;
+    if (values === null) {
+      conversation.forgetDraft(slotKey);
+      draftWriter.clear(sessionId, identity);
+      return;
+    }
+    conversation.rememberDraft(slotKey, surface, digest, values);
+    draftWriter.schedule(sessionId, identity, values);
+  };
+
+  const handleText = (text: string) => {
+    conversation.rememberText(slotKey, surface, {
+      digest,
+      pluginKey: plugin.pluginKey,
+      version: plugin.version,
+      entryHash: plugin.entryHash,
+      text,
+    });
+  };
 
   if (failed) {
     return (
@@ -274,7 +345,10 @@ function SurfaceContent({
       complete={complete}
       canSend={!cannotSendReason}
       cannotSendReason={cannotSendReason}
+      draft={initialDraft}
       reply={submitted}
+      onDraft={handleDraft}
+      onText={handleText}
       onSend={onSendRequest}
       config={current.ref.config}
       labels={labels}

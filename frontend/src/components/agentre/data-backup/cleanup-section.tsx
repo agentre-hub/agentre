@@ -8,6 +8,7 @@ import {
 } from "@agentre-hub/agentre-ui";
 
 import { useProjectList } from "@/hooks/use-project-list";
+import { clearSessionSurfaceDrafts } from "@/lib/surface-drafts";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
@@ -41,6 +42,7 @@ export function CleanupSection() {
         agents: agents.map((a) => ({ id: String(a.id), label: a.name })),
         projects: projects.map((p) => ({ id: String(p.id), label: p.name })),
         onDone: (result: CleanupExecuteView, deletedIds: number[]) => {
+          for (const id of deletedIds) clearSessionSurfaceDrafts(id);
           const closed = closeTabsOf(deletedIds);
           reloadSidebarSources();
           const lines = result.pending.map((p) =>
