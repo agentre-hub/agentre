@@ -161,6 +161,9 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 			}
 			return nil, err
 		}
+		if s.work != nil {
+			summary.BackgroundWork = wire.BackgroundWorkOf(s.work.Counts(session.ID))
+		}
 		result.Sessions = append(result.Sessions, summary)
 	}
 	// 游标按**读到的行数**推进而不是按交出去的条数:上面跳过的行仍然占着库里的一个
@@ -192,6 +195,13 @@ func (s *Publisher) CountPeerSessions(ctx context.Context) (*wire.SessionCountsR
 	waiting, err := chat_repo.Session().CountActive(ctx, []string{"waiting"})
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
+	}
+	if s.work != nil {
+		background, err := s.work.SessionsWorkingOutsideTurns(ctx)
+		if err != nil {
+			return nil, operationFailedWithCause(ctx, err)
+		}
+		running += background
 	}
 	return &wire.SessionCountsResult{Total: total, Running: running, Waiting: waiting}, nil
 }
@@ -239,6 +249,8 @@ func (s *Publisher) AttachPeerSession(ctx context.Context, params wire.SessionAt
 		<-subscriber.Done()
 		detach()
 	}()
+	// 没订阅期间的变化不补发,接上时重发一遍当前值(没有后台工作也发)。
+	s.PublishBackgroundWork(session.ID)
 	return wire.SessionAttachResult{
 		ConversationID: params.ConversationID,
 		BackendType:    backendType,

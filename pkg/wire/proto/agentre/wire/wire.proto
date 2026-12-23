@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.8.0";
+option (agentre.wire.protocol_version) = "0.9.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -185,6 +185,7 @@ message RpcNotification {
     PortForwardDataNotification port_forward_data = 10;
     PortForwardClosedNotification port_forward_closed = 11;
     PortForwardRevokedNotification port_forward_revoked = 12;
+    BackgroundWorkNotification background_work = 13;
   }
 }
 
@@ -640,7 +641,8 @@ message SessionCountsResponse {
   // total is every session the peer holds for the caller (same scope as an
   // unnarrowed SessionListRequest).
   int64 total = 1;
-  // running is how many are mid-turn right now.
+  // running is how many have AI at work right now: mid-turn, or with
+  // background_work.agents > 0 after the turn ended.
   int64 running = 2;
   // waiting is how many are blocked on the user (an approval or a question).
   // It is live state rather than a stored column, so only the peer can say.
@@ -678,6 +680,29 @@ message SessionSummary {
   string carrier_fingerprint = 19;
   // 发起这条会话的应用或插件；未设置表示由人直接发起。
   TurnOrigin origin = 20;
+  // background_work is live state like waiting_for_input: computed when the
+  // peer answers, never a stored column. Unset = nothing in the background.
+  BackgroundWork background_work = 21;
+}
+
+// BackgroundWork counts what is still going on in a session besides its main
+// turn. Counts only: what the work is about stays in the transcript.
+message BackgroundWork {
+  // agents are doing AI work (subagents, tasks handed out with `agrctl send`).
+  // A session with agents > 0 counts as running even when its turn has ended.
+  int32 agents = 1;
+  // commands are background shell commands (a dev server, a long test). They do
+  // not make a session running.
+  int32 commands = 2;
+}
+
+// BackgroundWorkNotification always carries the complete current value, never a
+// delta. It is live state, not transcript: it has no seq and is not replayed by
+// session.pull. A lost one is corrected by the next change, by the one the peer
+// sends when a session is attached, or by SessionSummary.background_work.
+message BackgroundWorkNotification {
+  string conversation_id = 1;
+  BackgroundWork work = 2;
 }
 
 // ActivityRollup is the counts-only channel behind the account's activity

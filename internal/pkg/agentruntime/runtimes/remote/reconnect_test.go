@@ -1401,6 +1401,9 @@ func TestControlCall_NoActiveTurn_ReAttachesAndRetries(t *testing.T) {
 // 一切正常 —— 只有断连过才看得出来。所以每一个 handler 都必须解得出帧、盖得上 seq。
 func TestEveryNotifyHandlerHasAStampableFrame(t *testing.T) {
 	for method := range notifyHandlers {
+		if method == wire.NotifyBackgroundWork {
+			continue // 不编号、不进持久日志:接管时由执行端重发当前值,补齐不经手它。
+		}
 		t.Run(method, func(t *testing.T) {
 			frame, err := wire.DecodeNotificationParams(method, json.RawMessage(`{"conversationId":"`+convOf(7)+`"}`))
 			require.NoError(t, err)

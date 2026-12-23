@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -18,8 +19,8 @@ import (
 // 会话的后台工作汇总(规格 2026-12-22):主对话那一轮之外,这个会话还有多少 AI 在干活、还有
 // 多少命令开着。界面、通知、退出确认都读这里的同一个答案。三个来源:
 //
-//   - observed:本机进程经 agentruntime.BackgroundWorkSource 报出的完整清单,最准;
-//   - cards:转录里仍在运行的后台任务卡。远程会话只有它;所在进程已经报清单时不看;
+//   - observed:本机进程或执行端经 agentruntime.BackgroundWorkSource 报出的当前值,最准;
+//   - cards:转录里仍在运行的后台任务卡;所在进程自己会报时不看;
 //   - sends:`agrctl send` 派给别的会话、还没有结果的任务,由本服务自己跟踪。
 //
 // 都是内存态:后台工作随进程消失,重启后为空正是事实。
@@ -36,16 +37,6 @@ type ChatBackgroundWork struct {
 	BgCommands int   `json:"bgCommands"`
 }
 
-type workCounts struct{ agents, commands int }
-
-func (c *workCounts) add(kind bgwork.Kind) {
-	if kind == bgwork.Agent {
-		c.agents++
-	} else {
-		c.commands++
-	}
-}
-
 // workCard 是一张仍在运行的后台任务卡。pid 是最近开始或重新叫起它的进程(0 = 不知道):
 // 同一会话上新进程可能在旧进程收尾时就起来了,旧进程退出只能清走它自己的任务。
 type workCard struct {
@@ -58,21 +49,24 @@ type sessionWork struct {
 	publishMu sync.Mutex
 	mu        sync.Mutex
 	cards     map[string]workCard // 按 tool_use_id
-	observed  map[agentruntime.ProcessID][]bgwork.Item
+	observed  map[agentruntime.ProcessID]bgwork.Counts
 	sends     map[int64]struct{} // 按子会话 id
-	published workCounts
+	published bgwork.Counts
+
+	// hold 是远程会话还有后台工作时占着的连接引用,见 syncWorkHold。先于 mu 取 holdMu。
+	holdMu  sync.Mutex
+	heldBy  *remote.Runtime
+	release func()
 }
 
-func (w *sessionWork) countsLocked() workCounts {
-	c := workCounts{agents: len(w.sends)}
-	for _, items := range w.observed {
-		for _, it := range items {
-			c.add(it.Kind)
-		}
+func (w *sessionWork) countsLocked() bgwork.Counts {
+	c := bgwork.Counts{Agents: len(w.sends)}
+	for _, reported := range w.observed {
+		c = c.Plus(reported)
 	}
 	for _, card := range w.cards {
 		if _, ok := w.observed[card.pid]; !ok {
-			c.add(card.kind)
+			c.Add(card.kind)
 		}
 	}
 	return c
@@ -84,13 +78,7 @@ func (s *chatSvc) updateWork(sessionID int64, change func(*sessionWork) bool) bo
 	if sessionID <= 0 {
 		return false
 	}
-	v, ok := s.backgroundWork.Load(sessionID)
-	if !ok {
-		v, _ = s.backgroundWork.LoadOrStore(sessionID, &sessionWork{
-			cards: map[string]workCard{}, observed: map[agentruntime.ProcessID][]bgwork.Item{}, sends: map[int64]struct{}{},
-		})
-	}
-	w := v.(*sessionWork)
+	w := s.workOf(sessionID)
 	w.publishMu.Lock()
 	defer w.publishMu.Unlock()
 	w.mu.Lock()
@@ -103,13 +91,24 @@ func (s *chatSvc) updateWork(sessionID int64, change func(*sessionWork) bool) bo
 	}
 	if s.emitter != nil {
 		s.emitter.Emit(context.Background(), BackgroundWorkEvent, ChatBackgroundWork{
-			SessionID: sessionID, BgRunning: now.agents > 0, BgAgents: now.agents, BgCommands: now.commands,
+			SessionID: sessionID, BgRunning: now.Agents > 0, BgAgents: now.Agents, BgCommands: now.Commands,
 		})
 	}
-	if (before.agents > 0) != (now.agents > 0) {
+	s.peerStream().PublishBackgroundWork(sessionID)
+	if (before.Agents > 0) != (now.Agents > 0) {
 		s.emitRunStateChanged(sessionID)
 	}
 	return changed
+}
+
+func (s *chatSvc) workOf(sessionID int64) *sessionWork {
+	v, ok := s.backgroundWork.Load(sessionID)
+	if !ok {
+		v, _ = s.backgroundWork.LoadOrStore(sessionID, &sessionWork{
+			cards: map[string]workCard{}, observed: map[agentruntime.ProcessID]bgwork.Counts{}, sends: map[int64]struct{}{},
+		})
+	}
+	return v.(*sessionWork)
 }
 
 // observeBackgroundWork 接上会话当前进程的后台工作清单;runner 不报清单时什么都不做。
@@ -121,15 +120,45 @@ func (s *chatSvc) observeBackgroundWork(sessionID int64, runner any) {
 	src.ObserveBackgroundWork(sessionID, func(work agentruntime.BackgroundWork) {
 		s.updateWork(sessionID, func(w *sessionWork) bool {
 			// 换过进程:别的进程已经清空的清单不必再留。
-			for pid, items := range w.observed {
-				if pid != work.ProcessID && len(items) == 0 {
+			for pid, reported := range w.observed {
+				if pid != work.ProcessID && !reported.Any() {
 					delete(w.observed, pid)
 				}
 			}
-			w.observed[work.ProcessID] = work.Items
+			w.observed[work.ProcessID] = work.Counts
 			return true
 		})
+		if rt, ok := runner.(*remote.Runtime); ok {
+			go s.syncWorkHold(sessionID, rt) // 借连接可能要拨号,不能占着通知循环
+		}
 	})
+}
+
+// syncWorkHold 让远程会话在还有后台工作时占着它那台 agentred 的连接,没有了就放掉。会话自己那份
+// 引用随一轮收尾归还,而后台工作活过那一轮:连接被空闲回收,它的变化和跑完后的自主续轮就都收不
+// 到了。每次都按此刻的值判断,所以并发的几次谁先谁后都一样。
+func (s *chatSvc) syncWorkHold(sessionID int64, rt *remote.Runtime) {
+	w := s.workOf(sessionID)
+	w.holdMu.Lock()
+	defer w.holdMu.Unlock()
+	w.mu.Lock()
+	working := w.observed[0].Any()
+	w.mu.Unlock()
+	if w.release != nil && (!working || w.heldBy != rt) {
+		w.release()
+		w.release, w.heldBy = nil, nil
+	}
+	if !working || w.release != nil {
+		return
+	}
+	ctx := context.Background()
+	release, err := s.remotePool().HoldRuntime(ctx, rt)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.syncWorkHold: hold connection failed; background work of this session may go unnoticed",
+			zap.Int64("sessionId", sessionID), zap.Error(err))
+		return
+	}
+	w.release, w.heldBy = release, rt
 }
 
 // addProcessBgRunning 把 pid 开始或重新叫起的子代理卡 ids 记为在跑,有真正新增时返 true;
@@ -202,10 +231,10 @@ func (s *chatSvc) untrackCtlSend(parentSessionID, childSessionID int64) {
 	})
 }
 
-func (s *chatSvc) workCounts(sessionID int64) workCounts {
+func (s *chatSvc) workCounts(sessionID int64) bgwork.Counts {
 	v, ok := s.backgroundWork.Load(sessionID)
 	if !ok {
-		return workCounts{}
+		return bgwork.Counts{}
 	}
 	w := v.(*sessionWork)
 	w.mu.Lock()
@@ -214,7 +243,7 @@ func (s *chatSvc) workCounts(sessionID int64) workCounts {
 }
 
 // bgRunningActive 报告会话的主对话之外是否还有 AI 在干活。只开着命令不算。
-func (s *chatSvc) bgRunningActive(sessionID int64) bool { return s.workCounts(sessionID).agents > 0 }
+func (s *chatSvc) bgRunningActive(sessionID int64) bool { return s.workCounts(sessionID).Agents > 0 }
 
 // sessionsWithBackgroundAgents 交回主对话之外还有 AI 在干活的会话 id。
 func (s *chatSvc) sessionsWithBackgroundAgents() []int64 {
@@ -234,9 +263,9 @@ func (s *chatSvc) sessionStatusPatch(sess *chat_entity.Session) *ChatSessionStat
 	return &ChatSessionStatusPatch{
 		AgentStatus:    sess.AgentStatus,
 		NeedsAttention: sess.NeedsAttention,
-		BgRunning:      work.agents > 0,
-		BgAgents:       work.agents,
-		BgCommands:     work.commands,
+		BgRunning:      work.Agents > 0,
+		BgAgents:       work.Agents,
+		BgCommands:     work.Commands,
 	}
 }
 

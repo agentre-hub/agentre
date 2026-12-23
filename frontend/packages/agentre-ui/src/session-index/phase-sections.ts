@@ -3,7 +3,7 @@
  * （时区在宿主手里，包不猜）。
  *
  * 输入形状与 `lifecycleToAgentStatus` 的 `LifecycleStatusInput` 同源：`waiting` 就是
- * 「等你输入」（waiting_for_input），`lifecycleState` 是 `running` 即在跑 —— 判据
+ * 「等你输入」（waiting_for_input），`lifecycleState` 是 `running` 或 `bgRunning` 即在跑 —— 判据
  * 不在这里另造一套。
  */
 import {

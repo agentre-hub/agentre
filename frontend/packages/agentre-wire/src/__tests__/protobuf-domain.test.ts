@@ -77,6 +77,28 @@ describe("protobuf response to domain wire", () => {
     expect(session.cliModel).toBeUndefined();
   });
 
+  it("given a session with background work, then its counts cross; one without omits the key", () => {
+    const response = create(SessionListResponseSchema, {
+      sessions: [
+        create(SessionSummarySchema, {
+          conversationId: CONVERSATION_ID,
+          lifecycleState: "idle",
+          latestSeq: 1n,
+          backgroundWork: { agents: 2, commands: 0 },
+        }),
+        create(SessionSummarySchema, {
+          conversationId: "conv-quiet",
+          lifecycleState: "idle",
+          latestSeq: 1n,
+        }),
+      ],
+    });
+
+    const [busy, quiet] = sessionListFromProtobuf(response).sessions;
+    expect(busy.backgroundWork).toEqual({ agents: 2, commands: 0 });
+    expect(quiet.backgroundWork).toBeUndefined();
+  });
+
   it("given a remote-executed session, then carrierFingerprint crosses; a local one omits it", () => {
     const response = create(SessionListResponseSchema, {
       sessions: [

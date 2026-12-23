@@ -698,6 +698,9 @@ type ctlTailSubscriber struct {
 }
 
 func (t *ctlTailSubscriber) Notify(method string, params any) error {
+	if method == wire.NotifyBackgroundWork {
+		return nil // 会话的状态计数,不是转录;账号模式的 tail 同样不输出它。
+	}
 	n := CtlTailNotification{Seq: ctlNotificationSeq(params), Method: method, Params: params}
 	select {
 	case <-t.done:

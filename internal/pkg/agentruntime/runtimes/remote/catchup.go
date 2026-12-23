@@ -49,6 +49,7 @@ func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live
 	for _, sid := range sessionIDs {
 		conversationIDs = append(conversationIDs, r.conversationID(sid))
 	}
+	pushes := r.workPushes(sessionIDs)
 	summaries, err := r.sessionSummaries(ctx, conversationIDs)
 	if err != nil {
 		return nil, err
@@ -57,6 +58,7 @@ func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live
 	live = make([]int64, 0, len(sessionIDs))
 	for _, sid := range sessionIDs {
 		sum, known := summaries[r.conversationID(sid)]
+		r.applyListedWork(sid, sum.BackgroundWork.Counts(), pushes[sid])
 		if !known {
 			// 不在这台 daemon 的清单里:它属于别的对端,或已被 daemon 的重启清扫掉。
 			// 连 attach 都不该发。
@@ -98,8 +100,9 @@ func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live
 // 只由 closeAllAutoSessions 关,于是每条补齐过的会话常驻一个 goroutine,还撑大
 // liveSessionIDs(),让之后每次重连把它们全部重新接管。
 //
-// 两类会话一条都不碰:daemon 说还在跑/等拍板的(推送还要落在这里,断线也必须重连接回去),
-// 以及本进程里正跑着一轮的(那一轮的收尾归 Run 自己)。
+// 三类会话一条都不碰:daemon 说还在跑/等拍板的(推送还要落在这里,断线也必须重连接回去),
+// 本进程里正跑着一轮的(那一轮的收尾归 Run 自己),以及主对话之外还有工作在跑的(它跑完后的
+// 自主续轮要落在这里)。最后一类只留轮次流,补齐登记照摘:断线要不要重连看它的工作还在不在。
 //
 // 终止理由是 nil:daemon 说这条会话没在跑了,补齐的内容按重放区间天然完整 —— 说
 // 「被打断」或「连不上了」都是错的(R15 靠这个哨兵分文案)。
@@ -118,6 +121,9 @@ func (r *Runtime) releaseCaughtUp(all, live []int64) {
 			continue
 		}
 		delete(r.tracked, sid)
+		if r.hasBackgroundWork(sid) {
+			continue
+		}
 		if a, ok := r.autoSessions[sid]; ok {
 			autos = append(autos, a)
 			delete(r.autoSessions, sid)
@@ -133,7 +139,8 @@ func (r *Runtime) releaseCaughtUp(all, live []int64) {
 // 没落下就不必 attach + pull —— 那是两次白跑的往返,而重启后本地记着同一台 daemon 的
 // 会话可能有几十条。
 //
-// 两种例外:
+// 三种例外:
+//   - 主对话之外还有工作在跑的会话:与还在跑的同理,不接管就收不到它的变化。
 //   - 还在跑的会话必须接管,哪怕此刻一条都没落下 —— attach 认领的是**推送流**,不接
 //     管的话它接下来产生的通知在 daemon 那侧没有目标,只落库不推送,用户盯着一条正在
 //     跑的会话却一个字都等不到。
@@ -141,7 +148,7 @@ func (r *Runtime) releaseCaughtUp(all, live []int64) {
 //     之后才关的),没有新的持久帧,但待决策清单必须重新枚举一遍,否则用户回来看到
 //     的是一条静止的会话,而远端正在等他拍板。
 func (r *Runtime) needsCatchUp(ctx context.Context, sid int64, sum wire.SessionSummary) bool {
-	if liveOnDaemon(sum) {
+	if liveOnDaemon(sum) || r.hasBackgroundWork(sid) {
 		return true
 	}
 	ss := r.syncFor(ctx, sid)

@@ -388,6 +388,19 @@ describe("protobuf rpc envelope", () => {
       trigger: "hook",
       turnToken: 4n,
     },
+    {
+      case: "backgroundWorkNotification",
+      conversationId: CONVERSATION_ID,
+      agents: 2,
+      commands: 1,
+    },
+    // 清零也是一条完整的值:后台工作结束时对端发的就是它。
+    {
+      case: "backgroundWorkNotification",
+      conversationId: CONVERSATION_ID,
+      agents: 0,
+      commands: 0,
+    },
   ] as const)("given runtime notification $case, it stays typed", (body) => {
     const frame = { id: 0n, body };
     expect(ProtobufRpcCodec.decode(ProtobufRpcCodec.encode(frame))).toEqual(

@@ -50,6 +50,8 @@ type SessionCatchupDeps struct {
 	// SessionOrigins 批量查询一组会话由哪个应用或插件发起；nil 时摘要的 Origin 留空。
 	// 查询失败时记录日志并留空，绝不令清单 RPC 失败。
 	SessionOrigins func(ctx context.Context, conversationIDs []string) (map[string]*agentrewire.TurnOrigin, error)
+	// Work 是 Daemon 级的后台工作账;nil = 摘要不带后台工作。
+	Work *SessionWork
 }
 
 // SessionCatchupHandlers 实现补齐族的四个 RPC。无状态:它的全部事实要么在存储里,
@@ -181,6 +183,9 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 			CliModel:          row.CLIModel,
 			Origin:            origins[conversationID],
 		}
+		if c := h.deps.Work.Of(conversationID); c.Any() {
+			summary.BackgroundWork = &agentrewire.BackgroundWork{Agents: int32(c.Agents), Commands: int32(c.Commands)}
+		}
 		// Origin 只标在**别的对端**发起的那些会话上。空 origin 的语义是
 		// ResolveSessionPeer 的入口约定 ——「省略 = 调用方自己的对端」—— 而清单是客户端
 		// 学 origin 的唯一来源:它会把这里交出的值原样带回此后每一次 attach / pull /
@@ -251,6 +256,20 @@ func (h *SessionCatchupHandlers) Counts(ctx context.Context) (*agentrewire.Sessi
 	}
 
 	out.Running = int64(len(running))
+	// 主对话那一轮结束、AI 还在后台干活的会话也算在跑。
+	midTurn := make(map[string]bool, len(running))
+	for _, row := range running {
+		midTurn[row.PeerSessionID] = true
+	}
+	scope := &peer
+	if accountWide {
+		scope = nil
+	}
+	for _, id := range h.deps.Work.withAgents(scope) {
+		if !midTurn[id] {
+			out.Running++
+		}
+	}
 	for _, row := range running {
 		if h.waitingForInput(ctx, row, row.PeerSessionID) {
 			out.Waiting++

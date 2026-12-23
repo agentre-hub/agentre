@@ -191,6 +191,7 @@ export function DesktopDeviceRow({
                 <SessionStateBadge
                   lifecycle={s.lifecycleState}
                   waiting={!!s.waitingForInput}
+                  bgRunning={(s.backgroundWork?.agents ?? 0) > 0}
                 />
               </button>
             ))}
@@ -239,15 +240,21 @@ const SESSION_STATE_LABEL_KEY: Record<string, string> = {
 function SessionStateBadge({
   lifecycle,
   waiting,
+  bgRunning,
 }: {
   lifecycle: string;
   waiting: boolean;
+  bgRunning: boolean;
 }) {
   const { t } = useTranslation();
   // 「这一档要不要紧」由共享包判（`lifecycleToAgentStatus`），本行只负责画。此前
   // 这里是一份自己的 switch，控制台那边另有一份 —— 2026-09-04 它们真的分了叉：
   // 那一份把 interrupted 也算成出错，于是 agentred 一重启，控制台整列永久红着。
-  const status = lifecycleToAgentStatus({ lifecycleState: lifecycle, waiting });
+  const status = lifecycleToAgentStatus({
+    lifecycleState: lifecycle,
+    waiting,
+    bgRunning,
+  });
   if (status === "waiting") {
     return (
       <Badge variant="outline" className="text-status-waiting-text">
@@ -255,7 +262,10 @@ function SessionStateBadge({
       </Badge>
     );
   }
-  const labelKey = SESSION_STATE_LABEL_KEY[lifecycle];
+  const labelKey =
+    SESSION_STATE_LABEL_KEY[
+      status === "running" ? SessionLifecycle.running : lifecycle
+    ];
   if (!labelKey) {
     return (
       <Badge variant="secondary">

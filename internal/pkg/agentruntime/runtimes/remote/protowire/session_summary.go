@@ -49,6 +49,7 @@ func SessionSummaryToProto(value wire.SessionSummary) *agentrewire.SessionSummar
 		CliModel:           value.CLIModel,
 		CarrierFingerprint: string(value.CarrierFingerprint),
 		Origin:             origin,
+		BackgroundWork:     backgroundWorkToProto(value.BackgroundWork),
 	}
 }
 
@@ -84,5 +85,21 @@ func SessionSummaryFromProto(value *agentrewire.SessionSummary) wire.SessionSumm
 		CLIModel:           value.GetCliModel(),
 		CarrierFingerprint: devicefp.Carrier(value.GetCarrierFingerprint()),
 		Origin:             origin,
+		BackgroundWork:     backgroundWorkFromProto(value.GetBackgroundWork()),
 	}
+}
+
+// backgroundWorkToProto 编后台工作计数;什么都没有时线上未设。
+func backgroundWorkToProto(value *wire.BackgroundWork) *agentrewire.BackgroundWork {
+	if !value.Counts().Any() {
+		return nil
+	}
+	return &agentrewire.BackgroundWork{Agents: int32(value.Agents), Commands: int32(value.Commands)} // #nosec G115 -- 一个会话的任务数
+}
+
+func backgroundWorkFromProto(value *agentrewire.BackgroundWork) *wire.BackgroundWork {
+	if value == nil {
+		return nil
+	}
+	return &wire.BackgroundWork{Agents: int(value.GetAgents()), Commands: int(value.GetCommands())}
 }

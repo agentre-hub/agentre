@@ -158,6 +158,8 @@ type Daemon struct {
 	// processes 是本机 agent 进程账(任务归属、进程退出收尾、每个进程的自主续轮转发),Daemon 级
 	// 一份:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。
 	processes *handlers.AgentProcesses
+	// work 是每条会话在主对话之外还在跑的工作,同样跨连接。
+	work *handlers.SessionWork
 
 	// sessionStore 是会话身份与生命周期的存取口,同样 Daemon 级。
 	sessionStore daemonSessionStore
@@ -1031,6 +1033,7 @@ func New(opts Options) (*Daemon, error) {
 	})
 	d.leases = leases.New(leases.Options{ServerURL: d.relayServerURL, AccessToken: d.currentAccessToken, Gate: d.syncGate})
 	d.deviceFacts = d.newDeviceFactsReporter()
+	d.work = &handlers.SessionWork{NotifyFor: d.notifierForPeer}
 	d.catchup = handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:          d.sessionStore,
 		DurableFrames:     durableFrameReader{db: gormDB},
@@ -1040,6 +1043,7 @@ func New(opts Options) (*Daemon, error) {
 			return d.ctl.PendingApprovals(conversationID)
 		},
 		SessionOrigins: d.lookupSessionOrigins,
+		Work:           d.work,
 	})
 	d.activity = handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: d.sessionStore})
 	d.sessionModelTarget = handlers.NewSessionModelTargetHandlers(handlers.SessionModelTargetDeps{
@@ -1151,6 +1155,7 @@ func New(opts Options) (*Daemon, error) {
 		Cards: &handlers.SubagentCardInjector{
 			NotifyFor: d.notifierForPeer, Ctl: d.ctl, Transcript: d.transcript, Cards: d.subagentCards,
 		},
+		Work: d.work,
 		Apps: d.apps.Manager(),
 	}
 	ctlDeps.Ext = d.newCtlExtIdentity(ctlDeps)
@@ -2036,6 +2041,7 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// agent 进程退出:列出这条对话里没有结果的卡,按归属收尾。归属表与退出收尾跨连接共用。
 		OpenCards: d.openCards,
 		Processes: d.processes,
+		Work:      d.work,
 		Sessions:  d.sessionStore,
 		// R17:queuedID → 提交方对端映射是 Daemon 级的 —— Steer RPC 可能落在任意一条
 		// 连接(同设备多条连接 / 他端接管),而 SteerConsumed 由发起会话那条连接的

@@ -92,6 +92,7 @@ func Vectors() []Vector {
 		ReasoningEffort:    "high",
 		CarrierFingerprint: "sha256:agentred-exec",
 		Origin:             &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		BackgroundWork:     &agentrewire.BackgroundWork{Agents: 2, Commands: 1},
 	}
 	freshSummary := &agentrewire.SessionSummary{
 		ConversationId: otherSID,
@@ -225,6 +226,13 @@ func Vectors() []Vector {
 			Payload: &agentrewire.RpcNotification_AutonomousTurnStarted{
 				AutonomousTurnStarted: &agentrewire.AutonomousTurnStartedNotification{
 					ConversationId: sid, Seq: 13, Trigger: "auto", TurnToken: 9,
+				},
+			},
+		}},
+		{"rpc-notification-background-work", &agentrewire.RpcNotification{
+			Payload: &agentrewire.RpcNotification_BackgroundWork{
+				BackgroundWork: &agentrewire.BackgroundWorkNotification{
+					ConversationId: sid, Work: &agentrewire.BackgroundWork{Agents: 2, Commands: 1},
 				},
 			},
 		}},

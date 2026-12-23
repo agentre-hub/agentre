@@ -1136,6 +1136,12 @@ export interface SessionSummary extends WireObject {
 
   /** Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。 */
   origin?: TurnOrigin | null;
+
+  /**
+   * BackgroundWork 是主对话之外还在跑的工作,与 WaitingForInput 一样应答时现算、永不落库。
+   * nil = 没有。
+   */
+  backgroundWork?: BackgroundWork | null;
 }
 
 export function decodeSessionSummary(v: unknown): SessionSummary {
@@ -1181,6 +1187,7 @@ export function decodeSessionSummary(v: unknown): SessionSummary {
       "SessionSummary.carrierFingerprint",
     );
     o.origin = optOf(o.origin, decodeTurnOrigin);
+    o.backgroundWork = optOf(o.backgroundWork, decodeBackgroundWork);
   });
 }
 
@@ -2067,6 +2074,46 @@ export function decodeTurnStartedFrame(v: unknown): TurnStartedFrame {
 }
 
 export function encodeTurnStartedFrame(v: TurnStartedFrame): string {
+  return encodeWire(v);
+}
+
+/** BackgroundWork 是 bgwork.Counts 的线上形状。 */
+export interface BackgroundWork extends WireObject {
+  /** Agents 是还在干活的 AI(子代理、agrctl send 派出的任务):大于 0 时会话算在运行。 */
+  agents?: number;
+
+  /** Commands 是还开着的后台命令,不算运行。 */
+  commands?: number;
+}
+
+export function decodeBackgroundWork(v: unknown): BackgroundWork {
+  return decodeWire<BackgroundWork>(v, "BackgroundWork", (o) => {
+    o.agents = optNum(o.agents, "BackgroundWork.agents");
+    o.commands = optNum(o.commands, "BackgroundWork.commands");
+  });
+}
+
+export function encodeBackgroundWork(v: BackgroundWork): string {
+  return encodeWire(v);
+}
+
+/** BackgroundWorkFrame 见 NotifyBackgroundWork。 */
+export interface BackgroundWorkFrame extends WireObject {
+  conversationId: string;
+  work: BackgroundWork;
+}
+
+export function decodeBackgroundWorkFrame(v: unknown): BackgroundWorkFrame {
+  return decodeWire<BackgroundWorkFrame>(v, "BackgroundWorkFrame", (o) => {
+    o.conversationId = reqStr(
+      o.conversationId,
+      "BackgroundWorkFrame.conversationId",
+    );
+    o.work = decodeBackgroundWork(o.work);
+  });
+}
+
+export function encodeBackgroundWorkFrame(v: BackgroundWorkFrame): string {
   return encodeWire(v);
 }
 

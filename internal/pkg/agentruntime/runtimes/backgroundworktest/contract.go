@@ -28,16 +28,16 @@ func Run(t *testing.T, newFixture func(t *testing.T) Fixture) {
 	t.Run("reports the full current list on registration and on every change", func(t *testing.T) {
 		f := newFixture(t)
 		f.Book.Add(bgwork.Item{ID: "a", Kind: bgwork.Agent})
-		var seen []int
+		var seen []bgwork.Counts
 		pids := map[agentruntime.ProcessID]bool{}
 		require.True(t, f.Source.ObserveBackgroundWork(f.SessionID, func(w agentruntime.BackgroundWork) {
-			seen = append(seen, len(w.Items))
+			seen = append(seen, w.Counts)
 			pids[w.ProcessID] = true
 		}))
 		f.Book.Add(bgwork.Item{ID: "b", Kind: bgwork.Command})
 		f.Book.Close()
 
-		assert.Equal(t, []int{1, 2, 0}, seen)
+		assert.Equal(t, []bgwork.Counts{{Agents: 1}, {Agents: 1, Commands: 1}, {}}, seen)
 		assert.Len(t, pids, 1, "一个进程的清单始终带同一个进程身份")
 		assert.NotContains(t, pids, agentruntime.ProcessID(0))
 	})

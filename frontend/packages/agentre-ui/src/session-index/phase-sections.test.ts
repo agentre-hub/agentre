@@ -8,7 +8,11 @@ const todayStart = 100 * DAY;
 function s(
   id: string,
   at: number,
-  extra: { lifecycleState?: string; waiting?: boolean } = {},
+  extra: {
+    lifecycleState?: string;
+    waiting?: boolean;
+    bgRunning?: boolean;
+  } = {},
 ) {
   return { id, lastMessageAt: at, lifecycleState: "idle", ...extra };
 }
@@ -30,6 +34,17 @@ describe("phaseSections", () => {
       ["inProgress", ["r2", "r1"]],
       ["today", ["t2", "t1"]],
       ["earlier", ["e1"]],
+    ]);
+  });
+
+  it("counts a session whose agents still work in the background as in progress", () => {
+    const out = phaseSections(
+      [s("bg", todayStart + 1, { bgRunning: true }), s("quiet", todayStart)],
+      todayStart,
+    );
+    expect(out.map((x) => [x.key, x.items.map((i) => i.id)])).toEqual([
+      ["inProgress", ["bg"]],
+      ["today", ["quiet"]],
     ]);
   });
 

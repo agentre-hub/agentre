@@ -27,6 +27,40 @@ type Item struct {
 	StartedAt time.Time
 }
 
+// Counts 是一份清单按类计数的结果。
+type Counts struct {
+	// Agents 是还在干活的 AI:大于 0 时会话算在运行。
+	Agents int
+	// Commands 是还开着的命令,不算运行。
+	Commands int
+}
+
+// CountOf 数一份清单。
+func CountOf(items []Item) Counts {
+	var c Counts
+	for _, it := range items {
+		c.Add(it.Kind)
+	}
+	return c
+}
+
+// Add 计入一件 kind 类的工作。
+func (c *Counts) Add(kind Kind) {
+	if kind == Agent {
+		c.Agents++
+	} else {
+		c.Commands++
+	}
+}
+
+// Plus 交回两份计数之和。
+func (c Counts) Plus(o Counts) Counts {
+	return Counts{Agents: c.Agents + o.Agents, Commands: c.Commands + o.Commands}
+}
+
+// Any 报告有没有后台工作。
+func (c Counts) Any() bool { return c != Counts{} }
+
 // Book 是一个进程的清单,零值可用。观察者总是收到完整清单:漏掉一次变化,下一次就会补正。
 type Book struct {
 	// notifyMu 让「改清单 + 通知」成为一步,观察者收到的次序与改动的次序一致。

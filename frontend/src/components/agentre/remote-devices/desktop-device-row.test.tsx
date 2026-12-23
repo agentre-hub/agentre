@@ -132,6 +132,39 @@ describe("DesktopDeviceRow", () => {
     });
   });
 
+  it("given an idle session whose agents still work in the background, shows it as running", async () => {
+    mockList.mockResolvedValue({
+      sessions: [
+        {
+          conversationId: conv(9),
+          title: "Agents at work",
+          lifecycleState: "idle",
+          backgroundWork: { agents: 1, commands: 0 },
+        },
+        {
+          conversationId: conv(10),
+          title: "Only a command",
+          lifecycleState: "idle",
+          backgroundWork: { agents: 0, commands: 1 },
+        },
+      ],
+    });
+    render(
+      <MemoryRouter>
+        <DesktopDeviceRow device={runningDesktop()} now={1_700_000_100_000} />
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /expand/i }));
+    const working = await screen.findByRole("button", {
+      name: /Agents at work/,
+    });
+    expect(working).toHaveTextContent("Running");
+    expect(
+      screen.getByRole("button", { name: /Only a command/ }),
+    ).toHaveTextContent("Idle");
+  });
+
   // 跑挂的那一轮在这张表上必须看得出来。`failed` 是 wire 上新开的一档
   // （见 remote/wire 的生命周期常量）：桌面端的 AgentStatus="error" 此前编码成
   // `interrupted`，那个值是自锁终态、消费方对它一律不 attach。改成 `failed` 之后，
