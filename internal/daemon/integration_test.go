@@ -94,11 +94,11 @@ func (f *fakeBackendRunner) Run(_ context.Context, _ agentruntime.RunRequest) (<
 	return ch, &agentruntime.RunResult{}, nil
 }
 
-func (f *fakeBackendRunner) Steer(_ context.Context, _ int64, _ string, text string) error {
+func (f *fakeBackendRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.steered = append(f.steered, text)
-	return nil
+	f.steered = append(f.steered, req.Text)
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (f *fakeBackendRunner) Abort(_ context.Context, sessionID int64, _ uint64) (agentruntime.AbortOutcome, error) {
@@ -737,7 +737,9 @@ func (p *pacedBackendRunner) Run(_ context.Context, _ agentruntime.RunRequest) (
 	return ch, &agentruntime.RunResult{}, nil
 }
 
-func (p *pacedBackendRunner) Steer(_ context.Context, _ int64, _ string, _ string) error { return nil }
+func (p *pacedBackendRunner) Steer(context.Context, int64, agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	return agentruntime.SteerReceipt{}, nil
+}
 func (p *pacedBackendRunner) Abort(_ context.Context, _ int64, _ uint64) (agentruntime.AbortOutcome, error) {
 	return agentruntime.AbortOutcome{}, nil
 }
@@ -1073,16 +1075,16 @@ func (r *steerAwareRunner) Run(_ context.Context, _ agentruntime.RunRequest) (<-
 	return r.live, &agentruntime.RunResult{}, nil
 }
 
-func (r *steerAwareRunner) Steer(_ context.Context, _ int64, queuedID, text string) error {
+func (r *steerAwareRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.live != nil {
 		r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{
-			QueuedID: queuedID,
-			Text:     text,
+			QueuedID: req.QueuedID,
+			Text:     req.Text,
 		}}}
 	}
-	return nil
+	return agentruntime.SteerReceipt{}, nil
 }
 
 // bootSteerAwareRig 起一个 rig,把 backend 换成 steerAwareRunner(bootRemoteRig 里
@@ -1110,7 +1112,7 @@ func TestIntegration_SteerConsumedCarriesSubmitterSource(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	require.NoError(t, rig.runner.Steer(ctx, 700, "q-1", "follow-up from this device"))
+	require.NoError(t, steerErr(rig.runner.Steer(ctx, 700, agentruntime.SteerRequest{QueuedID: "q-1", Text: "follow-up from this device"})))
 
 	// SteerConsumed 是过场信号,走实时的**预览帧**这条路(它不落块,补齐里没有它)。
 	consumed := awaitPreviewOfType[agentruntime.SteerConsumed](t, rig.previews)
@@ -4416,7 +4418,9 @@ func (h *haltingBackendRunner) Run(_ context.Context, _ agentruntime.RunRequest)
 	return ch, &agentruntime.RunResult{}, nil
 }
 
-func (*haltingBackendRunner) Steer(context.Context, int64, string, string) error { return nil }
+func (*haltingBackendRunner) Steer(context.Context, int64, agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	return agentruntime.SteerReceipt{}, nil
+}
 func (*haltingBackendRunner) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
 	return agentruntime.AbortOutcome{}, nil
 }
@@ -4625,18 +4629,18 @@ func (r *steerThenFinishRunner) Run(_ context.Context, _ agentruntime.RunRequest
 	return r.live, &agentruntime.RunResult{}, nil
 }
 
-func (r *steerThenFinishRunner) Steer(_ context.Context, _ int64, queuedID, text string) error {
+func (r *steerThenFinishRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.live == nil {
-		return nil
+		return agentruntime.SteerReceipt{}, nil
 	}
-	r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: queuedID, Text: text}}}
+	r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: req.QueuedID, Text: req.Text}}}
 	r.live <- agentruntime.TextDelta{Text: "after-steer"}
 	r.live <- agentruntime.Done{}
 	close(r.live)
 	r.live = nil
-	return nil
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (*steerThenFinishRunner) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
@@ -4662,7 +4666,7 @@ func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	require.NoError(t, rig.runner.Steer(ctx, 790, "q-1", "follow-up-from-user"))
+	require.NoError(t, steerErr(rig.runner.Steer(ctx, 790, agentruntime.SteerRequest{QueuedID: "q-1", Text: "follow-up-from-user"})))
 	drainRuntimeEvents(t, events, 5*time.Second)
 
 	// 先等这一轮在 daemon 侧落完(后半段正文已经落库),再断言形状 —— 否则失败信息
@@ -4727,20 +4731,20 @@ func (r *steerDuringToolRunner) Run(_ context.Context, _ agentruntime.RunRequest
 	return r.live, &agentruntime.RunResult{}, nil
 }
 
-func (r *steerDuringToolRunner) Steer(_ context.Context, _ int64, queuedID, text string) error {
+func (r *steerDuringToolRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.live == nil {
-		return nil
+		return agentruntime.SteerReceipt{}, nil
 	}
 	// 工具还在途:插话先到。
-	r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: queuedID, Text: text}}}
+	r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: req.QueuedID, Text: req.Text}}}
 	r.live <- agentruntime.ToolResult{ToolCallID: "tu-1", Content: "ok"}
 	r.live <- agentruntime.TextDelta{Text: "after-tool"}
 	r.live <- agentruntime.Done{}
 	close(r.live)
 	r.live = nil
-	return nil
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (*steerDuringToolRunner) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
@@ -4765,7 +4769,7 @@ func TestIntegration_SteerConsumedWhileToolInFlight_SegmentsAfterTheToolResult(t
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	require.NoError(t, rig.runner.Steer(ctx, 791, "q-1", "mid-tool-steer"))
+	require.NoError(t, steerErr(rig.runner.Steer(ctx, 791, agentruntime.SteerRequest{QueuedID: "q-1", Text: "mid-tool-steer"})))
 	drainRuntimeEvents(t, events, 5*time.Second)
 
 	var messages []*transcript_entity.Message
@@ -4855,19 +4859,19 @@ func (r *steerWhileToolNeverResolvesRunner) Run(_ context.Context, _ agentruntim
 	return r.live, &agentruntime.RunResult{}, nil
 }
 
-func (r *steerWhileToolNeverResolvesRunner) Steer(_ context.Context, _ int64, queuedID, text string) error {
+func (r *steerWhileToolNeverResolvesRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.live == nil {
-		return nil
+		return agentruntime.SteerReceipt{}, nil
 	}
-	r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: queuedID, Text: text}}}
+	r.live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: req.QueuedID, Text: req.Text}}}
 	for _, ev := range r.tail {
 		r.live <- ev
 	}
 	close(r.live)
 	r.live = nil
-	return nil
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (*steerWhileToolNeverResolvesRunner) Abort(context.Context, int64, uint64) (agentruntime.AbortOutcome, error) {
@@ -4899,7 +4903,7 @@ func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	require.NoError(t, rig.runner.Steer(ctx, 792, "q-1", "never-resolving-steer"))
+	require.NoError(t, steerErr(rig.runner.Steer(ctx, 792, agentruntime.SteerRequest{QueuedID: "q-1", Text: "never-resolving-steer"})))
 	drainRuntimeEvents(t, events, 5*time.Second)
 
 	var messages []*transcript_entity.Message
@@ -4938,8 +4942,8 @@ func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 // When  这一轮收口;
 // Then  收口那一刻仍要把它落下 —— 插话已经被后端消费进这一轮的上下文了,不落就是
 //
-//	用户打的字进了模型却没进转录,谁也找不回来。桌面端做宿主时是落的
-//	(chat_svc.turnRun.finalize 开头无条件 flushPendingSteers)。
+//	用户打的字进了模型却没进转录,谁也找不回来。它排在收口的回复之后,后面没有内容,
+//	不另开一条空的(桌面端做宿主时是 chat_svc.persistTrailingSteers)。
 func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.T) {
 	rt := &steerWhileToolNeverResolvesRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
@@ -4949,16 +4953,16 @@ func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	require.NoError(t, rig.runner.Steer(ctx, 793, "q-1", "last-word"))
+	require.NoError(t, steerErr(rig.runner.Steer(ctx, 793, agentruntime.SteerRequest{QueuedID: "q-1", Text: "last-word"})))
 	drainRuntimeEvents(t, events, 5*time.Second)
 
 	var messages []*transcript_entity.Message
 	require.Eventually(t, func() bool {
 		messages = daemonMessages(t, rig.d, convID(793))
-		return len(messages) >= 4
+		return len(messages) >= 3
 	}, 5*time.Second, 20*time.Millisecond, "等这一轮在 daemon 侧收口")
-	require.Len(t, messages, 4,
-		"收口那一刻插话要落进转录(提问 / 前半段 / 插话 / 新开的一段),实际落成 %s",
+	require.Len(t, messages, 3,
+		"收口那一刻插话要落进转录(提问 / 回复 / 插话),实际落成 %s",
 		daemonRoleSummary(messages))
 
 	assert.Equal(t,
@@ -4966,28 +4970,9 @@ func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.
 			`"text":"last-word"}}]`,
 		messages[2].BlocksJSON,
 		"轮末那一刻仍要落下插话那一行")
-	assert.NotZero(t, daemonMessageFrameSeqs(t, rig.d, messages[2].SessionID, messages[2].ID),
-		"插话那一行的持久帧必须已经取号发布 —— 没有号的内容补齐交不出去")
-}
-
-// Given agentred 起完;
-// When  去问 claudecode runtime 拿没拿到投递插话的信箱;
-// Then  拿到了 —— 否则这台宿主上的 runtime.steer 一律失败
-//
-//	（"steer inbox not configured"，claudecode/runtime.go:171），而桌面端
-//	（internal/bootstrap/cago.go）是注入了的：同一条「轮中插话」在两台宿主上
-//	一个能用一个不能，且没有任何编译期或静态检查会提醒。
-//
-// 实测过它坏着（2026-09-07 运行时验证）：桌面端 → agentred(claudecode) 会话在
-// status=running 时插话，报 "插入消息失败"，daemon 侧真因就是这一条。
-// hook 那一侧 agentred 本来就是通的（claudecode/hookcli.go:11 回落到当前可执行
-// 文件，agentred 自带 claudecode 子命令），缺的只有这一次注入。
-func TestIntegration_DaemonBoot_WiresTheClaudecodeSteerInbox(t *testing.T) {
-	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	_ = rig
-
-	assert.True(t, claudecode.Default().SteerInboxConfigured(),
-		"agentred 起完必须把 gateway 的 SteerInbox 注入 claudecode runtime,否则这台宿主上的轮中插话一律失败")
+	assert.Eventually(t, func() bool {
+		return daemonMessageFrameSeqs(t, rig.d, messages[2].SessionID, messages[2].ID) > 0
+	}, 5*time.Second, 20*time.Millisecond, "插话那一行的持久帧必须取号发布 —— 没有号的内容补齐交不出去")
 }
 
 // Given agentred 起完;
@@ -5038,3 +5023,5 @@ func TestIntegration_RemoteRuntime_ToolLocationSignalsReachTheDesktop(t *testing
 	require.NoError(t, json.Unmarshal(result.Meta, &m))
 	assert.Equal(t, "/srv/repo/.claude/worktrees/x", m[agentruntime.RevokeRootMetaKey])
 }
+
+func steerErr(_ agentruntime.SteerReceipt, err error) error { return err }

@@ -5,7 +5,11 @@
       "originApp": "From \"{{name}}\"",
       "originPlugin": "From {{plugin}}",
       "originPluginPerson": "From {{plugin}} · {{person}}",
-      "me": "Me"
+      "me": "Me",
+      "note": {
+        "sentBeforeStop": "Sent before the stop; the AI may see it later",
+        "unconfirmed": "No read confirmation received"
+      }
     },
     "meta": {
       "cacheHit": "Cache hit",
@@ -324,6 +328,7 @@
       "remove": "Remove image {{name}}",
       "tooMany": "You can attach up to {{count}} images",
       "tooLarge": "Those attachments add up to more than {{total}} MB — this one was not added",
+      "tooLargeToSend": "Those attachments add up to more than {{total}} MB. Remove some before sending",
       "unsupported": "Use PNG, JPEG, or WebP images up to 5 MB",
       "modelUnsupported": "{{model}} does not support image input; images may not be recognized",
       "readFailed": "Could not read the selected image"
@@ -333,7 +338,8 @@
     "dismissInsertedFrom": "Dismiss source hint",
     "sending": "Sending…",
     "sendTitle": "Send (Enter)",
-    "sendAfterAITitle": "Insert after AI finishes (Enter)",
+    "sendInsertTitle": "Insert into this turn (Enter)",
+    "sendAfterTurnTitle": "Send after it finishes (Enter)",
     "stop": "Stop",
     "stopping": "Stopping…",
     "stopTitle": "Stop current turn (Esc)",
@@ -353,7 +359,8 @@
     },
     "touch": {
       "placeholder": "Reply…",
-      "sendAfterAITitle": "Insert after AI finishes",
+      "sendInsertTitle": "Insert into this turn",
+      "sendAfterTurnTitle": "Send after it finishes",
       "stopTitle": "Stop current turn",
       "commandBanner": "Command mode · runs in the project directory · delete ! to exit"
     },
@@ -395,11 +402,23 @@
       "restore": "Restore as draft",
       "discard": "Discard"
     },
-    "insertAfterAI": "Inserted after AI finishes",
-    "noCancelSupport": "This backend cannot cancel",
-    "noCancelSupportTitle": "This backend does not support cancelling queued messages",
-    "notCancellable": "Not cancellable (unsupported by this backend)",
-    "notCancellableTitle": "A steer on this backend cannot be withdrawn once sent",
+    "actions": "Actions",
+    "images": "{{count}} images",
+    "images_one": "{{count}} image",
+    "images_other": "{{count}} images",
+    "locked": "Already sent, can't be withdrawn",
+    "mode": {
+      "insert": "Inserted after the current step",
+      "insertSwitch": "Inserted after the current step. Click to send after it finishes",
+      "afterTurn": "Sent after it finishes",
+      "afterTurnSwitch": "Sent after it finishes. Click to insert into this turn",
+      "imagesAfterTurn": "Images can't go into the current turn. Sent after it finishes",
+      "sent": "Sent, waiting for the AI to read it",
+      "toInsert": "Insert into this turn",
+      "toAfterTurn": "Send after it finishes"
+    },
+    "nowInsert": "Insert now",
+    "nowStop": "Stop this step and send",
     "undelivered": {
       "notice": "{{count}} steers not delivered, put back in the input",
       "notice_one": "{{count}} steer not delivered, put back in the input",

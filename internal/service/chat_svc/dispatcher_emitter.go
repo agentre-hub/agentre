@@ -290,6 +290,7 @@ func toolPermissionFromMap(m map[string]any) *ChatBlockToolPermission {
 			Resolved:    blk.Resolved,
 			Allowed:     blk.Allowed,
 			AlwaysAllow: blk.AlwaysAllow,
+			Expired:     blk.Expired,
 		}
 	}
 	return &ChatBlockToolPermission{

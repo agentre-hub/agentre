@@ -199,6 +199,8 @@ type ChatMessageProps = React.ComponentProps<"article"> & {
   meta?: React.ReactNode;
   /** meta 悬在正文下方、不占行高（见 MessageRow.floatingFooter）。 */
   floatingMeta?: boolean;
+  /** 正文下面的一行注记（见 MessageRow.note）。 */
+  note?: React.ReactNode;
   /** R17:非本机发出的用户消息的来源设备显示名;undefined = 不渲染来源标识。 */
   source?: string;
   /** 外部发起来源（应用或已绑定插件回调，仅用户消息）。 */
@@ -220,6 +222,7 @@ function ChatMessage({
   className,
   floatingMeta,
   meta,
+  note,
   origin,
   source,
   time,
@@ -259,6 +262,7 @@ function ChatMessage({
           ) : null}
         </>
       }
+      note={note}
       footer={meta}
       floatingFooter={floatingMeta}
       {...props}
@@ -1119,6 +1123,19 @@ function DisconnectedIndicator() {
   );
 }
 
+/** 运行中送达的消息下面那行注记，取值见 TranscriptMessage.note；确认读到的不写。 */
+function DeliveryNote({ note }: { note?: string }) {
+  const { t } = useUiTranslation();
+  const copy =
+    note === "unconfirmed"
+      ? t("chat.message.note.unconfirmed")
+      : note === "sent_before_stop"
+        ? t("chat.message.note.sentBeforeStop")
+        : null;
+  if (!copy) return null;
+  return <div className="text-meta text-muted-foreground">{copy}</div>;
+}
+
 type ImageBlockPayload = {
   image?: { dataUrl?: string; mediaType?: string; name?: string };
 };
@@ -1888,6 +1905,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   ) : undefined;
 
   const alignEnd = !isAssistant && ctx?.userMessageAlign === "end";
+  const note = row.isLastOfMessage ? <DeliveryNote note={m.note} /> : null;
   // 用户消息的 footer 只有一颗悬停才显的「编辑」，占一整行就是正文下一整行空白。
   const floatingMeta = !isAssistant;
 
@@ -1906,6 +1924,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           time={formatHHmm(m.createtime)}
           origin={isAssistant ? undefined : row.origin}
           source={isAssistant ? undefined : row.sourceDevice}
+          note={note}
           meta={meta}
           floatingMeta={floatingMeta}
         >
@@ -1952,6 +1971,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           />
           {tailAttachments}
         </div>
+        {note}
         {meta ? (
           <div
             className={

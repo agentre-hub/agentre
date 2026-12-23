@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cago-frame/agents/provider"
@@ -152,6 +153,7 @@ func (c *Client) prepareStreamOn(
 	stream := newStream(proc, c.killGrace)
 	stream.ownsProcess = ownsProcess
 	stream.setSessionID(sessionID)
+	stream.steers.prompt = prompt
 	if state.Model != nil {
 		stream.setContextWindow(state.Model.ContextWindow)
 	}
@@ -793,6 +795,8 @@ type rpcProcess struct {
 	// waited 在进程被回收(Wait 返回)时关闭,早于 done —— done 还要等 stdout 读完。优雅
 	// 关闭据此判断「进程已退出」,不依赖有没有人在读输出。零值(手搓的 rpcProcess)退回 done。
 	waited chan struct{}
+	// noClearQueue：试过了，这个进程不认识 clear_queue。
+	noClearQueue atomic.Bool
 
 	writerOnce     sync.Once
 	writerStopOnce sync.Once
@@ -832,18 +836,27 @@ func (p *rpcProcess) writeJSON(v any, contexts ...context.Context) error {
 	if p == nil {
 		return errStreamClosed
 	}
-	command := requestCommand(v)
-	buf, err := json.Marshal(v)
-	if err != nil {
-		return processBoundaryError("encode", command, err)
-	}
-	buf = append(buf, '\n')
 	ctx := context.Background()
 	if p.writeCtx != nil {
 		ctx = p.writeCtx
 	}
 	if len(contexts) > 0 && contexts[0] != nil {
 		ctx = contexts[0]
+	}
+	return p.writeFrames(ctx, v)
+}
+
+// writeFrames 把几条命令连着写出去，中间插不进别的命令。
+func (p *rpcProcess) writeFrames(ctx context.Context, frames ...any) error {
+	var buf []byte
+	var command string
+	for _, frame := range frames {
+		command = requestCommand(frame)
+		line, err := json.Marshal(frame)
+		if err != nil {
+			return processBoundaryError("encode", command, err)
+		}
+		buf = append(append(buf, line...), '\n')
 	}
 	p.ensureWriter()
 	select {
@@ -1145,24 +1158,23 @@ func lastAssistantFromAgentEnd(raw json.RawMessage) *assistantMessage {
 	return nil
 }
 
-// userEchoText 从 message_start/message_end 的 message 里取出 user 角色的文本。
-// 非 user 角色返回 ok=false。content 可能是字符串或 content block 数组，统一交给
-// contentText 抽取。
-func userEchoText(raw json.RawMessage) (string, bool) {
+// startedMessage 从 message_start 的 message 里取出角色；user 角色连同文本一起取。content
+// 可能是字符串或 content block 数组，统一交给 contentText 抽取。
+func startedMessage(raw json.RawMessage) (role, text string) {
 	if len(raw) == 0 {
-		return "", false
+		return "", ""
 	}
 	var m struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return "", false
+		return "", ""
 	}
 	if m.Role != "user" {
-		return "", false
+		return m.Role, ""
 	}
-	return contentText(m.Content), true
+	return m.Role, contentText(m.Content)
 }
 
 func contentText(raw json.RawMessage) string {

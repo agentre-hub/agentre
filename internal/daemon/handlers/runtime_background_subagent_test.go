@@ -95,6 +95,14 @@ func (c *cardTranscript) SegmentTurn(
 	return nil, nil, nil
 }
 
+func (c *cardTranscript) PrecedeReply(context.Context, *transcript_entity.Message, []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	return nil, nil
+}
+
+func (c *cardTranscript) AppendUserMessages(context.Context, int64, []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	return nil, nil
+}
+
 func (c *cardTranscript) FinishTurn(
 	_ context.Context, msg *transcript_entity.Message, _ []*transcript_entity.MessageBlock, _ int,
 ) error {

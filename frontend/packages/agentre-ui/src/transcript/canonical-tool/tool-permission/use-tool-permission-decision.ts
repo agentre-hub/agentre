@@ -5,6 +5,7 @@ import { useUiTranslation } from "../../../i18n";
 import { failureDetailText } from "../../failure-detail";
 import { useMarkToolPermissionResolved } from "../../live-state";
 import { useTranscriptPorts } from "../../ports-context";
+import { isAskExpiredError } from "../../ask-expired";
 import { isTimeoutFailure } from "../../../lib/timeout-failure";
 
 import type { CanonicalDTO, ToolPermissionDTO } from "../types";
@@ -44,7 +45,10 @@ export function useToolPermissionDecision({
   const ports = useTranscriptPorts();
   const markToolPermissionResolved = useMarkToolPermissionResolved();
   const payload = readToolPermission(toolBlock);
-  const isResolved = !!payload?.resolved;
+  // 回答时运行时答复「已经不在等了」—— 卡就此作废，不退回可点。
+  const [expiredOnSubmit, setExpiredOnSubmit] = useState(false);
+  const isExpired = !!payload?.expired || expiredOnSubmit;
+  const isResolved = !!payload?.resolved || isExpired;
   const [submitting, setSubmitting] = useState(false);
   // error 是本地化事实句;errorDetail 是机器原话,调用方只把它放进 title。
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +65,8 @@ export function useToolPermissionDecision({
       if (isResolved || submitting) return;
       const decision = { allow, alwaysAllowSession };
       lastRef.current = decision;
+      // 上一次超时了：对端说「已经不在等」多半是那一次落了地，不能说成作废。
+      const afterTimeout = timedOut;
       setPending(decision);
       setError(null);
       setErrorDetail(undefined);
@@ -87,6 +93,20 @@ export function useToolPermissionDecision({
           alwaysAllowSession,
         });
       } catch (err) {
+        if (isAskExpiredError(err) && !afterTimeout) {
+          setExpiredOnSubmit(true);
+          markToolPermissionResolved({
+            sessionId,
+            assistantMessageId: messageId ?? 0,
+            toolPermission: {
+              ...optimistic,
+              allowed: false,
+              alwaysAllow: false,
+              expired: true,
+            },
+          });
+          return;
+        }
         // 后端 takePermWaiter 在 RespondToControl 失败前已经 take+delete,
         // 回滚后再点也会 "no waiting tool permission" 失败;切回未决态只是
         // 为了把错误文案露出来。
@@ -115,6 +135,7 @@ export function useToolPermissionDecision({
       messageId,
       isResolved,
       submitting,
+      timedOut,
       markToolPermissionResolved,
       t,
     ],
@@ -129,6 +150,7 @@ export function useToolPermissionDecision({
   return {
     payload,
     isResolved,
+    isExpired,
     submitting,
     pending,
     error,

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -268,7 +269,10 @@ func FindUserAnchorInSessionJSONL(root, sessionID, userText string) (string, err
 // FindUserAnchorInSessionJSONLForCwd 同 FindUserAnchorInSessionJSONL，但额外接收
 // 会话 cwd：先试 root/<cwd 推导的 slug>/<sid>.jsonl，并缓存定位结果，
 // 命不中才退回全量遍历。cwd 为空等价于不走快路径。
-func FindUserAnchorInSessionJSONLForCwd(root, cwd, sessionID, userText string) (string, error) {
+//
+// uuids 是这一轮里排队消息的编号,转录行的 uuid 命中其中之一也算找到。几条合成的一轮只能这样
+// 找:CLI 把它们写成一行,用最后一条的编号,首段正文也多一个换行。
+func FindUserAnchorInSessionJSONLForCwd(root, cwd, sessionID, userText string, uuids ...string) (string, error) {
 	if sessionID == "" {
 		return "", fmt.Errorf("claudecode: empty session id")
 	}
@@ -282,15 +286,13 @@ func FindUserAnchorInSessionJSONLForCwd(root, cwd, sessionID, userText string) (
 		anchor   string
 	)
 	if err := scanLinesBackward(path, func(_ int64, line []byte) bool {
-		msg, ok := parseSessionMessageLine(line)
-		if !ok {
+		if !seenUser {
+			// 反向遇到的第一条匹配的 user,就是正向意义上的「最后一条」。
+			seenUser = isUserRow(line, userText, uuids)
 			return false
 		}
-		if !seenUser {
-			// 反向遇到的第一条文本匹配 user,就是正向意义上的「最后一条」。
-			if msg.Role == "user" && msg.Text == userText {
-				seenUser = true
-			}
+		msg, ok := parseSessionMessageLine(line)
+		if !ok {
 			return false
 		}
 		if msg.Role == "assistant" {
@@ -302,6 +304,25 @@ func FindUserAnchorInSessionJSONLForCwd(root, cwd, sessionID, userText string) (
 		return "", err
 	}
 	return anchor, nil
+}
+
+// isUserRow 判定一行是不是要找的那条 user:编号命中,或正文相同。
+func isUserRow(line []byte, text string, uuids []string) bool {
+	if len(uuids) > 0 {
+		// /compact 那一行的 content 是字符串,parseSessionMessageLine 解不开,先只看编号。
+		var row struct {
+			Type string `json:"type"`
+			UUID string `json:"uuid"`
+		}
+		if json.Unmarshal(line, &row) == nil && row.Type == "user" && slices.Contains(uuids, row.UUID) {
+			return true
+		}
+		if text == "" {
+			return false // 没有正文可比;空正文会撞上工具结果那几行
+		}
+	}
+	msg, ok := parseSessionMessageLine(line)
+	return ok && msg.Role == "user" && msg.Text == text
 }
 
 // backwardChunkBytes 是反向扫描每次回读的块大小。命中通常发生在第一块内。

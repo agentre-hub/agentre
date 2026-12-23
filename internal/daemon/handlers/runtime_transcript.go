@@ -14,6 +14,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/provider"
@@ -67,12 +68,15 @@ type turnTranscript struct {
 	// agentred 与桌面端必须一字不差。FrameKey 按消息 id 索引,所以它跨得过分段 ——
 	// 一轮里的每一条消息共用这一只。
 	publisher *transcript.FramePublisher
-	// pendingSteers 是收到了、但还不能分段的插话。工具在途时先攒着:claudecode 的
-	// PostToolUse hook 在 CLI 写出 tool_result 帧**之前**就 drain 走排队消息,
-	// SteerConsumed 因此会先于同一个工具的 ToolResult 到达。此刻收口 assistant 会把
-	// tool_use 冻在旧消息里,随后的 tool_result 在新累加器里查不到它,被当孤儿丢弃 ——
-	// 工具卡永远停在 running。判据与桌面端同一条(chat_svc.turnRun.applyLive)。
+	// pendingSteers 是引擎报告读走了、还没落进转录的插话:攒到后面真有内容(或等满
+	// transcript.SteerSettleDelay)才分段,一轮收口时还攒着的直接记在收口的回复之后。
+	// 判据与桌面端同一份(transcript.SplitsBefore)。
 	pendingSteers []agentruntime.ConsumedSteer
+	// user 是这一轮开头的用户那一行(没有时为 nil)。opening 是同一行,只在还接得上新送达的插话时
+	// 非 nil:回答排队插话的一轮、且还没断开过(见 queued_turn.go)。
+	user, opening *transcript_entity.Message
+	// settle 是攒着的插话等不到下一帧时的落地定时器,见 armSettle。
+	settle *time.Timer
 	// cards 改写住在更早消息里的后台任务派遣卡(轮外翻转)。nil = 没接 SubagentCardPort。
 	cards *finishedCards
 	// rid / pid / owners 进每一段的 TurnContext:这一轮所在会话的 backend 会话键、跑它的本机
@@ -142,6 +146,7 @@ func (h *RuntimeHandlers) beginTranscript(
 		dispatcher:     transcript.NewTurnDispatcher(transcript.Adapters{}),
 		acc:            turn.New(),
 		msg:            msg,
+		user:           user,
 		conversationID: em.conversationID,
 		publish:        publish,
 		publisher:      transcript.NewFramePublisher(),
@@ -389,25 +394,18 @@ func (t *turnTranscript) observe(ctx context.Context, ev agentruntime.Event) {
 	// 插话不走那张事件→块表:它要的是**轮次分段**(收口当前 assistant、插一行用户
 	// 消息、开一条新的),而那张表只表达「这一帧累积成哪个块」。桌面端在同一位置
 	// 也把它单独拦下(chat_svc.turnRun.applyLive 的 case SteerConsumed)。
+	defer t.armSettle(ctx)
 	if consumed, ok := ev.(agentruntime.SteerConsumed); ok {
 		for _, steer := range consumed.Steers {
-			if steer.Text != "" {
+			if steer.Text != "" || len(steer.Blocks) > 0 {
 				t.pendingSteers = append(t.pendingSteers, steer)
 			}
 		}
-		if !t.acc.HasOpenToolUse() {
-			t.flushPendingSteers(ctx)
-		}
 		return
 	}
-	// 推迟中的分段:这一帧不是 tool_result,说明在途 tool_use 的结果根本不走流
-	// (AskUserQuestion 这类),不再等 —— 且必须赶在 Apply 之前落地,否则这一帧的内容
-	// 会被记进本该收口的旧 assistant。推迟至多一个事件,判据与桌面端同一条
-	// (chat_svc.turnRun.applyLive)。
-	if len(t.pendingSteers) > 0 {
-		if _, isToolResult := ev.(agentruntime.ToolResult); !isToolResult {
-			t.flushPendingSteers(ctx)
-		}
+	// 必须赶在 Apply 之前:晚一步,这一帧的内容就会记进本该收口的旧 assistant。
+	if transcript.SplitsBefore(ev, t.acc.HasOpenToolUse()) {
+		t.flushPendingSteers(ctx)
 	}
 	if err := t.dispatcher.Apply(ctx, ev, t.acc, discardEmitter{}, t.turnCtx); err != nil {
 		logger.Ctx(ctx).Warn("handlers.turnTranscript.observe: dispatcher apply failed",
@@ -420,10 +418,49 @@ func (t *turnTranscript) observe(ctx context.Context, ev agentruntime.Event) {
 		close(t.outerCallSeen)
 		t.outerCallSeen = nil
 	}
-	// 工具刚刚收口的那一刻,先前攒下的插话可以分段了。
-	if len(t.pendingSteers) > 0 && !t.acc.HasOpenToolUse() {
-		t.flushPendingSteers(ctx)
+}
+
+// abortedToolResults 列出此刻还没等到结果的外层调用各自「已中止」的结果,见 settleOpenCalls。
+func (t *turnTranscript) abortedToolResults() []agentruntime.ToolResult {
+	if t == nil {
+		return nil
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return transcripthandlers.AbortedToolResults(t.acc)
+}
+
+// abandonedRequests 列出此刻没人答复的提问与审批各自「已作废」的决议,见 expireOpenRequests。
+func (t *turnTranscript) abandonedRequests(awaited map[string]struct{}) []agentruntime.Event {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return transcripthandlers.AbandonedRequests(t.acc, awaited)
+}
+
+// armSettle 给攒着的插话重新计时:等满 transcript.SteerSettleDelay 还没有下一帧就落地。每条事件
+// 之后调一次,调用方持有 t.mu。
+func (t *turnTranscript) armSettle(ctx context.Context) {
+	if t.settle != nil {
+		t.settle.Stop()
+		t.settle = nil
+	}
+	if !transcript.SplitsWhenIdle(t.pendingSteers, t.acc.HasOpenToolUse()) {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(transcript.SteerSettleDelay, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		// 等锁期间又来了一帧或已经收口:这一次作废。
+		if t.settle == timer {
+			t.settle = nil
+			t.flushPendingSteers(ctx)
+		}
+	})
+	t.settle = timer
 }
 
 // injectSubagentEvents 把注入方的一批事件(桌面端镜像来的 agrctl send 子会话事件)写进这一轮:
@@ -452,20 +489,21 @@ func (t *turnTranscript) injectSubagentEvents(ctx context.Context, toolCallID st
 // flushPendingSteers 把攒下的插话落成分段:收口当前 assistant、每条插话一行用户消息、
 // 再开一条新的 assistant 承接后半段,并按转录顺序依次取号发布。
 //
-// 「工具在途时先攒着」的判据在**调用方**,不在这里:轮内那两处按 HasOpenToolUse 决定
-// 等不等,而「不是 tool_result」与收口那两处必须无条件落地 —— 攒着的插话已经被后端
-// 消费进这一轮的上下文了,不落就是用户打的字进了模型却没进转录。
+// 什么时候该断开的判据在**调用方**(transcript.SplitsBefore / SplitsWhenIdle),不在这里。
 //
 // 分段失败(落库出错)时不切换:当前那条 assistant 继续承接后半段,这一轮退回本轮之前
 // 的形状(前后两段并在一条消息里)—— 半截切换会让后半段落进一条库里并不存在的消息。
-// 插话则退回待分段队列等下一个时机(轮末那一次是最后的机会):清空之后只记一条日志,
-// 那一段用户自己打的字就既不在库里也不在队列里,谁也找不回来。
+// 插话则退回待分段队列等下一个时机(收口那一次是最后的机会,见 appendReported):清空之后只记
+// 一条日志,那一段用户自己打的字就既不在库里也不在队列里,谁也找不回来。
 func (t *turnTranscript) flushPendingSteers(ctx context.Context) {
 	if t == nil || len(t.pendingSteers) == 0 {
 		return
 	}
 	steers := t.pendingSteers
 	t.pendingSteers = nil
+	if t.joinOpening(ctx, steers) || t.precedeReply(ctx, steers) {
+		return
+	}
 	// 收口这一段只写相对已落库版本变了的块(与桌面端 persistConsumedSteers 同一条路)。
 	// 写集合在分段事务成功之后才提交:回滚时块行并没有落,下一次仍要交出它们。
 	cp, err := t.acc.PrepareFinalCheckpoint(t.msg.BlocksJSON, t.acc.Finalize())
@@ -495,8 +533,29 @@ func (t *turnTranscript) flushPendingSteers(ctx context.Context) {
 	// 整体切换:后半段从这里起攒进新的那一条。turnCtx 也要换 —— 它记的是「这一段」
 	// 的首字时刻与待决策账本。
 	t.msg = next
+	t.opening = nil
 	t.acc = turn.New()
 	t.turnCtx = t.newTurnContext()
+}
+
+// precedeReply 在当前这条回复还没开口时把插话排到它前面:在它这里断开只会留下一条空回复。它一帧都
+// 还没发过,号因此照样排在插话之后。交回 false 时照常断开。与桌面端 chat_svc.precedeReply 同一个
+// 判据。调用方持有 t.mu。
+func (t *turnTranscript) precedeReply(ctx context.Context, steers []agentruntime.ConsumedSteer) bool {
+	if !t.acc.Empty() {
+		return false
+	}
+	users, err := t.port.PrecedeReply(ctx, t.msg, steers)
+	if err != nil {
+		logger.Ctx(ctx).Warn("handlers.turnTranscript.precedeReply: persist failed; delivered messages follow an empty reply",
+			zap.Int64("messageId", t.msg.ID), zap.Int("steers", len(steers)), zap.Error(err))
+		return false
+	}
+	t.opening = nil
+	for _, user := range users {
+		_, _ = t.publishDurable(ctx, user, true)
+	}
+	return true
 }
 
 // checkpoint 把此刻的累积状态落库(只写变化的块行)。这是在途那一轮唯一的抗崩溃
@@ -576,13 +635,23 @@ func (t *turnTranscript) finish(ctx context.Context, frame wire.RunResultDoneFra
 	if !isClosed(t.done) {
 		close(t.done)
 	}
-	// 还攒着的插话必须在这里落地(桌面端 chat_svc.turnRun.finalize 开头同样先 flush):
-	// 它已经被后端消费进这一轮的上下文了,轮末丢掉就是用户打的字进了模型却没进转录 ——
-	// 那正是 2026-09-05 不变量 1 的「漏」。此刻不再看 HasOpenToolUse:这一轮已经没有
-	// 后续事件能等到那个 tool_result 了。
-	t.flushPendingSteers(ctx)
+	if t.settle != nil {
+		t.settle.Stop()
+		t.settle = nil
+	}
+	// 回复还空着就收场:插话排在它前面。
+	if len(t.pendingSteers) > 0 && (t.joinOpening(ctx, t.pendingSteers) || t.precedeReply(ctx, t.pendingSteers)) {
+		t.pendingSteers = nil
+	}
+	// 还攒着的插话排在这一轮的回复之后:defer 让它在回复发布之后、mu 解开之前跑,回复没落成
+	// 时也一样。
+	defer t.appendReported(ctx)
 	// 收口只写相对已落库版本变了的块,不整条删了重插(与桌面端 persistAssistantFinal 同一条路)。
-	cp, err := t.acc.PrepareFinalCheckpoint(t.msg.BlocksJSON, t.acc.Finalize())
+	final := t.acc.Finalize()
+	if cutShort(frame) {
+		transcripthandlers.SettleInterruptedTurnCards(t.acc, final)
+	}
+	cp, err := t.acc.PrepareFinalCheckpoint(t.msg.BlocksJSON, final)
 	if err != nil {
 		logger.Ctx(ctx).Warn("handlers.turnTranscript.finish: encode failed",
 			zap.Int64("messageId", t.msg.ID), zap.Error(err))
@@ -604,6 +673,29 @@ func (t *turnTranscript) finish(ctx context.Context, frame wire.RunResultDoneFra
 	t.acc.CommitCheckpoint(cp)
 	// 收口:正文定稿,连同消息级派生帧(usage / done)一起发出去。
 	_, _ = t.publishDurable(ctx, t.msg, true)
+}
+
+// appendReported 记下到收口还攒着的插话:后面再没有内容,直接排在收口的回复之后,不为它们另开
+// 一条空回复。它们已经被引擎取走了,丢掉就是用户打的字进了模型却没进转录;写不进去只能记下来。
+func (t *turnTranscript) appendReported(ctx context.Context) {
+	if len(t.pendingSteers) == 0 {
+		return
+	}
+	steers := t.pendingSteers
+	t.pendingSteers = nil
+	if t.joinOpening(ctx, steers) {
+		return
+	}
+	users, err := t.port.AppendUserMessages(ctx, t.msg.SessionID, steers)
+	if err != nil {
+		logger.Ctx(ctx).Error("handlers.turnTranscript.appendReported: persist failed; delivered messages missing from the transcript",
+			zap.Int64("sessionId", t.msg.SessionID), zap.Int64("assistantMsgId", t.msg.ID),
+			zap.Int("steers", len(steers)), zap.Error(err))
+		return
+	}
+	for _, user := range users {
+		_, _ = t.publishDurable(ctx, user, true)
+	}
 }
 
 // finishedCards 改写住在**已收口消息**里的后台任务派遣卡(subagent_state 块),并把改动作为

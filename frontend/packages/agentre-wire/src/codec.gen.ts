@@ -217,11 +217,21 @@ export function encodeGoalClearResult(v: GoalClearResult): string {
 /** CapabilitiesParams 按 BackendType 查 daemon 端 runtime 的能力矩阵。 */
 export interface CapabilitiesParams extends WireObject {
   backendType: string;
+
+  /**
+   * ConversationID 非空时 CapabilitiesResult.Delivery 按这条会话答;执行端此刻不认识它,
+   * 就按这个后端通常的情况答。
+   */
+  conversationId?: string;
 }
 
 export function decodeCapabilitiesParams(v: unknown): CapabilitiesParams {
   return decodeWire<CapabilitiesParams>(v, "CapabilitiesParams", (o) => {
     o.backendType = reqStr(o.backendType, "CapabilitiesParams.backendType");
+    o.conversationId = optStr(
+      o.conversationId,
+      "CapabilitiesParams.conversationId",
+    );
   });
 }
 
@@ -232,6 +242,9 @@ export function encodeCapabilitiesParams(v: CapabilitiesParams): string {
 /** CapabilitiesResult 直接透传 capability.Capabilities — 含 Set 映射 + PermissionModeMeta。 */
 export interface CapabilitiesResult extends WireObject {
   capabilities: unknown;
+
+  /** Delivery 是运行中发的消息能用哪些送达方式。 */
+  delivery: unknown;
 }
 
 export function decodeCapabilitiesResult(v: unknown): CapabilitiesResult {
@@ -644,13 +657,25 @@ export function encodeRunAck(v: RunAck): string {
   return encodeWire(v);
 }
 
-/** SteerParams 等同 agentruntime.Steerer.Steer 的入参。 */
+/**
+ * SteerParams 等同 agentruntime.Steerer.Steer 的入参;ChangeMode 时等同
+ * agentruntime.SteerModeChanger.ChangeSteerMode 的入参。
+ */
 export interface SteerParams extends WireObject {
   conversationId: string;
   peerFingerprint?: string;
   queuedId?: string;
   text: string;
   cardAnswer?: unknown;
+
+  /** UserBlocks 是这条消息的附件,约定同 RunParams.UserBlocks(可以含着与 Text 同字的文本块)。 */
+  userBlocks?: unknown[];
+
+  /** Mode 空 = 执行端按这条会话的能力选。 */
+  mode?: string;
+
+  /** ChangeMode 把已经排着的 QueuedID 改成 Mode,而不是发一条新消息;内容字段不看。 */
+  changeMode?: boolean;
 }
 
 export function decodeSteerParams(v: unknown): SteerParams {
@@ -662,6 +687,9 @@ export function decodeSteerParams(v: unknown): SteerParams {
     );
     o.queuedId = optStr(o.queuedId, "SteerParams.queuedId");
     o.text = reqStr(o.text, "SteerParams.text");
+    o.userBlocks = optArr(o.userBlocks, "SteerParams.userBlocks");
+    o.mode = optStr(o.mode, "SteerParams.mode");
+    o.changeMode = optBool(o.changeMode, "SteerParams.changeMode");
   });
 }
 
@@ -677,18 +705,23 @@ export function encodeSteerParams(v: SteerParams): string {
  * SteerConsumed.QueuedID 把条目清掉 —— 拿自己造的号去对是对不上的,桌面端那条路上
  * 两个号根本不是同一个。
  *
- * Cancellable 说的是这条链路上撤不撤得掉(runner 实现了 SteerCanceler 没有),界面
- * 据此决定摆撤回键还是锁。
+ * 其余几格是引擎的回执,含义见 agentruntime.SteerReceipt。
  */
 export interface SteerResult extends WireObject {
   queuedId?: string;
+  mode?: string;
+  state?: string;
   cancellable?: boolean;
+  canSendNow?: boolean;
 }
 
 export function decodeSteerResult(v: unknown): SteerResult {
   return decodeWire<SteerResult>(v, "SteerResult", (o) => {
     o.queuedId = optStr(o.queuedId, "SteerResult.queuedId");
+    o.mode = optStr(o.mode, "SteerResult.mode");
+    o.state = optStr(o.state, "SteerResult.state");
     o.cancellable = optBool(o.cancellable, "SteerResult.cancellable");
+    o.canSendNow = optBool(o.canSendNow, "SteerResult.canSendNow");
   });
 }
 
@@ -1997,6 +2030,9 @@ export interface RunResultDoneFrame extends WireObject {
   turnToken?: number;
   stopErrMsg?: string;
   stopErrCode?: number;
+
+  /** Preempted 见 agentruntime.RunResult.Preempted:停下是为了马上发出排着的消息,不是出错。 */
+  preempted?: boolean;
   seq?: number;
 
   /**
@@ -2032,6 +2068,7 @@ export function decodeRunResultDoneFrame(v: unknown): RunResultDoneFrame {
     o.turnToken = optNum(o.turnToken, "RunResultDoneFrame.turnToken");
     o.stopErrMsg = optStr(o.stopErrMsg, "RunResultDoneFrame.stopErrMsg");
     o.stopErrCode = optNum(o.stopErrCode, "RunResultDoneFrame.stopErrCode");
+    o.preempted = optBool(o.preempted, "RunResultDoneFrame.preempted");
     o.seq = optNum(o.seq, "RunResultDoneFrame.seq");
     o.durationMs = optNum(o.durationMs, "RunResultDoneFrame.durationMs");
     o.firstTokenMs = optNum(o.firstTokenMs, "RunResultDoneFrame.firstTokenMs");
@@ -2054,6 +2091,12 @@ export interface AutonomousTurnStartedFrame extends WireObject {
   trigger?: string;
   turnToken?: number;
   seq?: number;
+
+  /**
+   * Queued 是这一轮回应的排队消息,见 agentruntime.AutonomousTurn.Queued。它们的持久形态是
+   * 这一轮开头的用户行。
+   */
+  queued?: unknown[];
 }
 
 export function decodeAutonomousTurnStartedFrame(
@@ -2070,6 +2113,7 @@ export function decodeAutonomousTurnStartedFrame(
       o.trigger = optStr(o.trigger, "AutonomousTurnStartedFrame.trigger");
       o.turnToken = optNum(o.turnToken, "AutonomousTurnStartedFrame.turnToken");
       o.seq = optNum(o.seq, "AutonomousTurnStartedFrame.seq");
+      o.queued = optArr(o.queued, "AutonomousTurnStartedFrame.queued");
     },
   );
 }

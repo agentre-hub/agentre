@@ -4,10 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/peer"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/peer_svc"
@@ -63,4 +65,55 @@ func TestPeerSvc_GivenMissingAddressing_WhenRun_ThenRejectsWithoutDialing(t *tes
 		Fingerprint: "sha256:peer-desktop", UserText: "x",
 	})
 	require.Error(t, err)
+}
+
+// Given 对端一条会话正在跑，When 从这里发一条带图的「中断」消息，再改它的送达方式，
+// Then 方式与图片原样到达对端，两次都交回对端的回执与它认的号。
+func TestPeerSvc_GivenRunningRemoteConversation_WhenSteer_ThenModeImagesAndReceiptSurvive(t *testing.T) {
+	var got []wire.SteerParams
+	url := fakePeerServer(t, peer.ProtobufInboundDeps{SteerSession: func(_ context.Context, p wire.SteerParams, _ chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error) {
+		got = append(got, p)
+		return &chat_svc.EnqueueResponse{Queued: true, QueuedID: "desktop-42", Mode: p.Mode, State: agentruntime.SteerSent, Cancellable: true, CanSendNow: true}, nil
+	}})
+	svc, _ := newTestSvc(t, url)
+
+	receipt, err := svc.Steer(context.Background(), peer_svc.SteerRequest{
+		Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), Text: "看这张",
+		Mode: agentruntime.DeliverNow, Images: []chat_svc.SendImage{{DataURL: "data:image/png;base64,AQID"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, wire.SteerResult{QueuedID: "desktop-42", Mode: agentruntime.DeliverNow, State: agentruntime.SteerSent, Cancellable: true, CanSendNow: true}, receipt)
+
+	receipt, err = svc.ChangeSteerMode(context.Background(), peer_svc.ChangeSteerModeRequest{
+		Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), QueuedID: "desktop-42", Mode: agentruntime.DeliverAfterTurn,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, agentruntime.DeliverAfterTurn, receipt.Mode)
+
+	require.Len(t, got, 2)
+	assert.Equal(t, agentruntime.DeliverNow, got[0].Mode)
+	assert.False(t, got[0].ChangeMode)
+	images, err := blocks.DecodeAll(got[0].UserBlocks)
+	require.NoError(t, err)
+	assert.Equal(t, []blocks.ContentBlock{blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1, 2, 3}}}}, images)
+	assert.True(t, got[1].ChangeMode)
+	assert.Equal(t, "desktop-42", got[1].QueuedID)
+	assert.Equal(t, convID(7), got[1].ConversationID)
+}
+
+// 不合规的图片在本端就拒绝，不发一条丢了图的消息过去。
+func TestPeerSvc_GivenMalformedImage_WhenSteer_ThenNothingIsSent(t *testing.T) {
+	sent := false
+	url := fakePeerServer(t, peer.ProtobufInboundDeps{SteerSession: func(context.Context, wire.SteerParams, chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error) {
+		sent = true
+		return &chat_svc.EnqueueResponse{}, nil
+	}})
+	svc, _ := newTestSvc(t, url)
+
+	_, err := svc.Steer(context.Background(), peer_svc.SteerRequest{
+		Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), Text: "看这张",
+		Images: []chat_svc.SendImage{{DataURL: "not-an-image"}},
+	})
+	require.Error(t, err)
+	assert.False(t, sent)
 }

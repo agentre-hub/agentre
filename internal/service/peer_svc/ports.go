@@ -15,7 +15,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -52,7 +54,20 @@ type PeerEvent struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
 	Seq            int64            `json:"seq,omitempty"`
-	Event          json.RawMessage  `json:"event"`
+	// Preview 标出逐片段的预览帧：同一段内容落库后还会作为持久帧再来一次。
+	Preview bool            `json:"preview,omitempty"`
+	Event   json.RawMessage `json:"event"`
+	// Turn 非空时这一条只说一轮开始或结束，没有 Event。
+	Turn *PeerTurn `json:"turn,omitempty"`
+}
+
+// PeerTurn 是对端会话上一轮的开始或结束。
+type PeerTurn struct {
+	Ended bool `json:"ended,omitempty"`
+	// OK 只在 Ended 时有意义：这一轮正常结束（没出错、没被停止）。
+	OK bool `json:"ok,omitempty"`
+	// QueuedIDs 是这一轮回答的排队消息，只在引擎自己开的一轮开始时有。
+	QueuedIDs []string `json:"queuedIds,omitempty"`
 }
 
 // EventName 是 peer_svc → 前端的事件通道名（Wails EventsOn 用同名订阅）。
@@ -110,6 +125,37 @@ type SteerRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
 	Text           string           `json:"text"`
+	// Mode 是送达方式;空 = 对端那条会话的默认方式。
+	Mode   agentruntime.DeliveryMode `json:"mode,omitempty"`
+	Images []chat_svc.SendImage      `json:"images,omitempty"`
+}
+
+// ChangeSteerModeRequest 给对端一条还没送达的排队消息改送达方式。
+type ChangeSteerModeRequest struct {
+	Fingerprint    devicefp.Carrier          `json:"fingerprint"`
+	ConversationID string                    `json:"conversationId"`
+	QueuedID       string                    `json:"queuedId"`
+	Mode           agentruntime.DeliveryMode `json:"mode"`
+}
+
+// CancelSteerRequest 撤回对端会话上还没送达的排队消息；QueuedID 为空 = 清空整条队列。
+type CancelSteerRequest struct {
+	Fingerprint    devicefp.Carrier `json:"fingerprint"`
+	ConversationID string           `json:"conversationId"`
+	QueuedID       string           `json:"queuedId,omitempty"`
+}
+
+// CapabilitiesRequest 问对端一条会话的能力。BackendType 是 Attach 交回的那个。
+type CapabilitiesRequest struct {
+	Fingerprint    devicefp.Carrier `json:"fingerprint"`
+	ConversationID string           `json:"conversationId"`
+	BackendType    string           `json:"backendType"`
+}
+
+// SessionCapabilities 是对端一条会话的能力：支持的能力名，与运行中发的消息能用哪些送达方式。
+type SessionCapabilities struct {
+	Capabilities []string                     `json:"capabilities"`
+	Delivery     agentruntime.DeliveryProfile `json:"delivery"`
 }
 
 // PeerAnswer 是回答提问时的一条答案（与前端 AskAnswerDTO 同形，questionIndex /
@@ -157,8 +203,14 @@ type PeerSvc interface {
 	Attach(ctx context.Context, req AttachRequest) (*wire.SessionAttachResult, error)
 	// Pull 拉一页游标之后的历史（长连接，会话需已 Attach）。
 	Pull(ctx context.Context, req PullRequest) (*wire.SessionPullResult, error)
-	// Steer 向已接入的对端会话发一条新消息（长连接）。
-	Steer(ctx context.Context, req SteerRequest) error
+	// Steer 向已接入的对端会话发一条新消息（长连接），交回对端认的号与引擎的回执。
+	Steer(ctx context.Context, req SteerRequest) (wire.SteerResult, error)
+	// ChangeSteerMode 给对端一条还没送达的排队消息改送达方式（长连接），交回新的回执。
+	ChangeSteerMode(ctx context.Context, req ChangeSteerModeRequest) (wire.SteerResult, error)
+	// CancelSteer 撤回对端还没送达的排队消息（长连接），交回对端确认撤掉的编号。
+	CancelSteer(ctx context.Context, req CancelSteerRequest) (wire.CancelSteerResult, error)
+	// Capabilities 问对端一条会话的能力（长连接）。
+	Capabilities(ctx context.Context, req CapabilitiesRequest) (*SessionCapabilities, error)
 	// SubmitAnswer 回答对端会话上挂起的提问（长连接），AlreadyHandled 如实上浮。
 	SubmitAnswer(ctx context.Context, req SubmitAnswerRequest) (*wire.PeerSessionControlResult, error)
 	// SubmitToolPermission 决定对端会话上挂起的工具权限（长连接），语义同 SubmitAnswer。

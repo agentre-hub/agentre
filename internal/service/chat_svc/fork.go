@@ -67,16 +67,19 @@ func (s *chatSvc) Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, er
 		return nil, err
 	}
 
-	// 只复制到分叉点为止(含):这之后的轮属于原对话的分支之外,新对话不继承。
-	var prefix []*chat_entity.Message
-	for _, m := range msgs {
-		if m.Seq <= at.Seq {
-			prefix = append(prefix, m)
-		}
+	// 只复制到分叉点为止(含),连同这一轮收尾时才报告的插话:这之后的轮属于原对话的分支之外,
+	// 新对话不继承。
+	copied, runEnd := 0, 0
+	for copied < len(msgs) && msgs[copied].Seq <= at.Seq {
+		copied++
 	}
-	if err := transcript_repo.Message().FillBlocks(ctx, prefix); err != nil {
+	for runEnd = copied; runEnd < len(msgs) && msgs[runEnd].Role == "user"; {
+		runEnd++
+	}
+	if err := transcript_repo.Message().FillBlocks(ctx, msgs[:runEnd]); err != nil {
 		return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", sess.ID))
 	}
+	prefix := msgs[:copied+len(transcriptfork.ReportedRows(msgs[copied:runEnd], runEnd == len(msgs)))]
 
 	// 标题后缀是新文案,建档那一刻按语言取一次落库(与导入缺口说明同一条 i18n.T 出口);
 	// 原标题是动态内容,原样保留。原对话没有标题时分支也不带标题:只剩一截后缀的标题

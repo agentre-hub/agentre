@@ -104,6 +104,8 @@ func TestEvent_RoundTrip(t *testing.T) {
 		{"tool_permission_resolved_allow", ToolPermissionResolved{
 			RequestID: "p1", Allowed: true, AlwaysAllow: true,
 		}},
+		{"tool_permission_resolved_expired", ToolPermissionResolved{RequestID: "perm_1", Expired: true}},
+		{"user_ask_resolved_expired", UserAskResolved{RequestID: "ask_1", Expired: true}},
 		{"tool_permission_resolved_deny", ToolPermissionResolved{
 			RequestID: "p2", Allowed: false, DenyReason: "no thanks",
 		}},

@@ -7,14 +7,20 @@
 // 关闭只 detach（不删除对端会话）。
 //
 // 事件通道是单条 Wails 广播（peer.event），按 fingerprint+conversationId 路由到各 Peer Tab。
+//
+// 运行中发出的消息排在 queued-messages-store 里（与本机会话同一套动作，见
+// steer-queue-actions），键是 peerKeyOf；这里只按对端的事件把送达的摘掉、在一轮结束时
+// 定去向。
 
+import type { ChatImageAttachment } from "@agentre-hub/agentre-ui";
+import { EventSteerConsumed } from "@agentre-hub/agentre-wire";
 import { create } from "zustand";
 
 import {
   PeerAttach,
+  PeerCapabilities,
   PeerPull,
   PeerRun,
-  PeerSteer,
   PeerSubmitAnswer,
   PeerSubmitToolPermission,
   PeerDetach,
@@ -29,6 +35,11 @@ import {
   type PeerEventFrame,
   type PeerTranscriptState,
 } from "../components/agentre/peer/peer-transcript";
+import {
+  toCapabilities,
+  type Capabilities,
+} from "../components/agentre/capability/types";
+import { useQueuedMessagesStore } from "./queued-messages-store";
 
 export const PEER_EVENT_CHANNEL = "peer.event";
 
@@ -70,12 +81,16 @@ export type PeerSessionView = {
   error?: string;
   /**
    * 对端那条会话此刻的生命周期状态（wire 的 running / idle / failed /
-   * interrupted）。attach 交回初值，之后由实时帧推进。
+   * interrupted）。attach 交回初值，之后由对端的轮次边界与用户消息推进。
    *
    * 它决定「发送」走哪条路：插话只插得进**正在进行的轮次**，闲着的会话要用
    * run 起新一轮。空串 = 还不知道（attach 没成功）。
    */
   lifecycleState: string;
+  /** 对端那条会话跑在哪种引擎上，来自 attach；空串 = 还不知道。 */
+  backendType: string;
+  /** 对端那条会话的能力；null = 还没问到。 */
+  caps: Capabilities | null;
   /** attach 返回的高水位；attaching 期间 ≤ 高水位的实时帧由 pull 覆盖、直接丢弃。 */
   highWater: number;
   transcript: PeerTranscriptState;
@@ -99,16 +114,17 @@ type State = {
    */
   reattach: (fingerprint: string, conversationId: string) => Promise<void>;
   detach: (fingerprint: string, conversationId: string) => void;
-  steer: (
+  /** 问一次对端会话此刻的能力；问不到时交回上一份。 */
+  loadCapabilities: (
     fingerprint: string,
     conversationId: string,
-    text: string,
-  ) => Promise<boolean>;
+  ) => Promise<Capabilities | null>;
   /** 在对端这条**已有**会话上起新一轮（会话空闲时的发送路径）。 */
   run: (
     fingerprint: string,
     conversationId: string,
     text: string,
+    images?: ChatImageAttachment[],
   ) => Promise<boolean>;
   submitAnswer: (args: {
     fingerprint: string;
@@ -152,6 +168,8 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
           deviceName,
           status: "attaching",
           lifecycleState: "",
+          backendType: "",
+          caps: null,
           highWater: 0,
           transcript: createPeerTranscript(),
           sending: false,
@@ -180,10 +198,15 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
           [key]: {
             ...state.sessions[key],
             highWater,
-            lifecycleState: att?.lifecycleState ?? "",
+            // 应答在路上时对端可能已经宣告过一轮开始或结束，那比应答里的新。
+            lifecycleState:
+              state.sessions[key]?.lifecycleState ||
+              (att?.lifecycleState ?? ""),
+            backendType: att?.backendType ?? "",
           },
         },
       }));
+      void get().loadCapabilities(fingerprint, conversationId);
     } catch {
       // 接不回实时流而已：历史照拉。真正断掉的连接会让紧接着的 pull 一并失败，
       // 那时才是「读不到」，由下面那条 catch 如实收场。
@@ -293,46 +316,41 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
       delete sessions[key];
       return { sessions };
     });
+    // 不再接收对端的事件，排队条留着也没人来摘。
+    useQueuedMessagesStore.getState().clear(key);
     // 只结束本端接入，不删除对端会话（R19）。
     void Promise.resolve(PeerDetach(fingerprint, conversationId)).catch(
       () => {},
     );
   },
 
-  steer: async (fingerprint, conversationId, text) => {
+  loadCapabilities: async (fingerprint, conversationId) => {
     const key = peerKeyOf(fingerprint, conversationId);
     const session = get().sessions[key];
-    if (!session) return false;
-    set((state) => ({
-      sessions: {
-        ...state.sessions,
-        [key]: { ...state.sessions[key], sending: true, lastError: undefined },
-      },
-    }));
+    if (!session?.backendType) return session?.caps ?? null;
     try {
-      await PeerSteer({ fingerprint, conversationId, text } as Parameters<
-        typeof PeerSteer
-      >[0]);
-      return true;
+      const caps = toCapabilities(
+        await PeerCapabilities({
+          fingerprint,
+          conversationId,
+          backendType: session.backendType,
+        } as Parameters<typeof PeerCapabilities>[0]),
+        session.caps,
+      );
+      set((state) =>
+        state.sessions[key]
+          ? {
+              sessions: {
+                ...state.sessions,
+                [key]: { ...state.sessions[key], caps },
+              },
+            }
+          : state,
+      );
+      return caps;
     } catch (e) {
-      set((state) => ({
-        sessions: {
-          ...state.sessions,
-          [key]: {
-            ...state.sessions[key],
-            sending: false,
-            lastError: errorMessage(e),
-          },
-        },
-      }));
-      return false;
-    } finally {
-      set((state) => ({
-        sessions: {
-          ...state.sessions,
-          [key]: { ...state.sessions[key], sending: false },
-        },
-      }));
+      console.warn("[peer] capabilities load failed", e);
+      return get().sessions[key]?.caps ?? null;
     }
   },
 
@@ -341,7 +359,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
   // 它与 steer 的分工就是「那一轮在不在」：插话插不进一条闲着的会话（对端一律回
   // agentruntime: no active turn for session），闲着的会话要开新的一轮。选哪一条
   // 由调用方按 lifecycleState 决定 —— 不是拿错误串事后补救。
-  run: async (fingerprint, conversationId, text) => {
+  run: async (fingerprint, conversationId, text, images = []) => {
     const key = peerKeyOf(fingerprint, conversationId);
     if (!get().sessions[key]) return false;
     set((state) => ({
@@ -351,9 +369,14 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
       },
     }));
     try {
-      await PeerRun({ fingerprint, conversationId, text } as Parameters<
-        typeof PeerRun
-      >[0]);
+      await PeerRun({
+        fingerprint,
+        conversationId,
+        text,
+        ...(images.length > 0
+          ? { images: images.map(({ name, dataUrl }) => ({ name, dataUrl })) }
+          : {}),
+      } as Parameters<typeof PeerRun>[0]);
       // 这一轮是本端刚起的：不等对端那条 user_message 帧回来就把灯点上，免得
       // 紧接着的第二条消息又被当成「空闲」再开一轮。对端的帧到达时是同一个值。
       set((state) => ({
@@ -442,7 +465,7 @@ function ensureSubscribed() {
   // 一批里可以混着不同对端 / 不同会话的帧,所以要按 key 分别落。
   EventsOn(PEER_EVENT_CHANNEL, (payload: unknown) => {
     if (!Array.isArray(payload) || payload.length === 0) return;
-    const frames = payload as PeerEventFrame[];
+    const frames = payload as PeerBroadcast[];
     usePeerSessionsStore.setState((state) => {
       let sessions = state.sessions;
       let changed = false;
@@ -452,6 +475,21 @@ function ensureSubscribed() {
         // 从**已经应用过本批前面几帧**的那份里取,同一条会话的连续帧才能顺序累积。
         const session = sessions[key];
         if (!session) continue;
+        if (frame.turn) {
+          if (!changed) {
+            sessions = { ...sessions };
+            changed = true;
+          }
+          sessions[key] = {
+            ...session,
+            lifecycleState: !frame.turn.ended
+              ? "running"
+              : frame.turn.ok
+                ? "idle"
+                : "failed",
+          };
+          continue;
+        }
         if (
           session.status === "attaching" &&
           (frame.seq ?? 0) <= session.highWater
@@ -474,5 +512,34 @@ function ensureSubscribed() {
       // 整批都被去重丢掉时保持同一个引用,不制造一次无意义的更新。
       return changed ? { sessions } : state;
     });
+    for (const frame of frames) applyToQueue(frame);
   });
+}
+
+/** 对端推来的一条：一帧事件，或者（带 turn、没有 event）一轮的开始或结束。 */
+type PeerBroadcast = PeerEventFrame & {
+  turn?: { ended?: boolean; ok?: boolean; queuedIds?: string[] };
+};
+
+/** 对端送达了哪几条、一轮怎么结束的，落到这条会话的排队条上。 */
+function applyToQueue(frame: PeerBroadcast) {
+  if (!frame || typeof frame !== "object") return;
+  const { fingerprint, conversationId, turn } = frame;
+  const key = peerKeyOf(fingerprint, conversationId);
+  const { sessions, loadCapabilities } = usePeerSessionsStore.getState();
+  if (!sessions[key]) return;
+  const queue = useQueuedMessagesStore.getState();
+  if (turn?.ended) {
+    queue.settleTurn(key, !!turn.ok);
+  } else if (turn) {
+    if (turn.queuedIds?.length) queue.consume(key, turn.queuedIds);
+    // 送达方式随会话此刻的情形变（claudecode 要等 CLI 起来才知道版本）。
+    void loadCapabilities(fingerprint, conversationId);
+  } else if (frame.event?.kind === EventSteerConsumed) {
+    const steers = (frame.event.steers ?? []) as { QueuedID?: string }[];
+    queue.consume(
+      key,
+      steers.flatMap((steer) => steer.QueuedID || []),
+    );
+  }
 }

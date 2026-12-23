@@ -1,6 +1,20 @@
 {
   "conversationId": "00000000-0000-7000-8000-000000000042",
-  "trigger": "auto",
+  "trigger": "queued_message",
   "turnToken": 9,
-  "seq": 13
+  "seq": 13,
+  "queued": [
+    {
+      "QueuedID": "q-1",
+      "Text": "看这张图",
+      "sourcePeer": "fp-web-1",
+      "note": "unconfirmed",
+      "images": [
+        {
+          "mediaType": "image/png",
+          "inline": "AQID"
+        }
+      ]
+    }
+  ]
 }

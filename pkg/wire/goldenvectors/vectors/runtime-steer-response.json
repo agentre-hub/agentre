@@ -1,0 +1,7 @@
+{
+  "canSendNow": true,
+  "cancellable": true,
+  "mode": "insert",
+  "queuedId": "q-1",
+  "state": "waiting_step"
+}

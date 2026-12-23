@@ -35,6 +35,48 @@ export type PermissionModeMeta = {
   order: string[];
 };
 
+// DeliveryMode / SteerState 镜像后端 agentruntime 的同名类型。
+export type DeliveryMode = "insert" | "after_turn" | "now";
+export type SteerState = "waiting_step" | "after_turn" | "sent";
+
+// DeliveryProfile 镜像 ipc.DeliveryProfile：AI 还在跑时发的消息能用哪些送达方式。
+// 按会话回答（同一个后端的不同会话可以不同）；modes 为空 = 运行中发不了。
+export type DeliveryProfile = {
+  modes: DeliveryMode[];
+  // 没点名时用的那一种；modes 为空时是空串。
+  defaultMode: DeliveryMode | "";
+  // 「立即」不会中止正在跑的命令。
+  nowKeepsCommands: boolean;
+  // 插进当前轮、还没被读到的消息撤得回来。
+  withdrawInserted: boolean;
+  // 引擎会报告 AI 读到了哪一条。
+  receipts: boolean;
+  // 图片可以插进当前轮。
+  imagesMidTurn: boolean;
+};
+
+/** 后端的答复整成 DeliveryProfile；没给（null）时交回 null，调用方按不知道处理。 */
+export function toDeliveryProfile(
+  raw:
+    | (Partial<Omit<DeliveryProfile, "modes" | "defaultMode">> & {
+        modes?: string[] | null;
+      })
+    | null
+    | undefined,
+): DeliveryProfile | null {
+  if (!raw) return null;
+  const modes = (raw.modes ?? []) as DeliveryMode[];
+  return {
+    modes,
+    defaultMode:
+      (["insert", "after_turn"] as const).find((m) => modes.includes(m)) ?? "",
+    nowKeepsCommands: raw.nowKeepsCommands ?? false,
+    withdrawInserted: raw.withdrawInserted ?? false,
+    receipts: raw.receipts ?? false,
+    imagesMidTurn: raw.imagesMidTurn ?? false,
+  };
+}
+
 // Capabilities 是 useSessionCapabilities() 返回的不可变对象。
 // 不直接暴露内部 Set 是为了:
 //   1. 强类型化的 has(cap) 接口(未知 cap 字面量直接 TS 报错)
@@ -43,8 +85,43 @@ export class Capabilities {
   constructor(
     private readonly set: ReadonlySet<string>,
     public readonly permissionModeMeta: PermissionModeMeta,
+    // null = 后端没说（还没问到）。
+    public readonly delivery: DeliveryProfile | null = null,
   ) {}
   has(c: Capability): boolean {
     return this.set.has(c);
   }
+}
+
+/** 后端答一次能力查询的形状；没有权限模式那一格的（对端会话）按空的算。 */
+export type CapabilityResponse = {
+  capabilities?: string[] | null;
+  permissionModeMeta?: {
+    allowedModes?: string[] | null;
+    defaultMode?: string | null;
+    switchableDuringTurn?: boolean | null;
+    order?: string[] | null;
+  } | null;
+  delivery?: Parameters<typeof toDeliveryProfile>[0];
+};
+
+// previous 是同一条会话上一次的答复：没变的权限模式元数据沿用原来那个对象，下游按它的身份
+// 判断要不要重置。
+export function toCapabilities(
+  resp: CapabilityResponse,
+  previous: Capabilities | null,
+): Capabilities {
+  const meta: PermissionModeMeta = {
+    allowedModes: resp?.permissionModeMeta?.allowedModes ?? [],
+    defaultMode: resp?.permissionModeMeta?.defaultMode ?? "",
+    switchableDuringTurn:
+      resp?.permissionModeMeta?.switchableDuringTurn ?? false,
+    order: resp?.permissionModeMeta?.order ?? [],
+  };
+  const known = previous?.permissionModeMeta;
+  return new Capabilities(
+    new Set(resp?.capabilities ?? []),
+    known && JSON.stringify(known) === JSON.stringify(meta) ? known : meta,
+    toDeliveryProfile(resp?.delivery),
+  );
 }

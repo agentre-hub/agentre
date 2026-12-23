@@ -44,6 +44,10 @@ const (
 	// Session.RespondToControl 在 stdinMu 保护下回一帧 control_response 才能让 CLI
 	// 继续推进。
 	EventControlRequest EventKind = "control_request"
+	// EventControlCancel 来自 control_cancel_request 帧:CLI 撤回它还没等到答复的一条 can_use_tool
+	// 请求(用户停止、priority=now 的插话打断了那次调用)。此后再回这条请求没有意义。
+	// Event.CanceledRequestID 指明是哪一条。
+	EventControlCancel EventKind = "control_cancel"
 	// EventPermissionModeChanged 来自 CLI 的 system{subtype:"status",permissionMode:...}
 	// 帧。两种触发场景：
 	//   - 主动：host 调 Session.SetPermissionMode 之后 CLI 回这一帧（同 control_response 之后）
@@ -113,6 +117,10 @@ const (
 	// EventSessionTitleChanged 来自 CLI 的 system{subtype:"session_title_changed"} 帧，
 	// Text 携带当前会话显示名；经 Session.SessionEvents 投递，不归属任何 Turn。
 	EventSessionTitleChanged EventKind = "session_title_changed"
+	// EventQueuedMessageConsumed 表示一条用 Session.Enqueue 送进 CLI 队列的消息在**本轮里**
+	// 被取走了,MessageUUID 是它的编号。来自 CLI 的 isReplay user 帧,每个编号最多一次;
+	// 由 CLI 自己开一轮回答的消息不发本事件,编号在 AutoTurn.QueuedUUIDs 里。
+	EventQueuedMessageConsumed EventKind = "queued_message_consumed"
 )
 
 // ToolEvent 在 EventPreToolUse / EventPostToolUse 上携带。
@@ -272,6 +280,8 @@ type Event struct {
 	// EventControlRequest 携带：claude 端发起的工具调用许可请求。host 必须用
 	// Session.RespondToControl 回写决定。
 	ControlRequest *ControlRequestEvent
+	// EventControlCancel 携带:被撤回的那条请求的 RequestID。
+	CanceledRequestID string
 
 	// EventPermissionModeChanged 携带：CLI system{subtype:"status"} 帧上的
 	// permissionMode 字段值（"default"/"acceptEdits"/"plan"/"bypassPermissions"）。
@@ -281,6 +291,9 @@ type Event struct {
 	// 已知值 "requesting" / "compacting";其他由 CLI 未来引入。上层透传给 UI,
 	// 不在底层做语义映射。
 	Status string
+
+	// EventQueuedMessageConsumed 携带:被取走的那条消息入队时的编号。
+	MessageUUID string
 }
 
 // ModelFallbackEvent 是 EventModelFallback 的载荷。Reason 是 API 给的拦截类别(如 "cyber"),

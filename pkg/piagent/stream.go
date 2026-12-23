@@ -39,6 +39,10 @@ type Stream struct {
 	abortMu   sync.Mutex
 	abortSent bool
 
+	steers steerQueue
+	// queueOps 让队列命令一条应答完再发下一条。
+	queueOps sync.Mutex
+
 	pendingAgentEndError       *agentEndError
 	pendingAssistantDeltaError error
 }
@@ -77,22 +81,6 @@ func (s *Stream) send(ctx context.Context, cmd map[string]any) error {
 		return ctx.Err()
 	default:
 	}
-	command, _ := cmd["type"].(string)
-	if command != "abort" {
-		return s.proc.writeJSON(cmd, ctx)
-	}
-
-	// Stop may reach the runtime interruptor just before or just after the turn
-	// context is canceled. Claim the one abort frame without holding this mutex
-	// across a potentially blocked pipe write; process Close or ctx cancellation
-	// then remains able to interrupt the writer.
-	s.abortMu.Lock()
-	if s.abortSent {
-		s.abortMu.Unlock()
-		return nil
-	}
-	s.abortSent = true
-	s.abortMu.Unlock()
 	return s.proc.writeJSON(cmd, ctx)
 }
 
@@ -222,8 +210,9 @@ const abortSettlementGrace = 500 * time.Millisecond
 
 func (s *Stream) drain(ctx context.Context, pendingFrames ...[][]byte) {
 	defer close(s.events)
+	defer s.steers.close()
 	drainCtx, stopSettlementWindow := boundedSettlementContext(ctx, abortSettlementGrace, func() {
-		_ = s.send(context.Background(), map[string]any{"type": "abort"})
+		_ = s.Interrupt(context.Background())
 	})
 	defer stopSettlementWindow()
 
@@ -340,6 +329,11 @@ func (s *Stream) drainLine(ctx context.Context, rawLine []byte, emitDiagnostic b
 			}
 			return true
 		}
+		switch resp.Command {
+		case "steer", "follow_up", "clear_queue":
+			s.handleQueueReply(resp)
+			return true
+		}
 		var responseErr error
 		if isPromptResponse(resp) {
 			responseErr = promptResponseError(resp)
@@ -360,6 +354,7 @@ func (s *Stream) drainLine(ctx context.Context, rawLine []byte, emitDiagnostic b
 		}
 		// compact turn 不发 agent_end —— compact response 即终止信号。
 		if resp.Command == "compact" {
+			s.steers.close()
 			s.finish(ctx)
 			return false
 		}
@@ -378,6 +373,7 @@ func (s *Stream) drainLine(ctx context.Context, rawLine []byte, emitDiagnostic b
 		s.observeAgentEnd(ev, string(line))
 	}
 	if isTerminalEvent(ev) {
+		s.steers.close()
 		s.settle(ctx)
 		return false
 	}
@@ -393,6 +389,8 @@ func (s *Stream) drainLine(ctx context.Context, rawLine []byte, emitDiagnostic b
 // dropped.
 func (s *Stream) decodeEvent(frameType string, raw []byte) (rpcEvent, bool) {
 	switch frameType {
+	case "turn_end":
+		return rpcEvent{Type: frameType}, true
 	case "message_update":
 		var lean struct {
 			AssistantMessageEvent struct {
@@ -694,11 +692,18 @@ func contextWindowFromSessionStats(raw json.RawMessage) int {
 func (s *Stream) handleRPCEvent(ctx context.Context, ev rpcEvent) error {
 	switch ev.Type {
 	case "message_start":
-		// 只有 user 消息回显才 surface（首条 prompt + mid-turn steer 注入）；
-		// runtime 据此对照 pending steer emit SteerConsumed。
-		if text, ok := userEchoText(ev.Message); ok {
-			s.emit(Event{Kind: EventUserMessage, Text: text})
+		// 只有 user 消息回显才 surface（首条 prompt + mid-turn steer 注入）。
+		role, text := startedMessage(ev.Message)
+		switch role {
+		case "user":
+			s.emit(Event{Kind: EventUserMessage, Text: text, QueuedID: s.steers.echoed(text)})
+		case "assistant":
+			s.steers.answering()
 		}
+	case "turn_end":
+		s.steers.stepEnded()
+	case "queue_update":
+		s.steers.update(ev.Steering)
 	case "message_update":
 		s.handleAssistantDelta(ev.AssistantMessageEvent)
 	case "message_end":
@@ -723,8 +728,10 @@ func (s *Stream) handleRPCEvent(ctx context.Context, ev rpcEvent) error {
 			}
 		}
 	case "compaction_start":
+		s.steers.setCompacting(true)
 		s.emit(Event{Kind: EventRuntimeStatus, Text: "compacting"})
 	case "compaction_end":
+		s.steers.setCompacting(false)
 		s.emit(Event{Kind: EventCompactBoundary})
 	case "auto_retry_start":
 		s.emit(Event{

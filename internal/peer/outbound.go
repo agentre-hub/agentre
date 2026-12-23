@@ -8,8 +8,10 @@ package peer
 
 import (
 	"context"
+	"errors"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -133,10 +135,57 @@ func (o *Outbound) Run(ctx context.Context, params wire.RunParams) (wire.RunAck,
 	return wire.RunAck{ConversationID: response.ConversationId, ProviderSessionID: response.ProviderSessionId, LaunchPermissionMode: response.LaunchPermissionMode, ProviderFallbackKey: response.ProviderFallbackKey, UserMessageSeq: response.UserMessageSeq, UserMessageMinSeq: response.UserMessageMinSeq}, nil
 }
 
-// Steer 往已接入的远程会话发一条新消息（R19 / R9），走对端既有发送路径。
-func (o *Outbound) Steer(ctx context.Context, params wire.SteerParams) error {
-	_, err := wirecall.RuntimeSteer(ctx, o.c, &agentrewire.RuntimeSteerRequest{ConversationId: params.ConversationID, PeerFingerprint: string(params.PeerFingerprint), QueuedId: params.QueuedID, Text: params.Text})
-	return err
+// Steer 往已接入的远程会话发一条新消息（R19 / R9），走对端既有发送路径；ChangeMode 时改的是
+// 对端已经排着的那一条。交回对端认的那个号与引擎的回执。
+func (o *Outbound) Steer(ctx context.Context, params wire.SteerParams) (wire.SteerResult, error) {
+	response, err := wirecall.RuntimeSteer(ctx, o.c, protowire.SteerParamsToProto(params))
+	if err != nil {
+		return wire.SteerResult{}, asSteerError(err)
+	}
+	return protowire.SteerResultFromProto(response), nil
+}
+
+// CancelSteer 撤回对端还没送达的排队消息（QueuedID 为空 = 清空整条队列），交回对端确认撤掉的
+// 编号。
+func (o *Outbound) CancelSteer(ctx context.Context, params wire.CancelSteerParams) (wire.CancelSteerResult, error) {
+	response, err := wirecall.RuntimeCancelSteer(ctx, o.c, &agentrewire.RuntimeCancelSteerRequest{
+		ConversationId: params.ConversationID, PeerFingerprint: string(params.PeerFingerprint), QueuedId: params.QueuedID,
+	})
+	if err != nil {
+		return wire.CancelSteerResult{}, asSteerError(err)
+	}
+	return wire.CancelSteerResult{Removed: response.GetRemoved()}, nil
+}
+
+// Capabilities 问对端某个后端的能力；带着 ConversationID 时送达方式按那条会话答。
+func (o *Outbound) Capabilities(ctx context.Context, params wire.CapabilitiesParams) (wire.CapabilitiesResult, error) {
+	response, err := wirecall.RuntimeCapabilities(ctx, o.c, &agentrewire.RuntimeCapabilitiesRequest{
+		BackendType: params.BackendType, ConversationId: params.ConversationID,
+	})
+	if err != nil {
+		return wire.CapabilitiesResult{}, err
+	}
+	set := make(map[capability.Capability]bool, len(response.GetCapabilities()))
+	for _, entry := range response.GetCapabilities() {
+		set[capability.Capability(entry.GetName())] = entry.GetEnabled()
+	}
+	return wire.CapabilitiesResult{
+		Capabilities: capability.Capabilities{Set: set}, Delivery: protowire.DeliveryProfileFromProto(response.GetDelivery()),
+	}, nil
+}
+
+// peerSteerError 让调用方按 agentruntime 的哨兵分支,而给人看的仍是对端说的那一句。
+type peerSteerError struct{ cause, sentinel error }
+
+func (e *peerSteerError) Error() string   { return e.cause.Error() }
+func (e *peerSteerError) Unwrap() []error { return []error{e.cause, e.sentinel} }
+
+func asSteerError(err error) error {
+	sentinel := wire.FromRPCError(err)
+	if errors.Is(err, sentinel) {
+		return err
+	}
+	return &peerSteerError{cause: err, sentinel: sentinel}
 }
 
 // SubmitAnswer 回答对端会话上挂起的用户提问（R10）。AlreadyHandled 报告同一待决策
@@ -190,5 +239,45 @@ func (o *Outbound) HandleEvent(fn func(wire.EventFrame) error) {
 			return nil
 		}
 		return fn(*frame)
+	})
+}
+
+// TurnBoundary 是对端宣告的一轮开始或结束。
+type TurnBoundary struct {
+	ConversationID string
+	Ended          bool
+	// StopErr 是没正常结束的原因（出错或被停止）；空 = 正常结束。
+	StopErr string
+	// QueuedIDs 是这一轮回答的排队消息，见 wire.AutonomousTurnStartedFrame.Queued。
+	QueuedIDs []string
+}
+
+// HandleTurn 注册轮次边界通知的订阅。与 HandleEvent 在同一个 goroutine 上按到达的先后回调。
+// 判一轮开始与结束只认它们：持久帧里的 done 是每段回复一条，一轮里可以有好几条。
+func (o *Outbound) HandleTurn(fn func(TurnBoundary)) {
+	o.c.Conn().Registry().SubscribeNotification(func(_ context.Context, notification *agentrewire.RpcNotification) error {
+		switch notification.GetPayload().(type) {
+		case *agentrewire.RpcNotification_TurnStarted, *agentrewire.RpcNotification_AutonomousTurnStarted,
+			*agentrewire.RpcNotification_RunResultDone, *agentrewire.RpcNotification_AutonomousTurnDone:
+		default:
+			return nil
+		}
+		_, value, err := protowire.ProtoNotificationToWire(notification)
+		if err != nil {
+			return err
+		}
+		switch frame := value.(type) {
+		case *wire.TurnStartedFrame:
+			fn(TurnBoundary{ConversationID: frame.ConversationID})
+		case *wire.AutonomousTurnStartedFrame:
+			turn := TurnBoundary{ConversationID: frame.ConversationID}
+			for _, steer := range frame.Queued {
+				turn.QueuedIDs = append(turn.QueuedIDs, steer.QueuedID)
+			}
+			fn(turn)
+		case *wire.RunResultDoneFrame:
+			fn(TurnBoundary{ConversationID: frame.ConversationID, Ended: true, StopErr: frame.StopErrMsg})
+		}
+		return nil
 	})
 }

@@ -67,14 +67,18 @@ export type ChatComposerHandle = {
    * 把一段字接到现有草稿后面（排队消息撤回、轮末未发出的恢复为草稿）：空则直接填入，
    * 否则空一行再接，附件不动，光标停在末尾。
    *
+   * `images` 接在现有附件后面；加起来超过一条消息能带的上限时照样全部放回（丢图比超限
+   * 更糟），并在输入框下说明。
+   *
    * 编辑历史消息期间输入框里是那条消息，接进去会被当成对它的修改——先暂存，退出编辑
    * （输入框被清空）之后再按顺序接上，一个字都不丢。
    */
-  appendDraft: (text: string) => void;
+  appendDraft: (text: string, images?: ChatImageAttachment[]) => void;
   /**
    * 撤销最近一次 `appendDraft`（轮末放回输入框的插话被用户点了「清掉」）：只有输入框
    * 自那次追加后一个字都没被改过才生效，返回 true；用户已动过（宿主经 `onAppendEdited`
-   * 得知）、没有可撤的追加、或追加还在编辑期暂存里时都不动作，返回 false。
+   * 得知）、没有可撤的追加、或追加还在编辑期暂存里时都不动作，返回 false。随它放回的
+   * 图片一并拿掉。
    */
   removeLastAppend: () => boolean;
   /**
@@ -136,6 +140,11 @@ export type ChatComposerProps = Omit<
    * 并排），输入框为空时 Esc 也会停止。只给 `running` 不给 `onStop` 等于没给。
    */
   running?: boolean;
+  /**
+   * 运行中发出的消息会怎么送达：`"insert"` 插入当前轮（省略时），`"after_turn"` 完成后
+   * 发送。只决定发送键的提示。
+   */
+  runningDelivery?: "insert" | "after_turn";
   /** 停止当前这一轮。 */
   onStop?: () => void;
   /** 停止已发出、这一轮还没结束。true 时停止键转 spinner 并禁用。 */
@@ -290,6 +299,7 @@ export const ChatComposer = React.forwardRef<
     onCancelEdit,
     sending = false,
     running = false,
+    runningDelivery = "insert",
     onStop,
     stopping = false,
     onShiftTab,
@@ -359,7 +369,14 @@ export const ChatComposer = React.forwardRef<
   React.useLayoutEffect(() => {
     if (editing) editingRef.current = true;
   }, [editing]);
-  const deferredAppendsRef = React.useRef<string[]>([]);
+  const deferredAppendsRef = React.useRef<
+    { text: string; images: ChatImageAttachment[] }[]
+  >([]);
+  /** 最近一次追加放回的图片；`text` 记它有没有文字（文字那一半由编辑器记着）。 */
+  const lastAppendRef = React.useRef<{
+    text: boolean;
+    images: ChatImageAttachment[];
+  } | null>(null);
   const deferredInsertsRef = React.useRef<
     { text: string; options?: ChatComposerInsertOptions }[]
   >([]);
@@ -393,6 +410,34 @@ export const ChatComposer = React.forwardRef<
     reportDraft();
   }, [images, reportDraft]);
 
+  // appendNow 是下面编辑态 effect 的依赖：直接依赖 t 的话，编辑到一半切换语言会重跑它，
+  // 把原文重新载进来、盖掉用户改到一半的字。
+  const tRef = React.useRef(t);
+  React.useLayoutEffect(() => {
+    tRef.current = t;
+  }, [t]);
+  const appendNow = React.useCallback(
+    (text: string, added: ChatImageAttachment[]) => {
+      // 附件先记上，编辑器那次更新报出的草稿才是文字图片齐全的一份。
+      const all = [...draftImagesRef.current, ...added];
+      draftImagesRef.current = all;
+      lastAppendRef.current = { text: text !== "", images: added };
+      if (text || added.length === 0) inputRef.current?.appendDraft(text);
+      if (added.length === 0) return;
+      setImages(all);
+      setImageError(
+        all.length > MAX_IMAGE_COUNT
+          ? tRef.current("chatComposer.images.tooMany", {
+              count: MAX_IMAGE_COUNT,
+            })
+          : overAttachmentBudget(all, 0)
+            ? tRef.current("chatComposer.images.tooLargeToSend", TOO_LARGE_ARGS)
+            : "",
+      );
+    },
+    [inputRef],
+  );
+
   React.useImperativeHandle(
     ref,
     () => ({
@@ -412,16 +457,36 @@ export const ChatComposer = React.forwardRef<
         setImageError("");
         if (!text) setInsertSource(null);
       },
-      appendDraft: (text: string) => {
+      appendDraft: (text: string, added: ChatImageAttachment[] = []) => {
         if (editingRef.current) {
-          deferredAppendsRef.current.push(text);
+          deferredAppendsRef.current.push({ text, images: added });
           return;
         }
-        inputRef.current?.appendDraft(text);
+        appendNow(text, added);
       },
-      // 追加的记录与比对归编辑器那一层（它握着文档）；编辑期暂存里的追加还没落进
+      // 文字的记录与比对归编辑器那一层（它握着文档）；编辑期暂存里的追加还没落进
       // 编辑器，这里自然撤不到。
-      removeLastAppend: () => inputRef.current?.removeLastAppend() ?? false,
+      removeLastAppend: () => {
+        const last = lastAppendRef.current;
+        if (!last) return false;
+        const current = draftImagesRef.current;
+        const rest = current.filter((image) => !last.images.includes(image));
+        draftImagesRef.current = rest;
+        const removed =
+          last.text || last.images.length === 0
+            ? (inputRef.current?.removeLastAppend() ?? false)
+            : rest.length < current.length;
+        if (!removed) {
+          draftImagesRef.current = current;
+          return false;
+        }
+        lastAppendRef.current = null;
+        if (rest.length < current.length) {
+          setImages(rest);
+          setImageError("");
+        }
+        return true;
+      },
       insertText: (text: string, options?: ChatComposerInsertOptions) => {
         if (!text) return;
         if (editingRef.current) {
@@ -436,7 +501,7 @@ export const ChatComposer = React.forwardRef<
         if (src) setInsertSource(src);
       },
     }),
-    [inputRef],
+    [appendNow, inputRef],
   );
 
   // 切进编辑模式（或换了编辑目标）时把目标文本载进编辑器并抓回焦点；退出时清空，
@@ -453,7 +518,7 @@ export const ChatComposer = React.forwardRef<
       draftTextRef.current = "";
       const deferred = deferredAppendsRef.current;
       deferredAppendsRef.current = [];
-      for (const text of deferred) inputRef.current?.appendDraft(text);
+      for (const entry of deferred) appendNow(entry.text, entry.images);
       const deferredInserts = deferredInsertsRef.current;
       deferredInsertsRef.current = [];
       for (const entry of deferredInserts) {
@@ -469,7 +534,7 @@ export const ChatComposer = React.forwardRef<
       reportDraft();
     }
     wasEditingRef.current = editing;
-  }, [editing, editDraft, inputRef, reportDraft]);
+  }, [appendNow, editing, editDraft, inputRef, reportDraft]);
 
   const wasAutoFocusRef = React.useRef(autoFocusOnMount);
   React.useEffect(() => {
@@ -1102,6 +1167,7 @@ export const ChatComposer = React.forwardRef<
               hasImages={images.length > 0}
               sending={sending}
               onStop={stopAvailable ? onStop : undefined}
+              runningDelivery={runningDelivery}
               stopping={stopping}
               testId={sendButtonTestId}
               touch={touch}
@@ -1128,7 +1194,7 @@ export const ChatComposer = React.forwardRef<
  * 是三件不同的事，长得一样会让人按错。
  *
  * 一轮在跑（`onStop` 给出）时提交位让出停止键：草稿为空只有停止键；有草稿时停止键
- * 与发送键并排，发送键写明它是「AI 完成后插入」；已点停止则停止键转 spinner 并禁用。
+ * 与发送键并排，发送键的提示说明这条会怎么送达；已点停止则停止键转 spinner 并禁用。
  *
  * 触屏档：两格收进一组（间距 8px、各 44px 命中区），运行中发送键常驻、无字时置灰 ——
  * 插话发出、草稿清空的那一刻两格都不挪，手指不会落到挪过来的停止键上。
@@ -1141,6 +1207,7 @@ function SubmitControl({
   hasImages,
   sending,
   onStop,
+  runningDelivery,
   stopping,
   testId,
   touch,
@@ -1152,6 +1219,7 @@ function SubmitControl({
   hasImages: boolean;
   sending: boolean;
   onStop?: () => void;
+  runningDelivery: "insert" | "after_turn";
   stopping: boolean;
   testId?: string;
   touch: boolean;
@@ -1195,13 +1263,16 @@ function SubmitControl({
   } else {
     const hasDraft = !empty || hasImages;
     if (onStop && !hasDraft && !touch) return stop;
-    const title = touch
-      ? onStop
-        ? t("chatComposer.touch.sendAfterAITitle")
-        : t("chatComposer.send")
-      : onStop
-        ? t("chatComposer.sendAfterAITitle")
-        : t("chatComposer.sendTitle");
+    let title = touch ? t("chatComposer.send") : t("chatComposer.sendTitle");
+    if (onStop && runningDelivery === "insert") {
+      title = touch
+        ? t("chatComposer.touch.sendInsertTitle")
+        : t("chatComposer.sendInsertTitle");
+    } else if (onStop) {
+      title = touch
+        ? t("chatComposer.touch.sendAfterTurnTitle")
+        : t("chatComposer.sendAfterTurnTitle");
+    }
     send = (
       <Button
         type="submit"

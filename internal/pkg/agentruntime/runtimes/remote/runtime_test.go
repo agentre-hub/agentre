@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,6 +41,8 @@ var (
 	_ agentruntime.Runtime              = (*Runtime)(nil)
 	_ agentruntime.Steerer              = (*Runtime)(nil)
 	_ agentruntime.SteerCanceler        = (*Runtime)(nil)
+	_ agentruntime.SteerModeChanger     = (*Runtime)(nil)
+	_ agentruntime.DeliveryProfiler     = (*Runtime)(nil)
 	_ agentruntime.Aborter              = (*Runtime)(nil)
 	_ agentruntime.PermissionModeSetter = (*Runtime)(nil)
 	_ agentruntime.AskAnswerSink        = (*Runtime)(nil)
@@ -1113,7 +1116,7 @@ func TestRun_RPCError_PropagatesAndDoesNotRegister(t *testing.T) {
 
 	// Steer after failed Run must see ErrNoActiveTurn — session was never
 	// registered.
-	err = rt.Steer(context.Background(), 5, "", "x")
+	err = steerErr(rt.Steer(context.Background(), 5, agentruntime.SteerRequest{QueuedID: "", Text: "x"}))
 	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 }
 
@@ -1258,11 +1261,11 @@ func TestSteer_Success(t *testing.T) {
 			assert.Equal(t, "stop", sp.Text)
 			return nil
 		})
-	require.NoError(t, rt.Steer(context.Background(), 9, "q-1", "stop"))
+	require.NoError(t, steerErr(rt.Steer(context.Background(), 9, agentruntime.SteerRequest{QueuedID: "q-1", Text: "stop"})))
 }
 
 // Given agentred 逐条说这条插话撤不撤得掉(codex / pi 已经送进 CLI 的撤不回来),
-// When 宿主问这一条, Then 照它说的答;没问过或已经答过的一律说撤不掉。
+// When 插话收下, Then 回执照它说的答。
 func TestSteer_CancellableFollowsTheAnswerForThatMessage(t *testing.T) {
 	_, cli, _, rt := setupRemote(t)
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
@@ -1282,15 +1285,170 @@ func TestSteer_CancellableFollowsTheAnswerForThatMessage(t *testing.T) {
 				*(result.(*wire.SteerResult)) = wire.SteerResult{QueuedID: id, Cancellable: want}
 				return nil
 			})
-		require.NoError(t, rt.Steer(context.Background(), 9, id, "x"))
-		assert.Equal(t, want, agentruntime.CanCancelSteer(rt, 9, id), id)
-		assert.False(t, agentruntime.CanCancelSteer(rt, 9, id), "每条只答一次,不攒着")
+		receipt, err := rt.Steer(context.Background(), 9, agentruntime.SteerRequest{QueuedID: id, Text: "x"})
+		require.NoError(t, err)
+		assert.Equal(t, want, receipt.Cancellable, id)
 	}
+}
+
+// queueOnlyRT 是不能插入当前轮的后端（ACP）在本机登记的那一份。
+type queueOnlyRT struct{ agentruntime.Runtime }
+
+func (queueOnlyRT) DeliveryProfile(int64) agentruntime.DeliveryProfile {
+	return agentruntime.DeliveryProfile{Modes: []agentruntime.DeliveryMode{agentruntime.DeliverAfterTurn, agentruntime.DeliverNow}}
+}
+
+// startRemoteTurn 在 conversation 9 上开一轮，之后的插话都有在跑的一轮。
+func startRemoteTurn(t *testing.T, cli *mock_agentruntime.MockDaemonClientPort, rt *Runtime, bt engine_profile_entity.BackendType) (<-chan agentruntime.Event, *agentruntime.RunResult) {
+	t.Helper()
+	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, _ any, result any) error {
+			*(result.(*wire.RunAck)) = wire.RunAck{ConversationID: convOf(9)}
+			return nil
+		})
+	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
+		Backend:   &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(bt)}},
+		SessionID: 9,
+	})
+	require.NoError(t, err)
+	return events, result
+}
+
+// Given 一条点名了送达方式、带图片的消息，When 发给远端会话，
+// Then 方式与图片原样到执行端，回执就是执行端的那一份：采用的方式与请求的不同也照实说。
+func TestSteer_GivenModeAndImages_ThenTheFarEndGetsThemAndItsReceiptComesBack(t *testing.T) {
+	_, cli, _, rt := setupRemote(t)
+	startRemoteTurn(t, cli, rt, engine_profile_entity.TypeACP)
+	content := []blocks.ContentBlock{&blocks.TextBlock{Text: "看图"}, blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1, 2}}}}
+
+	cli.EXPECT().Call(gomock.Any(), wire.MethodSteer, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, params any, result any) error {
+			sent := params.(wire.SteerParams)
+			assert.Equal(t, agentruntime.DeliverInsert, sent.Mode)
+			assert.False(t, sent.ChangeMode)
+			decoded, err := blocks.DecodeAll(sent.UserBlocks)
+			require.NoError(t, err)
+			assert.Equal(t, []blocks.ContentBlock{blocks.TextBlock{Text: "看图"}, content[1]}, decoded)
+			*(result.(*wire.SteerResult)) = wire.SteerResult{
+				QueuedID: "q", Mode: agentruntime.DeliverAfterTurn, State: agentruntime.SteerAfterTurn, Cancellable: true, CanSendNow: true,
+			}
+			return nil
+		})
+	receipt, err := rt.Steer(context.Background(), 9, agentruntime.SteerRequest{QueuedID: "q", Text: "看图", Blocks: content, Mode: agentruntime.DeliverInsert})
+	require.NoError(t, err)
+	assert.Equal(t, agentruntime.SteerReceipt{
+		Mode: agentruntime.DeliverAfterTurn, State: agentruntime.SteerAfterTurn, Cancellable: true, CanSendNow: true,
+	}, receipt)
+}
+
+// Given 远端会话上排着一条，When 改它的送达方式，Then 执行端收到的是改方式而不是新消息，
+// 回执是它的新回执。
+func TestChangeSteerMode_GivenAQueuedMessage_ThenTheFarEndChangesIt(t *testing.T) {
+	_, cli, _, rt := setupRemote(t)
+	startRemoteTurn(t, cli, rt, engine_profile_entity.TypeClaudeCode)
+	cli.EXPECT().Call(gomock.Any(), wire.MethodSteer, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, params any, result any) error {
+			assert.Equal(t, wire.SteerParams{ConversationID: convOf(9), QueuedID: "q", Mode: agentruntime.DeliverNow, ChangeMode: true}, params)
+			*(result.(*wire.SteerResult)) = wire.SteerResult{QueuedID: "q", Mode: agentruntime.DeliverNow, State: agentruntime.SteerWaitingStep}
+			return nil
+		})
+	receipt, err := rt.ChangeSteerMode(context.Background(), 9, "q", agentruntime.DeliverNow)
+	require.NoError(t, err)
+	assert.Equal(t, agentruntime.SteerReceipt{Mode: agentruntime.DeliverNow, State: agentruntime.SteerWaitingStep}, receipt)
+
+	_, err = rt.ChangeSteerMode(context.Background(), 404, "q", agentruntime.DeliverNow)
+	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
+}
+
+// Given 执行端以某个原因拒绝，When 插话、改方式或撤回，Then 本端拿到的是同一个原因。
+func TestSteerFamily_GivenTheFarEndRefuses_ThenTheReasonKeepsItsIdentity(t *testing.T) {
+	for _, want := range []error{agentruntime.ErrNoActiveTurn, agentruntime.ErrSteerNotFound, agentruntime.ErrUnsupported} {
+		_, cli, _, rt := setupRemote(t)
+		startRemoteTurn(t, cli, rt, engine_profile_entity.TypeClaudeCode)
+		cli.EXPECT().Call(gomock.Any(), wire.MethodSteer, gomock.Any(), gomock.Any()).Return(wire.ToRPCError(want)).Times(2)
+		cli.EXPECT().Call(gomock.Any(), wire.MethodCancelSteer, gomock.Any(), gomock.Any()).Return(wire.ToRPCError(want))
+
+		_, err := rt.Steer(context.Background(), 9, agentruntime.SteerRequest{QueuedID: "q", Text: "x", Mode: agentruntime.DeliverNow})
+		assert.ErrorIs(t, err, want)
+		_, err = rt.ChangeSteerMode(context.Background(), 9, "q", agentruntime.DeliverInsert)
+		assert.ErrorIs(t, err, want)
+		_, err = rt.CancelSteer(context.Background(), 9, "q")
+		assert.ErrorIs(t, err, want)
+	}
+}
+
+// Given 执行端对这条会话的答法与它对这个后端的通常答法不同，
+// When 按会话问过之后，Then 本端照这条会话的答；没问过的会话按那台设备的通常答法，连那也没问过
+// 时按本机登记的同一个后端。
+func TestDeliveryProfile_MirrorsTheFarEndPerSession(t *testing.T) {
+	const bt = engine_profile_entity.TypeACP
+	t.Cleanup(agentruntime.SwapRuntimeForTest(bt, queueOnlyRT{}))
+	_, cli, _, rt := setupRemote(t)
+	startRemoteTurn(t, cli, rt, bt)
+	assert.Equal(t, queueOnlyRT{}.DeliveryProfile(0), rt.DeliveryProfile(9))
+
+	usual := agentruntime.DeliveryProfile{Modes: []agentruntime.DeliveryMode{agentruntime.DeliverAfterTurn}}
+	perSession := agentruntime.DeliveryProfile{
+		Modes:            []agentruntime.DeliveryMode{agentruntime.DeliverInsert, agentruntime.DeliverAfterTurn, agentruntime.DeliverNow},
+		NowKeepsCommands: true, WithdrawInserted: true, Receipts: true, ImagesMidTurn: true,
+	}
+	answer := func(want wire.CapabilitiesParams, delivery agentruntime.DeliveryProfile, err error) {
+		cli.EXPECT().Call(gomock.Any(), wire.MethodCapabilities, want, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, _ any, result any) error {
+				*(result.(*wire.CapabilitiesResult)) = wire.CapabilitiesResult{Delivery: delivery}
+				return err
+			})
+	}
+	answer(wire.CapabilitiesParams{BackendType: string(bt)}, usual, nil)
+	require.NoError(t, rt.Prefetch(context.Background(), bt))
+	assert.Equal(t, usual, rt.DeliveryProfile(9))
+
+	answer(wire.CapabilitiesParams{BackendType: string(bt), ConversationID: convOf(9)}, perSession, nil)
+	got, err := rt.SessionDeliveryProfile(context.Background(), 9, bt)
+	require.NoError(t, err)
+	assert.Equal(t, perSession, got)
+	assert.Equal(t, perSession, rt.DeliveryProfile(9))
+
+	answer(wire.CapabilitiesParams{BackendType: string(bt), ConversationID: convOf(9)}, agentruntime.DeliveryProfile{}, errors.New("gone"))
+	got, err = rt.SessionDeliveryProfile(context.Background(), 9, bt)
+	require.Error(t, err)
+	assert.Equal(t, perSession, got, "问不到时仍用上一次的答法")
+}
+
+// Given 远端引擎为排着的消息自己开了一轮，之后这一轮被「立即」截断，
+// When 开轮帧与终态帧到达，Then 本端的自主轮带着那几条消息，结果说得出它是被截断的。
+func TestAutonomousTurn_GivenQueuedMessagesAndPreemption_ThenBothReachTheHost(t *testing.T) {
+	_, _, capture, rt := setupRemote(t)
+	turns := rt.AutonomousTurns(9)
+	queued := []agentruntime.ConsumedSteer{{
+		QueuedID: "q", Text: "看图", SourcePeer: "sha256:web",
+		Blocks: []blocks.ContentBlock{blocks.TextBlock{Text: "看图"}, blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1}}}},
+	}}
+	capture.deliver(t, wire.NotifyAutonomousTurnStarted, wire.AutonomousTurnStartedFrame{ConversationID: convOf(9), Trigger: "queued_message", Queued: queued})
+	at := <-turns
+	assert.Equal(t, queued, at.Queued)
+
+	capture.deliver(t, wire.NotifyAutonomousTurnDone, wire.RunResultDoneFrame{ConversationID: convOf(9), Preempted: true})
+	for range at.Events {
+	}
+	assert.True(t, at.Result.Preempted)
+	assert.NoError(t, at.Result.StopErr)
+}
+
+// Given 远端一轮被「立即」截断，When 终态帧到达，Then 本端知道它被中途截断、且没有出错。
+func TestRunResultDone_GivenPreempted_ThenTheHostKnowsTheTurnWasCut(t *testing.T) {
+	_, cli, capture, rt := setupRemote(t)
+	events, result := startRemoteTurn(t, cli, rt, engine_profile_entity.TypeClaudeCode)
+	capture.deliver(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convOf(9), Preempted: true})
+	for range events {
+	}
+	assert.True(t, result.Preempted)
+	assert.NoError(t, result.StopErr)
 }
 
 func TestSteer_NoSession_ErrNoActiveTurn(t *testing.T) {
 	_, _, _, rt := setupRemote(t)
-	err := rt.Steer(context.Background(), 1, "", "x")
+	err := steerErr(rt.Steer(context.Background(), 1, agentruntime.SteerRequest{QueuedID: "", Text: "x"}))
 	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 }
 
@@ -1313,7 +1471,7 @@ func TestSteer_ServerSentinel_Rehydrates(t *testing.T) {
 
 	cli.EXPECT().Call(gomock.Any(), wire.MethodSteer, gomock.Any(), gomock.Any()).
 		Return(&rpcerror.Error{Code: wire.ErrCodeUnsupported, Message: "no"})
-	err = rt.Steer(context.Background(), 3, "", "x")
+	err = steerErr(rt.Steer(context.Background(), 3, agentruntime.SteerRequest{QueuedID: "", Text: "x"}))
 	assert.ErrorIs(t, err, agentruntime.ErrUnsupported)
 }
 
@@ -1349,6 +1507,22 @@ func TestCancelSteer_HappyAndSentinel(t *testing.T) {
 		Return(&rpcerror.Error{Code: wire.ErrCodeSteerNotFound})
 	_, err = rt.CancelSteer(context.Background(), 1, "ghost")
 	assert.ErrorIs(t, err, agentruntime.ErrSteerNotFound)
+}
+
+// Given 与 agentred 断开之后本机不再登记这条会话, When 用户处理一条「未发送」的消息,
+// Then 撤回照样送到 agentred:那边的一轮可能还在跑、那条还排着,本机替它答「没有可撤的」,用户
+// 重发之后 AI 就会处理两遍。
+func TestCancelSteer_GivenNoLocalSession_ThenAgentredDecides(t *testing.T) {
+	_, cli, _, rt := setupRemote(t)
+	cli.EXPECT().Call(gomock.Any(), wire.MethodCancelSteer, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, params any, result any) error {
+			assert.Equal(t, convOf(9), params.(wire.CancelSteerParams).ConversationID)
+			*(result.(*wire.CancelSteerResult)) = wire.CancelSteerResult{Removed: []string{"q"}}
+			return nil
+		})
+	removed, err := rt.CancelSteer(context.Background(), 9, "q")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"q"}, removed)
 }
 
 // Given 会话在 agentred 上执行, When 桌面端的一轮收尾, Then 桌面端拿不到「取走残留
@@ -1689,7 +1863,9 @@ func TestControlRequests_CarryPeerOrigin(t *testing.T) {
 		drive  func() error
 		method string
 	}{
-		{"Steer", func() error { return rt.Steer(context.Background(), peerSid, "q-1", "stop") }, wire.MethodSteer},
+		{"Steer", func() error {
+			return steerErr(rt.Steer(context.Background(), peerSid, agentruntime.SteerRequest{QueuedID: "q-1", Text: "stop"}))
+		}, wire.MethodSteer},
 		{"CancelSteer", func() error { _, err := rt.CancelSteer(context.Background(), peerSid, "q-1"); return err }, wire.MethodCancelSteer},
 		{"Abort", func() error { _, err := rt.Abort(context.Background(), peerSid, 0); return err }, wire.MethodAbort},
 		{"StopBackgroundTask", func() error { return rt.StopBackgroundTask(context.Background(), peerSid, "t-1") }, wire.MethodStopBackgroundTask},
@@ -1712,7 +1888,7 @@ func TestControlRequests_CarryPeerOrigin(t *testing.T) {
 	}
 
 	// 本地自己的会话:origin 空 → 省略该字段。
-	require.NoError(t, rt.Steer(context.Background(), ownSid, "q-2", "go"))
+	require.NoError(t, steerErr(rt.Steer(context.Background(), ownSid, agentruntime.SteerRequest{QueuedID: "q-2", Text: "go"})))
 	steers := conn.methodCalls(wire.MethodSteer)
 	require.Len(t, steers, 2)
 	assert.Empty(t, steers[1].Params.(wire.SteerParams).PeerFingerprint)
@@ -2511,3 +2687,5 @@ func TestGoalParams_KeepsLocalAgentIDWithoutSyncID(t *testing.T) {
 		t.Fatalf("没有同步标识时应保留本地主键兜底，得到 %d", params.AgentID)
 	}
 }
+
+func steerErr(_ agentruntime.SteerReceipt, err error) error { return err }

@@ -1224,7 +1224,7 @@ func respondRPCError(h *fakeAppServerHandle, req rpcReq, code int64, message str
 
 func TestStream_SteerNoActiveTurn(t *testing.T) {
 	s := &Stream{}
-	err := s.Steer(context.Background(), "hi")
+	err := s.Steer(context.Background(), "q1", userInput("hi"))
 	if !errors.Is(err, ErrNoActiveTurn) {
 		t.Fatalf("want ErrNoActiveTurn, got %v", err)
 	}
@@ -1283,6 +1283,37 @@ func TestStream_UserMessageContentItemEmitsTextEvent(t *testing.T) {
 	default:
 		t.Fatal("missing user message event")
 	}
+}
+
+// Given a steered message is read by the model, when app-server echoes it, then the event names
+// the client id it was sent with, also when the message carries no text at all.
+func TestStream_UserMessageCarriesClientID(t *testing.T) {
+	for name, item := range map[string]string{
+		"text":       `{"type":"userMessage","id":"user-1","clientId":"q1","content":[{"type":"text","text":"follow-up"}]}`,
+		"image only": `{"type":"userMessage","id":"user-1","clientId":"q1","content":[{"type":"localImage","path":"/tmp/shot.png"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &Stream{events: make(chan Event, 2)}
+			seen := map[string]struct{}{}
+			for _, method := range []string{appMethodItemStarted, appMethodItemCompleted} {
+				s.handleInbound(context.Background(), appInbound{
+					Kind: appInboundNotification, Method: method, Params: json.RawMessage(`{"threadId":"thr-1","item":` + item + `}`),
+				}, seen)
+			}
+			require.Len(t, s.events, 1, "started and completed are the same message")
+			ev := <-s.events
+			assert.Equal(t, EventUserMessage, ev.Kind)
+			assert.Equal(t, "q1", ev.ClientID)
+		})
+	}
+	t.Run("a message without text or client id says nothing", func(t *testing.T) {
+		s := &Stream{events: make(chan Event, 2)}
+		s.handleInbound(context.Background(), appInbound{
+			Kind: appInboundNotification, Method: appMethodItemStarted,
+			Params: json.RawMessage(`{"threadId":"thr-1","item":{"type":"userMessage","id":"user-1","clientId":null,"content":[{"type":"localImage","path":"/tmp/shot.png"}]}}`),
+		}, map[string]struct{}{})
+		assertNoStreamEvent(t, s)
+	})
 }
 
 func TestStream_AgentMessageStringContentEmitsTextEvent(t *testing.T) {
@@ -1634,7 +1665,7 @@ func TestStream_SteerSendsTurnSteerRPC(t *testing.T) {
 
 	steerErr := make(chan error, 1)
 	go func() {
-		steerErr <- stream.Steer(ctx, "wait, change plan")
+		steerErr <- stream.Steer(ctx, "q1", []UserInput{TextInput("wait, change plan"), LocalImageInput("/tmp/shot.png", ImageDetailHigh)})
 	}()
 
 	select {
@@ -1645,10 +1676,12 @@ func TestStream_SteerSendsTurnSteerRPC(t *testing.T) {
 		assert.Equal(t, "turn-1", got["expectedTurnId"])
 		input, ok := got["input"].([]any)
 		require.True(t, ok, "input not an array: %v", got["input"])
-		require.Len(t, input, 1)
+		require.Len(t, input, 2)
 		first := input[0].(map[string]any)
 		assert.Equal(t, "text", first["type"])
 		assert.Equal(t, "wait, change plan", first["text"])
+		assert.Equal(t, map[string]any{"type": "localImage", "path": "/tmp/shot.png", "detail": "high"}, input[1])
+		assert.Equal(t, "q1", got["clientUserMessageId"])
 	case <-time.After(2 * time.Second):
 		t.Fatalf("turn/steer never captured")
 	}
@@ -1687,7 +1720,7 @@ func TestStream_SteerAfterTurnCompletedReturnsNoActiveTurn(t *testing.T) {
 	}
 	require.NoError(t, stream.Close(ctx))
 
-	err = stream.Steer(ctx, "too late")
+	err = stream.Steer(ctx, "q1", userInput("too late"))
 	require.ErrorIs(t, err, ErrNoActiveTurn)
 }
 
@@ -1712,7 +1745,7 @@ func TestStream_SteerExpectedTurnMismatchReturnsNoActiveTurn(t *testing.T) {
 	stream, err := client.Stream(ctx, "hello")
 	require.NoError(t, err)
 
-	err = stream.Steer(ctx, "too late")
+	err = stream.Steer(ctx, "q1", userInput("too late"))
 	require.ErrorIs(t, err, ErrNoActiveTurn)
 	for stream.Next() {
 	}

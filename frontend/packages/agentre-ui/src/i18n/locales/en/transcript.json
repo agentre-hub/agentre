@@ -144,11 +144,13 @@
       "subtitle": {
         "approved": "Start executing the plan",
         "chooseAction": "Choose the next action, or send feedback to keep planning",
+        "expired": "AI is no longer waiting for this approval",
         "refining": "AI received feedback and will keep planning",
         "saved": "Plan saved"
       },
       "title": {
         "approved": "Plan Approved",
+        "expired": "Plan approval no longer valid",
         "pending": "AI Submitted an Execution Plan",
         "refining": "Continue Planning"
       }

@@ -134,7 +134,7 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	closed := c.closed
 	c.connMu.RUnlock()
 	if conn == nil || closed {
-		return ErrDisconnected
+		return ErrNotSent
 	}
 
 	id := fmt.Sprintf("agentre-%d", c.nextID.Add(1))
@@ -154,12 +154,13 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	c.connMu.RUnlock()
 	if current != conn {
 		c.writeMu.Unlock()
-		return ErrDisconnected
+		return ErrNotSent
 	}
 	err := conn.WriteJSON(frame)
 	c.writeMu.Unlock()
 	if err != nil {
-		_ = conn.Close()
+		// 不等读循环发现断线：之后的请求没有写出去，要报 ErrNotSent。
+		c.clearConnection(conn)
 		return ErrDisconnected
 	}
 
@@ -456,6 +457,13 @@ func (c *Client) clearConnection(conn *websocket.Conn) {
 	}
 	c.connMu.Unlock()
 	_ = conn.Close()
+}
+
+// Connected reports whether a request sent now would reach the wire.
+func (c *Client) Connected() bool {
+	c.connMu.RLock()
+	defer c.connMu.RUnlock()
+	return c.conn != nil && !c.closed
 }
 
 func (c *Client) isClosed() bool {

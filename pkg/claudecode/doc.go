@@ -10,6 +10,7 @@
 //   - 文本 / thinking / tool_use / tool_result / usage / api_retry 事件
 //   - control_request / control_response 权限交互
 //   - Interrupt 与运行时 SetPermissionMode
+//   - CLI 内置消息队列：Enqueue / CancelQueued / InterruptAll，按编号认送达
 //   - session JSONL 读取与 user anchor 反查
 //   - 错误识别（resume 不存在、二进制缺失、子进程退出）
 //

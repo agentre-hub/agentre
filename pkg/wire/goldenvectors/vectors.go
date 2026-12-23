@@ -73,6 +73,7 @@ func Vectors() []Vector {
 		Model:             "claude-sonnet-4-5",
 		ContextWindow:     200000,
 		TurnToken:         9,
+		Preempted:         true,
 	}
 	// 跑满一轮的会话与还没跑过第一轮的会话各一条:后者除身份外全是默认值,
 	// 正是"默认值不该被当成有值"那条的载体。
@@ -203,6 +204,26 @@ func Vectors() []Vector {
 			LaunchPermissionMode: "default",
 		}},
 		{"run-result-done-notification", runDone},
+		// 运行中发消息:带图的一条、改送达方式的一条、引擎的回执、一条会话的送达能力。
+		{"runtime-steer-request", &agentrewire.RuntimeSteerRequest{
+			ConversationId: sid, PeerFingerprint: fp, QueuedId: "q-1", Text: "看这张图", Mode: "now",
+			UserBlocks: []*agentrewire.StoredBlock{
+				{Type: "image", Data: []byte(`{"mediaType":"image/png"}`)},
+			},
+		}},
+		{"runtime-steer-request-change-mode", &agentrewire.RuntimeSteerRequest{
+			ConversationId: sid, QueuedId: "q-1", Mode: "after_turn", ChangeMode: true,
+		}},
+		{"runtime-steer-response", &agentrewire.RuntimeSteerResponse{
+			QueuedId: "q-1", Mode: "insert", State: "waiting_step", Cancellable: true, CanSendNow: true,
+		}},
+		{"runtime-capabilities-response", &agentrewire.RuntimeCapabilitiesResponse{
+			Capabilities: []*agentrewire.CapabilityEntry{{Name: "image_input", Enabled: true}},
+			Delivery: &agentrewire.DeliveryProfile{
+				Modes: []string{"insert", "after_turn", "now"}, NowKeepsCommands: true,
+				WithdrawInserted: true, Receipts: true, ImagesMidTurn: true,
+			},
+		}},
 
 		// ── oneof 与嵌套 ────────────────────────────────────────────────────
 		{"runtime-event-text-delta", &agentrewire.RuntimeEventNotification{
@@ -217,6 +238,18 @@ func Vectors() []Vector {
 			ConversationId: sid, Preview: true,
 			Event: &agentrewire.RuntimeEventNotification_ThinkingDelta{
 				ThinkingDelta: &agentrewire.ThinkingDelta{Text: "让我想想"},
+			},
+		}},
+		{"runtime-event-steer-consumed", &agentrewire.RuntimeEventNotification{
+			ConversationId: sid, Seq: 14,
+			Event: &agentrewire.RuntimeEventNotification_SteerConsumed{
+				SteerConsumed: &agentrewire.SteerConsumed{Steers: []*agentrewire.ConsumedSteer{{
+					QueuedId: "q-1", Text: "看这张图", SourcePeer: "fp-web-1", SourceName: "Chrome · macOS",
+					Note: "unconfirmed",
+					Images: []*agentrewire.ImageBlock{{
+						MediaType: "image/png", Source: &agentrewire.BlobSource{Inline: []byte{0x89, 0x50, 0x00, 0xff}},
+					}},
+				}}},
 			},
 		}},
 		// 执行端已入账的一笔用量。五格与时刻都是 int64,逐格不同值:读错一格就对不上。
@@ -240,6 +273,7 @@ func Vectors() []Vector {
 			Payload: &agentrewire.RpcNotification_AutonomousTurnStarted{
 				AutonomousTurnStarted: &agentrewire.AutonomousTurnStartedNotification{
 					ConversationId: sid, Seq: 13, Trigger: "auto", TurnToken: 9,
+					Queued: []*agentrewire.ConsumedSteer{{QueuedId: "q-2", Text: "跑完再说"}},
 				},
 			},
 		}},

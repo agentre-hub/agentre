@@ -35,6 +35,9 @@ type chatEventPayload struct {
 }
 
 func (a *activeTurn) handleGatewayEvent(event openclawgateway.Event) (needsReconcile bool) {
+	if a.handleSteerFrame(event) {
+		return false
+	}
 	switch event.Name {
 	case "agent":
 		var payload agentEventPayload
@@ -234,6 +237,11 @@ func (a *activeTurn) handleLifecycle(raw json.RawMessage) {
 			a.finish(nil)
 		}
 	case "error":
+		if data.Aborted {
+			// 停掉网关自己开的 run 时,先到的是这一帧。
+			a.finish(agentruntime.ErrAborted)
+			return
+		}
 		a.finish(eventError("openclaw run", rawResultText(data.Error)))
 	}
 }

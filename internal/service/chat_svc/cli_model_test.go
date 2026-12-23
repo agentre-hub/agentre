@@ -149,8 +149,8 @@ func TestSessionCLIModelSwitch_FollowResolvesTheMemberOverride(t *testing.T) {
 	})
 }
 
-// nextTurnSteerRunner 是能把排队消息留给下一轮的 Pi 式 runtime 替身：Steer 会把消息
-// 送进正在跑的那一轮，SteerNextTurn 则扣下它、等这一轮结束后作为下一轮的 prompt。
+// nextTurnSteerRunner 是能把排队消息留给下一轮的 Pi 式 runtime 替身：默认把消息送进正在
+// 跑的那一轮，DeliverAfterTurn 则扣下它、等这一轮结束后作为下一轮的 prompt。
 type nextTurnSteerRunner struct {
 	recordingRunner
 	state    agentruntime.CLIModelState
@@ -158,14 +158,17 @@ type nextTurnSteerRunner struct {
 	deferred []string
 }
 
-func (r *nextTurnSteerRunner) Steer(_ context.Context, _ int64, _, text string) error {
-	r.steered = append(r.steered, text)
-	return nil
+func (r *nextTurnSteerRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	if req.Mode == agentruntime.DeliverAfterTurn {
+		r.deferred = append(r.deferred, req.Text)
+	} else {
+		r.steered = append(r.steered, req.Text)
+	}
+	return agentruntime.SteerReceipt{}, nil
 }
 
-func (r *nextTurnSteerRunner) SteerNextTurn(_ context.Context, _ int64, _, text string) error {
-	r.deferred = append(r.deferred, text)
-	return nil
+func (r *nextTurnSteerRunner) DeliveryProfile(int64) agentruntime.DeliveryProfile {
+	return agentruntime.DeliveryProfile{Modes: []agentruntime.DeliveryMode{agentruntime.DeliverInsert, agentruntime.DeliverAfterTurn}}
 }
 
 func (r *nextTurnSteerRunner) CLIModelState(context.Context, int64) agentruntime.CLIModelState {

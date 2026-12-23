@@ -642,9 +642,10 @@ describe("chat-streams-store", () => {
     openStream(baseStream(7));
     finishStream(7, 1, { kind: "done" });
 
-    const { queuedBySession, dropped } = useQueuedMessagesStore.getState();
+    const { queuedBySession, droppedBySession } =
+      useQueuedMessagesStore.getState();
     expect(queuedBySession.get(7)?.items.map((q) => q.id)).toEqual(["held"]);
-    expect(dropped?.items.map((q) => q.id)).toEqual(["sent"]);
+    expect(droppedBySession.get(7)?.map((q) => q.id)).toEqual(["sent"]);
   });
 
   it.each(["error", "aborted"] as const)(
@@ -666,17 +667,61 @@ describe("chat-streams-store", () => {
         false,
       );
       // 但内容被暂存进 dropped,没有静默丢失
-      const dropped = useQueuedMessagesStore.getState().dropped;
-      expect(dropped?.sessionId).toBe(7);
-      expect(dropped?.items.map((q) => q.id)).toEqual(["qid-1", "qid-2"]);
+      const dropped = useQueuedMessagesStore.getState().droppedBySession.get(7);
+      expect(dropped?.map((q) => q.id)).toEqual(["qid-1", "qid-2"]);
     },
   );
+
+  it("Given a background subagent is still writing, When the turn is stopped, Then the queue is settled now and its later end does not touch the queue", () => {
+    const { openStream, finishStream } = useChatStreamsStore.getState();
+    const store = useQueuedMessagesStore.getState();
+    openStream({ ...baseStream(7), assistantMessageId: 9, background: true });
+    openStream(baseStream(7));
+    store.append(7, { id: "a", text: "a", cancellable: true });
+
+    finishStream(7, 1, { kind: "aborted" });
+    expect(
+      useQueuedMessagesStore
+        .getState()
+        .droppedBySession.get(7)
+        ?.map((q) => q.id),
+    ).toEqual(["a"]);
+
+    store.append(7, { id: "b", text: "b", cancellable: false });
+    finishStream(7, 9, { kind: "done" });
+    expect(
+      useQueuedMessagesStore
+        .getState()
+        .queuedBySession.get(7)
+        ?.items.map((q) => q.id),
+    ).toEqual(["b"]);
+  });
+
+  it("Given a turn this page has no stream for, When it fails, Then its queued messages are handed back", () => {
+    useQueuedMessagesStore
+      .getState()
+      .append(7, { id: "a", text: "a", cancellable: true });
+
+    useChatStreamsStore.getState().endTurn({
+      kind: "error",
+      sessionId: 7,
+      launchMessageId: 5,
+      error: "boom",
+    });
+
+    expect(
+      useQueuedMessagesStore
+        .getState()
+        .droppedBySession.get(7)
+        ?.map((q) => q.id),
+    ).toEqual(["a"]);
+  });
 
   it("finishStream without queued messages leaves dropped untouched (no spurious record)", () => {
     const { openStream, finishStream } = useChatStreamsStore.getState();
     openStream(baseStream(7));
     finishStream(7, 1, { kind: "done" });
-    expect(useQueuedMessagesStore.getState().dropped).toBeNull();
+    expect(useQueuedMessagesStore.getState().droppedBySession.size).toBe(0);
   });
 
   it("consumeSteer removes consumed queued IDs and retargets the live assistant", () => {
@@ -837,6 +882,42 @@ describe("chat-streams-store", () => {
         alwaysAllow: true,
       },
     });
+  });
+
+  it("an expired permission stays expired when a late click is rolled back", () => {
+    const {
+      openStream,
+      appendLiveToolPermissionRequest,
+      markToolPermissionResolved,
+    } = useChatStreamsStore.getState();
+    openStream(baseStream(7));
+    const initial = {
+      requestId: "req-3",
+      toolName: "Bash",
+      toolInput: {},
+    } as chat_svc.ChatBlockToolPermission;
+    const canonicalOf = (patch: object) =>
+      ({
+        kind: "tool.permission",
+        toolPermission: { ...initial, ...patch },
+      }) as unknown as view.CanonicalDTO;
+    appendLiveToolPermissionRequest(7, 1, initial, canonicalOf({}));
+    const expired = { resolved: true, allowed: false, expired: true };
+    markToolPermissionResolved(
+      7,
+      1,
+      { ...initial, ...expired } as chat_svc.ChatBlockToolPermission,
+      canonicalOf(expired),
+    );
+    markToolPermissionResolved(7, 1, {
+      ...initial,
+      resolved: false,
+      allowed: false,
+    } as chat_svc.ChatBlockToolPermission);
+
+    const block = live(7)!.liveBlocks[0];
+    expect(block.toolPermission).toMatchObject(expired);
+    expect(block.canonical?.toolPermission).toMatchObject(expired);
   });
 
   // ── tool_approval(内置写工具审批)live 路径 —— 镜像 tool permission 两式 ──

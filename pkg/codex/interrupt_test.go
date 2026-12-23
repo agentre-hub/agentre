@@ -122,3 +122,34 @@ func TestStream_InterruptAfterTurnCompletedReturnsNoActive(t *testing.T) {
 	err = stream.Interrupt(ctx)
 	require.ErrorIs(t, err, ErrNoActiveTurn)
 }
+
+// Given app-server never answers turn/interrupt, when the turn is asked to stop, then the request
+// is on the wire and the caller is not held up waiting for the answer.
+func TestStream_RequestInterruptDoesNotWaitForTheAnswer(t *testing.T) {
+	captured := make(chan rpcReq, 1)
+	returned := make(chan struct{})
+	active := make(chan struct{})
+	stream := runEvalStream(t, "request-interrupt", func(t *testing.T, h *fakeAppServerHandle, sc *bufio.Scanner, threadID, turnID string) {
+		close(active)
+		captured <- readRPCReq(t, sc)
+		<-returned
+		h.send(evalCompleted(threadID, turnID, "interrupted"))
+	}, nil)
+	<-active
+	done := make(chan error, 1)
+	go func() { done <- stream.RequestInterrupt() }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("RequestInterrupt waited for the answer")
+	}
+	close(returned)
+	drainEvalStream(stream, nil)
+
+	req := <-captured
+	assert.Equal(t, "turn/interrupt", req.Method)
+	assert.JSONEq(t, `{"threadId":"thread-request-interrupt","turnId":"turn-request-interrupt"}`, string(req.Params))
+	assert.Equal(t, TurnStateCanceled, stream.State())
+	require.ErrorIs(t, stream.RequestInterrupt(), ErrNoActiveTurn)
+}

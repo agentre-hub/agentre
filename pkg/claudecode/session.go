@@ -74,6 +74,8 @@ type Session struct {
 	// 帧时按 request_id 路由。
 	ctrlMu      sync.Mutex
 	ctrlPending map[string]chan controlResponse
+	// ctrlOnReply 是由 readLoop 在分派回执时先执行的处理,不论调用方还在不在等。
+	ctrlOnReply map[string]func(controlResponse)
 
 	// lastErr 来自 routeUntilResult / Close 路径检测到的退出错误（typically
 	// proc.exitErrIfDone），ExitErr 优先读它再 fallback 到 proc。原子的 *error
@@ -114,6 +116,10 @@ type Session struct {
 	sinkMu       sync.Mutex
 	active       *activeTurn      // 当前正在投递帧的主线轮;nil = 轮间空闲
 	pendingTurns chan *activeTurn // 已写 stdin、等待其帧到达的 user Turn(FIFO)
+	userTurn     *activeTurn      // 还没收尾的 user Turn(turnMu 保证最多一个);与 active 相同 = 已认领到帧
+	queue        messageQueue     // CLI 内置队列的账,见 queue.go
+	capabilities []string         // 最近一次 init 帧报的能力清单
+	cliVersion   string           // 最近一次 init 帧报的 CLI 版本
 	autoCh       chan *AutoTurn   // AutonomousTurns() 返回的 channel;子进程退出时 close
 	// subagentCh 是旁路活动轮的出口。刻意是 pipe:同一主线轮里可以同时挂多路
 	// 活动轮,而消费方是串行认领的 —— 有界 channel 灌满就把 readLoop 焊死在交出
@@ -163,6 +169,10 @@ type Session struct {
 	// 窗口,见 route。首条 result 处理完即落下,一个进程最多吞掉一条。
 	resumeBootstrapPending bool
 
+	// boundaryInit 是最近一帧没有归属轮的 init 的事件。它可能就是排队消息那一轮的开头,
+	// 只是说明归属的回执还没到。只由 readLoop 读写。
+	boundaryInit []Event
+
 	// readerDone 在 readLoop 收尾(子进程 EOF / Close)时 close。等 control_response
 	// 的调用方必须一并 select 它:reader 一走就再没有人 dispatch 回执,只等 ch / ctx
 	// 会永久静默挂起(Wails RPC 的 ctx 没有 deadline,表现为「发送没反应且不报错」)。
@@ -196,6 +206,7 @@ func (c *Client) OpenSession(ctx context.Context, opts ...RunOption) (*Session, 
 		effort:               c.effort,
 		permissionPromptTool: c.permissionPromptTool,
 		promptSuggestions:    c.promptSuggestions,
+		replayUserMessages:   true,
 	}
 	for _, o := range opts {
 		o(&spec)
@@ -281,7 +292,21 @@ func newSession(p *process, rawSink func([]byte), sessionID string) *Session {
 // SessionID 返回 claude 报告的 session_id。Open 后到首个 Turn 完成之前可能为空——
 // 优先取 system init / result 帧里的 session_id；调用方如果只关心"我们传给 CLI
 // 的那个 UUID"，应直接保留 WithSessionID 的入参。
-func (s *Session) SessionID() string { return s.sessionID }
+func (s *Session) SessionID() string {
+	s.sinkMu.Lock()
+	defer s.sinkMu.Unlock()
+	return s.sessionID
+}
+
+// noteSessionID 由 readLoop 调;它自己读 sessionID 不必加锁。空值不覆盖已知的。
+func (s *Session) noteSessionID(id string) {
+	if id == "" || id == s.sessionID {
+		return
+	}
+	s.sinkMu.Lock()
+	s.sessionID = id
+	s.sinkMu.Unlock()
+}
 
 // Turn 写一条 user frame，返回本轮的事件 channel。channel 在 result 帧到达后关闭。
 //
@@ -297,7 +322,12 @@ func (s *Session) Turn(ctx context.Context, prompt string, images ...Image) (<-c
 	}
 
 	// images 非空时 user frame 携带 base64 image content block(图片在前,文本在后)。
-	enc, err := buildUserFrame(prompt, images)
+	frame := userFrame(prompt, images)
+	uuid, order := s.nextUserTurnID()
+	if uuid != "" {
+		frame["uuid"] = uuid
+	}
+	enc, err := json.Marshal(frame)
 	if err != nil {
 		s.stdinMu.Unlock()
 		s.turnMu.Unlock()
@@ -308,21 +338,17 @@ func (s *Session) Turn(ctx context.Context, prompt string, images ...Image) (<-c
 	// 阻塞**认领 —— 空闲(无 Turn 在途)时到达的帧一律丢弃,而不是把 readLoop 永久卡在
 	// <-pendingTurns 上(见 currentTurn / canStartUserTurn 里的 sess-2187)。
 	at := newActiveTurn(false)
+	at.uuid, at.order = uuid, order
+	s.sinkMu.Lock()
+	s.userTurn = at
 	s.pendingTurns <- at
+	s.sinkMu.Unlock()
 
 	if _, err := fmt.Fprintf(s.proc.stdin, "%s\n", enc); err != nil {
-		s.unregisterPendingTurn(at) // 没写进去 = 本轮的帧永远不会来,别留在队里错配下一轮
-		at.finish()                 // 它的帧永远不会来,顺手收掉出口,别漏一条 pump
+		s.dropUserTurn(at) // 没写进去 = 本轮的帧永远不会来,别留在队里错配下一轮
 		s.stdinMu.Unlock()
 		s.turnMu.Unlock()
-		// broken pipe 几乎一定意味着子进程已经死了 —— 这种情况下用 reaper
-		// 抓到的分类后退出错误（含 ErrSessionNotFound）替换原始 err，让上层
-		// 能用 errors.Is 判定 + 给用户人话提示。
-		if exitErr := s.proc.exitErrIfDone(); exitErr != nil {
-			s.rememberExitErr(exitErr)
-			return nil, exitErr
-		}
-		return nil, err
+		return nil, s.stdinWriteErr(err)
 	}
 	s.stdinMu.Unlock() // stdin 写完立刻释放，给 Interrupt 让路
 
@@ -340,7 +366,29 @@ func (s *Session) Turn(ctx context.Context, prompt string, images ...Image) (<-c
 	return at.events.Out(), nil
 }
 
-// AutonomousTurns 返回 CLI 自主续轮(后台任务完成续轮)的 channel。子进程退出
+// nextUserTurnID 给即将写出的 user Turn 取编号与先后。会话没用过内置队列时编号为空,
+// user 帧与以往逐字一致。
+func (s *Session) nextUserTurnID() (uuid string, order int) {
+	s.sinkMu.Lock()
+	defer s.sinkMu.Unlock()
+	if s.queue.used {
+		uuid = newControlRequestID()
+	}
+	return uuid, s.queue.nextOrder()
+}
+
+// stdinWriteErr 给写 stdin 的失败换上更准的原因。broken pipe 几乎一定意味着子进程已经
+// 死了 —— 这种情况下用 reaper 抓到的分类后退出错误（含 ErrSessionNotFound）替换原始 err，
+// 让上层能用 errors.Is 判定 + 给用户人话提示。
+func (s *Session) stdinWriteErr(err error) error {
+	if exitErr := s.proc.exitErrIfDone(); exitErr != nil {
+		s.rememberExitErr(exitErr)
+		return exitErr
+	}
+	return err
+}
+
+// AutonomousTurns 返回 CLI 自己开的轮(后台任务完成续轮、排队消息那一轮等)的 channel。子进程退出
 // (scanner EOF / Close)时 close。消费方 range 它,每个 *AutoTurn 是一轮独立的
 // 事件流。缓冲(8)满后 readLoop 在交出下一轮时阻塞 —— 这里的 back-pressure 是安全的:
 // 自主续轮由 active 单槽位严格串行,交出第 N+1 轮时第 N 轮必然已在 finishActiveTurn
@@ -439,6 +487,10 @@ func (s *Session) route(f rawFrame, events []Event, done bool) {
 	if s.swallowResumeBootstrap(f) {
 		return
 	}
+	if f.Type == "user" && f.IsReplay && len(events) == 0 { // 带工具结果的不是消息回显,照常归属
+		s.routeReplay(f)
+		return
+	}
 	// 归属登记先于路由:子 agent 派出的 tool_use 要在它的完成通知到达之前记下来
 	// (通知帧自己不带 parent_tool_use_id),且与本帧最终有没有归属轮无关。
 	for _, ev := range events {
@@ -453,6 +505,9 @@ func (s *Session) route(f rawFrame, events []Event, done bool) {
 	}
 	s.work.observe(f, events)
 	at := s.currentTurn(f)
+	if isInitFrame(f) && (at == nil || at.subagentToolUseID != "" || (at.autonomous && !at.progressed && at.handoff == nil)) {
+		s.boundaryInit = events
+	}
 	if at == nil {
 		// 自主轮起始标记(已建立 active 并吐 autoCh),或空闲态的非 turn 帧
 		// (control_response / status):均无归属轮,本帧事件不下发。
@@ -465,9 +520,20 @@ func (s *Session) route(f rawFrame, events []Event, done bool) {
 			}
 		}
 	}
+	queuedTurnRequests := at.handoff != nil && at.handoff.Trigger == triggerQueuedMessage && f.Status == "requesting"
+	if showsProgress(f) || queuedTurnRequests {
+		at.progressed = true
+		s.handOff(at)
+	}
+	if done && at.subagentToolUseID == "" {
+		at.feed(s.consumedByResult(f))
+	}
 	s.deliver(at, events, done)
 	if done {
 		s.finishActiveTurn(at)
+		if at.subagentToolUseID == "" {
+			s.boundaryInit = nil // 一轮已经结束,之前的 init 不属于下一轮
+		}
 	}
 }
 
@@ -517,6 +583,10 @@ func isMainThreadTurnFrame(f rawFrame) bool {
 //   - 活动轮收到主线 assistant 帧而没有 user Turn 排队 → 同样收尾活动轮,落到下方开外部轮:
 //     这是 CLI 自起的一轮主线撞上了开着的活动轮(sess-4629)。
 //   - 后台型 task_notification → 自主轮,经 autoCh 吐出,返回 nil(调用方丢弃起始标记)。
+//     有排队消息时推迟交出:CLI 可能先回答消息,见 queue.go 的 handOff / addToQueuedTurn。
+//   - 压缩状态帧 / 带编号的 result 认得出是排队消息那一轮的开头 → 开排队轮(queuedTurnStartLocked)。
+//     其余排队轮由回执开,回执不走本函数(见 routeReplay)。
+//   - 有排队消息时,带编号的 user Turn 不凭 init 认领:init 说明不了这一轮回答的是谁。
 //   - 无资格起轮的帧(control_response / 空闲 status / 后台任务状态帧 / 任何未知
 //     类型)→ 返回 nil,不认领排队的 user Turn;否则读循环会被这些会话级帧卡死在
 //     <-pendingTurns 上,后续 Turn / 自主轮再也读不到 stdout(见 canStartUserTurn)。
@@ -574,6 +644,7 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 			(s.startsAutonomousTurnLocked(f) ||
 				(owner != "" && owner != s.active.subagentToolUseID) ||
 				(isMainThreadTurnFrame(f) && len(s.pendingTurns) > 0) ||
+				len(s.queuedTurnStartLocked(f)) > 0 ||
 				startsExternalTurn(f))
 		if !yield {
 			at := s.active
@@ -588,8 +659,7 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 	if s.startsAutonomousTurnLocked(f) {
 		at := newActiveTurn(true)
 		s.active = at
-		s.sinkMu.Unlock()
-		s.autoCh <- &AutoTurn{
+		auto := &AutoTurn{
 			Events:    at.events.Out(),
 			SessionID: s.sessionID,
 			Trigger:   triggerBackgroundTask,
@@ -600,6 +670,28 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 				Summary:   f.Summary,
 			},
 		}
+		if s.queueContestedLocked() {
+			// 接下来这一轮回答的可能是排队消息而不是这个任务,等回执或正文来定。
+			at.handoff = auto
+			if ev, ok := parseSystemTask(f, s.sessionID); ok {
+				at.completion = []Event{ev}
+			}
+			s.sinkMu.Unlock()
+			return nil
+		}
+		s.sinkMu.Unlock()
+		s.autoCh <- auto
+		return nil
+	}
+	if uuids := s.queuedTurnStartLocked(f); len(uuids) > 0 {
+		at := s.openQueuedTurnLocked(uuids)
+		s.sinkMu.Unlock()
+		return at
+	}
+	if waiting := s.waitingUserTurnLocked(); isInitFrame(f) && waiting != nil && waiting.uuid != "" && s.queue.head() != nil {
+		// 这个 init 可能是 user Turn 的,也可能是排队消息那一轮的:先不认领,由回执来定
+		// (routeReplay);等不到回执时,首帧正文照旧认领队首。
+		s.sinkMu.Unlock()
 		return nil
 	}
 	if !canStartUserTurn(f) {
@@ -619,6 +711,7 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 			case at := <-s.pendingTurns:
 				s.active = at
 				s.sinkMu.Unlock()
+				s.feedBoundaryInit(at)
 				return at
 			default:
 			}
@@ -644,6 +737,7 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 		s.sinkMu.Lock()
 		s.active = at
 		s.sinkMu.Unlock()
+		s.feedBoundaryInit(at)
 		return at
 	default:
 	}
@@ -709,6 +803,26 @@ func (s *Session) unregisterPendingTurn(target *activeTurn) {
 	}
 	for _, at := range keep {
 		s.pendingTurns <- at
+	}
+}
+
+// dropUserTurn 放弃一个还没认领到帧的 user Turn:摘掉登记,并收掉它的出口。
+func (s *Session) dropUserTurn(at *activeTurn) {
+	s.unregisterPendingTurn(at)
+	s.sinkMu.Lock()
+	if s.userTurn == at {
+		s.userTurn = nil
+	}
+	s.sinkMu.Unlock()
+	at.finish()
+}
+
+// feedBoundaryInit 把先到的 init 补给刚认领到帧的 user Turn。只有带编号的 Turn 会因为等
+// 回执而错过它的 init。
+func (s *Session) feedBoundaryInit(at *activeTurn) {
+	if at.uuid != "" {
+		s.deliver(at, s.boundaryInit, false)
+		s.boundaryInit = nil
 	}
 }
 
@@ -807,6 +921,9 @@ func (s *Session) finishActiveTurn(at *activeTurn) {
 	if s.active == at {
 		s.active = nil
 	}
+	if s.userTurn == at {
+		s.userTurn = nil
+	}
 	var sides []*activeTurn
 	if at.subagentToolUseID == "" && len(s.sideActivities) > 0 {
 		sides = make([]*activeTurn, 0, len(s.sideActivities))
@@ -839,7 +956,10 @@ func (s *Session) shutdownReader() {
 		delete(s.sideActivities, owner)
 	}
 	s.sinkMu.Unlock()
+	var unclaimed *AutoTurn // 还没交出的一轮:CLI 已经取走它的消息,要让消费方知道
 	if at != nil {
+		unclaimed = at.handoff
+		at.release()
 		at.finish()
 	}
 	for _, side := range sides { // 与主线并发的旁路活动轮同样要唤醒消费方
@@ -850,6 +970,9 @@ func (s *Session) shutdownReader() {
 		case p := <-s.pendingTurns:
 			p.finish()
 		default:
+			if unclaimed != nil {
+				s.autoCh <- unclaimed
+			}
 			close(s.autoCh)
 			s.subagentCh.Close()
 			if s.sessionEventsCh != nil {
@@ -908,12 +1031,11 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 	switch f.Type {
 	case "system":
 		if f.Subtype == "init" {
-			if f.SessionID != "" {
-				s.sessionID = f.SessionID
-			}
+			s.noteSessionID(f.SessionID)
 			if f.Model != "" {
 				s.model = f.Model
 			}
+			s.noteCLI(f)
 			started := s.usage.start(s.sessionID)
 			if f.Model != "" || f.Cwd != "" {
 				return append([]Event{{Kind: EventInit, SessionID: s.sessionID, Model: f.Model, Cwd: f.Cwd}}, started...), false
@@ -939,9 +1061,7 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 			return statusEvents(s.sessionID, f), false
 		}
 		if f.Subtype == "session_title_changed" {
-			if f.SessionID != "" {
-				s.sessionID = f.SessionID
-			}
+			s.noteSessionID(f.SessionID)
 			if title := strings.TrimSpace(f.Title); title != "" && s.sessionEventsCh != nil {
 				s.sessionEventsCh.Push(Event{
 					Kind:      EventSessionTitleChanged,
@@ -953,9 +1073,7 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 		}
 		return nil, false
 	case "prompt_suggestion":
-		if f.SessionID != "" {
-			s.sessionID = f.SessionID
-		}
+		s.noteSessionID(f.SessionID)
 		if suggestion := strings.TrimSpace(f.Suggestion); suggestion != "" && s.sessionEventsCh != nil {
 			s.sessionEventsCh.Push(Event{
 				Kind:      EventPromptSuggestion,
@@ -1009,9 +1127,7 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 	case "user":
 		return parseUserContent(f.Message, s.sessionID, f.ParentToolUseID, f.toolUseResult()), false
 	case "result":
-		if f.SessionID != "" {
-			s.sessionID = f.SessionID
-		}
+		s.noteSessionID(f.SessionID)
 		ev := Event{Kind: EventDone, SessionID: s.sessionID, Model: s.model}
 		ev.Usage = resolveDoneUsage(s.lastAssistantUsage, f.Usage)
 		events := s.usage.note(s.modelCalls.endTurn(s.sessionID))
@@ -1041,6 +1157,11 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 			return []Event{{Kind: EventControlRequest, SessionID: s.sessionID, ControlRequest: ev}}, false
 		}
 		return nil, false
+	case "control_cancel_request":
+		if id := parseControlCancel(line); id != "" {
+			return []Event{{Kind: EventControlCancel, SessionID: s.sessionID, CanceledRequestID: id}}, false
+		}
+		return nil, false
 	}
 	return nil, false
 }
@@ -1057,7 +1178,12 @@ func (s *Session) dispatchControlResponse(line []byte) {
 	}
 	s.ctrlMu.Lock()
 	ch := s.ctrlPending[reqID]
+	onReply := s.ctrlOnReply[reqID]
+	delete(s.ctrlOnReply, reqID)
 	s.ctrlMu.Unlock()
+	if onReply != nil && resp.Subtype == "success" {
+		onReply(resp)
+	}
 	if ch == nil {
 		return
 	}
@@ -1334,6 +1460,14 @@ func setPermissionModeResponseErr(resp controlResponse) error {
 
 // sendControlRequest 向 CLI 写一帧 control_request 并等待对应 request_id 的 control_response。
 func (s *Session) sendControlRequest(ctx context.Context, subtype string, request map[string]any) (controlResponse, error) {
+	return s.controlRoundTrip(ctx, subtype, request, nil, nil)
+}
+
+// controlRoundTrip 是 sendControlRequest 的完整形态。bound 先到则返回 ErrInterruptPending
+// (nil = 不设上界);onReply 由 readLoop 在收到成功回执时调用,晚到的回执也算。
+func (s *Session) controlRoundTrip(
+	ctx context.Context, subtype string, request map[string]any, bound <-chan time.Time, onReply func(controlResponse),
+) (controlResponse, error) {
 	s.stdinMu.Lock()
 	if s.closed {
 		s.stdinMu.Unlock()
@@ -1346,6 +1480,12 @@ func (s *Session) sendControlRequest(ctx context.Context, subtype string, reques
 		s.ctrlPending = map[string]chan controlResponse{}
 	}
 	s.ctrlPending[reqID] = ch
+	if onReply != nil {
+		if s.ctrlOnReply == nil {
+			s.ctrlOnReply = map[string]func(controlResponse){}
+		}
+		s.ctrlOnReply[reqID] = onReply
+	}
 	s.ctrlMu.Unlock()
 
 	frame := map[string]any{
@@ -1372,9 +1512,22 @@ func (s *Session) sendControlRequest(ctx context.Context, subtype string, reques
 		return controlResponse{}, ctx.Err()
 	case <-s.readerDone:
 		return controlResponse{}, s.controlRequestAbortedErr(subtype)
+	case <-bound:
+		return controlResponse{}, ErrInterruptPending
 	case resp := <-ch:
 		return resp, nil
 	}
+}
+
+// rejectedControlErr 把非 success 的回执翻成错误。
+func rejectedControlErr(subtype string, resp controlResponse) error {
+	if resp.Subtype == "success" {
+		return nil
+	}
+	if resp.Error != "" {
+		return fmt.Errorf("claudecode: %s rejected: %s", subtype, resp.Error)
+	}
+	return fmt.Errorf("claudecode: %s rejected (subtype=%q)", subtype, resp.Subtype)
 }
 
 // RenameSession 写一帧 control_request{subtype:"rename_session"} 同步会话标题到 CLI。

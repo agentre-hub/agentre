@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 )
 
@@ -86,13 +87,14 @@ func TestPublishAutonomousTurnBoundaries_GivenAttachedPeer_ThenPeerSeesAutonomou
 	sub := newRecordingPeerSubscriber()
 	attachReadyPeer(t, deps, 41, sub)
 
-	deps.svc.PublishAutonomousTurnStarted(41, "background_task")
+	queued := []agentruntime.ConsumedSteer{{QueuedID: "q", Text: "x", SourcePeer: "sha256:web"}}
+	deps.svc.PublishAutonomousTurnStarted(41, "queued_message", queued)
 	deps.svc.PublishAutonomousTurnDone(41, wire.RunResultDoneFrame{StopErrMsg: "boom"})
 
 	require.Eventually(t, func() bool { return len(sub.notifications()) == 2 }, 2*time.Second, time.Millisecond)
 	records := sub.notifications()
 	assert.Equal(t, wire.NotifyAutonomousTurnStarted, records[0].method)
-	assert.Equal(t, wire.AutonomousTurnStartedFrame{ConversationID: convID(41), Trigger: "background_task"}, records[0].params)
+	assert.Equal(t, wire.AutonomousTurnStartedFrame{ConversationID: convID(41), Trigger: "queued_message", Queued: queued}, records[0].params)
 	assert.Equal(t, wire.NotifyAutonomousTurnDone, records[1].method)
 	assert.Equal(t, wire.RunResultDoneFrame{ConversationID: convID(41), StopErrMsg: "boom"}, records[1].params)
 }

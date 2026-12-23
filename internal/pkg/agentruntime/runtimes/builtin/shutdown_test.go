@@ -112,7 +112,7 @@ func TestShutdown_GivenTurnStillEnding_WhenCloseAllSessions_ThenWaitsUntilItEnds
 	r.register(0, a)
 	go func() {
 		time.Sleep(150 * time.Millisecond)
-		r.unregister(0, a)
+		r.closeTurn(0, a, true)
 		close(a.done)
 	}()
 

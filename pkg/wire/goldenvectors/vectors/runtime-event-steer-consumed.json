@@ -1,0 +1,23 @@
+{
+  "conversationId": "00000000-0000-7000-8000-000000000042",
+  "seq": "14",
+  "steerConsumed": {
+    "steers": [
+      {
+        "images": [
+          {
+            "mediaType": "image/png",
+            "source": {
+              "inline": "iVAA/w=="
+            }
+          }
+        ],
+        "note": "unconfirmed",
+        "queuedId": "q-1",
+        "sourceName": "Chrome · macOS",
+        "sourcePeer": "fp-web-1",
+        "text": "看这张图"
+      }
+    ]
+  }
+}

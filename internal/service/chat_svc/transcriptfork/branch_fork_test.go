@@ -211,6 +211,67 @@ func TestBranchForkPoints(t *testing.T) {
 	assert.Equal(t, "cc-uuid-2", points[1].Anchor)
 }
 
+// reportedRow 是一轮收尾时才报告的插话:排在那一轮的回复之后,不起新的一轮,也就没有锚点。
+func reportedRow(id int64, note string) *chat_entity.Message {
+	data := `{"text":"插一句"}`
+	if note != "" {
+		data = `{"text":"插一句","note":"` + note + `"}`
+	}
+	return &chat_entity.Message{ID: id, Role: "user", BlocksJSON: `[{"type":"text","data":` + data + `}]`}
+}
+
+// withRowsAt 把 rows 插到第 index 条消息之前,seq 按新次序重排。
+func withRowsAt(msgs []*chat_entity.Message, index int, rows ...*chat_entity.Message) []*chat_entity.Message {
+	out := append(append(append([]*chat_entity.Message{}, msgs[:index]...), rows...), msgs[index:]...)
+	for i, m := range out {
+		m.Seq = i + 1
+	}
+	return out
+}
+
+// TestBranchForkPoints_ReplyFollowedByReportedMessages 收尾时才报告的插话在 CLI 会话里属于它
+// 前面那一轮:不把那条回复变得不可分叉,也不把派生位置挪开。
+func TestBranchForkPoints_ReplyFollowedByReportedMessages(t *testing.T) {
+	codexBackend := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeCodex)},
+	}
+	points := func(be *engine_profile_entity.Backend, msgs []*chat_entity.Message, at int) transcriptfork.BranchForkPoint {
+		return transcriptfork.BranchForkPoints(branchSession(), be, msgs, false)[at]
+	}
+	t.Run("跟在最后一条回复之后:仍是整段派生", func(t *testing.T) {
+		msgs := withRowsAt(branchMsgs(), 6, reportedRow(7, "unconfirmed"), reportedRow(8, ""))
+		assert.Equal(t, transcriptfork.BranchForkPoint{Forkable: true, UntilNextTurn: true}, points(claudeBackend, msgs, 5))
+		assert.Equal(t, transcriptfork.BranchForkPoint{Forkable: true, Anchor: "0"}, points(codexBackend, msgs, 5))
+	})
+	t.Run("后面还有一轮:位置取那一轮提问上的锚点", func(t *testing.T) {
+		msgs := withRowsAt(branchMsgs(), 2, reportedRow(7, "unconfirmed"), reportedRow(8, ""))
+		assert.Equal(t, transcriptfork.BranchForkPoint{Forkable: true, Anchor: "cc-uuid-2"}, points(claudeBackend, msgs, 1))
+		assert.Equal(t, transcriptfork.BranchForkPoint{Forkable: true, Anchor: "2"}, points(codexBackend, msgs, 1))
+	})
+	t.Run("一轮中途的插话把回复断成两截:前半截仍不能分叉", func(t *testing.T) {
+		msgs := append(branchMsgs(), &chat_entity.Message{ID: 7, Role: "user", Seq: 7}, &chat_entity.Message{ID: 8, Role: "assistant", Seq: 8})
+		assert.Equal(t, transcriptfork.BranchForkPoint{Code: code.ChatForkNoAnchor}, points(claudeBackend, msgs, 5))
+	})
+}
+
+func TestReportedRows(t *testing.T) {
+	noted, plain := reportedRow(1, "sent_before_stop"), reportedRow(2, "")
+	asked := &chat_entity.Message{ID: 3, Role: "user", ForkAnchor: "cc-uuid"}
+	for _, tc := range []struct {
+		name string
+		run  []*chat_entity.Message
+		last bool
+		want []*chat_entity.Message
+	}{
+		{"后面再没有回复:都是这一轮的", []*chat_entity.Message{plain, noted}, true, []*chat_entity.Message{plain, noted}},
+		{"下一轮的提问带锚点:它前面的都是", []*chat_entity.Message{plain, noted, asked}, false, []*chat_entity.Message{plain, noted}},
+		{"都没有锚点:只认得出带注记的", []*chat_entity.Message{noted, plain}, false, []*chat_entity.Message{noted}},
+		{"一轮中途的插话不算", []*chat_entity.Message{plain}, false, []*chat_entity.Message{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, transcriptfork.ReportedRows(tc.run, tc.last)) })
+	}
+}
+
 // pendingBranch 是一条还没派生出自己 CLI 会话的分支:provider_session_id 为空,待派生指向源会话。
 // Createtime 是分叉那一刻(chat_repo.Session().Create 在建分支行时写),复制过来的消息都早于它。
 func pendingBranch(anchor string) *chat_entity.Session {

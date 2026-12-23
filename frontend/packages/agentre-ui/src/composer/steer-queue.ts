@@ -9,12 +9,47 @@
  * 那几条去哪儿，都是宿主的事。
  */
 
+import { SLASH_COMPACT } from "../chat-input/slash/registry";
+import type { ChatImageAttachment } from "./chat-composer";
+
+/** 送达方式：插入当前轮 / 完成后发送 / 立即。与后端 `agentruntime.DeliveryMode` 同值。 */
+export type SteerDeliveryMode = "insert" | "after_turn" | "now";
+
+/**
+ * 一条还没送达的消息此刻的状态：等当前步骤结束 / 等这一轮结束 / 已交给引擎、还没有
+ * 回执说 AI 读到了。与后端 `agentruntime.SteerState` 同值。
+ */
+export type SteerItemState = "waiting_step" | "after_turn" | "sent";
+
 /** 队列里的一条。`id` 是撤回时递给对端的句柄。 */
 export type QueuedItem = {
   id: string;
   text: string;
   /** 这条链路上撤不撤得掉（对端自报）。没落定的一律为假。 */
   cancellable: boolean;
+  /**
+   * 送达方式：回执到达之前是请求的那一种，之后是实际采用的。省略 = 宿主还不分送达方式，
+   * 排队条不画方式图标，轮末也沿用按 `cancellable` 判的老规矩。
+   */
+  mode?: SteerDeliveryMode;
+  /** 回执到达之前省略。 */
+  state?: SteerItemState;
+  /** 此刻能不能改成「立即」（回执自报）。 */
+  canSendNow?: boolean;
+  /** 「立即」不会中止正在跑的命令。省略按会中止算。 */
+  nowKeepsCommands?: boolean;
+  /** 能不能在「插入当前轮」与「完成后发送」之间切换。撤不回的那些恒不能，不必另说。 */
+  canSwitchMode?: boolean;
+  /** 本来能插入，只因为带着图片、当前轮收不了，才改成完成后发送。 */
+  imagesBlockInsert?: boolean;
+  /** 引擎说已经没有这一条了，见 `markSteerTaken`。 */
+  taken?: boolean;
+  images?: ChatImageAttachment[];
+  /**
+   * 改送达方式的请求在途（`"mode"` 切换，`"now"` 立即）。这段时间里这一条的操作都不可
+   * 点——连点两次「立即」会发出两份。
+   */
+  changing?: "mode" | "now";
   /**
    * 应答还在路上，还没拿到**执行端**认的那个句柄。这种条目撤不掉，消费时也只能按
    * 文本抵消。
@@ -25,7 +60,7 @@ export type QueuedItem = {
   /**
    * 挂在这条上的一句说明（悬停可见），眼下只有一个来源：撤回被对端拒了，而它给出
    * 的那句已本地化的原话。有它时锁图标讲的是**这一条**为什么撤不动，而不是那句
-   * 通用的「这个后端不支持撤回」。
+   * 通用的「已送出，撤不回」。
    */
   note?: string;
   /**
@@ -34,6 +69,20 @@ export type QueuedItem = {
    */
   withdrawing?: boolean;
 };
+
+/** 引擎收下一条消息（或改了它的送达方式）之后的说法；省略的几项保持原样。 */
+export type SteerReceipt = Pick<QueuedItem, "cancellable"> &
+  Partial<
+    Pick<
+      QueuedItem,
+      | "mode"
+      | "state"
+      | "canSendNow"
+      | "nowKeepsCommands"
+      | "canSwitchMode"
+      | "imagesBlockInsert"
+    >
+  >;
 
 /** 一条被后端取走的插话，来自 `steer_consumed`。 */
 export type ConsumedSteerRef = {
@@ -71,21 +120,18 @@ function remember(consumed: string[], id: string): string[] {
  */
 export function enqueueSteer(
   state: SteerQueueState,
-  item: { id: string; text: string },
+  item: Pick<QueuedItem, "id" | "text" | "mode" | "images">,
 ): SteerQueueState {
   return {
     ...state,
-    items: [
-      ...state.items,
-      { id: item.id, text: item.text, cancellable: false, pending: true },
-    ],
+    items: [...state.items, { ...item, cancellable: false, pending: true }],
   };
 }
 
 /** 排进一条**入队时就拿到了句柄**的插话（桌面端走的是这条）。 */
 export function enqueueSettledSteer(
   state: SteerQueueState,
-  item: { id: string; text: string; cancellable: boolean },
+  item: QueuedItem,
 ): SteerQueueState {
   return {
     ...state,
@@ -98,16 +144,17 @@ export function enqueueSettledSteer(
  *
  * 两条去向：
  *   - 这个句柄本轮已经被消费过 → 那条 chip **不复活**（事件跑到了应答前面）；
- *   - 否则落定，可撤销与否照对端说的填。
+ *   - 否则落定，可撤销与否、实际采用的送达方式照对端说的填。
  */
 export function adoptSteerHandle(
   state: SteerQueueState,
   localId: string,
-  handle: { queuedId: string; cancellable: boolean },
+  handle: { queuedId: string } & SteerReceipt,
 ): SteerQueueState {
+  const { queuedId, ...receipt } = handle;
   const index = state.items.findIndex((q) => q.id === localId && q.pending);
   if (index < 0) return state;
-  if (state.consumed.includes(handle.queuedId)) {
+  if (state.consumed.includes(queuedId)) {
     return {
       ...state,
       items: state.items.filter((_, i) => i !== index),
@@ -116,11 +163,74 @@ export function adoptSteerHandle(
   const items = [...state.items];
   items[index] = {
     ...items[index],
-    id: handle.queuedId,
-    cancellable: handle.cancellable,
+    ...receipt,
+    id: queuedId,
     pending: false,
   };
   return { ...state, items };
+}
+
+/** 改一条；它已经不在队列里（等应答的这会儿被取走了）时原样返回。 */
+function updateItem(
+  state: SteerQueueState,
+  id: string,
+  update: (item: QueuedItem) => QueuedItem,
+): SteerQueueState {
+  const index = state.items.findIndex((q) => q.id === id);
+  if (index < 0) return state;
+  const items = [...state.items];
+  items[index] = update(items[index]);
+  return { ...state, items };
+}
+
+/** 改送达方式成了：按回执更新这一条，在途标记清掉。 */
+export function applySteerReceipt(
+  state: SteerQueueState,
+  id: string,
+  receipt: SteerReceipt,
+): SteerQueueState {
+  return updateItem(state, id, ({ changing: _was, ...rest }) => ({
+    ...rest,
+    ...receipt,
+  }));
+}
+
+/**
+ * 改送达方式的请求发出（`changing`）或失败（`null`，这一条原样留着还能再点）。
+ * 因为已经被读走而失败的走 `markSteerTaken`。
+ */
+export function markSteerChanging(
+  state: SteerQueueState,
+  id: string,
+  changing: "mode" | "now" | null,
+): SteerQueueState {
+  return updateItem(state, id, ({ changing: _was, ...rest }) =>
+    changing ? { ...rest, changing } : rest,
+  );
+}
+
+/**
+ * 撤回或改送达方式被拒，因为引擎那边已经没有这一条：多半是刚被读走，留在原位等消费事件
+ * 来收（理由同 `markSteerNotCancellable`），其间撤不回也不能再发。也可能是在别的设备上撤回
+ * 了，那就不会再有消费事件，由 `settleSteerTurn` 收掉。
+ */
+export function markSteerTaken(
+  state: SteerQueueState,
+  id: string,
+  note?: string,
+): SteerQueueState {
+  return updateItem(
+    state,
+    id,
+    ({ changing: _changing, withdrawing: _withdrawing, ...rest }) => ({
+      ...rest,
+      cancellable: false,
+      canSendNow: false,
+      state: "sent",
+      taken: true,
+      note,
+    }),
+  );
 }
 
 /**
@@ -176,11 +286,12 @@ export function markSteerNotCancellable(
   id: string,
   note?: string,
 ): SteerQueueState {
-  const index = state.items.findIndex((q) => q.id === id);
-  if (index < 0) return state;
-  const items = [...state.items];
-  items[index] = { ...items[index], cancellable: false, note };
-  return { ...state, items };
+  return updateItem(state, id, (item) => ({
+    ...item,
+    cancellable: false,
+    note,
+    ...(item.state ? { state: "sent" as const } : {}),
+  }));
 }
 
 /**
@@ -193,34 +304,158 @@ export function markSteerWithdrawing(
   id: string,
   withdrawing: boolean,
 ): SteerQueueState {
-  const index = state.items.findIndex((q) => q.id === id);
-  if (index < 0) return state;
-  const items = [...state.items];
-  const { withdrawing: _was, ...rest } = items[index];
-  items[index] = withdrawing ? { ...rest, withdrawing: true } : rest;
-  return { ...state, items };
+  return updateItem(state, id, ({ withdrawing: _was, ...rest }) =>
+    withdrawing ? { ...rest, withdrawing: true } : rest,
+  );
+}
+
+/** 放回输入框的一份：文字按顺序、空一行分隔，图片按顺序接上。 */
+export type SteerDraft = { text: string; images: ChatImageAttachment[] };
+
+export function steerDraft(items: readonly QueuedItem[]): SteerDraft {
+  return {
+    text: items
+      .map((q) => q.text)
+      .filter(Boolean)
+      .join("\n\n"),
+    images: items.flatMap((q) => q.images ?? []),
+  };
+}
+
+/**
+ * 「撤回到输入框」得到对端确认：移除这一条，交回它的文字和图片。它已经不在队列里（等
+ * 应答的这会儿被取走了）时 `draft` 为 null，不能再放回去。
+ */
+export function withdrawSteer(
+  state: SteerQueueState,
+  id: string,
+): { queue: SteerQueueState; draft: SteerDraft | null } {
+  const item = state.items.find((q) => q.id === id);
+  if (!item) return { queue: state, draft: null };
+  return { queue: dropSteers(state, [id]), draft: steerDraft([item]) };
+}
+
+/**
+ * 一轮正常结束后，这一条是不是仍排着：等着下一轮的、没赶上这一轮的，宿主都会接着送，
+ * 送达时自有消费事件把它清掉。摆成没送达会让用户领回去再发一遍。
+ *
+ * 还没等到回执的一条由那句应答定去向。宿主不分送达方式（没有 `mode` / `state`）时只能
+ * 从「撤得掉」推断它还扣在宿主那边。
+ */
+function survivesTurn(q: QueuedItem): boolean {
+  if (q.state) return true;
+  return q.pending ? q.mode !== undefined : q.cancellable;
 }
 
 /**
  * 一轮结束：哪几条还排着，哪几条算没送达。`ok` 是这一轮有没有正常结束（出错、被停止
- * 都不算）。
+ * 都不算）；出错或被停止之后宿主不会替用户续跑，剩下的全部算没送达。
  *
- * 「撤得掉」就是「还扣在宿主那边」：一轮正常结束时宿主会按批接着送（压缩命令单独占
- * 一轮，排在它后面的等它压完），所以它们仍排着，摆成没送达会让用户领回去再发一遍。
- * 撤不掉的已经交给 CLI，这一轮没消费就没有人会再送。
- *
- * 出错或被停止之后宿主不会替用户续跑，全部算没送达。
+ * 已送出、撤不回的也一样：引擎无法交代的那几条，宿主在轮末之前就已写进转录并注明、从队列
+ * 里消费掉，剩下的是确知没读到的。引擎说已经没有了的（`taken`）不论怎么结束都离开队列、也
+ * 不算没送达，因此 `undelivered` 为空时 `queue` 仍可能变了。
  */
 export function settleSteerTurn(
   state: SteerQueueState,
   ok: boolean,
 ): { queue: SteerQueueState; undelivered: QueuedItem[] } {
-  if (!ok) return { queue: emptySteerQueue, undelivered: state.items };
-  const undelivered = state.items.filter((q) => !q.cancellable);
-  if (undelivered.length === 0) return { queue: state, undelivered };
+  const open = state.items.filter((q) => !q.taken);
+  if (!ok) return { queue: emptySteerQueue, undelivered: open };
+  const items = open.filter(survivesTurn);
   return {
-    queue: { ...state, items: state.items.filter((q) => q.cancellable) },
-    undelivered,
+    queue: items.length === state.items.length ? state : { ...state, items },
+    undelivered: open.filter((q) => !survivesTurn(q)),
+  };
+}
+
+/** 一条会话运行中能用哪些送达方式。后端 `DeliveryProfile` 里这里用得到的几项。 */
+export type SteerDeliveryProfile = {
+  modes: readonly SteerDeliveryMode[];
+  nowKeepsCommands: boolean;
+  imagesMidTurn: boolean;
+};
+
+/** 没点名送达方式的一条用哪一种；运行中发不了消息时为 undefined。 */
+const defaultSteerMode = (profile: SteerDeliveryProfile) =>
+  (["insert", "after_turn"] as const).find((m) => profile.modes.includes(m));
+
+/** 没点名送达方式的一条会怎么送：回执到达之前先这么显示。 */
+export function expectedSteerMode(
+  profile: SteerDeliveryProfile | null,
+  message: { text: string; images?: readonly unknown[] },
+): "insert" | "after_turn" {
+  // 压缩命令自己占一轮，插不进去。
+  if (message.text.trim() === `/${SLASH_COMPACT}`) return "after_turn";
+  if (!profile) return "insert";
+  return defaultSteerMode(profile) === "after_turn" ||
+    (!!message.images?.length && !profile.imagesMidTurn)
+    ? "after_turn"
+    : "insert";
+}
+
+/** 执行端对一条排队消息的应答；没说的几格省略或是零值。 */
+export type SteerResponse = {
+  cancellable: boolean;
+  mode?: string;
+  state?: string;
+  canSendNow?: boolean;
+};
+
+/**
+ * 把应答整成回执，交给 `adoptSteerHandle` / `applySteerReceipt`。`requested` 是点名的方式，
+ * 没点名就省略；`profile` 为 null = 不知道会话的能力，那几项特征不填。
+ */
+export function toSteerReceipt(
+  response: SteerResponse,
+  profile: SteerDeliveryProfile | null,
+  item: { requested?: SteerDeliveryMode; hasImages: boolean },
+): SteerReceipt {
+  const mode = (response.mode || undefined) as SteerDeliveryMode | undefined;
+  if (!mode) return { cancellable: response.cancellable };
+  return {
+    cancellable: response.cancellable,
+    mode,
+    state: (response.state || undefined) as SteerItemState | undefined,
+    canSendNow: response.canSendNow ?? false,
+    ...(profile
+      ? steerDeliveryTraits(profile, {
+          requested: item.requested ?? defaultSteerMode(profile) ?? mode,
+          used: mode,
+          hasImages: item.hasImages,
+        })
+      : {}),
+  };
+}
+
+/**
+ * 把会话的能力与一次应答对成这一条在排队条上的几项特征。`requested` 是点名的方式（没点名
+ * 就是会话的默认方式），`used` 是回执说的实际方式。
+ *
+ * 要插入却没插成的（`/compact`、排在它后面的、引擎正在压缩）此刻改回插入也只会再被排到
+ * 轮末，所以不给切换。
+ */
+export function steerDeliveryTraits(
+  profile: SteerDeliveryProfile,
+  item: {
+    requested: SteerDeliveryMode;
+    used: SteerDeliveryMode;
+    hasImages: boolean;
+  },
+): Required<
+  Pick<QueuedItem, "canSwitchMode" | "nowKeepsCommands" | "imagesBlockInsert">
+> {
+  const canInsert = profile.modes.includes("insert");
+  const imagesBlockInsert =
+    canInsert && item.hasImages && !profile.imagesMidTurn;
+  const refused = item.requested === "insert" && item.used !== "insert";
+  return {
+    canSwitchMode:
+      canInsert &&
+      profile.modes.includes("after_turn") &&
+      !imagesBlockInsert &&
+      !refused,
+    nowKeepsCommands: profile.nowKeepsCommands,
+    imagesBlockInsert,
   };
 }
 

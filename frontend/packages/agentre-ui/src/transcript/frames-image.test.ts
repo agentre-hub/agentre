@@ -19,7 +19,7 @@ import { reduceFrames, type TranscriptFrame } from "./frames";
  *
  *  1. **并进当前那条用户消息。** 帧是块级的(一块一帧),而两个宿主的块序都是
  *     [文本, 附件...] —— 所以 `[user_message, image]` 是**一条**消息的两帧。
- *     `pushUserMessage` 每次都新建一条并把 `st.open` 置空,不合并的话同一句话会
+ *     `openUserRow` 每次都新建一条并把 `st.open` 置空,不合并的话同一句话会
  *     画成两个气泡。
  *  2. **只贴图那一档要起一条新的。** 没有文本就没有 `user_message` 帧,image 帧
  *     是这条消息的首帧;沿用「并进当前那条」会把它挂到上一条提问上。
@@ -114,11 +114,12 @@ describe("一张图归约到哪", () => {
     expect(messages[0].blocks[0].type).toBe("notice");
   });
 
-  it("助手帧到达即关闭当前那条用户消息:此后的图不再并进上一条提问", () => {
+  it("一轮收场之后的图不再并进上一条提问", () => {
     const messages = reduceFrames(
       [
         frame({ kind: EventUserMessage, text: "先问一句" }),
         frame({ kind: "text_delta", text: "在答了" }),
+        frame({ kind: "done" }),
         imageFrame(),
       ],
       SID,

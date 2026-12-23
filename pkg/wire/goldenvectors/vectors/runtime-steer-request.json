@@ -1,0 +1,13 @@
+{
+  "conversationId": "00000000-0000-7000-8000-000000000042",
+  "mode": "now",
+  "peerFingerprint": "fp-desktop",
+  "queuedId": "q-1",
+  "text": "看这张图",
+  "userBlocks": [
+    {
+      "data": "eyJtZWRpYVR5cGUiOiJpbWFnZS9wbmcifQ==",
+      "type": "image"
+    }
+  ]
+}

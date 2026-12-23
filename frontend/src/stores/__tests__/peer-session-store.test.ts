@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   PeerPull: vi.fn(),
   PeerSteer: vi.fn(),
   PeerRun: vi.fn(),
+  PeerCapabilities: vi.fn(),
   PeerSubmitAnswer: vi.fn(),
   PeerSubmitToolPermission: vi.fn(),
   PeerDetach: vi.fn().mockResolvedValue(undefined),
@@ -26,6 +27,7 @@ vi.mock("../../../wailsjs/runtime/runtime", () => ({
 
 import {
   PeerAttach,
+  PeerCapabilities,
   PeerPull,
   PeerRun,
   PeerSteer,
@@ -34,6 +36,7 @@ import {
   PeerDetach,
 } from "../../../wailsjs/go/app/App";
 import { usePeerSessionsStore, peerKeyOf } from "../peer-session-store";
+import { useQueuedMessagesStore } from "../queued-messages-store";
 
 // conv 是这些用例里第 n 条对话的身份 —— 一个 uuid 字符串。Peer Tab 按它寻址,
 // 而不是按对端机器上那条会话的本地主键。
@@ -51,9 +54,22 @@ const frame = (
   event: { kind, ...extra },
 });
 
+// turn 是「这一轮开始 / 结束」那一条:没有事件。
+const turn = (boundary: {
+  ended?: boolean;
+  ok?: boolean;
+  queuedIds?: string[];
+}) => ({
+  fingerprint: "sha256:peer-desktop",
+  conversationId: conv(7),
+  turn: boundary,
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.PeerCapabilities.mockResolvedValue({ capabilities: [] });
   usePeerSessionsStore.setState({ sessions: {} });
+  useQueuedMessagesStore.getState().__reset();
 });
 
 afterEach(() => {
@@ -336,35 +352,6 @@ describe("peer-session-store", () => {
     ).toMatchObject({ type: "text", text: "nine" });
   });
 
-  it("steer sends through the peer binding", async () => {
-    (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      latestSeq: 0,
-    });
-    (PeerPull as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      notifications: [],
-      cursor: 0,
-      hasMore: false,
-    });
-    await usePeerSessionsStore.getState().attach({
-      fingerprint: "sha256:peer-desktop",
-      conversationId: conv(7),
-      title: "t",
-      deviceName: "d",
-    });
-
-    const ok = await usePeerSessionsStore
-      .getState()
-      .steer("sha256:peer-desktop", conv(7), "接着干");
-    expect(ok).toBe(true);
-    expect(PeerSteer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fingerprint: "sha256:peer-desktop",
-        conversationId: conv(7),
-        text: "接着干",
-      }),
-    );
-  });
-
   // ── 空闲会话上也要发得出去 ────────────────────────────────────────────────
   //
   // steer 只能给**正在进行的轮次**插话:对端会话闲着的时候它必然失败
@@ -394,7 +381,7 @@ describe("peer-session-store", () => {
     ).toBe("running");
   });
 
-  it("那一轮跑完(done)之后,会话状态跟着落回 idle", async () => {
+  it("Given 一轮里引擎分几段作答, When 每段结束(done), Then 仍在跑;对端宣告这一轮结束才落回 idle", async () => {
     (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       latestSeq: 0,
       lifecycleState: "running",
@@ -410,12 +397,18 @@ describe("peer-session-store", () => {
       title: "t",
       deviceName: "d",
     });
-    eventsOn.holder.handler!([frame(1, "done")]);
-    expect(
+    const lifecycle = () =>
       usePeerSessionsStore.getState().sessions[
         peerKeyOf("sha256:peer-desktop", conv(7))
-      ].lifecycleState,
-    ).toBe("idle");
+      ].lifecycleState;
+    eventsOn.holder.handler!([frame(1, "done")]);
+    expect(lifecycle()).toBe("running");
+    eventsOn.holder.handler!([turn({ ended: true, ok: true })]);
+    expect(lifecycle()).toBe("idle");
+    eventsOn.holder.handler!([turn({})]);
+    expect(lifecycle()).toBe("running");
+    eventsOn.holder.handler!([turn({ ended: true })]);
+    expect(lifecycle()).toBe("failed");
   });
 
   it("run 经 PeerRun 在同一条对话上起新一轮,并把本地状态推到 running", async () => {
@@ -440,15 +433,20 @@ describe("peer-session-store", () => {
 
     const ok = await usePeerSessionsStore
       .getState()
-      .run("sha256:peer-desktop", conv(7), "空闲时也要发得出去");
+      .run("sha256:peer-desktop", conv(7), "空闲时也要发得出去", [
+        {
+          mediaType: "image/png",
+          name: "a.png",
+          dataUrl: "data:image/png;base64,AA==",
+        },
+      ]);
     expect(ok).toBe(true);
-    expect(PeerRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fingerprint: "sha256:peer-desktop",
-        conversationId: conv(7),
-        text: "空闲时也要发得出去",
-      }),
-    );
+    expect(PeerRun).toHaveBeenCalledWith({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      text: "空闲时也要发得出去",
+      images: [{ name: "a.png", dataUrl: "data:image/png;base64,AA==" }],
+    });
     expect(PeerSteer).not.toHaveBeenCalled();
     expect(
       usePeerSessionsStore.getState().sessions[
@@ -667,5 +665,114 @@ describe("peer-session-store", () => {
       expect(usePeerSessionsStore.getState().sessions[key]).toBe(before);
       expect(mocks.PeerAttach).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("peer-session-store:排队的消息", () => {
+  const key = peerKeyOf("sha256:peer-desktop", conv(7));
+  const queue = () => useQueuedMessagesStore.getState();
+  const queuedIds = () =>
+    (queue().queuedBySession.get(key)?.items ?? []).map((item) => item.id);
+  const droppedIds = () =>
+    (queue().droppedBySession.get(key) ?? []).map((item) => item.id);
+  const session = () => usePeerSessionsStore.getState().sessions[key];
+  const attach = async (attached: Record<string, unknown> = {}) => {
+    mocks.PeerAttach.mockResolvedValue({
+      latestSeq: 0,
+      lifecycleState: "running",
+      backendType: "claudecode",
+      ...attached,
+    });
+    mocks.PeerPull.mockResolvedValue({
+      notifications: [],
+      cursor: 0,
+      hasMore: false,
+    });
+    await usePeerSessionsStore.getState().attach({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      title: "t",
+      deviceName: "d",
+    });
+  };
+  const push = (...frames: unknown[]) => eventsOn.holder.handler!(frames);
+  beforeEach(() => {
+    for (const id of ["q-1", "q-2"]) {
+      queue().append(key, { id, text: id, cancellable: true });
+    }
+  });
+
+  it("Given 接入了对端会话, Then 问到它的送达方式与能不能带图;一轮开始时重问", async () => {
+    mocks.PeerCapabilities.mockResolvedValue({
+      capabilities: ["image_input"],
+      delivery: { modes: ["insert", "after_turn", "now"] },
+    });
+    await attach();
+    expect(PeerCapabilities).toHaveBeenCalledWith({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      backendType: "claudecode",
+    });
+    await vi.waitFor(() =>
+      expect(session().caps?.delivery?.modes).toEqual([
+        "insert",
+        "after_turn",
+        "now",
+      ]),
+    );
+    expect(session().caps?.has("image_input")).toBe(true);
+
+    mocks.PeerCapabilities.mockRejectedValueOnce(new Error("relay down"));
+    push(turn({}));
+    await vi.waitFor(() => expect(PeerCapabilities).toHaveBeenCalledTimes(2));
+    expect(session().caps?.has("image_input")).toBe(true);
+  });
+
+  it("Given 排着两条, When AI 读到其中一条, Then 那一条离开排队条", async () => {
+    await attach();
+    push({
+      ...frame(0, "steer_consumed", { steers: [{ QueuedID: "q-1" }] }),
+      preview: true,
+    });
+    expect(queuedIds()).toEqual(["q-2"]);
+  });
+
+  it("Given 排着两条, When 引擎自己开一轮回答其中一条, Then 那一条离开排队条,会话在跑", async () => {
+    await attach({ lifecycleState: "idle" });
+    push(turn({ queuedIds: ["q-2"] }));
+    expect(queuedIds()).toEqual(["q-1"]);
+    expect(session().lifecycleState).toBe("running");
+  });
+
+  it("Given 排着两条, When 这一轮正常结束, Then 留在排队条;出错或被停止收场则进未送达", async () => {
+    await attach();
+    push(turn({ ended: true, ok: true }));
+    expect(queuedIds()).toEqual(["q-1", "q-2"]);
+    expect(droppedIds()).toEqual([]);
+    push(turn({}), turn({ ended: true }));
+    expect(queuedIds()).toEqual([]);
+    expect(droppedIds()).toEqual(["q-1", "q-2"]);
+  });
+
+  it("Given 接入的应答还没回来, When 对端宣告那一轮已经结束, Then 应答里的旧状态不把它写回在跑", async () => {
+    let answer!: (value: unknown) => void;
+    mocks.PeerAttach.mockReturnValue(new Promise((r) => (answer = r)));
+    mocks.PeerPull.mockResolvedValue({ notifications: [], cursor: 0 });
+    const attaching = usePeerSessionsStore.getState().attach({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      title: "t",
+      deviceName: "d",
+    });
+    push(turn({ ended: true, ok: true }));
+    answer({ latestSeq: 0, lifecycleState: "running" });
+    await attaching;
+    expect(session().lifecycleState).toBe("idle");
+  });
+
+  it("Given 标签页关掉, Then 它的排队条一起清掉", async () => {
+    await attach();
+    usePeerSessionsStore.getState().detach("sha256:peer-desktop", conv(7));
+    expect(queuedIds()).toEqual([]);
   });
 });

@@ -420,7 +420,7 @@ func TestRuntime_ImplementsAutonomousTurnSource(t *testing.T) {
 // "另起一轮 Send",这正是"自主轮流式中用户再发一条"的真实链路。
 func TestSteer_WithoutActiveUserTurn_ReturnsErrNoActiveTurn(t *testing.T) {
 	r := New()
-	err := r.Steer(context.Background(), 60, "q1", "hi")
+	err := steerErr(r.Steer(context.Background(), 60, agentruntime.SteerRequest{QueuedID: "q1", Text: "hi"}))
 	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 }
 
@@ -439,7 +439,7 @@ func TestSteer_DuringUserTurn_IsNotNoActiveTurn(t *testing.T) {
 	require.NoError(t, err)
 	<-events // 轮已开始
 
-	steerErr := r.Steer(ctx, 61, "q1", "hi")
+	steerErr := steerErr(r.Steer(ctx, 61, agentruntime.SteerRequest{QueuedID: "q1", Text: "hi"}))
 	assert.Error(t, steerErr)
 	assert.NotErrorIs(t, steerErr, agentruntime.ErrNoActiveTurn)
 
@@ -556,3 +556,5 @@ func TestRun_SubmitToolPermission_IdempotentWhenWaiterGone(t *testing.T) {
 		"没有 pending 的会话提交审批必须幂等成功")
 	assert.Empty(t, r.PendingWaiters(ctx, 999).ToolPermissions)
 }
+
+func steerErr(_ agentruntime.SteerReceipt, err error) error { return err }

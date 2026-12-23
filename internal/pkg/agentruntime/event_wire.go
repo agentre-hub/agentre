@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/provider"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
@@ -130,6 +131,76 @@ func (e ToolResult) MarshalJSON() ([]byte, error) {
 	}{EventToolResult, e.ToolCallID, e.Content, e.IsError, e.ParentToolCallID, e.SubagentRunID, e.Meta, e.Cwd})
 }
 
+// steerImageWire 是一条送达消息里的一张图。字段名与 ImageBlockEvent 的 JSON 相同。
+type steerImageWire struct {
+	MediaType string `json:"mediaType,omitempty"`
+	Inline    []byte `json:"inline,omitempty"`
+	URL       string `json:"url,omitempty"`
+}
+
+// consumedSteerFields 借走 ConsumedSteer 的字段与 tag,不借它的 MarshalJSON。
+type consumedSteerFields ConsumedSteer
+
+type consumedSteerWire struct {
+	consumedSteerFields
+	Images []steerImageWire `json:"images,omitempty"`
+}
+
+func (s ConsumedSteer) MarshalJSON() ([]byte, error) {
+	w := consumedSteerWire{consumedSteerFields: consumedSteerFields(s)}
+	for _, img := range s.Images() {
+		w.Images = append(w.Images, steerImageWire{MediaType: img.MediaType, Inline: img.Source.Inline, URL: img.Source.URL})
+	}
+	return json.Marshal(w)
+}
+
+func (s *ConsumedSteer) UnmarshalJSON(data []byte) error {
+	var w consumedSteerWire
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	images := make([]blocks.ImageBlock, 0, len(w.Images))
+	for _, img := range w.Images {
+		images = append(images, blocks.ImageBlock{MediaType: img.MediaType, Source: blocks.BlobSource{Inline: img.Inline, URL: img.URL}})
+	}
+	*s = ConsumedSteer(w.consumedSteerFields)
+	s.Blocks = SteerBlocks(s.Text, images)
+	return nil
+}
+
+// Images 交回这条消息里的图片,按原顺序。一条消息就是文字加图片,过线时因此拆成
+// Text 与 Images 两格,SteerBlocks 把它们合回去。
+func (s ConsumedSteer) Images() []blocks.ImageBlock {
+	var out []blocks.ImageBlock
+	for _, b := range s.Blocks {
+		switch v := b.(type) {
+		case blocks.ImageBlock:
+			out = append(out, v)
+		case *blocks.ImageBlock:
+			if v != nil {
+				out = append(out, *v)
+			}
+		}
+	}
+	return out
+}
+
+// SteerBlocks 把一条消息的文字与图片合成 SteerRequest.Blocks / ConsumedSteer.Blocks 的形状:
+// 没有图片时留空(Text 就是全部内容)。
+func SteerBlocks(text string, images []blocks.ImageBlock) []blocks.ContentBlock {
+	if len(images) == 0 {
+		return nil
+	}
+	out := make([]blocks.ContentBlock, 0, 1+len(images))
+	if text != "" {
+		out = append(out, blocks.TextBlock{Text: text})
+	}
+	for _, img := range images {
+		out = append(out, img)
+	}
+	return out
+}
+
 func (e SteerConsumed) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind   EventKind       `json:"kind"`
@@ -154,7 +225,8 @@ func (e UserAskResolved) MarshalJSON() ([]byte, error) {
 		ParentToolCallID string      `json:"parentToolCallId,omitempty"`
 		Answers          []AskAnswer `json:"answers,omitempty"`
 		Skipped          bool        `json:"skipped,omitempty"`
-	}{EventAskUserQuestionAnswered, e.RequestID, e.ParentToolCallID, e.Answers, e.Skipped})
+		Expired          bool        `json:"expired,omitempty"`
+	}{EventAskUserQuestionAnswered, e.RequestID, e.ParentToolCallID, e.Answers, e.Skipped, e.Expired})
 }
 
 func (e ToolPermissionRequest) MarshalJSON() ([]byte, error) {
@@ -174,7 +246,8 @@ func (e ToolPermissionResolved) MarshalJSON() ([]byte, error) {
 		Allowed     bool      `json:"allowed,omitempty"`
 		AlwaysAllow bool      `json:"alwaysAllow,omitempty"`
 		DenyReason  string    `json:"denyReason,omitempty"`
-	}{EventToolPermissionResolved, e.RequestID, e.Allowed, e.AlwaysAllow, e.DenyReason})
+		Expired     bool      `json:"expired,omitempty"`
+	}{EventToolPermissionResolved, e.RequestID, e.Allowed, e.AlwaysAllow, e.DenyReason, e.Expired})
 }
 
 func (e ToolApprovalRequested) MarshalJSON() ([]byte, error) {
@@ -386,7 +459,12 @@ func (e ImageBlockEvent) MarshalJSON() ([]byte, error) {
 		MediaType string    `json:"mediaType,omitempty"`
 		Inline    []byte    `json:"inline,omitempty"`
 		URL       string    `json:"url,omitempty"`
-	}{EventImage, e.MediaType, e.Inline, e.URL})
+
+		StartsMessage    bool      `json:"startsMessage,omitempty"`
+		SourceDevice     string    `json:"sourceDevice,omitempty"`
+		SourceDeviceName string    `json:"sourceDeviceName,omitempty"`
+		Note             SteerNote `json:"note,omitempty"`
+	}{EventImage, e.MediaType, e.Inline, e.URL, e.StartsMessage, string(e.SourceDevice), e.SourceDeviceName, e.Note})
 }
 
 func (e Done) MarshalJSON() ([]byte, error) {
@@ -418,7 +496,8 @@ func (e UserMessageEvent) MarshalJSON() ([]byte, error) {
 		SourceDeviceName string      `json:"sourceDeviceName,omitempty"`
 		Origin           *TurnOrigin `json:"origin,omitempty"`
 		CardAnswer       *CardAnswer `json:"cardAnswer,omitempty"`
-	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin, e.CardAnswer})
+		Note             SteerNote   `json:"note,omitempty"`
+	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin, e.CardAnswer, e.Note})
 }
 
 func (e UnsupportedRequestNotice) MarshalJSON() ([]byte, error) {
@@ -592,6 +671,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			ParentToolCallID string      `json:"parentToolCallId"`
 			Answers          []AskAnswer `json:"answers"`
 			Skipped          bool        `json:"skipped"`
+			Expired          bool        `json:"expired"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
@@ -601,6 +681,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			ParentToolCallID: w.ParentToolCallID,
 			Answers:          w.Answers,
 			Skipped:          w.Skipped,
+			Expired:          w.Expired,
 		}, nil
 	case EventToolPermissionRequest:
 		var w struct {
@@ -624,6 +705,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			Allowed     bool   `json:"allowed"`
 			AlwaysAllow bool   `json:"alwaysAllow"`
 			DenyReason  string `json:"denyReason"`
+			Expired     bool   `json:"expired"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
@@ -633,6 +715,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			Allowed:     w.Allowed,
 			AlwaysAllow: w.AlwaysAllow,
 			DenyReason:  w.DenyReason,
+			Expired:     w.Expired,
 		}, nil
 	case EventToolApprovalRequested:
 		var w struct {
@@ -867,11 +950,19 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			MediaType string `json:"mediaType"`
 			Inline    []byte `json:"inline"`
 			URL       string `json:"url"`
+
+			StartsMessage    bool      `json:"startsMessage"`
+			SourceDevice     string    `json:"sourceDevice"`
+			SourceDeviceName string    `json:"sourceDeviceName"`
+			Note             SteerNote `json:"note"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
 		}
-		return ImageBlockEvent{MediaType: w.MediaType, Inline: w.Inline, URL: w.URL}, nil
+		return ImageBlockEvent{
+			MediaType: w.MediaType, Inline: w.Inline, URL: w.URL, StartsMessage: w.StartsMessage,
+			SourceDevice: devicefp.Initiator(w.SourceDevice), SourceDeviceName: w.SourceDeviceName, Note: w.Note,
+		}, nil
 	case EventDone:
 		var w struct {
 			Model        string  `json:"model"`
@@ -890,6 +981,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			SourceDeviceName string      `json:"sourceDeviceName"`
 			Origin           *TurnOrigin `json:"origin"`
 			CardAnswer       *CardAnswer `json:"cardAnswer"`
+			Note             SteerNote   `json:"note"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
@@ -900,6 +992,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			SourceDeviceName: w.SourceDeviceName,
 			Origin:           w.Origin,
 			CardAnswer:       w.CardAnswer,
+			Note:             w.Note,
 		}, nil
 	case EventError:
 		var w struct {

@@ -494,6 +494,7 @@ type ChatBlockToolPermission struct {
 	Resolved    bool           `json:"resolved,omitempty"`
 	Allowed     bool           `json:"allowed,omitempty"`
 	AlwaysAllow bool           `json:"alwaysAllow,omitempty"`
+	Expired     bool           `json:"expired,omitempty"`
 }
 
 type ChatBlockExecApproval struct {
@@ -627,6 +628,8 @@ type ChatMessage struct {
 	// SourceDeviceName 是对应设备的显示名(auth.pair 时上报),渲染「来自 <设备名>」;
 	// 空 = 无可用名字,前端回退到来源指纹/通用文案。
 	SourceDeviceName string `json:"sourceDeviceName,omitempty"`
+	// Note 注明这条用户消息是在什么情况下写进对话的,见 agentruntime.SteerNote;空 = 正常送达。
+	Note agentruntime.SteerNote `json:"note,omitempty"`
 	// CardAnswer 仅用户消息由对话卡片按钮回话时填充，供前端判定对应卡片已定格。
 	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 	// BlocksLoaded 说明 Blocks 是不是这条消息的**全部**正文。
@@ -1394,14 +1397,15 @@ type ForkResponse struct {
 	SessionID int64 `json:"sessionId"`
 }
 
-// EnqueueRequest 是 AI 还在回答时用户发的「下一条」消息。service 把它
-// 注入到当前正在跑的 turn（claudecode 走 SteerInbox + PostToolUse hook —
-// 没被 hook 拉走的残留在 turn 结束时由 runTurn DrainPending 收尾自动起新一轮；
-// codex 走 turn/steer RPC）。不会落 chat_messages 表 —— 语义上是"下次 AI
-// 看到的提示"，不是历史消息。
+// EnqueueRequest 是 AI 还在回答时用户发的「下一条」消息，由引擎按 Mode 送达（见
+// agentruntime.Steerer）。送达之前不落 chat_messages 表。
 type EnqueueRequest struct {
-	SessionID  int64                    `json:"sessionId"`
-	Text       string                   `json:"text"`
+	SessionID int64  `json:"sessionId"`
+	Text      string `json:"text"`
+	// Mode 是用户选的送达方式；空 = 引擎的默认方式。
+	Mode agentruntime.DeliveryMode `json:"mode,omitempty"`
+	// Images 与 SendRequest.Images 同形同限制，可以只有图片没有文字。
+	Images     []SendImage              `json:"images,omitempty"`
 	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
 	// Origin / EventOrigin 标记插话来自哪个应用或插件（不进 Wails JSON，由控制网关填入）。
 	Origin      *agentruntime.TurnOrigin `json:"-"`
@@ -1409,16 +1413,29 @@ type EnqueueRequest struct {
 	// peerSource is private to the authenticated peer adapter; local enqueue
 	// calls retain their current source-free behavior.
 	peerSource peerMessageSource
+	// peerBlocks 是对端随消息带来的附件，同 SendRequest.peerBlocks。
+	peerBlocks []cagoblocks.ContentBlock
 }
 
 // EnqueueResponse 把刚入队消息的稳定 ID 回传给前端。前端按它显示 chip 并
-// 用作后续 CancelQueued 的 handle。Cancellable=false 表示当前后端（codex）
-// 一发即不可撤，前端把对应 chip 上的 X 替换为锁图标。
+// 用作后续 CancelQueued / ChangeQueuedMode 的 handle。其余字段是引擎的回执（见
+// agentruntime.SteerReceipt）：Mode 是实际采用的方式，可能与请求的不同；
+// Cancellable=false 表示已经撤不回来，前端把对应 chip 上的 X 替换为锁图标。
 type EnqueueResponse struct {
-	SessionID   int64  `json:"sessionId"`
-	Queued      bool   `json:"queued"`
-	QueuedID    string `json:"queuedId"`
-	Cancellable bool   `json:"cancellable"`
+	SessionID   int64                     `json:"sessionId"`
+	Queued      bool                      `json:"queued"`
+	QueuedID    string                    `json:"queuedId"`
+	Mode        agentruntime.DeliveryMode `json:"mode"`
+	State       agentruntime.SteerState   `json:"state"`
+	Cancellable bool                      `json:"cancellable"`
+	CanSendNow  bool                      `json:"canSendNow"`
+}
+
+// ChangeQueuedModeRequest 给一条还没送达的排队消息改送达方式。
+type ChangeQueuedModeRequest struct {
+	SessionID int64                     `json:"sessionId"`
+	QueuedID  string                    `json:"queuedId"`
+	Mode      agentruntime.DeliveryMode `json:"mode"`
 }
 
 // CancelQueuedRequest 撤回排队消息。QueuedID 为空 = 清空当前会话的整条队列。

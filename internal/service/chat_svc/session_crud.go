@@ -44,17 +44,19 @@ func sessionTitleFromFirstMessage(text string) string {
 	return strings.TrimSpace(out)
 }
 
+// textOfMessage 交回一条消息的全部文字。用户的一行可以有好几段(见 joinOpening)。
 func textOfMessage(m *chat_entity.Message) string {
 	bs, _ := m.GetBlocks()
+	var texts []string
 	for _, b := range bs {
-		if tb, ok := b.(blocks.TextBlock); ok {
-			return tb.Text
+		if tb, ok := b.(blocks.TextBlock); ok && tb.Text != "" {
+			texts = append(texts, tb.Text)
 		}
-		if tb, ok := b.(*blocks.TextBlock); ok && tb != nil {
-			return tb.Text
+		if tb, ok := b.(*blocks.TextBlock); ok && tb != nil && tb.Text != "" {
+			texts = append(texts, tb.Text)
 		}
 	}
-	return ""
+	return strings.Join(texts, "\n\n")
 }
 
 func (s *chatSvc) Rename(ctx context.Context, req *RenameRequest) (*RenameResponse, error) {

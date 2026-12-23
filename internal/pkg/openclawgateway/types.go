@@ -23,7 +23,10 @@ var RequiredOperatorScopes = []string{
 }
 
 var (
-	ErrDisconnected         = errors.New("openclaw gateway disconnected")
+	ErrDisconnected = errors.New("openclaw gateway disconnected")
+	// ErrNotSent is an ErrDisconnected whose request never reached the wire, so
+	// the Gateway cannot have acted on it.
+	ErrNotSent              = fmt.Errorf("%w: request not sent", ErrDisconnected)
 	ErrProtocolMismatch     = errors.New("openclaw gateway protocol mismatch")
 	ErrRequiredScopeMissing = errors.New("openclaw gateway required scope missing")
 )

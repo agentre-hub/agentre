@@ -213,12 +213,12 @@ func evalSteer(t *testing.T) {
 		h.send(evalCompleted(threadID, turnID, "completed"))
 	}, nil)
 	<-ready
-	require.NoError(t, stream.Steer(context.Background(), "change direction"))
+	require.NoError(t, stream.Steer(context.Background(), "q1", userInput("change direction")))
 	events := drainEvalStream(stream, nil)
 	assert.Equal(t, "adjusted", events[0].Text)
 	req := <-captured
 	assert.Equal(t, appMethodTurnSteer, req.Method)
-	assert.JSONEq(t, `{"threadId":"thread-steer","expectedTurnId":"turn-steer","input":[{"type":"text","text":"change direction","text_elements":[]}]}`, string(req.Params))
+	assert.JSONEq(t, `{"threadId":"thread-steer","expectedTurnId":"turn-steer","clientUserMessageId":"q1","input":[{"type":"text","text":"change direction","text_elements":[]}]}`, string(req.Params))
 }
 
 func evalInterrupt(t *testing.T) {

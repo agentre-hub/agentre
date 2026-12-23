@@ -1,0 +1,19 @@
+{
+  "capabilities": [
+    {
+      "enabled": true,
+      "name": "image_input"
+    }
+  ],
+  "delivery": {
+    "imagesMidTurn": true,
+    "modes": [
+      "insert",
+      "after_turn",
+      "now"
+    ],
+    "nowKeepsCommands": true,
+    "receipts": true,
+    "withdrawInserted": true
+  }
+}

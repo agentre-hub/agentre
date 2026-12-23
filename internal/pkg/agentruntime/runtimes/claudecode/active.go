@@ -24,10 +24,33 @@ type claudeActive struct {
 	exit        *agentruntime.ProcessExitSource
 	sessionUUID string
 	handle      ccSessionHandle
-	steer       *httpgateway.SteerInbox
 	pool        *agentruntime.CLISessionPool
 	poolKey     string
-	inTurn      atomic.Bool
+	// cwd 是起这个进程时的目录,用来直达它的转录文件。
+	cwd    string
+	inTurn atomic.Bool
+
+	// opMu / stopMu 的分工见 steer.go;取锁的先后是 opMu → stopMu → Runtime.steerMu。
+	opMu sync.Mutex
+	// stopMu 圈住一次中断连同它的记账。
+	stopMu sync.Mutex
+	// 以下由 Runtime.steerMu 护着。
+	//
+	// features 是这个 CLI 的自述,nil = 还没报。
+	features *cliFeatures
+	// turns 是主线上在册的几轮,按登记先后。
+	turns []*mainTurn
+	// sent 记着交给 CLI、还没有回执的消息,queued 把它在 CLI 那边的编号对回 QueuedID。
+	sent   *agentruntime.SteerLedger
+	queued map[string]string
+	// waiting 是收下了、CLI 此刻收不得的消息,按要交出去的先后。
+	waiting []agentruntime.SteerRequest
+	// overrun 是撤回输给了 CLI 的消息的编号,见 Runtime.stopOverrun。
+	overrun []string
+	// nowPending 是一条「立即」的编号,它交出去时 CLI 在跑的那一轮还没报上来;见 yieldToNowLocked。
+	nowPending string
+	// unread 数着 queued 与 waiting,供不能取锁的 Busy 用。
+	unread atomic.Int32
 	// cliModel 是最后成功下发的选择，读写由 runtime 的会话启动锁保护。
 	cliModel string
 	// modelState 由帧流与控制应答更新，展示侧只读这个进程自己的报告。
@@ -118,10 +141,13 @@ func (a *claudeActive) enterOutOfBand() {
 	a.mainThreadOutOfBand.Add(1)
 }
 
+// countUnread 在 queued / waiting 变化之后调。
+func (a *claudeActive) countUnread() { a.unread.Store(int32(len(a.queued) + len(a.waiting))) } //nolint:gosec // 几条排队消息
+
+// leaveOutOfBand 之后要 evictIfExited。
 func (a *claudeActive) leaveOutOfBand() {
 	a.outOfBand.Add(-1)
 	a.mainThreadOutOfBand.Add(-1)
-	a.evictIfExited()
 }
 
 // enterSubagentActivity / leaveSubagentActivity 圈住一轮后台 subagent 活动轮的
@@ -136,7 +162,7 @@ func (a *claudeActive) leaveSubagentActivity() {
 // evictIfExited 在进程已退出、且没有任何一轮占着帧流时,把这条会话从池里摘掉。
 // 空闲时退出的进程留在池里,下一次下发权限模式会写进已关闭的 stdin、下一轮则报退出错误,
 // 白白失败一次;摘掉后前者得到 ErrNoActiveTurn、后者另起新进程。有一轮在跑时不动:
-// 那一轮的收尾自己会逐出死进程,而此刻 Close 会清掉它还要用的插话和等待表。
+// 那一轮的收尾自己会逐出死进程,而此刻 Close 会清掉它还要用的等待表。
 // 退出信号、每一轮的收尾都会调到这里,所以不论进程在轮内还是轮外退出,总有一次看到「已退出且空闲」。
 // 池里已是别的进程(RemoveIf 比对身份)时不动。
 func (a *claudeActive) evictIfExited() {
@@ -164,8 +190,10 @@ func (a *claudeActive) mainThreadBusy() bool {
 // 人替它标成在用 —— 只有自报这一条路能让空闲清扫看见它(sess-3244)。
 //
 // 挂着后台任务同样算忙:那时一轮都不在流,可 CLI 正等着任务跑完再自主续轮;按闲置回收
-// 等于连同任务一起杀掉(sess-4629)。
-func (a *claudeActive) Busy() bool { return a.outOfBandActive() || a.handle.HasBackgroundTasks() }
+// 等于连同任务一起杀掉(sess-4629)。排着消息时同理:CLI 马上要为它们另开一轮。
+func (a *claudeActive) Busy() bool {
+	return a.outOfBandActive() || a.unread.Load() > 0 || a.handle.HasBackgroundTasks()
+}
 
 // nextTurnToken 为新一轮入口分配自增 token 并记录为当前活跃轮,返回新 token。
 // kind 是这一轮的类型(用户轮 / 自主续轮 / 后台 subagent 活动轮)。
@@ -280,11 +308,8 @@ func (a *claudeActive) Terminate(ctx context.Context) error {
 	return nil
 }
 
-// forget 清掉这条会话在 steer / hook 定位 / 审批等待上的登记,关闭路径共用。
+// forget 清掉这条会话在 hook 定位 / 审批等待上的登记,关闭路径共用。
 func (a *claudeActive) forget() {
-	if a.steer != nil && a.sessionUUID != "" {
-		a.steer.Forget(a.sessionUUID)
-	}
 	if a.hookLocs != nil && a.sessionUUID != "" {
 		a.hookLocs.Forget(a.sessionUUID)
 	}

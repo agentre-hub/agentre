@@ -91,6 +91,16 @@ func parseControlRequest(line []byte) (*ControlRequestEvent, bool) {
 	}, true
 }
 
+// parseControlCancel 拆 control_cancel_request 帧,返回被撤回的请求;空串 = 认不出来。
+// 形状(实测 Claude Code 2.1.357):{"type":"control_cancel_request","request_id":"<uuid>"}
+func parseControlCancel(line []byte) string {
+	var f struct {
+		RequestID string `json:"request_id"`
+	}
+	_ = json.Unmarshal(line, &f)
+	return f.RequestID
+}
+
 // RespondToControl 在 Session 上写一帧 control_response 回 Claude，
 // 是 control_request{subtype:"can_use_tool"} 的配对响应。
 //

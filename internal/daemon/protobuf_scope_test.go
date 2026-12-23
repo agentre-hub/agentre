@@ -265,11 +265,11 @@ func (*steerRecordingRT) Run(context.Context, agentruntime.RunRequest) (<-chan a
 	return nil, nil, agentruntime.ErrUnsupported
 }
 
-func (r *steerRecordingRT) Steer(_ context.Context, _ int64, _, text string) error {
+func (r *steerRecordingRT) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.steers = append(r.steers, text)
-	return nil
+	r.steers = append(r.steers, req.Text)
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (r *steerRecordingRT) recorded() []string {

@@ -23,6 +23,10 @@ type Image struct {
 //   - text 非空才追加 text block;但当一张图片都没有时,即便 text 为空也照发一个
 //     空 text block —— 保持与历史 text-only 实现字节级一致(content 永远非空)。
 func buildUserFrame(text string, images []Image) ([]byte, error) {
+	return json.Marshal(userFrame(text, images))
+}
+
+func userFrame(text string, images []Image) map[string]any {
 	content := make([]map[string]any, 0, len(images)+1)
 	for _, img := range images {
 		if len(img.Data) == 0 {
@@ -44,9 +48,8 @@ func buildUserFrame(text string, images []Image) ([]byte, error) {
 	if text != "" || len(content) == 0 {
 		content = append(content, map[string]any{"type": "text", "text": text})
 	}
-	frame := map[string]any{
+	return map[string]any{
 		"type":    "user",
 		"message": map[string]any{"role": "user", "content": content},
 	}
-	return json.Marshal(frame)
 }

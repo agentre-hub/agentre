@@ -426,9 +426,9 @@ func TestLiveSnapshot_GivenTheTurnMovedOnToANewRow_ThenTheStreamNameAndTheSnapsh
 	rig.tr.live = live
 	rig.tr.applyDurable(rig.ctx, agentruntime.TextDelta{Text: "旧的一段"})
 	rig.tr.applyDurable(rig.ctx, agentruntime.UserMessageEvent{Text: "follow-up", SourceDevice: "sha256:peer"})
+	rig.tr.applyDurable(rig.ctx, agentruntime.TextDelta{Text: "新的一段"})
 	next := rig.tr.assistantMsg
 	require.NotEqual(t, int64(9001), next.ID)
-	rig.tr.applyDurable(rig.ctx, agentruntime.TextDelta{Text: "新的一段"})
 
 	msgs := []*chat_entity.Message{{ID: 9001, Role: "assistant"}, {ID: 9100, Role: "user"}, next}
 	assert.Equal(t, stream, rig.tr.svc.activeStream(true, 100, msgs))

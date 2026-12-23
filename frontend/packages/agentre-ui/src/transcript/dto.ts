@@ -110,6 +110,8 @@ export interface ToolPermission {
   resolved?: boolean;
   allowed?: boolean;
   alwaysAllow?: boolean;
+  /** 没人决定就作废了；此时 resolved 为真、allowed 为假。 */
+  expired?: boolean;
 }
 
 export interface UserAsk {
@@ -236,6 +238,8 @@ export interface TranscriptBlockToolPermission {
   resolved?: boolean;
   allowed?: boolean;
   alwaysAllow?: boolean;
+  /** 见 ToolPermission.expired。 */
+  expired?: boolean;
 }
 
 /**
@@ -414,6 +418,11 @@ export interface TranscriptMessage {
   createtime: number;
   sourceDevice?: string;
   sourceDeviceName?: string;
+  /**
+   * 这条用户消息是在什么情况下写进对话的："unconfirmed"（引擎不给读取回执）|
+   * "sent_before_stop"（停止或出错之前已送出、撤不回来）。缺省 = 引擎确认读到。
+   */
+  note?: string;
   /**
    * 这条 assistant 消息所属的那一轮是被什么起的:缺省 = 用户发起;
    * "background_task" / "catch_up" / "external"。

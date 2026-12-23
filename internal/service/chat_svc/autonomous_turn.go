@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
@@ -30,6 +31,9 @@ import (
 // 不到锁。自主轮与用户 turn 的串行由底层 Session 单活跃槽位天然保证(FIFO);跨 turn
 // 的 session 行写按 last-write-wins,极少数重叠(用户在自主轮进行中又发消息)靠
 // 前端 StreamDone→reloadSession 收敛。
+//
+// 引擎为排队消息开的那一轮(at.Queued 非空)是用户的一轮,要占会话:接在刚结束的一轮后面,或在自己的
+// goroutine 里跑,都不在这里等(takeQueuedTurn)。
 func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.ProcessID, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
@@ -42,10 +46,20 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.Proce
 	// 这个进程退出时的任务收尾要等这里把它的自主续轮都处理完。
 	release := s.holdProcess(sessionID, pid)
 	turns := src.AutonomousTurns(sessionID)
+	unwatch := s.turnHandover.Watch(sessionID)
+	runner, _ := src.(agentruntime.Runtime)
 	go func() {
 		defer release()
 		defer s.autoWatchers.Delete(key)
+		defer unwatch()
 		for at := range turns {
+			if len(at.Queued) > 0 && runner != nil {
+				s.takeQueuedTurn(&queuedTurn{
+					svc: s, sessionID: sessionID, be: &beCopy, runner: runner, at: at,
+					releaseProcess: s.holdProcess(sessionID, at.ProcessID),
+				})
+				continue
+			}
 			s.driveAutonomousTurn(context.Background(), sessionID, &beCopy, at)
 		}
 	}()
@@ -91,27 +105,61 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		previews = ch
 	}
 
-	// 先读首条事件:是 user_message 标记就把它剥出来,在事务里先落一行 user 消息。用量上报
-	// 不是这一轮的内容,当场记账、接着读。
+	// 先读首条事件:是一条用户消息的开头就把它剥出来,在事务里先落一行 user 消息(它的附件随后
+	// 单独到,见 durableUserRow)。用量上报不是这一轮的内容,当场记账、接着读。
 	usage := s.processTurnUsage(sess, be, at.ProcessID, nil)
-	first, hasFirst := <-at.Events
-	for hasFirst && usage.take(ctx, first) {
-		first, hasFirst = <-at.Events
+	// 回答排队消息的一轮在本机执行时开头就在 at.Queued 里,不必等引擎的第一条事件。
+	var first agentruntime.Event
+	hasFirst := false
+	var early []agentruntime.Event
+	if previews != nil || len(at.Queued) == 0 {
+		for {
+			first, hasFirst = <-at.Events
+			if !hasFirst {
+				break
+			}
+			if len(at.Queued) > 0 && precedesOpening(first) {
+				early = append(early, first)
+			} else if !usage.take(ctx, first) {
+				break
+			}
+		}
 	}
-	var prelude *agentruntime.UserMessageEvent
+	var prelude *agentruntime.ConsumedSteer
 	if hasFirst {
-		if um, ok := first.(agentruntime.UserMessageEvent); ok {
+		if um, ok := transcript.DurableUserMessage(first); ok {
 			prelude = &um
 		}
 	}
 
+	opening, queuedIDs := at.Queued, consumedSteerIDs(at.Queued)
+	switch {
+	case prelude != nil:
+		if len(at.Queued) > 0 {
+			prelude.QueuedID = at.Queued[0].QueuedID // 展示来源记在编号上
+		}
+		opening = []agentruntime.ConsumedSteer{*prelude}
+		if len(queuedIDs) == 0 {
+			// 重连补齐的一轮:开轮帧丢了,那几条排队消息由正文认出来。
+			queuedIDs = s.settleMatched(sessionID, prelude.Text)
+		}
+	case previews != nil:
+		opening = withoutBlocks(opening) // 图片以宿主的持久帧为准
+	}
+
 	t := &autonomousTurnRun{
+		opening:   opening,
+		queuedIDs: queuedIDs,
+
+		eventOrigin: s.consumeSteerEventOrigin(at.Queued),
+
 		svc:       s,
 		sessionID: sessionID,
 		be:        be,
 		at:        at,
 		sess:      sess,
 		usage:     usage,
+		early:     early,
 		first:     first,
 		hasFirst:  hasFirst,
 		prelude:   prelude,

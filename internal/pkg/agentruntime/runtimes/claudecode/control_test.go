@@ -10,6 +10,8 @@ import (
 	"time"
 
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
@@ -374,4 +376,36 @@ func TestPendingWaiters_ConcurrentWithRegisterAndTake(t *testing.T) {
 		So(partial, ShouldEqual, 0)
 		So(a.pendingWaiters(), ShouldResemble, agentruntime.WaiterSnapshot{})
 	})
+}
+
+// Given CLI 在等一条工具审批与一条提问的答复,When 它把两条都撤回,
+// Then 两张卡都收到作废,等待名单清空,迟到的回答一条也不写给 CLI。
+func TestWithdrawnRequest_ExpiresItsCardAndCannotBeAnswered(t *testing.T) {
+	r := New()
+	handle := &fakeCCHandle{respondedResults: make(chan claudecode.PermissionResult, 2)}
+	a := &claudeActive{handle: handle, permissionMode: "default"}
+	r.cache.Put(sessionKey(2425), a)
+	frames, evOut, stop := startTurnDrain(a)
+	defer stop()
+
+	frames <- claudecode.Event{Kind: claudecode.EventControlRequest, ControlRequest: &claudecode.ControlRequestEvent{
+		RequestID: "perm-1", ToolName: "Bash", Input: json.RawMessage(`{"command":"sleep 60"}`),
+	}}
+	frames <- claudecode.Event{Kind: claudecode.EventControlRequest, ControlRequest: &claudecode.ControlRequestEvent{
+		RequestID: "ask-1", ToolName: "AskUserQuestion",
+		Input: json.RawMessage(`{"questions":[{"question":"Which?","header":"Pick","options":[{"label":"A"}]}]}`),
+	}}
+	recvEvent(t, evOut, "ToolPermissionRequest")
+	recvEvent(t, evOut, "UserAskRequest")
+
+	for _, id := range []string{"unknown", "perm-1", "ask-1"} {
+		frames <- claudecode.Event{Kind: claudecode.EventControlCancel, CanceledRequestID: id}
+	}
+	assert.Equal(t, agentruntime.ToolPermissionResolved{RequestID: "perm-1", Expired: true}, recvEvent(t, evOut, "ToolPermissionResolved"))
+	assert.Equal(t, agentruntime.UserAskResolved{RequestID: "ask-1", Expired: true}, recvEvent(t, evOut, "UserAskResolved"))
+
+	assert.Equal(t, agentruntime.WaiterSnapshot{}, r.PendingWaiters(context.Background(), 2425))
+	require.ErrorIs(t, r.SubmitToolPermission(context.Background(), 2425, "perm-1", true, false, ""), agentruntime.ErrWaiterNotFound)
+	require.ErrorIs(t, r.SubmitAnswer(context.Background(), 2425, "ask-1", nil, nil, true), agentruntime.ErrWaiterNotFound)
+	assert.Empty(t, handle.respondedResults)
 }

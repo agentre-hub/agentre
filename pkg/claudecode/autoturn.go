@@ -15,10 +15,13 @@ import (
 type AutoTurn struct {
 	Events    <-chan Event
 	SessionID string
-	Trigger   string // 当前固定 "background_task"
+	Trigger   string // "background_task" / "external" / "queued_message"
 	// CompletedTask 仅 background_task 触发的自主轮带:那个完成的后台任务的身份,
 	// 供上层把对应 subagent_state 翻成 completed/failed。
 	CompletedTask *CompletedBackgroundTask
+	// QueuedUUIDs 仅 CLI 为排队消息自己开的那一轮带:本轮回答的消息的入队编号,按 CLI 取走
+	// 的顺序。这些编号不会再以 EventQueuedMessageConsumed 出现。
+	QueuedUUIDs []string
 }
 
 // CompletedBackgroundTask 是触发本自主轮的后台命令完成信息(从 task_notification 帧抽出)。
@@ -73,6 +76,20 @@ type activeTurn struct {
 	// (sess-3090);上一轮后台 subagent 的 parent 不在集合里,继续走 sideActivities
 	// (sess-2980)。
 	mainToolUseIDs map[string]struct{}
+
+	// uuid / order 仅 user Turn 用:写进 user 帧的编号(会话没用过内置队列时为空)与它在
+	// stdin 里的先后。
+	uuid  string
+	order int
+
+	// progressed 为真 = 本轮已开始产出(见 showsProgress)。handoff 非 nil = 本轮还没交给
+	// AutonomousTurns 的消费方,期间的事件攒在 held;completion 是起了本轮的那条后台完成通知,
+	// 本轮改判给别人时才需要它。这几项只由 readLoop 读写。
+	progressed bool
+	handoff    *AutoTurn
+	held       []Event
+	completion []Event
+
 	// abandoned 表示消费方已经放弃这一轮:之后喂进来的事件都会被 events 丢弃。
 	abandoned atomic.Bool
 }
@@ -112,6 +129,10 @@ func newActiveTurn(autonomous bool) *activeTurn {
 
 // feed 把一帧解析出的事件投给本轮。永不阻塞(见 activeTurn.events)。
 func (at *activeTurn) feed(events []Event) {
+	if at.handoff != nil {
+		at.held = append(at.held, events...)
+		return
+	}
 	for _, ev := range events {
 		at.events.Push(ev)
 	}

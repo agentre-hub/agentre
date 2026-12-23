@@ -324,18 +324,14 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	// 注入平台原生通知实现，供前端 App.ShowNotification 调用。
 	notification_svc.RegisterNotifier(sysnotify.New())
 
-	// 把 gateway 的 SteerInbox 注入到 claudecode runner，让 Steer 能 Push 进去；
-	// 之后 PostToolUse hook 子进程会 GET /hook/v1/inbox 拉走，turn 结束时
-	// chat_svc 还会调 runner.DrainPending 把残留转成下一轮的 user msg。
-	claudecode.Default().SetSteerInbox(gw.Steer())
-	// hook 同一次收件箱请求还报工具跑完之后的目录(Bash `cd` 之后),runtime 据此把
+	// PostToolUse hook 子进程经 gateway 报工具跑完之后的目录(Bash `cd` 之后),runtime 据此把
 	// 位置盖到工具事件上(spec 2026-11-24-chat-right-toolwindows 决策 15/17)。
 	claudecode.Default().SetHookLocations(gw.HookLocations())
 
 	// 安装 agrctl 伴随 CLI 并把 PostToolUse hook 指向它（<AppDataDir>/bin/agrctl）。hook 每次
 	// 工具调用都会 exec，用小二进制而非整个桌面 app。从随 app 打进 bundle 的源拷到可写的
 	// AppDataDir（版本变则重装）；dev 无 bundle 源则跳过安装。hookCLIPath 始终指向该确定路径，
-	// 缺失时该次 hook 优雅失败(不注入 steer)，绝不因回落到 agentre 而误 boot GUI。
+	// 缺失时该次 hook 优雅失败(不报位置)，绝不因回落到 agentre 而误 boot GUI。
 	if src, ok := agrctlinstall.BundledSourcePath(); ok {
 		if _, _, err := agrctlinstall.EnsureInstalled(dataDir, src, buildinfo.CommitID); err != nil {
 			logger.Default().Warn("agrctl install", zap.Error(err))
@@ -343,7 +339,7 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	}
 	agrctlPath := agrctlinstall.InstalledPath(dataDir)
 	// dev 覆盖：无 bundle 源时(wails dev)自动安装不发生，开发者 `make agrctl` 后可用
-	// AGENTRE_AGRCTL_PATH 指向 build/bin/agrctl 让 hook/steer 在 dev 下也生效。
+	// AGENTRE_AGRCTL_PATH 指向 build/bin/agrctl 让 hook 在 dev 下也生效。
 	if override := strings.TrimSpace(os.Getenv("AGENTRE_AGRCTL_PATH")); override != "" {
 		agrctlPath = override
 	}

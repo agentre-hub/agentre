@@ -179,6 +179,11 @@ func (c *appClient) Call(ctx context.Context, method string, params any) (json.R
 	}
 }
 
+// Send 发一条请求但不等应答；应答到了没人认领，routeMessage 会丢掉它。
+func (c *appClient) Send(method string, params any) error {
+	return c.writeJSON(map[string]any{"id": c.nextID.Add(1), "method": method, "params": params})
+}
+
 func (c *appClient) Notify(_ context.Context, method string, params any) error {
 	msg := map[string]any{"method": method}
 	if params != nil {

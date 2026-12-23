@@ -38,7 +38,12 @@ type sessionRecord struct {
 	ModelProvider string `json:"modelProvider"`
 	// ChildSessions 是子会话的 key;SpawnedBy 只有被派生出来的会话才有。
 	ChildSessions []string `json:"childSessions"`
-	SpawnedBy     string   `json:"spawnedBy"`
+	// BackgroundProcesses 是还在跑的后台命令数,没有时网关不带这一格。
+	BackgroundProcesses int `json:"backgroundProcessCount"`
+	// LastRunID 是最近结束的 run;HasActiveRun 也算网关自己开的。
+	LastRunID    string `json:"lastRunId"`
+	HasActiveRun bool   `json:"hasActiveRun"`
+	SpawnedBy    string `json:"spawnedBy"`
 }
 
 // describeSession 读一次会话记录;方法未广播或调用失败都返回 nil。
@@ -76,11 +81,11 @@ func (a *activeTurn) publishSessionUsage(ctx context.Context) *sessionRecord {
 	for attempt := 0; attempt < sessionUsagePollAttempts; attempt++ {
 		if record := describeSession(ctx, a.client, a.sessionKey); record != nil {
 			latest = record
-			if record.EndedAt > a.usageBaselineEndedAt {
+			if record.EndedAt > a.row.endedAt {
 				if fresh == nil {
 					fresh = record
 				}
-				if !a.usageBaselineKnown || record.runTokens() != a.bookedRun {
+				if !a.row.known || record.runTokens() != a.row.booked {
 					break
 				}
 			}

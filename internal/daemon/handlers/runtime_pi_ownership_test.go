@@ -315,39 +315,18 @@ func TestRuntime_PiFanout_GivenImmediateNextRunAfterDone_ThenNotRejectedAsStaleG
 	}
 }
 
-type finishBarrierSessions struct {
-	*recordingSessions
-	afterIdle   chan struct{}
-	allowReturn chan struct{}
-	once        sync.Once
-}
-
-func (s *finishBarrierSessions) Finish(ctx context.Context, peer devicefp.Initiator, session string) error {
-	if err := s.recordingSessions.Finish(ctx, peer, session); err != nil {
-		return err
-	}
-	s.once.Do(func() { close(s.afterIdle) })
-	<-s.allowReturn
-	return nil
-}
-
-// Given Pi 轮末残留插话补发失败（replay cannot start），When 会话行刚刚落回 idle，
+// Given Pi 轮末残留插话补发失败（replay cannot start），When 没开起来的那一轮刚报完终态，
 // 客户端立刻发起下一轮，Then 不会被残留的 holder 拒成 stale Pi generation request。
-func TestRuntime_PiFanout_GivenReplayCannotStart_WhenNextRunStartsOnFinish_ThenNotRejectedAsStaleGeneration(t *testing.T) {
+func TestRuntime_PiFanout_GivenReplayCannotStart_WhenNextRunStartsOnItsEnd_ThenNotRejectedAsStaleGeneration(t *testing.T) {
 	rt := &leftoverPiRT{
 		scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-replay-1", "pi-replay-2"),
 		drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "later"}}),
 		replay:               scriptedTurn{err: errors.New("pi: spawn failed")},
 	}
-	baseSess := newRecordingSessions()
-	sess := &finishBarrierSessions{
-		recordingSessions: baseSess,
-		afterIdle:         make(chan struct{}),
-		allowReturn:       make(chan struct{}),
-	}
+	sess := newRecordingSessions()
 	outbound := newRecordingOutbound()
 	registry := sessions.NewRegistry()
-	h, _ := newPiHandlerPair(t, rt, outbound, sess, baseSess, registry)
+	h, _ := newPiHandlerPair(t, rt, outbound, sess, sess, registry)
 
 	ctx := accountConnContext(t, "acct-pi")
 	cid := convID(208)
@@ -373,8 +352,8 @@ func TestRuntime_PiFanout_GivenReplayCannotStart_WhenNextRunStartsOnFinish_ThenN
 	require.NoError(t, err)
 
 	rt.prepared[0].finish()
-	// 停在会话行刚落回 idle、Finish 尚未返回的那一瞬间。
-	<-sess.afterIdle
+	waitDone(t, outbound, wire.NotifyAutonomousTurnDone, 1, "没开起来的那一轮收场")
+	assert.Equal(t, 1, countStep(sess.steps(), "fail:"+cid))
 
 	nextParams := &agentrewire.RuntimeRunRequest{
 		EngineProfile:  engineProfileProto(t, be),
@@ -383,8 +362,7 @@ func TestRuntime_PiFanout_GivenReplayCannotStart_WhenNextRunStartsOnFinish_ThenN
 		Cwd:            "/work",
 	}
 	_, err = h.Run(ctx, nextParams)
-	close(sess.allowReturn)
-	require.NoError(t, err, "会话落回 idle 时 holder 必须已经摘除，不得报 stale Pi generation request")
+	require.NoError(t, err, "报终态时 holder 必须已经摘除，不得报 stale Pi generation request")
 
 	ack2, err := h.Run(ctx, nextParams)
 	require.NoError(t, err)
@@ -902,6 +880,24 @@ func TestRuntime_PiLeftoverSteer_WaitActivePiGenerationsWaitsThroughHandoverAndR
 	}
 }
 
+// requireLeftToTheUser 断言那一轮的终态说明有插话没送出去，也没有谁说它们已被取走：界面据此把
+// 它们交还给用户。
+func requireLeftToTheUser(t *testing.T, outbound *recordingOutbound) {
+	t.Helper()
+	waitDone(t, outbound, wire.NotifyRunResultDone, 1, "那一轮收场")
+	frames := outbound.snapshot()
+	done := frames[frameIndex(frames, isMethod(wire.NotifyRunResultDone))].params.(*wire.RunResultDoneFrame)
+	assert.Equal(t, wire.ErrCodeAborted, done.StopErrCode)
+	assert.Negative(t, frameIndex(frames, func(f notifyFrame) bool {
+		event, ok := f.params.(*wire.EventFrame)
+		if !ok {
+			return false
+		}
+		_, taken := event.Event.(agentruntime.SteerConsumed)
+		return taken
+	}))
+}
+
 // Given Pi 第一轮结束后带着残留插话停在交棒窗口（holder 已入表、旧代正在关闭、补发尚未开跑），
 // When 用户在同连接或跨连接发起 Abort，
 // Then Abort 返回成功而非 ErrNoActiveTurn，补发轮不得启动，会话落回 idle 且可开新一轮。
@@ -978,6 +974,7 @@ func TestRuntime_PiLeftoverSteer_AbortDuringHandoverPreventsReplayAndSucceeds(t 
 			sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
 			assert.Empty(t, rt.runRequests(), "交棒窗口里收到停止后不得启动残留插话补发轮")
 			assert.Negative(t, frameIndex(outbound.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+			requireLeftToTheUser(t, outbound)
 			assert.False(t, handlers.HasLiveTurnStop(cid), "停止交棒后不得残留 liveTurnStops 条目")
 
 			waited := make(chan struct{})

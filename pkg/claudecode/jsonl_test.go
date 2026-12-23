@@ -207,6 +207,40 @@ func TestFindUserAnchorInSessionJSONL_StopsBeforeReadingTheHeadOfTheFile(t *test
 	assert.Equal(t, "a-1", got, "反向扫描应当在读到超长首行之前就拿到 anchor")
 }
 
+// 排队消息的编号就是转录行的 uuid。几条合成一轮时 CLI 只写一行,用的是最后一条的编号,正文也不
+// 等于其中任何一条(实测 2.1.357),所以按编号找;/compact 那一行的 content 是字符串。
+func TestFindUserAnchorInSessionJSONLForCwd_ByMessageUUID(t *testing.T) {
+	root := t.TempDir()
+	writeJSONLSession(t, root, "sess-queued", []string{
+		`{"uuid":"u-1","type":"user","message":{"role":"user","content":[{"type":"text","text":"go"}]}}`,
+		`{"uuid":"a-1","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}`,
+		`{"uuid":"q-2","type":"user","message":{"role":"user","content":[{"type":"text","text":"ALPHA\n"},{"type":"text","text":"BETA"}]}}`,
+		`{"uuid":"a-2","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"both"}]}}`,
+		`{"uuid":"at-1","type":"attachment","attachment":{"type":"queued_command","source_uuid":"n-1"}}`,
+		`{"uuid":"a-3","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"noted"}]}}`,
+		`{"uuid":"c-1","type":"user","message":{"role":"user","content":"<command-name>/compact</command-name>"}}`,
+	})
+	for name, tc := range map[string]struct {
+		text  string
+		uuids []string
+		want  string
+	}{
+		"the merged row carries the last uuid":             {uuids: []string{"q-1", "q-2"}, want: "a-1"},
+		"the order asked for does not matter":              {uuids: []string{"q-2", "q-1"}, want: "a-1"},
+		"a command row":                                    {uuids: []string{"c-1"}, want: "a-3"},
+		"a message read mid-turn does not move the turn":   {text: "go", uuids: []string{"n-1"}, want: ""},
+		"the prompt was merged behind a queued message":    {text: "BETA", uuids: []string{"q-1", "q-2"}, want: "a-1"},
+		"no row carries any of them":                       {uuids: []string{"q-1", "gone"}, want: ""},
+		"no text to match does not match a row without it": {uuids: []string{"gone"}, want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := FindUserAnchorInSessionJSONLForCwd(root, "", "sess-queued", tc.text, tc.uuids...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func writeJSONLSession(t *testing.T, root, sessionID string, lines []string) {
 	t.Helper()
 	dir := filepath.Join(root, "proj")

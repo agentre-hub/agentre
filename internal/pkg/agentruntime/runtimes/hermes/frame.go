@@ -133,6 +133,13 @@ func (e *rpcCallError) Error() string {
 	return fmt.Sprintf("hermes gateway: %s failed (%d): %s", e.Method, e.Code, e.Message)
 }
 
+// unansweredError marks a request that was written but whose answer never came:
+// the gateway may or may not have carried it out.
+type unansweredError struct{ err error }
+
+func (e *unansweredError) Error() string { return e.err.Error() }
+func (e *unansweredError) Unwrap() error { return e.err }
+
 // rpcConn is the transport-agnostic JSON-RPC 2.0 codec shared by every Hermes
 // transport. It owns the request id sequence, the pending-response map, event
 // decoding, reverse-request answering and the close signal; a transport only
@@ -479,25 +486,34 @@ func (c *rpcConn) call(ctx context.Context, method string, params any) (json.Raw
 	select {
 	case frame := <-ch:
 		if frame.Error != nil {
-			if err := c.Err(); err != nil {
-				return nil, err
+			// failPending answers the calls a dying connection leaves behind.
+			if c.isFinished() {
+				return nil, c.unanswered()
 			}
 			return nil, &rpcCallError{Code: frame.Error.Code, Message: frame.Error.Message, Data: frame.Error.Data, Method: method}
 		}
 		return frame.Result, nil
 	case <-ctx.Done():
 		c.removePending(id)
-		return nil, ctx.Err()
+		return nil, &unansweredError{err: ctx.Err()}
 	case <-c.done:
 		c.removePending(id)
-		if err := c.Err(); err != nil {
-			return nil, err
-		}
-		return nil, ErrGatewayClosed
+		return nil, c.unanswered()
 	case <-c.closeCh:
 		c.removePending(id)
-		return nil, errSessionClosed
+		return nil, &unansweredError{err: errSessionClosed}
 	}
+}
+
+// unanswered says why a finished connection left a request without an answer.
+func (c *rpcConn) unanswered() error {
+	if err := c.Err(); err != nil {
+		return &unansweredError{err: err}
+	}
+	if c.isClosed() {
+		return &unansweredError{err: errSessionClosed}
+	}
+	return &unansweredError{err: ErrGatewayClosed}
 }
 
 func (c *rpcConn) removePending(id string) {

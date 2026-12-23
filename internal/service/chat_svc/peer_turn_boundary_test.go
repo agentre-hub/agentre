@@ -173,7 +173,7 @@ func TestAbortTurnBeforeStream_GivenAttachedPeer_ThenPeerSeesInterruptedTerminal
 func TestTurnFinishPaths_GivenPeerSubscribers_ThenTerminalFrameFollowsTheSettledRow(t *testing.T) {
 	for _, tc := range []struct{ file, fn, publish string }{
 		{file: "turn_run.go", fn: "finalize", publish: "publishPeerTurnEnded"},
-		{file: "autonomous_turn_run.go", fn: "finalize", publish: "publishPeerAutonomousTurnEnded"},
+		{file: "autonomous_turn_run.go", fn: "settle", publish: "publishPeerAutonomousTurnEnded"},
 	} {
 		t.Run(tc.file+":"+tc.fn, func(t *testing.T) {
 			source, err := os.ReadFile(tc.file)
