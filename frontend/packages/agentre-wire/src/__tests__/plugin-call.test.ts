@@ -377,6 +377,10 @@ describe("openPluginCall", () => {
 
       expect(ends).toHaveLength(1);
       expect(ends[0]!.reason).toBe(tc.want);
+      // 执行端用调用码拒绝时原因已经说清；其余错误原样带上，宿主才能说得更具体。
+      const refused =
+        (tc.err as { code?: number }).code === PLUGIN_CALL_REFUSED_RPC_CODE;
+      expect(ends[0]!.cause).toBe(refused ? undefined : tc.err);
       expect(conn.sentEnds(call.callId).length > 0).toBe(tc.expectEndNotify);
       expect(conn.notificationListenerCount).toBe(0);
       expect(conn.disconnectListenerCount).toBe(0);

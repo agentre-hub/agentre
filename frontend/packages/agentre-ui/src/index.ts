@@ -1367,6 +1367,12 @@ export type {
 } from "./surfaces/port";
 export type { SurfaceReply } from "./surfaces/history";
 export { SURFACE_CALL_ERROR_KEYS } from "./surfaces/protocol";
+export {
+  SurfaceCallSendError,
+  createSurfaceCallErrors,
+  surfaceCallErrorKind,
+} from "./surfaces/call-errors";
+export type { SurfaceCallErrors } from "./surfaces/call-errors";
 export type {
   SurfaceAction,
   SurfaceCallEnd,

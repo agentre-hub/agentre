@@ -21,8 +21,7 @@ import {
 import { plugin_svc, plugingate } from "../../wailsjs/go/models";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import {
-  SurfaceCallSendError,
-  toSurfaceCallEnd,
+  surfaceCallErrors,
   toSurfaceCallEndFromError,
   toSurfaceCallSendError,
 } from "./plugin-call-errors";
@@ -168,7 +167,7 @@ function openDesktopPluginCall(
     ended = true;
     cleanupListener();
     reorderBuffer.clear();
-    rejectOpenReady(new SurfaceCallSendError("call_not_open"));
+    rejectOpenReady(surfaceCallErrors.sendError("call_not_open"));
     if (endListener) {
       const listener = endListener;
       listener(end);
@@ -214,7 +213,7 @@ function openDesktopPluginCall(
           const decoded = decodePluginPageResultJson(ev.end.result);
           finish({ ok: true, result: decoded ?? null });
         } else {
-          finish(toSurfaceCallEnd(ev.end.reason));
+          finish(surfaceCallErrors.end(ev.end.reason));
         }
         return;
       }
@@ -254,16 +253,16 @@ function openDesktopPluginCall(
     const uiClosed = reason === "ui_closed";
     try {
       void Promise.resolve(CancelPluginCall(callId, uiClosed)).catch(() => {
-        finish(toSurfaceCallEnd(reason));
+        finish(surfaceCallErrors.end(reason));
       });
     } catch {
-      finish(toSurfaceCallEnd(reason));
+      finish(surfaceCallErrors.end(reason));
     }
   };
 
   const start = async () => {
     if (!conversationId || !pluginSyncId) {
-      finish(toSurfaceCallEnd("unavailable"));
+      finish(surfaceCallErrors.end("unavailable"));
       return;
     }
 
@@ -277,7 +276,7 @@ function openDesktopPluginCall(
 
     if (ended) return;
     if (cancelRequested) {
-      finish(toSurfaceCallEnd(cancelRequested));
+      finish(surfaceCallErrors.end(cancelRequested));
       return;
     }
 
@@ -345,14 +344,14 @@ function openDesktopPluginCall(
     },
     send(message) {
       if (ended) {
-        return Promise.reject(new SurfaceCallSendError("call_not_open"));
+        return Promise.reject(surfaceCallErrors.sendError("call_not_open"));
       }
       const run = sendChain
         .catch(() => {})
         .then(async () => {
           await openReady;
           if (ended) {
-            throw new SurfaceCallSendError("call_not_open");
+            throw surfaceCallErrors.sendError("call_not_open");
           }
           try {
             await SendPluginCall(
@@ -375,7 +374,7 @@ function openDesktopPluginCall(
       if (openInvoked) {
         requestCancel(reason);
       } else {
-        finish(toSurfaceCallEnd(reason));
+        finish(surfaceCallErrors.end(reason));
       }
     },
   };

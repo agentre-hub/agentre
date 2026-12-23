@@ -3,9 +3,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  PLUGIN_CALL_CODE_MAP,
-  formatPluginCallError,
-  mapPluginCallCode,
+  SURFACE_CALL_ERROR_KEYS,
+  surfaceCallErrorKind,
+} from "@agentre-hub/agentre-ui";
+
+import {
+  surfaceCallErrors,
   toSurfaceCallEndFromError,
   toSurfaceCallSendError,
 } from "../plugin-call-errors";
@@ -71,13 +74,13 @@ describe("exhaustive plugin call backend code mapping", () => {
     expect(allCodes.length).toBeGreaterThanOrEqual(28);
 
     const errorCodes = allCodes.filter((code) => code !== "result");
-    expect(Object.keys(PLUGIN_CALL_CODE_MAP).sort()).toEqual(errorCodes);
+    expect(Object.keys(SURFACE_CALL_ERROR_KEYS).sort()).toEqual(errorCodes);
 
     for (const code of errorCodes) {
-      const kind = mapPluginCallCode(code);
-      expect(kind, `code ${code}`).toBe(PLUGIN_CALL_CODE_MAP[code]);
+      const kind = surfaceCallErrorKind(code);
+      expect(kind, `code ${code}`).toBe(code);
 
-      const text = formatPluginCallError(kind);
+      const text = surfaceCallErrors.text(kind);
       expect(text.length, `empty text for ${code}`).toBeGreaterThan(0);
 
       const end = toSurfaceCallEndFromError(

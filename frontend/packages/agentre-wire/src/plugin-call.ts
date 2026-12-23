@@ -177,6 +177,8 @@ export interface PluginCallEnd {
   message: string;
   resultJson?: Uint8Array;
   isError?: boolean;
+  /** The RPC error of a refused open that carried no call code of its own, for hosts that can name it better. */
+  cause?: unknown;
 }
 
 export class PluginCallError extends Error {
@@ -591,7 +593,11 @@ class WirePluginCall implements PluginCallHandle {
     }
     const mapped = mapOpenError(err);
     this.terminate(
-      { reason: mapped.code, message: mapped.message },
+      {
+        reason: mapped.code,
+        message: mapped.message,
+        ...(isCallRefusal(err) ? {} : { cause: err }),
+      },
       mapped.mayHaveOpened,
       true,
     );
@@ -970,6 +976,14 @@ function extractRpcReason(err: Record<string, unknown>): string | null {
   return null;
 }
 
+function isCallRefusal(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { code?: unknown }).code === PLUGIN_CALL_REFUSED_RPC_CODE
+  );
+}
+
 function mapOpenError(err: unknown): {
   code: PluginCallCode;
   message: string;
@@ -985,7 +999,7 @@ function mapOpenError(err: unknown): {
     const rec = err as Record<string, unknown>;
     const rpcCode = typeof rec.code === "number" ? rec.code : undefined;
 
-    if (rpcCode === PLUGIN_CALL_REFUSED_RPC_CODE) {
+    if (isCallRefusal(err)) {
       const reason = extractRpcReason(rec);
       return {
         code: normalizeCallCode(reason),
