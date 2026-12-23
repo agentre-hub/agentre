@@ -9,7 +9,7 @@ if (!baseURL || !outputDir) {
 
 export default defineConfig({
   testDir: ".",
-  testMatch: ["sandbox-isolation.spec.ts"],
+  testMatch: ["sandbox-isolation.spec.ts", "surface-isolation.spec.ts"],
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

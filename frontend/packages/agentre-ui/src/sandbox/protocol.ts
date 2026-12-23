@@ -19,6 +19,10 @@ export const MAX_SANDBOX_TOOL_ARGS_BYTES = 64 * 1024;
 export const MIN_SANDBOX_FRAME_HEIGHT = 40;
 export const MAX_SANDBOX_FRAME_HEIGHT = 12000;
 
+/** 界面插件发消息与接收状态的方法名：外层中继与内层桥接要认得，其余见 `surfaces/protocol`。 */
+export const SURFACE_SEND_METHOD = "surface/send";
+export const SURFACE_STATE_METHOD = "surface/state";
+
 export type SandboxRpcId = string | number;
 
 export type SandboxErrorPhase = "init" | "runtime";
@@ -322,10 +326,11 @@ export function buildJsonRpcError(
   id: SandboxRpcId,
   code: number,
   message: string,
+  data?: unknown,
 ) {
   return {
     jsonrpc: "2.0" as const,
     id,
-    error: { code, message },
+    error: { code, message, ...(data !== undefined ? { data } : {}) },
   };
 }

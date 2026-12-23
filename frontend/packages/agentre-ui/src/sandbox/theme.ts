@@ -124,6 +124,31 @@ export function readHostTheme(
   return { colorScheme, vars };
 }
 
+/** 宿主明暗类或主题变量变化时通知；返回取消监听的函数。 */
+export function observeHostTheme(
+  onChange: (theme: SandboxTheme) => void,
+): () => void {
+  if (
+    typeof document === "undefined" ||
+    typeof MutationObserver === "undefined"
+  ) {
+    return () => {};
+  }
+  let lastCss = buildThemeStyle(readHostTheme());
+  const observer = new MutationObserver(() => {
+    const next = readHostTheme();
+    const nextCss = buildThemeStyle(next);
+    if (nextCss === lastCss) return;
+    lastCss = nextCss;
+    onChange(next);
+  });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "style", "data-theme"],
+  });
+  return () => observer.disconnect();
+}
+
 /** 把白名单主题映射为 MCP Apps 2026-01-26 规格的标准 `styles.variables`。 */
 export function buildHostStyleVariables(
   theme?: SandboxTheme | SandboxColorScheme,

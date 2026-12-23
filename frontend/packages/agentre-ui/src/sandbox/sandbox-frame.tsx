@@ -23,6 +23,7 @@ import {
   buildHostStyleVariables,
   buildThemeStyle,
   normalizeSandboxTheme,
+  observeHostTheme,
   readHostTheme,
   type SandboxColorScheme,
   type SandboxTheme,
@@ -227,28 +228,7 @@ export const SandboxFrame = React.forwardRef<
   // 未传显式 theme 时，监听宿主 documentElement 明暗类与样式变化实时同步。
   React.useEffect(() => {
     if (theme !== undefined) return;
-    if (
-      typeof document === "undefined" ||
-      typeof MutationObserver === "undefined"
-    ) {
-      return;
-    }
-    const root = document.documentElement;
-    let lastCss = buildThemeStyle(readHostTheme());
-
-    const observer = new MutationObserver(() => {
-      const next = readHostTheme();
-      const nextCss = buildThemeStyle(next);
-      if (nextCss === lastCss) return;
-      lastCss = nextCss;
-      pushTheme(next);
-    });
-
-    observer.observe(root, {
-      attributes: true,
-      attributeFilter: ["class", "style", "data-theme"],
-    });
-    return () => observer.disconnect();
+    return observeHostTheme(pushTheme);
   }, [theme, pushTheme]);
 
   // 初始化后若 toolInput / toolResult 更新，向页面推送最新通知。

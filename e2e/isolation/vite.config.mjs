@@ -1,16 +1,19 @@
-import { fileURLToPath, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { createRequire } from "node:module";
 import { defineConfig } from "../../frontend/node_modules/vite/dist/node/index.js";
 
 const require = createRequire(new URL("../../frontend/package.json", import.meta.url));
 const react = require("@vitejs/plugin-react").default ?? require("@vitejs/plugin-react");
+const tailwindcss = (
+  await import(pathToFileURL(require.resolve("@tailwindcss/vite")).href)
+).default;
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const isolationRoot = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   root: isolationRoot,
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     fs: {
       allow: [repoRoot],
