@@ -245,6 +245,24 @@ func TestAgentRun_ReawakenedInALaterTurn(t *testing.T) {
 	assert.True(t, late[0].Agent.Resumed)
 }
 
+// 两个线程的通知谁先到说不准:父线程的「已完成」先到时,耗时与状态仍以子线程自己的收尾为准。
+func TestAgentRun_ParentReportsCompletionFirst(t *testing.T) {
+	sess := usageSession(t, nil, frames(
+		spawnV2("child"), childStarted("child"), childSays("child", "all good"),
+		mainItem("item/started", agentActivity("completed", "child")), childDone("child", "completed", nil), turnDone("turn-1"),
+	))
+	evs := turnEvents(t, sess)
+	var last AgentEvent
+	for _, ev := range evs {
+		if ev.Kind == EventAgentFinished {
+			last = *ev.Agent
+		}
+	}
+	assert.Equal(t, AgentCompleted, last.Status)
+	assert.Equal(t, "all good", last.Message)
+	assert.Equal(t, 1500*time.Millisecond, last.Duration)
+}
+
 func TestAgentRun_FailedInterruptedAndClosed(t *testing.T) {
 	closeAgent := map[string]any{"type": "collabAgentToolCall", "id": "close-1", "tool": "closeAgent", "status": "completed", "receiverThreadIds": []string{"c"}}
 	sess := usageSession(t, nil, frames(

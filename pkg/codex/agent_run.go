@@ -179,17 +179,18 @@ func (a *agentRuns) observe(method string, params json.RawMessage, fromChild boo
 		}
 	default:
 		r.Duration += time.Duration(n.Turn.DurationMs) * time.Millisecond
+		// 父线程的收尾通知可能抢先:以这里的状态与耗时为准,再报一次。
 		switch n.Turn.Status {
 		case appStatusCompleted:
-			a.finish(r, AgentCompleted, "")
+			a.settle(r, AgentCompleted, "")
 		case appStatusInterrupted:
-			a.finish(r, AgentInterrupted, "")
+			a.settle(r, AgentInterrupted, "")
 		default:
 			message := ""
 			if n.Turn.Error != nil {
 				message = sanitizeDiagnostic(n.Turn.Error.Message)
 			}
-			a.finish(r, AgentFailed, message)
+			a.settle(r, AgentFailed, message)
 		}
 	}
 }
@@ -202,7 +203,7 @@ func (a *agentRuns) agentCall(method string, item *appThreadItem, nested bool) {
 		case agentActivityStarted:
 			a.spawned(item.AgentThreadID, item, nested)
 		case agentActivityCompleted, agentActivityInterrupted:
-			// 子线程自己的 turn/completed 先到,带着结论;这里只兜住它没来的情形。
+			// 结果与耗时在子线程自己的 turn/completed 里;这里兜住它没来的情形。
 			if r := a.runs[item.AgentThreadID]; r != nil {
 				a.finish(r, agentActivityStatus[item.Kind], "")
 			}
@@ -284,8 +285,15 @@ func (a *agentRuns) step(r *agentRun, completed bool, item *appThreadItem) {
 	}
 }
 
+// finish 收尾还在跑的子代理;已经有结果的不动。
 func (a *agentRuns) finish(r *agentRun, status, message string) {
-	if r.nested || r.Status != AgentRunning {
+	if r.Status == AgentRunning {
+		a.settle(r, status, message)
+	}
+}
+
+func (a *agentRuns) settle(r *agentRun, status, message string) {
+	if r.nested {
 		return
 	}
 	r.Status = status
