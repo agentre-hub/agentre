@@ -283,7 +283,9 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 		if err := json.Unmarshal(block.Data, &data); err != nil {
 			return nil, false, err
 		}
-		return agentruntime.ToolCall{ID: data.ID, Name: data.Name, Input: data.Input}, true, nil
+		var input map[string]any
+		_ = json.Unmarshal(data.Input, &input) // 不是对象的入参没有 canonical,原样送出即可
+		return agentruntime.ToolCall{ID: data.ID, Name: data.Name, Input: data.Input, Canonical: canonicalOf(data.Name, input)}, true, nil
 	case "tool_result":
 		var data struct {
 			ToolCallID string                   `json:"tool_use_id"`
@@ -310,7 +312,7 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 			}
 			input = raw
 		}
-		return agentruntime.ToolCall{ID: data.ID, Name: data.Name, Input: input, ParentToolCallID: data.ParentToolCallID, SubagentRunID: data.SubagentRunID, Cwd: data.Cwd}, true, nil
+		return agentruntime.ToolCall{ID: data.ID, Name: data.Name, Input: input, Canonical: canonicalOf(data.Name, data.Input), ParentToolCallID: data.ParentToolCallID, SubagentRunID: data.SubagentRunID, Cwd: data.Cwd}, true, nil
 	case "nested_tool_result":
 		var data transcriptblocks.NestedToolResultBlock
 		if err := json.Unmarshal(block.Data, &data); err != nil {
@@ -451,6 +453,15 @@ func stampedToolCwd(event agentruntime.Event, cwds map[string]transcriptblocks.T
 		}
 	}
 	return "", false
+}
+
+// canonicalOf 从落库的工具调用重算它的 canonical 形状,与各 translator 的实时识别同一份
+// (canonical.FromToolUse)。认不出时返 nil,对端画通用工具卡。
+func canonicalOf(name string, input map[string]any) canonical.CanonicalTool {
+	if c, ok := canonical.FromToolUse(name, input); ok {
+		return c
+	}
+	return nil
 }
 
 func approvalRequestFromBlock(data transcriptblocks.ExecApprovalBlock) agentruntime.ExecApprovalRequested {
