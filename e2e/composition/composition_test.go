@@ -63,6 +63,51 @@ func TestFromPreflightGivenNonLoopbackOrMissingIdentityRejectsComposition(t *tes
 	}
 }
 
+func setSignedOutRun(t *testing.T) {
+	t.Helper()
+	setValidRunnerIdentity(t)
+	for _, name := range []string{syncServerURLEnv, syncRefreshTokenEnv, remotePeerURLEnv, remoteDeviceTokenEnv} {
+		t.Setenv(name, "")
+	}
+	t.Setenv(signedOutEnv, "1")
+}
+
+func TestInstallGivenSignedOutRunSeedsOnlyTheLocalFakes(t *testing.T) {
+	setSignedOutRun(t)
+	previous := installFakes
+	t.Cleanup(func() { installFakes = previous })
+	installed := false
+	installFakes = func(context.Context) error {
+		installed = true
+		if got := os.Getenv(syncServerURLEnv); got != "" {
+			t.Errorf("%s = %q, want empty so that no account is seeded", syncServerURLEnv, got)
+		}
+		return nil
+	}
+
+	// No repository is registered here: seeding a paired device would panic.
+	if err := Install(context.Background(), preflight.Config{
+		RunRoot: "/run", DataDir: "/run/data", KeychainDir: "/run/keychain",
+	}); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	if !installed {
+		t.Fatal("local fakes were not installed")
+	}
+}
+
+func TestFromPreflightGivenSignedOutRunWithAnIdentityRejectsComposition(t *testing.T) {
+	for _, name := range []string{syncServerURLEnv, syncRefreshTokenEnv, remotePeerURLEnv, remoteDeviceTokenEnv} {
+		t.Run(name, func(t *testing.T) {
+			setSignedOutRun(t)
+			t.Setenv(name, "http://127.0.0.1:43210")
+			if _, err := FromPreflight(preflight.Config{}); err == nil {
+				t.Fatal("FromPreflight error = nil, want a contradictory runner identity rejected")
+			}
+		})
+	}
+}
+
 func TestInstallGivenFakeSetupFailureReturnsErrorToTheDedicatedEntrypoint(t *testing.T) {
 	setValidRunnerIdentity(t)
 	previous := installFakes

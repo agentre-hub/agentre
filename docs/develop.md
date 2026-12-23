@@ -134,7 +134,7 @@ Merging requires the six jobs in [`.github/workflows/ci.yml`](../.github/workflo
 | `Frontend Lint` | `cd frontend && pnpm run lint` |
 | `Frontend Test` | wails binding generation + `pnpm run typecheck` + `pnpm run test` |
 | `Wire Proto` | `cd frontend/packages/agentre-wire && pnpm run proto:check` |
-| `E2E` | `xvfb-run -a make e2e` — the independent hermetic desktop app, three serial smoke boundaries, on Ubuntu |
+| `E2E` | `xvfb-run -a make e2e` — the independent hermetic desktop app, signed in and then signed out, on Ubuntu |
 
 CI uses the same repository entry points documented for local runs, but pins tool/runtime versions independently. Local `make lint` uses the `golangci-lint` v2 binary on `PATH`; when reproducing a CI-only lint result, check `golangci-lint version` against CI's v2.12.2. Three known gaps are deliberate: the Go suite runs **without `-race`**, there is no pre-commit hook, and **mock drift is not gated** — `make mock` is a local step, and a stale checked-in mock surfaces as a red test on the machine that runs it, not as a CI job.
 

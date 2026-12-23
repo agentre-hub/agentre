@@ -30,6 +30,9 @@ import (
 )
 
 const (
+	// signedOutEnv is set to "1" for a desktop that has never signed in and knows no other device.
+	signedOutEnv = "AGENTRE_E2E_SIGNED_OUT"
+
 	syncServerURLEnv    = "AGENTRE_E2E_SERVER_URL"
 	syncServerUserIDEnv = "AGENTRE_E2E_SERVER_USER_ID"
 	syncDeviceIDEnv     = "AGENTRE_E2E_DEVICE_ID"
@@ -67,12 +70,22 @@ type RemotePeerIdentity struct {
 // Config extends validated storage with isolated fake external identities.
 type Config struct {
 	preflight.Config
-	Identity LoggedInIdentity
-	Remote   RemotePeerIdentity
+	// SignedOut runs carry neither of the identities below.
+	SignedOut bool
+	Identity  LoggedInIdentity
+	Remote    RemotePeerIdentity
 }
 
 // FromPreflight reads runner-owned fake identities after path/token preflight.
 func FromPreflight(config preflight.Config) (Config, error) {
+	if os.Getenv(signedOutEnv) == "1" {
+		for _, name := range []string{syncServerURLEnv, syncRefreshTokenEnv, remotePeerURLEnv, remoteDeviceTokenEnv} {
+			if os.Getenv(name) != "" {
+				return Config{}, fmt.Errorf("signed-out e2e composition must not carry %s", name)
+			}
+		}
+		return Config{Config: config, SignedOut: true}, nil
+	}
 	userID, err := strconv.ParseInt(strings.TrimSpace(os.Getenv(syncServerUserIDEnv)), 10, 64)
 	if err != nil || userID <= 0 {
 		return Config{}, fmt.Errorf("e2e composition requires a valid fake server user id")
@@ -134,6 +147,12 @@ func Install(ctx context.Context, validated preflight.Config) error {
 	}()
 	if config.RunRoot == "" || config.DataDir == "" || config.KeychainDir == "" {
 		return fmt.Errorf("e2e composition requires validated preflight config")
+	}
+	if config.SignedOut {
+		if err := installFakes(ctx); err != nil {
+			return fmt.Errorf("seed local fake runtime: %w", err)
+		}
+		return nil
 	}
 	identityEnv := map[string]string{
 		syncServerURLEnv:    config.Identity.ServerURL,

@@ -52,6 +52,25 @@ func isDirectoryPlugin(row *plugin_entity.Plugin) bool {
 	return src.Type == plugin_entity.SourceDirectory
 }
 
+// directoryUI 是本机目录插件现在的界面：文件以目录里现在的为准，作者改完不必重新添加；接管的内容、动作
+// 与联网范围仍是添加时确认过的。目录此刻读不通时用记下的。
+func directoryUI(row *plugin_entity.Plugin, src plugin_entity.Source, recorded *syncwire.PluginManifestUI) *syncwire.PluginManifestUI {
+	if recorded == nil {
+		return nil
+	}
+	parsed, _, err := pluginspec.ParsePlugin(directoryOf(row, src))
+	if err != nil || parsed.Agentre.UI == nil {
+		return recorded
+	}
+	ui := recorded.Clone()
+	ui.Entry, ui.Assets = parsed.Agentre.UI.Entry, parsed.Agentre.UI.Assets
+	return ui
+}
+
+func directoryOf(row *plugin_entity.Plugin, src plugin_entity.Source) string {
+	return strings.TrimSpace(cmp.Or(row.LocalDir, src.Path))
+}
+
 // addedUIClaimsForUpdate 返回新版本相对已安装旧版本新增的接管项。
 // 旧版本无界面或接口版本不受支持时，视为旧版本没有生效的接管项；新版本无界面或不受支持时返回 nil。
 func addedUIClaimsForUpdate(oldUI, newUI *syncwire.PluginManifestUI) *syncwire.PluginManifestUI {
@@ -262,18 +281,22 @@ func (s *Service) ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex str
 		return nil, pluginrpc.ErrPluginUnavailable.WithMessage("plugin UI is not available on this version")
 	}
 
+	src, err := row.GetSource()
+	if err != nil {
+		return nil, err
+	}
+	ui := manifest.UI
+	if src.Type == plugin_entity.SourceDirectory {
+		ui = directoryUI(row, src, ui)
+	}
 	var matched syncwire.PluginUIFile
 	found := false
-	for _, f := range manifest.UI.Files() {
+	for _, f := range ui.Files() {
 		if strings.EqualFold(f.SHA256, sha256Hex) {
 			matched = f
 			found = true
 			break
 		}
-	}
-	src, err := row.GetSource()
-	if err != nil {
-		return nil, err
 	}
 	if !found {
 		if read, ok := s.bundledUIFile(row.Key, src, sha256Hex); ok {
@@ -295,7 +318,7 @@ func (s *Service) ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex str
 func (s *Service) resolvePluginDir(ctx context.Context, row *plugin_entity.Plugin, src plugin_entity.Source) (string, error) {
 	switch src.Type {
 	case plugin_entity.SourceDirectory:
-		dir := strings.TrimSpace(cmp.Or(row.LocalDir, src.Path))
+		dir := directoryOf(row, src)
 		if dir == "" {
 			return "", ErrPluginNotFound
 		}

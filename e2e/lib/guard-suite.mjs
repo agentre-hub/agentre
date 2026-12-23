@@ -13,6 +13,7 @@ export const AUTOMATED_GUARD_TESTS = [
   "lib/browser.test.mjs",
   "lib/fork-oracle.test.mjs",
   "lib/plugin-fixtures.test.mjs",
+  "lib/desktop-suites.test.mjs",
   // 最后这条守的是清单本身：磁盘上的 *.test.mjs 与清单必须互相包含。
   // `lib/browser.test.mjs` 就是漏登记的那种情形 —— 文件在、断言是绿的、从没跑过。
   "lib/guard-suite.test.mjs",

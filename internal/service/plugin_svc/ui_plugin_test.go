@@ -18,7 +18,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
-	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -598,11 +597,10 @@ func TestPluginSvc_EffectiveSurfacesAndReadUIFileVerification(t *testing.T) {
 	_, err = svc.ReadPluginUIFile(ctx, "future-ui", sha256Hex("<html>future</html>"))
 	require.Error(t, err)
 
-	// 磁盘文件被篡改后，ReadUIFile 哈希校验失败。
+	// 文件改过之后，按旧哈希取不到新内容：一个哈希只对应一份内容。
 	require.NoError(t, os.WriteFile(filepath.Join(dir1, "assets", "lib.js"), []byte("tampered"), 0o600))
 	_, err = svc.ReadPluginUIFile(ctx, "quill-ok", sha256Hex(assetJS))
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, pluginspec.ErrContentMismatch))
+	require.ErrorIs(t, err, plugin_svc.ErrPluginNotFound)
 
 	// 停用插件后不可再读文件，也移出生效登记表。
 	disable := false

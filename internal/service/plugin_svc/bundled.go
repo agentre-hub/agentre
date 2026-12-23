@@ -146,6 +146,9 @@ func standInDefinition(def pluginhost.Definition, fetched pluginstore.Fetched) p
 func (s *Service) surfaceUI(row *plugin_entity.Plugin) (version string, ui *syncwire.PluginManifestUI) {
 	manifest, _ := row.GetManifest()
 	src, _ := row.GetSource()
+	if src.Type == plugin_entity.SourceDirectory {
+		return row.Version, directoryUI(row, src, manifest.UI)
+	}
 	if len(s.missingUIFiles(row, src, manifest.UI)) == 0 {
 		return row.Version, manifest.UI
 	}

@@ -36,12 +36,16 @@ pkg/                           (externally reusable packages: agentred, claudeco
                                 the one place method IDs pair with message types, wire/relayenvelope the relay
                                 channel envelope, wire/wirelimits the payload budget, wire/rpcerror the error shape.
                                 pkg/syncwire is a second shared module — the desktop <-> server workspace-sync
-                                HTTP/JSON contract (version 0.4.0, shared header/code/healthz field) plus the
+                                HTTP/JSON contract (version 0.7.0, shared header/code/healthz field) plus the
                                 device-facts, engine-snapshot and lease types and the shared dispatch function
                                 (syncwire/dispatch); two protocols, two modules.
                                 pkg/gitkit is a third shared module (stdlib only) — system git primitives
                                 (heads, commits, range diff, file-at-commit, worktree-free merge, fetch/push)
-                                shared by the desktop, agentred and agentre-server)
+                                shared by the desktop, agentred and agentre-server.
+                                pkg/pluginspec is a fourth shared module — reading and validating plugin, app and
+                                market manifests, so desktop, agentred and agentre-server judge the same directory
+                                alike; pluginspec/bundled carries the plugins shipped with the product. It depends
+                                on pkg/syncwire)
 frontend/                      (React 19 + TS + Vite + Tailwind; wailsjs/ is wails-generated, gitignored)
   packages/agentre-ui/         (@agentre-hub/agentre-ui —— the shared frontend layer, also consumed by agentre-server;
                                 design tokens + transcript renderer + data contract. See below and frontend.md)
@@ -81,9 +85,9 @@ An agent says *who* works and *with which engine*; *where* a session runs is dec
 
 ## Sync contract version
 
-`pkg/syncwire/version.go` is the single declaration of the desktop ↔ server **sync contract version** — deliberately separate from `pkg/wire`'s protocol version and never derived from it. The current version is `ContractVersion = "0.6.0"` (0.6.0 added the review object kinds; 0.5.0 added the `automation` sync kind and its payload; 0.4.0 added sync kinds `plugin_source`, `plugin`, `web_app`, `AgentPayload.ui_enabled`, `EngineSnapshot.plugins` / `SnapshotMember.ui_enabled`, and `DeviceFactsReport.plugins` / `apps`; 0.3.0 added `text_only` to `LLMProviderModel` for model image-input capability; 0.2.0 added the member model / reasoning-effort override to the agent payload's `engine` and the `members` section of the engine snapshot); both sides must be byte-identical, an empty version never matches, and nothing trims whitespace, parses semver or understands a `v` prefix.
+`pkg/syncwire/version.go` is the single declaration of the desktop ↔ server **sync contract version** — deliberately separate from `pkg/wire`'s protocol version and never derived from it. The current version is `ContractVersion = "0.7.0"` (0.7.0 added the interface part of the plugin manifest, `PluginPayload.auto_grant`, and the types of the `/v1/plugins/*` calls; 0.6.0 added the review object kinds; 0.5.0 added the `automation` sync kind and its payload; 0.4.0 added sync kinds `plugin_source`, `plugin`, `web_app`, `EngineSnapshot.plugins`, and `DeviceFactsReport.plugins` / `apps`; 0.3.0 added `text_only` to `LLMProviderModel` for model image-input capability; 0.2.0 added the member model / reasoning-effort override to the agent payload's `engine` and the `members` section of the engine snapshot); both sides must be byte-identical, an empty version never matches, and nothing trims whitespace, parses semver or understands a `v` prefix.
 
-- Every gated request sends `X-Agentre-Sync-Version: 0.6.0`: `POST /v1/sync/push`, `GET /v1/sync/pull`, `POST /v1/sync/local-paths`, both avatar calls, and `POST /v1/devices/facts` (including the retry after a `401` refresh). Health, login, `/v1/auth/me`, the device list, device-facts reads and the relay are not gated. `server_svc.serverClient.doGated` is the one place that adds the header.
+- Every gated request sends `X-Agentre-Sync-Version: 0.7.0`: `POST /v1/sync/push`, `GET /v1/sync/pull`, `POST /v1/sync/local-paths`, both avatar calls, `POST /v1/devices/facts`, the automation calls and the [plugin calls](#plugins-and-their-interfaces) (including the retry after a `401` refresh). Health, login, `/v1/auth/me`, the device list, device-facts reads and the relay are not gated. `server_svc.serverClient.doGated` adds the header; the two plugin calls that need their own handling (`plugin_ui.go`) add it themselves.
 - The server checks before reading the body. A mismatch is **only** HTTP `426` with business code `30506`; the body's `data` is `syncwire.VersionMismatch` (`server_version`, `client_version`). A proxy's own `426`, or a body that cannot be read, is an ordinary error.
 - A mismatch pauses every gated request without touching the network. It is not an outage and not a logout: the desktop stays signed in, the token is not refreshed again and the outbound queue is untouched. The state lives on the `serverClient` for that one server connection, and signing out (or signing in again) replaces that client, so a late `426`/healthz answer from the old connection cannot change the new one.
 - Login checks `/v1/healthz`'s `data.sync_version` before requesting a device code; `CheckURL` does the same, so the login dialog reports both versions and `两端需要使用同一版本` (or "the server did not report a version") before any browser opens. `data.version` is the product version and is never used for this check.
@@ -108,6 +112,36 @@ An agent says *who* works and *with which engine*; *where* a session runs is dec
 - Recovery needs an equal healthz `sync_version` **and then** a newly applied snapshot. `Gate.Commit` applies the snapshot and ends the pause under one lock. Only a healthz request sent after the latest mismatch arrived can end the pause: an older equal answer may come from the earlier server. A `426` on the current connection always counts, even if it arrives late. Network failures neither start nor end a pause.
 - Recovery uses existing triggers: relay (re)connect, account-channel signals and the five-minute facts check. Each sends one healthz request while the versions differ; triggers that arrive during a check share one more. Turns and lease requests never ask. After recovery, the snapshot and one full facts report are sent. The facts check is needed because a server can change version without dropping the relay: with several replicas, the relay and the HTTP requests may reach different ones.
 - After a restart nothing is paused until a gated request reports a mismatch. Until then only provider **metadata** from `state.json` is available, since profiles, CLI paths and leases are never on disk. It cannot supply a key: that needs a gated lease request, or a lease attached by a desktop.
+
+## Plugins and their interfaces
+
+A plugin is a directory with `plugin.json` and, as needed, MCP servers, skills and an interface: an HTML page that shows one kind of content in agent replies (spec `docs/specs/2026-12-22-cards-as-plugin.md`; the rest of the plugin host is `docs/specs/2026-12-14-plugin-host.md`). Product code knows no concrete kind of content (`internal/guard/plugin_generality_test.go`). How to write one is [plugin-authoring.md](plugin-authoring.md)'s.
+
+| Where | Owns |
+|---|---|
+| `pkg/pluginspec` | Manifest parsing, limits, UI file hashes |
+| `internal/pkg/pluginstore` | Fetching a plugin's files from its source |
+| `internal/pkg/pluginhost` | The MCP connections of the running plugins, and calls held open on them |
+| `internal/pkg/plugingate` | Who may call which tool: agents, plugin pages, interfaces |
+| `internal/pkg/pluginrpc` | The same over the agentre ↔ agentred connection, for desktop and agentred |
+| `internal/service/plugin_svc` | Installing, enabling, settings, grants, UI files, joining an account |
+| `frontend/packages/agentre-ui/src/surfaces`, `src/sandbox` | Recognising content, the page protocol, state, the two sandbox frames; shared with the web console |
+
+**Showing content.** The host gives the shared package the enabled interfaces (`plugin_svc` `ListPluginSurfaces`) and a port to read files, remember drafts and open calls; the desktop's is `frontend/src/lib/desktop-surfaces.ts`. `registry.ts` maps a placement and name to one plugin, `recognize-*.ts` cuts a reply into text and claimed pieces, `surface-slot.tsx` decides when a piece has a page, and `surface-frame.tsx` is the host side of the protocol. Whether a piece is frozen is derived from the user message that answered it (`history.ts`, `agentruntime.SurfaceReply`), not stored separately.
+
+**Calling a tool from a page.** `AttachPluginCallPage` / `OpenPluginCall` / `SendPluginCall` / `AckPluginCall` / `CancelPluginCall` (`internal/app/plugin_call.go`) → `plugin_svc/calls.go`, which picks the device that runs the conversation → `plugingate.Gate.OpenCall`, here or on that device through `RPC_METHOD_PLUGIN_CALL_OPEN` → `pluginhost.Host.OpenCall`. The gate checks the conversation, the plugin, the claim, the tool's visibility and the click, and passes the call on if the plugin is pinned to yet another device. Plugin pages of MCP Apps use the same path. A call is one MCP `tools/call`; the convention for holding it open is written down in `pluginhost/open_call.go`.
+
+**Interface files.** A page asks for a file by plugin and content hash, and `ReadPluginUIFile` answers only for hashes the installed manifest or the bundled copy of that plugin lists. The bytes come from the plugin's directory, the bundled copy, the cache (`plugin_svc/ui_files.go`, one file per hash), the account or the plugin's source, and are checked against the hash.
+
+**With an account.** Plugins with an interface belong to the account, whose server downloads, checks and keeps the interface files without running them. The desktop asks it through `server_svc.PluginUIClient`: `POST /v1/plugins/preview`, `/v1/plugins/install` and `/v1/plugins/enable`, and `GET /v1/plugins/files/:sha256` (contract `pkg/syncwire/plugin_ui.go`; `GET /v1/plugins/ui` there is for the web console). Refusals are codes, shown in the desktop's own words. Plugins without an interface reach other devices only as synced definitions, and directory plugins never leave the device.
+
+**Signing in** brings this device's plugins with an interface into the account without losing any:
+
+1. While pulling, `sync_svc/plugin_landing.go` merges a local plugin that has the same key as an incoming one. From the same source, the grants are combined; from a different source the account's plugin wins and the replaced one is listed under "Changes that didn't sync".
+2. Once everything is pulled, `plugin_svc/account_join.go` (`OnAccountCaughtUp`) asks the server to install each remaining one under its existing sync id. One that claims the same content as an enabled account plugin is disabled first. If the server cannot install it, it stays on this device with the reason; temporary failures are retried after 30 seconds up to 30 minutes, and at the next start. Progress is on the plugin's row (`DeviceState`), so an interrupted step continues.
+3. A preinstalled plugin the account does not have is removed here: the server creates it once per account, so its absence means that it was uninstalled there.
+
+**Bundled plugins.** `pkg/pluginspec/bundled/data` holds packed copies of plugins from the official repository, embedded in all three programs. A signed-out desktop installs each one once, recorded in `plugin_preinstalls`, so removing it is final; with an account the server does the same per account. The copy also stands in when the chosen version cannot be fetched, without ever widening what the plugin declared. To take a new version, push it to the official repository's `main` and run `make bundled-plugins` (`EXTENSIONS=` is the checkout, `../extensions` by default; `BUNDLED=` lists plugin directories to change the set).
 
 ## Remote execution (remote chat)
 
@@ -370,6 +404,7 @@ When one of these values crosses a repository boundary, name the role in the loc
 | `build/windows/installer/wails_tools.nsh` | Wails Windows installer tooling | Windows `wails build -nsis` |
 | `frontend/packages/agentre-ui/src/engine/dispatch-vocabulary.gen.ts` | `pkg/syncwire/dispatch/vocabulary_test.go` | `(cd pkg/syncwire && DISPATCH_TS_WRITE=1 go test ./dispatch -run TestWriteDispatchVocabularyTS)` |
 | `frontend/packages/agentre-ui/src/engine/engine-runtimes.gen.ts` | `pkg/syncwire/engineruntime/engineruntime_test.go` | `(cd pkg/syncwire && ENGINE_RUNTIMES_TS_WRITE=1 go test ./engineruntime -run TestWriteEngineRuntimesTS)` |
+| `pkg/pluginspec/bundled/data/**` | `pkg/pluginspec/bundled/gen`, from a checkout of the official plugin repository | `make bundled-plugins` |
 | `internal/**/mock_*/`, `internal/**/mocks/`, co-located `mock_*_test.go` | `mockgen` | `make mock` |
 | `frontend/dist/`                    | Vite (embedded via `//go:embed`)         | `wails build`               |
 | `<AppDataDir>/agentre.db`           | gorm + gormigrate                        | migrations run on startup   |
