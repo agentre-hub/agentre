@@ -204,7 +204,12 @@ func (r *Runtime) SetGoal(ctx context.Context, req agentruntime.GoalRequest) (*a
 	if err != nil {
 		return nil, err
 	}
-	return goalFromCodex(goal), nil
+	out := goalFromCodex(goal)
+	if a, ok := sess.(*cxClientAdapter); ok && out != nil {
+		_, out.ProcessID = a.backgroundWorker()
+		out.Exited = a.Exited()
+	}
+	return out, nil
 }
 
 func (r *Runtime) ClearGoal(ctx context.Context, req agentruntime.GoalRequest) (bool, error) {
@@ -263,6 +268,7 @@ func (r *Runtime) goalSession(ctx context.Context, req agentruntime.GoalRequest,
 		ProviderSessionID: req.ProviderSessionID,
 		GatewayURL:        req.GatewayURL,
 		GatewayToken:      req.GatewayToken,
+		UIEnabled:         req.UIEnabled,
 	}
 	env, err := agentruntime.BuildCodexEnv(runReq.Backend, gatewayDeps(runReq))
 	if err != nil {

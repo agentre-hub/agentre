@@ -21,7 +21,7 @@ func ToWire(report syncwire.DeviceFactsReport) *agentrewire.DeviceFactsResponse 
 	}
 	for _, e := range report.ServiceEngines {
 		out.ServiceEngines = append(out.ServiceEngines, &agentrewire.DeviceServiceEngineFact{
-			EngineSyncId: e.EngineSyncID, Runtime: e.Runtime, CredentialPresent: e.CredentialPresent,
+			EngineSyncId: e.EngineSyncID, Runtime: e.Runtime, CredentialPresent: e.CredentialPresent, CredentialOptional: e.CredentialOptional,
 			LastConnection: e.LastConnection, LastConnectionAtMs: e.LastConnectionAt,
 		})
 	}
@@ -100,7 +100,7 @@ func FromWire(resp *agentrewire.DeviceFactsResponse) syncwire.DeviceFactsReport 
 	}
 	for _, e := range resp.GetServiceEngines() {
 		out.ServiceEngines = append(out.ServiceEngines, syncwire.ServiceEngineFact{
-			EngineSyncID: e.GetEngineSyncId(), Runtime: e.GetRuntime(), CredentialPresent: e.GetCredentialPresent(),
+			EngineSyncID: e.GetEngineSyncId(), Runtime: e.GetRuntime(), CredentialPresent: e.GetCredentialPresent(), CredentialOptional: e.GetCredentialOptional(),
 			LastConnection: e.GetLastConnection(), LastConnectionAt: e.GetLastConnectionAtMs(),
 		})
 	}

@@ -23,6 +23,10 @@ type Goal struct {
 	TimeUsedSeconds int    `json:"timeUsedSeconds"`
 	CreatedAt       int64  `json:"createdAt"`
 	UpdatedAt       int64  `json:"updatedAt"`
+	// ProcessID 是跑这个目标的本机进程,Exited 在它退出时关闭;SetGoal 填好,供宿主接住它自己
+	// 开的轮次花掉的用量。0 / nil = 不在本机跑,或 runtime 不报。
+	ProcessID ProcessID       `json:"-"`
+	Exited    <-chan struct{} `json:"-"`
 }
 
 type GoalRequest struct {
@@ -46,9 +50,12 @@ type GoalRequest struct {
 	Cwd          string
 	GatewayURL   string
 	GatewayToken string
-	Objective    *string
-	Status       *string
-	TokenBudget  *int
+	// UIEnabled 与 RunRequest.UIEnabled 同源:它决定进程怎么启动,两边不一致时一次目标操作就会
+	// 把这条会话的进程换掉,连同跑到一半的目标。
+	UIEnabled   bool
+	Objective   *string
+	Status      *string
+	TokenBudget *int
 }
 
 type GoalController interface {

@@ -33,3 +33,58 @@ func TestHistoryMessages_DropsTheWorktreeAddMarkerFromReplayedToolInput(t *testi
 	assert.Equal(t, plain, got[0].Content[2])
 	assert.Contains(t, stored.Input, shellloc.WorktreeAddKey, "the persisted block is not mutated")
 }
+
+// 落库时一轮是一条助手消息,调用与结果交错排在里面。喂回模型时每个结果都要紧跟在发起它的
+// 那条助手消息之后、各占一条 tool 消息:合在一条里,OpenAI 类上游会判前面的调用没有结果而拒绝。
+func TestHistoryMessages_GivenATurnWithSeveralToolCalls_ThenEveryCallIsFollowedByItsResult(t *testing.T) {
+	use := func(id string) blocks.ContentBlock {
+		return blocks.ToolUseBlock{ID: id, Name: "bash", Input: map[string]any{"command": id}, State: blocks.ToolUseReady}
+	}
+	result := func(id string) blocks.ContentBlock {
+		return blocks.ToolResultBlock{ToolUseID: id, Content: []blocks.ContentBlock{blocks.TextBlock{Text: "out-" + id}}}
+	}
+	text := func(s string) blocks.ContentBlock { return blocks.TextBlock{Text: s} }
+	type msg struct {
+		role    string
+		content []blocks.ContentBlock
+	}
+	for name, tc := range map[string]struct {
+		stored []blocks.ContentBlock
+		want   []msg
+	}{
+		"先后两次": {
+			[]blocks.ContentBlock{text("go"), use("a"), result("a"), use("b"), result("b"), text("done")},
+			[]msg{
+				{"assistant", []blocks.ContentBlock{text("go"), use("a")}},
+				{"tool", []blocks.ContentBlock{result("a")}},
+				{"assistant", []blocks.ContentBlock{use("b")}},
+				{"tool", []blocks.ContentBlock{result("b")}},
+				{"assistant", []blocks.ContentBlock{text("done")}},
+			},
+		},
+		"并行两次": {
+			[]blocks.ContentBlock{use("a"), use("b"), result("b"), result("a"), text("done")},
+			[]msg{
+				{"assistant", []blocks.ContentBlock{use("a"), use("b")}},
+				{"tool", []blocks.ContentBlock{result("a")}},
+				{"tool", []blocks.ContentBlock{result("b")}},
+				{"assistant", []blocks.ContentBlock{text("done")}},
+			},
+		},
+		"没有工具": {
+			[]blocks.ContentBlock{text("hi")},
+			[]msg{{"assistant", []blocks.ContentBlock{text("hi")}}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			messages := historyMessages([]agentruntime.HistoryMessage{
+				{Role: "user", Blocks: []blocks.ContentBlock{text("q")}}, {Role: "assistant", Blocks: tc.stored},
+			})
+			got := make([]msg, 0, len(messages))
+			for _, m := range messages {
+				got = append(got, msg{string(m.Role), m.Content})
+			}
+			assert.Equal(t, append([]msg{{"user", []blocks.ContentBlock{text("q")}}}, tc.want...), got)
+		})
+	}
+}

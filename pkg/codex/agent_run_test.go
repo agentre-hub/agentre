@@ -3,6 +3,8 @@ package codex
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -366,4 +368,21 @@ func TestAgentRun_SameNamedFieldsOnOtherItemsAreIgnored(t *testing.T) {
 	for _, ev := range evs {
 		assert.NoError(t, ev.Err)
 	}
+}
+
+// 目标让 CLI 自己开的轮次没有 Stream 在读:那里派出的子代理不会有人认领,跑多久都不能一直攒。
+func TestAgentRun_SpawnedWithNobodyReadingIsBounded(t *testing.T) {
+	a := newAgentRuns()
+	observe := func(frames []map[string]any, child bool) {
+		for _, f := range frames {
+			params, err := json.Marshal(f["params"])
+			require.NoError(t, err)
+			a.observe(f["method"].(string), params, child)
+		}
+	}
+	observe(spawnV2("a"), false)
+	for i := range maxUnclaimedAgentEvents {
+		observe(childCommand("a", fmt.Sprintf("cmd-%d", i)), true)
+	}
+	assert.Len(t, a.runs["a"].pending, maxUnclaimedAgentEvents)
 }

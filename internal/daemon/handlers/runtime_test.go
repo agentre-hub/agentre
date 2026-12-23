@@ -105,6 +105,7 @@ type fullRT struct {
 	goalErr        error
 	getGoalCalls   []goalCall
 	setGoalCalls   []goalCall
+	setGoalFn      func(agentruntime.GoalRequest) (*agentruntime.Goal, error)
 	clearGoalCalls []goalCall
 }
 
@@ -275,6 +276,9 @@ func (r *fullRT) SetGoal(_ context.Context, req agentruntime.GoalRequest) (*agen
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.setGoalCalls = append(r.setGoalCalls, goalCall{req: req})
+	if r.setGoalFn != nil {
+		return r.setGoalFn(req)
+	}
 	return &agentruntime.Goal{ThreadID: req.ProviderSessionID, Objective: "ship goal rpc", Status: "active"}, r.goalErr
 }
 

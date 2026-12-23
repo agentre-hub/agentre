@@ -159,6 +159,9 @@ export interface GoalParams extends WireObject {
    */
   llmProviderKey?: string;
   llmModelKey?: string;
+
+  /** UIEnabled 与 RunParams 同形同义;nil = 跟随对端认得的 Agent 设置。 */
+  uiEnabled?: boolean;
 }
 
 export function decodeGoalParams(v: unknown): GoalParams {
@@ -177,6 +180,7 @@ export function decodeGoalParams(v: unknown): GoalParams {
     o.tokenBudget = optNum(o.tokenBudget, "GoalParams.tokenBudget");
     o.llmProviderKey = optStr(o.llmProviderKey, "GoalParams.llmProviderKey");
     o.llmModelKey = optStr(o.llmModelKey, "GoalParams.llmModelKey");
+    o.uiEnabled = optBool(o.uiEnabled, "GoalParams.uiEnabled");
   });
 }
 

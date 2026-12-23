@@ -40,8 +40,9 @@ const (
 	EventTodoUpdated     EventKind = "todo.updated"
 	EventStatusUpdate    EventKind = "status.update"
 	EventSessionUsage    EventKind = "session.usage"
-	// EventSubagentComplete is a finished delegated child; nested children are
-	// relayed up through their parents to this session.
+	// EventSubagentStart / EventSubagentComplete bracket a delegated child;
+	// nested children are relayed up through their parents to this session.
+	EventSubagentStart    EventKind = "subagent.start"
 	EventSubagentComplete EventKind = "subagent.complete"
 	EventError            EventKind = "error"
 	// EventRequestCancel withdraws an open server->client request; the turn,
@@ -150,12 +151,14 @@ type usagePayload struct {
 	Calls      int    `json:"calls"`
 }
 
-// subagentPayload is the part of `subagent.complete` that says what the child
-// spent. input_tokens includes cache (the child's session_prompt_tokens).
+// subagentPayload is what `subagent.start` and `subagent.complete` say about a
+// child: who it is and, on completion, what it spent. input_tokens includes
+// cache (the child's session_prompt_tokens). Depth 0 is a child of this session.
 type subagentPayload struct {
 	SubagentID   string `json:"subagent_id"`
 	DelegationID string `json:"delegation_id"`
 	TaskIndex    int    `json:"task_index"`
+	Depth        int    `json:"depth"`
 	Model        string `json:"model"`
 	InputTokens  int    `json:"input_tokens"`
 	OutputTokens int    `json:"output_tokens"`

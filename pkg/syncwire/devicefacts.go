@@ -131,6 +131,8 @@ type ServiceEngineFact struct {
 	Runtime string `json:"runtime"`
 	// CredentialPresent 这台设备上存着这份配置要用的凭据。只说有没有,从不带值。
 	CredentialPresent bool `json:"credential_present"`
+	// CredentialOptional 没有凭据也能跑:本机回环地址上的 Hermes serve 不要求登录。
+	CredentialOptional bool `json:"credential_optional,omitempty"`
 	// LastConnection 这台设备最近一次连这份配置的端点的结果:Connection* 之一。设备
 	// 只在内存里记它,重启后回到 never。
 	LastConnection string `json:"last_connection"`

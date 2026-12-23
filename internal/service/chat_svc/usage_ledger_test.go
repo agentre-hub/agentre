@@ -508,3 +508,63 @@ func TestUsageLedger_GivenASubagentOutlivesItsTurn_ThenItsUsageStaysWithTheProvi
 	assert.Equal(t, "key-21", child.ProviderKey)
 	assert.Equal(t, "agent-sync", child.AgentSyncID)
 }
+
+// goalSpendingRunner 设好目标后,让进程在轮次之外自己花掉一笔。
+type goalSpendingRunner struct {
+	*goalRecordingRunner
+	activity chan agentruntime.SubagentActivity
+}
+
+func (r goalSpendingRunner) SetGoal(ctx context.Context, req agentruntime.GoalRequest) (*agentruntime.Goal, error) {
+	g, err := r.goalRecordingRunner.SetGoal(ctx, req)
+	if g != nil {
+		g.ProcessID = 3
+	}
+	return g, err
+}
+
+func (r goalSpendingRunner) SubagentActivity(int64) <-chan agentruntime.SubagentActivity {
+	return r.activity
+}
+
+// 目标让 Codex 自己开轮,没有对应的用户轮。这条会话在本进程里还没跑过一轮时,花掉的也要入账。
+func TestUsageLedger_GivenAGoalStartsTurnsByItself_ThenTheirUsageIsBooked(t *testing.T) {
+	m := setupChatTest(t)
+	booked := (&bookedUsage{}).expect(m)
+	runner := goalSpendingRunner{
+		goalRecordingRunner: &goalRecordingRunner{recordingRunner: &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}},
+		activity:            make(chan agentruntime.SubagentActivity, 1),
+	}
+	evs := make(chan agentruntime.Event, 1)
+	evs <- call("goal-1", 9)
+	close(evs)
+	runner.activity <- agentruntime.SubagentActivity{Events: evs}
+	close(runner.activity)
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeCodex, runner))
+	sess := &chat_entity.Session{
+		ID: 100, AgentID: 7, ConversationID: "conv-goal", AgentStatus: "idle", Status: consts.ACTIVE, ProviderSessionID: "th",
+	}
+	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
+	m.session.EXPECT().FindAnyStatus(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`, UIEnabled: true,
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-s"},
+	}, nil).AnyTimes()
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
+	}, nil).AnyTimes()
+
+	objective := "ship"
+	_, err := m.svc.SetGoal(m.ctx, &chat_svc.SetGoalRequest{SessionID: 100, Objective: &objective})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool { return len(booked.ids()) == 1 }, 5*time.Second, 5*time.Millisecond)
+	booked.mu.Lock()
+	defer booked.mu.Unlock()
+	row := booked.rows[0]
+	assert.Equal(t, "goal-1", row.DedupeID)
+	assert.Equal(t, "conv-goal", row.ConversationID)
+	assert.Equal(t, "agent-s", row.AgentSyncID)
+	assert.Equal(t, "codex", row.BackendType)
+	assert.True(t, runner.setReq.UIEnabled)
+}

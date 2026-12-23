@@ -118,7 +118,7 @@ func GoalRequestToProto(value wire.GoalParams) (*agentrewire.RuntimeGoalRequest,
 		return nil, err
 	}
 	engine, cliPath := engineProfileToProto(0, backend)
-	return &agentrewire.RuntimeGoalRequest{EngineProfile: engine, CliPath: cliPath, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), AgentId: value.AgentID, AgentSyncId: value.AgentSyncID, ProviderSessionId: value.ProviderSessionID, Cwd: value.Cwd, Objective: value.Objective, Status: value.Status, TokenBudget: intPtrTo32(value.TokenBudget), LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey}, nil
+	return &agentrewire.RuntimeGoalRequest{EngineProfile: engine, CliPath: cliPath, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), AgentId: value.AgentID, AgentSyncId: value.AgentSyncID, ProviderSessionId: value.ProviderSessionID, Cwd: value.Cwd, Objective: value.Objective, Status: value.Status, TokenBudget: intPtrTo32(value.TokenBudget), LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey, UiEnabled: value.UIEnabled}, nil
 }
 
 func GoalRequestFromProto(value *agentrewire.RuntimeGoalRequest) (wire.GoalParams, error) {
@@ -133,7 +133,7 @@ func GoalRequestFromProto(value *agentrewire.RuntimeGoalRequest) (wire.GoalParam
 		}
 		backend = encoded
 	}
-	return wire.GoalParams{Backend: backend, ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), AgentID: value.GetAgentId(), AgentSyncID: value.GetAgentSyncId(), ProviderSessionID: value.GetProviderSessionId(), Cwd: value.GetCwd(), Objective: value.Objective, Status: value.Status, TokenBudget: int32PtrToInt(value.TokenBudget), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey()}, nil
+	return wire.GoalParams{Backend: backend, ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), AgentID: value.GetAgentId(), AgentSyncID: value.GetAgentSyncId(), ProviderSessionID: value.GetProviderSessionId(), Cwd: value.GetCwd(), Objective: value.Objective, Status: value.Status, TokenBudget: int32PtrToInt(value.TokenBudget), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey(), UIEnabled: value.UiEnabled}, nil
 }
 
 func GoalResponseFromProto(value *agentrewire.RuntimeGoalResponse) *agentruntime.Goal {

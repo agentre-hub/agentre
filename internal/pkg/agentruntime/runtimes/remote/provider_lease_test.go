@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -93,4 +94,24 @@ func TestBuildRunRequest_GivenATurnWithoutProviders_ThenNothingIsAsked(t *testin
 	require.NoError(t, err)
 	assert.Empty(t, request.GetProviderLeases())
 	assert.Empty(t, source.asked)
+}
+
+// 目标让同一个 CLI 自己开轮,要用的供应商和一轮一样:直连时照样附带租约,并说明进程怎么启动。
+func TestSetGoal_GivenADirectConnection_ThenItCarriesWhatATurnWould(t *testing.T) {
+	source := &recordingLeaseSource{}
+	r := New(directConn{newFakeConn()}, WithProviderLeases(source), WithDaemonFingerprint("sha256:box"))
+	params, err := r.goalParams(agentruntime.GoalRequest{
+		SessionID: 1, ConversationID: "c-1", UIEnabled: true,
+		Backend: &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeCodex), LLMProviderKey: "pk-bound",
+		}},
+	})
+	require.NoError(t, err)
+
+	request, err := r.buildGoalRequest(context.Background(), params)
+	require.NoError(t, err)
+	require.Len(t, request.GetProviderLeases(), 1)
+	assert.Equal(t, "pk-bound", request.GetProviderLeases()[0].GetProviderKey())
+	require.NotNil(t, request.UiEnabled)
+	assert.True(t, request.GetUiEnabled())
 }

@@ -55,7 +55,10 @@ func usageOwnerOf(ctx context.Context, request *agentrewire.RuntimeRunRequest, r
 // 供应商按这次解析的算;还没有哪一轮时用请求里有的。
 func goalUsageOwner(ctx context.Context, em *sessionEmitter, req *agentruntime.GoalRequest) *usageOwner {
 	owner := *latestTurnOrigins.get(em.rid).usageOwner(em, engine_profile_entity.BackendType(req.Backend.Type))
-	owner.by.ProviderKey = req.Provider.ProviderKey
+	owner.by.ProviderKey = ""
+	if req.Provider != nil {
+		owner.by.ProviderKey = req.Provider.ProviderKey
+	}
 	owner.by.AgentSyncID = cmp.Or(owner.by.AgentSyncID, req.AgentSyncID)
 	if c := connection.FromContext(ctx); c != nil && owner.callerAccountID == "" {
 		owner.callerAccountID = c.Auth().AccountID

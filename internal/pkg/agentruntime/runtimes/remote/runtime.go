@@ -1270,7 +1270,7 @@ func (r *Runtime) GetGoal(ctx context.Context, req agentruntime.GoalRequest) (*a
 	if err != nil {
 		return nil, err
 	}
-	request, err := protowire.GoalRequestToProto(params)
+	request, err := r.buildGoalRequest(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1286,7 +1286,7 @@ func (r *Runtime) SetGoal(ctx context.Context, req agentruntime.GoalRequest) (*a
 	if err != nil {
 		return nil, err
 	}
-	request, err := protowire.GoalRequestToProto(params)
+	request, err := r.buildGoalRequest(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1302,7 +1302,7 @@ func (r *Runtime) ClearGoal(ctx context.Context, req agentruntime.GoalRequest) (
 	if err != nil {
 		return false, err
 	}
-	request, err := protowire.GoalRequestToProto(params)
+	request, err := r.buildGoalRequest(ctx, params)
 	if err != nil {
 		return false, err
 	}
@@ -1335,6 +1335,7 @@ func (r *Runtime) goalParams(req agentruntime.GoalRequest) (wire.GoalParams, err
 		TokenBudget:       req.TokenBudget,
 		LLMProviderKey:    remoteGoalProviderKey(req),
 		LLMModelKey:       remoteGoalModelKey(req),
+		UIEnabled:         &req.UIEnabled,
 	}, nil
 }
 

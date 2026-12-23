@@ -118,6 +118,28 @@ describe("DeviceFactsDetail", () => {
     );
   });
 
+  it("says a local Hermes needs no credential instead of flagging it as missing", () => {
+    const base = device();
+    renderDetail(NAMES, {
+      facts: base.facts && {
+        ...base.facts,
+        service_engines: [
+          {
+            engine_sync_id: "eng-hermes",
+            runtime: "hermes",
+            credential_present: false,
+            credential_optional: true,
+            last_connection: "never",
+          },
+        ],
+      },
+    });
+
+    const label = screen.getByText("No credential needed");
+    expect(label).not.toHaveClass("text-status-waiting-text");
+    expect(screen.queryByText("No credential")).not.toBeInTheDocument();
+  });
+
   it("shows endpoint engines with their credential state, naming deleted profiles as such", () => {
     renderDetail();
 

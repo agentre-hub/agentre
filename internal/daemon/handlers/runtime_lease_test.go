@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -312,4 +313,47 @@ func TestRuntime_Run_GivenTheNextTurnAttachesBeforeThePreviousFanoutExits_ThenIt
 
 	close(second)
 	require.Eventually(t, func() bool { return runLeases.snapshot()[1] }, 2*time.Second, 10*time.Millisecond)
+}
+
+// 桌面端直连设目标时附带的租约,在解析供应商之前就交出去;目标会让进程自己继续开轮,所以留到那个
+// 进程退出。只读一眼目标、或没设成的,当场放掉。
+func TestRuntime_Goal_GivenAttachedLeases_ThenTheyLastAsLongAsTheProcessRunningTheGoal(t *testing.T) {
+	exited := make(chan struct{})
+	runLeases := &recordingRunLeases{}
+	rt := &fullRT{setGoalFn: func(agentruntime.GoalRequest) (*agentruntime.Goal, error) {
+		return &agentruntime.Goal{ThreadID: "th", ProcessID: 4, Exited: exited}, nil
+	}}
+	_, _, gw, lookup, h := setupRuntimeLeaseTest(t, rt, runLeases)
+	gw.EXPECT().URL().Return("http://gw").AnyTimes()
+	gw.EXPECT().IssueTokenFor(gomock.Any(), gomock.Any(), "relay", "", time.Duration(0)).Return("tok", nil).AnyTimes()
+	gw.EXPECT().SetTokenTarget("tok", "relay", "").Return("", true).AnyTimes()
+	lookup.EXPECT().FindByKey(gomock.Any(), "relay").DoAndReturn(func(context.Context, string) (*llm_provider_entity.LLMProvider, error) {
+		if len(runLeases.attached) == 0 {
+			return nil, errors.New("not configured")
+		}
+		return &llm_provider_entity.LLMProvider{ProviderKey: "relay", Status: 1}, nil
+	}).AnyTimes()
+	lookup.EXPECT().ResolveModel(gomock.Any(), "relay", "").Return(handlers.EffectiveModel{ModelID: "gpt"}, nil).AnyTimes()
+	be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: "codex", LLMProviderKey: "relay"}}
+	request := &agentrewire.RuntimeGoalRequest{
+		EngineProfile: engineProfileProto(t, be), ConversationId: convID(308),
+		ProviderLeases: []*agentrewire.ProviderLease{{ProviderKey: "relay", ApiKey: "k", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}},
+	}
+
+	_, err := h.SetGoal(pairedConnContext(t), request)
+	require.NoError(t, err)
+	require.Len(t, runLeases.attached, 1)
+	assert.Zero(t, runLeases.releasedCount(), "目标还在跑")
+
+	_, err = h.GetGoal(pairedConnContext(t), request)
+	require.NoError(t, err)
+	assert.Equal(t, 1, runLeases.releasedCount(), "读一眼用完就放")
+
+	close(exited)
+	require.Eventually(t, func() bool { return runLeases.releasedCount() == 2 }, 5*time.Second, 5*time.Millisecond)
+
+	rt.setGoalFn = func(agentruntime.GoalRequest) (*agentruntime.Goal, error) { return nil, errors.New("boom") }
+	_, err = h.SetGoal(pairedConnContext(t), request)
+	require.Error(t, err)
+	assert.Equal(t, 3, runLeases.releasedCount(), "没设成当场放掉")
 }

@@ -79,7 +79,8 @@ type Device struct {
 	Runtimes map[string]RuntimeFact
 	// ACPResolvable 以引擎配置 sync id 为键:该引擎配置的 ACP 命令在此设备上能否解析。
 	ACPResolvable map[string]bool
-	// Credentials 以引擎配置 sync id 为键:此设备是否存有 Hermes/OpenClaw 端点凭据。
+	// Credentials 以引擎配置 sync id 为键:此设备是否存有 Hermes/OpenClaw 端点凭据,或者那个
+	// 端点不需要凭据。
 	Credentials map[string]bool
 	// ProjectPaths 以项目 id 为键:此设备上是否有该项目的路径。
 	ProjectPaths map[string]bool
@@ -377,7 +378,7 @@ func DeviceFromFacts(base Device, r *syncwire.DeviceFactsReport) Device {
 	}
 	base.Credentials = make(map[string]bool, len(r.ServiceEngines))
 	for _, e := range r.ServiceEngines {
-		base.Credentials[e.EngineSyncID] = e.CredentialPresent
+		base.Credentials[e.EngineSyncID] = e.CredentialPresent || e.CredentialOptional
 	}
 	return base
 }

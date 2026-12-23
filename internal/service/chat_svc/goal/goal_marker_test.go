@@ -54,7 +54,7 @@ func TestControllerForSession_GivenConversationID_ThenGoalRequestCarriesIt(t *te
 	sess := &chat_entity.Session{ID: 5, ConversationID: "conv-goal-1"}
 
 	_, req, release, err := c.controllerForSession(context.Background(), sess,
-		&agent_entity.Agent{ID: 7}, &engine_profile_entity.Backend{
+		&agent_entity.Agent{ID: 7, UIEnabled: true}, &engine_profile_entity.Backend{
 			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: string(engine_profile_entity.TypeCodex),
 			},
@@ -62,4 +62,5 @@ func TestControllerForSession_GivenConversationID_ThenGoalRequestCarriesIt(t *te
 	require.NoError(t, err)
 	defer release()
 	assert.Equal(t, "conv-goal-1", req.ConversationID)
+	assert.True(t, req.UIEnabled, "与这条会话的轮次按同样的方式启动进程")
 }

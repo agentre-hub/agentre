@@ -154,13 +154,31 @@ func (h chatGoalHost) AttachGateway(ctx context.Context, sess *chat_entity.Sessi
 		return err
 	}
 	req.GatewayURL, req.GatewayToken = url, token
+	h.s.meterGatewayUsage(ctx, sess, req.Backend, goalSpender(ctx, sess, *req))
+	return nil
+}
+
+// FollowGoal 订阅进程在轮次之间花掉的用量。远端执行的不走:那台 agentred 自己订阅。
+func (h chatGoalHost) FollowGoal(
+	ctx context.Context, sess *chat_entity.Session, runner agentruntime.GoalController,
+	req agentruntime.GoalRequest, g *agentruntime.Goal,
+) {
+	src, ok := runner.(agentruntime.SubagentActivitySource)
+	if !ok || g == nil || g.ProcessID == 0 {
+		return
+	}
+	by := userTurnAttribution(sess, req.Backend, goalSpender(ctx, sess, req))
+	h.s.startSubagentActivityWatcher(sess.ID, g.ProcessID, req.Backend, src, &by)
+}
+
+// goalSpender 是目标自己开的轮次花掉的 token 记在谁名下,写成 userTurnAttribution 认的样子。
+func goalSpender(ctx context.Context, sess *chat_entity.Session, req agentruntime.GoalRequest) agentruntime.RunRequest {
 	// 失败已由 projectsync 记日志;项目标识留空。
 	projectSyncID, _ := projectsync.OfSession(ctx, sess)
-	h.s.meterGatewayUsage(ctx, sess, req.Backend, agentruntime.RunRequest{
-		AgentSyncID: req.AgentSyncID, ProjectSyncID: projectSyncID,
-		Provider: req.Provider, Effective: req.Effective, GatewayToken: token,
-	})
-	return nil
+	return agentruntime.RunRequest{
+		Backend: req.Backend, AgentSyncID: req.AgentSyncID, ProjectSyncID: projectSyncID,
+		Provider: req.Provider, Effective: req.Effective, GatewayToken: req.GatewayToken,
+	}
 }
 
 func (h chatGoalHost) ResolveSessionCwd(

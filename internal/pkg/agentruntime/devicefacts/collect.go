@@ -110,7 +110,7 @@ func Collect(ctx context.Context, src Sources) (syncwire.DeviceFactsReport, erro
 				status, at = src.LastConnection(e)
 			}
 			report.ServiceEngines = append(report.ServiceEngines, syncwire.ServiceEngineFact{
-				EngineSyncID: e.SyncID, Runtime: e.Runtime, CredentialPresent: present,
+				EngineSyncID: e.SyncID, Runtime: e.Runtime, CredentialPresent: present, CredentialOptional: credentialOptional(e),
 				LastConnection: status, LastConnectionAt: at,
 			})
 		}

@@ -330,6 +330,8 @@ type GoalParams struct {
 	// key 从自家目录解析，wire 永不携带 APIKey / BaseURL / Provider 行正文。
 	LLMProviderKey string `json:"llmProviderKey,omitempty"`
 	LLMModelKey    string `json:"llmModelKey,omitempty"`
+	// UIEnabled 与 RunParams 同形同义;nil = 跟随对端认得的 Agent 设置。
+	UIEnabled *bool `json:"uiEnabled,omitempty"`
 }
 
 type GoalResult struct {

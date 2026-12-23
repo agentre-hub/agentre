@@ -57,6 +57,8 @@ type appInbound struct {
 	ID     json.RawMessage
 	Method string
 	Params json.RawMessage
+	// Call 是一条用量通知结算出来的调用;没有可记的为 nil。
+	Call *ModelCall
 }
 
 type appClient struct {
@@ -283,10 +285,13 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 	if len(msg.ID) == 0 && c.tryHandleSessionNotification(msg.Method, msg.Params) {
 		return true
 	}
-	if len(msg.ID) == 0 && c.usage.observeNotification(msg.Method, msg.Params) {
-		return true
-	}
 	in := appInbound{Kind: appInboundNotification, Method: msg.Method, Params: append(json.RawMessage(nil), msg.Params...)}
+	if len(msg.ID) == 0 {
+		var taken bool
+		if in.Call, taken = c.usage.observeNotification(msg.Method, msg.Params); taken {
+			return true
+		}
+	}
 	if len(msg.ID) > 0 {
 		in.Kind = appInboundRequest
 		in.ID = append(json.RawMessage(nil), msg.ID...)

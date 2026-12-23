@@ -101,10 +101,12 @@ func (s *Stream) handleInbound(ctx context.Context, in appInbound, preSeen map[s
 	if in.Method == appMethodTurnStarted {
 		s.adoptStartedTurn(n)
 	}
-	if !s.ownsNotification(n) {
-		if in.Method == appMethodThreadTokenUsageUpdated && n.ThreadID == s.SessionID() {
-			s.tracker().seed(n.ThreadID, n.Usage)
-		}
+	owned := s.ownsNotification(n)
+	if in.Call != nil && (!owned || (s.state != nil && s.state.Terminal())) {
+		// 已经结算、但不再属于这一轮显示的内容:照样交出去记账。
+		s.tracker().push(*in.Call)
+	}
+	if !owned {
 		return false
 	}
 	if s.state != nil && s.state.Terminal() {
@@ -135,7 +137,7 @@ func (s *Stream) handleInbound(ctx context.Context, in appInbound, preSeen map[s
 			SessionID:     s.SessionID(),
 			Usage:         usage,
 			ContextWindow: s.currentContextWindow(),
-			Call:          s.accountUsage(n),
+			Call:          in.Call,
 			Raw:           in.Params,
 		})
 	case appMethodTurnPlanUpdated:

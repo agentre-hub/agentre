@@ -1875,6 +1875,10 @@ public nonisolated struct Agentre_Wire_DeviceServiceEngineFact: Sendable {
   /// Whether this machine holds the credential; never the value.
   public var credentialPresent: Bool = false
 
+  /// Whether the engine can run without one: a hermes serve on this machine's own
+  /// loopback address does not require a login.
+  public var credentialOptional: Bool = false
+
   /// This machine's most recent connection to the engine's endpoint:
   /// "succeeded" / "failed" / "never" (kept in memory, "never" after a restart).
   public var lastConnection: String = String()
@@ -3958,6 +3962,25 @@ public nonisolated struct Agentre_Wire_RuntimeGoalRequest: @unchecked Sendable {
   public var cliPath: String {
     get {_storage._cliPath}
     set {_uniqueStorage()._cliPath = newValue}
+  }
+
+  /// Same meaning as on RuntimeRunRequest. A goal starts turns on the CLI process
+  /// the session's own turns use, so it has to be launched the same way.
+  public var uiEnabled: Bool {
+    get {_storage._uiEnabled ?? false}
+    set {_uniqueStorage()._uiEnabled = newValue}
+  }
+  /// Returns true if `uiEnabled` has been explicitly set.
+  public var hasUiEnabled: Bool {_storage._uiEnabled != nil}
+  /// Clears the value of `uiEnabled`. Subsequent reads from it will return its default value.
+  public mutating func clearUiEnabled() {_uniqueStorage()._uiEnabled = nil}
+
+  /// Same meaning as on RuntimeRunRequest, attached over a direct (LAN) connection
+  /// only; the agentred keeps them until the process running the goal exits.
+  /// Secrets — never log or persist them.
+  public var providerLeases: [Agentre_Wire_ProviderLease] {
+    get {_storage._providerLeases}
+    set {_uniqueStorage()._providerLeases = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -13429,7 +13452,7 @@ nonisolated extension Agentre_Wire_DeviceACPEngineFact: SwiftProtobuf.Message, S
 
 nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceServiceEngineFact"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}engine_sync_id\0\u{1}runtime\0\u{3}credential_present\0\u{3}last_connection\0\u{3}last_connection_at_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}engine_sync_id\0\u{1}runtime\0\u{3}credential_present\0\u{3}last_connection\0\u{3}last_connection_at_ms\0\u{3}credential_optional\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13442,6 +13465,7 @@ nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Messag
       case 3: try { try decoder.decodeSingularBoolField(value: &self.credentialPresent) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.lastConnection) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.lastConnectionAtMs) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.credentialOptional) }()
       default: break
       }
     }
@@ -13463,6 +13487,9 @@ nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Messag
     if self.lastConnectionAtMs != 0 {
       try visitor.visitSingularInt64Field(value: self.lastConnectionAtMs, fieldNumber: 5)
     }
+    if self.credentialOptional != false {
+      try visitor.visitSingularBoolField(value: self.credentialOptional, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13470,6 +13497,7 @@ nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Messag
     if lhs.engineSyncID != rhs.engineSyncID {return false}
     if lhs.runtime != rhs.runtime {return false}
     if lhs.credentialPresent != rhs.credentialPresent {return false}
+    if lhs.credentialOptional != rhs.credentialOptional {return false}
     if lhs.lastConnection != rhs.lastConnection {return false}
     if lhs.lastConnectionAtMs != rhs.lastConnectionAtMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -17016,7 +17044,7 @@ nonisolated extension Agentre_Wire_RuntimeRunResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeGoalRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}ui_enabled\0\u{3}provider_leases\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -17032,6 +17060,8 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
     var _agentSyncID: String = String()
     var _engineProfile: Agentre_Wire_EngineProfile? = nil
     var _cliPath: String = String()
+    var _uiEnabled: Bool? = nil
+    var _providerLeases: [Agentre_Wire_ProviderLease] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -17055,6 +17085,8 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
       _agentSyncID = source._agentSyncID
       _engineProfile = source._engineProfile
       _cliPath = source._cliPath
+      _uiEnabled = source._uiEnabled
+      _providerLeases = source._providerLeases
     }
   }
 
@@ -17086,6 +17118,8 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
         case 12: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._uiEnabled) }()
+        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._providerLeases) }()
         default: break
         }
       }
@@ -17137,6 +17171,12 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
       if !_storage._cliPath.isEmpty {
         try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 13)
       }
+      try { if let v = _storage._uiEnabled {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
+      } }()
+      if !_storage._providerLeases.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._providerLeases, fieldNumber: 15)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -17159,6 +17199,8 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
         if _storage._agentSyncID != rhs_storage._agentSyncID {return false}
         if _storage._engineProfile != rhs_storage._engineProfile {return false}
         if _storage._cliPath != rhs_storage._cliPath {return false}
+        if _storage._uiEnabled != rhs_storage._uiEnabled {return false}
+        if _storage._providerLeases != rhs_storage._providerLeases {return false}
         return true
       }
       if !storagesAreEqual {return false}

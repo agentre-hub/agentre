@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
@@ -44,6 +45,9 @@ type activeTurn struct {
 	token     atomic.Uint64
 
 	abortRequested atomic.Bool
+	// aborted wakes a turn that is waiting for a follow-up: Hermes runs nothing
+	// then, so an interrupt produces no terminal frame.
+	aborted chan struct{}
 	// usage is owned by the drain goroutine.
 	usage *usageMeter
 
@@ -66,6 +70,7 @@ type activeTurn struct {
 func newActiveTurn(sess Session, sessionID int64, liveSID string) *activeTurn {
 	return &activeTurn{
 		sess: sess, sessionID: sessionID, liveSID: liveSID,
+		aborted:   make(chan struct{}, 1),
 		out:       make(chan agentruntime.Event, 32),
 		approvals: map[string]*approvalState{},
 		asks:      map[string]*askState{},
@@ -245,13 +250,39 @@ func mapResumeError(err error) error {
 }
 
 // drainTurn consumes the gateway event stream until the terminal frame, a
-// process death, or ctx cancellation. It owns the per-turn usage meter and the
-// final-text fallback; the translator stays stateless.
+// process death, or ctx cancellation. A message that completes while background
+// subagents still owe their results is not terminal (see followUps). It owns the
+// per-turn usage meter and the final-text fallback; the translator stays stateless.
 func drainTurn(ctx context.Context, sess Session, out chan<- agentruntime.Event, result *agentruntime.RunResult, active *activeTurn) {
-	var textSeen bool
+	// textSeen is per message; textBreak separates a follow-up from the text before it.
+	var textSeen, textBreak bool
+	var follow followUps
+	// waiting: the message is complete, the turn is not. Only then can the grace
+	// period or a stop end it here.
+	var waiting bool
+	var grace <-chan time.Time
+	var aborted <-chan struct{}
+	emitText := func(text string) {
+		if textBreak {
+			text = "\n\n" + text
+		}
+		textSeen, textBreak = true, false
+		out <- agentruntime.TextDelta{Text: text}
+	}
 	finish := func() { result.Usage = active.usage.total() }
 	for {
 		select {
+		case <-grace:
+			logger.Ctx(ctx).Info("hermes.Runtime: background subagents finished without a follow-up; ending the turn",
+				zap.Int64("sessionID", active.sessionID))
+			out <- agentruntime.Done{}
+			finish()
+			return
+		case <-aborted:
+			result.StopErr = agentruntime.ErrAborted
+			active.expirePending()
+			finish()
+			return
 		case <-ctx.Done():
 			if active.abortRequested.Load() {
 				result.StopErr = agentruntime.ErrAborted
@@ -300,25 +331,42 @@ func drainTurn(ctx context.Context, sess Session, out chan<- agentruntime.Event,
 					result.Model = snapshot.Model
 				}
 			}
-			if ev.Kind == EventSubagentComplete {
+			switch ev.Kind {
+			case EventSubagentStart:
+				follow.started(ev.Payload)
+			case EventSubagentComplete:
 				if report := active.usage.subagent(ev.Payload); len(report.Entries) > 0 {
 					out <- report
+				}
+				follow.finished(ev.Payload)
+				if waiting {
+					grace = follow.grace()
+				}
+			case EventMessageStart:
+				if waiting {
+					follow.reentered()
+					waiting, grace, aborted = false, nil, nil
+					textSeen, textBreak = false, textBreak || textSeen
 				}
 			}
 			terminal := ev.Kind == EventMessageComplete || ev.Kind == EventError
 			if ev.Kind == EventMessageComplete && !textSeen {
 				if text := messageCompleteText(ev.Payload); text != "" {
-					out <- agentruntime.TextDelta{Text: text}
-					textSeen = true
+					emitText(text)
 				}
+			}
+			if ev.Kind == EventMessageComplete && stopErr == nil && follow.pending() {
+				terminal = false
+				waiting, grace, aborted = true, follow.grace(), active.aborted
 			}
 			if terminal {
 				// Unanswered cards expire before the turn's terminal event.
 				active.expirePending()
 			}
 			for _, e := range events {
-				if _, isText := e.(agentruntime.TextDelta); isText {
-					textSeen = true
+				if d, isText := e.(agentruntime.TextDelta); isText {
+					emitText(d.Text)
+					continue
 				}
 				out <- e
 			}
@@ -376,6 +424,10 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 			return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
 		}
 		return agentruntime.AbortOutcome{}, err
+	}
+	select {
+	case a.aborted <- struct{}{}:
+	default:
 	}
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
 }

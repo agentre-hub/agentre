@@ -280,6 +280,34 @@ func TestRuntimeUsage_GoalStartedTurnsAreBookedWithoutARun(t *testing.T) {
 	}, book.await(t, "g1")["g1"])
 }
 
+// Given Codex 用自己的登录(不经本机代理)、会话还没有跑过一轮, When 设置目标让它自己开轮, Then
+// 它报出的用量记到这条会话,进程按 Agent 的设置启动。
+func TestRuntimeUsage_GoalOnTheCLIsOwnLoginIsBooked(t *testing.T) {
+	rt := activityRT{fullRT: &fullRT{}, activity: make(chan agentruntime.SubagentActivity, 1)}
+	rt.setGoalFn = func(req agentruntime.GoalRequest) (*agentruntime.Goal, error) {
+		return &agentruntime.Goal{ThreadID: "th", ProcessID: 4}, nil
+	}
+	rt.activity <- agentruntime.SubagentActivity{Events: events(spent("goal"))}
+	close(rt.activity)
+	book := newUsageBook()
+	_, h := usageHandlers(t, rt, book, nil)
+	be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: "codex"}}
+	objective, uiOff := "ship it", false
+	_, err := h.SetGoal(pairedConnContext(t), &agentrewire.RuntimeGoalRequest{
+		EngineProfile: engineProfileProto(t, be), ConversationId: convID(307), AgentSyncId: "agent-s",
+		Objective: &objective, UiEnabled: &uiOff,
+	})
+	require.NoError(t, err)
+
+	got := book.await(t, "goal")["goal"]
+	assert.Equal(t, convID(307), got.ConversationID)
+	assert.Equal(t, "agent-s", got.AgentSyncID)
+	assert.Equal(t, "codex", got.BackendType)
+	assert.Empty(t, got.ProviderKey)
+	require.Len(t, rt.setGoalCalls, 1)
+	assert.False(t, rt.setGoalCalls[0].req.UIEnabled)
+}
+
 // Given 一轮没有人再看(agentred 收尾时到的自主续轮), When 事件流被抽干, Then 里面的用量照记。
 func TestRuntimeUsage_AbandonedStreamsStillBookWhatTheySpent(t *testing.T) {
 	turns := newScriptedTurns(1)

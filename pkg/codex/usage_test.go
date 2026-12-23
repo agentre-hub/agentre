@@ -209,3 +209,107 @@ func TestUsage_ChildThreadOutlivingTheTurnIsDeliveredBySession(t *testing.T) {
 	assert.True(t, calls[0].Subagent)
 	assert.Empty(t, sess.TakeChildCalls(), "取走之后不再交出")
 }
+
+func turnStarted(turnID string) map[string]any {
+	return map[string]any{"method": "turn/started", "params": map[string]any{
+		"threadId": "thread-main", "turn": map[string]any{"id": turnID},
+	}}
+}
+
+// 目标会让 codex 自己开轮:没有 Stream 在读,用量也要当场交得出来,不等下一轮补。
+func TestUsage_GivenATurnTheCLIStartedItself_ThenItsUsageIsDeliveredBySession(t *testing.T) {
+	sess := usageSession(t, []map[string]any{
+		turnStarted("goal-1"),
+		usageFrame("thread-main", "goal-1", breakdown(3000, 1000, 0, 90), breakdown(2000, 1000, 0, 40)),
+		usageFrame("thread-main", "goal-1", breakdown(3000, 1000, 0, 90), breakdown(2000, 1000, 0, 40)), // 重发
+		usageFrame("thread-main", "goal-1", breakdown(5500, 3000, 0, 120), breakdown(2500, 2000, 0, 30)),
+		turnDone("goal-1"),
+	}, []map[string]any{
+		turnStarted("turn-1"),
+		usageFrame("thread-main", "turn-1", breakdown(1000, 0, 0, 50), breakdown(1000, 0, 0, 50)),
+		turnDone("turn-1"),
+	})
+	// 上一轮的 Stream 可能还没读完就到了,那时由它一并交出。
+	main, calls, _ := runTurn(t, sess)
+	require.Len(t, main, 1)
+
+	require.Eventually(t, func() bool {
+		calls = append(calls, sess.TakeChildCalls()...)
+		return len(calls) == 2
+	}, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, usage.Tokens{Input: 1000, CacheRead: 1000, Output: 40}, calls[0].Tokens)
+	assert.Equal(t, usage.Tokens{Input: 500, CacheRead: 2000, Output: 30}, calls[1].Tokens)
+	for _, c := range calls {
+		assert.False(t, c.Subagent)
+		assert.Equal(t, "gpt-main", c.Model)
+	}
+}
+
+// 恢复会话时重发的上一轮用量不是现在花的:没有 Stream 在读时同样不记。
+func TestUsage_GivenAReplayWithNoTurnRunning_ThenNothingIsDelivered(t *testing.T) {
+	sess := usageSession(t, []map[string]any{
+		usageFrame("thread-main", "turn-old", breakdown(90000, 80000, 0, 4000), breakdown(5000, 4000, 0, 200)),
+		turnStarted("goal-1"),
+		usageFrame("thread-main", "goal-1", breakdown(92000, 81000, 0, 4100), breakdown(2000, 1000, 0, 100)),
+	}, []map[string]any{turnDone("turn-1")})
+	_, calls, _ := runTurn(t, sess)
+
+	require.Eventually(t, func() bool {
+		calls = append(calls, sess.TakeChildCalls()...)
+		return len(calls) > 0
+	}, 5*time.Second, 5*time.Millisecond)
+	require.Len(t, calls, 1)
+	assert.Equal(t, usage.Tokens{Input: 1000, CacheRead: 1000, Output: 100}, calls[0].Tokens)
+}
+
+// 目标自己开的轮次没有 Stream 在读:它的内容不能攒到下一轮,被当成用户那句话的回复。
+func TestStream_GivenATurnTheCLIStartedItselfBefore_ThenTheNextTurnShowsOnlyItsOwnReply(t *testing.T) {
+	delta := func(turnID, text string) map[string]any {
+		return map[string]any{"method": "item/agentMessage/delta", "params": map[string]any{
+			"threadId": "thread-main", "turnId": turnID, "itemId": "m-" + turnID, "delta": text}}
+	}
+	goalDone := make(chan struct{})
+	runner := &fakeAppServerRunner{t: t}
+	runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
+		sc := bufio.NewScanner(h.stdinR)
+		respondAppServerInit(t, h, sc)
+		respondRPC(h, readRPCReq(t, sc), map[string]any{"thread": map[string]any{"id": "thread-main"}})
+		respondRPC(h, readRPCReq(t, sc), map[string]any{"turn": map[string]any{"id": "turn-1"}})
+		h.send(turnDone("turn-1"))
+		total := breakdown(1000, 0, 0, 50)
+		for _, f := range []map[string]any{
+			turnStarted("goal-1"), delta("goal-1", "GOAL"), usageFrame("thread-main", "goal-1", total, total), turnDone("goal-1"),
+		} {
+			h.send(f)
+		}
+		req := readRPCReq(t, sc)
+		<-goalDone
+		respondRPC(h, req, map[string]any{"turn": map[string]any{"id": "turn-2"}})
+		h.send(turnStarted("turn-2"))
+		h.send(delta("turn-2", "TWO"))
+		h.send(turnDone("turn-2"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sess, err := New(WithAppServerRunnerForTesting(runner)).OpenSession(ctx)
+	require.NoError(t, err)
+	defer func() { _ = sess.Close(context.Background()) }()
+	// 目标的用量帧读到了,它前面的内容帧也就到了。上一轮的 Stream 可能还没读完,那时由它一并交出。
+	_, calls, _ := runTurn(t, sess)
+	require.Eventually(t, func() bool {
+		calls = append(calls, sess.TakeChildCalls()...)
+		return len(calls) == 1
+	}, 5*time.Second, 5*time.Millisecond)
+	close(goalDone)
+
+	stream, err := sess.Stream(ctx, "two")
+	require.NoError(t, err)
+	var text string
+	for stream.Next() {
+		if ev := stream.Event(); ev.Kind == EventTextDelta {
+			text += ev.Text
+		}
+	}
+	require.NoError(t, stream.Err())
+	assert.Equal(t, "TWO", text)
+}

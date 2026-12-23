@@ -54,8 +54,8 @@ type AgentEvent struct {
 	Duration time.Duration
 }
 
-// maxUnclaimedAgentEvents 是还没见到派出它的那次调用时,一个线程最多攒下的事件数。两者相差
-// 几毫秒;一直等不到的(恢复会话之后继续跑的旧子代理)不能无限攒下去。
+// maxUnclaimedAgentEvents 是还没有哪一轮认领时,一个线程最多攒下的事件数。认领只差几毫秒;一直
+// 等不到的(恢复会话之后继续跑的旧子代理、目标自己开的轮次派出的)不能无限攒下去。
 const maxUnclaimedAgentEvents = 256
 
 // agentRuns 跟踪一个 app-server 进程里的子代理。子线程的通知与主线的分开推送,而且主轮结束后
@@ -311,7 +311,7 @@ func (a *agentRuns) emit(r *agentRun, kind EventKind, tool *ToolEvent) {
 		notify(a.lateSignal)
 		return
 	}
-	if r.CallID == "" && len(r.pending) >= maxUnclaimedAgentEvents {
+	if r.owner == nil && len(r.pending) >= maxUnclaimedAgentEvents {
 		return
 	}
 	r.pending = append(r.pending, ev)

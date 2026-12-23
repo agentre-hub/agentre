@@ -31,6 +31,8 @@ export type DeviceServiceEngineFactDTO = {
   engine_sync_id: string;
   runtime: string;
   credential_present: boolean;
+  /** 没有凭据也能跑（本机回环地址上的 Hermes serve）。 */
+  credential_optional?: boolean;
   /** succeeded / failed / never。 */
   last_connection: string;
   last_connection_at?: number;

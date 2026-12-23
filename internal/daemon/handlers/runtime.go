@@ -1417,7 +1417,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		// desktop 执行；已登录 agentred 的本机插件服务已直接追加，不走桌面隧道改写。
 		MCPServers:     mcpServers,
 		EnabledPlugins: enabledPluginsForDaemon(bt, request.GetEnabledPlugins()),
-		UIEnabled:      h.resolveUIEnabled(bt, request),
+		UIEnabled:      h.resolveUIEnabled(bt, request.UiEnabled, request.GetAgentSyncId()),
 	}
 	if piPreparer != nil {
 		// PermissionMode carries only the remote transport generation owner for
@@ -3226,10 +3226,11 @@ func (h *RuntimeHandlers) lifecycleRunning(ctx context.Context, peer devicefp.In
 }
 
 func (h *RuntimeHandlers) GetGoal(ctx context.Context, request *agentrewire.RuntimeGoalRequest) (*agentrewire.RuntimeGoalResponse, error) {
-	g, req, err := h.resolveGoalController(ctx, request)
+	g, req, release, err := h.resolveGoalController(ctx, request)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	goal, err := g.GetGoal(ctx, req)
 	if err != nil {
 		return nil, err
@@ -3242,22 +3243,31 @@ func (h *RuntimeHandlers) SetGoal(ctx context.Context, request *agentrewire.Runt
 	if err := agentruntime.AdmitTurn(); err != nil {
 		return nil, err
 	}
-	g, req, err := h.resolveGoalController(ctx, request)
+	g, req, release, err := h.resolveGoalController(ctx, request)
 	if err != nil {
 		return nil, err
 	}
+	kept := false
+	defer func() {
+		if !kept {
+			release()
+		}
+	}()
 	goal, err := g.SetGoal(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	h.followGoal(ctx, request, g, &req, goal, release)
+	kept = true
 	return &agentrewire.RuntimeGoalResponse{Goal: protowire.GoalToProto(goal)}, nil
 }
 
 func (h *RuntimeHandlers) ClearGoal(ctx context.Context, request *agentrewire.RuntimeGoalRequest) (*agentrewire.RuntimeGoalClearResponse, error) {
-	g, req, err := h.resolveGoalController(ctx, request)
+	g, req, release, err := h.resolveGoalController(ctx, request)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	cleared, err := g.ClearGoal(ctx, req)
 	if err != nil {
 		return nil, err
@@ -3265,20 +3275,23 @@ func (h *RuntimeHandlers) ClearGoal(ctx context.Context, request *agentrewire.Ru
 	return &agentrewire.RuntimeGoalClearResponse{Cleared: cleared}, nil
 }
 
-func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrewire.RuntimeGoalRequest) (agentruntime.GoalController, agentruntime.GoalRequest, error) {
+func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrewire.RuntimeGoalRequest) (
+	_ agentruntime.GoalController, _ agentruntime.GoalRequest, release func(), err error,
+) {
+	release = func() {}
 	req, err := protowire.GoalRequestToDomain(p)
 	if err != nil {
-		return nil, agentruntime.GoalRequest{}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
 	req.SessionID = runtimeSessionID(p.GetConversationId())
 	// goal 也按会话键落到 backend 的会话表上(codex 的 goalSession 走的正是
 	// r.active[sessionID] / sessionKey(sessionID)),所以同样要折成进程内会话键。
 	if err := ErrInvalidConversationID(p.GetConversationId()); err != nil {
-		return nil, agentruntime.GoalRequest{}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
 	peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(p.GetPeerFingerprint()), h.deps.LoggedInAccountID)
 	if err != nil {
-		return nil, agentruntime.GoalRequest{}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
 	if req.Backend != nil {
 		// goal 与 run 共用同一个解析器:空壳 goal 同样按会话钉住的配置跑,解不出来就
@@ -3287,27 +3300,67 @@ func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrew
 		engineProfile, rerr := h.resolveTurnEngineProfile(ctx, peer, p.GetConversationId(), req.Backend, "",
 			p.GetAgentSyncId(), turnEngineProfile{}, false)
 		if rerr != nil {
-			return nil, agentruntime.GoalRequest{}, rerr
+			return nil, agentruntime.GoalRequest{}, nil, rerr
 		}
 		applyTurnEngineProfile(req.Backend, engineProfile)
+		req.UIEnabled = h.resolveUIEnabled(engine_profile_entity.BackendType(req.Backend.Type), p.UiEnabled, p.GetAgentSyncId())
+		// 桌面端直连时随目标附带的租约,在解析供应商之前交给租约缓存。与 Run 分开持有:一轮收尾
+		// 会放掉它那一份,而目标还在跑。
+		attached := runLeasesFromProto(peerFingerprint(ctx), p.GetProviderLeases())
+		if h.deps.RunLeases != nil && len(attached) > 0 {
+			release = h.deps.RunLeases.Attach("goal:"+p.GetConversationId(), attached)
+			defer func() {
+				if err != nil {
+					release()
+				}
+			}()
+		}
 		if err := h.hydrateGoalTarget(ctx, h.newEmitterFor(ctx, p.GetConversationId(), peer), &req, p.GetLlmProviderKey(), p.GetLlmModelKey()); err != nil {
-			return nil, agentruntime.GoalRequest{}, err
+			return nil, agentruntime.GoalRequest{}, nil, err
 		}
 		rt := h.lookupRuntimeByType(engine_profile_entity.BackendType(req.Backend.Type))
 		if rt == nil {
-			return nil, agentruntime.GoalRequest{}, agentruntime.ErrNoActiveTurn
+			return nil, agentruntime.GoalRequest{}, nil, agentruntime.ErrNoActiveTurn
 		}
 		g, ok := rt.(agentruntime.GoalController)
 		if !ok {
-			return nil, agentruntime.GoalRequest{}, agentruntime.ErrUnsupported
+			return nil, agentruntime.GoalRequest{}, nil, agentruntime.ErrUnsupported
 		}
-		return g, req, nil
+		return g, req, release, nil
 	}
-	g, _, err := resolveSessionCapability[agentruntime.GoalController](ctx, h, p.GetConversationId(), devicefp.Initiator(p.GetPeerFingerprint()))
+	var g agentruntime.GoalController
+	g, _, err = resolveSessionCapability[agentruntime.GoalController](ctx, h, p.GetConversationId(), devicefp.Initiator(p.GetPeerFingerprint()))
 	if err != nil {
-		return nil, agentruntime.GoalRequest{}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
-	return g, req, nil
+	return g, req, release, nil
+}
+
+// followGoal 接住跑目标的进程:它自己开的轮次没有对应的 Run,用量在这里认到会话上;附带的租约
+// 留到这个进程退出。runtime 不报进程时没有可等的,租约当场放掉。
+func (h *RuntimeHandlers) followGoal(
+	ctx context.Context, p *agentrewire.RuntimeGoalRequest, g agentruntime.GoalController,
+	req *agentruntime.GoalRequest, goal *agentruntime.Goal, release func(),
+) {
+	if goal == nil || goal.ProcessID == 0 || req.Backend == nil {
+		release()
+		return
+	}
+	if rt, ok := g.(agentruntime.Runtime); ok {
+		// 对端已在 resolveGoalController 里认过。
+		if peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(p.GetPeerFingerprint()), h.deps.LoggedInAccountID); err == nil {
+			em := h.newEmitterFor(ctx, p.GetConversationId(), peer)
+			h.followProcessUsage(em, rt, goal.ProcessID, goalUsageOwner(ctx, em, req))
+		}
+	}
+	if goal.Exited == nil {
+		release()
+		return
+	}
+	h.background.Go(func() {
+		<-goal.Exited
+		release()
+	})
 }
 
 // hydrateGoalTarget 按 wire 的 effective target（决策 11：goal 请求携带
@@ -3864,15 +3917,15 @@ func enabledPluginsForDaemon(bt engine_profile_entity.BackendType, requested map
 // resolveUIEnabled 决定本轮是否向支持画卡片的后端（Claude Code / Codex / Pi）开启画界面标记：
 // 不支持的后端恒为 false；请求显式携带 ui_enabled 时按请求取值；否则（控制台发起）取引擎快照
 // 中该成员的 ui_enabled，成员缺失时默认 true。
-func (h *RuntimeHandlers) resolveUIEnabled(bt engine_profile_entity.BackendType, request *agentrewire.RuntimeRunRequest) bool {
+func (h *RuntimeHandlers) resolveUIEnabled(bt engine_profile_entity.BackendType, requested *bool, agentSyncID string) bool {
 	if !agentruntime.SupportsUIMarker(bt) {
 		return false
 	}
-	if request != nil && request.UiEnabled != nil {
-		return request.GetUiEnabled()
+	if requested != nil {
+		return *requested
 	}
-	if request != nil && h.deps.MemberForSyncID != nil {
-		if agentSyncID := strings.TrimSpace(request.GetAgentSyncId()); agentSyncID != "" {
+	if h.deps.MemberForSyncID != nil {
+		if agentSyncID := strings.TrimSpace(agentSyncID); agentSyncID != "" {
 			if member, ok := h.deps.MemberForSyncID(agentSyncID); ok {
 				return member.UIEnabled
 			}

@@ -625,14 +625,16 @@ function EndpointsSection({
             <span
               className={cn(
                 "text-2xs",
-                e.credential_present
+                e.credential_present || e.credential_optional
                   ? "text-muted-foreground"
                   : "text-status-waiting-text",
               )}
             >
               {e.credential_present
                 ? t("devices.facts.credentialPresent")
-                : t("devices.facts.credentialMissing")}
+                : e.credential_optional
+                  ? t("devices.facts.credentialOptional")
+                  : t("devices.facts.credentialMissing")}
             </span>
             <span className="text-2xs text-muted-foreground">
               {e.last_connection === "succeeded"

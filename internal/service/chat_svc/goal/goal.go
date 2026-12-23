@@ -56,6 +56,10 @@ type Host interface {
 	// AttachGateway 给 req 带上这条会话连本机网关的常驻凭证(与 turn 同一个),并把经它的用量认到
 	// 会话上;不经本机网关的不动。goal 起的进程会留给后面的轮次用,不带它就一直绕过所选供应商。
 	AttachGateway(ctx context.Context, sess *chat_entity.Session, req *agentruntime.GoalRequest) error
+	// FollowGoal 在目标设好之后接住跑它的进程:目标让 CLI 自己开的轮次没有对应的用户轮,花掉的
+	// 用量要在这里认到会话上。
+	FollowGoal(ctx context.Context, sess *chat_entity.Session, runner agentruntime.GoalController,
+		req agentruntime.GoalRequest, goal *agentruntime.Goal)
 	// ResolveSessionCwd 解析这条会话的工作目录。
 	ResolveSessionCwd(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend) (string, error)
 	// RemoteLeaseFor 报告这一档是否跑在远端,以及它对应的本机配对行 ID。
@@ -327,6 +331,7 @@ func (c *Controller) controllerForSession(
 		// 跨机执行只认账号级同步标识：AgentID 是本机自增主键，两台桌面端同号会在
 		// 同一个 agentred 上共用 Agent 工作目录（remote.crossHostAgentID 据此压号）。
 		AgentSyncID: a.SyncID,
+		UIEnabled:   a.UIEnabled,
 	}
 	if err := c.host.AttachGateway(ctx, sess, &req); err != nil {
 		return nil, agentruntime.GoalRequest{}, release, err
@@ -357,5 +362,6 @@ func (c *Controller) setOnSession(
 			zap.Error(err))
 		return nil, func() {}, i18n.NewError(ctx, code.ChatGoalInternal)
 	}
+	c.host.FollowGoal(ctx, sess, controller, goalReq, goal)
 	return goal, release, nil
 }

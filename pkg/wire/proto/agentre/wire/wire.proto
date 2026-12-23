@@ -509,6 +509,9 @@ message DeviceServiceEngineFact {
   string runtime = 2;
   // Whether this machine holds the credential; never the value.
   bool credential_present = 3;
+  // Whether the engine can run without one: a hermes serve on this machine's own
+  // loopback address does not require a login.
+  bool credential_optional = 6;
   // This machine's most recent connection to the engine's endpoint:
   // "succeeded" / "failed" / "never" (kept in memory, "never" after a restart).
   string last_connection = 4;
@@ -1301,6 +1304,13 @@ message RuntimeGoalRequest {
   // only (no CLI is started for the request).
   EngineProfile engine_profile = 12;
   string cli_path = 13;
+  // Same meaning as on RuntimeRunRequest. A goal starts turns on the CLI process
+  // the session's own turns use, so it has to be launched the same way.
+  optional bool ui_enabled = 14;
+  // Same meaning as on RuntimeRunRequest, attached over a direct (LAN) connection
+  // only; the agentred keeps them until the process running the goal exits.
+  // Secrets — never log or persist them.
+  repeated ProviderLease provider_leases = 15;
 }
 message Goal {
   string thread_id = 1;
