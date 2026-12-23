@@ -148,6 +148,17 @@ func (t *turnRun) finalSaveOf(messageID int64) <-chan struct{} {
 	return t.persistedLocked()
 }
 
+// finalSaveOfCall 同 finalSaveOf,按工具调用问:仅当这一轮此刻那一行里发起过 toolCallID
+// 时交回信号。卡片还没落库、查不到它在哪条消息时用。
+func (t *turnRun) finalSaveOfCall(toolCallID string) <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.acc.HasToolUse(toolCallID) {
+		return nil
+	}
+	return t.persistedLocked()
+}
+
 // markPersisted 由 finalize 在收尾那一发落库之后调用一次。
 func (t *turnRun) markPersisted() {
 	t.mu.Lock()

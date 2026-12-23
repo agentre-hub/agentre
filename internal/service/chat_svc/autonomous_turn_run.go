@@ -91,6 +91,9 @@ type autonomousTurnRun struct {
 // 其余照旧立刻落行:真·自主续轮(background_task 等)是 CLI 真跑的一轮;带发起方标记的
 // 那一轮要先落用户行(R18);本地有派发时建下、还在飞的那一行时,补齐要立刻认领它
 // (adoptInFlightAssistant)。判不出有没有可认领的那一行时也照旧,失败处置归 open。
+//
+// 那一行属于本进程里一轮还没收尾的用户轮时不认领:它有主,那一轮自己会定稿它。远端先说完
+// 「这一轮结束」,紧跟着子代理的卡片改写,桌面端这时往往还在收尾。
 func (t *autonomousTurnRun) opensLazily(ctx context.Context) bool {
 	if t.at.Trigger != remote.TriggerCatchUp || t.prelude != nil || t.previews == nil {
 		return false
@@ -99,7 +102,11 @@ func (t *autonomousTurnRun) opensLazily(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	return !assistantRowStillInFlight(latest)
+	if !assistantRowStillInFlight(latest) {
+		return true
+	}
+	owner := t.svc.activeTurn(t.sessionID)
+	return owner != nil && owner.finalSaveOf(latest.ID) != nil
 }
 
 // open 落这一轮的消息行、翻 running、告诉前端开了一轮,并起第一个分段。交回 false 表示
