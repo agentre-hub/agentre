@@ -112,10 +112,11 @@ describe("surface profile CSP", () => {
     expect(outerCsp).toContain("frame-src about:;");
     expect(outerCsp).toContain("form-action 'none'");
 
-    // 插件自带页面与网页应用的外层策略不随声明的域名变化
+    // 插件自带页面同样如此；没有声明域名的页面与网页应用仍然全部不放行
     expect(
       buildFrameHtml("", { domains: ["https://api.example.com"] }).outerCsp,
-    ).toBe(buildOuterCsp());
+    ).toBe(buildOuterCsp(["https://api.example.com"]));
+    expect(buildFrameHtml("").outerCsp).toContain("connect-src 'none'");
   });
 
   it("keeps declared domains next to blob:", () => {

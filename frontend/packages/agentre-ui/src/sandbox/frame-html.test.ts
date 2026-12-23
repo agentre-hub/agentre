@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildFrameHtml,
   buildInnerCsp,
-  buildOuterCsp,
   SANDBOX_ATTRIBUTES,
   validateAllowedDomains,
 } from "./frame-html";
@@ -144,8 +143,10 @@ describe("buildFrameHtml two-layer isolation and CSP", () => {
     expect(built.innerCsp).toContain("font-src data: https://api.example.com");
     expect(built.innerCsp).not.toContain("bad.example.com");
 
-    // 外层 CSP 永远不放行外部域名
-    expect(buildOuterCsp()).not.toContain("api.example.com");
+    // 内层还受外层策略约束：外层放行同一批域名，且仍只能装 srcdoc
+    expect(built.outerCsp).toContain("connect-src https://api.example.com;");
+    expect(built.outerCsp).toContain("frame-src about:");
+    expect(built.outerCsp).not.toContain("bad.example.com");
     expect(buildInnerCsp()).toContain("connect-src 'none'");
   });
 

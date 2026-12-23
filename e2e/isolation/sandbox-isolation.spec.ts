@@ -106,3 +106,25 @@ test("Given a hostile page inside shared SandboxFrame, when it probes network, s
     await probe.close();
   }
 });
+
+test("Given a plugin page with one declared domain, when it fetches and then navigates itself, then only fetches to that domain get out", async ({
+  page,
+  context,
+}) => {
+  const reached: string[] = [];
+  await context.route("https://*.example.test/**", (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: "ok",
+    });
+  });
+
+  await page.goto(`/?domain=${encodeURIComponent("https://declared.example.test")}`);
+  const inner = page.frameLocator("iframe").frameLocator("#agentre-sandbox-inner");
+  await expect(inner.locator("#domain-result")).toHaveText("answered,blocked");
+  // 声明的域名只能用来取数据，页面不能把自己换成那个网站。
+  await page.waitForTimeout(600);
+  expect(reached).toEqual(["https://declared.example.test/x"]);
+});

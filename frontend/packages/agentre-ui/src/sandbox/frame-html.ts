@@ -110,9 +110,8 @@ function buildCsp(
 }
 
 /**
- * srcdoc 会继承上一层的策略，内层实际受两层共同约束：只写在内层的放行不生效。界面插件档
- * 因此在外层也写明；外层里只有可信中继脚本，且 `frame-src about:` 不变，内层仍不能把自己
- * 导航到外部地址。
+ * srcdoc 会继承上一层的策略，内层实际受两层共同约束：只写在内层的放行不生效，因此外层也要
+ * 写明。外层里只有可信中继脚本，且 `frame-src about:` 不变，内层仍不能把自己导航到外部地址。
  */
 export function buildOuterCsp(
   domains?: readonly string[],
@@ -508,9 +507,7 @@ export function buildFrameHtml(
   const allowedDomains = validateAllowedDomains(options.domains);
   const surface = options.surface;
   const cspOptions = { blobScripts: surface?.hasAssets };
-  const outerCsp = surface
-    ? buildOuterCsp(allowedDomains, cspOptions)
-    : buildOuterCsp();
+  const outerCsp = buildOuterCsp(allowedDomains, cspOptions);
   const innerCsp = buildInnerCsp(allowedDomains, cspOptions);
   const theme = normalizeSandboxTheme(options.theme);
   const themeStyle = buildThemeStyle(theme);

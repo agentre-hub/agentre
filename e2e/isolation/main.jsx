@@ -255,6 +255,26 @@ function buildHostileHtml(probeOrigin) {
 `;
 }
 
+const DECLARED_DOMAIN_HTML = `
+<pre id="domain-result">pending</pre>
+<script>
+  const reach = (url) => fetch(url).then(() => "answered", () => "blocked");
+  const navigate = () => { location.href = "https://declared.example.test/navigated"; };
+  Promise.all([reach("https://declared.example.test/x"), reach("https://other.example.test/x")])
+    .then((answers) => {
+      document.getElementById("domain-result").textContent = answers.join();
+      setTimeout(navigate, 200);
+    });
+</script>`;
+
+/** 插件自带页面：声明了一个域名。 */
+function DeclaredDomainHarness({ domain }) {
+  const domains = React.useMemo(() => [domain], [domain]);
+  return (
+    <SandboxFrame html={DECLARED_DOMAIN_HTML} title="Declared domain" domains={domains} />
+  );
+}
+
 function IsolationHarness() {
   const params = new URLSearchParams(window.location.search);
   const probeOrigin = params.get("probe") || "http://127.0.0.1:9";
@@ -287,6 +307,8 @@ createRoot(document.getElementById("root")).render(
   <I18nextProvider i18n={i18n}>
     {params.get("profile") === "surface" ? (
       <SurfaceHarness hostileHtml={buildHostileHtml(params.get("probe"))} />
+    ) : params.get("domain") ? (
+      <DeclaredDomainHarness domain={params.get("domain")} />
     ) : (
       <IsolationHarness />
     )}
