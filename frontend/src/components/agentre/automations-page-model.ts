@@ -612,7 +612,7 @@ export function isValidCronExpression(expr: string): boolean {
   const hour = expandCronField(fields[1], 0, 23);
   const dom = expandCronField(fields[2], 1, 31);
   const month = expandCronField(fields[3], 1, 12, MONTH_NAMES);
-  const dow = expandCronField(fields[4], 0, 7, DOW_NAMES);
+  const dow = expandCronField(fields[4], 0, 6, DOW_NAMES);
   if (!minute || !hour || !dom || !month || !dow) return false;
 
   // 至少存在一个「月 + 日」真实存在的组合（排除 2 月 30 日这类永不触发的表达式）。
