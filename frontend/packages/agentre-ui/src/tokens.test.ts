@@ -33,6 +33,62 @@ const GRAPHIC_MIN = 3;
  */
 const SURFACE_MIN = 1.08;
 
+/** 图里相邻两个系列在色觉缺陷模拟下的 OKLab 距离（×100）下限。 */
+const CVD_MIN = 8;
+/** Machado 2009 的完全型色觉缺陷矩阵，作用在线性 RGB 上。 */
+const CVD = {
+  protan: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deutan: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  tritan: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+};
+
+type Rgb = number[];
+
+const apply = (matrix: number[][], v: Rgb): Rgb =>
+  matrix.map((row) => row.reduce((sum, k, i) => sum + k * v[i], 0));
+
+/** 十六进制色值在某种色觉缺陷下看到的颜色，线性 RGB。 */
+function simulate(hex: string, matrix: number[][]): Rgb {
+  const linear = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return apply(matrix, linear).map((c) => Math.min(1, Math.max(0, c)));
+}
+
+function oklabDistance(a: Rgb, b: Rgb): number {
+  const oklab = (rgb: Rgb) =>
+    apply(
+      [
+        [0.2104542553, 0.793617785, -0.0040720468],
+        [1.9779984951, -2.428592205, 0.4505937099],
+        [0.0259040371, 0.7827717662, -0.808675766],
+      ],
+      apply(
+        [
+          [0.4122214708, 0.5363325363, 0.0514459929],
+          [0.2119034982, 0.6806995451, 0.1073969566],
+          [0.0883024619, 0.2817188376, 0.6299787005],
+        ],
+        rgb,
+      ).map(Math.cbrt),
+    );
+  const [p, q] = [oklab(a), oklab(b)];
+  return 100 * Math.hypot(...p.map((v, i) => v - q[i]));
+}
+
 const css = fs
   .readFileSync(TOKENS_CSS, "utf8")
   .replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1144,4 +1200,39 @@ describe("图片查看器的深色遮罩与亮前景", () => {
     expect(theme["--color-media-scrim"]).toBe("var(--media-scrim)");
     expect(theme["--color-media-foreground"]).toBe("var(--media-foreground)");
   });
+});
+
+describe.each([
+  ["Token 趋势：主线 primary / 子代理", "--usage-subagent"],
+  ["每日费用：供应商费用 primary / 未绑定供应商", "--usage-unbound"],
+])("用量图的两个系列（%s）", (_name, upper) => {
+  // 卡片是 5% 前景叠在内容页上（field-fill）。
+  it.each(THEMES)("%s（%s）两色对卡片都达非文字图形门槛", (_, __, get) => {
+    const t = get();
+    const card = mix(t["--foreground"], t["--sheet"], 0.05);
+    for (const name of ["--primary", upper]) {
+      expect(contrast(t[name], card), name).toBeGreaterThanOrEqual(GRAPHIC_MIN);
+    }
+  });
+
+  it.each(THEMES)("%s（%s）红、绿、蓝色弱下两色仍分得开", (_, __, get) => {
+    const t = get();
+    for (const [kind, matrix] of Object.entries(CVD)) {
+      expect(
+        oklabDistance(
+          simulate(t["--primary"], matrix),
+          simulate(t[upper], matrix),
+        ),
+        kind,
+      ).toBeGreaterThanOrEqual(CVD_MIN);
+    }
+  });
+});
+
+it("未绑定供应商不与子代理共用一个颜色", () => {
+  for (const [, , get] of THEMES) {
+    const t = get();
+    expect(t["--usage-unbound"]).toBeDefined();
+    expect(t["--usage-unbound"]).not.toBe(t["--usage-subagent"]);
+  }
 });

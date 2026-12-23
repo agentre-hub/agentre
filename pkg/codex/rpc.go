@@ -88,6 +88,8 @@ type appClient struct {
 	work          backgroundWork
 	// rawSink 若非 nil,readLoop 每读到一行原始 stdout 就同步回调一次。见 Client.rawSink。
 	rawSink func([]byte)
+	// usage 是这个进程的用量账,见 usageTracker。
+	usage *usageTracker
 }
 
 func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions, rawSink func([]byte)) (*appClient, error) {
@@ -106,6 +108,7 @@ func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions,
 		dispatchDone:  make(chan struct{}),
 		sessionEvents: orderedpipe.New[Event](),
 		rawSink:       rawSink,
+		usage:         newUsageTracker(),
 	}
 	go func() { _, _ = io.Copy(c.stderr, proc.Stderr()) }()
 	go c.dispatchIncoming()
@@ -250,6 +253,7 @@ scan:
 
 func (c *appClient) routeMessage(msg rpcMessage) bool {
 	if len(msg.ID) > 0 && msg.Method == "" {
+		c.usage.observeResponse(msg.Result)
 		key := strings.Trim(string(msg.ID), `"`)
 		c.pendingMu.Lock()
 		ch := c.pending[key]
@@ -270,6 +274,9 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 	}
 	c.work.observe(msg.Method, msg.Params)
 	if len(msg.ID) == 0 && c.tryHandleSessionNotification(msg.Method, msg.Params) {
+		return true
+	}
+	if len(msg.ID) == 0 && c.usage.observeNotification(msg.Method, msg.Params) {
 		return true
 	}
 	in := appInbound{Kind: appInboundNotification, Method: msg.Method, Params: append(json.RawMessage(nil), msg.Params...)}

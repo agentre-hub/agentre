@@ -38,6 +38,13 @@ func translate(ev pkgpi.Event) (events []agentruntime.Event, usage *provider.Usa
 			TotalInputTokens: u.PromptTokens + u.CachedTokens + u.CacheCreationTokens,
 			ContextWindow:    ev.ContextWindow,
 		})
+		if report, ok := usageOfMainCall(ev); ok {
+			events = append(events, report)
+		}
+	case pkgpi.EventCacheOnlyUsage:
+		if report, ok := usageOfMainCall(ev); ok {
+			events = append(events, report)
+		}
 	case pkgpi.EventContextWindow:
 		if ev.ContextWindow > 0 {
 			events = append(events, agentruntime.ContextWindowUpdated{Tokens: ev.ContextWindow})

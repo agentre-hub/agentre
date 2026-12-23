@@ -53,6 +53,7 @@ func (s *chatSvc) holdProcess(sessionID int64, pid agentruntime.ProcessID) func(
 //
 // 退出应用的收尾已经开始时什么都不做:不与收尾抢数据库,卡留给下次启动清理。
 func (s *chatSvc) settleExitedProcess(ctx context.Context, sessionID int64, pid agentruntime.ProcessID) {
+	s.usageByProcess.Delete(processWatcherKey{sessionID: sessionID, pid: pid})
 	if agentruntime.AdmitTurn() != nil {
 		logger.Ctx(ctx).Info("chat_svc.settleExitedProcess: app is shutting down; cards left for next startup",
 			zap.Int64("sessionId", sessionID), zap.Uint64("processId", uint64(pid)))

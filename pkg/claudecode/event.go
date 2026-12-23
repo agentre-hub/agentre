@@ -100,6 +100,13 @@ const (
 	//
 	// 与 usage / 正文增量同规矩:parent_tool_use_id 非空的子代理内部帧不产出。
 	EventContentBlockStart EventKind = "content_block_start"
+	// EventModelCall 主线一次模型调用结束,Event.ModelCall 携带它的真实用量。同一次调用
+	// 无论在输出流里出现几帧都只发一条;只有 Session 产出,磁盘转录(RecordDecoder)不产出
+	// —— 导入的历史不是新花掉的 token。
+	EventModelCall EventKind = "model_call"
+	// EventUsageTotals 会话到此刻的累计用量,Event.UsageTotals 携带。每条带得出累计值的收尾
+	// 帧发一条,排在 EventDone 之前;新会话开头另发一条空的。只有 Session 产出。
+	EventUsageTotals EventKind = "usage_totals"
 	// EventPromptSuggestion 来自 CLI 轮末异步发出的 prompt_suggestion 帧，
 	// Text 携带预测的下一条用户输入；经 Session.SessionEvents 投递，不归属任何 Turn。
 	EventPromptSuggestion EventKind = "prompt_suggestion"
@@ -218,6 +225,12 @@ type Event struct {
 
 	// EventDone 时填写最终 usage。
 	Usage provider.Usage
+
+	// EventModelCall 携带:这次主线调用的真实用量。
+	ModelCall *ModelCall
+
+	// EventUsageTotals 携带:会话的累计用量。
+	UsageTotals *UsageTotals
 
 	// EventInit / EventDone 时填写本轮 CLI 实际使用的模型 id（来自 system.init 帧）。
 	// 上游用它在不显式 --model 时回查模型 metadata（如 context window）。

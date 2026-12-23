@@ -98,7 +98,11 @@ func (p *partialText) reset() {
 //
 // parent_tool_use_id 非空的帧来自 Task/Agent 子代理内部 API call,整帧忽略(与 usage
 // 同规矩),它的正文仍由子代理自己的 merged assistant 帧承载。
-func parseStreamEventFrame(f rawFrame, sid string, p *partialText, remember func(*rawUsage)) []Event {
+//
+// calls 另外据同一帧记这次调用的真实用量(EventModelCall);nil 时不产出。
+func parseStreamEventFrame(
+	f rawFrame, sid, sessionModel string, p *partialText, calls *modelCalls, remember func(*rawUsage),
+) []Event {
 	if f.ParentToolUseID != "" || len(f.Event) == 0 {
 		return nil
 	}
@@ -106,6 +110,11 @@ func parseStreamEventFrame(f rawFrame, sid string, p *partialText, remember func
 	if err := json.Unmarshal(f.Event, &ev); err != nil {
 		return nil
 	}
+	return append(partialEvents(ev, sid, p, remember), calls.onStreamEvent(ev, f.UUID, sid, sessionModel)...)
+}
+
+// partialEvents 是 parseStreamEventFrame 里面向界面的那一半:正文增量、计时与上下文占用。
+func partialEvents(ev rawStreamEvent, sid string, p *partialText, remember func(*rawUsage)) []Event {
 	switch ev.Type {
 	case "message_start":
 		p.noteMessageStart(ev.Message.ID)

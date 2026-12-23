@@ -111,3 +111,21 @@ func TestDecodeAccountChannelFrameAutomationInboxEmptyList(t *testing.T) {
 	require.Zero(t, frame.Version)
 	require.Empty(t, frame.DeviceFingerprints)
 }
+
+// 账号用量有更新只要求打开着的页面重读，不带数据。
+func TestDecodeAccountChannelFrameUsageUpdated(t *testing.T) {
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountUsageUpdated{
+				AccountUsageUpdated: &agentrewire.AccountUsageUpdated{},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	frame, known, err := syncwire.DecodeAccountChannelFrame(payload)
+
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, syncwire.AccountChannelFrame{Type: syncwire.AccountChannelUsageUpdated}, frame)
+}

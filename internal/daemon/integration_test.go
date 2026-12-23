@@ -3921,6 +3921,7 @@ func (m *memCursor) SaveCursor(_ context.Context, sessionID int64, fp devicefp.C
 // 重连端口(重新 auth.connect 一条同设备连接,与真桌面端连接池重拨走的是同一条路)。
 func (r *pairedTestRig) durableRunner(
 	t *testing.T, rec *notifyRecorder, gate <-chan struct{}, states *connStateLog, previews *previewLog,
+	extra ...remote.Option,
 ) *remote.Runtime {
 	t.Helper()
 	fp := identity.DaemonFingerprint(r.d.state.DaemonInstanceUUID)
@@ -3947,6 +3948,9 @@ func (r *pairedTestRig) durableRunner(
 			return newRecordingClient(t, r.connectSameDeviceProtobuf(t), rec), fp, nil
 		})),
 	)
+	for _, option := range extra {
+		option(rt)
+	}
 	t.Cleanup(func() { _ = rt.Close() })
 	return rt
 }

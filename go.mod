@@ -7,6 +7,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/UserExistsError/conpty v0.1.4
 	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
+	github.com/agentre-hub/agentre/pkg/usagekit v0.0.0
 	github.com/agentre-hub/agentre/pkg/wire v0.0.0
 	github.com/cago-frame/agents v0.0.0-20260923025819-54e31427355a
 	github.com/cago-frame/cago v0.0.0-20260609091633-ba2f550b2729
@@ -189,3 +190,5 @@ replace github.com/agentre-hub/agentre/pkg/wire => ./pkg/wire
 replace github.com/agentre-hub/agentre/pkg/syncwire => ./pkg/syncwire
 
 replace github.com/agentre-hub/agentre/pkg/gitkit => ./pkg/gitkit
+
+replace github.com/agentre-hub/agentre/pkg/usagekit => ./pkg/usagekit

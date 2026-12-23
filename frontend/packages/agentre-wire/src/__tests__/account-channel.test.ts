@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AccountChannelAutomationInbox,
   AccountChannelSyncVersion,
+  AccountChannelUsageUpdated,
   ProtobufAccountChannelCodec,
 } from "../index";
 
@@ -58,6 +59,19 @@ describe("account channel wire contract", () => {
       type: AccountChannelAutomationInbox,
       version: 0,
       deviceFingerprints: [],
+    });
+  });
+
+  it("given a usage-updated signal, when protobuf encodes and decodes it, then it arrives with no data", () => {
+    const payload = ProtobufAccountChannelCodec.encode({
+      type: AccountChannelUsageUpdated,
+      version: 0,
+    });
+
+    expect(Array.from(payload)).toEqual([0x0a, 0x02, 0x32, 0x00]);
+    expect(ProtobufAccountChannelCodec.decode(payload)).toEqual({
+      type: AccountChannelUsageUpdated,
+      version: 0,
     });
   });
 });

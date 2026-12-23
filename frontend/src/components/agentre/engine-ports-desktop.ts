@@ -96,6 +96,7 @@ function modelView(item: llm_provider_svc.ModelItem): ModelView {
     modelId: item.modelId,
     name: item.name,
     contextWindow: item.contextWindow,
+    catalogContextWindow: item.catalogContextWindow,
     maxOutput: item.maxOutput,
     textOnly: item.textOnly,
     enabled: item.enabled,
@@ -364,7 +365,7 @@ export function createDesktopEngineSettingsPorts({
       const response = await LookupLLMModel(
         new llm_provider_svc.LookupModelRequest({ id: modelID }),
       );
-      return response.known
+      return response.known || response.contextWindow > 0
         ? {
             id: modelID,
             name: response.vendor,
@@ -372,6 +373,7 @@ export function createDesktopEngineSettingsPorts({
             contextWindow: response.contextWindow,
             maxOutput: response.maxOutput,
             textOnly: response.textOnly,
+            known: response.known,
           }
         : null;
     },

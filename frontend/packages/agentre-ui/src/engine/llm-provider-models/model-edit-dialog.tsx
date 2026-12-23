@@ -19,6 +19,7 @@ import { llm_provider_svc } from "../port-bridge";
 import { type Model, type ReferenceCounts, totalReferences } from "./index";
 import { FieldError, fieldErrorProps } from "./provider-form-fields";
 import { messageFromError } from "../engine-profiles-utils";
+import { contextWindowPlaceholder } from "./context-window-placeholder";
 
 export function ModelEditDialog({
   model,
@@ -29,12 +30,19 @@ export function ModelEditDialog({
   onClose: () => void;
   onSaved: (updated: llm_provider_svc.ModelItem) => void;
 }) {
-  const { LLMModelRefCounts, UpdateLLMModel } = useEngineSettingsBridge();
+  const { LLMModelRefCounts, LookupLLMModel, UpdateLLMModel } =
+    useEngineSettingsBridge();
   const { t } = useTranslation();
   const open = model !== null;
   const [modelId, setModelId] = React.useState("");
   const [name, setName] = React.useState("");
   const [contextWindow, setContextWindow] = React.useState<number>(0);
+  // 留空时会用的长度(只做占位)以及它说的是哪个模型 ID。
+  const [catalogWindow, setCatalogWindow] = React.useState({
+    id: "",
+    tokens: 0,
+  });
+  const lookupSeqRef = React.useRef(0);
   const [maxOutput, setMaxOutput] = React.useState<number>(0);
   const [textOnly, setTextOnly] = React.useState(false);
   const [counts, setCounts] = React.useState<ReferenceCounts | null>(null);
@@ -51,6 +59,11 @@ export function ModelEditDialog({
     setModelId(model.modelId);
     setName(model.name);
     setContextWindow(model.contextWindow);
+    setCatalogWindow({
+      id: model.modelId,
+      tokens: model.catalogContextWindow ?? 0,
+    });
+    lookupSeqRef.current += 1;
     setMaxOutput(model.maxOutput);
     setTextOnly(Boolean(model.textOnly));
     setCounts(null);
@@ -74,6 +87,22 @@ export function ModelEditDialog({
       cancelled = true;
     };
   }, [LLMModelRefCounts, model, t]);
+
+  // 改了模型 ID 后占位要换成新名字的长度；查不到只是没有占位，不挡保存。
+  const handleModelIdBlur = async () => {
+    const id = modelId.trim();
+    if (!id || id === catalogWindow.id) return;
+    const seq = ++lookupSeqRef.current;
+    try {
+      const resp = await LookupLLMModel(
+        new llm_provider_svc.LookupModelRequest({ id }),
+      );
+      if (seq === lookupSeqRef.current)
+        setCatalogWindow({ id, tokens: resp.contextWindow });
+    } catch {
+      // 留空时按哪个长度跑由宿主决定，这里只是显示不出来。
+    }
+  };
 
   const referenced = counts ? totalReferences(counts) > 0 : false;
   const modelIdChanged = model !== null && modelId.trim() !== model.modelId;
@@ -175,6 +204,7 @@ export function ModelEditDialog({
             autoFocus
             value={modelId}
             onChange={(e) => setModelId(e.currentTarget.value)}
+            onBlur={() => void handleModelIdBlur()}
             className="h-9 font-mono text-xs"
             aria-label={t("llmProviders.modelEdit.modelId")}
             aria-required="true"
@@ -229,7 +259,9 @@ export function ModelEditDialog({
               step={1}
               inputMode="numeric"
               value={contextWindow || ""}
-              placeholder="—"
+              placeholder={contextWindowPlaceholder(
+                catalogWindow.id === modelId.trim() ? catalogWindow.tokens : 0,
+              )}
               onChange={(e) => {
                 const n = parseInt(e.currentTarget.value, 10);
                 setContextWindow(Number.isFinite(n) && n > 0 ? n : 0);

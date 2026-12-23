@@ -2,7 +2,8 @@ package chat_svc
 
 import (
 	"context"
-	"time"
+	"errors"
+	"fmt"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
@@ -13,6 +14,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // ActivityRollup 交出这台电脑上按 (天 × 维度组合) 的会话计数。
@@ -45,12 +49,7 @@ func (s *chatSvc) ActivityRollup(ctx context.Context, sinceDay, timeZone string)
 		return nil, err
 	}
 
-	loc := time.UTC
-	if timeZone != "" {
-		if parsed, loadErr := time.LoadLocation(timeZone); loadErr == nil {
-			loc = parsed
-		}
-	}
+	loc := activityrollup.Location(timeZone)
 
 	agentByID := make(map[int64]*agent_entity.Agent, len(agents))
 	for _, agent := range agents {
@@ -62,7 +61,11 @@ func (s *chatSvc) ActivityRollup(ctx context.Context, sinceDay, timeZone string)
 	// 一条查询,而不是「每个 agent 各查一遍、每次不设上限」:统计问的是整台机器的
 	// 会话,按 agent 分段取回来只是把同一张表读了 N 次。窗口下推到 SQL —— 界面问的
 	// 通常只是最近 30 天,在内存里丢掉不要的那些等于为一张 30 天的图读三年的会话。
-	sessions, err := chat_repo.Session().ListForRollup(ctx, dayStartMillis(sinceDay, loc))
+	sessions, err := chat_repo.Session().ListForRollup(ctx, activityrollup.DayStartMillis(sinceDay, loc))
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err)
+	}
+	sessions, err = s.sessionsReportedHere(ctx, sessions)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
@@ -90,18 +93,75 @@ func (s *chatSvc) ActivityRollup(ctx context.Context, sinceDay, timeZone string)
 	return activityrollup.Aggregate(items, loc, sinceDay), nil
 }
 
-// dayStartMillis 把 "YYYY-MM-DD" 这个下界折成该时区当天零点的毫秒时刻;空串给 0
-// (不设下界)。解不动的日期同样给 0 —— 少读几条会让统计凭空少一段,而多读一段只是
-// 慢一点,分桶那一步照旧会把窗口外的丢掉。
-func dayStartMillis(day string, loc *time.Location) int64 {
-	if day == "" {
-		return 0
+// sessionsReportedHere 留下归这台桌面端向账号上报的会话(谁执行谁上报)。在本机执行的归本机。
+// 派到别的机器上的,账本里有记录就照它第一笔记账时定下的归属(空 = 本机代报),与用量同一条
+// 线;没有记录的(升级前建的、后端不报用量的)只能看那台机器此刻在不在本账号里:在就由它
+// 自己报。判不出时报错,不交缺斤少两的数。
+func (s *chatSvc) sessionsReportedHere(ctx context.Context, sessions []*chat_entity.Session) ([]*chat_entity.Session, error) {
+	var self devicefp.Carrier
+	here := make([]*chat_entity.Session, 0, len(sessions))
+	var away []*chat_entity.Session
+	for _, session := range sessions {
+		if session == nil {
+			continue
+		}
+		if session.ExecDeviceFingerprint != "" && self == "" {
+			if self = s.ownFingerprint(); self == "" {
+				return nil, errors.New("activity rollup: this device's fingerprint is unavailable")
+			}
+		}
+		if session.ExecDeviceFingerprint == "" || session.ExecDeviceFingerprint == self {
+			here = append(here, session)
+			continue
+		}
+		away = append(away, session)
 	}
-	parsed, err := time.ParseInLocation(time.DateOnly, day, loc)
+	if len(away) == 0 {
+		return here, nil
+	}
+	ids := make([]string, len(away))
+	for i, session := range away {
+		ids[i] = session.ConversationID
+	}
+	reporters, err := usage_svc.Report().FirstReporters(ctx, ids)
 	if err != nil {
-		return 0
+		return nil, err
 	}
-	return parsed.UnixMilli()
+	var account map[devicefp.Carrier]bool
+	for _, session := range away {
+		reporter, booked := reporters[session.ConversationID]
+		if !booked {
+			if account == nil {
+				if account, err = accountFingerprints(ctx); err != nil {
+					return nil, err
+				}
+			}
+			if account[session.ExecDeviceFingerprint] {
+				continue
+			}
+		} else if reporter != "" {
+			continue
+		}
+		here = append(here, session)
+	}
+	return here, nil
+}
+
+// accountFingerprints 读本账号此刻的设备清单。
+func accountFingerprints(ctx context.Context) (map[devicefp.Carrier]bool, error) {
+	srv := server_svc.Server()
+	if srv == nil {
+		return nil, errors.New("activity rollup: the account device list is unavailable")
+	}
+	devices, err := srv.ListDevices(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list account devices: %w", err)
+	}
+	out := make(map[devicefp.Carrier]bool, len(devices))
+	for _, device := range devices {
+		out[device.Fingerprint] = true
+	}
+	return out, nil
 }
 
 // sessionBackendType 会话的运行时类型:钉住了引擎配置就是那份的(被删了解出空串,如实留空 ——

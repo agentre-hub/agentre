@@ -323,7 +323,7 @@
     "addModel": {
       "title": "添加模型 · {{name}}",
       "description": "手动添加一个上游未列出的私有、preview 或代理别名模型。",
-      "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口、最大输出与图片输入，可以改。",
+      "catalogMatched": "内置目录命中了这个 ID，已自动填好最大输出与图片输入，可以改。",
       "submit": "添加"
     },
     "reach": {

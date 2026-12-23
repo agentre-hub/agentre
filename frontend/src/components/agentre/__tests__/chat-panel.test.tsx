@@ -4439,6 +4439,20 @@ describe("ChatPanel · 新对话空白态文案", () => {
 });
 
 describe("ChatPanel · Codex collaboration mode", () => {
+  it("reads the open session again when a provider or the model catalogue changes", () => {
+    resetStore();
+    const onConfig: Array<(...args: unknown[]) => void> = [];
+    runtimeMocks.EventsOn.mockImplementation((event, handler) => {
+      if (event === "config:changed" && handler) onConfig.push(handler);
+      return vi.fn();
+    });
+    mockSessionStore.session = makeSession({ id: 42 });
+    render(<ChatPanel sessionId={42} />);
+    reloadSpy.mockClear();
+    act(() => onConfig.forEach((handler) => handler(["llm_provider"])));
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("uses live Codex contextWindow while session detail still has 0", () => {
     resetStore();
     mockSessionStore.session = makeSession({

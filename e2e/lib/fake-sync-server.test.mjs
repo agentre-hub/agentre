@@ -241,3 +241,59 @@ test("Given a gated request without the contract header, when it arrives, then t
   assert.equal(body.data.server_version, goContractVersion);
   assert.equal(body.data.client_version, "");
 });
+
+test("Given a model catalog set by the control side, when a client reads it, then it is versioned, conditional and absent by default", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+  const golden = readFileSync(
+    new URL("../../pkg/syncwire/syncwiretest/testdata/model_catalog.json", import.meta.url),
+    "utf8",
+  );
+
+  assert.equal((await api(server, "/v1/model-catalog")).status, 404);
+
+  await control(server, "/model-catalog", { method: "POST", body: golden });
+  const full = await (await api(server, "/v1/model-catalog")).json();
+  assert.deepEqual(full.data, JSON.parse(golden));
+  const same = await (await api(server, `/v1/model-catalog?revision=${full.data.revision}`)).json();
+  assert.deepEqual(same.data, { revision: full.data.revision, unchanged: true });
+
+  const mismatched = await api(server, "/v1/model-catalog", {
+    headers: { "X-Agentre-Sync-Version": otherContractVersion },
+  });
+  assert.equal(mismatched.status, 426);
+});
+
+test("Given account usage set by the control side, when a desktop reads it, then it answers by range and month, not enabled is explicit, and nothing is served by default", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+  const golden = (name) =>
+    JSON.parse(
+      readFileSync(new URL(`../../pkg/syncwire/syncwiretest/testdata/${name}.json`, import.meta.url), "utf8"),
+    );
+  const read = async (path) => {
+    const response = await api(server, path);
+    return { status: response.status, data: (await response.json()).data };
+  };
+
+  assert.equal((await read("/v1/usage/overview?range=30d")).status, 404);
+
+  const overview = golden("usage_overview");
+  const bill = golden("usage_bill");
+  await control(server, "/usage", {
+    method: "POST",
+    body: JSON.stringify({ overview, bills: { "": bill, "2026-11": golden("usage_not_enabled") } }),
+  });
+  assert.deepEqual((await read("/v1/usage/overview?range=30d")).data, overview);
+  assert.deepEqual((await read("/v1/usage/bill")).data, bill);
+  assert.deepEqual((await read("/v1/usage/bill?month=2026-11")).data, { status: "not_enabled" });
+  assert.equal((await read("/v1/usage/bill?month=2026-01")).status, 404);
+  for (const path of ["/v1/usage/overview", "/v1/usage/overview?range=1y", "/v1/usage/bill?month=12"]) {
+    assert.equal((await read(path)).status, 400, path);
+  }
+
+  const mismatched = await api(server, "/v1/usage/bill", {
+    headers: { "X-Agentre-Sync-Version": otherContractVersion },
+  });
+  assert.equal(mismatched.status, 426);
+});

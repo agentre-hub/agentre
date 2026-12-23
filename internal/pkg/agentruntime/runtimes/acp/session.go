@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 // agentSession 是池里的一条常驻 ACP agent 会话:一个子进程 + 一次握手敲定的
@@ -39,8 +40,9 @@ type agentSession struct {
 	permSeq     int
 	permWaiters map[string]*permWaiter
 	turnDone    chan struct{}
-	usageUsed   int
-	usageSize   int
+
+	// occupancy 记上一次读到的上下文占用;只由 drain 循环动它。
+	occupancy *usage.MemoryBaselines
 
 	// outMu/liveOuts 圈住当前仍在 drain 的事件出口。异步应答(SubmitToolPermission)
 	// 按 waiter 记下的通道回投,emitTo 只往还在集合里的通道写 —— drain 退出时
@@ -461,15 +463,11 @@ func requestErrorMessage(err error) error {
 	return err
 }
 
-// usage 快照读写(drain 循环用)。
-func (s *agentSession) usageBaseline() (used, size int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.usageUsed, s.usageSize
-}
-
-func (s *agentSession) setUsage(used, size int) {
-	s.mu.Lock()
-	s.usageUsed, s.usageSize = used, size
-	s.mu.Unlock()
+// contextGrowth 交回上下文占用自上次读数以来涨了多少(drain 循环用),跨轮连续。
+//
+// 占用是当前值而不是计数器:变小说明上下文被压缩,不是重新计数,那一次不算新增。
+func (s *agentSession) contextGrowth(used int) int {
+	grown, _ := usage.Grow(context.Background(), s.occupancy,
+		usage.Series{Name: "context"}, usage.Tokens{Input: int64(used)}) // 内存基线不会出错
+	return int(grown.Input)
 }

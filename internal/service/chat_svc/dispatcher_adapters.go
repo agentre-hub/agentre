@@ -23,7 +23,7 @@ import (
 // usageWriterAdapter 实现 handlers.UsageWriter:把 agentruntime.UsageUpdate
 // patch 到 *chat_entity.Message 的 token 列,再单列落库。
 //
-// 累加语义(CompletionTokens / ReasoningTokens 是 +=)留在内存实体上,落库只写最终值,
+// 写哪几列、怎么累加归 transcript.ApplyCallUsage;累加留在内存实体上,落库只写最终值,
 // 因此这里必须先 patch 再取值。不要改成 SQL 侧自增:实体是本轮的唯一真源,自增会在
 // 重试/补齐路径上重复计数。
 type usageWriterAdapter struct{}
@@ -33,14 +33,7 @@ func (usageWriterAdapter) WriteUsage(ctx context.Context, msg any, u *agentrunti
 	if !ok || m == nil || u == nil || u.Usage == nil {
 		return nil
 	}
-	m.PromptTokens = u.Usage.PromptTokens
-	m.CompletionTokens += u.Usage.CompletionTokens
-	m.CachedTokens = u.Usage.CachedTokens
-	m.CacheCreationTokens = u.Usage.CacheCreationTokens
-	m.ReasoningTokens += u.Usage.ReasoningTokens
-	if u.TotalInputTokens > 0 {
-		m.TotalInputTokens = u.TotalInputTokens
-	}
+	transcript.ApplyCallUsage(m, u)
 	if m.ID == 0 {
 		return nil
 	}

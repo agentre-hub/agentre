@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 // nodeAvailable 返回本机 node 路径：安装的扩展由 Pi 的 node 运行时加载，「读 env → 注册
@@ -185,6 +186,30 @@ func TestChildProviderExtension_RegistersProvidersFromEnv(t *testing.T) {
 			assert.Contains(t, stderr, tc.wantStderr)
 		})
 	}
+}
+
+// 父进程的扩展把自己的进程号留在 env 里,子代理的 pi 进程据此认出自己,给请求带上标识 —— 本机
+// 代理靠它把用量分成主线与子代理。父进程自己也会加载这个全局扩展,不能带。
+func TestChildProviderExtension_MarksRequestsOfChildProcesses(t *testing.T) {
+	node := nodeAvailable(t)
+	root := t.TempDir()
+	require.NoError(t, ensureChildProviderExtension(map[string]string{"PI_CODING_AGENT_DIR": root}))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "package.json"), []byte("{\"type\":\"module\"}\n"), 0o644))
+	harness := filepath.Join(root, "load-extension.mjs")
+	require.NoError(t, os.WriteFile(harness, []byte(nodeHarnessSource), 0o644))
+	extension := filepath.Join(root, "extensions", childProviderExtensionFileName)
+	const registry = `{"agentre-a":{"name":"a","headers":{"x-own":"1"}}}`
+
+	t.Setenv(agentruntime.PiAgentMainPIDEnvKey, "1") // 不是这个 node 进程的号
+	stdout, stderr, err := runExtensionHarness(t, node, harness, extension, registry)
+	require.NoError(t, err, stderr)
+	assert.JSONEq(t, `{"agentre-a":{"name":"a","headers":{"x-own":"1","`+usage.SubagentHeader+`":"1"}}}`, stdout)
+
+	self := filepath.Join(root, "self.mjs")
+	require.NoError(t, os.WriteFile(self, []byte("process.env."+agentruntime.PiAgentMainPIDEnvKey+" = String(process.pid);\n"+nodeHarnessSource), 0o644))
+	stdout, stderr, err = runExtensionHarness(t, node, self, extension, registry)
+	require.NoError(t, err, stderr)
+	assert.JSONEq(t, registry, stdout, "主进程自己的请求不带标识")
 }
 
 // runExtensionHarness 在子 node 进程里真加载装好的扩展，返回它注册了什么。env 从当前进程

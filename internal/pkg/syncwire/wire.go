@@ -54,6 +54,10 @@ const AccountChannelDevicePresence = "device_presence"
 // 漏帧无害：桌面端也会按周期兜底轮询。
 const AccountChannelAutomationInbox = "automation_inbox"
 
+// AccountChannelUsageUpdated 是「账号用量有更新」的信号:打开着的「整个账号」页面重读一次。
+// 它不带数据;漏帧无害,页面打开时本来就会取。
+const AccountChannelUsageUpdated = "usage_updated"
+
 // AccountChannelFrame 是账号级实时通道交给同步引擎的业务信号。线上由统一
 // Protobuf Codec 承载，transport 与业务结构不直接依赖线上表示。
 //
@@ -95,6 +99,9 @@ func DecodeAccountChannelFrame(payload []byte) (frame AccountChannelFrame, known
 			Type:               AccountChannelAutomationInbox,
 			DeviceFingerprints: fingerprints,
 		}, true, nil
+	}
+	if notification.GetAccountUsageUpdated() != nil {
+		return AccountChannelFrame{Type: AccountChannelUsageUpdated}, true, nil
 	}
 	syncVersion := notification.GetAccountSyncVersion()
 	if syncVersion == nil {

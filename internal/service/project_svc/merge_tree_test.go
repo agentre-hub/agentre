@@ -39,7 +39,7 @@ func setupMergeTreeTest(
 	project_repo.RegisterProjectAgent(members)
 	issue_repo.RegisterIssue(&mergeIssueTable{})
 	project_location_repo.RegisterProjectLocation(&mergeLocationTable{})
-	svc := project_svc.New(project_svc.WithSessionPort(&mergeSessionTable{}), project_svc.WithTxRunner(&fakeTx{}))
+	svc := project_svc.New(project_svc.WithSessionPort(&mergeSessionTable{}), project_svc.WithUsagePort(&mergeUsageTable{}), project_svc.WithTxRunner(&fakeTx{}))
 	return context.Background(), table, svc
 }
 

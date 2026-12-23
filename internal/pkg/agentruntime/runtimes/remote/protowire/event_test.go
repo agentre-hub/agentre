@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -93,7 +94,7 @@ func sealedEventSpecimens() []agentruntime.Event {
 		agentruntime.PluginPage{}, agentruntime.PluginNotice{},
 		agentruntime.PermissionModeChanged{}, agentruntime.SubagentStarted{},
 		agentruntime.SubagentProgress{}, agentruntime.SubagentDone{}, agentruntime.SubagentModel{},
-		agentruntime.Retry{}, agentruntime.UsageUpdate{}, agentruntime.ContextWindowUpdated{},
+		agentruntime.Retry{}, agentruntime.UsageUpdate{}, agentruntime.UsageRecorded{}, agentruntime.ContextWindowUpdated{},
 		agentruntime.CompactBoundary{}, agentruntime.RuntimeStatus{}, agentruntime.PlanUpdated{},
 		agentruntime.Done{}, agentruntime.ErrorEvent{}, agentruntime.UserMessageEvent{},
 		agentruntime.UnrecognizedBlock{}, agentruntime.ImageBlockEvent{},
@@ -164,7 +165,14 @@ func TestEventNotificationPreservesEveryField(t *testing.T) {
 		agentruntime.SubagentModel{ToolCallID: "s1", Model: "opus"},
 		agentruntime.Retry{Message: "m", Details: "d", Attempt: 1, Max: 3},
 		agentruntime.UsageUpdate{Usage: &provider.Usage{PromptTokens: 1, CompletionTokens: 2, ReasoningTokens: 3, CachedTokens: 4, CacheCreationTokens: 5, TotalTokens: 6}, TotalInputTokens: 10, ContextWindow: 200000},
-		agentruntime.ContextWindowUpdated{Tokens: 4242},
+		agentruntime.UsageRecorded{
+			Entry: usage.Entry{DedupeID: "msg_1", Model: "opus", Subagent: true, Tokens: usage.Tokens{
+				Input: 1, Output: 2, CacheRead: 6_000_000_000, CacheWrite5m: 4, CacheWrite1h: 5,
+			}},
+			RecordedAtMs: 1_766_000_000_123, AgentSyncID: "agent-s", ProjectSyncID: "project-s",
+			BackendType: "claudecode", ProviderKey: "relay", ReportedBy: "sha256:box",
+		},
+		agentruntime.ContextWindowUpdated{Tokens: 4242, Model: "claude-opus-5-6"},
 		agentruntime.CompactBoundary{PreTokens: 10, PostTokens: 5, Trigger: "auto", DurationMs: 77},
 		agentruntime.RuntimeStatus{Status: "compacting"},
 		agentruntime.PlanUpdated{Plan: canonical.PlanUpdate{Text: "p", Steps: []canonical.PlanStep{{ID: "s", Step: "st", Status: canonical.StepInProgress}}}},

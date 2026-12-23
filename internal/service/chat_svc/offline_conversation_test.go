@@ -47,6 +47,7 @@ func TestSend_GivenNoLoggedInAccount_ThenCreatesAndRunsAConversationWithoutAnyNe
 	m := setupChatTest(t)
 	ctx := m.ctx
 	const firstUserText = "离线也要能开新对话"
+	m.session.EXPECT().FindAnyStatus(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes() // 记账时复核会话此刻的项目
 
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
 		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,

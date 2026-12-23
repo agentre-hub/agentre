@@ -533,17 +533,14 @@ type RunResult struct {
 	// 空字符串表示 runner 没办法可靠探到模型，调用方按自己的回退策略处理。
 	Model string
 
-	// ContextWindow 是 runtime 上报的模型上下文窗口大小（tokens）：
-	//   - codex：从 thread/tokenUsage/updated 通知的 modelContextWindow 字段抓（部分版本 codex
-	//     app-server 会推这个值）；
-	//   - piagent：用 Pi RPC get_state.model.contextWindow 启动，再由
-	//     get_session_stats.contextUsage.contextWindow 校正，避免自定义 provider
-	//     复用公共模型名时误套 llmcatalog 元数据；
-	//   - claudecode：启动期 env 覆盖优先，否则按模型名查 llmcatalog；报出去的
-	//     那条 ContextWindowUpdated 与这一格永远是同一个数（两条路都探不到才留 0）；
+	// ContextWindow 是后端自己实际用的上下文窗口（tokens），与轮内的 ContextWindowUpdated
+	// 同一个数、同一条规则：Agentre 随启动参数下发的不算。
+	//   - codex：从 thread/tokenUsage/updated 通知的 modelContextWindow 字段抓；
+	//   - piagent：Pi RPC get_state.model.contextWindow 启动，再由
+	//     get_session_stats.contextUsage.contextWindow 校正；
+	//   - claudecode：协议不报，只有用户在 CLI 自己的设置里定下窗口时才有；
 	//   - builtin：不报。
-	// 0 表示 runner 没探到，chat_svc 用解析出的 ContextWindow > cago catalog 兜底。
-	// 非 0 时是这一层最权威的优先级（用户实际跑出来的窗口）。
+	// 0 表示后端没有自己的数字，由宿主按「供应商模型上填的 → 模型资料」取。
 	ContextWindow int
 
 	// LaunchPermissionMode 是 runtime spawn CLI 子进程时实际下发的

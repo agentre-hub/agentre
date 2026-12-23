@@ -211,7 +211,7 @@ func TestDialProtobuf_GivenPeerRefusesTheSubprotocol_WhenDialing_ThenFailsWithPr
 
 // notThisBuild 是每一个「看起来像」本 build 的号:缺失、少一段、带后缀、补丁号不同、
 // 小版本写成 0.10,以及一个更旧的号。相等判据下它们全是同一件事:不是这个号。
-var notThisBuild = []string{"", "0.1", "0.1.0-dev", "0.1.1", "0.10.0", "0.0.9"}
+var notThisBuild = []string{"", "0.1", "0.1.0-dev", "0.1.1", "0.100.0", "0.0.9"}
 
 // Given 每一个不是本 build 的协议号,
 // When  桌面端以 auth.connect / auth.account 握手,

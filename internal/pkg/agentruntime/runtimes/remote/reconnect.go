@@ -368,7 +368,8 @@ func (r *Runtime) scheduleGapFill(sid int64, ss *sessionSync) bool {
 	return true
 }
 
-// pullUntilCaughtUp 按游标翻页拉取并重放,直到 daemon 说没有更多。返回重放条数。
+// pullUntilCaughtUp 按游标翻页拉取并重放,直到 daemon 说没有更多。返回重放的转录条数,
+// 用量帧不计 —— 用户没有因为它错过任何内容。
 //
 // 每页拉完才重放,重放期间**不持** ss.mu(dispatchPulled 自己按帧取):实时帧与重放帧
 // 因此可以任意交错而不出错 —— 两条路径都只交付高于游标的号、交付即把游标推到它,
@@ -400,7 +401,7 @@ func (r *Runtime) pullUntilCaughtUp(ctx context.Context, sid int64, ss *sessionS
 			if err != nil {
 				return replayed, err
 			}
-			if delivered {
+			if delivered && !isUsageFrame(params) {
 				replayed++
 			}
 		}

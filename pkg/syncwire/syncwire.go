@@ -28,6 +28,9 @@ const (
 	KindProjectAgent    = "project_agent"
 	KindProjectLocation = "project_location"
 	KindLLMProvider     = "llm_provider"
+	// KindModelPrice 是自定义单价。自然键(供应商, 整理后的模型名或系列)由 ModelPriceKey
+	// 算出,放在 ScopeSyncID 列。
+	KindModelPrice = "model_price"
 	// KindEngineProfile 是引擎配置(去设备的后端):载荷没有设备,也没有 cli_path。
 	KindEngineProfile = "engine_profile"
 	// KindDevicePref 是一台设备的账号级偏好(标签与在账号设备顺序里的位置);设备指纹在
@@ -91,6 +94,8 @@ var Kinds = []string{
 	// 记忆引用部门 / Agent / 项目三者之一，三者都排在上面。
 	KindMemory,
 	KindLLMProvider,
+	// 自定义单价只按 provider_key 对得上供应商,不是引用:供应商删掉之后它照样落地。
+	KindModelPrice,
 	// 看板：标签是任务的被引用者，任务又是关联行的被引用者；任务还引用项目、
 	// Agent 与引擎配置，三者都排在上面。
 	KindLabel,
@@ -178,7 +183,7 @@ type PushItem struct {
 	DeletedAt           int64  `json:"deleted_at"`
 	AgentredFingerprint string `json:"agentred_fingerprint" binding:"max=128"`
 	// ScopeSyncID 装什么取决于 kind(project_location 装项目、device_cli_path
-	// 装运行时类型),与 server 的 sync_objects.scope_sync_id 同义。
+	// 装运行时类型、model_price 装 ModelPriceKey),与 server 的 sync_objects.scope_sync_id 同义。
 	ScopeSyncID string `json:"scope_sync_id" binding:"max=128"`
 	// Payload 的 omitempty 是**承重的**:墓碑不带正文,而 json.RawMessage 的零值编出
 	// 来是 JSON null —— null 不是对象,server 的 GuardPayload 会把这一条拒掉,这次删除

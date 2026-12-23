@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.9.0";
+option (agentre.wire.protocol_version) = "0.10.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -151,6 +151,7 @@ enum RpcMethod {
   RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT = 104;
   RPC_METHOD_WORKSPACE_FS_GIT_MERGE = 105;
   RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE = 106;
+  RPC_METHOD_USAGE_ROLLUP = 107;
 }
 
 message WireFrame {
@@ -216,6 +217,7 @@ message Notification {
     AccountDevicePresence account_device_presence = 3;
     AccountLeaseRevoked account_lease_revoked = 4;
     AccountAutomationInbox account_automation_inbox = 5;
+    AccountUsageUpdated account_usage_updated = 6;
   }
 }
 
@@ -226,6 +228,11 @@ message AccountSyncVersion {
 message AccountMirrorChanged {}
 
 message AccountDevicePresence {}
+
+// AccountUsageUpdated says the account server has new usage figures: open
+// "whole account" views re-read them. It carries no data, and losing it is
+// harmless because opening a view reads again.
+message AccountUsageUpdated {}
 
 // AccountLeaseRevoked tells an agentred to drop the provider credential leases it
 // holds in memory right away: the device was removed, or a provider was deleted
@@ -749,6 +756,69 @@ message ActivityDailyBucket {
 
 message ActivityRollupResponse { repeated ActivityDailyBucket buckets = 1; }
 
+// UsageRollup is the token half of the same statistics channel: daily totals of
+// the usage this peer itself reports (whoever executed reports), with the same
+// boundary as ActivityRollup: numbers and dimensions only. It is a method of its
+// own so that one of the two failing does not lose the other.
+message UsageRollupRequest {
+  // Floor of the statistics, "YYYY-MM-DD" in time_zone: no answer ever covers an
+  // earlier day. Empty = no floor. It is not "the last day already stored";
+  // after_record_id says what is already known.
+  string since_day = 1;
+  // Same meaning as ActivityRollupRequest.time_zone. Stored days were cut in one
+  // zone, so a caller that changes its zone (or moves since_day earlier) drops
+  // its cursor.
+  string time_zone = 2;
+  // The record_cursor of the last answer from this machine that was applied in
+  // full; 0 = none, which asks for everything from since_day.
+  int64 after_record_id = 3;
+  // Pages after the first: record_cursor of the first page. 0 on the first page.
+  int64 through_record_id = 4;
+  // Pages after the first: next_page_from_day of the previous page.
+  string page_from_day = 5;
+}
+
+// UsageDailyBucket is one day's token totals under one dimension combo. A booked
+// call lands in exactly one combo, so summing over any subset of dimensions is
+// correct. provider_key is empty when no Agentre provider was bound, model_key
+// is the name exactly as the backend reported it (empty when it reported none).
+message UsageDailyBucket {
+  string day = 1;
+  string agent_sync_id = 2;
+  string backend_type = 3;
+  string provider_key = 4;
+  string model_key = 5;
+  string project_sync_id = 6;
+  // false = main line.
+  bool subagent = 7;
+  // Input that missed the cache only.
+  int64 input_tokens = 8;
+  int64 output_tokens = 9;
+  int64 cache_read_tokens = 10;
+  int64 cache_write_5m_tokens = 11;
+  int64 cache_write_1h_tokens = 12;
+}
+
+message UsageRollupResponse {
+  // Whole days, ascending; never a part of a day. Totals are complete for every
+  // day from from_day on, as of record_cursor.
+  repeated UsageDailyBucket buckets = 1;
+  // Empty = this was the last page. Otherwise the answer stopped before this day
+  // to stay within one frame: repeat the request with page_from_day set to it
+  // and through_record_id set to record_cursor.
+  string next_page_from_day = 2;
+  // What to store once every page has been applied, and send as after_record_id
+  // next time. It fixes the snapshot: the same on every page of one answer, and
+  // usage booked later is left for the next pull.
+  int64 record_cursor = 3;
+  // First day the whole answer covers, the same on every page: stored days from
+  // it on are replaced by the buckets (none left = removed). Empty = all days.
+  string from_day = 4;
+  // Nothing to replace since after_record_id: keep what is stored, only store
+  // record_cursor. Distinct from an empty answer that replaces.
+  bool unchanged = 5;
+}
+
 message SessionAttachRequest {
   string conversation_id = 1;
   string peer_fingerprint = 2;
@@ -1130,6 +1200,25 @@ message RuntimeRunRequest {
   TurnOrigin origin = 35;
   // 由对话卡片按钮发起本轮时携带结构化答案，随用户消息落转录。
   CardAnswer card_answer = 36;
+  // The account the originating desktop is logged in to when it sends this turn:
+  // the server address and the user id on that server (ids of two servers may
+  // collide, so both are needed). A paired connection carries no account
+  // identity, and the executor needs one to decide who reports the turn's token
+  // usage to the account: the executor itself when it is logged in, unless this
+  // names a different account; then, or when the executor is not logged in, the
+  // originating desktop. Used for nothing else — it grants no
+  // access. Both empty = not logged in, or the caller did not say.
+  string originator_server_url = 37;
+  string originator_account_id = 38;
+  // The context window (tokens) the originating desktop resolved for this turn's
+  // provider model: what the user filled in on the model, otherwise that desktop's
+  // current model catalog. It wins over the executor's own answer, so the desktop's
+  // usage bar and the CLI's compaction limit are the same number. 0 = the caller
+  // did not say (console, agrctl, no provider bound, or unknown to it); the
+  // executor then resolves it the same way with its own catalog. Never a
+  // measurement: it must not come back as one in context_window_updated or in
+  // RunResultDoneNotification.
+  int32 context_window = 39;
 }
 
 // CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
@@ -1584,6 +1673,7 @@ message RuntimeEventNotification {
     ToolApprovalResolved tool_approval_resolved = 34 [(agentre.wire.event_kind) = "tool_approval_resolved"];
     PluginPage plugin_page = 35 [(agentre.wire.event_kind) = "plugin_page"];
     PluginNotice plugin_notice = 36 [(agentre.wire.event_kind) = "plugin_notice"];
+    UsageRecorded usage_recorded = 37 [(agentre.wire.event_kind) = "usage_recorded"];
   }
 }
 
@@ -1600,7 +1690,11 @@ message Retry {
   int32 attempt = 3;
   int32 max = 4;
 }
-message ContextWindowUpdated { int32 tokens = 1; }
+// tokens is the context window the backend itself reported or enforces. 0 with a
+// model = this backend has no number of its own for this turn and runs model: any
+// earlier number is void, and the reader resolves one from the provider model
+// setting, then the model catalog. 0 without a model says nothing.
+message ContextWindowUpdated { int32 tokens = 1; string model = 2; }
 message CompactBoundary {
   int32 pre_tokens = 1;
   int32 post_tokens = 2;
@@ -1835,6 +1929,35 @@ message SubagentInfo {
 message SubagentEvent { string tool_call_id = 1; SubagentInfo info = 2; }
 message SubagentModel { string tool_call_id = 1; string model = 2; }
 message UsageUpdate { Usage usage = 1; int32 total_input_tokens = 2; int32 context_window = 3; }
+// UsageRecorded is one row the executor has booked in its token ledger, sent so
+// that the desktop which started the session holds the same row. It travels only
+// as a durable frame (numbered, replayed by session.pull), one row per frame; a
+// receiver keeps the first one per (conversation, dedupe_id). It is not
+// transcript content: every other consumer ignores it, and what a message shows
+// as its usage still comes from UsageUpdate.
+message UsageRecorded {
+  string dedupe_id = 1;
+  // When the call was booked (unix ms). It decides which day the row counts
+  // towards, so a late receiver must keep it instead of stamping its own time.
+  int64 recorded_at_ms = 2;
+  // Empty = the backend did not say.
+  string model = 3;
+  bool subagent = 4;
+  // Input that missed the cache; the five numbers add up.
+  int64 input_tokens = 5;
+  int64 output_tokens = 6;
+  int64 cache_read_tokens = 7;
+  int64 cache_write_5m_tokens = 8;
+  int64 cache_write_1h_tokens = 9;
+  // Who and what the row counts towards, fixed when it was booked.
+  string agent_sync_id = 10;
+  string project_sync_id = 11;
+  string backend_type = 12;
+  string provider_key = 13;
+  // Fingerprint of the executor when the executor reports this row to the
+  // account; empty = the desktop that started the session reports it.
+  string reported_by = 14;
+}
 message PlanStep { string id = 1; string step = 2; string status = 3; }
 message PlanAction { string id = 1; string kind = 2; bool requires_feedback = 3; }
 message PlanUpdated { repeated PlanStep steps = 1; string text = 2; repeated PlanAction actions = 3; }
@@ -2368,6 +2491,7 @@ message CtlModel {
   string key = 3;
   string model_id = 4;
   string name = 5;
+  // 用户填的上下文窗口；0 = 留空，跟随模型资料。
   int64 context_window = 6;
   int64 max_output = 7;
   bool enabled = 8;
@@ -2377,6 +2501,9 @@ message CtlModel {
   int32 backend_refs = 10;
   // true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
   bool text_only = 11;
+  // 只读：实际会用的上下文窗口。context_window 填了就是它，0（留空）时由执行者从模型资料
+  // 查出；0 = 不知道，或执行者没有给。
+  int64 effective_context_window = 12;
 }
 
 // CtlEngine 是一份引擎配置（运行时类型 + 模型来源 + 设置，不含设备）。任何响应里都没有密钥。

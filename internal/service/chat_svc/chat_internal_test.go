@@ -29,6 +29,8 @@ import (
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/goal"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
@@ -747,6 +749,17 @@ func installPairedDevice(t *testing.T, ctrl *gomock.Controller, deviceID int64) 
 	return rds
 }
 
+// registerUnreadableProviders 让本机读不到任何供应商:远端的一轮不靠它就能派出去,本机只是
+// 顺便解析一次上下文长度。
+func registerUnreadableProviders(t *testing.T, ctrl *gomock.Controller) {
+	t.Helper()
+	repo := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	repo.EXPECT().FindByKey(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	prev := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(repo)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })
+}
+
 // TestPrepareTurnRun_RemoteSendsEffectiveProviderKey 钉死决策 9 桌面侧:远端 backend
 // 组装 RunRequest 时 wire 必须带 effectiveProviderKey(会话 provider_key 优先),
 // 而不是 agent 绑定 —— daemon 按它自解。
@@ -756,6 +769,7 @@ func TestPrepareTurnRun_RemoteSendsEffectiveProviderKey(t *testing.T) {
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-key"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
@@ -783,6 +797,7 @@ func TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding(t *tes
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	sess := &chat_entity.Session{ID: 101, AgentID: 7, ProviderKey: ""}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
@@ -813,6 +828,7 @@ func TestPrepareTurnRun_SessionReasoningEffortOverridesBackendCopy(t *testing.T)
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	sess := &chat_entity.Session{ID: 102, AgentID: 7, ReasoningEffort: "max"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
@@ -843,6 +859,7 @@ func TestPrepareTurnRun_EmptySessionReasoningEffortFallsBackToBackendConfig(t *t
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	sess := &chat_entity.Session{ID: 103, AgentID: 7, ReasoningEffort: ""}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
@@ -914,6 +931,7 @@ func TestBorrowRemoteRuntime_SharesConnAcrossSessions(t *testing.T) {
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
@@ -1275,6 +1293,7 @@ func TestSelectRunner_RemoteBorrows(t *testing.T) {
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	be := &engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{
@@ -1296,6 +1315,7 @@ func TestSelectRunner_RemoteIdempotent(t *testing.T) {
 
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
+	registerUnreadableProviders(t, ctrl)
 
 	be := &engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{

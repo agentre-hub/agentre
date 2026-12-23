@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -34,6 +35,8 @@ type autonomousTurnRun struct {
 	be        *engine_profile_entity.Backend
 	at        agentruntime.AutonomousTurn
 	sess      *chat_entity.Session
+	// usage 把这一轮花掉的 token 记进账本。
+	usage *turnUsage
 
 	first    agentruntime.Event
 	hasFirst bool
@@ -106,7 +109,7 @@ func (t *autonomousTurnRun) open(ctx context.Context) bool {
 		logger.Ctx(ctx).Error("chat_svc: driveAutonomousTurn persist assistant failed",
 			zap.Int64("sessionId", t.sessionID), zap.Error(err))
 		t.openFailed = true
-		t.svc.failAutonomousTurnPersist(ctx, t.sessionID, t.sess, t.be, err, t.at.Events, t.at.TurnToken)
+		t.svc.failAutonomousTurnPersist(ctx, t.sess, t.be, err, t.usage, t.at.Events, t.at.TurnToken)
 		return false
 	}
 	t.unopened = false
@@ -607,6 +610,9 @@ func (t *autonomousTurnRun) applyDurable(ctx context.Context, ev agentruntime.Ev
 // 懒开的一轮还没落行时只有预览帧会到这里(懒开只在两级帧那一路):给本轮添块的那一帧先落行
 // 再呈现,其余丢掉 —— 还没有一行可以呈现在上面。
 func (t *autonomousTurnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview bool) {
+	if t.usage.take(ctx, ev) {
+		return
+	}
 	if t.unopened && !t.openOnContent(ctx, t.addsBlock(ctx, ev)) {
 		return
 	}
@@ -616,6 +622,9 @@ func (t *autonomousTurnRun) applyLive(ctx context.Context, ev agentruntime.Event
 		t.svc.observeToolEvent(ctx, t.sessionID, ev)
 	}
 	if t.consumeSteer(ctx, ev, preview) {
+		return
+	}
+	if t.svc.takeContextWindow(ctx, t.sess, t.be, t.stream, ev) {
 		return
 	}
 	acc := t.liveAcc(preview)
@@ -671,13 +680,8 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	t.turnCtx.PauseGeneration()
 	t.assistantMsg.FirstTokenMs = t.turnCtx.FirstTokenMs()
 	if t.at.Result != nil {
-		if t.at.Result.Usage != nil {
-			t.assistantMsg.PromptTokens = t.at.Result.Usage.PromptTokens
-			t.assistantMsg.CompletionTokens = t.at.Result.Usage.CompletionTokens
-			t.assistantMsg.CachedTokens = t.at.Result.Usage.CachedTokens
-			t.assistantMsg.CacheCreationTokens = t.at.Result.Usage.CacheCreationTokens
-			t.assistantMsg.ReasoningTokens = t.at.Result.Usage.ReasoningTokens
-		}
+		// 消息上显示的输出因此是最后一次调用的;花了多少由账本回答(usage_ledger.go)。
+		transcript.ApplyFinalUsage(t.assistantMsg, t.at.Result.Usage, transcript.FinalUsage{})
 		if t.at.Result.Model != "" {
 			t.assistantMsg.Model = t.at.Result.Model
 		}

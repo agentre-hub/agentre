@@ -57,6 +57,7 @@ import {
   EventUnrecognizedBlock,
   EventUnsupportedRequestNotice,
   EventUsage,
+  EventUsageRecorded,
   EventUserMessage,
   type EventKind,
 } from "../event-kinds.gen";
@@ -106,6 +107,8 @@ const LANDINGS: Record<EventKind, Landing> = {
   [EventToolApprovalResolved]: { kind: "backfill" },
   // usage / error 是消息级：写进 token 列或 errorText，正文里不多出块。
   [EventUsage]: { kind: "silent" },
+  // 记账用的一笔用量，不影响任何显示。
+  [EventUsageRecorded]: { kind: "silent" },
   [EventError]: { kind: "silent" },
   [EventDone]: { kind: "silent" },
   [EventContextWindowUpdated]: { kind: "silent" },
@@ -160,6 +163,7 @@ const PAYLOADS: Partial<Record<EventKind, Record<string, unknown>>> = {
   [EventImage]: { mediaType: "image/png", source: { inline: "AQID" } },
   [EventError]: { message: "boom" },
   [EventUsage]: { usage: { promptTokens: 1 } },
+  [EventUsageRecorded]: { dedupeId: "m1", inputTokens: 9, model: "opus" },
   [EventContextWindowUpdated]: { tokens: 10 },
   [EventRuntimeStatus]: { status: "compacting" },
   [EventPermissionModeChanged]: { mode: "plan" },

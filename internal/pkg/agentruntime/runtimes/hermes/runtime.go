@@ -2,7 +2,6 @@ package hermes
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/cago-frame/agents/provider"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
@@ -45,8 +43,9 @@ type activeTurn struct {
 	liveSID   string
 	token     atomic.Uint64
 
-	abortRequested  atomic.Bool
-	cumulativeUsage atomic.Pointer[provider.Usage]
+	abortRequested atomic.Bool
+	// usage is owned by the drain goroutine.
+	usage *usageMeter
 
 	// out is the turn's event stream. The drain goroutine owns it; approval
 	// answers arrive on other goroutines and write through emit, which never
@@ -174,15 +173,24 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	if err != nil {
 		return nil, nil, err
 	}
-	// Pre-submit cumulative usage is the turn's baseline: session.usage is
-	// monotonic per stored session, so the per-turn figure is the growth.
-	baseline, _ := sess.Usage(ctx, liveSID)
+	// Pre-submit cumulative usage is the turn's baseline: the gateway reports
+	// session totals, so the per-turn figure is the growth over them.
+	pre, preErr := sess.Usage(ctx, liveSID)
+	if preErr != nil {
+		logger.Ctx(ctx).Warn("hermes.Runtime: read usage baseline failed",
+			zap.Int64("sessionID", req.SessionID), zap.Error(preErr))
+	}
+	// Only a resumed session can hold history we failed to read.
+	meter, err := newUsageMeter(ctx, storedKey, pre, preErr != nil && strings.TrimSpace(req.ProviderSessionID) != "")
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := sess.Submit(ctx, liveSID, req.UserText); err != nil {
 		return nil, nil, err
 	}
 
 	active := newActiveTurn(sess, req.SessionID, liveSID)
-	active.cumulativeUsage.Store(baseline)
+	active.usage = meter
 	result := &agentruntime.RunResult{ProviderSessionID: storedKey, TurnToken: active.token.Add(1)}
 	r.register(req.SessionID, active)
 	started = true
@@ -237,20 +245,11 @@ func mapResumeError(err error) error {
 }
 
 // drainTurn consumes the gateway event stream until the terminal frame, a
-// process death, or ctx cancellation. It owns the per-turn usage baseline and
-// the final-text fallback; the translator stays stateless.
+// process death, or ctx cancellation. It owns the per-turn usage meter and the
+// final-text fallback; the translator stays stateless.
 func drainTurn(ctx context.Context, sess Session, out chan<- agentruntime.Event, result *agentruntime.RunResult, active *activeTurn) {
-	var (
-		textSeen  bool
-		turnUsage provider.Usage
-		haveUsage bool
-	)
-	finish := func() {
-		if haveUsage && !usageIsZero(&turnUsage) {
-			u := turnUsage
-			result.Usage = &u
-		}
-	}
+	var textSeen bool
+	finish := func() { result.Usage = active.usage.total() }
 	for {
 		select {
 		case <-ctx.Done():
@@ -285,18 +284,25 @@ func drainTurn(ctx context.Context, sess Session, out chan<- agentruntime.Event,
 				active.handleUnsupportedRequest(ev.Method)
 				continue
 			}
-			events, usage, stopErr := translate(ev)
-			if usage != nil {
-				delta := usageDelta(usage, active.cumulativeUsage.Load())
-				active.cumulativeUsage.Store(usage)
-				if !usageIsZero(delta) {
-					addUsage(&turnUsage, delta)
-					haveUsage = true
-					d := *delta
-					out <- agentruntime.UsageUpdate{Usage: &d, TotalInputTokens: d.PromptTokens}
+			events, snapshot, stopErr := translate(ev)
+			if snapshot != nil {
+				delta, report, err := active.usage.observe(ctx, snapshot)
+				if err != nil {
+					logger.Ctx(ctx).Error("hermes.Runtime: advance usage failed", zap.Error(err))
 				}
-				if model := usageModelFromEvent(ev); model != "" {
-					result.Model = model
+				if len(report.Entries) > 0 {
+					out <- report
+				}
+				if delta != nil {
+					out <- agentruntime.UsageUpdate{Usage: delta, TotalInputTokens: delta.PromptTokens}
+				}
+				if snapshot.Model != "" {
+					result.Model = snapshot.Model
+				}
+			}
+			if ev.Kind == EventSubagentComplete {
+				if report := active.usage.subagent(ev.Payload); len(report.Entries) > 0 {
+					out <- report
 				}
 			}
 			terminal := ev.Kind == EventMessageComplete || ev.Kind == EventError
@@ -328,29 +334,6 @@ func drainTurn(ctx context.Context, sess Session, out chan<- agentruntime.Event,
 			}
 		}
 	}
-}
-
-// usageModelFromEvent pulls the model id out of the gateway's cumulative usage
-// payload. provider.Usage has no model field, so the drain threads it through
-// result.Model separately.
-func usageModelFromEvent(ev Event) string {
-	switch ev.Kind {
-	case EventSessionUsage:
-		var env usageEnvelope
-		if err := json.Unmarshal(ev.Payload, &env); err == nil && env.Usage.Model != "" {
-			return strings.TrimSpace(env.Usage.Model)
-		}
-		var p usagePayload
-		if err := json.Unmarshal(ev.Payload, &p); err == nil {
-			return strings.TrimSpace(p.Model)
-		}
-	case EventMessageComplete:
-		var p messageCompletePayload
-		if err := json.Unmarshal(ev.Payload, &p); err == nil {
-			return strings.TrimSpace(p.Usage.Model)
-		}
-	}
-	return ""
 }
 
 // streamEndedError distinguishes a clean end of stream (the connection closed

@@ -37,6 +37,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/internal/service/terminal_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_view_svc"
 
 	"github.com/cago-frame/cago/configs"
 	"github.com/cago-frame/cago/pkg/i18n"
@@ -245,6 +247,8 @@ func (a *App) startServices(ctx context.Context) {
 		wailsruntime.EventsEmit(a.ctx, "server.state", payload)
 		a.onServerStateEvent(payload)
 	})
+	// 模型资料:先换上本机存下的那份(只读本地),再在后台按时向 server 取。
+	bootstrap.ModelCatalogBoot(context.Background())
 	bootstrap.ServerBoot(context.Background())
 	a.startInboundPeer(context.Background())
 	// 出站对端客户端（R18/R19）：接线后前端才能把对话派到另一台桌面端 / 接入其会话。
@@ -297,6 +301,10 @@ func (a *App) startServices(ctx context.Context) {
 	// 审阅关联会话的实时态（等批准 / 提问、恢复运行、轮次结束）走自己的事件，只唤醒审阅界面。
 	review_svc.SetLiveEmitter(func() {
 		wailsruntime.EventsEmit(a.ctx, review_svc.LiveChangedEvent)
+	})
+	// 记下了新的用量：打开着的「设置 → 用量」据此重新取数。
+	usage_view_svc.SetChangeEmitter(func() {
+		wailsruntime.EventsEmit(a.ctx, usage_view_svc.ChangedEvent)
 	})
 
 	// Remote device watcher：注入 wails 事件 emitter,Boot 拉起所有 ACTIVE 设备的 watcher。
@@ -383,6 +391,10 @@ func (a *App) onRemoteDeviceOnline(id int64, online bool) {
 // remote_device_svc.RecordDeviceBuild）、账号里有设备上线、配对或移除、账号通道每次（重）连上——
 // 断线期间的变化没有通知可补。要排在 SyncBoot 之前，第一次连上才有听众。
 func (a *App) watchDevicesChanged(sync sync_svc.SyncSvc) {
+	// server 说账号用量有更新时转给前端,「用量」页据此重取「整个账号」。
+	usage_svc.SetAccountUsageChangedEmitter(func() {
+		wailsruntime.EventsEmit(a.ctx, usage_svc.AccountUsageChangedEvent)
+	})
 	remote_device_svc.SetDevicesChangedEmitter(func() {
 		wailsruntime.EventsEmit(a.ctx, remote_device_svc.DevicesChangedEvent)
 	})
@@ -451,6 +463,7 @@ func (a *App) Shutdown(ctx context.Context) {
 		logger.Ctx(ctx).Info("app.Shutdown: cleanup starting",
 			zap.Bool("quitConfirmed", quitConfirmed))
 		// 窗口马上要没了：迟到的设备通知不再往它发。
+		usage_svc.SetAccountUsageChangedEmitter(nil)
 		remote_device_svc.SetDevicesChangedEmitter(nil)
 		a.beginShutdown()
 		// 先停自动化的调度与跟随，再结束 agent：跟随器看到调度上下文已取消就不写终态，运行记录
@@ -573,6 +586,7 @@ func (a *App) stopAutomationScheduler() {
 
 func (a *App) cleanupResources(ctx context.Context) {
 	a.stopInboundPeer(ctx)
+	bootstrap.ModelCatalogShutdown()
 	// 关闭全部出站对端中继连接（R19：本端退出即结束接入，对端会话不受影响）。
 	if err := a.peerClose(); err != nil {
 		logger.Ctx(ctx).Warn("app.Shutdown: close outbound peer relay", zap.Error(err))

@@ -5,6 +5,7 @@ import {
   AccountDevicePresenceSchema,
   AccountMirrorChangedSchema,
   AccountSyncVersionSchema,
+  AccountUsageUpdatedSchema,
   NotificationSchema,
   WireFrameSchema,
 } from "./gen/agentre/wire/wire_pb";
@@ -13,6 +14,7 @@ export const AccountChannelSyncVersion = "sync_version";
 export const AccountChannelMirrorChanged = "mirror_changed";
 export const AccountChannelDevicePresence = "device_presence";
 export const AccountChannelAutomationInbox = "automation_inbox";
+export const AccountChannelUsageUpdated = "usage_updated";
 
 export interface AccountChannelSignal {
   type: string;
@@ -74,6 +76,12 @@ export const ProtobufAccountChannelCodec: AccountChannelCodec = {
           }),
         };
         break;
+      case AccountChannelUsageUpdated:
+        payload = {
+          case: "accountUsageUpdated" as const,
+          value: create(AccountUsageUpdatedSchema),
+        };
+        break;
       default:
         throw new TypeError(`wire: 未知账号通道信号 ${signal.type}`);
     }
@@ -110,6 +118,8 @@ export const ProtobufAccountChannelCodec: AccountChannelCodec = {
             ...frame.body.value.payload.value.deviceFingerprints,
           ],
         };
+      case "accountUsageUpdated":
+        return { type: AccountChannelUsageUpdated, version: 0 };
       default:
         return null;
     }

@@ -2,6 +2,7 @@ package chat_svc_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -11,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -64,6 +66,20 @@ func TestLoadSession_SessionInfoFacts(t *testing.T) {
 			assert.Empty(t, resp.Session.CarriedMemory)
 			resp = load(205, &chat_entity.Session{MemorySnapshot: "# Memory\n\nRead: agrctl get memory <id>", MemorySnapshotTaken: true})
 			assert.Empty(t, resp.Session.CarriedMemory)
+		})
+
+		convey.Convey("累计用量取自用量账本，不把各条消息上的数字相加", func() {
+			m.usageTotals = usage.Tokens{Input: 120, Output: 34, CacheRead: 5600, CacheWrite5m: 7, CacheWrite1h: 8}
+			resp := load(206, &chat_entity.Session{ConversationID: "conv-206"})
+			assert.Equal(t, []int64{120, 34, 5600}, []int64{resp.Session.UsageInput, resp.Session.UsageOutput, resp.Session.UsageCacheRead})
+			assert.Equal(t, []string{"conv-206"}, m.usageAsked)
+		})
+
+		convey.Convey("账本读不出来时照常打开会话，用量留空", func() {
+			m.usageErr = errors.New("locked")
+			resp := load(207, &chat_entity.Session{ConversationID: "conv-207"})
+			assert.Zero(t, resp.Session.UsageInput)
+			assert.Equal(t, int64(207), resp.Session.ID)
 		})
 	})
 }

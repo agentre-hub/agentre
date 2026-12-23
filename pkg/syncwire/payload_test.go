@@ -66,6 +66,8 @@ const fullEngineProfileConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anth
 
 func boolPtr(v bool) *bool { return &v }
 
+func floatPtr(v float64) *float64 { return &v }
+
 func payloadCases() []payloadCase {
 	return []payloadCase{
 		{
@@ -369,6 +371,16 @@ func payloadCases() []payloadCase {
 			},
 			zeroJSON: `{"name":"","html":""}`,
 			fullJSON: `{"name":"Calculator","icon":"calc","html":"\u003c!doctype html\u003e\u003ch1\u003eHi\u003c/h1\u003e","origin_conversation_id":"conv-1"}`,
+		},
+		{
+			kind: syncwire.KindModelPrice,
+			full: syncwire.ModelPricePayload{
+				ProviderKey: "relay-main", Name: "claude-opus*", Input: 4.5, Output: 22.5,
+				CacheRead: floatPtr(0.45), CacheWrite5m: floatPtr(0.000001), CacheWrite1h: floatPtr(9),
+			},
+			zeroJSON: `{"provider_key":"","name":"","input":0,"output":0}`,
+			fullJSON: `{"provider_key":"relay-main","name":"claude-opus*","input":4.5,"output":22.5,` +
+				`"cache_read":0.45,"cache_write_5m":0.000001,"cache_write_1h":9}`,
 		},
 		{
 			kind:     syncwire.KindIssueLabel,

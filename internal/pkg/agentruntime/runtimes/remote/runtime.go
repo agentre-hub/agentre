@@ -139,6 +139,9 @@ type Runtime struct {
 	// previewSink 是预览帧的呈现出口(即时呈现用,不进转录)。nil = 预览帧就地丢弃,
 	// 见 PreviewSink。只在构造时写,之后只读。
 	previewSink PreviewSink
+	// usageSink / account 见 usage.go。只在构造时写,之后只读。
+	usageSink UsageSink
+	account   func(ctx context.Context) (serverURL, accountID string)
 
 	// ── 断连重连(reconnect.go)──
 	reconnect    ReconnectPort
@@ -726,6 +729,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		EnabledPlugins:    req.EnabledPlugins,
 		LLMProviderKey:    req.LLMProviderKey,
 		LLMModelKey:       remoteModelKey(req),
+		ContextWindow:     remoteContextWindow(req),
 		CLIModelMode:      req.CLIModelMode,
 		CLIModel:          req.CLIModel,
 		// 本轮有效力度已由发起端的那一个边界函数合成进 Backend 副本(硬不变量 2),
@@ -747,6 +751,14 @@ func desktopCtlCredentials(req agentruntime.RunRequest) (string, int64) {
 		return "", 0
 	}
 	return token, req.SessionID
+}
+
+// remoteContextWindow 取桌面端给这一轮解析出的上下文窗口，没有时为 0。
+func remoteContextWindow(req agentruntime.RunRequest) int {
+	if req.Effective == nil {
+		return 0
+	}
+	return req.Effective.ContextWindow
 }
 
 // remoteReasoningEffort 取本轮交给 runtime 的 Backend 上那一格力度。不在这里重算
@@ -873,6 +885,11 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 		// 一次,两条都累积就是同一段话记两遍 —— 而它正是重连补齐「重发已看过内容」
 		// 的另一半(规格 2026-09-05「两级帧与补齐」第 1/2 条)。
 		r.deliverPreview(sid, frame.Event)
+		return nil, nil
+	}
+	if used, ok := frame.Event.(agentruntime.UsageRecorded); ok {
+		// 用量不是转录内容:不进这一轮的事件流,轮次之间到的也不开补齐轮。
+		r.deliverUsage(ctx, sid, frame.ConversationID, used)
 		return nil, nil
 	}
 	r.mu.RLock()

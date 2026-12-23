@@ -25,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 var defaultRuntime = New()
@@ -271,7 +272,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		}
 	}
 
-	opts := []coding.Option{}
+	out := make(chan agentruntime.Event, 32)
+	meter := newCallMeter(p, req.Provider.Type, func(e usage.Entry) {
+		out <- agentruntime.UsageReported{Entries: []usage.Entry{e}}
+	})
+	opts := []coding.Option{markSubagentCalls()}
 	if sys := strings.TrimSpace(req.SystemPrompt); sys != "" {
 		opts = append(opts, coding.AppendSystem(sys))
 	}
@@ -283,7 +288,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			Effort: provider.ThinkingEffort(eff),
 		}))
 	}
-	sysApp, err := coding.New(ctx, p, cwd, opts...)
+	sysApp, err := coding.New(ctx, meter, cwd, opts...)
 	if err != nil {
 		logger.Ctx(ctx).Error("builtin runtime: coding.New failed",
 			zap.Int64("sessionID", req.SessionID),
@@ -335,7 +340,6 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		cancelTurn()
 	}
 
-	out := make(chan agentruntime.Event, 32)
 	result := &agentruntime.RunResult{
 		ProviderSessionID: convID,
 		Model:             builtinEffectiveModel(req),
@@ -345,6 +349,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		defer close(ba.done)
 		defer close(out)
 		defer r.unregister(req.SessionID, ba)
+		defer meter.finish()
 		defer cancelTurn()
 		defer func() { _ = runner.Close() }()
 		defer func() { _ = sysApp.Close(ctx) }()

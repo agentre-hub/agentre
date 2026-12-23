@@ -1373,3 +1373,63 @@ export type {
   AppView,
   AppsPort,
 } from "./apps/types";
+
+// 用量页共享视图：Token、账单、单价三个视图与它们的时间控件，热力图与堆叠柱状图；取数、保存与
+// 更新通知由宿主经 UsageDataPort / BillPort / PricePort 注入。控制台的会话热力图也用这里的 Heatmap。
+export { UsagePage, type UsageAccount } from "./usage/usage-page";
+export { UsageNotEnabledNotice } from "./usage/card";
+export { USAGE_POLL_MS, whileVisible } from "./usage/while-visible";
+export { TokenUsageView, UsageRangePicker } from "./usage/token-usage-view";
+export { useTokenUsage, type TokenUsageState } from "./usage/use-token-usage";
+export { BillMonthPicker, BillView } from "./usage/bill-view";
+export { useBill, type BillState } from "./usage/use-bill";
+export { PriceView } from "./usage/price-view";
+export { usePrices, type PricesState } from "./usage/use-prices";
+export {
+  Heatmap,
+  HEATMAP_DESKTOP_WEEKS,
+  HEATMAP_MOBILE_WEEKS,
+  HEATMAP_TOUCH_WEEKS,
+  heatmapColumnsFor,
+  HeatmapLegend,
+  type HeatmapProps,
+  heatmapWidthPx,
+  useHeatmapWeeks,
+} from "./usage/heatmap";
+export type { HeatDay } from "./usage/heat-grid";
+export { formatMoney, formatUsage } from "./usage/format";
+export type {
+  BillDay,
+  BillGroup,
+  BillPort,
+  BillRow,
+  CostRankRow,
+  ModelPrice,
+  PriceCell,
+  PriceFocus,
+  PriceGroup,
+  PriceList,
+  PricePort,
+  PriceProblem,
+  PriceReason,
+  PriceRow,
+  PriceSaveRequest,
+  PriceSaveResult,
+  PriceSource,
+  PriceTarget,
+  SeriesPreview,
+  UsageBill,
+  UsageDataPort,
+  UsageDay,
+  UsageDevice,
+  UsageLiveSource,
+  UsageMetric,
+  UsageMoney,
+  UsageNotEnabled,
+  UsageOverview,
+  UsageProvider,
+  UsageRange,
+  UsageRankIdentity,
+  UsageRankRow,
+  UsageTokens,
+} from "./usage/types";

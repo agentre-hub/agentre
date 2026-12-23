@@ -15,9 +15,9 @@ import (
 )
 
 // LoginProbe 判 Claude Code 与 Codex 的原生登录态:登录态只看 CLI 自己的凭据**在不在**,
-// 不取钥匙串条目的值。唯一读正文的是 Codex 的 auth.json,而且只为分登录方式:解码器
-// 只记「tokens / OPENAI_API_KEY 有没有值」两个布尔,值从不留在任何变量里、不记日志、
-// 不上报(codexAuthPresence)。判断不了时答「未知」—— 派发把未知当可用,一个猜错的
+// 不取钥匙串条目的值。读正文的只有 Codex 的 auth.json(分登录方式)与 Claude Code 的
+// settings.json(密钥登录的没有凭据文件):解码器只记那几个键有没有值,值从不留在任何变量里、
+// 不记日志、不上报(codexAuthPresence、claudeKeyPresence)。判断不了时答「未知」—— 派发把未知当可用,一个猜错的
 // 「未登录」会把会话从一台本来跑得了的设备上挪走。
 type LoginProbe struct {
 	// Home 是当前用户的主目录;空 = 判断不了。
@@ -25,8 +25,8 @@ type LoginProbe struct {
 	Getenv func(string) string
 	// Exists 判一个文件在不在;只有这一处会碰凭据文件,它也只 stat。
 	Exists func(path string) (bool, error)
-	// ReadFile 读 Codex 的 config.toml(看凭据存在哪),以及 auth.json(只经
-	// codexAuthPresence 看键在不在)。
+	// ReadFile 读 Codex 的 config.toml(看凭据存在哪),以及 auth.json 与 Claude Code 的
+	// settings.json(只经 codexAuthPresence / claudeKeyPresence 看键在不在)。
 	ReadFile func(path string) ([]byte, error)
 	// Keychain 问系统钥匙串里有没有这个服务名的条目(不取值)。nil = 这个平台上
 	// CLI 不用钥匙串存凭据。
@@ -79,8 +79,8 @@ func DefaultLoginProbe() LoginProbe {
 }
 
 // ClaudeCode 判 Claude Code:配置目录($CLAUDE_CONFIG_DIR,缺省 ~/.claude)下的
-// .credentials.json 在 → 已登录;否则(macOS)看 CLI 自己的钥匙串服务名。这两处存的
-// 都是 Claude 账号(claude.ai)的 OAuth 凭据,所以登录方式恒为 Claude 账号。
+// .credentials.json 在 → 已登录;否则看有没有用密钥或令牌登录;再否则(macOS)看 CLI 自己的
+// 钥匙串服务名。凭据文件与钥匙串里存的都是 Claude 账号(claude.ai)的 OAuth 凭据。
 func (p LoginProbe) ClaudeCode() NativeLogin {
 	envDir := p.getenv("CLAUDE_CONFIG_DIR")
 	dir := envDir
@@ -97,6 +97,9 @@ func (p LoginProbe) ClaudeCode() NativeLogin {
 	if present {
 		return loggedIn(syncwire.NativeLoginMethodClaudeAccount)
 	}
+	if method := p.claudeKeyMethod(filepath.Join(dir, "settings.json")); method != "" {
+		return loggedIn(method)
+	}
 	if p.Keychain == nil {
 		return loginLoggedOut
 	}
@@ -109,6 +112,34 @@ func (p LoginProbe) ClaudeCode() NativeLogin {
 	default:
 		return loginLoggedOut
 	}
+}
+
+// claudeKeyMethod 看 Claude Code 是不是用密钥登录:设置里取密钥的脚本,或设置与环境变量里的
+// 密钥 / 令牌。都没有、或设置读不懂时交回空。
+func (p LoginProbe) claudeKeyMethod(settingsPath string) string {
+	var settings claudeKeyPresence
+	if p.ReadFile != nil {
+		if body, err := p.ReadFile(settingsPath); err == nil {
+			if json.Unmarshal(body, &settings) != nil {
+				settings = claudeKeyPresence{}
+			}
+			clear(body)
+		}
+	}
+	has := func(key string) bool { return bool(settings.Env[key]) || p.getenv(key) != "" }
+	switch {
+	case bool(settings.Helper), has("ANTHROPIC_API_KEY"), has("ANTHROPIC_AUTH_TOKEN"):
+		return syncwire.NativeLoginMethodAPIKey
+	case has("CLAUDE_CODE_OAUTH_TOKEN"):
+		return syncwire.NativeLoginMethodClaudeAccount
+	}
+	return ""
+}
+
+// claudeKeyPresence 是 settings.json 的「哪些键有值」视图,同 codexAuthPresence 装不下值。
+type claudeKeyPresence struct {
+	Helper hasValue            `json:"apiKeyHelper"`
+	Env    map[string]hasValue `json:"env"`
 }
 
 // codexKeyringStore 认出 config.toml 把凭据放到了系统钥匙串(keyring / auto)——

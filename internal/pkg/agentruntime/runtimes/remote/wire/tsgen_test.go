@@ -379,6 +379,7 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL, "setSessionCLIModel"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, "runtimeSetCLIModel"},
 		{agentrewire.RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP, ""},
+		{agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP, ""},
 
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES, "runtimeCapabilities"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN, "runtimeRun"},
@@ -562,6 +563,7 @@ func tsEventKindDecls() []tsEventKindDecl {
 		{"EventImage", agentruntime.EventImage},
 		{"EventContextWindowUpdated", agentruntime.EventContextWindowUpdated},
 		{"EventUnsupportedRequestNotice", agentruntime.EventUnsupportedRequestNotice},
+		{"EventUsageRecorded", agentruntime.EventUsageRecorded},
 	}
 }
 

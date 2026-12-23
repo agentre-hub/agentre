@@ -178,7 +178,8 @@ export function useDiscoverModels({
                 new llm_provider_svc.ModelInput({
                   modelId: m.id,
                   name: "",
-                  contextWindow: m.contextWindow,
+                  // 清单里的长度只供查看;存成空的,模型就一直跟随模型资料。
+                  contextWindow: 0,
                   maxOutput: m.maxOutput,
                   textOnly: Boolean(m.textOnly),
                 }),

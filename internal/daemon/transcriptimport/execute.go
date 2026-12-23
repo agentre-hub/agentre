@@ -268,14 +268,7 @@ func (h *Handlers) importTurn(
 	msg.Model = t.Model
 	msg.ErrorText = t.ErrorText
 	msg.ForkAnchor = t.ForkAnchor
-	if u := t.Usage; u != nil {
-		msg.PromptTokens = u.PromptTokens
-		msg.CompletionTokens = u.CompletionTokens
-		msg.CachedTokens = u.CachedTokens
-		msg.CacheCreationTokens = u.CacheCreationTokens
-		msg.ReasoningTokens = u.ReasoningTokens
-		msg.TotalInputTokens = u.PromptTokens + u.CachedTokens + u.CacheCreationTokens
-	}
+	transcript.ApplyFinalUsage(msg, t.Usage, transcript.FinalUsage{DeriveTotalInput: true})
 	// 回放出的 assistant 建行时正文为空,收口就是把它的全部块整条写入。
 	rows, err := transcript_entity.SplitBlocksJSON(msg.ID, msg.BlocksJSON)
 	if err != nil {

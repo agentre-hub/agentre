@@ -29,7 +29,7 @@ import type { chat_svc } from "../../../../wailsjs/go/models";
 import { ToolWindowLayout } from "../tool-windows/tool-window-layout";
 import type { ToolWindowDefinition } from "../tool-windows/types";
 import type { SessionInfoData } from "../tool-windows/session-info-tool-window";
-import { sumSessionUsage } from "../tool-windows/session-usage";
+import { sessionUsage } from "../tool-windows/session-usage";
 import { useSessionRelations } from "../tool-windows/use-session-relations";
 import { useWebPreviewStore } from "../tool-windows/web-preview-store";
 import type { SessionProcess } from "../background-tasks/types";
@@ -72,8 +72,8 @@ type Props = {
   /** 指定路径成功后的回调——调用方据此重新 LoadSession。 */
   onCwdSpecified?: () => void;
   /**
-   * 「会话信息」工具窗的输入：会话详情与输入框旁控件的同一份状态。轮数与累计用量由这
-   * 一层从 messages 派生。缺省 = 还没有会话详情，窗口里只剩不依赖它的行。
+   * 「会话信息」工具窗的输入：会话详情与输入框旁控件的同一份状态。轮数由这一层从
+   * messages 派生，累计用量从会话详情取。缺省 = 还没有会话详情，窗口里只剩不依赖它的行。
    */
   sessionInfo?: Omit<SessionInfoData, "turns" | "usage">;
   /**
@@ -214,12 +214,15 @@ function ChatContextToolWindowsImpl({
       : internalReviewFocus;
   }, [externalReviewFocusTarget, internalReviewFocus]);
 
-  // 轮数 = 用户消息数；累计用量只读消息自己的记录列（子代理用量不计入）。
+  // 轮数 = 用户消息数；累计用量取会话详情里的账本合计（含子代理）。
   const turns = React.useMemo(
     () => messages.filter((m) => m.role === "user").length,
     [messages],
   );
-  const usage = React.useMemo(() => sumSessionUsage(messages), [messages]);
+  const usage = React.useMemo(
+    () => sessionUsage(sessionInfoInput?.session),
+    [sessionInfoInput?.session],
+  );
   const sessionInfo = React.useMemo<SessionInfoData>(
     () => ({
       session: null,

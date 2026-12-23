@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func setupActivityTest(t *testing.T) (
@@ -21,7 +23,46 @@ func setupActivityTest(t *testing.T) (
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	sessions := mock_handlers.NewMockSessionQueryPort(ctrl)
-	return context.Background(), sessions, handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: sessions})
+	return context.Background(), sessions, handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: sessions, Reporters: reporters{}})
+}
+
+// reporters 是账本按会话交出的归属;不在里面的会话没有记录。
+type reporters struct {
+	by  map[string]devicefp.Carrier
+	err error
+}
+
+func (r reporters) FirstReporters(context.Context, []string) (map[string]devicefp.Carrier, error) {
+	return r.by, r.err
+}
+
+// Given 账本上有几条会话记在发起方名下(它由发起方代报), When 取会话数, Then 这台 agentred
+// 不再数它们;记在本机名下与没有记录的照数。读不出归属时整份失败。
+func TestActivityRollup_SkipsSessionsTheOriginatorReports(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	sessions := mock_handlers.NewMockSessionQueryPort(ctrl)
+	at := atUTC(t, "2026-08-28 10:00")
+	sessions.EXPECT().ListCreatedSince(gomock.Any(), int64(0)).Return([]handlers.SessionRecord{
+		{PeerSessionID: convID(1), ModelKey: "mine", Createtime: at, LastMessageAt: at},
+		{PeerSessionID: convID(2), ModelKey: "originators", Createtime: at, LastMessageAt: at},
+		{PeerSessionID: convID(3), ModelKey: "unbooked", Createtime: at, LastMessageAt: at},
+	}, nil).Times(2)
+	h := handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: sessions, Reporters: reporters{
+		by: map[string]devicefp.Carrier{convID(1): "", convID(2): "sha256:desktop"},
+	}})
+
+	got, err := h.ActivityRollup(context.Background(), "", "UTC")
+	require.NoError(t, err)
+	models := make([]string, 0, len(got))
+	for _, bucket := range got {
+		models = append(models, bucket.ModelKey)
+	}
+	assert.ElementsMatch(t, []string{"mine", "unbooked"}, models)
+
+	failing := handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: sessions, Reporters: reporters{err: errors.New("locked")}})
+	got, err = failing.ActivityRollup(context.Background(), "", "UTC")
+	require.ErrorContains(t, err, "locked")
+	assert.Nil(t, got)
 }
 
 func atUTC(t *testing.T, value string) int64 {

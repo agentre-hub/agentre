@@ -21,6 +21,7 @@ import { UpdateSection } from "../update-section";
 
 import { AppearanceSettings } from "./appearance";
 import { SettingsNav } from "./nav";
+import { UsageSettings } from "./usage";
 import {
   EngineProfileSettings,
   LocalProxySettings,
@@ -124,6 +125,8 @@ export function SettingsPage({
             syncEnabled ? (
               <SyncPanel />
             ) : null
+          ) : activePage === "usage" ? (
+            <UsageSettings />
           ) : activePage === "version-logs" ? (
             <UpdateSection />
           ) : (

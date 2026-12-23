@@ -192,11 +192,11 @@ func TestRun_ModelKeyChangeEvictsAndResumes(t *testing.T) {
 	})
 }
 
-// TestRun_ConfiguredContextWindowReachesCLIAndDisplay 锁住 sess-4039:供应商模型配了
-// 400k 窗口,Claude Code 却不认识 glm-5.3 这个名字 —— 它自己按 200k 自动压缩,
-// translator 又按 llmcatalog 前缀把 glm-5.3 当成 glm-5 报 203k。配置的窗口必须同时
-// 进子进程 env(CLI 实际窗口)和 ContextWindowUpdated(展示),两边是同一个数。
-func TestRun_ConfiguredContextWindowReachesCLIAndDisplay(t *testing.T) {
+// TestRun_ContextWindowPassedToTheCLIIsNotReportedBackAsMeasured 锁住 sess-4039 的下发那一半:
+// Claude Code 不认识 glm-5.3 这类名字时按 200k 自动压缩,解析出来的窗口(供应商模型上填的,或
+// 从模型资料查到的)必须进子进程 env。它不是后端实测的数字:报回来被存下,之后改配置、改资料
+// 就都跟不上了 —— 展示由宿主按同一份解析结果取。
+func TestRun_ContextWindowPassedToTheCLIIsNotReportedBackAsMeasured(t *testing.T) {
 	Convey("Given 配了 400k 窗口的 glm-5.3,CLI init 帧报 model=glm-5.3", t, func() {
 		var spawnEnvs []map[string]string
 		restore := SetSessionFactoryForTest(func(spec ccLaunchSpec) (ccSessionHandle, error) {
@@ -237,11 +237,11 @@ func TestRun_ConfiguredContextWindowReachesCLIAndDisplay(t *testing.T) {
 			}
 		}
 
-		Convey("子进程 env 带上 400000,上报的窗口也是 400000", func() {
+		Convey("子进程 env 带上 400000,上报的是「没有自己的数字」", func() {
 			windows := run(New(), claudeBackend(), 400000)
 			So(spawnEnvs, ShouldHaveLength, 1)
 			So(spawnEnvs[0]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], ShouldEqual, "400000")
-			So(windows, ShouldResemble, []int{400000})
+			So(windows, ShouldResemble, []int{0})
 		})
 
 		Convey("用户 env_json 覆盖了窗口 → 上报 CLI 实际拿到的那个值", func() {
@@ -251,20 +251,21 @@ func TestRun_ConfiguredContextWindowReachesCLIAndDisplay(t *testing.T) {
 			So(windows, ShouldResemble, []int{300000})
 		})
 
-		Convey("窗口未配置 → 不注入 env,仍按 catalog 兜底", func() {
+		Convey("没有解析出窗口 → 不注入 env,也不按模型名查一个报出来", func() {
 			windows := run(New(), claudeBackend(), 0)
 			_, has := spawnEnvs[0]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]
 			So(has, ShouldBeFalse)
-			So(windows, ShouldHaveLength, 1)
+			So(windows, ShouldResemble, []int{0})
 		})
 
-		Convey("同一会话改了窗口配置 → 重开子进程,env 是启动期参数", func() {
+		Convey("同一会话的窗口变了(改了配置,或模型资料更新了) → 下一轮重开子进程,env 是启动期参数", func() {
 			r := New()
 			run(r, claudeBackend(), 400000)
-			windows := run(r, claudeBackend(), 500000)
+			run(r, claudeBackend(), 400000)
+			So(spawnEnvs, ShouldHaveLength, 1)
+			run(r, claudeBackend(), 500000)
 			So(spawnEnvs, ShouldHaveLength, 2)
 			So(spawnEnvs[1]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], ShouldEqual, "500000")
-			So(windows, ShouldResemble, []int{500000})
 		})
 	})
 }
@@ -296,6 +297,7 @@ func TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay(t *testing.T) {
 			So(os.MkdirAll(filepath.Dir(path), 0o755), ShouldBeNil)
 			So(os.WriteFile(path, []byte(body), 0o600), ShouldBeNil)
 		}
+		followsCatalog := false
 		run := func(envJSON string, contextWindow int) (int, []int) {
 			b := &engine_profile_entity.Backend{
 				EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)},
@@ -303,7 +305,7 @@ func TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay(t *testing.T) {
 			b.EnvJSON = envJSON
 			events, result, err := New().Run(context.Background(), agentruntime.RunRequest{
 				Backend:   b,
-				Effective: &agentruntime.EffectiveLLMConfig{ContextWindow: contextWindow},
+				Effective: &agentruntime.EffectiveLLMConfig{ContextWindow: contextWindow, ContextWindowFollowsCatalog: followsCatalog},
 				SessionID: 5346,
 				Cwd:       cwd,
 				UserText:  "hi",
@@ -348,17 +350,30 @@ func TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay(t *testing.T) {
 			So(windows, ShouldResemble, []int{700000})
 		})
 
-		Convey("Agentre 配了窗口 → 下发并上报配置值,不看 Claude 设置", func() {
+		Convey("供应商模型上填了窗口 → 以它为准,不看 Claude 设置", func() {
 			writeSettings(filepath.Join(userDir, "settings.json"), `{"autoCompactWindow": 600000}`)
-			_, windows := run("", 500000)
-			So(windows, ShouldResemble, []int{500000})
+			got, windows := run("", 700000)
+			So(windows, ShouldResemble, []int{0})
+			So(got, ShouldEqual, 0)
 		})
 
-		Convey("设置里没有 / 不是正整数 / 文件坏了 → 仍按模型目录兜底", func() {
+		Convey("窗口取自模型资料 → CLI 取两者中小的那个,设置更小时报它", func() {
+			followsCatalog = true
+			writeSettings(filepath.Join(userDir, "settings.json"), `{"autoCompactWindow": 600000}`)
+			got, windows := run("", 1000000)
+			So(spawnEnvs[0]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], ShouldEqual, "1000000")
+			So(windows, ShouldResemble, []int{600000})
+			So(got, ShouldEqual, 600000)
+
+			_, windows = run("", 200000)
+			So(windows, ShouldResemble, []int{0})
+		})
+
+		Convey("设置里没有 / 不是正整数 / 文件坏了 → 没有自己的数字", func() {
 			for _, body := range []string{`{}`, `{"autoCompactWindow": 0}`, `{"autoCompactWindow": "600000"}`, `{not json`} {
 				writeSettings(filepath.Join(userDir, "settings.json"), body)
 				_, windows := run("", 0)
-				So(windows, ShouldResemble, []int{1000000})
+				So(windows, ShouldResemble, []int{0})
 			}
 		})
 	})
@@ -422,9 +437,8 @@ func TestClaudeCodeCapabilities(t *testing.T) {
 		So(caps.Has(capability.CapAnswerUserAsk), ShouldBeTrue)
 		So(caps.Has(capability.CapToolPermission), ShouldBeTrue)
 		So(caps.Has(capability.CapForkSession), ShouldBeTrue)
-		// CapReportContextWindow=true 由 translator EventInit 路径承担:
-		// system.init 帧带 model → llmcatalog.Lookup → emit ContextWindowUpdated。
-		// Claude Code SDK 自己不报窗口,这里靠 catalog 兜底,语义和 codex 对称。
+		// CapReportContextWindow=true:init 帧到了就报 ContextWindowUpdated,带上用户在 CLI
+		// 自己的设置里定下的窗口;没有时只报模型,由宿主去查。
 		So(caps.Has(capability.CapReportContextWindow), ShouldBeTrue)
 		// CapImageInput=true:user frame 携带 base64 image content block(CLI
 		// stream-json 原生支持)。extractImages 从 RunRequest.UserBlocks 抽 inline
@@ -2153,23 +2167,17 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 	})
 }
 
-// TestRun_ContextWindowReachesRunResult 锁住「窗口只活在预览帧里」这条漏:
-// agentred 做宿主时,fanout 把每一条 runtime 事件都当**预览帧**扇出去
-// (handlers/runtime.go 的 Preview:true),预览帧不带 seq、不入库、不参与补齐。
-// 于是 ContextWindowUpdated 报出去的那个窗口,浏览器一刷新就没了 —— 控制台底栏
-// 那条上下文进度条永远画不出来(桌面端不吃这个亏:它读的是 chat_sessions 那一列)。
-//
-// 终态帧是这条路上唯一带号的载体,而它本来就有 ContextWindow 这一格
-// (runResultToFrame → wire.RunResultDoneFrame.ContextWindow)。claudecode 此前
-// 一直把它留空(runner.go 的字段注释原话:"RunResult 通常留 0"),所以这里钉死:
-// **凡是报给客户端的窗口,同一个数也必须留在 RunResult 上**。
-func TestRun_ContextWindowReachesRunResult(t *testing.T) {
-	Convey("Given CLI init 帧报 model=glm-5.3 的一轮", t, func() {
+// TestRun_OwnContextWindowReachesRunResult 锁住「窗口只活在预览帧里」这条漏:agentred 做宿主时,
+// ContextWindowUpdated 走预览帧(不带 seq、不入库、不补齐),浏览器一刷新就没了;终态结果是唯一
+// 带号的载体。所以后端自己的窗口必须两处都有、同一个数;没有自己的窗口时两处都是 0,并报出模型,
+// 让宿主去查。
+func TestRun_OwnContextWindowReachesRunResult(t *testing.T) {
+	Convey("Given CLI init 帧报 model=claude-opus-5-6", t, func() {
 		restore := SetSessionFactoryForTest(func(_ ccLaunchSpec) (ccSessionHandle, error) {
 			return &fakeCCHandle{
 				id: "native-claude-session",
 				stream: &eventCCStream{events: []claudecode.Event{
-					{Kind: claudecode.EventInit, Model: "glm-5.3"},
+					{Kind: claudecode.EventInit, Model: "claude-opus-5-6"},
 					{Kind: claudecode.EventUsage, Usage: provider.Usage{PromptTokens: 1}},
 					{Kind: claudecode.EventDone},
 				}},
@@ -2177,76 +2185,38 @@ func TestRun_ContextWindowReachesRunResult(t *testing.T) {
 		})
 		defer restore()
 
-		run := func(contextWindow int) (int, []int) {
+		run := func(envJSON string) (int, []agentruntime.ContextWindowUpdated) {
 			events, result, err := New().Run(context.Background(), agentruntime.RunRequest{
 				Backend: &engine_profile_entity.Backend{
 					EngineProfile: engine_profile_entity.EngineProfile{
-						Type: string(engine_profile_entity.TypeClaudeCode),
+						Type: string(engine_profile_entity.TypeClaudeCode), EnvJSON: envJSON,
 					},
 				},
-				Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelKey: "mk", ProviderType: "anthropic", ModelID: "glm-5.3", ContextWindow: contextWindow},
 				SessionID: 4040,
 				Cwd:       t.TempDir(),
 				UserText:  "hi",
 			})
 			So(err, ShouldBeNil)
-			var windows []int
+			var reports []agentruntime.ContextWindowUpdated
 			for ev := range events {
 				if cw, ok := ev.(agentruntime.ContextWindowUpdated); ok {
-					windows = append(windows, cw.Tokens)
+					reports = append(reports, cw)
 				}
 			}
-			return result.ContextWindow, windows
+			return result.ContextWindow, reports
 		}
 
-		Convey("配了窗口 → 终态结果与事件报同一个数", func() {
-			got, windows := run(400000)
-			So(windows, ShouldResemble, []int{400000})
-			So(got, ShouldEqual, 400000)
+		Convey("用户自己给 CLI 定了窗口 → 终态结果与事件报同一个数", func() {
+			got, reports := run(`{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"300000"}`)
+			So(reports, ShouldResemble, []agentruntime.ContextWindowUpdated{{Tokens: 300000, Model: "claude-opus-5-6"}})
+			So(got, ShouldEqual, 300000)
 		})
 
-		Convey("没配窗口、catalog 兜出一个数 → 终态结果也是那个数", func() {
-			got, windows := run(0)
-			So(windows, ShouldHaveLength, 1)
-			So(got, ShouldEqual, windows[0])
+		Convey("没有自己的窗口 → 终态结果留 0,事件只带模型", func() {
+			got, reports := run("")
+			So(reports, ShouldResemble, []agentruntime.ContextWindowUpdated{{Model: "claude-opus-5-6"}})
+			So(got, ShouldEqual, 0)
 		})
-	})
-}
-
-// TestRun_ContextWindowAbsentStaysZero 守住反面:catalog 认不出模型、也没配窗口时
-// 一条 ContextWindowUpdated 都不该有,RunResult 那一格也必须留 0 ——
-// 0 的含义是「没探到」(runner.go 的字段注释),拿一个猜的数填进去会让消费方把
-// 进度条的分母画错,而它没有任何办法分辨。
-func TestRun_ContextWindowAbsentStaysZero(t *testing.T) {
-	Convey("Given CLI 报了一个 catalog 认不出的模型名", t, func() {
-		restore := SetSessionFactoryForTest(func(_ ccLaunchSpec) (ccSessionHandle, error) {
-			return &fakeCCHandle{
-				id: "native-claude-session",
-				stream: &eventCCStream{events: []claudecode.Event{
-					{Kind: claudecode.EventInit, Model: "no-such-model-xyzzy"},
-					{Kind: claudecode.EventDone},
-				}},
-			}, nil
-		})
-		defer restore()
-
-		events, result, err := New().Run(context.Background(), agentruntime.RunRequest{
-			Backend: &engine_profile_entity.Backend{
-				EngineProfile: engine_profile_entity.EngineProfile{
-					Type: string(engine_profile_entity.TypeClaudeCode),
-				},
-			},
-			Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelKey: "mk", ProviderType: "anthropic", ModelID: "no-such-model-xyzzy"},
-			SessionID: 4041,
-			Cwd:       t.TempDir(),
-			UserText:  "hi",
-		})
-		So(err, ShouldBeNil)
-		for ev := range events {
-			_, isWindow := ev.(agentruntime.ContextWindowUpdated)
-			So(isWindow, ShouldBeFalse)
-		}
-		So(result.ContextWindow, ShouldEqual, 0)
 	})
 }
 

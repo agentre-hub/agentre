@@ -111,8 +111,14 @@ type rawFrame struct {
 	Type      string          `json:"type"`
 	Subtype   string          `json:"subtype,omitempty"`
 	SessionID string          `json:"session_id,omitempty"`
+	UUID      string          `json:"uuid,omitempty"`
 	Message   json.RawMessage `json:"message,omitempty"`
 	Usage     json.RawMessage `json:"usage,omitempty"`
+
+	// ModelUsage / ModelUsageSinceLastResult 仅 result 帧带:按模型的会话累计用量,以及上一条
+	// result 之后的那部分(CLI 标为内部字段,可能没有)。见 usagetotals.go。
+	ModelUsage                json.RawMessage `json:"modelUsage,omitempty"`
+	ModelUsageSinceLastResult json.RawMessage `json:"model_usage_since_last_result,omitempty"`
 
 	// system.init 帧上的 model 字段（"claude-sonnet-4-6" 之类）。仅 init 帧有值，
 	// 与内层 message.model（rawMessage.Model，parseAssistantContentWithUsage 消费，
@@ -168,7 +174,7 @@ type rawFrame struct {
 	Title string `json:"title,omitempty"`
 
 	// Tasks 仅 system.subtype == "background_tasks_changed" 帧带:此刻仍在跑的后台任务全集
-	// (CLI 2.1.205 起),元素的解码见 background_work.go。
+	// (CLI 2.1.205 起)。元素的解码见 background_work.go;usageMeter 只看其中的 task_type。
 	Tasks []json.RawMessage `json:"tasks,omitempty"`
 
 	// IsBackgrounded 仅 task_started 带:这个任务是不是后台的。旧版 CLI 不带(nil)。
@@ -401,10 +407,12 @@ func (f rawFrame) compactMetadata() json.RawMessage {
 type rawStreamEvent struct {
 	Type  string    `json:"type"`
 	Usage *rawUsage `json:"usage,omitempty"`
-	// Message 只取 id:message_start 报的这条 message id,是 content_block_delta
-	// 归属到哪条 assistant message 的唯一线索(delta 帧自己不带 id)。
+	// Message 取自 message_start。id 是 content_block_delta 归属到哪条 assistant message
+	// 的唯一线索(delta 帧自己不带 id);model / usage 供 modelCalls 记这次调用。
 	Message struct {
-		ID string `json:"id"`
+		ID    string    `json:"id"`
+		Model string    `json:"model,omitempty"`
+		Usage *rawUsage `json:"usage,omitempty"`
 	} `json:"message,omitempty"`
 	// Delta 是 content_block_delta 的增量载荷。type 为 text_delta / thinking_delta /
 	// input_json_delta;后者(工具入参)不消费,工具调用整块走 merged assistant 帧。
@@ -455,6 +463,9 @@ type rawUsage struct {
 	OutputTokens             int `json:"output_tokens"`
 	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	// CacheCreation / Iterations 是缓存写入的档位,只有 modelCalls 消费。
+	CacheCreation *cacheCreation   `json:"cache_creation,omitempty"`
+	Iterations    []usageIteration `json:"iterations,omitempty"`
 }
 
 func (d *frameDecoder) decodeLine(line []byte) ([]Event, bool) {
@@ -545,7 +556,7 @@ func (d *frameDecoder) decodeLine(line []byte) ([]Event, bool) {
 // 等价(详见 session.go 同名方法注释);把 frameDecoder 改造成 receiver,与既有
 // d.lastAssistantUsage 状态共享同一个 lifecycle。
 func (d *frameDecoder) parseStreamEvent(f rawFrame) []Event {
-	return parseStreamEventFrame(f, d.sessionID, &d.partials, func(u *rawUsage) {
+	return parseStreamEventFrame(f, d.sessionID, d.model, &d.partials, nil, func(u *rawUsage) {
 		d.lastAssistantUsage = u
 	})
 }

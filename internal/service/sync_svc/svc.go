@@ -501,6 +501,9 @@ func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 		err = s.settleKeyed(ctx, accountID, devicefp.LastWriter(fingerprint), recheckVersion)
 	}
 	if err == nil && caughtUp {
+		err = s.claimAccountFirst(ctx, accountID, devicefp.LastWriter(fingerprint))
+	}
+	if err == nil && caughtUp {
 		err = s.pushKeptProvisional(ctx, accountID, devicefp.LastWriter(fingerprint), held)
 	}
 	if err != nil {

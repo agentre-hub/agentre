@@ -2380,7 +2380,7 @@ describe("LlmProvidersPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given a catalog-known model id, When the manual add dialog fills it in, Then context and max output are autofilled, stay editable, and an empty display name falls back to the model id", async () => {
+  it("Given a catalog-known model id, When the manual add dialog fills it in, Then max output is autofilled, the window only shows a placeholder, both stay editable, and an empty display name falls back to the model id", async () => {
     const mocks = installAppMock({
       ListLLMProviders: vi.fn(() =>
         Promise.resolve({ items: [makeProvider()] }),
@@ -2410,12 +2410,14 @@ describe("LlmProvidersPanel", () => {
     fireEvent.change(modelIdInput, { target: { value: "claude-sonnet-4-5" } });
     fireEvent.blur(modelIdInput);
 
-    // 内置目录命中自动填入上下文窗口与最大输出
+    // 上下文窗口留空即跟随模型资料，查到的长度只做占位
     await waitFor(() => {
-      expect(within(dialog).getByLabelText("Context Window")).toHaveValue(
-        200000,
+      expect(within(dialog).getByLabelText("Context Window")).toHaveAttribute(
+        "placeholder",
+        "200000",
       );
     });
+    expect(within(dialog).getByLabelText("Context Window")).toHaveValue(null);
     // 自动补数据必须说明来源，且明说仍可改
     expect(
       within(dialog).getByText(/built-in catalog matched/i),

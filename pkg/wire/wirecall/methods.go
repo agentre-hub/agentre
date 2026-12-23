@@ -255,6 +255,9 @@ var ToolApprovalAnswer = Define[*agentrewire.ToolApprovalAnswerRequest](agentrew
 var ActivityRollup = Define[*agentrewire.ActivityRollupRequest](agentrewire.RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP,
 	func() *agentrewire.ActivityRollupResponse { return &agentrewire.ActivityRollupResponse{} })
 
+var UsageRollup = Define[*agentrewire.UsageRollupRequest](agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP,
+	func() *agentrewire.UsageRollupResponse { return &agentrewire.UsageRollupResponse{} })
+
 var TranscriptImportExecute = Define[*agentrewire.TranscriptImportExecuteRequest](agentrewire.RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE,
 	func() *agentrewire.TranscriptImportExecuteResponse {
 		return &agentrewire.TranscriptImportExecuteResponse{}

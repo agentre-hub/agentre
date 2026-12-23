@@ -88,6 +88,7 @@ final class GoldenVectorTests: XCTestCase {
         try checkRunResultDoneNotification()
         try checkRuntimeEventTextDelta()
         try checkRuntimeEventPreview()
+        try checkRuntimeEventUsageRecorded()
         try checkRuntimeEventUnsetOneof()
         try checkRpcNotificationAutonomousTurnStarted()
         try checkRpcNotificationBackgroundWork()
@@ -234,6 +235,8 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual($0.permissionMode, "default")
             XCTAssertEqual($0.collaborationMode, "manual")
             XCTAssertEqual($0.reasoningEffort, "xhigh")
+            XCTAssertEqual($0.originatorServerURL, "https://app.example.com")
+            XCTAssertEqual($0.originatorAccountID, "42")
             XCTAssertEqual($0.sourceDevice, "fp-web-1")
             XCTAssertEqual($0.sourceDeviceName, "Chrome · macOS")
 
@@ -316,6 +319,30 @@ final class GoldenVectorTests: XCTestCase {
                 return XCTFail("应是 thinkingDelta,实得 \(String(describing: $0.event))")
             }
             XCTAssertEqual(delta.text, "让我想想")
+        }
+    }
+
+    /// 执行端已入账的一笔用量。缓存读取刻意超过 32 位:读成 Int32 的实现在这里就露馅。
+    private func checkRuntimeEventUsageRecorded() throws {
+        try roundTrip("runtime-event-usage-recorded", Agentre_Wire_RuntimeEventNotification.self) {
+            XCTAssertEqual($0.seq, 12)
+            guard case .usageRecorded(let usage)? = $0.event else {
+                return XCTFail("应是 usageRecorded,实得 \(String(describing: $0.event))")
+            }
+            XCTAssertEqual(usage.dedupeID, "msg_01")
+            XCTAssertEqual(usage.recordedAtMs, 1_766_000_000_123)
+            XCTAssertEqual(usage.model, "claude-opus-5-6")
+            XCTAssertTrue(usage.subagent)
+            XCTAssertEqual(usage.inputTokens, 1)
+            XCTAssertEqual(usage.outputTokens, 2)
+            XCTAssertEqual(usage.cacheReadTokens, 6_000_000_000)
+            XCTAssertEqual(usage.cacheWrite5MTokens, 4)
+            XCTAssertEqual(usage.cacheWrite1HTokens, 5)
+            XCTAssertEqual(usage.agentSyncID, "01JZ7W2A8KZ4R5T6Y7U8I9O0P1Q")
+            XCTAssertEqual(usage.projectSyncID, "01JZ7W2A8KZ4R5T6Y7U8I9O0P2R")
+            XCTAssertEqual(usage.backendType, "claudecode")
+            XCTAssertEqual(usage.providerKey, "relay")
+            XCTAssertEqual(usage.reportedBy, "sha256:box")
         }
     }
 

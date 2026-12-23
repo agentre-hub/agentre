@@ -136,7 +136,8 @@ export function SettingsUnderConstruction({ page }: { page: SettingsPageId }) {
     page === "data-backup" ||
     page === "notifications" ||
     page === "skills-tools" ||
-    page === "sync"
+    page === "sync" ||
+    page === "usage"
   ) {
     return null;
   }

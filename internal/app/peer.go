@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/peer"
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
+	"github.com/agentre-hub/agentre/internal/service/model_catalog_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -61,6 +62,13 @@ func (a *App) onServerStateEvent(payload any) {
 	state, ok := payload.(map[string]any)
 	if !ok {
 		return
+	}
+	switch state["kind"] {
+	case "logged_in", "logged_out", "server_online":
+		// 模型资料按登录着哪台 server 取用;连上了就顺带取一次。
+		if s := model_catalog_svc.Default(); s != nil {
+			s.AccountChanged(context.Background())
+		}
 	}
 	switch state["kind"] {
 	case "logged_in":

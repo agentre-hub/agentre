@@ -49,6 +49,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/protorpctest"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
@@ -64,6 +65,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo/mock_session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo/mock_usage_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo/mock_workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -86,10 +89,16 @@ type chatMocks struct {
 	workRoots           *mock_workspace_fs_repo.MockWorkRootRepo
 	dispatches          *mock_session_dispatch_repo.MockSessionDispatchRepo
 	issueLinks          *mock_session_issue_link_repo.MockSessionIssueLinkRepo
-	dbMock              sqlmock.Sqlmock
-	ctx                 context.Context
-	events              []recorded
-	svc                 chat_svc.ChatSvc
+	usage               *mock_usage_repo.MockUsageRepo
+	baseline            *mock_usage_repo.MockBaselineRepo
+	// usageTotals / usageErr 是账本对「这条会话一共花了多少」的回答,usageAsked 记被问过的会话。
+	usageTotals usage.Tokens
+	usageErr    error
+	usageAsked  []string
+	dbMock      sqlmock.Sqlmock
+	ctx         context.Context
+	events      []recorded
+	svc         chat_svc.ChatSvc
 }
 
 type recorded struct {
@@ -171,6 +180,8 @@ func setupChatTest(t *testing.T) *chatMocks {
 		workRoots:           mock_workspace_fs_repo.NewMockWorkRootRepo(ctrl),
 		dispatches:          mock_session_dispatch_repo.NewMockSessionDispatchRepo(ctrl),
 		issueLinks:          mock_session_issue_link_repo.NewMockSessionIssueLinkRepo(ctrl),
+		usage:               mock_usage_repo.NewMockUsageRepo(ctrl),
+		baseline:            mock_usage_repo.NewMockBaselineRepo(ctrl),
 		dbMock:              dbMock,
 		ctx:                 dbCtx,
 	}
@@ -186,6 +197,15 @@ func setupChatTest(t *testing.T) *chatMocks {
 	workspace_fs_repo.RegisterWorkRoot(m.workRoots)
 	session_dispatch_repo.RegisterSessionDispatch(m.dispatches)
 	session_issue_link_repo.RegisterSessionIssueLink(m.issueLinks)
+	// 用量账本的写口不给任何宽松桩:没有新调用的路径(分叉、删会话、打开旧会话……)写它一下就
+	// 红。只有打开会话要读的合计放行。
+	usage_repo.RegisterUsage(m.usage)
+	usage_repo.RegisterBaseline(m.baseline)
+	m.usage.EXPECT().SessionTotals(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, conversationID string) (usage.Tokens, error) {
+			m.usageAsked = append(m.usageAsked, conversationID)
+			return m.usageTotals, m.usageErr
+		}).AnyTimes()
 	// pi 恢复标记落在 app_settings,用真实现走同一份 sqlmock,标记 SQL 才进得了断言。
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
 	// 默认宽松桩：第一轮把派发出来的设备与引擎配置钉进会话行（spec 2026-11-25 决策 10），以及
@@ -927,10 +947,10 @@ func TestLoadSession(t *testing.T) {
 			assert.Greater(t, resp.Session.ContextWindow, 0, "无 provider 也应从 message.Model 反查 catalog 拿 contextWindow")
 		})
 
-		convey.Convey("claudecode + provider 未显式配置 ContextWindow → 用 message.Model 反映实际运行模型", func() {
-			// claudecode 后端，provider.Model=sonnet 但 ContextWindow=0（未显式配），message.Model=haiku-4-5。
-			// 新优先级：第 1 级 provider.ContextWindow 未命中（=0）→ 落到第 2 级 message.Model catalog。
-			assertLoadSessionContextWindow(t, m, ctx, 8, 12, 41, 46, "key-46", 0, 200000, "应取 haiku 的 200k，而不是 sonnet 的 1M")
+		convey.Convey("claudecode + 供应商模型留空 → 按该模型在资料里的长度,与启动参数同一个数字", func() {
+			// 供应商模型=sonnet 且上下文窗口留空，上一条回复的 message.Model=haiku-4-5。CLI 下一轮带着
+			// sonnet 的长度启动（启动参数取自同一次解析），用量条不能另说一套。
+			assertLoadSessionContextWindow(t, m, ctx, 8, 12, 41, 46, "key-46", 0, 1000000, "应与启动参数一致，取 sonnet 的 1M")
 		})
 
 		convey.Convey("claudecode + provider.ContextWindow > 0 → 显式配置覆盖 message.Model catalog", func() {
@@ -2417,7 +2437,8 @@ func (r streamSteerConsumedRunner) Run(_ context.Context, _ agentruntime.RunRequ
 func TestSend_NewSession(t *testing.T) {
 	convey.Convey("Send 新建 session 走通", t, func() {
 		m := setupChatTest(t)
-		ctx := m.ctx // must carry DB for Transaction
+		ctx := m.ctx                                                                           // must carry DB for Transaction
+		m.session.EXPECT().FindAnyStatus(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes() // 记账时复核会话此刻的项目
 		firstUserText := "优化一下 Edit/Write/file_change，能不能把 live 和 replay 通路统一起来，不要切走回来才正常"
 
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
@@ -3232,12 +3253,15 @@ func TestGoal_CodexRoutesToGoalController(t *testing.T) {
 // 登录态后端（backend 未绑定、会话自己选了一家）是最直接的形态：Provider 会整个丢成 nil。
 func TestGoal_UsesSessionEffectiveProvider(t *testing.T) {
 	m := setupChatTest(t)
+	gateway := &meteringGateway{fakeChatGateway: fakeChatGateway{status: httpgateway.GatewayStatus{State: "running"}}}
+	chat_svc.RegisterGateway(gateway)
+	t.Cleanup(func() { chat_svc.RegisterGateway(nil) })
 	ctx := m.ctx
 	runner := &goalRecordingRunner{recordingRunner: &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}}
 	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeCodex, runner))
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
-		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
+		ID: 100, ConversationID: "conv-100", AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		ProviderSessionID: "codex-thread-123", ProviderKey: "session-picked",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
@@ -3254,6 +3278,23 @@ func TestGoal_UsesSessionEffectiveProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, runner.getReq.Provider, "goal 必须带上本会话的 effective provider，而不是 agent 绑定")
 	assert.Equal(t, "session-picked", runner.getReq.Provider.ProviderKey)
+	// goal 起的 app-server 会留在池里给后面的轮次用:不带网关,它就一直绕过所选供应商,用量也没人记。
+	assert.Equal(t, "http://127.0.0.1:60080", runner.getReq.GatewayURL)
+	assert.Equal(t, "chat-token", runner.getReq.GatewayToken)
+	assert.Equal(t, []string{"chat-token"}, gateway.metered)
+}
+
+// meteringGateway 记下哪些 token 被要求记用量。
+type meteringGateway struct {
+	fakeChatGateway
+	metered []string
+}
+
+func (g *meteringGateway) MeterUsage(token string, sink httpgateway.UsageSink) bool {
+	if sink != nil {
+		g.metered = append(g.metered, token)
+	}
+	return true
 }
 
 func TestStartGoal_CreatesCodexSessionAndSetsGoalBeforeFirstTurn(t *testing.T) {
@@ -3330,6 +3371,8 @@ func TestStartGoal_CreatesCodexSessionAndSetsGoalBeforeFirstTurn(t *testing.T) {
 func TestStartGoal_NewSessionPersistsDraftSelections(t *testing.T) {
 	convey.Convey("Given a new Codex chat with a provider and effort picked in the draft, when /goal starts it, then both are persisted with the session and the goal runs on that provider", t, func() {
 		m := setupChatTest(t)
+		chat_svc.RegisterGateway(&fakeChatGateway{status: httpgateway.GatewayStatus{State: "running"}})
+		t.Cleanup(func() { chat_svc.RegisterGateway(nil) })
 		ctx := m.ctx
 		runner := &goalRecordingRunner{recordingRunner: &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}}
 		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeCodex, runner)

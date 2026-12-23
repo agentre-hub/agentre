@@ -57,6 +57,9 @@ const (
 	appMethodItemToolCall                  = "item/tool/call"
 	appMethodRawResponseItemCompleted      = "rawResponseItem/completed"
 	appMethodThreadTokenUsageUpdated       = "thread/tokenUsage/updated"
+	appMethodThreadStarted                 = "thread/started"
+	appMethodThreadSettingsUpdated         = "thread/settings/updated"
+	appMethodModelRerouted                 = "model/rerouted"
 	appMethodThreadCompacted               = "thread/compacted"
 	appMethodThreadStatusChanged           = "thread/status/changed"
 	appMethodTurnPlanUpdated               = "turn/plan/updated"
@@ -327,6 +330,7 @@ type appTokenBreakdown struct {
 	TotalTokens           int `json:"totalTokens"`
 	InputTokens           int `json:"inputTokens"`
 	CachedInputTokens     int `json:"cachedInputTokens"`
+	CacheWriteInputTokens int `json:"cacheWriteInputTokens"`
 	OutputTokens          int `json:"outputTokens"`
 	ReasoningOutputTokens int `json:"reasoningOutputTokens"`
 }

@@ -59,6 +59,8 @@ func installProviderX(t *testing.T) {
 	providers.EXPECT().FindModelByKey(gomock.Any(), "model-y").Return(&llm_provider_model_entity.LLMProviderModel{
 		ProviderID: 9, ModelKey: "model-y", Enabled: llm_provider_model_entity.EnabledOn,
 	}, nil).AnyTimes()
+	// 其余模型本机没有登记:派到别的机器时本机只顺便查一次上下文长度,查不到不影响派发。
+	providers.EXPECT().FindModelByKey(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	prev := llm_provider_repo.LLMProvider()
 	llm_provider_repo.RegisterLLMProvider(providers)
 	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })

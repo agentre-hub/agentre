@@ -55,8 +55,17 @@ func piAgentGatewayBaseURL(providerType, gatewayURL string) string {
 // piAgentProviderName 返回 provider 在 pi 里的注册名：扩展源码（--extension）与注册表 env
 // 都用它，--model 的 provider 段也必须是同一个值，子进程才解析得到。
 func piAgentProviderName(providerKey string) string {
-	return "agentre-" + providerKey
+	return piAgentProviderPrefix + providerKey
 }
+
+const piAgentProviderPrefix = "agentre-"
+
+// PiAgentMainPIDEnvKey 是会话的主 pi 进程留给子进程的 env 键名,值是它的进程号。子代理是另起的
+// pi 进程,号对不上就知道自己是子代理(见 piagent.childProviderExtensionSource)。
+const PiAgentMainPIDEnvKey = "AGENTRE_PI_MAIN_PID"
+
+// IsPiAgentProviderName 报 pi 上报的供应商名是不是 Agentre 注册的:是的话请求经本机代理。
+func IsPiAgentProviderName(name string) bool { return strings.HasPrefix(name, piAgentProviderPrefix) }
 
 // PiAgentProviderModelName 返回绑定供应商时的模型选择值 "agentre-<key>/<model>"。
 // provider 注册名与 --model 值都用原始 ProviderKey（UUID 形态）；Type 不可识别
@@ -181,8 +190,8 @@ func PiAgentProviderExtension(cfg *EffectiveLLMConfig, gatewayURL string) (strin
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("export default function (pi) { pi.registerProvider(%s, %s) }",
-		strconv.Quote(piAgentProviderName(cfg.ProviderKey)), config), nil
+	return fmt.Sprintf("export default function (pi) { process.env[%q] = String(process.pid); pi.registerProvider(%s, %s) }",
+		PiAgentMainPIDEnvKey, strconv.Quote(piAgentProviderName(cfg.ProviderKey)), config), nil
 }
 
 // BuildPiAgentProviderEnv 返回 base 的副本，并注入 provider 的两个 env 键，供 pi 进程及其

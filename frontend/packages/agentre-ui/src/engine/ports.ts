@@ -16,12 +16,26 @@ export type ModelView = {
   modelKey: string;
   modelId: string;
   name: string;
+  /** What the user filled in; 0 = left empty, i.e. follow the model catalogue. */
   contextWindow: number;
+  /**
+   * The length used while `contextWindow` is empty, from the host's current
+   * model catalogue. 0 or missing = unknown. Display only: a host never saves
+   * it. Every list and picker shows `contextWindow || catalogContextWindow`.
+   */
+  catalogContextWindow?: number;
   maxOutput: number;
   textOnly?: boolean;
   enabled: boolean;
   isDefault?: boolean;
 };
+
+/** The context length this model will really be used with; 0 = unknown. */
+export function effectiveContextWindow(
+  model: Pick<ModelView, "contextWindow" | "catalogContextWindow">,
+): number {
+  return model.contextWindow || model.catalogContextWindow || 0;
+}
 
 export type ProviderView = {
   id: EngineID;
@@ -96,9 +110,18 @@ export type DiscoveredModel = {
   id: string;
   name?: string;
   vendor: string;
+  /**
+   * Length from the host's current model catalogue (0 = unknown). Shown and used
+   * as a placeholder, never saved: an imported model is stored empty.
+   */
   contextWindow: number;
   maxOutput: number;
   textOnly?: boolean;
+  /**
+   * `lookupModel` only: false = nothing but `contextWindow` is known about this
+   * name, so max output and image input must not be filled in. Missing = true.
+   */
+  known?: boolean;
 };
 
 export type PreviewModelsDraft = {

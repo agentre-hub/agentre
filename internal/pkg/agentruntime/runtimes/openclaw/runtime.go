@@ -44,6 +44,8 @@ type Runtime struct {
 	// 重入),token 用于区分「调用方想中断的那一轮」与「当前活跃轮」:旧轮已结束、
 	// 新轮已起时带旧 token 的 abort 是 stale no-op(决策 1)。
 	turnSeq atomic.Uint64
+	// spend 按会话 id 存 *sessionSpend(见 history_usage.go)。
+	spend sync.Map
 }
 
 var defaultRuntime = New(nil)
@@ -211,6 +213,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			IdempotencyKey: runID,
 		}
 	}
+	// 账本要认出哪些消息是这一轮新写的,得赶在提交之前读:快的 run 提交完就可能已经写了。
+	var mark *historyMark
+	if slices.Contains(hello.Features.Methods, chatHistoryMethod) {
+		mark = historyBaseline(ctx, client, sessionKey)
+	}
 	var ack struct {
 		RunID      string `json:"runId"`
 		Status     string `json:"status"`
@@ -234,12 +241,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		return nil, nil, callErr
 	}
 
-	// 开轮前记下会话记录的 endedAt 作基线 —— 收轮补 usage 时据此判断记录是否已刷新。
-	var usageBaselineEndedAt int64
+	// 开轮前记下会话记录作基线 —— 收轮补 usage 时据此判断记录是否已刷新、里面的数字是不是
+	// 这一轮写的。
+	var usageBaseline *sessionRecord
 	if slices.Contains(hello.Features.Methods, sessionDescribeMethod) {
-		if record := describeSession(ctx, client, sessionKey); record != nil {
-			usageBaselineEndedAt = record.EndedAt
-		}
+		usageBaseline = describeSession(ctx, client, sessionKey)
 	}
 
 	result := &agentruntime.RunResult{
@@ -247,26 +253,28 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		Model:             modelOverride,
 	}
 	active := &activeTurn{
-		runtime:              r,
-		ctx:                  ctx,
-		client:               client,
-		sessionID:            req.SessionID,
-		sessionKey:           sessionKey,
-		runID:                runID,
-		out:                  make(chan agentruntime.Event, 64),
-		result:               result,
-		agentID:              agentID,
-		sessionKeyCanonical:  sessionKeyCanonical,
-		subscribeMessages:    useChatSend,
-		usageBaselineEndedAt: usageBaselineEndedAt,
-		sessionDescribe:      slices.Contains(hello.Features.Methods, sessionDescribeMethod),
-		approvals:            make(map[string]*approvalState),
-		questions:            make(map[string]*questionState),
-		yieldedRuns:          make(map[string]struct{}),
-		abortRequested:       make(chan struct{}),
-		initialApprovals:     initialApprovals,
-		turnToken:            r.turnSeq.Add(1),
+		runtime:             r,
+		ctx:                 ctx,
+		client:              client,
+		sessionID:           req.SessionID,
+		sessionKey:          sessionKey,
+		runID:               runID,
+		out:                 make(chan agentruntime.Event, 64),
+		result:              result,
+		agentID:             agentID,
+		sessionKeyCanonical: sessionKeyCanonical,
+		subscribeMessages:   useChatSend,
+		sessionDescribe:     slices.Contains(hello.Features.Methods, sessionDescribeMethod),
+		approvals:           make(map[string]*approvalState),
+		questions:           make(map[string]*questionState),
+		yieldedRuns:         make(map[string]struct{}),
+		abortRequested:      make(chan struct{}),
+		initialApprovals:    initialApprovals,
+		turnToken:           r.turnSeq.Add(1),
 	}
+	active.setUsageBaseline(usageBaseline)
+	active.historyMark = mark
+	active.spend = r.spendOf(req.SessionID, mark)
 	active.applyApprovalFeatures(hello)
 	result.TurnToken = active.turnToken
 	if !r.register(active) {

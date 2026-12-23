@@ -102,6 +102,7 @@ import { useSessionTranscriptPorts } from "./chat-panel/use-session-transcript-p
 import { useLocalCommandLauncher } from "./chat-panel/use-local-command-launcher";
 import { useTranscriptCatchUp } from "./chat-panel/use-transcript-catchup";
 import { usePlanActionStarted } from "./chat-panel/use-plan-action-started";
+import { useProviderChangeReload } from "./chat-panel/use-provider-change-reload";
 import { useTurnSettledCleanup } from "./chat-panel/use-turn-settled-cleanup";
 import { useMessageActions } from "./chat-panel/use-message-actions";
 import { LiveChatRailSummary } from "./editor-split/chat-rail";
@@ -293,6 +294,7 @@ function ChatPanel({
     loadingEarlierBlocks,
     loadEarlierBlocks,
   } = useChatSession(sessionId);
+  useProviderChangeReload(reloadSession);
   // 面板真正在屏幕上可见：切到其它 Tab 或切离 /chat 路由（外层 display:none）时均为 false。
   const panelShown = usePanelShown();
   // 编辑区分屏（spec「编辑区与文件」）：会话开着文件时对话 | 文件 两栏；文件占满时
@@ -531,7 +533,7 @@ function ChatPanel({
   );
 
   // composerContextUsage：当前会话 inputBox 底栏的「上下文用量」数据。
-  //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindowWithRuntime；为 0 时整块隐藏）。
+  //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindow；为 0 时整块隐藏）。
   //   - used 优先用 liveUsage（runtime translator 在每次 API call 边界后端推一条
   //     StreamUsage,TotalInputTokens 已 family-aware 聚合好），fallback 到最新
   //     一条 assistant message 的 totalInputTokens 列。

@@ -182,6 +182,10 @@ func (g *Gateway) stopLocked(ctx context.Context) error {
 	shutCtx, cancel := context.WithTimeout(ctx, shutdownTimeout)
 	defer cancel()
 	err := g.server.Shutdown(shutCtx)
+	if err == nil {
+		// 请求都已结束,不会再有新的结算;超时没停干净的那种不等。
+		g.forwarder.settling.Wait()
+	}
 	g.server = nil
 	g.listener = nil
 	g.state = stateStopped

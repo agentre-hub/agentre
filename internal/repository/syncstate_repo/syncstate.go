@@ -151,6 +151,8 @@ func tableOf(kind string) (string, error) {
 		return "project_locations", nil
 	case syncwire.KindLLMProvider:
 		return "llm_providers", nil
+	case syncwire.KindModelPrice:
+		return "model_prices", nil
 	case syncwire.KindLabel:
 		return "labels", nil
 	case syncwire.KindIssue:

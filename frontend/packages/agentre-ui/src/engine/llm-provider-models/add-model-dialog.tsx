@@ -17,6 +17,7 @@ import { llm_provider_svc } from "../port-bridge";
 import { type Provider } from "./index";
 import { FieldError, fieldErrorProps } from "./provider-form-fields";
 import { messageFromError } from "../engine-profiles-utils";
+import { contextWindowPlaceholder } from "./context-window-placeholder";
 
 function Field({
   children,
@@ -48,6 +49,11 @@ export function AddModelDialog({
   const [modelId, setModelId] = React.useState("");
   const [name, setName] = React.useState("");
   const [contextWindow, setContextWindow] = React.useState<number>(0);
+  // 留空时会用的长度(只做占位)以及它说的是哪个模型 ID。
+  const [catalogWindow, setCatalogWindow] = React.useState({
+    id: "",
+    tokens: 0,
+  });
   const [maxOutput, setMaxOutput] = React.useState<number>(0);
   const [textOnly, setTextOnly] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
@@ -65,6 +71,7 @@ export function AddModelDialog({
     setModelId("");
     setName("");
     setContextWindow(0);
+    setCatalogWindow({ id: "", tokens: 0 });
     setMaxOutput(0);
     setTextOnly(false);
     setError(null);
@@ -76,7 +83,8 @@ export function AddModelDialog({
     };
   }, [open, provider?.id]);
 
-  // 内置目录命中时自动回填上下文与最大输出；同一 id 只回填一次，后续改动不被覆盖。
+  // 内置目录命中时自动回填最大输出与图片输入；同一 id 只回填一次，后续改动不被覆盖。
+  // 上下文窗口不回填：留空就是跟随模型资料，查到的长度只做占位。
   const handleModelIdBlur = React.useCallback(async () => {
     const id = modelId.trim();
     if (!id || id === lastFilledIdRef.current) return;
@@ -86,11 +94,12 @@ export function AddModelDialog({
         new llm_provider_svc.LookupModelRequest({ id }),
       );
       // 查询在途时若用户改了 modelId、关闭/重开了弹窗或发起了新查询，丢弃过期结果。
-      if (seq !== lookupSeqRef.current || !resp.known) return;
-      setContextWindow(resp.contextWindow >= 0 ? resp.contextWindow : 0);
+      if (seq !== lookupSeqRef.current) return;
+      setCatalogWindow({ id, tokens: resp.contextWindow });
+      lastFilledIdRef.current = id;
+      if (!resp.known) return;
       setMaxOutput(resp.maxOutput >= 0 ? resp.maxOutput : 0);
       setTextOnly(Boolean(resp.textOnly));
-      lastFilledIdRef.current = id;
       // 自动改写用户看得见的字段，必须当场说明来源，否则就是静默覆盖。
       setCatalogFilledId(id);
     } catch {
@@ -214,7 +223,9 @@ export function AddModelDialog({
               step={1}
               inputMode="numeric"
               value={contextWindow || ""}
-              placeholder="—"
+              placeholder={contextWindowPlaceholder(
+                catalogWindow.id === modelId.trim() ? catalogWindow.tokens : 0,
+              )}
               onChange={(e) => {
                 const n = parseInt(e.currentTarget.value, 10);
                 setContextWindow(Number.isFinite(n) && n > 0 ? n : 0);

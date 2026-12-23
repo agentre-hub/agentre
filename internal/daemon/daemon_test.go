@@ -51,6 +51,7 @@ import (
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	desktopmigrations "github.com/agentre-hub/agentre/migrations"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -92,6 +93,32 @@ func TestDaemon_OpensOwnDatabaseAndRunsMigrations(t *testing.T) {
 		for _, column := range columns {
 			assert.False(t, d.db.Migrator().HasColumn(table, column), "legacy column %s.%s must not exist", table, column)
 		}
+	}
+}
+
+// 用量账本的两张表(spec 2026-12-22-token-usage「记录规则」)由两个宿主各建一份,却用同一份
+// usage_entity / usage_repo 代码读写:漂一格,就是同一笔用量在两台机器上记成两样。agentred 的 DDL
+// 逐字取自桌面端,所以直接比建表与建索引语句。
+func TestDaemon_UsageLedgerTablesMatchTheDesktopOnes(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	desktop, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "agentre.db")), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, desktopmigrations.RunMigrations(desktop))
+
+	for _, table := range []string{"usage_records", "usage_baselines"} {
+		ddl := func(gdb *gorm.DB) []string {
+			var stmts []string
+			require.NoError(t, gdb.Raw(
+				`SELECT sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL ORDER BY type, name`, table).Scan(&stmts).Error)
+			for i := range stmts {
+				stmts[i] = strings.Join(strings.Fields(stmts[i]), " ")
+			}
+			return stmts
+		}
+		want := ddl(desktop)
+		require.NotEmpty(t, want, "桌面端没有 %s:守卫看的是一张没人建的表", table)
+		assert.Equal(t, want, ddl(d.db), "%s 在两个宿主上不同形", table)
 	}
 }
 

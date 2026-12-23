@@ -37,6 +37,13 @@ type ProviderRefCounts = RefCounts
 // 用于「编辑被引用 Model 的 model_id」或「删除 Model」前的引用保护确认。
 type ModelRefCounts = RefCounts
 
+// ProviderName 是一家供应商的身份与名字，不含凭据。
+type ProviderName struct {
+	ID          int64
+	ProviderKey string
+	Name        string
+}
+
 // LLMProviderRepo LLM 供应商 + 模型仓储。单一口子覆盖 Provider CRUD、Model
 // CRUD/list/find、原子 create/import/default 变更与引擎配置 / Session / Route
 // 引用影响计数。ModelKey 不可变；展示读取不暴露明文 API Key（由实体 MaskedAPIKey
@@ -56,6 +63,9 @@ type LLMProviderRepo interface {
 	ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error)
 	FindByName(ctx context.Context, name string) (*llm_provider_entity.LLMProvider, error)
 	List(ctx context.Context) ([]*llm_provider_entity.LLMProvider, error)
+	// ListNames 只列 ACTIVE 供应商的主键、provider_key 与名字，不读钥匙串：钥匙串锁着也读得出，
+	// 也没有逐家取 key 的耗时。只要显示名字、又会频繁重读的地方用它。
+	ListNames(ctx context.Context) ([]ProviderName, error)
 	// DeleteWithModels 在同一事务内软删除一个 Provider 及其全部 Models（spec 决策 17：
 	// 无引用 Provider 的删除事务同时移除其 Models，任一步失败整体回滚，不留半批）。
 	DeleteWithModels(ctx context.Context, id int64) error
@@ -289,6 +299,13 @@ func (r *llmProviderRepo) List(ctx context.Context) ([]*llm_provider_entity.LLMP
 		return nil, err
 	}
 	return rows, nil
+}
+
+func (r *llmProviderRepo) ListNames(ctx context.Context) ([]ProviderName, error) {
+	var rows []ProviderName
+	err := db.Ctx(ctx).Model(&llm_provider_entity.LLMProvider{}).
+		Where("status = ?", consts.ACTIVE).Order("id ASC").Find(&rows).Error
+	return rows, err
 }
 
 // DeleteWithModels 在同一事务内软删除 Provider 及其全部 Models（spec 决策 17）。

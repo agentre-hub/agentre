@@ -53,6 +53,9 @@ const session = {
   createtime: 1_700_000_000_000,
   providerSessionId: "cli-xyz",
   carriedMemory: [],
+  usageInput: 1500,
+  usageOutput: 640,
+  usageCacheRead: 90_000,
 } as unknown as chat_svc.ChatSessionDetail;
 
 const msg = (
@@ -70,7 +73,7 @@ const msg = (
     ...over,
   }) as unknown as chat_svc.ChatMessage;
 
-function renderWindows(onCopy = vi.fn()) {
+function renderWindows(onCopy = vi.fn(), sessionOver = {}) {
   return render(
     <MemoryRouter>
       <ChatContextToolWindows
@@ -85,7 +88,7 @@ function renderWindows(onCopy = vi.fn()) {
         onJumpToMessage={() => {}}
         cwd="/repo"
         sessionInfo={{
-          session,
+          session: { ...session, ...sessionOver } as chat_svc.ChatSessionDetail,
           permissionMode: "plan",
           modelLabel: "claude-opus-4",
           reasoningEffort: "",
@@ -116,14 +119,17 @@ beforeEach(() => {
 });
 
 describe("会话信息工具窗 · 接入", () => {
-  // Given 对话页, Then 图标条有「会话信息」，点开后默认落在右下槽位，行数据来自消息与会话。
-  it("registers the Session info window and derives turns and usage from messages", async () => {
+  // Given 对话页, Then 图标条有「会话信息」，点开后默认落在右下槽位，行数据来自消息与会话；累计用量
+  // 取会话详情里的账本合计(含子代理)，不把消息上的数字相加。
+  it("registers the Session info window with turns from messages and usage from the ledger", async () => {
     renderWindows();
     await userEvent.setup().click(stripButton("Session info"));
 
     const region = screen.getByRole("region", { name: "Session info" });
     const usage = within(region).getByTestId("session-info-row-usage");
-    expect(usage).toHaveTextContent("Input 300 · Output 100 · Cache hits 0");
+    expect(usage).toHaveTextContent(
+      "Input 1.5k · Output 640 · Cache hits 90.0k",
+    );
     expect(
       within(region).getByTestId("session-info-row-created"),
     ).toHaveTextContent("2 turns");
@@ -138,5 +144,20 @@ describe("会话信息工具窗 · 接入", () => {
         within(region).getByTestId("session-info-row-engine"),
       ).toHaveTextContent("Mine"),
     );
+  });
+
+  // Given 账本里没有这条会话的记录, When 消息自己带着数字, Then 照旧不显示这一行。
+  it("hides usage when the ledger has nothing, even if messages carry numbers", async () => {
+    renderWindows(undefined, {
+      usageInput: 0,
+      usageOutput: 0,
+      usageCacheRead: 0,
+    });
+    await userEvent.setup().click(stripButton("Session info"));
+    const region = screen.getByRole("region", { name: "Session info" });
+    expect(
+      within(region).getByTestId("session-info-row-created"),
+    ).toBeInTheDocument();
+    expect(within(region).queryByTestId("session-info-row-usage")).toBeNull();
   });
 });

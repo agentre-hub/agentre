@@ -152,6 +152,8 @@ func TestRun_HappyPath(t *testing.T) {
 			kinds = append(kinds, "plan")
 		case agentruntime.UsageUpdate:
 			kinds = append(kinds, "usage")
+		case agentruntime.UsageReported:
+			kinds = append(kinds, "spent")
 		case agentruntime.ContextWindowUpdated:
 			kinds = append(kinds, "context_window")
 			assert.Equal(t, 200000, e.Tokens)
@@ -161,7 +163,7 @@ func TestRun_HappyPath(t *testing.T) {
 			t.Fatalf("unexpected event %T", ev)
 		}
 	}
-	assert.Equal(t, []string{"text", "text", "tool_call", "tool_result", "plan", "context_window", "usage", "done"}, kinds)
+	assert.Equal(t, []string{"text", "text", "tool_call", "tool_result", "plan", "context_window", "usage", "spent", "done"}, kinds)
 
 	assert.NoError(t, result.StopErr)
 	assert.Equal(t, "acp-sess-1", result.ProviderSessionID)

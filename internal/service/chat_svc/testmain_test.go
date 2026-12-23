@@ -11,17 +11,20 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// TestMain 给整个测试二进制（本包与 chat_svc_test）装三样默认：
+// TestMain 给整个测试二进制（本包与 chat_svc_test）装四样默认：
 //
+//   - 空的用量账本：打开会话要读一次合计，绝大多数用例不关心它；写口没有实现，写一下就红。
 //   - 没有任何 CLI 路径覆盖的仓储：每一轮都按（运行时, 设备）读一次覆盖，绝大多数用例不关心
 //     它；要验证覆盖的用例自己注册 mock（cli_overlay_test.go）。
 //   - 成员生效的引擎配置 = 成员自己引用的那份（memberOwnProfile）：按 Agent.EngineProfileID
@@ -32,6 +35,7 @@ import (
 //     自己的派发与生效配置，结束时把这里的默认装回来。
 func TestMain(m *testing.M) {
 	device_pref_repo.RegisterCLIPath(noCLIPathOverrides{})
+	usage_repo.RegisterUsage(emptyUsageLedger{})
 	installFixtureEngineDefaults()
 	code := m.Run()
 	// 整包共用的真 git 仓库夹具（见 placeGitRepos）：跑完再删，不能挂在某个用例的
@@ -51,6 +55,12 @@ type noCLIPathOverrides struct{ device_pref_repo.CLIPathRepo }
 
 func (noCLIPathOverrides) Find(context.Context, string, devicefp.Carrier) (*device_pref_entity.CLIPathOverride, error) {
 	return nil, nil
+}
+
+type emptyUsageLedger struct{ usage_repo.UsageRepo }
+
+func (emptyUsageLedger) SessionTotals(context.Context, string) (usage.Tokens, error) {
+	return usage.Tokens{}, nil
 }
 
 // memberOwnProfile 成员生效的引擎配置 = 它自己引用的那份；没引用时没有。

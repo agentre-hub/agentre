@@ -261,7 +261,7 @@ func initModelFlags() {
 	common := []*flagDef{
 		strField("model-id", "<id>", "modelId", "model id sent to the API; locates the model as <provider>/<model id>", func(w *writeCtx, v string) { m(w).ModelId = v }),
 		strField("name", "<name>", "name", "display name", func(w *writeCtx, v string) { m(w).Name = v }),
-		intField("context-window", "contextWindow", "context window in tokens", func(w *writeCtx, v int64) { m(w).ContextWindow = v }),
+		intField("context-window", "contextWindow", "context window in tokens (0 = follow the model catalog)", func(w *writeCtx, v int64) { m(w).ContextWindow = v }),
 		intField("max-output", "maxOutput", "max output tokens", func(w *writeCtx, v int64) { m(w).MaxOutput = v }),
 		boolField("enable", "enabled", "enable the model", true, func(w *writeCtx, v bool) { m(w).Enabled = v }),
 		boolField("disable", "enabled", "disable the model", false, func(w *writeCtx, v bool) { m(w).Enabled = v }),

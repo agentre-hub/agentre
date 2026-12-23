@@ -61,6 +61,48 @@ func TestDrainStream_RetainsContextWindowCarriedByUsage(t *testing.T) {
 	assert.Equal(t, 258000, usage.ContextWindow)
 }
 
+// 绑了供应商时窗口是 Agentre 写进 Pi 的模型配置的,Pi 原样报回来不算它自己的数字:存成实测值,
+// 之后改配置、改模型资料就跟不上了。此前存下的也要作废。Pi 报的与下发的不同才是它自己的。
+func TestDrainStream_GivenPiEchoesTheWindowItWasLaunchedWith_ThenItIsNotReportedAsPisOwn(t *testing.T) {
+	bound := &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelID: "glm-5.4", ContextWindow: 1_000_000}
+	for name, tc := range map[string]struct {
+		effective *agentruntime.EffectiveLLMConfig
+		reported  int
+		want      []agentruntime.ContextWindowUpdated
+		wantUsage int
+	}{
+		"回显":     {bound, 1_000_000, []agentruntime.ContextWindowUpdated{{Model: "glm-5.4"}}, 0},
+		"Pi 自己的": {bound, 200_000, []agentruntime.ContextWindowUpdated{{Tokens: 200_000}}, 200_000},
+		"没绑供应商": {
+			&agentruntime.EffectiveLLMConfig{ContextWindow: 1_000_000}, 1_000_000,
+			[]agentruntime.ContextWindowUpdated{{Tokens: 1_000_000}}, 1_000_000,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := &agentruntime.RunResult{}
+			out := make(chan agentruntime.Event, 16)
+			drainStream(context.Background(), agentruntime.RunRequest{Effective: tc.effective}, nil, &scriptStream{events: []pkgpi.Event{
+				{Kind: pkgpi.EventContextWindow, ContextWindow: tc.reported},
+				{Kind: pkgpi.EventUsage, Usage: provider.Usage{PromptTokens: 10}, Model: "agentre-pk/glm-5.4", ContextWindow: tc.reported},
+				{Kind: pkgpi.EventContextWindow, ContextWindow: tc.reported},
+				{Kind: pkgpi.EventDone},
+			}}, out, result, nil)
+			close(out)
+			var got []agentruntime.ContextWindowUpdated
+			for ev := range out {
+				switch e := ev.(type) {
+				case agentruntime.ContextWindowUpdated:
+					got = append(got, e)
+				case agentruntime.UsageUpdate:
+					assert.Equal(t, tc.wantUsage, e.ContextWindow)
+				}
+			}
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want[0].Tokens, result.ContextWindow)
+		})
+	}
+}
+
 func TestDrainStream_DoesNotGuessContextWindowFromModelName(t *testing.T) {
 	result := &agentruntime.RunResult{}
 	out := make(chan agentruntime.Event, 16)

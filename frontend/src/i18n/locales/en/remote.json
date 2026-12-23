@@ -310,6 +310,7 @@
         "devicePref": "Device preference",
         "engineProfile": "Engine profile",
         "memory": "Memory",
+        "modelPrice": "Model price",
         "project": "Project",
         "projectLocation": "Project path",
         "projectMember": "Project member"

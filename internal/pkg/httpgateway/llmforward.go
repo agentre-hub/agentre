@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
@@ -40,6 +41,8 @@ type Forwarder struct {
 	// transport 是上游 HTTP 出口；nil 走 http.DefaultTransport。单测注入它来观察
 	// 默认上游地址，而不真正连到供应商公网端点。
 	transport http.RoundTripper
+	// settling 数在途的用量结算,Gateway.Stop 等它们做完。
+	settling sync.WaitGroup
 }
 
 // NewForwarder 构造转发器。
@@ -132,6 +135,7 @@ func (f *Forwarder) GeminiHandler() http.HandlerFunc {
 				pr.Out.ContentLength = int64(len(body))
 			},
 		}
+		f.meterProxy(proxy, r, entry.usage, provider, modelID)
 		proxy.ServeHTTP(w, r)
 	}
 }
@@ -218,6 +222,7 @@ func (f *Forwarder) handle(expected llm_provider_entity.ProviderType) http.Handl
 				pr.Out.ContentLength = int64(len(rewritten))
 			},
 		}
+		f.meterProxy(proxy, r, entry.usage, provider, modelID)
 		proxy.ServeHTTP(w, r)
 	}
 }

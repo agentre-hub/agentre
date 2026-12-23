@@ -24,6 +24,8 @@ type backendProfile struct {
 	authMethod string
 	// reportsModel = 模型由 Agentre 选、经网关生效,RunResult.Model 报本轮解析出的模型。
 	reportsModel bool
+	// usageFromGateway = 用量由宿主从网关响应里记,ACP 应答里的那份不再记。
+	usageFromGateway bool
 	// binaryNotFound 造「可执行文件不存在」的错误,带上实际尝试的 command;
 	// nil 退回通用 acp 的 errAgentBinaryNotFound。
 	binaryNotFound func(command string) error
@@ -72,7 +74,8 @@ var antigravityProfile = backendProfile{
 	binaryNotFound: func(command string) error {
 		return fmt.Errorf("agy executable not found: %s", command)
 	},
-	unsetEnv:     agentruntime.AntigravityClearedEnv(),
-	authMethod:   antigravityAuthMethod,
-	reportsModel: true,
+	unsetEnv:         agentruntime.AntigravityClearedEnv(),
+	authMethod:       antigravityAuthMethod,
+	reportsModel:     true,
+	usageFromGateway: true,
 }

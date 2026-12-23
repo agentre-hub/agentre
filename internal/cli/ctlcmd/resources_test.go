@@ -582,6 +582,26 @@ func TestGet_GivenModelThenImageInputAlwaysPresent(t *testing.T) {
 	}
 }
 
+// 上下文窗口留空的模型显示此刻实际会用的数字;执行端没报这个数字时显示填的那个。
+func TestModel_GivenAnEmptyContextWindowThenTheEffectiveOneIsShown(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	f.items[agentrewire.CtlKind_CTL_KIND_MODEL][1] = modelDoc(&agentrewire.CtlModel{
+		Id: 22, ProviderId: 4, Key: "0b6c-22", ModelId: "openai/gpt-5.1-mini", EffectiveContextWindow: 272000, Enabled: true,
+	})
+	for args, want := range map[string]string{
+		"get model openrouter/openai/gpt-5.1-mini": `"contextWindow": 272000`,
+		"get model openrouter/openai/gpt-5.1":      `"contextWindow": 400000`,
+		"get provider openrouter":                  `"contextWindow": 272000`,
+		"list model":                               " 272000 ",
+	} {
+		r := runWith(strings.Fields(args), envFor(srv, tok), term{})
+		wantCode(t, r, 0)
+		if !strings.Contains(r.stdout, want) {
+			t.Fatalf("%s: want %s in\n%s", args, want, r.stdout)
+		}
+	}
+}
+
 func TestModel_GivenEnableAndDisableTogetherThenUsageError(t *testing.T) {
 	_, srv := newFakeExecutor(t, tok)
 	r := runWith([]string{"update", "model", "openrouter/openai/gpt-5.1", "--enable", "--disable"}, envFor(srv, tok), term{})

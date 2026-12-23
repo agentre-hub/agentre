@@ -7,6 +7,7 @@ import * as React from "react";
 
 import { useEngineSettingsBridge } from "../port-bridge";
 import { llm_provider_svc } from "../port-bridge";
+import { effectiveContextWindow } from "../ports";
 
 import type { PickerModel, PickerProvider } from "./types";
 
@@ -25,7 +26,7 @@ export function buildPickerCatalog(
         modelId: m.modelId,
         name: m.name,
         enabled: m.enabled,
-        contextWindow: m.contextWindow,
+        contextWindow: effectiveContextWindow(m),
         maxOutput: m.maxOutput,
         textOnly: m.textOnly,
       }),

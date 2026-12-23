@@ -15,6 +15,7 @@ import (
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -319,6 +320,13 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 
 	if carriesKey(in.Kind) {
 		return s.applyKeyed(ctx, accountID, ad, in, resolved)
+	}
+	held, err := s.heldByQueuedEdit(ctx, accountID, ad, in)
+	if err != nil {
+		return landingUnchanged, "", err
+	}
+	if held {
+		return landingDeferred, "", nil
 	}
 	if err := ad.apply(ctx, in, resolved); err != nil {
 		if errors.Is(err, errRefMissing) {
@@ -712,6 +720,8 @@ func (s *service) consumeAccountSignals(
 				}
 			case localsync.AccountChannelSyncVersion:
 				requestSync(ctx, "signal")
+			case localsync.AccountChannelUsageUpdated:
+				usage_svc.NotifyAccountUsageChanged()
 			default:
 				// 通道日后会承载别的通知，帧上带类型标记正是为此：不认识的种类忽略，
 				// 但**不断连**——多出别的通知不该把这条连接踢下线。
