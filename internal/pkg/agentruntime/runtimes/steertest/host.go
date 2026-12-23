@@ -49,10 +49,19 @@ type host struct {
 
 func newHost(t *testing.T, f Fixture, profile agentruntime.DeliveryProfile) *host {
 	t.Helper()
-	return &host{
+	h := &host{
 		rt: f.Runtime, peer: f.Peer, profile: profile, sid: f.Request.SessionID, req: f.Request,
 		opened: make(chan []string, 64), read: map[string]bool{}, notes: map[string]agentruntime.SteerNote{}, openedFor: map[string]bool{},
 	}
+	// 对端等不到输入时只会报超时；真正的原因往往是 Run 的错误，它在 h.loop 里。
+	t.Cleanup(func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if t.Failed() && h.runErr != nil {
+			t.Logf("Run failed: %v", h.runErr)
+		}
+	})
+	return h
 }
 
 // start 发起用户的一轮，等它到达对端。
