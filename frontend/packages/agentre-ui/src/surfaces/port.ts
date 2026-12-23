@@ -1,0 +1,45 @@
+import type { SurfaceAction } from "./protocol";
+import type { SurfacePluginEntry, SurfaceRegistry } from "./registry";
+import type { SurfaceCallHandle } from "./surface-frame";
+
+/** 一个已启用插件的界面部分，随登记表交给转录。 */
+export interface SurfacePlugin {
+  /** 清单声明的动作。 */
+  actions: readonly SurfaceAction[];
+  /** 清单声明并经确认的 https 源。 */
+  domains: readonly string[];
+  /** 附带文件：清单里的路径 → 内容哈希。 */
+  assets: Readonly<Record<string, string>>;
+  /** 用户填写的普通配置，不含密钥。 */
+  config: Record<string, unknown>;
+}
+
+export interface OpenSurfaceCallInput {
+  sessionId: number;
+  plugin: SurfacePluginEntry<SurfacePlugin>;
+  tool: string;
+  arguments: Record<string, unknown>;
+  userActivated: boolean;
+}
+
+/** 可订阅的登记表；没有变化时 `getSnapshot` 要返回同一个对象。 */
+export interface SurfaceRegistrySource {
+  getSnapshot(): SurfaceRegistry<SurfacePlugin>;
+  subscribe(listener: () => void): () => void;
+}
+
+/**
+ * 界面插件的宿主接入。转录按这个对象缓存取到的文件，宿主要保持它是同一个对象；
+ * 换账号这类需要丢弃缓存的情形，换一个新对象。
+ */
+export interface SurfacesPort {
+  /** 只含已启用、且当前版本支持的插件；安装、停用、更新与改配置时通知。 */
+  registry: SurfaceRegistrySource;
+  /** 按内容哈希取入口网页或附带文件；取不到时 reject，下次仍会再取。 */
+  loadFile(
+    plugin: SurfacePluginEntry<SurfacePlugin>,
+    hash: string,
+  ): Promise<ArrayBuffer>;
+  /** 打开一次插件调用；不提供时页面的调用请求被拒绝。 */
+  openCall?(input: OpenSurfaceCallInput): SurfaceCallHandle;
+}

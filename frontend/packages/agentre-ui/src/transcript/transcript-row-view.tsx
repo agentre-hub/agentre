@@ -36,6 +36,7 @@ import {
 } from "../lib/format-duration";
 import { cn } from "../lib/utils";
 import { CommandCard } from "../onboarding/command-card";
+import { SurfaceText } from "../surfaces/surface-text";
 import { Button } from "../ui/button";
 import {
   DialogShell,
@@ -72,6 +73,7 @@ import { CardMessage } from "../cards/card-message";
 import {
   cardAnswerKey,
   cardStateFromAnswer,
+  countReplyCards,
   type CardAnswerIndex,
   type MessageCardAnswers,
 } from "../cards/frozen";
@@ -94,7 +96,7 @@ import {
 import { OpenClawExecApprovalCard } from "./openclaw-exec-approval/card";
 import { PluginNoticeRow } from "./plugin-notice/row";
 import { PluginPageCard } from "./plugin-page/card";
-import { useOptionalPort } from "./ports-context";
+import { TranscriptPortsContext, useOptionalPort } from "./ports-context";
 import { ItemCwdProvider } from "./session-location";
 import { ThinkingBlock } from "./thinking-block";
 import { ToolApprovalCard } from "./tool-approval/card";
@@ -1348,6 +1350,68 @@ function MessageBody({
   );
 }
 
+/** agent 的一段回答：被插件接管的内容由插件显示，其余是正文。 */
+function AnswerText({
+  item,
+  messageId,
+  cardAnswers,
+}: {
+  item: Extract<TranscriptRowItem, { type: "text" }>;
+  messageId: number;
+  cardAnswers?: MessageCardAnswers;
+}) {
+  const ctx = React.useContext(TranscriptRenderContext);
+  const ports = React.useContext(TranscriptPortsContext);
+  const cwd = ctx?.cwd;
+  const sessionId = ctx?.sessionId;
+  const streaming = Boolean(item.streaming);
+  const openLink = React.useCallback(
+    (url: string) => ports?.openExternalURL?.(url, { sessionId }),
+    [ports, sessionId],
+  );
+  const renderPlain = (text: string) => (
+    <MessageBody text={text} cwd={cwd} sessionId={sessionId} isAssistant />
+  );
+  return (
+    <SurfaceText
+      port={ports?.surfaces}
+      messageId={messageId}
+      sessionId={sessionId ?? 0}
+      rowKey={item.uiStateKey}
+      text={item.text}
+      textsBefore={item.textsBefore}
+      streaming={streaming}
+      onOpenLink={ports?.openExternalURL ? openLink : undefined}
+      renderText={(text, { start, registry }) => {
+        // 内置卡片只在没有插件接管它的标签时使用。
+        if (!registry.has("tag", "card") && mayHaveInlineCards(text)) {
+          return (
+            <CardMessage
+              cwd={cwd}
+              sessionId={sessionId}
+              messageId={messageId}
+              text={text}
+              streaming={streaming}
+              readOnly={Boolean(ctx?.readOnly)}
+              cardIndexOffset={
+                (item.cardIndexOffset ?? 0) +
+                countReplyCards(item.text.slice(0, start))
+              }
+              cardAnswers={cardAnswers}
+              renderText={renderPlain}
+            />
+          );
+        }
+        return streaming ? (
+          <StreamingMarkdown cwd={cwd} sessionId={sessionId} text={text} />
+        ) : (
+          renderPlain(text)
+        );
+      }}
+    />
+  );
+}
+
 // agentruntime.UnsupportedRequestPurpose 的封闭词表(与 chat.notice.hermesUnsupportedRequest.purpose
 // 下的文案一一对应)。发送方比本端新、或没带用途时落到 unknown,绝不拼出查不到的 key。
 const UNSUPPORTED_REQUEST_PURPOSES = new Set([
@@ -1426,24 +1490,12 @@ function RenderItemContent({
     case "placeholder":
       return null;
     case "text":
-      if (isAssistant && mayHaveInlineCards(item.text)) {
+      if (isAssistant) {
         return (
-          <CardMessage
-            cwd={ctx?.cwd}
-            sessionId={ctx?.sessionId}
+          <AnswerText
+            item={item}
             messageId={messageId}
-            text={item.text}
-            streaming={Boolean(item.streaming)}
-            readOnly={Boolean(ctx?.readOnly)}
-            cardIndexOffset={item.cardIndexOffset ?? 0}
             cardAnswers={cardAnswers}
-            renderText={(text) => (
-              <MessageBody
-                text={text}
-                cwd={ctx?.cwd}
-                sessionId={ctx?.sessionId}
-              />
-            )}
           />
         );
       }
@@ -1458,7 +1510,6 @@ function RenderItemContent({
           text={item.text}
           cwd={ctx?.cwd}
           sessionId={ctx?.sessionId}
-          isAssistant={isAssistant}
           onOpenReviewMessage={ctx?.onOpenReviewMessage}
         />
       );

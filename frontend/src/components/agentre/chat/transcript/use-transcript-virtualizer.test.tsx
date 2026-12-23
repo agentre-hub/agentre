@@ -1,8 +1,16 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { TranscriptRow } from "@agentre-hub/agentre-ui";
+import {
+  SurfaceRegistry,
+  TranscriptPortsProvider,
+  TranscriptRowView,
+  type SurfacePlugin,
+  type SurfacesPort,
+  type TranscriptPorts,
+  type TranscriptRow,
+} from "@agentre-hub/agentre-ui";
 
 import { useTranscriptVirtualizer } from "./use-transcript-virtualizer";
 
@@ -176,10 +184,12 @@ function Harness({
   rows,
   scrollElement,
   active = true,
+  renderRow = (row) => row.key,
 }: {
   rows: TranscriptRow[];
   scrollElement: HTMLElement;
   active?: boolean;
+  renderRow?: (row: TranscriptRow) => ReactNode;
 }) {
   // 保持与 transcript.tsx 完全一致的稳定 ref（virtualizer.measureElement）：
   // 真实组件传的是稳定回调，React 只在挂载/卸载时调一次 ref，re-render 时不会重调。
@@ -207,7 +217,7 @@ function Harness({
                 ref={virtualizer.measureElement}
                 style={{ transform: `translateY(${item.start}px)` }}
               >
-                {row.key}
+                {renderRow(row)}
               </div>
             );
           })
@@ -587,5 +597,104 @@ describe("useTranscriptVirtualizer · 防行高污染与叠行", () => {
     expect(
       container.querySelector(`[data-row-key="${grownRows[49].key}"]`),
     ).not.toBeNull();
+  });
+});
+
+describe("useTranscriptVirtualizer · 有未结束插件调用的行不卸下", () => {
+  function renderRow(row: TranscriptRow) {
+    return (
+      <TranscriptRowView
+        row={{
+          ...row,
+          message: { id: row.messageId, role: "assistant" } as NonNullable<
+            TranscriptRow["message"]
+          >,
+        }}
+        liveTail=""
+        liveBlocks={undefined}
+        liveRetry={null}
+        showIndicator={false}
+        compacting={false}
+        reconnecting={false}
+      />
+    );
+  }
+
+  it("Given row 0 holds a plugin page with an open call, When it is scrolled far away, Then it stays mounted at its place until the call ends", async () => {
+    vi.stubGlobal("ResizeObserver", ControlledResizeObserver);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const scrollElement = makeScrollElement();
+    const rows = makeRows(100);
+    if (rows[0].item.type === "text") rows[0].item.text = "<poll>a</poll>";
+    stubRowHeights(new Map());
+
+    let endCall: () => void = () => {};
+    const registry = new SurfaceRegistry<SurfacePlugin>([
+      {
+        pluginKey: "acme.poll",
+        version: "1.0.0",
+        entryHash: "poll",
+        claims: [{ placement: "tag", name: "poll" }],
+        ref: { actions: ["call"], domains: [], assets: {}, config: {} },
+      },
+    ]);
+    const surfaces: SurfacesPort = {
+      registry: { getSnapshot: () => registry, subscribe: () => () => {} },
+      loadFile: async () => new TextEncoder().encode("<p>poll</p>").buffer,
+      openCall: () => ({
+        onMessage: () => {},
+        onEnd: (listener) => {
+          endCall = () => listener({ ok: true, result: null });
+        },
+        send: () => {},
+        close: () => {},
+      }),
+    };
+    const { container } = render(
+      <TranscriptPortsProvider ports={{ surfaces } as TranscriptPorts}>
+        <Harness
+          rows={rows}
+          scrollElement={scrollElement}
+          renderRow={renderRow}
+        />
+      </TranscriptPortsProvider>,
+    );
+    await act(async () => {});
+    const iframe = container.querySelector("iframe")!;
+    const pageWindow = { postMessage: () => {} };
+    Object.defineProperty(iframe, "contentWindow", { value: pageWindow });
+    const scrollTo = (top: number) =>
+      act(() => {
+        scrollElement.scrollTop = top;
+        scrollElement.dispatchEvent(new Event("scroll"));
+      });
+    const mounted = () =>
+      [...container.querySelectorAll("[data-row-key]")].map((el) =>
+        Number(el.getAttribute("data-index")),
+      );
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: pageWindow as unknown as MessageEventSource,
+          data: {
+            jsonrpc: "2.0",
+            id: "1",
+            method: "surface/call-open",
+            params: { callId: "c1", tool: "watch" },
+          },
+        }),
+      );
+    });
+    scrollTo(9000);
+
+    expect(container.querySelector("iframe")).toBe(iframe);
+    expect(rowStart(container, rows[0].key)).toBe(0);
+    expect(mounted()[0]).toBe(0);
+    expect(mounted()[1]).toBeGreaterThan(20);
+
+    act(() => endCall());
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(mounted()[0]).toBeGreaterThan(20);
   });
 });

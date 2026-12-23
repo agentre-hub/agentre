@@ -399,7 +399,12 @@ const SURFACE_BRIDGE_SCRIPT = buildInnerBridgeScript(true);
  * - 内层 → 宿主：转发合法 JSON-RPC 2.0 请求、通知与应答，并在外层可信脚本中核对
  *   `navigator.userActivation.isActive`，拦截非用户点击触发的 `ui/message` / `ui/open-link`；
  * - 界面插件档拦截的是 `surface/send` / `ui/open-link`，且每条转发的消息都由外层写上
- *   `userActivated`，覆盖页面自己填的值。
+ *   `userActivated`，覆盖页面自己填的值；
+ * - 界面插件档还要转交焦点：宿主只能把焦点还给外层，由外层再交给内层，用户才回到页面里
+ *   原来的控件上。在 focus 事件里直接转交会被浏览器随后的处理覆盖，所以推迟到下一个任务；
+ * - 界面插件档的外层跟随宿主明暗：iframe 与它里面的文档 `color-scheme` 不同时，浏览器会在
+ *   文档下面垫一层不透明底色，宿主背景就透不过来。因此从宿主的 iframe 到内层文档每一层都要
+ *   一致，内层 iframe 元素从外层文档继承。
  */
 const buildOuterRelayScript = (surface: boolean) =>
   safeInlineScript(`(() => {
@@ -411,8 +416,6 @@ const buildOuterRelayScript = (surface: boolean) =>
   )};
   const frame = document.getElementById("agentre-sandbox-inner");
 
-  // 宿主只能把焦点还给外层；由外层再交给内层，用户才回到页面里原来的控件上。
-  // 在 focus 事件里直接转交会被浏览器随后的处理覆盖，所以推迟到下一个任务。
   if (surface) {
     window.addEventListener("focus", () => {
       setTimeout(() => frame.contentWindow.focus(), 0);
@@ -421,6 +424,16 @@ const buildOuterRelayScript = (surface: boolean) =>
 
   window.addEventListener("message", (event) => {
     if (event.source === window.parent) {
+      const change = event.data;
+      if (
+        surface &&
+        change &&
+        change.method === "ui/notifications/host-context-changed" &&
+        change.params &&
+        (change.params.theme === "light" || change.params.theme === "dark")
+      ) {
+        document.documentElement.style.colorScheme = change.params.theme;
+      }
       if (frame && frame.contentWindow) {
         frame.contentWindow.postMessage(event.data, "*");
       }
@@ -499,7 +512,11 @@ export function buildFrameHtml(
     ? buildOuterCsp(allowedDomains, cspOptions)
     : buildOuterCsp();
   const innerCsp = buildInnerCsp(allowedDomains, cspOptions);
-  const themeStyle = buildThemeStyle(normalizeSandboxTheme(options.theme));
+  const theme = normalizeSandboxTheme(options.theme);
+  const themeStyle = buildThemeStyle(theme);
+  const outerStyle = surface
+    ? ` style="color-scheme:${theme.colorScheme}"`
+    : "";
 
   const innerHtml = [
     "<!doctype html>",
@@ -516,7 +533,7 @@ export function buildFrameHtml(
 
   const outerHtml = [
     "<!doctype html>",
-    `<html lang="${escapeAttr(lang)}">`,
+    `<html lang="${escapeAttr(lang)}"${outerStyle}>`,
     "<head>",
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(outerCsp)}">`,

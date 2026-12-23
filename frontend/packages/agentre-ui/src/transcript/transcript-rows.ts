@@ -72,6 +72,8 @@ export type RenderItem =
       cwd?: string;
       /** 同一助手消息跨工具块分出多段文本时，本段第一张卡片的起始序号。 */
       cardIndexOffset?: number;
+      /** 同一条消息里排在它前面的几段正文；第一段没有。被接管内容的段号按整条消息数。 */
+      textsBefore?: readonly string[];
     }
   | { block: TranscriptBlock; type: "plan"; cwd?: string }
   | {
@@ -482,6 +484,12 @@ export function buildRenderItems({
     if (item.type !== "text" || !mayHaveInlineCards(item.text)) continue;
     if (cardOffset > 0) item.cardIndexOffset = cardOffset;
     cardOffset += countReplyCards(item.text);
+  }
+  const texts: string[] = [];
+  for (const item of items) {
+    if (item.type !== "text") continue;
+    if (texts.length > 0) item.textsBefore = texts.slice();
+    texts.push(item.text);
   }
   const visible: (RenderItem & { uiStateKey: string })[] = items
     .filter(

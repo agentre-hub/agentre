@@ -228,6 +228,17 @@ describe("SurfaceFrame input to the plugin page", () => {
     ).toMatchObject({ theme: "dark" });
   });
 
+  it("hands over the current colours when the host switched before the page was ready", async () => {
+    const page = setup();
+    act(() => document.documentElement.classList.add("dark"));
+    await waitFor(() => expect(page.iframe.style.colorScheme).toBe("dark"));
+    await page.ready();
+
+    expect(
+      page.notes("ui/notifications/host-context-changed").at(-1),
+    ).toMatchObject({ theme: "dark" });
+  });
+
   it("delivers a declared asset by path, refuses other paths and reports a failed load", async () => {
     const bytes = new TextEncoder().encode("engine").buffer;
     const loadAsset = vi.fn((path: string) =>

@@ -102,6 +102,19 @@ function previewTabs(sessionId: number) {
   ).map((t) => ({ root: t.root, path: t.path }));
 }
 
+describe("useDesktopTranscriptPorts 的 surfaces", () => {
+  it("Given no installed UI plugin, When the transcript reads the registry, Then it is empty and the same object every time", () => {
+    const { surfaces } = renderHook(() => useDesktopTranscriptPorts()).result
+      .current;
+    if (!surfaces) throw new Error("the desktop must provide surfaces");
+    const registry = surfaces.registry.getSnapshot();
+
+    expect(registry.isEmpty).toBe(true);
+    expect(surfaces.registry.getSnapshot()).toBe(registry);
+    expect(() => surfaces.registry.subscribe(() => {})()).not.toThrow();
+  });
+});
+
 describe("useDesktopTranscriptPorts 的 openSession", () => {
   it("Given a child session id, When the port is called, Then the chat tab for it is opened and the chat route shown", () => {
     const { result } = renderHook(() => useDesktopTranscriptPorts());

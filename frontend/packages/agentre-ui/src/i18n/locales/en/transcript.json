@@ -266,5 +266,13 @@
       "login": "Sign in",
       "settings": "Open settings"
     }
+  },
+  "surface": {
+    "title": "Interactive content",
+    "loading": "Loading",
+    "loadFailed": "Couldn't load",
+    "collapse": "Collapse",
+    "sent": "Sent",
+    "sendFailed": "Not sent"
   }
 }

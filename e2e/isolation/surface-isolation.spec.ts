@@ -190,3 +190,46 @@ test("Given a UI plugin between two host controls, when the user tabs forwards a
   expect(await walk(tab, "After")).toBe(true);
   expect(await walk(back, "Before")).toBe(true);
 });
+
+/** The colour actually painted at a point, so an opaque canvas under the frame cannot hide. */
+async function paintedAt(page: Page, x: number, y: number): Promise<string> {
+  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, 1, 1).data.join();
+  }, png.toString("base64"));
+}
+
+for (const first of ["light", "dark"] as const) {
+  test(`Given a UI plugin page that paints nothing, when the host starts ${first} and then switches live, then the host's own background shows through the frame`, async ({
+    page,
+  }) => {
+    await page.goto(`/?${new URLSearchParams({ profile: "surface", page: "blank", scheme: first })}`);
+    await expect(page.getByTestId("host-ready")).toHaveText("ready");
+    const frame = page.locator("iframe");
+    await expect.poll(async () => (await frame.boundingBox())?.height).toBe(200);
+    const box = (await frame.boundingBox())!;
+
+    const seen = new Set<string>();
+    for (const scheme of [first, first === "dark" ? "light" : "dark", first]) {
+      await page.evaluate(
+        (dark) => document.documentElement.classList.toggle("dark", dark),
+        scheme === "dark",
+      );
+      const host = await paintedAt(page, 5, 5);
+      seen.add(host);
+      await expect
+        .poll(() => paintedAt(page, box.x + box.width / 2, box.y + box.height / 2), {
+          message: `inside the frame while the host is ${scheme}`,
+        })
+        .toBe(host);
+    }
+    expect(seen.size).toBe(2);
+  });
+}

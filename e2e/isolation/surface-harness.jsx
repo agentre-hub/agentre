@@ -130,7 +130,7 @@ function surfaceScript(probe) {
 </script>`;
 }
 
-export function SurfaceHarness({ hostileHtml }) {
+function HostileSurface({ hostileHtml }) {
   const probe = new URLSearchParams(window.location.search).get("probe");
   const domain = new URLSearchParams(window.location.search).get("domain");
   const [sent, setSent] = React.useState([]);
@@ -165,4 +165,44 @@ export function SurfaceHarness({ hostileHtml }) {
       <button type="button">After</button>
     </main>
   );
+}
+
+const BLANK_PAGE = `<div style="height:200px"></div>
+<script>
+window.parent.postMessage(
+  { jsonrpc: "2.0", id: "ready", method: "surface/ready", params: { protocolVersion: 1 } },
+  "*",
+);
+</script>`;
+
+// The host switches with a class only and declares no color-scheme, as the real hosts do.
+const HOST_BACKGROUND = `html, body { background: rgb(250, 240, 230) }
+html.dark, html.dark body { background: rgb(24, 25, 27) }`;
+
+/** A page that paints nothing: whatever shows inside the frame is the host's background. */
+function BlankSurface() {
+  const [ready, setReady] = React.useState(false);
+  return (
+    <main style={{ padding: 40 }}>
+      <style>{HOST_BACKGROUND}</style>
+      <div data-testid="host-ready">{ready ? "ready" : "booting"}</div>
+      <SurfaceFrame
+        html={BLANK_PAGE}
+        title="Blank surface"
+        actions={[]}
+        content=""
+        complete
+        canSend={false}
+        labels={{ collapse: "Collapse", sent: "Sent", sendFailed: "Not sent" }}
+        onReady={() => setReady(true)}
+      />
+    </main>
+  );
+}
+
+export function SurfaceHarness({ hostileHtml }) {
+  const { searchParams } = new URL(window.location.href);
+  if (searchParams.get("page") !== "blank") return <HostileSurface hostileHtml={hostileHtml} />;
+  document.documentElement.classList.toggle("dark", searchParams.get("scheme") === "dark");
+  return <BlankSurface />;
 }

@@ -55,6 +55,21 @@ const send = (id: number, extra: Message = {}): Message => ({
   ...extra,
 });
 
+describe("surface profile colour scheme", () => {
+  const outerRoot = (html: string) => /<html[^>]*>/.exec(html)?.[0];
+
+  it("declares the host's scheme on the outer document, and leaves pages and apps without one", () => {
+    const surface = buildFrameHtml("<p>x</p>", {
+      theme: "dark",
+      surface: { hasAssets: false },
+    });
+    const page = buildFrameHtml("<p>x</p>", { theme: "dark" });
+
+    expect(outerRoot(surface.outerHtml)).toContain("color-scheme:dark");
+    expect(outerRoot(page.outerHtml)).toBe('<html lang="zh-CN">');
+  });
+});
+
 describe("surface profile CSP", () => {
   it("adds blob: to script-src only when the plugin ships assets, and changes nothing else for page scripts", () => {
     const withAssets = buildFrameHtml("<p>x</p>", {

@@ -210,6 +210,19 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     iframeRef.current?.contentWindow?.postMessage(message, "*");
   }, []);
 
+  /** 隔离框的两层据此更新明暗与 CSS 变量，与插件自带页面走同一条消息。 */
+  const postTheme = React.useCallback(
+    (next: SandboxTheme) =>
+      post(
+        buildHostContextChangedNotification({
+          theme: next.colorScheme,
+          variables: buildHostStyleVariables(next),
+          agentreCss: buildThemeStyle(next),
+        }),
+      ),
+    [post],
+  );
+
   const domainsKey = domains?.join("\n") ?? "";
   const hasAssets = Boolean(assets?.length);
   // 只有页面本身或隔离策略变化才重建；主题、语言与标题的变化不能让用户填到一半的内容丢失。
@@ -250,18 +263,9 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     const patch = diffSurfaceState(known, state);
     if (!patch) return;
     knownStateRef.current = state;
-    if (patch.theme) {
-      // 桥接脚本据此更新页面的 CSS 变量，与插件自带页面走同一条消息。
-      post(
-        buildHostContextChangedNotification({
-          theme: theme.colorScheme,
-          variables: buildHostStyleVariables(theme),
-          agentreCss: buildThemeStyle(theme),
-        }),
-      );
-    }
+    if (patch.theme) postTheme(theme);
     post(buildSurfaceStateNotification(patch));
-  }, [state, theme, post]);
+  }, [state, theme, post, postTheme]);
 
   React.useEffect(() => observeHostTheme(setTheme), []);
 
@@ -550,6 +554,8 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       startOver();
       const { state: current, props: latest } = latestRef.current;
       knownStateRef.current = current;
+      // 页面文档里写的是创建时的主题，就绪之前宿主可能已经换过。
+      postTheme(theme);
       respondTo(request.id).ok({
         protocolVersion: SURFACE_PROTOCOL_VERSION,
         draft: latest.draft ?? null,
@@ -623,7 +629,8 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
             referrerPolicy="no-referrer"
             srcDoc={srcDoc}
             className="block w-full border-0 bg-transparent"
-            style={{ height: `${height}px` }}
+            // 与框内文档一致，否则浏览器会在它下面垫一层不透明底色。
+            style={{ height: `${height}px`, colorScheme: theme.colorScheme }}
           />
         </div>
         <p role="status" className="sr-only">

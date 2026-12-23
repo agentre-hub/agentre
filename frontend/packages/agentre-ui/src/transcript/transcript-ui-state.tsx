@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { SurfaceConversationProvider } from "../surfaces/conversation";
+
 type TranscriptUIState = {
   getBoolean: (key: string, fallback: boolean) => boolean;
   setBoolean: (key: string, value: boolean) => void;
@@ -36,7 +38,7 @@ export function TranscriptUIStateProvider({
 
   return (
     <TranscriptUIStateContext.Provider value={api}>
-      {children}
+      <SurfaceConversationProvider>{children}</SurfaceConversationProvider>
     </TranscriptUIStateContext.Provider>
   );
 }

@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import i18n from "@/i18n";
 import { pluginSettingsPath } from "@/lib/app-routing";
 import { loadCardDraft, saveCardDraft } from "@/lib/card-drafts";
+import { desktopSurfaces } from "@/lib/desktop-surfaces";
 import { splitErrorDetail } from "@/lib/error-detail";
 import {
   decodePluginPageResultJson,
@@ -348,6 +349,8 @@ export const desktopTranscriptPorts = {
   fillComposer() {},
 
   pluginNames: desktopPluginNames,
+
+  surfaces: desktopSurfaces,
 
   // 页面调用可能等待人工审批，不设客户端超时；错误统一折成本地化事实与下一步。
   async callPluginPage(

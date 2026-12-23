@@ -1300,6 +1300,26 @@ export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
 export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
 export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";
 
+// ── 界面插件：宿主实现 TranscriptPorts.surfaces，并在自己的虚拟列表里用 useKeepMountedRows ──
+export { SurfaceRegistry } from "./surfaces/registry";
+export type {
+  SurfaceClaim,
+  SurfacePlacement,
+  SurfacePluginEntry,
+  SurfacePluginInput,
+} from "./surfaces/registry";
+export { identifySurfaces } from "./surfaces/identity";
+export type { IdentifiedSegment, SurfaceIdentity } from "./surfaces/identity";
+export { useKeepMountedRows } from "./surfaces/keep-mounted";
+export type {
+  OpenSurfaceCallInput,
+  SurfacePlugin,
+  SurfaceRegistrySource,
+  SurfacesPort,
+} from "./surfaces/port";
+export type { SurfaceAction } from "./surfaces/protocol";
+export type { SurfaceCallHandle } from "./surfaces/surface-frame";
+
 // ── 对话卡片适配层（simple-intelligent-ui）──────────────────────────────
 export { CardMessage } from "./cards/card-message";
 export type { CardMessageProps } from "./cards/card-message";

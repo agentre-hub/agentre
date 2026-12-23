@@ -266,5 +266,13 @@
       "login": "去登录",
       "settings": "去处理"
     }
+  },
+  "surface": {
+    "title": "互动内容",
+    "loading": "正在加载",
+    "loadFailed": "没能加载",
+    "collapse": "收起",
+    "sent": "已发送",
+    "sendFailed": "没有发送成功"
   }
 }

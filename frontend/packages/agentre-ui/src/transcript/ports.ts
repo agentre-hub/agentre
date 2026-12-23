@@ -21,6 +21,7 @@ import type {
   MemoryEntryView,
   MemoryWriteResult,
 } from "../memory/types";
+import type { SurfacesPort } from "../surfaces/port";
 
 export interface AnswerToolPermissionInput {
   sessionId: number;
@@ -299,6 +300,11 @@ export interface TranscriptPorts {
   pluginNames?: PluginNameSource;
   /** 打开指定插件的设置页（没接上提示条的处理入口）。宿主不提供时不渲染入口按钮。 */
   openPluginSettings?(pluginSyncId: string): void;
+  /**
+   * 界面插件：接管 agent 回答里某些标签与代码块的显示。宿主不提供，或登记表是空的时，
+   * 回答照常按正文显示。
+   */
+  surfaces?: SurfacesPort;
 }
 
 /**
