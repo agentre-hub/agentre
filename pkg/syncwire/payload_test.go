@@ -64,8 +64,6 @@ const fullEngineProfileConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anth
 	`"hermesUrl":"http://127.0.0.1:9119","hermesAuthProvider":"basic","hermesUserId":"user-7",` +
 	`"acpCommand":"gemini","acpArgs":["--acp"]}`
 
-func boolPtr(v bool) *bool { return &v }
-
 func payloadCases() []payloadCase {
 	return []payloadCase{
 		{
@@ -101,7 +99,6 @@ func payloadCases() []payloadCase {
 				DepartmentSyncID: "dept-1", ParentAgentSyncID: "agent-parent",
 				SortOrder: 2, PromptJSON: `{"role":"dev"}`, ToolsJSON: `["bash"]`, Pinned: true,
 				MemoryEnabled: false,
-				UIEnabled:     boolPtr(false),
 				Engine: syncwire.AgentEnginePayload{
 					EngineProfileSyncID: "engine-1",
 					ExecConstraint: syncwire.ExecConstraintPayload{
@@ -123,7 +120,7 @@ func payloadCases() []payloadCase {
 			fullJSON: `{"name":"Nova","description":"ships it","avatar_color":"violet","avatar_icon":"bot",` +
 				`"avatar_hash":"9f86d081884c7d65","system_badge":"system","department_sync_id":"dept-1",` +
 				`"parent_agent_sync_id":"agent-parent","sort_order":2,"prompt_json":"{\"role\":\"dev\"}",` +
-				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false,"ui_enabled":false,` +
+				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false,` +
 				`"engine":{"engine_profile_sync_id":"engine-1",` +
 				`"exec_constraint":{"mode":"labels","labels":["gpu"],"devices":["sha256:dev-a"]},` +
 				`"skill_grants_runtime":"claudecode","skill_grants_json":"[{\"id\":\"s\"}]",` +
@@ -615,38 +612,17 @@ func TestAgentEnginePayload_GivenAMemberOverride_ThenRoundTripsAndAbsentKeysMean
 	})
 }
 
-// Given AgentPayload 的 ui_enabled 键缺失或显式设置，When 解码并调用 UIEnabledOrDefault，
-// Then 缺失时按 true 处理，显式 false/true 原样返回，且不含 ui_enabled 的载荷能通过守卫。
-func TestAgentPayload_GivenUIEnabled_ThenMissingDefaultsToTrueAndExplicitOverrides(t *testing.T) {
+// Given AgentPayload JSON 携带未声明的额外键，When 经守卫校验并解码，
+// Then 守卫放行且解码忽略未知键，其余字段正常落入结构。
+func TestAgentPayload_GivenUnknownKey_ThenGuardAllowsAndDecodeIgnoresIt(t *testing.T) {
 	t.Parallel()
 
-	t.Run("missing key defaults to true and passes guard", func(t *testing.T) {
-		raw := []byte(`{"memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
-		require.NoError(t, syncwire.GuardPayload(syncwire.KindAgent, raw))
-		var p syncwire.AgentPayload
-		require.NoError(t, json.Unmarshal(raw, &p))
-		require.Nil(t, p.UIEnabled)
-		require.True(t, p.UIEnabledOrDefault())
-	})
-
-	t.Run("explicit false returns false", func(t *testing.T) {
-		raw := []byte(`{"memory_enabled":true,"ui_enabled":false,"engine":{"exec_constraint":{"mode":"any"}}}`)
-		require.NoError(t, syncwire.GuardPayload(syncwire.KindAgent, raw))
-		var p syncwire.AgentPayload
-		require.NoError(t, json.Unmarshal(raw, &p))
-		require.NotNil(t, p.UIEnabled)
-		require.False(t, *p.UIEnabled)
-		require.False(t, p.UIEnabledOrDefault())
-	})
-
-	t.Run("explicit true returns true", func(t *testing.T) {
-		raw := []byte(`{"memory_enabled":true,"ui_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
-		var p syncwire.AgentPayload
-		require.NoError(t, json.Unmarshal(raw, &p))
-		require.NotNil(t, p.UIEnabled)
-		require.True(t, *p.UIEnabled)
-		require.True(t, p.UIEnabledOrDefault())
-	})
+	raw := []byte(`{"name":"Ava","memory_enabled":true,"extra_flag":false,"engine":{"exec_constraint":{"mode":"any"}}}`)
+	require.NoError(t, syncwire.GuardPayload(syncwire.KindAgent, raw))
+	var p syncwire.AgentPayload
+	require.NoError(t, json.Unmarshal(raw, &p))
+	require.Equal(t, "Ava", p.Name)
+	require.True(t, p.MemoryEnabled)
 }
 
 // 独占设置作为嵌套对象 config 过机：编出去再解回来逐键无损（modelRoutes 仍是

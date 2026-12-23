@@ -125,10 +125,6 @@
         "globalDisabled": "Globally disabled"
       },
       "systemPrompt": "System Prompt",
-      "uiCards": {
-        "label": "Draw interactive cards when helpful",
-        "description": "Allow the agent to render interactive cards in replies."
-      },
       "localMachine": "This computer"
     },
     "department": {

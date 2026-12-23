@@ -470,9 +470,6 @@ export const SetAgentMemoryEnabled = windowBackedMock(
   "SetAgentMemoryEnabled",
   () => missingWailsBinding("SetAgentMemoryEnabled"),
 );
-export const SetAgentUIEnabled = windowBackedMock("SetAgentUIEnabled", () =>
-  Promise.resolve({ id: 0, enabled: true }),
-);
 export const ProjectListTree = windowBackedMock("ProjectListTree", () =>
   Promise.resolve([]),
 );

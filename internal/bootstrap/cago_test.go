@@ -29,7 +29,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/sqlitesnap"
-	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
@@ -131,7 +130,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"engine_profiles":     {"type", "name", "llm_provider_key", "model_key", "env_json", "reasoning_effort", "config_json", "is_account_default", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_prefs":        {"device_fingerprint", "labels_json", "sort_order", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_cli_paths":    {"runtime_type", "device_fingerprint", "cli_path", "status", "sync_id", "sync_origin_fingerprint"},
-		"agents":              {"sync_origin_fingerprint", "memory_enabled", "ui_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
+		"agents":              {"sync_origin_fingerprint", "memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
 		"departments":         {"sync_origin_fingerprint", "default_engine_profile_id"},
 		"projects":            {"sync_origin_fingerprint", "default_device_fingerprint"},
 		"project_agents":      {"sync_origin_fingerprint"},
@@ -1205,7 +1204,6 @@ type freshCEORow struct {
 	SyncOriginFingerprint string `gorm:"column:sync_origin_fingerprint"`
 	SyncDeletedAt         int64  `gorm:"column:sync_deleted_at"`
 	MemoryEnabled         int    `gorm:"column:memory_enabled"`
-	UIEnabled             int    `gorm:"column:ui_enabled"`
 	EngineProfileID       int64  `gorm:"column:engine_profile_id"`
 	ExecConstraintJSON    string `gorm:"column:exec_constraint_json"`
 	SkillGrantsRuntime    string `gorm:"column:skill_grants_runtime"`
@@ -1227,7 +1225,7 @@ func assertFreshInstallCEORow(t *testing.T, gormDB *gorm.DB) {
 		ID: 1, Name: "CEO 助手", Description: "默认入口 · 不可删除", AvatarColor: "agent-1",
 		SystemBadge: "DEFAULT", PromptJSON: "[]", ToolsJSON: `[{"key":"org","enabled":true}]`,
 		Status: 1, Createtime: got.Createtime, Updatetime: got.Createtime,
-		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1, UIEnabled: 1,
+		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1,
 		ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
 	}
 	if got.Createtime < millisecondFloor || got.Updatetime != got.Createtime {
@@ -1615,8 +1613,7 @@ func TestInitRegistersTheAutomationService(t *testing.T) {
 //   - bootstrap 完成五个新仓储注册；
 //   - plugins 活行 key 部分唯一索引：活行重名报错，软删后允许同 key 重装；
 //   - local_only 插件不被 ClaimForAccount 认领，而普通插件正常认领；
-//   - plugin_sources / web_apps / device_apps / app_sessions 读写与幂等约束；
-//   - agents.ui_enabled 存量默认开启，SetUIEnabled 可关闭并持久化。
+//   - plugin_sources / web_apps / device_apps / app_sessions 读写与幂等约束。
 func TestInitRegistersPluginAndAppReposAndExercisesRealSQLite(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
@@ -1712,18 +1709,28 @@ func TestInitRegistersPluginAndAppReposAndExercisesRealSQLite(t *testing.T) {
 	if err != nil || len(sessRows) != 1 {
 		t.Fatalf("ListBySubject() = %+v, %v; want 1 deduplicated row", sessRows, err)
 	}
+}
 
-	// 5. agents.ui_enabled：CEO 种子默认 true，可关闭
-	ceo, err := agent_repo.Agent().FindSystem(ctx)
-	if err != nil || ceo == nil || !ceo.UIEnabled {
-		t.Fatalf("CEO agent = %+v, %v; want UIEnabled=true", ceo, err)
+// TestAgentsTableSchemaMatchesEntityColumns 验证 agents 表的实际列集与当前实体完全一致（不含已删列）。
+func TestAgentsTableSchemaMatchesEntityColumns(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "agents-columns.db")
+	present := realColumns(t, gormDB, "agents")
+	want := []string{
+		"id", "name", "description", "avatar_color", "avatar_icon", "avatar_data_url",
+		"system_badge", "department_id", "parent_agent_id", "sort_order", "prompt_json",
+		"tools_json", "status", "pinned", "createtime", "updatetime",
+		"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at",
+		"memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json",
+		"model_override_source", "model_override_provider_key", "model_override_model_key",
+		"model_override_runtime", "model_override_cli_model", "reasoning_effort_override",
 	}
-	if err := agent_repo.Agent().SetUIEnabled(ctx, ceo.ID, false); err != nil {
-		t.Fatalf("SetUIEnabled(false): %v", err)
+	if len(present) != len(want) {
+		t.Fatalf("agents column count = %d, want %d; got=%v", len(present), len(want), present)
 	}
-	ceoAfter, err := agent_repo.Agent().FindSystem(ctx)
-	if err != nil || ceoAfter == nil || ceoAfter.UIEnabled {
-		t.Fatalf("CEO agent after SetUIEnabled(false) = %+v, %v; want UIEnabled=false", ceoAfter, err)
+	for _, col := range want {
+		if !present[col] {
+			t.Errorf("agents missing expected column %q", col)
+		}
 	}
 }
 

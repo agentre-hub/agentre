@@ -60,10 +60,6 @@ type Agent struct {
 	// 新建入口要开记忆时由调用方写明 true；库上的 DEFAULT 1 仍留给省略这一列的 INSERT。
 	MemoryEnabled bool `gorm:"column:memory_enabled;type:boolean;not null"`
 
-	// UIEnabled 该 Agent 是否允许在对话里画出可操作的界面。默认开，迁移把已有 Agent
-	// 一并设为开。不带 default 标注，理由同 MemoryEnabled：确保显式关闭（false）不被写回 true。
-	UIEnabled bool `gorm:"column:ui_enabled;type:boolean;not null"`
-
 	// EngineProfileID 成员引用的引擎配置（engine_profiles.id，spec 2026-11-25 决策 3）；
 	// 0 = 跟随所在部门的成员默认引擎，沿上级部门向上，最后是账号默认。
 	EngineProfileID int64 `gorm:"column:engine_profile_id;type:bigint;not null;default:0"`

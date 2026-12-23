@@ -74,13 +74,9 @@ func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchCon
 		assert.NotNilf(t, resEv.Fields().ByName(f), "ToolApprovalResolved 缺少 %s", f)
 	}
 
-	// RuntimeRunRequest 的 ui_enabled（显式 optional，区分缺席与 false）与 origin。
+	// RuntimeRunRequest 的 origin。
 	runReq := msgs.ByName("RuntimeRunRequest")
 	require.NotNil(t, runReq)
-	uiEnabled := runReq.Fields().ByName("ui_enabled")
-	require.NotNil(t, uiEnabled)
-	assert.Equal(t, protoreflect.BoolKind, uiEnabled.Kind())
-	assert.True(t, uiEnabled.HasPresence(), "ui_enabled 必须是 optional bool 以区分缺席与显式关闭")
 
 	runOrigin := runReq.Fields().ByName("origin")
 	require.NotNil(t, runOrigin)

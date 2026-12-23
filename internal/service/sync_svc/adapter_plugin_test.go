@@ -11,12 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo/mock_app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
@@ -368,66 +365,5 @@ func TestWebAppAdapter_RoundTripSizeGuardAndRemove(t *testing.T) {
 			Kind: syncwire.KindWebApp, SyncID: "wa-big", Payload: big,
 		}, nil)
 		require.ErrorIs(t, err, syncwire.ErrPayloadWebAppHTMLTooLarge)
-	})
-}
-
-// ── Agent ui_enabled 双向同步 ───────────────────────────────────────────────
-
-func TestAgentAdapter_UIEnabledRoundTripAndMissingDefaultsTrue(t *testing.T) {
-	t.Run("上行按实值导出 ui_enabled", func(t *testing.T) {
-		for _, enabled := range []bool{true, false} {
-			ctrl := gomock.NewController(t)
-			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-			state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgent, "agent-1", gomock.Any()).DoAndReturn(
-				func(_ context.Context, _, _ string, dest any) (bool, error) {
-					*dest.(*agent_entity.Agent) = agent_entity.Agent{
-						ID: 5, Name: "Ava", MemoryEnabled: true, UIEnabled: enabled,
-						SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
-					}
-					return true, nil
-				})
-			syncstate_repo.RegisterSyncState(state)
-
-			out, err := (&agentAdapter{}).load(context.Background(), "agent-1")
-			require.NoError(t, err)
-			var p syncwire.AgentPayload
-			require.NoError(t, json.Unmarshal(out.Payload, &p))
-			require.NotNil(t, p.UIEnabled)
-			assert.Equal(t, enabled, *p.UIEnabled)
-		}
-	})
-
-	t.Run("下行缺省 ui_enabled 按 true 落地，显式 false 按 false 落地", func(t *testing.T) {
-		for _, tc := range []struct {
-			name    string
-			payload string
-			want    bool
-		}{
-			{"missing defaults true", `{"name":"Ava","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`, true},
-			{"explicit false", `{"name":"Ava","memory_enabled":true,"ui_enabled":false,"engine":{"exec_constraint":{"mode":"any"}}}`, false},
-			{"explicit true", `{"name":"Ava","memory_enabled":true,"ui_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`, true},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				ctrl := gomock.NewController(t)
-				state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-				state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgent, "agent-1", gomock.Any()).Return(false, nil)
-				syncstate_repo.RegisterSyncState(state)
-				agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-				var created *agent_entity.Agent
-				agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, a *agent_entity.Agent) error {
-					a.ID = 8
-					created = a
-					return nil
-				})
-				agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
-				agent_repo.RegisterAgent(agents)
-
-				require.NoError(t, (&agentAdapter{}).apply(context.Background(), &inbound{
-					SyncID: "agent-1", Payload: []byte(tc.payload),
-				}, map[string]int64{}))
-				require.NotNil(t, created)
-				assert.Equal(t, tc.want, created.UIEnabled)
-			})
-		}
 	})
 }

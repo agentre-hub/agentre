@@ -420,12 +420,6 @@ export interface RunParams extends WireObject {
    */
   engineProfileSyncId?: string;
 
-  /**
-   * UIEnabled 控制本轮是否允许 agent 画可交互界面；nil 表示跟随 Agent 配置（默认开），
-   * 显式 false 则本轮关闭。
-   */
-  uiEnabled?: boolean;
-
   /** Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。 */
   origin?: unknown;
 
@@ -485,7 +479,6 @@ export function decodeRunParams(v: unknown): RunParams {
       o.engineProfileSyncId,
       "RunParams.engineProfileSyncId",
     );
-    o.uiEnabled = optBool(o.uiEnabled, "RunParams.uiEnabled");
     o.surfaceReplies = optArr(o.surfaceReplies, "RunParams.surfaceReplies");
   });
 }

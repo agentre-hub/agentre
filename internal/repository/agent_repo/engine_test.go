@@ -90,7 +90,7 @@ func TestWholeRowWrites_LeaveEngineSettingsAlone(t *testing.T) {
 	t.Run("UpdateRow", func(t *testing.T) {
 		ctx, mock, repo := setupRepo(t)
 		mock.ExpectBegin()
-		mock.ExpectExec("UPDATE `agents` SET .*`memory_enabled`=\\?,`ui_enabled`=\\? WHERE `id` = \\?").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec("UPDATE `agents` SET .*`memory_enabled`=\\? WHERE `id` = \\?").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		require.NoError(t, repo.UpdateRow(ctx, stale))
 		assert.NoError(t, mock.ExpectationsWereMet())

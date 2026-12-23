@@ -184,7 +184,6 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 	if err != nil {
 		return nil, err
 	}
-	uiEnabled := row.UIEnabled
 	payload, err := json.Marshal(syncwire.AgentPayload{
 		Name:              row.Name,
 		Description:       row.Description,
@@ -199,7 +198,6 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 		ToolsJSON:         row.ToolsJSON,
 		Pinned:            row.Pinned,
 		MemoryEnabled:     row.MemoryEnabled,
-		UIEnabled:         &uiEnabled,
 		Engine:            engine,
 	})
 	if err != nil {
@@ -269,7 +267,6 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 	row.SortOrder, row.PromptJSON, row.ToolsJSON, row.Pinned = p.SortOrder, p.PromptJSON, p.ToolsJSON, p.Pinned
 	row.Status = consts.ACTIVE
 	row.MemoryEnabled = p.MemoryEnabled
-	row.UIEnabled = p.UIEnabledOrDefault()
 	// 执行设置先在内存里校验、落进行实体，真正的写在下面经窄写口：整行写口跳过这四列。
 	if err := applyAgentEngine(ctx, row, p.Engine, resolved); err != nil {
 		return err

@@ -3478,17 +3478,6 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
     set {_uniqueStorage()._forkSession = newValue}
   }
 
-  /// 本轮是否允许 agent 在对话里输出可交互界面；缺席表示跟随 Agent 配置（默认开），
-  /// 显式 false 则本轮不注入画界面标记。
-  public var uiEnabled: Bool {
-    get {_storage._uiEnabled ?? false}
-    set {_uniqueStorage()._uiEnabled = newValue}
-  }
-  /// Returns true if `uiEnabled` has been explicitly set.
-  public var hasUiEnabled: Bool {_storage._uiEnabled != nil}
-  /// Clears the value of `uiEnabled`. Subsequent reads from it will return its default value.
-  public mutating func clearUiEnabled() {_uniqueStorage()._uiEnabled = nil}
-
   /// 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
   /// 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
   public var origin: Agentre_Wire_TurnOrigin {
@@ -15798,7 +15787,7 @@ nonisolated extension Agentre_Wire_MCPServer: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeRunRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0\u{3}ui_enabled\0\u{1}origin\0\u{3}surface_replies\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0\u{1}origin\0\u{3}surface_replies\0")
 
   fileprivate class _StorageClass {
     var _agentID: Int64 = 0
@@ -15834,7 +15823,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
     var _engineProfileSyncID: String = String()
     var _providerLeases: [Agentre_Wire_ProviderLease] = []
     var _forkSession: Bool = false
-    var _uiEnabled: Bool? = nil
     var _origin: Agentre_Wire_TurnOrigin? = nil
     var _surfaceReplies: [Agentre_Wire_SurfaceReply] = []
 
@@ -15880,7 +15868,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       _engineProfileSyncID = source._engineProfileSyncID
       _providerLeases = source._providerLeases
       _forkSession = source._forkSession
-      _uiEnabled = source._uiEnabled
       _origin = source._origin
       _surfaceReplies = source._surfaceReplies
     }
@@ -15934,9 +15921,8 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         case 31: try { try decoder.decodeSingularStringField(value: &_storage._engineProfileSyncID) }()
         case 32: try { try decoder.decodeRepeatedMessageField(value: &_storage._providerLeases) }()
         case 33: try { try decoder.decodeSingularBoolField(value: &_storage._forkSession) }()
-        case 34: try { try decoder.decodeSingularBoolField(value: &_storage._uiEnabled) }()
-        case 35: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
-        case 36: try { try decoder.decodeRepeatedMessageField(value: &_storage._surfaceReplies) }()
+        case 34: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
+        case 35: try { try decoder.decodeRepeatedMessageField(value: &_storage._surfaceReplies) }()
         default: break
         }
       }
@@ -16048,14 +16034,11 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       if _storage._forkSession != false {
         try visitor.visitSingularBoolField(value: _storage._forkSession, fieldNumber: 33)
       }
-      try { if let v = _storage._uiEnabled {
-        try visitor.visitSingularBoolField(value: v, fieldNumber: 34)
-      } }()
       try { if let v = _storage._origin {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 34)
       } }()
       if !_storage._surfaceReplies.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._surfaceReplies, fieldNumber: 36)
+        try visitor.visitRepeatedMessageField(value: _storage._surfaceReplies, fieldNumber: 35)
       }
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -16099,7 +16082,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         if _storage._engineProfileSyncID != rhs_storage._engineProfileSyncID {return false}
         if _storage._providerLeases != rhs_storage._providerLeases {return false}
         if _storage._forkSession != rhs_storage._forkSession {return false}
-        if _storage._uiEnabled != rhs_storage._uiEnabled {return false}
         if _storage._origin != rhs_storage._origin {return false}
         if _storage._surfaceReplies != rhs_storage._surfaceReplies {return false}
         return true

@@ -45,7 +45,6 @@ type AgentSvc interface {
 	DeleteAvatar(ctx context.Context, req *DeleteAvatarRequest) (*DeleteAvatarResponse, error)
 	SetPinned(ctx context.Context, req *SetPinnedRequest) (*SetPinnedResponse, error)
 	SetMemoryEnabled(ctx context.Context, req *SetMemoryEnabledRequest) (*SetMemoryEnabledResponse, error)
-	SetUIEnabled(ctx context.Context, req *SetUIEnabledRequest) (*SetUIEnabledResponse, error)
 	Reorder(ctx context.Context, req *ReorderAgentsRequest) error
 	// 成员的执行设置（spec 2026-11-25），见 engine.go。
 	GetMemberEngine(ctx context.Context, req *GetMemberEngineRequest) (*MemberEngineView, error)
@@ -83,7 +82,6 @@ func (s *agentSvc) Create(ctx context.Context, req *CreateAgentRequest) (*Create
 		ParentAgentID: req.ParentAgentID,
 		Status:        consts.ACTIVE,
 		MemoryEnabled: true,
-		UIEnabled:     true,
 		Createtime:    now,
 		Updatetime:    now,
 	}
@@ -147,9 +145,6 @@ func (s *agentSvc) Update(ctx context.Context, req *UpdateAgentRequest) (*Update
 	existing.AvatarIcon = strings.TrimSpace(req.AvatarIcon)
 	existing.SetPrompt(req.Prompt)
 	existing.SetTools(toolsFromDTO(req.Tools))
-	if req.UIEnabled != nil {
-		existing.UIEnabled = *req.UIEnabled
-	}
 	existing.Updatetime = s.now()
 	if err := existing.Check(ctx); err != nil {
 		return nil, err
@@ -374,23 +369,6 @@ func (s *agentSvc) SetMemoryEnabled(ctx context.Context, req *SetMemoryEnabledRe
 	return &SetMemoryEnabledResponse{ID: existing.ID, Enabled: req.Enabled}, nil
 }
 
-// SetUIEnabled 切换 Agent 的画界面开关。
-func (s *agentSvc) SetUIEnabled(ctx context.Context, req *SetUIEnabledRequest) (*SetUIEnabledResponse, error) {
-	existing, err := agent_repo.Agent().Find(ctx, req.ID)
-	if err != nil {
-		return nil, err
-	}
-	if existing == nil {
-		return nil, i18n.NewError(ctx, code.AgentNotFound)
-	}
-	if err := agent_repo.Agent().SetUIEnabled(ctx, existing.ID, req.Enabled); err != nil {
-		return nil, err
-	}
-	sync_svc.NotifyUpdate(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
-	sync_svc.NotifyConfigChanged(syncwire.KindAgent)
-	return &SetUIEnabledResponse{ID: existing.ID, Enabled: req.Enabled}, nil
-}
-
 func removeAgentFromPlugins(ctx context.Context, agentSyncID string) ([]*plugin_entity.Plugin, error) {
 	if agentSyncID == "" {
 		return nil, nil
@@ -541,7 +519,6 @@ func toItem(a *agent_entity.Agent) *AgentItem {
 		ParentAgentID: a.ParentAgentID,
 		SortOrder:     a.SortOrder,
 		Pinned:        a.Pinned,
-		UIEnabled:     a.UIEnabled,
 		Prompt:        a.GetPrompt(),
 		Tools:         tools,
 		Createtime:    a.Createtime,

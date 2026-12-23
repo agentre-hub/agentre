@@ -465,9 +465,6 @@ type RunParams struct {
 	// 同步身份（两台机器的本地 ID 不同，只有同步身份能对上）。接收方复核自己对「成员 + 这份
 	// 配置 + 项目」通过派发后照此钉住执行，绝不重挑；空 = 成员生效的那份。
 	EngineProfileSyncID string `json:"engineProfileSyncId,omitempty"`
-	// UIEnabled 控制本轮是否允许 agent 画可交互界面；nil 表示跟随 Agent 配置（默认开），
-	// 显式 false 则本轮关闭。
-	UIEnabled *bool `json:"uiEnabled,omitempty"`
 	// Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。
 	Origin *agentruntime.TurnOrigin `json:"origin,omitempty"`
 	// SurfaceReplies 说明这条消息回答的是哪几段由界面插件显示的内容。

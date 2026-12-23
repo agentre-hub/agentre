@@ -423,11 +423,6 @@ type RunRequest struct {
 	// 其它 runtime 忽略。
 	EnabledPlugins map[string]bool
 
-	// UIEnabled 控制本轮是否允许 agent 在对话里画卡片：
-	// Claude Code / Codex / Pi 在为 true 时注入 AGENTRE_UI=1；
-	// Claude Code 在为 false 时额外通过 --disallowedTools 禁用画卡片技能；其余后端忽略。
-	UIEnabled bool
-
 	// DisableNativeAutoMemory = true 时,claudecode 新启动的进程在 --settings 里带
 	// autoMemoryEnabled:false,关掉 Claude Code 自带的 auto-memory。零值 = 保留。
 	// 只在新进程 spawn 时生效(复用中的进程不变);其它 runtime 忽略。由 chat_svc

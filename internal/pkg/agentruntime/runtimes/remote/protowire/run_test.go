@@ -79,43 +79,26 @@ func TestRunParamsProtobufCarriesForkSession(t *testing.T) {
 	require.False(t, ordinary.GetForkSession(), "普通续轮不得带分叉标志")
 }
 
-// Given RuntimeRunRequest 带有 optional ui_enabled 与 origin，
+// Given RuntimeRunRequest 带有 origin，
 // When  翻上线再翻回来，
-// Then  缺席 / false / true 三态与 origin 字段均精确保留，不会把缺席与 false 混为一谈。
-func TestRunParamsProtobufCarriesUIEnabledAndOrigin(t *testing.T) {
-	disabled := false
-	enabled := true
-
-	pbOff, err := RunRequestToProto(wire.RunParams{
+// Then  origin 字段精确保留，缺席时为 nil。
+func TestRunParamsProtobufCarriesOrigin(t *testing.T) {
+	pbWithOrigin, err := RunRequestToProto(wire.RunParams{
 		ConversationID: convID(42),
-		UIEnabled:      &disabled,
 		Origin:         &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
 	})
 	require.NoError(t, err)
-	require.NotNil(t, pbOff.UiEnabled)
-	require.False(t, pbOff.GetUiEnabled())
-	require.Equal(t, &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, pbOff.GetOrigin())
+	require.Equal(t, &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, pbWithOrigin.GetOrigin())
 
-	gotOff, err := RunRequestFromProto(pbOff)
+	gotWithOrigin, err := RunRequestFromProto(pbWithOrigin)
 	require.NoError(t, err)
-	require.NotNil(t, gotOff.UIEnabled)
-	require.False(t, *gotOff.UIEnabled)
-	require.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, gotOff.Origin)
-
-	pbOn, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42), UIEnabled: &enabled})
-	require.NoError(t, err)
-	gotOn, err := RunRequestFromProto(pbOn)
-	require.NoError(t, err)
-	require.NotNil(t, gotOn.UIEnabled)
-	require.True(t, *gotOn.UIEnabled)
+	require.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, gotWithOrigin.Origin)
 
 	pbAbsent, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42)})
 	require.NoError(t, err)
-	require.Nil(t, pbAbsent.UiEnabled)
 	require.Nil(t, pbAbsent.GetOrigin())
 	gotAbsent, err := RunRequestFromProto(pbAbsent)
 	require.NoError(t, err)
-	require.Nil(t, gotAbsent.UIEnabled)
 	require.Nil(t, gotAbsent.Origin)
 }
 

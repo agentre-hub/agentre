@@ -14,6 +14,7 @@ import {
 } from "./error-text";
 import {
   buildAgentGrantTogglePatch,
+  hasPluginGrantsTab,
   isPluginGrantedToAgent,
   type PluginAgentOption,
   type PluginView,
@@ -124,6 +125,12 @@ export function MemberPluginsBlock({
     ? matchedOption.backendSupported
     : backendSupported;
 
+  // 纯界面插件不需要按成员授权，与插件页「授权」页签保持同一判据。
+  const grantablePlugins = React.useMemo(
+    () => plugins.filter(hasPluginGrantsTab),
+    [plugins],
+  );
+
   const handleToggle = async (plugin: PluginView, next: boolean) => {
     if (
       !agentSyncId ||
@@ -201,13 +208,13 @@ export function MemberPluginsBlock({
             {t("plugins.actions.retry")}
           </Button>
         </div>
-      ) : !loading && plugins.length === 0 ? (
+      ) : !loading && grantablePlugins.length === 0 ? (
         <p className="rounded-md bg-field-fill px-3 py-2 text-xs text-muted-foreground">
           {t("plugins.memberBlock.empty")}
         </p>
-      ) : plugins.length > 0 ? (
+      ) : grantablePlugins.length > 0 ? (
         <div className="flex flex-col gap-1 rounded-lg bg-field-fill p-1">
-          {plugins.map((plugin) => {
+          {grantablePlugins.map((plugin) => {
             const checked = Boolean(
               agentSyncId && isPluginGrantedToAgent(plugin, agentSyncId),
             );

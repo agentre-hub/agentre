@@ -3044,7 +3044,6 @@ func (s *chatSvc) buildRunRequest(
 		ForkAnchor:     forkAnchor,
 		MCPServers:     mcpServers,
 		EnabledPlugins: enabledPluginsForTurn(ctx, a, be.Type, runner.Capabilities().Has(capability.CapSkills)),
-		UIEnabled:      a.UIEnabled,
 	}
 	applySessionCLIModel(&req, sess)
 	// 分支的首轮从**原对话**的 CLI 会话派生一个新会话(spec 2026-12-04「续聊」):

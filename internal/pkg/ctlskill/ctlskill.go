@@ -45,7 +45,7 @@ const (
 )
 
 // skillNames 技能包内全部技能目录名，顺序固定用于安装、完整性检查与卸载。
-var skillNames = []string{"agrctl", "agentre-visualize", "agentre-app"}
+var skillNames = []string{"agrctl", "agentre-app"}
 
 // Options 一次安装所需的全部输入。
 type Options struct {
@@ -123,17 +123,12 @@ func Install(opts Options) error {
 }
 
 // skillFilesFor 返回单个技能在 dir 下应落盘的全部文件（相对路径 → 渲染后内容）。
-// agentreOnly 表示该目录只有 Agentre 启动的会话看得到。
-func skillFilesFor(dir, name string, opts Options, agentreOnly bool) map[string]string {
+func skillFilesFor(dir, name string, opts Options) map[string]string {
 	switch name {
 	case "agrctl":
 		return map[string]string{
 			filepath.Join(dir, "SKILL.md"):                  render(assetSkillMD(), opts.AgrctlPath, opts.Version),
 			filepath.Join(dir, "references", "commands.md"): render(assetCommandsMD(), opts.AgrctlPath, opts.Version),
-		}
-	case "agentre-visualize":
-		return map[string]string{
-			filepath.Join(dir, "SKILL.md"): assetVisualizeSkillMD(agentreOnly),
 		}
 	case "agentre-app":
 		return map[string]string{
@@ -155,7 +150,7 @@ func skillContentComplete(dir, name string) bool {
 	return true
 }
 
-// pluginContentComplete 判断 Claude Code 插件形态的清单与全部三个技能文件是否齐全。
+// pluginContentComplete 判断 Claude Code 插件形态的清单与全部技能文件是否齐全。
 func pluginContentComplete(home string) bool {
 	if !fileExists(filepath.Join(marketplaceDir(home), ".claude-plugin", "marketplace.json")) {
 		return false
@@ -172,7 +167,7 @@ func pluginContentComplete(home string) bool {
 	return true
 }
 
-// allUniversalSkillsComplete 判断 ~/.agents/skills 下全部三个通用技能目录是否齐全。
+// allUniversalSkillsComplete 判断 ~/.agents/skills 下全部通用技能目录是否齐全。
 func allUniversalSkillsComplete(home string) bool {
 	for _, name := range skillNames {
 		if !skillContentComplete(universalSkillDir(home, name), name) {
@@ -182,7 +177,7 @@ func allUniversalSkillsComplete(home string) bool {
 	return true
 }
 
-// installUniversal 写 ~/.agents/skills/{agrctl,agentre-visualize,agentre-app}，不写任何注册文件。
+// installUniversal 写 ~/.agents/skills/{agrctl,agentre-app}，不写任何注册文件。
 func installUniversal(home string, opts Options) error {
 	skillsRoot := universalDir(home)
 	if traversesSymlink(home, skillsRoot) {
@@ -200,7 +195,7 @@ func installUniversal(home string, opts Options) error {
 		if stampCurrent(dir, opts) && skillContentComplete(dir, name) {
 			continue
 		}
-		if err := writeFiles(skillFilesFor(dir, name, opts, false)); err != nil {
+		if err := writeFiles(skillFilesFor(dir, name, opts)); err != nil {
 			return err
 		}
 		if err := writeStamp(dir, opts); err != nil {
@@ -230,7 +225,7 @@ func installPlugin(home string, opts Options) error {
 		filepath.Join(root, ".claude-plugin", "plugin.json"):             render(assetPluginJSON(), opts.AgrctlPath, opts.Version),
 	}
 	for _, name := range skillNames {
-		for k, v := range skillFilesFor(filepath.Join(root, "skills", name), name, opts, true) {
+		for k, v := range skillFilesFor(filepath.Join(root, "skills", name), name, opts) {
 			files[k] = v
 		}
 	}

@@ -239,14 +239,12 @@ describe("typed protobuf RPC methods", () => {
 
     const run = encodeRpcMethodRequest(3n, rpcMethods.runtimeRun, {
       conversationId: CONVERSATION_ID,
-      uiEnabled: false,
       origin: { kind: "plugin", name: "Telegram", person: "Alice" },
     });
     expect(ProtobufRpcCodec.decode(run).body).toMatchObject({
       case: "typedMethodRequest",
       method: "runtimeRun",
       value: {
-        uiEnabled: false,
         origin: { kind: "plugin", name: "Telegram", person: "Alice" },
       },
     });

@@ -302,4 +302,66 @@ describe("MemberPluginsBlock", () => {
     expect(alert.textContent).toBeTruthy();
     expect(checkbox.getAttribute("aria-checked")).toBe("false");
   });
+
+  it("Given a UI-only plugin without skills and a skills+UI plugin without tools, When rendered in MemberPluginsBlock, Then only the skills+UI plugin is listed and can be excluded or re-granted", async () => {
+    const uiOnlyPlugin: PluginView = {
+      ...sampleGithubPlugin,
+      syncId: "plg-ui-only",
+      key: "chart-viewer",
+      name: "ChartViewer",
+      manifest: {
+        ui: {
+          api: 1,
+          supported: true,
+          claims: [{ placement: "fence", name: "graph" }],
+        },
+      },
+      devices: [],
+      agentSyncIds: [],
+    };
+    const skillsAndUIPlugin: PluginView = {
+      ...sampleGithubPlugin,
+      syncId: "plg-skills-ui",
+      key: "rich-widgets",
+      name: "RichWidgets",
+      autoGrant: true,
+      agentSyncIds: [],
+      excludedAgentSyncIds: [],
+      manifest: {
+        skills: ["draw-widget"],
+        ui: {
+          api: 1,
+          supported: true,
+          claims: [{ placement: "tag", name: "widget" }],
+        },
+      },
+      devices: [],
+    };
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [uiOnlyPlugin, skillsAndUIPlugin]),
+      listAgents: vi.fn(async () => sampleAgents),
+      patchPlugin: vi.fn(async (_syncId, patch) => ({
+        ...skillsAndUIPlugin,
+        ...patch,
+      })),
+    });
+
+    render(<MemberPluginsBlock port={port} agentSyncId="agent-1" />);
+
+    const block = await screen.findByTestId("member-plugins-block");
+    const widgetCb = await within(block).findByRole("checkbox", {
+      name: /RichWidgets/,
+    });
+    expect(widgetCb.getAttribute("aria-checked")).toBe("true");
+    expect(within(block).queryByText("ChartViewer")).toBeNull();
+
+    // 取消勾选：把 agent-1 加入 excludedAgentSyncIds。
+    fireEvent.click(widgetCb);
+    await waitFor(() => {
+      expect(port.patchPlugin).toHaveBeenCalledWith("plg-skills-ui", {
+        excludedAgentSyncIds: ["agent-1"],
+      });
+    });
+    expect(widgetCb.getAttribute("aria-checked")).toBe("false");
+  });
 });

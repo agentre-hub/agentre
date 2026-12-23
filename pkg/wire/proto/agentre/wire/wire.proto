@@ -1097,14 +1097,11 @@ message RuntimeRunRequest {
   // and rewrite the source session, which is why the protocol version moved with
   // it.
   bool fork_session = 33;
-  // 本轮是否允许 agent 在对话里输出可交互界面；缺席表示跟随 Agent 配置（默认开），
-  // 显式 false 则本轮不注入画界面标记。
-  optional bool ui_enabled = 34;
   // 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
   // 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
-  TurnOrigin origin = 35;
+  TurnOrigin origin = 34;
   // 这条消息回答的是对话里哪几段由界面插件显示的内容，随用户消息落转录。
-  repeated SurfaceReply surface_replies = 36;
+  repeated SurfaceReply surface_replies = 35;
 }
 
 // SurfaceReply 说明一条用户消息回答了哪一段由界面插件显示的内容。那一段是否定格由之后的

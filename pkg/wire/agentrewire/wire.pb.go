@@ -8288,14 +8288,11 @@ type RuntimeRunRequest struct {
 	// and rewrite the source session, which is why the protocol version moved with
 	// it.
 	ForkSession bool `protobuf:"varint,33,opt,name=fork_session,json=forkSession,proto3" json:"fork_session,omitempty"`
-	// 本轮是否允许 agent 在对话里输出可交互界面；缺席表示跟随 Agent 配置（默认开），
-	// 显式 false 则本轮不注入画界面标记。
-	UiEnabled *bool `protobuf:"varint,34,opt,name=ui_enabled,json=uiEnabled,proto3,oneof" json:"ui_enabled,omitempty"`
 	// 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
 	// 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
-	Origin *TurnOrigin `protobuf:"bytes,35,opt,name=origin,proto3" json:"origin,omitempty"`
+	Origin *TurnOrigin `protobuf:"bytes,34,opt,name=origin,proto3" json:"origin,omitempty"`
 	// 这条消息回答的是对话里哪几段由界面插件显示的内容，随用户消息落转录。
-	SurfaceReplies []*SurfaceReply `protobuf:"bytes,36,rep,name=surface_replies,json=surfaceReplies,proto3" json:"surface_replies,omitempty"`
+	SurfaceReplies []*SurfaceReply `protobuf:"bytes,35,rep,name=surface_replies,json=surfaceReplies,proto3" json:"surface_replies,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -8557,13 +8554,6 @@ func (x *RuntimeRunRequest) GetProviderLeases() []*ProviderLease {
 func (x *RuntimeRunRequest) GetForkSession() bool {
 	if x != nil {
 		return x.ForkSession
-	}
-	return false
-}
-
-func (x *RuntimeRunRequest) GetUiEnabled() bool {
-	if x != nil && x.UiEnabled != nil {
-		return *x.UiEnabled
 	}
 	return false
 }
@@ -29818,7 +29808,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x05tools\x18\x04 \x03(\tR\x05tools\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xff\f\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcc\f\n" +
 	"\x11RuntimeRunRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\x03R\aagentId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12)\n" +
@@ -29856,15 +29846,12 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\bcli_path\x18\x1e \x01(\tR\acliPath\x123\n" +
 	"\x16engine_profile_sync_id\x18\x1f \x01(\tR\x13engineProfileSyncId\x12D\n" +
 	"\x0fprovider_leases\x18  \x03(\v2\x1b.agentre.wire.ProviderLeaseR\x0eproviderLeases\x12!\n" +
-	"\ffork_session\x18! \x01(\bR\vforkSession\x12\"\n" +
-	"\n" +
-	"ui_enabled\x18\" \x01(\bH\x00R\tuiEnabled\x88\x01\x01\x120\n" +
-	"\x06origin\x18# \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\x12C\n" +
-	"\x0fsurface_replies\x18$ \x03(\v2\x1a.agentre.wire.SurfaceReplyR\x0esurfaceReplies\x1aA\n" +
+	"\ffork_session\x18! \x01(\bR\vforkSession\x120\n" +
+	"\x06origin\x18\" \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\x12C\n" +
+	"\x0fsurface_replies\x18# \x03(\v2\x1a.agentre.wire.SurfaceReplyR\x0esurfaceReplies\x1aA\n" +
 	"\x13EnabledPluginsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01B\r\n" +
-	"\v_ui_enabled\"\x9c\x01\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\x9c\x01\n" +
 	"\fSurfaceReply\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\x05R\amessage\x12\x18\n" +
 	"\asurface\x18\x02 \x01(\tR\asurface\x12\x14\n" +
@@ -32468,7 +32455,6 @@ func file_agentre_wire_wire_proto_init() {
 	file_agentre_wire_wire_proto_msgTypes[30].OneofWrappers = []any{}
 	file_agentre_wire_wire_proto_msgTypes[54].OneofWrappers = []any{}
 	file_agentre_wire_wire_proto_msgTypes[55].OneofWrappers = []any{}
-	file_agentre_wire_wire_proto_msgTypes[114].OneofWrappers = []any{}
 	file_agentre_wire_wire_proto_msgTypes[119].OneofWrappers = []any{}
 	file_agentre_wire_wire_proto_msgTypes[120].OneofWrappers = []any{}
 	file_agentre_wire_wire_proto_msgTypes[196].OneofWrappers = []any{

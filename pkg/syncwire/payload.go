@@ -132,19 +132,9 @@ type AgentPayload struct {
 	Pinned     bool   `json:"pinned"`
 	// MemoryEnabled 是 Agent 的记忆开关。必填:false 是明确的「关」,键不在是损坏的载荷。
 	MemoryEnabled bool `json:"memory_enabled"`
-	// UIEnabled 是 Agent 的「画界面」开关；缺失（nil）按开（true）处理，不进必填字段表。
-	UIEnabled *bool `json:"ui_enabled,omitempty"`
 	// Engine 是成员的执行设置:引擎配置引用、「在哪跑」约束与技能授权。必填,
 	// 其中 exec_constraint.mode 也必填:键不在是损坏的载荷,不能当成「任意设备」。
 	Engine AgentEnginePayload `json:"engine"`
-}
-
-// UIEnabledOrDefault 返回 Agent 是否允许在对话里画界面；未设置（键缺失）时按开（true）处理。
-func (p AgentPayload) UIEnabledOrDefault() bool {
-	if p.UIEnabled == nil {
-		return true
-	}
-	return *p.UIEnabled
 }
 
 // AgentEnginePayload 是 Agent 的执行设置。引用走同步标识;技能授权的正文形状归桌面端

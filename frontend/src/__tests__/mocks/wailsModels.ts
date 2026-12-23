@@ -59,7 +59,6 @@ export const agent_svc = {
   DeleteAvatarRequest: ModelClass,
   SetMemberModelOverrideRequest: ModelClass,
   SetMemberReasoningEffortOverrideRequest: ModelClass,
-  SetUIEnabledRequest: ModelClass,
   // 成员执行设置视图里的覆盖与生效值（形状同 Go 的 json tag）。
   MemberModelOverrideDTO: ModelClass,
   MemberModelView: ModelClass,

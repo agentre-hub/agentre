@@ -1421,7 +1421,6 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		// desktop 执行；已登录 agentred 的本机插件服务已直接追加，不走桌面隧道改写。
 		MCPServers:     mcpServers,
 		EnabledPlugins: enabledPluginsForDaemon(bt, request.GetEnabledPlugins()),
-		UIEnabled:      h.resolveUIEnabled(bt, request),
 	}
 	if piPreparer != nil {
 		// PermissionMode carries only the remote transport generation owner for
@@ -3831,24 +3830,4 @@ func enabledPluginsForDaemon(bt engine_profile_entity.BackendType, requested map
 		return ctlskill.ApplyDefaultEnabledPlugins(requested)
 	}
 	return requested
-}
-
-// resolveUIEnabled 决定本轮是否向支持画卡片的后端（Claude Code / Codex / Pi）开启画界面标记：
-// 不支持的后端恒为 false；请求显式携带 ui_enabled 时按请求取值；否则（控制台发起）取引擎快照
-// 中该成员的 ui_enabled，成员缺失时默认 true。
-func (h *RuntimeHandlers) resolveUIEnabled(bt engine_profile_entity.BackendType, request *agentrewire.RuntimeRunRequest) bool {
-	if !agentruntime.SupportsUIMarker(bt) {
-		return false
-	}
-	if request != nil && request.UiEnabled != nil {
-		return request.GetUiEnabled()
-	}
-	if request != nil && h.deps.MemberForSyncID != nil {
-		if agentSyncID := strings.TrimSpace(request.GetAgentSyncId()); agentSyncID != "" {
-			if member, ok := h.deps.MemberForSyncID(agentSyncID); ok {
-				return member.UIEnabled
-			}
-		}
-	}
-	return true
 }

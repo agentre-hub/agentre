@@ -76,12 +76,11 @@ type SnapshotPlugin struct {
 }
 
 // SnapshotMember 是一名成员:同步标识、显示名、它**生效**的引擎配置(成员 → 部门链 → 账号默认解析后
-// 的结果,空 = 一份都没有)、画界面开关与它的覆盖(内嵌,与成员载荷同一组键)。
+// 的结果,空 = 一份都没有)与它的覆盖(内嵌,与成员载荷同一组键)。
 type SnapshotMember struct {
 	SyncID              string `json:"sync_id"`
 	Name                string `json:"name,omitempty"`
 	EngineProfileSyncID string `json:"engine_profile_sync_id"`
-	UIEnabled           bool   `json:"ui_enabled"`
 	MemberOverride
 }
 

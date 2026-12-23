@@ -73,5 +73,6 @@ func migrationList() []*gormigrate.Migration {
 		migration202612160103(),
 		migration202612170101(),
 		migration202612230101(),
+		migration202612230102(),
 	}
 }

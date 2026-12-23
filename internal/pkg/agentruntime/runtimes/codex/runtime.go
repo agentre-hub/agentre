@@ -108,7 +108,6 @@ func launchIdentity(req agentruntime.RunRequest) string {
 		codexEffectiveModelKey(req),
 		req.EffectiveProviderKey(),
 		strconv.FormatBool(opensSandboxNetwork(req)),
-		strconv.FormatBool(req.UIEnabled),
 	}, "\x00")
 }
 

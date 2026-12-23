@@ -34,7 +34,6 @@ export type RenderDetailArgs = {
   deleteAgent: ReturnType<typeof useOrgData>["deleteAgent"];
   uploadAgentAvatar: ReturnType<typeof useOrgData>["uploadAgentAvatar"];
   deleteAgentAvatar: ReturnType<typeof useOrgData>["deleteAgentAvatar"];
-  setAgentUIEnabled: ReturnType<typeof useOrgData>["setAgentUIEnabled"];
   engineWrites: MemberEngineWrites;
   setDepartmentEngine: DepartmentEngineWrite;
   t: TFunction;
@@ -84,7 +83,6 @@ export function renderDetail(args: RenderDetailArgs): React.ReactNode {
         onDelete={(req) => args.deleteAgent(req)}
         onUploadAvatar={(req) => args.uploadAgentAvatar(req)}
         onDeleteAvatar={(req) => args.deleteAgentAvatar(req)}
-        onSetUIEnabled={(req) => args.setAgentUIEnabled(req)}
         onClose={args.onClose}
       />
     );

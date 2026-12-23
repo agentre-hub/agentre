@@ -32,7 +32,6 @@ func TestPluginAccountWriteContract(t *testing.T) {
 		SyncID:              "mem-1",
 		Name:                "Coder",
 		EngineProfileSyncID: "ep-1",
-		UIEnabled:           true,
 	})
 	require.NoError(t, err)
 	var decoded syncwire.SnapshotMember

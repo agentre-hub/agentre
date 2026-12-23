@@ -666,7 +666,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	env, err := agentruntime.BuildClaudeCodeEnv(req.Backend, agentruntime.CLIDeps{
 		Token: req.GatewayToken, GatewayURL: req.GatewayURL, ProviderKey: req.EffectiveProviderKey(),
 		ContextWindow: effectiveContextWindow(req), Ctl: req.CtlCredentials(),
-		Session: req.ConversationID, UIEnabled: req.UIEnabled,
+		Session: req.ConversationID,
 	})
 	if err != nil {
 		return nil, "", err
@@ -768,7 +768,6 @@ func launchIdentity(req agentruntime.RunRequest) string {
 		effectiveModelKey(req),
 		req.EffectiveProviderKey(),
 		strconv.Itoa(effectiveContextWindow(req)),
-		strconv.FormatBool(req.UIEnabled),
 	}, "\x00")
 }
 
