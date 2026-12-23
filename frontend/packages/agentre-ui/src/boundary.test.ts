@@ -139,6 +139,45 @@ describe("agentre-ui package boundary", () => {
   });
 
   /**
+   * 具体插件的组件库与代码语言属于插件自己的界面与依赖，不属于宿主和共享包。
+   * 共享包一旦声明或导入它，桌面端靠提升/锁文件可能照样能跑，另一侧才炸；
+   * 所以这里直接钉住清单与模块说明符两处。
+   */
+  it("Given the shared package, When its manifest and imports are inspected, Then neither the content library nor its renderer is declared or imported", () => {
+    const forbidden = ["simple-intelligent-ui", "mermaid"];
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    ) as Record<string, Record<string, string> | undefined>;
+
+    const declaredIn = [
+      "dependencies",
+      "peerDependencies",
+      "devDependencies",
+      "optionalDependencies",
+    ].flatMap((field) =>
+      Object.entries(manifest[field] ?? {}).flatMap(([name, spec]) =>
+        forbidden.some(
+          (forbiddenName) =>
+            packageNameOf(name) === forbiddenName ||
+            spec.includes(forbiddenName),
+        )
+          ? [`${field}.${name}`]
+          : [],
+      ),
+    );
+
+    const importedIn = collectImportSites().flatMap(
+      ({ file, line, specifier }) =>
+        forbidden.includes(packageNameOf(specifier))
+          ? [`${file}:${line} "${specifier}"`]
+          : [],
+    );
+
+    expect(declaredIn).toEqual([]);
+    expect(importedIn).toEqual([]);
+  });
+
+  /**
    * 这一条替掉了 65e8db67 那句 `existsSync("dist/index.js")`。那句钉错了对象:
    * 同一次提交把 files 从 dist 换成 src、把 exports 指向 ./src/*.ts,消费方拿到的
    * 目录里从此没有 dist,也没有任何解析路径会走到它;工作区里那份 dist 只是某次
