@@ -44,6 +44,7 @@ type serverConn struct {
 	command              string
 	hasConfiguredHeaders bool
 	headerConfigKeys     []string
+	openCalls            *openCallSet // 与所属 connGroup 共用
 
 	proc *supervise.Process // 仅 stdio 使用
 
@@ -71,6 +72,8 @@ func (sc *serverConn) markHTTPSessionLost(gen uint64) {
 	sc.sessionLost = true
 	sc.mu.Unlock()
 	if old != nil {
+		// 关闭会话要等其上的请求全部结束，保持打开的调用会让它一直等下去。
+		sc.openCalls.endSession(old, sc.typ)
 		_ = old.Close()
 	}
 }
@@ -90,6 +93,7 @@ type connGroup struct {
 	servers   map[string]*serverConn
 	identity  *IdentityLease
 	secrets   []string
+	openCalls *openCallSet
 	inFlight  sync.WaitGroup
 	bgMu      sync.Mutex
 	bgClosed  bool
@@ -120,12 +124,13 @@ func (cg *connGroup) goBG(fn func()) bool {
 func newConnGroup(gen uint64, secrets []string) *connGroup {
 	bgCtx, cancel := context.WithCancel(context.Background())
 	return &connGroup{
-		gen:      gen,
-		servers:  make(map[string]*serverConn),
-		secrets:  secrets,
-		cancelBG: cancel,
-		bgCtx:    bgCtx,
-		idleStop: make(chan struct{}),
+		gen:       gen,
+		servers:   make(map[string]*serverConn),
+		secrets:   secrets,
+		openCalls: newOpenCallSet(),
+		cancelBG:  cancel,
+		bgCtx:     bgCtx,
+		idleStop:  make(chan struct{}),
 	}
 }
 
@@ -136,6 +141,9 @@ func (cg *connGroup) stopIdleTimer() {
 func (cg *connGroup) close(ctx context.Context) {
 	cg.closeOnce.Do(func() {
 		cg.closing.Store(true)
+		// 趁连接还在，让仍打开的调用把结束告诉插件；关闭 HTTP 会话也要等其上的请求结束。
+		cg.openCalls.retire(retireStop, "plugin connection closed")
+		cg.openCalls.waitEmpty(ctx)
 		cg.bgMu.Lock()
 		cg.bgClosed = true
 		cg.bgMu.Unlock()
@@ -169,6 +177,7 @@ type toolRoute struct {
 	serverName   string
 	originalName string
 	resourceURI  string
+	holdOpen     bool
 }
 
 // connectGroup 建立该插件全部 MCP server 的连接并拉取工具目录。
@@ -264,9 +273,10 @@ func (h *Host) connectStdioServer(
 	childEnv := buildStdioChildEnv(def, expanded.Env, resolved.Agentre.Config, configVals, identityEnv)
 
 	sc := &serverConn{
-		name:    name,
-		typ:     pluginspec.ServerTypeStdio,
-		command: expanded.Command,
+		name:      name,
+		typ:       pluginspec.ServerTypeStdio,
+		command:   expanded.Command,
+		openCalls: cg.openCalls,
 	}
 
 	var initialStarted atomic.Bool
@@ -507,6 +517,7 @@ func (h *Host) connectHTTPServer(
 		typ:                  pluginspec.ServerTypeHTTP,
 		hasConfiguredHeaders: hasConfiguredHeaders,
 		headerConfigKeys:     headerKeys,
+		openCalls:            cg.openCalls,
 		httpURL:              srv.URL,
 		httpClient:           httpClient,
 	}
@@ -590,6 +601,7 @@ func (h *Host) watchHTTPSession(entry *pluginEntry, cg *connGroup, sc *serverCon
 	sc.session = nil
 	sc.sessionLost = true
 	sc.mu.Unlock()
+	sc.openCalls.endSession(session, sc.typ)
 	if err != nil {
 		entry.appendLog("http session disconnected: " + entry.redact(err.Error()))
 	}
@@ -730,6 +742,12 @@ type pluginHTTPTransport struct {
 }
 
 func (t *pluginHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.roundTrip(req)
+	traceHTTPSend(req, resp, err)
+	return resp, err
+}
+
+func (t *pluginHTTPTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
 	reqOrigin := normalizedOrigin(req.URL.String())
 
@@ -884,6 +902,9 @@ func (h *Host) newMCPClient(entry *pluginEntry, cg *connGroup, sc *serverConn) *
 		&mcp.Implementation{Name: "agentre", Version: "1.0.0"},
 		&mcp.ClientOptions{
 			Capabilities: &mcp.ClientCapabilities{},
+			ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) {
+				cg.openCalls.dispatchProgress(req.Params)
+			},
 			ToolListChangedHandler: func(_ context.Context, _ *mcp.ToolListChangedRequest) {
 				if cg.closing.Load() {
 					return
@@ -970,6 +991,7 @@ func mergeServerTools(servers map[string]*serverConn) ([]Tool, map[string]toolRo
 			hidden := isToolHidden(t)
 			appHidden := isToolAppHidden(t)
 			resourceURI := extractUIResourceURI(t.Meta)
+			holdOpen := isToolHoldOpen(t)
 
 			var schemaRaw json.RawMessage
 			if t.InputSchema != nil {
@@ -986,12 +1008,14 @@ func mergeServerTools(servers map[string]*serverConn) ([]Tool, map[string]toolRo
 				ReadOnly:    readOnly,
 				Hidden:      hidden,
 				AppHidden:   appHidden,
+				HoldOpen:    holdOpen,
 				ResourceURI: resourceURI,
 			})
 			routes[exposed] = toolRoute{
 				serverName:   sname,
 				originalName: t.Name,
 				resourceURI:  resourceURI,
+				holdOpen:     holdOpen,
 			}
 		}
 	}
@@ -1007,14 +1031,25 @@ func isToolAppHidden(t *mcp.Tool) bool {
 	return isToolHiddenFor(t, "app")
 }
 
+// isHostOnlyTool 报告工具名是否是只由宿主调用的约定工具。
+func isHostOnlyTool(name string) bool {
+	return name == EventToolName || name == ReceiveToolName
+}
+
+func isToolHoldOpen(t *mcp.Tool) bool {
+	fields, _ := t.Meta[callMetaKey].(map[string]any)
+	declared, _ := fields["holdOpen"].(bool)
+	return declared
+}
+
 // isToolHiddenFor 检查工具对指定可见目标（"model" 或 "app"）是否隐藏：
-// agentre_events 始终对两者隐藏；未声明 _meta.ui.visibility 时默认均可见；
+// 只由宿主调用的约定工具始终对两者隐藏；未声明 _meta.ui.visibility 时默认均可见；
 // 声明了列表且不含目标时隐藏。
 func isToolHiddenFor(t *mcp.Tool, target string) bool {
 	if t == nil {
 		return false
 	}
-	if t.Name == EventToolName {
+	if isHostOnlyTool(t.Name) {
 		return true
 	}
 	uiMap, ok := metaUIMap(t.Meta)

@@ -1062,6 +1062,12 @@ func TestToolVisibility_ModelAndAppHidden(t *testing.T) {
 			wantHidden:    true,
 			wantAppHidden: true,
 		},
+		{
+			name:          "call receiver always hidden from both",
+			tool:          &mcp.Tool{Name: ReceiveToolName, Meta: mcp.Meta{"ui": map[string]any{"visibility": []any{"model", "app"}}}},
+			wantHidden:    true,
+			wantAppHidden: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

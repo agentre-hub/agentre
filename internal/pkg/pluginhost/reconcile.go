@@ -36,6 +36,7 @@ func (h *Host) Apply(defs []Definition) {
 			entry.mu.Lock()
 			entry.removed = true
 			entry.desiredGen++
+			entry.stopOpenCallsLocked("plugin removed")
 			cancel := entry.connectCancel
 			entry.broadcastLocked()
 			entry.mu.Unlock()
@@ -68,6 +69,11 @@ func (h *Host) Apply(defs []Definition) {
 		entry.def = def
 		entry.desiredGen++
 		entry.reconcilePending = true
+		if !def.Enabled {
+			entry.stopOpenCallsLocked("plugin disabled")
+			// 紧接着的重新启用会与这次停用合并收敛；不能把已停用的连接当作没有变化继续用。
+			entry.fingerprint = ""
+		}
 		entry.mu.Unlock()
 		toReconcile = append(toReconcile, entry)
 	}
@@ -208,6 +214,7 @@ func (h *Host) reconcileEntryOnce(entry *pluginEntry, def Definition, gen uint64
 
 	if oldCG != nil {
 		if hasInFlight {
+			oldCG.openCalls.retire(retireRestart, "plugin is restarting")
 			oldCG.inFlight.Wait()
 		}
 		oldCG.close(context.Background())

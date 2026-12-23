@@ -47,8 +47,10 @@ const (
 	defaultIdleTimeout        = 10 * time.Minute
 	defaultRestartWaitTimeout = 15 * time.Second
 	defaultConnectTimeout     = 30 * time.Second
-	oauthPendingTTL           = 10 * time.Minute
-	oauthRefreshLeeway        = 60 * time.Second
+	// defaultOpenCallRestartGrace 见「界面插件」规格的「保持打开时」。
+	defaultOpenCallRestartGrace = 30 * time.Second
+	oauthPendingTTL             = 10 * time.Minute
+	oauthRefreshLeeway          = 60 * time.Second
 )
 
 var (
@@ -153,6 +155,7 @@ type Tool struct {
 	ReadOnly    bool            `json:"read_only,omitempty"`
 	Hidden      bool            `json:"hidden,omitempty"`
 	AppHidden   bool            `json:"app_hidden,omitempty"`
+	HoldOpen    bool            `json:"hold_open,omitempty"`
 	ResourceURI string          `json:"resource_uri,omitempty"`
 }
 
@@ -220,4 +223,6 @@ type Options struct {
 	RestartWaitTimeout time.Duration
 	ConnectTimeout     time.Duration
 	Backoff            func(attempt int) time.Duration
+	// OpenCallRestartGrace 是插件重启前留给界面普通调用（OpenCall）的时间，默认 30 秒。
+	OpenCallRestartGrace time.Duration
 }

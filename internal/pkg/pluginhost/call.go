@@ -52,11 +52,17 @@ func (h *Host) callServerTool(ctx context.Context, entry *pluginEntry, cg *connG
 		Name:      toolName,
 		Arguments: argObj,
 	}
+	return h.callServerToolParams(ctx, entry, cg, sc, params, newToolCallTrace(nil))
+}
+
+// callServerToolParams 发出一次 tools/call，并把它经过的会话与请求记在 trace 上。
+func (h *Host) callServerToolParams(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, params *mcp.CallToolParams, trace *toolCallTrace) (*mcp.CallToolResult, error) {
 	if sc.typ != pluginspec.ServerTypeHTTP {
 		sess, _ := sc.currentSession()
 		if sess == nil {
 			return nil, &UnavailableError{SyncID: entry.syncID, State: entry.snapshotStatus().State, Reason: "session unavailable"}
 		}
+		trace.setSession(sess)
 		return sess.CallTool(ctx, params)
 	}
 
@@ -64,18 +70,24 @@ func (h *Host) callServerTool(ctx context.Context, entry *pluginEntry, cg *connG
 	if err != nil {
 		return nil, err
 	}
+	trace.setSession(sess)
+	ctx = context.WithValue(ctx, toolCallTraceKey{}, trace)
 	res, err := sess.CallTool(ctx, params)
 	if err == nil {
 		return res, nil
 	}
 
-	// 仅在服务端明确返回 404 会话未知（请求必然未被执行）时单飞重建并重试一次。
+	// 仅在服务端以 404 会话未知拒收了本次请求（必然未被执行）时单飞重建并重试一次。
 	if isHTTPSessionUnknownError(err) {
 		sc.markHTTPSessionLost(gen)
+		if trace.mayHaveRun.Load() {
+			return nil, err
+		}
 		newSess, rerr := h.reconnectHTTPSessionSingleFlight(ctx, entry, cg, sc, gen)
 		if rerr != nil {
 			return nil, rerr
 		}
+		trace.setSession(newSess)
 		return newSess.CallTool(ctx, params)
 	}
 

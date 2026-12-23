@@ -24,6 +24,8 @@ type Host struct {
 	restartWaitTimeout time.Duration
 	connectTimeout     time.Duration
 	backoff            func(attempt int) time.Duration
+	// openCallRestartGrace 是插件重启前留给界面普通调用的时间。
+	openCallRestartGrace time.Duration
 
 	hostCtx      context.Context
 	hostCancel   context.CancelFunc
@@ -61,6 +63,10 @@ func New(opts Options) *Host {
 	if connectTimeout <= 0 {
 		connectTimeout = defaultConnectTimeout
 	}
+	openCallRestartGrace := opts.OpenCallRestartGrace
+	if openCallRestartGrace <= 0 {
+		openCallRestartGrace = defaultOpenCallRestartGrace
+	}
 	hostCtx, hostCancel := context.WithCancel(context.Background())
 	return &Host{
 		secrets:            opts.Secrets,
@@ -77,6 +83,8 @@ func New(opts Options) *Host {
 		entries:            make(map[string]*pluginEntry),
 		onChange:           opts.OnChange,
 		oauthPending:       make(map[string]*oauthPending),
+
+		openCallRestartGrace: openCallRestartGrace,
 	}
 }
 
