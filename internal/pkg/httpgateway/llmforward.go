@@ -112,6 +112,10 @@ func (f *Forwarder) GeminiHandler() http.HandlerFunc {
 		}
 		query := r.URL.Query()
 		query.Del("key")
+		body, ok := readRequestBody(w, r)
+		if !ok {
+			return
+		}
 
 		proxy := &httputil.ReverseProxy{
 			Transport:     f.transport,
@@ -124,6 +128,8 @@ func (f *Forwarder) GeminiHandler() http.HandlerFunc {
 				pr.Out.Host = target.Host
 				pr.Out.Header.Del("Authorization")
 				pr.Out.Header.Set("x-goog-api-key", provider.APIKey)
+				pr.Out.Body = io.NopCloser(bytes.NewReader(body))
+				pr.Out.ContentLength = int64(len(body))
 			},
 		}
 		proxy.ServeHTTP(w, r)
@@ -168,11 +174,8 @@ func (f *Forwarder) handle(expected llm_provider_entity.ProviderType) http.Handl
 			return
 		}
 
-		// 读 body 一次。SSE 请求体很小，全量读入内存可接受。
-		body, err := io.ReadAll(r.Body)
-		_ = r.Body.Close()
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "read body: "+err.Error())
+		body, ok := readRequestBody(w, r)
+		if !ok {
 			return
 		}
 
@@ -217,6 +220,19 @@ func (f *Forwarder) handle(expected llm_provider_entity.ProviderType) http.Handl
 		}
 		proxy.ServeHTTP(w, r)
 	}
+}
+
+// readRequestBody 在转发前把请求体整个读进内存（请求体很小，可接受）；失败时已写好错误
+// 响应并返回 false。不能把 r.Body 直接交给上游请求：网关一写响应头 net/http 就会关掉它，
+// 上游若在收完请求体之前就开始回，转发会读到已关闭的 body 而断开上游连接，回复被截断。
+func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "read body: "+err.Error())
+		return nil, false
+	}
+	return body, true
 }
 
 // resolveProvider 按 token target 取 provider 并严格校验类型；失败时已写好错误响应并返回 false。
