@@ -1499,3 +1499,50 @@ func TestMessageRepo_SharedToolCallID_RoutesToTheCardThatCanTakeTheUpdate(t *tes
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+func TestMessageRepo_FirstByRole(t *testing.T) {
+	t.Run("Given a session with messages, When FirstByRole is called, Then it returns the lowest-seq message of that role with its blocks", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT \\* FROM `chat_messages` WHERE session_id = \\? AND role = \\? ORDER BY seq ASC,`chat_messages`.`id` LIMIT \\?").
+			WithArgs(int64(7), "user", 1).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "session_id", "role", "seq"}).
+				AddRow(101, 7, "user", 1))
+		mock.ExpectQuery("SELECT \\* FROM `chat_message_blocks` WHERE message_id IN \\(\\?\\)").
+			WithArgs(int64(101)).
+			WillReturnRows(sqlmock.NewRows([]string{"message_id", "idx", "type", "tool_call_id", "codec", "data"}).
+				AddRow(101, 0, "text", "", transcript_entity.BlockCodecRaw, []byte(`{"text":"hello","origin":{"kind":"plugin","name":"Bot"}}`)))
+
+		msg, err := transcript_repo.NewMessage().FirstByRole(ctx, 7, "user")
+		require.NoError(t, err)
+		require.NotNil(t, msg)
+		assert.Equal(t, int64(101), msg.ID)
+		assert.Equal(t, 1, msg.Seq)
+		assert.Contains(t, msg.BlocksJSON, `"origin":{"kind":"plugin","name":"Bot"}`)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given no matching message, When FirstByRole is called, Then it returns (nil, nil)", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT \\* FROM `chat_messages` WHERE session_id = \\? AND role = \\? ORDER BY seq ASC,`chat_messages`.`id` LIMIT \\?").
+			WithArgs(int64(8), "user", 1).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "session_id", "role", "seq"}))
+
+		msg, err := transcript_repo.NewMessage().FirstByRole(ctx, 8, "user")
+		require.NoError(t, err)
+		assert.Nil(t, msg)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a DB error, When FirstByRole is called, Then it propagates the error", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		dbErr := errors.New("boom")
+		mock.ExpectQuery("SELECT \\* FROM `chat_messages` WHERE session_id = \\? AND role = \\? ORDER BY seq ASC,`chat_messages`.`id` LIMIT \\?").
+			WithArgs(int64(9), "user", 1).
+			WillReturnError(dbErr)
+
+		msg, err := transcript_repo.NewMessage().FirstByRole(ctx, 9, "user")
+		assert.ErrorIs(t, err, dbErr)
+		assert.Nil(t, msg)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}

@@ -138,10 +138,11 @@ func New() *Runtime {
 func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		Set: map[capability.Capability]bool{
-			capability.CapAbort:         true,
-			capability.CapMCPTools:      true,
-			capability.CapSetPermission: true,
-			capability.CapForkSession:   true,
+			capability.CapAbort:                    true,
+			capability.CapMCPTools:                 true,
+			capability.CapPluginSkillsSystemPrompt: true,
+			capability.CapSetPermission:            true,
+			capability.CapForkSession:              true,
 		},
 	}
 }

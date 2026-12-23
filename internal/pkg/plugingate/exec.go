@@ -478,6 +478,14 @@ func (g *Gate) callReadSkill(ctx context.Context, st *sessionState, rawArgs json
 		g.logOutcome(ctx, syncID, args.Plugin, SkillsToolName, st.convID, start, outcomeError)
 		return newTextToolResult("插件宿主未就绪", true), nil
 	}
+	if st.session.SuppressUISkills {
+		for _, sk := range g.host.Skills(syncID) {
+			if sk.Name == args.Skill && sk.RequiresUI {
+				g.logOutcome(ctx, syncID, args.Plugin, SkillsToolName, st.convID, start, outcomeRefused)
+				return newTextToolResult("该技能需要界面显示，当前会话不可用", true), nil
+			}
+		}
+	}
 
 	text, err := g.host.ReadSkill(syncID, args.Skill, args.Path)
 	if err != nil {

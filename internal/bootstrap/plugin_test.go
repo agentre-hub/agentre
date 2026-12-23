@@ -86,4 +86,6 @@ func TestBootstrapPluginWiring_ConsoleURLSessionOriginAndPendingStillOpen(t *tes
 
 	// 4. pluginSessionEventSink 满足 chat_svc.PluginEventSink。
 	var _ chat_svc.PluginEventSink = pluginSessionEventSink{}
+	// 5. desktopTurnPluginProvider 返回非空 TurnPluginProvider 适配函数。
+	require.NotNil(t, desktopTurnPluginProvider(plugin_svc.New(plugin_svc.Deps{DataDir: t.TempDir()})))
 }

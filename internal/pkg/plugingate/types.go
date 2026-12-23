@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -76,6 +77,11 @@ type Session struct {
 	SessionID          int64
 	ConversationID     string
 	BackendSupportsMCP bool
+	// SkillsRoute 声明引擎接收插件技能清单的唯一通道；空值表示不提供插件技能。
+	SkillsRoute capability.PluginSkillsRoute
+	// SuppressUISkills 为 true 表示会话由消息类插件或应用发起（无界面显示），
+	// 省略依赖界面的技能并拒绝 read_plugin_skill 读取它们。
+	SuppressUISkills bool
 }
 
 // Notice 表示会话开始时某个已授权插件在执行设备上未就绪的行内提示。

@@ -2995,8 +2995,9 @@ func (s *chatSvc) buildRunRequest(
 	if err != nil {
 		return agentruntime.RunRequest{}, err
 	}
+	turnCaps := turnCapabilities(runner, be)
 	// 记忆快照按本轮选中的 runtime 判档,首个回合取下后各回合原样沿用(spec 2026-11-11 决策 11/12)。
-	memorySnapshot, err := s.sessionMemorySnapshot(ctx, sess, a, MemoryTier(turnCapabilities(runner, be), be.Type))
+	memorySnapshot, err := s.sessionMemorySnapshot(ctx, sess, a, MemoryTier(turnCaps, be.Type))
 	if err != nil {
 		return agentruntime.RunRequest{}, err
 	}
@@ -3004,6 +3005,27 @@ func (s *chatSvc) buildRunRequest(
 	runBackend, err := withDeviceCLIOverlay(ctx, effectiveBackendForSession(sess, be))
 	if err != nil {
 		return agentruntime.RunRequest{}, err
+	}
+	var pluginTurn TurnPluginResult
+	if turnPluginProvider != nil {
+		suppressUISkills := false
+		if turnCaps.PluginSkillsRoute() != capability.PluginSkillsRouteNone {
+			suppressUISkills = sessionSuppressesUISkills(ctx, sess, userMsg)
+		}
+		pluginTurn = buildTurnPlugins(ctx, TurnPluginInput{
+			Agent:            a,
+			Session:          sess,
+			Capabilities:     turnCaps,
+			SuppressUISkills: suppressUISkills,
+		})
+	}
+	sysPrompt := agentruntime.AppendPromptSection(strings.Join(a.GetPrompt(), "\n"), memorySnapshot)
+	if turnCaps.PluginSkillsRoute() == capability.PluginSkillsRouteSystemPrompt {
+		sysPrompt = agentruntime.AppendPromptSection(sysPrompt, pluginTurn.SkillsPrompt)
+	}
+	mcpServers := appendTurnMCP(ctx, nil, a, sess.ID, turnCaps.Has(capability.CapMCPTools))
+	if turnCaps.Has(capability.CapMCPTools) && len(pluginTurn.MCPServers) > 0 {
+		mcpServers = append(mcpServers, pluginTurn.MCPServers...)
 	}
 	req := agentruntime.RunRequest{
 		Backend:           runBackend,
@@ -3017,14 +3039,14 @@ func (s *chatSvc) buildRunRequest(
 		Title:             sess.Title,
 		AgentSyncID:       a.SyncID,
 		ProjectSyncID:     projectSyncID,
-		SystemPrompt:      appendMemorySnapshot(strings.Join(a.GetPrompt(), "\n"), memorySnapshot),
+		SystemPrompt:      sysPrompt,
 		ProviderSessionID: sess.ProviderSessionID,
 		// 挂账修复(2026-08-11):本地没有可续的原生会话(regenerate 无锚点 / provider 会话
 		// 失效恢复 / 首轮)时声明 freshSession,远端 daemon 据此不拿落库旧 id 续话。
 		FreshSession:   strings.TrimSpace(sess.ProviderSessionID) == "",
 		Compact:        compact,
 		ForkAnchor:     forkAnchor,
-		MCPServers:     appendTurnMCP(ctx, nil, a, sess.ID, runner.Capabilities().Has(capability.CapMCPTools)),
+		MCPServers:     mcpServers,
 		EnabledPlugins: enabledPluginsForTurn(ctx, a, be.Type, runner.Capabilities().Has(capability.CapSkills)),
 		UIEnabled:      a.UIEnabled,
 	}

@@ -21,6 +21,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -434,6 +435,7 @@ func TestBuildTurnMCP_FilteringNoticesAndSkills(t *testing.T) {
 		sess := Session{
 			AgentSyncID: "ag-1", AgentID: 7, SessionID: 0, ConversationID: "conv-1",
 			BackendSupportsMCP: true,
+			SkillsRoute:        capability.PluginSkillsRouteSystemPrompt,
 		}
 		specs, notices := g.BuildTurnMCP(ctx, sess)
 
@@ -921,17 +923,26 @@ func TestSkillsServer_InstructionsCapAndReadSkill(t *testing.T) {
 	host := newFakeHost()
 	host.statuses["plg-doc"] = pluginhost.Status{SyncID: "plg-doc", Key: "docs", State: pluginhost.StateReady}
 	host.skills["plg-doc"] = []pluginhost.Skill{
-		{Name: "alpha", Description: strings.Repeat("说", 200)},
+		{Name: "alpha", Description: "Alpha guide"},
+	}
+	host.statuses["plg-big"] = pluginhost.Status{SyncID: "plg-big", Key: "zz-big", State: pluginhost.StateReady}
+	host.skills["plg-big"] = []pluginhost.Skill{
 		{Name: "beta", Description: strings.Repeat("明", 200)},
 	}
 	host.skillText["plg-doc/alpha/SKILL.md"] = "# Alpha Guide\nStep 1"
 	host.skillText["plg-doc/alpha/ref.md"] = "Ref content"
 	host.skillErr["plg-doc/alpha/../secret.txt"] = pluginhost.ErrSkillPathEscape
 
-	grants := newFakeGrants(PluginGrant{
-		SyncID: "plg-doc", Key: "docs", Name: "Docs", Enabled: true,
-		AgentSyncIDs: []string{"ag-1"},
-	})
+	grants := newFakeGrants(
+		PluginGrant{
+			SyncID: "plg-doc", Key: "docs", Name: "Docs", Enabled: true,
+			AgentSyncIDs: []string{"ag-1"},
+		},
+		PluginGrant{
+			SyncID: "plg-big", Key: "zz-big", Name: "Big", Enabled: true,
+			AgentSyncIDs: []string{"ag-1"},
+		},
+	)
 	apv := &fakeApprover{}
 	g := New(Options{
 		Host: host, Grants: grants, Approver: apv,
@@ -942,6 +953,7 @@ func TestSkillsServer_InstructionsCapAndReadSkill(t *testing.T) {
 	specs, _ := g.BuildTurnMCP(ctx, Session{
 		AgentSyncID: "ag-1", AgentID: 1, SessionID: 50, ConversationID: "conv-sk",
 		BackendSupportsMCP: true,
+		SkillsRoute:        capability.PluginSkillsRouteMCP,
 	})
 	require.Len(t, specs, 1)
 	assert.Equal(t, SkillsServerName, specs[0].Name)
@@ -1422,7 +1434,7 @@ func TestEdgeCases_LocalPinnedRemotePageOversizeImageAndSessionIsolation(t *test
 		g := New(Options{Host: host, Grants: grants})
 		g.SetGatewayBaseURL("http://127.0.0.1:9000")
 
-		specs, _ := g.BuildTurnMCP(ctx, Session{AgentSyncID: "ag-1", ConversationID: "conv-sk-rev", BackendSupportsMCP: true})
+		specs, _ := g.BuildTurnMCP(ctx, Session{AgentSyncID: "ag-1", ConversationID: "conv-sk-rev", BackendSupportsMCP: true, SkillsRoute: capability.PluginSkillsRouteSystemPrompt})
 		tok := strings.TrimPrefix(specs[0].Headers["Authorization"], "Bearer ")
 
 		// 停用插件后立即拒绝读技能。

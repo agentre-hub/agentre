@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
@@ -38,54 +39,83 @@ func (s *Service) initGate() {
 	})
 }
 
-// BuildTurnMCP 满足 chat_svc.TurnMCPProvider，在每轮组装 RunRequest 时为会话注入插件 MCP 服务。
+// TurnPluginInput 描述桌面端一轮会话向插件服务请求 MCP 服务与技能提示词时的上下文。
+type TurnPluginInput struct {
+	Agent            *agent_entity.Agent
+	Session          *chat_entity.Session
+	Capabilities     capability.Capabilities
+	SuppressUISkills bool
+}
+
+// BuildTurnPlugins 为桌面端一轮会话组装插件 MCP 服务与系统提示词技能清单。
 //
 // 规则：
-//   - 会话执行端是已登录账号的 agentred 时，由该 agentred 自己注入插件，桌面端绝不重复注入；
-//   - 本机执行或未登录账号的 agentred（经 MCP 反向隧道）由桌面端注入；
+//   - 会话执行端是已登录账号的 agentred 时，由该 agentred 自己注入插件与技能清单，桌面端绝不重复注入；
+//   - 本机执行或未登录账号的 agentred（经 MCP 反向隧道）由桌面端提供清单与全文；
 //   - agent 未授权任何启用的插件时立刻返回，绝不拖延启动后首轮；
 //   - 若某已授权本机插件仍处于启动后首次 stopped/starting，则在建快照前最多等待 WaitSettledTimeout（≤5s）。
-func (s *Service) BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec {
-	if s == nil || s.gate == nil || a == nil || a.SyncID == "" {
-		return nil
+func (s *Service) BuildTurnPlugins(ctx context.Context, in TurnPluginInput) ([]agentruntime.MCPServerSpec, string) {
+	if s == nil || s.gate == nil || in.Agent == nil || in.Agent.SyncID == "" {
+		return nil, ""
 	}
 
-	var sess *chat_entity.Session
-	if s.sessionsRepo != nil && sessionID > 0 {
-		if found, err := s.sessionsRepo.Find(ctx, sessionID); err == nil {
-			sess = found
-		}
-	}
-
+	sess := in.Session
 	if !s.ShouldInjectPluginsForSession(ctx, sess) {
-		return nil
+		return nil, ""
 	}
 
-	granted, err := (&gateGrantsAdapter{svc: s}).ListGranted(ctx, a.SyncID)
+	granted, err := (&gateGrantsAdapter{svc: s}).ListGranted(ctx, in.Agent.SyncID)
 	if err != nil || len(granted) == 0 {
-		return nil
+		return nil, ""
 	}
 
 	// 检查是否存在仍在启动收敛中的本机已授权插件；没有任何插件或均已就绪/稳态时完全不等待。
 	s.waitForStartingLocalPlugins(ctx, granted)
 
-	convID := ""
+	var (
+		sessionID int64
+		convID    string
+	)
 	if sess != nil {
+		sessionID = sess.ID
 		convID = sess.ConversationID
 	}
-	specs, notices := s.gate.BuildTurnMCP(ctx, plugingate.Session{
-		AgentSyncID:        a.SyncID,
-		AgentID:            a.ID,
+	pgSess := plugingate.Session{
+		AgentSyncID:        in.Agent.SyncID,
+		AgentID:            in.Agent.ID,
 		SessionID:          sessionID,
 		ConversationID:     convID,
-		BackendSupportsMCP: true, // chat_svc.appendTurnMCP 已经前置检查过 CapMCPTools
-	})
+		BackendSupportsMCP: in.Capabilities.Has(capability.CapMCPTools),
+		SkillsRoute:        in.Capabilities.PluginSkillsRoute(),
+		SuppressUISkills:   in.SuppressUISkills,
+	}
+	specs, notices := s.gate.BuildTurnMCP(ctx, pgSess)
+	skillsPrompt := s.gate.SkillsPrompt(ctx, pgSess)
 
 	if len(notices) > 0 && sessionID > 0 {
 		if fresh := s.filterUnnoticedForSession(ctx, sessionID, notices); len(fresh) > 0 {
 			s.emitTurnPluginNotices(ctx, sessionID, fresh)
 		}
 	}
+	return specs, skillsPrompt
+}
+
+// BuildTurnMCP 保留按 (agent, sessionID) 请求插件 MCP 服务的入口（供单测与既有调用方使用）。
+func (s *Service) BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec {
+	var sess *chat_entity.Session
+	if s != nil && s.sessionsRepo != nil && sessionID > 0 {
+		if found, err := s.sessionsRepo.Find(ctx, sessionID); err == nil {
+			sess = found
+		}
+	}
+	specs, _ := s.BuildTurnPlugins(ctx, TurnPluginInput{
+		Agent:   a,
+		Session: sess,
+		Capabilities: capability.Capabilities{Set: map[capability.Capability]bool{
+			capability.CapMCPTools:                 true,
+			capability.CapPluginSkillsSystemPrompt: true,
+		}},
+	})
 	return specs
 }
 

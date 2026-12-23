@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 )
 
 var readSkillToolSchema = mcpToolSchema{
@@ -144,12 +146,18 @@ func (g *Gate) serveSkillsRPC(
 	case "tools/list":
 		st.mu.RLock()
 		hasSkills := st.hasSkills
+		route := st.skillsRoute
+		instructions := st.skillsInstructions
 		st.mu.RUnlock()
-		if !hasSkills {
+		if !hasSkills || route == capability.PluginSkillsRouteNone {
 			writeRPCResult(w, rpcID, map[string]any{"tools": []mcpToolSchema{}})
 			return
 		}
-		writeRPCResult(w, rpcID, map[string]any{"tools": []mcpToolSchema{readSkillToolSchema}})
+		schema := readSkillToolSchema
+		if route == capability.PluginSkillsRouteMCP && instructions != "" {
+			schema.Description = instructions
+		}
+		writeRPCResult(w, rpcID, map[string]any{"tools": []mcpToolSchema{schema}})
 	case "tools/call":
 		if tool != SkillsToolName {
 			writeRPCError(w, rpcID, -32601, "unknown tool")

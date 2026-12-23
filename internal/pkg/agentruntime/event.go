@@ -248,6 +248,30 @@ type TurnOrigin struct {
 	Person string `json:"person,omitempty"`
 }
 
+// SuppressesUISkills 报告以该来源发起的会话是否没有界面显示（消息类插件或应用），
+// 因而不能提供或读取依赖界面的插件技能。
+func (o *TurnOrigin) SuppressesUISkills() bool {
+	return o != nil && IsNonUIOriginKind(o.Kind)
+}
+
+// IsNonUIOriginKind 报告会话来源类型是否属于无界面显示的消息类插件或应用。
+func IsNonUIOriginKind(kind string) bool {
+	return kind == "plugin" || kind == "app"
+}
+
+// AppendPromptSection 把一段附加提示词（如记忆快照、插件技能清单）接在 base 之后，
+// 任一侧为空时直接返回另一侧，避免产生多余空行。
+func AppendPromptSection(base, section string) string {
+	switch {
+	case section == "":
+		return base
+	case base == "":
+		return section
+	default:
+		return base + "\n\n" + section
+	}
+}
+
 // CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
 // 卡片是否定格由之后的用户消息里存在相同 Digest + Index 的 CardAnswer 推出。
 type CardAnswer struct {

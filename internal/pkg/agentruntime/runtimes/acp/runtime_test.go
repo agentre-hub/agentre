@@ -26,8 +26,10 @@ func TestACPCapabilities(t *testing.T) {
 		capability.CapReportContextWindow: true,
 		capability.CapImageInput:          true,
 		capability.CapMCPTools:            true,
+		capability.CapPluginSkillsMCP:     true,
 	}
-	assert.Equal(t, want, caps.Set, "declared caps must be exactly the five supported channels")
+	assert.Equal(t, want, caps.Set, "declared caps must be exactly the six supported channels")
+	assert.Equal(t, capability.PluginSkillsRouteMCP, caps.PluginSkillsRoute())
 
 	// cap=true ↔ 接口实现。
 	var _ agentruntime.Aborter = r

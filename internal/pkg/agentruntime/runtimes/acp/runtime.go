@@ -113,6 +113,7 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			capability.CapReportContextWindow: true, // session/update: usage_update 的 size
 			capability.CapImageInput:          true, // 协商到 promptCapabilities.image 才真的发图
 			capability.CapMCPTools:            true, // 协商到 mcpCapabilities.http 才真的注入
+			capability.CapPluginSkillsMCP:     true, // 经 MCP initialize.instructions 与工具描述接收技能清单
 		},
 	}
 }

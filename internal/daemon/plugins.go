@@ -886,6 +886,29 @@ func (dp *daemonPlugins) BuildTurnMCP(ctx context.Context, sess plugingate.Sessi
 	return dp.gate.BuildTurnMCP(ctx, sess)
 }
 
+// SkillsPrompt 为已登录 agentred 上的系统提示词引擎生成插件技能清单。
+// 未登录时返回空（桌面端会经 SystemPrompt 与 MCP 隧道提供清单和全文）。
+func (dp *daemonPlugins) SkillsPrompt(ctx context.Context, sess plugingate.Session) string {
+	if dp == nil || dp.state == nil || !dp.state.IsLoggedIn() {
+		return ""
+	}
+	if base := dp.resolvedGatewayURL(); base != "" {
+		dp.gate.SetGatewayBaseURL(base)
+	}
+	if sess.AgentSyncID != "" {
+		dp.waitGrantedLocalStarting(ctx, sess.AgentSyncID)
+	}
+	return dp.gate.SkillsPrompt(ctx, sess)
+}
+
+// HasSessionSnapshot 报告本机插件闸门是否已为该会话拍下快照。
+func (dp *daemonPlugins) HasSessionSnapshot(conversationID string) bool {
+	if dp == nil || dp.gate == nil {
+		return false
+	}
+	return dp.gate.HasSessionSnapshot(conversationID)
+}
+
 func (dp *daemonPlugins) waitGrantedLocalStarting(ctx context.Context, agentSyncID string) {
 	if dp.snapshot == nil || dp.snapshot.Paused() {
 		return

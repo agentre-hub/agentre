@@ -20,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/app_settings_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 )
@@ -295,14 +296,23 @@ func carriedMemory(sess *chat_entity.Session) [][]string {
 	return sections
 }
 
-// appendMemorySnapshot 把快照接在 agent 自己的提示词之后。
-func appendMemorySnapshot(prompt, snapshot string) string {
-	switch {
-	case snapshot == "":
-		return prompt
-	case prompt == "":
-		return snapshot
-	default:
-		return prompt + "\n\n" + snapshot
+// sessionSuppressesUISkills 报告该会话是否由消息类插件或应用发起（无界面显示）：先查本机
+// app_sessions 归属；别的设备派来的会话没有这条归属，看会话首条用户消息的来源标记。
+// userMsg 是本轮消息，只在首条还没落库时使用。
+func sessionSuppressesUISkills(ctx context.Context, sess *chat_entity.Session, userMsg *chat_entity.Message) bool {
+	if sess == nil {
+		return false
 	}
+	if cid := strings.TrimSpace(sess.ConversationID); cid != "" {
+		if lookupRegisteredSessionOrigins(ctx, []string{cid})[cid].SuppressesUISkills() {
+			return true
+		}
+	}
+	first := userMsg
+	if repo := transcript_repo.Message(); repo != nil && sess.ID > 0 {
+		if stored, err := repo.FirstByRole(ctx, sess.ID, "user"); err == nil && stored != nil {
+			first = stored
+		}
+	}
+	return userOriginOf(first).SuppressesUISkills()
 }

@@ -142,6 +142,14 @@ type RuntimeDeps struct {
 	// PluginMCP 为已登录 agentred 上的每轮会话组装本机插件网关 MCP 服务与不可用提示。
 	// nil 或未登录时返回空（桌面端经既有 MCP 隧道提供插件）。
 	PluginMCP func(ctx context.Context, sess plugingate.Session) ([]agentruntime.MCPServerSpec, []plugingate.Notice)
+	// PluginSkillsPrompt 为已登录 agentred 上的系统提示词引擎生成插件技能清单。
+	// nil、未登录或引擎不走系统提示词通道时返回空串。
+	PluginSkillsPrompt func(ctx context.Context, sess plugingate.Session) string
+	// HasPluginSessionSnapshot 报告本机插件闸门是否已为该会话拍下快照，
+	// 命中时跳过来源查库。
+	HasPluginSessionSnapshot func(conversationID string) bool
+	// SessionSuppressesUISkills 报告已存在的会话是否由消息类插件或应用发起（无界面显示）。
+	SessionSuppressesUISkills func(ctx context.Context, conversationID string) bool
 	// PluginEvents 在轮次结束、故障与审批/提问等待处发射插件事件。
 	PluginEvents PluginEventSink
 }
@@ -1357,17 +1365,32 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		string(em.peer),
 		em.conversationID,
 	)
+	caps := rt.Capabilities()
+	skillsRoute := caps.PluginSkillsRoute()
+	suppressUISkills := false
+	if (h.deps.PluginMCP != nil || h.deps.PluginSkillsPrompt != nil) &&
+		skillsRoute != capability.PluginSkillsRouteNone &&
+		(h.deps.HasPluginSessionSnapshot == nil || !h.deps.HasPluginSessionSnapshot(em.conversationID)) {
+		suppressUISkills = h.sessionSuppressesUISkills(ctx, em, request)
+	}
+	pgSess := plugingate.Session{
+		AgentSyncID:        request.GetAgentSyncId(),
+		AgentID:            request.GetAgentId(),
+		SessionID:          em.rid,
+		ConversationID:     em.conversationID,
+		BackendSupportsMCP: caps.Has(capability.CapMCPTools),
+		SkillsRoute:        skillsRoute,
+		SuppressUISkills:   suppressUISkills,
+	}
 	var pluginNotices []plugingate.Notice
 	if h.deps.PluginMCP != nil {
-		localPlugins, notices := h.deps.PluginMCP(ctx, plugingate.Session{
-			AgentSyncID:        request.GetAgentSyncId(),
-			AgentID:            request.GetAgentId(),
-			SessionID:          em.rid,
-			ConversationID:     em.conversationID,
-			BackendSupportsMCP: rt.Capabilities().Has(capability.CapMCPTools),
-		})
+		localPlugins, notices := h.deps.PluginMCP(ctx, pgSess)
 		mcpServers = mergeDaemonPluginMCPServers(mcpServers, localPlugins)
 		pluginNotices = notices
+	}
+	systemPrompt := request.GetSystemPrompt()
+	if h.deps.PluginSkillsPrompt != nil && skillsRoute == capability.PluginSkillsRouteSystemPrompt {
+		systemPrompt = agentruntime.AppendPromptSection(systemPrompt, h.deps.PluginSkillsPrompt(ctx, pgSess))
 	}
 
 	req := agentruntime.RunRequest{
@@ -1379,7 +1402,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		SessionID:         em.rid,
 		ConversationID:    em.conversationID,
 		Cwd:               request.GetCwd(),
-		SystemPrompt:      request.GetSystemPrompt(),
+		SystemPrompt:      systemPrompt,
 		ProviderSessionID: request.GetProviderSessionId(),
 		UserText:          request.GetUserText(),
 		UserBlocks:        userBlocks,

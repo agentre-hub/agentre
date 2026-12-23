@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 )
@@ -59,10 +60,13 @@ type sessionState struct {
 
 	mu                 sync.RWMutex
 	snapshotDone       bool
+	pendingNotices     []Notice
 	pluginOrder        []string
 	plugins            map[string]*pluginSnapshot
 	skillPlugins       map[string]string // plugin key 或 syncID -> syncID
 	hasSkills          bool
+	skillsRoute        capability.PluginSkillsRoute
+	skillsList         string
 	skillsInstructions string
 	noticed            map[string]bool
 	sessionAllowed     map[toolScopeKey]bool
@@ -214,6 +218,25 @@ func (g *Gate) Handler() http.Handler {
 	return http.HandlerFunc(g.serveHTTP)
 }
 
+// HasSessionSnapshot 报告闸门内存里是否已为该会话拍下快照，
+// 供宿主跳过仅用于首轮建快照的来源查库。
+func (g *Gate) HasSessionSnapshot(conversationID string) bool {
+	convID := strings.TrimSpace(conversationID)
+	if convID == "" {
+		return false
+	}
+	g.mu.RLock()
+	st := g.sessionsByConv[convID]
+	g.mu.RUnlock()
+	if st == nil {
+		return false
+	}
+	st.mu.RLock()
+	done := st.snapshotDone
+	st.mu.RUnlock()
+	return done
+}
+
 // CancelSession 取消该会话全部等待中的插件工具审批，但保留会话快照记忆。
 func (g *Gate) CancelSession(conversationID string) {
 	if conversationID == "" {
@@ -300,16 +323,51 @@ func (g *Gate) BuildTurnMCP(ctx context.Context, sess Session) ([]agentruntime.M
 	st.buildMu.Lock()
 	defer st.buildMu.Unlock()
 
-	var notices []Notice
+	g.ensureSessionSnapshotLocked(ctx, st, sess)
+
+	st.mu.Lock()
+	notices := st.pendingNotices
+	st.pendingNotices = nil
+	st.mu.Unlock()
+
+	return g.buildSpecsFromSnapshot(st, baseURL), notices
+}
+
+// SkillsPrompt 返回应拼进本轮系统提示词的插件技能清单。
+// 仅当引擎声明走系统提示词通道且存在已授权、已启用且本机可用的插件技能时返回非空文本；
+// 清单按插件 key、技能名稳定排序，上限 8 KiB，超出时按插件边界截断并记录日志。
+func (g *Gate) SkillsPrompt(ctx context.Context, sess Session) string {
+	if sess.SkillsRoute != capability.PluginSkillsRouteSystemPrompt || sess.AgentSyncID == "" || g.grants == nil {
+		return ""
+	}
+
+	st := g.ensureSession(sess)
+	st.buildMu.Lock()
+	defer st.buildMu.Unlock()
+
+	g.ensureSessionSnapshotLocked(ctx, st, sess)
+
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	if st.skillsRoute != capability.PluginSkillsRouteSystemPrompt || !st.hasSkills {
+		return ""
+	}
+	return st.skillsList
+}
+
+func (g *Gate) ensureSessionSnapshotLocked(ctx context.Context, st *sessionState, sess Session) {
 	st.mu.RLock()
 	alreadySnapshotted := st.snapshotDone
 	st.mu.RUnlock()
-
-	if !alreadySnapshotted {
-		notices = g.initSessionSnapshot(ctx, st, sess)
+	if alreadySnapshotted {
+		return
 	}
-
-	return g.buildSpecsFromSnapshot(st, baseURL), notices
+	notices := g.initSessionSnapshot(ctx, st, sess)
+	if len(notices) > 0 {
+		st.mu.Lock()
+		st.pendingNotices = append(st.pendingNotices, notices...)
+		st.mu.Unlock()
+	}
 }
 
 func (g *Gate) ensureSession(sess Session) *sessionState {
@@ -357,24 +415,22 @@ func (g *Gate) initSessionSnapshot(ctx context.Context, st *sessionState, sess S
 		return granted[i].SyncID < granted[j].SyncID
 	})
 
-	type skillEntry struct {
-		pluginKey   string
-		skillName   string
-		description string
-	}
-
 	var (
 		notices     []Notice
-		skillLines  []skillEntry
+		skillGroups []pluginSkillGroup
 		pluginOrder []string
 		plugins     = make(map[string]*pluginSnapshot)
 		skillMap    = make(map[string]string)
 	)
 
+	skillsEnabled := sess.SkillsRoute == capability.PluginSkillsRouteSystemPrompt ||
+		sess.SkillsRoute == capability.PluginSkillsRouteMCP
+
 	for _, grant := range granted {
 		if !grant.Enabled || !grant.GrantedTo(sess.AgentSyncID) {
 			continue
 		}
+		_, isRemote := grant.RemoteTarget(g.localDeviceFingerprint)
 		tools, ready, state, reason := g.inspectPluginForSession(ctx, grant)
 		if !ready {
 			st.mu.Lock()
@@ -408,8 +464,14 @@ func (g *Gate) initSessionSnapshot(ctx context.Context, st *sessionState, sess S
 		sort.Slice(visibleTools, func(i, j int) bool { return visibleTools[i].Name < visibleTools[j].Name })
 
 		var skills []pluginhost.Skill
-		if g.host != nil {
-			skills = g.host.Skills(grant.SyncID)
+		if skillsEnabled && !isRemote && g.host != nil {
+			rawSkills := g.host.Skills(grant.SyncID)
+			for _, sk := range rawSkills {
+				if sess.SuppressUISkills && sk.RequiresUI {
+					continue
+				}
+				skills = append(skills, sk)
+			}
 		}
 
 		// 零可见启用工具且无技能的插件不注入任何 MCP server。
@@ -455,43 +517,106 @@ func (g *Gate) initSessionSnapshot(ctx context.Context, st *sessionState, sess S
 				skillMap[grant.Key] = grant.SyncID
 			}
 			sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
-			for _, sk := range skills {
-				skillLines = append(skillLines, skillEntry{
-					pluginKey:   firstNonEmpty(grant.Key, grant.SyncID),
-					skillName:   sk.Name,
-					description: sk.Description,
-				})
-			}
+			skillGroups = append(skillGroups, pluginSkillGroup{
+				pluginKey: firstNonEmpty(grant.Key, grant.SyncID),
+				skills:    skills,
+			})
 		}
 	}
 
+	skillsList := formatSkillsList(ctx, st.convID, skillGroups, g.maxSkillsInstructionsBytes)
 	var instructions string
-	if len(skillLines) > 0 {
-		var sb strings.Builder
-		sb.WriteString("已授权插件附带了以下技能说明，需要时请调用 read_plugin_skill(plugin, skill, path?) 读取全文或附带文件：")
-		for _, item := range skillLines {
-			sb.WriteString("\n- ")
-			sb.WriteString(item.pluginKey)
-			sb.WriteString("/")
-			sb.WriteString(item.skillName)
-			if desc := strings.TrimSpace(item.description); desc != "" {
-				sb.WriteString(": ")
-				sb.WriteString(desc)
-			}
-		}
-		instructions = capUTF8WithSuffix(sb.String(), "\n...(已截断)", g.maxSkillsInstructionsBytes)
+	if sess.SkillsRoute == capability.PluginSkillsRouteMCP {
+		instructions = skillsList
 	}
 
 	st.mu.Lock()
 	st.pluginOrder = pluginOrder
 	st.plugins = plugins
 	st.skillPlugins = skillMap
-	st.hasSkills = len(skillLines) > 0
+	st.hasSkills = len(skillGroups) > 0
+	st.skillsRoute = sess.SkillsRoute
+	st.skillsList = skillsList
 	st.skillsInstructions = instructions
 	st.snapshotDone = true
 	st.mu.Unlock()
 
 	return notices
+}
+
+const (
+	skillsListHeader     = "已授权插件附带了以下技能说明，需要时请调用 read_plugin_skill(plugin, skill, path?) 读取全文或附带文件："
+	skillsTruncationNote = "\n...(部分插件技能超出长度上限已省略)"
+)
+
+type pluginSkillGroup struct {
+	pluginKey string
+	skills    []pluginhost.Skill
+}
+
+// formatSkillsList 按插件 key、技能名稳定拼接技能清单，总长度不超过 maxBytes。
+// 超出上限时按插件边界整块截断（不切在插件或单条技能中间）并记录日志。
+func formatSkillsList(ctx context.Context, convID string, groups []pluginSkillGroup, maxBytes int) string {
+	if len(groups) == 0 {
+		return ""
+	}
+	blocks := make([]string, len(groups))
+	totalBytes := len(skillsListHeader)
+	for i, grp := range groups {
+		var pb strings.Builder
+		for _, sk := range grp.skills {
+			pb.WriteString("\n- ")
+			pb.WriteString(grp.pluginKey)
+			pb.WriteString("/")
+			pb.WriteString(sk.Name)
+			if desc := strings.TrimSpace(sk.Description); desc != "" {
+				pb.WriteString(": ")
+				pb.WriteString(desc)
+			}
+		}
+		blocks[i] = pb.String()
+		totalBytes += len(blocks[i])
+	}
+
+	if maxBytes <= 0 || totalBytes <= maxBytes {
+		var sb strings.Builder
+		sb.Grow(totalBytes)
+		sb.WriteString(skillsListHeader)
+		for _, blk := range blocks {
+			sb.WriteString(blk)
+		}
+		return sb.String()
+	}
+
+	var sb strings.Builder
+	sb.WriteString(skillsListHeader)
+	used := len(skillsListHeader)
+	included := 0
+	for i, blk := range blocks {
+		if used+len(blk)+len(skillsTruncationNote) > maxBytes {
+			break
+		}
+		sb.WriteString(blk)
+		used += len(blk)
+		included = i + 1
+	}
+
+	omittedKeys := make([]string, 0, len(groups)-included)
+	for _, grp := range groups[included:] {
+		omittedKeys = append(omittedKeys, grp.pluginKey)
+	}
+	logger.Ctx(ctx).Warn("plugingate.formatSkillsList: truncated at plugin boundary",
+		zap.String("conversationId", convID),
+		zap.Int("includedPlugins", included),
+		zap.Int("omittedPlugins", len(omittedKeys)),
+		zap.Strings("omittedPluginKeys", omittedKeys),
+		zap.Int("maxBytes", maxBytes))
+
+	if included == 0 {
+		return ""
+	}
+	sb.WriteString(skillsTruncationNote)
+	return sb.String()
 }
 
 func (g *Gate) inspectPluginForSession(ctx context.Context, grant PluginGrant) ([]pluginhost.Tool, bool, string, string) {
@@ -540,8 +665,10 @@ func (g *Gate) buildSpecsFromSnapshot(st *sessionState, baseURL string) []agentr
 	st.mu.RLock()
 	defer st.mu.RUnlock()
 
+	includeSkillsServer := st.hasSkills &&
+		(st.skillsRoute == capability.PluginSkillsRouteSystemPrompt || st.skillsRoute == capability.PluginSkillsRouteMCP)
 	capN := len(st.pluginOrder)
-	if st.hasSkills {
+	if includeSkillsServer {
 		capN++
 	}
 	if capN == 0 {
@@ -561,7 +688,7 @@ func (g *Gate) buildSpecsFromSnapshot(st *sessionState, baseURL string) []agentr
 			Tools:   append([]string(nil), snap.toolNames...),
 		})
 	}
-	if st.hasSkills {
+	if includeSkillsServer {
 		specs = append(specs, agentruntime.MCPServerSpec{
 			Name:    SkillsServerName,
 			URL:     baseURL + SkillsPath,

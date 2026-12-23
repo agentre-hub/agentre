@@ -179,7 +179,22 @@ func (pluginSessionEventSink) Publish(ctx context.Context, sess *chat_entity.Ses
 	}
 }
 
-// initPlugins 装配桌面端插件应用服务、挂载 /mcp/plugin/ 网关处理、注册 TurnMCPProvider
+func desktopTurnPluginProvider(svc *plugin_svc.Service) chat_svc.TurnPluginProvider {
+	return func(ctx context.Context, in chat_svc.TurnPluginInput) chat_svc.TurnPluginResult {
+		specs, skillsPrompt := svc.BuildTurnPlugins(ctx, plugin_svc.TurnPluginInput{
+			Agent:            in.Agent,
+			Session:          in.Session,
+			Capabilities:     in.Capabilities,
+			SuppressUISkills: in.SuppressUISkills,
+		})
+		return chat_svc.TurnPluginResult{
+			MCPServers:   specs,
+			SkillsPrompt: skillsPrompt,
+		}
+	}
+}
+
+// initPlugins 装配桌面端插件应用服务、挂载 /mcp/plugin/ 网关处理、注册 TurnPluginProvider
 // 与账号退出密钥清理钩子。启动收敛延迟到 App.Startup 调 PluginBoot，不阻塞窗口启动。
 func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Issuer, bindings *extidentity.Bindings) {
 	// 重复 Init（例如单测）时先关闭旧实例并撤销旧登出钩子，避免泄露 goroutine。
@@ -234,7 +249,7 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 		gw.RegisterMCP(plugingate.MCPPathPrefix, svc.MCPHandler())
 		svc.SetGatewayBaseURL(gw.URL())
 	}
-	chat_svc.RegisterTurnMCPProvider(svc.BuildTurnMCP)
+	chat_svc.RegisterTurnPluginProvider(desktopTurnPluginProvider(svc))
 	chat_svc.RegisterPluginEventSink(pluginSessionEventSink{})
 
 	pluginLogoutHookMu.Lock()

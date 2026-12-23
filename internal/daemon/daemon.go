@@ -2065,13 +2065,26 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		},
 		// 桌面端经直连随一轮附带的租约,只在这一轮里有效。
 		RunLeases: d.leases,
-		// 已登录 agentred 的本机插件 MCP 注入与事件发布；未登录时 BuildTurnMCP 返回空。
+		// 已登录 agentred 的本机插件 MCP 注入、技能提示词与事件发布；未登录时均返回空。
 		PluginMCP: func() func(context.Context, plugingate.Session) ([]agentruntime.MCPServerSpec, []plugingate.Notice) {
 			if d.plugins == nil {
 				return nil
 			}
 			return d.plugins.BuildTurnMCP
 		}(),
+		PluginSkillsPrompt: func() func(context.Context, plugingate.Session) string {
+			if d.plugins == nil {
+				return nil
+			}
+			return d.plugins.SkillsPrompt
+		}(),
+		HasPluginSessionSnapshot: func() func(string) bool {
+			if d.plugins == nil {
+				return nil
+			}
+			return d.plugins.HasSessionSnapshot
+		}(),
+		SessionSuppressesUISkills: d.sessionSuppressesUISkills,
 		PluginEvents: func() handlers.PluginEventSink {
 			if d.plugins == nil {
 				return nil

@@ -27,6 +27,7 @@ func (h *Host) Skills(syncID string) []Skill {
 		out = append(out, Skill{
 			Name:        sk.Name,
 			Description: sk.Description,
+			RequiresUI:  sk.RequiresUI,
 		})
 	}
 	return out
