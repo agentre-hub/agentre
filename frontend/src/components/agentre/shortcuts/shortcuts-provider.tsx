@@ -13,10 +13,14 @@ import { chordFromEvent, isPrimaryModifier } from "./format";
 import {
   CMD_NEW_CHAT_ID,
   NEW_CHAT_INITIAL_QUERY,
+  PALETTE_COMMANDS_ID,
   PALETTE_OPEN_ID,
   SESSION_CHIP_IDS,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
   TAB_CHIP_IDS,
   TAB_CLOSE_ID,
+  TAB_REOPEN_ID,
   getDef,
 } from "./registry";
 import {
@@ -68,6 +72,18 @@ type TabsScope = {
   cycle: (delta: number) => void;
 };
 
+// 通过 registerAction 动态挂载处理器的四个全局动作，避免 Provider 反向依赖业务模块。
+const REGISTERED_ACTION_IDS: ReadonlySet<string> = new Set([
+  PALETTE_COMMANDS_ID,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
+  TAB_REOPEN_ID,
+]);
+
+type RegisteredAction = {
+  handler: () => void;
+};
+
 type ShortcutsContextValue = {
   platform: DesktopPlatform;
   bindings: Map<string, KeyChord>;
@@ -79,6 +95,7 @@ type ShortcutsContextValue = {
   setSessionScope: (scope: SessionScope | null) => void;
   setTabsScope: (scope: TabsScope | null) => void;
   setPaletteScope: (scope: PaletteScope | null) => void;
+  registerAction: (id: string, handler: () => void) => () => void;
   setPaused: (paused: boolean) => void;
   findChordConflict: (
     chord: KeyChord,
@@ -137,6 +154,9 @@ export function ShortcutsProvider({
   const sessionScopeRef = React.useRef<SessionScope | null>(null);
   const tabsScopeRef = React.useRef<TabsScope | null>(null);
   const paletteScopeRef = React.useRef<PaletteScope | null>(null);
+  const actionHandlersRef = React.useRef<Map<string, RegisteredAction>>(
+    new Map(),
+  );
   const pausedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -209,6 +229,13 @@ export function ShortcutsProvider({
         return { matched: true, consumed: true };
       }
 
+      if (REGISTERED_ACTION_IDS.has(id)) {
+        const entry = actionHandlersRef.current.get(id);
+        if (!entry) return { matched: false, consumed: false };
+        entry.handler();
+        return { matched: true, consumed: true };
+      }
+
       const axis = NAV_AXES[id];
       if (axis) useSidebarAxisStore.getState().setAxis(axis);
       const path = NAV_PATHS[id];
@@ -222,9 +249,9 @@ export function ShortcutsProvider({
     function handleKeyDown(event: KeyboardEvent) {
       if (pausedRef.current) return;
       // IME 合成期间（中文 / 日文输入）不参与任何 chord 派发：浏览器在选词过程中
-      // 也会触发 keydown，event.isComposing=true 表明 keystroke 属于输入法，
-      // 不能当作 ⌘P / ⌘1-9 / nav.* 来用。
-      if (event.isComposing) return;
+      // 也会触发 keydown，event.isComposing=true 或 keyCode===229（WebKit）表明
+      // keystroke 属于输入法，不能当作 ⌘P / ⌘1-9 / nav.* 来用。
+      if (event.isComposing || event.keyCode === 229) return;
 
       // 工具窗快捷键（⌃1–6 / ⌃` / ⇧⌘\ / ⌘0 及区域开关）先于下面的 KeyChord 查表：
       // 固定的那些按物理键比，有的不带主修饰键、有的按键不在可绑定集里。
@@ -291,6 +318,19 @@ export function ShortcutsProvider({
     paletteScopeRef.current = scope;
   }, []);
 
+  const registerAction = React.useCallback(
+    (id: string, handler: () => void): (() => void) => {
+      const entry: RegisteredAction = { handler };
+      actionHandlersRef.current.set(id, entry);
+      return () => {
+        if (actionHandlersRef.current.get(id) === entry) {
+          actionHandlersRef.current.delete(id);
+        }
+      };
+    },
+    [],
+  );
+
   const setPaused = React.useCallback((paused: boolean) => {
     pausedRef.current = paused;
   }, []);
@@ -313,6 +353,7 @@ export function ShortcutsProvider({
       setSessionScope,
       setTabsScope,
       setPaletteScope,
+      registerAction,
       setPaused,
       findChordConflict,
     }),
@@ -324,6 +365,7 @@ export function ShortcutsProvider({
       setSessionScope,
       setTabsScope,
       setPaletteScope,
+      registerAction,
       setPaused,
       findChordConflict,
     ],

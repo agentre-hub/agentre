@@ -71,6 +71,12 @@ type ccSessionHandle interface {
 	// SubagentActivity 返回底层 Session 的后台 subagent 活动流 channel(后台 subagent 在
 	// 空闲态产生的内部活动)。子进程退出时 close。Runtime.SubagentActivity 桥接它成 agentruntime 流。
 	SubagentActivity() <-chan *claudecode.SubagentActivity
+	// SessionEvents 返回会话级轮间通知(下一轮输入预测、CLI 侧改名)。子进程退出时 close。
+	SessionEvents() <-chan claudecode.Event
+	// RenameSession 把会话标题写回 CLI。
+	RenameSession(ctx context.Context, title string) error
+	// GenerateSessionTitle 请 CLI 起一个短标题;persist=true 时 CLI 一并写进自己的 transcript。
+	GenerateSessionTitle(ctx context.Context, description string, persist bool) (string, error)
 	// Exited 在子进程退出(被回收)后关闭;nil 表示没有进程可等。
 	Exited() <-chan struct{}
 }

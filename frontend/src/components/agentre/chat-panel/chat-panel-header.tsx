@@ -28,6 +28,7 @@ import { useAgentIdentity } from "../use-agent-identity";
 import { WorkRootCapsule, WorkRootNotice } from "./work-root-capsule";
 
 import type { chat_svc } from "../../../../wailsjs/go/models";
+import { supportsCopyLaunchCommand } from "./launch-command";
 
 type ChatAgentItem = chat_svc.ChatAgentItem;
 
@@ -356,9 +357,7 @@ function ChatPanelHeader({
                       {t("chatPanel.actions.regenerateTitle")}
                     </DropdownMenuItem>
                   ) : null}
-                  {(session.backendType === "claudecode" ||
-                    session.backendType === "codex" ||
-                    session.backendType === "piagent") && (
+                  {supportsCopyLaunchCommand(session.backendType) && (
                     <DropdownMenuItem
                       onClick={() => onCopyLaunchCommand(session.id)}
                     >

@@ -896,3 +896,60 @@ describe("SessionRow menu open state (host back-dismiss seam)", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
   });
 });
+
+describe("SessionRow locate hook and transient reveal", () => {
+  it("Given a sessionId, When the row renders, Then it exposes a stable data-session-id hook on both button and link variants", () => {
+    const { rerender } = render(
+      <SessionRow sessionId="42" status="idle" title="session-42" />,
+    );
+    expect(screen.getByRole("button", { name: /session-42/ })).toHaveAttribute(
+      "data-session-id",
+      "42",
+    );
+
+    rerender(
+      <SessionRow
+        sessionId="device:3/session:42"
+        status="idle"
+        title="session-42"
+        href="/s/42"
+      />,
+    );
+    expect(screen.getByRole("link", { name: /session-42/ })).toHaveAttribute(
+      "data-session-id",
+      "device:3/session:42",
+    );
+  });
+
+  it("Given revealed is true, When the row renders, Then it marks data-revealed and tints the row, selected or not", () => {
+    const { rerender } = render(
+      <SessionRow sessionId="42" status="idle" title="session-42" revealed />,
+    );
+    const row = screen.getByRole("button", { name: /session-42/ });
+    expect(row).toHaveAttribute("data-revealed", "true");
+    expect(row).toHaveClass("bg-primary/15");
+
+    rerender(
+      <SessionRow
+        sessionId="42"
+        status="idle"
+        title="session-42"
+        selected
+        revealed
+      />,
+    );
+    const selectedRevealed = screen.getByRole("button", {
+      name: /session-42/,
+    });
+    expect(selectedRevealed).toHaveAttribute("data-revealed", "true");
+    expect(selectedRevealed).toHaveClass("bg-primary/15");
+    expect(selectedRevealed).not.toHaveClass("bg-raised");
+
+    rerender(
+      <SessionRow sessionId="42" status="idle" title="session-42" selected />,
+    );
+    expect(
+      screen.getByRole("button", { name: /session-42/ }),
+    ).not.toHaveAttribute("data-revealed");
+  });
+});

@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -25,7 +25,12 @@ function ScopeProbe(props: {
 
 describe("PaletteScopeBridge", () => {
   beforeEach(() => {
-    useCommandPaletteStore.setState({ open: false });
+    window.localStorage.clear();
+    useCommandPaletteStore.setState({
+      open: false,
+      mode: "find",
+      initialQuery: "",
+    });
   });
 
   it("injects paletteScope.toggle on mount; calling toggle flips palette store", () => {
@@ -83,5 +88,74 @@ describe("PaletteScopeBridge", () => {
       </MemoryRouter>,
     );
     expect(nextScope ?? null).toBeNull();
+  });
+
+  it("registers PALETTE_COMMANDS_ID so ⌘K toggles commands mode and switches cleanly with ⌘P / ⌘N", () => {
+    render(
+      <MemoryRouter>
+        <ShortcutsProvider platform="darwin">
+          <PaletteScopeBridge />
+        </ShortcutsProvider>
+      </MemoryRouter>,
+    );
+
+    // ⌘K opens commands
+    act(() => {
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+    });
+    expect(useCommandPaletteStore.getState()).toMatchObject({
+      open: true,
+      mode: "commands",
+    });
+
+    // ⌘P switches commands → find
+    act(() => {
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+    });
+    expect(useCommandPaletteStore.getState()).toMatchObject({
+      open: true,
+      mode: "find",
+    });
+
+    // ⌘N switches find → new-chat
+    act(() => {
+      fireEvent.keyDown(window, { key: "n", metaKey: true });
+    });
+    expect(useCommandPaletteStore.getState()).toMatchObject({
+      open: true,
+      mode: "new-chat",
+    });
+
+    // ⌘K switches new-chat → commands, then second ⌘K closes
+    act(() => {
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+    });
+    expect(useCommandPaletteStore.getState()).toMatchObject({
+      open: true,
+      mode: "commands",
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+    });
+    expect(useCommandPaletteStore.getState()).toMatchObject({
+      open: false,
+      mode: "find",
+    });
+  });
+
+  it("unregisters PALETTE_COMMANDS_ID on unmount", () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <ShortcutsProvider platform="darwin">
+          <PaletteScopeBridge />
+        </ShortcutsProvider>
+      </MemoryRouter>,
+    );
+    unmount();
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+    });
+    expect(useCommandPaletteStore.getState().open).toBe(false);
   });
 });

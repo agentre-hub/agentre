@@ -35,6 +35,7 @@ const appMocks = vi.hoisted(() => ({
   DeleteChatSession: vi.fn(),
   ListChatAgents: vi.fn(),
   ListChatIndexSessions: vi.fn(),
+  ListChatSessionsByIDs: vi.fn(),
   MemoryCountOwned: vi.fn(),
   MemoryCountsByOwner: vi.fn(),
   ProjectCreate: vi.fn(),
@@ -120,12 +121,18 @@ import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
 import { useNewChatContextStore } from "@/stores/new-chat-context-store";
+import { useSessionIndexFilterStore } from "@/stores/session-index-filter-store";
 import { useSessionIndexStore } from "@/stores/session-index-store";
+import {
+  requestLocateSession,
+  useSessionLocateStore,
+} from "@/stores/session-locate-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionReadStore } from "@/stores/session-read-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 import { useSidebarAxisStore } from "@/stores/sidebar-axis-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
+import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
 import { SessionIndexPage } from "../session-index/index-page";
 import { presetForKey } from "@agentre-hub/agentre-ui";
@@ -138,6 +145,7 @@ type SeedSession = {
   title: string;
   agentId?: number;
   projectId?: number;
+  execDeviceId?: number;
   status?: string;
   needsAttention?: boolean;
   bgRunning?: boolean;
@@ -174,6 +182,25 @@ function seedIndexSessions(sessions: SeedSession[]) {
   const byActivity = [...sessions].sort(
     (a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0),
   );
+  appMocks.ListChatSessionsByIDs.mockImplementation(
+    async (req: { ids: number[] }) => {
+      const wanted = new Set(req.ids ?? []);
+      return {
+        sessions: byActivity
+          .filter((s) => wanted.has(s.id))
+          .map((s) => ({
+            bgRunning: false,
+            execDeviceId: 0,
+            lastMessageAt: 0,
+            lastReadAt: 0,
+            needsAttention: false,
+            projectId: 0,
+            status: "idle",
+            ...s,
+          })),
+      };
+    },
+  );
   appMocks.ListChatIndexSessions.mockImplementation(
     async (req: {
       scope: string;
@@ -188,7 +215,8 @@ function seedIndexSessions(sessions: SeedSession[]) {
         if (req.scope === "recent") return true;
         if (req.scope === "free") return (s.projectId ?? 0) === 0;
         if (req.scope === "agent") return s.agentId === req.agentId;
-        if (req.scope === "machine") return true; // 种子里的会话都在本机
+        if (req.scope === "machine")
+          return (s.execDeviceId ?? 0) === req.deviceId;
         return (s.projectId ?? 0) === req.projectId;
       });
       const kw = (req.keyword ?? "").toLowerCase();
@@ -210,6 +238,7 @@ function seedIndexSessions(sessions: SeedSession[]) {
       return {
         sessions: rows.map((s) => ({
           bgRunning: false,
+          execDeviceId: 0,
           lastMessageAt: 0,
           lastReadAt: 0,
           needsAttention: false,
@@ -353,6 +382,9 @@ function resetAll() {
   // axis 是模块级 store，清 localStorage 并不会把它拨回默认 —— 不重置的话上一条
   // 用例点过的轴会一路漏给后面所有用例。
   useSidebarAxisStore.getState().__reset();
+  useSessionIndexFilterStore.getState().__reset();
+  useSessionLocateStore.getState().__reset();
+  useToolWindowLayout.setState({ sessionListCollapsed: false });
   useChatAgentsStore.getState().__reset();
   useSessionIndexStore.getState().__reset();
   useSessionMetaStore.getState().__reset();
@@ -2246,5 +2278,551 @@ describe("SessionIndexPage refresh churn", () => {
     expect(screen.getByPlaceholderText(/Search sessions/i)).toBe(search);
     expect((search as HTMLInputElement).value).toBe("Root");
     expect(document.activeElement).toBe(search);
+  });
+});
+
+// ── 在列表中定位 + 首屏外当前对话补行（规格「在列表中定位」） ──────────────────
+
+describe("SessionIndexPage locate session & off-page current chat", () => {
+  let scrollIntoView: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    scrollIntoView.mockRestore();
+  });
+
+  function makeProjectSessions(
+    count: number,
+    projectId: number,
+    agentId = 7,
+    startId = 100,
+    execDeviceId = 0,
+  ): SeedSession[] {
+    return Array.from({ length: count }, (_, idx) => ({
+      id: startId + idx,
+      title: `Chat ${startId + idx}`,
+      agentId,
+      projectId,
+      execDeviceId,
+      lastMessageAt: (count - idx) * 1000,
+      lastReadAt: (count - idx) * 1000,
+    }));
+  }
+
+  it("Given a collapsed sidebar, collapsed parent/child project and blocking search/status filter, When explicit locate fires, Then it expands sidebar and ancestors, clears blocking filters, scrolls and highlights without moving focus or changing axis", async () => {
+    const tree = [
+      projectNode({ id: 1, name: "Workspace" }, [
+        projectNode({ id: 2, name: "Backend", parentID: 1 }),
+      ]),
+    ];
+    const sessions: SeedSession[] = [
+      {
+        id: 21,
+        title: "Target chat",
+        agentId: 7,
+        projectId: 2,
+        lastMessageAt: 2000,
+        lastReadAt: 2000,
+      },
+      {
+        id: 22,
+        title: "Running other",
+        agentId: 7,
+        projectId: 1,
+        status: "running",
+        lastMessageAt: 3000,
+        lastReadAt: 3000,
+      },
+    ];
+    seedTree(tree);
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions }]);
+    localStorage.setItem("agentre.agentExpanded.project:1", "0");
+    localStorage.setItem("agentre.agentExpanded.project:2", "0");
+    useToolWindowLayout.setState({ sessionListCollapsed: true });
+    useSessionIndexFilterStore.getState().setQuery("nomatch");
+    useSessionIndexFilterStore.getState().setStatusFilter("running");
+    selectSessionTab(21);
+
+    renderIndex();
+    const search = await screen.findByLabelText(
+      "Search sessions, projects or agents",
+    );
+    search.focus();
+    expect(document.activeElement).toBe(search);
+
+    act(() => requestLocateSession(21, { clearFilters: true }));
+
+    // 收起的左侧栏被展开、挡路的搜索词和状态筛选被清除、分组方式不变。
+    await waitFor(() =>
+      expect(useToolWindowLayout.getState().sessionListCollapsed).toBe(false),
+    );
+    expect(useSidebarAxisStore.getState().axis).toBe("project");
+    expect(useSessionIndexFilterStore.getState().query).toBe("");
+    expect(useSessionIndexFilterStore.getState().statusFilter).toBeNull();
+
+    const targetRow = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-session-id="21"]');
+      expect(el).not.toBeNull();
+      expect(el).toHaveAttribute("data-revealed", "true");
+      return el!;
+    });
+    expect(screen.getByText("Workspace").closest("button")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByText("Backend").closest("button")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(targetRow),
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "nearest",
+      behavior: "smooth",
+    });
+    // 高亮不移动焦点。
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("Given a parent project with subprojects whose own-sessions subgroup is collapsed, When locating a session owned by the parent, Then both the parent and its own-sessions subgroup expand", async () => {
+    const tree = [
+      projectNode({ id: 1, name: "Parent" }, [
+        projectNode({ id: 2, name: "Child", parentID: 1 }),
+      ]),
+    ];
+    const sessions: SeedSession[] = [
+      {
+        id: 11,
+        title: "Parent own chat",
+        agentId: 7,
+        projectId: 1,
+        lastMessageAt: 2000,
+        lastReadAt: 2000,
+      },
+    ];
+    seedTree(tree);
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions }]);
+    localStorage.setItem("agentre.agentExpanded.project:1", "0");
+    localStorage.setItem("agentre.agentExpanded.project:1:sessions", "0");
+    selectSessionTab(11);
+
+    renderIndex();
+    await screen.findByText("Parent");
+
+    act(() => requestLocateSession(11, { clearFilters: true }));
+
+    await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-session-id="11"]');
+      expect(el).toHaveAttribute("data-revealed", "true");
+    });
+    expect(
+      localStorage.getItem("agentre.agentExpanded.project:1:sessions"),
+    ).toBe("1");
+  });
+
+  it("Given prefers-reduced-motion is enabled, When locating a session, Then scrollIntoView uses auto behavior without smooth animation", async () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    try {
+      seedTree([projectNode({ id: 1, name: "Agentre" })]);
+      const sessions: SeedSession[] = [
+        {
+          id: 31,
+          title: "Calm chat",
+          agentId: 7,
+          projectId: 1,
+          lastMessageAt: 2000,
+          lastReadAt: 2000,
+        },
+      ];
+      seedIndexSessions(sessions);
+      seedAgents([{ id: 7, name: "Eng", sessions }]);
+      selectSessionTab(31);
+
+      renderIndex();
+      await screen.findByRole("button", { name: /Calm chat/ });
+
+      act(() => requestLocateSession(31, { clearFilters: true }));
+
+      await waitFor(() =>
+        expect(scrollIntoView).toHaveBeenCalledWith({
+          block: "nearest",
+          behavior: "auto",
+        }),
+      );
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
+
+  it("Given a session on the Agent axis whose group was never expanded, When locating it, Then the agent group expands and the row highlights again on repeat locate", async () => {
+    useSidebarAxisStore.getState().setAxis("agent");
+    const sessions: SeedSession[] = [
+      {
+        id: 41,
+        title: "Agent chat",
+        agentId: 7,
+        projectId: 0,
+        lastMessageAt: 2000,
+        lastReadAt: 2000,
+      },
+    ];
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions }]);
+    selectSessionTab(41);
+
+    renderIndex();
+    await screen.findByText("Eng");
+
+    act(() => requestLocateSession(41, { clearFilters: true }));
+
+    await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-session-id="41"]');
+      expect(el).toHaveAttribute("data-revealed", "true");
+    });
+    expect(localStorage.getItem("agentre.agentExpanded.agent:7")).toBe("1");
+
+    // 等待第一次高亮自然退去，再对同一会话重复定位，应该再次高亮并滚动。
+    await waitFor(
+      () => {
+        const el = document.querySelector<HTMLElement>(
+          '[data-session-id="41"]',
+        );
+        expect(el).not.toHaveAttribute("data-revealed");
+      },
+      { timeout: 4000 },
+    );
+
+    scrollIntoView.mockClear();
+    act(() => requestLocateSession(41, { clearFilters: true }));
+
+    await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-session-id="41"]');
+      expect(el).toHaveAttribute("data-revealed", "true");
+    });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+  });
+
+  it("Given a passive locate (clearFilters: false), When the list is collapsed or blocked by search/status filter, Then it does not open the sidebar, clear filters, expand groups, or scroll", async () => {
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    const sessions: SeedSession[] = [
+      {
+        id: 51,
+        title: "Idle alpha",
+        agentId: 7,
+        projectId: 1,
+        lastMessageAt: 2000,
+        lastReadAt: 2000,
+      },
+    ];
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions }]);
+    localStorage.setItem("agentre.agentExpanded.project:1", "0");
+    selectSessionTab(51);
+
+    // 1. 左侧栏收起时被动定位不得强开列表。
+    useToolWindowLayout.setState({ sessionListCollapsed: true });
+    renderIndex();
+    await screen.findByText("Agentre");
+
+    act(() => requestLocateSession(51, { clearFilters: false }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 260));
+    });
+    expect(useToolWindowLayout.getState().sessionListCollapsed).toBe(true);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    // 2. 展开左侧栏但状态筛选挡住它：不清除筛选、不展开组、不滚动。
+    act(() => useToolWindowLayout.setState({ sessionListCollapsed: false }));
+    act(() => useSessionIndexFilterStore.getState().setStatusFilter("running"));
+    act(() => requestLocateSession(51, { clearFilters: false }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 260));
+    });
+    expect(useSessionIndexFilterStore.getState().statusFilter).toBe("running");
+    expect(localStorage.getItem("agentre.agentExpanded.project:1")).toBe("0");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    // 3. 搜索词挡住它：同样不清除搜索、不展开组、不滚动。
+    act(() => {
+      useSessionIndexFilterStore.getState().setStatusFilter(null);
+      useSessionIndexFilterStore.getState().setQuery("something-else");
+    });
+    act(() => requestLocateSession(51, { clearFilters: false }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 260));
+    });
+    expect(useSessionIndexFilterStore.getState().query).toBe("something-else");
+    expect(localStorage.getItem("agentre.agentExpanded.project:1")).toBe("0");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    // 4. 筛选不挡住它时，被动定位会展开分组并滚入高亮，同时保留匹配中的搜索词。
+    act(() => {
+      useSessionIndexFilterStore.getState().setQuery("alpha");
+    });
+    act(() => requestLocateSession(51, { clearFilters: false }));
+    await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-session-id="51"]');
+      expect(el).toHaveAttribute("data-revealed", "true");
+    });
+    expect(useSessionIndexFilterStore.getState().query).toBe("alpha");
+    expect(localStorage.getItem("agentre.agentExpanded.project:1")).toBe("1");
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+  });
+
+  it("Given explicit locate when search blocks the chat but status filter matches it, Then only the blocking search is cleared while the matching status filter stays", async () => {
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    const sessions: SeedSession[] = [
+      {
+        id: 61,
+        title: "Running chat",
+        agentId: 7,
+        projectId: 1,
+        status: "running",
+        lastMessageAt: 2000,
+        lastReadAt: 2000,
+      },
+    ];
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions }]);
+    expandGroups("project:1");
+    selectSessionTab(61);
+    useSessionIndexFilterStore.getState().setQuery("unrelated");
+    useSessionIndexFilterStore.getState().setStatusFilter("running");
+
+    renderIndex();
+    await screen.findByText("Agentre");
+
+    act(() => requestLocateSession(61, { clearFilters: true }));
+
+    await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-session-id="61"]');
+      expect(el).toHaveAttribute("data-revealed", "true");
+    });
+    expect(useSessionIndexFilterStore.getState().query).toBe("");
+    expect(useSessionIndexFilterStore.getState().statusFilter).toBe("running");
+  });
+
+  it("Given a project with 8 sessions (first page = 5) and an older current chat #107 whose meta is missing, Then #107 renders once after the 5 loaded rows and before View all 8 without changing total, and disappears when another chat is selected", async () => {
+    const sessions = makeProjectSessions(8, 1, 7, 100);
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions: sessions.slice(0, 5) }]);
+    expandGroups("project:1");
+    selectSessionTab(107);
+
+    renderIndex();
+
+    // 缺失的 meta 通过 ListChatSessionsByIDs 补齐，#107 补在已加载 5 条之后、查看全部 8 之前。
+    await screen.findByRole("button", { name: /Chat 107/ });
+    expect(appMocks.ListChatSessionsByIDs).toHaveBeenCalledWith({ ids: [107] });
+
+    const viewAll = screen.getByRole("button", { name: /View all 8/i });
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-session-id]"),
+    );
+    expect(rows.map((el) => el.getAttribute("data-session-id"))).toEqual([
+      "100",
+      "101",
+      "102",
+      "103",
+      "104",
+      "107",
+    ]);
+    // #107 在「查看全部 8」之前。
+    expect(
+      rows[5].compareDocumentPosition(viewAll) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // 切到另一条对话后，#107 这条补入行立刻消失，且切换本身不触发滚动。
+    act(() => selectSessionTab(100));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Chat 107/ })).toBeNull(),
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("Given an off-page current chat when a search or status filter does not match it, Then the off-page row is not added", async () => {
+    const sessions = makeProjectSessions(7, 1, 7, 200);
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions: sessions.slice(0, 5) }]);
+    expandGroups("project:1");
+    selectSessionTab(206);
+
+    renderIndex();
+    await screen.findByRole("button", { name: /Chat 206/ });
+
+    // 状态筛选「运行中」不命中空闲的 #206 → 不补入。
+    act(() => useSessionIndexFilterStore.getState().setStatusFilter("running"));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Chat 206/ })).toBeNull(),
+    );
+
+    // 搜索词不命中 #206 → 同样不补入。
+    act(() => {
+      useSessionIndexFilterStore.getState().setStatusFilter(null);
+      useSessionIndexFilterStore.getState().setQuery("Chat 200");
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Chat 206/ })).toBeNull(),
+    );
+  });
+
+  it("Given an off-page current chat that is already in the attention bubble on Agent axis, Then it is not duplicated", async () => {
+    useSidebarAxisStore.getState().setAxis("agent");
+    const sessions = makeProjectSessions(7, 1, 7, 300);
+    sessions[6] = { ...sessions[6], status: "running" };
+    seedIndexSessions(sessions);
+    seedAgents([
+      {
+        id: 7,
+        name: "Eng",
+        sessions: sessions.slice(0, 5),
+        attentionSessions: [sessions[6]],
+      },
+    ]);
+    expandGroups("agent:7");
+    selectSessionTab(306);
+
+    renderIndex();
+    await screen.findByRole("button", { name: /Chat 306/ });
+    expect(document.querySelectorAll('[data-session-id="306"]')).toHaveLength(
+      1,
+    );
+  });
+
+  it("Given the machine axis with a paired daemon and an off-page current chat on that daemon, Then execDeviceId places the extra row in that machine's group", async () => {
+    useSidebarAxisStore.getState().setAxis("machine");
+    appMocks.RemoteDeviceList.mockResolvedValue([
+      { id: 9, name: "Build Box", online: true, daemonFingerprint: "fp-9" },
+    ]);
+    const localSessions = makeProjectSessions(2, 1, 7, 400, 0);
+    const remoteSessions = makeProjectSessions(7, 1, 7, 500, 9);
+    const all = [...localSessions, ...remoteSessions];
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    seedIndexSessions(all);
+    seedAgents([{ id: 7, name: "Eng", sessions: all.slice(0, 5) }]);
+    expandGroups("machine:0", "machine:9");
+    // 先把面板样式的不含 execDeviceId 的 meta 放进去，验证机器轴会经 ListChatSessionsByIDs 补齐 execDeviceId。
+    useSessionMetaStore.getState().setMeta(506, {
+      agentId: 7,
+      agentName: "Eng",
+      agentColor: "agent-1",
+      projectId: 1,
+      title: "Chat 506",
+      lastMessageAt: 1000,
+      lastReadAt: 1000,
+    });
+    selectSessionTab(506);
+
+    renderIndex();
+
+    const row = await screen.findByRole("button", { name: /Chat 506/ });
+    const buildBoxHeader = screen.getByText("Build Box");
+    const buildBoxGroup = buildBoxHeader.closest("article");
+    expect(buildBoxGroup).not.toBeNull();
+    expect(
+      within(buildBoxGroup!).getByRole("button", { name: /Chat 506/ }),
+    ).toBe(row);
+    expect(document.querySelectorAll('[data-session-id="506"]')).toHaveLength(
+      1,
+    );
+  });
+
+  it("Given the time axis with 32 sessions (first page = 30), When older #631 is selected, Then it appears after the 30 loaded rows without duplicating", async () => {
+    useSidebarAxisStore.getState().setAxis("time");
+    const sessions = makeProjectSessions(32, 1, 7, 600);
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions: sessions.slice(0, 5) }]);
+    selectSessionTab(631);
+
+    renderIndex();
+    await screen.findByRole("button", { name: /Chat 631/ });
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-session-id]"),
+    );
+    expect(rows).toHaveLength(31);
+    expect(rows[30].getAttribute("data-session-id")).toBe("631");
+  });
+
+  it("Given the user clicks a session row in the list, Then the list does not scroll", async () => {
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    const sessions: SeedSession[] = [
+      {
+        id: 701,
+        title: "First chat",
+        agentId: 7,
+        projectId: 1,
+        lastMessageAt: 2000,
+        lastReadAt: 2000,
+      },
+      {
+        id: 702,
+        title: "Second chat",
+        agentId: 7,
+        projectId: 1,
+        lastMessageAt: 1000,
+        lastReadAt: 1000,
+      },
+    ];
+    seedIndexSessions(sessions);
+    seedAgents([{ id: 7, name: "Eng", sessions }]);
+    expandGroups("project:1");
+    const user = setupUser();
+    renderIndex();
+
+    await user.click(
+      await screen.findByRole("button", { name: /Second chat/ }),
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 260));
+    });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("Given search and status filter set on SessionIndexPage, When unmounting (leaving /chat), Then the filter store resets", async () => {
+    seedTree([projectNode({ id: 1, name: "Agentre" })]);
+    const { unmount } = renderIndex();
+    await screen.findByText("Agentre");
+
+    act(() => {
+      useSessionIndexFilterStore.getState().setQuery("hello");
+      useSessionIndexFilterStore.getState().setStatusFilter("unread");
+    });
+
+    unmount();
+    await Promise.resolve();
+
+    expect(useSessionIndexFilterStore.getState()).toMatchObject({
+      query: "",
+      statusFilter: null,
+    });
   });
 });

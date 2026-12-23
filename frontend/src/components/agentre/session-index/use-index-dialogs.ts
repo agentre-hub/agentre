@@ -2,6 +2,7 @@ import * as React from "react";
 import { useSearchParams } from "react-router-dom";
 
 import type { AgentSlim } from "@/hooks/use-chat-agents";
+import { useNewProjectIntentStore } from "@/stores/new-project-intent-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
 
 import type { DeleteProjectTarget } from "../delete-project-dialog";
@@ -71,6 +72,19 @@ function useIndexDialogs({
     setNewDialogParent(parentID);
     setNewDialogOpen(true);
   }, []);
+
+  // ⌘K「新建项目」发来的一次性意图：首挂与挂载中各消费一次，不展开收起的左侧列表。
+  React.useEffect(() => {
+    const openFromIntent = () => {
+      if (!useNewProjectIntentStore.getState().consume()) return;
+      openCreateDialog(0);
+    };
+    openFromIntent();
+    return useNewProjectIntentStore.subscribe(
+      (state) => state.revision,
+      openFromIntent,
+    );
+  }, [openCreateDialog]);
 
   // `/chat?focus=<id>`：会话设置页点「项目」进来，打开该项目的设置抽屉，然后清掉
   // query 防重复。命中失败静默丢弃 —— 项目可能已经被删了。

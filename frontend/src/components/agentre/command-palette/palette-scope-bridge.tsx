@@ -2,11 +2,12 @@ import * as React from "react";
 
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 
+import { PALETTE_COMMANDS_ID } from "../shortcuts/registry";
 import { useOptionalShortcutsContext } from "../shortcuts/shortcuts-provider";
 
-// 把 paletteStore.toggle 通过 ShortcutsContext.setPaletteScope 注入到
-// ShortcutsProvider 的 paletteRef 里。这样 ShortcutsProvider 不直接 import store，
-// keydown handler 仍能在命中 palette.open 时调 toggle。
+// 把 paletteStore.toggle / openWith 通过 ShortcutsContext.setPaletteScope 注入到
+// ShortcutsProvider 的 paletteRef 里，并注册 PALETTE_COMMANDS_ID（⌘K）。这样
+// ShortcutsProvider 不直接 import store，⌘P / ⌘N / ⌘K 都能按对应模式开合或切换面板。
 export function PaletteScopeBridge(): null {
   const ctx = useOptionalShortcutsContext();
   React.useEffect(() => {
@@ -15,7 +16,13 @@ export function PaletteScopeBridge(): null {
     const openWith = (query: string) =>
       useCommandPaletteStore.getState().openWith(query);
     ctx.setPaletteScope({ toggle, openWith });
-    return () => ctx.setPaletteScope(null);
+    const unregisterCommands = ctx.registerAction(PALETTE_COMMANDS_ID, () => {
+      useCommandPaletteStore.getState().toggleMode("commands");
+    });
+    return () => {
+      unregisterCommands();
+      ctx.setPaletteScope(null);
+    };
   }, [ctx]);
   return null;
 }

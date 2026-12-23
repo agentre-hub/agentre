@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { deriveAppStatusBarState, railApprovalCount } from "../app-status-bar";
+import {
+  classifySessionAttention,
+  deriveAppStatusBarState,
+  deriveSessionClassifications,
+  railApprovalCount,
+} from "../app-status-bar";
 
 describe("deriveAppStatusBarState", () => {
   it("counts actual agents and running sessions", () => {
@@ -164,6 +169,49 @@ describe("deriveAppStatusBarState", () => {
     expect(state.unread).toEqual([
       expect.objectContaining({ id: 2, title: "", agentName: "Reviewer" }),
     ]);
+  });
+
+  it("folds unread errors into status bar unread while exposing error as its own pendingTier", () => {
+    const agents = [
+      {
+        sessions: [
+          { id: 1, status: "error", lastMessageAt: 200, lastReadAt: 100 },
+          { id: 2, status: "error", lastMessageAt: 200, lastReadAt: 200 },
+          { id: 3, status: "idle", lastMessageAt: 200, lastReadAt: 100 },
+        ],
+      },
+    ];
+
+    const state = deriveAppStatusBarState(
+      agents,
+      new Map(),
+      new Map(),
+      new Map(),
+    );
+    expect(state.approvalIds).toEqual([]);
+    expect(state.unreadIds).toEqual([1, 3]);
+    expect(state.runningCount).toBe(0);
+
+    const classified = deriveSessionClassifications(
+      agents,
+      new Map(),
+      new Map(),
+      new Map(),
+    );
+    expect(classified.map((c) => ({ id: c.id, tier: c.pendingTier }))).toEqual([
+      { id: 1, tier: "error" },
+      { id: 2, tier: null },
+      { id: 3, tier: "unread" },
+    ]);
+
+    expect(
+      classifySessionAttention({
+        agentStatus: "error",
+        needsAttention: false,
+        lastMessageAt: 200,
+        lastReadAt: 100,
+      }),
+    ).toEqual({ isRunning: false, pendingTier: "error" });
   });
 });
 

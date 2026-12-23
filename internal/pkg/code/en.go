@@ -243,6 +243,8 @@ var enUS = map[int]string{
 	ChatStopBgUnsupported: "This backend does not support stopping background tasks",
 	ChatStopBgTaskUnknown: "This background task can't be stopped (no task id, or it already finished)",
 
+	ChatGenerateTitleNoSession: "This chat is not running right now. Send a message first, then regenerate the title",
+
 	ProjectNotFound:          "Project not found",
 	ProjectNameDuplicated:    "A sibling project with this name already exists",
 	ProjectInvalidColor:      "Invalid project accent color",

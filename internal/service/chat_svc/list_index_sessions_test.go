@@ -5,11 +5,13 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 )
@@ -379,5 +381,152 @@ func TestListIndexSessions_ExposesSessionIdentifiers(t *testing.T) {
 		require.Len(t, got.Sessions, 1)
 		assert.Equal(t, "019b8a1c-0000-7000-8000-000000005530", got.Sessions[0].ConversationID)
 		assert.Equal(t, "claude-sess-xyz", got.Sessions[0].ProviderSessionID)
+	})
+}
+
+func indexErrorCode(t *testing.T, err error) int {
+	t.Helper()
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr)
+	return httpErr.Code
+}
+
+func TestListIndexSessions_FilteredScope(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("Given ProjectIDs, AgentID and Keyword, When listing with filtered scope, Then all three narrow both list and count", func(t *testing.T) {
+		repo := withMockSessionRepo(t)
+		want := chat_repo.SessionIndexFilter{
+			ProjectIDs: []int64{7, 8},
+			AgentID:    sessionFilterID(2),
+			Keyword:    "server codex",
+		}
+		repo.EXPECT().ListIndexPaged(ctx, want, 0, 50).Return([]*chat_entity.Session{
+			{ID: 101, AgentID: 2, ProjectID: 8, Title: "shop-server 调试"},
+		}, nil)
+		repo.EXPECT().CountIndex(ctx, want).Return(int64(4), nil)
+
+		svc := &chatSvc{}
+		got, err := svc.ListIndexSessions(ctx, &ListIndexSessionsRequest{
+			Scope:      SessionScopeFiltered,
+			ProjectIDs: []int64{7, 8},
+			AgentID:    2,
+			Keyword:    "server codex",
+			Limit:      50,
+		})
+
+		require.NoError(t, err)
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, int64(101), got.Sessions[0].ID)
+		assert.Equal(t, int64(4), got.Total)
+		assert.True(t, got.HasMore)
+	})
+
+	t.Run("Given ProjectIDs containing 0 and AgentID 0, When listing with filtered scope, Then 0 is preserved and AgentID is not narrowed", func(t *testing.T) {
+		repo := withMockSessionRepo(t)
+		want := chat_repo.SessionIndexFilter{
+			ProjectIDs: []int64{0},
+			Keyword:    "note",
+		}
+		repo.EXPECT().ListIndexPaged(ctx, want, 0, 20).Return([]*chat_entity.Session{
+			{ID: 12, AgentID: 3, ProjectID: 0, Title: "随手 note"},
+		}, nil)
+		repo.EXPECT().CountIndex(ctx, want).Return(int64(1), nil)
+
+		svc := &chatSvc{}
+		got, err := svc.ListIndexSessions(ctx, &ListIndexSessionsRequest{
+			Scope:      SessionScopeFiltered,
+			ProjectIDs: []int64{0},
+			AgentID:    0,
+			Keyword:    "note",
+		})
+
+		require.NoError(t, err)
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, int64(0), got.Sessions[0].ProjectID)
+		assert.False(t, got.HasMore)
+	})
+
+	t.Run("Given empty ProjectIDs and positive AgentID, When listing with filtered scope, Then only AgentID and Keyword narrow", func(t *testing.T) {
+		repo := withMockSessionRepo(t)
+		want := chat_repo.SessionIndexFilter{
+			AgentID: sessionFilterID(5),
+			Keyword: "deploy",
+		}
+		repo.EXPECT().ListIndexPaged(ctx, want, 0, 20).Return([]*chat_entity.Session{
+			{ID: 21, AgentID: 5, ProjectID: 9, Title: "deploy fix"},
+		}, nil)
+		repo.EXPECT().CountIndex(ctx, want).Return(int64(1), nil)
+
+		svc := &chatSvc{}
+		got, err := svc.ListIndexSessions(ctx, &ListIndexSessionsRequest{
+			Scope:      SessionScopeFiltered,
+			ProjectIDs: []int64{},
+			AgentID:    5,
+			Keyword:    "deploy",
+		})
+
+		require.NoError(t, err)
+		require.Len(t, got.Sessions, 1)
+		assert.Equal(t, int64(5), got.Sessions[0].AgentID)
+	})
+
+	t.Run("Given invalid filtered parameters, When listing, Then InvalidParameter is returned without querying repo", func(t *testing.T) {
+		cases := []struct {
+			name string
+			req  ListIndexSessionsRequest
+		}{
+			{
+				name: "nil ProjectIDs and zero AgentID",
+				req:  ListIndexSessionsRequest{Scope: SessionScopeFiltered, Keyword: "server"},
+			},
+			{
+				name: "empty ProjectIDs and zero AgentID",
+				req:  ListIndexSessionsRequest{Scope: SessionScopeFiltered, ProjectIDs: []int64{}, AgentID: 0},
+			},
+			{
+				name: "negative ProjectID alone",
+				req:  ListIndexSessionsRequest{Scope: SessionScopeFiltered, ProjectIDs: []int64{-1}},
+			},
+			{
+				name: "negative ProjectID mixed with valid IDs and AgentID",
+				req:  ListIndexSessionsRequest{Scope: SessionScopeFiltered, ProjectIDs: []int64{7, -2}, AgentID: 3},
+			},
+			{
+				name: "negative AgentID with valid ProjectIDs",
+				req:  ListIndexSessionsRequest{Scope: SessionScopeFiltered, ProjectIDs: []int64{7}, AgentID: -1},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				withMockSessionRepo(t) // 不 EXPECT 任何调用：参数错不得碰库。
+				svc := &chatSvc{}
+				req := tc.req
+				_, err := svc.ListIndexSessions(ctx, &req)
+				assert.Equal(t, code.InvalidParameter, indexErrorCode(t, err))
+			})
+		}
+	})
+}
+
+func TestListIndexSessions_ExposesExecDeviceID(t *testing.T) {
+	t.Run("Given local and remote sessions, When listing, Then ChatSessionLite carries ExecDeviceID from the entity", func(t *testing.T) {
+		repo := withMockSessionRepo(t)
+		ctx := context.Background()
+
+		repo.EXPECT().ListIndexPaged(ctx, chat_repo.SessionIndexFilter{}, 0, 20).Return([]*chat_entity.Session{
+			{ID: 1, AgentID: 2, ExecDeviceID: 7, Title: "远端会话"},
+			{ID: 2, AgentID: 2, ExecDeviceID: 0, Title: "本机会话"},
+		}, nil)
+		repo.EXPECT().CountIndex(ctx, chat_repo.SessionIndexFilter{}).Return(int64(2), nil)
+
+		svc := &chatSvc{}
+		got, err := svc.ListIndexSessions(ctx, &ListIndexSessionsRequest{Scope: SessionScopeRecent})
+
+		require.NoError(t, err)
+		require.Len(t, got.Sessions, 2)
+		assert.Equal(t, int64(7), got.Sessions[0].ExecDeviceID)
+		assert.Equal(t, int64(0), got.Sessions[1].ExecDeviceID)
 	})
 }

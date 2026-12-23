@@ -580,6 +580,16 @@ func (s *chatSvc) ListIndexSessions(ctx context.Context, req *ListIndexSessionsR
 		if req.AgentID <= 0 {
 			return nil, i18n.NewError(ctx, code.InvalidParameter)
 		}
+	case SessionScopeFiltered:
+		// 至少指定一个维度（全空走 recent），两维都不能有负值；ProjectIDs 里的 0 合法（未挂项目）。
+		if req.AgentID < 0 || (len(req.ProjectIDs) == 0 && req.AgentID == 0) {
+			return nil, i18n.NewError(ctx, code.InvalidParameter)
+		}
+		for _, pid := range req.ProjectIDs {
+			if pid < 0 {
+				return nil, i18n.NewError(ctx, code.InvalidParameter)
+			}
+		}
 	default:
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -604,6 +614,13 @@ func (s *chatSvc) ListIndexSessions(ctx context.Context, req *ListIndexSessionsR
 		filter.DeviceID = &req.DeviceID
 	case SessionScopeAgent:
 		filter.AgentID = &req.AgentID
+	case SessionScopeFiltered:
+		if len(req.ProjectIDs) > 0 {
+			filter.ProjectIDs = req.ProjectIDs
+		}
+		if req.AgentID > 0 {
+			filter.AgentID = &req.AgentID
+		}
 	}
 
 	sessions, err := chat_repo.Session().ListIndexPaged(ctx, filter, req.Offset, limit)
@@ -756,6 +773,7 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 		ProviderSessionID: sess.ProviderSessionID,
 		AgentID:           sess.AgentID,
 		ProjectID:         sess.ProjectID,
+		ExecDeviceID:      sess.ExecDeviceID,
 		Title:             sess.Title,
 		Status:            sess.AgentStatus,
 		NeedsAttention:    sess.IsWaitingForUser(),

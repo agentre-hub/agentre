@@ -413,7 +413,7 @@ The palette is pruned to what's actually imported. **Present** in [`packages/age
 | `status-mark.tsx` | `StatusMark` — icon-only status mark, imported from `@agentre-hub/agentre-ui` (§6.4) |
 | `resizable-sidebar.tsx` | Drag-resized, persisted sidebar shell (§7) |
 
-**Absent** (commonly expected, but *not* in the codebase — don't import or assume them): `card`, `tabs` (use `SegmentedControl`; no underline tabs), `sheet`, `progress`, `accordion`, `collapsible`, `sonner` (the `Toaster` is imported straight from `sonner`), `command` (there's a custom command palette), `form` (no form library — see §9).
+**Absent** (commonly expected, but *not* in the codebase — don't import or assume them): `card`, `tabs` (use `SegmentedControl`; no underline tabs), `sheet`, `progress`, `accordion`, `collapsible`, `sonner` (the `Toaster` is imported straight from `sonner`), `command` (there's a custom command palette with three modes: ⌘P find chats, ⌘N new chat, and ⌘K commands), `form` (no form library — see §9).
 
 > **No `card.tsx`.** A "card" is the inline convention `rounded-lg bg-field-fill p-4` — a fill, never an outline, and no line between its header and body; a group nested inside a card is separated by spacing, not by another card. Compose it directly; don't add a card primitive without cause. **No `progress`** — see §9 for the real loading conventions. Need a missing primitive back? Re-add it from shadcn rather than hand-rolling.
 

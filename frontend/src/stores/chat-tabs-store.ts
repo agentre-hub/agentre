@@ -56,9 +56,34 @@ export type ChatTab = {
   title?: string;
 };
 
+export type ClosedTabMeta =
+  | { kind: "session"; sessionId: number }
+  | {
+      kind: "peer";
+      fingerprint: string;
+      conversationId: string;
+      deviceName: string;
+    };
+
+export type ClosedTabEntry = {
+  meta: ClosedTabMeta;
+  index: number;
+  title?: string;
+};
+
+export const MAX_CLOSED_TABS = 20;
+
+export function selectHasClosedTabs(state: {
+  closedTabs: readonly ClosedTabEntry[];
+}): boolean {
+  return state.closedTabs.length > 0;
+}
+
 type State = {
   tabs: ChatTab[];
   activeTabId: string | null;
+  /** 最近关闭的可恢复对话标签栈（栈顶在数组末尾），上限 20，仅内存不持久化。 */
+  closedTabs: ClosedTabEntry[];
   /**
    * 分叉成功新开的那条会话要把输入框接上焦点（spec 2026-12-04「分叉流程」3）。
    * 一次性请求：该会话的 ChatPanel 挂载时交给 Composer 的 autoFocusOnMount 并消费掉，
@@ -91,6 +116,8 @@ type Actions = {
   closeTab: (id: string) => void;
   closeOthers: (id: string) => void;
   closeTabsToRight: (id: string) => void;
+  popClosedTab: () => ClosedTabEntry | null;
+  restoreClosedTab: (entry: ClosedTabEntry) => ChatTab;
   setActive: (id: string) => void;
   moveTab: (fromIndex: number, toIndex: number) => void;
   resolveNewTab: (tabId: string, sessionId: number) => void;
@@ -133,9 +160,58 @@ export const __setNowForTesting = (fn: () => number) => {
   now = fn;
 };
 
-export const useChatTabsStore = create<State & Actions>((set, _get) => ({
+function toClosedEntry(tab: ChatTab, index: number): ClosedTabEntry | null {
+  if (tab.meta.kind === "session" || tab.meta.kind === "peer") {
+    return {
+      meta: tab.meta,
+      index,
+      ...(tab.title !== undefined ? { title: tab.title } : {}),
+    };
+  }
+  return null;
+}
+
+// added 按标签条从左到右给出，压栈时反过来：找回从最左边开始，每一枚的原始索引
+// 才对得上（它左边的都已经在位）。
+function appendClosedTabs(
+  prev: readonly ClosedTabEntry[],
+  added: readonly ClosedTabEntry[],
+): ClosedTabEntry[] {
+  if (added.length === 0) return prev as ClosedTabEntry[];
+  const next = [...prev, ...[...added].reverse()];
+  return next.length > MAX_CLOSED_TABS ? next.slice(-MAX_CLOSED_TABS) : next;
+}
+
+function pinnedPrefixLength(tabs: readonly ChatTab[]): number {
+  let len = 0;
+  for (let i = 0; i < tabs.length; i++) {
+    if (tabs[i].isPinned) len = i + 1;
+    else break;
+  }
+  return len;
+}
+
+function findMatchingTab(
+  tabs: readonly ChatTab[],
+  meta: ClosedTabMeta,
+): ChatTab | undefined {
+  if (meta.kind === "session") {
+    return tabs.find(
+      (t) => t.meta.kind === "session" && t.meta.sessionId === meta.sessionId,
+    );
+  }
+  return tabs.find(
+    (t) =>
+      t.meta.kind === "peer" &&
+      t.meta.fingerprint === meta.fingerprint &&
+      t.meta.conversationId === meta.conversationId,
+  );
+}
+
+export const useChatTabsStore = create<State & Actions>((set, get) => ({
   tabs: [],
   activeTabId: null,
+  closedTabs: [],
   pendingComposerFocusSessionId: null,
 
   openSession: (sessionId) =>
@@ -260,6 +336,7 @@ export const useChatTabsStore = create<State & Actions>((set, _get) => ({
     set((state) => {
       const idx = state.tabs.findIndex((t) => t.id === id);
       if (idx < 0) return state;
+      const entry = toClosedEntry(state.tabs[idx], idx);
       const tabs = [...state.tabs.slice(0, idx), ...state.tabs.slice(idx + 1)];
       let activeTabId = state.activeTabId;
       if (state.activeTabId === id) {
@@ -271,32 +348,93 @@ export const useChatTabsStore = create<State & Actions>((set, _get) => ({
           activeTabId = tabs[tabs.length - 1].id; // 左邻居
         }
       }
-      return { tabs, activeTabId };
+      const closedTabs = entry
+        ? appendClosedTabs(state.closedTabs, [entry])
+        : state.closedTabs;
+      return { tabs, activeTabId, closedTabs };
     }),
   closeOthers: (id) =>
     set((state) => {
       const target = state.tabs.find((t) => t.id === id);
       if (!target) return state;
-      const tabs = state.tabs.filter((t) => t.id === id || t.isPinned);
+      const tabs: ChatTab[] = [];
+      const closed: ClosedTabEntry[] = [];
+      for (let i = 0; i < state.tabs.length; i++) {
+        const t = state.tabs[i];
+        if (t.id === id || t.isPinned) {
+          tabs.push(t);
+        } else {
+          const entry = toClosedEntry(t, i);
+          if (entry) closed.push(entry);
+        }
+      }
       if (tabs.length === state.tabs.length) return state;
       const activeTabId =
         state.activeTabId && tabs.some((t) => t.id === state.activeTabId)
           ? state.activeTabId
           : id;
-      return { tabs, activeTabId };
+      const closedTabs = appendClosedTabs(state.closedTabs, closed);
+      return { tabs, activeTabId, closedTabs };
     }),
   closeTabsToRight: (id) =>
     set((state) => {
       const idx = state.tabs.findIndex((t) => t.id === id);
       if (idx < 0) return state;
-      const tabs = state.tabs.filter((t, i) => i <= idx || t.isPinned);
+      const tabs: ChatTab[] = [];
+      const closed: ClosedTabEntry[] = [];
+      for (let i = 0; i < state.tabs.length; i++) {
+        const t = state.tabs[i];
+        if (i <= idx || t.isPinned) {
+          tabs.push(t);
+        } else {
+          const entry = toClosedEntry(t, i);
+          if (entry) closed.push(entry);
+        }
+      }
       if (tabs.length === state.tabs.length) return state;
       const activeTabId =
         state.activeTabId && tabs.some((t) => t.id === state.activeTabId)
           ? state.activeTabId
           : id;
-      return { tabs, activeTabId };
+      const closedTabs = appendClosedTabs(state.closedTabs, closed);
+      return { tabs, activeTabId, closedTabs };
     }),
+  popClosedTab: () => {
+    const stack = get().closedTabs;
+    if (stack.length === 0) return null;
+    const entry = stack[stack.length - 1];
+    set({ closedTabs: stack.slice(0, -1) });
+    return entry;
+  },
+  restoreClosedTab: (entry) => {
+    let result!: ChatTab;
+    set((state) => {
+      const existing = findMatchingTab(state.tabs, entry.meta);
+      if (existing) {
+        result = existing;
+        return { activeTabId: existing.id };
+      }
+      const newTab: ChatTab = {
+        id: nextId(),
+        meta: entry.meta,
+        isPreview: false,
+        isPinned: false,
+        pinAt: 0,
+        openedAt: now(),
+        ...(entry.title !== undefined ? { title: entry.title } : {}),
+      };
+      const minIdx = pinnedPrefixLength(state.tabs);
+      const insertAt = Math.min(
+        Math.max(entry.index, minIdx),
+        state.tabs.length,
+      );
+      const tabs = [...state.tabs];
+      tabs.splice(insertAt, 0, newTab);
+      result = newTab;
+      return { tabs, activeTabId: newTab.id };
+    });
+    return result;
+  },
   setActive: (id) =>
     set((state) => {
       if (!state.tabs.some((t) => t.id === id)) return state;

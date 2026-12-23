@@ -1,32 +1,76 @@
 {
   "commandPalette": {
     "chatSessions": {
-      "heading": "聊天会话",
+      "heading": "会话",
       "untitled": "(未命名会话)"
     },
     "close": "关闭命令面板",
+    "commands": {
+      "groups": {
+        "appearance": "外观",
+        "chatList": "对话列表",
+        "currentChat": "当前对话 · {{title}}",
+        "jump": "跳转",
+        "new": "新建"
+      },
+      "items": {
+        "copyLaunchCommand": "复制启动命令",
+        "filterAll": "显示全部",
+        "filterRunning": "只看运行中",
+        "filterUnread": "只看未读",
+        "groupByAgent": "按 Agent 分组",
+        "groupByMachine": "按机器分组",
+        "groupByProject": "按项目分组",
+        "groupByTime": "按时间分组",
+        "locateInList": "在列表中定位",
+        "newAgent": "新建 Agent",
+        "newChat": "新建对话",
+        "newProject": "新建项目",
+        "nextPending": "下一个待处理的对话",
+        "pinTab": "置顶标签",
+        "regenerateTitle": "重新生成标题",
+        "rename": "重命名",
+        "reopenClosedTab": "重新打开刚关闭的标签",
+        "toggleTheme": "切换浅色 / 深色",
+        "unpinTab": "取消置顶"
+      }
+    },
     "context": {
       "freeModeHint": "新会话会建成随手对话",
       "projectModeHint": "成员优先 · 非成员置灰",
+      "searchProject": "搜索项目",
       "switchProject": "切项目",
       "title": "上下文"
     },
     "description": "搜索会话 · 跳转 · 执行动作",
     "empty": {
-      "commandHint": "输入命令名（例：新建对话）",
-      "noCommands": "未找到匹配的命令",
+      "noCommands": "没有匹配的命令",
       "noResults": "没有匹配的结果",
       "sessionHint": "暂无会话 · 先开一个 Agent 对话"
     },
+    "find": {
+      "agents": "Agent",
+      "needsAttention": "需要处理",
+      "only": "只看",
+      "projects": "项目",
+      "recent": "最近",
+      "removeFilter": "取消筛选 {{name}}",
+      "retry": "重试",
+      "searchFailed": "搜索失败"
+    },
     "footer": {
       "clearContext": "清上下文",
+      "commands": "命令",
       "create": "创建",
+      "filter": "只看它",
       "navigate": "导航",
+      "newChat": "新建对话",
       "open": "打开",
-      "newChat": "新建对话"
+      "projectOrAgent": "项目 / Agent",
+      "removeFilter": "取消筛选",
+      "run": "执行"
     },
     "group": {
-      "activeFirst": "活跃优先 · 共 {{count}} 条",
       "matches": "{{count}} 条匹配"
     },
     "newProjectChat": {
@@ -63,12 +107,15 @@
       "switchTitle": "点击切换项目 / Tab 也行"
     },
     "search": {
+      "agentPlaceholder": "输入 Agent…",
       "clear": "清空查询",
       "command": "命令",
       "commandMode": "命令模式",
       "commandModeTitle": "命令模式（输入 > 进入）",
       "commandPlaceholder": "输入命令…",
-      "sessionPlaceholder": "搜索会话…"
+      "newChat": "新建对话",
+      "sessionPlaceholder": "搜索会话，@ 选项目或 Agent",
+      "titlePlaceholder": "搜索标题…"
     },
     "title": "命令面板",
     "nav": {
@@ -174,15 +221,31 @@
       },
       "palette": {
         "hint": "搜索会话 · 跳转 · 执行动作",
-        "label": "命令面板"
+        "label": "查找对话"
+      },
+      "paletteCommands": {
+        "hint": "列出并执行常用命令",
+        "label": "打开命令面板"
       },
       "sessionChip": {
         "hint": "兼容旧版侧边栏快捷键",
         "label": "切换到第 {{index}} 个会话"
       },
+      "sessionLocate": {
+        "hint": "展开分组并滚动到当前对话",
+        "label": "在列表中定位当前对话"
+      },
+      "sessionNextPending": {
+        "hint": "依次打开等审批、出错、未读的对话",
+        "label": "下一个待处理的对话"
+      },
       "tabChip": {
         "hint": "按 TabStrip 排列顺序（固定 + 普通 + 预览）",
         "label": "切换到第 {{index}} 个 Tab"
+      },
+      "tabReopen": {
+        "hint": "从最近关闭的对话标签开始找回",
+        "label": "重新打开关闭的标签"
       },
       "toolWindows": {
         "bottomRegion": {

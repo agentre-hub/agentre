@@ -66,6 +66,8 @@ import { desktopTerminalTransport } from "@/components/agentre/terminal/terminal
 import { ChatPanelHost } from "@/components/agentre/chat-tabs/chat-panel-host";
 import { EngineAutoAddHost } from "@/components/agentre/engine-auto-add/engine-auto-add-host";
 import { AppAgentAccessHost } from "@/components/agentre/apps-page/app-agent-access-host";
+import { SessionLocateShortcuts } from "@/components/agentre/session-index/session-locate-shortcuts";
+import { SessionNextPendingShortcuts } from "@/components/agentre/session-index/session-next-pending-shortcuts";
 import { useChatRailClick } from "@/components/agentre/session-index/use-chat-rail-click";
 import { useChatAgents } from "@/hooks/use-chat-agents";
 import {
@@ -315,6 +317,8 @@ function AppLayout() {
             >
               <ShortcutsProvider platform={platform}>
                 <ChatTabsShortcuts />
+                <SessionLocateShortcuts />
+                <SessionNextPendingShortcuts />
                 <div className="flex h-full min-h-full flex-col overflow-hidden bg-chrome text-foreground">
                   <AppTopBar
                     appName="Agentre"

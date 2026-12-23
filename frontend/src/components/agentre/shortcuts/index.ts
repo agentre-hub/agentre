@@ -10,10 +10,14 @@ export {
   isPrimaryShortcut,
 } from "./format";
 export {
+  PALETTE_COMMANDS_ID,
   REGISTRY,
   SESSION_CHIP_IDS,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
   TAB_CHIP_IDS,
   TAB_CLOSE_ID,
+  TAB_REOPEN_ID,
   SYSTEM_RESERVED,
   getDef,
   getDefaultBindings,

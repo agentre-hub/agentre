@@ -1,10 +1,15 @@
 import * as React from "react";
-import type { SessionFilterValue } from "@agentre-hub/agentre-ui";
 
-import { useSessionAttentionList } from "@/stores/attention-store";
-
-/** 筛选 chips：单选。null = 全部（决策 8）。 */
-type StatusFilter = Exclude<SessionFilterValue, "all"> | null;
+import {
+  attentionReasonFor,
+  useSessionAttentionList,
+} from "@/stores/attention-store";
+import {
+  useSessionIndexFilterStore,
+  type StatusFilter,
+} from "@/stores/session-index-filter-store";
+import type { SessionMeta } from "@/stores/session-meta-store";
+import type { SessionStatusValue } from "@/stores/session-status-store";
 
 /**
  * 搜索态。它与状态 chip 拆成两个 hook，因为改完之后两者落在取数的**两侧**：
@@ -47,29 +52,77 @@ type IndexFilter = {
 /** 搜索去抖窗口。够短到打完一个词就出结果，够长到不会逐字符打 RPC。 */
 const SEARCH_DEBOUNCE_MS = 200;
 
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [settled, setSettled] = React.useState(value);
+function useDebouncedKeyword(needle: string, delayMs: number): string {
+  const [settled, setSettled] = React.useState(needle);
   React.useEffect(() => {
-    if (settled === value) return;
-    const timer = setTimeout(() => setSettled(value), delayMs);
+    if (needle === "") {
+      setSettled("");
+      return;
+    }
+    if (settled === needle) return;
+    const timer = setTimeout(() => setSettled(needle), delayMs);
     return () => clearTimeout(timer);
-  }, [value, delayMs, settled]);
-  return settled;
+  }, [needle, delayMs, settled]);
+  // 清空搜索词时立即回到未过滤列表（未搜索页本就留在缓存里），避免定位清除搜索后白等去抖。
+  return needle === "" ? "" : settled;
+}
+
+const SESSION_ID_WORD_RE = /^(?:sess-)?([1-9]\d*)$/i;
+
+/**
+ * 与后端 chat_repo.indexScope 对齐的多词搜索判定：按空白拆词，每个词都必须命中
+ * 标题、Agent 名、项目名、conversationId 或 `sess-<id>` / 纯数字会话 id 之一。
+ */
+function sessionMatchesSearch(
+  sessionId: number,
+  meta: Pick<SessionMeta, "title" | "agentName" | "conversationId">,
+  agentName: string,
+  projectName: string,
+  needle: string,
+): boolean {
+  const trimmed = needle.trim().toLowerCase();
+  if (!trimmed) return true;
+  const words = trimmed.split(/\s+/);
+  const fields = [
+    meta.title ?? "",
+    agentName || meta.agentName || "",
+    projectName,
+    meta.conversationId ?? "",
+  ].map((s) => s.toLowerCase());
+  return words.every((word) => {
+    const idMatch = SESSION_ID_WORD_RE.exec(word);
+    if (idMatch && Number(idMatch[1]) === sessionId) return true;
+    return fields.some((field) => field.includes(word));
+  });
+}
+
+/** 单条会话是否命中状态筛选 chip（与 useIndexFilter 同一口径）。 */
+function sessionMatchesStatusFilter(
+  meta: SessionMeta,
+  status: SessionStatusValue | undefined,
+  readOverride: number | undefined,
+  statusFilter: StatusFilter,
+): boolean {
+  if (statusFilter === null) return true;
+  const reason = attentionReasonFor(meta, status, readOverride);
+  return (reason === "bg_running" ? "running" : reason) === statusFilter;
 }
 
 // useIndexSearch 只管搜索框本身:输入态、归一化、去抖。它必须在组装组之前调用 ——
 // 关键词是取数 scope 的一部分。
 function useIndexSearch(): IndexSearch {
-  const [query, setQuery] = React.useState("");
+  const query = useSessionIndexFilterStore((s) => s.query);
+  const setQuery = useSessionIndexFilterStore((s) => s.setQuery);
   const needle = query.trim().toLowerCase();
-  const keyword = useDebounced(needle, SEARCH_DEBOUNCE_MS);
+  const keyword = useDebouncedKeyword(needle, SEARCH_DEBOUNCE_MS);
   return { query, setQuery, needle, keyword, searching: needle.length > 0 };
 }
 
 // useIndexFilter 管状态 chip:attention 读数与命中集合。它过的是已经摆好的行,
 // 所以在组装组之后调用。
 function useIndexFilter({ sessionIDs }: UseIndexFilterOptions): IndexFilter {
-  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>(null);
+  const statusFilter = useSessionIndexFilterStore((s) => s.statusFilter);
+  const setStatusFilter = useSessionIndexFilterStore((s) => s.setStatusFilter);
 
   const attentionItems = useSessionAttentionList(sessionIDs);
   const reasonBySession = React.useMemo(
@@ -96,5 +149,10 @@ function useIndexFilter({ sessionIDs }: UseIndexFilterOptions): IndexFilter {
   return { statusFilter, setStatusFilter, unreadCount, visibleSessionIDs };
 }
 
-export { useIndexFilter, useIndexSearch };
+export {
+  sessionMatchesSearch,
+  sessionMatchesStatusFilter,
+  useIndexFilter,
+  useIndexSearch,
+};
 export type { IndexFilter, IndexSearch, StatusFilter };

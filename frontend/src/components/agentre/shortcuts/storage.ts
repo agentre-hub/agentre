@@ -1,9 +1,29 @@
 import { sameChord } from "./conflict";
-import { REGISTRY, getDefaultBindings, getDef } from "./registry";
+import {
+  PALETTE_COMMANDS_ID,
+  REGISTRY,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
+  TAB_REOPEN_ID,
+  getDefaultBindings,
+  getDef,
+} from "./registry";
 import type { KeyChord, ModifierKind } from "./types";
 
 export const STORAGE_KEY = "agentre.shortcuts";
 const CURRENT_VERSION = 1;
+
+/**
+ * 新增的四个全局快捷键在启动读入时让位于用户既有覆盖：若用户把别的动作改绑到
+ * 它们的默认组合，且未显式改绑它们自己，则让它们以未绑定（不在 bindings map
+ * 中）落地，避免抢占用户既有绑定。
+ */
+const YIELD_ON_OVERRIDE_CONFLICT_IDS: readonly string[] = [
+  PALETTE_COMMANDS_ID,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
+  TAB_REOPEN_ID,
+];
 
 /** 历史重命名的动作 id 映射，读入旧存储时保留用户自定义快捷键绑定。 */
 const LEGACY_ACTION_ID_REDIRECTS: Readonly<Record<string, string>> = {
@@ -64,6 +84,7 @@ export function loadShortcutsState(): ShortcutsState {
   }
 
   const bindings = new Map(defaults);
+  const overriddenIds = new Set<string>();
   const overrides = parsed.bindings;
   if (overrides && typeof overrides === "object") {
     const record = overrides as Record<string, unknown>;
@@ -89,6 +110,20 @@ export function loadShortcutsState(): ShortcutsState {
         continue;
       }
       bindings.set(id, chord);
+      overriddenIds.add(id);
+    }
+  }
+
+  for (const id of YIELD_ON_OVERRIDE_CONFLICT_IDS) {
+    if (overriddenIds.has(id)) continue;
+    const defaultChord = bindings.get(id);
+    if (!defaultChord) continue;
+    for (const otherId of overriddenIds) {
+      const otherChord = bindings.get(otherId);
+      if (otherChord && sameChord(otherChord, defaultChord)) {
+        bindings.delete(id);
+        break;
+      }
     }
   }
 

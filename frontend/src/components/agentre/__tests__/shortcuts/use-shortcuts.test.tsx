@@ -10,10 +10,18 @@ import { useSidebarAxisStore } from "@/stores/sidebar-axis-store";
 import type { DesktopPlatform } from "../../chrome";
 
 import {
+  PALETTE_COMMANDS_ID,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
+  TAB_REOPEN_ID,
+} from "../../shortcuts/registry";
+import {
   ShortcutsProvider,
   useShortcutsContext,
 } from "../../shortcuts/shortcuts-provider";
+import { STORAGE_KEY } from "../../shortcuts/storage";
 import type { AttentionEntry } from "../../shortcuts/types";
+import { useShortcutLabel } from "../../shortcuts/use-shortcut-label";
 
 function LocationProbe() {
   const loc = useLocation();
@@ -95,9 +103,15 @@ function renderHarness(opts: {
 }
 
 function press(key: string, init: KeyboardEventInit = {}) {
-  act(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key, ...init }));
+  const event = new KeyboardEvent("keydown", {
+    key,
+    cancelable: true,
+    ...init,
   });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+  return event;
 }
 function release(key: string, init: KeyboardEventInit = {}) {
   act(() => {
@@ -337,5 +351,299 @@ describe("ShortcutsProvider chord dispatch — linux uses Ctrl", () => {
     expect(screen.getByTestId("loc").textContent).toBe("/chat");
     expect(useSidebarAxisStore.getState().axis).toBe("project");
     release("Control");
+  });
+});
+
+describe("ShortcutsProvider registerAction and new global shortcuts", () => {
+  function ActionRegistrar({
+    id,
+    handler,
+  }: {
+    id: string;
+    handler: () => void;
+  }) {
+    const { registerAction } = useShortcutsContext();
+    React.useEffect(
+      () => registerAction(id, handler),
+      [id, handler, registerAction],
+    );
+    return null;
+  }
+
+  function renderWithChildren(
+    children: React.ReactNode,
+    platform: DesktopPlatform = "darwin",
+    initialPath = "/settings",
+  ) {
+    return render(
+      <MemoryRouter initialEntries={[initialPath]}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <ShortcutsProvider platform={platform}>
+                <LocationProbe />
+                {children}
+              </ShortcutsProvider>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it.each([
+    [PALETTE_COMMANDS_ID, "k", { metaKey: true }, { ctrlKey: true }],
+    [
+      SESSION_LOCATE_ID,
+      "E",
+      { metaKey: true, shiftKey: true },
+      { ctrlKey: true, shiftKey: true },
+    ],
+    [
+      SESSION_NEXT_PENDING_ID,
+      "A",
+      { metaKey: true, shiftKey: true },
+      { ctrlKey: true, shiftKey: true },
+    ],
+    [
+      TAB_REOPEN_ID,
+      "T",
+      { metaKey: true, shiftKey: true },
+      { ctrlKey: true, shiftKey: true },
+    ],
+  ] as const)(
+    "Given a registered handler for %s, When its chord is pressed on macOS or Windows, Then the handler runs and preventDefault is called",
+    (id, key, macMods, winMods) => {
+      const macHandler = vi.fn();
+      const macRender = renderWithChildren(
+        <ActionRegistrar id={id} handler={macHandler} />,
+        "darwin",
+      );
+      const macEvent = press(key, macMods);
+      expect(macHandler).toHaveBeenCalledTimes(1);
+      expect(macEvent.defaultPrevented).toBe(true);
+      macRender.unmount();
+
+      const winHandler = vi.fn();
+      renderWithChildren(
+        <ActionRegistrar id={id} handler={winHandler} />,
+        "windows",
+      );
+      const winEvent = press(key, winMods);
+      expect(winHandler).toHaveBeenCalledTimes(1);
+      expect(winEvent.defaultPrevented).toBe(true);
+    },
+  );
+
+  it.each([
+    [PALETTE_COMMANDS_ID, "k", { metaKey: true }],
+    [SESSION_LOCATE_ID, "E", { metaKey: true, shiftKey: true }],
+    [SESSION_NEXT_PENDING_ID, "A", { metaKey: true, shiftKey: true }],
+    [TAB_REOPEN_ID, "T", { metaKey: true, shiftKey: true }],
+  ] as const)(
+    "Given no handler is registered for %s, When its chord is pressed, Then nothing runs and preventDefault is NOT called",
+    (_id, key, mods) => {
+      renderWithChildren(null, "darwin");
+      const event = press(key, mods);
+      expect(event.defaultPrevented).toBe(false);
+    },
+  );
+
+  function ActionProbe({
+    onReady,
+    onRender,
+  }: {
+    onReady: (
+      register: (id: string, handler: () => void) => () => void,
+      setBinding: (
+        actionId: string,
+        chord: { mod: "primary"; key: string },
+      ) => void,
+    ) => void;
+    onRender?: () => void;
+  }) {
+    const { registerAction, setBinding } = useShortcutsContext();
+    React.useEffect(() => {
+      onReady(registerAction, setBinding);
+    }, [onReady, registerAction, setBinding]);
+    React.useEffect(() => {
+      onRender?.();
+    });
+    return null;
+  }
+
+  it("Given two registrations for the same id, Then the later one wins and unregistering the older one does not remove the newer one", () => {
+    let ctxRegister:
+      | ((id: string, handler: () => void) => () => void)
+      | undefined;
+
+    renderWithChildren(
+      <ActionProbe
+        onReady={(register) => {
+          ctxRegister = register;
+        }}
+      />,
+      "darwin",
+    );
+    const first = vi.fn();
+    const second = vi.fn();
+
+    const unregisterFirst = ctxRegister!(PALETTE_COMMANDS_ID, first);
+    const unregisterSecond = ctxRegister!(PALETTE_COMMANDS_ID, second);
+
+    press("k", { metaKey: true });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+
+    // 卸载早前的注册不得影响后注册的处理器。
+    unregisterFirst();
+    press("k", { metaKey: true });
+    expect(second).toHaveBeenCalledTimes(2);
+
+    // 卸载当前生效的处理器后，按键不再被消费。
+    unregisterSecond();
+    const afterUnregister = press("k", { metaKey: true });
+    expect(second).toHaveBeenCalledTimes(2);
+    expect(afterUnregister.defaultPrevented).toBe(false);
+  });
+
+  it("Given the same handler reference is registered twice, When the older registration is unregistered, Then the newer registration stays active", () => {
+    let ctxRegister:
+      | ((id: string, handler: () => void) => () => void)
+      | undefined;
+
+    renderWithChildren(
+      <ActionProbe
+        onReady={(register) => {
+          ctxRegister = register;
+        }}
+      />,
+      "darwin",
+    );
+    const shared = vi.fn();
+
+    const unregisterFirst = ctxRegister!(TAB_REOPEN_ID, shared);
+    const unregisterSecond = ctxRegister!(TAB_REOPEN_ID, shared);
+
+    unregisterFirst();
+    press("T", { metaKey: true, shiftKey: true });
+    expect(shared).toHaveBeenCalledTimes(1);
+
+    unregisterSecond();
+    const after = press("T", { metaKey: true, shiftKey: true });
+    expect(shared).toHaveBeenCalledTimes(1);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
+  it("Given a context consumer is mounted, When registerAction and unregister are called, Then the consumer does not re-render", () => {
+    const onRender = vi.fn();
+    let ctxRegister:
+      | ((id: string, handler: () => void) => () => void)
+      | undefined;
+
+    renderWithChildren(
+      <ActionProbe
+        onReady={(register) => {
+          ctxRegister = register;
+        }}
+        onRender={onRender}
+      />,
+      "darwin",
+    );
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    let unregister!: () => void;
+    act(() => {
+      unregister = ctxRegister!(PALETTE_COMMANDS_ID, () => {});
+    });
+    expect(onRender).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      unregister();
+    });
+    expect(onRender).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given a new shortcut is rebound via setBinding, Then the new chord invokes its registered handler and the old default does not", () => {
+    let ctxSetBinding:
+      | ((actionId: string, chord: { mod: "primary"; key: string }) => void)
+      | undefined;
+    const handler = vi.fn();
+
+    renderWithChildren(
+      <>
+        <ActionProbe
+          onReady={(_register, setBinding) => {
+            ctxSetBinding = setBinding;
+          }}
+        />
+        <ActionRegistrar id={PALETTE_COMMANDS_ID} handler={handler} />
+      </>,
+      "darwin",
+    );
+
+    act(() => {
+      ctxSetBinding!(PALETTE_COMMANDS_ID, { mod: "primary", key: "L" });
+    });
+
+    const oldEvent = press("k", { metaKey: true });
+    expect(handler).not.toHaveBeenCalled();
+    expect(oldEvent.defaultPrevented).toBe(false);
+
+    const newEvent = press("l", { metaKey: true });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(newEvent.defaultPrevented).toBe(true);
+  });
+
+  it("Given IME composition is active, When ⌘K is pressed, Then palette.commands handler does not run and preventDefault is not called", () => {
+    const handler = vi.fn();
+    renderWithChildren(
+      <ActionRegistrar id={PALETTE_COMMANDS_ID} handler={handler} />,
+      "darwin",
+    );
+
+    const event = press("k", { metaKey: true, isComposing: true });
+    expect(handler).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+
+    // WebKit 选词上屏瞬间可能只带 keyCode=229 而不带 isComposing。
+    const webkitEvent = press("k", { metaKey: true, keyCode: 229 });
+    expect(handler).not.toHaveBeenCalled();
+    expect(webkitEvent.defaultPrevented).toBe(false);
+  });
+
+  it("Given a user override bound nav.chat to ⌘K, When ⌘K is pressed, Then nav.chat runs, palette.commands stays unbound and its shortcut label is empty", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        bindings: { "nav.chat": { mod: "primary", key: "K" } },
+      }),
+    );
+
+    const commandsHandler = vi.fn();
+    function LabelProbe() {
+      return (
+        <span data-testid="commands-label">
+          {useShortcutLabel(PALETTE_COMMANDS_ID)}
+        </span>
+      );
+    }
+
+    renderWithChildren(
+      <>
+        <ActionRegistrar id={PALETTE_COMMANDS_ID} handler={commandsHandler} />
+        <LabelProbe />
+      </>,
+      "darwin",
+      "/settings",
+    );
+
+    expect(screen.getByTestId("commands-label").textContent).toBe("");
+
+    press("k", { metaKey: true });
+    expect(screen.getByTestId("loc").textContent).toBe("/chat");
+    expect(commandsHandler).not.toHaveBeenCalled();
   });
 });

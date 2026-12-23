@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ThemeProvider } from "@agentre-hub/agentre-ui";
 
 import type { chat_svc } from "../../../../wailsjs/go/models";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
@@ -10,6 +11,7 @@ import { useNewChatContextStore } from "@/stores/new-chat-context-store";
 
 const appMocks = vi.hoisted(() => ({
   ListChatAgents: vi.fn(),
+  ListChatIndexSessions: vi.fn(),
   ProjectGet: vi.fn(),
   ProjectLocationList: vi.fn(),
   ProjectListTree: vi.fn(),
@@ -47,6 +49,7 @@ function renderHarness(initialPath = "/chat") {
     <MemoryRouter initialEntries={[initialPath]}>
       <CommandPalette />
     </MemoryRouter>,
+    { wrapper: ThemeProvider },
   );
 }
 
@@ -59,6 +62,12 @@ async function flush() {
 
 beforeEach(() => {
   appMocks.ListChatAgents.mockReset();
+  appMocks.ListChatIndexSessions.mockReset();
+  appMocks.ListChatIndexSessions.mockResolvedValue({
+    sessions: [],
+    total: 0,
+    hasMore: false,
+  });
   appMocks.ProjectGet.mockReset();
   appMocks.ProjectLocationList.mockReset();
   appMocks.ProjectListTree.mockReset();
@@ -70,13 +79,21 @@ beforeEach(() => {
   appMocks.ProjectLocationList.mockResolvedValue([]);
   appMocks.ProjectListTree.mockResolvedValue([]);
   useChatAgentsStore.getState().__reset();
-  useCommandPaletteStore.setState({ open: false, initialQuery: "" });
+  useCommandPaletteStore.setState({
+    open: false,
+    mode: "find",
+    initialQuery: "",
+  });
   useNewChatContextStore.getState().clear();
   localStorage.clear();
 });
 
 afterEach(() => {
-  useCommandPaletteStore.setState({ open: false, initialQuery: "" });
+  useCommandPaletteStore.setState({
+    open: false,
+    mode: "find",
+    initialQuery: "",
+  });
   useNewChatContextStore.getState().clear();
 });
 
@@ -101,7 +118,9 @@ describe("CommandPalette — ⌘N opens command mode and lists agents (BDD)", ()
     });
     await flush();
 
-    expect(screen.getByLabelText("Command mode")).toBeTruthy();
+    expect(screen.getByLabelText("New chat")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Type an agent…")).toBeTruthy();
+    expect(screen.queryByLabelText("Command mode")).toBeNull();
     expect(screen.getByText("CEO 助手")).toBeTruthy();
     expect(screen.getByText("工程师")).toBeTruthy();
     // 不可对话 agent 不再被过滤：单列「Needs setup」组
@@ -498,8 +517,8 @@ describe("CommandPalette — Backspace 键盘流：先清 context，再退出命
     });
     await flush();
 
-    // 还在命令模式
-    expect(screen.queryByLabelText("Command mode")).toBeTruthy();
+    // 还在新建对话模式
+    expect(screen.queryByLabelText("New chat")).toBeTruthy();
 
     // 按 Backspace（Input 已聚焦：autoFocus）
     const input = screen.getByRole("combobox");
@@ -508,11 +527,11 @@ describe("CommandPalette — Backspace 键盘流：先清 context，再退出命
 
     // context 清了
     expect(useNewChatContextStore.getState().projectContext).toBeNull();
-    // 但还在命令模式
-    expect(screen.queryByLabelText("Command mode")).toBeTruthy();
+    // 但还在新建对话模式
+    expect(screen.queryByLabelText("New chat")).toBeTruthy();
   });
 
-  it("Given empty payload + NO projectContext, Then Backspace exits command mode", async () => {
+  it("Given empty payload + NO projectContext, Then Backspace exits new-chat mode to find", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
     appMocks.ProjectListTree.mockResolvedValue([]);
     renderHarness();
@@ -521,12 +540,13 @@ describe("CommandPalette — Backspace 键盘流：先清 context，再退出命
     });
     await flush();
 
-    expect(screen.queryByLabelText("Command mode")).toBeTruthy();
+    expect(screen.queryByLabelText("New chat")).toBeTruthy();
     const input = screen.getByRole("combobox");
     fireEvent.keyDown(input, { key: "Backspace" });
     await flush();
-    // 退出命令模式（chip 消失）
-    expect(screen.queryByLabelText("Command mode")).toBeNull();
+    // 退出新建对话模式（chip 消失，回到 find）
+    expect(screen.queryByLabelText("New chat")).toBeNull();
+    expect(useCommandPaletteStore.getState().mode).toBe("find");
   });
 });
 
@@ -640,7 +660,7 @@ describe("CommandPalette — last-context persistence (BDD: 默认值 = 上次�
 });
 
 describe("CommandPalette — 视觉键盘提示（与 Pencil 设计稿一致）", () => {
-  it("ContextBar 右侧显示 Tab 切项目", async () => {
+  it("ContextBar 右侧显示 Tab 切项目 与 @ 搜索项目", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
     appMocks.ProjectListTree.mockResolvedValue([]);
     renderHarness();
@@ -649,8 +669,19 @@ describe("CommandPalette — 视觉键盘提示（与 Pencil 设计稿一致）"
     });
     await flush();
 
+    const tabLabel = screen.getByText("Switch project");
+    const searchProjectLabel = screen.getByText("Search projects");
     expect(screen.getAllByText("Tab").length).toBeGreaterThan(0);
-    expect(screen.getByText("Switch project")).toBeTruthy();
+    expect(screen.getByText("@")).toBeTruthy();
+    expect(
+      tabLabel.compareDocumentPosition(searchProjectLabel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // 按键提示保持完整（不收缩、不换行）
+    expect(searchProjectLabel.parentElement?.className).toContain("shrink-0");
+    expect(searchProjectLabel.parentElement?.className).toContain(
+      "whitespace-nowrap",
+    );
   });
 
   it("Footer 在命令模式下展示 ⌫ 清上下文 提示", async () => {
@@ -692,7 +723,7 @@ describe("CommandPalette — 视觉键盘提示（与 Pencil 设计稿一致）"
     expect(screen.getByText("⌘N")).toBeTruthy();
   });
 
-  it("Footer 在命令模式下 NOT 显示新建对话快捷键提示，保留命令模式状态标识", async () => {
+  it("Footer 在新建对话模式下 NOT 显示 ⌘N 快捷键提示，状态标识显示「新建对话」而非「命令模式」", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
     appMocks.ProjectListTree.mockResolvedValue([]);
     renderHarness();
@@ -701,8 +732,9 @@ describe("CommandPalette — 视觉键盘提示（与 Pencil 设计稿一致）"
     });
     await flush();
 
-    expect(screen.getByText("Command mode")).toBeTruthy();
-    expect(screen.queryByText("New chat")).toBeNull();
+    expect(screen.queryByText("Command mode")).toBeNull();
+    expect(screen.queryByText("⌘N")).toBeNull();
+    expect(screen.getAllByText("New chat").length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -1229,7 +1261,24 @@ describe("CommandPalette — 命令模式分组顺序：新建对话先于操作
 
   it("Given a command item is selected, When Backspace exits command mode, Then the first default-mode result is selected", async () => {
     appMocks.ListChatAgents.mockResolvedValue({
-      agents: [mkAgent({ id: 1, name: "Builder" })],
+      agents: [
+        mkAgent({
+          id: 1,
+          name: "Builder",
+          sessions: [
+            {
+              id: 10,
+              agentId: 1,
+              projectId: 0,
+              title: "First chat",
+              status: "idle",
+              needsAttention: false,
+              lastMessageAt: 1_700_000_000_000,
+              lastReadAt: 1_700_000_000_000,
+            } as chat_svc.ChatSessionLite,
+          ],
+        }),
+      ],
     });
     appMocks.ProjectListTree.mockResolvedValue([]);
     renderHarness("/chat");
@@ -1250,7 +1299,7 @@ describe("CommandPalette — 命令模式分组顺序：新建对话先于操作
 
     expect(
       screen
-        .getByText("Chat")
+        .getByText("First chat")
         .closest("[cmdk-item]")
         ?.getAttribute("aria-selected"),
     ).toBe("true");
@@ -1386,6 +1435,32 @@ describe("CommandPalette — ⌘P does NOT enter command mode after a prior ⌘N
       useCommandPaletteStore.getState().openWith("> ");
     });
     await flush();
+    expect(screen.queryByLabelText("New chat")).toBeTruthy();
+
+    await act(async () => {
+      useCommandPaletteStore.getState().setOpen(false);
+    });
+    await flush();
+
+    await act(async () => {
+      useCommandPaletteStore.getState().toggle();
+    });
+    await flush();
+
+    expect(screen.queryByLabelText("New chat")).toBeNull();
+    expect(screen.queryByText("New chat with")).toBeNull();
+  });
+
+  it("Given ⌘K (commands) → close (setOpen false) → ⌘P (toggle), Then palette opens in find mode (mode does not leak)", async () => {
+    appMocks.ListChatAgents.mockResolvedValue({
+      agents: [mkAgent({ id: 1, name: "CEO 助手" })],
+    });
+    renderHarness();
+
+    await act(async () => {
+      useCommandPaletteStore.getState().openMode("commands");
+    });
+    await flush();
     expect(screen.queryByLabelText("Command mode")).toBeTruthy();
 
     await act(async () => {
@@ -1399,10 +1474,12 @@ describe("CommandPalette — ⌘P does NOT enter command mode after a prior ⌘N
     await flush();
 
     expect(screen.queryByLabelText("Command mode")).toBeNull();
-    expect(screen.queryByText("New chat with")).toBeNull();
+    expect(
+      screen.getByPlaceholderText("Search chats, @ for project or agent"),
+    ).toBeTruthy();
   });
 
-  it("Given ⌘N → close → ⌘N again, Then second open still has the seed (single-fire consumption is per-open)", async () => {
+  it("Given ⌘N → close → ⌘N again, Then second open still enters new-chat mode", async () => {
     appMocks.ListChatAgents.mockResolvedValue({
       agents: [mkAgent({ id: 1, name: "CEO 助手" })],
     });
@@ -1412,7 +1489,7 @@ describe("CommandPalette — ⌘P does NOT enter command mode after a prior ⌘N
       useCommandPaletteStore.getState().openWith("> ");
     });
     await flush();
-    expect(screen.queryByLabelText("Command mode")).toBeTruthy();
+    expect(screen.queryByLabelText("New chat")).toBeTruthy();
 
     await act(async () => {
       useCommandPaletteStore.getState().close();
@@ -1423,7 +1500,7 @@ describe("CommandPalette — ⌘P does NOT enter command mode after a prior ⌘N
       useCommandPaletteStore.getState().openWith("> ");
     });
     await flush();
-    expect(screen.queryByLabelText("Command mode")).toBeTruthy();
+    expect(screen.queryByLabelText("New chat")).toBeTruthy();
   });
 });
 
@@ -1471,36 +1548,29 @@ describe("CommandPalette — navigation source (BDD)", () => {
     return <div data-testid="location-probe">{location.pathname}</div>;
   }
 
-  it("Given palette open in default mode, When selecting a nav item, Then it navigates and the palette closes — and Projects is gone (decision 1)", async () => {
+  it("Given palette open in find mode, When typing a page name, Then matching nav items appear (and Projects is gone) and selecting navigates and closes palette", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
     render(
       <MemoryRouter initialEntries={["/chat"]}>
         <LocationProbe />
         <CommandPalette />
       </MemoryRouter>,
+      { wrapper: ThemeProvider },
     );
     await act(async () => {
       useCommandPaletteStore.getState().toggle(); // 默认模式
     });
     await flush();
 
-    // nav 分组渲染（heading 与 Footer 的 "Navigate" 提示共用同一文案 → getAllByText）
-    expect(screen.getAllByText("Navigate").length).toBeGreaterThanOrEqual(1);
-    // 8 个导航目的地都在（含插件与插件市场）
-    for (const label of [
-      "Chat",
-      "Board",
-      "Organization",
-      "Automations",
-      "Memory",
-      "Plugins",
-      "Plugin Market",
-      "Settings",
-    ]) {
-      expect(screen.getByText(label)).toBeTruthy();
-    }
-    // 「项目」不再是一个导航目的地 —— 它退化成会话索引的一个分组维度（决策 1）。
-    // 留在面板里等于又造出一个「换个说法的同一个地方」。
+    // 空输入时不列页面
+    expect(screen.queryByText("Board")).toBeNull();
+
+    // 输入页面名 → 出现匹配页面，「项目」不再是一个导航目的地（决策 1）
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "Board" } });
+    await flush();
+
+    expect(screen.getByText("Board")).toBeTruthy();
     expect(screen.queryByText("Projects")).toBeNull();
 
     fireEvent.click(screen.getByText("Board"));
@@ -1508,5 +1578,155 @@ describe("CommandPalette — navigation source (BDD)", () => {
 
     expect(useCommandPaletteStore.getState().open).toBe(false);
     expect(screen.getByTestId("location-probe").textContent).toBe("/issues");
+  });
+});
+
+describe("CommandPalette — ⌘N 用 @ 搜索项目 (BDD)", () => {
+  function mkTreeProject(id: number, name: string) {
+    return {
+      id,
+      parentID: 0,
+      name,
+      icon: "",
+      color: "",
+      description: "",
+      path: "",
+      isGitRepo: false,
+      createtime: 0,
+      updatetime: 0,
+    };
+  }
+
+  it("Given new-chat mode with empty input, When input becomes '@', Then ProjectChipPicker opens with search box focused and '@' does not appear in input", async () => {
+    appMocks.ListChatAgents.mockResolvedValue({
+      agents: [
+        mkAgent({ id: 1, name: "Builder" }),
+        mkAgent({ id: 2, name: "Reviewer" }),
+      ],
+    });
+    appMocks.ProjectListTree.mockResolvedValue([
+      { project: mkTreeProject(10, "shop-server"), children: [] },
+      { project: mkTreeProject(11, "shop-web"), children: [] },
+    ]);
+    appMocks.ProjectGet.mockResolvedValue({
+      project: { id: 10, name: "shop-server" },
+      directMembers: [{ agentID: 1 }],
+      inheritedMembers: [],
+    });
+    renderHarness();
+    await act(async () => {
+      useCommandPaletteStore.getState().openMode("new-chat");
+    });
+    await flush();
+
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    // 用 change 直接触发 value === "@"，覆盖键盘直输与非美式/IME 经 onChange 落入的场景
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "@" } });
+    });
+    await flush();
+
+    expect(input.value).toBe("");
+    const search = screen.getByLabelText("Search projects");
+    expect(search).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(search);
+    });
+
+    // 搜索并回车选中项目 → 选择器关闭、焦点回到输入框、列表换成该项目 Agent
+    fireEvent.change(search, { target: { value: "server" } });
+    await act(async () => {
+      fireEvent.keyDown(search, { key: "Enter" });
+    });
+    await flush();
+
+    expect(useNewChatContextStore.getState().projectContext).toEqual({
+      projectID: 10,
+      projectName: "shop-server",
+    });
+    expect(await screen.findByText("New chat in shop-server")).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(screen.queryByLabelText("Search projects")).toBeNull();
+      expect(document.activeElement).toBe(input);
+    });
+  });
+
+  it("Given ProjectChipPicker opened via '@', When pressing Esc, Then only the picker closes, palette stays open, and focus returns to palette input", async () => {
+    appMocks.ListChatAgents.mockResolvedValue({
+      agents: [mkAgent({ id: 1, name: "Builder" })],
+    });
+    appMocks.ProjectListTree.mockResolvedValue([
+      { project: mkTreeProject(10, "shop-server"), children: [] },
+    ]);
+    renderHarness();
+    await act(async () => {
+      useCommandPaletteStore.getState().openMode("new-chat");
+    });
+    await flush();
+
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "@" } });
+    });
+    await flush();
+
+    const search = screen.getByLabelText("Search projects");
+    await act(async () => {
+      fireEvent.keyDown(search, { key: "Escape" });
+    });
+    await flush();
+
+    expect(useCommandPaletteStore.getState().open).toBe(true);
+    await vi.waitFor(() => {
+      expect(screen.queryByLabelText("Search projects")).toBeNull();
+      expect(document.activeElement).toBe(input);
+    });
+  });
+
+  it("Given new-chat mode with text already typed, When typing '@', Then '@' stays as an ordinary character and picker does not open", async () => {
+    appMocks.ListChatAgents.mockResolvedValue({
+      agents: [mkAgent({ id: 1, name: "Builder" })],
+    });
+    appMocks.ProjectListTree.mockResolvedValue([
+      { project: mkTreeProject(10, "shop-server"), children: [] },
+    ]);
+    renderHarness();
+    await act(async () => {
+      useCommandPaletteStore.getState().openMode("new-chat");
+    });
+    await flush();
+
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "foo" } });
+    });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "foo@" } });
+    });
+    await flush();
+
+    expect(input.value).toBe("foo@");
+    expect(screen.queryByLabelText("Search projects")).toBeNull();
+  });
+
+  it("Given find mode, When typing '>' after existing text, Then it stays in find mode", async () => {
+    appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
+    renderHarness();
+    await act(async () => {
+      useCommandPaletteStore.getState().openMode("find");
+    });
+    await flush();
+
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "foo" } });
+    });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "foo>" } });
+    });
+    await flush();
+
+    expect(useCommandPaletteStore.getState().mode).toBe("find");
+    expect(input.value).toBe("foo>");
   });
 });

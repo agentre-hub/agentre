@@ -191,8 +191,8 @@ describe("flattenAgents (NewProjectChatSource · 项目分组)", () => {
 });
 
 describe("newProjectChatSource — metadata", () => {
-  it("declares modes=['command']", () => {
-    expect(newProjectChatSource.modes).toEqual(["command"]);
+  it("declares modes=['new-chat']", () => {
+    expect(newProjectChatSource.modes).toEqual(["new-chat"]);
   });
 
   it("activeFor 只认项目上下文，不认路由", () => {

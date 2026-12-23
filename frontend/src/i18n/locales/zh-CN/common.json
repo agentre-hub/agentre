@@ -21,6 +21,9 @@
       }
     },
     "navigationLabel": "主导航",
+    "nextPending": {
+      "none": "没有其它待处理的对话"
+    },
     "window": {
       "close": "关闭窗口",
       "maximize": "最大化窗口",

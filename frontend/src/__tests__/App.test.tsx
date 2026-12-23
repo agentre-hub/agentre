@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { AppRoot } from "../app-root";
 import * as appRouting from "@/lib/app-routing";
+import { useChatAgentsStore, type AgentSlim } from "@/stores/chat-agents-store";
+import { useChatTabsStore } from "@/stores/chat-tabs-store";
+import { useSessionLocateStore } from "@/stores/session-locate-store";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
@@ -2107,6 +2110,240 @@ describe("App · Automations leave guard", () => {
       );
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    unmount();
+  });
+});
+
+describe("App · SessionLocateShortcuts", () => {
+  afterEach(() => {
+    useChatTabsStore.setState({ tabs: [], activeTabId: null, closedTabs: [] });
+    useSessionLocateStore.getState().__reset();
+  });
+
+  it("Given an active local saved session tab while viewing /issues, When pressing Shift+Cmd+E, Then App navigates to /chat and triggers session locate", async () => {
+    localStorage.setItem(lastPathStorageKey, "/issues");
+    const runtime = mockWailsRuntime({ platform: "darwin" });
+    Object.assign(runtime, {
+      OnFileDrop: vi.fn(),
+      OnFileDropOff: vi.fn(),
+    });
+    const existingApp =
+      (
+        window as unknown as {
+          go?: { app?: { App?: Record<string, unknown> } };
+        }
+      ).go?.app?.App ?? {};
+    const appStubs: Record<string, unknown> = {
+      ...existingApp,
+      ProjectListTree: vi.fn(() => Promise.resolve([])),
+      RemoteDeviceList: vi.fn(() => Promise.resolve([])),
+      ServerListDevices: vi.fn(() => Promise.resolve([])),
+      ListChatAgents: vi.fn(() => Promise.resolve({ agents: [] })),
+      ListChatIndexSessions: vi.fn(() =>
+        Promise.resolve({ sessions: [], total: 0, hasMore: false }),
+      ),
+      ListChatSessionsByIDs: vi.fn(() => Promise.resolve({ sessions: [] })),
+      LoadChatSession: vi.fn(() =>
+        Promise.resolve({
+          session: {
+            id: 42,
+            agentId: 1,
+            agentName: "Eng",
+            agentColor: "agent-1",
+            projectId: 0,
+            title: "Saved chat",
+            agentStatus: "idle",
+            needsAttention: false,
+            lastMessageAt: 1000,
+            lastReadAt: 1000,
+          },
+          messages: [],
+        }),
+      ),
+    };
+    Object.defineProperty(window, "go", {
+      configurable: true,
+      value: {
+        app: {
+          App: new Proxy(appStubs, {
+            get(target, prop) {
+              if (prop in target) return target[prop as string];
+              return vi.fn(() => Promise.reject(new Error("unstubbed")));
+            },
+          }),
+        },
+      },
+    });
+    useSessionLocateStore.getState().__reset();
+    useChatTabsStore.setState({
+      tabs: [
+        {
+          id: "tab-42",
+          meta: { kind: "session", sessionId: 42 },
+          isPreview: false,
+          isPinned: false,
+          pinAt: 0,
+          openedAt: 1,
+        },
+      ],
+      activeTabId: "tab-42",
+    });
+
+    const { unmount } = render(<App />);
+    await waitFor(() => {
+      expect(runtime.Environment).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+
+    fireEvent.keyDown(window, {
+      key: "E",
+      code: "KeyE",
+      metaKey: true,
+      shiftKey: true,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-chat")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    unmount();
+  });
+});
+
+describe("App · SessionNextPendingShortcuts", () => {
+  afterEach(() => {
+    useChatAgentsStore.getState().__reset();
+    useChatTabsStore.setState({ tabs: [], activeTabId: null, closedTabs: [] });
+    useSessionLocateStore.getState().__reset();
+  });
+
+  it("Given a pending approval session while viewing /issues, When pressing Shift+Cmd+A, Then App navigates to /chat, opens that session, and emits a passive locate", async () => {
+    localStorage.setItem(lastPathStorageKey, "/issues");
+    const runtime = mockWailsRuntime({ platform: "darwin" });
+    Object.assign(runtime, {
+      OnFileDrop: vi.fn(),
+      OnFileDropOff: vi.fn(),
+    });
+    const existingApp =
+      (
+        window as unknown as {
+          go?: { app?: { App?: Record<string, unknown> } };
+        }
+      ).go?.app?.App ?? {};
+    const pendingSession = {
+      id: 88,
+      agentId: 1,
+      title: "Needs approval",
+      status: "waiting",
+      needsAttention: true,
+      lastMessageAt: 2000,
+      lastReadAt: 1000,
+    };
+    const appStubs: Record<string, unknown> = {
+      ...existingApp,
+      ProjectListTree: vi.fn(() => Promise.resolve([])),
+      RemoteDeviceList: vi.fn(() => Promise.resolve([])),
+      ServerListDevices: vi.fn(() => Promise.resolve([])),
+      ListChatAgents: vi.fn(() =>
+        Promise.resolve({
+          agents: [
+            {
+              id: 1,
+              name: "Eng",
+              avatarColor: "agent-1",
+              sessions: [pendingSession],
+              attentionSessions: [],
+            },
+          ],
+        }),
+      ),
+      ListChatIndexSessions: vi.fn(() =>
+        Promise.resolve({ sessions: [], total: 0, hasMore: false }),
+      ),
+      ListChatSessionsByIDs: vi.fn(() => Promise.resolve({ sessions: [] })),
+      LoadChatSession: vi.fn(() =>
+        Promise.resolve({
+          session: {
+            id: 88,
+            agentId: 1,
+            agentName: "Eng",
+            agentColor: "agent-1",
+            projectId: 0,
+            title: "Needs approval",
+            agentStatus: "waiting",
+            needsAttention: true,
+            lastMessageAt: 2000,
+            lastReadAt: 1000,
+          },
+          messages: [],
+        }),
+      ),
+    };
+    Object.defineProperty(window, "go", {
+      configurable: true,
+      value: {
+        app: {
+          App: new Proxy(appStubs, {
+            get(target, prop) {
+              if (prop in target) return target[prop as string];
+              return vi.fn(() => Promise.reject(new Error("unstubbed")));
+            },
+          }),
+        },
+      },
+    });
+
+    useSessionLocateStore.getState().__reset();
+    useChatTabsStore.setState({ tabs: [], activeTabId: null, closedTabs: [] });
+    useChatAgentsStore.setState({
+      agents: [
+        {
+          id: 1,
+          name: "Eng",
+          avatarColor: "agent-1",
+          sessions: [pendingSession],
+          attentionSessions: [],
+          sessionIds: [88],
+        } as unknown as AgentSlim,
+      ],
+      loading: false,
+      error: null,
+    });
+
+    const { unmount } = render(<App />);
+    await waitFor(() => {
+      expect(runtime.Environment).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-issues")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+
+    fireEvent.keyDown(window, {
+      key: "A",
+      code: "KeyA",
+      metaKey: true,
+      shiftKey: true,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nav-chat")).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    const { tabs, activeTabId } = useChatTabsStore.getState();
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    expect(activeTab?.meta).toEqual({ kind: "session", sessionId: 88 });
     unmount();
   });
 });

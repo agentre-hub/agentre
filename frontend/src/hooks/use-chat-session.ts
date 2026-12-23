@@ -438,11 +438,16 @@ export function useChatSession(sessionId: number) {
       // setMeta 是 replace 语义,所以 lastReadAt 必须显式带上 ——
       // 否则会把 chat-agents-store.bulkUpsert 之前写入的服务端值擦掉,attention
       // 判断在客户端 override 缺席时会误判成未读。
+      const prevMeta = useSessionMetaStore.getState().metas.get(sessionId);
       useSessionMetaStore.getState().setMeta(sessionId, {
         agentId: resp.session.agentId,
         agentName: resp.session.agentName,
         agentColor: resp.session.agentColor,
         projectId: resp.session.projectId ?? 0,
+        ...(prevMeta?.execDeviceId === undefined
+          ? {}
+          : { execDeviceId: prevMeta.execDeviceId }),
+        ...(prevMeta?.origin === undefined ? {} : { origin: prevMeta.origin }),
         title: resp.session.title,
         lastMessageAt: resp.session.lastMessageAt ?? 0,
         lastReadAt: resp.session.lastReadAt ?? 0,

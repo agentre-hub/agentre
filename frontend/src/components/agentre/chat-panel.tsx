@@ -40,6 +40,7 @@ import {
   formatCompactRelativeTime as relativeTime,
 } from "@agentre-hub/agentre-ui";
 import { cn } from "@agentre-hub/agentre-ui";
+import { useActiveChatActionsStore } from "@/stores/active-chat-actions-store";
 import { useSessionAttention } from "@/stores/attention-store";
 import { useClearedBackgroundTasksStore } from "@/stores/cleared-background-tasks-store";
 import {
@@ -84,6 +85,7 @@ import type {
 } from "@agentre-hub/agentre-ui";
 import { ChatPanelHeader } from "./chat-panel/chat-panel-header";
 import { ChatPanelConfirmDialogs } from "./chat-panel/confirm-dialogs";
+import { supportsCopyLaunchCommand } from "./chat-panel/launch-command";
 import type { ChatPanelNotice } from "./chat-panel/notice";
 import { ChatPanelNoticeAlert } from "./chat-panel/notice-alert";
 import { SessionLoadError } from "./chat-panel/session-load-error";
@@ -1014,6 +1016,56 @@ function ChatPanel({
     },
     [setNotice, t, titleRegenerating],
   );
+  const handleRenameFromHeader = useLatestCallback(() => {
+    if (!session) return;
+    const latestTitle =
+      useSessionMetaStore.getState().metas.get(session.id)?.title ??
+      session.title;
+    setPendingRename({ id: session.id, draft: latestTitle });
+  });
+  const handleRegenerateTitleFromBridge = useLatestCallback(() => {
+    if (!session) return;
+    void handleRegenerateTitle(session.id);
+  });
+  const handleCopyLaunchCommandFromBridge = useLatestCallback(() => {
+    if (!session) return;
+    void handleCopyLaunchCommand(session.id);
+  });
+  // 将本会话的头部操作桥接到 active-chat-actions-store 供 ⌘K 调用：
+  // 回调由 useLatestCallback 保持身份恒定，仅在会话切换或能力/忙态变化时写一次，
+  // 流式输出期间不触发 store 写入也不引起重渲染。
+  const chatActionsOwnerRef = React.useRef({});
+  const canCopyLaunchCommand = supportsCopyLaunchCommand(session?.backendType);
+  React.useEffect(() => {
+    if (currentSessionId <= 0) return;
+    const owner = chatActionsOwnerRef.current;
+    return () => {
+      useActiveChatActionsStore.getState().unregister(currentSessionId, owner);
+    };
+  }, [currentSessionId]);
+  React.useEffect(() => {
+    if (currentSessionId <= 0) return;
+    useActiveChatActionsStore.getState().register(
+      currentSessionId,
+      {
+        canGenerateTitle,
+        titleRegenerating,
+        canCopyLaunchCommand,
+        rename: handleRenameFromHeader,
+        regenerateTitle: handleRegenerateTitleFromBridge,
+        copyLaunchCommand: handleCopyLaunchCommandFromBridge,
+      },
+      chatActionsOwnerRef.current,
+    );
+  }, [
+    currentSessionId,
+    canGenerateTitle,
+    titleRegenerating,
+    canCopyLaunchCommand,
+    handleRenameFromHeader,
+    handleRegenerateTitleFromBridge,
+    handleCopyLaunchCommandFromBridge,
+  ]);
   const handleCancelEdit = React.useCallback(
     () => setEditingMessage(null),
     [setEditingMessage],
