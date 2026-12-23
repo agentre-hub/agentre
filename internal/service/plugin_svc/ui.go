@@ -15,34 +15,6 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-type uiInstallMode int
-
-const (
-	uiInstallLocal uiInstallMode = iota
-	uiInstallViaServer
-)
-
-// decideUIInstallMode 决定带界面插件的安装、更新或启用走本机还是经 server（任务 17 接入 server 路径）：
-// - 无界面插件与本地目录插件始终走本机；
-// - 未登录账号走本机；
-// - 已登录且非本地目录的界面插件走 server。
-func (s *Service) decideUIInstallMode(srcType string, hasUI bool) uiInstallMode {
-	if !hasUI || srcType == plugin_entity.SourceDirectory {
-		return uiInstallLocal
-	}
-	if s.isSignedIn() {
-		return uiInstallViaServer
-	}
-	return uiInstallLocal
-}
-
-func (s *Service) isSignedIn() bool {
-	s.accountMu.Lock()
-	signedIn := strings.TrimSpace(s.lastAcct) != ""
-	s.accountMu.Unlock()
-	return signedIn
-}
-
 func manifestUIToView(ui *syncwire.PluginManifestUI) *PluginManifestUIView {
 	if ui == nil {
 		return nil
@@ -250,7 +222,7 @@ func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceVie
 	return out, nil
 }
 
-// ReadPluginUIFile 按插件与内容哈希读取单个界面文件；前端不提供路径，内容经 pluginspec.ReadUIFile 核对哈希。
+// ReadPluginUIFile 按插件与内容哈希读取单个界面文件；前端不提供路径，内容都按清单登记的哈希与大小核对过。
 func (s *Service) ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex string) ([]byte, error) {
 	if s.pluginsRepo == nil {
 		return nil, ErrPluginNotFound
@@ -299,6 +271,9 @@ func (s *Service) ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex str
 	src, err := row.GetSource()
 	if err != nil {
 		return nil, err
+	}
+	if src.Type != plugin_entity.SourceDirectory {
+		return s.readInstalledUIFile(ctx, row, src, matched)
 	}
 	dir, err := s.resolvePluginDir(ctx, row, src)
 	if err != nil {

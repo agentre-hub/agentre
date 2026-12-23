@@ -116,6 +116,38 @@ describe("PluginErrorText", () => {
     }
   });
 
+  it("Given an account server that cannot install from a source, When formatted, Then the text says why and that a local directory in the desktop app works instead", () => {
+    const instance = createInstance();
+    void instance.use(initReactI18next).init({
+      lng: "zh-CN",
+      resources: {
+        "zh-CN": { [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"] },
+        en: { [AGENTRE_UI_NAMESPACE]: agentreUiResources.en },
+      },
+      interpolation: { escapeValue: false },
+    });
+    const en = instance.getFixedT("en", AGENTRE_UI_NAMESPACE);
+    const zh = instance.getFixedT("zh-CN", AGENTRE_UI_NAMESPACE);
+
+    for (const code of ["source_refused", "source_unavailable"]) {
+      expect(formatPluginErrorText(code, en)).toMatch(/local directory/i);
+      expect(formatPluginErrorText(code, zh)).toMatch(/本地目录/);
+    }
+    expect(formatPluginErrorText("source_refused", en)).toMatch(/HTTPS/);
+    const texts = [
+      "account_server_unreachable",
+      "account_version_mismatch",
+      "account_changed",
+      "source_refused",
+      "source_unavailable",
+      "source_too_large",
+      "preview_stale",
+      "storage_full",
+    ].map((code) => formatPluginErrorText(code, en));
+    expect(new Set(texts).size).toBe(texts.length);
+    expect(texts).not.toContain(formatPluginErrorText("unknown", en));
+  });
+
   it("Given specific plugin, app, and sharing codes, When formatted via formatPluginErrorText, Then each states its true fact and next step in en and zh-CN", () => {
     const createFixedT = (lng: "en" | "zh-CN") => {
       const instance = createInstance();

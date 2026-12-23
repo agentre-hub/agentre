@@ -85,7 +85,7 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 		name = fetched.Plugin.Name
 	}
 
-	conflicts, _, err := s.findClaimConflicts(ctx, "", fetched.Plugin.Name, manifest.UI)
+	conflicts, err := s.inspectConflicts(ctx, req.Type, src, fetched, manifest)
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +110,36 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 		Conflicts:         conflicts,
 		Source:            origin,
 	}, nil
+}
+
+// inspectConflicts 列出安装后会撞上的占用者。归账号管理的插件由 server 预览：它读不了来源时在
+// 确认之前就能说明原因。
+func (s *Service) inspectConflicts(
+	ctx context.Context, srcType string, src pluginstore.Source, fetched pluginstore.Fetched, manifest syncwire.PluginManifest,
+) ([]PluginClaimConflictView, error) {
+	key := fetched.Plugin.Name
+	accountID, err := s.uiAccount(ctx, srcType, manifest.UI != nil)
+	if err != nil {
+		return nil, err
+	}
+	if accountID == 0 {
+		conflicts, _, err := s.findClaimConflicts(ctx, "", key, manifest.UI)
+		return conflicts, err
+	}
+	preview, err := s.previewOnServer(ctx, accountID, 0, syncwire.PluginPreviewRequest{
+		Key: key, Source: gitSourceRef(src, fetched),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.previewConflicts(ctx, "", key, preview.Conflicts, manifest.UI)
+}
+
+// gitSourceRef 是手填的 git 来源钉到取回的那个提交后的样子。
+func gitSourceRef(src pluginstore.Source, fetched pluginstore.Fetched) plugin_entity.Source {
+	return plugin_entity.Source{
+		Type: syncwire.PluginSourceGit, URL: src.URL, Ref: src.Ref, Commit: fetched.Commit, Path: src.Path,
+	}
 }
 
 // AddPlugin 支持四种来源（remote / command / git / directory）安装插件。
@@ -142,10 +172,13 @@ func (s *Service) AddPlugin(ctx context.Context, req AddPluginInput) (*PluginVie
 	}
 
 	manifest, _ := row.GetManifest()
-	if s.decideUIInstallMode(req.Type, manifest.UI != nil) == uiInstallViaServer {
-		return nil, ErrServerUIInstallRequired
+	accountID, err := s.uiAccount(ctx, req.Type, manifest.UI != nil)
+	if err != nil {
+		return nil, err
 	}
-
+	if accountID != 0 {
+		return s.addOnServer(ctx, accountID, row, req.ReplaceSyncIDs, nil)
+	}
 	return s.persistInstalledPlugin(ctx, row, secretVals, req.ReplaceSyncIDs)
 }
 
@@ -188,8 +221,9 @@ func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput)
 	}
 
 	manifest := pluginspec.Normalize(fetched.Plugin)
-	if s.decideUIInstallMode(srcType, manifest.UI != nil) == uiInstallViaServer {
-		return nil, ErrServerUIInstallRequired
+	asShown := func(m syncwire.PluginManifest) error { return s.requireShown(ctx, req.Item, m) }
+	if err := asShown(manifest); err != nil {
+		return nil, err
 	}
 	var placement *PluginPlacementView
 	if strings.TrimSpace(req.DeviceFingerprint) != "" {
@@ -218,7 +252,16 @@ func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput)
 	if err != nil {
 		return nil, err
 	}
-	view, err := s.persistInstalledPlugin(ctx, row, nil, req.ReplaceSyncIDs)
+	accountID, err := s.uiAccount(ctx, srcType, manifest.UI != nil)
+	if err != nil {
+		return nil, err
+	}
+	var view *PluginView
+	if accountID != 0 {
+		view, err = s.addOnServer(ctx, accountID, row, req.ReplaceSyncIDs, asShown)
+	} else {
+		view, err = s.persistInstalledPlugin(ctx, row, nil, req.ReplaceSyncIDs)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -241,24 +284,40 @@ func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpda
 
 	oldManifest, _ := row.GetManifest()
 	newManifest := pluginspec.Normalize(fetched.Plugin)
-	diffChanges := pluginspec.Diff(oldManifest, newManifest)
-	viewChanges := convertDiffChanges(diffChanges)
-	token := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
-
-	var conflicts []PluginClaimConflictView
+	changes := pluginspec.Diff(oldManifest, newManifest)
+	src, _ := row.GetSource()
+	accountID, err := s.uiAccount(ctx, src.Type, oldManifest.UI != nil || newManifest.UI != nil)
+	if err != nil {
+		return nil, err
+	}
+	var directoryUI *syncwire.PluginManifestUI
 	if row.Enabled {
-		conflicts, _, err = s.findClaimConflicts(ctx, row.SyncID, row.Key, addedUIClaimsForUpdate(oldManifest.UI, newManifest.UI))
-		if err != nil {
-			return nil, err
+		directoryUI = addedUIClaimsForUpdate(oldManifest.UI, newManifest.UI)
+	}
+	var conflicts []PluginClaimConflictView
+	if accountID != 0 {
+		preview, perr := s.previewOnServer(ctx, accountID, row.SyncVersion, syncwire.PluginPreviewRequest{
+			SyncID: row.SyncID, Key: row.Key, Source: pinnedToFetched(row, fetched),
+		})
+		if perr != nil {
+			return nil, perr
 		}
+		changes = preview.Changes
+		conflicts, err = s.previewConflicts(ctx, row.SyncID, row.Key, preview.Conflicts, directoryUI)
+	} else {
+		conflicts, _, err = s.findClaimConflicts(ctx, row.SyncID, row.Key, directoryUI)
+	}
+	if err != nil {
+		return nil, err
 	}
 
+	update := newCachedUpdate(row.SyncID, fetched, changes)
 	return &PluginUpdatePreview{
 		HasUpdate:    true,
-		Version:      fetched.Plugin.Version,
-		Commit:       fetched.Commit,
-		ConfirmToken: token,
-		Changes:      viewChanges,
+		Version:      update.version,
+		Commit:       update.commit,
+		ConfirmToken: update.confirmToken,
+		Changes:      update.changes,
 		Conflicts:    conflicts,
 	}, nil
 }
@@ -278,6 +337,16 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 	if fetched == nil || fetched.Plugin == nil {
 		return s.buildPluginView(ctx, row), nil
 	}
+	newManifest := pluginspec.Normalize(fetched.Plugin)
+	installed, _ := row.GetManifest()
+	origin, _ := row.GetSource()
+	accountID, err := s.uiAccount(ctx, origin.Type, installed.UI != nil || newManifest.UI != nil)
+	if err != nil {
+		return nil, err
+	}
+	if accountID != 0 {
+		return s.updateOnServer(ctx, accountID, row.SyncID, fetched, confirmToken, replaceSyncIDs)
+	}
 
 	s.rowMu.Lock()
 	row, err = s.requirePlugin(ctx, syncID)
@@ -287,12 +356,6 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 	}
 
 	oldManifest, _ := row.GetManifest()
-	newManifest := pluginspec.Normalize(fetched.Plugin)
-	src, _ := row.GetSource()
-	if s.decideUIInstallMode(src.Type, oldManifest.UI != nil || newManifest.UI != nil) == uiInstallViaServer {
-		s.rowMu.Unlock()
-		return nil, ErrServerUIInstallRequired
-	}
 	diffChanges := pluginspec.Diff(oldManifest, newManifest)
 	if len(diffChanges) > 0 {
 		expected := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
@@ -328,16 +391,6 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 	oldCfg, _ := row.GetConfig()
 	newCfg := filterConfigForManifest(oldCfg, newManifest)
 
-	if fetched.Commit != "" {
-		src.Commit = fetched.Commit
-	}
-	if fetched.Archive != "" {
-		src.Archive = fetched.Archive
-	}
-	if fetched.SHA256 != "" {
-		src.SHA256 = fetched.SHA256
-	}
-
 	displayName := newManifest.DisplayName
 	if displayName == "" {
 		displayName = fetched.Plugin.Name
@@ -346,7 +399,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 	row.Version = fetched.Plugin.Version
 	row.Description = fetched.Plugin.Description
 	row.Icon = fetchedPluginIcon(*fetched)
-	if err := row.SetSource(src); err != nil {
+	if err := row.SetSource(pinnedToFetched(row, fetched)); err != nil {
 		s.rowMu.Unlock()
 		return nil, err
 	}
@@ -360,7 +413,6 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 	}
 
 	// 若新版本新增事件或回调，按安装时的默认规则补齐 Link，并保留用户已有开关。
-	linkUpdated := false
 	if len(newManifest.Events) > 0 || len(newManifest.Callbacks) > 0 {
 		existingLink, _ := row.GetLink()
 		merged := mergeLinkForUpdate(existingLink, oldManifest, newManifest)
@@ -368,26 +420,16 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 			s.rowMu.Unlock()
 			return nil, err
 		}
-		linkUpdated = true
 	}
 
 	// 若新版本开始要求固定设备运行且当前尚未指定设备，则默认固定到本机。
-	if manifestRequiresDevicePlacement(newManifest) {
-		pl, _ := row.GetPlacement()
-		if pl.Mode != syncwire.PluginPlacementDevice || strings.TrimSpace(pl.DeviceFingerprint) == "" {
-			fp := s.localFingerprint()
-			if fp == "" {
-				s.rowMu.Unlock()
-				return nil, ErrDevicePlacementRequired
-			}
-			if err := row.SetPlacement(plugin_entity.Placement{
-				Mode:              syncwire.PluginPlacementDevice,
-				DeviceFingerprint: fp,
-			}); err != nil {
-				s.rowMu.Unlock()
-				return nil, err
-			}
-		}
+	placement, err := s.placementForUpdate(row, newManifest)
+	if err == nil && placement != nil {
+		err = row.SetPlacement(*placement)
+	}
+	if err != nil {
+		s.rowMu.Unlock()
+		return nil, err
 	}
 
 	if len(newManifest.Servers) == 0 {
@@ -432,9 +474,14 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}
 	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+	return s.settleUpdate(ctx, row, fetched), nil
+}
 
+// settleUpdate 在新版本已经落库之后收尾：清掉旧版本的文件与更新提示，让宿主换到新版本。
+func (s *Service) settleUpdate(ctx context.Context, row *plugin_entity.Plugin, fetched *pluginstore.Fetched) *PluginView {
+	manifest, _ := row.GetManifest()
 	// 清理旧版本缓存目录（保留当前版本目录）。
-	if keepRev := filepath.Base(fetched.Dir); keepRev != "" && src.Type != plugin_entity.SourceDirectory {
+	if keepRev := filepath.Base(fetched.Dir); keepRev != "" && !isDirectoryPlugin(row) {
 		_ = s.store.Prune(row.Key, keepRev)
 	}
 
@@ -442,20 +489,20 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 	delete(s.updates, row.SyncID)
 	s.updatesMu.Unlock()
 
-	if len(newManifest.Servers) > 0 {
+	if len(manifest.Servers) > 0 {
 		s.recordPendingToolPrune(row.SyncID, row.Version)
 	}
 	_ = s.ApplyFromRepo(ctx)
-	if s.host != nil && len(newManifest.Servers) > 0 {
+	if s.host != nil && len(manifest.Servers) > 0 {
 		if st := s.host.Status(row.SyncID); st.State == pluginhost.StateReady && st.Version == row.Version {
 			s.maybePruneToolsAfterUpdate(row.SyncID, st)
 		}
 	}
-	if linkUpdated {
+	if len(manifest.Events) > 0 || len(manifest.Callbacks) > 0 {
 		s.notifyPluginReadyOrChanged(row.SyncID, row.Enabled)
 	}
 	s.emitPluginsChanged()
-	return s.buildPluginView(ctx, row), nil
+	return s.buildPluginView(ctx, row)
 }
 
 // UninstallPlugin 卸载插件：删除定义、停止宿主连接、清除全部钥匙串密钥与 OAuth 令牌、
@@ -661,6 +708,8 @@ func (s *Service) prepareGitPlugin(ctx context.Context, req AddPluginInput) (*pl
 		URL:  strings.TrimSpace(req.URL),
 		Ref:  strings.TrimSpace(req.Ref),
 		Path: strings.TrimSpace(req.Path),
+		// 预览过的提交；空表示取 Ref 的最新。
+		Commit: strings.TrimSpace(req.Commit),
 	}
 	fetched, err := s.store.Fetch(ctx, storeSrc)
 	if err != nil {
@@ -674,14 +723,7 @@ func (s *Service) prepareGitPlugin(ctx context.Context, req AddPluginInput) (*pl
 	if err != nil {
 		return nil, err
 	}
-	srcRef := plugin_entity.Source{
-		Type:   syncwire.PluginSourceGit,
-		URL:    storeSrc.URL,
-		Ref:    storeSrc.Ref,
-		Commit: fetched.Commit,
-		Path:   storeSrc.Path,
-	}
-	return buildPluginRowFromFetched(fetched, manifest, srcRef, placement, false, "")
+	return buildPluginRowFromFetched(fetched, manifest, gitSourceRef(storeSrc, fetched), placement, false, "")
 }
 
 func (s *Service) prepareDirectoryPlugin(ctx context.Context, req AddPluginInput) (*plugin_entity.Plugin, error) {

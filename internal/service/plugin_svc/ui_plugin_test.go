@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -91,7 +92,10 @@ type uiPluginSpec struct {
 	Domains     []string
 	HasSkill    bool
 	HasServer   bool
+	Events      []string
 	Config      map[string]any
+	// Ext 是写进插件扩展段的其他字段。
+	Ext map[string]any
 }
 
 func writeUIPluginDir(t *testing.T, dir string, spec uiPluginSpec) {
@@ -130,6 +134,10 @@ func writeUIPluginDir(t *testing.T, dir string, spec uiPluginSpec) {
 	if len(spec.Config) > 0 {
 		ext["config"] = spec.Config
 	}
+	if len(spec.Events) > 0 {
+		ext["events"] = spec.Events
+	}
+	maps.Copy(ext, spec.Ext)
 	manifest := map[string]any{
 		"name":        spec.Name,
 		"version":     spec.Version,
@@ -605,67 +613,6 @@ func TestPluginSvc_EffectiveSurfacesAndReadUIFileVerification(t *testing.T) {
 	surfaces, err = svc.ListEffectiveSurfaces(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, surfaces)
-}
-
-// Given 桌面端已登录账号，
-// When  安装无界面插件、本地目录界面插件与远端 Git 界面插件，
-// Then  无界面插件与本地目录插件继续走本机，远端 Git 界面插件落入预留的 server 接缝且不写本地库。
-func TestPluginSvc_SignedInSeam_RoutesOnlyNonDirectoryUIPluginsToServer(t *testing.T) {
-	ctx := context.Background()
-	repo := newMemPluginRepo()
-	dataDir := t.TempDir()
-	svc := newTestPluginSvc(plugin_svc.Deps{
-		Plugins:       repo,
-		Keychain:      keychain.NewMemory(),
-		DataDir:       dataDir,
-		SyncNotify:    &spySyncNotifier{},
-		RemoteDevices: stubRemoteDevices{self: "sha256:self"},
-		Store:         pluginstore.New(filepath.Join(dataDir, "store"), pluginstore.WithAllowFileGit(true)),
-	})
-	defer func() { _ = svc.Close(ctx) }()
-
-	svc.OnAccountLogin(ctx, "https://hub.example#42")
-
-	// 1. 无界面的插件照常本机安装。
-	plainRepo, _ := createGitPluginRepo(t, "plain-tool", "1.0.0", []string{"network"})
-	plainView, err := svc.AddPlugin(ctx, plugin_svc.AddPluginInput{
-		Type: syncwire.PluginSourceGit,
-		URL:  "file://" + plainRepo,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "plain-tool", plainView.Key)
-
-	// 2. 本地目录界面插件照常本机安装。
-	localDir := t.TempDir()
-	writeUIPluginDir(t, localDir, uiPluginSpec{
-		Name:        "local-ui-tool",
-		DisplayName: "Local UI",
-		Version:     "0.1.0",
-		Claims:      []map[string]any{{"placement": "tag", "name": "quill"}},
-	})
-	localView, err := svc.AddPlugin(ctx, plugin_svc.AddPluginInput{
-		Type: plugin_entity.SourceDirectory,
-		Path: localDir,
-	})
-	require.NoError(t, err)
-	assert.True(t, localView.LocalOnly)
-
-	// 3. 已登录时的非本地目录界面插件走 server 接缝（任务 17 实现），不写入本地库。
-	gitUIRepo, _ := createGitUIPluginRepo(t, uiPluginSpec{
-		Name:        "remote-ui-tool",
-		DisplayName: "Remote UI",
-		Version:     "1.0.0",
-		Claims:      []map[string]any{{"placement": "fence", "name": "spark"}},
-	})
-	_, err = svc.AddPlugin(ctx, plugin_svc.AddPluginInput{
-		Type: syncwire.PluginSourceGit,
-		URL:  "file://" + gitUIRepo,
-	})
-	require.ErrorIs(t, err, plugin_svc.ErrServerUIInstallRequired)
-
-	all, err := svc.ListPlugins(ctx)
-	require.NoError(t, err)
-	assert.Len(t, all, 2, "remote UI plugin must not be persisted locally when signed in")
 }
 
 // Given 市场目录里有一个带界面的插件且与已启用的插件撞上接管内容，

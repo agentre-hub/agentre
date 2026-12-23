@@ -6,6 +6,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
@@ -242,20 +245,12 @@ func (s *Service) CheckUpdates(ctx context.Context) {
 		}
 		oldManifest, _ := row.GetManifest()
 		newManifest := pluginspec.Normalize(fetched.Plugin)
-		diffChanges := pluginspec.Diff(oldManifest, newManifest)
-		token := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
+		update := newCachedUpdate(row.SyncID, fetched, pluginspec.Diff(oldManifest, newManifest))
 
 		s.updatesMu.Lock()
 		prev := s.updates[row.SyncID]
-		if prev == nil || prev.version != fetched.Plugin.Version || prev.commit != fetched.Commit || prev.confirmToken != token {
-			s.updates[row.SyncID] = &cachedUpdate{
-				version:      fetched.Plugin.Version,
-				commit:       fetched.Commit,
-				archive:      fetched.Archive,
-				sha256:       fetched.SHA256,
-				confirmToken: token,
-				changes:      convertDiffChanges(diffChanges),
-			}
+		if prev == nil || prev.version != update.version || prev.commit != update.commit || prev.confirmToken != update.confirmToken {
+			s.updates[row.SyncID] = update
 			changed = true
 		}
 		s.updatesMu.Unlock()
@@ -263,6 +258,55 @@ func (s *Service) CheckUpdates(ctx context.Context) {
 	if changed {
 		s.emitPluginsChanged()
 	}
+}
+
+// catalogFact 是取来 origin 之后读到的清单。
+type catalogFact struct {
+	origin   string
+	manifest syncwire.PluginManifest
+}
+
+func catalogFactKey(item MarketCatalogItemView) string { return item.SourceSyncID + "|" + item.Key }
+
+func catalogOrigin(item MarketCatalogItemView) string {
+	src := item.SourceSpec
+	return pluginSourceKey(plugin_entity.Source{
+		URL: src.URL, Ref: src.Ref, Commit: src.Commit, Path: src.Path, Archive: src.Archive, SHA256: src.SHA256,
+	})
+}
+
+// requireShown 拒绝安装一个要得比条目写出来的多的界面插件：用户同意的只是条目上的那些。真正的清单
+// 记下来，接下来读目录看到的就是它，用户能就着它重新确认。
+func (s *Service) requireShown(ctx context.Context, item MarketCatalogItemView, manifest syncwire.PluginManifest) error {
+	if manifest.UI == nil {
+		return nil
+	}
+	shown := syncwire.PluginManifest{
+		Permissions: item.Permissions, Domains: item.Domains, Callbacks: item.Callbacks, Events: item.Events,
+	}
+	if item.UI != nil {
+		shown.UI = &syncwire.PluginManifestUI{Actions: item.UI.Actions, Domains: item.UI.Domains}
+		for _, c := range item.UI.Claims {
+			shown.UI.Claims = append(shown.UI.Claims, syncwire.PluginUIClaim{Placement: c.Placement, Name: c.Name})
+		}
+	}
+	unseen := pluginspec.Diff(shown, syncwire.PluginManifest{
+		Permissions: manifest.Permissions, Domains: manifest.Domains, Callbacks: manifest.Callbacks,
+		Events: manifest.Events, UI: manifest.UI,
+	})
+	// 条目不带启动清单，只有给用户看的那一行：运行的命令或连接的地址与它不同，就是没有看过。
+	runs := summarizeServers(manifest.Servers)
+	if len(unseen) == 0 && (runs == "" || runs == item.RunsSummary) {
+		return nil
+	}
+	s.catalogMu.Lock()
+	s.catalogFacts[catalogFactKey(item)] = catalogFact{origin: catalogOrigin(item), manifest: manifest}
+	s.catalogCache = nil
+	s.catalogMu.Unlock()
+	s.emitPluginsChanged()
+	logger.Ctx(ctx).Info("plugin_svc.requireShown: plugin asks for more than its market entry showed",
+		zap.String("pluginKey", item.Key), zap.Int("unseen", len(unseen)), zap.Bool("runsDiffer", runs != item.RunsSummary))
+	return ErrPluginPreviewStale
 }
 
 func (s *Service) catalogEntryToItem(
@@ -318,6 +362,9 @@ func (s *Service) catalogEntryToItem(
 	}
 	if item.Categories == nil {
 		item.Categories = []string{}
+	}
+	if fact, ok := s.catalogFacts[catalogFactKey(item)]; ok && fact.origin == catalogOrigin(item) {
+		entry.Manifest = &fact.manifest
 	}
 	if entry.Manifest != nil {
 		item.Permissions = slices.Clone(entry.Manifest.Permissions)

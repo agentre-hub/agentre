@@ -80,7 +80,12 @@ type Service struct {
 	deviceFacts    DeviceFactsPort
 	remoteDevices  RemoteDevicesPort
 	accountDevices AccountDevicesPort
+	accountPlugins AccountPluginsPort
+	accountSync    AccountSyncPort
 	syncNotify     SyncNotifier
+
+	accountPreviews accountPreviews
+	uiFiles         uiFileCache
 
 	dataDir                 string
 	officialSourceURL       string
@@ -151,6 +156,8 @@ type Service struct {
 	catalogCache      *MarketCatalogResult
 	sourceStatuses    map[string]sourceStatusInfo
 	catalogRefreshing map[string]bool
+	// catalogFacts 是市场条目真正的清单（按来源与标识），只在条目自己写的不够时记下。
+	catalogFacts map[string]catalogFact
 
 	notifiedMu    sync.RWMutex
 	notifiedConvs map[string]map[string]struct{}
@@ -306,6 +313,8 @@ func New(deps Deps) *Service {
 		deviceFacts:             deps.DeviceFacts,
 		remoteDevices:           deps.RemoteDevices,
 		accountDevices:          deps.AccountDevices,
+		accountPlugins:          deps.AccountPlugins,
+		accountSync:             deps.AccountSync,
 		chat:                    deps.Chat,
 		syncNotify:              syncNotify,
 		dataDir:                 dataDir,
@@ -340,6 +349,7 @@ func New(deps Deps) *Service {
 		updates:                 make(map[string]*cachedUpdate),
 		sourceStatuses:          make(map[string]sourceStatusInfo),
 		catalogRefreshing:       make(map[string]bool),
+		catalogFacts:            make(map[string]catalogFact),
 		notifiedConvs:           make(map[string]map[string]struct{}),
 		notifiedOrder:           make(map[string][]string),
 		turnOrigins:             pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{}),
@@ -349,6 +359,9 @@ func New(deps Deps) *Service {
 		oauthServers:            make(map[string]*http.Server),
 	}
 	s.lastAcct = s.loadLastAccountID()
+	if pluginsDir != "" {
+		s.uiFiles.dir = filepath.Join(pluginsDir, "ui-files")
+	}
 
 	dialer := deps.Dialer
 	if dialer == nil {
@@ -797,6 +810,7 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 	s.gate.EndRevokedCalls(ctx)
 	s.pruneFetchStates(activeSyncIDs, fetchNeeded)
 	s.sweepLeftovers(ctx, activeSyncIDs, activeKeys)
+	s.uiFiles.sweep(rows, s.now())
 	s.markInitialApplyDone()
 	return nil
 }

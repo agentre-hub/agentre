@@ -174,6 +174,8 @@ describe("AddPluginDialog", () => {
         expect.objectContaining({
           type: "git",
           url: "https://github.com/acme/demo",
+          // 装的是预览过的那个提交，不是确认时的最新一个。
+          commit: "abc1234",
           placement: { mode: "device", deviceFingerprint: "dev-mac" },
         }),
       );

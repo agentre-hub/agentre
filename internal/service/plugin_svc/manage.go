@@ -32,6 +32,19 @@ func (s *Service) requirePlugin(ctx context.Context, syncID string) (*plugin_ent
 
 // PatchPlugin 更新插件的启停、非密钥配置、放置、工具档位、agent 授权或事件/回调配置。
 func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error) {
+	if patch.Enabled != nil && *patch.Enabled {
+		enabled, err := s.enableForAccount(ctx, syncID, patch.ReplaceSyncIDs)
+		if err != nil {
+			return nil, err
+		}
+		if enabled != nil {
+			patch.Enabled = nil
+			if !patch.changesSettings() {
+				return s.buildPluginView(ctx, enabled), nil
+			}
+		}
+	}
+
 	s.rowMu.Lock()
 	row, err := s.requirePlugin(ctx, syncID)
 	if err != nil {
@@ -43,11 +56,6 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	enabling := patch.Enabled != nil && *patch.Enabled && !row.Enabled
 	var occupants []*plugin_entity.Plugin
 	if enabling {
-		src, _ := row.GetSource()
-		if s.decideUIInstallMode(src.Type, manifest.UI != nil) == uiInstallViaServer {
-			s.rowMu.Unlock()
-			return nil, ErrServerUIInstallRequired
-		}
 		conflicts, occs, cerr := s.findClaimConflicts(ctx, row.SyncID, row.Key, manifest.UI)
 		if cerr != nil {
 			s.rowMu.Unlock()
@@ -187,6 +195,22 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	}
 	s.emitPluginsChanged()
 	return s.buildPluginView(ctx, row), nil
+}
+
+// enableForAccount 在插件停用着、又归账号管理时经 server 启用它，返回启用后的行；不归它管时
+// 返回 nil，由调用方在本机启用。
+func (s *Service) enableForAccount(ctx context.Context, syncID string, replaceSyncIDs []string) (*plugin_entity.Plugin, error) {
+	row, err := s.requirePlugin(ctx, syncID)
+	if err != nil || row.Enabled {
+		return nil, err
+	}
+	src, _ := row.GetSource()
+	manifest, _ := row.GetManifest()
+	accountID, err := s.uiAccount(ctx, src.Type, manifest.UI != nil)
+	if err != nil || accountID == 0 {
+		return nil, err
+	}
+	return s.enableOnServer(ctx, accountID, row, replaceSyncIDs)
 }
 
 // persistToolModeAlways 把单个工具档位持久化为 allow（「以后都允许」）并同步。

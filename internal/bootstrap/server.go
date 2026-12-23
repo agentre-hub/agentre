@@ -113,7 +113,7 @@ var errServerCapabilityUnavailable = errors.New("bootstrap: server service capab
 // 补发只是多挂了一个旁路，不阻塞事件分发（补发在 chat_svc 里后台单飞）。
 //
 // Go 嵌入接口只提升 ServerSvc 自身的方法，不会把内层动态具体类型满足的可选能力接口
-// （git 托管、附件、自动化、设备情况、账号通道）一并带出来。这里显式把所有能力转发给内层，
+// （git 托管、附件、自动化、设备情况、界面插件、账号通道）一并带出来。这里显式把所有能力转发给内层，
 // 避免经 server_svc.Server() 断言可选能力的调用方被装饰器静默遮断。
 type replayOnLoginServer struct {
 	server_svc.ServerSvc
@@ -126,6 +126,7 @@ var (
 	_ server_svc.AutomationClient      = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReporter   = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReader     = (*replayOnLoginServer)(nil)
+	_ server_svc.PluginUIClient        = (*replayOnLoginServer)(nil)
 	_ sync_svc.AccountChannelDialer    = (*replayOnLoginServer)(nil)
 )
 
@@ -342,6 +343,38 @@ func (s *replayOnLoginServer) ListDeviceFacts(ctx context.Context) (syncwire.Dev
 		return syncwire.DeviceFactsList{}, errServerCapabilityUnavailable
 	}
 	return r.ListDeviceFacts(ctx)
+}
+
+func (s *replayOnLoginServer) PreviewPlugin(ctx context.Context, req syncwire.PluginPreviewRequest) (*syncwire.PluginPreview, error) {
+	c, ok := s.ServerSvc.(server_svc.PluginUIClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.PreviewPlugin(ctx, req)
+}
+
+func (s *replayOnLoginServer) InstallPlugin(ctx context.Context, req syncwire.PluginInstallRequest) (*syncwire.PluginInstallResult, error) {
+	c, ok := s.ServerSvc.(server_svc.PluginUIClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.InstallPlugin(ctx, req)
+}
+
+func (s *replayOnLoginServer) EnablePlugin(ctx context.Context, req syncwire.PluginEnableRequest) (*syncwire.PluginEnableResult, error) {
+	c, ok := s.ServerSvc.(server_svc.PluginUIClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.EnablePlugin(ctx, req)
+}
+
+func (s *replayOnLoginServer) GetPluginFile(ctx context.Context, sha256Hex string, maxBytes int64) ([]byte, error) {
+	c, ok := s.ServerSvc.(server_svc.PluginUIClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.GetPluginFile(ctx, sha256Hex, maxBytes)
 }
 
 func (s *replayOnLoginServer) DialAccountChannel(ctx context.Context) (<-chan localsync.AccountChannelFrame, error) {

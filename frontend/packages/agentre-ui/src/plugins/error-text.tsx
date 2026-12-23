@@ -21,6 +21,14 @@ export const PLUGIN_ERROR_CODES = [
   "source_dir_not_found",
   "source_manifest_missing",
   "source_invalid",
+  "account_server_unreachable",
+  "account_version_mismatch",
+  "account_changed",
+  "source_refused",
+  "source_unavailable",
+  "source_too_large",
+  "preview_stale",
+  "storage_full",
   "path_traversal",
   "checksum_mismatch",
   "duplicate_key",
@@ -301,6 +309,22 @@ export function formatPluginErrorText(
         : t("plugins.error.sourceManifestMissing");
     case "source_invalid":
       return t("plugins.error.sourceInvalid");
+    case "account_server_unreachable":
+      return t("plugins.error.accountServerUnreachable");
+    case "account_version_mismatch":
+      return t("plugins.error.accountVersionMismatch");
+    case "account_changed":
+      return t("plugins.error.accountChanged");
+    case "source_refused":
+      return t("plugins.error.sourceRefused");
+    case "source_unavailable":
+      return t("plugins.error.sourceUnavailable");
+    case "source_too_large":
+      return t("plugins.error.sourceTooLarge");
+    case "preview_stale":
+      return t("plugins.error.previewStale");
+    case "storage_full":
+      return t("plugins.error.storageFull");
     case "path_traversal":
       return isApp
         ? t("apps.error.pathTraversal")

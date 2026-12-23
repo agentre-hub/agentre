@@ -30,6 +30,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -111,6 +113,95 @@ func (pluginAccountDevicesAdapter) ListDevices(ctx context.Context) ([]plugin_sv
 		})
 	}
 	return out, nil
+}
+
+// pluginAccountClientAdapter 把界面插件的账号端点委托给当前的 server 服务。
+type pluginAccountClientAdapter struct{}
+
+func (pluginAccountClientAdapter) client() (server_svc.PluginUIClient, error) {
+	client, ok := server_svc.Server().(server_svc.PluginUIClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return client, nil
+}
+
+func (a pluginAccountClientAdapter) PreviewPlugin(ctx context.Context, req syncwire.PluginPreviewRequest) (*syncwire.PluginPreview, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.PreviewPlugin(ctx, req)
+}
+
+func (a pluginAccountClientAdapter) InstallPlugin(ctx context.Context, req syncwire.PluginInstallRequest) (*syncwire.PluginInstallResult, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.InstallPlugin(ctx, req)
+}
+
+func (a pluginAccountClientAdapter) EnablePlugin(ctx context.Context, req syncwire.PluginEnableRequest) (*syncwire.PluginEnableResult, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.EnablePlugin(ctx, req)
+}
+
+func (a pluginAccountClientAdapter) GetPluginFile(ctx context.Context, sha256Hex string, maxBytes int64) ([]byte, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.GetPluginFile(ctx, sha256Hex, maxBytes)
+}
+
+// pluginAccountSyncAdapter 把界面插件的账号侧落地委托给当前的同步引擎。引擎不在或不支持时报错：
+// 交回「没有登录」会让插件服务悄悄改在本机安装。
+type pluginAccountSyncAdapter struct{}
+
+func (pluginAccountSyncAdapter) engine() (plugin_svc.AccountSyncPort, error) {
+	engine, ok := sync_svc.Default().(plugin_svc.AccountSyncPort)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return engine, nil
+}
+
+func (a pluginAccountSyncAdapter) CurrentAccount(ctx context.Context) (int64, error) {
+	engine, err := a.engine()
+	if err != nil {
+		return 0, err
+	}
+	return engine.CurrentAccount(ctx)
+}
+
+func (a pluginAccountSyncAdapter) SyncOnce(ctx context.Context) error {
+	engine, err := a.engine()
+	if err != nil {
+		return err
+	}
+	return engine.SyncOnce(ctx)
+}
+
+func (a pluginAccountSyncAdapter) LandServerRow(
+	ctx context.Context, row sync_svc.ServerRow, lock sync.Locker, also func(ctx context.Context, landed bool) error,
+) error {
+	engine, err := a.engine()
+	if err != nil {
+		return err
+	}
+	return engine.LandServerRow(ctx, row, lock, also)
+}
+
+func (a pluginAccountSyncAdapter) SyncAround(ctx context.Context, accountID int64, call func(ctx context.Context) error) error {
+	engine, err := a.engine()
+	if err != nil {
+		return err
+	}
+	return engine.SyncAround(ctx, accountID, call)
 }
 
 // desktopPendingStillOpen 把插件事件发布器的断线补送等待检查委托给 chat_svc 单例；
@@ -222,6 +313,8 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 		RemoteDevices:    pluginRemoteDevicesAdapter{},
 		OnFactsChanged:   notifyDeviceFactsFastChange,
 		AccountDevices:   pluginAccountDevicesAdapter{},
+		AccountPlugins:   pluginAccountClientAdapter{},
+		AccountSync:      pluginAccountSyncAdapter{},
 		PendingStillOpen: desktopPendingStillOpen,
 		ConsoleURL:       desktopConsoleURL,
 		SessionOrigin:    desktopSessionOrigin,

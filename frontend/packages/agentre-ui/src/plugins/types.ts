@@ -303,6 +303,8 @@ export type AddPluginInput =
       type: "git";
       url: string;
       ref?: string;
+      /** 预览时看到的提交；给出时安装的就是它。 */
+      commit?: string;
       path?: string;
       placement?: PluginPlacementView;
       replaceSyncIds?: string[];

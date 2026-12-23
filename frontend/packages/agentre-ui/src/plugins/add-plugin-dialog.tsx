@@ -205,6 +205,7 @@ export function AddPluginDialog({
           url: gitUrl.trim(),
           ref: gitRef.trim() || undefined,
           path: gitPath.trim() || undefined,
+          commit: preview?.commit,
           placement,
           replaceSyncIds,
         };

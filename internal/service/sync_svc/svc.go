@@ -15,6 +15,7 @@ package sync_svc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -116,6 +117,7 @@ func NotifyDelete(ctx context.Context, kind string, localID int64, meta syncmeta
 
 type service struct {
 	adapters map[string]adapter
+	tx       TxRunner
 	now      func() int64
 	// background 跑一次后台同步；默认 go f()，测试注入同步执行让断言可判。
 	background func(func())
@@ -166,6 +168,7 @@ type service struct {
 func New(transport Transport) SyncSvc {
 	return &service{
 		adapters:         defaultAdapters(transport),
+		tx:               dbTxRunner{},
 		now:              func() int64 { return time.Now().UnixMilli() },
 		background:       func(f func()) { go f() },
 		transport:        transport,
@@ -230,28 +233,49 @@ func (s *service) getLastErr() string {
 // 账号键取不到（DB 出错）时按未登录处置：这一轮什么都不做，下一轮再试——拿一个
 // 猜的键去动归属，比停一轮糟得多。
 func (s *service) account(ctx context.Context) (accountID, deviceID int64, fingerprint devicefp.Carrier, serverURL string, ok bool) {
-	row, err := server_state_repo.ServerState().Get(ctx)
+	who, err := s.readAccount(ctx)
 	if err != nil {
-		logger.Ctx(ctx).Warn("sync_svc.account: read server state failed", zap.Error(err))
+		logger.Ctx(ctx).Warn("sync_svc.account: read the signed-in account failed", zap.Error(err))
+	}
+	if err != nil || who.accountID == 0 {
 		return 0, 0, "", "", false
 	}
+	return who.accountID, who.deviceID, who.fingerprint, who.serverURL, true
+}
+
+// signedInAccount 是一次读出来的登录身份；accountID 为 0 表示没有登录。
+type signedInAccount struct {
+	accountID, deviceID int64
+	fingerprint         devicefp.Carrier
+	serverURL           string
+}
+
+// readAccount 是 account 的本体，把「读不出来」与「没有登录」分开。
+func (s *service) readAccount(ctx context.Context) (signedInAccount, error) {
+	row, err := server_state_repo.ServerState().Get(ctx)
+	if err != nil {
+		return signedInAccount{}, err
+	}
 	if row == nil || !row.IsLoggedIn() {
-		return 0, 0, "", "", false
+		return signedInAccount{}, nil
 	}
 	accounts := sync_account_repo.SyncAccount()
 	if accounts == nil {
 		// 仓储没装配 = 整个应用没 bootstrap（单机构建 / 只关心本地写入的单测）。
 		// 与 Notify 未装配时是空操作同一条口径：这一轮什么都不做。
-		return 0, 0, "", "", false
+		return signedInAccount{}, nil
 	}
 	url := normalizeServerURL(row.ServerURL)
 	key, err := accounts.EnsureKey(ctx, url, row.ServerUserID)
-	if err != nil || key == 0 {
-		logger.Ctx(ctx).Warn("sync_svc.account: resolve local account key failed",
-			zap.String("serverURL", url), zap.Error(err))
-		return 0, 0, "", "", false
+	if err != nil {
+		return signedInAccount{}, fmt.Errorf("resolve local account key: %w", err)
 	}
-	return key, row.DeviceID, row.DeviceFingerprint, url, true
+	if key == 0 {
+		return signedInAccount{}, errors.New("resolve local account key: empty key")
+	}
+	return signedInAccount{
+		accountID: key, deviceID: row.DeviceID, fingerprint: row.DeviceFingerprint, serverURL: url,
+	}, nil
 }
 
 // Start 起 30 秒周期的轮询（R3），同一个节奏也驱动本机路径的整份快照上报（R16）。
@@ -418,10 +442,14 @@ func (s *service) SyncOnce(ctx context.Context) error {
 // 先问一次 healthz。本地编辑与账号通道的信号传 false，暂停时直接返回，否则每改一次、每来
 // 一条信号都是一次请求。没落地的带密钥的行（settleKeyed）按同一条规矩重试。
 func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
-	started := time.Now()
 	s.syncing.Lock()
 	defer s.syncing.Unlock()
+	return s.syncLocked(ctx, recheckVersion)
+}
 
+// syncLocked 是 syncOnce 的本体；调用方持有 syncing。
+func (s *service) syncLocked(ctx context.Context, recheckVersion bool) error {
+	started := time.Now()
 	accountID, deviceID, fingerprint, serverURL, ok := s.account(ctx)
 	if !ok || s.getTransport() == nil {
 		return nil

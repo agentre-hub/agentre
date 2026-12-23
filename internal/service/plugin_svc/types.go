@@ -298,13 +298,15 @@ type MarketCatalogResult struct {
 }
 
 type AddPluginInput struct {
-	Type           string               `json:"type"`
-	Name           string               `json:"name,omitempty"`
-	URL            string               `json:"url,omitempty"`
-	Headers        map[string]string    `json:"headers,omitempty"`
-	Command        string               `json:"command,omitempty"`
-	Env            map[string]string    `json:"env,omitempty"`
-	Ref            string               `json:"ref,omitempty"`
+	Type    string            `json:"type"`
+	Name    string            `json:"name,omitempty"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Command string            `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Ref     string            `json:"ref,omitempty"`
+	// Commit 是预览时看到的提交；给出时装的就是它，不再取 Ref 的最新。
+	Commit         string               `json:"commit,omitempty"`
 	Path           string               `json:"path,omitempty"`
 	Placement      *PluginPlacementView `json:"placement,omitempty"`
 	ReplaceSyncIDs []string             `json:"replaceSyncIds,omitempty"`
@@ -368,6 +370,12 @@ type PluginPatchInput struct {
 	ExcludedAgentSyncIDs *[]string            `json:"excludedAgentSyncIds,omitempty"`
 	Link                 *PluginLinkView      `json:"link,omitempty"`
 	ReplaceSyncIDs       []string             `json:"replaceSyncIds,omitempty"`
+}
+
+// changesSettings 报告补丁里除启停之外有没有要改的设置。
+func (p PluginPatchInput) changesSettings() bool {
+	return p.Config != nil || p.Placement != nil || p.ToolModes != nil || p.AgentSyncIDs != nil ||
+		p.AutoGrant != nil || p.ExcludedAgentSyncIDs != nil || p.Link != nil
 }
 
 type SetPluginSecretsInput struct {
@@ -480,21 +488,24 @@ type AccountDevicesPort interface {
 
 // Deps 注入构造 Service 所需的全部端口与运行参数。
 type Deps struct {
-	Plugins                 plugin_repo.PluginRepo
-	Sources                 plugin_repo.PluginSourceRepo
-	Agents                  agent_repo.AgentRepo
-	Sessions                SessionRepoPort
-	Messages                MessageRepoPort
-	Tx                      TxRunner
-	Keychain                keychain.Keychain
-	Store                   *pluginstore.Store
-	Host                    *pluginhost.Host
-	Identity                pluginhost.IdentityIssuer
-	Bindings                *extidentity.Bindings
-	Dialer                  pluginrpc.Dialer
-	DeviceFacts             DeviceFactsPort
-	RemoteDevices           RemoteDevicesPort
-	AccountDevices          AccountDevicesPort
+	Plugins        plugin_repo.PluginRepo
+	Sources        plugin_repo.PluginSourceRepo
+	Agents         agent_repo.AgentRepo
+	Sessions       SessionRepoPort
+	Messages       MessageRepoPort
+	Tx             TxRunner
+	Keychain       keychain.Keychain
+	Store          *pluginstore.Store
+	Host           *pluginhost.Host
+	Identity       pluginhost.IdentityIssuer
+	Bindings       *extidentity.Bindings
+	Dialer         pluginrpc.Dialer
+	DeviceFacts    DeviceFactsPort
+	RemoteDevices  RemoteDevicesPort
+	AccountDevices AccountDevicesPort
+	// AccountPlugins 与 AccountSync 一起给出或一起省略；省略时一律在本机管理。
+	AccountPlugins          AccountPluginsPort
+	AccountSync             AccountSyncPort
 	Chat                    ChatPort
 	PendingStillOpen        func(conversationID, requestID string) bool
 	ConsoleURL              func(ctx context.Context) string
