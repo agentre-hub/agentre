@@ -365,7 +365,7 @@ func (c *consoleCard) inject(events ...agentruntime.Event) {
 	if c.inj == nil {
 		return
 	}
-	if err := c.inj.Inject(c.ctx, c.owner.peer, c.owner.conversationID, c.toolCallID, events); err != nil {
+	if _, err := c.inj.Inject(c.ctx, c.owner.peer, c.owner.conversationID, c.toolCallID, events); err != nil {
 		logger.Ctx(c.ctx).Warn("handlers.consoleCard.inject: writing the subagent card failed",
 			zap.String("conversationId", c.owner.conversationID), zap.String("toolCallId", c.toolCallID), zap.Error(err))
 	}

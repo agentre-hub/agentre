@@ -1409,7 +1409,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		ForkAnchor:        request.GetForkAnchor(),
 		ForkSession:       request.GetForkSession(),
 		PermissionMode:    request.GetPermissionMode(),
-		CollaborationMode: request.GetCollaborationMode(),
+		CollaborationMode: collaborationModeOf(request, rt),
 		CLIModelMode:      request.GetCliModelMode(),
 		CLIModel:          request.GetCliModel(),
 		// 内置工具 MCP server 的 URL 是 desktop 的 127.0.0.1(在 daemon 主机拨不到),
@@ -1511,6 +1511,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		h.startAutonomousFanout(em, src, processIDOf(result))
 	}
 	h.observeBackgroundWork(em, rt)
+	h.followSubagentCards(em, rt)
 	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
 	// 进程,否则随之丢掉。
 	leaseToken := h.claimRunLeases(em.rid)
@@ -2365,6 +2366,7 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, 
 		h.startAutonomousFanout(em, src, processIDOf(next.result))
 	}
 	h.observeBackgroundWork(em, next.origin.rt)
+	h.followSubagentCards(em, next.origin.rt)
 	h.fanout(em, next.owner, next.events, next.result, scribe, next.origin, processHold)
 }
 
@@ -3109,8 +3111,16 @@ func (h *RuntimeHandlers) SetCLIModel(ctx context.Context, req *agentrewire.Runt
 	return &agentrewire.Empty{}, nil
 }
 
+// SetPermissionMode 把会话切到 mode。档位随每一轮带过去的 runtime(codex)没有当场切换:
+// 调用方下一轮带上它就生效(collaborationModeOf),这里认下合法的档位即可 —— 与桌面端本机
+// 执行同一口径(chat_svc/ipc 的 Persist)。
 func (h *RuntimeHandlers) SetPermissionMode(ctx context.Context, req *agentrewire.RuntimeSetPermissionModeRequest) (*agentrewire.Empty, error) {
 	m, rid, err := resolveSessionCapability[agentruntime.PermissionModeSetter](ctx, h, req.GetConversationId(), devicefp.Initiator(req.GetPeerFingerprint()))
+	if errors.Is(err, agentruntime.ErrUnsupported) {
+		if rt, rerr := h.resolveSession(rid); rerr == nil && rt.Capabilities().PermissionModeMeta.TravelsWithTurn(req.GetMode()) {
+			return &agentrewire.Empty{}, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3365,6 +3375,18 @@ func (h *RuntimeHandlers) resolveSession(sid int64) (agentruntime.Runtime, error
 		return nil, errBackendUnwired
 	}
 	return rt, nil
+}
+
+// collaborationModeOf 是这一轮的 collaboration mode。桌面端自己换算好、显式带来;网页控制台
+// 每一轮只带 permissionMode,档位随轮走的 runtime(codex)由这里换算。
+func collaborationModeOf(request *agentrewire.RuntimeRunRequest, rt agentruntime.Runtime) string {
+	if mode := request.GetCollaborationMode(); mode != "" {
+		return mode
+	}
+	if mode := request.GetPermissionMode(); rt.Capabilities().PermissionModeMeta.TravelsWithTurn(mode) {
+		return mode
+	}
+	return ""
 }
 
 // effectiveProviderKey 是本轮要用的供应商：会话级的优先，否则是引擎配置绑定的；空 = CLI

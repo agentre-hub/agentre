@@ -103,6 +103,8 @@ type approvalTurnOpts struct {
 	recoverPanic bool
 	// emitter 替下默认的 syncRecordEmitter(nil = 用默认的)。
 	emitter Emitter
+	// runner 替下默认的 approvalFakeRuntime(nil = 用默认的)。
+	runner agentruntime.Runtime
 }
 
 func startApprovalTurn(t *testing.T) *approvalTurnRig {
@@ -159,7 +161,11 @@ func startApprovalTurnWith(t *testing.T, opts approvalTurnOpts) *approvalTurnRig
 	sess := &chat_entity.Session{ID: approvalSessionID, AgentID: 7, ConversationID: convID(approvalSessionID), AgentStatus: "running"}
 	userMsg := &chat_entity.Message{ID: 9000, SessionID: approvalSessionID, Role: "user", Seq: 1, BlocksJSON: "[]"}
 	assistant := &chat_entity.Message{ID: 9001, SessionID: approvalSessionID, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
-	prepared := &preparedTurnRun{runner: approvalFakeRuntime{}, events: rig.events, result: opts.result, release: func() {}}
+	runner := opts.runner
+	if runner == nil {
+		runner = approvalFakeRuntime{}
+	}
+	prepared := &preparedTurnRun{runner: runner, events: rig.events, result: opts.result, release: func() {}}
 	go func() {
 		defer close(rig.done)
 		defer func() {

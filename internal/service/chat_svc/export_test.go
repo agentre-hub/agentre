@@ -5,10 +5,13 @@ import (
 	"sync"
 	"testing"
 
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
+
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -117,6 +120,17 @@ func MarkTurnActiveForTest(svc ChatSvc, sessionID int64) func() {
 	s := svc.(*chatSvc)
 	s.activeCancels.Store(sessionID, &activeTurnControl{})
 	return func() { s.activeCancels.Delete(sessionID) }
+}
+
+// MarkTurnFinalizingForTest 登记「用户发起的那一轮还在收尾,当前那一行是 messageID、里面
+// 发起过 toolCallID,尚未整条落库」。返回的函数标记落库完成。
+func MarkTurnFinalizingForTest(svc ChatSvc, sessionID, messageID int64, toolCallID string) func() {
+	s := svc.(*chatSvc)
+	acc := turn.New()
+	acc.AddToolUse(&cagoblocks.ToolUseBlock{ID: toolCallID, Name: "Agent"}, "tool_use:"+toolCallID)
+	t := &turnRun{svc: s, acc: acc, assistantMsg: &chat_entity.Message{ID: messageID, SessionID: sessionID}}
+	s.activeTurns.Store(sessionID, t)
+	return t.markPersisted
 }
 
 // MarkAutonomousWatcherForTest 登记一个会话「挂着自主续轮监听器」(Claude Code 会话起过

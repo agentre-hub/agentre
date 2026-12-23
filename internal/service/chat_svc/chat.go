@@ -313,6 +313,9 @@ type chatSvc struct {
 	// activeTurns: sessionID(int64) → 当前活跃 turn(*turnRun)。runTurn 起止维护;
 	// 工具审批(BeginToolApproval)据此把审批卡落进这一轮的转录并路由到它的流。
 	activeTurns sync.Map
+
+	// cardFollowers 数还在写回轮外卡片更新的协程(followSubagentCards),随 agent 进程退出。
+	cardFollowers sync.WaitGroup
 	// contextWindows 见 liveContextWindows。
 	contextWindows liveContextWindows
 	// liveStreams 登记此刻有一轮在跑的 per-turn 流,见 live_snapshot.go。
@@ -3264,6 +3267,7 @@ func (s *chatSvc) runTurn(
 		// 审批卡可能在 attachRuntime 还没走完时就打进来,它要落进的正是这一只。
 		acc: turn.New(),
 	}
+	defer t.markOver()
 	// 远端执行:实时那一路是**预览帧**,它不在 prepared.events 上(那条流是本轮的
 	// 转录来源),要另开一条通道接住并呈现,见 preview_stream.go。
 	if _, isRemote := prepared.runner.(*remote.Runtime); isRemote {

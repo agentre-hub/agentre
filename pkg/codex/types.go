@@ -178,6 +178,8 @@ type appTurn struct {
 	ID     string        `json:"id"`
 	Status string        `json:"status"`
 	Error  *appTurnError `json:"error"`
+
+	DurationMs int64 `json:"durationMs"`
 }
 
 type appTurnError struct {
@@ -209,6 +211,15 @@ type appNotifyError struct {
 	AdditionalDetails string `json:"additionalDetails"`
 }
 
+// UnmarshalJSON 兼收一段文本:MCP 服务启动失败的通知直接给字符串。
+func (e *appNotifyError) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		return json.Unmarshal(data, &e.Message)
+	}
+	type alias appNotifyError
+	return json.Unmarshal(data, (*alias)(e))
+}
+
 type appThreadItem struct {
 	Type string          `json:"type"`
 	ID   string          `json:"id"`
@@ -233,6 +244,20 @@ type appThreadItem struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
 	Changes []appFileChange `json:"changes,omitempty"`
+
+	appAgentItem `json:"-"`
+}
+
+// appAgentItem 是派出、关闭子代理的条目(见 agentRuns)才有的字段:前三项属于 subAgentActivity,
+// Prompt 与 ReceiverThreadIDs 属于 collabAgentToolCall。只在这两种条目上解:别的条目里同名字段
+// 不一定是这个形状,解不开会连累整条通知。
+type appAgentItem struct {
+	Kind              string   `json:"kind,omitempty"`
+	AgentThreadID     string   `json:"agentThreadId,omitempty"`
+	AgentPath         string   `json:"agentPath,omitempty"`
+	Prompt            string   `json:"prompt,omitempty"`
+	ReceiverThreadIDs []string `json:"receiverThreadIds,omitempty"`
+	Model             string   `json:"model,omitempty"`
 }
 
 func (i *appThreadItem) UnmarshalJSON(data []byte) error {
@@ -242,6 +267,9 @@ func (i *appThreadItem) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*i = appThreadItem(a)
+	if i.Type == appItemSubAgentActivity || i.Type == appItemCollabAgentTool {
+		_ = json.Unmarshal(data, &i.appAgentItem)
+	}
 	i.Raw = append(i.Raw[:0], data...)
 	return nil
 }
@@ -637,6 +665,18 @@ func toolResponseForItem(item *appThreadItem) json.RawMessage {
 		return item.Raw
 	}
 	return mustRaw(item)
+}
+
+func preToolEvent(item *appThreadItem) *ToolEvent {
+	return &ToolEvent{
+		ID: item.ID, Name: toolNameForItem(item), Input: toolInputForItem(item), Source: toolSourceForItem(item),
+	}
+}
+
+func postToolEvent(item *appThreadItem) *ToolEvent {
+	ev := preToolEvent(item)
+	ev.Response, ev.Err = toolResponseForItem(item), toolErrForItem(item)
+	return ev
 }
 
 func toolErrForItem(item *appThreadItem) error {

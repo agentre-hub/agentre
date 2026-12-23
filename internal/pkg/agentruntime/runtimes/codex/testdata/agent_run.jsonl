@@ -1,0 +1,10 @@
+{"method":"item/started","params":{"threadId":"thread-main","turnId":"turn-1","item":{"type":"subAgentActivity","id":"call-1","kind":"started","agentThreadId":"child","agentPath":"/root/review","model":"gpt-6-mini"}}}
+{"method":"item/completed","params":{"threadId":"thread-main","turnId":"turn-1","item":{"type":"subAgentActivity","id":"call-1","kind":"started","agentThreadId":"child","agentPath":"/root/review","model":"gpt-6-mini"}}}
+{"method":"turn/started","params":{"threadId":"child","turn":{"id":"child-turn","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"child","turnId":"child-turn","item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/w","status":"inProgress"}}}
+{"method":"item/completed","params":{"threadId":"child","turnId":"child-turn","item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/w","status":"completed","aggregatedOutput":"ok","exitCode":0}}}
+{"method":"item/completed","params":{"threadId":"child","turnId":"child-turn","item":{"type":"agentMessage","id":"m1","text":"all good"}}}
+{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"child-turn","status":"completed","durationMs":1500}}}
+{"method":"item/started","params":{"threadId":"thread-main","turnId":"turn-1","item":{"type":"subAgentActivity","id":"subagent-completed-child-turn","kind":"completed","agentThreadId":"child","agentPath":"/root/review"}}}
+{"method":"item/completed","params":{"threadId":"thread-main","turnId":"turn-1","item":{"type":"agentMessage","id":"m0","text":"done"}}}
+{"method":"turn/completed","params":{"threadId":"thread-main","turnId":"turn-1","turn":{"id":"turn-1","status":"completed"}}}

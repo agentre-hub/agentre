@@ -90,6 +90,8 @@ type appClient struct {
 	rawSink func([]byte)
 	// usage 是这个进程的用量账,见 usageTracker。
 	usage *usageTracker
+	// agents 是这个进程里的子代理,见 agentRuns。
+	agents *agentRuns
 }
 
 func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions, rawSink func([]byte)) (*appClient, error) {
@@ -109,6 +111,7 @@ func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions,
 		sessionEvents: orderedpipe.New[Event](),
 		rawSink:       rawSink,
 		usage:         newUsageTracker(),
+		agents:        newAgentRuns(),
 	}
 	go func() { _, _ = io.Copy(c.stderr, proc.Stderr()) }()
 	go c.dispatchIncoming()
@@ -243,6 +246,7 @@ scan:
 	}
 	c.setDoneErr(readErr)
 	c.work.book.Close()
+	c.agents.close()
 	c.failPending(failErr)
 	c.closeIncomingQueue()
 	if c.sessionEvents != nil {
@@ -273,6 +277,9 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 		return true
 	}
 	c.work.observe(msg.Method, msg.Params)
+	if len(msg.ID) == 0 {
+		c.observeAgents(msg.Method, msg.Params)
+	}
 	if len(msg.ID) == 0 && c.tryHandleSessionNotification(msg.Method, msg.Params) {
 		return true
 	}

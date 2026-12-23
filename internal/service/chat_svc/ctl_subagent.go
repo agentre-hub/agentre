@@ -1077,9 +1077,11 @@ func earlierCardOf(acc *turn.Accumulator, ev agentruntime.Event) string {
 // 原消息若正是另一轮还没收尾的当前那一行(父轮在 agentred 上已结束,桌面端那一轮还在
 // finalize),先等它整条落库再按落库后的那一份写 —— 收尾那一发整条保存,会把先写进去的
 // 改动覆盖回去(r2 报告 R4)。本机那一路同理等 persistedSignal(ctlSendBinding.underTurn)。
+// 那一轮还没把卡落过库时查不到它,同样等 —— 当成「没有这张卡」会连它后面的帧一起丢掉。
 func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID string, ev agentruntime.Event) bool {
+	active := c.svc.activeTurn(c.sessionID) // 先取再查库:查完它才收尾也不会错过
 	msg, card, err := locateEarlierCard(ctx, c.sessionID, toolCallID)
-	if err == nil && msg != nil && c.awaitFinalSave(msg.ID) {
+	if err == nil && c.awaitFinalSave(active, msg, toolCallID) {
 		msg, card, err = locateEarlierCard(ctx, c.sessionID, toolCallID)
 	}
 	if err != nil {
@@ -1122,15 +1124,20 @@ func locateEarlierCard(ctx context.Context, sessionID int64, toolCallID string) 
 	return msg, card, err
 }
 
-// awaitFinalSave 原消息是这条会话上另一轮还没收尾的当前那一行时,等那一轮整条落库,交回
-// 是否等过。不会永远等下去:登记进 activeTurns 之后那一轮必走 finalize,它不早退地落库并
-// markPersisted(中断的一轮同样如此);本轮自己(owner)不等 —— 它此刻持着自己的 mu。
-func (c *durableCards) awaitFinalSave(messageID int64) bool {
-	t := c.svc.activeTurn(c.sessionID)
+// awaitFinalSave 原消息是这条会话上另一轮 t 还没收尾的当前那一行时(msg 为 nil 即库里还没有
+// 这张卡:发起它的调用在 t 当前那一行里时),等那一轮整条落库,交回是否等过。不会永远等下去:
+// 登记进 activeTurns 之后那一轮必走 finalize,它不早退地落库并 markPersisted(中断的一轮同样
+// 如此);本轮自己(owner)不等 —— 它此刻持着自己的 mu。
+func (c *durableCards) awaitFinalSave(t *turnRun, msg *chat_entity.Message, toolCallID string) bool {
 	if t == nil || t == c.owner {
 		return false
 	}
-	saved := t.finalSaveOf(messageID)
+	var saved <-chan struct{}
+	if msg != nil {
+		saved = t.finalSaveOf(msg.ID)
+	} else {
+		saved = t.finalSaveOfCall(toolCallID)
+	}
 	if saved == nil {
 		return false
 	}

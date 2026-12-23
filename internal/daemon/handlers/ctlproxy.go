@@ -241,7 +241,7 @@ func (p *ctlProxy) settleDroppedSend(ctx context.Context, owner ctlSession, tool
 	done := agentruntime.SubagentDone{ToolCallID: toolCallID, Info: agentruntime.SubagentInfo{
 		Origin: agentruntime.SubagentOriginAgrctl, Status: "canceled",
 	}}
-	if err := p.deps.Cards.Inject(ctx, owner.peer, owner.conversationID, toolCallID, []agentruntime.Event{done}); err != nil {
+	if _, err := p.deps.Cards.Inject(ctx, owner.peer, owner.conversationID, toolCallID, []agentruntime.Event{done}); err != nil {
 		logger.Ctx(ctx).Warn("handlers.ctlProxy.settleDroppedSend: settle the subagent card failed",
 			zap.String("conversationId", owner.conversationID), zap.String("toolUseId", toolCallID), zap.Error(err))
 		return

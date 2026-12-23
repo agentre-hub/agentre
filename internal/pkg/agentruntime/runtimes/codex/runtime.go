@@ -85,6 +85,8 @@ type Runtime struct {
 	cliModelRecords map[int64]*codexCLIRecord
 	// exitWatches 让池里每个 app-server 进程只挂一个退出等待者(进程跨轮复用,见 evictIfExited)。
 	exitWatches agentruntime.ExitWatches
+	// cardSubs 是已有人在收子代理卡更新的会话进程,见 SubagentCardUpdates。
+	cardSubs sync.Map
 	// modelFailures 保留 turn/start 应用失败的 CLI 原文，供 pill 的失效态读取（进程被
 	// 摘掉之后仍要读得到，见 CLIModelState）。
 	modelFailures sync.Map
@@ -154,9 +156,11 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			// 力度经 -c model_reasoning_effort 下发,且算进 launchIdentity。
 			capability.CapReasoningEffort: true,
 			// 会话里能跑 agrctl 的记忆命令,带完整记忆段落。
-			capability.CapMemory:           true,
-			capability.CapPromptSuggestion: true,
-			capability.CapRenameSession:    true,
+			capability.CapMemory: true,
+			// 停单个子代理,见 StopBackgroundTask。
+			capability.CapStopBackgroundTask: true,
+			capability.CapPromptSuggestion:   true,
+			capability.CapRenameSession:      true,
 		},
 		PermissionModeMeta: capability.PermissionModeMeta{
 			AllowedModes:         []string{"default", "plan"},
@@ -812,7 +816,7 @@ func drainStream(stream cxStream, out chan<- agentruntime.Event, result *agentru
 			}
 			continue
 		}
-		if result.StopErr != nil && codexEventShowsProgressAfterError(ev.Kind) {
+		if result.StopErr != nil && ev.Agent == nil && codexEventShowsProgressAfterError(ev.Kind) {
 			result.StopErr = nil
 		}
 		if ev.Kind == codex.EventUserMessage {

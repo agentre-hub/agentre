@@ -2,6 +2,8 @@
 // PermissionModeMeta 用结构化字段消除"每个 backend 各自维护 mode 白名单"的硬编码。
 package capability
 
+import "slices"
+
 type Capability string
 
 const (
@@ -76,4 +78,10 @@ type PermissionModeMeta struct {
 	// 历史 chat_svc.createPermissionMode 用 backendType switch 实现这一差异,挪到 meta
 	// 之后 chat_svc 不再需要按 type 分支。
 	LaunchDefaultMode string
+}
+
+// TravelsWithTurn 报 mode 是不是一个「随每一轮带过去」的合法档位(codex 的 collaboration
+// mode):换档没有当场要下发的东西,下一轮带上就生效。
+func (m PermissionModeMeta) TravelsWithTurn(mode string) bool {
+	return !m.SwitchableDuringTurn && slices.Contains(m.AllowedModes, mode)
 }
