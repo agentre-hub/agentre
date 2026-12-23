@@ -176,3 +176,22 @@ func TestEngineProfileRepo_Writes(t *testing.T) {
 		})
 	})
 }
+
+// 五张表各有自己的引用列；漏掉一张，正在用着的配置就会被当成没人用。
+func TestEngineProfileRepo_IsUsed(t *testing.T) {
+	for _, used := range []bool{true, false} {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("(?s)SELECT EXISTS.*FROM agents WHERE engine_profile_id = \\?.*"+
+			"FROM departments WHERE default_engine_profile_id = \\?.*"+
+			"FROM chat_sessions WHERE engine_profile_id = \\?.*"+
+			"FROM issues WHERE engine_profile_id = \\?.*"+
+			"FROM automations WHERE engine_profile_id = \\?").
+			WithArgs(4, consts.ACTIVE, 4, consts.ACTIVE, 4, consts.ACTIVE, 4, consts.ACTIVE, 4, consts.ACTIVE).
+			WillReturnRows(sqlmock.NewRows([]string{"used"}).AddRow(used))
+
+		got, err := engine_profile_repo.NewEngineProfile().IsUsed(ctx, 4)
+		require.NoError(t, err)
+		assert.Equal(t, used, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	}
+}

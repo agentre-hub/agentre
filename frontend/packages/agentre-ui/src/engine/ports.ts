@@ -109,6 +109,17 @@ export type PreviewModelsDraft = {
 
 export type CliProbeResult = { path: string; found: boolean };
 
+/** One device's answer to a CLI scan. */
+export type CLIScanDeviceView = {
+  name: string;
+  /** The host's own machine; shown as "this computer" and may carry paths. */
+  isLocal?: boolean;
+  /** offline = not asked; failed = asked but it errored or timed out. */
+  status: "scanned" | "offline" | "failed";
+  /** Only the CLIs that were found. Remote devices never report a path. */
+  clis: { type: string; path?: string }[];
+};
+
 /** One GET /api/auth/providers entry. */
 export type HermesAuthProviderView = {
   name: string;
@@ -377,6 +388,14 @@ export interface EngineSettingsPorts {
    */
   resolveBackendCLIPath?(backendType: string): Promise<CliProbeResult>;
   cancelEngineProfileTest?(requestId: string): Promise<void>;
+  /**
+   * Look for installed CLIs on the account's devices. One device failing is
+   * reported in its own entry and never rejects the whole scan. `localOnly`
+   * limits a host that is itself a device to its own machine; a browser host
+   * has none and ignores it. Missing = the host cannot scan; the panel hides
+   * the entry and never adds profiles by itself.
+   */
+  scanCLIs?(options?: { localOnly?: boolean }): Promise<CLIScanDeviceView[]>;
   createOpenClawEngineProfile?(
     input: EngineProfileInput,
     token: string,

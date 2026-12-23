@@ -114,6 +114,21 @@ func (mr *MockEngineProfileRepoMockRecorder) FindAnyStatus(ctx, id any) *gomock.
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAnyStatus", reflect.TypeOf((*MockEngineProfileRepo)(nil).FindAnyStatus), ctx, id)
 }
 
+// IsUsed mocks base method.
+func (m *MockEngineProfileRepo) IsUsed(ctx context.Context, id int64) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsUsed", ctx, id)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsUsed indicates an expected call of IsUsed.
+func (mr *MockEngineProfileRepoMockRecorder) IsUsed(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsUsed", reflect.TypeOf((*MockEngineProfileRepo)(nil).IsUsed), ctx, id)
+}
+
 // List mocks base method.
 func (m *MockEngineProfileRepo) List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()

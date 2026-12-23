@@ -61,7 +61,9 @@ type SyncStateRepo interface {
 	//
 	// 两类共用「存活」判据：本机已软删的行与墓碑一律不收——给一个账号推它从没有过
 	// 的墓碑会按 R6 永久占掉那个同步标识，那个对象在这个账号里再也建不回来。
-	ClaimForAccount(ctx context.Context, kind string, accountID int64) ([]ClaimedRow, error)
+	//
+	// exceptSyncIDs 里的行这一次不收，归属原样留着。
+	ClaimForAccount(ctx context.Context, kind string, accountID int64, exceptSyncIDs ...string) ([]ClaimedRow, error)
 	// ResetVersions 把某张表上全部行的同步版本号清零：这些版本号是**上一套
 	// (server, 账号) 序列**里的值，换了一套之后它们既比不了大小，也会把新序列的
 	// 全量快照整个挡在门外（applyInbound 的版本守卫是「本机版本 >= 来的版本就不
@@ -283,7 +285,9 @@ func hasLocalOnlyColumn(kind string) bool {
 	return kind == syncwire.KindPlugin
 }
 
-func (r *syncStateRepo) ClaimForAccount(ctx context.Context, kind string, accountID int64) ([]ClaimedRow, error) {
+func (r *syncStateRepo) ClaimForAccount(
+	ctx context.Context, kind string, accountID int64, exceptSyncIDs ...string,
+) ([]ClaimedRow, error) {
 	table, err := tableOf(kind)
 	if err != nil {
 		return nil, err
@@ -310,6 +314,9 @@ func (r *syncStateRepo) ClaimForAccount(ctx context.Context, kind string, accoun
 	}
 	if hasLocalOnlyColumn(kind) {
 		query = query.Where("local_only = ?", false)
+	}
+	if len(exceptSyncIDs) > 0 {
+		query = query.Where("sync_id NOT IN ?", exceptSyncIDs)
 	}
 	var rows []struct {
 		LocalID       int64  `gorm:"column:id"`

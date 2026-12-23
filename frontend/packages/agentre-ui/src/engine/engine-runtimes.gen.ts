@@ -18,3 +18,10 @@ export const CLI_RUNTIMES = [
 
 /** CLI 有自己登录、设备会报登录态的运行时。 */
 export const NATIVE_LOGIN_RUNTIMES = ["claudecode", "codex"] as const;
+
+/** 找到 CLI 就能直接建出引擎配置的运行时 → 命令名,顺序即新建顺序。 */
+export const AUTO_CREATE_CLIS = {
+  claudecode: "claude",
+  codex: "codex",
+  piagent: "pi",
+} as const;

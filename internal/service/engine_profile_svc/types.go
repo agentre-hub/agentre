@@ -243,6 +243,39 @@ type ResolveCLIPathResponse struct {
 	Found bool   `json:"found"`
 }
 
+// ScanCLIsRequest 扫描已装的 CLI。LocalOnly 时只看本机。
+type ScanCLIsRequest struct {
+	LocalOnly bool `json:"localOnly"`
+}
+
+// CLIScanDevice.Status 的取值，与共享包 CLIScanDeviceView.status 一致。
+const (
+	CLIScanScanned = "scanned"
+	// CLIScanOffline 设备不在线，没有问。
+	CLIScanOffline = "offline"
+	// CLIScanFailed 问了，但出错或超时。
+	CLIScanFailed = "failed"
+)
+
+// CLIScanItem 是找到的一个 CLI。Path 只有本机才有：磁盘布局是那台机器自己的事。
+type CLIScanItem struct {
+	Type string `json:"type"`
+	Path string `json:"path,omitempty"`
+}
+
+// CLIScanDevice 是一台设备的扫描结果，CLIs 只列找到的。
+type CLIScanDevice struct {
+	Name    string         `json:"name"`
+	IsLocal bool           `json:"isLocal"`
+	Status  string         `json:"status"`
+	CLIs    []*CLIScanItem `json:"clis"`
+}
+
+// ScanCLIsResponse 第一项总是本机，其后是已配对的远程设备。
+type ScanCLIsResponse struct {
+	Devices []*CLIScanDevice `json:"devices"`
+}
+
 //go:generate mockgen -source types.go -destination mock_prober_test.go -package engine_profile_svc -mock_names Prober=mockProber
 
 // ProbeDeps 由 svc.Test 装配后传给 Prober。

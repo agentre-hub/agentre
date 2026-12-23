@@ -55,6 +55,8 @@ type EngineDeviceSvc interface {
 	Test(ctx context.Context, req *TestEngineProfileRequest) (*TestEngineProfileResponse, error)
 	CancelTest(ctx context.Context, req *CancelTestEngineProfileRequest) (*CancelTestEngineProfileResponse, error)
 	ResolveCLIPath(ctx context.Context, req *ResolveCLIPathRequest) (*ResolveCLIPathResponse, error)
+	// ScanCLIs 在本机与在线的远程设备上找已装的 CLI。
+	ScanCLIs(ctx context.Context, req *ScanCLIsRequest) (*ScanCLIsResponse, error)
 	// Hermes gated serve 认证（只存 refresh token）。
 	ListHermesAuthProviders(ctx context.Context, req *ListHermesAuthProvidersRequest) (*ListHermesAuthProvidersResponse, error)
 	LoginHermes(ctx context.Context, req *LoginHermesRequest) (*LoginHermesResponse, error)

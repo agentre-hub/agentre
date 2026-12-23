@@ -676,3 +676,15 @@ func TestSyncState_GivenPluginAndWebAppKinds_ResolvesTablesAndExcludesLocalOnlyP
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+func TestClaimForAccount_GivenRowsToLeaveAlone_ThenTheyAreNotSelected(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `engine_profiles` WHERE .* AND sync_id NOT IN \\(\\?,\\?\\)$").
+		WithArgs(int64(7), consts.ACTIVE, "ep-1", "ep-2").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+
+	rows, err := NewSyncState().ClaimForAccount(ctx, syncwire.KindEngineProfile, 7, "ep-1", "ep-2")
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

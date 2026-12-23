@@ -961,7 +961,7 @@ export function ReasoningEffortField({
 //   - bypassPermissions → 起手即跳审批；CLI spawn 时下发 --permission-mode bypassPermissions，
 //     runtime 仍可在 4 档之间自由切换（实测 claude v2.1.x 行为）。
 //
-// 用 shadcn Select 而不是 Switch：4 档枚举 + 危险等级递进的视觉提示。
+// bypassPermissions 是新建时的默认值，所以不画成危险态，只在下面写一行事实。
 //
 // 远端 + bypass 的额外坑：claude CLI 内部把 --permission-mode bypassPermissions
 // 当作 --dangerously-skip-permissions 走 root 检查，若 agentred 以 root/sudo
@@ -986,8 +986,8 @@ export function DefaultPermissionModeField({
   value: string;
   onChange: (v: string) => void;
   isRemote: boolean;
-  // 手机整屏编辑页：下拉挪到标题下独占一行（40px、14px 字）。并排的 170px 框在
-  // 390 宽里会把选项截成「acceptEdit」。弹窗档不传。
+  // 手机整屏编辑页：下拉挪到标题下独占一行（40px、14px 字）。并排的下拉在
+  // 390 宽里放不下。弹窗档不传。
   stacked?: boolean;
   canAddIsSandbox: boolean;
   hasIsSandbox: boolean;
@@ -1000,12 +1000,7 @@ export function DefaultPermissionModeField({
   const isBypass = value === "bypassPermissions";
   const showRootHint = isBypass && isRemote;
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-1.5 rounded-md px-3 py-2 text-xs",
-        isBypass ? "bg-destructive-soft" : "bg-field-fill",
-      )}
-    >
+    <div className="flex flex-col gap-1.5 rounded-md bg-field-fill px-3 py-2 text-xs">
       <div
         className={cn(
           "flex gap-3",
@@ -1013,15 +1008,7 @@ export function DefaultPermissionModeField({
         )}
       >
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 font-medium",
-              isBypass ? "text-destructive-text" : "",
-            )}
-          >
-            {isBypass ? (
-              <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-            ) : null}
+          <span className="font-medium">
             {t("engineProfiles.permission.label")}
           </span>
           <span className="text-2xs text-muted-foreground">
@@ -1035,7 +1022,10 @@ export function DefaultPermissionModeField({
           <SelectTrigger
             aria-label={t("engineProfiles.permission.label")}
             className={
-              stacked ? "h-10 w-full text-sm" : "h-7 w-[170px] text-2xs"
+              stacked
+                ? "h-10 w-full text-sm"
+                : // 按内容定宽：固定宽度会把「bypassPermissions · 跳过审批」截断。
+                  "h-7 w-fit min-w-[170px] shrink-0 text-2xs"
             }
           >
             <SelectValue />
@@ -1062,8 +1052,8 @@ export function DefaultPermissionModeField({
         </Select>
       </div>
       {isBypass ? (
-        <span className="text-2xs text-destructive-text">
-          {t("engineProfiles.permission.bypassWarning")}
+        <span className="text-2xs text-muted-foreground">
+          {t("engineProfiles.permission.bypassNote")}
         </span>
       ) : null}
       {showRootHint && canAddIsSandbox ? (

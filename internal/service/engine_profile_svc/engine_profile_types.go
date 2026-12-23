@@ -83,6 +83,8 @@ type CreateEngineProfileRequest struct {
 	HermesUserID          string                 `json:"hermesUserId"`
 	ACPCommand            string                 `json:"acpCommand"`
 	ACPArgs               []string               `json:"acpArgs"`
+	// AutoAdded 标出启动时按本机 CLI 自动建的那几份；用户自己新建的不带。
+	AutoAdded bool `json:"autoAdded"`
 }
 
 // CreateEngineProfileResponse 新建后的配置。

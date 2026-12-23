@@ -194,7 +194,10 @@ func (s *engineProfileSvc) create(ctx context.Context, req *CreateEngineProfileR
 			return nil, errors.Join(err, engine_profile_repo.EngineProfile().Delete(ctx, p.ID))
 		}
 	}
-	sync_svc.NotifyCreate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
+	sync_svc.Notify(ctx, sync_svc.LocalChange{
+		Kind: syncwire.KindEngineProfile, LocalID: p.ID, Op: sync_svc.OpCreate, Meta: p.SyncMeta,
+		Provisional: req.AutoAdded,
+	})
 	sync_svc.NotifyConfigChanged(syncwire.KindEngineProfile)
 	return &CreateEngineProfileResponse{Item: s.item(ctx, p)}, nil
 }

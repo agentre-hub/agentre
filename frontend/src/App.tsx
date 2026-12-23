@@ -64,6 +64,7 @@ import {
 } from "@/components/agentre/transcript-ports-desktop";
 import { desktopTerminalTransport } from "@/components/agentre/terminal/terminal-transport-desktop";
 import { ChatPanelHost } from "@/components/agentre/chat-tabs/chat-panel-host";
+import { EngineAutoAddHost } from "@/components/agentre/engine-auto-add/engine-auto-add-host";
 import { AppAgentAccessHost } from "@/components/agentre/apps-page/app-agent-access-host";
 import { useChatRailClick } from "@/components/agentre/session-index/use-chat-rail-click";
 import { useChatAgents } from "@/hooks/use-chat-agents";
@@ -443,6 +444,8 @@ function App() {
           轮询兜着，轮询随单一会话索引一起删掉了。挂在根上，因为左栏的数据源
           与当前路由无关。*/}
           <SyncAppliedHost />
+          {/* 账号还没有引擎配置时，按本机已装的 CLI 自动建好。*/}
+          <EngineAutoAddHost />
           <NotificationToastViewport />
           {/* 退出二次确认:常驻订阅 "app:quit-blocked",活跃会话存在时拦截退出弹框。*/}
           <QuitConfirmDialog />

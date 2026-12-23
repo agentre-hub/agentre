@@ -24,6 +24,7 @@ import {
   LookupLLMModel,
   PreviewLLMModels,
   ResolveEngineProfileCLIPath,
+  ScanEngineCLIs,
   SetAccountDefaultEngineProfile,
   SetLLMModelDefault,
   SetLLMModelEnabled,
@@ -44,6 +45,7 @@ import {
   llm_provider_svc,
 } from "../../../wailsjs/go/models";
 import type {
+  CLIScanDeviceView,
   EngineProfileView,
   EngineDeviceStatusView,
   EngineSettingsPorts,
@@ -244,7 +246,12 @@ function reachView(response: llm_provider_svc.ProviderReachResponse) {
 }
 
 /** Wails-only wiring for the shared engine UI. */
-export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
+export function createDesktopEngineSettingsPorts({
+  autoAdded = false,
+}: {
+  /** 经这份端口建的都是启动时自动添加的（见 CreateEngineProfileRequest.AutoAdded）。 */
+  autoAdded?: boolean;
+} = {}): EngineSettingsPorts {
   return {
     canEditEnvJSON: true,
     canCreateBuiltin: true,
@@ -373,7 +380,10 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     },
     async createEngineProfile(input) {
       const response = await CreateEngineProfile(
-        new engine_profile_svc.CreateEngineProfileRequest(profileInput(input)),
+        new engine_profile_svc.CreateEngineProfileRequest({
+          ...profileInput(input),
+          autoAdded,
+        }),
       );
       return profileView(required(response.item, "Created engine profile"));
     },
@@ -514,6 +524,17 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
         type: backendType,
         deviceId: "",
       } as engine_profile_svc.ResolveCLIPathRequest);
+    },
+    async scanCLIs(options) {
+      const response = await ScanEngineCLIs({
+        localOnly: options?.localOnly === true,
+      });
+      return (response.devices ?? []).map((device) => ({
+        name: device.name,
+        isLocal: device.isLocal,
+        status: device.status as CLIScanDeviceView["status"],
+        clis: device.clis ?? [],
+      }));
     },
     async cancelEngineProfileTest(requestId) {
       await CancelTestEngineProfile({
