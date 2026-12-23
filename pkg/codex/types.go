@@ -211,6 +211,15 @@ type appNotifyError struct {
 	AdditionalDetails string `json:"additionalDetails"`
 }
 
+// UnmarshalJSON 兼收一段文本:MCP 服务启动失败的通知直接给字符串。
+func (e *appNotifyError) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		return json.Unmarshal(data, &e.Message)
+	}
+	type alias appNotifyError
+	return json.Unmarshal(data, (*alias)(e))
+}
+
 type appThreadItem struct {
 	Type string          `json:"type"`
 	ID   string          `json:"id"`

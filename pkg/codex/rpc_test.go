@@ -105,3 +105,16 @@ func waitPendingKey(t *testing.T, c *appClient, iteration int) string {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// 0.172.0 实测:MCP 服务启动失败的通知里 error 是一段文本,不是对象。它与这一轮无关(子代理线程
+// 会各自启动 MCP 服务),不能让这一轮出错。
+func TestStream_MCPStartupFailureDoesNotFailTheTurn(t *testing.T) {
+	sess := usageSession(t, nil, []map[string]any{
+		{"method": "mcpServer/startupStatus/updated", "params": map[string]any{
+			"threadId": "thread-main", "name": "node_repl", "status": "failed", "error": "MCP client for `node_repl` failed to start",
+		}},
+		turnDone("turn-1"),
+	})
+	_, _, kinds := runTurn(t, sess)
+	assert.Equal(t, []EventKind{EventDone}, kinds)
+}
