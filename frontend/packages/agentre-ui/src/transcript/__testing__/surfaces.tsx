@@ -165,6 +165,7 @@ export function connectPage(iframe: HTMLIFrameElement) {
 
   return {
     post,
+    lastMessage: () => received.at(-1),
     /** 就绪，并交回宿主给的初始状态。 */
     async ready() {
       await post("surface/ready", {

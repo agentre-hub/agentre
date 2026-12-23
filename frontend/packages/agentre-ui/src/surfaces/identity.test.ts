@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { countSurfaces, identifySurfaces, surfaceDigest } from "./identity";
+import {
+  countSurfaces,
+  identifySurfaces,
+  surfaceContentId,
+  surfaceDigest,
+} from "./identity";
 import { SurfaceRegistry } from "./registry";
 
 const registry = SurfaceRegistry.fromPlugins([
@@ -68,5 +73,27 @@ describe("identifySurfaces", () => {
     );
     expect(surfaceDigest("一二")).not.toBe(surfaceDigest("二一"));
     expect(surfaceDigest("")).toMatch(/^[0-9a-f]{14}$/);
+  });
+
+  it("Given a surface identity, When building contentId, Then identical identities match and different content or position differ", () => {
+    const base = {
+      message: 7,
+      surface: "tag:poll",
+      index: 0,
+      digest: surfaceDigest("<poll>a</poll>"),
+    };
+    expect(surfaceContentId(base)).toBe(surfaceContentId({ ...base }));
+    expect(surfaceContentId(base)).not.toBe(
+      surfaceContentId({ ...base, digest: surfaceDigest("<poll>b</poll>") }),
+    );
+    expect(surfaceContentId(base)).not.toBe(
+      surfaceContentId({ ...base, index: 1 }),
+    );
+    expect(surfaceContentId(base)).not.toBe(
+      surfaceContentId({ ...base, message: 8 }),
+    );
+    expect(surfaceContentId(base)).not.toBe(
+      surfaceContentId({ ...base, surface: "fence:plot" }),
+    );
   });
 });

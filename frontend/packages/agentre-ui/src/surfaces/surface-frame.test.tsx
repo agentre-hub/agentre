@@ -584,11 +584,68 @@ describe("SurfaceFrame plugin calls", () => {
     await page.ready();
     await page.request("surface/call-open", { callId: "c1", tool: "t" });
     await page.ready();
-    expect(calls[0].handle.close).toHaveBeenCalledTimes(1);
+    expect(calls[0].handle.close).toHaveBeenCalledWith("ui_closed");
 
     await page.request("surface/call-open", { callId: "c1", tool: "t" });
     page.unmount();
-    expect(calls[1].handle.close).toHaveBeenCalledTimes(1);
+    expect(calls[1].handle.close).toHaveBeenCalledWith("ui_closed");
+  });
+
+  it("passes canceled on user call-close, refuses readOnly transcripts with session_read_only, allows settled surfaces, and emits one end when onOpenCall throws", async () => {
+    const readOnlyOpen = vi.fn();
+    const roPage = setup({ onOpenCall: readOnlyOpen, readOnly: true });
+    await roPage.ready();
+    expect(
+      (await roPage.request("surface/call-open", { callId: "ro1", tool: "t" }))
+        .reason,
+    ).toBe("session_read_only");
+    expect(readOnlyOpen).not.toHaveBeenCalled();
+    roPage.unmount();
+
+    // Settled surface (reply !== null) may still open calls.
+    const settledCall = fakeCall();
+    const settledOpen = vi.fn(() => settledCall.handle);
+    const settledPage = setup({
+      onOpenCall: settledOpen,
+      reply: { values: { choice: "a" } },
+    });
+    await settledPage.ready();
+    expect(
+      (
+        await settledPage.request("surface/call-open", {
+          callId: "s1",
+          tool: "t",
+        })
+      ).result,
+    ).toBeDefined();
+    expect(settledOpen).toHaveBeenCalledTimes(1);
+    await settledPage.request("surface/call-close", { callId: "s1" });
+    expect(settledCall.handle.close).toHaveBeenCalledWith("canceled");
+    settledPage.unmount();
+
+    // When the port throws synchronously, the page still gets exactly one end without leaking raw addresses.
+    const throwingPage = setup({
+      onOpenCall: () => {
+        throw new Error("dial tcp 10.0.0.1:7456 boom");
+      },
+    });
+    await throwingPage.ready();
+    const opened = await throwingPage.request("surface/call-open", {
+      callId: "err1",
+      tool: "t",
+    });
+    expect(opened.result).toBeDefined();
+    const ends = throwingPage.notes("surface/call-end");
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({
+      callId: "err1",
+      ok: false,
+      error: { kind: "plugin_error" },
+    });
+    expect(
+      (ends[0] as { error: { message: string } }).error.message,
+    ).not.toContain("10.0.0.1");
+    throwingPage.unmount();
   });
 });
 

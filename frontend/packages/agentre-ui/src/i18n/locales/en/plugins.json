@@ -136,6 +136,7 @@
       "claimFence": "Renders {{name}} code blocks",
       "unsupportedPlacement": "{{placement}} (not supported in this version)",
       "sendsMessage": "Sends messages directly when you click its buttons",
+      "callsTools": "Runs its own tools directly when you click a button",
       "accessesDomains": "Accesses {{domains}}",
       "needsUpgrade": "Agentre needs to be upgraded to display this plugin's interface.",
       "needsUpgradeShort": "Upgrade needed"

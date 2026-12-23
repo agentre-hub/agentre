@@ -41,6 +41,7 @@ export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
   const claims = ui.claims ?? [];
   const unsupported = ui.unsupportedPlacements ?? [];
   const sendsMessage = Boolean(ui.actions?.includes("message"));
+  const callsTools = Boolean(ui.actions?.includes("call"));
   const domains = (ui.domains ?? []).map(formatDomainHost);
 
   const tagKey =
@@ -76,6 +77,9 @@ export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
   }
   if (sendsMessage) {
     items.push(<li key="action:message">{t("plugins.ui.sendsMessage")}</li>);
+  }
+  if (callsTools) {
+    items.push(<li key="action:call">{t("plugins.ui.callsTools")}</li>);
   }
   if (domains.length > 0) {
     items.push(

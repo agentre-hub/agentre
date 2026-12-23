@@ -8,6 +8,7 @@ import type {
   TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
+import { createScopedSurfacesPort } from "@/lib/desktop-surfaces";
 import {
   decodePluginPageResultJson,
   localizePluginPageError,
@@ -74,6 +75,18 @@ export function useSessionTranscriptPorts({
   const inheritedPorts = React.useContext(DesktopTranscriptPortsContext);
   const effectiveBase = basePorts ?? inheritedPorts ?? desktopTranscriptPorts;
 
+  const scopedSurfaces = React.useMemo(
+    () =>
+      effectiveBase.surfaces
+        ? createScopedSurfacesPort(effectiveBase.surfaces, { conversationId })
+        : null,
+    [conversationId, effectiveBase.surfaces],
+  );
+  React.useEffect(() => {
+    if (!scopedSurfaces) return;
+    return () => scopedSurfaces.dispose();
+  }, [scopedSurfaces, sessionId]);
+
   const unavailableReason = readOnlyReason ?? cannotSendReason;
   const surfaceReplies = React.useMemo<SurfaceRepliesPort>(
     () => ({
@@ -89,9 +102,11 @@ export function useSessionTranscriptPorts({
   const readOnly = Boolean(readOnlyReason);
 
   return React.useMemo<TranscriptPorts>(() => {
+    const surfaces = scopedSurfaces?.port ?? effectiveBase.surfaces;
     if (readOnly) {
       return {
         ...effectiveBase,
+        surfaces,
         surfaceReplies,
         fillComposer: undefined,
         callPluginPage: undefined,
@@ -100,6 +115,7 @@ export function useSessionTranscriptPorts({
 
     return {
       ...effectiveBase,
+      surfaces,
       surfaceReplies,
       fillComposer: (input: FillComposerInput) => fillRef.current(input),
       callPluginPage: async (
@@ -147,5 +163,12 @@ export function useSessionTranscriptPorts({
         };
       },
     };
-  }, [conversationId, effectiveBase, readOnly, sessionId, surfaceReplies]);
+  }, [
+    conversationId,
+    effectiveBase,
+    readOnly,
+    scopedSurfaces,
+    sessionId,
+    surfaceReplies,
+  ]);
 }

@@ -276,6 +276,36 @@
     "sendFailed": "Not sent",
     "sendUnavailable": "Sending isn't available here",
     "readOnly": "This conversation is read-only",
-    "sendWhenFinished": "Wait until this part is finished"
+    "sendWhenFinished": "Wait until this part is finished",
+    "callError": {
+      "canceled": "Call canceled",
+      "ui_closed": "Surface closed or switched",
+      "disabled": "Plugin is disabled or uninstalled",
+      "tool_off": "Tool is turned off",
+      "restarted": "Plugin restarted; please try again",
+      "overflow": "Too many messages to keep up",
+      "plugin_exited": "Plugin process exited",
+      "connection_lost": "Connection lost",
+      "outcome_unknown": "Call outcome is unknown; do not retry automatically",
+      "plugin_error": "Plugin call failed",
+      "unavailable": "Plugin is not ready",
+      "device_offline": "Execution device is offline",
+      "session_read_only": "This conversation is read-only",
+      "not_claimed": "This plugin does not claim this content",
+      "tool_not_found": "Plugin tool not found",
+      "user_activation_required": "User interaction is required to run this tool",
+      "invalid_tool_args": "Invalid tool arguments",
+      "tool_args_too_large": "Tool arguments exceed size limit",
+      "too_many_calls": "Too many open calls",
+      "duplicate_call": "Duplicate call ID",
+      "unsupported_option": "Unsupported call option",
+      "page_refused": "This page is not allowed to make this call",
+      "call_not_open": "Call is no longer open",
+      "call_not_held_open": "This call does not accept messages",
+      "call_message_too_large": "Message exceeds size limit",
+      "invalid_call_message": "Invalid call message",
+      "binary_unsupported": "Binary messages are not supported",
+      "send_in_progress": "Previous message is still sending"
+    }
   }
 }

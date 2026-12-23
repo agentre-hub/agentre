@@ -100,8 +100,15 @@ export const plugin_svc = {
   CallPluginPageInput: ModelClass,
   InspectPluginSourceInput: ModelClass,
   InstallMarketInput: ModelClass,
+  OpenPluginCallInput: ModelClass,
+  OpenPluginCallResult: ModelClass,
+  PluginCallSurface: ModelClass,
   PluginPatchInput: ModelClass,
   SetPluginSecretsInput: ModelClass,
+};
+
+export const plugingate = {
+  CallMessage: ModelClass,
 };
 
 export const app_svc = {

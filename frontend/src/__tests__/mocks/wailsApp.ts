@@ -896,6 +896,22 @@ export const ListPluginSurfaces = windowBackedMock("ListPluginSurfaces", () =>
 export const ReadPluginUIFile = windowBackedMock("ReadPluginUIFile", () =>
   missingWailsBinding("ReadPluginUIFile"),
 );
+export const AttachPluginCallPage = windowBackedMock(
+  "AttachPluginCallPage",
+  () => Promise.resolve("test-page-id"),
+);
+export const OpenPluginCall = windowBackedMock("OpenPluginCall", () =>
+  Promise.resolve({ heldOpen: false, maxMessageBytes: 256 * 1024 }),
+);
+export const SendPluginCall = windowBackedMock("SendPluginCall", () =>
+  Promise.resolve(),
+);
+export const AckPluginCall = windowBackedMock("AckPluginCall", () =>
+  Promise.resolve(),
+);
+export const CancelPluginCall = windowBackedMock("CancelPluginCall", () =>
+  Promise.resolve(),
+);
 
 // App bindings (网页应用与程序应用管理、打开、授权与分享)
 export const ListApps = windowBackedMock("ListApps", () => Promise.resolve([]));

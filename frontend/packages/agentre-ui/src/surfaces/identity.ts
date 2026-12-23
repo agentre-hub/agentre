@@ -31,6 +31,11 @@ export function surfaceSlotKey(
   return `${identity.message}:${identity.surface}:${identity.index}`;
 }
 
+/** 一段被接管内容在插件调用里的稳定标识：同一段内容重挂不变，内容或位置不同则不同。 */
+export function surfaceContentId(identity: SurfaceIdentity): string {
+  return `${surfaceSlotKey(identity)}:${identity.digest}`;
+}
+
 function surfaceOf(segment: SurfaceMatchSegment): string {
   return `${segment.placement}:${segment.name}`;
 }

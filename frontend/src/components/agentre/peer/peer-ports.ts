@@ -24,6 +24,7 @@ import type {
   TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
+import { createScopedSurfacesPort } from "@/lib/desktop-surfaces";
 import {
   decodePluginPageResultJson,
   localizePluginPageError,
@@ -125,6 +126,21 @@ export function usePeerTranscriptPorts({
     [fingerprint, conversationId],
   );
 
+  const scopedSurfaces = React.useMemo(
+    () =>
+      desktop.surfaces
+        ? createScopedSurfacesPort(desktop.surfaces, {
+            conversationId,
+            deviceFingerprint: fingerprint,
+          })
+        : null,
+    [conversationId, desktop.surfaces, fingerprint],
+  );
+  React.useEffect(() => {
+    if (!scopedSurfaces) return;
+    return () => scopedSurfaces.dispose();
+  }, [scopedSurfaces]);
+
   return React.useMemo<TranscriptPorts>(() => {
     // store 的提交口把失败折成 { error } 交回而不是 reject；卡片的失败态（不锁卡、
     // 回滚乐观更新）只认 reject，在这里还原。
@@ -170,6 +186,7 @@ export function usePeerTranscriptPorts({
       answerToolApproval: unsupported,
       resolveExecApproval: unsupported,
       resolvePlanAction: unsupported,
+      surfaces: scopedSurfaces?.port ?? desktop.surfaces,
       surfaceReplies,
       surfaceDrafts,
       fillComposer: (input) => onFillComposerRef.current?.(input),
@@ -207,5 +224,12 @@ export function usePeerTranscriptPorts({
         };
       },
     };
-  }, [desktop, fingerprint, conversationId, surfaceDrafts, surfaceReplies]);
+  }, [
+    desktop,
+    fingerprint,
+    conversationId,
+    scopedSurfaces,
+    surfaceDrafts,
+    surfaceReplies,
+  ]);
 }

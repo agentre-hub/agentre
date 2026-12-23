@@ -276,6 +276,36 @@
     "sendFailed": "没有发送成功",
     "sendUnavailable": "这里不能发送消息",
     "readOnly": "这个会话是只读的",
-    "sendWhenFinished": "等这一段写完再发送"
+    "sendWhenFinished": "等这一段写完再发送",
+    "callError": {
+      "canceled": "调用已取消",
+      "ui_closed": "界面已关闭或切换",
+      "disabled": "插件已停用或卸载",
+      "tool_off": "工具已关闭",
+      "restarted": "插件已重启，请重试",
+      "overflow": "消息过多，来不及处理",
+      "plugin_exited": "插件进程已退出",
+      "connection_lost": "连接已中断",
+      "outcome_unknown": "无法确认调用结果，请勿自动重试",
+      "plugin_error": "插件调用失败",
+      "unavailable": "插件暂未就绪",
+      "device_offline": "执行设备不在线",
+      "session_read_only": "当前会话为只读，不能发起调用",
+      "not_claimed": "插件当前未接管这段内容",
+      "tool_not_found": "找不到对应的插件工具",
+      "user_activation_required": "需要用户点击或按键后才能调用",
+      "invalid_tool_args": "调用参数无效",
+      "tool_args_too_large": "调用参数超出大小上限",
+      "too_many_calls": "同时打开的调用过多",
+      "duplicate_call": "调用标识重复",
+      "unsupported_option": "包含不支持的调用选项",
+      "page_refused": "当前页面无权发起此次调用",
+      "call_not_open": "调用已结束",
+      "call_not_held_open": "该调用不接收后续消息",
+      "call_message_too_large": "消息超出大小上限",
+      "invalid_call_message": "消息格式无效",
+      "binary_unsupported": "当前不支持二进制消息",
+      "send_in_progress": "上一条消息尚未发送完成"
+    }
   }
 }

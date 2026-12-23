@@ -49,7 +49,8 @@ export interface SurfaceCallHandle {
   onEnd: (listener: (end: SurfaceCallEnd) => void) => void;
   /** 可以接着发下一条时完成；页面据此放慢发送。 */
   send: (message: SurfaceCallMessage) => void | Promise<void>;
-  close: () => void;
+  /** 关闭调用；`"ui_closed"` 表示界面卸载、切走或回收，缺省或 `"canceled"` 表示用户取消。 */
+  close: (reason?: "canceled" | "ui_closed") => void;
 }
 
 export interface SurfaceFrameLabels {
@@ -79,6 +80,8 @@ export interface SurfaceFrameProps {
   content: string;
   complete: boolean;
   canSend: boolean;
+  /** 转录只读时不能发起插件调用；与定格（`reply !== null`）独立。 */
+  readOnly?: boolean;
   /** 不能发送的真实原因，原样交给页面显示。 */
   cannotSendReason?: string;
   /** 上次未发送的值，只在页面就绪时交给它一次。 */
@@ -124,6 +127,18 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function errorReason(error: unknown): SurfaceRefusal {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "reason" in error &&
+    typeof (error as { reason: unknown }).reason === "string"
+  ) {
+    return (error as { reason: SurfaceRefusal }).reason;
+  }
+  return "call_failed";
+}
+
 export function SurfaceFrame(props: SurfaceFrameProps) {
   const {
     html,
@@ -140,7 +155,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     initialHeight = DEFAULT_HEIGHT,
     className,
   } = props;
-  const { i18n } = useUiTranslation();
+  const { i18n, t } = useUiTranslation();
   const locale = i18n.language;
 
   const dialogRef = React.useRef<HTMLDialogElement | null>(null);
@@ -251,7 +266,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     if (callsRef.current.size === 0) return;
     const calls = [...callsRef.current.values()];
     callsRef.current.clear();
-    for (const call of calls) call.close();
+    for (const call of calls) call.close("ui_closed");
     notifyCallCount();
   }, [notifyCallCount]);
 
@@ -381,8 +396,18 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     let call: SurfaceCallHandle;
     try {
       call = onOpenCall(tool, args, { userActivated });
-    } catch (error) {
-      return respond.refuse("call_failed", errorText(error));
+    } catch {
+      respond.ok({ callId, maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES });
+      post(
+        buildSurfaceCallEndNotification(callId, {
+          ok: false,
+          error: {
+            kind: "plugin_error",
+            message: t("surface.callError.plugin_error"),
+          },
+        }),
+      );
+      return;
     }
     calls.set(callId, call);
     notifyCallCount();
@@ -499,6 +524,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
 
       case "call-open":
         if (!declared("call")) return;
+        if (current.props.readOnly) return respond.refuse("session_read_only");
         return handleOpenCall(request, respond);
 
       case "call-send": {
@@ -508,7 +534,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
         // 在本次消息处理里就调用 send，页面发出的先后顺序才不会乱。
         void (async () => call.send(message))().then(
           () => respond.ok(),
-          (error) => respond.refuse("call_failed", errorText(error)),
+          (error) => respond.refuse(errorReason(error), errorText(error)),
         );
         return;
       }
@@ -516,7 +542,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       case "call-close": {
         const call = callsRef.current.get(request.callId);
         if (!call) return respond.refuse("call_not_open");
-        call.close();
+        call.close("canceled");
         return respond.ok();
       }
 

@@ -8,9 +8,9 @@ import { createSurfaceDraftWriter } from "./draft-writer";
 import type { SurfaceReply } from "./history";
 import { useHoldRow } from "./keep-mounted";
 import type { SurfaceDraftsPort, SurfacePlugin, SurfacesPort } from "./port";
-import type { SurfacePluginEntry } from "./registry";
+import type { SurfaceClaim, SurfacePluginEntry } from "./registry";
 import { surfaceFilesOf } from "./surface-files";
-import type { SurfaceIdentity } from "./identity";
+import { surfaceContentId, type SurfaceIdentity } from "./identity";
 import type { SurfaceSendRequest, SurfaceValues } from "./protocol";
 import { SurfaceFrame, type SurfaceFrameLabels } from "./surface-frame";
 
@@ -61,6 +61,7 @@ export interface SurfaceSlotProps {
   content: string;
   complete: boolean;
   streaming: boolean;
+  readOnly?: boolean;
   /** 标明当前这份内容，随 `onUnrecognized` 交回。 */
   attempt: string;
   onUnrecognized: (slotKey: string, surface: string, attempt: string) => void;
@@ -199,6 +200,16 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
   );
 });
 
+function parseSurfaceClaim(surface: string): SurfaceClaim {
+  const sep = surface.indexOf(":");
+  const placement = sep > 0 ? surface.slice(0, sep) : "tag";
+  const name = sep > 0 ? surface.slice(sep + 1) : surface;
+  return {
+    placement: placement === "fence" ? "fence" : "tag",
+    name,
+  };
+}
+
 function SurfaceContent({
   port,
   drafts,
@@ -211,6 +222,7 @@ function SurfaceContent({
   content,
   complete,
   streaming,
+  readOnly,
   attempt,
   onUnrecognized,
   onOpenLink,
@@ -344,6 +356,7 @@ function SurfaceContent({
       content={content}
       complete={complete}
       canSend={!cannotSendReason}
+      readOnly={readOnly}
       cannotSendReason={cannotSendReason}
       draft={initialDraft}
       reply={submitted}
@@ -365,6 +378,10 @@ function SurfaceContent({
               openCall.call(port, {
                 sessionId,
                 plugin,
+                surface: {
+                  ...parseSurfaceClaim(surface),
+                  contentId: surfaceContentId(identity),
+                },
                 tool,
                 arguments: args,
                 userActivated,

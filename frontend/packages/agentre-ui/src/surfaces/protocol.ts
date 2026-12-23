@@ -82,6 +82,71 @@ export type SurfaceCallEnd =
   | { ok: true; result: unknown }
   | { ok: false; error: { kind: string; message: string } };
 
+/** 插件调用失败或非正常结束的稳定类别，与后端 `plugingate.CallCode` 一致。 */
+export type SurfaceCallErrorKind =
+  | "canceled"
+  | "ui_closed"
+  | "disabled"
+  | "tool_off"
+  | "restarted"
+  | "overflow"
+  | "plugin_exited"
+  | "connection_lost"
+  | "outcome_unknown"
+  | "plugin_error"
+  | "unavailable"
+  | "device_offline"
+  | "session_read_only"
+  | "not_claimed"
+  | "tool_not_found"
+  | "user_activation_required"
+  | "invalid_tool_args"
+  | "tool_args_too_large"
+  | "too_many_calls"
+  | "duplicate_call"
+  | "unsupported_option"
+  | "page_refused"
+  | "call_not_open"
+  | "call_not_held_open"
+  | "call_message_too_large"
+  | "invalid_call_message"
+  | "binary_unsupported"
+  | "send_in_progress";
+
+/** 每个 `SurfaceCallErrorKind` 对应的共享包 i18n 文案键，供桌面端与控制台共用。 */
+export const SURFACE_CALL_ERROR_KEYS: Readonly<
+  Record<SurfaceCallErrorKind, string>
+> = {
+  canceled: "surface.callError.canceled",
+  ui_closed: "surface.callError.ui_closed",
+  disabled: "surface.callError.disabled",
+  tool_off: "surface.callError.tool_off",
+  restarted: "surface.callError.restarted",
+  overflow: "surface.callError.overflow",
+  plugin_exited: "surface.callError.plugin_exited",
+  connection_lost: "surface.callError.connection_lost",
+  outcome_unknown: "surface.callError.outcome_unknown",
+  plugin_error: "surface.callError.plugin_error",
+  unavailable: "surface.callError.unavailable",
+  device_offline: "surface.callError.device_offline",
+  session_read_only: "surface.callError.session_read_only",
+  not_claimed: "surface.callError.not_claimed",
+  tool_not_found: "surface.callError.tool_not_found",
+  user_activation_required: "surface.callError.user_activation_required",
+  invalid_tool_args: "surface.callError.invalid_tool_args",
+  tool_args_too_large: "surface.callError.tool_args_too_large",
+  too_many_calls: "surface.callError.too_many_calls",
+  duplicate_call: "surface.callError.duplicate_call",
+  unsupported_option: "surface.callError.unsupported_option",
+  page_refused: "surface.callError.page_refused",
+  call_not_open: "surface.callError.call_not_open",
+  call_not_held_open: "surface.callError.call_not_held_open",
+  call_message_too_large: "surface.callError.call_message_too_large",
+  invalid_call_message: "surface.callError.invalid_call_message",
+  binary_unsupported: "surface.callError.binary_unsupported",
+  send_in_progress: "surface.callError.send_in_progress",
+};
+
 export type SurfaceRefusal =
   | "action_not_declared"
   | "already_sent"
@@ -89,6 +154,7 @@ export type SurfaceRefusal =
   | "binary_unsupported"
   | "call_failed"
   | "call_message_too_large"
+  | "call_not_held_open"
   | "call_not_open"
   | "cancelled"
   | "duplicate_call"
@@ -113,6 +179,7 @@ export type SurfaceRefusal =
   | "send_failed"
   | "send_in_progress"
   | "sending_unavailable"
+  | "session_read_only"
   | "text_too_large"
   | "too_many_calls"
   | "tool_args_too_large"

@@ -136,6 +136,7 @@
       "claimFence": "显示 {{name}} 代码块",
       "unsupportedPlacement": "{{placement}}（当前版本不支持）",
       "sendsMessage": "你点按钮时，直接替你发出消息",
+      "callsTools": "你点按钮时，直接运行它自己的工具",
       "accessesDomains": "访问 {{domains}}",
       "needsUpgrade": "需要升级 Agentre 后才能显示此插件的界面。",
       "needsUpgradeShort": "需要升级"

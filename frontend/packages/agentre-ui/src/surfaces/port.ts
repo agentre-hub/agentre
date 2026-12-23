@@ -1,6 +1,10 @@
 import type { SurfaceIdentity } from "./identity";
 import type { SurfaceAction, SurfaceValues } from "./protocol";
-import type { SurfacePluginEntry, SurfaceRegistry } from "./registry";
+import type {
+  SurfaceClaim,
+  SurfacePluginEntry,
+  SurfaceRegistry,
+} from "./registry";
 import type { SurfaceCallHandle } from "./surface-frame";
 import type { SurfaceReply } from "./history";
 
@@ -19,6 +23,8 @@ export interface SurfacePlugin {
 export interface OpenSurfaceCallInput {
   sessionId: number;
   plugin: SurfacePluginEntry<SurfacePlugin>;
+  /** 发起调用的那段被接管内容（位置、名称与内容稳定标识）。 */
+  surface: SurfaceClaim & { contentId: string };
   tool: string;
   arguments: Record<string, unknown>;
   userActivated: boolean;

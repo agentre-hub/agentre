@@ -220,6 +220,7 @@ export function SurfaceText({
             content={segment.content}
             complete={segment.complete}
             streaming={streaming}
+            readOnly={readOnly}
             attempt={attemptOf(segment)}
             onUnrecognized={handleUnrecognized}
             onOpenLink={onOpenLink}

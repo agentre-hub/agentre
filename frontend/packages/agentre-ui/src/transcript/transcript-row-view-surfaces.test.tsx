@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { surfaceDigest } from "../surfaces/identity";
 import { useKeepMountedRows } from "../surfaces/keep-mounted";
-import type { SurfacesPort } from "../surfaces/port";
+import type { SurfaceReply } from "../surfaces/history";
+import type { OpenSurfaceCallInput, SurfacesPort } from "../surfaces/port";
 import type { SurfaceCallHandle } from "../surfaces/surface-frame";
 import { TooltipProvider } from "../ui/tooltip";
 
@@ -58,6 +60,15 @@ function message(
 
 const answer = (text: string, id = 2) => message(id, [{ type: "text", text }]);
 
+const userMessage = (
+  text: string,
+  id = 3,
+  surfaceReplies?: SurfaceReply[],
+): TranscriptMessage => ({
+  ...message(id, [{ type: "text", text }], "user"),
+  ...(surfaceReplies ? { surfaceReplies } : {}),
+});
+
 const RENDER_CONTEXT = {
   agentName: "Agentre",
   agentAvatar: <span />,
@@ -70,11 +81,13 @@ function Conversation({
   live,
   cache,
   hiddenRows = [],
+  readOnly = false,
 }: {
   messages: TranscriptMessage[];
   live?: ReadonlyMap<number, LiveRowContent>;
   cache?: WeakMap<TranscriptMessage, TranscriptRow[]>;
   hiddenRows?: readonly string[];
+  readOnly?: boolean;
 }) {
   const { rows } = buildTranscriptRows({
     displayMessages: messages,
@@ -85,7 +98,9 @@ function Conversation({
   return (
     <TooltipProvider>
       <TranscriptUIStateProvider>
-        <TranscriptRenderContext.Provider value={RENDER_CONTEXT}>
+        <TranscriptRenderContext.Provider
+          value={{ ...RENDER_CONTEXT, readOnly }}
+        >
           {rows
             .filter((row) => !hiddenRows.includes(row.key))
             .map((row) => (
@@ -537,6 +552,11 @@ describe("被接管的内容在对话里由插件显示", () => {
     expect(openCall).toHaveBeenCalledWith({
       sessionId: 42,
       plugin: surfaces.registry.get("tag", "poll"),
+      surface: {
+        placement: "tag",
+        name: "poll",
+        contentId: expect.stringMatching(/^2:tag:poll:0:[0-9a-f]{14}$/),
+      },
       tool: "watch",
       arguments: { every: 1 },
       userActivated: true,
@@ -549,6 +569,90 @@ describe("被接管的内容在对话里由插件显示", () => {
     act(() => end({ ok: true, result: null }));
     expect(view.frames()).toHaveLength(0);
     expect(screen.getByTestId("held")).toBeEmptyDOMElement();
+  });
+
+  it("Given a read-only transcript, When a surface tries to open a call, Then it is refused locally with session_read_only; a settled surface may still call and keeps a stable contentId across remounts", async () => {
+    const openCall = vi.fn(
+      (_input: OpenSurfaceCallInput): SurfaceCallHandle => ({
+        onMessage: () => {},
+        onEnd: () => {},
+        send: () => {},
+        close: () => {},
+      }),
+    );
+    const surfaces = fakeSurfaces(
+      [
+        surfacePlugin("acme.poll", [{ placement: "tag", name: "poll" }], {
+          ref: { actions: ["call"] },
+        }),
+      ],
+      { openCall },
+    );
+
+    const roView = await open({
+      messages: [answer("<poll>a</poll>", 2)],
+      surfaces: surfaces.port,
+      readOnly: true,
+    });
+    const roPage = connectPage(roView.frames()[0]!);
+    await roPage.ready();
+    await roPage.post("surface/call-open", {
+      callId: "c-ro",
+      tool: "watch",
+    });
+    expect(roPage.lastMessage()).toMatchObject({
+      error: { data: { reason: "session_read_only" } },
+    });
+    expect(openCall).not.toHaveBeenCalled();
+    roView.unmount();
+
+    // Same surface mounted twice (and settled with a reply) produces identical contentId;
+    // different content or position produces a different contentId.
+    const settledMessages = [
+      answer("<poll>a</poll>", 2),
+      userMessage("chosen", 3, [
+        {
+          message: 0,
+          surface: "tag:poll",
+          index: 0,
+          digest: surfaceDigest("<poll>a</poll>"),
+          values: { choice: "a" },
+          text: "chosen",
+        },
+      ]),
+    ];
+    const v1 = await open({
+      messages: settledMessages,
+      surfaces: surfaces.port,
+    });
+    const p1 = connectPage(v1.frames()[0]!);
+    await p1.ready();
+    await p1.post("surface/call-open", { callId: "c1", tool: "watch" });
+    const firstId = openCall.mock.calls[0]![0].surface.contentId;
+    v1.unmount();
+
+    const v2 = await open({
+      messages: settledMessages,
+      surfaces: surfaces.port,
+    });
+    const p2 = connectPage(v2.frames()[0]!);
+    await p2.ready();
+    await p2.post("surface/call-open", { callId: "c2", tool: "watch" });
+    const remountId = openCall.mock.calls[1]![0].surface.contentId;
+    v2.unmount();
+
+    const v3 = await open({
+      messages: [answer("<poll>b</poll>", 2)],
+      surfaces: surfaces.port,
+    });
+    const p3 = connectPage(v3.frames()[0]!);
+    await p3.ready();
+    await p3.post("surface/call-open", { callId: "c3", tool: "watch" });
+    const diffContentId = openCall.mock.calls[2]![0].surface.contentId;
+    v3.unmount();
+
+    expect(remountId).toBe(firstId);
+    expect(diffContentId).not.toBe(firstId);
   });
 
   it("Given a page asks to open a link, When confirmed, Then the host opens it for this conversation", async () => {

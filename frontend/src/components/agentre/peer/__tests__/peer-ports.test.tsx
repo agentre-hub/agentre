@@ -3,13 +3,44 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => () => {}),
+  BrowserOpenURL: vi.fn(),
+}));
+
 vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   PeerRun: vi.fn(),
   PeerSteer: vi.fn(),
+  AttachPluginCallPage: vi.fn(() => Promise.resolve("peer-page-1")),
+  OpenPluginCall: vi.fn(() =>
+    Promise.resolve({ heldOpen: true, maxMessageBytes: 256 * 1024 }),
+  ),
+  AckPluginCall: vi.fn(() => Promise.resolve()),
+  CancelPluginCall: vi.fn(() => Promise.resolve()),
+  ListPluginSurfaces: vi.fn(() =>
+    Promise.resolve([
+      {
+        syncId: "plg-quill",
+        key: "quill",
+        version: "1.0.0",
+        entryHash: "a".repeat(64),
+        claims: [{ placement: "tag", name: "quill" }],
+        actions: ["call"],
+        domains: [],
+        assets: {},
+        config: {},
+      },
+    ]),
+  ),
 }));
 
-import { PeerRun, PeerSteer } from "../../../../../wailsjs/go/app/App";
+import {
+  CancelPluginCall,
+  OpenPluginCall,
+  PeerRun,
+  PeerSteer,
+} from "../../../../../wailsjs/go/app/App";
 import {
   peerKeyOf,
   usePeerSessionsStore,
@@ -152,5 +183,61 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
 
     expect(a.load(-1, id)).toEqual({ choice: "a" });
     expect(b.load(-1, id)).toEqual({ choice: "b" });
+  });
+
+  it("Given a peer tab surface opening a plugin call, When opened and later unmounted, Then OpenPluginCall carries conversationId and deviceFingerprint and unmount cancels with uiClosed=true", async () => {
+    vi.mocked(OpenPluginCall).mockClear();
+    vi.mocked(CancelPluginCall).mockClear();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter>{children}</MemoryRouter>
+    );
+    const { result, unmount } = renderHook(
+      () =>
+        usePeerTranscriptPorts({
+          fingerprint,
+          conversationId,
+          onOutcome: vi.fn(),
+        }),
+      { wrapper },
+    );
+
+    // Trigger registry load so syncIdByKey is populated.
+    const off = result.current.surfaces!.registry.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 0));
+    off();
+
+    const ends: unknown[] = [];
+    const handle = result.current.surfaces!.openCall!({
+      sessionId: PEER_CARD_SESSION_ID,
+      plugin: {
+        pluginKey: "quill",
+        version: "1.0.0",
+        entryHash: "a".repeat(64),
+        ref: { actions: ["call"], domains: [], assets: {}, config: {} },
+      },
+      surface: {
+        placement: "tag",
+        name: "quill",
+        contentId: "1:tag:quill:0:a",
+      },
+      tool: "inspect",
+      arguments: { ok: true },
+      userActivated: true,
+    });
+    handle.onEnd((e) => ends.push(e));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(ends).toEqual([]);
+    expect(OpenPluginCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId,
+        deviceFingerprint: fingerprint,
+        pluginSyncId: "plg-quill",
+        tool: "inspect",
+      }),
+    );
+    const callId = vi.mocked(OpenPluginCall).mock.calls[0]![0].callId;
+    unmount();
+    expect(CancelPluginCall).toHaveBeenCalledWith(callId, true);
   });
 });

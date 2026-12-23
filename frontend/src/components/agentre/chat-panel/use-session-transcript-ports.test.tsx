@@ -1,6 +1,11 @@
 import { renderHook, act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SurfaceReply, TranscriptPorts } from "@agentre-hub/agentre-ui";
+import {
+  SurfaceRegistry,
+  type SurfaceCallHandle,
+  type SurfaceReply,
+  type TranscriptPorts,
+} from "@agentre-hub/agentre-ui";
 
 vi.mock("../../../../wailsjs/go/app/App", () => ({
   CallPluginPage: vi.fn(),
@@ -150,5 +155,85 @@ describe("useSessionTranscriptPorts", () => {
     });
 
     await expect(pending).rejects.toThrow();
+  });
+
+  it("Given an open surface call on a session, When the session switches or unmounts, Then the active call is closed with ui_closed", () => {
+    const close = vi.fn();
+    const openCall = vi.fn(
+      (): SurfaceCallHandle => ({
+        onMessage: () => {},
+        onEnd: () => {},
+        send: () => {},
+        close,
+      }),
+    );
+    const base: TranscriptPorts = {
+      ...makeBasePorts(),
+      surfaces: {
+        registry: {
+          getSnapshot: () => SurfaceRegistry.empty(),
+          subscribe: () => () => {},
+        },
+        loadFile: vi.fn(),
+        openCall,
+      },
+    };
+    const { result, rerender, unmount } = renderHook(
+      ({ sessionId, conversationId }) =>
+        useSessionTranscriptPorts({
+          basePorts: base,
+          sessionId,
+          conversationId,
+          onSendSurfaceReply: vi.fn(async () => {}),
+          onFillComposer: vi.fn(),
+        }),
+      { initialProps: { sessionId: 7, conversationId: "conv-7" } },
+    );
+
+    const handle = result.current.surfaces!.openCall!({
+      sessionId: 7,
+      plugin: {
+        pluginKey: "quill",
+        version: "1.0.0",
+        entryHash: "h",
+        ref: { actions: ["call"], domains: [], assets: {}, config: {} },
+      },
+      surface: {
+        placement: "tag",
+        name: "quill",
+        contentId: "1:tag:quill:0:a",
+      },
+      tool: "watch",
+      arguments: {},
+      userActivated: false,
+    });
+    handle.onEnd(() => {});
+
+    // Session switch cancels active calls with ui_closed.
+    rerender({ sessionId: 8, conversationId: "conv-8" });
+    expect(close).toHaveBeenCalledWith("ui_closed");
+
+    // Unmount also cancels active calls with ui_closed.
+    close.mockClear();
+    const handle2 = result.current.surfaces!.openCall!({
+      sessionId: 8,
+      plugin: {
+        pluginKey: "quill",
+        version: "1.0.0",
+        entryHash: "h",
+        ref: { actions: ["call"], domains: [], assets: {}, config: {} },
+      },
+      surface: {
+        placement: "tag",
+        name: "quill",
+        contentId: "2:tag:quill:0:b",
+      },
+      tool: "watch",
+      arguments: {},
+      userActivated: false,
+    });
+    handle2.onEnd(() => {});
+    unmount();
+    expect(close).toHaveBeenCalledWith("ui_closed");
   });
 });
