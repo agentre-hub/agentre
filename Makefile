@@ -204,7 +204,7 @@ test-backend:
 	  "$$tmp/gotest$(EXE)" -C pkg/wire ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/syncwire ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/gitkit ./... && \
-	  "$$tmp/gotest$(EXE)" -C pkg/pluginspec ./...
+	  "$$tmp/gotest$(EXE)" -C pkg/pluginspec ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/usagekit ./...
 
 # 只跑 wire 协议的 Swift 侧:金向量对拍 + 产物守卫。

@@ -6925,26 +6925,35 @@ describe("ChatPanel · 界面插件此刻能不能发消息", () => {
   };
 
   it.each([
-    { given: "可以写的会话", session: remote, reason: undefined },
+    {
+      given: "可以写的会话",
+      session: remote,
+      reason: undefined,
+      transcriptReadOnly: false,
+    },
     {
       given: "设备离线",
       session: { ...remote, online: false },
       reason: "This session's device is offline.",
+      // 不是只读：插件调用要由执行端答「设备离线」，页面才知道该等它上线。
+      transcriptReadOnly: false,
     },
     {
       given: "设备已移除",
       session: { ...remote, online: false, deviceRemoved: true },
       reason: "This session's device was removed.",
+      transcriptReadOnly: true,
     },
     {
       given: "只读的会话",
       session: remote,
       readOnly: true,
       reason: "This session is read-only.",
+      transcriptReadOnly: true,
     },
   ])(
     "Given $given, When 渲染, Then 交给插件的原因与之相符",
-    ({ session, readOnly, reason }) => {
+    ({ session, readOnly, reason, transcriptReadOnly }) => {
       resetStore();
       mockSessionStore.session = makeSession(session);
 
@@ -6952,7 +6961,7 @@ describe("ChatPanel · 界面插件此刻能不能发消息", () => {
 
       expect(reasonShown()).toBe(reason);
       expect(componentMocks.chatTranscriptProps.at(-1)?.readOnly).toBe(
-        reason !== undefined,
+        transcriptReadOnly,
       );
     },
   );

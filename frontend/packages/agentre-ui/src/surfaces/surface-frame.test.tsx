@@ -13,6 +13,8 @@ import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../i18n";
 import {
   MAX_SURFACE_CALL_ARGS_BYTES,
   MAX_SURFACE_CALL_MESSAGE_BYTES,
+  MAX_SURFACE_CALL_WINDOW_BYTES,
+  MAX_SURFACE_CALL_WINDOW_MESSAGES,
   MAX_SURFACE_MESSAGE_LENGTH,
   MAX_SURFACE_OPEN_CALLS,
   MAX_SURFACE_TEXT_BYTES,
@@ -112,6 +114,10 @@ function setup(props: Partial<SurfaceFrameProps> = {}) {
             | { data?: { reason?: string } }
             | undefined;
           return error?.data?.reason;
+        },
+        get message() {
+          const error = answerTo(id)?.error as { message?: string } | undefined;
+          return error?.message;
         },
       };
     },
@@ -485,6 +491,8 @@ describe("SurfaceFrame plugin calls", () => {
     expect(opened.result).toEqual({
       callId: "c1",
       maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES,
+      windowBytes: MAX_SURFACE_CALL_WINDOW_BYTES,
+      windowMessages: MAX_SURFACE_CALL_WINDOW_MESSAGES,
     });
     expect(onOpenCallCountChange).toHaveBeenLastCalledWith(1);
 
@@ -572,6 +580,34 @@ describe("SurfaceFrame plugin calls", () => {
     for (let i = 1; i < MAX_SURFACE_OPEN_CALLS; i++) await open(`c${i}`);
     expect((await open("one-more")).reason).toBe("too_many_calls");
     expect(onOpenCall).toHaveBeenCalledTimes(MAX_SURFACE_OPEN_CALLS);
+  });
+
+  it("explains a refused call in a sentence for the reader, next to its reason code", async () => {
+    const page = setup({ onOpenCall: () => fakeCall().handle });
+    const params = { callId: "c1", tool: "t" };
+    await page.request("surface/call-open", params);
+    expect(await page.request("surface/call-open", params)).toMatchObject({
+      reason: "duplicate_call",
+      message: "Duplicate call ID",
+    });
+    expect(
+      await page.request("surface/call-open", {
+        callId: "c2",
+        tool: "t",
+        options: { delivery: "latest" },
+      }),
+    ).toMatchObject({
+      reason: "unsupported_option",
+      message: "Unsupported call option",
+    });
+
+    page.update({ readOnly: true });
+    expect(
+      await page.request("surface/call-open", { callId: "c3", tool: "t" }),
+    ).toMatchObject({
+      reason: "session_read_only",
+      message: "This conversation is read-only",
+    });
   });
 
   it("closes open calls when the segment goes away or the page starts over", async () => {

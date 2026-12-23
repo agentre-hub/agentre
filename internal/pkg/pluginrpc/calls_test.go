@@ -730,7 +730,13 @@ func TestRemoteCall_LimitsAndDuplicatesPerConnection(t *testing.T) {
 	for _, call := range open {
 		call.End(plugingate.CallCanceled)
 	}
-	again := openRemote(t, client, "box", waiting("again"))
+	// 设备收到结束之后才腾出名额，刚结束就打开可能还会撞上限。
+	var again plugingate.Call
+	require.Eventually(t, func() bool {
+		call, err := client.OpenCall(context.Background(), "box", waiting("again"))
+		again = call
+		return err == nil
+	}, 10*time.Second, time.Millisecond)
 	time.Sleep(200 * time.Millisecond)
 	assert.Zero(t, d.released.Load(), "还有调用打开时不归还")
 	again.End(plugingate.CallCanceled)

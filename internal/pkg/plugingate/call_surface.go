@@ -12,14 +12,15 @@ import (
 )
 
 // openSurfaceCall 为界面插件打开一次调用。会话空闲与否、它的 agent 有没有授权都不影响。
-func (g *Gate) openSurfaceCall(ctx context.Context, req OpenCallRequest) (Call, error) {
+func (g *Gate) openSurfaceCall(ctx context.Context, rec *callRecord) (Call, error) {
+	req := rec.OpenCallRequest
 	if err := checkSurfaceArguments(req.Arguments); err != nil {
 		return nil, err
 	}
 	if err := g.checkSurfaceSession(ctx, req.ConversationID); err != nil {
 		return nil, err
 	}
-	grant, err := g.surfaceGrant(ctx, req)
+	grant, err := g.surfaceGrant(ctx, rec)
 	if err != nil {
 		return nil, err
 	}
@@ -52,11 +53,12 @@ func (g *Gate) openSurfaceCall(ctx context.Context, req OpenCallRequest) (Call, 
 // 能相信是因为只有执行端可以这样打开（pluginrpc 按连接的身份核对），它们本来就能替 agent 转来工具调用。
 // 其余按本机现在的定义重新核对：插件固定在这里、已启用、工具没有关闭，以及工具能否由界面调用。
 // 设备上报的工具不带 AppHidden，两台设备上的定义到达也有先后，那台设备的判断可能是旧的。
-func (g *Gate) openPinnedCall(ctx context.Context, req OpenCallRequest) (Call, error) {
+func (g *Gate) openPinnedCall(ctx context.Context, rec *callRecord) (Call, error) {
+	req := rec.OpenCallRequest
 	if err := checkSurfaceArguments(req.Arguments); err != nil {
 		return nil, err
 	}
-	grant, err := g.surfaceGrant(ctx, req)
+	grant, err := g.surfaceGrant(ctx, rec)
 	if err != nil {
 		return nil, err
 	}
@@ -77,15 +79,16 @@ func checkSurfaceArguments(args json.RawMessage) error {
 }
 
 // surfaceGrant 取插件现在的定义，并核对它已启用、工具没有关闭。
-func (g *Gate) surfaceGrant(ctx context.Context, req OpenCallRequest) (PluginGrant, error) {
+func (g *Gate) surfaceGrant(ctx context.Context, rec *callRecord) (PluginGrant, error) {
 	if g.grants == nil {
 		return PluginGrant{}, refuse(CallUnavailable, "插件当前不可用")
 	}
-	grant, ok, err := g.grants.Get(ctx, req.PluginSyncID)
+	grant, ok, err := g.grants.Get(ctx, rec.PluginSyncID)
 	if err != nil {
 		return PluginGrant{}, &CallError{Code: CallUnavailable, Message: "插件当前不可用", cause: err}
 	}
-	if refused := surfaceGrantRefusal(grant, ok, req.Tool); refused != nil {
+	rec.pluginVersion = grant.Version
+	if refused := surfaceGrantRefusal(grant, ok, rec.Tool); refused != nil {
 		return PluginGrant{}, refused
 	}
 	return grant, nil

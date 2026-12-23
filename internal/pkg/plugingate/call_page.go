@@ -43,7 +43,8 @@ func PageRefusal(err error) *PageCallResult { return pageErrorResult(err.Error()
 
 // openPageCall 核对页面的来源、授权与版本，再走与 agent 相同的闸门。
 // 只允许调用同一插件；对模型隐藏但对页面可见的工具可以调用。
-func (g *Gate) openPageCall(ctx context.Context, req OpenCallRequest) (Call, error) {
+func (g *Gate) openPageCall(ctx context.Context, rec *callRecord) (Call, error) {
+	req := rec.OpenCallRequest
 	callID := req.Page.CallID
 	if callID == "" {
 		return nil, refuse(CallInvalidArgs, "参数不完整")
@@ -78,6 +79,7 @@ func (g *Gate) openPageCall(ctx context.Context, req OpenCallRequest) (Call, err
 	if err != nil {
 		return nil, &CallError{Code: CallUnavailable, Message: "插件授权读取失败", cause: err}
 	}
+	rec.pluginVersion = grant.Version
 	if !allowed {
 		return nil, refuse(CallDisabled, "已停用")
 	}

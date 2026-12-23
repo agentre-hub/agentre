@@ -390,7 +390,7 @@ window.addEventListener("message", (event) => {
 });
 ```
 
-The page chooses `callId` (up to 128 characters). A successful answer to `surface/call-open` only means that the call was handed on; a refused click or an unknown tool is reported by `surface/call-end` as well. Every call ends exactly once:
+The page chooses `callId` (up to 128 characters). A successful answer to `surface/call-open` carries the limits of this call: `maxMessageBytes` for one message, and `windowBytes` and `windowMessages` for what may be sent but not yet acknowledged. Read them instead of hard-coding the numbers; they may change. The answer only means that the call was handed on; a refused click or an unknown tool is reported by `surface/call-end` as well. Every call ends exactly once:
 
 - `{ ok: true, result }`: the tool's MCP result, with `content`, `structuredContent` and `isError`. A tool that reports a failure of its own also ends this way, with `isError: true`.
 - `{ ok: false, error: { kind, message } }`: `message` is a sentence for the reader in their language; decide by `kind`.
@@ -411,6 +411,8 @@ The page chooses `callId` (up to 128 characters). A successful answer to `surfac
 ### Held open: many messages
 
 A tool can stay open and exchange text messages with the page until one side ends it, for example to follow a log or to run a terminal. The page needs nothing new to receive. To send, use `surface/call-send` with `{ callId, type: "text", data }` and wait for its answer before sending the next message; end the call with `surface/call-close` and `{ callId }`. Binary messages are refused with `binary_unsupported`; encode them as text.
+
+A lost connection ends the call and it is not resumed. When the device can be reached again, `surface/state` arrives with `interaction.canSend` back to `true` (it turned `false`, with the reason, when the device went away). The page then decides whether to open the call again and from where to go on.
 
 The tool is an ordinary MCP tool that follows a convention built on progress notifications and one extra tool, so any MCP SDK can implement it:
 

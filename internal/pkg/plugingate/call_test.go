@@ -12,8 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
@@ -547,5 +551,34 @@ func TestAsCallError_KeepsInternalDetailsOutOfTheMessage(t *testing.T) {
 		got := AsCallError(err)
 		assert.NotContains(t, got.Error(), "10.0.0.42")
 		assert.ErrorIs(t, got, err, "原文留给日志")
+	}
+}
+
+func TestOpenCall_LogsThePluginVersionAndTheOutcome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		modes   map[string]string
+		outcome CallCode
+	}{
+		"finished": {outcome: CallResult},
+		"refused":  {modes: map[string]string{"plain": ToolModeOff}, outcome: CallToolOff},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newCallEnv(t)
+			env.grants.Set(env.grant(tc.modes))
+			core, recorded := observer.New(zapcore.InfoLevel)
+			ctx := logger.WithContextLogger(callCtx(t), zap.New(core))
+
+			call, err := env.gate.OpenCall(ctx, request("plain", pluginhosttest.CallArgs{}))
+			if err == nil {
+				<-call.Done()
+			}
+
+			require.Eventually(t, func() bool {
+				return recorded.FilterMessage("plugingate.OpenCall: finished").Len() == 1
+			}, 5*time.Second, 5*time.Millisecond)
+			fields := recorded.FilterMessage("plugingate.OpenCall: finished").All()[0].ContextMap()
+			assert.Equal(t, "1", fields["pluginVersion"])
+			assert.Equal(t, string(tc.outcome), fields["outcome"])
+		})
 	}
 }

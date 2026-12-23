@@ -218,17 +218,18 @@ type CallPinned struct {
 //   - 插件自带页面：核对来源、版本与授权，按档位审批。审批在打开之后进行，拒绝以 isError 的结果结束。
 //   - 别的设备转来的：见 openPinnedCall。
 func (g *Gate) OpenCall(ctx context.Context, req OpenCallRequest) (Call, error) {
-	start := time.Now()
-	call, err := g.openCall(ctx, req, start)
+	rec := &callRecord{OpenCallRequest: req, start: time.Now()}
+	call, err := g.openCall(ctx, rec)
 	if err == nil {
 		return call, nil
 	}
 	refused := AsCallError(err)
-	logCall(ctx, req, start, refused.Code, refused.cause)
+	rec.log(ctx, refused.Code, refused.cause)
 	return nil, refused
 }
 
-func (g *Gate) openCall(ctx context.Context, req OpenCallRequest, start time.Time) (Call, error) {
+func (g *Gate) openCall(ctx context.Context, rec *callRecord) (Call, error) {
+	req := rec.OpenCallRequest
 	if len(req.Options) > 0 {
 		return nil, refuse(CallUnsupportedOption, "不支持这个调用选项")
 	}
@@ -248,11 +249,11 @@ func (g *Gate) openCall(ctx context.Context, req OpenCallRequest, start time.Tim
 	var call Call
 	switch {
 	case req.Page != nil:
-		call, err = g.openPageCall(ctx, req)
+		call, err = g.openPageCall(ctx, rec)
 	case req.Pinned != nil:
-		call, err = g.openPinnedCall(ctx, req)
+		call, err = g.openPinnedCall(ctx, rec)
 	default:
-		call, err = g.openSurfaceCall(ctx, req)
+		call, err = g.openSurfaceCall(ctx, rec)
 	}
 	if err == nil {
 		err = entry.attach(call)
@@ -268,7 +269,7 @@ func (g *Gate) openCall(ctx context.Context, req OpenCallRequest, start time.Tim
 		<-call.Done()
 		entry.release()
 		if end, ok := call.Outcome(); ok && req.Page == nil {
-			logCall(ctx, req, start, end.Reason, nil)
+			rec.log(ctx, end.Reason, nil)
 		}
 	}()
 	return call, nil
@@ -316,17 +317,26 @@ func AsCallError(err error) *CallError {
 	}
 }
 
-func logCall(ctx context.Context, req OpenCallRequest, start time.Time, outcome CallCode, cause error) {
+// callRecord 是一次请求与写日志时要用到的事实。
+type callRecord struct {
+	OpenCallRequest
+	start time.Time
+	// pluginVersion 在读到插件定义之前为空。
+	pluginVersion string
+}
+
+func (r *callRecord) log(ctx context.Context, outcome CallCode, cause error) {
 	fields := []zap.Field{
-		zap.String("pluginSyncId", req.PluginSyncID),
-		zap.String("tool", req.Tool),
-		zap.String("conversationId", req.ConversationID),
-		zap.String("callId", req.CallID),
-		zap.Int64("durationMs", time.Since(start).Milliseconds()),
+		zap.String("pluginSyncId", r.PluginSyncID),
+		zap.String("pluginVersion", r.pluginVersion),
+		zap.String("tool", r.Tool),
+		zap.String("conversationId", r.ConversationID),
+		zap.String("callId", r.CallID),
+		zap.Int64("durationMs", time.Since(r.start).Milliseconds()),
 		zap.String("outcome", string(outcome)),
 	}
-	if req.Surface != nil {
-		fields = append(fields, zap.String("surface", SurfaceClaimKey(req.Surface.Claim)))
+	if r.Surface != nil {
+		fields = append(fields, zap.String("surface", SurfaceClaimKey(r.Surface.Claim)))
 	}
 	if cause != nil {
 		fields = append(fields, zap.Error(cause))

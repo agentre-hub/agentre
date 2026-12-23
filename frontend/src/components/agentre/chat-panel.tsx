@@ -975,7 +975,8 @@ function ChatPanel({
         : session.online === false
           ? t("chatPanel.sendUnavailable.deviceOffline")
           : undefined;
-  const transcriptReadOnly = readOnlyReason !== undefined;
+  // 设备离线不算只读：插件调用照常交给执行端，由它答「设备离线」。
+  const transcriptReadOnly = readOnly || Boolean(session?.deviceRemoved);
 
   const sessionTranscriptPorts = useSessionTranscriptPorts({
     sessionId: session?.id ?? sessionId,

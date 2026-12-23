@@ -27,8 +27,11 @@ import {
   buildSurfaceStateNotification,
   diffSurfaceState,
   MAX_SURFACE_CALL_MESSAGE_BYTES,
+  MAX_SURFACE_CALL_WINDOW_BYTES,
+  MAX_SURFACE_CALL_WINDOW_MESSAGES,
   MAX_SURFACE_OPEN_CALLS,
   parseSurfaceMessage,
+  SURFACE_CALL_ERROR_KEYS,
   SURFACE_PROTOCOL_VERSION,
   type ParsedSurfaceMessage,
   type SurfaceAction,
@@ -42,6 +45,12 @@ import {
 
 const DEFAULT_HEIGHT = 120;
 const NO_CONFIG: Record<string, unknown> = {};
+/** 打开调用时告诉页面的上限，页面不写死。 */
+const CALL_LIMITS = {
+  maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES,
+  windowBytes: MAX_SURFACE_CALL_WINDOW_BYTES,
+  windowMessages: MAX_SURFACE_CALL_WINDOW_MESSAGES,
+};
 
 /** 一次已打开的插件调用。监听在打开后立刻登记；`close` 之后仍要以 `onEnd` 收尾。 */
 export interface SurfaceCallHandle {
@@ -397,7 +406,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     try {
       call = onOpenCall(tool, args, { userActivated });
     } catch {
-      respond.ok({ callId, maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES });
+      respond.ok({ callId, ...CALL_LIMITS });
       post(
         buildSurfaceCallEndNotification(callId, {
           ok: false,
@@ -411,7 +420,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     }
     calls.set(callId, call);
     notifyCallCount();
-    respond.ok({ callId, maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES });
+    respond.ok({ callId, ...CALL_LIMITS });
     call.onMessage((message) => {
       if (calls.get(callId) !== call) return;
       post(buildSurfaceCallMessageNotification(callId, message));
@@ -557,7 +566,23 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     }
   };
 
-  const respondTo = (id: SandboxRpcId | undefined): Responder => {
+  /** 插件调用被拒时给读者的说明；没有对应文案的只有原因码。 */
+  const callRefusalText = (
+    { kind }: ParsedSurfaceMessage,
+    reason: SurfaceRefusal,
+  ): string | undefined => {
+    // 格式就不对的请求认不出是哪一种，但它们的原因码里带文案的都属于插件调用。
+    if (!kind.startsWith("call-") && kind !== "rejected") return undefined;
+    const key = (SURFACE_CALL_ERROR_KEYS as Partial<Record<string, string>>)[
+      reason
+    ];
+    return key && t(key);
+  };
+
+  const respondTo = (
+    id: SandboxRpcId | undefined,
+    request: ParsedSurfaceMessage,
+  ): Responder => {
     const page = pageRef.current;
     const reply = (message: unknown) => {
       if (id !== undefined && pageRef.current === page) post(message);
@@ -565,7 +590,13 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     return {
       ok: (result = {}) => reply(buildJsonRpcResult(id!, result)),
       refuse: (reason, message) =>
-        reply(buildSurfaceRefusal(id!, reason, message)),
+        reply(
+          buildSurfaceRefusal(
+            id!,
+            reason,
+            message ?? callRefusalText(request, reason),
+          ),
+        ),
     };
   };
 
@@ -582,7 +613,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       knownStateRef.current = current;
       // 页面文档里写的是创建时的主题，就绪之前宿主可能已经换过。
       postTheme(theme);
-      respondTo(request.id).ok({
+      respondTo(request.id, request).ok({
         protocolVersion: SURFACE_PROTOCOL_VERSION,
         draft: latest.draft ?? null,
         state: current,
@@ -590,7 +621,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       latest.onReady?.();
       return;
     }
-    handleRequest(request, respondTo(request.id));
+    handleRequest(request, respondTo(request.id, request));
   };
   const handleMessageRef = React.useRef(handleMessage);
   React.useLayoutEffect(() => {

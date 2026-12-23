@@ -284,7 +284,6 @@ export function PeerPanel({
                 messages={messages}
                 // 生成中指示只在对端那一轮真的在跑、且不是停下来等我的时候出现。
                 streaming={turnRunning && !session?.transcript.waitingForInput}
-                readOnly={status !== "ready"}
               />
             </TranscriptPortsProvider>
           </SessionLocationProvider>

@@ -156,6 +156,40 @@ export function usePeerTranscriptPorts({
         new Error("this reply is not available for a remote desktop session"),
       );
 
+    // 转发给会话所在对端设备校验并走同一套工具闸门，不设客户端超时。
+    const callPluginPage = async (
+      input: CallPluginPageInput,
+    ): Promise<CallPluginPageResult> => {
+      const callFP = fingerprint;
+      const callConvId = conversationId;
+      let res: plugin_svc.CallPluginPageResult;
+      try {
+        res = await CallPluginPage(
+          plugin_svc.CallPluginPageInput.createFrom({
+            conversationId: callConvId,
+            pluginSyncId: input.pluginSyncId,
+            callId: input.callId,
+            tool: input.tool,
+            arguments: (input.arguments ?? {}) as unknown as number[],
+            deviceFingerprint: callFP,
+          }),
+        );
+      } catch (error) {
+        throw new Error(localizePluginPageError(error), { cause: error });
+      }
+      if (
+        !mountedRef.current ||
+        activeKeyRef.current.fingerprint !== callFP ||
+        activeKeyRef.current.conversationId !== callConvId
+      ) {
+        throw new Error(localizePluginPageError(new Error("stale")));
+      }
+      return {
+        resultJson: decodePluginPageResultJson(res?.resultJson),
+        isError: Boolean(res?.isError),
+      };
+    };
+
     return {
       ...desktop,
 
@@ -189,42 +223,14 @@ export function usePeerTranscriptPorts({
       surfaces: scopedSurfaces?.port ?? desktop.surfaces,
       surfaceReplies,
       surfaceDrafts,
-      fillComposer: (input) => onFillComposerRef.current?.(input),
-      // 转发给会话所在对端设备校验并走同一套工具闸门，不设客户端超时。
-      callPluginPage: async (
-        input: CallPluginPageInput,
-      ): Promise<CallPluginPageResult> => {
-        const callFP = fingerprint;
-        const callConvId = conversationId;
-        let res: plugin_svc.CallPluginPageResult;
-        try {
-          res = await CallPluginPage(
-            plugin_svc.CallPluginPageInput.createFrom({
-              conversationId: callConvId,
-              pluginSyncId: input.pluginSyncId,
-              callId: input.callId,
-              tool: input.tool,
-              arguments: (input.arguments ?? {}) as unknown as number[],
-              deviceFingerprint: callFP,
-            }),
-          );
-        } catch (error) {
-          throw new Error(localizePluginPageError(error), { cause: error });
-        }
-        if (
-          !mountedRef.current ||
-          activeKeyRef.current.fingerprint !== callFP ||
-          activeKeyRef.current.conversationId !== callConvId
-        ) {
-          throw new Error(localizePluginPageError(new Error("stale")));
-        }
-        return {
-          resultJson: decodePluginPageResultJson(res?.resultJson),
-          isError: Boolean(res?.isError),
-        };
-      },
+      // 还没接入时不能替用户改对端的东西，插件页面因此只能查看。
+      fillComposer: connected
+        ? (input) => onFillComposerRef.current?.(input)
+        : undefined,
+      callPluginPage: connected ? callPluginPage : undefined,
     };
   }, [
+    connected,
     desktop,
     fingerprint,
     conversationId,

@@ -47,6 +47,9 @@ export const MAX_SURFACE_VALUES_BYTES = 64 * 1024;
 export const MAX_SURFACE_TEXT_BYTES = 256 * 1024;
 export const MAX_SURFACE_CALL_ARGS_BYTES = 1024 * 1024;
 export const MAX_SURFACE_CALL_MESSAGE_BYTES = 256 * 1024;
+/** 一次调用未确认内容的上限，字节与条数同时生效；与 `plugingate` 的同名上限一致。 */
+export const MAX_SURFACE_CALL_WINDOW_BYTES = 1024 * 1024;
+export const MAX_SURFACE_CALL_WINDOW_MESSAGES = 16;
 export const MAX_SURFACE_OPEN_CALLS = 8;
 const MAX_CALL_ID_LENGTH = 128;
 

@@ -59,7 +59,7 @@ const reply = {
   text: "8 TB",
 };
 
-function connect(
+function connectPorts(
   lifecycleState: string,
   status: "ready" | "attaching" = "ready",
 ) {
@@ -92,8 +92,11 @@ function connect(
         <MemoryRouter>{children}</MemoryRouter>
       ),
     },
-  ).result.current.surfaceReplies!;
+  ).result.current;
 }
+
+const connect = (...args: Parameters<typeof connectPorts>) =>
+  connectPorts(...args).surfaceReplies!;
 
 const input = { sessionId: PEER_CARD_SESSION_ID, reply };
 
@@ -146,6 +149,16 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
     await expect(port.send(input)).rejects.toThrow(port.unavailableReason);
     expect(PeerRun).not.toHaveBeenCalled();
     expect(PeerSteer).not.toHaveBeenCalled();
+  });
+
+  it("Given the session is not connected, When a plugin page asks for its host, Then it cannot call tools or fill the composer until the connection is back", () => {
+    const waiting = connectPorts("", "attaching");
+    expect(waiting.callPluginPage).toBeUndefined();
+    expect(waiting.fillComposer).toBeUndefined();
+
+    const ready = connectPorts("idle");
+    expect(ready.callPluginPage).toBeDefined();
+    expect(ready.fillComposer).toBeDefined();
   });
 
   it("Given two peer conversations sharing the placeholder sessionId, When saving surface drafts, Then each conversation stays isolated", () => {
