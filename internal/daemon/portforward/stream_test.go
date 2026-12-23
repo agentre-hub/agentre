@@ -818,6 +818,69 @@ func TestStreamCredit_GivenTheUpstreamIsSilent_WhenNothingIsOutstanding_ThenTheS
 	assert.Equal(t, "eof", rec.waitClosed(t).GetReason())
 }
 
+// Given 窗口已满的转发流, When 宿主反复发来相同(或倒退)的累计 ack, Then 每一次 ack 都
+// 刷新静置截止时间,这条流不会在 creditIdleTimeout 之后被误判成 host_gone; 随后补上推进
+// 的 ack, 全部响应体仍然完整到达。
+func TestStreamCredit_GivenRepeatedIdenticalAcks_WhenWindowStaysFull_ThenStreamSurvivesPastIdleTimeout(t *testing.T) {
+	const window = 16 << 10
+	body := patternBody(64 << 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(server.Close)
+	port := serverPort(t, server)
+
+	rec := newRecorder()
+	dial, read, _ := countingDialer()
+	gate := NewHandlers(Options{Repo: declaredRepo(t, port), Dial: dial})
+	streams := NewStreams(StreamOptions{
+		Gate:              gate,
+		Notify:            rec.notify,
+		creditIdleTimeout: 120 * time.Millisecond,
+	})
+	t.Cleanup(streams.CloseAll)
+
+	_, err := streams.Open(context.Background(), &agentrewire.PortForwardOpenRequest{
+		StreamId: "dup-ack", MappingId: int64(port), Method: http.MethodGet, Path: "/big",
+		WindowBytes: window,
+	})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return read.Load() >= window }, 5*time.Second, time.Millisecond)
+
+	// 窗口满着,连续 300ms(远超 120ms 上限)每 30ms 发一次相同的 ConsumedBytes=0 ack:
+	// 每次 ack 都刷新静置上限,流必须保持存活。
+	for i := 0; i < 10; i++ {
+		_, ackErr := streams.Ack(context.Background(), &agentrewire.PortForwardAckRequest{
+			StreamId: "dup-ack", ConsumedBytes: 0,
+		})
+		require.NoError(t, ackErr)
+		time.Sleep(30 * time.Millisecond)
+	}
+	assert.Nil(t, rec.closedEvent(), "重复的累计 ack 也应刷新静置截止时间,不该把流判成 host_gone")
+
+	// 放开消费:补上真正前进的累计 ack,验证剩余字节完整到达。
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				_, _ = streams.Ack(context.Background(), &agentrewire.PortForwardAckRequest{
+					StreamId: "dup-ack", ConsumedBytes: uint64(len(rec.dataBytes())),
+				})
+			}
+		}
+	}()
+
+	closed := rec.waitClosed(t)
+	assert.Equal(t, "eof", closed.GetReason())
+	assert.True(t, bytes.Equal(body, rec.dataBytes()))
+}
+
 // Given 浏览器通过转发入口访问设备上的应用(应用自身做「Origin 主机 == Host」防跨站检查),
 // When 设备把 Host 改写成目标地址, Then 与 public_host 同源的 Origin / Referer 一并改写
 // 成目标地址(Referer 保留路径与查询串),跨站 / null / 端口不匹配 / 缺少 public_host /

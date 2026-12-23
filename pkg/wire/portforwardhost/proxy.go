@@ -37,6 +37,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/flowstream"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
@@ -218,28 +219,14 @@ func (p *Proxy) Close() {
 // 窗口 —— 未被 ack 的量顶到窗口它就停读,压力经内核的 TCP 窗口原路还给被转发的服务。
 type hostStream struct {
 	head chan *agentrewire.PortForwardResponseNotification
-
-	mu    sync.Mutex
-	queue [][]byte
-	end   *agentrewire.PortForwardClosedNotification
-
-	signal chan struct{}
-	done   chan struct{}
-	once   sync.Once
+	rx   *flowstream.Receiver
+	seq  atomic.Uint64
 }
 
 func newHostStream() *hostStream {
 	return &hostStream{
-		head:   make(chan *agentrewire.PortForwardResponseNotification, 1),
-		signal: make(chan struct{}, 1),
-		done:   make(chan struct{}),
-	}
-}
-
-func (s *hostStream) wake() {
-	select {
-	case s.signal <- struct{}{}:
-	default:
+		head: make(chan *agentrewire.PortForwardResponseNotification, 1),
+		rx:   flowstream.NewReceiver(flowstream.Limits{}),
 	}
 }
 
@@ -251,37 +238,25 @@ func (s *hostStream) putHead(head *agentrewire.PortForwardResponseNotification) 
 }
 
 func (s *hostStream) putData(payload []byte) {
-	s.mu.Lock()
-	s.queue = append(s.queue, payload)
-	s.mu.Unlock()
-	s.wake()
+	_ = s.rx.Deliver(s.seq.Add(1), payload)
 }
 
 func (s *hostStream) finish(end *agentrewire.PortForwardClosedNotification) {
-	s.mu.Lock()
-	if s.end == nil {
-		s.end = end
-	}
-	s.mu.Unlock()
-	s.once.Do(func() { close(s.done) })
-	s.wake()
+	s.rx.Close(flowstream.Outcome{
+		Code:    end.GetCode(),
+		Reason:  end.GetReason(),
+		Message: end.GetMessage(),
+	})
 }
 
-// drain 一次取走已经排上的全部块,并报告这条流是不是已经收尾。
-func (s *hostStream) drain() (chunks [][]byte, ended bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	chunks, s.queue = s.queue, nil
-	return chunks, s.end != nil
+func (s *hostStream) closedOutcome() (flowstream.Outcome, bool) {
+	return s.rx.Outcome()
 }
 
-func (s *hostStream) closedInfo() *agentrewire.PortForwardClosedNotification {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.end
+func (s *hostStream) finished() bool {
+	_, ok := s.rx.Outcome()
+	return ok
 }
-
-func (s *hostStream) finished() bool { return s.closedInfo() != nil }
 
 // ---------- 一次请求 ----------
 
@@ -394,14 +369,15 @@ func (p *Proxy) waitHead(
 	select {
 	case head := <-stream.head:
 		return head, noFailure
-	case <-stream.done:
+	case <-stream.rx.Done():
 		// 「先来了头再收尾」的竞态:头是先于任何正文到的,再取一次。
 		select {
 		case head := <-stream.head:
 			return head, noFailure
 		default:
 		}
-		return nil, closedFailureKind(stream.closedInfo())
+		outcome, _ := stream.closedOutcome()
+		return nil, closedFailureKind(outcome)
 	case <-p.conn.Done():
 		return nil, FailureDeviceUnreachable
 	case <-r.Context().Done():
@@ -415,42 +391,41 @@ func (p *Proxy) waitHead(
 func (p *Proxy) pumpDownload(
 	ctx context.Context, streamID string, stream *hostStream, dst io.Writer, flush func(),
 ) {
-	const ackEvery = uint64(windowBytes) / 4
-	var consumed, acked uint64
+	const ackEvery = windowBytes / 4
 	// acking 一旦落下就不再抬起来:设备已经把这条流收掉了,再回 ack 只会又得一个
 	// -32073。它管的只是「还发不发 ack」,收不收场另有出口(见下面那个 return)。
 	acking := true
 	for {
-		chunks, ended := stream.drain()
-		for _, chunk := range chunks {
-			if _, err := dst.Write(chunk); err != nil {
+		msgs, ended := stream.rx.Drain()
+		for _, msg := range msgs {
+			if _, err := dst.Write(msg.Data); err != nil {
 				return
 			}
-			consumed += uint64(len(chunk))
 		}
-		if len(chunks) > 0 {
+		if len(msgs) > 0 {
 			flush()
-			if acking && consumed-acked >= ackEvery {
-				acked = consumed
-				// 累计量,不是增量(纪律 2)。这次调用等的是设备的应答 —— 它跑在
-				// 处理请求的 goroutine 上,不在读循环上,所以等得起。
-				if _, err := wirecall.PortForwardAck(ctx, wirecall.On(p.conn),
-					&agentrewire.PortForwardAckRequest{StreamId: streamID, ConsumedBytes: consumed}); err != nil {
-					// **ack 失败不收场**(纪律 4)。ack 是流控,不是数据通路:这一刻
-					// 手上还压着的字节该不该写给浏览器,与设备收没收到这条 ack 无关。
-					//
-					// 而且被回绝恰恰是正常收尾的必经之路:设备侧先把流从表里摘掉、
-					// 再发 closed(daemon/portforward 的 pump,那个次序是对的),
-					// 所以流一结束,还飞在路上的 ack 一律得 -32073;真链路上收尾通知
-					// 又排在好几兆已发未达的数据帧后面,宿主此刻手上必然还压着一大段。
-					// 就地 return 就是把那一段丢掉 —— 状态码 200、Content-Length 也对、
-					// 正文却短了几百 KB(curl 报 exit 18 / CURLE_PARTIAL_FILE)。
-					//
-					// 别的错都还按老样子收场:那是连接这一层没了,剩下的字节本来也来不了。
-					if !streamAlreadyEnded(err) {
-						return
+			if acking {
+				if ack, ok := stream.rx.AckIf(flowstream.Progress{Bytes: ackEvery}); ok {
+					// 累计量,不是增量(纪律 2)。这次调用等的是设备的应答 —— 它跑在
+					// 处理请求的 goroutine 上,不在读循环上,所以等得起。
+					if _, err := wirecall.PortForwardAck(ctx, wirecall.On(p.conn),
+						&agentrewire.PortForwardAckRequest{StreamId: streamID, ConsumedBytes: uint64(ack.Bytes)}); err != nil {
+						// **ack 失败不收场**(纪律 4)。ack 是流控,不是数据通路:这一刻
+						// 手上还压着的字节该不该写给浏览器,与设备收没收到这条 ack 无关。
+						//
+						// 而且被回绝恰恰是正常收尾的必经之路:设备侧先把流从表里摘掉、
+						// 再发 closed(daemon/portforward 的 pump,那个次序是对的),
+						// 所以流一结束,还飞在路上的 ack 一律得 -32073;真链路上收尾通知
+						// 又排在好几兆已发未达的数据帧后面,宿主此刻手上必然还压着一大段。
+						// 就地 return 就是把那一段丢掉 —— 状态码 200、Content-Length 也对、
+						// 正文却短了几百 KB(curl 报 exit 18 / CURLE_PARTIAL_FILE)。
+						//
+						// 别的错都还按老样子收场:那是连接这一层没了,剩下的字节本来也来不了。
+						if !streamAlreadyEnded(err) {
+							return
+						}
+						acking = false
 					}
-					acking = false
 				}
 			}
 		}
@@ -458,8 +433,8 @@ func (p *Proxy) pumpDownload(
 			return
 		}
 		select {
-		case <-stream.signal:
-		case <-stream.done:
+		case <-stream.rx.Ready():
+		case <-stream.rx.Done():
 		case <-ctx.Done():
 			return
 		case <-p.conn.Done():
@@ -597,8 +572,8 @@ func streamAlreadyEnded(err error) bool {
 
 // closedFailureKind 把一条 closed 通知的 reason token 判成一种失败。按 token 分支,
 // 不按 message 的文本 —— 文案一改就静默失灵。
-func closedFailureKind(end *agentrewire.PortForwardClosedNotification) FailureKind {
-	switch end.GetReason() {
+func closedFailureKind(end flowstream.Outcome) FailureKind {
+	switch end.Reason {
 	case reasonUpstreamError:
 		return FailureUpstreamGone
 	case reasonHostGone, reasonConnClosed:
