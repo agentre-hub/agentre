@@ -100,7 +100,7 @@ func fillEverySummaryGoField(t *testing.T, value reflect.Value) {
 		switch field.Kind() {
 		case reflect.String:
 			field.SetString("value-" + name)
-		case reflect.Int64:
+		case reflect.Int, reflect.Int64:
 			field.SetInt(int64(i) + 1)
 		case reflect.Bool:
 			field.SetBool(true)
@@ -133,6 +133,8 @@ func fillEverySummaryProtoField(t *testing.T, message proto.Message) {
 			reflected.Set(field, protoreflect.ValueOfString("value-"+string(field.Name())))
 		case protoreflect.Int64Kind:
 			reflected.Set(field, protoreflect.ValueOfInt64(int64(i)+1))
+		case protoreflect.Int32Kind:
+			reflected.Set(field, protoreflect.ValueOfInt32(int32(i)+1))
 		case protoreflect.BoolKind:
 			reflected.Set(field, protoreflect.ValueOfBool(true))
 		case protoreflect.MessageKind:

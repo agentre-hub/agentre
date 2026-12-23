@@ -170,6 +170,8 @@ func tsRootTypes() []reflect.Type {
 		reflect.TypeOf(RunResultDoneFrame{}),
 		reflect.TypeOf(AutonomousTurnStartedFrame{}),
 		reflect.TypeOf(TurnStartedFrame{}),
+		reflect.TypeOf(BackgroundWork{}),
+		reflect.TypeOf(BackgroundWorkFrame{}),
 		reflect.TypeOf(UsageWire{}),
 	}
 }
@@ -223,6 +225,7 @@ func tsConstDecls() []tsConstDecl {
 		{"MethodMCPProxy", MethodMCPProxy},
 		{"NotifyAutonomousTurnStarted", NotifyAutonomousTurnStarted},
 		{"NotifyTurnStarted", NotifyTurnStarted},
+		{"NotifyBackgroundWork", NotifyBackgroundWork},
 		{"NotifyAutonomousTurnEvent", NotifyAutonomousTurnEvent},
 		{"NotifyAutonomousTurnDone", NotifyAutonomousTurnDone},
 		{"SessionLifecycleRunning", SessionLifecycleRunning},

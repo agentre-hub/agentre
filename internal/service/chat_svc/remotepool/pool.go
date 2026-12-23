@@ -120,6 +120,29 @@ func (p *Pool) Hold(ctx context.Context, deviceRef devicefp.Carrier) (*remote.Ru
 	if err != nil {
 		return nil, func() {}, err
 	}
+	return p.holdDevice(ctx, deviceID)
+}
+
+// HoldRuntime 与 Hold 相同,但认的是调用方手上的那个 runtime。它的连接已经不在池里时返回
+// ErrRuntimeGone,不另拨一条:那条连接上的东西已经随它一起没了。
+func (p *Pool) HoldRuntime(ctx context.Context, rt *remote.Runtime) (func(), error) {
+	p.mu.Lock()
+	var deviceID int64
+	for id, entry := range p.cache {
+		if entry.runtime == rt {
+			deviceID = id
+			break
+		}
+	}
+	p.mu.Unlock()
+	if deviceID == 0 {
+		return nil, ErrRuntimeGone
+	}
+	_, release, err := p.holdDevice(ctx, deviceID)
+	return release, err
+}
+
+func (p *Pool) holdDevice(ctx context.Context, deviceID int64) (*remote.Runtime, func(), error) {
 	key := p.holdSeq.Add(-1)
 	generation := &Generation{}
 	rt, _, err := p.ForDevice(ctx, deviceID, []int64{key}, generation)

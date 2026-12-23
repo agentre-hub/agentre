@@ -93,6 +93,9 @@ type CtlProxyDeps struct {
 	// Cards 是父转录里子代理卡的写入口:承载一次已绑定 send 的连接断开时,经它给卡收尾
 	// (settleDroppedSend)。nil = 不收尾。
 	Cards *SubagentCardInjector
+	// Work 是 Daemon 级的后台工作账:控制台拥有的会话派出的 agrctl send 算它还在干活的 AI。
+	// 桌面端拥有的会话由桌面端自己算。nil = 不记。
+	Work *SessionWork
 	// Self 是这台 agentred 的设备指纹:账号对端据它把发往本机的通道留在进程内。
 	Self devicefp.Carrier
 	// Relay 是控制台拥有的会话里 agrctl 会话命令的账号对端接线(见 CtlRelay)。

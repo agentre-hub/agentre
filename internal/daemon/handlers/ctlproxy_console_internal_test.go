@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
@@ -169,6 +170,11 @@ func (f *fakeAccount) snapshotStops() []string {
 // 对话 ID 派生:卡片注入方按对话 ID 找在途那一轮。
 func consoleOwnedWith(t *testing.T, turn approvalSink, acct CtlAccount) (*CtlSessions, string, *httptest.Server) {
 	t.Helper()
+	return consoleOwnedWithWork(t, turn, acct, &SessionWork{})
+}
+
+func consoleOwnedWithWork(t *testing.T, turn approvalSink, acct CtlAccount, work *SessionWork) (*CtlSessions, string, *httptest.Server) {
+	t.Helper()
 	rid := runtimeSessionID(ctlTestConversation)
 	c := NewCtlSessions(func() string { return "http://gw" }).WithAnswerAuth(anyCaller)
 	c.bind(rid, "sha256:browser", ctlTestConversation, DesktopCtlSession{}, false)
@@ -178,6 +184,7 @@ func consoleOwnedWith(t *testing.T, turn approvalSink, acct CtlAccount) (*CtlSes
 	h := NewCtlProxyHandler(CtlProxyDeps{
 		Sessions: c, Server: &fakeCtlServer{}, SendBindWait: 50 * time.Millisecond,
 		Cards:   &SubagentCardInjector{Ctl: c},
+		Work:    work,
 		Account: func() (CtlAccount, error) { return acct, nil },
 		Tunnel: func(devicefp.Initiator, string) NotifierPort {
 			t.Error("a console-owned session is never tunneled to a desktop")
@@ -409,6 +416,28 @@ func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildRuns_ThenTheReplyReturn
 	}
 }
 
+// Given 控制台拥有的会话派出一条异步 send When 子会话还在跑 / 跑完
+// Then 父会话记着一个还在干活的 AI,跑完即归零。
+func TestCtlProxy_GivenConsoleOwnedAsyncSend_ThenTheParentCountsAWorkingAgentUntilTheChildEnds(t *testing.T) {
+	tt := bindTurn(t, shellCall("sh-1", bindTestAsyncCommand, false))
+	acct := newFakeAccount()
+	acct.reply = ctlaccount.Reply{ConversationID: consoleChild, Agent: "reviewer", Status: ctlaccount.StatusRunning}
+	acct.hold = make(chan struct{})
+	acct.wait = func(context.Context) (ctlaccount.Reply, error) {
+		return ctlaccount.Reply{ConversationID: consoleChild, Status: ctlaccount.StatusIdle, Text: "LGTM"}, nil
+	}
+	work := &SessionWork{}
+	_, tok, srv := consoleOwnedWithWork(t, tt, acct, work)
+
+	status, got, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok, reviewerAsyncBody)
+	require.Equal(t, http.StatusOK, status, got)
+	assert.Equal(t, bgwork.Counts{Agents: 1}, work.Of(ctlTestConversation))
+
+	close(acct.hold)
+	require.Eventually(t, func() bool { return !work.Of(ctlTestConversation).Any() }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, "completed", agrctlCardStatus(tt, "sh-1"), "the card settles before the parent stops counting it")
+}
+
 // Given 控制台拥有的会话里一条已绑卡的异步 send When 子会话开始等用户输入、随后恢复运行
 // Then 卡片跟着显示等待中、再回到运行中,最后照常收尾(spec 2026-12-04「升级与运行中」
 // 「远端」:表现与本机一致)。
@@ -505,7 +534,8 @@ func TestCtlProxy_GivenConsoleOwnedSendWait_WhenTheConnectionCarryingItDrops_The
 	acct := newFakeAccount()
 	acct.reply = ctlaccount.Reply{ConversationID: consoleChild, Agent: "reviewer", Status: ctlaccount.StatusRunning}
 	acct.hold = make(chan struct{}) // 子会话一直在跑
-	_, tok, srv := consoleOwnedWith(t, tt, acct)
+	work := &SessionWork{}
+	_, tok, srv := consoleOwnedWithWork(t, tt, acct, work)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/ctl/v1/send", strings.NewReader(reviewerWaitBody))
@@ -525,6 +555,7 @@ func TestCtlProxy_GivenConsoleOwnedSendWait_WhenTheConnectionCarryingItDrops_The
 	require.Eventually(t, func() bool { return len(acct.snapshotStops()) == 1 }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, []string{consoleChild}, acct.snapshotStops())
 	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "canceled" }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return !work.Of(ctlTestConversation).Any() }, 5*time.Second, 5*time.Millisecond)
 }
 
 func TestCtlProxy_GivenConsoleOwnedSendWithoutAShellCall_ThenItRunsUnboundAndWaits(t *testing.T) {

@@ -28,7 +28,7 @@ func (r *Runtime) ObserveBackgroundWork(sessionID int64, onChange func(agentrunt
 	}
 	pid := a.pid
 	h.ObserveBackgroundWork(func(items []bgwork.Item) {
-		onChange(agentruntime.BackgroundWork{ProcessID: pid, Items: items})
+		onChange(agentruntime.BackgroundWork{ProcessID: pid, Counts: bgwork.CountOf(items)})
 	})
 	return true
 }

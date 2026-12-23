@@ -24,20 +24,20 @@ type fakeHintSession struct {
 	genErr     error
 }
 
-func (f *fakeHintSession) Close(context.Context) error                             { return nil }
-func (f *fakeHintSession) Terminate(context.Context) error                         { return nil }
-func (f *fakeHintSession) ID() string                                              { return f.id }
+func (f *fakeHintSession) Close(context.Context) error     { return nil }
+func (f *fakeHintSession) Terminate(context.Context) error { return nil }
+func (f *fakeHintSession) ID() string                      { return f.id }
 func (f *fakeHintSession) Stream(context.Context, string, []claudecode.Image) (ccStream, error) {
 	return nil, nil
 }
 func (f *fakeHintSession) RespondToControl(context.Context, string, claudecode.PermissionResult) error {
 	return nil
 }
-func (f *fakeHintSession) Interrupt(context.Context) error             { return nil }
-func (f *fakeHintSession) Kill(context.Context) error                  { return nil }
+func (f *fakeHintSession) Interrupt(context.Context) error                 { return nil }
+func (f *fakeHintSession) Kill(context.Context) error                      { return nil }
 func (f *fakeHintSession) SetPermissionMode(context.Context, string) error { return nil }
-func (f *fakeHintSession) ExitErr() error                              { return nil }
-func (f *fakeHintSession) SessionEvents() <-chan claudecode.Event      { return f.events }
+func (f *fakeHintSession) ExitErr() error                                  { return nil }
+func (f *fakeHintSession) SessionEvents() <-chan claudecode.Event          { return f.events }
 func (f *fakeHintSession) RenameSession(_ context.Context, title string) error {
 	f.renamedTo = title
 	return f.renameErr

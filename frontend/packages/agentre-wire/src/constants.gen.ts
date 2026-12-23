@@ -201,6 +201,12 @@ export const NotifyAutonomousTurnStarted = "runtime.autonomousTurn.started";
  */
 export const NotifyTurnStarted = "runtime.turnStarted";
 
+/**
+ * NotifyBackgroundWork 报一条会话主对话之外还在跑的工作,每次都是完整的当前值。它是
+ * 实时状态而不是转录:不带 seq,也不随补齐重放。
+ */
+export const NotifyBackgroundWork = "runtime.backgroundWork";
+
 export const NotifyAutonomousTurnEvent = "runtime.autonomousTurn.event";
 
 export const NotifyAutonomousTurnDone = "runtime.autonomousTurn.done";

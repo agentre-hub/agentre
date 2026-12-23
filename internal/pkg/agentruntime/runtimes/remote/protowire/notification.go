@@ -45,6 +45,8 @@ func NotificationConversationID(notification *agentrewire.RpcNotification) strin
 		return payload.AutonomousTurnDone.GetConversationId()
 	case *agentrewire.RpcNotification_TurnStarted:
 		return payload.TurnStarted.GetConversationId()
+	case *agentrewire.RpcNotification_BackgroundWork:
+		return payload.BackgroundWork.GetConversationId()
 	default:
 		return ""
 	}
@@ -71,6 +73,8 @@ func NotificationMethod(notification *agentrewire.RpcNotification) string {
 		return wire.NotifyAutonomousTurnDone
 	case *agentrewire.RpcNotification_TurnStarted:
 		return wire.NotifyTurnStarted
+	case *agentrewire.RpcNotification_BackgroundWork:
+		return wire.NotifyBackgroundWork
 	default:
 		return ""
 	}

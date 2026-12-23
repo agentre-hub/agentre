@@ -20,6 +20,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/turnstate"
@@ -135,6 +136,10 @@ const (
 	// 这条会话回到了 running。它只看得到轮次**结束**(NotifyRunResultDone),于是整轮
 	// 里都把这条对话显示成闲着,等它跑完了才承认它刚才忙过。
 	NotifyTurnStarted = "runtime.turnStarted"
+
+	// NotifyBackgroundWork 报一条会话主对话之外还在跑的工作,每次都是完整的当前值。它是
+	// 实时状态而不是转录:不带 seq,也不随补齐重放。
+	NotifyBackgroundWork = "runtime.backgroundWork"
 
 	// MethodMCPProxy 是 daemon → client 的反向请求(request/response):daemon 上的 CLI
 	// 子进程访问内置工具 MCP(org/subagent/group/workflow)时,这些 /mcp/* handler 的真身
@@ -774,6 +779,9 @@ type SessionSummary struct {
 	CarrierFingerprint devicefp.Carrier `json:"carrierFingerprint,omitempty"`
 	// Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。
 	Origin *TurnOrigin `json:"origin,omitempty"`
+	// BackgroundWork 是主对话之外还在跑的工作,与 WaitingForInput 一样应答时现算、永不落库。
+	// nil = 没有。
+	BackgroundWork *BackgroundWork `json:"backgroundWork,omitempty"`
 }
 
 // SessionListParams 是 MethodSessionList 的请求:一页会话。
@@ -925,6 +933,12 @@ func DecodeNotificationParams(method string, params json.RawMessage) (any, error
 		return frame, nil
 	case NotifyTurnStarted:
 		frame := &TurnStartedFrame{}
+		if err := json.Unmarshal(params, frame); err != nil {
+			return nil, err
+		}
+		return frame, nil
+	case NotifyBackgroundWork:
+		frame := &BackgroundWorkFrame{}
 		if err := json.Unmarshal(params, frame); err != nil {
 			return nil, err
 		}
@@ -1266,6 +1280,37 @@ type TurnStartedFrame struct {
 
 // SetSeq 盖上该帧的持久帧序号(见 EventFrame.SetSeq)。
 func (f *TurnStartedFrame) SetSeq(seq int64) { f.Seq = seq }
+
+// BackgroundWorkFrame 见 NotifyBackgroundWork。
+type BackgroundWorkFrame struct {
+	ConversationID string         `json:"conversationId"`
+	Work           BackgroundWork `json:"work"`
+}
+
+// BackgroundWork 是 bgwork.Counts 的线上形状。
+type BackgroundWork struct {
+	// Agents 是还在干活的 AI(子代理、agrctl send 派出的任务):大于 0 时会话算在运行。
+	Agents int `json:"agents,omitempty"`
+	// Commands 是还开着的后台命令,不算运行。
+	Commands int `json:"commands,omitempty"`
+}
+
+// BackgroundWorkOf 把计数编成会话摘要上的那一格;什么都没有时交回 nil。
+func BackgroundWorkOf(c bgwork.Counts) *BackgroundWork {
+	if !c.Any() {
+		return nil
+	}
+	w := BackgroundWork(c)
+	return &w
+}
+
+// Counts 解回计数;nil = 没有。
+func (w *BackgroundWork) Counts() bgwork.Counts {
+	if w == nil {
+		return bgwork.Counts{}
+	}
+	return bgwork.Counts(*w)
+}
 
 // UsageWire mirrors provider.Usage with stable lowerCamelCase tags. provider.Usage
 // has no JSON tags so we wrap it for wire stability(同 event_wire.go 里同名 helper)。

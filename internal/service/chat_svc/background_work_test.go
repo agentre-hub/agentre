@@ -286,9 +286,6 @@ func (f *fakeWorkSource) ObserveBackgroundWork(_ int64, fn func(agentruntime.Bac
 	return true
 }
 
-func agentItem(id string) bgwork.Item   { return bgwork.Item{ID: id, Kind: bgwork.Agent} }
-func commandItem(id string) bgwork.Item { return bgwork.Item{ID: id, Kind: bgwork.Command} }
-
 // Given 会话的进程报出后台工作清单, When 清单变化, Then 应用级事件带着新的数量;只剩命令时
 // 不算有 AI 在干活;数量没变时不重复通知。
 func TestBackgroundWork_ReportedListDrivesTheSessionAndTheAppEvent(t *testing.T) {
@@ -296,10 +293,10 @@ func TestBackgroundWork_ReportedListDrivesTheSessionAndTheAppEvent(t *testing.T)
 	s := &chatSvc{emitter: rec}
 	s.observeBackgroundWork(4, src)
 
-	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("a"), commandItem("c")}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Counts: bgwork.Counts{Agents: 1, Commands: 1}})
 	assert.True(t, s.bgRunningActive(4))
-	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("b"), commandItem("c")}})
-	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{commandItem("c")}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Counts: bgwork.Counts{Agents: 1, Commands: 1}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Counts: bgwork.Counts{Commands: 1}})
 	assert.False(t, s.bgRunningActive(4), "只剩命令")
 	src.report(agentruntime.BackgroundWork{ProcessID: 1})
 
@@ -311,13 +308,13 @@ func TestBackgroundWork_ReportedListDrivesTheSessionAndTheAppEvent(t *testing.T)
 }
 
 // Given 进程自己报清单, Then 它名下的转录卡不再参与判断:漏掉一条完成消息的卡不能让会话一直
-// 显示在跑。不报清单的来源(远程会话,进程身份 0)仍按卡片算。
+// 显示在跑。不会自己报的来源仍按卡片算。
 func TestBackgroundWork_ReportedListOverridesCardsOfThatProcess(t *testing.T) {
 	s, src := &chatSvc{}, &fakeWorkSource{}
 	s.observeBackgroundWork(4, src)
-	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("a")}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Counts: bgwork.Counts{Agents: 1}})
 	s.addProcessBgRunning(4, 1, "tu-a")
-	assert.Equal(t, workCounts{agents: 1}, s.workCounts(4), "同一件工作只算一次")
+	assert.Equal(t, bgwork.Counts{Agents: 1}, s.workCounts(4), "同一件工作只算一次")
 
 	src.report(agentruntime.BackgroundWork{ProcessID: 1})
 	assert.False(t, s.bgRunningActive(4), "卡还停在运行中,以清单为准")
@@ -330,12 +327,12 @@ func TestBackgroundWork_ReportedListOverridesCardsOfThatProcess(t *testing.T) {
 func TestBackgroundWork_OldProcessExitKeepsTheNewOnesList(t *testing.T) {
 	s, src := &chatSvc{}, &fakeWorkSource{}
 	s.observeBackgroundWork(4, src)
-	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{agentItem("old")}})
-	src.report(agentruntime.BackgroundWork{ProcessID: 2, Items: []bgwork.Item{agentItem("new")}})
-	assert.Equal(t, 2, s.workCounts(4).agents)
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Counts: bgwork.Counts{Agents: 1}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 2, Counts: bgwork.Counts{Agents: 1}})
+	assert.Equal(t, 2, s.workCounts(4).Agents)
 
 	s.clearProcessBgRunning(4, 1)
-	assert.Equal(t, 1, s.workCounts(4).agents)
+	assert.Equal(t, 1, s.workCounts(4).Agents)
 }
 
 // Given 一次绑定成卡的 agrctl send, Then 从绑定到子会话交出结果,派出它的会话算有 AI 在干活。
@@ -343,10 +340,10 @@ func TestBackgroundWork_CtlSendCountsUntilItFinishes(t *testing.T) {
 	s := &chatSvc{}
 	w := s.WatchCtlSend(90).(*ctlSendWatch)
 	w.attach(context.Background(), 4, &noopCtlSendSink{})
-	assert.Equal(t, workCounts{agents: 1}, s.workCounts(4))
+	assert.Equal(t, bgwork.Counts{Agents: 1}, s.workCounts(4))
 
 	w.Finish(context.Background(), CtlSendOutcome{Status: CtlSendCanceled})
-	assert.Equal(t, workCounts{}, s.workCounts(4))
+	assert.Equal(t, bgwork.Counts{}, s.workCounts(4))
 }
 
 type noopCtlSendSink struct{}
@@ -369,7 +366,7 @@ func TestCountActiveSessions_IncludesBackgroundAgentsOnce(t *testing.T) {
 	s.addBgRunning(1, "a")
 	s.addBgRunning(2, "b")
 	s.observeBackgroundWork(3, src)
-	src.report(agentruntime.BackgroundWork{ProcessID: 1, Items: []bgwork.Item{commandItem("dev server")}})
+	src.report(agentruntime.BackgroundWork{ProcessID: 1, Counts: bgwork.Counts{Commands: 1}})
 
 	n, err := s.CountActiveSessions(context.Background())
 	assert.NoError(t, err)

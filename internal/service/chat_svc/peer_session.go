@@ -6,6 +6,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/peerstream"
 )
 
@@ -34,9 +35,20 @@ func ResolvePeerConversation(ctx context.Context, conversationID string) (int64,
 // chatSvc,拿不到 NewChat 的构造时机(与 goals() / remotePool() 同一理由)。
 func (s *chatSvc) peerStream() *peerstream.Publisher {
 	s.peerStreamOnce.Do(func() {
-		s.peerStreamImpl = peerstream.New().WithOriginLookup(lookupRegisteredSessionOrigins)
+		s.peerStreamImpl = peerstream.New().
+			WithOriginLookup(lookupRegisteredSessionOrigins).
+			WithBackgroundWork(peerBackgroundWork{s})
 	})
 	return s.peerStreamImpl
+}
+
+// peerBackgroundWork 把会话的后台工作汇总交给对端出口。
+type peerBackgroundWork struct{ s *chatSvc }
+
+func (p peerBackgroundWork) Counts(sessionID int64) bgwork.Counts { return p.s.workCounts(sessionID) }
+
+func (p peerBackgroundWork) SessionsWorkingOutsideTurns(ctx context.Context) (int64, error) {
+	return p.s.countWorkingOutsideTurns(ctx)
 }
 
 func (s *chatSvc) ListPeerSessions(ctx context.Context, params wire.SessionListParams) (*wire.SessionListResult, error) {

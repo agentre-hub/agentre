@@ -132,6 +132,10 @@ type Runtime struct {
 	// 所以必须与 sessions / autoSessions 一起进补齐范围。受 mu 保护。
 	tracked map[int64]struct{}
 
+	// works 是每条会话最近一次的后台工作,见 background_work.go。
+	workMu sync.Mutex
+	works  map[int64]*remoteWork
+
 	// previewSink 是预览帧的呈现出口(即时呈现用,不进转录)。nil = 预览帧就地丢弃,
 	// 见 PreviewSink。只在构造时写,之后只读。
 	previewSink PreviewSink
@@ -266,6 +270,7 @@ var notifyHandlers = map[string]notifyHandler{
 	wire.NotifyAutonomousTurnEvent:   (*Runtime).handleAutonomousTurnEvent,
 	wire.NotifyAutonomousTurnDone:    (*Runtime).handleAutonomousTurnDone,
 	wire.NotifyTurnStarted:           (*Runtime).handleTurnStarted,
+	wire.NotifyBackgroundWork:        (*Runtime).handleBackgroundWork,
 }
 
 // handleTurnStarted 收下「客户端要的这一轮开始了」,不做任何事。

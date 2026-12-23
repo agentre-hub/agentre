@@ -67,6 +67,9 @@ type fullRT struct {
 	// autoFn 提供 AutonomousTurns(sid) 的返回 channel;nil → 立即 close(不转发)。
 	autoFn func(sid int64) <-chan agentruntime.AutonomousTurn
 
+	// workFn 是 ObserveBackgroundWork 的实现;nil → 这个会话没有报后台工作的进程。
+	workFn func(sid int64, onChange func(agentruntime.BackgroundWork)) bool
+
 	steerErr error
 	// steerFn 在 Steer 返回之前跑:模拟 backend 当场消费这条插话。
 	steerFn    func(queuedID string)
@@ -167,6 +170,10 @@ func (r *fullRT) AutonomousTurns(sid int64) <-chan agentruntime.AutonomousTurn {
 		return ch
 	}
 	return fn(sid)
+}
+
+func (r *fullRT) ObserveBackgroundWork(sid int64, onChange func(agentruntime.BackgroundWork)) bool {
+	return r.workFn != nil && r.workFn(sid, onChange)
 }
 
 func (r *fullRT) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {

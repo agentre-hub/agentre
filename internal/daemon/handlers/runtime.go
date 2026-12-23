@@ -79,6 +79,8 @@ type RuntimeDeps struct {
 	// 它必须 Daemon 级:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。nil 时
 	// NewRuntimeHandlers 给这个 handler 自己建一份(单测 / 旧调用)。
 	Processes *AgentProcesses
+	// Work 是 Daemon 级的后台工作账(见 SessionWork)。nil 时这个 handler 自己建一份,同上。
+	Work *SessionWork
 	// Sessions 是会话生命周期的写入口,同样 Daemon 级。它落的那一行是重连客户端
 	// 拿会话清单的唯一来源,也是 daemon 启动时把非终态会话标成中断(R10)的对象。
 	Sessions SessionLifecyclePort
@@ -226,6 +228,7 @@ type RuntimeHandlers struct {
 	// procs 是 deps.Processes(没注入时这个 handler 自己一份):任务归属、进程退出收尾、每个
 	// 进程的自主续轮转发去重,见 AgentProcesses。
 	procs *AgentProcesses
+	work  *SessionWork
 	// piHooks 仅由单测经 export_test.go 注入，用于在 Pi 交棒竞态窗口确定性停放协程。
 	piHooks piHandoverHooks
 }
@@ -672,6 +675,9 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 	if deps.Processes == nil {
 		deps.Processes = &AgentProcesses{}
 	}
+	if deps.Work == nil {
+		deps.Work = &SessionWork{NotifyFor: deps.NotifyFor}
+	}
 	h := &RuntimeHandlers{
 		deps:           deps,
 		sessions:       map[int64]*runtimeSession{},
@@ -680,6 +686,7 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 		disconnectDone: make(chan struct{}),
 		shutdownDone:   make(chan struct{}),
 		procs:          deps.Processes,
+		work:           deps.Work,
 	}
 	h.sessionTokens = agentruntime.NewSessionTokenCache(
 		"handlers.ensureSessionToken",
@@ -1487,6 +1494,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if src, ok := rt.(agentruntime.AutonomousTurnSource); ok {
 		h.startAutonomousFanout(em, src, processIDOf(result))
 	}
+	h.observeBackgroundWork(em, rt)
 	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
 	// 进程,否则随之丢掉。
 	leaseToken := h.claimRunLeases(em.rid)
@@ -1950,6 +1958,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 			removed = h.unregister(rid, owner)
 		}
 		if !interrupted {
+			h.work.flush(em.conversationID)
 			em.emit(origin.doneMethod(), &frame)
 		}
 		h.logFanoutSummary(em, owner, startedAt, removed, count, kindHist, frame)
@@ -2335,6 +2344,7 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, 
 	if src, ok := next.origin.rt.(agentruntime.AutonomousTurnSource); ok {
 		h.startAutonomousFanout(em, src, processIDOf(next.result))
 	}
+	h.observeBackgroundWork(em, next.origin.rt)
 	h.fanout(em, next.owner, next.events, next.result, scribe, next.origin, processHold)
 }
 
@@ -2483,6 +2493,7 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, origin, leftover)
 	if !interrupted {
+		h.work.flush(em.conversationID)
 		em.emit(wire.NotifyAutonomousTurnDone, &frame)
 	}
 	if next != nil {

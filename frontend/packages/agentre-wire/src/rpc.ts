@@ -32,6 +32,7 @@ import {
   RunResultDoneNotificationSchema,
   AutonomousTurnStartedNotificationSchema,
   TurnStartedNotificationSchema,
+  BackgroundWorkNotificationSchema,
 } from "./gen/agentre/wire/wire_pb";
 
 export interface RuntimeEventNotificationFrame {
@@ -193,13 +194,24 @@ export interface AutonomousTurnDoneNotificationFrame extends Omit<
 > {
   case: "autonomousTurnDoneNotification";
 }
+/**
+ * 主对话之外还在跑的工作，总是完整的当前值（0/0 = 没有了）。它没有 seq：不补发，
+ * 对端每次重新接上时重发一遍。
+ */
+export interface BackgroundWorkNotificationFrame {
+  case: "backgroundWorkNotification";
+  conversationId: string;
+  agents: number;
+  commands: number;
+}
 export type RpcNotificationBody =
   | RuntimeEventNotificationFrame
   | RunResultDoneNotificationFrame
   | AutonomousTurnStartedNotificationFrame
   | AutonomousTurnEventNotificationFrame
   | AutonomousTurnDoneNotificationFrame
-  | TurnStartedNotificationFrame;
+  | TurnStartedNotificationFrame
+  | BackgroundWorkNotificationFrame;
 
 export type ProtobufRpcFrame =
   | RpcNotificationFrame
@@ -607,6 +619,17 @@ function encodeNotification(value: RpcNotificationBody) {
       },
     });
   }
+  if (value.case === "backgroundWorkNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "backgroundWork",
+        value: create(BackgroundWorkNotificationSchema, {
+          conversationId: value.conversationId,
+          work: { agents: value.agents, commands: value.commands },
+        }),
+      },
+    });
+  }
   return create(RpcNotificationSchema, {
     payload: {
       case: "autonomousTurnStarted",
@@ -679,6 +702,15 @@ function decodeNotification(
       seq: safeNumber(v.seq, "seq"),
     };
   }
+  if (value.payload.case === "backgroundWork") {
+    const v = value.payload.value;
+    return {
+      case: "backgroundWorkNotification",
+      conversationId: v.conversationId,
+      agents: v.work?.agents ?? 0,
+      commands: v.work?.commands ?? 0,
+    };
+  }
   if (value.payload.case === "autonomousTurnDone") {
     const v = value.payload.value;
     return {
@@ -727,6 +759,7 @@ export const ProtobufRpcCodec = {
       frame.body.case === "runResultDoneNotification" ||
       frame.body.case === "autonomousTurnStartedNotification" ||
       frame.body.case === "turnStartedNotification" ||
+      frame.body.case === "backgroundWorkNotification" ||
       frame.body.case === "autonomousTurnEventNotification" ||
       frame.body.case === "autonomousTurnDoneNotification"
     ) {

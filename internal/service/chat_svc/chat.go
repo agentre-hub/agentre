@@ -425,6 +425,16 @@ func (s *chatSvc) CountActiveSessions(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	outside, err := s.countWorkingOutsideTurns(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return int(n + outside), nil
+}
+
+// countWorkingOutsideTurns 数主对话那一轮已经结束、但还有 AI 在后台干活的会话。
+func (s *chatSvc) countWorkingOutsideTurns(ctx context.Context) (int64, error) {
+	var n int64
 	for _, id := range s.sessionsWithBackgroundAgents() {
 		sess, err := chat_repo.Session().Find(ctx, id)
 		if err != nil {
@@ -434,7 +444,7 @@ func (s *chatSvc) CountActiveSessions(ctx context.Context) (int, error) {
 			n++
 		}
 	}
-	return int(n), nil
+	return n, nil
 }
 
 func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAgentsResponse, error) {
@@ -749,9 +759,9 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 		Title:             sess.Title,
 		Status:            sess.AgentStatus,
 		NeedsAttention:    sess.IsWaitingForUser(),
-		BgRunning:         work.agents > 0,
-		BgAgents:          work.agents,
-		BgCommands:        work.commands,
+		BgRunning:         work.Agents > 0,
+		BgAgents:          work.Agents,
+		BgCommands:        work.Commands,
 		LastMessageAt:     sess.LastMessageAt,
 		LastReadAt:        sess.LastReadAt,
 		Forked:            sess.IsBranch(),
@@ -809,9 +819,9 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			Title:                  sess.Title,
 			AgentStatus:            sess.AgentStatus,
 			NeedsAttention:         sess.IsWaitingForUser(),
-			BgRunning:              work.agents > 0,
-			BgAgents:               work.agents,
-			BgCommands:             work.commands,
+			BgRunning:              work.Agents > 0,
+			BgAgents:               work.Agents,
+			BgCommands:             work.Commands,
 			LastMessageAt:          sess.LastMessageAt,
 			LastReadAt:             sess.LastReadAt,
 			Createtime:             sess.Createtime,

@@ -312,6 +312,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 			},
 		},
 		{name: "autonomous-turn-started", body: AutonomousTurnStartedFrame{ConversationID: sid, Trigger: "auto", TurnToken: 9, Seq: 13}},
+		{name: "background-work", body: BackgroundWorkFrame{ConversationID: sid, Work: BackgroundWork{Agents: 2, Commands: 1}}},
 		// 带未知字段的帧:验证 TS 解码不丢弃。
 		injectUnknown(t, "run-params-extra", RunParams{
 			Backend:          json.RawMessage(`{"backendType":"claudecode"}`),

@@ -243,6 +243,8 @@ func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandl
 				rh.AdoptForPeer(peer, response.GetConversationId(), engine_profile_entity.BackendType(response.GetBackendType()))
 			}
 			d.conns.claimFor(conn, peer, response.GetConversationId())
+			// 后台工作的变化不补发:断线期间错过的,由这里重发的当前值补正。
+			d.work.SendCurrent(peer, response.GetConversationId())
 			return response, nil
 		},
 		Run:                  claimed(d, rh.Run),

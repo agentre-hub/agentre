@@ -912,6 +912,14 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     set {payload = .portForwardRevoked(newValue)}
   }
 
+  public var backgroundWork: Agentre_Wire_BackgroundWorkNotification {
+    get {
+      if case .backgroundWork(let v)? = payload {return v}
+      return Agentre_Wire_BackgroundWorkNotification()
+    }
+    set {payload = .backgroundWork(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Payload: Equatable, Sendable {
@@ -927,6 +935,7 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     case portForwardData(Agentre_Wire_PortForwardDataNotification)
     case portForwardClosed(Agentre_Wire_PortForwardClosedNotification)
     case portForwardRevoked(Agentre_Wire_PortForwardRevokedNotification)
+    case backgroundWork(Agentre_Wire_BackgroundWorkNotification)
 
   }
 
@@ -2201,7 +2210,8 @@ public nonisolated struct Agentre_Wire_SessionCountsResponse: Sendable {
   /// unnarrowed SessionListRequest).
   public var total: Int64 = 0
 
-  /// running is how many are mid-turn right now.
+  /// running is how many have AI at work right now: mid-turn, or with
+  /// background_work.agents > 0 after the turn ended.
   public var running: Int64 = 0
 
   /// waiting is how many are blocked on the user (an approval or a question).
@@ -2332,11 +2342,69 @@ public nonisolated struct Agentre_Wire_SessionSummary: @unchecked Sendable {
   /// Clears the value of `origin`. Subsequent reads from it will return its default value.
   public mutating func clearOrigin() {_uniqueStorage()._origin = nil}
 
+  /// background_work is live state like waiting_for_input: computed when the
+  /// peer answers, never a stored column. Unset = nothing in the background.
+  public var backgroundWork: Agentre_Wire_BackgroundWork {
+    get {_storage._backgroundWork ?? Agentre_Wire_BackgroundWork()}
+    set {_uniqueStorage()._backgroundWork = newValue}
+  }
+  /// Returns true if `backgroundWork` has been explicitly set.
+  public var hasBackgroundWork: Bool {_storage._backgroundWork != nil}
+  /// Clears the value of `backgroundWork`. Subsequent reads from it will return its default value.
+  public mutating func clearBackgroundWork() {_uniqueStorage()._backgroundWork = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// BackgroundWork counts what is still going on in a session besides its main
+/// turn. Counts only: what the work is about stays in the transcript.
+public nonisolated struct Agentre_Wire_BackgroundWork: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// agents are doing AI work (subagents, tasks handed out with `agrctl send`).
+  /// A session with agents > 0 counts as running even when its turn has ended.
+  public var agents: Int32 = 0
+
+  /// commands are background shell commands (a dev server, a long test). They do
+  /// not make a session running.
+  public var commands: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// BackgroundWorkNotification always carries the complete current value, never a
+/// delta. It is live state, not transcript: it has no seq and is not replayed by
+/// session.pull. A lost one is corrected by the next change, by the one the peer
+/// sends when a session is attached, or by SessionSummary.background_work.
+public nonisolated struct Agentre_Wire_BackgroundWorkNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var conversationID: String = String()
+
+  public var work: Agentre_Wire_BackgroundWork {
+    get {_work ?? Agentre_Wire_BackgroundWork()}
+    set {_work = newValue}
+  }
+  /// Returns true if `work` has been explicitly set.
+  public var hasWork: Bool {self._work != nil}
+  /// Clears the value of `work`. Subsequent reads from it will return its default value.
+  public mutating func clearWork() {self._work = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _work: Agentre_Wire_BackgroundWork? = nil
 }
 
 /// ActivityRollup is the counts-only channel behind the account's activity
@@ -10982,7 +11050,7 @@ nonisolated extension Agentre_Wire_RpcFrame: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RpcNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0\u{3}background_work\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11146,6 +11214,19 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
           self.payload = .portForwardRevoked(v)
         }
       }()
+      case 13: try {
+        var v: Agentre_Wire_BackgroundWorkNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .backgroundWork(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .backgroundWork(v)
+        }
+      }()
       default: break
       }
     }
@@ -11204,6 +11285,10 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
     case .portForwardRevoked?: try {
       guard case .portForwardRevoked(let v)? = self.payload else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+    }()
+    case .backgroundWork?: try {
+      guard case .backgroundWork(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
     }()
     case nil: break
     }
@@ -13675,7 +13760,7 @@ nonisolated extension Agentre_Wire_SessionCountsResponse: SwiftProtobuf.Message,
 
 nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{1}title\0\u{3}agent_sync_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}lifecycle_state\0\u{3}waiting_for_input\0\u{3}latest_seq\0\u{3}last_message_at\0\u{3}provider_key\0\u{3}model_key\0\u{3}reasoning_effort\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}carrier_fingerprint\0\u{1}origin\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{1}title\0\u{3}agent_sync_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}lifecycle_state\0\u{3}waiting_for_input\0\u{3}latest_seq\0\u{3}last_message_at\0\u{3}provider_key\0\u{3}model_key\0\u{3}reasoning_effort\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}carrier_fingerprint\0\u{1}origin\0\u{3}background_work\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -13698,6 +13783,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
     var _cliModel: String = String()
     var _carrierFingerprint: String = String()
     var _origin: Agentre_Wire_TurnOrigin? = nil
+    var _backgroundWork: Agentre_Wire_BackgroundWork? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -13728,6 +13814,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
       _cliModel = source._cliModel
       _carrierFingerprint = source._carrierFingerprint
       _origin = source._origin
+      _backgroundWork = source._backgroundWork
     }
   }
 
@@ -13766,6 +13853,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._cliModel) }()
         case 19: try { try decoder.decodeSingularStringField(value: &_storage._carrierFingerprint) }()
         case 20: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
+        case 21: try { try decoder.decodeSingularMessageField(value: &_storage._backgroundWork) }()
         default: break
         }
       }
@@ -13838,6 +13926,9 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
       try { if let v = _storage._origin {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
       } }()
+      try { if let v = _storage._backgroundWork {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13867,10 +13958,85 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
         if _storage._cliModel != rhs_storage._cliModel {return false}
         if _storage._carrierFingerprint != rhs_storage._carrierFingerprint {return false}
         if _storage._origin != rhs_storage._origin {return false}
+        if _storage._backgroundWork != rhs_storage._backgroundWork {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_BackgroundWork: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".BackgroundWork"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agents\0\u{1}commands\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.agents) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.commands) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.agents != 0 {
+      try visitor.visitSingularInt32Field(value: self.agents, fieldNumber: 1)
+    }
+    if self.commands != 0 {
+      try visitor.visitSingularInt32Field(value: self.commands, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_BackgroundWork, rhs: Agentre_Wire_BackgroundWork) -> Bool {
+    if lhs.agents != rhs.agents {return false}
+    if lhs.commands != rhs.commands {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_BackgroundWorkNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".BackgroundWorkNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}work\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._work) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.conversationID.isEmpty {
+      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
+    }
+    try { if let v = self._work {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_BackgroundWorkNotification, rhs: Agentre_Wire_BackgroundWorkNotification) -> Bool {
+    if lhs.conversationID != rhs.conversationID {return false}
+    if lhs._work != rhs._work {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

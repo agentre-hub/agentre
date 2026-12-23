@@ -239,6 +239,7 @@ func (s *chatSvc) watchCatchUpTurns(
 		return false
 	}
 	s.startAutonomousWatcher(sess.ID, 0, be, src)
+	s.observeBackgroundWork(sess.ID, src)
 	return true
 }
 
