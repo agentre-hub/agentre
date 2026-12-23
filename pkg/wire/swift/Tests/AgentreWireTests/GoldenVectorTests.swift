@@ -90,6 +90,7 @@ final class GoldenVectorTests: XCTestCase {
         try checkRuntimeEventPreview()
         try checkRuntimeEventUnsetOneof()
         try checkRpcNotificationAutonomousTurnStarted()
+        try checkRpcNotificationBackgroundWork()
         try checkRpcFrameRequest()
         try checkRpcFrameError()
         try checkRpcFrameUnsetBody()
@@ -339,6 +340,17 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual(started.seq, 13)
             XCTAssertEqual(started.trigger, "auto")
             XCTAssertEqual(started.turnToken, 9)
+        }
+    }
+
+    private func checkRpcNotificationBackgroundWork() throws {
+        try roundTrip("rpc-notification-background-work", Agentre_Wire_RpcNotification.self) {
+            guard case .backgroundWork(let notification)? = $0.payload else {
+                return XCTFail("应是 backgroundWork,实得 \(String(describing: $0.payload))")
+            }
+            XCTAssertEqual(notification.conversationID, "00000000-0000-7000-8000-000000000042")
+            XCTAssertEqual(notification.work.agents, 2)
+            XCTAssertEqual(notification.work.commands, 1)
         }
     }
 
