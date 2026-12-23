@@ -9,7 +9,7 @@ module github.com/agentre-hub/agentre/pkg/pluginspec
 go 1.27.4
 
 require (
-	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0-20261222151641-a1720729bdfa
+	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0-20261223035717-93b615d946a4
 	gopkg.in/yaml.v3 v3.0.1
 )
 
