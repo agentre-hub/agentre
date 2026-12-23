@@ -29,6 +29,8 @@ export interface LifecycleStatusInput {
    * 实时叠加，由 daemon 在应答时现算，永不落库。
    */
   waiting?: boolean;
+  /** 主对话之外还有 AI 在干活（子代理、派出去的任务）；后台命令不算。 */
+  bgRunning?: boolean;
 }
 
 /**
@@ -44,6 +46,8 @@ export interface LifecycleStatusInput {
  *
  *   - **等你处理压过一切**。挡在那儿等你按的那一轮在 daemon 眼里仍是 running，
  *     但用户要看的是「这条在等我」，不是「这条在跑」。
+ *   - **AI 还在干活就是在跑**，不论主对话那一轮是怎么结束的。要另外区分「谁在跑」的
+ *     地方（会话列表的 `computeAttention`）自己收 `bgRunning`，不从这里传。
  *   - **红只留给 `failed`。** 它与 `interrupted` 在 wire 上是两件事（见那一族常量
  *     上的说明）：`failed` 是「上一轮的结局是错误」，会话本身完好，接得回实时流、
  *     发得出下一轮；`interrupted` 是「这条会话此刻接不上」的自锁终态，而 daemon
@@ -59,6 +63,7 @@ export function lifecycleToAgentStatus(
   input: LifecycleStatusInput,
 ): AgentStatus {
   if (input.waiting) return "waiting";
+  if (input.bgRunning) return "running";
   switch (input.lifecycleState) {
     case SessionLifecycle.running:
       return "running";

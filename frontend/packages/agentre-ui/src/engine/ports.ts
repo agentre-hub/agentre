@@ -16,12 +16,26 @@ export type ModelView = {
   modelKey: string;
   modelId: string;
   name: string;
+  /** What the user filled in; 0 = left empty, i.e. follow the model catalogue. */
   contextWindow: number;
+  /**
+   * The length used while `contextWindow` is empty, from the host's current
+   * model catalogue. 0 or missing = unknown. Display only: a host never saves
+   * it. Every list and picker shows `contextWindow || catalogContextWindow`.
+   */
+  catalogContextWindow?: number;
   maxOutput: number;
   textOnly?: boolean;
   enabled: boolean;
   isDefault?: boolean;
 };
+
+/** The context length this model will really be used with; 0 = unknown. */
+export function effectiveContextWindow(
+  model: Pick<ModelView, "contextWindow" | "catalogContextWindow">,
+): number {
+  return model.contextWindow || model.catalogContextWindow || 0;
+}
 
 export type ProviderView = {
   id: EngineID;
@@ -96,9 +110,18 @@ export type DiscoveredModel = {
   id: string;
   name?: string;
   vendor: string;
+  /**
+   * Length from the host's current model catalogue (0 = unknown). Shown and used
+   * as a placeholder, never saved: an imported model is stored empty.
+   */
   contextWindow: number;
   maxOutput: number;
   textOnly?: boolean;
+  /**
+   * `lookupModel` only: false = nothing but `contextWindow` is known about this
+   * name, so max output and image input must not be filled in. Missing = true.
+   */
+  known?: boolean;
 };
 
 export type PreviewModelsDraft = {
@@ -108,6 +131,17 @@ export type PreviewModelsDraft = {
 };
 
 export type CliProbeResult = { path: string; found: boolean };
+
+/** One device's answer to a CLI scan. */
+export type CLIScanDeviceView = {
+  name: string;
+  /** The host's own machine; shown as "this computer" and may carry paths. */
+  isLocal?: boolean;
+  /** offline = not asked; failed = asked but it errored or timed out. */
+  status: "scanned" | "offline" | "failed";
+  /** Only the CLIs that were found. Remote devices never report a path. */
+  clis: { type: string; path?: string }[];
+};
 
 /** One GET /api/auth/providers entry. */
 export type HermesAuthProviderView = {
@@ -377,6 +411,14 @@ export interface EngineSettingsPorts {
    */
   resolveBackendCLIPath?(backendType: string): Promise<CliProbeResult>;
   cancelEngineProfileTest?(requestId: string): Promise<void>;
+  /**
+   * Look for installed CLIs on the account's devices. One device failing is
+   * reported in its own entry and never rejects the whole scan. `localOnly`
+   * limits a host that is itself a device to its own machine; a browser host
+   * has none and ignores it. Missing = the host cannot scan; the panel hides
+   * the entry and never adds profiles by itself.
+   */
+  scanCLIs?(options?: { localOnly?: boolean }): Promise<CLIScanDeviceView[]>;
   createOpenClawEngineProfile?(
     input: EngineProfileInput,
     token: string,

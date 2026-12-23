@@ -333,7 +333,7 @@ type ChatSessionStatusPatch struct {
 	// PermissionMode 可选：只在 CLI 通报 permission mode 变更时填（被动 ExitPlanMode 流程）。
 	// 缺省（omitempty）时前端不动 ChatSessionDetail.permissionMode；带值时直接覆盖。
 	PermissionMode string `json:"permissionMode,omitempty"`
-	// ContextWindow 可选:runtime 探到模型实际窗口大小时填(codex modelContextWindow)。
+	// ContextWindow 可选:后端报出自己的数字,或按供应商模型与模型资料解析出来时填。
 	// 前端按非零值覆盖 ChatSessionDetail.contextWindow;0 = 没探到,保留旧值。
 	ContextWindow int `json:"contextWindow,omitempty"`
 }
@@ -654,6 +654,7 @@ type ChatSessionLite struct {
 	// 两个都要在 Lite 上：ChatSessionDetail 要等「这条会话被打开过」之后才有，侧栏拿不到。
 	AgentID        int64  `json:"agentId"`
 	ProjectID      int64  `json:"projectId"`
+	ExecDeviceID   int64  `json:"execDeviceId"`
 	Title          string `json:"title"`
 	Status         string `json:"status"`
 	NeedsAttention bool   `json:"needsAttention"`
@@ -746,9 +747,8 @@ type ChatSessionDetail struct {
 	LastMessageAt int64 `json:"lastMessageAt"`
 	LastReadAt    int64 `json:"lastReadAt"`
 	Createtime    int64 `json:"createtime"`
-	// ContextWindow 当前 agent 绑定 backend 的主 LLM provider 的上下文窗口（token 数）。
-	// 解析顺序：provider.ContextWindow > 0 → 直接用；否则 cago 内置 catalog 兜底；都没有 → 0
-	// （前端约定 0 时不展示上下文用量条）。
+	// ContextWindow 会话此刻的上下文长度（token 数），先后次序见 resolveContextWindow；
+	// 0 = 不知道，前端不展示上下文用量条。
 	ContextWindow int `json:"contextWindow"`
 	// PermissionMode 是 CLI 后端会话当前模式：claudecode 使用 permission mode，
 	// codex 使用 default / plan collaboration mode 子集。空串是历史兼容值；
@@ -798,6 +798,12 @@ type ChatSessionDetail struct {
 	// 前端据此显示「无」。用 [][]string 而不是结构体切片：嵌套结构会让 wails 给
 	// ChatSessionDetail 生成 convertValues 方法，破坏前端按展开对象构造它的既有写法。
 	CarriedMemory [][]string `json:"carriedMemory"`
+	// UsageInput / UsageOutput / UsageCacheRead 是这条会话至今花掉的 token，取自用量账本、含
+	// 子代理；输入不含命中缓存的部分。全为 0 = 没有记录，前端不显示这一行。摊平成三格的原因
+	// 同 CarriedMemory。
+	UsageInput     int64 `json:"usageInput"`
+	UsageOutput    int64 `json:"usageOutput"`
+	UsageCacheRead int64 `json:"usageCacheRead"`
 	// EngineProfileID / EngineProfileSyncID 是这条会话钉住的引擎配置（spec 2026-11-25 决策 10）：
 	// 本机 id 与账号级同步标识。第一轮发出前（还没钉住）两项都是零值 —— 模型胶囊据此在第一轮
 	// 之后把引擎配置显示为锁定。钉住的配置后来被删时照样给出（会话按它最后的设置继续）。
@@ -1005,6 +1011,9 @@ const (
 	// 多发 N 个 RPC；**搜索时**那个前 5 条的窗口就不够了，得按 agent 各查一遍全量，
 	// 这个 scope 就是为此存在的。AgentID 必须 > 0：0 不是「不限 agent」，recent 才是。
 	SessionScopeAgent SessionIndexScope = "agent"
+	// SessionScopeFiltered 组合筛选（如 ⌘P 按项目 / Agent 标签叠加搜索）：ProjectIDs 与
+	// AgentID（0 = 不限）共同收窄，至少有一维非空。
+	SessionScopeFiltered SessionIndexScope = "filtered"
 )
 
 // ListIndexSessionsRequest 单一会话索引的分页查询。
@@ -1013,6 +1022,8 @@ type ListIndexSessionsRequest struct {
 	Scope SessionIndexScope `json:"scope"`
 	// ProjectID 仅在 Scope=project 时有意义，且必须 > 0：0 走 Scope=free。
 	ProjectID int64 `json:"projectId"`
+	// ProjectIDs 仅在 Scope=filtered 时有意义；含 0 表示包含未挂项目的会话，空 = 不按项目收窄。
+	ProjectIDs []int64 `json:"projectIds"`
 	// DeviceID 仅在 Scope=machine 时有意义。**0 合法**（本机），负数才是漏传 ——
 	// 与 ProjectID 的判据差这一格，因为 0 在那边有专门的 scope，在这边是一台机器。
 	DeviceID int64 `json:"deviceId"`

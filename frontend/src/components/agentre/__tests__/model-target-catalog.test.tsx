@@ -68,6 +68,7 @@ function model(
     modelId: modelKey,
     name: modelKey,
     contextWindow: 128000,
+    catalogContextWindow: 0,
     maxOutput: 8192,
     enabled: true,
     isDefault: false,

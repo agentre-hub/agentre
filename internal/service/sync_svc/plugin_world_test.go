@@ -211,9 +211,9 @@ func (s *worldState) eachPlugin(fn func(p *plugin_entity.Plugin)) {
 	}
 }
 
-func (s *worldState) ClaimForAccount(ctx context.Context, kind string, accountID int64) ([]syncstate_repo.ClaimedRow, error) {
+func (s *worldState) ClaimForAccount(ctx context.Context, kind string, accountID int64, except ...string) ([]syncstate_repo.ClaimedRow, error) {
 	if kind != syncwire.KindPlugin {
-		return s.fakeSyncState.ClaimForAccount(ctx, kind, accountID)
+		return s.fakeSyncState.ClaimForAccount(ctx, kind, accountID, except...)
 	}
 	var out []syncstate_repo.ClaimedRow
 	s.eachPlugin(func(p *plugin_entity.Plugin) {

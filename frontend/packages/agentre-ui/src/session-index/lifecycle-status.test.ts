@@ -21,6 +21,21 @@ describe("lifecycleToAgentStatus", () => {
     );
   });
 
+  it("主对话那一轮结束了、AI 还在后台干活，也是在跑；等你处理仍压过它", () => {
+    for (const lifecycleState of ["idle", "failed", "interrupted"]) {
+      expect(lifecycleToAgentStatus({ lifecycleState, bgRunning: true })).toBe(
+        "running",
+      );
+    }
+    expect(
+      lifecycleToAgentStatus({
+        lifecycleState: "idle",
+        waiting: true,
+        bgRunning: true,
+      }),
+    ).toBe("waiting");
+  });
+
   /**
    * 这个包关于「哪一档算出错」的**唯一**答案，也是这个函数存在的理由。
    *

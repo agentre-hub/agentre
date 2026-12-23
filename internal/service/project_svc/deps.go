@@ -6,6 +6,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo"
+	"github.com/agentre-hub/agentre/internal/service/usage_view_svc"
 )
 
 //go:generate mockgen -source deps.go -destination mock_project_svc/mock_deps.go
@@ -30,6 +32,15 @@ type AgentPort interface {
 	List(ctx context.Context) ([]*agent_entity.Agent, error)
 }
 
+// UsagePort is what Merge needs from the usage ledger: a merged-away project's usage counts
+// under the project that was kept, on this machine's own page and in what it reports.
+type UsagePort interface {
+	// ReassignProject 见 usage_repo.StatsRepo 同名方法，在合并的事务里调用。
+	ReassignProject(ctx context.Context, fromProjectID, toProjectID int64, toSyncID string) error
+	// Reload 让用量页重新读账本。只能在提交之后调用：提交前重读到的还是旧归属。
+	Reload()
+}
+
 // sessionRepoDelegate 生产实现:懒解析 chat_repo.Session(),兼容 bootstrap 接线早于
 // RegisterSession 的时序。
 type sessionRepoDelegate struct{}
@@ -52,3 +63,12 @@ func (agentRepoDelegate) Find(ctx context.Context, id int64) (*agent_entity.Agen
 func (agentRepoDelegate) List(ctx context.Context) ([]*agent_entity.Agent, error) {
 	return agent_repo.Agent().List(ctx)
 }
+
+// usageDelegate 生产实现:懒解析 usage_repo.Stats() 与 usage_view_svc.Default()。
+type usageDelegate struct{}
+
+func (usageDelegate) ReassignProject(ctx context.Context, fromProjectID, toProjectID int64, toSyncID string) error {
+	return usage_repo.Stats().ReassignProject(ctx, fromProjectID, toProjectID, toSyncID)
+}
+
+func (usageDelegate) Reload() { usage_view_svc.Default().Reload() }

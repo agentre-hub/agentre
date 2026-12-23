@@ -3,6 +3,7 @@
 // 纯数据与类型,没有 JSX —— 导航、页面外壳与「施工中」占位都从这一份读。
 
 import {
+  BarChart3,
   Bell,
   Brain,
   Cable,
@@ -43,6 +44,7 @@ export type SettingsPageId =
   | "notifications"
   | "skills-tools"
   | "sync"
+  | "usage"
   | "version-logs";
 
 export const settingsNavSections: SettingsNavSection[] = [
@@ -86,6 +88,7 @@ export const settingsNavSections: SettingsNavSection[] = [
         id: "remote-devices",
         labelKey: "settings.nav.remoteDevices",
       },
+      { icon: BarChart3, id: "usage", labelKey: "settings.nav.usage" },
     ],
   },
   {
@@ -126,6 +129,7 @@ export const underConstructionSettingsPages: Record<
     | "notifications"
     | "skills-tools"
     | "sync"
+    | "usage"
   >,
   {
     descriptionKey: string;

@@ -204,4 +204,14 @@ describe("LostChangeRow 的对象名", () => {
 
     expect(screen.getByText("Plugin · Quill")).toBeInTheDocument();
   });
+
+  it("没能同步的单价说得出是哪个模型或系列的单价，不露出内部的类型名", () => {
+    renderRow({
+      ...overwrittenRow("Work Mac mini"),
+      entityType: "model_price",
+      payloadJSON: JSON.stringify({ provider_key: "relay", name: "claude-*" }),
+    });
+    expect(screen.getByText("Model price · claude-*")).toBeInTheDocument();
+    expect(screen.queryByText(/model_price/)).not.toBeInTheDocument();
+  });
 });

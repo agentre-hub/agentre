@@ -2,6 +2,8 @@ package devicefacts
 
 import (
 	"context"
+	"net"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -64,4 +66,22 @@ func CredentialSlot(e Engine) string {
 		return backendcred.HermesAccount(base)
 	}
 	return ""
+}
+
+// credentialOptional 报一份引擎配置没有凭据能不能跑。Hermes serve 在回环地址上不要求登录,页面里
+// 直接带着会话令牌;要登录的 serve 也可能经隧道出现在回环地址上,那时由开跑时的握手报出来。
+func credentialOptional(e Engine) bool {
+	if e.Runtime != runtimeHermes {
+		return false
+	}
+	base, err := engine_profile_entity.NormalizeHermesURL(e.HermesURL)
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
 }

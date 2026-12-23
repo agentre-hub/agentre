@@ -18,6 +18,7 @@ import transcript from "./transcript.json";
 import sandbox from "./sandbox.json";
 import plugins from "./plugins.json";
 import apps from "./apps.json";
+import usage from "./usage.json";
 
 export default {
   ...automation,
@@ -38,4 +39,5 @@ export default {
   ...sandbox,
   ...plugins,
   ...apps,
+  ...usage,
 };

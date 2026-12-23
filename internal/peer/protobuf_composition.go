@@ -25,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -280,6 +281,7 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 		ActivityRollup: func(ctx context.Context, sinceDay, timeZone string) ([]activityrollup.Bucket, error) {
 			return adapter().ActivityRollup(ctx, sinceDay, timeZone)
 		},
+		UsageRollup: usage_svc.Report().DailyUsage,
 		AttachSession: func(ctx context.Context, params remotewire.SessionAttachParams, subscriber chat_svc.PeerSessionSubscriber) (remotewire.SessionAttachResult, error) {
 			return adapter().AttachPeerSession(ctx, params, subscriber)
 		},

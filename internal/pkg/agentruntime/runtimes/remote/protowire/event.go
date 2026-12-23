@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -172,7 +173,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 			Usage: usageToProto(value.Usage), TotalInputTokens: int32(value.TotalInputTokens), ContextWindow: int32(value.ContextWindow),
 		}}
 	case agentruntime.ContextWindowUpdated:
-		frame.Event = &agentrewire.RuntimeEventNotification_ContextWindowUpdated{ContextWindowUpdated: &agentrewire.ContextWindowUpdated{Tokens: int32(value.Tokens)}}
+		frame.Event = &agentrewire.RuntimeEventNotification_ContextWindowUpdated{ContextWindowUpdated: &agentrewire.ContextWindowUpdated{Tokens: int32(value.Tokens), Model: value.Model}}
 	case agentruntime.CompactBoundary:
 		frame.Event = &agentrewire.RuntimeEventNotification_CompactBoundary{CompactBoundary: &agentrewire.CompactBoundary{PreTokens: int32(value.PreTokens), PostTokens: int32(value.PostTokens), Trigger: value.Trigger, DurationMs: int32(value.DurationMs)}}
 	case agentruntime.RuntimeStatus:
@@ -213,6 +214,15 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{
 			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName,
 			Origin: origin, SurfaceReplies: SurfaceRepliesToProto(value.SurfaceReplies),
+		}}
+	case agentruntime.UsageRecorded:
+		t := value.Entry.Tokens
+		frame.Event = &agentrewire.RuntimeEventNotification_UsageRecorded{UsageRecorded: &agentrewire.UsageRecorded{
+			DedupeId: value.Entry.DedupeID, RecordedAtMs: value.RecordedAtMs, Model: value.Entry.Model, Subagent: value.Entry.Subagent,
+			InputTokens: t.Input, OutputTokens: t.Output, CacheReadTokens: t.CacheRead,
+			CacheWrite_5MTokens: t.CacheWrite5m, CacheWrite_1HTokens: t.CacheWrite1h,
+			AgentSyncId: value.AgentSyncID, ProjectSyncId: value.ProjectSyncID,
+			BackendType: value.BackendType, ProviderKey: value.ProviderKey, ReportedBy: string(value.ReportedBy),
 		}}
 	case agentruntime.UnsupportedRequestNotice:
 		frame.Event = &agentrewire.RuntimeEventNotification_UnsupportedRequestNotice{UnsupportedRequestNotice: &agentrewire.UnsupportedRequestNotice{Purpose: string(value.Purpose)}}
@@ -337,7 +347,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		v := value.UsageUpdate
 		return agentruntime.UsageUpdate{Usage: usageFromProto(v.GetUsage()), TotalInputTokens: int(v.GetTotalInputTokens()), ContextWindow: int(v.GetContextWindow())}, nil
 	case *agentrewire.RuntimeEventNotification_ContextWindowUpdated:
-		return agentruntime.ContextWindowUpdated{Tokens: int(value.ContextWindowUpdated.GetTokens())}, nil
+		return agentruntime.ContextWindowUpdated{Tokens: int(value.ContextWindowUpdated.GetTokens()), Model: value.ContextWindowUpdated.GetModel()}, nil
 	case *agentrewire.RuntimeEventNotification_CompactBoundary:
 		v := value.CompactBoundary
 		return agentruntime.CompactBoundary{PreTokens: int(v.GetPreTokens()), PostTokens: int(v.GetPostTokens()), Trigger: v.GetTrigger(), DurationMs: int(v.GetDurationMs())}, nil
@@ -384,6 +394,16 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return agentruntime.UserMessageEvent{
 			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(),
 			Origin: origin, SurfaceReplies: SurfaceRepliesFromProto(v.GetSurfaceReplies()),
+		}, nil
+	case *agentrewire.RuntimeEventNotification_UsageRecorded:
+		v := value.UsageRecorded
+		return agentruntime.UsageRecorded{
+			Entry: usage.Entry{DedupeID: v.GetDedupeId(), Model: v.GetModel(), Subagent: v.GetSubagent(), Tokens: usage.Tokens{
+				Input: v.GetInputTokens(), Output: v.GetOutputTokens(), CacheRead: v.GetCacheReadTokens(),
+				CacheWrite5m: v.GetCacheWrite_5MTokens(), CacheWrite1h: v.GetCacheWrite_1HTokens(),
+			}},
+			RecordedAtMs: v.GetRecordedAtMs(), AgentSyncID: v.GetAgentSyncId(), ProjectSyncID: v.GetProjectSyncId(),
+			BackendType: v.GetBackendType(), ProviderKey: v.GetProviderKey(), ReportedBy: devicefp.Carrier(v.GetReportedBy()),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_UnsupportedRequestNotice:
 		return agentruntime.UnsupportedRequestNotice{Purpose: agentruntime.UnsupportedRequestPurpose(value.UnsupportedRequestNotice.GetPurpose())}, nil

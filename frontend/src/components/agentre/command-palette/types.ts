@@ -1,8 +1,7 @@
 import type { NavigateFunction } from "react-router-dom";
 
 import type { AgentSlim } from "@/hooks/use-chat-agents";
-
-import type { PaletteMode } from "./mode";
+import type { PaletteMode } from "@/stores/command-palette-store";
 
 // 命令源每个 item 必须有的两条基础字段。具体 source 可以扩展（如 chat-sessions 会带 status / agent 等）。
 export type CommandItemBase = {
@@ -29,8 +28,7 @@ export type OnSelectCtx = {
 // 单个命令源契约：
 //   - id：组标识（cmdk CommandGroup 的 value）。
 //   - heading：分组标题文案。
-//   - activeFirst：条目把需要关注的排在前面，标题右侧据此写「活跃优先」；其余源不写。
-//   - modes：该源在哪些模式下激活（"default" = ⌘P 搜索；"command" = ">" 前缀命令）。
+//   - modes：该源在哪些模式下激活（"find" = ⌘P 查找；"new-chat" = ⌘N 新建对话；"commands" = ⌘K 命令面板）。
 //   - activeFor：可选上下文门 —— 未提供则永远 active；提供时 false 会被 SOURCES.filter 跳过。
 //     用于互斥的命令（选了项目上下文用 "New project chat with"，否则用 "New chat with"）。
 //   - useItems：React hook，返回最终要渲染的 items + loading 状态。
@@ -42,7 +40,6 @@ export type OnSelectCtx = {
 export type CommandSource<T extends CommandItemBase> = {
   id: string;
   heading: string;
-  activeFirst?: boolean;
   modes: readonly PaletteMode[];
   activeFor?: (ctx: { hasProjectContext: boolean }) => boolean;
   useItems: (query?: string) => { items: T[]; loading: boolean };

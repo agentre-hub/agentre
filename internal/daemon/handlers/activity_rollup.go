@@ -3,15 +3,22 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // ActivityDeps 是 ActivityHandlers 的显式构造入参。
 type ActivityDeps struct {
 	// Sessions 读会话行。活跃统计只用得上其中的活动时刻与几个维度标识。
 	Sessions SessionQueryPort
+	// Reporters 报每条会话的用量记在谁名下,会话数沿用同一归属。
+	Reporters SessionReporterPort
+}
+
+// SessionReporterPort 按账本交回每条会话第一笔记账时定下的归属(空 = 本机)。
+type SessionReporterPort interface {
+	FirstReporters(ctx context.Context, conversationIDs []string) (map[string]devicefp.Carrier, error)
 }
 
 // ActivityHandlers 实现活跃统计的纯计数上报。
@@ -39,23 +46,33 @@ func NewActivityHandlers(deps ActivityDeps) *ActivityHandlers {
 //
 // 会话按账号维度读(不限对端):这台机器上的会话本来就都属于这一个账号,而统计是账号
 // 级的。
+//
+// 谁执行谁上报:账本里第一笔记在发起方名下的会话由发起方代报(那时这台机器不在它的账号里),
+// 这里不数。没有任何记录的会话(升级前建的、后端不报用量的)数在这台执行它的机器上。
 func (h *ActivityHandlers) ActivityRollup(ctx context.Context, sinceDay, timeZone string) ([]activityrollup.Bucket, error) {
-	loc := time.UTC
-	if timeZone != "" {
-		if parsed, loadErr := time.LoadLocation(timeZone); loadErr == nil {
-			loc = parsed
-		}
-	}
+	loc := activityrollup.Location(timeZone)
 
 	// 窗口下推到存储:统计按「建立日」分桶,而调用方问的通常只是最近一段 —— 取整张表再
 	// 在 Aggregate 里丢掉窗口外的,就是为一张 30 天的图读三年的会话。
-	rows, err := h.deps.Sessions.ListCreatedSince(ctx, dayStartMillis(sinceDay, loc))
+	rows, err := h.deps.Sessions.ListCreatedSince(ctx, activityrollup.DayStartMillis(sinceDay, loc))
 	if err != nil {
 		return nil, fmt.Errorf("list sessions for activity rollup: %w", err)
 	}
 
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.PeerSessionID
+	}
+	reporters, err := h.deps.Reporters.FirstReporters(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("find who reports sessions for activity rollup: %w", err)
+	}
+
 	items := make([]activityrollup.Activity, 0, len(rows))
 	for _, row := range rows {
+		if reporters[row.PeerSessionID] != "" {
+			continue
+		}
 		// 只摊这七格。标题与 cwd 就在 row 上,不进来 —— 聚合之后再想剔除就晚了。
 		items = append(items, activityrollup.Activity{
 			CreatedAt:     row.Createtime,
@@ -68,18 +85,4 @@ func (h *ActivityHandlers) ActivityRollup(ctx context.Context, sinceDay, timeZon
 		})
 	}
 	return activityrollup.Aggregate(items, loc, sinceDay), nil
-}
-
-// dayStartMillis 把 "YYYY-MM-DD" 折成该时区当天零点的毫秒时刻;空串 / 解不动给 0
-// (不设下界)。少读几条会让统计凭空少一段,而多读一段只是慢一点 —— 分桶那一步照旧
-// 会把窗口外的丢掉。
-func dayStartMillis(day string, loc *time.Location) int64 {
-	if day == "" {
-		return 0
-	}
-	parsed, err := time.ParseInLocation(time.DateOnly, day, loc)
-	if err != nil {
-		return 0
-	}
-	return parsed.UnixMilli()
 }

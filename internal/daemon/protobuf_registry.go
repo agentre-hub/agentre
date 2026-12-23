@@ -546,6 +546,7 @@ func (d *Daemon) daemonSessionPorts() wireinbound.SessionPorts {
 		List:               d.catchup.List,
 		Counts:             d.catchup.Counts,
 		ActivityRollup:     d.activity.ActivityRollup,
+		UsageRollup:        usageReport{db: d.db}.DailyUsage,
 		Pull:               d.catchup.Pull,
 		PendingWaiters:     d.catchup.PendingWaiters,
 		Delete:             d.sessionDelete.Delete,

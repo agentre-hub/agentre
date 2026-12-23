@@ -17,8 +17,9 @@ export function publishBindings(
 }
 
 /**
- * 某个动作此刻生效的和弦：可改绑的取用户绑定（没有就是默认）；固定的永远是默认，
- * 存储里为它们留下的记录不生效。
+ * 某个动作此刻生效的和弦：可改绑的取当前绑定（未挂 Provider 时回退默认；已挂
+ * Provider 但不在表里代表未绑定，返回 undefined）；固定的永远是默认，存储里为
+ * 它们留下的记录不生效。
  */
 export function effectiveChord(
   id: string,
@@ -27,5 +28,6 @@ export function effectiveChord(
   const def = getDef(id);
   if (!def) return undefined;
   if (!def.rebindable) return def.defaultBinding;
-  return bindings?.get(id) ?? def.defaultBinding;
+  if (bindings === null) return def.defaultBinding;
+  return bindings.get(id);
 }

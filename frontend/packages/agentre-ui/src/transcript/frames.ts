@@ -90,6 +90,7 @@ import {
   EventToolUseStart,
   EventImage,
   EventUsage,
+  EventUsageRecorded,
   EventUnrecognizedBlock,
   EventUnsupportedRequestNotice,
   EventUserMessage,
@@ -1165,6 +1166,7 @@ function applyFrame(
     case EventPermissionModeChanged: // → 会话的 permission_mode
     case EventToolUseEnd: // → 新 API 里没有对应 Event
     case EventRetry: // → 桌面端 RetryHandler 明写「只 emit 不落 block」
+    case EventUsageRecorded: // → 用量账本，由宿主在帧入口记账，与每条消息的 token 无关
     case EventOutputActivity: // → 纯计时信号（记首 token），本身没有正文
       // output_activity 按「认得但不落正文」处理 —— 与两个宿主今日的可观察行为一致；
       // 真正的落点（比如首 token 之前的等待呈现）不在归约器里定。
@@ -1515,10 +1517,12 @@ export function reduceSessionState(
         break;
       }
       case EventContextWindowUpdated: {
-        // Tokens=0 是「没探到」（Go 侧 ContextWindowUpdated 的原话），不是
-        // 「窗口为 0」——拿它覆盖已经探到的值会让底栏那条进度条凭空消失。
+        // Tokens=0 且不带模型是什么也没说，不是「窗口为 0」——拿它覆盖已经探到的值会
+        // 让底栏那条进度条凭空消失。带着模型则是「换到这个模型，后端没有它的数字」，
+        // 先前那个作废（Go 侧 ContextWindowUpdated 的约定）。
         const tokens = num(ev, "tokens");
         if (tokens && tokens > 0) st.contextWindow = tokens;
+        else if (str(ev, "model")) st.contextWindow = 0;
         break;
       }
       case EventUsage: {

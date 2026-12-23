@@ -1558,6 +1558,179 @@ func TestSessionRepo_ListIndexPagedKeyword(t *testing.T) {
 		assert.Len(t, rows, 1)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+
+	const wordLikeGroup = "\\(chat_sessions.title LIKE \\? ESCAPE '\\\\' OR agents.name LIKE \\? ESCAPE '\\\\' OR projects.name LIKE \\? ESCAPE '\\\\' " +
+		"OR chat_sessions.conversation_id LIKE \\? ESCAPE '\\\\' OR chat_sessions.provider_session_id LIKE \\? ESCAPE '\\\\'\\)"
+	const wordIDLikeGroup = "\\(chat_sessions.id = \\? OR chat_sessions.title LIKE \\? ESCAPE '\\\\' OR agents.name LIKE \\? ESCAPE '\\\\' OR projects.name LIKE \\? ESCAPE '\\\\' " +
+		"OR chat_sessions.conversation_id LIKE \\? ESCAPE '\\\\' OR chat_sessions.provider_session_id LIKE \\? ESCAPE '\\\\'\\)"
+
+	t.Run("Given two whitespace-separated words, When listing, Then each word forms a parenthesised OR group AND-ed together", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+
+		mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+
+			"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
+			"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
+			"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? "+
+			"AND "+wordLikeGroup+" AND "+wordLikeGroup+" ORDER BY").
+			WithArgs(
+				consts.ACTIVE, chat_entity.SessionPurposeSubagent,
+				"%server%", "%server%", "%server%", "%server%", "%server%",
+				"%codex%", "%codex%", "%codex%", "%codex%", "%codex%",
+				50,
+			).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "title"}).AddRow(int64(71), "shop-server 调试"))
+
+		rows, err := chat_repo.NewSession().ListIndexPaged(ctx,
+			chat_repo.SessionIndexFilter{Keyword: "server codex"}, 0, 50)
+		assert.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, int64(71), rows[0].ID)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given two words where one is a numeric or sess-<id>, When listing, Then only that word adds chat_sessions.id equality inside its own OR group", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			keyword string
+			id      int64
+			like2   string
+		}{
+			{name: "plain integer", keyword: "codex 5530", id: 5530, like2: "%5530%"},
+			{name: "sess prefix", keyword: "codex sess-5530", id: 5530, like2: "%sess-5530%"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx, _, mock := testutils.Database(t)
+
+				mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+
+					"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
+					"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
+					"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? "+
+					"AND "+wordLikeGroup+" AND "+wordIDLikeGroup+" ORDER BY").
+					WithArgs(
+						consts.ACTIVE, chat_entity.SessionPurposeSubagent,
+						"%codex%", "%codex%", "%codex%", "%codex%", "%codex%",
+						tc.id, tc.like2, tc.like2, tc.like2, tc.like2, tc.like2,
+						50,
+					).
+					WillReturnRows(sqlmock.NewRows([]string{"id", "title"}).AddRow(int64(5530), "排查"))
+
+				rows, err := chat_repo.NewSession().ListIndexPaged(ctx,
+					chat_repo.SessionIndexFilter{Keyword: tc.keyword}, 0, 50)
+				assert.NoError(t, err)
+				require.Len(t, rows, 1)
+				assert.Equal(t, int64(5530), rows[0].ID)
+				assert.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	})
+
+	t.Run("Given extra ASCII and full-width spaces around and between words, When listing, Then empty tokens are ignored", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+
+		mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+
+			"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
+			"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
+			"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? "+
+			"AND "+wordLikeGroup+" AND "+wordLikeGroup+" ORDER BY").
+			WithArgs(
+				consts.ACTIVE, chat_entity.SessionPurposeSubagent,
+				"%server%", "%server%", "%server%", "%server%", "%server%",
+				"%codex%", "%codex%", "%codex%", "%codex%", "%codex%",
+				20,
+			).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+		_, err := chat_repo.NewSession().ListIndexPaged(ctx,
+			chat_repo.SessionIndexFilter{Keyword: "\u3000  server \t\u3000  codex  \u3000"}, 0, 20)
+		assert.NoError(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given multi-word keywords containing % or _, When listing, Then each word escapes LIKE wildcards independently", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+
+		mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+
+			"LEFT JOIN agents ON agents.id = chat_sessions.agent_id "+
+			"LEFT JOIN projects ON projects.id = chat_sessions.project_id "+
+			"WHERE chat_sessions.status = \\? AND chat_sessions.purpose <> \\? "+
+			"AND "+wordLikeGroup+" AND "+wordLikeGroup+" ORDER BY").
+			WithArgs(
+				consts.ACTIVE, chat_entity.SessionPurposeSubagent,
+				"%100\\%%", "%100\\%%", "%100\\%%", "%100\\%%", "%100\\%%",
+				"%foo\\_bar%", "%foo\\_bar%", "%foo\\_bar%", "%foo\\_bar%", "%foo\\_bar%",
+				20,
+			).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+		_, err := chat_repo.NewSession().ListIndexPaged(ctx,
+			chat_repo.SessionIndexFilter{Keyword: "100% foo_bar"}, 0, 20)
+		assert.NoError(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given ProjectIDs containing 0, When listing and counting, Then 0 stays in the IN clause for unassigned sessions", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		filter := chat_repo.SessionIndexFilter{ProjectIDs: []int64{0, 7}}
+
+		mock.ExpectQuery("SELECT \\* FROM `chat_sessions` WHERE chat_sessions.project_id IN \\(\\?,\\?\\) AND chat_sessions.status = \\? AND chat_sessions.purpose <> \\? ORDER BY").
+			WithArgs(int64(0), int64(7), consts.ACTIVE, chat_entity.SessionPurposeSubagent, 20).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "project_id"}).AddRow(int64(5), int64(0)))
+		mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` WHERE chat_sessions.project_id IN \\(\\?,\\?\\) AND chat_sessions.status = \\? AND chat_sessions.purpose <> \\?$").
+			WithArgs(int64(0), int64(7), consts.ACTIVE, chat_entity.SessionPurposeSubagent).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+		rows, err := chat_repo.NewSession().ListIndexPaged(ctx, filter, 0, 20)
+		assert.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, int64(0), rows[0].ProjectID)
+
+		n, err := chat_repo.NewSession().CountIndex(ctx, filter)
+		assert.NoError(t, err)
+		assert.Equal(t, int64(1), n)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given ProjectIDs, AgentID and multi-word Keyword together, When listing and counting, Then both use the exact same combined WHERE conditions", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		filter := chat_repo.SessionIndexFilter{
+			ProjectIDs: []int64{7, 8},
+			AgentID:    int64p(42),
+			Keyword:    "server codex",
+		}
+		sharedWhere := "LEFT JOIN agents ON agents.id = chat_sessions.agent_id " +
+			"LEFT JOIN projects ON projects.id = chat_sessions.project_id " +
+			"WHERE chat_sessions.project_id IN \\(\\?,\\?\\) AND chat_sessions.agent_id = \\? " +
+			"AND chat_sessions.status = \\? AND chat_sessions.purpose <> \\? " +
+			"AND " + wordLikeGroup + " AND " + wordLikeGroup
+
+		mock.ExpectQuery("SELECT chat_sessions.\\* FROM `chat_sessions` "+sharedWhere+" ORDER BY").
+			WithArgs(
+				int64(7), int64(8), int64(42),
+				consts.ACTIVE, chat_entity.SessionPurposeSubagent,
+				"%server%", "%server%", "%server%", "%server%", "%server%",
+				"%codex%", "%codex%", "%codex%", "%codex%", "%codex%",
+				50,
+			).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "agent_id", "project_id", "title"}).AddRow(int64(99), int64(42), int64(8), "shop-server"))
+		mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` "+sharedWhere+"$").
+			WithArgs(
+				int64(7), int64(8), int64(42),
+				consts.ACTIVE, chat_entity.SessionPurposeSubagent,
+				"%server%", "%server%", "%server%", "%server%", "%server%",
+				"%codex%", "%codex%", "%codex%", "%codex%", "%codex%",
+			).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+
+		rows, err := chat_repo.NewSession().ListIndexPaged(ctx, filter, 0, 50)
+		assert.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, int64(99), rows[0].ID)
+
+		n, err := chat_repo.NewSession().CountIndex(ctx, filter)
+		assert.NoError(t, err)
+		assert.Equal(t, int64(3), n)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 func TestSessionRepo_CountIndex(t *testing.T) {

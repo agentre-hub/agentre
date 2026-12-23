@@ -23,6 +23,10 @@ type Goal struct {
 	TimeUsedSeconds int    `json:"timeUsedSeconds"`
 	CreatedAt       int64  `json:"createdAt"`
 	UpdatedAt       int64  `json:"updatedAt"`
+	// ProcessID 是跑这个目标的本机进程,Exited 在它退出时关闭;SetGoal 填好,供宿主接住它自己
+	// 开的轮次花掉的用量。0 / nil = 不在本机跑,或 runtime 不报。
+	ProcessID ProcessID       `json:"-"`
+	Exited    <-chan struct{} `json:"-"`
 }
 
 type GoalRequest struct {

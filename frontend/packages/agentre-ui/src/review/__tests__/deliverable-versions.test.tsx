@@ -1604,7 +1604,8 @@ describe("Deliverable versions across rounds (outdated / removed / unchanged)", 
       />,
     );
 
-    // Overview shows pin 1 on th-pin-1 and pin 2 on th-pin-2.
+    // Overview shows pin 1 on th-pin-1 and pin 2 on th-pin-2. The pins need the image URL from
+    // the deliverables request, which can answer after the threads are on screen.
     const ov1 = await waitFor(() => {
       const el = document.querySelector<HTMLElement>(
         '[data-testid="conversation-thread"][data-thread-id="th-pin-1"]',
@@ -1615,12 +1616,12 @@ describe("Deliverable versions across rounds (outdated / removed / unchanged)", 
     const ov2 = document.querySelector<HTMLElement>(
       '[data-testid="conversation-thread"][data-thread-id="th-pin-2"]',
     )!;
-    expect(within(ov1).getByTestId("conversation-image-pin")).toHaveTextContent(
-      "1",
-    );
-    expect(within(ov2).getByTestId("conversation-image-pin")).toHaveTextContent(
-      "2",
-    );
+    expect(
+      await within(ov1).findByTestId("conversation-image-pin"),
+    ).toHaveTextContent("1");
+    expect(
+      await within(ov2).findByTestId("conversation-image-pin"),
+    ).toHaveTextContent("2");
 
     // Switch to Files tab: current pin (th-pin-2) is listed first and keeps pin number "2"; old pin keeps "1".
     fireEvent.click(screen.getByTestId("review-tab-files"));

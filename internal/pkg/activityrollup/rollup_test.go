@@ -152,3 +152,12 @@ func TestAggregate_EmptyDimensionsSurviveAsEmpty(t *testing.T) {
 	assert.Empty(t, got[0].ProjectSyncID)
 	assert.Equal(t, int32(1), got[0].SessionCount)
 }
+
+func TestDayStartMillis_IsLocalMidnightAndUnboundedWhenUnreadable(t *testing.T) {
+	loc := activityrollup.Location("Asia/Shanghai")
+	assert.Equal(t, int64(1787846400000), activityrollup.DayStartMillis("2026-08-28", loc))
+	assert.Zero(t, activityrollup.DayStartMillis("", loc))
+	assert.Zero(t, activityrollup.DayStartMillis("yesterday", loc))
+	assert.Equal(t, time.UTC, activityrollup.Location("Nowhere/Unknown"))
+	assert.Equal(t, time.UTC, activityrollup.Location(""))
+}

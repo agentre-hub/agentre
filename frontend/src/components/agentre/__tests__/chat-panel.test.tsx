@@ -39,6 +39,7 @@ const appMocks = vi.hoisted(() => ({
   EditChatMessage: vi.fn(),
   EnqueueChatMessage: vi.fn(),
   EnsureChatSession: vi.fn(),
+  GenerateChatSessionTitle: vi.fn(),
   GetCCUsage: vi.fn().mockResolvedValue({ reason: "" }),
   GetChatLaunchCommand: vi.fn(),
   ListSessionProcesses: vi.fn(),
@@ -140,6 +141,7 @@ const componentMocks = vi.hoisted(() => ({
   // fork_session 能力位（spec 2026-12-04 决策 5/6）：默认 true（claudecode / builtin
   // 都声明），只有专门验门控的用例才关掉它。
   capsForkSession: true,
+  capsGenerateTitle: false,
   // 新会话设备芯片报上来的派发结果（NewSessionDeviceHost 的 onTarget）；null = 不报。
   effectiveExecTarget: null as null | {
     kind: "local" | "desktop" | "daemon";
@@ -204,11 +206,13 @@ vi.mock("@/hooks/use-project-tree", () => ({
 const mockSessionStore: {
   messages: Array<Record<string, unknown>>;
   session: Record<string, unknown> | null;
+  sessionsById: Map<number, Record<string, unknown>> | null;
   loading: boolean;
   error: string | null;
 } = {
   messages: [],
   session: null,
+  sessionsById: null,
   loading: false,
   error: null,
 };
@@ -219,8 +223,11 @@ const setMessagesSpy = vi.hoisted(() => vi.fn());
 const reloadSpy = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 
 vi.mock("@/hooks/use-chat-session", () => ({
-  useChatSession: () => ({
-    session: mockSessionStore.session,
+  useChatSession: (sessionId?: number) => ({
+    session:
+      sessionId && mockSessionStore.sessionsById
+        ? (mockSessionStore.sessionsById.get(sessionId) ?? null)
+        : mockSessionStore.session,
     messages: mockSessionStore.messages,
     loading: mockSessionStore.loading,
     error: mockSessionStore.error,
@@ -397,7 +404,8 @@ function makeCapsStub(backendType?: string | null) {
       (c === "image_input" && componentMocks.capsImageInput) ||
       (c === "compact" && supportsCompact) ||
       (c === "reasoning_effort" && componentMocks.capsReasoningEffort) ||
-      (c === "fork_session" && componentMocks.capsForkSession),
+      (c === "fork_session" && componentMocks.capsForkSession) ||
+      (c === "generate_title" && componentMocks.capsGenerateTitle),
     permissionModeMeta: {
       allowedModes: componentMocks.capsAllowedModes,
       defaultMode: "default",
@@ -411,7 +419,14 @@ vi.mock("../capability/use-capabilities", () => ({
   useSessionCapabilities: (sessionId?: number | null) => ({
     caps:
       sessionId && sessionId > 0
-        ? makeCapsStub(String(mockSessionStore.session?.backendType ?? ""))
+        ? makeCapsStub(
+            String(
+              (
+                mockSessionStore.sessionsById?.get(sessionId) ??
+                mockSessionStore.session
+              )?.backendType ?? "",
+            ),
+          )
         : null,
   }),
   // useBackendCapabilities 桩 — 新对话(sessionId<=0)按 backendType 拉 caps,
@@ -525,8 +540,11 @@ function resetStore() {
   componentMocks.transcriptRowMessageIds = [];
   mockSessionStore.messages = [];
   mockSessionStore.session = null;
+  mockSessionStore.sessionsById = null;
   mockSessionStore.loading = false;
   mockSessionStore.error = null;
+  componentMocks.capsGenerateTitle = false;
+  appMocks.GenerateChatSessionTitle.mockReset();
   useChatStreamsStore.getState().streams.clear();
   // 本文件考察转录行为,不考察提交粒度:节流窗归零让 append 系立即落库(同步语义)。
   useChatStreamsStore.getState().__setDeltaFlushMs(0);
@@ -4430,6 +4448,20 @@ describe("ChatPanel · 新对话空白态文案", () => {
 });
 
 describe("ChatPanel · Codex collaboration mode", () => {
+  it("reads the open session again when a provider or the model catalogue changes", () => {
+    resetStore();
+    const onConfig: Array<(...args: unknown[]) => void> = [];
+    runtimeMocks.EventsOn.mockImplementation((event, handler) => {
+      if (event === "config:changed" && handler) onConfig.push(handler);
+      return vi.fn();
+    });
+    mockSessionStore.session = makeSession({ id: 42 });
+    render(<ChatPanel sessionId={42} />);
+    reloadSpy.mockClear();
+    act(() => onConfig.forEach((handler) => handler(["llm_provider"])));
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("uses live Codex contextWindow while session detail still has 0", () => {
     resetStore();
     mockSessionStore.session = makeSession({
@@ -8654,5 +8686,102 @@ describe("ChatPanel transcript visibility when chat page is hidden behind anothe
     );
 
     expect(componentMocks.chatTranscriptProps.at(-1)?.active).toBe(true);
+  });
+});
+
+describe("ChatPanel · active-chat-actions bridge", () => {
+  it("Given two mounted ChatPanels, When registered and one unmounts, Then each registers under its own sessionId, calls real handlers, exposes busy state, and does not churn on streaming", async () => {
+    const { useActiveChatActionsStore } =
+      await import("@/stores/active-chat-actions-store");
+    resetStore();
+    useActiveChatActionsStore.getState().__reset();
+    componentMocks.capsGenerateTitle = true;
+
+    const s1 = makeSession({
+      id: 101,
+      title: "Session One",
+      backendType: "codex",
+    });
+    const s2 = makeSession({
+      id: 202,
+      title: "Session Two",
+      backendType: "openclaw",
+    });
+    mockSessionStore.sessionsById = new Map([
+      [101, s1],
+      [202, s2],
+    ]);
+
+    let resolveTitle!: (value: { title: string }) => void;
+    appMocks.GenerateChatSessionTitle.mockReturnValue(
+      new Promise<{ title: string }>((resolve) => {
+        resolveTitle = resolve;
+      }),
+    );
+
+    const view1 = render(<ChatPanel active sessionId={101} />);
+    const view2 = render(<ChatPanel active={false} sessionId={202} />);
+
+    const entry1 = useActiveChatActionsStore.getState().entries.get(101);
+    const entry2 = useActiveChatActionsStore.getState().entries.get(202);
+    expect(entry1).toBeDefined();
+    expect(entry2).toBeDefined();
+    expect(entry1?.canGenerateTitle).toBe(true);
+    expect(entry1?.canCopyLaunchCommand).toBe(true);
+    expect(entry2?.canCopyLaunchCommand).toBe(false);
+
+    // 流式输出期间不触发桥接 store 写入。
+    const listener = vi.fn();
+    const unsub = useActiveChatActionsStore.subscribe(listener);
+    act(() => {
+      useChatStreamsStore.getState().openStream({
+        name: "stream-101",
+        sessionId: 101,
+        assistantMessageId: 500,
+        streamStartedAt: 1,
+      });
+      useChatStreamsStore.getState().appendLiveText(101, 500, "hello");
+      useChatStreamsStore.getState().appendLiveText(101, 500, " world");
+    });
+    expect(listener).not.toHaveBeenCalled();
+    unsub();
+
+    // rename 走与头部菜单完全相同的重命名弹窗。
+    act(() => {
+      entry1?.rename();
+    });
+    expect(await screen.findByDisplayValue("Session One")).toBeInTheDocument();
+
+    // regenerateTitle 走同一处理函数，在途时暴露 titleRegenerating=true 且防重入。
+    act(() => {
+      entry1?.regenerateTitle();
+    });
+    expect(
+      useActiveChatActionsStore.getState().entries.get(101)?.titleRegenerating,
+    ).toBe(true);
+    act(() => {
+      useActiveChatActionsStore.getState().entries.get(101)?.regenerateTitle();
+    });
+    expect(appMocks.GenerateChatSessionTitle).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveTitle({ title: "Auto Title" });
+      await Promise.resolve();
+    });
+    expect(
+      useActiveChatActionsStore.getState().entries.get(101)?.titleRegenerating,
+    ).toBe(false);
+
+    // 卸载 2 号面板不会移除 1 号的注册。
+    view2.unmount();
+    expect(
+      useActiveChatActionsStore.getState().entries.get(202),
+    ).toBeUndefined();
+    expect(useActiveChatActionsStore.getState().entries.get(101)).toBeDefined();
+
+    view1.unmount();
+    expect(
+      useActiveChatActionsStore.getState().entries.get(101),
+    ).toBeUndefined();
   });
 });

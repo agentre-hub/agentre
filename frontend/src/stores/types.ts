@@ -29,6 +29,8 @@ export type SessionMetaSnapshot = {
   agentName: string;
   agentColor: string;
   projectId?: number;
+  // execDeviceId 是该会话执行的设备 id（paired_agentreds.id；0 = 本机），机器轴分组与定位靠它。
+  execDeviceId?: number;
   title: string;
   lastMessageAt?: number;
   lastReadAt?: number;

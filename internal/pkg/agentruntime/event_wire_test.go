@@ -205,6 +205,7 @@ func TestEvent_RoundTrip(t *testing.T) {
 		// ContextWindowUpdated
 		{"context_window_updated", ContextWindowUpdated{Tokens: 200000}},
 		{"context_window_zero", ContextWindowUpdated{}},
+		{"context_window_none_of_its_own", ContextWindowUpdated{Model: "claude-opus-5-6"}},
 
 		// CompactBoundary
 		{"compact_boundary_manual", CompactBoundary{
@@ -322,6 +323,7 @@ func TestEvent_WireKindMatchesType(t *testing.T) {
 		{EventSubagentModel, SubagentModel{}},
 		{EventRetry, Retry{}},
 		{EventUsage, UsageUpdate{}},
+		{EventUsageRecorded, UsageRecorded{}},
 		{EventContextWindowUpdated, ContextWindowUpdated{}},
 		{EventCompactBoundary, CompactBoundary{}},
 		{EventRuntimeStatus, RuntimeStatus{}},
@@ -357,7 +359,7 @@ func TestUnmarshalEvent_AllKindsCovered(t *testing.T) {
 		PluginPage{}, PluginNotice{},
 		PermissionModeChanged{},
 		SubagentStarted{}, SubagentProgress{}, SubagentDone{}, SubagentModel{},
-		Retry{}, UsageUpdate{}, ContextWindowUpdated{}, CompactBoundary{}, RuntimeStatus{}, PlanUpdated{},
+		Retry{}, UsageUpdate{}, UsageRecorded{}, ContextWindowUpdated{}, CompactBoundary{}, RuntimeStatus{}, PlanUpdated{},
 		Done{}, ErrorEvent{}, UserMessageEvent{}, UnsupportedRequestNotice{}, ModelFallback{},
 	}
 	for _, sp := range specimens {

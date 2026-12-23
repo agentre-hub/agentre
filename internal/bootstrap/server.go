@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/attachment_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_view_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -65,9 +67,19 @@ func InitServer(ctx context.Context) error {
 	initAutomation(svc)
 	initAutomationAccount(syncSvc)
 	initPluginAccount(syncSvc)
+	if c, ok := svc.(server_svc.ModelCatalogClient); ok {
+		initModelCatalog(c)
+	}
+	initAccountUsage(svc)
 	logger.Ctx(ctx).Debug("bootstrap.InitServer: services initialized",
 		zap.Bool("hasServerURL", baseURL != ""))
 	return nil
+}
+
+// initAccountUsage 让「设置 → 用量」的「整个账号」经 server_svc 读账号 server。
+func initAccountUsage(server server_svc.ServerSvc) {
+	client, _ := server.(usage_view_svc.AccountClient)
+	usage_view_svc.SetAccountClient(client)
 }
 
 func initAttachments(ctx context.Context, server server_svc.ServerSvc) {
@@ -127,6 +139,7 @@ var (
 	_ server_svc.AutomationClient      = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReporter   = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReader     = (*replayOnLoginServer)(nil)
+	_ server_svc.ModelCatalogClient    = (*replayOnLoginServer)(nil)
 	_ server_svc.PluginUIClient        = (*replayOnLoginServer)(nil)
 	_ sync_svc.AccountChannelDialer    = (*replayOnLoginServer)(nil)
 )
@@ -376,6 +389,14 @@ func (s *replayOnLoginServer) GetPluginFile(ctx context.Context, sha256Hex strin
 		return nil, errServerCapabilityUnavailable
 	}
 	return c.GetPluginFile(ctx, sha256Hex, maxBytes)
+}
+
+func (s *replayOnLoginServer) FetchModelCatalog(ctx context.Context, revision string) (json.RawMessage, error) {
+	c, ok := s.ServerSvc.(server_svc.ModelCatalogClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.FetchModelCatalog(ctx, revision)
 }
 
 func (s *replayOnLoginServer) DialAccountChannel(ctx context.Context) (<-chan localsync.AccountChannelFrame, error) {

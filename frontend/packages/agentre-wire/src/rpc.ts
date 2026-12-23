@@ -32,6 +32,7 @@ import {
   RunResultDoneNotificationSchema,
   AutonomousTurnStartedNotificationSchema,
   TurnStartedNotificationSchema,
+  BackgroundWorkNotificationSchema,
 } from "./gen/agentre/wire/wire_pb";
 
 export interface RuntimeEventNotificationFrame {
@@ -60,7 +61,12 @@ export interface RuntimeEventNotificationFrame {
         attempt: number;
         max: number;
       }
-    | { case: "contextWindowUpdated"; tokens: number }
+    | {
+        case: "contextWindowUpdated";
+        /** 后端自己报的窗口；0 且带 model = 它没有自己的数字，由读的一方去查。 */
+        tokens: number;
+        model?: string;
+      }
     | {
         case: "compactBoundary";
         preTokens: number;
@@ -122,7 +128,8 @@ export type StructuredRuntimeEvent = {
     | "planUpdated"
     | "unrecognizedBlock"
     | "image"
-    | "unsupportedRequestNotice";
+    | "unsupportedRequestNotice"
+    | "usageRecorded";
 } & Record<string, unknown>;
 
 export interface RpcNotificationFrame {
@@ -198,6 +205,16 @@ export interface AutonomousTurnDoneNotificationFrame extends Omit<
 > {
   case: "autonomousTurnDoneNotification";
 }
+/**
+ * 主对话之外还在跑的工作，总是完整的当前值（0/0 = 没有了）。它没有 seq：不补发，
+ * 对端每次重新接上时重发一遍。
+ */
+export interface BackgroundWorkNotificationFrame {
+  case: "backgroundWorkNotification";
+  conversationId: string;
+  agents: number;
+  commands: number;
+}
 /** 插件调用的三种通知，两个方向相同；往来的约定见 wire.proto 的 PluginCallOpenRequest。 */
 export interface PluginCallMessagesNotificationFrame {
   case: "pluginCallMessagesNotification";
@@ -228,7 +245,8 @@ export type RpcNotificationBody =
   | AutonomousTurnStartedNotificationFrame
   | AutonomousTurnEventNotificationFrame
   | AutonomousTurnDoneNotificationFrame
-  | TurnStartedNotificationFrame;
+  | TurnStartedNotificationFrame
+  | BackgroundWorkNotificationFrame;
 
 export type ProtobufRpcFrame =
   | RpcNotificationFrame
@@ -368,7 +386,37 @@ function encodeStructuredEvent(event: StructuredRuntimeEvent) {
         case: event.case,
         value: create(pb.UnsupportedRequestNoticeSchema, event as never),
       };
+    case "usageRecorded":
+      return {
+        case: event.case,
+        value: create(pb.UsageRecordedSchema, {
+          ...event,
+          ...mapFields(event, usageRecordedInt64Fields, (value) =>
+            BigInt((value as number | undefined) ?? 0),
+          ),
+        } as never),
+      };
   }
+}
+
+/** `UsageRecorded` 里的 int64 字段：wire 上是 bigint，本包的事件形态一律用 number。 */
+const usageRecordedInt64Fields = [
+  "recordedAtMs",
+  "inputTokens",
+  "outputTokens",
+  "cacheReadTokens",
+  "cacheWrite5mTokens",
+  "cacheWrite1hTokens",
+] as const;
+
+function mapFields(
+  fields: Record<string, unknown>,
+  names: readonly string[],
+  convert: (value: unknown, name: string) => unknown,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    names.map((name) => [name, convert(fields[name], name)]),
+  );
 }
 
 function plainProto(value: unknown): unknown {
@@ -492,7 +540,11 @@ function decodeRuntimeEvent(
       };
       break;
     case "contextWindowUpdated":
-      decodedEvent = { case: event.case, tokens: event.value.tokens };
+      decodedEvent = {
+        case: event.case,
+        tokens: event.value.tokens,
+        model: event.value.model,
+      };
       break;
     case "compactBoundary":
       decodedEvent = {
@@ -565,6 +617,13 @@ function decodeRuntimeEvent(
           fields.resolvedAtMs as bigint,
           "resolved_at_ms",
         );
+      } else if (event.case === "usageRecorded") {
+        Object.assign(
+          fields,
+          mapFields(fields, usageRecordedInt64Fields, (value, name) =>
+            safeNumber(value as bigint, name),
+          ),
+        );
       }
       decodedEvent = {
         case: event.case,
@@ -635,6 +694,17 @@ function encodeNotification(value: RpcNotificationBody) {
         value: create(TurnStartedNotificationSchema, {
           conversationId: value.conversationId,
           seq: BigInt(value.seq),
+        }),
+      },
+    });
+  }
+  if (value.case === "backgroundWorkNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "backgroundWork",
+        value: create(BackgroundWorkNotificationSchema, {
+          conversationId: value.conversationId,
+          work: { agents: value.agents, commands: value.commands },
         }),
       },
     });
@@ -749,6 +819,15 @@ function decodeNotification(
       seq: safeNumber(v.seq, "seq"),
     };
   }
+  if (value.payload.case === "backgroundWork") {
+    const v = value.payload.value;
+    return {
+      case: "backgroundWorkNotification",
+      conversationId: v.conversationId,
+      agents: v.work?.agents ?? 0,
+      commands: v.work?.commands ?? 0,
+    };
+  }
   if (value.payload.case === "autonomousTurnDone") {
     const v = value.payload.value;
     return {
@@ -830,6 +909,7 @@ export const ProtobufRpcCodec = {
       frame.body.case === "runResultDoneNotification" ||
       frame.body.case === "autonomousTurnStartedNotification" ||
       frame.body.case === "turnStartedNotification" ||
+      frame.body.case === "backgroundWorkNotification" ||
       frame.body.case === "autonomousTurnEventNotification" ||
       frame.body.case === "autonomousTurnDoneNotification" ||
       frame.body.case === "pluginCallMessagesNotification" ||

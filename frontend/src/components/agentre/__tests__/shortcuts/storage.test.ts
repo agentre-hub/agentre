@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  PALETTE_COMMANDS_ID,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
+  TAB_REOPEN_ID,
+} from "../../shortcuts/registry";
+import {
   STORAGE_KEY,
   loadShortcutsState,
   saveShortcutsState,
@@ -161,6 +167,71 @@ describe("loadShortcutsState", () => {
       key: "E",
     });
   });
+
+  it.each([
+    [PALETTE_COMMANDS_ID, { mod: "primary", key: "K" }],
+    [SESSION_LOCATE_ID, { mod: "primary-shift", key: "E" }],
+    [SESSION_NEXT_PENDING_ID, { mod: "primary-shift", key: "A" }],
+    [TAB_REOPEN_ID, { mod: "primary-shift", key: "T" }],
+  ] as const)(
+    "Given a saved user override uses the default chord of %s, When loadShortcutsState runs, Then the user override wins and the new action is unbound",
+    (newActionId, conflictingChord) => {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          bindings: { "nav.chat": conflictingChord },
+        }),
+      );
+
+      const state = loadShortcutsState();
+      expect(state.bindings.get("nav.chat")).toEqual(conflictingChord);
+      expect(state.bindings.has(newActionId)).toBe(false);
+    },
+  );
+
+  it("Given a user override takes ⌘K and the user also explicitly rebound palette.commands, Then both overrides load", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        bindings: {
+          "nav.chat": { mod: "primary", key: "K" },
+          [PALETTE_COMMANDS_ID]: { mod: "primary", key: "L" },
+        },
+      }),
+    );
+
+    const state = loadShortcutsState();
+    expect(state.bindings.get("nav.chat")).toEqual({
+      mod: "primary",
+      key: "K",
+    });
+    expect(state.bindings.get(PALETTE_COMMANDS_ID)).toEqual({
+      mod: "primary",
+      key: "L",
+    });
+  });
+
+  it("Given a saved override uses the default chord of an existing action, Then the existing action is not unbound", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        bindings: { "nav.chat": { mod: "primary", key: "D" } },
+      }),
+    );
+
+    const state = loadShortcutsState();
+    expect(state.bindings.get("nav.chat")).toEqual({
+      mod: "primary",
+      key: "D",
+    });
+    expect(state.bindings.get("nav.projects")).toEqual({
+      mod: "primary",
+      key: "D",
+    });
+  });
 });
 
 describe("saveShortcutsState", () => {
@@ -177,5 +248,25 @@ describe("saveShortcutsState", () => {
       "nav.chat": { mod: "primary", key: "K" },
     });
     expect("behavior" in raw).toBe(false);
+  });
+
+  it("does not persist an unbound new action as an override", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        bindings: { "nav.chat": { mod: "primary", key: "K" } },
+      }),
+    );
+
+    const loaded = loadShortcutsState();
+    expect(loaded.bindings.has(PALETTE_COMMANDS_ID)).toBe(false);
+
+    saveShortcutsState(loaded);
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    expect(raw.bindings).toEqual({
+      "nav.chat": { mod: "primary", key: "K" },
+    });
+    expect(PALETTE_COMMANDS_ID in raw.bindings).toBe(false);
   });
 });

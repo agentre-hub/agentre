@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cago-frame/agents/provider"
 	"github.com/gorilla/websocket"
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
@@ -25,7 +24,8 @@ import (
 type fakeSession struct {
 	liveSID   string
 	storedKey string
-	baseline  *provider.Usage
+	baseline  *usagePayload
+	usageErr  error
 
 	createCalls   atomic.Int64
 	resumeCalls   atomic.Int64
@@ -77,8 +77,8 @@ func (f *fakeSession) Resume(_ context.Context, stored string) (string, error) {
 	return f.liveSID, nil
 }
 
-func (f *fakeSession) Usage(context.Context, string) (*provider.Usage, error) {
-	return f.baseline, nil
+func (f *fakeSession) Usage(context.Context, string) (*usagePayload, error) {
+	return f.baseline, f.usageErr
 }
 
 func (f *fakeSession) Submit(_ context.Context, _ /*liveSID*/, text string) error {

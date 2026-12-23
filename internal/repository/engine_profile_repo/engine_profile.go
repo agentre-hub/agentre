@@ -32,6 +32,8 @@ type EngineProfileRepo interface {
 	SetAccountDefault(ctx context.Context, id int64) error
 	// Delete 软删（带 updatetime）。
 	Delete(ctx context.Context, id int64) error
+	// IsUsed 报告有没有成员、部门、会话、看板任务或自动化直接指着这份配置。
+	IsUsed(ctx context.Context, id int64) (bool, error)
 }
 
 var defaultEngineProfile EngineProfileRepo
@@ -117,6 +119,17 @@ func (r *engineProfileRepo) Delete(ctx context.Context, id int64) error {
 			"status":     consts.DELETE,
 			"updatetime": time.Now().UnixMilli(),
 		}).Error
+}
+
+func (r *engineProfileRepo) IsUsed(ctx context.Context, id int64) (bool, error) {
+	var used bool
+	err := db.Ctx(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM agents WHERE engine_profile_id = @id AND status = @active)
+ OR EXISTS (SELECT 1 FROM departments WHERE default_engine_profile_id = @id AND status = @active)
+ OR EXISTS (SELECT 1 FROM chat_sessions WHERE engine_profile_id = @id AND status = @active)
+ OR EXISTS (SELECT 1 FROM issues WHERE engine_profile_id = @id AND status = @active)
+ OR EXISTS (SELECT 1 FROM automations WHERE engine_profile_id = @id AND status = @active)`,
+		map[string]any{"id": id, "active": consts.ACTIVE}).Scan(&used).Error
+	return used, err
 }
 
 func firstEngineProfile(q *gorm.DB) (*engine_profile_entity.EngineProfile, error) {

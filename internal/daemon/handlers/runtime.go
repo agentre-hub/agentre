@@ -79,6 +79,8 @@ type RuntimeDeps struct {
 	// 它必须 Daemon 级:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。nil 时
 	// NewRuntimeHandlers 给这个 handler 自己建一份(单测 / 旧调用)。
 	Processes *AgentProcesses
+	// Work 是 Daemon 级的后台工作账(见 SessionWork)。nil 时这个 handler 自己建一份,同上。
+	Work *SessionWork
 	// Sessions 是会话生命周期的写入口,同样 Daemon 级。它落的那一行是重连客户端
 	// 拿会话清单的唯一来源,也是 daemon 启动时把非终态会话标成中断(R10)的对象。
 	Sessions SessionLifecyclePort
@@ -126,6 +128,12 @@ type RuntimeDeps struct {
 	// only) for as long as that session's process lives here — see
 	// holdRunLeases. nil = attached leases are ignored.
 	RunLeases RunLeasePort
+	// Usage 是用量账本的写入口,Daemon 级。nil = 不接,用量不记。
+	Usage UsagePort
+	// SharesAccount 报 (服务器, 账号) 是不是这台 agentred 此刻登录的那一个。直连配对的连接上
+	// 没有账号身份,谁上报用量由它据请求里带的账号判断。nil = 报出来的
+	// 都当成另一个账号。
+	SharesAccount func(serverURL, accountID string) bool
 	// LoggedInAccountID returns the daemon account authorized to target a
 	// non-caller origin peer in control requests.
 	LoggedInAccountID func() string
@@ -234,6 +242,7 @@ type RuntimeHandlers struct {
 	// procs 是 deps.Processes(没注入时这个 handler 自己一份):任务归属、进程退出收尾、每个
 	// 进程的自主续轮转发去重,见 AgentProcesses。
 	procs *AgentProcesses
+	work  *SessionWork
 	// piHooks 仅由单测经 export_test.go 注入，用于在 Pi 交棒竞态窗口确定性停放协程。
 	piHooks piHandoverHooks
 }
@@ -632,7 +641,7 @@ func (t *turnOriginTable) record(sid int64, origin *turnOrigin) {
 		req.Effective = &effective
 	}
 	t.mu.Lock()
-	t.latest[sid] = &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile}
+	t.latest[sid] = &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile, usage: origin.usage}
 	t.mu.Unlock()
 }
 
@@ -680,6 +689,9 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 	if deps.Processes == nil {
 		deps.Processes = &AgentProcesses{}
 	}
+	if deps.Work == nil {
+		deps.Work = &SessionWork{NotifyFor: deps.NotifyFor}
+	}
 	h := &RuntimeHandlers{
 		deps:           deps,
 		sessions:       map[int64]*runtimeSession{},
@@ -688,6 +700,7 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 		disconnectDone: make(chan struct{}),
 		shutdownDone:   make(chan struct{}),
 		procs:          deps.Processes,
+		work:           deps.Work,
 	}
 	h.sessionTokens = agentruntime.NewSessionTokenCache(
 		"handlers.ensureSessionToken",
@@ -1318,6 +1331,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if err != nil {
 		return nil, err
 	}
+	// 发起方解析出的上下文长度优先:两台机器的模型资料可以不是同一份,用户看到的是发起方那个数字。
+	// 已回退到 agent 绑定时那个数字说的是另一家的模型,不套用。
+	if sent := int(request.GetContextWindow()); sent > 0 && effective != nil && providerFallbackKey == "" {
+		effective.ContextWindow = sent
+	}
 
 	if piPreparer != nil {
 		h.mu.RLock()
@@ -1399,6 +1417,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		Effective:         effective,
 		AgentID:           request.GetAgentId(),
 		AgentSyncID:       request.GetAgentSyncId(),
+		ProjectSyncID:     request.GetProjectSyncId(),
 		SessionID:         em.rid,
 		ConversationID:    em.conversationID,
 		Cwd:               request.GetCwd(),
@@ -1413,7 +1432,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		ForkAnchor:        request.GetForkAnchor(),
 		ForkSession:       request.GetForkSession(),
 		PermissionMode:    request.GetPermissionMode(),
-		CollaborationMode: request.GetCollaborationMode(),
+		CollaborationMode: collaborationModeOf(request, rt),
 		CLIModelMode:      request.GetCliModelMode(),
 		CLIModel:          request.GetCliModel(),
 		// 内置工具 MCP server 的 URL 是 desktop 的 127.0.0.1(在 daemon 主机拨不到),
@@ -1428,9 +1447,12 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		req.PermissionMode = ""
 	}
 
+	spender := usageOwnerOf(ctx, request, req)
+	h.meterGatewayUsage(em, gatewayToken, spender)
+
 	if piPreparer != nil {
 		return h.preparePi(em, request, &be, piOwner, piPreparer, &turnOrigin{
-			rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle(), pluginNotices: pluginNotices,
+			rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle(), pluginNotices: pluginNotices, usage: spender,
 		})
 	}
 
@@ -1498,17 +1520,20 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
 	h.appendPluginNotices(em.ctx, em.conversationID, pluginNotices)
-	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle()}
+	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile, title: request.GetTitle(), usage: spender}
 	latestTurnOrigins.record(em.rid, origin)
 	// 跑这一轮的进程退出时,收尾它仍拥有的卡;这一轮与下面的自主续轮转发都处理完才收。
 	// 必须先于两者登记:转发的那份消费挂在这里建出的条目上。
 	processHold := h.watchProcessExit(em, result)
+	h.followProcessUsage(em, rt, processIDOf(result), spender)
 	// 真实 runtime 若支持自主续轮(claudecode),起每个进程一个转发 goroutine 把
 	// AutonomousTurns(sid) 推到 client。session 已 spawn,此刻订阅才拿得到 channel。
 	// 它先于 fanout 起:会话进程活着这件事要在这一轮收尾之前就记下(见 endTurnLeases)。
 	if src, ok := rt.(agentruntime.AutonomousTurnSource); ok {
 		h.startAutonomousFanout(em, src, processIDOf(result))
 	}
+	h.observeBackgroundWork(em, rt)
+	h.followSubagentCards(em, rt)
 	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
 	// 进程,否则随之丢掉。
 	leaseToken := h.claimRunLeases(em.rid)
@@ -1693,7 +1718,7 @@ func (h *RuntimeHandlers) startPreparedPi(
 	}
 	if canceled {
 		if events != nil {
-			go drainRuntimeEvents(events)
+			go h.drainKeepingUsage(em, owner.origin.usageOwner(em, bt), events)
 		}
 		cleanupErr := h.finalizePiGeneration(context.Background(), em.rid, owner)
 		return nil, errors.Join(context.Canceled, cleanupErr)
@@ -1724,17 +1749,13 @@ func (h *RuntimeHandlers) startPreparedPi(
 		owner.origin.pluginNotices = nil
 	}
 	processHold := h.watchProcessExit(em, result)
+	h.procs.setUsageOwner(processKey{rid: em.rid, pid: processIDOf(result)}, owner.origin.usageOwner(em, bt))
 	leaseToken := h.claimRunLeases(em.rid)
 	h.background.Go(func() {
 		defer h.endTurnLeases(em.rid, leaseToken)
 		h.fanout(em, owner, events, result, scribe, nil, processHold)
 	})
 	return ack, nil
-}
-
-func drainRuntimeEvents(events <-chan agentruntime.Event) {
-	for range events { //nolint:revive // draining an abandoned generation's events
-	}
 }
 
 // ── 会话生命周期(running → idle → running,重启 → interrupted)─────────────
@@ -1898,7 +1919,12 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	// 交给发起方,所以它必须发生在 Run 的同步段,而这里是协程(spec 2026-09-07 决策 1)。
 	// 它与推送是两件事:推出去的是即时呈现用的预览帧,落进库的是块(2026-09-05 决策 1/4);
 	// 轮内每个定稿时刻 checkpoint 一次。
+	spender := eventOrigin.usageOwner(em, owner.backendType)
 	for ev := range ch {
+		// 先于「这一轮还是不是当前那一轮」的判断:被顶掉的一轮花掉的 token 照记。
+		if h.takeUsage(em, spender, ev) {
+			continue
+		}
 		meter.observe(ev)
 		body.observe(ev)
 		// R17:SteerConsumed 里的每条 steer 都带着它的提交方来源 —— 实时消费路径
@@ -1972,6 +1998,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 			removed = h.unregister(rid, owner)
 		}
 		if !interrupted {
+			h.work.flush(em.conversationID)
 			em.emit(origin.doneMethod(), &frame)
 		}
 		h.logFanoutSummary(em, owner, startedAt, removed, count, kindHist, frame)
@@ -2168,6 +2195,8 @@ type turnOrigin struct {
 	engineProfile turnEngineProfile
 	title         string
 	pluginNotices []plugingate.Notice
+	// usage 是这一轮花掉的 token 记在谁名下。
+	usage *usageOwner
 }
 
 func (o *turnOrigin) eventMethod() string {
@@ -2315,7 +2344,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 		zap.String("peerFingerprint", string(em.peer)),
 		zap.Int("steerCount", len(steers)))
 	replay := &steerReplay{
-		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile, title: origin.title},
+		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile, title: origin.title, usage: origin.usage},
 		owner:  newTurnOwner(engine_profile_entity.BackendType(req.Backend.Type), stop),
 		events: events,
 		result: nextResult,
@@ -2349,11 +2378,14 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, 
 		TurnToken:      turnToken,
 	})
 	scribe, _, _ := h.beginTranscript(em, next.origin.req.UserText, nil, next.source, processIDOf(next.result))
+	h.followProcessUsage(em, next.origin.rt, processIDOf(next.result), next.origin.usageOwner(em, next.owner.backendType))
 	// 续跑的 Run 可能重新 spawn 了子进程:与 Run 一样,这一轮对它的消费已先登记(processHold),
 	// 此刻订阅才拿得到新的那条 channel。
 	if src, ok := next.origin.rt.(agentruntime.AutonomousTurnSource); ok {
 		h.startAutonomousFanout(em, src, processIDOf(next.result))
 	}
+	h.observeBackgroundWork(em, next.origin.rt)
+	h.followSubagentCards(em, next.origin.rt)
 	h.fanout(em, next.owner, next.events, next.result, scribe, next.origin, processHold)
 }
 
@@ -2469,7 +2501,11 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	scribe.finishBackgroundTask(em.ctx, at.CompletedTask)
 	var autoBody turnBodyCollector
 	autoOrigin := latestTurnOrigins.get(em.rid)
+	spender := h.processUsageOwner(em, at.ProcessID)
 	for ev := range at.Events {
+		if h.takeUsage(em, spender, ev) {
+			continue
+		}
 		count++
 		autoBody.observe(ev)
 		scribe.observe(em.ctx, ev)
@@ -2502,6 +2538,7 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, origin, leftover)
 	if !interrupted {
+		h.work.flush(em.conversationID)
 		em.emit(wire.NotifyAutonomousTurnDone, &frame)
 	}
 	if next != nil {
@@ -2532,8 +2569,7 @@ func (h *RuntimeHandlers) refuseAutonomousTurnWhileShuttingDown(em *sessionEmitt
 	if cards := h.cardsFor(em); cards != nil {
 		cards.finishBackgroundTask(em.ctx, at.CompletedTask)
 	}
-	for range at.Events {
-	}
+	h.drainKeepingUsage(em, h.processUsageOwner(em, at.ProcessID), at.Events)
 }
 
 // ── 会话通知出口(实时推送)──────────────────────────────────────────────────
@@ -3094,8 +3130,16 @@ func (h *RuntimeHandlers) SetCLIModel(ctx context.Context, req *agentrewire.Runt
 	return &agentrewire.Empty{}, nil
 }
 
+// SetPermissionMode 把会话切到 mode。档位随每一轮带过去的 runtime(codex)没有当场切换:
+// 调用方下一轮带上它就生效(collaborationModeOf),这里认下合法的档位即可 —— 与桌面端本机
+// 执行同一口径(chat_svc/ipc 的 Persist)。
 func (h *RuntimeHandlers) SetPermissionMode(ctx context.Context, req *agentrewire.RuntimeSetPermissionModeRequest) (*agentrewire.Empty, error) {
 	m, rid, err := resolveSessionCapability[agentruntime.PermissionModeSetter](ctx, h, req.GetConversationId(), devicefp.Initiator(req.GetPeerFingerprint()))
+	if errors.Is(err, agentruntime.ErrUnsupported) {
+		if rt, rerr := h.resolveSession(rid); rerr == nil && rt.Capabilities().PermissionModeMeta.TravelsWithTurn(req.GetMode()) {
+			return &agentrewire.Empty{}, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3222,11 +3266,18 @@ func (h *RuntimeHandlers) SetGoal(ctx context.Context, request *agentrewire.Runt
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	kept := false
+	defer func() {
+		if !kept {
+			release()
+		}
+	}()
 	goal, err := g.SetGoal(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	h.followGoal(ctx, request, g, &req, goal, release)
+	kept = true
 	return &agentrewire.RuntimeGoalResponse{Goal: protowire.GoalToProto(goal)}, nil
 }
 
@@ -3243,20 +3294,23 @@ func (h *RuntimeHandlers) ClearGoal(ctx context.Context, request *agentrewire.Ru
 	return &agentrewire.RuntimeGoalClearResponse{Cleared: cleared}, nil
 }
 
-func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrewire.RuntimeGoalRequest) (agentruntime.GoalController, agentruntime.GoalRequest, func(), error) {
+func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrewire.RuntimeGoalRequest) (
+	_ agentruntime.GoalController, _ agentruntime.GoalRequest, release func(), err error,
+) {
+	release = func() {}
 	req, err := protowire.GoalRequestToDomain(p)
 	if err != nil {
-		return nil, agentruntime.GoalRequest{}, func() {}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
 	req.SessionID = runtimeSessionID(p.GetConversationId())
 	// goal 也按会话键落到 backend 的会话表上(codex 的 goalSession 走的正是
 	// r.active[sessionID] / sessionKey(sessionID)),所以同样要折成进程内会话键。
 	if err := ErrInvalidConversationID(p.GetConversationId()); err != nil {
-		return nil, agentruntime.GoalRequest{}, func() {}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
 	peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(p.GetPeerFingerprint()), h.deps.LoggedInAccountID)
 	if err != nil {
-		return nil, agentruntime.GoalRequest{}, func() {}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
 	if req.Backend != nil {
 		// goal 与 run 共用同一个解析器:空壳 goal 同样按会话钉住的配置跑,解不出来就
@@ -3265,61 +3319,94 @@ func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrew
 		engineProfile, rerr := h.resolveTurnEngineProfile(ctx, peer, p.GetConversationId(), req.Backend, "",
 			p.GetAgentSyncId(), turnEngineProfile{}, false)
 		if rerr != nil {
-			return nil, agentruntime.GoalRequest{}, func() {}, rerr
+			return nil, agentruntime.GoalRequest{}, nil, rerr
 		}
 		applyTurnEngineProfile(req.Backend, engineProfile)
-		release, err := h.hydrateGoalTarget(ctx, &req, p.GetLlmProviderKey(), p.GetLlmModelKey())
-		if err != nil {
-			return nil, agentruntime.GoalRequest{}, func() {}, err
+		// 桌面端直连时随目标附带的租约,在解析供应商之前交给租约缓存。与 Run 分开持有:一轮收尾
+		// 会放掉它那一份,而目标还在跑。
+		attached := runLeasesFromProto(peerFingerprint(ctx), p.GetProviderLeases())
+		if h.deps.RunLeases != nil && len(attached) > 0 {
+			release = h.deps.RunLeases.Attach("goal:"+p.GetConversationId(), attached)
+			defer func() {
+				if err != nil {
+					release()
+				}
+			}()
+		}
+		if err := h.hydrateGoalTarget(ctx, h.newEmitterFor(ctx, p.GetConversationId(), peer), &req, p.GetLlmProviderKey(), p.GetLlmModelKey()); err != nil {
+			return nil, agentruntime.GoalRequest{}, nil, err
 		}
 		rt := h.lookupRuntimeByType(engine_profile_entity.BackendType(req.Backend.Type))
 		if rt == nil {
-			release()
-			return nil, agentruntime.GoalRequest{}, func() {}, agentruntime.ErrNoActiveTurn
+			return nil, agentruntime.GoalRequest{}, nil, agentruntime.ErrNoActiveTurn
 		}
 		g, ok := rt.(agentruntime.GoalController)
 		if !ok {
-			release()
-			return nil, agentruntime.GoalRequest{}, func() {}, agentruntime.ErrUnsupported
+			return nil, agentruntime.GoalRequest{}, nil, agentruntime.ErrUnsupported
 		}
 		return g, req, release, nil
 	}
-	g, _, err := resolveSessionCapability[agentruntime.GoalController](ctx, h, p.GetConversationId(), devicefp.Initiator(p.GetPeerFingerprint()))
+	var g agentruntime.GoalController
+	g, _, err = resolveSessionCapability[agentruntime.GoalController](ctx, h, p.GetConversationId(), devicefp.Initiator(p.GetPeerFingerprint()))
 	if err != nil {
-		return nil, agentruntime.GoalRequest{}, func() {}, err
+		return nil, agentruntime.GoalRequest{}, nil, err
 	}
-	return g, req, func() {}, nil
+	return g, req, release, nil
+}
+
+// followGoal 接住跑目标的进程:它自己开的轮次没有对应的 Run,用量在这里认到会话上;附带的租约
+// 留到这个进程退出。runtime 不报进程时没有可等的,租约当场放掉。
+func (h *RuntimeHandlers) followGoal(
+	ctx context.Context, p *agentrewire.RuntimeGoalRequest, g agentruntime.GoalController,
+	req *agentruntime.GoalRequest, goal *agentruntime.Goal, release func(),
+) {
+	if goal == nil || goal.ProcessID == 0 || req.Backend == nil {
+		release()
+		return
+	}
+	if rt, ok := g.(agentruntime.Runtime); ok {
+		// 对端已在 resolveGoalController 里认过。
+		if peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(p.GetPeerFingerprint()), h.deps.LoggedInAccountID); err == nil {
+			em := h.newEmitterFor(ctx, p.GetConversationId(), peer)
+			h.followProcessUsage(em, rt, goal.ProcessID, goalUsageOwner(ctx, em, req))
+		}
+	}
+	if goal.Exited == nil {
+		release()
+		return
+	}
+	h.background.Go(func() {
+		<-goal.Exited
+		release()
+	})
 }
 
 // hydrateGoalTarget 按 wire 的 effective target（决策 11：goal 请求携带
 // ProviderKey+ModelKey，与 Run 同形）从 daemon 自家目录解析 provider + 执行侧配置，
-// 并签 gateway token。与 Run 走同一 resolveTarget：goal 与 turn 共用同一个 CLI
-// 会话池，两边解析不一致会让启动期比对键反复翻转。
+// 并带上这条会话的常驻 gateway token。与 Run 走同一 resolveTarget、同一个 token：goal 与
+// turn 共用同一个 CLI 会话池，解析不一致会让启动期比对键反复翻转；goal 起的进程又会留给
+// 后面的轮次用，手里的 token 不能随这次调用作废。目标会让后端自己开轮，用量观察口也在这里挂上。
 func (h *RuntimeHandlers) hydrateGoalTarget(
-	ctx context.Context, req *agentruntime.GoalRequest, wireProviderKey, wireModelKey string,
-) (func(), error) {
-	release := func() {}
+	ctx context.Context, em *sessionEmitter, req *agentruntime.GoalRequest, wireProviderKey, wireModelKey string,
+) error {
 	if req.Backend == nil {
-		return release, nil
+		return nil
 	}
 	provider, effective, _, err := h.resolveTarget(ctx, wireProviderKey, wireModelKey, req.Backend)
 	if err != nil {
-		return release, err
+		return err
 	}
 	req.Provider = provider
 	req.Effective = effective
-	if req.Provider != nil && h.deps.Gateway != nil {
-		req.GatewayURL = h.deps.Gateway.URL()
-		if req.GatewayURL != "" {
-			tok, err := h.deps.Gateway.IssueToken(ctx, req.Backend, time.Hour)
-			if err != nil {
-				return release, fmt.Errorf("gateway token: %w", err)
-			}
-			req.GatewayToken = tok
-			release = func() { h.deps.Gateway.RevokeToken(tok) }
-		}
+	if provider == nil {
+		return nil
 	}
-	return release, nil
+	req.GatewayURL, req.GatewayToken, err = h.ensureSessionToken(ctx, req.SessionID, req.Backend, provider.ProviderKey, effective.ModelKey)
+	if err != nil {
+		return err
+	}
+	h.meterGatewayUsage(em, req.GatewayToken, goalUsageOwner(ctx, em, req))
+	return nil
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -3359,6 +3446,18 @@ func (h *RuntimeHandlers) resolveSession(sid int64) (agentruntime.Runtime, error
 		return nil, errBackendUnwired
 	}
 	return rt, nil
+}
+
+// collaborationModeOf 是这一轮的 collaboration mode。桌面端自己换算好、显式带来;网页控制台
+// 每一轮只带 permissionMode,档位随轮走的 runtime(codex)由这里换算。
+func collaborationModeOf(request *agentrewire.RuntimeRunRequest, rt agentruntime.Runtime) string {
+	if mode := request.GetCollaborationMode(); mode != "" {
+		return mode
+	}
+	if mode := request.GetPermissionMode(); rt.Capabilities().PermissionModeMeta.TravelsWithTurn(mode) {
+		return mode
+	}
+	return ""
 }
 
 // effectiveProviderKey 是本轮要用的供应商：会话级的优先，否则是引擎配置绑定的；空 = CLI
@@ -3464,18 +3563,19 @@ func (h *RuntimeHandlers) resolveEffectiveModel(
 		return nil, fmt.Errorf("resolve model for provider %q: %w", provider.ProviderKey, err)
 	}
 	return agentruntime.NewEffectiveLLMConfig(agentruntime.EffectiveLLMConfigInput{
-		ProviderKey:      provider.ProviderKey,
-		ProviderType:     provider.Type,
-		ProviderName:     provider.Name,
-		TargetModelKey:   modelKey,
-		ResolvedModelKey: eff.ModelKey,
-		ResolvedModelID:  eff.ModelID,
-		ContextWindow:    eff.ContextWindow,
-		MaxOutput:        eff.MaxOutput,
-		TextOnly:         eff.TextOnly,
-		BaseURL:          provider.BaseURL,
-		APIKey:           provider.APIKey,
-		HasAPIKey:        provider.APIKey != "",
+		ProviderKey:                 provider.ProviderKey,
+		ProviderType:                provider.Type,
+		ProviderName:                provider.Name,
+		TargetModelKey:              modelKey,
+		ResolvedModelKey:            eff.ModelKey,
+		ResolvedModelID:             eff.ModelID,
+		ContextWindow:               eff.ContextWindow,
+		ContextWindowFollowsCatalog: eff.ContextWindowFollowsCatalog,
+		MaxOutput:                   eff.MaxOutput,
+		TextOnly:                    eff.TextOnly,
+		BaseURL:                     provider.BaseURL,
+		APIKey:                      provider.APIKey,
+		HasAPIKey:                   provider.APIKey != "",
 	}), nil
 }
 

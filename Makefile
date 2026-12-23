@@ -187,9 +187,9 @@ endif
 test: test-backend test-frontend
 
 # 运行后端测试
-# pkg/wire、pkg/syncwire、pkg/gitkit 与 pkg/pluginspec 都是独立 module（分别是 wire 协议生成代码、
-# 同步契约、共享 git 操作原语与插件清单解析的唯一来源），父 module 的 ./pkg/... 不会走进它们，
-# 因此各自单独跑一次，否则 wire 的 descriptor 守卫、同步载荷守卫、gitkit 与清单测试永远不会被执行。
+# pkg/wire、pkg/syncwire、pkg/gitkit、pkg/pluginspec 与 pkg/usagekit 都是独立 module（分别是 wire 协议生成代码、
+# 同步契约、共享 git 操作原语、插件清单解析与 token 用量规则的唯一来源），父 module 的 ./pkg/... 不会走进它们，
+# 因此各自单独跑一次，否则 wire 的 descriptor 守卫、同步载荷守卫、gitkit、清单与 usagekit 测试永远不会被执行。
 # pkg/wire 的那一行同时驱动 Swift 侧的跨语言对拍(goldenvectors 包在 PATH 上有
 # swift 时会去跑 pkg/wire/swift 的测试,没有则跳过并说明),因此它在装了 Xcode 的
 # 机器上比另外几行慢,首次还要 SwiftPM 解析一次依赖。
@@ -205,6 +205,7 @@ test-backend:
 	  "$$tmp/gotest$(EXE)" -C pkg/syncwire ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/gitkit ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/pluginspec ./...
+	  "$$tmp/gotest$(EXE)" -C pkg/usagekit ./...
 
 # 只跑 wire 协议的 Swift 侧:金向量对拍 + 产物守卫。
 # 中继上载的是二进制 protobuf,原生端直接消费 protobuf 结构,这一条因此是 iOS 端

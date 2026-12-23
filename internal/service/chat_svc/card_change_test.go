@@ -269,7 +269,7 @@ func TestPublishCardChange_GivenIdleActivityProgress_ThenTheUpdatedCardIsPushed(
 	events <- agentruntime.SubagentProgress{ToolCallID: "tu-1", Info: agentruntime.SubagentInfo{TaskID: "t-1", ToolUses: 3}}
 	close(events)
 	deps.svc.driveSubagentActivity(ctx, 41, &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{ID: 11, Type: "claudecode"}},
-		agentruntime.SubagentActivity{ToolCallID: "tu-1", Events: events})
+		agentruntime.SubagentActivity{ToolCallID: "tu-1", Events: events}, nil)
 
 	durable := func() []wire.EventFrame {
 		var out []wire.EventFrame

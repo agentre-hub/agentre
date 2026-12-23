@@ -38,6 +38,8 @@
       "url": "http://127.0.0.1:8899/mcp/org/"
     }
   ],
+  "originatorAccountId": "42",
+  "originatorServerUrl": "https://app.example.com",
   "peerFingerprint": "fp-desktop",
   "permissionMode": "default",
   "reasoningEffort": "xhigh",

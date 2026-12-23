@@ -4,25 +4,50 @@ import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@agentre-hub/agentre-ui";
+import { type PaletteMode } from "@/stores/command-palette-store";
 
 import { formatChord } from "../shortcuts/format";
-import { CMD_NEW_CHAT_ID } from "../shortcuts/registry";
+import {
+  CMD_NEW_CHAT_ID,
+  PALETTE_COMMANDS_ID,
+  getDef,
+} from "../shortcuts/registry";
 import { useOptionalShortcutsContext } from "../shortcuts/shortcuts-provider";
-import { type PaletteMode } from "./mode";
 
-export function Footer({ mode }: { mode: PaletteMode }) {
-  const { t } = useTranslation();
-  // 命令模式下 Tab 切上下文的提示放在 ContextBar 右侧（与 chip 同行）；
-  // Footer 只承担命令面板通用提示 + 命令模式专属的 ⌫ 清上下文。
-  const isCommand = mode === "command";
-  // 默认搜索模式右侧展示“新建对话”教学：按键文案读取 cmd.new-chat 当前绑定并按
-  // 平台格式化；脱离快捷键 Provider 的兜底场景显示默认 ⌘N（与 ⌘P 触发器“⌘P”
-  // 兜底一致，保证提示不显示与用户当前绑定不一致的按键）。
+function usePaletteShortcutHint(id: string): string | null {
   const shortcuts = useOptionalShortcutsContext();
-  const chord = shortcuts?.bindings.get(CMD_NEW_CHAT_ID);
-  const newChatShortcut = chord
-    ? formatChord(chord, shortcuts!.platform)
-    : "⌘N";
+  if (!shortcuts) {
+    // 脱离 ShortcutsProvider 的独立渲染（如单测）按 macOS 默认绑定兜底。
+    const fallback = getDef(id)?.defaultBinding;
+    return fallback ? formatChord(fallback, "darwin") : null;
+  }
+  const chord = shortcuts.bindings.get(id);
+  return chord ? formatChord(chord, shortcuts.platform) : null;
+}
+
+export function Footer({
+  mode,
+  hasFindTags = false,
+  findSelectedIsFilter = false,
+}: {
+  mode: PaletteMode;
+  hasFindTags?: boolean;
+  findSelectedIsFilter?: boolean;
+}) {
+  const { t } = useTranslation();
+  const isNewChat = mode === "new-chat";
+  const isCommands = mode === "commands";
+  const newChatShortcut = usePaletteShortcutHint(CMD_NEW_CHAT_ID);
+  const commandsShortcut = usePaletteShortcutHint(PALETTE_COMMANDS_ID);
+
+  const confirmLabel = isNewChat
+    ? t("commandPalette.footer.create")
+    : isCommands
+      ? t("commandPalette.footer.run")
+      : findSelectedIsFilter
+        ? t("commandPalette.footer.filter")
+        : t("commandPalette.footer.open");
+
   return (
     <div className="flex h-9 shrink-0 items-center gap-3 overflow-hidden bg-muted px-4">
       <KbdHint
@@ -33,36 +58,61 @@ export function Footer({ mode }: { mode: PaletteMode }) {
       <KbdHint
         className="h-[18px] min-w-[18px] bg-card px-1.5"
         kbd="↵"
-        label={
-          isCommand
-            ? t("commandPalette.footer.create")
-            : t("commandPalette.footer.open")
-        }
+        label={confirmLabel}
       />
-      {isCommand ? (
+      {mode === "find" ? (
+        hasFindTags ? (
+          <KbdHint
+            className="h-[18px] min-w-[18px] bg-card px-1.5"
+            kbd="⌫"
+            label={t("commandPalette.footer.removeFilter")}
+          />
+        ) : (
+          <KbdHint
+            className="h-[18px] min-w-[18px] bg-card px-1.5"
+            kbd="@"
+            label={t("commandPalette.footer.projectOrAgent")}
+          />
+        )
+      ) : null}
+      {isNewChat ? (
         <KbdHint
           className="h-[18px] min-w-[18px] bg-card px-1.5"
           kbd="⌫"
           label={t("commandPalette.footer.clearContext")}
         />
       ) : null}
-      <KbdHint
-        className="h-[18px] min-w-[18px] bg-card px-1.5"
-        kbd="Esc"
-        label={t("common.close")}
-      />
+      {mode !== "find" ? (
+        <KbdHint
+          className="h-[18px] min-w-[18px] bg-card px-1.5"
+          kbd="Esc"
+          label={t("common.close")}
+        />
+      ) : null}
       <div className="flex-1" />
-      {isCommand ? (
+      {isNewChat ? (
         <span className="flex shrink-0 items-center gap-1 text-2xs font-medium text-muted-foreground">
           <Sparkles className="size-[11px] text-primary" aria-hidden="true" />
-          {t("commandPalette.search.commandMode")}
+          {t("commandPalette.search.newChat")}
         </span>
-      ) : (
-        <NewChatHint
-          kbd={newChatShortcut}
-          label={t("commandPalette.footer.newChat")}
-        />
-      )}
+      ) : null}
+      {mode === "find" && (newChatShortcut || commandsShortcut) ? (
+        <>
+          <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+          {newChatShortcut ? (
+            <ShortcutModeHint
+              kbd={newChatShortcut}
+              label={t("commandPalette.footer.newChat")}
+            />
+          ) : null}
+          {commandsShortcut ? (
+            <ShortcutModeHint
+              kbd={commandsShortcut}
+              label={t("commandPalette.footer.commands")}
+            />
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -79,10 +129,10 @@ export function KbdHint({
   className?: string;
 }) {
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
       <kbd
         className={cn(
-          "inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-sm bg-secondary px-1 font-mono text-2xs font-medium text-muted-foreground",
+          "inline-flex h-[16px] min-w-[16px] shrink-0 items-center justify-center rounded-sm bg-secondary px-1 font-mono text-2xs font-medium text-muted-foreground",
           className,
         )}
         aria-hidden="true"
@@ -94,23 +144,18 @@ export function KbdHint({
   );
 }
 
-// 默认搜索模式右侧的“新建对话”教学提示（占用原“✦ 命令面板”状态标识位）。
+// find 模式右侧的跨模式快捷入口提示（⌘N 新建对话 / ⌘K 命令）。
 // 按键胶囊用轻量品牌色强调，但仍是次级信息，不抢列表焦点；纯教学，无点击行为。
-export function NewChatHint({ kbd, label }: { kbd: string; label: string }) {
+function ShortcutModeHint({ kbd, label }: { kbd: string; label: string }) {
   return (
-    <>
-      <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
-      <span className="flex shrink-0 items-center gap-1.5">
-        <kbd
-          className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-sm bg-primary-soft px-1.5 font-mono text-2xs font-semibold text-primary-text"
-          aria-hidden="true"
-        >
-          {kbd}
-        </kbd>
-        <span className="text-2xs font-semibold text-primary-text">
-          {label}
-        </span>
-      </span>
-    </>
+    <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+      <kbd
+        className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-sm bg-primary-soft px-1.5 font-mono text-2xs font-semibold text-primary-text"
+        aria-hidden="true"
+      >
+        {kbd}
+      </kbd>
+      <span className="text-2xs font-semibold text-primary-text">{label}</span>
+    </span>
   );
 }

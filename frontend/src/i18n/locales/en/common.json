@@ -21,6 +21,9 @@
       }
     },
     "navigationLabel": "Primary navigation",
+    "nextPending": {
+      "none": "No other chats need attention"
+    },
     "window": {
       "close": "Close window",
       "maximize": "Maximize window",

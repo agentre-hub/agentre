@@ -27,6 +27,8 @@ export type ProviderFormValues = {
   defaultModelId: string;
   models: Array<{
     contextWindow: number;
+    /** 留空时会用的长度，只做占位，不提交。 */
+    catalogContextWindow?: number;
     maxOutput: number;
     modelId: string;
     name: string;
@@ -39,6 +41,9 @@ export type ProviderFormValues = {
 type PreviewLLMModelsFn = ReturnType<
   typeof useEngineSettingsBridge
 >["PreviewLLMModels"];
+type LookupLLMModelFn = ReturnType<
+  typeof useEngineSettingsBridge
+>["LookupLLMModel"];
 type TranslateFn = ReturnType<typeof useTranslation>["t"];
 
 export interface UseProviderFormArgs {
@@ -48,6 +53,7 @@ export interface UseProviderFormArgs {
     values: ProviderFormValues,
   ) => Promise<void>;
   PreviewLLMModels: PreviewLLMModelsFn;
+  LookupLLMModel: LookupLLMModelFn;
   t: TranslateFn;
 }
 
@@ -55,6 +61,7 @@ export function useProviderForm({
   mode,
   onSubmit,
   PreviewLLMModels,
+  LookupLLMModel,
   t,
 }: UseProviderFormArgs) {
   const open = mode !== null;
@@ -174,7 +181,8 @@ export function useProviderForm({
       const list = (resp.items ?? []).map((m) => ({
         modelId: m.id,
         name: "",
-        contextWindow: m.contextWindow,
+        contextWindow: 0,
+        catalogContextWindow: m.contextWindow,
         maxOutput: m.maxOutput,
         textOnly: Boolean(m.textOnly),
       }));
@@ -244,6 +252,26 @@ export function useProviderForm({
     },
     [],
   );
+
+  // 手动填的模型 ID 离开输入框时查一次长度，填进这一行的占位；期间改了 ID 就丢弃结果。
+  const lookupContextWindow = async (index: number) => {
+    const modelId = models[index]?.modelId.trim();
+    if (!modelId || models[index].catalogContextWindow !== undefined) return;
+    try {
+      const resp = await LookupLLMModel(
+        new llm_provider_svc.LookupModelRequest({ id: modelId }),
+      );
+      setModels((prev) =>
+        prev.map((row, i) =>
+          i === index && row.modelId.trim() === modelId
+            ? { ...row, catalogContextWindow: resp.contextWindow }
+            : row,
+        ),
+      );
+    } catch {
+      // 只是没有占位，不挡创建。
+    }
+  };
 
   const submit = React.useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
@@ -360,6 +388,7 @@ export function useProviderForm({
     addModel,
     removeModel,
     updateModel,
+    lookupContextWindow,
     submit,
   };
 }

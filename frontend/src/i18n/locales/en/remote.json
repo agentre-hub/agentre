@@ -311,6 +311,7 @@
         "devicePref": "Device preference",
         "engineProfile": "Engine profile",
         "memory": "Memory",
+        "modelPrice": "Model price",
         "plugin": "Plugin",
         "project": "Project",
         "projectLocation": "Project path",

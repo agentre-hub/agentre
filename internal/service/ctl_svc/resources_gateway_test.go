@@ -84,8 +84,16 @@ func TestModelDocFrom(t *testing.T) {
 	}, 1)
 	assert.Equal(t, &agentrewire.CtlModel{
 		Id: 21, ProviderId: 1, Key: "mk-1", ModelId: "claude-opus-5", Name: "Opus",
-		ContextWindow: 200000, MaxOutput: 32000, Enabled: true, IsDefault: true, TextOnly: true, BackendRefs: 1,
+		ContextWindow: 200000, EffectiveContextWindow: 200000,
+		MaxOutput: 32000, Enabled: true, IsDefault: true, TextOnly: true, BackendRefs: 1,
 	}, got)
+
+	// 留空 = 跟随模型资料:写入用的那一格仍是空,另报此刻实际会用的数字。
+	follows := modelDocFrom(&llm_provider_svc.ModelItem{ID: 22, ModelID: "glm-5.4", CatalogContextWindow: 1_000_000}, 0)
+	assert.Zero(t, follows.GetContextWindow())
+	assert.EqualValues(t, 1_000_000, follows.GetEffectiveContextWindow())
+	filled := modelDocFrom(&llm_provider_svc.ModelItem{ContextWindow: 600_000, CatalogContextWindow: 1_000_000}, 0)
+	assert.EqualValues(t, 600_000, filled.GetEffectiveContextWindow())
 }
 
 // 生产网关要把设备清单接上：自动化的两个设备字段靠它把名字解析成指纹，也靠它把指纹写回名字。

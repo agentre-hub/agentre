@@ -3408,7 +3408,14 @@ func TestIntegration_SessionCatchup_AttachRepointsTheLiveStream(t *testing.T) {
 	second := rig.connectSameDevice(t)
 	frames := make(chan wire.EventFrame, 16)
 	turnDone := make(chan struct{}, 1)
+	work := make(chan *agentrewire.BackgroundWork, 1)
 	second.Conn().Registry().SubscribeNotification(func(_ context.Context, notification *agentrewire.RpcNotification) error {
+		if n := notification.GetBackgroundWork(); n != nil {
+			select {
+			case work <- n.GetWork():
+			default:
+			}
+		}
 		if notification.GetRuntimeEvent() != nil {
 			encoded, err := proto.Marshal(notification)
 			if err != nil {
@@ -3451,6 +3458,12 @@ func TestIntegration_SessionCatchup_AttachRepointsTheLiveStream(t *testing.T) {
 	assert.Equal(t, wire.SessionLifecycleRunning, attached.LifecycleState, "一轮还在跑")
 	assert.Positive(t, attached.LatestSeq, "接管要交回此刻的高水位供客户端接着补齐:"+
 		"起手落的那条用户消息此刻已经是一个持久帧")
+	select {
+	case w := <-work:
+		assert.Zero(t, w.GetAgents()+w.GetCommands())
+	case <-time.After(5 * time.Second):
+		t.Fatal("接管后没有收到后台工作的当前值:它不补发,对端手里的旧值就没人纠正")
+	}
 
 	close(gate)
 
@@ -3908,6 +3921,7 @@ func (m *memCursor) SaveCursor(_ context.Context, sessionID int64, fp devicefp.C
 // 重连端口(重新 auth.connect 一条同设备连接,与真桌面端连接池重拨走的是同一条路)。
 func (r *pairedTestRig) durableRunner(
 	t *testing.T, rec *notifyRecorder, gate <-chan struct{}, states *connStateLog, previews *previewLog,
+	extra ...remote.Option,
 ) *remote.Runtime {
 	t.Helper()
 	fp := identity.DaemonFingerprint(r.d.state.DaemonInstanceUUID)
@@ -3934,6 +3948,9 @@ func (r *pairedTestRig) durableRunner(
 			return newRecordingClient(t, r.connectSameDeviceProtobuf(t), rec), fp, nil
 		})),
 	)
+	for _, option := range extra {
+		option(rt)
+	}
 	t.Cleanup(func() { _ = rt.Close() })
 	return rt
 }

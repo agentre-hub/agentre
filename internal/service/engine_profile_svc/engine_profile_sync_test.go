@@ -65,6 +65,20 @@ func TestEngineProfileSvc_NotifiesSync(t *testing.T) {
 		assert.Equal(t, int64(5), rec.changes[0].LocalID)
 	})
 
+	// 同步层据此决定登录后要不要先看账号里有什么（sync_svc/provisional.go）。
+	t.Run("only a profile the app added by itself is handed over as provisional", func(t *testing.T) {
+		for _, autoAdded := range []bool{true, false} {
+			ctx, m, svc := setupEngineProfileTest(t)
+			rec := recordSync(t)
+			m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
+			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
+			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: "claudecode", AutoAdded: autoAdded})
+			require.NoError(t, err)
+			require.Len(t, rec.changes, 1)
+			assert.Equal(t, autoAdded, rec.changes[0].Provisional)
+		}
+	})
+
 	t.Run("update queues an engine_profile update", func(t *testing.T) {
 		ctx, m, svc := setupEngineProfileTest(t)
 		rec := recordSync(t)

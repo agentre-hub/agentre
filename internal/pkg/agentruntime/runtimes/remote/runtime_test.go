@@ -2270,6 +2270,17 @@ func TestRun_DirectForkTurnAcceptsChangedProviderSessionID(t *testing.T) {
 	assert.Equal(t, "forked-session", runResult.ProviderSessionID)
 }
 
+// 派给 agentred 的一轮以桌面端解析出的上下文窗口为准,所以它要随请求过线。
+func TestBuildRunParams_ForwardsTheContextWindowTheDesktopResolved(t *testing.T) {
+	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
+		Backend:   &engine_profile_entity.Backend{},
+		SessionID: 9,
+		Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ContextWindow: 600_000},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 600_000, params.ContextWindow)
+}
+
 // TestBuildRunParams_ForwardsLLMModelKey 钉死决策 11 的 wire 契约:RunParams 必须
 // 携带 LLMModelKey。优先取执行侧解析结果的 ModelKey（chat_svc 对远端只透传目标
 // key），未提供时回落 backend 主绑定固定模型；两者皆空 = provider-default。

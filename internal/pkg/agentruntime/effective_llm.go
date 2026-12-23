@@ -43,9 +43,13 @@ type EffectiveLLMConfig struct {
 	ProviderName string
 	// ModelID 是实际发给上游的模型 id（provider-default 每轮解析当前默认）。
 	ModelID string
-	// ContextWindow / MaxOutput 是解析出模型的元数据（供上下文窗口展示 / provider 扩展）。
+	// ContextWindow 是本轮要用的上下文窗口：供应商模型上填的，留空时取自模型资料，都没有时为 0。
+	// 它既是用量条的上限，也随启动参数下发给绑了供应商的 Claude Code 与 Pi；不是后端实测值。
 	ContextWindow int
-	MaxOutput     int
+	// ContextWindowFollowsCatalog 表示 ContextWindow 取自模型资料，而不是用户填的。
+	ContextWindowFollowsCatalog bool
+	// MaxOutput 是解析出模型的最大输出（供 provider 扩展）。
+	MaxOutput int
 	// TextOnly 表示该模型仅支持文本输入（不支持图片）；零值 false 表示支持图片。
 	TextOnly bool
 	// BaseURL / APIKey / HasAPIKey 是执行侧连接信息。
@@ -103,9 +107,10 @@ type EffectiveLLMConfigInput struct {
 	// ResolvedModelKey / ResolvedModelID 是解析层交出的模型身份与实际上游模型 id。
 	ResolvedModelKey string
 	ResolvedModelID  string
-	// ContextWindow / MaxOutput 是解析出模型的元数据。
-	ContextWindow int
-	MaxOutput     int
+	// ContextWindow / ContextWindowFollowsCatalog / MaxOutput 含义同 EffectiveLLMConfig。
+	ContextWindow               int
+	ContextWindowFollowsCatalog bool
+	MaxOutput                   int
 	// TextOnly 表示该模型仅支持文本输入（不支持图片）。
 	TextOnly bool
 	// BaseURL / APIKey / HasAPIKey 是执行侧连接信息。
@@ -119,18 +124,19 @@ type EffectiveLLMConfigInput struct {
 // 手写这段装配而漏填 ContextWindow / MaxOutput。
 func NewEffectiveLLMConfig(in EffectiveLLMConfigInput) *EffectiveLLMConfig {
 	return &EffectiveLLMConfig{
-		Mode:          EffectiveModeFor(in.ProviderKey, in.TargetModelKey),
-		ProviderKey:   in.ProviderKey,
-		ModelKey:      in.ResolvedModelKey,
-		ProviderType:  in.ProviderType,
-		ProviderName:  in.ProviderName,
-		ModelID:       in.ResolvedModelID,
-		ContextWindow: in.ContextWindow,
-		MaxOutput:     in.MaxOutput,
-		TextOnly:      in.TextOnly,
-		BaseURL:       in.BaseURL,
-		APIKey:        in.APIKey,
-		HasAPIKey:     in.HasAPIKey,
+		Mode:                        EffectiveModeFor(in.ProviderKey, in.TargetModelKey),
+		ProviderKey:                 in.ProviderKey,
+		ModelKey:                    in.ResolvedModelKey,
+		ProviderType:                in.ProviderType,
+		ProviderName:                in.ProviderName,
+		ModelID:                     in.ResolvedModelID,
+		ContextWindow:               in.ContextWindow,
+		ContextWindowFollowsCatalog: in.ContextWindowFollowsCatalog,
+		MaxOutput:                   in.MaxOutput,
+		TextOnly:                    in.TextOnly,
+		BaseURL:                     in.BaseURL,
+		APIKey:                      in.APIKey,
+		HasAPIKey:                   in.HasAPIKey,
 	}
 }
 

@@ -364,6 +364,13 @@ export interface RunParams extends WireObject {
   llmModelKey?: string;
 
   /**
+   * ContextWindow 是桌面端给这一轮的供应商模型解析出的上下文窗口（用户填的，否则取自桌面端
+   * 当前的模型资料）。执行端以它为准，用量条的上限与 CLI 自动压缩用的才是同一个数。0 = 没有
+   * 绑供应商、桌面端不知道、或不是桌面端发起，由执行端照同一规则用自己的资料解析。
+   */
+  contextWindow?: number;
+
+  /**
    * ReasoningEffort 是本轮的**有效**思考力度(会话覆盖 > 后端配置,由发起端的那一个
    * 边界函数合成),与 LLMProviderKey / LLMModelKey 同形单列过线。
    *
@@ -392,6 +399,14 @@ export interface RunParams extends WireObject {
    */
   sourceDevice?: string;
   sourceDeviceName?: string;
+
+  /**
+   * OriginatorServerURL / OriginatorAccountID 是发起这一轮的桌面端此刻登录的服务器与账号,
+   * 没登录时两格都空。执行端登录着就由它自己上报这一轮的用量,除非这里报出的是另一个账号;
+   * 那时与执行端没登录时一样,由发起方代报。直连配对的连接上没有账号身份,所以要随请求带。只用来选谁上报,不是授权依据。
+   */
+  originatorServerUrl?: string;
+  originatorAccountId?: string;
 
   /**
    * DesktopCtlToken / DesktopSessionID 是发起这一轮的桌面端签给本会话的 agrctl
@@ -461,6 +476,7 @@ export function decodeRunParams(v: unknown): RunParams {
     o.enabledPlugins = optObj(o.enabledPlugins, "RunParams.enabledPlugins");
     o.llmProviderKey = optStr(o.llmProviderKey, "RunParams.llmProviderKey");
     o.llmModelKey = optStr(o.llmModelKey, "RunParams.llmModelKey");
+    o.contextWindow = optNum(o.contextWindow, "RunParams.contextWindow");
     o.reasoningEffort = optStr(o.reasoningEffort, "RunParams.reasoningEffort");
     o.cliModelMode = optStr(o.cliModelMode, "RunParams.cliModelMode");
     o.cliModel = optStr(o.cliModel, "RunParams.cliModel");
@@ -468,6 +484,14 @@ export function decodeRunParams(v: unknown): RunParams {
     o.sourceDeviceName = optStr(
       o.sourceDeviceName,
       "RunParams.sourceDeviceName",
+    );
+    o.originatorServerUrl = optStr(
+      o.originatorServerUrl,
+      "RunParams.originatorServerUrl",
+    );
+    o.originatorAccountId = optStr(
+      o.originatorAccountId,
+      "RunParams.originatorAccountId",
     );
     o.desktopCtlToken = optStr(o.desktopCtlToken, "RunParams.desktopCtlToken");
     o.desktopSessionId = optNum(
@@ -1131,6 +1155,12 @@ export interface SessionSummary extends WireObject {
 
   /** Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。 */
   origin?: TurnOrigin | null;
+
+  /**
+   * BackgroundWork 是主对话之外还在跑的工作,与 WaitingForInput 一样应答时现算、永不落库。
+   * nil = 没有。
+   */
+  backgroundWork?: BackgroundWork | null;
 }
 
 export function decodeSessionSummary(v: unknown): SessionSummary {
@@ -1176,6 +1206,7 @@ export function decodeSessionSummary(v: unknown): SessionSummary {
       "SessionSummary.carrierFingerprint",
     );
     o.origin = optOf(o.origin, decodeTurnOrigin);
+    o.backgroundWork = optOf(o.backgroundWork, decodeBackgroundWork);
   });
 }
 
@@ -2062,6 +2093,46 @@ export function decodeTurnStartedFrame(v: unknown): TurnStartedFrame {
 }
 
 export function encodeTurnStartedFrame(v: TurnStartedFrame): string {
+  return encodeWire(v);
+}
+
+/** BackgroundWork 是 bgwork.Counts 的线上形状。 */
+export interface BackgroundWork extends WireObject {
+  /** Agents 是还在干活的 AI(子代理、agrctl send 派出的任务):大于 0 时会话算在运行。 */
+  agents?: number;
+
+  /** Commands 是还开着的后台命令,不算运行。 */
+  commands?: number;
+}
+
+export function decodeBackgroundWork(v: unknown): BackgroundWork {
+  return decodeWire<BackgroundWork>(v, "BackgroundWork", (o) => {
+    o.agents = optNum(o.agents, "BackgroundWork.agents");
+    o.commands = optNum(o.commands, "BackgroundWork.commands");
+  });
+}
+
+export function encodeBackgroundWork(v: BackgroundWork): string {
+  return encodeWire(v);
+}
+
+/** BackgroundWorkFrame 见 NotifyBackgroundWork。 */
+export interface BackgroundWorkFrame extends WireObject {
+  conversationId: string;
+  work: BackgroundWork;
+}
+
+export function decodeBackgroundWorkFrame(v: unknown): BackgroundWorkFrame {
+  return decodeWire<BackgroundWorkFrame>(v, "BackgroundWorkFrame", (o) => {
+    o.conversationId = reqStr(
+      o.conversationId,
+      "BackgroundWorkFrame.conversationId",
+    );
+    o.work = decodeBackgroundWork(o.work);
+  });
+}
+
+export function encodeBackgroundWorkFrame(v: BackgroundWorkFrame): string {
   return encodeWire(v);
 }
 

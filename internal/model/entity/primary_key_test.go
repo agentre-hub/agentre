@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/model_price_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
@@ -26,6 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/sync_account_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/usage_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/workspace_fs_entity"
 )
 
@@ -51,6 +53,7 @@ func allEntities() []any {
 		&llm_provider_entity.LLMProvider{},
 		&llm_provider_model_entity.LLMProviderModel{},
 		&memory_entity.Memory{},
+		&model_price_entity.ModelPrice{},
 		&paired_agentred_entity.PairedAgentred{},
 		&plugin_entity.Plugin{},
 		&plugin_entity.PluginSource{},
@@ -66,6 +69,8 @@ func allEntities() []any {
 		&transcript_entity.Message{},
 		&transcript_entity.MessageBlock{},
 		&workspace_fs_entity.WorkRoot{},
+		&usage_entity.Baseline{},
+		&usage_entity.Record{},
 	}
 }
 

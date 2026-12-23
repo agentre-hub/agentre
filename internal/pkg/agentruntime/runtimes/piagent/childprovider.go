@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 // Pi 子进程（subagent）要解析 --model agentre-<providerKey>/<model>，就得在自己进程里
@@ -23,6 +24,7 @@ const childProviderExtensionFileName = "agentre-provider.js"
 
 // childProviderExtensionSource 是安装的静态扩展源码：不含供应商、密钥与会话信息，只读注册表
 // env。没有注册表 env 时什么都不注册 —— 用户在 Agentre 之外跑的 pi 行为完全不变。
+// 子代理的进程给请求带上标识,本机代理据此把用量记给子代理。
 const childProviderExtensionSource = `export default function agentreProvider(pi) {
 	const raw = process.env["` + agentruntime.PiAgentProviderRegistryEnvKey + `"];
 	if (!raw) return;
@@ -34,9 +36,14 @@ const childProviderExtensionSource = `export default function agentreProvider(pi
 		return;
 	}
 	if (!registry || typeof registry !== "object" || Array.isArray(registry)) return;
+	const mainPid = process.env["` + agentruntime.PiAgentMainPIDEnvKey + `"];
+	const isSubagent = Boolean(mainPid) && mainPid !== String(process.pid);
 	for (const [name, config] of Object.entries(registry)) {
 		if (!name || !config || typeof config !== "object") continue;
-		pi.registerProvider(name, config);
+		pi.registerProvider(
+			name,
+			isSubagent ? { ...config, headers: { ...config.headers, "` + usage.SubagentHeader + `": "1" } } : config,
+		);
 	}
 }
 `

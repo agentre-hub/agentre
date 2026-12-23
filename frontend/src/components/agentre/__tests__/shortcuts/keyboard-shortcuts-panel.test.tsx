@@ -1,12 +1,24 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog, DialogContent, DialogTitle } from "@agentre-hub/agentre-ui";
 
-import { KeyboardShortcutsPanel } from "../../shortcuts";
+import {
+  KeyboardShortcutsPanel,
+  PALETTE_COMMANDS_ID,
+  STORAGE_KEY,
+} from "../../shortcuts";
 import { ShortcutsProvider } from "../../shortcuts/shortcuts-provider";
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  localStorage.clear();
+});
 
 function renderPanel() {
   return render(
@@ -121,5 +133,69 @@ describe("KeyboardShortcutsPanel", () => {
     await user.keyboard("{Escape}");
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("lists the four new global shortcuts as rebindable rows with distinct Find chat / Open command palette labels", () => {
+    renderPanel();
+
+    const globalSection = screen
+      .getByRole("heading", { name: "Global Navigation" })
+      .closest("section")!;
+    const scope = within(globalSection);
+
+    for (const [label, chord] of [
+      ["Find chat", "⌘P"],
+      ["Open command palette", "⌘K"],
+      ["Locate current chat in list", "⌘⇧E"],
+      ["Next chat needing attention", "⌘⇧A"],
+      ["Reopen closed tab", "⌘⇧T"],
+    ]) {
+      const row = scope
+        .getByText(label)
+        .closest<HTMLElement>("[data-slot=shortcut-row]")!;
+      expect(within(row).getByText(chord)).toBeInTheDocument();
+      expect(
+        within(row).getByRole("button", { name: "Record" }),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("Given a saved override takes ⌘K, When the panel renders, Then Open command palette shows Unbound and can be rebound and persisted", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        bindings: { "nav.chat": { mod: "primary", key: "K" } },
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderPanel();
+
+    const rowEl = () =>
+      screen
+        .getByText("Open command palette")
+        .closest<HTMLElement>("[data-slot=shortcut-row]")!;
+
+    expect(within(rowEl()).getByText("Unbound")).toBeInTheDocument();
+
+    // 录制已被占用的 ⌘K 会提示冲突，保持未绑定。
+    await user.click(within(rowEl()).getByRole("button", { name: "Record" }));
+    await user.keyboard("{Meta>}k{/Meta}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Switch to Chat",
+    );
+
+    // 录制空闲的 ⌘L 会成功改绑并持久化，且保留原有 nav.chat 的 ⌘K 覆盖。
+    await user.keyboard("{Meta>}l{/Meta}");
+    expect(within(rowEl()).getByText("⌘L")).toBeInTheDocument();
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as {
+      bindings: Record<string, unknown>;
+    };
+    expect(saved.bindings).toEqual({
+      "nav.chat": { mod: "primary", key: "K" },
+      [PALETTE_COMMANDS_ID]: { mod: "primary", key: "L" },
+    });
   });
 });

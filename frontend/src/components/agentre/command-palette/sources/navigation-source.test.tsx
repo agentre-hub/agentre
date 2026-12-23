@@ -82,4 +82,11 @@ describe("navigationSource", () => {
     expect(screen.getByText("Settings")).toBeInTheDocument();
     expect(screen.queryByText("/settings")).not.toBeInTheDocument();
   });
+
+  it("is a find-mode source and matches queries", () => {
+    expect(navigationSource.modes).toEqual(["find"]);
+    const settings = itemFor("nav.settings");
+    expect(navigationSource.getScore("Settings", settings)).toBeGreaterThan(0);
+    expect(navigationSource.getScore("zzqqxx", settings)).toBe(0);
+  });
 });

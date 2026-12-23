@@ -57,6 +57,8 @@ type appInbound struct {
 	ID     json.RawMessage
 	Method string
 	Params json.RawMessage
+	// Call 是一条用量通知结算出来的调用;没有可记的为 nil。
+	Call *ModelCall
 }
 
 type appClient struct {
@@ -88,6 +90,10 @@ type appClient struct {
 	work          backgroundWork
 	// rawSink 若非 nil,readLoop 每读到一行原始 stdout 就同步回调一次。见 Client.rawSink。
 	rawSink func([]byte)
+	// usage 是这个进程的用量账,见 usageTracker。
+	usage *usageTracker
+	// agents 是这个进程里的子代理,见 agentRuns。
+	agents *agentRuns
 }
 
 func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions, rawSink func([]byte)) (*appClient, error) {
@@ -106,6 +112,8 @@ func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions,
 		dispatchDone:  make(chan struct{}),
 		sessionEvents: orderedpipe.New[Event](),
 		rawSink:       rawSink,
+		usage:         newUsageTracker(),
+		agents:        newAgentRuns(),
 	}
 	go func() { _, _ = io.Copy(c.stderr, proc.Stderr()) }()
 	go c.dispatchIncoming()
@@ -240,6 +248,7 @@ scan:
 	}
 	c.setDoneErr(readErr)
 	c.work.book.Close()
+	c.agents.close()
 	c.failPending(failErr)
 	c.closeIncomingQueue()
 	if c.sessionEvents != nil {
@@ -250,6 +259,7 @@ scan:
 
 func (c *appClient) routeMessage(msg rpcMessage) bool {
 	if len(msg.ID) > 0 && msg.Method == "" {
+		c.usage.observeResponse(msg.Result)
 		key := strings.Trim(string(msg.ID), `"`)
 		c.pendingMu.Lock()
 		ch := c.pending[key]
@@ -269,10 +279,19 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 		return true
 	}
 	c.work.observe(msg.Method, msg.Params)
+	if len(msg.ID) == 0 {
+		c.observeAgents(msg.Method, msg.Params)
+	}
 	if len(msg.ID) == 0 && c.tryHandleSessionNotification(msg.Method, msg.Params) {
 		return true
 	}
 	in := appInbound{Kind: appInboundNotification, Method: msg.Method, Params: append(json.RawMessage(nil), msg.Params...)}
+	if len(msg.ID) == 0 {
+		var taken bool
+		if in.Call, taken = c.usage.observeNotification(msg.Method, msg.Params); taken {
+			return true
+		}
+	}
 	if len(msg.ID) > 0 {
 		in.Kind = appInboundRequest
 		in.ID = append(json.RawMessage(nil), msg.ID...)

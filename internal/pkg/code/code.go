@@ -338,6 +338,11 @@ const (
 	ChatExecTargetDeviceLocal                // 派发原因里指代「当前这台桌面端」的机器名
 )
 
+// Chat 生成标题 17130~
+const (
+	ChatGenerateTitleNoSession = iota + 17130 // 对话的 CLI 进程不在运行（空闲已回收 / 刚重启），生成不了标题
+)
+
 // Project 18000~18999
 const (
 	ProjectNotFound          = iota + 18000 // 项目不存在

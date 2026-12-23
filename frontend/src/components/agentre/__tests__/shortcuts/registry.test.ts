@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 
+import i18n from "@/i18n";
+
 import {
+  PALETTE_COMMANDS_ID,
+  PALETTE_OPEN_ID,
   REGISTRY,
   SESSION_CHIP_IDS,
+  SESSION_LOCATE_ID,
+  SESSION_NEXT_PENDING_ID,
   TAB_CHIP_IDS,
   TAB_CLOSE_ID,
+  TAB_REOPEN_ID,
   SYSTEM_RESERVED,
   getDefaultBindings,
 } from "../../shortcuts/registry";
 import { STORAGE_KEY, loadShortcutsState } from "../../shortcuts/storage";
 
 describe("shortcut registry", () => {
-  it("defines seven rebindable global navigation actions, two palette actions, nine fixed session-chip actions, and ten fixed tabs actions", () => {
+  it("defines rebindable global navigation and command actions, nine fixed session-chip actions, and ten fixed tabs actions", () => {
     const global = REGISTRY.filter((def) => def.scope === "global");
     const session = REGISTRY.filter((def) => def.scope === "session");
     const tabs = REGISTRY.filter((def) => def.scope === "tabs");
@@ -27,6 +34,10 @@ describe("shortcut registry", () => {
       "nav.settings",
       "palette.open",
       "cmd.new-chat",
+      "palette.commands",
+      "session.locate",
+      "session.next-pending",
+      "tab.reopen",
     ]);
     expect(global.every((def) => def.rebindable)).toBe(true);
 
@@ -54,6 +65,46 @@ describe("shortcut registry", () => {
     expect(def?.scope).toBe("global");
     expect(def?.rebindable).toBe(true);
     expect(def?.defaultBinding).toEqual({ mod: "primary", key: "N" });
+  });
+
+  it("registers the four new global rebindable shortcuts with expected id constants and default bindings", () => {
+    expect(PALETTE_COMMANDS_ID).toBe("palette.commands");
+    expect(SESSION_LOCATE_ID).toBe("session.locate");
+    expect(SESSION_NEXT_PENDING_ID).toBe("session.next-pending");
+    expect(TAB_REOPEN_ID).toBe("tab.reopen");
+
+    const expected = [
+      [PALETTE_COMMANDS_ID, { mod: "primary", key: "K" }],
+      [SESSION_LOCATE_ID, { mod: "primary-shift", key: "E" }],
+      [SESSION_NEXT_PENDING_ID, { mod: "primary-shift", key: "A" }],
+      [TAB_REOPEN_ID, { mod: "primary-shift", key: "T" }],
+    ] as const;
+
+    for (const [id, defaultBinding] of expected) {
+      const def = REGISTRY.find((d) => d.id === id);
+      expect(def).toBeDefined();
+      expect(def?.scope).toBe("global");
+      expect(def?.rebindable).toBe(true);
+      expect(def?.defaultBinding).toEqual(defaultBinding);
+    }
+  });
+
+  it("keeps palette.open and palette.commands labels distinct in both locales", () => {
+    const findDef = REGISTRY.find((d) => d.id === PALETTE_OPEN_ID);
+    const commandsDef = REGISTRY.find((d) => d.id === PALETTE_COMMANDS_ID);
+    expect(findDef?.label).toBe("Find chat");
+    expect(commandsDef?.label).toBe("Open command palette");
+
+    expect(
+      i18n.getResource("zh-CN", "common", "shortcuts.registry.palette.label"),
+    ).toBe("查找对话");
+    expect(
+      i18n.getResource(
+        "zh-CN",
+        "common",
+        "shortcuts.registry.paletteCommands.label",
+      ),
+    ).toBe("打开命令面板");
   });
 
   it("assigns the default E/D/B/G/Y/U/, bindings to navigation actions", () => {

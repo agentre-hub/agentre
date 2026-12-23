@@ -814,6 +814,7 @@ var payloadTypes = map[string]reflect.Type{
 	KindAutomation:      reflect.TypeOf(AutomationPayload{}),
 	KindMemory:          reflect.TypeOf(MemoryPayload{}),
 	KindLLMProvider:     reflect.TypeOf(LLMProviderPayload{}),
+	KindModelPrice:      reflect.TypeOf(ModelPricePayload{}),
 	KindLabel:           reflect.TypeOf(LabelPayload{}),
 	KindIssue:           reflect.TypeOf(IssuePayload{}),
 	KindIssueLabel:      reflect.TypeOf(IssueLabelPayload{}),

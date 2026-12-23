@@ -16,8 +16,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/cago-frame/agents/provider"
-
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
@@ -42,7 +40,11 @@ const (
 	EventTodoUpdated     EventKind = "todo.updated"
 	EventStatusUpdate    EventKind = "status.update"
 	EventSessionUsage    EventKind = "session.usage"
-	EventError           EventKind = "error"
+	// EventSubagentStart / EventSubagentComplete bracket a delegated child;
+	// nested children are relayed up through their parents to this session.
+	EventSubagentStart    EventKind = "subagent.start"
+	EventSubagentComplete EventKind = "subagent.complete"
+	EventError            EventKind = "error"
 	// EventRequestCancel withdraws an open server->client request; the turn,
 	// not the translator, converges the matching card.
 	EventRequestCancel EventKind = "request.cancel"
@@ -149,6 +151,19 @@ type usagePayload struct {
 	Calls      int    `json:"calls"`
 }
 
+// subagentPayload is what `subagent.start` and `subagent.complete` say about a
+// child: who it is and, on completion, what it spent. input_tokens includes
+// cache (the child's session_prompt_tokens). Depth 0 is a child of this session.
+type subagentPayload struct {
+	SubagentID   string `json:"subagent_id"`
+	DelegationID string `json:"delegation_id"`
+	TaskIndex    int    `json:"task_index"`
+	Depth        int    `json:"depth"`
+	Model        string `json:"model"`
+	InputTokens  int    `json:"input_tokens"`
+	OutputTokens int    `json:"output_tokens"`
+}
+
 type errorPayload struct {
 	Message string `json:"message"`
 }
@@ -160,9 +175,9 @@ type statusPayload struct {
 
 // translate is a pure function: one gateway event in, 0/1/n sealed
 // agentruntime events out. It does not read or write runtime state; usage is
-// returned as the gateway's cumulative snapshot and the drain loop turns it
-// into per-turn deltas.
-func translate(ev Event) (events []agentruntime.Event, usage *provider.Usage, stopErr error) {
+// returned as the gateway's cumulative snapshot and the drain loop's usageMeter
+// turns it into per-turn deltas.
+func translate(ev Event) (events []agentruntime.Event, usage *usagePayload, stopErr error) {
 	switch ev.Kind {
 	case EventMessageDelta, EventMessageInterim:
 		p, ok := decodePayload[deltaPayload](ev.Payload)
@@ -234,13 +249,13 @@ func translate(ev Event) (events []agentruntime.Event, usage *provider.Usage, st
 		// The gateway emits session.usage as `{"usage":{...}}`; the
 		// session.usage RPC returns the inner object directly. Accept both.
 		if env, ok := decodePayload[usageEnvelope](ev.Payload); ok && (env.Usage.Model != "" || env.Usage.Prompt != 0) {
-			return nil, mapUsage(env.Usage), nil
+			return nil, counters(env.Usage), nil
 		}
 		p, ok := decodePayload[usagePayload](ev.Payload)
 		if !ok {
 			return nil, nil, nil
 		}
-		return nil, mapUsage(p), nil
+		return nil, counters(p), nil
 
 	case EventError:
 		p, _ := decodePayload[errorPayload](ev.Payload)
@@ -256,7 +271,7 @@ func translate(ev Event) (events []agentruntime.Event, usage *provider.Usage, st
 		if !ok {
 			return nil, nil, nil
 		}
-		usage = mapUsage(p.Usage)
+		usage = counters(p.Usage)
 		switch strings.TrimSpace(p.Status) {
 		case "error":
 			msg := strings.TrimSpace(p.Error)
@@ -320,63 +335,24 @@ func cloneRaw(b json.RawMessage) json.RawMessage {
 	return append(json.RawMessage(nil), b...)
 }
 
-func mapUsage(u usagePayload) *provider.Usage {
+// counters normalizes one cumulative snapshot: nil when the gateway reported no
+// counter at all, and prompt / completion filled from input / output on builds
+// that only send the latter.
+func counters(u usagePayload) *usagePayload {
 	if u.Model == "" && u.Prompt == 0 && u.Completion == 0 && u.Input == 0 &&
 		u.Output == 0 && u.Total == 0 && u.Calls == 0 {
 		return nil
 	}
-	prompt := u.Prompt
-	if prompt == 0 {
+	if u.Prompt == 0 {
 		// Some builds only fill `input`; it is the same canonical prompt total
 		// once cache reads/writes are folded in.
-		prompt = u.Input
+		u.Prompt = u.Input
 	}
-	completion := u.Completion
-	if completion == 0 {
-		completion = u.Output
+	if u.Completion == 0 {
+		u.Completion = u.Output
 	}
-	return &provider.Usage{
-		PromptTokens:     prompt,
-		CompletionTokens: completion,
-		ReasoningTokens:  u.Reasoning,
-		TotalTokens:      u.Total,
-	}
-}
-
-// usageDelta returns max(cur-prev, 0) per field. The gateway reports cumulative
-// session usage, so a turn's usage is the growth over the pre-submit baseline.
-func usageDelta(cur, prev *provider.Usage) *provider.Usage {
-	if cur == nil {
-		return nil
-	}
-	if prev == nil {
-		prev = new(provider.Usage)
-	}
-	return &provider.Usage{
-		PromptTokens:        max(0, cur.PromptTokens-prev.PromptTokens),
-		CompletionTokens:    max(0, cur.CompletionTokens-prev.CompletionTokens),
-		ReasoningTokens:     max(0, cur.ReasoningTokens-prev.ReasoningTokens),
-		CachedTokens:        max(0, cur.CachedTokens-prev.CachedTokens),
-		CacheCreationTokens: max(0, cur.CacheCreationTokens-prev.CacheCreationTokens),
-		TotalTokens:         max(0, cur.TotalTokens-prev.TotalTokens),
-	}
-}
-
-func addUsage(dst *provider.Usage, add *provider.Usage) {
-	if dst == nil || add == nil {
-		return
-	}
-	dst.PromptTokens += add.PromptTokens
-	dst.CompletionTokens += add.CompletionTokens
-	dst.ReasoningTokens += add.ReasoningTokens
-	dst.CachedTokens += add.CachedTokens
-	dst.CacheCreationTokens += add.CacheCreationTokens
-	dst.TotalTokens += add.TotalTokens
-}
-
-func usageIsZero(u *provider.Usage) bool {
-	return u == nil || (u.PromptTokens == 0 && u.CompletionTokens == 0 && u.ReasoningTokens == 0 &&
-		u.CachedTokens == 0 && u.CacheCreationTokens == 0 && u.TotalTokens == 0)
+	u.Model = strings.TrimSpace(u.Model)
+	return &u
 }
 
 // messageCompleteText extracts the final assistant text from a message.complete

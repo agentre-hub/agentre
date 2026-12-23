@@ -32,10 +32,15 @@ func originDeviceOf(originFingerprint devicefp.LastWriter) string {
 }
 
 // Status 同步区要展示的状态。未登录时 Enabled 为 false —— 界面据此让整个同步项
-// 不存在（R12）。
+// 不存在（R12）。读不出登录状态是错误，不当成未登录：启动时的自动添加据 Enabled 判断
+// 「本机的数据就是全部」。
 func (s *service) Status(ctx context.Context) (*Status, error) {
-	accountID, _, _, _, ok := s.account(ctx)
-	if !ok {
+	who, err := s.readAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accountID := who.accountID
+	if accountID == 0 {
 		return &Status{}, nil
 	}
 	st, err := s.loadCursor(ctx, accountID)
@@ -63,6 +68,7 @@ func (s *service) Status(ctx context.Context) (*Status, error) {
 		AccountID:       accountID,
 		Cursor:          st.Cursor,
 		LastSuccessAt:   st.LastSuccessAt,
+		CaughtUp:        s.hasCaughtUp(accountID),
 		PendingCount:    len(outbound) + len(deferred),
 		DeferredCount:   len(deferred),
 		LostChangeCount: len(lost),

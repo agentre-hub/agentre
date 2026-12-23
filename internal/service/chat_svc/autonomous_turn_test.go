@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -682,7 +683,7 @@ func TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSourc
 // 最终失败(新建 assistant 消息的事务失败)时的四个可观察结果(design decisions
 // 6/7/9 + spec"自主续轮落库失败时的可观察结果"):会话翻 error 并持久化、经会话级
 // 流推错误事件(文案复用 mapTurnError,与用户发起的轮次一致)、主动中断 CLI 当前
-// 这一轮、事件流仍被抽干。此前(autonomous_turn.go:89-94)只记日志 + drainAndDiscard,
+// 这一轮、事件流仍被抽干。此前只记日志并抽干,
 // 这四项全部缺失 —— 一个需要用户回答的交互帧因此把 CLI 子进程永久焊死。
 func TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts(t *testing.T) {
 	convey.Convey("落库最终失败:会话翻 error + 会话级错误事件 + 中断 CLI + 抽干事件", t, func() {
@@ -1885,6 +1886,10 @@ type catchUpTurnMocks struct {
 	statuses    []string
 	finalBlocks string
 	finalError  string
+	// latest 交回库里最后那一行 assistant。
+	latest func() *chat_entity.Message
+	// cardSaved 报那张卡落没落过库;nil 即已落库。
+	cardSaved func() bool
 }
 
 func setupCatchUpTurn(t *testing.T) *catchUpTurnMocks {
@@ -1909,9 +1914,11 @@ func setupCatchUpTurn(t *testing.T) *catchUpTurnMocks {
 			return nil
 		}).AnyTimes()
 	// 父轮那一行早已定稿:补齐没有在飞的那一行可认领。
-	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(&chat_entity.Message{
-		ID: 6300, SessionID: 100, Role: "assistant", Seq: 4, Model: "claude-opus-5", DurationMs: 900,
-	}, nil).AnyTimes()
+	c.latest = func() *chat_entity.Message {
+		return &chat_entity.Message{ID: 6300, SessionID: 100, Role: "assistant", Seq: 4, Model: "claude-opus-5", DurationMs: 900}
+	}
+	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).DoAndReturn(
+		func(context.Context, int64) (*chat_entity.Message, error) { return c.latest(), nil }).AnyTimes()
 	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(5, nil).AnyTimes()
 	// 事务配成会成功:修复前这一轮照常落行,失败的理由才是「落了行」,而不是事务出错。
 	m.dbMock.ExpectBegin()
@@ -1931,7 +1938,7 @@ func setupCatchUpTurn(t *testing.T) *catchUpTurnMocks {
 		}).AnyTimes()
 	m.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(100), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, toolCallID string) (*chat_entity.Message, error) {
-			if toolCallID != "T" {
+			if toolCallID != "T" || (c.cardSaved != nil && !c.cardSaved()) {
 				return nil, nil
 			}
 			data, err := json.Marshal(c.card.snapshot())
@@ -2021,6 +2028,36 @@ func TestDriveAutonomousTurn_GivenCatchUpFramesOnlyRewritingAnEarlierAgrctlCard_
 		assert.Equal(t, int64(6300), fin.LaunchMessageID, "只有原消息里那张卡的活动收尾,没有别的回合")
 	}
 	assert.Empty(t, turnEnds(t, c.m), "没有开过一轮,也就没有一轮的终态")
+}
+
+// Given 用户发起的那一轮在远端已结束、桌面端还在收尾(最后那一行还是派发时建下的空行),
+// When 子代理在这时发来一帧卡片改写,开出一条补齐轮,
+// Then 补齐轮不认领它的行(那一行有主),卡片等那一轮落库之后写回 —— 认领了、或把还没落库的
+// 卡当成不存在,后面的帧都写不回去,卡片一直停在运行中。
+func TestDriveAutonomousTurn_GivenTheUserTurnIsStillFinalizing_ThenCatchUpDoesNotAdoptItsRow(t *testing.T) {
+	c := setupCatchUpTurn(t)
+	var saved atomic.Bool
+	latest := c.latest
+	c.latest = func() *chat_entity.Message {
+		if saved.Load() {
+			return latest()
+		}
+		return &chat_entity.Message{ID: 6300, SessionID: 100, Role: "assistant", Seq: 4, BlocksJSON: "[]"}
+	}
+	markSaved := chat_svc.MarkTurnFinalizingForTest(c.m.svc, 100, 6300, "T")
+	c.cardSaved = saved.Load
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		saved.Store(true)
+		markSaved()
+	}()
+
+	c.drive(failedCardRewrite()...)
+
+	assert.Equal(t, "failed", c.card.snapshot().Status, "改写落到原消息里的卡上")
+	assert.Empty(t, c.events(chat_svc.StreamAutonomousStarted), "没有认领那一行,也没有另起一轮")
+	assert.Empty(t, c.created)
+	assert.NotContains(t, c.statuses, "running", "已经结束的一轮不该被重新翻成 running")
 }
 
 // Given 同一场景,When 卡片改写帧之后又来了一段真正属于这一轮的正文,

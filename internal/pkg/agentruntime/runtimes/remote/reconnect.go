@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
@@ -366,7 +368,8 @@ func (r *Runtime) scheduleGapFill(sid int64, ss *sessionSync) bool {
 	return true
 }
 
-// pullUntilCaughtUp 按游标翻页拉取并重放,直到 daemon 说没有更多。返回重放条数。
+// pullUntilCaughtUp 按游标翻页拉取并重放,直到 daemon 说没有更多。返回重放的转录条数,
+// 用量帧不计 —— 用户没有因为它错过任何内容。
 //
 // 每页拉完才重放,重放期间**不持** ss.mu(dispatchPulled 自己按帧取):实时帧与重放帧
 // 因此可以任意交错而不出错 —— 两条路径都只交付高于游标的号、交付即把游标推到它,
@@ -398,7 +401,7 @@ func (r *Runtime) pullUntilCaughtUp(ctx context.Context, sid int64, ss *sessionS
 			if err != nil {
 				return replayed, err
 			}
-			if delivered {
+			if delivered && !isUsageFrame(params) {
 				replayed++
 			}
 		}
@@ -599,7 +602,12 @@ func (r *Runtime) canReconnect() bool { return r.reconnect != nil }
 //
 // 快照后再取 a.mu:持 r.mu 期间去拿 a.mu,会与「持 a.mu 投递事件」的通知路径叠成
 // 一条不必要的等待链(autoturn.go 的既有纪律是先在 r.mu 下快照,再逐个上 a.mu)。
+//
+// 主对话之外还有工作在跑也算:它的变化与跑完后的自主续轮都要靠这条连接送来。
 func (r *Runtime) hasLiveRun() bool {
+	if len(r.sessionsWithBackgroundWork()) > 0 {
+		return true
+	}
 	r.mu.RLock()
 	// tracked 是 App 启动时按 exec_device_id 找回来、正在补齐的那些会话:它们在本
 	// 进程里没有轮次,却恰恰是本轮要接住的对象 —— 不算进来,重启后断一次线就再也
@@ -907,6 +915,10 @@ func (r *Runtime) failAllSessions() {
 	// 在飞的那轮 events 也 close 并带上同一个终止理由,driveAutonomousTurn 才能把它
 	// 落成终态而不是「正常跑完」。见 autoturn.go。
 	r.closeAllAutoSessions(ErrDaemonDisconnected)
+	// 执行端的状态从此无从得知,不能一直显示「运行中」;它重新上线时由补齐再接回来。
+	for _, sid := range r.sessionsWithBackgroundWork() {
+		r.setBackgroundWork(sid, bgwork.Counts{})
+	}
 	r.flushCursors()
 }
 
@@ -932,6 +944,7 @@ func (r *Runtime) failSession(sid int64) {
 	if auto != nil {
 		closeAutoSession(auto, ErrRunInterrupted)
 	}
+	r.setBackgroundWork(sid, bgwork.Counts{})
 	r.setSessionConnState(sid, SessionConnState{State: ConnStateLost})
 }
 
@@ -992,9 +1005,16 @@ func (r *Runtime) liveSessionIDs() []int64 {
 // 会话才该收到重连态。补齐的范围比它宽 —— 一条会话在 daemon 上跑着、在本进程里
 // 一轮都没起,正是本轮要修的那个场景。
 func (r *Runtime) catchUpSessionIDs() []int64 {
+	working := r.sessionsWithBackgroundWork()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.sessionIDsLocked(true)
+	ids := r.sessionIDsLocked(true)
+	for _, sid := range working {
+		if !slices.Contains(ids, sid) {
+			ids = append(ids, sid)
+		}
+	}
+	return ids
 }
 
 // sessionIDsLocked 调用方必须持 r.mu(读或写)。

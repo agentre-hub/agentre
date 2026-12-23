@@ -97,6 +97,19 @@ func registerSessionCatalogMethods(registry *protorpc.Registry, ports SessionPor
 			return ActivityRollupResponseOf(buckets), nil
 		}))
 	}
+	if ports.UsageRollup != nil {
+		// 同一道闸门、同一类调用方;单独一个方法,会话数与 token 一方失败不牵连另一方。
+		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP), func() *agentrewire.UsageRollupRequest { return &agentrewire.UsageRollupRequest{} }, gated(ports.Auth, func(ctx context.Context, request *agentrewire.UsageRollupRequest) (*agentrewire.UsageRollupResponse, error) {
+			answer, err := ports.UsageRollup(ctx, activityrollup.UsageQuery{
+				SinceDay: request.GetSinceDay(), TimeZone: request.GetTimeZone(), AfterRecordID: request.GetAfterRecordId(),
+				ThroughRecordID: request.GetThroughRecordId(), PageFromDay: request.GetPageFromDay(),
+			})
+			if err != nil {
+				return nil, ports.Error(err)
+			}
+			return UsageRollupResponseOf(answer), nil
+		}))
+	}
 }
 
 func registerSessionControlMethods(registry *protorpc.Registry, ports SessionPorts) {
@@ -215,6 +228,44 @@ func ActivityRollupResponseOf(buckets []activityrollup.Bucket) *agentrewire.Acti
 			Day: bucket.Day, AgentSyncId: bucket.AgentSyncID, BackendType: bucket.BackendType,
 			ProviderKey: bucket.ProviderKey, ModelKey: bucket.ModelKey,
 			ProjectSyncId: bucket.ProjectSyncID, SessionCount: bucket.SessionCount,
+		})
+	}
+	return response
+}
+
+// usageRollupPageBuckets 是一页里的桶数:一个桶至多约 250 字节,一页因此远在一帧
+// (wirelimits.MaxPayloadBytes)之内。
+const usageRollupPageBuckets = 20000
+
+// UsageRollupResponseOf 把按日升序的用量合计编上线。超过一页时停在某一天之前并在
+// next_page_from_day 指明从哪天续取:一页只含整天,调用方取齐之后才能按日替换。单独一天
+// 超过一页时整天交出。
+func UsageRollupResponseOf(answer activityrollup.UsageAnswer) *agentrewire.UsageRollupResponse {
+	response := &agentrewire.UsageRollupResponse{RecordCursor: answer.RecordCursor, FromDay: answer.FromDay, Unchanged: answer.Unchanged}
+	buckets := answer.Buckets
+	end := len(buckets)
+	if end > usageRollupPageBuckets {
+		end = usageRollupPageBuckets
+		for end > 0 && buckets[end-1].Day == buckets[usageRollupPageBuckets].Day {
+			end--
+		}
+		if end == 0 {
+			for end = usageRollupPageBuckets; end < len(buckets) && buckets[end].Day == buckets[0].Day; {
+				end++
+			}
+		}
+		if end < len(buckets) {
+			response.NextPageFromDay = buckets[end].Day
+		}
+	}
+	response.Buckets = make([]*agentrewire.UsageDailyBucket, 0, end)
+	for _, bucket := range buckets[:end] {
+		response.Buckets = append(response.Buckets, &agentrewire.UsageDailyBucket{
+			Day: bucket.Day, AgentSyncId: bucket.AgentSyncID, BackendType: bucket.BackendType,
+			ProviderKey: bucket.ProviderKey, ModelKey: bucket.ModelKey,
+			ProjectSyncId: bucket.ProjectSyncID, Subagent: bucket.Subagent,
+			InputTokens: bucket.Tokens.Input, OutputTokens: bucket.Tokens.Output, CacheReadTokens: bucket.Tokens.CacheRead,
+			CacheWrite_5MTokens: bucket.Tokens.CacheWrite5m, CacheWrite_1HTokens: bucket.Tokens.CacheWrite1h,
 		})
 	}
 	return response

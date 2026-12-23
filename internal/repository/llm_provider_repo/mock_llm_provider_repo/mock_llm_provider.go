@@ -322,6 +322,21 @@ func (mr *MockLLMProviderRepoMockRecorder) ListModels(ctx, providerID any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListModels", reflect.TypeOf((*MockLLMProviderRepo)(nil).ListModels), ctx, providerID)
 }
 
+// ListNames mocks base method.
+func (m *MockLLMProviderRepo) ListNames(ctx context.Context) ([]llm_provider_repo.ProviderName, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListNames", ctx)
+	ret0, _ := ret[0].([]llm_provider_repo.ProviderName)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListNames indicates an expected call of ListNames.
+func (mr *MockLLMProviderRepoMockRecorder) ListNames(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNames", reflect.TypeOf((*MockLLMProviderRepo)(nil).ListNames), ctx)
+}
+
 // Update mocks base method.
 func (m *MockLLMProviderRepo) Update(ctx context.Context, p *llm_provider_entity.LLMProvider) error {
 	m.ctrl.T.Helper()

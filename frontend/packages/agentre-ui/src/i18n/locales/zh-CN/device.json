@@ -60,6 +60,7 @@
       "acpUnresolvable": "找不到命令",
       "credentialPresent": "有凭据",
       "credentialMissing": "没有凭据",
+      "credentialOptional": "无需凭据",
       "connection": {
         "succeeded": "上次连接成功",
         "failed": "上次连接失败",

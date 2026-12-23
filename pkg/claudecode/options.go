@@ -83,6 +83,10 @@ func WithPromptSuggestions(enabled bool) Option {
 	return func(c *Client) { c.promptSuggestions = enabled }
 }
 
+// WithTranscriptRoot 告诉 Session CLI 的会话日志在哪个根目录下(通常是 ~/.claude/projects)。进程
+// 退出后从那里补读最后一份累计用量;空 = 不读。
+func WithTranscriptRoot(root string) Option { return func(c *Client) { c.transcriptRoot = root } }
+
 // WithRawSink 注册一个原始行回调:子进程每读到一行非空 stdout(未解析的 stream-json
 // 帧)就同步调用一次。用于 debug 级原始帧转储 —— runtime 层把它接到 logger.Debug,
 // 由「Debug Logging」开关热控。回调收到的 []byte 是 scanner 的复用缓冲,**不得跨调用

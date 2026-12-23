@@ -53,6 +53,12 @@ func WireNotificationToProto(method string, params any) (*agentrewire.RpcNotific
 			return nil, fmt.Errorf("protowire: %s 参数类型为 %T", method, params)
 		}
 		return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_TurnStarted{TurnStarted: &agentrewire.TurnStartedNotification{ConversationId: frame.ConversationID, Seq: frame.Seq}}}, nil
+	case wire.NotifyBackgroundWork:
+		frame, ok := params.(*wire.BackgroundWorkFrame)
+		if !ok {
+			return nil, fmt.Errorf("protowire: %s 参数类型为 %T", method, params)
+		}
+		return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_BackgroundWork{BackgroundWork: &agentrewire.BackgroundWorkNotification{ConversationId: frame.ConversationID, Work: backgroundWorkToProto(&frame.Work)}}}, nil
 	default:
 		return nil, fmt.Errorf("protowire: 未知通知 %q", method)
 	}
@@ -86,6 +92,9 @@ func ProtoNotificationToWire(notification *agentrewire.RpcNotification) (string,
 	case *agentrewire.RpcNotification_TurnStarted:
 		value := payload.TurnStarted
 		return wire.NotifyTurnStarted, &wire.TurnStartedFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq()}, nil
+	case *agentrewire.RpcNotification_BackgroundWork:
+		value := payload.BackgroundWork
+		return wire.NotifyBackgroundWork, &wire.BackgroundWorkFrame{ConversationID: value.GetConversationId(), Work: wire.BackgroundWork(backgroundWorkFromProto(value.GetWork()).Counts())}, nil
 	default:
 		return "", nil, fmt.Errorf("protowire: unknown typed notification")
 	}

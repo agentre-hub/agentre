@@ -1,0 +1,20 @@
+{
+  "conversationId": "00000000-0000-7000-8000-000000000042",
+  "seq": "12",
+  "usageRecorded": {
+    "agentSyncId": "01JZ7W2A8KZ4R5T6Y7U8I9O0P1Q",
+    "backendType": "claudecode",
+    "cacheReadTokens": "6000000000",
+    "cacheWrite1hTokens": "5",
+    "cacheWrite5mTokens": "4",
+    "dedupeId": "msg_01",
+    "inputTokens": "1",
+    "model": "claude-opus-5-6",
+    "outputTokens": "2",
+    "projectSyncId": "01JZ7W2A8KZ4R5T6Y7U8I9O0P2R",
+    "providerKey": "relay",
+    "recordedAtMs": "1766000000123",
+    "reportedBy": "sha256:box",
+    "subagent": true
+  }
+}

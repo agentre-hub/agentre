@@ -28,35 +28,53 @@ export type NavigationItem = {
   path?: string;
   labelKey: string;
   icon: LucideIcon;
+  /** 对应 shortcuts/registry.ts 的全局绑定 id；没有快捷键的页面留空。 */
+  shortcutId?: string;
 };
 
 // 与 lib/app-routing.ts 的 rail 导航项一一对应（labelKey + path 同步）。
-const NAV_ITEMS: NavigationItem[] = [
-  { key: "nav-chat", path: "/chat", labelKey: "nav.chat", icon: MessageCircle },
+export const NAV_ITEMS: NavigationItem[] = [
+  {
+    key: "nav-chat",
+    path: "/chat",
+    labelKey: "nav.chat",
+    icon: MessageCircle,
+    shortcutId: "nav.chat",
+  },
   {
     key: "nav-issues",
     path: "/issues",
     labelKey: "nav.issues",
     icon: LayoutDashboard,
+    shortcutId: "nav.issues",
   },
   {
     key: "nav-reviews",
     path: "/reviews",
     labelKey: "nav.reviews",
     icon: GitPullRequest,
+    shortcutId: "nav.reviews",
   },
-  { key: "nav-org", path: "/org", labelKey: "nav.org", icon: Users },
+  {
+    key: "nav-org",
+    path: "/org",
+    labelKey: "nav.org",
+    icon: Users,
+    shortcutId: "nav.org",
+  },
   {
     key: "nav-automations",
     path: "/automations",
     labelKey: "nav.automations",
     icon: Zap,
+    shortcutId: "nav.automations",
   },
   {
     key: "nav-memory",
     path: "/memory",
     labelKey: "memoryPage.nav",
     icon: Brain,
+    shortcutId: "nav.memory",
   },
   {
     key: "nav-plugins",
@@ -80,6 +98,7 @@ const NAV_ITEMS: NavigationItem[] = [
     key: "nav-settings",
     labelKey: "nav.settings",
     icon: Settings,
+    shortcutId: "nav.settings",
   },
 ];
 
@@ -134,7 +153,7 @@ function onSelect(item: NavigationItem, ctx: OnSelectCtx): void {
 export const navigationSource: CommandSource<NavigationItem> = {
   id: "navigation",
   heading: i18n.t("commandPalette.nav.heading"),
-  modes: ["default"],
+  modes: ["find"],
   useItems,
   getScore,
   renderItem,

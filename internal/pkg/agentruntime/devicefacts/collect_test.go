@@ -7,6 +7,8 @@ import (
 	"time"
 
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -121,4 +123,34 @@ func TestCollect(t *testing.T) {
 			So(report.SkillPacks, ShouldBeEmpty)
 		})
 	})
+}
+
+// 本机回环地址上的 Hermes serve 不要求登录:没存凭据也标明能跑。别的地址、别的引擎照旧要凭据。
+func TestCollect_CredentialOptionalOnlyForHermesOnThisMachine(t *testing.T) {
+	for name, tc := range map[string]struct {
+		engine devicefacts.Engine
+		want   bool
+	}{
+		"回环 IP":       {devicefacts.Engine{Runtime: "hermes", HermesURL: "http://127.0.0.1:9119"}, true},
+		"localhost":   {devicefacts.Engine{Runtime: "hermes", HermesURL: "http://localhost:9119/"}, true},
+		"IPv6 回环":     {devicefacts.Engine{Runtime: "hermes", HermesURL: "http://[::1]:9119"}, true},
+		"局域网地址":       {devicefacts.Engine{Runtime: "hermes", HermesURL: "http://192.168.1.5:9119"}, false},
+		"像回环的域名":      {devicefacts.Engine{Runtime: "hermes", HermesURL: "http://localhost.example.com"}, false},
+		"坏地址":         {devicefacts.Engine{Runtime: "hermes", HermesURL: "::bad"}, false},
+		"本机 OpenClaw": {devicefacts.Engine{Runtime: "openclaw"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.engine.SyncID = "e"
+			report, err := devicefacts.Collect(context.Background(), devicefacts.Sources{
+				Runtimes: func(context.Context) []syncwire.RuntimeFact { return nil },
+				Engines:  func(context.Context) ([]devicefacts.Engine, error) { return []devicefacts.Engine{tc.engine}, nil },
+			})
+			require.NoError(t, err)
+			require.Len(t, report.ServiceEngines, 1)
+			assert.False(t, report.ServiceEngines[0].CredentialPresent)
+			assert.Equal(t, tc.want, report.ServiceEngines[0].CredentialOptional)
+			assert.Equal(t, report.ServiceEngines,
+				devicefacts.FromWire(devicefacts.ToWire(report)).ServiceEngines, "过线不丢")
+		})
+	}
 }

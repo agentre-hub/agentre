@@ -69,9 +69,7 @@ export function SourceGroup<T extends CommandItemBase>({
 
   const heading = q
     ? t("commandPalette.group.matches", { count: ranked.length })
-    : source.activeFirst
-      ? t("commandPalette.group.activeFirst", { count: ranked.length })
-      : null;
+    : null;
 
   if (loading && ranked.length === 0 && !q) {
     return (

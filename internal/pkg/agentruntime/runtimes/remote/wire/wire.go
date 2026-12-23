@@ -20,6 +20,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/turnstate"
@@ -135,6 +136,10 @@ const (
 	// 这条会话回到了 running。它只看得到轮次**结束**(NotifyRunResultDone),于是整轮
 	// 里都把这条对话显示成闲着,等它跑完了才承认它刚才忙过。
 	NotifyTurnStarted = "runtime.turnStarted"
+
+	// NotifyBackgroundWork 报一条会话主对话之外还在跑的工作,每次都是完整的当前值。它是
+	// 实时状态而不是转录:不带 seq,也不随补齐重放。
+	NotifyBackgroundWork = "runtime.backgroundWork"
 
 	// MethodMCPProxy 是 daemon → client 的反向请求(request/response):daemon 上的 CLI
 	// 子进程访问内置工具 MCP(org/subagent/group/workflow)时,这些 /mcp/* handler 的真身
@@ -424,6 +429,10 @@ type RunParams struct {
 	// （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
 	// 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
 	LLMModelKey string `json:"llmModelKey,omitempty"`
+	// ContextWindow 是桌面端给这一轮的供应商模型解析出的上下文窗口（用户填的，否则取自桌面端
+	// 当前的模型资料）。执行端以它为准，用量条的上限与 CLI 自动压缩用的才是同一个数。0 = 没有
+	// 绑供应商、桌面端不知道、或不是桌面端发起，由执行端照同一规则用自己的资料解析。
+	ContextWindow int `json:"contextWindow,omitempty"`
 	// ReasoningEffort 是本轮的**有效**思考力度(会话覆盖 > 后端配置,由发起端的那一个
 	// 边界函数合成),与 LLMProviderKey / LLMModelKey 同形单列过线。
 	//
@@ -447,6 +456,11 @@ type RunParams struct {
 	// 零变化（R17 既有承诺不变）。
 	SourceDevice     devicefp.Initiator `json:"sourceDevice,omitempty"`
 	SourceDeviceName string             `json:"sourceDeviceName,omitempty"`
+	// OriginatorServerURL / OriginatorAccountID 是发起这一轮的桌面端此刻登录的服务器与账号,
+	// 没登录时两格都空。执行端登录着就由它自己上报这一轮的用量,除非这里报出的是另一个账号;
+	// 那时与执行端没登录时一样,由发起方代报。直连配对的连接上没有账号身份,所以要随请求带。只用来选谁上报,不是授权依据。
+	OriginatorServerURL string `json:"originatorServerUrl,omitempty"`
+	OriginatorAccountID string `json:"originatorAccountId,omitempty"`
 	// DesktopCtlToken / DesktopSessionID 是发起这一轮的桌面端签给本会话的 agrctl
 	// 会话级 token(绑定 (agent, 桌面会话),用桌面进程级密钥签)与它绑定的桌面本地
 	// 会话 id(spec 2026-09-22「Routing and approval」会话级 token)。两者成对:
@@ -771,6 +785,9 @@ type SessionSummary struct {
 	CarrierFingerprint devicefp.Carrier `json:"carrierFingerprint,omitempty"`
 	// Origin 标记发起这条会话的应用或插件；nil 表示由人直接发起。
 	Origin *TurnOrigin `json:"origin,omitempty"`
+	// BackgroundWork 是主对话之外还在跑的工作,与 WaitingForInput 一样应答时现算、永不落库。
+	// nil = 没有。
+	BackgroundWork *BackgroundWork `json:"backgroundWork,omitempty"`
 }
 
 // SessionListParams 是 MethodSessionList 的请求:一页会话。
@@ -922,6 +939,12 @@ func DecodeNotificationParams(method string, params json.RawMessage) (any, error
 		return frame, nil
 	case NotifyTurnStarted:
 		frame := &TurnStartedFrame{}
+		if err := json.Unmarshal(params, frame); err != nil {
+			return nil, err
+		}
+		return frame, nil
+	case NotifyBackgroundWork:
+		frame := &BackgroundWorkFrame{}
 		if err := json.Unmarshal(params, frame); err != nil {
 			return nil, err
 		}
@@ -1263,6 +1286,37 @@ type TurnStartedFrame struct {
 
 // SetSeq 盖上该帧的持久帧序号(见 EventFrame.SetSeq)。
 func (f *TurnStartedFrame) SetSeq(seq int64) { f.Seq = seq }
+
+// BackgroundWorkFrame 见 NotifyBackgroundWork。
+type BackgroundWorkFrame struct {
+	ConversationID string         `json:"conversationId"`
+	Work           BackgroundWork `json:"work"`
+}
+
+// BackgroundWork 是 bgwork.Counts 的线上形状。
+type BackgroundWork struct {
+	// Agents 是还在干活的 AI(子代理、agrctl send 派出的任务):大于 0 时会话算在运行。
+	Agents int `json:"agents,omitempty"`
+	// Commands 是还开着的后台命令,不算运行。
+	Commands int `json:"commands,omitempty"`
+}
+
+// BackgroundWorkOf 把计数编成会话摘要上的那一格;什么都没有时交回 nil。
+func BackgroundWorkOf(c bgwork.Counts) *BackgroundWork {
+	if !c.Any() {
+		return nil
+	}
+	w := BackgroundWork(c)
+	return &w
+}
+
+// Counts 解回计数;nil = 没有。
+func (w *BackgroundWork) Counts() bgwork.Counts {
+	if w == nil {
+		return bgwork.Counts{}
+	}
+	return bgwork.Counts(*w)
+}
 
 // UsageWire mirrors provider.Usage with stable lowerCamelCase tags. provider.Usage
 // has no JSON tags so we wrap it for wire stability(同 event_wire.go 里同名 helper)。

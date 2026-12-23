@@ -92,6 +92,11 @@ type Session struct {
 	// assistant 帧据此跳过同一段文字。与 lastAssistantUsage 同 lifecycle(result
 	// 帧 reset),同样只由 readLoop 单 goroutine 读写。见 partial.go。
 	partials partialText
+	// modelCalls 把主线的每次模型调用折成一条 EventModelCall,见 modelcall.go。同样只由
+	// readLoop 单 goroutine 读写,收尾帧时清账。
+	modelCalls modelCalls
+	// usage 给收尾帧里的累计用量配齐上下文,见 usagetotals.go。
+	usage usageMeter
 
 	// sawError 记这一轮有没有已经交出过一条 EventError。终态帧的 is_error 兜底
 	// 据此去重(见 resultErrorEvent):同一句 "API Error: ..." 既在合成错误帧里、
@@ -241,6 +246,10 @@ func (c *Client) OpenSession(ctx context.Context, opts ...RunOption) (*Session, 
 
 	s := newSession(p, c.rawSink, spec.sessionID)
 	s.resumeBootstrapPending = spec.resumeID != "" || spec.resumeSessionAtUUID != ""
+	s.usage = newUsageMeter(spec)
+	if root := c.transcriptRoot; root != "" {
+		s.usage.exitState = exitStateOf(root, c.cwd, spec)
+	}
 	s.cleanupSettings = cleanupSettings
 	go s.readLoop()
 	return s, nil
@@ -324,7 +333,7 @@ func (s *Session) Turn(ctx context.Context, prompt string, images ...Image) (<-c
 		case <-ctx.Done():
 			// 消费方放弃:标记 abandon 让 reader 停投递、丢弃余帧;等 reader 真正
 			// 读到本轮 result(或子进程 EOF)关 done 后再放 turnMu,避免下一轮帧串味。
-			at.events.Abandon()
+			at.abandon()
 			<-at.done
 		}
 	}()
@@ -377,6 +386,15 @@ func (s *Session) readLoop() {
 	// 此后没人读 stdout,转发 goroutine 就卡在无缓冲的管道上,reaper 等不到它、进程永远不被
 	// 回收 —— Close / Exited 一起挂住。读循环不再读了,就由它把剩下的输出读空。
 	s.proc.discardStdout()
+	// 进程在一次调用中途退出:它已经报过的用量随当前这一轮最后送出。
+	ended := s.usage.note(s.modelCalls.finish(s.sessionID))
+	s.sinkMu.Lock()
+	at := s.active
+	s.sinkMu.Unlock()
+	if at != nil {
+		s.deliverLast(at, ended)
+	}
+	s.reportUsageAside(s.usage.atExit(s.sessionID, s.model))
 	if exitErr := s.proc.exitErrIfDone(); exitErr != nil {
 		s.rememberExitErr(exitErr)
 	}
@@ -447,7 +465,7 @@ func (s *Session) route(f rawFrame, events []Event, done bool) {
 			}
 		}
 	}
-	at.feed(events)
+	s.deliver(at, events, done)
 	if done {
 		s.finishActiveTurn(at)
 	}
@@ -886,6 +904,7 @@ func decodeRawFrame(line []byte) (rawFrame, error) {
 
 // parseFrame 翻译已解码的帧;line 仅供 control_* 帧按各自 schema 再取内层字段。
 func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
+	s.usage.observe(f)
 	switch f.Type {
 	case "system":
 		if f.Subtype == "init" {
@@ -895,11 +914,16 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 			if f.Model != "" {
 				s.model = f.Model
 			}
+			started := s.usage.start(s.sessionID)
 			if f.Model != "" || f.Cwd != "" {
-				return []Event{{Kind: EventInit, SessionID: s.sessionID, Model: f.Model, Cwd: f.Cwd}}, false
+				return append([]Event{{Kind: EventInit, SessionID: s.sessionID, Model: f.Model, Cwd: f.Cwd}}, started...), false
 			}
+			return started, false
 		}
 		if ev, ok := modelFallbackEvent(f, s.sessionID, s.model); ok {
+			if s.model != "" {
+				s.usage.switchedFrom = append(s.usage.switchedFrom, s.model)
+			}
 			// 本轮剩下的内容由新模型答完,Done 要报它,不能还是 init 帧那个。
 			s.model = ev.Model
 			return []Event{ev}, false
@@ -976,9 +1000,12 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 				},
 			})
 		}
+		if f.ParentToolUseID == "" {
+			events = append(events, s.usage.note(s.modelCallsOfAssistant(f.Message))...)
+		}
 		return events, false
 	case "stream_event":
-		return s.parseStreamEvent(f), false
+		return s.usage.note(s.parseStreamEvent(f)), false
 	case "user":
 		return parseUserContent(f.Message, s.sessionID, f.ParentToolUseID, f.toolUseResult()), false
 	case "result":
@@ -987,6 +1014,8 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 		}
 		ev := Event{Kind: EventDone, SessionID: s.sessionID, Model: s.model}
 		ev.Usage = resolveDoneUsage(s.lastAssistantUsage, f.Usage)
+		events := s.usage.note(s.modelCalls.endTurn(s.sessionID))
+		events = append(events, s.usage.reading(f, s.sessionID, s.model)...)
 		errEv, hasErr := resultErrorEvent(f, s.sessionID, s.sawError)
 		// 当前 turn 结束，下一轮重新累积 lastAssistantUsage / 增量正文账本 /
 		// 「这一轮报过错了没有」。
@@ -995,9 +1024,9 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 		s.sawError = false
 		if hasErr {
 			// 错误在前、Done 在后:Done 是「这一轮到此为止」的信号。
-			return []Event{errEv, ev}, true
+			return append(events, errEv, ev), true
 		}
-		return []Event{ev}, true
+		return append(events, ev), true
 	case "control_response":
 		// 路由给在 ctrlPending 上等的 Interrupt 调用者；不产生 Event。
 		// 解 request_id 失败 / 没有匹配的等待者 → 直接丢，下游 Interrupt 会
@@ -1496,9 +1525,22 @@ func (s *Session) removeSettings() {
 // subagent 过滤:沿用 assistant 帧的语义,parent_tool_use_id != "" 的 stream_event
 // 来自 Task/Agent 子会话,其 message_delta usage 不能影响主 agent 的进度条。
 func (s *Session) parseStreamEvent(f rawFrame) []Event {
-	return parseStreamEventFrame(f, s.sessionID, &s.partials, func(u *rawUsage) {
+	return parseStreamEventFrame(f, s.sessionID, s.model, &s.partials, &s.modelCalls, func(u *rawUsage) {
 		s.lastAssistantUsage = u
 	})
+}
+
+// modelCallsOfAssistant 见 modelCalls.onAssistant。走流式的调用已经在 stream_event 上记过,
+// 绝大多数帧在这里只解出 message id 就返回。
+func (s *Session) modelCallsOfAssistant(raw json.RawMessage) []Event {
+	if s.modelCalls.known[assistantMessageID(raw)] {
+		return nil
+	}
+	var m rawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	return s.modelCalls.onAssistant(m, s.sessionID, s.model)
 }
 
 // isZeroUsage 判定一份 rawUsage 是否四项全 0。用于 zero-clobber guard:

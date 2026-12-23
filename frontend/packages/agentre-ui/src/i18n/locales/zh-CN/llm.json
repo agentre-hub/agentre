@@ -323,7 +323,7 @@
     "addModel": {
       "title": "添加模型 · {{name}}",
       "description": "手动添加一个上游未列出的私有、preview 或代理别名模型。",
-      "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口、最大输出与图片输入，可以改。",
+      "catalogMatched": "内置目录命中了这个 ID，已自动填好最大输出与图片输入，可以改。",
       "submit": "添加"
     },
     "reach": {
@@ -608,7 +608,7 @@
     },
     "permission": {
       "addIsSandbox": "添加 IS_SANDBOX=1",
-      "bypassWarning": "会话一开始就跳过全部授权确认；运行中可以在 4 档之间切换。只建议在隔离沙箱或 CI 里用。",
+      "bypassNote": "工具调用、改文件、跑命令都不再询问。",
       "hint": "新会话默认用哪种权限模式",
       "isSandboxConfigured": "已在 env_json 配置",
       "label": "默认权限模式",
@@ -749,6 +749,45 @@
         "no_project_path": "没有 {{project}} 的路径",
         "unknown": "这里跑不了"
       }
+    },
+    "scan": {
+      "title": "扫描 CLI",
+      "descriptionLocal": "在这台电脑与在线的远程设备上查找 claude / codex / pi，为找到的运行时各建一份走 CLI 自身登录的引擎配置。",
+      "descriptionAccount": "在账号下在线的设备上查找 claude / codex / pi，为找到的运行时各建一份走 CLI 自身登录的引擎配置。",
+      "done": "扫描完成",
+      "scanning": "正在查找已安装的 CLI…",
+      "failed": "扫描失败：{{reason}}",
+      "rescan": "重新扫描",
+      "add": "添加",
+      "scanned": "已扫描 {{names}}",
+      "offline": "{{names}} 离线，未扫描",
+      "offline_one": "{{names}} 离线，未扫描",
+      "offline_other": "{{names}} 离线，未扫描",
+      "noReply": "{{names}} 没有回应，未扫描",
+      "counts": "找到 {{found}} · 新 {{fresh}} · 已有 {{existing}}",
+      "willAdd": "将新建 {{count}} 个引擎配置",
+      "willAdd_one": "将新建 {{count}} 个引擎配置",
+      "willAdd_other": "将新建 {{count}} 个引擎配置",
+      "added": "已添加 {{count}} 个引擎配置",
+      "added_one": "已添加 {{count}} 个引擎配置",
+      "added_other": "已添加 {{count}} 个引擎配置",
+      "rowFailed": "没有添加成功：{{reason}}",
+      "notOnPath": "已扫描的设备上，PATH 里都没有 {{binary}}",
+      "thisComputer": "这台电脑",
+      "nameSeparator": "、",
+      "status": {
+        "new": "新",
+        "existing": "已有配置 · 跳过",
+        "missing": "未找到"
+      },
+      "noDevice": {
+        "title": "没有在线的设备可以扫描",
+        "description": "打开桌面端或启动 agentred 后会自动扫描；也可以先手动新建。",
+        "create": "手动新建"
+      },
+      "autoAdded": "已按 {{devices}} 的扫描结果添加 {{names}}",
+      "autoAddedLocal": "已按本机扫描结果添加 {{names}}",
+      "details": "扫描详情"
     }
   },
   "providerPill": {

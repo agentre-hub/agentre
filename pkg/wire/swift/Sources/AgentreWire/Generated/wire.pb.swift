@@ -134,6 +134,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
   case workspaceFsGitFileAt // = 104
   case workspaceFsGitMerge // = 105
   case workspaceFsGitSyncRemote // = 106
+  case usageRollup // = 107
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -249,6 +250,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case 104: self = .workspaceFsGitFileAt
     case 105: self = .workspaceFsGitMerge
     case 106: self = .workspaceFsGitSyncRemote
+    case 107: self = .usageRollup
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -362,6 +364,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case .workspaceFsGitFileAt: return 104
     case .workspaceFsGitMerge: return 105
     case .workspaceFsGitSyncRemote: return 106
+    case .usageRollup: return 107
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -475,6 +478,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     .workspaceFsGitFileAt,
     .workspaceFsGitMerge,
     .workspaceFsGitSyncRemote,
+    .usageRollup,
   ]
 
 }
@@ -912,6 +916,14 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     set {payload = .portForwardRevoked(newValue)}
   }
 
+  public var backgroundWork: Agentre_Wire_BackgroundWorkNotification {
+    get {
+      if case .backgroundWork(let v)? = payload {return v}
+      return Agentre_Wire_BackgroundWorkNotification()
+    }
+    set {payload = .backgroundWork(newValue)}
+  }
+
   public var pluginCallMessages: Agentre_Wire_PluginCallMessagesNotification {
     get {
       if case .pluginCallMessages(let v)? = payload {return v}
@@ -951,6 +963,7 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     case portForwardData(Agentre_Wire_PortForwardDataNotification)
     case portForwardClosed(Agentre_Wire_PortForwardClosedNotification)
     case portForwardRevoked(Agentre_Wire_PortForwardRevokedNotification)
+    case backgroundWork(Agentre_Wire_BackgroundWorkNotification)
     case pluginCallMessages(Agentre_Wire_PluginCallMessagesNotification)
     case pluginCallAck(Agentre_Wire_PluginCallAckNotification)
     case pluginCallEnd(Agentre_Wire_PluginCallEndNotification)
@@ -1063,6 +1076,14 @@ public nonisolated struct Agentre_Wire_Notification: Sendable {
     set {payload = .accountAutomationInbox(newValue)}
   }
 
+  public var accountUsageUpdated: Agentre_Wire_AccountUsageUpdated {
+    get {
+      if case .accountUsageUpdated(let v)? = payload {return v}
+      return Agentre_Wire_AccountUsageUpdated()
+    }
+    set {payload = .accountUsageUpdated(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Payload: Equatable, Sendable {
@@ -1071,6 +1092,7 @@ public nonisolated struct Agentre_Wire_Notification: Sendable {
     case accountDevicePresence(Agentre_Wire_AccountDevicePresence)
     case accountLeaseRevoked(Agentre_Wire_AccountLeaseRevoked)
     case accountAutomationInbox(Agentre_Wire_AccountAutomationInbox)
+    case accountUsageUpdated(Agentre_Wire_AccountUsageUpdated)
 
   }
 
@@ -1100,6 +1122,19 @@ public nonisolated struct Agentre_Wire_AccountMirrorChanged: Sendable {
 }
 
 public nonisolated struct Agentre_Wire_AccountDevicePresence: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// AccountUsageUpdated says the account server has new usage figures: open
+/// "whole account" views re-read them. It carries no data, and losing it is
+/// harmless because opening a view reads again.
+public nonisolated struct Agentre_Wire_AccountUsageUpdated: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -1867,6 +1902,10 @@ public nonisolated struct Agentre_Wire_DeviceServiceEngineFact: Sendable {
   /// Whether this machine holds the credential; never the value.
   public var credentialPresent: Bool = false
 
+  /// Whether the engine can run without one: a hermes serve on this machine's own
+  /// loopback address does not require a login.
+  public var credentialOptional: Bool = false
+
   /// This machine's most recent connection to the engine's endpoint:
   /// "succeeded" / "failed" / "never" (kept in memory, "never" after a restart).
   public var lastConnection: String = String()
@@ -2228,7 +2267,8 @@ public nonisolated struct Agentre_Wire_SessionCountsResponse: Sendable {
   /// unnarrowed SessionListRequest).
   public var total: Int64 = 0
 
-  /// running is how many are mid-turn right now.
+  /// running is how many have AI at work right now: mid-turn, or with
+  /// background_work.agents > 0 after the turn ended.
   public var running: Int64 = 0
 
   /// waiting is how many are blocked on the user (an approval or a question).
@@ -2359,11 +2399,69 @@ public nonisolated struct Agentre_Wire_SessionSummary: @unchecked Sendable {
   /// Clears the value of `origin`. Subsequent reads from it will return its default value.
   public mutating func clearOrigin() {_uniqueStorage()._origin = nil}
 
+  /// background_work is live state like waiting_for_input: computed when the
+  /// peer answers, never a stored column. Unset = nothing in the background.
+  public var backgroundWork: Agentre_Wire_BackgroundWork {
+    get {_storage._backgroundWork ?? Agentre_Wire_BackgroundWork()}
+    set {_uniqueStorage()._backgroundWork = newValue}
+  }
+  /// Returns true if `backgroundWork` has been explicitly set.
+  public var hasBackgroundWork: Bool {_storage._backgroundWork != nil}
+  /// Clears the value of `backgroundWork`. Subsequent reads from it will return its default value.
+  public mutating func clearBackgroundWork() {_uniqueStorage()._backgroundWork = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// BackgroundWork counts what is still going on in a session besides its main
+/// turn. Counts only: what the work is about stays in the transcript.
+public nonisolated struct Agentre_Wire_BackgroundWork: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// agents are doing AI work (subagents, tasks handed out with `agrctl send`).
+  /// A session with agents > 0 counts as running even when its turn has ended.
+  public var agents: Int32 = 0
+
+  /// commands are background shell commands (a dev server, a long test). They do
+  /// not make a session running.
+  public var commands: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// BackgroundWorkNotification always carries the complete current value, never a
+/// delta. It is live state, not transcript: it has no seq and is not replayed by
+/// session.pull. A lost one is corrected by the next change, by the one the peer
+/// sends when a session is attached, or by SessionSummary.background_work.
+public nonisolated struct Agentre_Wire_BackgroundWorkNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var conversationID: String = String()
+
+  public var work: Agentre_Wire_BackgroundWork {
+    get {_work ?? Agentre_Wire_BackgroundWork()}
+    set {_work = newValue}
+  }
+  /// Returns true if `work` has been explicitly set.
+  public var hasWork: Bool {self._work != nil}
+  /// Clears the value of `work`. Subsequent reads from it will return its default value.
+  public mutating func clearWork() {self._work = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _work: Agentre_Wire_BackgroundWork? = nil
 }
 
 /// ActivityRollup is the counts-only channel behind the account's activity
@@ -2437,6 +2535,112 @@ public nonisolated struct Agentre_Wire_ActivityRollupResponse: Sendable {
   // methods supported on all messages.
 
   public var buckets: [Agentre_Wire_ActivityDailyBucket] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// UsageRollup is the token half of the same statistics channel: daily totals of
+/// the usage this peer itself reports (whoever executed reports), with the same
+/// boundary as ActivityRollup: numbers and dimensions only. It is a method of its
+/// own so that one of the two failing does not lose the other.
+public nonisolated struct Agentre_Wire_UsageRollupRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Floor of the statistics, "YYYY-MM-DD" in time_zone: no answer ever covers an
+  /// earlier day. Empty = no floor. It is not "the last day already stored";
+  /// after_record_id says what is already known.
+  public var sinceDay: String = String()
+
+  /// Same meaning as ActivityRollupRequest.time_zone. Stored days were cut in one
+  /// zone, so a caller that changes its zone (or moves since_day earlier) drops
+  /// its cursor.
+  public var timeZone: String = String()
+
+  /// The record_cursor of the last answer from this machine that was applied in
+  /// full; 0 = none, which asks for everything from since_day.
+  public var afterRecordID: Int64 = 0
+
+  /// Pages after the first: record_cursor of the first page. 0 on the first page.
+  public var throughRecordID: Int64 = 0
+
+  /// Pages after the first: next_page_from_day of the previous page.
+  public var pageFromDay: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// UsageDailyBucket is one day's token totals under one dimension combo. A booked
+/// call lands in exactly one combo, so summing over any subset of dimensions is
+/// correct. provider_key is empty when no Agentre provider was bound, model_key
+/// is the name exactly as the backend reported it (empty when it reported none).
+public nonisolated struct Agentre_Wire_UsageDailyBucket: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var day: String = String()
+
+  public var agentSyncID: String = String()
+
+  public var backendType: String = String()
+
+  public var providerKey: String = String()
+
+  public var modelKey: String = String()
+
+  public var projectSyncID: String = String()
+
+  /// false = main line.
+  public var subagent: Bool = false
+
+  /// Input that missed the cache only.
+  public var inputTokens: Int64 = 0
+
+  public var outputTokens: Int64 = 0
+
+  public var cacheReadTokens: Int64 = 0
+
+  public var cacheWrite5MTokens: Int64 = 0
+
+  public var cacheWrite1HTokens: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Agentre_Wire_UsageRollupResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Whole days, ascending; never a part of a day. Totals are complete for every
+  /// day from from_day on, as of record_cursor.
+  public var buckets: [Agentre_Wire_UsageDailyBucket] = []
+
+  /// Empty = this was the last page. Otherwise the answer stopped before this day
+  /// to stay within one frame: repeat the request with page_from_day set to it
+  /// and through_record_id set to record_cursor.
+  public var nextPageFromDay: String = String()
+
+  /// What to store once every page has been applied, and send as after_record_id
+  /// next time. It fixes the snapshot: the same on every page of one answer, and
+  /// usage booked later is left for the next pull.
+  public var recordCursor: Int64 = 0
+
+  /// First day the whole answer covers, the same on every page: stored days from
+  /// it on are replaced by the buckets (none left = removed). Empty = all days.
+  public var fromDay: String = String()
+
+  /// Nothing to replace since after_record_id: keep what is stored, only store
+  /// record_cursor. Distinct from an empty answer that replaces.
+  public var unchanged: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3522,6 +3726,37 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
     set {_uniqueStorage()._surfaceReplies = newValue}
   }
 
+  /// The account the originating desktop is logged in to when it sends this turn:
+  /// the server address and the user id on that server (ids of two servers may
+  /// collide, so both are needed). A paired connection carries no account
+  /// identity, and the executor needs one to decide who reports the turn's token
+  /// usage to the account: the executor itself when it is logged in, unless this
+  /// names a different account; then, or when the executor is not logged in, the
+  /// originating desktop. Used for nothing else — it grants no
+  /// access. Both empty = not logged in, or the caller did not say.
+  public var originatorServerURL: String {
+    get {_storage._originatorServerURL}
+    set {_uniqueStorage()._originatorServerURL = newValue}
+  }
+
+  public var originatorAccountID: String {
+    get {_storage._originatorAccountID}
+    set {_uniqueStorage()._originatorAccountID = newValue}
+  }
+
+  /// The context window (tokens) the originating desktop resolved for this turn's
+  /// provider model: what the user filled in on the model, otherwise that desktop's
+  /// current model catalog. It wins over the executor's own answer, so the desktop's
+  /// usage bar and the CLI's compaction limit are the same number. 0 = the caller
+  /// did not say (console, agrctl, no provider bound, or unknown to it); the
+  /// executor then resolves it the same way with its own catalog. Never a
+  /// measurement: it must not come back as one in context_window_updated or in
+  /// RunResultDoneNotification.
+  public var contextWindow: Int32 {
+    get {_storage._contextWindow}
+    set {_uniqueStorage()._contextWindow = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3739,6 +3974,14 @@ public nonisolated struct Agentre_Wire_RuntimeGoalRequest: @unchecked Sendable {
   public var cliPath: String {
     get {_storage._cliPath}
     set {_uniqueStorage()._cliPath = newValue}
+  }
+
+  /// Same meaning as on RuntimeRunRequest, attached over a direct (LAN) connection
+  /// only; the agentred keeps them until the process running the goal exits.
+  /// Secrets — never log or persist them.
+  public var providerLeases: [Agentre_Wire_ProviderLease] {
+    get {_storage._providerLeases}
+    set {_uniqueStorage()._providerLeases = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5168,281 +5411,301 @@ public nonisolated struct Agentre_Wire_TranscriptImportExecuteResponse: Sendable
 /// treats "seq not greater than my cursor" as a duplicate, so an unnumbered
 /// preview frame read through the numbering would be dropped outright. The
 /// level has to be readable without consulting the numbering at all.
-public nonisolated struct Agentre_Wire_RuntimeEventNotification: Sendable {
+public nonisolated struct Agentre_Wire_RuntimeEventNotification: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var conversationID: String = String()
+  public var conversationID: String {
+    get {_storage._conversationID}
+    set {_uniqueStorage()._conversationID = newValue}
+  }
 
-  public var seq: Int64 = 0
+  public var seq: Int64 {
+    get {_storage._seq}
+    set {_uniqueStorage()._seq = newValue}
+  }
 
-  public var preview: Bool = false
+  public var preview: Bool {
+    get {_storage._preview}
+    set {_uniqueStorage()._preview = newValue}
+  }
 
-  public var event: Agentre_Wire_RuntimeEventNotification.OneOf_Event? = nil
+  public var event: OneOf_Event? {
+    get {return _storage._event}
+    set {_uniqueStorage()._event = newValue}
+  }
 
   public var textDelta: Agentre_Wire_TextDelta {
     get {
-      if case .textDelta(let v)? = event {return v}
+      if case .textDelta(let v)? = _storage._event {return v}
       return Agentre_Wire_TextDelta()
     }
-    set {event = .textDelta(newValue)}
+    set {_uniqueStorage()._event = .textDelta(newValue)}
   }
 
   public var thinkingDelta: Agentre_Wire_ThinkingDelta {
     get {
-      if case .thinkingDelta(let v)? = event {return v}
+      if case .thinkingDelta(let v)? = _storage._event {return v}
       return Agentre_Wire_ThinkingDelta()
     }
-    set {event = .thinkingDelta(newValue)}
+    set {_uniqueStorage()._event = .thinkingDelta(newValue)}
   }
 
   public var outputActivity: Agentre_Wire_OutputActivity {
     get {
-      if case .outputActivity(let v)? = event {return v}
+      if case .outputActivity(let v)? = _storage._event {return v}
       return Agentre_Wire_OutputActivity()
     }
-    set {event = .outputActivity(newValue)}
+    set {_uniqueStorage()._event = .outputActivity(newValue)}
   }
 
   public var permissionModeChanged: Agentre_Wire_PermissionModeChanged {
     get {
-      if case .permissionModeChanged(let v)? = event {return v}
+      if case .permissionModeChanged(let v)? = _storage._event {return v}
       return Agentre_Wire_PermissionModeChanged()
     }
-    set {event = .permissionModeChanged(newValue)}
+    set {_uniqueStorage()._event = .permissionModeChanged(newValue)}
   }
 
   public var retry: Agentre_Wire_Retry {
     get {
-      if case .retry(let v)? = event {return v}
+      if case .retry(let v)? = _storage._event {return v}
       return Agentre_Wire_Retry()
     }
-    set {event = .retry(newValue)}
+    set {_uniqueStorage()._event = .retry(newValue)}
   }
 
   public var contextWindowUpdated: Agentre_Wire_ContextWindowUpdated {
     get {
-      if case .contextWindowUpdated(let v)? = event {return v}
+      if case .contextWindowUpdated(let v)? = _storage._event {return v}
       return Agentre_Wire_ContextWindowUpdated()
     }
-    set {event = .contextWindowUpdated(newValue)}
+    set {_uniqueStorage()._event = .contextWindowUpdated(newValue)}
   }
 
   public var compactBoundary: Agentre_Wire_CompactBoundary {
     get {
-      if case .compactBoundary(let v)? = event {return v}
+      if case .compactBoundary(let v)? = _storage._event {return v}
       return Agentre_Wire_CompactBoundary()
     }
-    set {event = .compactBoundary(newValue)}
+    set {_uniqueStorage()._event = .compactBoundary(newValue)}
   }
 
   public var runtimeStatus: Agentre_Wire_RuntimeStatus {
     get {
-      if case .runtimeStatus(let v)? = event {return v}
+      if case .runtimeStatus(let v)? = _storage._event {return v}
       return Agentre_Wire_RuntimeStatus()
     }
-    set {event = .runtimeStatus(newValue)}
+    set {_uniqueStorage()._event = .runtimeStatus(newValue)}
   }
 
   public var done: Agentre_Wire_Done {
     get {
-      if case .done(let v)? = event {return v}
+      if case .done(let v)? = _storage._event {return v}
       return Agentre_Wire_Done()
     }
-    set {event = .done(newValue)}
+    set {_uniqueStorage()._event = .done(newValue)}
   }
 
   public var error: Agentre_Wire_ErrorEvent {
     get {
-      if case .error(let v)? = event {return v}
+      if case .error(let v)? = _storage._event {return v}
       return Agentre_Wire_ErrorEvent()
     }
-    set {event = .error(newValue)}
+    set {_uniqueStorage()._event = .error(newValue)}
   }
 
   public var userMessage: Agentre_Wire_UserMessage {
     get {
-      if case .userMessage(let v)? = event {return v}
+      if case .userMessage(let v)? = _storage._event {return v}
       return Agentre_Wire_UserMessage()
     }
-    set {event = .userMessage(newValue)}
+    set {_uniqueStorage()._event = .userMessage(newValue)}
   }
 
   public var toolCall: Agentre_Wire_ToolCall {
     get {
-      if case .toolCall(let v)? = event {return v}
+      if case .toolCall(let v)? = _storage._event {return v}
       return Agentre_Wire_ToolCall()
     }
-    set {event = .toolCall(newValue)}
+    set {_uniqueStorage()._event = .toolCall(newValue)}
   }
 
   public var toolResult: Agentre_Wire_ToolResult {
     get {
-      if case .toolResult(let v)? = event {return v}
+      if case .toolResult(let v)? = _storage._event {return v}
       return Agentre_Wire_ToolResult()
     }
-    set {event = .toolResult(newValue)}
+    set {_uniqueStorage()._event = .toolResult(newValue)}
   }
 
   public var steerConsumed: Agentre_Wire_SteerConsumed {
     get {
-      if case .steerConsumed(let v)? = event {return v}
+      if case .steerConsumed(let v)? = _storage._event {return v}
       return Agentre_Wire_SteerConsumed()
     }
-    set {event = .steerConsumed(newValue)}
+    set {_uniqueStorage()._event = .steerConsumed(newValue)}
   }
 
   public var userAskRequest: Agentre_Wire_UserAskRequest {
     get {
-      if case .userAskRequest(let v)? = event {return v}
+      if case .userAskRequest(let v)? = _storage._event {return v}
       return Agentre_Wire_UserAskRequest()
     }
-    set {event = .userAskRequest(newValue)}
+    set {_uniqueStorage()._event = .userAskRequest(newValue)}
   }
 
   public var userAskResolved: Agentre_Wire_UserAskResolved {
     get {
-      if case .userAskResolved(let v)? = event {return v}
+      if case .userAskResolved(let v)? = _storage._event {return v}
       return Agentre_Wire_UserAskResolved()
     }
-    set {event = .userAskResolved(newValue)}
+    set {_uniqueStorage()._event = .userAskResolved(newValue)}
   }
 
   public var toolPermissionRequest: Agentre_Wire_ToolPermissionRequest {
     get {
-      if case .toolPermissionRequest(let v)? = event {return v}
+      if case .toolPermissionRequest(let v)? = _storage._event {return v}
       return Agentre_Wire_ToolPermissionRequest()
     }
-    set {event = .toolPermissionRequest(newValue)}
+    set {_uniqueStorage()._event = .toolPermissionRequest(newValue)}
   }
 
   public var toolPermissionResolved: Agentre_Wire_ToolPermissionResolved {
     get {
-      if case .toolPermissionResolved(let v)? = event {return v}
+      if case .toolPermissionResolved(let v)? = _storage._event {return v}
       return Agentre_Wire_ToolPermissionResolved()
     }
-    set {event = .toolPermissionResolved(newValue)}
+    set {_uniqueStorage()._event = .toolPermissionResolved(newValue)}
   }
 
   public var execApprovalRequested: Agentre_Wire_ExecApprovalRequested {
     get {
-      if case .execApprovalRequested(let v)? = event {return v}
+      if case .execApprovalRequested(let v)? = _storage._event {return v}
       return Agentre_Wire_ExecApprovalRequested()
     }
-    set {event = .execApprovalRequested(newValue)}
+    set {_uniqueStorage()._event = .execApprovalRequested(newValue)}
   }
 
   public var execApprovalResolved: Agentre_Wire_ExecApprovalResolved {
     get {
-      if case .execApprovalResolved(let v)? = event {return v}
+      if case .execApprovalResolved(let v)? = _storage._event {return v}
       return Agentre_Wire_ExecApprovalResolved()
     }
-    set {event = .execApprovalResolved(newValue)}
+    set {_uniqueStorage()._event = .execApprovalResolved(newValue)}
   }
 
   public var subagentStarted: Agentre_Wire_SubagentEvent {
     get {
-      if case .subagentStarted(let v)? = event {return v}
+      if case .subagentStarted(let v)? = _storage._event {return v}
       return Agentre_Wire_SubagentEvent()
     }
-    set {event = .subagentStarted(newValue)}
+    set {_uniqueStorage()._event = .subagentStarted(newValue)}
   }
 
   public var subagentProgress: Agentre_Wire_SubagentEvent {
     get {
-      if case .subagentProgress(let v)? = event {return v}
+      if case .subagentProgress(let v)? = _storage._event {return v}
       return Agentre_Wire_SubagentEvent()
     }
-    set {event = .subagentProgress(newValue)}
+    set {_uniqueStorage()._event = .subagentProgress(newValue)}
   }
 
   public var subagentDone: Agentre_Wire_SubagentEvent {
     get {
-      if case .subagentDone(let v)? = event {return v}
+      if case .subagentDone(let v)? = _storage._event {return v}
       return Agentre_Wire_SubagentEvent()
     }
-    set {event = .subagentDone(newValue)}
+    set {_uniqueStorage()._event = .subagentDone(newValue)}
   }
 
   public var subagentModel: Agentre_Wire_SubagentModel {
     get {
-      if case .subagentModel(let v)? = event {return v}
+      if case .subagentModel(let v)? = _storage._event {return v}
       return Agentre_Wire_SubagentModel()
     }
-    set {event = .subagentModel(newValue)}
+    set {_uniqueStorage()._event = .subagentModel(newValue)}
   }
 
   public var usageUpdate: Agentre_Wire_UsageUpdate {
     get {
-      if case .usageUpdate(let v)? = event {return v}
+      if case .usageUpdate(let v)? = _storage._event {return v}
       return Agentre_Wire_UsageUpdate()
     }
-    set {event = .usageUpdate(newValue)}
+    set {_uniqueStorage()._event = .usageUpdate(newValue)}
   }
 
   public var planUpdated: Agentre_Wire_PlanUpdated {
     get {
-      if case .planUpdated(let v)? = event {return v}
+      if case .planUpdated(let v)? = _storage._event {return v}
       return Agentre_Wire_PlanUpdated()
     }
-    set {event = .planUpdated(newValue)}
+    set {_uniqueStorage()._event = .planUpdated(newValue)}
   }
 
   public var unrecognizedBlock: Agentre_Wire_UnrecognizedBlock {
     get {
-      if case .unrecognizedBlock(let v)? = event {return v}
+      if case .unrecognizedBlock(let v)? = _storage._event {return v}
       return Agentre_Wire_UnrecognizedBlock()
     }
-    set {event = .unrecognizedBlock(newValue)}
+    set {_uniqueStorage()._event = .unrecognizedBlock(newValue)}
   }
 
   public var image: Agentre_Wire_ImageBlock {
     get {
-      if case .image(let v)? = event {return v}
+      if case .image(let v)? = _storage._event {return v}
       return Agentre_Wire_ImageBlock()
     }
-    set {event = .image(newValue)}
+    set {_uniqueStorage()._event = .image(newValue)}
   }
 
   public var unsupportedRequestNotice: Agentre_Wire_UnsupportedRequestNotice {
     get {
-      if case .unsupportedRequestNotice(let v)? = event {return v}
+      if case .unsupportedRequestNotice(let v)? = _storage._event {return v}
       return Agentre_Wire_UnsupportedRequestNotice()
     }
-    set {event = .unsupportedRequestNotice(newValue)}
+    set {_uniqueStorage()._event = .unsupportedRequestNotice(newValue)}
   }
 
   public var toolApprovalRequested: Agentre_Wire_ToolApprovalRequested {
     get {
-      if case .toolApprovalRequested(let v)? = event {return v}
+      if case .toolApprovalRequested(let v)? = _storage._event {return v}
       return Agentre_Wire_ToolApprovalRequested()
     }
-    set {event = .toolApprovalRequested(newValue)}
+    set {_uniqueStorage()._event = .toolApprovalRequested(newValue)}
   }
 
   public var toolApprovalResolved: Agentre_Wire_ToolApprovalResolved {
     get {
-      if case .toolApprovalResolved(let v)? = event {return v}
+      if case .toolApprovalResolved(let v)? = _storage._event {return v}
       return Agentre_Wire_ToolApprovalResolved()
     }
-    set {event = .toolApprovalResolved(newValue)}
+    set {_uniqueStorage()._event = .toolApprovalResolved(newValue)}
   }
 
   public var pluginPage: Agentre_Wire_PluginPage {
     get {
-      if case .pluginPage(let v)? = event {return v}
+      if case .pluginPage(let v)? = _storage._event {return v}
       return Agentre_Wire_PluginPage()
     }
-    set {event = .pluginPage(newValue)}
+    set {_uniqueStorage()._event = .pluginPage(newValue)}
   }
 
   public var pluginNotice: Agentre_Wire_PluginNotice {
     get {
-      if case .pluginNotice(let v)? = event {return v}
+      if case .pluginNotice(let v)? = _storage._event {return v}
       return Agentre_Wire_PluginNotice()
     }
-    set {event = .pluginNotice(newValue)}
+    set {_uniqueStorage()._event = .pluginNotice(newValue)}
+  }
+
+  public var usageRecorded: Agentre_Wire_UsageRecorded {
+    get {
+      if case .usageRecorded(let v)? = _storage._event {return v}
+      return Agentre_Wire_UsageRecorded()
+    }
+    set {_uniqueStorage()._event = .usageRecorded(newValue)}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5481,10 +5744,13 @@ public nonisolated struct Agentre_Wire_RuntimeEventNotification: Sendable {
     case toolApprovalResolved(Agentre_Wire_ToolApprovalResolved)
     case pluginPage(Agentre_Wire_PluginPage)
     case pluginNotice(Agentre_Wire_PluginNotice)
+    case usageRecorded(Agentre_Wire_UsageRecorded)
 
   }
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Agentre_Wire_TextDelta: Sendable {
@@ -5551,12 +5817,18 @@ public nonisolated struct Agentre_Wire_Retry: Sendable {
   public init() {}
 }
 
+/// tokens is the context window the backend itself reported or enforces. 0 with a
+/// model = this backend has no number of its own for this turn and runs model: any
+/// earlier number is void, and the reader resolves one from the provider model
+/// setting, then the model catalog. 0 without a model says nothing.
 public nonisolated struct Agentre_Wire_ContextWindowUpdated: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var tokens: Int32 = 0
+
+  public var model: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6508,6 +6780,57 @@ public nonisolated struct Agentre_Wire_UsageUpdate: Sendable {
   public init() {}
 
   fileprivate var _usage: Agentre_Wire_Usage? = nil
+}
+
+/// UsageRecorded is one row the executor has booked in its token ledger, sent so
+/// that the desktop which started the session holds the same row. It travels only
+/// as a durable frame (numbered, replayed by session.pull), one row per frame; a
+/// receiver keeps the first one per (conversation, dedupe_id). It is not
+/// transcript content: every other consumer ignores it, and what a message shows
+/// as its usage still comes from UsageUpdate.
+public nonisolated struct Agentre_Wire_UsageRecorded: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var dedupeID: String = String()
+
+  /// When the call was booked (unix ms). It decides which day the row counts
+  /// towards, so a late receiver must keep it instead of stamping its own time.
+  public var recordedAtMs: Int64 = 0
+
+  /// Empty = the backend did not say.
+  public var model: String = String()
+
+  public var subagent: Bool = false
+
+  /// Input that missed the cache; the five numbers add up.
+  public var inputTokens: Int64 = 0
+
+  public var outputTokens: Int64 = 0
+
+  public var cacheReadTokens: Int64 = 0
+
+  public var cacheWrite5MTokens: Int64 = 0
+
+  public var cacheWrite1HTokens: Int64 = 0
+
+  /// Who and what the row counts towards, fixed when it was booked.
+  public var agentSyncID: String = String()
+
+  public var projectSyncID: String = String()
+
+  public var backendType: String = String()
+
+  public var providerKey: String = String()
+
+  /// Fingerprint of the executor when the executor reports this row to the
+  /// account; empty = the desktop that started the session reports it.
+  public var reportedBy: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Agentre_Wire_PlanStep: Sendable {
@@ -7595,6 +7918,7 @@ public nonisolated struct Agentre_Wire_CtlModel: Sendable {
 
   public var name: String = String()
 
+  /// 用户填的上下文窗口；0 = 留空，跟随模型资料。
   public var contextWindow: Int64 = 0
 
   public var maxOutput: Int64 = 0
@@ -7609,6 +7933,10 @@ public nonisolated struct Agentre_Wire_CtlModel: Sendable {
 
   /// true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
   public var textOnly: Bool = false
+
+  /// 只读：实际会用的上下文窗口。context_window 填了就是它，0（留空）时由执行者从模型资料
+  /// 查出；0 = 不知道，或执行者没有给。
+  public var effectiveContextWindow: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9447,39 +9775,54 @@ public nonisolated struct Agentre_Wire_CtlChange: Sendable {
   public init() {}
 }
 
-public nonisolated struct Agentre_Wire_CtlWriteResponse: Sendable {
+public nonisolated struct Agentre_Wire_CtlWriteResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   /// 被写入资源的 id 与名字（create 时是新 id）。
-  public var id: Int64 = 0
+  public var id: Int64 {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
-  public var name: String = String()
+  public var name: String {
+    get {_storage._name}
+    set {_uniqueStorage()._name = newValue}
+  }
 
-  public var changes: [Agentre_Wire_CtlChange] = []
+  public var changes: [Agentre_Wire_CtlChange] {
+    get {_storage._changes}
+    set {_uniqueStorage()._changes = newValue}
+  }
 
   /// 仅 memory create：同层已有摘要完全相同的正常条目，没有新增；id 是已有的那一条。
-  public var existed: Bool = false
+  public var existed: Bool {
+    get {_storage._existed}
+    set {_uniqueStorage()._existed = newValue}
+  }
 
   /// 仅 memory：写入后该层正常条目的摘要总字数超出预算的字数；0 = 没有超出。
-  public var overBudgetChars: Int32 = 0
+  public var overBudgetChars: Int32 {
+    get {_storage._overBudgetChars}
+    set {_uniqueStorage()._overBudgetChars = newValue}
+  }
 
   /// 仅 memory：写入后的那一条（含它所在的层）。
   public var resource: Agentre_Wire_CtlResource {
-    get {_resource ?? Agentre_Wire_CtlResource()}
-    set {_resource = newValue}
+    get {_storage._resource ?? Agentre_Wire_CtlResource()}
+    set {_uniqueStorage()._resource = newValue}
   }
   /// Returns true if `resource` has been explicitly set.
-  public var hasResource: Bool {self._resource != nil}
+  public var hasResource: Bool {_storage._resource != nil}
   /// Clears the value of `resource`. Subsequent reads from it will return its default value.
-  public mutating func clearResource() {self._resource = nil}
+  public mutating func clearResource() {_uniqueStorage()._resource = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _resource: Agentre_Wire_CtlResource? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// CtlBindRequest 是插件经 agrctl bind 兑换 6 位绑定码的请求。
@@ -10960,7 +11303,7 @@ public nonisolated let Agentre_Wire_Extensions_protocol_version = SwiftProtobuf.
 fileprivate nonisolated let _protobuf_package = "agentre.wire"
 
 nonisolated extension Agentre_Wire_RpcMethod: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0\u{1}RPC_METHOD_WORKSPACE_FS_STAT\0\u{1}RPC_METHOD_PLUGIN_SET_SECRETS\0\u{1}RPC_METHOD_PLUGIN_RETRY\0\u{1}RPC_METHOD_PLUGIN_LOG\0\u{1}RPC_METHOD_PLUGIN_OAUTH_START\0\u{1}RPC_METHOD_PLUGIN_OAUTH_FINISH\0\u{1}RPC_METHOD_PLUGIN_BIND_START\0\u{1}RPC_METHOD_PLUGIN_BIND_STATUS\0\u{1}RPC_METHOD_PLUGIN_EVENTS\0\u{1}RPC_METHOD_PLUGIN_CALL_TOOL\0\u{1}RPC_METHOD_PLUGIN_CALL_OPEN\0\u{1}RPC_METHOD_PLUGIN_CATALOG\0\u{1}RPC_METHOD_APP_LIST\0\u{1}RPC_METHOD_APP_INSTALL\0\u{1}RPC_METHOD_APP_CONTROL\0\u{1}RPC_METHOD_APP_UPDATE\0\u{1}RPC_METHOD_APP_LOG\0\u{1}RPC_METHOD_APP_OPEN\0\u{1}RPC_METHOD_APP_AGENT_ANSWER\0\u{1}RPC_METHOD_APP_SESSIONS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_HEADS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_RANGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_MERGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0\u{1}RPC_METHOD_WORKSPACE_FS_STAT\0\u{1}RPC_METHOD_PLUGIN_SET_SECRETS\0\u{1}RPC_METHOD_PLUGIN_RETRY\0\u{1}RPC_METHOD_PLUGIN_LOG\0\u{1}RPC_METHOD_PLUGIN_OAUTH_START\0\u{1}RPC_METHOD_PLUGIN_OAUTH_FINISH\0\u{1}RPC_METHOD_PLUGIN_BIND_START\0\u{1}RPC_METHOD_PLUGIN_BIND_STATUS\0\u{1}RPC_METHOD_PLUGIN_EVENTS\0\u{1}RPC_METHOD_PLUGIN_CALL_TOOL\0\u{1}RPC_METHOD_PLUGIN_CALL_OPEN\0\u{1}RPC_METHOD_PLUGIN_CATALOG\0\u{1}RPC_METHOD_APP_LIST\0\u{1}RPC_METHOD_APP_INSTALL\0\u{1}RPC_METHOD_APP_CONTROL\0\u{1}RPC_METHOD_APP_UPDATE\0\u{1}RPC_METHOD_APP_LOG\0\u{1}RPC_METHOD_APP_OPEN\0\u{1}RPC_METHOD_APP_AGENT_ANSWER\0\u{1}RPC_METHOD_APP_SESSIONS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_HEADS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_RANGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_MERGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE\0\u{1}RPC_METHOD_USAGE_ROLLUP\0")
 }
 
 nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf._ProtoNameProviding {
@@ -11150,7 +11493,7 @@ nonisolated extension Agentre_Wire_RpcFrame: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RpcNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0\u{3}plugin_call_messages\0\u{3}plugin_call_ack\0\u{3}plugin_call_end\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0\u{3}background_work\0\u{3}plugin_call_messages\0\u{3}plugin_call_ack\0\u{3}plugin_call_end\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11315,6 +11658,19 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
         }
       }()
       case 13: try {
+        var v: Agentre_Wire_BackgroundWorkNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .backgroundWork(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .backgroundWork(v)
+        }
+      }()
+      case 14: try {
         var v: Agentre_Wire_PluginCallMessagesNotification?
         var hadOneofValue = false
         if let current = self.payload {
@@ -11327,7 +11683,7 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
           self.payload = .pluginCallMessages(v)
         }
       }()
-      case 14: try {
+      case 15: try {
         var v: Agentre_Wire_PluginCallAckNotification?
         var hadOneofValue = false
         if let current = self.payload {
@@ -11340,7 +11696,7 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
           self.payload = .pluginCallAck(v)
         }
       }()
-      case 15: try {
+      case 16: try {
         var v: Agentre_Wire_PluginCallEndNotification?
         var hadOneofValue = false
         if let current = self.payload {
@@ -11412,17 +11768,21 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
       guard case .portForwardRevoked(let v)? = self.payload else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
     }()
+    case .backgroundWork?: try {
+      guard case .backgroundWork(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+    }()
     case .pluginCallMessages?: try {
       guard case .pluginCallMessages(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
     }()
     case .pluginCallAck?: try {
       guard case .pluginCallAck(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
     }()
     case .pluginCallEnd?: try {
       guard case .pluginCallEnd(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
     }()
     case nil: break
     }
@@ -11578,7 +11938,7 @@ nonisolated extension Agentre_Wire_Cancel: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Agentre_Wire_Notification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Notification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_sync_version\0\u{3}account_mirror_changed\0\u{3}account_device_presence\0\u{3}account_lease_revoked\0\u{3}account_automation_inbox\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}account_sync_version\0\u{3}account_mirror_changed\0\u{3}account_device_presence\0\u{3}account_lease_revoked\0\u{3}account_automation_inbox\0\u{3}account_usage_updated\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11651,6 +12011,19 @@ nonisolated extension Agentre_Wire_Notification: SwiftProtobuf.Message, SwiftPro
           self.payload = .accountAutomationInbox(v)
         }
       }()
+      case 6: try {
+        var v: Agentre_Wire_AccountUsageUpdated?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .accountUsageUpdated(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .accountUsageUpdated(v)
+        }
+      }()
       default: break
       }
     }
@@ -11681,6 +12054,10 @@ nonisolated extension Agentre_Wire_Notification: SwiftProtobuf.Message, SwiftPro
     case .accountAutomationInbox?: try {
       guard case .accountAutomationInbox(let v)? = self.payload else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    }()
+    case .accountUsageUpdated?: try {
+      guard case .accountUsageUpdated(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
     }()
     case nil: break
     }
@@ -11757,6 +12134,25 @@ nonisolated extension Agentre_Wire_AccountDevicePresence: SwiftProtobuf.Message,
   }
 
   public static func ==(lhs: Agentre_Wire_AccountDevicePresence, rhs: Agentre_Wire_AccountDevicePresence) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_AccountUsageUpdated: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AccountUsageUpdated"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_AccountUsageUpdated, rhs: Agentre_Wire_AccountUsageUpdated) -> Bool {
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -13264,7 +13660,7 @@ nonisolated extension Agentre_Wire_DeviceACPEngineFact: SwiftProtobuf.Message, S
 
 nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceServiceEngineFact"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}engine_sync_id\0\u{1}runtime\0\u{3}credential_present\0\u{3}last_connection\0\u{3}last_connection_at_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}engine_sync_id\0\u{1}runtime\0\u{3}credential_present\0\u{3}last_connection\0\u{3}last_connection_at_ms\0\u{3}credential_optional\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13277,6 +13673,7 @@ nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Messag
       case 3: try { try decoder.decodeSingularBoolField(value: &self.credentialPresent) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.lastConnection) }()
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.lastConnectionAtMs) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.credentialOptional) }()
       default: break
       }
     }
@@ -13298,6 +13695,9 @@ nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Messag
     if self.lastConnectionAtMs != 0 {
       try visitor.visitSingularInt64Field(value: self.lastConnectionAtMs, fieldNumber: 5)
     }
+    if self.credentialOptional != false {
+      try visitor.visitSingularBoolField(value: self.credentialOptional, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13305,6 +13705,7 @@ nonisolated extension Agentre_Wire_DeviceServiceEngineFact: SwiftProtobuf.Messag
     if lhs.engineSyncID != rhs.engineSyncID {return false}
     if lhs.runtime != rhs.runtime {return false}
     if lhs.credentialPresent != rhs.credentialPresent {return false}
+    if lhs.credentialOptional != rhs.credentialOptional {return false}
     if lhs.lastConnection != rhs.lastConnection {return false}
     if lhs.lastConnectionAtMs != rhs.lastConnectionAtMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -13894,7 +14295,7 @@ nonisolated extension Agentre_Wire_SessionCountsResponse: SwiftProtobuf.Message,
 
 nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionSummary"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{1}title\0\u{3}agent_sync_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}lifecycle_state\0\u{3}waiting_for_input\0\u{3}latest_seq\0\u{3}last_message_at\0\u{3}provider_key\0\u{3}model_key\0\u{3}reasoning_effort\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}carrier_fingerprint\0\u{1}origin\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{1}title\0\u{3}agent_sync_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}lifecycle_state\0\u{3}waiting_for_input\0\u{3}latest_seq\0\u{3}last_message_at\0\u{3}provider_key\0\u{3}model_key\0\u{3}reasoning_effort\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}carrier_fingerprint\0\u{1}origin\0\u{3}background_work\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -13917,6 +14318,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
     var _cliModel: String = String()
     var _carrierFingerprint: String = String()
     var _origin: Agentre_Wire_TurnOrigin? = nil
+    var _backgroundWork: Agentre_Wire_BackgroundWork? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -13947,6 +14349,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
       _cliModel = source._cliModel
       _carrierFingerprint = source._carrierFingerprint
       _origin = source._origin
+      _backgroundWork = source._backgroundWork
     }
   }
 
@@ -13985,6 +14388,7 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._cliModel) }()
         case 19: try { try decoder.decodeSingularStringField(value: &_storage._carrierFingerprint) }()
         case 20: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
+        case 21: try { try decoder.decodeSingularMessageField(value: &_storage._backgroundWork) }()
         default: break
         }
       }
@@ -14057,6 +14461,9 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
       try { if let v = _storage._origin {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
       } }()
+      try { if let v = _storage._backgroundWork {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14086,10 +14493,85 @@ nonisolated extension Agentre_Wire_SessionSummary: SwiftProtobuf.Message, SwiftP
         if _storage._cliModel != rhs_storage._cliModel {return false}
         if _storage._carrierFingerprint != rhs_storage._carrierFingerprint {return false}
         if _storage._origin != rhs_storage._origin {return false}
+        if _storage._backgroundWork != rhs_storage._backgroundWork {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_BackgroundWork: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".BackgroundWork"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agents\0\u{1}commands\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.agents) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self.commands) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.agents != 0 {
+      try visitor.visitSingularInt32Field(value: self.agents, fieldNumber: 1)
+    }
+    if self.commands != 0 {
+      try visitor.visitSingularInt32Field(value: self.commands, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_BackgroundWork, rhs: Agentre_Wire_BackgroundWork) -> Bool {
+    if lhs.agents != rhs.agents {return false}
+    if lhs.commands != rhs.commands {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_BackgroundWorkNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".BackgroundWorkNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}work\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._work) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.conversationID.isEmpty {
+      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
+    }
+    try { if let v = self._work {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_BackgroundWorkNotification, rhs: Agentre_Wire_BackgroundWorkNotification) -> Bool {
+    if lhs.conversationID != rhs.conversationID {return false}
+    if lhs._work != rhs._work {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14215,6 +14697,191 @@ nonisolated extension Agentre_Wire_ActivityRollupResponse: SwiftProtobuf.Message
 
   public static func ==(lhs: Agentre_Wire_ActivityRollupResponse, rhs: Agentre_Wire_ActivityRollupResponse) -> Bool {
     if lhs.buckets != rhs.buckets {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_UsageRollupRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UsageRollupRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}since_day\0\u{3}time_zone\0\u{3}after_record_id\0\u{3}through_record_id\0\u{3}page_from_day\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.sinceDay) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.timeZone) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.afterRecordID) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.throughRecordID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.pageFromDay) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.sinceDay.isEmpty {
+      try visitor.visitSingularStringField(value: self.sinceDay, fieldNumber: 1)
+    }
+    if !self.timeZone.isEmpty {
+      try visitor.visitSingularStringField(value: self.timeZone, fieldNumber: 2)
+    }
+    if self.afterRecordID != 0 {
+      try visitor.visitSingularInt64Field(value: self.afterRecordID, fieldNumber: 3)
+    }
+    if self.throughRecordID != 0 {
+      try visitor.visitSingularInt64Field(value: self.throughRecordID, fieldNumber: 4)
+    }
+    if !self.pageFromDay.isEmpty {
+      try visitor.visitSingularStringField(value: self.pageFromDay, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_UsageRollupRequest, rhs: Agentre_Wire_UsageRollupRequest) -> Bool {
+    if lhs.sinceDay != rhs.sinceDay {return false}
+    if lhs.timeZone != rhs.timeZone {return false}
+    if lhs.afterRecordID != rhs.afterRecordID {return false}
+    if lhs.throughRecordID != rhs.throughRecordID {return false}
+    if lhs.pageFromDay != rhs.pageFromDay {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_UsageDailyBucket: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UsageDailyBucket"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}day\0\u{3}agent_sync_id\0\u{3}backend_type\0\u{3}provider_key\0\u{3}model_key\0\u{3}project_sync_id\0\u{1}subagent\0\u{3}input_tokens\0\u{3}output_tokens\0\u{3}cache_read_tokens\0\u{3}cache_write_5m_tokens\0\u{3}cache_write_1h_tokens\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.day) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.agentSyncID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.backendType) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.providerKey) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.modelKey) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.projectSyncID) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.subagent) }()
+      case 8: try { try decoder.decodeSingularInt64Field(value: &self.inputTokens) }()
+      case 9: try { try decoder.decodeSingularInt64Field(value: &self.outputTokens) }()
+      case 10: try { try decoder.decodeSingularInt64Field(value: &self.cacheReadTokens) }()
+      case 11: try { try decoder.decodeSingularInt64Field(value: &self.cacheWrite5MTokens) }()
+      case 12: try { try decoder.decodeSingularInt64Field(value: &self.cacheWrite1HTokens) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.day.isEmpty {
+      try visitor.visitSingularStringField(value: self.day, fieldNumber: 1)
+    }
+    if !self.agentSyncID.isEmpty {
+      try visitor.visitSingularStringField(value: self.agentSyncID, fieldNumber: 2)
+    }
+    if !self.backendType.isEmpty {
+      try visitor.visitSingularStringField(value: self.backendType, fieldNumber: 3)
+    }
+    if !self.providerKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.providerKey, fieldNumber: 4)
+    }
+    if !self.modelKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.modelKey, fieldNumber: 5)
+    }
+    if !self.projectSyncID.isEmpty {
+      try visitor.visitSingularStringField(value: self.projectSyncID, fieldNumber: 6)
+    }
+    if self.subagent != false {
+      try visitor.visitSingularBoolField(value: self.subagent, fieldNumber: 7)
+    }
+    if self.inputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.inputTokens, fieldNumber: 8)
+    }
+    if self.outputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.outputTokens, fieldNumber: 9)
+    }
+    if self.cacheReadTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheReadTokens, fieldNumber: 10)
+    }
+    if self.cacheWrite5MTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheWrite5MTokens, fieldNumber: 11)
+    }
+    if self.cacheWrite1HTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheWrite1HTokens, fieldNumber: 12)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_UsageDailyBucket, rhs: Agentre_Wire_UsageDailyBucket) -> Bool {
+    if lhs.day != rhs.day {return false}
+    if lhs.agentSyncID != rhs.agentSyncID {return false}
+    if lhs.backendType != rhs.backendType {return false}
+    if lhs.providerKey != rhs.providerKey {return false}
+    if lhs.modelKey != rhs.modelKey {return false}
+    if lhs.projectSyncID != rhs.projectSyncID {return false}
+    if lhs.subagent != rhs.subagent {return false}
+    if lhs.inputTokens != rhs.inputTokens {return false}
+    if lhs.outputTokens != rhs.outputTokens {return false}
+    if lhs.cacheReadTokens != rhs.cacheReadTokens {return false}
+    if lhs.cacheWrite5MTokens != rhs.cacheWrite5MTokens {return false}
+    if lhs.cacheWrite1HTokens != rhs.cacheWrite1HTokens {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_UsageRollupResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UsageRollupResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}buckets\0\u{3}next_page_from_day\0\u{3}record_cursor\0\u{3}from_day\0\u{1}unchanged\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.buckets) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.nextPageFromDay) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.recordCursor) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.fromDay) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.unchanged) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.buckets.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.buckets, fieldNumber: 1)
+    }
+    if !self.nextPageFromDay.isEmpty {
+      try visitor.visitSingularStringField(value: self.nextPageFromDay, fieldNumber: 2)
+    }
+    if self.recordCursor != 0 {
+      try visitor.visitSingularInt64Field(value: self.recordCursor, fieldNumber: 3)
+    }
+    if !self.fromDay.isEmpty {
+      try visitor.visitSingularStringField(value: self.fromDay, fieldNumber: 4)
+    }
+    if self.unchanged != false {
+      try visitor.visitSingularBoolField(value: self.unchanged, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_UsageRollupResponse, rhs: Agentre_Wire_UsageRollupResponse) -> Bool {
+    if lhs.buckets != rhs.buckets {return false}
+    if lhs.nextPageFromDay != rhs.nextPageFromDay {return false}
+    if lhs.recordCursor != rhs.recordCursor {return false}
+    if lhs.fromDay != rhs.fromDay {return false}
+    if lhs.unchanged != rhs.unchanged {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -16035,7 +16702,7 @@ nonisolated extension Agentre_Wire_MCPServer: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeRunRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0\u{1}origin\0\u{3}surface_replies\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0\u{1}origin\0\u{3}surface_replies\0\u{3}originator_server_url\0\u{3}originator_account_id\0\u{3}context_window\0")
 
   fileprivate class _StorageClass {
     var _agentID: Int64 = 0
@@ -16073,6 +16740,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
     var _forkSession: Bool = false
     var _origin: Agentre_Wire_TurnOrigin? = nil
     var _surfaceReplies: [Agentre_Wire_SurfaceReply] = []
+    var _originatorServerURL: String = String()
+    var _originatorAccountID: String = String()
+    var _contextWindow: Int32 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -16118,6 +16788,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       _forkSession = source._forkSession
       _origin = source._origin
       _surfaceReplies = source._surfaceReplies
+      _originatorServerURL = source._originatorServerURL
+      _originatorAccountID = source._originatorAccountID
+      _contextWindow = source._contextWindow
     }
   }
 
@@ -16171,6 +16844,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         case 33: try { try decoder.decodeSingularBoolField(value: &_storage._forkSession) }()
         case 34: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
         case 35: try { try decoder.decodeRepeatedMessageField(value: &_storage._surfaceReplies) }()
+        case 36: try { try decoder.decodeSingularStringField(value: &_storage._originatorServerURL) }()
+        case 37: try { try decoder.decodeSingularStringField(value: &_storage._originatorAccountID) }()
+        case 38: try { try decoder.decodeSingularInt32Field(value: &_storage._contextWindow) }()
         default: break
         }
       }
@@ -16288,6 +16964,15 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       if !_storage._surfaceReplies.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._surfaceReplies, fieldNumber: 35)
       }
+      if !_storage._originatorServerURL.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._originatorServerURL, fieldNumber: 36)
+      }
+      if !_storage._originatorAccountID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._originatorAccountID, fieldNumber: 37)
+      }
+      if _storage._contextWindow != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._contextWindow, fieldNumber: 38)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -16332,6 +17017,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         if _storage._forkSession != rhs_storage._forkSession {return false}
         if _storage._origin != rhs_storage._origin {return false}
         if _storage._surfaceReplies != rhs_storage._surfaceReplies {return false}
+        if _storage._originatorServerURL != rhs_storage._originatorServerURL {return false}
+        if _storage._originatorAccountID != rhs_storage._originatorAccountID {return false}
+        if _storage._contextWindow != rhs_storage._contextWindow {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -16558,7 +17246,7 @@ nonisolated extension Agentre_Wire_RuntimeRunResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeGoalRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}provider_leases\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -16574,6 +17262,7 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
     var _agentSyncID: String = String()
     var _engineProfile: Agentre_Wire_EngineProfile? = nil
     var _cliPath: String = String()
+    var _providerLeases: [Agentre_Wire_ProviderLease] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -16597,6 +17286,7 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
       _agentSyncID = source._agentSyncID
       _engineProfile = source._engineProfile
       _cliPath = source._cliPath
+      _providerLeases = source._providerLeases
     }
   }
 
@@ -16628,6 +17318,7 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
         case 12: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
+        case 14: try { try decoder.decodeRepeatedMessageField(value: &_storage._providerLeases) }()
         default: break
         }
       }
@@ -16679,6 +17370,9 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
       if !_storage._cliPath.isEmpty {
         try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 13)
       }
+      if !_storage._providerLeases.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._providerLeases, fieldNumber: 14)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -16701,6 +17395,7 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
         if _storage._agentSyncID != rhs_storage._agentSyncID {return false}
         if _storage._engineProfile != rhs_storage._engineProfile {return false}
         if _storage._cliPath != rhs_storage._cliPath {return false}
+        if _storage._providerLeases != rhs_storage._providerLeases {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -20017,611 +20712,670 @@ nonisolated extension Agentre_Wire_TranscriptImportExecuteResponse: SwiftProtobu
 
 nonisolated extension Agentre_Wire_RuntimeEventNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeEventNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}seq\0\u{3}text_delta\0\u{3}thinking_delta\0\u{3}output_activity\0\u{3}permission_mode_changed\0\u{1}retry\0\u{3}context_window_updated\0\u{3}compact_boundary\0\u{3}runtime_status\0\u{1}done\0\u{1}error\0\u{3}user_message\0\u{3}tool_call\0\u{3}tool_result\0\u{3}steer_consumed\0\u{3}user_ask_request\0\u{3}user_ask_resolved\0\u{3}tool_permission_request\0\u{3}tool_permission_resolved\0\u{3}exec_approval_requested\0\u{3}exec_approval_resolved\0\u{3}subagent_started\0\u{3}subagent_progress\0\u{3}subagent_done\0\u{3}subagent_model\0\u{3}usage_update\0\u{3}plan_updated\0\u{3}unrecognized_block\0\u{1}preview\0\u{1}image\0\u{3}unsupported_request_notice\0\u{3}tool_approval_requested\0\u{3}tool_approval_resolved\0\u{3}plugin_page\0\u{3}plugin_notice\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}seq\0\u{3}text_delta\0\u{3}thinking_delta\0\u{3}output_activity\0\u{3}permission_mode_changed\0\u{1}retry\0\u{3}context_window_updated\0\u{3}compact_boundary\0\u{3}runtime_status\0\u{1}done\0\u{1}error\0\u{3}user_message\0\u{3}tool_call\0\u{3}tool_result\0\u{3}steer_consumed\0\u{3}user_ask_request\0\u{3}user_ask_resolved\0\u{3}tool_permission_request\0\u{3}tool_permission_resolved\0\u{3}exec_approval_requested\0\u{3}exec_approval_resolved\0\u{3}subagent_started\0\u{3}subagent_progress\0\u{3}subagent_done\0\u{3}subagent_model\0\u{3}usage_update\0\u{3}plan_updated\0\u{3}unrecognized_block\0\u{1}preview\0\u{1}image\0\u{3}unsupported_request_notice\0\u{3}tool_approval_requested\0\u{3}tool_approval_resolved\0\u{3}plugin_page\0\u{3}plugin_notice\0\u{3}usage_recorded\0")
+
+  fileprivate class _StorageClass {
+    var _conversationID: String = String()
+    var _seq: Int64 = 0
+    var _preview: Bool = false
+    var _event: Agentre_Wire_RuntimeEventNotification.OneOf_Event?
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _conversationID = source._conversationID
+      _seq = source._seq
+      _preview = source._preview
+      _event = source._event
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
-      case 2: try { try decoder.decodeSingularInt64Field(value: &self.seq) }()
-      case 3: try {
-        var v: Agentre_Wire_TextDelta?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .textDelta(let m) = current {v = m}
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._conversationID) }()
+        case 2: try { try decoder.decodeSingularInt64Field(value: &_storage._seq) }()
+        case 3: try {
+          var v: Agentre_Wire_TextDelta?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .textDelta(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .textDelta(v)
+          }
+        }()
+        case 4: try {
+          var v: Agentre_Wire_ThinkingDelta?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .thinkingDelta(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .thinkingDelta(v)
+          }
+        }()
+        case 5: try {
+          var v: Agentre_Wire_OutputActivity?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .outputActivity(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .outputActivity(v)
+          }
+        }()
+        case 6: try {
+          var v: Agentre_Wire_PermissionModeChanged?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .permissionModeChanged(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .permissionModeChanged(v)
+          }
+        }()
+        case 7: try {
+          var v: Agentre_Wire_Retry?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .retry(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .retry(v)
+          }
+        }()
+        case 8: try {
+          var v: Agentre_Wire_ContextWindowUpdated?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .contextWindowUpdated(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .contextWindowUpdated(v)
+          }
+        }()
+        case 9: try {
+          var v: Agentre_Wire_CompactBoundary?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .compactBoundary(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .compactBoundary(v)
+          }
+        }()
+        case 10: try {
+          var v: Agentre_Wire_RuntimeStatus?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .runtimeStatus(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .runtimeStatus(v)
+          }
+        }()
+        case 11: try {
+          var v: Agentre_Wire_Done?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .done(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .done(v)
+          }
+        }()
+        case 12: try {
+          var v: Agentre_Wire_ErrorEvent?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .error(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .error(v)
+          }
+        }()
+        case 13: try {
+          var v: Agentre_Wire_UserMessage?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .userMessage(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .userMessage(v)
+          }
+        }()
+        case 14: try {
+          var v: Agentre_Wire_ToolCall?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .toolCall(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .toolCall(v)
+          }
+        }()
+        case 15: try {
+          var v: Agentre_Wire_ToolResult?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .toolResult(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .toolResult(v)
+          }
+        }()
+        case 16: try {
+          var v: Agentre_Wire_SteerConsumed?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .steerConsumed(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .steerConsumed(v)
+          }
+        }()
+        case 17: try {
+          var v: Agentre_Wire_UserAskRequest?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .userAskRequest(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .userAskRequest(v)
+          }
+        }()
+        case 18: try {
+          var v: Agentre_Wire_UserAskResolved?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .userAskResolved(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .userAskResolved(v)
+          }
+        }()
+        case 19: try {
+          var v: Agentre_Wire_ToolPermissionRequest?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .toolPermissionRequest(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .toolPermissionRequest(v)
+          }
+        }()
+        case 20: try {
+          var v: Agentre_Wire_ToolPermissionResolved?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .toolPermissionResolved(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .toolPermissionResolved(v)
+          }
+        }()
+        case 21: try {
+          var v: Agentre_Wire_ExecApprovalRequested?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .execApprovalRequested(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .execApprovalRequested(v)
+          }
+        }()
+        case 22: try {
+          var v: Agentre_Wire_ExecApprovalResolved?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .execApprovalResolved(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .execApprovalResolved(v)
+          }
+        }()
+        case 23: try {
+          var v: Agentre_Wire_SubagentEvent?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .subagentStarted(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .subagentStarted(v)
+          }
+        }()
+        case 24: try {
+          var v: Agentre_Wire_SubagentEvent?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .subagentProgress(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .subagentProgress(v)
+          }
+        }()
+        case 25: try {
+          var v: Agentre_Wire_SubagentEvent?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .subagentDone(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .subagentDone(v)
+          }
+        }()
+        case 26: try {
+          var v: Agentre_Wire_SubagentModel?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .subagentModel(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .subagentModel(v)
+          }
+        }()
+        case 27: try {
+          var v: Agentre_Wire_UsageUpdate?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .usageUpdate(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .usageUpdate(v)
+          }
+        }()
+        case 28: try {
+          var v: Agentre_Wire_PlanUpdated?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .planUpdated(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .planUpdated(v)
+          }
+        }()
+        case 29: try {
+          var v: Agentre_Wire_UnrecognizedBlock?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .unrecognizedBlock(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .unrecognizedBlock(v)
+          }
+        }()
+        case 30: try { try decoder.decodeSingularBoolField(value: &_storage._preview) }()
+        case 31: try {
+          var v: Agentre_Wire_ImageBlock?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .image(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .image(v)
+          }
+        }()
+        case 32: try {
+          var v: Agentre_Wire_UnsupportedRequestNotice?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .unsupportedRequestNotice(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .unsupportedRequestNotice(v)
+          }
+        }()
+        case 33: try {
+          var v: Agentre_Wire_ToolApprovalRequested?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .toolApprovalRequested(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .toolApprovalRequested(v)
+          }
+        }()
+        case 34: try {
+          var v: Agentre_Wire_ToolApprovalResolved?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .toolApprovalResolved(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .toolApprovalResolved(v)
+          }
+        }()
+        case 35: try {
+          var v: Agentre_Wire_PluginPage?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .pluginPage(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .pluginPage(v)
+          }
+        }()
+        case 36: try {
+          var v: Agentre_Wire_PluginNotice?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .pluginNotice(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .pluginNotice(v)
+          }
+        }()
+        case 37: try {
+          var v: Agentre_Wire_UsageRecorded?
+          var hadOneofValue = false
+          if let current = _storage._event {
+            hadOneofValue = true
+            if case .usageRecorded(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._event = .usageRecorded(v)
+          }
+        }()
+        default: break
         }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .textDelta(v)
-        }
-      }()
-      case 4: try {
-        var v: Agentre_Wire_ThinkingDelta?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .thinkingDelta(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .thinkingDelta(v)
-        }
-      }()
-      case 5: try {
-        var v: Agentre_Wire_OutputActivity?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .outputActivity(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .outputActivity(v)
-        }
-      }()
-      case 6: try {
-        var v: Agentre_Wire_PermissionModeChanged?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .permissionModeChanged(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .permissionModeChanged(v)
-        }
-      }()
-      case 7: try {
-        var v: Agentre_Wire_Retry?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .retry(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .retry(v)
-        }
-      }()
-      case 8: try {
-        var v: Agentre_Wire_ContextWindowUpdated?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .contextWindowUpdated(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .contextWindowUpdated(v)
-        }
-      }()
-      case 9: try {
-        var v: Agentre_Wire_CompactBoundary?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .compactBoundary(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .compactBoundary(v)
-        }
-      }()
-      case 10: try {
-        var v: Agentre_Wire_RuntimeStatus?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .runtimeStatus(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .runtimeStatus(v)
-        }
-      }()
-      case 11: try {
-        var v: Agentre_Wire_Done?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .done(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .done(v)
-        }
-      }()
-      case 12: try {
-        var v: Agentre_Wire_ErrorEvent?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .error(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .error(v)
-        }
-      }()
-      case 13: try {
-        var v: Agentre_Wire_UserMessage?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .userMessage(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .userMessage(v)
-        }
-      }()
-      case 14: try {
-        var v: Agentre_Wire_ToolCall?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .toolCall(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .toolCall(v)
-        }
-      }()
-      case 15: try {
-        var v: Agentre_Wire_ToolResult?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .toolResult(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .toolResult(v)
-        }
-      }()
-      case 16: try {
-        var v: Agentre_Wire_SteerConsumed?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .steerConsumed(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .steerConsumed(v)
-        }
-      }()
-      case 17: try {
-        var v: Agentre_Wire_UserAskRequest?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .userAskRequest(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .userAskRequest(v)
-        }
-      }()
-      case 18: try {
-        var v: Agentre_Wire_UserAskResolved?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .userAskResolved(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .userAskResolved(v)
-        }
-      }()
-      case 19: try {
-        var v: Agentre_Wire_ToolPermissionRequest?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .toolPermissionRequest(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .toolPermissionRequest(v)
-        }
-      }()
-      case 20: try {
-        var v: Agentre_Wire_ToolPermissionResolved?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .toolPermissionResolved(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .toolPermissionResolved(v)
-        }
-      }()
-      case 21: try {
-        var v: Agentre_Wire_ExecApprovalRequested?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .execApprovalRequested(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .execApprovalRequested(v)
-        }
-      }()
-      case 22: try {
-        var v: Agentre_Wire_ExecApprovalResolved?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .execApprovalResolved(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .execApprovalResolved(v)
-        }
-      }()
-      case 23: try {
-        var v: Agentre_Wire_SubagentEvent?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .subagentStarted(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .subagentStarted(v)
-        }
-      }()
-      case 24: try {
-        var v: Agentre_Wire_SubagentEvent?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .subagentProgress(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .subagentProgress(v)
-        }
-      }()
-      case 25: try {
-        var v: Agentre_Wire_SubagentEvent?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .subagentDone(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .subagentDone(v)
-        }
-      }()
-      case 26: try {
-        var v: Agentre_Wire_SubagentModel?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .subagentModel(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .subagentModel(v)
-        }
-      }()
-      case 27: try {
-        var v: Agentre_Wire_UsageUpdate?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .usageUpdate(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .usageUpdate(v)
-        }
-      }()
-      case 28: try {
-        var v: Agentre_Wire_PlanUpdated?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .planUpdated(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .planUpdated(v)
-        }
-      }()
-      case 29: try {
-        var v: Agentre_Wire_UnrecognizedBlock?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .unrecognizedBlock(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .unrecognizedBlock(v)
-        }
-      }()
-      case 30: try { try decoder.decodeSingularBoolField(value: &self.preview) }()
-      case 31: try {
-        var v: Agentre_Wire_ImageBlock?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .image(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .image(v)
-        }
-      }()
-      case 32: try {
-        var v: Agentre_Wire_UnsupportedRequestNotice?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .unsupportedRequestNotice(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .unsupportedRequestNotice(v)
-        }
-      }()
-      case 33: try {
-        var v: Agentre_Wire_ToolApprovalRequested?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .toolApprovalRequested(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .toolApprovalRequested(v)
-        }
-      }()
-      case 34: try {
-        var v: Agentre_Wire_ToolApprovalResolved?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .toolApprovalResolved(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .toolApprovalResolved(v)
-        }
-      }()
-      case 35: try {
-        var v: Agentre_Wire_PluginPage?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .pluginPage(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .pluginPage(v)
-        }
-      }()
-      case 36: try {
-        var v: Agentre_Wire_PluginNotice?
-        var hadOneofValue = false
-        if let current = self.event {
-          hadOneofValue = true
-          if case .pluginNotice(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.event = .pluginNotice(v)
-        }
-      }()
-      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.conversationID.isEmpty {
-      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
-    }
-    if self.seq != 0 {
-      try visitor.visitSingularInt64Field(value: self.seq, fieldNumber: 2)
-    }
-    switch self.event {
-    case .textDelta?: try {
-      guard case .textDelta(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
-    }()
-    case .thinkingDelta?: try {
-      guard case .thinkingDelta(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
-    }()
-    case .outputActivity?: try {
-      guard case .outputActivity(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    }()
-    case .permissionModeChanged?: try {
-      guard case .permissionModeChanged(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-    }()
-    case .retry?: try {
-      guard case .retry(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
-    }()
-    case .contextWindowUpdated?: try {
-      guard case .contextWindowUpdated(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
-    }()
-    case .compactBoundary?: try {
-      guard case .compactBoundary(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
-    }()
-    case .runtimeStatus?: try {
-      guard case .runtimeStatus(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
-    }()
-    case .done?: try {
-      guard case .done(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
-    }()
-    case .error?: try {
-      guard case .error(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
-    }()
-    case .userMessage?: try {
-      guard case .userMessage(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
-    }()
-    case .toolCall?: try {
-      guard case .toolCall(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
-    }()
-    case .toolResult?: try {
-      guard case .toolResult(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
-    }()
-    case .steerConsumed?: try {
-      guard case .steerConsumed(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
-    }()
-    case .userAskRequest?: try {
-      guard case .userAskRequest(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
-    }()
-    case .userAskResolved?: try {
-      guard case .userAskResolved(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 18)
-    }()
-    case .toolPermissionRequest?: try {
-      guard case .toolPermissionRequest(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
-    }()
-    case .toolPermissionResolved?: try {
-      guard case .toolPermissionResolved(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
-    }()
-    case .execApprovalRequested?: try {
-      guard case .execApprovalRequested(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
-    }()
-    case .execApprovalResolved?: try {
-      guard case .execApprovalResolved(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 22)
-    }()
-    case .subagentStarted?: try {
-      guard case .subagentStarted(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 23)
-    }()
-    case .subagentProgress?: try {
-      guard case .subagentProgress(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 24)
-    }()
-    case .subagentDone?: try {
-      guard case .subagentDone(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 25)
-    }()
-    case .subagentModel?: try {
-      guard case .subagentModel(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 26)
-    }()
-    case .usageUpdate?: try {
-      guard case .usageUpdate(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 27)
-    }()
-    case .planUpdated?: try {
-      guard case .planUpdated(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 28)
-    }()
-    case .unrecognizedBlock?: try {
-      guard case .unrecognizedBlock(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 29)
-    }()
-    default: break
-    }
-    if self.preview != false {
-      try visitor.visitSingularBoolField(value: self.preview, fieldNumber: 30)
-    }
-    switch self.event {
-    case .image?: try {
-      guard case .image(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 31)
-    }()
-    case .unsupportedRequestNotice?: try {
-      guard case .unsupportedRequestNotice(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 32)
-    }()
-    case .toolApprovalRequested?: try {
-      guard case .toolApprovalRequested(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 33)
-    }()
-    case .toolApprovalResolved?: try {
-      guard case .toolApprovalResolved(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 34)
-    }()
-    case .pluginPage?: try {
-      guard case .pluginPage(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
-    }()
-    case .pluginNotice?: try {
-      guard case .pluginNotice(let v)? = self.event else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 36)
-    }()
-    default: break
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._conversationID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._conversationID, fieldNumber: 1)
+      }
+      if _storage._seq != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._seq, fieldNumber: 2)
+      }
+      switch _storage._event {
+      case .textDelta?: try {
+        guard case .textDelta(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      }()
+      case .thinkingDelta?: try {
+        guard case .thinkingDelta(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      }()
+      case .outputActivity?: try {
+        guard case .outputActivity(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+      }()
+      case .permissionModeChanged?: try {
+        guard case .permissionModeChanged(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      }()
+      case .retry?: try {
+        guard case .retry(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+      }()
+      case .contextWindowUpdated?: try {
+        guard case .contextWindowUpdated(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      }()
+      case .compactBoundary?: try {
+        guard case .compactBoundary(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      }()
+      case .runtimeStatus?: try {
+        guard case .runtimeStatus(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      }()
+      case .done?: try {
+        guard case .done(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+      }()
+      case .error?: try {
+        guard case .error(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      }()
+      case .userMessage?: try {
+        guard case .userMessage(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      }()
+      case .toolCall?: try {
+        guard case .toolCall(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+      }()
+      case .toolResult?: try {
+        guard case .toolResult(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      }()
+      case .steerConsumed?: try {
+        guard case .steerConsumed(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
+      }()
+      case .userAskRequest?: try {
+        guard case .userAskRequest(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
+      }()
+      case .userAskResolved?: try {
+        guard case .userAskResolved(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 18)
+      }()
+      case .toolPermissionRequest?: try {
+        guard case .toolPermissionRequest(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
+      }()
+      case .toolPermissionResolved?: try {
+        guard case .toolPermissionResolved(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
+      }()
+      case .execApprovalRequested?: try {
+        guard case .execApprovalRequested(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
+      }()
+      case .execApprovalResolved?: try {
+        guard case .execApprovalResolved(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 22)
+      }()
+      case .subagentStarted?: try {
+        guard case .subagentStarted(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 23)
+      }()
+      case .subagentProgress?: try {
+        guard case .subagentProgress(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 24)
+      }()
+      case .subagentDone?: try {
+        guard case .subagentDone(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 25)
+      }()
+      case .subagentModel?: try {
+        guard case .subagentModel(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 26)
+      }()
+      case .usageUpdate?: try {
+        guard case .usageUpdate(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 27)
+      }()
+      case .planUpdated?: try {
+        guard case .planUpdated(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 28)
+      }()
+      case .unrecognizedBlock?: try {
+        guard case .unrecognizedBlock(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 29)
+      }()
+      default: break
+      }
+      if _storage._preview != false {
+        try visitor.visitSingularBoolField(value: _storage._preview, fieldNumber: 30)
+      }
+      switch _storage._event {
+      case .image?: try {
+        guard case .image(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 31)
+      }()
+      case .unsupportedRequestNotice?: try {
+        guard case .unsupportedRequestNotice(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 32)
+      }()
+      case .toolApprovalRequested?: try {
+        guard case .toolApprovalRequested(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 33)
+      }()
+      case .toolApprovalResolved?: try {
+        guard case .toolApprovalResolved(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 34)
+      }()
+      case .pluginPage?: try {
+        guard case .pluginPage(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
+      }()
+      case .pluginNotice?: try {
+        guard case .pluginNotice(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 36)
+      }()
+      case .usageRecorded?: try {
+        guard case .usageRecorded(let v)? = _storage._event else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 37)
+      }()
+      default: break
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_RuntimeEventNotification, rhs: Agentre_Wire_RuntimeEventNotification) -> Bool {
-    if lhs.conversationID != rhs.conversationID {return false}
-    if lhs.seq != rhs.seq {return false}
-    if lhs.preview != rhs.preview {return false}
-    if lhs.event != rhs.event {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._conversationID != rhs_storage._conversationID {return false}
+        if _storage._seq != rhs_storage._seq {return false}
+        if _storage._preview != rhs_storage._preview {return false}
+        if _storage._event != rhs_storage._event {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -20783,7 +21537,7 @@ nonisolated extension Agentre_Wire_Retry: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Agentre_Wire_ContextWindowUpdated: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ContextWindowUpdated"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}tokens\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}tokens\0\u{1}model\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20792,6 +21546,7 @@ nonisolated extension Agentre_Wire_ContextWindowUpdated: SwiftProtobuf.Message, 
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularInt32Field(value: &self.tokens) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.model) }()
       default: break
       }
     }
@@ -20801,11 +21556,15 @@ nonisolated extension Agentre_Wire_ContextWindowUpdated: SwiftProtobuf.Message, 
     if self.tokens != 0 {
       try visitor.visitSingularInt32Field(value: self.tokens, fieldNumber: 1)
     }
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_ContextWindowUpdated, rhs: Agentre_Wire_ContextWindowUpdated) -> Bool {
     if lhs.tokens != rhs.tokens {return false}
+    if lhs.model != rhs.model {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22735,6 +23494,101 @@ nonisolated extension Agentre_Wire_UsageUpdate: SwiftProtobuf.Message, SwiftProt
     if lhs._usage != rhs._usage {return false}
     if lhs.totalInputTokens != rhs.totalInputTokens {return false}
     if lhs.contextWindow != rhs.contextWindow {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_UsageRecorded: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UsageRecorded"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}dedupe_id\0\u{3}recorded_at_ms\0\u{1}model\0\u{1}subagent\0\u{3}input_tokens\0\u{3}output_tokens\0\u{3}cache_read_tokens\0\u{3}cache_write_5m_tokens\0\u{3}cache_write_1h_tokens\0\u{3}agent_sync_id\0\u{3}project_sync_id\0\u{3}backend_type\0\u{3}provider_key\0\u{3}reported_by\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.dedupeID) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.recordedAtMs) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.subagent) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.inputTokens) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.outputTokens) }()
+      case 7: try { try decoder.decodeSingularInt64Field(value: &self.cacheReadTokens) }()
+      case 8: try { try decoder.decodeSingularInt64Field(value: &self.cacheWrite5MTokens) }()
+      case 9: try { try decoder.decodeSingularInt64Field(value: &self.cacheWrite1HTokens) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.agentSyncID) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.projectSyncID) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.backendType) }()
+      case 13: try { try decoder.decodeSingularStringField(value: &self.providerKey) }()
+      case 14: try { try decoder.decodeSingularStringField(value: &self.reportedBy) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.dedupeID.isEmpty {
+      try visitor.visitSingularStringField(value: self.dedupeID, fieldNumber: 1)
+    }
+    if self.recordedAtMs != 0 {
+      try visitor.visitSingularInt64Field(value: self.recordedAtMs, fieldNumber: 2)
+    }
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 3)
+    }
+    if self.subagent != false {
+      try visitor.visitSingularBoolField(value: self.subagent, fieldNumber: 4)
+    }
+    if self.inputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.inputTokens, fieldNumber: 5)
+    }
+    if self.outputTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.outputTokens, fieldNumber: 6)
+    }
+    if self.cacheReadTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheReadTokens, fieldNumber: 7)
+    }
+    if self.cacheWrite5MTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheWrite5MTokens, fieldNumber: 8)
+    }
+    if self.cacheWrite1HTokens != 0 {
+      try visitor.visitSingularInt64Field(value: self.cacheWrite1HTokens, fieldNumber: 9)
+    }
+    if !self.agentSyncID.isEmpty {
+      try visitor.visitSingularStringField(value: self.agentSyncID, fieldNumber: 10)
+    }
+    if !self.projectSyncID.isEmpty {
+      try visitor.visitSingularStringField(value: self.projectSyncID, fieldNumber: 11)
+    }
+    if !self.backendType.isEmpty {
+      try visitor.visitSingularStringField(value: self.backendType, fieldNumber: 12)
+    }
+    if !self.providerKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.providerKey, fieldNumber: 13)
+    }
+    if !self.reportedBy.isEmpty {
+      try visitor.visitSingularStringField(value: self.reportedBy, fieldNumber: 14)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_UsageRecorded, rhs: Agentre_Wire_UsageRecorded) -> Bool {
+    if lhs.dedupeID != rhs.dedupeID {return false}
+    if lhs.recordedAtMs != rhs.recordedAtMs {return false}
+    if lhs.model != rhs.model {return false}
+    if lhs.subagent != rhs.subagent {return false}
+    if lhs.inputTokens != rhs.inputTokens {return false}
+    if lhs.outputTokens != rhs.outputTokens {return false}
+    if lhs.cacheReadTokens != rhs.cacheReadTokens {return false}
+    if lhs.cacheWrite5MTokens != rhs.cacheWrite5MTokens {return false}
+    if lhs.cacheWrite1HTokens != rhs.cacheWrite1HTokens {return false}
+    if lhs.agentSyncID != rhs.agentSyncID {return false}
+    if lhs.projectSyncID != rhs.projectSyncID {return false}
+    if lhs.backendType != rhs.backendType {return false}
+    if lhs.providerKey != rhs.providerKey {return false}
+    if lhs.reportedBy != rhs.reportedBy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -24807,7 +25661,7 @@ nonisolated extension Agentre_Wire_CtlProvider: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}provider_id\0\u{1}key\0\u{3}model_id\0\u{1}name\0\u{3}context_window\0\u{3}max_output\0\u{1}enabled\0\u{3}is_default\0\u{3}backend_refs\0\u{3}text_only\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}provider_id\0\u{1}key\0\u{3}model_id\0\u{1}name\0\u{3}context_window\0\u{3}max_output\0\u{1}enabled\0\u{3}is_default\0\u{3}backend_refs\0\u{3}text_only\0\u{3}effective_context_window\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -24826,6 +25680,7 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
       case 9: try { try decoder.decodeSingularBoolField(value: &self.isDefault) }()
       case 10: try { try decoder.decodeSingularInt32Field(value: &self.backendRefs) }()
       case 11: try { try decoder.decodeSingularBoolField(value: &self.textOnly) }()
+      case 12: try { try decoder.decodeSingularInt64Field(value: &self.effectiveContextWindow) }()
       default: break
       }
     }
@@ -24865,6 +25720,9 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
     if self.textOnly != false {
       try visitor.visitSingularBoolField(value: self.textOnly, fieldNumber: 11)
     }
+    if self.effectiveContextWindow != 0 {
+      try visitor.visitSingularInt64Field(value: self.effectiveContextWindow, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -24880,6 +25738,7 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
     if lhs.isDefault != rhs.isDefault {return false}
     if lhs.backendRefs != rhs.backendRefs {return false}
     if lhs.textOnly != rhs.textOnly {return false}
+    if lhs.effectiveContextWindow != rhs.effectiveContextWindow {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -28354,56 +29213,102 @@ nonisolated extension Agentre_Wire_CtlWriteResponse: SwiftProtobuf.Message, Swif
   public static let protoMessageName: String = _protobuf_package + ".CtlWriteResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}changes\0\u{1}existed\0\u{3}over_budget_chars\0\u{1}resource\0")
 
+  fileprivate class _StorageClass {
+    var _id: Int64 = 0
+    var _name: String = String()
+    var _changes: [Agentre_Wire_CtlChange] = []
+    var _existed: Bool = false
+    var _overBudgetChars: Int32 = 0
+    var _resource: Agentre_Wire_CtlResource? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _name = source._name
+      _changes = source._changes
+      _existed = source._existed
+      _overBudgetChars = source._overBudgetChars
+      _resource = source._resource
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularInt64Field(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.changes) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.existed) }()
-      case 5: try { try decoder.decodeSingularInt32Field(value: &self.overBudgetChars) }()
-      case 6: try { try decoder.decodeSingularMessageField(value: &self._resource) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularInt64Field(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
+        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._changes) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._existed) }()
+        case 5: try { try decoder.decodeSingularInt32Field(value: &_storage._overBudgetChars) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._resource) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.id != 0 {
-      try visitor.visitSingularInt64Field(value: self.id, fieldNumber: 1)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._id != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._name.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 2)
+      }
+      if !_storage._changes.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._changes, fieldNumber: 3)
+      }
+      if _storage._existed != false {
+        try visitor.visitSingularBoolField(value: _storage._existed, fieldNumber: 4)
+      }
+      if _storage._overBudgetChars != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._overBudgetChars, fieldNumber: 5)
+      }
+      try { if let v = _storage._resource {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
     }
-    if !self.name.isEmpty {
-      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
-    }
-    if !self.changes.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.changes, fieldNumber: 3)
-    }
-    if self.existed != false {
-      try visitor.visitSingularBoolField(value: self.existed, fieldNumber: 4)
-    }
-    if self.overBudgetChars != 0 {
-      try visitor.visitSingularInt32Field(value: self.overBudgetChars, fieldNumber: 5)
-    }
-    try { if let v = self._resource {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlWriteResponse, rhs: Agentre_Wire_CtlWriteResponse) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.name != rhs.name {return false}
-    if lhs.changes != rhs.changes {return false}
-    if lhs.existed != rhs.existed {return false}
-    if lhs.overBudgetChars != rhs.overBudgetChars {return false}
-    if lhs._resource != rhs._resource {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._name != rhs_storage._name {return false}
+        if _storage._changes != rhs_storage._changes {return false}
+        if _storage._existed != rhs_storage._existed {return false}
+        if _storage._overBudgetChars != rhs_storage._overBudgetChars {return false}
+        if _storage._resource != rhs_storage._resource {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

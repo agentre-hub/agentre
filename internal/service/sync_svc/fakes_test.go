@@ -356,7 +356,7 @@ func newFakeSyncState() *fakeSyncState {
 // ClaimForAccount 收两类行：预置的「还没归属任何账号」的那些（R12a），以及
 // meta 里**属于别的账号**的存活行（规格 2026-09-04 决策 1）。后者的版本号一并清零
 // 并按 0 交回去当基版本（决策 2）——那是上一个账号那套序列里的坐标。
-func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountID int64) ([]syncstate_repo.ClaimedRow, error) {
+func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountID int64, _ ...string) ([]syncstate_repo.ClaimedRow, error) {
 	out := append([]syncstate_repo.ClaimedRow(nil), f.unowned[kind]...)
 	delete(f.unowned, kind)
 

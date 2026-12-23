@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
@@ -216,6 +217,7 @@ func millis(ms int64) time.Duration {
 // 桌面端注入同一个入口(SubagentCardInjector):父轮还开着写在途那一轮,收口之后写回原消息。
 type consoleCard struct {
 	inj        *SubagentCardInjector
+	work       *SessionWork
 	owner      ctlSession
 	toolCallID string
 	child      string
@@ -245,10 +247,11 @@ func (p *ctlProxy) startConsoleCard(
 		agent = strings.TrimSpace(req.Agent)
 	}
 	c := &consoleCard{
-		inj: p.deps.Cards, owner: owner, toolCallID: binding.ToolCallID, child: reply.ConversationID, acct: acct,
+		inj: p.deps.Cards, work: p.deps.Work, owner: owner, toolCallID: binding.ToolCallID, child: reply.ConversationID, acct: acct,
 		ctx: cctx, stop: stop, startedAt: time.Now(), progress: newCtlCardProgress(), followed: make(chan struct{}),
 		async: binding.Async, shown: ctlaccount.StatusRunning,
 	}
+	c.countAsWorking(true)
 	c.inject(agentruntime.SubagentStarted{ToolCallID: c.toolCallID, Info: agentruntime.SubagentInfo{
 		Kind: binding.Kind(), Origin: agentruntime.SubagentOriginAgrctl, Isolated: req.Isolated,
 		SubagentType: agent, TaskDescription: req.Text, Prompt: req.Text, Status: "running",
@@ -305,7 +308,7 @@ func (c *consoleCard) cancel(ctx context.Context) {
 	}
 	c.stop()
 	<-c.followed
-	c.inject(agentruntime.SubagentDone{ToolCallID: c.toolCallID, Info: c.progress.doneInfo("canceled", "", c.startedAt)})
+	c.settle("canceled", "")
 	logger.Ctx(ctx).Info("handlers.consoleCard.cancel: subagent card settled as canceled",
 		zap.String("conversationId", c.owner.conversationID), zap.String("toolCallId", c.toolCallID))
 }
@@ -317,7 +320,7 @@ func (c *consoleCard) detach() {
 		<-c.followed
 		defer c.stop()
 		if !settledStatus(c.status) {
-			c.inject(agentruntime.SubagentDone{ToolCallID: c.toolCallID, Info: c.progress.doneInfo("canceled", "", c.startedAt)})
+			c.settle("canceled", "")
 			return
 		}
 		res, err := c.acct.Wait(c.ctx, c.child, 0)
@@ -338,14 +341,31 @@ func (c *consoleCard) done(res ctlaccount.Reply) {
 	if res.Status == ctlaccount.StatusFailed {
 		status, text = "failed", res.Error
 	}
+	c.settle(status, text)
+}
+
+// settle 写卡片的终态,父会话从此不再把它算作还在干活的 AI。
+func (c *consoleCard) settle(status, text string) {
 	c.inject(agentruntime.SubagentDone{ToolCallID: c.toolCallID, Info: c.progress.doneInfo(status, text, c.startedAt)})
+	c.countAsWorking(false)
+}
+
+func (c *consoleCard) countAsWorking(working bool) {
+	if c.work == nil {
+		return
+	}
+	var now bgwork.Counts
+	if working {
+		now.Agents = 1
+	}
+	c.work.report(c.owner.peer, c.owner.conversationID, workSource{card: c.toolCallID}, now)
 }
 
 func (c *consoleCard) inject(events ...agentruntime.Event) {
 	if c.inj == nil {
 		return
 	}
-	if err := c.inj.Inject(c.ctx, c.owner.peer, c.owner.conversationID, c.toolCallID, events); err != nil {
+	if _, err := c.inj.Inject(c.ctx, c.owner.peer, c.owner.conversationID, c.toolCallID, events); err != nil {
 		logger.Ctx(c.ctx).Warn("handlers.consoleCard.inject: writing the subagent card failed",
 			zap.String("conversationId", c.owner.conversationID), zap.String("toolCallId", c.toolCallID), zap.Error(err))
 	}

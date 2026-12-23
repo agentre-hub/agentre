@@ -14,7 +14,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -419,7 +423,10 @@ type DurableFrameReaderPort interface {
 // 按 wire 传来的 effective target 签发、以及在**不换 token 字符串**的前提下改既有
 // token 的路由目标 —— token 首轮就烤进 daemon 本机 spawn 的 CLI 子进程 env，重签会让
 // 它立刻 401。
+//
+// 内嵌的 UsageMeter 把经 token 的模型流量认到会话上:自己不报用量的后端(Antigravity)从这里记。
 type GatewayPort interface {
+	httpgateway.UsageMeter
 	URL() string
 	IssueToken(ctx context.Context, b *engine_profile_entity.Backend, ttl time.Duration) (string, error)
 	IssueTokenFor(
@@ -429,18 +436,25 @@ type GatewayPort interface {
 	RevokeToken(token string)
 }
 
+// UsagePort 把几笔用量记进本机账本,并把由此新入账的各笔作为持久帧交给 publish。Daemon 级。
+// publish 可能一次都不调:这一批都已在账上,或会话行还没建成(留给对端下次补齐)。
+type UsagePort interface {
+	Book(ctx context.Context, by usage_svc.Attribution, entries []usage.Entry, publish func(frame wire.EventFrame)) error
+}
+
 // EffectiveModel 是 daemon 侧解析出的执行模型（决策 11）：固定模型或当前默认模型。
 // ModelKey 稳定，ModelID 是实际发给上游的模型 id。
 //
-// ContextWindow / MaxOutput 是该模型的元数据（目录里没记就是 0），随执行侧配置一路带下去 ——
-// 桌面解析口（llm_provider_svc.ResolvedModel）一直有这两项，daemon 这边缺了它们就会让
-// 同一套输入在两端构造出不同的 EffectiveLLMConfig。
+// ContextWindow / MaxOutput 随执行侧配置一路带下去：前者是目录里填的，留空时取自本机的模型资料
+// （ContextWindowFollowsCatalog），都没有为 0；后者目录里没记就是 0。字段与桌面解析口
+// （llm_provider_svc.ResolvedModel）一一对应，同一套输入在两端构造出同一份 EffectiveLLMConfig。
 type EffectiveModel struct {
-	ModelKey      string
-	ModelID       string
-	ContextWindow int
-	MaxOutput     int
-	TextOnly      bool
+	ModelKey                    string
+	ModelID                     string
+	ContextWindow               int
+	ContextWindowFollowsCatalog bool
+	MaxOutput                   int
+	TextOnly                    bool
 }
 
 // LLMProviderLookupPort daemon-side LLM provider 查询端口：按稳定 UUID key 解出

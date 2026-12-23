@@ -209,8 +209,7 @@ func (r *Runtime) drainTurn(
 	defer r.finishTurnBookkeeping(req.SessionID)
 	defer s.endTurn(done)
 
-	baseUsed, _ := s.usageBaseline()
-	turn := newTurnAccumulator(baseUsed)
+	turn := &turnAccumulator{}
 	// tools 是本轮的 tool call 聚合表(drain 循环私有,translator 保持纯函数)。
 	tools := map[acpsdk.ToolCallId]*toolCallState{}
 
@@ -336,6 +335,9 @@ func (r *Runtime) finishTurn(
 		// stopReason 取消且本轮是用户 Abort → ErrAborted。
 		if pr.resp.StopReason == acpsdk.StopReasonCancelled && s.wasAborting() {
 			result.StopErr = agentruntime.ErrAborted
+		}
+		if report, ok := r.turnUsage(pr.resp.Usage); ok {
+			out <- report
 		}
 		out <- agentruntime.Done{}
 	}
@@ -578,21 +580,16 @@ func envList(m map[string]string) []string {
 
 // ── 轮内 usage 聚合 ──────────────────────────────────────────────────────────
 
-// turnAccumulator 在 drain 循环里把 ACP 的累计型 usage(used = 当前上下文
-// tokens)翻成本轮增量,hermes 同款口径;size 是上下文窗口分母。
+// turnAccumulator 在 drain 循环里把 usage_update(used = 当前上下文 tokens)翻成本轮增量,
+// 供消息与上下文条**显示**;size 是上下文窗口分母。它不是消耗量,不记账 —— 记账见 usage.go。
 type turnAccumulator struct {
-	baseUsed int
-	usage    provider.Usage
-	have     bool
-	size     int
+	usage provider.Usage
+	have  bool
+	size  int
 }
 
-func newTurnAccumulator(baseUsed int) *turnAccumulator { return &turnAccumulator{baseUsed: baseUsed} }
-
 func (t *turnAccumulator) applyUsage(out chan<- agentruntime.Event, s *agentSession, u usageSnapshot) {
-	delta := max(u.used-t.baseUsed, 0)
-	t.baseUsed = u.used
-	s.setUsage(u.used, u.size)
+	delta := s.contextGrowth(u.used)
 	if u.size > 0 && u.size != t.size {
 		t.size = u.size
 		out <- agentruntime.ContextWindowUpdated{Tokens: u.size}

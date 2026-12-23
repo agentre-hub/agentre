@@ -24,6 +24,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 )
 
@@ -40,6 +41,9 @@ type Publisher struct {
 	// originLookup 可选：批量查询会话由哪个应用或插件发起；nil 时摘要的 Origin 留空。
 	originLookup SessionOriginLookup
 
+	// work 可选：会话在主对话之外还在跑的工作；nil 时摘要与通知都不带它。
+	work BackgroundWork
+
 	// now / afterFunc 是预览文本合帧的时钟与尾巴定时器,零值走真实时钟,单测注入假的。
 	now       func() time.Time
 	afterFunc func(d time.Duration, f func()) previewTimer
@@ -51,6 +55,19 @@ func New() *Publisher { return &Publisher{} }
 // WithOriginLookup 注入会话来源批量查询端口。
 func (s *Publisher) WithOriginLookup(fn SessionOriginLookup) *Publisher {
 	s.originLookup = fn
+	return s
+}
+
+// BackgroundWork 是本机会话的后台工作（规格 2026-12-22），由 chat_svc 汇总。
+type BackgroundWork interface {
+	Counts(sessionID int64) bgwork.Counts
+	// SessionsWorkingOutsideTurns 数主对话那一轮已经结束、但还有 AI 在干活的会话。
+	SessionsWorkingOutsideTurns(ctx context.Context) (int64, error)
+}
+
+// WithBackgroundWork 注入会话后台工作的来源。
+func (s *Publisher) WithBackgroundWork(work BackgroundWork) *Publisher {
+	s.work = work
 	return s
 }
 

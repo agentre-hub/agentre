@@ -20,7 +20,11 @@ import (
 	llm_provider_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	transcript_entity "github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	agentruntime "github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	wire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	httpgateway "github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	transcript "github.com/agentre-hub/agentre/internal/pkg/transcript"
+	usage "github.com/agentre-hub/agentre/internal/pkg/usage"
+	usage_svc "github.com/agentre-hub/agentre/internal/service/usage_svc"
 	agentrewire "github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	devicefp "github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	blocks "github.com/cago-frame/agents/agent/blocks"
@@ -1126,6 +1130,20 @@ func (mr *MockGatewayPortMockRecorder) IssueTokenFor(ctx, b, providerKey, modelK
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IssueTokenFor", reflect.TypeOf((*MockGatewayPort)(nil).IssueTokenFor), ctx, b, providerKey, modelKey, ttl)
 }
 
+// MeterUsage mocks base method.
+func (m *MockGatewayPort) MeterUsage(token string, sink httpgateway.UsageSink) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MeterUsage", token, sink)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// MeterUsage indicates an expected call of MeterUsage.
+func (mr *MockGatewayPortMockRecorder) MeterUsage(token, sink any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MeterUsage", reflect.TypeOf((*MockGatewayPort)(nil).MeterUsage), token, sink)
+}
+
 // RevokeToken mocks base method.
 func (m *MockGatewayPort) RevokeToken(token string) {
 	m.ctrl.T.Helper()
@@ -1165,6 +1183,44 @@ func (m *MockGatewayPort) URL() string {
 func (mr *MockGatewayPortMockRecorder) URL() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "URL", reflect.TypeOf((*MockGatewayPort)(nil).URL))
+}
+
+// MockUsagePort is a mock of UsagePort interface.
+type MockUsagePort struct {
+	ctrl     *gomock.Controller
+	recorder *MockUsagePortMockRecorder
+	isgomock struct{}
+}
+
+// MockUsagePortMockRecorder is the mock recorder for MockUsagePort.
+type MockUsagePortMockRecorder struct {
+	mock *MockUsagePort
+}
+
+// NewMockUsagePort creates a new mock instance.
+func NewMockUsagePort(ctrl *gomock.Controller) *MockUsagePort {
+	mock := &MockUsagePort{ctrl: ctrl}
+	mock.recorder = &MockUsagePortMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUsagePort) EXPECT() *MockUsagePortMockRecorder {
+	return m.recorder
+}
+
+// Book mocks base method.
+func (m *MockUsagePort) Book(ctx context.Context, by usage_svc.Attribution, entries []usage.Entry, publish func(wire.EventFrame)) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Book", ctx, by, entries, publish)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Book indicates an expected call of Book.
+func (mr *MockUsagePortMockRecorder) Book(ctx, by, entries, publish any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Book", reflect.TypeOf((*MockUsagePort)(nil).Book), ctx, by, entries, publish)
 }
 
 // MockLLMProviderLookupPort is a mock of LLMProviderLookupPort interface.

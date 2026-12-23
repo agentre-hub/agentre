@@ -33,6 +33,7 @@ import {
 import { cn } from "../../lib/utils";
 
 import { LlmModelLogo } from "../ai-brand-logo";
+import { effectiveContextWindow } from "../ports";
 import { formatTokens } from "../../lib/format-tokens";
 import { TextOnlyBadge } from "./image-input-mark";
 import {
@@ -225,8 +226,8 @@ export function ModelsTable({
                 </div>
               </TableCell>
               <TableCell className="py-2.5 @max-[720px]:hidden font-mono text-2xs text-muted-foreground">
-                {model.contextWindow > 0
-                  ? formatTokens(model.contextWindow)
+                {effectiveContextWindow(model) > 0
+                  ? formatTokens(effectiveContextWindow(model))
                   : "—"}
               </TableCell>
               <TableCell className="py-2.5 @max-[720px]:hidden font-mono text-2xs text-muted-foreground">

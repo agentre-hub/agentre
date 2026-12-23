@@ -204,7 +204,7 @@ func TestPiAgentProviderExtension_RegistersProviderWithTheConfigJSON(t *testing.
 	require.NoError(t, err)
 
 	assert.Equal(t,
-		`export default function (pi) { pi.registerProvider("agentre-`+testProviderKey+`", `+config+`) }`,
+		`export default function (pi) { process.env["AGENTRE_PI_MAIN_PID"] = String(process.pid); pi.registerProvider("agentre-`+testProviderKey+`", `+config+`) }`,
 		src)
 	assert.NotContains(t, src, "sk-plaintext-secret")
 

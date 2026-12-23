@@ -137,6 +137,7 @@ type IndexSessionLite = {
   id: number;
   agentId?: number;
   projectId?: number;
+  execDeviceId?: number;
   title?: string;
   status?: string;
   needsAttention?: boolean;

@@ -135,7 +135,11 @@ type service struct {
 	transport Transport
 	emit      Emitter
 	lastErr   string
-	stopCh    chan struct{}
+	// caughtUpAccount 是本次运行期间已经拉到头的账号，0 = 还没有。换账号后自然不再匹配。
+	caughtUpAccount int64
+	// provisionalMu 串行化对暂定引擎配置那份待办的「读出、改动、写回」（provisional.go）。
+	provisionalMu sync.Mutex
+	stopCh        chan struct{}
 	// channelCancel 踢掉当前这一条账号级实时通道；channelRedialNow 让紧接着的那次
 	// 重连跳过重连窗口（DropAccountChannel）。
 	channelCancel    context.CancelFunc
@@ -202,6 +206,18 @@ func (s *service) getEmitter() Emitter {
 	return s.emit
 }
 
+func (s *service) markCaughtUp(accountID int64) {
+	s.mu.Lock()
+	s.caughtUpAccount = accountID
+	s.mu.Unlock()
+}
+
+func (s *service) hasCaughtUp(accountID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.caughtUpAccount == accountID
+}
+
 func (s *service) setLastErr(err error) {
 	s.mu.Lock()
 	if err == nil {
@@ -236,7 +252,7 @@ func (s *service) getLastErr() string {
 // 谁」的判据，且必须与账号键来自同一次读，否则一次并发的登录/登出会让两者错配。
 //
 // 账号键取不到（DB 出错）时按未登录处置：这一轮什么都不做，下一轮再试——拿一个
-// 猜的键去动归属，比停一轮糟得多。
+// 猜的键去动归属，比停一轮糟得多。要分清「没登录」与「读不出来」的用 readAccount。
 func (s *service) account(ctx context.Context) (accountID, deviceID int64, fingerprint devicefp.Carrier, serverURL string, ok bool) {
 	who, err := s.readAccount(ctx)
 	if err != nil {
@@ -273,10 +289,10 @@ func (s *service) readAccount(ctx context.Context) (signedInAccount, error) {
 	url := normalizeServerURL(row.ServerURL)
 	key, err := accounts.EnsureKey(ctx, url, row.ServerUserID)
 	if err != nil {
-		return signedInAccount{}, fmt.Errorf("resolve local account key: %w", err)
+		return signedInAccount{}, fmt.Errorf("resolve local account key for %s: %w", url, err)
 	}
 	if key == 0 {
-		return signedInAccount{}, errors.New("resolve local account key: empty key")
+		return signedInAccount{}, fmt.Errorf("no local account key for %s", url)
 	}
 	return signedInAccount{
 		accountID: key, deviceID: row.DeviceID, fingerprint: row.DeviceFingerprint, serverURL: url,
@@ -507,7 +523,11 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp
 		s.setLastErr(err)
 		return 0, err
 	}
-	if err := s.claimForCurrentAccount(ctx, accountID); err != nil {
+	held, err := s.loadProvisional(ctx)
+	if err == nil {
+		err = s.claimForCurrentAccount(ctx, accountID, held)
+	}
+	if err != nil {
 		s.setLastErr(err)
 		return 0, err
 	}
@@ -523,6 +543,12 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp
 	complete, err := s.pull(ctx, accountID)
 	if err == nil && complete {
 		err = s.settleKeyed(ctx, accountID, devicefp.LastWriter(fingerprint), recheckVersion)
+	}
+	if err == nil && complete {
+		err = s.claimAccountFirst(ctx, accountID, devicefp.LastWriter(fingerprint))
+	}
+	if err == nil && complete {
+		err = s.pushKeptProvisional(ctx, accountID, devicefp.LastWriter(fingerprint), held)
 	}
 	if err != nil {
 		// server 不认识本端的游标：它的历史被重建过（或换了一套自建服务端）。这不是
@@ -553,6 +579,7 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp
 	if !complete {
 		return 0, nil
 	}
+	s.markCaughtUp(accountID)
 	return accountID, nil
 }
 

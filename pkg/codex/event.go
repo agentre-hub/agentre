@@ -19,12 +19,17 @@ const (
 	EventRequestResolved     EventKind = "request_resolved"
 	EventPlanUpdated         EventKind = "plan_updated"
 	EventUsage               EventKind = "usage"
+	EventModelCall           EventKind = "model_call"
 	EventCompactBoundary     EventKind = "compact_boundary"
 	EventRetry               EventKind = "retry"
 	EventDone                EventKind = "done"
 	EventError               EventKind = "error"
 	EventPromptSuggestion    EventKind = "prompt_suggestion"
 	EventSessionTitleChanged EventKind = "session_title_changed"
+	// 子代理(见 AgentEvent)。它的步骤仍是 EventPreToolUse / EventPostToolUse,带上 Agent。
+	EventAgentStarted  EventKind = "agent_started"
+	EventAgentProgress EventKind = "agent_progress"
+	EventAgentFinished EventKind = "agent_finished"
 )
 
 type ToolSource string
@@ -108,10 +113,12 @@ type PlanStep struct {
 }
 
 type Event struct {
-	Kind             EventKind
-	SessionID        string
-	Text             string
-	Tool             *ToolEvent
+	Kind      EventKind
+	SessionID string
+	Text      string
+	Tool      *ToolEvent
+	// Agent 非空表示这条事件属于一个子代理,不是主线的。
+	Agent            *AgentEvent
 	Approval         *ApprovalRequestEvent
 	RequestUserInput *RequestUserInputEvent
 	RequestResolved  *RequestResolvedEvent
@@ -120,6 +127,9 @@ type Event struct {
 	Retry            *RetryEvent
 	Compact          *CompactEvent
 	Usage            provider.Usage
+	// Call 是这一帧该记账的一笔:EventUsage 上是主线(重发的帧为 nil),EventModelCall 上是
+	// 子线程。
+	Call *ModelCall
 	// ContextWindow 是 runtime 上报的模型上下文窗口大小（tokens）。
 	// 仅在 EventUsage / EventDone 上有值；0 表示 codex app-server 在本轮没报，
 	// 调用方按 cago catalog / 用户配置 fallback。

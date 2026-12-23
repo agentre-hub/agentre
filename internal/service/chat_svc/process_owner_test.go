@@ -74,12 +74,12 @@ func TestWatchers_ANewProcessIsConsumedWhileTheOldOneDrains(t *testing.T) {
 		src := &processSources{}
 		defer src.closeAll()
 		s.startAutonomousWatcher(9, drainingProcess, be, src)
-		s.startSubagentActivityWatcher(9, drainingProcess, be, src)
+		s.startSubagentActivityWatcher(9, drainingProcess, be, src, nil)
 		So(eventually(func() bool { a, b := src.subscriptions(); return a == 1 && b == 1 }), ShouldBeTrue)
 
 		Convey("When a later turn of the same process attaches again, Then nothing is subscribed twice", func() {
 			s.startAutonomousWatcher(9, drainingProcess, be, src)
-			s.startSubagentActivityWatcher(9, drainingProcess, be, src)
+			s.startSubagentActivityWatcher(9, drainingProcess, be, src, nil)
 			time.Sleep(20 * time.Millisecond)
 			a, b := src.subscriptions()
 			So(a, ShouldEqual, 1)
@@ -88,7 +88,7 @@ func TestWatchers_ANewProcessIsConsumedWhileTheOldOneDrains(t *testing.T) {
 
 		Convey("When a new process starts for the session, Then its streams are consumed too", func() {
 			s.startAutonomousWatcher(9, freshProcess, be, src)
-			s.startSubagentActivityWatcher(9, freshProcess, be, src)
+			s.startSubagentActivityWatcher(9, freshProcess, be, src, nil)
 			So(eventually(func() bool { a, b := src.subscriptions(); return a == 2 && b == 2 }), ShouldBeTrue)
 		})
 	})
@@ -129,7 +129,7 @@ func TestBgRunning_TheOldProcessCannotClearTheNewOnesBackgroundState(t *testing.
 
 		be := &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}}
 		src := &processSources{}
-		s.startSubagentActivityWatcher(9, drainingProcess, be, src)
+		s.startSubagentActivityWatcher(9, drainingProcess, be, src, nil)
 		So(eventually(func() bool { _, b := src.subscriptions(); return b == 1 }), ShouldBeTrue)
 
 		Convey("When the old process exits and its activity stream closes", func() {
@@ -271,7 +271,7 @@ func TestWatchers_TheOldProcessKeepsItsOwnStreamsWhenTheSessionSwitchesRightAfte
 		src := newSwitchingSources(drainingProcess)
 		defer src.exit(freshProcess)
 		s.startAutonomousWatcher(9, drainingProcess, be, src)
-		s.startSubagentActivityWatcher(9, drainingProcess, be, src)
+		s.startSubagentActivityWatcher(9, drainingProcess, be, src, nil)
 
 		Convey("When Run has returned, the session switches to a new process, and then the old process exits", func() {
 			src.switchTo(freshProcess)

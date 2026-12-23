@@ -1,6 +1,10 @@
 package claudecode
 
-import "github.com/agentre-hub/agentre/internal/pkg/orderedpipe"
+import (
+	"sync/atomic"
+
+	"github.com/agentre-hub/agentre/internal/pkg/orderedpipe"
+)
 
 // AutoTurn 是 CLI 在没有新 user 输入的情况下自主跑的一轮 —— 当前唯一来源是
 // run_in_background Bash 任务完成后,CLI 自主注入 <task-notification> 并跑完整
@@ -43,6 +47,9 @@ const (
 //
 // 消费方(chat_svc)据 ToolUseID 定位发起 subagent 的那条「发起消息」,把事件嵌套渲染回那张
 // AgentSpawnCard。
+//
+// ToolUseID 为空的一路不属于任何子代理,只带用量事件:它们本该随某一轮送出,而那一轮的消费方
+// 已经放弃(见 Session.deliver)。
 type SubagentActivity struct {
 	ToolUseID string
 	Events    <-chan Event
@@ -66,6 +73,14 @@ type activeTurn struct {
 	// (sess-3090);上一轮后台 subagent 的 parent 不在集合里,继续走 sideActivities
 	// (sess-2980)。
 	mainToolUseIDs map[string]struct{}
+	// abandoned 表示消费方已经放弃这一轮:之后喂进来的事件都会被 events 丢弃。
+	abandoned atomic.Bool
+}
+
+// abandon 标记消费方不再收这一轮。收尾时机仍由 readLoop 决定。
+func (at *activeTurn) abandon() {
+	at.abandoned.Store(true)
+	at.events.Abandon()
 }
 
 func (at *activeTurn) rememberMainToolUse(id string) {

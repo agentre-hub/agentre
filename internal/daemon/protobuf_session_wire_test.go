@@ -81,6 +81,17 @@ func sessionWireCases() []sessionWireCase {
 			},
 		},
 		{
+			name: "usage.rollup", method: agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP,
+			request:     &agentrewire.UsageRollupRequest{},
+			newResponse: func() proto.Message { return &agentrewire.UsageRollupResponse{} },
+			assert: func(t *testing.T, response proto.Message, err error) {
+				require.NoError(t, err)
+				value := response.(*agentrewire.UsageRollupResponse)
+				require.Empty(t, value.GetBuckets())
+				require.Empty(t, value.GetNextPageFromDay())
+			},
+		},
+		{
 			name: "session.pull", method: agentrewire.RpcMethod_RPC_METHOD_SESSION_PULL,
 			request:     &agentrewire.SessionPullRequest{ConversationId: missing, Limit: 10},
 			newResponse: func() proto.Message { return &agentrewire.SessionPullResponse{} },

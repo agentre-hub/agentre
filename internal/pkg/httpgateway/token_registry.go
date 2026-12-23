@@ -31,6 +31,8 @@ type TokenEntry struct {
 	// 空 map 表示没有 tier 路由（codex / 没配 model_routes 的 claudecode）。
 	Routes   map[string]TokenTarget
 	ExpireAt time.Time // 0 = 永不过期（chat flow 长 token 用）
+	// usage 收经这个 token 的上游响应用量；nil = 不读（探针、模型测试，以及没有绑定供应商的会话）。
+	usage UsageSink
 }
 
 // IsExpired 当前是否已过期。0 时区时间视作未过期。
@@ -155,6 +157,19 @@ func (r *TokenRegistry) SetTokenTarget(token, providerKey, modelKey string) (pre
 	entry.Main = TokenTarget{ProviderKey: providerKey, ModelKey: modelKey}
 	r.tokens[token] = entry
 	return previous, true
+}
+
+// setUsageSink 换掉既有 token 的用量观察口，返回是否命中。
+func (r *TokenRegistry) setUsageSink(token string, sink UsageSink) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, found := r.tokens[token]
+	if !found || entry.IsExpired(r.now()) {
+		return false
+	}
+	entry.usage = sink
+	r.tokens[token] = entry
+	return true
 }
 
 // Revoke 删除 token；找不到忽略。

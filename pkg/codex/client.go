@@ -96,6 +96,7 @@ func (c *Client) StreamInput(ctx context.Context, input []UserInput, opts ...Run
 		cleanup()
 		return nil, err
 	}
+	app.usage.attend(thread.ThreadID, spec.turnModel)
 	raw, err := app.Call(ctx, appMethodTurnStart, turnParams)
 	if err != nil {
 		cleanup()
@@ -233,17 +234,21 @@ func (s *Session) StreamInput(ctx context.Context, input []UserInput, opts ...Ru
 		s.turnMu.Unlock()
 		return nil, err
 	}
+	s.app.usage.attend(thread.ThreadID, spec.turnModel)
 	raw, err := s.app.Call(ctx, appMethodTurnStart, turnParams)
 	if err != nil {
+		s.app.usage.unattend()
 		s.turnMu.Unlock()
 		return nil, err
 	}
 	var turn appTurnStartResponse
 	if err := json.Unmarshal(raw, &turn); err != nil {
+		s.app.usage.unattend()
 		s.turnMu.Unlock()
 		return nil, err
 	}
 	if turn.Turn.ID == "" {
+		s.app.usage.unattend()
 		s.turnMu.Unlock()
 		return nil, errors.New("codex: turn/start response missing id")
 	}
@@ -263,6 +268,7 @@ func (s *Session) StreamInput(ctx context.Context, input []UserInput, opts ...Ru
 	go func() {
 		defer s.turnMu.Unlock()
 		stream.drain(ctx)
+		s.app.usage.unattend()
 		s.clearActive(stream)
 		if sid := stream.SessionID(); sid != "" {
 			s.mu.Lock()
@@ -291,9 +297,11 @@ func (s *Session) Compact(ctx context.Context) (*Stream, error) {
 		s.turnMu.Unlock()
 		return nil, err
 	}
+	s.app.usage.attend(thread.ThreadID, "")
 	if _, err := s.app.Call(ctx, appMethodThreadCompact, map[string]any{
 		"threadId": thread.ThreadID,
 	}); err != nil {
+		s.app.usage.unattend()
 		s.turnMu.Unlock()
 		return nil, err
 	}
@@ -304,6 +312,7 @@ func (s *Session) Compact(ctx context.Context) (*Stream, error) {
 	go func() {
 		defer s.turnMu.Unlock()
 		stream.drain(ctx)
+		s.app.usage.unattend()
 		s.clearActive(stream)
 	}()
 	return stream, nil

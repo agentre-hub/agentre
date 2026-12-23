@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -280,8 +281,14 @@ func TestInbound_GivenRelayReconnectAndShutdown_WhenAuthorizedPeerCallsCapabilit
 
 	stop()
 	require.NoError(t, ws.SetReadDeadline(time.Now().Add(time.Second)))
-	_, _, err := ws.ReadMessage()
-	require.Error(t, err, "desktop relay registration remained connected after App shutdown")
+	// attach 时推的后台工作通知可能晚于最后一个应答到达,先读掉它,等的是连接断开。
+	var err error
+	for err == nil {
+		_, _, err = ws.ReadMessage()
+	}
+	var timeout net.Error
+	require.False(t, errors.As(err, &timeout) && timeout.Timeout(),
+		"desktop relay registration remained connected after App shutdown")
 	releaseRelay.Do(func() { close(holdRelay) })
 }
 
@@ -649,13 +656,19 @@ func relayRequest(t *testing.T, conn *websocket.Conn, channelID string, request 
 	require.NoError(t, err)
 	require.NoError(t, conn.WriteMessage(websocket.BinaryMessage, relayEnvelope(channelID, frameBytes)))
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
-	messageType, payload, err := conn.ReadMessage()
-	require.NoError(t, err)
-	require.Equal(t, websocket.BinaryMessage, messageType)
-	responseID, responseJSON := unpackRelayEnvelope(t, payload)
-	require.Equal(t, channelID, responseID)
 	var frame agentrewire.RpcFrame
-	require.NoError(t, proto.Unmarshal(responseJSON, &frame))
+	for {
+		messageType, payload, err := conn.ReadMessage()
+		require.NoError(t, err)
+		require.Equal(t, websocket.BinaryMessage, messageType)
+		responseID, responseJSON := unpackRelayEnvelope(t, payload)
+		require.Equal(t, channelID, responseID)
+		frame.Reset()
+		require.NoError(t, proto.Unmarshal(responseJSON, &frame))
+		if frame.GetNotification() == nil {
+			break // attach 之后通知与应答交错在同一条连接上,这里只等应答
+		}
+	}
 	response := relayTestFrame{ID: mustJSON(t, frame.Id)}
 	if rpcErr := frame.GetError(); rpcErr != nil {
 		response.Error = &rpcerror.Error{Code: rpcErr.Code, Message: rpcErr.Message, Details: rpcErr.Details}

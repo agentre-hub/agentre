@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/pkg/usagekit"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -71,6 +72,13 @@ func peerSessionWireDeps() ProtobufInboundDeps {
 		},
 		ActivityRollup: func(context.Context, string, string) ([]activityrollup.Bucket, error) {
 			return []activityrollup.Bucket{{Day: "2026-09-08", AgentSyncID: "agent-1", BackendType: "claudecode", ProviderKey: "prov", ModelKey: "model", ProjectSyncID: "project-1", SessionCount: 5}}, nil
+		},
+		UsageRollup: func(_ context.Context, q activityrollup.UsageQuery) (activityrollup.UsageAnswer, error) {
+			// 请求的每一格都回显进应答,漏搬一格就对不上。
+			return activityrollup.UsageAnswer{RecordCursor: q.ThroughRecordID, FromDay: q.PageFromDay, Buckets: []usagekit.Bucket{{
+				Day: q.SinceDay, ProviderKey: q.TimeZone, ModelKey: "model", Subagent: true,
+				Tokens: usagekit.Tokens{Input: q.AfterRecordID, CacheWrite1h: 5},
+			}}}, nil
 		},
 		AttachSession: func(context.Context, remotewire.SessionAttachParams, chat_svc.PeerSessionSubscriber) (remotewire.SessionAttachResult, error) {
 			return remotewire.SessionAttachResult{ConversationID: convID(7), BackendType: "claudecode", LifecycleState: "idle", LatestSeq: 12}, nil
@@ -149,6 +157,24 @@ func peerSessionWireCases() []peerSessionWireCase {
 				require.Equal(t, "model", buckets[0].GetModelKey())
 				require.Equal(t, "project-1", buckets[0].GetProjectSyncId())
 				require.Equal(t, int32(5), buckets[0].GetSessionCount())
+			},
+		},
+		{
+			name: "usage.rollup", method: agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP,
+			request:     &agentrewire.UsageRollupRequest{SinceDay: "2026-09-01", TimeZone: "Asia/Shanghai", AfterRecordId: 3, ThroughRecordId: 9, PageFromDay: "2026-09-05"},
+			newResponse: func() proto.Message { return &agentrewire.UsageRollupResponse{} },
+			assert: func(t *testing.T, response proto.Message, err error) {
+				require.NoError(t, err)
+				buckets := response.(*agentrewire.UsageRollupResponse).GetBuckets()
+				require.Len(t, buckets, 1)
+				require.Equal(t, "2026-09-01", buckets[0].GetDay())
+				require.Equal(t, "Asia/Shanghai", buckets[0].GetProviderKey())
+				require.Equal(t, int64(3), buckets[0].GetInputTokens())
+				require.Equal(t, int64(9), response.(*agentrewire.UsageRollupResponse).GetRecordCursor())
+				require.Equal(t, "2026-09-05", response.(*agentrewire.UsageRollupResponse).GetFromDay())
+				require.Equal(t, "model", buckets[0].GetModelKey())
+				require.True(t, buckets[0].GetSubagent())
+				require.Equal(t, int64(5), buckets[0].GetCacheWrite_1HTokens())
 			},
 		},
 		{

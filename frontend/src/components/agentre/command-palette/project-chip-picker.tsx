@@ -81,7 +81,7 @@ export function ProjectChipPicker({
           aria-label={t("commandPalette.project.switchAria")}
           title={t("commandPalette.project.switchTitle")}
           className={cn(
-            "inline-flex h-[22px] min-w-0 max-w-[20rem] items-center gap-1.5 rounded-sm bg-field-fill pl-1 pr-1.5 text-xs font-medium text-foreground outline-none transition-colors hover:bg-field-fill-hover",
+            "inline-flex h-[22px] min-w-0 max-w-[20rem] items-center gap-1.5 overflow-hidden rounded-sm bg-field-fill pl-1 pr-1.5 text-xs font-medium text-foreground outline-none transition-colors hover:bg-field-fill-hover",
             "focus-visible:focus-outline",
             open && "bg-accent",
             !projectContext && "text-muted-foreground",
@@ -103,7 +103,7 @@ export function ProjectChipPicker({
             // 放不下时先截父级、保住子项目名:两个父项目下的同名子项目从尾部截断
             // 会变成同一个样子。
             <>
-              <span className="min-w-0 truncate font-normal text-muted-foreground">
+              <span className="min-w-0 shrink-[100] truncate font-normal text-muted-foreground">
                 {path.join(" / ")}
               </span>
               <span
@@ -114,7 +114,7 @@ export function ProjectChipPicker({
               </span>
             </>
           ) : null}
-          <span className="max-w-[14rem] shrink-0 truncate">{name}</span>
+          <span className="min-w-0 max-w-[14rem] truncate">{name}</span>
           <ChevronDown
             className="size-[11px] shrink-0 text-muted-foreground"
             aria-hidden="true"

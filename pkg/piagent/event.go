@@ -5,12 +5,14 @@ import "github.com/cago-frame/agents/provider"
 type EventKind string
 
 const (
-	EventTextDelta       EventKind = "text_delta"
-	EventThinkingDelta   EventKind = "thinking_delta"
-	EventPreToolUse      EventKind = "pre_tool_use"
-	EventToolUseUpdate   EventKind = "tool_use_update"
-	EventPostToolUse     EventKind = "post_tool_use"
-	EventUsage           EventKind = "usage"
+	EventTextDelta     EventKind = "text_delta"
+	EventThinkingDelta EventKind = "thinking_delta"
+	EventPreToolUse    EventKind = "pre_tool_use"
+	EventToolUseUpdate EventKind = "tool_use_update"
+	EventPostToolUse   EventKind = "post_tool_use"
+	EventUsage         EventKind = "usage"
+	// EventCacheOnlyUsage 是一次只有缓存读写的调用:只用于记账,不是上下文占用快照。
+	EventCacheOnlyUsage  EventKind = "cache_only_usage"
 	EventContextWindow   EventKind = "context_window"
 	EventCompactBoundary EventKind = "compact_boundary"
 	EventRuntimeStatus   EventKind = "runtime_status"
@@ -24,11 +26,15 @@ const (
 )
 
 type Event struct {
-	Kind          EventKind
-	Text          string
-	Tool          ToolEvent
-	Retry         *RetryEvent
-	Usage         provider.Usage
+	Kind  EventKind
+	Text  string
+	Tool  ToolEvent
+	Retry *RetryEvent
+	Usage provider.Usage
+	// CallID 与 CacheWrite1h 只在实时流的 EventUsage 上有值:这次调用的身份(重发同值),
+	// 以及缓存写入里 1 小时档的部分。
+	CallID        string
+	CacheWrite1h  int
 	Model         string
 	ContextWindow int
 	SessionID     string

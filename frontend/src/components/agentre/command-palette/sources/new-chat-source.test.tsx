@@ -153,8 +153,8 @@ describe("flattenAgents (NewChatSource · 自由会话)", () => {
 });
 
 describe("newChatSource — metadata", () => {
-  it("declares modes=['command']", () => {
-    expect(newChatSource.modes).toEqual(["command"]);
+  it("declares modes=['new-chat']", () => {
+    expect(newChatSource.modes).toEqual(["new-chat"]);
   });
 
   it("activeFor 只认项目上下文，不认路由（互斥于 newProjectChatSource）", () => {

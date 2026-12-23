@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cago-frame/agents/provider"
 	"github.com/gorilla/websocket"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesgateway"
@@ -35,7 +34,7 @@ type Session interface {
 	// Resume reopens a stored session and returns its new live runtime id.
 	Resume(ctx context.Context, storedKey string) (liveSID string, err error)
 	// Usage snapshots the gateway's cumulative session usage (pre-submit baseline).
-	Usage(ctx context.Context, liveSID string) (*provider.Usage, error)
+	Usage(ctx context.Context, liveSID string) (*usagePayload, error)
 	// Submit starts a turn; it returns once the gateway accepted it.
 	Submit(ctx context.Context, liveSID, text string) error
 	// Interrupt asks the gateway to stop the in-flight turn (idempotent).
@@ -243,7 +242,7 @@ func (s *gatewaySession) Resume(ctx context.Context, storedKey string) (string, 
 	return strings.TrimSpace(r.SessionID), nil
 }
 
-func (s *gatewaySession) Usage(ctx context.Context, liveSID string) (*provider.Usage, error) {
+func (s *gatewaySession) Usage(ctx context.Context, liveSID string) (*usagePayload, error) {
 	result, err := s.codec.call(ctx, "session.usage", map[string]any{"session_id": liveSID})
 	if err != nil {
 		return nil, err
@@ -252,7 +251,7 @@ func (s *gatewaySession) Usage(ctx context.Context, liveSID string) (*provider.U
 	if err := json.Unmarshal(result, &u); err != nil {
 		return nil, err
 	}
-	return mapUsage(u), nil
+	return counters(u), nil
 }
 
 func (s *gatewaySession) Submit(ctx context.Context, liveSID, text string) error {

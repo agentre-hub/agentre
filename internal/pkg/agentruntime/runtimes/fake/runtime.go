@@ -25,7 +25,7 @@ const ReplyPrefix = "e2e-fake-reply: "
 
 // ContextWindowTokens 是 fake 上报的模型上下文窗口。
 //
-// 必须上报,否则 chat_svc.resolveContextWindowWithRuntime 三级兜底全落空
+// 必须上报,否则 chat_svc.resolveContextWindow 各级全落空
 // (session 无值 → provider 无值 → llmcatalog 查不到 "e2e-fake-model"),
 // session.ContextWindow 留 0,前端底栏 `contextUsage.max > 0` 为假,
 // ContextMeter 整块不渲染 —— e2e 里就没法观测上下文相关的任何行为。

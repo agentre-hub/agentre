@@ -92,6 +92,7 @@ func Vectors() []Vector {
 		ReasoningEffort:    "high",
 		CarrierFingerprint: "sha256:agentred-exec",
 		Origin:             &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		BackgroundWork:     &agentrewire.BackgroundWork{Agents: 2, Commands: 1},
 	}
 	freshSummary := &agentrewire.SessionSummary{
 		ConversationId: otherSID,
@@ -185,6 +186,8 @@ func Vectors() []Vector {
 			SourceDevice:     "fp-web-1",
 			SourceDeviceName: "Chrome · macOS",
 			ReasoningEffort:  "xhigh",
+			// 发起方已登录账号:执行端据此判断谁向账号上报这一轮的用量。
+			OriginatorServerUrl: "https://app.example.com", OriginatorAccountId: "42",
 		}},
 		// 无锚点恢复:provider_session_id 留空 + fresh_session=true。
 		{"runtime-run-request-fresh", &agentrewire.RuntimeRunRequest{
@@ -216,6 +219,18 @@ func Vectors() []Vector {
 				ThinkingDelta: &agentrewire.ThinkingDelta{Text: "让我想想"},
 			},
 		}},
+		// 执行端已入账的一笔用量。五格与时刻都是 int64,逐格不同值:读错一格就对不上。
+		{"runtime-event-usage-recorded", &agentrewire.RuntimeEventNotification{
+			ConversationId: sid, Seq: 12,
+			Event: &agentrewire.RuntimeEventNotification_UsageRecorded{
+				UsageRecorded: &agentrewire.UsageRecorded{
+					DedupeId: "msg_01", RecordedAtMs: 1_766_000_000_123, Model: "claude-opus-5-6", Subagent: true,
+					InputTokens: 1, OutputTokens: 2, CacheReadTokens: 6_000_000_000, CacheWrite_5MTokens: 4, CacheWrite_1HTokens: 5,
+					AgentSyncId: "01JZ7W2A8KZ4R5T6Y7U8I9O0P1Q", ProjectSyncId: "01JZ7W2A8KZ4R5T6Y7U8I9O0P2R",
+					BackendType: "claudecode", ProviderKey: "relay", ReportedBy: "sha256:box",
+				},
+			},
+		}},
 		// oneof **未设**:一条只有 conversation_id 的事件帧。解错这条的实现会把它
 		// 读成某个分支(通常是第一个),界面上表现为凭空多出一条空文本增量。
 		{"runtime-event-unset-oneof", &agentrewire.RuntimeEventNotification{
@@ -225,6 +240,13 @@ func Vectors() []Vector {
 			Payload: &agentrewire.RpcNotification_AutonomousTurnStarted{
 				AutonomousTurnStarted: &agentrewire.AutonomousTurnStartedNotification{
 					ConversationId: sid, Seq: 13, Trigger: "auto", TurnToken: 9,
+				},
+			},
+		}},
+		{"rpc-notification-background-work", &agentrewire.RpcNotification{
+			Payload: &agentrewire.RpcNotification_BackgroundWork{
+				BackgroundWork: &agentrewire.BackgroundWorkNotification{
+					ConversationId: sid, Work: &agentrewire.BackgroundWork{Agents: 2, Commands: 1},
 				},
 			},
 		}},

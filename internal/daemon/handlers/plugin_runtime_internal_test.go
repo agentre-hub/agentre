@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
@@ -114,6 +115,7 @@ func (g *stubPluginGateway) IssueTokenFor(context.Context, *engine_profile_entit
 }
 func (g *stubPluginGateway) SetTokenTarget(string, string, string) (string, bool) { return "", true }
 func (g *stubPluginGateway) RevokeToken(string)                                   {}
+func (g *stubPluginGateway) MeterUsage(string, httpgateway.UsageSink) bool        { return true }
 
 func (r *pluginTestRuntime) Run(_ context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 	r.mu.Lock()

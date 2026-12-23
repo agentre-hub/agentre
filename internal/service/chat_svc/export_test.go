@@ -5,10 +5,13 @@ import (
 	"sync"
 	"testing"
 
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
+
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -43,15 +46,20 @@ func IsAutonomousWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 	return hasSessionWatcher(&svc.(*chatSvc).autoWatchers, sessionID)
 }
 
+// TakeContextWindowForTest 让一条上下文长度上报走一遍在跑的那一轮的入口。
+func TakeContextWindowForTest(ctx context.Context, svc ChatSvc, sess *chat_entity.Session, be *engine_profile_entity.Backend, ev agentruntime.Event) {
+	svc.(*chatSvc).takeContextWindow(ctx, sess, be, StreamName(sess.ID, 1), ev)
+}
+
 // DriveSubagentActivityForTest 暴露 driveSubagentActivity 给外部测试包,直接驱动一轮
 // 后台 subagent 内部活动流(不经 watcher goroutine,便于同步断言落库 + stream)。
 func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity) {
-	svc.(*chatSvc).driveSubagentActivity(ctx, sessionID, be, act)
+	svc.(*chatSvc).driveSubagentActivity(ctx, sessionID, be, act, nil)
 }
 
 // StartSubagentActivityWatcherForTest 暴露 startSubagentActivityWatcher 给外部测试包。
 func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
-	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, 0, be, src)
+	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, 0, be, src, nil)
 }
 
 // IsSubagentActivityWatcherActiveForTest 报告某 session 是否还有活跃 subagent-activity
@@ -70,6 +78,10 @@ func IsSessionHintsWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 
 func RunAutoGenerateTitleForTest(ctx context.Context, svc ChatSvc, sess *chat_entity.Session, runner agentruntime.Runtime, firstUserText string) {
 	svc.(*chatSvc).runAutoGenerateTitle(ctx, sess, runner, firstUserText)
+}
+
+func HandleExternalTitleChangedForTest(ctx context.Context, svc ChatSvc, sessionID int64, title string) {
+	svc.(*chatSvc).handleExternalTitleChanged(ctx, sessionID, title)
 }
 
 // hasSessionWatcher 报告 watchers 里是否有这条会话(任一进程)的订阅。
@@ -108,6 +120,17 @@ func MarkTurnActiveForTest(svc ChatSvc, sessionID int64) func() {
 	s := svc.(*chatSvc)
 	s.activeCancels.Store(sessionID, &activeTurnControl{})
 	return func() { s.activeCancels.Delete(sessionID) }
+}
+
+// MarkTurnFinalizingForTest 登记「用户发起的那一轮还在收尾,当前那一行是 messageID、里面
+// 发起过 toolCallID,尚未整条落库」。返回的函数标记落库完成。
+func MarkTurnFinalizingForTest(svc ChatSvc, sessionID, messageID int64, toolCallID string) func() {
+	s := svc.(*chatSvc)
+	acc := turn.New()
+	acc.AddToolUse(&cagoblocks.ToolUseBlock{ID: toolCallID, Name: "Agent"}, "tool_use:"+toolCallID)
+	t := &turnRun{svc: s, acc: acc, assistantMsg: &chat_entity.Message{ID: messageID, SessionID: sessionID}}
+	s.activeTurns.Store(sessionID, t)
+	return t.markPersisted
 }
 
 // MarkAutonomousWatcherForTest 登记一个会话「挂着自主续轮监听器」(Claude Code 会话起过

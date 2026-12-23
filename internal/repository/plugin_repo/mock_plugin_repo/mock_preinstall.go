@@ -20,6 +20,7 @@ import (
 type MockPreinstallRepo struct {
 	ctrl     *gomock.Controller
 	recorder *MockPreinstallRepoMockRecorder
+	isgomock struct{}
 }
 
 // MockPreinstallRepoMockRecorder is the mock recorder for MockPreinstallRepo.

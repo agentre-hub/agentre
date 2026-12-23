@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { EngineProfilesPanel as SharedEngineProfilesPanel } from "@agentre-hub/agentre-ui";
 
+import { useEngineAutoAddStore } from "./engine-auto-add/engine-auto-add-store";
 import { createDesktopEngineSettingsPorts } from "./engine-ports-desktop";
 import { openDeviceInSettings } from "./settings/device-focus";
 import { useEngineProfileCreateStore } from "./settings/engine-profile-create";
@@ -27,8 +28,13 @@ export function EngineProfilesPanel(props: {
     const request = useEngineProfileCreateStore.getState().consume();
     if (request !== null) setCreateRequest(request);
   }, [createPending]);
+  const autoAddResult = useEngineAutoAddStore((s) => s.result);
+  const dismissAutoAdd = useEngineAutoAddStore((s) => s.dismiss);
   return (
     <SharedEngineProfilesPanel
+      // 自动添加在启动时就做了（EngineAutoAddHost），面板只负责把结果说一声。
+      autoAddResult={autoAddResult}
+      onAutoAddDismiss={dismissAutoAdd}
       // 点「各设备上」的一行：打开设置 › 设备并展开那台设备。
       onOpenDevice={openDeviceInSettings}
       createRequest={createRequest}

@@ -29,7 +29,7 @@ func protobufHandshakeConns(t *testing.T) (*protorpc.Conn, *Daemon, context.Cont
 
 // notThisBuild 是本 build 之外、每一个都「看起来像」的版本号:缺失、少一段、带后缀、
 // 补丁号不同、小版本写成 0.10、以及一个更旧的号。相等判据下它们全是同一件事:不是这个号。
-var notThisBuild = []string{"", "0.1", "0.1.0-dev", "0.1.1", "0.10.0", "0.0.9"}
+var notThisBuild = []string{"", "0.1", "0.1.0-dev", "0.1.1", "0.100.0", "0.0.9"}
 
 // Given a desktop built from the same wire package, When it pairs, Then the
 // daemon accepts it and answers with its own protocol version — the desktop

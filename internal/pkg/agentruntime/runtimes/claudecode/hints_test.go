@@ -14,7 +14,7 @@ import (
 )
 
 type fakeHintSession struct {
-	id         string
+	ccSessionHandle
 	events     chan claudecode.Event
 	renamedTo  string
 	renameErr  error
@@ -24,20 +24,7 @@ type fakeHintSession struct {
 	genErr     error
 }
 
-func (f *fakeHintSession) Close(context.Context) error                             { return nil }
-func (f *fakeHintSession) Terminate(context.Context) error                         { return nil }
-func (f *fakeHintSession) ID() string                                              { return f.id }
-func (f *fakeHintSession) Stream(context.Context, string, []claudecode.Image) (ccStream, error) {
-	return nil, nil
-}
-func (f *fakeHintSession) RespondToControl(context.Context, string, claudecode.PermissionResult) error {
-	return nil
-}
-func (f *fakeHintSession) Interrupt(context.Context) error             { return nil }
-func (f *fakeHintSession) Kill(context.Context) error                  { return nil }
-func (f *fakeHintSession) SetPermissionMode(context.Context, string) error { return nil }
-func (f *fakeHintSession) ExitErr() error                              { return nil }
-func (f *fakeHintSession) SessionEvents() <-chan claudecode.Event      { return f.events }
+func (f *fakeHintSession) SessionEvents() <-chan claudecode.Event { return f.events }
 func (f *fakeHintSession) RenameSession(_ context.Context, title string) error {
 	f.renamedTo = title
 	return f.renameErr
@@ -59,11 +46,11 @@ func TestRuntime_CapabilitiesIncludeHintsAndTitles(t *testing.T) {
 func TestRuntime_SessionHintsAndTitleControls(t *testing.T) {
 	r := New()
 	fake := &fakeHintSession{
-		id:       "cc-1",
 		events:   make(chan claudecode.Event, 4),
 		genTitle: "Auto Title",
 	}
-	r.cache.Put(sessionKey(42), fake)
+	// 池里存的是 *claudeActive，与 Run 登记的一致；会话能力在它的 handle 上。
+	r.cache.Put(sessionKey(42), &claudeActive{handle: fake})
 
 	hints := r.SessionHints(42)
 	fake.events <- claudecode.Event{Kind: claudecode.EventPromptSuggestion, Text: "Write tests"}
@@ -94,9 +81,9 @@ func TestRuntime_SessionHintsAndTitleControls(t *testing.T) {
 	assert.Equal(t, "Investigate native protocols", fake.genDesc)
 	assert.True(t, fake.genPersist)
 
-	// Missing live session returns error for GenerateSessionTitle.
+	// 进程不在时用公共 sentinel 报出，chat_svc 据此给用户可操作的提示。
 	_, err = r.GenerateSessionTitle(context.Background(), agentruntime.GenerateTitleRequest{SessionID: 999})
-	require.Error(t, err)
+	require.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 
 	// SessionHints for unknown session returns an already-closed channel.
 	select {

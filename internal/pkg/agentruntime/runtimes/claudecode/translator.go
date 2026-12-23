@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
-	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
@@ -140,17 +139,6 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 		if ev.Status != "" {
 			events = append(events, agentruntime.RuntimeStatus{Status: ev.Status})
 		}
-	case claudecode.EventInit:
-		// system.init 帧带 model:Claude Code SDK 协议本身不报上下文窗口大小,
-		// 这里查 cago llmcatalog 兜底,emit ContextWindowUpdated 让前端 turn 内
-		// 就能看到窗口总量,不必等 EventDone 才显示进度条。catalog miss → 不 emit,
-		// chat_svc resolveContextWindow* 仍会用解析出的 ContextWindow / ModelID
-		// 兜底,不依赖本事件存在。
-		if ev.Model != "" {
-			if info, ok := llmcatalog.Lookup(ev.Model); ok && info.ContextWindow > 0 {
-				events = append(events, agentruntime.ContextWindowUpdated{Tokens: info.ContextWindow})
-			}
-		}
 	case claudecode.EventUsage:
 		// 主 agent 帧的 per-call usage:turn 内每次 API call 边界都推一条,让
 		// 上层(chat_svc → 前端 Composer 进度条)阶梯式刷新「已用上下文」。
@@ -161,6 +149,14 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 			Usage:            &u,
 			TotalInputTokens: u.PromptTokens + u.CachedTokens + u.CacheCreationTokens,
 		})
+	case claudecode.EventModelCall:
+		if ev.ModelCall != nil {
+			events = append(events, usageOfCall(ev.ModelCall))
+		}
+	case claudecode.EventUsageTotals:
+		if ev.UsageTotals != nil {
+			events = append(events, usageOfTotals(ev.UsageTotals))
+		}
 	case claudecode.EventDone:
 		u := ev.Usage
 		usage = &u

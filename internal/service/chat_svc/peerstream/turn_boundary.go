@@ -61,6 +61,35 @@ func (s *Publisher) PublishAutonomousTurnDone(sessionID int64, frame wire.RunRes
 	})
 }
 
+// PublishBackgroundWork 把会话后台工作的当前值(见 wire.NotifyBackgroundWork)推给订阅者。与边界帧
+// 一样不受队列封顶约束。它不取 publishMu:调用方在读进程输出的 goroutine 里,不能等一次读整条
+// 转录的初始化;值在入队的那把锁下现读,先后两次推送因此不会颠倒。
+func (s *Publisher) PublishBackgroundWork(sessionID int64) {
+	if s.work == nil {
+		return
+	}
+	value, ok := s.peerPublications.Load(sessionID)
+	if !ok {
+		return
+	}
+	publication := value.(*peerSessionPublication)
+	publication.mu.Lock()
+	if publication.closed || len(publication.subscribers) == 0 {
+		publication.mu.Unlock()
+		return
+	}
+	c := s.work.Counts(sessionID)
+	frame := &wire.BackgroundWorkFrame{
+		ConversationID: publication.conversationID,
+		Work:           wire.BackgroundWork{Agents: c.Agents, Commands: c.Commands},
+	}
+	for _, sub := range publication.subscribers {
+		sub.pending = append(sub.pending, queuedNotification{method: wire.NotifyBackgroundWork, params: frame})
+	}
+	publication.mu.Unlock()
+	publication.signal()
+}
+
 func (s *Publisher) publishBoundary(sessionID int64, build func(conversationID string) (string, any)) {
 	if sessionID <= 0 {
 		return

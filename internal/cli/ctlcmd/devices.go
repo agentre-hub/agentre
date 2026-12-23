@@ -233,10 +233,12 @@ type runtimeView struct {
 // endpointView 是一份外部服务型引擎（Hermes / OpenClaw）的端点在这台设备上的情况：只说有没有
 // 凭据与最近一次连接的结果，从不带凭据本身。
 type endpointView struct {
-	Engine         string `json:"engine"`
-	Runtime        string `json:"runtime"`
-	Credential     bool   `json:"credential"`
-	LastConnection string `json:"lastConnection,omitempty"`
+	Engine     string `json:"engine"`
+	Runtime    string `json:"runtime"`
+	Credential bool   `json:"credential"`
+	// CredentialOptional is set when the endpoint works without a stored credential.
+	CredentialOptional bool   `json:"credentialOptional,omitempty"`
+	LastConnection     string `json:"lastConnection,omitempty"`
 }
 
 type projectPathView struct {
@@ -264,7 +266,7 @@ func getDevice(s *sys, x *executor, d ctlaccount.Device, args []string) error {
 	}
 	for _, e := range facts.Report.ServiceEngines {
 		v.Endpoints = append(v.Endpoints, endpointView{Engine: cat.nameBySyncID(agentrewire.CtlKind_CTL_KIND_ENGINE, e.EngineSyncID),
-			Runtime: e.Runtime, Credential: e.CredentialPresent, LastConnection: e.LastConnection})
+			Runtime: e.Runtime, Credential: e.CredentialPresent, CredentialOptional: e.CredentialOptional, LastConnection: e.LastConnection})
 	}
 	for _, p := range facts.Report.LocalPaths {
 		v.ProjectPaths = append(v.ProjectPaths, projectPathView{Project: cat.nameBySyncID(agentrewire.CtlKind_CTL_KIND_PROJECT, p.ProjectSyncID), Path: p.Path})

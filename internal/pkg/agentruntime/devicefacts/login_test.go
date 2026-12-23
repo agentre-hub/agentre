@@ -10,6 +10,7 @@ import (
 
 	"github.com/cago-frame/cago/pkg/logger"
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -103,6 +104,36 @@ func TestLoginProbe_ClaudeCode(t *testing.T) {
 			p.Home = ""
 			So(p.ClaudeCode().State, ShouldEqual, syncwire.NativeLoginUnknown)
 		})
+	})
+}
+
+// 用密钥而不是 Claude 账号登录的:CLI 没有凭据文件,密钥(或取密钥的脚本)写在设置或环境变量里。
+func TestLoginProbe_ClaudeCodeWithAKey(t *testing.T) {
+	withKey := devicefacts.NativeLogin{State: syncwire.NativeLoginLoggedIn, Method: syncwire.NativeLoginMethodAPIKey}
+	settings := func(body string) *fakeFS {
+		return &fakeFS{files: map[string]string{"/home/u/.claude/settings.json": body}}
+	}
+	for name, body := range map[string]string{
+		"取密钥的脚本":   `{"apiKeyHelper":"/opt/key.sh"}`,
+		"设置里的密钥":   `{"env":{"ANTHROPIC_API_KEY":"sk-1"}}`,
+		"设置里的中转令牌": `{"env":{"ANTHROPIC_AUTH_TOKEN":"t"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := false
+			kc := func(string) (bool, error) { asked = true; return false, nil }
+			assert.Equal(t, withKey, loginProbe(settings(body), nil, kc).ClaudeCode())
+			assert.False(t, asked, "已经有答案,不再去问钥匙串")
+		})
+	}
+	t.Run("环境变量里的令牌", func(t *testing.T) {
+		assert.Equal(t, withKey, loginProbe(&fakeFS{}, map[string]string{"ANTHROPIC_API_KEY": "sk"}, nil).ClaudeCode())
+		assert.Equal(t, devicefacts.NativeLogin{State: syncwire.NativeLoginLoggedIn, Method: syncwire.NativeLoginMethodClaudeAccount},
+			loginProbe(&fakeFS{}, map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "t"}, nil).ClaudeCode(), "`claude setup-token` 给的是账号的令牌")
+	})
+	t.Run("设置里没有、留空或读不懂:照旧看钥匙串", func(t *testing.T) {
+		for _, body := range []string{`{"model":"opus"}`, `{"apiKeyHelper":"","env":{"ANTHROPIC_API_KEY":""}}`, `{oops`} {
+			assert.Equal(t, syncwire.NativeLoginLoggedOut, loginProbe(settings(body), nil, nil).ClaudeCode().State, body)
+		}
 	})
 }
 

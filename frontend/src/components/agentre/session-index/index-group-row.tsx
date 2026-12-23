@@ -90,6 +90,10 @@ export type IndexGroupRowProps = {
   dragActivatorRef?: (node: HTMLElement | null) => void;
   /** 这一组是刚建出来、正被亮给用户看的那个项目。 */
   revealed?: boolean;
+  /** 当前打开但不在本组已加载首屏里的会话 id；追加在已加载行之后、「查看全部」之前。 */
+  extraSessionID?: number;
+  /** 本组中正处于定位瞬时高亮的会话 id；0 / undefined = 无。 */
+  revealedSessionID?: number;
   /**
    * 项目 id → 画一枚项目字形所需的三件事（名字 / 颜色 / 图标）。返回 null =
    * 认不出这个项目。三件事一起取而不是三个各自的取值函数：它们只在一处一起用，
@@ -127,6 +131,8 @@ export function IndexGroupRow({
   dragListeners,
   dragActivatorRef,
   revealed,
+  extraSessionID,
+  revealedSessionID,
   projectInfoOf,
   agentInfoOf,
   handlers,
@@ -137,15 +143,27 @@ export function IndexGroupRow({
 
   // 常规列表只铺「最近会话」（agent 轴 = 前 5 条，recentIDs）；attention 池单独喂气泡。
   // 否则池里已读的 error 会漏进常规列表（sess-1819 那类：读过也永远挂着）。
+  // 若当前对话不在本组已加载行里，由宿主通过 extraSessionID 追加在常规列表末尾，
+  // 不改写 group.total；若已在气泡里，SessionGroup 会自动按 attentionIds 去重。
   const sessionIDs = React.useMemo(() => {
-    if (!visibleSessionIDs) return group.sessionIDs;
-    return group.sessionIDs.filter((id) => visibleSessionIDs.has(id));
-  }, [group.sessionIDs, visibleSessionIDs]);
+    const base = !visibleSessionIDs
+      ? group.sessionIDs
+      : group.sessionIDs.filter((id) => visibleSessionIDs.has(id));
+    if (extraSessionID && !base.includes(extraSessionID)) {
+      return [...base, extraSessionID];
+    }
+    return base;
+  }, [group.sessionIDs, visibleSessionIDs, extraSessionID]);
   const recentIDs = React.useMemo(() => {
-    const base = group.recentIDs ?? group.sessionIDs;
-    if (!visibleSessionIDs) return base;
-    return base.filter((id) => visibleSessionIDs.has(id));
-  }, [group.recentIDs, group.sessionIDs, visibleSessionIDs]);
+    const raw = group.recentIDs ?? group.sessionIDs;
+    const base = !visibleSessionIDs
+      ? raw
+      : raw.filter((id) => visibleSessionIDs.has(id));
+    if (extraSessionID && !base.includes(extraSessionID)) {
+      return [...base, extraSessionID];
+    }
+    return base;
+  }, [group.recentIDs, group.sessionIDs, visibleSessionIDs, extraSessionID]);
 
   const { sessions, attentionSessions } = useGroupRows(
     recentIDs,
@@ -242,18 +260,30 @@ export function IndexGroupRow({
     ],
   );
 
+  const revealedIDStr =
+    revealedSessionID && revealedSessionID > 0 ? String(revealedSessionID) : "";
+  const applyRevealed = React.useCallback(
+    (rows: AgentSession[]): AgentSession[] =>
+      revealedIDStr
+        ? rows.map((row) =>
+            row.id === revealedIDStr ? { ...row, revealed: true } : row,
+          )
+        : rows,
+    [revealedIDStr],
+  );
+
   const decoratedSessions = React.useMemo(
-    () => sessions.map(decorate),
-    [sessions, decorate],
+    () => applyRevealed(sessions.map(decorate)),
+    [sessions, decorate, applyRevealed],
   );
   const decoratedAttention = React.useMemo(
-    () => attentionSessions.map(decorate),
-    [attentionSessions, decorate],
+    () => applyRevealed(attentionSessions.map(decorate)),
+    [attentionSessions, decorate, applyRevealed],
   );
 
   const collapsedAttention = React.useMemo(
-    () => subtree.attentionSessions.map(decorate),
-    [subtree.attentionSessions, decorate],
+    () => applyRevealed(subtree.attentionSessions.map(decorate)),
+    [subtree.attentionSessions, decorate, applyRevealed],
   );
   // 计数与取色都含后代 —— 折叠的父项目也要显示子项目里有几条在等你、是哪一档。
   // 两者同一个集合：数出来是 3 却按另一批行取色，就是此前「绿色的 3 下面全是琥珀点」
@@ -284,7 +314,7 @@ export function IndexGroupRow({
   // 这一段的口径（与上面的 overflow 同一条理由）。
   const ownSessionsCount = visibleSessionIDs
     ? sessions.length
-    : Math.max(group.total, sessions.length);
+    : Math.max(group.total, (group.recentIDs ?? group.sessionIDs).length);
 
   // Shared 组件把行的**原始字符串身份**交回来（规格 2026-09-16 决策 3）；
   // desktop 只在这一处 adapter 边界转回本地数字主键，包内不再做身份强转。

@@ -98,3 +98,19 @@ func TestReason_View(t *testing.T) {
 
 	assert.Equal(t, dispatch.ReasonView{Code: "not_paired"}, dispatch.Reason{Code: dispatch.ReasonNotPaired}.View())
 }
+
+// 端点不需要凭据(本机回环地址上的 Hermes serve)时,没存凭据也能派。
+func TestDeviceFromFacts_GivenAnEndpointThatNeedsNoCredential_ThenItCanBeDispatched(t *testing.T) {
+	device := dispatch.DeviceFromFacts(
+		dispatch.Device{Fingerprint: "fp-1", Kind: dispatch.KindDesktop, Online: true, AppRunning: true},
+		&syncwire.DeviceFactsReport{ServiceEngines: []syncwire.ServiceEngineFact{
+			{EngineSyncID: "her-1", Runtime: "hermes", CredentialOptional: true},
+		}})
+
+	res := dispatch.Evaluate(dispatch.Input{
+		Devices: []dispatch.Device{device},
+		Engine:  dispatch.EngineProfile{SyncID: "her-1", Name: "main", Runtime: "hermes", ModelSource: dispatch.ModelNative},
+	})
+
+	assert.Equal(t, dispatch.ReasonNone, res.Devices[0].Reason.Code)
+}

@@ -40,6 +40,7 @@ import {
   formatCompactRelativeTime as relativeTime,
 } from "@agentre-hub/agentre-ui";
 import { cn } from "@agentre-hub/agentre-ui";
+import { useActiveChatActionsStore } from "@/stores/active-chat-actions-store";
 import { useSessionAttention } from "@/stores/attention-store";
 import { useClearedBackgroundTasksStore } from "@/stores/cleared-background-tasks-store";
 import {
@@ -84,6 +85,7 @@ import type {
 } from "@agentre-hub/agentre-ui";
 import { ChatPanelHeader } from "./chat-panel/chat-panel-header";
 import { ChatPanelConfirmDialogs } from "./chat-panel/confirm-dialogs";
+import { supportsCopyLaunchCommand } from "./chat-panel/launch-command";
 import type { ChatPanelNotice } from "./chat-panel/notice";
 import { ChatPanelNoticeAlert } from "./chat-panel/notice-alert";
 import { SessionLoadError } from "./chat-panel/session-load-error";
@@ -100,6 +102,7 @@ import { useSessionTranscriptPorts } from "./chat-panel/use-session-transcript-p
 import { useLocalCommandLauncher } from "./chat-panel/use-local-command-launcher";
 import { useTranscriptCatchUp } from "./chat-panel/use-transcript-catchup";
 import { usePlanActionStarted } from "./chat-panel/use-plan-action-started";
+import { useProviderChangeReload } from "./chat-panel/use-provider-change-reload";
 import { useTurnSettledCleanup } from "./chat-panel/use-turn-settled-cleanup";
 import { useMessageActions } from "./chat-panel/use-message-actions";
 import { LiveChatRailSummary } from "./editor-split/chat-rail";
@@ -291,6 +294,7 @@ function ChatPanel({
     loadingEarlierBlocks,
     loadEarlierBlocks,
   } = useChatSession(sessionId);
+  useProviderChangeReload(reloadSession);
   // 面板真正在屏幕上可见：切到其它 Tab 或切离 /chat 路由（外层 display:none）时均为 false。
   const panelShown = usePanelShown();
   // 编辑区分屏（spec「编辑区与文件」）：会话开着文件时对话 | 文件 两栏；文件占满时
@@ -529,7 +533,7 @@ function ChatPanel({
   );
 
   // composerContextUsage：当前会话 inputBox 底栏的「上下文用量」数据。
-  //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindowWithRuntime；为 0 时整块隐藏）。
+  //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindow；为 0 时整块隐藏）。
   //   - used 优先用 liveUsage（runtime translator 在每次 API call 边界后端推一条
   //     StreamUsage,TotalInputTokens 已 family-aware 聚合好），fallback 到最新
   //     一条 assistant message 的 totalInputTokens 列。
@@ -1021,6 +1025,56 @@ function ChatPanel({
     },
     [setNotice, t, titleRegenerating],
   );
+  const handleRenameFromHeader = useLatestCallback(() => {
+    if (!session) return;
+    const latestTitle =
+      useSessionMetaStore.getState().metas.get(session.id)?.title ??
+      session.title;
+    setPendingRename({ id: session.id, draft: latestTitle });
+  });
+  const handleRegenerateTitleFromBridge = useLatestCallback(() => {
+    if (!session) return;
+    void handleRegenerateTitle(session.id);
+  });
+  const handleCopyLaunchCommandFromBridge = useLatestCallback(() => {
+    if (!session) return;
+    void handleCopyLaunchCommand(session.id);
+  });
+  // 将本会话的头部操作桥接到 active-chat-actions-store 供 ⌘K 调用：
+  // 回调由 useLatestCallback 保持身份恒定，仅在会话切换或能力/忙态变化时写一次，
+  // 流式输出期间不触发 store 写入也不引起重渲染。
+  const chatActionsOwnerRef = React.useRef({});
+  const canCopyLaunchCommand = supportsCopyLaunchCommand(session?.backendType);
+  React.useEffect(() => {
+    if (currentSessionId <= 0) return;
+    const owner = chatActionsOwnerRef.current;
+    return () => {
+      useActiveChatActionsStore.getState().unregister(currentSessionId, owner);
+    };
+  }, [currentSessionId]);
+  React.useEffect(() => {
+    if (currentSessionId <= 0) return;
+    useActiveChatActionsStore.getState().register(
+      currentSessionId,
+      {
+        canGenerateTitle,
+        titleRegenerating,
+        canCopyLaunchCommand,
+        rename: handleRenameFromHeader,
+        regenerateTitle: handleRegenerateTitleFromBridge,
+        copyLaunchCommand: handleCopyLaunchCommandFromBridge,
+      },
+      chatActionsOwnerRef.current,
+    );
+  }, [
+    currentSessionId,
+    canGenerateTitle,
+    titleRegenerating,
+    canCopyLaunchCommand,
+    handleRenameFromHeader,
+    handleRegenerateTitleFromBridge,
+    handleCopyLaunchCommandFromBridge,
+  ]);
   const handleCancelEdit = React.useCallback(
     () => setEditingMessage(null),
     [setEditingMessage],

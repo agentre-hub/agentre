@@ -1,0 +1,439 @@
+{
+  "status": "ready",
+  "overview": {
+    "empty": false,
+    "today": "2026-12-22",
+    "from": "2026-11-23",
+    "heatmap": [
+      {
+        "day": "2026-11-10",
+        "main": {
+          "input": 2000000,
+          "output": 1000000,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-11-30",
+        "main": {
+          "input": 100000,
+          "output": 50000,
+          "cache_read": 3000000,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-01",
+        "main": {
+          "input": 1100003,
+          "output": 820000,
+          "cache_read": 40000000,
+          "cache_write": 310000
+        },
+        "subagent": {
+          "input": 90001,
+          "output": 400000,
+          "cache_read": 11000000,
+          "cache_write": 50000
+        }
+      },
+      {
+        "day": "2026-12-03",
+        "main": {
+          "input": 10150000,
+          "output": 551000,
+          "cache_read": 9000000,
+          "cache_write": 120000
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-14",
+        "main": {
+          "input": 333333,
+          "output": 41000,
+          "cache_read": 5000000,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-20",
+        "main": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 333333,
+          "output": 41000,
+          "cache_read": 5000000,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-21",
+        "main": {
+          "input": 160000,
+          "output": 1430000,
+          "cache_read": 41000000,
+          "cache_write": 810000
+        },
+        "subagent": {
+          "input": 7,
+          "output": 1,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-22",
+        "main": {
+          "input": 12000,
+          "output": 3000,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 1000,
+          "output": 17,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      }
+    ],
+    "days": [
+      {
+        "day": "2026-11-30",
+        "main": {
+          "input": 100000,
+          "output": 50000,
+          "cache_read": 3000000,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-01",
+        "main": {
+          "input": 1100003,
+          "output": 820000,
+          "cache_read": 40000000,
+          "cache_write": 310000
+        },
+        "subagent": {
+          "input": 90001,
+          "output": 400000,
+          "cache_read": 11000000,
+          "cache_write": 50000
+        }
+      },
+      {
+        "day": "2026-12-03",
+        "main": {
+          "input": 10150000,
+          "output": 551000,
+          "cache_read": 9000000,
+          "cache_write": 120000
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-14",
+        "main": {
+          "input": 333333,
+          "output": 41000,
+          "cache_read": 5000000,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-20",
+        "main": {
+          "input": 0,
+          "output": 0,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 333333,
+          "output": 41000,
+          "cache_read": 5000000,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-21",
+        "main": {
+          "input": 160000,
+          "output": 1430000,
+          "cache_read": 41000000,
+          "cache_write": 810000
+        },
+        "subagent": {
+          "input": 7,
+          "output": 1,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "day": "2026-12-22",
+        "main": {
+          "input": 12000,
+          "output": 3000,
+          "cache_read": 0,
+          "cache_write": 0
+        },
+        "subagent": {
+          "input": 1000,
+          "output": 17,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      }
+    ],
+    "agents": [
+      {
+        "key": "a-front",
+        "kind": "",
+        "name": "前端工程师",
+        "avatar_color": "agent-1",
+        "avatar_icon": "code",
+        "avatar_hash": "9f2c",
+        "tokens": {
+          "input": 1303011,
+          "output": 1273018,
+          "cache_read": 54000000,
+          "cache_write": 360000
+        }
+      },
+      {
+        "key": "deleted",
+        "kind": "deleted",
+        "name": "",
+        "tokens": {
+          "input": 410000,
+          "output": 1461000,
+          "cache_read": 43000000,
+          "cache_write": 930000
+        }
+      },
+      {
+        "key": "a-back",
+        "kind": "",
+        "name": "后端工程师",
+        "tokens": {
+          "input": 10566666,
+          "output": 602000,
+          "cache_read": 17000000,
+          "cache_write": 0
+        }
+      }
+    ],
+    "projects": [
+      {
+        "key": "p-mall",
+        "kind": "",
+        "name": "示例商城",
+        "tokens": {
+          "input": 1451004,
+          "output": 2700017,
+          "cache_read": 95000000,
+          "cache_write": 1170000
+        }
+      },
+      {
+        "key": "p-tool",
+        "kind": "",
+        "name": "内部工具",
+        "tokens": {
+          "input": 1566673,
+          "output": 202001,
+          "cache_read": 17000000,
+          "cache_write": 0
+        }
+      },
+      {
+        "key": "none",
+        "kind": "none",
+        "name": "",
+        "tokens": {
+          "input": 9012000,
+          "output": 403000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "key": "deleted",
+        "kind": "deleted",
+        "name": "",
+        "tokens": {
+          "input": 250000,
+          "output": 31000,
+          "cache_read": 2000000,
+          "cache_write": 120000
+        }
+      }
+    ],
+    "models": [
+      {
+        "key": "claude-opus-5-6",
+        "kind": "",
+        "name": "claude-opus-5-6",
+        "tokens": {
+          "input": 1700011,
+          "output": 2731001,
+          "cache_read": 97000000,
+          "cache_write": 1290000
+        }
+      },
+      {
+        "key": "gpt-6.2-sol",
+        "kind": "",
+        "name": "gpt-6.2-sol",
+        "tokens": {
+          "input": 666666,
+          "output": 82000,
+          "cache_read": 10000000,
+          "cache_write": 0
+        }
+      },
+      {
+        "key": "example-preview",
+        "kind": "",
+        "name": "example-preview",
+        "tokens": {
+          "input": 9000000,
+          "output": 400000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "key": "ds-lite",
+        "kind": "",
+        "name": "ds-lite",
+        "tokens": {
+          "input": 900000,
+          "output": 120000,
+          "cache_read": 7000000,
+          "cache_write": 0
+        }
+      },
+      {
+        "key": "none",
+        "kind": "none",
+        "name": "",
+        "tokens": {
+          "input": 12000,
+          "output": 3000,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      {
+        "key": "ds-mini",
+        "kind": "",
+        "name": "ds-mini",
+        "tokens": {
+          "input": 1000,
+          "output": 17,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      }
+    ],
+    "devices": [
+      {
+        "key": "d-laptop",
+        "kind": "",
+        "name": "示例笔记本",
+        "device": {
+          "kind": "desktop",
+          "online": true,
+          "reported_through": "2026-12-22"
+        },
+        "tokens": {
+          "input": 1373010,
+          "output": 2303018,
+          "cache_read": 84000000,
+          "cache_write": 1120000
+        }
+      },
+      {
+        "key": "d-build",
+        "kind": "",
+        "name": "构建服务器",
+        "device": {
+          "kind": "agentred",
+          "online": true,
+          "reported_through": "2026-12-22"
+        },
+        "tokens": {
+          "input": 9990001,
+          "output": 920000,
+          "cache_read": 18000000,
+          "cache_write": 50000
+        }
+      },
+      {
+        "key": "d-home",
+        "kind": "",
+        "name": "家里的台式机",
+        "device": {
+          "kind": "desktop",
+          "online": false,
+          "reported_through": "2026-12-20"
+        },
+        "tokens": {
+          "input": 916666,
+          "output": 113000,
+          "cache_read": 12000000,
+          "cache_write": 120000
+        }
+      }
+    ]
+  }
+}

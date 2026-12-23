@@ -382,3 +382,21 @@ func TestLLMProviderRepo_UpsertFromSync_GivenEmptyKey_ThenClearsSlot(t *testing.
 	assert.ErrorIs(t, err, keychain.ErrNotFound)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+// Given 钥匙串锁着, When 只要供应商的名字, Then 照样读得出:这条查询不取 key,也不逐家去问钥匙串。
+func TestLLMProviderRepo_ListNamesNeverAsksTheKeychain(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(brokenKeychain{})
+	mock.ExpectQuery("^SELECT `llm_providers`.`id`,`llm_providers`.`provider_key`,`llm_providers`.`name` FROM `llm_providers` WHERE status = \\? ORDER BY id ASC$").
+		WithArgs(consts.ACTIVE).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "provider_key", "name"}).AddRow(3, "relay", "示例中转").AddRow(5, "ds", "DeepSeek"))
+
+	got, err := repo.ListNames(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []llm_provider_repo.ProviderName{{ID: 3, ProviderKey: "relay", Name: "示例中转"}, {ID: 5, ProviderKey: "ds", Name: "DeepSeek"}}, got)
+
+	mock.ExpectQuery("llm_providers").WillReturnError(errors.New("database is locked"))
+	_, err = repo.ListNames(ctx)
+	require.ErrorContains(t, err, "database is locked")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

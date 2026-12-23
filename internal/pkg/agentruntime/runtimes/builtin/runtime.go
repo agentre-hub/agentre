@@ -25,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 var defaultRuntime = New()
@@ -271,7 +272,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		}
 	}
 
-	opts := []coding.Option{}
+	out := make(chan agentruntime.Event, 32)
+	meter := newCallMeter(p, req.Provider.Type, func(e usage.Entry) {
+		out <- agentruntime.UsageReported{Entries: []usage.Entry{e}}
+	})
+	opts := []coding.Option{markSubagentCalls()}
 	if sys := strings.TrimSpace(req.SystemPrompt); sys != "" {
 		opts = append(opts, coding.AppendSystem(sys))
 	}
@@ -283,7 +288,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			Effort: provider.ThinkingEffort(eff),
 		}))
 	}
-	sysApp, err := coding.New(ctx, p, cwd, opts...)
+	sysApp, err := coding.New(ctx, meter, cwd, opts...)
 	if err != nil {
 		logger.Ctx(ctx).Error("builtin runtime: coding.New failed",
 			zap.Int64("sessionID", req.SessionID),
@@ -335,7 +340,6 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		cancelTurn()
 	}
 
-	out := make(chan agentruntime.Event, 32)
 	result := &agentruntime.RunResult{
 		ProviderSessionID: convID,
 		Model:             builtinEffectiveModel(req),
@@ -345,6 +349,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		defer close(ba.done)
 		defer close(out)
 		defer r.unregister(req.SessionID, ba)
+		defer meter.finish()
 		defer cancelTurn()
 		defer func() { _ = runner.Close() }()
 		defer func() { _ = sysApp.Close(ctx) }()
@@ -402,9 +407,78 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 func historyMessages(in []agentruntime.HistoryMessage) []agent.Message {
 	history := make([]agent.Message, 0, len(in))
 	for _, h := range in {
-		history = append(history, agent.Message{Role: agent.Role(h.Role), Content: withoutLocationMarkers(h.Blocks)})
+		content := withoutLocationMarkers(h.Blocks)
+		if agent.Role(h.Role) != agent.RoleAssistant {
+			history = append(history, agent.Message{Role: agent.Role(h.Role), Content: content})
+			continue
+		}
+		history = append(history, splitToolRounds(content)...)
 	}
 	return history
+}
+
+// splitToolRounds 把落库的一轮拆回模型当时看到的样子。落库时一轮是一条助手消息,工具调用与结果
+// 交错排在里面;模型协议要的是「助手消息带调用,紧跟着每个结果各一条 tool 消息」,一条消息也只
+// 放得下一个结果,不拆的话前面的调用就成了没有结果的,上游直接拒绝。
+//
+// 结果紧跟在发起它的那条之后,哪怕落库时排得更晚(并行调用先后返回)。
+func splitToolRounds(content []blocks.ContentBlock) []agent.Message {
+	results := map[string]blocks.ContentBlock{}
+	for _, b := range content {
+		if id, ok := toolResultID(b); ok {
+			results[id] = b
+		}
+	}
+	if len(results) == 0 {
+		return []agent.Message{{Role: agent.RoleAssistant, Content: content}}
+	}
+	var out []agent.Message
+	var cur []blocks.ContentBlock
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		out = append(out, agent.Message{Role: agent.RoleAssistant, Content: cur})
+		for _, b := range cur {
+			if id, ok := toolUseID(b); ok && results[id] != nil {
+				out = append(out, agent.Message{Role: agent.RoleTool, Content: []blocks.ContentBlock{results[id]}})
+			}
+		}
+		cur = nil
+	}
+	for _, b := range content {
+		if _, ok := toolResultID(b); ok {
+			flush()
+			continue
+		}
+		cur = append(cur, b)
+	}
+	flush()
+	return out
+}
+
+func toolUseID(b blocks.ContentBlock) (string, bool) {
+	switch v := b.(type) {
+	case blocks.ToolUseBlock:
+		return v.ID, true
+	case *blocks.ToolUseBlock:
+		if v != nil {
+			return v.ID, true
+		}
+	}
+	return "", false
+}
+
+func toolResultID(b blocks.ContentBlock) (string, bool) {
+	switch v := b.(type) {
+	case blocks.ToolResultBlock:
+		return v.ToolUseID, true
+	case *blocks.ToolResultBlock:
+		if v != nil {
+			return v.ToolUseID, true
+		}
+	}
+	return "", false
 }
 
 func withoutLocationMarkers(in []blocks.ContentBlock) []blocks.ContentBlock {

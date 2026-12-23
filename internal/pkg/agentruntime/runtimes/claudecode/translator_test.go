@@ -569,41 +569,13 @@ func TestTranslate_RuntimeStatus(t *testing.T) {
 	})
 }
 
-// TestTranslate_InitEmitsContextWindowFromCatalog —— claudecode CLI 在 system.init
-// 帧告诉我们本轮用的是哪个模型。Claude Code SDK 不直接报上下文窗口大小,需要 translator
-// 拿 model 名查 cago llmcatalog 兜底,然后 emit ContextWindowUpdated 把窗口大小推给
-// chat_svc 实时刷新前端进度条总量,不必等 EventDone 才知道。
-//
-// 命中已知模型 → emit ContextWindowUpdated{Tokens: <catalog 窗口大小>}。
-func TestTranslate_InitEmitsContextWindowFromCatalog(t *testing.T) {
-	Convey("EventInit 已知 model → ContextWindowUpdated{Tokens: catalog window}", t, func() {
-		out, _, _ := translate(claudecode.Event{
-			Kind:  claudecode.EventInit,
-			Model: "claude-sonnet-4-6",
-		})
-		So(len(out), ShouldEqual, 1)
-		cw, ok := out[0].(agentruntime.ContextWindowUpdated)
-		So(ok, ShouldBeTrue)
-		So(cw.Tokens, ShouldBeGreaterThan, 0)
-	})
-}
-
-// TestTranslate_InitUnknownModelNoEmit —— catalog miss 时不 emit ContextWindowUpdated
-// (Tokens=0 会让前端"显示进度条但分母是 0"更难看)。下游 chat_svc resolveContextWindow*
-// 仍会用 provider.ContextWindow / provider.Model 兜底,不依赖本事件。
-func TestTranslate_InitUnknownModelNoEmit(t *testing.T) {
-	Convey("EventInit 未知 model → 不 emit", t, func() {
-		out, _, _ := translate(claudecode.Event{
-			Kind:  claudecode.EventInit,
-			Model: "totally-unknown-xyz-model",
-		})
-		So(out, ShouldBeNil)
-	})
-
-	Convey("EventInit 空 model → 不 emit (防御:pkg/claudecode 本身已经过滤,这里再守一道)", t, func() {
-		out, _, _ := translate(claudecode.Event{Kind: claudecode.EventInit})
-		So(out, ShouldBeNil)
-	})
+// TestTranslate_InitSaysNothingAboutTheContextWindow —— Claude Code 协议不报上下文窗口,翻译层
+// 也不按模型名查一个当成它报的:那会被存成实测值,资料改对了也跟不上。
+func TestTranslate_InitSaysNothingAboutTheContextWindow(t *testing.T) {
+	out, _, _ := translate(claudecode.Event{Kind: claudecode.EventInit, Model: "claude-sonnet-4-6"})
+	if len(out) != 0 {
+		t.Fatalf("EventInit 翻出了 %v", out)
+	}
 }
 
 // TestTranslate_Usage_PerCallAnthropicFamily TotalInputTokens 按 Anthropic family
@@ -707,7 +679,8 @@ func TestTranslate_PostToolUse_AsyncLaunchReceiptNotEmitted(t *testing.T) {
 }
 
 // Given CLI 因安全拦截换了模型, When 这一轮的事件流过 drainStream,
-// Then 上层立刻收到一条 ModelFallback,CLI 模型账也同时改成新模型,不等轮末。
+// Then 上层立刻收到一条 ModelFallback 与「现在跑的是新模型」(上下文长度据此重取),CLI 模型账也
+// 同时改成新模型,不等轮末。
 func TestDrainStream_ModelFallback(t *testing.T) {
 	a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-fallback"}
 	out := make(chan agentruntime.Event, 8)
@@ -722,6 +695,7 @@ func TestDrainStream_ModelFallback(t *testing.T) {
 	}
 	assert.Equal(t, []agentruntime.Event{
 		agentruntime.ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"},
+		agentruntime.ContextWindowUpdated{Model: "claude-opus-4-8"},
 	}, got)
 	assert.Equal(t, "claude-opus-4-8", a.modelState.ModelID)
 }

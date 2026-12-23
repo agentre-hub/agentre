@@ -56,6 +56,8 @@ type SessionPorts struct {
 	List           func(context.Context, *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error)
 	Counts         func(context.Context) (*agentrewire.SessionCountsResponse, error)
 	ActivityRollup func(ctx context.Context, sinceDay, timeZone string) ([]activityrollup.Bucket, error)
+	// UsageRollup 是同一条统计通道的 token 那一半,交出本机名下的每日合计。
+	UsageRollup func(context.Context, activityrollup.UsageQuery) (activityrollup.UsageAnswer, error)
 
 	// ── 补齐与归属 ──────────────────────────────────────────────────────────
 	//

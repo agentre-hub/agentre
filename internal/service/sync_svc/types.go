@@ -140,6 +140,9 @@ type LocalChange struct {
 	// Meta 是改动落库后这一行的同步元数据：同步标识必须已经生成（仓储层的
 	// Create/Update 会 EnsureSyncID），基版本取 SyncVersion（R4a）。
 	Meta syncmeta_entity.SyncMeta
+	// Provisional 标出「这台电脑自动建的、用户还没碰过」的新建。未登录时建的这一类，
+	// 登录后要先看过账号里有什么再决定留不留（provisional.go）；其余情形不起作用。
+	Provisional bool
 }
 
 // SyncVersionMismatchView 是版本不一致在界面上的那一份数据：server 报告的版本与
@@ -158,6 +161,9 @@ type Status struct {
 	Cursor int64 `json:"cursor"`
 	// LastSuccessAt 上次成功同步的时间（毫秒 epoch）。
 	LastSuccessAt int64 `json:"lastSuccessAt"`
+	// CaughtUp 本次运行期间已经把当前账号的历史拉到头。为 true 时才能说「账号里没有某样
+	// 东西」；LastSuccessAt 每落一页就更新，首轮拉到一半也非零，不能这么用。
+	CaughtUp bool `json:"caughtUp"`
 	// PendingCount 待同步（出站队列 + 暂缓落地）的条数。
 	PendingCount int `json:"pendingCount"`
 	// DeferredCount 因引用目标未到达而暂缓落地的条数（R2a）。

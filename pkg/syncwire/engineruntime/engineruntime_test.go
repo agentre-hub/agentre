@@ -65,10 +65,14 @@ func TestWriteEngineRuntimesTS(t *testing.T) {
 func renderRuntimesTS() string {
 	known := engineruntime.WithCLI()
 	withCLI, nativeLogin := make([]string, 0, len(known)), make([]string, 0, len(known))
+	var autoCreate strings.Builder
 	for _, r := range known {
 		withCLI = append(withCLI, r.ID)
 		if r.CLI.NativeLogin {
 			nativeLogin = append(nativeLogin, r.ID)
+		}
+		if r.CLI.AutoCreate {
+			autoCreate.WriteString("  " + r.ID + ": " + strconv.Quote(r.CLI.Binary) + ",\n")
 		}
 	}
 	var b strings.Builder
@@ -84,6 +88,8 @@ func renderRuntimesTS() string {
 `)
 	writeList(&b, "要在执行设备上装 CLI 的运行时,顺序即显示顺序。", "CLI_RUNTIMES", withCLI)
 	writeList(&b, "CLI 有自己登录、设备会报登录态的运行时。", "NATIVE_LOGIN_RUNTIMES", nativeLogin)
+	b.WriteString("\n/** 找到 CLI 就能直接建出引擎配置的运行时 → 命令名,顺序即新建顺序。 */\n" +
+		"export const AUTO_CREATE_CLIS = {\n" + autoCreate.String() + "} as const;\n")
 	return b.String()
 }
 

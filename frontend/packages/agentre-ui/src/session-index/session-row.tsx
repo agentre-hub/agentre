@@ -38,12 +38,14 @@ type SessionRowLinkProps = {
   /**
    * 这一行的**原始字符串身份**（`SessionRowModel.id`）。宿主用它算自己的导航目标
    * （server 的 `device:3/session:42` 复合键就是这个形状）；包不认识它的语义，
-   * 也不会把它写进 DOM —— 原生 `<a>` 那条路只取几何与可访问性属性。
+   * 只把它原样落到 `data-session-id` 供宿主按行定位（滚入视图），原生 `<a>` 同样带上。
    */
   sessionId: string;
   href: string;
   className: string;
   children: React.ReactNode;
+  "data-session-id"?: string;
+  "data-revealed"?: "true";
   "aria-current"?: "true";
   "aria-hidden"?: React.AriaAttributes["aria-hidden"];
   "aria-disabled"?: "true";
@@ -60,6 +62,8 @@ type SessionRowProps = Omit<React.ComponentProps<"button">, "onClick"> & {
    */
   sessionId?: string;
   selected?: boolean;
+  /** 定位到该行时的瞬时高亮，与项目组头的 data-revealed 一致，不移动焦点。 */
+  revealed?: boolean;
   status: AgentStatus;
   title: string;
   /** 从别的对话分出来的：标题前画分叉图标。 */
@@ -174,6 +178,7 @@ function SessionRow({
   disabled,
   sessionId,
   selected = false,
+  revealed = false,
   status,
   title,
   forked = false,
@@ -254,6 +259,9 @@ function SessionRow({
     // --primary-soft（品牌信息面，落在外框上几乎看不出）。竖条撤掉后满足 WCAG 1.4.1
     // 的非色相线索由标题字重与 aria-current 承担。
     selected && "bg-raised text-primary-text",
+    // 定位后的瞬时高亮：用淡品牌色底，盖过选中行的 bg-raised，两种行都能认出来；
+    // 会话索引不画描边（见桌面端 borderless-shell 守卫）。
+    revealed && "bg-primary/15",
     className,
   );
 
@@ -379,6 +387,8 @@ function SessionRow({
     row = (
       <button
         type="button"
+        data-session-id={sessionId || undefined}
+        data-revealed={revealed ? "true" : undefined}
         aria-hidden={ariaHidden}
         disabled={disabled}
         aria-current={selected ? "true" : undefined}
@@ -397,6 +407,8 @@ function SessionRow({
       href,
       className: rowClassName,
       children: content,
+      "data-session-id": sessionId || undefined,
+      "data-revealed": revealed ? "true" : undefined,
       "aria-current": selected ? "true" : undefined,
       "aria-hidden": ariaHidden,
       ...(disabled
@@ -407,13 +419,13 @@ function SessionRow({
           }
         : { onClick }),
     };
-    // 原生 `<a>` 只取行自己的属性：`sessionId` 是给宿主路由用的，落到 DOM 上只会
-    // 多出一个不认识的属性（正是「不向共享 DOM 注入宿主约定」那条要挡的）。
     row = renderLink ? (
       renderLink(linkProps)
     ) : (
       <a
         href={linkProps.href}
+        data-session-id={linkProps["data-session-id"]}
+        data-revealed={linkProps["data-revealed"]}
         className={linkProps.className}
         aria-current={linkProps["aria-current"]}
         aria-hidden={linkProps["aria-hidden"]}

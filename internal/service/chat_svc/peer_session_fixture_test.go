@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -205,6 +206,9 @@ func newRecordingPeerSubscriber() *peerRecordingSubscriber {
 }
 
 func (s *peerRecordingSubscriber) Notify(method string, params any) error {
+	if method == wire.NotifyBackgroundWork {
+		return nil // 接上时必发一条当前值,由 peerstream 的用例覆盖;这里的用例只看轮次与转录。
+	}
 	s.mu.Lock()
 	s.records = append(s.records, peerNotification{method: method, params: params})
 	s.mu.Unlock()

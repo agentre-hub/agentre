@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -161,7 +162,17 @@ func launchIdentity(req agentruntime.RunRequest, cwd string) string {
 		req.EffectiveProviderKey(),
 		cwd,
 		strings.Join(names, ","),
+		strconv.Itoa(boundContextWindow(req)),
 	}, "\x00")
+}
+
+// boundContextWindow 是写进 Pi 的模型配置的上下文窗口。只有绑了供应商的会话才由 Agentre 给,
+// 否则为 0。
+func boundContextWindow(req agentruntime.RunRequest) int {
+	if req.Effective == nil || req.EffectiveProviderKey() == "" {
+		return 0
+	}
+	return req.Effective.ContextWindow
 }
 
 // acquireSession 拿到这条会话的常驻 RPC 会话,必要时重开。返回的池键为空表示这一轮
@@ -749,6 +760,9 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 	var usage *provider.Usage
 	var stopErr error
 	trackers := make(map[string]*subagentTracker)
+	// 子代理的进度帧每次都带着全部消息,这里记着本轮报过哪些。
+	reportedUsage := make(map[string]bool)
+	echoed := false // 本轮已经说过「Pi 没有自己的窗口」
 	// 实时流这一侧的 sink 就是"塞进 out";通道由 runtime 的读方并发消费,阻塞发送
 	// 在这里是背压而不是死锁。闭包提到循环外,免得每条事件各造一个。
 	stamper := newLocationStamper(loc)
@@ -764,6 +778,13 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 			}
 			continue
 		}
+		if passed := boundContextWindow(req); passed > 0 && raw.ContextWindow == passed {
+			// Pi 报回来的就是写进它配置的那个,不是它自己的数字(见 ContextWindowUpdated)。
+			if !echoed || result.ContextWindow > 0 {
+				out <- agentruntime.ContextWindowUpdated{Model: req.EffectiveModelID()}
+			}
+			echoed, raw.ContextWindow, result.ContextWindow = true, 0, 0
+		}
 		contextWindowChanged := raw.ContextWindow > 0 && raw.ContextWindow != result.ContextWindow
 		if contextWindowChanged {
 			// Usage snapshots also carry the authoritative Pi window so it survives
@@ -778,6 +799,9 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 			// pkg/piagent 用 EventDone 标记底层流终止；runtime 在 loop 结束后统一
 			// emit agentruntime.Done，避免向 chat_svc 重复发送 message_end。
 			continue
+		}
+		if entries := subagentUsage(raw, reportedUsage); len(entries) > 0 {
+			out <- agentruntime.UsageReported{Entries: entries}
 		}
 		if handleSubagentToolEvent(raw, emitEvent, trackers) {
 			continue

@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/cago-frame/agents/agent/blocks"
+	"github.com/cago-frame/agents/provider"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
@@ -593,14 +594,7 @@ func (t *turnTranscript) finish(ctx context.Context, frame wire.RunResultDoneFra
 	t.msg.DurationMs = frame.DurationMs
 	t.msg.FirstTokenMs = frame.FirstTokenMs
 	t.msg.TokensPerSec = frame.TokensPerSec
-	if u := frame.Usage; u != nil {
-		t.msg.PromptTokens = u.PromptTokens
-		t.msg.CompletionTokens = u.CompletionTokens
-		t.msg.CachedTokens = u.CachedTokens
-		t.msg.CacheCreationTokens = u.CacheCreationTokens
-		t.msg.ReasoningTokens = u.ReasoningTokens
-		t.msg.TotalInputTokens = u.PromptTokens + u.CachedTokens + u.CacheCreationTokens
-	}
+	transcript.ApplyFinalUsage(t.msg, (*provider.Usage)(frame.Usage), transcript.FinalUsage{DeriveTotalInput: true})
 	if err := t.port.FinishTurn(ctx, t.msg, checkpointRows(t.msg.ID, cp), cp.TruncateFrom); err != nil {
 		// 收口是这一轮正文的最后一次落库机会:失败即丢,按 Error 记(与桌面端 runTurn 同口径)。
 		logger.Ctx(ctx).Error("handlers.turnTranscript.finish: persist failed",

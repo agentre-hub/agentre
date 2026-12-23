@@ -60,6 +60,7 @@
       "acpUnresolvable": "Command not found",
       "credentialPresent": "Has credential",
       "credentialMissing": "No credential",
+      "credentialOptional": "No credential needed",
       "connection": {
         "succeeded": "Last connection succeeded",
         "failed": "Last connection failed",

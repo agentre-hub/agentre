@@ -35,6 +35,7 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 		History:        []wire.HistoryMessageWire{{Role: "user", Blocks: []blocks.StoredBlock{{Type: "text", Data: json.RawMessage(`{"text":"hi"}`)}}}},
 		MCPServers:     []agentruntime.MCPServerSpec{{Name: "org", URL: "http://local", Headers: map[string]string{"Authorization": "Bearer x"}, Tools: []string{"ask"}}},
 		EnabledPlugins: map[string]bool{"skill": true}, SourceDevice: "browser", SourceDeviceName: "Chrome",
+		OriginatorServerURL: "https://app.example.com", OriginatorAccountID: "42",
 		// 本轮有效思考力度是**独立 run 参数**(spec 2026-09-01 决策 4),不塞在 backend
 		// 负载里 —— 浏览器端发的负载只有一个 {type} 空壳。
 		ReasoningEffort: "max",
@@ -123,6 +124,21 @@ func TestSurfaceRepliesProtobufRoundTrip(t *testing.T) {
 	notification, _, err := UnmarshalEventNotification(encoded)
 	require.NoError(t, err)
 	require.Equal(t, consumed, notification.Event)
+}
+
+// Given 桌面端解析出了这一轮的上下文窗口；When 翻上线再翻回来；Then 数字原样带到；没有解析出来时
+// 线上是 0，执行端自己解析。
+func TestRunParamsProtobufCarriesTheResolvedContextWindow(t *testing.T) {
+	backendJSON, err := json.Marshal(engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: "claudecode"}})
+	require.NoError(t, err)
+	for _, window := range []int{0, 1_000_000} {
+		pb, err := RunRequestToProto(wire.RunParams{Backend: backendJSON, ConversationID: convID(42), ContextWindow: window})
+		require.NoError(t, err)
+		require.Equal(t, int32(window), pb.GetContextWindow())
+		got, err := RunRequestFromProto(pb)
+		require.NoError(t, err)
+		require.Equal(t, window, got.ContextWindow)
+	}
 }
 
 // Given 这一轮跑在引擎配置上（RunParams 点名了配置 ID，Backend 是配置摊成的视图，带着这台

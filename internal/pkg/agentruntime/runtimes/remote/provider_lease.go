@@ -38,26 +38,54 @@ type directRouted interface {
 // direct. Over the relay the agentred leases from the account server itself, so
 // no key crosses the relay.
 func (r *Runtime) buildRunRequest(ctx context.Context, params wire.RunParams) (*agentrewire.RuntimeRunRequest, error) {
+	if r.account != nil {
+		params.OriginatorServerURL, params.OriginatorAccountID = r.account(ctx)
+	}
 	request, err := protowire.RunRequestToProto(params)
 	if err != nil {
 		return nil, err
 	}
+	request.ProviderLeases = r.directLeases(ctx, request)
+	return request, nil
+}
+
+// buildGoalRequest is buildRunRequest for a goal: a goal starts turns on the same
+// CLI, so it needs the same leases.
+func (r *Runtime) buildGoalRequest(ctx context.Context, params wire.GoalParams) (*agentrewire.RuntimeGoalRequest, error) {
+	request, err := protowire.GoalRequestToProto(params)
+	if err != nil {
+		return nil, err
+	}
+	request.ProviderLeases = r.directLeases(ctx, request)
+	return request, nil
+}
+
+// providerTarget is the part of a run or goal request that names its providers.
+type providerTarget interface {
+	GetLlmProviderKey() string
+	GetEngineProfile() *agentrewire.EngineProfile
+}
+
+// directLeases returns this desktop's leases for the request's providers when the
+// current connection is direct, nil otherwise.
+func (r *Runtime) directLeases(ctx context.Context, request providerTarget) []*agentrewire.ProviderLease {
 	if r.leaseSource == nil {
-		return request, nil
+		return nil
 	}
 	if direct, ok := r.conn().(directRouted); !ok || !direct.DirectRoute() {
-		return request, nil
+		return nil
 	}
-	if keys := runProviderKeys(request); len(keys) > 0 {
-		request.ProviderLeases = r.leaseSource.ProviderLeases(ctx, r.fingerprint(), keys)
+	keys := runProviderKeys(request)
+	if len(keys) == 0 {
+		return nil
 	}
-	return request, nil
+	return r.leaseSource.ProviderLeases(ctx, r.fingerprint(), keys)
 }
 
 // runProviderKeys lists, sorted and deduplicated, every provider a turn may
 // route to: the turn's own target, the profile's bound provider and each model
 // route's provider.
-func runProviderKeys(request *agentrewire.RuntimeRunRequest) []string {
+func runProviderKeys(request providerTarget) []string {
 	set := map[string]struct{}{}
 	add := func(key string) {
 		if key = strings.TrimSpace(key); key != "" {

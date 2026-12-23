@@ -528,17 +528,14 @@ type RunResult struct {
 	// 空字符串表示 runner 没办法可靠探到模型，调用方按自己的回退策略处理。
 	Model string
 
-	// ContextWindow 是 runtime 上报的模型上下文窗口大小（tokens）：
-	//   - codex：从 thread/tokenUsage/updated 通知的 modelContextWindow 字段抓（部分版本 codex
-	//     app-server 会推这个值）；
-	//   - piagent：用 Pi RPC get_state.model.contextWindow 启动，再由
-	//     get_session_stats.contextUsage.contextWindow 校正，避免自定义 provider
-	//     复用公共模型名时误套 llmcatalog 元数据；
-	//   - claudecode：启动期 env 覆盖优先，否则按模型名查 llmcatalog；报出去的
-	//     那条 ContextWindowUpdated 与这一格永远是同一个数（两条路都探不到才留 0）；
+	// ContextWindow 是后端自己实际用的上下文窗口（tokens），与轮内的 ContextWindowUpdated
+	// 同一个数、同一条规则：Agentre 随启动参数下发的不算。
+	//   - codex：从 thread/tokenUsage/updated 通知的 modelContextWindow 字段抓；
+	//   - piagent：Pi RPC get_state.model.contextWindow 启动，再由
+	//     get_session_stats.contextUsage.contextWindow 校正；
+	//   - claudecode：协议不报，只有用户在 CLI 自己的设置里定下窗口时才有；
 	//   - builtin：不报。
-	// 0 表示 runner 没探到，chat_svc 用解析出的 ContextWindow > cago catalog 兜底。
-	// 非 0 时是这一层最权威的优先级（用户实际跑出来的窗口）。
+	// 0 表示后端没有自己的数字，由宿主按「供应商模型上填的 → 模型资料」取。
 	ContextWindow int
 
 	// LaunchPermissionMode 是 runtime spawn CLI 子进程时实际下发的
@@ -796,6 +793,25 @@ type SubagentActivity struct {
 	TurnToken uint64
 	// ProcessID 是产出这段活动的进程,同 RunResult.ProcessID。
 	ProcessID ProcessID
+}
+
+// SubagentCardSource 由「子代理比派出它的那一轮活得久,而且轮外的进展不走自主续轮」的 runtime
+// 实现(codex)。派出子代理的那一轮里,卡片的一切照常随那一轮的事件流走;那条流关闭之后,同一批
+// 卡片的步骤、进展、收尾与重新叫起从这里交出。
+//
+// 每个进程的更新只交给一个订阅者:会话没有驻留进程、或它的更新已有人在收时返回 nil。进程退出并
+// 交完最后的收尾之后 channel 关闭。消费方可以慢,不会挡住读进程输出。
+type SubagentCardSource interface {
+	SubagentCardUpdates(sessionID int64) <-chan SubagentCardUpdate
+}
+
+// SubagentCardUpdate 是一张卡片按发生顺序的一批事件:SubagentStarted / Progress / Done 与挂在它
+// 下面的 ToolCall / ToolResult。
+//
+// 派出它的那条流虽已关闭,宿主可能还没处理完那一轮:找不到卡片时要等那一轮落库再找。
+type SubagentCardUpdate struct {
+	ToolCallID string
+	Events     []Event
 }
 
 // Errors live in errors.go; registry / RuntimeFor / RegisterRuntime / SwapRuntimeForTest live in registry.go.

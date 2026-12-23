@@ -8,6 +8,7 @@ import (
 	"github.com/cago-frame/agents/provider"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -343,7 +344,8 @@ func (e ContextWindowUpdated) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind   EventKind `json:"kind"`
 		Tokens int       `json:"tokens"`
-	}{EventContextWindowUpdated, e.Tokens})
+		Model  string    `json:"model,omitempty"`
+	}{EventContextWindowUpdated, e.Tokens, e.Model})
 }
 
 func (e CompactBoundary) MarshalJSON() ([]byte, error) {
@@ -434,6 +436,40 @@ func (e ModelFallback) MarshalJSON() ([]byte, error) {
 // 老 RuntimeEvent 时 ContextWindow 走 RunResult,因此 runner.go 的 EventKind 列表里
 // 没这个常量,这里补上。
 const EventContextWindowUpdated EventKind = "context_window_updated"
+
+// EventUsageRecorded 是执行端转来的一笔用量。它不影响任何显示,界面词表认得它只为忽略它。
+const EventUsageRecorded EventKind = "usage_recorded"
+
+// usageRecordedWire 是 UsageRecorded 的 JSON 形状,MarshalJSON 与 UnmarshalEvent 共用。
+type usageRecordedWire struct {
+	Kind               EventKind        `json:"kind"`
+	DedupeID           string           `json:"dedupeId,omitempty"`
+	RecordedAtMs       int64            `json:"recordedAtMs,omitempty"`
+	Model              string           `json:"model,omitempty"`
+	Subagent           bool             `json:"subagent,omitempty"`
+	InputTokens        int64            `json:"inputTokens,omitempty"`
+	OutputTokens       int64            `json:"outputTokens,omitempty"`
+	CacheReadTokens    int64            `json:"cacheReadTokens,omitempty"`
+	CacheWrite5mTokens int64            `json:"cacheWrite5mTokens,omitempty"`
+	CacheWrite1hTokens int64            `json:"cacheWrite1hTokens,omitempty"`
+	AgentSyncID        string           `json:"agentSyncId,omitempty"`
+	ProjectSyncID      string           `json:"projectSyncId,omitempty"`
+	BackendType        string           `json:"backendType,omitempty"`
+	ProviderKey        string           `json:"providerKey,omitempty"`
+	ReportedBy         devicefp.Carrier `json:"reportedBy,omitempty"`
+}
+
+func (e UsageRecorded) MarshalJSON() ([]byte, error) {
+	t := e.Entry.Tokens
+	return json.Marshal(usageRecordedWire{
+		Kind: EventUsageRecorded, DedupeID: e.Entry.DedupeID, RecordedAtMs: e.RecordedAtMs,
+		Model: e.Entry.Model, Subagent: e.Entry.Subagent,
+		InputTokens: t.Input, OutputTokens: t.Output, CacheReadTokens: t.CacheRead,
+		CacheWrite5mTokens: t.CacheWrite5m, CacheWrite1hTokens: t.CacheWrite1h,
+		AgentSyncID: e.AgentSyncID, ProjectSyncID: e.ProjectSyncID,
+		BackendType: e.BackendType, ProviderKey: e.ProviderKey, ReportedBy: e.ReportedBy,
+	})
+}
 
 // ── UnmarshalEvent ──────────────────────────────────────────────────────────
 
@@ -662,6 +698,19 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		return PluginNotice{
 			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, State: w.State, Reason: w.Reason,
 		}, nil
+	case EventUsageRecorded:
+		var w usageRecordedWire
+		if err := json.Unmarshal(data, &w); err != nil {
+			return nil, err
+		}
+		return UsageRecorded{
+			Entry: usage.Entry{DedupeID: w.DedupeID, Model: w.Model, Subagent: w.Subagent, Tokens: usage.Tokens{
+				Input: w.InputTokens, Output: w.OutputTokens, CacheRead: w.CacheReadTokens,
+				CacheWrite5m: w.CacheWrite5mTokens, CacheWrite1h: w.CacheWrite1hTokens,
+			}},
+			RecordedAtMs: w.RecordedAtMs, AgentSyncID: w.AgentSyncID, ProjectSyncID: w.ProjectSyncID,
+			BackendType: w.BackendType, ProviderKey: w.ProviderKey, ReportedBy: w.ReportedBy,
+		}, nil
 	case EventExecApprovalRequested:
 		var w execApprovalRequestedWire
 		if err := json.Unmarshal(data, &w); err != nil {
@@ -765,12 +814,13 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		}, nil
 	case EventContextWindowUpdated:
 		var w struct {
-			Tokens int `json:"tokens"`
+			Tokens int    `json:"tokens"`
+			Model  string `json:"model"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
 		}
-		return ContextWindowUpdated{Tokens: w.Tokens}, nil
+		return ContextWindowUpdated{Tokens: w.Tokens, Model: w.Model}, nil
 	case EventCompactBoundary:
 		var w struct {
 			PreTokens  int    `json:"preTokens"`

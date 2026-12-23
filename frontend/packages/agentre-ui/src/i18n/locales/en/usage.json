@@ -1,0 +1,143 @@
+{
+  "usage": {
+    "title": "Usage",
+    "scope": {
+      "label": "Scope",
+      "local": "This device",
+      "account": "Whole account"
+    },
+    "notEnabled": {
+      "message": "Turn on activity stats to see usage for the whole account.",
+      "openConsole": "Turn on in the console"
+    },
+    "range": {
+      "label": "Time range",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days",
+      "all": "All time"
+    },
+    "metric": {
+      "label": "Measure",
+      "total": "Total",
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write"
+    },
+    "heatmap": {
+      "title": "Daily usage",
+      "today": "Today",
+      "less": "Less",
+      "more": "More",
+      "tapHint": "Tap a day to see it",
+      "tappedDay": "{{date}} ({{weekday}})",
+      "weekday": {
+        "mon": "Mon",
+        "wed": "Wed",
+        "fri": "Fri"
+      }
+    },
+    "trend": {
+      "title": "{{metric}} over time",
+      "main": "Main thread",
+      "subagent": "Subagents",
+      "bar": "{{range}}: main thread {{main}}, subagents {{subagent}}"
+    },
+    "rank": {
+      "agents": "Agents",
+      "projects": "Projects",
+      "models": "Models",
+      "devices": "Devices",
+      "deviceOffline": "Offline, reported through {{date}}",
+      "deletedAgent": "Deleted agents",
+      "deletedProject": "Deleted projects",
+      "noProject": "No project",
+      "unknownModel": "Unknown model",
+      "showAll": "Show all {{count}}",
+      "showLess": "Show less"
+    },
+    "empty": {
+      "title": "No usage yet",
+      "description": "Token usage shows up here after your first conversation turn.",
+      "inRange": "No usage in this period"
+    },
+    "error": {
+      "title": "Couldn't load usage",
+      "retry": "Retry"
+    },
+    "view": {
+      "label": "Usage view",
+      "tokens": "Tokens",
+      "bill": "Bill",
+      "prices": "Prices"
+    },
+    "provider": {
+      "none": "No linked provider",
+      "deleted": "Deleted provider"
+    },
+    "bill": {
+      "previousMonth": "Previous month",
+      "nextMonth": "Next month",
+      "total": "Estimated total",
+      "providers": "Provider charges",
+      "daily": "Daily cost",
+      "bar": "{{date}}: provider charges {{providers}}, no linked provider {{unbound}}",
+      "detail": "Breakdown",
+      "model": "Model",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "customPrice": "Custom price",
+      "atOfficialPrice": "Valued at list prices",
+      "setPrice": "No price: set one for {{model}}",
+      "noUsage": "No usage this month",
+      "noCost": "No cost this month"
+    },
+    "price": {
+      "unit": "USD per million tokens",
+      "cacheWrite5m": "Write, 5 min",
+      "cacheWrite1h": "Write, 1 h",
+      "official": "List price",
+      "custom": "Custom",
+      "unpriced": "No price",
+      "customSeries": "Custom series",
+      "series": "Series",
+      "covers": "Used by {{count}} models",
+      "covers_one": "Used by {{count}} model",
+      "covers_other": "Used by {{count}} models",
+      "sameAsInput": "Same as input",
+      "edit": "Edit prices for {{name}}",
+      "restore": "Restore list price for {{name}}",
+      "clear": "Clear price for {{name}}",
+      "applyTo": "Apply to",
+      "thisModel": "This model",
+      "aSeries": "A series",
+      "pattern": "Series pattern",
+      "patternHint": "Use * for any text.",
+      "applies": "Will use this price:",
+      "appliesToNone": "No model in this group would use this price yet.",
+      "ownPriced": "Priced on their own, unaffected:",
+      "otherSeries": "Covered by a more specific series, unaffected:",
+      "previewFailed": "Couldn't list the models this covers.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saving": "Saving…",
+      "saveFailed": "Couldn't save. The price is unchanged.",
+      "saveFailedBecause": "Couldn't save. The price is unchanged. {{reason}}",
+      "clearFailed": "Couldn't clear. The price is unchanged.",
+      "clearFailedBecause": "Couldn't clear. The price is unchanged. {{reason}}",
+      "emptyTitle": "No models to price yet",
+      "emptyDescription": "Models you've used, and models enabled on your providers, show up here.",
+      "problem": {
+        "required": "Required",
+        "notANumber": "Numbers only",
+        "outOfRange": "0 to 10,000",
+        "tooManyDecimals": "Up to 6 decimal places",
+        "noWildcard": "Include a *",
+        "tooBroad": "Needs at least 2 letters or digits besides *",
+        "neverMatches": "Leave out dates and marks like [ ] ( ) :",
+        "duplicate": "This provider already has this series",
+        "other": "This value can't be used"
+      }
+    }
+  }
+}

@@ -654,3 +654,36 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	assert.JSONEq(t, `{"rows":1}`, string(pageEv.ResultJSON))
 	assert.Equal(t, []string{"cdn.example.com"}, pageEv.Domains)
 }
+
+// Given 落库的工具调用, When 折成对端的持久帧, Then 带上与实时那一路同一份 canonical 识别:
+// 对端(网页控制台)只凭它画子代理卡与改动卡,缺了就退回裸工具行 —— 后台子代理没有
+// tool_result,那一行会永远转圈。认不出的工具仍不带。
+func TestProjectMessages_GivenToolUse_ThenCarriesItsCanonicalForm(t *testing.T) {
+	t.Parallel()
+
+	spawn := canonical.AgentSpawn{TaskDescription: "查日志", SubagentType: "general-purpose", Prompt: "看一眼"}
+	write := canonical.FileWrite{Path: "/a.go", Content: "x", Lines: 1, Bytes: 1}
+	cases := []struct {
+		name, block string
+		want        canonical.CanonicalTool
+	}{
+		{"subagent spawn", `{"type":"tool_use","data":{"id":"t1","name":"Agent","input":{"description":"查日志","subagent_type":"general-purpose","prompt":"看一眼"}}}`, spawn},
+		{"file write", `{"type":"tool_use","data":{"id":"t1","name":"Write","input":{"file_path":"/a.go","content":"x"}}}`, write},
+		{"nested file write", `{"type":"nested_tool_use","data":{"id":"t1","name":"Write","input":{"file_path":"/a.go","content":"x"},"parent_tool_call_id":"p1"}}`, write},
+		{"unrecognized tool", `{"type":"tool_use","data":{"id":"t1","name":"Bash","input":{"command":"ls"}}}`, nil},
+		{"no input", `{"type":"tool_use","data":{"id":"t1","name":"Agent"}}`, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			frames, _, err := transcript.ProjectMessages("conv-1", []*transcript_entity.Message{
+				{SessionID: 1, Role: "assistant", Seq: 1, BlocksJSON: "[" + tc.block + "]"},
+			})
+			require.NoError(t, err)
+			require.NotEmpty(t, frames)
+			call, ok := frames[0].Event.(agentruntime.ToolCall)
+			require.True(t, ok, "got %T", frames[0].Event)
+			assert.Equal(t, tc.want, call.Canonical)
+		})
+	}
+}

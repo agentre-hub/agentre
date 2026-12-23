@@ -34,7 +34,12 @@ type Actions = {
   bulkUpsert: (entries: Iterable<[number, Partial<SessionMeta>]>) => void;
   // loadMissing 把缓存里还没有的那些 id 一次批量取回来。每个 id 一辈子只取一次:
   // 会话已不存在或读取失败时安静作罢, 标签保持占位, 不反复去取。
-  loadMissing: (sessionIds: Iterable<number>) => Promise<void>;
+  // requireExecDevice=true 时，已有 meta 但缺少 execDeviceId（例如由 LoadChatSession
+  // 写入的详情快照）也会补拉一次，并只合并 execDeviceId 而不覆盖更新的标题等字段。
+  loadMissing: (
+    sessionIds: Iterable<number>,
+    options?: { requireExecDevice?: boolean },
+  ) => Promise<void>;
   // reset 仅用于测试隔离, 生产代码不该调。
   __reset: () => void;
 };
@@ -58,6 +63,7 @@ function isSameMeta(a: SessionMeta, b: SessionMeta): boolean {
     a.agentName === b.agentName &&
     a.agentColor === b.agentColor &&
     (a.projectId ?? -1) === (b.projectId ?? -1) &&
+    (a.execDeviceId ?? -1) === (b.execDeviceId ?? -1) &&
     a.title === b.title &&
     (a.lastMessageAt ?? 0) === (b.lastMessageAt ?? 0) &&
     (a.lastReadAt ?? 0) === (b.lastReadAt ?? 0) &&
@@ -72,6 +78,7 @@ function isSameMeta(a: SessionMeta, b: SessionMeta): boolean {
 export type IndexRowMeta = {
   agentId?: number;
   projectId?: number;
+  execDeviceId?: number;
   title?: string;
   lastMessageAt?: number;
   lastReadAt?: number;
@@ -81,13 +88,14 @@ export type IndexRowMeta = {
 
 /**
  * 一条索引行 → bulkUpsert 用的 meta 补丁，两处取索引行的入口共用这一份投影。
- * agentId / projectId 是索引的两个分组维度：projectId 为 0 即「随手对话」——这是个有意义
- * 的取值，所以载荷**没提到**它们时不写这个键，而不是补一个 0 把会话搬到别的组去。
+ * agentId / projectId / execDeviceId 是索引的分组维度：projectId=0（随手对话）与
+ * execDeviceId=0（本机）都是有意义的取值，载荷没提到时不写这个键。
  */
 export function metaPatchFromIndexRow(s: IndexRowMeta): Partial<SessionMeta> {
   return {
     ...(s.agentId === undefined ? {} : { agentId: s.agentId }),
     ...(s.projectId === undefined ? {} : { projectId: s.projectId }),
+    ...(s.execDeviceId === undefined ? {} : { execDeviceId: s.execDeviceId }),
     ...(s.origin === undefined ? {} : { origin: s.origin }),
     ...(s.forked === undefined ? {} : { forked: s.forked }),
     title: s.title || "",
@@ -127,11 +135,19 @@ export const useSessionMetaStore = create<State & Actions>((set, get) => ({
       }
       return changed ? { metas } : state;
     }),
-  loadMissing: async (sessionIds) => {
+  loadMissing: async (sessionIds, options) => {
+    const requireExecDevice = options?.requireExecDevice === true;
     const metas = get().metas;
     const ids: number[] = [];
     for (const sid of sessionIds) {
-      if (sid <= 0 || metas.has(sid) || requested.has(sid)) continue;
+      if (sid <= 0 || requested.has(sid)) continue;
+      const existing = metas.get(sid);
+      if (
+        existing &&
+        (!requireExecDevice || existing.execDeviceId !== undefined)
+      ) {
+        continue;
+      }
       requested.add(sid);
       ids.push(sid);
     }
@@ -142,16 +158,24 @@ export const useSessionMetaStore = create<State & Actions>((set, get) => ({
     } catch {
       return;
     }
-    // 取的途中面板可能已经 setMeta 了较新的详情: 只填仍然空着的, 不拿索引行盖它。
+    // 取的途中面板可能已经 setMeta 了较新的详情: 只填仍然空着的, 不拿索引行盖它;
+    // 若已有详情但缺 execDeviceId（LoadChatSession 不带该列），仅补上 execDeviceId。
     const current = get().metas;
-    get().bulkUpsert(
-      (sessions ?? [])
-        .filter((s) => !current.has(s.id))
-        .map((s): [number, Partial<SessionMeta>] => [
-          s.id,
-          metaPatchFromIndexRow(s),
-        ]),
-    );
+    const entries: [number, Partial<SessionMeta>][] = [];
+    for (const s of sessions ?? []) {
+      const cur = current.get(s.id);
+      if (!cur) {
+        entries.push([s.id, metaPatchFromIndexRow(s)]);
+      } else if (
+        cur.execDeviceId === undefined &&
+        s.execDeviceId !== undefined
+      ) {
+        entries.push([s.id, { execDeviceId: s.execDeviceId }]);
+      }
+    }
+    if (entries.length > 0) {
+      get().bulkUpsert(entries);
+    }
   },
   __reset: () => {
     requested.clear();

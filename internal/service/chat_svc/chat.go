@@ -46,7 +46,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
-	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
@@ -314,6 +313,11 @@ type chatSvc struct {
 	// activeTurns: sessionID(int64) → 当前活跃 turn(*turnRun)。runTurn 起止维护;
 	// 工具审批(BeginToolApproval)据此把审批卡落进这一轮的转录并路由到它的流。
 	activeTurns sync.Map
+
+	// cardFollowers 数还在写回轮外卡片更新的协程(followSubagentCards),随 agent 进程退出。
+	cardFollowers sync.WaitGroup
+	// contextWindows 见 liveContextWindows。
+	contextWindows liveContextWindows
 	// liveStreams 登记此刻有一轮在跑的 per-turn 流,见 live_snapshot.go。
 	liveStreams liveStreamRegistry
 	// peerNoticeHolds: sessionID(int64) → *peerNoticeHold。轮中落库的会话设置切换
@@ -359,6 +363,9 @@ type chatSvc struct {
 	// 同一进程重复起 watcher goroutine(每进程一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
+	// usageByProcess：processWatcherKey → usage_svc.Attribution。用户轮留下的用量归属，同一
+	// 进程随后自己跑起来的轮沿用它；进程退出收尾时清掉。见 usage_ledger.go。
+	usageByProcess sync.Map
 	// sessionHintsWatchers：processWatcherKey → struct{}。startSessionHintsWatcher 用它防
 	// 同一会话上的同一进程重复起会话级提示 watcher（prompt_suggestion / session_title_changed）。
 	sessionHintsWatchers sync.Map
@@ -425,6 +432,16 @@ func (s *chatSvc) CountActiveSessions(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	outside, err := s.countWorkingOutsideTurns(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return int(n + outside), nil
+}
+
+// countWorkingOutsideTurns 数主对话那一轮已经结束、但还有 AI 在后台干活的会话。
+func (s *chatSvc) countWorkingOutsideTurns(ctx context.Context) (int64, error) {
+	var n int64
 	for _, id := range s.sessionsWithBackgroundAgents() {
 		sess, err := chat_repo.Session().Find(ctx, id)
 		if err != nil {
@@ -434,7 +451,7 @@ func (s *chatSvc) CountActiveSessions(ctx context.Context) (int, error) {
 			n++
 		}
 	}
-	return int(n), nil
+	return n, nil
 }
 
 func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAgentsResponse, error) {
@@ -570,6 +587,16 @@ func (s *chatSvc) ListIndexSessions(ctx context.Context, req *ListIndexSessionsR
 		if req.AgentID <= 0 {
 			return nil, i18n.NewError(ctx, code.InvalidParameter)
 		}
+	case SessionScopeFiltered:
+		// 至少指定一个维度（全空走 recent），两维都不能有负值；ProjectIDs 里的 0 合法（未挂项目）。
+		if req.AgentID < 0 || (len(req.ProjectIDs) == 0 && req.AgentID == 0) {
+			return nil, i18n.NewError(ctx, code.InvalidParameter)
+		}
+		for _, pid := range req.ProjectIDs {
+			if pid < 0 {
+				return nil, i18n.NewError(ctx, code.InvalidParameter)
+			}
+		}
 	default:
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -594,6 +621,13 @@ func (s *chatSvc) ListIndexSessions(ctx context.Context, req *ListIndexSessionsR
 		filter.DeviceID = &req.DeviceID
 	case SessionScopeAgent:
 		filter.AgentID = &req.AgentID
+	case SessionScopeFiltered:
+		if len(req.ProjectIDs) > 0 {
+			filter.ProjectIDs = req.ProjectIDs
+		}
+		if req.AgentID > 0 {
+			filter.AgentID = &req.AgentID
+		}
 	}
 
 	sessions, err := chat_repo.Session().ListIndexPaged(ctx, filter, req.Offset, limit)
@@ -746,12 +780,13 @@ func (s *chatSvc) sessionLiteFromEntity(sess *chat_entity.Session) ChatSessionLi
 		ProviderSessionID: sess.ProviderSessionID,
 		AgentID:           sess.AgentID,
 		ProjectID:         sess.ProjectID,
+		ExecDeviceID:      sess.ExecDeviceID,
 		Title:             sess.Title,
 		Status:            sess.AgentStatus,
 		NeedsAttention:    sess.IsWaitingForUser(),
-		BgRunning:         work.agents > 0,
-		BgAgents:          work.agents,
-		BgCommands:        work.commands,
+		BgRunning:         work.Agents > 0,
+		BgAgents:          work.Agents,
+		BgCommands:        work.Commands,
 		LastMessageAt:     sess.LastMessageAt,
 		LastReadAt:        sess.LastReadAt,
 		Forked:            sess.IsBranch(),
@@ -809,9 +844,9 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			Title:                  sess.Title,
 			AgentStatus:            sess.AgentStatus,
 			NeedsAttention:         sess.IsWaitingForUser(),
-			BgRunning:              work.agents > 0,
-			BgAgents:               work.agents,
-			BgCommands:             work.commands,
+			BgRunning:              work.Agents > 0,
+			BgAgents:               work.Agents,
+			BgCommands:             work.Commands,
 			LastMessageAt:          sess.LastMessageAt,
 			LastReadAt:             sess.LastReadAt,
 			Createtime:             sess.Createtime,
@@ -850,6 +885,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	resp.Session.ConnectionState = string(s.sessionConnState(sess.ID))
 	// 分支会话的来源(非分支为 nil):会话头据此渲染「分叉自」。
 	s.applyForkOrigin(ctx, sess, &resp.Session)
+	applySessionUsage(ctx, sess, &resp.Session)
 	if activeTurn &&
 		sess.AgentStatus != "running" && sess.AgentStatus != "waiting" {
 		logger.Ctx(ctx).Warn("chat_svc: LoadSession served non-running status while turn active",
@@ -869,10 +905,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		resp.Session.AgentIcon = a.AvatarIcon
 		resp.Session.AgentAvatarDataURL = a.AvatarDataURL
 		// BackendType 给前端判断「复制启动命令」这类仅 CLI 后端有效的菜单是否显示。
-		// 上下文窗口走统一优先级 resolveContextWindowWithRuntime：
-		//   runtime 上报（session.ContextWindow）> 解析出的 ContextWindow
-		//   > latestAssistantModel catalog > 解析出的 ModelID catalog。
-		// backend 不存在或无 provider 时仍尝试用 latestAssistantModel 兜底；都没有 → 0。
+		// 上下文窗口的先后次序见 resolveContextWindow。
 		// 查询失败一律不阻塞加载会话本身。
 		var prov *llm_provider_entity.LLMProvider
 		var be *engine_profile_entity.Backend
@@ -920,7 +953,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		// fixed-model 时展示会话那个模型，而不是 backend 的绑定（spec「Effective
 		// configuration」：展示与执行同一解析结果）。
 		cfg, _ := s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
-		resp.Session.ContextWindow = resolveContextWindowWithRuntime(sess, cfg, msgs)
+		resp.Session.ContextWindow = resolveContextWindow(sess, cfg, s.currentModel(sess.ID, msgs))
 
 		// Device + cwd 信息: 给前端 chat header 渲染"远端运行 · /home/me/proj"小字使用。
 		// device 离线 / cwd 查询失败时容忍降级 (字段留空,不让 LoadSession 整体失败);降级路径都补
@@ -2872,6 +2905,7 @@ func (s *chatSvc) prepareTurnRun(
 	if err != nil {
 		return fail(err)
 	}
+	s.meterGatewayUsage(ctx, sess, be, req)
 
 	prepared := &preparedTurnRun{runner: runner, req: req, release: release}
 	if deferPrompt {
@@ -3108,15 +3142,9 @@ func (s *chatSvc) buildRunRequest(
 		// effectiveLLMForNonRemoteTurn 同一口径（sessionModelKeyFor）：会话固定模型时带
 		// ModelKey（fixed-model 路由到指定模型），provider-default 时为空串（Gateway
 		// 每轮解析 Provider 当前默认，决策 9）。
-		req.GatewayURL, req.GatewayToken = s.signChatTokenFor(ctx, be, sess.ID, providerKeyOf(prov), sessionModelKeyFor(sess, be, prov))
-		// 本轮有 effective provider 却拿不到网关(未注入/未运行)：LLM 本该经本机网关转发
-		// 到所选供应商,此时装不上 ANTHROPIC_* / codex model_provider,子进程会**静默**
-		// 退回 CLI 自身登录态,把这段对话打到用户没选的那家上游。与 resolveBackend
-		// 对「backend 已绑 provider」那半的判定同一口径 —— 那半只看 be.LLMProviderKey,
-		// 覆盖不到「登录态 backend 上会话自己选了供应商」这条新路径(决策 6/7)。
-		// 只对真正经网关取 LLM 的后端成立,见 gatewayRoutesLLM。
-		if prov != nil && gatewayRoutesLLM(be) && (req.GatewayURL == "" || req.GatewayToken == "") {
-			return agentruntime.RunRequest{}, i18n.NewError(ctx, code.ChatBackendGatewayUnavailable)
+		var err error
+		if req.GatewayURL, req.GatewayToken, err = s.sessionGateway(ctx, sess, be, prov); err != nil {
+			return agentruntime.RunRequest{}, err
 		}
 	}
 	switch engine_profile_entity.BackendType(be.Type) {
@@ -3256,6 +3284,7 @@ func (s *chatSvc) runTurn(
 		// 审批卡可能在 attachRuntime 还没走完时就打进来,它要落进的正是这一只。
 		acc: turn.New(),
 	}
+	defer t.markOver()
 	// 远端执行:实时那一路是**预览帧**,它不在 prepared.events 上(那条流是本轮的
 	// 转录来源),要另开一条通道接住并呈现,见 preview_stream.go。
 	if _, isRemote := prepared.runner.(*remote.Runtime); isRemote {
@@ -3271,6 +3300,7 @@ func (s *chatSvc) runTurn(
 	t.live = live
 	s.activeTurns.Store(sess.ID, t)
 	defer s.activeTurns.CompareAndDelete(sess.ID, t)
+	defer s.dropLiveContextWindow(sess.ID)
 	t.attachRuntime(ctx)
 	defer t.releaseProcessHold()
 	t.initSegment(startedAt)
@@ -3628,56 +3658,6 @@ type trylockMutex struct{ mu sync.Mutex }
 var mentionXMLRe = regexp.MustCompile(`<(agent|project|device)\b[^>]*>([\s\S]*?)</(?:agent|project|device)>`)
 
 // ── helpers ──────────────────────────────────────────────────────────────────
-
-// latestAssistantModel 反向扫描，取最近一条带模型 id 的 assistant message。
-// 用于 LoadSession 解析 contextWindow——runner 上报的实际模型比 provider 静态配置准，
-// 尤其在 claudecode / codex 走 CLI 自身 login 没绑 LLMProvider 的场景。
-// 全部消息都没 Model 时返回空串。
-func latestAssistantModel(msgs []*chat_entity.Message) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
-		if m == nil || m.Role != "assistant" {
-			continue
-		}
-		if m.Model != "" {
-			return m.Model
-		}
-	}
-	return ""
-}
-
-// resolveContextWindowWithRuntime 统一解析会话当前应展示的上下文窗口（tokens）。
-// 0 由前端约定为「不展示用量条」。
-//
-// 优先级（高 → 低）：
-//  1. session.ContextWindow > 0：runner 上轮上报的 modelContextWindow（codex
-//     app-server 推送），最权威——用户在 CLI 内 /model 切换后立刻生效；
-//  2. cfg.ContextWindow > 0：解析出模型的 ContextWindow（用户在 LLMProvider 显式
-//     配置——某些 vendor 给非标准窗口、或绑精简号时表达 UI 上限的明确意图）；
-//  3. latestAssistantModel → llmcatalog.Lookup：从历史 assistant message
-//     的 Model 字段查表（claudecode CLI login / 显式 --model 都能命中）；
-//  4. cfg.ModelID → llmcatalog.Lookup：新会话还没 assistant message 时的兜底。
-//
-// cfg 是执行侧解析结果（EffectiveLLMConfig v1 seam），不再直接读 Provider 行。
-func resolveContextWindowWithRuntime(sess *chat_entity.Session, cfg *agentruntime.EffectiveLLMConfig, msgs []*chat_entity.Message) int {
-	if sess != nil && sess.ContextWindow > 0 {
-		return sess.ContextWindow
-	}
-	if cfg != nil && cfg.ContextWindow > 0 {
-		return cfg.ContextWindow
-	}
-	if model := latestAssistantModel(msgs); model != "" {
-		if info, ok := llmcatalog.Lookup(model); ok {
-			return info.ContextWindow
-		}
-	}
-	if cfg != nil {
-		if info, ok := llmcatalog.Lookup(cfg.ModelID); ok {
-			return info.ContextWindow
-		}
-	}
-	return 0
-}
 
 // ── RemoteRuntime cache (Pool-backed) ────────────────────────────────────────
 //

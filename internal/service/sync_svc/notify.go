@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // NotifyLocalChange 入队 + 当场触发一次上行（R3）。
@@ -30,6 +31,7 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		cascadeUpdates = s.cascadeLocalDelete(ctx, ch)
 	}
 	accountID, _, _, _, ok := s.account(ctx)
+	s.trackProvisional(ctx, ch)
 	// 这一行不参与**当前账号**的同步：要么没登录（R12），要么登录的是另一个账号
 	// 而它属于上一个账号（R13a）。
 	if !ok || !ch.Meta.EligibleForSync(accountID) {
@@ -119,58 +121,73 @@ func (s *service) claimAnonymousQueue(ctx context.Context, accountID int64) erro
 // 的全量快照，跨账号唯一会撞上的那个固定同步标识（agent_entity.DefaultAgentSyncID）
 // 因此已经被新账号那份覆盖、归属也已改写；认领于是自然跳过它，不会把上一个账号的
 // 那份推上去。次序反过来这条保证就没了。
-func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64) error {
+//
+// accountFirst 的类型不在这里认领，它们等下行之后（claimAccountFirst）。held 是还没裁定的
+// 暂定引擎配置（provisional.go），这一次不收。
+func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64, held []string) error {
 	for _, kind := range syncKinds {
-		rows, err := syncstate_repo.SyncState().ClaimForAccount(ctx, kind, accountID)
-		if err != nil {
-			return err
-		}
-		if len(rows) == 0 {
+		if _, ok := s.adapters[kind].(accountFirst); ok {
 			continue
 		}
-		if isBoardKind(kind) {
-			// 看板刚被并进这个账号：合并的后果要说在前面（一次性说明）。
-			s.markBoardJoinNotice(ctx)
+		var except []string
+		if kind == syncwire.KindEngineProfile {
+			except = held
 		}
-		// 同一 kind 的这些行合成一次批量写入（要求 15）：先把每一行（连同各自的
-		// 从属行）构建成队列行，凑齐整个 kind 再落库一次，而不是每行单独一次
-		// BEGIN IMMEDIATE。
-		var queueRows []*syncqueue_entity.OutboundQueueItem
-		for _, row := range rows {
-			ad := s.adapters[kind]
-			if ad == nil {
-				// 引擎没装配这一类的适配器（单机构建 / 只装了子集的测试）：这一行
-				// 入不了队，归属也不改，与 buildQueueRows 对未知 kind 的处理一致。
-				continue
-			}
-			// 基版本沿用仓储交回来的那一个：server 从没见过的行、以及刚从上一个
-			// 账号收过来的行都是 0，按 R4a 当新建处理。
-			built, err := s.buildQueueRows(ctx, accountID, LocalChange{
-				Kind: kind, Op: OpCreate,
-				Meta: syncmeta_entity.SyncMeta{
-					SyncID: row.SyncID, SyncAccountID: accountID, SyncVersion: row.Version,
-				},
-			})
-			if err != nil {
-				return err
-			}
-			queueRows = append(queueRows, built...)
-			// 本行刚拿到身份：引用它的那些行此前上过行，但引用只能写成空串——
-			// 它们在本机已经同步过，不会自己重发，这是唯一能把引用补正的机会
-			// （见 adapter.dependentsOnClaim）。
-			holders, err := ad.dependentsOnClaim(ctx, row.SyncID)
-			if err != nil {
-				return err
-			}
-			queueRows = append(queueRows, s.queueRowsForRelated(accountID, OpUpdate, holders)...)
-		}
-		if err := syncqueue_repo.OutboundQueue().CreateMany(ctx, queueRows); err != nil {
+		if _, err := s.claimKind(ctx, kind, accountID, except...); err != nil {
 			return err
 		}
-		logger.Ctx(ctx).Info("sync_svc.claimForCurrentAccount: claimed rows that did not belong to this account",
-			zap.String("kind", kind), zap.Int("count", len(rows)))
 	}
 	return nil
+}
+
+// claimKind 认领一种对象并入队，返回收进来的行数。except 里的标识这一次不收。
+func (s *service) claimKind(ctx context.Context, kind string, accountID int64, except ...string) (int, error) {
+	rows, err := syncstate_repo.SyncState().ClaimForAccount(ctx, kind, accountID, except...)
+	if err != nil || len(rows) == 0 {
+		return 0, err
+	}
+	if isBoardKind(kind) {
+		// 看板刚被并进这个账号：合并的后果要说在前面（一次性说明）。
+		s.markBoardJoinNotice(ctx)
+	}
+	// 同一 kind 的这些行合成一次批量写入（要求 15）：先把每一行（连同各自的
+	// 从属行）构建成队列行，凑齐整个 kind 再落库一次，而不是每行单独一次
+	// BEGIN IMMEDIATE。
+	var queueRows []*syncqueue_entity.OutboundQueueItem
+	for _, row := range rows {
+		ad := s.adapters[kind]
+		if ad == nil {
+			// 引擎没装配这一类的适配器（单机构建 / 只装了子集的测试）：这一行
+			// 入不了队，归属也不改，与 buildQueueRows 对未知 kind 的处理一致。
+			continue
+		}
+		// 基版本沿用仓储交回来的那一个：server 从没见过的行、以及刚从上一个
+		// 账号收过来的行都是 0，按 R4a 当新建处理。
+		built, err := s.buildQueueRows(ctx, accountID, LocalChange{
+			Kind: kind, Op: OpCreate,
+			Meta: syncmeta_entity.SyncMeta{
+				SyncID: row.SyncID, SyncAccountID: accountID, SyncVersion: row.Version,
+			},
+		})
+		if err != nil {
+			return 0, err
+		}
+		queueRows = append(queueRows, built...)
+		// 本行刚拿到身份：引用它的那些行此前上过行，但引用只能写成空串——
+		// 它们在本机已经同步过，不会自己重发，这是唯一能把引用补正的机会
+		// （见 adapter.dependentsOnClaim）。
+		holders, err := ad.dependentsOnClaim(ctx, row.SyncID)
+		if err != nil {
+			return 0, err
+		}
+		queueRows = append(queueRows, s.queueRowsForRelated(accountID, OpUpdate, holders)...)
+	}
+	if err := syncqueue_repo.OutboundQueue().CreateMany(ctx, queueRows); err != nil {
+		return 0, err
+	}
+	logger.Ctx(ctx).Info("sync_svc.claimKind: claimed rows that did not belong to this account",
+		zap.String("kind", kind), zap.Int("count", len(rows)))
+	return len(rows), nil
 }
 
 // reconcileLostTombstones 补上「本机已经软删、这条删除却从没送达过 server」的那些行

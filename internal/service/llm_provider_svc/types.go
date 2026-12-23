@@ -42,19 +42,23 @@ type ProviderItem struct {
 
 // ModelItem 一条已持久化的稳定模型（脱敏后，不含任何凭证）。
 type ModelItem struct {
-	ID            int64  `json:"id"`
-	ProviderID    int64  `json:"providerId"`
-	ProviderKey   string `json:"providerKey"`
-	ModelKey      string `json:"modelKey"`
-	ModelID       string `json:"modelId"`
-	Name          string `json:"name"`
-	ContextWindow int    `json:"contextWindow"`
-	MaxOutput     int    `json:"maxOutput"`
-	Enabled       bool   `json:"enabled"`
-	IsDefault     bool   `json:"isDefault"`
-	TextOnly      bool   `json:"textOnly"`
-	Createtime    int64  `json:"createtime"`
-	Updatetime    int64  `json:"updatetime"`
+	ID          int64  `json:"id"`
+	ProviderID  int64  `json:"providerId"`
+	ProviderKey string `json:"providerKey"`
+	ModelKey    string `json:"modelKey"`
+	ModelID     string `json:"modelId"`
+	Name        string `json:"name"`
+	// ContextWindow 是用户填的上下文窗口,0 = 留空,跟随模型资料。
+	ContextWindow int `json:"contextWindow"`
+	// CatalogContextWindow 是留空时会用的数字,取自当前的模型资料,0 = 不知道。实际会用的是
+	// ContextWindow,没填时才是它。
+	CatalogContextWindow int   `json:"catalogContextWindow"`
+	MaxOutput            int   `json:"maxOutput"`
+	Enabled              bool  `json:"enabled"`
+	IsDefault            bool  `json:"isDefault"`
+	TextOnly             bool  `json:"textOnly"`
+	Createtime           int64 `json:"createtime"`
+	Updatetime           int64 `json:"updatetime"`
 }
 
 // ReferenceCounts 一个 Provider / Model 被引擎配置 / Session / Route 引用的影响计数。
@@ -71,16 +75,19 @@ type ReferenceCounts struct {
 // 这不是展示 DTO：它携带明文 APIKey / BaseURL 供 Backend、Chat、Gateway 与远端
 // 执行使用。前端展示永远走脱敏的 ProviderItem / ModelItem，不调用 ResolveTarget。
 type ResolvedModel struct {
-	ProviderKey   string `json:"providerKey"`
-	ModelKey      string `json:"modelKey"`
-	ProviderType  string `json:"providerType"`
-	ModelID       string `json:"modelId"`
-	ContextWindow int    `json:"contextWindow"`
-	MaxOutput     int    `json:"maxOutput"`
-	TextOnly      bool   `json:"textOnly"`
-	BaseURL       string `json:"baseUrl"`
-	APIKey        string `json:"apiKey"`
-	HasAPIKey     bool   `json:"hasApiKey"`
+	ProviderKey  string `json:"providerKey"`
+	ModelKey     string `json:"modelKey"`
+	ProviderType string `json:"providerType"`
+	ModelID      string `json:"modelId"`
+	// ContextWindow 是实际会用的上下文窗口:用户填的,留空时取自模型资料
+	// (ContextWindowFollowsCatalog 为真),都没有时为 0。
+	ContextWindow               int    `json:"contextWindow"`
+	ContextWindowFollowsCatalog bool   `json:"contextWindowFollowsCatalog"`
+	MaxOutput                   int    `json:"maxOutput"`
+	TextOnly                    bool   `json:"textOnly"`
+	BaseURL                     string `json:"baseUrl"`
+	APIKey                      string `json:"apiKey"`
+	HasAPIKey                   bool   `json:"hasApiKey"`
 }
 
 // ── Provider 管理 ──
@@ -94,6 +101,7 @@ type ListProvidersResponse struct {
 }
 
 // ModelInput 创建 / 批量导入时提交的一个模型（ModelKey 由服务端 mint，不来自前端）。
+// ContextWindow 只填用户自己输入的数字，0 = 留空，跟随模型资料。
 type ModelInput struct {
 	ModelID       string `json:"modelId" binding:"required"`
 	Name          string `json:"name"`
@@ -251,6 +259,7 @@ type ModelRefCountsResponse struct {
 // ── 发现 / 目录 / 测试 ──
 
 // ModelInfo 上游 /v1/models 发现结果 + cago 内置目录补全的展示元数据（瞬时，不持久化）。
+// ContextWindow 是导入后留空会用的数字，取自模型资料，只供展示：导入时不要把它填回去。
 // 发现只是人工导入建议：本次未返回的本地模型不自动停用或删除。
 type ModelInfo struct {
 	ID            string   `json:"id"`
@@ -283,7 +292,9 @@ type LookupModelRequest struct {
 	ID string `json:"id" binding:"required"`
 }
 
-// LookupModelResponse 命中目录则 Known=true 并填充上下文 / 最大输出；未命中也返回成功，Known=false。
+// LookupModelResponse 命中目录则 Known=true 并填充厂商 / 最大输出 / 图片能力；未命中也返回成功，
+// Known=false。ContextWindow 与 Known 无关：它取自模型资料，是上下文窗口留空时会用的数字，
+// 0 = 不知道。
 type LookupModelResponse struct {
 	Known         bool   `json:"known"`
 	Vendor        string `json:"vendor"`

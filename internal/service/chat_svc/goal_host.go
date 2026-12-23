@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/goal"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
 )
 
 // 目标(codex goal)链路已迁到 chat_svc/goal;这里只留 DTO 边界与惰性装配。
@@ -142,6 +143,42 @@ func (h chatGoalHost) EffectiveLLM(
 	be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 ) (*agentruntime.EffectiveLLMConfig, error) {
 	return h.s.effectiveLLMForNonRemoteTurn(ctx, sess, be, prov)
+}
+
+func (h chatGoalHost) AttachGateway(ctx context.Context, sess *chat_entity.Session, req *agentruntime.GoalRequest) error {
+	if backendTargetsRemote(req.Backend) || !shouldSignChatGateway(req.Backend, req.Provider) {
+		return nil
+	}
+	url, token, err := h.s.sessionGateway(ctx, sess, req.Backend, req.Provider)
+	if err != nil {
+		return err
+	}
+	req.GatewayURL, req.GatewayToken = url, token
+	h.s.meterGatewayUsage(ctx, sess, req.Backend, goalSpender(ctx, sess, *req))
+	return nil
+}
+
+// FollowGoal 订阅进程在轮次之间花掉的用量。远端执行的不走:那台 agentred 自己订阅。
+func (h chatGoalHost) FollowGoal(
+	ctx context.Context, sess *chat_entity.Session, runner agentruntime.GoalController,
+	req agentruntime.GoalRequest, g *agentruntime.Goal,
+) {
+	src, ok := runner.(agentruntime.SubagentActivitySource)
+	if !ok || g == nil || g.ProcessID == 0 {
+		return
+	}
+	by := userTurnAttribution(sess, req.Backend, goalSpender(ctx, sess, req))
+	h.s.startSubagentActivityWatcher(sess.ID, g.ProcessID, req.Backend, src, &by)
+}
+
+// goalSpender 是目标自己开的轮次花掉的 token 记在谁名下,写成 userTurnAttribution 认的样子。
+func goalSpender(ctx context.Context, sess *chat_entity.Session, req agentruntime.GoalRequest) agentruntime.RunRequest {
+	// 失败已由 projectsync 记日志;项目标识留空。
+	projectSyncID, _ := projectsync.OfSession(ctx, sess)
+	return agentruntime.RunRequest{
+		Backend: req.Backend, AgentSyncID: req.AgentSyncID, ProjectSyncID: projectSyncID,
+		Provider: req.Provider, Effective: req.Effective, GatewayToken: req.GatewayToken,
+	}
 }
 
 func (h chatGoalHost) ResolveSessionCwd(

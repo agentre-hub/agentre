@@ -21,6 +21,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo/mock_usage_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -37,6 +39,7 @@ type transcriptStoreFixture struct {
 	sessions  *mock_session_repo.MockSessionRepo
 	messages  *mock_transcript_repo.MockMessageRepo
 	frameSeqs *mock_transcript_repo.MockFrameSeqRepo
+	usage     *mock_usage_repo.MockUsageRepo
 	store     transcriptStore
 	purger    transcriptPurger
 }
@@ -58,9 +61,12 @@ func setupTranscriptStoreTest(t *testing.T) (context.Context, *transcriptStoreFi
 		sessions:  mock_session_repo.NewMockSessionRepo(ctrl),
 		messages:  mock_transcript_repo.NewMockMessageRepo(ctrl),
 		frameSeqs: mock_transcript_repo.NewMockFrameSeqRepo(ctrl),
+		usage:     mock_usage_repo.NewMockUsageRepo(ctrl),
 	}
 	prevSession, prevMessage, prevFrameSeq := session_repo.Session(), transcript_repo.Message(), transcript_repo.FrameSeq()
+	prevUsage := usage_repo.Usage()
 	t.Cleanup(func() {
+		usage_repo.RegisterUsage(prevUsage)
 		session_repo.RegisterSession(prevSession)
 		transcript_repo.RegisterMessage(prevMessage)
 		transcript_repo.RegisterFrameSeq(prevFrameSeq)
@@ -68,6 +74,8 @@ func setupTranscriptStoreTest(t *testing.T) (context.Context, *transcriptStoreFi
 	session_repo.RegisterSession(f.sessions)
 	transcript_repo.RegisterMessage(f.messages)
 	transcript_repo.RegisterFrameSeq(f.frameSeqs)
+	usage_repo.RegisterUsage(f.usage)
+	f.usage.EXPECT().ListAfter(gomock.Any(), storeTestConversationID, int64(0)).Return(nil, nil).AnyTimes()
 	f.store, f.purger = newTestTranscriptPorts(gdb)
 
 	f.sessions.EXPECT().LocalID(gomock.Any(), storeTestConversationID).Return(storeTestSessionID, nil).AnyTimes()
