@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/goal"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
 )
 
 // 目标(codex goal)链路已迁到 chat_svc/goal;这里只留 DTO 边界与惰性装配。
@@ -142,6 +143,24 @@ func (h chatGoalHost) EffectiveLLM(
 	be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 ) (*agentruntime.EffectiveLLMConfig, error) {
 	return h.s.effectiveLLMForNonRemoteTurn(ctx, sess, be, prov)
+}
+
+func (h chatGoalHost) AttachGateway(ctx context.Context, sess *chat_entity.Session, req *agentruntime.GoalRequest) error {
+	if backendTargetsRemote(req.Backend) || !shouldSignChatGateway(req.Backend, req.Provider) {
+		return nil
+	}
+	url, token, err := h.s.sessionGateway(ctx, sess, req.Backend, req.Provider)
+	if err != nil {
+		return err
+	}
+	req.GatewayURL, req.GatewayToken = url, token
+	// 失败已由 projectsync 记日志;项目标识留空。
+	projectSyncID, _ := projectsync.OfSession(ctx, sess)
+	h.s.meterGatewayUsage(ctx, sess, req.Backend, agentruntime.RunRequest{
+		AgentSyncID: req.AgentSyncID, ProjectSyncID: projectSyncID,
+		Provider: req.Provider, Effective: req.Effective, GatewayToken: token,
+	})
+	return nil
 }
 
 func (h chatGoalHost) ResolveSessionCwd(

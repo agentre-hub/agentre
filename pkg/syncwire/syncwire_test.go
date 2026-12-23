@@ -74,6 +74,7 @@ func TestKinds_GivenTheVocabulary_ThenMembershipIsStatedOnce(t *testing.T) {
 		syncwire.KindAutomation,
 		syncwire.KindMemory,
 		syncwire.KindLLMProvider,
+		syncwire.KindModelPrice,
 		syncwire.KindLabel,
 		syncwire.KindIssue,
 		syncwire.KindIssueLabel,

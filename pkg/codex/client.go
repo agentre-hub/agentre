@@ -110,6 +110,7 @@ func (c *Client) StreamInput(ctx context.Context, input []UserInput, opts ...Run
 		cleanup()
 		return nil, errors.New("codex: turn/start response missing id")
 	}
+	app.usage.setModel(thread.ThreadID, spec.turnModel)
 	stream := c.newStream(app, thread.ThreadID, turn.Turn.ID, "")
 	// The stream is intentionally scoped to the caller's context so cancellation interrupts the active turn.
 	go stream.drain(ctx) //nolint:gosec // G118: request context defines this goroutine's lifecycle.
@@ -256,6 +257,7 @@ func (s *Session) StreamInput(ctx context.Context, input []UserInput, opts ...Ru
 		s.model = spec.turnModel
 	}
 	s.mu.Unlock()
+	s.app.usage.setModel(thread.ThreadID, spec.turnModel)
 	stream := s.client.newStream(s.app, thread.ThreadID, turn.Turn.ID, "")
 	stream.closeAppOnDrain = false
 	stream.history = s.history

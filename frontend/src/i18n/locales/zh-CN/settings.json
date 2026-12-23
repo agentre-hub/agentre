@@ -203,7 +203,11 @@
       "settings": "设置",
       "skillsTools": "技能 / 工具",
       "sync": "同步",
+      "usage": "用量",
       "versionLogs": "版本 & 更新"
+    },
+    "usage": {
+      "writeFailed": "本机数据没有写成，可以再试一次。"
     },
     "underConstruction": {
       "mcpServers": {

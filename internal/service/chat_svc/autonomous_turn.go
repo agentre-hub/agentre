@@ -74,7 +74,7 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 	if err != nil || sess == nil {
 		logger.Ctx(ctx).Warn("chat_svc: driveAutonomousTurn load session failed; draining events",
 			zap.Int64("sessionId", sessionID), zap.Error(err))
-		drainAndDiscard(at.Events)
+		s.drainKeepingUsage(ctx, sessionID, be, at.ProcessID, at.Events, nil)
 		return
 	}
 	if s.refuseAutonomousTurnWhileShuttingDown(ctx, sess, be, at) {
@@ -91,8 +91,13 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		previews = ch
 	}
 
-	// 先读首条事件:是 user_message 标记就把它剥出来,在事务里先落一行 user 消息。
+	// 先读首条事件:是 user_message 标记就把它剥出来,在事务里先落一行 user 消息。用量上报
+	// 不是这一轮的内容,当场记账、接着读。
+	usage := s.processTurnUsage(sess, be, at.ProcessID, nil)
 	first, hasFirst := <-at.Events
+	for hasFirst && usage.take(ctx, first) {
+		first, hasFirst = <-at.Events
+	}
 	var prelude *agentruntime.UserMessageEvent
 	if hasFirst {
 		if um, ok := first.(agentruntime.UserMessageEvent); ok {
@@ -106,6 +111,7 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		be:        be,
 		at:        at,
 		sess:      sess,
+		usage:     usage,
 		first:     first,
 		hasFirst:  hasFirst,
 		prelude:   prelude,
@@ -122,6 +128,7 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 	if !t.lazy && !t.open(ctx) {
 		return
 	}
+	defer s.dropLiveContextWindow(sessionID)
 	t.consumeEvents(ctx)
 	t.finalize(ctx)
 }
@@ -142,7 +149,7 @@ func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
 		zap.Int64("sessionId", sess.ID), zap.String("trigger", at.Trigger))
 	t := &autonomousTurnRun{svc: s, sessionID: sess.ID, be: be, at: at, sess: sess, completedRef: completedTaskRef(at)}
 	t.settleCompletedTask(ctx)
-	drainAndDiscard(at.Events)
+	s.processTurnUsage(sess, be, at.ProcessID, nil).drain(ctx, at.Events)
 	return true
 }
 
@@ -171,13 +178,14 @@ func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
 // (spec:「失败处置本身不得抛出或阻塞 watcher goroutine」)。
 func (s *chatSvc) failAutonomousTurnPersist(
 	ctx context.Context,
-	sessionID int64,
 	sess *chat_entity.Session,
 	be *engine_profile_entity.Backend,
 	persistErr error,
+	usage *turnUsage,
 	events <-chan agentruntime.Event,
 	turnToken uint64,
 ) {
+	sessionID := sess.ID
 	// 1. 会话翻 error 并持久化;这次写失败只记日志,不重试。
 	sess.AgentStatus = "error"
 	sess.NeedsAttention = false
@@ -202,16 +210,8 @@ func (s *chatSvc) failAutonomousTurnPersist(
 	// 否则 stale no-op —— drain 完成后即使新轮已起,迟到的中断也不会杀掉新轮。
 	go func() { _, _ = s.requestRuntimeAbort(ctx, be, sessionID, turnToken) }()
 
-	// 4. Hard invariant:抽干事件 channel,别让 Session reader 阻塞。
-	drainAndDiscard(events)
-}
-
-// drainAndDiscard 把事件 channel 抽干丢弃。关键不是丢内容,而是别让底层
-// Session reader 因为出口 channel 没人 drain 而阻塞(活跃槽位不释放 → 后续用户
-// turn 卡死)。失败路径用它兜底。
-func drainAndDiscard(events <-chan agentruntime.Event) {
-	for range events { //nolint:revive // 故意抽干丢弃
-	}
+	// 4. Hard invariant:抽干事件 channel,别让 Session reader 阻塞。内容丢了,花掉的 token 照记。
+	usage.drain(ctx, events)
 }
 
 // enterAutonomousTurn 登记「这个会话此刻有一轮自主续轮在跑」，交回撤销函数。按计数登记：

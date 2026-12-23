@@ -63,6 +63,8 @@ var requiredPayloadFields = map[string][]string{
 		"enabled", "schedule_enabled", "schedule_timezone", "webhook_enabled", "source_enabled",
 		"execution_device_fingerprint", "session_device_fingerprint",
 	},
+	// 自定义单价：空的 provider_key 是「未绑定供应商」，缺席不是；缺了输入或输出会被读成 0 元。
+	KindModelPrice:     {"provider_key", "name", "input", "output"},
 	KindLLMProvider:    {"reach", "reach.mode"},
 	KindReview:         {"project_sync_id", "status"},
 	KindReviewActivity: {"review_sync_id", "kind"},

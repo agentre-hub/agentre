@@ -239,7 +239,7 @@ export function createEngineSettingsBridge(
     const modelId = request.id?.trim();
     const found = modelId ? await ports().lookupModel?.(modelId) : undefined;
     return {
-      known: Boolean(found),
+      known: Boolean(found) && found?.known !== false,
       vendor: found?.name ?? "",
       contextWindow: found?.contextWindow ?? 0,
       maxOutput: found?.maxOutput ?? 0,

@@ -39,7 +39,8 @@ type CLIDeps struct {
 	// 的 Test）没有会话概念，只按 backend 自身绑定探测，继续只传 Token/GatewayURL 即可，
 	// 不必每处都重复解析一遍 effective provider。
 	ProviderKey string
-	// ContextWindow 是本轮解析出模型配置的上下文窗口(tokens),0 = 未配置。
+	// ContextWindow 是本轮供应商模型的上下文窗口(tokens):用户填的,留空时取自模型资料;
+	// 0 = 没绑供应商,或不知道。
 	// 只用于 claudecode:CLI 不认识的模型名一律按 200k 自动压缩,
 	// CLAUDE_CODE_MAX_CONTEXT_TOKENS 是告诉它真实窗口的唯一入口。
 	ContextWindow int
@@ -66,7 +67,7 @@ type CLIDeps struct {
 //     二者皆空才是真正的 CLI 登录态。有 effective provider 时确实希望 claude CLI 把
 //     LLM 请求路由到 gateway，gateway 按 model_routes 转发到对应 provider；CLI 登录
 //     模式留空，让 claude 自身 OAuth 直连 anthropic.com。
-//   - **CLAUDE_CODE_MAX_CONTEXT_TOKENS**：deps.ContextWindow > 0 时设置，让 CLI 按配置的
+//   - **CLAUDE_CODE_MAX_CONTEXT_TOKENS**：deps.ContextWindow > 0 时设置，让 CLI 按这个
 //     窗口而不是默认 200k 自动压缩；排在 env_json 之前，用户显式写的值优先；
 //   - 用户自定义 env_json 追加（保留键已被 entity.Check 拒入）；
 //   - 如果 backend.model_routes 含 OPUS/SONNET/HAIKU，注入 ANTHROPIC_DEFAULT_*_MODEL = alias 字符串

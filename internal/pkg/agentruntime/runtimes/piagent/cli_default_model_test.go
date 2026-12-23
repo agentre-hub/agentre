@@ -162,6 +162,23 @@ func TestPiLaunchArgsCLIModel(t *testing.T) {
 
 // TestLaunchIdentityCLIModel 锁住决策 6：CLI 登录态下 CLI 模型靠 set_model 热切换，
 // 不进启动身份（换模型不逐出进程）；绑了供应商时模型仍是 --model 启动参数，照旧进身份。
+// 窗口写进 Pi 的模型配置,只在启动时给:配置改了或模型资料更新了,下一轮必须换一个进程,自动
+// 压缩才按新值。没绑供应商的 Pi 不从 Agentre 拿窗口,不受影响。
+func TestLaunchIdentity_GivenTheContextWindowChanges_ThenOnlyABoundProcessIsReplaced(t *testing.T) {
+	identity := func(providerKey string, window int) string {
+		return launchIdentity(agentruntime.RunRequest{
+			Backend:   &engine_profile_entity.Backend{},
+			Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: providerKey, ModelID: "m", ContextWindow: window},
+		}, "/work")
+	}
+	if identity("pk", 200_000) == identity("pk", 1_000_000) {
+		t.Error("绑了供应商、窗口变了,却复用旧进程")
+	}
+	if identity("", 200_000) != identity("", 1_000_000) {
+		t.Error("没绑供应商的进程不该因此重启")
+	}
+}
+
 func TestLaunchIdentityCLIModel(t *testing.T) {
 	Convey("Given 两轮之间只有 CLI 模型选择不同", t, func() {
 		backend := piBackend("")

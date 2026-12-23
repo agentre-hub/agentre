@@ -249,6 +249,15 @@ Row-state and icon colors for the lists and the icon rail that sit on the frame.
 
 `chart-1…5` are defined in `oklch` for data viz (distinct light/dark values). Use `bg-chart-N` / `text-chart-N`; reserve them for charts, not general UI.
 
+The usage page's stacked bars ([`usage/stacked-bars.tsx`](../frontend/packages/agentre-ui/src/usage/stacked-bars.tsx)) use a fixed pair per chart instead, with `primary` (§3.2) always at the bottom: main thread and sub-agents in the token trend, provider charges and usage without a linked provider in the bill.
+
+| Token / class | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `usage-subagent` | `#c2741f` | `#c9762a` | The sub-agent half of a usage bar and its legend swatch (`fill-usage-subagent` / `bg-usage-subagent`) |
+| `usage-unbound` | `#5d91c2` | `#4173a2` | The "No linked provider" part of a daily-cost bar and its legend swatch (`fill-usage-unbound` / `bg-usage-unbound`): a quieter step of the same blue, because it is an estimate and not a charge |
+
+These are pairs, not a palette: changing `primary` or either token means checking both pairs, and the two tokens never stand in for each other. [`tokens.test.ts`](../frontend/packages/agentre-ui/src/tokens.test.ts) guards their contrast on the filled card (≥ 3) and their separation under protan, deutan and tritan vision. Color is never the only cue — a 2px gap splits the two halves, and the legend and tooltip name them.
+
 ### 3.10 Scrollbar
 
 The scrollbar auto-hides via a CSS variable rather than a class (a WKWebView repaint quirk — see §7).

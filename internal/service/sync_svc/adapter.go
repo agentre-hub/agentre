@@ -106,6 +106,7 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&automationAdapter{},
 		&memoryAdapter{},
 		&llmProviderAdapter{},
+		&modelPriceAdapter{},
 		&labelAdapter{},
 		&issueAdapter{},
 		&issueLabelAdapter{},

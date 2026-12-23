@@ -13,6 +13,7 @@ import { Input } from "../../ui/input";
 import { RadioGroup, RadioGroupItem } from "../../ui/radio-group";
 
 import { LlmModelLogo } from "../ai-brand-logo";
+import { contextWindowPlaceholder } from "./context-window-placeholder";
 import { ImageInputToggle } from "./image-input-mark";
 import { providerTypeMeta } from "./index";
 import type { ProviderFormValues } from "./use-provider-form";
@@ -32,6 +33,8 @@ export interface ProviderModelRowsProps {
     index: number,
     patch: Partial<ProviderFormValues["models"][number]>,
   ): void;
+  /** 模型 ID 编辑完，去查它留空时会用的长度。 */
+  onLookupContextWindow(index: number): void;
 }
 
 export function ProviderModelRows({
@@ -46,6 +49,7 @@ export function ProviderModelRows({
   onAddModel,
   onRemoveModel,
   onUpdateModel,
+  onLookupContextWindow,
 }: ProviderModelRowsProps) {
   const { t } = useTranslation();
 
@@ -150,8 +154,10 @@ export function ProviderModelRows({
                   onChange={(e) =>
                     onUpdateModel(index, {
                       modelId: e.currentTarget.value,
+                      catalogContextWindow: undefined,
                     })
                   }
+                  onBlur={() => onLookupContextWindow(index)}
                   className="h-8 min-w-0 flex-1 font-mono text-xs"
                   aria-labelledby={modelIdLabelId}
                 />
@@ -170,7 +176,10 @@ export function ProviderModelRows({
                       step={1}
                       inputMode="numeric"
                       value={row.contextWindow || ""}
-                      placeholder={t("llmProviders.fields.ctxShort")}
+                      placeholder={contextWindowPlaceholder(
+                        row.catalogContextWindow,
+                        t("llmProviders.fields.ctxShort"),
+                      )}
                       onChange={(e) => {
                         const n = parseInt(e.currentTarget.value, 10);
                         onUpdateModel(index, {

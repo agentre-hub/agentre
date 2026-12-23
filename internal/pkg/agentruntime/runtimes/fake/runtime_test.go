@@ -52,7 +52,7 @@ func TestRun_EchoesPromptThenDone(t *testing.T) {
 	assert.True(t, sawDone)
 	assert.Equal(t, "e2e-fake-42", result.ProviderSessionID)
 	assert.Equal(t, "e2e-fake-model", result.Model)
-	// 上报上下文窗口,否则 chat_svc 的 resolveContextWindowWithRuntime 拿不到值
+	// 上报上下文窗口,否则 chat_svc 的 resolveContextWindow 拿不到值
 	// (fake 的 model 不在 llmcatalog 里),session.ContextWindow 留 0,
 	// 前端底栏的 ContextMeter 因 max==0 整块不渲染。取 1M 顺带覆盖 formatTokens 的 M 档。
 	assert.Equal(t, ContextWindowTokens, result.ContextWindow)

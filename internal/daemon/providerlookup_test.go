@@ -8,7 +8,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
+	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/usagekit"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 
 	"github.com/stretchr/testify/assert"
@@ -178,6 +180,28 @@ func TestProviderLookup_ResolveModel(t *testing.T) {
 		assert.Equal(t, 200000, def.ContextWindow)
 		assert.Equal(t, 8192, def.MaxOutput)
 		assert.False(t, def.TextOnly)
+	})
+
+	// 目录里留空 = 跟随模型资料:这台 agentred 替别的对端跑的会话,用它自己当前的那一份。
+	t.Run("model left empty follows this agentred's current catalog", func(t *testing.T) {
+		was := llmcatalog.Default().Current()
+		t.Cleanup(func() { llmcatalog.Default().Replace(was) })
+		st.Mutate(func(s *state.State) {
+			s.LLMProviders["prov-follow"] = state.LLMProviderMeta{
+				Name: "follow", Type: "anthropic", DefaultModelKey: "m",
+				Models: []state.LLMModelMeta{{ModelKey: "m", ModelID: "glm-5.4", Enabled: true}},
+			}
+		})
+		for _, length := range []int{1_000_000, 750_000} {
+			llmcatalog.Default().Replace(usagekit.Catalog{Models: []usagekit.ModelEntry{{Name: "glm-5.4", ContextLength: length}}})
+			eff, err := lookup.ResolveModel(ctx, "prov-follow", "")
+			require.NoError(t, err)
+			assert.Equal(t, length, eff.ContextWindow)
+			assert.True(t, eff.ContextWindowFollowsCatalog)
+		}
+		filled, err := lookup.ResolveModel(ctx, key, "model-opus")
+		require.NoError(t, err)
+		assert.False(t, filled.ContextWindowFollowsCatalog, "用户填的不算取自资料")
 	})
 
 	t.Run("model without metadata resolves to zero", func(t *testing.T) {

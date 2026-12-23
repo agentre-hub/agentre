@@ -730,6 +730,7 @@ func setupRuntimeTest(t *testing.T, rt agentruntime.Runtime) (
 	t.Cleanup(ctrl.Finish)
 	notif := newRecordingOutbound()
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
+	gw.EXPECT().MeterUsage(gomock.Any(), gomock.Any()).Return(true).AnyTimes()
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
@@ -1144,32 +1145,32 @@ func TestRuntime_GoalWithProviderUsesDaemonProviderAndGateway(t *testing.T) {
 		ProviderKey: "provider-key",
 		Type:        string(llm_provider_entity.TypeOpenAIResponse),
 		Status:      consts.ACTIVE,
-	}, nil)
-	lookup.EXPECT().ResolveModel(ctx, "provider-key", "").Return(handlers.EffectiveModel{ModelKey: "", ModelID: "gpt-5-codex"}, nil)
-	gw.EXPECT().URL().Return("http://127.0.0.1:12345")
-	gw.EXPECT().IssueToken(ctx, gomock.Any(), time.Hour).DoAndReturn(
-		func(_ context.Context, got *engine_profile_entity.Backend, _ time.Duration) (string, error) {
-			assert.Equal(t, string(engine_profile_entity.TypeCodex), got.Type)
-			assert.Equal(t, "provider-key", got.LLMProviderKey)
-			return "goal-token", nil
-		})
-	gw.EXPECT().RevokeToken("goal-token")
+	}, nil).Times(2)
+	lookup.EXPECT().ResolveModel(ctx, "provider-key", "").Return(handlers.EffectiveModel{ModelKey: "", ModelID: "gpt-5-codex"}, nil).Times(2)
+	gw.EXPECT().URL().Return("http://127.0.0.1:12345").Times(2)
+	// 会话的常驻 token(ttl=0),与 turn 共用:goal 起的进程会留给后面的轮次,token 不能随这次调用
+	// 作废 —— 没有 RevokeToken 期望,撤销即失败。
+	gw.EXPECT().IssueTokenFor(ctx, gomock.Any(), "provider-key", "", time.Duration(0)).Return("session-token", nil).Times(1)
+	gw.EXPECT().SetTokenTarget("session-token", "provider-key", "").Return("provider-key", true).AnyTimes()
 
-	_, err := h.GetGoal(ctx, &agentrewire.RuntimeGoalRequest{
-		ConversationId:    convID(42),
-		AgentId:           7,
-		ProviderSessionId: "thread-goal",
-		EngineProfile:     engineProfileProto(t, be), CliPath: be.CLIPath,
-	})
-	require.NoError(t, err)
-	require.Len(t, rt.getGoalCalls, 1)
+	for range 2 {
+		_, err := h.GetGoal(ctx, &agentrewire.RuntimeGoalRequest{
+			ConversationId:    convID(42),
+			AgentId:           7,
+			ProviderSessionId: "thread-goal",
+			EngineProfile:     engineProfileProto(t, be), CliPath: be.CLIPath,
+		})
+		require.NoError(t, err)
+	}
+	require.Len(t, rt.getGoalCalls, 2)
+	assert.Equal(t, "session-token", rt.getGoalCalls[1].req.GatewayToken)
 	req := rt.getGoalCalls[0].req
 	require.NotNil(t, req.Provider)
 	assert.Equal(t, "provider-key", req.Provider.ProviderKey)
 	require.NotNil(t, req.Effective)
 	assert.Equal(t, "gpt-5-codex", req.Effective.ModelID)
 	assert.Equal(t, "http://127.0.0.1:12345", req.GatewayURL)
-	assert.Equal(t, "goal-token", req.GatewayToken)
+	assert.Equal(t, "session-token", req.GatewayToken)
 }
 
 func TestRuntime_GoalMissingBackendReturnsNoActiveTurn(t *testing.T) {
@@ -1985,6 +1986,54 @@ func TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField(t *testing.T) {
 		HasAPIKey:        true,
 	})
 	assert.Equal(t, desktop, rt.runReqs[0].req.Effective, "daemon 与桌面必须逐字段相同")
+}
+
+// 桌面端派来的一轮:桌面端解析出的上下文长度优先于这台机器自己目录里的那个 —— 两台机器的模型
+// 资料可以不是同一份。没带数字(别的对端)就用自己的;改按 agent 绑定执行时,桌面端那个数字说的
+// 是另一家的模型,同样用自己的。
+func TestRuntime_Run_ContextWindowTheDesktopResolvedWins(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sent, want  int
+		sessionGone bool
+	}{
+		"桌面端带了数字":       {sent: 1_000_000, want: 1_000_000},
+		"没带就用自己的":       {want: 200_000},
+		"供应商回退后不套用那个数字": {sent: 1_000_000, sessionGone: true, want: 200_000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := &fullRT{}
+			rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+				ch := make(chan agentruntime.Event)
+				close(ch)
+				return ch, &agentruntime.RunResult{}, nil
+			}
+			ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
+			key := "pk"
+			if tc.sessionGone {
+				key = "gone"
+				lookup.EXPECT().FindByKey(ctx, "gone").Return(nil, errors.New("not configured"))
+			}
+			lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
+				ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
+			}, nil)
+			lookup.EXPECT().ResolveModel(ctx, "pk", "").Return(handlers.EffectiveModel{
+				ModelKey: "m", ModelID: "glm-5.4", ContextWindow: 200_000, ContextWindowFollowsCatalog: true,
+			}, nil)
+			gw.EXPECT().URL().Return("").AnyTimes()
+			be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode), LLMProviderKey: "pk",
+			}}
+
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+				EngineProfile: engineProfileProto(t, be), ConversationId: convID(42),
+				LlmProviderKey: key, ContextWindow: int32(tc.sent),
+			})
+			require.NoError(t, err)
+			require.Len(t, rt.runReqs, 1)
+			assert.Equal(t, tc.want, rt.runReqs[0].req.Effective.ContextWindow)
+			assert.True(t, rt.runReqs[0].req.Effective.ContextWindowFollowsCatalog)
+		})
+	}
 }
 
 func TestRuntime_Run_RuntimeReturnsErr_RevokesToken(t *testing.T) {
@@ -4354,8 +4403,7 @@ func TestRuntime_Goal_FixedModel_Resolves(t *testing.T) {
 	lookup.EXPECT().ResolveModel(ctx, "provider-key", "model-fixed").Return(
 		handlers.EffectiveModel{ModelKey: "model-fixed", ModelID: "gpt-5-codex"}, nil)
 	gw.EXPECT().URL().Return("http://127.0.0.1:12345")
-	gw.EXPECT().IssueToken(ctx, gomock.Any(), time.Hour).Return("goal-token", nil)
-	gw.EXPECT().RevokeToken("goal-token")
+	gw.EXPECT().IssueTokenFor(ctx, gomock.Any(), "provider-key", "model-fixed", time.Duration(0)).Return("session-token", nil)
 
 	_, err := h.GetGoal(ctx, &agentrewire.RuntimeGoalRequest{
 		ConversationId:    convID(42),
@@ -4426,6 +4474,7 @@ func setupRuntimeTestWithAccountBackend(t *testing.T, rt agentruntime.Runtime, a
 	t.Cleanup(ctrl.Finish)
 	notif := newRecordingOutbound()
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
+	gw.EXPECT().MeterUsage(gomock.Any(), gomock.Any()).Return(true).AnyTimes()
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{

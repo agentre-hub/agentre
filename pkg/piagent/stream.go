@@ -792,18 +792,26 @@ func (s *Stream) recordAssistantMessage(msg *assistantMessage) {
 	u := usageFromMessage(msg)
 	contextWindow := s.contextWindow
 	hasUsage := u.PromptTokens > 0 || u.CompletionTokens > 0
-	if hasUsage && s.usageRecorded[assistantMessageKey(msg)] {
+	// 只有缓存读写的调用也花了钱,要记账,但不当作上下文占用的快照。
+	cacheOnly := !hasUsage && (u.CachedTokens > 0 || u.CacheCreationTokens > 0)
+	if (hasUsage || cacheOnly) && s.usageRecorded[assistantMessageKey(msg)] {
 		s.mu.Unlock()
 		return
 	}
-	if hasUsage {
-		s.usageObserved = true
+	if hasUsage || cacheOnly {
+		s.usageObserved = s.usageObserved || hasUsage
 		if s.usageRecorded == nil {
 			s.usageRecorded = map[string]bool{}
 		}
 		s.usageRecorded[assistantMessageKey(msg)] = true
 	}
 	s.mu.Unlock()
+	if cacheOnly {
+		s.emit(Event{
+			Kind: EventCacheOnlyUsage, Usage: u, Model: msg.Model,
+			CallID: assistantMessageKey(msg), CacheWrite1h: msg.Usage.CacheWrite1h,
+		})
+	}
 	if hasUsage {
 		// The standalone event becomes the runtime's ContextWindowUpdated; usage carries
 		// the same denominator atomically. Both repeat at each API-call boundary so a
@@ -811,7 +819,10 @@ func (s *Stream) recordAssistantMessage(msg *assistantMessage) {
 		if contextWindow > 0 {
 			s.emit(Event{Kind: EventContextWindow, ContextWindow: contextWindow})
 		}
-		s.emit(Event{Kind: EventUsage, Usage: u, Model: msg.Model, ContextWindow: contextWindow})
+		s.emit(Event{
+			Kind: EventUsage, Usage: u, Model: msg.Model, ContextWindow: contextWindow,
+			CallID: assistantMessageKey(msg), CacheWrite1h: msg.Usage.CacheWrite1h,
+		})
 	}
 }
 

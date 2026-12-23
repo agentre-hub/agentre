@@ -11,6 +11,8 @@ package activityrollup
 import (
 	"sort"
 	"time"
+
+	"github.com/agentre-hub/agentre/pkg/usagekit"
 )
 
 // dayLayout 是日界的字面形式。它同时是上报、落库与热力图格子的键。
@@ -49,6 +51,55 @@ type Bucket struct {
 	ModelKey      string
 	ProjectSyncID string
 	SessionCount  int32
+}
+
+// UsageQuery 是一次用量取数:服务端给的下界与时区,加上它已经取到账本的哪一笔。各字段
+// 与线格式 UsageRollupRequest 一一对应。
+type UsageQuery struct {
+	SinceDay      string
+	TimeZone      string
+	AfterRecordID int64
+	// ThroughRecordID / PageFromDay 只在第二页起有值:第一页的游标,与上一页给出的续取日。
+	ThroughRecordID int64
+	PageFromDay     string
+}
+
+// UsageAnswer 是一次取数的答复(分页之前)。
+type UsageAnswer struct {
+	// Buckets 是 FromDay 起(分页时从续取日起)每一天的完整合计。
+	Buckets []usagekit.Bucket
+	// RecordCursor 是这份答复截止到账本的哪一笔。
+	RecordCursor int64
+	// FromDay 是整份答复覆盖的第一天,空串表示全部。
+	FromDay string
+	// Unchanged 表示游标之后没有要替换的内容。
+	Unchanged bool
+}
+
+// Location 把调用方给的 IANA 时区名折成日界用的时区;空串与解不开的名字落回 UTC ——
+// 整份统计因为一个时区名失败,是拿用户的数据去赌一件无关的事。
+func Location(timeZone string) *time.Location {
+	if timeZone == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(timeZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// Day 是毫秒时刻在 loc 里的日期("YYYY-MM-DD")。
+func Day(ms int64, loc *time.Location) string { return time.UnixMilli(ms).In(loc).Format(dayLayout) }
+
+// DayStartMillis 把 "YYYY-MM-DD" 这个下界折成 loc 当天零点的毫秒时刻;空串与解不动的
+// 日期给 0(不设下界):少读会让统计凭空少一段,多读只是慢一点。
+func DayStartMillis(day string, loc *time.Location) int64 {
+	parsed, err := time.ParseInLocation(dayLayout, day, loc)
+	if err != nil {
+		return 0
+	}
+	return parsed.UnixMilli()
 }
 
 // Aggregate 把 items 压成按 (天 × 维度组合) 的计数。

@@ -203,7 +203,11 @@
       "settings": "Settings",
       "skillsTools": "Skills / Tools",
       "sync": "Sync",
+      "usage": "Usage",
       "versionLogs": "Version & Updates"
+    },
+    "usage": {
+      "writeFailed": "The local data couldn't be written. Try again."
     },
     "underConstruction": {
       "mcpServers": {

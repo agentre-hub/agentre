@@ -7,6 +7,7 @@ import (
 	"github.com/cago-frame/agents/provider"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -307,12 +308,76 @@ type UsageUpdate struct {
 	ContextWindow    int
 }
 
-// ContextWindowUpdated runtime 探到模型实际可用窗口大小变化时 emit。
-// Codex 读 app-server modelContextWindow；Claude Code 用模型 id 查 llmcatalog；
+// UsageReported 后端报出一笔或几笔已经花掉的 token,供宿主记账(usage_svc)。
+//
+// 它与 UsageUpdate 是两件事,刻意分成两个事件:UsageUpdate 说的是「模型此刻看到多大的
+// 上下文」,是可以丢的预览、每条消息投影成一帧;这里说的是「花了多少」,一笔都不能丢,
+// 而且子代理、ACP、累计值结算这些来源根本没有对应的上下文占用可报。
+//
+// 消费口径:宿主在事件循环入口就把它取走,**不进** dispatcher、不推界面、不当预览帧发给
+// 对端。它没有 EventKind,也过不了 wire:执行方先把它入账,再以 UsageRecorded 逐笔转发。
+type UsageReported struct{ Entries []usage.Entry }
+
+// UsageRecorded 是执行端账本里的一笔,原样转给发起会话的那台机器。
+//
+// 它只以带序号的持久帧出现:断线时补得回来,重放时带同一个去重标识。时刻、归属与由谁上报
+// 都在执行端记账那一刻定下,收到的一侧照抄,不补时间、不重新结算。收到的一侧同样在事件入口
+// 取走它,不进 dispatcher、不影响任何显示。
+type UsageRecorded struct {
+	// Entry 是已经结算过的一笔,Reading 恒为 nil。
+	Entry usage.Entry
+	// RecordedAtMs 是执行端入账的时刻(毫秒),决定这一笔算在哪一天。
+	RecordedAtMs  int64
+	AgentSyncID   string
+	ProjectSyncID string
+	BackendType   string
+	ProviderKey   string
+	// ReportedBy 是向账号上报这一笔的执行端;空 = 由发起会话的桌面端上报。
+	ReportedBy devicefp.Carrier
+}
+
+// UsageLaneState 是一条线(主线或子代理)的用量上报状态。
+type UsageLaneState string
+
+const (
+	// UsageLaneReported 已接入:逐笔发 UsageReported,并通过 runtimes/usagetest 的契约用例。
+	UsageLaneReported UsageLaneState = "reported"
+	// UsageLaneNotReported 明确不上报:后端给不出,或并在另一条线里分不开。Reason 说明为什么。
+	UsageLaneNotReported UsageLaneState = "not_reported"
+)
+
+// UsageLane 是一条线的声明;State 不是 UsageLaneReported 时 Reason 必填。
+type UsageLane struct {
+	State  UsageLaneState
+	Reason string
+}
+
+// UsageReporting 是一个 runtime 对用量上报的声明。
+type UsageReporting struct {
+	Main     UsageLane
+	Subagent UsageLane
+}
+
+// UsageReporter 由每个注册的 runtime 实现。它不参与运行:没有声明的 runtime 会让
+// runtimes/usagetest 的契约测试失败,新后端因此不可能悄悄漏记用量。
+type UsageReporter interface {
+	UsageReporting() UsageReporting
+}
+
+// ContextWindowUpdated 后端报出它自己实际用的上下文窗口时 emit。
+// Codex 读 app-server modelContextWindow；Claude Code 只报用户在 CLI 自己的设置里定下的；
 // Pi Agent 用 Pi RPC get_state.model.contextWindow 启动，并由
-// get_session_stats.contextUsage.contextWindow 校正，避免自定义 provider 复用公共
-// 模型名时误套 catalog 元数据。Tokens=0 视为"未探到"。
-type ContextWindowUpdated struct{ Tokens int }
+// get_session_stats.contextUsage.contextWindow 校正。
+//
+// 只报后端自己的数字：Agentre 随启动参数下发的那个（供应商模型上填的，或从模型资料查到的）
+// 被后端原样报回来不算 —— 它会随配置与资料变，存成实测值就再也跟不上了。
+//
+// Tokens=0 且 Model 非空表示：这一轮跑的是 Model，后端没有自己的数字。之前报过的作废，由
+// 宿主按「供应商模型上填的 → 模型资料」取。Tokens=0 且 Model 为空什么也没说。
+type ContextWindowUpdated struct {
+	Tokens int
+	Model  string
+}
 
 // PlanUpdated runtime 上报的计划更新(claudecode TodoWrite / codex update_plan +
 // plan delta)。Plan 携带 canonical 化的步骤 + 完整 Markdown,chat_svc 走 canonical
@@ -468,6 +533,8 @@ func (SubagentDone) isEvent()             {}
 func (SubagentModel) isEvent()            {}
 func (Retry) isEvent()                    {}
 func (UsageUpdate) isEvent()              {}
+func (UsageReported) isEvent()            {}
+func (UsageRecorded) isEvent()            {}
 func (ContextWindowUpdated) isEvent()     {}
 func (PlanUpdated) isEvent()              {}
 func (CompactBoundary) isEvent()          {}

@@ -39,6 +39,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
+	"github.com/agentre-hub/agentre/internal/repository/model_price_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -47,6 +48,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/app_settings_svc"
 	"github.com/agentre-hub/agentre/internal/service/attachment_svc"
@@ -65,6 +67,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
 	"github.com/agentre-hub/agentre/internal/service/skill_svc"
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_view_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 	"github.com/agentre-hub/agentre/migrations"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -198,6 +201,12 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	app_repo.RegisterDeviceApp(app_repo.NewDeviceApp())
 	app_repo.RegisterAppSession(app_repo.NewAppSession())
 	workspace_fs_repo.RegisterWorkRoot(workspace_fs_repo.NewWorkRoot())
+	// 「用量」页跟着新用量更新,所以账本外面包一层落库通知。
+	usage_repo.RegisterUsage(usage_view_svc.Observe(usage_repo.NewUsage(), usage_view_svc.NotifyChanged))
+	usage_repo.RegisterStats(usage_repo.NewStats())
+	usage_repo.RegisterBaseline(usage_repo.NewBaseline())
+	usage_repo.RegisterReport(usage_repo.NewReport())
+	model_price_repo.RegisterModelPrice(model_price_repo.NewModelPrice())
 	session_dispatch_repo.RegisterSessionDispatch(session_dispatch_repo.NewSessionDispatch())
 	session_issue_link_repo.RegisterSessionIssueLink(session_issue_link_repo.NewSessionIssueLink())
 	// 上次运行留下的未收尾派发:跟踪它们的 goroutine 随上个进程没了,收成「已停止」。

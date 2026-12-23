@@ -150,15 +150,25 @@ func (r *Runtime) SubagentActivity(sessionID int64) <-chan agentruntime.Subagent
 			// 与自主续轮同理:本轮占着 Session 活跃槽位,期间起的 user turn 收不到帧,所以也先
 			// 标记再交出。但它**不占主线** —— 主线空闲时用户新消息该起新一轮而不是插进子
 			// agent 的上下文,故走 enterSubagentActivity 而非 enterOutOfBand(见 mainThreadBusy)。
-			a.enterSubagentActivity()
+			//
+			// 只带用量的那一路(ToolUseID 为空)不是活动:没有 AI 在干活,不算忙、也不成为可中断的
+			// 「当前活跃轮」。
+			work := sa.ToolUseID != ""
+			var token uint64
+			if work {
+				a.enterSubagentActivity()
+				token = a.nextTurnToken(agentruntime.TurnKindSubagentActivity)
+			}
 			// 先把这一轮活动交给 consumer(它并发 drain evOut),随后 inline 翻译填 evOut。
 			// inline(非 goroutine)保证多个活动轮之间顺序处理、不重叠。
 			out <- agentruntime.SubagentActivity{
-				ToolCallID: sa.ToolUseID, Events: evOut, TurnToken: a.nextTurnToken(agentruntime.TurnKindSubagentActivity), ProcessID: a.pid,
+				ToolCallID: sa.ToolUseID, Events: evOut, TurnToken: token, ProcessID: a.pid,
 			}
 			stream := &ccChanStream{ch: sa.Events, sidFn: func() string { return sa.SessionID }}
 			drainStream(stream, evOut, result, a)
-			a.leaveSubagentActivity()
+			if work {
+				a.leaveSubagentActivity()
+			}
 			close(evOut)
 		}
 	}()

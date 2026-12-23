@@ -61,7 +61,12 @@ export interface RuntimeEventNotificationFrame {
         attempt: number;
         max: number;
       }
-    | { case: "contextWindowUpdated"; tokens: number }
+    | {
+        case: "contextWindowUpdated";
+        /** 后端自己报的窗口；0 且带 model = 它没有自己的数字，由读的一方去查。 */
+        tokens: number;
+        model?: string;
+      }
     | {
         case: "compactBoundary";
         preTokens: number;
@@ -118,7 +123,8 @@ export type StructuredRuntimeEvent = {
     | "planUpdated"
     | "unrecognizedBlock"
     | "image"
-    | "unsupportedRequestNotice";
+    | "unsupportedRequestNotice"
+    | "usageRecorded";
 } & Record<string, unknown>;
 
 export interface RpcNotificationFrame {
@@ -351,7 +357,37 @@ function encodeStructuredEvent(event: StructuredRuntimeEvent) {
         case: event.case,
         value: create(pb.UnsupportedRequestNoticeSchema, event as never),
       };
+    case "usageRecorded":
+      return {
+        case: event.case,
+        value: create(pb.UsageRecordedSchema, {
+          ...event,
+          ...mapFields(event, usageRecordedInt64Fields, (value) =>
+            BigInt((value as number | undefined) ?? 0),
+          ),
+        } as never),
+      };
   }
+}
+
+/** `UsageRecorded` 里的 int64 字段：wire 上是 bigint，本包的事件形态一律用 number。 */
+const usageRecordedInt64Fields = [
+  "recordedAtMs",
+  "inputTokens",
+  "outputTokens",
+  "cacheReadTokens",
+  "cacheWrite5mTokens",
+  "cacheWrite1hTokens",
+] as const;
+
+function mapFields(
+  fields: Record<string, unknown>,
+  names: readonly string[],
+  convert: (value: unknown, name: string) => unknown,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    names.map((name) => [name, convert(fields[name], name)]),
+  );
 }
 
 function plainProto(value: unknown): unknown {
@@ -475,7 +511,11 @@ function decodeRuntimeEvent(
       };
       break;
     case "contextWindowUpdated":
-      decodedEvent = { case: event.case, tokens: event.value.tokens };
+      decodedEvent = {
+        case: event.case,
+        tokens: event.value.tokens,
+        model: event.value.model,
+      };
       break;
     case "compactBoundary":
       decodedEvent = {
@@ -544,6 +584,13 @@ function decodeRuntimeEvent(
         fields.resolvedAtMs = safeNumber(
           fields.resolvedAtMs as bigint,
           "resolved_at_ms",
+        );
+      } else if (event.case === "usageRecorded") {
+        Object.assign(
+          fields,
+          mapFields(fields, usageRecordedInt64Fields, (value, name) =>
+            safeNumber(value as bigint, name),
+          ),
         );
       }
       decodedEvent = {

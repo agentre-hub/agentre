@@ -123,3 +123,53 @@ func (mr *MockAgentPortMockRecorder) List(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockAgentPort)(nil).List), ctx)
 }
+
+// MockUsagePort is a mock of UsagePort interface.
+type MockUsagePort struct {
+	ctrl     *gomock.Controller
+	recorder *MockUsagePortMockRecorder
+	isgomock struct{}
+}
+
+// MockUsagePortMockRecorder is the mock recorder for MockUsagePort.
+type MockUsagePortMockRecorder struct {
+	mock *MockUsagePort
+}
+
+// NewMockUsagePort creates a new mock instance.
+func NewMockUsagePort(ctrl *gomock.Controller) *MockUsagePort {
+	mock := &MockUsagePort{ctrl: ctrl}
+	mock.recorder = &MockUsagePortMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUsagePort) EXPECT() *MockUsagePortMockRecorder {
+	return m.recorder
+}
+
+// ReassignProject mocks base method.
+func (m *MockUsagePort) ReassignProject(ctx context.Context, fromProjectID, toProjectID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReassignProject", ctx, fromProjectID, toProjectID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReassignProject indicates an expected call of ReassignProject.
+func (mr *MockUsagePortMockRecorder) ReassignProject(ctx, fromProjectID, toProjectID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReassignProject", reflect.TypeOf((*MockUsagePort)(nil).ReassignProject), ctx, fromProjectID, toProjectID)
+}
+
+// Reload mocks base method.
+func (m *MockUsagePort) Reload() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Reload")
+}
+
+// Reload indicates an expected call of Reload.
+func (mr *MockUsagePortMockRecorder) Reload() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Reload", reflect.TypeOf((*MockUsagePort)(nil).Reload))
+}

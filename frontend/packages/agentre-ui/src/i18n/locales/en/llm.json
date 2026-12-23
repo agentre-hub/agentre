@@ -323,7 +323,7 @@
     "addModel": {
       "title": "Add model · {{name}}",
       "description": "Manually add a private, preview or proxy-alias model not listed upstream.",
-      "catalogMatched": "The built-in catalog matched this ID and filled in the context window, max output, and image input; all stay editable.",
+      "catalogMatched": "The built-in catalog matched this ID and filled in the max output and image input; both stay editable.",
       "submit": "Add"
     },
     "reach": {

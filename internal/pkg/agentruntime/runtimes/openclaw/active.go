@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 const gatewayCancelledStatus = "cancelled" //nolint:misspell // OpenClaw may emit this British spelling.
@@ -37,8 +38,17 @@ type activeTurn struct {
 	// usageBaselineEndedAt 是开轮前会话记录的 endedAt:收轮补 usage 时要等它变大,
 	// 否则读到的还是上一轮的数字。
 	usageBaselineEndedAt int64
-	out                  chan agentruntime.Event
-	result               *agentruntime.RunResult
+	// usageBaselineKnown 表示开轮前读到了会话记录;读不到就认不出哪些数字是这一轮写的,
+	// 账本一笔不记。bookedRun 是记录里已经算过账(或开轮前就在)的那组数字。
+	usageBaselineKnown bool
+	bookedRun          usage.Tokens
+	// historyMark 是开轮前历史的尾部,nil = 网关没有 chat.history 或没读到;spend 是这条会话
+	// 跨轮记着的东西,读到过一次历史之后一直在;rowRuns 是按会话行备下的主线账。
+	historyMark *historyMark
+	spend       *sessionSpend
+	rowRuns     []usage.Entry
+	out         chan agentruntime.Event
+	result      *agentruntime.RunResult
 	// sessionDescribe 记录网关是否广播了可选的 sessions.describe —— 收轮补 usage
 	// 只在广播时才调。
 	sessionDescribe bool
@@ -180,24 +190,35 @@ func (a *activeTurn) currentRun() (runID string, awaitingFollowUp bool) {
 // 不是心跳、也不是已让出 run 的帧,就是同会话的后续 run:本轮改跟它,seq 与流式
 // 快照按新 run 重新计。
 func (a *activeTurn) acceptRun(runID string, heartbeat bool) bool {
+	accepted, finished := a.switchRun(runID, heartbeat)
+	if finished != "" {
+		// 后续 run 已经开跑而还没写记录,此刻记录里是刚让出的那个 run 的用量。
+		a.bookYieldedRun(finished)
+	}
+	return accepted
+}
+
+// switchRun 是 acceptRun 持锁的部分;换到后续 run 时 finished 是被换下的那个。
+func (a *activeTurn) switchRun(runID string, heartbeat bool) (accepted bool, finished string) {
 	a.runMu.Lock()
 	defer a.runMu.Unlock()
 	if runID == a.runID {
-		return true
+		return true, ""
 	}
 	if !a.awaitingFollowUp || runID == "" || heartbeat {
-		return false
+		return false, ""
 	}
 	if _, yielded := a.yieldedRuns[runID]; yielded {
-		return false
+		return false, ""
 	}
 	logger.Ctx(a.ctx).Info("openclaw.activeTurn.acceptRun: following up yielded run",
 		zap.Int64("sessionId", a.sessionID), zap.String("yieldedRunId", a.runID), zap.String("runId", runID))
+	finished = a.runID
 	a.runID = runID
 	a.awaitingFollowUp = false
 	a.lastAgentSeq, a.lastChatSeq = 0, 0
 	a.assistant, a.thinking = "", ""
-	return true
+	return true, finished
 }
 
 // yieldRun 处理当前 run 的 yielded 终态:本轮不收,等同会话的后续 run。
@@ -305,7 +326,7 @@ func (a *activeTurn) finish(stopErr error) {
 	a.finishOnce.Do(func() {
 		a.expirePendingApprovals()
 		a.expirePendingQuestions()
-		a.publishSessionUsage()
+		a.settleUsage()
 		a.result.StopErr = stopErr
 		switch {
 		case stopErr == nil:

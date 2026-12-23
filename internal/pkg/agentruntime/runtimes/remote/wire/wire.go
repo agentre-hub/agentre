@@ -429,6 +429,10 @@ type RunParams struct {
 	// （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
 	// 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
 	LLMModelKey string `json:"llmModelKey,omitempty"`
+	// ContextWindow 是桌面端给这一轮的供应商模型解析出的上下文窗口（用户填的，否则取自桌面端
+	// 当前的模型资料）。执行端以它为准，用量条的上限与 CLI 自动压缩用的才是同一个数。0 = 没有
+	// 绑供应商、桌面端不知道、或不是桌面端发起，由执行端照同一规则用自己的资料解析。
+	ContextWindow int `json:"contextWindow,omitempty"`
 	// ReasoningEffort 是本轮的**有效**思考力度(会话覆盖 > 后端配置,由发起端的那一个
 	// 边界函数合成),与 LLMProviderKey / LLMModelKey 同形单列过线。
 	//
@@ -452,6 +456,11 @@ type RunParams struct {
 	// 零变化（R17 既有承诺不变）。
 	SourceDevice     devicefp.Initiator `json:"sourceDevice,omitempty"`
 	SourceDeviceName string             `json:"sourceDeviceName,omitempty"`
+	// OriginatorServerURL / OriginatorAccountID 是发起这一轮的桌面端此刻登录的服务器与账号,
+	// 没登录时两格都空。执行端登录着就由它自己上报这一轮的用量,除非这里报出的是另一个账号;
+	// 那时与执行端没登录时一样,由发起方代报。直连配对的连接上没有账号身份,所以要随请求带。只用来选谁上报,不是授权依据。
+	OriginatorServerURL string `json:"originatorServerUrl,omitempty"`
+	OriginatorAccountID string `json:"originatorAccountId,omitempty"`
 	// DesktopCtlToken / DesktopSessionID 是发起这一轮的桌面端签给本会话的 agrctl
 	// 会话级 token(绑定 (agent, 桌面会话),用桌面进程级密钥签)与它绑定的桌面本地
 	// 会话 id(spec 2026-09-22「Routing and approval」会话级 token)。两者成对:

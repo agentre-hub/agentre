@@ -20,6 +20,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 )
 
 // errAgentBinaryNotFound 表示 acpCommand 解析不到可执行文件。
@@ -403,8 +404,9 @@ func (c *acpClient) WaitForTerminalExit(context.Context, acpsdk.WaitForTerminalE
 // 紧接着认证),交回一个完成协商的会话。调用方负责失败路径上的 Close。
 func newAgentSession(ctx context.Context, tr agentTransport, authMethod string) (*agentSession, error) {
 	s := &agentSession{
-		tr:      tr,
-		updates: make(chan acpsdk.SessionNotification, updateChannelCap),
+		tr:        tr,
+		updates:   make(chan acpsdk.SessionNotification, updateChannelCap),
+		occupancy: usage.NewMemoryBaselines(),
 	}
 	s.conn = acpsdk.NewClientSideConnection(&acpClient{sess: s}, tr, tr)
 	caps, err := handshake(ctx, s.conn)

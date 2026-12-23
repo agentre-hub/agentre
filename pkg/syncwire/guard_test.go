@@ -254,6 +254,12 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 			values: map[string]any{"reach": map[string]any{"mode": "devices", "devices": []string{"sha256:dev-a"}}},
 		},
 		{
+			// 未绑定供应商是明写的空串；0 元也是合法的价格。
+			kind:   syncwire.KindModelPrice,
+			empty:  map[string]any{"provider_key": "", "name": "", "input": 0, "output": 0},
+			values: map[string]any{"provider_key": "relay", "name": "glm-5.4", "input": 1.5, "output": 6},
+		},
+		{
 			kind: syncwire.KindReview,
 			empty: map[string]any{
 				"project_sync_id": "",

@@ -105,6 +105,8 @@ func Contract() []Requirement {
 			"SessionDetailView.tsx:1466;dispatch.ts:466"},
 		{agentrewire.RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP, []Caller{CallerServerBackend}, both,
 			"mirror_svc/machineconn.go:111;架构文档明说两种执行端都注册同一个方法"},
+		{agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP, []Caller{CallerServerBackend}, both,
+			"规格 2026-12-22-token-usage「向账号上报」:与 ACTIVITY_ROLLUP 同一调用方,server 的拉取在任务 16 接上"},
 
 		// ── 运行时控制族:控制台的会话详情对两种机器都发 ──
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,

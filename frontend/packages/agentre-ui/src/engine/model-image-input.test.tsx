@@ -206,7 +206,7 @@ describe("model image input capability UI", () => {
       expect(sw).not.toBeChecked();
     });
     expect(
-      within(dialog).getByText(/context window, max output, and image input/i),
+      within(dialog).getByText(/max output and image input/i),
     ).toBeInTheDocument();
 
     // User flips it back on; blurring the same ID again must not overwrite.

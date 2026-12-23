@@ -19,14 +19,17 @@ import (
 // 的转发)都处理完之后,才把它仍然拥有的、没有结果的卡按「任务的最终状态」收尾(CardSettler:
 // 落库、取新的持久序号、推给此刻在线的对端 —— 发起它的那条连接不在了也照样取号)。新进程接手的
 // 卡不动(归属在 taskowner 里判断,与写入原子);不知道归谁的卡留到下次启动;agentred 正在停止时
-// 什么都不做(与停止不抢库,下次启动清理)。agentred 不消费 SubagentActivity,不等它。
+// 什么都不做(与停止不抢库,下次启动清理)。SubagentActivity 只取其中的用量(followProcessUsage),
+// 与卡片无关,不等它。
 
 // AgentProcesses 是 Daemon 级的本机 agent 进程账,零值可用,可并发使用:
 //   - 任务归属表:每轮的 TurnContext 带上它,开始帧按它认领任务;进程退出、点停止时按它判断
 //     能不能收尾一张卡。
 //   - 每个进程(会话 + 进程)还有几份消费没处理完:都处理完、进程又已退出,才收尾它的卡
 //     (与桌面端共用 agentruntime.ProcessHolds)。
-//   - 每个进程的自主续轮转发去重:新进程可能在旧进程收尾时就起来,两个进程的流都要有人转发。
+//   - 每个进程的自主续轮转发、轮次之间用量的收取各自去重:新进程可能在旧进程收尾时就起来,两个
+//     进程的流都要有人收。
+//   - 每个进程花的 token 归谁(见 usageOwner):它自己起的活动没有请求可取归属。
 //
 // 它必须 Daemon 级:RuntimeHandlers 每条连接一份,而进程与它的流活过发起它的那条连接,停止也
 // 常落在另一条连接上。
@@ -39,6 +42,9 @@ type AgentProcesses struct {
 	mu sync.Mutex
 	// autoSubs 是在转发自主续轮的进程;转发协程在那条流关闭时退出并摘掉这一格。
 	autoSubs map[processKey]struct{}
+	// activitySubs 是在收轮次之间用量的进程,usageOwners 是它们花的 token 归谁。
+	activitySubs map[processKey]struct{}
+	usageOwners  map[processKey]*usageOwner
 	// watchers 数还在等进程退出、或正在收尾的协程,让测试在换掉全局 logger 之前等它们收场。
 	watchers sync.WaitGroup
 }
@@ -54,14 +60,62 @@ type processKey struct {
 func (p *AgentProcesses) subscribeAutonomous(key processKey) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, ok := p.autoSubs[key]; ok {
+	return claimProcess(&p.autoSubs, key)
+}
+
+// claimProcess 在 subs 里占下 key;已经有人占着时交回 false。
+func claimProcess(subs *map[processKey]struct{}, key processKey) bool {
+	if _, ok := (*subs)[key]; ok {
 		return false
 	}
-	if p.autoSubs == nil {
-		p.autoSubs = map[processKey]struct{}{}
+	if *subs == nil {
+		*subs = map[processKey]struct{}{}
 	}
-	p.autoSubs[key] = struct{}{}
+	(*subs)[key] = struct{}{}
 	return true
+}
+
+// subscribeActivity 占下 key 的轮次之间用量的收取;已有协程在收时交回 false。
+func (p *AgentProcesses) subscribeActivity(key processKey) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return claimProcess(&p.activitySubs, key)
+}
+
+func (p *AgentProcesses) unsubscribeActivity(key processKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.activitySubs, key)
+}
+
+// setUsageOwner 记下进程 key 花的 token 归谁。pid 为 0(runtime 不报进程)时不记:那一格会被
+// 会话先后的几个进程共用。
+func (p *AgentProcesses) setUsageOwner(key processKey, owner *usageOwner) {
+	if key.pid == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.usageOwners == nil {
+		p.usageOwners = map[processKey]*usageOwner{}
+	}
+	p.usageOwners[key] = owner
+}
+
+// usageOwner 交回进程 key 花的 token 归谁,没有记录时交回 fallback。
+func (p *AgentProcesses) usageOwner(key processKey, fallback *usageOwner) *usageOwner {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if owner := p.usageOwners[key]; owner != nil {
+		return owner
+	}
+	return fallback
+}
+
+func (p *AgentProcesses) forgetUsageOwner(key processKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.usageOwners, key)
 }
 
 func (p *AgentProcesses) unsubscribeAutonomous(key processKey) {
@@ -97,6 +151,7 @@ func (h *RuntimeHandlers) watchProcessExit(em *sessionEmitter, result *agentrunt
 			defer h.procs.watchers.Done()
 			<-done
 			awaitIdle()
+			h.procs.forgetUsageOwner(key)
 			h.settleExitedProcess(em, key.pid)
 		}()
 	}

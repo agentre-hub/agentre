@@ -85,6 +85,10 @@ var defaultLLMProvider LLMProviderSvc = &llmProviderSvc{
 	now:  func() int64 { return time.Now().UnixMilli() },
 }
 
+// 供应商模型的窗口留空时跟随模型资料,列表与选择器里显示的数字因此会随资料变:资料换了,与本机
+// 改了供应商一样通知界面重读。
+var _ = llmcatalog.Default().OnChange(func() { sync_svc.NotifyConfigChanged(syncwire.KindLLMProvider) })
+
 // LLMProvider 取默认服务单例。
 func LLMProvider() LLMProviderSvc { return defaultLLMProvider }
 
@@ -434,6 +438,7 @@ func (s *llmProviderSvc) ImportModels(ctx context.Context, req *ImportModelsRequ
 }
 
 // fillModelGaps 仅补齐本地为空的字段（不覆盖用户维护的非空元数据），返回是否有改动。
+// 提交的上下文窗口只会是用户自己填的：界面不把查到的数字交上来，留空就继续跟随模型资料。
 func fillModelGaps(ctx context.Context, m *llm_provider_model_entity.LLMProviderModel, mi *ModelInput, now int64) bool {
 	changed := false
 	if m.Name == "" && strings.TrimSpace(mi.Name) != "" {
@@ -699,17 +704,19 @@ func (s *llmProviderSvc) ResolveTarget(ctx context.Context, target ModelTarget) 
 			return nil, i18n.NewError(ctx, code.LLMProviderDefaultModelInvalid)
 		}
 	}
+	contextWindow := llmcatalog.ContextWindow(m.ContextWindow, m.ModelID)
 	return &ResolvedModel{
-		ProviderKey:   p.ProviderKey,
-		ModelKey:      m.ModelKey,
-		ProviderType:  p.Type,
-		ModelID:       m.ModelID,
-		ContextWindow: m.ContextWindow,
-		MaxOutput:     m.MaxOutput,
-		TextOnly:      m.TextOnly,
-		BaseURL:       p.BaseURL,
-		APIKey:        p.APIKey,
-		HasAPIKey:     p.APIKey != "",
+		ProviderKey:                 p.ProviderKey,
+		ModelKey:                    m.ModelKey,
+		ProviderType:                p.Type,
+		ModelID:                     m.ModelID,
+		ContextWindow:               contextWindow,
+		ContextWindowFollowsCatalog: m.ContextWindow <= 0 && contextWindow > 0,
+		MaxOutput:                   m.MaxOutput,
+		TextOnly:                    m.TextOnly,
+		BaseURL:                     p.BaseURL,
+		APIKey:                      p.APIKey,
+		HasAPIKey:                   p.APIKey != "",
 	}, nil
 }
 
@@ -720,17 +727,14 @@ func (s *llmProviderSvc) LookupModel(_ context.Context, req *LookupModelRequest)
 	if id == "" {
 		return &LookupModelResponse{}, nil
 	}
-	info, ok := llmcatalog.Lookup(id)
-	if !ok {
-		return &LookupModelResponse{}, nil
+	resp := &LookupModelResponse{ContextWindow: llmcatalog.ContextWindow(0, id)}
+	if info, ok := llmcatalog.Lookup(id); ok {
+		resp.Known = true
+		resp.Vendor = string(info.Vendor)
+		resp.MaxOutput = info.MaxOutput
+		resp.TextOnly = !info.Supports(models.ModalityImage)
 	}
-	return &LookupModelResponse{
-		Known:         true,
-		Vendor:        string(info.Vendor),
-		ContextWindow: info.ContextWindow,
-		MaxOutput:     info.MaxOutput,
-		TextOnly:      !info.Supports(models.ModalityImage),
-	}, nil
+	return resp, nil
 }
 
 // PreviewModels 按用户填写的临时凭证拉取模型列表（发现建议，瞬时不落库）。
@@ -911,17 +915,18 @@ func toItem(p *llm_provider_entity.LLMProvider) *ProviderItem {
 // toModelItem 转展示 DTO。p 为空时（如 UpdateModel 场景）不填 ProviderKey / IsDefault。
 func toModelItem(m *llm_provider_model_entity.LLMProviderModel, p *llm_provider_entity.LLMProvider) *ModelItem {
 	out := &ModelItem{
-		ID:            m.ID,
-		ProviderID:    m.ProviderID,
-		ModelKey:      m.ModelKey,
-		ModelID:       m.ModelID,
-		Name:          m.Name,
-		ContextWindow: m.ContextWindow,
-		MaxOutput:     m.MaxOutput,
-		Enabled:       m.IsEnabled(),
-		TextOnly:      m.TextOnly,
-		Createtime:    m.Createtime,
-		Updatetime:    m.Updatetime,
+		ID:                   m.ID,
+		ProviderID:           m.ProviderID,
+		ModelKey:             m.ModelKey,
+		ModelID:              m.ModelID,
+		Name:                 m.Name,
+		ContextWindow:        m.ContextWindow,
+		CatalogContextWindow: llmcatalog.ContextWindow(0, m.ModelID),
+		MaxOutput:            m.MaxOutput,
+		Enabled:              m.IsEnabled(),
+		TextOnly:             m.TextOnly,
+		Createtime:           m.Createtime,
+		Updatetime:           m.Updatetime,
 	}
 	if p != nil {
 		out.ProviderKey = p.ProviderKey
@@ -938,12 +943,12 @@ func modelRefCountsToDTO(c llm_provider_repo.ModelRefCounts) *ReferenceCounts {
 	return &ReferenceCounts{EngineProfiles: c.EngineProfiles, Sessions: c.Sessions, Routes: c.Routes}
 }
 
-// enrichModel 用 cago agents 内置目录补全已知模型的元数据；命中失败时只携带 id。
+// enrichModel 用 cago agents 内置目录补全已知模型的元数据；上下文长度另取自模型资料，两边各有
+// 各的命中。
 func enrichModel(id string, p *llm_provider_entity.LLMProvider) *ModelInfo {
-	out := &ModelInfo{ID: id}
+	out := &ModelInfo{ID: id, ContextWindow: llmcatalog.ContextWindow(0, id)}
 	if info, ok := llmcatalog.Lookup(id); ok {
 		out.Vendor = string(info.Vendor)
-		out.ContextWindow = info.ContextWindow
 		out.MaxOutput = info.MaxOutput
 		out.Modalities = toStrings(info.Modalities)
 		out.Thinking = info.Thinking

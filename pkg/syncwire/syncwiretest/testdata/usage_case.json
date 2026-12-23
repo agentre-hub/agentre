@@ -1,0 +1,335 @@
+{
+  "today": "2026-12-22",
+  "catalog": {
+    "models": [
+      {
+        "name": "claude-opus*",
+        "prices": [
+          {
+            "effectiveFrom": "2026-01-01",
+            "price": {
+              "input": 5,
+              "output": 25,
+              "cacheRead": 0.5,
+              "cacheWrite5m": 6.25,
+              "cacheWrite1h": 10
+            }
+          }
+        ]
+      },
+      {
+        "name": "gpt-6.2-sol",
+        "prices": [
+          {
+            "effectiveFrom": "2026-01-01",
+            "price": {
+              "input": 2,
+              "output": 8
+            }
+          },
+          {
+            "effectiveFrom": "2026-12-15",
+            "price": {
+              "input": 1.234567,
+              "output": 8,
+              "cacheRead": 0.1
+            }
+          }
+        ]
+      }
+    ],
+    "custom": [
+      {
+        "providerKey": "relay",
+        "name": "claude-opus-5-6",
+        "price": {
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.3
+        }
+      },
+      {
+        "providerKey": "ds",
+        "name": "ds-*",
+        "price": {
+          "input": 0.27,
+          "output": 1.1
+        }
+      }
+    ]
+  },
+  "agents": [
+    {
+      "key": "a-front",
+      "name": "前端工程师",
+      "avatar_color": "agent-1",
+      "avatar_icon": "code",
+      "avatar_hash": "9f2c"
+    },
+    {
+      "key": "a-back",
+      "name": "后端工程师"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p-mall",
+      "name": "示例商城"
+    },
+    {
+      "key": "p-tool",
+      "name": "内部工具"
+    }
+  ],
+  "providers": [
+    {
+      "key": "relay",
+      "name": "示例中转"
+    },
+    {
+      "key": "ds",
+      "name": "示例模型商"
+    }
+  ],
+  "devices": [
+    {
+      "key": "d-laptop",
+      "name": "示例笔记本",
+      "device": {
+        "kind": "desktop",
+        "online": true,
+        "reported_through": "2026-12-22"
+      }
+    },
+    {
+      "key": "d-build",
+      "name": "构建服务器",
+      "device": {
+        "kind": "agentred",
+        "online": true,
+        "reported_through": "2026-12-22"
+      }
+    },
+    {
+      "key": "d-home",
+      "name": "家里的台式机",
+      "device": {
+        "kind": "desktop",
+        "online": false,
+        "reported_through": "2026-12-20"
+      }
+    }
+  ],
+  "usage": [
+    {
+      "day": "2025-10-05",
+      "device_key": "d-home",
+      "agent_sync_id": "a-gone",
+      "project_sync_id": "",
+      "provider_key": "",
+      "model": "claude-opus-5-6",
+      "subagent": false,
+      "input": 1000000,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-11-10",
+      "device_key": "d-home",
+      "agent_sync_id": "a-back",
+      "project_sync_id": "p-tool",
+      "provider_key": "ds",
+      "model": "ds-lite",
+      "subagent": false,
+      "input": 2000000,
+      "output": 1000000,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-11-30",
+      "device_key": "d-laptop",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "p-mall",
+      "provider_key": "relay",
+      "model": "claude-opus-5-6",
+      "subagent": false,
+      "input": 100000,
+      "output": 50000,
+      "cache_read": 3000000,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-01",
+      "device_key": "d-laptop",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "p-mall",
+      "provider_key": "relay",
+      "model": "anthropic/Claude-Opus-5-6-20261001",
+      "subagent": false,
+      "input": 1100003,
+      "output": 820000,
+      "cache_read": 40000000,
+      "cache_write_5m": 310000,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-01",
+      "device_key": "d-build",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "p-mall",
+      "provider_key": "relay",
+      "model": "claude-opus-5-6[1m]",
+      "subagent": true,
+      "input": 90001,
+      "output": 400000,
+      "cache_read": 11000000,
+      "cache_write_5m": 0,
+      "cache_write_1h": 50000
+    },
+    {
+      "day": "2026-12-03",
+      "device_key": "d-build",
+      "agent_sync_id": "a-back",
+      "project_sync_id": "p-tool",
+      "provider_key": "ds",
+      "model": "ds-lite",
+      "subagent": false,
+      "input": 900000,
+      "output": 120000,
+      "cache_read": 7000000,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-03",
+      "device_key": "d-build",
+      "agent_sync_id": "a-back",
+      "project_sync_id": "",
+      "provider_key": "ds",
+      "model": "example-preview",
+      "subagent": false,
+      "input": 9000000,
+      "output": 400000,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-03",
+      "device_key": "d-home",
+      "agent_sync_id": "a-gone",
+      "project_sync_id": "p-old",
+      "provider_key": "gone",
+      "model": "claude-opus-5-6",
+      "subagent": false,
+      "input": 250000,
+      "output": 31000,
+      "cache_read": 2000000,
+      "cache_write_5m": 0,
+      "cache_write_1h": 120000
+    },
+    {
+      "day": "2026-12-14",
+      "device_key": "d-home",
+      "agent_sync_id": "a-back",
+      "project_sync_id": "p-tool",
+      "provider_key": "ds",
+      "model": "gpt-6.2-sol",
+      "subagent": false,
+      "input": 333333,
+      "output": 41000,
+      "cache_read": 5000000,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-20",
+      "device_key": "d-home",
+      "agent_sync_id": "a-back",
+      "project_sync_id": "p-tool",
+      "provider_key": "ds",
+      "model": "gpt-6.2-sol",
+      "subagent": true,
+      "input": 333333,
+      "output": 41000,
+      "cache_read": 5000000,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-21",
+      "device_key": "d-laptop",
+      "agent_sync_id": "",
+      "project_sync_id": "p-mall",
+      "provider_key": "",
+      "model": "claude-opus-5-6",
+      "subagent": false,
+      "input": 160000,
+      "output": 1430000,
+      "cache_read": 41000000,
+      "cache_write_5m": 720000,
+      "cache_write_1h": 90000
+    },
+    {
+      "day": "2026-12-21",
+      "device_key": "d-laptop",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "p-tool",
+      "provider_key": "",
+      "model": "claude-opus-5-6",
+      "subagent": true,
+      "input": 7,
+      "output": 1,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-22",
+      "device_key": "d-laptop",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "p-mall",
+      "provider_key": "ds",
+      "model": "ds-mini",
+      "subagent": true,
+      "input": 1000,
+      "output": 17,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-22",
+      "device_key": "d-laptop",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "",
+      "provider_key": "",
+      "model": "",
+      "subagent": false,
+      "input": 12000,
+      "output": 3000,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    },
+    {
+      "day": "2026-12-23",
+      "device_key": "d-laptop",
+      "agent_sync_id": "a-front",
+      "project_sync_id": "p-mall",
+      "provider_key": "relay",
+      "model": "claude-opus-5-6",
+      "subagent": false,
+      "input": 1000000,
+      "output": 1000000,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0
+    }
+  ]
+}

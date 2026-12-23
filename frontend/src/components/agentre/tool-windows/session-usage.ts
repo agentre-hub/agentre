@@ -7,23 +7,17 @@ export type SessionUsageTotals = {
 };
 
 /**
- * 本会话各条消息**已记录**用量之和：输入、输出、缓存命中。
+ * 本会话至今花掉的 token：输入（不含命中缓存的部分）、输出、缓存命中，含子代理。
  *
- * 只读消息自己的记录列：子代理的用量住在它们的卡片里（块内），不进这里。各后端的
- * 统计口径不同（Anthropic 的输入不含缓存，OpenAI 的含），所以这是「记录之和」而不是
- * 一个跨后端可比的账单数。没有任何记录时返回 null —— 调用方据此不画这一行。
+ * 取后端账本的合计，不把各条消息上的数字相加 —— 那些数字表示「最后一次调用看到多大的
+ * 上下文」，还会随重新生成而消失。没有任何记录时返回 null，调用方据此不画这一行。
  */
-export function sumSessionUsage(
-  messages: readonly chat_svc.ChatMessage[],
+export function sessionUsage(
+  session: chat_svc.ChatSessionDetail | null | undefined,
 ): SessionUsageTotals | null {
-  let input = 0;
-  let output = 0;
-  let cacheHits = 0;
-  for (const m of messages) {
-    input += m.promptTokens ?? 0;
-    output += m.completionTokens ?? 0;
-    cacheHits += m.cachedTokens ?? 0;
-  }
+  const input = session?.usageInput ?? 0;
+  const output = session?.usageOutput ?? 0;
+  const cacheHits = session?.usageCacheRead ?? 0;
   if (input === 0 && output === 0 && cacheHits === 0) return null;
   return { input, output, cacheHits };
 }

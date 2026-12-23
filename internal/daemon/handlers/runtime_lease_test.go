@@ -65,6 +65,7 @@ func setupRuntimeLeaseTest(t *testing.T, rt agentruntime.Runtime, runLeases hand
 	t.Cleanup(ctrl.Finish)
 	notif := newRecordingOutbound()
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
+	gw.EXPECT().MeterUsage(gomock.Any(), gomock.Any()).Return(true).AnyTimes()
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{

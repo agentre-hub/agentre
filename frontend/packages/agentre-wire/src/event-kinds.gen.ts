@@ -206,6 +206,9 @@ export const EventContextWindowUpdated = "context_window_updated";
  */
 export const EventUnsupportedRequestNotice = "unsupported_request_notice";
 
+/** EventUsageRecorded 是执行端转来的一笔用量。它不影响任何显示,界面词表认得它只为忽略它。 */
+export const EventUsageRecorded = "usage_recorded";
+
 /**
  * 全部 kind 的联合类型(= Go 的 agentruntime.EventKind)。
  *
@@ -247,4 +250,5 @@ export type EventKind =
   | typeof EventUnrecognizedBlock
   | typeof EventImage
   | typeof EventContextWindowUpdated
-  | typeof EventUnsupportedRequestNotice;
+  | typeof EventUnsupportedRequestNotice
+  | typeof EventUsageRecorded;

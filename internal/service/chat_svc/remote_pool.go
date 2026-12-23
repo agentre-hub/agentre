@@ -74,6 +74,10 @@ func (h remotePoolHost) NewRuntime(
 		remote.WithReconnect(remote.ReconnectFunc(func(rctx context.Context) (client.ProtobufConnection, devicefp.Carrier, error) {
 			return h.s.reconnectRemote(rctx, deviceID, entry)
 		})),
+		// agentred 记下的用量逐笔转来,照抄进本机账本;随每一轮报出本机登录的账号,由它决定
+		// 谁向账号上报。
+		remote.WithUsageSink(remote.UsageSinkFunc(h.s.onRemoteUsage)),
+		remote.WithAccount(desktopAccount),
 		// 经局域网直连派发的一轮随行附带本机的供应商租约(经中继时 agentred 自己去租)。
 		remote.WithProviderLeases(desktopProviderLeases{}),
 	)

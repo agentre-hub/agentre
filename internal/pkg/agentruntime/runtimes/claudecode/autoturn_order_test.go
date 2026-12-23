@@ -45,7 +45,7 @@ func TestSubagentActivity_MarksTheSessionBusyBeforeHandingTheActivityOver(t *tes
 	for range cap(src) {
 		events := make(chan claudecode.Event)
 		close(events)
-		src <- &claudecode.SubagentActivity{Events: events, SessionID: "fake-sid"}
+		src <- &claudecode.SubagentActivity{ToolUseID: "tu-bg", Events: events, SessionID: "fake-sid"}
 	}
 	close(src)
 
@@ -56,6 +56,24 @@ func TestSubagentActivity_MarksTheSessionBusyBeforeHandingTheActivityOver(t *tes
 		drainEvents(activity.Events)
 	}
 	assert.False(t, a.outOfBandActive(), "收尾之后不再占用")
+}
+
+// Given 一路只带用量的活动(不属于任何子代理),When 它正交给消费方,Then 会话不算忙,也不占「当前
+// 活跃轮」:没有 AI 在干活,而紧接着那一轮的停止不能因此被当成过期的。
+func TestSubagentActivity_UsageOnlyActivityIsNotWork(t *testing.T) {
+	src := make(chan *claudecode.SubagentActivity, 1)
+	r, a := newOutOfBandRuntime(t, 93, &fakeCCHandle{id: "fake-sid", subagentActivity: src})
+	userTurn := a.nextTurnToken(agentruntime.TurnKindUser)
+	events := make(chan claudecode.Event)
+	src <- &claudecode.SubagentActivity{Events: events, SessionID: "fake-sid"}
+	close(src)
+
+	activity := <-r.SubagentActivity(93)
+	assert.False(t, a.Busy())
+	assert.Equal(t, userTurn, a.curTurnToken.Load())
+	assert.Zero(t, activity.TurnToken)
+	close(events)
+	drainEvents(activity.Events)
 }
 
 func drainEvents(events <-chan agentruntime.Event) {

@@ -20,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -71,6 +72,8 @@ type turnRun struct {
 	segmentStart  time.Time
 	dispEmit      *dispatcherEmitter
 	turnCtx       *turn.TurnContext
+	// usage 把这一轮花掉的 token 记进账本,attachRuntime 填。
+	usage *turnUsage
 	// pendingSteers 已被 backend 消费、但分段还没落地的 steer。见 flushPendingSteers。
 	pendingSteers []agentruntime.ConsumedSteer
 
@@ -145,6 +148,7 @@ func (t *turnRun) processID() agentruntime.ProcessID {
 // attachRuntime 落 runner-start 侧效果:回吐 provider session id、按 runtime 能力
 // 惰性起自主续轮 / 后台 subagent 活动 watcher、把实际下发的 permission mode 落库。
 func (t *turnRun) attachRuntime(ctx context.Context) {
+	t.usage = t.svc.userTurnUsage(t.sess, t.be, t.processID(), t.req)
 	// 派生轮(分支首轮)在 runner 起步时 result 里还是**源**会话 id —— claudecode 的
 	// `--resume` 用的就是它,派生出来的新 id 要等帧流走完才回来。在这里把它落成这一轮的
 	// provider 会话,分支就会指着原对话的 CLI 会话,两个对话从此共用一个会话。派生轮只由
@@ -169,10 +173,9 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	// runtime 若支持「后台 subagent 内部活动流」(本地 claudecode 在
 	// run_in_background subagent 空闲态产出内部工具调用),惰性起每进程 watcher 把每轮活动
 	// 嵌套渲染回发起卡并跨消息落库。按会话 + 进程去重,channel close 时自行退出。
-	// 注: remote claudecode (agentred) 目前未实现 SubagentActivitySource,
-	// 仅本地 claudecode runtime 走这条路径。
+	// codex 也走这里,但只交子线程的用量。agentred 上执行的会话不走:那边自己订阅。
 	if src, ok := t.runner.(agentruntime.SubagentActivitySource); ok {
-		t.svc.startSubagentActivityWatcher(t.sess.ID, t.processID(), t.be, src)
+		t.svc.startSubagentActivityWatcher(t.sess.ID, t.processID(), t.be, src, t.usage.attribution)
 	}
 	// runtime spawn 新 CLI 子进程时把实际下发的 --permission-mode 同步回吐到
 	// result.LaunchPermissionMode(claudecode 专用,其它 runtime 留空);这里把
@@ -390,6 +393,9 @@ func (t *turnRun) drainPreviews(ctx context.Context) {
 // 累加器每次现取(liveAcc):分段落地会把它整只换掉,拿一只在函数入口取好的旧引用
 // 往下写,分段之后的内容就全落回收口了的那条消息里。
 func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview bool) {
+	if t.usage.take(ctx, ev) {
+		return
+	}
 	// Peer fanout observes the original canonical event before local reduction;
 	// it never replaces the desktop emitter or dispatcher.
 	t.svc.publishPeerEvent(t.sess.ID, ev)
@@ -471,6 +477,9 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 		if _, isToolResult := ev.(agentruntime.ToolResult); !isToolResult {
 			t.flushPendingSteers(ctx)
 		}
+	}
+	if t.svc.takeContextWindow(ctx, t.sess, t.be, t.stream, ev) {
+		return
 	}
 	if err := t.svc.dispatcher.Apply(ctx, ev, t.liveAcc(preview), t.dispEmit, t.turnCtx); err != nil {
 		logger.Ctx(ctx).Warn("chat dispatcher Apply failed",
@@ -559,24 +568,12 @@ func (t *turnRun) finalize(ctx context.Context) {
 	}
 	var anchorPersistErr error
 	if t.result != nil {
-		if t.result.Usage != nil {
-			t.assistantMsg.PromptTokens = t.result.Usage.PromptTokens
-			t.assistantMsg.CachedTokens = t.result.Usage.CachedTokens
-			t.assistantMsg.CacheCreationTokens = t.result.Usage.CacheCreationTokens
-			// completion / reasoning 由 usage 帧按调用累加；Done 的 usage 是最后一跳，
-			// 不能覆盖合计。没有 usage 帧时才用 result 兜底。
-			if t.assistantMsg.CompletionTokens == 0 {
-				t.assistantMsg.CompletionTokens = t.result.Usage.CompletionTokens
-			}
-			if t.assistantMsg.ReasoningTokens == 0 {
-				t.assistantMsg.ReasoningTokens = t.result.Usage.ReasoningTokens
-			}
-		}
+		transcript.ApplyFinalUsage(t.assistantMsg, t.result.Usage, transcript.FinalUsage{KeepSummedOutput: true})
 		// runner 上报的实际模型 id 覆盖创建时的占位值：
 		//   - builtin: 与原值相同（都来自解析出的 ModelID）→ 不变
 		//   - claudecode CLI login: 创建时 model="" → 这里被填上 system.init.model 真值
 		//   - codex CLI login: 同上，填上 Agentre 的 codex 默认模型
-		// LoadSession 后续就能用这个字段查 cago catalog 解析 contextWindow。
+		// LoadSession 后续就能用这个字段在模型资料里查上下文长度。
 		if t.result.Model != "" {
 			t.assistantMsg.Model = t.result.Model
 		}
@@ -612,10 +609,9 @@ func (t *turnRun) finalize(ctx context.Context) {
 			anchorPersistErr = err
 			stopErr = errors.Join(stopErr, err)
 		}
-		// codex app-server 上报的 modelContextWindow 落到 session 字段，下次
-		// LoadSession 用 resolveContextWindowWithRuntime 优先读这个值——比
-		// provider 静态配置和 catalog 兜底都准。仅在 runner 真的探到时更新，
-		// 否则保留旧值，避免 claudecode / builtin 的 0 把先前 codex 写入的覆盖掉。
+		// 后端自己报出来的上下文长度落到 session 字段，下次 LoadSession 优先读它
+		// （resolveContextWindow）。0 = 这一轮没报，保留已存的实测值；作废旧值只由
+		// takeContextWindow 做。
 		if t.result.ContextWindow > 0 {
 			t.sess.ContextWindow = t.result.ContextWindow
 		}

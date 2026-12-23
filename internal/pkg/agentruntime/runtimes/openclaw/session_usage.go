@@ -26,12 +26,19 @@ var (
 
 // sessionRecord 是 sessions.describe 里我们关心的字段。
 type sessionRecord struct {
-	InputTokens   int    `json:"inputTokens"`
-	OutputTokens  int    `json:"outputTokens"`
+	InputTokens  int `json:"inputTokens"`
+	OutputTokens int `json:"outputTokens"`
+	// CacheRead / CacheWrite 在网关的会话记录里有,但 63778185 的会话行还没把它们发出来;
+	// 发了就记,没发按 0。inputTokens 本就不含缓存。
+	CacheRead     int    `json:"cacheRead"`
+	CacheWrite    int    `json:"cacheWrite"`
 	TotalTokens   int    `json:"totalTokens"`
 	EndedAt       int64  `json:"endedAt"`
 	Model         string `json:"model"`
 	ModelProvider string `json:"modelProvider"`
+	// ChildSessions 是子会话的 key;SpawnedBy 只有被派生出来的会话才有。
+	ChildSessions []string `json:"childSessions"`
+	SpawnedBy     string   `json:"spawnedBy"`
 }
 
 // describeSession 读一次会话记录;方法未广播或调用失败都返回 nil。
@@ -54,25 +61,28 @@ func describeSession(ctx context.Context, client interface {
 // 会返回本会话最近一次运行的 inputTokens / outputTokens / totalTokens,以及实际使用
 // 的 modelProvider + model,AgentRE 申请的 operator.read 就够读。
 //
-// 尽力而为:方法没广播、调用失败、或者本轮已经从帧里收到过 usage,都直接跳过。
-func (a *activeTurn) publishSessionUsage() {
+// 账本的退路也从这里(与让出时)读会话记录,见 usage.go。它要求记录里的数字已经换过,
+// 所以读到终态时间刷新、数字还没变时接着等;消息上的数字仍取第一份刷新的记录。
+//
+// 尽力而为:方法没广播、调用失败都直接跳过。
+//
+// 交回读到的最新会话记录(没读到为 nil),记账要它的子会话列表。
+func (a *activeTurn) publishSessionUsage(ctx context.Context) *sessionRecord {
 	if !a.sessionDescribe {
-		return
+		return nil
 	}
-	// 收轮时 turnCtx 可能已被用户的「停止」取消,但中止轮同样有 token 花销,
-	// 用 WithoutCancel 让这次补数照常发生。
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx),
-		sessionUsageTimeout+time.Duration(sessionUsagePollAttempts)*sessionUsagePollInterval)
-	defer cancel()
 
-	var latest *sessionRecord
-	fresh := false
+	var latest, fresh *sessionRecord
 	for attempt := 0; attempt < sessionUsagePollAttempts; attempt++ {
 		if record := describeSession(ctx, a.client, a.sessionKey); record != nil {
 			latest = record
 			if record.EndedAt > a.usageBaselineEndedAt {
-				fresh = true
-				break
+				if fresh == nil {
+					fresh = record
+				}
+				if !a.usageBaselineKnown || record.runTokens() != a.bookedRun {
+					break
+				}
 			}
 		}
 		select {
@@ -82,17 +92,25 @@ func (a *activeTurn) publishSessionUsage() {
 		}
 	}
 	if latest == nil {
-		return
+		return nil
 	}
-	if model := qualifiedModel(latest.ModelProvider, latest.Model); model != "" {
+	if fresh != nil {
+		a.bookRun(latest)
+	}
+	shown := latest
+	if fresh != nil {
+		shown = fresh
+	}
+	if model := qualifiedModel(shown.ModelProvider, shown.Model); model != "" {
 		a.result.Model = model
 	}
-	if a.result.Usage != nil || !fresh {
+	if a.result.Usage != nil || fresh == nil {
 		// 网关已在帧里报过 usage(那份更贴近本次 API call),或者记录始终没刷新 ——
 		// 后者宁可不报,也不能把上一轮的数字安在这一轮头上。
-		return
+		return latest
 	}
-	a.applyUsage(sessionUsage(latest.InputTokens, latest.OutputTokens, latest.TotalTokens))
+	a.applyUsage(sessionUsage(fresh.InputTokens, fresh.OutputTokens, fresh.TotalTokens))
+	return latest
 }
 
 // sessionUsage 把会话记录里的 token 数换成 provider.Usage;全是 0 时返回 nil,

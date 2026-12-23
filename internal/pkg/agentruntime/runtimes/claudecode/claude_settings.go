@@ -46,6 +46,18 @@ func claudeConfigDir(env map[string]string) string {
 	return filepath.Join(home, ".claude")
 }
 
+// sessionLogRoot 是以 env 启动的 CLI 写会话日志的根目录;AGENTRE_CLAUDE_PROJECTS_DIR 可覆盖,
+// 与 projectsRoot 相同。
+func sessionLogRoot(env map[string]string) string {
+	if root := strings.TrimSpace(os.Getenv("AGENTRE_CLAUDE_PROJECTS_DIR")); root != "" {
+		return root
+	}
+	if dir := claudeConfigDir(env); dir != "" {
+		return filepath.Join(dir, "projects")
+	}
+	return ""
+}
+
 func readAutoCompactWindow(path string) int {
 	//nolint:gosec // G304: path is one of Claude Code's own settings files (cwd / CLAUDE_CONFIG_DIR / ~/.claude)
 	raw, err := os.ReadFile(path)

@@ -53,6 +53,9 @@ type Host interface {
 		ctx context.Context, sess *chat_entity.Session,
 		be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 	) (*agentruntime.EffectiveLLMConfig, error)
+	// AttachGateway 给 req 带上这条会话连本机网关的常驻凭证(与 turn 同一个),并把经它的用量认到
+	// 会话上;不经本机网关的不动。goal 起的进程会留给后面的轮次用,不带它就一直绕过所选供应商。
+	AttachGateway(ctx context.Context, sess *chat_entity.Session, req *agentruntime.GoalRequest) error
 	// ResolveSessionCwd 解析这条会话的工作目录。
 	ResolveSessionCwd(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend) (string, error)
 	// RemoteLeaseFor 报告这一档是否跑在远端,以及它对应的本机配对行 ID。
@@ -312,7 +315,7 @@ func (c *Controller) controllerForSession(
 	if err != nil {
 		return nil, agentruntime.GoalRequest{}, release, err
 	}
-	return controller, agentruntime.GoalRequest{
+	req := agentruntime.GoalRequest{
 		SessionID:         sess.ID,
 		ConversationID:    sess.ConversationID,
 		ProviderSessionID: sess.ProviderSessionID,
@@ -324,7 +327,11 @@ func (c *Controller) controllerForSession(
 		// 跨机执行只认账号级同步标识：AgentID 是本机自增主键，两台桌面端同号会在
 		// 同一个 agentred 上共用 Agent 工作目录（remote.crossHostAgentID 据此压号）。
 		AgentSyncID: a.SyncID,
-	}, release, nil
+	}
+	if err := c.host.AttachGateway(ctx, sess, &req); err != nil {
+		return nil, agentruntime.GoalRequest{}, release, err
+	}
+	return controller, req, release, nil
 }
 
 func (c *Controller) setOnSession(

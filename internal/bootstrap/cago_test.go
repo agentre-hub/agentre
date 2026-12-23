@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/sqlitesnap"
+	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
@@ -41,8 +43,14 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/automation_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
+	"github.com/agentre-hub/agentre/internal/service/model_price_svc"
+	"github.com/agentre-hub/agentre/internal/service/project_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
+	"github.com/agentre-hub/agentre/internal/service/usage_view_svc"
 	"github.com/agentre-hub/agentre/migrations"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/usagekit"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func TestInitCreatesCagoRuntime(t *testing.T) {
@@ -160,6 +168,11 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"review_comments":    {"attachments_json", "to_agents_json", "delivered_conversation", "delivered_queue_id", "sync_id", "sync_origin_fingerprint"},
 		"review_marks":       {"review_id", "round", "item_id", "actor_kind", "actor_agent_id", "actor_agent_sync_id", "mark", "draft", "sync_id", "sync_origin_fingerprint"},
 		"review_attachments": {"id", "sha256", "size", "mime", "state", "upload_error", "attempts", "next_retry_at", "last_referenced_at", "createtime", "updatetime"},
+		// 用量账本：独立于消息与会话，归属在记账那一刻定下。
+		"usage_records": {"conversation_id", "dedupe_id", "agent_sync_id", "project_sync_id", "project_id", "backend_type", "provider_key", "model", "subagent", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens", "device_fingerprint", "createtime"},
+		// 累计计数的基线:按 (conversation_id, name) 唯一。
+		"usage_baselines": {"id", "conversation_id", "name", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens", "updatetime"},
+		"model_prices":    {"provider_key", "name", "name_key", "input_rate", "output_rate", "cache_read_rate", "cache_write_5m_rate", "cache_write_1h_rate", "status", "createtime", "updatetime", "sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 	} {
 		if !gormDB.Migrator().HasTable(table) {
 			t.Errorf("current table %q was not created", table)
@@ -267,6 +280,198 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 	}
 
 }
+
+// TestModelPriceRoundTripOnTheRealSchema 自定义单价在真的表上走一遍：留空与 0 元分得开；清除
+// 之后同一个模型能马上再自定义（唯一约束只管存活的行），用的是新的同步标识。
+func TestModelPriceRoundTripOnTheRealSchema(t *testing.T) {
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	t.Setenv("AGENTRE_ENV", "test")
+	ctx := context.Background()
+	runtime, err := Init(ctx)
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(runtime.Close)
+
+	svc := model_price_svc.Default()
+	set := func(input float64) {
+		t.Helper()
+		output, free := 2.5, 0.0
+		if err := svc.Set(ctx, &model_price_svc.SetRequest{
+			ProviderKey: "deleted-provider", Name: "Claude-Opus*",
+			Price: usagekit.PriceDraft{Input: &input, Output: &output, CacheRead: &free},
+		}); err != nil {
+			t.Fatalf("Set(%v) error = %v", input, err)
+		}
+	}
+	set(1)
+	set(1.000001)
+	prices, err := svc.List(ctx)
+	if err != nil || len(prices) != 1 {
+		t.Fatalf("List() = %+v, %v; want one price", prices, err)
+	}
+	got := prices[0].Price
+	if got.Input != 1_000_001 || got.Output != 2_500_000 || got.CacheRead == nil || *got.CacheRead != 0 || got.CacheWrite5m != nil {
+		t.Fatalf("stored price = %+v", got)
+	}
+
+	if err := svc.Clear(ctx, "deleted-provider", "claude-opus*"); err != nil {
+		t.Fatalf("Clear() error = %v", err)
+	}
+	set(3)
+	var syncIDs []string
+	if err := db.Default().Table("model_prices").Order("id").Pluck("sync_id", &syncIDs).Error; err != nil {
+		t.Fatalf("read sync ids: %v", err)
+	}
+	if len(syncIDs) != 2 || syncIDs[0] == "" || syncIDs[0] == syncIDs[1] {
+		t.Fatalf("sync ids = %q, want a new one after clearing", syncIDs)
+	}
+}
+
+// TestUsageOverviewOnTheRealSchema 用量从记账到「用量」页走一遍真的表:落库即通知,派到
+// agentred 上由对方上报的同样计入,合并项目后立刻算在保留的项目上。
+func TestUsageOverviewOnTheRealSchema(t *testing.T) {
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	t.Setenv("AGENTRE_ENV", "test")
+	ctx := context.Background()
+	runtime, err := Init(ctx)
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(runtime.Close)
+	notified := 0
+	usage_view_svc.SetChangeEmitter(func() { notified++ })
+	t.Cleanup(func() { usage_view_svc.SetChangeEmitter(nil) })
+	usage_view_svc.Default().Reload() // 同一进程里别的用例可能已经汇总过另一个库
+
+	one, err := project_svc.Default().Create(ctx, &project_svc.CreateProjectRequest{Name: "one", Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	two, err := project_svc.Default().Create(ctx, &project_svc.CreateProjectRequest{Name: "two", Path: t.TempDir()})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	record := func(dedupeID string, projectID int64, reportedBy devicefp.Carrier, output int64) {
+		t.Helper()
+		if err := usage_svc.Ledger().Record(ctx, usage_svc.Attribution{
+			ConversationID: "conv-1", AgentSyncID: agent_entity.DefaultAgentSyncID, ProjectID: projectID,
+			BackendType: "claudecode", ReportedBy: reportedBy,
+		}, []usage.Entry{{DedupeID: dedupeID, Model: "claude-opus-5-6", Tokens: usage.Tokens{Input: 1, Output: output}}}); err != nil {
+			t.Fatalf("Record(%s) error = %v", dedupeID, err)
+		}
+	}
+	record("m1", one.ID, "", 10)
+	record("m2", two.ID, "sha256:box", 32)
+	if notified != 2 {
+		t.Errorf("notified %d times, want 2", notified)
+	}
+
+	projects := func() map[string]int64 {
+		t.Helper()
+		out, err := usage_view_svc.Default().Overview(ctx, &usage_view_svc.OverviewRequest{Range: usage_view_svc.Range7Days})
+		if err != nil {
+			t.Fatalf("Overview() error = %v", err)
+		}
+		if len(out.Agents) != 1 || out.Agents[0].Kind != "" || out.Agents[0].Tokens.Output != 42 {
+			t.Fatalf("agents = %+v, want the CEO agent with 42 output tokens", out.Agents)
+		}
+		got := map[string]int64{}
+		for _, r := range out.Projects {
+			got[r.Name] = r.Tokens.Output
+		}
+		return got
+	}
+	if got := projects(); len(got) != 2 || got["one"] != 10 || got["two"] != 32 {
+		t.Fatalf("projects = %v", got)
+	}
+	kept, err := project_svc.Default().Merge(ctx, &project_svc.MergeProjectsRequest{SourceID: two.ID, TargetID: one.ID})
+	if err != nil {
+		t.Fatalf("Merge() error = %v", err)
+	}
+	if got := projects(); len(got) != 1 || got[kept.Name] != 42 {
+		t.Fatalf("projects after merge = %v, want everything under %s", got, kept.Name)
+	}
+}
+
+// TestBillOnTheRealSchema 改单价后账单重算,走一遍真的表与内置的官方价:已绑定供应商的显示现在的
+// 名字,钥匙串锁着也照样能看;系列、单独定价与清除都立刻反映在金额上。
+func TestBillOnTheRealSchema(t *testing.T) {
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	t.Setenv("AGENTRE_ENV", "test")
+	ctx := context.Background()
+	runtime, err := Init(ctx)
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(runtime.Close)
+	usage_view_svc.Default().Reload()
+	if err := db.Ctx(ctx).Exec("INSERT INTO llm_providers (type, name, provider_key, status) VALUES ('anthropic', 'relay one', 'relay', 1)").Error; err != nil {
+		t.Fatalf("insert provider: %v", err)
+	}
+	record := func(dedupeID, provider, model string, source usage.Source) {
+		t.Helper()
+		if err := usage_svc.Ledger().Record(ctx, usage_svc.Attribution{
+			ConversationID: "conv-1", AgentSyncID: agent_entity.DefaultAgentSyncID, BackendType: "claudecode", ProviderKey: provider,
+		}, []usage.Entry{{DedupeID: dedupeID, Model: model, Source: source, Tokens: usage.Tokens{Input: 1_000_000, Output: 1_000_000}}}); err != nil {
+			t.Fatalf("Record(%s) error = %v", dedupeID, err)
+		}
+	}
+	record("m1", "relay", "example-preview", usage.SourceProxy) // 绑了供应商的只认代理记的
+	record("m2", "", "claude-sonnet-4-5-20250929", usage.SourceBackend)
+
+	locked := keychain.Default()
+	keychain.SetDefault(lockedKeychain{})
+	t.Cleanup(func() { keychain.SetDefault(locked) })
+	bill := func() *usage_view_svc.Bill {
+		t.Helper()
+		out, err := usage_view_svc.Default().Bill(ctx, &usage_view_svc.BillRequest{})
+		if err != nil {
+			t.Fatalf("Bill() error = %v", err)
+		}
+		return out
+	}
+	check := func(step, providers, unbound string) {
+		t.Helper()
+		if got := bill(); got.Providers.USD != providers || got.Unbound.USD != unbound {
+			t.Errorf("%s: providers = %s, unbound = %s; want %s, %s", step, got.Providers.USD, got.Unbound.USD, providers, unbound)
+		}
+	}
+	check("official price only", "0", "18")
+	if got := bill().Groups; len(got) != 2 || got[0].Provider.Name != "relay one" || got[0].Rows[0].Source != usagekit.SourceUnpriced {
+		t.Fatalf("groups = %+v", got)
+	}
+
+	set := func(name string, input, output float64) {
+		t.Helper()
+		req := &model_price_svc.SetRequest{ProviderKey: "relay", Name: name, Price: usagekit.PriceDraft{Input: &input, Output: &output}}
+		if err := model_price_svc.Default().Set(ctx, req); err != nil {
+			t.Fatalf("Set(%s) error = %v", name, err)
+		}
+	}
+	set("example-*", 0.1, 0.000001)
+	check("series price", "0.100001", "18")
+	set("example-preview", 3, 4)
+	check("own price wins", "7", "18")
+	if err := model_price_svc.Default().Clear(ctx, "relay", "example-preview"); err != nil {
+		t.Fatalf("Clear() error = %v", err)
+	}
+	check("back to the series", "0.100001", "18")
+	prices, err := usage_view_svc.Default().Prices(ctx)
+	if err != nil {
+		t.Fatalf("Prices() error = %v", err)
+	}
+	if rows := prices.Groups[0].Rows; len(rows) != 2 || !rows[0].Series || rows[0].Covers != 1 || rows[1].PricedBy != "example-*" {
+		t.Errorf("rows = %+v", rows)
+	}
+}
+
+// lockedKeychain 是锁着的钥匙串:什么都读不出。
+type lockedKeychain struct{}
+
+func (lockedKeychain) Get(string) (string, error) { return "", errors.New("locked") }
+func (lockedKeychain) Set(string, string) error   { return errors.New("locked") }
+func (lockedKeychain) Delete(string) error        { return errors.New("locked") }
 
 // TestSQLiteDSNShape 回归(design decisions 1/2/5, docs/specs/2026-08-07-autonomous-turn-resilience.md
 // 「SQLite 事务与锁定行为」):DSN 必须带 _txlock=immediate,令所有事务以 BEGIN

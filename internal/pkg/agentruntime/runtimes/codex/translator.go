@@ -111,6 +111,10 @@ func translate(ev codex.Event) (events []agentruntime.Event, usage *provider.Usa
 			events = append(events, agentruntime.ErrorEvent{Err: ev.Err})
 			stopErr = ev.Err
 		}
+	case codex.EventModelCall:
+		if ev.Call != nil {
+			events = append(events, usageOfCalls(*ev.Call))
+		}
 	case codex.EventUsage:
 		// codex app-server 推 thread/tokenUsage/updated 时上游已 emit。透传到
 		// UsageUpdate.Usage + TotalInputTokens=PromptTokens(OpenAI family 不区
@@ -121,6 +125,9 @@ func translate(ev codex.Event) (events []agentruntime.Event, usage *provider.Usa
 				Usage:            &u,
 				TotalInputTokens: u.PromptTokens,
 			})
+		}
+		if ev.Call != nil {
+			events = append(events, usageOfCalls(*ev.Call))
 		}
 	}
 	// turn 收尾时 ev.Usage 仍然填上 —— 把它作为 RunResult.Usage 的兜底值。

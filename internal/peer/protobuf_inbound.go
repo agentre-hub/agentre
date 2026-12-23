@@ -40,6 +40,8 @@ type ProtobufInboundDeps struct {
 	CountSessions func(ctx context.Context) (*remotewire.SessionCountsResult, error)
 	// ActivityRollup 交出按天 × 维度的会话计数。回包里没有标题、路径与内容。
 	ActivityRollup func(context.Context, string, string) ([]activityrollup.Bucket, error)
+	// UsageRollup 交出本机名下按天 × 维度的 token 合计,边界同上。
+	UsageRollup func(context.Context, activityrollup.UsageQuery) (activityrollup.UsageAnswer, error)
 	// VerifyAccountCredential 向 server 在线核验入站对端出示的账号凭据(H1),交出
 	// server 的核验结论:账号身份与决策 8 的对端身份(pfp)。生产装配是
 	// newAccountCredentialVerifier,核验本体(缓存、错误分类)是 auth.Introspector。
@@ -218,6 +220,7 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 		Auth:           wireinbound.RequireAuthenticated,
 		Error:          protobufPeerError,
 		ActivityRollup: deps.ActivityRollup,
+		UsageRollup:    deps.UsageRollup,
 	}
 	if deps.Capabilities != nil {
 		ports.Capabilities = func(ctx context.Context, request *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error) {

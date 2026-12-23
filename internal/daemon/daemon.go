@@ -65,6 +65,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/repository/usage_repo"
+	"github.com/agentre-hub/agentre/internal/service/model_catalog_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -135,6 +137,9 @@ type Daemon struct {
 	// 周期检查时它决定要不要报给账号 server。
 	deviceFacts *accountDeviceFacts
 
+	// modelCatalog 按时向账号 server 取模型资料(见 model_catalog.go)。
+	modelCatalog *model_catalog_svc.Syncer
+
 	// db is agentred's own SQLite handle (session durability: daemon_sessions
 	// + the transcript tables chat_messages / chat_message_blocks /
 	// chat_frame_seqs — see internal/daemon/migrations). Deliberately
@@ -158,6 +163,8 @@ type Daemon struct {
 	// processes 是本机 agent 进程账(任务归属、进程退出收尾、每个进程的自主续轮转发),Daemon 级
 	// 一份:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。
 	processes *handlers.AgentProcesses
+	// usageBook 是用量账本的写入口,Daemon 级一份。
+	usageBook usageBook
 	// work 是每条会话在主对话之外还在跑的工作,同样跨连接。
 	work *handlers.SessionWork
 
@@ -813,6 +820,19 @@ func (d *Daemon) tunnelTargetFor(peer devicefp.Initiator, conversationID string)
 
 func (d *Daemon) loggedInAccountID() string { return d.state.Snapshot().AccountID }
 
+// sharesAccount 报 (serverURL, accountID) 是不是本机此刻登录的那一个。账号编号是各 server 自己
+// 的,两台 server 上可能相同,所以连地址一起比;地址只抹掉末尾的斜杠 —— 对不上时用量由对端代报,
+// 不重也不漏。
+func (d *Daemon) sharesAccount(serverURL, accountID string) bool {
+	snap := d.state.Snapshot()
+	own := snap.AccountServerURL
+	if d.opts.AccountServerURL != "" {
+		own = d.opts.AccountServerURL
+	}
+	return snap.AccountID != "" && accountID == snap.AccountID &&
+		strings.TrimRight(serverURL, "/") == strings.TrimRight(own, "/")
+}
+
 // currentAccessToken returns the daemon's freshest stored access token. HubLink
 // re-resolves it at every dial (via HubLinkOptions.AccessTokenProvider), so a
 // token refreshed mid-connection is picked up by the next reconnect (R4/R14).
@@ -919,6 +939,10 @@ func New(opts Options) (*Daemon, error) {
 	// 转录(消息 + 块)与桌面端共用同一份仓储实现(决策 8):两个进程各一个库,
 	// 句柄经 ctx 传,所以同一份实现在这里注册一次即可。
 	transcript_repo.RegisterMessage(transcript_repo.NewMessage())
+	// 用量账本同理:usage_svc 与两份仓储都与桌面端共用。
+	usage_repo.RegisterUsage(usage_repo.NewUsage())
+	usage_repo.RegisterBaseline(usage_repo.NewBaseline())
+	usage_repo.RegisterReport(usage_repo.NewReport())
 	// R10:daemon 启动时把库里全部非终态会话标记为已中断。它们的子进程随上一个 daemon
 	// 进程消亡了,不扫的话客户端重连后会看到一批 running 的僵尸会话、接管上去无限期等待。
 	// 清扫失败即 New 失败:扫不动说明库本身有问题,而通知落库也走同一个库,让 daemon
@@ -948,7 +972,8 @@ func New(opts Options) (*Daemon, error) {
 	rl := pairing.NewRateLimiter(rlOpts)
 
 	backlog := newBacklogMemo()
-	transcripts := transcriptStore{db: gormDB, backlog: backlog}
+	self := identity.DaemonFingerprint(st.InstanceUUID())
+	transcripts := transcriptStore{db: gormDB, backlog: backlog, self: self}
 
 	// 收尾上一个进程留下的原生任务卡:它们的 agent 进程随上一个 daemon 进程消亡,没有
 	// 结果的卡再没有谁会写终态。放在这里(接受连接之前、新进程还不存在)才不会碰到新进程叫起的
@@ -966,6 +991,7 @@ func New(opts Options) (*Daemon, error) {
 		taskCards:     transcripts,
 		openCards:     transcripts,
 		processes:     &handlers.AgentProcesses{},
+		usageBook:     usageBook{db: gormDB, backlog: backlog, self: self},
 		sessionStore:  daemonSessionStore{db: gormDB},
 		pairing:       pm, ratelim: rl,
 		protobufRegistry: protorpc.NewRegistry(),
@@ -1033,10 +1059,12 @@ func New(opts Options) (*Daemon, error) {
 	})
 	d.leases = leases.New(leases.Options{ServerURL: d.relayServerURL, AccessToken: d.currentAccessToken, Gate: d.syncGate})
 	d.deviceFacts = d.newDeviceFactsReporter()
+	d.modelCatalog = d.newModelCatalogSyncer()
+	st.OnAccountChange(func() { d.modelCatalog.AccountChanged(context.Background()) })
 	d.work = &handlers.SessionWork{NotifyFor: d.notifierForPeer}
 	d.catchup = handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:          d.sessionStore,
-		DurableFrames:     durableFrameReader{db: gormDB},
+		DurableFrames:     durableFrameReader{db: gormDB, self: self},
 		LoggedInAccountID: d.loggedInAccountID,
 		// d.ctl is built later (it needs the gateway URL); resolved at call time.
 		PendingApprovals: func(conversationID string) []handlers.PendingApproval {
@@ -1045,7 +1073,7 @@ func New(opts Options) (*Daemon, error) {
 		SessionOrigins: d.lookupSessionOrigins,
 		Work:           d.work,
 	})
-	d.activity = handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: d.sessionStore})
+	d.activity = handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: d.sessionStore, Reporters: usageReport{db: gormDB}})
 	d.sessionModelTarget = handlers.NewSessionModelTargetHandlers(handlers.SessionModelTargetDeps{
 		Sessions:          d.sessionStore,
 		LoggedInAccountID: d.loggedInAccountID,
@@ -1184,6 +1212,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// whole lifetime; the multiplexer consumes its raw-frame seam separately.
 	hubCtx, hubCancel := context.WithCancel(ctx)
 	d.startEngineSnapshotPulls(hubCtx)
+	// 模型资料:先换上本机存下的那份,再按时取;登录落地由账号观察者触发。
+	d.modelCatalog.Start(ctx)
+	defer d.modelCatalog.Stop()
 	// 常驻 CLI 子进程的按时清扫:daemon 一跑就是几周,池的条数上限管不了「留多久」。
 	agentruntime.DefaultCLISessionPool().StartIdleSweeper(ctx,
 		agentruntime.DefaultIdleSessionTTL, cliSessionSweepInterval)
@@ -2052,6 +2083,8 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		SessionQuery:       d.sessionStore,
 		Gateway:            d.gateway,
 		Lookup:             d.providerLookup(),
+		Usage:              d.usageBook,
+		SharesAccount:      d.sharesAccount,
 		LoggedInAccountID:  d.loggedInAccountID,
 		AccountData:        d.syncGate,
 		GenerationRegistry: d.generations,
@@ -2326,6 +2359,8 @@ type transcriptStore struct {
 	db *gorm.DB
 	// backlog 记着哪些会话开轮时可以跳过补齐编号,与本 Daemon 的 transcriptPurger 共用一份。
 	backlog *backlogMemo
+	// self 是这台 agentred 的指纹,投影用量帧要它(见 usageFrames)。
+	self devicefp.Carrier
 }
 
 var (
@@ -2495,12 +2530,16 @@ func (t transcriptStore) numberBacklog(ctx context.Context, conversationID strin
 	if err != nil {
 		return err
 	}
-	if len(messages) == 0 {
-		return nil
-	}
 	keyed, err := transcript.ProjectKeyedMessages(conversationID, messages)
 	if err != nil {
 		return err
+	}
+	used, err := usageFrames(ctx, conversationID, 0, t.self)
+	if err != nil {
+		return err
+	}
+	if keyed = append(keyed, used...); len(keyed) == 0 {
+		return nil
 	}
 	return transcript_repo.NumberFrames(ctx, sessionID, keyed)
 }
@@ -2613,7 +2652,7 @@ func (m *backlogMemo) forget(sessionID int64) {
 }
 
 // frameNumberingLocks 是帧取号的会话级锁:session_id → *sync.Mutex。凡是在这条会话上取号
-// 的都持它 —— 实时发布(AllocateFrameSeqs)、开轮补齐(numberBacklog)、补齐读侧的「读转录
+// 的都持它 —— 实时发布(AllocateFrameSeqs)、用量入账(usageBook)、开轮补齐(numberBacklog)、补齐读侧的「读转录
 // + 编号」(durableFrameReader.durableFrames)。
 //
 // 补齐页的消费方会越过页内缺的号(remote.Runtime.dispatchPulled),依据是「页里没有的号
@@ -3009,7 +3048,11 @@ func (t transcriptPurger) DeleteAll(ctx context.Context, peerFingerprint devicef
 //
 // 编号只在**真被补齐**时落库(durableFrames);清单那条只读探测按台账预测,不写一行
 // —— 「未被访问的对话不付出任何代价」(规格「帧编号」)。
-type durableFrameReader struct{ db *gorm.DB }
+type durableFrameReader struct {
+	db *gorm.DB
+	// self 是这台 agentred 的指纹,投影用量帧要它(见 usageFrames)。
+	self devicefp.Carrier
+}
 
 var _ handlers.DurableFrameReaderPort = durableFrameReader{}
 
@@ -3028,7 +3071,7 @@ func (j durableFrameReader) keyedFrames(ctx context.Context, peerFingerprint dev
 	if err != nil || row == nil {
 		return 0, nil, err
 	}
-	keyed, err := projectSession(ctx, peerSessionID, row)
+	keyed, err := projectSession(ctx, peerSessionID, row, j.self)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -3044,8 +3087,9 @@ func localSession(ctx context.Context, peerFingerprint devicefp.Initiator, peerS
 	return row, nil
 }
 
-// projectSession 读回这条会话的整段转录,投影出带位置的持久帧(不取号)。
-func projectSession(ctx context.Context, peerSessionID string, row *session_repo.DaemonSession) ([]transcript.KeyedFrame, error) {
+// projectSession 读回这条会话的整段转录与账本,投影出带位置的持久帧(不取号)。用量帧排在转录
+// 之后:有号的按号排,没号的(入账后没取到号)接在末尾。
+func projectSession(ctx context.Context, peerSessionID string, row *session_repo.DaemonSession, self devicefp.Carrier) ([]transcript.KeyedFrame, error) {
 	messages, err := transcript_repo.Message().List(ctx, row.ID)
 	if err != nil {
 		return nil, err
@@ -3059,7 +3103,11 @@ func projectSession(ctx context.Context, peerSessionID string, row *session_repo
 		// 代码,两个时刻因此在同一帧上定稿(transcript.WithoutUnsettledTail)。
 		keyed = transcript.WithoutUnsettledTail(keyed, messages[len(messages)-1].ID)
 	}
-	return keyed, nil
+	used, err := usageFrames(ctx, peerSessionID, 0, self)
+	if err != nil {
+		return nil, err
+	}
+	return append(keyed, used...), nil
 }
 
 // durableFrames 是补齐真正读的那一份:在 keyedFrames 之上把缺号的位置**当场补齐并
@@ -3070,7 +3118,7 @@ func (j durableFrameReader) durableFrames(ctx context.Context, peerFingerprint d
 	if err != nil || row == nil {
 		return nil, nil, err
 	}
-	keyed, err := numberedFrames(ctx, peerSessionID, row)
+	keyed, err := numberedFrames(ctx, peerSessionID, row, j.self)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -3111,9 +3159,9 @@ func (j durableFrameReader) ListSince(ctx context.Context, peerFingerprint devic
 }
 
 // numberedFrames 在取号锁下读回转录、投影并补齐编号。
-func numberedFrames(ctx context.Context, peerSessionID string, row *session_repo.DaemonSession) ([]transcript.KeyedFrame, error) {
+func numberedFrames(ctx context.Context, peerSessionID string, row *session_repo.DaemonSession, self devicefp.Carrier) ([]transcript.KeyedFrame, error) {
 	defer lockFrameNumbering(row.ID)()
-	keyed, err := projectSession(ctx, peerSessionID, row)
+	keyed, err := projectSession(ctx, peerSessionID, row, self)
 	if err != nil {
 		return nil, err
 	}

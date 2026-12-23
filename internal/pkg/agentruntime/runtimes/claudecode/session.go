@@ -380,6 +380,7 @@ func ccBuildClientOpts(spec ccLaunchSpec, binary string) []claudecode.Option {
 		// 这个 flag,AskUserQuestion 会被 CLI 自动 deny,turn 直接挂掉。
 		claudecode.WithPermissionPromptTool("stdio"),
 		claudecode.WithPromptSuggestions(true),
+		claudecode.WithTranscriptRoot(sessionLogRoot(env)),
 		claudecode.WithRawSink(ccRawFrameSink(spec.Req.SessionID, spec.SessionUUID)),
 	}
 	// --model 取值优先级(解析出的 ModelID → backend.DefaultModel,见

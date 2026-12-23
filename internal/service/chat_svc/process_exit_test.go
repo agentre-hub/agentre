@@ -336,7 +336,7 @@ func TestProcessExit_GivenTheSessionsOnlyBackgroundTask_ThenOpenUIsSeeNothingRun
 		releaseTurn := svc.watchProcessExit(sessionID, exit, agentruntime.ProcessStreamSubagentActivity)
 		be := &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}}
 		activity := &processSources{}
-		svc.startSubagentActivityWatcher(sessionID, exitingProcess, be, activity)
+		svc.startSubagentActivityWatcher(sessionID, exitingProcess, be, activity, nil)
 		releaseTurn()
 		So(eventually(func() bool { _, b := activity.subscriptions(); return b == 1 }), ShouldBeTrue)
 

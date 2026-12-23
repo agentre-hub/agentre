@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 // 与 pkg/syncwire/version.go 的契约**逐字相同**：这里没有 Go 的 import 通道，e2e
 // 假服务器只扮演线上对端，所以这几个字面量由 fake-sync-server.test.mjs 钉住（版本号
 // 直接对照 version.go 的 ContractVersion）。
-const CONTRACT_VERSION = "0.6.0";
+const CONTRACT_VERSION = "0.7.0";
 const CONTRACT_HEADER = "x-agentre-sync-version";
 const CODE_VERSION_MISMATCH = 30506;
 
@@ -15,6 +15,8 @@ function isGatedRequest(method, path) {
   if (path === "/v1/sync/local-paths") return method === "POST";
   if (path === "/v1/sync/avatars") return method === "GET" || method === "POST";
   if (path === "/v1/devices/facts") return method === "POST";
+  if (path === "/v1/model-catalog") return method === "GET";
+  if (path === "/v1/usage/overview" || path === "/v1/usage/bill") return method === "GET";
   return false;
 }
 
@@ -58,6 +60,11 @@ export async function startFakeSyncServer({ controlToken, identity }) {
   let nextVersion = 1;
   let pullItems = [];
   let syncVersion = CONTRACT_VERSION;
+  // 默认没有模型资料(404),应用沿用内置的一份;用例经控制端给一份才下发。
+  let modelCatalog = null;
+  // 账号用量同样默认没有。形状是 pkg/syncwire/usage.go 的应答：overview 对哪个范围都答同一份，
+  // bills 按月份取，键 "" 是不带 month 的那次（本月）。
+  let usage = { overview: null, bills: {} };
   // 故障一直有效，直到控制端改掉或清掉，不按次数消耗：客户端发几次请求由它自己决定
   // （401 会刷新凭据再试，30 秒轮询也会再推一次），按次数算会在测试检查之前就用完。
   let faults = { push401: false, invalidPush: false, invalidPull: false };
@@ -121,6 +128,17 @@ export async function startFakeSyncServer({ controlToken, identity }) {
           const body = await readJSON(request);
           syncVersion = String(body.version ?? CONTRACT_VERSION);
           json(response, 200, { syncVersion });
+          return;
+        }
+        if (request.method === "POST" && path === "/__control/model-catalog") {
+          modelCatalog = await readJSON(request);
+          json(response, 200, { revision: modelCatalog.revision });
+          return;
+        }
+        if (request.method === "POST" && path === "/__control/usage") {
+          const body = await readJSON(request);
+          usage = { overview: body.overview ?? null, bills: body.bills ?? {} };
+          json(response, 200, { months: Object.keys(usage.bills) });
           return;
         }
         json(response, 404, envelope({}, 404, "not found"));
@@ -241,6 +259,39 @@ export async function startFakeSyncServer({ controlToken, identity }) {
       if (request.method === "POST" && path === "/v1/sync/local-paths") {
         json(response, 200, envelope({}));
         return;
+      }
+
+      if (request.method === "GET" && path === "/v1/model-catalog" && modelCatalog) {
+        const unchanged = url.searchParams.get("revision") === modelCatalog.revision;
+        json(
+          response,
+          200,
+          envelope(unchanged ? { revision: modelCatalog.revision, unchanged: true } : modelCatalog),
+        );
+        return;
+      }
+
+      if (request.method === "GET" && path === "/v1/usage/overview") {
+        if (!["7d", "30d", "all"].includes(url.searchParams.get("range") ?? "")) {
+          json(response, 400, envelope({}, 400, "invalid range"));
+          return;
+        }
+        if (usage.overview) {
+          json(response, 200, envelope(usage.overview));
+          return;
+        }
+      }
+
+      if (request.method === "GET" && path === "/v1/usage/bill") {
+        const month = url.searchParams.get("month") ?? "";
+        if (month !== "" && !/^\d{4}-\d{2}$/.test(month)) {
+          json(response, 400, envelope({}, 400, "invalid month"));
+          return;
+        }
+        if (usage.bills[month]) {
+          json(response, 200, envelope(usage.bills[month]));
+          return;
+        }
       }
 
       json(response, 404, envelope({}, 404, "not found"));

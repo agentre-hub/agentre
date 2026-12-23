@@ -13,6 +13,7 @@ import (
 
 func (s *Stream) drain(ctx context.Context) {
 	defer close(s.events)
+	defer s.emitChildCalls()
 	defer s.clearActiveTurn()
 	defer s.closeOnce.Do(func() {
 		if s.closeAppOnDrain {
@@ -61,6 +62,8 @@ func (s *Stream) drain(ctx context.Context) {
 					s.signalInterrupt()
 				}
 			}
+		case <-s.tracker().signaled():
+			s.emitChildCalls()
 		case <-s.interruptSignal:
 			if interruptTimer == nil {
 				interruptTimer = time.NewTimer(s.interruptGrace())
@@ -96,6 +99,9 @@ func (s *Stream) handleInbound(ctx context.Context, in appInbound, preSeen map[s
 		s.adoptStartedTurn(n)
 	}
 	if !s.ownsNotification(n) {
+		if in.Method == appMethodThreadTokenUsageUpdated && n.ThreadID == s.SessionID() {
+			s.tracker().seed(n.ThreadID, n.Usage)
+		}
 		return false
 	}
 	if s.state != nil && s.state.Terminal() {
@@ -126,6 +132,7 @@ func (s *Stream) handleInbound(ctx context.Context, in appInbound, preSeen map[s
 			SessionID:     s.SessionID(),
 			Usage:         usage,
 			ContextWindow: s.currentContextWindow(),
+			Call:          s.accountUsage(n),
 			Raw:           in.Params,
 		})
 	case appMethodTurnPlanUpdated:

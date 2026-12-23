@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
@@ -218,15 +219,18 @@ func (l *ProviderLookup) ResolveModel(ctx context.Context, providerKey, modelKey
 	return handlers.EffectiveModel{}, fmt.Errorf("model %q not configured on provider %q", modelKey, providerKey)
 }
 
-// effectiveModelFrom 把目录里的一条模型元数据翻成执行侧模型（含 ContextWindow /
-// MaxOutput —— 目录没记时为 0，与桌面解析口对齐）。
+// effectiveModelFrom 把目录里的一条模型元数据翻成执行侧模型，与桌面解析口对齐：上下文窗口
+// 留空时取本机当前的模型资料，资料里也没有就是 0；MaxOutput 目录没记时为 0。
 func effectiveModelFrom(m state.LLMModelMeta) handlers.EffectiveModel {
+	configured := intFromPtr(m.ContextWindow)
+	window := llmcatalog.ContextWindow(configured, m.ModelID)
 	return handlers.EffectiveModel{
-		ModelKey:      m.ModelKey,
-		ModelID:       m.ModelID,
-		ContextWindow: intFromPtr(m.ContextWindow),
-		MaxOutput:     intFromPtr(m.MaxOutput),
-		TextOnly:      m.TextOnly,
+		ModelKey:                    m.ModelKey,
+		ModelID:                     m.ModelID,
+		ContextWindow:               window,
+		ContextWindowFollowsCatalog: configured <= 0 && window > 0,
+		MaxOutput:                   intFromPtr(m.MaxOutput),
+		TextOnly:                    m.TextOnly,
 	}
 }
 

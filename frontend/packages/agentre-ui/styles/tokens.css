@@ -295,6 +295,18 @@
   --heat-3: #6294c4;
   --heat-4: #3b6896;
 
+  /* Usage chart: the sub-agent half of a stacked bar; the main-thread half is
+     --primary. The two are told apart by the pair, so moving --primary means
+     re-checking this one. src/tokens.test.ts guards contrast on the card (3.0)
+     and separation under colour-vision deficiency. */
+  --usage-subagent: #c2741f;
+
+  /* Bill chart: usage with no linked provider, stacked on --primary (provider
+     charges). Same hue, a quieter step: an estimate, not a charge. It is
+     --heat-2 moved towards --heat-3 just far enough to pass the same two
+     guards. */
+  --usage-unbound: #5d91c2;
+
   /* Charts */
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -489,6 +501,10 @@
   --heat-3: #4a80b3;
   --heat-4: #6fa4d4;
 
+  /* See :root. */
+  --usage-subagent: #c9762a;
+  --usage-unbound: #4173a2;
+
   /* Charts */
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
@@ -638,6 +654,8 @@
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);
   --color-heat-4: var(--heat-4);
+  --color-usage-subagent: var(--usage-subagent);
+  --color-usage-unbound: var(--usage-unbound);
   --color-status-running: var(--status-running);
   --color-status-running-foreground: var(--status-running-foreground);
   --color-status-running-bg: var(--status-running-bg);

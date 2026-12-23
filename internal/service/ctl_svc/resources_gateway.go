@@ -428,11 +428,13 @@ func modelDocFrom(m *llm_provider_svc.ModelItem, engineProfileRefs int64) *agent
 		ModelId:       m.ModelID,
 		Name:          m.Name,
 		ContextWindow: int64(m.ContextWindow),
-		MaxOutput:     int64(m.MaxOutput),
-		Enabled:       m.Enabled,
-		IsDefault:     m.IsDefault,
-		TextOnly:      m.TextOnly,
-		BackendRefs:   int32(engineProfileRefs),
+		// 填了就用填的,留空跟随模型资料;都没有时为 0。
+		EffectiveContextWindow: int64(cmp.Or(m.ContextWindow, m.CatalogContextWindow)),
+		MaxOutput:              int64(m.MaxOutput),
+		Enabled:                m.Enabled,
+		IsDefault:              m.IsDefault,
+		TextOnly:               m.TextOnly,
+		BackendRefs:            int32(engineProfileRefs),
 	}
 }
 

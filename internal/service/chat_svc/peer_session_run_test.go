@@ -45,6 +45,8 @@ type peerRunAdapter interface {
 func TestRunPeerSession_GivenUnknownSession_ThenCreatesFreshDesktopSessionAndRunsFirstTurn(t *testing.T) {
 	m := setupChatTest(t)
 	wirePeerConversations(t, m.session, 41)
+	(&bookedUsage{}).expect(m)                                                             // 真的跑一轮内置后端，会记用量
+	m.session.EXPECT().FindAnyStatus(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes() // 记账时复核会话此刻的项目
 	ctx := m.ctx
 
 	ctrl := gomock.NewController(t)
@@ -442,6 +444,8 @@ func TestRunPeerSession_GivenUserBlocks_ThenAttachmentsLandInTheTranscriptAndRea
 func assertPeerRunLandsTheAttachment(t *testing.T, sent []blocks.ContentBlock) {
 	t.Helper()
 	m := setupChatTest(t)
+	(&bookedUsage{}).expect(m)                                                             // 真的跑一轮内置后端，会记用量
+	m.session.EXPECT().FindAnyStatus(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes() // 记账时复核会话此刻的项目
 	wirePeerConversations(t, m.session, 41)
 	ctx := m.ctx
 

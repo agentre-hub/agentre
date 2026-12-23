@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/cago-frame/agents/provider"
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,7 +50,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 		name    string
 		kind    EventKind
 		payload string
-		check   func(t *testing.T, events []agentruntime.Event, usage *provider.Usage, err error)
+		check   func(t *testing.T, events []agentruntime.Event, usage *usagePayload, err error)
 	}
 
 	cases := []tc{
@@ -59,7 +58,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "message.delta emits TextDelta",
 			kind:    EventMessageDelta,
 			payload: `{"text":"hello"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.TextDelta{Text: "hello"}, events[0])
@@ -69,7 +68,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "message.delta with empty text emits nothing (boundary)",
 			kind:    EventMessageDelta,
 			payload: `{"text":""}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 			},
@@ -78,7 +77,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "message.delta with missing payload emits nothing (boundary)",
 			kind:    EventMessageDelta,
 			payload: "",
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 			},
@@ -87,7 +86,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "message.interim streams as assistant text",
 			kind:    EventMessageInterim,
 			payload: `{"text":"aside"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.TextDelta{Text: "aside"}, events[0])
@@ -97,7 +96,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "thinking.delta emits ThinkingDelta",
 			kind:    EventThinkingDelta,
 			payload: `{"text":"thinking..."}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.ThinkingDelta{Text: "thinking..."}, events[0])
@@ -107,7 +106,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "reasoning.delta emits ThinkingDelta",
 			kind:    EventReasoningDelta,
 			payload: `{"text":"reasoning"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.ThinkingDelta{Text: "reasoning"}, events[0])
@@ -117,7 +116,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "reasoning.available emits ThinkingDelta",
 			kind:    EventReasoningAvail,
 			payload: `{"text":"available"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.ThinkingDelta{Text: "available"}, events[0])
@@ -127,7 +126,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.start emits ToolCall with raw input and canonical write_file",
 			kind:    EventToolStart,
 			payload: `{"tool_id":"t1","name":"write_file","args":{"path":"a.txt","content":"hi\n"}}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				call, ok := events[0].(agentruntime.ToolCall)
@@ -146,7 +145,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.start with empty args keeps raw card (boundary)",
 			kind:    EventToolStart,
 			payload: `{"tool_id":"t2","name":"terminal"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				call, ok := events[0].(agentruntime.ToolCall)
@@ -159,7 +158,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.start without a name emits nothing (boundary)",
 			kind:    EventToolStart,
 			payload: `{"tool_id":"t3"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 			},
@@ -168,7 +167,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.generating emits OutputActivity",
 			kind:    EventToolGenerating,
 			payload: `{"name":"terminal"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.OutputActivity{}, events[0])
@@ -178,7 +177,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.complete emits a successful ToolResult",
 			kind:    EventToolComplete,
 			payload: `{"tool_id":"t1","name":"terminal","result":{"output":"ok"}}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				res, ok := events[0].(agentruntime.ToolResult)
@@ -191,7 +190,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.complete surfaces an error result",
 			kind:    EventToolComplete,
 			payload: `{"tool_id":"t2","name":"terminal","result":{"error":"boom"}}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				res, ok := events[0].(agentruntime.ToolResult)
@@ -203,7 +202,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "tool.complete with a string result keeps the text",
 			kind:    EventToolComplete,
 			payload: `{"tool_id":"t3","name":"terminal","result":"pong"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				res := events[0].(agentruntime.ToolResult)
@@ -214,7 +213,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "todo.updated emits a canonical PlanUpdated",
 			kind:    EventTodoUpdated,
 			payload: `{"todos":[{"id":"1","content":"first","status":"in_progress"},{"id":"2","content":"second","status":"completed"}]}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				plan, ok := events[0].(agentruntime.PlanUpdated)
@@ -228,7 +227,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "status.update emits RuntimeStatus",
 			kind:    EventStatusUpdate,
 			payload: `{"kind":"compacting","text":"compressing context"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				require.Len(t, events, 1)
 				assert.Equal(t, agentruntime.RuntimeStatus{Status: "compressing context"}, events[0])
@@ -238,19 +237,19 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "session.usage returns cumulative usage without events",
 			kind:    EventSessionUsage,
 			payload: `{"usage":{"model":"hermes-3","prompt":120,"completion":10,"total":130,"calls":2}}`,
-			check: func(t *testing.T, events []agentruntime.Event, usage *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, usage *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 				require.NotNil(t, usage)
-				assert.Equal(t, 120, usage.PromptTokens)
-				assert.Equal(t, 10, usage.CompletionTokens)
+				assert.Equal(t, 120, usage.Prompt)
+				assert.Equal(t, 10, usage.Completion)
 			},
 		},
 		{
 			name:    "error frame emits ErrorEvent and a stop error",
 			kind:    EventError,
 			payload: `{"message":"provider exploded"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "provider exploded")
 				require.Len(t, events, 1)
@@ -262,19 +261,19 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "message.complete normal turn reports usage and no stop error",
 			kind:    EventMessageComplete,
 			payload: `{"text":"done","status":"complete","usage":{"model":"hermes-3","prompt":200,"completion":20,"total":220}}`,
-			check: func(t *testing.T, events []agentruntime.Event, usage *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, usage *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 				require.NotNil(t, usage)
-				assert.Equal(t, 200, usage.PromptTokens)
-				assert.Equal(t, "hermes-3", usageModelFromEvent(Event{Kind: EventMessageComplete, Payload: rawJSON(t, `{"text":"done","status":"complete","usage":{"model":"hermes-3"}}`)}))
+				assert.Equal(t, 200, usage.Prompt)
+				assert.Equal(t, "hermes-3", usage.Model)
 			},
 		},
 		{
 			name:    "message.complete with status error emits ErrorEvent and stop error",
 			kind:    EventMessageComplete,
 			payload: `{"text":"","status":"error","error":"bad key","usage":{"prompt":1}}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "bad key")
 				require.Len(t, events, 1)
@@ -286,7 +285,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "message.complete with status interrupted maps to ErrAborted",
 			kind:    EventMessageComplete,
 			payload: `{"text":"","status":"interrupted"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.ErrorIs(t, err, agentruntime.ErrAborted)
 				assert.Empty(t, events)
 			},
@@ -295,7 +294,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "unknown frame kind emits nothing",
 			kind:    EventKind("notification.show"),
 			payload: `{"text":"hi"}`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 			},
@@ -304,7 +303,7 @@ func TestTranslate_FrameKinds(t *testing.T) {
 			name:    "malformed payload is tolerated",
 			kind:    EventMessageDelta,
 			payload: `{not json`,
-			check: func(t *testing.T, events []agentruntime.Event, _ *provider.Usage, err error) {
+			check: func(t *testing.T, events []agentruntime.Event, _ *usagePayload, err error) {
 				require.NoError(t, err)
 				assert.Empty(t, events)
 			},

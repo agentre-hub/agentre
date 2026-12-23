@@ -112,8 +112,8 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			capability.CapAnswerUserAsk:      true,
 			capability.CapToolPermission:     true,
 			capability.CapForkSession:        true,
-			// translator.EventInit 路径用 llmcatalog 兜底 emit ContextWindowUpdated;
-			// Claude Code SDK 协议本身不报窗口,这里靠 catalog 给前端 turn 内总量。
+			// Claude Code 协议本身不报窗口;init 帧到了就报用户在 CLI 自己的设置里定下的
+			// 那个,没有时只报模型,由宿主去查(见 ownContextWindow)。
 			capability.CapReportContextWindow: true,
 			// user frame 携带 base64 image content block(CLI stream-json 原生支持);
 			// extractImages 从 RunRequest.UserBlocks 抽 inline 图片经 handle.Stream 透传。
@@ -717,7 +717,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		permissionMode: runtimeMode,
 		cliModel:       claudeEffectiveModel(req),
 		modelState:     agentruntime.CLIModelState{Active: true, AppliedValue: claudeEffectiveModel(req)},
-		contextWindow:  launchContextWindow(env, cwd),
+		contextWindow:  ownContextWindow(req, env, cwd),
 		tasks:          newTaskAggregator(),
 	}
 	if req.SessionID > 0 {
@@ -778,15 +778,30 @@ func effectiveContextWindow(req agentruntime.RunRequest) int {
 	return req.Effective.ContextWindow
 }
 
-// launchContextWindow 取子进程最终 env 里的 CLAUDE_CODE_MAX_CONTEXT_TOKENS —— 配置值或
-// 用户 env_json 覆盖后的值,也就是 CLI 实际按它自动压缩的窗口。没设 / 非法 → 退到
-// CLI 自己设置里的 autoCompactWindow(settingsAutoCompactWindow);再没有 → 0。
-func launchContextWindow(env map[string]string, cwd string) int {
-	n, err := strconv.Atoi(strings.TrimSpace(env[agentruntime.ClaudeCodeMaxContextTokensEnv]))
-	if err != nil || n <= 0 {
+// ownContextWindow 是 CLI 这次启动按自己的设置压缩的窗口,与 Agentre 下发的无关;0 = 没有。
+//
+//   - env_json 里写了 CLAUDE_CODE_MAX_CONTEXT_TOKENS 的,CLI 拿到的就是它(覆盖下发的);
+//   - 供应商模型上填了窗口的以填的为准,不看 CLI 的设置;
+//   - 其余看设置里的 autoCompactWindow。同时下发了从模型资料查到的窗口时 CLI 取两者中小的,
+//     设置不更小就不起作用。
+//
+// 下发的那个数字不在此列:它由宿主解析,展示时宿主照同一份结果取(见 ContextWindowUpdated)。
+func ownContextWindow(req agentruntime.RunRequest, env map[string]string, cwd string) int {
+	passed := effectiveContextWindow(req)
+	final, err := strconv.Atoi(strings.TrimSpace(env[agentruntime.ClaudeCodeMaxContextTokensEnv]))
+	if err != nil || final <= 0 {
 		return settingsAutoCompactWindow(env, cwd)
 	}
-	return n
+	if final != passed {
+		return final
+	}
+	if !req.Effective.ContextWindowFollowsCatalog {
+		return 0
+	}
+	if own := settingsAutoCompactWindow(env, cwd); own < passed {
+		return own
+	}
+	return 0
 }
 
 func effectiveModelKey(req agentruntime.RunRequest) string {
@@ -837,11 +852,10 @@ func drainStream(stream ccStream, out chan<- agentruntime.Event, result *agentru
 		if active != nil {
 			translated = active.stampLocation(ev, translated)
 		}
-		if ev.Kind == claudecode.EventInit && active != nil && active.contextWindow > 0 {
-			// 启动时下发了 CLAUDE_CODE_MAX_CONTEXT_TOKENS,或 CLI 自己的设置里有
-			// autoCompactWindow:CLI 按这个窗口压缩,展示也报它,
-			// 不再用 catalog 按模型名猜(glm-5.3 会被前缀匹配成 glm-5)。
-			translated = []agentruntime.Event{agentruntime.ContextWindowUpdated{Tokens: active.contextWindow}}
+		// 中途自动换了模型,上下文长度也要按换过去的那个重取。
+		if (ev.Kind == claudecode.EventInit || ev.Kind == claudecode.EventModelFallback) &&
+			active != nil && (active.contextWindow > 0 || ev.Model != "") {
+			translated = append(translated, agentruntime.ContextWindowUpdated{Tokens: active.contextWindow, Model: ev.Model})
 		}
 		for _, t := range translated {
 			// 报给客户端的窗口同时留在本轮结果上。事件那一路在 agentred 做宿主时

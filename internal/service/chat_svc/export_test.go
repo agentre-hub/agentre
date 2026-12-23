@@ -43,15 +43,20 @@ func IsAutonomousWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 	return hasSessionWatcher(&svc.(*chatSvc).autoWatchers, sessionID)
 }
 
+// TakeContextWindowForTest 让一条上下文长度上报走一遍在跑的那一轮的入口。
+func TakeContextWindowForTest(ctx context.Context, svc ChatSvc, sess *chat_entity.Session, be *engine_profile_entity.Backend, ev agentruntime.Event) {
+	svc.(*chatSvc).takeContextWindow(ctx, sess, be, StreamName(sess.ID, 1), ev)
+}
+
 // DriveSubagentActivityForTest 暴露 driveSubagentActivity 给外部测试包,直接驱动一轮
 // 后台 subagent 内部活动流(不经 watcher goroutine,便于同步断言落库 + stream)。
 func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity) {
-	svc.(*chatSvc).driveSubagentActivity(ctx, sessionID, be, act)
+	svc.(*chatSvc).driveSubagentActivity(ctx, sessionID, be, act, nil)
 }
 
 // StartSubagentActivityWatcherForTest 暴露 startSubagentActivityWatcher 给外部测试包。
 func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
-	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, 0, be, src)
+	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, 0, be, src, nil)
 }
 
 // IsSubagentActivityWatcherActiveForTest 报告某 session 是否还有活跃 subagent-activity

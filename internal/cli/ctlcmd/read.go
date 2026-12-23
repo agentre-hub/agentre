@@ -1,6 +1,7 @@
 package ctlcmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -257,7 +258,7 @@ func (c *catalog) row(r *agentrewire.CtlResource) []string {
 	case *agentrewire.CtlResource_Model:
 		x := d.Model
 		return []string{id, x.GetModelId(), c.label(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
-			itoa(x.GetContextWindow()), yesNo(x.GetEnabled()), mark(x.GetIsDefault(), "*")}
+			itoa(contextWindowOf(x)), yesNo(x.GetEnabled()), mark(x.GetIsDefault(), "*")}
 	case *agentrewire.CtlResource_Engine:
 		x := d.Engine
 		return []string{id, x.GetName(), x.GetType(), c.label(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
@@ -447,13 +448,13 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 			APIKeySet: x.GetApiKeySet(), DefaultModel: c.defaultModelID(x), Models: []providerModelView{},
 			References: references{EngineProfiles: x.GetBackendRefs()}}
 		for _, m := range c.modelsOf(x.GetId()) {
-			v.Models = append(v.Models, providerModelView{ModelID: m.GetModelId(), ContextWindow: m.GetContextWindow(), Enabled: m.GetEnabled()})
+			v.Models = append(v.Models, providerModelView{ModelID: m.GetModelId(), ContextWindow: contextWindowOf(m), Enabled: m.GetEnabled()})
 		}
 		return v
 	case *agentrewire.CtlResource_Model:
 		x := d.Model
 		v := modelView{ID: x.GetId(), Provider: c.path(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
-			ModelID: x.GetModelId(), Name: x.GetName(), ContextWindow: x.GetContextWindow(), MaxOutput: x.GetMaxOutput(),
+			ModelID: x.GetModelId(), Name: x.GetName(), ContextWindow: contextWindowOf(x), MaxOutput: x.GetMaxOutput(),
 			ImageInput: !x.GetTextOnly(),
 			Enabled:    x.GetEnabled(), Default: x.GetIsDefault(), References: references{EngineProfiles: x.GetBackendRefs()}}
 		if detail {
@@ -477,6 +478,11 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		return c.automationView(d.Automation, detail)
 	}
 	return nil
+}
+
+// contextWindowOf 是这个模型此刻实际会用的上下文窗口;执行端没报这一项时退回用户填的那个。
+func contextWindowOf(m *agentrewire.CtlModel) int64 {
+	return cmp.Or(m.GetEffectiveContextWindow(), m.GetContextWindow())
 }
 
 // automationEnvView 是一个环境变量：密钥的值就是执行者交回的占位（get 里是 ********）。

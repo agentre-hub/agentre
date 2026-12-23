@@ -40,9 +40,15 @@ export function ProviderFormDialog({
   ) => Promise<void>;
 }) {
   const ports = useEngineSettingsPorts();
-  const { PreviewLLMModels } = useEngineSettingsBridge();
+  const { LookupLLMModel, PreviewLLMModels } = useEngineSettingsBridge();
   const { t } = useTranslation();
-  const form = useProviderForm({ mode, onSubmit, PreviewLLMModels, t });
+  const form = useProviderForm({
+    mode,
+    onSubmit,
+    PreviewLLMModels,
+    LookupLLMModel,
+    t,
+  });
   const canFetchModels = Boolean(ports.previewModels);
   const { isEdit, provider, submitting } = form;
 
@@ -106,6 +112,7 @@ export function ProviderFormDialog({
             onAddModel={form.addModel}
             onRemoveModel={form.removeModel}
             onUpdateModel={form.updateModel}
+            onLookupContextWindow={form.lookupContextWindow}
           />
         )}
 

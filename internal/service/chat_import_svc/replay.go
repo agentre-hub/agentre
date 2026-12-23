@@ -41,22 +41,11 @@ func sessionOf(v any) *chat_entity.Session {
 	return s
 }
 
-// memUsageWriter 只 patch 内存实体(累加语义与线上同源:completion / reasoning 是 +=)。
+// memUsageWriter 只 patch 内存实体,累加语义与线上是同一份(transcript.ApplyCallUsage)。
 type memUsageWriter struct{}
 
 func (memUsageWriter) WriteUsage(_ context.Context, msg any, u *agentruntime.UsageUpdate) error {
-	m := messageOf(msg)
-	if m == nil || u == nil || u.Usage == nil {
-		return nil
-	}
-	m.PromptTokens = u.Usage.PromptTokens
-	m.CompletionTokens += u.Usage.CompletionTokens
-	m.CachedTokens = u.Usage.CachedTokens
-	m.CacheCreationTokens = u.Usage.CacheCreationTokens
-	m.ReasoningTokens += u.Usage.ReasoningTokens
-	if u.TotalInputTokens > 0 {
-		m.TotalInputTokens = u.TotalInputTokens
-	}
+	transcript.ApplyCallUsage(messageOf(msg), u)
 	return nil
 }
 
@@ -201,13 +190,7 @@ func (s *chatImportSvc) replayTurn(
 	}
 	// 逐轮用量:磁盘上给的是这一轮的最终值,直接写,不走 UsageUpdate 的累加语义
 	// (那条是"每个 API call 一帧"的口径)。没有就留零,不猜。
-	if t.Usage != nil {
-		assistantMsg.PromptTokens = t.Usage.PromptTokens
-		assistantMsg.CompletionTokens = t.Usage.CompletionTokens
-		assistantMsg.CachedTokens = t.Usage.CachedTokens
-		assistantMsg.CacheCreationTokens = t.Usage.CacheCreationTokens
-		assistantMsg.ReasoningTokens = t.Usage.ReasoningTokens
-	}
+	transcript.ApplyFinalUsage(assistantMsg, t.Usage, transcript.FinalUsage{})
 	gaps.appendTo(ctx, acc)
 	if err := assistantMsg.SetBlocks(acc.Finalize()); err != nil {
 		return turnPair{}, err

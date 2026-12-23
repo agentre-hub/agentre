@@ -38,6 +38,9 @@ type directRouted interface {
 // direct. Over the relay the agentred leases from the account server itself, so
 // no key crosses the relay.
 func (r *Runtime) buildRunRequest(ctx context.Context, params wire.RunParams) (*agentrewire.RuntimeRunRequest, error) {
+	if r.account != nil {
+		params.OriginatorServerURL, params.OriginatorAccountID = r.account(ctx)
+	}
 	request, err := protowire.RunRequestToProto(params)
 	if err != nil {
 		return nil, err

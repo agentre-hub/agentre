@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/service/usage_svc"
 )
 
 // startSubagentActivityWatcher 为某 claudecode 会话上的进程 pid 惰性启动一个 watcher
@@ -26,10 +27,12 @@ import (
 // close,watcher 随之退出、清去重位,并只清走这个进程名下的后台运行标记。订阅同样必须在这里
 // 同步做完(理由同 startAutonomousWatcher:拖进 goroutine 会订到会话换上的新进程)。
 //
+// launch 是订阅它的那一轮用户轮的用量归属,见 processTurnUsage。
+//
 // 并发约束(关键,镜像 startAutonomousWatcher):watcher 在 driveSubagentActivity 里
 // **绝不持 chat 会话锁** drain。否则与 pkg/claudecode.Session 常驻 reader 死锁 ——
 // 活动事件出口 channel 不被 drain → Session 活跃槽位不释放 → 用户 turn 卡死。
-func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime.ProcessID, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
+func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime.ProcessID, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource, launch *usage_svc.Attribution) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
 	}
@@ -46,7 +49,7 @@ func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime
 		defer s.subagentActivityWatchers.Delete(key)
 		defer s.clearBgRunningOnSourceClosed(context.Background(), sessionID, pid)
 		for act := range activity {
-			s.driveSubagentActivity(context.Background(), sessionID, &beCopy, act)
+			s.driveSubagentActivity(context.Background(), sessionID, &beCopy, act, launch)
 		}
 	}()
 }
@@ -63,9 +66,9 @@ func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime
 //
 // 与 driveAutonomousTurn 不同:这是**空闲态后台活动**,不新建消息 / 不取 NextSeq /
 // 不翻 session running —— 会话保持 idle。
-func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity) {
+func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity, launch *usage_svc.Attribution) {
 	if act.ToolCallID == "" {
-		drainAndDiscard(act.Events)
+		s.drainKeepingUsage(ctx, sessionID, be, act.ProcessID, act.Events, launch)
 		return
 	}
 
@@ -73,7 +76,7 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 	if err != nil || launchMsg == nil {
 		logger.Ctx(ctx).Warn("chat_svc: driveSubagentActivity launch message not found; draining events",
 			zap.Int64("sessionId", sessionID), zap.String("toolUseId", act.ToolCallID), zap.Error(err))
-		drainAndDiscard(act.Events)
+		s.drainKeepingUsage(ctx, sessionID, be, act.ProcessID, act.Events, launch)
 		return
 	}
 
@@ -81,7 +84,7 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 	if err != nil || sess == nil {
 		logger.Ctx(ctx).Warn("chat_svc: driveSubagentActivity load session failed; draining events",
 			zap.Int64("sessionId", sessionID), zap.Error(err))
-		drainAndDiscard(act.Events)
+		s.drainKeepingUsage(ctx, sessionID, be, act.ProcessID, act.Events, launch)
 		return
 	}
 
@@ -108,7 +111,12 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 	progressBefore := progressOf(state)
 	dispEmit := &subagentActivityEmitter{inner: &dispatcherEmitter{svc: s}, sessionID: sessionID}
 	turnCtx := s.newTurnContext(launchMsg, sess, stream, be.Type, act.ProcessID)
+	// 活动流里也可能夹着主线的调用:主线帧抢在让位之前到达时会先喂进这一路。
+	usage := s.processTurnUsage(sess, be, act.ProcessID, launch)
 	for ev := range act.Events {
+		if usage.take(ctx, ev) {
+			continue
+		}
 		s.publishPeerEvent(sessionID, ev)
 		// 后台子代理的工具事件都是嵌套的:只参与认领,不移动主位置。
 		s.observeToolEvent(ctx, sessionID, ev)

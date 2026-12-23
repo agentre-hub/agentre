@@ -28,7 +28,7 @@ import (
 // Merge 见 ProjectSvc 接口注释（R11a）。
 //
 // 流程：①挑赢家(keep)/输家(drop) ②keep 借 drop 的本机路径(若 keep 自己还没有)
-// ③五类引用（外加记忆）逐一改挂到 keep ④用删单独一行的那一段（deleteRows）软删 drop——其中的
+// ③五类引用（外加记忆与用量账本）逐一改挂到 keep ④用删单独一行的那一段（deleteRows）软删 drop——其中的
 // HasActiveChildren / CountActiveByProject 守卫在这里等于免费的二次校验：如果
 // 上一步漏改了哪一类引用，它会拒绝，合并随之失败。（Delete 自己遇到子项目是级联删
 // 整棵子树；这里不能跟着级联，漏改挂的子项目该让合并失败，而不是被一并删掉。）
@@ -50,6 +50,7 @@ func (s *projectSvc) Merge(ctx context.Context, req *MergeProjectsRequest) (*pro
 	}); err != nil {
 		return nil, err
 	}
+	s.usage.Reload()
 	for _, ch := range changes {
 		sync_svc.Notify(ctx, ch)
 	}
@@ -93,6 +94,9 @@ func (s *projectSvc) mergeRows(
 	}
 
 	if err := s.sessions.ReassignProject(ctx, drop.ID, keep.ID); err != nil {
+		return nil, nil, err
+	}
+	if err := s.usage.ReassignProject(ctx, drop.ID, keep.ID, keep.SyncID); err != nil {
 		return nil, nil, err
 	}
 	if err := reassignProjectAgents(ctx, drop.ID, keep.ID); err != nil {

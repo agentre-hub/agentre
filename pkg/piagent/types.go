@@ -61,11 +61,13 @@ type assistantMessage struct {
 }
 
 type usageWire struct {
-	Input      int       `json:"input"`
-	Output     int       `json:"output"`
-	CacheRead  int       `json:"cacheRead"`
-	CacheWrite int       `json:"cacheWrite"`
-	Cost       *costWire `json:"cost,omitempty"`
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	CacheRead  int `json:"cacheRead"`
+	CacheWrite int `json:"cacheWrite"`
+	// CacheWrite1h 是 CacheWrite 里 1 小时档的部分(只有 Anthropic 报)。
+	CacheWrite1h int       `json:"cacheWrite1h"`
+	Cost         *costWire `json:"cost,omitempty"`
 }
 
 type sessionStateWire struct {

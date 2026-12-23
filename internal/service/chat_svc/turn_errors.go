@@ -51,7 +51,7 @@ func shouldSignChatGateway(be *engine_profile_entity.Backend, prov *llm_provider
 // 都是 spawn 时从网关派生的启动期参数，拿不到网关就没有任何路能打到所选供应商。
 // 「有 effective provider 就必须有可用网关」这条门控对它们一律成立。
 func gatewayRoutesLLM(be *engine_profile_entity.Backend) bool {
-	return be != nil && (be.IsClaudeCode() || be.IsCodex() || be.IsAntigravity() || be.IsPiAgent())
+	return be != nil && engine_profile_entity.BackendType(be.Type).UsesModelProxy()
 }
 
 func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) error {
@@ -94,6 +94,24 @@ func (s *chatSvc) signChatTokenFor(
 		return "", ""
 	}
 	return s.gateway.URL(), tok
+}
+
+// sessionGateway 交回会话连本机网关用的地址与常驻 token,路由对齐到 prov;turn 与 goal 共用。
+//
+// 有 effective provider 却拿不到网关(未注入/未运行)时报错：LLM 本该经本机网关转发
+// 到所选供应商,此时装不上 ANTHROPIC_* / codex model_provider,子进程会**静默**
+// 退回 CLI 自身登录态,把这段对话打到用户没选的那家上游。与 resolveBackend
+// 对「backend 已绑 provider」那半的判定同一口径 —— 那半只看 be.LLMProviderKey,
+// 覆盖不到「登录态 backend 上会话自己选了供应商」这条新路径(决策 6/7)。
+// 只对真正经网关取 LLM 的后端成立,见 gatewayRoutesLLM。
+func (s *chatSvc) sessionGateway(
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
+) (url, token string, err error) {
+	url, token = s.signChatTokenFor(ctx, be, sess.ID, providerKeyOf(prov), sessionModelKeyFor(sess, be, prov))
+	if prov != nil && gatewayRoutesLLM(be) && (url == "" || token == "") {
+		return "", "", i18n.NewError(ctx, code.ChatBackendGatewayUnavailable)
+	}
+	return url, token, nil
 }
 
 // tokenCache 惰性构造会话 token 缓存。router 取值函数每次读 s.gateway —— 网关是

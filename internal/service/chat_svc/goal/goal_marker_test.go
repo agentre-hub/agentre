@@ -34,6 +34,10 @@ func (markerHost) EffectiveLLM(context.Context, *chat_entity.Session, *engine_pr
 	return nil, nil
 }
 
+func (markerHost) AttachGateway(context.Context, *chat_entity.Session, *agentruntime.GoalRequest) error {
+	return nil
+}
+
 type markerRunner struct {
 	agentruntime.Runtime
 	agentruntime.GoalController

@@ -19,6 +19,7 @@ const (
 	EventRequestResolved     EventKind = "request_resolved"
 	EventPlanUpdated         EventKind = "plan_updated"
 	EventUsage               EventKind = "usage"
+	EventModelCall           EventKind = "model_call"
 	EventCompactBoundary     EventKind = "compact_boundary"
 	EventRetry               EventKind = "retry"
 	EventDone                EventKind = "done"
@@ -120,6 +121,9 @@ type Event struct {
 	Retry            *RetryEvent
 	Compact          *CompactEvent
 	Usage            provider.Usage
+	// Call 是这一帧该记账的一笔:EventUsage 上是主线(重发的帧为 nil),EventModelCall 上是
+	// 子线程。
+	Call *ModelCall
 	// ContextWindow 是 runtime 上报的模型上下文窗口大小（tokens）。
 	// 仅在 EventUsage / EventDone 上有值；0 表示 codex app-server 在本轮没报，
 	// 调用方按 cago catalog / 用户配置 fallback。

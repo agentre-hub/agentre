@@ -46,11 +46,13 @@ func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_en
 		ResolvedModelKey: resolved.ModelKey,
 		ResolvedModelID:  resolved.ModelID,
 		ContextWindow:    resolved.ContextWindow,
-		MaxOutput:        resolved.MaxOutput,
-		TextOnly:         resolved.TextOnly,
-		BaseURL:          resolved.BaseURL,
-		APIKey:           resolved.APIKey,
-		HasAPIKey:        resolved.HasAPIKey,
+		// 数字取自模型资料时要说出来:它可以进启动参数,但不能被当成用户填的压过 CLI 自己的设置。
+		ContextWindowFollowsCatalog: resolved.ContextWindowFollowsCatalog,
+		MaxOutput:                   resolved.MaxOutput,
+		TextOnly:                    resolved.TextOnly,
+		BaseURL:                     resolved.BaseURL,
+		APIKey:                      resolved.APIKey,
+		HasAPIKey:                   resolved.HasAPIKey,
 	}), nil
 }
 
@@ -62,11 +64,22 @@ func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_en
 // 非空 = fixed-model），未钉（inherit-agent）或会话 provider 已回退时才跟随 backend 的固定
 // ModelKey。
 //
-// keys-only 配置只填 Mode / ProviderKey / ModelKey（task 6 决策 11）：daemon 按 wire
-// 的 key 从自家目录解析真实 Provider/Model，desktop 不透传解析结果或任何凭证。
+// keys-only 配置填 Mode / ProviderKey / ModelKey（task 6 决策 11）：daemon 按 wire
+// 的 key 从自家目录解析真实 Provider/Model，desktop 不透传任何凭证。唯一例外是上下文长度：
+// 两台机器的模型资料可以不是同一份，由桌面端解析出的数字随请求带过去，那台机器上跑出来的
+// 与聊天头显示的才是同一个。本机解析不出（供应商不在本机、读库失败）就留 0，由 daemon 自己定，
+// 不阻塞远端轮。
 func (s *chatSvc) effectiveLLMForNonRemoteTurn(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider) (*agentruntime.EffectiveLLMConfig, error) {
 	if backendTargetsRemote(be) {
-		return remoteKeysOnlyEffective(sess, be), nil
+		cfg := remoteKeysOnlyEffective(sess, be)
+		if cfg.ProviderKey != "" {
+			target := llm_provider_svc.ModelTarget{ProviderKey: cfg.ProviderKey, ModelKey: cfg.ModelKey}
+			if resolved, err := llm_provider_svc.LLMProvider().ResolveTarget(ctx, target); err == nil && resolved != nil {
+				cfg.ContextWindow = resolved.ContextWindow
+				cfg.ContextWindowFollowsCatalog = resolved.ContextWindowFollowsCatalog
+			}
+		}
+		return cfg, nil
 	}
 	return s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
 }

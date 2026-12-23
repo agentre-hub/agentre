@@ -35,6 +35,7 @@ type mergeMocks struct {
 	session  *mock_project_svc.MockSessionPort
 	issue    *mock_issue_repo.MockIssueRepo
 	location *mock_project_location_repo.MockProjectLocationRepo
+	usage    *mergeUsageTable
 	tx       *fakeTx
 }
 
@@ -73,13 +74,16 @@ func setupMergeTest(t *testing.T) (context.Context, *mergeMocks, project_svc.Pro
 		session:  mock_project_svc.NewMockSessionPort(ctrl),
 		issue:    mock_issue_repo.NewMockIssueRepo(ctrl),
 		location: mock_project_location_repo.NewMockProjectLocationRepo(ctrl),
+		usage:    &mergeUsageTable{},
 		tx:       &fakeTx{},
 	}
+	m.usage.tx = m.tx
 	project_repo.RegisterProject(m.project)
 	project_repo.RegisterProjectAgent(m.pa)
 	issue_repo.RegisterIssue(m.issue)
 	project_location_repo.RegisterProjectLocation(m.location)
-	svc := project_svc.New(project_svc.WithSessionPort(m.session), project_svc.WithTxRunner(m.tx))
+	svc := project_svc.New(
+		project_svc.WithSessionPort(m.session), project_svc.WithUsagePort(m.usage), project_svc.WithTxRunner(m.tx))
 	return context.Background(), m, svc
 }
 

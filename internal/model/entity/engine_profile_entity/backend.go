@@ -101,6 +101,17 @@ func (b *Backend) IsBuiltin() bool {
 	return b.EngineProfile.IsBuiltin()
 }
 
+// UsesModelProxy 报这种后端绑定供应商时,模型请求是不是经本机代理(httpgateway)转发:
+// claudecode 靠 ANTHROPIC_BASE_URL,codex 与 antigravity 各有自己的配置,pi 注册的供应商
+// 端点就是代理。内置后端直接调供应商,其余的自带供应商。
+func (t BackendType) UsesModelProxy() bool {
+	switch t {
+	case TypeClaudeCode, TypeCodex, TypePiAgent, TypeAntigravity:
+		return true
+	}
+	return false
+}
+
 func (b *Backend) IsClaudeCode() bool {
 	if b == nil {
 		return false

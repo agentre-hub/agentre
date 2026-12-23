@@ -281,7 +281,7 @@ func FindUserAnchorInSessionJSONLForCwd(root, cwd, sessionID, userText string) (
 		seenUser bool
 		anchor   string
 	)
-	if err := scanLinesBackward(path, func(line []byte) bool {
+	if err := scanLinesBackward(path, func(_ int64, line []byte) bool {
 		msg, ok := parseSessionMessageLine(line)
 		if !ok {
 			return false
@@ -307,10 +307,10 @@ func FindUserAnchorInSessionJSONLForCwd(root, cwd, sessionID, userText string) (
 // backwardChunkBytes 是反向扫描每次回读的块大小。命中通常发生在第一块内。
 const backwardChunkBytes = 256 << 10
 
-// scanLinesBackward 从文件末尾向开头逐行回调 fn,fn 返回 true 即停止。
+// scanLinesBackward 从文件末尾向开头逐行回调 fn,fn 返回 true 即停止。at 是行首在文件里的位置。
 // 行内容不含结尾换行;空行跳过。跨块的半行由 carry 拼回,因此单行长度不受块大小限制
 // (也正因如此,它不像 bufio.Scanner 那样有 maxFrameBytes 上限)。
-func scanLinesBackward(path string, fn func(line []byte) bool) error {
+func scanLinesBackward(path string, fn func(at int64, line []byte) bool) error {
 	f, err := os.Open(path) // #nosec G304 -- path 来自 findSessionJSONL(root + sid 拼接),root 由 caller 控制
 	if err != nil {
 		return err
@@ -340,7 +340,7 @@ func scanLinesBackward(path string, fn func(line []byte) bool) error {
 			if i < 0 {
 				break
 			}
-			if line := buf[i+1:]; len(line) > 0 && fn(line) {
+			if line := buf[i+1:]; len(line) > 0 && fn(pos+int64(i)+1, line) {
 				return nil
 			}
 			buf = buf[:i]
@@ -348,7 +348,7 @@ func scanLinesBackward(path string, fn func(line []byte) bool) error {
 		carry = buf
 	}
 	if len(carry) > 0 {
-		fn(carry)
+		fn(0, carry)
 	}
 	return nil
 }

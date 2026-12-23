@@ -690,6 +690,14 @@ describe("reduceSessionState:会话级状态", () => {
 
     expect(st.permissionMode).toBe("acceptEdits");
   });
+
+  it("换了模型而窗口未知（tokens 为 0、带模型）：先前那个模型的窗口作废", () => {
+    const st = reduceSessionState([
+      f({ kind: "context_window_updated", tokens: 200000, model: "old" }),
+      f({ kind: "context_window_updated", tokens: 0, model: "new" }),
+    ]);
+    expect(st.contextWindow).toBe(0);
+  });
 });
 
 /**
@@ -1982,5 +1990,43 @@ describe("reduceFrames:父轮结束后才到的内层步骤", () => {
       SID,
     );
     expect(msg.blocks.map((b) => b.toolUseId)).toEqual(["c1"]);
+  });
+});
+
+describe("reduceFrames:用量入账帧", () => {
+  const recorded = () =>
+    f({
+      kind: "usage_recorded",
+      dedupeId: "m1",
+      model: "sub-model",
+      subagent: true,
+      inputTokens: 900,
+      outputTokens: 80,
+      recordedAtMs: 1_766_000_000_123,
+    });
+
+  // Given 一轮正常的帧；When 中间与收尾之后各插进一笔用量入账；Then 归约结果逐字节不变 ——
+  // 每条消息的 token、模型与上下文占用都只认 usage 帧。
+  it("插在一轮里或两轮之间都不改变归约结果", () => {
+    const frames = [
+      f({ kind: "text_delta", text: "你好" }),
+      f({
+        kind: "usage",
+        usage: { promptTokens: 10, completionTokens: 2 },
+        totalInputTokens: 12,
+        model: "opus",
+      }),
+      f({ kind: "done" }),
+    ];
+    const want = reduceFrames(frames, SID);
+    const got = reduceFrames(
+      [frames[0], recorded(), frames[1], recorded(), frames[2], recorded()],
+      SID,
+    );
+    expect(got).toEqual(want);
+  });
+
+  it("单独到达时不凭空多出一条消息", () => {
+    expect(reduceFrames([recorded()], SID)).toEqual([]);
   });
 });

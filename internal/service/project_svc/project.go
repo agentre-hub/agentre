@@ -76,6 +76,7 @@ type projectSvc struct {
 	now      func() int64
 	sessions SessionPort
 	agents   AgentPort
+	usage    UsagePort
 	tx       TxRunner
 	self     func() (devicefp.Carrier, error)
 }
@@ -97,6 +98,9 @@ func WithSessionPort(p SessionPort) Option { return func(s *projectSvc) { s.sess
 // WithAgentPort 供测试注入窄 agent_repo.AgentRepo mock。
 func WithAgentPort(p AgentPort) Option { return func(s *projectSvc) { s.agents = p } }
 
+// WithUsagePort 供测试注入不连库的用量账本。
+func WithUsagePort(p UsagePort) Option { return func(s *projectSvc) { s.usage = p } }
+
 // WithTxRunner 供测试注入不连库的事务假实现。
 func WithTxRunner(r TxRunner) Option { return func(s *projectSvc) { s.tx = r } }
 
@@ -111,6 +115,7 @@ func New(opts ...Option) ProjectSvc {
 		now:      func() int64 { return time.Now().UnixMilli() },
 		sessions: sessionRepoDelegate{},
 		agents:   agentRepoDelegate{},
+		usage:    usageDelegate{},
 		tx:       dbTxRunner{},
 		self:     selfDeviceFingerprint,
 	}

@@ -682,7 +682,7 @@ func TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSourc
 // 最终失败(新建 assistant 消息的事务失败)时的四个可观察结果(design decisions
 // 6/7/9 + spec"自主续轮落库失败时的可观察结果"):会话翻 error 并持久化、经会话级
 // 流推错误事件(文案复用 mapTurnError,与用户发起的轮次一致)、主动中断 CLI 当前
-// 这一轮、事件流仍被抽干。此前(autonomous_turn.go:89-94)只记日志 + drainAndDiscard,
+// 这一轮、事件流仍被抽干。此前只记日志并抽干,
 // 这四项全部缺失 —— 一个需要用户回答的交互帧因此把 CLI 子进程永久焊死。
 func TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts(t *testing.T) {
 	convey.Convey("落库最终失败:会话翻 error + 会话级错误事件 + 中断 CLI + 抽干事件", t, func() {

@@ -79,6 +79,28 @@ func (a *cxClientAdapter) Exited() <-chan struct{} {
 	return sess.Exited()
 }
 
+// ChildCallSignal / TakeChildCalls 是子线程用量的会话级出口(见 codex.Session);会话还没
+// 打开时没有信号也没有数据。
+func (a *cxClientAdapter) ChildCallSignal() <-chan struct{} {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.ChildCallSignal()
+}
+
+func (a *cxClientAdapter) TakeChildCalls() []codex.ModelCall {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.TakeChildCalls()
+}
+
 func (a *cxClientAdapter) SessionEvents() <-chan codex.Event {
 	a.streamMu.Lock()
 	sess := a.sess

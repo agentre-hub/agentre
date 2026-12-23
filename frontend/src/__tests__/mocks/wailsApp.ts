@@ -574,6 +574,7 @@ export const SyncStatus = windowBackedMock("SyncStatus", () =>
     versionMismatch: null,
   }),
 );
+export const SyncNow = windowBackedMock("SyncNow", () => Promise.resolve());
 export const SyncAcknowledgeBoardJoinNotice = windowBackedMock(
   "SyncAcknowledgeBoardJoinNotice",
   () => Promise.resolve(undefined),
@@ -621,6 +622,9 @@ export const ServerGetState = windowBackedMock("ServerGetState", () =>
     KeychainAccount: "",
     Updatetime: 0,
   }),
+);
+export const ServerOffline = windowBackedMock("ServerOffline", () =>
+  Promise.resolve(false),
 );
 export const ServerCheckURL = windowBackedMock("ServerCheckURL", () =>
   Promise.resolve("dev"),
@@ -1017,4 +1021,32 @@ export const RefreshWebAppShare = windowBackedMock("RefreshWebAppShare", () =>
     expiry: "never",
     openCount: 0,
   }),
+);
+export const UsageOverview = windowBackedMock("UsageOverview", () =>
+  missingWailsBinding("UsageOverview"),
+);
+export const UsageBill = windowBackedMock("UsageBill", () =>
+  missingWailsBinding("UsageBill"),
+);
+export const AccountUsageOverview = windowBackedMock(
+  "AccountUsageOverview",
+  () => missingWailsBinding("AccountUsageOverview"),
+);
+export const AccountUsageBill = windowBackedMock("AccountUsageBill", () =>
+  missingWailsBinding("AccountUsageBill"),
+);
+export const RefreshModelCatalog = windowBackedMock("RefreshModelCatalog", () =>
+  Promise.resolve(),
+);
+export const UsagePrices = windowBackedMock("UsagePrices", () =>
+  missingWailsBinding("UsagePrices"),
+);
+export const PreviewPriceSeries = windowBackedMock("PreviewPriceSeries", () =>
+  missingWailsBinding("PreviewPriceSeries"),
+);
+export const SetModelPrice = windowBackedMock("SetModelPrice", () =>
+  missingWailsBinding("SetModelPrice"),
+);
+export const ClearModelPrice = windowBackedMock("ClearModelPrice", () =>
+  missingWailsBinding("ClearModelPrice"),
 );

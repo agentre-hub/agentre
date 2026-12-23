@@ -1,64 +1,42 @@
 import { describe, expect, it } from "vitest";
 
 import type { chat_svc } from "../../../../../wailsjs/go/models";
-import { sumSessionUsage } from "../session-usage";
+import { sessionUsage } from "../session-usage";
 
-const msg = (over: Partial<chat_svc.ChatMessage>): chat_svc.ChatMessage =>
+const detail = (
+  over: Partial<chat_svc.ChatSessionDetail>,
+): chat_svc.ChatSessionDetail =>
   ({
     id: 1,
-    role: "assistant",
-    blocks: [],
-    promptTokens: 0,
-    completionTokens: 0,
-    cachedTokens: 0,
+    usageInput: 0,
+    usageOutput: 0,
+    usageCacheRead: 0,
     ...over,
-  }) as unknown as chat_svc.ChatMessage;
+  }) as unknown as chat_svc.ChatSessionDetail;
 
-describe("sumSessionUsage", () => {
-  // Given 若干条带记录用量的消息, Then 输入 / 输出 / 缓存命中分别求和。
-  it("sums input, output and cache hits across messages", () => {
+describe("sessionUsage", () => {
+  // Given 会话详情带着账本合计, Then 原样给出三个数。
+  it("reads the ledger totals from the session detail", () => {
     expect(
-      sumSessionUsage([
-        msg({
-          id: 1,
-          promptTokens: 100,
-          completionTokens: 20,
-          cachedTokens: 5,
-        }),
-        msg({
-          id: 2,
-          promptTokens: 300,
-          completionTokens: 40,
-          cachedTokens: 15,
-        }),
-        msg({ id: 3, role: "user" }),
-      ]),
+      sessionUsage(
+        detail({ usageInput: 400, usageOutput: 60, usageCacheRead: 20 }),
+      ),
     ).toEqual({ input: 400, output: 60, cacheHits: 20 });
   });
 
-  // Given 消息正文里有子代理块且带自己的用量, Then 它们不进总和（只取消息自己的记录列）。
-  it("ignores subagent usage carried inside blocks", () => {
-    const withSubagent = msg({
-      id: 4,
-      promptTokens: 10,
-      completionTokens: 2,
-      blocks: [
-        {
-          type: "subagent_state",
-          subagent: { runs: [{ inputTokens: 9999, outputTokens: 8888 }] },
-        },
-      ] as unknown as chat_svc.ChatMessage["blocks"],
-    });
-    expect(sumSessionUsage([withSubagent])).toEqual({
-      input: 10,
-      output: 2,
-      cacheHits: 0,
+  // Given 只有其中一格有数(整轮都命中缓存), Then 仍算有记录。
+  it("counts a session whose only usage is cache hits", () => {
+    expect(sessionUsage(detail({ usageCacheRead: 5 }))).toEqual({
+      input: 0,
+      output: 0,
+      cacheHits: 5,
     });
   });
 
-  // Given 没有任何记录用量, Then 返回 null（该行不显示，不编 0）。
+  // Given 没有任何记录、或还没有会话详情, Then 返回 null(该行不显示,不编 0)。
   it("returns null when nothing was recorded", () => {
-    expect(sumSessionUsage([])).toBeNull();
-    expect(sumSessionUsage([msg({}), msg({ role: "user" })])).toBeNull();
+    expect(sessionUsage(detail({}))).toBeNull();
+    expect(sessionUsage(null)).toBeNull();
+    expect(sessionUsage(undefined)).toBeNull();
   });
 });
