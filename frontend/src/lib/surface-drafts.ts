@@ -1,23 +1,19 @@
 /**
- * 桌面端界面插件未发送草稿的本机存储适配器，复用 `local-drafts.ts` 的 localStorage + LRU 池。
+ * 桌面端界面插件未发送草稿的本机存储适配器，复用共享草稿端口工厂与桌面草稿池。
  */
 
 import {
-  MAX_SURFACE_VALUES_BYTES,
+  clearSurfaceDraftsByScope,
+  createSurfaceDraftsPort,
+  formatSurfaceDraftKey,
   type SurfaceDraftsPort,
   type SurfaceIdentity,
 } from "@agentre-hub/agentre-ui";
 
-import {
-  loadLocalDraft,
-  removeLocalDraftsByPrefix,
-  saveLocalDraft,
-} from "./local-drafts";
+import { desktopLocalDraftStore } from "./local-drafts";
 
-const SURFACE_DRAFT_PREFIX = "surface:";
-
-function sessionPrefixOf(sessionId: number): string {
-  return `${SURFACE_DRAFT_PREFIX}s:${sessionId}:`;
+function sessionScopeOf(sessionId: number): string {
+  return `s:${sessionId}`;
 }
 
 /**
@@ -29,26 +25,17 @@ export function surfaceDraftKey(
   identity: SurfaceIdentity,
   scope?: string,
 ): string {
-  const prefix = scope
-    ? `${SURFACE_DRAFT_PREFIX}${scope}:`
-    : sessionPrefixOf(sessionId);
-  return `${prefix}${identity.message}:${identity.surface}:${identity.index}:${identity.digest}`;
+  return formatSurfaceDraftKey(scope || sessionScopeOf(sessionId), identity);
 }
 
 /** 构造桌面端 `SurfaceDraftsPort`；对端标签页传入 `scope` 以隔离固定的占位 `sessionId`。 */
 export function createDesktopSurfaceDraftsPort(
   scope?: string,
 ): SurfaceDraftsPort {
-  return {
-    load(sessionId, identity) {
-      return loadLocalDraft(surfaceDraftKey(sessionId, identity, scope));
-    },
-    save(sessionId, identity, values) {
-      saveLocalDraft(surfaceDraftKey(sessionId, identity, scope), values, {
-        maxBytes: MAX_SURFACE_VALUES_BYTES,
-      });
-    },
-  };
+  return createSurfaceDraftsPort({
+    store: desktopLocalDraftStore,
+    scope: scope || sessionScopeOf,
+  });
 }
 
 /** 本机会话共用的稳定端口实例。 */
@@ -57,5 +44,5 @@ export const desktopSurfaceDrafts: SurfaceDraftsPort =
 
 /** 删除会话时清掉该会话在本机留下的全部界面插件草稿。 */
 export function clearSessionSurfaceDrafts(sessionId: number): void {
-  removeLocalDraftsByPrefix(sessionPrefixOf(sessionId));
+  clearSurfaceDraftsByScope(desktopLocalDraftStore, sessionScopeOf(sessionId));
 }

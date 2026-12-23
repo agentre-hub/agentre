@@ -35,6 +35,18 @@ describe("转录的对外契约（手机形态新件）", () => {
       "useKeepMountedRows",
       "MAX_SURFACE_VALUES_BYTES",
       "MAX_SURFACE_TEXT_BYTES",
+      "SURFACE_ACTIONS",
+      "LOCAL_DRAFT_STORAGE_PREFIX",
+      "MAX_LOCAL_DRAFTS",
+      "createLocalDraftStore",
+      "SURFACE_DRAFT_PREFIX",
+      "surfaceDraftScopePrefix",
+      "formatSurfaceDraftKey",
+      "createSurfaceDraftsPort",
+      "clearSurfaceDraftsByScope",
+      "isSurfaceAction",
+      "normalizeSurfacePlugins",
+      "createSurfaceRegistrySource",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

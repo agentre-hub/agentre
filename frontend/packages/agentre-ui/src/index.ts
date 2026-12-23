@@ -1321,7 +1321,41 @@ export { useKeepMountedRows } from "./surfaces/keep-mounted";
 export {
   MAX_SURFACE_TEXT_BYTES,
   MAX_SURFACE_VALUES_BYTES,
+  SURFACE_ACTIONS,
 } from "./surfaces/protocol";
+export {
+  LOCAL_DRAFT_STORAGE_PREFIX,
+  MAX_LOCAL_DRAFTS,
+  createLocalDraftStore,
+} from "./surfaces/local-draft-store";
+export type {
+  LocalDraftStore,
+  LocalDraftStoreOptions,
+  SaveLocalDraftOptions,
+} from "./surfaces/local-draft-store";
+export {
+  SURFACE_DRAFT_PREFIX,
+  clearSurfaceDraftsByScope,
+  createSurfaceDraftsPort,
+  formatSurfaceDraftKey,
+  surfaceDraftScopePrefix,
+} from "./surfaces/surface-drafts";
+export type { CreateSurfaceDraftsPortOptions } from "./surfaces/surface-drafts";
+export {
+  isSurfaceAction,
+  normalizeSurfacePlugins,
+} from "./surfaces/normalize-plugin";
+export type {
+  NormalizeSurfacePluginOptions,
+  SurfacePluginRow,
+  SurfacePluginRowAsset,
+  SurfacePluginRowClaim,
+} from "./surfaces/normalize-plugin";
+export { createSurfaceRegistrySource } from "./surfaces/registry-source";
+export type {
+  CreateSurfaceRegistrySourceOptions,
+  DisposableSurfaceRegistrySource,
+} from "./surfaces/registry-source";
 export type {
   OpenSurfaceCallInput,
   SendSurfaceReplyInput,
