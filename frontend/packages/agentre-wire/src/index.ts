@@ -30,3 +30,4 @@ export * from "./relay-envelope";
 export * from "./block-types.gen";
 export * from "./chat-block-types.gen";
 export * from "./host-contract.gen";
+export * from "./plugin-call";
