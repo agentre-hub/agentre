@@ -48,6 +48,8 @@ function readSpawn(toolBlock: TranscriptBlock): AgentSpawnDTO | undefined {
   if (!meta) return base;
   return {
     ...base,
+    // 任务号由引擎在开始运行时报出,派出时的入参里没有。
+    taskId: meta.taskId || base.taskId,
     lastToolName: meta.lastToolName || base.lastToolName,
     toolUses: meta.toolUses ?? base.toolUses,
     totalTokens: meta.totalTokens ?? base.totalTokens,
@@ -508,8 +510,12 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
       ? toolBlock.subagent?.childSessionId
       : undefined;
   // 后台卡(kind 保留 local_bash)沿用既有的停止链路:停的是 CLI 任务,入参是 tool_use_id。
+  // 前台子代理随这一轮停止,不单独给按钮。
   const backgroundStopId =
-    singleSpawn.taskId && onStopSubagent && !isForegroundAgrctl(toolBlock)
+    singleSpawn.taskId &&
+    onStopSubagent &&
+    !isForegroundAgrctl(toolBlock) &&
+    toolBlock.toolInput?.run_in_background !== false
       ? toolBlock.toolUseId
       : undefined;
   const hasMetaRow =

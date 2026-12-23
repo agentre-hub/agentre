@@ -2277,6 +2277,40 @@ describe("AgentSpawnCard stop in progress", () => {
     return { promise, resolve, reject };
   }
 
+  // 真实数据的形状:派出时的入参里没有任务号,它只在运行状态(subagent)里。
+  function overlayCard(input: Record<string, unknown>): TranscriptBlock {
+    return {
+      type: "tool_use",
+      toolName: "Agent",
+      toolUseId: "toolu-overlay",
+      toolInput: input,
+      canonical: {
+        kind: "agent.spawn",
+        agentSpawn: { taskId: "", taskDescription: "review" },
+      },
+      subagent: { taskId: "task-1", kind: "local_agent", status: "running" },
+    } as unknown as TranscriptBlock;
+  }
+
+  it("Given the task id arrives only with the running state, When the card runs, Then Stop is offered", () => {
+    const onStop = vi.fn();
+    render(
+      <AgentSpawnCard toolBlock={overlayCard({})} onStopSubagent={onStop} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledWith("toolu-overlay");
+  });
+
+  it("Given a foreground subagent, When the card runs, Then no stop button renders: it stops with the turn", () => {
+    render(
+      <AgentSpawnCard
+        toolBlock={overlayCard({ run_in_background: false })}
+        onStopSubagent={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   it("Given a pending stop, When Stop is clicked, Then it calls once without confirmation and becomes a disabled spinner with a 24px hit area", async () => {
     const call = deferred();
     const onStop = vi.fn(() => call.promise);
