@@ -35,7 +35,8 @@ type Peer interface {
 	// TakeNow 照真实对端的反应处理一条「立即」（停下当前轮，或者让出当前步骤），交回随后
 	// 读到的输入。只在声明了 DeliverNow 时调用。
 	TakeNow(t *testing.T) Message
-	// Finish 让当前轮正常结束。
+	// Finish 让用例读过的那一轮（Prompt 最近交回的）正常结束。引擎已经自己把它停掉时什么都不做：
+	// 随后重发的一轮要等用例读到它。
 	Finish(t *testing.T)
 	// Fail 让当前轮以错误结束。
 	Fail(t *testing.T)

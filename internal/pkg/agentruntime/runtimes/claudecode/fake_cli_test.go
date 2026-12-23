@@ -65,6 +65,11 @@ var (
 	oldCLI     = cliKind{version: "2.0.10"}
 )
 
+type startedTurn struct {
+	n   int
+	msg steertest.Message
+}
+
 type fakeMessage struct {
 	uuid     string
 	text     string
@@ -99,9 +104,11 @@ type fakeCLI struct {
 	// tapped 在每份用量到达宿主之后收到一次。
 	tapped chan struct{}
 
-	started chan steertest.Message
+	started chan startedTurn
 
 	mu         sync.Mutex
+	prompted   int // 用例读过的最近一轮(turns 里的第几轮)
+	aborted    int // 被中断的最近一轮
 	queue      []fakeMessage
 	running    []fakeMessage // 正在回答的几条;nil = 空闲
 	read       []string      // 这一轮里读到的编号
@@ -131,7 +138,7 @@ func newFakeCLI(kind cliKind, binary string) (*fakeCLI, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &fakeCLI{kind: kind, sess: sess, dir: dir, started: make(chan steertest.Message, 64)}
+	c := &fakeCLI{kind: kind, sess: sess, dir: dir, started: make(chan startedTurn, 64)}
 	if c.stdin, err = os.Open(filepath.Join(dir, "stdin")); err != nil {
 		return nil, err
 	}
@@ -241,6 +248,7 @@ func (c *fakeCLI) control(f fakeStdinFrame) {
 		case c.outpaced:
 			c.result(`"subtype":"success","is_error":false,"result":"done","terminal_reason":"completed"`)
 		default:
+			c.aborted = c.turns
 			c.endAborted()
 		}
 	default:
@@ -332,7 +340,7 @@ func (c *fakeCLI) next() {
 	msg.Text = strings.Join(texts, "\n")
 	content, _ := json.Marshal([]map[string]string{{"type": "text", "text": msg.Text}})
 	c.record(fmt.Sprintf(`{"type":"user","uuid":%q,"message":{"role":"user","content":%s}}`, batch[len(batch)-1].uuid, content))
-	c.started <- msg
+	c.started <- startedTurn{c.turns, msg}
 
 	if hold := c.holdInit; hold != nil {
 		c.holdInit = nil
@@ -403,8 +411,11 @@ func (c *fakeCLI) busy() bool { return c.running != nil }
 func (c *fakeCLI) Prompt(t *testing.T) steertest.Message {
 	t.Helper()
 	select {
-	case m := <-c.started:
-		return m
+	case turn := <-c.started:
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.prompted = turn.n
+		return turn.msg
 	case <-time.After(fakeCLIWait):
 		t.Fatal("the CLI got no input for a new turn")
 		return steertest.Message{}
@@ -464,7 +475,12 @@ func (c *fakeCLI) TakeNow(t *testing.T) steertest.Message {
 
 func (c *fakeCLI) Finish(t *testing.T) {
 	t.Helper()
-	c.when(t, "no turn to finish", c.busy, func() {
+	// 停没停掉要和收尾在同一次加锁里看:两步之间它可能刚好被停掉、重发的一轮刚好开起来。
+	stopped := func() bool { return c.prompted > 0 && c.prompted == c.aborted }
+	c.when(t, "no turn to finish", func() bool { return stopped() || c.busy() }, func() {
+		if stopped() {
+			return
+		}
 		if !c.running[0].compact() {
 			c.say("done")
 		}

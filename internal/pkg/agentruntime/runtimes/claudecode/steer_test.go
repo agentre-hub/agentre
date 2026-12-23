@@ -699,6 +699,30 @@ func TestSteer_ACLIThatDiesMidTurnIsAFailure(t *testing.T) {
 	}
 }
 
+// Given 引擎已经为「立即」停下了用例读过的那一轮,重发的那条也开起来了;
+// When  用例这时才让它读过的那一轮收尾;
+// Then  重发的那一轮不受影响,要等用例读到它才能收尾(steertest.Peer.Finish)。
+func TestFakeCLI_FinishLeavesTheResentTurnAlone(t *testing.T) {
+	r := newSteerRig(t, oldCLI, nil)
+	r.cli.prime(t, r.rt, r.req)
+	first := r.run(context.Background(), "first")
+	r.steer("n", now, "text n")
+	require.True(t, r.wait(first).result.Preempted)
+	require.Equal(t, []string{"n"}, steerIDs(r.rt.DrainPending(context.Background(), r.req.SessionID)))
+	req := r.req
+	req.UserText = "text n"
+	events, result, err := r.rt.Run(context.Background(), req)
+	require.NoError(t, err)
+	resent := watchRigTurn(events, result, nil)
+	r.cli.when(t, "the message was never resent", r.cli.busy, func() {})
+
+	r.cli.Finish(t)
+	r.cli.when(t, "the resent turn is gone", r.cli.busy, func() {})
+	require.Equal(t, "text n", r.cli.Prompt(t).Text)
+	r.cli.Finish(t)
+	assert.NoError(t, r.wait(resent).result.StopErr)
+}
+
 // Given 排着的几条合成了一轮,或只有一条开了一轮;
 // When  那一轮结束;
 // Then  UserAnchor 指向提问前面那条回复,重新生成、编辑、分叉从那里起。
