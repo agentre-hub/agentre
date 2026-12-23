@@ -21,7 +21,7 @@ import type {
   MemoryEntryView,
   MemoryWriteResult,
 } from "../memory/types";
-import type { SurfacesPort } from "../surfaces/port";
+import type { SurfaceRepliesPort, SurfacesPort } from "../surfaces/port";
 
 export interface AnswerToolPermissionInput {
   sessionId: number;
@@ -47,16 +47,6 @@ export interface AnswerToolApprovalInput {
   allow: boolean;
   /** 四选审批的明确决议；缺省时由旧端按 allow 视作 once / deny。 */
   decision?: ToolApprovalDecision;
-}
-
-export interface SendCardAnswerInput {
-  sessionId?: number;
-  digest: string;
-  index: number;
-  action: string;
-  values: Record<string, unknown>;
-  text: string;
-  buttonText?: string;
 }
 
 export interface FillComposerInput {
@@ -274,23 +264,8 @@ export interface TranscriptPorts {
   /** 记忆卡片（见 `MemoryTranscriptPorts`）。宿主不提供时记忆写入按通用命令呈现。 */
   memory?: MemoryTranscriptPorts;
 
-  /** 对话卡片按钮提交：把卡片值与可读正文发回当前会话。宿主不提供时卡片按钮不可提交。 */
-  sendCardAnswer?(input: SendCardAnswerInput): Promise<void>;
-  /** 把插件页面或卡片生成的消息填入输入框（永不直接发送）。 */
+  /** 把插件自带页面生成的消息填入输入框（永不直接发送）。 */
   fillComposer?(input: FillComposerInput): void;
-  /** 读取对话卡片未发送的本机草稿。 */
-  loadCardDraft?(
-    key: string,
-  ):
-    | Record<string, unknown>
-    | null
-    | undefined
-    | Promise<Record<string, unknown> | null | undefined>;
-  /** 保存对话卡片未发送的本机草稿；传 null 表示清除。 */
-  saveCardDraft?(
-    key: string,
-    values: Record<string, unknown> | null,
-  ): void | Promise<void>;
   /** 插件页面发起的 tools/call：由宿主发往会话所在执行端并走同一套工具闸门与审批。 */
   callPluginPage?(input: CallPluginPageInput): Promise<CallPluginPageResult>;
   /**
@@ -305,6 +280,8 @@ export interface TranscriptPorts {
    * 回答照常按正文显示。
    */
   surfaces?: SurfacesPort;
+  /** 界面插件发出的用户消息。宿主不提供时它们不能发送。 */
+  surfaceReplies?: SurfaceRepliesPort;
 }
 
 /**

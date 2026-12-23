@@ -2816,21 +2816,12 @@ public nonisolated struct Agentre_Wire_RuntimeSteerRequest: Sendable {
 
   public var text: String = String()
 
-  /// 由对话卡片按钮触发插话时携带结构化答案，随插话落转录。
-  public var cardAnswer: Agentre_Wire_CardAnswer {
-    get {_cardAnswer ?? Agentre_Wire_CardAnswer()}
-    set {_cardAnswer = newValue}
-  }
-  /// Returns true if `cardAnswer` has been explicitly set.
-  public var hasCardAnswer: Bool {self._cardAnswer != nil}
-  /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
-  public mutating func clearCardAnswer() {self._cardAnswer = nil}
+  /// 这条插话回答的是对话里哪几段由界面插件显示的内容，随插话落转录。
+  public var surfaceReplies: [Agentre_Wire_SurfaceReply] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
-
-  fileprivate var _cardAnswer: Agentre_Wire_CardAnswer? = nil
 }
 
 /// RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
@@ -3509,15 +3500,11 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
   /// Clears the value of `origin`. Subsequent reads from it will return its default value.
   public mutating func clearOrigin() {_uniqueStorage()._origin = nil}
 
-  /// 由对话卡片按钮发起本轮时携带结构化答案，随用户消息落转录。
-  public var cardAnswer: Agentre_Wire_CardAnswer {
-    get {_storage._cardAnswer ?? Agentre_Wire_CardAnswer()}
-    set {_uniqueStorage()._cardAnswer = newValue}
+  /// 这条消息回答的是对话里哪几段由界面插件显示的内容，随用户消息落转录。
+  public var surfaceReplies: [Agentre_Wire_SurfaceReply] {
+    get {_storage._surfaceReplies}
+    set {_uniqueStorage()._surfaceReplies = newValue}
   }
-  /// Returns true if `cardAnswer` has been explicitly set.
-  public var hasCardAnswer: Bool {_storage._cardAnswer != nil}
-  /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
-  public mutating func clearCardAnswer() {_uniqueStorage()._cardAnswer = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3526,22 +3513,31 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
-/// 卡片是否定格由之后的用户消息里存在相同 digest + index 的 card_answer 推出，不另存状态。
-public nonisolated struct Agentre_Wire_CardAnswer: Sendable {
+/// SurfaceReply 说明一条用户消息回答了哪一段由界面插件显示的内容。那一段是否定格由之后的
+/// 用户消息里有没有认得出它的 SurfaceReply 推出，不另存状态。
+public nonisolated struct Agentre_Wire_SurfaceReply: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var digest: String = String()
+  /// 从这条用户消息往前数，它与第几条含有同一段内容（surface、index、digest 都相同）的回答
+  /// 对应，0 是最近的一条。不用消息 id：每台设备的消息 id 各编各的。
+  public var message: Int32 = 0
 
+  /// 接管位置与名称，例如 "tag:名称"。
+  public var surface: String = String()
+
+  /// 同一条回答里同一项接管的第几段，从 0 开始。
   public var index: Int32 = 0
 
-  public var action: String = String()
+  /// 那一段原文的摘要。
+  public var digest: String = String()
 
-  public var buttonText: String = String()
+  /// 用户填写的值，一个 JSON 对象；含义只有插件知道。
+  public var values: Data = Data()
 
-  public var valuesJson: Data = Data()
+  /// 插件给出的可读文字，也就是用户消息的正文。
+  public var text: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5657,22 +5653,14 @@ public nonisolated struct Agentre_Wire_UserMessage: Sendable {
   /// Clears the value of `origin`. Subsequent reads from it will return its default value.
   public mutating func clearOrigin() {self._origin = nil}
 
-  /// 由对话卡片按钮回话时携带结构化答案，供转录判定对应卡片已定格。
-  public var cardAnswer: Agentre_Wire_CardAnswer {
-    get {_cardAnswer ?? Agentre_Wire_CardAnswer()}
-    set {_cardAnswer = newValue}
-  }
-  /// Returns true if `cardAnswer` has been explicitly set.
-  public var hasCardAnswer: Bool {self._cardAnswer != nil}
-  /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
-  public mutating func clearCardAnswer() {self._cardAnswer = nil}
+  /// 供转录判定对应的内容已定格；几条排队的回话合并成一条消息时有多份。
+  public var surfaceReplies: [Agentre_Wire_SurfaceReply] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _origin: Agentre_Wire_TurnOrigin? = nil
-  fileprivate var _cardAnswer: Agentre_Wire_CardAnswer? = nil
 }
 
 public nonisolated struct Agentre_Wire_Usage: Sendable {
@@ -5898,20 +5886,11 @@ public nonisolated struct Agentre_Wire_ConsumedSteer: Sendable {
 
   public var sourceName: String = String()
 
-  public var cardAnswer: Agentre_Wire_CardAnswer {
-    get {_cardAnswer ?? Agentre_Wire_CardAnswer()}
-    set {_cardAnswer = newValue}
-  }
-  /// Returns true if `cardAnswer` has been explicitly set.
-  public var hasCardAnswer: Bool {self._cardAnswer != nil}
-  /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
-  public mutating func clearCardAnswer() {self._cardAnswer = nil}
+  public var surfaceReplies: [Agentre_Wire_SurfaceReply] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
-
-  fileprivate var _cardAnswer: Agentre_Wire_CardAnswer? = nil
 }
 
 public nonisolated struct Agentre_Wire_SteerConsumed: Sendable {
@@ -9778,6 +9757,9 @@ public nonisolated struct Agentre_Wire_DevicePluginTool: Sendable {
 
   /// 对模型隐藏（如仅供插件页面或事件投递调用的工具）。
   public var hidden: Bool = false
+
+  /// 调用会保持打开，直到一方结束。
+  public var holdOpen: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -14842,7 +14824,7 @@ nonisolated extension Agentre_Wire_RuntimeCapabilitiesResponse: SwiftProtobuf.Me
 
 nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeSteerRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}queued_id\0\u{1}text\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}queued_id\0\u{1}text\0\u{3}surface_replies\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14854,17 +14836,13 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
       case 2: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.queuedID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.text) }()
-      case 5: try { try decoder.decodeSingularMessageField(value: &self._cardAnswer) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.surfaceReplies) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.conversationID.isEmpty {
       try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
     }
@@ -14877,9 +14855,9 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
     if !self.text.isEmpty {
       try visitor.visitSingularStringField(value: self.text, fieldNumber: 4)
     }
-    try { if let v = self._cardAnswer {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    } }()
+    if !self.surfaceReplies.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.surfaceReplies, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14888,7 +14866,7 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
     if lhs.peerFingerprint != rhs.peerFingerprint {return false}
     if lhs.queuedID != rhs.queuedID {return false}
     if lhs.text != rhs.text {return false}
-    if lhs._cardAnswer != rhs._cardAnswer {return false}
+    if lhs.surfaceReplies != rhs.surfaceReplies {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -15820,7 +15798,7 @@ nonisolated extension Agentre_Wire_MCPServer: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeRunRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0\u{3}ui_enabled\0\u{1}origin\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0\u{3}ui_enabled\0\u{1}origin\0\u{3}surface_replies\0")
 
   fileprivate class _StorageClass {
     var _agentID: Int64 = 0
@@ -15858,7 +15836,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
     var _forkSession: Bool = false
     var _uiEnabled: Bool? = nil
     var _origin: Agentre_Wire_TurnOrigin? = nil
-    var _cardAnswer: Agentre_Wire_CardAnswer? = nil
+    var _surfaceReplies: [Agentre_Wire_SurfaceReply] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -15904,7 +15882,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       _forkSession = source._forkSession
       _uiEnabled = source._uiEnabled
       _origin = source._origin
-      _cardAnswer = source._cardAnswer
+      _surfaceReplies = source._surfaceReplies
     }
   }
 
@@ -15958,7 +15936,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         case 33: try { try decoder.decodeSingularBoolField(value: &_storage._forkSession) }()
         case 34: try { try decoder.decodeSingularBoolField(value: &_storage._uiEnabled) }()
         case 35: try { try decoder.decodeSingularMessageField(value: &_storage._origin) }()
-        case 36: try { try decoder.decodeSingularMessageField(value: &_storage._cardAnswer) }()
+        case 36: try { try decoder.decodeRepeatedMessageField(value: &_storage._surfaceReplies) }()
         default: break
         }
       }
@@ -16076,9 +16054,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       try { if let v = _storage._origin {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 35)
       } }()
-      try { if let v = _storage._cardAnswer {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 36)
-      } }()
+      if !_storage._surfaceReplies.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._surfaceReplies, fieldNumber: 36)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -16123,7 +16101,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         if _storage._forkSession != rhs_storage._forkSession {return false}
         if _storage._uiEnabled != rhs_storage._uiEnabled {return false}
         if _storage._origin != rhs_storage._origin {return false}
-        if _storage._cardAnswer != rhs_storage._cardAnswer {return false}
+        if _storage._surfaceReplies != rhs_storage._surfaceReplies {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -16133,9 +16111,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
   }
 }
 
-nonisolated extension Agentre_Wire_CardAnswer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".CardAnswer"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}digest\0\u{1}index\0\u{1}action\0\u{3}button_text\0\u{3}values_json\0")
+nonisolated extension Agentre_Wire_SurfaceReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SurfaceReply"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}message\0\u{1}surface\0\u{1}index\0\u{1}digest\0\u{1}values\0\u{1}text\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16143,41 +16121,46 @@ nonisolated extension Agentre_Wire_CardAnswer: SwiftProtobuf.Message, SwiftProto
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.digest) }()
-      case 2: try { try decoder.decodeSingularInt32Field(value: &self.index) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.action) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.buttonText) }()
-      case 5: try { try decoder.decodeSingularBytesField(value: &self.valuesJson) }()
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.message) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.surface) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.index) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.digest) }()
+      case 5: try { try decoder.decodeSingularBytesField(value: &self.values) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.text) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.digest.isEmpty {
-      try visitor.visitSingularStringField(value: self.digest, fieldNumber: 1)
+    if self.message != 0 {
+      try visitor.visitSingularInt32Field(value: self.message, fieldNumber: 1)
+    }
+    if !self.surface.isEmpty {
+      try visitor.visitSingularStringField(value: self.surface, fieldNumber: 2)
     }
     if self.index != 0 {
-      try visitor.visitSingularInt32Field(value: self.index, fieldNumber: 2)
+      try visitor.visitSingularInt32Field(value: self.index, fieldNumber: 3)
     }
-    if !self.action.isEmpty {
-      try visitor.visitSingularStringField(value: self.action, fieldNumber: 3)
+    if !self.digest.isEmpty {
+      try visitor.visitSingularStringField(value: self.digest, fieldNumber: 4)
     }
-    if !self.buttonText.isEmpty {
-      try visitor.visitSingularStringField(value: self.buttonText, fieldNumber: 4)
+    if !self.values.isEmpty {
+      try visitor.visitSingularBytesField(value: self.values, fieldNumber: 5)
     }
-    if !self.valuesJson.isEmpty {
-      try visitor.visitSingularBytesField(value: self.valuesJson, fieldNumber: 5)
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Agentre_Wire_CardAnswer, rhs: Agentre_Wire_CardAnswer) -> Bool {
-    if lhs.digest != rhs.digest {return false}
+  public static func ==(lhs: Agentre_Wire_SurfaceReply, rhs: Agentre_Wire_SurfaceReply) -> Bool {
+    if lhs.message != rhs.message {return false}
+    if lhs.surface != rhs.surface {return false}
     if lhs.index != rhs.index {return false}
-    if lhs.action != rhs.action {return false}
-    if lhs.buttonText != rhs.buttonText {return false}
-    if lhs.valuesJson != rhs.valuesJson {return false}
+    if lhs.digest != rhs.digest {return false}
+    if lhs.values != rhs.values {return false}
+    if lhs.text != rhs.text {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -20780,7 +20763,7 @@ nonisolated extension Agentre_Wire_ErrorEvent: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{3}source_device\0\u{3}source_device_name\0\u{1}origin\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{3}source_device\0\u{3}source_device_name\0\u{1}origin\0\u{3}surface_replies\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20792,7 +20775,7 @@ nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProt
       case 2: try { try decoder.decodeSingularStringField(value: &self.sourceDevice) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.sourceDeviceName) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._origin) }()
-      case 5: try { try decoder.decodeSingularMessageField(value: &self._cardAnswer) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.surfaceReplies) }()
       default: break
       }
     }
@@ -20815,9 +20798,9 @@ nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._origin {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
-    try { if let v = self._cardAnswer {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    } }()
+    if !self.surfaceReplies.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.surfaceReplies, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20826,7 +20809,7 @@ nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProt
     if lhs.sourceDevice != rhs.sourceDevice {return false}
     if lhs.sourceDeviceName != rhs.sourceDeviceName {return false}
     if lhs._origin != rhs._origin {return false}
-    if lhs._cardAnswer != rhs._cardAnswer {return false}
+    if lhs.surfaceReplies != rhs.surfaceReplies {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21243,7 +21226,7 @@ nonisolated extension Agentre_Wire_ToolResult: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ConsumedSteer"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}queued_id\0\u{1}text\0\u{3}source_peer\0\u{3}source_name\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}queued_id\0\u{1}text\0\u{3}source_peer\0\u{3}source_name\0\u{3}surface_replies\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21255,17 +21238,13 @@ nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftPr
       case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.sourcePeer) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.sourceName) }()
-      case 5: try { try decoder.decodeSingularMessageField(value: &self._cardAnswer) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.surfaceReplies) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.queuedID.isEmpty {
       try visitor.visitSingularStringField(value: self.queuedID, fieldNumber: 1)
     }
@@ -21278,9 +21257,9 @@ nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftPr
     if !self.sourceName.isEmpty {
       try visitor.visitSingularStringField(value: self.sourceName, fieldNumber: 4)
     }
-    try { if let v = self._cardAnswer {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    } }()
+    if !self.surfaceReplies.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.surfaceReplies, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -21289,7 +21268,7 @@ nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftPr
     if lhs.text != rhs.text {return false}
     if lhs.sourcePeer != rhs.sourcePeer {return false}
     if lhs.sourceName != rhs.sourceName {return false}
-    if lhs._cardAnswer != rhs._cardAnswer {return false}
+    if lhs.surfaceReplies != rhs.surfaceReplies {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -28761,7 +28740,7 @@ nonisolated extension Agentre_Wire_SecretSubject: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Agentre_Wire_DevicePluginTool: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DevicePluginTool"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}title\0\u{1}description\0\u{3}read_only\0\u{1}hidden\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}title\0\u{1}description\0\u{3}read_only\0\u{1}hidden\0\u{3}hold_open\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -28774,6 +28753,7 @@ nonisolated extension Agentre_Wire_DevicePluginTool: SwiftProtobuf.Message, Swif
       case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.readOnly) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.hidden) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.holdOpen) }()
       default: break
       }
     }
@@ -28795,6 +28775,9 @@ nonisolated extension Agentre_Wire_DevicePluginTool: SwiftProtobuf.Message, Swif
     if self.hidden != false {
       try visitor.visitSingularBoolField(value: self.hidden, fieldNumber: 5)
     }
+    if self.holdOpen != false {
+      try visitor.visitSingularBoolField(value: self.holdOpen, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -28804,6 +28787,7 @@ nonisolated extension Agentre_Wire_DevicePluginTool: SwiftProtobuf.Message, Swif
     if lhs.description_p != rhs.description_p {return false}
     if lhs.readOnly != rhs.readOnly {return false}
     if lhs.hidden != rhs.hidden {return false}
+    if lhs.holdOpen != rhs.holdOpen {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

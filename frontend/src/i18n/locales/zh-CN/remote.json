@@ -14,6 +14,7 @@
     },
     "send": {
       "appNotRunning": "对方电脑上的 Agentre 没有在运行，这条消息没送出去",
+      "notConnected": "还没有接入远端会话",
       "rejected": "对端没有收下这条消息",
       "sessionGone": "对端上已经没有这条会话了",
       "turnEnded": "对端那一轮刚刚结束了，再发一次会开新的一轮",

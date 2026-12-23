@@ -19,7 +19,7 @@ import (
 func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchContract(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.8.0", protocolversion.Protocol())
+	require.Equal(t, "0.9.0", protocolversion.Protocol())
 
 	rpcEnum := agentrewire.File_agentre_wire_wire_proto.Enums().ByName("RpcMethod")
 	require.NotNil(t, rpcEnum)
@@ -87,25 +87,29 @@ func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchCon
 	require.NotNil(t, runOrigin.Message())
 	assert.Equal(t, protoreflect.Name("TurnOrigin"), runOrigin.Message().Name())
 
-	// UserMessage 也承载 origin 与 card_answer，使应用/插件发起的消息与对话卡片回话能随转录帧保留。
+	// UserMessage 承载 origin，使应用或插件发起的消息随转录帧保留来源。
 	userMsg := msgs.ByName("UserMessage")
 	require.NotNil(t, userMsg)
 	assert.NotNil(t, userMsg.Fields().ByName("origin"))
-	assert.NotNil(t, userMsg.Fields().ByName("card_answer"))
 
-	// CardAnswer 消息及挂接点：RuntimeRunRequest / RuntimeSteerRequest / UserMessage / ConsumedSteer。
-	cardAnswer := msgs.ByName("CardAnswer")
-	require.NotNil(t, cardAnswer)
-	for _, f := range []protoreflect.Name{"digest", "index", "action", "button_text", "values_json"} {
-		assert.NotNilf(t, cardAnswer.Fields().ByName(f), "CardAnswer 缺少 %s", f)
+	// SurfaceReply 认出被回答的是哪一段内容；凡是承载一条用户消息的地方都要能带多份，
+	// 因为几条排队的回话会合并成一条消息。
+	reply := msgs.ByName("SurfaceReply")
+	require.NotNil(t, reply)
+	for _, f := range []protoreflect.Name{"message", "surface", "index", "digest", "values", "text"} {
+		assert.NotNilf(t, reply.Fields().ByName(f), "SurfaceReply 缺少 %s", f)
 	}
-	assert.NotNil(t, runReq.Fields().ByName("card_answer"))
-	steerReq := msgs.ByName("RuntimeSteerRequest")
-	require.NotNil(t, steerReq)
-	assert.NotNil(t, steerReq.Fields().ByName("card_answer"))
-	consumedSteer := msgs.ByName("ConsumedSteer")
-	require.NotNil(t, consumedSteer)
-	assert.NotNil(t, consumedSteer.Fields().ByName("card_answer"))
+	for _, carrier := range []protoreflect.Name{"RuntimeRunRequest", "RuntimeSteerRequest", "UserMessage", "ConsumedSteer"} {
+		field := msgs.ByName(carrier).Fields().ByName("surface_replies")
+		require.NotNilf(t, field, "%s 缺少 surface_replies", carrier)
+		assert.Truef(t, field.IsList(), "%s.surface_replies 必须可以有多份", carrier)
+		assert.Equal(t, protoreflect.Name("SurfaceReply"), field.Message().Name())
+	}
+
+	// 设备上报的工具说明这次调用是否会保持打开：审批里要写明，而审批可能发生在另一台设备上。
+	tool := msgs.ByName("DevicePluginTool")
+	require.NotNil(t, tool)
+	assert.NotNil(t, tool.Fields().ByName("hold_open"))
 
 	// 新转录事件：plugin_page 与 plugin_notice，均标注 event_kind 选项。
 	rtEv := msgs.ByName("RuntimeEventNotification")

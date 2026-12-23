@@ -247,7 +247,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 			}); err != nil {
 				return err
 			}
-			if err := persistUserCardAnswer(t.userMsg, t.prelude.CardAnswer); err != nil {
+			if err := persistUserSurfaceReplies(t.userMsg, t.prelude.SurfaceReplies); err != nil {
 				return err
 			}
 			if err := transcript_repo.Message().Create(txCtx, t.userMsg); err != nil {
@@ -571,7 +571,7 @@ func (t *autonomousTurnRun) applyDurable(ctx context.Context, ev agentruntime.Ev
 			return
 		}
 		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, CardAnswer: um.CardAnswer,
+			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, SurfaceReplies: um.SurfaceReplies,
 		})
 		if !t.acc.HasOpenToolUse() {
 			t.flushPendingSteers(ctx)

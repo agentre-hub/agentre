@@ -36,6 +36,7 @@ import {
 } from "../lib/format-duration";
 import { cn } from "../lib/utils";
 import { CommandCard } from "../onboarding/command-card";
+import { surfaceHistory } from "../surfaces/history";
 import { SurfaceText } from "../surfaces/surface-text";
 import { Button } from "../ui/button";
 import {
@@ -63,21 +64,11 @@ import type {
   RetryNotice,
   TranscriptBlock,
   TranscriptLocalCommand,
+  TranscriptMessage,
   TranscriptTurnOrigin,
 } from "./dto";
 import { summarizeTranscriptBlock } from "./block-summary";
 import { LocalCommandCard } from "./local-command/card";
-import { mayHaveInlineCards } from "simple-intelligent-ui";
-
-import { CardMessage } from "../cards/card-message";
-import {
-  cardAnswerKey,
-  cardStateFromAnswer,
-  countReplyCards,
-  type CardAnswerIndex,
-  type MessageCardAnswers,
-} from "../cards/frozen";
-import { cardReplyPlainText, parseCardReply } from "../cards/parse";
 import { MarkdownText, StreamingMarkdown } from "./markdown-text";
 import {
   FLOATING_FOOTER_CLASS,
@@ -175,8 +166,6 @@ export type TranscriptRenderContextValue = {
   onOpenReviewMessage?: (target: ParsedReviewMessage) => void;
   /** 会话处于只读或已归档态：插件页面仍可查看，但不允许工具调用或填入输入框。 */
   readOnly?: boolean;
-  /** 可选：整条对话推导出的卡片定格索引；缺省时优先使用行对象自身携带的 cardAnswers。 */
-  cardAnswers?: CardAnswerIndex;
 };
 
 export const TranscriptRenderContext =
@@ -1222,7 +1211,6 @@ function extractAssistantOutputText(
   blocks: TranscriptBlock[] = [],
   liveBlocks: TranscriptBlock[] = [],
   liveTail: string = "",
-  cardAnswers?: MessageCardAnswers,
 ): string {
   // 子代理内层块(parentToolUseId)画在派遣卡里,不属于消息正文流;后台子代理在
   // 主轮收尾后继续干活,它们会被追加到消息末尾,不能算作「正文之后的工具块」。
@@ -1237,67 +1225,17 @@ function extractAssistantOutputText(
       break;
     }
   }
-  // 统计最后一段之前已有多少张卡片，确保复制时能精准对上定格答案序号。
-  let cardOffset = 0;
-  if (cardAnswers && cardAnswers.size > 0 && lastSectionStart >= 0) {
-    let pending = "";
-    const flushCount = () => {
-      if (!pending) return;
-      if (mayHaveInlineCards(pending)) {
-        for (const seg of parseCardReply(pending).segments) {
-          if (seg.type === "card") cardOffset += 1;
-        }
-      }
-      pending = "";
-    };
-    for (const block of allBlocks.slice(0, lastSectionStart + 1)) {
-      if (block.type === "text") pending += block.text ?? "";
-      else flushCount();
-    }
-    flushCount();
-  }
-
-  const formatTextChunk = (raw: string): string => {
-    if (!mayHaveInlineCards(raw)) return raw;
-    if (!cardAnswers || cardAnswers.size === 0) return cardReplyPlainText(raw);
-    const parsed = parseCardReply(raw);
-    const records = parsed.segments
-      .filter((seg) => seg.type === "card")
-      .map((seg) => {
-        const ordinal = cardOffset++;
-        const answer = cardAnswers.get(cardAnswerKey(seg.digest, ordinal));
-        return answer ? cardStateFromAnswer(seg.card, answer) : undefined;
-      });
-    return cardReplyPlainText(raw, records);
-  };
-
   let out = "";
-  let pendingText = "";
   let lastWasText = false;
-  const flushText = () => {
-    if (!pendingText) return;
-    const formatted = formatTextChunk(pendingText);
-    pendingText = "";
-    if (!formatted) return;
-    if (out && !lastWasText) out += "\n\n";
-    out += formatted;
-    lastWasText = true;
+  const append = (text: string, isText: boolean) => {
+    if (!text) return;
+    out += out && !(isText && lastWasText) ? `\n\n${text}` : text;
+    lastWasText = isText;
   };
   for (const block of allBlocks.slice(lastSectionStart + 1)) {
-    if (block.type === "text") {
-      const text = block.text ?? "";
-      if (!text) continue;
-      pendingText += text;
-      continue;
-    }
-    flushText();
-    const summary = summarizeTranscriptBlock(block);
-    if (!summary) continue;
-    out = out ? `${out}\n\n${summary}` : summary;
-    lastWasText = false;
+    append(summarizeTranscriptBlock(block), block.type === "text");
   }
-  if (liveTail) pendingText += liveTail;
-  flushText();
+  append(liveTail, true);
   return out;
 }
 
@@ -1350,15 +1288,19 @@ function MessageBody({
   );
 }
 
+/** 这一行所属的回答，以及它之后带着回话的用户消息。 */
+interface AnswerContext {
+  message: TranscriptMessage;
+  laterReplies?: readonly TranscriptMessage[];
+}
+
 /** agent 的一段回答：被插件接管的内容由插件显示，其余是正文。 */
 function AnswerText({
   item,
-  messageId,
-  cardAnswers,
+  answer,
 }: {
   item: Extract<TranscriptRowItem, { type: "text" }>;
-  messageId: number;
-  cardAnswers?: MessageCardAnswers;
+  answer: AnswerContext;
 }) {
   const ctx = React.useContext(TranscriptRenderContext);
   const ports = React.useContext(TranscriptPortsContext);
@@ -1369,45 +1311,36 @@ function AnswerText({
     (url: string) => ports?.openExternalURL?.(url, { sessionId }),
     [ports, sessionId],
   );
-  const renderPlain = (text: string) => (
-    <MessageBody text={text} cwd={cwd} sessionId={sessionId} isAssistant />
+  const { message, laterReplies } = answer;
+  const history = React.useMemo(
+    () => surfaceHistory(message, laterReplies),
+    [message, laterReplies],
   );
   return (
     <SurfaceText
       port={ports?.surfaces}
-      messageId={messageId}
+      replies={ports?.surfaceReplies}
+      readOnly={Boolean(ctx?.readOnly)}
+      history={history}
+      messageId={message.id}
       sessionId={sessionId ?? 0}
       rowKey={item.uiStateKey}
       text={item.text}
       textsBefore={item.textsBefore}
       streaming={streaming}
       onOpenLink={ports?.openExternalURL ? openLink : undefined}
-      renderText={(text, { start, registry }) => {
-        // 内置卡片只在没有插件接管它的标签时使用。
-        if (!registry.has("tag", "card") && mayHaveInlineCards(text)) {
-          return (
-            <CardMessage
-              cwd={cwd}
-              sessionId={sessionId}
-              messageId={messageId}
-              text={text}
-              streaming={streaming}
-              readOnly={Boolean(ctx?.readOnly)}
-              cardIndexOffset={
-                (item.cardIndexOffset ?? 0) +
-                countReplyCards(item.text.slice(0, start))
-              }
-              cardAnswers={cardAnswers}
-              renderText={renderPlain}
-            />
-          );
-        }
-        return streaming ? (
+      renderText={(text) =>
+        streaming ? (
           <StreamingMarkdown cwd={cwd} sessionId={sessionId} text={text} />
         ) : (
-          renderPlain(text)
-        );
-      }}
+          <MessageBody
+            text={text}
+            cwd={cwd}
+            sessionId={sessionId}
+            isAssistant
+          />
+        )
+      }
     />
   );
 }
@@ -1456,10 +1389,8 @@ type RenderItemViewProps = {
   running: boolean;
   /** 消息级耗时(块级无来源),活动块组头的耗时槽用;运行中不显示。 */
   durationMs?: number;
-  /** 是否为助手消息；仅助手消息解析内联 `<card>`，仅用户消息参与审阅消息卡片识别。 */
-  isAssistant?: boolean;
-  /** 本消息已推导出的卡片定格表。 */
-  cardAnswers?: MessageCardAnswers;
+  /** 仅助手消息有：它的正文里被插件接管的内容由插件显示；没有时参与审阅消息识别。 */
+  answer?: AnswerContext;
 };
 
 function RenderItemView(props: RenderItemViewProps) {
@@ -1481,8 +1412,7 @@ function RenderItemContent({
   messageId,
   running,
   durationMs,
-  isAssistant = false,
-  cardAnswers,
+  answer,
 }: RenderItemViewProps) {
   const { t } = useUiTranslation();
   const ctx = React.useContext(TranscriptRenderContext);
@@ -1490,15 +1420,7 @@ function RenderItemContent({
     case "placeholder":
       return null;
     case "text":
-      if (isAssistant) {
-        return (
-          <AnswerText
-            item={item}
-            messageId={messageId}
-            cardAnswers={cardAnswers}
-          />
-        );
-      }
+      if (answer) return <AnswerText item={item} answer={answer} />;
       return item.streaming ? (
         <StreamingMarkdown
           cwd={ctx?.cwd}
@@ -1840,17 +1762,12 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
     isAssistant && ctx?.onContinue ? () => ctx.onContinue!(m.id) : undefined;
   const retryTurnHandler =
     isAssistant && ctx?.onRetryTurn ? () => ctx.onRetryTurn!(m.id) : undefined;
-  const rowCardAnswers = isAssistant
-    ? (row.cardAnswers ?? ctx?.cardAnswers?.get(m.id))
+  const answer: AnswerContext | undefined = isAssistant
+    ? { message: m, laterReplies: row.laterReplies }
     : undefined;
   const copyText =
     isAssistant && row.isLastOfMessage
-      ? extractAssistantOutputText(
-          m.blocks ?? [],
-          liveBlocks ?? [],
-          liveTail,
-          rowCardAnswers,
-        )
+      ? extractAssistantOutputText(m.blocks ?? [], liveBlocks ?? [], liveTail)
       : "";
   // 「这一轮此刻在跑」的末行 —— 尾部的活动块据此自动展开,落定后自动收起。
   //
@@ -1965,8 +1882,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
             messageId={row.messageId}
             running={isTurnRunningRow}
             durationMs={m.durationMs}
-            isAssistant={isAssistant}
-            cardAnswers={rowCardAnswers}
+            answer={answer}
           />
           {tailAttachments}
         </ChatMessage>
@@ -1998,8 +1914,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
             messageId={row.messageId}
             running={isTurnRunningRow}
             durationMs={m.durationMs}
-            isAssistant={isAssistant}
-            cardAnswers={rowCardAnswers}
+            answer={answer}
           />
           {tailAttachments}
         </div>

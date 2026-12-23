@@ -273,6 +273,9 @@
     "loadFailed": "没能加载",
     "collapse": "收起",
     "sent": "已发送",
-    "sendFailed": "没有发送成功"
+    "sendFailed": "没有发送成功",
+    "sendUnavailable": "这里不能发送消息",
+    "readOnly": "这个会话是只读的",
+    "sendWhenFinished": "等这一段写完再发送"
   }
 }

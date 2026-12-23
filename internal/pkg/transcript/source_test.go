@@ -78,38 +78,29 @@ func TestStampUserMessageSource_GivenUndecodableBlocks_ThenErrors(t *testing.T) 
 	require.Error(t, err)
 }
 
-func TestStampUserMessageCardAnswer(t *testing.T) {
+// Given 合并成一条的排队插话带着两段内容各自的回话,When 盖进用户消息再读回,
+// Then 两份都在、次序不变 —— 少一份,那一段就会重新变成可操作。
+func TestStampUserMessageSurfaceReplies(t *testing.T) {
 	t.Parallel()
 
-	const plain = `[{"type":"text","data":{"text":"存储换算：每月读取 8 TB"}}]`
+	const plain = `[{"type":"text","data":{"text":"茶\n\n两杯"}}]`
 
-	unchanged, err := transcript.StampUserMessageCardAnswer(plain, nil)
+	unchanged, err := transcript.StampUserMessageSurfaceReplies(plain, nil)
 	require.NoError(t, err)
 	assert.Equal(t, plain, unchanged)
-	assert.Nil(t, transcript.UserMessageCardAnswer(unchanged))
+	assert.Empty(t, transcript.UserMessageSurfaceReplies(unchanged))
 
-	ans := &agentruntime.CardAnswer{
-		Digest:     "sha256:abc",
-		Index:      1,
-		Action:     "submit",
-		ButtonText: "确认发送",
-		ValuesJSON: json.RawMessage(`{"readTb":8}`),
+	replies := []agentruntime.SurfaceReply{
+		{Message: 2, Surface: "tag:poll", Index: 1, Digest: "00aa", Values: json.RawMessage(`{"drink":"tea"}`), Text: "茶"},
+		{Surface: "fence:plot", Digest: "00bb", Text: "两杯"},
 	}
-	stamped, err := transcript.StampUserMessageCardAnswer(plain, ans)
+	stamped, err := transcript.StampUserMessageSurfaceReplies(plain, replies)
 	require.NoError(t, err)
 	stamped, err = transcript.StampUserMessageSource(stamped, "sha256:peer", "Web")
 	require.NoError(t, err)
 
-	assert.Contains(t, stamped, `"card_answer"`)
-	assert.Contains(t, stamped, `"button_text":"确认发送"`)
-	assert.Contains(t, stamped, `"values_json":{"readTb":8}`)
-	got := transcript.UserMessageCardAnswer(stamped)
-	require.NotNil(t, got)
-	assert.Equal(t, ans.Digest, got.Digest)
-	assert.Equal(t, ans.Index, got.Index)
-	assert.Equal(t, ans.Action, got.Action)
-	assert.Equal(t, ans.ButtonText, got.ButtonText)
-	assert.JSONEq(t, string(ans.ValuesJSON), string(got.ValuesJSON))
+	assert.Contains(t, stamped, `"surface_replies"`)
+	assert.Equal(t, replies, transcript.UserMessageSurfaceReplies(stamped))
 }
 
 func TestStampUserMessageOrigin(t *testing.T) {

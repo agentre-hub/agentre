@@ -119,6 +119,29 @@ func TestRunParamsProtobufCarriesUIEnabledAndOrigin(t *testing.T) {
 	require.Nil(t, gotAbsent.Origin)
 }
 
+// Given 一条用户消息回答了两段由界面插件显示的内容（几条排队的回话合并而成），
+// When  作为一轮、作为被取走的插话各翻上线再翻回来，
+// Then  两份回话逐字段保留、次序不变。
+func TestSurfaceRepliesProtobufRoundTrip(t *testing.T) {
+	replies := []agentruntime.SurfaceReply{
+		{Message: 3, Surface: "tag:poll", Index: 1, Digest: "00aa", Values: json.RawMessage(`{"drink":"tea"}`), Text: "茶"},
+		{Surface: "fence:plot", Digest: "00bb", Text: "两杯"},
+	}
+
+	request, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42), SurfaceReplies: replies})
+	require.NoError(t, err)
+	run, err := RunRequestFromProto(request)
+	require.NoError(t, err)
+	require.Equal(t, replies, run.SurfaceReplies)
+
+	consumed := agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "茶", SurfaceReplies: replies[:1]}}}
+	encoded, err := MarshalEventNotification(convID(42), 0, consumed, false)
+	require.NoError(t, err)
+	notification, _, err := UnmarshalEventNotification(encoded)
+	require.NoError(t, err)
+	require.Equal(t, consumed, notification.Event)
+}
+
 // Given 这一轮跑在引擎配置上（RunParams 点名了配置 ID，Backend 是配置摊成的视图，带着这台
 // 目标设备上这种运行时的 CLI 路径），When 翻上线，Then runtime.run 带上引擎配置（设置与
 // 配置自己的同步身份，不带设备）与单列的 cli_path；翻回来 EngineProfileID 不丢。

@@ -344,9 +344,9 @@ type chatSvc struct {
 	// peerSteerSources maps an existing queued steer to its authenticated caller
 	// until that queue entry is consumed; it is metadata, never a second queue.
 	peerSteerSources sync.Map
-	// steerCardAnswers maps a queued steer ID to its optional CardAnswer so the
-	// structured card response survives until SteerConsumed / auto-continue persists it.
-	steerCardAnswers sync.Map
+	// steerSurfaceReplies maps a queued steer ID to the SurfaceReplies it carries, until
+	// SteerConsumed / auto-continue persists them with the message.
+	steerSurfaceReplies sync.Map
 	// steerOrigins / steerEventOrigins 把排队插话 ID 映射到外部展示来源与插件事件归属，
 	// 直到该插话被消费落库或取消。
 	steerOrigins      sync.Map
@@ -1275,7 +1275,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		userBlocks    = userBlocksForSend(text, imageBlocks)
 		extras        = turnExtras{
 			peerSource:            req.peerSource,
-			cardAnswer:            req.CardAnswer,
+			surfaceReplies:        req.SurfaceReplies,
 			origin:                cloneTurnOrigin(req.Origin),
 			eventOrigin:           clonePluginOrigin(req.EventOrigin),
 			emitTurnStartedBypass: req.EmitTurnStartedBypass,
@@ -2067,8 +2067,8 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 	if req.peerSource.Device != "" {
 		s.peerSteerSources.Store(queuedID, req.peerSource)
 	}
-	if req.CardAnswer != nil {
-		s.steerCardAnswers.Store(queuedID, req.CardAnswer)
+	if len(req.SurfaceReplies) > 0 {
+		s.steerSurfaceReplies.Store(queuedID, req.SurfaceReplies)
 	}
 	if origin := cloneTurnOrigin(req.Origin); origin != nil {
 		s.steerOrigins.Store(queuedID, origin)
@@ -2077,20 +2077,15 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 		s.steerEventOrigins.Store(queuedID, evOrigin)
 	}
 	var steerErr error
-	if req.CardAnswer != nil {
-		if cs, ok := runner.(agentruntime.CardAnswerSteerer); ok {
-			steerErr = cs.SteerWithCardAnswer(ctx, sess.ID, queuedID, text, req.CardAnswer)
-		} else {
-			steer := queuedSteerFunc(ctx, runner, steerer, sess, be)
-			steerErr = steer(ctx, sess.ID, queuedID, text)
-		}
+	if replySteerer, ok := runner.(agentruntime.SurfaceReplySteerer); ok && len(req.SurfaceReplies) > 0 {
+		steerErr = replySteerer.SteerWithSurfaceReplies(ctx, sess.ID, queuedID, text, req.SurfaceReplies)
 	} else {
 		steer := queuedSteerFunc(ctx, runner, steerer, sess, be)
 		steerErr = steer(ctx, sess.ID, queuedID, text)
 	}
 	if steerErr != nil {
 		s.peerSteerSources.Delete(queuedID)
-		s.steerCardAnswers.Delete(queuedID)
+		s.steerSurfaceReplies.Delete(queuedID)
 		s.steerOrigins.Delete(queuedID)
 		s.steerEventOrigins.Delete(queuedID)
 		if errors.Is(steerErr, agentruntime.ErrNoActiveTurn) {
@@ -2234,7 +2229,7 @@ func (s *chatSvc) CancelQueued(ctx context.Context, req *CancelQueuedRequest) (*
 	}
 	for _, id := range removed {
 		s.peerSteerSources.Delete(id)
-		s.steerCardAnswers.Delete(id)
+		s.steerSurfaceReplies.Delete(id)
 		s.steerOrigins.Delete(id)
 		s.steerEventOrigins.Delete(id)
 	}
@@ -2347,6 +2342,7 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 	}
 	gateOwned = false
 	return s.startTurn(ctx, sess, a, be, prov, userBlocks, preTx, replacement, forkAnchor, turnExtras{
+		surfaceReplies:         transcript.UserMessageSurfaceReplies(userAnchor.BlocksJSON),
 		providerFallbackNotice: providerFallbackNotice,
 		pin:                    pin,
 		permission:             requestedPermission{mode: req.PermissionMode},
@@ -2492,9 +2488,9 @@ type turnExtras struct {
 	// peerSource marks the normal persisted user row as having been submitted
 	// by an attached account peer. Local sends keep this zero value.
 	peerSource peerMessageSource
-	// cardAnswer marks the normal persisted user row as a response submitted from
-	// a dialog card button so the transcript knows that card is settled.
-	cardAnswer *agentruntime.CardAnswer
+	// surfaceReplies says which plugin-rendered passages the persisted user row
+	// answers, so the transcript knows they are settled.
+	surfaceReplies []agentruntime.SurfaceReply
 	// origin 标记用户消息的外部展示来源（应用或插件回调）。
 	origin *agentruntime.TurnOrigin
 	// eventOrigin 标记触发本轮的插件同步标识与外部用户 ID，供插件事件归属判定。
@@ -3077,7 +3073,7 @@ func (s *chatSvc) buildRunRequest(
 		if bs, err := userMsg.GetBlocks(); err == nil {
 			req.UserBlocks = bs
 		}
-		req.CardAnswer = transcript.UserMessageCardAnswer(userMsg.BlocksJSON)
+		req.SurfaceReplies = transcript.UserMessageSurfaceReplies(userMsg.BlocksJSON)
 	}
 	if be.IsBuiltin() {
 		// builtin 没有持久化 session — 把历史从 chat_messages 重建后透传。
@@ -3432,8 +3428,8 @@ func (s *chatSvc) persistAutoContinueTurn(
 	return newUser, newAssistant, payload, nil
 }
 
-// mergedSteerUserMessage 把一批排队消息合并成一条还没落库的 user 消息,来源标识取
-// 第一条非空的。
+// mergedSteerUserMessage 把一批排队消息合并成一条还没落库的 user 消息:来源标识取第一条
+// 非空的,各条带的 SurfaceReply 全部留下。
 func mergedSteerUserMessage(
 	sess *chat_entity.Session, be *engine_profile_entity.Backend, pending []agentruntime.ConsumedSteer,
 ) (*chat_entity.Message, error) {
@@ -3449,13 +3445,12 @@ func mergedSteerUserMessage(
 			break
 		}
 	}
+	var replies []agentruntime.SurfaceReply
 	for _, steer := range pending {
-		if steer.CardAnswer != nil {
-			if err := persistUserCardAnswer(msg, steer.CardAnswer); err != nil {
-				return nil, err
-			}
-			break
-		}
+		replies = append(replies, steer.SurfaceReplies...)
+	}
+	if err := persistUserSurfaceReplies(msg, replies); err != nil {
+		return nil, err
 	}
 	return msg, nil
 }
@@ -3537,7 +3532,7 @@ func (s *chatSvc) persistConsumedSteers(
 			if err := persistPeerMessageSource(msg, peerMessageSource{Device: steer.SourcePeer, Name: steer.SourceName}); err != nil {
 				return err
 			}
-			if err := persistUserCardAnswer(msg, steer.CardAnswer); err != nil {
+			if err := persistUserSurfaceReplies(msg, steer.SurfaceReplies); err != nil {
 				return err
 			}
 			if origin := s.consumeSteerDisplayOrigin(steer.QueuedID); origin != nil {

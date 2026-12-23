@@ -338,6 +338,11 @@
       "permissionModeFailed": "Permission mode didn't switch — still {{label}}",
       "reasoningEffortFailed": "Reasoning effort didn't switch — still {{label}}",
       "lastFailed": "The last switch didn't go through"
+    },
+    "sendUnavailable": {
+      "deviceOffline": "This session's device is offline.",
+      "deviceRemoved": "This session's device was removed.",
+      "readOnly": "This session is read-only."
     }
   },
   "chatTabs": {

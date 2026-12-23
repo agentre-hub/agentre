@@ -599,8 +599,7 @@ describe("被接管的内容在对话里由插件显示", () => {
   });
 
   it("Given an empty registry, When answers and streaming output are shown, Then the output equals a host without the port", async () => {
-    const text =
-      '# Title\n\n<poll>tea</poll>\n\n```plot\n1\n```\n\n<card title="T">\n\ntext\n\n</card>\n\nEnd';
+    const text = "# Title\n\n<poll>tea</poll>\n\n```plot\n1\n```\n\nEnd";
     for (const props of [
       { messages: [answer(text)] },
       { messages: [message(2, [])], live: live(text) },
@@ -647,25 +646,12 @@ describe("被接管的内容在对话里由插件显示", () => {
     expect(perToken).toBe(recognitions);
   });
 
-  it("Given built-in cards beside a plugin that does not claim them, When rendered, Then both show; once a plugin claims that tag it takes over", async () => {
-    const messages = [
-      answer(
-        '<card title="Trip">\n\nPack light\n\n</card>\n\n<poll>a</poll>\n\nEnd',
-      ),
-    ];
-    const surfaces = fakeSurfaces([POLL]);
-    const view = await open({ messages, surfaces: surfaces.port });
-
+  it("Given a tag no plugin claims, When rendered, Then it reads as written", async () => {
+    const view = await open({
+      messages: [answer("<quiz>\n\nPack light\n\n</quiz>\n\n<poll>a</poll>")],
+      surfaces: fakeSurfaces([POLL]).port,
+    });
     expect(view.frames()).toHaveLength(1);
-    expect(screen.getByText("Pack light")).toBeInTheDocument();
-    expect(view.container).not.toHaveTextContent("</card>");
-
-    surfaces.setPlugins([
-      POLL,
-      surfacePlugin("acme.cards", [{ placement: "tag", name: "card" }]),
-    ]);
-    await flush();
-    expect(view.frames()).toHaveLength(2);
-    expect(screen.queryByText("Pack light")).toBeNull();
+    expect(view.container).toHaveTextContent("<quiz> Pack light </quiz>");
   });
 });

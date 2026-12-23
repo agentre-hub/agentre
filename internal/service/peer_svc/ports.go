@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -110,6 +111,8 @@ type SteerRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
 	Text           string           `json:"text"`
+	// SurfaceReplies 见 RunRequest.SurfaceReplies。
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 }
 
 // PeerAnswer 是回答提问时的一条答案（与前端 AskAnswerDTO 同形，questionIndex /

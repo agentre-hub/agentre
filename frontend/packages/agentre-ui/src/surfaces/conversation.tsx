@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import type { SurfaceReply } from "./history";
 import type { SurfacePlugin } from "./port";
 import type { SurfacePluginEntry, SurfaceRegistry } from "./registry";
 
@@ -11,6 +12,7 @@ interface SlotMemory {
   height?: number;
   opened?: Entry;
   unrecognized?: string;
+  replied?: { reply: SurfaceReply; queued: boolean };
 }
 
 /**
@@ -53,6 +55,29 @@ export class SurfaceConversation {
 
   markUnrecognized(key: string, surface: string, attempt: string) {
     this.slot(key, surface).unrecognized = attempt;
+  }
+
+  /** 这里发出去、还没在对话里看到的回话；`queued` 是它曾经排着队。 */
+  repliedOf(
+    key: string,
+    digest: string,
+  ): { reply: SurfaceReply; queued: boolean } | undefined {
+    const replied = this.slots.get(key)?.replied;
+    return replied?.reply.digest === digest ? replied : undefined;
+  }
+
+  rememberReplied(
+    key: string,
+    surface: string,
+    reply: SurfaceReply,
+    queued: boolean,
+  ) {
+    this.slot(key, surface).replied = { reply, queued };
+  }
+
+  forgetReplied(key: string) {
+    const memory = this.slots.get(key);
+    if (memory) memory.replied = undefined;
   }
 
   /** 接管它的插件被停用、卸载或替换过的内容不再沿用旧记录，重新启用时按当时的版本显示。 */

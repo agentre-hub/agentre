@@ -220,7 +220,7 @@ type ChatPanelProps = {
   scrollStateKey?: string;
   /** 从「变更」工具窗发起或打开已有审阅时的导航回调。*/
   onOpenReview?: (id: string) => void;
-  /** 会话处于只读或已归档态：禁用卡片发送与插件页面写操作，保留查看与字段试算。*/
+  /** 会话处于只读或已归档态：界面插件不能发消息，插件页面不能写，仍可查看。*/
   readOnly?: boolean;
 };
 
@@ -908,7 +908,7 @@ function ChatPanel({
   // 顶带)共用这里的 doStop 与 stopping。
   const {
     doSend,
-    doSendCardAnswer,
+    doSendSurfaceReply,
     doStop,
     stopping,
     doCancelQueued,
@@ -961,20 +961,27 @@ function ChatPanel({
     composerRef.current?.insertText(input.text, { source: input.source });
   }, []);
 
-  // 会话只读、已归档，或远端设备已移除/当前离线时：卡片按钮禁用并说明原因，
-  // 字段与当场计算仍可用，插件页面仍可查看但禁用工具调用与填输入框。
-  const transcriptReadOnly = Boolean(
-    readOnly ||
-    (session &&
-      session.deviceID &&
-      (session.deviceRemoved || session.online === false)),
-  );
+  // 会话不能写的原因。界面插件与插件页面仍可查看，页面试图发消息时把它原样告诉页面。
+  const readOnlyReason = readOnly
+    ? t("chatPanel.sendUnavailable.readOnly")
+    : !session?.deviceID
+      ? undefined
+      : session.deviceRemoved
+        ? t("chatPanel.sendUnavailable.deviceRemoved")
+        : session.online === false
+          ? t("chatPanel.sendUnavailable.deviceOffline")
+          : undefined;
+  const transcriptReadOnly = readOnlyReason !== undefined;
 
   const sessionTranscriptPorts = useSessionTranscriptPorts({
     sessionId: session?.id ?? sessionId,
     conversationId: session?.conversationId ?? "",
-    readOnly: transcriptReadOnly,
-    onSendCardAnswer: doSendCardAnswer,
+    readOnlyReason,
+    cannotSendReason:
+      streaming && !canSteer
+        ? t("chatPanel.errors.steerUnsupported")
+        : undefined,
+    onSendSurfaceReply: doSendSurfaceReply,
     onFillComposer: handleFillComposer,
   });
 

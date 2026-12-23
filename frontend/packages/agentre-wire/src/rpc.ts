@@ -83,15 +83,20 @@ export interface RuntimeEventNotificationFrame {
         sourceDevice: string;
         sourceDeviceName: string;
         origin?: { kind: string; name: string; person: string };
-        cardAnswer?: {
-          digest: string;
-          index: number;
-          action: string;
-          buttonText: string;
-          valuesJson: Uint8Array;
-        };
+        /** 没有时不出这一格。 */
+        surfaceReplies?: SurfaceReplyValue[];
       }
     | StructuredRuntimeEvent;
+}
+
+/** 见 wire.proto 的 SurfaceReply；`values` 是一个 JSON 对象的 UTF-8 字节。 */
+export interface SurfaceReplyValue {
+  message: number;
+  surface: string;
+  index: number;
+  digest: string;
+  values: Uint8Array;
+  text: string;
 }
 
 export type StructuredRuntimeEvent = {
@@ -504,15 +509,18 @@ function decodeRuntimeEvent(
               },
             }
           : {}),
-        ...(event.value.cardAnswer
+        ...(event.value.surfaceReplies.length > 0
           ? {
-              cardAnswer: {
-                digest: event.value.cardAnswer.digest,
-                index: event.value.cardAnswer.index,
-                action: event.value.cardAnswer.action,
-                buttonText: event.value.cardAnswer.buttonText,
-                valuesJson: event.value.cardAnswer.valuesJson,
-              },
+              surfaceReplies: event.value.surfaceReplies.map(
+                ({ message, surface, index, digest, values, text }) => ({
+                  message,
+                  surface,
+                  index,
+                  digest,
+                  values,
+                  text,
+                }),
+              ),
             }
           : {}),
       };

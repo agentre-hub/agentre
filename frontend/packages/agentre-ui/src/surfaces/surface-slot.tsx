@@ -4,10 +4,13 @@ import { useUiTranslation } from "../i18n";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import type { SurfaceConversation } from "./conversation";
+import type { SurfaceReply } from "./history";
 import { useHoldRow } from "./keep-mounted";
 import type { SurfacePlugin, SurfacesPort } from "./port";
 import type { SurfacePluginEntry } from "./registry";
 import { surfaceFilesOf } from "./surface-files";
+import type { SurfaceIdentity } from "./identity";
+import type { SurfaceSendRequest, SurfaceValues } from "./protocol";
 import { SurfaceFrame, type SurfaceFrameLabels } from "./surface-frame";
 
 /** 页面报告高度之前占的高度，与隔离框的默认高度一致。 */
@@ -46,7 +49,10 @@ export interface SurfaceSlotProps {
   conversation: SurfaceConversation;
   /** 这一段在对话里的位置；内容变化时不变。 */
   slotKey: string;
+  messageId: number;
   surface: string;
+  index: number;
+  digest: string;
   rowKey: string;
   sessionId: number;
   plugin: SurfacePluginEntry<SurfacePlugin>;
@@ -56,19 +62,94 @@ export interface SurfaceSlotProps {
   attempt: string;
   onUnrecognized: (slotKey: string, surface: string, attempt: string) => void;
   onOpenLink?: (url: string) => void | Promise<void>;
+  /** 对话里已经有一条用户消息回答了这一段。 */
+  reply?: SurfaceReply;
+  /** 回答这一段的消息还排着队。 */
+  queuedReply?: SurfaceReply;
+  /** 此刻不能发送的原因；为空表示可以。 */
+  cannotSendReason?: string;
+  /** 完成表示消息已被接收，交回随消息保存的那一份。 */
+  onSend: (
+    identity: SurfaceIdentity,
+    request: SurfaceSendRequest,
+  ) => Promise<SurfaceReply>;
+}
+
+/**
+ * 这一段此刻的已发送结果。对话里的用户消息说了算；消息还没有出现的这段时间，用排队中的或
+ * 刚从这里发出去的那一份顶上，行被虚拟列表卸下再挂回也还在。
+ */
+function useSettledReply({
+  conversation,
+  slotKey,
+  surface,
+  digest,
+  reply,
+  queuedReply,
+}: SurfaceSlotProps): SurfaceReply | undefined {
+  const [, rerender] = React.useReducer((count: number) => count + 1, 0);
+  const replied = conversation.repliedOf(slotKey, digest);
+  React.useEffect(() => {
+    if (reply) return conversation.forgetReplied(slotKey);
+    if (queuedReply) {
+      conversation.rememberReplied(slotKey, surface, queuedReply, true);
+      return;
+    }
+    if (!conversation.repliedOf(slotKey, digest)?.queued) return;
+    // 离开了队列：被取走的话，那条用户消息紧接着就会出现；没有出现就是被撤回了。
+    const timer = setTimeout(() => {
+      conversation.forgetReplied(slotKey);
+      rerender();
+    });
+    return () => clearTimeout(timer);
+  }, [conversation, slotKey, surface, digest, reply, queuedReply]);
+  return reply ?? queuedReply ?? replied?.reply;
+}
+
+function readValues(values: unknown): SurfaceValues {
+  return typeof values === "object" && values !== null && !Array.isArray(values)
+    ? (values as SurfaceValues)
+    : {};
 }
 
 /** 一段被接管内容的位置：靠近可视区才有隔离框，离远了收回并留住高度。 */
 export const SurfaceSlot = React.memo(function SurfaceSlot(
   props: SurfaceSlotProps,
 ) {
-  const { conversation, slotKey, surface, rowKey } = props;
+  const {
+    conversation,
+    slotKey,
+    messageId,
+    surface,
+    index,
+    digest,
+    rowKey,
+    onSend,
+  } = props;
   const ref = React.useRef<HTMLDivElement>(null);
   const near = useNearViewport(ref);
   const [openCalls, setOpenCalls] = React.useState(0);
-  const calling = openCalls > 0;
-  useHoldRow(rowKey, calling);
-  const shown = near || calling;
+  const [sending, setSending] = React.useState(false);
+  const [, rerender] = React.useReducer((count: number) => count + 1, 0);
+  // 页面收回就没有人接调用的消息与发送结果，也没有人记得正在发送。
+  const busy = openCalls > 0 || sending;
+  useHoldRow(rowKey, busy);
+  const shown = near || busy;
+  const reply = useSettledReply(props);
+
+  const send = async (request: SurfaceSendRequest) => {
+    setSending(true);
+    try {
+      const sent = await onSend(
+        { message: messageId, surface, index, digest },
+        request,
+      );
+      conversation.rememberReplied(slotKey, surface, sent, false);
+      rerender();
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div
@@ -81,7 +162,12 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
       }
     >
       {shown ? (
-        <SurfaceContent {...props} onOpenCallCountChange={setOpenCalls} />
+        <SurfaceContent
+          {...props}
+          reply={reply}
+          onSendRequest={send}
+          onOpenCallCountChange={setOpenCalls}
+        />
       ) : null}
     </div>
   );
@@ -99,8 +185,14 @@ function SurfaceContent({
   attempt,
   onUnrecognized,
   onOpenLink,
+  reply,
+  cannotSendReason,
+  onSendRequest,
   onOpenCallCountChange,
-}: SurfaceSlotProps & { onOpenCallCountChange: (count: number) => void }) {
+}: SurfaceSlotProps & {
+  onSendRequest: (request: SurfaceSendRequest) => Promise<void>;
+  onOpenCallCountChange: (count: number) => void;
+}) {
   const { t } = useUiTranslation();
   const plugin = conversation.open(slotKey, surface, current);
   const files = surfaceFilesOf(port);
@@ -132,6 +224,10 @@ function SurfaceContent({
   const { actions, domains, assets } = plugin.ref;
   const assetPaths = React.useMemo(() => Object.keys(assets), [assets]);
   const height = conversation.heightOf(slotKey);
+  const submitted = React.useMemo(
+    () => (reply ? { values: readValues(reply.values) } : null),
+    [reply],
+  );
 
   if (failed) {
     return (
@@ -176,7 +272,10 @@ function SurfaceContent({
       loadAsset={(path) => files.load(plugin, assets[path]!)}
       content={content}
       complete={complete}
-      canSend={false}
+      canSend={!cannotSendReason}
+      cannotSendReason={cannotSendReason}
+      reply={submitted}
+      onSend={onSendRequest}
       config={current.ref.config}
       labels={labels}
       initialHeight={height}

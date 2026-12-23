@@ -245,27 +245,26 @@ func TestCtlSessions_AppendPluginPageAndNotice(t *testing.T) {
 	assert.True(t, sawPage)
 }
 
-func TestCardAnswer_AgentredUserSourceAndSteerSource(t *testing.T) {
-	pbAns := &agentrewire.CardAnswer{
-		Digest: "sha256:d1", Index: 3, Action: "go", ButtonText: "提交", ValuesJson: []byte(`{"x":1}`),
+func TestSurfaceReplies_AgentredUserSourceAndSteerSource(t *testing.T) {
+	onWire := []*agentrewire.SurfaceReply{
+		{Message: 1, Surface: "tag:poll", Index: 3, Digest: "d1", Values: []byte(`{"x":1}`), Text: "提交"},
+	}
+	want := []agentruntime.SurfaceReply{
+		{Message: 1, Surface: "tag:poll", Index: 3, Digest: "d1", Values: json.RawMessage(`{"x":1}`), Text: "提交"},
 	}
 	src := userSourceFor(&agentrewire.RuntimeRunRequest{
-		SourceDevice: "fp-web", SourceDeviceName: "Web", CardAnswer: pbAns,
+		SourceDevice: "fp-web", SourceDeviceName: "Web", SurfaceReplies: onWire,
 	})
-	require.NotNil(t, src.CardAnswer)
-	assert.Equal(t, "sha256:d1", src.CardAnswer.Digest)
-	assert.Equal(t, 3, src.CardAnswer.Index)
-	assert.JSONEq(t, `{"x":1}`, string(src.CardAnswer.ValuesJSON))
+	assert.Equal(t, want, src.SurfaceReplies)
 
-	// SteerSource 只带 CardAnswer（Peer/Name 为空）时也能盖回 ConsumedSteer。
+	// 提交方没有报出设备身份时，回话照样盖回被取走的那条插话。
 	store := &memSteerSource{m: map[string]SteerSourceEntry{}}
-	store.Record("q-card", SteerSourceEntry{CardAnswer: protowire.CardAnswerFromProto(pbAns)})
+	store.Record("q-reply", SteerSourceEntry{SurfaceReplies: protowire.SurfaceRepliesFromProto(onWire)})
 	sc := stampSteerSources(store, agentruntime.SteerConsumed{
-		Steers: []agentruntime.ConsumedSteer{{QueuedID: "q-card", Text: "提交"}},
+		Steers: []agentruntime.ConsumedSteer{{QueuedID: "q-reply", Text: "提交"}},
 	})
 	require.Len(t, sc.Steers, 1)
-	require.NotNil(t, sc.Steers[0].CardAnswer)
-	assert.Equal(t, "sha256:d1", sc.Steers[0].CardAnswer.Digest)
+	assert.Equal(t, want, sc.Steers[0].SurfaceReplies)
 }
 
 type memSteerSource struct {

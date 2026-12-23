@@ -240,18 +240,18 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 	}
 	if message.Role == "user" && (block.Type == "text" || block.Type == "display_text") {
 		var data struct {
-			Text             string                   `json:"text"`
-			SourceDevice     string                   `json:"sourceDevice"`
-			SourceDeviceName string                   `json:"sourceDeviceName"`
-			Origin           *agentruntime.TurnOrigin `json:"origin"`
-			CardAnswer       *storedCardAnswer        `json:"card_answer"`
+			Text             string                      `json:"text"`
+			SourceDevice     string                      `json:"sourceDevice"`
+			SourceDeviceName string                      `json:"sourceDeviceName"`
+			Origin           *agentruntime.TurnOrigin    `json:"origin"`
+			SurfaceReplies   []agentruntime.SurfaceReply `json:"surface_replies"`
 		}
 		if err := json.Unmarshal(block.Data, &data); err != nil {
 			return nil, false, err
 		}
 		return agentruntime.UserMessageEvent{
 			Text: data.Text, SourceDevice: devicefp.Initiator(data.SourceDevice), SourceDeviceName: data.SourceDeviceName,
-			Origin: data.Origin, CardAnswer: data.CardAnswer.toDomain(),
+			Origin: data.Origin, SurfaceReplies: data.SurfaceReplies,
 		}, true, nil
 	}
 	if message.Role != "assistant" {

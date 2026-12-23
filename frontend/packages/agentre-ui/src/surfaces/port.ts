@@ -1,6 +1,7 @@
 import type { SurfaceAction } from "./protocol";
 import type { SurfacePluginEntry, SurfaceRegistry } from "./registry";
 import type { SurfaceCallHandle } from "./surface-frame";
+import type { SurfaceReply } from "./history";
 
 /** 一个已启用插件的界面部分，随登记表交给转录。 */
 export interface SurfacePlugin {
@@ -42,4 +43,26 @@ export interface SurfacesPort {
   ): Promise<ArrayBuffer>;
   /** 打开一次插件调用；不提供时页面的调用请求被拒绝。 */
   openCall?(input: OpenSurfaceCallInput): SurfaceCallHandle;
+}
+
+export interface SendSurfaceReplyInput {
+  sessionId: number;
+  /** `reply.text` 就是要发出的用户消息；其余随消息保存。 */
+  reply: SurfaceReply;
+}
+
+/** 界面插件发出用户消息的宿主接入，每个会话一份。 */
+export interface SurfaceRepliesPort {
+  /** 此刻不能发送的真实原因（已本地化），原样交给页面；能发送时不给。 */
+  unavailableReason?: string;
+  /** 按会话此刻的状态直接发送或排队；完成表示消息已被接收，没有发出去要 reject。 */
+  send(input: SendSurfaceReplyInput): Promise<void>;
+  /**
+   * 已经接收、还排着队没有进入对话的回话。被取走、撤回或丢弃的要从这里消失；没有变化时
+   * `getSnapshot` 要返回同一个数组。
+   */
+  queued?: {
+    getSnapshot(sessionId: number): readonly SurfaceReply[];
+    subscribe(listener: () => void): () => void;
+  };
 }

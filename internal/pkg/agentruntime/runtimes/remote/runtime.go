@@ -710,7 +710,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		FreshSession:      req.FreshSession,
 		UserText:          req.UserText,
 		UserBlocks:        userBlocks,
-		CardAnswer:        req.CardAnswer,
+		SurfaceReplies:    req.SurfaceReplies,
 		History:           history,
 		Compact:           req.Compact,
 		ForkAnchor:        req.ForkAnchor,
@@ -1063,10 +1063,10 @@ func stopErrFromFrame(f wire.RunResultDoneFrame) error {
 // ── control RPCs ────────────────────────────────────────────────────────────
 
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
-	return r.SteerWithCardAnswer(ctx, sessionID, queuedID, text, nil)
+	return r.SteerWithSurfaceReplies(ctx, sessionID, queuedID, text, nil)
 }
 
-func (r *Runtime) SteerWithCardAnswer(ctx context.Context, sessionID int64, queuedID, text string, answer *agentruntime.CardAnswer) error {
+func (r *Runtime) SteerWithSurfaceReplies(ctx context.Context, sessionID int64, queuedID, text string, replies []agentruntime.SurfaceReply) error {
 	if !r.hasSession(sessionID) {
 		return agentruntime.ErrNoActiveTurn
 	}
@@ -1075,7 +1075,7 @@ func (r *Runtime) SteerWithCardAnswer(ctx context.Context, sessionID int64, queu
 		PeerFingerprint: string(r.originFor(sessionID)),
 		QueuedId:        queuedID,
 		Text:            text,
-		CardAnswer:      protowire.CardAnswerToProto(answer),
+		SurfaceReplies:  protowire.SurfaceRepliesToProto(replies),
 	})
 	if err == nil && res.GetCancellable() {
 		r.cancellableSteers.Store(queuedID, struct{}{})

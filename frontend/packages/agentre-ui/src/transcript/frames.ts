@@ -51,10 +51,10 @@ import type {
   TranscriptBlockExecApproval,
   TranscriptBlockSubagent,
   TranscriptBlockToolApproval,
-  TranscriptCardAnswer,
   TranscriptMessage,
   TranscriptTurnOrigin,
 } from "./dto";
+import type { SurfaceReply } from "../surfaces/history";
 import { AGRCTL_ORIGIN, isAgrctlSpawn } from "./canonical-tool/agrctl";
 import type { CanonicalDTO } from "./canonical-tool/types";
 import { storedNoticeBlock } from "./stored-notice";
@@ -635,27 +635,32 @@ function parseTurnOrigin(raw: unknown): TranscriptTurnOrigin | undefined {
   return person ? { kind, name, person } : { kind, name };
 }
 
-function parseCardAnswer(raw: unknown): TranscriptCardAnswer | undefined {
-  const o = obj(raw);
-  if (!o) return undefined;
-  const digest = str(o, "digest");
-  const index = num(o, "index");
-  if (!digest || index === undefined) return undefined;
-  const action = str(o, "action");
-  const buttonText = str(o, "buttonText") ?? str(o, "button_text");
-  const valuesJson =
-    o.valuesJson !== undefined
-      ? o.valuesJson
-      : o.values_json !== undefined
-        ? o.values_json
-        : undefined;
-  return {
-    digest,
-    index,
-    ...(action ? { action } : {}),
-    ...(buttonText ? { buttonText } : {}),
-    ...(valuesJson !== undefined ? { valuesJson } : {}),
-  };
+/** wire 上的 `values` 是 JSON 的 UTF-8 字节，经桌面端转成 JSON 的帧里已经是对象。 */
+function parseReplyValues(raw: unknown): unknown {
+  if (!ArrayBuffer.isView(raw)) return raw;
+  try {
+    return JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseSurfaceReplies(ev: unknown): SurfaceReply[] {
+  return list(ev, "surfaceReplies").flatMap((raw) => {
+    const surface = str(raw, "surface");
+    const digest = str(raw, "digest");
+    if (!surface || !digest) return [];
+    return [
+      {
+        message: num(raw, "message") ?? 0,
+        surface,
+        index: num(raw, "index") ?? 0,
+        digest,
+        values: parseReplyValues(obj(raw)?.values),
+        text: str(raw, "text") ?? "",
+      },
+    ];
+  });
 }
 
 function parseApprovalOffers(
@@ -678,7 +683,7 @@ function pushUserMessage(
     device?: string;
     deviceName?: string;
     origin?: TranscriptTurnOrigin;
-    cardAnswer?: TranscriptCardAnswer;
+    surfaceReplies?: SurfaceReply[];
   },
 ): void {
   const msg = emptyMessage(st.nextId++, "user", sessionId, st.frameAt);
@@ -686,10 +691,10 @@ function pushUserMessage(
     type: "text",
     text,
     ...(source.origin ? { origin: source.origin } : {}),
-    ...(source.cardAnswer ? { cardAnswer: source.cardAnswer } : {}),
   });
   if (source.device) msg.sourceDevice = source.device;
   if (source.deviceName) msg.sourceDeviceName = source.deviceName;
+  if (source.surfaceReplies?.length) msg.surfaceReplies = source.surfaceReplies;
   st.messages.push(msg);
   st.open = null;
   st.turn = null;
@@ -782,9 +787,7 @@ function applyFrame(
         device: str(ev, "sourceDevice"),
         deviceName: str(ev, "sourceDeviceName"),
         origin: parseTurnOrigin(obj(ev)?.origin),
-        cardAnswer: parseCardAnswer(
-          obj(ev)?.cardAnswer ?? obj(ev)?.card_answer,
-        ),
+        surfaceReplies: parseSurfaceReplies(ev),
       });
       return;
     }
@@ -806,9 +809,7 @@ function applyFrame(
           device: str(steer, "sourcePeer"),
           deviceName: str(steer, "sourceName"),
           origin: parseTurnOrigin(obj(steer)?.origin),
-          cardAnswer: parseCardAnswer(
-            obj(steer)?.cardAnswer ?? obj(steer)?.card_answer,
-          ),
+          surfaceReplies: parseSurfaceReplies(steer),
         });
       }
       return;

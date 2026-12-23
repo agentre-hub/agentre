@@ -8,6 +8,7 @@
 //
 // 事件通道是单条 Wails 广播（peer.event），按 fingerprint+conversationId 路由到各 Peer Tab。
 
+import type { SurfaceReply } from "@agentre-hub/agentre-ui";
 import { create } from "zustand";
 
 import {
@@ -103,12 +104,14 @@ type State = {
     fingerprint: string,
     conversationId: string,
     text: string,
+    surfaceReplies?: SurfaceReply[],
   ) => Promise<boolean>;
   /** 在对端这条**已有**会话上起新一轮（会话空闲时的发送路径）。 */
   run: (
     fingerprint: string,
     conversationId: string,
     text: string,
+    surfaceReplies?: SurfaceReply[],
   ) => Promise<boolean>;
   submitAnswer: (args: {
     fingerprint: string;
@@ -299,7 +302,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
     );
   },
 
-  steer: async (fingerprint, conversationId, text) => {
+  steer: async (fingerprint, conversationId, text, surfaceReplies) => {
     const key = peerKeyOf(fingerprint, conversationId);
     const session = get().sessions[key];
     if (!session) return false;
@@ -310,9 +313,12 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
       },
     }));
     try {
-      await PeerSteer({ fingerprint, conversationId, text } as Parameters<
-        typeof PeerSteer
-      >[0]);
+      await PeerSteer({
+        fingerprint,
+        conversationId,
+        text,
+        ...(surfaceReplies ? { surfaceReplies } : {}),
+      } as unknown as Parameters<typeof PeerSteer>[0]);
       return true;
     } catch (e) {
       set((state) => ({
@@ -341,7 +347,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
   // 它与 steer 的分工就是「那一轮在不在」：插话插不进一条闲着的会话（对端一律回
   // agentruntime: no active turn for session），闲着的会话要开新的一轮。选哪一条
   // 由调用方按 lifecycleState 决定 —— 不是拿错误串事后补救。
-  run: async (fingerprint, conversationId, text) => {
+  run: async (fingerprint, conversationId, text, surfaceReplies) => {
     const key = peerKeyOf(fingerprint, conversationId);
     if (!get().sessions[key]) return false;
     set((state) => ({
@@ -351,9 +357,12 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
       },
     }));
     try {
-      await PeerRun({ fingerprint, conversationId, text } as Parameters<
-        typeof PeerRun
-      >[0]);
+      await PeerRun({
+        fingerprint,
+        conversationId,
+        text,
+        ...(surfaceReplies ? { surfaceReplies } : {}),
+      } as unknown as Parameters<typeof PeerRun>[0]);
       // 这一轮是本端刚起的：不等对端那条 user_message 帧回来就把灯点上，免得
       // 紧接着的第二条消息又被当成「空闲」再开一轮。对端的帧到达时是同一个值。
       set((state) => ({

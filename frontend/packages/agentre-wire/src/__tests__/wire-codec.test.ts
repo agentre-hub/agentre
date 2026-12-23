@@ -341,6 +341,22 @@ describe("protobuf rpc envelope", () => {
       sourceDevice: "fp",
       sourceDeviceName: "Mac",
     },
+    {
+      case: "userMessage",
+      text: "tea",
+      sourceDevice: "fp",
+      sourceDeviceName: "Mac",
+      surfaceReplies: [
+        {
+          message: 1,
+          surface: "tag:poll",
+          index: 2,
+          digest: "00aa",
+          values: new TextEncoder().encode('{"drink":"tea"}'),
+          text: "tea",
+        },
+      ],
+    },
   ] as const)("given scalar runtime event $case, it stays typed", (event) => {
     const frame = {
       id: 0n,
@@ -443,7 +459,22 @@ describe("protobuf rpc envelope", () => {
     {
       case: "steerConsumed",
       steers: [
-        { queuedId: "q1", text: "next", sourcePeer: "fp", sourceName: "Mac" },
+        {
+          queuedId: "q1",
+          text: "next",
+          sourcePeer: "fp",
+          sourceName: "Mac",
+          surfaceReplies: [
+            {
+              message: 0,
+              surface: "tag:poll",
+              index: 0,
+              digest: "00aa",
+              values: new Uint8Array([5]),
+              text: "next",
+            },
+          ],
+        },
       ],
     },
     {

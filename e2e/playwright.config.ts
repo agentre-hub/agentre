@@ -15,7 +15,6 @@ export default defineConfig({
     "sync-client.spec.ts",
     "remote-peer.spec.ts",
     "plugins.spec.ts",
-    "cards.spec.ts",
     "apps.spec.ts",
   ],
   timeout: 60_000,

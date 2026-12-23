@@ -299,7 +299,7 @@ func SteerParamsOf(request *agentrewire.RuntimeSteerRequest) remotewire.SteerPar
 		PeerFingerprint: devicefp.Initiator(request.GetPeerFingerprint()),
 		QueuedID:        request.GetQueuedId(),
 		Text:            request.GetText(),
-		CardAnswer:      protowire.CardAnswerFromProto(request.GetCardAnswer()),
+		SurfaceReplies:  protowire.SurfaceRepliesFromProto(request.GetSurfaceReplies()),
 	}
 }
 

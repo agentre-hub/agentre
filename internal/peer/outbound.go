@@ -135,7 +135,7 @@ func (o *Outbound) Run(ctx context.Context, params wire.RunParams) (wire.RunAck,
 
 // Steer 往已接入的远程会话发一条新消息（R19 / R9），走对端既有发送路径。
 func (o *Outbound) Steer(ctx context.Context, params wire.SteerParams) error {
-	_, err := wirecall.RuntimeSteer(ctx, o.c, &agentrewire.RuntimeSteerRequest{ConversationId: params.ConversationID, PeerFingerprint: string(params.PeerFingerprint), QueuedId: params.QueuedID, Text: params.Text})
+	_, err := wirecall.RuntimeSteer(ctx, o.c, &agentrewire.RuntimeSteerRequest{ConversationId: params.ConversationID, PeerFingerprint: string(params.PeerFingerprint), QueuedId: params.QueuedID, Text: params.Text, SurfaceReplies: protowire.SurfaceRepliesToProto(params.SurfaceReplies)})
 	return err
 }
 

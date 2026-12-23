@@ -338,6 +338,11 @@
       "permissionModeFailed": "权限模式没切换成功，仍是 {{label}}",
       "reasoningEffortFailed": "思考强度没切换成功，仍是 {{label}}",
       "lastFailed": "上次切换没有成功"
+    },
+    "sendUnavailable": {
+      "deviceOffline": "会话所在的设备离线",
+      "deviceRemoved": "会话所在的设备已移除",
+      "readOnly": "这个会话是只读的"
     }
   },
   "chatTabs": {

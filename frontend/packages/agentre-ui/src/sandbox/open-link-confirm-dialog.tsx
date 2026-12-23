@@ -17,7 +17,7 @@ export interface OpenLinkConfirmDialogProps {
   onConfirm: (url: string) => void;
 }
 
-/** 隔离框与对话卡片共用的外链打开确认框：完整展示目标 URL，用户确认后再交宿主打开。 */
+/** 界面插件与会话里的外链打开确认框：完整展示目标 URL，用户确认后再交宿主打开。 */
 export function OpenLinkConfirmDialog({
   url,
   onCancel,

@@ -30,6 +30,7 @@ func TestMapping_PluginStatusRoundTripAndNoSecrets(t *testing.T) {
 		Tools: []pluginhost.Tool{
 			{Name: "list_issues", Title: "List Issues", Description: "List repo issues", ReadOnly: true, Hidden: false},
 			{Name: "agentre_events", Hidden: true},
+			{Name: "watch", HoldOpen: true},
 		},
 	}
 
@@ -41,9 +42,11 @@ func TestMapping_PluginStatusRoundTripAndNoSecrets(t *testing.T) {
 	assert.Equal(t, []string{"ORG"}, syncPlug.MissingConfig)
 	assert.Equal(t, []string{"TOKEN", "WEBHOOK_SECRET"}, syncPlug.SecretsSet)
 	assert.Equal(t, "octocat", syncPlug.Account)
-	require.Len(t, syncPlug.Tools, 2)
+	require.Len(t, syncPlug.Tools, 3)
 	assert.True(t, syncPlug.Tools[0].ReadOnly)
 	assert.True(t, syncPlug.Tools[1].Hidden)
+	assert.False(t, syncPlug.Tools[1].HoldOpen)
+	assert.True(t, syncPlug.Tools[2].HoldOpen)
 
 	pb := pluginrpc.PluginStatusToProto(st)
 	roundTripped := pluginrpc.DevicePluginFromProto(pb)

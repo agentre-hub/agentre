@@ -117,7 +117,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	return s.send(ctx, &SendRequest{
 		SessionID:             session.ID,
 		Text:                  params.UserText,
-		CardAnswer:            params.CardAnswer,
+		SurfaceReplies:        params.SurfaceReplies,
 		Origin:                params.Origin,
 		PermissionMode:        params.PermissionMode,
 		EmitTurnStartedBypass: true,
@@ -161,7 +161,7 @@ func (s *chatSvc) runFreshPeerSession(
 		AgentID:               agentID,
 		ProjectID:             projectID,
 		Text:                  params.UserText,
-		CardAnswer:            params.CardAnswer,
+		SurfaceReplies:        params.SurfaceReplies,
 		Origin:                params.Origin,
 		PermissionMode:        params.PermissionMode,
 		ProviderKey:           params.LLMProviderKey,
@@ -229,7 +229,7 @@ func (s *chatSvc) EnqueuePeerSession(ctx context.Context, params wire.SteerParam
 	if err != nil {
 		return nil, err
 	}
-	return s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: params.Text, CardAnswer: params.CardAnswer, peerSource: source.messageSource()})
+	return s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: params.Text, SurfaceReplies: params.SurfaceReplies, peerSource: source.messageSource()})
 }
 
 // CancelPeerSessionQueued 撤回这条会话里还没被取走的排队消息(空 QueuedID = 清空
@@ -411,12 +411,12 @@ func persistPeerMessageSource(message *chat_entity.Message, source peerMessageSo
 	return nil
 }
 
-// persistUserCardAnswer 把对话卡片按钮回话的结构化答案盖进这条用户消息的正文。
-func persistUserCardAnswer(message *chat_entity.Message, answer *agentruntime.CardAnswer) error {
-	if message == nil || answer == nil {
+// persistUserSurfaceReplies 把这条用户消息带的 SurfaceReply 盖进它的正文。
+func persistUserSurfaceReplies(message *chat_entity.Message, replies []agentruntime.SurfaceReply) error {
+	if message == nil || len(replies) == 0 {
 		return nil
 	}
-	stamped, err := transcript.StampUserMessageCardAnswer(message.BlocksJSON, answer)
+	stamped, err := transcript.StampUserMessageSurfaceReplies(message.BlocksJSON, replies)
 	if err != nil {
 		return err
 	}
@@ -437,11 +437,9 @@ func (s *chatSvc) withPeerSteerSources(steers []agentruntime.ConsumedSteer) []ag
 				}
 			}
 		}
-		if steers[index].CardAnswer == nil {
-			if value, ok := s.steerCardAnswers.LoadAndDelete(steers[index].QueuedID); ok {
-				if ans, ok := value.(*agentruntime.CardAnswer); ok {
-					steers[index].CardAnswer = ans
-				}
+		if value, ok := s.steerSurfaceReplies.LoadAndDelete(steers[index].QueuedID); ok && len(steers[index].SurfaceReplies) == 0 {
+			if replies, ok := value.([]agentruntime.SurfaceReply); ok {
+				steers[index].SurfaceReplies = replies
 			}
 		}
 	}

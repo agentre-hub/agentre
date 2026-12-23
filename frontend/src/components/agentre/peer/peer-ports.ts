@@ -8,20 +8,22 @@
 //
 //   - 回答提问 / 工具授权：走 peer 绑定，按 (fingerprint, conversationId) 寻址。卡片
 //     递过来的 sessionId 不参与寻址（见 PEER_CARD_SESSION_ID）。
+//   - 界面插件发出的用户消息：与输入框同一条路，对端在跑就插话，闲着就开新一轮。
 //   - 其余三种答复（内置写工具审批 / exec 审批 / 计划动作）peer 绑定没有对应的口：
 //     如实 reject，卡片走自己的失败态，而不是悄悄发给本机后端。
 //   - 其余外壳能力（外链、打开路径、@提及去向 …）沿用桌面端那一份，与换端口之前
 //     Peer Tab 从 App 顶层拿到的完全相同。
 
 import * as React from "react";
+import { useTranslation } from "react-i18next";
 import type {
   CallPluginPageInput,
   CallPluginPageResult,
   FillComposerInput,
+  SurfaceRepliesPort,
   TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
-import { loadScopedCardDraft, saveScopedCardDraft } from "@/lib/card-drafts";
 import {
   decodePluginPageResultJson,
   localizePluginPageError,
@@ -29,8 +31,12 @@ import {
 
 import { CallPluginPage } from "../../../../wailsjs/go/app/App";
 import { plugin_svc } from "../../../../wailsjs/go/models";
-import { usePeerSessionsStore } from "../../../stores/peer-session-store";
+import {
+  peerKeyOf,
+  usePeerSessionsStore,
+} from "../../../stores/peer-session-store";
 import { useDesktopTranscriptPorts } from "../transcript-ports-desktop";
+import { classifyPeerSendFailure } from "./send-failure";
 
 /**
  * Peer Tab 递给转录的会话号。
@@ -62,6 +68,7 @@ export function usePeerTranscriptPorts({
   onOutcome: (outcome: PeerReplyOutcome) => void;
   onFillComposer?: (input: FillComposerInput) => void;
 }): TranscriptPorts {
+  const { t } = useTranslation();
   const desktop = useDesktopTranscriptPorts();
   // 端口对象的同一性是转录行级 memo 不被击穿的前提，回调因此走 ref。
   const onOutcomeRef = React.useRef(onOutcome);
@@ -79,6 +86,37 @@ export function usePeerTranscriptPorts({
       mountedRef.current = false;
     };
   }, []);
+
+  const key = peerKeyOf(fingerprint, conversationId);
+  const connected = usePeerSessionsStore(
+    (s) => s.sessions[key]?.status === "ready",
+  );
+  const surfaceReplies = React.useMemo<SurfaceRepliesPort>(() => {
+    const unavailableReason = connected
+      ? undefined
+      : t("peerPanel.send.notConnected");
+    return {
+      unavailableReason,
+      async send({ reply }) {
+        if (unavailableReason) throw new Error(unavailableReason);
+        const store = usePeerSessionsStore.getState();
+        const deliver =
+          store.sessions[key]?.lifecycleState === "running"
+            ? store.steer
+            : store.run;
+        if (await deliver(fingerprint, conversationId, reply.text, [reply])) {
+          return;
+        }
+        throw new Error(
+          t(
+            classifyPeerSendFailure(
+              usePeerSessionsStore.getState().sessions[key]?.lastError,
+            ).key,
+          ),
+        );
+      },
+    };
+  }, [connected, conversationId, fingerprint, key, t]);
 
   return React.useMemo<TranscriptPorts>(() => {
     // store 的提交口把失败折成 { error } 交回而不是 reject；卡片的失败态（不锁卡、
@@ -125,13 +163,8 @@ export function usePeerTranscriptPorts({
       answerToolApproval: unsupported,
       resolveExecApproval: unsupported,
       resolvePlanAction: unsupported,
-      // 对端 PeerRun/PeerSteer 暂不携带 CardAnswer，显式不挂以防误发无结构回话。
-      sendCardAnswer: undefined,
+      surfaceReplies,
       fillComposer: (input) => onFillComposerRef.current?.(input),
-      // Peer Tab 共用占位 PEER_CARD_SESSION_ID，按对端 conversationId 隔离本机草稿。
-      loadCardDraft: (key) => loadScopedCardDraft(conversationId, key),
-      saveCardDraft: (key, values) =>
-        saveScopedCardDraft(conversationId, key, values),
       // 转发给会话所在对端设备校验并走同一套工具闸门，不设客户端超时。
       callPluginPage: async (
         input: CallPluginPageInput,
@@ -166,5 +199,5 @@ export function usePeerTranscriptPorts({
         };
       },
     };
-  }, [desktop, fingerprint, conversationId]);
+  }, [desktop, fingerprint, conversationId, surfaceReplies]);
 }

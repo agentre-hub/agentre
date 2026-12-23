@@ -238,7 +238,7 @@ func (s *service) Steer(ctx context.Context, req SteerRequest) error {
 	if err != nil {
 		return err
 	}
-	return e.out.Steer(ctx, wire.SteerParams{ConversationID: req.ConversationID, Text: req.Text})
+	return e.out.Steer(ctx, wire.SteerParams{ConversationID: req.ConversationID, Text: req.Text, SurfaceReplies: req.SurfaceReplies})
 }
 
 func (s *service) SubmitAnswer(ctx context.Context, req SubmitAnswerRequest) (*wire.PeerSessionControlResult, error) {

@@ -100,7 +100,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 			m.Steers = append(m.Steers, &agentrewire.ConsumedSteer{
 				QueuedId: steer.QueuedID, Text: steer.Text,
 				SourcePeer: string(steer.SourcePeer), SourceName: steer.SourceName,
-				CardAnswer: CardAnswerToProto(steer.CardAnswer),
+				SurfaceReplies: SurfaceRepliesToProto(steer.SurfaceReplies),
 			})
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_SteerConsumed{SteerConsumed: m}
@@ -212,7 +212,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{
 			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName,
-			Origin: origin, CardAnswer: CardAnswerToProto(value.CardAnswer),
+			Origin: origin, SurfaceReplies: SurfaceRepliesToProto(value.SurfaceReplies),
 		}}
 	case agentruntime.UnsupportedRequestNotice:
 		frame.Event = &agentrewire.RuntimeEventNotification_UnsupportedRequestNotice{UnsupportedRequestNotice: &agentrewire.UnsupportedRequestNotice{Purpose: string(value.Purpose)}}
@@ -249,7 +249,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 			out.Steers = append(out.Steers, agentruntime.ConsumedSteer{
 				QueuedID: steer.GetQueuedId(), Text: steer.GetText(),
 				SourcePeer: devicefp.Initiator(steer.GetSourcePeer()), SourceName: steer.GetSourceName(),
-				CardAnswer: CardAnswerFromProto(steer.GetCardAnswer()),
+				SurfaceReplies: SurfaceRepliesFromProto(steer.GetSurfaceReplies()),
 			})
 		}
 		return out, nil
@@ -383,7 +383,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		}
 		return agentruntime.UserMessageEvent{
 			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(),
-			Origin: origin, CardAnswer: CardAnswerFromProto(v.GetCardAnswer()),
+			Origin: origin, SurfaceReplies: SurfaceRepliesFromProto(v.GetSurfaceReplies()),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_UnsupportedRequestNotice:
 		return agentruntime.UnsupportedRequestNotice{Purpose: agentruntime.UnsupportedRequestPurpose(value.UnsupportedRequestNotice.GetPurpose())}, nil

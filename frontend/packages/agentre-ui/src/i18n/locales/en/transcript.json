@@ -273,6 +273,9 @@
     "loadFailed": "Couldn't load",
     "collapse": "Collapse",
     "sent": "Sent",
-    "sendFailed": "Not sent"
+    "sendFailed": "Not sent",
+    "sendUnavailable": "Sending isn't available here",
+    "readOnly": "This conversation is read-only",
+    "sendWhenFinished": "Wait until this part is finished"
   }
 }

@@ -113,6 +113,7 @@ vi.mock("@/../wailsjs/go/app/App", () => appMocks);
 const componentMocks = vi.hoisted(() => ({
   chatComposerProps: [] as Array<Record<string, unknown>>,
   chatTranscriptProps: [] as Array<Record<string, unknown>>,
+  transcriptPorts: [] as TranscriptPorts[],
   // ChatPanel 提供给转录子树的会话位置(SessionLocationProvider 的 location)。
   sessionLocations: [] as Array<string | undefined>,
   // ChatTranscript 桩要不要渲染 [data-message-id] 行。默认不渲染 —— 只有需要
@@ -348,6 +349,12 @@ vi.mock("@agentre-hub/agentre-ui", async (importOriginal) => {
       componentMocks.sessionLocations.push(props.location);
       return React.createElement(actual.SessionLocationProvider, props);
     },
+    TranscriptPortsProvider: (
+      props: React.ComponentProps<typeof actual.TranscriptPortsProvider>,
+    ) => {
+      componentMocks.transcriptPorts.push(props.ports);
+      return React.createElement(actual.TranscriptPortsProvider, props);
+    },
     PermissionModePill: (props: Record<string, unknown>) => {
       componentMocks.permissionModePillProps.push(props);
       return React.createElement("button", {
@@ -468,6 +475,7 @@ import {
   LocalCommandsProvider,
   presetForKey,
   TerminalTransportProvider,
+  type TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import {
@@ -532,6 +540,7 @@ function resetStore() {
   reloadSpy.mockClear();
   componentMocks.chatComposerProps.length = 0;
   componentMocks.chatTranscriptProps.length = 0;
+  componentMocks.transcriptPorts.length = 0;
   componentMocks.sessionLocations.length = 0;
   componentMocks.permissionModePillProps.length = 0;
   componentMocks.composerHandle.restoreDraft.mockClear();
@@ -6871,6 +6880,74 @@ describe("ChatPanel · R15b 会话所在机器离线", () => {
 
     expect(screen.queryByText("Build box is offline")).toBeNull();
   });
+});
+
+describe("ChatPanel · 界面插件此刻能不能发消息", () => {
+  const reasonShown = () =>
+    componentMocks.transcriptPorts.at(-1)?.surfaceReplies?.unavailableReason;
+  const remote = {
+    id: 42,
+    deviceID: "remote-7",
+    deviceName: "Build box",
+    online: true,
+  };
+
+  it.each([
+    { given: "可以写的会话", session: remote, reason: undefined },
+    {
+      given: "设备离线",
+      session: { ...remote, online: false },
+      reason: "This session's device is offline.",
+    },
+    {
+      given: "设备已移除",
+      session: { ...remote, online: false, deviceRemoved: true },
+      reason: "This session's device was removed.",
+    },
+    {
+      given: "只读的会话",
+      session: remote,
+      readOnly: true,
+      reason: "This session is read-only.",
+    },
+  ])(
+    "Given $given, When 渲染, Then 交给插件的原因与之相符",
+    ({ session, readOnly, reason }) => {
+      resetStore();
+      mockSessionStore.session = makeSession(session);
+
+      render(<ChatPanel sessionId={42} readOnly={readOnly} />);
+
+      expect(reasonShown()).toBe(reason);
+      expect(componentMocks.chatTranscriptProps.at(-1)?.readOnly).toBe(
+        reason !== undefined,
+      );
+    },
+  );
+
+  it.each([
+    { backendType: "openclaw", reason: /cannot accept messages mid-turn/ },
+    { backendType: "codex", reason: undefined },
+  ])(
+    "Given $backendType 的一轮正在跑, When 渲染, Then 收不下消息时才给原因",
+    ({ backendType, reason }) => {
+      resetStore();
+      mockSessionStore.session = makeSession({ id: 42, backendType });
+      act(() => {
+        useChatStreamsStore.getState().openStream({
+          assistantMessageId: 1001,
+          name: "chat:event:42:1001",
+          sessionId: 42,
+          streamStartedAt: Date.now(),
+        });
+      });
+
+      render(<ChatPanel sessionId={42} />);
+
+      if (reason) expect(reasonShown()).toMatch(reason);
+      else expect(reasonShown()).toBeUndefined();
+    },
+  );
 });
 
 // ─── spec 2026-11-30 · 会话所在设备已移除 ──────────────────────────────────────

@@ -1,13 +1,7 @@
 // transcript-rows: chat transcript 的「block → 渲染项 → 虚拟行」纯函数层,零 React 依赖。
 // renderMessageBlocks 的配对状态机抽取到这里,让行级虚拟化(每个 RenderItem 一个
 // 虚拟行)能在不碰 JSX 的前提下单测配对 / 合并 / skip / FIFO / 归集 / key 稳定性。
-import { mayHaveInlineCards } from "simple-intelligent-ui";
-
-import {
-  buildCardAnswerIndex,
-  countReplyCards,
-  type MessageCardAnswers,
-} from "../cards/frozen";
+import { noteAnswer, noteConversation } from "../surfaces/history";
 import {
   commandResultOf,
   isFailedCommandResult,
@@ -70,9 +64,10 @@ export type RenderItem =
       type: "text";
       streaming?: boolean;
       cwd?: string;
-      /** 同一助手消息跨工具块分出多段文本时，本段第一张卡片的起始序号。 */
-      cardIndexOffset?: number;
-      /** 同一条消息里排在它前面的几段正文；第一段没有。被接管内容的段号按整条消息数。 */
+      /**
+       * 同一条消息里排在它前面的几段正文；第一段没有。被接管内容的段号接着它们数，压缩分界
+       * 之后重新数起。
+       */
       textsBefore?: readonly string[];
     }
   | { block: TranscriptBlock; type: "plan"; cwd?: string }
@@ -479,14 +474,10 @@ export function buildRenderItems({
   appendText(liveTail, true);
 
   // 被 merge 到下方 tool_use 卡的审批 RenderItem 不再独立渲染。
-  let cardOffset = 0;
-  for (const item of items) {
-    if (item.type !== "text" || !mayHaveInlineCards(item.text)) continue;
-    if (cardOffset > 0) item.cardIndexOffset = cardOffset;
-    cardOffset += countReplyCards(item.text);
-  }
   const texts: string[] = [];
   for (const item of items) {
+    // 压缩分界之前的内容可能折叠起来不在这份 blocks 里，段号从分界重新数，两种显示才一致。
+    if (item.type === "compact_boundary") texts.length = 0;
     if (item.type !== "text") continue;
     if (texts.length > 0) item.textsBefore = texts.slice();
     texts.push(item.text);
@@ -745,8 +736,8 @@ export type TranscriptRow = {
   autonomous: boolean;
   /** 构建这一组行时用的「这一轮开始时 AI 所在目录」;行缓存据它判断是否过期。 */
   turnStartCwd?: string;
-  /** 仅助手消息：由后续用户消息的 card_answer 推导出的卡片定格表。 */
-  cardAnswers?: MessageCardAnswers;
+  /** 仅助手消息：它之后带着回话的用户消息，由早到晚；据此判定被接管的内容是否定格。 */
+  laterReplies?: readonly TranscriptMessage[];
 };
 
 export type TranscriptRowsResult = {
@@ -870,24 +861,27 @@ function sameOrigin(
   return a.kind === b.kind && a.name === b.name && a.person === b.person;
 }
 
-function sameCardAnswers(
-  a: MessageCardAnswers | undefined,
-  b: MessageCardAnswers | undefined,
+function sameMessages(
+  a: readonly TranscriptMessage[] | undefined,
+  b: readonly TranscriptMessage[] | undefined,
 ): boolean {
   if (a === b) return true;
-  if (!a || !b || a.size !== b.size) return false;
-  for (const [key, valA] of a) {
-    const valB = b.get(key);
-    if (!valB) return false;
-    if (
-      valA.action !== valB.action ||
-      valA.buttonText !== valB.buttonText ||
-      JSON.stringify(valA.values) !== JSON.stringify(valB.values)
-    ) {
-      return false;
-    }
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((message, index) => message === b[index]);
+}
+
+/** 每条回答之后带着回话的用户消息；相邻回答之间没有新增时共用同一个数组。 */
+function laterRepliesOf(
+  messages: readonly TranscriptMessage[],
+): ReadonlyMap<number, readonly TranscriptMessage[]> {
+  const out = new Map<number, readonly TranscriptMessage[]>();
+  let later: readonly TranscriptMessage[] = [];
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role === "user" && m.surfaceReplies?.length) later = [m, ...later];
+    else if (m.role === "assistant" && later.length > 0) out.set(m.id, later);
   }
-  return true;
+  return out;
 }
 
 function buildMessageRows(
@@ -902,7 +896,7 @@ function buildMessageRows(
   },
   turnStartCwd?: string,
   origin?: TranscriptTurnOrigin,
-  cardAnswers?: MessageCardAnswers,
+  laterReplies?: readonly TranscriptMessage[],
 ): TranscriptRow[] {
   const items = buildRenderItems({
     messageId: m.id,
@@ -913,9 +907,19 @@ function buildMessageRows(
     liveBlocks: live?.liveBlocks,
     turnStartCwd,
   });
+  if (m.role === "assistant") {
+    noteAnswer(
+      m,
+      items.flatMap((item) =>
+        item.type === "text"
+          ? [{ text: item.text, before: item.textsBefore }]
+          : [],
+      ),
+    );
+  }
   const located = turnStartCwd ? { turnStartCwd } : {};
   const originField = origin ? { origin } : {};
-  const cardAnswersField = cardAnswers ? { cardAnswers } : {};
+  const laterRepliesField = laterReplies ? { laterReplies } : {};
   if (items.length === 0) {
     return [
       {
@@ -929,7 +933,7 @@ function buildMessageRows(
         sourceDevice,
         ...originField,
         ...located,
-        ...cardAnswersField,
+        ...laterRepliesField,
       },
     ];
   }
@@ -947,7 +951,7 @@ function buildMessageRows(
     sourceDevice,
     ...originField,
     ...located,
-    ...cardAnswersField,
+    ...laterRepliesField,
   }));
 }
 
@@ -1049,8 +1053,8 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
   for (const m of displayMessages) {
     messageByMessageId.set(m.id, m);
   }
-  // 整条会话一次性推导卡片定格索引（memoized 于 buildSettledTranscriptRows）。
-  const cardAnswerIndex = buildCardAnswerIndex(displayMessages);
+  noteConversation(displayMessages);
+  const laterRepliesById = laterRepliesOf(displayMessages);
   // AI 所在目录逐条消息往前推:每一轮从上一轮结束时的位置开始(第一条从宿主给的
   // 加载窗口之前的位置开始)。
   let location: string | undefined = args.initialCwd || undefined;
@@ -1065,8 +1069,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         : undefined;
     // 位置只影响 assistant 行;用户行不带它,位置变化也就不会让用户行的缓存失效。
     const turnStartCwd = m.role === "assistant" ? location : undefined;
-    const cardAnswers =
-      m.role === "assistant" ? cardAnswerIndex.get(m.id) : undefined;
+    const laterReplies = laterRepliesById.get(m.id);
     turnStartCwdByMessageId.set(m.id, location);
     const live = liveByMessageId?.get(m.id);
     let messageRows: TranscriptRow[];
@@ -1079,21 +1082,21 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
         live,
         turnStartCwd,
         origin,
-        cardAnswers,
+        laterReplies,
       );
     } else {
       const cached = cache?.get(m);
       // autonomous 取决于前一条消息,与消息对象自身无关 —— 缓存命中但标志变了
       // (极端:上游裁剪了前面的消息而对象引用未变)就重建,避免 banner 错挂。
       // 来源标识同理:缓存命中但来源变了/新增了就重建,避免旧来源滞留在缓存里。
-      // 这一轮开始时的位置与卡片定格状态同样取决于其他消息。
+      // 这一轮开始时的位置与之后有没有回话同样取决于其他消息。
       if (
         cached &&
         cached[0]?.autonomous === autonomous &&
         cached[0]?.sourceDevice === sourceDevice &&
         sameOrigin(cached[0]?.origin, origin) &&
         cached[0]?.turnStartCwd === turnStartCwd &&
-        sameCardAnswers(cached[0]?.cardAnswers, cardAnswers)
+        sameMessages(cached[0]?.laterReplies, laterReplies)
       ) {
         messageRows = cached;
       } else {
@@ -1104,7 +1107,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
           undefined,
           turnStartCwd,
           origin,
-          cardAnswers,
+          laterReplies,
         );
         cache?.set(m, messageRows);
       }
@@ -1327,9 +1330,6 @@ function scaleRowSize(base: number): number {
 export function estimateRowSize(row: TranscriptRow): number {
   switch (row.item.type) {
     case "text":
-      return mayHaveInlineCards(row.item.text)
-        ? scaleRowSize(260)
-        : scaleRowSize(132); // 148
     case "placeholder":
       return scaleRowSize(132); // 148
     case "image":

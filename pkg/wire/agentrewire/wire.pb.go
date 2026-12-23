@@ -6674,10 +6674,10 @@ type RuntimeSteerRequest struct {
 	PeerFingerprint string                 `protobuf:"bytes,2,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
 	QueuedId        string                 `protobuf:"bytes,3,opt,name=queued_id,json=queuedId,proto3" json:"queued_id,omitempty"`
 	Text            string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
-	// 由对话卡片按钮触发插话时携带结构化答案，随插话落转录。
-	CardAnswer    *CardAnswer `protobuf:"bytes,5,opt,name=card_answer,json=cardAnswer,proto3" json:"card_answer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 这条插话回答的是对话里哪几段由界面插件显示的内容，随插话落转录。
+	SurfaceReplies []*SurfaceReply `protobuf:"bytes,5,rep,name=surface_replies,json=surfaceReplies,proto3" json:"surface_replies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RuntimeSteerRequest) Reset() {
@@ -6738,9 +6738,9 @@ func (x *RuntimeSteerRequest) GetText() string {
 	return ""
 }
 
-func (x *RuntimeSteerRequest) GetCardAnswer() *CardAnswer {
+func (x *RuntimeSteerRequest) GetSurfaceReplies() []*SurfaceReply {
 	if x != nil {
-		return x.CardAnswer
+		return x.SurfaceReplies
 	}
 	return nil
 }
@@ -8294,10 +8294,10 @@ type RuntimeRunRequest struct {
 	// 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
 	// 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
 	Origin *TurnOrigin `protobuf:"bytes,35,opt,name=origin,proto3" json:"origin,omitempty"`
-	// 由对话卡片按钮发起本轮时携带结构化答案，随用户消息落转录。
-	CardAnswer    *CardAnswer `protobuf:"bytes,36,opt,name=card_answer,json=cardAnswer,proto3" json:"card_answer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 这条消息回答的是对话里哪几段由界面插件显示的内容，随用户消息落转录。
+	SurfaceReplies []*SurfaceReply `protobuf:"bytes,36,rep,name=surface_replies,json=surfaceReplies,proto3" json:"surface_replies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RuntimeRunRequest) Reset() {
@@ -8575,40 +8575,48 @@ func (x *RuntimeRunRequest) GetOrigin() *TurnOrigin {
 	return nil
 }
 
-func (x *RuntimeRunRequest) GetCardAnswer() *CardAnswer {
+func (x *RuntimeRunRequest) GetSurfaceReplies() []*SurfaceReply {
 	if x != nil {
-		return x.CardAnswer
+		return x.SurfaceReplies
 	}
 	return nil
 }
 
-// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
-// 卡片是否定格由之后的用户消息里存在相同 digest + index 的 card_answer 推出，不另存状态。
-type CardAnswer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Digest        string                 `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"`
-	Index         int32                  `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
-	Action        string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
-	ButtonText    string                 `protobuf:"bytes,4,opt,name=button_text,json=buttonText,proto3" json:"button_text,omitempty"`
-	ValuesJson    []byte                 `protobuf:"bytes,5,opt,name=values_json,json=valuesJson,proto3" json:"values_json,omitempty"`
+// SurfaceReply 说明一条用户消息回答了哪一段由界面插件显示的内容。那一段是否定格由之后的
+// 用户消息里有没有认得出它的 SurfaceReply 推出，不另存状态。
+type SurfaceReply struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 从这条用户消息往前数，它与第几条含有同一段内容（surface、index、digest 都相同）的回答
+	// 对应，0 是最近的一条。不用消息 id：每台设备的消息 id 各编各的。
+	Message int32 `protobuf:"varint,1,opt,name=message,proto3" json:"message,omitempty"`
+	// 接管位置与名称，例如 "tag:名称"。
+	Surface string `protobuf:"bytes,2,opt,name=surface,proto3" json:"surface,omitempty"`
+	// 同一条回答里同一项接管的第几段，从 0 开始。
+	Index int32 `protobuf:"varint,3,opt,name=index,proto3" json:"index,omitempty"`
+	// 那一段原文的摘要。
+	Digest string `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`
+	// 用户填写的值，一个 JSON 对象；含义只有插件知道。
+	Values []byte `protobuf:"bytes,5,opt,name=values,proto3" json:"values,omitempty"`
+	// 插件给出的可读文字，也就是用户消息的正文。
+	Text          string `protobuf:"bytes,6,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CardAnswer) Reset() {
-	*x = CardAnswer{}
+func (x *SurfaceReply) Reset() {
+	*x = SurfaceReply{}
 	mi := &file_agentre_wire_wire_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CardAnswer) String() string {
+func (x *SurfaceReply) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CardAnswer) ProtoMessage() {}
+func (*SurfaceReply) ProtoMessage() {}
 
-func (x *CardAnswer) ProtoReflect() protoreflect.Message {
+func (x *SurfaceReply) ProtoReflect() protoreflect.Message {
 	mi := &file_agentre_wire_wire_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -8620,44 +8628,51 @@ func (x *CardAnswer) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CardAnswer.ProtoReflect.Descriptor instead.
-func (*CardAnswer) Descriptor() ([]byte, []int) {
+// Deprecated: Use SurfaceReply.ProtoReflect.Descriptor instead.
+func (*SurfaceReply) Descriptor() ([]byte, []int) {
 	return file_agentre_wire_wire_proto_rawDescGZIP(), []int{115}
 }
 
-func (x *CardAnswer) GetDigest() string {
+func (x *SurfaceReply) GetMessage() int32 {
 	if x != nil {
-		return x.Digest
+		return x.Message
+	}
+	return 0
+}
+
+func (x *SurfaceReply) GetSurface() string {
+	if x != nil {
+		return x.Surface
 	}
 	return ""
 }
 
-func (x *CardAnswer) GetIndex() int32 {
+func (x *SurfaceReply) GetIndex() int32 {
 	if x != nil {
 		return x.Index
 	}
 	return 0
 }
 
-func (x *CardAnswer) GetAction() string {
+func (x *SurfaceReply) GetDigest() string {
 	if x != nil {
-		return x.Action
+		return x.Digest
 	}
 	return ""
 }
 
-func (x *CardAnswer) GetButtonText() string {
+func (x *SurfaceReply) GetValues() []byte {
 	if x != nil {
-		return x.ButtonText
-	}
-	return ""
-}
-
-func (x *CardAnswer) GetValuesJson() []byte {
-	if x != nil {
-		return x.ValuesJson
+		return x.Values
 	}
 	return nil
+}
+
+func (x *SurfaceReply) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
 }
 
 // TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
@@ -15258,10 +15273,10 @@ type UserMessage struct {
 	SourceDeviceName string                 `protobuf:"bytes,3,opt,name=source_device_name,json=sourceDeviceName,proto3" json:"source_device_name,omitempty"`
 	// 由应用或插件回调发起时携带来源标记，供转录渲染「来自 …」。
 	Origin *TurnOrigin `protobuf:"bytes,4,opt,name=origin,proto3" json:"origin,omitempty"`
-	// 由对话卡片按钮回话时携带结构化答案，供转录判定对应卡片已定格。
-	CardAnswer    *CardAnswer `protobuf:"bytes,5,opt,name=card_answer,json=cardAnswer,proto3" json:"card_answer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// 供转录判定对应的内容已定格；几条排队的回话合并成一条消息时有多份。
+	SurfaceReplies []*SurfaceReply `protobuf:"bytes,5,rep,name=surface_replies,json=surfaceReplies,proto3" json:"surface_replies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UserMessage) Reset() {
@@ -15322,9 +15337,9 @@ func (x *UserMessage) GetOrigin() *TurnOrigin {
 	return nil
 }
 
-func (x *UserMessage) GetCardAnswer() *CardAnswer {
+func (x *UserMessage) GetSurfaceReplies() []*SurfaceReply {
 	if x != nil {
-		return x.CardAnswer
+		return x.SurfaceReplies
 	}
 	return nil
 }
@@ -15885,14 +15900,14 @@ func (x *ToolResult) GetCwd() string {
 }
 
 type ConsumedSteer struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	QueuedId      string                 `protobuf:"bytes,1,opt,name=queued_id,json=queuedId,proto3" json:"queued_id,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	SourcePeer    string                 `protobuf:"bytes,3,opt,name=source_peer,json=sourcePeer,proto3" json:"source_peer,omitempty"`
-	SourceName    string                 `protobuf:"bytes,4,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
-	CardAnswer    *CardAnswer            `protobuf:"bytes,5,opt,name=card_answer,json=cardAnswer,proto3" json:"card_answer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	QueuedId       string                 `protobuf:"bytes,1,opt,name=queued_id,json=queuedId,proto3" json:"queued_id,omitempty"`
+	Text           string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	SourcePeer     string                 `protobuf:"bytes,3,opt,name=source_peer,json=sourcePeer,proto3" json:"source_peer,omitempty"`
+	SourceName     string                 `protobuf:"bytes,4,opt,name=source_name,json=sourceName,proto3" json:"source_name,omitempty"`
+	SurfaceReplies []*SurfaceReply        `protobuf:"bytes,5,rep,name=surface_replies,json=surfaceReplies,proto3" json:"surface_replies,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ConsumedSteer) Reset() {
@@ -15953,9 +15968,9 @@ func (x *ConsumedSteer) GetSourceName() string {
 	return ""
 }
 
-func (x *ConsumedSteer) GetCardAnswer() *CardAnswer {
+func (x *ConsumedSteer) GetSurfaceReplies() []*SurfaceReply {
 	if x != nil {
-		return x.CardAnswer
+		return x.SurfaceReplies
 	}
 	return nil
 }
@@ -26357,7 +26372,9 @@ type DevicePluginTool struct {
 	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	ReadOnly    bool                   `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	// 对模型隐藏（如仅供插件页面或事件投递调用的工具）。
-	Hidden        bool `protobuf:"varint,5,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	Hidden bool `protobuf:"varint,5,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	// 调用会保持打开，直到一方结束。
+	HoldOpen      bool `protobuf:"varint,6,opt,name=hold_open,json=holdOpen,proto3" json:"hold_open,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -26423,6 +26440,13 @@ func (x *DevicePluginTool) GetReadOnly() bool {
 func (x *DevicePluginTool) GetHidden() bool {
 	if x != nil {
 		return x.Hidden
+	}
+	return false
+}
+
+func (x *DevicePluginTool) GetHoldOpen() bool {
+	if x != nil {
+		return x.HoldOpen
 	}
 	return false
 }
@@ -29678,14 +29702,13 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x13launch_default_mode\x18\x05 \x01(\tR\x11launchDefaultMode\"\xab\x01\n" +
 	"\x1bRuntimeCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x03(\v2\x1d.agentre.wire.CapabilityEntryR\fcapabilities\x12I\n" +
-	"\x0fpermission_mode\x18\x02 \x01(\v2 .agentre.wire.PermissionModeMetaR\x0epermissionMode\"\xd5\x01\n" +
+	"\x0fpermission_mode\x18\x02 \x01(\v2 .agentre.wire.PermissionModeMetaR\x0epermissionMode\"\xdf\x01\n" +
 	"\x13RuntimeSteerRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12)\n" +
 	"\x10peer_fingerprint\x18\x02 \x01(\tR\x0fpeerFingerprint\x12\x1b\n" +
 	"\tqueued_id\x18\x03 \x01(\tR\bqueuedId\x12\x12\n" +
-	"\x04text\x18\x04 \x01(\tR\x04text\x129\n" +
-	"\vcard_answer\x18\x05 \x01(\v2\x18.agentre.wire.CardAnswerR\n" +
-	"cardAnswer\"U\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x12C\n" +
+	"\x0fsurface_replies\x18\x05 \x03(\v2\x1a.agentre.wire.SurfaceReplyR\x0esurfaceReplies\"U\n" +
 	"\x14RuntimeSteerResponse\x12\x1b\n" +
 	"\tqueued_id\x18\x01 \x01(\tR\bqueuedId\x12 \n" +
 	"\vcancellable\x18\x02 \x01(\bR\vcancellable\"\x8c\x01\n" +
@@ -29795,7 +29818,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x05tools\x18\x04 \x03(\tR\x05tools\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf5\f\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xff\f\n" +
 	"\x11RuntimeRunRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\x03R\aagentId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12)\n" +
@@ -29836,22 +29859,19 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\ffork_session\x18! \x01(\bR\vforkSession\x12\"\n" +
 	"\n" +
 	"ui_enabled\x18\" \x01(\bH\x00R\tuiEnabled\x88\x01\x01\x120\n" +
-	"\x06origin\x18# \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\x129\n" +
-	"\vcard_answer\x18$ \x01(\v2\x18.agentre.wire.CardAnswerR\n" +
-	"cardAnswer\x1aA\n" +
+	"\x06origin\x18# \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\x12C\n" +
+	"\x0fsurface_replies\x18$ \x03(\v2\x1a.agentre.wire.SurfaceReplyR\x0esurfaceReplies\x1aA\n" +
 	"\x13EnabledPluginsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01B\r\n" +
-	"\v_ui_enabled\"\x94\x01\n" +
-	"\n" +
-	"CardAnswer\x12\x16\n" +
-	"\x06digest\x18\x01 \x01(\tR\x06digest\x12\x14\n" +
-	"\x05index\x18\x02 \x01(\x05R\x05index\x12\x16\n" +
-	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1f\n" +
-	"\vbutton_text\x18\x04 \x01(\tR\n" +
-	"buttonText\x12\x1f\n" +
-	"\vvalues_json\x18\x05 \x01(\fR\n" +
-	"valuesJson\"L\n" +
+	"\v_ui_enabled\"\x9c\x01\n" +
+	"\fSurfaceReply\x12\x18\n" +
+	"\amessage\x18\x01 \x01(\x05R\amessage\x12\x18\n" +
+	"\asurface\x18\x02 \x01(\tR\asurface\x12\x14\n" +
+	"\x05index\x18\x03 \x01(\x05R\x05index\x12\x16\n" +
+	"\x06digest\x18\x04 \x01(\tR\x06digest\x12\x16\n" +
+	"\x06values\x18\x05 \x01(\fR\x06values\x12\x12\n" +
+	"\x04text\x18\x06 \x01(\tR\x04text\"L\n" +
 	"\n" +
 	"TurnOrigin\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
@@ -30378,14 +30398,13 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x0etokens_per_sec\x18\x04 \x01(\x01R\ftokensPerSec\"&\n" +
 	"\n" +
 	"ErrorEvent\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage\"\xe1\x01\n" +
+	"\amessage\x18\x01 \x01(\tR\amessage\"\xeb\x01\n" +
 	"\vUserMessage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12#\n" +
 	"\rsource_device\x18\x02 \x01(\tR\fsourceDevice\x12,\n" +
 	"\x12source_device_name\x18\x03 \x01(\tR\x10sourceDeviceName\x120\n" +
-	"\x06origin\x18\x04 \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\x129\n" +
-	"\vcard_answer\x18\x05 \x01(\v2\x18.agentre.wire.CardAnswerR\n" +
-	"cardAnswer\"\x80\x02\n" +
+	"\x06origin\x18\x04 \x01(\v2\x18.agentre.wire.TurnOriginR\x06origin\x12C\n" +
+	"\x0fsurface_replies\x18\x05 \x03(\v2\x1a.agentre.wire.SurfaceReplyR\x0esurfaceReplies\"\x80\x02\n" +
 	"\x05Usage\x12#\n" +
 	"\rprompt_tokens\x18\x01 \x01(\x05R\fpromptTokens\x12+\n" +
 	"\x11completion_tokens\x18\x02 \x01(\x05R\x10completionTokens\x12)\n" +
@@ -30437,16 +30456,15 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x13parent_tool_call_id\x18\x04 \x01(\tR\x10parentToolCallId\x12&\n" +
 	"\x0fsubagent_run_id\x18\x05 \x01(\tR\rsubagentRunId\x12\x12\n" +
 	"\x04meta\x18\x06 \x01(\fR\x04meta\x12\x10\n" +
-	"\x03cwd\x18\a \x01(\tR\x03cwd\"\xbd\x01\n" +
+	"\x03cwd\x18\a \x01(\tR\x03cwd\"\xc7\x01\n" +
 	"\rConsumedSteer\x12\x1b\n" +
 	"\tqueued_id\x18\x01 \x01(\tR\bqueuedId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1f\n" +
 	"\vsource_peer\x18\x03 \x01(\tR\n" +
 	"sourcePeer\x12\x1f\n" +
 	"\vsource_name\x18\x04 \x01(\tR\n" +
-	"sourceName\x129\n" +
-	"\vcard_answer\x18\x05 \x01(\v2\x18.agentre.wire.CardAnswerR\n" +
-	"cardAnswer\"D\n" +
+	"sourceName\x12C\n" +
+	"\x0fsurface_replies\x18\x05 \x03(\v2\x1a.agentre.wire.SurfaceReplyR\x0esurfaceReplies\"D\n" +
 	"\rSteerConsumed\x123\n" +
 	"\x06steers\x18\x01 \x03(\v2\x1b.agentre.wire.ConsumedSteerR\x06steers\"]\n" +
 	"\tAskOption\x12\x14\n" +
@@ -31355,13 +31373,14 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x12effective_model_id\x18\x03 \x01(\tR\x10effectiveModelId\"3\n" +
 	"\rSecretSubject\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\"\x93\x01\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"\xb0\x01\n" +
 	"\x10DevicePluginTool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x16\n" +
-	"\x06hidden\x18\x05 \x01(\bR\x06hidden\"\x9e\x02\n" +
+	"\x06hidden\x18\x05 \x01(\bR\x06hidden\x12\x1b\n" +
+	"\thold_open\x18\x06 \x01(\bR\bholdOpen\"\x9e\x02\n" +
 	"\x11DevicePluginState\x12\x17\n" +
 	"\async_id\x18\x01 \x01(\tR\x06syncId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x18\n" +
@@ -31718,7 +31737,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.8.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.9.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once
@@ -31855,7 +31874,7 @@ var file_agentre_wire_wire_proto_goTypes = []any{
 	(*HistoryMessage)(nil),                      // 117: agentre.wire.HistoryMessage
 	(*MCPServer)(nil),                           // 118: agentre.wire.MCPServer
 	(*RuntimeRunRequest)(nil),                   // 119: agentre.wire.RuntimeRunRequest
-	(*CardAnswer)(nil),                          // 120: agentre.wire.CardAnswer
+	(*SurfaceReply)(nil),                        // 120: agentre.wire.SurfaceReply
 	(*TurnOrigin)(nil),                          // 121: agentre.wire.TurnOrigin
 	(*ProviderLease)(nil),                       // 122: agentre.wire.ProviderLease
 	(*RuntimeRunResponse)(nil),                  // 123: agentre.wire.RuntimeRunResponse
@@ -32194,7 +32213,7 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	223, // 48: agentre.wire.PendingAskUserQuestion.questions:type_name -> agentre.wire.AskQuestion
 	93,  // 49: agentre.wire.RuntimeCapabilitiesResponse.capabilities:type_name -> agentre.wire.CapabilityEntry
 	94,  // 50: agentre.wire.RuntimeCapabilitiesResponse.permission_mode:type_name -> agentre.wire.PermissionModeMeta
-	120, // 51: agentre.wire.RuntimeSteerRequest.card_answer:type_name -> agentre.wire.CardAnswer
+	120, // 51: agentre.wire.RuntimeSteerRequest.surface_replies:type_name -> agentre.wire.SurfaceReply
 	104, // 52: agentre.wire.RuntimeListSessionProcessesResponse.processes:type_name -> agentre.wire.SessionProcess
 	201, // 53: agentre.wire.RuntimeInjectSubagentEventsRequest.events:type_name -> agentre.wire.RuntimeEventNotification
 	223, // 54: agentre.wire.RuntimeSubmitAnswerRequest.questions:type_name -> agentre.wire.AskQuestion
@@ -32208,7 +32227,7 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	115, // 62: agentre.wire.RuntimeRunRequest.engine_profile:type_name -> agentre.wire.EngineProfile
 	122, // 63: agentre.wire.RuntimeRunRequest.provider_leases:type_name -> agentre.wire.ProviderLease
 	121, // 64: agentre.wire.RuntimeRunRequest.origin:type_name -> agentre.wire.TurnOrigin
-	120, // 65: agentre.wire.RuntimeRunRequest.card_answer:type_name -> agentre.wire.CardAnswer
+	120, // 65: agentre.wire.RuntimeRunRequest.surface_replies:type_name -> agentre.wire.SurfaceReply
 	28,  // 66: agentre.wire.ProviderLease.models:type_name -> agentre.wire.LLMModel
 	115, // 67: agentre.wire.RuntimeGoalRequest.engine_profile:type_name -> agentre.wire.EngineProfile
 	125, // 68: agentre.wire.RuntimeGoalResponse.goal:type_name -> agentre.wire.Goal
@@ -32269,9 +32288,9 @@ var file_agentre_wire_wire_proto_depIdxs = []int32{
 	233, // 123: agentre.wire.RuntimeEventNotification.plugin_page:type_name -> agentre.wire.PluginPage
 	234, // 124: agentre.wire.RuntimeEventNotification.plugin_notice:type_name -> agentre.wire.PluginNotice
 	121, // 125: agentre.wire.UserMessage.origin:type_name -> agentre.wire.TurnOrigin
-	120, // 126: agentre.wire.UserMessage.card_answer:type_name -> agentre.wire.CardAnswer
+	120, // 126: agentre.wire.UserMessage.surface_replies:type_name -> agentre.wire.SurfaceReply
 	214, // 127: agentre.wire.RunResultDoneNotification.usage:type_name -> agentre.wire.Usage
-	120, // 128: agentre.wire.ConsumedSteer.card_answer:type_name -> agentre.wire.CardAnswer
+	120, // 128: agentre.wire.ConsumedSteer.surface_replies:type_name -> agentre.wire.SurfaceReply
 	220, // 129: agentre.wire.SteerConsumed.steers:type_name -> agentre.wire.ConsumedSteer
 	222, // 130: agentre.wire.AskQuestion.options:type_name -> agentre.wire.AskOption
 	223, // 131: agentre.wire.UserAskRequest.questions:type_name -> agentre.wire.AskQuestion

@@ -2397,7 +2397,7 @@ func (t transcriptStore) StartTurn(
 		if err != nil {
 			return nil, nil, err
 		}
-		stamped, err = transcript.StampUserMessageCardAnswer(stamped, source.CardAnswer)
+		stamped, err = transcript.StampUserMessageSurfaceReplies(stamped, source.SurfaceReplies)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2475,7 +2475,7 @@ func (t transcriptStore) SegmentTurn(
 			if err != nil {
 				return err
 			}
-			stamped, err = transcript.StampUserMessageCardAnswer(stamped, steer.CardAnswer)
+			stamped, err = transcript.StampUserMessageSurfaceReplies(stamped, steer.SurfaceReplies)
 			if err != nil {
 				return err
 			}

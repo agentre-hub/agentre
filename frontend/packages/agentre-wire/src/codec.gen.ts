@@ -429,8 +429,8 @@ export interface RunParams extends WireObject {
   /** Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。 */
   origin?: unknown;
 
-  /** CardAnswer 是用户在对话卡片里点按钮发起本轮时附带的结构化答案。 */
-  cardAnswer?: unknown;
+  /** SurfaceReplies 说明这条消息回答的是哪几段由界面插件显示的内容。 */
+  surfaceReplies?: unknown[];
 }
 
 export function decodeRunParams(v: unknown): RunParams {
@@ -486,6 +486,7 @@ export function decodeRunParams(v: unknown): RunParams {
       "RunParams.engineProfileSyncId",
     );
     o.uiEnabled = optBool(o.uiEnabled, "RunParams.uiEnabled");
+    o.surfaceReplies = optArr(o.surfaceReplies, "RunParams.surfaceReplies");
   });
 }
 
@@ -622,7 +623,7 @@ export interface SteerParams extends WireObject {
   peerFingerprint?: string;
   queuedId?: string;
   text: string;
-  cardAnswer?: unknown;
+  surfaceReplies?: unknown[];
 }
 
 export function decodeSteerParams(v: unknown): SteerParams {
@@ -634,6 +635,7 @@ export function decodeSteerParams(v: unknown): SteerParams {
     );
     o.queuedId = optStr(o.queuedId, "SteerParams.queuedId");
     o.text = reqStr(o.text, "SteerParams.text");
+    o.surfaceReplies = optArr(o.surfaceReplies, "SteerParams.surfaceReplies");
   });
 }
 

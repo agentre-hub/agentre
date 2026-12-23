@@ -654,7 +654,6 @@ export type {
   PluginNameSource,
   ReadFileResult,
   ResolvedWorkspacePath,
-  SendCardAnswerInput,
   ToolApprovalDecision,
   TranscriptPorts,
 } from "./transcript/ports";
@@ -1307,7 +1306,8 @@ export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
 export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
 export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";
 
-// ── 界面插件：宿主实现 TranscriptPorts.surfaces，并在自己的虚拟列表里用 useKeepMountedRows ──
+// ── 界面插件：宿主实现 TranscriptPorts 的 surfaces 与 surfaceReplies，并在自己的虚拟列表里用
+// useKeepMountedRows ──
 export { SurfaceRegistry } from "./surfaces/registry";
 export type {
   SurfaceClaim,
@@ -1320,34 +1320,15 @@ export type { IdentifiedSegment, SurfaceIdentity } from "./surfaces/identity";
 export { useKeepMountedRows } from "./surfaces/keep-mounted";
 export type {
   OpenSurfaceCallInput,
+  SendSurfaceReplyInput,
   SurfacePlugin,
   SurfaceRegistrySource,
+  SurfaceRepliesPort,
   SurfacesPort,
 } from "./surfaces/port";
+export type { SurfaceReply } from "./surfaces/history";
 export type { SurfaceAction } from "./surfaces/protocol";
 export type { SurfaceCallHandle } from "./surfaces/surface-frame";
-
-// ── 对话卡片适配层（simple-intelligent-ui）──────────────────────────────
-export { CardMessage } from "./cards/card-message";
-export type { CardMessageProps } from "./cards/card-message";
-export {
-  buildCardAnswerIndex,
-  buildCardDraftKey,
-  cardAnswerKey,
-  cardStateFromAnswer,
-  collectAssistantCardCoords,
-  countReplyCards,
-  formatCardAnswerText,
-  parseCardAnswerValues,
-} from "./cards/frozen";
-export type {
-  CardAnswerIndex,
-  MessageCardAnswers,
-  ResolvedCardAnswer,
-} from "./cards/frozen";
-export { renderCardIcon } from "./cards/icons";
-export { useCardMessages } from "./cards/messages";
-export type { TranscriptCardAnswer } from "./transcript/dto";
 
 // 应用页共享视图：两端共用列表、三页签详情、agent 授权弹窗、分享窗口与目录登记/删除确认；
 // 宿主数据、页面内嵌/新标签页渲染及跨设备操作均经 AppsPort 与 renderApp 注入。

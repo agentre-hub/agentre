@@ -51,6 +51,7 @@ func PluginToolsToSync(tools []pluginhost.Tool) []syncwire.DevicePluginTool {
 			Description: t.Description,
 			ReadOnly:    t.ReadOnly,
 			Hidden:      t.Hidden,
+			HoldOpen:    t.HoldOpen,
 		}
 	}
 	return out
@@ -122,6 +123,7 @@ func DevicePluginToolsToProto(tools []syncwire.DevicePluginTool) []*agentrewire.
 			Description: sanitizeUTF8(t.Description),
 			ReadOnly:    t.ReadOnly,
 			Hidden:      t.Hidden,
+			HoldOpen:    t.HoldOpen,
 		}
 	}
 	return out
@@ -143,6 +145,7 @@ func DevicePluginToolsFromProto(tools []*agentrewire.DevicePluginTool) []syncwir
 			Description: t.Description,
 			ReadOnly:    t.ReadOnly,
 			Hidden:      t.Hidden,
+			HoldOpen:    t.HoldOpen,
 		}
 	}
 	return out

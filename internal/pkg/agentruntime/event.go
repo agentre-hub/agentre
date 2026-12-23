@@ -272,14 +272,21 @@ func AppendPromptSection(base, section string) string {
 	}
 }
 
-// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
-// 卡片是否定格由之后的用户消息里存在相同 Digest + Index 的 CardAnswer 推出。
-type CardAnswer struct {
-	Digest     string          `json:"digest"`
-	Index      int             `json:"index"`
-	Action     string          `json:"action,omitempty"`
-	ButtonText string          `json:"buttonText,omitempty"`
-	ValuesJSON json.RawMessage `json:"valuesJson,omitempty"`
+// SurfaceReply 说明一条用户消息回答了哪一段由界面插件显示的内容，随用户消息落转录。那一段是否
+// 定格由之后的用户消息里有没有认得出它的 SurfaceReply 推出，不另存状态。
+type SurfaceReply struct {
+	// Message 从这条用户消息往前数，它与第几条含有同一段内容（Surface、Index、Digest 都相同）的
+	// 回答对应，0 是最近的一条。不用消息 ID：每台设备的消息 ID 各编各的。
+	Message int `json:"message"`
+	// Surface 是接管位置与名称，例如 "tag:名称"。
+	Surface string `json:"surface"`
+	// Index 是同一条回答里同一项接管的第几段，从 0 开始。
+	Index  int    `json:"index"`
+	Digest string `json:"digest"`
+	// Values 是用户填写的值，一个 JSON 对象；含义只有插件知道。
+	Values json.RawMessage `json:"values,omitempty"`
+	// Text 是插件给出的可读文字。
+	Text string `json:"text"`
 }
 
 // PermissionModeChanged CLI 通报自身 permission_mode 已变更。
@@ -382,7 +389,8 @@ type UserMessageEvent struct {
 	SourceDevice     devicefp.Initiator
 	SourceDeviceName string
 	Origin           *TurnOrigin
-	CardAnswer       *CardAnswer
+	// SurfaceReplies 有多份时，这一条由几条排队的回话合并而成。
+	SurfaceReplies []SurfaceReply
 }
 
 // UnrecognizedBlock 一条发送方投射不出来的转录块,原样往下送(见

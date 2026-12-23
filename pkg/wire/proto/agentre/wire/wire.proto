@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.8.0";
+option (agentre.wire.protocol_version) = "0.9.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -866,8 +866,8 @@ message RuntimeSteerRequest {
   string peer_fingerprint = 2;
   string queued_id = 3;
   string text = 4;
-  // 由对话卡片按钮触发插话时携带结构化答案，随插话落转录。
-  CardAnswer card_answer = 5;
+  // 这条插话回答的是对话里哪几段由界面插件显示的内容，随插话落转录。
+  repeated SurfaceReply surface_replies = 5;
 }
 // RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
@@ -1103,18 +1103,26 @@ message RuntimeRunRequest {
   // 本轮的外部发起来源（应用或已绑定插件回调）；空表示用户本人直接发起。
   // 执行端把它连同用户消息落进转录，使对话列表与会话里能标明来源。
   TurnOrigin origin = 35;
-  // 由对话卡片按钮发起本轮时携带结构化答案，随用户消息落转录。
-  CardAnswer card_answer = 36;
+  // 这条消息回答的是对话里哪几段由界面插件显示的内容，随用户消息落转录。
+  repeated SurfaceReply surface_replies = 36;
 }
 
-// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
-// 卡片是否定格由之后的用户消息里存在相同 digest + index 的 card_answer 推出，不另存状态。
-message CardAnswer {
-  string digest = 1;
-  int32 index = 2;
-  string action = 3;
-  string button_text = 4;
-  bytes values_json = 5;
+// SurfaceReply 说明一条用户消息回答了哪一段由界面插件显示的内容。那一段是否定格由之后的
+// 用户消息里有没有认得出它的 SurfaceReply 推出，不另存状态。
+message SurfaceReply {
+  // 从这条用户消息往前数，它与第几条含有同一段内容（surface、index、digest 都相同）的回答
+  // 对应，0 是最近的一条。不用消息 id：每台设备的消息 id 各编各的。
+  int32 message = 1;
+  // 接管位置与名称，例如 "tag:名称"。
+  string surface = 2;
+  // 同一条回答里同一项接管的第几段，从 0 开始。
+  int32 index = 3;
+  // 那一段原文的摘要。
+  string digest = 4;
+  // 用户填写的值，一个 JSON 对象；含义只有插件知道。
+  bytes values = 5;
+  // 插件给出的可读文字，也就是用户消息的正文。
+  string text = 6;
 }
 
 // TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
@@ -1610,8 +1618,8 @@ message UserMessage {
   string source_device_name = 3;
   // 由应用或插件回调发起时携带来源标记，供转录渲染「来自 …」。
   TurnOrigin origin = 4;
-  // 由对话卡片按钮回话时携带结构化答案，供转录判定对应卡片已定格。
-  CardAnswer card_answer = 5;
+  // 供转录判定对应的内容已定格；几条排队的回话合并成一条消息时有多份。
+  repeated SurfaceReply surface_replies = 5;
 }
 
 message Usage {
@@ -1701,7 +1709,7 @@ message ConsumedSteer {
   string text = 2;
   string source_peer = 3;
   string source_name = 4;
-  CardAnswer card_answer = 5;
+  repeated SurfaceReply surface_replies = 5;
 }
 message SteerConsumed { repeated ConsumedSteer steers = 1; }
 message AskOption { string label = 1; string description = 2; string preview = 3; }
@@ -3051,6 +3059,8 @@ message DevicePluginTool {
   bool read_only = 4;
   // 对模型隐藏（如仅供插件页面或事件投递调用的工具）。
   bool hidden = 5;
+  // 调用会保持打开，直到一方结束。
+  bool hold_open = 6;
 }
 
 // DevicePluginState 是某台设备上单个插件的实时状态；只报告已保存密钥的键名，不含值。

@@ -470,8 +470,8 @@ type RunParams struct {
 	UIEnabled *bool `json:"uiEnabled,omitempty"`
 	// Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。
 	Origin *agentruntime.TurnOrigin `json:"origin,omitempty"`
-	// CardAnswer 是用户在对话卡片里点按钮发起本轮时附带的结构化答案。
-	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	// SurfaceReplies 说明这条消息回答的是哪几段由界面插件显示的内容。
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 }
 
 // MCPProxyRequest 是 daemon→desktop 隧道里一次 MCP HTTP 请求的封装。daemon 把 CLI 子进程
@@ -530,11 +530,11 @@ type RunAck struct {
 
 // SteerParams 等同 agentruntime.Steerer.Steer 的入参。
 type SteerParams struct {
-	ConversationID  string                   `json:"conversationId"`
-	PeerFingerprint devicefp.Initiator       `json:"peerFingerprint,omitempty"`
-	QueuedID        string                   `json:"queuedId,omitempty"`
-	Text            string                   `json:"text"`
-	CardAnswer      *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	ConversationID  string                      `json:"conversationId"`
+	PeerFingerprint devicefp.Initiator          `json:"peerFingerprint,omitempty"`
+	QueuedID        string                      `json:"queuedId,omitempty"`
+	Text            string                      `json:"text"`
+	SurfaceReplies  []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 }
 
 // SteerResult 把这条插话在**执行端**的句柄交回调用方。

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { useQueuedMessagesStore } from "../queued-messages-store";
+import {
+  queuedSurfaceReplies,
+  useQueuedMessagesStore,
+} from "../queued-messages-store";
 
 describe("queued-messages-store", () => {
   beforeEach(() => useQueuedMessagesStore.getState().__reset());
@@ -218,5 +221,55 @@ describe("queued-messages-store", () => {
         .queuedBySession.get(1)
         ?.items.map((m) => m.id),
     ).toEqual(["later"]);
+  });
+
+  describe("queuedSurfaceReplies", () => {
+    const reply = {
+      message: 0,
+      surface: "tag:quiz",
+      index: 0,
+      digest: "dig",
+      values: { tb: 8 },
+      text: "8 TB",
+    };
+
+    it("Given a queued reply, When it is withdrawn, Then it leaves; other messages do not change the snapshot", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, { id: "a", text: "hello", cancellable: true });
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toBe(
+        queuedSurfaceReplies.getSnapshot(1),
+      );
+
+      store.append(1, {
+        id: "b",
+        text: "8 TB",
+        cancellable: true,
+        surfaceReply: reply,
+      });
+      const queued = queuedSurfaceReplies.getSnapshot(1);
+      expect(queued).toEqual([reply]);
+      store.append(2, { id: "c", text: "elsewhere", cancellable: true });
+      expect(queuedSurfaceReplies.getSnapshot(1)).toBe(queued);
+      expect(queuedSurfaceReplies.getSnapshot(2)).toEqual([]);
+
+      store.consume(1, ["b"]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+    });
+
+    it("Given a reply was not delivered, When the user discards it, Then it leaves", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, {
+        id: "a",
+        text: "8 TB",
+        cancellable: false,
+        surfaceReply: reply,
+      });
+      store.settleTurn(1, true);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([reply]);
+
+      store.dismissDropped();
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+    });
   });
 });

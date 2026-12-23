@@ -3,6 +3,7 @@ package protowire
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/cago-frame/agents/agent/blocks"
 
@@ -28,7 +29,7 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 	if value.Origin != nil {
 		out.Origin = &agentrewire.TurnOrigin{Kind: value.Origin.Kind, Name: value.Origin.Name, Person: value.Origin.Person}
 	}
-	out.CardAnswer = CardAnswerToProto(value.CardAnswer)
+	out.SurfaceReplies = SurfaceRepliesToProto(value.SurfaceReplies)
 	out.UserBlocks = blocksToProto(value.UserBlocks)
 	for _, message := range value.History {
 		out.History = append(out.History, &agentrewire.HistoryMessage{Role: message.Role, Blocks: blocksToProto(message.Blocks)})
@@ -102,7 +103,7 @@ func RunRequestFromProto(value *agentrewire.RuntimeRunRequest) (wire.RunParams, 
 	if o := value.GetOrigin(); o != nil {
 		out.Origin = &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
 	}
-	out.CardAnswer = CardAnswerFromProto(value.GetCardAnswer())
+	out.SurfaceReplies = SurfaceRepliesFromProto(value.GetSurfaceReplies())
 	for _, message := range value.GetHistory() {
 		out.History = append(out.History, wire.HistoryMessageWire{Role: message.GetRole(), Blocks: blocksFromProto(message.GetBlocks())})
 	}
@@ -232,36 +233,42 @@ func HistoryMessagesFromProto(values []*agentrewire.HistoryMessage) []wire.Histo
 	return out
 }
 
-// CardAnswerToProto 把对话卡片回话答案翻上线。
-func CardAnswerToProto(value *agentruntime.CardAnswer) *agentrewire.CardAnswer {
-	if value == nil {
+// SurfaceRepliesToProto 把用户消息带的 SurfaceReply 翻上线。
+func SurfaceRepliesToProto(values []agentruntime.SurfaceReply) []*agentrewire.SurfaceReply {
+	if len(values) == 0 {
 		return nil
 	}
-	return &agentrewire.CardAnswer{
-		Digest:     value.Digest,
-		Index:      int32(value.Index),
-		Action:     value.Action,
-		ButtonText: value.ButtonText,
-		ValuesJson: append([]byte(nil), value.ValuesJSON...),
+	out := make([]*agentrewire.SurfaceReply, 0, len(values))
+	for _, value := range values {
+		out = append(out, &agentrewire.SurfaceReply{
+			Message: int32(value.Message),
+			Surface: value.Surface,
+			Index:   int32(value.Index),
+			Digest:  value.Digest,
+			Values:  slices.Clone(value.Values),
+			Text:    value.Text,
+		})
 	}
+	return out
 }
 
-// CardAnswerFromProto 把线上的对话卡片回话答案翻回领域值。
-func CardAnswerFromProto(value *agentrewire.CardAnswer) *agentruntime.CardAnswer {
-	if value == nil {
+// SurfaceRepliesFromProto 把线上的 SurfaceReply 翻回领域值。
+func SurfaceRepliesFromProto(values []*agentrewire.SurfaceReply) []agentruntime.SurfaceReply {
+	if len(values) == 0 {
 		return nil
 	}
-	var values json.RawMessage
-	if len(value.GetValuesJson()) > 0 {
-		values = append(json.RawMessage(nil), value.GetValuesJson()...)
+	out := make([]agentruntime.SurfaceReply, 0, len(values))
+	for _, value := range values {
+		out = append(out, agentruntime.SurfaceReply{
+			Message: int(value.GetMessage()),
+			Surface: value.GetSurface(),
+			Index:   int(value.GetIndex()),
+			Digest:  value.GetDigest(),
+			Values:  slices.Clone(value.GetValues()),
+			Text:    value.GetText(),
+		})
 	}
-	return &agentruntime.CardAnswer{
-		Digest:     value.GetDigest(),
-		Index:      int(value.GetIndex()),
-		Action:     value.GetAction(),
-		ButtonText: value.GetButtonText(),
-		ValuesJSON: values,
-	}
+	return out
 }
 
 // MCPServersFromProto 把线上 MCP server 声明翻回领域值。

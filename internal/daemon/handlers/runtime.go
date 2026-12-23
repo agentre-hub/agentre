@@ -1864,10 +1864,10 @@ func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource
 		}
 	}
 	return transcript.UserSource{
-		Device:     devicefp.Initiator(request.GetSourceDevice()),
-		Name:       request.GetSourceDeviceName(),
-		Origin:     origin,
-		CardAnswer: protowire.CardAnswerFromProto(request.GetCardAnswer()),
+		Device:         devicefp.Initiator(request.GetSourceDevice()),
+		Name:           request.GetSourceDeviceName(),
+		Origin:         origin,
+		SurfaceReplies: protowire.SurfaceRepliesFromProto(request.GetSurfaceReplies()),
 	}
 }
 
@@ -2329,10 +2329,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 		}
 	}
 	for _, st := range steers {
-		if st.CardAnswer != nil {
-			replay.source.CardAnswer = st.CardAnswer
-			break
-		}
+		replay.source.SurfaceReplies = append(replay.source.SurfaceReplies, st.SurfaceReplies...)
 	}
 	return replay
 }
@@ -2396,14 +2393,14 @@ func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agent
 	out := make([]agentruntime.ConsumedSteer, len(sc.Steers))
 	copied := false
 	for i, st := range sc.Steers {
-		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || entry.CardAnswer != nil) {
+		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || len(entry.SurfaceReplies) > 0) {
 			if !copied {
 				copy(out, sc.Steers)
 				copied = true
 			}
 			out[i].SourcePeer = entry.Peer
 			out[i].SourceName = entry.Name
-			out[i].CardAnswer = entry.CardAnswer
+			out[i].SurfaceReplies = entry.SurfaceReplies
 		}
 	}
 	if !copied {
@@ -2808,9 +2805,9 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	// 要在交给 backend **之前**记:它可能在 Steer 返回之前就已经消费。没交出去就清掉。
 	if req.GetQueuedId() != "" {
 		h.deps.SteerSource.Record(req.GetQueuedId(), SteerSourceEntry{
-			Peer:       peerFingerprint(ctx),
-			Name:       peerName(ctx),
-			CardAnswer: protowire.CardAnswerFromProto(req.GetCardAnswer()),
+			Peer:           peerFingerprint(ctx),
+			Name:           peerName(ctx),
+			SurfaceReplies: protowire.SurfaceRepliesFromProto(req.GetSurfaceReplies()),
 		})
 	}
 	if err := s.Steer(ctx, rid, req.GetQueuedId(), req.GetText()); err != nil {

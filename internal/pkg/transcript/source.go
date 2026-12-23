@@ -20,66 +20,26 @@ import (
 )
 
 // UserSource 是一条用户消息的**提交方设备身份**与可选附带元数据。空值(Device 为空且
-// CardAnswer 为 nil)表示本机普通发送 —— 不盖任何附加字段,与「没有来源」是同一种字节。
+// 没有 SurfaceReplies)表示本机普通发送 —— 不盖任何附加字段,与「没有来源」是同一种字节。
 //
 // 它是宿主之间传这些格的那一份形状:agentred 从 runtime.run 取,桌面端从请求/中继连接取,
-// 最后都交给 StampUserMessageSource / StampUserMessageCardAnswer 盖进同一个位置。
+// 最后都交给 StampUserMessageSource / StampUserMessageSurfaceReplies 盖进同一个位置。
 type UserSource struct {
-	Device     devicefp.Initiator
-	Name       string
-	Origin     *agentruntime.TurnOrigin
-	CardAnswer *agentruntime.CardAnswer
+	Device         devicefp.Initiator
+	Name           string
+	Origin         *agentruntime.TurnOrigin
+	SurfaceReplies []agentruntime.SurfaceReply
 }
 
-// storedCardAnswer 是落进用户消息文本块 data.card_answer 的持久化 JSON 形态，
-// 字段名与 wire.proto 的 CardAnswer 一致。
-type storedCardAnswer struct {
-	Digest     string          `json:"digest"`
-	Index      int             `json:"index"`
-	Action     string          `json:"action,omitempty"`
-	ButtonText string          `json:"button_text,omitempty"`
-	ValuesJSON json.RawMessage `json:"values_json,omitempty"`
-}
-
-func storedCardAnswerFromDomain(ans *agentruntime.CardAnswer) *storedCardAnswer {
-	if ans == nil {
-		return nil
-	}
-	return &storedCardAnswer{
-		Digest:     ans.Digest,
-		Index:      ans.Index,
-		Action:     ans.Action,
-		ButtonText: ans.ButtonText,
-		ValuesJSON: append(json.RawMessage(nil), ans.ValuesJSON...),
-	}
-}
-
-func (s *storedCardAnswer) toDomain() *agentruntime.CardAnswer {
-	if s == nil {
-		return nil
-	}
-	var values json.RawMessage
-	if len(s.ValuesJSON) > 0 {
-		values = append(json.RawMessage(nil), s.ValuesJSON...)
-	}
-	return &agentruntime.CardAnswer{
-		Digest:     s.Digest,
-		Index:      s.Index,
-		Action:     s.Action,
-		ButtonText: s.ButtonText,
-		ValuesJSON: values,
-	}
-}
-
-// StampUserMessageCardAnswer 把对话卡片的结构化回话答案盖进 blocksJSON 里第一个文本块的
-// data.card_answer，交回改写后的 JSON。answer 为 nil 时原样交回，保持零变化。
-func StampUserMessageCardAnswer(blocksJSON string, answer *agentruntime.CardAnswer) (string, error) {
-	if answer == nil {
+// StampUserMessageSurfaceReplies 把用户消息带的 SurfaceReply 盖进 blocksJSON 里第一个文本块的
+// data.surface_replies，交回改写后的 JSON；没有时原样交回。
+func StampUserMessageSurfaceReplies(blocksJSON string, replies []agentruntime.SurfaceReply) (string, error) {
+	if len(replies) == 0 {
 		return blocksJSON, nil
 	}
 	var stored []blocks.StoredBlock
 	if err := json.Unmarshal([]byte(blocksJSON), &stored); err != nil {
-		return "", fmt.Errorf("decode user message card answer: %w", err)
+		return "", fmt.Errorf("decode user message surface replies: %w", err)
 	}
 	for index := range stored {
 		if stored[index].Type != "text" && stored[index].Type != "display_text" {
@@ -87,30 +47,30 @@ func StampUserMessageCardAnswer(blocksJSON string, answer *agentruntime.CardAnsw
 		}
 		var data map[string]json.RawMessage
 		if err := json.Unmarshal(stored[index].Data, &data); err != nil {
-			return "", fmt.Errorf("decode user text card answer: %w", err)
+			return "", fmt.Errorf("decode user text surface replies: %w", err)
 		}
-		encodedAns, err := json.Marshal(storedCardAnswerFromDomain(answer))
+		encodedReplies, err := json.Marshal(replies)
 		if err != nil {
-			return "", fmt.Errorf("encode card answer: %w", err)
+			return "", fmt.Errorf("encode surface replies: %w", err)
 		}
-		data["card_answer"] = encodedAns
+		data["surface_replies"] = encodedReplies
 		encoded, err := json.Marshal(data)
 		if err != nil {
-			return "", fmt.Errorf("encode user text card answer: %w", err)
+			return "", fmt.Errorf("encode user text surface replies: %w", err)
 		}
 		stored[index].Data = encoded
 		all, err := json.Marshal(stored)
 		if err != nil {
-			return "", fmt.Errorf("encode user message card answer: %w", err)
+			return "", fmt.Errorf("encode user message surface replies: %w", err)
 		}
 		return string(all), nil
 	}
 	return blocksJSON, nil
 }
 
-// UserMessageCardAnswer 从用户消息的 blocksJSON 读取第一个文本块上落库的 card_answer。
-// 未携带或无法解码时返回 nil。
-func UserMessageCardAnswer(blocksJSON string) *agentruntime.CardAnswer {
+// UserMessageSurfaceReplies 从用户消息的 blocksJSON 读回落库的 SurfaceReply；没有或无法解码时
+// 返回 nil。
+func UserMessageSurfaceReplies(blocksJSON string) []agentruntime.SurfaceReply {
 	var stored []blocks.StoredBlock
 	if json.Unmarshal([]byte(blocksJSON), &stored) != nil {
 		return nil
@@ -120,10 +80,10 @@ func UserMessageCardAnswer(blocksJSON string) *agentruntime.CardAnswer {
 			continue
 		}
 		var data struct {
-			CardAnswer *storedCardAnswer `json:"card_answer"`
+			SurfaceReplies []agentruntime.SurfaceReply `json:"surface_replies"`
 		}
-		if json.Unmarshal(block.Data, &data) == nil && data.CardAnswer != nil {
-			return data.CardAnswer.toDomain()
+		if json.Unmarshal(block.Data, &data) == nil && len(data.SurfaceReplies) > 0 {
+			return data.SurfaceReplies
 		}
 	}
 	return nil

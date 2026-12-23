@@ -9,6 +9,8 @@
  * 那几条去哪儿，都是宿主的事。
  */
 
+import type { SurfaceReply } from "../surfaces/history";
+
 /** 队列里的一条。`id` 是撤回时递给对端的句柄。 */
 export type QueuedItem = {
   id: string;
@@ -33,6 +35,8 @@ export type QueuedItem = {
    * 点——连点会对同一个句柄发两次撤回，第二次必然被拒。确认或被拒之后清掉。
    */
   withdrawing?: boolean;
+  /** 这条消息回答的是哪一段由界面插件显示的内容。 */
+  surfaceReply?: SurfaceReply;
 };
 
 /** 一条被后端取走的插话，来自 `steer_consumed`。 */
@@ -85,7 +89,7 @@ export function enqueueSteer(
 /** 排进一条**入队时就拿到了句柄**的插话（桌面端走的是这条）。 */
 export function enqueueSettledSteer(
   state: SteerQueueState,
-  item: { id: string; text: string; cancellable: boolean },
+  item: Pick<QueuedItem, "id" | "text" | "cancellable" | "surfaceReply">,
 ): SteerQueueState {
   return {
     ...state,

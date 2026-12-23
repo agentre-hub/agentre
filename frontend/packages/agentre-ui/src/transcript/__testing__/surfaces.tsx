@@ -146,6 +146,22 @@ export function connectPage(iframe: HTMLIFrameElement) {
         }),
       );
     });
+  /** 页面此刻知道的一项状态：初始状态叠加之后的增量。 */
+  const known = (key: string) => {
+    let value: unknown;
+    for (const message of received) {
+      const state = (message.result as Json | undefined)?.state as
+        | Json
+        | undefined;
+      const patch =
+        message.method === "surface/state"
+          ? (message.params as Json)
+          : undefined;
+      if (state) value = state[key];
+      if (patch && key in patch) value = patch[key];
+    }
+    return value;
+  };
 
   return {
     post,
@@ -156,20 +172,21 @@ export function connectPage(iframe: HTMLIFrameElement) {
       });
       return (received.at(-1)?.result as Json).state as Json;
     },
-    /** 页面此刻知道的内容：初始状态叠加之后的增量。 */
-    content() {
-      let content: unknown;
-      for (const message of received) {
-        const state = (message.result as Json | undefined)?.state as
-          | Json
+    content: () => known("content"),
+    reply: () => known("reply"),
+    interaction: () => known("interaction"),
+    /** 模拟一次点击发出消息；交回宿主的答复：`"ok"`、拒绝原因，还没答复是 undefined。 */
+    async send(text: string, values: Json = {}) {
+      await post("surface/send", { text, values });
+      const id = `p${nextId}`;
+      return () => {
+        const answer = received.find((message) => message.id === id);
+        if (!answer) return undefined;
+        const error = answer.error as
+          | { data?: { reason?: string } }
           | undefined;
-        const patch =
-          message.method === "surface/state"
-            ? (message.params as Json)
-            : undefined;
-        content = patch?.content ?? state?.content ?? content;
-      }
-      return content;
+        return error ? error.data?.reason : "ok";
+      };
     },
     resultOf: (index: number) => received.at(index)?.result as Json | undefined,
   };

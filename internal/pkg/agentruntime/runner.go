@@ -218,9 +218,9 @@ type ConsumedSteer struct {
 	Text     string
 	// 新增字段走 lowerCamelCase(QueuedID/Text 无 tag,线上就是 PascalCase;给它们补
 	// tag 会改掉这两个字段的线上名)。
-	SourcePeer devicefp.Initiator `json:"sourcePeer,omitempty"`
-	SourceName string             `json:"sourceName,omitempty"`
-	CardAnswer *CardAnswer        `json:"cardAnswer,omitempty"`
+	SourcePeer     devicefp.Initiator `json:"sourcePeer,omitempty"`
+	SourceName     string             `json:"sourceName,omitempty"`
+	SurfaceReplies []SurfaceReply     `json:"surfaceReplies,omitempty"`
 }
 
 // ToolPermissionSink 由具体 backend runner 在 Run 启动时把 session-scoped 句柄
@@ -404,14 +404,14 @@ type RunRequest struct {
 	// 失效恢复这两条路径的空字段本意是「全新」—— 两者在 wire 上不可区分,daemon 拿旧 id
 	// 顶掉就失效。chat_svc 在本地 sess.ProviderSessionID 为空(即没有可续的原生会话)时置
 	// true;本地 runner 忽略它,只有远端 daemon 的续话逻辑读它。
-	FreshSession bool
-	UserText     string
-	UserBlocks   []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
-	CardAnswer   *CardAnswer           // 由对话卡片按钮发起本轮时附带，随用户消息落转录
-	History      []HistoryMessage      // 仅 builtin
-	GatewayURL   string                // 关联 provider 的 CLI 后端要；builtin 不用
-	GatewayToken string                // 同上，一次性 token
-	Compact      bool                  // Codex 原生 compact turn；不创建普通 user prompt
+	FreshSession   bool
+	UserText       string
+	UserBlocks     []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
+	SurfaceReplies []SurfaceReply        // 这条消息回答的是哪几段由界面插件显示的内容，随用户消息落转录
+	History        []HistoryMessage      // 仅 builtin
+	GatewayURL     string                // 关联 provider 的 CLI 后端要；builtin 不用
+	GatewayToken   string                // 同上，一次性 token
+	Compact        bool                  // Codex 原生 compact turn；不创建普通 user prompt
 
 	// MCPServers 非空 = 给本轮 CLI 注入额外 MCP tool server。仅声明 CapMCPTools
 	// 的 runtime(claudecode/codex)消费; 其它 runtime 忽略。org/subagent/hook 等工具经此注入。
@@ -576,9 +576,10 @@ type Steerer interface {
 	Steer(ctx context.Context, sessionID int64, queuedID, text string) error
 }
 
-// CardAnswerSteerer 是支持随插话附带卡片答案的 Steerer 扩展（远端执行端经 wire 透传）。
-type CardAnswerSteerer interface {
-	SteerWithCardAnswer(ctx context.Context, sessionID int64, queuedID, text string, answer *CardAnswer) error
+// SurfaceReplySteerer 是能随插话带上 SurfaceReply 的 Steerer。只有远端 runtime 用得上：落转录的
+// 是执行端，不经协议交过去它就不知道这条插话回答了哪一段内容。
+type SurfaceReplySteerer interface {
+	SteerWithSurfaceReplies(ctx context.Context, sessionID int64, queuedID, text string, replies []SurfaceReply) error
 }
 
 // SteerCanceler is implemented by BackendRunners that allow withdrawing

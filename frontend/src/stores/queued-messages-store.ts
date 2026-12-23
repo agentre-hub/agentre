@@ -23,6 +23,8 @@ import {
   settleSteerTurn,
   type QueuedItem,
   type SteerQueueState,
+  type SurfaceRepliesPort,
+  type SurfaceReply,
 } from "@agentre-hub/agentre-ui";
 import { create } from "zustand";
 
@@ -217,3 +219,40 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
     set({ queuedBySession: new Map(), dropped: null });
   },
 }));
+
+type QueuedReplies = {
+  queue: SteerQueueState | undefined;
+  dropped: DroppedQueue;
+  replies: readonly SurfaceReply[];
+};
+
+const NO_REPLIES: readonly SurfaceReply[] = [];
+const queuedReplies = new Map<number, QueuedReplies>();
+
+/**
+ * 还没进入对话的那几条里，回答界面插件的部分。没送达的也算：文字还在横幅上等用户处理，
+ * 这时再发一次就成了两份。
+ */
+export const queuedSurfaceReplies: NonNullable<SurfaceRepliesPort["queued"]> = {
+  getSnapshot(sessionId) {
+    const state = useQueuedMessagesStore.getState();
+    const queue = state.queuedBySession.get(sessionId);
+    const dropped =
+      state.dropped?.sessionId === sessionId ? state.dropped : null;
+    if (!queue && !dropped) {
+      queuedReplies.delete(sessionId);
+      return NO_REPLIES;
+    }
+    const known = queuedReplies.get(sessionId);
+    if (known && known.queue === queue && known.dropped === dropped) {
+      return known.replies;
+    }
+    const replies = [
+      ...(queue?.items ?? []),
+      ...(dropped?.items ?? []),
+    ].flatMap((item) => item.surfaceReply ?? []);
+    queuedReplies.set(sessionId, { queue, dropped, replies });
+    return replies;
+  },
+  subscribe: (listener) => useQueuedMessagesStore.subscribe(listener),
+};

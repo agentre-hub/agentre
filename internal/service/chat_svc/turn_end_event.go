@@ -89,7 +89,8 @@ func (s *chatSvc) announceTurnRefused(
 	if s.anyTurnOpen(sess.ID) || sess.AgentStatus == "running" {
 		return
 	}
-	userMsg, buildErr := newUserMessage(sess, userBlocks, extras.peerSource, extras.cardAnswer, extras.origin)
+	// 不带 surfaceReplies:这条消息没有保存,带上的话界面会把它回答的那一段显示成已经定格。
+	userMsg, buildErr := newUserMessage(sess, userBlocks, extras.peerSource, nil, extras.origin)
 	if buildErr != nil {
 		logger.Ctx(ctx).Warn("chat_svc.announceTurnRefused: encode the message failed",
 			zap.Int64("sessionId", sess.ID), zap.Error(buildErr))

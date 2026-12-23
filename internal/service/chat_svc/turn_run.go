@@ -326,7 +326,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 			return
 		}
 		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, CardAnswer: um.CardAnswer,
+			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, SurfaceReplies: um.SurfaceReplies,
 		})
 		// 工具在途时先不分段,理由与 SteerConsumed 那一处同源(见 applyLive)。
 		if !t.acc.HasOpenToolUse() {
