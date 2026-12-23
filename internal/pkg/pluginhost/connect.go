@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/singleflight"
@@ -37,6 +38,10 @@ func (e *httpAuthError) Error() string {
 	return fmt.Sprintf("HTTP %d unauthorized", e.statusCode)
 }
 
+// httpCloseTimeout 是关闭连接时仍要发出的 HTTP 请求（会话 DELETE、取消通知）的时限；
+// SDK 的 DELETE 只有它自己的 5 秒时限，不看调用方的 ctx。
+const httpCloseTimeout = time.Second
+
 // serverConn 表示插件中单个 MCP server 的共享连接（stdio 或 Streamable HTTP）。
 type serverConn struct {
 	name                 string
@@ -44,6 +49,7 @@ type serverConn struct {
 	command              string
 	hasConfiguredHeaders bool
 	headerConfigKeys     []string
+	cg                   *connGroup
 	openCalls            *openCallSet // 与所属 connGroup 共用
 
 	proc *supervise.Process // 仅 stdio 使用
@@ -74,7 +80,7 @@ func (sc *serverConn) markHTTPSessionLost(gen uint64) {
 	if old != nil {
 		// 关闭会话要等其上的请求全部结束，保持打开的调用会让它一直等下去。
 		sc.openCalls.endSession(old, sc.typ)
-		_ = old.Close()
+		sc.cg.closeSessionAsync(old)
 	}
 }
 
@@ -89,21 +95,23 @@ func (sc *serverConn) currentSession() (*mcp.ClientSession, bool) {
 
 // connGroup 是插件某一代运行实例持有的全部连接、身份凭据与在途调用计数器。
 type connGroup struct {
-	gen       uint64
-	servers   map[string]*serverConn
-	identity  *IdentityLease
-	secrets   []string
-	openCalls *openCallSet
-	inFlight  sync.WaitGroup
-	bgMu      sync.Mutex
-	bgClosed  bool
-	bgWG      sync.WaitGroup
-	closeOnce sync.Once
-	closing   atomic.Bool
-	cancelBG  context.CancelFunc
-	bgCtx     context.Context
-	idleStop  chan struct{}
-	idleOnce  sync.Once
+	gen          uint64
+	servers      map[string]*serverConn
+	identity     *IdentityLease
+	secrets      []string
+	openCalls    *openCallSet
+	inFlight     sync.WaitGroup
+	bgMu         sync.Mutex
+	bgClosed     bool
+	bgWG         sync.WaitGroup
+	closeOnce    sync.Once
+	closing      atomic.Bool
+	cancelBG     context.CancelFunc
+	bgCtx        context.Context
+	closeHTTPMu  sync.Mutex
+	closeHTTPCtx context.Context
+	idleStop     chan struct{}
+	idleOnce     sync.Once
 }
 
 func (cg *connGroup) goBG(fn func()) bool {
@@ -119,6 +127,36 @@ func (cg *connGroup) goBG(fn func()) bool {
 		fn()
 	}()
 	return true
+}
+
+// callContext 返回随连接关闭而取消的 ctx。
+func (cg *connGroup) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	callCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(cg.bgCtx, cancel)
+	return callCtx, func() {
+		stop()
+		cancel()
+	}
+}
+
+// closeSessionAsync 在后台关闭失效的会话：会话要等其上其他仍在进行的请求结束，不能让调用方陪着等。
+func (cg *connGroup) closeSessionAsync(sess *mcp.ClientSession) {
+	if !cg.goBG(func() { _ = sess.Close() }) {
+		// 后台任务停收时，close 已取消在途请求并给 HTTP 请求加了时限，这里不会久等。
+		_ = sess.Close()
+	}
+}
+
+func (cg *connGroup) setCloseHTTPCtx(ctx context.Context) {
+	cg.closeHTTPMu.Lock()
+	cg.closeHTTPCtx = ctx
+	cg.closeHTTPMu.Unlock()
+}
+
+func (cg *connGroup) getCloseHTTPCtx() context.Context {
+	cg.closeHTTPMu.Lock()
+	defer cg.closeHTTPMu.Unlock()
+	return cg.closeHTTPCtx
 }
 
 func newConnGroup(gen uint64, secrets []string) *connGroup {
@@ -144,13 +182,16 @@ func (cg *connGroup) close(ctx context.Context) {
 		// 趁连接还在，让仍打开的调用把结束告诉插件；关闭 HTTP 会话也要等其上的请求结束。
 		cg.openCalls.retire(retireStop, "plugin connection closed")
 		cg.openCalls.waitEmpty(ctx)
-		cg.bgMu.Lock()
-		cg.bgClosed = true
-		cg.bgMu.Unlock()
+
+		deleteCtx, cancelDelete := context.WithTimeout(ctx, httpCloseTimeout)
+		defer cancelDelete()
+		cg.setCloseHTTPCtx(deleteCtx)
+
 		cg.stopIdleTimer()
 		cg.cancelBG()
 
 		// 先停子进程（释放 stdout 避免 IOTransport.Read 阻塞），再关闭 MCP 会话。
+		var sessions []*mcp.ClientSession
 		for _, sc := range cg.servers {
 			sc.mu.Lock()
 			sc.closed = true
@@ -162,8 +203,16 @@ func (cg *connGroup) close(ctx context.Context) {
 				_ = sc.proc.Stop(ctx)
 			}
 			if sess != nil {
-				_ = sess.Close()
+				sessions = append(sessions, sess)
 			}
+		}
+
+		cg.bgMu.Lock()
+		cg.bgClosed = true
+		cg.bgMu.Unlock()
+
+		for _, sess := range sessions {
+			_ = sess.Close()
 		}
 		if cg.identity != nil && cg.identity.Revoke != nil {
 			cg.identity.Revoke()
@@ -276,6 +325,7 @@ func (h *Host) connectStdioServer(
 		name:      name,
 		typ:       pluginspec.ServerTypeStdio,
 		command:   expanded.Command,
+		cg:        cg,
 		openCalls: cg.openCalls,
 	}
 
@@ -496,6 +546,7 @@ func (h *Host) connectHTTPServer(
 	rt := &pluginHTTPTransport{
 		host:                 h,
 		entry:                entry,
+		cg:                   cg,
 		base:                 baseRT,
 		endpointURL:          srv.URL,
 		endpointOrigin:       endpointOrigin,
@@ -517,6 +568,7 @@ func (h *Host) connectHTTPServer(
 		typ:                  pluginspec.ServerTypeHTTP,
 		hasConfiguredHeaders: hasConfiguredHeaders,
 		headerConfigKeys:     headerKeys,
+		cg:                   cg,
 		openCalls:            cg.openCalls,
 		httpURL:              srv.URL,
 		httpClient:           httpClient,
@@ -646,7 +698,7 @@ func (h *Host) reconnectHTTPSessionSingleFlight(ctx context.Context, entry *plug
 		}
 		sc.mu.Unlock()
 
-		opCtx, cancel := context.WithTimeout(h.hostCtx, h.connectTimeout)
+		opCtx, cancel := context.WithTimeout(cg.bgCtx, h.connectTimeout)
 		defer cancel()
 
 		client := h.newMCPClient(entry, cg, sc)
@@ -703,7 +755,7 @@ func (h *Host) reconnectHTTPSessionSingleFlight(ctx context.Context, entry *plug
 		sc.sessionLost = false
 		sc.mu.Unlock()
 		if oldSess != nil {
-			_ = oldSess.Close()
+			cg.closeSessionAsync(oldSess)
 		}
 
 		entry.refreshToolsIfCurrent(cg)
@@ -731,6 +783,7 @@ func (h *Host) reconnectHTTPSessionSingleFlight(ctx context.Context, entry *plug
 type pluginHTTPTransport struct {
 	host                 *Host
 	entry                *pluginEntry
+	cg                   *connGroup
 	base                 http.RoundTripper
 	endpointURL          string
 	endpointOrigin       string
@@ -748,7 +801,18 @@ func (t *pluginHTTPTransport) RoundTrip(req *http.Request) (*http.Response, erro
 }
 
 func (t *pluginHTTPTransport) roundTrip(req *http.Request) (*http.Response, error) {
-	clone := req.Clone(req.Context())
+	reqCtx := req.Context()
+	if closeCtx := t.cg.getCloseHTTPCtx(); closeCtx != nil {
+		if err := closeCtx.Err(); err != nil {
+			return nil, err
+		}
+		var cancelReq context.CancelFunc
+		reqCtx, cancelReq = context.WithCancel(reqCtx)
+		defer cancelReq()
+		stopWatch := context.AfterFunc(closeCtx, cancelReq)
+		defer stopWatch()
+	}
+	clone := req.Clone(reqCtx)
 	reqOrigin := normalizedOrigin(req.URL.String())
 
 	// 请求指向与配置端点不同的 origin（例如跨站 307 重定向）：绝不附带配置请求头或 OAuth Bearer 令牌。
@@ -767,7 +831,7 @@ func (t *pluginHTTPTransport) roundTrip(req *http.Request) (*http.Response, erro
 	var sentToken string
 	var hasOAuth bool
 	if !t.hasConfiguredAuth {
-		tok, ok, err := t.resolveBearerToken(req.Context())
+		tok, ok, err := t.resolveBearerToken(reqCtx)
 		if err != nil {
 			if errors.Is(err, ErrUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, err
@@ -807,9 +871,9 @@ func (t *pluginHTTPTransport) roundTrip(req *http.Request) (*http.Response, erro
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 
-		newTok, refreshErr := t.host.refreshOAuthTokenSingleFlight(req.Context(), t.entry, sentToken)
+		newTok, refreshErr := t.host.refreshOAuthTokenSingleFlight(reqCtx, t.entry, sentToken)
 		if refreshErr == nil && newTok != "" {
-			retryReq := req.Clone(req.Context())
+			retryReq := req.Clone(reqCtx)
 			if req.Body != nil && req.GetBody != nil {
 				body, berr := req.GetBody()
 				if berr != nil {

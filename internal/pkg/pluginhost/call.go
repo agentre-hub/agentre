@@ -57,6 +57,23 @@ func (h *Host) callServerTool(ctx context.Context, entry *pluginEntry, cg *connG
 
 // callServerToolParams 发出一次 tools/call，并把它经过的会话与请求记在 trace 上。
 func (h *Host) callServerToolParams(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, params *mcp.CallToolParams, trace *toolCallTrace) (*mcp.CallToolResult, error) {
+	return untilGroupCloses(ctx, entry, cg, func(ctx context.Context) (*mcp.CallToolResult, error) {
+		return h.sendToolCall(ctx, entry, cg, sc, params, trace)
+	})
+}
+
+// untilGroupCloses 执行一次对插件的请求；连接关闭时立即中断它并返回 UnavailableError，不重发。
+func untilGroupCloses[T any](ctx context.Context, entry *pluginEntry, cg *connGroup, send func(context.Context) (*T, error)) (*T, error) {
+	callCtx, cancel := cg.callContext(ctx)
+	defer cancel()
+	res, err := send(callCtx)
+	if err != nil && ctx.Err() == nil && callCtx.Err() != nil {
+		return nil, &UnavailableError{SyncID: entry.syncID, State: entry.snapshotStatus().State, Reason: "plugin connection closed"}
+	}
+	return res, err
+}
+
+func (h *Host) sendToolCall(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, params *mcp.CallToolParams, trace *toolCallTrace) (*mcp.CallToolResult, error) {
 	if sc.typ != pluginspec.ServerTypeHTTP {
 		sess, _ := sc.currentSession()
 		if sess == nil {
@@ -137,6 +154,9 @@ func (h *Host) ReadResource(ctx context.Context, syncID, uri string) (*PageResou
 		res, err := h.readServerResource(ctx, entry, cg, sc, uri)
 		if err != nil {
 			lastErr = err
+			if cg.closing.Load() || ctx.Err() != nil {
+				break
+			}
 			continue
 		}
 		if res == nil || len(res.Contents) == 0 {
@@ -177,6 +197,12 @@ func (h *Host) ReadResource(ctx context.Context, syncID, uri string) (*PageResou
 }
 
 func (h *Host) readServerResource(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, uri string) (*mcp.ReadResourceResult, error) {
+	return untilGroupCloses(ctx, entry, cg, func(ctx context.Context) (*mcp.ReadResourceResult, error) {
+		return h.sendReadResource(ctx, entry, cg, sc, uri)
+	})
+}
+
+func (h *Host) sendReadResource(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, uri string) (*mcp.ReadResourceResult, error) {
 	params := &mcp.ReadResourceParams{URI: uri}
 	if sc.typ != pluginspec.ServerTypeHTTP {
 		sess, _ := sc.currentSession()

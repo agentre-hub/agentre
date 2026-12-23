@@ -59,6 +59,7 @@ func TestDefect1_HTTPRedirectAndMultiOriginIsolation(t *testing.T) {
 		entry := newPluginEntry("p1")
 
 		rt := &pluginHTTPTransport{
+			cg:                   newConnGroup(1, nil),
 			host:                 h,
 			entry:                entry,
 			base:                 http.DefaultTransport,
@@ -583,6 +584,7 @@ func TestPluginHTTPTransport_401RetryReturnsGetBodyError(t *testing.T) {
 	entry := newPluginEntry("p-getbody")
 	var attempts atomic.Int32
 	rt := &pluginHTTPTransport{
+		cg:             newConnGroup(1, nil),
 		host:           h,
 		entry:          entry,
 		endpointURL:    "http://127.0.0.1:18080/mcp",
