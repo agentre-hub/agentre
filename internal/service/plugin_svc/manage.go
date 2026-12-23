@@ -685,6 +685,7 @@ func statusToDeviceView(fp, name, kind string, online bool, st pluginhost.Status
 			Description: tl.Description,
 			ReadOnly:    tl.ReadOnly,
 			Hidden:      tl.Hidden,
+			HoldOpen:    tl.HoldOpen,
 		})
 	}
 	return PluginDeviceStateView{
@@ -716,6 +717,7 @@ func syncToolsToView(in []syncwire.DevicePluginTool) []PluginToolView {
 			Description: tl.Description,
 			ReadOnly:    tl.ReadOnly,
 			Hidden:      tl.Hidden,
+			HoldOpen:    tl.HoldOpen,
 		}
 	}
 	return out

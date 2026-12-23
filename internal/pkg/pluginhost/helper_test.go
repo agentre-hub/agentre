@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost/pluginhosttest"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
@@ -106,7 +107,7 @@ func runHelperMCPProcess(mode string) {
 	case "serve_b":
 		serveFakeStdioMCPSecondary(stateDir, tag)
 	case "serve_calls":
-		serveStdioCallPlugin(stateDir)
+		pluginhosttest.ServeStdio(stateDir)
 	default:
 		_, _ = fmt.Fprintf(os.Stderr, "unknown helper mode %q\n", mode)
 		os.Exit(3)

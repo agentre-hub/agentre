@@ -99,7 +99,7 @@ func (r *openCallRun) loop() {
 
 	replied := r.awaitEnd(reply)
 	running := append(pumps, main)
-	end := r.call.outcome()
+	end, _ := r.call.Outcome()
 	if !replied && !end.severed && r.call.attachedSession() != nil {
 		if r.call.held {
 			r.noticeEnd(mainCtx, end.Reason, pumps, cancelPumps)
@@ -112,7 +112,7 @@ func (r *openCallRun) loop() {
 	trace.canceling.Store(true)
 	cancelMain()
 	waitWithin(callWindDownTimeout, running...)
-	if end.Reason != CallEndResult && end.Reason != CallEndCanceled {
+	if end.Reason != CallEndResult && end.Reason != CallEndCanceled && end.Reason != CallEndUIClosed {
 		r.entry.appendLog(fmt.Sprintf("call %s ended: %s %s", r.tool, end.Reason, end.Message))
 	}
 }
@@ -296,12 +296,6 @@ func (c *PluginCall) brokenEnd(serverType string) CallEnd {
 	}
 }
 
-func (c *PluginCall) outcome() CallEnd {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return *c.end
-}
-
 func declaredMessageCount(meta mcp.Meta) (int, bool) {
 	fields, _ := meta[callMetaKey].(map[string]any)
 	n, ok := fields["messages"].(float64)
@@ -398,6 +392,8 @@ const (
 	retireRestart retireKind = iota + 1
 	// retireStop：全部立即结束。
 	retireStop
+	// retireDisable：同上，因为插件被停用或卸载。
+	retireDisable
 )
 
 // openCallSet 是一代连接上经界面打开的调用。打开与停用并发时，晚登记的调用也要得到同样的处理。
@@ -490,6 +486,8 @@ func (c *PluginCall) retire(kind retireKind, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
+	case kind == retireDisable:
+		c.finishLocked(CallEnd{Reason: CallEndDisabled, Message: reason})
 	case kind == retireStop:
 		c.finishLocked(CallEnd{Reason: CallEndUnavailable, Message: reason})
 	case kind == retireRestart && c.held:

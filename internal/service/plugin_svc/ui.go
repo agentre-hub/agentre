@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
@@ -79,13 +80,6 @@ func isDirectoryPlugin(row *plugin_entity.Plugin) bool {
 	return src.Type == plugin_entity.SourceDirectory
 }
 
-func claimKey(c syncwire.PluginUIClaim) string {
-	if c.Placement == syncwire.PluginUIPlacementFence {
-		return c.Placement + ":" + strings.ToLower(c.Name)
-	}
-	return c.Placement + ":" + c.Name
-}
-
 // addedUIClaimsForUpdate 返回新版本相对已安装旧版本新增的接管项。
 // 旧版本无界面或接口版本不受支持时，视为旧版本没有生效的接管项；新版本无界面或不受支持时返回 nil。
 func addedUIClaimsForUpdate(oldUI, newUI *syncwire.PluginManifestUI) *syncwire.PluginManifestUI {
@@ -95,12 +89,12 @@ func addedUIClaimsForUpdate(oldUI, newUI *syncwire.PluginManifestUI) *syncwire.P
 	oldKeys := make(map[string]struct{})
 	if oldUI != nil && oldUI.APISupported() {
 		for _, c := range oldUI.Claims {
-			oldKeys[claimKey(c)] = struct{}{}
+			oldKeys[plugingate.SurfaceClaimKey(c)] = struct{}{}
 		}
 	}
 	var added []syncwire.PluginUIClaim
 	for _, c := range newUI.Claims {
-		if _, existed := oldKeys[claimKey(c)]; !existed {
+		if _, existed := oldKeys[plugingate.SurfaceClaimKey(c)]; !existed {
 			added = append(added, c)
 		}
 	}
@@ -124,7 +118,7 @@ func findClaimConflictsInRows(
 	}
 	wanted := make(map[string]syncwire.PluginUIClaim, len(ui.Claims))
 	for _, c := range ui.Claims {
-		wanted[claimKey(c)] = c
+		wanted[plugingate.SurfaceClaimKey(c)] = c
 	}
 
 	var conflicts []PluginClaimConflictView
@@ -145,7 +139,7 @@ func findClaimConflictsInRows(
 		}
 		var overlapping []PluginUIClaimView
 		for _, c := range m.UI.Claims {
-			if _, ok := wanted[claimKey(c)]; ok {
+			if _, ok := wanted[plugingate.SurfaceClaimKey(c)]; ok {
 				overlapping = append(overlapping, PluginUIClaimView{
 					Placement: c.Placement,
 					Name:      c.Name,
@@ -215,51 +209,20 @@ func isLocalDirectoryOverride(candidateIsDir bool, occupants []*plugin_entity.Pl
 // ListEffectiveSurfaces 返回当前生效的界面接管登记表：只含已启用且接口版本受支持的插件，
 // 本地目录插件在本机优先于其他插件，配置项只含非密钥字段。
 func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceView, error) {
-	if s.pluginsRepo == nil {
-		return []PluginSurfaceView{}, nil
-	}
-	rows, err := s.pluginsRepo.List(ctx)
+	ordered, err := s.surfacePlugins(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	var dirRows, regularRows []*plugin_entity.Plugin
-	for _, row := range rows {
-		if row == nil || !row.Enabled {
-			continue
-		}
-		if isDirectoryPlugin(row) {
-			dirRows = append(dirRows, row)
-		} else {
-			regularRows = append(regularRows, row)
-		}
-	}
-
-	ordered := make([]*plugin_entity.Plugin, 0, len(dirRows)+len(regularRows))
-	ordered = append(ordered, dirRows...)
-	ordered = append(ordered, regularRows...)
-
-	claimed := make(map[string]struct{})
+	claims := effectiveClaims(ordered)
 	out := make([]PluginSurfaceView, 0, len(ordered))
 	for _, row := range ordered {
+		if len(claims[row.SyncID]) == 0 {
+			continue
+		}
 		manifest, _ := row.GetManifest()
-		if manifest.UI == nil || !manifest.UI.APISupported() || manifest.UI.Entry.SHA256 == "" || len(manifest.UI.Claims) == 0 {
-			continue
-		}
-		var effectiveClaims []PluginUIClaimView
-		for _, c := range manifest.UI.Claims {
-			k := claimKey(c)
-			if _, taken := claimed[k]; taken {
-				continue
-			}
-			claimed[k] = struct{}{}
-			effectiveClaims = append(effectiveClaims, PluginUIClaimView{
-				Placement: c.Placement,
-				Name:      c.Name,
-			})
-		}
-		if len(effectiveClaims) == 0 {
-			continue
+		claimViews := make([]PluginUIClaimView, 0, len(claims[row.SyncID]))
+		for _, c := range claims[row.SyncID] {
+			claimViews = append(claimViews, PluginUIClaimView{Placement: c.Placement, Name: c.Name})
 		}
 
 		assets := make(map[string]string, len(manifest.UI.Assets))
@@ -276,7 +239,7 @@ func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceVie
 			Key:       row.Key,
 			Version:   row.Version,
 			EntryHash: manifest.UI.Entry.SHA256,
-			Claims:    effectiveClaims,
+			Claims:    claimViews,
 			Actions:   slices.Clone(manifest.UI.Actions),
 			Domains:   slices.Clone(manifest.UI.Domains),
 			Assets:    assets,

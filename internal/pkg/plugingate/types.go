@@ -82,6 +82,8 @@ type Session struct {
 	// SuppressUISkills 为 true 表示会话由消息类插件或应用发起（无界面显示），
 	// 省略依赖界面的技能并拒绝 read_plugin_skill 读取它们。
 	SuppressUISkills bool
+	// ReadOnly 为 true 表示会话已归档或不能操作，由 SessionLookup 填写；界面不能从中发起调用。
+	ReadOnly bool
 }
 
 // Notice 表示会话开始时某个已授权插件在执行设备上未就绪的行内提示。
@@ -199,10 +201,22 @@ type RouteCallResult struct {
 	Page   *pluginhost.PageResource
 }
 
+// RouteOpenCallRequest 是交给固定设备处理的一次界面调用；权限已由会话所在设备核对。
+// 它不带 agent：界面调用不看 agent 有没有获得授权，固定设备也不能拿它拒绝。
+type RouteOpenCallRequest struct {
+	PluginSyncID   string
+	CallID         string
+	Tool           string
+	Arguments      json.RawMessage
+	ConversationID string
+}
+
 // Router 是插件固定在另一台设备时的跨设备路由端口。
 type Router interface {
 	Status(ctx context.Context, fingerprint, pluginSyncID string) (RemotePluginStatus, error)
 	Call(ctx context.Context, fingerprint string, req RouteCallRequest) (*RouteCallResult, error)
+	// OpenCall 在固定设备上打开一次界面调用；设备够不着时返回 DeviceOfflineError。
+	OpenCall(ctx context.Context, fingerprint string, req RouteOpenCallRequest) (Call, error)
 }
 
 // PagePayload 是工具返回 _meta.ui.resourceUri 且读取页面成功后交由宿主落块的载荷。
@@ -224,7 +238,7 @@ type Pages interface {
 	Emit(ctx context.Context, page PagePayload) error
 }
 
-// SessionLookup 是可选端口：当 CallFromPage 命中尚未在内存中登记的会话时，由宿主反查会话归属。
+// SessionLookup 由宿主反查会话归属与能否操作；界面调用每次都查，插件自带页面只在会话不在内存时查。
 type SessionLookup interface {
 	LookupSession(ctx context.Context, conversationID string) (Session, bool, error)
 }
@@ -245,6 +259,8 @@ type Options struct {
 	Pages                      Pages
 	Secrets                    pluginhost.SecretStore
 	SessionLookup              SessionLookup
+	Calls                      CallHost
+	Surfaces                   Surfaces
 	LocalDeviceFingerprint     string
 	MaxResultBytes             int
 	MaxSkillsInstructionsBytes int

@@ -14,7 +14,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
@@ -141,6 +140,7 @@ type PluginToolView struct {
 	Description string `json:"description,omitempty"`
 	ReadOnly    bool   `json:"readOnly,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
+	HoldOpen    bool   `json:"holdOpen,omitempty"`
 }
 
 type PluginDeviceStateView struct {
@@ -528,7 +528,6 @@ type PluginSvc interface {
 	RegisterChatPort(chat ChatPort)
 	SetGatewayBaseURL(baseURL string)
 	MCPHandler() http.Handler
-	BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec
 	ShouldPublishSessionEvents(ctx context.Context, sess *chat_entity.Session) bool
 	PublishSessionEvent(ctx context.Context, sess *chat_entity.Session, ev pluginevents.Event)
 	NotePluginTurn(conversationID, pluginSyncID, externalID string) func()
@@ -574,6 +573,11 @@ type PluginSvc interface {
 	CheckUpdates(ctx context.Context)
 
 	CallPluginPage(ctx context.Context, req CallPluginPageInput) (*CallPluginPageResult, error)
+	AttachPluginCallPage() string
+	OpenPluginCall(in OpenPluginCallInput, emit func(event string, payload PluginCallEvent)) (*OpenPluginCallResult, error)
+	SendPluginCall(callID string, msg plugingate.CallMessage) error
+	AckPluginCall(callID string, seq int64)
+	CancelPluginCall(callID string, uiClosed bool)
 }
 
 var (

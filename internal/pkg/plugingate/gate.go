@@ -158,6 +158,9 @@ type Gate struct {
 	pages                      Pages
 	secrets                    pluginhost.SecretStore
 	sessionLookup              SessionLookup
+	surfaces                   Surfaces
+	callHost                   CallHost
+	calls                      callTable
 	localDeviceFingerprint     string
 	maxResultBytes             int
 	maxSkillsInstructionsBytes int
@@ -190,6 +193,8 @@ func New(opts Options) *Gate {
 		pages:                      opts.Pages,
 		secrets:                    opts.Secrets,
 		sessionLookup:              opts.SessionLookup,
+		surfaces:                   opts.Surfaces,
+		callHost:                   opts.Calls,
 		localDeviceFingerprint:     strings.TrimSpace(opts.LocalDeviceFingerprint),
 		maxResultBytes:             maxResult,
 		maxSkillsInstructionsBytes: maxSkills,

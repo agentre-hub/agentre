@@ -80,10 +80,10 @@ func TestDefectL_LivePagesBoundedAndDroppedWhenPersisted(t *testing.T) {
 		PluginSyncID: "plg-l",
 		CallID:       "call-persisted",
 	})
-	owner, found, err := svc.lookupStoredPagePlugin(context.Background(), "conv-l", "call-persisted")
+	owner, found, err := svc.lookupStoredPage(context.Background(), "conv-l", "call-persisted")
 	require.NoError(t, err)
 	require.True(t, found)
-	assert.Equal(t, "plg-l", owner)
+	assert.Equal(t, "plg-l", owner.pluginSyncID)
 
 	svc.livePagesMu.RLock()
 	_, stillInLive := svc.livePages[pageCallKey{conversationID: "conv-l", callID: "call-persisted"}]

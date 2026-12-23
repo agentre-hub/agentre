@@ -19,11 +19,14 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost/pluginhosttest"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 const callPluginID = "p-calls"
+
+type callPluginArgs = pluginhosttest.CallArgs
 
 var testCallLimits = CallLimits{
 	ArgsBytes:      1 << 20,
@@ -41,7 +44,7 @@ type callEnv struct {
 	def      func(version string) Definition
 	srv      *httptest.Server
 	handler  *swapHandler
-	plugins  []*callPlugin
+	plugins  []*pluginhosttest.CallPlugin
 }
 
 // swapHandler 让测试替换 HTTP 插件服务（模拟忘记会话）或在请求到达前插手。
@@ -75,7 +78,7 @@ func (s *swapHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // newHandler 换上一个全新的插件服务，等同于服务重启后忘记了原有会话。
 func (e *callEnv) newHandler() http.Handler {
-	plugin, srv := newCallPlugin(e.stateDir)
+	plugin, srv := pluginhosttest.NewCallPlugin(e.stateDir)
 	e.plugins = append(e.plugins, plugin)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 }
@@ -88,7 +91,7 @@ func newCallEnv(t *testing.T, transport string, resident bool) *callEnv {
 		env.srv = httptest.NewServer(env.handler)
 		t.Cleanup(func() {
 			for _, plugin := range env.plugins {
-				close(plugin.quit)
+				plugin.Stop()
 			}
 			env.srv.CloseClientConnections()
 			env.srv.Close()
@@ -335,7 +338,7 @@ func TestOpenCall_GivenTheResultFollowsImmediately_ThenEveryMessageStillComesFir
 				t.Fatalf("round %d: %d messages, end %+v", round, len(msgs), end)
 			}
 			for i, m := range msgs {
-				if m != numbered(i, 64) {
+				if m != pluginhosttest.Numbered(i, 64) {
 					t.Fatalf("round %d: message %d = %q", round, i, m)
 				}
 			}
@@ -364,7 +367,7 @@ func TestOpenCall_GivenACallerThatStopsReading_ThenThePluginPausesAndOthersGoOn(
 				if got := env.noteCount("sent-k"); got != tc.want {
 					t.Fatalf("plugin sent %d messages without receipts, want %d", got, tc.want)
 				}
-				if got := nextMessage(t, c); got != numbered(0, tc.size) {
+				if got := nextMessage(t, c); got != pluginhosttest.Numbered(0, tc.size) {
 					t.Fatalf("first message = %.20q", got)
 				}
 				waitForCondition(t, 10*time.Second, "one receipt to let one more through", func() bool {
@@ -433,6 +436,54 @@ func TestOpenCall_GivenCancel_ThenBothSidesLearnTheReason(t *testing.T) {
 		wantEnd(t, end, CallEndCanceled)
 		env.waitNote(t, "canceled-b")
 		assertNoCallGoroutines(t)
+	})
+}
+
+func TestOpenCall_GivenTheCallerEndsItForAReason_ThenBothSidesLearnThatReason(t *testing.T) {
+	onBothTransports(t, func(t *testing.T, env *callEnv) {
+		c := env.open(t, "live", callPluginArgs{Mode: "echo", Key: "off"})
+		env.waitNote(t, "ready-off")
+		if _, ended := c.Outcome(); ended {
+			t.Fatal("an open call reports an outcome")
+		}
+		c.End(CallEndToolOff)
+		c.End(CallEndUIClosed)
+		select {
+		case <-c.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatal("the call did not end")
+		}
+		if end, ended := c.Outcome(); !ended || end.Reason != CallEndToolOff {
+			t.Fatalf("outcome = %+v, %v", end, ended)
+		}
+		_, end := drain(t, c)
+		wantEnd(t, end, CallEndToolOff)
+		if got := env.waitNote(t, "end-off"); got != string(CallEndToolOff) {
+			t.Fatalf("plugin saw end reason %q", got)
+		}
+	})
+}
+
+// 打开者按执行时那一版的工具决定放不放行；拒绝时插件什么都收不到。
+func TestOpenCall_GivenTheCallerRefusesTheTool_ThenNothingReachesThePlugin(t *testing.T) {
+	onBothTransports(t, func(t *testing.T, env *callEnv) {
+		refused := errors.New("not this one")
+		var seen Tool
+		_, err := env.h.OpenCall(testCtx(t), callPluginID, "read_only", json.RawMessage(`{"key":"no"}`), OpenCallOptions{
+			Limits: testCallLimits,
+			Admit:  func(tool Tool) error { seen = tool; return refused },
+		})
+		if !errors.Is(err, refused) {
+			t.Fatalf("err = %v", err)
+		}
+		if seen.Name != "read_only" || !seen.ReadOnly {
+			t.Fatalf("tool = %+v", seen)
+		}
+		_, end := drain(t, env.open(t, "plain", callPluginArgs{Payload: "after"}))
+		wantEnd(t, end, CallEndResult)
+		if got := env.noteCount("runs-no"); got != 0 {
+			t.Fatalf("the refused tool ran %d times", got)
+		}
 	})
 }
 
@@ -542,15 +593,15 @@ func TestOpenCall_GivenDisableOrUninstall_ThenEveryCallEndsAtOnce(t *testing.T) 
 					env.waitNote(t, "ready-h")
 					defer func() {
 						_, end := drain(t, held)
-						wantEnd(t, end, CallEndUnavailable)
-						if got := env.waitNote(t, "end-h"); got != string(CallEndUnavailable) {
+						wantEnd(t, end, CallEndDisabled)
+						if got := env.waitNote(t, "end-h"); got != string(CallEndDisabled) {
 							t.Fatalf("plugin saw end reason %q", got)
 						}
 					}()
 				}
 				env.h.Apply(tc.defs(env))
 				_, end := drain(t, ordinary)
-				wantEnd(t, end, CallEndUnavailable)
+				wantEnd(t, end, CallEndDisabled)
 			})
 		})
 	}
@@ -697,7 +748,7 @@ func TestOpenCall_GivenAReceiveToolThatHangs_ThenSendingPausesAndReceiptsStillFl
 	onBothTransports(t, func(t *testing.T, env *callEnv) {
 		c := env.open(t, "live", callPluginArgs{Mode: "stuck_receive", Count: 40, Size: 8})
 		for i := range 16 {
-			if err := c.Send(testCtx(t), numbered(i, 8)); err != nil {
+			if err := c.Send(testCtx(t), pluginhosttest.Numbered(i, 8)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -707,7 +758,7 @@ func TestOpenCall_GivenAReceiveToolThatHangs_ThenSendingPausesAndReceiptsStillFl
 			t.Fatalf("Send beyond the window = %v, want it to wait", err)
 		}
 		for i := range 40 {
-			if got := nextMessage(t, c); got != numbered(i, 8) {
+			if got := nextMessage(t, c); got != pluginhosttest.Numbered(i, 8) {
 				t.Fatalf("message %d = %q", i, got)
 			}
 		}
@@ -799,8 +850,8 @@ func TestOpenCall_GivenAPluginThatStopsReading_ThenItsProcessIsStillReplacedOrSt
 		alive int
 	}{
 		{"update", func(env *callEnv) { env.h.Apply([]Definition{env.def("2")}) }, CallEndRestarted, 1},
-		{"disable", disabled, CallEndUnavailable, 0},
-		{"uninstall", func(env *callEnv) { env.h.Apply(nil) }, CallEndUnavailable, 0},
+		{"disable", disabled, CallEndDisabled, 0},
+		{"uninstall", func(env *callEnv) { env.h.Apply(nil) }, CallEndDisabled, 0},
 		{"host close", func(env *callEnv) { _ = env.h.Close(context.Background()) }, CallEndUnavailable, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

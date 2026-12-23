@@ -161,6 +161,8 @@ type Service struct {
 	livePagesOrder *list.List
 	livePagesElems map[pageCallKey]*list.Element
 
+	calls callStreams
+
 	oauthMu      sync.Mutex
 	oauthServers map[string]*http.Server
 }
@@ -596,6 +598,7 @@ func (s *Service) Close(ctx context.Context) error {
 		s.bgMu.Lock()
 		s.bgClosed = true
 		s.bgMu.Unlock()
+		s.endCallStreams()
 		s.bgCancel()
 		s.closeAllOAuthServers(ctx)
 		if s.publisher != nil {
@@ -791,6 +794,7 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 	s.runningDefs = running
 
 	s.host.Apply(defs)
+	s.gate.EndRevokedCalls(ctx)
 	s.pruneFetchStates(activeSyncIDs, fetchNeeded)
 	s.sweepLeftovers(ctx, activeSyncIDs, activeKeys)
 	s.markInitialApplyDone()

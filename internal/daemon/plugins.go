@@ -327,6 +327,8 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		Pages:                  &daemonPluginPages{ctl: opts.Ctl},
 		Secrets:                dp.secrets,
 		SessionLookup:          &daemonSessionLookup{db: opts.DB},
+		Calls:                  dp.host,
+		Surfaces:               &daemonSurfaces{state: opts.State, snapshot: opts.Snapshot},
 		LocalDeviceFingerprint: dp.selfFingerprint,
 	})
 	if opts.GatewayURL != nil {
@@ -684,6 +686,7 @@ func (dp *daemonPlugins) ReconcileSnapshot(ctx context.Context) {
 	dp.mu.Unlock()
 
 	dp.host.Apply(defs)
+	dp.gate.EndRevokedCalls(ctx)
 	// 先让宿主停掉已卸载的插件再清文件,否则会从还在跑的进程脚下删目录。
 	dp.sweepLeftovers(activeIDs, activeKeys)
 
@@ -1643,6 +1646,26 @@ func (g *daemonPluginGrants) Get(_ context.Context, syncID string) (plugingate.P
 		sp = g.dp.applyLocalOverlay(sp)
 	}
 	return snapshotToPluginGrant(sp), true, nil
+}
+
+// daemonSurfaces 给出账号里已启用的插件；同一项内容只由一个插件接管由 server 保证。
+type daemonSurfaces struct {
+	state    *state.State
+	snapshot pluginSnapshotSource
+}
+
+func (s *daemonSurfaces) SurfacePlugins(context.Context) ([]plugingate.SurfacePlugin, error) {
+	if s.state == nil || !s.state.IsLoggedIn() || s.snapshot == nil {
+		return nil, nil
+	}
+	plugins, _ := s.snapshot.Plugins()
+	out := make([]plugingate.SurfacePlugin, 0, len(plugins))
+	for _, sp := range plugins {
+		if sp.Enabled {
+			out = append(out, plugingate.SurfacePlugin{SyncID: sp.SyncID, UI: sp.Manifest.UI})
+		}
+	}
+	return out, nil
 }
 
 func snapshotPluginRevision(sp syncwire.SnapshotPlugin) string {

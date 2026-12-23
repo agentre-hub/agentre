@@ -116,14 +116,14 @@ func TestDefectA_FirstTurnAfterBootWaitsForInitialApply(t *testing.T) {
 
 	doneCh := make(chan int, 1)
 	go func() {
-		specs := svc.BuildTurnMCP(context.Background(), &agent_entity.Agent{ID: 1, SyncID: "ag-boot-a"}, 0)
+		specs := turnSpecs(svc, &agent_entity.Agent{ID: 1, SyncID: "ag-boot-a"}, nil)
 		doneCh <- len(specs)
 	}()
 
-	// 在初始 ApplyFromRepo 释放前，BuildTurnMCP 应仍在等待而不会提前拍下空快照
+	// 在初始 ApplyFromRepo 释放前，BuildTurnPlugins 应仍在等待而不会提前拍下空快照
 	select {
 	case n := <-doneCh:
-		t.Fatalf("BuildTurnMCP 在初始 ApplyFromRepo 完成前提前返回了 (specs=%d)", n)
+		t.Fatalf("BuildTurnPlugins 在初始 ApplyFromRepo 完成前提前返回了 (specs=%d)", n)
 	case <-time.After(80 * time.Millisecond):
 	}
 
@@ -133,7 +133,7 @@ func TestDefectA_FirstTurnAfterBootWaitsForInitialApply(t *testing.T) {
 	case n := <-doneCh:
 		assert.Greater(t, n, 0, "释放初始 ApplyFromRepo 后首轮应注入插件工具")
 	case <-time.After(3 * time.Second):
-		t.Fatal("BuildTurnMCP 超时未返回")
+		t.Fatal("BuildTurnPlugins 超时未返回")
 	}
 }
 

@@ -589,7 +589,7 @@ func TestDefectC_AccountDevicesOnlineCacheAndRouter(t *testing.T) {
 	assert.Equal(t, int32(1), acctDevs.calls.Load())
 
 	// 2. TTL 内再次查询走缓存不发网络请求；且 gateRouterAdapter.Status 能识别另一台桌面在线并暴露工具
-	specs := svc.BuildTurnMCP(context.Background(), &agent_entity.Agent{ID: 1, SyncID: "ag-c"}, 0)
+	specs := turnSpecs(svc, &agent_entity.Agent{ID: 1, SyncID: "ag-c"}, nil)
 	require.NotEmpty(t, specs, "固定在另一台在线桌面上的插件工具应可注入会话")
 	assert.Equal(t, int32(1), acctDevs.calls.Load(), "缓存 TTL 内不应重复请求 AccountDevicesPort")
 

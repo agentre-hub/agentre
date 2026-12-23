@@ -32,6 +32,8 @@ func (s *Service) initGate() {
 		Approver:               &gateApproverAdapter{svc: s},
 		Persist:                &gatePersistAdapter{svc: s},
 		Router:                 &gateRouterAdapter{svc: s},
+		Calls:                  s.host,
+		Surfaces:               &gateSurfacesAdapter{svc: s},
 		Pages:                  &gatePagesAdapter{svc: s},
 		Secrets:                s.secretStore,
 		SessionLookup:          &gateSessionLookupAdapter{svc: s},
@@ -98,25 +100,6 @@ func (s *Service) BuildTurnPlugins(ctx context.Context, in TurnPluginInput) ([]a
 		}
 	}
 	return specs, skillsPrompt
-}
-
-// BuildTurnMCP 保留按 (agent, sessionID) 请求插件 MCP 服务的入口（供单测与既有调用方使用）。
-func (s *Service) BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec {
-	var sess *chat_entity.Session
-	if s != nil && s.sessionsRepo != nil && sessionID > 0 {
-		if found, err := s.sessionsRepo.Find(ctx, sessionID); err == nil {
-			sess = found
-		}
-	}
-	specs, _ := s.BuildTurnPlugins(ctx, TurnPluginInput{
-		Agent:   a,
-		Session: sess,
-		Capabilities: capability.Capabilities{Set: map[capability.Capability]bool{
-			capability.CapMCPTools:                 true,
-			capability.CapPluginSkillsSystemPrompt: true,
-		}},
-	})
-	return specs
 }
 
 // filterUnnoticedForSession 确保每个会话里每个插件的不可用提示最多落一次（跨多轮与重启）：
@@ -363,36 +346,19 @@ func (s *Service) callPluginPage(ctx context.Context, req CallPluginPageInput, a
 		return nil, pluginrpc.ErrInvalidParams.WithMessage("conversation_id, call_id and tool are required")
 	}
 
-	var sess *chat_entity.Session
-	if s.sessionsRepo != nil {
-		found, err := s.sessionsRepo.FindByConversationID(ctx, convID)
-		if err != nil {
+	var (
+		target   string
+		recorded bool
+		err      error
+	)
+	if allowForward {
+		if target, recorded, err = s.callTarget(ctx, convID, req.DeviceFingerprint); err != nil {
 			return nil, err
 		}
-		sess = found
 	}
-
-	if allowForward {
-		// 1. 本机有该会话记录，但会话执行端是已登录账号的 agentred（与 ShouldInjectPluginsForSession 同口径）：
-		//    先校对本机已落库的 plugin_page 块归属，再转发给执行端由其闸门放行。
-		if sess != nil && !s.ShouldInjectPluginsForSession(ctx, sess) {
-			actualPlugin, found, err := s.lookupStoredPagePlugin(ctx, convID, callID)
-			if err != nil {
-				return nil, err
-			}
-			if !found || actualPlugin == "" {
-				return nil, ErrPageCallMismatch.WithMessage("plugin page block not found for call_id")
-			}
-			if claimedPlugin != "" && claimedPlugin != actualPlugin {
-				return nil, ErrPageCallMismatch.WithMessage("plugin_sync_id does not match stored plugin_page block")
-			}
-			targetFP := strings.TrimSpace(string(sess.ExecDeviceFingerprint))
-			return s.forwardPluginPageCall(ctx, targetFP, convID, actualPlugin, callID, tool, req.Arguments)
-		}
-		// 2. 会话不属于本机且调用方指定了远端设备指纹：直接转发给该设备校验并执行。
-		if sess == nil && strings.TrimSpace(req.DeviceFingerprint) != "" && !s.isLocalDevice(req.DeviceFingerprint) {
-			return s.forwardPluginPageCall(ctx, strings.TrimSpace(req.DeviceFingerprint), convID, claimedPlugin, callID, tool, req.Arguments)
-		}
+	// 会话不在本机：没有转录可核对，由那台设备校验并执行。
+	if target != "" && !recorded {
+		return s.forwardPluginPageCall(ctx, target, convID, claimedPlugin, callID, tool, req.Arguments)
 	}
 
 	storedPage, found, err := s.lookupStoredPage(ctx, convID, callID)
@@ -405,6 +371,10 @@ func (s *Service) callPluginPage(ctx context.Context, req CallPluginPageInput, a
 	actualPlugin := storedPage.pluginSyncID
 	if claimedPlugin != "" && claimedPlugin != actualPlugin {
 		return nil, ErrPageCallMismatch.WithMessage("plugin_sync_id does not match stored plugin_page block")
+	}
+
+	if target != "" {
+		return s.forwardPluginPageCall(ctx, target, convID, actualPlugin, callID, tool, req.Arguments)
 	}
 
 	s.gate.RegisterPageCallWithVersion(convID, callID, actualPlugin, storedPage.pluginVersion)
@@ -455,11 +425,6 @@ func (s *Service) forwardPluginPageCall(
 type livePageMeta struct {
 	pluginSyncID  string
 	pluginVersion string
-}
-
-func (s *Service) lookupStoredPagePlugin(ctx context.Context, conversationID, callID string) (string, bool, error) {
-	meta, found, err := s.lookupStoredPage(ctx, conversationID, callID)
-	return meta.pluginSyncID, found, err
 }
 
 func (s *Service) lookupStoredPage(ctx context.Context, conversationID, callID string) (livePageMeta, bool, error) {
@@ -687,6 +652,7 @@ func (a *gateSessionLookupAdapter) LookupSession(ctx context.Context, conversati
 		SessionID:          sess.ID,
 		ConversationID:     sess.ConversationID,
 		BackendSupportsMCP: true,
+		ReadOnly:           !sess.IsActive(),
 	}, true, nil
 }
 
@@ -798,6 +764,12 @@ func (a *gateRouterAdapter) Call(ctx context.Context, fingerprint string, req pl
 	}, nil
 }
 
+// OpenCall 把界面调用交给插件固定的那台设备。设备协议还没有这个调用，一律当作够不着；接上时只改这里。
+func (a *gateRouterAdapter) OpenCall(ctx context.Context, fingerprint string, req plugingate.RouteOpenCallRequest) (plugingate.Call, error) {
+	st, _ := a.Status(ctx, fingerprint, req.PluginSyncID)
+	return nil, &plugingate.DeviceOfflineError{Fingerprint: fingerprint, DeviceName: st.DeviceName}
+}
+
 func devicePluginToHostStatus(dp syncwire.DevicePlugin) pluginhost.Status {
 	tools := make([]pluginhost.Tool, len(dp.Tools))
 	for i, tl := range dp.Tools {
@@ -807,6 +779,7 @@ func devicePluginToHostStatus(dp syncwire.DevicePlugin) pluginhost.Status {
 			Description: tl.Description,
 			ReadOnly:    tl.ReadOnly,
 			Hidden:      tl.Hidden,
+			HoldOpen:    tl.HoldOpen,
 		}
 	}
 	return pluginhost.Status{

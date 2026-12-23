@@ -82,11 +82,11 @@ func (e *pluginEntry) abandonConnectLocked() {
 	e.fingerprint = ""
 }
 
-// stopOpenCallsLocked 立即结束经界面打开的调用，包括正在排空、等待重启的那一代连接上的。
+// stopOpenCallsLocked 在插件被停用或卸载时立即结束经界面打开的调用，包括正在排空、等待重启的那一代连接上的。
 func (e *pluginEntry) stopOpenCallsLocked(reason string) {
 	for _, cg := range []*connGroup{e.active, e.drainingCG} {
 		if cg != nil {
-			cg.openCalls.retire(retireStop, reason)
+			cg.openCalls.retire(retireDisable, reason)
 		}
 	}
 }

@@ -219,6 +219,8 @@ type fakeRouter struct {
 	statuses map[string]RemotePluginStatus // fp+"|"+syncID
 	callFn   func(ctx context.Context, fp string, req RouteCallRequest) (*RouteCallResult, error)
 	calls    []RouteCallRequest
+	openFn   func(ctx context.Context, fp string, req RouteOpenCallRequest) (Call, error)
+	opened   []RouteOpenCallRequest
 }
 
 func newFakeRouter() *fakeRouter {
@@ -244,6 +246,17 @@ func (r *fakeRouter) Call(ctx context.Context, fp string, req RouteCallRequest) 
 			Content: []json.RawMessage{json.RawMessage(`{"type":"text","text":"remote-ok"}`)},
 		},
 	}, nil
+}
+
+func (r *fakeRouter) OpenCall(ctx context.Context, fp string, req RouteOpenCallRequest) (Call, error) {
+	r.mu.Lock()
+	r.opened = append(r.opened, req)
+	fn := r.openFn
+	r.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, fp, req)
+	}
+	return nil, &DeviceOfflineError{Fingerprint: fp}
 }
 
 type fakePages struct {

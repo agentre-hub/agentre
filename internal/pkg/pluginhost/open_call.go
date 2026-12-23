@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"unicode/utf8"
 
@@ -74,6 +75,9 @@ type CallLimits struct {
 // OpenCallOptions 是打开调用的选项。
 type OpenCallOptions struct {
 	Limits CallLimits
+	// Admit 在取得连接之后、送给插件之前，按执行时那一版的工具决定放不放行；
+	// 返回的错误原样交给 OpenCall 的调用者。nil 表示不检查。
+	Admit func(tool Tool) error
 }
 
 func (l CallLimits) validate() error {
@@ -91,6 +95,12 @@ const (
 	CallEndResult CallEndReason = "result"
 	// CallEndCanceled 表示打开者取消了调用。
 	CallEndCanceled CallEndReason = "canceled"
+	// CallEndUIClosed 表示打开它的界面已经关闭或切走。
+	CallEndUIClosed CallEndReason = "ui_closed"
+	// CallEndDisabled 表示插件被停用或卸载。
+	CallEndDisabled CallEndReason = "disabled"
+	// CallEndToolOff 表示工具被用户关闭。
+	CallEndToolOff CallEndReason = "tool_off"
 	// CallEndRestarted 表示插件因更新、改配置或重新登录而重启。
 	CallEndRestarted CallEndReason = "restarted"
 	// CallEndOverflow 表示插件不等回执继续发送，超出了打开时告知的上限。
@@ -103,7 +113,7 @@ const (
 	CallEndOutcomeUnknown CallEndReason = "outcome_unknown"
 	// CallEndPluginError 表示插件报错或违反了约定。
 	CallEndPluginError CallEndReason = "plugin_error"
-	// CallEndUnavailable 表示插件不可用：停用、卸载、宿主关闭，或没有送达插件。
+	// CallEndUnavailable 表示插件不可用：宿主关闭，或没有送达插件。
 	CallEndUnavailable CallEndReason = "unavailable"
 )
 
@@ -259,8 +269,24 @@ func (c *PluginCall) Send(ctx context.Context, message string) error {
 }
 
 // Cancel 取消调用；已经结束的不受影响。
-func (c *PluginCall) Cancel() {
-	c.finish(CallEnd{Reason: CallEndCanceled})
+func (c *PluginCall) Cancel() { c.End(CallEndCanceled) }
+
+// End 由打开者一侧结束调用，插件会得知原因；已经结束的不受影响。
+func (c *PluginCall) End(reason CallEndReason) {
+	c.finish(CallEnd{Reason: reason})
+}
+
+// Done 在调用结束时关闭；此时可能还有消息等着 Next 取走。
+func (c *PluginCall) Done() <-chan struct{} { return c.ended }
+
+// Outcome 返回调用的结束；还没有结束时第二个值为 false。
+func (c *PluginCall) Outcome() (CallEnd, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.end == nil {
+		return CallEnd{}, false
+	}
+	return *c.end, true
 }
 
 func (c *PluginCall) broadcastLocked() {
@@ -424,7 +450,7 @@ func (h *Host) OpenCall(ctx context.Context, syncID, tool string, args json.RawM
 	if err != nil {
 		return nil, err
 	}
-	run, err := h.prepareOpenCall(ctx, entry, cg, tool, argObj, opts.Limits)
+	run, err := h.prepareOpenCall(ctx, entry, cg, tool, argObj, opts)
 	if err != nil {
 		h.releaseConnGroup(entry, cg)
 		return nil, err
@@ -438,16 +464,27 @@ func (h *Host) OpenCall(ctx context.Context, syncID, tool string, args json.RawM
 	return run.call, nil
 }
 
-func (h *Host) prepareOpenCall(ctx context.Context, entry *pluginEntry, cg *connGroup, tool string, argObj any, limits CallLimits) (*openCallRun, error) {
+func (h *Host) prepareOpenCall(ctx context.Context, entry *pluginEntry, cg *connGroup, tool string, argObj any, opts OpenCallOptions) (*openCallRun, error) {
+	limits := opts.Limits
 	entry.mu.Lock()
 	route, ok := entry.routes[tool]
+	listed := slices.IndexFunc(entry.status.Tools, func(t Tool) bool { return t.Name == tool })
+	var meta Tool
+	if listed >= 0 {
+		meta = entry.status.Tools[listed]
+	}
 	receivable := false
 	for _, r := range entry.routes {
 		receivable = receivable || (r.serverName == route.serverName && r.originalName == ReceiveToolName)
 	}
 	entry.mu.Unlock()
-	if !ok || isHostOnlyTool(route.originalName) {
+	if !ok || listed < 0 || isHostOnlyTool(route.originalName) {
 		return nil, fmt.Errorf("%w: %s", ErrToolNotFound, tool)
+	}
+	if opts.Admit != nil {
+		if err := opts.Admit(meta); err != nil {
+			return nil, err
+		}
 	}
 	unavailable := func(reason string) error {
 		return &UnavailableError{SyncID: entry.syncID, State: entry.snapshotStatus().State, Reason: reason}
