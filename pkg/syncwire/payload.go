@@ -690,6 +690,9 @@ type PluginPayload struct {
 }
 
 // PluginSourceRef 描述插件的安装来源；跨机引用市场来源用 SourceSyncID。
+//
+// SHA256 是 index 来源的归档校验值。git 来源只有随程序附带的版本带它，是那个版本的内容哈希（见
+// pluginspec/bundled）；此时没有 Commit 表示这个版本还没有在来源里发布，联网取不到。
 type PluginSourceRef struct {
 	Type         string `json:"type"`
 	URL          string `json:"url,omitempty"`

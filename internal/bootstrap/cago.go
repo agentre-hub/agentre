@@ -194,6 +194,7 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	memory_repo.RegisterMemory(memory_repo.NewMemory())
 	plugin_repo.RegisterPlugin(plugin_repo.NewPlugin())
 	plugin_repo.RegisterPluginSource(plugin_repo.NewPluginSource())
+	plugin_repo.RegisterPreinstall(plugin_repo.NewPreinstall())
 	app_repo.RegisterWebApp(app_repo.NewWebApp())
 	app_repo.RegisterDeviceApp(app_repo.NewDeviceApp())
 	app_repo.RegisterAppSession(app_repo.NewAppSession())

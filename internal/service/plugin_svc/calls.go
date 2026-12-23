@@ -169,15 +169,11 @@ func (s *Service) surfacePlugins(ctx context.Context) ([]*plugin_entity.Plugin, 
 	return append(local, regular...), nil
 }
 
-func effectiveClaims(rows []*plugin_entity.Plugin) map[string][]syncwire.PluginUIClaim {
-	return plugingate.EffectiveSurfaceClaims(toSurfacePlugins(rows))
-}
-
-func toSurfacePlugins(rows []*plugin_entity.Plugin) []plugingate.SurfacePlugin {
+func (s *Service) toSurfacePlugins(rows []*plugin_entity.Plugin) []plugingate.SurfacePlugin {
 	out := make([]plugingate.SurfacePlugin, 0, len(rows))
 	for _, row := range rows {
-		manifest, _ := row.GetManifest()
-		out = append(out, plugingate.SurfacePlugin{SyncID: row.SyncID, UI: manifest.UI})
+		_, ui := s.surfaceUI(row)
+		out = append(out, plugingate.SurfacePlugin{SyncID: row.SyncID, UI: ui})
 	}
 	return out
 }
@@ -186,7 +182,7 @@ type gateSurfacesAdapter struct{ svc *Service }
 
 func (a *gateSurfacesAdapter) SurfacePlugins(ctx context.Context) ([]plugingate.SurfacePlugin, error) {
 	rows, err := a.svc.surfacePlugins(ctx)
-	return toSurfacePlugins(rows), err
+	return a.svc.toSurfacePlugins(rows), err
 }
 
 // callStreams 是窗口上打开的调用。

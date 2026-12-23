@@ -59,6 +59,15 @@ func (c *uiFileCache) read(file syncwire.PluginUIFile) ([]byte, bool) {
 	return data, true
 }
 
+// has 报告缓存里有没有这个文件，只看大小；内容在 read 时核对。
+func (c *uiFileCache) has(file syncwire.PluginUIFile) bool {
+	if c.dir == "" {
+		return false
+	}
+	info, err := os.Stat(c.path(file))
+	return err == nil && info.Mode().IsRegular() && info.Size() == file.Size
+}
+
 // fetch 用 get 取回文件，核对后存下。同一内容同时只取一次；内容不符时不存，返回
 // pluginspec.ErrContentMismatch。
 func (c *uiFileCache) fetch(ctx context.Context, file syncwire.PluginUIFile, get func() ([]byte, error)) ([]byte, error) {
@@ -141,7 +150,7 @@ func (c *uiFileCache) sweep(rows []*plugin_entity.Plugin, now time.Time) {
 }
 
 // readInstalledUIFile 读一个非本地目录插件的界面文件：先用本机已有的（缓存，其次是下载过的插件
-// 目录），再凭账号向 server 取，最后才回到插件来源。同步来的插件在来源不可达时也因此能显示。
+// 目录与附带的文件），再凭账号向 server 取，最后才回到插件来源。同步来的插件在来源不可达时也因此能显示。
 func (s *Service) readInstalledUIFile(
 	ctx context.Context, row *plugin_entity.Plugin, src plugin_entity.Source, file syncwire.PluginUIFile,
 ) ([]byte, error) {
@@ -154,27 +163,19 @@ func (s *Service) readInstalledUIFile(
 		}
 	}
 
-	var fromServer error
-	if s.accountSync != nil {
-		if account, err := s.accountSync.CurrentAccount(ctx); err != nil {
-			fromServer = err
-		} else if account != 0 {
-			data, err := s.uiFiles.fetch(ctx, file, func() ([]byte, error) {
-				return s.accountPlugins.GetPluginFile(ctx, strings.ToLower(file.SHA256), file.Size)
-			})
-			if err == nil {
-				return data, nil
-			}
-			fromServer = accountError(err)
-			logger.Ctx(ctx).Warn("plugin_svc.readInstalledUIFile: account server did not provide the UI file",
-				zap.String("pluginSyncId", row.SyncID), zap.String("sha256", file.SHA256),
-				zap.String("reasonCode", ReasonCodeOf(fromServer)))
+	if read, ok := s.bundledUIFile(row.Key, src, file.SHA256); ok {
+		if data, err := read(); err == nil {
+			return data, nil
 		}
+	}
+
+	data, signedIn, fromServer := s.uiFileFromAccount(ctx, row, file)
+	if signedIn && fromServer == nil {
+		return data, nil
 	}
 
 	dir, err := s.resolvePluginDir(ctx, row, src)
 	if err == nil {
-		var data []byte
 		if data, err = pluginspec.ReadUIFile(dir, file); err == nil {
 			return data, nil
 		}
@@ -183,4 +184,28 @@ func (s *Service) readInstalledUIFile(
 		return nil, fromServer
 	}
 	return nil, err
+}
+
+// uiFileFromAccount 凭账号向 server 取一个界面文件并存进缓存；没有登录时 signedIn 为 false。
+func (s *Service) uiFileFromAccount(
+	ctx context.Context, row *plugin_entity.Plugin, file syncwire.PluginUIFile,
+) (data []byte, signedIn bool, err error) {
+	if s.accountSync == nil {
+		return nil, false, nil
+	}
+	account, err := s.accountSync.CurrentAccount(ctx)
+	if err != nil || account == 0 {
+		return nil, false, err
+	}
+	data, err = s.uiFiles.fetch(ctx, file, func() ([]byte, error) {
+		return s.accountPlugins.GetPluginFile(ctx, strings.ToLower(file.SHA256), file.Size)
+	})
+	if err == nil {
+		return data, true, nil
+	}
+	err = accountError(err)
+	logger.Ctx(ctx).Warn("plugin_svc.uiFileFromAccount: account server did not provide the UI file",
+		zap.String("pluginSyncId", row.SyncID), zap.String("sha256", file.SHA256),
+		zap.String("reasonCode", ReasonCodeOf(err)))
+	return nil, true, err
 }

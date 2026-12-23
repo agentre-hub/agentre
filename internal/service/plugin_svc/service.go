@@ -31,6 +31,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -63,6 +64,8 @@ func (realSyncNotifier) NotifyConfigChanged(kinds ...string) {
 type Service struct {
 	pluginsRepo    plugin_repo.PluginRepo
 	sourcesRepo    plugin_repo.PluginSourceRepo
+	bundled        []bundled.Plugin
+	preinstalls    plugin_repo.PreinstallRepo
 	agentsRepo     agent_repo.AgentRepo
 	sessionsRepo   SessionRepoPort
 	messagesRepo   MessageRepoPort
@@ -121,6 +124,7 @@ type Service struct {
 	fetchMu     sync.Mutex
 	fetches     map[string]*pluginFetchState
 	fetchedDirs map[string]cachedFetchedDir
+	chosenUI    map[string]bool // 正在从账号 server 取界面文件的插件，见 fetchChosenUI
 	// runningDefs 是上次下发给宿主的、带文件目录的定义；新版还在下载时用它让旧版继续跑。由 applyMu 保护。
 	runningDefs map[string]pluginhost.Definition
 
@@ -189,9 +193,11 @@ type pluginFetchState struct {
 	missingCmd string
 	// oldVersionRunning：新版文件还没到手，宿主仍跑着上一版；此时状态以宿主为准，不报「启动中 / 失败」。
 	oldVersionRunning bool
-	attempts          int
-	nextRetry         time.Time
-	doneCh            chan struct{}
+	// standIn：顶着的是附带的版本。取不到选定的版本此时是正常状态，不当成更新失败告知。
+	standIn   bool
+	attempts  int
+	nextRetry time.Time
+	doneCh    chan struct{}
 }
 
 type cachedFetchedDir struct {
@@ -303,6 +309,8 @@ func New(deps Deps) *Service {
 	s := &Service{
 		pluginsRepo:             deps.Plugins,
 		sourcesRepo:             deps.Sources,
+		bundled:                 deps.Bundled,
+		preinstalls:             deps.Preinstalls,
 		agentsRepo:              deps.Agents,
 		sessionsRepo:            deps.Sessions,
 		messagesRepo:            deps.Messages,
@@ -343,6 +351,7 @@ func New(deps Deps) *Service {
 		fetchSem:                make(chan struct{}, defaultFetchConcurrency),
 		fetches:                 make(map[string]*pluginFetchState),
 		fetchedDirs:             make(map[string]cachedFetchedDir),
+		chosenUI:                make(map[string]bool),
 		runningDefs:             make(map[string]pluginhost.Definition),
 		lastStates:              make(map[string]pluginhost.State),
 		pendingToolPrune:        make(map[string]string),
@@ -492,6 +501,9 @@ func (s *Service) Start(ctx context.Context) {
 			if ctx != nil && ctx.Err() != nil {
 				return
 			}
+			if err := s.preinstallBundled(runCtx); err != nil {
+				logger.Ctx(runCtx).Warn("plugin_svc.Start: preinstall bundled plugins failed, retrying on next start", zap.Error(err))
+			}
 			if err := s.ApplyFromRepo(runCtx); err != nil {
 				logger.Ctx(runCtx).Warn("plugin_svc.Start: initial apply failed", zap.Error(err))
 			}
@@ -500,6 +512,12 @@ func (s *Service) Start(ctx context.Context) {
 		}
 
 		s.spawnBG(func() {
+			// 预装会决定第一次检查更新的时间。
+			select {
+			case <-s.bgCtx.Done():
+				return
+			case <-s.initialApplyDone:
+			}
 			lastCheck := s.readLastUpdateCheck()
 			firstWait := s.initialUpdateCheckDelay
 			if !lastCheck.IsZero() {
@@ -787,15 +805,23 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 
 		def, needsFetch, storeSrc := s.buildHostDefinitionLocal(row, manifest)
 		if needsFetch {
-			fetchNeeded[row.SyncID] = struct{}{}
 			src, _ := row.GetSource()
 			old, hasOld := s.runningDefs[row.SyncID]
+			spare, hasSpare := s.bundledFiles(row.Key, src, false)
+			if !hasOld && hasSpare {
+				old, hasOld = standInDefinition(def, spare), true
+			}
 			if hasOld {
 				old.Config = def.Config
 				defs = append(defs, old)
 				running[row.SyncID] = old
 			}
-			s.scheduleBackgroundFetch(row.SyncID, row.Key, pluginSourceKey(src), storeSrc, hasOld)
+			if hasSpare && !storeSrc.Published() {
+				s.clearFetchState(row.SyncID)
+				continue
+			}
+			fetchNeeded[row.SyncID] = struct{}{}
+			s.scheduleBackgroundFetch(row.SyncID, row.Key, pluginSourceKey(src), storeSrc, hasOld, hasSpare && old.Dir == spare.Dir)
 			continue
 		}
 		s.clearFetchState(row.SyncID)
@@ -811,6 +837,11 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 	s.pruneFetchStates(activeSyncIDs, fetchNeeded)
 	s.sweepLeftovers(ctx, activeSyncIDs, activeKeys)
 	s.uiFiles.sweep(rows, s.now())
+	for _, row := range rows {
+		if row != nil {
+			s.fetchChosenUI(row)
+		}
+	}
 	s.markInitialApplyDone()
 	return nil
 }
@@ -947,6 +978,9 @@ func pluginSourceKey(src plugin_entity.Source) string {
 }
 
 func (s *Service) lookupCachedPluginFiles(row *plugin_entity.Plugin, src plugin_entity.Source) (string, *pluginspec.Plugin, bool) {
+	if fetched, ok := s.bundledFiles(row.Key, src, true); ok {
+		return fetched.Dir, fetched.Plugin, true
+	}
 	srcKey := pluginSourceKey(src)
 	s.fetchMu.Lock()
 	if cached, ok := s.fetchedDirs[row.SyncID]; ok && cached.sourceKey == srcKey && cached.dir != "" && cached.plugin != nil {
@@ -963,30 +997,23 @@ func (s *Service) lookupCachedPluginFiles(row *plugin_entity.Plugin, src plugin_
 		return "", nil, false
 	}
 
-	var rev string
-	switch src.Type {
-	case syncwire.PluginSourceGit:
-		rev = strings.ToLower(strings.TrimSpace(src.Commit))
-	case syncwire.PluginSourceIndex:
-		rev = strings.ToLower(strings.TrimSpace(src.SHA256))
+	revisions := pluginstore.Source{Type: src.Type, Commit: src.Commit, SHA256: src.SHA256}.LocalRevisions()
+	for _, rev := range revisions {
+		dest := filepath.Join(root, row.Key, rev)
+		if info, err := os.Stat(dest); err != nil || !info.IsDir() {
+			continue
+		}
+		if p, _, err := pluginspec.ParsePlugin(dest); err == nil && p != nil {
+			s.fetchMu.Lock()
+			s.fetchedDirs[row.SyncID] = cachedFetchedDir{sourceKey: srcKey, dir: dest, plugin: p}
+			s.fetchMu.Unlock()
+			return dest, p, true
+		}
 	}
-	if rev == "" {
-		return "", nil, false
-	}
-
-	dest := filepath.Join(root, row.Key, rev)
-	info, err := os.Stat(dest)
-	if err != nil || !info.IsDir() {
-		return "", nil, false
-	}
-	p, _, err := pluginspec.ParsePlugin(dest)
-	if err != nil || p == nil {
-		return "", nil, false
-	}
-	return dest, p, true
+	return "", nil, false
 }
 
-func (s *Service) scheduleBackgroundFetch(syncID, pluginKey, srcKey string, storeSrc pluginstore.Source, oldVersionRunning bool) {
+func (s *Service) scheduleBackgroundFetch(syncID, pluginKey, srcKey string, storeSrc pluginstore.Source, oldVersionRunning, standIn bool) {
 	now := s.now()
 
 	s.fetchMu.Lock()
@@ -1013,6 +1040,7 @@ func (s *Service) scheduleBackgroundFetch(syncID, pluginKey, srcKey string, stor
 		doneCh:    doneCh,
 
 		oldVersionRunning: oldVersionRunning,
+		standIn:           standIn,
 	}
 	s.fetches[syncID] = st
 	s.fetchMu.Unlock()
@@ -1272,7 +1300,7 @@ func (s *Service) getUpdateFailureState(syncID string) *pluginFetchState {
 	s.fetchMu.Lock()
 	defer s.fetchMu.Unlock()
 	st := s.fetches[syncID]
-	if st == nil || !st.oldVersionRunning || st.status != fetchStatusFailed {
+	if st == nil || !st.oldVersionRunning || st.standIn || st.status != fetchStatusFailed {
 		return nil
 	}
 	cp := *st

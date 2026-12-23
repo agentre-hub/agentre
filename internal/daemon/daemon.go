@@ -65,6 +65,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -1089,6 +1090,7 @@ func New(opts Options) (*Daemon, error) {
 		GatewayURL:      d.gateway.URL,
 		RelayDialer:     pluginDialer,
 		Issuer:          d.extIssuer,
+		Bundled:         bundled.Plugins(),
 		SessionOrigin:   d.extSessionPluginOrigin,
 		AccountWriter: &pluginAccountWriter{
 			LoggedIn:    d.state.IsLoggedIn,

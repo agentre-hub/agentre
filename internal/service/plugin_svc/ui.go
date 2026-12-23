@@ -185,20 +185,27 @@ func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceVie
 	if err != nil {
 		return nil, err
 	}
-	claims := effectiveClaims(ordered)
+	versions := make([]string, len(ordered))
+	surfaces := make([]plugingate.SurfacePlugin, len(ordered))
+	for i, row := range ordered {
+		surfaces[i].SyncID = row.SyncID
+		versions[i], surfaces[i].UI = s.surfaceUI(row)
+	}
+	claims := plugingate.EffectiveSurfaceClaims(surfaces)
 	out := make([]PluginSurfaceView, 0, len(ordered))
-	for _, row := range ordered {
+	for i, row := range ordered {
 		if len(claims[row.SyncID]) == 0 {
 			continue
 		}
 		manifest, _ := row.GetManifest()
+		ui, version := surfaces[i].UI, versions[i]
 		claimViews := make([]PluginUIClaimView, 0, len(claims[row.SyncID]))
 		for _, c := range claims[row.SyncID] {
 			claimViews = append(claimViews, PluginUIClaimView{Placement: c.Placement, Name: c.Name})
 		}
 
-		assets := make(map[string]string, len(manifest.UI.Assets))
-		for _, a := range manifest.UI.Assets {
+		assets := make(map[string]string, len(ui.Assets))
+		for _, a := range ui.Assets {
 			if a.Path != "" && a.SHA256 != "" {
 				assets[a.Path] = a.SHA256
 			}
@@ -209,11 +216,11 @@ func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceVie
 		out = append(out, PluginSurfaceView{
 			SyncID:    row.SyncID,
 			Key:       row.Key,
-			Version:   row.Version,
-			EntryHash: manifest.UI.Entry.SHA256,
+			Version:   version,
+			EntryHash: ui.Entry.SHA256,
 			Claims:    claimViews,
-			Actions:   slices.Clone(manifest.UI.Actions),
-			Domains:   slices.Clone(manifest.UI.Domains),
+			Actions:   slices.Clone(ui.Actions),
+			Domains:   slices.Clone(ui.Domains),
 			Assets:    assets,
 			Config:    safeCfg,
 			LocalOnly: row.LocalOnly,
@@ -264,14 +271,17 @@ func (s *Service) ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex str
 			break
 		}
 	}
-	if !found {
-		return nil, ErrPluginNotFound.WithMessage("UI file hash not found in plugin manifest")
-	}
-
 	src, err := row.GetSource()
 	if err != nil {
 		return nil, err
 	}
+	if !found {
+		if read, ok := s.bundledUIFile(row.Key, src, sha256Hex); ok {
+			return read()
+		}
+		return nil, ErrPluginNotFound.WithMessage("UI file hash not found in plugin manifest")
+	}
+
 	if src.Type != plugin_entity.SourceDirectory {
 		return s.readInstalledUIFile(ctx, row, src, matched)
 	}

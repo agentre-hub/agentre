@@ -31,6 +31,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -303,6 +304,8 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 	svc := plugin_svc.New(plugin_svc.Deps{
 		Plugins:          plugin_repo.Plugin(),
 		Sources:          plugin_repo.PluginSource(),
+		Bundled:          bundled.Plugins(),
+		Preinstalls:      plugin_repo.Preinstall(),
 		Agents:           agent_repo.Agent(),
 		Sessions:         chat_repo.Session(),
 		Messages:         transcript_repo.Message(),

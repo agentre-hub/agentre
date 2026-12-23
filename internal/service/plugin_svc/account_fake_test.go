@@ -276,7 +276,7 @@ func (a *fakeAccount) land(ctx context.Context, syncID string, version int64, p 
 		return nil
 	}
 	row.SyncID, row.SyncVersion, row.SyncAccountID = syncID, version, a.signedIn
-	row.Key, row.Name, row.Version, row.Enabled = p.Key, p.Name, p.Version, p.Enabled
+	row.Key, row.Name, row.Version, row.Enabled, row.AutoGrant = p.Key, p.Name, p.Version, p.Enabled, p.AutoGrant
 	require.NoError(a.t, row.SetSource(p.Source))
 	require.NoError(a.t, row.SetManifest(p.Manifest))
 	require.NoError(a.t, row.SetConfig(p.Config))

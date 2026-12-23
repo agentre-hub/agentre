@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
@@ -944,7 +946,23 @@ func (s *Service) persistInstalledPlugin(
 	return s.buildPluginView(ctx, row), nil
 }
 
+// fetchLatestForPlugin 取回来源里的新版本，没有新版时返回 nil。随程序附带的插件在官方来源里可能还没有
+// 发布，离线时也照常可用：查不到只当没有新版，不报错。
 func (s *Service) fetchLatestForPlugin(ctx context.Context, row *plugin_entity.Plugin) (*pluginstore.Fetched, error) {
+	fetched, err := s.fetchLatestFromSource(ctx, row)
+	if err == nil || ctx.Err() != nil {
+		return fetched, err
+	}
+	src, _ := row.GetSource()
+	if _, ok := s.bundledFor(row.Key, src); !ok {
+		return nil, err
+	}
+	logger.Ctx(ctx).Info("plugin_svc.fetchLatestForPlugin: no newer version of a bundled plugin can be read from its source",
+		zap.String("pluginKey", row.Key), zap.Error(err))
+	return nil, nil
+}
+
+func (s *Service) fetchLatestFromSource(ctx context.Context, row *plugin_entity.Plugin) (*pluginstore.Fetched, error) {
 	src, err := row.GetSource()
 	if err != nil {
 		return nil, err

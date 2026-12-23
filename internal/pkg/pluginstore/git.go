@@ -42,12 +42,16 @@ func (s *Store) fetchGit(ctx context.Context, src Source) (Fetched, error) {
 		}
 	}
 
-	// 已知 id 与提交且目标目录已落盘时直接复用，不触发任何网络调用。
-	if src.ID != "" && commit != "" {
-		dest := filepath.Join(s.root, src.ID, commit)
-		if isDir(dest) {
-			return validateMaterializedDir(dest, src.ID, src.Kind, commit, "")
+	// 已知 id 与版本且目标目录已落盘时直接复用，不触发任何网络调用。
+	if src.ID != "" {
+		for _, rev := range src.LocalRevisions() {
+			if dest := filepath.Join(s.root, src.ID, rev); isDir(dest) {
+				return validateMaterializedDir(dest, src.ID, src.Kind, commit, strings.ToLower(src.SHA256))
+			}
 		}
+	}
+	if !src.Published() {
+		return Fetched{}, fmt.Errorf("%w: %s", ErrNotPublished, src.Path)
 	}
 
 	if commit == "" {

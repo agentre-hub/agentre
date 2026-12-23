@@ -1,4 +1,4 @@
-.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock install install-deps clean check e2e verify-up verify-status verify-down
+.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock bundled-plugins install install-deps clean check e2e verify-up verify-status verify-down
 
 APP_NAME := Agentre
 VERSION ?= 0.1.0
@@ -276,6 +276,13 @@ lint-fix-frontend: generate
 
 # 本地完整检查
 check: lint test
+
+# 从官方来源仓库的检出重新生成随程序附带的插件(pkg/pluginspec/bundled/data)。先在那边构建好并推到
+# main,这里才记得下提交;增减插件时用 BUNDLED 列出全部插件目录,缺省沿用现在附带的那些。
+EXTENSIONS ?= ../extensions
+BUNDLED ?=
+bundled-plugins:
+	go run -C pkg/pluginspec ./bundled/gen -from "$(abspath $(EXTENSIONS))" $(BUNDLED)
 
 # 生成 mock(go.uber.org/mock)
 mock:

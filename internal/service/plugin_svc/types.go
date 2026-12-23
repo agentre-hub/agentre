@@ -27,6 +27,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -37,7 +39,7 @@ const (
 	// OfficialSourceSyncID 是内置官方来源的固定标识，不可删除。
 	OfficialSourceSyncID = "official"
 	// DefaultOfficialSourceURL 是内置官方插件与市场来源的默认地址。
-	DefaultOfficialSourceURL = "https://github.com/agentre-hub/extensions"
+	DefaultOfficialSourceURL = pluginspec.OfficialSourceURL
 )
 
 // ── 前端视图 DTO（与 @agentre-hub/agentre-ui/src/plugins/types.ts 对齐） ──────
@@ -488,8 +490,11 @@ type AccountDevicesPort interface {
 
 // Deps 注入构造 Service 所需的全部端口与运行参数。
 type Deps struct {
-	Plugins        plugin_repo.PluginRepo
-	Sources        plugin_repo.PluginSourceRepo
+	Plugins plugin_repo.PluginRepo
+	Sources plugin_repo.PluginSourceRepo
+	// Bundled 是随程序附带的插件，Preinstalls 记录其中哪些已经在这台设备上预装过。
+	Bundled        []bundled.Plugin
+	Preinstalls    plugin_repo.PreinstallRepo
 	Agents         agent_repo.AgentRepo
 	Sessions       SessionRepoPort
 	Messages       MessageRepoPort

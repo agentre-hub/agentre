@@ -490,9 +490,8 @@ func pinnedToFetched(row *plugin_entity.Plugin, fetched *pluginstore.Fetched) pl
 	if fetched.Archive != "" {
 		src.Archive = fetched.Archive
 	}
-	if fetched.SHA256 != "" {
-		src.SHA256 = fetched.SHA256
-	}
+	// 附带的版本以内容哈希标识；换到来源里的提交之后它不再成立，不能留着。
+	src.SHA256 = fetched.SHA256
 	return src
 }
 
