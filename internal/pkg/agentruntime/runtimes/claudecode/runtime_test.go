@@ -687,6 +687,12 @@ func (f *fakeCCHandle) HasBackgroundTasks() bool { return f.backgroundTasks.Load
 
 func (f *fakeCCHandle) PID() int { return f.pid }
 
+func (f *fakeCCHandle) SessionEvents() <-chan claudecode.Event      { return nil }
+func (f *fakeCCHandle) RenameSession(context.Context, string) error { return nil }
+func (f *fakeCCHandle) GenerateSessionTitle(context.Context, string, bool) (string, error) {
+	return "", nil
+}
+
 func (f *fakeCCHandle) ID() string { return f.id }
 func (f *fakeCCHandle) Close(context.Context) error {
 	atomic.AddInt32(&f.closeCalls, 1)

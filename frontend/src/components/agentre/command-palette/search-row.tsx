@@ -1,72 +1,120 @@
-// 命令面板里的一行搜索结果(标题 + 副标题 + 快捷键提示 + 选中态)。
+// 命令面板顶部的搜索行：模式标识芯片 + 输入框 + 清空/关闭按钮，处理 `>` / `@` / Tab / Backspace。
 
 import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
-import { Search, Terminal, X } from "lucide-react";
+import { Search, Sparkles, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import type { AgentSlim } from "@/hooks/use-chat-agents";
 import { type ProjectFlat } from "@/hooks/use-project-list";
+import { type PaletteMode } from "@/stores/command-palette-store";
 import { clearLastContext } from "@/stores/new-chat-context-persistence";
 import { useNewChatContextStore } from "@/stores/new-chat-context-store";
 
 import { cycleProjectShortcut } from "./context-bar";
-import { COMMAND_PREFIX, type PaletteMode } from "./mode";
+import { FindFilterChip } from "./find-rows";
+import type { FindFilterTag } from "./find-types";
 
 export type SearchRowProps = {
   query: string;
   mode: PaletteMode;
-  payload: string;
   projects: ProjectFlat[];
+  agents?: readonly AgentSlim[];
+  findTags?: readonly FindFilterTag[];
   inputRef: React.Ref<HTMLInputElement>;
   onQueryChange: (v: string) => void;
+  onEnterCommands: (nextQuery: string) => void;
+  onExitNewChat: () => void;
+  onOpenProjectPicker: () => void;
+  onRemoveFindTag?: (tag: FindFilterTag) => void;
+  onBackspaceFindTag?: () => void;
+  onFindTab?: () => void;
   onClose: () => void;
 };
 
 export function SearchRow({
   query,
   mode,
-  payload,
   projects,
+  agents = [],
+  findTags = [],
   inputRef,
   onQueryChange,
+  onEnterCommands,
+  onExitNewChat,
+  onOpenProjectPicker,
+  onRemoveFindTag,
+  onBackspaceFindTag,
+  onFindTab,
   onClose,
 }: SearchRowProps) {
   const { t } = useTranslation();
-  // Input value 在 command 模式下显示 payload（不含 prefix），保证光标位置干净；
-  // onValueChange 反向加回 prefix 写到 query state。底层 query 始终以 prefix 开头 → parseMode 单一真相。
-  const inputValue = mode === "command" ? payload : query;
   const handleChange = React.useCallback(
     (v: string) => {
-      if (mode === "command") {
-        onQueryChange(COMMAND_PREFIX + (v.startsWith(" ") ? v : ` ${v}`));
-      } else {
-        onQueryChange(v);
+      // find 模式空输入框且无筛选标签时输入 `>`（或粘贴 `>...`）→ 吞掉 `>` 切进命令面板。
+      if (
+        mode === "find" &&
+        query === "" &&
+        findTags.length === 0 &&
+        v.startsWith(">")
+      ) {
+        onEnterCommands(v.slice(1).trimStart());
+        return;
       }
+      // new-chat 模式空输入框输入 `@`（在值层拦截，兼顾直输与 IME / 非美式布局）→
+      // 打开项目选择器并保持输入框为空；已有文字时 `@` 按普通字符保留。
+      if (mode === "new-chat" && query === "" && v === "@") {
+        onOpenProjectPicker();
+        return;
+      }
+      onQueryChange(v);
     },
-    [mode, onQueryChange],
+    [
+      findTags.length,
+      mode,
+      query,
+      onEnterCommands,
+      onOpenProjectPicker,
+      onQueryChange,
+    ],
   );
 
-  // 命令模式 + Input payload 空时按 Backspace 的优先级：
-  //   1) 有 projectContext → 先清 context（保留命令模式）+ 清 localStorage
-  //   2) 无 projectContext → 退出命令模式（删 chip）
-  // 多按一次 Backspace 才退出 = 防误删 + 与 chip 操作惯例对齐。
-  //
-  // Tab 在命令模式下生效（默认模式不消费，走 native）：
-  //   Tab → 原地切到下一个项目
-  //   Shift+Tab → 原地切到上一个项目
-  // 要搜索着挑就点 chip 打开选择器。焦点始终留在 Input；preventDefault +
-  // stopPropagation 防止浏览器 native focus 切换以及 cmdk 在 Command 根上消费 Tab。
+  // find 模式：
+  //   - 空输入按 Backspace → 删掉最后一个筛选标签；
+  //   - Tab → 选中当前 @ 候选或末尾「只看」第一项；无可选项时 no-op，绝不移走焦点。
+  // new-chat 模式 + 输入为空时按 Backspace 的优先级：
+  //   1) 有 projectContext → 先清 context（留在新建对话模式）+ 清 localStorage
+  //   2) 无 projectContext → 退出新建对话模式回到 find
+  // Tab 在 new-chat 模式下原地轮换项目。
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (mode !== "command") return;
-      if (e.key === "Backspace" && payload.length === 0) {
+      if (mode === "find") {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (
+          e.key === "Backspace" &&
+          query.length === 0 &&
+          findTags.length > 0
+        ) {
+          e.preventDefault();
+          onBackspaceFindTag?.();
+          return;
+        }
+        if (e.key === "Tab") {
+          e.preventDefault();
+          e.stopPropagation();
+          onFindTab?.();
+        }
+        return;
+      }
+      if (mode !== "new-chat") return;
+      if (e.key === "Backspace" && query.length === 0) {
         e.preventDefault();
         const ctxStore = useNewChatContextStore.getState();
         if (ctxStore.projectContext) {
           ctxStore.setContext(null);
           clearLastContext();
         } else {
-          onQueryChange("");
+          onExitNewChat();
         }
         return;
       }
@@ -76,16 +124,58 @@ export function SearchRow({
         cycleProjectShortcut(projects, e.shiftKey ? -1 : 1);
       }
     },
-    [mode, payload, projects, onQueryChange],
+    [
+      findTags.length,
+      mode,
+      onBackspaceFindTag,
+      onExitNewChat,
+      onFindTab,
+      projects,
+      query,
+    ],
   );
 
+  const placeholder =
+    mode === "new-chat"
+      ? t("commandPalette.search.agentPlaceholder")
+      : mode === "commands"
+        ? t("commandPalette.search.commandPlaceholder")
+        : findTags.length > 0
+          ? t("commandPalette.search.titlePlaceholder")
+          : t("commandPalette.search.sessionPlaceholder");
+
   return (
-    <div className="flex h-14 shrink-0 items-center gap-3 px-5">
+    <div className="flex h-14 shrink-0 items-center gap-2 px-5">
       <Search
-        className="size-[18px] shrink-0 text-muted-foreground"
+        className="mr-1 size-[18px] shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
-      {mode === "command" ? (
+      {mode === "find" && onRemoveFindTag
+        ? findTags.map((tag) => (
+            <FindFilterChip
+              key={
+                tag.kind === "project"
+                  ? `project-${tag.projectId}`
+                  : `agent-${tag.agentId}`
+              }
+              tag={tag}
+              projects={projects}
+              agents={agents}
+              onRemove={onRemoveFindTag}
+            />
+          ))
+        : null}
+      {mode === "new-chat" ? (
+        <span
+          className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-sm bg-primary/10 px-2 font-mono text-2xs font-semibold text-primary-text"
+          aria-label={t("commandPalette.search.newChat")}
+          title={t("commandPalette.search.newChat")}
+        >
+          <Sparkles className="size-3" aria-hidden="true" />
+          {t("commandPalette.search.newChat")}
+        </span>
+      ) : null}
+      {mode === "commands" ? (
         <span
           className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-sm bg-primary/10 px-2 font-mono text-2xs font-semibold text-primary-text"
           aria-label={t("commandPalette.search.commandMode")}
@@ -98,12 +188,8 @@ export function SearchRow({
       <CommandPrimitive.Input
         ref={inputRef}
         autoFocus
-        placeholder={
-          mode === "command"
-            ? t("commandPalette.search.commandPlaceholder")
-            : t("commandPalette.search.sessionPlaceholder")
-        }
-        value={inputValue}
+        placeholder={placeholder}
+        value={query}
         onValueChange={handleChange}
         onKeyDown={handleKeyDown}
         className="flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"

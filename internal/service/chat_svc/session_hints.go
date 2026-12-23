@@ -2,10 +2,13 @@ package chat_svc
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
@@ -14,11 +17,14 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
 const (
 	sessionTitleSyncTimeout  = 5 * time.Second
 	autoGenerateTitleTimeout = 15 * time.Second
+	// titleDescriptionMaxRunes 是起标题时每条消息最多带多少字:标题只看大意。
+	titleDescriptionMaxRunes = 500
 )
 
 // startSessionHintsWatcher 为某个活跃进程惰性启动会话级提示 watcher，消费底层 CLI 异步
@@ -56,6 +62,17 @@ func (s *chatSvc) startSessionHintsWatcher(sessionID int64, pid agentruntime.Pro
 func (s *chatSvc) handleExternalTitleChanged(ctx context.Context, sessionID int64, title string) {
 	title = clampTitleToMaxRunes(strings.TrimSpace(title))
 	if title == "" {
+		return
+	}
+	// 宿主自己写回 CLI 的标题(改名 / 重新生成)也会这样回推一次。库里已是它就没有外部改名,
+	// 再写会把重新生成的标题误记成用户自定义。
+	current, err := chat_repo.Session().Find(ctx, sessionID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.handleExternalTitleChanged: read session failed",
+			zap.Int64("sessionId", sessionID), zap.Error(err))
+		return
+	}
+	if current == nil || current.Title == title {
 		return
 	}
 	updated, err := chat_repo.Session().UpdateTitle(ctx, sessionID, title, chat_entity.TitleSourceCustom, false)
@@ -181,13 +198,22 @@ func (s *chatSvc) GenerateTitle(ctx context.Context, req *GenerateTitleRequest) 
 	if !ok {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
+	description, err := titleDescription(ctx, sess.ID)
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err)
+	}
 	genCtx, cancel := context.WithTimeout(ctx, autoGenerateTitleTimeout)
 	defer cancel()
 	raw, err := gen.GenerateSessionTitle(genCtx, agentruntime.GenerateTitleRequest{
 		SessionID:   sess.ID,
-		Description: strings.TrimSpace(sess.Title),
-		Persist:     true,
+		Description: description,
+		// 只要结果:用户改过名后,persist=true 时 CLI 不生成,原样交回旧名字。新标题存好后
+		// 由下面的 syncSessionTitleToRuntime 写回 CLI。
+		Persist: false,
 	})
+	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
+		return nil, i18n.NewError(ctx, code.ChatGenerateTitleNoSession)
+	}
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
@@ -199,7 +225,58 @@ func (s *chatSvc) GenerateTitle(ctx context.Context, req *GenerateTitleRequest) 
 		return nil, operationFailedWithCause(ctx, err)
 	}
 	s.emitSessionTitle(ctx, sess.ID, title)
+	s.syncSessionTitleToRuntime(ctx, sess, title)
 	return &GenerateTitleResponse{Title: title}, nil
+}
+
+// titleDescription 摘出「首条提问 + 最近一问一答」交给 CLI 起标题。不能只给旧标题:它说的
+// 不是对话现在的内容,而且 CLI 对 10 个字符以内的描述直接回空标题(2.1.356 实测)。
+func titleDescription(ctx context.Context, sessionID int64) (string, error) {
+	repo := transcript_repo.Message()
+	msgs, err := repo.ListMeta(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	var first, lastUser, lastAssistant *chat_entity.Message
+	for _, m := range msgs {
+		switch m.Role {
+		case "user":
+			if first == nil {
+				first = m
+			}
+			lastUser = m
+		case "assistant":
+			lastAssistant = m
+		}
+	}
+	picked := make([]*chat_entity.Message, 0, 3)
+	for _, m := range []*chat_entity.Message{first, lastUser, lastAssistant} {
+		if m != nil && !slices.Contains(picked, m) {
+			picked = append(picked, m)
+		}
+	}
+	if len(picked) == 0 {
+		return "", nil
+	}
+	if err := repo.FillBlocksByType(ctx, picked, []string{blocks.TextBlock{}.Type()}); err != nil {
+		return "", err
+	}
+	lines := make([]string, 0, len(picked))
+	for _, m := range picked {
+		text := sessionTitleFromFirstMessage(textOfMessage(m))
+		if text == "" {
+			continue
+		}
+		if runes := []rune(text); len(runes) > titleDescriptionMaxRunes {
+			text = string(runes[:titleDescriptionMaxRunes])
+		}
+		speaker := "User"
+		if m.Role == "assistant" {
+			speaker = "Assistant"
+		}
+		lines = append(lines, speaker+": "+text)
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 func clampTitleToMaxRunes(title string) string {

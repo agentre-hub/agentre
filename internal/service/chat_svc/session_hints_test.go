@@ -3,9 +3,11 @@ package chat_svc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,6 +61,8 @@ func TestSessionHintsWatcher_EmitsPromptSuggestionAndSyncsExternalTitle(t *testi
 	m := setupChatTest(t)
 	rt := &fakeHintsRuntime{hintsCh: make(chan agentruntime.SessionHint, 4)}
 
+	m.session.EXPECT().Find(gomock.Any(), int64(42)).
+		Return(&chat_entity.Session{ID: 42, Title: "Old Title"}, nil)
 	m.session.EXPECT().
 		UpdateTitle(gomock.Any(), int64(42), "CLI Renamed Title", chat_entity.TitleSourceCustom, false).
 		Return(true, nil)
@@ -94,6 +98,17 @@ func TestSessionHintsWatcher_EmitsPromptSuggestionAndSyncsExternalTitle(t *testi
 	assert.True(t, sawSuggestion, "expected StreamPromptSuggestion on AutonomousStreamName")
 	assert.True(t, sawTitle, "expected StreamSessionTitle on AutonomousStreamName")
 	assert.True(t, sawSessionsChanged, "expected SessionsChangedEvent on external rename")
+}
+
+func TestExternalTitleChanged_EchoOfOurOwnTitleIsIgnored(t *testing.T) {
+	m := setupChatTest(t)
+	// 宿主写回 CLI 的标题会原样回推；库里已是它，不能再写一次把来源改成用户自定义。
+	m.session.EXPECT().Find(gomock.Any(), int64(42)).
+		Return(&chat_entity.Session{ID: 42, Title: "Fresh Native Title", TitleSource: chat_entity.TitleSourceAuto}, nil)
+
+	chat_svc.HandleExternalTitleChangedForTest(context.Background(), m.svc, 42, "Fresh Native Title")
+
+	assert.Empty(t, m.events)
 }
 
 func TestRename_PersistsCustomSourceEmitsEventAndSyncsRuntime(t *testing.T) {
@@ -205,7 +220,7 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 
 func TestGenerateTitle_ExplicitTriggerOverridesCustomAndReturnsTitle(t *testing.T) {
 	m := setupChatTest(t)
-	rt := &fakeHintsRuntime{canGen: true, genTitle: "Fresh Native Title"}
+	rt := &fakeHintsRuntime{canGen: true, genTitle: "Fresh Native Title", renameCh: make(chan agentruntime.RenameSessionRequest, 1)}
 	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt)
 	defer restore()
 
@@ -223,9 +238,58 @@ func TestGenerateTitle_ExplicitTriggerOverridesCustomAndReturnsTitle(t *testing.
 		Type:   string(engine_profile_entity.TypeClaudeCode),
 		Status: consts.ACTIVE,
 	}, nil)
+	msgs := []*chat_entity.Message{
+		{ID: 1, SessionID: 8, Role: "user", Seq: 1},
+		{ID: 2, SessionID: 8, Role: "assistant", Seq: 2},
+		{ID: 3, SessionID: 8, Role: "user", Seq: 3},
+		{ID: 4, SessionID: 8, Role: "assistant", Seq: 4},
+		{ID: 5, SessionID: 8, Role: "user", Seq: 5},
+		{ID: 6, SessionID: 8, Role: "assistant", Seq: 6},
+	}
+	texts := map[int64]string{1: `问 <agent id="7">Scout</agent> 登录`, 5: "重试按钮", 6: "已加上"}
+	m.message.EXPECT().ListMeta(ctx, int64(8)).Return(msgs, nil)
+	m.message.EXPECT().FillBlocksByType(ctx, gomock.Any(), []string{"text"}).
+		DoAndReturn(func(_ context.Context, picked []*chat_entity.Message, _ []string) error {
+			require.Len(t, picked, 3)
+			for _, msg := range picked {
+				require.NoError(t, msg.SetBlocks([]blocks.ContentBlock{blocks.TextBlock{Text: texts[msg.ID]}}))
+			}
+			return nil
+		})
 	m.session.EXPECT().UpdateTitle(ctx, int64(8), "Fresh Native Title", chat_entity.TitleSourceAuto, false).Return(true, nil)
 
 	resp, err := m.svc.GenerateTitle(ctx, &chat_svc.GenerateTitleRequest{SessionID: 8})
 	require.NoError(t, err)
 	assert.Equal(t, "Fresh Native Title", resp.Title)
+	// 给 CLI 的是对话摘录（首条提问 + 最近一问一答），不是旧标题：太短的描述 CLI 直接回空标题。
+	assert.Equal(t, "User: 问 @Scout 登录\nUser: 重试按钮\nAssistant: 已加上", rt.genReq.Description)
+	// 用户改过名后，persist=true 时 CLI 原样交回旧名字；只要结果，再把新标题写回 CLI。
+	assert.False(t, rt.genReq.Persist)
+	select {
+	case req := <-rt.renameCh:
+		assert.Equal(t, agentruntime.RenameSessionRequest{SessionID: 8, Title: "Fresh Native Title"}, req)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the new title to reach the CLI")
+	}
+}
+
+func TestGenerateTitle_ProcessNotRunningTellsUserToSendAMessage(t *testing.T) {
+	m := setupChatTest(t)
+	rt := &fakeHintsRuntime{canGen: true, genErr: fmt.Errorf("runtime: %w", agentruntime.ErrNoActiveTurn)}
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt)
+	defer restore()
+
+	ctx := context.Background()
+	m.session.EXPECT().Find(ctx, int64(8)).Return(&chat_entity.Session{
+		ID: 8, AgentID: 1, Title: "Kept", Status: consts.ACTIVE,
+	}, nil)
+	m.agent.EXPECT().Find(ctx, int64(1)).Return(&agent_entity.Agent{ID: 1, EngineProfileID: 10}, nil)
+	m.engine.EXPECT().Find(ctx, int64(10)).Return(&engine_profile_entity.EngineProfile{
+		ID: 10, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	}, nil)
+	m.message.EXPECT().ListMeta(ctx, int64(8)).Return(nil, nil)
+
+	_, err := m.svc.GenerateTitle(ctx, &chat_svc.GenerateTitleRequest{SessionID: 8})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "先发一条消息")
 }

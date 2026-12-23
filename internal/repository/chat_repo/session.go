@@ -496,6 +496,8 @@ func (r *sessionRepo) CountRunningByAgents(ctx context.Context, agentIDs []int64
 type SessionIndexFilter struct {
 	// ProjectID 收窄到某个项目；指向 0 即未挂项目的「随手对话」。
 	ProjectID *int64
+	// ProjectIDs 收窄到一组项目（如父项目及其子项目）；空 = 不收窄，含 0 表示包含未挂项目的会话。
+	ProjectIDs []int64
 	// DeviceID 收窄到会话**跑在哪台机器上**（exec_device_id）；指向 0 即本机。
 	DeviceID *int64
 	// AgentID 收窄到某个 agent 名下。
@@ -504,9 +506,9 @@ type SessionIndexFilter struct {
 	// 又一个分组维度：调用方已经知道自己要哪几条时（远端详情页要一条摘要、账号要它
 	// 保存过的那些），这比翻整份清单去找它们便宜一个数量级。
 	ConversationIDs []string
-	// Keyword 是索引搜索框里那个词。命中会话标题、agent 名、项目名、conversation_id、
-	// provider_session_id，以及可解析为 `sess-<正整数>` / 纯正整数时的 chat_sessions.id
-	// —— 后两维名字靠 LEFT JOIN 取回，所以语义只有这一份，不再由调用方各自拼。
+	// Keyword 是索引搜索框里的查询，按空白（含全角空格）拆词，每个词都必须命中会话标题、
+	// agent 名、项目名、conversation_id、provider_session_id，或可解析为 `sess-<正整数>` /
+	// 纯正整数时的 chat_sessions.id —— 后两维名字靠 LEFT JOIN 取回，语义只有这一份。
 	// 空串 / 全空白 = 不搜。
 	Keyword string
 }
@@ -556,6 +558,9 @@ func indexScope(f SessionIndexFilter) func(*gorm.DB) *gorm.DB {
 		if f.ProjectID != nil {
 			d = d.Where("chat_sessions.project_id = ?", *f.ProjectID)
 		}
+		if len(f.ProjectIDs) > 0 {
+			d = d.Where("chat_sessions.project_id IN ?", f.ProjectIDs)
+		}
 		if f.DeviceID != nil {
 			d = d.Where("chat_sessions.exec_device_id = ?", *f.DeviceID)
 		}
@@ -569,25 +574,25 @@ func indexScope(f SessionIndexFilter) func(*gorm.DB) *gorm.DB {
 			Where("chat_sessions.status = ?", consts.ACTIVE).
 			Where("chat_sessions.purpose <> ?", chat_entity.SessionPurposeSubagent)
 
-		kw := strings.TrimSpace(f.Keyword)
-		if kw == "" {
+		words := strings.Fields(f.Keyword)
+		if len(words) == 0 {
 			return d
 		}
-		like := "%" + repoquery.EscapeLike(kw) + "%"
 		// LEFT JOIN 而不是 INNER：agent / 项目档被删掉的会话照样要能按标题或 ID 搜到。
 		d = d.
 			Joins("LEFT JOIN agents ON agents.id = chat_sessions.agent_id").
 			Joins("LEFT JOIN projects ON projects.id = chat_sessions.project_id")
-		if id, ok := parseSessionKeywordID(kw); ok {
-			return d.Where(
-				`chat_sessions.id = ? OR chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`,
-				id, like, like, like, like, like,
-			)
+		// 每个词各自成一组 OR（GORM 多 Where 自动加括号）再 AND，防止 OR 破坏前头的筛选条件优先级。
+		const keywordLikeExpr = `chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`
+		for _, w := range words {
+			like := "%" + repoquery.EscapeLike(w) + "%"
+			if id, ok := parseSessionKeywordID(w); ok {
+				d = d.Where(`chat_sessions.id = ? OR `+keywordLikeExpr, id, like, like, like, like, like)
+			} else {
+				d = d.Where(keywordLikeExpr, like, like, like, like, like)
+			}
 		}
-		return d.Where(
-			`chat_sessions.title LIKE ? ESCAPE '\' OR agents.name LIKE ? ESCAPE '\' OR projects.name LIKE ? ESCAPE '\' OR chat_sessions.conversation_id LIKE ? ESCAPE '\' OR chat_sessions.provider_session_id LIKE ? ESCAPE '\'`,
-			like, like, like, like, like,
-		)
+		return d
 	}
 }
 
@@ -595,7 +600,7 @@ func indexScope(f SessionIndexFilter) func(*gorm.DB) *gorm.DB {
 func (r *sessionRepo) ListIndexPaged(ctx context.Context, filter SessionIndexFilter, offset, limit int) ([]*chat_entity.Session, error) {
 	var rows []*chat_entity.Session
 	q := db.Ctx(ctx).Model(&chat_entity.Session{}).Scopes(indexScope(filter))
-	if strings.TrimSpace(filter.Keyword) != "" {
+	if len(strings.Fields(filter.Keyword)) > 0 {
 		// JOIN 之后 `SELECT *` 会把 agents / projects 的 id、name、status 一起选出来
 		// 盖掉会话自己的列 —— 扫出来的 Session 会带着别人的 id。
 		q = q.Select("chat_sessions.*")

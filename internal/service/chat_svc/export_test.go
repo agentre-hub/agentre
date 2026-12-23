@@ -72,6 +72,10 @@ func RunAutoGenerateTitleForTest(ctx context.Context, svc ChatSvc, sess *chat_en
 	svc.(*chatSvc).runAutoGenerateTitle(ctx, sess, runner, firstUserText)
 }
 
+func HandleExternalTitleChangedForTest(ctx context.Context, svc ChatSvc, sessionID int64, title string) {
+	svc.(*chatSvc).handleExternalTitleChanged(ctx, sessionID, title)
+}
+
 // hasSessionWatcher 报告 watchers 里是否有这条会话(任一进程)的订阅。
 func hasSessionWatcher(watchers *sync.Map, sessionID int64) bool {
 	found := false

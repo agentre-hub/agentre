@@ -59,7 +59,7 @@ function onSelect(_item: NewAgentItem, ctx: OnSelectCtx): void {
 export const newAgentSource: CommandSource<NewAgentItem> = {
   id: "new-agent",
   heading: i18n.t("commandPalette.newAgent.heading"),
-  modes: ["command"],
+  modes: ["new-chat"],
   useItems,
   getScore,
   renderItem,

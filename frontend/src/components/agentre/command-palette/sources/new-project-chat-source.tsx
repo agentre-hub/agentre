@@ -298,7 +298,7 @@ function onSelect(item: NewProjectChatItem, ctx: OnSelectCtx): void {
 export const newProjectChatSource: CommandSource<NewProjectChatItem> = {
   id: "new-project-chat",
   heading: i18n.t("commandPalette.newProjectChat.heading"),
-  modes: ["command"],
+  modes: ["new-chat"],
   activeFor: (ctx) => ctx.hasProjectContext,
   useItems,
   getScore,

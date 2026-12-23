@@ -29,6 +29,8 @@ export type SessionTrailingMark = "running" | "error";
 export type SessionRowModel = {
   id: string;
   selected?: boolean;
+  /** 定位到该行时的瞬时高亮态（见 SessionRowProps.revealed）。 */
+  revealed?: boolean;
   status: AgentStatus;
   title: string;
   /** 从别的对话分出来的：标题前画分叉图标。 */

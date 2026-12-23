@@ -51,6 +51,25 @@ describe("session-meta-store", () => {
     expect(useSessionMetaStore.getState().metas.get(12)?.forked).toBe(true);
   });
 
+  it("只有 execDeviceId 变了（含 0 与 undefined 的区分）也算变化", () => {
+    const meta = {
+      agentId: 3,
+      agentName: "A",
+      agentColor: "agent-1",
+      title: "a",
+    };
+    useSessionMetaStore.getState().setMeta(12, meta);
+    useSessionMetaStore.getState().bulkUpsert([[12, { execDeviceId: 0 }]]);
+    expect(useSessionMetaStore.getState().metas.get(12)?.execDeviceId).toBe(0);
+
+    const ref = useSessionMetaStore.getState().metas;
+    useSessionMetaStore.getState().bulkUpsert([[12, { execDeviceId: 0 }]]);
+    expect(useSessionMetaStore.getState().metas).toBe(ref);
+
+    useSessionMetaStore.getState().bulkUpsert([[12, { execDeviceId: 7 }]]);
+    expect(useSessionMetaStore.getState().metas.get(12)?.execDeviceId).toBe(7);
+  });
+
   it("不同 sessionId 互不影响", () => {
     useSessionMetaStore.getState().setMeta(1, {
       agentId: 1,
@@ -232,6 +251,48 @@ describe("session-meta-store", () => {
       expect(useSessionMetaStore.getState().metas.get(6)?.title).toBe(
         "面板写的新标题",
       );
+    });
+
+    it("Given 取回的会话带 execDeviceId, When loadMissing 完成, Then 写入 execDeviceId（0 也保留）", async () => {
+      appMocks.ListChatSessionsByIDs.mockResolvedValue({
+        sessions: [
+          { ...row(71, "本机"), execDeviceId: 0 },
+          { ...row(72, "远端"), execDeviceId: 7 },
+        ],
+      });
+
+      await useSessionMetaStore.getState().loadMissing([71, 72]);
+
+      expect(useSessionMetaStore.getState().metas.get(71)?.execDeviceId).toBe(
+        0,
+      );
+      expect(useSessionMetaStore.getState().metas.get(72)?.execDeviceId).toBe(
+        7,
+      );
+    });
+
+    it("Given 会话已有面板写入的 meta 但缺 execDeviceId, When loadMissing 要求补 execDeviceId, Then 只补 execDeviceId 不覆盖标题", async () => {
+      useSessionMetaStore.getState().setMeta(80, {
+        agentId: 3,
+        agentName: "设计师",
+        agentColor: "agent-9",
+        projectId: 7,
+        title: "面板写的新标题",
+      });
+      appMocks.ListChatSessionsByIDs.mockResolvedValue({
+        sessions: [{ ...row(80, "索引旧标题"), execDeviceId: 7 }],
+      });
+
+      await useSessionMetaStore
+        .getState()
+        .loadMissing([80], { requireExecDevice: true });
+
+      expect(appMocks.ListChatSessionsByIDs).toHaveBeenCalledWith({
+        ids: [80],
+      });
+      const meta = useSessionMetaStore.getState().metas.get(80);
+      expect(meta?.title).toBe("面板写的新标题");
+      expect(meta?.execDeviceId).toBe(7);
     });
   });
 });

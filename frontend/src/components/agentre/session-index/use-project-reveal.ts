@@ -31,6 +31,34 @@ function ancestorsOf(
   return null;
 }
 
+/**
+ * 展开指定持久化键对应的组。
+ * 默认展开的组只在明确收着（=== false）时写 true，不替用户落一条多余偏好；
+ * 默认折叠的组（如 Agent 轴）只要不是 true（含未存过）就写 true。
+ */
+function expandSidebarGroup(key: string, defaultExpanded: boolean): void {
+  const current = readSidebarExpanded(key);
+  if (defaultExpanded ? current === false : current !== true) {
+    writeSidebarExpanded(key, true);
+  }
+}
+
+/** 滚入可见范围，尊重系统「减少动态效果」，且绝不移动焦点。 */
+function scrollElementIntoView(
+  selector: string,
+  root?: ParentNode | null,
+): void {
+  const reduceMotion = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  const target =
+    root?.querySelector(selector) ?? document.querySelector(selector);
+  target?.scrollIntoView({
+    block: "nearest",
+    behavior: reduceMotion ? "auto" : "smooth",
+  });
+}
+
 type ProjectReveal = {
   /** 此刻亮着的那个项目；0 = 没有。 */
   revealedProjectID: number;
@@ -59,18 +87,10 @@ function useProjectReveal(tree: app.ProjectTreeNode[]): ProjectReveal {
       return () => clearTimeout(giveUp);
     }
     for (const id of chainKey ? chainKey.split(",") : []) {
-      const key = `project:${id}`;
-      // 只动明确收着的:没存过偏好的组本来就是展开的,不替用户写一条偏好。
-      if (readSidebarExpanded(key) === false) writeSidebarExpanded(key, true);
+      expandSidebarGroup(`project:${id}`, true);
     }
     const scroll = setTimeout(() => {
-      const reduceMotion = window.matchMedia?.(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      document.querySelector(`[data-project-id="${target}"]`)?.scrollIntoView({
-        block: "nearest",
-        behavior: reduceMotion ? "auto" : "smooth",
-      });
+      scrollElementIntoView(`[data-project-id="${target}"]`);
     }, EXPAND_SETTLE_MS);
     const done = setTimeout(() => setTarget(0), HIGHLIGHT_MS);
     return () => {
@@ -82,4 +102,12 @@ function useProjectReveal(tree: app.ProjectTreeNode[]): ProjectReveal {
   return { revealedProjectID: found ? target : 0, revealProject: setTarget };
 }
 
-export { useProjectReveal };
+export {
+  EXPAND_SETTLE_MS,
+  GIVE_UP_MS,
+  HIGHLIGHT_MS,
+  ancestorsOf,
+  expandSidebarGroup,
+  scrollElementIntoView,
+  useProjectReveal,
+};

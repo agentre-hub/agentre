@@ -654,6 +654,7 @@ type ChatSessionLite struct {
 	// 两个都要在 Lite 上：ChatSessionDetail 要等「这条会话被打开过」之后才有，侧栏拿不到。
 	AgentID        int64  `json:"agentId"`
 	ProjectID      int64  `json:"projectId"`
+	ExecDeviceID   int64  `json:"execDeviceId"`
 	Title          string `json:"title"`
 	Status         string `json:"status"`
 	NeedsAttention bool   `json:"needsAttention"`
@@ -1005,6 +1006,9 @@ const (
 	// 多发 N 个 RPC；**搜索时**那个前 5 条的窗口就不够了，得按 agent 各查一遍全量，
 	// 这个 scope 就是为此存在的。AgentID 必须 > 0：0 不是「不限 agent」，recent 才是。
 	SessionScopeAgent SessionIndexScope = "agent"
+	// SessionScopeFiltered 组合筛选（如 ⌘P 按项目 / Agent 标签叠加搜索）：ProjectIDs 与
+	// AgentID（0 = 不限）共同收窄，至少有一维非空。
+	SessionScopeFiltered SessionIndexScope = "filtered"
 )
 
 // ListIndexSessionsRequest 单一会话索引的分页查询。
@@ -1013,6 +1017,8 @@ type ListIndexSessionsRequest struct {
 	Scope SessionIndexScope `json:"scope"`
 	// ProjectID 仅在 Scope=project 时有意义，且必须 > 0：0 走 Scope=free。
 	ProjectID int64 `json:"projectId"`
+	// ProjectIDs 仅在 Scope=filtered 时有意义；含 0 表示包含未挂项目的会话，空 = 不按项目收窄。
+	ProjectIDs []int64 `json:"projectIds"`
 	// DeviceID 仅在 Scope=machine 时有意义。**0 合法**（本机），负数才是漏传 ——
 	// 与 ProjectID 的判据差这一格，因为 0 在那边有专门的 scope，在这边是一台机器。
 	DeviceID int64 `json:"deviceId"`

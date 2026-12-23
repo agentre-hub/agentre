@@ -30,7 +30,10 @@ import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useNewChatContextStore } from "@/stores/new-chat-context-store";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
+import { mountSessionIndexFilter } from "@/stores/session-index-filter-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
+import { useSessionReadStore } from "@/stores/session-read-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
 
 import { SessionsPopover, popoverItemFromLite } from "../sessions-popover";
 import { agentIdentityOf } from "../use-agent-identity";
@@ -45,10 +48,16 @@ import { useSessionActions } from "./session-actions";
 import { SessionListSidebar } from "./session-list-sidebar";
 import { useMachineRoster } from "./machine-roster";
 import { useIndexDialogs } from "./use-index-dialogs";
-import { useIndexFilter, useIndexSearch } from "./use-index-filter";
+import {
+  sessionMatchesSearch,
+  sessionMatchesStatusFilter,
+  useIndexFilter,
+  useIndexSearch,
+} from "./use-index-filter";
 import { useIndexGroups, type IndexGroup } from "./use-index-groups";
 import { useProjectReorder } from "./use-project-reorder";
 import { useProjectReveal } from "./use-project-reveal";
+import { resolveSessionGroupKey, useSessionLocate } from "./use-session-locate";
 
 function projectDragID(id: number): string {
   return `project-${id}`;
@@ -72,6 +81,10 @@ export function SessionIndexPage() {
   const { agents } = useChatAgents();
   const openCommandPalette = useCommandPaletteStore((s) => s.openWith);
   const metas = useSessionMetaStore((s) => s.metas);
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+
+  // 离开 /chat 时重置搜索词与状态筛选，保持与此前本地 useState 一致的行为。
+  React.useEffect(() => mountSessionIndexFilter(), []);
 
   // axis 住在 store 里而不是这里的 useState：⌘D 从 ShortcutsProvider 切轴，
   // 那里不在本组件树上。
@@ -101,30 +114,21 @@ export function SessionIndexPage() {
     [agents],
   );
 
-  /**
-   * 项目 id → 该项目**连同后代**的会话 id。折叠父项目时的 attention 冒泡、组头计数、
-   * 运行中高亮、以及筛选时「祖先要不要留下」都靠它。
-   */
-  const subtreeSessionIDs = React.useMemo(() => {
-    const map = new Map<number, number[]>();
-    const walk = (node: app.ProjectTreeNode): number[] => {
-      const id = node.project?.id ?? 0;
-      const own = groupByKey.get(`project:${id}`)?.sessionIDs ?? [];
-      const kids = (node.children ?? []).flatMap(walk);
-      const all = [...own, ...kids];
-      if (id > 0) map.set(id, all);
-      return all;
-    };
-    tree.forEach(walk);
-    return map;
-  }, [tree, groupByKey]);
-
   // ── 选中态 ────────────────────────────────────────────────────────────────
   const activeTab = useChatTabsStore((s) =>
     s.tabs.find((tab) => tab.id === s.activeTabId),
   );
   const selectedSessionID =
     activeTab?.meta.kind === "session" ? activeTab.meta.sessionId : 0;
+
+  // 当前打开的会话可能落在分组首屏之外、尚未进入 meta-store（或机器轴缺 execDeviceId）：
+  // 主动经 ListChatSessionsByIDs 补齐，让首屏外补行与定位都能找到归属分组。
+  React.useEffect(() => {
+    if (selectedSessionID <= 0) return;
+    void useSessionMetaStore.getState().loadMissing([selectedSessionID], {
+      requireExecDevice: axis === "machine",
+    });
+  }, [selectedSessionID, axis]);
 
   const openSession = useChatTabsStore((s) => s.openSession);
   const openSessionInNewTab = useChatTabsStore((s) => s.openSessionInNewTab);
@@ -147,21 +151,139 @@ export function SessionIndexPage() {
   );
   const { statusFilter, setStatusFilter, unreadCount, visibleSessionIDs } =
     useIndexFilter({ sessionIDs: allSessionIDs });
+
+  // ── 首屏外当前对话补行（规格「在列表中定位」）────────────────────────────────
+  // 分组只加载首屏（项目 5 条 / 时间 30 条），更早的当前对话不在任何已加载页里时，
+  // 把它单补到所属分组末尾、「查看全部」之前；不命中当前搜索词或状态筛选时不补。
+  const selectedStatus = useSessionStatusStore((s) =>
+    selectedSessionID > 0 ? s.statuses.get(selectedSessionID) : undefined,
+  );
+  const selectedReadOverride = useSessionReadStore((s) =>
+    selectedSessionID > 0 ? s.overrides.get(selectedSessionID) : undefined,
+  );
+  const pinnedExtraSession = React.useMemo<{
+    groupKey: string;
+    sessionID: number;
+  } | null>(() => {
+    if (selectedSessionID <= 0) return null;
+    const meta = metas.get(selectedSessionID);
+    if (!meta) return null;
+    const groupKey = resolveSessionGroupKey(axis, meta);
+    if (!groupKey) return null;
+    const group = groupByKey.get(groupKey);
+    if (!group) return null;
+    const loadedRows = group.recentIDs ?? group.sessionIDs;
+    if (loadedRows.includes(selectedSessionID)) return null;
+    const searchMatchedByPage =
+      keyword === needle && group.sessionIDs.includes(selectedSessionID);
+    if (searching && !searchMatchedByPage) {
+      const agentName =
+        agentByID.get(meta.agentId)?.name ?? meta.agentName ?? "";
+      const projectName =
+        meta.projectId && meta.projectId > 0
+          ? (projectByID.get(meta.projectId)?.name ?? "")
+          : "";
+      if (
+        !sessionMatchesSearch(
+          selectedSessionID,
+          meta,
+          agentName,
+          projectName,
+          needle,
+        )
+      ) {
+        return null;
+      }
+    }
+    if (
+      statusFilter !== null &&
+      !sessionMatchesStatusFilter(
+        meta,
+        selectedStatus,
+        selectedReadOverride,
+        statusFilter,
+      )
+    ) {
+      return null;
+    }
+    return { groupKey, sessionID: selectedSessionID };
+  }, [
+    selectedSessionID,
+    metas,
+    axis,
+    groupByKey,
+    searching,
+    agentByID,
+    projectByID,
+    needle,
+    keyword,
+    statusFilter,
+    selectedStatus,
+    selectedReadOverride,
+  ]);
+
+  // 状态筛选激活时，已通过筛选的首屏外补行同样放行，使祖先项目与页面空态口径一致。
+  const effectiveVisibleSessionIDs = React.useMemo(() => {
+    if (!visibleSessionIDs || !pinnedExtraSession) return visibleSessionIDs;
+    if (visibleSessionIDs.has(pinnedExtraSession.sessionID)) {
+      return visibleSessionIDs;
+    }
+    const next = new Set(visibleSessionIDs);
+    next.add(pinnedExtraSession.sessionID);
+    return next;
+  }, [visibleSessionIDs, pinnedExtraSession]);
+
+  /**
+   * 项目 id → 该项目**连同后代**的会话 id。折叠父项目时的 attention 冒泡、组头计数、
+   * 运行中高亮、以及筛选时「祖先要不要留下」都靠它。
+   */
+  const subtreeSessionIDs = React.useMemo(() => {
+    const map = new Map<number, number[]>();
+    const walk = (node: app.ProjectTreeNode): number[] => {
+      const id = node.project?.id ?? 0;
+      const key = `project:${id}`;
+      const ownBase = groupByKey.get(key)?.sessionIDs ?? [];
+      const own =
+        pinnedExtraSession?.groupKey === key &&
+        !ownBase.includes(pinnedExtraSession.sessionID)
+          ? [...ownBase, pinnedExtraSession.sessionID]
+          : ownBase;
+      const kids = (node.children ?? []).flatMap(walk);
+      const all = [...own, ...kids];
+      if (id > 0) map.set(id, all);
+      return all;
+    };
+    tree.forEach(walk);
+    return map;
+  }, [tree, groupByKey, pinnedExtraSession]);
+
   const visibleSessionCount = React.useMemo(() => {
-    if (!visibleSessionIDs) {
-      return groups.reduce(
-        (count, group) => count + group.sessionIDs.length,
-        0,
+    const extraCount =
+      pinnedExtraSession &&
+      !(
+        groupByKey
+          .get(pinnedExtraSession.groupKey)
+          ?.sessionIDs.includes(pinnedExtraSession.sessionID) ?? false
+      )
+        ? 1
+        : 0;
+    if (!effectiveVisibleSessionIDs) {
+      return (
+        groups.reduce((count, group) => count + group.sessionIDs.length, 0) +
+        extraCount
       );
     }
-    return groups.reduce(
-      (count, group) =>
-        count +
-        group.sessionIDs.filter((sessionID) => visibleSessionIDs.has(sessionID))
-          .length,
-      0,
+    return (
+      groups.reduce(
+        (count, group) =>
+          count +
+          group.sessionIDs.filter((sessionID) =>
+            effectiveVisibleSessionIDs.has(sessionID),
+          ).length,
+        0,
+      ) + extraCount
     );
-  }, [groups, visibleSessionIDs]);
+  }, [groups, groupByKey, effectiveVisibleSessionIDs, pinnedExtraSession]);
   const accountTotal = React.useMemo(
     () => groups.reduce((count, group) => count + group.total, 0),
     [groups],
@@ -238,6 +360,23 @@ export function SessionIndexPage() {
 
   // ── 建完项目把它亮出来 ────────────────────────────────────────────────────
   const { revealedProjectID, revealProject } = useProjectReveal(tree);
+  // ── 在列表中定位当前对话（⇧⌘E / ⌘P / 下一个待处理）──────────────────────────
+  const revealedSessionID = useSessionLocate({
+    axis,
+    tree,
+    groupByKey,
+    metas,
+    agentByID,
+    projectByID,
+    selectedSessionID,
+    needle,
+    keyword,
+    searching,
+    statusFilter,
+    setQuery,
+    setStatusFilter,
+    listRef,
+  });
   const showProject = React.useCallback(
     (projectID: number) => {
       // 项目只在项目轴上有组头；搜索与状态 chip 又会把一个还没有会话的项目整个
@@ -459,15 +598,15 @@ export function SessionIndexPage() {
   /** 筛选生效时这个项目还该不该出现（含后代命中与项目名自身命中）。 */
   const projectVisible = React.useCallback(
     (projectID: number): boolean => {
-      if (!searching && !visibleSessionIDs) return true;
+      if (!searching && !effectiveVisibleSessionIDs) return true;
       // 全部行都被搜索 / 筛选收窄掉时，页面级空态负责解释原因，项目组头继续
       // 提供原有结构上下文。
       if (noVisibleRows) return true;
       const ids = subtreeSessionIDs.get(projectID) ?? [];
       // 搜索时列表本身已是过滤后的，所以「子树里还剩下行」就等于命中；状态 chip 是
       // 前端派生态，得逐条比。
-      const hit = visibleSessionIDs
-        ? ids.some((sid) => visibleSessionIDs.has(sid))
+      const hit = effectiveVisibleSessionIDs
+        ? ids.some((sid) => effectiveVisibleSessionIDs.has(sid))
         : ids.length > 0;
       if (hit) return true;
       // 一条会话都没有、但名字命中的空项目也要留下 —— 否则搜自己刚建的项目搜不到。
@@ -478,7 +617,7 @@ export function SessionIndexPage() {
     },
     [
       searching,
-      visibleSessionIDs,
+      effectiveVisibleSessionIDs,
       noVisibleRows,
       subtreeSessionIDs,
       needle,
@@ -487,40 +626,61 @@ export function SessionIndexPage() {
   );
 
   const renderGroup = React.useCallback(
-    (group: IndexGroup, children?: React.ReactNode, drag?: SortableDrag) => (
-      <IndexGroupRow
-        key={group.key}
-        group={group}
-        axis={axis}
-        selectedSessionID={selectedSessionID}
-        visibleSessionIDs={visibleSessionIDs}
-        subtreeSessionIDs={
-          group.kind === "project"
-            ? (subtreeSessionIDs.get(group.refID) ?? group.sessionIDs)
-            : group.sessionIDs
-        }
-        project={
-          group.kind === "project" ? projectByID.get(group.refID) : undefined
-        }
-        machine={
-          group.kind === "machine" ? machineByID.get(group.refID) : undefined
-        }
-        agent={group.kind === "agent" ? agentByID.get(group.refID) : undefined}
-        allLocalPathsMissing={allLocalPathsMissing}
-        dragListeners={drag?.listeners}
-        dragActivatorRef={drag?.activatorRef}
-        revealed={group.kind === "project" && group.refID === revealedProjectID}
-        projectInfoOf={projectInfoOf}
-        agentInfoOf={agentInfoOf}
-        handlers={handlers}
-      >
-        {children}
-      </IndexGroupRow>
-    ),
+    (group: IndexGroup, children?: React.ReactNode, drag?: SortableDrag) => {
+      const extraSessionID =
+        pinnedExtraSession?.groupKey === group.key
+          ? pinnedExtraSession.sessionID
+          : undefined;
+      const groupSubtree =
+        group.kind === "project"
+          ? (subtreeSessionIDs.get(group.refID) ?? group.sessionIDs)
+          : group.sessionIDs;
+      const groupRevealedSessionID =
+        revealedSessionID > 0 &&
+        (group.sessionIDs.includes(revealedSessionID) ||
+          extraSessionID === revealedSessionID ||
+          groupSubtree.includes(revealedSessionID))
+          ? revealedSessionID
+          : 0;
+      return (
+        <IndexGroupRow
+          key={group.key}
+          group={group}
+          axis={axis}
+          selectedSessionID={selectedSessionID}
+          visibleSessionIDs={effectiveVisibleSessionIDs}
+          subtreeSessionIDs={groupSubtree}
+          project={
+            group.kind === "project" ? projectByID.get(group.refID) : undefined
+          }
+          machine={
+            group.kind === "machine" ? machineByID.get(group.refID) : undefined
+          }
+          agent={
+            group.kind === "agent" ? agentByID.get(group.refID) : undefined
+          }
+          allLocalPathsMissing={allLocalPathsMissing}
+          dragListeners={drag?.listeners}
+          dragActivatorRef={drag?.activatorRef}
+          revealed={
+            group.kind === "project" && group.refID === revealedProjectID
+          }
+          extraSessionID={extraSessionID}
+          revealedSessionID={groupRevealedSessionID}
+          projectInfoOf={projectInfoOf}
+          agentInfoOf={agentInfoOf}
+          handlers={handlers}
+        >
+          {children}
+        </IndexGroupRow>
+      );
+    },
     [
       axis,
       selectedSessionID,
-      visibleSessionIDs,
+      effectiveVisibleSessionIDs,
+      pinnedExtraSession,
+      revealedSessionID,
       projectByID,
       machineByID,
       agentByID,
@@ -618,7 +778,7 @@ export function SessionIndexPage() {
           </div>
         ) : null}
 
-        <div className="min-h-0 flex-1 overflow-auto px-2 py-3">
+        <div ref={listRef} className="min-h-0 flex-1 overflow-auto px-2 py-3">
           {showPageEmpty ? (
             <SessionIndexEmpty
               filter={statusFilter ?? "all"}

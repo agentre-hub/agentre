@@ -74,7 +74,7 @@ export function ContextBar({
   const projectContext = useNewChatContextStore((s) => s.projectContext);
 
   return (
-    <div className="flex h-9 shrink-0 items-center gap-2 bg-muted/40 px-5 text-2xs">
+    <div className="flex h-9 shrink-0 items-center gap-2 overflow-hidden bg-muted/40 px-5 text-2xs">
       <span className="shrink-0 font-mono text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
         {t("commandPalette.context.title")}
       </span>
@@ -89,12 +89,13 @@ export function ContextBar({
       />
 
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        <span className="text-2xs text-muted-foreground">
+        <span className="whitespace-nowrap text-2xs text-muted-foreground">
           {projectContext
             ? t("commandPalette.context.projectModeHint")
             : t("commandPalette.context.freeModeHint")}
         </span>
         <KbdHint kbd="Tab" label={t("commandPalette.context.switchProject")} />
+        <KbdHint kbd="@" label={t("commandPalette.context.searchProject")} />
       </div>
     </div>
   );

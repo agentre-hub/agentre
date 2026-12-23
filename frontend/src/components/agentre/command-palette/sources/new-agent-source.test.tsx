@@ -9,7 +9,7 @@ const item = newAgentSource.useItems().items[0];
 
 describe("newAgentSource", () => {
   it("matches the New agent command and renders its action copy", () => {
-    expect(newAgentSource.modes).toEqual(["command"]);
+    expect(newAgentSource.modes).toEqual(["new-chat"]);
     expect(newAgentSource.getScore("New agent", item)).toBeGreaterThan(0);
     expect(newAgentSource.getScore("other command", item)).toBe(0);
 

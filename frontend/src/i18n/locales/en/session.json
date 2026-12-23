@@ -1,32 +1,76 @@
 {
   "commandPalette": {
     "chatSessions": {
-      "heading": "Chat Sessions",
+      "heading": "Chats",
       "untitled": "(Untitled session)"
     },
     "close": "Close command palette",
+    "commands": {
+      "groups": {
+        "appearance": "Appearance",
+        "chatList": "Chat list",
+        "currentChat": "Current chat · {{title}}",
+        "jump": "Jump",
+        "new": "New"
+      },
+      "items": {
+        "copyLaunchCommand": "Copy launch command",
+        "filterAll": "Show all",
+        "filterRunning": "Running only",
+        "filterUnread": "Unread only",
+        "groupByAgent": "Group by Agent",
+        "groupByMachine": "Group by machine",
+        "groupByProject": "Group by project",
+        "groupByTime": "Group by time",
+        "locateInList": "Locate in list",
+        "newAgent": "New agent",
+        "newChat": "New chat",
+        "newProject": "New project",
+        "nextPending": "Next chat needing attention",
+        "pinTab": "Pin tab",
+        "regenerateTitle": "Regenerate title",
+        "rename": "Rename",
+        "reopenClosedTab": "Reopen closed tab",
+        "toggleTheme": "Toggle light / dark",
+        "unpinTab": "Unpin tab"
+      }
+    },
     "context": {
       "freeModeHint": "New chats go to free sessions",
       "projectModeHint": "Members first · non-members dimmed",
+      "searchProject": "Search projects",
       "switchProject": "Switch project",
       "title": "Context"
     },
     "description": "Search sessions · Jump · Run actions",
     "empty": {
-      "commandHint": "Type a command name, for example: New chat with",
       "noCommands": "No matching commands",
       "noResults": "No matches",
       "sessionHint": "No sessions yet · start an agent chat first"
     },
+    "find": {
+      "agents": "Agents",
+      "needsAttention": "Needs attention",
+      "only": "Only",
+      "projects": "Projects",
+      "recent": "Recent",
+      "removeFilter": "Remove filter {{name}}",
+      "retry": "Retry",
+      "searchFailed": "Search failed"
+    },
     "footer": {
       "clearContext": "Clear context",
+      "commands": "Commands",
       "create": "Create",
+      "filter": "Filter",
       "navigate": "Navigate",
+      "newChat": "New chat",
       "open": "Open",
-      "newChat": "New chat"
+      "projectOrAgent": "Project / Agent",
+      "removeFilter": "Remove filter",
+      "run": "Run"
     },
     "group": {
-      "activeFirst": "Active first · {{count}} total",
       "matches": "{{count}} matches"
     },
     "newProjectChat": {
@@ -63,12 +107,15 @@
       "switchTitle": "Click to switch project, or press Tab"
     },
     "search": {
+      "agentPlaceholder": "Type an agent…",
       "clear": "Clear query",
       "command": "Command",
       "commandMode": "Command mode",
       "commandModeTitle": "Command mode (type > to enter)",
       "commandPlaceholder": "Type a command...",
-      "sessionPlaceholder": "Search sessions..."
+      "newChat": "New chat",
+      "sessionPlaceholder": "Search chats, @ for project or agent",
+      "titlePlaceholder": "Search titles…"
     },
     "title": "Command Palette",
     "nav": {
@@ -174,15 +221,31 @@
       },
       "palette": {
         "hint": "Search sessions · Jump · Run actions",
-        "label": "Command Palette"
+        "label": "Find chat"
+      },
+      "paletteCommands": {
+        "hint": "List and run common commands",
+        "label": "Open command palette"
       },
       "sessionChip": {
         "hint": "Compatibility shortcut for the old sidebar",
         "label": "Switch to session {{index}}"
       },
+      "sessionLocate": {
+        "hint": "Expand its group and scroll to it",
+        "label": "Locate current chat in list"
+      },
+      "sessionNextPending": {
+        "hint": "Go through chats awaiting approval, failed or unread",
+        "label": "Next chat needing attention"
+      },
       "tabChip": {
         "hint": "Uses TabStrip order (pinned + normal + preview)",
         "label": "Switch to Tab {{index}}"
+      },
+      "tabReopen": {
+        "hint": "Starting with the most recently closed chat tab",
+        "label": "Reopen closed tab"
       },
       "toolWindows": {
         "bottomRegion": {

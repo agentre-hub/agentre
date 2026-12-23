@@ -120,6 +120,10 @@ const TABS_CHIP_REGISTRY: ShortcutDef[] = [
 
 export const PALETTE_OPEN_ID = "palette.open";
 export const CMD_NEW_CHAT_ID = "cmd.new-chat";
+export const PALETTE_COMMANDS_ID = "palette.commands";
+export const SESSION_LOCATE_ID = "session.locate";
+export const SESSION_NEXT_PENDING_ID = "session.next-pending";
+export const TAB_REOPEN_ID = "tab.reopen";
 
 // ⌘N 触发时往命令面板里预填的 query。CommandPalette parseMode 命中 ">" → command 模式。
 // 只填前缀 + 空格（payload="" → 列表显示全部 agent，每行渲染 "New chat with <name>"）。
@@ -141,6 +145,38 @@ const PALETTE_REGISTRY: ShortcutDef[] = [
     hint: i18n.t("shortcuts.registry.newChat.hint"),
     scope: "global",
     defaultBinding: { mod: "primary", key: "N" },
+    rebindable: true,
+  },
+  {
+    id: PALETTE_COMMANDS_ID,
+    label: i18n.t("shortcuts.registry.paletteCommands.label"),
+    hint: i18n.t("shortcuts.registry.paletteCommands.hint"),
+    scope: "global",
+    defaultBinding: { mod: "primary", key: "K" },
+    rebindable: true,
+  },
+  {
+    id: SESSION_LOCATE_ID,
+    label: i18n.t("shortcuts.registry.sessionLocate.label"),
+    hint: i18n.t("shortcuts.registry.sessionLocate.hint"),
+    scope: "global",
+    defaultBinding: { mod: "primary-shift", key: "E" },
+    rebindable: true,
+  },
+  {
+    id: SESSION_NEXT_PENDING_ID,
+    label: i18n.t("shortcuts.registry.sessionNextPending.label"),
+    hint: i18n.t("shortcuts.registry.sessionNextPending.hint"),
+    scope: "global",
+    defaultBinding: { mod: "primary-shift", key: "A" },
+    rebindable: true,
+  },
+  {
+    id: TAB_REOPEN_ID,
+    label: i18n.t("shortcuts.registry.tabReopen.label"),
+    hint: i18n.t("shortcuts.registry.tabReopen.hint"),
+    scope: "global",
+    defaultBinding: { mod: "primary-shift", key: "T" },
     rebindable: true,
   },
 ];

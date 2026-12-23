@@ -7,7 +7,10 @@ vi.mock("@/hooks/use-project-tree", () => ({
   getProjectTreeSnapshot: () => projectTree.current,
 }));
 
+import { CHAT_TABS_STORAGE_KEY } from "../chat-tabs-persistence";
 import {
+  MAX_CLOSED_TABS,
+  selectHasClosedTabs,
   useChatTabsStore,
   __setNextIdFactoryForTesting,
   __setNowForTesting,
@@ -847,5 +850,234 @@ describe("chat-tabs-store · openTerminal", () => {
     const tab = useChatTabsStore.getState().tabs.at(-1)!;
     expect(tab.meta).toMatchObject({ kind: "terminal", deviceId: "42" });
     expect(tab.title).toBe("Terminal · MacMini");
+  });
+});
+
+describe("chat-tabs-store · 最近关闭标签栈（closedTabs）", () => {
+  beforeEach(() => {
+    useChatTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      closedTabs: [],
+    });
+    let nid = 1;
+    __setNextIdFactoryForTesting(() => `t${nid++}`);
+    __setNowForTesting(() => 2000);
+  });
+
+  it("Given 关闭 session 与 peer 标签 When closeTab Then 按顺序入栈并保留原始索引与 peer 标题", () => {
+    expect(selectHasClosedTabs(useChatTabsStore.getState())).toBe(false);
+
+    useChatTabsStore.getState().openSessionInNewTab(10);
+    useChatTabsStore.getState().openPeerTab({
+      fingerprint: "fp-1",
+      conversationId: "conv-1",
+      deviceName: "Mini",
+      title: "远端讨论",
+    });
+    useChatTabsStore.getState().openSession(11); // preview session
+
+    const [t0, t1, t2] = useChatTabsStore.getState().tabs;
+    useChatTabsStore.getState().closeTab(t1.id); // idx 1 (peer)
+    useChatTabsStore.getState().closeTab(t2.id); // idx 1 (preview session)
+    useChatTabsStore.getState().closeTab(t0.id); // idx 0 (session)
+
+    expect(selectHasClosedTabs(useChatTabsStore.getState())).toBe(true);
+    expect(useChatTabsStore.getState().closedTabs).toEqual([
+      {
+        meta: {
+          kind: "peer",
+          fingerprint: "fp-1",
+          conversationId: "conv-1",
+          deviceName: "Mini",
+        },
+        index: 1,
+        title: "远端讨论",
+      },
+      { meta: { kind: "session", sessionId: 11 }, index: 1 },
+      { meta: { kind: "session", sessionId: 10 }, index: 0 },
+    ]);
+  });
+
+  it("Given 关闭未发送的 new 与 terminal 标签 When closeTab Then 不入栈；resolveNewTab 转成 session 后关闭才入栈", () => {
+    useChatTabsStore.getState().openNewSession(1, 2, "");
+    useChatTabsStore.getState().openTerminal(1, "", undefined);
+    useChatTabsStore
+      .getState()
+      .attachTerminal({ terminalId: "pty-1", command: "ls" });
+    useChatTabsStore.getState().openNewSession(1, 2, "");
+
+    const [newTab, termTab, attachTab, resolvedTab] =
+      useChatTabsStore.getState().tabs;
+    useChatTabsStore.getState().resolveNewTab(resolvedTab.id, 88);
+
+    useChatTabsStore.getState().closeTab(newTab.id);
+    useChatTabsStore.getState().closeTab(termTab.id);
+    useChatTabsStore.getState().closeTab(attachTab.id);
+    expect(useChatTabsStore.getState().closedTabs).toEqual([]);
+
+    useChatTabsStore.getState().closeTab(resolvedTab.id);
+    expect(useChatTabsStore.getState().closedTabs).toEqual([
+      { meta: { kind: "session", sessionId: 88 }, index: 0 },
+    ]);
+  });
+
+  it("Given 预览标签被 openSession 替换或被 reconcileMissingSessions 剔除 Then 均不入栈", () => {
+    useChatTabsStore.getState().openSession(1);
+    useChatTabsStore.getState().openSession(2); // 替换 preview 1
+    useChatTabsStore.getState().openSessionInNewTab(3);
+    useChatTabsStore.getState().reconcileMissingSessions(new Set([2])); // 剔除 3
+
+    expect(useChatTabsStore.getState().closedTabs).toEqual([]);
+    expect(selectHasClosedTabs(useChatTabsStore.getState())).toBe(false);
+  });
+
+  it("Given 连续关闭超过 20 个标签 When 入栈 Then 只保留最近 20 个，丢弃最旧记录", () => {
+    for (let sid = 1; sid <= 25; sid++) {
+      useChatTabsStore.getState().openSessionInNewTab(sid);
+      const id = useChatTabsStore.getState().tabs[0].id;
+      useChatTabsStore.getState().closeTab(id);
+    }
+
+    const stack = useChatTabsStore.getState().closedTabs;
+    expect(MAX_CLOSED_TABS).toBe(20);
+    expect(stack).toHaveLength(20);
+    expect(
+      stack.map((e) => (e.meta as { sessionId: number }).sessionId),
+    ).toEqual(Array.from({ length: 20 }, (_, i) => i + 6));
+  });
+
+  // 批量关闭要从左往右找回：每一枚放回原始索引时，它左边的都已经在位。
+  it("Given closeOthers 关闭目标两侧的标签 When 依次找回 Then 还原成关闭前的顺序，不记录 new / terminal", () => {
+    const store = useChatTabsStore.getState();
+    store.openSessionInNewTab(1);
+    store.openSessionInNewTab(2);
+    store.openSessionInNewTab(3);
+    store.openPeerTab({
+      fingerprint: "fp-2",
+      conversationId: "conv-2",
+      deviceName: "Box",
+      title: "远端",
+    });
+    const before = useChatTabsStore.getState().tabs.map((t) => t.meta);
+    store.openNewSession(1, 1, "");
+    store.openTerminal(1, "", undefined);
+    store.closeOthers(useChatTabsStore.getState().tabs[1].id);
+
+    for (let i = 0; i < 3; i++) {
+      const entry = useChatTabsStore.getState().popClosedTab();
+      expect(entry).not.toBeNull();
+      useChatTabsStore.getState().restoreClosedTab(entry!);
+    }
+
+    expect(useChatTabsStore.getState().tabs.map((t) => t.meta)).toEqual(before);
+    expect(useChatTabsStore.getState().popClosedTab()).toBeNull();
+  });
+
+  it("Given closeTabsToRight 关闭右侧多个标签 When 依次找回 Then 还原成关闭前的顺序", () => {
+    const store = useChatTabsStore.getState();
+    for (const id of [1, 2, 3, 4]) store.openSessionInNewTab(id);
+    const before = useChatTabsStore.getState().tabs.map((t) => t.meta);
+    store.closeTabsToRight(useChatTabsStore.getState().tabs[0].id);
+
+    for (let i = 0; i < 3; i++) {
+      const entry = useChatTabsStore.getState().popClosedTab();
+      expect(entry).not.toBeNull();
+      useChatTabsStore.getState().restoreClosedTab(entry!);
+    }
+
+    expect(useChatTabsStore.getState().tabs.map((t) => t.meta)).toEqual(before);
+    expect(useChatTabsStore.getState().popClosedTab()).toBeNull();
+  });
+
+  it("Given restoreClosedTab When 恢复到原始位置 Then 插为普通非预览非置顶标签并激活，且夹在 pinned 前缀之后与长度之内", () => {
+    useChatTabsStore.getState().openSessionInNewTab(1);
+    useChatTabsStore.getState().openSessionInNewTab(2);
+    useChatTabsStore.getState().openSessionInNewTab(3);
+    const [t1, t2] = useChatTabsStore.getState().tabs;
+    useChatTabsStore.getState().togglePin(t1.id);
+    useChatTabsStore.getState().togglePin(t2.id);
+    // tabs = [P1, P2, X3]
+
+    // 尝试恢复一个原在 index=0 的（曾置顶）标签：不得插入 pinned 前缀内，也不恢复置顶
+    const restoredPinned = useChatTabsStore.getState().restoreClosedTab({
+      meta: { kind: "session", sessionId: 9 },
+      index: 0,
+    });
+    expect(restoredPinned.isPinned).toBe(false);
+    expect(restoredPinned.isPreview).toBe(false);
+    expect(restoredPinned.pinAt).toBe(0);
+    expect(useChatTabsStore.getState().activeTabId).toBe(restoredPinned.id);
+    expect(
+      useChatTabsStore
+        .getState()
+        .tabs.map((t) => (t.meta as { sessionId: number }).sessionId),
+    ).toEqual([1, 2, 9, 3]);
+
+    // 越界 index 夹到末尾
+    const restoredEnd = useChatTabsStore.getState().restoreClosedTab({
+      meta: { kind: "session", sessionId: 10 },
+      index: 99,
+    });
+    expect(useChatTabsStore.getState().activeTabId).toBe(restoredEnd.id);
+    expect(
+      useChatTabsStore
+        .getState()
+        .tabs.map((t) => (t.meta as { sessionId: number }).sessionId),
+    ).toEqual([1, 2, 9, 3, 10]);
+  });
+
+  it("Given 目标会话或 peer 已打开 When restoreClosedTab Then 只激活已有标签不重复插入", () => {
+    useChatTabsStore.getState().openSessionInNewTab(1);
+    useChatTabsStore.getState().openPeerTab({
+      fingerprint: "fp-1",
+      conversationId: "conv-1",
+      deviceName: "Mini",
+      title: "远端",
+    });
+    const [s1, p1] = useChatTabsStore.getState().tabs;
+    expect(useChatTabsStore.getState().activeTabId).toBe(p1.id);
+
+    const resSession = useChatTabsStore.getState().restoreClosedTab({
+      meta: { kind: "session", sessionId: 1 },
+      index: 5,
+    });
+    expect(resSession.id).toBe(s1.id);
+    expect(useChatTabsStore.getState().tabs).toHaveLength(2);
+    expect(useChatTabsStore.getState().activeTabId).toBe(s1.id);
+
+    const resPeer = useChatTabsStore.getState().restoreClosedTab({
+      meta: {
+        kind: "peer",
+        fingerprint: "fp-1",
+        conversationId: "conv-1",
+        deviceName: "Mini",
+      },
+      index: 0,
+      title: "远端",
+    });
+    expect(resPeer.id).toBe(p1.id);
+    expect(useChatTabsStore.getState().tabs).toHaveLength(2);
+    expect(useChatTabsStore.getState().activeTabId).toBe(p1.id);
+  });
+
+  it("Given closedTabs 有记录 When 触发持久化防抖 Then localStorage 不写入 closedTabs", () => {
+    vi.useFakeTimers();
+    try {
+      useChatTabsStore.getState().openSessionInNewTab(1);
+      useChatTabsStore.getState().openSessionInNewTab(2);
+      const secondId = useChatTabsStore.getState().tabs[1].id;
+      useChatTabsStore.getState().closeTab(secondId);
+
+      vi.advanceTimersByTime(300);
+
+      const raw = localStorage.getItem(CHAT_TABS_STORAGE_KEY);
+      expect(raw).toBeTruthy();
+      const parsed = JSON.parse(raw!) as Record<string, unknown>;
+      expect(parsed).not.toHaveProperty("closedTabs");
+      expect(raw).not.toContain("closedTabs");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

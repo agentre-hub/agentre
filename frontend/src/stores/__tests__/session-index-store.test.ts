@@ -105,6 +105,23 @@ describe("session-index-store", () => {
     expect(metas.get(8)?.projectId).toBe(0);
   });
 
+  it("Given a page of sessions carrying execDeviceId, When it loads, Then execDeviceId (including 0 for local) lands in the meta store", async () => {
+    listIndex.mockResolvedValueOnce({
+      sessions: [
+        lite(11, { agentId: 3, projectId: 7, execDeviceId: 0 }),
+        lite(12, { agentId: 3, projectId: 7, execDeviceId: 5 }),
+      ],
+      total: 2,
+      hasMore: false,
+    });
+
+    await useSessionIndexStore.getState().loadFirstPage(recentScope());
+
+    const metas = useSessionMetaStore.getState().metas;
+    expect(metas.get(11)?.execDeviceId).toBe(0);
+    expect(metas.get(12)?.execDeviceId).toBe(5);
+  });
+
   it("Given a page of sessions, When it loads, Then run state lands in the status store including bgRunning", async () => {
     // 项目页旧通路从不传 bgRunning，同一条会话在两个页面因此显示不同（问题 3）。
     listIndex.mockResolvedValueOnce({
