@@ -124,6 +124,7 @@
       "disabled": "{{name}} disabled",
       "installed": "{{name}} installed",
       "uninstalled": "{{name}} uninstalled",
+      "joinedAccount": "{{name}} is now in your account",
       "updated": "{{name}} updated to v{{version}}",
       "placementUpdated": "Placement updated",
       "configSaved": "Configuration saved",
@@ -140,6 +141,16 @@
       "accessesDomains": "Accesses {{domains}}",
       "needsUpgrade": "Agentre needs to be upgraded to display this plugin's interface.",
       "needsUpgradeShort": "Upgrade needed"
+    },
+    "heldBy": "Turned off because \"{{names}}\" already displays the same content.",
+    "deviceOnly": {
+      "sourceRefused": "Not in your account: the account server only reads public HTTPS addresses.",
+      "sourceUnavailable": "Not in your account: the account server can't read its source, which may be on a private network or need sign-in.",
+      "sourceTooLarge": "Not in your account: the files in its source exceed the size limit.",
+      "contentChanged": "Not in your account: its source now has different content from what is installed on this device.",
+      "manifestInvalid": "Not in your account: the account server considers its plugin manifest invalid.",
+      "storageFull": "Not in your account: the account's storage for interface files is full.",
+      "other": "Not in your account: the account server didn't accept it."
     },
     "conflict": {
       "title": "Will replace {{names}}",
@@ -264,6 +275,7 @@
       "accountServerUnreachable": "Can't reach the account server, so nothing was changed. Try again once you're back online.",
       "accountVersionMismatch": "The desktop app and the account server versions don't match, so nothing was changed. Update the older one first.",
       "accountChanged": "The signed-in account changed during this operation. Check the current account and try again.",
+      "accountRefused": "The account server didn't accept this, so nothing was changed. Try again later.",
       "sourceRefused": "The account server only reads public HTTPS addresses without credentials, so nothing was changed. For content on a private network, install from a local directory in the desktop app.",
       "sourceUnavailable": "The account server can't read this source. It may be on a private network, need sign-in, or lack this version. Nothing was changed; you can install from a local directory in the desktop app instead.",
       "sourceTooLarge": "The files in this source exceed the size limit, so nothing was changed.",

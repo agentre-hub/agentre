@@ -96,3 +96,35 @@ func TestApp_PluginUIBindingsAndConflictEncoding(t *testing.T) {
 	require.Len(t, decoded.Conflicts, 1)
 	assert.Equal(t, "Old Quill", decoded.Conflicts[0].Name)
 }
+
+type stubRetryPluginSvc struct {
+	plugin_svc.PluginSvc
+	gotSyncID string
+	err       error
+}
+
+func (s *stubRetryPluginSvc) RetryAccountInstall(_ context.Context, syncID string) (*plugin_svc.PluginView, error) {
+	s.gotSyncID = syncID
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &plugin_svc.PluginView{SyncID: syncID, LocalOnly: true, DeviceOnlyReason: plugin_svc.ReasonServerSourceRefused}, nil
+}
+
+func TestApp_RetryPluginAccountInstall_ReturnsTheReasonOrAStableCode(t *testing.T) {
+	prev := plugin_svc.Plugin()
+	t.Cleanup(func() { plugin_svc.RegisterPlugin(prev) })
+	stub := &stubRetryPluginSvc{}
+	plugin_svc.RegisterPlugin(stub)
+	a := &App{ctx: context.Background()}
+
+	view, err := a.RetryPluginAccountInstall("plg-1")
+	require.NoError(t, err)
+	assert.Equal(t, "plg-1", stub.gotSyncID)
+	assert.Equal(t, plugin_svc.ReasonServerSourceRefused, view.DeviceOnlyReason)
+
+	stub.err = plugin_svc.ErrAccountServerUnreachable
+	_, err = a.RetryPluginAccountInstall("plg-1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), plugin_svc.ReasonCodeOf(plugin_svc.ErrAccountServerUnreachable))
+}

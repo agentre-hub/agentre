@@ -63,9 +63,12 @@ func TestInit_GivenLoggedInAccount_ThenUIPluginsAreManagedThroughTheAccount(t *t
 	require.NoError(t, InitServer(ctx))
 	require.NoError(t, server_svc.Server().Refresh(ctx))
 
+	accountID, err := pluginAccountSyncAdapter{}.CurrentAccount(ctx)
+	require.NoError(t, err)
+	require.NotZero(t, accountID)
 	row := &plugin_entity.Plugin{
 		Key: "quill", Name: "Quill", Version: "1.0.0", Enabled: true, Status: consts.ACTIVE,
-		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01QUILL"},
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01QUILL", SyncAccountID: accountID, SyncVersion: 1},
 	}
 	require.NoError(t, row.SetSource(plugin_entity.Source{
 		Type: syncwire.PluginSourceGit, URL: "https://quill.invalid/repo.git", Commit: "1111111111111111111111111111111111111111",

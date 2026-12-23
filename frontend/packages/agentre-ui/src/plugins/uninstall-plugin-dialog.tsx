@@ -35,6 +35,7 @@ export function UninstallPluginDialog({
   onUninstalled,
 }: UninstallPluginDialogProps) {
   const { t } = useUiTranslation();
+  const fromDirectory = plugin.source.type === "directory";
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<ResolvePluginErrorInput | null>(
     null,
@@ -77,12 +78,12 @@ export function UninstallPluginDialog({
         <div className="flex flex-col gap-3 text-xs">
           <p className="leading-relaxed text-muted-foreground">
             {plugin.manifest.ui
-              ? plugin.localOnly
+              ? fromDirectory
                 ? t("plugins.uninstall.uiLocalOnlyDescription")
                 : isUIOnlyPlugin(plugin)
                   ? t("plugins.uninstall.uiOnlyDescription")
                   : t("plugins.uninstall.uiDescription")
-              : plugin.localOnly
+              : fromDirectory
                 ? t("plugins.uninstall.localOnlyDescription")
                 : t("plugins.uninstall.description")}
           </p>

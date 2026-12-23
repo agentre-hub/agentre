@@ -74,6 +74,7 @@ import {
   PatchPlugin,
   PollPluginBindStatus,
   RemovePluginSource,
+  RetryPluginAccountInstall,
   RetryPluginDevice,
   SelectDirectory,
   SetPluginSecrets,
@@ -468,6 +469,10 @@ export function mapPluginViewDto(raw: plugin_svc.PluginView): PluginView {
     icon: raw.icon || undefined,
     enabled: Boolean(raw.enabled),
     localOnly: raw.localOnly || undefined,
+    deviceOnlyReason: raw.deviceOnlyReason
+      ? mapPluginReasonToErrorCode(raw.deviceOnlyReason)
+      : undefined,
+    heldBy: raw.heldBy?.length ? [...raw.heldBy] : undefined,
     source: mapOriginDto(raw.source),
     manifest: mapManifestDto(raw.manifest),
     config: { ...(raw.config ?? {}) },
@@ -810,6 +815,16 @@ export function createDesktopPluginsPort(
       try {
         await UninstallPlugin(syncId);
         confirmTokenBySyncId.delete(syncId);
+      } catch (err) {
+        throw toDesktopPluginPortError(err);
+      }
+    },
+
+    async retryAccountInstall(syncId: string): Promise<PluginView> {
+      try {
+        const row = await RetryPluginAccountInstall(syncId);
+        rememberPluginMetadata(row);
+        return mapPluginViewDto(row);
       } catch (err) {
         throw toDesktopPluginPortError(err);
       }

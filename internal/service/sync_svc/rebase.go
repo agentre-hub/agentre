@@ -41,9 +41,11 @@ import (
 //
 // 分成两步：beginRebase 只动本机、不联网；finishRebase 从已保存的游标接着拉。第二步可能
 // 被版本不一致或网络打断，之后的任何一轮都只接着做第二步（见 resumeRebase）。
-func (s *service) rebase(ctx context.Context, accountID int64) error {
+//
+// 返回值是「快照拉到头了没有」。
+func (s *service) rebase(ctx context.Context, accountID int64) (bool, error) {
 	if err := s.beginRebase(ctx, accountID); err != nil {
-		return err
+		return false, err
 	}
 	return s.finishRebase(ctx, accountID)
 }
@@ -72,21 +74,21 @@ func (s *service) beginRebase(ctx context.Context, accountID int64) error {
 
 // finishRebase 把快照拉完，再重推 server 不认识的本地行。标记最后才清：清了它就等于说
 // 这次重建已经做完，没推出去的本地行不会再有人补。
-func (s *service) finishRebase(ctx context.Context, accountID int64) error {
-	_, err := s.pull(ctx, accountID)
+func (s *service) finishRebase(ctx context.Context, accountID int64) (bool, error) {
+	complete, err := s.pull(ctx, accountID)
 	if errors.Is(err, localsync.ErrCursorUnknown) {
 		// 打断期间 server 的历史又换了一次。
 		if err = s.beginRebase(ctx, accountID); err == nil {
-			_, err = s.pull(ctx, accountID)
+			complete, err = s.pull(ctx, accountID)
 		}
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := s.requeueUnknownRows(ctx, accountID); err != nil {
-		return err
+		return false, err
 	}
-	return s.clearRebasePending(ctx)
+	return complete, s.clearRebasePending(ctx)
 }
 
 // resumeRebase 接上被打断的重建；没有待续的就什么都不做，返回 false。返回 true 且没有错误
@@ -102,12 +104,14 @@ func (s *service) resumeRebase(ctx context.Context, accountID int64, origin devi
 	}
 	if pending != accountID {
 		// 那是为别的账号做的：它清掉的版本号是全部账号共用的，这个账号的游标因此也作废。
-		return true, s.rebase(ctx, accountID)
+		_, err := s.rebase(ctx, accountID)
+		return true, err
 	}
 	if err := s.flush(ctx, accountID, origin); err != nil {
 		return false, err
 	}
-	return true, s.finishRebase(ctx, accountID)
+	_, err = s.finishRebase(ctx, accountID)
+	return true, err
 }
 
 // rebasePendingSettingKey 记着哪个账号的重建还没做完；账号键按 server 地址区分，所以够用。

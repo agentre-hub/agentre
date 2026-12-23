@@ -311,6 +311,7 @@
         "devicePref": "Device preference",
         "engineProfile": "Engine profile",
         "memory": "Memory",
+        "plugin": "Plugin",
         "project": "Project",
         "projectLocation": "Project path",
         "projectMember": "Project member"

@@ -846,6 +846,26 @@ export const PatchPlugin = windowBackedMock("PatchPlugin", () =>
     devices: [],
   }),
 );
+export const RetryPluginAccountInstall = windowBackedMock(
+  "RetryPluginAccountInstall",
+  () =>
+    Promise.resolve({
+      syncId: "",
+      key: "",
+      name: "",
+      version: "",
+      enabled: true,
+      source: { type: "remote" },
+      manifest: {},
+      config: {},
+      placement: { mode: "session" },
+      toolModes: {},
+      agentSyncIds: [],
+      autoGrant: false,
+      excludedAgentSyncIds: [],
+      devices: [],
+    }),
+);
 export const SetPluginSecrets = windowBackedMock("SetPluginSecrets", () =>
   Promise.resolve(),
 );

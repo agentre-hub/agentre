@@ -377,6 +377,129 @@ describe("UI plugins shared views", () => {
     expect(screen.getByText(/装回|重新安装/)).toBeInTheDocument();
   });
 
+  it("Given a plugin from the market the account server cannot install, Then uninstalling does not mention a local folder", () => {
+    renderInLanguage(
+      "zh-CN",
+      <UninstallPluginDialog
+        open
+        onOpenChange={vi.fn()}
+        plugin={{ ...uiOnlyPlugin, localOnly: true }}
+        port={createMockPluginsPort()}
+      />,
+    );
+    expect(screen.queryByText(/原始目录/)).not.toBeInTheDocument();
+    expect(screen.getByText(/装回/)).toBeInTheDocument();
+  });
+
+  it("Given the account server cannot install a plugin, When Retry succeeds, Then the reason is replaced by the account's copy", async () => {
+    const refused: PluginView = {
+      ...uiOnlyPlugin,
+      localOnly: true,
+      source: { ...uiOnlyPlugin.source, localOnly: true },
+      deviceOnlyReason: "source_refused",
+    };
+    let current = refused;
+    const retryAccountInstall = vi
+      .fn()
+      .mockResolvedValueOnce(refused)
+      .mockImplementationOnce(async () => (current = uiOnlyPlugin));
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [current]),
+      retryAccountInstall,
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
+    );
+
+    const reason = /没有加入账号：账号服务器只能读取公网上的 HTTPS 地址/;
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(
+      screen.getByText(/github\.com\/example\/spark-chart/),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "重试" })).toBeEnabled(),
+    );
+    expect(screen.getByText(reason)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(screen.queryByText(reason)).not.toBeInTheDocument(),
+    );
+    expect(retryAccountInstall).toHaveBeenLastCalledWith("plg-spark");
+  });
+
+  it("Given Retry finds the same plugin already in the account under another id, Then the page follows it", async () => {
+    let list = [
+      { ...uiOnlyPlugin, localOnly: true, deviceOnlyReason: "unknown_code" },
+    ] as PluginView[];
+    const inAccount = { ...uiOnlyPlugin, syncId: "plg-account" };
+    const onSelect = vi.fn();
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => list),
+      retryAccountInstall: vi.fn(async () => {
+        list = [inAccount];
+        return inAccount;
+      }),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={onSelect} />,
+    );
+
+    expect(await screen.findByText(/账号服务器没有接受它/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("plg-account"));
+  });
+
+  it("Given Retry cannot reach the server, Then the failure shows next to the unchanged reason", async () => {
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [
+        {
+          ...uiOnlyPlugin,
+          localOnly: true,
+          deviceOnlyReason: "source_unavailable",
+        },
+      ]),
+      retryAccountInstall: vi.fn(async () => {
+        throw Object.assign(new Error("dial tcp"), {
+          code: "account_server_unreachable",
+        });
+      }),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /连不上账号服务器/,
+    );
+    expect(screen.getByText(/没有加入账号/)).toBeInTheDocument();
+  });
+
+  it("Given a plugin turned off because others hold its content, Then their names are shown, without a retry the host does not offer", async () => {
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [
+        { ...uiOnlyPlugin, enabled: false, heldBy: ["Quill UI", "Chalk"] },
+      ]),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
+    );
+
+    expect(
+      await screen.findByText(/同样的内容已经由「Quill UI \/ Chalk」显示/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "重试" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("Given UpdatePluginDiffDialog with claim and action changes and a conflict, Then it renders claim & action labels and passes replaceSyncIds on confirm", async () => {
     const port = createMockPluginsPort();
     renderInLanguage(

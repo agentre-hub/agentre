@@ -80,6 +80,15 @@ type CadenceObserver interface {
 	OnCadence(fn func(ctx context.Context))
 }
 
+// AccountCaughtUpObserver 是「账号的数据已经全部取回本机」的旁听口，本包的引擎实现满足它。带界面的
+// 插件只能经 server 的接口新增，插件服务等这一刻才知道账号里有没有同一个。刻意不并进 SyncSvc：
+// 那是一张宽接口，别处有逐方法的测试替身。
+type AccountCaughtUpObserver interface {
+	// OnAccountCaughtUp 登记一个旁听者：每一轮拉到头的同步结束之后在后台调它一次，此时不持有
+	// 同步锁。accountID 是这一轮的账号键（同 ServerWriter.CurrentAccount）。
+	OnAccountCaughtUp(fn func(ctx context.Context, accountID int64))
+}
+
 // DevicePresenceObserver 是 sync_svc 的可选能力：账号的设备清单变了时（有设备上线、
 // 配对或移除，server 的 device_presence 信号）通知旁听者。它不代表同步版本变了，不触发下行。
 type DevicePresenceObserver interface {

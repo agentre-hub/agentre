@@ -227,7 +227,7 @@ func (s *Service) CheckUpdates(ctx context.Context) {
 	s.saveLastUpdateCheck(s.now())
 	changed := false
 	for _, row := range rows {
-		if row == nil || row.LocalOnly {
+		if row == nil || row.IsDirectory() {
 			continue
 		}
 		fetched, ferr := s.fetchLatestForPlugin(ctx, row)

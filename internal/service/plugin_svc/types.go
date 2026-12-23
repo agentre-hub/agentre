@@ -204,14 +204,18 @@ type PluginUpdateAvailableView struct {
 }
 
 type PluginView struct {
-	SyncID               string                     `json:"syncId"`
-	Key                  string                     `json:"key"`
-	Name                 string                     `json:"name"`
-	Version              string                     `json:"version"`
-	Description          string                     `json:"description,omitempty"`
-	Icon                 string                     `json:"icon,omitempty"`
-	Enabled              bool                       `json:"enabled"`
-	LocalOnly            bool                       `json:"localOnly,omitempty"`
+	SyncID      string `json:"syncId"`
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	LocalOnly   bool   `json:"localOnly,omitempty"`
+	// DeviceOnlyReason 是账号 server 装不了它、因而只在这台设备上使用的原因码；可以重试。
+	DeviceOnlyReason string `json:"deviceOnlyReason,omitempty"`
+	// HeldBy 是接管着同样内容、使它停用的插件的名字。
+	HeldBy               []string                   `json:"heldBy,omitempty"`
 	Source               PluginOriginView           `json:"source"`
 	Manifest             PluginManifestView         `json:"manifest"`
 	Config               map[string]string          `json:"config"`
@@ -550,6 +554,7 @@ type PluginSvc interface {
 	OnSyncApplied(ctx context.Context, kinds []string)
 	OnAccountLogin(ctx context.Context, accountID string)
 	OnAccountLogout(ctx context.Context)
+	OnAccountCaughtUp(ctx context.Context, accountID int64)
 	DeviceFactsPlugins(ctx context.Context) []syncwire.DevicePlugin
 	InboundPluginPort() wireinbound.PluginPort
 	Publisher() *pluginevents.Publisher
@@ -567,6 +572,7 @@ type PluginSvc interface {
 	PreviewUpdate(ctx context.Context, syncID string) (*PluginUpdatePreview, error)
 	UpdatePlugin(ctx context.Context, syncID, confirmToken string, replaceSyncIDs ...string) (*PluginView, error)
 	UninstallPlugin(ctx context.Context, syncID string) error
+	RetryAccountInstall(ctx context.Context, syncID string) (*PluginView, error)
 	PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error)
 	ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceView, error)
 	ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex string) ([]byte, error)

@@ -287,8 +287,7 @@ func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpda
 	oldManifest, _ := row.GetManifest()
 	newManifest := pluginspec.Normalize(fetched.Plugin)
 	changes := pluginspec.Diff(oldManifest, newManifest)
-	src, _ := row.GetSource()
-	accountID, err := s.uiAccount(ctx, src.Type, oldManifest.UI != nil || newManifest.UI != nil)
+	accountID, err := s.rowAccount(ctx, row, oldManifest.UI != nil || newManifest.UI != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -340,9 +339,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 		return s.buildPluginView(ctx, row), nil
 	}
 	newManifest := pluginspec.Normalize(fetched.Plugin)
-	installed, _ := row.GetManifest()
-	origin, _ := row.GetSource()
-	accountID, err := s.uiAccount(ctx, origin.Type, installed.UI != nil || newManifest.UI != nil)
+	accountID, err := s.rowAccount(ctx, row, row.HasUI() || newManifest.UI != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -520,7 +517,9 @@ func (s *Service) UninstallPlugin(ctx context.Context, syncID string) error {
 	if err := s.pluginsRepo.Delete(ctx, row.ID); err != nil {
 		return err
 	}
-	if !row.LocalOnly {
+	// 正在请 server 安装的也要送出删除：否则装好之后它又出现在账号里。
+	state, _ := row.GetDeviceState()
+	if !row.LocalOnly || state.RequestedFor != 0 {
 		s.syncNotify.NotifyDelete(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}
 	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)

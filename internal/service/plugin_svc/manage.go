@@ -74,6 +74,13 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	if patch.Enabled != nil {
 		row.Enabled = *patch.Enabled
 		contextChanged = true
+		// 启停由用户自己决定之后，因谁停用的就不再成立。
+		state, _ := row.GetDeviceState()
+		state.HeldBy = nil
+		if err := row.SetDeviceState(state); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
 	}
 	if patch.Config != nil {
 		if err := row.SetConfig(patch.Config); err != nil {
@@ -204,9 +211,7 @@ func (s *Service) enableForAccount(ctx context.Context, syncID string, replaceSy
 	if err != nil || row.Enabled {
 		return nil, err
 	}
-	src, _ := row.GetSource()
-	manifest, _ := row.GetManifest()
-	accountID, err := s.uiAccount(ctx, src.Type, manifest.UI != nil)
+	accountID, err := s.rowAccount(ctx, row, row.HasUI())
 	if err != nil || accountID == 0 {
 		return nil, err
 	}
@@ -510,15 +515,30 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 		}
 	}
 
+	state, _ := row.GetDeviceState()
+	var deviceOnlyReason string
+	if state.RefusedReason != "" && s.accountSync != nil {
+		// 原因说的是那个账号的 server；退出登录或换了账号之后不再适用。
+		if id, err := s.accountSync.CurrentAccount(ctx); err == nil && id == state.RefusedBy {
+			deviceOnlyReason = state.RefusedReason
+		}
+	}
+	var heldBy []string
+	if !row.Enabled {
+		heldBy = state.HeldBy
+	}
+
 	return &PluginView{
-		SyncID:      row.SyncID,
-		Key:         row.Key,
-		Name:        row.Name,
-		Version:     row.Version,
-		Description: row.Description,
-		Icon:        row.Icon,
-		Enabled:     row.Enabled,
-		LocalOnly:   row.LocalOnly,
+		SyncID:           row.SyncID,
+		Key:              row.Key,
+		Name:             row.Name,
+		Version:          row.Version,
+		Description:      row.Description,
+		Icon:             row.Icon,
+		Enabled:          row.Enabled,
+		LocalOnly:        row.LocalOnly,
+		DeviceOnlyReason: deviceOnlyReason,
+		HeldBy:           heldBy,
 		Source: PluginOriginView{
 			Type:         src.Type,
 			URL:          src.URL,

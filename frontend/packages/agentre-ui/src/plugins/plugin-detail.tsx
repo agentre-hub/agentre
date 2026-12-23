@@ -29,6 +29,7 @@ import {
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
+import { PluginAccountStatus } from "./plugin-account-status";
 import { PluginBindDialog } from "./plugin-bind-dialog";
 import { PluginGrantsTab } from "./plugin-grants-tab";
 import { PluginIcon } from "./plugin-icon";
@@ -64,6 +65,8 @@ export interface PluginDetailProps {
   onPluginChanged: (updated: PluginView, announcement?: string) => void;
   onReload: () => void;
   onUninstalled: () => void;
+  /** 重试加入账号有了结果；`updated.syncId` 可能与现在的不同。 */
+  onAccountRetried: (updated: PluginView) => void;
 }
 
 /**
@@ -78,6 +81,7 @@ export function PluginDetail({
   onPluginChanged,
   onReload,
   onUninstalled,
+  onAccountRetried,
 }: PluginDetailProps) {
   const { t } = useUiTranslation();
   const headerSlot = usePageHeaderSlot();
@@ -312,6 +316,13 @@ export function PluginDetail({
             {headerSlot ? null : moreMenu}
           </div>
         </div>
+
+        <PluginAccountStatus
+          key={plugin.syncId}
+          plugin={plugin}
+          port={port}
+          onRetried={onAccountRetried}
+        />
 
         {headerError ? (
           <div

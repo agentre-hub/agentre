@@ -163,6 +163,16 @@ func (a *App) UpdatePlugin(syncID, confirmToken string, replaceSyncIDs []string)
 	return out, pluginError(err)
 }
 
+// RetryPluginAccountInstall 再请账号的 server 安装一次只在这台设备上的插件；仍然装不了时原因在返回的视图里。
+func (a *App) RetryPluginAccountInstall(syncID string) (*plugin_svc.PluginView, error) {
+	svc, err := requirePluginSvc()
+	if err != nil {
+		return nil, err
+	}
+	out, err := svc.RetryAccountInstall(a.pluginContext(), syncID)
+	return out, pluginError(err)
+}
+
 // ListPluginSurfaces 返回当前生效的界面插件接管登记表（仅已启用且接口版本受支持的插件）。
 func (a *App) ListPluginSurfaces() ([]plugin_svc.PluginSurfaceView, error) {
 	svc, err := requirePluginSvc()

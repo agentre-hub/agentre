@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 )
 
@@ -42,9 +43,9 @@ func TestPluginRepo_CreateStampsTimesAndSyncID(t *testing.T) {
 func TestPluginRepo_UpdateWritesMutableColumnsByID(t *testing.T) {
 	ctx, mock, repo := setupPluginRepo(t)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `plugins` SET `agent_sync_ids_json`=\\?,`auto_grant`=\\?,`config_json`=\\?,`description`=\\?,`enabled`=\\?,`excluded_agent_sync_ids_json`=\\?,`icon`=\\?,`key`=\\?,`link_json`=\\?,`local_dir`=\\?,`local_only`=\\?,`manifest_json`=\\?,`name`=\\?,`placement_json`=\\?,`source_json`=\\?,`status`=\\?,`sync_id`=\\?,`tool_modes_json`=\\?,`updatetime`=\\?,`version`=\\? WHERE id = \\?").
+	mock.ExpectExec("UPDATE `plugins` SET `agent_sync_ids_json`=\\?,`auto_grant`=\\?,`config_json`=\\?,`description`=\\?,`device_state_json`=\\?,`enabled`=\\?,`excluded_agent_sync_ids_json`=\\?,`icon`=\\?,`key`=\\?,`link_json`=\\?,`local_dir`=\\?,`local_only`=\\?,`manifest_json`=\\?,`name`=\\?,`placement_json`=\\?,`source_json`=\\?,`status`=\\?,`sync_id`=\\?,`tool_modes_json`=\\?,`updatetime`=\\?,`version`=\\? WHERE id = \\?").
 		WithArgs(
-			`["agent-1"]`, true, `{"HOST":"a"}`, "desc", false, `["agent-2"]`, "icon", "github-mcp", "", "", false,
+			`["agent-1"]`, true, `{"HOST":"a"}`, "desc", `{"carry_from":"plg-0"}`, false, `["agent-2"]`, "icon", "github-mcp", "", "", false,
 			"{}", "GitHub", `{"mode":"session"}`, `{"type":"index"}`, consts.ACTIVE, "plg-1",
 			`{"t":"allow"}`, sqlmock.AnyArg(), "1.2.0", int64(5),
 		).
@@ -56,6 +57,7 @@ func TestPluginRepo_UpdateWritesMutableColumnsByID(t *testing.T) {
 		Enabled: false, SourceJSON: `{"type":"index"}`, ManifestJSON: "{}", ConfigJSON: `{"HOST":"a"}`,
 		PlacementJSON: `{"mode":"session"}`, ToolModesJSON: `{"t":"allow"}`,
 		AgentSyncIDsJSON: `["agent-1"]`, AutoGrant: true, ExcludedAgentSyncIDsJSON: `["agent-2"]`, Status: consts.ACTIVE,
+		DeviceStateJSON: `{"carry_from":"plg-0"}`,
 	}
 	p.SyncID = "plg-1"
 	require.NoError(t, repo.Update(ctx, p))
@@ -102,4 +104,45 @@ func TestPluginRepo_FindByKeyAndSyncIDAndListAndDelete(t *testing.T) {
 	mock.ExpectCommit()
 	require.NoError(t, repo.Delete(ctx, 5))
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPluginRepo_UpdateDeviceState_WritesOnlyThatColumn(t *testing.T) {
+	ctx, mock, repo := setupPluginRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `plugins` SET `device_state_json`=\\? WHERE id = \\?$").
+		WithArgs(`{"carry_from":"plg-0"}`, int64(5)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpdateDeviceState(ctx, &plugin_entity.Plugin{ID: 5, Name: "stale", DeviceStateJSON: `{"carry_from":"plg-0"}`}))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestPluginRepo_UpdateOutsideAccount_LeavesARowTheAccountHasTaken(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		affected int64
+		saved    bool
+	}{
+		{"still outside the account", 1, true},
+		{"landed from the account meanwhile", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, mock, repo := setupPluginRepo(t)
+			mock.ExpectBegin()
+			mock.ExpectExec("UPDATE `plugins` SET `device_state_json`=\\?,`enabled`=\\?,`local_only`=\\?,`status`=\\?,`updatetime`=\\? "+
+				"WHERE id = \\? AND sync_id = \\? AND sync_version = 0 AND status = \\?$").
+				WithArgs(`{"held_by":["Quill"]}`, false, true, consts.ACTIVE, sqlmock.AnyArg(), int64(5), "plg-1", consts.ACTIVE).
+				WillReturnResult(sqlmock.NewResult(0, tc.affected))
+			mock.ExpectCommit()
+
+			saved, err := repo.UpdateOutsideAccount(ctx, &plugin_entity.Plugin{
+				ID: 5, LocalOnly: true, Status: consts.ACTIVE, DeviceStateJSON: `{"held_by":["Quill"]}`,
+				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-1"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.saved, saved)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

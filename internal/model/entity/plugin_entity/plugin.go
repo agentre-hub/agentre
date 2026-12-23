@@ -123,8 +123,10 @@ type Plugin struct {
 	ExcludedAgentSyncIDsJSON string `gorm:"column:excluded_agent_sync_ids_json;type:text;not null;default:'[]'"`
 	LinkJSON                 string `gorm:"column:link_json;type:text;not null;default:''"`
 	// LocalOnly 标记「仅此设备」插件：永不进入同步上行，也不受账号退出或切换影响。
-	LocalOnly                bool   `gorm:"column:local_only;type:boolean;not null;default:0"`
-	LocalDir                 string `gorm:"column:local_dir;type:text;not null;default:''"`
+	LocalOnly bool   `gorm:"column:local_only;type:boolean;not null;default:0"`
+	LocalDir  string `gorm:"column:local_dir;type:text;not null;default:''"`
+	// DeviceStateJSON 是 DeviceState，不进同步。
+	DeviceStateJSON          string `gorm:"column:device_state_json;type:text;not null;default:'{}'"`
 	Status                   int    `gorm:"column:status;type:int;not null;default:1"`
 	Createtime               int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime               int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`

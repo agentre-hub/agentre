@@ -142,3 +142,32 @@ func (mr *MockPluginRepoMockRecorder) Update(ctx, p any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockPluginRepo)(nil).Update), ctx, p)
 }
+
+// UpdateDeviceState mocks base method.
+func (m *MockPluginRepo) UpdateDeviceState(ctx context.Context, p *plugin_entity.Plugin) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateDeviceState", ctx, p)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateDeviceState indicates an expected call of UpdateDeviceState.
+func (mr *MockPluginRepoMockRecorder) UpdateDeviceState(ctx, p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDeviceState", reflect.TypeOf((*MockPluginRepo)(nil).UpdateDeviceState), ctx, p)
+}
+
+// UpdateOutsideAccount mocks base method.
+func (m *MockPluginRepo) UpdateOutsideAccount(ctx context.Context, p *plugin_entity.Plugin) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateOutsideAccount", ctx, p)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateOutsideAccount indicates an expected call of UpdateOutsideAccount.
+func (mr *MockPluginRepoMockRecorder) UpdateOutsideAccount(ctx, p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateOutsideAccount", reflect.TypeOf((*MockPluginRepo)(nil).UpdateOutsideAccount), ctx, p)
+}

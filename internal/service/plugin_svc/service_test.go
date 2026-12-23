@@ -145,6 +145,29 @@ func (r *memPluginRepo) Delete(_ context.Context, id int64) error {
 	return nil
 }
 
+func (r *memPluginRepo) UpdateDeviceState(_ context.Context, p *plugin_entity.Plugin) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if row := r.rows[p.SyncID]; row != nil {
+		row.DeviceStateJSON = p.DeviceStateJSON
+	}
+	return nil
+}
+func (r *memPluginRepo) UpdateOutsideAccount(_ context.Context, p *plugin_entity.Plugin) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	row := r.rows[p.SyncID]
+	if row == nil || row.SyncVersion != 0 {
+		return false, nil
+	}
+	if !p.IsActive() {
+		delete(r.rows, p.SyncID)
+		return true, nil
+	}
+	row.Enabled, row.LocalOnly, row.DeviceStateJSON = p.Enabled, p.LocalOnly, p.DeviceStateJSON
+	return true, nil
+}
+
 type stubRemoteDevices struct {
 	self devicefp.Carrier
 }

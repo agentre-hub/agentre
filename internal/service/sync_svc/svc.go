@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -146,6 +147,8 @@ type service struct {
 	presenceListeners []func()
 	// inboxListeners 是收件箱提醒点名本机时要通知的旁听者 (AutomationInboxObserver)。
 	inboxListeners []func(ctx context.Context)
+	// caughtUpListeners 是账号数据全部取回时要通知的旁听者 (AccountCaughtUpObserver)。
+	caughtUpListeners []func(ctx context.Context, accountID int64)
 	// cadenceListeners 是同步节奏上的旁听者 (CadenceObserver)。
 	cadenceListeners []func(ctx context.Context)
 	// doneCh 在轮询循环（连同它带起来的实时通道）真的退出之后关闭。Stop 等它：
@@ -154,6 +157,8 @@ type service struct {
 	doneCh chan struct{}
 	// syncing 串行化上行/下行：轮询与「编辑当场上行」可能同时发生。
 	syncing sync.Mutex
+	// flushAgain 表示这一轮下行时又排进了要送出去的改动（landPlugin），由 syncing 保护。
+	flushAgain bool
 	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
 	lookupOff backoff
 	// 本机路径上报的整段（读路径 → 发送 → 保存指纹）必须串行：30 秒轮询与
@@ -361,6 +366,23 @@ func (s *service) notifyCadence(ctx context.Context) {
 	}
 }
 
+// OnAccountCaughtUp 见 AccountCaughtUpObserver。
+func (s *service) OnAccountCaughtUp(fn func(ctx context.Context, accountID int64)) {
+	s.mu.Lock()
+	s.caughtUpListeners = append(s.caughtUpListeners, fn)
+	s.mu.Unlock()
+}
+
+func (s *service) notifyCaughtUp(ctx context.Context, accountID int64) {
+	s.mu.Lock()
+	listeners := slices.Clone(s.caughtUpListeners)
+	s.mu.Unlock()
+	bgCtx := context.WithoutCancel(ctx)
+	for _, fn := range listeners {
+		s.background(func() { fn(bgCtx, accountID) })
+	}
+}
+
 // tickEvery 是轮询周期。零值（直接构造的引擎，包括测试替身）按生产的 30 秒算。
 func (s *service) tickEvery() time.Duration {
 	if s.pollEvery > 0 {
@@ -443,20 +465,25 @@ func (s *service) SyncOnce(ctx context.Context) error {
 // 一条信号都是一次请求。没落地的带密钥的行（settleKeyed）按同一条规矩重试。
 func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 	s.syncing.Lock()
-	defer s.syncing.Unlock()
-	return s.syncLocked(ctx, recheckVersion)
+	accountID, err := s.syncLocked(ctx, recheckVersion)
+	s.syncing.Unlock()
+	if accountID != 0 {
+		s.notifyCaughtUp(ctx, accountID)
+	}
+	return err
 }
 
-// syncLocked 是 syncOnce 的本体；调用方持有 syncing。
-func (s *service) syncLocked(ctx context.Context, recheckVersion bool) error {
+// syncLocked 是 syncOnce 的本体；调用方持有 syncing。caughtUp 是数据已经全部取回的那个账号，没有
+// 拉到头时为 0。
+func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp int64, err error) {
 	started := time.Now()
 	accountID, deviceID, fingerprint, serverURL, ok := s.account(ctx)
 	if !ok || s.getTransport() == nil {
-		return nil
+		return 0, nil
 	}
 	if err := s.recoverSyncVersion(ctx, recheckVersion); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	// 先认身份再干活：本机存着的游标与版本号是**某一套 server 的版本序列**里的
 	// 坐标，换了 server（或换了账号）就必须先把它们摘掉，否则下面每一步都在拿
@@ -474,27 +501,27 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) error {
 	}
 	if err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	if err := s.claimAnonymousQueue(ctx, accountID); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	if err := s.claimForCurrentAccount(ctx, accountID); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	// 排在 flush 之前：补出来的墓碑要赶上这一轮的上行，而不是白等下一个 30 秒。
 	if err := s.reconcileLostTombstones(ctx, accountID); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
-	caughtUp, err := s.pull(ctx, accountID)
-	if err == nil && caughtUp {
+	complete, err := s.pull(ctx, accountID)
+	if err == nil && complete {
 		err = s.settleKeyed(ctx, accountID, devicefp.LastWriter(fingerprint), recheckVersion)
 	}
 	if err != nil {
@@ -504,22 +531,29 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) error {
 		// 交给下一个 30 秒周期：这条路径本来就是从「静默失联」里爬出来，没有理由再等。
 		if !errors.Is(err, localsync.ErrCursorUnknown) {
 			s.setLastErr(err)
-			return err
+			return 0, err
 		}
-		if err := s.rebase(ctx, accountID); err != nil {
+		if complete, err = s.rebase(ctx, accountID); err != nil {
 			s.setLastErr(err)
-			return err
+			return 0, err
 		}
+		s.flushAgain = true
+	}
+	if s.flushAgain {
 		if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {
 			s.setLastErr(err)
-			return err
+			return 0, err
 		}
+		s.flushAgain = false
 	}
 	s.setLastErr(nil)
 	logger.Ctx(ctx).Debug("sync_svc.SyncOnce: completed",
 		zap.Int64("accountId", accountID), zap.Int64("deviceId", deviceID),
 		zap.Duration("duration", time.Since(started)))
-	return nil
+	if !complete {
+		return 0, nil
+	}
+	return accountID, nil
 }
 
 // recoverSyncVersion 是**唯一**的恢复驱动点：只有既有的同步重试节奏（轮询 / 立即

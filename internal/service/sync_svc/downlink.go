@@ -320,6 +320,12 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 	if carriesKey(in.Kind) {
 		return s.applyKeyed(ctx, accountID, ad, in, resolved)
 	}
+	if _, ok := ad.(*pluginAdapter); ok {
+		if err := s.landPlugin(ctx, accountID, in); err != nil {
+			return landingUnchanged, "", err
+		}
+		return landingApplied, "", nil
+	}
 	if err := ad.apply(ctx, in, resolved); err != nil {
 		if errors.Is(err, errRefMissing) {
 			return landingDeferred, "", nil

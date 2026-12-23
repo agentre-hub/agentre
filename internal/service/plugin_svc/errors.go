@@ -48,7 +48,15 @@ const (
 	ReasonServerSourceTooLarge     = "plugin_source_too_large"
 	ReasonPluginPreviewStale       = "plugin_preview_stale"
 	ReasonPluginStorageFull        = "plugin_storage_full"
+	// ReasonAccountRefused server 以本版本不认识的业务码拒绝。
+	ReasonAccountRefused = "plugin_account_refused"
 )
+
+// installRefusals 是 server 装不了一个插件、重发同一个请求也不会好的原因。
+var installRefusals = []string{
+	ReasonServerSourceRefused, ReasonServerSourceUnavailable, ReasonServerSourceTooLarge,
+	ReasonCatalogChecksumMismatch, pluginrpc.ReasonAppInvalidManifest, ReasonPluginPreviewStale, ReasonPluginStorageFull,
+}
 
 var (
 	ErrPluginNotFound          = pluginrpc.ErrPluginNotFound

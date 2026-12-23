@@ -275,7 +275,7 @@ export function PluginSetupTab({
 
   const originText = React.useMemo(() => {
     const src = plugin.source;
-    if (src.localOnly || src.type === "directory") {
+    if (src.type === "directory") {
       return src.path
         ? `${t("plugins.localOnly")} · ${src.path}`
         : t("plugins.localOnly");

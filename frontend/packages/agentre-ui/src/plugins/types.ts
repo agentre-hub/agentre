@@ -198,6 +198,10 @@ export interface PluginView {
   icon?: string;
   enabled: boolean;
   localOnly?: boolean;
+  /** 账号服务器装不了它、因而只在这台设备上使用的原因（`PluginErrorCode`）。 */
+  deviceOnlyReason?: string;
+  /** 显示着同样内容、使它停用的插件的名字。 */
+  heldBy?: string[];
   source: PluginOriginView;
   manifest: PluginManifestView;
   /** 仅含非密钥配置项，绝不包含 secret 值。 */
@@ -391,6 +395,8 @@ export interface PluginsPort {
     options?: { replaceSyncIds?: string[] },
   ): Promise<PluginView>;
   uninstallPlugin(syncId: string): Promise<void>;
+  /** 再请账号服务器安装一次只在这台设备上的插件；缺省时不提供重试。返回的 syncId 可能是账号里那一份的。 */
+  retryAccountInstall?(syncId: string): Promise<PluginView>;
 
   patchPlugin(syncId: string, patch: PluginPatchInput): Promise<PluginView>;
   setSecrets(

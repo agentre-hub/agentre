@@ -10,6 +10,7 @@ const appMocks = vi.hoisted(() => ({
   InstallFromMarket: vi.fn(),
   UpdatePlugin: vi.fn(),
   UninstallPlugin: vi.fn(),
+  RetryPluginAccountInstall: vi.fn(),
   PatchPlugin: vi.fn(),
   SetPluginSecrets: vi.fn(),
   StartPluginOAuth: vi.fn(),
@@ -129,6 +130,39 @@ describe("createDesktopPluginsPort", () => {
       [],
     );
     expect(updated.version).toBe("1.1.0");
+  });
+
+  it("Given a plugin the account server refused, When retried, Then its reason arrives as a shared code and failures as port errors", async () => {
+    const port = createDesktopPluginsPort();
+    appMocks.RetryPluginAccountInstall.mockResolvedValueOnce({
+      syncId: "plg-quill",
+      key: "quill",
+      name: "Quill",
+      version: "1.0.0",
+      enabled: false,
+      localOnly: true,
+      deviceOnlyReason: "plugin_source_refused",
+      heldBy: ["Chalk"],
+      source: { type: "git", url: "https://git.example/quill" },
+      manifest: { displayName: "Quill" },
+    });
+
+    const view = await port.retryAccountInstall?.("plg-quill");
+
+    expect(appMocks.RetryPluginAccountInstall).toHaveBeenCalledWith(
+      "plg-quill",
+    );
+    expect(view).toMatchObject({
+      deviceOnlyReason: "source_refused",
+      heldBy: ["Chalk"],
+    });
+
+    appMocks.RetryPluginAccountInstall.mockRejectedValueOnce(
+      new Error("agentre-plugin:account_server_unreachable dial tcp"),
+    );
+    await expect(port.retryAccountInstall?.("plg-quill")).rejects.toMatchObject(
+      { code: "account_server_unreachable" },
+    );
   });
 
   it("Given StartPluginOAuth returns an http(s) authorizeUrl, When startOAuth runs, Then it opens the URL via BrowserOpenURL and ignores unsafe schemes", async () => {

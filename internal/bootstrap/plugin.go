@@ -360,6 +360,20 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 	pluginLogoutHookMu.Unlock()
 }
 
+// initPluginAccount 让插件服务在账号的数据全部取回之后，把这台设备上的界面插件并进账号。同步引擎
+// 先于插件服务装配，所以每次都取当时在场的那个。
+func initPluginAccount(syncSvc sync_svc.SyncSvc) {
+	observer, ok := syncSvc.(sync_svc.AccountCaughtUpObserver)
+	if !ok {
+		return
+	}
+	observer.OnAccountCaughtUp(func(ctx context.Context, accountID int64) {
+		if svc := plugin_svc.Plugin(); svc != nil {
+			svc.OnAccountCaughtUp(ctx, accountID)
+		}
+	})
+}
+
 // PluginBoot 在 App.Startup 阶段后台启动插件收敛与每日更新检查（不阻塞启动）。
 func PluginBoot(ctx context.Context) {
 	if svc := plugin_svc.Plugin(); svc != nil {

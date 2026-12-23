@@ -111,6 +111,9 @@ type Service struct {
 	noticedMu       sync.Mutex
 	noticedSessions map[int64]map[string]struct{}
 
+	// joinMu 让并入账号的动作一次只有一个，安装期间一直持有；先于同步引擎的锁与 rowMu。
+	joinMu    sync.Mutex
+	joins     joinAttempts
 	rowMu     sync.Mutex
 	applyMu   sync.Mutex
 	accountMu sync.Mutex
@@ -549,14 +552,21 @@ func (s *Service) Start(ctx context.Context) {
 	})
 }
 
-func (s *Service) spawnBG(fn func()) bool {
+// beginBG 登记一件后台的事，做完要 bgWG.Done；服务已经关闭时返回 false。
+func (s *Service) beginBG() bool {
 	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	if s.bgClosed {
-		s.bgMu.Unlock()
 		return false
 	}
 	s.bgWG.Add(1)
-	s.bgMu.Unlock()
+	return true
+}
+
+func (s *Service) spawnBG(fn func()) bool {
+	if !s.beginBG() {
+		return false
+	}
 	go func() {
 		defer s.bgWG.Done()
 		fn()
@@ -692,7 +702,7 @@ func (s *Service) OnAccountLogin(ctx context.Context, accountID string) {
 }
 
 // OnAccountLogout 在用户显式退出登录时清除所有同步插件的本机密钥与 OAuth 令牌，
-// 保留 local_only（仅此设备）插件的密钥，并重新收敛宿主状态。
+// 保留 local_only（仅此设备）与还没进过账号的界面插件的密钥，并重新收敛宿主状态。
 func (s *Service) OnAccountLogout(ctx context.Context) {
 	s.accountMu.Lock()
 	s.lastAcct = ""
@@ -715,11 +725,16 @@ func (s *Service) wipeSyncedSecrets(ctx context.Context) {
 			logger.Ctx(ctx).Warn("plugin_svc.wipeSyncedSecrets: list plugins failed", zap.Error(err))
 		} else {
 			for _, row := range rows {
-				if row == nil || row.LocalOnly {
+				if row == nil || row.LocalOnly || row.OnlyOnDevice() {
 					continue
 				}
 				manifest, _ := row.GetManifest()
-				_ = s.secretStore.DeleteAll(row.SyncID, declaredSecretKeyList(manifest)...)
+				declared := declaredSecretKeyList(manifest)
+				_ = s.secretStore.DeleteAll(row.SyncID, declared...)
+				// 合并到一半的，旧标识名下那份同样是这个插件的。
+				if state, _ := row.GetDeviceState(); state.CarryFrom != "" {
+					_ = s.secretStore.DeleteAll(state.CarryFrom, declared...)
+				}
 			}
 		}
 	}
@@ -792,6 +807,11 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 			activeKeys[row.Key] = struct{}{}
 		}
 		manifest, _ := row.GetManifest()
+		if state, _ := row.GetDeviceState(); state.CarryFrom != "" && !s.carryLocalData(ctx, row) {
+			// 没搬完就不启动：它会以为自己还没有配置，也会在新标识下另写一份数据。
+			activeSyncIDs[state.CarryFrom] = struct{}{}
+			continue
+		}
 		s.secretStore.ProbeDeclaredKeys(row.SyncID, declaredSecretKeyList(manifest))
 
 		// 若插件固定在另一台设备上运行，本机不必拉起它的连接或子进程。

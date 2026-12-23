@@ -44,6 +44,20 @@ func (s *Service) uiAccount(ctx context.Context, srcType string, hasUI bool) (in
 	return s.accountSync.CurrentAccount(ctx)
 }
 
+// rowAccount 同 uiAccount，用于一个已经装着的插件；hasUI 是操作之后它有没有界面。账号还不认识的界面
+// 插件与别的账号留下的，server 改不了，仍在本机完成。
+func (s *Service) rowAccount(ctx context.Context, row *plugin_entity.Plugin, hasUI bool) (int64, error) {
+	if row.LocalOnly {
+		return 0, nil
+	}
+	src, _ := row.GetSource()
+	accountID, err := s.uiAccount(ctx, src.Type, hasUI)
+	if err != nil || row.HasUI() && !row.InAccount(accountID) {
+		return 0, err
+	}
+	return accountID, nil
+}
+
 // ── 错误 ────────────────────────────────────────────────────────────────────
 
 // server 上与插件界面无关、但这些端点也会答的业务码（与 agentre-server/internal/pkg/code 一致）。

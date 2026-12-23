@@ -231,6 +231,23 @@ export function PluginsView({
     [],
   );
 
+  const handleAccountRetried = React.useCallback(
+    (previousSyncId: string, updated: PluginView) => {
+      // 账号里已有同一个插件时，这台设备上的那一份会并进去，改用账号里的标识。
+      setPlugins((prev) =>
+        prev.map((p) => (p.syncId === previousSyncId ? updated : p)),
+      );
+      if (updated.syncId !== previousSyncId) onSelect(updated.syncId);
+      if (!updated.deviceOnlyReason) {
+        setAnnouncement(
+          t("plugins.announcements.joinedAccount", { name: updated.name }),
+        );
+      }
+      void loadAll();
+    },
+    [loadAll, onSelect, t],
+  );
+
   const handleAdded = React.useCallback(
     (created: PluginView) => {
       setPlugins((prev) => {
@@ -493,6 +510,9 @@ export function PluginsView({
             onBack={() => onSelect(null)}
             onPluginChanged={handlePluginChanged}
             onReload={() => void loadAll()}
+            onAccountRetried={(updated) =>
+              handleAccountRetried(selectedPlugin.syncId, updated)
+            }
             onUninstalled={() =>
               handleUninstalled(selectedPlugin.syncId, selectedPlugin.name)
             }

@@ -64,6 +64,7 @@ func InitServer(ctx context.Context) error {
 	initAttachments(ctx, svc)
 	initAutomation(svc)
 	initAutomationAccount(syncSvc)
+	initPluginAccount(syncSvc)
 	logger.Ctx(ctx).Debug("bootstrap.InitServer: services initialized",
 		zap.Bool("hasServerURL", baseURL != ""))
 	return nil

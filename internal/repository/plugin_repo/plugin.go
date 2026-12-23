@@ -24,6 +24,12 @@ type PluginRepo interface {
 	FindBySyncID(ctx context.Context, syncID string) (*plugin_entity.Plugin, error)
 	List(ctx context.Context) ([]*plugin_entity.Plugin, error)
 	Delete(ctx context.Context, id int64) error
+	// UpdateDeviceState 只写 device_state_json。同步下行随时可能改写整行，单独收尾一件本机的事时
+	// 不能把读到的整行写回去。
+	UpdateDeviceState(ctx context.Context, p *plugin_entity.Plugin) error
+	// UpdateOutsideAccount 写回一个不在账号里的插件的启用、去留与本机状态，返回写到了没有：读出来
+	// 之后它已经被同步落成账号的那一份时不写。
+	UpdateOutsideAccount(ctx context.Context, p *plugin_entity.Plugin) (bool, error)
 }
 
 var defaultPlugin PluginRepo
@@ -70,6 +76,7 @@ func (r *pluginRepo) Update(ctx context.Context, p *plugin_entity.Plugin) error 
 			"link_json":                    p.LinkJSON,
 			"local_only":                   p.LocalOnly,
 			"local_dir":                    p.LocalDir,
+			"device_state_json":            p.DeviceStateJSON,
 			"status":                       p.Status,
 			"sync_id":                      p.SyncID,
 			"updatetime":                   p.Updatetime,
@@ -107,6 +114,25 @@ func (r *pluginRepo) Delete(ctx context.Context, id int64) error {
 			"status":     consts.DELETE,
 			"updatetime": time.Now().UnixMilli(),
 		}).Error
+}
+
+func (r *pluginRepo) UpdateDeviceState(ctx context.Context, p *plugin_entity.Plugin) error {
+	return db.Ctx(ctx).Model(&plugin_entity.Plugin{}).
+		Where("id = ?", p.ID).
+		Updates(map[string]any{"device_state_json": p.DeviceStateJSON}).Error
+}
+
+func (r *pluginRepo) UpdateOutsideAccount(ctx context.Context, p *plugin_entity.Plugin) (bool, error) {
+	res := db.Ctx(ctx).Model(&plugin_entity.Plugin{}).
+		Where("id = ? AND sync_id = ? AND sync_version = 0 AND status = ?", p.ID, p.SyncID, consts.ACTIVE).
+		Updates(map[string]any{
+			"enabled":           p.Enabled,
+			"local_only":        p.LocalOnly,
+			"status":            p.Status,
+			"device_state_json": p.DeviceStateJSON,
+			"updatetime":        time.Now().UnixMilli(),
+		})
+	return res.RowsAffected > 0, res.Error
 }
 
 func firstPlugin(q *gorm.DB) (*plugin_entity.Plugin, error) {

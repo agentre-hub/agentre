@@ -122,7 +122,7 @@ func (s *service) deletePending(ctx context.Context, row ServerRow) (bool, error
 func (s *service) SyncAround(ctx context.Context, accountID int64, call func(ctx context.Context) error) error {
 	s.syncing.Lock()
 	defer s.syncing.Unlock()
-	if err := s.syncLocked(ctx, true); err != nil {
+	if _, err := s.syncLocked(ctx, true); err != nil {
 		return err
 	}
 	if err := s.requireAccount(ctx, accountID); err != nil {

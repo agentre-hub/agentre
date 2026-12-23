@@ -262,6 +262,43 @@ func (s *KeychainSecretStore) DeleteAll(syncID string, extraKeys ...string) erro
 	return firstErr
 }
 
+// Carry 把 from 名下的密钥与 OAuth 令牌照抄给 to，from 名下的由收敛清掉。to 已经有自己的就一项都不抄：
+// 两套凭据各取一半谁都登录不了。中途失败时返回错误，再来一次会接着抄。
+func (s *KeychainSecretStore) Carry(from, to string) error {
+	s.mu.RLock()
+	names := make(map[string]struct{}, len(s.keys[from])+len(s.keys[to]))
+	for _, id := range []string{from, to} {
+		for k := range s.keys[id] {
+			names[k] = struct{}{}
+		}
+	}
+	s.mu.RUnlock()
+
+	missing := map[string]string{}
+	for k := range names {
+		mine, has, err := s.Get(from, k)
+		if err != nil {
+			return err
+		}
+		theirs, taken, err := s.Get(to, k)
+		if err != nil {
+			return err
+		}
+		switch {
+		case taken && (!has || mine != theirs):
+			return nil
+		case has && !taken:
+			missing[k] = mine
+		}
+	}
+	for k, v := range missing {
+		if err := s.Set(to, k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *KeychainSecretStore) loadIndex() {
 	if s.indexPath == "" {
 		return

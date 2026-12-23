@@ -55,6 +55,7 @@ export const PLUGIN_REASON_MAP: Readonly<Record<string, KnownPluginErrorCode>> =
     account_server_unreachable: "account_server_unreachable",
     account_version_mismatch: "account_version_mismatch",
     account_changed: "account_changed",
+    plugin_account_refused: "account_refused",
     plugin_source_refused: "source_refused",
     plugin_source_unavailable: "source_unavailable",
     plugin_source_too_large: "source_too_large",

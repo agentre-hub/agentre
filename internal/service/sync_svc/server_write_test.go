@@ -21,55 +21,6 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// pluginRows 是插件表的内存替身；引擎的落地结果要在下一步还读得到。
-type pluginRows struct {
-	rows map[string]*plugin_entity.Plugin
-}
-
-func (r *pluginRows) Create(_ context.Context, p *plugin_entity.Plugin) error {
-	p.ID = int64(len(r.rows) + 1)
-	return r.Update(context.Background(), p)
-}
-
-func (r *pluginRows) Update(_ context.Context, p *plugin_entity.Plugin) error {
-	cp := *p
-	r.rows[p.SyncID] = &cp
-	return nil
-}
-
-func (r *pluginRows) Find(context.Context, int64) (*plugin_entity.Plugin, error) { return nil, nil }
-
-func (r *pluginRows) FindByKey(_ context.Context, key string) (*plugin_entity.Plugin, error) {
-	for _, row := range r.rows {
-		if row.Key == key {
-			cp := *row
-			return &cp, nil
-		}
-	}
-	return nil, nil
-}
-
-func (r *pluginRows) FindBySyncID(_ context.Context, id string) (*plugin_entity.Plugin, error) {
-	return r.rows[id], nil
-}
-
-func (r *pluginRows) List(context.Context) ([]*plugin_entity.Plugin, error) { return nil, nil }
-func (r *pluginRows) Delete(context.Context, int64) error                   { return nil }
-
-// pluginSyncState 让 FindRow 读得到 pluginRows 里的那一行。
-type pluginSyncState struct {
-	*fakeSyncState
-	plugins *pluginRows
-}
-
-func (s *pluginSyncState) FindRow(_ context.Context, _, syncID string, dest any) (bool, error) {
-	row, ok := s.plugins.rows[syncID]
-	if ok {
-		*dest.(*plugin_entity.Plugin) = *row
-	}
-	return ok, nil
-}
-
 // countingTx 直接调用回调，并记下事务是不是开着。
 type countingTx struct {
 	runs int
@@ -85,16 +36,16 @@ func (c *countingTx) RunInTx(ctx context.Context, fn func(ctx context.Context) e
 
 type pluginHarness struct {
 	*harness
-	plugins *pluginRows
+	plugins *PluginTable
 	tx      *countingTx
 }
 
 func newPluginHarness(t *testing.T, loggedIn bool) *pluginHarness {
 	t.Helper()
 	h := newHarness(t, loggedIn)
-	plugins := &pluginRows{rows: map[string]*plugin_entity.Plugin{}}
+	plugins := &PluginTable{rows: map[int64]*plugin_entity.Plugin{}}
 	plugin_repo.RegisterPlugin(plugins)
-	syncstate_repo.RegisterSyncState(&pluginSyncState{fakeSyncState: h.state, plugins: plugins})
+	syncstate_repo.RegisterSyncState(&worldState{fakeSyncState: h.state, table: plugins})
 	tx := &countingTx{}
 	h.svc.tx = tx
 	h.svc.adapters[syncwire.KindPlugin] = &pluginAdapter{}
@@ -165,11 +116,11 @@ func TestLandServerRow_GivenNewRow_LandsIDVersionAndPayloadTogether(t *testing.T
 	assert.True(t, locked)
 	require.True(t, lock.TryLock(), "落完就放开")
 
-	row := h.plugins.rows["p-1"]
+	row := h.plugins.ByKey("quill")
 	require.NotNil(t, row)
 	assert.Equal(t, "1.0.0", row.Version)
 	assert.True(t, row.Enabled)
-	meta := h.state.meta["plugin:p-1"]
+	meta := h.plugins.ByKey("quill").SyncMeta
 	assert.Equal(t, int64(9), meta.SyncVersion)
 	assert.Equal(t, int64(7), meta.SyncAccountID)
 	assert.Empty(t, h.transport.pushed)
@@ -186,8 +137,8 @@ func TestLandServerRow_GivenNewerVersionAlreadyHere_KeepsIt(t *testing.T) {
 	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), &sync.Mutex{},
 		func(_ context.Context, l bool) error { landed = l; return nil }))
 	assert.False(t, landed)
-	assert.Equal(t, "2.0.0", h.plugins.rows["p-1"].Version)
-	assert.Equal(t, int64(12), h.state.meta["plugin:p-1"].SyncVersion)
+	assert.Equal(t, "2.0.0", h.plugins.ByKey("quill").Version)
+	assert.Equal(t, int64(12), h.plugins.ByKey("quill").SyncVersion)
 }
 
 // Given 请求发出去之后换了账号，When 落结果，Then 拒绝，什么都不写。
@@ -238,7 +189,7 @@ func TestSyncAround_FlushesBeforeTheCallAndPullsAfterIt(t *testing.T) {
 		return nil
 	}))
 	assert.Greater(t, len(h.transport.pulledAt), pullsBefore)
-	require.NotNil(t, h.plugins.rows["p-1"])
+	require.NotNil(t, h.plugins.ByKey("quill"))
 
 	refused := errors.New("refused")
 	require.ErrorIs(t, h.svc.SyncAround(ctx, 7, func(context.Context) error { return refused }), refused)
@@ -278,7 +229,7 @@ func TestSyncOnce_GivenStalePluginPush_LandsTheServersFinalDefinition(t *testing
 
 	require.NoError(t, h.svc.SyncOnce(ctx))
 
-	row := h.plugins.rows["p-1"]
+	row := h.plugins.ByKey("quill")
 	src, err := row.GetSource()
 	require.NoError(t, err)
 	manifest, err := row.GetManifest()
@@ -287,7 +238,7 @@ func TestSyncOnce_GivenStalePluginPush_LandsTheServersFinalDefinition(t *testing
 	assert.Equal(t, "commit-2.0.0", src.Commit)
 	assert.Equal(t, "sha-2.0.0", manifest.UI.Entry.SHA256)
 	assert.False(t, row.Enabled)
-	assert.Equal(t, syncmeta_entity.SyncMeta{SyncID: "p-1", SyncAccountID: 7, SyncVersion: 9}, h.state.meta["plugin:p-1"])
+	assert.Equal(t, syncmeta_entity.SyncMeta{SyncID: "p-1", SyncAccountID: 7, SyncVersion: 9}, h.plugins.ByKey("quill").SyncMeta)
 
 	pushes := len(h.transport.pushed)
 	require.NoError(t, h.svc.SyncOnce(ctx))

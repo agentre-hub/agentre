@@ -193,3 +193,15 @@ describe("LostChangeRow 的对象类型", () => {
     expect(screen.queryByText(entityType, { exact: false })).toBeNull();
   });
 });
+
+describe("LostChangeRow 的对象名", () => {
+  it("把被账号里同标识的另一个插件换掉的那一份说成插件", () => {
+    renderRow({
+      ...overwrittenRow(""),
+      entityType: "plugin",
+      payloadJSON: JSON.stringify({ name: "Quill" }),
+    });
+
+    expect(screen.getByText("Plugin · Quill")).toBeInTheDocument();
+  });
+});

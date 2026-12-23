@@ -24,6 +24,7 @@ export const PLUGIN_ERROR_CODES = [
   "account_server_unreachable",
   "account_version_mismatch",
   "account_changed",
+  "account_refused",
   "source_refused",
   "source_unavailable",
   "source_too_large",
@@ -315,6 +316,8 @@ export function formatPluginErrorText(
       return t("plugins.error.accountVersionMismatch");
     case "account_changed":
       return t("plugins.error.accountChanged");
+    case "account_refused":
+      return t("plugins.error.accountRefused");
     case "source_refused":
       return t("plugins.error.sourceRefused");
     case "source_unavailable":
