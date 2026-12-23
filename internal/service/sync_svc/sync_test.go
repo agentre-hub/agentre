@@ -1416,7 +1416,7 @@ func TestClaimForCurrentAccount_GivenClaimedProject_RequeuesItsRefHolders(t *tes
 	}}, nil)
 	project_repo.RegisterProject(children)
 
-	require.NoError(t, h.svc.claimForCurrentAccount(context.Background(), 7))
+	require.NoError(t, h.svc.claimForCurrentAccount(context.Background(), 7, nil))
 
 	bySyncID := map[string]*syncqueue_entity.OutboundQueueItem{}
 	for _, row := range h.outbound.rows {

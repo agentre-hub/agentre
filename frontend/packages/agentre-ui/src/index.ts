@@ -94,7 +94,12 @@ export type {
   PickerProvider,
 } from "./engine/model-target-picker/types";
 export type { BackendType } from "./engine/engine-profiles-shared";
+// 扫描 CLI、按结果建引擎配置：规则与界面都在这个包，宿主只接 scanCLIs 端口。启动时
+// 自动添加的宿主用这个 hook，再把结果交给面板的 autoAddResult。
+export { useAutoAddEngineProfiles } from "./engine/cli-scan/auto-add";
+export type { AutoAddResult } from "./engine/cli-scan/auto-add";
 export type {
+  CLIScanDeviceView,
   DiscoveredModel,
   EngineProfileView,
   EngineDeviceReasonView,

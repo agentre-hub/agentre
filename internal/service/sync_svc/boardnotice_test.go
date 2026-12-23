@@ -25,7 +25,7 @@ func TestBoardJoinNotice_GivenTheBoardJoinsForTheFirstTime_IsPendingOnce(t *test
 	require.NoError(t, err)
 	assert.False(t, pending, "还没并入同步组之前没有什么要说的")
 
-	require.NoError(t, h.svc.claimForCurrentAccount(ctx, 7))
+	require.NoError(t, h.svc.claimForCurrentAccount(ctx, 7, nil))
 
 	pending, err = h.svc.BoardJoinNoticePending(ctx)
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestBoardJoinNotice_GivenTheBoardJoinsForTheFirstTime_IsPendingOnce(t *test
 
 	// 之后每一轮同步都照常跑认领（第一轮之后是空集），但说明不会再出现。
 	h.state.unowned[syncwire.KindIssue] = []syncstate_repo.ClaimedRow{{SyncID: "issue-1"}}
-	require.NoError(t, h.svc.claimForCurrentAccount(ctx, 7))
+	require.NoError(t, h.svc.claimForCurrentAccount(ctx, 7, nil))
 	pending, err = h.svc.BoardJoinNoticePending(ctx)
 	require.NoError(t, err)
 	assert.False(t, pending, "一次性说明不因后续认领复活")
@@ -56,7 +56,7 @@ func TestBoardJoinNotice_GivenOnlyNonBoardKindsAreClaimed_StaysSilent(t *testing
 	ctx := context.Background()
 	h.state.unowned[syncwire.KindProject] = []syncstate_repo.ClaimedRow{{SyncID: "proj-1"}}
 
-	require.NoError(t, h.svc.claimForCurrentAccount(ctx, 7))
+	require.NoError(t, h.svc.claimForCurrentAccount(ctx, 7, nil))
 
 	pending, err := h.svc.BoardJoinNoticePending(ctx)
 	require.NoError(t, err)

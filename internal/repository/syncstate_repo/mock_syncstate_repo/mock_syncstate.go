@@ -43,18 +43,23 @@ func (m *MockSyncStateRepo) EXPECT() *MockSyncStateRepoMockRecorder {
 }
 
 // ClaimForAccount mocks base method.
-func (m *MockSyncStateRepo) ClaimForAccount(ctx context.Context, kind string, accountID int64) ([]syncstate_repo.ClaimedRow, error) {
+func (m *MockSyncStateRepo) ClaimForAccount(ctx context.Context, kind string, accountID int64, exceptSyncIDs ...string) ([]syncstate_repo.ClaimedRow, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ClaimForAccount", ctx, kind, accountID)
+	varargs := []any{ctx, kind, accountID}
+	for _, a := range exceptSyncIDs {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "ClaimForAccount", varargs...)
 	ret0, _ := ret[0].([]syncstate_repo.ClaimedRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ClaimForAccount indicates an expected call of ClaimForAccount.
-func (mr *MockSyncStateRepoMockRecorder) ClaimForAccount(ctx, kind, accountID any) *gomock.Call {
+func (mr *MockSyncStateRepoMockRecorder) ClaimForAccount(ctx, kind, accountID any, exceptSyncIDs ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimForAccount", reflect.TypeOf((*MockSyncStateRepo)(nil).ClaimForAccount), ctx, kind, accountID)
+	varargs := append([]any{ctx, kind, accountID}, exceptSyncIDs...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimForAccount", reflect.TypeOf((*MockSyncStateRepo)(nil).ClaimForAccount), varargs...)
 }
 
 // FindLocalID mocks base method.

@@ -433,6 +433,7 @@ describe("engine settings backend save changedFields", () => {
     expect(createEngineProfile.mock.calls[0][0].changedFields).toEqual([
       "type",
       "name",
+      "envJson",
       "config.defaultPermissionMode",
     ]);
   });

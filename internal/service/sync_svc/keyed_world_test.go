@@ -331,7 +331,7 @@ func (s *providerState) SaveMeta(ctx context.Context, kind, syncID string, meta 
 }
 
 // ClaimForAccount 与真仓储一样也收「行在、还没有归属」的供应商（落地到一半的新行）。
-func (s *providerState) ClaimForAccount(ctx context.Context, kind string, accountID int64) ([]syncstate_repo.ClaimedRow, error) {
+func (s *providerState) ClaimForAccount(ctx context.Context, kind string, accountID int64, except ...string) ([]syncstate_repo.ClaimedRow, error) {
 	for key, meta := range s.meta {
 		if kind == syncwire.KindLLMProvider && strings.HasPrefix(key, kind+":") &&
 			meta.SyncAccountID == 0 && meta.SyncDeletedAt == 0 && !s.softDeleted[key] {
@@ -340,7 +340,7 @@ func (s *providerState) ClaimForAccount(ctx context.Context, kind string, accoun
 			s.meta[key] = meta
 		}
 	}
-	return s.fakeSyncState.ClaimForAccount(ctx, kind, accountID)
+	return s.fakeSyncState.ClaimForAccount(ctx, kind, accountID, except...)
 }
 
 // 下面三个替身把每一次写进 SQLite 的文本都记下来。

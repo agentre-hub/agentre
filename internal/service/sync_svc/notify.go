@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // NotifyLocalChange 入队 + 当场触发一次上行（R3）。
@@ -30,6 +31,7 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		cascadeUpdates = s.cascadeLocalDelete(ctx, ch)
 	}
 	accountID, _, _, _, ok := s.account(ctx)
+	s.trackProvisional(ctx, ch)
 	// 这一行不参与**当前账号**的同步：要么没登录（R12），要么登录的是另一个账号
 	// 而它属于上一个账号（R13a）。
 	if !ok || !ch.Meta.EligibleForSync(accountID) {
@@ -119,9 +121,15 @@ func (s *service) claimAnonymousQueue(ctx context.Context, accountID int64) erro
 // 的全量快照，跨账号唯一会撞上的那个固定同步标识（agent_entity.DefaultAgentSyncID）
 // 因此已经被新账号那份覆盖、归属也已改写；认领于是自然跳过它，不会把上一个账号的
 // 那份推上去。次序反过来这条保证就没了。
-func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64) error {
+//
+// held 是还没裁定的暂定引擎配置（provisional.go），这一次不收。
+func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64, held []string) error {
 	for _, kind := range syncKinds {
-		rows, err := syncstate_repo.SyncState().ClaimForAccount(ctx, kind, accountID)
+		var except []string
+		if kind == syncwire.KindEngineProfile {
+			except = held
+		}
+		rows, err := syncstate_repo.SyncState().ClaimForAccount(ctx, kind, accountID, except...)
 		if err != nil {
 			return err
 		}
