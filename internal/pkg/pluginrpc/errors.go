@@ -50,6 +50,8 @@ const (
 	CodePluginWrongDevice     int32 = -32097
 	CodePluginAgentNotGranted int32 = -32098
 	CodePluginToolOff         int32 = -32099
+	// CodePluginCallRefused 表示界面发起的调用没有打开；reason 是 plugingate.CallCode 的取值。
+	CodePluginCallRefused int32 = -32107
 
 	CodeAppNotFound        int32 = -32100
 	CodeAppNotRunning      int32 = -32101

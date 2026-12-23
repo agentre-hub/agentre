@@ -198,7 +198,31 @@ export interface AutonomousTurnDoneNotificationFrame extends Omit<
 > {
   case: "autonomousTurnDoneNotification";
 }
+/** 插件调用的三种通知，两个方向相同；往来的约定见 wire.proto 的 PluginCallOpenRequest。 */
+export interface PluginCallMessagesNotificationFrame {
+  case: "pluginCallMessagesNotification";
+  callId: string;
+  messages: { seq: number; type: string; data: Uint8Array }[];
+}
+export interface PluginCallAckNotificationFrame {
+  case: "pluginCallAckNotification";
+  callId: string;
+  bytes: number;
+  messages: number;
+}
+export interface PluginCallEndNotificationFrame {
+  case: "pluginCallEndNotification";
+  callId: string;
+  reason: string;
+  message: string;
+  resultJson: Uint8Array;
+  isError: boolean;
+  messages: number;
+}
 export type RpcNotificationBody =
+  | PluginCallMessagesNotificationFrame
+  | PluginCallAckNotificationFrame
+  | PluginCallEndNotificationFrame
   | RuntimeEventNotificationFrame
   | RunResultDoneNotificationFrame
   | AutonomousTurnStartedNotificationFrame
@@ -615,6 +639,44 @@ function encodeNotification(value: RpcNotificationBody) {
       },
     });
   }
+  if (value.case === "pluginCallMessagesNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "pluginCallMessages",
+        value: create(pb.PluginCallMessagesNotificationSchema, {
+          callId: value.callId,
+          messages: value.messages.map((m) => ({ ...m, seq: BigInt(m.seq) })),
+        }),
+      },
+    });
+  }
+  if (value.case === "pluginCallAckNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "pluginCallAck",
+        value: create(pb.PluginCallAckNotificationSchema, {
+          callId: value.callId,
+          bytes: BigInt(value.bytes),
+          messages: BigInt(value.messages),
+        }),
+      },
+    });
+  }
+  if (value.case === "pluginCallEndNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "pluginCallEnd",
+        value: create(pb.PluginCallEndNotificationSchema, {
+          callId: value.callId,
+          reason: value.reason,
+          message: value.message,
+          resultJson: value.resultJson,
+          isError: value.isError,
+          messages: BigInt(value.messages),
+        }),
+      },
+    });
+  }
   return create(RpcNotificationSchema, {
     payload: {
       case: "autonomousTurnStarted",
@@ -708,6 +770,39 @@ function decodeNotification(
       tokensPerSec: v.tokensPerSec,
     };
   }
+  if (value.payload.case === "pluginCallMessages") {
+    const v = value.payload.value;
+    return {
+      case: "pluginCallMessagesNotification",
+      callId: v.callId,
+      messages: v.messages.map(({ seq, type, data }) => ({
+        seq: safeNumber(seq, "seq"),
+        type,
+        data,
+      })),
+    };
+  }
+  if (value.payload.case === "pluginCallAck") {
+    const v = value.payload.value;
+    return {
+      case: "pluginCallAckNotification",
+      callId: v.callId,
+      bytes: safeNumber(v.bytes, "bytes"),
+      messages: safeNumber(v.messages, "messages"),
+    };
+  }
+  if (value.payload.case === "pluginCallEnd") {
+    const v = value.payload.value;
+    return {
+      case: "pluginCallEndNotification",
+      callId: v.callId,
+      reason: v.reason,
+      message: v.message,
+      resultJson: v.resultJson,
+      isError: v.isError,
+      messages: safeNumber(v.messages, "messages"),
+    };
+  }
   throw new TypeError("wire: 未知 RPC 通知");
 }
 
@@ -736,7 +831,10 @@ export const ProtobufRpcCodec = {
       frame.body.case === "autonomousTurnStartedNotification" ||
       frame.body.case === "turnStartedNotification" ||
       frame.body.case === "autonomousTurnEventNotification" ||
-      frame.body.case === "autonomousTurnDoneNotification"
+      frame.body.case === "autonomousTurnDoneNotification" ||
+      frame.body.case === "pluginCallMessagesNotification" ||
+      frame.body.case === "pluginCallAckNotification" ||
+      frame.body.case === "pluginCallEndNotification"
     ) {
       return toBinary(
         RpcFrameSchema,

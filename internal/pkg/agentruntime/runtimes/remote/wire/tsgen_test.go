@@ -463,7 +463,7 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_BIND_STATUS, "pluginBindStatus"},
 		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_EVENTS, "pluginEvents"},
 		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_TOOL, "pluginCallTool"},
-		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL, "pluginPageCall"},
+		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_OPEN, "pluginCallOpen"},
 		{agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CATALOG, "pluginCatalog"},
 		{agentrewire.RpcMethod_RPC_METHOD_APP_LIST, "appList"},
 		{agentrewire.RpcMethod_RPC_METHOD_APP_INSTALL, "appInstall"},

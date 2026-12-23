@@ -95,7 +95,7 @@ type BackendCredentialPort interface {
 }
 
 // PluginPort 是这台设备上的插件宿主与目录面：密钥写入、重试、日志、OAuth 登录、
-// 绑定码、事件投递、固定设备工具转发、插件页面调用以及来源目录拉取。
+// 绑定码、事件投递、固定设备工具转发、界面发起的调用以及来源目录拉取。
 //
 // 直接收发线上的载体，与 PortForwardPort / BackendCredentialPort 同一条判据：
 // 两种执行端各自交出按本机存储与插件宿主实现的这一面，线形状只有这一份。
@@ -110,7 +110,7 @@ type PluginPort interface {
 	BindStatus(ctx context.Context, request *agentrewire.PluginBindStatusRequest) (*agentrewire.PluginBindStatusResponse, error)
 	Events(ctx context.Context, request *agentrewire.PluginEventsRequest) (*agentrewire.PluginEventsResponse, error)
 	CallTool(ctx context.Context, request *agentrewire.PluginCallToolRequest) (*agentrewire.PluginCallToolResponse, error)
-	PageCall(ctx context.Context, request *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error)
+	CallOpen(ctx context.Context, request *agentrewire.PluginCallOpenRequest) (*agentrewire.PluginCallOpenResponse, error)
 	Catalog(ctx context.Context, request *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error)
 }
 

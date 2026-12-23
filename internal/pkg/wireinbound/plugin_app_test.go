@@ -63,9 +63,9 @@ func (f *fakePlugins) CallTool(context.Context, *agentrewire.PluginCallToolReque
 	return &agentrewire.PluginCallToolResponse{ResultJson: []byte(`{"ok":true}`)}, nil
 }
 
-func (f *fakePlugins) PageCall(context.Context, *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error) {
-	f.calls = append(f.calls, "pageCall")
-	return &agentrewire.PluginPageCallResponse{ResultJson: []byte(`{"ok":true}`)}, nil
+func (f *fakePlugins) CallOpen(context.Context, *agentrewire.PluginCallOpenRequest) (*agentrewire.PluginCallOpenResponse, error) {
+	f.calls = append(f.calls, "callOpen")
+	return &agentrewire.PluginCallOpenResponse{HeldOpen: true}, nil
 }
 
 func (f *fakePlugins) Catalog(context.Context, *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error) {
@@ -145,7 +145,7 @@ func callAllPluginMethods(ctx context.Context, client *protorpc.Conn) map[string
 	_, errs["bindStatus"] = wirecall.PluginBindStatus(ctx, wirecall.On(client), &agentrewire.PluginBindStatusRequest{PluginSyncId: "p1", Code: "123456"})
 	_, errs["events"] = wirecall.PluginEvents(ctx, wirecall.On(client), &agentrewire.PluginEventsRequest{PluginSyncId: "p1"})
 	_, errs["callTool"] = wirecall.PluginCallTool(ctx, wirecall.On(client), &agentrewire.PluginCallToolRequest{PluginSyncId: "p1", Tool: "t1"})
-	_, errs["pageCall"] = wirecall.PluginPageCall(ctx, wirecall.On(client), &agentrewire.PluginPageCallRequest{ConversationId: "c1", PluginSyncId: "p1", CallId: "k1", Tool: "t1"})
+	_, errs["callOpen"] = wirecall.PluginCallOpen(ctx, wirecall.On(client), &agentrewire.PluginCallOpenRequest{ConversationId: "c1", PluginSyncId: "p1", CallId: "k1", Tool: "t1", Origin: &agentrewire.PluginCallOpenRequest_Page{Page: &agentrewire.PluginCallPage{CallId: "k0"}}})
 	_, errs["catalog"] = wirecall.PluginCatalog(ctx, wirecall.On(client), &agentrewire.PluginCatalogRequest{Url: "https://example.com/index.json"})
 	return errs
 }
@@ -182,7 +182,7 @@ func TestPluginsAndApps_GivenPorts_WhenAnAuthenticatedExecutorCalls_ThenAll18Met
 	}
 	assert.ElementsMatch(t, []string{
 		"setSecrets", "retry", "log", "oauthStart", "oauthFinish",
-		"bindStart", "bindStatus", "events", "callTool", "pageCall", "catalog",
+		"bindStart", "bindStatus", "events", "callTool", "callOpen", "catalog",
 	}, plugins.calls)
 	assert.ElementsMatch(t, []string{
 		"list", "install", "control", "update", "log", "open", "agentAnswer", "sessions",

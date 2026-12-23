@@ -345,8 +345,8 @@ var PluginEvents = Define[*agentrewire.PluginEventsRequest](agentrewire.RpcMetho
 var PluginCallTool = Define[*agentrewire.PluginCallToolRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_TOOL,
 	func() *agentrewire.PluginCallToolResponse { return &agentrewire.PluginCallToolResponse{} })
 
-var PluginPageCall = Define[*agentrewire.PluginPageCallRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL,
-	func() *agentrewire.PluginPageCallResponse { return &agentrewire.PluginPageCallResponse{} })
+var PluginCallOpen = Define[*agentrewire.PluginCallOpenRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_OPEN,
+	func() *agentrewire.PluginCallOpenResponse { return &agentrewire.PluginCallOpenResponse{} })
 
 var PluginCatalog = Define[*agentrewire.PluginCatalogRequest](agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CATALOG,
 	func() *agentrewire.PluginCatalogResponse { return &agentrewire.PluginCatalogResponse{} })

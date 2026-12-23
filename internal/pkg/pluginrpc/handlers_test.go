@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
@@ -365,19 +366,14 @@ func (f *fakeBindPersister) AddBoundPerson(_ context.Context, pluginSyncID strin
 	return nil
 }
 
-type fakePageGate struct {
-	lastReq *pluginrpc.PageCallRequest
-	res     *pluginrpc.ToolCallResult
-	err     error
+// fakeCallOpener 拒绝每一次打开，只记下收到的请求。
+type fakeCallOpener struct {
+	lastReq *plugingate.OpenCallRequest
 }
 
-func (f *fakePageGate) CallFromPage(_ context.Context, req pluginrpc.PageCallRequest) (*pluginrpc.ToolCallResult, error) {
-	cp := req
-	f.lastReq = &cp
-	if f.err != nil {
-		return nil, f.err
-	}
-	return f.res, nil
+func (f *fakeCallOpener) OpenCall(_ context.Context, req plugingate.OpenCallRequest) (plugingate.Call, error) {
+	f.lastReq = &req
+	return nil, &plugingate.CallError{Code: plugingate.CallSessionReadOnly, Message: "read only"}
 }
 
 type fakeEventAcceptor struct {
@@ -421,7 +417,7 @@ func defaultPluginDef() *pluginrpc.PluginDefinition {
 	}
 }
 
-func newTestHandlers() (*pluginrpc.Handlers, *fakePluginHost, *memSecretStore, *fakePluginDefs, *fakeAppHost, *fakeStore, *extidentity.Bindings, *fakeBindPersister, *extidentity.AccessRequests, *fakePageGate) {
+func newTestHandlers() (*pluginrpc.Handlers, *fakePluginHost, *memSecretStore, *fakePluginDefs, *fakeAppHost, *fakeStore, *extidentity.Bindings, *fakeBindPersister, *extidentity.AccessRequests, *fakeCallOpener) {
 	ph := &fakePluginHost{
 		statuses: map[string]pluginhost.Status{
 			"plug-1": {SyncID: "plug-1", Key: "github", State: pluginhost.StateReady},
@@ -475,9 +471,7 @@ func newTestHandlers() (*pluginrpc.Handlers, *fakePluginHost, *memSecretStore, *
 	bindings := extidentity.NewBindings(nil)
 	persister := &fakeBindPersister{}
 	access := extidentity.NewAccessRequests(nil, 10*time.Minute)
-	pageGate := &fakePageGate{
-		res: &pluginrpc.ToolCallResult{ResultJSON: []byte(`{"ok":true}`)},
-	}
+	opener := &fakeCallOpener{}
 	h := &pluginrpc.Handlers{
 		DeviceFingerprint: "sha256:this-device",
 		Plugins:           ph,
@@ -488,9 +482,9 @@ func newTestHandlers() (*pluginrpc.Handlers, *fakePluginHost, *memSecretStore, *
 		Bindings:          bindings,
 		BindPersister:     persister,
 		AccessRequests:    access,
-		PageGate:          pageGate,
+		Calls:             opener,
 	}
-	return h, ph, secrets, defs, apps, store, bindings, persister, access, pageGate
+	return h, ph, secrets, defs, apps, store, bindings, persister, access, opener
 }
 
 // ── Tests: PLUGIN_SET_SECRETS ────────────────────────────────────────────────
@@ -786,7 +780,7 @@ func TestHandlers_PluginLifecycleAndOAuthAndBind(t *testing.T) {
 	})
 }
 
-// ── Tests: PLUGIN_CALL_TOOL & PLUGIN_EVENTS & PLUGIN_PAGE_CALL & CATALOG ────
+// ── Tests: PLUGIN_CALL_TOOL & PLUGIN_EVENTS & PLUGIN_CALL_OPEN & CATALOG ────
 
 func TestHandlers_CallTool_ReChecksPlacementEnabledGrantAndMode(t *testing.T) {
 	t.Parallel()
@@ -1014,33 +1008,6 @@ func TestHandlers_EventsAndPageCallAndCatalog(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"ev-9"}, resp.AcceptedIds)
 		require.Len(t, ph.delivered, 1)
-	})
-
-	t.Run("page call routes through PageGate and enforces html size", func(t *testing.T) {
-		t.Parallel()
-		h, _, _, _, _, _, _, _, _, gate := newTestHandlers()
-
-		resp, err := h.PluginPort().PageCall(ctx, &agentrewire.PluginPageCallRequest{
-			ConversationId: "conv-1",
-			PluginSyncId:   "plug-1",
-			CallId:         "call-1",
-			Tool:           "query",
-			ArgumentsJson:  []byte(`{"sql":"select 1"}`),
-		})
-		require.NoError(t, err)
-		assert.JSONEq(t, `{"ok":true}`, string(resp.ResultJson))
-		require.NotNil(t, gate.lastReq)
-		assert.Equal(t, "conv-1", gate.lastReq.ConversationID)
-
-		gate.res = &pluginrpc.ToolCallResult{
-			ResultJSON: []byte(`{"ok":true}`),
-			HTML:       strings.Repeat("x", pluginrpc.MaxHTMLBytes+1),
-		}
-		_, err = h.PluginPort().PageCall(ctx, &agentrewire.PluginPageCallRequest{
-			ConversationId: "conv-1", PluginSyncId: "plug-1", CallId: "call-1", Tool: "query",
-		})
-		require.Error(t, err)
-		assert.Equal(t, pluginrpc.ReasonHTMLTooLarge, pluginrpc.ReasonOf(err))
 	})
 
 	t.Run("catalog returns stale cache alongside refresh error", func(t *testing.T) {

@@ -205,10 +205,10 @@ type RouteCallResult struct {
 // 它不带 agent：界面调用不看 agent 有没有获得授权，固定设备也不能拿它拒绝。
 type RouteOpenCallRequest struct {
 	PluginSyncID   string
-	CallID         string
 	Tool           string
 	Arguments      json.RawMessage
 	ConversationID string
+	UserActivated  bool
 }
 
 // Router 是插件固定在另一台设备时的跨设备路由端口。
@@ -243,7 +243,7 @@ type SessionLookup interface {
 	LookupSession(ctx context.Context, conversationID string) (Session, bool, error)
 }
 
-// PageCallResult 是 CallFromPage 返回给插件页面的结果（与 wire PluginPageCallResponse 对齐）。
+// PageCallResult 是 CallFromPage 返回给插件页面的结果。
 type PageCallResult struct {
 	ResultJSON json.RawMessage
 	IsError    bool

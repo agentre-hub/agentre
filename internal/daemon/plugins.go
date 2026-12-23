@@ -345,7 +345,7 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		Store:             dp.store,
 		Bindings:          dp.bindings,
 		BindPersister:     &daemonBindPersister{dp: dp},
-		PageGate:          &daemonPageCaller{db: opts.DB, gate: dp.gate},
+		Calls:             &daemonCallOpener{db: opts.DB, gate: dp.gate},
 		Events:            &daemonEventAcceptor{inbox: dp.inbox},
 	}
 
@@ -1801,36 +1801,28 @@ func (s *daemonPluginDefStore) LookupPlugin(_ context.Context, syncID string) (*
 	}, true, nil
 }
 
-// daemonPageCaller 在进入 plugingate 之前先按落盘转录里的 plugin_page 块校验 call_id 归属，
-// 确保重启后内存 gate 不认识旧 call_id 时依然能准确验明产出插件并拒绝伪造/错配。
-type daemonPageCaller struct {
+// daemonCallOpener 把别的设备打开的调用交给本机闸门。插件自带页面先按落盘转录里的 plugin_page 块校验
+// call_id 归属，确保重启后内存 gate 不认识旧 call_id 时依然能准确验明产出插件并拒绝伪造/错配。
+type daemonCallOpener struct {
 	db   *gorm.DB
 	gate *plugingate.Gate
 }
 
-func (c *daemonPageCaller) CallFromPage(ctx context.Context, req pluginrpc.PageCallRequest) (*pluginrpc.ToolCallResult, error) {
-	ownerSyncID, ownerVersion, found, err := lookupStoredPluginPageOwner(ctx, c.db, req.ConversationID, req.CallID)
-	if err != nil {
-		return nil, err
+func (c *daemonCallOpener) OpenCall(ctx context.Context, req plugingate.OpenCallRequest) (plugingate.Call, error) {
+	if req.Page != nil {
+		ownerSyncID, ownerVersion, found, err := lookupStoredPluginPageOwner(ctx, c.db, req.ConversationID, req.Page.CallID)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, pluginrpc.ErrInvalidParams.WithMessage("unknown plugin page call_id")
+		}
+		if ownerSyncID != req.PluginSyncID {
+			return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin_sync_id does not match stored plugin_page owner")
+		}
+		c.gate.RegisterPageCallWithVersion(req.ConversationID, req.Page.CallID, ownerSyncID, ownerVersion)
 	}
-	if !found {
-		return nil, pluginrpc.ErrInvalidParams.WithMessage("unknown plugin page call_id")
-	}
-	if ownerSyncID != req.PluginSyncID {
-		return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin_sync_id does not match stored plugin_page owner")
-	}
-	c.gate.RegisterPageCallWithVersion(req.ConversationID, req.CallID, ownerSyncID, ownerVersion)
-	res, err := c.gate.CallFromPage(ctx, req.ConversationID, ownerSyncID, req.CallID, req.Tool, req.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	if res == nil {
-		return &pluginrpc.ToolCallResult{}, nil
-	}
-	return &pluginrpc.ToolCallResult{
-		ResultJSON: res.ResultJSON,
-		IsError:    res.IsError,
-	}, nil
+	return c.gate.OpenCall(ctx, req)
 }
 
 func lookupStoredPluginPageOwner(ctx context.Context, gormDB *gorm.DB, conversationID, callID string) (string, string, bool, error) {

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -19,7 +20,7 @@ func (s *Service) initInboundHandlers() {
 		Store:             s.store,
 		Bindings:          s.bindings,
 		BindPersister:     &rpcBindPersisterAdapter{svc: s},
-		PageGate:          &rpcPageCallerAdapter{svc: s},
+		Calls:             &rpcCallOpenerAdapter{svc: s},
 		Events:            &rpcEventAcceptorAdapter{svc: s},
 		Now:               s.now,
 	}
@@ -76,24 +77,27 @@ func (a *rpcBindPersisterAdapter) AddBoundPerson(ctx context.Context, pluginSync
 	return a.svc.addBoundPerson(ctx, pluginSyncID, person)
 }
 
-type rpcPageCallerAdapter struct{ svc *Service }
+type rpcCallOpenerAdapter struct{ svc *Service }
 
-func (a *rpcPageCallerAdapter) CallFromPage(ctx context.Context, req pluginrpc.PageCallRequest) (*pluginrpc.ToolCallResult, error) {
-	// 入站 PLUGIN_PAGE_CALL 绝不再向外转发，避免跨设备环路。
-	res, err := a.svc.callPluginPage(ctx, CallPluginPageInput{
-		ConversationID: req.ConversationID,
-		PluginSyncID:   req.PluginSyncID,
-		CallID:         req.CallID,
-		Tool:           req.Tool,
-		Arguments:      req.Arguments,
-	}, false)
-	if err != nil {
-		return nil, err
+// OpenCall 处理别的设备打开的调用。会话不由本机处理的一律拒绝，绝不再向外转发，避免跨设备环路。
+func (a *rpcCallOpenerAdapter) OpenCall(ctx context.Context, req plugingate.OpenCallRequest) (plugingate.Call, error) {
+	if req.Pinned == nil {
+		target, _, err := a.svc.callTarget(ctx, req.ConversationID, "")
+		if err != nil {
+			return nil, sessionUnavailable()
+		}
+		if target != "" {
+			return nil, &plugingate.CallError{Code: plugingate.CallSessionReadOnly, Message: "当前会话不在这台设备上运行"}
+		}
 	}
-	return &pluginrpc.ToolCallResult{
-		ResultJSON: res.ResultJSON,
-		IsError:    res.IsError,
-	}, nil
+	if req.Page != nil {
+		page, err := a.svc.verifyStoredPage(ctx, req.ConversationID, req.Page.CallID, req.PluginSyncID)
+		if err != nil {
+			return nil, err
+		}
+		a.svc.gate.RegisterPageCallWithVersion(req.ConversationID, req.Page.CallID, page.pluginSyncID, page.pluginVersion)
+	}
+	return a.svc.gate.OpenCall(ctx, req)
 }
 
 type rpcEventAcceptorAdapter struct{ svc *Service }

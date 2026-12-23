@@ -1142,3 +1142,35 @@ describe("turn stats on the wire", () => {
     );
   });
 });
+
+describe("插件调用的三种通知", () => {
+  it.each([
+    {
+      case: "pluginCallMessagesNotification" as const,
+      callId: "c1",
+      messages: [
+        { seq: 1, type: "text", data: new TextEncoder().encode("你好") },
+        { seq: 2, type: "text", data: new Uint8Array() },
+      ],
+    },
+    {
+      case: "pluginCallAckNotification" as const,
+      callId: "c1",
+      bytes: 6,
+      messages: 2,
+    },
+    {
+      case: "pluginCallEndNotification" as const,
+      callId: "c1",
+      reason: "result",
+      message: "",
+      resultJson: new TextEncoder().encode('{"content":[]}'),
+      isError: true,
+      messages: 2,
+    },
+  ])("两个方向往返不变：$case", (body) => {
+    expect(
+      ProtobufRpcCodec.decode(ProtobufRpcCodec.encode({ id: 7n, body })),
+    ).toEqual({ id: 7n, body });
+  });
+});

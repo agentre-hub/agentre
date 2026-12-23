@@ -38,7 +38,7 @@ const (
 	CallPluginExited = CallCode(pluginhost.CallEndPluginExited)
 	// CallConnectionLost 表示保持打开期间连接中断。
 	CallConnectionLost = CallCode(pluginhost.CallEndConnectionLost)
-	// CallOutcomeUnknown 表示普通调用可能已经执行但拿不到结果，不能自动重试。
+	// CallOutcomeUnknown 表示普通调用可能已经执行但拿不到结果，不能自动重试。*
 	CallOutcomeUnknown = CallCode(pluginhost.CallEndOutcomeUnknown)
 	// CallPluginError 表示插件出错或违反约定。*
 	CallPluginError = CallCode(pluginhost.CallEndPluginError)
@@ -102,8 +102,11 @@ func refuse(code CallCode, message string) *CallError {
 	return &CallError{Code: code, Message: message}
 }
 
-// 界面插件与插件自带页面的上限。
+// 界面插件与插件自带页面的上限。SurfaceConnectionWindow* 由一条设备连接上的全部调用共用。
 const (
+	SurfaceConnectionWindowBytes    = 4 << 20
+	SurfaceConnectionWindowMessages = 64
+
 	MaxSurfaceCallArgsBytes    = 1 << 20
 	MaxSurfaceCallResultBytes  = 1 << 20
 	MaxSurfaceCallMessageBytes = 256 << 10
@@ -168,7 +171,7 @@ type CallHost interface {
 }
 
 // OpenCallRequest 描述一次由界面发起的调用。除 Tool、Arguments 与 Options 外都由 Agentre 填写，
-// 不取自插件；Surface 与 Page 恰好有一个。
+// 不取自插件；Surface、Page 与 Pinned 恰好有一个。
 type OpenCallRequest struct {
 	// ConnectionID 标明请求来自哪条连接，CallID 在其中唯一。
 	ConnectionID   string
@@ -182,6 +185,7 @@ type OpenCallRequest struct {
 
 	Surface *CallSurface
 	Page    *CallPage
+	Pinned  *CallPinned
 }
 
 // CallSurface 说明调用来自哪一段被接管的内容。
@@ -199,19 +203,27 @@ type CallPage struct {
 	CallID string
 }
 
-// OpenCall 是界面调用插件的唯一入口，只能由执行会话的设备使用：在这里核对权限，再交给本机插件或固定设备。
+// CallPinned 说明调用由执行会话的设备转来，本机是插件固定的设备。
+type CallPinned struct {
+	// UserActivated 表示由真实点击或按键引起。
+	UserActivated bool
+}
+
+// OpenCall 是界面调用插件的唯一入口：执行会话的设备在这里核对权限，再交给本机插件或固定设备；
+// 固定设备在这里再核对一遍它自己看得到的，然后交给本机插件。
 // 返回错误表示没有打开，类型是 *CallError；打开之后的一切经 Call 得知，且恰好有一个结束。
 // ctx 管整个调用，取消它等于以 CallCanceled 结束。
 //
 //   - 界面插件：不需要会话的 agent 获得授权，也不审批。
 //   - 插件自带页面：核对来源、版本与授权，按档位审批。审批在打开之后进行，拒绝以 isError 的结果结束。
+//   - 别的设备转来的：见 openPinnedCall。
 func (g *Gate) OpenCall(ctx context.Context, req OpenCallRequest) (Call, error) {
 	start := time.Now()
 	call, err := g.openCall(ctx, req, start)
 	if err == nil {
 		return call, nil
 	}
-	refused := asCallError(err)
+	refused := AsCallError(err)
 	logCall(ctx, req, start, refused.Code, refused.cause)
 	return nil, refused
 }
@@ -220,8 +232,13 @@ func (g *Gate) openCall(ctx context.Context, req OpenCallRequest, start time.Tim
 	if len(req.Options) > 0 {
 		return nil, refuse(CallUnsupportedOption, "不支持这个调用选项")
 	}
-	if req.ConnectionID == "" || req.CallID == "" || req.PluginSyncID == "" || req.Tool == "" ||
-		(req.Surface == nil) == (req.Page == nil) {
+	origins := 0
+	for _, present := range []bool{req.Surface != nil, req.Page != nil, req.Pinned != nil} {
+		if present {
+			origins++
+		}
+	}
+	if req.ConnectionID == "" || req.CallID == "" || req.PluginSyncID == "" || req.Tool == "" || origins != 1 {
 		return nil, refuse(CallInvalidArgs, "参数不完整")
 	}
 	entry, ctx, err := g.calls.reserve(ctx, req)
@@ -229,9 +246,12 @@ func (g *Gate) openCall(ctx context.Context, req OpenCallRequest, start time.Tim
 		return nil, err
 	}
 	var call Call
-	if req.Page != nil {
+	switch {
+	case req.Page != nil:
 		call, err = g.openPageCall(ctx, req)
-	} else {
+	case req.Pinned != nil:
+		call, err = g.openPinnedCall(ctx, req)
+	default:
 		call, err = g.openSurfaceCall(ctx, req)
 	}
 	if err == nil {
@@ -247,7 +267,7 @@ func (g *Gate) openCall(ctx context.Context, req OpenCallRequest, start time.Tim
 	go func() {
 		<-call.Done()
 		entry.release()
-		if end, ok := call.Outcome(); ok && req.Surface != nil {
+		if end, ok := call.Outcome(); ok && req.Page == nil {
 			logCall(ctx, req, start, end.Reason, nil)
 		}
 	}()
@@ -260,7 +280,7 @@ func (g *Gate) EndRevokedCalls(ctx context.Context) {
 	if g.grants == nil {
 		return
 	}
-	for _, entry := range g.calls.surfaceCalls() {
+	for _, entry := range g.calls.revocable() {
 		grant, ok, err := g.grants.Get(ctx, entry.req.PluginSyncID)
 		if err != nil {
 			logger.Ctx(ctx).Warn("plugingate.EndRevokedCalls: read plugin failed",
@@ -273,8 +293,8 @@ func (g *Gate) EndRevokedCalls(ctx context.Context) {
 	}
 }
 
-// asCallError 把任何错误归成稳定的结果码；认不出的原文只留给日志，它可能带有内部地址。
-func asCallError(err error) *CallError {
+// AsCallError 把任何错误归成稳定的结果码；认不出的原文只留给日志，它可能带有内部地址。
+func AsCallError(err error) *CallError {
 	var refused *CallError
 	switch {
 	case errors.As(err, &refused):
@@ -360,13 +380,14 @@ func (t *callTable) reserve(ctx context.Context, req OpenCallRequest) (*callEntr
 	return entry, callCtx, nil
 }
 
-func (t *callTable) surfaceCalls() []*callEntry {
+// revocable 给出除插件自带页面外的全部调用；页面调用经审批执行，不随授权变化中断。
+func (t *callTable) revocable() []*callEntry {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var out []*callEntry
 	for _, calls := range t.conns {
 		for _, entry := range calls {
-			if entry.req.Surface != nil {
+			if entry.req.Page == nil {
 				out = append(out, entry)
 			}
 		}

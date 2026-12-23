@@ -16,7 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost/pluginhosttest"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -83,6 +85,16 @@ func dialTestWire(t *testing.T, h *pluginrpc.Handlers, auth protorpc.AuthState) 
 	return ctx, clientConn
 }
 
+// openRefusal 打开一次界面调用并返回对方拒绝的结果码。
+func openRefusal(ctx context.Context, t *testing.T, conn *protorpc.Conn) plugingate.CallCode {
+	t.Helper()
+	client := pluginrpc.NewDeviceClient(pluginrpc.DialerFunc(func(context.Context, string) (pluginrpc.ConnLease, error) {
+		return pluginrpc.ConnLease{Caller: wirecall.On(conn)}, nil
+	}))
+	_, err := client.OpenCall(ctx, "sha256:peer", callRequest("read_repo", pluginhosttest.CallArgs{}))
+	return refusalCode(t, err)
+}
+
 func TestClient_EndToEndAll18RPCsAndTypedErrors(t *testing.T) {
 	t.Parallel()
 
@@ -147,16 +159,8 @@ func TestClient_EndToEndAll18RPCsAndTypedErrors(t *testing.T) {
 	assert.False(t, callRes.IsError)
 	assert.NotEmpty(t, callRes.ResultJSON)
 
-	// 10. PageCall
-	pageRes, err := client.PageCall(ctx, pluginrpc.PageCallRequest{
-		ConversationID: "conv-1",
-		PluginSyncID:   "plug-1",
-		CallID:         "call-1",
-		Tool:           "read_repo",
-		Arguments:      []byte(`{}`),
-	})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"ok":true}`, string(pageRes.ResultJSON))
+	// 10. CallOpen
+	assert.Equal(t, plugingate.CallSessionReadOnly, openRefusal(ctx, t, conn))
 
 	// 11. Catalog
 	catRes, err := client.Catalog(ctx, pluginstore.SourceRef{URL: "https://example.com/index.json"}, false)
@@ -285,11 +289,7 @@ func TestClient_ConsoleCallerRejectedOnExecutorOnlyMethodsViaWireInbound(t *test
 	require.NoError(t, err)
 	require.Len(t, apps, 1)
 
-	pageRes, err := client.PageCall(ctx, pluginrpc.PageCallRequest{
-		ConversationID: "conv-1", PluginSyncID: "plug-1", CallID: "call-1", Tool: "read_repo",
-	})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"ok":true}`, string(pageRes.ResultJSON))
+	assert.Equal(t, plugingate.CallSessionReadOnly, openRefusal(ctx, t, conn))
 
 	// 控制台不得调用仅限执行端的 CallTool / Events。
 	_, err = client.CallTool(ctx, pluginrpc.ToolCallRequest{
@@ -465,10 +465,7 @@ func TestClient_ToolCallsOutliveDefaultCallTimeout(t *testing.T) {
 		ConversationID: "conv-1", AgentSyncID: "agent-1",
 	})
 	require.NoError(t, err)
-	_, err = client.PageCall(ctx, pluginrpc.PageCallRequest{
-		ConversationID: "conv-1", PluginSyncID: "plug-1", CallID: "call-1", Tool: "query",
-	})
-	require.NoError(t, err)
+	assert.Equal(t, plugingate.CallSessionReadOnly, openRefusal(ctx, t, clientConn))
 
 	// 安装应用要取文件并等程序启动，同样不能被默认预算切断（这里只关心不是超时）。
 	_, err = client.AppInstall(ctx, pluginstore.Source{Kind: pluginstore.KindApp, Type: pluginstore.SourceTypeDirectory, Path: t.TempDir()}, nil, nil)

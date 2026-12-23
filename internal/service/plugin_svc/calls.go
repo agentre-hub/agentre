@@ -3,11 +3,13 @@ package plugin_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 
 	"github.com/google/uuid"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -89,45 +91,60 @@ type PluginCallEnd struct {
 // callTarget 是决定界面调用由谁处理的唯一一处，界面插件与插件自带页面共用。
 // 返回空串表示本机处理：会话在本机执行，或在没有登录账号的 agentred 上（插件由桌面端提供）；
 // 否则返回执行会话的那台设备。插件固定在别的设备时，由处理者再转给它。
-// recorded 报告本机有没有这个会话的记录；没有时才采信调用方说的设备。
-func (s *Service) callTarget(ctx context.Context, conversationID, claimedDevice string) (device string, recorded bool, err error) {
+// sess 是本机的会话记录；没有时才采信调用方说的设备。
+func (s *Service) callTarget(ctx context.Context, conversationID, claimedDevice string) (device string, sess *chat_entity.Session, err error) {
 	if s.sessionsRepo != nil {
 		sess, err := s.sessionsRepo.FindByConversationID(ctx, conversationID)
 		if err != nil {
-			return "", false, err
+			return "", nil, err
 		}
 		if sess != nil {
 			if s.ShouldInjectPluginsForSession(ctx, sess) {
-				return "", true, nil
+				return "", sess, nil
 			}
-			return strings.TrimSpace(string(sess.ExecDeviceFingerprint)), true, nil
+			return strings.TrimSpace(string(sess.ExecDeviceFingerprint)), sess, nil
 		}
 	}
 	if claimed := strings.TrimSpace(claimedDevice); claimed != "" && !s.isLocalDevice(claimed) {
-		return claimed, false, nil
+		return claimed, nil, nil
 	}
-	return "", false, nil
+	return "", nil, nil
 }
 
 // openCall 打开一次界面调用，处理者由 callTarget 决定。
 func (s *Service) openCall(ctx context.Context, claimedDevice string, req plugingate.OpenCallRequest) (plugingate.Call, error) {
-	target, _, err := s.callTarget(ctx, req.ConversationID, claimedDevice)
+	target, sess, err := s.callTarget(ctx, req.ConversationID, claimedDevice)
 	if err != nil {
-		return nil, &plugingate.CallError{Code: plugingate.CallUnavailable, Message: "当前会话不可用"}
+		return nil, sessionUnavailable()
 	}
-	if target != "" {
-		return s.openCallOnDevice(ctx, target, req)
+	if target == "" {
+		return s.gate.OpenCall(ctx, req)
 	}
-	return s.gate.OpenCall(ctx, req)
+	// 归档只记在发起会话的这台设备上，执行设备不知道。
+	if sess != nil && !sess.IsActive() {
+		return nil, &plugingate.CallError{Code: plugingate.CallSessionReadOnly, Message: "当前会话不能操作"}
+	}
+	return s.openCallOnDevice(ctx, target, req)
+}
+
+func sessionUnavailable() error {
+	return &plugingate.CallError{Code: plugingate.CallUnavailable, Message: "当前会话不可用"}
 }
 
 // openCallOnDevice 把调用交给执行会话的那台设备，由它的闸门核对权限。
-// 设备协议还没有这个调用，一律当作够不着；接上时只改这里。
-func (s *Service) openCallOnDevice(_ context.Context, fingerprint string, _ plugingate.OpenCallRequest) (plugingate.Call, error) {
-	return nil, &plugingate.CallError{
-		Code:    plugingate.CallDeviceOffline,
-		Message: (&plugingate.DeviceOfflineError{Fingerprint: fingerprint}).Error(),
+func (s *Service) openCallOnDevice(ctx context.Context, fingerprint string, req plugingate.OpenCallRequest) (plugingate.Call, error) {
+	router := &gateRouterAdapter{svc: s}
+	if s.deviceClient == nil {
+		return nil, plugingate.AsCallError(router.offline(ctx, fingerprint, req.PluginSyncID))
 	}
+	call, err := s.deviceClient.OpenCall(ctx, fingerprint, req)
+	if errors.Is(err, plugingate.ErrDeviceOffline) {
+		err = router.offline(ctx, fingerprint, req.PluginSyncID)
+	}
+	if err != nil {
+		return nil, plugingate.AsCallError(err)
+	}
+	return call, nil
 }
 
 // surfacePlugins 按本机的优先次序给出已启用的插件：本地目录插件在前。

@@ -119,7 +119,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
   case pluginBindStatus // = 89
   case pluginEvents // = 90
   case pluginCallTool // = 91
-  case pluginPageCall // = 92
+  case pluginCallOpen // = 92
   case pluginCatalog // = 93
   case appList // = 94
   case appInstall // = 95
@@ -234,7 +234,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case 89: self = .pluginBindStatus
     case 90: self = .pluginEvents
     case 91: self = .pluginCallTool
-    case 92: self = .pluginPageCall
+    case 92: self = .pluginCallOpen
     case 93: self = .pluginCatalog
     case 94: self = .appList
     case 95: self = .appInstall
@@ -347,7 +347,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case .pluginBindStatus: return 89
     case .pluginEvents: return 90
     case .pluginCallTool: return 91
-    case .pluginPageCall: return 92
+    case .pluginCallOpen: return 92
     case .pluginCatalog: return 93
     case .appList: return 94
     case .appInstall: return 95
@@ -460,7 +460,7 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     .pluginBindStatus,
     .pluginEvents,
     .pluginCallTool,
-    .pluginPageCall,
+    .pluginCallOpen,
     .pluginCatalog,
     .appList,
     .appInstall,
@@ -912,6 +912,30 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     set {payload = .portForwardRevoked(newValue)}
   }
 
+  public var pluginCallMessages: Agentre_Wire_PluginCallMessagesNotification {
+    get {
+      if case .pluginCallMessages(let v)? = payload {return v}
+      return Agentre_Wire_PluginCallMessagesNotification()
+    }
+    set {payload = .pluginCallMessages(newValue)}
+  }
+
+  public var pluginCallAck: Agentre_Wire_PluginCallAckNotification {
+    get {
+      if case .pluginCallAck(let v)? = payload {return v}
+      return Agentre_Wire_PluginCallAckNotification()
+    }
+    set {payload = .pluginCallAck(newValue)}
+  }
+
+  public var pluginCallEnd: Agentre_Wire_PluginCallEndNotification {
+    get {
+      if case .pluginCallEnd(let v)? = payload {return v}
+      return Agentre_Wire_PluginCallEndNotification()
+    }
+    set {payload = .pluginCallEnd(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Payload: Equatable, Sendable {
@@ -927,6 +951,9 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     case portForwardData(Agentre_Wire_PortForwardDataNotification)
     case portForwardClosed(Agentre_Wire_PortForwardClosedNotification)
     case portForwardRevoked(Agentre_Wire_PortForwardRevokedNotification)
+    case pluginCallMessages(Agentre_Wire_PluginCallMessagesNotification)
+    case pluginCallAck(Agentre_Wire_PluginCallAckNotification)
+    case pluginCallEnd(Agentre_Wire_PluginCallEndNotification)
 
   }
 
@@ -10267,35 +10294,205 @@ public nonisolated struct Agentre_Wire_PluginCallToolResponse: Sendable {
   public init() {}
 }
 
-/// PluginPageCallRequest 由前端插件页面发起，发往会话所在执行端并经过同一套工具闸门与审批。
-public nonisolated struct Agentre_Wire_PluginPageCallRequest: Sendable {
+/// PluginCallOpenRequest 打开一次调用。tool 与 arguments_json 来自插件界面，其余由宿主填写。
+public nonisolated struct Agentre_Wire_PluginCallOpenRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  public var callID: String = String()
 
   public var conversationID: String = String()
 
   public var pluginSyncID: String = String()
 
-  public var callID: String = String()
-
   public var tool: String = String()
 
   public var argumentsJson: Data = Data()
+
+  /// options 是传输选项；不认识的一律拒绝，不静默忽略。目前没有任何选项。
+  public var options: Dictionary<String,String> = [:]
+
+  /// origin 恰好有一个。
+  public var origin: Agentre_Wire_PluginCallOpenRequest.OneOf_Origin? = nil
+
+  public var surface: Agentre_Wire_PluginCallSurface {
+    get {
+      if case .surface(let v)? = origin {return v}
+      return Agentre_Wire_PluginCallSurface()
+    }
+    set {origin = .surface(newValue)}
+  }
+
+  public var page: Agentre_Wire_PluginCallPage {
+    get {
+      if case .page(let v)? = origin {return v}
+      return Agentre_Wire_PluginCallPage()
+    }
+    set {origin = .page(newValue)}
+  }
+
+  public var pinned: Agentre_Wire_PluginCallPinned {
+    get {
+      if case .pinned(let v)? = origin {return v}
+      return Agentre_Wire_PluginCallPinned()
+    }
+    set {origin = .pinned(newValue)}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// origin 恰好有一个。
+  public nonisolated enum OneOf_Origin: Equatable, Sendable {
+    case surface(Agentre_Wire_PluginCallSurface)
+    case page(Agentre_Wire_PluginCallPage)
+    case pinned(Agentre_Wire_PluginCallPinned)
+
+  }
+
+  public init() {}
+}
+
+/// PluginCallSurface 说明调用来自哪一段被接管的内容。
+public nonisolated struct Agentre_Wire_PluginCallSurface: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var placement: String = String()
+
+  public var name: String = String()
+
+  /// content_id 区分同一条连接上的各段内容，同一段内容每次都要相同。
+  public var contentID: String = String()
+
+  /// user_activated 表示由真实点击或按键引起，只有显示界面的那一端知道。
+  public var userActivated: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
 
-public nonisolated struct Agentre_Wire_PluginPageCallResponse: Sendable {
+/// PluginCallPage 说明调用来自插件自带页面；call_id 是产出这个页面的那次工具调用。
+public nonisolated struct Agentre_Wire_PluginCallPage: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var callID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// PluginCallPinned 是执行会话的设备转给插件固定设备的调用，只有执行端可以发。
+public nonisolated struct Agentre_Wire_PluginCallPinned: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var userActivated: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// PluginCallOpenResponse 告诉打开者这次调用的性质与上限，两个方向适用同一组。
+public nonisolated struct Agentre_Wire_PluginCallOpenResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// held_open 为 false 的工具只会得到一个结束，不接收消息。
+  public var heldOpen: Bool = false
+
+  public var maxMessageBytes: Int64 = 0
+
+  public var windowBytes: Int64 = 0
+
+  public var windowMessages: Int64 = 0
+
+  /// connection_window_* 由这条连接上的全部调用共用，每次应答都相同。
+  public var connectionWindowBytes: Int64 = 0
+
+  public var connectionWindowMessages: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Agentre_Wire_PluginCallMessage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var seq: UInt64 = 0
+
+  /// type 说明 data 是什么；目前只有 "text"（UTF-8），其他类型以 binary_unsupported 结束调用。
+  public var type: String = String()
+
+  public var data: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Agentre_Wire_PluginCallMessagesNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var callID: String = String()
+
+  public var messages: [Agentre_Wire_PluginCallMessage] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// PluginCallAckNotification 的两个数都是累计量，不是增量；大小只计 PluginCallMessage.data。
+public nonisolated struct Agentre_Wire_PluginCallAckNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var callID: String = String()
+
+  public var bytes: Int64 = 0
+
+  public var messages: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Agentre_Wire_PluginCallEndNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var callID: String = String()
+
+  /// reason 的取值见 plugingate.CallCode。
+  public var reason: String = String()
+
+  /// message 是可以交给插件的说明，不含内部地址与密钥。
+  public var message: String = String()
+
+  /// result_json 是 MCP tools/call 的结果对象，仅在 reason 为 "result" 时有值。
   public var resultJson: Data = Data()
 
   public var isError: Bool = false
+
+  /// messages 是发出方一共发过的消息数；reason 为 "result" 而收到的不够时，说明中途丢了。
+  public var messages: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -10763,7 +10960,7 @@ public nonisolated let Agentre_Wire_Extensions_protocol_version = SwiftProtobuf.
 fileprivate nonisolated let _protobuf_package = "agentre.wire"
 
 nonisolated extension Agentre_Wire_RpcMethod: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0\u{1}RPC_METHOD_WORKSPACE_FS_STAT\0\u{1}RPC_METHOD_PLUGIN_SET_SECRETS\0\u{1}RPC_METHOD_PLUGIN_RETRY\0\u{1}RPC_METHOD_PLUGIN_LOG\0\u{1}RPC_METHOD_PLUGIN_OAUTH_START\0\u{1}RPC_METHOD_PLUGIN_OAUTH_FINISH\0\u{1}RPC_METHOD_PLUGIN_BIND_START\0\u{1}RPC_METHOD_PLUGIN_BIND_STATUS\0\u{1}RPC_METHOD_PLUGIN_EVENTS\0\u{1}RPC_METHOD_PLUGIN_CALL_TOOL\0\u{1}RPC_METHOD_PLUGIN_PAGE_CALL\0\u{1}RPC_METHOD_PLUGIN_CATALOG\0\u{1}RPC_METHOD_APP_LIST\0\u{1}RPC_METHOD_APP_INSTALL\0\u{1}RPC_METHOD_APP_CONTROL\0\u{1}RPC_METHOD_APP_UPDATE\0\u{1}RPC_METHOD_APP_LOG\0\u{1}RPC_METHOD_APP_OPEN\0\u{1}RPC_METHOD_APP_AGENT_ANSWER\0\u{1}RPC_METHOD_APP_SESSIONS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_HEADS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_RANGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_MERGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0\u{1}RPC_METHOD_WORKSPACE_FS_STAT\0\u{1}RPC_METHOD_PLUGIN_SET_SECRETS\0\u{1}RPC_METHOD_PLUGIN_RETRY\0\u{1}RPC_METHOD_PLUGIN_LOG\0\u{1}RPC_METHOD_PLUGIN_OAUTH_START\0\u{1}RPC_METHOD_PLUGIN_OAUTH_FINISH\0\u{1}RPC_METHOD_PLUGIN_BIND_START\0\u{1}RPC_METHOD_PLUGIN_BIND_STATUS\0\u{1}RPC_METHOD_PLUGIN_EVENTS\0\u{1}RPC_METHOD_PLUGIN_CALL_TOOL\0\u{1}RPC_METHOD_PLUGIN_CALL_OPEN\0\u{1}RPC_METHOD_PLUGIN_CATALOG\0\u{1}RPC_METHOD_APP_LIST\0\u{1}RPC_METHOD_APP_INSTALL\0\u{1}RPC_METHOD_APP_CONTROL\0\u{1}RPC_METHOD_APP_UPDATE\0\u{1}RPC_METHOD_APP_LOG\0\u{1}RPC_METHOD_APP_OPEN\0\u{1}RPC_METHOD_APP_AGENT_ANSWER\0\u{1}RPC_METHOD_APP_SESSIONS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_HEADS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_RANGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_MERGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE\0")
 }
 
 nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf._ProtoNameProviding {
@@ -10953,7 +11150,7 @@ nonisolated extension Agentre_Wire_RpcFrame: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RpcNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0\u{3}plugin_call_messages\0\u{3}plugin_call_ack\0\u{3}plugin_call_end\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11117,6 +11314,45 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
           self.payload = .portForwardRevoked(v)
         }
       }()
+      case 13: try {
+        var v: Agentre_Wire_PluginCallMessagesNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .pluginCallMessages(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .pluginCallMessages(v)
+        }
+      }()
+      case 14: try {
+        var v: Agentre_Wire_PluginCallAckNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .pluginCallAck(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .pluginCallAck(v)
+        }
+      }()
+      case 15: try {
+        var v: Agentre_Wire_PluginCallEndNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .pluginCallEnd(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .pluginCallEnd(v)
+        }
+      }()
       default: break
       }
     }
@@ -11175,6 +11411,18 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
     case .portForwardRevoked?: try {
       guard case .portForwardRevoked(let v)? = self.payload else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+    }()
+    case .pluginCallMessages?: try {
+      guard case .pluginCallMessages(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+    }()
+    case .pluginCallAck?: try {
+      guard case .pluginCallAck(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+    }()
+    case .pluginCallEnd?: try {
+      guard case .pluginCallEnd(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
     }()
     case nil: break
     }
@@ -29846,9 +30094,9 @@ nonisolated extension Agentre_Wire_PluginCallToolResponse: SwiftProtobuf.Message
   }
 }
 
-nonisolated extension Agentre_Wire_PluginPageCallRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".PluginPageCallRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}plugin_sync_id\0\u{3}call_id\0\u{1}tool\0\u{3}arguments_json\0")
+nonisolated extension Agentre_Wire_PluginCallOpenRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallOpenRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}call_id\0\u{3}conversation_id\0\u{3}plugin_sync_id\0\u{1}tool\0\u{3}arguments_json\0\u{1}options\0\u{1}surface\0\u{1}page\0\u{1}pinned\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -29856,25 +30104,69 @@ nonisolated extension Agentre_Wire_PluginPageCallRequest: SwiftProtobuf.Message,
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.pluginSyncID) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.callID) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.callID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.pluginSyncID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.tool) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self.argumentsJson) }()
+      case 6: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.options) }()
+      case 7: try {
+        var v: Agentre_Wire_PluginCallSurface?
+        var hadOneofValue = false
+        if let current = self.origin {
+          hadOneofValue = true
+          if case .surface(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.origin = .surface(v)
+        }
+      }()
+      case 8: try {
+        var v: Agentre_Wire_PluginCallPage?
+        var hadOneofValue = false
+        if let current = self.origin {
+          hadOneofValue = true
+          if case .page(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.origin = .page(v)
+        }
+      }()
+      case 9: try {
+        var v: Agentre_Wire_PluginCallPinned?
+        var hadOneofValue = false
+        if let current = self.origin {
+          hadOneofValue = true
+          if case .pinned(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.origin = .pinned(v)
+        }
+      }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.callID.isEmpty {
+      try visitor.visitSingularStringField(value: self.callID, fieldNumber: 1)
+    }
     if !self.conversationID.isEmpty {
-      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
+      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 2)
     }
     if !self.pluginSyncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.pluginSyncID, fieldNumber: 2)
-    }
-    if !self.callID.isEmpty {
-      try visitor.visitSingularStringField(value: self.callID, fieldNumber: 3)
+      try visitor.visitSingularStringField(value: self.pluginSyncID, fieldNumber: 3)
     }
     if !self.tool.isEmpty {
       try visitor.visitSingularStringField(value: self.tool, fieldNumber: 4)
@@ -29882,23 +30174,43 @@ nonisolated extension Agentre_Wire_PluginPageCallRequest: SwiftProtobuf.Message,
     if !self.argumentsJson.isEmpty {
       try visitor.visitSingularBytesField(value: self.argumentsJson, fieldNumber: 5)
     }
+    if !self.options.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.options, fieldNumber: 6)
+    }
+    switch self.origin {
+    case .surface?: try {
+      guard case .surface(let v)? = self.origin else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    }()
+    case .page?: try {
+      guard case .page(let v)? = self.origin else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+    }()
+    case .pinned?: try {
+      guard case .pinned(let v)? = self.origin else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    }()
+    case nil: break
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Agentre_Wire_PluginPageCallRequest, rhs: Agentre_Wire_PluginPageCallRequest) -> Bool {
+  public static func ==(lhs: Agentre_Wire_PluginCallOpenRequest, rhs: Agentre_Wire_PluginCallOpenRequest) -> Bool {
+    if lhs.callID != rhs.callID {return false}
     if lhs.conversationID != rhs.conversationID {return false}
     if lhs.pluginSyncID != rhs.pluginSyncID {return false}
-    if lhs.callID != rhs.callID {return false}
     if lhs.tool != rhs.tool {return false}
     if lhs.argumentsJson != rhs.argumentsJson {return false}
+    if lhs.options != rhs.options {return false}
+    if lhs.origin != rhs.origin {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
-nonisolated extension Agentre_Wire_PluginPageCallResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".PluginPageCallResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}result_json\0\u{3}is_error\0")
+nonisolated extension Agentre_Wire_PluginCallSurface: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallSurface"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}placement\0\u{1}name\0\u{3}content_id\0\u{3}user_activated\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -29906,26 +30218,321 @@ nonisolated extension Agentre_Wire_PluginPageCallResponse: SwiftProtobuf.Message
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBytesField(value: &self.resultJson) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.isError) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.placement) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.contentID) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.userActivated) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.resultJson.isEmpty {
-      try visitor.visitSingularBytesField(value: self.resultJson, fieldNumber: 1)
+    if !self.placement.isEmpty {
+      try visitor.visitSingularStringField(value: self.placement, fieldNumber: 1)
     }
-    if self.isError != false {
-      try visitor.visitSingularBoolField(value: self.isError, fieldNumber: 2)
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if !self.contentID.isEmpty {
+      try visitor.visitSingularStringField(value: self.contentID, fieldNumber: 3)
+    }
+    if self.userActivated != false {
+      try visitor.visitSingularBoolField(value: self.userActivated, fieldNumber: 4)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Agentre_Wire_PluginPageCallResponse, rhs: Agentre_Wire_PluginPageCallResponse) -> Bool {
+  public static func ==(lhs: Agentre_Wire_PluginCallSurface, rhs: Agentre_Wire_PluginCallSurface) -> Bool {
+    if lhs.placement != rhs.placement {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.contentID != rhs.contentID {return false}
+    if lhs.userActivated != rhs.userActivated {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallPage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallPage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}call_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.callID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.callID.isEmpty {
+      try visitor.visitSingularStringField(value: self.callID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallPage, rhs: Agentre_Wire_PluginCallPage) -> Bool {
+    if lhs.callID != rhs.callID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallPinned: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallPinned"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_activated\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.userActivated) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.userActivated != false {
+      try visitor.visitSingularBoolField(value: self.userActivated, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallPinned, rhs: Agentre_Wire_PluginCallPinned) -> Bool {
+    if lhs.userActivated != rhs.userActivated {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallOpenResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallOpenResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}held_open\0\u{3}max_message_bytes\0\u{3}window_bytes\0\u{3}window_messages\0\u{3}connection_window_bytes\0\u{3}connection_window_messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.heldOpen) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.maxMessageBytes) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.windowBytes) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.windowMessages) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.connectionWindowBytes) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.connectionWindowMessages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.heldOpen != false {
+      try visitor.visitSingularBoolField(value: self.heldOpen, fieldNumber: 1)
+    }
+    if self.maxMessageBytes != 0 {
+      try visitor.visitSingularInt64Field(value: self.maxMessageBytes, fieldNumber: 2)
+    }
+    if self.windowBytes != 0 {
+      try visitor.visitSingularInt64Field(value: self.windowBytes, fieldNumber: 3)
+    }
+    if self.windowMessages != 0 {
+      try visitor.visitSingularInt64Field(value: self.windowMessages, fieldNumber: 4)
+    }
+    if self.connectionWindowBytes != 0 {
+      try visitor.visitSingularInt64Field(value: self.connectionWindowBytes, fieldNumber: 5)
+    }
+    if self.connectionWindowMessages != 0 {
+      try visitor.visitSingularInt64Field(value: self.connectionWindowMessages, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallOpenResponse, rhs: Agentre_Wire_PluginCallOpenResponse) -> Bool {
+    if lhs.heldOpen != rhs.heldOpen {return false}
+    if lhs.maxMessageBytes != rhs.maxMessageBytes {return false}
+    if lhs.windowBytes != rhs.windowBytes {return false}
+    if lhs.windowMessages != rhs.windowMessages {return false}
+    if lhs.connectionWindowBytes != rhs.connectionWindowBytes {return false}
+    if lhs.connectionWindowMessages != rhs.connectionWindowMessages {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallMessage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}type\0\u{1}data\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.seq) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.type) }()
+      case 3: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.seq != 0 {
+      try visitor.visitSingularUInt64Field(value: self.seq, fieldNumber: 1)
+    }
+    if !self.type.isEmpty {
+      try visitor.visitSingularStringField(value: self.type, fieldNumber: 2)
+    }
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallMessage, rhs: Agentre_Wire_PluginCallMessage) -> Bool {
+    if lhs.seq != rhs.seq {return false}
+    if lhs.type != rhs.type {return false}
+    if lhs.data != rhs.data {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallMessagesNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallMessagesNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}call_id\0\u{1}messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.callID) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.messages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.callID.isEmpty {
+      try visitor.visitSingularStringField(value: self.callID, fieldNumber: 1)
+    }
+    if !self.messages.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.messages, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallMessagesNotification, rhs: Agentre_Wire_PluginCallMessagesNotification) -> Bool {
+    if lhs.callID != rhs.callID {return false}
+    if lhs.messages != rhs.messages {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallAckNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallAckNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}call_id\0\u{1}bytes\0\u{1}messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.callID) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.bytes) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.messages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.callID.isEmpty {
+      try visitor.visitSingularStringField(value: self.callID, fieldNumber: 1)
+    }
+    if self.bytes != 0 {
+      try visitor.visitSingularInt64Field(value: self.bytes, fieldNumber: 2)
+    }
+    if self.messages != 0 {
+      try visitor.visitSingularInt64Field(value: self.messages, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallAckNotification, rhs: Agentre_Wire_PluginCallAckNotification) -> Bool {
+    if lhs.callID != rhs.callID {return false}
+    if lhs.bytes != rhs.bytes {return false}
+    if lhs.messages != rhs.messages {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PluginCallEndNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PluginCallEndNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}call_id\0\u{1}reason\0\u{1}message\0\u{3}result_json\0\u{3}is_error\0\u{1}messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.callID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.reason) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.message) }()
+      case 4: try { try decoder.decodeSingularBytesField(value: &self.resultJson) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.isError) }()
+      case 6: try { try decoder.decodeSingularInt64Field(value: &self.messages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.callID.isEmpty {
+      try visitor.visitSingularStringField(value: self.callID, fieldNumber: 1)
+    }
+    if !self.reason.isEmpty {
+      try visitor.visitSingularStringField(value: self.reason, fieldNumber: 2)
+    }
+    if !self.message.isEmpty {
+      try visitor.visitSingularStringField(value: self.message, fieldNumber: 3)
+    }
+    if !self.resultJson.isEmpty {
+      try visitor.visitSingularBytesField(value: self.resultJson, fieldNumber: 4)
+    }
+    if self.isError != false {
+      try visitor.visitSingularBoolField(value: self.isError, fieldNumber: 5)
+    }
+    if self.messages != 0 {
+      try visitor.visitSingularInt64Field(value: self.messages, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PluginCallEndNotification, rhs: Agentre_Wire_PluginCallEndNotification) -> Bool {
+    if lhs.callID != rhs.callID {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.message != rhs.message {return false}
     if lhs.resultJson != rhs.resultJson {return false}
     if lhs.isError != rhs.isError {return false}
+    if lhs.messages != rhs.messages {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

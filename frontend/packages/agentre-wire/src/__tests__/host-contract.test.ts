@@ -61,7 +61,7 @@ describe("host answered methods", () => {
       "pluginBindStatus",
       "pluginEvents",
       "pluginCallTool",
-      "pluginPageCall",
+      "pluginCallOpen",
       "pluginCatalog",
       "appList",
       "appInstall",

@@ -136,7 +136,7 @@ enum RpcMethod {
   RPC_METHOD_PLUGIN_BIND_STATUS = 89;
   RPC_METHOD_PLUGIN_EVENTS = 90;
   RPC_METHOD_PLUGIN_CALL_TOOL = 91;
-  RPC_METHOD_PLUGIN_PAGE_CALL = 92;
+  RPC_METHOD_PLUGIN_CALL_OPEN = 92;
   RPC_METHOD_PLUGIN_CATALOG = 93;
   RPC_METHOD_APP_LIST = 94;
   RPC_METHOD_APP_INSTALL = 95;
@@ -185,6 +185,9 @@ message RpcNotification {
     PortForwardDataNotification port_forward_data = 10;
     PortForwardClosedNotification port_forward_closed = 11;
     PortForwardRevokedNotification port_forward_revoked = 12;
+    PluginCallMessagesNotification plugin_call_messages = 13;
+    PluginCallAckNotification plugin_call_ack = 14;
+    PluginCallEndNotification plugin_call_end = 15;
   }
 }
 
@@ -3242,18 +3245,102 @@ message PluginCallToolResponse {
   repeated string page_domains = 4;
 }
 
-// PluginPageCallRequest 由前端插件页面发起，发往会话所在执行端并经过同一套工具闸门与审批。
-message PluginPageCallRequest {
-  string conversation_id = 1;
-  string plugin_sync_id = 2;
-  string call_id = 3;
+// 界面发起的插件调用（界面插件与插件自带页面共用）
+//
+// 打开者用 PLUGIN_CALL_OPEN 打开，处理者是执行会话的那台设备。此后双方在同一条连接上用三种通知往来，
+// 两个方向的含义相同；通知在连接上按序到达，处理它们的一侧不能等待任何东西。
+//
+//  1. 打开。call_id 由打开者生成，在这条连接上唯一；应答出错表示没有打开，此后也没有任何通知。
+//     打开者要先登记 call_id 再发请求：处理者的通知可能早于应答到达。
+//  2. 消息（plugin_call_messages）。每个方向各自从 1 起连续编号，一帧可以带多条相邻的消息。
+//     已发而未确认的消息，每次调用不超过应答里的 window_*，整条连接上全部调用合计不超过
+//     connection_window_*。
+//  3. 确认（plugin_call_ack）。接收方处理完之后给出累计量，发送方据此继续发。收到的都处理完时必须确认，
+//     不能留着不足一个阈值的零头：它们占着整条连接的上限。
+//  4. 结束（plugin_call_end）。先结束的一方发一条，对方不回；收到时本方已经结束的忽略。打开者以此取消，
+//     没有发出的消息不再发；处理者等全部消息发完并得到确认之后，再给出插件的结束，所以打开者必须按 3 确认
+//     才能等到它。取消打开中的请求用通用的 Cancel。
+//  5. 连接断开时双方各自结束，不再互相通知。不认识的 call_id 一律忽略。
+
+// PluginCallOpenRequest 打开一次调用。tool 与 arguments_json 来自插件界面，其余由宿主填写。
+message PluginCallOpenRequest {
+  string call_id = 1;
+  string conversation_id = 2;
+  string plugin_sync_id = 3;
   string tool = 4;
   bytes arguments_json = 5;
+  // options 是传输选项；不认识的一律拒绝，不静默忽略。目前没有任何选项。
+  map<string, string> options = 6;
+  // origin 恰好有一个。
+  oneof origin {
+    PluginCallSurface surface = 7;
+    PluginCallPage page = 8;
+    PluginCallPinned pinned = 9;
+  }
 }
 
-message PluginPageCallResponse {
-  bytes result_json = 1;
-  bool is_error = 2;
+// PluginCallSurface 说明调用来自哪一段被接管的内容。
+message PluginCallSurface {
+  string placement = 1;
+  string name = 2;
+  // content_id 区分同一条连接上的各段内容，同一段内容每次都要相同。
+  string content_id = 3;
+  // user_activated 表示由真实点击或按键引起，只有显示界面的那一端知道。
+  bool user_activated = 4;
+}
+
+// PluginCallPage 说明调用来自插件自带页面；call_id 是产出这个页面的那次工具调用。
+message PluginCallPage {
+  string call_id = 1;
+}
+
+// PluginCallPinned 是执行会话的设备转给插件固定设备的调用，只有执行端可以发。
+message PluginCallPinned {
+  bool user_activated = 1;
+}
+
+// PluginCallOpenResponse 告诉打开者这次调用的性质与上限，两个方向适用同一组。
+message PluginCallOpenResponse {
+  // held_open 为 false 的工具只会得到一个结束，不接收消息。
+  bool held_open = 1;
+  int64 max_message_bytes = 2;
+  int64 window_bytes = 3;
+  int64 window_messages = 4;
+  // connection_window_* 由这条连接上的全部调用共用，每次应答都相同。
+  int64 connection_window_bytes = 5;
+  int64 connection_window_messages = 6;
+}
+
+message PluginCallMessage {
+  uint64 seq = 1;
+  // type 说明 data 是什么；目前只有 "text"（UTF-8），其他类型以 binary_unsupported 结束调用。
+  string type = 2;
+  bytes data = 3;
+}
+
+message PluginCallMessagesNotification {
+  string call_id = 1;
+  repeated PluginCallMessage messages = 2;
+}
+
+// PluginCallAckNotification 的两个数都是累计量，不是增量；大小只计 PluginCallMessage.data。
+message PluginCallAckNotification {
+  string call_id = 1;
+  int64 bytes = 2;
+  int64 messages = 3;
+}
+
+message PluginCallEndNotification {
+  string call_id = 1;
+  // reason 的取值见 plugingate.CallCode。
+  string reason = 2;
+  // message 是可以交给插件的说明，不含内部地址与密钥。
+  string message = 3;
+  // result_json 是 MCP tools/call 的结果对象，仅在 reason 为 "result" 时有值。
+  bytes result_json = 4;
+  bool is_error = 5;
+  // messages 是发出方一共发过的消息数；reason 为 "result" 而收到的不够时，说明中途丢了。
+  int64 messages = 6;
 }
 
 // PluginCatalogRequest 要求设备读取指定来源的市场目录（带本地缓存，refresh 强制刷新）。

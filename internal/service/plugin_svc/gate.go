@@ -10,6 +10,7 @@ import (
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/logger"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
@@ -331,95 +332,95 @@ func (s *Service) emitTurnPluginNotices(ctx context.Context, sessionID int64, no
 
 // CallPluginPage 处理来自前端插件页面的工具调用。
 // 若会话由已登录账号的 agentred（或非本机设备）执行，先在有本机转录时核对落库 plugin_page 块，
-// 再通过 deviceClient.PageCall 转发给执行该会话的设备。
+// 再交给执行该会话的设备。
 func (s *Service) CallPluginPage(ctx context.Context, req CallPluginPageInput) (*CallPluginPageResult, error) {
-	return s.callPluginPage(ctx, req, true)
-}
-
-func (s *Service) callPluginPage(ctx context.Context, req CallPluginPageInput, allowForward bool) (*CallPluginPageResult, error) {
 	convID := strings.TrimSpace(req.ConversationID)
 	callID := strings.TrimSpace(req.CallID)
 	tool := strings.TrimSpace(req.Tool)
-	claimedPlugin := strings.TrimSpace(req.PluginSyncID)
+	pluginSyncID := strings.TrimSpace(req.PluginSyncID)
 
 	if convID == "" || callID == "" || tool == "" {
 		return nil, pluginrpc.ErrInvalidParams.WithMessage("conversation_id, call_id and tool are required")
 	}
+	target, sess, err := s.callTarget(ctx, convID, req.DeviceFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	// 会话不在本机时没有转录可核对，由那台设备校验。
+	var page livePageMeta
+	if target == "" || sess != nil {
+		if page, err = s.verifyStoredPage(ctx, convID, callID, pluginSyncID); err != nil {
+			return nil, err
+		}
+		pluginSyncID = page.pluginSyncID
+	}
+	if target != "" {
+		return s.callPageOnDevice(ctx, target, plugingate.OpenCallRequest{
+			CallID:         uuid.NewString(),
+			ConversationID: convID,
+			PluginSyncID:   pluginSyncID,
+			Tool:           tool,
+			Arguments:      req.Arguments,
+			Page:           &plugingate.CallPage{CallID: callID},
+		})
+	}
 
-	var (
-		target   string
-		recorded bool
-		err      error
-	)
-	if allowForward {
-		if target, recorded, err = s.callTarget(ctx, convID, req.DeviceFingerprint); err != nil {
+	s.gate.RegisterPageCallWithVersion(convID, callID, pluginSyncID, page.pluginVersion)
+	res, err := s.gate.CallFromPage(ctx, convID, pluginSyncID, callID, tool, req.Arguments)
+	if err != nil {
+		return nil, err
+	}
+	return &CallPluginPageResult{ResultJSON: res.ResultJSON, IsError: res.IsError}, nil
+}
+
+// verifyStoredPage 核对 callID 确实产出过页面，且属于 claimedPlugin（空串表示调用方没有说明）。
+func (s *Service) verifyStoredPage(ctx context.Context, convID, callID, claimedPlugin string) (livePageMeta, error) {
+	page, found, err := s.lookupStoredPage(ctx, convID, callID)
+	if err != nil {
+		return livePageMeta{}, err
+	}
+	if !found || page.pluginSyncID == "" {
+		return livePageMeta{}, ErrPageCallMismatch.WithMessage("plugin page block not found for call_id")
+	}
+	if claimedPlugin != "" && claimedPlugin != page.pluginSyncID {
+		return livePageMeta{}, ErrPageCallMismatch.WithMessage("plugin_sync_id does not match stored plugin_page block")
+	}
+	return page, nil
+}
+
+// callPageOnDevice 在执行会话的设备上完成一次页面调用。拒绝与本机一样变成 isError 的结果，
+// 够不着那台设备或中途断开则报设备离线。
+func (s *Service) callPageOnDevice(ctx context.Context, fingerprint string, req plugingate.OpenCallRequest) (*CallPluginPageResult, error) {
+	if s.deviceClient == nil {
+		return nil, ErrDeviceOffline
+	}
+	call, err := s.deviceClient.OpenCall(ctx, fingerprint, req)
+	if err != nil {
+		var refused *plugingate.CallError
+		switch {
+		case errors.As(err, &refused) && refused.Code != plugingate.CallOutcomeUnknown:
+			res := plugingate.PageRefusal(refused)
+			return &CallPluginPageResult{ResultJSON: res.ResultJSON, IsError: res.IsError}, nil
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case pluginrpc.CodeOf(err) == 0:
+			return nil, ErrDeviceOffline
+		default:
 			return nil, err
 		}
 	}
-	// 会话不在本机：没有转录可核对，由那台设备校验并执行。
-	if target != "" && !recorded {
-		return s.forwardPluginPageCall(ctx, target, convID, claimedPlugin, callID, tool, req.Arguments)
-	}
-
-	storedPage, found, err := s.lookupStoredPage(ctx, convID, callID)
-	if err != nil {
-		return nil, err
-	}
-	if !found || storedPage.pluginSyncID == "" {
-		return nil, ErrPageCallMismatch.WithMessage("plugin page block not found for call_id")
-	}
-	actualPlugin := storedPage.pluginSyncID
-	if claimedPlugin != "" && claimedPlugin != actualPlugin {
-		return nil, ErrPageCallMismatch.WithMessage("plugin_sync_id does not match stored plugin_page block")
-	}
-
-	if target != "" {
-		return s.forwardPluginPageCall(ctx, target, convID, actualPlugin, callID, tool, req.Arguments)
-	}
-
-	s.gate.RegisterPageCallWithVersion(convID, callID, actualPlugin, storedPage.pluginVersion)
-
-	res, err := s.gate.CallFromPage(ctx, convID, actualPlugin, callID, tool, req.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	if res == nil {
-		return &CallPluginPageResult{}, nil
-	}
-	return &CallPluginPageResult{
-		ResultJSON: res.ResultJSON,
-		IsError:    res.IsError,
-	}, nil
-}
-
-func (s *Service) forwardPluginPageCall(
-	ctx context.Context,
-	targetFP, convID, pluginSyncID, callID, tool string,
-	args json.RawMessage,
-) (*CallPluginPageResult, error) {
-	if s.deviceClient == nil || targetFP == "" {
+	<-call.Done()
+	end, _ := call.Outcome()
+	switch end.Reason {
+	case plugingate.CallResult:
+		return &CallPluginPageResult{ResultJSON: end.ResultJSON, IsError: end.IsError}, nil
+	case plugingate.CallPluginError:
+		return nil, pluginrpc.ErrPayloadTooLarge.WithMessage(end.Message)
+	case plugingate.CallCanceled:
+		return nil, context.Canceled
+	default:
 		return nil, ErrDeviceOffline
 	}
-	res, err := s.deviceClient.PageCall(ctx, targetFP, pluginrpc.PageCallRequest{
-		ConversationID: convID,
-		PluginSyncID:   pluginSyncID,
-		CallID:         callID,
-		Tool:           tool,
-		Arguments:      args,
-	})
-	if err != nil {
-		if pluginrpc.CodeOf(err) == 0 {
-			return nil, ErrDeviceOffline
-		}
-		return nil, err
-	}
-	if res == nil {
-		return &CallPluginPageResult{}, nil
-	}
-	return &CallPluginPageResult{
-		ResultJSON: res.ResultJSON,
-		IsError:    res.IsError,
-	}, nil
 }
 
 type livePageMeta struct {
@@ -764,10 +765,22 @@ func (a *gateRouterAdapter) Call(ctx context.Context, fingerprint string, req pl
 	}, nil
 }
 
-// OpenCall 把界面调用交给插件固定的那台设备。设备协议还没有这个调用，一律当作够不着；接上时只改这里。
+// OpenCall 把界面调用交给插件固定的那台设备。
 func (a *gateRouterAdapter) OpenCall(ctx context.Context, fingerprint string, req plugingate.RouteOpenCallRequest) (plugingate.Call, error) {
-	st, _ := a.Status(ctx, fingerprint, req.PluginSyncID)
-	return nil, &plugingate.DeviceOfflineError{Fingerprint: fingerprint, DeviceName: st.DeviceName}
+	if a.svc.deviceClient == nil {
+		return nil, a.offline(ctx, fingerprint, req.PluginSyncID)
+	}
+	call, err := a.svc.deviceClient.OpenPinnedCall(ctx, fingerprint, req)
+	if errors.Is(err, plugingate.ErrDeviceOffline) {
+		return nil, a.offline(ctx, fingerprint, req.PluginSyncID)
+	}
+	return call, err
+}
+
+// offline 是带设备名的离线错误。
+func (a *gateRouterAdapter) offline(ctx context.Context, fingerprint, pluginSyncID string) error {
+	st, _ := a.Status(ctx, fingerprint, pluginSyncID)
+	return &plugingate.DeviceOfflineError{Fingerprint: fingerprint, DeviceName: st.DeviceName}
 }
 
 func devicePluginToHostStatus(dp syncwire.DevicePlugin) pluginhost.Status {

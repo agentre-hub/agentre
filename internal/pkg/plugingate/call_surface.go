@@ -2,63 +2,104 @@ package plugingate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // openSurfaceCall 为界面插件打开一次调用。会话空闲与否、它的 agent 有没有授权都不影响。
 func (g *Gate) openSurfaceCall(ctx context.Context, req OpenCallRequest) (Call, error) {
-	if len(req.Arguments) > MaxSurfaceCallArgsBytes {
-		return nil, refuse(CallArgsTooLarge, "参数超过上限")
-	}
-	if !isObjectArguments(req.Arguments) {
-		return nil, refuse(CallInvalidArgs, "工具参数必须是 JSON 对象")
+	if err := checkSurfaceArguments(req.Arguments); err != nil {
+		return nil, err
 	}
 	if err := g.checkSurfaceSession(ctx, req.ConversationID); err != nil {
 		return nil, err
 	}
-	if g.grants == nil {
-		return nil, refuse(CallUnavailable, "插件当前不可用")
-	}
-	grant, ok, err := g.grants.Get(ctx, req.PluginSyncID)
+	grant, err := g.surfaceGrant(ctx, req)
 	if err != nil {
-		return nil, &CallError{Code: CallUnavailable, Message: "插件当前不可用", cause: err}
-	}
-	if refused := surfaceGrantRefusal(grant, ok, req.Tool); refused != nil {
-		return nil, refused
+		return nil, err
 	}
 	if err := g.checkClaim(ctx, req); err != nil {
 		return nil, err
 	}
-	admit := func(tool pluginhost.Tool) error {
-		return admitSurfaceTool(tool, grant.ModeFor(req.Tool), req.Surface.UserActivated)
-	}
-
+	activated := req.Surface.UserActivated
 	if fp, isRemote := grant.RemoteTarget(g.localDeviceFingerprint); isRemote {
 		tool, refused := g.findRemoteTool(ctx, grant.SyncID, fp, req.Tool)
 		if refused != nil {
 			return nil, refused
 		}
-		if err := admit(tool); err != nil {
+		if err := admitSurfaceTool(tool, grant.ModeFor(req.Tool), activated); err != nil {
 			return nil, err
 		}
 		return g.router.OpenCall(ctx, fp, RouteOpenCallRequest{
 			PluginSyncID:   grant.SyncID,
-			CallID:         req.CallID,
 			Tool:           req.Tool,
 			Arguments:      req.Arguments,
 			ConversationID: req.ConversationID,
+			UserActivated:  activated,
 		})
 	}
+	return g.openLocalCall(ctx, grant, req, activated)
+}
+
+// openPinnedCall 处理执行会话的设备转来的调用，不再往下转。
+//
+// 那台设备说的三件事只能相信它：会话可以操作、这个插件接管了发起调用的内容、有没有真实点击，本机查不到。
+// 能相信是因为只有执行端可以这样打开（pluginrpc 按连接的身份核对），它们本来就能替 agent 转来工具调用。
+// 其余按本机现在的定义重新核对：插件固定在这里、已启用、工具没有关闭，以及工具能否由界面调用。
+// 设备上报的工具不带 AppHidden，两台设备上的定义到达也有先后，那台设备的判断可能是旧的。
+func (g *Gate) openPinnedCall(ctx context.Context, req OpenCallRequest) (Call, error) {
+	if err := checkSurfaceArguments(req.Arguments); err != nil {
+		return nil, err
+	}
+	grant, err := g.surfaceGrant(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if _, elsewhere := grant.RemoteTarget(g.localDeviceFingerprint); elsewhere || grant.Placement.Mode != syncwire.PluginPlacementDevice {
+		return nil, refuse(CallUnavailable, "插件不在这台设备上运行")
+	}
+	return g.openLocalCall(ctx, grant, req, req.Pinned.UserActivated)
+}
+
+func checkSurfaceArguments(args json.RawMessage) error {
+	if len(args) > MaxSurfaceCallArgsBytes {
+		return refuse(CallArgsTooLarge, "参数超过上限")
+	}
+	if !isObjectArguments(args) {
+		return refuse(CallInvalidArgs, "工具参数必须是 JSON 对象")
+	}
+	return nil
+}
+
+// surfaceGrant 取插件现在的定义，并核对它已启用、工具没有关闭。
+func (g *Gate) surfaceGrant(ctx context.Context, req OpenCallRequest) (PluginGrant, error) {
+	if g.grants == nil {
+		return PluginGrant{}, refuse(CallUnavailable, "插件当前不可用")
+	}
+	grant, ok, err := g.grants.Get(ctx, req.PluginSyncID)
+	if err != nil {
+		return PluginGrant{}, &CallError{Code: CallUnavailable, Message: "插件当前不可用", cause: err}
+	}
+	if refused := surfaceGrantRefusal(grant, ok, req.Tool); refused != nil {
+		return PluginGrant{}, refused
+	}
+	return grant, nil
+}
+
+func (g *Gate) openLocalCall(ctx context.Context, grant PluginGrant, req OpenCallRequest, activated bool) (Call, error) {
 	if g.callHost == nil {
 		return nil, refuse(CallUnavailable, "插件当前不可用")
 	}
 	call, err := g.callHost.OpenCall(ctx, grant.SyncID, req.Tool, req.Arguments, pluginhost.OpenCallOptions{
 		Limits: surfaceCallLimits,
-		Admit:  admit,
+		Admit: func(tool pluginhost.Tool) error {
+			return admitSurfaceTool(tool, grant.ModeFor(req.Tool), activated)
+		},
 	})
 	if err != nil {
 		return nil, err

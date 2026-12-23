@@ -478,12 +478,11 @@ func TestOpenCall_GivenAPluginPinnedElsewhere_ThenItGoesThroughTheRouter(t *test
 	assert.Equal(t, CallNeedsUser, env.refused(t, noClick))
 	assert.Empty(t, env.router.opened)
 
-	// 任务 10 之前路由够不着设备，要得到稳定的结果码。
 	req := request("plain", pluginhosttest.CallArgs{Key: "p"})
 	assert.Equal(t, CallDeviceOffline, env.refused(t, req))
 	require.Len(t, env.router.opened, 1)
 	assert.Equal(t, RouteOpenCallRequest{
-		PluginSyncID: callPlugin, CallID: req.CallID, Tool: "plain", Arguments: req.Arguments, ConversationID: "conv-1",
+		PluginSyncID: callPlugin, Tool: "plain", Arguments: req.Arguments, ConversationID: "conv-1", UserActivated: true,
 	}, env.router.opened[0])
 	assert.False(t, env.ran("p"), "绝不回退到本机")
 }
@@ -545,7 +544,7 @@ func TestAsCallError_KeepsInternalDetailsOutOfTheMessage(t *testing.T) {
 		errors.New("dial tcp 10.0.0.42:7456: refused"),
 		&pluginhost.UnavailableError{SyncID: "plg", State: pluginhost.StateFailed, Reason: "dial tcp 10.0.0.42:7456"},
 	} {
-		got := asCallError(err)
+		got := AsCallError(err)
 		assert.NotContains(t, got.Error(), "10.0.0.42")
 		assert.ErrorIs(t, got, err, "原文留给日志")
 	}

@@ -31,12 +31,15 @@ func (g *Gate) CallFromPage(
 		if cause := errors.Unwrap(err); cause != nil {
 			return nil, cause
 		}
-		return pageErrorResult(err.Error()), nil
+		return PageRefusal(err), nil
 	}
 	<-call.Done()
 	end, _ := call.Outcome()
 	return &PageCallResult{ResultJSON: end.ResultJSON, IsError: end.IsError}, nil
 }
+
+// PageRefusal 把打不开的原因变成页面看到的 isError 结果。
+func PageRefusal(err error) *PageCallResult { return pageErrorResult(err.Error()) }
 
 // openPageCall 核对页面的来源、授权与版本，再走与 agent 相同的闸门。
 // 只允许调用同一插件；对模型隐藏但对页面可见的工具可以调用。
