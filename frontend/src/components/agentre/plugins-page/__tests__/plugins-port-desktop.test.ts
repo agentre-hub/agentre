@@ -126,6 +126,7 @@ describe("createDesktopPluginsPort", () => {
     expect(appMocks.UpdatePlugin).toHaveBeenCalledWith(
       "plg-gh",
       "tok-update-1",
+      [],
     );
     expect(updated.version).toBe("1.1.0");
   });
@@ -237,5 +238,118 @@ describe("createDesktopPluginsPort", () => {
     });
     const catalog = await port.getCatalog({ refresh: true });
     expect(catalog.errorCode).toBe("checksum_mismatch");
+  });
+
+  it("Given UI manifest, skills, conflicts, claim/action diff kinds, and plugin_claim_conflict error, When mapped through desktop port, Then all UI fields and replaceSyncIds round-trip accurately", async () => {
+    const port = createDesktopPluginsPort();
+
+    appMocks.ListPlugins.mockResolvedValueOnce([
+      {
+        syncId: "plg-quill",
+        key: "quill-ui",
+        name: "Quill UI",
+        version: "1.0.0",
+        enabled: true,
+        source: { type: "git", official: true },
+        manifest: {
+          displayName: "Quill UI",
+          skills: ["draw-quill"],
+          ui: {
+            api: 1,
+            supported: true,
+            claims: [{ placement: "tag", name: "quill" }],
+            actions: ["message"],
+            domains: ["https://api.quill.example"],
+            unsupportedPlacements: ["sidebar"],
+          },
+        },
+        config: {},
+        placement: { mode: "session" },
+        toolModes: {},
+        agentSyncIds: [],
+        autoGrant: false,
+        excludedAgentSyncIds: [],
+        updateAvailable: {
+          version: "2.0.0",
+          confirmToken: "tok-ui-2",
+          changes: [
+            { kind: "claim", action: "added", label: "fence:spark" },
+            { kind: "action", action: "added", label: "expand" },
+          ],
+          conflicts: [
+            {
+              syncId: "plg-spark",
+              name: "Spark Chart",
+              claims: [{ placement: "fence", name: "spark" }],
+            },
+          ],
+        },
+        devices: [],
+      },
+    ]);
+
+    const list = await port.listPlugins();
+    expect(list[0].manifest.skills).toEqual(["draw-quill"]);
+    expect(list[0].manifest.ui).toEqual({
+      api: 1,
+      supported: true,
+      claims: [{ placement: "tag", name: "quill" }],
+      actions: ["message"],
+      domains: ["https://api.quill.example"],
+      unsupportedPlacements: ["sidebar"],
+    });
+    expect(list[0].updateAvailable?.changes).toEqual([
+      { kind: "claim", action: "added", label: "fence:spark" },
+      { kind: "action", action: "added", label: "expand" },
+    ]);
+    expect(list[0].updateAvailable?.conflicts).toEqual([
+      {
+        syncId: "plg-spark",
+        name: "Spark Chart",
+        claims: [{ placement: "fence", name: "spark" }],
+      },
+    ]);
+
+    // UpdatePlugin forwards confirmToken + replaceSyncIds
+    appMocks.UpdatePlugin.mockResolvedValueOnce({
+      ...list[0],
+      version: "2.0.0",
+      updateAvailable: undefined,
+    });
+    await port.updatePlugin("plg-quill", { replaceSyncIds: ["plg-spark"] });
+    expect(appMocks.UpdatePlugin).toHaveBeenCalledWith(
+      "plg-quill",
+      "tok-ui-2",
+      ["plg-spark"],
+    );
+
+    // plugin_claim_conflict JSON error decodes conflicts and localOverride
+    appMocks.PatchPlugin.mockRejectedValueOnce(
+      new Error(
+        `agentre-plugin:plugin_claim_conflict ${JSON.stringify({
+          conflicts: [
+            {
+              syncId: "plg-other",
+              name: "Other Quill",
+              claims: [{ placement: "tag", name: "quill" }],
+            },
+          ],
+          localOverride: true,
+        })}`,
+      ),
+    );
+    await expect(
+      port.patchPlugin("plg-quill", { enabled: true }),
+    ).rejects.toMatchObject({
+      code: "claim_conflict",
+      localOverride: true,
+      conflicts: [
+        {
+          syncId: "plg-other",
+          name: "Other Quill",
+          claims: [{ placement: "tag", name: "quill" }],
+        },
+      ],
+    });
   });
 });

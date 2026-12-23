@@ -2,7 +2,15 @@ import { ShieldAlert, TriangleAlert } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { formatPermissionList } from "./format";
-import type { PluginCallbackCapability } from "./types";
+import {
+  PluginClaimConflictBox,
+  PluginUISummaryList,
+} from "./plugin-ui-summary";
+import type {
+  PluginCallbackCapability,
+  PluginClaimConflictView,
+  PluginManifestUIView,
+} from "./types";
 
 export interface PluginConfirmDetailsProps {
   description?: string;
@@ -18,6 +26,9 @@ export interface PluginConfirmDetailsProps {
   permissions?: string[];
   domains?: string[];
   callbacks?: PluginCallbackCapability[];
+  ui?: PluginManifestUIView;
+  conflicts?: readonly PluginClaimConflictView[];
+  localConflictOverride?: boolean;
 }
 
 /**
@@ -37,6 +48,9 @@ export function PluginConfirmDetails({
   permissions,
   domains,
   callbacks,
+  ui,
+  conflicts,
+  localConflictOverride,
 }: PluginConfirmDetailsProps) {
   const { t } = useUiTranslation();
 
@@ -119,6 +133,22 @@ export function PluginConfirmDetails({
           </>
         ) : null}
       </dl>
+
+      {ui ? (
+        <div className="flex flex-col gap-1 rounded-lg bg-field-fill px-3 py-2.5">
+          <span className="font-medium text-foreground">
+            {t("plugins.confirm.uiTitle")}
+          </span>
+          <PluginUISummaryList ui={ui} variant="confirm" />
+        </div>
+      ) : null}
+
+      {conflicts && conflicts.length > 0 ? (
+        <PluginClaimConflictBox
+          conflicts={conflicts}
+          localOverride={localConflictOverride}
+        />
+      ) : null}
 
       {callbacks && callbacks.length > 0 ? (
         <div className="flex flex-col gap-1 rounded-lg bg-field-fill px-3 py-2.5">

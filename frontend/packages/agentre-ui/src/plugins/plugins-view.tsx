@@ -22,6 +22,7 @@ import { isDeviceStarting } from "./format";
 import { PluginDetail } from "./plugin-detail";
 import { PluginIcon } from "./plugin-icon";
 import {
+  isUIOnlyPlugin,
   lacksAgentAccess,
   type MarketItemKind,
   type PluginAgentOption,
@@ -53,6 +54,21 @@ function summarizePluginRow(
 ): { subtitle: string; mark?: StatusMarkState } {
   if (!plugin.enabled) {
     return { subtitle: t("plugins.deviceState.stopped"), mark: "stopped" };
+  }
+  if (isUIOnlyPlugin(plugin)) {
+    if (plugin.manifest.ui && !plugin.manifest.ui.supported) {
+      return {
+        subtitle: t("plugins.ui.needsUpgradeShort"),
+        mark: "unknown",
+      };
+    }
+    if (plugin.updateAvailable) {
+      return { subtitle: t("market.updateAvailable") };
+    }
+    if (plugin.localOnly) {
+      return { subtitle: t("plugins.localOnly") };
+    }
+    return { subtitle: t("plugins.deviceState.ready") };
   }
   const onlineDevices = plugin.devices.filter((d) => d.online);
   if (plugin.devices.length > 0 && onlineDevices.length === 0) {
@@ -227,8 +243,9 @@ export function PluginsView({
         t("plugins.announcements.installed", { name: created.name }),
       );
       onSelect(created.syncId);
+      void loadAll();
     },
-    [onSelect, t],
+    [loadAll, onSelect, t],
   );
 
   const handleUninstalled = React.useCallback(

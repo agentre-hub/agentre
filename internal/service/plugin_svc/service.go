@@ -66,6 +66,7 @@ type Service struct {
 	agentsRepo     agent_repo.AgentRepo
 	sessionsRepo   SessionRepoPort
 	messagesRepo   MessageRepoPort
+	tx             TxRunner
 	secretStore    *KeychainSecretStore
 	store          *pluginstore.Store
 	host           *pluginhost.Host
@@ -283,6 +284,10 @@ func New(deps Deps) *Service {
 	if syncNotify == nil {
 		syncNotify = realSyncNotifier{}
 	}
+	txRunner := deps.Tx
+	if txRunner == nil {
+		txRunner = dbTxRunner{}
+	}
 
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 
@@ -292,6 +297,7 @@ func New(deps Deps) *Service {
 		agentsRepo:              deps.Agents,
 		sessionsRepo:            deps.Sessions,
 		messagesRepo:            deps.Messages,
+		tx:                      txRunner,
 		secretStore:             secretStore,
 		store:                   store,
 		bindings:                bindings,

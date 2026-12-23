@@ -5,6 +5,13 @@ import { useUiTranslation } from "../i18n";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
+  DialogShell,
+  DialogShellBody,
+  DialogShellFooter,
+  DialogShellHeader,
+  DialogShellSubmit,
+} from "../ui/dialog-shell";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -18,6 +25,7 @@ import { Switch } from "../ui/switch";
 import { PageHeaderFrame, usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   PluginErrorText,
+  extractClaimConflicts,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
@@ -29,12 +37,17 @@ import { PluginLogDialog } from "./plugin-log-dialog";
 import { PluginSecretDialog } from "./plugin-secret-dialog";
 import { PluginSetupTab } from "./plugin-setup-tab";
 import { PluginToolsTab } from "./plugin-tools-tab";
+import { PluginClaimConflictBox } from "./plugin-ui-summary";
 import { UninstallPluginDialog } from "./uninstall-plugin-dialog";
 import { UpdatePluginDiffDialog } from "./update-plugin-diff-dialog";
 import {
+  hasPluginGrantsTab,
   hasPluginLinkTab,
+  hasPluginToolsTab,
+  isUIOnlyPlugin,
   lacksAgentAccess,
   type PluginAgentOption,
+  type PluginClaimConflictView,
   type PluginDeviceOption,
   type PluginView,
   type PluginsPort,
@@ -68,12 +81,23 @@ export function PluginDetail({
 }: PluginDetailProps) {
   const { t } = useUiTranslation();
   const headerSlot = usePageHeaderSlot();
+  const uiOnly = isUIOnlyPlugin(plugin);
   const showLinkTab = hasPluginLinkTab(plugin);
+  const showToolsTab = hasPluginToolsTab(plugin);
+  const showGrantsTab = hasPluginGrantsTab(plugin);
+  const showTabBar = showLinkTab || showToolsTab || showGrantsTab;
   const noAccess = lacksAgentAccess(plugin, agents);
   const [tab, setTab] = React.useState<DetailTab>("setup");
   const tabListRef = React.useRef<HTMLDivElement>(null);
   const [toggling, setToggling] = React.useState(false);
   const [headerError, setHeaderError] =
+    React.useState<ResolvePluginErrorInput | null>(null);
+  const [enableConflict, setEnableConflict] = React.useState<{
+    conflicts: PluginClaimConflictView[];
+    localOverride?: boolean;
+  } | null>(null);
+  const [confirmingReplace, setConfirmingReplace] = React.useState(false);
+  const [replaceError, setReplaceError] =
     React.useState<ResolvePluginErrorInput | null>(null);
 
   const [secretState, setSecretState] = React.useState<{
@@ -89,14 +113,20 @@ export function PluginDetail({
   const [updateOpen, setUpdateOpen] = React.useState(false);
   const [uninstallOpen, setUninstallOpen] = React.useState(false);
 
-  // 切换插件时回到「设置」，保证装好之后打开即停留在「设置」，也不会停留在不存在的「通知与回复」。
+  // 切换插件时回到「设置」，保证装好之后打开即停留在「设置」，也不会停留在不存在的页签。
   React.useEffect(() => {
     setTab("setup");
     setHeaderError(null);
+    setEnableConflict(null);
+    setReplaceError(null);
   }, [plugin.syncId]);
 
   const effectiveTab: DetailTab =
-    tab === "link" && !showLinkTab ? "setup" : tab;
+    (tab === "link" && !showLinkTab) ||
+    (tab === "tools" && !showToolsTab) ||
+    (tab === "grants" && !showGrantsTab)
+      ? "setup"
+      : tab;
 
   const openGrants = () => {
     setTab("grants");
@@ -124,9 +154,42 @@ export function PluginDetail({
           : t("plugins.announcements.disabled", { name: plugin.name }),
       );
     } catch (err) {
-      setHeaderError(extractErrorInfo(err));
+      const conflict = enabled ? extractClaimConflicts(err) : null;
+      if (conflict) {
+        setEnableConflict(conflict);
+        setReplaceError(null);
+      } else {
+        setHeaderError(extractErrorInfo(err));
+      }
     } finally {
       setToggling(false);
+    }
+  };
+
+  const handleConfirmEnableReplace = async () => {
+    if (!enableConflict || confirmingReplace) return;
+    setConfirmingReplace(true);
+    setReplaceError(null);
+    try {
+      const updated = await port.patchPlugin(plugin.syncId, {
+        enabled: true,
+        replaceSyncIds: enableConflict.conflicts.map((c) => c.syncId),
+      });
+      setEnableConflict(null);
+      onPluginChanged(
+        updated,
+        t("plugins.announcements.enabled", { name: plugin.name }),
+      );
+      onReload();
+    } catch (err) {
+      const nextConflict = extractClaimConflicts(err);
+      if (nextConflict) {
+        setEnableConflict(nextConflict);
+      } else {
+        setReplaceError(extractErrorInfo(err));
+      }
+    } finally {
+      setConfirmingReplace(false);
     }
   };
 
@@ -144,7 +207,7 @@ export function PluginDetail({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {firstOnlineDevice ? (
+        {!uiOnly && firstOnlineDevice ? (
           <DropdownMenuItem
             onSelect={() =>
               setLogDevice({
@@ -259,47 +322,53 @@ export function PluginDetail({
           </div>
         ) : null}
 
-        <SegmentedControl
-          ref={tabListRef}
-          value={effectiveTab}
-          onValueChange={(next) => setTab(next as DetailTab)}
-          aria-label={t("plugins.detailTabsLabel")}
-        >
-          <SegmentedControlItem
-            value="setup"
-            aria-controls="plugin-panel-setup"
+        {showTabBar ? (
+          <SegmentedControl
+            ref={tabListRef}
+            value={effectiveTab}
+            onValueChange={(next) => setTab(next as DetailTab)}
+            aria-label={t("plugins.detailTabsLabel")}
           >
-            {t("plugins.tabs.setup")}
-          </SegmentedControlItem>
-          {showLinkTab ? (
             <SegmentedControlItem
-              value="link"
-              aria-controls="plugin-panel-link"
+              value="setup"
+              aria-controls="plugin-panel-setup"
             >
-              {t("plugins.tabs.link")}
+              {t("plugins.tabs.setup")}
             </SegmentedControlItem>
-          ) : null}
-          <SegmentedControlItem
-            value="tools"
-            aria-controls="plugin-panel-tools"
-          >
-            {t("plugins.tabs.tools")}
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            value="grants"
-            aria-controls="plugin-panel-grants"
-          >
-            {t("plugins.tabs.grants")}
-            {noAccess ? (
-              <span
-                role="img"
-                aria-label={t("plugins.grants.nobody")}
-                title={t("plugins.grants.nobody")}
-                className="size-1.5 shrink-0 rounded-full bg-status-waiting"
-              />
+            {showLinkTab ? (
+              <SegmentedControlItem
+                value="link"
+                aria-controls="plugin-panel-link"
+              >
+                {t("plugins.tabs.link")}
+              </SegmentedControlItem>
             ) : null}
-          </SegmentedControlItem>
-        </SegmentedControl>
+            {showToolsTab ? (
+              <SegmentedControlItem
+                value="tools"
+                aria-controls="plugin-panel-tools"
+              >
+                {t("plugins.tabs.tools")}
+              </SegmentedControlItem>
+            ) : null}
+            {showGrantsTab ? (
+              <SegmentedControlItem
+                value="grants"
+                aria-controls="plugin-panel-grants"
+              >
+                {t("plugins.tabs.grants")}
+                {noAccess ? (
+                  <span
+                    role="img"
+                    aria-label={t("plugins.grants.nobody")}
+                    title={t("plugins.grants.nobody")}
+                    className="size-1.5 shrink-0 rounded-full bg-status-waiting"
+                  />
+                ) : null}
+              </SegmentedControlItem>
+            ) : null}
+          </SegmentedControl>
+        ) : null}
 
         <div
           id={`plugin-panel-${effectiveTab}`}
@@ -414,6 +483,61 @@ export function PluginDetail({
         port={port}
         onUninstalled={onUninstalled}
       />
+
+      {enableConflict ? (
+        <DialogShell
+          open
+          onOpenChange={(open) => {
+            if (!open && !confirmingReplace) {
+              setEnableConflict(null);
+              setReplaceError(null);
+            }
+          }}
+          size="sm"
+          busy={confirmingReplace}
+        >
+          <DialogShellHeader
+            title={t("plugins.conflict.enableTitle", { name: plugin.name })}
+            onClose={() => setEnableConflict(null)}
+            busy={confirmingReplace}
+          />
+          <DialogShellBody>
+            <div className="flex flex-col gap-3">
+              <PluginClaimConflictBox
+                conflicts={enableConflict.conflicts}
+                localOverride={enableConflict.localOverride}
+              />
+              {replaceError ? (
+                <div role="alert" className="text-destructive-text">
+                  <PluginErrorText
+                    code={replaceError.code}
+                    raw={replaceError.raw}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </DialogShellBody>
+          <DialogShellFooter>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={confirmingReplace}
+              onClick={() => setEnableConflict(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <DialogShellSubmit
+              type="button"
+              size="sm"
+              busy={confirmingReplace}
+              onClick={() => void handleConfirmEnableReplace()}
+            >
+              {t("plugins.actions.enableAndReplace")}
+            </DialogShellSubmit>
+          </DialogShellFooter>
+        </DialogShell>
+      ) : null}
     </div>
   );
   return (

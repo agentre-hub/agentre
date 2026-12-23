@@ -21,8 +21,10 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 	}
 
 	installedByKey := make(map[string]*plugin_entity.Plugin)
+	var installedRows []*plugin_entity.Plugin
 	if s.pluginsRepo != nil {
 		if rows, lerr := s.pluginsRepo.List(ctx); lerr == nil {
+			installedRows = rows
 			for _, row := range rows {
 				if row != nil {
 					installedByKey[row.Key] = row
@@ -116,10 +118,10 @@ func (s *Service) GetCatalog(ctx context.Context, refresh bool) (*MarketCatalogR
 			continue
 		}
 		for _, entry := range r.cat.Plugins {
-			items = append(items, s.catalogEntryToItem(r.src, r.cat, entry, installedByKey))
+			items = append(items, s.catalogEntryToItem(r.src, r.cat, entry, installedByKey, installedRows))
 		}
 		for _, entry := range r.cat.Apps {
-			items = append(items, s.catalogEntryToItem(r.src, r.cat, entry, installedByKey))
+			items = append(items, s.catalogEntryToItem(r.src, r.cat, entry, installedByKey, installedRows))
 		}
 	}
 
@@ -268,6 +270,7 @@ func (s *Service) catalogEntryToItem(
 	cat *pluginstore.Catalog,
 	entry pluginstore.CatalogEntry,
 	installedByKey map[string]*plugin_entity.Plugin,
+	installedRows []*plugin_entity.Plugin,
 ) MarketCatalogItemView {
 	name := entry.DisplayName
 	if name == "" {
@@ -329,6 +332,10 @@ func (s *Service) catalogEntryToItem(
 		item.NeedsConfigSummary = summarizeRequiredConfig(entry.Manifest.Config)
 		if manifestRequiresDevicePlacement(*entry.Manifest) {
 			item.PlacementRequired = syncwire.PluginPlacementDevice
+		}
+		if entry.Manifest.UI != nil {
+			item.UI = manifestUIToView(entry.Manifest.UI)
+			item.Conflicts, _ = findClaimConflictsInRows(installedRows, "", entry.ID, entry.Manifest.UI)
 		}
 	}
 

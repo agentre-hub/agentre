@@ -14,7 +14,7 @@ import {
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
-import type { PluginView, PluginsPort } from "./types";
+import { isUIOnlyPlugin, type PluginView, type PluginsPort } from "./types";
 
 export interface UninstallPluginDialogProps {
   open: boolean;
@@ -76,9 +76,15 @@ export function UninstallPluginDialog({
       <DialogShellBody>
         <div className="flex flex-col gap-3 text-xs">
           <p className="leading-relaxed text-muted-foreground">
-            {plugin.localOnly
-              ? t("plugins.uninstall.localOnlyDescription")
-              : t("plugins.uninstall.description")}
+            {plugin.manifest.ui
+              ? plugin.localOnly
+                ? t("plugins.uninstall.uiLocalOnlyDescription")
+                : isUIOnlyPlugin(plugin)
+                  ? t("plugins.uninstall.uiOnlyDescription")
+                  : t("plugins.uninstall.uiDescription")
+              : plugin.localOnly
+                ? t("plugins.uninstall.localOnlyDescription")
+                : t("plugins.uninstall.description")}
           </p>
           {error ? (
             <div role="alert" className="text-destructive-text">

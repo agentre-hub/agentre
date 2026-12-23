@@ -36,7 +36,7 @@ func TestPluginSvc_AutoGrantToggleAndDefault(t *testing.T) {
 	}
 	agentsMock.EXPECT().List(gomock.Any()).Return(existingAgents, nil).AnyTimes()
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Agents:        agentsMock,
 		Keychain:      keychain.NewMemory(),
@@ -131,7 +131,7 @@ func TestPluginSvc_InboundLookupPropagatesAutoGrantAndExclusions(t *testing.T) {
 	require.NoError(t, row.SetExcludedAgentSyncIDs([]string{"ag-excluded"}))
 	require.NoError(t, repo.Create(ctx, row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		DataDir:       t.TempDir(),

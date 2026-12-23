@@ -13,11 +13,14 @@ import {
 } from "../ui/dialog-shell";
 import {
   PluginErrorText,
+  extractClaimConflicts,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
 import { formatPermissionLabel } from "./format";
+import { PluginClaimConflictBox } from "./plugin-ui-summary";
 import type {
+  PluginClaimConflictView,
   PluginUpdateAvailableView,
   PluginUpdateDiffChange,
   PluginView,
@@ -50,13 +53,22 @@ export function UpdatePluginDiffDialog({
 }: UpdatePluginDiffDialogProps) {
   const { t } = useUiTranslation();
   const [busy, setBusy] = React.useState(false);
+  const [conflicts, setConflicts] = React.useState<PluginClaimConflictView[]>(
+    [],
+  );
+  const [localConflictOverride, setLocalConflictOverride] =
+    React.useState(false);
   const [error, setError] = React.useState<ResolvePluginErrorInput | null>(
     null,
   );
 
   React.useEffect(() => {
-    if (open) setError(null);
-  }, [open]);
+    if (open) {
+      setError(null);
+      setConflicts(update.conflicts ?? []);
+      setLocalConflictOverride(false);
+    }
+  }, [open, update.conflicts]);
 
   const kindLabel = (kind: PluginUpdateDiffChange["kind"]): string => {
     switch (kind) {
@@ -72,6 +84,10 @@ export function UpdatePluginDiffDialog({
         return t("plugins.update.kind.callback");
       case "domain":
         return t("plugins.update.kind.domain");
+      case "claim":
+        return t("plugins.update.kind.claim");
+      case "action":
+        return t("plugins.update.kind.action");
     }
   };
 
@@ -91,11 +107,22 @@ export function UpdatePluginDiffDialog({
     setBusy(true);
     setError(null);
     try {
-      const updated = await port.updatePlugin(syncId);
+      const updated =
+        conflicts.length > 0
+          ? await port.updatePlugin(syncId, {
+              replaceSyncIds: conflicts.map((c) => c.syncId),
+            })
+          : await port.updatePlugin(syncId);
       onUpdated?.(updated);
       onOpenChange(false);
     } catch (err) {
-      setError(extractErrorInfo(err));
+      const conflict = extractClaimConflicts(err);
+      if (conflict) {
+        setConflicts(conflict.conflicts);
+        setLocalConflictOverride(Boolean(conflict.localOverride));
+      } else {
+        setError(extractErrorInfo(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -173,6 +200,13 @@ export function UpdatePluginDiffDialog({
             </p>
           )}
 
+          {conflicts.length > 0 ? (
+            <PluginClaimConflictBox
+              conflicts={conflicts}
+              localOverride={localConflictOverride}
+            />
+          ) : null}
+
           <p className="text-2xs text-muted-foreground">
             {t("plugins.update.keepPermissionsHint")}
           </p>
@@ -200,7 +234,9 @@ export function UpdatePluginDiffDialog({
           busy={busy}
           onClick={handleConfirm}
         >
-          {t("plugins.update.confirm")}
+          {conflicts.length > 0
+            ? t("plugins.update.confirmAndReplace")
+            : t("plugins.update.confirm")}
         </DialogShellSubmit>
       </DialogShellFooter>
     </DialogShell>

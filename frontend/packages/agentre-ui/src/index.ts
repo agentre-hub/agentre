@@ -1235,6 +1235,7 @@ export type { UninstallPluginDialogProps } from "./plugins/uninstall-plugin-dial
 export {
   PLUGIN_ERROR_CODES,
   PluginErrorText,
+  extractClaimConflicts,
   extractErrorInfo,
   formatPluginErrorText,
   resolvePluginError,
@@ -1251,8 +1252,11 @@ export type {
 export { PluginIcon as PluginAvatar } from "./plugins/plugin-icon";
 export type { PluginIconProps as PluginAvatarProps } from "./plugins/plugin-icon";
 export {
+  hasPluginGrantsTab,
   hasPluginLinkTab,
+  hasPluginToolsTab,
   isRemoteOnlyPlugin,
+  isUIOnlyPlugin,
   requiresDevicePlacement,
 } from "./plugins/types";
 export type {
@@ -1267,6 +1271,7 @@ export type {
   PluginBindStatusResult,
   PluginBoundPersonView,
   PluginCallbackCapability,
+  PluginClaimConflictView,
   PluginConfigFieldSpec,
   PluginConfigFieldType,
   PluginConfigHeaderSpec,
@@ -1277,6 +1282,7 @@ export type {
   PluginInspectPreview,
   PluginInstallMarketInput,
   PluginLinkView,
+  PluginManifestUIView,
   PluginManifestView,
   PluginOAuthStartResult,
   PluginOriginView,
@@ -1287,6 +1293,7 @@ export type {
   PluginSourceType,
   PluginToolMode,
   PluginToolView,
+  PluginUIClaimView,
   PluginUpdateAvailableView,
   PluginUpdateDiffChange,
   PluginView,

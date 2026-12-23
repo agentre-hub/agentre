@@ -21,6 +21,7 @@ import type {
   PluginBindState,
   PluginBindStatusResult,
   PluginCallbackCapability,
+  PluginClaimConflictView,
   PluginConfigFieldSpec,
   PluginConfigFieldType,
   PluginDeviceOption,
@@ -30,6 +31,7 @@ import type {
   PluginInspectPreview,
   PluginInstallMarketInput,
   PluginLinkView,
+  PluginManifestUIView,
   PluginManifestView,
   PluginOAuthStartResult,
   PluginOriginView,
@@ -40,6 +42,7 @@ import type {
   PluginSourceType,
   PluginToolMode,
   PluginToolView,
+  PluginUIClaimView,
   PluginUpdateAvailableView,
   PluginUpdateDiffChange,
   PluginView,
@@ -137,6 +140,8 @@ const VALID_DIFF_KINDS = new Set<PluginUpdateDiffChange["kind"]>([
   "url",
   "callback",
   "domain",
+  "claim",
+  "action",
 ]);
 const VALID_DIFF_ACTIONS = new Set<PluginUpdateDiffChange["action"]>([
   "added",
@@ -267,6 +272,40 @@ function mapServerDto(
   };
 }
 
+function mapUIClaimDto(raw: plugin_svc.PluginUIClaimView): PluginUIClaimView {
+  return {
+    placement: raw.placement,
+    name: raw.name,
+  };
+}
+
+function mapManifestUIDto(
+  raw: plugin_svc.PluginManifestUIView | undefined,
+): PluginManifestUIView | undefined {
+  if (!raw) return undefined;
+  return {
+    api: raw.api,
+    supported: Boolean(raw.supported),
+    claims: raw.claims?.length ? raw.claims.map(mapUIClaimDto) : undefined,
+    actions: raw.actions?.length ? [...raw.actions] : undefined,
+    domains: raw.domains?.length ? [...raw.domains] : undefined,
+    unsupportedPlacements: raw.unsupportedPlacements?.length
+      ? [...raw.unsupportedPlacements]
+      : undefined,
+  };
+}
+
+function mapClaimConflictsDto(
+  raw: readonly plugin_svc.PluginClaimConflictView[] | undefined,
+): PluginClaimConflictView[] | undefined {
+  if (!raw?.length) return undefined;
+  return raw.map((c) => ({
+    syncId: c.syncId,
+    name: c.name,
+    claims: (c.claims ?? []).map(mapUIClaimDto),
+  }));
+}
+
 function mapManifestDto(
   raw: plugin_svc.PluginManifestView | undefined,
 ): PluginManifestView {
@@ -289,9 +328,11 @@ function mapManifestDto(
     eventBody: raw.eventBody || undefined,
     callbacks: callbacks.length ? callbacks : undefined,
     servers: raw.servers?.length ? raw.servers.map(mapServerDto) : undefined,
+    skills: raw.skills?.length ? [...raw.skills] : undefined,
     oauth: raw.oauth || undefined,
     homepage: raw.homepage || undefined,
     botHandle: raw.botHandle || undefined,
+    ui: mapManifestUIDto(raw.ui),
   };
 }
 
@@ -324,6 +365,7 @@ function mapUpdateAvailableDto(
     version: raw.version,
     commit: raw.commit || undefined,
     changes: (raw.changes ?? []).map(mapUpdateDiffChangeDto),
+    conflicts: mapClaimConflictsDto(raw.conflicts),
   };
 }
 
@@ -526,6 +568,8 @@ export function mapMarketCatalogItemDto(
     installedSyncId: raw.installedSyncId || undefined,
     installedVersion: raw.installedVersion || undefined,
     updateAvailable: mapUpdateAvailableDto(raw.updateAvailable),
+    ui: mapManifestUIDto(raw.ui),
+    conflicts: mapClaimConflictsDto(raw.conflicts),
     sourceSpec: mapOriginDto(raw.sourceSpec),
   };
 }
@@ -570,6 +614,8 @@ export function mapInspectPreviewDto(
       raw.placementRequired === "device" || raw.placementRequired === "session"
         ? raw.placementRequired
         : undefined,
+    ui: mapManifestUIDto(raw.ui),
+    conflicts: mapClaimConflictsDto(raw.conflicts),
     source: mapOriginDto(raw.source),
   };
 }
@@ -730,6 +776,7 @@ export function createDesktopPluginsPort(
         const req = plugin_svc.InstallMarketInput.createFrom({
           item: input.item,
           deviceFingerprint: input.deviceFingerprint ?? "",
+          replaceSyncIds: input.replaceSyncIds ?? [],
         });
         const res = await InstallFromMarket(req);
         return {
@@ -741,10 +788,17 @@ export function createDesktopPluginsPort(
       }
     },
 
-    async updatePlugin(syncId: string): Promise<PluginView> {
+    async updatePlugin(
+      syncId: string,
+      options?: { replaceSyncIds?: string[] },
+    ): Promise<PluginView> {
       try {
         const token = confirmTokenBySyncId.get(syncId) ?? "";
-        const row = await UpdatePlugin(syncId, token);
+        const row = await UpdatePlugin(
+          syncId,
+          token,
+          options?.replaceSyncIds ?? [],
+        );
         rememberPluginMetadata(row);
         return mapPluginViewDto(row);
       } catch (err) {

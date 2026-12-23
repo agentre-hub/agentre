@@ -19,6 +19,7 @@ import (
 const (
 	ReasonPluginKeyExists         = "plugin_key_exists"
 	ReasonUpdateConfirmRequired   = "plugin_update_confirm_required"
+	ReasonClaimConflict           = "plugin_claim_conflict"
 	ReasonOfficialSourceLocked    = "official_source_protected"
 	ReasonDevicePlacementReq      = "device_placement_required"
 	ReasonPageCallMismatch        = "plugin_page_call_mismatch"
@@ -50,7 +51,30 @@ var (
 	ErrSourceManifestMissing   = &pluginrpc.Error{Code: -32116, Reason: ReasonSourceManifestMissing, Message: "source does not contain plugin.json"}
 	ErrSourceInvalid           = &pluginrpc.Error{Code: -32117, Reason: ReasonSourceInvalid, Message: "source url or path is invalid"}
 	ErrDeviceOffline           = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonPluginOffline, Message: "target device is offline"}
+	ErrServerUIInstallRequired = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: pluginrpc.ReasonPluginUnavailable, Message: "signed-in UI plugin management requires server path"}
 )
+
+// ClaimConflictError 在安装、启用或更新带界面的插件撞上已启用的占用者时返回；
+// 确认替换前不修改任何插件状态。LocalOverride=true 表示本地目录插件仅在本机覆盖，不停用原插件。
+type ClaimConflictError struct {
+	Conflicts     []PluginClaimConflictView `json:"conflicts"`
+	LocalOverride bool                      `json:"localOverride,omitempty"`
+}
+
+func (e *ClaimConflictError) Error() string {
+	if e == nil {
+		return ReasonClaimConflict
+	}
+	names := make([]string, 0, len(e.Conflicts))
+	for _, c := range e.Conflicts {
+		if c.Name != "" {
+			names = append(names, c.Name)
+		}
+	}
+	return fmt.Sprintf("%s: collides with %s", ReasonClaimConflict, strings.Join(names, ", "))
+}
+
+func (e *ClaimConflictError) ReasonCode() string { return ReasonClaimConflict }
 
 // UpdateConfirmRequiredError 在新版本扩大权限、工具、命令、域名或回调能力时返回，
 // 调用方展示差异并由用户确认后，携带 ConfirmToken 再次调用 UpdatePlugin 即可放行。
@@ -79,6 +103,10 @@ func ReasonCodeOf(err error) string {
 	var confirmErr *UpdateConfirmRequiredError
 	if errors.As(err, &confirmErr) {
 		return ReasonUpdateConfirmRequired
+	}
+	var conflictErr *ClaimConflictError
+	if errors.As(err, &conflictErr) {
+		return ReasonClaimConflict
 	}
 	if r := pluginrpc.ReasonOf(err); r != "" {
 		return r

@@ -85,6 +85,11 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 		name = fetched.Plugin.Name
 	}
 
+	conflicts, _, err := s.findClaimConflicts(ctx, "", fetched.Plugin.Name, manifest.UI)
+	if err != nil {
+		return nil, err
+	}
+
 	return &PluginInspectPreview{
 		Key:               fetched.Plugin.Name,
 		Name:              name,
@@ -101,6 +106,8 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 		Callbacks:         append([]string(nil), manifest.Callbacks...),
 		Events:            append([]string(nil), manifest.Events...),
 		PlacementRequired: placementReq,
+		UI:                manifestUIToView(manifest.UI),
+		Conflicts:         conflicts,
 		Source:            origin,
 	}, nil
 }
@@ -134,7 +141,12 @@ func (s *Service) AddPlugin(ctx context.Context, req AddPluginInput) (*PluginVie
 		return nil, err
 	}
 
-	return s.persistInstalledPlugin(ctx, row, secretVals)
+	manifest, _ := row.GetManifest()
+	if s.decideUIInstallMode(req.Type, manifest.UI != nil) == uiInstallViaServer {
+		return nil, ErrServerUIInstallRequired
+	}
+
+	return s.persistInstalledPlugin(ctx, row, secretVals, req.ReplaceSyncIDs)
 }
 
 // InstallFromMarket 从市场目录条目安装插件或应用。
@@ -176,6 +188,9 @@ func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput)
 	}
 
 	manifest := pluginspec.Normalize(fetched.Plugin)
+	if s.decideUIInstallMode(srcType, manifest.UI != nil) == uiInstallViaServer {
+		return nil, ErrServerUIInstallRequired
+	}
 	var placement *PluginPlacementView
 	if strings.TrimSpace(req.DeviceFingerprint) != "" {
 		placement = &PluginPlacementView{
@@ -203,7 +218,7 @@ func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput)
 	if err != nil {
 		return nil, err
 	}
-	view, err := s.persistInstalledPlugin(ctx, row, nil)
+	view, err := s.persistInstalledPlugin(ctx, row, nil, req.ReplaceSyncIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -230,18 +245,28 @@ func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpda
 	viewChanges := convertDiffChanges(diffChanges)
 	token := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
 
+	var conflicts []PluginClaimConflictView
+	if row.Enabled {
+		conflicts, _, err = s.findClaimConflicts(ctx, row.SyncID, row.Key, addedUIClaimsForUpdate(oldManifest.UI, newManifest.UI))
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &PluginUpdatePreview{
 		HasUpdate:    true,
 		Version:      fetched.Plugin.Version,
 		Commit:       fetched.Commit,
 		ConfirmToken: token,
 		Changes:      viewChanges,
+		Conflicts:    conflicts,
 	}, nil
 }
 
 // UpdatePlugin 把插件升级到来源最新版本。若新版本存在权限/工具/命令/域名/回调等新增能力，
-// 必须携带匹配的 confirmToken，否则拒绝更新并返回 *UpdateConfirmRequiredError。
-func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string) (*PluginView, error) {
+// 必须携带匹配的 confirmToken，否则拒绝更新并返回 *UpdateConfirmRequiredError；
+// 若启用中的插件升级后与已有插件撞上接管内容，须在 replaceSyncIDs 确认后同一事务替换。
+func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string, replaceSyncIDs ...string) (*PluginView, error) {
 	row, err := s.requirePlugin(ctx, syncID)
 	if err != nil {
 		return nil, err
@@ -263,6 +288,11 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 
 	oldManifest, _ := row.GetManifest()
 	newManifest := pluginspec.Normalize(fetched.Plugin)
+	src, _ := row.GetSource()
+	if s.decideUIInstallMode(src.Type, oldManifest.UI != nil || newManifest.UI != nil) == uiInstallViaServer {
+		s.rowMu.Unlock()
+		return nil, ErrServerUIInstallRequired
+	}
 	diffChanges := pluginspec.Diff(oldManifest, newManifest)
 	if len(diffChanges) > 0 {
 		expected := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
@@ -277,11 +307,27 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 		}
 	}
 
+	var occupants []*plugin_entity.Plugin
+	if row.Enabled {
+		conflicts, occs, cerr := s.findClaimConflicts(ctx, row.SyncID, row.Key, addedUIClaimsForUpdate(oldManifest.UI, newManifest.UI))
+		if cerr != nil {
+			s.rowMu.Unlock()
+			return nil, cerr
+		}
+		if !allConflictsConfirmed(conflicts, replaceSyncIDs) {
+			s.rowMu.Unlock()
+			return nil, &ClaimConflictError{
+				Conflicts:     conflicts,
+				LocalOverride: isLocalDirectoryOverride(isDirectoryPlugin(row), occs),
+			}
+		}
+		occupants = occs
+	}
+
 	// 保留已有的非密钥配置项（仅保留新清单仍声明的普通项），避免未声明键导致 Check 失败。
 	oldCfg, _ := row.GetConfig()
 	newCfg := filterConfigForManifest(oldCfg, newManifest)
 
-	src, _ := row.GetSource()
 	if fetched.Commit != "" {
 		src.Commit = fetched.Commit
 	}
@@ -355,12 +401,33 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 		s.rowMu.Unlock()
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
-	if err := s.pluginsRepo.Update(ctx, row); err != nil {
+
+	var disabledOccupants []*plugin_entity.Plugin
+	isDir := isDirectoryPlugin(row)
+	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+		for _, occ := range occupants {
+			if isDir && !isDirectoryPlugin(occ) {
+				continue
+			}
+			occ.Enabled = false
+			if err := s.pluginsRepo.Update(txCtx, occ); err != nil {
+				return err
+			}
+			disabledOccupants = append(disabledOccupants, occ)
+		}
+		return s.pluginsRepo.Update(txCtx, row)
+	}); err != nil {
 		s.rowMu.Unlock()
 		return nil, err
 	}
 	s.rowMu.Unlock()
 
+	for _, occ := range disabledOccupants {
+		if !occ.LocalOnly {
+			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, occ.ID, occ.SyncMeta)
+		}
+		s.notifyPluginReadyOrChanged(occ.SyncID, false)
+	}
 	if !row.LocalOnly {
 		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}
@@ -746,20 +813,65 @@ func buildPluginRowFromFetched(
 	return row, nil
 }
 
-func (s *Service) persistInstalledPlugin(ctx context.Context, row *plugin_entity.Plugin, secretVals map[string]string) (*PluginView, error) {
+func (s *Service) persistInstalledPlugin(
+	ctx context.Context,
+	row *plugin_entity.Plugin,
+	secretVals map[string]string,
+	replaceSyncIDs []string,
+) (*PluginView, error) {
 	if err := row.Check(); err != nil {
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
+	manifest, _ := row.GetManifest()
+	isDir := isDirectoryPlugin(row)
+
+	s.rowMu.Lock()
 	existing, err := s.pluginsRepo.FindByKey(ctx, row.Key)
 	if err != nil {
+		s.rowMu.Unlock()
 		return nil, err
 	}
 	if existing != nil {
+		s.rowMu.Unlock()
 		return nil, ErrPluginKeyExists
 	}
-	if err := s.pluginsRepo.Create(ctx, row); err != nil {
+
+	var occupants []*plugin_entity.Plugin
+	if row.Enabled {
+		conflicts, occs, cerr := s.findClaimConflicts(ctx, "", row.Key, manifest.UI)
+		if cerr != nil {
+			s.rowMu.Unlock()
+			return nil, cerr
+		}
+		if !allConflictsConfirmed(conflicts, replaceSyncIDs) {
+			s.rowMu.Unlock()
+			return nil, &ClaimConflictError{
+				Conflicts:     conflicts,
+				LocalOverride: isLocalDirectoryOverride(isDir, occs),
+			}
+		}
+		occupants = occs
+	}
+
+	var disabledOccupants []*plugin_entity.Plugin
+	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+		for _, occ := range occupants {
+			if isDir && !isDirectoryPlugin(occ) {
+				// 本地目录插件仅在本机优先接管，不改动其他插件的启用状态，也不触发同步。
+				continue
+			}
+			occ.Enabled = false
+			if err := s.pluginsRepo.Update(txCtx, occ); err != nil {
+				return err
+			}
+			disabledOccupants = append(disabledOccupants, occ)
+		}
+		return s.pluginsRepo.Create(txCtx, row)
+	}); err != nil {
+		s.rowMu.Unlock()
 		return nil, err
 	}
+	s.rowMu.Unlock()
 
 	// 密钥只在落库得到稳定 SyncID 后写入本机钥匙串，绝不进入数据库或同步载荷。
 	// 若任一密钥写入失败，必须回滚已创建行与已写入密钥，避免残留半安装状态。
@@ -774,6 +886,12 @@ func (s *Service) persistInstalledPlugin(ctx context.Context, row *plugin_entity
 		}
 	}
 
+	for _, occ := range disabledOccupants {
+		if !occ.LocalOnly {
+			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, occ.ID, occ.SyncMeta)
+		}
+		s.notifyPluginReadyOrChanged(occ.SyncID, false)
+	}
 	if !row.LocalOnly {
 		s.syncNotify.NotifyCreate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}

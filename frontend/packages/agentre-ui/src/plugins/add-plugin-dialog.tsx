@@ -25,12 +25,14 @@ import {
 import { Textarea } from "../ui/textarea";
 import {
   PluginErrorText,
+  extractClaimConflicts,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
 import { PluginConfirmDetails } from "./plugin-confirm-details";
 import type {
   AddPluginInput,
+  PluginClaimConflictView,
   PluginDeviceOption,
   PluginInspectPreview,
   PluginView,
@@ -89,6 +91,11 @@ export function AddPluginDialog({
   const [preview, setPreview] = React.useState<PluginInspectPreview | null>(
     null,
   );
+  const [conflicts, setConflicts] = React.useState<PluginClaimConflictView[]>(
+    [],
+  );
+  const [localConflictOverride, setLocalConflictOverride] =
+    React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<ResolvePluginErrorInput | null>(
     null,
@@ -123,6 +130,8 @@ export function AddPluginDialog({
     if (!open) return;
     setStep("form");
     setPreview(null);
+    setConflicts([]);
+    setLocalConflictOverride(false);
     setError(null);
     setRemoteName("");
     setRemoteUrl("");
@@ -173,6 +182,8 @@ export function AddPluginDialog({
     const placement = needsDeviceChoice
       ? { mode: "device" as const, deviceFingerprint: pinnedDevice }
       : undefined;
+    const replaceSyncIds =
+      conflicts.length > 0 ? conflicts.map((c) => c.syncId) : undefined;
     switch (sourceTab) {
       case "remote":
         return {
@@ -195,12 +206,14 @@ export function AddPluginDialog({
           ref: gitRef.trim() || undefined,
           path: gitPath.trim() || undefined,
           placement,
+          replaceSyncIds,
         };
       case "directory":
         return {
           type: "directory",
           path: dirPath.trim(),
           placement,
+          replaceSyncIds,
         };
     }
   };
@@ -239,6 +252,10 @@ export function AddPluginDialog({
               };
         const inspected = await port.inspectPluginSource(inspectInput);
         setPreview(inspected);
+        setConflicts(inspected.conflicts ?? []);
+        setLocalConflictOverride(
+          sourceTab === "directory" && (inspected.conflicts?.length ?? 0) > 0,
+        );
         setStep("review");
       } catch (err) {
         setError(addErrorInfo(err));
@@ -257,7 +274,13 @@ export function AddPluginDialog({
       onAdded(created);
       onOpenChange(false);
     } catch (err) {
-      setError(addErrorInfo(err));
+      const conflict = extractClaimConflicts(err);
+      if (conflict) {
+        setConflicts(conflict.conflicts);
+        setLocalConflictOverride(Boolean(conflict.localOverride));
+      } else {
+        setError(addErrorInfo(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -311,6 +334,9 @@ export function AddPluginDialog({
               permissions={preview.permissions}
               domains={preview.domains}
               callbacks={preview.callbacks}
+              ui={preview.ui}
+              conflicts={conflicts}
+              localConflictOverride={localConflictOverride}
             />
 
             {needsDeviceChoice ? (
@@ -521,6 +547,8 @@ export function AddPluginDialog({
           onClick={() => {
             if (step === "review") {
               setStep("form");
+              setConflicts([]);
+              setLocalConflictOverride(false);
               setError(null);
             } else {
               onOpenChange(false);
@@ -536,7 +564,9 @@ export function AddPluginDialog({
           disabled={step === "review" ? !canConfirmReview : !isFormValid}
         >
           {step === "review"
-            ? t("plugins.actions.install")
+            ? conflicts.length > 0
+              ? t("plugins.actions.installAndReplace")
+              : t("plugins.actions.install")
             : needsInspect
               ? t("plugins.add.next")
               : t("plugins.actions.add")}

@@ -98,7 +98,7 @@ func TestDefectI_PersistInstalledPluginRollsBackOnSecretStoreError(t *testing.T)
 	failKC := &failingAfterNKeychain{inner: baseKC, failOnSet: 2}
 	notify := &spySyncNotifier{}
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:    repo,
 		Keychain:   failKC,
 		SyncNotify: notify,
@@ -129,7 +129,7 @@ func TestDefectJ_LocalDeviceNameUsesHostname(t *testing.T) {
 	require.NotEmpty(t, wantHost)
 
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		RemoteDevices: &countingRemoteDevices{fp: "sha256:self-host"},
@@ -165,7 +165,7 @@ func TestDefectM_ListPluginsLoadsDeviceFactsAndRemoteDevicesOnce(t *testing.T) {
 			{DaemonFingerprint: "sha256:peer-1", Name: "Peer 1", Online: true},
 		},
 	}
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		DeviceFacts:   facts,
@@ -210,7 +210,7 @@ func TestDefectG_UpdatePluginCreatesLinkAndDevicePlacement(t *testing.T) {
 	dataDir := t.TempDir()
 	store := pluginstore.New(filepath.Join(dataDir, "plugins", "store"), pluginstore.WithAllowFileGit(true))
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Store:         store,
 		Keychain:      keychain.NewMemory(),
@@ -300,7 +300,7 @@ func TestDefectG_UpdatePluginCreatesLinkAndDevicePlacement(t *testing.T) {
 
 func TestDefectH_PatchPluginPreservesBoundPeople(t *testing.T) {
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  t.TempDir(),
@@ -341,7 +341,7 @@ func TestDefectH_PatchPluginPreservesBoundPeople(t *testing.T) {
 func TestDefectH_ConcurrentRowMutationsDoNotLoseUpdates(t *testing.T) {
 	base := newMemPluginRepo()
 	repo := &slowUpdatePluginRepo{memPluginRepo: base, updateDelay: 25 * time.Millisecond}
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  t.TempDir(),
@@ -418,7 +418,7 @@ func TestDefectD_AccountSwitchAndExpiredLoginSecrets(t *testing.T) {
 	repo := newMemPluginRepo()
 
 	newSvc := func() *plugin_svc.Service {
-		return plugin_svc.New(plugin_svc.Deps{
+		return newTestPluginSvc(plugin_svc.Deps{
 			Plugins:  repo,
 			Keychain: kc,
 			DataDir:  dataDir,
@@ -562,7 +562,7 @@ func TestDefectC_AccountDevicesOnlineCacheAndRouter(t *testing.T) {
 	require.NoError(t, row.SetAgentSyncIDs([]string{"ag-c"}))
 	require.NoError(t, repo.Create(context.Background(), row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:                repo,
 		Keychain:               keychain.NewMemory(),
 		DeviceFacts:            facts,
@@ -675,7 +675,7 @@ func TestDefectE_CallPluginPageLocalForwardedAndOffline(t *testing.T) {
 	}))
 
 	dialer := &mapDialer{callers: map[string]wirecall.Caller{remoteFP: remoteCaller}}
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  newMemPluginRepo(),
 		Keychain: keychain.NewMemory(),
 		Sessions: newStubSessionRepo(remoteSess),

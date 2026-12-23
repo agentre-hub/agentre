@@ -64,6 +64,26 @@ export interface PluginServerSummary {
   url?: string;
 }
 
+export interface PluginUIClaimView {
+  placement: string;
+  name: string;
+}
+
+export interface PluginManifestUIView {
+  api: number;
+  supported: boolean;
+  claims?: PluginUIClaimView[];
+  actions?: string[];
+  domains?: string[];
+  unsupportedPlacements?: string[];
+}
+
+export interface PluginClaimConflictView {
+  syncId: string;
+  name: string;
+  claims: PluginUIClaimView[];
+}
+
 export interface PluginManifestView {
   displayName?: string;
   icon?: string;
@@ -77,9 +97,11 @@ export interface PluginManifestView {
   eventBody?: boolean;
   callbacks?: PluginCallbackCapability[];
   servers?: PluginServerSummary[];
+  skills?: string[];
   oauth?: boolean;
   homepage?: string;
   botHandle?: string;
+  ui?: PluginManifestUIView;
 }
 
 export interface PluginOriginView {
@@ -146,7 +168,15 @@ export interface PluginPlacementView {
 }
 
 export interface PluginUpdateDiffChange {
-  kind: "permission" | "tool" | "command" | "url" | "callback" | "domain";
+  kind:
+    | "permission"
+    | "tool"
+    | "command"
+    | "url"
+    | "callback"
+    | "domain"
+    | "claim"
+    | "action";
   action: "added" | "removed" | "changed";
   label: string;
   detail?: string;
@@ -156,6 +186,7 @@ export interface PluginUpdateAvailableView {
   version: string;
   commit?: string;
   changes: PluginUpdateDiffChange[];
+  conflicts?: PluginClaimConflictView[];
 }
 
 export interface PluginView {
@@ -241,6 +272,8 @@ export interface MarketCatalogItemView {
   installedSyncId?: string;
   installedVersion?: string;
   updateAvailable?: PluginUpdateAvailableView;
+  ui?: PluginManifestUIView;
+  conflicts?: PluginClaimConflictView[];
   sourceSpec: PluginOriginView;
 }
 
@@ -272,11 +305,13 @@ export type AddPluginInput =
       ref?: string;
       path?: string;
       placement?: PluginPlacementView;
+      replaceSyncIds?: string[];
     }
   | {
       type: "directory";
       path: string;
       placement?: PluginPlacementView;
+      replaceSyncIds?: string[];
     };
 
 export interface PluginInspectPreview {
@@ -295,6 +330,8 @@ export interface PluginInspectPreview {
   callbacks?: PluginCallbackCapability[];
   events?: PluginEventKind[];
   placementRequired?: PluginPlacementMode;
+  ui?: PluginManifestUIView;
+  conflicts?: PluginClaimConflictView[];
   source: PluginOriginView;
 }
 
@@ -319,6 +356,7 @@ export interface PluginOAuthStartResult {
 export interface PluginInstallMarketInput {
   item: MarketCatalogItemView;
   deviceFingerprint?: string;
+  replaceSyncIds?: string[];
 }
 
 export interface PluginPatchInput {
@@ -330,6 +368,7 @@ export interface PluginPatchInput {
   autoGrant?: boolean;
   excludedAgentSyncIds?: string[];
   link?: PluginLinkView;
+  replaceSyncIds?: string[];
 }
 
 export interface PluginsPort {
@@ -345,7 +384,10 @@ export interface PluginsPort {
   installFromMarket(
     input: PluginInstallMarketInput,
   ): Promise<{ syncId?: string; appId?: string }>;
-  updatePlugin(syncId: string): Promise<PluginView>;
+  updatePlugin(
+    syncId: string,
+    options?: { replaceSyncIds?: string[] },
+  ): Promise<PluginView>;
   uninstallPlugin(syncId: string): Promise<void>;
 
   patchPlugin(syncId: string, patch: PluginPatchInput): Promise<PluginView>;
@@ -404,6 +446,37 @@ export function hasPluginLinkTab(plugin: PluginView): boolean {
     (plugin.manifest.events && plugin.manifest.events.length > 0) ||
     (plugin.manifest.callbacks && plugin.manifest.callbacks.length > 0),
   );
+}
+
+/** 只有界面、没有任何设备部分（服务、技能、事件或回调）的插件。 */
+export function isUIOnlyPlugin(plugin: PluginView): boolean {
+  const m = plugin.manifest;
+  if (!m.ui) return false;
+  return (
+    !(m.servers && m.servers.length > 0) &&
+    !(m.skills && m.skills.length > 0) &&
+    !(m.events && m.events.length > 0) &&
+    !(m.callbacks && m.callbacks.length > 0) &&
+    !plugin.link
+  );
+}
+
+/** 是否显示「工具」页签：有可见工具，或声明了 MCP 服务但还没有任何设备连接成功以发现工具。 */
+export function hasPluginToolsTab(plugin: PluginView): boolean {
+  const hasVisibleTools = plugin.devices.some((d) =>
+    d.tools?.some((tool) => !tool.hidden),
+  );
+  if (hasVisibleTools) return true;
+  if (!(plugin.manifest.servers && plugin.manifest.servers.length > 0)) {
+    return false;
+  }
+  const anyReady = plugin.devices.some((d) => d.online && d.state === "ready");
+  return !anyReady;
+}
+
+/** 是否显示「授权」页签：纯界面插件不需要按 agent 授权。 */
+export function hasPluginGrantsTab(plugin: PluginView): boolean {
+  return !isUIOnlyPlugin(plugin);
 }
 
 /**
@@ -500,6 +573,7 @@ export function lacksAgentAccess(
   agents: PluginAgentOption[],
 ): boolean {
   if (!plugin.enabled) return false;
+  if (isUIOnlyPlugin(plugin)) return false;
   if (
     hasPluginLinkTab(plugin) &&
     !plugin.devices.some((d) => d.tools?.some((tool) => !tool.hidden))

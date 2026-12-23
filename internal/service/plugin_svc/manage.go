@@ -40,6 +40,28 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	}
 	manifest, _ := row.GetManifest()
 	contextChanged := false
+	enabling := patch.Enabled != nil && *patch.Enabled && !row.Enabled
+	var occupants []*plugin_entity.Plugin
+	if enabling {
+		src, _ := row.GetSource()
+		if s.decideUIInstallMode(src.Type, manifest.UI != nil) == uiInstallViaServer {
+			s.rowMu.Unlock()
+			return nil, ErrServerUIInstallRequired
+		}
+		conflicts, occs, cerr := s.findClaimConflicts(ctx, row.SyncID, row.Key, manifest.UI)
+		if cerr != nil {
+			s.rowMu.Unlock()
+			return nil, cerr
+		}
+		if !allConflictsConfirmed(conflicts, patch.ReplaceSyncIDs) {
+			s.rowMu.Unlock()
+			return nil, &ClaimConflictError{
+				Conflicts:     conflicts,
+				LocalOverride: isLocalDirectoryOverride(isDirectoryPlugin(row), occs),
+			}
+		}
+		occupants = occs
+	}
 
 	if patch.Enabled != nil {
 		row.Enabled = *patch.Enabled
@@ -128,12 +150,32 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 		s.rowMu.Unlock()
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
-	if err := s.pluginsRepo.Update(ctx, row); err != nil {
+	var disabledOccupants []*plugin_entity.Plugin
+	isDir := isDirectoryPlugin(row)
+	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
+		for _, occ := range occupants {
+			if isDir && !isDirectoryPlugin(occ) {
+				continue
+			}
+			occ.Enabled = false
+			if err := s.pluginsRepo.Update(txCtx, occ); err != nil {
+				return err
+			}
+			disabledOccupants = append(disabledOccupants, occ)
+		}
+		return s.pluginsRepo.Update(txCtx, row)
+	}); err != nil {
 		s.rowMu.Unlock()
 		return nil, err
 	}
 	s.rowMu.Unlock()
 
+	for _, occ := range disabledOccupants {
+		if !occ.LocalOnly {
+			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, occ.ID, occ.SyncMeta)
+		}
+		s.notifyPluginReadyOrChanged(occ.SyncID, false)
+	}
 	if !row.LocalOnly {
 		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}
@@ -480,6 +522,10 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 }
 
 func (s *Service) buildPluginDevicesViewWithSnapshot(ctx context.Context, row *plugin_entity.Plugin, snap *deviceSnapshot) []PluginDeviceStateView {
+	manifest, _ := row.GetManifest()
+	if isUIOnlyManifest(manifest) {
+		return []PluginDeviceStateView{}
+	}
 	selfFP := s.localFingerprint()
 	selfName := s.localDeviceName()
 	out := make([]PluginDeviceStateView, 0)
@@ -719,8 +765,10 @@ func manifestToView(m syncwire.PluginManifest) PluginManifestView {
 		EventBody:   m.EventBody,
 		Callbacks:   slices.Clone(m.Callbacks),
 		Servers:     servers,
+		Skills:      slices.Clone(m.Skills),
 		OAuth:       hasHTTP,
 		Homepage:    m.Homepage,
+		UI:          manifestUIToView(m.UI),
 	}
 }
 

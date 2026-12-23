@@ -68,6 +68,39 @@ type PluginServerSummary struct {
 	URL     string   `json:"url,omitempty"`
 }
 
+type PluginUIClaimView struct {
+	Placement string `json:"placement"`
+	Name      string `json:"name"`
+}
+
+type PluginManifestUIView struct {
+	API                   int                 `json:"api"`
+	Supported             bool                `json:"supported"`
+	Claims                []PluginUIClaimView `json:"claims,omitempty"`
+	Actions               []string            `json:"actions,omitempty"`
+	Domains               []string            `json:"domains,omitempty"`
+	UnsupportedPlacements []string            `json:"unsupportedPlacements,omitempty"`
+}
+
+type PluginClaimConflictView struct {
+	SyncID string              `json:"syncId"`
+	Name   string              `json:"name"`
+	Claims []PluginUIClaimView `json:"claims"`
+}
+
+type PluginSurfaceView struct {
+	SyncID    string              `json:"syncId"`
+	Key       string              `json:"key"`
+	Version   string              `json:"version"`
+	EntryHash string              `json:"entryHash"`
+	Claims    []PluginUIClaimView `json:"claims"`
+	Actions   []string            `json:"actions,omitempty"`
+	Domains   []string            `json:"domains,omitempty"`
+	Assets    map[string]string   `json:"assets,omitempty"`
+	Config    map[string]string   `json:"config,omitempty"`
+	LocalOnly bool                `json:"localOnly,omitempty"`
+}
+
 type PluginManifestView struct {
 	DisplayName string                  `json:"displayName,omitempty"`
 	Icon        string                  `json:"icon,omitempty"`
@@ -81,9 +114,11 @@ type PluginManifestView struct {
 	EventBody   bool                    `json:"eventBody,omitempty"`
 	Callbacks   []string                `json:"callbacks,omitempty"`
 	Servers     []PluginServerSummary   `json:"servers,omitempty"`
+	Skills      []string                `json:"skills,omitempty"`
 	OAuth       bool                    `json:"oauth,omitempty"`
 	Homepage    string                  `json:"homepage,omitempty"`
 	BotHandle   string                  `json:"botHandle,omitempty"`
+	UI          *PluginManifestUIView   `json:"ui,omitempty"`
 }
 
 type PluginOriginView struct {
@@ -159,10 +194,11 @@ type PluginUpdateDiffChange struct {
 }
 
 type PluginUpdateAvailableView struct {
-	Version      string                   `json:"version"`
-	Commit       string                   `json:"commit,omitempty"`
-	ConfirmToken string                   `json:"confirmToken,omitempty"`
-	Changes      []PluginUpdateDiffChange `json:"changes"`
+	Version      string                    `json:"version"`
+	Commit       string                    `json:"commit,omitempty"`
+	ConfirmToken string                    `json:"confirmToken,omitempty"`
+	Changes      []PluginUpdateDiffChange  `json:"changes"`
+	Conflicts    []PluginClaimConflictView `json:"conflicts,omitempty"`
 }
 
 type PluginView struct {
@@ -247,6 +283,8 @@ type MarketCatalogItemView struct {
 	InstalledSyncID    string                     `json:"installedSyncId,omitempty"`
 	InstalledVersion   string                     `json:"installedVersion,omitempty"`
 	UpdateAvailable    *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
+	UI                 *PluginManifestUIView      `json:"ui,omitempty"`
+	Conflicts          []PluginClaimConflictView  `json:"conflicts,omitempty"`
 	SourceSpec         PluginOriginView           `json:"sourceSpec"`
 }
 
@@ -260,15 +298,16 @@ type MarketCatalogResult struct {
 }
 
 type AddPluginInput struct {
-	Type      string               `json:"type"`
-	Name      string               `json:"name,omitempty"`
-	URL       string               `json:"url,omitempty"`
-	Headers   map[string]string    `json:"headers,omitempty"`
-	Command   string               `json:"command,omitempty"`
-	Env       map[string]string    `json:"env,omitempty"`
-	Ref       string               `json:"ref,omitempty"`
-	Path      string               `json:"path,omitempty"`
-	Placement *PluginPlacementView `json:"placement,omitempty"`
+	Type           string               `json:"type"`
+	Name           string               `json:"name,omitempty"`
+	URL            string               `json:"url,omitempty"`
+	Headers        map[string]string    `json:"headers,omitempty"`
+	Command        string               `json:"command,omitempty"`
+	Env            map[string]string    `json:"env,omitempty"`
+	Ref            string               `json:"ref,omitempty"`
+	Path           string               `json:"path,omitempty"`
+	Placement      *PluginPlacementView `json:"placement,omitempty"`
+	ReplaceSyncIDs []string             `json:"replaceSyncIds,omitempty"`
 }
 
 type InspectPluginSourceInput struct {
@@ -279,27 +318,30 @@ type InspectPluginSourceInput struct {
 }
 
 type PluginInspectPreview struct {
-	Key               string           `json:"key"`
-	Name              string           `json:"name"`
-	Version           string           `json:"version"`
-	Commit            string           `json:"commit,omitempty"`
-	Description       string           `json:"description,omitempty"`
-	Publisher         string           `json:"publisher,omitempty"`
-	Official          bool             `json:"official,omitempty"`
-	RunsSummary       string           `json:"runsSummary,omitempty"`
-	RunsSubprocess    bool             `json:"runsSubprocess,omitempty"`
-	NeedsConfig       []string         `json:"needsConfig"`
-	Permissions       []string         `json:"permissions"`
-	Domains           []string         `json:"domains,omitempty"`
-	Callbacks         []string         `json:"callbacks,omitempty"`
-	Events            []string         `json:"events,omitempty"`
-	PlacementRequired string           `json:"placementRequired,omitempty"`
-	Source            PluginOriginView `json:"source"`
+	Key               string                    `json:"key"`
+	Name              string                    `json:"name"`
+	Version           string                    `json:"version"`
+	Commit            string                    `json:"commit,omitempty"`
+	Description       string                    `json:"description,omitempty"`
+	Publisher         string                    `json:"publisher,omitempty"`
+	Official          bool                      `json:"official,omitempty"`
+	RunsSummary       string                    `json:"runsSummary,omitempty"`
+	RunsSubprocess    bool                      `json:"runsSubprocess,omitempty"`
+	NeedsConfig       []string                  `json:"needsConfig"`
+	Permissions       []string                  `json:"permissions"`
+	Domains           []string                  `json:"domains,omitempty"`
+	Callbacks         []string                  `json:"callbacks,omitempty"`
+	Events            []string                  `json:"events,omitempty"`
+	PlacementRequired string                    `json:"placementRequired,omitempty"`
+	UI                *PluginManifestUIView     `json:"ui,omitempty"`
+	Conflicts         []PluginClaimConflictView `json:"conflicts,omitempty"`
+	Source            PluginOriginView          `json:"source"`
 }
 
 type InstallMarketInput struct {
 	Item              MarketCatalogItemView `json:"item"`
 	DeviceFingerprint string                `json:"deviceFingerprint,omitempty"`
+	ReplaceSyncIDs    []string              `json:"replaceSyncIds,omitempty"`
 }
 
 type InstallMarketResult struct {
@@ -308,11 +350,12 @@ type InstallMarketResult struct {
 }
 
 type PluginUpdatePreview struct {
-	HasUpdate    bool                     `json:"hasUpdate"`
-	Version      string                   `json:"version,omitempty"`
-	Commit       string                   `json:"commit,omitempty"`
-	ConfirmToken string                   `json:"confirmToken,omitempty"`
-	Changes      []PluginUpdateDiffChange `json:"changes,omitempty"`
+	HasUpdate    bool                      `json:"hasUpdate"`
+	Version      string                    `json:"version,omitempty"`
+	Commit       string                    `json:"commit,omitempty"`
+	ConfirmToken string                    `json:"confirmToken,omitempty"`
+	Changes      []PluginUpdateDiffChange  `json:"changes,omitempty"`
+	Conflicts    []PluginClaimConflictView `json:"conflicts,omitempty"`
 }
 
 type PluginPatchInput struct {
@@ -324,6 +367,7 @@ type PluginPatchInput struct {
 	AutoGrant            *bool                `json:"autoGrant,omitempty"`
 	ExcludedAgentSyncIDs *[]string            `json:"excludedAgentSyncIds,omitempty"`
 	Link                 *PluginLinkView      `json:"link,omitempty"`
+	ReplaceSyncIDs       []string             `json:"replaceSyncIds,omitempty"`
 }
 
 type SetPluginSecretsInput struct {
@@ -441,6 +485,7 @@ type Deps struct {
 	Agents                  agent_repo.AgentRepo
 	Sessions                SessionRepoPort
 	Messages                MessageRepoPort
+	Tx                      TxRunner
 	Keychain                keychain.Keychain
 	Store                   *pluginstore.Store
 	Host                    *pluginhost.Host
@@ -505,9 +550,11 @@ type PluginSvc interface {
 	AddPlugin(ctx context.Context, req AddPluginInput) (*PluginView, error)
 	InstallFromMarket(ctx context.Context, req InstallMarketInput) (*InstallMarketResult, error)
 	PreviewUpdate(ctx context.Context, syncID string) (*PluginUpdatePreview, error)
-	UpdatePlugin(ctx context.Context, syncID, confirmToken string) (*PluginView, error)
+	UpdatePlugin(ctx context.Context, syncID, confirmToken string, replaceSyncIDs ...string) (*PluginView, error)
 	UninstallPlugin(ctx context.Context, syncID string) error
 	PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error)
+	ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceView, error)
+	ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex string) ([]byte, error)
 
 	SetSecrets(ctx context.Context, syncID string, req SetPluginSecretsInput) error
 	StartOAuth(ctx context.Context, syncID, deviceFingerprint string) (*PluginOAuthStartResult, error)

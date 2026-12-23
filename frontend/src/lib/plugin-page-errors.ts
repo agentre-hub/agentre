@@ -14,6 +14,7 @@ import {
   AGENTRE_UI_NAMESPACE,
   formatPluginErrorText,
   resolvePluginError,
+  type PluginClaimConflictView,
   type PluginErrorCode,
 } from "@agentre-hub/agentre-ui";
 
@@ -32,6 +33,7 @@ export const PLUGIN_REASON_MAP: Readonly<Record<string, KnownPluginErrorCode>> =
     // internal/service/plugin_svc/errors.go
     plugin_key_exists: "duplicate_key",
     plugin_update_confirm_required: "update_confirm_required",
+    plugin_claim_conflict: "claim_conflict",
     official_source_protected: "official_source_protected",
     device_placement_required: "device_placement_required",
     plugin_page_call_mismatch: "page_call_mismatch",
@@ -83,16 +85,24 @@ export const PLUGIN_REASON_MAP: Readonly<Record<string, KnownPluginErrorCode>> =
 export class DesktopPluginPortError extends Error {
   readonly code: PluginErrorCode;
   readonly reason?: string;
+  readonly conflicts?: PluginClaimConflictView[];
+  readonly localOverride?: boolean;
 
   constructor(
     code: PluginErrorCode,
     message?: string,
-    options?: ErrorOptions & { reason?: string },
+    options?: ErrorOptions & {
+      reason?: string;
+      conflicts?: PluginClaimConflictView[];
+      localOverride?: boolean;
+    },
   ) {
     super(message ?? code, options);
     this.name = "DesktopPluginPortError";
     this.code = code;
     this.reason = options?.reason;
+    this.conflicts = options?.conflicts;
+    this.localOverride = options?.localOverride;
   }
 }
 
@@ -189,6 +199,41 @@ function formatSharedPluginError(code: PluginErrorCode): string {
   );
 }
 
+function parseClaimConflictPayload(raw: string): {
+  conflicts?: PluginClaimConflictView[];
+  localOverride?: boolean;
+} {
+  try {
+    const parsed = JSON.parse(raw) as {
+      conflicts?: Array<{
+        syncId?: string;
+        name?: string;
+        claims?: Array<{ placement?: string; name?: string }>;
+      }>;
+      localOverride?: boolean;
+    };
+    const conflicts: PluginClaimConflictView[] = [];
+    for (const item of parsed.conflicts ?? []) {
+      if (!item?.syncId || !item?.name) continue;
+      conflicts.push({
+        syncId: item.syncId,
+        name: item.name,
+        claims: (item.claims ?? [])
+          .filter((c): c is { placement: string; name: string } =>
+            Boolean(c?.placement && c?.name),
+          )
+          .map((c) => ({ placement: c.placement, name: c.name })),
+      });
+    }
+    return {
+      conflicts: conflicts.length > 0 ? conflicts : undefined,
+      localOverride: parsed.localOverride === true ? true : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** 把任意 Wails 插件调用错误统一折成 `DesktopPluginPortError`。 */
 export function toDesktopPluginPortError(
   error: unknown,
@@ -199,12 +244,22 @@ export function toDesktopPluginPortError(
   const reason = parsePluginErrorReason(error);
   const cleanedRaw = stripPluginErrorPrefix(rawMsg);
   const code = mapPluginReasonToErrorCode(reason, cleanedRaw || rawMsg);
+  const conflictExtra =
+    reason === "plugin_claim_conflict" && cleanedRaw
+      ? parseClaimConflictPayload(cleanedRaw)
+      : {};
   const message =
-    cleanedRaw || (reason ? formatSharedPluginError(code) : rawMsg) || code;
+    (reason === "plugin_claim_conflict"
+      ? formatSharedPluginError(code)
+      : cleanedRaw) ||
+    (reason ? formatSharedPluginError(code) : rawMsg) ||
+    code;
 
   return new DesktopPluginPortError(code, message, {
     cause: error,
     reason: reason || undefined,
+    conflicts: conflictExtra.conflicts,
+    localOverride: conflictExtra.localOverride,
   });
 }
 

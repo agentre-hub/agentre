@@ -893,6 +893,12 @@ export const GetPluginCatalogItem = windowBackedMock(
 export const CallPluginPage = windowBackedMock("CallPluginPage", () =>
   Promise.resolve({ isError: false }),
 );
+export const ListPluginSurfaces = windowBackedMock("ListPluginSurfaces", () =>
+  Promise.resolve([]),
+);
+export const ReadPluginUIFile = windowBackedMock("ReadPluginUIFile", () =>
+  missingWailsBinding("ReadPluginUIFile"),
+);
 
 // App bindings (网页应用与程序应用管理、打开、授权与分享)
 export const ListApps = windowBackedMock("ListApps", () => Promise.resolve([]));

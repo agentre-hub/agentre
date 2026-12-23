@@ -28,6 +28,8 @@
       "fill": "填写",
       "replace": "更换",
       "install": "安装",
+      "installAndReplace": "安装并替换",
+      "enableAndReplace": "启用并替换",
       "more": "更多操作",
       "recheck": "重新检查",
       "refresh": "刷新",
@@ -53,6 +55,7 @@
       "subprocess": "启动本机程序"
     },
     "setup": {
+      "uiHeading": "界面",
       "placementHeading": "运行位置",
       "followSession": "跟随会话所在设备",
       "pinToDevice": "固定在一台设备",
@@ -128,7 +131,25 @@
       "toolModesUpdated": "工具权限已更新",
       "grantsUpdated": "Agent 授权已更新"
     },
+    "ui": {
+      "claimTag": "显示正文里的 {{name}}",
+      "claimFence": "显示 {{name}} 代码块",
+      "unsupportedPlacement": "{{placement}}（当前版本不支持）",
+      "sendsMessage": "你点按钮时，直接替你发出消息",
+      "accessesDomains": "访问 {{domains}}",
+      "needsUpgrade": "需要升级 Agentre 后才能显示此插件的界面。",
+      "needsUpgradeShort": "需要升级"
+    },
+    "conflict": {
+      "title": "会替换「{{names}}」",
+      "enableTitle": "启用「{{name}}」？",
+      "description": "两个插件都显示 {{claims}}，同时只能启用一个。确认后「{{names}}」会停用，已有对话里的内容也改由新插件显示。",
+      "localOverrideDescription": "两个插件都显示 {{claims}}。确认后仅在这台设备上改由新插件显示，不会停用「{{names}}」；停用或卸载本插件后恢复。"
+    },
     "confirm": {
+      "uiTitle": "装好后它能",
+      "uiTag": "在对话里显示 {{name}} 内容，能看到这段内容",
+      "uiFence": "在对话里显示 {{name}} 代码块，能看到这段内容",
       "publisher": "发布者",
       "version": "版本",
       "runs": "会运行",
@@ -180,13 +201,16 @@
       "noRiskChanges": "此版本未新增权限、工具、命令、地址或回调能力。",
       "keepPermissionsHint": "更新后会保留现有工具权限；已移除的工具会一并清理。",
       "confirm": "确认更新",
+      "confirmAndReplace": "更新并替换",
       "kind": {
         "permission": "权限",
         "tool": "工具",
         "command": "命令",
         "url": "远程地址",
         "callback": "回调",
-        "domain": "域名"
+        "domain": "域名",
+        "claim": "接管内容",
+        "action": "界面动作"
       },
       "action": {
         "added": "新增",
@@ -214,7 +238,10 @@
     "uninstall": {
       "title": "卸载「{{name}}」？",
       "description": "卸载后会删除插件定义，并清除所有设备上保存的文件与密钥。",
-      "localOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。"
+      "localOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。",
+      "uiOnlyDescription": "已有对话里由它显示的内容会变成原文。可以随时装回。",
+      "uiDescription": "卸载后会删除插件定义，并清除所有设备上保存的文件与密钥。已有对话里由它显示的内容会变成原文，可以随时装回。",
+      "uiLocalOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。已有对话里由它显示的内容会变成原文，可以随时重新安装。"
     },
     "error": {
       "needsConfig": "缺少必填配置项。",
@@ -242,6 +269,7 @@
       "catalogFetchFailed": "无法读取市场目录，请检查网络或来源地址后重试。",
       "catalogInvalidSource": "市场来源地址无效，请检查后重试。",
       "updateConfirmRequired": "新版本的能力或权限已变化，请刷新后重新确认更新。",
+      "claimConflict": "相同内容已由另一个启用中的插件显示，确认替换后才能生效。",
       "officialSourceProtected": "内置官方来源不可删除。",
       "devicePlacementRequired": "该插件必须固定在一台设备上运行，请先选择运行设备。",
       "starting": "插件正在启动连接，请稍候重试。",

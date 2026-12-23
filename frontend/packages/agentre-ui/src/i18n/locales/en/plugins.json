@@ -28,6 +28,8 @@
       "fill": "Fill in",
       "replace": "Replace",
       "install": "Install",
+      "installAndReplace": "Install and replace",
+      "enableAndReplace": "Enable and replace",
       "more": "More actions",
       "recheck": "Re-check",
       "refresh": "Refresh",
@@ -53,6 +55,7 @@
       "subprocess": "Run local programs"
     },
     "setup": {
+      "uiHeading": "Interface",
       "placementHeading": "Placement",
       "followSession": "Follow session",
       "pinToDevice": "Pin to device",
@@ -128,7 +131,25 @@
       "toolModesUpdated": "Tool permissions updated",
       "grantsUpdated": "Agent access updated"
     },
+    "ui": {
+      "claimTag": "Renders {{name}} in replies",
+      "claimFence": "Renders {{name}} code blocks",
+      "unsupportedPlacement": "{{placement}} (not supported in this version)",
+      "sendsMessage": "Sends messages directly when you click its buttons",
+      "accessesDomains": "Accesses {{domains}}",
+      "needsUpgrade": "Agentre needs to be upgraded to display this plugin's interface.",
+      "needsUpgradeShort": "Upgrade needed"
+    },
+    "conflict": {
+      "title": "Will replace {{names}}",
+      "enableTitle": "Enable \"{{name}}\"?",
+      "description": "Both plugins render {{claims}}, and only one can be enabled at a time. {{names}} will be disabled, and existing conversations will use the new plugin.",
+      "localOverrideDescription": "Both plugins render {{claims}}. On this device only, the new plugin will take over without disabling {{names}}; disabling or uninstalling it restores the previous plugin."
+    },
     "confirm": {
+      "uiTitle": "After installing, it can",
+      "uiTag": "Render {{name}} in conversations and read its content",
+      "uiFence": "Render {{name}} code blocks in conversations and read their content",
       "publisher": "Publisher",
       "version": "Version",
       "runs": "Runs",
@@ -180,13 +201,16 @@
       "noRiskChanges": "No new permissions, tools, commands, URLs, or callback capabilities.",
       "keepPermissionsHint": "Existing tool permissions are preserved; removed tools will be cleaned up.",
       "confirm": "Confirm update",
+      "confirmAndReplace": "Update and replace",
       "kind": {
         "permission": "Permission",
         "tool": "Tool",
         "command": "Command",
         "url": "Remote URL",
         "callback": "Callback",
-        "domain": "Domain"
+        "domain": "Domain",
+        "claim": "Rendered content",
+        "action": "Interface action"
       },
       "action": {
         "added": "Added",
@@ -214,7 +238,10 @@
     "uninstall": {
       "title": "Uninstall \"{{name}}\"?",
       "description": "This removes the plugin definition and deletes its files and stored secrets on all devices.",
-      "localOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder."
+      "localOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder.",
+      "uiOnlyDescription": "Content it rendered in existing conversations will turn back into its original text. You can install it again anytime.",
+      "uiDescription": "This removes the plugin definition and deletes its files and stored secrets on all devices. Content it rendered in existing conversations will turn back into its original text, and you can install it again anytime.",
+      "uiLocalOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder. Content it rendered in existing conversations will turn back into its original text, and you can install it again anytime."
     },
     "error": {
       "needsConfig": "Required configuration is missing.",
@@ -242,6 +269,7 @@
       "catalogFetchFailed": "Failed to load the market catalog. Check your network or source URL and retry.",
       "catalogInvalidSource": "The market source URL is invalid. Check it and try again.",
       "updateConfirmRequired": "The new version changed its capabilities or permissions. Refresh and confirm the update again.",
+      "claimConflict": "Another enabled plugin already displays the same content. Confirm replacement to continue.",
       "officialSourceProtected": "The built-in official source cannot be removed.",
       "devicePlacementRequired": "This plugin must be pinned to a specific device. Choose a device first.",
       "starting": "This plugin is still starting. Try again in a moment.",
