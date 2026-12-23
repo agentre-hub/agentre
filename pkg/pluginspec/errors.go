@@ -16,6 +16,11 @@ const (
 	MaxIconBytes = 64 << 10
 	// MaxSkillFrontmatterBytes 是 SKILL.md 顶部 frontmatter 读取上限（64 KiB）。
 	MaxSkillFrontmatterBytes = 64 << 10
+	// MaxUIEntryBytes / MaxUIAssetBytes / MaxUIAssetsTotalBytes 是界面部分的入口网页、单个
+	// 附带文件与全部附带文件合计的体积上限。
+	MaxUIEntryBytes       = 1 << 20
+	MaxUIAssetBytes       = 10 << 20
+	MaxUIAssetsTotalBytes = 20 << 20
 	// MaxWalkEntries 是目录符号链接遍历允许访问的条目总数上限。
 	MaxWalkEntries = 20000
 )
@@ -33,6 +38,7 @@ var (
 	ErrSymlinkEscape     = errors.New("symlink resolves outside root directory")
 	ErrUnsupportedVar    = errors.New("unsupported variable expansion")
 	ErrInvalidCapability = errors.New("invalid capability combination")
+	ErrContentMismatch   = errors.New("file content differs from the manifest")
 )
 
 // SpecError 携带哨兵错误与出错字段/路径，让上层 UI 可以按错误类型组织提示文案。

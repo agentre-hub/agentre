@@ -26,11 +26,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 

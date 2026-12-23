@@ -15,8 +15,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 

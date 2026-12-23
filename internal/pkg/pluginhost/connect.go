@@ -18,8 +18,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // httpAuthError 在 HTTP MCP 请求收到 401 时由自定义 RoundTripper 返回，用来区分 needs_login 与 needs_config。
@@ -1210,6 +1210,7 @@ func pluginFromManifest(def Definition) *pluginspec.Plugin {
 			Events:      append([]string(nil), m.Events...),
 			EventBody:   m.EventBody,
 			Callbacks:   append([]string(nil), m.Callbacks...),
+			UI:          m.UI.Clone(),
 		},
 	}
 	if len(m.Config) > 0 {

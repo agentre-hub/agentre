@@ -121,3 +121,39 @@ func TestManager_GivenLoggedOutDaemon_WhenResolvingPlugin_ThenNoneIsFound(t *tes
 	_, ok = manager.ResolvePlugin("")
 	assert.False(t, ok)
 }
+
+// Given 快照里的插件带界面部分，When 查询它的定义，
+// Then 界面声明完整交出，且改动返回值不影响快照里的那一份。
+func TestManager_GivenAPluginWithAUI_WhenResolved_ThenTheUIIsWholeAndIsolated(t *testing.T) {
+	ui := func() *syncwire.PluginManifestUI {
+		return &syncwire.PluginManifestUI{
+			API:                   1,
+			Entry:                 syncwire.PluginUIFile{Path: "ui/index.html", SHA256: "aa", Size: 1},
+			Assets:                []syncwire.PluginUIFile{{Path: "ui/engine.js", SHA256: "bb", Size: 2}},
+			Claims:                []syncwire.PluginUIClaim{{Placement: syncwire.PluginUIPlacementTag, Name: "quill"}},
+			Actions:               []string{syncwire.PluginUIActionMessage},
+			Domains:               []string{"https://tiles.example.com"},
+			UnsupportedPlacements: []string{"sidebar"},
+		}
+	}
+	server := serve(t, func() string {
+		return encodeSnapshot(syncwire.EngineSnapshot{Plugins: []syncwire.SnapshotPlugin{{
+			SyncID:        "plg-1",
+			PluginPayload: syncwire.PluginPayload{Key: "quill", Manifest: syncwire.PluginManifest{UI: ui()}},
+		}}})
+	})
+	manager := newManager(loggedInState(t), server)
+	require.NoError(t, manager.Pull(context.Background()))
+
+	got, ok := manager.ResolvePlugin("plg-1")
+	require.True(t, ok)
+	require.Equal(t, ui(), got.Manifest.UI)
+
+	got.Manifest.UI.API = 9
+	got.Manifest.UI.Claims[0].Name = "tampered"
+	got.Manifest.UI.Assets[0].SHA256 = "tampered"
+
+	again, ok := manager.ResolvePlugin("plg-1")
+	require.True(t, ok)
+	assert.Equal(t, ui(), again.Manifest.UI)
+}

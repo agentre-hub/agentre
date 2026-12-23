@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // Call 在指定插件的共享连接上调用工具；若插件正在连接或重启则最多等待 RestartWaitTimeout，超时返回 typed UnavailableError。

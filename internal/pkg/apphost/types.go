@@ -11,7 +11,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 

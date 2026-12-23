@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 const (
@@ -108,6 +110,8 @@ type AgentreExtension struct {
 	Events      []string      `json:"events,omitempty"`
 	EventBody   bool          `json:"eventBody,omitempty"`
 	Callbacks   []string      `json:"callbacks,omitempty"`
+	// UI 是规范化后的界面部分；nil 表示插件没有界面。
+	UI *syncwire.PluginManifestUI `json:"ui,omitempty"`
 }
 
 // MCPServer 对应 mcp.json 中 mcpServers 的单条服务声明。
@@ -126,6 +130,8 @@ type SkillRef struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Path        string `json:"path"`
+	// RequiresUI 表示这个技能依赖插件界面，不能在没有界面显示的会话里提供。
+	RequiresUI bool `json:"requiresUI,omitempty"`
 }
 
 // Plugin 是解析并校验完成的插件目录表示。
@@ -206,7 +212,7 @@ func ParsePlugin(dir string) (*Plugin, []Warning, error) {
 		return nil, nil, newSpecError(ErrMissingField, "plugin.json", "version", "", nil)
 	}
 
-	ext, err := parseAgentreExtension(rootReal, doc.Extensions[ExtensionNamespace])
+	ext, rawUISection, err := parseAgentreExtension(rootReal, doc.Extensions[ExtensionNamespace])
 	if err != nil {
 		return nil, nil, err
 	}
@@ -228,6 +234,9 @@ func ParsePlugin(dir string) (*Plugin, []Warning, error) {
 	}
 
 	skills := scanPluginSkills(rootReal)
+	if ext.UI, err = parseUI(rootReal, rawUISection, len(servers) > 0, skills); err != nil {
+		return nil, nil, err
+	}
 
 	return &Plugin{
 		Schema:      doc.Schema,
@@ -245,10 +254,11 @@ func ParsePlugin(dir string) (*Plugin, []Warning, error) {
 	}, warnings, nil
 }
 
-func parseAgentreExtension(rootReal string, raw json.RawMessage) (AgentreExtension, error) {
+// parseAgentreExtension 解析扩展字段；ui 一节要对照服务与技能校验，原样交回由 parseUI 处理。
+func parseAgentreExtension(rootReal string, raw json.RawMessage) (AgentreExtension, json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return AgentreExtension{}, nil
+		return AgentreExtension{}, nil, nil
 	}
 
 	type rawExt struct {
@@ -263,38 +273,39 @@ func parseAgentreExtension(rootReal string, raw json.RawMessage) (AgentreExtensi
 		Events      []string        `json:"events"`
 		EventBody   bool            `json:"eventBody"`
 		Callbacks   []string        `json:"callbacks"`
+		UI          json.RawMessage `json:"ui"`
 	}
 	var re rawExt
 	if err := json.Unmarshal(trimmed, &re); err != nil {
-		return AgentreExtension{}, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub", "", err)
+		return AgentreExtension{}, nil, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub", "", err)
 	}
 
 	if re.Placement != "" && re.Placement != PlacementSession && re.Placement != PlacementDevice {
-		return AgentreExtension{}, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub.placement", re.Placement, nil)
+		return AgentreExtension{}, nil, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub.placement", re.Placement, nil)
 	}
 	for _, ev := range re.Events {
 		if _, ok := validEvents[ev]; !ok {
-			return AgentreExtension{}, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub.events", ev, nil)
+			return AgentreExtension{}, nil, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub.events", ev, nil)
 		}
 	}
 	for _, cb := range re.Callbacks {
 		if _, ok := validCallbacks[cb]; !ok {
-			return AgentreExtension{}, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub.callbacks", cb, nil)
+			return AgentreExtension{}, nil, newSpecError(ErrInvalidField, "plugin.json", "extensions.com.agentrehub.callbacks", cb, nil)
 		}
 	}
 	if re.Icon != "" {
 		if err := checkIconFile(rootReal, re.Icon, "plugin.json", "extensions.com.agentrehub.icon"); err != nil {
-			return AgentreExtension{}, err
+			return AgentreExtension{}, nil, err
 		}
 	}
 	for i, d := range re.Domains {
-		if err := validateDomain(d, i); err != nil {
-			return AgentreExtension{}, err
+		if err := validateDomain(d, fmt.Sprintf("extensions.com.agentrehub.domains[%d]", i)); err != nil {
+			return AgentreExtension{}, nil, err
 		}
 	}
 	cfg, err := parseConfigList(re.Config, "plugin.json", "config")
 	if err != nil {
-		return AgentreExtension{}, err
+		return AgentreExtension{}, nil, err
 	}
 
 	return AgentreExtension{
@@ -309,7 +320,7 @@ func parseAgentreExtension(rootReal string, raw json.RawMessage) (AgentreExtensi
 		Events:      re.Events,
 		EventBody:   re.EventBody,
 		Callbacks:   re.Callbacks,
-	}, nil
+	}, re.UI, nil
 }
 
 func parseMCPFile(rootReal string) (map[string]MCPServer, error) {
@@ -561,8 +572,7 @@ func readSkillDescription(path string) string {
 }
 
 // validateDomain 校验 domains 条目必须是裸主机名或不含路径/通配符的 https origin（可选纯数字端口）。
-func validateDomain(entry string, idx int) error {
-	field := fmt.Sprintf("extensions.com.agentrehub.domains[%d]", idx)
+func validateDomain(entry, field string) error {
 	if entry == "" || strings.TrimSpace(entry) != entry {
 		return newSpecError(ErrInvalidField, "plugin.json", field, entry, nil)
 	}

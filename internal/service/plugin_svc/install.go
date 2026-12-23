@@ -18,8 +18,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -847,7 +847,7 @@ func (s *Service) fetchLatestForPlugin(ctx context.Context, row *plugin_entity.P
 	}
 }
 
-func computeDiffConfirmToken(syncID, version, commit, sha string, changes []pluginspec.Change) string {
+func computeDiffConfirmToken(syncID, version, commit, sha string, changes []syncwire.PluginChange) string {
 	rawChanges, _ := json.Marshal(changes)
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s|%s|%s|%s|", syncID, version, commit, sha)
@@ -855,7 +855,7 @@ func computeDiffConfirmToken(syncID, version, commit, sha string, changes []plug
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
-func convertDiffChanges(changes []pluginspec.Change) []PluginUpdateDiffChange {
+func convertDiffChanges(changes []syncwire.PluginChange) []PluginUpdateDiffChange {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -864,9 +864,9 @@ func convertDiffChanges(changes []pluginspec.Change) []PluginUpdateDiffChange {
 		var kind, action, detail string
 		action = "added"
 		switch ch.Kind {
-		case pluginspec.ChangePermissionAdded:
+		case syncwire.PluginChangePermissionAdded:
 			kind = "permission"
-		case pluginspec.ChangeServerChanged:
+		case syncwire.PluginChangeServerChanged:
 			kind = "command"
 			if strings.HasPrefix(ch.New, "http://") || strings.HasPrefix(ch.New, "https://") {
 				kind = "url"
@@ -877,9 +877,13 @@ func convertDiffChanges(changes []pluginspec.Change) []PluginUpdateDiffChange {
 			} else {
 				detail = ch.New
 			}
-		case pluginspec.ChangeDomainAdded:
+		case syncwire.PluginChangeDomainAdded, syncwire.PluginChangeUIDomainAdded:
 			kind = "domain"
-		case pluginspec.ChangeCallbackAdded:
+		case syncwire.PluginChangeClaimAdded:
+			kind = "claim"
+		case syncwire.PluginChangeActionAdded:
+			kind = "action"
+		case syncwire.PluginChangeCallbackAdded:
 			kind = "callback"
 		default:
 			kind = "permission"

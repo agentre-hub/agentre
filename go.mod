@@ -6,6 +6,8 @@ require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/UserExistsError/conpty v0.1.4
+	github.com/agentre-hub/agentre/pkg/gitkit v0.0.0
+	github.com/agentre-hub/agentre/pkg/pluginspec v0.0.0
 	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
 	github.com/agentre-hub/agentre/pkg/wire v0.0.0
 	github.com/cago-frame/agents v0.0.0-20260923025819-54e31427355a
@@ -32,7 +34,6 @@ require (
 	golang.org/x/sys v0.48.0
 	google.golang.org/protobuf v1.36.11
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
-	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.25.12
 )
 
@@ -42,9 +43,6 @@ require (
 	github.com/JohannesKaufmann/dom v0.2.0 // indirect
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0 // indirect
 	github.com/KyleBanks/depth v1.2.1 // indirect
-	github.com/agentre-hub/agentre/pkg/gitkit v0.0.0
-	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
-	github.com/agentre-hub/agentre/pkg/wire v0.0.0
 	github.com/alicebob/gopher-json v0.0.0-20200520072559-a9ecdc9d1d3a // indirect
 	github.com/alicebob/miniredis/v2 v2.32.1 // indirect
 	github.com/anthropics/anthropic-sdk-go v1.26.0 // indirect
@@ -176,6 +174,7 @@ require (
 	google.golang.org/genproto/googleapis/api v0.0.0-20251029180050-ab9386a59fda // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260128011058-8636f8732409 // indirect
 	google.golang.org/grpc v1.78.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorm.io/driver/mysql v1.5.7 // indirect
 	gorm.io/plugin/opentelemetry v0.1.11 // indirect
 	modernc.org/libc v1.22.5 // indirect
@@ -189,3 +188,5 @@ replace github.com/agentre-hub/agentre/pkg/wire => ./pkg/wire
 replace github.com/agentre-hub/agentre/pkg/syncwire => ./pkg/syncwire
 
 replace github.com/agentre-hub/agentre/pkg/gitkit => ./pkg/gitkit
+
+replace github.com/agentre-hub/agentre/pkg/pluginspec => ./pkg/pluginspec

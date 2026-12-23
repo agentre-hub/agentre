@@ -10,9 +10,9 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // 插件服务层稳定机器可读错误原因码，供桌面端界面映射本地化文案。

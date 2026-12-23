@@ -19,7 +19,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 const gateHelperEnv = "AGENTRE_PLUGINGATE_E2E_HELPER"

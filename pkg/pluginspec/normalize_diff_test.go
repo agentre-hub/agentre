@@ -164,19 +164,19 @@ func TestDiff_CapabilityIncreasesOnlyAndStableOrder(t *testing.T) {
 
 	changes := Diff(oldM, newM)
 	want := []struct {
-		kind   ChangeKind
+		kind   syncwire.PluginChangeKind
 		target string
 	}{
-		{ChangePermissionAdded, "subprocess"},
-		{ChangeServerChanged, "added"},
-		{ChangeServerChanged, "local"},
-		{ChangeServerChanged, "remote"},
-		{ChangeDomainAdded, "b.example.com"},
-		{ChangeEventAdded, EventSessionWaiting},
-		{ChangeEventBodyEnabled, "event_body"},
-		{ChangeCallbackAdded, CallbackApprove},
-		{ChangeRequiredConfigAdded, "EXISTING_OPT"},
-		{ChangeRequiredConfigAdded, "NEW_REQ"},
+		{syncwire.PluginChangePermissionAdded, "subprocess"},
+		{syncwire.PluginChangeServerChanged, "added"},
+		{syncwire.PluginChangeServerChanged, "local"},
+		{syncwire.PluginChangeServerChanged, "remote"},
+		{syncwire.PluginChangeDomainAdded, "b.example.com"},
+		{syncwire.PluginChangeEventAdded, EventSessionWaiting},
+		{syncwire.PluginChangeEventBodyEnabled, "event_body"},
+		{syncwire.PluginChangeCallbackAdded, CallbackApprove},
+		{syncwire.PluginChangeRequiredConfigAdded, "EXISTING_OPT"},
+		{syncwire.PluginChangeRequiredConfigAdded, "NEW_REQ"},
 	}
 
 	if len(changes) != len(want) {

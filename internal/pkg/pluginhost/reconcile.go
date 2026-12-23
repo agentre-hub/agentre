@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // Apply 以全量期望集对比当前状态并立即返回：后台按有界并发（8）收敛各插件，

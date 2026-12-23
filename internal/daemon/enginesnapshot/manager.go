@@ -504,6 +504,7 @@ func clonePluginManifest(in syncwire.PluginManifest) syncwire.PluginManifest {
 	out.Permissions = slices.Clone(in.Permissions)
 	out.Categories = slices.Clone(in.Categories)
 	out.Skills = slices.Clone(in.Skills)
+	out.UI = in.UI.Clone()
 	return out
 }
 

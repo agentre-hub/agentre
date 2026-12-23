@@ -725,6 +725,8 @@ type PluginManifest struct {
 	Homepage    string                 `json:"homepage,omitempty"`
 	Placement   string                 `json:"placement,omitempty"`
 	Skills      []string               `json:"skills,omitempty"`
+	// UI 是界面部分；nil 表示插件没有界面。
+	UI *PluginManifestUI `json:"ui,omitempty"`
 }
 
 // PluginManifestServer 是清单声明的单个 MCP 服务（不含任何密钥值，只记录环境变量与请求头的键名）。

@@ -24,6 +24,7 @@ func Normalize(p *Plugin) syncwire.PluginManifest {
 		Categories:  sortedUnique(p.Agentre.Categories),
 		Homepage:    p.Homepage,
 		Placement:   p.Agentre.Placement,
+		UI:          p.Agentre.UI.Clone(),
 	}
 
 	if len(p.Servers) > 0 {
@@ -115,33 +116,12 @@ func sortedUnique(in []string) []string {
 	return slices.Compact(cp)
 }
 
-// ChangeKind 表示更新时需要用户重新确认的能力增量类别。
-type ChangeKind string
-
-const (
-	ChangePermissionAdded     ChangeKind = "permission_added"
-	ChangeServerChanged       ChangeKind = "server_changed"
-	ChangeDomainAdded         ChangeKind = "domain_added"
-	ChangeEventAdded          ChangeKind = "event_added"
-	ChangeEventBodyEnabled    ChangeKind = "event_body_enabled"
-	ChangeCallbackAdded       ChangeKind = "callback_added"
-	ChangeRequiredConfigAdded ChangeKind = "required_config_added"
-)
-
-// Change 描述新版本相对旧版本的一条需要重新确认的能力变化。
-type Change struct {
-	Kind   ChangeKind `json:"kind"`
-	Target string     `json:"target,omitempty"`
-	Old    string     `json:"old,omitempty"`
-	New    string     `json:"new,omitempty"`
-}
-
 // Diff 仅返回需要用户重新确认的新增或扩大能力，按固定类别和字典序输出；纯配置重排不产生差异。
-func Diff(oldM, newM syncwire.PluginManifest) []Change {
-	var changes []Change
+func Diff(oldM, newM syncwire.PluginManifest) []syncwire.PluginChange {
+	var changes []syncwire.PluginChange
 
 	for _, perm := range addedStrings(oldM.Permissions, newM.Permissions) {
-		changes = append(changes, Change{Kind: ChangePermissionAdded, Target: perm})
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangePermissionAdded, Target: perm})
 	}
 
 	oldServers := make(map[string]syncwire.PluginManifestServer, len(oldM.Servers))
@@ -153,16 +133,16 @@ func Diff(oldM, newM syncwire.PluginManifest) []Change {
 	for _, ns := range newServers {
 		osrv, existed := oldServers[ns.Name]
 		if !existed {
-			changes = append(changes, Change{
-				Kind:   ChangeServerChanged,
+			changes = append(changes, syncwire.PluginChange{
+				Kind:   syncwire.PluginChangeServerChanged,
 				Target: ns.Name,
 				New:    serverEndpointSummary(ns),
 			})
 			continue
 		}
 		if serverBehaviorChanged(osrv, ns) {
-			changes = append(changes, Change{
-				Kind:   ChangeServerChanged,
+			changes = append(changes, syncwire.PluginChange{
+				Kind:   syncwire.PluginChangeServerChanged,
 				Target: ns.Name,
 				Old:    serverEndpointSummary(osrv),
 				New:    serverEndpointSummary(ns),
@@ -171,19 +151,30 @@ func Diff(oldM, newM syncwire.PluginManifest) []Change {
 	}
 
 	for _, domain := range addedStrings(oldM.Domains, newM.Domains) {
-		changes = append(changes, Change{Kind: ChangeDomainAdded, Target: domain})
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeDomainAdded, Target: domain})
+	}
+
+	oldUI, newUI := manifestUI(oldM), manifestUI(newM)
+	for _, claim := range addedStrings(claimLabels(oldUI.Claims), claimLabels(newUI.Claims)) {
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeClaimAdded, Target: claim})
+	}
+	for _, action := range addedStrings(oldUI.Actions, newUI.Actions) {
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeActionAdded, Target: action})
+	}
+	for _, domain := range addedStrings(oldUI.Domains, newUI.Domains) {
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeUIDomainAdded, Target: domain})
 	}
 
 	for _, ev := range addedStrings(oldM.Events, newM.Events) {
-		changes = append(changes, Change{Kind: ChangeEventAdded, Target: ev})
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeEventAdded, Target: ev})
 	}
 
 	if !oldM.EventBody && newM.EventBody {
-		changes = append(changes, Change{Kind: ChangeEventBodyEnabled, Target: "event_body"})
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeEventBodyEnabled, Target: "event_body"})
 	}
 
 	for _, cb := range addedStrings(oldM.Callbacks, newM.Callbacks) {
-		changes = append(changes, Change{Kind: ChangeCallbackAdded, Target: cb})
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeCallbackAdded, Target: cb})
 	}
 
 	oldConfig := make(map[string]syncwire.PluginConfigItem, len(oldM.Config))
@@ -202,10 +193,26 @@ func Diff(oldM, newM syncwire.PluginManifest) []Change {
 	}
 	sort.Strings(addedRequired)
 	for _, key := range addedRequired {
-		changes = append(changes, Change{Kind: ChangeRequiredConfigAdded, Target: key})
+		changes = append(changes, syncwire.PluginChange{Kind: syncwire.PluginChangeRequiredConfigAdded, Target: key})
 	}
 
 	return changes
+}
+
+// manifestUI 取清单的界面部分；没有界面等同于什么都没有声明。
+func manifestUI(m syncwire.PluginManifest) syncwire.PluginManifestUI {
+	if m.UI == nil {
+		return syncwire.PluginManifestUI{}
+	}
+	return *m.UI
+}
+
+func claimLabels(claims []syncwire.PluginUIClaim) []string {
+	out := make([]string, 0, len(claims))
+	for _, c := range claims {
+		out = append(out, claimLabel(c))
+	}
+	return out
 }
 
 func addedStrings(oldList, newList []string) []string {
