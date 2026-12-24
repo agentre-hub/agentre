@@ -38,12 +38,14 @@ export interface BuildFrameHtmlOptions {
    * 界面插件档。与默认档的差别：带附带文件时放行 `blob:` 脚本；浏览器不提供点击判断时
    * 一律按没有点击处理；外层给每条消息标上可信的 `userActivated`；不注入 `window.ui`。
    */
-  surface?: { hasAssets: boolean };
+  surface?: { hasAssets: boolean; remoteImages?: boolean };
 }
 
 export interface SandboxCspOptions {
   /** 放行 `blob:` 脚本，供页面装载由宿主交给它的附带文件。 */
   blobScripts?: boolean;
+  /** 放行任意 https 网站的图片。 */
+  remoteImages?: boolean;
 }
 
 export interface BuiltFrameHtml {
@@ -88,7 +90,7 @@ export function validateAllowedDomains(domains?: readonly string[]): string[] {
 function buildCsp(
   frameSrc: string,
   domains: readonly string[] | undefined,
-  { blobScripts = false }: SandboxCspOptions,
+  { blobScripts = false, remoteImages = false }: SandboxCspOptions,
 ): string {
   const allowed = validateAllowedDomains(domains);
   const extra = allowed.length > 0 ? ` ${allowed.join(" ")}` : "";
@@ -98,7 +100,7 @@ function buildCsp(
     "default-src 'none'",
     `script-src 'unsafe-inline'${blobScripts ? " blob:" : ""}${extra}`,
     `style-src 'unsafe-inline'${extra}`,
-    `img-src data: blob:${extra}`,
+    `img-src data: blob:${remoteImages ? " https:" : extra}`,
     `font-src data:${extra}`,
     `connect-src ${connectSrc}`,
     "form-action 'none'",
@@ -506,7 +508,10 @@ export function buildFrameHtml(
   const title = options.title ?? "Agentre Sandbox";
   const allowedDomains = validateAllowedDomains(options.domains);
   const surface = options.surface;
-  const cspOptions = { blobScripts: surface?.hasAssets };
+  const cspOptions = {
+    blobScripts: surface?.hasAssets,
+    remoteImages: surface?.remoteImages,
+  };
   const outerCsp = buildOuterCsp(allowedDomains, cspOptions);
   const innerCsp = buildInnerCsp(allowedDomains, cspOptions);
   const theme = normalizeSandboxTheme(options.theme);

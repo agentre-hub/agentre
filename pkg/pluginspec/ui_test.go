@@ -77,7 +77,7 @@ func TestParsePlugin_GivenAUISection_ThenNormalizesItForEveryHost(t *testing.T) 
 			map[string]any{"placement": "tag", "name": "quill-2"},
 			map[string]any{"placement": "fence", "name": "SketchLang"},
 		},
-		"actions": []string{"open-link", "message", "message", "expand", "draft", "text"},
+		"actions": []string{"open-link", "message", "message", "expand", "draft", "text", "remote-images"},
 		"domains": []string{"Tiles.Example.com", "https://tiles.example.com:443", "https://api.example.com:8443"},
 	}))
 	p, ui := mustParseUI(t, dir)
@@ -93,7 +93,7 @@ func TestParsePlugin_GivenAUISection_ThenNormalizesItForEveryHost(t *testing.T) 
 			{Placement: "fence", Name: "sketchlang"},
 			{Placement: "tag", Name: "quill-2"},
 		},
-		Actions: []string{"draft", "expand", "message", "open-link", "text"},
+		Actions: []string{"draft", "expand", "message", "open-link", "remote-images", "text"},
 		Domains: []string{"https://api.example.com:8443", "https://tiles.example.com"},
 	}
 	if !reflect.DeepEqual(ui, want) {

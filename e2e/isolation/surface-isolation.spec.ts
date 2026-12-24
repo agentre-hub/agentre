@@ -5,8 +5,12 @@ import { startProbeServer } from "./probe-server";
 const innerFrame = (page: Page) =>
   page.frameLocator("iframe").frameLocator("#agentre-sandbox-inner");
 
-async function open(page: Page, probeOrigin: string, domain = "") {
-  const query = new URLSearchParams({ profile: "surface", probe: probeOrigin, domain });
+async function open(
+  page: Page,
+  probeOrigin: string,
+  extra: Record<string, string> = {},
+) {
+  const query = new URLSearchParams({ profile: "surface", probe: probeOrigin, ...extra });
   await page.goto(`/?${query}`);
   await expect(page.getByTestId("host-ready")).toHaveText("ready");
   return innerFrame(page);
@@ -78,9 +82,32 @@ test("Given a UI plugin with one declared domain, when it fetches, then only tha
       body: "answered",
     });
   });
-  const inner = await open(page, "http://127.0.0.1:9", "https://declared.example.test");
+  const inner = await open(page, "http://127.0.0.1:9", {
+    domain: "https://declared.example.test",
+  });
   await expect(inner.locator("#domain-result")).toHaveText("answered,blocked");
   expect(reached).toEqual(["declared.example.test"]);
+});
+
+test("Given a UI plugin, when it loads an image from a site it never declared, then it shows only with the remote-images action, and scripts and styles stay blocked", async ({
+  page,
+  context,
+}) => {
+  const reached: string[] = [];
+  await context.route("https://images.example.test/**", (route) => {
+    reached.push(new URL(route.request().url()).pathname);
+    return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+    });
+  });
+  const undeclared = await open(page, "http://127.0.0.1:9");
+  await expect(undeclared.locator("#image-result")).toHaveText("blocked,blocked,blocked");
+  expect(reached).toEqual([]);
+
+  const declared = await open(page, "http://127.0.0.1:9", { remoteImages: "1" });
+  await expect(declared.locator("#image-result")).toHaveText("loaded,blocked,blocked");
+  expect(reached).toEqual(["/a.svg"]);
 });
 
 test("Given a UI plugin, when it sends without a click, forges the click or sends twice from one click, then the host receives exactly one message", async ({

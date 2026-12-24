@@ -119,6 +119,23 @@ describe("surface profile CSP", () => {
     expect(buildFrameHtml("").outerCsp).toContain("connect-src 'none'");
   });
 
+  it("lets a page that declared it show images from any https site, and widens nothing else", () => {
+    const surface = { hasAssets: true };
+    const plain = buildFrameHtml("", { surface });
+    const built = buildFrameHtml("", {
+      surface: { ...surface, remoteImages: true },
+    });
+    for (const key of ["outerCsp", "innerCsp"] as const) {
+      expect(plain[key]).toContain("img-src data: blob:;");
+      expect(built[key]).toBe(
+        plain[key].replace(
+          "img-src data: blob:;",
+          "img-src data: blob: https:;",
+        ),
+      );
+    }
+  });
+
   it("keeps declared domains next to blob:", () => {
     const { innerCsp } = buildFrameHtml("", {
       domains: ["https://api.example.com", "http://bad.example.com"],

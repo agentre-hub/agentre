@@ -213,7 +213,7 @@ MCP servers are declared in `mcp.json` next to `plugin.json`, see [Calling the p
 | `entry` | Required. One `.html` file, up to 1 MiB |
 | `assets` | Other files the page may ask for: up to 10 MiB each and 20 MiB together, no duplicates |
 | `claims` | Required, at least one `{ "placement", "name" }`: what the plugin takes over |
-| `actions` | What the page may do: `message`, `open-link`, `call`, `expand`, `draft`, `text`. Anything not listed is refused. `call` needs an MCP server |
+| `actions` | What the page may do: `message`, `open-link`, `call`, `expand`, `draft`, `text`, `remote-images`. Anything not listed is refused. `call` needs an MCP server |
 | `domains` | `https` sites the page may contact: a host or origin, without a path or wildcard |
 | `requiredBySkills` | Names of the plugin's skills that make no sense without the interface |
 
@@ -317,10 +317,11 @@ A page is created when its content comes near the visible area and removed when 
 
 ## The sandbox
 
-The page runs in two nested frames without an origin of its own. It has no cookies or storage, cannot reach the Agentre page, the rest of the conversation or other plugins, cannot navigate, open windows, start workers or embed other sites, and has no network access except to `ui.domains`.
+The page runs in two nested frames without an origin of its own. It has no cookies or storage, cannot reach the Agentre page, the rest of the conversation or other plugins, cannot navigate, open windows, start workers or embed other sites, and has no network access except to `ui.domains` and, with the `remote-images` action, images.
 
 - Inline scripts and styles work. Images may be `data:` or `blob:` URLs, fonts `data:` URLs.
 - Scripts, styles, images, fonts and requests may also use the sites in `ui.domains`. The user sees these before installing.
+- With the `remote-images` action, images load from any `https` site; nothing else is widened. The user sees this before installing. An image address can carry the content to that site, so load an image from an address in the content only after the reader clicks it.
 - Put anything large in `assets`. A script from an asset is run through a `blob:` URL, which is allowed only for plugins that declare assets:
 
   ```js

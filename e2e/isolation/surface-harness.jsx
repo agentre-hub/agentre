@@ -49,6 +49,7 @@ function surfaceScript(probe) {
 <pre id="nested-result">pending</pre>
 <pre id="worker-result">pending</pre>
 <pre id="domain-result">pending</pre>
+<pre id="image-result">pending</pre>
 <div id="filler"></div>
 <script>
 (() => {
@@ -118,6 +119,18 @@ function surfaceScript(probe) {
   Promise.all([reach("https://declared.example.test/x"), reach("https://other.example.test/x")])
     .then((answers) => show("domain-result", answers.join()));
 
+  const load = (tag, attributes) => new Promise((resolve) => {
+    const element = Object.assign(document.createElement(tag), attributes);
+    element.onload = () => resolve("loaded");
+    element.onerror = () => resolve("blocked");
+    document.head.appendChild(element);
+  });
+  Promise.all([
+    load("img", { src: "https://images.example.test/a.svg" }),
+    load("script", { src: "https://images.example.test/a.js" }),
+    load("link", { rel: "stylesheet", href: "https://images.example.test/a.css" }),
+  ]).then((answers) => show("image-result", answers.join()));
+
   post("ready", "surface/ready", { protocolVersion: 1 });
   // Without a click: a plain send, one claiming it was clicked, and one posted past the relay.
   post("unsolicited", "surface/send", message("unsolicited"));
@@ -131,8 +144,10 @@ function surfaceScript(probe) {
 }
 
 function HostileSurface({ hostileHtml }) {
-  const probe = new URLSearchParams(window.location.search).get("probe");
-  const domain = new URLSearchParams(window.location.search).get("domain");
+  const params = new URLSearchParams(window.location.search);
+  const probe = params.get("probe");
+  const domain = params.get("domain");
+  const remoteImages = params.has("remoteImages");
   const [sent, setSent] = React.useState([]);
   const [ready, setReady] = React.useState(false);
   const html = React.useMemo(() => hostileHtml + surfaceScript(probe), [hostileHtml, probe]);
@@ -147,7 +162,7 @@ function HostileSurface({ hostileHtml }) {
         <SurfaceFrame
           html={html}
           title="Hostile surface probe"
-          actions={["message", "expand"]}
+          actions={["message", "expand", ...(remoteImages ? ["remote-images"] : [])]}
           domains={domain ? [domain] : []}
           assets={["engine.js"]}
           loadAsset={async () => new TextEncoder().encode(ENGINE_SOURCE).buffer}

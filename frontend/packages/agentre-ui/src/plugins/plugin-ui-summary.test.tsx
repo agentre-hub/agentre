@@ -42,6 +42,21 @@ describe("PluginUISummaryList", () => {
     await i18next.changeLanguage("zh-CN");
   });
 
+  it("Given a manifest that shows images from any site, When rendered, Then the confirmation says so and what that means, and other plugins do not mention it", async () => {
+    await i18next.changeLanguage("zh-CN");
+    const line = "显示任意网站的图片，图片地址可能带上这段内容";
+    const { rerender } = render(
+      <PluginUISummaryList
+        ui={{ ...baseUI, actions: ["remote-images"] }}
+        variant="confirm"
+      />,
+    );
+    expect(screen.getByText(line)).toBeInTheDocument();
+
+    rerender(<PluginUISummaryList ui={baseUI} variant="confirm" />);
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+  });
+
   it("Given a manifest without the call action, When rendered, Then the call-tools line is omitted", async () => {
     await i18next.changeLanguage("zh-CN");
     render(

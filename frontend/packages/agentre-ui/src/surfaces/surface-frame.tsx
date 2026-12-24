@@ -152,6 +152,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
   const {
     html,
     title,
+    actions,
     domains,
     assets,
     content,
@@ -249,6 +250,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
 
   const domainsKey = domains?.join("\n") ?? "";
   const hasAssets = Boolean(assets?.length);
+  const remoteImages = actions.includes("remote-images");
   // 只有页面本身或隔离策略变化才重建；主题、语言与标题的变化不能让用户填到一半的内容丢失。
   const srcDoc = React.useMemo(
     () =>
@@ -257,10 +259,10 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
         domains,
         lang: locale,
         title,
-        surface: { hasAssets },
+        surface: { hasAssets, remoteImages },
       }).outerHtml,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 见上；domains 用 domainsKey 做值比较
-    [html, domainsKey, hasAssets],
+    [html, domainsKey, hasAssets, remoteImages],
   );
 
   const notifyCallCount = React.useCallback(() => {

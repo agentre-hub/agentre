@@ -266,6 +266,14 @@ describe("SurfaceFrame input to the plugin page", () => {
     expect(loadAsset).toHaveBeenCalledTimes(2);
   });
 
+  it("shows images from any https site only when the plugin declared it", () => {
+    const allowed = "img-src data: blob: https:;";
+    expect(setup().iframe.getAttribute("srcdoc")).toContain(allowed);
+    expect(
+      setup({ actions: ["message"] }).iframe.getAttribute("srcdoc"),
+    ).not.toContain(allowed);
+  });
+
   it("reports a page that asks for a newer protocol and gives it no content", async () => {
     const onError = vi.fn();
     const onReady = vi.fn();
@@ -326,7 +334,10 @@ describe("SurfaceFrame requests from the plugin page", () => {
       ["surface/draft", { values: {} }],
       ["surface/text", { text: "plain" }],
     ];
-    expect(attempts).toHaveLength(SURFACE_ACTIONS.length);
+    // remote-images 不是请求，由页面策略放行。
+    expect(attempts).toHaveLength(
+      SURFACE_ACTIONS.filter((action) => action !== "remote-images").length,
+    );
     for (const [method, params] of attempts) {
       const answer = await page.request(method, params);
       expect([method, answer.reason]).toEqual([method, "action_not_declared"]);

@@ -38,6 +38,7 @@ export const SURFACE_ACTIONS = [
   "expand",
   "draft",
   "text",
+  "remote-images",
 ] as const;
 export type SurfaceAction = (typeof SURFACE_ACTIONS)[number];
 

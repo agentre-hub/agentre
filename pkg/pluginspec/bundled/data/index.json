@@ -3,8 +3,8 @@
     "key": "cards",
     "version": "0.1.0",
     "path": "cards",
-    "content_hash": "05798749f813908ae31076f93da2bdd9f836c97e3d0061441b3d5561696a163b",
-    "archive_sha256": "bcc728b64d87789b498e3168c826d2a13f2c66ccbc11afedbb4b1ed63a6bafc3",
+    "content_hash": "61d16b480b8482fb853e5256f6969d4522f506de4862a0d317882dc83a0e7e11",
+    "archive_sha256": "7aec793bef7515bc5d2bb281c155e9c8979db7bbc1fd21fd71415064b4ef9bbd",
     "files": [
       {
         "path": "THIRD_PARTY_LICENSES.txt",
@@ -18,8 +18,8 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "fa8bf351d4d1d54dcf1c9af983e7828d729bdb0be1dacd69e6f91c4713d4ba72",
-        "size": 1038
+        "sha256": "36eb4c6c2a96418d585913ba3fb1e770169d624f7e36cc29c58c65f83a34eec3",
+        "size": 1065
       },
       {
         "path": "skills/cards/SKILL.md",

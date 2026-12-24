@@ -42,6 +42,7 @@ export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
   const unsupported = ui.unsupportedPlacements ?? [];
   const sendsMessage = Boolean(ui.actions?.includes("message"));
   const callsTools = Boolean(ui.actions?.includes("call"));
+  const showsRemoteImages = Boolean(ui.actions?.includes("remote-images"));
   const domains = (ui.domains ?? []).map(formatDomainHost);
 
   const tagKey =
@@ -80,6 +81,11 @@ export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
   }
   if (callsTools) {
     items.push(<li key="action:call">{t("plugins.ui.callsTools")}</li>);
+  }
+  if (showsRemoteImages) {
+    items.push(
+      <li key="action:remote-images">{t("plugins.ui.showsRemoteImages")}</li>,
+    );
   }
   if (domains.length > 0) {
     items.push(

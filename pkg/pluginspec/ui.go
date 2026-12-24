@@ -32,6 +32,7 @@ var (
 		syncwire.PluginUIActionExpand,
 		syncwire.PluginUIActionDraft,
 		syncwire.PluginUIActionText,
+		syncwire.PluginUIActionRemoteImages,
 	}
 
 	// htmlElements 是标准网页标签（含已废弃、浏览器仍按原义处理的）。
