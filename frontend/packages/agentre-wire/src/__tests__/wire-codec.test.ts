@@ -406,6 +406,16 @@ describe("protobuf rpc envelope", () => {
       agents: 0,
       commands: 0,
     },
+    {
+      case: "sessionHintNotification",
+      conversationId: CONVERSATION_ID,
+      promptSuggestion: "跑一下测试",
+    },
+    {
+      case: "sessionHintNotification",
+      conversationId: CONVERSATION_ID,
+      title: "登录页白屏排查",
+    },
   ] as const)("given runtime notification $case, it stays typed", (body) => {
     const frame = { id: 0n, body };
     expect(ProtobufRpcCodec.decode(ProtobufRpcCodec.encode(frame))).toEqual(

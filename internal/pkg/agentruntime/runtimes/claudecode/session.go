@@ -84,8 +84,8 @@ type ccSessionHandle interface {
 	SessionEvents() <-chan claudecode.Event
 	// RenameSession 把会话标题写回 CLI。
 	RenameSession(ctx context.Context, title string) error
-	// GenerateSessionTitle 请 CLI 起一个短标题;persist=true 时 CLI 一并写进自己的 transcript。
-	GenerateSessionTitle(ctx context.Context, description string, persist bool) (string, error)
+	// GenerateSessionTitle 请 CLI 起一个短标题,只交回结果(写进 CLI 用 RenameSession)。
+	GenerateSessionTitle(ctx context.Context, description string) (string, error)
 	// Exited 在子进程退出(被回收)后关闭;nil 表示没有进程可等。
 	Exited() <-chan struct{}
 }
@@ -288,11 +288,11 @@ func (a *ccClientAdapter) RenameSession(ctx context.Context, title string) error
 	return a.sess.RenameSession(ctx, title)
 }
 
-func (a *ccClientAdapter) GenerateSessionTitle(ctx context.Context, description string, persist bool) (string, error) {
+func (a *ccClientAdapter) GenerateSessionTitle(ctx context.Context, description string) (string, error) {
 	if a.sess == nil {
 		return "", errors.New("agentruntime/runtimes/claudecode: session not opened")
 	}
-	return a.sess.GenerateSessionTitle(ctx, description, persist)
+	return a.sess.GenerateSessionTitle(ctx, description)
 }
 
 // RespondToControl 转发到底层 claudecode.Session。stdinMu 由 Session 内部保护,

@@ -105,6 +105,8 @@ func TestPairing_GivenAMethod_ThenItsResponseTypeFollowsTheNamingConvention(t *t
 		agentrewire.RpcMethod_RPC_METHOD_TERMINAL_CLOSE,
 		agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_PERMISSION_MODE,
 		agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL,
+		// 改名只报成败:名字以宿主为准,没有内容可答。
+		agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION,
 		agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK,
 		// 注入子会话事件只报成败:卡片找不到也是成功(桌面端不能因此让子会话失败)。
 		agentrewire.RpcMethod_RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS,

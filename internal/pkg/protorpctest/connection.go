@@ -87,7 +87,7 @@ func WrapConnection(legacy legacyTestPort) *protobufTestConnection {
 	})
 	clientConn := protorpc.NewConn(clientPipe, protorpc.NewRegistry())
 	serverConn := protorpc.NewConn(serverPipe, registry)
-	for _, method := range []string{wire.NotifyEvent, wire.NotifyRunResultDone, wire.NotifyAutonomousTurnStarted, wire.NotifyAutonomousTurnEvent, wire.NotifyAutonomousTurnDone, wire.NotifyTurnStarted, wire.NotifyBackgroundWork} {
+	for _, method := range []string{wire.NotifyEvent, wire.NotifyRunResultDone, wire.NotifyAutonomousTurnStarted, wire.NotifyAutonomousTurnEvent, wire.NotifyAutonomousTurnDone, wire.NotifyTurnStarted, wire.NotifyBackgroundWork, wire.NotifySessionHint} {
 		name := method
 		legacy.Handle(name, func(_ context.Context, raw json.RawMessage) (any, error) {
 			value, err := wire.DecodeNotificationParams(name, raw)
@@ -224,6 +224,21 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	}, func(ctx context.Context, req *agentrewire.RuntimeSetPermissionModeRequest) (*agentrewire.Empty, error) {
 		err := legacy.Call(ctx, wire.MethodSetPermissionMode, wire.SetPermissionModeParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), Mode: req.GetMode()}, &wire.OK{})
 		return &agentrewire.Empty{}, testRPCError(err)
+	})
+	// 这两条没有手写的 JSON 参数结构:脚本直接看到 Protobuf 请求。
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION), func() *agentrewire.RuntimeRenameSessionRequest {
+		return &agentrewire.RuntimeRenameSessionRequest{}
+	}, func(ctx context.Context, req *agentrewire.RuntimeRenameSessionRequest) (*agentrewire.Empty, error) {
+		return &agentrewire.Empty{}, testRPCError(legacy.Call(ctx, wire.MethodRenameSession, req, &wire.OK{}))
+	})
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE), func() *agentrewire.RuntimeGenerateSessionTitleRequest {
+		return &agentrewire.RuntimeGenerateSessionTitleRequest{}
+	}, func(ctx context.Context, req *agentrewire.RuntimeGenerateSessionTitleRequest) (*agentrewire.RuntimeGenerateSessionTitleResponse, error) {
+		out := &agentrewire.RuntimeGenerateSessionTitleResponse{}
+		if err := legacy.Call(ctx, wire.MethodGenerateSessionTitle, req, out); err != nil {
+			return nil, testRPCError(err)
+		}
+		return out, nil
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_ANSWER), func() *agentrewire.RuntimeSubmitAnswerRequest { return &agentrewire.RuntimeSubmitAnswerRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeSubmitAnswerRequest) (*agentrewire.PeerSessionControlResponse, error) {
 		var out wire.PeerSessionControlResult

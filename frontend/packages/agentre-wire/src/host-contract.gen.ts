@@ -150,6 +150,8 @@ export const agentredAnsweredMethods: readonly string[] = [
   "skillsList",
   "cliProbe",
   "runtimeSetCLIModel",
+  "runtimeRenameSession",
+  "runtimeGenerateSessionTitle",
   "runtimeStopBackgroundTask",
   "runtimeGoalGet",
   "runtimeGoalSet",

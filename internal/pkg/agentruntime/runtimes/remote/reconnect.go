@@ -915,6 +915,7 @@ func (r *Runtime) failAllSessions() {
 	// 在飞的那轮 events 也 close 并带上同一个终止理由,driveAutonomousTurn 才能把它
 	// 落成终态而不是「正常跑完」。见 autoturn.go。
 	r.closeAllAutoSessions(ErrDaemonDisconnected)
+	r.closeAllSessionHints()
 	// 执行端的状态从此无从得知,不能一直显示「运行中」;它重新上线时由补齐再接回来。
 	for _, sid := range r.sessionsWithBackgroundWork() {
 		r.setBackgroundWork(sid, bgwork.Counts{})
@@ -944,6 +945,7 @@ func (r *Runtime) failSession(sid int64) {
 	if auto != nil {
 		closeAutoSession(auto, ErrRunInterrupted)
 	}
+	r.closeSessionHints(sid)
 	r.setBackgroundWork(sid, bgwork.Counts{})
 	r.setSessionConnState(sid, SessionConnState{State: ConnStateLost})
 }

@@ -95,6 +95,7 @@ final class GoldenVectorTests: XCTestCase {
         try checkRuntimeEventUnsetOneof()
         try checkRpcNotificationAutonomousTurnStarted()
         try checkRpcNotificationBackgroundWork()
+        try checkRpcNotificationSessionHint()
         try checkRpcFrameRequest()
         try checkRpcFrameError()
         try checkRpcFrameUnsetBody()
@@ -440,6 +441,16 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual(notification.conversationID, "00000000-0000-7000-8000-000000000042")
             XCTAssertEqual(notification.work.agents, 2)
             XCTAssertEqual(notification.work.commands, 1)
+        }
+    }
+
+    private func checkRpcNotificationSessionHint() throws {
+        try roundTrip("rpc-notification-session-hint", Agentre_Wire_RpcNotification.self) {
+            guard case .sessionHint(let notification)? = $0.payload else {
+                return XCTFail("应是 sessionHint,实得 \(String(describing: $0.payload))")
+            }
+            XCTAssertEqual(notification.conversationID, "00000000-0000-7000-8000-000000000042")
+            XCTAssertEqual(notification.hint, .promptSuggestion("跑一下测试"))
         }
     }
 

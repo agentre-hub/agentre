@@ -149,6 +149,47 @@ func TestRename_PersistsCustomSourceEmitsEventAndSyncsRuntime(t *testing.T) {
 	assert.True(t, sawTitle, "Rename should emit StreamSessionTitle")
 }
 
+// expectFirstExchange 让会话 12 的转录里有首轮的一问一答。
+func expectFirstExchange(t *testing.T, m *chatMocks, question, answer string) {
+	t.Helper()
+	texts := map[int64]string{1: question, 2: answer}
+	m.message.EXPECT().ListMeta(gomock.Any(), int64(12)).Return([]*chat_entity.Message{
+		{ID: 1, SessionID: 12, Role: "user", Seq: 1},
+		{ID: 2, SessionID: 12, Role: "assistant", Seq: 2},
+	}, nil)
+	m.message.EXPECT().FillBlocksByType(gomock.Any(), gomock.Any(), []string{"text"}).
+		DoAndReturn(func(_ context.Context, picked []*chat_entity.Message, _ []string) error {
+			for _, msg := range picked {
+				require.NoError(t, msg.SetBlocks([]blocks.ContentBlock{blocks.TextBlock{Text: texts[msg.ID]}}))
+			}
+			return nil
+		})
+}
+
+// Given 首条消息只有几个字(CLI 对这么短的描述直接回空标题) When 首轮跑完自动起标题
+// Then 交给 CLI 的是首轮的一问一答,不是那几个字。
+func TestAutoGenerateTitle_ShortFirstMessage_DescribesTheWholeFirstExchange(t *testing.T) {
+	m := setupChatTest(t)
+	rt := &fakeHintsRuntime{canGen: true, genTitle: "登录页白屏排查", renameCh: make(chan agentruntime.RenameSessionRequest, 1)}
+	m.session.EXPECT().Find(gomock.Any(), int64(12)).
+		Return(&chat_entity.Session{ID: 12, TitleSource: chat_entity.TitleSourceInitial}, nil)
+	expectFirstExchange(t, m, "看看", "登录页白屏是因为脚本加载失败")
+	m.session.EXPECT().
+		UpdateTitle(gomock.Any(), int64(12), "登录页白屏排查", chat_entity.TitleSourceAuto, true).
+		Return(true, nil)
+
+	chat_svc.RunAutoGenerateTitleForTest(context.Background(), m.svc,
+		&chat_entity.Session{ID: 12, Title: "看看", TitleSource: chat_entity.TitleSourceInitial}, rt)
+
+	assert.Equal(t, "User: 看看\nAssistant: 登录页白屏是因为脚本加载失败", rt.genReq.Description)
+	select {
+	case req := <-rt.renameCh:
+		assert.Equal(t, agentruntime.RenameSessionRequest{SessionID: 12, Title: "登录页白屏排查"}, req)
+	default:
+		t.Fatal("新标题没有写回 CLI")
+	}
+}
+
 func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 	t.Run("updates and emits when not custom-locked", func(t *testing.T) {
 		m := setupChatTest(t)
@@ -156,6 +197,7 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 
 		m.session.EXPECT().Find(gomock.Any(), int64(12)).
 			Return(&chat_entity.Session{ID: 12, TitleSource: chat_entity.TitleSourceInitial}, nil)
+		expectFirstExchange(t, m, "very long first user message", "answer")
 		m.session.EXPECT().
 			UpdateTitle(gomock.Any(), int64(12), "Refined AI Title", chat_entity.TitleSourceAuto, true).
 			Return(true, nil)
@@ -164,7 +206,7 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 			ID:          12,
 			Title:       "very long first user message",
 			TitleSource: chat_entity.TitleSourceInitial,
-		}, rt, "very long first user message")
+		}, rt)
 
 		var sawTitle bool
 		for _, ev := range m.events {
@@ -176,7 +218,6 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 			}
 		}
 		assert.True(t, sawTitle)
-		assert.True(t, rt.genReq.Persist)
 	})
 
 	t.Run("does not ask the CLI for a title when the user renamed during the first turn", func(t *testing.T) {
@@ -189,17 +230,18 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 		// 手里这份是开轮时读的旧值,还没有用户改名的痕迹。
 		chat_svc.RunAutoGenerateTitleForTest(context.Background(), m.svc, &chat_entity.Session{
 			ID: 12, Title: "initial", TitleSource: chat_entity.TitleSourceInitial,
-		}, rt, "first message")
+		}, rt)
 
 		assert.Zero(t, rt.genReq.SessionID, "生成会让 CLI 改掉它自己的标题,已经改过名就不该去问")
 	})
 
 	t.Run("does not overwrite or emit when DB row is custom-locked", func(t *testing.T) {
 		m := setupChatTest(t)
-		rt := &fakeHintsRuntime{canGen: true, genTitle: "Should Not Win"}
+		rt := &fakeHintsRuntime{canGen: true, genTitle: "Should Not Win", renameCh: make(chan agentruntime.RenameSessionRequest, 1)}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(12)).
 			Return(&chat_entity.Session{ID: 12, TitleSource: chat_entity.TitleSourceInitial}, nil)
+		expectFirstExchange(t, m, "first message", "answer")
 		m.session.EXPECT().
 			UpdateTitle(gomock.Any(), int64(12), "Should Not Win", chat_entity.TitleSourceAuto, true).
 			Return(false, nil)
@@ -208,13 +250,14 @@ func TestAutoGenerateTitle_RespectsCustomLock(t *testing.T) {
 			ID:          12,
 			Title:       "initial",
 			TitleSource: chat_entity.TitleSourceInitial,
-		}, rt, "first message")
+		}, rt)
 
 		for _, ev := range m.events {
 			if p, ok := ev.Payload.(chat_svc.ChatStreamEvent); ok && p.Kind == chat_svc.StreamSessionTitle {
 				t.Fatalf("unexpected StreamSessionTitle when custom-locked: %+v", p)
 			}
 		}
+		assert.Empty(t, rt.renameCh, "没用上的标题不能写回 CLI,盖掉用户刚起的名字")
 	})
 }
 
@@ -263,8 +306,7 @@ func TestGenerateTitle_ExplicitTriggerOverridesCustomAndReturnsTitle(t *testing.
 	assert.Equal(t, "Fresh Native Title", resp.Title)
 	// 给 CLI 的是对话摘录（首条提问 + 最近一问一答），不是旧标题：太短的描述 CLI 直接回空标题。
 	assert.Equal(t, "User: 问 @Scout 登录\nUser: 重试按钮\nAssistant: 已加上", rt.genReq.Description)
-	// 用户改过名后，persist=true 时 CLI 原样交回旧名字；只要结果，再把新标题写回 CLI。
-	assert.False(t, rt.genReq.Persist)
+	// 起标题只交回结果，新标题要写回 CLI。
 	select {
 	case req := <-rt.renameCh:
 		assert.Equal(t, agentruntime.RenameSessionRequest{SessionID: 8, Title: "Fresh Native Title"}, req)

@@ -60,6 +60,20 @@ func TestWireNotificationToProtoDirectlyConvertsTypedValues(t *testing.T) {
 		require.Equal(t, wire.NotifyBackgroundWork, method)
 		require.Equal(t, sent, got)
 	}
+	// 会话提示同样是实时状态;两种提示各自原样过线。
+	for _, sent := range []*wire.SessionHintFrame{
+		{ConversationID: convID(42), PromptSuggestion: "跑一下测试"},
+		{ConversationID: convID(42), Title: "登录页白屏排查"},
+	} {
+		n, err := WireNotificationToProto(wire.NotifySessionHint, sent)
+		require.NoError(t, err)
+		require.Equal(t, convID(42), NotificationConversationID(n))
+		require.Zero(t, NotificationSeq(n))
+		method, got, err := ProtoNotificationToWire(n)
+		require.NoError(t, err)
+		require.Equal(t, wire.NotifySessionHint, method)
+		require.Equal(t, sent, got)
+	}
 	_, err := WireNotificationToProto(wire.NotifyEvent, json.RawMessage(`{}`))
 	require.ErrorContains(t, err, "参数类型")
 }
@@ -89,6 +103,7 @@ func TestNotificationMethodNamesEveryDurableKind(t *testing.T) {
 		{wire.NotifyAutonomousTurnEvent, &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_AutonomousTurnEvent{AutonomousTurnEvent: &agentrewire.RuntimeEventNotification{}}}},
 		{wire.NotifyAutonomousTurnDone, &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_AutonomousTurnDone{AutonomousTurnDone: &agentrewire.RunResultDoneNotification{}}}},
 		{wire.NotifyBackgroundWork, &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_BackgroundWork{BackgroundWork: &agentrewire.BackgroundWorkNotification{}}}},
+		{wire.NotifySessionHint, &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_SessionHint{SessionHint: &agentrewire.SessionHintNotification{}}}},
 	}
 	for _, tc := range cases {
 		require.Equal(t, tc.want, NotificationMethod(tc.notification))

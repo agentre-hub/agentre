@@ -15,13 +15,12 @@ import (
 
 type fakeHintSession struct {
 	ccSessionHandle
-	events     chan claudecode.Event
-	renamedTo  string
-	renameErr  error
-	genDesc    string
-	genPersist bool
-	genTitle   string
-	genErr     error
+	events    chan claudecode.Event
+	renamedTo string
+	renameErr error
+	genDesc   string
+	genTitle  string
+	genErr    error
 }
 
 func (f *fakeHintSession) SessionEvents() <-chan claudecode.Event { return f.events }
@@ -29,9 +28,8 @@ func (f *fakeHintSession) RenameSession(_ context.Context, title string) error {
 	f.renamedTo = title
 	return f.renameErr
 }
-func (f *fakeHintSession) GenerateSessionTitle(_ context.Context, description string, persist bool) (string, error) {
+func (f *fakeHintSession) GenerateSessionTitle(_ context.Context, description string) (string, error) {
 	f.genDesc = description
-	f.genPersist = persist
 	return f.genTitle, f.genErr
 }
 
@@ -74,12 +72,10 @@ func TestRuntime_SessionHintsAndTitleControls(t *testing.T) {
 	title, err := r.GenerateSessionTitle(context.Background(), agentruntime.GenerateTitleRequest{
 		SessionID:   42,
 		Description: "Investigate native protocols",
-		Persist:     true,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "Auto Title", title)
 	assert.Equal(t, "Investigate native protocols", fake.genDesc)
-	assert.True(t, fake.genPersist)
 
 	// 进程不在时用公共 sentinel 报出，chat_svc 据此给用户可操作的提示。
 	_, err = r.GenerateSessionTitle(context.Background(), agentruntime.GenerateTitleRequest{SessionID: 999})

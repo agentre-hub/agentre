@@ -138,6 +138,10 @@ type Runtime struct {
 	workMu sync.Mutex
 	works  map[int64]*remoteWork
 
+	// hints 是有人订阅的会话提示流,见 session_hints.go。
+	hintsMu sync.Mutex
+	hints   map[int64]*orderedpipe.Pipe[agentruntime.SessionHint]
+
 	// previewSink 是预览帧的呈现出口(即时呈现用,不进转录)。nil = 预览帧就地丢弃,
 	// 见 PreviewSink。只在构造时写,之后只读。
 	previewSink PreviewSink
@@ -278,6 +282,7 @@ var notifyHandlers = map[string]notifyHandler{
 	wire.NotifyAutonomousTurnDone:    (*Runtime).handleAutonomousTurnDone,
 	wire.NotifyTurnStarted:           (*Runtime).handleTurnStarted,
 	wire.NotifyBackgroundWork:        (*Runtime).handleBackgroundWork,
+	wire.NotifySessionHint:           (*Runtime).handleSessionHint,
 }
 
 // handleTurnStarted 收下「客户端要的这一轮开始了」,不做任何事。

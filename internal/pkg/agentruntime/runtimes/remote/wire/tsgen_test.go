@@ -172,6 +172,7 @@ func tsRootTypes() []reflect.Type {
 		reflect.TypeOf(TurnStartedFrame{}),
 		reflect.TypeOf(BackgroundWork{}),
 		reflect.TypeOf(BackgroundWorkFrame{}),
+		reflect.TypeOf(SessionHintFrame{}),
 		reflect.TypeOf(UsageWire{}),
 	}
 }
@@ -200,6 +201,8 @@ func tsConstDecls() []tsConstDecl {
 		{"MethodSetPermissionMode", MethodSetPermissionMode},
 		{"MethodSetCLIModel", MethodSetCLIModel},
 		{"MethodSetSessionCLIModel", MethodSetSessionCLIModel},
+		{"MethodRenameSession", MethodRenameSession},
+		{"MethodGenerateSessionTitle", MethodGenerateSessionTitle},
 		{"MethodSetModelTarget", MethodSetModelTarget},
 		{"MethodSetSessionReasoningEffort", MethodSetSessionReasoningEffort},
 		{"MethodSubmitAnswer", MethodSubmitAnswer},
@@ -226,6 +229,7 @@ func tsConstDecls() []tsConstDecl {
 		{"NotifyAutonomousTurnStarted", NotifyAutonomousTurnStarted},
 		{"NotifyTurnStarted", NotifyTurnStarted},
 		{"NotifyBackgroundWork", NotifyBackgroundWork},
+		{"NotifySessionHint", NotifySessionHint},
 		{"NotifyAutonomousTurnEvent", NotifyAutonomousTurnEvent},
 		{"NotifyAutonomousTurnDone", NotifyAutonomousTurnDone},
 		{"SessionLifecycleRunning", SessionLifecycleRunning},
@@ -378,6 +382,8 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT, "setSessionReasoningEffort"},
 		{agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL, "setSessionCLIModel"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, "runtimeSetCLIModel"},
+		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION, "runtimeRenameSession"},
+		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE, "runtimeGenerateSessionTitle"},
 		{agentrewire.RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP, ""},
 		{agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP, ""},
 

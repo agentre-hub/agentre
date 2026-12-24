@@ -97,7 +97,6 @@ type SessionTitleSyncer interface {
 type GenerateTitleRequest struct {
 	SessionID   int64
 	Description string
-	Persist     bool
 }
 
 // SessionTitleGenerator 调用底层 CLI 原生能力为会话生成短标题。

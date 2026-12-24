@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.11.0";
+option (agentre.wire.protocol_version) = "0.12.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -152,6 +152,8 @@ enum RpcMethod {
   RPC_METHOD_WORKSPACE_FS_GIT_MERGE = 105;
   RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE = 106;
   RPC_METHOD_USAGE_ROLLUP = 107;
+  RPC_METHOD_RUNTIME_RENAME_SESSION = 108;
+  RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE = 109;
 }
 
 message WireFrame {
@@ -187,6 +189,7 @@ message RpcNotification {
     PortForwardClosedNotification port_forward_closed = 11;
     PortForwardRevokedNotification port_forward_revoked = 12;
     BackgroundWorkNotification background_work = 13;
+    SessionHintNotification session_hint = 14;
   }
 }
 
@@ -715,6 +718,20 @@ message BackgroundWorkNotification {
   BackgroundWork work = 2;
 }
 
+// SessionHintNotification forwards what a session's CLI reports between turns.
+// It is live state, not transcript: it has no seq and is not replayed by
+// session.pull, and a lost one is simply gone.
+message SessionHintNotification {
+  string conversation_id = 1;
+  oneof hint {
+    // prompt_suggestion is the CLI's guess at the user's next message.
+    string prompt_suggestion = 2;
+    // title is the session name the CLI now shows, including one written by
+    // runtime.renameSession.
+    string title = 3;
+  }
+}
+
 // ActivityRollup is the counts-only channel behind the account's activity
 // statistics. The peer answers with day x dimension counts and nothing else:
 // no titles, no paths, no cwd, no conversation content. That boundary is the
@@ -1067,6 +1084,21 @@ message RuntimeSetCLIModelRequest {
   string peer_fingerprint = 2;
   string value = 3;
 }
+// Renames the session in the CLI process that is still alive for it. NO_ACTIVE_TURN
+// means there is no such process.
+message RuntimeRenameSessionRequest {
+  string conversation_id = 1;
+  string peer_fingerprint = 2;
+  string title = 3;
+}
+// Asks that CLI process for a short title. It only answers: storing the title as the
+// CLI's own session name is runtime.renameSession.
+message RuntimeGenerateSessionTitleRequest {
+  string conversation_id = 1;
+  string peer_fingerprint = 2;
+  string description = 3;
+}
+message RuntimeGenerateSessionTitleResponse { string title = 1; }
 message RuntimeSubmitAnswerRequest {
   string conversation_id = 1;
   string peer_fingerprint = 2;

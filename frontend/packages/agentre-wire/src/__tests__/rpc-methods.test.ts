@@ -51,6 +51,8 @@ describe("typed protobuf RPC methods", () => {
       81,
       82,
       ...Array.from({ length: 24 }, (_, index) => index + 83),
+      108,
+      109,
     ]);
   });
 

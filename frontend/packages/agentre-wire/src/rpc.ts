@@ -33,6 +33,7 @@ import {
   AutonomousTurnStartedNotificationSchema,
   TurnStartedNotificationSchema,
   BackgroundWorkNotificationSchema,
+  SessionHintNotificationSchema,
 } from "./gen/agentre/wire/wire_pb";
 
 export interface RuntimeEventNotificationFrame {
@@ -227,6 +228,13 @@ export interface BackgroundWorkNotificationFrame {
   agents: number;
   commands: number;
 }
+/** CLI 在轮次之间报出的提示，恰有一格非空。没有 seq，不补发。 */
+export interface SessionHintNotificationFrame {
+  case: "sessionHintNotification";
+  conversationId: string;
+  promptSuggestion?: string;
+  title?: string;
+}
 export type RpcNotificationBody =
   | RuntimeEventNotificationFrame
   | RunResultDoneNotificationFrame
@@ -234,7 +242,8 @@ export type RpcNotificationBody =
   | AutonomousTurnEventNotificationFrame
   | AutonomousTurnDoneNotificationFrame
   | TurnStartedNotificationFrame
-  | BackgroundWorkNotificationFrame;
+  | BackgroundWorkNotificationFrame
+  | SessionHintNotificationFrame;
 
 export type ProtobufRpcFrame =
   | RpcNotificationFrame
@@ -684,6 +693,23 @@ function encodeNotification(value: RpcNotificationBody) {
       },
     });
   }
+  if (value.case === "sessionHintNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "sessionHint",
+        value: create(SessionHintNotificationSchema, {
+          conversationId: value.conversationId,
+          hint:
+            value.title !== undefined
+              ? { case: "title", value: value.title }
+              : {
+                  case: "promptSuggestion",
+                  value: value.promptSuggestion ?? "",
+                },
+        }),
+      },
+    });
+  }
   if (value.case === "backgroundWorkNotification") {
     return create(RpcNotificationSchema, {
       payload: {
@@ -771,6 +797,14 @@ function decodeNotification(
       seq: safeNumber(v.seq, "seq"),
     };
   }
+  if (value.payload.case === "sessionHint") {
+    const { conversationId, hint } = value.payload.value;
+    return {
+      case: "sessionHintNotification",
+      conversationId,
+      ...(hint.case === undefined ? {} : { [hint.case]: hint.value }),
+    };
+  }
   if (value.payload.case === "backgroundWork") {
     const v = value.payload.value;
     return {
@@ -830,6 +864,7 @@ export const ProtobufRpcCodec = {
       frame.body.case === "autonomousTurnStartedNotification" ||
       frame.body.case === "turnStartedNotification" ||
       frame.body.case === "backgroundWorkNotification" ||
+      frame.body.case === "sessionHintNotification" ||
       frame.body.case === "autonomousTurnEventNotification" ||
       frame.body.case === "autonomousTurnDoneNotification"
     ) {

@@ -229,6 +229,14 @@ var RuntimeRun = Define[*agentrewire.RuntimeRunRequest](agentrewire.RpcMethod_RP
 var RuntimeSetCLIModel = Define[*agentrewire.RuntimeSetCLIModelRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL,
 	func() *agentrewire.Empty { return &agentrewire.Empty{} })
 
+var RuntimeRenameSession = Define[*agentrewire.RuntimeRenameSessionRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION,
+	func() *agentrewire.Empty { return &agentrewire.Empty{} })
+
+var RuntimeGenerateSessionTitle = Define[*agentrewire.RuntimeGenerateSessionTitleRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE,
+	func() *agentrewire.RuntimeGenerateSessionTitleResponse {
+		return &agentrewire.RuntimeGenerateSessionTitleResponse{}
+	})
+
 var SetSessionCLIModel = Define[*agentrewire.SetSessionCLIModelRequest](agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL,
 	func() *agentrewire.SetSessionCLIModelResponse { return &agentrewire.SetSessionCLIModelResponse{} })
 
