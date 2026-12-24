@@ -9,7 +9,7 @@ require (
 	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
 	github.com/agentre-hub/agentre/pkg/usagekit v0.0.0
 	github.com/agentre-hub/agentre/pkg/wire v0.0.0
-	github.com/cago-frame/agents v0.0.0-20261223073410-0a15fc173d72
+	github.com/cago-frame/agents v0.0.0-20261224014252-fd69f6426218
 	github.com/cago-frame/cago v0.0.0-20260609091633-ba2f550b2729
 	github.com/coder/acp-go-sdk v0.13.5
 	github.com/creack/pty v1.1.21
