@@ -257,9 +257,13 @@ func (c *wireCall) acknowledge() {
 	if _, ended := c.Outcome(); !due || ended {
 		return
 	}
-	_ = c.link.conn.Notify(&agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_PluginCallAck{
-		PluginCallAck: &agentrewire.PluginCallAckNotification{CallId: c.id, Bytes: progress.Bytes, Messages: progress.Messages},
-	}})
+	_ = c.link.conn.Notify(callAckNotification(c.id, progress))
+}
+
+func callAckNotification(id string, progress flowstream.Progress) *agentrewire.RpcNotification {
+	return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_PluginCallAck{
+		PluginCallAck: &agentrewire.PluginCallAckNotification{CallId: id, Bytes: progress.Bytes, Messages: progress.Messages},
+	}}
 }
 
 func (c *wireCall) Send(ctx context.Context, msg plugingate.CallMessage) error {

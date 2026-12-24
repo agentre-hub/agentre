@@ -516,6 +516,45 @@ func TestRemoteCall_GivenTheConnectionDropsDuringAnOrdinaryCall_ThenTheOutcomeIs
 	assert.Equal(t, "run", d.waitNote(t, "runs-w"), "结果未知的不重试")
 }
 
+// bouncePipe 像中继那样对待已经掉线的设备：不主动通知，只在再往那边发一帧时才关掉这条通道。
+type bouncePipe struct {
+	*memPipe
+	gone *atomic.Bool
+}
+
+func (p bouncePipe) WriteFrame(b []byte) error {
+	if p.gone.Load() {
+		return p.Close()
+	}
+	return p.memPipe.WriteFrame(b)
+}
+
+// 经中继时设备掉线没有任何通知，等结果的一方又一帧都不发：不主动探一下就会一直等下去。
+func TestRemoteCall_GivenTheDeviceVanishesBehindTheRelay_ThenAQuietCallStillEnds(t *testing.T) {
+	d := newCallDevice(t, "box")
+	var gone atomic.Bool
+	client := pluginrpc.NewDeviceClient(pluginrpc.DialerFunc(func(context.Context, string) (pluginrpc.ConnLease, error) {
+		near, far := memPipePair()
+		serving := protorpc.NewConn(far, d.registry.Clone())
+		serving.SetAuth(protorpc.AuthState{Authenticated: true, Kind: "relay_client"})
+		calling := protorpc.NewConn(bouncePipe{near, &gone}, protorpc.NewRegistry())
+		go serving.Serve(context.Background())
+		go calling.Serve(context.Background())
+		return pluginrpc.ConnLease{Caller: wirecall.On(calling), Release: func() { _ = calling.Close() }}, nil
+	}))
+	client.SetCallProbe(20 * time.Millisecond)
+
+	call := openRemote(t, client, "box", callRequest("plain", pluginhosttest.CallArgs{Mode: "wait", Key: "w"}))
+	d.waitNote(t, "runs-w")
+	time.Sleep(100 * time.Millisecond)
+	_, ended := call.Outcome()
+	require.False(t, ended, "设备在线时探活不影响调用")
+
+	gone.Store(true)
+	_, end := drainRemote(t, call)
+	assert.Equal(t, plugingate.CallOutcomeUnknown, end.Reason)
+}
+
 // 打开请求已经发出、应答之前断线：插件可能已经执行。
 func TestRemoteCall_GivenTheConnectionDropsBeforeTheAnswer_ThenTheOutcomeIsUnknown(t *testing.T) {
 	d := newCallDevice(t, "box")

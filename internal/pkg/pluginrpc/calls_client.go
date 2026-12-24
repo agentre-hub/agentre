@@ -1,6 +1,7 @@
 package pluginrpc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/flowstream"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
@@ -21,11 +23,15 @@ import (
 // 刚写出的结束要先被对方读到，随即断开会让对方以为是连接中断。
 const callConnLinger = 30 * time.Second
 
+// callProbeInterval 是有调用在等的时候探活的间隔，与浏览器一侧相同。
+const callProbeInterval = 5 * time.Second
+
 // callClients 让发往同一台设备的调用共用一条连接。
 type callClients struct {
 	mu       sync.Mutex
 	byDevice map[string]*callClient
 	linger   time.Duration // 0 用 callConnLinger
+	probe    time.Duration // 0 用 callProbeInterval
 }
 
 type callClient struct {
@@ -112,6 +118,7 @@ func (d *DeviceClient) shareCallClient(fingerprint string, fresh *ConnLease) (cl
 			d.calls.byDevice = make(map[string]*callClient)
 		}
 		d.calls.byDevice[fingerprint] = client
+		go client.link.probe(cmp.Or(d.calls.probe, callProbeInterval))
 	}
 	client.refs++
 	if client.idle != nil {
@@ -128,10 +135,7 @@ func (d *DeviceClient) releaseCallClient(fingerprint string, client *callClient)
 	if client.refs > 0 {
 		return
 	}
-	linger := callConnLinger
-	if d.calls.linger > 0 {
-		linger = d.calls.linger
-	}
+	linger := cmp.Or(d.calls.linger, callConnLinger)
 	if !client.alive() {
 		linger = 0
 	}
@@ -150,6 +154,36 @@ func (d *DeviceClient) releaseCallClient(fingerprint string, client *callClient)
 		}
 	})
 	client.idle = timer
+}
+
+// probe 在有调用等着的时候定期往对方发一帧，直到这条连接不再使用。
+//
+// 经中继时，对方设备掉线只有在这一侧发出一帧、被退回时才看得出来，而等结果的调用一帧都不发，
+// 又没有执行超时。确认是累计的，报 0 不推进任何进度。
+func (l *callLink) probe(every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-l.conn.Done():
+			return
+		case <-l.stop:
+			return
+		case <-ticker.C:
+			if id := l.anyCallID(); id != "" {
+				_ = l.conn.Notify(callAckNotification(id, flowstream.Progress{}))
+			}
+		}
+	}
+}
+
+func (l *callLink) anyCallID() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id := range l.calls {
+		return id
+	}
+	return ""
 }
 
 // open 打开一次调用；release 在这次调用不再使用连接时恰好执行一次。
