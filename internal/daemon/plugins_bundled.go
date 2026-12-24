@@ -6,9 +6,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
-	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -27,14 +25,6 @@ func (dp *daemonPlugins) bundledFiles(sp syncwire.SnapshotPlugin, wantSame bool)
 		return pluginstore.Fetched{}, false
 	}
 	return fetched, true
-}
-
-// standInDefinition 把 def 换成附带的那个版本，名字与配置照旧。
-func standInDefinition(def pluginhost.Definition, fetched pluginstore.Fetched) pluginhost.Definition {
-	manifest := pluginspec.Normalize(fetched.Plugin)
-	def.Version, def.Dir, def.Plugin, def.Manifest = fetched.Plugin.Version, fetched.Dir, fetched.Plugin, &manifest
-	def.Resident = len(manifest.Events) > 0 || len(manifest.Callbacks) > 0
-	return def
 }
 
 // isStandingIn 报告插件此刻由附带的版本顶着：不必等选定的版本下载，取不到它也不算出错。

@@ -55,10 +55,12 @@ func (s *service) landPlugin(ctx context.Context, accountID int64, in *inbound) 
 		if err := keepAccountState(row, &local, accountID); err != nil {
 			return err
 		}
-		if err := plugin_repo.Plugin().Update(ctx, row); err != nil {
-			return err
-		}
-		return s.saveInboundMeta(ctx, accountID, in)
+		return s.tx.RunInTx(ctx, func(ctx context.Context) error {
+			if err := overwritePlugin(ctx, row, retired); err != nil {
+				return err
+			}
+			return s.saveInboundMeta(ctx, accountID, in)
+		})
 	}
 
 	merged, err := s.mergePlugin(ctx, accountID, row, &local)
@@ -66,14 +68,7 @@ func (s *service) landPlugin(ctx context.Context, accountID int64, in *inbound) 
 		return err
 	}
 	if err := s.tx.RunInTx(ctx, func(ctx context.Context) error {
-		if retired != nil {
-			// 同步标识唯一：已经删掉的旧行让出来。
-			retired.SyncID = ""
-			if err := plugin_repo.Plugin().Update(ctx, retired); err != nil {
-				return err
-			}
-		}
-		if err := plugin_repo.Plugin().Update(ctx, row); err != nil {
+		if err := overwritePlugin(ctx, row, retired); err != nil {
 			return err
 		}
 		if err := s.saveInboundMeta(ctx, accountID, in); err != nil {
@@ -98,6 +93,17 @@ func (s *service) landPlugin(ctx context.Context, accountID int64, in *inbound) 
 		zap.String("pluginKey", row.Key), zap.String("syncId", row.SyncID), zap.String("localSyncId", local.SyncID),
 		zap.Bool("sameOrigin", merged != mergedDifferent), zap.Bool("uploads", merged == mergedChanged))
 	return nil
+}
+
+// overwritePlugin 写回 row。同步标识唯一：retired 是占着它、已经删掉的旧行，先让出来。
+func overwritePlugin(ctx context.Context, row, retired *plugin_entity.Plugin) error {
+	if retired != nil {
+		retired.SyncID = ""
+		if err := plugin_repo.Plugin().Update(ctx, retired); err != nil {
+			return err
+		}
+	}
+	return plugin_repo.Plugin().Update(ctx, row)
 }
 
 // findPluginTarget 找出要被账号这一份写入的本机行；都没有时 row 为 nil。

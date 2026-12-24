@@ -306,6 +306,30 @@ func TestJoin_GivenTheBundledCopyWasReinstalledFromTheMarket_StillMerges(t *test
 	assert.Equal(t, []string{id}, d.Server.PluginIDs(7))
 }
 
+// Given 预装的那一份在这台设备上卸载过、现在的那一份属于账号 A，When 换到有预装那一份的账号 B，
+// Then B 的照常落地，同步不会卡在同步标识重复上。
+func TestJoin_GivenTheRetiredCopyComesBackFromAnotherAccount_Lands(t *testing.T) {
+	d := newDesktop(t)
+	id := bundled.SyncID("quill")
+	d.installed(t, id, quill("quill", "1.0.0", "quill"))
+	require.NoError(t, d.svc.UninstallPlugin(context.Background(), id))
+	d.SignIn(7)
+	d.Server.Have("p-a", quill("quill", "1.0.0", "quill"))
+	d.rounds(t, 2)
+	require.Equal(t, "p-a", d.Table.ByKey("quill").SyncID)
+	d.SignOut()
+	d.svc.OnAccountLogout(context.Background())
+
+	d.SignIn(8)
+	d.Server.Have(id, quill("quill", "2.0.0", "quill"))
+	d.rounds(t, 2)
+
+	row := d.Table.ByKey("quill")
+	assert.Equal(t, id, row.SyncID)
+	assert.Equal(t, "2.0.0", row.Version)
+	assert.Equal(t, []string{"p-a"}, d.Server.PluginIDs(7), "不动账号 A 的那一份")
+}
+
 // Given 账号里标识相同的是另一个来源的插件，Then 标识归账号的；本机那一份记进「没能同步的改动」，
 // 它的密钥与授权不交给另一个来源的代码。
 func TestJoin_GivenTheSameKeyFromAnotherOrigin_AccountWinsAndTheLocalOneIsRecorded(t *testing.T) {

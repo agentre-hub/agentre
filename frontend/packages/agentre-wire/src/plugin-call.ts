@@ -58,7 +58,10 @@ const CALL_ACK_THRESHOLD: FlowProgress = {
 const ZERO_PROGRESS: FlowProgress = { bytes: 0, messages: 0 };
 
 const textEncoder = new TextEncoder();
-const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const strictUtf8Decoder = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true, // keep a leading U+FEFF: it belongs to the message
+});
 
 /** Stable outcome and refusal codes matching `plugingate.CallCode`. */
 export type PluginCallCode =

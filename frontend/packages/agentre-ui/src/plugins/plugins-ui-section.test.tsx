@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import * as React from "react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -538,6 +539,46 @@ describe("UI plugins shared views", () => {
         replaceSyncIds: ["plg-old"],
       });
     });
+  });
+
+  it("Given an update that failed, When the plugin list reloads behind the dialog, Then the reason stays visible", async () => {
+    const port = createMockPluginsPort({
+      updatePlugin: vi.fn(async () => {
+        throw Object.assign(new Error("full"), { code: "storage_full" });
+      }),
+    });
+    let reload!: () => void;
+    function Host() {
+      const [, setLoads] = React.useState(0);
+      reload = () => setLoads((n) => n + 1);
+      return (
+        <UpdatePluginDiffDialog
+          open
+          onOpenChange={vi.fn()}
+          syncId="plg-quill"
+          pluginName="Quill UI"
+          currentVersion="1.0.0"
+          update={{
+            version: "2.0.0",
+            changes: [],
+            conflicts: [
+              {
+                syncId: "plg-old",
+                name: "Old Quill",
+                claims: [{ placement: "tag", name: "quill" }],
+              },
+            ],
+          }}
+          port={port}
+        />
+      );
+    }
+    renderInLanguage("zh-CN", <Host />);
+    await userEvent.click(screen.getByRole("button", { name: "更新并替换" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/空间已满/);
+
+    act(reload);
+    expect(screen.getByRole("alert")).toHaveTextContent(/空间已满/);
   });
 
   it("Given a plugin with tools (GitHub fixture), Then Tools tab is still rendered", async () => {

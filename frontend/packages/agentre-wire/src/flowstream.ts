@@ -408,6 +408,10 @@ export class FlowSender {
     if (this.budget) {
       budgetFirst = this.budget.normalize(firstNeed);
       try {
+        // Closed while the credit was being handed over: the close listener would come too late.
+        if (this.closed) {
+          throw new FlowStreamError("closed");
+        }
         await this.budget.acquire(budgetFirst, {
           signal,
           onClose: (cb) => this.addCloseListener(cb),

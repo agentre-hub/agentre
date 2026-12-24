@@ -637,6 +637,24 @@ describe("openPluginCall", () => {
     fast.close("canceled");
   });
 
+  it("Given a message that starts with U+FEFF, When it is delivered, Then the character is kept", async () => {
+    const conn = new FakePluginCallConnection();
+    const call = openPluginCall(conn, surfaceInput());
+    conn.openRequests[0]!.resolve(makeOpenResponse({ heldOpen: true }));
+    await flushMicrotasks();
+    const received: string[] = [];
+    call.onMessage((m) => received.push(m.data));
+
+    conn.emitNotification({
+      case: "pluginCallMessagesNotification",
+      callId: call.callId,
+      messages: [{ seq: 1, type: "text", data: encoder.encode("\uFEFFhello") }],
+    });
+
+    expect(received).toEqual(["\uFEFFhello"]);
+    call.close("canceled");
+  });
+
   it("Given sending on held-open calls, Then coalesces small messages, enforces UTF-8 byte limits & refusals, and shares connection window fairly across calls", async () => {
     const conn = new FakePluginCallConnection();
     const c1 = openPluginCall(conn, surfaceInput({ tool: "c1" }));
