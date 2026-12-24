@@ -126,7 +126,7 @@ var errServerCapabilityUnavailable = errors.New("bootstrap: server service capab
 // 补发只是多挂了一个旁路，不阻塞事件分发（补发在 chat_svc 里后台单飞）。
 //
 // Go 嵌入接口只提升 ServerSvc 自身的方法，不会把内层动态具体类型满足的可选能力接口
-// （git 托管、附件、自动化、设备情况、界面插件、账号通道）一并带出来。这里显式把所有能力转发给内层，
+// （git 托管、附件、自动化、设备情况、应用分享、界面插件、账号通道）一并带出来。这里显式把所有能力转发给内层，
 // 避免经 server_svc.Server() 断言可选能力的调用方被装饰器静默遮断。
 type replayOnLoginServer struct {
 	server_svc.ServerSvc
@@ -139,6 +139,7 @@ var (
 	_ server_svc.AutomationClient      = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReporter   = (*replayOnLoginServer)(nil)
 	_ server_svc.DeviceFactsReader     = (*replayOnLoginServer)(nil)
+	_ server_svc.AppShareClient        = (*replayOnLoginServer)(nil)
 	_ server_svc.ModelCatalogClient    = (*replayOnLoginServer)(nil)
 	_ server_svc.PluginUIClient        = (*replayOnLoginServer)(nil)
 	_ sync_svc.AccountChannelDialer    = (*replayOnLoginServer)(nil)
@@ -469,4 +470,52 @@ func ServerBoot(ctx context.Context) {
 			zap.Int64("userId", row.ServerUserID), zap.Int64("deviceId", row.DeviceID))
 		return nil
 	})
+}
+
+func (s *replayOnLoginServer) ListAppShares(ctx context.Context) ([]server_svc.AppShare, error) {
+	c, ok := s.ServerSvc.(server_svc.AppShareClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.ListAppShares(ctx)
+}
+
+func (s *replayOnLoginServer) GetAppShareByRef(ctx context.Context, kind, ref, deviceFingerprint string) (*server_svc.AppShare, error) {
+	c, ok := s.ServerSvc.(server_svc.AppShareClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.GetAppShareByRef(ctx, kind, ref, deviceFingerprint)
+}
+
+func (s *replayOnLoginServer) OpenAppShare(ctx context.Context, req server_svc.AppShareOpenRequest) (*server_svc.AppShare, error) {
+	c, ok := s.ServerSvc.(server_svc.AppShareClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.OpenAppShare(ctx, req)
+}
+
+func (s *replayOnLoginServer) UpdateAppShare(ctx context.Context, id int64, req server_svc.AppShareUpdateRequest) (*server_svc.AppShare, error) {
+	c, ok := s.ServerSvc.(server_svc.AppShareClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.UpdateAppShare(ctx, id, req)
+}
+
+func (s *replayOnLoginServer) UpdateAppShareContent(ctx context.Context, id int64, html string) (*server_svc.AppShare, error) {
+	c, ok := s.ServerSvc.(server_svc.AppShareClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return c.UpdateAppShareContent(ctx, id, html)
+}
+
+func (s *replayOnLoginServer) DeleteAppShare(ctx context.Context, id int64) error {
+	c, ok := s.ServerSvc.(server_svc.AppShareClient)
+	if !ok {
+		return errServerCapabilityUnavailable
+	}
+	return c.DeleteAppShare(ctx, id)
 }
