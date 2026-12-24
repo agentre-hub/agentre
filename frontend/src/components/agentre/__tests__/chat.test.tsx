@@ -2073,9 +2073,21 @@ describe("formatResetIn", () => {
     expect(formatResetIn(target, now)).toBe("4d");
   });
 
-  it("3 小时后重置 → '3h'", () => {
+  it("不到 1 天 → 精确到分钟 '1h23m'", () => {
+    const target = new Date(now + 83 * 60_000).toISOString();
+    expect(formatResetIn(target, now)).toBe("1h23m");
+  });
+
+  it("整 3 小时后重置 → '3h'(省略 0m)", () => {
     const target = new Date(now + 3 * 3_600_000).toISOString();
     expect(formatResetIn(target, now)).toBe("3h");
+  });
+
+  it("分钟向上取整后进位, 不出现 '60m' / '24h'", () => {
+    const inMs = (ms: number) => new Date(now + ms).toISOString();
+    expect(formatResetIn(inMs(3_600_000 - 30_000), now)).toBe("1h");
+    expect(formatResetIn(inMs(2 * 3_600_000 - 30_000), now)).toBe("2h");
+    expect(formatResetIn(inMs(24 * 3_600_000 - 30_000), now)).toBe("1d");
   });
 
   it("不到 1 小时(40min) → '40m'", () => {

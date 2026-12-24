@@ -16,13 +16,12 @@ import {
 } from "@agentre-hub/agentre-ui";
 import { cn } from "@agentre-hub/agentre-ui";
 
-// formatResetIn 把"距离 ISO 时间点还有多久"渲染成紧凑的 XdYh / Xh / Xm 形式
-// (e.g. "4d21h", "3h", "40m"),用于 QuotaMeter tooltip。
+// formatResetIn 把"距离 ISO 时间点还有多久"渲染成紧凑的 XdYh / XhYm / Xm 形式
+// (e.g. "4d21h", "1h23m", "40m"),用于 QuotaMeter 的 hover 面板。
 //   - 空串 / 无法解析的输入 → 空串(调用方自己决定是否显示括号)
 //   - 已过期(diff<=0)→ "0m"
-//   - <1h → "Nm"(向上取整,避免 30s 显示 0m)
-//   - <24h → "Nh"(向下取整)
-//   - >=24h → "XdYh"(Yh=0 时省略,写 "Xd")
+//   - 先向上取整到分钟再拆单位:30s 不会显示 0m,也不会出现 "60m"
+//   - >=1 天 → "XdYh";不足 1 天 → "XhYm";不足 1 小时 → "Xm"。为 0 的后一位省略
 // nowMs 可选(测试注入固定 now);省略走 Date.now()。
 export function formatResetIn(value: unknown, nowMs?: number): string {
   if (value == null || value === "") return "";
@@ -31,15 +30,13 @@ export function formatResetIn(value: unknown, nowMs?: number): string {
   if (Number.isNaN(target)) return "";
   const diffMs = target - (nowMs ?? Date.now());
   if (diffMs <= 0) return "0m";
-  if (diffMs < 3_600_000) {
-    return `${Math.max(1, Math.ceil(diffMs / 60_000))}m`;
-  }
-  const totalHours = Math.floor(diffMs / 3_600_000);
-  const days = Math.floor(totalHours / 24);
-  const hours = totalHours % 24;
-  if (days <= 0) return `${hours}h`;
-  if (hours === 0) return `${days}d`;
-  return `${days}d${hours}h`;
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+  if (hours > 0) return minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
+  return `${minutes}m`;
 }
 
 // 配色表共用 quotaLevel 定级。文字色分表是因为"正常"态各处诉求不同(底栏配额要退到
