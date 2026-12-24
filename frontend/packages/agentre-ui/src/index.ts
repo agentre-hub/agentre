@@ -1086,6 +1086,7 @@ export type {
   ReviewFileChange,
   ReviewFilesSlotProps,
   ReviewHost,
+  ReviewListFilters,
   ReviewListPageProps,
   ReviewMessageKind,
   ReviewNav,
@@ -1394,6 +1395,7 @@ export { UsagePage, type UsageAccount } from "./usage/usage-page";
 export { UsageNotEnabledNotice } from "./usage/card";
 export { USAGE_POLL_MS, whileVisible } from "./usage/while-visible";
 export { TokenUsageView, UsageRangePicker } from "./usage/token-usage-view";
+export type { HostState } from "./lib/host-state";
 export { useTokenUsage, type TokenUsageState } from "./usage/use-token-usage";
 export { BillMonthPicker, BillView } from "./usage/bill-view";
 export { useBill, type BillState } from "./usage/use-bill";

@@ -9,6 +9,7 @@ import * as React from "react";
 import { ProjectScopePicker } from "../board/project-scope-picker";
 import type { ProjectScope, ScopeProjectNode } from "../board/query-types";
 import { useUiTranslation } from "../i18n";
+import { type HostState, useHostState } from "../lib/host-state";
 import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -44,11 +45,20 @@ const FILTERS: Filter[] = [
   "closed",
 ];
 
+export interface ReviewListFilters {
+  status: Filter;
+  /** null = 全部项目。 */
+  projectId: string | null;
+}
+const NO_FILTERS: ReviewListFilters = { status: "all", projectId: null };
+
 export interface ReviewListPageProps {
   ports: ReviewPorts;
   nav: ReviewNav;
   /** 宿主顶栏已经画出页名（如网页端）时隐藏标题；提供了页头插槽的宿主不用传。 */
   hideTitle?: boolean;
+  /** 宿主要在切页之后留住筛选时给；不给就由这一页自己记。 */
+  filterState?: HostState<ReviewListFilters>;
   className?: string;
 }
 
@@ -56,6 +66,7 @@ export function ReviewListPage({
   ports,
   nav,
   hideTitle,
+  filterState,
   className,
 }: ReviewListPageProps) {
   const { t } = useUiTranslation();
@@ -64,10 +75,8 @@ export function ReviewListPage({
   const describeFailure = useDescribeFailure(ports);
   const list = usePortsData(ports, () => ports.list(), []);
   const projects = usePortsData(ports, () => ports.projects(), []);
-  const [selectedProjectId, setSelectedProjectId] = React.useState<
-    string | null
-  >(null);
-  const [filter, setFilter] = React.useState<Filter>("all");
+  const [filters, setFilters] = useHostState(filterState, NO_FILTERS);
+  const { status: filter, projectId: selectedProjectId } = filters;
   const [creating, setCreating] = React.useState(false);
 
   const projectList = projects.data ?? [];
@@ -182,7 +191,9 @@ export function ReviewListPage({
         <div className="max-w-full overflow-x-auto">
           <SegmentedControl
             value={filter}
-            onValueChange={(v) => setFilter(v as Filter)}
+            onValueChange={(v) =>
+              setFilters({ ...filters, status: v as Filter })
+            }
             aria-label={t("review.statusFilter")}
           >
             {FILTERS.map((f) => (
@@ -206,12 +217,9 @@ export function ReviewListPage({
           projects={scopeProjects}
           sheet={isTouch}
           onScopeChange={(next) => {
-            if (next.kind === "project") {
-              const p = projectList[next.projectId - 1];
-              setSelectedProjectId(p?.id ?? null);
-            } else {
-              setSelectedProjectId(null);
-            }
+            const picked =
+              next.kind === "project" ? projectList[next.projectId - 1] : null;
+            setFilters({ ...filters, projectId: picked?.id ?? null });
           }}
         />
       </div>
@@ -273,10 +281,7 @@ export function ReviewListPage({
                 size="sm"
                 variant="outline"
                 className="cursor-pointer"
-                onClick={() => {
-                  setFilter("all");
-                  setSelectedProjectId(null);
-                }}
+                onClick={() => setFilters(NO_FILTERS)}
               >
                 {t("review.empty.clear")}
               </Button>

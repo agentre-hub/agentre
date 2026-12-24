@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ReviewListPage } from "../review-list";
+import { ReviewListPage, type ReviewListFilters } from "../review-list";
 import {
   SAMPLE_AGENT,
   SAMPLE_REVIEWER_AGENT,
@@ -266,5 +267,62 @@ describe("ReviewListPage", () => {
     expect(screen.getByText(/1 comment\b/)).toBeInTheDocument();
     expect(screen.queryByText(/1 comments/)).not.toBeInTheDocument();
     expect(screen.getByText(/2 comments/)).toBeInTheDocument();
+  });
+
+  it("Given 宿主保管筛选 When 列表卸载后再挂上 Then 状态与项目两样都还在，清除时一起清掉", async () => {
+    const mine = makeSummary({
+      id: "rev-1",
+      title: "Mine",
+      project: SAMPLE_PROJECT_2,
+      status: "approved",
+    });
+    const other = makeSummary({
+      id: "rev-2",
+      title: "Other",
+      status: "approved",
+    });
+    const ports = createMockPorts({
+      list: vi.fn().mockResolvedValue([mine, other]),
+    });
+    let shown: ReviewListFilters | undefined;
+    function Host() {
+      const [on, setOn] = useState(true);
+      const [filters, setFilters] = useState<ReviewListFilters>({
+        status: "all",
+        projectId: SAMPLE_PROJECT_2.id,
+      });
+      shown = filters;
+      return (
+        <>
+          <button onClick={() => setOn((v) => !v)}>toggle</button>
+          {on ? (
+            <ReviewListPage
+              ports={ports}
+              nav={createMockNav()}
+              filterState={[filters, setFilters]}
+            />
+          ) : null}
+        </>
+      );
+    }
+    renderWithI18n(<Host />, { lng: "en" });
+    expect(await screen.findByText("Mine")).toBeInTheDocument();
+    expect(screen.queryByText("Other")).toBeNull();
+    fireEvent.click(screen.getByTestId("review-filter-merged"));
+    expect(screen.queryByText("Mine")).toBeNull();
+
+    fireEvent.click(screen.getByText("toggle"));
+    fireEvent.click(screen.getByText("toggle"));
+    await waitFor(() =>
+      expect(shown).toEqual({
+        status: "merged",
+        projectId: SAMPLE_PROJECT_2.id,
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    expect(await screen.findByText("Other")).toBeInTheDocument();
+    expect(shown).toEqual({ status: "all", projectId: null });
   });
 });
