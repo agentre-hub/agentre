@@ -1,0 +1,51 @@
+{
+  "attentionQueue": {
+    "category": {
+      "approval": "Needs approval",
+      "question": "Has a question",
+      "review": "Needs review",
+      "offline": "Device offline",
+      "failed": "Couldn't load",
+      "inConversation": "Handle in conversation",
+      "loading": "Loading"
+    },
+    "allow": "Allow",
+    "reject": "Reject",
+    "moreOptions": "More options",
+    "allowSession": "Always allow this session",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "writeReply": "Write a reply",
+    "sendReply": "Send reply",
+    "answerInConversation": "Answer in conversation",
+    "review": {
+      "round": "Round {{round}}",
+      "unresolved": "{{unresolved}} unresolved"
+    },
+    "offline": {
+      "body": "{{device}} must be online to answer",
+      "bodyNoDevice": "Device must be online to answer"
+    },
+    "viewReview": "Open review",
+    "viewConversation": "Open conversation",
+    "openConversation": "Open conversation: {{title}}",
+    "failed": {
+      "body": "Couldn't load what needs your action"
+    },
+    "inConversation": {
+      "body": "Needs to be handled in the conversation"
+    },
+    "retry": "Retry",
+    "status": {
+      "allowed": "Allowed",
+      "denied": "Rejected",
+      "answered": "Answered",
+      "gone": "Handled elsewhere"
+    },
+    "submit": {
+      "failed": "Didn't go through",
+      "timeout": "No confirmation received. It may already have taken effect"
+    },
+    "loading": "Loading..."
+  }
+}

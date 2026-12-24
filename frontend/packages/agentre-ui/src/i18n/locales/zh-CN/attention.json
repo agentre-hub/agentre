@@ -1,0 +1,51 @@
+{
+  "attentionQueue": {
+    "category": {
+      "approval": "等批准",
+      "question": "有提问",
+      "review": "待审阅",
+      "offline": "设备离线",
+      "failed": "读取失败",
+      "inConversation": "在对话里处理",
+      "loading": "读取中"
+    },
+    "allow": "允许",
+    "reject": "拒绝",
+    "moreOptions": "更多选项",
+    "allowSession": "本会话始终允许",
+    "expand": "展开",
+    "collapse": "收起",
+    "writeReply": "写回复",
+    "sendReply": "发送回复",
+    "answerInConversation": "去对话回答",
+    "review": {
+      "round": "第 {{round}} 轮",
+      "unresolved": "{{unresolved}} 条未解决"
+    },
+    "offline": {
+      "body": "{{device}}上线后才能回答",
+      "bodyNoDevice": "设备上线后才能回答"
+    },
+    "viewReview": "去审阅",
+    "viewConversation": "看对话",
+    "openConversation": "看对话：{{title}}",
+    "failed": {
+      "body": "没取到要处理的内容"
+    },
+    "inConversation": {
+      "body": "需要在对话里处理"
+    },
+    "retry": "重试",
+    "status": {
+      "allowed": "已允许",
+      "denied": "已拒绝",
+      "answered": "已回答",
+      "gone": "已在别处处理"
+    },
+    "submit": {
+      "failed": "没成功",
+      "timeout": "没收到确认，可能已经生效"
+    },
+    "loading": "读取中..."
+  }
+}

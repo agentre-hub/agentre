@@ -1,5 +1,11 @@
 import * as React from "react";
-import { ChevronDown, FolderOpen, Monitor, Server } from "lucide-react";
+import {
+  ChevronDown,
+  FolderOpen,
+  Monitor,
+  Server,
+  TriangleAlert,
+} from "lucide-react";
 
 import {
   DeviceLabel,
@@ -14,8 +20,11 @@ import type {
 } from "../engine/ports";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
+import { newConversationChipClass } from "../new-conversation/chip";
 import { Button } from "../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { Skeleton } from "../ui/skeleton";
+import { useTouch } from "../ui/touch";
 
 /**
  * 新会话「将在 [设备] 上运行」与「无处可跑」（规格 2026-11-25「会话」）。
@@ -192,6 +201,131 @@ function DeviceIcon({
 
 const CHIP_SLOT = "\u2063";
 
+function DevicePickerContent({
+  plan,
+  chosen,
+  projectName,
+  projectDefault,
+  onPickDevice,
+  onSetProjectDefault,
+  isTouch,
+  onClose,
+}: {
+  plan: NewSessionPlanView;
+  chosen?: NewSessionDeviceView;
+  projectName?: string;
+  projectDefault?: string;
+  onPickDevice: (fingerprint: string) => void;
+  onSetProjectDefault?: (fingerprint: string) => void;
+  isTouch?: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useUiTranslation();
+  const { partsOf } = useDeviceLabels(plan.devices);
+  const titleId = React.useId();
+  const source = plan.engine.providerName
+    ? t("newSessionDevice.viaProvider", {
+        provider: plan.engine.providerName,
+      })
+    : t("newSessionDevice.native");
+  const offerDefault =
+    Boolean(chosen) &&
+    Boolean(projectName) &&
+    onSetProjectDefault !== undefined &&
+    chosen?.fingerprint !== projectDefault;
+
+  return (
+    <div data-testid="new-session-device-picker">
+      <div className="flex items-baseline justify-between gap-2 px-3 py-2">
+        <span id={titleId} className="text-2xs font-semibold">
+          {t("newSessionDevice.pickerTitle")}
+        </span>
+        <span className="text-2xs text-muted-foreground">
+          {t("newSessionDevice.pickerScope")}
+        </span>
+      </div>
+      <div role="radiogroup" aria-labelledby={titleId}>
+        {plan.devices.map((d) => {
+          const checked = chosen ? d.fingerprint === chosen.fingerprint : false;
+          const detail = d.eligible
+            ? d.projectPath || (projectName ? "" : source)
+            : d.reason
+              ? engineDeviceReasonText(d.reason, t)
+              : t("engineProfiles.profile.reason.unknown");
+          return (
+            <button
+              key={d.fingerprint}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              disabled={!d.eligible}
+              onClick={() => {
+                onPickDevice(d.fingerprint);
+                onClose();
+              }}
+              className={cn(
+                "flex w-full items-start gap-2 px-3 py-2 text-left",
+                isTouch && "min-h-11",
+                d.eligible
+                  ? "cursor-pointer hover:bg-accent"
+                  : "cursor-not-allowed opacity-60",
+              )}
+            >
+              <span
+                className={cn(
+                  "mt-1 size-3.5 shrink-0 rounded-full border-[1.5px]",
+                  checked
+                    ? "border-primary shadow-[inset_0_0_0_3px_var(--primary)]"
+                    : "border-border-strong",
+                )}
+                aria-hidden="true"
+              />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex min-w-0 items-center gap-1 text-xs font-semibold">
+                  <DeviceIcon device={d} />
+                  <DeviceLabel
+                    parts={partsOf(d)}
+                    suffixClassName="font-normal text-muted-foreground"
+                  />
+                  {projectDefault && d.fingerprint === projectDefault ? (
+                    <span className="shrink-0 font-normal text-muted-foreground">
+                      · {t("newSessionDevice.projectDefaultMark")}
+                    </span>
+                  ) : null}
+                </span>
+                {detail ? (
+                  <span
+                    title={detail}
+                    className="truncate font-mono text-2xs text-muted-foreground"
+                  >
+                    {detail}
+                  </span>
+                ) : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {offerDefault && chosen ? (
+        <div className="flex items-center justify-between gap-2 bg-muted px-3 py-2">
+          <span className="min-w-0 truncate text-2xs text-muted-foreground">
+            {t("newSessionDevice.setDefaultQuestion", {
+              project: projectName,
+            })}
+          </span>
+          <button
+            type="button"
+            onClick={() => onSetProjectDefault?.(chosen.fingerprint)}
+            className="shrink-0 cursor-pointer text-2xs text-primary-text underline-offset-2 hover:underline"
+          >
+            {t("newSessionDevice.setDefault")}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function DeviceLine({
   plan,
   chosen,
@@ -206,24 +340,14 @@ function DeviceLine({
   const { t } = useUiTranslation();
   const { partsOf, fullNameOf } = useDeviceLabels(plan.devices);
   const [open, setOpen] = React.useState(false);
-  const titleId = React.useId();
   // 芯片的项目图标跟着设备走，不跟着「怎么选中的」走：手动选中项目默认设备、或刚把它
   // 设为项目默认，芯片同样是项目图标（规格「会话」）。
   const byProjectDefault =
     Boolean(projectDefault) && chosen.fingerprint === projectDefault;
-  const source = plan.engine.providerName
-    ? t("newSessionDevice.viaProvider", {
-        provider: plan.engine.providerName,
-      })
-    : t("newSessionDevice.native");
   // 芯片嵌在句子中间：用占位符取整句再切开，各语言自己决定芯片前后的字。
   const [before = "", after = ""] = t("newSessionDevice.willRun", {
     device: CHIP_SLOT,
   }).split(CHIP_SLOT);
-  const offerDefault =
-    Boolean(projectName) &&
-    onSetProjectDefault !== undefined &&
-    chosen.fingerprint !== projectDefault;
 
   return (
     <div
@@ -259,93 +383,15 @@ function DeviceLine({
           </button>
         </PopoverTrigger>
         <PopoverContent align="center" className="w-72 p-0">
-          <div data-testid="new-session-device-picker">
-            <div className="flex items-baseline justify-between gap-2 px-3 py-2">
-              <span id={titleId} className="text-2xs font-semibold">
-                {t("newSessionDevice.pickerTitle")}
-              </span>
-              <span className="text-2xs text-muted-foreground">
-                {t("newSessionDevice.pickerScope")}
-              </span>
-            </div>
-            <div role="radiogroup" aria-labelledby={titleId}>
-              {plan.devices.map((d) => {
-                const checked = d.fingerprint === chosen.fingerprint;
-                const detail = d.eligible
-                  ? d.projectPath || (projectName ? "" : source)
-                  : d.reason
-                    ? engineDeviceReasonText(d.reason, t)
-                    : t("engineProfiles.profile.reason.unknown");
-                return (
-                  <button
-                    key={d.fingerprint}
-                    type="button"
-                    role="radio"
-                    aria-checked={checked}
-                    disabled={!d.eligible}
-                    onClick={() => {
-                      onPickDevice(d.fingerprint);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-start gap-2 px-3 py-2 text-left",
-                      d.eligible
-                        ? "cursor-pointer hover:bg-accent"
-                        : "cursor-not-allowed opacity-60",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "mt-1 size-3.5 shrink-0 rounded-full border-[1.5px]",
-                        checked
-                          ? "border-primary shadow-[inset_0_0_0_3px_var(--primary)]"
-                          : "border-border-strong",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex min-w-0 items-center gap-1 text-xs font-semibold">
-                        <DeviceIcon device={d} />
-                        <DeviceLabel
-                          parts={partsOf(d)}
-                          suffixClassName="font-normal text-muted-foreground"
-                        />
-                        {projectDefault && d.fingerprint === projectDefault ? (
-                          <span className="shrink-0 font-normal text-muted-foreground">
-                            · {t("newSessionDevice.projectDefaultMark")}
-                          </span>
-                        ) : null}
-                      </span>
-                      {detail ? (
-                        <span
-                          title={detail}
-                          className="truncate font-mono text-2xs text-muted-foreground"
-                        >
-                          {detail}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            {offerDefault ? (
-              <div className="flex items-center justify-between gap-2 bg-muted px-3 py-2">
-                <span className="min-w-0 truncate text-2xs text-muted-foreground">
-                  {t("newSessionDevice.setDefaultQuestion", {
-                    project: projectName,
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onSetProjectDefault?.(chosen.fingerprint)}
-                  className="shrink-0 cursor-pointer text-2xs text-primary-text underline-offset-2 hover:underline"
-                >
-                  {t("newSessionDevice.setDefault")}
-                </button>
-              </div>
-            ) : null}
-          </div>
+          <DevicePickerContent
+            plan={plan}
+            chosen={chosen}
+            projectName={projectName}
+            projectDefault={projectDefault}
+            onPickDevice={onPickDevice}
+            onSetProjectDefault={onSetProjectDefault}
+            onClose={() => setOpen(false)}
+          />
         </PopoverContent>
       </Popover>
       {after.trim() ? (
@@ -362,20 +408,21 @@ const FIX_KEY: Record<NewSessionDeviceFix, string> = {
   constraint: "newSessionDevice.fix.constraint",
 };
 
-function NoDevicePanel({
+function NoDeviceContent({
   plan,
   agentName,
   onFix,
   alternative,
   onUseAlternative,
-}: NewSessionDeviceLineProps & { plan: NewSessionPlanView }) {
+  touch,
+}: Pick<
+  NewSessionDeviceLineProps,
+  "agentName" | "onFix" | "alternative" | "onUseAlternative"
+> & { plan: NewSessionPlanView; touch?: boolean }) {
   const { t } = useUiTranslation();
   const { partsOf } = useDeviceLabels(plan.devices);
   return (
-    <div
-      data-testid="new-session-no-device"
-      className="mt-2 flex w-[420px] max-w-full flex-col gap-2 rounded-md bg-destructive-soft px-3 py-2.5 text-left"
-    >
+    <>
       <span className="text-xs font-semibold">
         {t("newSessionDevice.noneTitle", { name: agentName })}
       </span>
@@ -402,6 +449,7 @@ function NoDevicePanel({
                 <Button
                   variant="outline"
                   size="xs"
+                  touch={touch}
                   onClick={() => onFix?.(d, fix)}
                 >
                   {t(FIX_KEY[fix])}
@@ -415,6 +463,7 @@ function NoDevicePanel({
         <Button
           variant="outline"
           size="xs"
+          touch={touch}
           className="w-fit"
           onClick={() => onUseAlternative(alternative.id)}
         >
@@ -427,6 +476,262 @@ function NoDevicePanel({
           {t("newSessionDevice.useAlternative", { engine: alternative.name })}
         </Button>
       ) : null}
+    </>
+  );
+}
+
+function NoDevicePanel({
+  plan,
+  agentName,
+  onFix,
+  alternative,
+  onUseAlternative,
+}: NewSessionDeviceLineProps & { plan: NewSessionPlanView }) {
+  return (
+    <div
+      data-testid="new-session-no-device"
+      className="mt-2 flex w-[420px] max-w-full flex-col gap-2 rounded-md bg-destructive-soft px-3 py-2.5 text-left"
+    >
+      <NoDeviceContent
+        plan={plan}
+        agentName={agentName}
+        onFix={onFix}
+        alternative={alternative}
+        onUseAlternative={onUseAlternative}
+      />
+    </div>
+  );
+}
+
+/** 新建对话页的设备 chip：与 Agent / 项目 chip 同形，不夹在句子里。 */
+export function NewSessionDeviceChip(
+  props: NewSessionDeviceLineProps & { touch?: boolean },
+) {
+  const { t } = useUiTranslation();
+  const isTouch = useTouch(props.touch);
+  const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const readyPlan = props.state.kind === "ready" ? props.state.plan : null;
+  const { partsOf, fullNameOf } = useDeviceLabels(
+    readyPlan ? readyPlan.devices : [],
+  );
+
+  if (props.state.kind === "loading") {
+    return (
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled
+        data-testid="new-session-device-chip"
+        aria-label={t("newConversation.device.label")}
+        className={newConversationChipClass(isTouch)}
+      >
+        <Monitor
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Skeleton className="h-3 w-14" />
+        <ChevronDown
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </button>
+    );
+  }
+
+  if (props.state.kind === "failed") {
+    return (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            data-testid="new-session-device-chip"
+            aria-label={t("newConversation.device.label")}
+            aria-expanded={open}
+            className={newConversationChipClass(isTouch)}
+          >
+            <Monitor
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {t("newConversation.device.label")}
+            </span>
+            <ChevronDown
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-72 p-2"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            triggerRef.current?.focus();
+          }}
+        >
+          <div
+            data-testid="new-session-device-failed"
+            className="flex items-center gap-2 text-2xs text-muted-foreground"
+          >
+            <span>{t("newSessionDevice.loadFailed")}</span>
+            {props.onRetry ? (
+              <Button
+                variant="outline"
+                size="xs"
+                touch={isTouch}
+                onClick={() => {
+                  props.onRetry?.();
+                  setOpen(false);
+                }}
+              >
+                {t("common.retry")}
+              </Button>
+            ) : null}
+          </div>
+        </PopoverContent>
+      </Popover>
+    );
+  }
+
+  const { plan } = props.state;
+  const chosen = plan.found
+    ? plan.devices.find((d) => d.fingerprint === plan.chosen)
+    : undefined;
+
+  if (!chosen) {
+    return (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            data-testid="new-session-device-chip"
+            aria-label={t("newConversation.device.noDevice")}
+            aria-expanded={open}
+            className={cn(
+              newConversationChipClass(isTouch),
+              "text-status-waiting-text",
+            )}
+          >
+            <TriangleAlert
+              className="size-3.5 shrink-0 text-status-waiting"
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {t("newConversation.device.noDevice")}
+            </span>
+            <ChevronDown
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-72 p-0"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            triggerRef.current?.focus();
+          }}
+        >
+          <DevicePickerContent
+            plan={plan}
+            chosen={undefined}
+            projectName={props.projectName}
+            projectDefault={props.projectDefault}
+            onPickDevice={props.onPickDevice}
+            onSetProjectDefault={props.onSetProjectDefault}
+            isTouch={isTouch}
+            onClose={() => setOpen(false)}
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  }
+
+  const byProjectDefault =
+    Boolean(props.projectDefault) &&
+    chosen.fingerprint === props.projectDefault;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          ref={triggerRef}
+          type="button"
+          data-testid="new-session-device-chip"
+          data-project-default={byProjectDefault ? "true" : undefined}
+          aria-label={t("newSessionDevice.chipAria", {
+            device: fullNameOf(chosen),
+          })}
+          aria-expanded={open}
+          className={newConversationChipClass(isTouch)}
+        >
+          {byProjectDefault ? (
+            <FolderOpen
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          ) : (
+            <DeviceIcon device={chosen} />
+          )}
+          <DeviceLabel parts={partsOf(chosen)} className="gap-0" />
+          <ChevronDown
+            className="size-3.5 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-72 p-0"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          triggerRef.current?.focus();
+        }}
+      >
+        <DevicePickerContent
+          plan={plan}
+          chosen={chosen}
+          projectName={props.projectName}
+          projectDefault={props.projectDefault}
+          onPickDevice={props.onPickDevice}
+          onSetProjectDefault={props.onSetProjectDefault}
+          isTouch={isTouch}
+          onClose={() => setOpen(false)}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** 输入框下方的「没有设备能跑」说明：只读原因 + 就地修复 + 改用别的引擎配置。 */
+export function NewSessionDeviceProblem(
+  props: NewSessionDeviceLineProps & { touch?: boolean },
+) {
+  const isTouch = useTouch(props.touch);
+  if (props.state.kind !== "ready") return null;
+  const { plan } = props.state;
+  const chosen = plan.found
+    ? plan.devices.find((d) => d.fingerprint === plan.chosen)
+    : undefined;
+  if (chosen) return null;
+  return (
+    <div
+      data-testid="new-session-device-problem"
+      className="mt-2 flex w-full flex-col items-start gap-2 text-left"
+    >
+      <NoDeviceContent
+        plan={plan}
+        agentName={props.agentName}
+        onFix={props.onFix}
+        alternative={props.alternative}
+        onUseAlternative={props.onUseAlternative}
+        touch={isTouch}
+      />
     </div>
   );
 }
