@@ -1448,5 +1448,28 @@ export type {
   UsageTokens,
 } from "./usage/types";
 
-export * from "./new-conversation/index";
-export * from "./attention-queue/index";
+export {
+  AgentPickerChip,
+  ComposerOptionsButton,
+  NewSessionDeviceChip,
+  NewSessionDeviceProblem,
+  ProjectPickerChip,
+  RecentComboChips,
+  loadRecentCombos,
+  recordRecentCombo,
+  resolveInitialSelection,
+  visibleRecentCombos,
+} from "./new-conversation/index";
+export type {
+  NewConversationAgent,
+  NewConversationProject,
+  RecentCombo,
+} from "./new-conversation/index";
+export { AttentionQueue, attentionCount } from "./attention-queue/index";
+export type {
+  AttentionDetail,
+  AttentionItem,
+  AttentionOutcome,
+  AttentionQuestion,
+  AttentionQueueProps,
+} from "./attention-queue/index";
