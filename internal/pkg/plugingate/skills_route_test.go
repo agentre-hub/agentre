@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 )
@@ -366,6 +367,64 @@ func TestSkillsPrompt_SuppressesUIRequiringSkillsAndRefusesReading(t *testing.T)
 		}))
 		assert.True(t, refusedAfterUpdate.Result.IsError)
 	})
+}
+
+// 插件的界面此刻什么也没接管（接口版本过高、内容由别的插件显示）时，照技能写出来的内容没人能显示。
+func TestSkillsPrompt_OmitsUISkillsWhenInterfaceShowsNothing(t *testing.T) {
+	newer := surfaceUI(quillTag)
+	newer.API++
+	for name, tc := range map[string]struct {
+		surfaces []SurfacePlugin
+		offered  bool
+	}{
+		"界面接管着内容":     {[]SurfacePlugin{{SyncID: "plg-vis", UI: surfaceUI(quillTag)}}, true},
+		"还剩一项内容归它":    {[]SurfacePlugin{{SyncID: "plg-other", UI: surfaceUI(quillTag)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag, sketchCMD)}}, true},
+		"接口版本高于当前支持的": {[]SurfacePlugin{{SyncID: "plg-vis", UI: newer}}, false},
+		"内容都由别的插件显示":  {[]SurfacePlugin{{SyncID: "plg-other", UI: surfaceUI(quillTag)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag)}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			host := newFakeHost()
+			host.statuses["plg-vis"] = pluginhost.Status{SyncID: "plg-vis", Key: "visual", State: pluginhost.StateReady}
+			host.skills["plg-vis"] = []pluginhost.Skill{
+				{Name: "draw-widget", Description: "Render visual widget", RequiresUI: true},
+				{Name: "plain-help", Description: "Text only helper"},
+			}
+			host.skillText["plg-vis/draw-widget/SKILL.md"] = "# Widget syntax"
+			surfaces := &fakeSurfaces{plugins: []SurfacePlugin{{SyncID: "plg-vis", UI: surfaceUI(quillTag)}}}
+			g := New(Options{Host: host, Surfaces: surfaces, Grants: newFakeGrants(
+				PluginGrant{SyncID: "plg-vis", Key: "visual", Enabled: true, AgentSyncIDs: []string{"ag-1"}},
+			)})
+			g.SetGatewayBaseURL("http://127.0.0.1:9000")
+			session := func(conv string) Session {
+				return Session{AgentSyncID: "ag-1", ConversationID: conv, BackendSupportsMCP: true, SkillsRoute: capability.PluginSkillsRouteSystemPrompt}
+			}
+			read := func(specs []agentruntime.MCPServerSpec) bool {
+				tok := strings.TrimPrefix(specs[0].Headers["Authorization"], "Bearer ")
+				return !decodeCallEnvelope(t, rpcPost(t, g.Handler(), SkillsPath, tok, map[string]any{
+					"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+					"params": map[string]any{"name": SkillsToolName, "arguments": map[string]any{"plugin": "visual", "skill": "draw-widget"}},
+				})).Result.IsError
+			}
+
+			before := session("conv-before")
+			specsBefore, _ := g.BuildTurnMCP(ctx, before)
+			require.Contains(t, g.SkillsPrompt(ctx, before), "visual/draw-widget")
+
+			surfaces.mu.Lock()
+			surfaces.plugins = tc.surfaces
+			surfaces.mu.Unlock()
+
+			// 已经开始的会话在读取时按此刻的情形判断，新会话的清单里直接没有。
+			assert.Equal(t, tc.offered, read(specsBefore))
+			after := session("conv-after")
+			specsAfter, _ := g.BuildTurnMCP(ctx, after)
+			prompt := g.SkillsPrompt(ctx, after)
+			assert.Equal(t, tc.offered, strings.Contains(prompt, "visual/draw-widget"))
+			assert.Contains(t, prompt, "visual/plain-help")
+			assert.Equal(t, tc.offered, read(specsAfter))
+		})
+	}
 }
 
 func TestSkillsPrompt_StableAcrossRestartsAndGrantLifecycle(t *testing.T) {

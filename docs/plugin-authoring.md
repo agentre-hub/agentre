@@ -225,7 +225,7 @@ Only one enabled plugin shows a given kind of content. Installing or enabling a 
 ### What an older Agentre ignores
 
 - **A placement it does not know** is skipped, whatever its other fields are. The plugin still installs and its other claims work. The install confirmation and the plugin's page list the placement as "not supported in this version".
-- **An `api` newer than it supports** turns the whole interface off: the content appears as if the plugin were not installed, and the plugin's page says that Agentre needs to be upgraded. Tools and skills keep working. Unknown `actions` are accepted in this case only; with a supported `api` they are an error.
+- **An `api` newer than it supports** turns the whole interface off: the content appears as if the plugin were not installed, and the plugin's page says that Agentre needs to be upgraded. Tools keep working, and so do skills other than those in `requiredBySkills`. Unknown `actions` are accepted in this case only; with a supported `api` they are an error.
 
 ## How content is recognised
 
@@ -278,7 +278,7 @@ A refused request gets an `error` whose `data.reason` is a stable code, for exam
 | `content` | `{ claim, text, complete }`; `claim` is `{ placement, name }`, the entry of `claims` that matched, with a code block language in lower case |
 | `theme` | `{ colorScheme: "light" \| "dark", tokens }` |
 | `locale` | The language Agentre is shown in, such as `zh-CN` or `en` |
-| `layout` | `{ displayMode: "inline" \| "expanded", width, height }`; `height` only while expanded |
+| `layout` | `{ displayMode: "inline" \| "fullscreen", width, height }`; `height` only while expanded |
 | `interaction` | `{ canSend, reason }`; `reason` is a sentence for the reader |
 | `reply` | `{ values }` once sent, otherwise `null` |
 | `config` | The plugin's settings, without the secret ones |
@@ -310,6 +310,8 @@ Switching the theme or language does not reload the page. Take the page's own wo
 - **Frozen.** After `surface/send` is accepted, `reply.values` holds the values that were sent, and they come back after a reload and on the user's other devices. Show them and disable the controls. A second send is refused with `already_sent`. The message in the conversation is `text`: that is what the agent reads, so put everything it needs there. `values` is only for the page. A frozen page may still call tools.
 
 A page is created when its content comes near the visible area and removed when it is scrolled far away, unless it has an open call or is sending. Whatever is not in the draft, the reply or the content is lost then. An update of the plugin does not replace pages that are already open.
+
+**Keep old conversations readable.** Conversations stay, so a new version of the plugin must still show everything its released versions could. The same goes for `reply.values` and the draft: they may have been saved by an older version, or by a different plugin that showed this content before. Check their shape, and if they do not fit, show the content as answered with nothing filled in.
 
 ## The sandbox
 
@@ -510,12 +512,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 A skill is `skills/<name>/SKILL.md` with a `description` in its front matter. Only agents the plugin is granted to see it. They get the name and description up front (Claude Code, Codex and Pi in the system prompt, ACP agents through the plugin tools) and read the rest when they need it, so the description must say **when** to use the skill. Other files in the skill's directory can be read the same way, up to 256 KiB each.
 
-List a skill in `requiredBySkills` if it teaches the agent to write content only the interface can show. Conversations started by a message plugin or an app have no interface, and those skills are left out there.
+List a skill in `requiredBySkills` if it teaches the agent to write content only the interface can show. Conversations started by a message plugin or an app have no interface, and those skills are left out there. They are also left out while the plugin shows nothing: its `api` is newer than Agentre supports, or another plugin shows all of its content.
 
 ## Developing from a directory
 
 In the desktop app, open Plugins, choose **Add manually**, then **Directory**. The plugin stays on this device: it is not sent to the account or to other devices. If the account has a plugin for the same content, the one from the directory wins on this device only, and removing it brings the other one back.
 
-Changes to `entry` and `assets` are picked up from the directory: turn the plugin off and on again, or reload the window. What the plugin takes over and its `actions` and `domains` stay as they were confirmed when it was added; to change those, uninstall the plugin and add the directory again. For quick work on the page itself, open the HTML in a browser with a small script that plays the host.
+Changes to `entry` and `assets` are picked up from the directory: turn the plugin off and on again, or reload the window. What the plugin takes over and its `actions` and `domains` stay as they were confirmed when it was added; to change those, uninstall the plugin and add the directory again. A plugin whose `name` is already installed is refused; to work on one you also use, give the copy in the directory another `name` rather than uninstalling yours, which would delete its settings. For quick work on the page itself, open the HTML in a browser with a small script that plays the host.
 
 To share a plugin, publish it from a Git repository and install it from there. Signed-in users install it through their account, which downloads the interface's files itself, so the page also works in the web console without any device online.

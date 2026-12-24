@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -140,6 +143,24 @@ func (g *Gate) checkClaim(ctx context.Context, req OpenCallRequest) error {
 		}
 	}
 	return refuse(CallNotClaimed, "这个插件没有接管这类内容")
+}
+
+// showsPluginUI 报告这个会话里由插件的界面显示的内容此刻有没有人能看到。依赖界面的技能教
+// agent 写的正是这些内容：会话没有界面，或插件一项内容都没接管到时，写出来只会是原文。
+func (g *Gate) showsPluginUI(ctx context.Context, sess Session, syncID string) bool {
+	if sess.SuppressUISkills {
+		return false
+	}
+	if g.surfaces == nil {
+		return true
+	}
+	plugins, err := g.surfaces.SurfacePlugins(ctx)
+	if err != nil {
+		logger.Ctx(ctx).Warn("plugingate.showsPluginUI: list surface plugins failed",
+			zap.String("pluginSyncId", syncID), zap.Error(err))
+		return true
+	}
+	return len(EffectiveSurfaceClaims(plugins)[syncID]) > 0
 }
 
 // surfaceGrantRefusal 是打开时与打开期间都要成立的条件；不成立时给出结束原因。
