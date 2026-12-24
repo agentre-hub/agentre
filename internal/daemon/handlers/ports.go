@@ -117,6 +117,11 @@ type TranscriptPort interface {
 	// 取号失败即没有分配,调用方据此**不发布**这一帧 —— 否则对端会持有一个宿主认不
 	// 回来的号。
 	AllocateFrameSeqs(ctx context.Context, sessionID int64, keys []transcript.FrameKey) ([]int64, error)
+	// HoldFrames 声明调用方接下来要「先落库、再取号发布」:在 ReleaseFrames 之前,补齐不给没号的帧
+	// 编号,也不交出它们 —— 否则同一个位置编出两个号,对端收到两份同一段内容。两者成对调用。
+	// StartTurn 成功时已经替这一轮占上,调用方在最后一次发布之后放开。
+	HoldFrames(sessionID int64)
+	ReleaseFrames(sessionID int64)
 }
 
 // SubagentCardPort 找回一张**住在已收口消息里**的后台任务派遣卡,供轮外改写它。

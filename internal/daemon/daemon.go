@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -972,8 +973,9 @@ func New(opts Options) (*Daemon, error) {
 	rl := pairing.NewRateLimiter(rlOpts)
 
 	backlog := newBacklogMemo()
+	holds := newFrameHolds()
 	self := identity.DaemonFingerprint(st.InstanceUUID())
-	transcripts := transcriptStore{db: gormDB, backlog: backlog, self: self}
+	transcripts := transcriptStore{db: gormDB, backlog: backlog, holds: holds, self: self}
 
 	// 收尾上一个进程留下的原生任务卡:它们的 agent 进程随上一个 daemon 进程消亡,没有
 	// 结果的卡再没有谁会写终态。放在这里(接受连接之前、新进程还不存在)才不会碰到新进程叫起的
@@ -1064,7 +1066,7 @@ func New(opts Options) (*Daemon, error) {
 	d.work = &handlers.SessionWork{NotifyFor: d.notifierForPeer}
 	d.catchup = handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:          d.sessionStore,
-		DurableFrames:     durableFrameReader{db: gormDB, self: self},
+		DurableFrames:     durableFrameReader{db: gormDB, holds: holds, self: self},
 		LoggedInAccountID: d.loggedInAccountID,
 		// d.ctl is built later (it needs the gateway URL); resolved at call time.
 		PendingApprovals: func(conversationID string) []handlers.PendingApproval {
@@ -2349,6 +2351,8 @@ type transcriptStore struct {
 	db *gorm.DB
 	// backlog 记着哪些会话开轮时可以跳过补齐编号,与本 Daemon 的 transcriptPurger 共用一份。
 	backlog *backlogMemo
+	// holds 与本 Daemon 的 durableFrameReader 共用一份,见 frameHolds。
+	holds *frameHolds
 	// self 是这台 agentred 的指纹,投影用量帧要它(见 usageFrames)。
 	self devicefp.Carrier
 }
@@ -2394,6 +2398,8 @@ func (t transcriptStore) StartTurn(
 		}
 	}
 	assistant := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", BlocksJSON: "[]"}
+	// 从这两行落库起,这一轮的帧由发布那一侧编号,直到 ReleaseFrames。
+	t.holds.hold(sessionID)
 	// 取号与两行建行是一次事务:半截开轮留下的用户那一行没有下文,这一轮也不会再有人给它
 	// 发帧,下一次开轮补齐编号时它却会被编进转录、重放给对端。正文在事务外就攒好,
 	// 事务只持写锁做取号与落库。
@@ -2413,6 +2419,7 @@ func (t transcriptStore) StartTurn(
 		assistant.Seq = seq
 		return transcript_repo.Message().Create(txCtx, assistant)
 	}); err != nil {
+		t.holds.release(sessionID)
 		return nil, nil, err
 	}
 	t.backlog.opened(sessionID, assistant.ID)
@@ -2682,6 +2689,58 @@ func (m *backlogMemo) forget(sessionID int64) {
 	delete(m.sessions, sessionID)
 	m.forgets++
 }
+
+// frameHolds 记着哪些会话此刻有写入方正在「先落库、再取号发布」。Daemon 级一份。nil 即没有。
+//
+// 写入方占着期间,没号的帧归它编号:补齐若抢先给刚落库的那一帧取了号,发布时同一个位置又取一个,
+// 对端就收到两份同一段内容。补齐因此只交已经有号的那些,剩下的随发布实时送达。判据不能用会话的
+// 生命周期:一轮收口时会话先落回 idle,最后一段随后才落库、发布。
+type frameHolds struct {
+	mu   sync.Mutex
+	held map[int64]int
+}
+
+func newFrameHolds() *frameHolds { return &frameHolds{held: map[int64]int{}} }
+
+// hold 登记一个写入方。在取号锁下登记:已经读过登记的那次补齐编完号,写入方才开始落库。
+func (h *frameHolds) hold(sessionID int64) {
+	if h == nil {
+		return
+	}
+	defer lockFrameNumbering(sessionID)()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.held[sessionID]++
+}
+
+// release 撤掉一个写入方。它没能编上号的帧(取号失败)从此由补齐编。
+func (h *frameHolds) release(sessionID int64) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.held[sessionID] <= 1 {
+		delete(h.held, sessionID)
+		return
+	}
+	h.held[sessionID]--
+}
+
+func (h *frameHolds) active(sessionID int64) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.held[sessionID] > 0
+}
+
+// HoldFrames 见 handlers.TranscriptPort。
+func (t transcriptStore) HoldFrames(sessionID int64) { t.holds.hold(sessionID) }
+
+// ReleaseFrames 见 handlers.TranscriptPort。
+func (t transcriptStore) ReleaseFrames(sessionID int64) { t.holds.release(sessionID) }
 
 // frameNumberingLocks 是帧取号的会话级锁:session_id → *sync.Mutex。凡是在这条会话上取号
 // 的都持它 —— 实时发布(AllocateFrameSeqs)、用量入账(usageBook)、开轮补齐(numberBacklog)、补齐读侧的「读转录
@@ -3082,6 +3141,8 @@ func (t transcriptPurger) DeleteAll(ctx context.Context, peerFingerprint devicef
 // —— 「未被访问的对话不付出任何代价」(规格「帧编号」)。
 type durableFrameReader struct {
 	db *gorm.DB
+	// holds 与本 Daemon 的 transcriptStore 共用一份,见 frameHolds。
+	holds *frameHolds
 	// self 是这台 agentred 的指纹,投影用量帧要它(见 usageFrames)。
 	self devicefp.Carrier
 }
@@ -3150,7 +3211,7 @@ func (j durableFrameReader) durableFrames(ctx context.Context, peerFingerprint d
 	if err != nil || row == nil {
 		return nil, nil, err
 	}
-	keyed, err := numberedFrames(ctx, peerSessionID, row, j.self)
+	keyed, err := j.numberedFrames(ctx, peerSessionID, row)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -3190,12 +3251,26 @@ func (j durableFrameReader) ListSince(ctx context.Context, peerFingerprint devic
 	return rows, hasMore, nil
 }
 
-// numberedFrames 在取号锁下读回转录、投影并补齐编号。
-func numberedFrames(ctx context.Context, peerSessionID string, row *session_repo.DaemonSession, self devicefp.Carrier) ([]transcript.KeyedFrame, error) {
+// numberedFrames 在取号锁下读回转录、投影并补齐编号。有写入方占着时不编号,只留已经有号的帧
+// (见 frameHolds);清单报的高水位仍把它们算在内 —— 它们马上就会取到那些号,报低了会让对端以为
+// 已经追平。
+func (j durableFrameReader) numberedFrames(ctx context.Context, peerSessionID string, row *session_repo.DaemonSession) ([]transcript.KeyedFrame, error) {
 	defer lockFrameNumbering(row.ID)()
-	keyed, err := projectSession(ctx, peerSessionID, row, self)
+	// 先问再读转录:反过来的话,读到半截正文之后写入方恰好收口,那半截就会被编上号。
+	held := j.holds.active(row.ID)
+	keyed, err := projectSession(ctx, peerSessionID, row, j.self)
 	if err != nil {
 		return nil, err
+	}
+	if held {
+		ledger, err := transcript_repo.FrameSeq().Load(ctx, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		keyed = slices.DeleteFunc(keyed, func(frame transcript.KeyedFrame) bool {
+			_, numbered := ledger[frame.Key]
+			return !numbered
+		})
 	}
 	if err := transcript_repo.NumberFrames(ctx, row.ID, keyed); err != nil {
 		return nil, err

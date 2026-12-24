@@ -60,6 +60,7 @@ type SessionDeleter interface {
 type Transcript interface {
 	StartTurn(ctx context.Context, conversationID, userText string, userBlocks []blocks.ContentBlock, source transcript.UserSource) (user, assistant *transcript_entity.Message, err error)
 	FinishTurn(ctx context.Context, m *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int) error
+	ReleaseFrames(sessionID int64)
 }
 
 // TranscriptPurger 清空某会话的全部转录(同 handlers.TranscriptPurgePort)。本路径
@@ -251,6 +252,8 @@ func (h *Handlers) importTurn(
 	if msg == nil {
 		return errors.New("transcriptimport: session row is missing")
 	}
+	// 导入只落库不发布:放开之后这一轮的帧由补齐编号。
+	defer h.transcript.ReleaseFrames(msg.SessionID)
 	// 用户附的图过不去:这一行只落文本。如实计数,收尾那行日志报出来,不假装导全了。
 	counters.droppedImages += len(t.UserImages)
 

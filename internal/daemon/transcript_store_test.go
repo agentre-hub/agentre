@@ -41,13 +41,14 @@ type transcriptStoreFixture struct {
 	frameSeqs *mock_transcript_repo.MockFrameSeqRepo
 	usage     *mock_usage_repo.MockUsageRepo
 	store     transcriptStore
+	reader    durableFrameReader
 	purger    transcriptPurger
 }
 
 // newTestTranscriptPorts 按 New 的接法造出同一台 daemon 上的写入侧与删除侧。
 func newTestTranscriptPorts(gdb *gorm.DB) (transcriptStore, transcriptPurger) {
 	backlog := newBacklogMemo()
-	return transcriptStore{db: gdb, backlog: backlog}, transcriptPurger{db: gdb, backlog: backlog}
+	return transcriptStore{db: gdb, backlog: backlog, holds: newFrameHolds()}, transcriptPurger{db: gdb, backlog: backlog}
 }
 
 // setupTranscriptStoreTest 注入会话、消息与帧台账三个仓储的 mock。事务边界本身落在
@@ -77,6 +78,7 @@ func setupTranscriptStoreTest(t *testing.T) (context.Context, *transcriptStoreFi
 	usage_repo.RegisterUsage(f.usage)
 	f.usage.EXPECT().ListAfter(gomock.Any(), storeTestConversationID, int64(0)).Return(nil, nil).AnyTimes()
 	f.store, f.purger = newTestTranscriptPorts(gdb)
+	f.reader = durableFrameReader{db: gdb, holds: f.store.holds}
 
 	f.sessions.EXPECT().LocalID(gomock.Any(), storeTestConversationID).Return(storeTestSessionID, nil).AnyTimes()
 	f.messages.EXPECT().NextSeq(gomock.Any(), storeTestSessionID).Return(1, nil).AnyTimes()
@@ -302,6 +304,64 @@ func TestDurableFrameReader_GivenALiveWriterAllocatesDuringAPull_ThenThePageNeve
 	}
 	require.Len(t, liveSeqs, 1)
 	assert.Greater(t, liveSeqs[0], rows[len(rows)-1].Seq, "实时那一帧的号排在这一页之后,随后实时送达")
+}
+
+// Given 一轮刚开出来:用户那一句与空回复都落了库、还没取号,而会话行已经读作 idle(收口时它先
+// 落回 idle,最后一段随后才落库、发布);
+// When  对端来补齐、来探高水位;
+// Then  没号的帧既不交出也不编号,留给发布,高水位则已经把它们算上(报低了,对端会以为自己追平了);
+//
+//	这一轮放开之后,发布没编上的才由补齐编。
+func TestDurableFrameReader_GivenATurnStillPublishing_ThenItsUnnumberedFramesAreLeftToIt(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	ledger := &fakeFrameLedger{}
+	f.frameSeqs.EXPECT().Load(gomock.Any(), storeTestSessionID).DoAndReturn(ledger.load).AnyTimes()
+	f.frameSeqs.EXPECT().Allocate(gomock.Any(), storeTestSessionID, gomock.Any()).DoAndReturn(ledger.allocate).AnyTimes()
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil).AnyTimes()
+	var stored []*transcript_entity.Message
+	f.messages.EXPECT().List(gomock.Any(), storeTestSessionID).DoAndReturn(
+		func(context.Context, int64) ([]*transcript_entity.Message, error) { return stored, nil }).AnyTimes()
+	pull := func() []int64 {
+		rows, _, err := f.reader.ListSince(ctx, storeTestPeer, storeTestConversationID, 0, 100)
+		require.NoError(t, err)
+		seqs := make([]int64, 0, len(rows))
+		for _, row := range rows {
+			seqs = append(seqs, row.Seq)
+		}
+		return seqs
+	}
+
+	f.sqlmock.ExpectBegin()
+	f.sqlmock.ExpectCommit()
+	user, assistant, err := f.store.StartTurn(ctx, storeTestConversationID, "你好", nil, transcript.UserSource{})
+	require.NoError(t, err)
+	stored = []*transcript_entity.Message{user, assistant}
+
+	assert.Empty(t, pull())
+	latest, err := f.reader.LatestSeq(ctx, storeTestPeer, storeTestConversationID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), latest)
+
+	seqs, err := f.store.AllocateFrameSeqs(ctx, storeTestSessionID, []transcript.FrameKey{{MessageID: user.ID}})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1}, seqs)
+	assert.Equal(t, []int64{1}, pull(), "发布编过号的照常补得到")
+
+	f.store.ReleaseFrames(storeTestSessionID)
+	assert.Equal(t, []int64{1, 2}, pull(), "发布没编上的,放开之后由补齐编")
+}
+
+// Given 开轮的建行事务失败;Then 没有哪一轮占着编号,补齐照常给没号的帧编号。
+func TestTranscriptStore_GivenOpeningTheTurnFails_ThenNumberingIsNotHeld(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.expectBacklogReads(1)
+	f.sqlmock.ExpectBegin().WillReturnError(errStoreTestBoom)
+
+	_, _, err := f.store.StartTurn(ctx, storeTestConversationID, "你好", nil, transcript.UserSource{})
+
+	require.ErrorIs(t, err, errStoreTestBoom)
+	assert.False(t, f.store.holds.active(storeTestSessionID))
 }
 
 // Given 一条投影出 4 个持久帧的会话;

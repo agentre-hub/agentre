@@ -619,6 +619,10 @@ func (t *turnTranscript) finish(ctx context.Context, frame wire.RunResultDoneFra
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.finished {
+		// StartTurn 替这一轮占着编号,最后一次发布(下面的 appendReported)之后才放开。
+		defer t.port.ReleaseFrames(t.msg.SessionID)
+	}
 	// 还挂着的审批卡此后没人答得了(与桌面端 turnRun.closeApprovals 同一口径):标成 expired 随
 	// 收口一起落库。卡若留在被插话分段收口的前一条消息里,收口那一发够不着它,
 	// 在这里写回它所属的那一条。
@@ -818,6 +822,8 @@ func (c *finishedCards) settleWith(
 	if err != nil || before == nil {
 		return false, err
 	}
+	c.port.HoldFrames(before.SessionID)
+	defer c.port.ReleaseFrames(before.SessionID)
 	changed, err := settle(ctx)
 	if err != nil || !changed {
 		return false, err
@@ -1000,6 +1006,8 @@ func (c *finishedCards) rewriteFor(
 	}
 	before := *msg
 	msg.BlocksJSON = string(body)
+	c.port.HoldFrames(msg.SessionID)
+	defer c.port.ReleaseFrames(msg.SessionID)
 	if err := c.port.Checkpoint(ctx, msg, before.BlocksJSON); err != nil {
 		return true, err
 	}

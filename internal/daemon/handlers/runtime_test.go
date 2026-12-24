@@ -4977,6 +4977,7 @@ func TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFram
 	assistant := &transcript_entity.Message{ID: 12, SessionID: 5, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
 
 	tp := mock_handlers.NewMockTranscriptPort(ctrl)
+	tp.EXPECT().ReleaseFrames(gomock.Any()).AnyTimes()
 	tp.EXPECT().StartTurn(gomock.Any(), gomock.Any(), "hello", gomock.Any(), gomock.Any()).Return(user, assistant, nil).Times(1)
 	// 用户那一行只有一个文本块 → 一帧,取到 7 号。
 	tp.EXPECT().AllocateFrameSeqs(gomock.Any(), int64(5), gomock.Len(1)).
@@ -5038,6 +5039,7 @@ func TestRuntime_Run_GivenUserMessageSpansSeveralFrames_ThenAckCarriesBothEndsOf
 	assistant := &transcript_entity.Message{ID: 12, SessionID: 5, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
 
 	tp := mock_handlers.NewMockTranscriptPort(ctrl)
+	tp.EXPECT().ReleaseFrames(gomock.Any()).AnyTimes()
 	tp.EXPECT().StartTurn(gomock.Any(), gomock.Any(), "look at this", gomock.Any(), gomock.Any()).Return(user, assistant, nil).Times(1)
 	// 文本块 + 附件块 → 两帧,取到 7、8。
 	tp.EXPECT().AllocateFrameSeqs(gomock.Any(), int64(5), gomock.Len(2)).
@@ -5104,6 +5106,7 @@ func TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce
 	assistant := &transcript_entity.Message{ID: 12, SessionID: 5, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
 
 	tp := mock_handlers.NewMockTranscriptPort(ctrl)
+	tp.EXPECT().ReleaseFrames(gomock.Any()).AnyTimes()
 	tp.EXPECT().StartTurn(gomock.Any(), gomock.Any(), "看看目录", gomock.Any(),
 		transcript.UserSource{Device: "sha256:browser", Name: "Edge · macOS"}).Return(user, assistant, nil).Times(1)
 	tp.EXPECT().AllocateFrameSeqs(gomock.Any(), int64(5), gomock.Len(1)).
@@ -5190,6 +5193,7 @@ func TestRuntime_Run_GivenSegmentTurnFails_ThenTheSteerIsRetriedNotDropped(t *te
 	assistant := &transcript_entity.Message{ID: 12, SessionID: 5, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
 
 	tp := mock_handlers.NewMockTranscriptPort(ctrl)
+	tp.EXPECT().ReleaseFrames(gomock.Any()).AnyTimes()
 	tp.EXPECT().StartTurn(gomock.Any(), gomock.Any(), "hello", gomock.Any(), gomock.Any()).
 		Return(user, assistant, nil).Times(1)
 	tp.EXPECT().Checkpoint(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()

@@ -76,6 +76,7 @@ func TestExecute_OwnsTheSessionAndPersistsEveryTurn(t *testing.T) {
 	// 一轮 = 用户那一行 + 一条 assistant 消息;正文由共用的累积器攒出来,与跑一轮
 	// 落下的那一份出自同一行代码。
 	assert.Equal(t, []string{"user", "assistant", "user", "assistant"}, rig.transcript.roles())
+	assert.Zero(t, rig.transcript.holds, "没放开编号:导入的转录从此补不出去")
 
 	msgs := rig.transcript.msgs
 	assert.Equal(t, `[{"type":"text","data":{"text":"第一问"}}]`, msgs[0].BlocksJSON,
@@ -283,11 +284,16 @@ type fakeTranscriptStore struct {
 	msgs []*transcript_entity.Message
 	conv []string
 	next int64
+	// holds 是开了轮、还没放开编号的次数。
+	holds int
 }
+
+func (f *fakeTranscriptStore) ReleaseFrames(int64) { f.holds-- }
 
 func (f *fakeTranscriptStore) StartTurn(
 	_ context.Context, conversationID, userText string, _ []blocks.ContentBlock, _ transcript.UserSource,
 ) (*transcript_entity.Message, *transcript_entity.Message, error) {
+	f.holds++
 	var user *transcript_entity.Message
 	if userText != "" {
 		f.next++
