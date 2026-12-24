@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"go.uber.org/zap"
 
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
 
 	"github.com/agentre-hub/agentre/internal/peer"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -107,9 +111,16 @@ func (s *service) ensureConn(ctx context.Context, fingerprint devicefp.Carrier) 
 			Fingerprint:    fingerprint,
 			ConversationID: f.ConversationID,
 			Seq:            f.Seq,
+			Preview:        f.Preview,
 			Event:          raw,
 		})
 		return nil
+	})
+	out.HandleTurn(func(turn peer.TurnBoundary) {
+		s.emitter.Emit(PeerEvent{
+			Fingerprint: fingerprint, ConversationID: turn.ConversationID,
+			Turn: &PeerTurn{Ended: turn.Ended, OK: turn.Ended && turn.StopErr == "", QueuedIDs: turn.QueuedIDs},
+		})
 	})
 
 	s.mu.Lock()
@@ -233,12 +244,73 @@ func (s *service) Pull(ctx context.Context, req PullRequest) (*wire.SessionPullR
 	return &result, nil
 }
 
-func (s *service) Steer(ctx context.Context, req SteerRequest) error {
+func (s *service) Steer(ctx context.Context, req SteerRequest) (wire.SteerResult, error) {
+	images, err := chat_svc.EncodeSendImages(ctx, req.Images)
+	if err != nil {
+		return wire.SteerResult{}, err
+	}
 	e, err := s.ensureConn(ctx, req.Fingerprint)
 	if err != nil {
-		return err
+		return wire.SteerResult{}, err
 	}
-	return e.out.Steer(ctx, wire.SteerParams{ConversationID: req.ConversationID, Text: req.Text, SurfaceReplies: req.SurfaceReplies})
+	receipt, err := e.out.Steer(ctx, wire.SteerParams{
+		ConversationID: req.ConversationID, Text: req.Text, Mode: req.Mode, UserBlocks: images,
+		SurfaceReplies: req.SurfaceReplies,
+	})
+	return receipt, queueError(ctx, err, code.ChatSteerUnsupported)
+}
+
+// queueError 把对端对排队消息的拒绝说成本机会话的同一句：对端的原话随它自己的界面语言变，
+// 前端按那几句认「已被 AI 读走」「这一轮已经结束」。
+func queueError(ctx context.Context, err error, unsupported int) error {
+	switch {
+	case errors.Is(err, agentruntime.ErrNoActiveTurn):
+		return i18n.NewError(ctx, code.ChatSteerNoActive)
+	case errors.Is(err, agentruntime.ErrSteerNotFound):
+		return i18n.NewError(ctx, code.ChatCancelNotFound)
+	case errors.Is(err, agentruntime.ErrUnsupported):
+		return i18n.NewError(ctx, unsupported)
+	}
+	return err
+}
+
+func (s *service) ChangeSteerMode(ctx context.Context, req ChangeSteerModeRequest) (wire.SteerResult, error) {
+	e, err := s.ensureConn(ctx, req.Fingerprint)
+	if err != nil {
+		return wire.SteerResult{}, err
+	}
+	receipt, err := e.out.Steer(ctx, wire.SteerParams{
+		ConversationID: req.ConversationID, QueuedID: req.QueuedID, Mode: req.Mode, ChangeMode: true,
+	})
+	return receipt, queueError(ctx, err, code.ChatSteerUnsupported)
+}
+
+func (s *service) CancelSteer(ctx context.Context, req CancelSteerRequest) (wire.CancelSteerResult, error) {
+	e, err := s.ensureConn(ctx, req.Fingerprint)
+	if err != nil {
+		return wire.CancelSteerResult{}, err
+	}
+	result, err := e.out.CancelSteer(ctx, wire.CancelSteerParams{ConversationID: req.ConversationID, QueuedID: req.QueuedID})
+	return result, queueError(ctx, err, code.ChatCancelUnsupported)
+}
+
+func (s *service) Capabilities(ctx context.Context, req CapabilitiesRequest) (*SessionCapabilities, error) {
+	e, err := s.ensureConn(ctx, req.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	result, err := e.out.Capabilities(ctx, wire.CapabilitiesParams{ConversationID: req.ConversationID, BackendType: req.BackendType})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(result.Capabilities.Set))
+	for name, enabled := range result.Capabilities.Set {
+		if enabled {
+			names = append(names, string(name))
+		}
+	}
+	slices.Sort(names)
+	return &SessionCapabilities{Capabilities: names, Delivery: result.Delivery}, nil
 }
 
 func (s *service) SubmitAnswer(ctx context.Context, req SubmitAnswerRequest) (*wire.PeerSessionControlResult, error) {

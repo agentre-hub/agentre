@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Capabilities } from "../capability/types";
+import { Capabilities, toDeliveryProfile } from "../capability/types";
 import { deriveComposerCapabilities } from "./composer-capabilities";
 
 function capsWith(names: string[]) {
@@ -27,6 +27,37 @@ describe("deriveComposerCapabilities", () => {
       canStopBackgroundTask: false,
       supportsCompact: false,
       supportsForkSession: false,
+      runningDelivery: undefined,
+    });
+  });
+
+  it.each([
+    [["insert", "after_turn", "now"], "insert"],
+    [["after_turn", "now"], "after_turn"],
+  ] as const)(
+    "Given a session that delivers by %s, Then a message sent while it runs goes out as %s",
+    (modes, mode) => {
+      const caps = new Capabilities(
+        new Set(["steer"]),
+        capsWith([]).permissionModeMeta,
+        toDeliveryProfile({ modes: [...modes] }),
+      );
+      expect(deriveComposerCapabilities(caps)).toMatchObject({
+        canSteer: true,
+        runningDelivery: mode,
+      });
+    },
+  );
+
+  it("Given a session that takes no message while it runs, Then nothing is queued", () => {
+    const caps = new Capabilities(
+      new Set(["steer"]),
+      capsWith([]).permissionModeMeta,
+      toDeliveryProfile({ modes: [] }),
+    );
+    expect(deriveComposerCapabilities(caps)).toMatchObject({
+      canSteer: false,
+      runningDelivery: undefined,
     });
   });
 

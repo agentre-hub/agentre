@@ -11,16 +11,22 @@ function isChatSteerNoActiveError(msg: string): boolean {
   );
 }
 
+const mentions = (msg: string, key: string) =>
+  (["zh-CN", "en"] as const).some((lng) => msg.includes(i18n.t(key, { lng })));
+
+// isSteerNotFoundError 认「引擎那边已经没有这一条」：刚被 AI 读走，或在别处撤回了。识别
+// 方式同上。
+function isSteerNotFoundError(msg: string): boolean {
+  return mentions(msg, "chatPanel.errors.cancelNotFound");
+}
+
 // isNothingToWithdrawError 认「后端那边没有这一条可撤」的三种答复：已被取走或不存在、
-// 没有在跑的对话（进程已经收掉，队列随它作废）、后端不支持撤回（没有队列）。识别方式同上。
+// 没有在跑的对话（进程已经收掉，队列随它作废）、后端不支持撤回（没有队列）。
 function isNothingToWithdrawError(msg: string): boolean {
   return (
     isChatSteerNoActiveError(msg) ||
-    (["zh-CN", "en"] as const).some(
-      (lng) =>
-        msg.includes(i18n.t("chatPanel.errors.cancelNotFound", { lng })) ||
-        msg.includes(i18n.t("chatPanel.errors.cancelUnsupported", { lng })),
-    )
+    isSteerNotFoundError(msg) ||
+    mentions(msg, "chatPanel.errors.cancelUnsupported")
   );
 }
 
@@ -75,6 +81,7 @@ export {
   isChatStopNoActiveError,
   isExactCompactCommand,
   isNothingToWithdrawError,
+  isSteerNotFoundError,
   isExactNewCommand,
   parseGoalCommand,
 };

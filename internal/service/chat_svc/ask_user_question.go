@@ -13,19 +13,53 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
 
-// hasUnresolvedAsk 快速扫描消息里是否存在尚未终态(未答、未跳过、未失效)的提问卡。
-// 绝大多数读路径都不含挂起提问,先扫一遍能零开销跳过 waiter 查询。
-func hasUnresolvedAsk(msgs []ChatMessage) bool {
+// openRequestID 交回一块还没人答复的提问 / 工具审批(含计划审批)的 requestID;别的块交回空串。
+func openRequestID(b *ChatBlock) string {
+	if ask := b.AskUserQuestion; ask != nil && !ask.Answered && !ask.Skipped && !ask.Expired {
+		return ask.RequestID
+	}
+	if perm := b.ToolPermission; perm != nil && !perm.Resolved {
+		return perm.RequestID
+	}
+	return ""
+}
+
+// expireRequest 把一块还没人答复的提问 / 工具审批标成作废(blocks.ToolPermissionBlock.Expired)。
+func expireRequest(b *ChatBlock) {
+	if b.AskUserQuestion != nil {
+		b.AskUserQuestion.Expired = true
+		if b.Canonical != nil && b.Canonical.UserAsk != nil {
+			b.Canonical.UserAsk.Expired = true
+		}
+	}
+	if b.ToolPermission == nil {
+		return
+	}
+	b.ToolPermission.Resolved, b.ToolPermission.Expired = true, true
+	if b.Canonical == nil {
+		return
+	}
+	if perm := b.Canonical.ToolPermission; perm != nil {
+		perm.Resolved, perm.Expired = true, true
+	}
+	if plan := b.Canonical.PlanApprove; plan != nil {
+		plan.Resolved, plan.Expired, plan.Actions = true, true, nil
+	}
+}
+
+// hasOpenRequest 快速扫描消息里是否存在还没人答复的提问或审批卡。
+// 绝大多数读路径都没有,先扫一遍能零开销跳过 waiter 查询。
+func hasOpenRequest(msgs []ChatMessage) bool {
 	for i := range msgs {
 		for j := range msgs[i].Blocks {
-			b := &msgs[i].Blocks[j]
-			if b.Type == ChatBlockTypeAskUserQuestion && b.AskUserQuestion != nil &&
-				!b.AskUserQuestion.Answered && !b.AskUserQuestion.Skipped && !b.AskUserQuestion.Expired {
+			if openRequestID(&msgs[i].Blocks[j]) != "" {
 				return true
 			}
 		}
@@ -33,55 +67,45 @@ func hasUnresolvedAsk(msgs []ChatMessage) bool {
 	return false
 }
 
-// reconcilePendingAskBlocks 用运行时真实的待决策快照校对读回的提问卡:
-// 桌面端重启后 finalize 未及运行,库里可能残留 Expired=false 的 AskUserQuestion 块;
-// 只要对应 waiter 已不在,就在投影出口标成 expired(与 agrctl pending 同一真相源),
-// 避免前端把已丢失的提问画成可回答、点提交才报错。
+// reconcileOpenRequests 用运行时真实的待决策快照校对读回的提问与审批卡:桌面端重启后 finalize 未及
+// 运行,或请求在发起它的一轮结束之后才作废,库里都会残留未决的块;只要对应 waiter 已不在,就在投影
+// 出口标成 expired(与 agrctl pending 同一真相源),避免前端把已丢失的请求画成可回答、点提交才报错。
 //
 // 执行端后端视图走 peerSessionExecBackend(与 PendingCtlWaiters / PendingPeerSessionWaiters
 // 同源,直接读会话行上记着的远端设备指纹),避免 LoadSession 里 sessionPlace 不可用时把
 // 远端会话误判成本机;执行端无法解析时不误标 expired。
-func (s *chatSvc) reconcilePendingAskBlocks(
+func (s *chatSvc) reconcileOpenRequests(
 	ctx context.Context,
 	sess *chat_entity.Session,
 	activeTurn bool,
 	msgs []ChatMessage,
 ) {
-	if !hasUnresolvedAsk(msgs) || sess == nil {
+	if !hasOpenRequest(msgs) || sess == nil {
 		return
 	}
 	be, err := s.peerSessionExecBackend(ctx, sess)
 	if err != nil || be == nil {
 		return
 	}
-	live, known := s.liveAskWaiterIDs(ctx, sess, be, activeTurn)
+	live, known := s.awaitedRequestIDs(ctx, sess, be, activeTurn)
 	if !known {
 		return
 	}
 	for i := range msgs {
 		for j := range msgs[i].Blocks {
 			b := &msgs[i].Blocks[j]
-			if b.Type != ChatBlockTypeAskUserQuestion || b.AskUserQuestion == nil {
-				continue
-			}
-			if b.AskUserQuestion.Answered || b.AskUserQuestion.Skipped || b.AskUserQuestion.Expired {
-				continue
-			}
-			if _, ok := live[b.AskUserQuestion.RequestID]; ok {
-				continue
-			}
-			b.AskUserQuestion.Expired = true
-			if b.Canonical != nil && b.Canonical.UserAsk != nil {
-				b.Canonical.UserAsk.Expired = true
+			id := openRequestID(b)
+			if _, ok := live[id]; id != "" && !ok {
+				expireRequest(b)
 			}
 		}
 	}
 }
 
-// liveAskWaiterIDs 返回当前会话仍在等待回答的提问 requestID 集合;
+// awaitedRequestIDs 返回当前会话仍在等待答复的提问与工具审批的 requestID 集合;
 // known=false 表示此刻无法权威确认(如远端 daemon 尚未重连且会话仍标记为 waiting/running,
-// 或不实现 WaiterLister 的本机后端仍有活跃轮次),调用方不该误把提问标成已失效。
-func (s *chatSvc) liveAskWaiterIDs(
+// 或不实现 WaiterLister 的本机后端仍有活跃轮次),调用方不该误把它们标成已失效。
+func (s *chatSvc) awaitedRequestIDs(
 	ctx context.Context,
 	sess *chat_entity.Session,
 	be *engine_profile_entity.Backend,
@@ -94,7 +118,9 @@ func (s *chatSvc) liveAskWaiterIDs(
 		if deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint); ok {
 			if rt := s.cachedRemoteRuntime(deviceID); rt != nil {
 				if res, err := rt.PendingWaiters(ctx, sess.ID); err == nil {
-					return askWaiterIDSet(res.AskUserQuestions), true
+					return agentruntime.WaiterSnapshot{
+						ToolPermissions: res.ToolPermissions, AskUserQuestions: res.AskUserQuestions,
+					}.RequestIDs(), true
 				}
 			}
 		}
@@ -104,8 +130,7 @@ func (s *chatSvc) liveAskWaiterIDs(
 		return nil, true
 	}
 	if lister := localWaiterLister(be); lister != nil {
-		snapshot := lister.PendingWaiters(ctx, sess.ID)
-		return askWaiterIDSet(snapshot.AskUserQuestions), true
+		return lister.PendingWaiters(ctx, sess.ID).RequestIDs(), true
 	}
 	if activeTurn {
 		return nil, false
@@ -113,17 +138,37 @@ func (s *chatSvc) liveAskWaiterIDs(
 	return nil, true
 }
 
-func askWaiterIDSet(asks []agentruntime.PendingAskUserQuestion) map[string]struct{} {
-	if len(asks) == 0 {
-		return nil
+// expireAbandonedRequests 在一轮收尾时把没人答复的提问与审批落成作废(handlers.AbandonedRequests),
+// 走 runtime 自己报决议的同一条路。自己跑完的一轮先问引擎还在等哪些;被停止、被截断或出错的一轮
+// (interrupted)全部作废。
+func (s *chatSvc) expireAbandonedRequests(
+	ctx context.Context,
+	sess *chat_entity.Session,
+	be *engine_profile_entity.Backend,
+	interrupted bool,
+	acc *turn.Accumulator,
+	emit turn.Emitter,
+	turnCtx *turn.TurnContext,
+) {
+	open := handlers.AbandonedRequests(acc, nil)
+	if len(open) == 0 {
+		return
 	}
-	out := make(map[string]struct{}, len(asks))
-	for _, a := range asks {
-		if a.RequestID != "" {
-			out[a.RequestID] = struct{}{}
+	if !interrupted {
+		awaited, known := s.awaitedRequestIDs(ctx, sess, be, false)
+		if !known {
+			return
+		}
+		open = handlers.AbandonedRequests(acc, awaited)
+	}
+	for _, ev := range open {
+		s.publishPeerEvent(sess.ID, ev)
+		s.observeRuntimePendingEvent(ctx, sess, nil, nil, ev)
+		if err := s.dispatcher.Apply(ctx, ev, acc, emit, turnCtx); err != nil {
+			logger.Ctx(ctx).Warn("chat_svc.expireAbandonedRequests: apply failed",
+				zap.Int64("sessionId", sess.ID), zap.Error(err))
 		}
 	}
-	return out
 }
 
 // askUserQuestionBlockToChatBlock 把持久化的 blocks.UserAskBlock 投影到前端

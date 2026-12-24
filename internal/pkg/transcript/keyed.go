@@ -73,6 +73,7 @@ func ProjectKeyedMessage(conversationID string, msg *transcript_entity.Message) 
 	if err != nil {
 		return nil, err
 	}
+	startsAt := startingImage(msg, len(stored), storedTypeAt(stored))
 	out := make([]KeyedFrame, 0, len(raw)+1)
 	for idx, block := range raw {
 		frames, createtimes, err := projectSingleBlock(conversationID, msg, block)
@@ -80,7 +81,7 @@ func ProjectKeyedMessage(conversationID string, msg *transcript_entity.Message) 
 			return nil, err
 		}
 		for ordinal := range frames {
-			frames[ordinal].Event = withToolCwd(frames[ordinal].Event, toolCwds)
+			frames[ordinal].Event = withStartsMessage(withToolCwd(frames[ordinal].Event, toolCwds), idx == startsAt)
 			out = append(out, KeyedFrame{
 				Key:         FrameKey{MessageID: msg.ID, BlockIdx: idx, Ordinal: ordinal},
 				Frame:       frames[ordinal],
@@ -111,7 +112,7 @@ func splitMessageBlocks(msg *transcript_entity.Message) ([]json.RawMessage, erro
 }
 
 // projectSingleBlock 把消息里的一个块**单独**装进一条同角色的消息交给 ProjectMessages,
-// 交回它投影出的帧(还没补目录)与各帧的时刻。
+// 交回它投影出的帧(还没补目录、没标消息开头)与各帧的时刻。
 //
 // 单块投影读到的正文之外的输入只有 conversationID 与消息的 Role / Createtime:派生那几格
 // 先清掉,尾部的 Done 再砍掉。keyedMemo 的作用域正是按这几格划的 —— 改这里读的东西,
@@ -204,10 +205,11 @@ type memoFrame struct {
 	// base 是单块投影出的、还没补目录的帧。
 	base       wire.EventFrame
 	createtime int64
-	// stamped / cwd 是 frame 上一次按目录记录盖上的结果;ready 为假时 frame 还没算过。
+	// stamped / cwd / starts 是 frame 上一次按整条消息补上的结果;ready 为假时 frame 还没算过。
 	ready       bool
 	stamped     bool
 	cwd         string
+	starts      bool
 	frame       wire.EventFrame
 	fingerprint string
 }
@@ -262,17 +264,19 @@ func (m *keyedMemo) projectInScope(conversationID string, msg *transcript_entity
 			toolCwds[rec.ToolCallID] = *rec
 		}
 	}
+	startsAt := startingImage(msg, len(m.blocks), func(i int) string { return m.blocks[i].blockType })
 	out := make([]KeyedFrame, 0, len(raw)+1)
 	for idx := range m.blocks {
 		entry := &m.blocks[idx]
+		starts := idx == startsAt
 		for ordinal := range entry.frames {
 			frame := &entry.frames[ordinal]
 			cwd, stamped := stampedToolCwd(frame.base.Event, toolCwds)
-			if !frame.ready || cwd != frame.cwd || stamped != frame.stamped {
+			if !frame.ready || cwd != frame.cwd || stamped != frame.stamped || starts != frame.starts {
 				frame.frame = frame.base
-				frame.frame.Event = withToolCwd(frame.base.Event, toolCwds)
+				frame.frame.Event = withStartsMessage(withToolCwd(frame.base.Event, toolCwds), starts)
 				frame.fingerprint = FrameFingerprint(frame.frame)
-				frame.ready, frame.cwd, frame.stamped = true, cwd, stamped
+				frame.ready, frame.cwd, frame.stamped, frame.starts = true, cwd, stamped, starts
 			}
 			out = append(out, KeyedFrame{
 				Key:         FrameKey{MessageID: msg.ID, BlockIdx: idx, Ordinal: ordinal},

@@ -134,7 +134,7 @@ export function ToolInputBody({
 //
 // 数据来源同 PlanApproveCard:
 //   - liveBlocks(resolved=false → 渲染交互态 仅本次允许 / 本会话始终允许 / 拒绝)
-//   - 历史持久化 ChatBlock(resolved=true → 渲染只读 banner,标明决策)
+//   - 历史持久化 ChatBlock(resolved=true → 渲染只读 banner,标明决策;没人决定就作废的标失效)
 export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
   toolBlock,
   sessionId,
@@ -143,8 +143,15 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
 }) => {
   const { t } = useUiTranslation();
   // submit 必须在任何 early-return 前取到,否则两次 render 之间 hook 数会变化。
-  const { payload, isResolved, submitting, error, errorDetail, submit } =
-    useToolPermissionDecision({ toolBlock, sessionId, messageId });
+  const {
+    payload,
+    isResolved,
+    isExpired,
+    submitting,
+    error,
+    errorDetail,
+    submit,
+  } = useToolPermissionDecision({ toolBlock, sessionId, messageId });
 
   const [collapsed, setCollapsed] = useTranscriptBooleanState(
     uiStateKey,
@@ -175,9 +182,10 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
       {...cardProps}
       className={cn(
         "text-card-foreground",
-        isResolved && !payload.allowed
-          ? "bg-destructive-soft"
-          : "bg-status-waiting-bg",
+        !isExpired &&
+          (isResolved && !payload.allowed
+            ? "bg-destructive-soft"
+            : "bg-status-waiting-bg"),
       )}
     >
       <TranscriptCardHeader
@@ -190,11 +198,13 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
         <ShieldAlert
           className={cn(
             "h-4 w-4 shrink-0",
-            isResolved
-              ? payload.allowed
-                ? "text-status-running"
-                : "text-destructive"
-              : "text-status-waiting",
+            isExpired
+              ? "text-muted-foreground"
+              : isResolved
+                ? payload.allowed
+                  ? "text-status-running"
+                  : "text-destructive"
+                : "text-status-waiting",
           )}
         />
         <span data-copyable-control-text="true" className="font-medium">
@@ -211,8 +221,16 @@ export const ToolPermissionCard: React.FC<CanonicalCardProps> = ({
         <span className="ml-auto flex items-center gap-2 text-aux text-muted-foreground">
           {isResolved && (
             <>
-              <StatusMark state={payload.allowed ? "granted" : "denied"} />
-              {payload.allowed && payload.alwaysAllow && (
+              <StatusMark
+                state={
+                  isExpired
+                    ? "invalidated"
+                    : payload.allowed
+                      ? "granted"
+                      : "denied"
+                }
+              />
+              {!isExpired && payload.allowed && payload.alwaysAllow && (
                 <span data-copyable-control-text="true">
                   {t("statusScope.thisSession")}
                 </span>

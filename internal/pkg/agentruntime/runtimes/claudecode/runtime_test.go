@@ -20,7 +20,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
-	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
@@ -694,7 +693,30 @@ type fakeCCHandle struct {
 	backgroundTasks atomic.Bool
 	// exited 是这个替身的「进程已退出」信号;nil 表示进程一直活着。
 	exited chan struct{}
+	// queue 为真时扮演有内置队列的 CLI;enqueued 按先后记下交进来的消息。
+	queue    bool
+	queueMu  sync.Mutex
+	enqueued []fakeEnqueued
 }
+
+type fakeEnqueued struct {
+	uuid, text string
+	priority   claudecode.QueuePriority
+}
+
+func (f *fakeCCHandle) Supports(string) bool { return f.queue }
+func (f *fakeCCHandle) CLIVersion() string   { return "2.1.357" }
+func (f *fakeCCHandle) Enqueue(_ context.Context, uuid, text string, _ []claudecode.Image, priority claudecode.QueuePriority) error {
+	f.queueMu.Lock()
+	defer f.queueMu.Unlock()
+	f.enqueued = append(f.enqueued, fakeEnqueued{uuid: uuid, text: text, priority: priority})
+	return nil
+}
+func (f *fakeCCHandle) CancelQueued(context.Context, string) (bool, error) { return true, nil }
+func (f *fakeCCHandle) InterruptAll(ctx context.Context) ([]string, error) {
+	return nil, f.Interrupt(ctx)
+}
+func (f *fakeCCHandle) UnconsumedQueued() []string { return nil }
 
 func (f *fakeCCHandle) Exited() <-chan struct{} { return f.exited }
 
@@ -1928,31 +1950,30 @@ func TestRuntime_GivenBackgroundTaskRunning_WhenIdleSweeperRuns_ThenSessionIsNot
 // 登记的 user 轮永远等不到帧:整轮空转到 startup 看门狗超时,把一个健康子进程
 // 杀掉,界面上留下一串空 assistant 气泡,而真正的回答全堆进了带外轮那条消息里。
 func TestRuntime_Steer_OutOfBandTurn(t *testing.T) {
-	Convey("仅带外轮活跃(inTurn=false, outOfBandActive=true) → 消息进 inbox", t, func() {
+	Convey("仅带外轮活跃(inTurn=false, outOfBandActive=true) → 消息交给 CLI", t, func() {
 		r := New()
-		r.SetSteerInbox(httpgateway.NewSteerInbox())
-		a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-3321"}
+		h := &fakeCCHandle{queue: true}
+		a := &claudeActive{handle: h, sessionUUID: "uuid-3321", features: &newestCLI}
 		a.enterOutOfBand()
 		r.cache.Put(sessionKey(521), a)
 
-		err := r.Steer(context.Background(), 521, "q-1", "直接交付")
+		err := steerErr(r.Steer(context.Background(), 521, agentruntime.SteerRequest{QueuedID: "q-1", Text: "直接交付"}))
 
 		So(err, ShouldBeNil)
-		items := r.steer.Drain("uuid-3321")
-		So(len(items), ShouldEqual, 1)
-		So(items[0].Text, ShouldEqual, "直接交付")
+		So(len(h.enqueued), ShouldEqual, 1)
+		So(h.enqueued[0].text, ShouldEqual, "直接交付")
 	})
 
 	Convey("用户轮与带外轮都不活跃 → 契约不变,返回 ErrNoActiveTurn", t, func() {
 		r := New()
-		r.SetSteerInbox(httpgateway.NewSteerInbox())
-		a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-idle"}
+		h := &fakeCCHandle{queue: true}
+		a := &claudeActive{handle: h, sessionUUID: "uuid-idle", features: &newestCLI}
 		r.cache.Put(sessionKey(522), a)
 
-		err := r.Steer(context.Background(), 522, "q-1", "直接交付")
+		err := steerErr(r.Steer(context.Background(), 522, agentruntime.SteerRequest{QueuedID: "q-1", Text: "直接交付"}))
 
 		So(errors.Is(err, agentruntime.ErrNoActiveTurn), ShouldBeTrue)
-		So(len(r.steer.Drain("uuid-idle")), ShouldEqual, 0)
+		So(h.enqueued, ShouldBeEmpty)
 	})
 }
 
@@ -1964,54 +1985,53 @@ func TestRuntime_Steer_OutOfBandTurn(t *testing.T) {
 func TestRuntime_Steer_SubagentActivityIsNotMainThread(t *testing.T) {
 	Convey("只有后台 subagent 活动轮在流 → 仍返回 ErrNoActiveTurn,让调用方去起新一轮", t, func() {
 		r := New()
-		r.SetSteerInbox(httpgateway.NewSteerInbox())
-		a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-activity"}
+		h := &fakeCCHandle{queue: true}
+		a := &claudeActive{handle: h, sessionUUID: "uuid-activity", features: &newestCLI}
 		a.enterSubagentActivity()
 		r.cache.Put(sessionKey(523), a)
 
-		err := r.Steer(context.Background(), 523, "q-1", "直接交付")
+		err := steerErr(r.Steer(context.Background(), 523, agentruntime.SteerRequest{QueuedID: "q-1", Text: "直接交付"}))
 
 		So(errors.Is(err, agentruntime.ErrNoActiveTurn), ShouldBeTrue)
-		So(len(r.steer.Drain("uuid-activity")), ShouldEqual, 0)
+		So(h.enqueued, ShouldBeEmpty)
 	})
 
 	Convey("自主续轮在流、期间又挂起一路 subagent 活动轮 → 主线仍忙,Steer 照常认账", t, func() {
 		r := New()
-		r.SetSteerInbox(httpgateway.NewSteerInbox())
-		a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-both"}
+		h := &fakeCCHandle{queue: true}
+		a := &claudeActive{handle: h, sessionUUID: "uuid-both", features: &newestCLI}
 		a.enterOutOfBand()
 		a.enterSubagentActivity()
 		r.cache.Put(sessionKey(524), a)
 
-		err := r.Steer(context.Background(), 524, "q-1", "直接交付")
+		err := steerErr(r.Steer(context.Background(), 524, agentruntime.SteerRequest{QueuedID: "q-1", Text: "直接交付"}))
 
 		So(err, ShouldBeNil)
-		So(len(r.steer.Drain("uuid-both")), ShouldEqual, 1)
+		So(len(h.enqueued), ShouldEqual, 1)
 	})
 }
 
 // TestAutonomousTurns_SurfacesConsumedSteer 钉死 sess-3321 归位链路的中间一环:自主
-// 续轮期间被 hook 从 inbox 取走的插话,必须以 SteerConsumed 事件出现在**这一轮**的
-// 事件流上。订阅只挂在 Run(用户轮)上是不够的 —— 纯自主轮期间根本没有 Run 在飞,
-// 那条插话就此无人记账:用户消息一行都不落库,前端排队 chip 等不到 StreamSteerConsumed
+// 续轮期间 CLI 读走的插话,必须以 SteerConsumed 事件出现在**这一轮**的事件流上。只在
+// Run(用户轮)上记账是不够的 —— 纯自主轮期间根本没有 Run 在飞,那条插话就此无人记账:用户消息一行都不落库,前端排队 chip 等不到 StreamSteerConsumed
 // 永不消失,而 CLI 的回答照样堆进自主轮那条 assistant 里。
 func TestAutonomousTurns_SurfacesConsumedSteer(t *testing.T) {
-	Convey("自主续轮期间 inbox 被 drain → 本轮事件流上出现 SteerConsumed", t, func() {
+	Convey("自主续轮期间 CLI 读走插话 → 本轮事件流上出现 SteerConsumed", t, func() {
 		autoSrc := make(chan *claudecode.AutoTurn, 1)
-		restore := SetSessionFactoryForTest(func(ccLaunchSpec) (ccSessionHandle, error) {
-			return &fakeCCHandle{
-				id:        "fake-sid",
-				autoTurns: autoSrc,
-				stream: &eventCCStream{events: []claudecode.Event{
-					{Kind: claudecode.EventUsage, Usage: provider.Usage{PromptTokens: 1}},
-					{Kind: claudecode.EventDone},
-				}},
-			}, nil
-		})
+		h := &fakeCCHandle{
+			id:        "fake-sid",
+			autoTurns: autoSrc,
+			queue:     true,
+			stream: &eventCCStream{events: []claudecode.Event{
+				{Kind: claudecode.EventInit, Model: "m"},
+				{Kind: claudecode.EventUsage, Usage: provider.Usage{PromptTokens: 1}},
+				{Kind: claudecode.EventDone},
+			}},
+		}
+		restore := SetSessionFactoryForTest(func(ccLaunchSpec) (ccSessionHandle, error) { return h, nil })
 		defer restore()
 
 		r := New()
-		r.SetSteerInbox(httpgateway.NewSteerInbox())
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
 			Backend: &engine_profile_entity.Backend{
@@ -2040,13 +2060,11 @@ func TestAutonomousTurns_SurfacesConsumedSteer(t *testing.T) {
 			t.Fatal("expected a bridged autonomous turn within 2s")
 		}
 
-		// 自主轮在飞时用户插话 —— Steer 认账(主线正忙),随后 CLI 的 hook 在工具边界
-		// 把它取走,inbox 的 drain 通知就该落到这一轮上。
-		So(r.Steer(ctx, 78, "q-1", "直接交付"), ShouldBeNil)
-		cached, ok := r.cache.Get(sessionKey(78))
-		So(ok, ShouldBeTrue)
-		inboxKey := cached.(*claudeActive).sessionUUID
-		So(len(r.steer.Drain(inboxKey)), ShouldEqual, 1)
+		// 自主轮在飞时用户插话 —— Steer 认账(主线正忙),随后 CLI 在工具边界读走它,回执就该落到
+		// 这一轮上。
+		So(steerErr(r.Steer(ctx, 78, agentruntime.SteerRequest{QueuedID: "q-1", Text: "直接交付"})), ShouldBeNil)
+		So(len(h.enqueued), ShouldEqual, 1)
+		atEvents <- claudecode.Event{Kind: claudecode.EventQueuedMessageConsumed, MessageUUID: h.enqueued[0].uuid}
 
 		atEvents <- claudecode.Event{Kind: claudecode.EventDone}
 		close(atEvents)
@@ -2276,49 +2294,4 @@ func TestRun_DeadSubprocessIsEvictedEvenWhenTurnWasCancelled(t *testing.T) {
 	})
 }
 
-// TestRuntime_CancelSteer_ClearAllIsNotConsumption 钉死「清空排队」与「AI 取走」是两件
-// 事。Run 在活跃轮上订阅 inbox 的 drain，把每一批转成 SteerConsumed（hook 取走插话
-// 的那条记账路径）。清空若复用同一个 drain，被用户扔掉的那几条就会被当成 AI 已经
-// 取走，落成用户消息（运行时验证 queued-withdraw V4：清空后约 0.4 秒两条插话照样
-// 进了转录）。
-func TestRuntime_CancelSteer_ClearAllIsNotConsumption(t *testing.T) {
-	Convey("Given 活跃轮订阅着 inbox、排着两条插话", t, func() {
-		r := New()
-		r.SetSteerInbox(httpgateway.NewSteerInbox())
-		a := &claudeActive{handle: &fakeCCHandle{}, sessionUUID: "uuid-clear"}
-		a.inTurn.Store(true)
-		r.cache.Put(sessionKey(601), a)
-		consumed, cancel := r.steer.SubscribeDrain("uuid-clear")
-		defer cancel()
-		So(r.Steer(context.Background(), 601, "q-1", "第一条"), ShouldBeNil)
-		So(r.Steer(context.Background(), 601, "q-2", "第二条"), ShouldBeNil)
-
-		Convey("When 清空（queuedID 为空）", func() {
-			removed, err := r.CancelSteer(context.Background(), 601, "")
-
-			Convey("Then 返回两条的 id、inbox 清空，且订阅方收不到任何「已取走」批次", func() {
-				So(err, ShouldBeNil)
-				So(removed, ShouldResemble, []string{"q-1", "q-2"})
-				So(r.steer.Drain("uuid-clear"), ShouldBeEmpty)
-				select {
-				case batch := <-consumed:
-					So(batch, ShouldBeEmpty)
-				case <-time.After(100 * time.Millisecond):
-				}
-			})
-		})
-
-		Convey("When 什么都没排时清空", func() {
-			_ = r.steer.Drain("uuid-clear")
-			for len(consumed) > 0 {
-				<-consumed
-			}
-			removed, err := r.CancelSteer(context.Background(), 601, "")
-
-			Convey("Then 返回空列表、不报错", func() {
-				So(err, ShouldBeNil)
-				So(removed, ShouldBeEmpty)
-			})
-		})
-	})
-}
+func steerErr(_ agentruntime.SteerReceipt, err error) error { return err }

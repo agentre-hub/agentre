@@ -101,11 +101,11 @@ func (w *waitingRT) SubmitToolPermission(_ context.Context, _ int64, requestID s
 	return nil
 }
 
-func (w *waitingRT) Steer(_ context.Context, _ int64, _, text string) error {
+func (w *waitingRT) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.steers = append(w.steers, text)
-	return nil
+	w.steers = append(w.steers, req.Text)
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (*waitingRT) CancelSteer(context.Context, int64, string) ([]string, error) { return nil, nil }

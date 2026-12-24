@@ -346,11 +346,14 @@ func (ts *turnStart) dispatchTurn(ctx context.Context, stream string) {
 		// Non-prepared turns become cancellable immediately before async dispatch.
 		ts.svc.activeCancels.Store(ts.sess.ID, ts.turnControl)
 	}
+	seat := ts.svc.turnHandover.Begin(ts.sess.ID)
+	ts.extras.seat = seat
 	// Prepared Pi turns were registered before synchronous preflight; all other
 	// turns are registered above. Either way Stop can cancel before gogo.Go runs.
 	gogo.Go(func() error {
 		// defer 顺序：LIFO。先注册 unlock，最后释放；中间的 cancel cleanup
 		// 跑在 lock 还持有期间，新 turn 起不来 → 直接 Delete 安全。
+		defer ts.svc.leaveSeat(seat)
 		defer ts.lock.Unlock()
 		defer ts.svc.markStreamDoneForTest(ts.assistantMsg.ID)
 		defer func() {

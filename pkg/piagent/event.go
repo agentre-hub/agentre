@@ -18,19 +18,20 @@ const (
 	EventRuntimeStatus   EventKind = "runtime_status"
 	EventRetry           EventKind = "retry"
 	// EventUserMessage Pi 把用户消息（首条 prompt 或 mid-turn steer 注入）回显
-	// 成一条 user message。Text 是该消息文本，runtime 用它对照 pending steer
-	// FIFO 配对，命中即 emit SteerConsumed（与 codex EventUserMessage 同构）。
+	// 成一条 user message。Text 是该消息文本；是经 Stream.Steer 排进去的那种时，
+	// QueuedID 带着它的编号，runtime 据此 emit SteerConsumed。
 	EventUserMessage EventKind = "user_message"
 	EventError       EventKind = "error"
 	EventDone        EventKind = "done"
 )
 
 type Event struct {
-	Kind  EventKind
-	Text  string
-	Tool  ToolEvent
-	Retry *RetryEvent
-	Usage provider.Usage
+	Kind     EventKind
+	Text     string
+	QueuedID string
+	Tool     ToolEvent
+	Retry    *RetryEvent
+	Usage    provider.Usage
 	// CallID 与 CacheWrite1h 只在实时流的 EventUsage 上有值:这次调用的身份(重发同值),
 	// 以及缓存写入里 1 小时档的部分。
 	CallID        string

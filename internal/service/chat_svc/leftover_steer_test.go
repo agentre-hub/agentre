@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // leftoverRunner 每次 Run 回一句话,DrainPending 按批交出 pending。
@@ -81,11 +82,22 @@ type leftoverRig struct {
 	*chatMocks
 	be *engine_profile_entity.Backend
 
-	mu      sync.Mutex
-	status  string
-	created []chat_entity.Message
+	mu     sync.Mutex
+	status string
+	// statuses 会话状态每次落库的值。
+	statuses []string
+	// forkAnchors 按消息 id 记最后一次整行写下的分叉锚点。
+	forkAnchors map[int64]string
+	created     []chat_entity.Message
 	// errors 落到消息上的非空 error_text,按写入顺序。
 	errors []string
+	// blocks 按块类型记最后一次落库的正文。
+	blocks map[string]string
+	// onSave / createErr 见 setOnSave / failCreate。
+	onSave    func()
+	createErr error
+	// execDevice 非空时会话在这台机器上执行。
+	execDevice devicefp.Carrier
 }
 
 func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType, runner agentruntime.Runtime) *leftoverRig {
@@ -93,26 +105,28 @@ func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType,
 	m := setupChatTest(t)
 	t.Cleanup(agentruntime.SwapRuntimeForTest(backendType, runner))
 	rig := &leftoverRig{
-		chatMocks: m, status: "idle",
+		chatMocks: m, status: "idle", blocks: map[string]string{}, forkAnchors: map[int64]string{},
 		be: &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
 			ID: 12, Type: string(backendType), EnvJSON: "{}", Status: consts.ACTIVE,
 		}},
 	}
 	m.dbMock.MatchExpectationsInOrder(false)
-	for range 6 {
+	for range 12 {
 		m.dbMock.ExpectBegin()
 		m.dbMock.ExpectCommit()
 	}
+	m.dbMock.ExpectRollback()
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).DoAndReturn(func(context.Context, int64) (*chat_entity.Session, error) {
 		return &chat_entity.Session{
-			ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc",
-			MemorySnapshotTaken: true, Status: consts.ACTIVE,
+			ID: 100, ConversationID: "conv-100", AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc",
+			MemorySnapshotTaken: true, Status: consts.ACTIVE, ExecDeviceFingerprint: rig.execDevice,
 		}, nil
 	}).AnyTimes()
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
 		rig.status = s.AgentStatus
+		rig.statuses = append(rig.statuses, s.AgentStatus)
 		return nil
 	}).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
@@ -122,22 +136,50 @@ func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType,
 		profile := rig.be.EngineProfile
 		return &profile, nil
 	}).AnyTimes()
-	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(5, nil).AnyTimes()
+	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).DoAndReturn(func(context.Context, int64) (int, error) {
+		rig.mu.Lock()
+		defer rig.mu.Unlock()
+		next := 5
+		for i := range rig.created {
+			next = max(next, rig.created[i].Seq+1)
+		}
+		return next, nil
+	}).AnyTimes()
 	m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
 	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
-	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
+		rig.mu.Lock()
+		defer rig.mu.Unlock()
+		rig.forkAnchors[msg.ID] = msg.ForkAnchor
+		return nil
+	}).AnyTimes()
 	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, msg *chat_entity.Message, _ []*transcript_entity.MessageBlock, _ int) error {
+		func(_ context.Context, msg *chat_entity.Message, rows []*transcript_entity.MessageBlock, _ int) error {
+			rig.saving()
 			rig.mu.Lock()
 			defer rig.mu.Unlock()
+			for _, row := range rows {
+				rig.blocks[row.Type] = string(row.Data)
+			}
 			if msg.ErrorText != "" {
 				rig.errors = append(rig.errors, msg.ErrorText)
+			}
+			for i := range rig.created {
+				if rig.created[i].ID == msg.ID {
+					rig.created[i].Seq = msg.Seq
+					if msg.Role == "user" {
+						rig.created[i].BlocksJSON = msg.BlocksJSON
+					}
+				}
 			}
 			return nil
 		}).AnyTimes()
 	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
+		if rig.createErr != nil && msg.Role == "user" {
+			return rig.createErr
+		}
 		msg.ID = int64(2001 + len(rig.created))
 		rig.created = append(rig.created, *msg)
 		return nil
@@ -159,6 +201,12 @@ func (rig *leftoverRig) errorTexts() []string {
 	rig.mu.Lock()
 	defer rig.mu.Unlock()
 	return append([]string(nil), rig.errors...)
+}
+
+func (rig *leftoverRig) lastBlock(blockType string) string {
+	rig.mu.Lock()
+	defer rig.mu.Unlock()
+	return rig.blocks[blockType]
 }
 
 func (rig *leftoverRig) sessionStatus() string {
@@ -357,11 +405,9 @@ type partlyCancelableRunner struct {
 	held bool
 }
 
-func (*partlyCancelableRunner) Steer(context.Context, int64, string, string) error { return nil }
-func (*partlyCancelableRunner) CancelSteer(context.Context, int64, string) ([]string, error) {
-	return nil, nil
+func (r *partlyCancelableRunner) Steer(context.Context, int64, agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	return agentruntime.SteerReceipt{Cancellable: r.held}, nil
 }
-func (r *partlyCancelableRunner) SteerCancellable(int64, string) bool { return r.held }
 
 func TestEnqueue_CancellableFollowsTheMessageNotTheBackend(t *testing.T) {
 	for _, held := range []bool{true, false} {

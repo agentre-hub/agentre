@@ -116,7 +116,10 @@ type Event struct {
 	Kind      EventKind
 	SessionID string
 	Text      string
-	Tool      *ToolEvent
+	// ClientID is set on EventUserMessage only: the id the message was steered with
+	// (see Stream.Steer). Empty for the prompt that opened the turn.
+	ClientID string
+	Tool     *ToolEvent
 	// Agent 非空表示这条事件属于一个子代理,不是主线的。
 	Agent            *AgentEvent
 	Approval         *ApprovalRequestEvent

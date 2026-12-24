@@ -55,8 +55,8 @@ type CLIDeps struct {
 // BuildClaudeCodeEnv 装配 claudecode 子进程的环境变量：
 //
 //   - **AGENTRE_GATEWAY_URL / AGENTRE_GATEWAY_TOKEN**：deps 非空时一律设置。
-//     PostToolUse hook 子进程（agrctl claudecode hook post-tool）用它访问
-//     /hook/v1/inbox 拉排队消息。不走 ANTHROPIC_*，避免被 claude CLI 当成「替
+//     PostToolUse hook 子进程（agrctl claudecode hook post-tool）用它向
+//     /hook/v1/inbox 上报工具跑完之后的目录。不走 ANTHROPIC_*，避免被 claude CLI 当成「替
 //     OAuth 把 LLM 路由到 gateway」的开关（CLI 登录模式下我们没 provider 转
 //     发，会直接挂 LLM）。
 //   - **ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN**：只在本轮有 effective provider 时设

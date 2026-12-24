@@ -15,7 +15,7 @@ type HookLocation struct {
 // Take 它,盖到 ToolResult.Cwd 上。
 //
 // 顺序有保证:CLI 等 hook 进程退出才往 stdout 写这条 tool_result,而 hook 进程要等
-// 收件箱应答才退出,应答之前 Record 已经落下 —— tool_result 到达时记录一定可见。
+// 应答才退出,应答之前 Record 已经落下 —— tool_result 到达时记录一定可见。
 //
 // 取用即删;一条会话的残留(例如 hook 报了、tool_result 被过滤)在会话关闭时 Forget。
 type HookLocations struct {

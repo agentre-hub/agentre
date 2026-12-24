@@ -1,17 +1,28 @@
 import { describe, expect, it } from "vitest";
 
+import type { ChatImageAttachment } from "./chat-composer";
 import {
   adoptSteerHandle,
+  applySteerReceipt,
   clearSteerQueue,
   consumeSteers,
   dropSteers,
   emptySteerQueue,
   enqueueSteer,
+  markSteerChanging,
   markSteerNotCancellable,
+  markSteerTaken,
   markSteerWithdrawing,
+  type QueuedItem,
+  type SteerDeliveryProfile,
   type SteerQueueState,
   settleSteerTurn,
   enqueueSettledSteer,
+  expectedSteerMode,
+  steerDeliveryTraits,
+  toSteerReceipt,
+  steerDraft,
+  withdrawSteer,
 } from "./steer-queue";
 
 /** 攒一条已经拿到权威句柄的排队消息（宿主发送成功之后的常态）。 */
@@ -215,6 +226,409 @@ describe("settleSteerTurn", () => {
     expect(settleSteerTurn(state, true)).toEqual({
       queue: state,
       undelivered: [],
+    });
+  });
+});
+
+const shot: ChatImageAttachment = {
+  dataUrl: "data:image/png;base64,AAAA",
+  mediaType: "image/png",
+  name: "shot.png",
+};
+const shot2: ChatImageAttachment = { ...shot, name: "shot2.png" };
+
+function queueOf(...items: QueuedItem[]): SteerQueueState {
+  return items.reduce(enqueueSettledSteer, emptySteerQueue);
+}
+
+describe("steer queue · 送达方式", () => {
+  it("给定带图片的插话按「插入」提交，当回执说改成了完成后发送，则以回执为准、图片还在", () => {
+    const sent = enqueueSteer(emptySteerQueue, {
+      id: "local-1",
+      text: "对一下间距",
+      mode: "insert",
+      images: [shot],
+    });
+    expect(sent.items[0]).toMatchObject({
+      mode: "insert",
+      images: [shot],
+      pending: true,
+    });
+
+    const state = adoptSteerHandle(sent, "local-1", {
+      queuedId: "q1",
+      cancellable: true,
+      mode: "after_turn",
+      state: "after_turn",
+      canSendNow: true,
+    });
+
+    expect(state.items[0]).toMatchObject({
+      id: "q1",
+      mode: "after_turn",
+      state: "after_turn",
+      canSendNow: true,
+      cancellable: true,
+      images: [shot],
+      pending: false,
+    });
+  });
+
+  it("给定改送达方式在途，当回执到达，则只有这一条换成实际采用的方式，在途标记清掉", () => {
+    const base = queueOf(
+      {
+        id: "a",
+        text: "一",
+        cancellable: true,
+        mode: "insert",
+        state: "waiting_step",
+        canSwitchMode: true,
+      },
+      { id: "b", text: "二", cancellable: true, mode: "insert" },
+    );
+    const inFlight = markSteerChanging(base, "a", "mode");
+    expect(inFlight.items.map((q) => q.changing)).toEqual(["mode", undefined]);
+
+    const state = applySteerReceipt(inFlight, "a", {
+      cancellable: false,
+      mode: "after_turn",
+      state: "sent",
+      canSendNow: false,
+    });
+
+    expect(state.items[0]).toEqual({
+      id: "a",
+      text: "一",
+      cancellable: false,
+      pending: false,
+      mode: "after_turn",
+      state: "sent",
+      canSendNow: false,
+      canSwitchMode: true,
+    });
+    expect(state.items[1]).toBe(inFlight.items[1]);
+  });
+
+  it("给定改送达方式没成功（与消息无关的错误），当摘掉在途标记，则这一条原样还能再点", () => {
+    const base = queueOf({
+      id: "a",
+      text: "一",
+      cancellable: true,
+      mode: "insert",
+      state: "waiting_step",
+    });
+
+    const state = markSteerChanging(
+      markSteerChanging(base, "a", "now"),
+      "a",
+      null,
+    );
+
+    expect(state).toEqual(base);
+  });
+
+  it("给定改送达方式被拒（已经被读走），则这一条留在原位等消费事件，不再给任何操作", () => {
+    const base = markSteerChanging(
+      queueOf({
+        id: "a",
+        text: "一",
+        cancellable: true,
+        mode: "insert",
+        state: "waiting_step",
+        canSendNow: true,
+      }),
+      "a",
+      "now",
+    );
+
+    const state = markSteerTaken(base, "a", "这条已经处理了");
+
+    expect(state.items[0]).toMatchObject({
+      id: "a",
+      cancellable: false,
+      canSendNow: false,
+      state: "sent",
+      note: "这条已经处理了",
+    });
+    expect(state.items[0].changing).toBeUndefined();
+    expect(consumeSteers(state, [{ queuedId: "a" }]).items).toEqual([]);
+  });
+
+  it("给定撤回被拒的一条带着送达状态，则状态随之变成已送出", () => {
+    const state = markSteerNotCancellable(
+      queueOf({
+        id: "a",
+        text: "一",
+        cancellable: true,
+        mode: "after_turn",
+        state: "after_turn",
+      }),
+      "a",
+    );
+
+    expect(state.items[0].state).toBe("sent");
+  });
+
+  it("给定这一条在应答途中被读走了，当回执、在途或拒绝到达，则都原样返回", () => {
+    const base = queueOf({ id: "a", text: "一", cancellable: true });
+
+    expect(applySteerReceipt(base, "gone", { cancellable: true })).toBe(base);
+    expect(markSteerChanging(base, "gone", "now")).toBe(base);
+    expect(markSteerTaken(base, "gone")).toBe(base);
+  });
+
+  it("给定撤回得到确认，则交回那条的文字和图片；已经不在队列里的交回空", () => {
+    const base = queueOf(
+      { id: "a", text: "一", cancellable: true, images: [shot] },
+      { id: "b", text: "二", cancellable: true },
+    );
+
+    const { queue, draft } = withdrawSteer(base, "a");
+    expect(draft).toEqual({ text: "一", images: [shot] });
+    expect(queue.items.map((q) => q.id)).toEqual(["b"]);
+
+    const missed = withdrawSteer(base, "gone");
+    expect(missed.draft).toBeNull();
+    expect(missed.queue).toBe(base);
+  });
+
+  it("给定几条要一起放回输入框，则文字按顺序隔一空行、图片按顺序接上，只有图片的不多出空行", () => {
+    expect(
+      steerDraft([
+        { id: "a", text: "一", cancellable: true, images: [shot] },
+        { id: "b", text: "", cancellable: true, images: [shot2] },
+        { id: "c", text: "三", cancellable: true },
+      ]),
+    ).toEqual({ text: "一\n\n三", images: [shot, shot2] });
+  });
+});
+
+describe("settleSteerTurn · 按状态判", () => {
+  const items: QueuedItem[] = [
+    {
+      id: "next",
+      text: "完成后发送",
+      cancellable: true,
+      mode: "after_turn",
+      state: "after_turn",
+      images: [shot],
+    },
+    // Codex：送出就撤不回，但没赶上这一轮的会作为下一轮发出。
+    {
+      id: "sent",
+      text: "插入，还没读到",
+      cancellable: false,
+      mode: "insert",
+      state: "sent",
+    },
+    {
+      id: "missed",
+      text: "插入，没赶上",
+      cancellable: false,
+      mode: "insert",
+      state: "waiting_step",
+    },
+  ];
+
+  it("给定正常结束，则还没送达的都仍排着：引擎接着送，送达时自有消费事件清掉", () => {
+    const { queue, undelivered } = settleSteerTurn(queueOf(...items), true);
+
+    expect(queue.items.map((q) => q.id)).toEqual(["next", "sent", "missed"]);
+    expect(undelivered).toEqual([]);
+  });
+
+  it("给定停止或出错，则剩下的都算没送达，已送出的也算，图片一并交还", () => {
+    const { queue, undelivered } = settleSteerTurn(queueOf(...items), false);
+
+    expect(queue.items).toEqual([]);
+    expect(undelivered.map((q) => q.id)).toEqual(["next", "sent", "missed"]);
+    expect(undelivered[0].images).toEqual([shot]);
+  });
+
+  it.each([true, false])(
+    "给定引擎说已经没有这一条了（读走或在别处撤回），当一轮结束（正常：%s），则它离开队列、也不算没送达",
+    (ok) => {
+      const state = markSteerTaken(queueOf(...items), "missed");
+
+      const { queue, undelivered } = settleSteerTurn(state, ok);
+
+      expect([...queue.items, ...undelivered].map((q) => q.id)).toEqual([
+        "next",
+        "sent",
+      ]);
+    },
+  );
+
+  it("给定发出的一条还没等到回执，当正常结束，则它仍排着等那句应答", () => {
+    const state = enqueueSteer(emptySteerQueue, {
+      id: "local",
+      text: "刚发",
+      mode: "insert",
+    });
+
+    expect(settleSteerTurn(state, true)).toEqual({
+      queue: state,
+      undelivered: [],
+    });
+    expect(settleSteerTurn(state, false).undelivered).toHaveLength(1);
+  });
+});
+
+describe("steerDeliveryTraits", () => {
+  const profile: SteerDeliveryProfile = {
+    modes: ["insert", "after_turn", "now"],
+    nowKeepsCommands: true,
+    imagesMidTurn: false,
+  };
+
+  it.each(["insert", "after_turn"] as const)(
+    "给定按「%s」送成了的一条，则能改成另一种，「立即」照能力说",
+    (mode) => {
+      expect(
+        steerDeliveryTraits(profile, {
+          requested: mode,
+          used: mode,
+          hasImages: false,
+        }),
+      ).toEqual({
+        canSwitchMode: true,
+        nowKeepsCommands: true,
+        imagesBlockInsert: false,
+      });
+    },
+  );
+
+  it("给定引擎的当前轮收不了图片，则带图片的一条不能切换，并记下是图片的缘故", () => {
+    expect(
+      steerDeliveryTraits(profile, {
+        requested: "insert",
+        used: "after_turn",
+        hasImages: true,
+      }),
+    ).toMatchObject({ canSwitchMode: false, imagesBlockInsert: true });
+  });
+
+  it("给定要插入却被排到了轮末（如 /compact），则不能再改回插入", () => {
+    expect(
+      steerDeliveryTraits(profile, {
+        requested: "insert",
+        used: "after_turn",
+        hasImages: false,
+      }),
+    ).toMatchObject({ canSwitchMode: false, imagesBlockInsert: false });
+  });
+
+  it("给定不支持插入的引擎，则不能切换，也不怪到图片头上", () => {
+    expect(
+      steerDeliveryTraits(
+        { ...profile, modes: ["after_turn", "now"] },
+        { requested: "after_turn", used: "after_turn", hasImages: true },
+      ),
+    ).toMatchObject({
+      canSwitchMode: false,
+      imagesBlockInsert: false,
+    });
+  });
+});
+
+describe("expectedSteerMode", () => {
+  const profile: SteerDeliveryProfile = {
+    modes: ["insert", "after_turn", "now"],
+    nowKeepsCommands: true,
+    imagesMidTurn: false,
+  };
+  const image = { name: "a.png", dataUrl: "data:image/png;base64,AQ==" };
+
+  it("给定还不知道能力，则按插入当前轮显示", () => {
+    expect(expectedSteerMode(null, { text: "a", images: [image] })).toBe(
+      "insert",
+    );
+  });
+
+  it("给定能插入的引擎，则普通消息插入，带图片而当前轮收不了图片的等轮末", () => {
+    expect(expectedSteerMode(profile, { text: "a" })).toBe("insert");
+    expect(expectedSteerMode(profile, { text: "a", images: [image] })).toBe(
+      "after_turn",
+    );
+    expect(
+      expectedSteerMode(
+        { ...profile, imagesMidTurn: true },
+        { text: "a", images: [image] },
+      ),
+    ).toBe("insert");
+  });
+
+  it("给定不能插入的引擎，则等轮末", () => {
+    expect(
+      expectedSteerMode({ ...profile, modes: ["after_turn"] }, { text: "a" }),
+    ).toBe("after_turn");
+  });
+
+  it("压缩命令自己占一轮；只是以它开头的一句话不算", () => {
+    expect(expectedSteerMode(null, { text: " /compact " })).toBe("after_turn");
+    expect(expectedSteerMode(profile, { text: "/compact 之前先记下" })).toBe(
+      "insert",
+    );
+  });
+});
+
+describe("toSteerReceipt", () => {
+  const profile: SteerDeliveryProfile = {
+    modes: ["insert", "after_turn", "now"],
+    nowKeepsCommands: false,
+    imagesMidTurn: true,
+  };
+
+  it("给定没点名方式的一条被排到轮末，则按默认方式（插入）没成算，不能切换", () => {
+    expect(
+      toSteerReceipt(
+        { cancellable: true, mode: "after_turn", state: "after_turn" },
+        profile,
+        { hasImages: false },
+      ),
+    ).toEqual({
+      cancellable: true,
+      mode: "after_turn",
+      state: "after_turn",
+      canSendNow: false,
+      canSwitchMode: false,
+      nowKeepsCommands: false,
+      imagesBlockInsert: false,
+    });
+  });
+
+  it("给定点名改成轮末发送，则还能改回插入", () => {
+    expect(
+      toSteerReceipt(
+        {
+          cancellable: true,
+          mode: "after_turn",
+          state: "after_turn",
+          canSendNow: true,
+        },
+        profile,
+        { requested: "after_turn", hasImages: false },
+      ),
+    ).toMatchObject({ canSwitchMode: true, canSendNow: true });
+  });
+
+  it("给定应答不分送达方式，则只留撤不撤得回；能力不明时不编造切换与「立即」的说法", () => {
+    expect(
+      toSteerReceipt({ cancellable: true, mode: "" }, profile, {
+        hasImages: false,
+      }),
+    ).toEqual({ cancellable: true });
+    expect(
+      toSteerReceipt(
+        { cancellable: false, mode: "insert", state: "sent" },
+        null,
+        { hasImages: false },
+      ),
+    ).toEqual({
+      cancellable: false,
+      mode: "insert",
+      state: "sent",
+      canSendNow: false,
     });
   });
 });

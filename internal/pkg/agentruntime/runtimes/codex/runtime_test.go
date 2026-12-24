@@ -1450,6 +1450,7 @@ type interruptibleBlockingRuntimeStream struct {
 }
 
 func (*interruptibleBlockingRuntimeStream) Interrupt(context.Context) error { return nil }
+func (*interruptibleBlockingRuntimeStream) RequestInterrupt() error         { return nil }
 
 type eventRuntimeStream struct {
 	events []pkgcodex.Event

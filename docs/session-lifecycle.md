@@ -37,6 +37,26 @@ Any future out-of-band session-creation path — a remote daemon creating a sess
 
 A turn can fail before the UI has subscribed to its stream, and Wails never replays events. So every turn's end is also sent on the app-wide `chat:turn-end` event (`chat_svc.TurnEndEvent`, whose comment owns the payload); `ChatStreamsHost` is always subscribed, and `chat-streams-store.endTurn` settles each turn once, whatever order the events arrive in. A turn started without a viewer (`agrctl`, sub-agents, account peers) also announces its start, with the user message, on `chat:autonomous:<id>`. If it cannot start and nothing is saved, for example because the pin failed or no device can run it, `announceTurnRefused` sends the message and the reason, and the UI keeps them only in memory. A request that is merely rejected, or a session that is running another turn, sends nothing.
 
+### Turns The Engine Opens For Queued Messages
+
+An engine that keeps unread messages itself (Claude Code, Hermes) opens the next turn itself: an `agentruntime.AutonomousTurn` with a non-empty `Queued`. That turn is the user's: the queued messages become its opening user row, it has no `turn_trigger` when seen live, and it can be stopped, regenerated, edited and forked like any other user turn of that engine. Messages the engine reports as read before the first reply content join the same row. For a session on `agentred`, held messages that `agentred` runs as the next turn arrive the same way.
+
+The engine opens it a moment after the previous turn ends. `internal/pkg/turnhandover` closes that gap, with one table on the desktop (`chat_svc/queued_turn.go`) and one in agentred (`daemon/handlers/queued_turn.go`): a turn that ended normally keeps the session running while a message the engine accepted is unaccounted for. The wait has no timeout. It ends when:
+
+- the engine opens the turn, or every message is accounted for (read, withdrawn, or taken for the next turn);
+- the engine can no longer open one: its process or connection is gone, or `agentred`, which the desktop asks every five seconds, says it is not running that session. The messages go back to the user and the log names their ids at warn;
+- the user stops the session, or starts another turn.
+
+A turn that failed or was stopped waits for nothing and withdraws what is queued.
+
+When the connection to `agentred` is given up, the desktop can only show the queued messages as "not sent", although the turn there may go on and deliver them. The table therefore keeps recognising them (`Lose`), so the rows that arrive after a reconnect clear that notice, and withdrawing one is always answered by `agentred`: while the device cannot be reached the message stays in the notice.
+
+If `agentred` took held messages for the next turn and that turn cannot start, they become the opening user row of a turn that ends with the reason. The desktop does the same with its own; when it cannot even save the next turn, the messages go back to the user.
+
+A turn with an empty `Queued` is not the user's, also when it answers a message that is already in the transcript. Hermes does that for a message it accepted in the last moments of a turn: the message is written with the note that reading was not confirmed, and the late answer is an ordinary autonomous turn.
+
+The rule producers must follow is on `AutonomousTurn.Queued` in `internal/pkg/agentruntime/runner.go`.
+
 ### Issue And Automation Dispatch
 
 Issue and automation features that need to start agent work should call `chat_svc.EnsureSession` instead of writing `chat_sessions` themselves; a dispatched new session (an automation trigger, `agrctl send` without a session) goes through `chat_svc.StartDispatchedSession`, which is the one place that plans the dispatch, pins the device and profile, applies the overrides and starts the turn. Add a new `SessionPurpose` only when the identity and reuse key are different from an existing purpose.

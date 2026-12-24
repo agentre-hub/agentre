@@ -321,12 +321,12 @@ func SetSessionReasoningEffortParamsOf(request *agentrewire.SetSessionReasoningE
 
 // CapabilitiesParamsOf 解出要问哪个 backend 的能力矩阵。
 func CapabilitiesParamsOf(request *agentrewire.RuntimeCapabilitiesRequest) remotewire.CapabilitiesParams {
-	return remotewire.CapabilitiesParams{BackendType: request.GetBackendType()}
+	return remotewire.CapabilitiesParams{BackendType: request.GetBackendType(), ConversationID: request.GetConversationId()}
 }
 
 // RuntimeCapabilitiesResponseOf 把能力矩阵编上线。
 func RuntimeCapabilitiesResponseOf(result remotewire.CapabilitiesResult) *agentrewire.RuntimeCapabilitiesResponse {
-	return protowire.CapabilitiesToProto(result.Capabilities)
+	return protowire.CapabilitiesToProto(result.Capabilities, result.Delivery)
 }
 
 // RuntimeRunResponseOf 把一轮的受理回执编上线。
@@ -345,13 +345,7 @@ func RuntimeRunResponseOf(ack remotewire.RunAck) *agentrewire.RuntimeRunResponse
 
 // SteerParamsOf 解出一条插话。
 func SteerParamsOf(request *agentrewire.RuntimeSteerRequest) remotewire.SteerParams {
-	return remotewire.SteerParams{
-		ConversationID:  request.GetConversationId(),
-		PeerFingerprint: devicefp.Initiator(request.GetPeerFingerprint()),
-		QueuedID:        request.GetQueuedId(),
-		Text:            request.GetText(),
-		SurfaceReplies:  protowire.SurfaceRepliesFromProto(request.GetSurfaceReplies()),
-	}
+	return protowire.SteerParamsFromProto(request)
 }
 
 // RuntimeSteerResponseOf 把入队回执编上线。
@@ -359,7 +353,7 @@ func SteerParamsOf(request *agentrewire.RuntimeSteerRequest) remotewire.SteerPar
 // 回的是**执行端**认的那个号,不是请求里那个:桌面端的 chat_svc 入队时另造一个。
 // 调用方拿它去对 SteerConsumed.queuedId 才对得上。
 func RuntimeSteerResponseOf(result remotewire.SteerResult) *agentrewire.RuntimeSteerResponse {
-	return &agentrewire.RuntimeSteerResponse{QueuedId: result.QueuedID, Cancellable: result.Cancellable}
+	return protowire.SteerResultToProto(result)
 }
 
 // CancelSteerParamsOf 解出要撤回哪一条排队消息(空 queuedID = 清空整条队列)。

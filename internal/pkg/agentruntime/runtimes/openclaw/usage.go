@@ -34,14 +34,22 @@ func (r *sessionRecord) runTokens() usage.Tokens {
 	})
 }
 
-// setUsageBaseline 记下开轮前的会话记录;nil = 没读到。
-func (a *activeTurn) setUsageBaseline(record *sessionRecord) {
+// rowBaseline 是一轮开始前会话记录的位置。
+type rowBaseline struct {
+	// known 表示读到过会话记录;读不到就认不出哪些数字是这一轮写的,账本一笔不记。
+	known bool
+	// endedAt 是开轮前会话记录的 endedAt:收轮补 usage 时要等它变大,否则读到的还是上一轮的数字。
+	endedAt int64
+	// booked 是记录里已经算过账(或开轮前就在)的那组数字。
+	booked usage.Tokens
+}
+
+// baselineOf 记下开轮前的会话记录;nil = 没读到。
+func baselineOf(record *sessionRecord) rowBaseline {
 	if record == nil {
-		return
+		return rowBaseline{}
 	}
-	a.usageBaselineKnown = true
-	a.usageBaselineEndedAt = record.EndedAt
-	a.bookedRun = record.runTokens()
+	return rowBaseline{known: true, endedAt: record.EndedAt, booked: record.runTokens()}
 }
 
 // bookYieldedRun 在换到后续 run 时记下让出的那个 run:记录只留最后一个 run 的数,等到
@@ -67,10 +75,10 @@ func (a *activeTurn) bookRun(record *sessionRecord) {
 // 记录里还是上一个 run 的数字,所以与已经算过的一样就不记。
 func (a *activeTurn) bookRunAs(runID string, record *sessionRecord) {
 	tokens := record.runTokens()
-	if !a.usageBaselineKnown || tokens.IsZero() || tokens == a.bookedRun {
+	if !a.row.known || tokens.IsZero() || tokens == a.row.booked {
 		return
 	}
-	a.bookedRun = tokens
+	a.row.booked = tokens
 	a.rowRuns = append(a.rowRuns, usage.Entry{
 		DedupeID: "openclaw:run:" + runID,
 		Model:    qualifiedModel(record.ModelProvider, record.Model),
@@ -78,8 +86,8 @@ func (a *activeTurn) bookRunAs(runID string, record *sessionRecord) {
 	})
 }
 
-// settleUsage 在收轮时补齐消息上的数字并记账,两步共用一份时间预算。
-func (a *activeTurn) settleUsage() {
+// settleUsage 在收轮时补齐消息上的数字并记账,两步共用一份时间预算;交回读到的会话记录。
+func (a *activeTurn) settleUsage() *sessionRecord {
 	// 收轮时 turnCtx 可能已被用户的「停止」取消,但中止轮同样有 token 花销,
 	// 用 WithoutCancel 让补数照常发生。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx),
@@ -90,19 +98,42 @@ func (a *activeTurn) settleUsage() {
 	if record != nil {
 		a.bookChildren(ctx, record.ChildSessions)
 	}
+	if a.link != nil {
+		a.link.row = a.row
+		if record != nil {
+			a.link.row.endedAt = max(record.EndedAt, a.row.endedAt)
+		}
+	}
+	return record
 }
 
-// bookMain 记主线:开轮之后历史里新出现的助手消息各一笔;历史给不出时记会话行备下的。
+// bookMain 记主线:开轮之后历史里新出现的助手消息各一笔;历史给不出时记会话行备下的。留给同一条
+// 连接上下一轮的位置随之前移;记了会话行就不留,免得同一个 run 又按消息记一遍。
 func (a *activeTurn) bookMain(ctx context.Context) {
+	var next *historyMark
+	if a.link != nil {
+		defer func() { a.link.mark = next }()
+	}
 	if a.historyMark != nil {
-		if messages, ok := readHistory(ctx, a.client, a.sessionKey, *a.historyMark); ok {
-			if entries := historyEntries(a.sessionKey, messages, *a.historyMark, false); len(entries) > 0 {
+		if messages, ok := readHistory(ctx, a.client, a.sessionKey, *a.historyMark, historyNoText); ok {
+			messages = slices.DeleteFunc(messages, func(m historyMessage) bool { return a.belongsElsewhere(m.Meta.RunID) })
+			entries := historyEntries(a.sessionKey, messages, *a.historyMark, false)
+			if len(entries) > 0 || len(a.rowRuns) == 0 {
+				next = a.historyMark.after(messages)
 				a.report(ctx, entries)
 				return
 			}
 		}
 	}
+	if len(a.rowRuns) == 0 {
+		next = a.historyMark
+	}
 	a.report(ctx, a.rowRuns)
+}
+
+// belongsElsewhere 报告一个 run 是不是网关为后台命令另开的,它的账归它自己那一轮。
+func (a *activeTurn) belongsElsewhere(runID string) bool {
+	return a.link != nil && a.link.owed > 0 && runID != "" && !a.link.known[runID] && !a.runs()[runID]
 }
 
 // bookChildren 把子会话(连同它们的子会话)记为子代理。
@@ -132,7 +163,7 @@ func (a *activeTurn) bookChildren(ctx context.Context, keys []string) {
 func (a *activeTurn) bookChild(ctx context.Context, key string, record *sessionRecord) {
 	if spend := a.spend; spend != nil {
 		mark := historyMark{since: max(spend.floor, spend.rowThrough[key])}
-		if messages, ok := readHistory(ctx, a.client, key, mark); ok {
+		if messages, ok := readHistory(ctx, a.client, key, mark, historyNoText); ok {
 			if slices.ContainsFunc(messages, func(m historyMessage) bool { return !m.tokens().IsZero() }) {
 				spend.fromHistory[key] = true
 				a.report(ctx, historyEntries(key, messages, mark, true))
@@ -144,7 +175,7 @@ func (a *activeTurn) bookChild(ctx context.Context, key string, record *sessionR
 		}
 	}
 	tokens := record.runTokens()
-	if !a.usageBaselineKnown || tokens.IsZero() || record.EndedAt <= a.usageBaselineEndedAt {
+	if !a.row.known || tokens.IsZero() || record.EndedAt <= a.row.endedAt {
 		return
 	}
 	if a.spend != nil {

@@ -19,7 +19,7 @@ import (
 //   - 本机 hermes 能解析成一轮可执行的 backend，且不解析 Agentre LLMProvider、
 //     不要求本地网关（它自带模型配置并自持 URL）。
 //   - 远端 hermes 明确拒绝，给结构化错误码，而不是让它悄悄走 agentred 通道。
-//   - selectRunner 真能拿到已注册的 hermes runtime（只声明 abort）。
+//   - selectRunner 真能拿到已注册的 hermes runtime（可停止、可在运行中发消息与图片）。
 
 func TestResolveBackend_GivenLocalHermes_ThenResolvesWithoutProviderOrGateway(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
@@ -51,7 +51,7 @@ func TestResolveBackend_GivenRemoteHermes_ThenRejectsWithRemoteHermesError(t *te
 	assert.Equal(t, code.ChatBackendRemoteHermesUnavailable, httpErr.Code)
 }
 
-func TestSelectRunner_GivenLocalHermes_ThenReturnsRegisteredRuntimeWithAbortOnly(t *testing.T) {
+func TestSelectRunner_GivenLocalHermes_ThenReturnsRegisteredRuntimeThatTakesMessagesWhileRunning(t *testing.T) {
 	ctx, _, svc := setupEnginePinTest(t)
 	be := &engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{
@@ -63,7 +63,10 @@ func TestSelectRunner_GivenLocalHermes_ThenReturnsRegisteredRuntimeWithAbortOnly
 	runner, err := svc.selectRunner(ctx, be, 1)
 	require.NoError(t, err)
 	require.NotNil(t, runner, "hermes runtime 必须已注册，否则一轮对话起不来")
-	assert.True(t, runner.Capabilities().Has(capability.CapAbort), "hermes 至少声明 abort")
-	assert.False(t, runner.Capabilities().Has(capability.CapSteer), "hermes 尚不支持 steer")
+	for _, c := range []capability.Capability{
+		capability.CapAbort, capability.CapSteer, capability.CapCancelSteer, capability.CapDrainSteer, capability.CapImageInput,
+	} {
+		assert.True(t, runner.Capabilities().Has(c), c)
+	}
 	assert.False(t, runner.Capabilities().Has(capability.CapCompact), "hermes 尚不支持 compress")
 }

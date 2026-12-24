@@ -7,6 +7,22 @@ import * as pkg from "../index";
  * （agentre-server 经 git 依赖、桌面端经 workspace）根本看不见。
  */
 describe("输入框的对外契约", () => {
+  it("排队条的状态迁移从 barrel 出得去", () => {
+    const missing = [
+      "QueuedMessagesBar",
+      "applySteerReceipt",
+      "expectedSteerMode",
+      "markSteerChanging",
+      "markSteerTaken",
+      "steerDeliveryTraits",
+      "steerDraft",
+      "toSteerReceipt",
+      "withdrawSteer",
+    ].filter((name) => !(name in pkg));
+
+    expect(missing).toEqual([]);
+  });
+
   it("从 barrel 出得去", () => {
     const missing = [
       "ChatComposer",

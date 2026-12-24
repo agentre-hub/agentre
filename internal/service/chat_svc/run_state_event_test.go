@@ -53,7 +53,7 @@ func TestRunStateEvent_GivenTurnBoundary_ThenAppWideEventCarriesTheSession(t *te
 		"turn started":            func(s *chatSvc) { s.publishPeerTurnStarted(41) },
 		"turn ended":              func(s *chatSvc) { s.publishPeerTurnEnded(41, &chat_entity.Message{}, nil) },
 		"turn failed":             func(s *chatSvc) { s.publishPeerTurnEnded(41, nil, errors.New("boom")) },
-		"autonomous turn started": func(s *chatSvc) { s.publishPeerAutonomousTurnStarted(41, "background_task") },
+		"autonomous turn started": func(s *chatSvc) { s.publishPeerAutonomousTurnStarted(41, "background_task", nil) },
 		"autonomous turn ended":   func(s *chatSvc) { s.publishPeerAutonomousTurnEnded(41, &chat_entity.Message{}, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {

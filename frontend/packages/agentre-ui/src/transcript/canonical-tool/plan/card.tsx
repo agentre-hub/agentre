@@ -26,6 +26,7 @@ import { useTranscriptBooleanState } from "../../transcript-ui-state";
 import { useTranscriptPorts } from "../../ports-context";
 import { useUiTranslation } from "../../../i18n";
 import { failureDetailText } from "../../failure-detail";
+import { isAskExpiredError } from "../../ask-expired";
 
 import type { CanonicalCardProps, PlanActionStream } from "../props";
 import type { CanonicalDTO, PlanActionDTO } from "../types";
@@ -34,6 +35,7 @@ import { metaFor, splitActions } from "./action-labels";
 
 type NormalizedPlan = {
   allowed?: boolean;
+  expired?: boolean;
   requestId: string;
   resolved?: boolean;
   text: string;
@@ -54,6 +56,7 @@ function readPlan(toolBlock: unknown): NormalizedPlan | undefined {
     if (!plan.requestId) return undefined;
     return {
       allowed: plan.allowed,
+      expired: plan.expired,
       requestId: plan.requestId,
       resolved: plan.resolved,
       text: plan.planText ?? "",
@@ -152,6 +155,7 @@ export const PlanCard: React.FC<CanonicalCardProps> = ({
   const [localResolution, setLocalResolution] = React.useState<{
     allowed: boolean;
     resolved: boolean;
+    expired?: boolean;
   } | null>(null);
   const feedbackDraftClearedRef = React.useRef(false);
   const planResolved = !!plan?.resolved || !!localResolution?.resolved;
@@ -182,6 +186,7 @@ export const PlanCard: React.FC<CanonicalCardProps> = ({
     ? activePlan.allowed
     : localResolution?.allowed;
   const approved = resolved && !!allowed;
+  const expired = !!activePlan.expired || !!localResolution?.expired;
   const visibleActions: PlanActionDTO[] = resolved ? [] : activePlan.actions;
   const { primary: primaryActions, refine: refineAction } =
     splitActions(visibleActions);
@@ -224,24 +229,33 @@ export const PlanCard: React.FC<CanonicalCardProps> = ({
         setFeedback("");
       }
     } catch (err) {
+      // 引擎已经不再等这份计划的答复：锁卡，不留着能再点。
+      if (activePlan.requestId && isAskExpiredError(err)) {
+        setLocalResolution({ resolved: true, allowed: false, expired: true });
+        return;
+      }
       setFailure({ detail: failureDetailText(err) || undefined });
     } finally {
       setSubmitting(false);
     }
   }
 
-  const title = resolved
-    ? approved
-      ? t("canonical.plan.title.approved")
-      : t("canonical.plan.title.refining")
-    : t("canonical.plan.title.pending");
-  const subtitle = resolved
-    ? approved
-      ? t("canonical.plan.subtitle.approved")
-      : t("canonical.plan.subtitle.refining")
-    : visibleActions.length > 0
-      ? t("canonical.plan.subtitle.chooseAction")
-      : t("canonical.plan.subtitle.saved");
+  const title = expired
+    ? t("canonical.plan.title.expired")
+    : resolved
+      ? approved
+        ? t("canonical.plan.title.approved")
+        : t("canonical.plan.title.refining")
+      : t("canonical.plan.title.pending");
+  const subtitle = expired
+    ? t("canonical.plan.subtitle.expired")
+    : resolved
+      ? approved
+        ? t("canonical.plan.subtitle.approved")
+        : t("canonical.plan.subtitle.refining")
+      : visibleActions.length > 0
+        ? t("canonical.plan.subtitle.chooseAction")
+        : t("canonical.plan.subtitle.saved");
 
   return (
     <TranscriptCard

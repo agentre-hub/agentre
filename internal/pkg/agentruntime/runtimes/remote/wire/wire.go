@@ -343,11 +343,16 @@ type GoalClearResult struct {
 // CapabilitiesParams 按 BackendType 查 daemon 端 runtime 的能力矩阵。
 type CapabilitiesParams struct {
 	BackendType string `json:"backendType"`
+	// ConversationID 非空时 CapabilitiesResult.Delivery 按这条会话答;执行端此刻不认识它,
+	// 就按这个后端通常的情况答。
+	ConversationID string `json:"conversationId,omitempty"`
 }
 
 // CapabilitiesResult 直接透传 capability.Capabilities — 含 Set 映射 + PermissionModeMeta。
 type CapabilitiesResult struct {
 	Capabilities capability.Capabilities `json:"capabilities"`
+	// Delivery 是运行中发的消息能用哪些送达方式。
+	Delivery agentruntime.DeliveryProfile `json:"delivery"`
 }
 
 // HistoryMessageWire 是 agentruntime.HistoryMessage 的 wire 镜像。blocks 字段
@@ -539,13 +544,20 @@ type RunAck struct {
 	UserMessageMinSeq int64 `json:"userMessageMinSeq,omitempty"`
 }
 
-// SteerParams 等同 agentruntime.Steerer.Steer 的入参。
+// SteerParams 等同 agentruntime.Steerer.Steer 的入参;ChangeMode 时等同
+// agentruntime.SteerModeChanger.ChangeSteerMode 的入参。
 type SteerParams struct {
 	ConversationID  string                      `json:"conversationId"`
 	PeerFingerprint devicefp.Initiator          `json:"peerFingerprint,omitempty"`
 	QueuedID        string                      `json:"queuedId,omitempty"`
 	Text            string                      `json:"text"`
 	SurfaceReplies  []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
+	// UserBlocks 是这条消息的附件,约定同 RunParams.UserBlocks(可以含着与 Text 同字的文本块)。
+	UserBlocks []blocks.StoredBlock `json:"userBlocks,omitempty"`
+	// Mode 空 = 执行端按这条会话的能力选。
+	Mode agentruntime.DeliveryMode `json:"mode,omitempty"`
+	// ChangeMode 把已经排着的 QueuedID 改成 Mode,而不是发一条新消息;内容字段不看。
+	ChangeMode bool `json:"changeMode,omitempty"`
 }
 
 // SteerResult 把这条插话在**执行端**的句柄交回调用方。
@@ -555,11 +567,13 @@ type SteerParams struct {
 // SteerConsumed.QueuedID 把条目清掉 —— 拿自己造的号去对是对不上的,桌面端那条路上
 // 两个号根本不是同一个。
 //
-// Cancellable 说的是这条链路上撤不撤得掉(runner 实现了 SteerCanceler 没有),界面
-// 据此决定摆撤回键还是锁。
+// 其余几格是引擎的回执,含义见 agentruntime.SteerReceipt。
 type SteerResult struct {
-	QueuedID    string `json:"queuedId,omitempty"`
-	Cancellable bool   `json:"cancellable,omitempty"`
+	QueuedID    string                    `json:"queuedId,omitempty"`
+	Mode        agentruntime.DeliveryMode `json:"mode,omitempty"`
+	State       agentruntime.SteerState   `json:"state,omitempty"`
+	Cancellable bool                      `json:"cancellable,omitempty"`
+	CanSendNow  bool                      `json:"canSendNow,omitempty"`
 }
 
 // CancelSteerParams 等同 agentruntime.SteerCanceler.CancelSteer 的入参。
@@ -1245,7 +1259,9 @@ type RunResultDoneFrame struct {
 	TurnToken         uint64     `json:"turnToken,omitempty"`
 	StopErrMsg        string     `json:"stopErrMsg,omitempty"`
 	StopErrCode       int        `json:"stopErrCode,omitempty"`
-	Seq               int64      `json:"seq,omitempty"`
+	// Preempted 见 agentruntime.RunResult.Preempted:停下是为了马上发出排着的消息,不是出错。
+	Preempted bool  `json:"preempted,omitempty"`
+	Seq       int64 `json:"seq,omitempty"`
 
 	// 本轮的计时,由 daemon 就着它自己扇出的那条事件流量出来(口径与映射见
 	// internal/pkg/turnstats)。按帧重建转录的消费方(浏览器控制台 / peer 视图)
@@ -1270,6 +1286,9 @@ type AutonomousTurnStartedFrame struct {
 	Trigger        string `json:"trigger,omitempty"`
 	TurnToken      uint64 `json:"turnToken,omitempty"`
 	Seq            int64  `json:"seq,omitempty"`
+	// Queued 是这一轮回应的排队消息,见 agentruntime.AutonomousTurn.Queued。它们的持久形态是
+	// 这一轮开头的用户行。
+	Queued []agentruntime.ConsumedSteer `json:"queued,omitempty"`
 }
 
 // SetSeq 盖上该帧的持久帧序号(见 EventFrame.SetSeq)。

@@ -61,7 +61,8 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, block := range stored {
+		startsAt := startingImage(message, len(stored), storedTypeAt(stored))
+		for index, block := range stored {
 			if message.Role == "assistant" && block.Type == toolCwdBlockType {
 				// 目录记录不是独立的转录内容:它已随下面对应的 ToolCall / ToolResult 帧
 				// 送出。落成 UnrecognizedBlock 会被对端丢掉,目录也就丢了。
@@ -75,8 +76,8 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 				if err := appendEvent(agentruntime.UserAskRequest{RequestID: data.RequestID, ToolCallID: data.ToolCallID, Questions: projectQuestions(data.Questions)}); err != nil {
 					return nil, nil, err
 				}
-				if data.Answered || data.Skipped {
-					if err := appendEvent(agentruntime.UserAskResolved{RequestID: data.RequestID, Answers: projectAnswers(data.Answers), Skipped: data.Skipped}); err != nil {
+				if data.Answered || data.Skipped || data.Expired {
+					if err := appendEvent(agentruntime.UserAskResolved{RequestID: data.RequestID, Answers: projectAnswers(data.Answers), Skipped: data.Skipped, Expired: data.Expired}); err != nil {
 						return nil, nil, err
 					}
 				}
@@ -115,7 +116,7 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 					return nil, nil, err
 				}
 				if data.Resolved {
-					if err := appendEvent(agentruntime.ToolPermissionResolved{RequestID: data.RequestID, Allowed: data.Allowed, AlwaysAllow: data.AlwaysAllow, DenyReason: data.DenyReason}); err != nil {
+					if err := appendEvent(agentruntime.ToolPermissionResolved{RequestID: data.RequestID, Allowed: data.Allowed, AlwaysAllow: data.AlwaysAllow, DenyReason: data.DenyReason, Expired: data.Expired}); err != nil {
 						return nil, nil, err
 					}
 				}
@@ -178,7 +179,7 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 			if event, ok, err := EventForStoredBlock(message, block); err != nil {
 				return nil, nil, err
 			} else if ok {
-				if err := appendEvent(withToolCwd(event, toolCwds)); err != nil {
+				if err := appendEvent(withStartsMessage(withToolCwd(event, toolCwds), index == startsAt)); err != nil {
 					return nil, nil, err
 				}
 				// 投射不出来的块原样往下送(R8)。它是一等的密封事件,所以既过得了
@@ -226,7 +227,10 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 	if message.Role == "user" && block.Type == "image" {
 		// 解进 cago 的块类型本身,而不是就地另抄一份字段:形状的真源是产生方
 		// (chat_svc.blocksFromSendImages 落的就是它),抄一份的话它改了这里不会红。
-		var data cagoblocks.ImageBlock
+		var data struct {
+			cagoblocks.ImageBlock
+			userMessageData
+		}
 		if err := json.Unmarshal(block.Data, &data); err != nil {
 			return nil, false, err
 		}
@@ -236,22 +240,21 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 			MediaType: data.MediaType,
 			Inline:    data.Source.Inline,
 			URL:       data.Source.URL,
+
+			SourceDevice: devicefp.Initiator(data.SourceDevice), SourceDeviceName: data.SourceDeviceName, Note: data.Note,
 		}, true, nil
 	}
 	if message.Role == "user" && (block.Type == "text" || block.Type == "display_text") {
 		var data struct {
-			Text             string                      `json:"text"`
-			SourceDevice     string                      `json:"sourceDevice"`
-			SourceDeviceName string                      `json:"sourceDeviceName"`
-			Origin           *agentruntime.TurnOrigin    `json:"origin"`
-			SurfaceReplies   []agentruntime.SurfaceReply `json:"surface_replies"`
+			Text string `json:"text"`
+			userMessageData
 		}
 		if err := json.Unmarshal(block.Data, &data); err != nil {
 			return nil, false, err
 		}
 		return agentruntime.UserMessageEvent{
 			Text: data.Text, SourceDevice: devicefp.Initiator(data.SourceDevice), SourceDeviceName: data.SourceDeviceName,
-			Origin: data.Origin, SurfaceReplies: data.SurfaceReplies,
+			Origin: data.Origin, SurfaceReplies: data.SurfaceReplies, Note: data.Note,
 		}, true, nil
 	}
 	if message.Role != "assistant" {
@@ -384,6 +387,34 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 	default:
 		return nil, false, nil
 	}
+}
+
+// startingImage 交回从哪张图开始一条没有文字的用户消息(见 agentruntime.ImageBlockEvent.StartsMessage),
+// 没有时为 -1。只看排在最前的是图还是文字:后面的文字是接上来的另一条(见 AppendToUserRow),改变不了
+// 已经发给对端的这张图。
+func startingImage(message *transcript_entity.Message, n int, typeAt func(i int) string) int {
+	if message.Role != "user" {
+		return -1
+	}
+	for i := range n {
+		switch typeAt(i) {
+		case "text", "display_text":
+			return -1
+		case "image":
+			return i
+		}
+	}
+	return -1
+}
+
+// withStartsMessage 标上一帧图片是不是一条消息的开头。单看一个块答不出这一问,所以由看得见整条
+// 消息的调用方来标。
+func withStartsMessage(event agentruntime.Event, starts bool) agentruntime.Event {
+	if image, ok := event.(agentruntime.ImageBlockEvent); ok {
+		image.StartsMessage = starts
+		return image
+	}
+	return event
 }
 
 // toolCwdBlockType 是外层工具调用旁那块目录记录的判别值(transcriptblocks.ToolCwdBlock)。

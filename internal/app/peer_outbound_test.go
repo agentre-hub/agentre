@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/service/peer_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -18,12 +19,17 @@ type stubPeerSvc struct {
 	lastListFingerprint devicefp.Carrier
 	lastAttach          peer_svc.AttachRequest
 	lastSteer           peer_svc.SteerRequest
+	lastChangeMode      peer_svc.ChangeSteerModeRequest
+	lastCancel          peer_svc.CancelSteerRequest
+	lastCapabilities    peer_svc.CapabilitiesRequest
+	capabilities        *peer_svc.SessionCapabilities
 	lastRun             peer_svc.RunRequest
 	lastAnswer          peer_svc.SubmitAnswerRequest
 	lastPermission      peer_svc.SubmitToolPermissionRequest
 	lastDetachSession   string
 	runFreshResult      wire.RunAck
 	runResult           wire.RunAck
+	steerResult         wire.SteerResult
 	listResult          *wire.SessionListResult
 	lastListLimit       int
 	attachResult        *wire.SessionAttachResult
@@ -50,9 +56,21 @@ func (s *stubPeerSvc) Attach(_ context.Context, req peer_svc.AttachRequest) (*wi
 func (s *stubPeerSvc) Pull(_ context.Context, _ peer_svc.PullRequest) (*wire.SessionPullResult, error) {
 	return &wire.SessionPullResult{Cursor: 1}, s.err
 }
-func (s *stubPeerSvc) Steer(_ context.Context, req peer_svc.SteerRequest) error {
+func (s *stubPeerSvc) Steer(_ context.Context, req peer_svc.SteerRequest) (wire.SteerResult, error) {
 	s.lastSteer = req
-	return s.err
+	return s.steerResult, s.err
+}
+func (s *stubPeerSvc) ChangeSteerMode(_ context.Context, req peer_svc.ChangeSteerModeRequest) (wire.SteerResult, error) {
+	s.lastChangeMode = req
+	return s.steerResult, s.err
+}
+func (s *stubPeerSvc) CancelSteer(_ context.Context, req peer_svc.CancelSteerRequest) (wire.CancelSteerResult, error) {
+	s.lastCancel = req
+	return wire.CancelSteerResult{Removed: []string{req.QueuedID}}, s.err
+}
+func (s *stubPeerSvc) Capabilities(_ context.Context, req peer_svc.CapabilitiesRequest) (*peer_svc.SessionCapabilities, error) {
+	s.lastCapabilities = req
+	return s.capabilities, s.err
 }
 func (s *stubPeerSvc) SubmitAnswer(_ context.Context, req peer_svc.SubmitAnswerRequest) (*wire.PeerSessionControlResult, error) {
 	s.lastAnswer = req
@@ -77,6 +95,8 @@ func TestAppPeerBindings_GivenWiredService_WhenCalled_ThenPassThrough(t *testing
 		attachResult:  &wire.SessionAttachResult{ConversationID: convID(7), LatestSeq: 12},
 		controlResult: &wire.PeerSessionControlResult{AlreadyHandled: true},
 		runResult:     wire.RunAck{ConversationID: convID(7)},
+		capabilities:  &peer_svc.SessionCapabilities{Capabilities: []string{"image_input"}},
+		steerResult:   wire.SteerResult{QueuedID: "desktop-42", Mode: agentruntime.DeliverInsert, Cancellable: true},
 	}
 	previous := peerSvcAccessor
 	peerSvcAccessor = func() peer_svc.PeerSvc { return stub }
@@ -95,8 +115,27 @@ func TestAppPeerBindings_GivenWiredService_WhenCalled_ThenPassThrough(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, int64(12), att.LatestSeq)
 
-	require.NoError(t, a.PeerSteer(peer_svc.SteerRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), Text: "接着干"}))
+	receipt, err := a.PeerSteer(peer_svc.SteerRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), Text: "接着干", Mode: agentruntime.DeliverInsert})
+	require.NoError(t, err)
 	assert.Equal(t, "接着干", stub.lastSteer.Text)
+	assert.Equal(t, agentruntime.DeliverInsert, stub.lastSteer.Mode)
+	assert.Equal(t, stub.steerResult, receipt)
+
+	receipt, err = a.PeerChangeSteerMode(peer_svc.ChangeSteerModeRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), QueuedID: "desktop-42", Mode: agentruntime.DeliverNow})
+	require.NoError(t, err)
+	assert.Equal(t, "desktop-42", stub.lastChangeMode.QueuedID)
+	assert.Equal(t, agentruntime.DeliverNow, stub.lastChangeMode.Mode)
+	assert.Equal(t, stub.steerResult, receipt)
+
+	removed, err := a.PeerCancelSteer(peer_svc.CancelSteerRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), QueuedID: "desktop-42"})
+	require.NoError(t, err)
+	assert.Equal(t, convID(7), stub.lastCancel.ConversationID)
+	assert.Equal(t, []string{"desktop-42"}, removed.Removed)
+
+	caps, err := a.PeerCapabilities(peer_svc.CapabilitiesRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), BackendType: "codex"})
+	require.NoError(t, err)
+	assert.Equal(t, "codex", stub.lastCapabilities.BackendType)
+	assert.Same(t, stub.capabilities, caps)
 
 	// 空闲会话上开新一轮:与 Steer 并列的另一条路,同样只是穿透。
 	ack, err := a.PeerRun(peer_svc.RunRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), UserText: "空闲时也要发得出去"})

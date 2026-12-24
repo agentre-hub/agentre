@@ -209,7 +209,7 @@ export function appendToolPermissionRequestBlock(
 }
 
 /**
- * markToolPermissionResolvedBlocks 按 requestId 找到对应 block 更新决策态,并同步
+ * markToolPermissionResolvedBlocks 按 requestId 找到对应 block 更新决策态(已作废的卡不再变),并同步
  * canonical(乐观更新路径按 existing canonical 只推进 resolved/allowed/alwaysAllow 三个
  * 标志位;后端 echo 路径直接用调用方传入的整份新 canonical 覆盖)。
  */
@@ -227,6 +227,8 @@ export function markToolPermissionResolvedBlocks(
   );
   if (targetIdx < 0) return null;
   const existing = blocks[targetIdx];
+  // 作废是终态：迟到那一下的乐观更新与回滚都不能把按钮放回来。
+  if (existing.toolPermission?.expired) return null;
   const mergedSidecar = {
     ...(existing.toolPermission ?? payload),
     ...payload,
@@ -244,6 +246,7 @@ export function markToolPermissionResolvedBlocks(
         resolved: !!payload.resolved,
         allowed: !!payload.allowed,
         alwaysAllow: !!payload.alwaysAllow,
+        expired: !!payload.expired,
       },
     } as view.CanonicalDTO;
   } else if (
@@ -257,6 +260,7 @@ export function markToolPermissionResolvedBlocks(
         ...mergedCanonical.planApprove,
         resolved: !!payload.resolved,
         allowed: !!payload.allowed,
+        expired: !!payload.expired,
       },
     } as view.CanonicalDTO;
   }

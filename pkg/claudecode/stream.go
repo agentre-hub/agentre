@@ -270,6 +270,24 @@ type rawFrame struct {
 	// 命令由 CLI 自己执行,不经 API)。非空即「这条 result 属于一次本地命令」——
 	// 恢复应答不带它,swallowResumeBootstrap 据此把两者分开。
 	LocalCommand string `json:"local_command,omitempty"`
+
+	// IsReplay:isReplay:true 的 user 帧是 --replay-user-messages 的回显,它的 UUID 是入队时
+	// 给的编号。见 Session.routeReplay。
+	IsReplay bool `json:"isReplay,omitempty"`
+
+	// ClaudeCodeVersion 是 init 帧报的 CLI 版本。
+	ClaudeCodeVersion string `json:"claude_code_version,omitempty"`
+
+	// UserMessageUUIDs 是 result 帧报的「这一轮回答了哪些 user 消息」,Capabilities 是 init 帧
+	// 报的能力清单。收成 RawMessage 的理由同 Result。
+	UserMessageUUIDs json.RawMessage `json:"user_message_uuids,omitempty"`
+	Capabilities     json.RawMessage `json:"capabilities,omitempty"`
+}
+
+func (f rawFrame) userMessageUUIDs() []string {
+	var uuids []string
+	_ = json.Unmarshal(f.UserMessageUUIDs, &uuids)
+	return uuids
 }
 
 // resultText 取 result 帧的错误正文。只认 JSON 字符串;是对象或数组时当作

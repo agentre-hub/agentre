@@ -2,7 +2,6 @@ package httpgateway
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -316,9 +315,6 @@ func TestServeHookInbox(t *testing.T) {
 	tok, err := g.tokens.Issue(backend, backend.LLMProviderKey, "", time.Minute)
 	assert.NoError(t, err)
 
-	g.Steer().Push("abc", "qid-1", "first")
-	g.Steer().Push("abc", "qid-2", "second")
-
 	t.Run("missing token → 401", func(t *testing.T) {
 		rr := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=abc", nil)
@@ -349,47 +345,11 @@ func TestServeHookInbox(t *testing.T) {
 		g.serveHookInbox(rr, req)
 		assert.Equal(t, http.StatusBadRequest, rr.Code)
 	})
-
-	t.Run("unknown sid → 200 empty", func(t *testing.T) {
-		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=unknown", nil)
-		req.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(rr, req)
-		assert.Equal(t, http.StatusOK, rr.Code)
-		var got struct {
-			Messages []string `json:"messages"`
-		}
-		assert.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
-		assert.Empty(t, got.Messages)
-	})
-
-	t.Run("happy path drains queue", func(t *testing.T) {
-		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=abc", nil)
-		req.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(rr, req)
-		assert.Equal(t, http.StatusOK, rr.Code)
-		var got struct {
-			Messages []string `json:"messages"`
-		}
-		assert.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
-		assert.Equal(t, []string{"first", "second"}, got.Messages)
-
-		// Second call should be empty (queue drained).
-		rr2 := httptest.NewRecorder()
-		req2 := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=abc", nil)
-		req2.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(rr2, req2)
-		var got2 struct {
-			Messages []string `json:"messages"`
-		}
-		assert.NoError(t, json.Unmarshal(rr2.Body.Bytes(), &got2))
-		assert.Empty(t, got2.Messages)
-	})
 }
 
-// TestServeHookInbox_RecordsToolLocation 钉死 hook 收件箱的位置上报(spec 识别信号:
-// PostToolUse hook 输入的 cwd 覆盖 Bash `cd`)。
+// TestServeHookInbox_RecordsToolLocation 钉死 hook 的位置上报(spec 识别信号:PostToolUse hook
+// 输入的 cwd 覆盖 Bash `cd`)。已装的旧 agrctl 用裸会话号来问收件箱,并把应答里的消息注入给模型:
+// 应答的形状不变,消息恒为空。
 func TestServeHookInbox_RecordsToolLocation(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
 	backend := &engine_profile_entity.Backend{
@@ -401,44 +361,35 @@ func TestServeHookInbox_RecordsToolLocation(t *testing.T) {
 	}
 	tok, err := g.tokens.Issue(backend, backend.LLMProviderKey, "", time.Minute)
 	assert.NoError(t, err)
-	get := func(query string) []string {
-		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?"+query, nil)
-		req.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(rr, req)
-		assert.Equal(t, http.StatusOK, rr.Code)
-		var got struct {
-			Messages []string `json:"messages"`
-		}
-		assert.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
-		return got.Messages
+	for name, tc := range map[string]struct {
+		query string
+		want  *HookLocation
+	}{
+		"current agrctl":           {"session_id=location:abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fsub", &HookLocation{Cwd: "/repo/sub"}},
+		"older agrctl":             {"session_id=abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fsub", &HookLocation{Cwd: "/repo/sub"}},
+		"a subagent":               {"session_id=abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fwt&agent_id=a1", &HookLocation{Cwd: "/repo/wt", AgentID: "a1"}},
+		"an old CLI without a cwd": {"session_id=abc&tool_use_id=toolu_1", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?"+tc.query, nil)
+			req.Header.Set("Authorization", "Bearer "+tok)
+			g.serveHookInbox(rr, req)
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.JSONEq(t, `{"messages":[]}`, rr.Body.String())
+			loc, ok := g.HookLocations().Take("toolu_1")
+			assert.Equal(t, tc.want != nil, ok)
+			if tc.want != nil {
+				assert.Equal(t, *tc.want, loc)
+			}
+		})
 	}
-
-	t.Run("Given a main-agent hook with cwd and tool_use_id, Then the location is recorded and steer still drains", func(t *testing.T) {
-		g.Steer().Push("abc", "qid-1", "first")
-		msgs := get("session_id=abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fsub")
-		assert.Equal(t, []string{"first"}, msgs)
-		loc, ok := g.HookLocations().Take("toolu_1")
-		assert.True(t, ok)
-		assert.Equal(t, HookLocation{Cwd: "/repo/sub"}, loc)
-		_, again := g.HookLocations().Take("toolu_1")
-		assert.False(t, again, "Take consumes the record")
-	})
-
-	t.Run("Given a subagent hook (agent_id), Then the location is recorded with the agent id and the steer queue is NOT drained", func(t *testing.T) {
-		g.Steer().Push("abc", "qid-2", "held")
-		msgs := get("session_id=abc&tool_use_id=toolu_2&cwd=%2Frepo%2Fwt&agent_id=a1")
-		assert.Empty(t, msgs, "a subagent boundary must not receive the main conversation's steer")
-		loc, ok := g.HookLocations().Take("toolu_2")
-		assert.True(t, ok)
-		assert.Equal(t, HookLocation{Cwd: "/repo/wt", AgentID: "a1"}, loc)
-		assert.Equal(t, []string{"held"}, get("session_id=abc"), "the held steer waits for the next main boundary")
-	})
-
-	t.Run("Given an old hook without cwd, Then nothing is recorded and the inbox works as before", func(t *testing.T) {
-		g.Steer().Push("abc", "qid-3", "x")
-		assert.Equal(t, []string{"x"}, get("session_id=abc&tool_use_id=toolu_3"))
-		_, ok := g.HookLocations().Take("toolu_3")
+	t.Run("closing the session drops what the current agrctl reported", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=location:abc&tool_use_id=toolu_9&cwd=%2Fr", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		g.serveHookInbox(httptest.NewRecorder(), req)
+		g.HookLocations().Forget("abc")
+		_, ok := g.HookLocations().Take("toolu_9")
 		assert.False(t, ok)
 	})
 }

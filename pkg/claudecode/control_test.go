@@ -238,3 +238,17 @@ type nopWriteCloser struct{}
 
 func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
 func (nopWriteCloser) Close() error                { return nil }
+
+// CLI 2.1.357 实测:停止或 priority=now 的插话打断一次还在等审批的调用时,它先撤回请求,再给那次
+// 调用写错误结果。
+func TestSessionParseLine_WithdrawnControlRequestIsReported(t *testing.T) {
+	s := &Session{}
+	events, done := s.parseLine([]byte(`{"type":"control_cancel_request","request_id":"req-1"}`))
+	assert.False(t, done)
+	require.Len(t, events, 1)
+	assert.Equal(t, EventControlCancel, events[0].Kind)
+	assert.Equal(t, "req-1", events[0].CanceledRequestID)
+
+	events, _ = s.parseLine([]byte(`{"type":"control_cancel_request"}`))
+	assert.Empty(t, events)
+}

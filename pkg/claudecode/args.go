@@ -31,6 +31,9 @@ const (
 	// 才继续推进。host 用 Session.RespondToControl 配对回写。
 	flagPermissionPromptTool cliFlag = "--permission-prompt-tool"
 	flagPromptSuggestions    cliFlag = "--prompt-suggestions"
+	// flagReplayUserMessages 让 CLI 在读到一条 user 消息时把它原样写回(isReplay:true),
+	// 排队消息靠它认送达。
+	flagReplayUserMessages cliFlag = "--replay-user-messages"
 )
 
 const formatStreamJSON = "stream-json"
@@ -56,6 +59,7 @@ type runSpec struct {
 	// "stdio" 把许可决策走 stdio control protocol（hapi 项目已验证机制）。
 	permissionPromptTool string
 	promptSuggestions    bool
+	replayUserMessages   bool
 	extraArgs            []string
 }
 
@@ -116,6 +120,9 @@ func buildArgs(spec runSpec) []string {
 	}
 	if spec.promptSuggestions {
 		args = append(args, string(flagPromptSuggestions))
+	}
+	if spec.replayUserMessages {
+		args = append(args, string(flagReplayUserMessages))
 	}
 	if len(spec.extraArgs) > 0 {
 		args = append(args, spec.extraArgs...)

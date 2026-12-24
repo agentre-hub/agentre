@@ -3,10 +3,11 @@ package chat_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
-	"github.com/cago-frame/agents/agent/blocks"
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/database/db"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
@@ -20,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
@@ -38,9 +40,17 @@ type autonomousTurnRun struct {
 	// usage 把这一轮花掉的 token 记进账本。
 	usage *turnUsage
 
+	// early 是先于开头那一行到的卡片改写,见 precedesOpening。
+	early    []agentruntime.Event
 	first    agentruntime.Event
 	hasFirst bool
-	prelude  *agentruntime.UserMessageEvent
+	prelude  *agentruntime.ConsumedSteer
+	// opening 是用户开这一轮的那几条,落成开头的一行;后台任务等引擎自发的一轮为空。
+	opening []agentruntime.ConsumedSteer
+	// queuedIDs 是 opening 里那几条的排队编号,随开轮告诉界面收掉它们。
+	queuedIDs []string
+	// openingClosed 见 turnRun。
+	openingClosed bool
 
 	userMsg      *chat_entity.Message
 	assistantMsg *chat_entity.Message
@@ -55,7 +65,9 @@ type autonomousTurnRun struct {
 	turnCtx       *turn.TurnContext
 	segmentStart  time.Time
 	pendingSteers []agentruntime.ConsumedSteer
-	eventOrigin   *pluginevents.Origin
+	// userRow 持久帧里最近那条用户消息,它的图片单独到。见 attachDurableImage。
+	userRow     durableUserRow
+	eventOrigin *pluginevents.Origin
 
 	// previews 是远端执行那一路的**预览帧**流(见 preview_stream.go)。自主续轮同样
 	// 是一条运行中的轮次:宿主为它发的逐 token 增量是预览帧(agentred 在
@@ -191,6 +203,13 @@ func (t *autonomousTurnRun) openOnContent(ctx context.Context, hasContent bool) 
 	return t.open(ctx)
 }
 
+// openFor 让懒开的一轮以 steer 这一行开头:它前面到的卡片改写都写回了更早的消息。
+func (t *autonomousTurnRun) openFor(ctx context.Context, steer agentruntime.ConsumedSteer) {
+	t.opening = []agentruntime.ConsumedSteer{steer}
+	t.queuedIDs = t.svc.settleMatched(t.sessionID, steer.Text)
+	t.open(ctx)
+}
+
 // addsBlock 报一帧单独落进一只空累加器会不会长出块。懒开的一轮还没落行时,预览帧靠它判断
 // 「这一轮开始有内容了」:此刻呈现那一路的累加器本来就是空的,判断与真落进去一致。一次性
 // 累加器配丢弃发射器,不产生宿主副作用(同持久帧那一路)。
@@ -198,6 +217,14 @@ func (t *autonomousTurnRun) addsBlock(ctx context.Context, ev agentruntime.Event
 	probe := turn.New()
 	_ = t.svc.dispatcher.Apply(ctx, ev, probe, discardEmitter{}, &turn.TurnContext{Waits: turn.NewWaitTracker()})
 	return !probe.Empty()
+}
+
+// trigger 是这一轮的来由;回答排队消息的一轮由用户发起,没有。
+func (t *autonomousTurnRun) trigger() string {
+	if len(t.at.Queued) > 0 {
+		return ""
+	}
+	return t.at.Trigger
 }
 
 // persistTurnMessages 事务建 assistant 行(R18 下先建 user 行)并把会话翻 running。
@@ -211,7 +238,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		// 而它们在转录里长得一模一样,前端要据此决定给用户看哪一句交代(sess-3797)。
 		// 注意只写在**新建**的行上 —— 下面 adoptInFlightAssistant 认领的那一行属于
 		// 一次用户发起的轮(补齐重放只是把它跑完),它的来源仍然是「用户」。
-		TurnTrigger: t.at.Trigger,
+		TurnTrigger: t.trigger(),
 	}
 	if t.at.Result != nil && t.at.Result.Model != "" {
 		t.assistantMsg.Model = t.at.Result.Model
@@ -236,30 +263,17 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 			return err
 		}
 		// R18:浏览器发起的一轮先落 user 行(seq 在 assistant 之前),转录顺序才正确。
-		if t.prelude != nil {
-			t.userMsg = &chat_entity.Message{
-				SessionID:         t.sessionID,
-				DeviceFingerprint: t.be.DeviceFingerprint,
-				Role:              "user",
-				Seq:               nextSeq,
-			}
-			if err := t.userMsg.SetBlocks([]blocks.ContentBlock{&blocks.TextBlock{Text: t.prelude.Text}}); err != nil {
-				return err
-			}
+		if len(t.opening) > 0 {
 			// R18/R21:来源标识必须**写进落库的 block data**,与 Send / consumed-steer
-			// 三条同类路径同一个写点(chat.go 的 persistPeerMessageSource 调用)。只把它
-			// 挂在实时事件上的话,刷新 / 重开会话后转录读路径(peerMessageSourceOf)读不
-			// 到来源,那行用户消息看起来像本机自己打的字;下游 peer 补齐读同一批字段,
-			// 同样拿不到。R22:本机发起(SourceDevice 为空)时这里是 no-op,落库行逐字节
-			// 不变。
-			if err := persistPeerMessageSource(t.userMsg, peerMessageSource{
-				Device: t.prelude.SourceDevice, Name: t.prelude.SourceDeviceName,
-			}); err != nil {
+			// 几条同类路径同一个写点(steerUserMessage)。只把它挂在实时事件上的话,刷新 /
+			// 重开会话后转录读路径(toChatMessage)读不到来源,那行用户消息看起来像本机自己
+			// 打的字;下游 peer 补齐读同一批字段,同样拿不到。R22:本机发起(来源为空)时
+			// 这里是 no-op,落库行逐字节不变。
+			t.opening = t.svc.withPeerSteerSources(t.opening)
+			if t.userMsg, err = t.svc.deliveredUserMessage(t.sess, t.be, t.opening); err != nil {
 				return err
 			}
-			if err := persistUserSurfaceReplies(t.userMsg, t.prelude.SurfaceReplies); err != nil {
-				return err
-			}
+			t.userMsg.Seq = nextSeq
 			if err := transcript_repo.Message().Create(txCtx, t.userMsg); err != nil {
 				return err
 			}
@@ -268,6 +282,9 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		t.assistantMsg.Seq = nextSeq
 		if err := transcript_repo.Message().Create(txCtx, t.assistantMsg); err != nil {
 			return err
+		}
+		if t.userMsg != nil {
+			t.userRow = durableUserRow{claimed: true, messageID: t.userMsg.ID, msg: t.userMsg}
 		}
 		t.sess.AgentStatus = "running"
 		t.sess.NeedsAttention = false
@@ -346,8 +363,10 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	t.live, t.releaseLive = t.svc.openLiveStream(t.sessionID, t.stream, t.assistantMsg.ID)
 	// 这一轮的 assistant 行已落库:此后的切换 notice 在桌面端排在它之后,对端同样扣到
 	// 本轮收口(finalize 的 publishPeerTurnDone)之后再发,见 peer_notice_hold.go。
+	// 来源表取走即删:盖好的留在 t.at 上,之后落用户行用的也是这一份。
+	t.at.Queued = t.svc.withPeerSteerSources(t.at.Queued)
 	if t.svc.peerTurnOpened(t.sessionID, t.stream) {
-		t.svc.publishPeerAutonomousTurnStarted(t.sessionID, t.at.Trigger)
+		t.svc.publishPeerAutonomousTurnStarted(t.sessionID, t.at.Trigger, t.at.Queued)
 	}
 	logger.Ctx(ctx).Info("chat_svc: autonomous turn started",
 		zap.Int64("sessionId", t.sessionID),
@@ -373,7 +392,8 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	t.svc.emitter.Emit(ctx, AutonomousStreamName(t.sessionID), ChatStreamEvent{
 		Kind:             StreamAutonomousStarted,
 		Stream:           t.stream,
-		Trigger:          t.at.Trigger,
+		Trigger:          t.trigger(),
+		QueuedIDs:        t.queuedIDs,
 		UserMessages:     userEvents,
 		AssistantMessage: chatMessageForEvent(t.sess, t.assistantMsg),
 		CompletedTask:    t.completedRef,
@@ -417,6 +437,10 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 	if evOrigin := t.svc.consumeSteerEventOrigin(steers); evOrigin != nil {
 		t.eventOrigin = evOrigin
 	}
+	if t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers) {
+		return
+	}
+	t.openingClosed = true
 	nextAssistant, payload, perr := t.svc.persistConsumedSteers(
 		ctx, t.sess, t.be, t.assistantMsg, t.acc, t.segmentStart,
 		t.assistantMsg.Model, steers, t.turnCtx,
@@ -436,7 +460,70 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 		t.segmentStart = time.Now()
 		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.at.ProcessID)
 		t.live.moveTo(t.assistantMsg.ID)
+		t.userRow.landed(payload)
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
+	}
+}
+
+// joinsOpening 见 turnRun 的同名方法。
+func (t *autonomousTurnRun) joinsOpening(ctx context.Context, steers []agentruntime.ConsumedSteer) bool {
+	// 补齐重放的一轮没有 Queued:它的开头在宿主那边已经接成一行,帧却是一条条到的。
+	fromUser := len(t.at.Queued) > 0 || t.at.Trigger == remote.TriggerCatchUp
+	if !fromUser || t.userMsg == nil || t.openingClosed || !t.acc.Empty() {
+		return false
+	}
+	if err := t.svc.joinOpening(ctx, t.sess, t.be, t.stream, t.userMsg, t.assistantMsg, steers); err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.joinsOpening: persist failed; delivered messages start their own segment",
+			zap.Int64("sessionId", t.sessionID), zap.Int64("userMsgId", t.userMsg.ID), zap.Error(err))
+		return false
+	}
+	t.userRow = durableUserRow{claimed: t.userRow.claimed, messageID: t.userMsg.ID, msg: t.userMsg}
+	if t.previewAcc != nil && !t.previewAcc.Empty() {
+		t.svc.emitLiveSnapshot(ctx, t.sess, t.stream, t.assistantMsg, t.acc, t.previewAcc) // 见 turnRun
+	}
+	return true
+}
+
+// precedesReply 见 turnRun 的同名方法。
+func (t *autonomousTurnRun) precedesReply(ctx context.Context, steers []agentruntime.ConsumedSteer) bool {
+	if !t.acc.Empty() {
+		return false
+	}
+	payload, err := t.svc.precedeReply(ctx, t.sess, t.be, t.assistantMsg, steers)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.precedesReply: persist failed; delivered messages follow an empty reply",
+			zap.Int64("sessionId", t.sessionID), zap.Int64("assistantMsgId", t.assistantMsg.ID), zap.Error(err))
+		return false
+	}
+	t.openingClosed = true
+	if payload == nil {
+		return true
+	}
+	t.userRow.landed(payload)
+	t.svc.emitter.Emit(ctx, t.stream, *payload)
+	if t.previewAcc != nil && !t.previewAcc.Empty() {
+		t.svc.emitLiveSnapshot(ctx, t.sess, t.stream, t.assistantMsg, t.acc, t.previewAcc) // 见 turnRun
+	}
+	return true
+}
+
+// takeTrailingSteers 见 turnRun 的同名方法。
+func (t *autonomousTurnRun) takeTrailingSteers(ctx context.Context) []agentruntime.ConsumedSteer {
+	steers := t.pendingSteers
+	t.pendingSteers = nil
+	if origin := t.svc.consumeSteerEventOrigin(steers); origin != nil {
+		t.eventOrigin = origin
+	}
+	if len(steers) > 0 && (t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers)) {
+		return nil
+	}
+	return steers
+}
+
+// splitBefore 见 turnRun 的同名方法。
+func (t *autonomousTurnRun) splitBefore(ctx context.Context, ev agentruntime.Event) {
+	if len(t.pendingSteers) > 0 && transcript.SplitsBefore(ev, t.acc.HasOpenToolUse()) {
+		t.flushPendingSteers(ctx)
 	}
 }
 
@@ -448,6 +535,7 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 	if !ok {
 		return false
 	}
+	t.svc.settleSteers(t.sessionID, sc.Steers)
 	// 预览帧只驱动呈现:落库归 at.Events 上的持久帧,理由与 turnRun 那一处同源
 	// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉 ——
 	// 它是呈现,不是转录。
@@ -458,15 +546,8 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 		})
 		return true
 	}
+	// 先攒着,后面有内容了再分段,见 transcript.SplitsBefore。
 	t.pendingSteers = append(t.pendingSteers, sc.Steers...)
-	// 工具在途时先不分段:claudecode 的 PostToolUse hook 在 CLI 写出 tool_result
-	// 帧**之前**就 drain 走排队消息,SteerConsumed 因此会先于同一个工具的
-	// ToolResult 到达。此刻收口 assistant 会把 tool_use 冻在旧消息里,随后的
-	// tool_result 在新 accumulator 里查不到 tool_use,被当孤儿丢弃 —— 工具卡
-	// 永远停在 running。
-	if !t.acc.HasOpenToolUse() {
-		t.flushPendingSteers(ctx)
-	}
 	return true
 }
 
@@ -482,6 +563,9 @@ func (t *autonomousTurnRun) consumeEvents(ctx context.Context) {
 	// add it to assistant blocks.
 	if t.hasFirst {
 		t.svc.publishPeerEvent(t.sessionID, t.first)
+	}
+	for _, ev := range t.early {
+		t.applyDurable(ctx, ev)
 	}
 	// 首条若已是标记之外的普通事件,它仍要进 dispatcher(用户消息不进 assistant 内容)。
 	if t.hasFirst && t.prelude == nil {
@@ -504,8 +588,6 @@ func (t *autonomousTurnRun) consumeEvents(ctx context.Context) {
 	} else {
 		t.consumeTwoLevelFrames(ctx)
 	}
-	// 流结束时仍在推迟的分段必须落地:插话已经从 inbox drain 走了,不落就丢。
-	t.flushPendingSteers(ctx)
 }
 
 // consumeLocalEvents 消费本机执行的事件流:没有两级帧,一条流既呈现也落库。
@@ -517,6 +599,8 @@ func (t *autonomousTurnRun) consumeLocalEvents(ctx context.Context) {
 				return
 			}
 			t.applyLive(ctx, ev, false)
+		case <-steerIdle(t.pendingSteers, t.acc):
+			t.flushPendingSteers(ctx)
 		case <-t.live.requests():
 			t.emitLiveSnapshot(ctx)
 		}
@@ -537,6 +621,8 @@ func (t *autonomousTurnRun) consumeTwoLevelFrames(ctx context.Context) {
 			t.applyDurable(ctx, ev)
 		case preview := <-t.previews:
 			t.applyLive(ctx, preview, true)
+		case <-steerIdle(t.pendingSteers, t.acc):
+			t.flushPendingSteers(ctx)
 		case <-t.live.requests():
 			t.emitLiveSnapshot(ctx)
 		}
@@ -576,23 +662,33 @@ func (t *autonomousTurnRun) applyDurable(ctx context.Context, ev agentruntime.Ev
 	}
 	// 宿主分段之后发来的那一行用户消息(持久帧投影)。判据是**来源标识**,与 turnRun
 	// 那一处同源:本轮自己那条提问不带来源,插话那一行必带。
-	if um, ok := ev.(agentruntime.UserMessageEvent); ok {
-		if um.SourceDevice == "" || !t.openOnContent(ctx, true) {
-			return
-		}
-		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, SurfaceReplies: um.SurfaceReplies,
-		})
-		if !t.acc.HasOpenToolUse() {
-			t.flushPendingSteers(ctx)
-		}
+	if image, ok := transcript.DurableAttachment(ev); ok {
+		t.svc.attachDurableImage(ctx, t.sess, t.stream, t.assistantMsg, t.pendingSteers, t.userRow, image)
 		return
-	}
-	if t.durableCtx == nil {
-		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	if t.cards == nil {
 		t.cards = t.svc.newDurableCards(t.sess, t.stream, nil)
+	}
+	if earlierCardOf(t.acc, ev) != "" && t.cards.restore(ctx, t.acc, ev) { // 见 turnRun
+		t.svc.observeToolEvent(ctx, t.sessionID, ev)
+		return
+	}
+	t.userRow = durableUserRow{}
+	if steer, ok := transcript.DurableUserMessage(ev); ok {
+		if t.unopened && !t.openFailed {
+			t.openFor(ctx, steer)
+			return
+		}
+		if (steer.SourcePeer != "" || len(t.at.Queued) > 0) && t.openOnContent(ctx, true) {
+			t.svc.settleDurable(ctx, t.sessionID, t.stream, steer)
+			t.userRow.claimed = true
+			t.pendingSteers = append(t.pendingSteers, steer)
+		}
+		return
+	}
+	t.splitBefore(ctx, ev)
+	if t.durableCtx == nil {
+		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	t.svc.observeToolEvent(ctx, t.sessionID, ev)
 	if t.cards.restore(ctx, t.acc, ev) {
@@ -634,14 +730,10 @@ func (t *autonomousTurnRun) applyLive(ctx context.Context, ev agentruntime.Event
 	if t.svc.takeContextWindow(ctx, t.sess, t.be, t.stream, ev) {
 		return
 	}
-	acc := t.liveAcc(preview)
-	if err := t.svc.dispatcher.Apply(ctx, ev, acc, t.dispEmit, t.turnCtx); err != nil {
+	t.splitBefore(ctx, ev)
+	if err := t.svc.dispatcher.Apply(ctx, ev, t.liveAcc(preview), t.dispEmit, t.turnCtx); err != nil {
 		logger.Ctx(ctx).Warn("chat_svc: autonomous dispatcher Apply failed",
 			zap.String("eventType", fmt.Sprintf("%T", ev)), zap.Error(err))
-	}
-	// 上一条事件收口了工具 → 之前推迟的分段现在可以落地。
-	if len(t.pendingSteers) > 0 && !acc.HasOpenToolUse() {
-		t.flushPendingSteers(ctx)
 	}
 	if !preview && shouldCheckpointAssistantAfterEvent(ev) {
 		t.svc.checkpointAssistantNew(ctx, t.assistantMsg, t.acc)
@@ -667,6 +759,14 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 			return
 		}
 	}
+	trailing := t.takeTrailingSteers(context.WithoutCancel(ctx))
+	cutShort := t.at.Result != nil && (t.at.Result.StopErr != nil || t.at.Result.Preempted)
+	if cutShort {
+		for _, result := range handlers.AbortedToolResults(t.acc) { // 见 turnRun.settleOpenCalls
+			t.applyLive(context.WithoutCancel(ctx), result, false)
+		}
+	}
+	t.svc.expireAbandonedRequests(context.WithoutCancel(ctx), t.sess, t.be, cutShort, t.acc, t.dispEmit, t.turnCtx)
 	finalBlocks := t.acc.Finalize()
 	// 镜像 Send 路径(chat.go):本自主轮结束时仍 running 的 subagent(没等到
 	// SubagentDone,如轮被中断)收尾,否则原样落 DB 让前端后台任务芯片永远 spin。只动本轮
@@ -676,7 +776,7 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务还在跑
 	// (sess-3275)。轮被截断(StopErr)时同样只有前台的随这一轮结束;后台的交给跑它的进程:
 	// 它退出时按归属收尾,不知道是哪个进程的留到下次启动(见 SettleInterruptedTurnCards)。
-	if t.at.Result != nil && t.at.Result.StopErr != nil {
+	if cutShort {
 		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)
 	} else {
 		handlers.MarkRunningForegroundSubagentsCancelled(t.acc, finalBlocks)
@@ -695,6 +795,9 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 		if t.at.Result.ProviderSessionID != "" {
 			t.sess.SetProviderSession(t.at.Result.ProviderSessionID)
 		}
+		if t.userMsg != nil {
+			_ = t.svc.persistUserAnchor(context.WithoutCancel(ctx), t.userMsg, t.at.Result.UserAnchor, false)
+		}
 	}
 	// 分子要等 usage 落定,所以在 Result 的用量 patch 之后。
 	t.assistantMsg.TokensPerSec = t.turnCtx.TokensPerSec(t.assistantMsg.CompletionTokens)
@@ -707,7 +810,9 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	var stopErr error
 	// 因退出应用被打断的一轮:不留信号名 / 退出码,也不改会话行、不发终态(见 interruptedByShutdown)。
 	interrupted := t.at.Result != nil && interruptedByShutdown(t.at.Result.StopErr)
-	if t.at.Result != nil && t.at.Result.StopErr != nil && !interrupted {
+	// 停下的一轮照常收场,排着的交还给用户,不是故障。
+	stopped := stoppedElsewhere(t.at.Result)
+	if t.at.Result != nil && t.at.Result.StopErr != nil && !interrupted && !stopped {
 		stopErr = t.svc.mapTurnError(finalCtx, t.sess, t.be, t.at.Result.StopErr)
 		t.assistantMsg.ErrorText = stopErr.Error()
 		logger.Ctx(finalCtx).Warn("chat_svc: autonomous turn terminated",
@@ -723,6 +828,7 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 			zap.Error(err))
 	}
 	t.svc.publishPeerTurnDone(finalCtx, t.sessionID, t.stream, t.assistantMsg)
+	trailingRows := t.svc.persistTrailingSteers(finalCtx, t.sess, t.be, t.stream, t.assistantMsg, trailing)
 	if interrupted {
 		logger.Ctx(finalCtx).Info("chat_svc: autonomous turn interrupted by app shutdown; session status left for next startup",
 			zap.Int64("sessionId", t.sessionID),
@@ -735,30 +841,29 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	// 「落回 idle」与「下一轮开起来」之间又塞进一轮。
 	var next *leftoverTurn
 	var nextLock *trylockMutex
-	if stopErr == nil {
-		next, nextLock = t.claimLeftover(finalCtx)
+	if stopErr == nil && !stopped {
+		if next, nextLock = t.claimLeftover(finalCtx); next != nil {
+			next.trailing = trailingRows
+		}
+		if next == nil && t.holdForQueuedTurn(finalCtx, finalBlocks, trailingRows) {
+			return
+		}
+	} else if lock := t.svc.lockFor(t.sessionID); lock.TryLock() {
+		// 锁在别人手里 = 用户自己的一轮在跑或正排着,插话是它的。
+		t.svc.abandonOwed(finalCtx, t.be, t.sessionID, t.at.Result.StopErr)
+		lock.Unlock()
 	}
 
-	t.sess.AgentStatus = "idle"
-	switch {
-	case stopErr != nil:
-		t.sess.AgentStatus = "error"
-	case next != nil:
-		t.sess.AgentStatus = "running"
+	// 回答排队消息的一轮跑在用户已经发出的下一轮前面时,会话还在跑。
+	_, userTurn := t.svc.activeCancels.Load(t.sessionID)
+	endErr := stopErr
+	if stopped {
+		endErr = agentruntime.ErrAborted
 	}
-	t.sess.NeedsAttention = false
-	t.sess.LastMessageAt = time.Now().UnixMilli()
-	_ = t.svc.persistSessionStatus(finalCtx, t.sess)
-	// 行已落成终态,终态帧此刻才发(对端收到即查清单)。
-	t.svc.publishPeerAutonomousTurnEnded(t.sessionID, t.assistantMsg, stopErr)
+	t.settle(finalCtx, endErr, next != nil || (userTurn && len(t.at.Queued) > 0))
 	if next == nil {
-		t.svc.dispatchAutonomousTurnEnded(t.sessionID, t.assistantMsg, stopErr)
+		t.svc.dispatchAutonomousTurnEnded(t.sessionID, t.assistantMsg, endErr)
 	}
-	logger.Ctx(finalCtx).Info("chat_svc: autonomous turn finalized",
-		zap.Int64("sessionId", t.sessionID),
-		zap.Int64("assistantMsgId", t.assistantMsg.ID),
-		zap.String("agentStatus", t.sess.AgentStatus))
-
 	if next != nil {
 		// 对端看到的是两轮:自主续轮到此为止,插话开了新的一轮。本机前端不发这一轮的终态
 		// 事件 —— 收场会让它把还排着的消息标成「未送达」,而它们正要作为同一条流的下一段跑。
@@ -769,11 +874,111 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 		}
 		nextLock.Unlock()
 	}
+	t.emitEnd(finalCtx, finalBlocks, stopErr, stopped || next != nil)
+}
 
+// holdForQueuedTurn 在这一轮里收下的消息还没有下落时占住会话,等引擎为它们开下一轮;等到了就在
+// 同一条流上接着跑,等不到再收场。交回 true 表示后面的收尾都归它。
+//
+// 在自己的 goroutine 里等:watcher 还要接着读引擎开的那一轮。锁在别人手里时不等,同 claimLeftover。
+func (t *autonomousTurnRun) holdForQueuedTurn(
+	ctx context.Context, finalBlocks []cagoblocks.ContentBlock, trailing []ChatMessage,
+) bool {
+	s, sid := t.svc, t.sessionID
+	runner, err := s.selectRunner(ctx, t.be, sid)
+	if err != nil {
+		return false
+	}
+	rt, isRemote := runner.(remoteTurns)
+	if len(s.turnHandover.Owed(sid)) == 0 && (!isRemote || !rt.QueuedTurnOpen(sid)) {
+		return false
+	}
+	lock := s.lockFor(sid)
+	if !lock.TryLock() {
+		return false
+	}
+	seat := s.turnHandover.Begin(sid)
+	seat.Restart(true)
+	seat.Over()
+	live, releaseLive := s.openLiveStream(sid, t.stream, t.assistantMsg.ID)
+	var previews <-chan agentruntime.Event
+	stopPreviews := func() {}
+	if isRemote {
+		previews, stopPreviews = s.registerPreviewStream(sid)
+	}
+	s.runInSeat(ctx, sid, lock, seat, func(turnCtx, runCtx context.Context) {
+		defer releaseLive()
+		defer stopPreviews()
+		q, outcome := s.awaitQueuedTurn(turnCtx, seat, t.sess, runner, live, func() {
+			s.emitLiveSnapshot(runCtx, t.sess, t.stream, t.assistantMsg, t.acc, nil)
+		})
+		if q == nil {
+			stopped := outcome == turnhandover.Stopped
+			if stopped {
+				s.aborted.Delete(sid)
+				s.abandonOwed(runCtx, t.be, sid, nil)
+			}
+			undelivered := stopped || outcome == turnhandover.EngineGone
+			var endErr error
+			if undelivered {
+				endErr = agentruntime.ErrAborted
+			}
+			t.settle(runCtx, endErr, false)
+			s.dispatchTurnEnded(sid, t.assistantMsg, endErr)
+			t.emitEnd(runCtx, finalBlocks, nil, undelivered)
+			return
+		}
+		next := &leftoverTurn{
+			svc: s, sess: t.sess, be: t.be, runner: runner, previous: t.assistantMsg, trailing: trailing,
+			stream: t.stream, engine: q, previews: previews, extras: turnExtras{seat: seat},
+		}
+		// 解析不出来时照样接着跑:引擎已经在回答了,这些只用来认归属。
+		if a, be, prov, err := s.resolveBackend(runCtx, t.sess, t.sess.AgentID, t.sess.ProjectID); err == nil {
+			next.a, next.be, next.prov = a, be, prov
+		}
+		t.settle(runCtx, nil, true)
+		s.publishPeerTurnStarted(sid)
+		if next.begin(runCtx) {
+			next.run(turnCtx, runCtx)
+			return
+		}
+		t.emitEnd(runCtx, finalBlocks, nil, true)
+	})
+	return true
+}
+
+// settle 把会话落成这一轮收场之后的状态,并告诉对端它结束了。running = 会话还有别的一轮要跑。
+// stopErr 为 ErrAborted 时不是故障:它被停下了,或有收下的消息没送出去,对端据此交还给用户。
+func (t *autonomousTurnRun) settle(finalCtx context.Context, stopErr error, running bool) {
+	t.sess.AgentStatus = "idle"
+	switch {
+	case running:
+		t.sess.AgentStatus = "running"
+	case stopErr != nil && !errors.Is(stopErr, agentruntime.ErrAborted):
+		t.sess.AgentStatus = "error"
+	}
+	t.sess.NeedsAttention = false
+	t.sess.LastMessageAt = time.Now().UnixMilli()
+	_ = t.svc.persistSessionStatus(finalCtx, t.sess)
+	// 行已落成终态,终态帧此刻才发(对端收到即查清单)。
+	t.svc.publishPeerAutonomousTurnEnded(t.sessionID, t.assistantMsg, stopErr)
+	logger.Ctx(finalCtx).Info("chat_svc: autonomous turn finalized",
+		zap.Int64("sessionId", t.sessionID),
+		zap.Int64("assistantMsgId", t.assistantMsg.ID),
+		zap.String("agentStatus", t.sess.AgentStatus))
+}
+
+// emitEnd 把这一轮的终态发给本机界面。undelivered = 有排队消息没送出去,要交还给用户。
+func (t *autonomousTurnRun) emitEnd(
+	finalCtx context.Context, finalBlocks []cagoblocks.ContentBlock, stopErr error, undelivered bool,
+) {
 	t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
 		Kind: StreamSessionStatus, SessionStatus: t.svc.sessionStatusPatch(t.sess),
 	})
 	end := ChatStreamEvent{Kind: StreamDone}
+	if undelivered {
+		end.Kind = StreamAborted
+	}
 	if stopErr != nil {
 		end = ChatStreamEvent{Kind: StreamError, Error: stopErr.Error()}
 	}

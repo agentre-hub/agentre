@@ -24,6 +24,7 @@ import (
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
@@ -76,6 +77,12 @@ type turnRun struct {
 	usage *turnUsage
 	// pendingSteers 已被 backend 消费、但分段还没落地的 steer。见 flushPendingSteers。
 	pendingSteers []agentruntime.ConsumedSteer
+	// userRow 持久帧里最近那条用户消息,它的图片单独到。见 attachDurableImage。
+	userRow durableUserRow
+	// engine 非 nil 时这一轮是引擎为排队消息自己开的(见 queued_turn.go):它已经在跑,没有请求发出去。
+	engine *queuedTurn
+	// openingClosed 这一轮已经断开过:之后送达的不再属于开头那一行。
+	openingClosed bool
 
 	// mu 串起事件循环与工具审批那条 goroutine(工具 MCP handler 经 BeginToolApproval /
 	// FinishToolApproval 进来):两边都往本轮的累加器与 assistant 消息里写、都 checkpoint。
@@ -176,6 +183,9 @@ func (t *turnRun) persistedLocked() chan struct{} {
 
 // processID 是跑这一轮的本机 agent 进程;runner 不报时为 0。
 func (t *turnRun) processID() agentruntime.ProcessID {
+	if t.engine != nil {
+		return t.engine.at.ProcessID
+	}
 	if t.result == nil {
 		return 0
 	}
@@ -185,6 +195,12 @@ func (t *turnRun) processID() agentruntime.ProcessID {
 // attachRuntime 落 runner-start 侧效果:回吐 provider session id、按 runtime 能力
 // 惰性起自主续轮 / 后台 subagent 活动 watcher、把实际下发的 permission mode 落库。
 func (t *turnRun) attachRuntime(ctx context.Context) {
+	if t.engine != nil {
+		// 进程早就在跑,它的 watcher 都在;result 要到事件流关闭才可读。
+		t.usage = t.svc.processTurnUsage(t.sess, t.be, t.processID(), nil)
+		t.svc.observeBackgroundWork(t.sess.ID, t.runner)
+		return
+	}
 	t.usage = t.svc.userTurnUsage(t.sess, t.be, t.processID(), t.req)
 	// 派生轮(分支首轮)在 runner 起步时 result 里还是**源**会话 id —— claudecode 的
 	// `--resume` 用的就是它,派生出来的新 id 要等帧流走完才回来。在这里把它落成这一轮的
@@ -276,6 +292,10 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 		// 中途由聊天插件插话：让本轮后续的等待与收尾事件归属到该插件与发话人。
 		t.extras.eventOrigin = steerEventOrigin
 	}
+	if t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers) {
+		return
+	}
+	t.openingClosed = true
 	nextAssistant, payload, perr := t.svc.persistConsumedSteers(
 		ctx, t.sess, t.be, t.assistantMsg, t.acc, t.segmentStart,
 		t.assistantMsg.Model, steers, t.turnCtx,
@@ -296,7 +316,82 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 		t.segmentStart = time.Now()
 		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.processID())
 		t.live.moveTo(t.assistantMsg.ID)
+		t.userRow.landed(payload)
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
+	}
+}
+
+// joinsOpening 把引擎开口之前就报告读走的插话接到开头那一行。交回 false 时照常断开。
+func (t *turnRun) joinsOpening(ctx context.Context, steers []agentruntime.ConsumedSteer) bool {
+	if t.engine == nil || t.userMsg == nil || t.openingClosed || !t.acc.Empty() {
+		return false
+	}
+	if err := t.svc.joinOpening(ctx, t.sess, t.be, t.stream, t.userMsg, t.assistantMsg, steers); err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.joinsOpening: persist failed; delivered messages start their own segment",
+			zap.Int64("sessionId", t.sess.ID), zap.Int64("userMsgId", t.userMsg.ID), zap.Error(err))
+		return false
+	}
+	t.userRow = durableUserRow{claimed: t.userRow.claimed, messageID: t.userMsg.ID, msg: t.userMsg}
+	// 界面收到这一行会把在流的内容清空,而远端的预览可能已经先开口。
+	if t.previewAcc != nil && !t.previewAcc.Empty() {
+		t.svc.emitLiveSnapshot(ctx, t.sess, t.stream, t.assistantMsg, t.acc, t.previewAcc)
+	}
+	return true
+}
+
+// precedesReply 在当前这条回复还没开口时把插话排到它前面(见 chatSvc.precedeReply)。交回 false 时
+// 照常断开。
+func (t *turnRun) precedesReply(ctx context.Context, steers []agentruntime.ConsumedSteer) bool {
+	if !t.acc.Empty() {
+		return false
+	}
+	payload, err := t.svc.precedeReply(ctx, t.sess, t.be, t.assistantMsg, steers)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.precedesReply: persist failed; delivered messages follow an empty reply",
+			zap.Int64("sessionId", t.sess.ID), zap.Int64("assistantMsgId", t.assistantMsg.ID), zap.Error(err))
+		return false
+	}
+	t.openingClosed = true
+	if payload == nil {
+		return true
+	}
+	t.userRow.landed(payload)
+	t.svc.emitter.Emit(ctx, t.stream, *payload)
+	// 界面收到这一发会把在流的内容清空,而远端的预览可能已经先开口。
+	if t.previewAcc != nil && !t.previewAcc.Empty() {
+		t.svc.emitLiveSnapshot(ctx, t.sess, t.stream, t.assistantMsg, t.acc, t.previewAcc)
+	}
+	return true
+}
+
+// takeTrailingSteers 取走到收口都没断开的插话:后面再没有内容,由收尾记在收口的回复之后
+// (persistTrailingSteers)。
+func (t *turnRun) takeTrailingSteers(ctx context.Context) []agentruntime.ConsumedSteer {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	steers := t.pendingSteers
+	t.pendingSteers = nil
+	if origin := t.svc.consumeSteerEventOrigin(steers); origin != nil {
+		t.extras.eventOrigin = origin
+	}
+	if len(steers) > 0 && (t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers)) {
+		return nil
+	}
+	return steers
+}
+
+// steerIdle 见包级 steerIdle。
+func (t *turnRun) steerIdle() <-chan time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return steerIdle(t.pendingSteers, t.acc)
+}
+
+// splitBefore 在 ev 落进累加器之前把攒着的插话断开:晚一步,这一帧的内容就会记进本该收口的
+// 旧 assistant。看的是落库的那只累加器,预览帧到来时也一样。
+func (t *turnRun) splitBefore(ctx context.Context, ev agentruntime.Event) {
+	if len(t.pendingSteers) > 0 && transcript.SplitsBefore(ev, t.acc.HasOpenToolUse()) {
+		t.flushPendingSteers(ctx)
 	}
 }
 
@@ -306,6 +401,15 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 // 呈现、不进转录,持久帧是转录与游标的唯一来源。两条流在这一个 goroutine 上消费 ——
 // handler 会动 turnCtx 与前端流,两个 goroutine 同时进去就是一场数据竞争。
 func (t *turnRun) consumeEvents(ctx context.Context) {
+	// 这一轮的事件读完,剩下的是等引擎开下一轮的时间。
+	defer t.extras.seat.Over()
+	if t.engine != nil {
+		for _, ev := range t.engine.early {
+			if !t.usage.take(ctx, ev) {
+				t.locked(func() { t.applyDurable(ctx, ev) })
+			}
+		}
+	}
 	if t.previews == nil {
 		// 本机 runtime:没有两级帧,一条流既呈现也落库。
 		for {
@@ -315,6 +419,8 @@ func (t *turnRun) consumeEvents(ctx context.Context) {
 					return
 				}
 				t.locked(func() { t.applyLive(ctx, ev, false) })
+			case <-t.steerIdle():
+				t.locked(func() { t.flushPendingSteers(ctx) })
 			case <-t.live.requests():
 				t.locked(func() { t.emitLiveSnapshot(ctx) })
 			}
@@ -332,6 +438,8 @@ func (t *turnRun) consumeEvents(ctx context.Context) {
 			t.locked(func() { t.applyDurable(ctx, ev) })
 		case preview := <-t.previews:
 			t.locked(func() { t.applyPreview(ctx, preview) })
+		case <-t.steerIdle():
+			t.locked(func() { t.flushPendingSteers(ctx) })
 		case <-t.live.requests():
 			t.locked(func() { t.emitLiveSnapshot(ctx) })
 		}
@@ -354,6 +462,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 	if ev == nil {
 		return
 	}
+	t.extras.seat.Progress()
 	// 宿主分段之后发来的那一行用户消息(持久帧投影)。它只到得了这条流 —— 插话在
 	// 实时那一路是**预览帧**(不进转录),宿主落库、取号之后才作为持久帧回来,所以
 	// 认领必须发生在这里而不是 applyLive(自主续轮那一路同样在 applyDurable 认领)。
@@ -362,24 +471,31 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 	// 那一行必带(daemon 的 Steer handler 无条件记下提交方)。游标闸门不成立时自己
 	// 那条提问会照常送达 —— 无条件分段就凭空多出一行提问。不做内容比对:
 	// 2026-09-07 决策 1 的 Rejected A 拒的正是那条路。
-	if um, ok := ev.(agentruntime.UserMessageEvent); ok {
-		if um.SourceDevice == "" {
-			return
-		}
-		t.pendingSteers = append(t.pendingSteers, agentruntime.ConsumedSteer{
-			Text: um.Text, SourcePeer: um.SourceDevice, SourceName: um.SourceDeviceName, SurfaceReplies: um.SurfaceReplies,
-		})
-		// 工具在途时先不分段,理由与 SteerConsumed 那一处同源(见 applyLive)。
-		if !t.acc.HasOpenToolUse() {
-			t.flushPendingSteers(ctx)
-		}
+	if image, ok := transcript.DurableAttachment(ev); ok {
+		t.svc.attachDurableImage(ctx, t.sess, t.stream, t.assistantMsg, t.pendingSteers, t.userRow, image)
 		return
-	}
-	if t.durableCtx == nil {
-		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	if t.cards == nil {
 		t.cards = t.svc.newDurableCards(t.sess, t.stream, t)
+	}
+	// 更早那条消息里的卡片改写随时可能插进来:它不是这一轮的内容,既不断开插话,也不隔开
+	// 一条消息与它随后到的图片。
+	if earlierCardOf(t.acc, ev) != "" && t.cards.restore(ctx, t.acc, ev) {
+		t.svc.observeToolEvent(ctx, t.sess.ID, ev)
+		return
+	}
+	t.userRow = durableUserRow{}
+	if steer, ok := transcript.DurableUserMessage(ev); ok {
+		if steer.SourcePeer != "" || t.engine != nil {
+			t.svc.settleDurable(ctx, t.sess.ID, t.stream, steer)
+			t.userRow.claimed = true
+			t.pendingSteers = append(t.pendingSteers, steer)
+		}
+		return
+	}
+	t.splitBefore(ctx, ev)
+	if t.durableCtx == nil {
+		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	// 远端那一路的位置信号以持久帧为准(预览帧可能被丢)。
 	t.svc.observeToolEvent(ctx, t.sess.ID, ev)
@@ -431,6 +547,9 @@ func (t *turnRun) drainPreviews(ctx context.Context) {
 // 累加器每次现取(liveAcc):分段落地会把它整只换掉,拿一只在函数入口取好的旧引用
 // 往下写,分段之后的内容就全落回收口了的那条消息里。
 func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview bool) {
+	if !preview {
+		t.extras.seat.Progress()
+	}
 	if t.usage.take(ctx, ev) {
 		return
 	}
@@ -469,6 +588,7 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 	//     且缺 Message 字段。
 	switch e := ev.(type) {
 	case agentruntime.SteerConsumed:
+		t.svc.settleSteers(t.sess.ID, e.Steers)
 		// 两级帧:预览帧**只驱动呈现**(规格 2026-09-05)。远端那一路的插话由宿主
 		// 落进转录、取号,再作为持久帧回来 —— 在这里落库会把同一段写两遍
 		// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉:
@@ -483,16 +603,8 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 			})
 			return
 		}
+		// 先攒着,后面有内容了再分段,见 transcript.SplitsBefore。
 		t.pendingSteers = append(t.pendingSteers, e.Steers...)
-		// 工具在途时先不分段:claudecode 的 PostToolUse hook 在 CLI 写出
-		// tool_result 帧**之前**就 drain 走排队消息,SteerConsumed 因此会先于
-		// 同一个工具的 ToolResult 到达。此刻收口 assistant 会把 tool_use 冻在
-		// 旧消息里,随后的 tool_result 在新 accumulator 里查不到 tool_use,被
-		// ToolResultHandler 当孤儿丢弃 —— 工具卡永远停在 running。
-		if t.liveAcc(preview).HasOpenToolUse() {
-			return
-		}
-		t.flushPendingSteers(ctx)
 		return
 	case agentruntime.ErrorEvent:
 		if e.Err != nil {
@@ -508,14 +620,7 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 		}
 		return
 	}
-	// 推迟中的分段:这一帧不是 tool_result,说明在途 tool_use 的结果根本不走流
-	// (AskUserQuestion 这类),不再等 —— 且必须赶在 Apply 之前落地,否则这一帧的
-	// 内容会被记进本该收口的旧 assistant。推迟至多一个事件。
-	if len(t.pendingSteers) > 0 {
-		if _, isToolResult := ev.(agentruntime.ToolResult); !isToolResult {
-			t.flushPendingSteers(ctx)
-		}
-	}
+	t.splitBefore(ctx, ev)
 	if t.svc.takeContextWindow(ctx, t.sess, t.be, t.stream, ev) {
 		return
 	}
@@ -528,10 +633,6 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 	// 到达之后才登记)。远端那一路的绑定归 agentred,这里不挂待定绑定。
 	if call, ok := ev.(agentruntime.ToolCall); ok && !preview && call.ParentToolCallID == "" {
 		t.resolveCtlSends(ctx)
-	}
-	// 在途工具都配上结果了:分段落地,tool_use 与 tool_result 一起留在旧 assistant。
-	if len(t.pendingSteers) > 0 && !t.liveAcc(preview).HasOpenToolUse() {
-		t.flushPendingSteers(ctx)
 	}
 	if !preview && shouldCheckpointAssistantAfterEvent(ev) {
 		t.svc.checkpointAssistantNew(ctx, t.assistantMsg, t.acc)
@@ -546,33 +647,34 @@ func (t *turnRun) finalize(ctx context.Context) {
 	t.closeApprovals(ctx)
 	// 不会再有外层调用登记了:还在等自己那条 shell 调用的 agrctl send 不再绑定。
 	t.abandonCtlSends(ctx)
-	// 流结束时仍在推迟的分段必须落地:steer 已经从 inbox drain 走了,不落就丢。分段会换掉
-	// assistantMsg,与事件循环里那几处一样在 mu 下做:补齐轮那条 goroutine 经 finalSaveOf 读它。
-	t.locked(func() { t.flushPendingSteers(ctx) })
+	// 流结束时仍攒着的插话已经从 inbox drain 走了,不落就丢。
+	trailing := t.takeTrailingSteers(context.WithoutCancel(ctx))
 	t.turnCtx.ClearWaits()
 
 	if t.req.CollaborationMode == ipc.ModePlan && !t.compact && t.acc.Empty() {
 		t.acc.AddText("Plan mode completed without executable changes.")
 	}
-	if t.compact && t.streamStopErr == nil && !hasCompactBoundaryBlock(t.acc.Snapshot()) {
+	// 为了马上发出排着的消息而停下的一轮,同样被中途截断。
+	preempted := t.result != nil && t.result.Preempted
+	if t.compact && t.streamStopErr == nil && !preempted && !hasCompactBoundaryBlock(t.acc.Snapshot()) {
 		if err := t.svc.dispatcher.Apply(ctx, agentruntime.CompactBoundary{Trigger: "manual"}, t.acc, t.dispEmit, t.turnCtx); err != nil {
 			logger.Ctx(ctx).Warn("chat compact fallback boundary failed", zap.Error(err))
 		}
 	}
-	finalBlocks := t.acc.Finalize()
-	// abort flag 提前到这里取(原在下方 LoadAndDelete) —— 若已 abort,需要在落库
-	// 之前收尾本轮仍 running 的卡(前台的已停止;后台的见 SettleInterruptedTurnCards)。
-	// 否则 CLI 被 interrupt 后没有 SubagentDone 事件到达,running 会被原样落 DB 让前端
-	// AgentSpawnCard 永远 spin。
+	// abort flag 提前到这里取 —— 若已 abort,需要在落库之前收尾本轮没有结果的调用,以及仍 running
+	// 的卡(前台的已停止;后台的见 SettleInterruptedTurnCards)。否则 CLI 被 interrupt 后没有
+	// ToolResult / SubagentDone 到达,running 会被原样落 DB 让前端的卡永远 spin。
 	_, aborted := t.svc.aborted.LoadAndDelete(t.sess.ID)
-	if aborted {
+	aborted = aborted || stoppedElsewhere(t.result)
+	if aborted || preempted {
+		t.settleOpenCalls(context.WithoutCancel(ctx))
+	}
+	failed := t.streamStopErr != nil || (t.result != nil && t.result.StopErr != nil)
+	t.svc.expireAbandonedRequests(context.WithoutCancel(ctx), t.sess, t.be, aborted || preempted || failed, t.acc, t.dispEmit, t.turnCtx)
+	finalBlocks := t.acc.Finalize()
+	if aborted || preempted {
 		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)
 	}
-	// 未答的 AskUserQuestion 在 turn 结束后会变死卡(runner 已 Close，再提交走
-	// ErrNoActiveTurn / 无 waiter 必然失败)。与 SettleInterruptedTurnCards /
-	// closeApprovals 同模式标 expired：落库让 reload 可见，下方 finalCtx 就绪后
-	// 对被标记的 block emit 锁定 patch，让在屏活卡不用 reload 立即锁。
-	expiredAsks := handlers.MarkUnansweredUserAsksExpired(finalBlocks)
 
 	t.assistantMsg.DurationMs = int(time.Since(t.segmentStart).Milliseconds())
 	t.turnCtx.PauseGeneration()
@@ -707,6 +809,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 	// 落库之后立刻把同一份统计发给对端订阅者:Peer Tab 的 meta 与本机看到的是
 	// 同一条 assistant 消息,数不该只有本机有。
 	t.svc.publishPeerTurnDone(finalCtx, t.sess.ID, t.stream, t.assistantMsg)
+	trailingRows := t.svc.persistTrailingSteers(finalCtx, t.sess, t.be, t.stream, t.assistantMsg, trailing)
 	if interrupted {
 		logger.Ctx(finalCtx).Info("chat_svc.runTurn: turn interrupted by app shutdown; session status left for next startup",
 			zap.Int64("sessionId", t.sess.ID),
@@ -715,36 +818,32 @@ func (t *turnRun) finalize(ctx context.Context) {
 		return
 	}
 
-	// 对 finalize 时标 expired 的 AskUserQuestion emit 锁定 patch(形态同
-	// UserAskResolvedHandler):前端按 requestId merge,把在屏活卡立即翻到失效态,
-	// 无需等下一次 LoadSession 回放持久化的 expired block。
-	for _, blk := range expiredAsks {
-		t.dispEmit.Emit(finalCtx, t.stream, map[string]any{
-			"kind":            "ask_user_question",
-			"requestId":       blk.RequestID,
-			"askUserQuestion": blk,
-		})
-	}
-
 	// turn 结束（无错且未 abort）→ 看 runner 还有没有 mid-turn 排进来但 hook 没拉走的
 	// 残留 Steer 消息。有的话合并成一条 user msg、emit StreamSteerConsumed、
 	// 复用当前 goroutine + 锁递归跑下一轮 —— 替代旧 Stop hook block=continue
 	// 把戏（旧路径在 Claude TUI 会渲染成红色 "Stop hook error" 误导文案，
 	// 且 hook 自身执行期内到达的新消息会因 stop_hook_active=true 被静默丢掉）。
-	// abort 路径：跳过自动接续，让用户自己决定要不要再发。
+	// 出错与 abort 路径：跳过自动接续，让用户自己决定要不要再发。
 	var pending []agentruntime.ConsumedSteer
+	// 引擎自己管队列时由它开下一轮:这一轮等到它、接着跑,中间会话不落回空闲。
+	var engine *queuedTurn
+	undelivered := false
 	if stopErr == nil && !aborted {
-		pending = takeLeftover(finalCtx, t.runner, t.sess.ID)
+		engine, pending, aborted, undelivered = t.nextFromQueue(ctx, finalCtx)
 	}
+	if stopErr != nil || aborted {
+		t.svc.abandonOwed(finalCtx, t.be, t.sess.ID, rawStopErr)
+	}
+	continues := len(pending) > 0 || engine != nil
 
 	t.sess.LastMessageAt = time.Now().UnixMilli()
 	// 即将自动接续的中间态：不要把 session 状态打成 idle，等最终轮收尾再翻。
-	if len(pending) == 0 {
+	if !continues {
 		switch {
 		case stopErr != nil && (!aborted || anchorPersistErr != nil):
 			t.sess.AgentStatus = "error"
 			t.sess.NeedsAttention = false
-		case awaitingPlanAction:
+		case awaitingPlanAction && !aborted:
 			t.sess.AgentStatus = "waiting"
 			t.sess.NeedsAttention = true
 		default:
@@ -757,12 +856,12 @@ func (t *turnRun) finalize(ctx context.Context) {
 	_ = t.svc.persistSessionStatus(finalCtx, t.sess)
 	// 行已落成终态,终态帧此刻才发(对端收到即查清单)。还要自动接续时这一轮没完,不发:
 	// 接续的那一轮收口时再发,对端看到的是一整轮。
-	if len(pending) == 0 {
+	if !continues {
 		var peerStopErr error
 		switch {
 		case stopErr != nil && (!aborted || anchorPersistErr != nil):
 			peerStopErr = stopErr
-		case aborted:
+		case aborted || undelivered:
 			peerStopErr = agentruntime.ErrAborted
 		}
 		t.svc.publishPeerTurnEnded(t.sess.ID, t.assistantMsg, peerStopErr)
@@ -779,11 +878,12 @@ func (t *turnRun) finalize(ctx context.Context) {
 		zap.String("agentStatus", t.sess.AgentStatus),
 		zap.Bool("needsAttention", t.sess.NeedsAttention),
 		zap.Bool("aborted", aborted),
+		zap.Bool("engineTurn", engine != nil),
 		zap.Int("pending", len(pending)))
 	// 最后一轮收尾统一先推 session_status，再推 done/error/aborted。前端底部输出由
 	// LiveStream 生命周期驱动，tab/toolbar/sidebar 由 session-status-store 驱动；若
 	// idle 只靠 done 后异步 reload 回填，两套视图必然存在不一致窗口。
-	if len(pending) == 0 {
+	if !continues {
 		fields := make([]zap.Field, 0, 11)
 		fields = append(fields,
 			zap.Int64("sessionId", t.sess.ID),
@@ -804,20 +904,23 @@ func (t *turnRun) finalize(ctx context.Context) {
 	}
 
 	t.markOver()
-	if len(pending) > 0 {
+	if continues {
 		next := &leftoverTurn{
 			svc: t.svc, sess: t.sess, a: t.a, be: t.be, prov: t.prov, runner: t.runner,
-			previous: t.assistantMsg, stream: t.stream, pending: pending, extras: t.extras,
+			previous: t.assistantMsg, trailing: trailingRows, stream: t.stream, pending: pending, extras: t.extras,
+			engine: engine, request: &t.req, previews: t.previews,
 		}
 		if next.begin(finalCtx) {
 			next.run(ctx, finalCtx)
 			return
 		}
+		undelivered = true
 	}
 
 	end := ChatStreamEvent{Kind: StreamDone}
 	switch {
-	case aborted && anchorPersistErr == nil:
+	// 没送达的留在「正常结束」里会一直排着,界面要把它们交还给用户。
+	case (aborted || undelivered) && anchorPersistErr == nil:
 		end.Kind = StreamAborted
 	case stopErr != nil:
 		end.Kind, end.Error = StreamError, stopErr.Error()
@@ -842,6 +945,54 @@ func (t *turnRun) finalize(ctx context.Context) {
 		t.sess.TitleSource != chat_entity.TitleSourceAuto {
 		t.svc.maybeAutoGenerateTitle(finalCtx, t.sess, t.runner, textOfMessage(t.userMsg))
 	}
+}
+
+// settleOpenCalls 替被截断的一轮里没等到结果的调用补上结果(handlers.AbortedToolResults),走
+// runtime 自己报结果的同一条路:在看的界面、对端与落库的转录都收到。
+func (t *turnRun) settleOpenCalls(ctx context.Context) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// 流里报过的错仍是这一轮的收场:补的结果不是「出错之后又有了进展」。
+	stopErr := t.streamStopErr
+	t.streamStopErr = nil
+	for _, result := range handlers.AbortedToolResults(t.acc) {
+		t.applyLive(ctx, result, false)
+	}
+	t.streamStopErr = stopErr
+}
+
+// stoppedElsewhere 报告这一轮是不是被停下的,而停止没有经过这里:别的客户端停了 agentred 上的会话,
+// 或引擎自己报的。agentred 有收下的消息没送出去时也这样收场。退出应用时引擎同样这么报,那不是停止
+// (见 interruptedByShutdown)。
+func stoppedElsewhere(result *agentruntime.RunResult) bool {
+	return result != nil && errors.Is(result.StopErr, agentruntime.ErrAborted) && agentruntime.AdmitTurn() == nil
+}
+
+// nextFromQueue 在这一轮正常结束之后问接下来跑什么:引擎已经开好或将要开的一轮,或它交回来、由
+// 我们补发的一批。stopped = 等的时候用户点了停止;undelivered = 引擎不会再回答它收下的几条。
+func (t *turnRun) nextFromQueue(ctx, finalCtx context.Context) (
+	engine *queuedTurn, pending []agentruntime.ConsumedSteer, stopped, undelivered bool,
+) {
+	seat, sid := t.extras.seat, t.sess.ID
+	// 已经开好的先接:它在等人读事件,引擎这时没有空回答别的。
+	if engine, ok := seat.Take(); ok {
+		return engine, nil, false, false
+	}
+	if ctx.Err() != nil && len(t.svc.turnHandover.Owed(sid)) > 0 {
+		// 停止赶在这一轮收尾的途中到:还没送出去的不能再作为下一轮跑起来。
+		t.svc.aborted.Delete(sid)
+		return nil, nil, true, false
+	}
+	if pending = t.svc.takeLeftover(finalCtx, t.runner, sid); len(pending) > 0 {
+		return nil, pending, false, false
+	}
+	engine, outcome := t.svc.awaitQueuedTurn(ctx, seat, t.sess, t.runner, t.live, func() {
+		t.locked(func() { t.emitLiveSnapshot(finalCtx) })
+	})
+	if outcome == turnhandover.Stopped {
+		t.svc.aborted.Delete(sid)
+	}
+	return engine, nil, outcome == turnhandover.Stopped, outcome == turnhandover.EngineGone
 }
 
 // claimForkedSession 是一轮派生成败的唯一判决点:交回非 nil 表示这一轮按失败收口。

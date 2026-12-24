@@ -69,6 +69,7 @@ func (ToolPermissionResolvedHandler) Apply(ctx context.Context, ev agentruntime.
 		b.Allowed = r.Allowed
 		b.AlwaysAllow = r.AlwaysAllow
 		b.DenyReason = r.DenyReason
+		b.Expired = r.Expired
 		captured = b
 	})
 	if !hit {
@@ -105,6 +106,7 @@ func ToolPermissionCanonical(b blocks.ToolPermissionBlock) canonical.CanonicalTo
 			PlanText:  planText,
 			Resolved:  b.Resolved,
 			Allowed:   b.Allowed,
+			Expired:   b.Expired,
 		}
 		if !b.Resolved {
 			req.Actions = BuildPlanApproveActions(b.LaunchPermissionMode)
@@ -118,6 +120,7 @@ func ToolPermissionCanonical(b blocks.ToolPermissionBlock) canonical.CanonicalTo
 		Resolved:    b.Resolved,
 		Allowed:     b.Allowed,
 		AlwaysAllow: b.AlwaysAllow,
+		Expired:     b.Expired,
 	}
 }
 

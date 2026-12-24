@@ -13,11 +13,17 @@ import { useTranslation } from "react-i18next";
 import {
   Button,
   FailureDetail,
+  QueuedMessagesBar,
   SessionLocationProvider,
   TranscriptPortsProvider,
   cn,
+  expectedSteerMode,
   isAskExpiredError,
+  type SteerDeliveryMode,
 } from "@agentre-hub/agentre-ui";
+
+import { splitErrorDetail } from "@/lib/error-detail";
+import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 
 import {
   ChatComposer,
@@ -30,7 +36,16 @@ import {
   usePeerSessionsStore,
 } from "../../../stores/peer-session-store";
 import {
+  cancelSteers,
+  changeSteerMode,
+  submitSteer,
+  takeUndelivered,
+  withdrawToDraft,
+  type SteerQueuePorts,
+} from "../chat-panel/steer-queue-actions";
+import {
   PEER_CARD_SESSION_ID,
+  peerSteerPorts,
   usePeerTranscriptPorts,
   type PeerReplyOutcome,
 } from "./peer-ports";
@@ -74,8 +89,9 @@ export function PeerPanel({
   const attach = usePeerSessionsStore((s) => s.attach);
   const reattach = usePeerSessionsStore((s) => s.reattach);
   const detach = usePeerSessionsStore((s) => s.detach);
-  const steer = usePeerSessionsStore((s) => s.steer);
   const run = usePeerSessionsStore((s) => s.run);
+  const queued = useQueuedMessagesStore((s) => s.queuedBySession.get(key));
+  const dropped = useQueuedMessagesStore((s) => s.droppedBySession.get(key));
   const composerRef = React.useRef<ChatComposerHandle>(null);
   const [notice, setNotice] = React.useState<{
     text: string;
@@ -110,34 +126,89 @@ export function PeerPanel({
   // 「对端这条会话此刻在不在跑」——attach 交回的初值 + 实时帧推进（见 store）。
   const turnRunning = session?.lifecycleState === "running";
 
-  const handleSubmit = React.useCallback(
-    (message: ChatComposerSubmit) => {
-      const text = message.text.trim();
-      if (!text) return;
-      setNotice(null);
-      void (async () => {
-        // 插话只插得进**正在进行的轮次**；会话闲着的时候要开新的一轮（与控制台
-        // 同一口径）。判据是已接入拿到的会话状态，不是发出去撞了墙再看错误串 ——
-        // 后者等于让每条空闲会话的第一次发送必然失败一次。
-        const ok = turnRunning
-          ? await steer(fingerprint, conversationId, text)
-          : await run(fingerprint, conversationId, text);
-        if (ok) return;
-        // 草稿不能跟着一起丢。
-        composerRef.current?.restoreDraft(text, message.images ?? []);
-        // 真实原因 store 已经记下了（lastError）；这里把机器原话解析成一句事实。
-        const failure = classifyPeerSendFailure(
-          usePeerSessionsStore.getState().sessions[key]?.lastError,
-        );
-        setNotice({
-          kind: "error",
-          text: t(failure.key),
-          detail: failure.detail,
-        });
-      })();
-    },
-    [steer, run, turnRunning, fingerprint, conversationId, key, t],
-  );
+  const steerPorts = (
+    message?: Pick<ChatComposerSubmit, "text" | "images">,
+  ): SteerQueuePorts => peerSteerPorts(fingerprint, conversationId, message);
+
+  const notifySendFailure = (reason: string | undefined) => {
+    // 把机器原话解析成一句事实。
+    const failure = classifyPeerSendFailure(reason);
+    setNotice({ kind: "error", text: t(failure.key), detail: failure.detail });
+  };
+
+  const handleSubmit = (message: ChatComposerSubmit) => {
+    const text = message.text.trim();
+    const images = message.images ?? [];
+    if (!text && images.length === 0) return;
+    setNotice(null);
+    void (async () => {
+      // 插话只插得进**正在进行的轮次**；会话闲着的时候要开新的一轮（与控制台
+      // 同一口径）。判据是已接入拿到的会话状态，不是发出去撞了墙再看错误串 ——
+      // 后者等于让每条空闲会话的第一次发送必然失败一次。
+      if (turnRunning) {
+        try {
+          const delivered = await submitSteer(
+            key,
+            steerPorts({ text, images }),
+            {
+              text,
+              images,
+              mode: expectedSteerMode(session?.caps?.delivery ?? null, {
+                text,
+                images,
+              }),
+            },
+          );
+          if (delivered) return;
+        } catch (e: unknown) {
+          composerRef.current?.appendDraft(text, images);
+          notifySendFailure(splitErrorDetail(e).msg);
+          return;
+        }
+      }
+      if (await run(fingerprint, conversationId, text, images)) return;
+      // 草稿不能跟着一起丢。
+      composerRef.current?.restoreDraft(text, images);
+      // 真实原因 store 已经记下了（lastError）。
+      notifySendFailure(
+        usePeerSessionsStore.getState().sessions[key]?.lastError,
+      );
+    })();
+  };
+
+  const queueAction = async (
+    act: () => Promise<void>,
+    failed: "chatPanel.errors.cancelQueued" | "chatPanel.errors.enqueue",
+  ) => {
+    try {
+      await act();
+    } catch (e: unknown) {
+      const { msg, detail } = splitErrorDetail(e);
+      setNotice({ kind: "error", text: t(failed, { msg }), detail });
+    }
+  };
+  const cancelQueued = (queuedId: string) =>
+    void queueAction(
+      () => cancelSteers(key, steerPorts(), queuedId),
+      "chatPanel.errors.cancelQueued",
+    );
+  const withdrawQueued = (queuedId: string) =>
+    void queueAction(async () => {
+      const draft = await withdrawToDraft(key, steerPorts(), queuedId);
+      if (draft) composerRef.current?.appendDraft(draft.text, draft.images);
+    }, "chatPanel.errors.cancelQueued");
+  const changeQueuedMode = (queuedId: string, mode: SteerDeliveryMode) =>
+    void queueAction(
+      () => changeSteerMode(key, steerPorts(), queuedId, mode),
+      "chatPanel.errors.enqueue",
+    );
+  const settleDropped = (restore: boolean) =>
+    void queueAction(async () => {
+      const { text, images } = await takeUndelivered(key, steerPorts());
+      if (restore && (text || images.length > 0)) {
+        composerRef.current?.appendDraft(text, images);
+      }
+    }, "chatPanel.errors.cancelQueued");
 
   // 提问卡 / 授权卡的答复收场。卡片自己会画失败态；提示条补的是只有这枚 Tab 知道
   // 的那半句 —— 答复是发给另一台电脑的，它没送到，或那边已经有人处理过了。
@@ -300,7 +371,20 @@ export function PeerPanel({
         backendType=""
         agentId={0}
         cwd=""
-        supportsImageInput={false}
+        supportsImageInput={session?.caps?.has("image_input") ?? false}
+        topSlot={
+          <QueuedMessagesBar
+            queued={queued?.items ?? []}
+            onCancel={cancelQueued}
+            onWithdraw={withdrawQueued}
+            onModeChange={changeQueuedMode}
+            onSendNow={(id) => changeQueuedMode(id, "now")}
+            onClearAll={() => cancelQueued("")}
+            dropped={dropped}
+            onRestoreDropped={() => settleDropped(true)}
+            onDiscardDropped={() => settleDropped(false)}
+          />
+        }
       />
     </main>
   );

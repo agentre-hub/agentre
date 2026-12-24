@@ -98,8 +98,10 @@ type chatMocks struct {
 	usageAsked  []string
 	dbMock      sqlmock.Sqlmock
 	ctx         context.Context
-	events      []recorded
-	svc         chat_svc.ChatSvc
+	// eventsMu 守 events:同一会话的两轮可以各在自己的 goroutine 上发事件。
+	eventsMu sync.Mutex
+	events   []recorded
+	svc      chat_svc.ChatSvc
 }
 
 type recorded struct {
@@ -225,6 +227,8 @@ func setupChatTest(t *testing.T) *chatMocks {
 	m.session.EXPECT().SaveMemorySnapshot(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 
 	emitter := chat_svc.EmitterFunc(func(_ context.Context, name string, payload any) {
+		m.eventsMu.Lock()
+		defer m.eventsMu.Unlock()
 		m.events = append(m.events, recorded{Name: name, Payload: payload})
 	})
 	m.svc = chat_svc.NewChat(emitter)
@@ -5990,7 +5994,7 @@ func TestSend_SteerConsumedSplitsMessages(t *testing.T) {
 }
 
 // autoContinueRunner 实现 BackendRunner + SteerDrainer：每次 Run 返一段简单
-// 文本；第一次 DrainPending 返非空（模拟 turn 进行中又排了消息没被 hook 拉走），
+// 文本；第一次 DrainPending 返非空（模拟 turn 进行中又排了消息、没送达），
 // 之后返 nil。用来验证 chat_svc.runTurn 收尾时会取走残留并起新一轮。
 type autoContinueRunner struct {
 	mu             sync.Mutex
@@ -6013,8 +6017,8 @@ func (r *autoContinueRunner) Run(_ context.Context, _ agentruntime.RunRequest) (
 	return events, &agentruntime.RunResult{ProviderSessionID: "auto-sid"}, nil
 }
 
-func (r *autoContinueRunner) Steer(_ context.Context, _ int64, _ string, _ string) error {
-	return nil
+func (r *autoContinueRunner) Steer(context.Context, int64, agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	return agentruntime.SteerReceipt{}, nil
 }
 
 func (r *autoContinueRunner) DrainPending(_ context.Context, _ int64) []agentruntime.ConsumedSteer {
@@ -6034,10 +6038,10 @@ func (r *autoContinueRunner) runCount() int {
 	return r.runs
 }
 
-// TestSend_AutoContinuesWhenSteerInboxNonEmpty 验证 turn 自然结束后，如果 runner
-// 的 SteerInbox 还有未消费的排队消息（PostToolUse hook 没拉走），chat_svc 会自动
-// 合并成一段 user msg 起新一轮 —— 替代旧的 Stop hook block=continue 把戏。
-func TestSend_AutoContinuesWhenSteerInboxNonEmpty(t *testing.T) {
+// TestSend_AutoContinuesWithHeldMessages 验证 turn 自然结束后，如果 runner
+// 还扣着没送达的排队消息（DrainPending 非空），chat_svc 会自动合并成一段 user msg
+// 起新一轮。
+func TestSend_AutoContinuesWithHeldMessages(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
 
@@ -9846,7 +9850,8 @@ func (r *fakePermissionRunner) SetPermissionMode(_ context.Context, sessionID in
 // the test sets cancelable=true)，让 Enqueue / CancelQueued 测试不依赖
 // Send 路径。
 type fakeSteerableRunner struct {
-	// Steer 捕获
+	// Steer 捕获；receipt 是它的应答
+	receipt   agentruntime.SteerReceipt
 	steerText string
 	steerID   string
 	steerErr  error
@@ -9864,10 +9869,10 @@ func (r *fakeSteerableRunner) Run(_ context.Context, _ agentruntime.RunRequest) 
 	return ch, &agentruntime.RunResult{}, nil
 }
 
-func (r *fakeSteerableRunner) Steer(_ context.Context, _ int64, queuedID, text string) error {
-	r.steerID = queuedID
-	r.steerText = text
-	return r.steerErr
+func (r *fakeSteerableRunner) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	r.steerID = req.QueuedID
+	r.steerText = req.Text
+	return r.receipt, r.steerErr
 }
 
 // fakeCancelableRunner 是 fakeSteerableRunner 的超集：额外实现 SteerCanceler
@@ -9946,7 +9951,7 @@ func TestEnqueue_CancellableTrueWhenRunnerImplementsSteerCanceler(t *testing.T) 
 		})
 		t.Cleanup(func() { chat_svc.RegisterGateway(nil) })
 
-		runner := &fakeCancelableRunner{}
+		runner := &fakeCancelableRunner{fakeSteerableRunner: fakeSteerableRunner{receipt: agentruntime.SteerReceipt{Cancellable: true}}}
 		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		t.Cleanup(restore)
 

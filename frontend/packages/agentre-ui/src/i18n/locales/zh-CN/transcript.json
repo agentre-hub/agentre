@@ -144,11 +144,13 @@
       "subtitle": {
         "approved": "开始执行计划",
         "chooseAction": "选择下一步操作，或反馈继续规划",
+        "expired": "AI 已不再等待这次审批",
         "refining": "AI 已收到反馈，继续规划",
         "saved": "计划已保存"
       },
       "title": {
         "approved": "已批准执行计划",
+        "expired": "计划审批已失效",
         "pending": "AI 提交了执行计划",
         "refining": "继续规划"
       }

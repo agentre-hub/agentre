@@ -1237,19 +1237,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		// gateway 启动绑定地址后再拉起开机自启应用，保证子进程拿到有效的 AGENTRE_CTL_ENDPOINT。
 		d.apps.Start(ctx)
 	}
-	// 把 gateway 的 SteerInbox 注入 claudecode runner —— 轮中插话经它投递,
-	// PostToolUse hook 在工具边界来 drain(hook 那一侧 agentred 走
-	// claudecode.hookBin 的回落:当前可执行文件,agentred 自带 claudecode 子命令)。
-	//
-	// 漏了这一次注入,这台宿主上的 runtime.steer 一律返回「steer inbox not
-	// configured」(claudecode/runtime.go:171),而桌面端(internal/bootstrap)是注入
-	// 了的 —— 同一条「轮中插话」在两台宿主上一个能用一个不能,且没有任何编译期
-	// 检查会提醒。回归锚在 integration_test.go 的
-	// TestIntegration_DaemonBoot_WiresTheClaudecodeSteerInbox。
-	claudecode.Default().SetSteerInbox(d.gateway.Steer())
-	// 同理注入 hook 位置簿:远端会话的 hook cwd 只在这台设备上可得,由这里的 runtime
-	// 盖到工具事件上随 wire 回桌面(spec 2026-11-24-chat-right-toolwindows 决策 17)。
-	// 回归锚 TestIntegration_DaemonBoot_WiresTheClaudecodeHookLocations。
+	// 把 hook 位置簿注入 claudecode runtime:远端会话的 hook cwd 只在这台设备上可得,由这里的
+	// runtime 盖到工具事件上随 wire 回桌面(spec 2026-11-24-chat-right-toolwindows 决策 17)。
+	// 漏了没有任何编译期检查会提醒,回归锚 TestIntegration_DaemonBoot_WiresTheClaudecodeHookLocations。
 	claudecode.Default().SetHookLocations(d.gateway.HookLocations())
 	if d.gateway.URL() == "" {
 		// Gateway bind failed; keep going — CLI-login backends can still
@@ -2414,41 +2404,9 @@ func (t transcriptStore) StartTurn(
 	}
 	var user *transcript_entity.Message
 	if userText != "" || len(userBlocks) > 0 {
-		// 用户那一行的正文也走共用的累积器:一句纯文本落成什么块,两个宿主必须一致。
-		// 附件跟在文本后面进同一行 —— AddBlock 会先把文本段 flush 掉再 push,顺序
-		// 因此与桌面端的 userBlocksForSend 一字不差(决策 3)。
-		//
-		// 先过 TurnAttachments:桌面端派过来的 userBlocks 是那条用户消息的**全部**块
-		// (buildRunRequest),里面已经含着与 userText 同一句话的文本块,直接相加会把
-		// 这句话落成两个文本块、还多占一个持久帧位。
-		acc := turn.New()
-		if userText != "" {
-			acc.AddText(userText)
-		}
-		for _, b := range transcript.TurnAttachments(userText, userBlocks) {
-			acc.AddBlock(b, "")
-		}
-		user = &transcript_entity.Message{SessionID: sessionID, Role: "user"}
-		if err := user.SetBlocks(acc.Finalize()); err != nil {
+		if user, err = userMessageRow(sessionID, userText, userBlocks, source); err != nil {
 			return nil, nil, err
 		}
-		// 提交方身份盖进这一行,走与插话(SegmentTurn)、与桌面端做宿主时
-		// (chat_svc.persistPeerMessageSource)同一份 StampUserMessageSource:它必须骑在
-		// 转录里,块→帧投影才把它带给消费方。从前它只挂在另发的那条预览帧上,而预览帧
-		// 不进转录也不参与补齐 —— 补齐重放出来的同一句话于是没有来源。
-		stamped, err := transcript.StampUserMessageSource(user.BlocksJSON, source.Device, source.Name)
-		if err != nil {
-			return nil, nil, err
-		}
-		stamped, err = transcript.StampUserMessageSurfaceReplies(stamped, source.SurfaceReplies)
-		if err != nil {
-			return nil, nil, err
-		}
-		stamped, err = transcript.StampUserMessageOrigin(stamped, source.Origin)
-		if err != nil {
-			return nil, nil, err
-		}
-		user.BlocksJSON = stamped
 	}
 	assistant := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", BlocksJSON: "[]"}
 	// 取号与两行建行是一次事务:半截开轮留下的用户那一行没有下文,这一轮也不会再有人给它
@@ -2476,6 +2434,99 @@ func (t transcriptStore) StartTurn(
 	return user, assistant, nil
 }
 
+// userMessageRow 编出一行还没落库的用户消息,开轮与插话都用它。
+//
+// 正文走共用的累积器:一句纯文本落成什么块,两个宿主必须一致。附件跟在文本后面进同一行 ——
+// AddBlock 会先把文本段 flush 掉再 push,顺序因此与桌面端的 userBlocksForSend 一字不差(决策 3)。
+//
+// 先过 TurnAttachments:content 是那条消息的**全部**块(桌面端 buildRunRequest 派过来的、插话带着
+// 的都是),里面已经含着与 text 同一句话的文本块,直接相加会把这句话落成两个文本块、还多占一个
+// 持久帧位。
+//
+// source 盖进这一行(transcript.StampUserMessage,与桌面端做宿主时同一份):它必须骑在转录里,
+// 块→帧投影才把它带给消费方。从前它只挂在另发的那条预览帧上,而预览帧不进转录也不参与补齐 ——
+// 补齐重放出来的同一句话于是没有来源。
+func userMessageRow(sessionID int64, text string, content []blocks.ContentBlock, source transcript.UserSource) (*transcript_entity.Message, error) {
+	acc := turn.New()
+	if text != "" {
+		acc.AddText(text)
+	}
+	for _, b := range transcript.TurnAttachments(text, content) {
+		acc.AddBlock(b, "")
+	}
+	msg := &transcript_entity.Message{SessionID: sessionID, Role: "user"}
+	if err := msg.SetBlocks(acc.Finalize()); err != nil {
+		return nil, err
+	}
+	stamped, err := transcript.StampUserMessage(msg.BlocksJSON, source)
+	if err != nil {
+		return nil, err
+	}
+	msg.BlocksJSON = stamped
+	return msg, nil
+}
+
+// createSteerRows 从 seq 起给每条插话落一行用户消息。调用方在事务里。
+func createSteerRows(txCtx context.Context, sessionID int64, seq int, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	users := make([]*transcript_entity.Message, 0, len(steers))
+	for i, steer := range steers {
+		msg, err := userMessageRow(sessionID, steer.Text, steer.Blocks, transcript.SourceOf(steer))
+		if err != nil {
+			return nil, err
+		}
+		msg.Seq = seq + i
+		if err := transcript_repo.Message().Create(txCtx, msg); err != nil {
+			return nil, err
+		}
+		users = append(users, msg)
+	}
+	return users, nil
+}
+
+// PrecedeReply 见 handlers.TranscriptPort。
+func (t transcriptStore) PrecedeReply(
+	ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer,
+) ([]*transcript_entity.Message, error) {
+	var users []*transcript_entity.Message
+	before := reply.Seq
+	if err := t.db.Transaction(func(tx *gorm.DB) error {
+		txCtx := dbpkg.WithContextDB(ctx, tx)
+		seq, err := transcript_repo.Message().NextSeq(txCtx, reply.SessionID)
+		if err != nil {
+			return err
+		}
+		if users, err = createSteerRows(txCtx, reply.SessionID, seq, steers); err != nil {
+			return err
+		}
+		reply.Seq = seq + len(users)
+		return transcript_repo.Message().UpsertBlocks(txCtx, reply, nil, -1)
+	}); err != nil {
+		reply.Seq = before
+		return nil, err
+	}
+	return users, nil
+}
+
+// AppendUserMessages 见 handlers.TranscriptPort。
+func (t transcriptStore) AppendUserMessages(
+	ctx context.Context, sessionID int64, steers []agentruntime.ConsumedSteer,
+) ([]*transcript_entity.Message, error) {
+	var users []*transcript_entity.Message
+	err := t.db.Transaction(func(tx *gorm.DB) error {
+		txCtx := dbpkg.WithContextDB(ctx, tx)
+		seq, err := transcript_repo.Message().NextSeq(txCtx, sessionID)
+		if err != nil {
+			return err
+		}
+		users, err = createSteerRows(txCtx, sessionID, seq, steers)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return users, nil
+}
+
 // SegmentTurn 在插话被消费的那一刻把这一轮切开(spec
 // 2026-09-07-host-transcript-user-input 决策 1)。
 //
@@ -2483,8 +2534,8 @@ func (t transcriptStore) StartTurn(
 // 半截分段会在转录里留下一条没有下文的用户消息,而它已经带着号发给了对端 —— 那一段
 // 此后既补不齐也删不掉。
 //
-// 用户那一行的正文走与 StartTurn 同一条(共用累加器),来源标识走与桌面端同一份
-// (transcript.StampUserMessageSource):同一句插话在两台宿主上必须落成逐字节相同的块。
+// 用户那几行走与 StartTurn 同一条(userMessageRow):同一句插话在两台宿主上必须落成逐字节
+// 相同的块。
 func (t transcriptStore) SegmentTurn(
 	ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int,
 	steers []agentruntime.ConsumedSteer,
@@ -2494,7 +2545,7 @@ func (t transcriptStore) SegmentTurn(
 	}
 	ctx = dbpkg.WithContextDB(ctx, t.db)
 	sessionID := current.SessionID
-	users := make([]*transcript_entity.Message, 0, len(steers))
+	var users []*transcript_entity.Message
 	next := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", BlocksJSON: "[]"}
 	if err := t.db.Transaction(func(tx *gorm.DB) error {
 		txCtx := dbpkg.WithContextDB(ctx, tx)
@@ -2506,27 +2557,8 @@ func (t transcriptStore) SegmentTurn(
 		if err != nil {
 			return err
 		}
-		users = users[:0]
-		for _, steer := range steers {
-			acc := turn.New()
-			acc.AddText(steer.Text)
-			msg := &transcript_entity.Message{SessionID: sessionID, Role: "user", Seq: nextSeq + len(users)}
-			if err := msg.SetBlocks(acc.Finalize()); err != nil {
-				return err
-			}
-			stamped, err := transcript.StampUserMessageSource(msg.BlocksJSON, steer.SourcePeer, steer.SourceName)
-			if err != nil {
-				return err
-			}
-			stamped, err = transcript.StampUserMessageSurfaceReplies(stamped, steer.SurfaceReplies)
-			if err != nil {
-				return err
-			}
-			msg.BlocksJSON = stamped
-			if err := transcript_repo.Message().Create(txCtx, msg); err != nil {
-				return err
-			}
-			users = append(users, msg)
+		if users, err = createSteerRows(txCtx, sessionID, nextSeq, steers); err != nil {
+			return err
 		}
 		next.Seq = nextSeq + len(users)
 		return transcript_repo.Message().Create(txCtx, next)

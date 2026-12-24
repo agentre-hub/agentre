@@ -93,11 +93,11 @@ func (r *Runtime) scheduleAutonomousTurn(sessionID int64, label string) {
 //
 // fake 不支持真正的 mid-turn 注入,所以用户轮进行中报一个普通错(前端提示,不会误把
 // 正常流式当成"另起一轮")。
-func (r *Runtime) Steer(_ context.Context, sessionID int64, _, _ string) error {
+func (r *Runtime) Steer(_ context.Context, sessionID int64, _ agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	if !r.hasActiveTurn(sessionID) {
-		return agentruntime.ErrNoActiveTurn
+		return agentruntime.SteerReceipt{}, agentruntime.ErrNoActiveTurn
 	}
-	return errors.New("agentruntime/runtimes/fake: mid-turn steer not supported")
+	return agentruntime.SteerReceipt{}, errors.New("agentruntime/runtimes/fake: mid-turn steer not supported")
 }
 
 // enterTurn / leaveTurn / hasActiveTurn 维护每会话进行中的用户轮计数。

@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -21,6 +22,8 @@ type RunRequest struct {
 	UserText       string           `json:"text"`
 	// SurfaceReplies 说明这条消息回答的是哪几段由界面插件显示的内容，对端据它判定定格。
 	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
+	// Images 可以单独发，没有文字。
+	Images []chat_svc.SendImage `json:"images,omitempty"`
 }
 
 // Run 在对端一条已接入的会话上起新一轮（Peer Tab 的「空闲会话上发消息」）。
@@ -38,6 +41,10 @@ func (s *service) Run(ctx context.Context, req RunRequest) (wire.RunAck, error) 
 	if req.ConversationID == "" {
 		return wire.RunAck{}, errors.New("peer_svc.Run: empty conversation id")
 	}
+	images, err := chat_svc.EncodeSendImages(ctx, req.Images)
+	if err != nil {
+		return wire.RunAck{}, err
+	}
 	e, err := s.ensureConn(ctx, req.Fingerprint)
 	if err != nil {
 		return wire.RunAck{}, err
@@ -50,6 +57,7 @@ func (s *service) Run(ctx context.Context, req RunRequest) (wire.RunAck, error) 
 		ConversationID: req.ConversationID,
 		UserText:       req.UserText,
 		SurfaceReplies: req.SurfaceReplies,
+		UserBlocks:     images,
 		// 与 RunFresh 同一条规矩：本机的承载者身份在这里换角色 —— 这一轮由本机
 		// **发起**、交给对端执行，对端把它记成会话上这条用户消息的来源。
 		SourceDevice: devicefp.Initiator(fp),

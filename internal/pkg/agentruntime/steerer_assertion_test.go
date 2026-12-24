@@ -8,6 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 
 	// 触发 NEW runtime 子包 init() 注册到 RuntimeFor 表
+	_ "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/acp"
 	_ "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/builtin"
 	_ "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
 	_ "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/codex"
@@ -23,6 +24,8 @@ func TestAllRegisteredRunnersImplementSteerer(t *testing.T) {
 		engine_profile_entity.TypeClaudeCode,
 		engine_profile_entity.TypeCodex,
 		engine_profile_entity.TypePiAgent,
+		engine_profile_entity.TypeACP,
+		engine_profile_entity.TypeAntigravity,
 	} {
 		r := agentruntime.RuntimeFor(bt)
 		if r == nil {
@@ -31,6 +34,9 @@ func TestAllRegisteredRunnersImplementSteerer(t *testing.T) {
 		}
 		if _, ok := r.(agentruntime.Steerer); !ok {
 			t.Errorf("backend %q runner does not implement Steerer", bt)
+		}
+		if agentruntime.DeliveryProfileOf(r, 0).Default() == "" {
+			t.Errorf("backend %q runner accepts messages but declares no default delivery mode", bt)
 		}
 	}
 }

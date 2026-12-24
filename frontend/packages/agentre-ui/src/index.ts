@@ -467,20 +467,34 @@ export { QueuedMessagesBar } from "./composer/queued-messages-bar";
 // 排队队列的状态迁移:两个宿主共用同一份归约,只有键控与「被丢弃的字去哪儿」归宿主。
 export {
   adoptSteerHandle,
+  applySteerReceipt,
   clearSteerQueue,
   consumeSteers,
   dropSteers,
   emptySteerQueue,
   enqueueSettledSteer,
   enqueueSteer,
+  expectedSteerMode,
+  markSteerChanging,
   markSteerNotCancellable,
+  markSteerTaken,
   markSteerWithdrawing,
   settleSteerTurn,
+  steerDeliveryTraits,
+  steerDraft,
+  toSteerReceipt,
+  withdrawSteer,
 } from "./composer/steer-queue";
 export type {
   ConsumedSteerRef,
   QueuedItem,
+  SteerDeliveryMode,
+  SteerDeliveryProfile,
+  SteerDraft,
+  SteerItemState,
   SteerQueueState,
+  SteerReceipt,
+  SteerResponse,
 } from "./composer/steer-queue";
 export { ReasoningEffortPicker } from "./composer/reasoning-effort-picker";
 export {

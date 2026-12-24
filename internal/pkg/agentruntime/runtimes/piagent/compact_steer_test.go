@@ -51,11 +51,12 @@ func TestPiSteer_DuringCompactWaitsForNextTurn(t *testing.T) {
 	Convey("Given pi 正在压缩, When 用户排一条消息", t, func() {
 		ctx := context.Background()
 		r, recorder, finish := compactSteerRuntime(t, true)
-		So(r.Steer(ctx, 51, "q1", "压完接着做"), ShouldBeNil)
+		receipt, err := r.Steer(ctx, 51, agentruntime.SteerRequest{QueuedID: "q1", Text: "压完接着做"})
+		So(err, ShouldBeNil)
 
 		Convey("Then 不送进 pi,压缩结束时作为下一轮交回", func() {
 			So(recorder.sent(), ShouldBeEmpty)
-			So(r.SteerCancellable(51, "q1"), ShouldBeTrue)
+			So(receipt, ShouldResemble, agentruntime.SteerReceipt{Mode: agentruntime.DeliverAfterTurn, State: agentruntime.SteerAfterTurn, Cancellable: true, CanSendNow: true})
 			finish()
 			So(r.DrainPending(ctx, 51), ShouldResemble, []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "压完接着做"}})
 		})
@@ -78,22 +79,32 @@ func TestPiSteer_DuringCompactWaitsForNextTurn(t *testing.T) {
 func TestPiSteer_QueuedCompactHoldsBackWhatFollows(t *testing.T) {
 	Convey("Given pi 在跑普通的一轮, When 依次排 A、/compact、B", t, func() {
 		ctx := context.Background()
-		r, recorder, finish := compactSteerRuntime(t, false)
-		So(r.Steer(ctx, 51, "a", "A"), ShouldBeNil)
-		So(r.Steer(ctx, 51, "c", "/compact"), ShouldBeNil)
-		So(r.Steer(ctx, 51, "b", "B"), ShouldBeNil)
+		pi := newFakePi()
+		r, events, _ := startSteerTurn(t, pi, steerRequest(t))
+		modes := make([]agentruntime.DeliveryMode, 0, 3)
+		for _, text := range []string{"A", "/compact", "B"} {
+			receipt, err := r.Steer(ctx, steerSession, agentruntime.SteerRequest{QueuedID: text, Text: text})
+			So(err, ShouldBeNil)
+			modes = append(modes, receipt.Mode)
+		}
 
 		Convey("Then 只有 A 进这一轮,/compact 与 B 先后各占一轮", func() {
-			So(recorder.sent(), ShouldResemble, []string{"A"})
-			finish()
-			So(r.DrainPending(ctx, 51), ShouldResemble, []agentruntime.ConsumedSteer{{QueuedID: "c", Text: "/compact"}})
-			So(r.DrainPending(ctx, 51), ShouldResemble, []agentruntime.ConsumedSteer{{QueuedID: "b", Text: "B"}})
+			So(modes, ShouldResemble, []agentruntime.DeliveryMode{agentruntime.DeliverInsert, agentruntime.DeliverAfterTurn, agentruntime.DeliverAfterTurn})
+			pi.Finish(t)
+			for range events { //nolint:revive // 等这一轮收尾
+			}
+			So(pi.said(), ShouldResemble, []string{"work", "A"})
+			So(r.DrainPending(ctx, steerSession), ShouldResemble, []agentruntime.ConsumedSteer{{QueuedID: "/compact", Text: "/compact"}})
+			So(r.DrainPending(ctx, steerSession), ShouldResemble, []agentruntime.ConsumedSteer{{QueuedID: "B", Text: "B"}})
 		})
-		Convey("Then 已经送进 pi 的 A 撤不回来", func() {
-			So(r.SteerCancellable(51, "a"), ShouldBeFalse)
-			_, err := r.CancelSteer(ctx, 51, "a")
-			So(errors.Is(err, agentruntime.ErrSteerNotFound), ShouldBeTrue)
-			finish()
+		Convey("Then B 不能改成插入, /compact 不能立即", func() {
+			_, err := r.ChangeSteerMode(ctx, steerSession, "B", agentruntime.DeliverInsert)
+			So(errors.Is(err, agentruntime.ErrUnsupported), ShouldBeTrue)
+			_, err = r.ChangeSteerMode(ctx, steerSession, "/compact", agentruntime.DeliverNow)
+			So(errors.Is(err, agentruntime.ErrUnsupported), ShouldBeTrue)
+			pi.Finish(t)
+			for range events { //nolint:revive // 等这一轮收尾
+			}
 		})
 	})
 }

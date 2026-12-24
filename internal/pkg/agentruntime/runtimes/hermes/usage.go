@@ -21,7 +21,8 @@ func (*Runtime) UsageReporting() agentruntime.UsageReporting {
 }
 
 // usageMeter 把一轮里网关报的会话累计值换成增量。基线是开轮前读到的那份累计值,所以只活这
-// 一轮:续上的历史、两轮之间别处花掉的,都不算进来,也不需要落库。
+// 一轮(与同一条连接上紧跟着它的几轮,见 next):续上的历史、两轮之间别处花掉的,都不算进来,
+// 也不需要落库。
 //
 // 记账与消息各走一条计数,规则不同:账本不把读不出的历史算到今天,累计值变小当作重新计数
 // (usage.Advance);消息上的数字维持原样,只看比上一份读数多了多少(usage.Grow)。
@@ -108,6 +109,21 @@ func (m *usageMeter) observe(ctx context.Context, p *usagePayload) (*provider.Us
 	m.spent.ReasoningTokens += delta.ReasoningTokens
 	m.spent.TotalTokens += delta.TotalTokens
 	return delta, report, nil
+}
+
+// rebase 把别的轮次花掉的划进基线:不记账,也不算这一轮的。
+func (m *usageMeter) rebase(ctx context.Context, p *usagePayload) error {
+	seq, spent := m.seq, m.spent
+	_, _, err := m.observe(ctx, p)
+	m.seq, m.spent = seq, spent
+	return err
+}
+
+// next 是同一条连接上紧接着的一轮的计数:累计值与去重序号接着走,消息上的用量从零起。
+func (m *usageMeter) next() *usageMeter {
+	next := *m
+	next.spent = provider.Usage{}
+	return &next
 }
 
 // total 是这一轮挂到消息上的用量;什么都没花时为 nil。

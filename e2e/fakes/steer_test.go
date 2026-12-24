@@ -13,7 +13,7 @@ func TestSteerableFake_QueuesAndCancelsDuringActiveTurn(t *testing.T) {
 	ctx := context.Background()
 
 	// 无活跃轮时透传 ErrNoActiveTurn，保持自主续轮分支语义不变。
-	if err := rt.Steer(ctx, 42, "q-0", "idle"); err != agentruntime.ErrNoActiveTurn {
+	if err := steerErr(rt.Steer(ctx, 42, agentruntime.SteerRequest{QueuedID: "q-0", Text: "idle"})); err != agentruntime.ErrNoActiveTurn {
 		t.Fatalf("Steer without active turn = %v, want ErrNoActiveTurn", err)
 	}
 
@@ -29,7 +29,7 @@ func TestSteerableFake_QueuesAndCancelsDuringActiveTurn(t *testing.T) {
 	}
 	<-events // 等待 ToolPermissionRequest 阻塞
 
-	if err := rt.Steer(ctx, 42, "q-1", "queued comment"); err != nil {
+	if err := steerErr(rt.Steer(ctx, 42, agentruntime.SteerRequest{QueuedID: "q-1", Text: "queued comment"})); err != nil {
 		t.Fatalf("Steer during active turn = %v, want nil", err)
 	}
 	removed, err := rt.CancelSteer(ctx, 42, "q-1")
@@ -43,3 +43,5 @@ func TestSteerableFake_QueuesAndCancelsDuringActiveTurn(t *testing.T) {
 		t.Fatalf("second CancelSteer = %v, want ErrSteerNotFound", err)
 	}
 }
+
+func steerErr(_ agentruntime.SteerReceipt, err error) error { return err }

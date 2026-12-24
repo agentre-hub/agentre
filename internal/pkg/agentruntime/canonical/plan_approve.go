@@ -13,6 +13,7 @@ type PlanApproveRequest struct {
 	Resolved   bool   `json:"resolved,omitempty"`
 	Allowed    bool   `json:"allowed,omitempty"`
 	DenyReason string `json:"denyReason,omitempty"`
+	Expired    bool   `json:"expired,omitempty"`
 
 	// Actions:Claude ExitPlanMode 的可选按钮组,由 handler 读
 	// session.PermissionModeAtLaunch 装配(bypass launch → [bypass, manual, refine];

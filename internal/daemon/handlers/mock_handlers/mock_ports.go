@@ -186,6 +186,21 @@ func (mr *MockTranscriptPortMockRecorder) AllocateFrameSeqs(ctx, sessionID, keys
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AllocateFrameSeqs", reflect.TypeOf((*MockTranscriptPort)(nil).AllocateFrameSeqs), ctx, sessionID, keys)
 }
 
+// AppendUserMessages mocks base method.
+func (m *MockTranscriptPort) AppendUserMessages(ctx context.Context, sessionID int64, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AppendUserMessages", ctx, sessionID, steers)
+	ret0, _ := ret[0].([]*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AppendUserMessages indicates an expected call of AppendUserMessages.
+func (mr *MockTranscriptPortMockRecorder) AppendUserMessages(ctx, sessionID, steers any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendUserMessages", reflect.TypeOf((*MockTranscriptPort)(nil).AppendUserMessages), ctx, sessionID, steers)
+}
+
 // Checkpoint mocks base method.
 func (m_2 *MockTranscriptPort) Checkpoint(ctx context.Context, m *transcript_entity.Message, prevBlocksJSON string) error {
 	m_2.ctrl.T.Helper()
@@ -212,6 +227,21 @@ func (m_2 *MockTranscriptPort) FinishTurn(ctx context.Context, m *transcript_ent
 func (mr *MockTranscriptPortMockRecorder) FinishTurn(ctx, m, rows, truncateFrom any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishTurn", reflect.TypeOf((*MockTranscriptPort)(nil).FinishTurn), ctx, m, rows, truncateFrom)
+}
+
+// PrecedeReply mocks base method.
+func (m *MockTranscriptPort) PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PrecedeReply", ctx, reply, steers)
+	ret0, _ := ret[0].([]*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PrecedeReply indicates an expected call of PrecedeReply.
+func (mr *MockTranscriptPortMockRecorder) PrecedeReply(ctx, reply, steers any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PrecedeReply", reflect.TypeOf((*MockTranscriptPort)(nil).PrecedeReply), ctx, reply, steers)
 }
 
 // SegmentTurn mocks base method.

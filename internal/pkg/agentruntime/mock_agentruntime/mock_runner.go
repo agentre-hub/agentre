@@ -207,82 +207,6 @@ func (mr *MockCLIModelStateReaderMockRecorder) CLIModelState(ctx, sessionID any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CLIModelState", reflect.TypeOf((*MockCLIModelStateReader)(nil).CLIModelState), ctx, sessionID)
 }
 
-// MockSteerer is a mock of Steerer interface.
-type MockSteerer struct {
-	ctrl     *gomock.Controller
-	recorder *MockSteererMockRecorder
-	isgomock struct{}
-}
-
-// MockSteererMockRecorder is the mock recorder for MockSteerer.
-type MockSteererMockRecorder struct {
-	mock *MockSteerer
-}
-
-// NewMockSteerer creates a new mock instance.
-func NewMockSteerer(ctrl *gomock.Controller) *MockSteerer {
-	mock := &MockSteerer{ctrl: ctrl}
-	mock.recorder = &MockSteererMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockSteerer) EXPECT() *MockSteererMockRecorder {
-	return m.recorder
-}
-
-// Steer mocks base method.
-func (m *MockSteerer) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Steer", ctx, sessionID, queuedID, text)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// Steer indicates an expected call of Steer.
-func (mr *MockSteererMockRecorder) Steer(ctx, sessionID, queuedID, text any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Steer", reflect.TypeOf((*MockSteerer)(nil).Steer), ctx, sessionID, queuedID, text)
-}
-
-// MockSurfaceReplySteerer is a mock of SurfaceReplySteerer interface.
-type MockSurfaceReplySteerer struct {
-	ctrl     *gomock.Controller
-	recorder *MockSurfaceReplySteererMockRecorder
-	isgomock struct{}
-}
-
-// MockSurfaceReplySteererMockRecorder is the mock recorder for MockSurfaceReplySteerer.
-type MockSurfaceReplySteererMockRecorder struct {
-	mock *MockSurfaceReplySteerer
-}
-
-// NewMockSurfaceReplySteerer creates a new mock instance.
-func NewMockSurfaceReplySteerer(ctrl *gomock.Controller) *MockSurfaceReplySteerer {
-	mock := &MockSurfaceReplySteerer{ctrl: ctrl}
-	mock.recorder = &MockSurfaceReplySteererMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockSurfaceReplySteerer) EXPECT() *MockSurfaceReplySteererMockRecorder {
-	return m.recorder
-}
-
-// SteerWithSurfaceReplies mocks base method.
-func (m *MockSurfaceReplySteerer) SteerWithSurfaceReplies(ctx context.Context, sessionID int64, queuedID, text string, replies []agentruntime.SurfaceReply) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SteerWithSurfaceReplies", ctx, sessionID, queuedID, text, replies)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SteerWithSurfaceReplies indicates an expected call of SteerWithSurfaceReplies.
-func (mr *MockSurfaceReplySteererMockRecorder) SteerWithSurfaceReplies(ctx, sessionID, queuedID, text, replies any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SteerWithSurfaceReplies", reflect.TypeOf((*MockSurfaceReplySteerer)(nil).SteerWithSurfaceReplies), ctx, sessionID, queuedID, text, replies)
-}
-
 // MockSteerCanceler is a mock of SteerCanceler interface.
 type MockSteerCanceler struct {
 	ctrl     *gomock.Controller
@@ -320,44 +244,6 @@ func (m *MockSteerCanceler) CancelSteer(ctx context.Context, sessionID int64, qu
 func (mr *MockSteerCancelerMockRecorder) CancelSteer(ctx, sessionID, queuedID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelSteer", reflect.TypeOf((*MockSteerCanceler)(nil).CancelSteer), ctx, sessionID, queuedID)
-}
-
-// MockSteerCancelProber is a mock of SteerCancelProber interface.
-type MockSteerCancelProber struct {
-	ctrl     *gomock.Controller
-	recorder *MockSteerCancelProberMockRecorder
-	isgomock struct{}
-}
-
-// MockSteerCancelProberMockRecorder is the mock recorder for MockSteerCancelProber.
-type MockSteerCancelProberMockRecorder struct {
-	mock *MockSteerCancelProber
-}
-
-// NewMockSteerCancelProber creates a new mock instance.
-func NewMockSteerCancelProber(ctrl *gomock.Controller) *MockSteerCancelProber {
-	mock := &MockSteerCancelProber{ctrl: ctrl}
-	mock.recorder = &MockSteerCancelProberMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockSteerCancelProber) EXPECT() *MockSteerCancelProberMockRecorder {
-	return m.recorder
-}
-
-// SteerCancellable mocks base method.
-func (m *MockSteerCancelProber) SteerCancellable(sessionID int64, queuedID string) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SteerCancellable", sessionID, queuedID)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// SteerCancellable indicates an expected call of SteerCancellable.
-func (mr *MockSteerCancelProberMockRecorder) SteerCancellable(sessionID, queuedID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SteerCancellable", reflect.TypeOf((*MockSteerCancelProber)(nil).SteerCancellable), sessionID, queuedID)
 }
 
 // MockSteerDrainer is a mock of SteerDrainer interface.

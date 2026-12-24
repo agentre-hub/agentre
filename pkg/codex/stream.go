@@ -371,7 +371,8 @@ func (s *Stream) emitUserMessageIfMissing(item *appThreadItem, raw json.RawMessa
 		return
 	}
 	text := textForItem(item)
-	if strings.TrimSpace(text) == "" {
+	// 只有图片的插话没有文字，但它的编号就是送达回执。
+	if strings.TrimSpace(text) == "" && item.ClientID == "" {
 		return
 	}
 	key := "user:" + item.ID
@@ -379,7 +380,7 @@ func (s *Stream) emitUserMessageIfMissing(item *appThreadItem, raw json.RawMessa
 		return
 	}
 	seen[key] = struct{}{}
-	s.emit(Event{Kind: EventUserMessage, SessionID: s.SessionID(), Text: text, Raw: raw})
+	s.emit(Event{Kind: EventUserMessage, SessionID: s.SessionID(), Text: text, ClientID: item.ClientID, Raw: raw})
 }
 
 func (s *Stream) emitPreToolUseIfMissing(item *appThreadItem, raw json.RawMessage, preSeen map[string]struct{}) {

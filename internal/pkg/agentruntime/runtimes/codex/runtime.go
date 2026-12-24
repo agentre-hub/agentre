@@ -32,8 +32,8 @@ func init() {
 //   - interrupter:turn/interrupt 入口
 //   - userInput:request_user_input 反向投回入口
 //   - approval:requestApproval 反向投回入口
-//   - pending:本 turn 已发出但还没被 EventUserMessage echo 回来的 steer text
-//     (codex 协议 fire-and-forget,本地做 FIFO 配对)
+//   - steering:本 turn 里插话的记录(见 steer.go),由 Runtime.mu 保护
+//   - preempt / done:「停止并重发」的记录与收尾信号,登记前写定
 //   - askWaiters:request_user_input 阻塞中的 waiter
 //   - permWaiters:requestApproval 阻塞中的 waiter
 //   - out:Run() 期间登记的事件出口,SubmitAnswer 完成后用它 emit UserAskResolved
@@ -43,7 +43,6 @@ type codexActive struct {
 	interrupter cxInterruptable
 	userInput   cxUserInputStream
 	approval    cxApprovalStream
-	pending     []agentruntime.ConsumedSteer
 	compact     bool // 这一轮是压缩:期间的插话不送进 codex。登记前写定,之后只读。
 	askWaiters  map[string]codexAskWaiter
 	permWaiters map[string]codexPermWaiter
@@ -51,6 +50,9 @@ type codexActive struct {
 	poolKey     string
 	outMu       sync.Mutex
 	out         chan<- agentruntime.Event
+	steering    steering
+	preempt     *agentruntime.TurnPreempt
+	done        chan struct{}
 	// turnToken 本会话当前活跃轮的 per-turn token(决策 1):每轮 Run 入口递增,值随
 	// RunResult 暴露给 chat_svc。Abort(turnToken!=0) 只在该 token 仍是当前活跃轮时
 	// 才中断,否则 stale no-op。codex 只有用户轮,上报类型恒为 userTurn。
@@ -75,10 +77,11 @@ type Runtime struct {
 	// queryModels 是短命查询进程的测试缝，不接入会话池。
 	queryModels func(context.Context, *codex.Client) (codex.ModelCatalog, error)
 	active      map[int64]*codexActive
-	// held 是扣着留给下一轮的排队消息(见 next_turn_steer.go),与 active 同受 mu 保护:
-	// 判「有没有在飞的一轮」与扣下消息必须原子。
-	held *agentruntime.NextTurnSteers
-	pool *agentruntime.CLISessionPool
+	// held 是扣着留给下一轮的排队消息、steers 是已经交给 codex 还没读到的(见 steer.go),与
+	// active 同受 mu 保护:判「有没有在飞的一轮」与放下消息必须原子。
+	held   *agentruntime.NextTurnSteers
+	steers *agentruntime.SteerLedger
+	pool   *agentruntime.CLISessionPool
 	// cliModelRecords 是每会话的 CLI 模型账（见 cli_model.go）：记住本进程最后一次显式
 	// 下发的 turn/start 模型与会话语义的选择值，由 cliModelMu 守。
 	cliModelMu      sync.Mutex
@@ -121,6 +124,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 		active:          map[int64]*codexActive{},
 		pool:            pool,
 		held:            agentruntime.NewNextTurnSteers(engine_profile_entity.TypeCodex),
+		steers:          agentruntime.NewSteerLedger(),
 		cliModelRecords: map[int64]*codexCLIRecord{},
 	}
 }
@@ -129,7 +133,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 //
 // 与 claudecode 的差异:
 //   - CapCancelSteer / CapDrainSteer 只管扣在 agentre 这边、留给下一轮的那些;送进
-//     turn/steer 的撤不回来(逐条问 SteerCancellable)
+//     turn/steer 的撤不回来(见每条的 SteerReceipt.Cancellable)
 //   - CapToolPermission = true(codex app-server requestApproval 协议)
 //   - CapForkSession = true:ForkSession 走 thread/fork 派生新 thread(原 thread 不变);
 //     「重新生成 / 编辑」的锚点走 thread/turns/list + thread/revert
@@ -313,6 +317,7 @@ func (r *Runtime) unregister(sessionID int64, expected *codexActive) {
 	r.mu.Lock()
 	if r.active[sessionID] == expected {
 		delete(r.active, sessionID)
+		r.holdUnread(sessionID, expected)
 	}
 	r.mu.Unlock()
 }
@@ -325,6 +330,20 @@ func sessionKey(id int64) string {
 
 // Run 启动一轮 codex CLI 发送,emit sealed agentruntime.Event。
 func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	active := &codexActive{compact: req.Compact, preempt: agentruntime.NewTurnPreempt(), done: make(chan struct{})}
+	if err := r.register(req.SessionID, active); err != nil {
+		return nil, nil, err
+	}
+	events, result, err := r.run(ctx, req, active)
+	if err != nil {
+		// 没起来的一轮不会有人来取排着的消息,不能留给以后的某一轮。
+		r.closeTurn(ctx, req.SessionID, active, &agentruntime.RunResult{StopErr: err})
+		return nil, nil, err
+	}
+	return events, result, nil
+}
+
+func (r *Runtime) run(ctx context.Context, req agentruntime.RunRequest, active *codexActive) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 	if req.Backend == nil {
 		return nil, nil, fmt.Errorf("agentruntime/runtimes/codex: nil backend")
 	}
@@ -345,17 +364,6 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			zap.Int64("sessionID", req.SessionID), zap.Error(err))
 		return nil, nil, err
 	}
-	active := &codexActive{compact: req.Compact}
-	if err := r.register(req.SessionID, active); err != nil {
-		return nil, nil, err
-	}
-	releaseClaim := true
-	defer func() {
-		if releaseClaim {
-			r.unregister(req.SessionID, active)
-		}
-	}()
-
 	sess, err := r.acquireSession(req, env, cwd)
 	if err != nil {
 		logger.Ctx(ctx).Error("codex runtime: session factory failed",
@@ -488,12 +496,12 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			defer cleanupInputs()
 		}
 		if key != "" {
-			// 先于 unregister 注册 => 在它之后执行:这一轮已不占着会话,进程若在轮内退出就在此摘掉。
+			// 先于 closeTurn 注册 => 在它之后执行:这一轮已不占着会话,进程若在轮内退出就在此摘掉。
 			defer r.evictIfExited(req.SessionID, key, sess)
 		}
-		defer r.unregister(req.SessionID, active)
+		defer r.closeTurn(ctx, req.SessionID, active, result)
 		defer active.setOut(nil)
-		drainStream(stream, out, result, active, req.CollaborationMode)
+		r.drainStream(stream, out, result, req.SessionID, active, req.CollaborationMode)
 		active.clearWaiters()
 		if sid := stream.SessionID(); sid != "" {
 			result.ProviderSessionID = sid
@@ -509,7 +517,6 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			}
 		}
 	}()
-	releaseClaim = false
 	if key != "" {
 		sessionID := req.SessionID
 		r.exitWatches.Arm(sessionExited(sess), func() { r.evictIfExited(sessionID, key, sess) })
@@ -630,58 +637,32 @@ func (r *Runtime) CloseAllSessions(_ context.Context) {
 func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, error) {
 	r.mu.Lock()
 	a := r.active[sessionID]
+	stale := a != nil && turnToken != 0 && a.turnToken.Load() != turnToken
+	if !stale {
+		// 停止连同还扣着的排队消息一起丢:留着的话,下一轮收尾会替用户把它们跑起来。这一轮已经
+		// 结束、宿主还没来取的也是。已经交给 codex 的由收尾处理:停下之前仍可能被读到。
+		r.held.Withdraw(sessionID, "")
+	}
+	if a != nil && !stale {
+		a.steering.stopped = true
+	}
 	r.mu.Unlock()
 	if a == nil {
 		return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
 	}
-	if turnToken != 0 && a.turnToken.Load() != turnToken {
+	if stale {
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
-	// 停止连同还扣着的排队消息一起丢:留着的话,下一轮收尾会替用户把它们跑起来。
-	r.mu.Lock()
-	r.held.Withdraw(sessionID, "")
-	r.mu.Unlock()
 	a.mu.Lock()
-	a.pending = nil
 	intr := a.interrupter
 	a.mu.Unlock()
 	if intr == nil {
 		return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
 	}
 	if err := intr.Interrupt(ctx); err != nil {
-		return agentruntime.AbortOutcome{}, err
+		return agentruntime.AbortOutcome{}, mapNoActiveTurn(err)
 	}
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
-}
-
-// Steer 把 text dispatch 给 active codex.Stream(turn/steer JSON-RPC)。
-// queuedID 仅作本地配对用 —— codex 协议 fire-and-forget。不能进当前这一轮的留给下一轮
-// (见 holdSteer)。
-func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID string, text string) error {
-	if r.holdSteer(ctx, sessionID, queuedID, text) {
-		return nil
-	}
-	r.mu.Lock()
-	a := r.active[sessionID]
-	r.mu.Unlock()
-	if a == nil {
-		return agentruntime.ErrNoActiveTurn
-	}
-	a.mu.Lock()
-	stream := a.stream
-	a.mu.Unlock()
-	if stream == nil {
-		return agentruntime.ErrNoActiveTurn
-	}
-	a.addPendingSteer(queuedID, text)
-	if err := stream.Steer(ctx, text); err != nil {
-		a.removePendingSteer(queuedID)
-		if errors.Is(err, codex.ErrNoActiveTurn) {
-			return agentruntime.ErrNoActiveTurn
-		}
-		return err
-	}
-	return nil
 }
 
 // SubmitAnswer 把前端提交的 request_user_input 答案反向投回 codex app-server。
@@ -812,7 +793,7 @@ func (a *codexActive) pendingWaiters() agentruntime.WaiterSnapshot {
 }
 
 // drainStream 与顶层 drainCodexStream 同构,emit 类型升级到 sealed Event。
-func drainStream(stream cxStream, out chan<- agentruntime.Event, result *agentruntime.RunResult, active *codexActive, collaborationMode string) {
+func (r *Runtime) drainStream(stream cxStream, out chan<- agentruntime.Event, result *agentruntime.RunResult, sessionID int64, active *codexActive, collaborationMode string) {
 	for stream.Next() {
 		ev := stream.Event()
 		if ev.Kind == codex.EventRequestResolved && ev.RequestResolved != nil {
@@ -825,12 +806,10 @@ func drainStream(stream cxStream, out chan<- agentruntime.Event, result *agentru
 			result.StopErr = nil
 		}
 		if ev.Kind == codex.EventUserMessage {
-			// codex 把 user message echo 回来 —— 对照 pending steer FIFO,
-			// 命中就 emit SteerConsumed,让 chat_svc 把对应 queued 状态推进到 consumed。
-			if active != nil {
-				if steer, ok := active.consumePendingSteer(ev.Text); ok {
-					out <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{steer}}
-				}
+			// codex 把 AI 读到的 user message echo 回来 —— 编号对得上我们插进去的一条,就
+			// emit SteerConsumed,让 chat_svc 把对应 queued 状态推进到 consumed。
+			if steer, ok := r.readSteer(sessionID, active, ev.ClientID); ok {
+				out <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{steer}}
 			}
 			continue
 		}
@@ -916,51 +895,6 @@ func (a *codexActive) removePermWaiter(requestID string) {
 	if !waiting && a.pool != nil && a.poolKey != "" {
 		a.pool.MarkAnswered(a.poolKey)
 	}
-}
-
-func (a *codexActive) addPendingSteer(queuedID, text string) {
-	if a == nil || queuedID == "" {
-		return
-	}
-	a.mu.Lock()
-	a.pending = append(a.pending, agentruntime.ConsumedSteer{QueuedID: queuedID, Text: text})
-	a.mu.Unlock()
-}
-
-func (a *codexActive) removePendingSteer(queuedID string) {
-	if a == nil || queuedID == "" {
-		return
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i, p := range a.pending {
-		if p.QueuedID == queuedID {
-			a.pending = append(a.pending[:i], a.pending[i+1:]...)
-			return
-		}
-	}
-}
-
-func (a *codexActive) consumePendingSteer(text string) (agentruntime.ConsumedSteer, bool) {
-	if a == nil {
-		return agentruntime.ConsumedSteer{}, false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.pending) == 0 {
-		return agentruntime.ConsumedSteer{}, false
-	}
-	next := a.pending[0]
-	if next.Text == "" {
-		if strings.TrimSpace(text) == "" {
-			return agentruntime.ConsumedSteer{}, false
-		}
-		next.Text = text
-	} else if strings.TrimSpace(text) != next.Text {
-		return agentruntime.ConsumedSteer{}, false
-	}
-	a.pending = a.pending[1:]
-	return next, true
 }
 
 func (a *codexActive) registerAskWaiter(requestID string, questions []agentruntime.AskQuestion) {
@@ -1092,7 +1026,6 @@ func (a *codexActive) clearWaiters() {
 	a.mu.Lock()
 	clear(a.askWaiters)
 	clear(a.permWaiters)
-	a.pending = nil
 	a.mu.Unlock()
 }
 

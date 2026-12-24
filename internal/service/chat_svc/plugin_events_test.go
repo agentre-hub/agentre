@@ -384,10 +384,11 @@ func TestPluginEvents_SteeredPluginOriginSetsUserOriginAndTurnEndEventOrigin(t *
 		acc:          turn.New(),
 	}
 	tr.initSegment(time.Now())
+	tr.applyLive(ctx, agentruntime.TextDelta{Text: "先看磁盘"}, false)
 	tr.applyLive(ctx, agentruntime.SteerConsumed{
 		Steers: []agentruntime.ConsumedSteer{{QueuedID: "q-tg-1", Text: "顺便看一下内存"}},
 	}, false)
-	tr.acc.AddBlock(&cagoblocks.TextBlock{Text: "内存占用 62%"}, "")
+	tr.applyLive(ctx, agentruntime.TextDelta{Text: "内存占用 62%"}, false)
 	tr.finalize(ctx)
 
 	require.Len(t, createdUsers, 1)
@@ -434,9 +435,9 @@ func TestPersistAutoContinueTurn_DrainsAllSteerDisplayOrigins(t *testing.T) {
 	userMsg, _, _, err := svc.persistAutoContinueTurn(ctx, sess, be, prevAssistant, "claude-test", StreamName(90, 901), []agentruntime.ConsumedSteer{
 		{QueuedID: "q-1", Text: "first"},
 		{QueuedID: "q-2", Text: "second"},
-	}, false)
+	}, false, func() {})
 	require.NoError(t, err)
-	assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, userOriginOf(userMsg))
+	assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, transcript.UserMessageSource(userMsg.BlocksJSON).Origin)
 
 	_, q1Left := svc.steerOrigins.Load("q-1")
 	_, q2Left := svc.steerOrigins.Load("q-2")

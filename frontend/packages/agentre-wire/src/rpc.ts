@@ -88,6 +88,8 @@ export interface RuntimeEventNotificationFrame {
         text: string;
         sourceDevice: string;
         sourceDeviceName: string;
+        /** 见 wire.proto 的 ConsumedSteer.note;空 = 没有注记。 */
+        note?: string;
         origin?: { kind: string; name: string; person: string };
         /** 没有时不出这一格。 */
         surfaceReplies?: SurfaceReplyValue[];
@@ -175,6 +177,19 @@ export interface RunResultDoneNotificationFrame {
   durationMs: number;
   firstTokenMs: number;
   tokensPerSec: number;
+  /** 这一轮是为了给一条「立即」的消息让路而停下的，不是出错也不是用户点了停止。 */
+  preempted?: boolean;
+}
+export interface RpcConsumedSteer {
+  queuedId: string;
+  text: string;
+  sourcePeer: string;
+  sourceName: string;
+  images: {
+    mediaType: string;
+    source?: { url: string; inline: Uint8Array };
+  }[];
+  note: string;
 }
 export interface AutonomousTurnStartedNotificationFrame {
   case: "autonomousTurnStartedNotification";
@@ -182,6 +197,8 @@ export interface AutonomousTurnStartedNotificationFrame {
   seq: number;
   trigger: string;
   turnToken: bigint;
+  /** 引擎开这一轮要回答的排队消息；不带 = 这一轮不是为排队消息开的。 */
+  queued?: RpcConsumedSteer[];
 }
 /**
  * 客户端要的那一轮开始了。自主续轮那一路一直有开始通知，客户端发起的这一路没有，
@@ -576,6 +593,7 @@ function decodeRuntimeEvent(
         text: event.value.text,
         sourceDevice: event.value.sourceDevice,
         sourceDeviceName: event.value.sourceDeviceName,
+        note: event.value.note,
         ...(event.value.origin
           ? {
               origin: {
@@ -799,6 +817,7 @@ function decodeNotification(
       durationMs: v.durationMs,
       firstTokenMs: v.firstTokenMs,
       tokensPerSec: v.tokensPerSec,
+      ...(v.preempted ? { preempted: true } : {}),
     };
   }
   if (value.payload.case === "autonomousTurnStarted") {
@@ -809,6 +828,9 @@ function decodeNotification(
       seq: safeNumber(v.seq, "seq"),
       trigger: v.trigger,
       turnToken: v.turnToken,
+      ...(v.queued.length === 0
+        ? {}
+        : { queued: plainProto(v.queued) as RpcConsumedSteer[] }),
     };
   }
   if (value.payload.case === "turnStarted") {
@@ -847,6 +869,7 @@ function decodeNotification(
       durationMs: v.durationMs,
       firstTokenMs: v.firstTokenMs,
       tokensPerSec: v.tokensPerSec,
+      ...(v.preempted ? { preempted: true } : {}),
     };
   }
   if (value.payload.case === "pluginCallMessages") {

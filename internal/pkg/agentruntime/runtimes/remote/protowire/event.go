@@ -96,15 +96,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 	case agentruntime.ToolResult:
 		frame.Event = &agentrewire.RuntimeEventNotification_ToolResult{ToolResult: &agentrewire.ToolResult{ToolCallId: value.ToolCallID, Content: value.Content, IsError: value.IsError, ParentToolCallId: value.ParentToolCallID, SubagentRunId: value.SubagentRunID, Meta: value.Meta, Cwd: value.Cwd}}
 	case agentruntime.SteerConsumed:
-		m := &agentrewire.SteerConsumed{}
-		for _, steer := range value.Steers {
-			m.Steers = append(m.Steers, &agentrewire.ConsumedSteer{
-				QueuedId: steer.QueuedID, Text: steer.Text,
-				SourcePeer: string(steer.SourcePeer), SourceName: steer.SourceName,
-				SurfaceReplies: SurfaceRepliesToProto(steer.SurfaceReplies),
-			})
-		}
-		frame.Event = &agentrewire.RuntimeEventNotification_SteerConsumed{SteerConsumed: m}
+		frame.Event = &agentrewire.RuntimeEventNotification_SteerConsumed{SteerConsumed: &agentrewire.SteerConsumed{Steers: consumedSteersToProto(value.Steers)}}
 	case agentruntime.UserAskRequest:
 		frame.Event = &agentrewire.RuntimeEventNotification_UserAskRequest{UserAskRequest: &agentrewire.UserAskRequest{
 			RequestId: value.RequestID, ToolCallId: value.ToolCallID, ParentToolCallId: value.ParentToolCallID,
@@ -113,12 +105,12 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 	case agentruntime.UserAskResolved:
 		frame.Event = &agentrewire.RuntimeEventNotification_UserAskResolved{UserAskResolved: &agentrewire.UserAskResolved{
 			RequestId: value.RequestID, ParentToolCallId: value.ParentToolCallID,
-			Answers: AskAnswersToProto(value.Answers), Skipped: value.Skipped,
+			Answers: AskAnswersToProto(value.Answers), Skipped: value.Skipped, Expired: value.Expired,
 		}}
 	case agentruntime.ToolPermissionRequest:
 		frame.Event = &agentrewire.RuntimeEventNotification_ToolPermissionRequest{ToolPermissionRequest: &agentrewire.ToolPermissionRequest{RequestId: value.RequestID, ToolCallId: value.ToolCallID, ToolName: value.ToolName, Input: value.Input}}
 	case agentruntime.ToolPermissionResolved:
-		frame.Event = &agentrewire.RuntimeEventNotification_ToolPermissionResolved{ToolPermissionResolved: &agentrewire.ToolPermissionResolved{RequestId: value.RequestID, Allowed: value.Allowed, AlwaysAllow: value.AlwaysAllow, DenyReason: value.DenyReason}}
+		frame.Event = &agentrewire.RuntimeEventNotification_ToolPermissionResolved{ToolPermissionResolved: &agentrewire.ToolPermissionResolved{RequestId: value.RequestID, Allowed: value.Allowed, AlwaysAllow: value.AlwaysAllow, DenyReason: value.DenyReason, Expired: value.Expired}}
 	case agentruntime.ExecApprovalRequested:
 		frame.Event = &agentrewire.RuntimeEventNotification_ExecApprovalRequested{ExecApprovalRequested: &agentrewire.ExecApprovalRequested{
 			Id: value.ID, CommandText: value.CommandText, CommandPreview: value.CommandPreview,
@@ -197,6 +189,9 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		frame.Event = &agentrewire.RuntimeEventNotification_Image{Image: &agentrewire.ImageBlock{
 			MediaType: value.MediaType,
 			Source:    &agentrewire.BlobSource{Inline: value.Inline, Url: value.URL},
+
+			StartsMessage: value.StartsMessage, SourceDevice: string(value.SourceDevice),
+			SourceDeviceName: value.SourceDeviceName, Note: string(value.Note),
 		}}
 	case agentruntime.Done:
 		frame.Event = &agentrewire.RuntimeEventNotification_Done{Done: &agentrewire.Done{Model: value.Model, DurationMs: int32(value.DurationMs), FirstTokenMs: int32(value.FirstTokenMs), TokensPerSec: value.TokensPerSec}}
@@ -213,7 +208,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{
 			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName,
-			Origin: origin, SurfaceReplies: SurfaceRepliesToProto(value.SurfaceReplies),
+			Origin: origin, SurfaceReplies: SurfaceRepliesToProto(value.SurfaceReplies), Note: string(value.Note),
 		}}
 	case agentruntime.UsageRecorded:
 		t := value.Entry.Tokens
@@ -254,15 +249,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		v := value.ToolResult
 		return agentruntime.ToolResult{ToolCallID: v.GetToolCallId(), Content: v.GetContent(), IsError: v.GetIsError(), ParentToolCallID: v.GetParentToolCallId(), SubagentRunID: v.GetSubagentRunId(), Meta: v.GetMeta(), Cwd: v.GetCwd()}, nil
 	case *agentrewire.RuntimeEventNotification_SteerConsumed:
-		out := agentruntime.SteerConsumed{}
-		for _, steer := range value.SteerConsumed.GetSteers() {
-			out.Steers = append(out.Steers, agentruntime.ConsumedSteer{
-				QueuedID: steer.GetQueuedId(), Text: steer.GetText(),
-				SourcePeer: devicefp.Initiator(steer.GetSourcePeer()), SourceName: steer.GetSourceName(),
-				SurfaceReplies: SurfaceRepliesFromProto(steer.GetSurfaceReplies()),
-			})
-		}
-		return out, nil
+		return agentruntime.SteerConsumed{Steers: consumedSteersFromProto(value.SteerConsumed.GetSteers())}, nil
 	case *agentrewire.RuntimeEventNotification_UserAskRequest:
 		v := value.UserAskRequest
 		out := agentruntime.UserAskRequest{RequestID: v.GetRequestId(), ToolCallID: v.GetToolCallId(), ParentToolCallID: v.GetParentToolCallId()}
@@ -272,7 +259,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return out, nil
 	case *agentrewire.RuntimeEventNotification_UserAskResolved:
 		v := value.UserAskResolved
-		out := agentruntime.UserAskResolved{RequestID: v.GetRequestId(), ParentToolCallID: v.GetParentToolCallId(), Skipped: v.GetSkipped()}
+		out := agentruntime.UserAskResolved{RequestID: v.GetRequestId(), ParentToolCallID: v.GetParentToolCallId(), Skipped: v.GetSkipped(), Expired: v.GetExpired()}
 		for _, answer := range v.GetAnswers() {
 			out.Answers = append(out.Answers, agentruntime.AskAnswer{QuestionIndex: int(answer.GetQuestionIndex()), Labels: answer.GetLabels(), OtherText: answer.GetOtherText()})
 		}
@@ -282,7 +269,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return agentruntime.ToolPermissionRequest{RequestID: v.GetRequestId(), ToolCallID: v.GetToolCallId(), ToolName: v.GetToolName(), Input: v.GetInput()}, nil
 	case *agentrewire.RuntimeEventNotification_ToolPermissionResolved:
 		v := value.ToolPermissionResolved
-		return agentruntime.ToolPermissionResolved{RequestID: v.GetRequestId(), Allowed: v.GetAllowed(), AlwaysAllow: v.GetAlwaysAllow(), DenyReason: v.GetDenyReason()}, nil
+		return agentruntime.ToolPermissionResolved{RequestID: v.GetRequestId(), Allowed: v.GetAllowed(), AlwaysAllow: v.GetAlwaysAllow(), DenyReason: v.GetDenyReason(), Expired: v.GetExpired()}, nil
 	case *agentrewire.RuntimeEventNotification_ExecApprovalRequested:
 		v := value.ExecApprovalRequested
 		return agentruntime.ExecApprovalRequested{
@@ -373,6 +360,9 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 			MediaType: v.GetMediaType(),
 			Inline:    v.GetSource().GetInline(),
 			URL:       v.GetSource().GetUrl(),
+
+			StartsMessage: v.GetStartsMessage(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()),
+			SourceDeviceName: v.GetSourceDeviceName(), Note: agentruntime.SteerNote(v.GetNote()),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_Done:
 		v := value.Done
@@ -393,7 +383,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		}
 		return agentruntime.UserMessageEvent{
 			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(),
-			Origin: origin, SurfaceReplies: SurfaceRepliesFromProto(v.GetSurfaceReplies()),
+			Origin: origin, SurfaceReplies: SurfaceRepliesFromProto(v.GetSurfaceReplies()), Note: agentruntime.SteerNote(v.GetNote()),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_UsageRecorded:
 		v := value.UsageRecorded

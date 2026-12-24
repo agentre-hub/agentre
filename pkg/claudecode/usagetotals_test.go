@@ -33,7 +33,7 @@ func readTotals(t *testing.T, s *Session, lines []string) []UsageTotals {
 	return out
 }
 
-func resultFrame(uuid, models string) string {
+func usageResultFrame(uuid, models string) string {
 	return `{"type":"result","subtype":"success","uuid":"` + uuid + `","modelUsage":` + models + `}`
 }
 
@@ -82,7 +82,7 @@ func TestSession_UsageTotalsBeforeTheFirstReadingOfAResumedProcess(t *testing.T)
 
 	got := readTotals(t, &Session{}, []string{
 		`{"type":"result","uuid":"r1","modelUsage":` + total + `,"model_usage_since_last_result":` + since + `}`,
-		resultFrame("r2", `{"m":{"inputTokens":130},"n":{"inputTokens":9}}`),
+		usageResultFrame("r2", `{"m":{"inputTokens":130},"n":{"inputTokens":9}}`),
 	})
 	require.Len(t, got, 2)
 	assert.False(t, got[0].Fresh)
@@ -91,7 +91,7 @@ func TestSession_UsageTotalsBeforeTheFirstReadingOfAResumedProcess(t *testing.T)
 	assert.Equal(t, "n", got[1].Models[1].Model)
 	assert.Equal(t, &TokenCounts{}, got[1].Models[1].Before, "这一轮才开始用的模型从 0 起")
 
-	got = readTotals(t, &Session{}, []string{resultFrame("r1", total)})
+	got = readTotals(t, &Session{}, []string{usageResultFrame("r1", total)})
 	assert.Nil(t, got[0].Models[0].Before, "老 CLI 不报这一轮花了多少:不猜")
 
 	// 这一轮没用到的模型不在 since 里。
@@ -101,7 +101,7 @@ func TestSession_UsageTotalsBeforeTheFirstReadingOfAResumedProcess(t *testing.T)
 
 func TestSession_NoUsageTotalsWithoutModelUsage(t *testing.T) {
 	assert.Empty(t, readTotals(t, &Session{}, []string{
-		`{"type":"result","subtype":"success"}`, resultFrame("r", `{}`), resultFrame("r", `{"m":{"inputTokens":0}}`),
+		`{"type":"result","subtype":"success"}`, usageResultFrame("r", `{}`), usageResultFrame("r", `{"m":{"inputTokens":0}}`),
 	}))
 }
 
@@ -117,9 +117,9 @@ func TestSession_AnUndeliveredReadingIsCarriedByTheNextOne(t *testing.T) {
 	parse := func(line string) []Event { events, _ := s.parseLine([]byte(line)); return events }
 	parse(mainFrame(startWithTiers))
 	parse(mainFrame(`{"type":"message_stop"}`))
-	parse(resultFrame("r1", `{"claude-opus-5":{"inputTokens":2}}`)) // 没有 delivered
+	parse(usageResultFrame("r1", `{"claude-opus-5":{"inputTokens":2}}`)) // 没有 delivered
 
-	got := readTotals(t, s, []string{resultFrame("r2", `{"claude-opus-5":{"inputTokens":5}}`)})
+	got := readTotals(t, s, []string{usageResultFrame("r2", `{"claude-opus-5":{"inputTokens":5}}`)})
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Calls, 1)
 	assert.Equal(t, "m1", got[0].Calls[0].ID)
@@ -129,7 +129,7 @@ func TestSession_AnUndeliveredReadingIsCarriedByTheNextOne(t *testing.T) {
 func TestSession_UsageTotalsPrecedeDoneAndFollowTheUnfinishedCall(t *testing.T) {
 	s := &Session{}
 	_, _ = s.parseLine([]byte(mainFrame(startWithTiers)))
-	events, done := s.parseLine([]byte(resultFrame("r1", `{"claude-opus-5":{"inputTokens":2}}`)))
+	events, done := s.parseLine([]byte(usageResultFrame("r1", `{"claude-opus-5":{"inputTokens":2}}`)))
 	require.True(t, done)
 	require.Len(t, events, 3)
 	assert.Equal(t, []EventKind{EventModelCall, EventUsageTotals, EventDone}, []EventKind{events[0].Kind, events[1].Kind, events[2].Kind})
@@ -141,7 +141,8 @@ func TestSession_UsageTotalsPrecedeDoneAndFollowTheUnfinishedCall(t *testing.T) 
 func TestSession_GivenTheTurnIsAbandoned_ThenItsUsageStillComesOut(t *testing.T) {
 	out, in := io.Pipe()
 	s := newReadLoopSession(nil)
-	s.proc = &process{stdin: nopWriteCloser{}}
+	s.proc = exitedProcess()
+	s.proc.stdin = nopWriteCloser{}
 	s.scanner = bufio.NewScanner(out)
 	go s.readLoop()
 
@@ -163,7 +164,7 @@ func TestSession_GivenTheTurnIsAbandoned_ThenItsUsageStillComesOut(t *testing.T)
 
 	write(mainFrame(startWithTiers),
 		`{"type":"assistant","message":{"id":"m9","content":[{"type":"text","text":"after"}]}}`,
-		resultFrame("r1", `{"claude-opus-5":{"inputTokens":2,"outputTokens":40}}`))
+		usageResultFrame("r1", `{"claude-opus-5":{"inputTokens":2,"outputTokens":40}}`))
 	for ev := range ch {
 		t.Fatalf("放弃之后不该再收到内容: %+v", ev)
 	}
@@ -227,9 +228,9 @@ func TestSession_UsageAcrossAModelFallback(t *testing.T) {
 	lines = append(lines, mainCall("m1", "claude-opus-5-6")...)
 	lines = append(lines, modelFallbackFrame)
 	lines = append(lines, mainCall("m2", "")...) // 没报模型名的,算换过去的那个
-	lines = append(lines, resultFrame("r1", `{"claude-opus-5-6":{"inputTokens":5,"outputTokens":1},"claude-opus-4-8":{"inputTokens":5,"outputTokens":1}}`))
+	lines = append(lines, usageResultFrame("r1", `{"claude-opus-5-6":{"inputTokens":5,"outputTokens":1},"claude-opus-4-8":{"inputTokens":5,"outputTokens":1}}`))
 	lines = append(lines, mainCall("m3", "claude-opus-4-8")...)
-	lines = append(lines, resultFrame("r2", `{"claude-opus-5-6":{"inputTokens":5,"outputTokens":1},"claude-opus-4-8":{"inputTokens":10,"outputTokens":2}}`))
+	lines = append(lines, usageResultFrame("r2", `{"claude-opus-5-6":{"inputTokens":5,"outputTokens":1},"claude-opus-4-8":{"inputTokens":10,"outputTokens":2}}`))
 
 	got := readTotals(t, s, lines)
 	require.Len(t, got, 2)
@@ -276,7 +277,7 @@ func TestSession_GivenTheCliExits_ThenWhatItSpentAfterTheLastResultComesOut(t *t
 		t.Helper()
 		return runAfter(t, "", fresh, stream, transcript...)
 	}
-	turn := resultFrame("r1", `{"m":{"inputTokens":100,"outputTokens":10}}`) + "\n"
+	turn := usageResultFrame("r1", `{"m":{"inputTokens":100,"outputTokens":10}}`) + "\n"
 
 	t.Run("收尾之后又花了", func(t *testing.T) {
 		got := run(t, true, turn, state("90", "9"), `{"type":"user"}`, state("130", "15"), `{"type":"last-prompt"}`)

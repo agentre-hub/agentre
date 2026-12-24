@@ -9,8 +9,8 @@ import (
 )
 
 // TestBuiltinCapabilities 钉死 builtin runtime 的能力矩阵 —— 与 Capabilities 描述
-// 必须严格一致:steer / cancel_steer / abort 是 in-process 单 provider 模式天生
-// 支持的;其它(drain / set_permission / answer_user_ask / tool_permission /
+// 必须严格一致:steer / cancel_steer / drain_steer / abort 是 in-process 单 provider 模式天生
+// 支持的;其它(set_permission / answer_user_ask / tool_permission /
 // report_context_window)builtin 都不参与,fork_session 却成立(历史重建 + 转录
 // 复制),前端 UI gating 与 chat_svc dispatcher 据此决定要不要走对应路径。
 func TestBuiltinCapabilities(t *testing.T) {
@@ -19,7 +19,7 @@ func TestBuiltinCapabilities(t *testing.T) {
 		caps := r.Capabilities()
 		So(caps.Has(capability.CapSteer), ShouldBeTrue)
 		So(caps.Has(capability.CapCancelSteer), ShouldBeTrue)
-		So(caps.Has(capability.CapDrainSteer), ShouldBeFalse)
+		So(caps.Has(capability.CapDrainSteer), ShouldBeTrue)
 		So(caps.Has(capability.CapAbort), ShouldBeTrue)
 		So(caps.Has(capability.CapImageInput), ShouldBeTrue)
 		So(caps.Has(capability.CapSetPermission), ShouldBeFalse)

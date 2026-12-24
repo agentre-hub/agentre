@@ -361,11 +361,12 @@ func TestStreamReportsSettledAbortedAgentEnd(t *testing.T) {
 			}
 
 			frames := stdinFrames(t, proc.stdin.String())
-			require.Len(t, frames, 4)
+			require.Len(t, frames, 5)
 			assert.Equal(t, "get_state", frames[0]["type"])
 			assert.Equal(t, "get_session_stats", frames[1]["type"])
 			assert.Equal(t, "prompt", frames[2]["type"])
-			assert.Equal(t, "abort", frames[3]["type"])
+			assert.Equal(t, "clear_queue", frames[3]["type"])
+			assert.Equal(t, "abort", frames[4]["type"])
 		})
 	}
 }

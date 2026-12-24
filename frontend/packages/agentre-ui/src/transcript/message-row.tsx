@@ -32,6 +32,8 @@ type MessageRowProps = Omit<React.ComponentProps<"article">, "children"> & {
   name?: React.ReactNode;
   /** 名字行右侧附加内容：时间 / 附加灰字说明。 */
   headerExtra?: React.ReactNode;
+  /** 正文下面的一行注记，随整行的对齐走。 */
+  note?: React.ReactNode;
   /** 动作行 / token 行的挂载点(复制按钮)。 */
   footer?: React.ReactNode;
   /**
@@ -61,6 +63,7 @@ function MessageRow({
   avatar,
   name,
   headerExtra,
+  note,
   footer,
   floatingFooter = false,
   align = "start",
@@ -95,6 +98,7 @@ function MessageRow({
         <div data-selectable-text="true" className="flex flex-col gap-2">
           {children}
         </div>
+        {note}
         {footer ? (
           <div
             className={

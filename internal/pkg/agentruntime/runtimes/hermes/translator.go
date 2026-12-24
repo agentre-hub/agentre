@@ -40,6 +40,8 @@ const (
 	EventTodoUpdated     EventKind = "todo.updated"
 	EventStatusUpdate    EventKind = "status.update"
 	EventSessionUsage    EventKind = "session.usage"
+	// EventSessionInfo says, among other things, whether a turn runs in the session.
+	EventSessionInfo EventKind = "session.info"
 	// EventSubagentStart / EventSubagentComplete bracket a delegated child;
 	// nested children are relayed up through their parents to this session.
 	EventSubagentStart    EventKind = "subagent.start"
@@ -134,6 +136,19 @@ type messageCompletePayload struct {
 	Status string       `json:"status"`
 	Error  string       `json:"error"`
 	Usage  usagePayload `json:"usage"`
+	// PersistedTurn names the stored rows of the turn; Hermes leaves it, or the
+	// list in it, out when it does not know them all.
+	PersistedTurn *persistedTurn `json:"persisted_turn"`
+}
+
+// persistedTurn.UserRowIDs is the prompt's row, then one for each time the turn
+// read messages sent meanwhile.
+type persistedTurn struct {
+	UserRowIDs []int64 `json:"user_row_ids"`
+}
+
+type sessionInfoPayload struct {
+	Running *bool `json:"running"`
 }
 
 type usageEnvelope struct {

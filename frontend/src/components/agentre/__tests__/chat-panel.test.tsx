@@ -34,6 +34,7 @@ vi.mock("sonner", () => sonnerMocks);
 
 const appMocks = vi.hoisted(() => ({
   CancelQueuedChatMessage: vi.fn(),
+  ChangeQueuedChatMessageMode: vi.fn(),
   CompactChatSession: vi.fn(),
   DeleteChatSession: vi.fn(),
   EditChatMessage: vi.fn(),
@@ -412,12 +413,20 @@ function makeCapsStub(backendType?: string | null) {
       switchableDuringTurn: componentMocks.capsSwitchableDuringTurn,
       order: componentMocks.capsAllowedModes,
     },
+    delivery: {
+      modes: supportsSteer ? ["insert", "after_turn", "now"] : [],
+      defaultMode: supportsSteer ? "insert" : "",
+      nowKeepsCommands: true,
+      withdrawInserted: true,
+      receipts: true,
+      imagesMidTurn: true,
+    },
   };
 }
 
 vi.mock("../capability/use-capabilities", () => ({
-  useSessionCapabilities: (sessionId?: number | null) => ({
-    caps:
+  useSessionCapabilities: (sessionId?: number | null) => {
+    const caps =
       sessionId && sessionId > 0
         ? makeCapsStub(
             String(
@@ -427,8 +436,9 @@ vi.mock("../capability/use-capabilities", () => ({
               )?.backendType ?? "",
             ),
           )
-        : null,
-  }),
+        : null;
+    return { caps, reload: async () => caps };
+  },
   // useBackendCapabilities 桩 — 新对话(sessionId<=0)按 backendType 拉 caps,
   // 让 PermissionModePill 在首发前就能渲染。
   useBackendCapabilities: (backendType?: string | null) => ({
@@ -751,6 +761,7 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     await waitFor(() =>
       expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledWith(
         "second",
+        [],
       ),
     );
     expect(appMocks.CancelQueuedChatMessage).toHaveBeenCalledWith({
@@ -761,7 +772,7 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     expect(screen.getByText("first")).toBeInTheDocument();
   });
 
-  it("Given the AI already took the message, When it is moved back and the backend refuses, Then the composer is untouched, the failure is shown and the chip is usable again", async () => {
+  it("Given the AI already took the message, When it is moved back and the backend refuses, Then the composer is untouched and the chip locks as sent without an error", async () => {
     queue({ id: "q1", text: "first" });
     appMocks.CancelQueuedChatMessage.mockRejectedValue(
       new Error("Queued message is already processed or does not exist"),
@@ -771,14 +782,65 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move back to input" }));
 
     expect(
-      await screen.findByText(
-        /Failed to cancel queued message: Queued message is already processed/,
-      ),
+      await screen.findByRole("img", {
+        name: "Already sent, can't be withdrawn",
+      }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(componentMocks.composerHandle.appendDraft).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: "Move back to input" }),
-    ).toBeEnabled();
+      screen.queryByRole("button", { name: "Move back to input" }),
+    ).toBeNull();
+  });
+
+  it("Given a message that can be delivered otherwise, When its mode icon and the send-now icon are clicked, Then the backend is asked for each and the bar follows the receipts", async () => {
+    queue();
+    useQueuedMessagesStore.getState().append(42, {
+      id: "q1",
+      text: "first",
+      cancellable: true,
+      canSendNow: true,
+      canSwitchMode: true,
+      nowKeepsCommands: true,
+      mode: "insert",
+      state: "waiting_step",
+    });
+    const receipt = {
+      sessionId: 42,
+      queued: true,
+      queuedId: "q1",
+      cancellable: true,
+      canSendNow: true,
+    };
+    appMocks.ChangeQueuedChatMessageMode.mockResolvedValueOnce({
+      ...receipt,
+      mode: "after_turn",
+      state: "after_turn",
+    });
+
+    render(<ChatPanel active sessionId={42} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /after the current step\. Click/ }),
+    );
+    const back = await screen.findByRole("button", {
+      name: /^Sent after it finishes\. Click/,
+    });
+    await waitFor(() => expect(back).toBeEnabled());
+
+    appMocks.ChangeQueuedChatMessageMode.mockResolvedValueOnce({
+      ...receipt,
+      mode: "now",
+      state: "waiting_step",
+      canSendNow: false,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Insert now" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Insert now" })).toBeNull(),
+    );
+
+    expect(
+      appMocks.ChangeQueuedChatMessageMode.mock.calls.map(([req]) => req.mode),
+    ).toEqual(["after_turn", "now"]);
   });
 
   it("Given a move-back is in flight, When the item is rendered, Then its buttons are disabled until the backend answers", async () => {
@@ -801,6 +863,7 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     await act(async () => answer({ removed: ["q1"] }));
     expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledWith(
       "first",
+      [],
     );
   });
 
@@ -855,11 +918,12 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     );
     expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledWith(
       "first\n\nsecond",
+      [],
     );
     expect(
       useQueuedMessagesStore.getState().queuedBySession.get(42)?.items ?? [],
     ).toEqual([]);
-    expect(useQueuedMessagesStore.getState().dropped).toBeNull();
+    expect(useQueuedMessagesStore.getState().droppedBySession.size).toBe(0);
   });
 });
 

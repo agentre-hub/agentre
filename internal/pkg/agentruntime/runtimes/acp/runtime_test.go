@@ -21,6 +21,9 @@ func TestACPCapabilities(t *testing.T) {
 	caps := r.Capabilities()
 
 	want := map[capability.Capability]bool{
+		capability.CapSteer:               true,
+		capability.CapCancelSteer:         true,
+		capability.CapDrainSteer:          true,
 		capability.CapAbort:               true,
 		capability.CapToolPermission:      true,
 		capability.CapReportContextWindow: true,
@@ -28,7 +31,7 @@ func TestACPCapabilities(t *testing.T) {
 		capability.CapMCPTools:            true,
 		capability.CapPluginSkillsMCP:     true,
 	}
-	assert.Equal(t, want, caps.Set, "declared caps must be exactly the six supported channels")
+	assert.Equal(t, want, caps.Set, "declared caps must be exactly the supported channels")
 	assert.Equal(t, capability.PluginSkillsRouteMCP, caps.PluginSkillsRoute())
 
 	// cap=true ↔ 接口实现。
@@ -36,13 +39,7 @@ func TestACPCapabilities(t *testing.T) {
 	var _ agentruntime.ToolPermissionSink = r
 
 	// cap=false ↔ 不实现对应接口(不写桩方法)。
-	_, ok := any(r).(agentruntime.Steerer)
-	assert.False(t, ok, "must not implement Steerer")
-	_, ok = any(r).(agentruntime.SteerCanceler)
-	assert.False(t, ok, "must not implement SteerCanceler")
-	_, ok = any(r).(agentruntime.SteerDrainer)
-	assert.False(t, ok, "must not implement SteerDrainer")
-	_, ok = any(r).(agentruntime.PermissionModeSetter)
+	_, ok := any(r).(agentruntime.PermissionModeSetter)
 	assert.False(t, ok, "must not implement PermissionModeSetter")
 	_, ok = any(r).(agentruntime.AskAnswerSink)
 	assert.False(t, ok, "must not implement AskAnswerSink")

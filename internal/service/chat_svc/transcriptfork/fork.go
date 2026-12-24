@@ -9,6 +9,7 @@ package transcriptfork
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -665,17 +667,25 @@ func BranchForkPoints(
 	// 自己起的一轮)不经过 user 消息,它的内容落在分叉点与下一条 user 的锚点之间 —— 从那个
 	// 锚点派生会把分叉点之后的这一轮带进分支。供应商切换 notice 这类旁白行是用户发起的
 	// (TurnTrigger 为空)、不进 CLI 会话,不算。
+	//
+	// 挨在一起的几条 user 消息合起来算一轮,锚点取其中第一个有的:前面没有锚点的是上一轮收尾时
+	// 才报告的插话(chat_svc.persistTrailingSteers),它们在 CLI 会话里属于上一轮。同理,末尾
+	// 那几条后面没有回复、自己也没有锚点的不算「之后的一轮」。
 	nextUserAnchor := make([]string, len(msgs))
 	usersAfter := make([]int, len(msgs))
 	autoTurnBeforeNextUser := make([]bool, len(msgs))
 	nextAnchor, users, autoTurn := "", 0, false
+	replied, counted := false, false
 	for i := len(msgs) - 1; i >= 0; i-- {
 		nextUserAnchor[i], usersAfter[i], autoTurnBeforeNextUser[i] = nextAnchor, users, autoTurn
 		switch {
-		case msgs[i].Role == "user":
-			nextAnchor, users, autoTurn = msgs[i].ForkAnchor, users+1, false
-		case msgs[i].TurnTrigger != "":
-			autoTurn = true
+		case msgs[i].Role != "user":
+			replied, counted = true, false
+			autoTurn = autoTurn || msgs[i].TurnTrigger != ""
+		case !counted && (replied || msgs[i].ForkAnchor != ""):
+			nextAnchor, users, autoTurn, counted = msgs[i].ForkAnchor, users+1, false, true
+		case counted && msgs[i].ForkAnchor != "":
+			nextAnchor = msgs[i].ForkAnchor
 		}
 	}
 	for i, m := range msgs {
@@ -683,6 +693,24 @@ func BranchForkPoints(
 			nextUserAnchor[i], usersAfter[i], autoTurnBeforeNextUser[i])
 	}
 	return points
+}
+
+// ReportedRows 交回 run(紧跟在某条回复之后、下一条回复之前的那几条 user 消息)里属于这条回复
+// 那一轮的:收尾时才报告的插话,分叉时跟着回复一起复制。last 为真时后面再没有回复。run 的正文
+// 要先补齐:后面还有回复、又都没记锚点时(codex 与内置后端),只认得出带注记的。
+func ReportedRows(run []*chat_entity.Message, last bool) []*chat_entity.Message {
+	if opener := slices.IndexFunc(run, func(m *chat_entity.Message) bool { return m.ForkAnchor != "" }); opener >= 0 {
+		return run[:opener]
+	}
+	if last {
+		return run
+	}
+	for i, m := range run {
+		if transcript.UserMessageSource(m.BlocksJSON).Note == "" {
+			return run[:i]
+		}
+	}
+	return run
 }
 
 // branchForkPointAt 是单条消息的判据。nextUserAnchor / usersAfter / autoTurnBeforeNextUser

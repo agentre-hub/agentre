@@ -53,7 +53,7 @@ type NotifierPort interface {
 // TranscriptPort 把这台机器上跑出来的转录落进库:与桌面端**同形**的消息行 + 块行
 // (决策 1 / 8)。同一段内容只有这一种存储形态。
 //
-// 三个方法就是一轮转录的三个时刻:
+// 几个方法就是一轮转录的几个时刻:
 //
 //   - StartTurn:起手。把发起这一轮的用户消息落成一条 user 消息行,并建一条空的
 //     assistant 消息行,两行一并交回来。会话身份仍是 conversation_id;它到本机数字
@@ -65,8 +65,8 @@ type NotifierPort interface {
 //     附件在后」,与桌面端本机发图那条路一字不差(chat_svc.userBlocksForSend)。
 //     此前这一格不存在,附件只到得了模型、进不了任何宿主的转录
 //     (spec 2026-09-07-host-transcript-user-input 决策 3)。
-//     source 是提交这一轮的对端身份,盖进用户那一行的第一个文本块 —— 与插话那一路
-//     (SegmentTurn)和桌面端做宿主时(chat_svc.persistPeerMessageSource)同一份代码、
+//     source 是提交这一轮的对端身份,盖进用户那一行的第一个文本块(没有文本时是第一张图)
+//     —— 与插话那一路(SegmentTurn)和桌面端做宿主时(chat_svc.steerUserMessage)同一份代码、
 //     同一个位置。它必须落在**这一行**上:发起方标识此前只骑在一条另发的预览帧上,
 //     而那条帧不进转录、也不参与补齐,于是转录里没人知道这句话是谁发的。
 //   - Checkpoint:轮内。每个 ToolResult(以及待决策的提出与作答等定稿时刻)之后一次,
@@ -76,6 +76,10 @@ type NotifierPort interface {
 //     后面接上每条插话的一行用户消息与一条空的新 assistant。桌面端做宿主时是同一个
 //     形状(chat_svc.persistConsumedSteers),两个宿主必须落下同一份转录
 //     (spec 2026-09-07-host-transcript-user-input 决策 1)。
+//   - PrecedeReply:轮中,而当前这条回复还没开口。在它这里断开只会留下一条空回复,所以插话排到它
+//     前面,它接着用。
+//   - AppendUserMessages:轮末。引擎到收口才报告的插话直接排在收口的回复之后:后面再没有
+//     内容,不为它们另开一条空回复(桌面端是 chat_svc.persistTrailingSteers)。
 //   - FinishTurn:收口。正文定稿 + 这一轮的模型 / 用量 / 计时 / 错误一起落库。
 //
 // 交回并在轮内一路带着的是**实体本身**,与桌面端 chat_svc 手里那条 assistantMsg 同形:
@@ -102,6 +106,11 @@ type TranscriptPort interface {
 	// 出现一条没有下文的用户消息。steers 为空时是 no-op。current 的块行只写 rows /
 	// truncateFrom(与 UpsertBlocks 同义,收尾那一发的增量写集合),不整条删了重插。
 	SegmentTurn(ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int, steers []agentruntime.ConsumedSteer) (users []*transcript_entity.Message, next *transcript_entity.Message, err error)
+	// PrecedeReply 把每条插话建成一行用户消息,排在还没开口的 reply 前面,一次事务。reply 连同已经
+	// 记在它上面的东西挪到末尾接着用(桌面端是 chat_svc.precedeReply)。
+	PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error)
+	// AppendUserMessages 在转录末尾依次给每条插话建一行用户消息并交回,一次事务。
+	AppendUserMessages(ctx context.Context, sessionID int64, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error)
 	// FinishTurn 收口 m:元数据整行写库,块行只写 rows / truncateFrom(与 UpsertBlocks 同义)。
 	FinishTurn(ctx context.Context, m *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int) error
 	// AllocateFrameSeqs 依次给这些帧位置取下一个号并落库,返回与 keys 一一对应的编号。

@@ -217,7 +217,6 @@
       "fork": "Fork failed: {{msg}}",
       "enqueue": "Failed to insert message: {{msg}}",
       "imageUnsupported": "The current engine does not support image input",
-      "imageWhileStreaming": "The current chat is running. Send images after this turn finishes.",
       "goal": "Goal operation failed: {{msg}}",
       "noActiveConversation": "No in-flight conversation",
       "noActiveTurnToStop": "No in-flight turn to stop",

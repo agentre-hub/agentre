@@ -34,6 +34,7 @@ type rpcEvent struct {
 	Attempt               int             `json:"attempt,omitempty"`
 	MaxAttempts           int             `json:"maxAttempts,omitempty"`
 	DelayMs               float64         `json:"delayMs,omitempty"`
+	Steering              []string        `json:"steering,omitempty"`
 }
 
 type assistantDelta struct {

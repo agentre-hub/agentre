@@ -5,13 +5,11 @@ import { splitErrorDetail } from "@/lib/error-detail";
 import type { useChatSession } from "@/hooks/use-chat-session";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 
+import type { DeliveryProfile } from "../capability/types";
 import {
-  isChatSteerNoActiveError,
   isChatStopNoActiveError,
   isExactCompactCommand,
-  isNothingToWithdrawError,
   isExactNewCommand,
   parseGoalCommand,
   type GoalCommand,
@@ -23,11 +21,21 @@ import {
   optimisticAssistantPlaceholder,
   optimisticUser,
 } from "./optimistic";
+import {
+  cancelSteers,
+  changeSteerMode,
+  noteStop,
+  submitSteer,
+  takeUndelivered,
+  withdrawToDraft,
+  type SteerQueuePorts,
+} from "./steer-queue-actions";
 
 import type { ChatComposerHandle, ChatComposerSubmit } from "../chat";
 
 import {
   CancelQueuedChatMessage,
+  ChangeQueuedChatMessageMode,
   ClearChatGoal,
   CompactChatSession,
   EnqueueChatMessage,
@@ -43,7 +51,9 @@ import { chat_svc } from "../../../../wailsjs/go/models";
 
 import {
   copyTextWithToast,
+  expectedSteerMode,
   type SendSurfaceReplyInput,
+  type SteerDeliveryMode,
 } from "@agentre-hub/agentre-ui";
 
 type ChatSession = ReturnType<typeof useChatSession>;
@@ -89,6 +99,10 @@ type UseChatActionsOptions = {
   activeBackendType: string;
   /** 当前 runtime 支持生成中插入消息（steer）。false 时不排队，提示等本轮结束。 */
   canSteer: boolean;
+  /** 最近一次知道的送达能力；null / 省略 = 还不知道。 */
+  delivery?: DeliveryProfile | null;
+  /** 当场重问一次送达能力，问不到时交回上一份。 */
+  loadDelivery?: () => Promise<DeliveryProfile | null>;
   isModeSwitchable: boolean;
   permissionModeValue: string;
   supportsImageInput: boolean;
@@ -136,7 +150,12 @@ type ChatActions = {
   stopping: boolean;
   doCancelQueued: (sid: number, queuedId: string) => Promise<void>;
   doWithdrawQueued: (sid: number, queuedId: string) => Promise<void>;
-  /** 处理「未送达」的排队消息：恢复为草稿（restore）或丢弃。 */
+  doChangeQueuedMode: (
+    sid: number,
+    queuedId: string,
+    mode: SteerDeliveryMode,
+  ) => Promise<void>;
+  /** 处理「未送达」的排队消息：恢复到输入框（restore）或丢弃。 */
   doSettleDropped: (restore: boolean) => Promise<void>;
   handleCopyLaunchCommand: (sid: number) => Promise<void>;
   handleComposerSubmit: (message: ChatComposerSubmit | string) => void;
@@ -166,6 +185,8 @@ function useChatActions({
   canStop = false,
   activeBackendType,
   canSteer,
+  delivery = null,
+  loadDelivery,
   isModeSwitchable,
   permissionModeValue,
   supportsImageInput,
@@ -194,7 +215,6 @@ function useChatActions({
   React.useEffect(() => {
     if (!canStop) setStoppingSessionId(null);
   }, [canStop]);
-  const settlingDroppedRef = React.useRef(false);
   const stopping =
     canStop && stoppingSessionId !== null && stoppingSessionId === sessionId;
 
@@ -486,125 +506,104 @@ function useChatActions({
     });
   }
 
-  // doEnqueue：streaming 中按回车走这里。把新消息推到当前 turn 的排队队列，
-  // 等 AI 跑到下一个安全点（claudecode PreToolUse hook / codex turn/steer RPC 即刻 /
-  // builtin cago safe-point）才注入。onNoActiveTurn 是这一轮恰好已经结束时改走的路。
+  // steerPorts 是一条本机会话的排队通道；enqueue 投递的内容由调用方给。
+  const steerPorts = (
+    sid: number,
+    message: Record<string, unknown> = {},
+  ): SteerQueuePorts => ({
+    enqueue: () =>
+      EnqueueChatMessage(
+        chat_svc.EnqueueRequest.createFrom({ sessionId: sid, ...message }),
+      ),
+    changeMode: (queuedId, mode) =>
+      ChangeQueuedChatMessageMode({ sessionId: sid, queuedId, mode }),
+    cancel: (queuedId) => CancelQueuedChatMessage({ sessionId: sid, queuedId }),
+    delivery: loadDelivery ?? (async () => delivery),
+  });
+
+  function notifyQueueError(
+    e: unknown,
+    key: "chatPanel.errors.enqueue" | "chatPanel.errors.cancelQueued",
+  ) {
+    const { msg, detail } = splitErrorDetail(e);
+    console.error("[chat] queued message request failed", e);
+    setNotice({ kind: "error", text: t(key, { msg }), detail });
+  }
+
+  // doEnqueue：streaming 中按回车走这里，消息按引擎默认的方式送达并进入排队条。
+  // onNoActiveTurn 是这一轮恰好已经正常结束时改走的路。
   async function doEnqueue(
     sid: number,
-    text: string,
+    { text, images = [] }: ChatComposerSubmit,
     onNoActiveTurn: () => Promise<void>,
   ) {
     try {
-      const resp = await EnqueueChatMessage(
-        chat_svc.EnqueueRequest.createFrom({ sessionId: sid, text }),
+      const delivered = await submitSteer(
+        sid,
+        steerPorts(sid, {
+          text,
+          ...(images.length > 0
+            ? {
+                images: images.map(({ name, dataUrl }) => ({ name, dataUrl })),
+              }
+            : {}),
+        }),
+        {
+          text,
+          images,
+          mode: expectedSteerMode(delivery, { text, images }),
+        },
       );
-      useQueuedMessagesStore.getState().append(sid, {
-        id: resp.queuedId,
-        text,
-        cancellable: resp.cancellable,
-      });
+      if (!delivered) await onNoActiveTurn();
     } catch (e: unknown) {
-      const { msg, detail } = splitErrorDetail(e);
-      if (isChatSteerNoActiveError(msg)) {
-        // turn 已结束（done/closed 事件即将到 / 已到），重新起一轮。
-        await onNoActiveTurn();
-        return;
-      }
-      console.error("[chat] enqueue failed", e);
-      // 提交时输入框已经清空，没排上就把文字还回去（接在此刻的草稿后面）。
-      composerRef.current?.appendDraft(text);
-      setNotice({
-        kind: "error",
-        text: t("chatPanel.errors.enqueue", { msg }),
-        detail,
-      });
+      // 提交时输入框已经清空，没排上就把内容还回去（接在此刻的草稿后面）。
+      composerRef.current?.appendDraft(text, images);
+      notifyQueueError(e, "chatPanel.errors.enqueue");
     }
   }
 
   async function doCancelQueued(sid: number, queuedId: string) {
     try {
-      const resp = await CancelQueuedChatMessage({ sessionId: sid, queuedId });
-      useQueuedMessagesStore.getState().consume(sid, resp.removed);
+      await cancelSteers(sid, steerPorts(sid), queuedId);
     } catch (e: unknown) {
-      const { msg, detail } = splitErrorDetail(e);
-      console.error("[chat] cancel queued failed", e);
-      setNotice({
-        kind: "error",
-        text: t("chatPanel.errors.cancelQueued", { msg }),
-        detail,
-      });
+      notifyQueueError(e, "chatPanel.errors.cancelQueued");
     }
   }
 
-  // doWithdrawQueued 把一条排队消息撤回到输入框。只有对端确认移除了**这一条**才把原文
-  // 接进输入框：它若在等应答时被 AI 取走，转录里已经有了，再回填就成了两份。
+  // doWithdrawQueued 把一条排队消息连图片撤回到输入框。
   async function doWithdrawQueued(sid: number, queuedId: string) {
-    const store = useQueuedMessagesStore.getState();
-    const item = store.queuedBySession
-      .get(sid)
-      ?.items.find((q) => q.id === queuedId);
-    if (!item) return;
-    store.setWithdrawing(sid, queuedId, true);
     try {
-      const resp = await CancelQueuedChatMessage({ sessionId: sid, queuedId });
-      const removed = resp.removed ?? [];
-      useQueuedMessagesStore.getState().consume(sid, removed);
-      if (removed.includes(queuedId)) {
-        composerRef.current?.appendDraft(item.text);
-      } else {
-        useQueuedMessagesStore.getState().setWithdrawing(sid, queuedId, false);
-      }
+      const draft = await withdrawToDraft(sid, steerPorts(sid), queuedId);
+      if (draft) composerRef.current?.appendDraft(draft.text, draft.images);
     } catch (e: unknown) {
-      useQueuedMessagesStore.getState().setWithdrawing(sid, queuedId, false);
-      const { msg, detail } = splitErrorDetail(e);
-      console.error("[chat] withdraw queued failed", e);
-      setNotice({
-        kind: "error",
-        text: t("chatPanel.errors.cancelQueued", { msg }),
-        detail,
-      });
+      notifyQueueError(e, "chatPanel.errors.cancelQueued");
     }
   }
 
-  // doSettleDropped 处理这条会话「未送达」的排队消息。后端可能还留着一份（例如一轮以
-  // 故障收场），不先撤掉，恢复重发会送两遍，丢弃之后还会送达。撤不成就留着横幅，让用户
-  // 稍后再试；撤回期间被 AI 取走的那几条由 consume 从横幅摘掉，不再恢复。
-  async function doSettleDropped(restore: boolean) {
-    const pending = useQueuedMessagesStore.getState().dropped;
-    if (
-      !pending ||
-      pending.sessionId !== sessionId ||
-      settlingDroppedRef.current
-    ) {
-      return;
-    }
-    settlingDroppedRef.current = true;
+  async function doChangeQueuedMode(
+    sid: number,
+    queuedId: string,
+    mode: SteerDeliveryMode,
+  ) {
     try {
-      for (const item of pending.items) {
-        try {
-          await CancelQueuedChatMessage({
-            sessionId: pending.sessionId,
-            queuedId: item.id,
-          });
-        } catch (e: unknown) {
-          const { msg, detail } = splitErrorDetail(e);
-          if (isNothingToWithdrawError(msg)) continue;
-          console.error("[chat] withdraw undelivered message failed", e);
-          setNotice({
-            kind: "error",
-            text: t("chatPanel.errors.cancelQueued", { msg }),
-            detail,
-          });
-          return;
-        }
+      await changeSteerMode(sid, steerPorts(sid), queuedId, mode);
+    } catch (e: unknown) {
+      notifyQueueError(e, "chatPanel.errors.enqueue");
+    }
+  }
+
+  // doSettleDropped 处理这条会话「未送达」的排队消息：恢复为草稿或丢弃。
+  async function doSettleDropped(restore: boolean) {
+    try {
+      const { text, images } = await takeUndelivered(
+        sessionId,
+        steerPorts(sessionId),
+      );
+      if (restore && (text || images.length > 0)) {
+        composerRef.current?.appendDraft(text, images);
       }
-      // at 认的是同一批：撤回期间可能又有另一批未送达的顶了上来。
-      const store = useQueuedMessagesStore.getState();
-      if (store.dropped?.at !== pending.at) return;
-      const draft = store.takeDroppedDraft();
-      if (restore && draft) composerRef.current?.appendDraft(draft);
-    } finally {
-      settlingDroppedRef.current = false;
+    } catch (e: unknown) {
+      notifyQueueError(e, "chatPanel.errors.cancelQueued");
     }
   }
 
@@ -614,6 +613,7 @@ function useChatActions({
   // 停止键自己先进 stopping（spinner + 禁用），回合结束或停止失败时才放开。
   async function doStop(sid: number) {
     setStoppingSessionId(sid);
+    noteStop(sid);
     try {
       await StopChatMessage({ sessionId: sid });
       // 「重启遗孤」会话(DB 卡在 running/waiting 但本地无活跃 stream):后端已把它
@@ -742,7 +742,7 @@ function useChatActions({
       }
       if (streaming && canSteer) {
         // 排到这一轮结束后单独压缩，排在它后面的等压缩完再发（顺序由后端保证）。
-        void doEnqueue(sessionId, text, () => doCompact(sessionId));
+        void doEnqueue(sessionId, { text }, () => doCompact(sessionId));
         return;
       }
       void doCompact(sessionId);
@@ -755,15 +755,8 @@ function useChatActions({
       return;
     }
     if (streaming && sessionId > 0) {
-      if (images.length > 0) {
-        setNotice({
-          kind: "error",
-          text: t("chatPanel.errors.imageWhileStreaming"),
-        });
-        return;
-      }
-      // runtime 不认 steer（Hermes 只声明 abort）时不能假装能插：
-      // 排进去也永远等不到安全点。提示用户等本轮结束再发。
+      // runtime 运行中收不了消息时不能假装收下：排进去也永远不会送达。提示用户等本轮
+      // 结束再发。
       if (!canSteer) {
         setNotice({
           kind: "info",
@@ -771,9 +764,8 @@ function useChatActions({
         });
         return;
       }
-      // streaming 中：按回车走 Enqueue，把消息排队等下一个安全点注入。
-      void doEnqueue(sessionId, text, () =>
-        doSend(sessionId, session?.agentId ?? 0, { text }),
+      void doEnqueue(sessionId, { text, images }, () =>
+        doSend(sessionId, session?.agentId ?? 0, { text, images }),
       );
       return;
     }
@@ -837,29 +829,19 @@ function useChatActions({
       if (!canSteer) {
         throw new Error(t("chatPanel.errors.steerUnsupported"));
       }
-      try {
-        const resp = await EnqueueChatMessage(
-          chat_svc.EnqueueRequest.createFrom({
-            sessionId: targetSessionId,
-            text,
-            surfaceReplies,
-          }),
-        );
-        useQueuedMessagesStore.getState().append(targetSessionId, {
-          id: resp.queuedId,
+      // 没送进去就抛错让页面恢复，不把它的文字留在「未送达」里。
+      const delivered = await submitSteer(
+        targetSessionId,
+        steerPorts(targetSessionId, { text, surfaceReplies }),
+        {
           text,
-          cancellable: resp.cancellable,
+          images: [],
+          mode: expectedSteerMode(delivery, { text }),
           surfaceReply: reply,
-        });
-        return;
-      } catch (e: unknown) {
-        const { msg } = splitErrorDetail(e);
-        if (isChatSteerNoActiveError(msg)) {
-          await sendDirect();
-          return;
-        }
-        throw e;
-      }
+        },
+        { keepUndelivered: false },
+      );
+      if (delivered) return;
     }
 
     await sendDirect();
@@ -872,6 +854,7 @@ function useChatActions({
     stopping,
     doCancelQueued,
     doWithdrawQueued,
+    doChangeQueuedMode,
     doSettleDropped,
     handleCopyLaunchCommand,
     handleComposerSubmit,

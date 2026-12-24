@@ -22,8 +22,15 @@ const gatewayCancelledStatus = "cancelled" //nolint:misspell // OpenClaw may emi
 
 type activeTurn struct {
 	runtime *Runtime
-	ctx     context.Context
-	client  *openclawgateway.Client
+	// link 是这一轮所在的连接,见 link.go。own 表示这一轮是网关为跑完的后台命令自己开的;
+	// owedBefore 是开轮时还欠着几个这样的 run;aside 是这一轮期间到的、属于它们的帧。
+	link       *link
+	own        bool
+	owedBefore int
+	aside      []openclawgateway.Event
+	asideRuns  map[string]bool
+	ctx        context.Context
+	client     *openclawgateway.Client
 
 	sessionID int64
 	// sessionKey 是本轮当前认定的会话 key:开轮时是我们请求的那个,认领到网关规范化
@@ -35,13 +42,7 @@ type activeTurn struct {
 	// subscribeMessages 记录本轮是否靠 sessions.messages.subscribe 收事件 ——
 	// 断线重连后订阅会丢,Ready 时必须补订。
 	subscribeMessages bool
-	// usageBaselineEndedAt 是开轮前会话记录的 endedAt:收轮补 usage 时要等它变大,
-	// 否则读到的还是上一轮的数字。
-	usageBaselineEndedAt int64
-	// usageBaselineKnown 表示开轮前读到了会话记录;读不到就认不出哪些数字是这一轮写的,
-	// 账本一笔不记。bookedRun 是记录里已经算过账(或开轮前就在)的那组数字。
-	usageBaselineKnown bool
-	bookedRun          usage.Tokens
+	row               rowBaseline
 	// historyMark 是开轮前历史的尾部,nil = 网关没有 chat.history 或没读到;spend 是这条会话
 	// 跨轮记着的东西,读到过一次历史之后一直在;rowRuns 是按会话行备下的主线账。
 	historyMark *historyMark
@@ -68,11 +69,30 @@ type activeTurn struct {
 	yieldedRuns map[string]struct{}
 
 	finishOnce sync.Once
-	abortMu    sync.Mutex
-	aborted    bool
-	// abortRequested 在 Abort 发完 chat.abort 后关闭:等待后续 run 期间没有终态帧
-	// 会来,consume 靠它收轮。
-	abortRequested chan struct{}
+	// aborted(用户停止)、stopSent(chat.abort 已下发)、closing(run 已结束、正在收场)
+	// 由 Runtime.mu 护着:收不收一条插话与这几格必须是同一次判定。
+	aborted  bool
+	stopSent bool
+	closing  bool
+	// stopped 在 chat.abort 下发后关闭:等待后续 run 期间没有终态帧会来,consume 靠它收轮。
+	stopped  chan struct{}
+	stopOnce sync.Once
+	preempt  *agentruntime.TurnPreempt
+
+	// viaChatSend 表示这一轮是用 chat.send 开的,见 agentMethodProfile。
+	viaChatSend bool
+	// steerMu 让对网关里插话的操作(插入、撤回、停止、收场)逐个进行,跨 RPC 持有;先于
+	// Runtime.mu 加锁。
+	steerMu sync.Mutex
+	// inserted 按 runId 记着交给网关的插话,promoted 是其中被改成「立即」的编号;由
+	// Runtime.mu 护着。
+	inserted map[string]*insertedSteer
+	promoted []string
+	// backlog 是找插话回执时提前读出来、还没处理的帧;只在 consume 的 goroutine 上用。
+	backlog []openclawgateway.Event
+	// blind 表示当前 run 的结束是断线重连之后才得知的;只在 consume 的 goroutine 上用。
+	blind bool
+
 	// turnToken 本轮的身份 token(创建时一次性赋值,发布进 r.active 后只读,Abort 比对用)。
 	turnToken uint64
 
@@ -103,18 +123,21 @@ func (a *activeTurn) consume() {
 	for _, record := range a.initialApprovals {
 		a.handleApprovalRequested(record)
 	}
-	abortRequested := a.abortRequested
+	stopped := a.stopped
 	for {
+		for len(a.backlog) > 0 && !a.finished() {
+			event := a.backlog[0]
+			a.backlog = a.backlog[1:]
+			a.consumeEvent(event)
+		}
+		if a.finished() {
+			return
+		}
 		select {
 		case event := <-a.client.Events():
-			// run 内的 seq 缺口只关乎这条帧所属的 run;它若刚让出,缺口已无意义,
-			// 后续 run 会自己带首帧出现 —— 不能当作丢了后续 run 的帧。
-			if a.handleGatewayEvent(event) {
-				if _, awaiting := a.currentRun(); !awaiting {
-					a.reconcile(reconcileSeqGap)
-				}
-			}
+			a.consumeEvent(event)
 		case <-a.client.Gaps():
+			a.framesLost()
 			a.reconcileApprovals()
 			a.reconcileQuestions()
 			a.reconcile(reconcileFramesLost)
@@ -122,8 +145,10 @@ func (a *activeTurn) consume() {
 			// 重连给的是新连接自己的 hello:老网关重连到新网关(或反过来)理论上可能
 			// 发生,plugin/system-agent 对账是否可问要按这条新 hello 重新判断,不能
 			// 沿用开轮时那条。
+			a.link.hello = hello
 			a.applyApprovalFeatures(hello)
 			a.resubscribe()
+			a.framesLost()
 			a.reconcileApprovals()
 			a.reconcileQuestions()
 			a.reconcile(reconcileFramesLost)
@@ -131,52 +156,65 @@ func (a *activeTurn) consume() {
 			_ = err
 			// A transport error is not terminal. Client reconnects; Ready then
 			// triggers agent.wait. Never resubmit the user message here.
-		case <-abortRequested:
-			abortRequested = nil
+		case <-stopped:
+			stopped = nil
 			if _, awaiting := a.currentRun(); awaiting {
 				a.finish(agentruntime.ErrAborted)
 			}
 		case <-a.ctx.Done():
-			a.abortMu.Lock()
-			aborted := a.aborted
-			a.abortMu.Unlock()
-			if aborted {
-				a.finish(agentruntime.ErrAborted)
-			} else {
-				a.finish(a.ctx.Err())
-			}
-			return
-		}
-		if a.finished() {
+			a.finishCanceled()
 			return
 		}
 	}
 }
 
+// framesLost 记下这段时间可能丢过帧,后台命令的变化也在其中:轮次结束后再对账。
+func (a *activeTurn) framesLost() {
+	a.link.lossy = true
+	a.link.recount()
+}
+
+func (a *activeTurn) consumeEvent(event openclawgateway.Event) {
+	if a.setAside(event) {
+		return
+	}
+	a.link.observe(event)
+	// run 内的 seq 缺口只关乎这条帧所属的 run;它若刚让出,缺口已无意义,
+	// 后续 run 会自己带首帧出现 —— 不能当作丢了后续 run 的帧。
+	if a.handleGatewayEvent(event) {
+		if _, awaiting := a.currentRun(); !awaiting {
+			a.reconcile(reconcileSeqGap)
+		}
+	}
+}
+
+// finishCanceled 收掉被宿主取消的一轮。桌面端的停止先取消 context 再调 Abort,后者可能赶不上
+// 这一轮,所以网关那边由这里负责停。
+func (a *activeTurn) finishCanceled() {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), gatewayStopTimeout)
+	defer cancel()
+	if err := a.stopGateway(ctx); err != nil {
+		logger.Ctx(a.ctx).Warn("openclaw.activeTurn.finishCanceled: gateway stop failed",
+			zap.Int64("sessionId", a.sessionID), zap.Error(err))
+	}
+	a.runtime.mu.RLock()
+	aborted := a.aborted
+	a.runtime.mu.RUnlock()
+	if aborted {
+		a.finish(agentruntime.ErrAborted)
+	} else {
+		a.finish(a.ctx.Err())
+	}
+}
+
+// abort 应用户的停止停下这一轮(aborted 已由 Runtime.Abort 置上);网关手里没读到的插话一并
+// 清掉。重复调用只下发一次。
 func (a *activeTurn) abort(ctx context.Context) error {
-	a.abortMu.Lock()
-	if a.aborted {
-		a.abortMu.Unlock()
-		return nil
+	defer a.signalStopped()
+	if err := a.stopGateway(ctx); err != nil && !errors.Is(err, agentruntime.ErrNoActiveTurn) {
+		return err
 	}
-	a.aborted = true
-	a.abortMu.Unlock()
-	defer close(a.abortRequested)
-	var response struct {
-		OK      bool `json:"ok"`
-		Aborted bool `json:"aborted"`
-	}
-	params := map[string]any{"sessionKey": a.sessionKey}
-	// 等待后续 run 期间没有可指名的 run:不带 runId,让网关中止该会话此刻在跑的一切
-	// (包括我们还没看到首帧的后续 run)。
-	if runID, awaiting := a.currentRun(); !awaiting {
-		params["runId"] = runID
-	}
-	if a.agentID != "" {
-		// 还没认领到规范化 key 时,agentId 让网关自己把 key 解析到正确的会话。
-		params["agentId"] = a.agentID
-	}
-	return a.client.Call(ctx, "chat.abort", params, &response)
+	return nil
 }
 
 // currentRun 返回本轮当前跟踪的 run,以及是否正处于「已让出、后续 run 未出现」。
@@ -184,6 +222,23 @@ func (a *activeTurn) currentRun() (runID string, awaitingFollowUp bool) {
 	a.runMu.Lock()
 	defer a.runMu.Unlock()
 	return a.runID, a.awaitingFollowUp
+}
+
+// runs 列出属于这一轮的 run:当前的、让出过的、插话的。
+func (a *activeTurn) runs() map[string]bool {
+	runs := map[string]bool{}
+	a.runMu.Lock()
+	runs[a.runID] = true
+	for runID := range a.yieldedRuns {
+		runs[runID] = true
+	}
+	a.runMu.Unlock()
+	a.runtime.mu.RLock()
+	defer a.runtime.mu.RUnlock()
+	for runID := range a.inserted {
+		runs[runID] = true
+	}
+	return runs
 }
 
 // acceptRun 判断一条已确认属于本会话的帧是否属于本轮当前的 run。让出后第一条
@@ -232,13 +287,13 @@ func (a *activeTurn) yieldRun() {
 	a.awaitingFollowUp = true
 	a.yieldedRuns[a.runID] = struct{}{}
 	a.runMu.Unlock()
-	a.abortMu.Lock()
-	aborted := a.aborted
-	a.abortMu.Unlock()
-	if aborted {
-		// 用户已点停止,当前 run 却以让出而非中止收尾:没有别的终态会来了。
+	if a.stopping() {
+		// 已经要求停下,当前 run 却以让出而非中止收尾:没有别的终态会来了。
 		a.finish(agentruntime.ErrAborted)
+		return
 	}
+	// 让出的 run 不会再读插话;放回队里等这一轮真正结束。
+	a.reclaimInserted(a.ctx, a.blind, agentruntime.SteerNoteUnconfirmed)
 }
 
 // finishFollowUpUnconfirmed 在让出后丢了帧(断线 / 序号缺口)时收轮:后续 run
@@ -290,6 +345,8 @@ func (a *activeTurn) reconcile(cause reconcileCause) {
 	if err != nil {
 		return
 	}
+	a.blind = cause == reconcileFramesLost
+	defer func() { a.blind = false }()
 	switch strings.ToLower(strings.TrimSpace(response.Status)) {
 	case "ok", "completed", "done":
 		if response.Yielded {
@@ -324,21 +381,23 @@ func (a *activeTurn) emit(event agentruntime.Event) bool {
 
 func (a *activeTurn) finish(stopErr error) {
 	a.finishOnce.Do(func() {
+		a.runtime.beginClose(a)
+		a.settleInserted(stopErr)
 		a.expirePendingApprovals()
 		a.expirePendingQuestions()
-		a.settleUsage()
+		record := a.settleUsage()
+		a.link.ended(a, record, errors.Is(stopErr, agentruntime.ErrAborted) || a.stopping())
 		a.result.StopErr = stopErr
+		a.runtime.closeTurn(a)
 		switch {
-		case stopErr == nil:
+		case a.result.StopErr == nil:
 			a.emit(agentruntime.Done{})
-		case errors.Is(stopErr, agentruntime.ErrAborted):
+		case errors.Is(a.result.StopErr, agentruntime.ErrAborted):
 			a.emit(agentruntime.Done{})
 		default:
-			a.emit(agentruntime.ErrorEvent{Err: stopErr})
+			a.emit(agentruntime.ErrorEvent{Err: a.result.StopErr})
 		}
-		a.runtime.unregister(a)
 		close(a.out)
-		a.client.Close()
 	})
 }
 
@@ -397,9 +456,14 @@ func (a *activeTurn) adoptSessionKey(key string) {
 	if !a.isOwnCanonicalKey(key) {
 		return
 	}
+	a.runMu.Lock()
 	a.sessionKey = key
+	a.runMu.Unlock()
 	a.sessionKeyCanonical = true
 	a.result.ProviderSessionID = key
+	if a.link != nil {
+		a.link.sessionKey, a.link.keyCanonical = key, true
+	}
 }
 
 // applyApprovalFeatures 按(重)连时那条 hello 更新 plugin/system-agent 审批与提问对账是否可问。

@@ -53,11 +53,16 @@ func TestStampUserMessageSource(t *testing.T) {
 			reason: "来源是整条消息的属性,盖在文本块上;附件块一个字节都不该动",
 		},
 		{
-			name:   "一个文本块都没有:原样交回",
+			name:   "只有图片:盖在第一张图上",
 			in:     `[{"type":"image","data":{"media_type":"image/png","source":{"inline":"UE5H"}}}]`,
 			device: "sha256:peer", who: "test-mac",
-			want:   `[{"type":"image","data":{"media_type":"image/png","source":{"inline":"UE5H"}}}]`,
-			reason: "没有可盖的地方时不得凭空造一个块",
+			want: `[{"type":"image","data":{"media_type":"image/png","source":{"inline":"UE5H"},` +
+				`"sourceDevice":"sha256:peer","sourceDeviceName":"test-mac"}}]`,
+		},
+		{
+			name: "没有可盖的块:原样交回", in: `[]`, device: "sha256:peer", who: "test-mac",
+			want:   `[]`,
+			reason: "不得凭空造一个块",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,4 +119,28 @@ func TestStampUserMessageOrigin(t *testing.T) {
 	stamped, err := transcript.StampUserMessageOrigin(plain, origin)
 	require.NoError(t, err)
 	assert.Contains(t, stamped, `"origin":{"kind":"plugin","name":"Telegram","person":"Alice"}`)
+}
+
+// Given 两台宿主各自落下一条带注记的插话（有文字的、只有图片的），When 再读回来，
+// Then 来源、注记、卡片回话原样都在；确认读到的那条一个字节都不多。
+func TestStampUserMessage_RoundTrips(t *testing.T) {
+	const (
+		text  = `[{"type":"text","data":{"text":"look"}},{"type":"image","data":{"media_type":"image/png","source":{"inline":"UE5H"}}}]`
+		image = `[{"type":"image","data":{"media_type":"image/png","source":{"inline":"UE5H"}}},{"type":"image","data":{"media_type":"image/png","source":{"inline":"UE5I"}}}]`
+	)
+	source := transcript.UserSource{
+		Device: "sha256:peer", Name: "iPhone", Note: agentruntime.SteerNoteSentBeforeStop,
+		Origin: &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram"},
+	}
+	for _, plain := range []string{text, image} {
+		stamped, err := transcript.StampUserMessage(plain, source)
+		require.NoError(t, err)
+		assert.Contains(t, stamped, `"note":"sent_before_stop"`)
+		assert.Equal(t, source, transcript.UserMessageSource(stamped))
+
+		unchanged, err := transcript.StampUserMessage(plain, transcript.UserSource{})
+		require.NoError(t, err)
+		assert.Equal(t, plain, unchanged)
+		assert.Zero(t, transcript.UserMessageSource(unchanged))
+	}
 }

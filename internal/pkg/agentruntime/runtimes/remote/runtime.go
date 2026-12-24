@@ -108,9 +108,7 @@ func (r *Runtime) dispatchProtobufNotification(ctx context.Context, message *age
 //   - Prefetch(ctx, backendType) 主动拉一次 daemon 的 capability 矩阵缓存到本地,
 //     之后 Capabilities() 同步返(chat_svc UI gating 依赖它是同步的)
 type Runtime struct {
-	// cancellableSteers 是 agentred 说还撤得掉、宿主还没来问的插话编号(见 SteerCancellable)。
-	cancellableSteers sync.Map
-	client            client.ProtobufConnection
+	client client.ProtobufConnection
 
 	// cliModels 是本端对各远端会话 CLI 模型的记账（见 cli_model_state.go），只描述这条
 	// 会话交给执行端的选择与执行端上报的模型，不是设备目录的默认解析。
@@ -121,6 +119,10 @@ type Runtime struct {
 	sessions        map[int64]*remoteSession
 	generationGates map[int64]*generationGate
 	caps            map[engine_profile_entity.BackendType]capability.Capabilities
+	// delivery / sessionDelivery 是执行端答过的送达方式:按后端(随 caps 一起取)与按会话
+	// (见 SessionDeliveryProfile)。
+	delivery        map[engine_profile_entity.BackendType]agentruntime.DeliveryProfile
+	sessionDelivery map[int64]agentruntime.DeliveryProfile
 	// autoSessions 是「自主续轮」(AutonomousTurnSource)的会话级镜像,**独立于**
 	// per-Run 的 sessions(后者在 runResultDone 时删除,而自主续轮发生在 Run 收尾
 	// *之后*)。按 sessionID 持久(跨 turn / 子进程 evict 复用),conn close 时统一拆。
@@ -231,6 +233,8 @@ func New(c client.ProtobufConnection, opts ...Option) *Runtime {
 		sessions:        map[int64]*remoteSession{},
 		generationGates: map[int64]*generationGate{},
 		caps:            map[engine_profile_entity.BackendType]capability.Capabilities{},
+		delivery:        map[engine_profile_entity.BackendType]agentruntime.DeliveryProfile{},
+		sessionDelivery: map[int64]agentruntime.DeliveryProfile{},
 		autoSessions:    map[int64]*autoSession{},
 		sessionState:    map[int64]*sessionSync{},
 		origins:         map[string]devicefp.Initiator{},
@@ -342,6 +346,7 @@ func (r *Runtime) Prefetch(ctx context.Context, bt engine_profile_entity.Backend
 	}
 	r.mu.Lock()
 	r.caps[bt] = caps
+	r.delivery[bt] = protowire.DeliveryProfileFromProto(res.GetDelivery())
 	r.mu.Unlock()
 	return nil
 }
@@ -1055,7 +1060,7 @@ func (r *Runtime) handleRunResultDone(ctx context.Context, params any) (any, err
 		// provider.Usage 没 JSON tag,wire 端用 UsageWire 中转,这里 1:1 拷回。
 		sess.result.Usage = usageFromWire(frame.Usage)
 	}
-	sess.result.StopErr = stopErrFromFrame(*frame)
+	sess.result.StopErr, sess.result.Preempted = stopErrFromFrame(*frame), frame.Preempted
 	r.noteCLIModelResult(sid, frame.Model, sess.result.StopErr)
 	if !sess.closed {
 		sess.closed = true
@@ -1082,36 +1087,83 @@ func stopErrFromFrame(f wire.RunResultDoneFrame) error {
 
 // ── control RPCs ────────────────────────────────────────────────────────────
 
-func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
-	return r.SteerWithSurfaceReplies(ctx, sessionID, queuedID, text, nil)
+// Steer 把消息原样交给执行端:收不收、实际采用哪种方式都由那边在跑的 runtime 说了算。
+func (r *Runtime) Steer(ctx context.Context, sessionID int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	params := wire.SteerParams{QueuedID: req.QueuedID, Text: req.Text, SurfaceReplies: req.SurfaceReplies, Mode: req.Mode}
+	if len(req.Blocks) > 0 {
+		stored, err := blocks.EncodeAll(req.Blocks)
+		if err != nil {
+			return agentruntime.SteerReceipt{}, fmt.Errorf("encode steer blocks: %w", err)
+		}
+		params.UserBlocks = stored
+	}
+	return r.callSteer(ctx, sessionID, params)
 }
 
-func (r *Runtime) SteerWithSurfaceReplies(ctx context.Context, sessionID int64, queuedID, text string, replies []agentruntime.SurfaceReply) error {
+// ChangeSteerMode 实现 agentruntime.SteerModeChanger。
+func (r *Runtime) ChangeSteerMode(ctx context.Context, sessionID int64, queuedID string, mode agentruntime.DeliveryMode) (agentruntime.SteerReceipt, error) {
+	return r.callSteer(ctx, sessionID, wire.SteerParams{QueuedID: queuedID, Mode: mode, ChangeMode: true})
+}
+
+func (r *Runtime) callSteer(ctx context.Context, sessionID int64, params wire.SteerParams) (agentruntime.SteerReceipt, error) {
 	if !r.hasSession(sessionID) {
-		return agentruntime.ErrNoActiveTurn
+		return agentruntime.SteerReceipt{}, agentruntime.ErrNoActiveTurn
 	}
-	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, &agentrewire.RuntimeSteerRequest{
-		ConversationId:  r.conversationID(sessionID),
-		PeerFingerprint: string(r.originFor(sessionID)),
-		QueuedId:        queuedID,
-		Text:            text,
-		SurfaceReplies:  protowire.SurfaceRepliesToProto(replies),
+	params.ConversationID, params.PeerFingerprint = r.conversationID(sessionID), r.originFor(sessionID)
+	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, protowire.SteerParamsToProto(params))
+	if err != nil {
+		return agentruntime.SteerReceipt{}, err
+	}
+	result := protowire.SteerResultFromProto(res)
+	return agentruntime.SteerReceipt{Mode: result.Mode, State: result.State, Cancellable: result.Cancellable, CanSendNow: result.CanSendNow}, nil
+}
+
+// SessionDeliveryProfile 向执行端问这条会话的 DeliveryProfile,并记下供 DeliveryProfile 同步返。
+// 问不到时交回手上已有的那份,与错误一起。它带 ctx、会失败,理由同 PendingWaiters。
+func (r *Runtime) SessionDeliveryProfile(ctx context.Context, sessionID int64, bt engine_profile_entity.BackendType) (agentruntime.DeliveryProfile, error) {
+	res, err := callSentinel(ctx, r, wirecall.RuntimeCapabilities, &agentrewire.RuntimeCapabilitiesRequest{
+		BackendType: string(bt), ConversationId: r.conversationID(sessionID),
 	})
-	if err == nil && res.GetCancellable() {
-		r.cancellableSteers.Store(queuedID, struct{}{})
+	if err != nil {
+		return r.lastDeliveryProfile(sessionID, bt), err
 	}
-	return err
+	profile := protowire.DeliveryProfileFromProto(res.GetDelivery())
+	r.mu.Lock()
+	r.sessionDelivery[sessionID] = profile
+	r.mu.Unlock()
+	return profile, nil
 }
 
-// SteerCancellable 实现 agentruntime.SteerCancelProber:照 agentred 在插话应答里对这一条
-// 的说法答。宿主入队后紧接着问一次,答完即忘,不攒着。
-func (r *Runtime) SteerCancellable(_ int64, queuedID string) bool {
-	_, ok := r.cancellableSteers.LoadAndDelete(queuedID)
-	return ok
+// DeliveryProfile 实现 agentruntime.DeliveryProfiler,不拨号。认不出会话的后端时按 claudecode 答
+// (同 defaultCapsBeforePrefetch)。
+func (r *Runtime) DeliveryProfile(sessionID int64) agentruntime.DeliveryProfile {
+	backendType := engine_profile_entity.TypeClaudeCode
+	r.mu.RLock()
+	if sess := r.sessions[sessionID]; sess != nil && sess.backendType != "" {
+		backendType = sess.backendType
+	}
+	r.mu.RUnlock()
+	return r.lastDeliveryProfile(sessionID, backendType)
 }
 
+// lastDeliveryProfile 是执行端最近一次对这条会话的答法;没问过时是它对这个后端的通常答法,
+// 连那也没问过时按本机登记的同一个后端:两端协议版本相同,答法来自同一份代码。
+func (r *Runtime) lastDeliveryProfile(sessionID int64, bt engine_profile_entity.BackendType) agentruntime.DeliveryProfile {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if profile, ok := r.sessionDelivery[sessionID]; ok {
+		return profile
+	}
+	if profile, ok := r.delivery[bt]; ok {
+		return profile
+	}
+	return agentruntime.DeliveryProfileOf(agentruntime.RuntimeFor(bt), 0)
+}
+
+// CancelSteer 不看本机是否还登记着这条会话的轮次(同 StopBackgroundTask):队列在 agentred 上,断开
+// 之后那边的一轮可能还在跑,还排着没有只有它知道。
 func (r *Runtime) CancelSteer(ctx context.Context, sessionID int64, queuedID string) ([]string, error) {
-	if !r.hasSession(sessionID) {
+	if r.conversationID(sessionID) == "" {
 		return nil, agentruntime.ErrNoActiveTurn
 	}
 	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeCancelSteer, wire.MethodCancelSteer, &agentrewire.RuntimeCancelSteerRequest{ConversationId: r.conversationID(sessionID), PeerFingerprint: string(r.originFor(sessionID)), QueuedId: queuedID})

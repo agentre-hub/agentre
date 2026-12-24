@@ -86,8 +86,11 @@ final class GoldenVectorTests: XCTestCase {
         try checkRuntimeRunRequestFresh()
         try checkRuntimeRunResponse()
         try checkRunResultDoneNotification()
+        try checkRuntimeSteer()
+        try checkRuntimeCapabilitiesResponse()
         try checkRuntimeEventTextDelta()
         try checkRuntimeEventPreview()
+        try checkRuntimeEventSteerConsumed()
         try checkRuntimeEventUsageRecorded()
         try checkRuntimeEventUnsetOneof()
         try checkRpcNotificationAutonomousTurnStarted()
@@ -293,6 +296,44 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual($0.usage.cachedTokens, 5)
             XCTAssertEqual($0.usage.cacheCreationTokens, 2)
             XCTAssertEqual($0.usage.totalTokens, 155)
+            XCTAssertTrue($0.preempted)
+        }
+    }
+
+    private func checkRuntimeSteer() throws {
+        try roundTrip("runtime-steer-request", Agentre_Wire_RuntimeSteerRequest.self) {
+            XCTAssertEqual($0.conversationID, "00000000-0000-7000-8000-000000000042")
+            XCTAssertEqual($0.peerFingerprint, "fp-desktop")
+            XCTAssertEqual($0.queuedID, "q-1")
+            XCTAssertEqual($0.text, "看这张图")
+            XCTAssertEqual($0.mode, "now")
+            XCTAssertFalse($0.changeMode)
+            XCTAssertEqual($0.userBlocks.count, 1)
+            XCTAssertEqual($0.userBlocks[0].type, "image")
+        }
+        try roundTrip("runtime-steer-request-change-mode", Agentre_Wire_RuntimeSteerRequest.self) {
+            XCTAssertTrue($0.changeMode)
+            XCTAssertEqual($0.queuedID, "q-1")
+            XCTAssertEqual($0.mode, "after_turn")
+        }
+        try roundTrip("runtime-steer-response", Agentre_Wire_RuntimeSteerResponse.self) {
+            XCTAssertEqual($0.queuedID, "q-1")
+            XCTAssertEqual($0.mode, "insert")
+            XCTAssertEqual($0.state, "waiting_step")
+            XCTAssertTrue($0.cancellable)
+            XCTAssertTrue($0.canSendNow)
+        }
+    }
+
+    private func checkRuntimeCapabilitiesResponse() throws {
+        try roundTrip("runtime-capabilities-response", Agentre_Wire_RuntimeCapabilitiesResponse.self) {
+            XCTAssertEqual($0.capabilities.count, 1)
+            XCTAssertEqual($0.capabilities[0].name, "image_input")
+            XCTAssertEqual($0.delivery.modes, ["insert", "after_turn", "now"])
+            XCTAssertTrue($0.delivery.nowKeepsCommands)
+            XCTAssertTrue($0.delivery.withdrawInserted)
+            XCTAssertTrue($0.delivery.receipts)
+            XCTAssertTrue($0.delivery.imagesMidTurn)
         }
     }
 
@@ -319,6 +360,24 @@ final class GoldenVectorTests: XCTestCase {
                 return XCTFail("应是 thinkingDelta,实得 \(String(describing: $0.event))")
             }
             XCTAssertEqual(delta.text, "让我想想")
+        }
+    }
+
+    private func checkRuntimeEventSteerConsumed() throws {
+        try roundTrip("runtime-event-steer-consumed", Agentre_Wire_RuntimeEventNotification.self) {
+            guard case .steerConsumed(let consumed)? = $0.event else {
+                return XCTFail("应是 steerConsumed,实得 \(String(describing: $0.event))")
+            }
+            XCTAssertEqual(consumed.steers.count, 1)
+            let steer = consumed.steers[0]
+            XCTAssertEqual(steer.queuedID, "q-1")
+            XCTAssertEqual(steer.text, "看这张图")
+            XCTAssertEqual(steer.sourcePeer, "fp-web-1")
+            XCTAssertEqual(steer.sourceName, "Chrome · macOS")
+            XCTAssertEqual(steer.note, "unconfirmed")
+            XCTAssertEqual(steer.images.count, 1)
+            XCTAssertEqual(steer.images[0].mediaType, "image/png")
+            XCTAssertEqual(Array(steer.images[0].source.inline), [0x89, 0x50, 0x00, 0xFF])
         }
     }
 
@@ -367,6 +426,9 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual(started.seq, 13)
             XCTAssertEqual(started.trigger, "auto")
             XCTAssertEqual(started.turnToken, 9)
+            XCTAssertEqual(started.queued.count, 1)
+            XCTAssertEqual(started.queued[0].queuedID, "q-2")
+            XCTAssertEqual(started.queued[0].text, "跑完再说")
         }
     }
 

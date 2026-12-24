@@ -85,4 +85,27 @@ describe("PlanCard 提交失败", () => {
     expect(fact.hasAttribute("title")).toBe(false);
     expect(screen.queryByText("Submit failed")).toBeNull();
   });
+
+  it("Given the approval has expired, or expires on a late click, Then the card says so and offers no action", async () => {
+    const expired = planBlock();
+    Object.assign(expired.canonical!.planApprove!, {
+      resolved: true,
+      expired: true,
+    });
+    const { unmount } = renderCard(
+      <PlanCard toolBlock={expired} sessionId={3} />,
+    );
+    expect(screen.getByText("Plan approval no longer valid")).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    unmount();
+
+    resolvePlanAction.mockRejectedValueOnce(
+      new Error("agentruntime: no waiting request for requestID"),
+    );
+    renderCard(<PlanCard toolBlock={planBlock()} sessionId={3} />);
+    fireEvent.click(approveButton());
+    await screen.findByText("Plan approval no longer valid");
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(screen.queryByText("Couldn't submit the plan action")).toBeNull();
+  });
 });

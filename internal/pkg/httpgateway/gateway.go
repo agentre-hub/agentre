@@ -5,7 +5,6 @@ package httpgateway
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -16,9 +15,9 @@ import (
 	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
-	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/claudecodehook"
 )
 
 // stateRunning / stateStopped Gateway 当前生命周期阶段。
@@ -45,7 +44,6 @@ type Gateway struct {
 	mux       *http.ServeMux
 	tokens    *TokenRegistry
 	forwarder *Forwarder
-	steer     *SteerInbox
 	hookLocs  *HookLocations
 
 	mcpMu sync.RWMutex
@@ -64,7 +62,6 @@ func New(host string, port int, lookup ProviderLookup) *Gateway {
 		port:     port,
 		state:    stateStopped,
 		tokens:   NewTokenRegistry(),
-		steer:    NewSteerInbox(),
 		hookLocs: NewHookLocations(),
 		mcps:     make(map[string]http.Handler),
 	}
@@ -73,7 +70,7 @@ func New(host string, port int, lookup ProviderLookup) *Gateway {
 	return g
 }
 
-// buildMux 把三条 LLM 路由、Steer 入箱路由与 /mcp/* 挂上。
+// buildMux 把三条 LLM 路由、hook 上报路由与 /mcp/* 挂上。
 func (g *Gateway) buildMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc(RouteAnthropic, g.forwarder.AnthropicHandler())
@@ -260,24 +257,19 @@ func (g *Gateway) URL() string {
 	return g.actualURL
 }
 
-// Steer returns the in-process Steer message inbox. agentruntime pushes into
-// it; the /hook/v1/inbox handler drains on hook GET.
-func (g *Gateway) Steer() *SteerInbox { return g.steer }
-
 // HookLocations returns the book of per-tool directories the PostToolUse hook
 // reports on /hook/v1/inbox; the claudecode runtime takes from it.
 func (g *Gateway) HookLocations() *HookLocations { return g.hookLocs }
 
-// serveHookInbox is the GET /hook/v1/inbox?session_id=<uuid> handler that the
-// agrctl claudecode hook subcommand calls. Returns the pending Steer message
-// queue for the given uuid (and clears it). Token-guarded by the same
-// TokenRegistry that LLM forwarding uses, so any token issued for the
-// active backend is sufficient.
+// serveHookInbox is the GET /hook/v1/inbox handler that the agrctl claudecode
+// hook subcommand calls after every tool. It records where the tool left the AI
+// (tool_use_id + cwd, plus agent_id when a subagent ran the tool) in
+// HookLocations. Token-guarded by the same TokenRegistry that LLM forwarding
+// uses, so any token issued for the active backend is sufficient.
 //
-// The hook also reports where the tool left the AI: tool_use_id + cwd (+ agent_id
-// when a subagent ran the tool) are recorded in HookLocations. A request carrying
-// agent_id is a location report only — it never drains, so the main
-// conversation's steer is not injected into a subagent.
+// The path and the answer keep the shape an already installed agrctl knows: it
+// used to fetch queued user messages here, and injects whatever the answer
+// lists. The CLI queues those itself now, so the list is always empty.
 func (g *Gateway) serveHookInbox(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -289,43 +281,20 @@ func (g *Gateway) serveHookInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := g.tokens.Resolve(tok); !ok {
-		// 诊断 steer "等整轮才发出去": hook 子进程拿到的 token 没解出来,drain 永远
-		// 拉不到消息 —— 只能等 turn 末 DrainPending。开 debug 日志看这条是否出现。
 		logger.Ctx(r.Context()).Debug("httpgateway.serveHookInbox: invalid token (hook reached gateway but auth failed)")
 		http.Error(w, "invalid token", http.StatusUnauthorized)
 		return
 	}
-	sid := r.URL.Query().Get("session_id")
+	q := r.URL.Query()
+	sid := strings.TrimPrefix(q.Get("session_id"), claudecodehook.LocationSessionPrefix)
 	if sid == "" {
 		logger.Ctx(r.Context()).Debug("httpgateway.serveHookInbox: missing session_id")
 		http.Error(w, "missing session_id", http.StatusBadRequest)
 		return
 	}
-	q := r.URL.Query()
-	agentID := q.Get("agent_id")
-	g.hookLocs.Record(sid, q.Get("tool_use_id"), q.Get("cwd"), agentID)
-	var items []SteerItem
-	if agentID == "" {
-		items = g.steer.Drain(sid)
-	}
-	// 诊断关键点: hook 在 PostToolUse 边界拉取 inbox 的实况。count>0 = mid-turn 投递
-	// 成功; count==0 但用户确实排了消息 = drain key(sid)与 push key(a.sessionUUID)
-	// 不一致,或消息已被先前边界拉走。sid 与 claudecode runtime "steer enqueued"
-	// 日志里的 inboxKey 对比即可定位。
-	logger.Ctx(r.Context()).Debug("httpgateway.serveHookInbox: hook drained inbox",
-		zap.String("sid", sid),
-		zap.Int("count", len(items)))
-	// Hook protocol stays a plain `{"messages": [...]}` string array — the
-	// queuedID is a chat_svc/runner internal concern; the claude CLI hook
-	// only needs the text to inject as additionalContext.
-	msgs := make([]string, 0, len(items))
-	for _, it := range items {
-		msgs = append(msgs, it.Text)
-	}
+	g.hookLocs.Record(sid, q.Get("tool_use_id"), q.Get("cwd"), q.Get("agent_id"))
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(struct {
-		Messages []string `json:"messages"`
-	}{Messages: msgs})
+	_, _ = w.Write([]byte(`{"messages":[]}`))
 }
 
 // RegisterMCP 注册 MCP 服务 prefix → handler。prefix 必须以 "/mcp/" 开头。

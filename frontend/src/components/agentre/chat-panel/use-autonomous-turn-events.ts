@@ -7,6 +7,7 @@ import {
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
 import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
+import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   sessionWorkOf,
@@ -34,7 +35,8 @@ type UseAutonomousTurnEventsOptions = {
 };
 
 // ── 不是由本界面发起的一轮的会话级旁路订阅 ──
-// 自主续轮(后台任务完成,CLI 自主跑的一轮)与 agrctl / 子 agent / 账号对端发起的一轮。
+// 自主续轮(后台任务完成,CLI 自主跑的一轮)、引擎为排队消息自己开的一轮(带 queuedIds),与
+// agrctl / 子 agent / 账号对端发起的一轮。
 // per-turn 流名只有本界面 Send 才会从后端响应里拿到;它们没有这个入口,所以后端
 // 经会话级事件 "chat:autonomous:<sessionId>"(后端 AutonomousEventPrefix)推一帧
 // StreamAutonomousStarted。收到后:乐观翻 running + 插入这一轮的行 + openStream
@@ -176,6 +178,11 @@ function useAutonomousTurnEvents({
       }
       if (ev.kind !== "autonomous_started") {
         return;
+      }
+      // 引擎为排着的消息开的一轮：它回答的那几条离开排队条（已经摆成「未送达」的也收回），
+      // 还等着的不动。
+      if (ev.queuedIds?.length) {
+        useQueuedMessagesStore.getState().consume(sessionId, ev.queuedIds);
       }
       // 先翻转后台任务状态 (completedTask 可能在没有 assistantMessage 时也存在)。
       // 后台任务完成是跨轮的:发起它的主轮早已结束,那条 tool_use block 已从 liveBlocks

@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -314,5 +315,8 @@ func sessionSuppressesUISkills(ctx context.Context, sess *chat_entity.Session, u
 			first = stored
 		}
 	}
-	return userOriginOf(first).SuppressesUISkills()
+	if first == nil {
+		return false
+	}
+	return transcript.UserMessageSource(first.BlocksJSON).Origin.SuppressesUISkills()
 }

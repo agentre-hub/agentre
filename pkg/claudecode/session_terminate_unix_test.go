@@ -308,3 +308,18 @@ func TestSessionClose_GivenReadLoopStoppedOnAnOversizedFrame_WhenClosing_ThenThe
 	}
 	assert.Equal(t, []string{"eof", "term"}, readEvents(t, events))
 }
+
+// Given CLI 先关了自己的输出、过一会儿才退出,When 正在跑的一轮因此收尾,
+// Then 那时已经知道它是怎么没的:调用方一见事件流关闭就要问 ExitErr。
+func TestSession_TheExitErrorIsKnownBeforeTheTurnEnds(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "claude")
+	require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\nread -r _\nexec >&-\nsleep 0.3\necho '"+resumeMissingStderr+"' >&2\nexit 1\n"), 0o755))
+	s, err := New(WithBinary(binary)).OpenSession(context.Background())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close(context.Background()) })
+	events, err := s.Turn(context.Background(), "hello")
+	require.NoError(t, err)
+	for range events { //nolint:revive // 只等它关闭
+	}
+	require.ErrorIs(t, s.ExitErr(), ErrSessionNotFound)
+}

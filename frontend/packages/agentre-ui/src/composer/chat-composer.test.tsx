@@ -175,7 +175,7 @@ describe("ChatComposer · running turn", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
-  it("Given a turn is running and there is a draft, When the submit slot is read, Then stop and send sit side by side and send says it inserts after the AI", async () => {
+  it("Given a turn is running and there is a draft, When the submit slot is read, Then stop and send sit side by side and send says it goes into this turn", async () => {
     const inputHandle = createRef<AIChatInputHandle>();
     const onSubmit = vi.fn();
     const { container } = render(
@@ -190,7 +190,7 @@ describe("ChatComposer · running turn", () => {
     inputHandle.current?.loadDraft("also handle the empty list");
     const send = await screen.findByRole("button", { name: "Send" });
     await waitFor(() => expect(send).toBeEnabled());
-    expect(send).toHaveAttribute("title", "Insert after AI finishes (Enter)");
+    expect(send).toHaveAttribute("title", "Insert into this turn (Enter)");
     const stop = screen.getByRole("button", { name: "Stop" });
 
     // 两颗都贴在底栏最右，停止在左、发送在最末。
@@ -1293,7 +1293,7 @@ describe("ChatComposer · touch input mode", () => {
     // 文案说的仍是同一件事，只是去掉了键名。
     expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute(
       "title",
-      "Insert after AI finishes",
+      "Insert into this turn",
     );
     expect(screen.getByRole("button", { name: "Stop" })).toHaveAttribute(
       "title",
@@ -1558,6 +1558,175 @@ function fakeDropZone(): {
     },
   };
 }
+
+describe("ChatComposer · 运行中发送", () => {
+  const shot = {
+    dataUrl: "data:image/png;base64,AAA",
+    mediaType: "image/png",
+    name: "shot.png",
+  };
+
+  it.each([
+    [undefined, "after_turn", "Send after it finishes (Enter)"],
+    ["touch", "after_turn", "Send after it finishes"],
+    ["touch", "insert", "Insert into this turn"],
+    [undefined, "insert", "Insert into this turn (Enter)"],
+  ] as const)(
+    "Given inputMode %s and delivery %s, When a turn runs, Then the send tooltip says %s",
+    async (inputMode, runningDelivery, title) => {
+      const handle = createRef<ChatComposerHandle>();
+      render(
+        <ChatComposer
+          ref={handle}
+          inputMode={inputMode}
+          runningDelivery={runningDelivery}
+          running
+          onStop={vi.fn()}
+          onSubmit={vi.fn()}
+        />,
+      );
+      act(() => handle.current?.restoreDraft("steer", []));
+      await waitFor(() => expect(sendButton()).toBeEnabled());
+      expect(sendButton()).toHaveAttribute("title", title);
+    },
+  );
+
+  it("Given a turn is running, When a draft with only an image is sent, Then the host gets the image", async () => {
+    const handle = createRef<ChatComposerHandle>();
+    const onSubmit = vi.fn();
+    render(
+      <ChatComposer
+        ref={handle}
+        running
+        onStop={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    act(() => handle.current?.restoreDraft("", [shot]));
+    await screen.findByAltText("shot.png");
+
+    fireEvent.click(sendButton());
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      text: "",
+      images: [shot],
+    });
+  });
+});
+
+describe("ChatComposer · 放回文字和图片", () => {
+  const image = (name: string, dataUrl = "data:image/png;base64,AAA") => ({
+    dataUrl,
+    mediaType: "image/png",
+    name,
+  });
+
+  it("Given a draft with an image, When a withdrawn message is put back, Then its text and images join the draft without replacing it", async () => {
+    const handle = createRef<ChatComposerHandle>();
+    const onSubmit = vi.fn();
+    const onDraftChange = vi.fn();
+    render(
+      <ChatComposer
+        ref={handle}
+        onDraftChange={onDraftChange}
+        onSubmit={onSubmit}
+      />,
+    );
+    act(() => handle.current?.restoreDraft("mine", [image("a.png")]));
+    onDraftChange.mockClear();
+
+    act(() => handle.current?.appendDraft("back", [image("b.png")]));
+
+    const whole = {
+      text: "mine\n\nback",
+      images: [image("a.png"), image("b.png")],
+    };
+    // 文字与图片一次报齐：宿主拿它存草稿，中间态会存成缺图的一份。
+    expect(onDraftChange.mock.calls).toEqual([[whole]]);
+    fireEvent.click(sendButton());
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(whole);
+  });
+
+  it("Given an image-only message, When it is put back, Then only the image is added and it can be taken off again", async () => {
+    const handle = createRef<ChatComposerHandle>();
+    render(<ChatComposer ref={handle} onSubmit={vi.fn()} />);
+    act(() => handle.current?.restoreDraft("mine", [image("a.png")]));
+
+    act(() => handle.current?.appendDraft("", [image("b.png")]));
+    expect(await screen.findByAltText("b.png")).toBeInTheDocument();
+
+    let removed: boolean | undefined;
+    act(() => {
+      removed = handle.current?.removeLastAppend();
+    });
+    expect(removed).toBe(true);
+    expect(screen.queryByAltText("b.png")).toBeNull();
+    expect(screen.getByAltText("a.png")).toBeInTheDocument();
+    expect(handle.current?.removeLastAppend()).toBe(false);
+  });
+
+  it("Given text and image were put back and the user then typed, When the host removes the append, Then both stay", async () => {
+    const user = userEvent.setup();
+    const handle = createRef<ChatComposerHandle>();
+    render(<ChatComposer ref={handle} onSubmit={vi.fn()} />);
+    act(() => handle.current?.appendDraft("back", [image("b.png")]));
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await user.keyboard("!");
+
+    let removed: boolean | undefined;
+    act(() => {
+      removed = handle.current?.removeLastAppend();
+    });
+    expect(removed).toBe(false);
+    expect(screen.getByAltText("b.png")).toBeInTheDocument();
+  });
+
+  it("Given a message is being edited, When a withdrawn one comes back, Then its image waits until editing ends", async () => {
+    const handle = createRef<ChatComposerHandle>();
+    const { rerender } = render(
+      <ChatComposer ref={handle} editing editDraft="old" onSubmit={vi.fn()} />,
+    );
+    act(() => handle.current?.appendDraft("back", [image("b.png")]));
+    expect(screen.queryByAltText("b.png")).toBeNull();
+
+    rerender(<ChatComposer ref={handle} onSubmit={vi.fn()} />);
+
+    expect(await screen.findByAltText("b.png")).toBeInTheDocument();
+  });
+
+  it("Given more images than one message can carry, When they are put back, Then none is lost and the reason shows", async () => {
+    const handle = createRef<ChatComposerHandle>();
+    render(<ChatComposer ref={handle} onSubmit={vi.fn()} />);
+    act(() =>
+      handle.current?.restoreDraft(
+        "",
+        ["1", "2", "3"].map((n) => image(n)),
+      ),
+    );
+
+    act(() => handle.current?.appendDraft("", [image("4"), image("5")]));
+
+    expect(await screen.findByAltText("5")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You can attach up to 4 images",
+    );
+  });
+
+  it("Given images over the total size, When they are put back, Then none is lost and the reason shows", async () => {
+    const handle = createRef<ChatComposerHandle>();
+    render(<ChatComposer ref={handle} onSubmit={vi.fn()} />);
+    const big = `data:image/png;base64,${"A".repeat(6 * 1024 * 1024)}`;
+
+    act(() =>
+      handle.current?.appendDraft("", [image("1", big), image("2", big)]),
+    );
+
+    expect(await screen.findByAltText("2")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /add up to more than \d+ MB.*Remove some/,
+    );
+  });
+});
 
 describe("ChatComposer · remove last append", () => {
   it("Given a draft and a host append, When the host removes the last append, Then the draft is back to what it was and it returns true", async () => {

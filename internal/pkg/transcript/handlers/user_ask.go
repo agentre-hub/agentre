@@ -3,8 +3,6 @@ package handlers
 import (
 	"context"
 
-	cagoblocks "github.com/cago-frame/agents/agent/blocks"
-
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -40,8 +38,9 @@ func (UserAskResolvedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 	r := ev.(agentruntime.UserAskResolved)
 	var blkPtr *blocks.UserAskBlock
 	hit := turn.Mutate[blocks.UserAskBlock](acc, "user_ask:"+r.RequestID, func(b *blocks.UserAskBlock) {
-		b.Answered = !r.Skipped
+		b.Answered = !r.Skipped && !r.Expired
 		b.Skipped = r.Skipped
+		b.Expired = r.Expired
 		b.Answers = blocks.AnswersFromRuntime(r.Answers)
 		blkPtr = b
 	})
@@ -62,22 +61,4 @@ func (UserAskResolvedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 	}
 	tc.ResolveWait(ctx, "user_ask", r.RequestID)
 	return nil
-}
-
-// MarkUnansweredUserAsksExpired finalize 时把仍未答/未跳过的 AskUserQuestion block
-// 标 expired —— 与 SettleInterruptedTurnCards / chat_svc turnRun.closeApprovals 同模式。
-// turn 结束后该卡再提交必然失败(claudecode SubmitAnswer 走 ErrNoActiveTurn / 无 waiter),
-// 标 expired 让前端锁卡并展示「已失效」,且落库后 reload 仍可见。
-// 返回被本次标记的 block 指针,供调用方 emit live 锁定 patch。
-func MarkUnansweredUserAsksExpired(finalBlocks []cagoblocks.ContentBlock) []*blocks.UserAskBlock {
-	var marked []*blocks.UserAskBlock
-	for _, b := range finalBlocks {
-		ua, ok := b.(*blocks.UserAskBlock)
-		if !ok || ua.Answered || ua.Skipped || ua.Expired {
-			continue
-		}
-		ua.Expired = true
-		marked = append(marked, ua)
-	}
-	return marked
 }

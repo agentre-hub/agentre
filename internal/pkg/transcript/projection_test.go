@@ -72,7 +72,53 @@ func TestProjectMessages_GivenImageBlockWithoutBytes_ThenStillProjectsTheBlock(t
 	frames, _, err := transcript.ProjectMessages("conv-43", messages)
 	require.NoError(t, err)
 	require.Len(t, frames, 1)
-	assert.Equal(t, agentruntime.ImageBlockEvent{MediaType: "image/jpeg"}, frames[0].Event)
+	assert.Equal(t, agentruntime.ImageBlockEvent{MediaType: "image/jpeg", StartsMessage: true}, frames[0].Event)
+}
+
+// Given 只有图片的一条、图文的一条，都带来源与注记，When 投影成持久帧（整段、逐条、带记忆三条路），
+// Then 只有前者的第一张图标着「这是一条新消息的开头」；来源与注记跟着消息开头那一帧走。
+func TestProjection_MarksWhereAMessageStarts(t *testing.T) {
+	t.Parallel()
+
+	const stamp = `"note":"unconfirmed","sourceDevice":"sha256:phone","sourceDeviceName":"iPhone"`
+	imagesOnly := &transcript_entity.Message{ID: 1, SessionID: 44, Role: "user", Seq: 1, BlocksJSON: `[{"type":"image","data":{"media_type":"image/png","source":{"inline":"AQ=="},` + stamp + `}},{"type":"image","data":{"media_type":"image/png","source":{"inline":"Ag=="}}}]`}
+	withText := &transcript_entity.Message{ID: 2, SessionID: 44, Role: "user", Seq: 2, BlocksJSON: `[{"type":"text","data":{"text":"看图",` + stamp + `}},{"type":"image","data":{"media_type":"image/png","source":{"inline":"AQ=="}}}]`}
+	want := [][]agentruntime.Event{
+		{
+			agentruntime.ImageBlockEvent{MediaType: "image/png", Inline: []byte{1}, StartsMessage: true, SourceDevice: "sha256:phone", SourceDeviceName: "iPhone", Note: agentruntime.SteerNoteUnconfirmed},
+			agentruntime.ImageBlockEvent{MediaType: "image/png", Inline: []byte{2}},
+		},
+		{
+			agentruntime.UserMessageEvent{Text: "看图", SourceDevice: "sha256:phone", SourceDeviceName: "iPhone", Note: agentruntime.SteerNoteUnconfirmed},
+			agentruntime.ImageBlockEvent{MediaType: "image/png", Inline: []byte{1}},
+		},
+	}
+	publisher := transcript.NewFramePublisher()
+	for i, msg := range []*transcript_entity.Message{imagesOnly, withText} {
+		frames, _, err := transcript.ProjectMessages("conv-44", []*transcript_entity.Message{msg})
+		require.NoError(t, err)
+		whole := make([]agentruntime.Event, 0, len(frames))
+		for _, f := range frames {
+			whole = append(whole, f.Event)
+		}
+		assert.Equal(t, want[i], whole)
+		keyed, err := transcript.ProjectKeyedMessage("conv-44", msg)
+		require.NoError(t, err)
+		assert.Equal(t, want[i], eventsOf(keyed))
+		for range 2 {
+			memo, err := publisher.Project("conv-44", msg)
+			require.NoError(t, err)
+			assert.Equal(t, want[i], eventsOf(memo))
+		}
+	}
+}
+
+func eventsOf(frames []transcript.KeyedFrame) []agentruntime.Event {
+	out := make([]agentruntime.Event, 0, len(frames))
+	for _, f := range frames {
+		out = append(out, f.Frame.Event)
+	}
+	return out
 }
 
 func TestProjectMessages_GivenPersistedBlocks_ThenForwardsUnrecognizedBlockVerbatim(t *testing.T) {
@@ -686,4 +732,25 @@ func TestProjectMessages_GivenToolUse_ThenCarriesItsCanonicalForm(t *testing.T) 
 			assert.Equal(t, tc.want, call.Canonical)
 		})
 	}
+}
+
+// 没人答就作废的提问与审批:对端拿持久帧重建时也得知道它们作废了,否则那里的卡一直能点。
+func TestProjectMessages_GivenExpiredRequests_ThenTheResolutionSaysSo(t *testing.T) {
+	t.Parallel()
+
+	frames, _, err := transcript.ProjectMessages("conv-46", []*transcript_entity.Message{{SessionID: 46, Role: "assistant", Seq: 1, BlocksJSON: `[` +
+		`{"type":"user_ask","data":{"request_id":"ask-1","questions":[],"expired":true}},` +
+		`{"type":"tool_permission","data":{"request_id":"perm-1","tool_name":"Bash","resolved":true,"expired":true}}]`}})
+	require.NoError(t, err)
+	var resolved []agentruntime.Event
+	for _, f := range frames {
+		switch f.Event.(type) {
+		case agentruntime.UserAskResolved, agentruntime.ToolPermissionResolved:
+			resolved = append(resolved, f.Event)
+		}
+	}
+	assert.Equal(t, []agentruntime.Event{
+		agentruntime.UserAskResolved{RequestID: "ask-1", Answers: []agentruntime.AskAnswer{}, Expired: true},
+		agentruntime.ToolPermissionResolved{RequestID: "perm-1", Expired: true},
+	}, resolved)
 }

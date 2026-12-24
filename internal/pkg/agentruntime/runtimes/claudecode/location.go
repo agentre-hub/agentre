@@ -29,12 +29,12 @@ const (
 	toolExitWorktree  = agentruntime.ToolExitWorktree
 )
 
-// SetHookLocations 由 bootstrap / agentred 在 gateway 起来后注入 hook 位置簿(与 SetSteerInbox
-// 同一处)。
+// SetHookLocations 由 bootstrap / agentred 在 gateway 起来后注入 hook 位置簿。
 func (r *Runtime) SetHookLocations(h *httpgateway.HookLocations) { r.hookLocs = h }
 
-// HookLocationsConfigured 回答「这份 runtime 拿到 hook 位置簿了没有」—— 与
-// SteerInboxConfigured 同样是接线的可观测缝,两处启动路径各有一条回归测试盯着它。
+// HookLocationsConfigured 回答「这份 runtime 拿到 hook 位置簿了没有」。它是接线的可观测缝:注入
+// 发生在桌面端与 agentred 各自的启动路径上,漏了没有任何编译期检查会提醒,两处各有一条回归测试
+// 盯着它。
 func (r *Runtime) HookLocationsConfigured() bool { return r.hookLocs != nil }
 
 // aiLocation 是一个 CLI 子进程上主 agent 的当前位置,以及在途 EnterWorktree /

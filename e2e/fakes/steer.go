@@ -25,18 +25,28 @@ func newSteerableFake(base *fakert.Runtime) *steerableFake {
 	}
 }
 
-func (r *steerableFake) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
-	err := r.Runtime.Steer(ctx, sessionID, queuedID, text)
+func (r *steerableFake) Steer(ctx context.Context, sessionID int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	if _, err := r.DeliveryProfile(sessionID).Resolve(req); err != nil {
+		return agentruntime.SteerReceipt{}, err
+	}
+	_, err := r.Runtime.Steer(ctx, sessionID, req)
 	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
-		return agentruntime.ErrNoActiveTurn
+		return agentruntime.SteerReceipt{}, agentruntime.ErrNoActiveTurn
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.queued[sessionID] = append(r.queued[sessionID], agentruntime.ConsumedSteer{
-		QueuedID: queuedID,
-		Text:     text,
-	})
-	return nil
+	r.queued[sessionID] = append(r.queued[sessionID], req.Consumed())
+	return agentruntime.SteerReceipt{
+		Mode: agentruntime.DeliverInsert, State: agentruntime.SteerWaitingStep, Cancellable: true,
+	}, nil
+}
+
+// DeliveryProfile：只排得进、撤得回，从不读走（也就没有回执）。
+func (r *steerableFake) DeliveryProfile(int64) agentruntime.DeliveryProfile {
+	return agentruntime.DeliveryProfile{
+		Modes:            []agentruntime.DeliveryMode{agentruntime.DeliverInsert},
+		WithdrawInserted: true,
+	}
 }
 
 func (r *steerableFake) CancelSteer(_ context.Context, sessionID int64, queuedID string) ([]string, error) {

@@ -16,12 +16,15 @@
 
 import * as React from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  CallPluginPageInput,
-  CallPluginPageResult,
-  FillComposerInput,
-  SurfaceRepliesPort,
-  TranscriptPorts,
+import {
+  expectedSteerMode,
+  type CallPluginPageInput,
+  type CallPluginPageResult,
+  type ChatImageAttachment,
+  type FillComposerInput,
+  type SurfaceRepliesPort,
+  type SurfaceReply,
+  type TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
 import { createScopedSurfacesPort } from "@/lib/desktop-surfaces";
@@ -29,14 +32,28 @@ import {
   decodePluginPageResultJson,
   localizePluginPageError,
 } from "@/lib/plugin-page-errors";
+import { splitErrorDetail } from "@/lib/error-detail";
 import { createDesktopSurfaceDraftsPort } from "@/lib/surface-drafts";
 
-import { CallPluginPage } from "../../../../wailsjs/go/app/App";
-import { plugin_svc } from "../../../../wailsjs/go/models";
+import {
+  CallPluginPage,
+  PeerCancelSteer,
+  PeerChangeSteerMode,
+  PeerSteer,
+} from "../../../../wailsjs/go/app/App";
+import { plugin_svc, wire } from "../../../../wailsjs/go/models";
 import {
   peerKeyOf,
   usePeerSessionsStore,
 } from "../../../stores/peer-session-store";
+import {
+  queuedRepliesOf,
+  useQueuedMessagesStore,
+} from "../../../stores/queued-messages-store";
+import {
+  submitSteer,
+  type SteerQueuePorts,
+} from "../chat-panel/steer-queue-actions";
 import { useDesktopTranscriptPorts } from "../transcript-ports-desktop";
 import { classifyPeerSendFailure } from "./send-failure";
 
@@ -49,6 +66,47 @@ import { classifyPeerSendFailure } from "./send-failure";
  * 告诉它们「有，去调端口」。取负数，是为了它永远撞不上本机 chat_sessions 的主键。
  */
 export const PEER_CARD_SESSION_ID = -1;
+
+// 对端的应答里没说的那几格按「没有」算。
+const asReceipt = (receipt: wire.SteerResult) => ({
+  ...receipt,
+  queuedId: receipt.queuedId ?? "",
+  cancellable: receipt.cancellable ?? false,
+});
+
+/** 对端一条会话的排队通道；enqueue 投递的是 message。 */
+export function peerSteerPorts(
+  fingerprint: string,
+  conversationId: string,
+  message: {
+    text: string;
+    images?: ChatImageAttachment[];
+    surfaceReplies?: SurfaceReply[];
+  } = { text: "" },
+): SteerQueuePorts {
+  const address = { fingerprint, conversationId };
+  const { text, images = [], surfaceReplies = [] } = message;
+  return {
+    enqueue: () =>
+      PeerSteer({
+        ...address,
+        text,
+        ...(images.length > 0
+          ? { images: images.map(({ name, dataUrl }) => ({ name, dataUrl })) }
+          : {}),
+        ...(surfaceReplies.length > 0 ? { surfaceReplies } : {}),
+      } as unknown as Parameters<typeof PeerSteer>[0]).then(asReceipt),
+    changeMode: (queuedId, mode) =>
+      PeerChangeSteerMode({ ...address, queuedId, mode }).then(asReceipt),
+    cancel: (queuedId) => PeerCancelSteer({ ...address, queuedId }),
+    delivery: async () =>
+      (
+        await usePeerSessionsStore
+          .getState()
+          .loadCapabilities(fingerprint, conversationId)
+      )?.delivery ?? null,
+  };
+}
 
 /** 一次答复的收场里，面板要在提示条上如实说出来的那两种。 */
 export type PeerReplyOutcome =
@@ -101,21 +159,40 @@ export function usePeerTranscriptPorts({
       unavailableReason,
       async send({ reply }) {
         if (unavailableReason) throw new Error(unavailableReason);
-        const store = usePeerSessionsStore.getState();
-        const deliver =
-          store.sessions[key]?.lifecycleState === "running"
-            ? store.steer
-            : store.run;
-        if (await deliver(fingerprint, conversationId, reply.text, [reply])) {
-          return;
+        const { text } = reply;
+        const { sessions, run } = usePeerSessionsStore.getState();
+        const failure = (reason: string | undefined) =>
+          new Error(t(classifyPeerSendFailure(reason).key));
+        if (sessions[key]?.lifecycleState === "running") {
+          let delivered: boolean;
+          try {
+            delivered = await submitSteer(
+              key,
+              peerSteerPorts(fingerprint, conversationId, {
+                text,
+                surfaceReplies: [reply],
+              }),
+              {
+                text,
+                images: [],
+                mode: expectedSteerMode(sessions[key].caps?.delivery ?? null, {
+                  text,
+                }),
+                surfaceReply: reply,
+              },
+              { keepUndelivered: false },
+            );
+          } catch (e: unknown) {
+            throw failure(splitErrorDetail(e).msg);
+          }
+          if (delivered) return;
         }
-        throw new Error(
-          t(
-            classifyPeerSendFailure(
-              usePeerSessionsStore.getState().sessions[key]?.lastError,
-            ).key,
-          ),
-        );
+        if (await run(fingerprint, conversationId, text, [], [reply])) return;
+        throw failure(usePeerSessionsStore.getState().sessions[key]?.lastError);
+      },
+      queued: {
+        getSnapshot: () => queuedRepliesOf(key),
+        subscribe: (listener) => useQueuedMessagesStore.subscribe(listener),
       },
     };
   }, [connected, conversationId, fingerprint, key, t]);

@@ -28,7 +28,7 @@ func init() {
 	agentruntime.RegisterRuntime(engine_profile_entity.TypeClaudeCode, defaultRuntime)
 }
 
-// Default 返回包级默认 *Runtime,供 bootstrap 注入 SteerInbox / app shutdown
+// Default 返回包级默认 *Runtime,供 bootstrap 注入 hook 位置簿 / app shutdown
 // 调 CloseAllSessions / chat_svc 删 session 调 CloseSession 等。
 func Default() *Runtime { return defaultRuntime }
 
@@ -56,8 +56,13 @@ type Runtime struct {
 	// 的 double-spawn 竞态,故不做。
 	spawnLocks sync.Map // key(string) → *sync.Mutex
 	cache      *agentruntime.CLISessionPool
-	steer      *httpgateway.SteerInbox
 	hookLocs   *httpgateway.HookLocations
+	// steerMu 护着 held、lastSeen 与各个 claudeActive 上排着的消息和在册的轮次,见 steer.go。
+	steerMu sync.Mutex
+	// held 是没有内置队列的 CLI 上扣着的消息。挂在 Runtime 上:两轮之间进程可能换过。
+	held *agentruntime.NextTurnSteers
+	// lastSeen 是最近一个报过的 CLI 的自述,nil = 还没有 CLI 报过。
+	lastSeen *cliFeatures
 	// hookCLIPath 是注册进 PostToolUse hook 的可执行文件路径;bootstrap 注入
 	// <AppDataDir>/bin/agrctl。为空时回落 os.Executable()(供 agentred 守护进程——它自带
 	// claudecode 子命令)。见 hookBin。
@@ -84,11 +89,8 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 	if pool == nil {
 		pool = agentruntime.NewCLISessionPool(sessionCacheCap)
 	}
-	return &Runtime{cache: pool}
+	return &Runtime{cache: pool, held: agentruntime.NewNextTurnSteers(engine_profile_entity.TypeClaudeCode)}
 }
-
-// SetSteerInbox 由 bootstrap 在 gateway.Start() 后注入。
-func (r *Runtime) SetSteerInbox(ib *httpgateway.SteerInbox) { r.steer = ib }
 
 // sessionKey 把 chat session ID 翻成池键。形状由 agentruntime 统一决定 —— 池是
 // 进程级单例,claudecode 与 codex 共用同一个实例,裸会话 id 会让两个后端上的同号
@@ -145,72 +147,6 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 	}
 }
 
-// Steer 把 (queuedID, text) 投入到当前 turn 对应的 claude session UUID 的
-// SteerInbox。语义同顶层 claudecode.go.Steer。
-//
-// 活跃判据是 mainThreadBusy —— 「CLI 主线此刻正在跑一轮」,用户轮(inTurn)与自主
-// 续轮都算。插话只有插进主线那一轮才有意义:CLI 在跑轮时 PostToolUse hook 照常在
-// 工具边界 drain inbox,排队消息进得去。主线空闲(含只有后台 subagent 活动轮在流)
-// 时返 ErrNoActiveTurn,让调用方去正正经经起一轮。
-//
-// 曾经只认 inTurn(sess-3321):自主续轮期间的 Enqueue 被判成「无轮可插」,前端据此
-// 按「turn 已结束」回退成普通 Send,往一个正在跑轮的 CLI 里写 user 帧;CLI 把它并进
-// 当前那一轮而不单独起 init/result,于是 agentre 登记的 user 轮一帧都等不到,空转到
-// startup 看门狗超时杀掉健康子进程,界面留下一串空 assistant 气泡,回答却全堆在自主
-// 轮那条消息里。
-func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
-	v, ok := r.cache.Get(sessionKey(sessionID))
-	if !ok {
-		return agentruntime.ErrNoActiveTurn
-	}
-	a := v.(*claudeActive)
-	if !a.mainThreadBusy() {
-		return agentruntime.ErrNoActiveTurn
-	}
-	if r.steer == nil {
-		return errors.New("agentruntime/runtimes/claudecode: steer inbox not configured")
-	}
-	if agentruntime.IsCompactCommand(string(engine_profile_entity.TypeClaudeCode), text) {
-		// hook 只会把文字塞给模型,执行不了命令:压缩要自己占一轮,排在它后面的等它压完。
-		r.steer.PushSolo(a.sessionUUID, queuedID, text)
-	} else {
-		r.steer.Push(a.sessionUUID, queuedID, text)
-	}
-	// 诊断 steer 投递路径: 消息 push 进 inbox 的 key(inboxKey)。要和
-	// httpgateway.serveHookInbox 的 sid 完全一致, hook 才能在工具边界 drain 到。
-	// 不一致 → mid-turn 永远 drain 不到 → 只能等 turn 末 DrainPending。
-	logger.Ctx(ctx).Debug("claudecode runtime: steer enqueued to inbox",
-		zap.Int64("sessionID", sessionID),
-		zap.String("inboxKey", a.sessionUUID),
-		zap.String("queuedID", queuedID))
-	return nil
-}
-
-// CancelSteer 撤回一条尚未被 hook 拉走的排队消息。语义同顶层 CancelSteer。
-func (r *Runtime) CancelSteer(_ context.Context, sessionID int64, queuedID string) ([]string, error) {
-	v, ok := r.cache.Get(sessionKey(sessionID))
-	if !ok {
-		return nil, agentruntime.ErrNoActiveTurn
-	}
-	a := v.(*claudeActive)
-	if r.steer == nil || a.sessionUUID == "" {
-		return nil, agentruntime.ErrNoActiveTurn
-	}
-	if queuedID == "" {
-		// 撤回不是消费：不能走 Drain，它会把这批广播给 Run 的订阅方，被记成「AI 已取走」。
-		items := r.steer.WithdrawAll(a.sessionUUID)
-		out := make([]string, 0, len(items))
-		for _, it := range items {
-			out = append(out, it.ID)
-		}
-		return out, nil
-	}
-	if r.steer.Remove(a.sessionUUID, queuedID) {
-		return []string{queuedID}, nil
-	}
-	return nil, agentruntime.ErrSteerNotFound
-}
-
 // markIdle Run() 的 drain 完成后调用:清除 inTurn 标记。语义同顶层 markIdle。
 func (r *Runtime) markIdle(sessionID int64) {
 	if sessionID <= 0 {
@@ -226,40 +162,6 @@ func (r *Runtime) markIdle(sessionID int64) {
 	r.cache.MarkIdle(key)
 }
 
-// DrainPending 取走未消费的排队消息里的下一批,返非空时把 inTurn 重新置为 true
-// (关 markIdle→acquireSession 之间的 race 窗口)。语义同顶层 DrainPending。
-//
-// 主线上正跑着自主续轮时一条都不取:调用方会拿它起新一轮,而往正在跑轮的 CLI 里写
-// user 帧会被并进当前那一轮(sess-3321)。留在 inbox 里,由那一轮的 hook 或它的收尾取走。
-func (r *Runtime) DrainPending(ctx context.Context, sessionID int64) []agentruntime.ConsumedSteer {
-	if sessionID <= 0 || r.steer == nil {
-		return nil
-	}
-	v, ok := r.cache.Get(sessionKey(sessionID))
-	if !ok {
-		return nil
-	}
-	a := v.(*claudeActive)
-	if a.sessionUUID == "" {
-		return nil
-	}
-	if a.mainThreadOutOfBand.Load() > 0 {
-		return nil
-	}
-	out := consumedSteersFromInbox(r.steer.TakeNextTurn(a.sessionUUID))
-	if len(out) > 0 {
-		a.inTurn.Store(true)
-		// 诊断 steer "等整轮才发出去" 的烟枪: 走到这里 = 消息整轮都没被 PostToolUse
-		// hook drain 到(纯文字轮 / 子 agent 期 / 末工具之后发), 直到 turn 收尾才被
-		// 扫出来当下一轮 prompt。count>0 出现一次 = 用户体感的那次"延迟"。
-		logger.Ctx(ctx).Debug("claudecode runtime: steer drained at TURN END (was not delivered mid-turn)",
-			zap.Int64("sessionID", sessionID),
-			zap.String("inboxKey", a.sessionUUID),
-			zap.Int("count", len(out)))
-	}
-	return out
-}
-
 // Abort 软中断当前 turn。语义同顶层 Abort:「中断该会话当前活跃的那一轮」——
 // 活跃轮既包括用户轮(inTurn)也包括带外轮(outOfBandActive:自主续轮 / 后台
 // subagent 活动轮独占帧流期间 inTurn 仍是 false)。两者都不活跃时才是真的
@@ -268,25 +170,23 @@ func (r *Runtime) DrainPending(ctx context.Context, sessionID int64) []agentrunt
 // turnToken 语义(决策 1):0 = 中断当前活跃轮(等价旧行为);非 0 = 仅当该轮仍是
 // 当前活跃轮时才中断,否则 stale no-op、不触碰其它轮。成功中断时上报被中断轮的
 // 类型(curTurnKind)。
+//
+// 停止连 CLI 队列里排着的消息一起清掉,它们不会在停止之后自己开一轮。一轮已经结束、CLI 正要为
+// 排着的消息另开一轮的空档里同样停得住。
 func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, error) {
-	v, ok := r.cache.Get(sessionKey(sessionID))
-	if !ok {
+	a := r.activeOf(sessionID)
+	if a == nil {
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, agentruntime.ErrNoActiveTurn
 	}
-	a := v.(*claudeActive)
-	if !a.inTurn.Load() && !a.outOfBandActive() {
+	if !a.inTurn.Load() && !a.outOfBandActive() && a.unread.Load() == 0 {
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, agentruntime.ErrNoActiveTurn
 	}
 	if turnToken != 0 && a.curTurnToken.Load() != turnToken {
 		// stale:该轮已不是当前活跃轮,no-op,不触碰任何其它轮。
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
-	if r.steer != nil && a.sessionUUID != "" {
-		// 停止是撤回,不是消费:不能走 Drain,理由同 CancelSteer。
-		_ = r.steer.WithdrawAll(a.sessionUUID)
-	}
 	if a.handle != nil {
-		if err := a.handle.Interrupt(ctx); err != nil {
+		if err := r.interruptCLI(ctx, sessionID, a, true); err != nil {
 			if errors.Is(err, claudecode.ErrInterruptPending) {
 				// 中断已下发、ack 异步到（CLI 卡在别的处理上，interruptAckBound 内没回执）。
 				// **不** Close、**不** 逐出缓存 —— 帧已写、在途，readLoop 追平后 CLI 会
@@ -381,12 +281,16 @@ func (r *Runtime) CloseSession(_ context.Context, sessionID int64) {
 	}
 	r.modelFailures.Delete(sessionID)
 	r.cache.Remove(sessionKey(sessionID))
+	r.forgetHeld(sessionID)
 }
 
 // CloseAllSessions app shutdown 时调,关掉所有常驻 claude 子进程。
 func (r *Runtime) CloseAllSessions(_ context.Context) {
 	r.modelFailures.Clear()
 	r.cache.RemoveAll()
+	r.steerMu.Lock()
+	defer r.steerMu.Unlock()
+	r.held.Clear()
 }
 
 // Run 启动一轮 claudecode CLI 发送。语义同顶层 claudecode.go.Run,emit 类型
@@ -406,6 +310,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			zap.Int64("agentId", req.AgentID),
 			zap.String("cwd", req.Cwd),
 			zap.Error(err))
+		r.forgetHeld(req.SessionID)
 		return nil, nil, mapSessionError(err)
 	}
 	r.modelFailures.Delete(req.SessionID)
@@ -415,6 +320,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		zap.String("providerSessionId", a.handle.ID()),
 		zap.String("cwd", req.Cwd), zap.Int("userTextBytes", len(req.UserText)))
 
+	turn := r.openUserTurn(req.SessionID, a)
 	// 先登记这一轮的流再写 prompt:进程在这一轮里退出时,宿主要等这一轮交完。
 	closeTurn := a.exit.Open(agentruntime.ProcessStreamTurns)
 	stream, err := a.handle.Stream(ctx, req.UserText, extractImages(req.UserBlocks))
@@ -424,7 +330,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			zap.Int64("sessionId", req.SessionID),
 			zap.String("providerSessionId", a.handle.ID()),
 			zap.Error(err))
-		a.inTurn.Store(false)
+		r.dropUserTurn(req.SessionID, a, turn)
 		if req.SessionID > 0 {
 			r.cache.Remove(sessionKey(req.SessionID))
 		} else {
@@ -432,6 +338,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		}
 		return nil, nil, mapSessionError(err)
 	}
+	r.userTurnWritten(ctx, req.SessionID, a, turn)
 
 	out := make(chan agentruntime.Event, 32)
 	token := a.nextTurnToken(agentruntime.TurnKindUser)
@@ -445,33 +352,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 
 	go func() {
 		defer closeTurn()
-		var (
-			steerDrain  <-chan []httpgateway.SteerItem
-			cancelDrain func()
-			steerDone   = make(chan struct{})
-		)
-		if r.steer != nil && a.sessionUUID != "" {
-			steerDrain, cancelDrain = r.steer.SubscribeDrain(a.sessionUUID)
-		}
-		if steerDrain != nil {
-			go func() {
-				defer close(steerDone)
-				for items := range steerDrain {
-					if len(items) == 0 {
-						continue
-					}
-					out <- agentruntime.SteerConsumed{Steers: consumedSteersFromInbox(items)}
-				}
-			}()
-		} else {
-			close(steerDone)
-		}
-
-		drainStream(stream, out, result, a)
-		if cancelDrain != nil {
-			cancelDrain()
-		}
-		<-steerDone
+		drainTurn(stream, out, result, a, &turnWatch{rt: r, sessionID: req.SessionID, a: a, turn: turn})
 		if sid := stream.SessionID(); sid != "" {
 			result.ProviderSessionID = sid
 		}
@@ -486,13 +367,10 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		if req.SessionID > 0 && a.handle.ExitErr() != nil {
 			r.cache.Remove(sessionKey(req.SessionID))
 		}
-		// 0-frame 兜底:CLI spawn 起来但立刻退出。语义同顶层 Run。
-		if result.Usage == nil && result.StopErr == nil && ctx.Err() == nil {
-			if exitErr := a.handle.ExitErr(); exitErr != nil {
-				result.StopErr = exitErr
-			} else {
-				result.StopErr = errors.New("agentruntime/runtimes/claudecode: subprocess produced no events (likely exited on startup)")
-			}
+		// 0-frame 兜底:CLI spawn 起来但立刻退出。语义同顶层 Run。用户停掉的一轮可能 CLI 还没读到
+		// 就被清出队列,同样一帧没有。
+		if result.Usage == nil && result.StopErr == nil && ctx.Err() == nil && !r.stoppedByUser(turn) {
+			result.StopErr = a.unfinishedErr()
 			logger.Ctx(ctx).Warn("claudecode runtime: subprocess produced no events",
 				zap.Int64("sessionID", req.SessionID),
 				zap.String("providerSessionID", result.ProviderSessionID),
@@ -512,19 +390,14 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		// `for ev := range events` 要等它结束才能收尾,所以它的耗时是每轮实打实的
 		// 尾部空转。anchor 永远在文件末尾附近,实测真实的 70MB 转录上整文件解析
 		// 618ms/17MB,反向扫描 7.9ms/1.1MB。
-		if root := projectsRoot(); root != "" && result.ProviderSessionID != "" {
-			// cwd 与启动 CLI 时一致（空则同样按 Agent 解析），用来直达 CLI 的项目目录，免于遍历 root。
-			cwd := req.Cwd
-			if cwd == "" {
-				cwd, _ = agentruntime.ResolveAgentCwd(req.AgentID, req.AgentSyncID)
-			}
-			if anchor, err := claudecode.FindUserAnchorInSessionJSONLForCwd(root, cwd, result.ProviderSessionID, req.UserText); err == nil {
-				result.UserAnchor = anchor
-			}
-		}
+		result.UserAnchor = r.userAnchor(a, turn, result.ProviderSessionID, req.UserText)
 		// 生命周期边界:turn 收尾。结构化打 model / usage 让排查
 		// 「provider 没识别 / usage 抽空了」这类 third-party provider 接入问题
 		// 不用再起 raw dump (--include-partial-messages stream_event 那次踩坑)。
+		// 停止的一轮里读到了、回执却随 context 取消丢掉的,在这里补报。
+		if steers := r.closeMainTurn(ctx, req.SessionID, a, turn, result); len(steers) > 0 {
+			out <- agentruntime.SteerConsumed{Steers: steers}
+		}
 		logTurnDone(ctx, req, result)
 		r.markIdle(req.SessionID)
 		close(out)
@@ -568,17 +441,6 @@ func logTurnDone(ctx context.Context, req agentruntime.RunRequest, result *agent
 		return
 	}
 	logger.Ctx(ctx).Info("claudecode.Runtime: turn completed", fields...)
-}
-
-func consumedSteersFromInbox(items []httpgateway.SteerItem) []agentruntime.ConsumedSteer {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]agentruntime.ConsumedSteer, 0, len(items))
-	for _, it := range items {
-		out = append(out, agentruntime.ConsumedSteer{QueuedID: it.ID, Text: it.Text})
-	}
-	return out
 }
 
 // acquireSession 拿到 chat session 对应的常驻 claude handle,必要时 spawn 新
@@ -630,7 +492,6 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		}
 		// 复用现有 CLI 子进程:不重新 spawn,因此本轮没有新的 --permission-mode
 		// 下发。回吐当前缓存的 mode 让 chat_svc 写库幂等(值不变即 noop)。
-		cur.inTurn.Store(true)
 		return cur, cur.permissionModeSnapshot(), nil
 	}
 
@@ -647,13 +508,12 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	settingsJSON = buildAutoMemorySettings(req.DisableNativeAutoMemory, settingsJSON)
 
 	pureResume := plan.pureResume()
-	var cliSessionUUID, inboxKey string
+	// hookSID 是 hook 上报时用的会话号。
+	var cliSessionUUID, hookSID string
 	if pureResume {
-		cliSessionUUID = ""
-		inboxKey = req.ProviderSessionID
+		hookSID = req.ProviderSessionID
 	} else {
-		cliSessionUUID = isolationUUID
-		inboxKey = isolationUUID
+		cliSessionUUID, hookSID = isolationUUID, isolationUUID
 	}
 
 	cwd := req.Cwd
@@ -709,9 +569,9 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	cur = &claudeActive{
 		pid:            pid,
 		exit:           watchProcessExit(pid, handle.Exited()),
-		sessionUUID:    inboxKey,
+		sessionUUID:    hookSID,
 		handle:         handle,
-		steer:          r.steer,
+		cwd:            cwd,
 		hookLocs:       r.hookLocs,
 		pool:           r.cache,
 		poolKey:        key,
@@ -731,7 +591,6 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 			}()
 		}
 	}
-	cur.inTurn.Store(true)
 	return cur, resolvedLaunchMode, nil
 }
 
@@ -823,6 +682,11 @@ func effectiveModelKey(req agentruntime.RunRequest) string {
 // SubmitToolPermission)据此判断该轮通道是否还能写。调用方在本函数返回后才
 // close(out),detach 已先摘除,不会向已关闭 channel 写入。
 func drainStream(stream ccStream, out chan<- agentruntime.Event, result *agentruntime.RunResult, active *claudeActive) {
+	drainTurn(stream, out, result, active, nil)
+}
+
+// drainTurn 是主线一轮用的 drainStream:watch 盯着与排队消息有关的帧。
+func drainTurn(stream ccStream, out chan<- agentruntime.Event, result *agentruntime.RunResult, active *claudeActive, watch *turnWatch) {
 	if active != nil {
 		active.attachOut(out)
 		defer active.detachOut(out)
@@ -839,8 +703,16 @@ func drainStream(stream ccStream, out chan<- agentruntime.Event, result *agentru
 		if result.StopErr != nil && claudeEventShowsProgressAfterError(ev.Kind) {
 			result.StopErr = nil
 		}
+		extra, hide := watch.observe(ev)
+		for _, e := range extra {
+			out <- e
+		}
 		if ev.Kind == claudecode.EventControlRequest && ev.ControlRequest != nil && active != nil {
 			handleControlRequest(ev.ControlRequest, active, out)
+			continue
+		}
+		if ev.Kind == claudecode.EventControlCancel && active != nil {
+			active.withdrawRequest(ev.CanceledRequestID, out)
 			continue
 		}
 		// 同步 in-process mode 快照 —— ExitPlanMode 批准后 CLI 会自切 mode,
@@ -849,6 +721,9 @@ func drainStream(stream ccStream, out chan<- agentruntime.Event, result *agentru
 			active.setPermissionModeSnapshot(ev.PermissionMode)
 		}
 		translated, usage, stopErr := translate(ev)
+		if hide {
+			translated = nil
+		}
 		if active != nil {
 			translated = active.stampLocation(ev, translated)
 		}

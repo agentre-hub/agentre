@@ -11,11 +11,13 @@ import { useChatActions } from "./use-chat-actions";
 const api = vi.hoisted(() => ({
   enqueue: vi.fn(),
   send: vi.fn(),
+  stop: vi.fn(),
 }));
 vi.mock("../../../../wailsjs/go/app/App", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   EnqueueChatMessage: api.enqueue,
   SendChatMessage: api.send,
+  StopChatMessage: api.stop,
 }));
 
 function renderActions(
@@ -190,5 +192,30 @@ describe("useChatActions · doSendSurfaceReply", () => {
     expect(messages).toEqual([]);
     expect(composer.restoreDraft).not.toHaveBeenCalled();
     expect(composer.appendDraft).not.toHaveBeenCalled();
+  });
+
+  it("Given the user stops while the answer is on its way, When the engine has no turn left for it, Then the surface recovers and nothing is sent or left in the bar", async () => {
+    let refuse!: (e: Error) => void;
+    api.enqueue.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    api.stop.mockResolvedValue({});
+    const { result } = renderActions({ streaming: true });
+
+    let answer!: Promise<void>;
+    act(() => {
+      answer = result.current.doSendSurfaceReply({ sessionId: 42, reply });
+      answer.catch(() => {});
+    });
+    await act(() => result.current.doStop(42));
+    await act(async () => refuse(new Error("没有进行中的对话可以插入消息")));
+
+    await expect(answer).rejects.toThrow();
+    expect(api.send).not.toHaveBeenCalled();
+    const { queuedBySession, droppedBySession } =
+      useQueuedMessagesStore.getState();
+    expect(queuedBySession.size + droppedBySession.size).toBe(0);
   });
 });

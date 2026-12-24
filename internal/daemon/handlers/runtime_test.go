@@ -190,14 +190,14 @@ func (r *fullRT) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan a
 	return ch, &agentruntime.RunResult{}, nil
 }
 
-func (r *fullRT) Steer(_ context.Context, sid int64, queuedID, text string) error {
+func (r *fullRT) Steer(_ context.Context, sid int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.steerCalls = append(r.steerCalls, steerCall{sid, queuedID, text})
+	r.steerCalls = append(r.steerCalls, steerCall{sid, req.QueuedID, req.Text})
 	if r.steerFn != nil {
-		r.steerFn(queuedID)
+		r.steerFn(req.QueuedID)
 	}
-	return r.steerErr
+	return agentruntime.SteerReceipt{Cancellable: true}, r.steerErr
 }
 
 func (r *fullRT) CancelSteer(_ context.Context, sid int64, queuedID string) ([]string, error) {
@@ -2263,7 +2263,9 @@ func TestRuntime_Steer_GivenTheBackendRefuses_ThenNoSubmitterIsLeft(t *testing.T
 // 撤不撤得掉」,而不是「插话成功了没有」。
 type steerOnlyRT struct{ bareRT }
 
-func (steerOnlyRT) Steer(_ context.Context, _ int64, _, _ string) error { return nil }
+func (steerOnlyRT) Steer(context.Context, int64, agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	return agentruntime.SteerReceipt{}, nil
+}
 
 // R: 插话的应答要把这条消息在执行端的句柄交回调用方 —— 调用方(浏览器)据此管理自己
 // 那份排队清单,并按 SteerConsumed.queuedId 把它清掉。此前应答是 wire.OK,调用方只能
@@ -2277,7 +2279,7 @@ func TestRuntime_Steer_ReturnsQueuedHandle(t *testing.T) {
 	require.NoError(t, err)
 	// agentred 这一侧的句柄就是调用方传来的那个:它被原样交给了 runner。
 	assert.Equal(t, "q-1", res.GetQueuedId())
-	// fullRT 实现了 SteerCanceler。
+	// fullRT 的回执说撤得掉。
 	assert.True(t, res.GetCancellable())
 }
 
@@ -5231,6 +5233,7 @@ func TestRuntime_Run_GivenSegmentTurnFails_ThenTheSteerIsRetriedNotDropped(t *te
 		ch <- agentruntime.TextDelta{Text: "before"}
 		ch <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: "q-1", Text: "插一句"}}}
 		ch <- agentruntime.TextDelta{Text: "after"}
+		ch <- agentruntime.TextDelta{Text: "more"}
 		ch <- agentruntime.Done{}
 		close(ch)
 		return ch, &agentruntime.RunResult{}, nil

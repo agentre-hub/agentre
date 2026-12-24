@@ -7,6 +7,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/peerstream"
 )
 
@@ -76,6 +77,9 @@ func (s *chatSvc) PullPeerSession(
 // 「扇出必须发生在本地 Apply 之前」「两条收口路径都要发 turn done」这两条 AST 守卫
 // 仍然守在调用点上 —— 它们认的是这三个名字。
 func (s *chatSvc) publishPeerEvent(sessionID int64, event agentruntime.Event) {
+	if consumed, ok := event.(agentruntime.SteerConsumed); ok {
+		event = agentruntime.SteerConsumed{Steers: transcript.WithoutImageData(consumed.Steers)}
+	}
 	s.peerStream().PublishEvent(sessionID, event)
 }
 
@@ -117,8 +121,8 @@ func (s *chatSvc) publishPeerTurnEnded(sessionID int64, msg *chat_entity.Message
 }
 
 // publishPeerAutonomousTurnStarted 在后端自己续起的一轮宣告开轮时调。
-func (s *chatSvc) publishPeerAutonomousTurnStarted(sessionID int64, trigger string) {
-	s.peerStream().PublishAutonomousTurnStarted(sessionID, trigger)
+func (s *chatSvc) publishPeerAutonomousTurnStarted(sessionID int64, trigger string, queued []agentruntime.ConsumedSteer) {
+	s.peerStream().PublishAutonomousTurnStarted(sessionID, trigger, transcript.WithoutImageData(queued))
 	s.emitRunStateChanged(sessionID)
 }
 

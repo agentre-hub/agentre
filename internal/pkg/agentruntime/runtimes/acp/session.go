@@ -140,6 +140,7 @@ func (s *agentSession) nextTurnToken() uint64 {
 
 // beginTurn / endTurn 圈住一轮的存活期:inTurn 标记 + 本轮的 done 通道。
 func (s *agentSession) beginTurn() chan struct{} {
+	s.aborting.Store(false) // 停止只管被停的那一轮,不能沾到之后的
 	s.inTurn.Store(true)
 	done := make(chan struct{})
 	s.mu.Lock()

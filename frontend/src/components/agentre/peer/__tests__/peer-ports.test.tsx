@@ -45,6 +45,7 @@ import {
   peerKeyOf,
   usePeerSessionsStore,
 } from "../../../../stores/peer-session-store";
+import { useQueuedMessagesStore } from "../../../../stores/queued-messages-store";
 import { PEER_CARD_SESSION_ID, usePeerTranscriptPorts } from "../peer-ports";
 import { createPeerTranscript } from "../peer-transcript";
 
@@ -74,6 +75,8 @@ function connectPorts(
         deviceName: "MacBook Pro",
         status,
         lifecycleState,
+        backendType: "claudecode",
+        caps: null,
         highWater: 0,
         sending: false,
         transcript: createPeerTranscript(),
@@ -107,7 +110,8 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
       .mockResolvedValue({} as never);
     vi.mocked(PeerSteer)
       .mockReset()
-      .mockResolvedValue(undefined as never);
+      .mockResolvedValue({ queuedId: "q-1", cancellable: true } as never);
+    useQueuedMessagesStore.getState().__reset();
   });
 
   it.each([
@@ -133,6 +137,37 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
       expect(unused).not.toHaveBeenCalled();
     },
   );
+
+  it("Given the message waits in the other device's queue, When the AI reads it, Then the reply counts as queued until then", async () => {
+    const port = connect("running");
+    await port.send(input);
+    expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([reply]);
+
+    useQueuedMessagesStore
+      .getState()
+      .consume(peerKeyOf(fingerprint, conversationId), ["q-1"]);
+    expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([]);
+  });
+
+  it("Given the turn just ended on the other device, When a surface sends, Then the message starts a new turn", async () => {
+    vi.mocked(PeerSteer).mockRejectedValue(
+      new Error("没有进行中的对话可以插入消息"),
+    );
+    await connect("running").send(input);
+
+    expect(PeerRun).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "8 TB", surfaceReplies: [reply] }),
+    );
+  });
+
+  it("Given the running session refuses the message, When a surface sends, Then it rejects without the raw error text and nothing stays queued", async () => {
+    vi.mocked(PeerSteer).mockRejectedValue(new Error("raw: dial tcp"));
+    const port = connect("running");
+
+    await expect(port.send(input)).rejects.toThrow(/^(?!.*dial tcp).+$/);
+    expect(PeerRun).not.toHaveBeenCalled();
+    expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([]);
+  });
 
   it("Given the other device refuses the message, When a surface sends, Then it rejects without the raw error text", async () => {
     vi.mocked(PeerRun).mockRejectedValue(new Error("raw: dial tcp"));

@@ -39,6 +39,10 @@ func init() {
 // prompt response 就整进程收掉,让 drain 解阻塞 —— 绝不让前端停在「生成中」。
 const defaultAbortGrace = 10 * time.Second
 
+// canceledTurnGrace 是宿主取消一轮的 context 之后等取消应答的上限。只为拿回应答里的用量,
+// 等不到就照样收尾,agent 进程留着。
+const canceledTurnGrace = time.Second
+
 // errImageNotNegotiated 是「带图的一轮打到一个没协商出图片输入的 agent 上」
 // 的可读错误:明确失败,绝不静默丢图。
 var errImageNotNegotiated = errors.New("acp: this agent does not accept image input (promptCapabilities.image not negotiated)")
@@ -58,6 +62,12 @@ type Runtime struct {
 	// abortGrace 单测覆写成毫秒级。
 	abortGrace time.Duration
 	profile    backendProfile
+
+	// mu 护着 turns 与 held:「有没有在飞的一轮」与扣下一条消息必须是同一次判定。
+	mu    sync.Mutex
+	turns map[int64]*activeTurn
+	// held 是运行中收下、还没发出的消息(见 steer.go)。
+	held *agentruntime.NextTurnSteers
 }
 
 // New 造一个自带独立池的通用 acp runtime(单测要互不干扰);生产用进程级共享池。
@@ -74,7 +84,10 @@ func newRuntime(pool *agentruntime.CLISessionPool, profile backendProfile) *Runt
 	if pool == nil {
 		pool = agentruntime.NewCLISessionPool(agentruntime.DefaultCLISessionIdleCap)
 	}
-	return &Runtime{cache: pool, abortGrace: defaultAbortGrace, profile: profile}
+	return &Runtime{
+		cache: pool, abortGrace: defaultAbortGrace, profile: profile,
+		turns: map[int64]*activeTurn{}, held: agentruntime.NewNextTurnSteers(profile.backendType),
+	}
 }
 
 // SetAbortGraceForTest 仅测试用;restore 闭包恢复默认。
@@ -97,7 +110,7 @@ func (r *Runtime) sessionKey(id int64) string {
 }
 
 // Capabilities 声明且只声明本 runtime 实际实现的能力。凡是「ACP 协议里没有
-// 对应通道」的都不宣告:steer / 权限模式切换 / 反向提问 / fork / compact /
+// 对应通道」的都不宣告:权限模式切换 / 反向提问 / fork / compact /
 // goal / skills / 自主续轮 / 后台任务停止 / 思考力度一概不出现,chat_svc 对
 // 它们返回 ErrUnsupported(诚实报不支持,不做桩实现)。三项例外:
 //   - CapReportContextWindow:usage_update 的 size 是上下文窗口分母,对端不发
@@ -108,6 +121,10 @@ func (r *Runtime) sessionKey(id int64) string {
 func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		Set: map[capability.Capability]bool{
+			// 运行中的消息扣在这边,轮末或停下当前轮之后发出(见 steer.go)。
+			capability.CapSteer:               true,
+			capability.CapCancelSteer:         true,
+			capability.CapDrainSteer:          true,
 			capability.CapAbort:               true, // session/cancel
 			capability.CapToolPermission:      true, // session/request_permission
 			capability.CapReportContextWindow: true, // session/update: usage_update 的 size
@@ -121,6 +138,16 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 // Run 起一轮:取/起常驻 agent 会话,把用户输入拼成 ACP ContentBlock,然后在
 // drain goroutine 里发 session/prompt 并流式翻译 session/update。
 func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	turn := r.openTurn(req.SessionID)
+	events, result, err := r.run(ctx, req, turn)
+	if err != nil {
+		r.closeTurn(req.SessionID, turn, &agentruntime.RunResult{StopErr: err}, true)
+		return nil, nil, err
+	}
+	return events, result, nil
+}
+
+func (r *Runtime) run(ctx context.Context, req agentruntime.RunRequest, turn *activeTurn) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 	if req.Backend == nil {
 		return nil, nil, errors.New("acp runtime: nil backend")
 	}
@@ -181,7 +208,8 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		zap.Int64("sessionID", req.SessionID),
 		zap.String("providerSessionID", result.ProviderSessionID),
 		zap.String("cwd", cwd))
-	go r.drainTurn(ctx, s, req, out, result, blocks, done, r.locations.For(req.SessionID, cwd))
+	r.turnReady(turn, s)
+	go r.drainTurn(ctx, s, turn, req, out, result, blocks, done, r.locations.For(req.SessionID, cwd))
 	return out, result, nil
 }
 
@@ -196,6 +224,7 @@ type promptResult struct {
 func (r *Runtime) drainTurn(
 	ctx context.Context,
 	s *agentSession,
+	active *activeTurn,
 	req agentruntime.RunRequest,
 	out chan<- agentruntime.Event,
 	result *agentruntime.RunResult,
@@ -213,9 +242,13 @@ func (r *Runtime) drainTurn(
 	// tools 是本轮的 tool call 聚合表(drain 循环私有,translator 保持纯函数)。
 	tools := map[acpsdk.ToolCallId]*toolCallState{}
 
+	// 这次请求不跟着 ctx 取消:SDK 一见 ctx 结束就返回,丢掉随后到的取消应答,而停下的一轮花掉
+	// 的用量只在那份应答里。取消由下面的循环自己发。
+	promptCtx, abandonPrompt := context.WithCancel(context.WithoutCancel(ctx))
+	defer abandonPrompt()
 	promptDone := make(chan promptResult, 1)
 	go func() {
-		resp, err := s.conn.Prompt(ctx, acpsdk.PromptRequest{
+		resp, err := s.conn.Prompt(promptCtx, acpsdk.PromptRequest{
 			SessionId: acpsdk.SessionId(s.acpSessionID()),
 			Prompt:    blocks,
 		})
@@ -269,10 +302,22 @@ func (r *Runtime) drainTurn(
 	}
 
 	var pr promptResult
+	canceled := ctx.Done()
+	var overdue <-chan time.Time
 	for pending := true; pending; {
 		select {
 		case n := <-s.updates:
 			handle(n)
+		case <-canceled:
+			canceled = nil
+			// 挂着的审批先答成取消:它们不收起,agent 回不了这一轮的应答。
+			s.cancelPendingPermissions()
+			if err := s.conn.Cancel(promptCtx, acpsdk.CancelNotification{SessionId: acpsdk.SessionId(s.acpSessionID())}); err != nil {
+				abandonPrompt()
+			}
+			overdue = time.After(canceledTurnGrace)
+		case <-overdue:
+			abandonPrompt()
 		case pr = <-promptDone:
 			pending = false
 		}
@@ -288,57 +333,34 @@ func (r *Runtime) drainTurn(
 		}
 	}
 finished:
-	// turnCtx 被取消收尾这一轮:chat_svc.Stop 先取消 turnCtx 再调 Abort,轮次在 Abort
-	// 到达前就已以 context canceled 收尾,Abort 只会拿到 ErrNoActiveTurn。所以这里补上
-	// 挂起审批的取消应答 —— 此刻出口仍挂着,Resolved(拒绝)先于终态事件到达,审批卡
-	// 随之收起。session/cancel 不用补:SDK 的 Prompt 在 ctx 结束时已自己发过一条
-	// (acp-go-sdk ClientSideConnection.Prompt)。不看 wasAborting:aborting 标记置上后
-	// 从不复位;审批已被 Abort 答完时这里是空操作。
-	if pr.err != nil && ctx.Err() != nil {
+	// chat_svc.Stop 先取消 turnCtx 再调 Abort,这一轮可能在 Abort 到达前就收尾了。取消之后才
+	// 挂上来的审批在这里补答,Resolved(拒绝)先于终态事件到达;已经答完时是空操作。
+	if ctx.Err() != nil {
 		s.cancelPendingPermissions()
 	}
-	r.finishTurn(ctx, s, req, out, result, pr, turn)
+	r.finishTurn(ctx, s, active, req, out, result, pr, turn)
 }
 
-// finishTurn 收口终态:stopReason 映射、usage 落账、Done/Error emit。
+// finishTurn 收口终态:stopReason 映射、停给重发的一轮改判、usage 落账、Done/Error emit。
 func (r *Runtime) finishTurn(
 	ctx context.Context,
 	s *agentSession,
+	active *activeTurn,
 	req agentruntime.RunRequest,
 	out chan<- agentruntime.Event,
 	result *agentruntime.RunResult,
 	pr promptResult,
 	turn *turnAccumulator,
 ) {
-	if pr.err != nil {
-		switch {
-		case s.wasAborting():
-			// agent 没有优雅回取消应答(甚至被兜底收掉):收成用户中止。
-			result.StopErr = agentruntime.ErrAborted
-			out <- agentruntime.Done{}
-		case ctx.Err() != nil:
-			result.StopErr = ctx.Err()
-			out <- agentruntime.ErrorEvent{Err: ctx.Err()}
-		default:
-			err := pr.err
-			if s.dead() {
-				err = fmt.Errorf("acp agent process exited: %w", err)
-				if tail := s.stderrTail(); tail != "" {
-					err = fmt.Errorf("%w\n%s", err, tail)
-				}
-			}
-			result.StopErr = err
-			out <- agentruntime.ErrorEvent{Err: err}
-		}
+	result.StopErr = turnStopErr(ctx, s, pr)
+	r.closeTurn(req.SessionID, active, result, stoppedByUser(ctx, s))
+	// 停下的一轮(用户停止、停给重发)应答里同样带着已经花掉的用量。
+	if report, ok := r.turnUsage(pr.resp.Usage); ok {
+		out <- report
+	}
+	if err := result.StopErr; err != nil && !errors.Is(err, agentruntime.ErrAborted) {
+		out <- agentruntime.ErrorEvent{Err: err}
 	} else {
-		// end_turn / max_tokens / max_turn_requests / refusal 都收成正常结束;
-		// stopReason 取消且本轮是用户 Abort → ErrAborted。
-		if pr.resp.StopReason == acpsdk.StopReasonCancelled && s.wasAborting() {
-			result.StopErr = agentruntime.ErrAborted
-		}
-		if report, ok := r.turnUsage(pr.resp.Usage); ok {
-			out <- report
-		}
 		out <- agentruntime.Done{}
 	}
 	turn.finalize(result, pr.resp)
@@ -347,6 +369,33 @@ func (r *Runtime) finishTurn(
 		zap.String("providerSessionID", result.ProviderSessionID),
 		zap.Int("contextWindow", result.ContextWindow),
 		zap.Error(result.StopErr))
+}
+
+// turnStopErr 说这一轮为什么没有正常结束。end_turn / max_tokens / max_turn_requests / refusal
+// 都是正常结束;用户 Abort 之后无论 agent 优雅回取消应答、回错误还是被兜底收掉,都是用户中止。
+func turnStopErr(ctx context.Context, s *agentSession, pr promptResult) error {
+	if pr.err == nil {
+		if pr.resp.StopReason != acpsdk.StopReasonCancelled {
+			return nil
+		}
+		if s.wasAborting() {
+			return agentruntime.ErrAborted
+		}
+		return ctx.Err()
+	}
+	switch {
+	case s.wasAborting():
+		return agentruntime.ErrAborted
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case !s.dead():
+		return pr.err
+	}
+	err := fmt.Errorf("acp agent process exited: %w", pr.err)
+	if tail := s.stderrTail(); tail != "" {
+		err = fmt.Errorf("%w\n%s", err, tail)
+	}
+	return err
 }
 
 // finishTurnBookkeeping 收尾池侧记账(错误路径也要走)。
@@ -457,24 +506,10 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
 	s.setAborting(true)
-	s.cancelPendingPermissions()
-	if err := s.conn.Cancel(ctx, acpsdk.CancelNotification{SessionId: acpsdk.SessionId(s.acpSessionID())}); err != nil {
-		if s.dead() {
-			return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
-		}
+	// 停止连同还扣着的消息一起丢:留着的话,下一轮收尾会替用户把它们跑起来。
+	r.dropHeld(sessionID)
+	if err := r.cancelPrompt(ctx, sessionID, s); err != nil {
 		return agentruntime.AbortOutcome{}, err
-	}
-	if done := s.currentTurnDone(); done != nil {
-		grace := r.abortGrace
-		go func() {
-			select {
-			case <-done:
-			case <-time.After(grace):
-				logger.Default().Warn("acp runtime: abort grace elapsed without prompt response, tearing down agent process",
-					zap.Int64("sessionID", sessionID))
-				r.cache.Remove(r.sessionKey(sessionID))
-			}
-		}()
 	}
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
 }
@@ -499,12 +534,18 @@ func (r *Runtime) CloseSession(_ context.Context, sessionID int64) {
 	if sessionID <= 0 {
 		return
 	}
+	r.mu.Lock()
+	r.held.Forget(sessionID)
+	r.mu.Unlock()
 	r.cache.Remove(r.sessionKey(sessionID))
 	r.locations.Forget(sessionID)
 }
 
 // CloseAllSessions 宿主关机时调,收掉所有常驻 agent 进程。
 func (r *Runtime) CloseAllSessions(_ context.Context) {
+	r.mu.Lock()
+	r.held.Clear()
+	r.mu.Unlock()
 	r.cache.RemoveAll()
 }
 

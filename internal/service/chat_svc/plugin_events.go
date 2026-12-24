@@ -111,23 +111,6 @@ func persistUserOrigin(message *chat_entity.Message, origin *agentruntime.TurnOr
 	return nil
 }
 
-// userOriginOf 从用户消息的第一个文本块读取持久化落库的 TurnOrigin（复用共用转录投影解码器）。
-func userOriginOf(message *chat_entity.Message) *agentruntime.TurnOrigin {
-	if message == nil || message.Role != "user" || message.BlocksJSON == "" {
-		return nil
-	}
-	frames, _, err := transcript.ProjectMessages("", []*chat_entity.Message{message})
-	if err != nil {
-		return nil
-	}
-	for _, f := range frames {
-		if ev, ok := f.Event.(agentruntime.UserMessageEvent); ok && ev.Origin != nil {
-			return cloneTurnOrigin(ev.Origin)
-		}
-	}
-	return nil
-}
-
 // attachUserOriginToBlocks 把用户消息的外部来源挂到首条文本块上，供 agentre-ui 的
 // messageTurnOrigin / sessionTurnOrigin 直接读取。
 func attachUserOriginToBlocks(bs []ChatBlock, origin *agentruntime.TurnOrigin) {

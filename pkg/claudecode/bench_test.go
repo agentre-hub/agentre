@@ -17,7 +17,7 @@ func newReadLoopSession(stdout []byte) *Session {
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 0, 64<<10), maxFrameBytes)
 	return &Session{
-		proc:               &process{},
+		proc:               exitedProcess(),
 		scanner:            sc,
 		pendingTurns:       make(chan *activeTurn, 4),
 		autoCh:             make(chan *AutoTurn, 8),

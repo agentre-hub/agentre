@@ -33,6 +33,19 @@ type GetSessionCapabilitiesRequest struct {
 type GetSessionCapabilitiesResponse struct {
 	Capabilities       []string                       `json:"capabilities"`
 	PermissionModeMeta GetSessionCapabilitiesModeMeta `json:"permissionModeMeta"`
+	Delivery           DeliveryProfile                `json:"delivery"`
+}
+
+// DeliveryProfile 是 agentruntime.DeliveryProfile 给前端的形状：运行中发的消息能用哪些送达
+// 方式。Modes 为空 = 运行中发不了。
+type DeliveryProfile struct {
+	Modes []agentruntime.DeliveryMode `json:"modes"`
+	// DefaultMode 是没点名时用的那一种；Modes 为空时为空。
+	DefaultMode      agentruntime.DeliveryMode `json:"defaultMode"`
+	NowKeepsCommands bool                      `json:"nowKeepsCommands"`
+	WithdrawInserted bool                      `json:"withdrawInserted"`
+	Receipts         bool                      `json:"receipts"`
+	ImagesMidTurn    bool                      `json:"imagesMidTurn"`
 }
 
 type GetSessionCapabilitiesModeMeta struct {
@@ -46,8 +59,8 @@ type GetSessionCapabilitiesModeMeta struct {
 // 返给前端做 UI gating。本函数从 agentruntime.RuntimeFor 注册表反查;NEW runtime
 // 子包 init() 已自注册,顶部 blank import 保证依赖图触达。
 //
-// 这里不区分本机/远端:远端 backend 同样按 backend type 查本地注册表,不向 daemon
-// 透传它实际声明的 caps。
+// 能力矩阵不区分本机/远端:远端 backend 同样按 backend type 查本地注册表,不向 daemon
+// 透传它实际声明的 caps。Delivery 按会话问跑它的那个 runtime(见 SessionDeliveryPort)。
 func GetSessionCapabilities(ctx context.Context, req *GetSessionCapabilitiesRequest) (*GetSessionCapabilitiesResponse, error) {
 	if req == nil || req.SessionID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
@@ -78,6 +91,7 @@ func GetSessionCapabilities(ctx context.Context, req *GetSessionCapabilitiesRequ
 			SwitchableDuringTurn: caps.PermissionModeMeta.SwitchableDuringTurn,
 			Order:                caps.PermissionModeMeta.Order,
 		},
+		Delivery: deliveryView(capabilityDelivery.SessionDelivery(ctx, sess, engine_profile_entity.BackendType(profile.Type))),
 	}, nil
 }
 
@@ -103,6 +117,7 @@ func GetBackendCapabilities(ctx context.Context, req *GetBackendCapabilitiesRequ
 			SwitchableDuringTurn: caps.PermissionModeMeta.SwitchableDuringTurn,
 			Order:                caps.PermissionModeMeta.Order,
 		},
+		Delivery: deliveryView(agentruntime.DeliveryProfileOf(agentruntime.RuntimeFor(engine_profile_entity.BackendType(req.BackendType)), 0)),
 	}, nil
 }
 
@@ -114,6 +129,14 @@ func capabilitiesFor(bt engine_profile_entity.BackendType) capability.Capabiliti
 		return capability.Capabilities{}
 	}
 	return r.Capabilities()
+}
+
+func deliveryView(p agentruntime.DeliveryProfile) DeliveryProfile {
+	return DeliveryProfile{
+		Modes: append([]agentruntime.DeliveryMode{}, p.Modes...), DefaultMode: p.Default(),
+		NowKeepsCommands: p.NowKeepsCommands, WithdrawInserted: p.WithdrawInserted,
+		Receipts: p.Receipts, ImagesMidTurn: p.ImagesMidTurn,
+	}
 }
 
 func capListToStrings(c capability.Capabilities) []string {

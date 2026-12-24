@@ -98,8 +98,8 @@ func AskAnswersFromProto(values []*agentrewire.AskAnswer) []agentruntime.AskAnsw
 	return out
 }
 
-// CapabilitiesToProto 把某个 backend 的能力集翻上线。
-func CapabilitiesToProto(value capability.Capabilities) *agentrewire.RuntimeCapabilitiesResponse {
+// CapabilitiesToProto 把某个 backend 的能力集与它的送达方式翻上线。
+func CapabilitiesToProto(value capability.Capabilities, delivery agentruntime.DeliveryProfile) *agentrewire.RuntimeCapabilitiesResponse {
 	meta := value.PermissionModeMeta
 	out := &agentrewire.RuntimeCapabilitiesResponse{PermissionMode: &agentrewire.PermissionModeMeta{
 		AllowedModes:         meta.AllowedModes,
@@ -107,7 +107,7 @@ func CapabilitiesToProto(value capability.Capabilities) *agentrewire.RuntimeCapa
 		SwitchableDuringTurn: meta.SwitchableDuringTurn,
 		Order:                meta.Order,
 		LaunchDefaultMode:    meta.LaunchDefaultMode,
-	}}
+	}, Delivery: DeliveryProfileToProto(delivery)}
 	for name, enabled := range value.Set {
 		out.Capabilities = append(out.Capabilities, &agentrewire.CapabilityEntry{Name: string(name), Enabled: enabled})
 	}

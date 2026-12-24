@@ -37,6 +37,15 @@ type ccSessionHandle interface {
 	// RespondToControl 配对响应 claude 端发的 control_request{subtype:"can_use_tool"}。
 	// 由 control dispatcher / answer sink 触发;其它场景不调用。
 	RespondToControl(ctx context.Context, requestID string, result claudecode.PermissionResult) error
+	// Supports / CLIVersion 是 CLI 在 init 里的自述;首个 init 到达之前为 false / 空。
+	Supports(capability string) bool
+	CLIVersion() string
+	// Enqueue / CancelQueued / InterruptAll / UnconsumedQueued 操作 CLI 的内置队列,语义见
+	// claudecode.Session 的同名方法。
+	Enqueue(ctx context.Context, uuid, text string, images []claudecode.Image, priority claudecode.QueuePriority) error
+	CancelQueued(ctx context.Context, uuid string) (bool, error)
+	InterruptAll(ctx context.Context) (cancelled []string, err error)
+	UnconsumedQueued() []string
 	// Interrupt 发 control_request{subtype:"interrupt"} 软中断当前 turn。
 	// CLI 回 control_response 后 Session 收到 result 帧让本轮 Turn 自然返 done,
 	// **子进程保留**。失败时 runner 走 Close + cache.Remove 兜底。
@@ -127,6 +136,48 @@ func (a *ccClientAdapter) Interrupt(ctx context.Context) error {
 		return nil
 	}
 	return a.sess.Interrupt(ctx)
+}
+
+// InterruptAll 转发到底层 claudecode.Session.InterruptAll。
+func (a *ccClientAdapter) InterruptAll(ctx context.Context) ([]string, error) {
+	if a.sess == nil {
+		return nil, nil
+	}
+	return a.sess.InterruptAll(ctx)
+}
+
+// Enqueue 转发到底层 claudecode.Session.Enqueue。
+func (a *ccClientAdapter) Enqueue(ctx context.Context, uuid, text string, images []claudecode.Image, priority claudecode.QueuePriority) error {
+	if a.sess == nil {
+		return errors.New("agentruntime/runtimes/claudecode: session not opened")
+	}
+	return a.sess.Enqueue(ctx, uuid, text, images, priority)
+}
+
+// CancelQueued 转发到底层 claudecode.Session.CancelQueued。
+func (a *ccClientAdapter) CancelQueued(ctx context.Context, uuid string) (bool, error) {
+	if a.sess == nil {
+		return false, errors.New("agentruntime/runtimes/claudecode: session not opened")
+	}
+	return a.sess.CancelQueued(ctx, uuid)
+}
+
+func (a *ccClientAdapter) UnconsumedQueued() []string {
+	if a.sess == nil {
+		return nil
+	}
+	return a.sess.UnconsumedQueued()
+}
+
+func (a *ccClientAdapter) Supports(capability string) bool {
+	return a.sess != nil && a.sess.Supports(capability)
+}
+
+func (a *ccClientAdapter) CLIVersion() string {
+	if a.sess == nil {
+		return ""
+	}
+	return a.sess.CLIVersion()
 }
 
 // Kill 硬杀底层子进程(SIGKILL)。CLISessionPool 在关闭仍收不住时的兜底。
@@ -459,7 +510,7 @@ func ccRawFrameSink(sessionID int64, providerSessionUUID string) func([]byte) {
 //   - 分叉（ForkSession = true）：从 Resume 指向的会话复制一份到**新的** session id，
 //     原会话一个字都不改；ResumeSessionAt 空 = 复制整段。
 //
-// acquireSession 的 isolation uuid / inbox key 与 ccSessionFactory 的
+// acquireSession 的 isolation uuid / hook 会话号与 ccSessionFactory 的
 // --resume / --resume-session-at / --fork-session 都读这一份计划：两处各判一次的话，
 // 分叉请求被当成纯 resume 就会把分支那一轮写进原会话，违反分叉的硬约束。
 type ccResumePlan struct {
@@ -469,7 +520,7 @@ type ccResumePlan struct {
 }
 
 // pureResume 报告本轮是否「原地续写源会话」。只有这种情况允许复用源会话的
-// 进程 / inbox；分叉即使没有锚点也不是纯 resume。
+// 进程；分叉即使没有锚点也不是纯 resume。
 func (p ccResumePlan) pureResume() bool {
 	return p.Resume != "" && !p.ForkSession && p.ResumeSessionAt == ""
 }

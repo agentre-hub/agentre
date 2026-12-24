@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 )
@@ -69,6 +70,57 @@ func TestGetSessionCapabilities_GivenSessionEngine_ThenCapabilitiesFollowItsRunt
 	require.NoError(t, err)
 	assert.Contains(t, resp.Capabilities, string(capability.CapSetPermission))
 	assert.True(t, resp.PermissionModeMeta.SwitchableDuringTurn)
+}
+
+// profiledRuntime 按会话回答不同的送达方式。
+type profiledRuntime struct {
+	profiles map[int64]agentruntime.DeliveryProfile
+}
+
+func (profiledRuntime) Capabilities() capability.Capabilities { return capability.Capabilities{} }
+func (profiledRuntime) Run(context.Context, agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	return nil, nil, agentruntime.ErrUnsupported
+}
+func (r profiledRuntime) DeliveryProfile(sessionID int64) agentruntime.DeliveryProfile {
+	return r.profiles[sessionID]
+}
+
+// recordingDelivery 记下问的是哪条会话、哪个后端。
+type recordingDelivery struct {
+	answer agentruntime.DeliveryProfile
+	sess   *chat_entity.Session
+	bt     engine_profile_entity.BackendType
+}
+
+func (r *recordingDelivery) SessionDelivery(_ context.Context, sess *chat_entity.Session, bt engine_profile_entity.BackendType) agentruntime.DeliveryProfile {
+	r.sess, r.bt = sess, bt
+	return r.answer
+}
+
+func TestGetSessionCapabilities_DeliveryIsAskedPerSession(t *testing.T) {
+	const insert, after, now = agentruntime.DeliverInsert, agentruntime.DeliverAfterTurn, agentruntime.DeliverNow
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, profiledRuntime{profiles: map[int64]agentruntime.DeliveryProfile{
+		0: {Modes: []agentruntime.DeliveryMode{insert, after, now}, NowKeepsCommands: true, WithdrawInserted: true, Receipts: true, ImagesMidTurn: true},
+	}}))
+	sess, _ := withCapabilityPorts(t, &capEngines{be: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}})
+	perSession := &recordingDelivery{answer: agentruntime.DeliveryProfile{Modes: []agentruntime.DeliveryMode{after, now}}}
+	prev := capabilityDelivery
+	RegisterSessionDelivery(perSession)
+	t.Cleanup(func() { capabilityDelivery = prev })
+
+	resp, err := GetSessionCapabilities(context.Background(), &GetSessionCapabilitiesRequest{SessionID: 100})
+	require.NoError(t, err)
+	assert.Equal(t, DeliveryProfile{Modes: []agentruntime.DeliveryMode{after, now}, DefaultMode: after}, resp.Delivery)
+	assert.Same(t, sess, perSession.sess)
+	assert.Equal(t, engine_profile_entity.TypeClaudeCode, perSession.bt)
+
+	// 还没有会话的新对话：按这个后端通常的情况答。
+	backend, err := GetBackendCapabilities(context.Background(), &GetBackendCapabilitiesRequest{BackendType: string(engine_profile_entity.TypeClaudeCode)})
+	require.NoError(t, err)
+	assert.Equal(t, DeliveryProfile{
+		Modes: []agentruntime.DeliveryMode{insert, after, now}, DefaultMode: insert,
+		NowKeepsCommands: true, WithdrawInserted: true, Receipts: true, ImagesMidTurn: true,
+	}, backend.Delivery)
 }
 
 // Given 会话既没钉住、成员也没有生效的引擎配置，Then 报 ChatAgentNoBackend。
