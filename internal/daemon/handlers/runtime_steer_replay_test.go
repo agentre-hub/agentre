@@ -310,6 +310,7 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	tp := mock_handlers.NewMockTranscriptPort(ctrl)
+	tp.EXPECT().ReleaseFrames(gomock.Any()).AnyTimes()
 	turnMessages := func(id int64) (*transcript_entity.Message, *transcript_entity.Message, error) {
 		return &transcript_entity.Message{ID: id, SessionID: 5, Role: "user", Seq: int(id), BlocksJSON: "[]"},
 			&transcript_entity.Message{ID: id + 1, SessionID: 5, Role: "assistant", Seq: int(id) + 1, BlocksJSON: "[]"}, nil

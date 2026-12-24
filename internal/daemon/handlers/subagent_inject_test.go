@@ -336,6 +336,11 @@ func TestRuntime_GivenParentTurnAlreadyEnded_WhenSubagentEventsInjected_ThenOrig
 		}
 	}
 	require.Equal(t, 1, launchCalls)
+	require.Eventually(t, func() bool {
+		rig.store.mu.Lock()
+		defer rig.store.mu.Unlock()
+		return rig.store.holds == 0
+	}, 2*time.Second, 5*time.Millisecond, "父轮收口之后放开编号")
 
 	_, err := rig.h.InjectSubagentEvents(context.Background(),
 		injectRequest(t, rig.conv, injShellCall, injectionEvents(t, agentruntime.SubagentInfo{
@@ -362,6 +367,7 @@ func TestRuntime_GivenParentTurnAlreadyEnded_WhenSubagentEventsInjected_ThenOrig
 		}
 	}
 	assert.Equal(t, 1, launchCalls, "那条消息里没变的帧不得重发")
+	rig.store.assertNumberingHeld(t)
 
 	// 重复投递:幂等,不再追加、不再发帧。
 	durable := len(rig.durable())

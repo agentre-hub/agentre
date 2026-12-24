@@ -84,6 +84,10 @@ func (m *memTranscript) StartTurn(context.Context, string, string, []blocks.Cont
 	return nil, m.assistant, nil
 }
 
+func (m *memTranscript) HoldFrames(int64) {}
+
+func (m *memTranscript) ReleaseFrames(int64) {}
+
 func (m *memTranscript) Checkpoint(_ context.Context, msg *transcript_entity.Message, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -229,6 +229,18 @@ func (mr *MockTranscriptPortMockRecorder) FinishTurn(ctx, m, rows, truncateFrom 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishTurn", reflect.TypeOf((*MockTranscriptPort)(nil).FinishTurn), ctx, m, rows, truncateFrom)
 }
 
+// HoldFrames mocks base method.
+func (m *MockTranscriptPort) HoldFrames(sessionID int64) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "HoldFrames", sessionID)
+}
+
+// HoldFrames indicates an expected call of HoldFrames.
+func (mr *MockTranscriptPortMockRecorder) HoldFrames(sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldFrames", reflect.TypeOf((*MockTranscriptPort)(nil).HoldFrames), sessionID)
+}
+
 // PrecedeReply mocks base method.
 func (m *MockTranscriptPort) PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
 	m.ctrl.T.Helper()
@@ -242,6 +254,18 @@ func (m *MockTranscriptPort) PrecedeReply(ctx context.Context, reply *transcript
 func (mr *MockTranscriptPortMockRecorder) PrecedeReply(ctx, reply, steers any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PrecedeReply", reflect.TypeOf((*MockTranscriptPort)(nil).PrecedeReply), ctx, reply, steers)
+}
+
+// ReleaseFrames mocks base method.
+func (m *MockTranscriptPort) ReleaseFrames(sessionID int64) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ReleaseFrames", sessionID)
+}
+
+// ReleaseFrames indicates an expected call of ReleaseFrames.
+func (mr *MockTranscriptPortMockRecorder) ReleaseFrames(sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseFrames", reflect.TypeOf((*MockTranscriptPort)(nil).ReleaseFrames), sessionID)
 }
 
 // SegmentTurn mocks base method.

@@ -49,6 +49,37 @@ type cardTranscript struct {
 	// startHook 非 nil 时在每一轮开头(StartTurn 落库之前、不持锁)被调,n 是这是第几轮。
 	startHook func(n int64)
 	starts    int64
+	// holds 是此刻占着编号的写入方个数;unheld 记下没占着就发生的落库与取号。
+	holds  int
+	unheld []string
+}
+
+// writeLocked 记一次落库或取号。调用方持有 c.mu。
+func (c *cardTranscript) writeLocked(step string) {
+	if c.holds <= 0 {
+		c.unheld = append(c.unheld, step)
+	}
+}
+
+func (c *cardTranscript) HoldFrames(int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.holds++
+}
+
+func (c *cardTranscript) ReleaseFrames(int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.holds--
+}
+
+// assertNumberingHeld 断言每一次落库与取号都在占着编号期间,且此刻全部放开了。
+func (c *cardTranscript) assertNumberingHeld(t *testing.T) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	assert.Empty(t, c.unheld, "没占着编号就落库或取号:补齐会给同一帧再编一个号")
+	assert.Zero(t, c.holds, "没放开编号:没号的帧从此补不出去")
 }
 
 func newCardTranscript() *cardTranscript {
@@ -68,6 +99,7 @@ func (c *cardTranscript) StartTurn(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.nextID++
+	c.holds++
 	msg := &transcript_entity.Message{ID: c.nextID, SessionID: 5, Role: "assistant", Seq: int(c.nextID), BlocksJSON: "[]"}
 	c.bodies[msg.ID] = msg.BlocksJSON
 	return nil, msg, nil
@@ -76,6 +108,7 @@ func (c *cardTranscript) StartTurn(
 func (c *cardTranscript) Checkpoint(_ context.Context, msg *transcript_entity.Message, _ string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.writeLocked("checkpoint")
 	c.bodies[msg.ID] = msg.BlocksJSON
 	return nil
 }
@@ -107,6 +140,7 @@ func (c *cardTranscript) FinishTurn(
 	_ context.Context, msg *transcript_entity.Message, _ []*transcript_entity.MessageBlock, _ int,
 ) error {
 	c.mu.Lock()
+	c.writeLocked("finish")
 	c.bodies[msg.ID] = msg.BlocksJSON
 	c.mu.Unlock()
 	c.finished <- msg.ID
@@ -116,6 +150,7 @@ func (c *cardTranscript) FinishTurn(
 func (c *cardTranscript) AllocateFrameSeqs(_ context.Context, _ int64, keys []transcript.FrameKey) ([]int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.writeLocked("allocate")
 	out := make([]int64, len(keys))
 	for i := range keys {
 		c.seq++
@@ -384,6 +419,7 @@ func TestRuntime_GivenBackgroundAgentFromEarlierTurn_WhenAutonomousTurnCarriesIt
 	require.NotEmpty(t, frames)
 	assert.Equal(t, "completed", frames[len(frames)-1].Info.Status, "翻转必须作为持久帧推给对端,否则补齐永远拿不到它")
 	assert.Equal(t, 1, rig.durableLaunchCalls(), "那条消息里没变的帧不得重发")
+	rig.store.assertNumberingHeld(t)
 }
 
 // Given 第 N 轮派出的后台 Agent 那张卡早已被收尾成「结果未知」,之后一条更新的消息里另有一张

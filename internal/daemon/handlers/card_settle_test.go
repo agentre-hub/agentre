@@ -56,6 +56,7 @@ func (s *cardSettler) SettleSubagentCard(_ context.Context, _, toolCallID string
 			if err := msg.SetBlocks(bs); err != nil {
 				return false, err
 			}
+			s.store.writeLocked("settle")
 			s.store.bodies[id] = msg.BlocksJSON
 			return true, nil
 		}
@@ -110,6 +111,7 @@ func TestFinishedCards_Settle(t *testing.T) {
 		require.True(t, ok, "got %T", published[0].Event)
 		assert.Equal(t, "unknown", done.Info.Status)
 		assert.Positive(t, published[0].Seq)
+		store.assertNumberingHeld(t)
 	})
 
 	t.Run("Given a card that already has a result, When settled, Then nothing is numbered or published", func(t *testing.T) {
