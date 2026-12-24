@@ -399,6 +399,8 @@ const HostedPanel = React.memo(function HostedPanel({
   const [hadAgent, setHadAgent] = React.useState(false);
   if (agent && !hadAgent) setHadAgent(true);
   const agentUndecided = isNewTab && !agent && !hadAgent;
+  const pendingEntry =
+    tab.meta.kind === "new" ? tab.meta.pendingEntry : undefined;
   const noUsableAgent =
     agentUndecided &&
     !agentsLoading &&
@@ -487,10 +489,11 @@ const HostedPanel = React.memo(function HostedPanel({
       aria-hidden={!active}
       className={panelFrameClassName(active)}
     >
-      {agentUndecided ? (
-        <ResolveNewSessionAgent
+      {agentUndecided || pendingEntry ? (
+        <ResolveNewSessionSelection
           agentId={newAgentId}
           projectId={newProjectId}
+          pendingEntry={pendingEntry}
           onSelect={handleNewSessionSelect}
         />
       ) : null}
@@ -620,21 +623,24 @@ function panelFrameClassName(active: boolean): string {
 }
 
 /**
- * 新建对话页的 Agent 还没定下来（入口没点名、名单没到，或点名的已经没了）：名单到位后
+ * 新建对话页的初始选择还没定下来（入口没点名、名单没到，或点名的已经没了）：名单到位后
  * 按初始选择规则补上，之后就不再挂着。已经选定过又被删掉的不走这里替用户换。
  */
-function ResolveNewSessionAgent({
+function ResolveNewSessionSelection({
   agentId,
   projectId,
+  pendingEntry,
   onSelect,
 }: {
   agentId: number;
   projectId: number;
+  /** 入口（或用户）已经点名的那几项；不给就从 agentId / projectId 推。 */
+  pendingEntry?: NewSessionSelection;
   onSelect: (selection: NewSessionSelection) => void;
 }) {
   const agents = useChatAgentsStore((s) => s.agents);
   const reloadAgents = useChatAgentsStore((s) => s.reload);
-  const { tree, loaded } = useProjectTree();
+  const { tree, loaded, failed } = useProjectTree();
   const memberIds = useProjectMemberIds(projectId);
   // 点名的 Agent 可能只是名单还没同步到：先重读一次，读完仍没有才换下一条规则。
   const [fresh, setFresh] = React.useState(false);
@@ -650,16 +656,28 @@ function ResolveNewSessionAgent({
   React.useEffect(() => {
     if (!fresh || !loaded || memberIds === null) return;
     const picked = pickNewConversation({
-      entry: {
+      entry: pendingEntry ?? {
         agentId: agentId || undefined,
         projectId: projectId || undefined,
       },
       recents: loadRecentCombos(),
       agents: newConversationAgents(agents),
       projects: newConversationProjects(tree),
+      projectsUnreadable: failed,
       memberIds,
     });
     if (picked) onSelect(picked);
-  }, [agentId, agents, fresh, loaded, memberIds, onSelect, projectId, tree]);
+  }, [
+    agentId,
+    agents,
+    failed,
+    fresh,
+    loaded,
+    memberIds,
+    onSelect,
+    pendingEntry,
+    projectId,
+    tree,
+  ]);
   return null;
 }

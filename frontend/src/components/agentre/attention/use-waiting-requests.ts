@@ -183,19 +183,18 @@ export function useWaitingRequests(sessionIds: readonly number[]) {
       }
       stopSettling(id);
       setSettling((prev) => new Set(prev).add(id));
-      timers.current.set(
-        id,
-        window.setTimeout(() => {
-          void useChatAgentsStore
-            .getState()
-            .reload()
-            .then(() => {
-              if (!mounted.current || !tracked.current.has(id)) return;
-              stopSettling(id);
-              read(id);
-            });
-        }, SETTLE_MS),
-      );
+      const timer = window.setTimeout(() => {
+        void useChatAgentsStore
+          .getState()
+          .reload()
+          .then(() => {
+            // 重读途中又处理了一件（或已不再等待）：由后来的那一次收尾。
+            if (!mounted.current || timers.current.get(id) !== timer) return;
+            stopSettling(id);
+            read(id);
+          });
+      }, SETTLE_MS);
+      timers.current.set(id, timer);
       read(id);
       return outcome;
     },

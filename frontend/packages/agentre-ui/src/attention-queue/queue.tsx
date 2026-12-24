@@ -277,6 +277,30 @@ export function AttentionQueue({
     if (vanished) lockBriefly();
   }, [vanished, lockBriefly]);
 
+  // 展开的还是那一条对话，等的却在原地换成了另一件：按钮位置没变，同样先锁一下。
+  const openDetail = entries.find((entry) => entry.item.id === resolvedOpenId)
+    ?.item.detail;
+  const openRequestKey =
+    openDetail?.kind === "permission" || openDetail?.kind === "question"
+      ? detailRequestKey(openDetail)
+      : null;
+  const shownRequestRef = React.useRef({
+    id: resolvedOpenId,
+    key: openRequestKey,
+  });
+  React.useLayoutEffect(() => {
+    const before = shownRequestRef.current;
+    shownRequestRef.current = { id: resolvedOpenId, key: openRequestKey };
+    if (
+      before.id === resolvedOpenId &&
+      before.key !== null &&
+      openRequestKey !== null &&
+      before.key !== openRequestKey
+    ) {
+      lockBriefly();
+    }
+  }, [resolvedOpenId, openRequestKey, lockBriefly]);
+
   React.useEffect(() => {
     if (!pendingFocusId) return;
     const target =
@@ -640,6 +664,8 @@ export function AttentionQueue({
             </button>
 
             <DetailBody
+              // 换了请求就重来：上一件打开的「更多选项」与展开状态不带过来。
+              key={requestKey}
               item={item}
               detail={item.detail}
               itemKey={itemKey}
@@ -1064,7 +1090,9 @@ function QuestionBody({
             disabled={disabled}
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
+              // WebKit 在选词结束后才发那一下回车，只能认 229。
+              if (event.nativeEvent.isComposing || event.keyCode === 229)
+                return;
               if (event.key === "Escape" && !draft.trim()) {
                 onReplyModeChange(false);
               }

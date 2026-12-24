@@ -7,13 +7,10 @@ import type { NavigateFunction } from "react-router-dom";
 /** 组织页记住选中行的键（org/use-org-index-view.ts 读写同一个）。 */
 export const ORG_SELECTED_STORAGE_KEY = "agentre.orgTree.selected";
 
-const NEEDS_SETUP_FILTER = "needs-setup";
-
 export type OrgLinkSelection = { kind: "agent" | "department"; id: number };
 
 export type OrgLinkState = {
   orgSelection?: OrgLinkSelection;
-  orgFilter?: typeof NEEDS_SETUP_FILTER;
 };
 
 /** 直达某个 Agent：组织页挂载前先写选中键，已挂载时靠 state 里的 orgSelection。 */
@@ -25,12 +22,10 @@ export function openAgentSetup(navigate: NavigateFunction, agentId: number) {
 
 export function readOrgLinkState(state: unknown): {
   selection: OrgLinkSelection | null;
-  needsSetup: boolean;
 } {
   const link = (state ?? {}) as OrgLinkState;
   const selection = link.orgSelection;
   return {
     selection: selection?.kind && selection.id > 0 ? selection : null,
-    needsSetup: link.orgFilter === NEEDS_SETUP_FILTER,
   };
 }

@@ -1008,7 +1008,11 @@ function ChatPanel({
     permissionModeValue: permissionMode.mode,
     supportsImageInput,
     supportsCompactRPC,
-    newSessionTarget: newSessionTarget ?? null,
+    // 正在重算时手里那份是旧参数算的：失败提示上的「重试」不经输入框的拦截，不能按它派发，
+    // 交给后端派发。
+    newSessionTarget: newSessionTargetPending
+      ? null
+      : (newSessionTarget ?? null),
     execDevice: manualDevice,
     engineProfileId: engineOverride,
     issueId: newSessionSeed?.issueId,

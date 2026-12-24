@@ -62,6 +62,11 @@ export function isProjectTreeCacheLoaded(): boolean {
   return cache.loaded;
 }
 
+// projectTreeUnreadable: 项目树从没读成功过 —— 此刻的空树不说明任何项目已经没了。
+export function projectTreeUnreadable(): boolean {
+  return cache.failed;
+}
+
 // commit: 把一次取数的结果写进缓存。乱序响应(requestID 不是最新的)直接丢弃 ——
 // 它携带的是更早的快照, 写进去就是回退。
 function commit(

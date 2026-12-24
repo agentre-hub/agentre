@@ -293,6 +293,52 @@ describe("待处理", () => {
     expect(screen.getByText("Reviewer · build-server")).toBeInTheDocument();
   });
 
+  it("Given a device drops, When the list still calls it online for its grace period, Then the pushed state wins and the card becomes offline", async () => {
+    sessions = [session(1, "First", { execDeviceId: 9 })];
+    await show();
+    await screen.findByText("ls");
+    await emit("remote.device.state", { id: 9, online: false });
+    expect(
+      screen.getByText("build-server must be online to answer"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    // 清单随后又变过一次，照样按 5 分钟窗口说在线。
+    await emit("remote.devices.changed");
+    expect(
+      screen.getByText("build-server must be online to answer"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given a second request was answered while the first one's re-check is still out, When that re-check lands, Then the conversation is not reported as something new", async () => {
+    await show();
+    await screen.findByText("ls");
+    app.PendingSessionWaiters.mockResolvedValue(EMPTY);
+    vi.useFakeTimers();
+    await act(async () => {
+      screen.getByRole("button", { name: "Allow" }).click();
+    });
+    let finish: (v: unknown) => void = () => {};
+    app.ListChatAgents.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    app.PendingSessionWaiters.mockResolvedValue(permission("r2", "pwd"));
+    await act(async () => {
+      useChatAgentsStore.setState((s) => ({ agents: [...s.agents] }));
+    });
+    expect(screen.getByText("pwd")).toBeInTheDocument();
+    app.PendingSessionWaiters.mockResolvedValue(EMPTY);
+    await act(async () => {
+      screen.getByRole("button", { name: "Allow" }).click();
+    });
+    expect(screen.getByText("Allowed")).toBeInTheDocument();
+    await act(async () => finish(agentsWith(sessions)));
+    expect(screen.queryByText(/handled in the conversation/)).toBeNull();
+    expect(screen.getByText("Allowed")).toBeInTheDocument();
+  });
+
   it("Given a newer request is already on screen, When the older read finally answers, Then it does not replace it", async () => {
     let late: (v: unknown) => void = () => {};
     app.PendingSessionWaiters.mockImplementationOnce(

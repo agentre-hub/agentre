@@ -32,6 +32,11 @@ export type TabKind =
       agentId: number;
       workMode: string;
       seed?: NewSessionSeed;
+      /**
+       * 初始选择还没定完时，已经点名的那几项（projectId: 0 = 点名「无项目」）；由标签宿主
+       * 按初始选择规则补齐后去掉。
+       */
+      pendingEntry?: NewSessionSelection;
     }
   | {
       kind: "terminal";
@@ -118,6 +123,7 @@ type Actions = {
     agentId: number,
     workMode: string,
     seed?: NewSessionSeed,
+    pendingEntry?: NewSessionSelection,
   ) => void;
   /** 新建对话页里改选 Agent / 项目：同一个标签原地换，种子与草稿不动。 */
   setNewSessionSelection: (
@@ -308,7 +314,7 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
         ? { pendingComposerFocusSessionId: null }
         : state,
     ),
-  openNewSession: (projectId, agentId, workMode, seed) =>
+  openNewSession: (projectId, agentId, workMode, seed, pendingEntry) =>
     set((state) => {
       const newTab: ChatTab = {
         id: nextId(),
@@ -318,6 +324,7 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
           agentId,
           workMode,
           ...(seed ? { seed } : {}),
+          ...(pendingEntry ? { pendingEntry } : {}),
         },
         isPreview: false,
         isPinned: false,
@@ -335,8 +342,15 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
       const blank = state.blankTab.id === tabId;
       const meta = blank ? state.blankTab.meta : state.tabs[idx]?.meta;
       if (meta?.kind !== "new") return state;
-      const next = { ...meta, ...selection };
-      if (next.agentId === meta.agentId && next.projectId === meta.projectId) {
+      const { pendingEntry, ...known } = meta;
+      const next: typeof meta = { ...known, ...selection };
+      // Agent 还没定：把这一项也记成点名的，补齐时不会被「上次用的」盖掉。
+      if (!next.agentId) next.pendingEntry = { ...pendingEntry, ...selection };
+      else if (
+        !pendingEntry &&
+        next.agentId === meta.agentId &&
+        next.projectId === meta.projectId
+      ) {
         return state;
       }
       if (blank) return { blankTab: { ...state.blankTab, meta: next } };

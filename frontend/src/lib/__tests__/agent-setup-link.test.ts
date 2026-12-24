@@ -22,24 +22,22 @@ describe("agent-setup-link", () => {
     });
     expect(readOrgLinkState(navigate.mock.calls[0][1].state)).toEqual({
       selection: { kind: "agent", id: 42 },
-      needsSetup: false,
     });
   });
 
   it("readOrgLinkState 对缺省 / 残缺的路由 state 一律视为没有意图", () => {
-    const none = { selection: null, needsSetup: false };
+    const none = { selection: null };
     expect(readOrgLinkState(null)).toEqual(none);
     expect(readOrgLinkState(undefined)).toEqual(none);
     expect(readOrgLinkState("x")).toEqual(none);
     expect(
       readOrgLinkState({ orgSelection: { kind: "agent", id: 0 } }),
     ).toEqual(none);
-    expect(readOrgLinkState({ orgFilter: "something-else" })).toEqual(none);
   });
 
   it("readOrgLinkState 认得部门选中（与组织页既有的 orgSelection 契约一致）", () => {
     expect(
       readOrgLinkState({ orgSelection: { kind: "department", id: 3 } }),
-    ).toEqual({ selection: { kind: "department", id: 3 }, needsSetup: false });
+    ).toEqual({ selection: { kind: "department", id: 3 } });
   });
 });

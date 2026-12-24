@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -508,6 +508,34 @@ describe("NewSessionDeviceLine", () => {
 });
 
 describe("NewSessionDeviceChip", () => {
+  it("Given a device was just picked, When the user is already typing in the editor by the time the list is gone, Then focus stays in the editor; Escape still returns it to the chip", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <NewSessionDeviceChip
+          state={ready()}
+          agentName="Builder"
+          onPickDevice={vi.fn()}
+        />
+        <textarea aria-label="editor" />
+      </>,
+    );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const chip = screen.getByTestId("new-session-device-chip");
+    await user.click(chip);
+    // 选中与点进输入框之间不留空隙：浮层还没还焦点，人已经在写字了。
+    fireEvent.click(await screen.findByRole("radio", { name: /build-server/ }));
+    const editor = screen.getByRole("textbox", { name: "editor" });
+    act(() => editor.focus());
+    await act(settle);
+    expect(editor).toHaveFocus();
+
+    await user.click(chip);
+    await user.keyboard("{Escape}");
+    await act(settle);
+    expect(chip).toHaveFocus();
+  });
+
   it("Given a dispatch plan, Then the chip alone names the chosen device and opens the same picker content", async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();

@@ -59,12 +59,11 @@ export function OrgChartPage() {
   const { setSelected, setNeedsSetup } = view;
   const location = useLocation();
 
-  // 「缺配置」深链的落点意图（@/lib/agent-setup-link）：选中某个 Agent，或预选「待配置」。
+  // 「缺配置」深链的落点意图（@/lib/agent-setup-link）：选中某个 Agent。
   React.useEffect(() => {
-    const { selection, needsSetup } = readOrgLinkState(location.state);
+    const { selection } = readOrgLinkState(location.state);
     if (selection) setSelected(selection);
-    if (needsSetup) setNeedsSetup(true);
-  }, [location.state, setSelected, setNeedsSetup]);
+  }, [location.state, setSelected]);
 
   // 「待配置」= 现在不能对话的 Agent；与对话侧同一份 ListChatAgents，不另开 RPC。
   // 原因只有一种（没有生效的引擎配置），用「暂不能对话」弹窗的短文案。

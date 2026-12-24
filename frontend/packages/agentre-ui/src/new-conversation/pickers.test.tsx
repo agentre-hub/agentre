@@ -369,7 +369,9 @@ describe("picker keyboard details", () => {
     render(<AgentPickerChip agents={AGENTS} value="a" onPick={onPick} />);
     await user.click(screen.getByRole("button", { name: "Agent: Alpha" }));
     const input = await screen.findByRole("combobox");
-    fireEvent.keyDown(input, { key: "Enter", isComposing: true, keyCode: 229 });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    // WebKit 在选词结束后才发这一下回车：isComposing 已是 false，只剩 keyCode 229。
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
     expect(onPick).not.toHaveBeenCalled();
     expect(screen.getByRole("listbox")).toBeInTheDocument();
   });

@@ -68,12 +68,19 @@ export function pickNewConversation(input: {
   recents: readonly RecentCombo[];
   agents: readonly NewConversationAgent[];
   projects: readonly NewConversationProject[];
+  /** 项目树读不出来：不知道有哪些项目，点名的与上次用的照样算数，不当成已删除。 */
+  projectsUnreadable?: boolean;
   /** 点名那个项目的成员；还没取到时不给。 */
   memberIds?: readonly string[];
 }): { agentId: number; projectId: number } | null {
   const { entry, memberIds } = input;
   const project =
     entry.projectId === undefined ? undefined : projectKey(entry.projectId);
+  const projects = input.projectsUnreadable
+    ? [project, input.recents[0]?.projectId].flatMap((id) =>
+        id ? [{ id, name: "" }] : [],
+      )
+    : input.projects;
   const selection = resolveInitialSelection({
     entry: {
       agentId: entry.agentId ? String(entry.agentId) : undefined,
@@ -82,8 +89,8 @@ export function pickNewConversation(input: {
     recents: input.recents,
     agents: input.agents,
     projects: memberIds
-      ? input.projects.map((p) => (p.id === project ? { ...p, memberIds } : p))
-      : input.projects,
+      ? projects.map((p) => (p.id === project ? { ...p, memberIds } : p))
+      : projects,
   });
   return (
     selection && {

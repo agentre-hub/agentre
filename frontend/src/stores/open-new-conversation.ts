@@ -6,6 +6,7 @@ import { loadRecentCombos } from "@agentre-hub/agentre-ui";
 import {
   getProjectTreeSnapshot,
   isProjectTreeCacheLoaded,
+  projectTreeUnreadable,
 } from "@/hooks/use-project-tree";
 import {
   needsProjectMembers,
@@ -31,6 +32,7 @@ export function openNewConversation(entry: NewConversationEntry = {}): void {
         recents,
         agents,
         projects: newConversationProjects(getProjectTreeSnapshot()),
+        projectsUnreadable: projectTreeUnreadable(),
       })
     : null;
   useChatTabsStore
@@ -39,5 +41,7 @@ export function openNewConversation(entry: NewConversationEntry = {}): void {
       picked?.projectId ?? entry.projectId ?? 0,
       picked?.agentId ?? entry.agentId ?? 0,
       "",
+      undefined,
+      picked ? undefined : entry,
     );
 }

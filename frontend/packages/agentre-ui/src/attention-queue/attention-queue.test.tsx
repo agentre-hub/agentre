@@ -726,11 +726,11 @@ describe("handling lifecycle", () => {
         <AttentionQueue {...props} items={[next]} />
       </I18nextProvider>,
     );
-    // 新请求立即可用
+    // 新请求可用；换上来的那一下先锁住，等过去再点。
     expect(screen.getByRole("button", { name: "允许" })).not.toBeDisabled();
     await act(async () => {
       resolveFirst("done");
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 500));
     });
     expect(screen.queryByText("已允许")).not.toBeInTheDocument();
 
@@ -1108,6 +1108,35 @@ describe("误点与并发", () => {
     }
   });
 
+  it("Given the open card's request is replaced in place, Then the new request cannot be answered by a click meant for the old one", async () => {
+    vi.useFakeTimers();
+    try {
+      const { props, setItems } = mount([permissionItem("p1", "r1")]);
+      setItems([permissionItem("p1", "r2")]);
+      fireEvent.click(screen.getByRole("button", { name: "允许" }));
+      expect(props.onAnswerPermission).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(450));
+      await flush(() =>
+        fireEvent.click(screen.getByRole("button", { name: "允许" })),
+      );
+      expect(props.onAnswerPermission).toHaveBeenCalledTimes(1);
+      expect(props.onAnswerPermission).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "p1" }),
+        expect.objectContaining({ requestId: "r2" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Given 'always allow' is open for one request, When another request takes its place, Then that menu does not carry over", () => {
+    const { setItems } = mount([permissionItem("p1", "r1")]);
+    fireEvent.click(screen.getByRole("button", { name: "更多选项" }));
+    expect(screen.getByText("本会话始终允许")).toBeInTheDocument();
+    setItems([permissionItem("p1", "r2")]);
+    expect(screen.queryByText("本会话始终允许")).toBeNull();
+  });
+
   it("Given the last item is handled, Then focus stays inside the queue", async () => {
     mount([permissionItem("p1", "r1")]);
     await flush(() =>
@@ -1176,6 +1205,8 @@ describe("误点与并发", () => {
     const box = screen.getByRole("textbox", { name: "写回复" });
     fireEvent.change(box, { target: { value: "放服务端" } });
     fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    // WebKit 在选词结束后才发这一下回车：isComposing 已是 false，只剩 keyCode 229。
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
     fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
     expect(props.onAnswerQuestion).not.toHaveBeenCalled();
     await flush(() => fireEvent.keyDown(box, { key: "Enter" }));

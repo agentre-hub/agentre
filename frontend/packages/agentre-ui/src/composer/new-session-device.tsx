@@ -510,7 +510,6 @@ export function NewSessionDeviceChip(
   const { t } = useUiTranslation();
   const isTouch = useTouch(props.touch);
   const [open, setOpen] = React.useState(false);
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const readyPlan = props.state.kind === "ready" ? props.state.plan : null;
   const { partsOf, fullNameOf } = useDeviceLabels(
     readyPlan ? readyPlan.devices : [],
@@ -519,7 +518,6 @@ export function NewSessionDeviceChip(
   if (props.state.kind === "loading") {
     return (
       <button
-        ref={triggerRef}
         type="button"
         disabled
         data-testid="new-session-device-chip"
@@ -544,7 +542,6 @@ export function NewSessionDeviceChip(
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
-            ref={triggerRef}
             type="button"
             data-testid="new-session-device-chip"
             aria-label={t("newConversation.device.label")}
@@ -564,14 +561,7 @@ export function NewSessionDeviceChip(
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="w-72 p-2"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            triggerRef.current?.focus();
-          }}
-        >
+        <PopoverContent align="start" className="w-72 p-2">
           <div
             data-testid="new-session-device-failed"
             className="flex items-center gap-2 text-2xs text-muted-foreground"
@@ -606,7 +596,6 @@ export function NewSessionDeviceChip(
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
-            ref={triggerRef}
             type="button"
             data-testid="new-session-device-chip"
             aria-label={t("newConversation.device.noDevice")}
@@ -629,14 +618,7 @@ export function NewSessionDeviceChip(
             />
           </button>
         </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="w-72 p-0"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            triggerRef.current?.focus();
-          }}
-        >
+        <PopoverContent align="start" className="w-72 p-0">
           <DevicePickerContent
             plan={plan}
             chosen={undefined}
@@ -660,7 +642,6 @@ export function NewSessionDeviceChip(
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
-          ref={triggerRef}
           type="button"
           data-testid="new-session-device-chip"
           data-project-default={byProjectDefault ? "true" : undefined}
@@ -685,14 +666,7 @@ export function NewSessionDeviceChip(
           />
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-72 p-0"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          triggerRef.current?.focus();
-        }}
-      >
+      <PopoverContent align="start" className="w-72 p-0">
         <DevicePickerContent
           plan={plan}
           chosen={chosen}

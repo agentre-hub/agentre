@@ -40,8 +40,7 @@ export type IndexGroupHandlers = {
   onOpenInNewTab: (sessionID: number) => void;
   onRenameSession: (sessionID: number, title: string) => void;
   onDeleteSession: (sessionID: number) => void;
-  /** 组头 `＋`：分组已经填好了一维，直接开这一维下的新会话。 */
-  /** 打开新建对话页；只给知道的那一项，projectId: 0 = 明确「无项目」。 */
+  /** 组头 `＋`：打开新建对话页；只给知道的那一项，projectId: 0 = 明确「无项目」。 */
   onNewSession: (entry: NewConversationEntry) => void;
   onOpenNotChattable: (agent: AgentSlim) => void;
   onTogglePin: (agentID: number, pinned: boolean) => void;
@@ -444,7 +443,7 @@ export function IndexGroupRow({
           onToggle={toggle}
           attentionCount={attentionCount}
           attentionTone={attentionTone}
-          // 随手对话的 `＋` 不带项目上下文：projectID 传 0，agent 由命令面板挑。
+          // 随手对话的 `＋` 点名「无项目」，Agent 由新建对话页定。
           onNewSession={() => handlers.onNewSession({ projectId: 0 })}
           actions={
             <ImportLocalSessionMenu

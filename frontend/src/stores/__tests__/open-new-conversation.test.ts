@@ -4,6 +4,7 @@ const tree = vi.hoisted(() => ({ current: [] as unknown[], loaded: true }));
 vi.mock("@/hooks/use-project-tree", () => ({
   getProjectTreeSnapshot: () => tree.current,
   isProjectTreeCacheLoaded: () => tree.loaded,
+  projectTreeUnreadable: () => false,
 }));
 
 import { recordRecentCombo } from "@agentre-hub/agentre-ui";

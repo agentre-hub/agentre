@@ -128,8 +128,8 @@ function PickerBase({
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     // 浮层挂在输入框表单的 React 子树里：按键不往表单冒泡，免得触发它的快捷键。
     event.stopPropagation();
-    // 输入法选词的回车不是「选中这一项」。
-    if (event.nativeEvent.isComposing) return;
+    // 输入法选词的回车不是「选中这一项」；WebKit 在选词结束后才发它，只能认 229。
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const target = event.target;
     if (
       target instanceof HTMLElement &&

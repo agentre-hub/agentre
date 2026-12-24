@@ -25,6 +25,7 @@ import { __resetProjectTreeForTesting } from "@/hooks/use-project-tree";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { readLastAgentId } from "@/stores/last-agent-persistence";
+import { openNewConversation } from "@/stores/open-new-conversation";
 
 import { desktopLocalCommandsAccess } from "../../local-commands-access-desktop";
 import { desktopTerminalTransport } from "../../terminal/terminal-transport-desktop";
@@ -54,6 +55,7 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
       typeof import("../../../../../wailsjs/go/app/App")
     >()),
     SendChatMessage: call("SendChatMessage"),
+    PeerRunFresh: call("PeerRunFresh"),
     GetCCUsage: call("GetCCUsage"),
   };
 });
@@ -418,6 +420,42 @@ describe("新建对话页", () => {
     });
   });
 
+  it("Given a failed send to another computer, When the project is changed and Retry is pressed before the device is worked out again, Then it is not sent to the old device", async () => {
+    const user = userEvent.setup();
+    const LAPTOP = {
+      fingerprint: "sha256:laptop",
+      name: "laptop",
+      kind: "desktop",
+      isSelf: false,
+      eligible: true,
+    };
+    app.PeerRunFresh = vi.fn().mockRejectedValue(new Error("peer gone"));
+    app.ListNewSessionCandidates.mockImplementation(async (req: PlanRequest) =>
+      planFor(req, { chosen: LAPTOP.fingerprint, devices: [LAPTOP] }),
+    );
+    useChatTabsStore.getState().openNewSession(1, 5, "", { text: "again" });
+    renderHost();
+    await screen.findByRole("button", { name: /laptop/ });
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await user.click(sendButton());
+    expect(await screen.findByText(/peer gone/)).toBeInTheDocument();
+    expect(app.PeerRunFresh).toHaveBeenCalledTimes(1);
+
+    app.ListNewSessionCandidates.mockImplementation(
+      () => new Promise(() => {}),
+    );
+    await pickProject(user, "api");
+    await waitFor(() => expect(lastPlan()).toMatchObject({ projectId: 2 }));
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(app.SendChatMessage).toHaveBeenCalledTimes(1));
+    expect(app.SendChatMessage.mock.lastCall?.[0]).toMatchObject({
+      agentId: 5,
+      projectId: 2,
+      text: "again",
+    });
+    expect(app.PeerRunFresh).toHaveBeenCalledTimes(1);
+  });
+
   it("Given two recent pairs, When one is clicked, Then agent and project change together and the draft stays", async () => {
     const user = userEvent.setup();
     recordRecentCombo({ agentId: "6", projectId: "2" });
@@ -452,6 +490,55 @@ describe("新建对话页", () => {
         projectId: 1,
       }),
     );
+  });
+
+  it("Given 'no project' was named before the agents arrived, When they arrive, Then the last used project is not applied over it", async () => {
+    recordRecentCombo({ agentId: "6", projectId: "2" });
+    openNewConversation({ projectId: 0 });
+    renderHost();
+    expect(
+      await screen.findByRole("button", { name: "Agent: Reviewer" }),
+    ).toBeInTheDocument();
+    expect(useChatTabsStore.getState().tabs[0].meta).toMatchObject({
+      agentId: 6,
+      projectId: 0,
+    });
+  });
+
+  it("Given an agent was named before the projects arrived, When they arrive, Then the last used project is filled in, and only once", async () => {
+    const user = userEvent.setup();
+    recordRecentCombo({ agentId: "6", projectId: "2" });
+    await useChatAgentsStore.getState().reload();
+    openNewConversation({ agentId: 5 });
+    renderHost();
+    expect(
+      await screen.findByRole("button", { name: "Project: api" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Agent: Builder" }),
+    ).toBeInTheDocument();
+    await pickProject(user, "No project");
+    await act(async () => {
+      await useChatAgentsStore.getState().reload();
+    });
+    expect(
+      screen.getByRole("button", { name: "Project: No project" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the project list cannot be read, When the page picks its start, Then the last used pair is kept instead of being treated as deleted", async () => {
+    recordRecentCombo({ agentId: "6", projectId: "2" });
+    app.ProjectListTree.mockRejectedValue(new Error("db locked"));
+    useChatTabsStore.setState({ tabs: [], activeTabId: null });
+    openNewConversation();
+    renderHost();
+    expect(
+      await screen.findByRole("button", { name: "Agent: Reviewer" }),
+    ).toBeInTheDocument();
+    expect(useChatTabsStore.getState().tabs[0].meta).toMatchObject({
+      agentId: 6,
+      projectId: 2,
+    });
   });
 
   it("Given the agent list cannot be read, When the page opens, Then it can be written on, says so in the picker, and Retry fills it in", async () => {
