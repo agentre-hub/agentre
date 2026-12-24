@@ -2,8 +2,10 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { splitErrorDetail } from "@/lib/error-detail";
+import { projectKey } from "@/lib/new-conversation";
 import type { useChatSession } from "@/hooks/use-chat-session";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
+import { writeLastAgentId } from "@/stores/last-agent-persistence";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
 
 import type { DeliveryProfile } from "../capability/types";
@@ -52,6 +54,7 @@ import { chat_svc } from "../../../../wailsjs/go/models";
 import {
   copyTextWithToast,
   expectedSteerMode,
+  recordRecentCombo,
   type SendCardAnswerInput,
   type SteerDeliveryMode,
 } from "@agentre-hub/agentre-ui";
@@ -218,6 +221,37 @@ function useChatActions({
   const stopping =
     canStop && stoppingSessionId !== null && stoppingSessionId === sessionId;
 
+  // 用户从新建对话页发出的第一条成功了：记下这次的选择，下次打开沿用。
+  function recordStarted(agentId: number) {
+    recordDraftTarget();
+    const projectId = newSessionContext?.projectId ?? 0;
+    recordRecentCombo({
+      agentId: String(agentId),
+      projectId: projectKey(projectId),
+    });
+    writeLastAgentId(agentId);
+  }
+
+  // 失败提示上的「重试」隔了一段时间才点：未建成的对话按那时屏幕上选的 Agent、项目与
+  // 设备发，不用失败那一刻的旧选择。
+  const retrySendRef = React.useRef<
+    (
+      targetSessionId: number,
+      agentId: number,
+      message: ChatComposerSubmit,
+      permissionModeOverride?: string,
+    ) => void
+  >(() => {});
+  React.useLayoutEffect(() => {
+    retrySendRef.current = (target, agentId, message, mode) =>
+      void doSend(
+        target,
+        target === 0 ? (newSessionAgent?.id ?? agentId) : agentId,
+        message,
+        mode,
+      );
+  });
+
   async function doSend(
     targetSessionId: number,
     agentId: number,
@@ -258,7 +292,7 @@ function useChatActions({
           // 与上面那对瞬态 ModelTarget 同一条规则。
           ...(reasoningEffort ? { reasoningEffort } : {}),
         } as Parameters<typeof PeerRunFresh>[0]);
-        recordDraftTarget();
+        recordStarted(agentId);
         onPeerSessionCreated?.({
           fingerprint: newSessionTarget.deviceId,
           conversationId: ack?.conversationId ?? "",
@@ -316,7 +350,7 @@ function useChatActions({
       );
       // 新建会话路径：通知父级把 selectedSessionId 切到新 id。
       if (targetSessionId === 0 && resp.sessionId) {
-        recordDraftTarget();
+        recordStarted(agentId);
         onSessionCreated?.(resp.sessionId, agentId);
       }
       setMessages((prev) =>
@@ -357,7 +391,7 @@ function useChatActions({
         actions: {
           retry: () => {
             setNotice(null);
-            void doSend(
+            retrySendRef.current(
               targetSessionId,
               agentId,
               retryMessage,
@@ -473,7 +507,7 @@ function useChatActions({
         ...(reasoningEffort ? { reasoningEffort } : {}),
       });
       if (resp.sessionId) {
-        recordDraftTarget();
+        recordStarted(agentId);
         onSessionCreated?.(resp.sessionId, agentId);
       }
       onSidebarShouldReload?.();

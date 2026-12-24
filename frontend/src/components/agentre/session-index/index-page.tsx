@@ -23,13 +23,12 @@ import {
 
 import { useChatAgents, type AgentSlim } from "@/hooks/use-chat-agents";
 import { useProjectTree } from "@/hooks/use-project-tree";
-import { NEW_CHAT_INITIAL_QUERY } from "@/components/agentre/shortcuts/registry";
 import { useSidebarAxisStore } from "@/stores/sidebar-axis-store";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
-import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useNewChatContextStore } from "@/stores/new-chat-context-store";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
+import { openNewConversation } from "@/stores/open-new-conversation";
 import { mountSessionIndexFilter } from "@/stores/session-index-filter-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionReadStore } from "@/stores/session-read-store";
@@ -79,7 +78,6 @@ export function SessionIndexPage() {
   const navigate = useNavigate();
   const { tree, invalidate, loaded } = useProjectTree();
   const { agents } = useChatAgents();
-  const openCommandPalette = useCommandPaletteStore((s) => s.openWith);
   const metas = useSessionMetaStore((s) => s.metas);
   const listRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -444,14 +442,7 @@ export function SessionIndexPage() {
       onOpenInNewTab: openSessionInNewTab,
       onRenameSession: sessionActions.requestRename,
       onDeleteSession: sessionActions.requestDelete,
-      onNewSession: (projectID, agentID) => {
-        // agentID 为 0 = 组头没填这一维（随手对话），交给命令面板挑 agent。
-        if (agentID <= 0) {
-          openCommandPalette(NEW_CHAT_INITIAL_QUERY);
-          return;
-        }
-        openNewSession(projectID, agentID, "");
-      },
+      onNewSession: openNewConversation,
       onOpenNotChattable: setNotChattableAgent,
       onTogglePin: async (agentID, pinned) => {
         // 字段名是 `id`（agent_svc.SetPinnedRequest）。`as never` 会把写错的键
@@ -549,9 +540,7 @@ export function SessionIndexPage() {
     [
       openSession,
       openSessionInNewTab,
-      openNewSession,
       openTerminal,
-      openCommandPalette,
       openCreateDialog,
       sessionActions.requestRename,
       sessionActions.requestDelete,
@@ -752,9 +741,7 @@ export function SessionIndexPage() {
           statusFilter={statusFilter}
           setStatusFilter={setStatusFilter}
           unreadCount={unreadCount}
-          onOpenCommandPalette={() =>
-            openCommandPalette(NEW_CHAT_INITIAL_QUERY)
-          }
+          onNewChat={() => openNewConversation()}
           onCreateProject={() => openCreateDialog(0)}
           onNewAgent={() => {
             useNewAgentIntentStore.getState().request();

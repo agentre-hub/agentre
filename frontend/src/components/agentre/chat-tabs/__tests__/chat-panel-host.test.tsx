@@ -375,55 +375,6 @@ describe("ChatPanelHost", () => {
     expect(screen.getByText("new agent Eng")).toBeInTheDocument();
   });
 
-  it("kind:'new' tab 暂时找不到 agent 时刷新 chat-agents-store 且不渲染空白", () => {
-    const reload = vi
-      .spyOn(useChatAgentsStore.getState(), "reload")
-      .mockResolvedValue();
-    useChatAgentsStore.setState({ agents: [], loading: true, error: null });
-    useChatTabsStore.getState().openNewSession(0, 99, "");
-
-    render(<ChatPanelHost />);
-
-    expect(screen.getByText("Loading Agent info...")).toBeInTheDocument();
-    expect(screen.getByText("Agent #99")).toBeInTheDocument();
-    expect(screen.queryByTestId("chat-panel-0")).not.toBeInTheDocument();
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("Given a project new-session tab waits for agent data, When the agent resolves, Then focus lands on the composer editor", async () => {
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
-    useChatAgentsStore.setState({ agents: [], loading: true, error: null });
-    useChatTabsStore.getState().openNewSession(11, 99, "");
-
-    render(<ChatPanelHost />);
-    expect(screen.getByText("Loading Agent info...")).toBeInTheDocument();
-
-    act(() => {
-      useChatAgentsStore.setState({
-        agents: [
-          {
-            id: 99,
-            name: "Project Agent",
-            avatarColor: "agent-1",
-            backendType: "builtin",
-            chattable: true,
-            pinned: false,
-            sessions: [],
-            attentionSessions: [],
-            sessionIds: [],
-          },
-        ] as never,
-        loading: false,
-        error: null,
-      });
-    });
-
-    const editor = await screen.findByTestId("composer-editor");
-    await waitFor(() => {
-      expect(editor).toHaveFocus();
-    });
-  });
-
   it("ChatPanel 触发 onSidebarShouldReload 同步刷新 chat-agents + 索引已加载的 scope (修复新建会话不进左栏)", () => {
     const chatReload = vi
       .spyOn(useChatAgentsStore.getState(), "reload")

@@ -12,9 +12,11 @@ type Cache = {
   tree: ProjectTreeNode[];
   promise: Promise<ProjectTreeNode[]> | null;
   loaded: boolean;
+  /** 从没读成功过：空树不等于「没有项目」。读成功过之后的刷新失败不算。 */
+  failed: boolean;
 };
 
-let cache: Cache = { tree: [], promise: null, loaded: false };
+let cache: Cache = { tree: [], promise: null, loaded: false, failed: false };
 let listeners: Array<() => void> = [];
 // 单调递增的请求号: 只有「最新发出的那次」才有资格写缓存。invalidate 刻意绕过在飞
 // 去重(见下), 于是两次取数可能重叠, 响应乱序回来时不加这道闸就会用旧树盖掉新树。
@@ -22,7 +24,7 @@ let listeners: Array<() => void> = [];
 let latestRequest = 0;
 
 export function __resetProjectTreeForTesting() {
-  cache = { tree: [], promise: null, loaded: false };
+  cache = { tree: [], promise: null, loaded: false, failed: false };
   listeners = [];
 }
 
@@ -62,15 +64,23 @@ export function isProjectTreeCacheLoaded(): boolean {
 
 // commit: 把一次取数的结果写进缓存。乱序响应(requestID 不是最新的)直接丢弃 ——
 // 它携带的是更早的快照, 写进去就是回退。
-function commit(requestID: number, tree: ProjectTreeNode[]): ProjectTreeNode[] {
+function commit(
+  requestID: number,
+  tree: ProjectTreeNode[],
+  failed = false,
+): ProjectTreeNode[] {
   if (requestID !== latestRequest) return cache.tree;
   // 内容没变就保留旧数组的引用并跳过 notify: 项目树每轮都校准一次, 换新数组会让
   // 整个索引页(以及面包屑 / tab 视图)白白重渲一遍。
-  if (cache.loaded && samePayload(cache.tree, tree)) {
+  if (
+    cache.loaded &&
+    cache.failed === failed &&
+    samePayload(cache.tree, tree)
+  ) {
     cache = { ...cache, promise: null };
     return cache.tree;
   }
-  cache = { tree, promise: null, loaded: true };
+  cache = { tree, promise: null, loaded: true, failed };
   notify();
   return tree;
 }
@@ -83,7 +93,7 @@ function fetchTree(): Promise<ProjectTreeNode[]> {
     } catch {
       // 取数失败保留已有的树: 一次网络抖动不该让侧栏整块塌掉。首屏就失败时
       // cache.tree 本来就是空的, 与旧行为一致(loaded 置真, 不转圈)。
-      return commit(requestID, cache.tree);
+      return commit(requestID, cache.tree, !cache.loaded || cache.failed);
     }
   })();
   cache = { ...cache, promise };
@@ -109,5 +119,10 @@ export function useProjectTree() {
   const invalidate = React.useCallback(() => {
     invalidateProjectTreeCache();
   }, []);
-  return { tree: cache.tree, invalidate, loaded: cache.loaded };
+  return {
+    tree: cache.tree,
+    invalidate,
+    loaded: cache.loaded,
+    failed: cache.failed,
+  };
 }

@@ -1,7 +1,8 @@
 /**
- * 新会话「将在 [设备] 上运行」的桌面端接缝（规格 2026-11-25「会话」）。
+ * 新会话「在哪台设备上跑」的桌面端接缝（规格 2026-11-25「会话」）。
  *
- * 呈现住在共享包（`NewSessionDeviceLine`，控制台同一份）；这里只做桌面端的事：经
+ * 呈现住在共享包：设备芯片画进输入框底栏（`chipSlot`），没有设备能跑的原因与修复就地
+ * 画在输入框下方（规格 2026-12-23-home-redesign）。这里只做桌面端的事：经
  * `ListNewSessionCandidates` 拿派发方案（带本会话换用的引擎配置与手动指定的设备），
  * 配置变更 / 同步落地（`useRefreshSignal`）、设备上下线推送（`remote.device.state`）或
  * 账号设备清单变化（`remote.devices.changed`）时重算，读写项目默认设备，就地修复（项目
@@ -15,10 +16,12 @@
  * 报给父级：手里那份是旧参数算的，父级要先拦住发送，不能按它派发。
  */
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
 import {
-  NewSessionDeviceLine,
+  NewSessionDeviceChip,
+  NewSessionDeviceProblem,
   type NewSessionAlternativeEngine,
   type NewSessionDeviceFix,
   type NewSessionDeviceView,
@@ -69,6 +72,8 @@ export type HostEngineProfile = {
 };
 
 export type NewSessionDeviceHostProps = {
+  /** 输入框底栏里放设备芯片的那一格；不在时（命令模式）只是不画芯片。 */
+  chipSlot: HTMLElement | null;
   agentId: number;
   agentName: string;
   projectId: number;
@@ -139,6 +144,7 @@ function targetOf(
 }
 
 export function NewSessionDeviceHost({
+  chipSlot,
   agentId,
   agentName,
   projectId,
@@ -339,6 +345,9 @@ export function NewSessionDeviceHost({
 
   return (
     <>
+      {chipSlot
+        ? createPortal(<NewSessionDeviceChip {...common} />, chipSlot)
+        : null}
       {plan && !plan.found ? (
         <NoDeviceWithFixes
           {...common}
@@ -347,9 +356,7 @@ export function NewSessionDeviceHost({
           onUseAlternative={(id) => onUseEngineProfile(Number(id))}
           onAddPath={(device) => setPathsDevice(device.fingerprint)}
         />
-      ) : (
-        <NewSessionDeviceLine {...common} />
-      )}
+      ) : null}
       <ProjectSettingsDrawer
         projectID={pathsDevice ? projectId : 0}
         focusDevice={pathsDevice}
@@ -368,7 +375,7 @@ function NoDeviceWithFixes({
   agentId,
   onAddPath,
   ...props
-}: React.ComponentProps<typeof NewSessionDeviceLine> & {
+}: React.ComponentProps<typeof NewSessionDeviceProblem> & {
   agentId: number;
   onAddPath: (device: NewSessionDeviceView) => void;
 }) {
@@ -387,5 +394,5 @@ function NoDeviceWithFixes({
         return;
     }
   };
-  return <NewSessionDeviceLine {...props} onFix={onFix} />;
+  return <NewSessionDeviceProblem {...props} onFix={onFix} />;
 }

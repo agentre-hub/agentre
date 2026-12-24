@@ -20,6 +20,7 @@ import {
 
 import type { SessionMeta } from "@/stores/session-meta-store";
 import { strongestAttentionTone } from "@/lib/attention-display";
+import type { NewConversationEntry } from "@/lib/new-conversation";
 import type { IndexAxis } from "@/lib/session-axis";
 
 import { AgentGroup } from "../agent-list";
@@ -40,7 +41,8 @@ export type IndexGroupHandlers = {
   onRenameSession: (sessionID: number, title: string) => void;
   onDeleteSession: (sessionID: number) => void;
   /** 组头 `＋`：分组已经填好了一维，直接开这一维下的新会话。 */
-  onNewSession: (projectID: number, agentID: number) => void;
+  /** 打开新建对话页；只给知道的那一项，projectId: 0 = 明确「无项目」。 */
+  onNewSession: (entry: NewConversationEntry) => void;
   onOpenNotChattable: (agent: AgentSlim) => void;
   onTogglePin: (agentID: number, pinned: boolean) => void;
   onOpenSettings: (
@@ -360,14 +362,14 @@ export function IndexGroupRow({
           }
           const recent = sessionIDs[0];
           if (recent) handlers.onSessionSelect(recent);
-          else handlers.onNewSession(0, agent.id);
+          else handlers.onNewSession({ agentId: agent.id });
         }}
         onNewSession={() => {
           if (!agent.chattable) {
             handlers.onOpenNotChattable(agent);
             return;
           }
-          handlers.onNewSession(0, agent.id);
+          handlers.onNewSession({ agentId: agent.id });
         }}
         headerActions={
           <ImportLocalSessionMenu
@@ -443,7 +445,7 @@ export function IndexGroupRow({
           attentionCount={attentionCount}
           attentionTone={attentionTone}
           // 随手对话的 `＋` 不带项目上下文：projectID 传 0，agent 由命令面板挑。
-          onNewSession={() => handlers.onNewSession(0, 0)}
+          onNewSession={() => handlers.onNewSession({ projectId: 0 })}
           actions={
             <ImportLocalSessionMenu
               label={t("sessionIndex.free.name")}
@@ -474,7 +476,7 @@ export function IndexGroupRow({
           revealed={revealed}
           onOpenSettings={handlers.onOpenSettings}
           onAddSubProject={handlers.onAddSubProject}
-          onNewSession={handlers.onNewSession}
+          onNewSession={(projectId) => handlers.onNewSession({ projectId })}
           onOpenTerminal={handlers.onOpenTerminal}
           onMergeInto={handlers.onMergeInto}
           onDelete={handlers.onDeleteProject}

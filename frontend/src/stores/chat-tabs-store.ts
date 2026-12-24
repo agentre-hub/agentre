@@ -21,11 +21,14 @@ export type NewSessionSeed = {
   modelKey?: string;
 };
 
+export type NewSessionSelection = { agentId?: number; projectId?: number };
+
 export type TabKind =
   | { kind: "session"; sessionId: number }
   | {
       kind: "new";
       projectId: number;
+      /** 0 = 还没定下来：名单到位后由标签宿主按初始选择规则补上。 */
       agentId: number;
       workMode: string;
       seed?: NewSessionSeed;
@@ -110,6 +113,11 @@ type Actions = {
     agentId: number,
     workMode: string,
     seed?: NewSessionSeed,
+  ) => void;
+  /** 新建对话页里改选 Agent / 项目：同一个标签原地换，种子与草稿不动。 */
+  setNewSessionSelection: (
+    tabId: string,
+    selection: NewSessionSelection,
   ) => void;
   promoteCurrent: () => void;
   togglePin: (id: string) => void;
@@ -292,6 +300,19 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
       const tabs = [...state.tabs];
       tabs.splice(at, 0, newTab);
       return { tabs, activeTabId: newTab.id };
+    }),
+  setNewSessionSelection: (tabId, selection) =>
+    set((state) => {
+      const idx = state.tabs.findIndex((t) => t.id === tabId);
+      const meta = state.tabs[idx]?.meta;
+      if (meta?.kind !== "new") return state;
+      const next = { ...meta, ...selection };
+      if (next.agentId === meta.agentId && next.projectId === meta.projectId) {
+        return state;
+      }
+      const tabs = [...state.tabs];
+      tabs[idx] = { ...tabs[idx], meta: next };
+      return { tabs };
     }),
   promoteCurrent: () =>
     set((state) => {

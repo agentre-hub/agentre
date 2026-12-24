@@ -237,7 +237,6 @@
     "header": {
       "forkedFrom": "Forked from",
       "forkedFromTitle": "Forked from {{title}}",
-      "newSessionTitle": "New chat · {{name}}",
       "unavailableTitle": "Session unavailable"
     },
     "launchCommand": {
@@ -257,11 +256,13 @@
       "updatedWithObjective": "Goal updated: {{objective}}"
     },
     "localDevice": "Local",
-    "newSession": {
-      "title": "Start a chat with {{name}}"
-    },
-    "newProjectSession": {
-      "title": "Start a project chat with {{agentName}} in {{projectName}}"
+    "newConversation": {
+      "heading": "What needs doing?",
+      "options": {
+        "model": "Model",
+        "reasoning": "Reasoning effort",
+        "permission": "Permission mode"
+      }
     },
     "notice": {
       "close": "Close notice"
@@ -378,12 +379,6 @@
       }
     },
     "fallbackSession": "New chat",
-    "missingAgent": {
-      "detail": "Agent #{{id}} may have been deleted, or the list has not synced yet.",
-      "loadFailed": "Failed to load Agent info",
-      "loading": "Loading Agent info...",
-      "notFound": "Agent not found"
-    },
     "overflow": {
       "openMenu": "Open Tab menu",
       "openTabs": "Open Tabs ({{count}})"

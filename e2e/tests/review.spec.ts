@@ -110,7 +110,7 @@ function makeSolidPNG(width: number, height: number, r: number, g: number, b: nu
 async function createProject(page: Page, name: string, existingPath?: string): Promise<string> {
   const path = existingPath ?? join(e2eDataDir(), "projects", name);
   mkdirSync(path, { recursive: true });
-  await page.getByTestId("new-chat-button").click();
+  await page.getByTestId("new-more-button").click();
   await page.getByTestId("project-create-trigger").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByTestId("project-create-path").fill(path);

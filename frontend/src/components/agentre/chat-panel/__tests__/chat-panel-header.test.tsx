@@ -51,7 +51,6 @@ function renderHeader(
     <TooltipProvider>
       <ChatPanelHeader
         session={detail}
-        showNewSessionPrompt={false}
         title={detail.title}
         status="idle"
         topline={topline}
@@ -251,7 +250,6 @@ describe("对话头部 · 双击改名与重新生成标题", () => {
       <TooltipProvider>
         <ChatPanelHeader
           session={detail}
-          showNewSessionPrompt={false}
           title={detail.title}
           status="idle"
           topline={null}
@@ -282,7 +280,6 @@ describe("对话头部 · 双击改名与重新生成标题", () => {
       <TooltipProvider>
         <ChatPanelHeader
           session={detail}
-          showNewSessionPrompt={false}
           title={detail.title}
           status="idle"
           topline={null}
@@ -311,7 +308,6 @@ describe("对话头部 · 双击改名与重新生成标题", () => {
       <TooltipProvider>
         <ChatPanelHeader
           session={detail}
-          showNewSessionPrompt={false}
           title={detail.title}
           status="idle"
           topline={null}
@@ -341,7 +337,6 @@ describe("对话头部 · 双击改名与重新生成标题", () => {
       <TooltipProvider>
         <ChatPanelHeader
           session={detail}
-          showNewSessionPrompt={false}
           title={detail.title}
           status="idle"
           topline={null}

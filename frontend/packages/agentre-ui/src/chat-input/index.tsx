@@ -98,6 +98,8 @@ export interface AIChatInputProps {
   userMessageHistory?: string[];
   placeholder?: string;
   disabled?: boolean;
+  /** 暂时不能提交：照常可写，回车与 `submit()` 都不发送也不清空。 */
+  submitBlocked?: boolean;
   className?: string;
   /** 编辑器创建时是否自动 focus。透传给 TipTap 的 `autofocus` 选项 ——
    *  让 TipTap 自己在 view 挂好之后再 focus，避开 mount 时 view 还没附加到 DOM
@@ -157,6 +159,7 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
       userMessageHistory = [],
       placeholder,
       disabled,
+      submitBlocked,
       className,
       autoFocus = false,
       editorRef,
@@ -425,8 +428,8 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
 
     useEffect(() => {
       triggerSubmitRef.current = () => {
-        if (!editor || disabled || editor.view.composing || editor.isEmpty)
-          return;
+        if (!editor || disabled || submitBlocked) return;
+        if (editor.view.composing || editor.isEmpty) return;
         const content = extractPlainText(
           editor.state.doc as unknown as ProseMirrorLikeNode,
         );
@@ -456,7 +459,7 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
         // Enter 路径下原本就是聚焦态，再调用一次是无副作用的幂等操作。
         editor.commands.focus();
       };
-    }, [disabled, editor]);
+    }, [disabled, editor, submitBlocked]);
 
     useEffect(() => {
       editor?.setEditable(!disabled);

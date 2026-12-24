@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   cn,
+  loadRecentCombos,
   pruneChatPanelScrollState,
 } from "@agentre-hub/agentre-ui";
 
@@ -25,11 +26,22 @@ import {
 } from "../shortcuts/registry";
 import { useOptionalShortcutsContext } from "../shortcuts/shortcuts-provider";
 import type { KeyChord } from "../shortcuts/types";
+import { useProjectMemberIds } from "@/hooks/use-project-member-ids";
+import { useProjectTree } from "@/hooks/use-project-tree";
 import { openAgentGaps } from "@/lib/agent-setup-link";
+import {
+  newConversationAgents,
+  newConversationProjects,
+  pickNewConversation,
+} from "@/lib/new-conversation";
 import { detectBrowserPlatform } from "@/lib/platform";
 import { linkSessionToIssue } from "@/stores/issue-links-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
-import type { ChatTab, TabKind } from "@/stores/chat-tabs-store";
+import type {
+  ChatTab,
+  NewSessionSelection,
+  TabKind,
+} from "@/stores/chat-tabs-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
@@ -222,17 +234,7 @@ function ChatEmptyState() {
   );
 
   if (!loading && !error && !hasChattable) {
-    return (
-      // content-sheet 自带 overflow-hidden 裁圆角；清单矮窗口下要能滚，滚动放在里面一层。
-      <main className="content-sheet flex flex-1 flex-col">
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto px-8 py-10 text-center">
-          <span className="inline-flex size-14 items-center justify-center rounded-lg bg-primary-soft">
-            <Sparkles className="size-6 text-primary" aria-hidden="true" />
-          </span>
-          <SetupChecklist />
-        </div>
-      </main>
-    );
+    return <SetupGuide />;
   }
 
   return (
@@ -375,6 +377,21 @@ function SetupChecklist() {
   );
 }
 
+/** 还没有能用的 Agent：两步引导。空白页与新建对话页共用。 */
+function SetupGuide() {
+  return (
+    // content-sheet 自带 overflow-hidden 裁圆角；清单矮窗口下要能滚，滚动放在里面一层。
+    <main className="content-sheet flex flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto px-8 py-10 text-center">
+        <span className="inline-flex size-14 items-center justify-center rounded-lg bg-primary-soft">
+          <Sparkles className="size-6 text-primary" aria-hidden="true" />
+        </span>
+        <SetupChecklist />
+      </div>
+    </main>
+  );
+}
+
 function SetupChecklistRow({
   id,
   index,
@@ -479,14 +496,29 @@ const HostedPanel = React.memo(function HostedPanel({
   const agents = useChatAgentsStore((s) => s.agents);
   const agentsLoading = useChatAgentsStore((s) => s.loading);
   const agentsError = useChatAgentsStore((s) => s.error);
-  const reloadAgents = useChatAgentsStore((s) => s.reload);
   const agent = isNewTab
     ? (agents.find((a) => a.id === newAgentId) ?? null)
     : null;
+  // 选定过 Agent 之后它才被删掉：不替用户换人，也不收走写到一半的内容。
+  const [hadAgent, setHadAgent] = React.useState(false);
+  if (agent && !hadAgent) setHadAgent(true);
+  const agentUndecided = isNewTab && !agent && !hadAgent;
+  const noUsableAgent =
+    agentUndecided &&
+    !agentsLoading &&
+    !agentsError &&
+    !agents.some((a) => a.chattable);
+  const setNewSessionSelection = useChatTabsStore(
+    (s) => s.setNewSessionSelection,
+  );
+  const handleNewSessionSelect = React.useCallback(
+    (selection: NewSessionSelection) =>
+      setNewSessionSelection(tab.id, selection),
+    [setNewSessionSelection, tab.id],
+  );
   const resolveNewTab = useChatTabsStore((s) => s.resolveNewTab);
   const closeTab = useChatTabsStore((s) => s.closeTab);
   const openPeerTab = useChatTabsStore((s) => s.openPeerTab);
-  const reloadMissingAgentRef = React.useRef<number | null>(null);
   const newSessionContext = React.useMemo(
     () => (isNewTab ? { projectId: newProjectId } : undefined),
     [isNewTab, newProjectId],
@@ -536,19 +568,10 @@ const HostedPanel = React.memo(function HostedPanel({
   // 强行跳到末尾。
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const prevActiveRef = React.useRef<boolean | null>(null);
-  const prevNewAgentReadyRef = React.useRef(false);
-  const newAgentReady = isNewTab && !!agent;
   React.useEffect(() => {
     const prev = prevActiveRef.current;
-    const prevNewAgentReady = prevNewAgentReadyRef.current;
     prevActiveRef.current = active;
-    prevNewAgentReadyRef.current = newAgentReady;
-    if (
-      !active ||
-      (prev === true && (!isNewTab || prevNewAgentReady || !newAgentReady))
-    ) {
-      return;
-    }
+    if (!active || prev === true) return;
     const editor = wrapperRef.current?.querySelector<HTMLElement>(
       "[contenteditable='true']",
     );
@@ -557,14 +580,7 @@ const HostedPanel = React.memo(function HostedPanel({
     // 的焦点夺回也已让出,再 focus 才能稳稳落到编辑器上。
     const id = window.setTimeout(() => editor.focus(), 0);
     return () => window.clearTimeout(id);
-  }, [active, isNewTab, newAgentReady]);
-
-  React.useEffect(() => {
-    if (!isNewTab || agent) return;
-    if (reloadMissingAgentRef.current === newAgentId) return;
-    reloadMissingAgentRef.current = newAgentId;
-    void reloadAgents();
-  }, [agent, isNewTab, newAgentId, reloadAgents]);
+  }, [active]);
 
   return (
     <div
@@ -574,12 +590,15 @@ const HostedPanel = React.memo(function HostedPanel({
       aria-hidden={!active}
       className={panelFrameClassName(active)}
     >
-      {isNewTab && !agent ? (
-        <MissingNewSessionAgent
+      {agentUndecided ? (
+        <ResolveNewSessionAgent
           agentId={newAgentId}
-          loading={agentsLoading}
-          error={agentsError}
+          projectId={newProjectId}
+          onSelect={handleNewSessionSelect}
         />
+      ) : null}
+      {noUsableAgent ? (
+        <SetupGuide />
       ) : (
         <PanelShownContext.Provider value={shown}>
           <ChatPanel
@@ -588,6 +607,7 @@ const HostedPanel = React.memo(function HostedPanel({
             sessionId={sid}
             onOpenReview={onOpenReview}
             newSessionAgent={isNewTab ? agent : null}
+            onNewSessionSelect={isNewTab ? handleNewSessionSelect : undefined}
             newSessionContext={newSessionContext}
             newSessionSeed={newSeed}
             onSessionCreated={handleSessionCreated}
@@ -693,31 +713,47 @@ function panelFrameClassName(active: boolean): string {
   return `${base} invisible pointer-events-none absolute inset-0 z-0 flex overflow-hidden [content-visibility:hidden]`;
 }
 
-function MissingNewSessionAgent({
+/**
+ * 新建对话页的 Agent 还没定下来（入口没点名、名单没到，或点名的已经没了）：名单到位后
+ * 按初始选择规则补上，之后就不再挂着。已经选定过又被删掉的不走这里替用户换。
+ */
+function ResolveNewSessionAgent({
   agentId,
-  loading,
-  error,
+  projectId,
+  onSelect,
 }: {
   agentId: number;
-  loading: boolean;
-  error: string | null;
+  projectId: number;
+  onSelect: (selection: NewSessionSelection) => void;
 }) {
-  const { t } = useTranslation();
-  const title = loading
-    ? t("chatTabs.missingAgent.loading")
-    : error
-      ? t("chatTabs.missingAgent.loadFailed")
-      : t("chatTabs.missingAgent.notFound");
-  const detail = error
-    ? error
-    : loading
-      ? `Agent #${agentId}`
-      : t("chatTabs.missingAgent.detail", { id: agentId });
-
-  return (
-    <main className="content-sheet flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
-      <div className="text-sm font-semibold">{title}</div>
-      <div className="max-w-md text-xs text-muted-foreground">{detail}</div>
-    </main>
-  );
+  const agents = useChatAgentsStore((s) => s.agents);
+  const reloadAgents = useChatAgentsStore((s) => s.reload);
+  const { tree, loaded } = useProjectTree();
+  const memberIds = useProjectMemberIds(projectId);
+  // 点名的 Agent 可能只是名单还没同步到：先重读一次，读完仍没有才换下一条规则。
+  const [fresh, setFresh] = React.useState(false);
+  React.useEffect(() => {
+    let cancelled = false;
+    void reloadAgents().then(() => {
+      if (!cancelled) setFresh(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadAgents]);
+  React.useEffect(() => {
+    if (!fresh || !loaded || memberIds === null) return;
+    const picked = pickNewConversation({
+      entry: {
+        agentId: agentId || undefined,
+        projectId: projectId || undefined,
+      },
+      recents: loadRecentCombos(),
+      agents: newConversationAgents(agents),
+      projects: newConversationProjects(tree),
+      memberIds,
+    });
+    if (picked) onSelect(picked);
+  }, [agentId, agents, fresh, loaded, memberIds, onSelect, projectId, tree]);
+  return null;
 }

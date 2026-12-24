@@ -1081,3 +1081,43 @@ describe("chat-tabs-store · 最近关闭标签栈（closedTabs）", () => {
     }
   });
 });
+
+describe("chat-tabs-store · setNewSessionSelection", () => {
+  beforeEach(() => {
+    useChatTabsStore.setState({ tabs: [], activeTabId: null });
+  });
+
+  it("Given a new-session tab with a seed, When agent or project changes, Then the same tab carries the new pair and the same seed object", () => {
+    const seed = { text: "task", issueId: 9 };
+    useChatTabsStore.getState().openNewSession(1, 5, "", seed);
+    const id = useChatTabsStore.getState().tabs[0].id;
+
+    useChatTabsStore.getState().setNewSessionSelection(id, { agentId: 6 });
+    useChatTabsStore.getState().setNewSessionSelection(id, { projectId: 2 });
+
+    const { tabs, activeTabId } = useChatTabsStore.getState();
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].id).toBe(id);
+    expect(activeTabId).toBe(id);
+    expect(tabs[0].meta).toMatchObject({
+      kind: "new",
+      agentId: 6,
+      projectId: 2,
+    });
+    expect((tabs[0].meta as { seed?: unknown }).seed).toBe(seed);
+  });
+
+  it("Given a session tab or an unchanged pair, When the selection is set, Then nothing changes", () => {
+    useChatTabsStore.getState().openSessionInNewTab(42);
+    useChatTabsStore.getState().openNewSession(1, 5, "");
+    const before = useChatTabsStore.getState().tabs;
+    const [session, fresh] = before;
+    useChatTabsStore
+      .getState()
+      .setNewSessionSelection(session.id, { agentId: 6 });
+    useChatTabsStore
+      .getState()
+      .setNewSessionSelection(fresh.id, { agentId: 5, projectId: 1 });
+    expect(useChatTabsStore.getState().tabs).toBe(before);
+  });
+});

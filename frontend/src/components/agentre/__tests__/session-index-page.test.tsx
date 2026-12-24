@@ -118,6 +118,7 @@ vi.mock("@dnd-kit/sortable", () => ({
 import { __resetProjectTreeForTesting } from "@/hooks/use-project-tree";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
+import { recordRecentCombo } from "@agentre-hub/agentre-ui";
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
 import { useNewChatContextStore } from "@/stores/new-chat-context-store";
@@ -1336,16 +1337,14 @@ describe("SessionIndexPage project group actions", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("Given the group ＋, When a member agent is chosen, Then a project-scoped new-session tab opens", async () => {
+  const activeMeta = () => {
+    const state = useChatTabsStore.getState();
+    return state.tabs.find((t) => t.id === state.activeTabId)?.meta;
+  };
+
+  it("Given the group ＋, When it is clicked, Then a new conversation opens at once with that project and no picker in between", async () => {
     const user = setupUser();
-    appMocks.ProjectGet.mockResolvedValue({
-      project: { id: 1, name: "Agentre" },
-      directMembers: [
-        { agentID: 5, agentName: "Builder", inherited: false },
-        { agentID: 6, agentName: "Reviewer", inherited: false },
-      ],
-      inheritedMembers: [],
-    });
+    recordRecentCombo({ agentId: "1", projectId: "" });
     renderIndex();
 
     await user.click(
@@ -1353,33 +1352,23 @@ describe("SessionIndexPage project group actions", () => {
         name: "New conversation in Agentre",
       }),
     );
-    await user.click(await screen.findByTestId("project-member-option-5"));
 
-    await waitFor(() => {
-      const state = useChatTabsStore.getState();
-      const active = state.tabs.find((t) => t.id === state.activeTabId);
-      expect(active?.meta).toMatchObject({
-        kind: "new",
-        projectId: 1,
-        agentId: 5,
-        workMode: "",
-      });
-    });
+    expect(activeMeta()).toMatchObject({ kind: "new", projectId: 1 });
+    expect(screen.queryByTestId("project-add-popover")).toBeNull();
+    expect(useCommandPaletteStore.getState().open).toBe(false);
   });
 
-  it("Given the 随手对话 group ＋, When it is clicked, Then the command palette picks the agent instead of guessing one (decision 6)", async () => {
+  it("Given the 随手对话 group ＋, When it is clicked, Then a new conversation opens without a project even if one was used last", async () => {
     const user = setupUser();
+    recordRecentCombo({ agentId: "1", projectId: "1" });
     renderIndex();
 
     await user.click(
       await screen.findByRole("button", { name: "New quick chat" }),
     );
 
-    expect(useCommandPaletteStore.getState()).toMatchObject({
-      open: true,
-      initialQuery: "> ",
-    });
-    expect(useChatTabsStore.getState().tabs).toHaveLength(0);
+    expect(activeMeta()).toMatchObject({ kind: "new", projectId: 0 });
+    expect(useCommandPaletteStore.getState().open).toBe(false);
   });
 });
 
@@ -1478,7 +1467,9 @@ describe("SessionIndexPage reveals a project right after it is created", () => {
     const user = setupUser();
     renderIndex();
 
-    await user.click(await screen.findByRole("button", { name: "New" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More to create" }),
+    );
     await user.click(await screen.findByTestId("project-create-trigger"));
     await submitNewProject(user, "Agentre");
 
@@ -1517,7 +1508,9 @@ describe("SessionIndexPage reveals a project right after it is created", () => {
     await user.click(await screen.findByTestId("axis-option-agent"));
     await user.click(screen.getByTestId("filter-chip-running"));
 
-    await user.click(await screen.findByRole("button", { name: "New" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More to create" }),
+    );
     await user.click(await screen.findByTestId("project-create-trigger"));
     await submitNewProject(user, "Agentre");
 
@@ -1532,30 +1525,29 @@ describe("SessionIndexPage reveals a project right after it is created", () => {
   });
 });
 
-// ── 头部 ＋ 菜单（决策 11） ─────────────────────────────────────────────────
+// ── 头部 ＋ 与旁边的箭头 ─────────────────────────────────────────────────
 
-describe("SessionIndexPage top + menu", () => {
-  it("Given the top ＋, When New chat is picked, Then the command palette opens seeded for a new chat", async () => {
+describe("SessionIndexPage top +", () => {
+  it("Given the top ＋, When it is clicked, Then a new conversation tab opens and the palette stays closed", async () => {
     const user = setupUser();
     renderIndex();
 
-    await user.click(await screen.findByRole("button", { name: "New" }));
-    const item = await screen.findByTestId("new-agent-chat-item");
-    // 副标题说的是「在面板里按 Tab 换项目」——决策 6 的第二条路全靠它被人看见。
-    expect(item).toHaveTextContent("Tab for project");
-    await user.click(item);
+    await user.click(await screen.findByRole("button", { name: "New chat" }));
 
-    expect(useCommandPaletteStore.getState()).toMatchObject({
-      open: true,
-      initialQuery: "> ",
-    });
+    const { tabs, activeTabId } = useChatTabsStore.getState();
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].id).toBe(activeTabId);
+    expect(tabs[0].meta.kind).toBe("new");
+    expect(useCommandPaletteStore.getState().open).toBe(false);
   });
 
-  it("Given the top ＋, When New project is picked, Then the create-project dialog opens as the secondary path (decision 11)", async () => {
+  it("Given the arrow beside ＋, When New project is picked, Then the create-project dialog opens as the secondary path (decision 11)", async () => {
     const user = setupUser();
     renderIndex();
 
-    await user.click(await screen.findByRole("button", { name: "New" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More to create" }),
+    );
     await user.click(await screen.findByTestId("project-create-trigger"));
 
     expect(
@@ -1563,11 +1555,13 @@ describe("SessionIndexPage top + menu", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given the top ＋, When New agent is picked, Then it navigates to the org chart and asks for the dialog", async () => {
+  it("Given the arrow beside ＋, When New agent is picked, Then it navigates to the org chart and asks for the dialog", async () => {
     const user = setupUser();
     renderIndex();
 
-    await user.click(await screen.findByRole("button", { name: "New" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More to create" }),
+    );
     const item = await screen.findByTestId("new-agent-item");
     expect(item).toHaveTextContent("Create it in the org chart");
     await user.click(item);

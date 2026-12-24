@@ -5,7 +5,7 @@ import {
   pinnedSessionByPrompt,
   remoteSessionByPrompt,
   runningSessionCount,
-  seededLocalAgentID,
+  seededLocalAgentName,
 } from "../fixtures/db";
 
 const runID = process.env.AGENTRE_E2E_RUN_ID;
@@ -18,10 +18,18 @@ const RECOVERY_REPLY = `remote-peer-reply: ${RECOVERY_PROMPT}`;
 const REMOTE_AGENT = "E2E Remote Agent";
 const REMOTE_DEVICE = "E2E Remote Agentred";
 
+/** 在新建对话页里点 Agent 芯片换成点名的那个。 */
+async function pickAgent(page: Page, name: string) {
+  await page.getByRole("button", { name: /^Agent: / }).click();
+  await page.getByRole("option", { name: new RegExp(name) }).click();
+  await expect(
+    page.getByRole("button", { name: `Agent: ${name}` }),
+  ).toBeVisible();
+}
+
 async function createRemoteChat(page: Page) {
   await page.getByTestId("new-chat-button").click();
-  await page.getByTestId("new-agent-chat-item").click();
-  await page.locator('[data-testid^="agent-picker-item-"]', { hasText: REMOTE_AGENT }).click();
+  await pickAgent(page, REMOTE_AGENT);
   await expect(page.locator('[role="tab"][data-active="true"]')).toBeVisible();
 }
 
@@ -131,9 +139,8 @@ test.describe.serial("remote peer smoke", () => {
     const prompt = `remote-peer-device-chip-${runID}`;
     await page.goto("/");
     await page.getByTestId("new-chat-button").click();
-    await page.getByTestId("new-agent-chat-item").click();
     // 本机成员（CEO）没有「在哪跑」约束：本机与已配对的假 agentred 都能跑它。
-    await page.getByTestId(`agent-picker-item-${seededLocalAgentID()}`).click();
+    await pickAgent(page, seededLocalAgentName());
     await expect(page.locator('[role="tab"][data-active="true"]')).toBeVisible();
 
     const chip = page.getByTestId("new-session-device-chip");

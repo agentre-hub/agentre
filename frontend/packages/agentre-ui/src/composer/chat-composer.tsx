@@ -103,6 +103,7 @@ export type ChatComposerProps = Omit<
   | "onCommandModeChange"
   | "onEscape"
   | "keyboardSubmit"
+  | "submitBlocked"
 > & {
   onSubmit: (message: ChatComposerSubmit) => void;
   /**
@@ -133,6 +134,11 @@ export type ChatComposerProps = Omit<
   editDraft?: string;
   /** 用户在提示条上取消编辑，或在编辑态按下 Esc。 */
   onCancelEdit?: () => void;
+  /**
+   * 现在不能发送（没有设备能跑、还没选定 Agent……），但输入框照常可写：发送键置灰，回车
+   * 不提交，草稿与图片原样留着。`disabled` 则连字都不能写。
+   */
+  sendBlocked?: boolean;
   /** 发送 RPC 在途。true 时提交键转 spinner 并禁用。 */
   sending?: boolean;
   /**
@@ -297,6 +303,7 @@ export const ChatComposer = React.forwardRef<
     editing = false,
     editDraft,
     onCancelEdit,
+    sendBlocked = false,
     sending = false,
     running = false,
     runningDelivery = "insert",
@@ -640,7 +647,7 @@ export const ChatComposer = React.forwardRef<
 
   const submit = React.useCallback(
     (text: string) => {
-      if (disabled) return;
+      if (disabled || sendBlocked) return;
       const body = text.trim();
       if (!body && images.length === 0) return;
       onSubmit(images.length ? { images, text: body } : { text: body });
@@ -650,7 +657,7 @@ export const ChatComposer = React.forwardRef<
       setImageError("");
       setInsertSource(null);
     },
-    [disabled, images, onSubmit],
+    [disabled, images, onSubmit, sendBlocked],
   );
 
   function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -878,6 +885,7 @@ export const ChatComposer = React.forwardRef<
       // 「挂载之后才被打开」这一档(宿主从 false 翻成 true),两条路都要有。
       autoFocus={inputProps.autoFocus || autoFocusOnMount}
       disabled={disabled}
+      submitBlocked={sendBlocked}
       keyboardSubmit={!touch}
       onEmptyChange={setEmpty}
       onTextChange={handleTextChangeWithSuggestion}
@@ -1161,7 +1169,7 @@ export const ChatComposer = React.forwardRef<
             {showHostControls ? trailingControls : null}
             <SubmitControl
               commandMode={commandMode}
-              disabled={disabled}
+              disabled={disabled || sendBlocked}
               editing={editing}
               empty={empty}
               hasImages={images.length > 0}
@@ -1255,6 +1263,7 @@ function SubmitControl({
         data-testid={testId}
         size="icon-sm"
         className={cell}
+        disabled={disabled}
         aria-label={t("chatComposer.command.run")}
       >
         <SquareTerminal className="size-4" aria-hidden="true" />

@@ -241,6 +241,21 @@ describe("＋ 的成员浮层", () => {
       within(scout).getByRole("img", { name: "Scout" }).querySelector("svg"),
     ).not.toBeNull();
   });
+  it("宿主没给成员清单时 ＋ 直接开对话，不点名 Agent，也不弹浮层", () => {
+    const onNewChat = vi.fn();
+    render(
+      <ProjectHeaderActions
+        {...props({ loadMembers: undefined, onNewChat })}
+      />,
+    );
+    const add = screen.getByTestId("project-add-p1");
+    fireEvent.click(add);
+    expect(onNewChat).toHaveBeenCalledExactlyOnceWith("p1");
+    fireEvent.keyDown(add, { key: "Enter" });
+    expect(onNewChat).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("project-add-popover")).toBeNull();
+  });
+
   it("恰好一个成员时不弹浮层，直接开对话", async () => {
     const onNewChat = vi.fn();
     render(
