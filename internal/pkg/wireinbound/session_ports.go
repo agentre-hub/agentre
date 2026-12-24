@@ -80,6 +80,8 @@ type SessionPorts struct {
 	SubmitToolPermission func(context.Context, *agentrewire.RuntimeSubmitToolPermissionRequest) (*agentrewire.PeerSessionControlResponse, error)
 	SetPermissionMode    func(context.Context, *agentrewire.RuntimeSetPermissionModeRequest) (*agentrewire.Empty, error)
 	SetCLIModel          func(context.Context, *agentrewire.RuntimeSetCLIModelRequest) (*agentrewire.Empty, error)
+	RenameSession        func(context.Context, *agentrewire.RuntimeRenameSessionRequest) (*agentrewire.Empty, error)
+	GenerateSessionTitle func(context.Context, *agentrewire.RuntimeGenerateSessionTitleRequest) (*agentrewire.RuntimeGenerateSessionTitleResponse, error)
 	// Abort 停掉这一条会话**正在跑**的那一轮(CancelSteer 撤的是还没被取走的排队
 	// 消息,不是同一件事)。
 	//

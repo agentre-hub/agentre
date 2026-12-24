@@ -49,16 +49,18 @@ var methodScopes = map[agentrewire.RpcMethod]Scope{
 	agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS:            ScopeRead,
 
 	// chat: start, continue, steer, stop, answer questions, per-session overrides.
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN:                  ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER:                ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER:         ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT:                ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_ANSWER:        ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_SET_MODEL_TARGET:             ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT: ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL:        ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL:        ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_PERMISSION_MODE:  ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN:                    ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER:                  ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER:           ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT:                  ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_ANSWER:          ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_SET_MODEL_TARGET:               ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT:   ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL:          ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL:          ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_PERMISSION_MODE:    ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION:         ScopeChat,
+	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE: ScopeChat,
 
 	// approve: tool permissions and approval cards.
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION: ScopeApprove,

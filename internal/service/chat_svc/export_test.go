@@ -81,8 +81,8 @@ func IsSessionHintsWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 	return hasSessionWatcher(&svc.(*chatSvc).sessionHintsWatchers, sessionID)
 }
 
-func RunAutoGenerateTitleForTest(ctx context.Context, svc ChatSvc, sess *chat_entity.Session, runner agentruntime.Runtime, firstUserText string) {
-	svc.(*chatSvc).runAutoGenerateTitle(ctx, sess, runner, firstUserText)
+func RunAutoGenerateTitleForTest(ctx context.Context, svc ChatSvc, sess *chat_entity.Session, runner agentruntime.Runtime) {
+	svc.(*chatSvc).runAutoGenerateTitle(ctx, sess, runner)
 }
 
 func HandleExternalTitleChangedForTest(ctx context.Context, svc ChatSvc, sessionID int64, title string) {

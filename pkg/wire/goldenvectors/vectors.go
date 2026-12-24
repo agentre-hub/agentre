@@ -284,6 +284,13 @@ func Vectors() []Vector {
 				},
 			},
 		}},
+		{"rpc-notification-session-hint", &agentrewire.RpcNotification{
+			Payload: &agentrewire.RpcNotification_SessionHint{
+				SessionHint: &agentrewire.SessionHintNotification{
+					ConversationId: sid, Hint: &agentrewire.SessionHintNotification_PromptSuggestion{PromptSuggestion: "跑一下测试"},
+				},
+			},
+		}},
 		// 中继上真正载的那两个信封:请求与应答都是 method_id + 不透明字节。
 		{"rpc-frame-request", &agentrewire.RpcFrame{
 			Id: 7,

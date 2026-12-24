@@ -143,6 +143,16 @@ func registerSessionRuntimeMethods(registry *protorpc.Registry, ports SessionPor
 	if ports.SetCLIModel != nil {
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL), func() *agentrewire.RuntimeSetCLIModelRequest { return &agentrewire.RuntimeSetCLIModelRequest{} }, forward(ports, ports.SetCLIModel))
 	}
+	if ports.RenameSession != nil {
+		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION), func() *agentrewire.RuntimeRenameSessionRequest {
+			return &agentrewire.RuntimeRenameSessionRequest{}
+		}, forward(ports, ports.RenameSession))
+	}
+	if ports.GenerateSessionTitle != nil {
+		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE), func() *agentrewire.RuntimeGenerateSessionTitleRequest {
+			return &agentrewire.RuntimeGenerateSessionTitleRequest{}
+		}, forward(ports, ports.GenerateSessionTitle))
+	}
 	if ports.Capabilities != nil {
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES), func() *agentrewire.RuntimeCapabilitiesRequest { return &agentrewire.RuntimeCapabilitiesRequest{} }, forward(ports, ports.Capabilities))
 	}

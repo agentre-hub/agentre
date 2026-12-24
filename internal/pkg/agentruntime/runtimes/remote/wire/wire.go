@@ -39,7 +39,11 @@ const (
 	MethodSetPermissionMode  = "runtime.setPermissionMode"
 	MethodSetCLIModel        = "runtime.setCLIModel"
 	MethodSetSessionCLIModel = "runtime.setSessionCLIModel"
-	MethodSetModelTarget     = "runtime.setModelTarget"
+	// MethodRenameSession / MethodGenerateSessionTitle 交给会话仍活着的 CLI 进程:改它的
+	// 会话名、请它起一个短标题。
+	MethodRenameSession        = "runtime.renameSession"
+	MethodGenerateSessionTitle = "runtime.generateSessionTitle"
+	MethodSetModelTarget       = "runtime.setModelTarget"
 	// MethodSetSessionReasoningEffort 改这条会话钉的思考力度,与 setModelTarget 同族:
 	// 都是「改这条会话下一轮的 spawn 参数」,不影响正在跑的那一轮。
 	MethodSetSessionReasoningEffort = "runtime.setSessionReasoningEffort"
@@ -140,6 +144,10 @@ const (
 	// NotifyBackgroundWork 报一条会话主对话之外还在跑的工作,每次都是完整的当前值。它是
 	// 实时状态而不是转录:不带 seq,也不随补齐重放。
 	NotifyBackgroundWork = "runtime.backgroundWork"
+
+	// NotifySessionHint 转发 CLI 在轮次之间报出的提示(下一句输入预测、会话改名)。与后台工作
+	// 一样是实时状态:不带 seq,不随补齐重放,丢了就丢了。
+	NotifySessionHint = "runtime.sessionHint"
 
 	// MethodMCPProxy 是 daemon → client 的反向请求(request/response):daemon 上的 CLI
 	// 子进程访问内置工具 MCP(org/subagent/group/workflow)时,这些 /mcp/* handler 的真身
@@ -963,6 +971,12 @@ func DecodeNotificationParams(method string, params json.RawMessage) (any, error
 			return nil, err
 		}
 		return frame, nil
+	case NotifySessionHint:
+		frame := &SessionHintFrame{}
+		if err := json.Unmarshal(params, frame); err != nil {
+			return nil, err
+		}
+		return frame, nil
 	default:
 		return nil, nil
 	}
@@ -1310,6 +1324,15 @@ func (f *TurnStartedFrame) SetSeq(seq int64) { f.Seq = seq }
 type BackgroundWorkFrame struct {
 	ConversationID string         `json:"conversationId"`
 	Work           BackgroundWork `json:"work"`
+}
+
+// SessionHintFrame 见 NotifySessionHint。两格恰有一格非空。
+type SessionHintFrame struct {
+	ConversationID string `json:"conversationId"`
+	// PromptSuggestion 是 CLI 预测的用户下一句输入。
+	PromptSuggestion string `json:"promptSuggestion,omitempty"`
+	// Title 是 CLI 此刻显示的会话名;经 runtime.renameSession 写进去的也会这样报回来。
+	Title string `json:"title,omitempty"`
 }
 
 // BackgroundWork 是 bgwork.Counts 的线上形状。

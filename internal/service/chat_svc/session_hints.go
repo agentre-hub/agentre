@@ -3,6 +3,7 @@ package chat_svc
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -14,7 +15,9 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -94,46 +97,77 @@ func (s *chatSvc) emitSessionTitle(ctx context.Context, sessionID int64, title s
 	s.emitter.Emit(ctx, SessionsChangedEvent, map[string]any{"sessionId": sessionID})
 }
 
+// syncSessionTitleToRuntime 把标题写回会话仍活着的 CLI:远程会话交给它所在的执行端,本机会话
+// 交给本机的 runtime。写不回去只记日志,标题以库里为准。
 func (s *chatSvc) syncSessionTitleToRuntime(ctx context.Context, sess *chat_entity.Session, title string) {
 	if sess == nil || title == "" {
 		return
 	}
-	sessionID := sess.ID
+	sessCopy := *sess
 	go func() {
 		syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionTitleSyncTimeout)
 		defer cancel()
-		for _, rt := range agentruntime.RegisteredRuntimes() {
+		req := agentruntime.RenameSessionRequest{SessionID: sessCopy.ID, Title: title}
+		var runners []agentruntime.Runtime
+		if sessCopy.ExecDeviceID > 0 {
+			runner, release, err := s.remoteSessionRunner(syncCtx, &sessCopy)
+			if err != nil {
+				logger.Ctx(syncCtx).Debug("chat_svc.syncSessionTitleToRuntime: executor unavailable",
+					zap.Int64("sessionId", sessCopy.ID), zap.Error(err))
+				return
+			}
+			defer release()
+			runners = append(runners, runner)
+		} else {
+			runners = slices.Collect(maps.Values(agentruntime.RegisteredRuntimes()))
+		}
+		for _, rt := range runners {
 			syncer, ok := rt.(agentruntime.SessionTitleSyncer)
 			if !ok {
 				continue
 			}
-			if err := syncer.RenameSession(syncCtx, agentruntime.RenameSessionRequest{
-				SessionID: sessionID,
-				Title:     title,
-			}); err != nil {
+			if err := syncer.RenameSession(syncCtx, req); err != nil {
 				logger.Ctx(syncCtx).Debug("chat_svc.syncSessionTitleToRuntime: sync skipped",
-					zap.Int64("sessionId", sessionID), zap.Error(err))
+					zap.Int64("sessionId", sessCopy.ID), zap.Error(err))
 			}
 		}
 	}()
 }
 
-func (s *chatSvc) maybeAutoGenerateTitle(ctx context.Context, sess *chat_entity.Session, runner agentruntime.Runtime, firstUserText string) {
-	if sess == nil || runner == nil {
-		return
+func (s *chatSvc) remoteSessionRunner(ctx context.Context, sess *chat_entity.Session) (agentruntime.Runtime, func(), error) {
+	be, err := sessionProviderBackend(ctx, sess)
+	if err != nil {
+		return nil, nil, err
 	}
-	if _, ok := runner.(agentruntime.SessionTitleGenerator); !ok {
-		return
+	return s.probeRunner(ctx, be)
+}
+
+// maybeAutoGenerateTitle 在后台给首轮跑完的会话起标题;交回的 channel 在这件事结束时关闭。
+func (s *chatSvc) maybeAutoGenerateTitle(
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, runner agentruntime.Runtime,
+) <-chan struct{} {
+	done := make(chan struct{})
+	if _, ok := runner.(agentruntime.SessionTitleGenerator); !ok || sess == nil {
+		close(done)
+		return done
 	}
 	sessCopy := *sess
 	go func() {
+		defer close(done)
 		genCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), autoGenerateTitleTimeout)
 		defer cancel()
-		s.runAutoGenerateTitle(genCtx, &sessCopy, runner, firstUserText)
+		if backendTargetsRemote(be) {
+			// 远程 runtime 对每种引擎都是同一个类型,能不能起标题要看那台设备报告的能力。
+			if caps, _, err := s.BackendCapabilities(genCtx, be); err != nil || !caps.Has(capability.CapGenerateTitle) {
+				return
+			}
+		}
+		s.runAutoGenerateTitle(genCtx, &sessCopy, runner)
 	}()
+	return done
 }
 
-func (s *chatSvc) runAutoGenerateTitle(ctx context.Context, sess *chat_entity.Session, runner agentruntime.Runtime, firstUserText string) {
+func (s *chatSvc) runAutoGenerateTitle(ctx context.Context, sess *chat_entity.Session, runner agentruntime.Runtime) {
 	gen, ok := runner.(agentruntime.SessionTitleGenerator)
 	if !ok || sess == nil {
 		return
@@ -149,10 +183,15 @@ func (s *chatSvc) runAutoGenerateTitle(ctx context.Context, sess *chat_entity.Se
 	if current == nil || current.TitleSource == chat_entity.TitleSourceCustom {
 		return
 	}
+	description, err := titleDescription(ctx, sess.ID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.runAutoGenerateTitle: read transcript failed",
+			zap.Int64("sessionId", sess.ID), zap.Error(err))
+		return
+	}
 	raw, err := gen.GenerateSessionTitle(ctx, agentruntime.GenerateTitleRequest{
 		SessionID:   sess.ID,
-		Description: strings.TrimSpace(firstUserText),
-		Persist:     true,
+		Description: description,
 	})
 	if err != nil {
 		logger.Ctx(ctx).Debug("chat_svc.runAutoGenerateTitle: skipped",
@@ -169,8 +208,16 @@ func (s *chatSvc) runAutoGenerateTitle(ctx context.Context, sess *chat_entity.Se
 			zap.Int64("sessionId", sess.ID), zap.Error(err))
 		return
 	}
-	if updated {
-		s.emitSessionTitle(ctx, sess.ID, title)
+	if !updated {
+		return
+	}
+	s.emitSessionTitle(ctx, sess.ID, title)
+	// 起标题只交回结果,CLI 自己的会话名要另外写回。
+	if syncer, ok := runner.(agentruntime.SessionTitleSyncer); ok {
+		if err := syncer.RenameSession(ctx, agentruntime.RenameSessionRequest{SessionID: sess.ID, Title: title}); err != nil {
+			logger.Ctx(ctx).Debug("chat_svc.runAutoGenerateTitle: write back skipped",
+				zap.Int64("sessionId", sess.ID), zap.Error(err))
+		}
 	}
 }
 
@@ -190,10 +237,11 @@ func (s *chatSvc) GenerateTitle(ctx context.Context, req *GenerateTitleRequest) 
 	if err != nil {
 		return nil, err
 	}
-	runner, err := s.selectRunner(ctx, be, sess.ID)
+	runner, release, err := s.probeRunner(ctx, be)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	gen, ok := runner.(agentruntime.SessionTitleGenerator)
 	if !ok {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
@@ -207,9 +255,6 @@ func (s *chatSvc) GenerateTitle(ctx context.Context, req *GenerateTitleRequest) 
 	raw, err := gen.GenerateSessionTitle(genCtx, agentruntime.GenerateTitleRequest{
 		SessionID:   sess.ID,
 		Description: description,
-		// 只要结果:用户改过名后,persist=true 时 CLI 不生成,原样交回旧名字。新标题存好后
-		// 由下面的 syncSessionTitleToRuntime 写回 CLI。
-		Persist: false,
 	})
 	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
 		return nil, i18n.NewError(ctx, code.ChatGenerateTitleNoSession)

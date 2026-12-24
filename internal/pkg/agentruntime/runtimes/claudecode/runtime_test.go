@@ -726,7 +726,7 @@ func (f *fakeCCHandle) PID() int { return f.pid }
 
 func (f *fakeCCHandle) SessionEvents() <-chan claudecode.Event      { return nil }
 func (f *fakeCCHandle) RenameSession(context.Context, string) error { return nil }
-func (f *fakeCCHandle) GenerateSessionTitle(context.Context, string, bool) (string, error) {
+func (f *fakeCCHandle) GenerateSessionTitle(context.Context, string) (string, error) {
 	return "", nil
 }
 

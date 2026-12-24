@@ -943,7 +943,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 		t.userMsg != nil && t.userMsg.Seq == 1 &&
 		t.sess.TitleSource != chat_entity.TitleSourceCustom &&
 		t.sess.TitleSource != chat_entity.TitleSourceAuto {
-		t.svc.maybeAutoGenerateTitle(finalCtx, t.sess, t.runner, textOfMessage(t.userMsg))
+		t.svc.maybeAutoGenerateTitle(finalCtx, t.sess, t.be, t.runner)
 	}
 }
 

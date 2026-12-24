@@ -38,6 +38,14 @@ export const MethodSetCLIModel = "runtime.setCLIModel";
 
 export const MethodSetSessionCLIModel = "runtime.setSessionCLIModel";
 
+/**
+ * MethodRenameSession / MethodGenerateSessionTitle 交给会话仍活着的 CLI 进程:改它的
+ * 会话名、请它起一个短标题。
+ */
+export const MethodRenameSession = "runtime.renameSession";
+
+export const MethodGenerateSessionTitle = "runtime.generateSessionTitle";
+
 export const MethodSetModelTarget = "runtime.setModelTarget";
 
 /**
@@ -206,6 +214,12 @@ export const NotifyTurnStarted = "runtime.turnStarted";
  * 实时状态而不是转录:不带 seq,也不随补齐重放。
  */
 export const NotifyBackgroundWork = "runtime.backgroundWork";
+
+/**
+ * NotifySessionHint 转发 CLI 在轮次之间报出的提示(下一句输入预测、会话改名)。与后台工作
+ * 一样是实时状态:不带 seq,不随补齐重放,丢了就丢了。
+ */
+export const NotifySessionHint = "runtime.sessionHint";
 
 export const NotifyAutonomousTurnEvent = "runtime.autonomousTurn.event";
 

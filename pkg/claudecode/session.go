@@ -1559,11 +1559,12 @@ func (s *Session) RenameSession(ctx context.Context, title string) error {
 }
 
 // GenerateSessionTitle 写一帧 control_request{subtype:"generate_session_title"} 请 CLI
-// 原生生成会话短标题。persist=true 时 CLI 同时写入会话 transcript。
-func (s *Session) GenerateSessionTitle(ctx context.Context, description string, persist bool) (string, error) {
+// 原生生成会话短标题。只要结果:persist=true 时 CLI 看的是会话自己的状态而不是描述 —— 首条
+// 消息太短的会话直接回空,用户改过名的会话交回旧名字(2.1.357 实测)。要写进 CLI 用 RenameSession。
+func (s *Session) GenerateSessionTitle(ctx context.Context, description string) (string, error) {
 	req := map[string]any{
 		"subtype": "generate_session_title",
-		"persist": persist,
+		"persist": false,
 	}
 	if desc := strings.TrimSpace(description); desc != "" {
 		req["description"] = desc

@@ -45,6 +45,8 @@ type AgentProcesses struct {
 	// activitySubs 是在收轮次之间用量的进程,usageOwners 是它们花的 token 归谁。
 	activitySubs map[processKey]struct{}
 	usageOwners  map[processKey]*usageOwner
+	// hintSubs 是在转发会话提示的进程。
+	hintSubs map[processKey]struct{}
 	// watchers 数还在等进程退出、或正在收尾的协程,让测试在换掉全局 logger 之前等它们收场。
 	watchers sync.WaitGroup
 }
@@ -80,6 +82,19 @@ func (p *AgentProcesses) subscribeActivity(key processKey) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return claimProcess(&p.activitySubs, key)
+}
+
+// subscribeHints 占下 key 的会话提示转发;已有协程在转发时交回 false。
+func (p *AgentProcesses) subscribeHints(key processKey) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return claimProcess(&p.hintSubs, key)
+}
+
+func (p *AgentProcesses) unsubscribeHints(key processKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.hintSubs, key)
 }
 
 func (p *AgentProcesses) unsubscribeActivity(key processKey) {

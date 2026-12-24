@@ -321,6 +321,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 		{name: "steer-params", body: SteerParams{ConversationID: sid, QueuedID: "q-1", Mode: agentruntime.DeliverAfterTurn, ChangeMode: true}},
 		{name: "steer-result", body: SteerResult{QueuedID: "q-1", Mode: agentruntime.DeliverInsert, State: agentruntime.SteerWaitingStep, Cancellable: true, CanSendNow: true}},
 		{name: "background-work", body: BackgroundWorkFrame{ConversationID: sid, Work: BackgroundWork{Agents: 2, Commands: 1}}},
+		{name: "session-hint", body: SessionHintFrame{ConversationID: sid, PromptSuggestion: "跑一下测试"}},
 		// 带未知字段的帧:验证 TS 解码不丢弃。
 		injectUnknown(t, "run-params-extra", RunParams{
 			Backend:          json.RawMessage(`{"backendType":"claudecode"}`),

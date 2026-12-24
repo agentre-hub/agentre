@@ -53,6 +53,18 @@ func WireNotificationToProto(method string, params any) (*agentrewire.RpcNotific
 			return nil, fmt.Errorf("protowire: %s 参数类型为 %T", method, params)
 		}
 		return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_TurnStarted{TurnStarted: &agentrewire.TurnStartedNotification{ConversationId: frame.ConversationID, Seq: frame.Seq}}}, nil
+	case wire.NotifySessionHint:
+		frame, ok := params.(*wire.SessionHintFrame)
+		if !ok {
+			return nil, fmt.Errorf("protowire: %s 参数类型 %T", method, params)
+		}
+		hint := &agentrewire.SessionHintNotification{ConversationId: frame.ConversationID}
+		if frame.Title != "" {
+			hint.Hint = &agentrewire.SessionHintNotification_Title{Title: frame.Title}
+		} else {
+			hint.Hint = &agentrewire.SessionHintNotification_PromptSuggestion{PromptSuggestion: frame.PromptSuggestion}
+		}
+		return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_SessionHint{SessionHint: hint}}, nil
 	case wire.NotifyBackgroundWork:
 		frame, ok := params.(*wire.BackgroundWorkFrame)
 		if !ok {
@@ -92,6 +104,9 @@ func ProtoNotificationToWire(notification *agentrewire.RpcNotification) (string,
 	case *agentrewire.RpcNotification_TurnStarted:
 		value := payload.TurnStarted
 		return wire.NotifyTurnStarted, &wire.TurnStartedFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq()}, nil
+	case *agentrewire.RpcNotification_SessionHint:
+		value := payload.SessionHint
+		return wire.NotifySessionHint, &wire.SessionHintFrame{ConversationID: value.GetConversationId(), PromptSuggestion: value.GetPromptSuggestion(), Title: value.GetTitle()}, nil
 	case *agentrewire.RpcNotification_BackgroundWork:
 		value := payload.BackgroundWork
 		return wire.NotifyBackgroundWork, &wire.BackgroundWorkFrame{ConversationID: value.GetConversationId(), Work: wire.BackgroundWork(backgroundWorkFromProto(value.GetWork()).Counts())}, nil

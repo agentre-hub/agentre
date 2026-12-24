@@ -125,6 +125,18 @@ export const rpcMethods = {
     pb.RuntimeSetCLIModelRequestSchema,
     pb.EmptySchema,
   ),
+  runtimeRenameSession: method(
+    "runtimeRenameSession",
+    pb.RpcMethod.RUNTIME_RENAME_SESSION,
+    pb.RuntimeRenameSessionRequestSchema,
+    pb.EmptySchema,
+  ),
+  runtimeGenerateSessionTitle: method(
+    "runtimeGenerateSessionTitle",
+    pb.RpcMethod.RUNTIME_GENERATE_SESSION_TITLE,
+    pb.RuntimeGenerateSessionTitleRequestSchema,
+    pb.RuntimeGenerateSessionTitleResponseSchema,
+  ),
   setSessionCLIModel: method(
     "setSessionCLIModel",
     pb.RpcMethod.SET_SESSION_CLI_MODEL,

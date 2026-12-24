@@ -82,5 +82,5 @@ func (r *Runtime) GenerateSessionTitle(ctx context.Context, req agentruntime.Gen
 	if !ok {
 		return "", fmt.Errorf("agentruntime/runtimes/claudecode: generate_session_title: %w", agentruntime.ErrNoActiveTurn)
 	}
-	return handle.GenerateSessionTitle(ctx, req.Description, req.Persist)
+	return handle.GenerateSessionTitle(ctx, req.Description)
 }

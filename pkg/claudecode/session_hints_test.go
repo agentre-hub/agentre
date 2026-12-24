@@ -146,11 +146,11 @@ func TestSession_RenameSessionAndGenerateSessionTitle(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "rejected by cli")
 
-	title, err := sess.GenerateSessionTitle(ctx, "Investigate native protocols", true)
+	title, err := sess.GenerateSessionTitle(ctx, "Investigate native protocols")
 	require.NoError(t, err)
 	assert.Equal(t, "Generated Short Title", title)
 
-	_, err = sess.GenerateSessionTitle(ctx, "fail-gen", true)
+	_, err = sess.GenerateSessionTitle(ctx, "fail-gen")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "rate limited")
 }

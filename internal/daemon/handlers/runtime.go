@@ -1568,6 +1568,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		h.startAutonomousFanout(em, src, processIDOf(result))
 	}
 	h.observeBackgroundWork(em, rt)
+	h.followSessionHints(em, rt, processIDOf(result))
 	h.followSubagentCards(em, rt)
 	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
 	// 进程,否则随之丢掉。
@@ -2520,6 +2521,7 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, 
 			h.startAutonomousFanout(em, src, processIDOf(next.result))
 		}
 		h.observeBackgroundWork(em, next.origin.rt)
+		h.followSessionHints(em, next.origin.rt, processIDOf(next.result))
 		h.followSubagentCards(em, next.origin.rt)
 	}
 	h.fanout(em, next.owner, next.events, next.result, scribe, next.origin, processHold)

@@ -254,6 +254,8 @@ func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandl
 		SubmitToolPermission: claimed(d, rh.SubmitToolPermission),
 		SetPermissionMode:    claimed(d, rh.SetPermissionMode),
 		SetCLIModel:          claimed(d, rh.SetCLIModel),
+		RenameSession:        claimed(d, rh.RenameSession),
+		GenerateSessionTitle: claimed(d, rh.GenerateSessionTitle),
 	}
 }
 

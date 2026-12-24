@@ -2180,6 +2180,35 @@ export function encodeBackgroundWorkFrame(v: BackgroundWorkFrame): string {
   return encodeWire(v);
 }
 
+/** SessionHintFrame 见 NotifySessionHint。两格恰有一格非空。 */
+export interface SessionHintFrame extends WireObject {
+  conversationId: string;
+
+  /** PromptSuggestion 是 CLI 预测的用户下一句输入。 */
+  promptSuggestion?: string;
+
+  /** Title 是 CLI 此刻显示的会话名;经 runtime.renameSession 写进去的也会这样报回来。 */
+  title?: string;
+}
+
+export function decodeSessionHintFrame(v: unknown): SessionHintFrame {
+  return decodeWire<SessionHintFrame>(v, "SessionHintFrame", (o) => {
+    o.conversationId = reqStr(
+      o.conversationId,
+      "SessionHintFrame.conversationId",
+    );
+    o.promptSuggestion = optStr(
+      o.promptSuggestion,
+      "SessionHintFrame.promptSuggestion",
+    );
+    o.title = optStr(o.title, "SessionHintFrame.title");
+  });
+}
+
+export function encodeSessionHintFrame(v: SessionHintFrame): string {
+  return encodeWire(v);
+}
+
 /**
  * UsageWire mirrors provider.Usage with stable lowerCamelCase tags. provider.Usage
  * has no JSON tags so we wrap it for wire stability(同 event_wire.go 里同名 helper)。
