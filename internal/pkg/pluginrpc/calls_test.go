@@ -533,13 +533,14 @@ func (p bouncePipe) WriteFrame(b []byte) error {
 func TestRemoteCall_GivenTheDeviceVanishesBehindTheRelay_ThenAQuietCallStillEnds(t *testing.T) {
 	d := newCallDevice(t, "box")
 	var gone atomic.Bool
-	client := pluginrpc.NewDeviceClient(pluginrpc.DialerFunc(func(context.Context, string) (pluginrpc.ConnLease, error) {
+	client := pluginrpc.NewDeviceClient(pluginrpc.DialerFunc(func(ctx context.Context, _ string) (pluginrpc.ConnLease, error) {
 		near, far := memPipePair()
 		serving := protorpc.NewConn(far, d.registry.Clone())
 		serving.SetAuth(protorpc.AuthState{Authenticated: true, Kind: "relay_client"})
 		calling := protorpc.NewConn(bouncePipe{near, &gone}, protorpc.NewRegistry())
-		go serving.Serve(context.Background())
-		go calling.Serve(context.Background())
+		connCtx := context.WithoutCancel(ctx)
+		go serving.Serve(connCtx)
+		go calling.Serve(connCtx)
 		return pluginrpc.ConnLease{Caller: wirecall.On(calling), Release: func() { _ = calling.Close() }}, nil
 	}))
 	client.SetCallProbe(20 * time.Millisecond)

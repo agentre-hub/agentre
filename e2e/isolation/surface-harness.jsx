@@ -67,7 +67,7 @@ function surfaceScript(probe) {
     if (data.method === "surface/state" && data.params.layout) {
       const { displayMode } = data.params.layout;
       show("display-mode", displayMode);
-      document.getElementById("filler").style.height = displayMode === "expanded" ? "3000px" : "0";
+      document.getElementById("filler").style.height = displayMode === "fullscreen" ? "3000px" : "0";
       return;
     }
     if (data.id === "ready") {

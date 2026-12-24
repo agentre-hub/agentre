@@ -169,7 +169,7 @@ test("Given a UI plugin in a transformed row, when it is expanded and collapsed 
   for (const leave of ["button", "escape on button", "escape in page"]) {
     const before = await rowHeight();
     await page.keyboard.press("Enter");
-    await expect(inner.locator("#display-mode")).toHaveText("expanded");
+    await expect(inner.locator("#display-mode")).toHaveText("fullscreen");
     await expect(collapse).toBeFocused();
     const dialog = await page.getByRole("dialog").boundingBox();
     expect(dialog).toMatchObject({ x: 0, y: 0, ...page.viewportSize() });
