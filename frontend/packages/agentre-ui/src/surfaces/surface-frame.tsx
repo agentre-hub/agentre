@@ -20,6 +20,7 @@ import {
   type SandboxTheme,
 } from "../sandbox/theme";
 import { Button } from "../ui/button";
+import type { SurfaceClaim } from "./registry";
 import {
   buildSurfaceCallEndNotification,
   buildSurfaceCallMessageNotification,
@@ -86,6 +87,8 @@ export interface SurfaceFrameProps {
   /** 清单声明的附带文件路径。 */
   assets?: readonly string[];
   loadAsset?: (path: string) => Promise<ArrayBuffer>;
+  /** 这段内容由清单里的哪一项接管。 */
+  claim: SurfaceClaim;
   content: string;
   complete: boolean;
   canSend: boolean;
@@ -154,6 +157,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     actions,
     domains,
     assets,
+    claim: { placement, name },
     content,
     complete,
     canSend,
@@ -189,7 +193,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
 
   const state = React.useMemo<SurfaceState>(
     () => ({
-      content: { text: content, complete },
+      content: { claim: { placement, name }, text: content, complete },
       theme: {
         colorScheme: theme.colorScheme,
         tokens: { ...theme.vars } as Record<string, string>,
@@ -204,6 +208,8 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       config,
     }),
     [
+      placement,
+      name,
       content,
       complete,
       theme,

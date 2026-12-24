@@ -3,8 +3,8 @@
     "key": "cards",
     "version": "0.1.0",
     "path": "cards",
-    "content_hash": "0f56feb6541b1e9a6492e5bf340e7c96ecde8d98dae908810f2f367a6edce8f7",
-    "archive_sha256": "cbb850f9ce3ba1a2ed344903fcc3a29d2da8902ede3ba7bfeb12f7e5e3d24f73",
+    "content_hash": "1322c15820c3ddadab6abf70e665233c9c68893997746867ec8f462dd832c031",
+    "archive_sha256": "5de8f9579240d27fe6ad3b8b49d373f3ba0ee51724a1a0e7789bd02fb4ca5667",
     "files": [
       {
         "path": "THIRD_PARTY_LICENSES.txt",
@@ -18,8 +18,8 @@
       },
       {
         "path": "plugin.json",
-        "sha256": "6394e722dc2732f846a510f9c2d325ad280b251d08c76d9e633b4ee9548fb3d9",
-        "size": 1047
+        "sha256": "63c68c6f32485e77e37310bb5a8dd1a60a6aba636928262de244c286711f02f8",
+        "size": 1279
       },
       {
         "path": "skills/cards/SKILL.md",
@@ -33,8 +33,8 @@
       },
       {
         "path": "ui/index.html",
-        "sha256": "2165c8bb9dafb5dcabb14398ae74c3af286e107276379d73b34c5caea52ea93e",
-        "size": 696730
+        "sha256": "4ef98aa5c2267d7d3704d0a6189a53527862f92a502ecb95df2ceb5ebcd054f5",
+        "size": 701024
       },
       {
         "path": "ui/mermaid.min.js",

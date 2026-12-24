@@ -27,6 +27,7 @@ import {
   type SandboxRpcId,
 } from "../sandbox/protocol";
 import type { SandboxColorScheme } from "../sandbox/theme";
+import type { SurfaceClaim } from "./registry";
 
 export const SURFACE_PROTOCOL_VERSION = 1;
 
@@ -55,7 +56,8 @@ const MAX_CALL_ID_LENGTH = 128;
 export type SurfaceValues = Record<string, unknown>;
 
 export interface SurfaceState {
-  content: { text: string; complete: boolean };
+  /** `claim` 是清单里接管了这段内容的那一项；代码块的语言名为小写。 */
+  content: { claim: SurfaceClaim; text: string; complete: boolean };
   theme: { colorScheme: SandboxColorScheme; tokens: Record<string, string> };
   locale: string;
   /** `height` 只在放大时给出，是可用的高度。 */

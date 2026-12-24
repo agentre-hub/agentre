@@ -38,11 +38,14 @@ const labels = {
   sendFailed: "Not sent",
 };
 
+const CLAIM = { placement: "tag", name: "poll" } as const;
+
 function baseProps(): SurfaceFrameProps {
   return {
     html: "<p>poll</p>",
     title: "Team poll",
     actions: SURFACE_ACTIONS,
+    claim: CLAIM,
     content: "pick one",
     complete: false,
     canSend: true,
@@ -182,7 +185,7 @@ describe("SurfaceFrame input to the plugin page", () => {
       protocolVersion: SURFACE_PROTOCOL_VERSION,
       draft: { choice: "b" },
       state: {
-        content: { text: "pick one of", complete: false },
+        content: { claim: CLAIM, text: "pick one of", complete: false },
         theme: {
           colorScheme: "light",
           tokens: { foreground: expect.any(String) },
@@ -202,9 +205,9 @@ describe("SurfaceFrame input to the plugin page", () => {
     page.update({ complete: true, canSend: true, cannotSendReason: undefined });
     page.update({ reply: { values: { choice: "b" } } });
     expect(page.states()).toEqual([
-      { content: { text: "pick one of these", complete: false } },
+      { content: { claim: CLAIM, text: "pick one of these", complete: false } },
       {
-        content: { text: "pick one of these", complete: true },
+        content: { claim: CLAIM, text: "pick one of these", complete: true },
         interaction: { canSend: true },
       },
       { reply: { values: { choice: "b" } } },

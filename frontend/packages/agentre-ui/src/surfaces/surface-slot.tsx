@@ -240,6 +240,7 @@ function SurfaceContent({
 }) {
   const { t } = useUiTranslation();
   const plugin = conversation.open(slotKey, surface, current);
+  const claim = parseSurfaceClaim(surface);
   const files = surfaceFilesOf(port);
   const [page, setPage] = React.useState(() =>
     files.cachedPage(plugin.entryHash),
@@ -343,6 +344,7 @@ function SurfaceContent({
       domains={domains}
       assets={assetPaths}
       loadAsset={(path) => files.load(plugin, assets[path]!)}
+      claim={claim}
       content={content}
       complete={complete}
       canSend={!cannotSendReason}
@@ -368,7 +370,7 @@ function SurfaceContent({
                 sessionId,
                 plugin,
                 surface: {
-                  ...parseSurfaceClaim(surface),
+                  ...claim,
                   contentId: surfaceContentId(identity),
                 },
                 tool,

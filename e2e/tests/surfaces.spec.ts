@@ -6,7 +6,7 @@ const runID = process.env.AGENTRE_E2E_RUN_ID;
 if (!runID) throw new Error("surfaces E2E spec must be started by e2e/run-e2e.mjs");
 
 const FIRST_MESSAGE = `Plan my quota ${runID}`;
-const PLUGIN_NAME = "对话卡片";
+const PLUGIN_NAME = "卡片与流程图";
 const CARD_TITLE = `Quota ${runID}`;
 const CARD =
   `<card title="${CARD_TITLE}"><slider name="qty" label="Units" min="0" max="10" step="1" default="2" />` +

@@ -198,10 +198,12 @@ describe("被接管的内容在对话里由插件显示", () => {
     expect(plot!.srcdoc).toContain("acme.plot@1.0.0");
 
     expect((await connectPage(poll!).ready()).content).toEqual({
+      claim: { placement: "tag", name: "poll" },
       text: "<poll>tea or coffee</poll>",
       complete: true,
     });
     expect((await connectPage(plot!).ready()).content).toEqual({
+      claim: { placement: "fence", name: "plot" },
       text: "1 2 3",
       complete: true,
     });
@@ -327,13 +329,16 @@ describe("被接管的内容在对话里由插件显示", () => {
     const frame = view.frames()[0]!;
     const page = connectPage(frame);
     await page.ready();
-    expect(page.content()).toEqual({ text: "<poll>te", complete: false });
+    expect(page.content()).toMatchObject({ text: "<poll>te", complete: false });
 
     await view.update({ live: live("Before\n\n<poll>tea") });
-    expect(page.content()).toEqual({ text: "<poll>tea", complete: false });
+    expect(page.content()).toMatchObject({
+      text: "<poll>tea",
+      complete: false,
+    });
 
     await view.update({ live: live("Before\n\n<poll>tea</poll>\n\nAfter") });
-    expect(page.content()).toEqual({
+    expect(page.content()).toMatchObject({
       text: "<poll>tea</poll>",
       complete: true,
     });
@@ -351,10 +356,31 @@ describe("被接管的内容在对话里由插件显示", () => {
       live: undefined,
     });
     expect(view.frames()).toEqual([frame]);
-    expect(page.content()).toEqual({
+    expect(page.content()).toMatchObject({
       text: "<poll>tea</poll>",
       complete: true,
     });
+  });
+
+  it("Given one plugin takes over a tag and a code block, When it shows each, Then every page is told which one it holds", async () => {
+    const both = surfacePlugin("acme.both", [
+      { placement: "tag", name: "poll" },
+      { placement: "fence", name: "plot" },
+    ]);
+    const view = await open({
+      messages: [answer("<poll>tea</poll>\n\n```PLOT\na --> b\n```")],
+      surfaces: fakeSurfaces([both]).port,
+    });
+    const contents = [];
+    for (const frame of view.frames()) {
+      const page = connectPage(frame);
+      await page.ready();
+      contents.push(page.content());
+    }
+    expect(contents).toMatchObject([
+      { claim: { placement: "tag", name: "poll" }, text: "<poll>tea</poll>" },
+      { claim: { placement: "fence", name: "plot" }, text: "a --> b" },
+    ]);
   });
 
   it("Given output stops before the closing mark, When the turn is over, Then the plugin keeps the frame and is told the content is incomplete", async () => {
@@ -371,7 +397,10 @@ describe("被接管的内容在对话里由插件显示", () => {
     await view.update({ messages: [answer("<poll>half")], live: undefined });
 
     expect(view.frames()).toEqual([frame]);
-    expect(page.content()).toEqual({ text: "<poll>half", complete: false });
+    expect(page.content()).toMatchObject({
+      text: "<poll>half",
+      complete: false,
+    });
   });
 
   it("Given a shown plugin, When it is disabled and enabled again, Then the original text shows exactly as without plugins and the frame then returns", async () => {

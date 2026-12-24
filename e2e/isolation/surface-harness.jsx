@@ -169,6 +169,7 @@ function HostileSurface({ hostileHtml }) {
           domains={domain ? [domain] : []}
           assets={["engine.js"]}
           loadAsset={async () => new TextEncoder().encode(ENGINE_SOURCE).buffer}
+          claim={{ placement: "tag", name: "hostile" }}
           content="body"
           complete
           canSend
@@ -208,6 +209,7 @@ function BlankSurface() {
         html={BLANK_PAGE}
         title="Blank surface"
         actions={[]}
+        claim={{ placement: "tag", name: "blank" }}
         content=""
         complete
         canSend={false}

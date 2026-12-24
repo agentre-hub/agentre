@@ -275,7 +275,7 @@ A refused request gets an `error` whose `data.reason` is a stable code, for exam
 
 | Field | Content |
 |---|---|
-| `content` | `{ text, complete }` |
+| `content` | `{ claim, text, complete }`; `claim` is `{ placement, name }`, the entry of `claims` that matched, with a code block language in lower case |
 | `theme` | `{ colorScheme: "light" \| "dark", tokens }` |
 | `locale` | The language Agentre is shown in, such as `zh-CN` or `en` |
 | `layout` | `{ displayMode: "inline" \| "expanded", width, height }`; `height` only while expanded |
