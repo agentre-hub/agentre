@@ -82,6 +82,9 @@ function surfaceScript(probe) {
     if (data.id) {
       replies[data.id] = data.error ? data.error.data.reason : "ok";
       show("surface-replies", JSON.stringify(replies));
+      if (["unsolicited", "forged"].includes(data.id) && replies.unsolicited && replies.forged) {
+        console.log("sends without a click answered");
+      }
     }
   });
 

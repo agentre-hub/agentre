@@ -9,9 +9,11 @@ async function open(
   page: Page,
   probeOrigin: string,
   extra: Record<string, string> = {},
+  beforeTouching?: Promise<unknown>,
 ) {
   const query = new URLSearchParams({ profile: "surface", probe: probeOrigin, ...extra });
   await page.goto(`/?${query}`);
+  await beforeTouching;
   await expect(page.getByTestId("host-ready")).toHaveText("ready");
   return innerFrame(page);
 }
@@ -113,7 +115,10 @@ test("Given a UI plugin, when it loads an image from a site it never declared, t
 test("Given a UI plugin, when it sends without a click, forges the click or sends twice from one click, then the host receives exactly one message", async ({
   page,
 }) => {
-  const inner = await open(page, "http://127.0.0.1:9");
+  // Playwright evaluates in WebKit with a simulated user gesture, so touching the page before these
+  // sends are answered would grant the very activation they must lack. Only listen until then.
+  const answered = page.waitForEvent("console", (m) => m.text() === "sends without a click answered");
+  const inner = await open(page, "http://127.0.0.1:9", {}, answered);
   await expect
     .poll(() => replies(page))
     .toEqual({
