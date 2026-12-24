@@ -135,18 +135,21 @@ func (d *DeviceClient) releaseCallClient(fingerprint string, client *callClient)
 	if !client.alive() {
 		linger = 0
 	}
-	client.idle = time.AfterFunc(linger, func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(linger, func() {
 		d.calls.mu.Lock()
-		idle := client.refs == 0
-		if idle && d.calls.byDevice[fingerprint] == client {
+		// 等锁期间可能又被借走再还回，那时由新的定时器归还。
+		current := client.idle == timer
+		if current && d.calls.byDevice[fingerprint] == client {
 			delete(d.calls.byDevice, fingerprint)
 		}
 		d.calls.mu.Unlock()
-		if idle {
+		if current {
 			client.link.close()
 			client.lease.Close()
 		}
 	})
+	client.idle = timer
 }
 
 // open 打开一次调用；release 在这次调用不再使用连接时恰好执行一次。

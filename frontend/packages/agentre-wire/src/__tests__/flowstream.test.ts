@@ -493,4 +493,23 @@ describe("flowstream edge cases", () => {
     s2.close({ reason: "eof" });
     expect(budget.used()).toEqual({ bytes: 0, messages: 0 });
   });
+
+  it("Given the shared budget is full, When a sender is closed right after it starts acquiring, Then the acquire ends with closed instead of waiting for others", async () => {
+    const lim: FlowLimits = { bytes: 4, messages: 4 };
+    const budget = new FlowBudget(lim);
+    const holder = new FlowSender(lim, budget);
+    await holder.acquire(encoder.encode("full"));
+
+    const sender = new FlowSender(lim, budget);
+    let failure: unknown;
+    void sender.acquire(encoder.encode("x")).catch((err) => {
+      failure = err;
+    });
+    sender.close({ reason: "canceled" });
+    await flushMicrotasks();
+
+    expect(failure).toMatchObject({ code: "closed" });
+    holder.close({ reason: "eof" });
+    expect(budget.used()).toEqual({ bytes: 0, messages: 0 });
+  });
 });

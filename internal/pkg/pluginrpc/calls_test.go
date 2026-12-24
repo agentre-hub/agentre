@@ -747,6 +747,29 @@ func TestRemoteCall_LimitsAndDuplicatesPerConnection(t *testing.T) {
 	assert.EqualValues(t, 2, d.dials.Load())
 }
 
+// 归还的定时器响起时连接恰好又被借走再还回，这一次响起作废，由新的定时器归还。
+func TestRemoteCall_GivenTheConnectionIsBorrowedAgainAsItsTimerFires_ThenItIsReturnedOnce(t *testing.T) {
+	h, _, _, _, _, _, _, _, _, _ := newTestHandlers()
+	ctx, conn := dialTestWire(t, h, protorpc.AuthState{Authenticated: true, Kind: "desktop"})
+	var leases []*atomic.Int32
+	client := pluginrpc.NewDeviceClient(pluginrpc.DialerFunc(func(context.Context, string) (pluginrpc.ConnLease, error) {
+		returned := &atomic.Int32{}
+		leases = append(leases, returned)
+		return pluginrpc.ConnLease{Caller: wirecall.On(conn), Release: func() { returned.Add(1) }}, nil
+	}))
+	client.SetCallLinger(time.Nanosecond)
+	for range 20000 {
+		giveBack, err := client.BorrowCallConn(ctx, "box")
+		require.NoError(t, err)
+		giveBack()
+	}
+	require.Eventually(t, func() bool { return leases[len(leases)-1].Load() > 0 }, 10*time.Second, time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	for _, returned := range leases {
+		require.EqualValues(t, 1, returned.Load())
+	}
+}
+
 // callGoroutines 列出还在处理设备间调用或停在插件调用里的协程。
 func callGoroutines() []string {
 	buf := make([]byte, 4<<20)

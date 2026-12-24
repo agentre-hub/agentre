@@ -829,7 +829,7 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 			old, hasOld := s.runningDefs[row.SyncID]
 			spare, hasSpare := s.bundledFiles(row.Key, src, false)
 			if !hasOld && hasSpare {
-				old, hasOld = standInDefinition(def, spare), true
+				old, hasOld = def.WithVersion(spare.Dir, spare.Plugin), true
 			}
 			if hasOld {
 				old.Config = def.Config

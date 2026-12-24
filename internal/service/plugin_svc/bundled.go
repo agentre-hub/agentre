@@ -11,7 +11,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
@@ -131,14 +130,6 @@ func (s *Service) bundledFiles(key string, src plugin_entity.Source, wantSame bo
 		return pluginstore.Fetched{}, false
 	}
 	return fetched, true
-}
-
-// standInDefinition 把 def 换成附带的那个版本，名字与配置照旧。
-func standInDefinition(def pluginhost.Definition, fetched pluginstore.Fetched) pluginhost.Definition {
-	manifest := pluginspec.Normalize(fetched.Plugin)
-	def.Version, def.Dir, def.Plugin, def.Manifest = fetched.Plugin.Version, fetched.Dir, fetched.Plugin, &manifest
-	def.Resident = len(manifest.Events) > 0 || len(manifest.Callbacks) > 0
-	return def
 }
 
 // surfaceUI 是 row 此刻在本机用来显示内容的界面与它的版本：选定版本的文件不在本机时，用附带的顶上，

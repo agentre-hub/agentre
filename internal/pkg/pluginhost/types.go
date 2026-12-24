@@ -146,6 +146,14 @@ type Definition struct {
 	Resident bool
 }
 
+// WithVersion 换成放在 dir 里的另一个版本，标识、名字与配置照旧。
+func (d Definition) WithVersion(dir string, plugin *pluginspec.Plugin) Definition {
+	manifest := pluginspec.Normalize(plugin)
+	d.Version, d.Dir, d.Plugin, d.Manifest = plugin.Version, dir, plugin, &manifest
+	d.Resident = len(manifest.Events) > 0 || len(manifest.Callbacks) > 0
+	return d
+}
+
 // Tool 描述插件对外暴露的单个工具元数据。
 type Tool struct {
 	Name        string          `json:"name"`

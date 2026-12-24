@@ -889,7 +889,7 @@ func (dp *daemonPlugins) buildHostDefinition(sp syncwire.SnapshotPlugin) (plugin
 			return def, true
 		}
 		if hasSpare {
-			return standInDefinition(def, spare), true
+			return def.WithVersion(spare.Dir, spare.Plugin), true
 		}
 		return def, false
 	default:

@@ -63,11 +63,13 @@ export function UpdatePluginDiffDialog({
   );
 
   React.useEffect(() => {
-    if (open) {
-      setError(null);
-      setConflicts(update.conflicts ?? []);
-      setLocalConflictOverride(false);
-    }
+    if (open) setError(null);
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    setConflicts(update.conflicts ?? []);
+    setLocalConflictOverride(false);
   }, [open, update.conflicts]);
 
   const kindLabel = (kind: PluginUpdateDiffChange["kind"]): string => {
