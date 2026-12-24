@@ -208,6 +208,10 @@ type ChatPanelProps = {
    * 显示这一页：可以先写，选定后再发。
    */
   onNewSessionSelect?: (selection: NewSessionSelection) => void;
+  /** 新建对话页里草稿从无到有、从有到无时回调。*/
+  onNewDraftChange?: (hasDraft: boolean) => void;
+  /** 新建对话页下半（空白页的待处理卡片）：开始写字就收起，清空后再出现。*/
+  newConversationBelow?: React.ReactNode;
   /** 新建会话时附加的项目上下文。仅 sessionId=0 路径生效。*/
   newSessionContext?: NewSessionContext;
   /** 新建会话的预填 / 预选（看板任务「开始会话」）；缺省 = 全部走新建会话的默认。*/
@@ -244,6 +248,8 @@ function ChatPanel({
   sessionId,
   newSessionAgent,
   onNewSessionSelect,
+  onNewDraftChange,
+  newConversationBelow,
   newSessionContext,
   newSessionSeed,
   onSessionCreated,
@@ -317,9 +323,16 @@ function ChatPanel({
   const [chipSlot, setChipSlot] = React.useState<HTMLElement | null>(null);
   // 换到不收图片的 Agent 时图片仍留在草稿里，只是先拦住发送。
   const [draftHasImages, setDraftHasImages] = React.useState(false);
+  const [hasNewDraft, setHasNewDraft] = React.useState(false);
   const handleNewDraftChange = React.useCallback(
-    (draft: ChatComposerDraft) => setDraftHasImages(draft.images.length > 0),
-    [],
+    (draft: ChatComposerDraft) => {
+      const hasImages = draft.images.length > 0;
+      const hasDraft = hasImages || draft.text !== "";
+      setDraftHasImages(hasImages);
+      setHasNewDraft(hasDraft);
+      onNewDraftChange?.(hasDraft);
+    },
+    [onNewDraftChange],
   );
 
   const {
@@ -1703,8 +1716,16 @@ function ChatPanel({
                   />
                 ) : null}
                 {isNewConversation ? (
-                  // 上下 auto 外边距把标题与输入带整组居中；放不下时从顶部开始滚。
-                  <h1 className="mt-auto shrink-0 px-7 pt-10 pb-3 text-center text-2xl font-semibold">
+                  // 上下 auto 外边距把标题与输入带整组居中；放不下时从顶部开始滚。下面还有
+                  // 内容时改为固定的上边距：那一块收起、展开、增减，输入框都不跟着动。
+                  <h1
+                    className={cn(
+                      "shrink-0 px-7 pt-10 pb-3 text-center text-2xl font-semibold",
+                      newConversationBelow === undefined
+                        ? "mt-auto"
+                        : "mt-[12vh]",
+                    )}
+                  >
                     {t("chatPanel.newConversation.heading")}
                   </h1>
                 ) : (
@@ -1980,6 +2001,12 @@ function ChatPanel({
                             onSelect={onNewSessionSelect}
                           />
                         ) : null}
+                        {/* 收起时不卸载：卡片里写到一半的回复与在途的提交还在。 */}
+                        {newConversationBelow === undefined ? null : (
+                          <div hidden={hasNewDraft || sendInFlight}>
+                            {newConversationBelow}
+                          </div>
+                        )}
                       </>
                     ) : null}
                   </div>

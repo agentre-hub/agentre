@@ -85,6 +85,11 @@ export function selectHasClosedTabs(state: {
 type State = {
   tabs: ChatTab[];
   activeTabId: string | null;
+  /**
+   * 空白页：一枚标签都没开时显示的新建对话页。形状与新建标签相同，但不在 `tabs` 里、
+   * 不持久化；发出首条消息后它以同一个 id 变成标签，面板因此不必重新挂载。
+   */
+  blankTab: ChatTab;
   /** 最近关闭的可恢复对话标签栈（栈顶在数组末尾），上限 20，仅内存不持久化。 */
   closedTabs: ClosedTabEntry[];
   /**
@@ -119,6 +124,8 @@ type Actions = {
     tabId: string,
     selection: NewSessionSelection,
   ) => void;
+  /** 空白页重新来过：下次显示时按初始选择规则再选一次。 */
+  resetBlankTab: () => void;
   promoteCurrent: () => void;
   togglePin: (id: string) => void;
   closeTab: (id: string) => void;
@@ -216,9 +223,33 @@ function findMatchingTab(
   );
 }
 
+function newBlankTab(): ChatTab {
+  return {
+    id: nextId(),
+    meta: { kind: "new", projectId: 0, agentId: 0, workMode: "" },
+    isPreview: false,
+    isPinned: false,
+    pinAt: 0,
+    openedAt: now(),
+  };
+}
+
+/** 新标签按「靠拢同项目」的接线落位；没装接线就排在最后。 */
+function insertNewTab(
+  tabs: readonly ChatTab[],
+  tab: ChatTab,
+  projectId: number,
+): ChatTab[] {
+  const at = newTabPlacement
+    ? Math.min(Math.max(newTabPlacement([...tabs], projectId), 0), tabs.length)
+    : tabs.length;
+  return [...tabs.slice(0, at), tab, ...tabs.slice(at)];
+}
+
 export const useChatTabsStore = create<State & Actions>((set, get) => ({
   tabs: [],
   activeTabId: null,
+  blankTab: newBlankTab(),
   closedTabs: [],
   pendingComposerFocusSessionId: null,
 
@@ -293,27 +324,27 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
         pinAt: 0,
         openedAt: now(),
       };
-      const len = state.tabs.length;
-      const at = newTabPlacement
-        ? Math.min(Math.max(newTabPlacement(state.tabs, projectId), 0), len)
-        : len;
-      const tabs = [...state.tabs];
-      tabs.splice(at, 0, newTab);
-      return { tabs, activeTabId: newTab.id };
+      return {
+        tabs: insertNewTab(state.tabs, newTab, projectId),
+        activeTabId: newTab.id,
+      };
     }),
   setNewSessionSelection: (tabId, selection) =>
     set((state) => {
       const idx = state.tabs.findIndex((t) => t.id === tabId);
-      const meta = state.tabs[idx]?.meta;
+      const blank = state.blankTab.id === tabId;
+      const meta = blank ? state.blankTab.meta : state.tabs[idx]?.meta;
       if (meta?.kind !== "new") return state;
       const next = { ...meta, ...selection };
       if (next.agentId === meta.agentId && next.projectId === meta.projectId) {
         return state;
       }
+      if (blank) return { blankTab: { ...state.blankTab, meta: next } };
       const tabs = [...state.tabs];
       tabs[idx] = { ...tabs[idx], meta: next };
       return { tabs };
     }),
+  resetBlankTab: () => set({ blankTab: newBlankTab() }),
   promoteCurrent: () =>
     set((state) => {
       if (!state.activeTabId) return state;
@@ -355,6 +386,7 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
     }),
   closeTab: (id) =>
     set((state) => {
+      if (state.blankTab.id === id) return { blankTab: newBlankTab() };
       const idx = state.tabs.findIndex((t) => t.id === id);
       if (idx < 0) return state;
       const entry = toClosedEntry(state.tabs[idx], idx);
@@ -491,6 +523,22 @@ export const useChatTabsStore = create<State & Actions>((set, get) => ({
     }),
   resolveNewTab: (tabId, sessionId) =>
     set((state) => {
+      if (state.blankTab.id === tabId) {
+        const { blankTab } = state;
+        const projectId =
+          blankTab.meta.kind === "new" ? blankTab.meta.projectId : 0;
+        const opened: ChatTab = {
+          ...blankTab,
+          meta: { kind: "session", sessionId },
+          openedAt: now(),
+        };
+        return {
+          tabs: insertNewTab(state.tabs, opened, projectId),
+          // 等发送落定时已经去看别的对话了：不抢过来。
+          activeTabId: state.activeTabId ?? opened.id,
+          blankTab: newBlankTab(),
+        };
+      }
       const idx = state.tabs.findIndex((t) => t.id === tabId);
       if (idx < 0 || state.tabs[idx].meta.kind !== "new") return state;
       const tabs = [...state.tabs];

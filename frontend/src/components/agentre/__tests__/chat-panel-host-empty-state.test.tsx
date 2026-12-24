@@ -3,7 +3,6 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatPanelHost } from "../chat-tabs/chat-panel-host";
-import { ShortcutsProvider } from "../shortcuts/shortcuts-provider";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
@@ -21,18 +20,7 @@ vi.mock("@agentre-hub/agentre-ui", async (importOriginal) => ({
 
 function LocationProbe() {
   const location = useLocation();
-  return (
-    <>
-      <output data-testid="location">{location.pathname}</output>
-      <output data-testid="location-state">
-        {JSON.stringify(location.state ?? null)}
-      </output>
-    </>
-  );
-}
-
-function locationState() {
-  return JSON.parse(screen.getByTestId("location-state").textContent ?? "null");
+  return <output data-testid="location">{location.pathname}</output>;
 }
 
 type SeedAgent = {
@@ -99,7 +87,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     useChatTabsStore.setState({ tabs: [], activeTabId: null });
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
   });
 
   it("1B: with no backend configured, the checklist marks the backend step current and the rest waiting", () => {
@@ -126,110 +114,15 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
       within(start).getByRole("button", { name: "Waiting" }),
     ).toBeDisabled();
 
-    // 引导态没有任何标签页，不讲标签快捷键
-    expect(screen.queryByText(/Close Tab/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Switch Tab/)).not.toBeInTheDocument();
-  });
-
-  it("setup state does not render the tab shortcut list", () => {
-    seedAgents([]);
-
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <ShortcutsProvider platform="darwin">
-          <ChatPanelHost />
-        </ShortcutsProvider>
-      </MemoryRouter>,
-    );
-
-    expect(screen.queryByText("⌘1..⌘9")).not.toBeInTheDocument();
-    expect(screen.queryByText("⌘W")).not.toBeInTheDocument();
-  });
-
-  it("ready state: tab shortcut hints follow the desktop platform", () => {
-    seedAgents([{ id: 1, name: "CEO", chattable: true }]);
-
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <ShortcutsProvider platform="darwin">
-          <ChatPanelHost />
-        </ShortcutsProvider>
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText("⌘1..⌘9")).toBeInTheDocument();
-    expect(screen.getByText("⌘W")).toBeInTheDocument();
-    expect(screen.getByText("⌘ Click")).toBeInTheDocument();
-  });
-
-  it("ready state: tab shortcut hints use Ctrl on non-macOS platforms", () => {
-    seedAgents([{ id: 1, name: "CEO", chattable: true }]);
-
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <ShortcutsProvider platform="windows">
-          <ChatPanelHost />
-        </ShortcutsProvider>
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText("Ctrl+1..9")).toBeInTheDocument();
-    expect(screen.getByText("Ctrl+W")).toBeInTheDocument();
-    expect(screen.getByText("Ctrl+Click")).toBeInTheDocument();
-  });
-
-  it("ready state: the empty-state hint names the palette chord for the platform, not a hard-coded ⌘P", () => {
-    seedAgents([{ id: 1, name: "CEO", chattable: true }]);
-
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <ShortcutsProvider platform="windows">
-          <ChatPanelHost />
-        </ShortcutsProvider>
-      </MemoryRouter>,
-    );
-
-    expect(
-      screen.getByText(
-        "Pick a conversation on the left, or press Ctrl+P to open the command palette",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/sidebar/i)).not.toBeInTheDocument();
-  });
-
-  it("ready state: the empty-state hint follows the user's palette rebinding", () => {
-    localStorage.setItem(
-      "agentre.shortcuts",
-      JSON.stringify({
-        version: 1,
-        bindings: { "palette.open": { mod: "primary", key: "K" } },
-      }),
-    );
-    seedAgents([{ id: 1, name: "CEO", chattable: true }]);
-
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <ShortcutsProvider platform="darwin">
-          <ChatPanelHost />
-        </ShortcutsProvider>
-      </MemoryRouter>,
-    );
-
-    expect(
-      screen.getByText(
-        "Pick a conversation on the left, or press ⌘K to open the command palette",
-      ),
-    ).toBeInTheDocument();
-    localStorage.removeItem("agentre.shortcuts");
+    // 引导态不给输入框。
+    expect(screen.queryByTestId("chat-panel")).not.toBeInTheDocument();
   });
 
   it("does not show the checklist before the agent snapshot has loaded", () => {
     renderHost();
 
     expect(screen.queryByTestId("setup-step-backend")).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Choose an Agent or project session to start"),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("chat-panel")).toBeInTheDocument();
   });
 
   it("does not mislabel an agent-list load error as a setup gap", () => {
@@ -241,9 +134,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     renderHost();
 
     expect(screen.queryByTestId("setup-step-backend")).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Choose an Agent or project session to start"),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("chat-panel")).toBeInTheDocument();
   });
 
   it("1B: no Agents at all also shows the checklist with the backend step current", () => {
@@ -278,105 +169,19 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/chat");
   });
 
-  // 全部就绪 = 存在 chattable 的 agent。按 spec §7 这一档交给 1C 占位, 1B 清单
-  // 自行退场 —— 因此第二行「发出第一轮对话」在 1B 里永远停在等待前置。
-  it("1B hands off to the ready placeholder once a chattable Agent exists", () => {
-    seedAgents([{ id: 1, name: "CEO", chattable: true }]);
-    renderHost();
+  // 已有能用的 Agent：引导退场，换成新建对话页。旧占位、快捷键说明与「N 个 Agent
+  // 未配置」都不再出现（去配置入口在选 Agent 的列表里）。
+  it("hands off to the new-conversation page once a chattable Agent exists", () => {
+    seedAgents([
+      { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
+      { id: 2, name: "Eng", chattable: true },
+    ]);
+    const { container } = renderHost();
 
     expect(screen.queryByTestId("setup-step-backend")).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Choose an Agent or project session to start"),
-    ).toBeInTheDocument();
-  });
-
-  it("1C: keeps the current placeholder and adds the unconfigured row when some Agents cannot chat", () => {
-    seedAgents([
-      { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
-      { id: 2, name: "Eng", chattable: true },
-    ]);
-    renderHost();
-
-    expect(
-      screen.getByText("Choose an Agent or project session to start"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/steps? to your first conversation/),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("1 Agent(s) without an engine profile"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Go to org chart setup →" }),
-    ).toBeInTheDocument();
-  });
-
-  it("1C: with a single gap the org link deep-links straight to that Agent", () => {
-    seedAgents([
-      { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
-      { id: 2, name: "Eng", chattable: true },
-    ]);
-    renderHost();
-
-    act(() => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "Go to org chart setup →" }),
-      );
-    });
-
-    expect(screen.getByTestId("location")).toHaveTextContent("/org");
-    expect(locationState()).toEqual({
-      orgSelection: { kind: "agent", id: 1 },
-    });
-  });
-
-  it("1C: with several gaps the org link lands on /org with the 待配置 filter preselected", () => {
-    seedAgents([
-      { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
-      { id: 3, name: "Ops", chattable: false, blockReason: "no-backend" },
-      { id: 2, name: "Eng", chattable: true },
-    ]);
-    renderHost();
-
-    act(() => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "Go to org chart setup →" }),
-      );
-    });
-
-    expect(screen.getByTestId("location")).toHaveTextContent("/org");
-    expect(locationState()).toEqual({ orgFilter: "needs-setup" });
-  });
-
-  it("1C: counts every Agent that has no engine profile yet", () => {
-    seedAgents([
-      { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
-      {
-        id: 2,
-        name: "Remote",
-        chattable: false,
-        blockReason: "no-backend",
-      },
-      { id: 3, name: "Eng", chattable: true },
-    ]);
-    renderHost();
-
-    expect(
-      screen.getByText("2 Agent(s) without an engine profile"),
-    ).toBeInTheDocument();
-  });
-
-  it("1C: no unconfigured row when every Agent can chat", () => {
-    seedAgents([
-      { id: 1, name: "CEO", chattable: true },
-      { id: 2, name: "Eng", chattable: true },
-    ]);
-    renderHost();
-
-    expect(screen.queryByText(/without a backend/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Go to org chart setup →" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("chat-panel")).toBeInTheDocument();
+    expect(container.querySelector("kbd")).toBeNull();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   // 规格「结构线」：空状态不画外框与行间分隔线，靠填充与留白分层。
@@ -389,32 +194,15 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expectNoStructuralBorders(container);
   });
 
-  it("draws no border or divider lines in the ready placeholder", () => {
+  // 规格目标：工作区是一张浮起的内容页——没有打开的对话时也一样，不能是铺满外框的一块底色。
+  it("Given no open chat, When the setup checklist renders, Then the workspace is the content sheet", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
-      { id: 2, name: "Eng", chattable: true },
     ]);
-    const { container } = renderHost();
+    renderHost();
 
-    expectNoStructuralBorders(container);
+    const main = screen.getByRole("main");
+    expect(main).toHaveClass("content-sheet");
+    expect(main).not.toHaveClass("bg-background");
   });
-
-  // 规格目标：工作区是一张浮起的内容页——没有打开的对话时也一样，不能是铺满外框的一块底色。
-  it.each([
-    [
-      "the setup checklist",
-      [{ id: 1, name: "CEO", chattable: false, blockReason: "no-backend" }],
-    ],
-    ["the ready placeholder", [{ id: 2, name: "Eng", chattable: true }]],
-  ] as const)(
-    "Given no open chat, When %s renders, Then the workspace is the content sheet",
-    (_label, agents) => {
-      seedAgents([...agents]);
-      renderHost();
-
-      const main = screen.getByRole("main");
-      expect(main).toHaveClass("content-sheet");
-      expect(main).not.toHaveClass("bg-background");
-    },
-  );
 });

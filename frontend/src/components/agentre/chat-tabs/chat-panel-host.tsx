@@ -2,39 +2,27 @@
 import * as React from "react";
 import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
 import {
-  Badge,
   Button,
   cn,
   loadRecentCombos,
   pruneChatPanelScrollState,
 } from "@agentre-hub/agentre-ui";
 
+import { WaitingItems } from "../attention/waiting-items";
 import { lazyView } from "../lazy-boundary";
 import { ChatPanel } from "../chat-panel";
 import { PanelShownContext } from "../chat-panel/panel-shown";
 import { useAutonomousTurnEvents } from "../chat-panel/use-autonomous-turn-events";
 import { useTurnSettledCleanup } from "../chat-panel/use-turn-settled-cleanup";
 import { PeerPanel } from "../peer/peer-panel";
-import { formatChord, formatPrimaryModifier } from "../shortcuts/format";
-import {
-  PALETTE_OPEN_ID,
-  TAB_CHIP_IDS,
-  TAB_CLOSE_ID,
-  getDefaultBindings,
-} from "../shortcuts/registry";
-import { useOptionalShortcutsContext } from "../shortcuts/shortcuts-provider";
-import type { KeyChord } from "../shortcuts/types";
 import { useProjectMemberIds } from "@/hooks/use-project-member-ids";
 import { useProjectTree } from "@/hooks/use-project-tree";
-import { openAgentGaps } from "@/lib/agent-setup-link";
 import {
   newConversationAgents,
   newConversationProjects,
   pickNewConversation,
 } from "@/lib/new-conversation";
-import { detectBrowserPlatform } from "@/lib/platform";
 import { linkSessionToIssue } from "@/stores/issue-links-store";
 import { reloadSidebarSources } from "@/stores/sidebar-reload";
 import type {
@@ -54,7 +42,10 @@ type PanelHostState = {
   tabs: ChatTab[];
   activeTabId: string | null;
   order: string[];
-  /** 被激活过的 tab：对话面板首次激活时才挂载，之后一直保持挂载。 */
+  /**
+   * 被激活过的 tab：对话面板首次激活时才挂载，之后一直保持挂载。空白页写过字也记在这里：
+   * 打开别的对话时它只是藏起来，草稿与在途的发送都还在。
+   */
   activated: ReadonlySet<string>;
 };
 
@@ -77,8 +68,9 @@ function reconcileActivated(
   activated: ReadonlySet<string>,
   tabs: ChatTab[],
   activeTabId: string | null,
+  blankId: string,
 ): ReadonlySet<string> {
-  const liveIds = new Set(tabs.map((tab) => tab.id));
+  const liveIds = new Set([blankId, ...tabs.map((tab) => tab.id)]);
   const stale = [...activated].some((id) => !liveIds.has(id));
   const addActive =
     activeTabId !== null &&
@@ -94,13 +86,14 @@ function nextHostState(
   prev: PanelHostState,
   tabs: ChatTab[],
   activeTabId: string | null,
+  blankId: string,
 ): PanelHostState {
   return {
     tabs,
     activeTabId,
     order:
       prev.tabs === tabs ? prev.order : reconcilePanelOrder(prev.order, tabs),
-    activated: reconcileActivated(prev.activated, tabs, activeTabId),
+    activated: reconcileActivated(prev.activated, tabs, activeTabId, blankId),
   };
 }
 
@@ -122,18 +115,20 @@ export function ChatPanelHost({
 } = {}) {
   const tabs = useChatTabsStore((s) => s.tabs);
   const activeTabId = useChatTabsStore((s) => s.activeTabId);
+  const blankTab = useChatTabsStore((s) => s.blankTab);
+  const resetBlankTab = useChatTabsStore((s) => s.resetBlankTab);
   const [hostState, setHostState] = React.useState<PanelHostState>(() => ({
     tabs,
     activeTabId,
     order: reconcilePanelOrder([], tabs),
-    activated: reconcileActivated(new Set(), tabs, activeTabId),
+    activated: reconcileActivated(new Set(), tabs, activeTabId, blankTab.id),
   }));
 
   useToolWindowScope(tabs, activeTabId);
 
   let current = hostState;
   if (hostState.tabs !== tabs || hostState.activeTabId !== activeTabId) {
-    current = nextHostState(hostState, tabs, activeTabId);
+    current = nextHostState(hostState, tabs, activeTabId, blankTab.id);
     setHostState(current);
   }
   const { order: panelOrder, activated } = current;
@@ -146,21 +141,33 @@ export function ChatPanelHost({
     pruneChatPanelScrollState(new Set(tabs.map((tab) => tab.id)));
   }, [tabs]);
 
-  // 会话终端的面板常驻在这里（不随任何会话标签卸载）：终端只在用户关标签或进程自己
-  // 退出时才结束，隐藏终端工具窗、关掉 / 替换会话标签都不该杀进程。
-  if (tabs.length === 0) {
-    return (
-      <>
-        <ChatEmptyState />
-        <SessionTerminalsHost />
-      </>
-    );
-  }
+  // 没有标签页时显示空白页；没写过字就随第一枚标签的出现卸载，下次重新选一遍。
+  const blankActive = tabs.length === 0;
+  const blankMounted = blankActive || activated.has(blankTab.id);
+  React.useEffect(() => {
+    if (!blankMounted) resetBlankTab();
+  }, [blankMounted, resetBlankTab]);
+  const blankId = blankTab.id;
+  const handleBlankDraftChange = React.useCallback(
+    (hasDraft: boolean) => {
+      if (!hasDraft) return;
+      setHostState((prev) =>
+        prev.activated.has(blankId)
+          ? prev
+          : { ...prev, activated: new Set([...prev.activated, blankId]) },
+      );
+    },
+    [blankId],
+  );
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      {/* 会话终端的面板常驻在这里（不随任何会话标签卸载）：终端只在用户关标签或进程自己
+          退出时才结束，隐藏终端工具窗、关掉 / 替换会话标签都不该杀进程。 */}
       <SessionTerminalsHost />
-      {panelTabs.map((t) =>
+      {/* 空白页与标签页在同一个列表里：发出首条消息后它以同一个 key 变成标签，输入框还是
+          原来那一个，焦点与已写的字都不丢。 */}
+      {(blankMounted ? [...panelTabs, blankTab] : panelTabs).map((t) =>
         t.meta.kind === "terminal" ? (
           <HostedTerminalPanel
             key={t.id}
@@ -169,6 +176,15 @@ export function ChatPanelHost({
           />
         ) : t.meta.kind === "peer" ? (
           <HostedPeerPanel key={t.id} tab={t} active={t.id === activeTabId} />
+        ) : t === blankTab ? (
+          <HostedPanel
+            key={t.id}
+            tab={t}
+            active={blankActive}
+            shown={shown && blankActive}
+            onOpenReview={onOpenReview}
+            onBlankDraftChange={handleBlankDraftChange}
+          />
         ) : activated.has(t.id) ? (
           <HostedPanel
             key={t.id}
@@ -201,132 +217,9 @@ function useToolWindowScope(tabs: ChatTab[], activeTabId: string | null) {
   }, [projectId]);
 }
 
-// 空聊天态分两档 (spec §7):
-//   - 1B: 没有任何可对话 Agent → 两步引导 (先配引擎, 再开始对话; 只有第一步带跳转按钮)
-//   - 1C: 已有可对话 Agent → 保留原占位, 底部补一行「N 个 Agent 未配置引擎」徽标 + 去组织架构链接
-function ChatEmptyState() {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const agents = useChatAgentsStore((s) => s.agents);
-  const loading = useChatAgentsStore((s) => s.loading);
-  const error = useChatAgentsStore((s) => s.error);
-
-  // ChatPanelHost 在非 /chat 路由 (projects / settings / org) 也保持挂载,
-  // 此时 sidebar (ChatPage) 未挂载、不会帮我们拉 agents —— 空态自己补一次
-  // load (已有一轮在读时并上去), 保证两档判定数据新鲜。
-  React.useEffect(() => {
-    void useChatAgentsStore.getState().load();
-  }, []);
-
-  const hasChattable = agents.some((a) => a.chattable);
-  const unconfiguredIds = agents
-    .filter((a) => a.blockReason === "no-backend")
-    .map((a) => a.id);
-
-  // 命令面板的 chord 跟随用户绑定与平台，不写死 ⌘P。
-  const shortcuts = useOptionalShortcutsContext();
-  const paletteChord =
-    shortcuts?.bindings.get(PALETTE_OPEN_ID) ??
-    getDefaultBindings().get(PALETTE_OPEN_ID)!;
-  const paletteLabel = formatChord(
-    paletteChord,
-    shortcuts?.platform ?? detectBrowserPlatform(),
-  );
-
-  if (!loading && !error && !hasChattable) {
-    return <SetupGuide />;
-  }
-
-  return (
-    <main className="content-sheet flex flex-1 flex-col items-center justify-center gap-3 px-8 text-center">
-      <span className="inline-flex size-14 items-center justify-center rounded-lg bg-primary-soft">
-        <Sparkles className="size-6 text-primary" aria-hidden="true" />
-      </span>
-      <div className="text-base font-semibold">{t("chatTabs.empty.title")}</div>
-      <div className="text-xs text-muted-foreground">
-        {t("chatTabs.empty.description", { chord: paletteLabel })}
-      </div>
-      {unconfiguredIds.length > 0 ? (
-        <div className="mt-3 flex items-center gap-2 text-xs">
-          <Badge
-            variant="outline"
-            className="bg-status-waiting-bg px-2 py-0 text-2xs text-foreground"
-          >
-            {t("chatTabs.empty.unconfigured.count", {
-              count: unconfiguredIds.length,
-            })}
-          </Badge>
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto px-0 text-xs"
-            onClick={() => openAgentGaps(navigate, unconfiguredIds)}
-          >
-            {t("chatTabs.empty.unconfigured.goOrg")}
-          </Button>
-        </div>
-      ) : null}
-      <ChatShortcuts />
-    </main>
-  );
-}
-
-function ChatShortcuts() {
-  const { t } = useTranslation();
-  // kbd 文案按平台生成：有 Provider 就跟它的 platform，没有（极少数测试场景）
-  // 才退回浏览器探测。绑定优先读用户重绑后的值，没有才用注册表默认值。
-  const shortcuts = useOptionalShortcutsContext();
-  const platform = shortcuts?.platform ?? detectBrowserPlatform();
-  const chordFor = (id: string, fallback: KeyChord): KeyChord =>
-    shortcuts?.bindings.get(id) ?? fallback;
-
-  const firstTabChord = chordFor(TAB_CHIP_IDS[0], {
-    mod: "primary",
-    key: "1",
-  });
-  const lastTabChord = chordFor(TAB_CHIP_IDS[TAB_CHIP_IDS.length - 1], {
-    mod: "primary",
-    key: String(TAB_CHIP_IDS.length),
-  });
-  // macOS 习惯在区间两端都写出修饰键（⌘1..⌘9）；其它平台只在开头写一次
-  // （Ctrl+1..9）。
-  const firstTabLabel = formatChord(firstTabChord, platform);
-  const lastTabLabel = formatChord(lastTabChord, platform);
-  const tabsLabel =
-    platform === "darwin"
-      ? `${firstTabLabel}..${lastTabLabel}`
-      : `${firstTabLabel}..${lastTabChord.key}`;
-  const closeLabel = formatChord(
-    chordFor(TAB_CLOSE_ID, { mod: "primary", key: "W" }),
-    platform,
-  );
-  // 「Click」是词不是键：macOS 沿用原样的空格（⌘ Click），其它平台与
-  // formatChord 一致用「+」（Ctrl+Click）。
-  const clickLabel = `${formatPrimaryModifier(platform)}${
-    platform === "darwin" ? " " : "+"
-  }Click`;
-
-  return (
-    <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-      <kbd className="rounded-md bg-button-fill px-2 py-1 font-mono">
-        {tabsLabel}
-      </kbd>
-      {t("chatTabs.empty.shortcuts.switch")}
-      <kbd className="rounded-md bg-button-fill px-2 py-1 font-mono">
-        {closeLabel}
-      </kbd>
-      {t("chatTabs.empty.shortcuts.close")}
-      <kbd className="rounded-md bg-button-fill px-2 py-1 font-mono">
-        {clickLabel}
-      </kbd>
-      {t("chatTabs.empty.shortcuts.openInNewTab")}
-    </div>
-  );
-}
-
 type SetupStepStatus = "current" | "waiting";
 
-// 1B 引导清单：只在还没有成员用上引擎配置时出现（有了就换成普通空态），所以第一步总是
+// 引导清单：只在还没有成员用上引擎配置时出现（有了就换成新建对话页），所以第一步总是
 // 当前该做的，后面的总在等它。只描述应用确实知道的事：供应商能不能用由开跑时的派发结果
 // 决定，这里不猜。
 function SetupChecklist() {
@@ -481,12 +374,15 @@ const HostedPanel = React.memo(function HostedPanel({
   active,
   shown,
   onOpenReview,
+  onBlankDraftChange,
 }: {
   tab: ChatTab;
   active: boolean;
   /** 当前 Tab 且对话区可见；面板里的浮层据此收起。 */
   shown: boolean;
   onOpenReview?: (id: string) => void;
+  /** 只有空白页给：它的草稿有无，且下方摆待处理卡片。 */
+  onBlankDraftChange?: (hasDraft: boolean) => void;
 }) {
   const sid = tab.meta.kind === "session" ? tab.meta.sessionId : 0;
   const isNewTab = tab.meta.kind === "new";
@@ -565,13 +461,14 @@ const HostedPanel = React.memo(function HostedPanel({
   // 每次该 Tab 从隐藏切到 active(包括 tab-strip 单击、overflow menu、⌘1..⌘9、
   // cmd+click 新开后激活、closeTab 后自动激活相邻 tab),把焦点交回 TipTap 输入框。
   // ProseMirror contenteditable 支持原生 .focus(),光标停在上次位置即可,不需要
-  // 强行跳到末尾。
+  // 强行跳到末尾。空白页从别的页面走进来也算打开：按它是否摆在眼前算。
+  const focusable = onBlankDraftChange ? shown : active;
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const prevActiveRef = React.useRef<boolean | null>(null);
   React.useEffect(() => {
     const prev = prevActiveRef.current;
-    prevActiveRef.current = active;
-    if (!active || prev === true) return;
+    prevActiveRef.current = focusable;
+    if (!focusable || prev === true) return;
     const editor = wrapperRef.current?.querySelector<HTMLElement>(
       "[contenteditable='true']",
     );
@@ -580,7 +477,7 @@ const HostedPanel = React.memo(function HostedPanel({
     // 的焦点夺回也已让出,再 focus 才能稳稳落到编辑器上。
     const id = window.setTimeout(() => editor.focus(), 0);
     return () => window.clearTimeout(id);
-  }, [active]);
+  }, [focusable]);
 
   return (
     <div
@@ -608,6 +505,15 @@ const HostedPanel = React.memo(function HostedPanel({
             onOpenReview={onOpenReview}
             newSessionAgent={isNewTab ? agent : null}
             onNewSessionSelect={isNewTab ? handleNewSessionSelect : undefined}
+            onNewDraftChange={onBlankDraftChange}
+            // 只在真摆在眼前时读取；离开这一页，处理过的就不再列出。
+            newConversationBelow={
+              onBlankDraftChange ? (
+                shown ? (
+                  <WaitingItems onOpenReview={onOpenReview} />
+                ) : null
+              ) : undefined
+            }
             newSessionContext={newSessionContext}
             newSessionSeed={newSeed}
             onSessionCreated={handleSessionCreated}

@@ -133,10 +133,7 @@ describe("ChatPanelHost", () => {
     expect(scope()).toBe("project");
   });
 
-  it("空 tab 有可对话 Agent 时显示统一空态 hero", () => {
-    // 空态两档化之后 (spec §7): 没有可对话 Agent 时显示两步配置引导, 只有
-    // 存在可对话 Agent 时才保留原占位 —— 所以这里要 seed 一个可对话 Agent。
-    // 空态组件会主动补一次 agents reload; 这里避免触发真实 wails 调用。
+  it("没有标签页、有可对话 Agent 时显示新建对话页", () => {
     useChatAgentsStore.setState({
       agents: [
         {
@@ -155,20 +152,19 @@ describe("ChatPanelHost", () => {
       error: null,
     });
     // 必须在 setState 之后 spy 并在此测试内 restore —— setState 会替换 store
-    // 的 state 对象, 若先 spy 再 setState, mockRestore 只还原旧对象, load 的
+    // 的 state 对象, 若先 spy 再 setState, mockRestore 只还原旧对象, reload 的
     // mock 会泄漏到下一个测试。
-    const loadSpy = vi
-      .spyOn(useChatAgentsStore.getState(), "load")
+    const reloadSpy = vi
+      .spyOn(useChatAgentsStore.getState(), "reload")
       .mockResolvedValue();
     render(
       <MemoryRouter initialEntries={["/chat"]}>
         <ChatPanelHost />
       </MemoryRouter>,
     );
-    expect(
-      screen.getByText(/Choose an Agent or project session to start/),
-    ).toBeInTheDocument();
-    loadSpy.mockRestore();
+    expect(screen.getByTestId("chat-panel-0")).toBeInTheDocument();
+    expect(useChatTabsStore.getState().tabs).toEqual([]);
+    reloadSpy.mockRestore();
   });
 
   it("Given 宿主渲染前已有的 session tab When 宿主渲染 Then 只挂活动 tab；其它 tab 首次激活时挂载，之后保持挂载", () => {

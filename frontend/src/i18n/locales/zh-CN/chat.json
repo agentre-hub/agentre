@@ -349,13 +349,6 @@
       "unpin": "取消置顶"
     },
     "empty": {
-      "description": "在左侧选一个会话，或用 {{chord}} 打开命令面板",
-      "shortcuts": {
-        "close": "关闭 Tab",
-        "openInNewTab": "在新 Tab 打开",
-        "switch": "切换 Tab"
-      },
-      "title": "选一个 Agent 或项目下的会话开始",
       "setupGuide": {
         "title_one": "一步就能开始第一轮对话",
         "title_other": "{{count}} 步就能开始第一轮对话",
@@ -373,9 +366,9 @@
           "waiting": "等待前置"
         }
       },
-      "unconfigured": {
-        "count": "{{count}} 个 Agent 没有可用的引擎配置",
-        "goOrg": "去组织架构配置 →"
+      "waiting": {
+        "heading": "等你处理",
+        "me": "我"
       }
     },
     "fallbackSession": "新对话",

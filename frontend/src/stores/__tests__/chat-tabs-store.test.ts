@@ -1121,3 +1121,62 @@ describe("chat-tabs-store · setNewSessionSelection", () => {
     expect(useChatTabsStore.getState().tabs).toBe(before);
   });
 });
+
+// 空白页：没有标签页时显示的新建对话页，不在 tabs 里（规格 2026-12-23-home-redesign）。
+describe("chat-tabs-store · blankTab", () => {
+  beforeEach(() => {
+    useChatTabsStore.setState({ tabs: [], activeTabId: null });
+    useChatTabsStore.getState().resetBlankTab();
+    setNewTabPlacement(null);
+  });
+
+  it("Given the blank page, When agent and project are picked, Then the pair is kept on it and no tab appears", () => {
+    const { blankTab, setNewSessionSelection } = useChatTabsStore.getState();
+    setNewSessionSelection(blankTab.id, { agentId: 6, projectId: 2 });
+    const state = useChatTabsStore.getState();
+    expect(state.blankTab.id).toBe(blankTab.id);
+    expect(state.blankTab.meta).toMatchObject({ agentId: 6, projectId: 2 });
+    expect(state.tabs).toEqual([]);
+  });
+
+  it("Given no tab is open, When the first message creates a session, Then a tab with the same id opens on it and a fresh blank page is ready", () => {
+    const { blankTab, setNewSessionSelection, resolveNewTab } =
+      useChatTabsStore.getState();
+    setNewSessionSelection(blankTab.id, { agentId: 6 });
+    resolveNewTab(blankTab.id, 77);
+    const state = useChatTabsStore.getState();
+    expect(state.tabs).toEqual([
+      expect.objectContaining({
+        id: blankTab.id,
+        meta: { kind: "session", sessionId: 77 },
+        isPreview: false,
+      }),
+    ]);
+    expect(state.activeTabId).toBe(blankTab.id);
+    expect(state.blankTab.id).not.toBe(blankTab.id);
+    expect(state.blankTab.meta).toMatchObject({ agentId: 0, projectId: 0 });
+  });
+
+  it("Given another conversation was opened while the message was on its way, When the session is created, Then its tab is added without taking over", () => {
+    const { blankTab, openSession, resolveNewTab } =
+      useChatTabsStore.getState();
+    openSession(5);
+    const active = useChatTabsStore.getState().activeTabId;
+    resolveNewTab(blankTab.id, 77);
+    const state = useChatTabsStore.getState();
+    expect(state.tabs.map((t) => t.meta)).toEqual([
+      { kind: "session", sessionId: 5 },
+      { kind: "session", sessionId: 77 },
+    ]);
+    expect(state.activeTabId).toBe(active);
+  });
+
+  it("Given the message went to another desktop, When the page is closed, Then the blank page starts over and no tab is recorded as closed", () => {
+    const { blankTab, closeTab } = useChatTabsStore.getState();
+    const closed = useChatTabsStore.getState().closedTabs;
+    closeTab(blankTab.id);
+    const state = useChatTabsStore.getState();
+    expect(state.blankTab.id).not.toBe(blankTab.id);
+    expect(state.closedTabs).toBe(closed);
+  });
+});

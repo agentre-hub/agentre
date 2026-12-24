@@ -349,13 +349,6 @@
       "unpin": "Unpin"
     },
     "empty": {
-      "description": "Pick a conversation on the left, or press {{chord}} to open the command palette",
-      "shortcuts": {
-        "close": "Close Tab",
-        "openInNewTab": "Open in New Tab",
-        "switch": "Switch Tab"
-      },
-      "title": "Choose an Agent or project session to start",
       "setupGuide": {
         "title_one": "One step to your first conversation",
         "title_other": "{{count}} steps to your first conversation",
@@ -373,9 +366,9 @@
           "waiting": "Waiting"
         }
       },
-      "unconfigured": {
-        "count": "{{count}} Agent(s) without an engine profile",
-        "goOrg": "Go to org chart setup →"
+      "waiting": {
+        "heading": "Needs you",
+        "me": "Me"
       }
     },
     "fallbackSession": "New chat",
