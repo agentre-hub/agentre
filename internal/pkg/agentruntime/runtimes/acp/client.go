@@ -102,7 +102,7 @@ type procTransport struct {
 	terminating atomic.Bool
 }
 
-// 关闭的两段时限,见 agentTransport。单测覆写成毫秒级。
+// 关闭的两段时限,见 agentTransport。真实进程的单测会覆写它们。
 var (
 	closeStdinWait = 3 * time.Second
 	terminateWait  = 5 * time.Second

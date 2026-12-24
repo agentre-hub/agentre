@@ -25,14 +25,15 @@ func resetAgentShutdown(t *testing.T) {
 // 死于这次 SIGTERM 不算失败。
 func TestStartProcess_GivenRunningClaude_WhenAgentShutdown_ThenTermSentDirectlyAndCountsAsCleanExit(t *testing.T) {
 	resetAgentShutdown(t)
-	setCloseWaitsForTest(t, 10*time.Second, 5*time.Second)
+	setCloseWaitsForTest(t, neverElapses, neverElapses)
 	p, events := startFakeCLI(t, cliExitsOnTerm)
 
-	start := time.Now()
-	cliprocess.TerminateAll(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), processBackstop)
+	defer cancel()
+	cliprocess.TerminateAll(ctx)
 
-	assert.Less(t, time.Since(start), 2*time.Second, "收尾不该先等 stdin 那 3 秒")
-	waitExited(t, p, time.Second)
+	require.NoError(t, ctx.Err(), "收尾不该先等 stdin 那一段")
+	waitExited(t, p)
 	assert.Equal(t, []string{"term"}, readEvents(t, events), "直接 SIGTERM,不先关 stdin")
 	assert.NoError(t, p.exitErr)
 }

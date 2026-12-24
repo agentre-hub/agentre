@@ -113,7 +113,8 @@ export function PriceEditor({
     formRef.current
       ?.querySelector<HTMLInputElement>(`[data-field="${field}"]`)
       ?.focus();
-  React.useEffect(() => focusField("input"), []);
+  // 与表单同一次提交就聚焦：放到绘制之后，框已经出现却还接不住键盘输入。
+  React.useLayoutEffect(() => focusField("input"), []);
 
   /** 改了哪个框，后端对它的说法就作废；没指到框的说法也一样。 */
   const forget = (field: FieldName) =>

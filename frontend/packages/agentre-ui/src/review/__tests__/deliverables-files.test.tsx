@@ -370,6 +370,69 @@ describe("Review Files tab — deliverables, checklist, images, pinning & popove
     });
   });
 
+  it("Given a jump to a thread in source is still looking for it When the page unmounts Then the lookup stops with it", async () => {
+    const detail = makeDetail({
+      id: "rev-jump",
+      code: undefined,
+      host: undefined,
+      threads: [
+        makeThread({
+          id: "th-jump",
+          anchor: {
+            kind: "attachmentLine",
+            attachmentId: "att-jump",
+            name: "jump.md",
+            startLine: 3,
+            endLine: 3,
+          },
+        }),
+      ],
+    });
+    const { unmount } = renderWithI18n(
+      <ReviewDetailPage
+        id="rev-jump"
+        ports={createMockPorts({
+          get: vi.fn().mockResolvedValue(detail),
+          deliverables: vi.fn().mockResolvedValue({
+            note: "",
+            noteAttachments: [],
+            checklist: [],
+            items: [
+              {
+                id: "att-jump",
+                name: "jump.md",
+                kind: "markdown",
+                mime: "text/markdown",
+                size: 20,
+                status: "added",
+                modified: "# Heading\n\nBody\n",
+              },
+            ],
+          } satisfies DeliverablesResult),
+        })}
+        nav={createMockNav()}
+        initialTab="files"
+      />,
+    );
+    const jump = await screen.findByTestId("doc-preview-jump-th-jump");
+
+    vi.useFakeTimers();
+    const query = vi.spyOn(document, "querySelector");
+    try {
+      fireEvent.click(jump);
+      unmount();
+      query.mockClear();
+      vi.advanceTimersByTime(5_000);
+
+      expect(
+        query.mock.calls.filter(([selector]) => selector.includes("th-jump")),
+      ).toEqual([]);
+    } finally {
+      query.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("Given an image attachment with an older-round pin When clicking image, using keyboard pin button, or clicking old-round pin Then places percent pins, marks old pins outdated, and switches to side-by-side compare", async () => {
     const addThread = vi.fn().mockResolvedValue(undefined);
     const shaImgV1 = "a".repeat(64);

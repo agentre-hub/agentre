@@ -11,7 +11,7 @@ import (
 )
 
 // 关闭 CLI 子进程的两段时限:平时关闭先关 stdin、等 closeStdinWait 让 CLI 自己退出;
-// 还没退出就发 SIGTERM,再等最多 terminateWait,仍没退出才强杀整个进程组。单测覆写成毫秒级。
+// 还没退出就发 SIGTERM,再等最多 terminateWait,仍没退出才强杀整个进程组。真实进程的单测会覆写它们。
 var (
 	closeStdinWait = 3 * time.Second
 	terminateWait  = 5 * time.Second
