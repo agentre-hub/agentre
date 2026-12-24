@@ -115,6 +115,40 @@ describe("useSessionRootSync", () => {
     expect(result.current.current).toBe(WT);
   });
 
+  // Given 第一次取数还没回来, When 推送说 AI 进了 worktree, Then 照样提示已跟随：
+  // 屏幕上此刻显示的是会话目录，它确实切走了。
+  it("notices the follow when the push beats the first fetch", async () => {
+    workRootsMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderSync();
+
+    act(() =>
+      runtime.handlers.get("chat:workroots:7")!({
+        sessionId: 7,
+        roots: roots("wt"),
+      }),
+    );
+    expect(result.current.notice).toMatchObject({
+      kind: "followed",
+      to: { path: WT },
+      from: { path: CWD },
+    });
+  });
+
+  // Given 第一次取数还没回来, When 推送里 AI 仍在主仓库, Then 没有切换，不提示。
+  it("stays quiet when a push before the first fetch leaves the AI at the primary root", () => {
+    workRootsMock.mockReturnValue(new Promise(() => {}));
+    const { result } = renderSync();
+
+    act(() =>
+      runtime.handlers.get("chat:workroots:7")!({
+        sessionId: 7,
+        roots: roots("main"),
+      }),
+    );
+    expect(result.current.current).toBe(CWD);
+    expect(result.current.notice).toBeNull();
+  });
+
   // Given 一次取数还在途, When 点链接当场认领了 worktree（认领结果直接落进会话根 store，
   // 不经推送）, Then 晚到的旧取数不会把刚认领的根冲掉、记成「已移除」。
   it("drops a fetch that lands after a claim applied straight to the store", async () => {
