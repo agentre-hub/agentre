@@ -329,9 +329,11 @@ export function queuedRepliesOf(key: QueueKey): readonly SurfaceReply[] {
   if (known && known.queue === queue && known.dropped === dropped) {
     return known.replies;
   }
-  const replies = [...(queue?.items ?? []), ...(dropped ?? [])].flatMap(
-    (item) => item.surfaceReply ?? [],
-  );
+  // 应答还没回来的不算：那一刻由发出它的页面自己显示发送中，没送到也由它恢复。
+  const replies = [
+    ...(queue?.items ?? []).filter((item) => !item.pending),
+    ...(dropped ?? []),
+  ].flatMap((item) => item.surfaceReply ?? []);
   queuedReplies.set(key, { queue, dropped, replies });
   return replies;
 }
