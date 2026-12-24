@@ -117,3 +117,41 @@ func TestPeerSvc_GivenMalformedImage_WhenSteer_ThenNothingIsSent(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, sent)
 }
+
+// Given 首条消息只有一张图、没有文字，When 把新对话派到另一台桌面端，Then 图片随首轮
+// 过线 —— 丢了图对端就会跑一轮「用户以为发了图、模型没看见」的对话。
+func TestPeerSvc_GivenImageOnlyFirstMessage_WhenRunFresh_ThenImageReachesPeer(t *testing.T) {
+	var got wire.RunParams
+	url := fakePeerServer(t, peer.ProtobufInboundDeps{RunSession: func(_ context.Context, p wire.RunParams, _ chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error) {
+		got = p
+		return &chat_svc.SendResponse{SessionID: 42}, nil
+	}})
+	svc, _ := newTestSvc(t, url)
+
+	_, err := svc.RunFresh(context.Background(), peer_svc.RunFreshRequest{
+		Fingerprint: "sha256:peer-desktop", AgentID: 3,
+		Images: []chat_svc.SendImage{{DataURL: "data:image/png;base64,AQID"}},
+	})
+	require.NoError(t, err)
+
+	images, err := blocks.DecodeAll(got.UserBlocks)
+	require.NoError(t, err)
+	assert.Equal(t, []blocks.ContentBlock{blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1, 2, 3}}}}, images)
+}
+
+// 不合规的图片在本端就拒绝，不在对端开出一条丢了图的新对话。
+func TestPeerSvc_GivenMalformedImage_WhenRunFresh_ThenNoConversationIsStarted(t *testing.T) {
+	started := false
+	url := fakePeerServer(t, peer.ProtobufInboundDeps{RunSession: func(context.Context, wire.RunParams, chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error) {
+		started = true
+		return &chat_svc.SendResponse{SessionID: 42}, nil
+	}})
+	svc, _ := newTestSvc(t, url)
+
+	_, err := svc.RunFresh(context.Background(), peer_svc.RunFreshRequest{
+		Fingerprint: "sha256:peer-desktop", AgentID: 3, UserText: "看这张",
+		Images: []chat_svc.SendImage{{DataURL: "data:image/png;base64,???"}},
+	})
+	require.Error(t, err)
+	assert.False(t, started)
+}

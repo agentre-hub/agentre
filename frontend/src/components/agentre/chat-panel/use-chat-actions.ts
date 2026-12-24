@@ -260,6 +260,10 @@ function useChatActions({
   ) {
     const text = message.text.trim();
     const images = message.images ?? [];
+    const sendImages = images.map((image) => ({
+      name: image.name,
+      dataUrl: image.dataUrl,
+    }));
     // 发送消息时强制跟随到底部，无论用户当前在哪里
     followTranscriptBottom();
     setSendInFlight(true);
@@ -280,6 +284,7 @@ function useChatActions({
           projectId: newSessionContext?.projectId ?? 0,
           title: text,
           text,
+          ...(sendImages.length > 0 ? { images: sendImages } : {}),
           permissionMode:
             permissionModeOverride ??
             (isModeSwitchable ? permissionModeValue : ""),
@@ -339,12 +344,7 @@ function useChatActions({
           ? { cwd: newSessionCwd }
           : {}),
       };
-      if (images.length > 0) {
-        sendPayload.images = images.map((image) => ({
-          name: image.name,
-          dataUrl: image.dataUrl,
-        }));
-      }
+      if (sendImages.length > 0) sendPayload.images = sendImages;
       const resp = await SendChatMessage(
         chat_svc.SendRequest.createFrom(sendPayload),
       );
