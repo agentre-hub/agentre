@@ -182,42 +182,12 @@ func (s *Service) previewedOnServer(
 	return s.previewOnServer(ctx, accountID, installedVersion, req)
 }
 
-// previewConflicts 是安装或更新前要列出的占用者：账号里的由 server 给出，本地目录插件只有这台
-// 设备知道。
-func (s *Service) previewConflicts(
-	ctx context.Context, syncID, key string, fromServer []syncwire.PluginClaimConflict, directoryUI *syncwire.PluginManifestUI,
-) ([]PluginClaimConflictView, error) {
-	known, occupants, err := s.findClaimConflicts(ctx, syncID, key, directoryUI)
-	if err != nil {
-		return nil, err
-	}
-	out := conflictsFromWire(fromServer)
-	for i, occ := range occupants {
-		if isDirectoryPlugin(occ) {
-			out = append(out, known[i])
-		}
-	}
-	return out, nil
-}
-
-func conflictsFromWire(in []syncwire.PluginClaimConflict) []PluginClaimConflictView {
-	out := make([]PluginClaimConflictView, 0, len(in))
-	for _, c := range in {
-		claims := make([]PluginUIClaimView, 0, len(c.Claims))
-		for _, claim := range c.Claims {
-			claims = append(claims, PluginUIClaimView{Placement: claim.Placement, Name: claim.Name})
-		}
-		out = append(out, PluginClaimConflictView{SyncID: c.SyncID, Name: c.Name, Claims: claims})
-	}
-	return out
-}
-
 // ── 安装与更新 ──────────────────────────────────────────────────────────────
 
 // addOnServer 经 server 新装一个插件。row 是本机从同一个来源读出来的样子，只用它的标识、来源、
 // 清单与运行位置；落库的是 server 的结果。accept 在安装之前看 server 读出来的清单，可以拒绝；nil 表示用户看过的就是这份预览。
 func (s *Service) addOnServer(
-	ctx context.Context, accountID int64, row *plugin_entity.Plugin, replaceSyncIDs []string,
+	ctx context.Context, accountID int64, row *plugin_entity.Plugin,
 	accept func(syncwire.PluginManifest) error,
 ) (*PluginView, error) {
 	// 本机已有同标识的插件时先拦下：账号里那一份装好了也落不进来。
@@ -229,7 +199,6 @@ func (s *Service) addOnServer(
 		return nil, ErrPluginKeyExists
 	}
 	source, _ := row.GetSource()
-	manifest, _ := row.GetManifest()
 	placement, _ := row.GetPlacement()
 	preview, err := s.previewedOnServer(ctx, accountID, 0, syncwire.PluginPreviewRequest{Key: row.Key, Source: source})
 	if err != nil {
@@ -240,9 +209,7 @@ func (s *Service) addOnServer(
 			return nil, err
 		}
 	}
-	syncID, err := s.installOnServer(ctx, accountID, preview, syncwire.PluginInstallRequest{
-		Placement: &placement, ReplaceSyncIDs: replaceSyncIDs,
-	}, manifest.UI)
+	syncID, err := s.installOnServer(ctx, accountID, preview, syncwire.PluginInstallRequest{Placement: &placement})
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +224,7 @@ func (s *Service) addOnServer(
 
 // updateOnServer 经 server 把插件更新到 fetched 那个版本。
 func (s *Service) updateOnServer(
-	ctx context.Context, accountID int64, syncID string, fetched *pluginstore.Fetched, confirmToken string, replaceSyncIDs []string,
+	ctx context.Context, accountID int64, syncID string, fetched *pluginstore.Fetched, confirmToken string,
 ) (*PluginView, error) {
 	// 先同步一次：本机还没送出的设置改动先到账号里，不被接下来落地的结果盖掉；要更新的也是
 	// 账号里现在的那一版。
@@ -268,7 +235,6 @@ func (s *Service) updateOnServer(
 	if err != nil {
 		return nil, err
 	}
-	manifest, _ := row.GetManifest()
 	source := pinnedToFetched(row, fetched)
 	preview, err := s.previewedOnServer(ctx, accountID, row.SyncVersion, syncwire.PluginPreviewRequest{SyncID: syncID, Key: row.Key, Source: source})
 	if err != nil {
@@ -286,15 +252,11 @@ func (s *Service) updateOnServer(
 		}
 	}
 
-	req := syncwire.PluginInstallRequest{SyncID: syncID, ReplaceSyncIDs: replaceSyncIDs}
+	req := syncwire.PluginInstallRequest{SyncID: syncID}
 	if req.Placement, err = s.placementForUpdate(row, preview.Manifest); err != nil {
 		return nil, err
 	}
-	var directoryUI *syncwire.PluginManifestUI
-	if row.Enabled {
-		directoryUI = addedUIClaimsForUpdate(manifest.UI, preview.Manifest.UI)
-	}
-	if _, err := s.installOnServer(ctx, accountID, preview, req, directoryUI); err != nil {
+	if _, err := s.installOnServer(ctx, accountID, preview, req); err != nil {
 		return nil, err
 	}
 	if row, err = s.requirePlugin(ctx, syncID); err != nil {
@@ -318,26 +280,13 @@ func (s *Service) placementForUpdate(row *plugin_entity.Plugin, manifest syncwir
 }
 
 // installOnServer 把预览过的来源与文件交给 server 安装，并把结果落到本机；返回同步标识。
-// req.ReplaceSyncIDs 是用户同意替换的全部占用者，directoryUI 是要与本地目录插件核对的接管内容。
 func (s *Service) installOnServer(
 	ctx context.Context, accountID int64, preview *syncwire.PluginPreview, req syncwire.PluginInstallRequest,
-	directoryUI *syncwire.PluginManifestUI,
 ) (string, error) {
-	confirmed := req.ReplaceSyncIDs
-	if err := s.requireDirectoriesConfirmed(ctx, req.SyncID, preview.Key, directoryUI, confirmed); err != nil {
-		return "", err
-	}
-	var err error
-	if req.ReplaceSyncIDs, err = s.withoutDirectories(ctx, confirmed); err != nil {
-		return "", err
-	}
 	req.Key, req.Source, req.Files = preview.Key, preview.Source, preview.Manifest.UI.Files()
 	res, err := s.accountPlugins.InstallPlugin(ctx, req)
 	if err != nil {
 		return "", accountError(err)
-	}
-	if len(res.Conflicts) > 0 {
-		return "", s.serverConflict(ctx, req.SyncID, preview.Key, res.Conflicts, directoryUI)
 	}
 	if res.SyncID == "" || res.Payload == nil {
 		return "", errors.New("account server returned an incomplete install result")
@@ -346,153 +295,40 @@ func (s *Service) installOnServer(
 	if err != nil {
 		return "", err
 	}
-
-	var replaced []*plugin_entity.Plugin
-	err = s.accountSync.LandServerRow(ctx, sync_svc.ServerRow{
+	if err := s.accountSync.LandServerRow(ctx, sync_svc.ServerRow{
 		AccountID: accountID, Kind: syncwire.KindPlugin, SyncID: res.SyncID, Version: res.Version, Payload: payload,
-	}, &s.rowMu, func(ctx context.Context, landed bool) error {
-		// 没有落地说明一次同步已经带回了同一版或更新的，被停用的占用者也随它到了。
-		if landed {
-			replaced, err = s.disableConfirmed(ctx, res.SyncID, preview.Key, res.Payload.Manifest.UI, confirmed, false)
-			if err != nil {
-				return err
-			}
-		}
-		directories, err := s.disableConfirmed(ctx, res.SyncID, preview.Key, directoryUI, confirmed, true)
-		replaced = append(replaced, directories...)
-		return err
-	})
-	if err != nil {
+	}, &s.rowMu); err != nil {
 		logger.Ctx(ctx).Warn("plugin_svc.installOnServer: installed in the account but not landed here",
 			zap.String("pluginSyncId", res.SyncID), zap.String("pluginKey", preview.Key),
 			zap.Int64("version", res.Version), zap.Error(err))
 		return "", accountError(err)
 	}
-	for _, row := range replaced {
-		s.notifyPluginReadyOrChanged(row.SyncID, false)
-	}
 	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
 	logger.Ctx(ctx).Info("plugin_svc.installOnServer: plugin installed through the account",
 		zap.String("pluginSyncId", res.SyncID), zap.String("pluginKey", preview.Key),
-		zap.String("version", preview.Version), zap.Int("replaced", len(replaced)))
+		zap.String("version", preview.Version))
 	return res.SyncID, nil
 }
 
 // ── 启用 ────────────────────────────────────────────────────────────────────
 
 // enableOnServer 经 server 启用一个插件。应答只有版本号，定义由随后的拉取带回。
-func (s *Service) enableOnServer(
-	ctx context.Context, accountID int64, row *plugin_entity.Plugin, replaceSyncIDs []string,
-) (*plugin_entity.Plugin, error) {
-	manifest, _ := row.GetManifest()
-	if err := s.requireDirectoriesConfirmed(ctx, row.SyncID, row.Key, manifest.UI, replaceSyncIDs); err != nil {
-		return nil, err
-	}
-	accountIDs, err := s.withoutDirectories(ctx, replaceSyncIDs)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) enableOnServer(ctx context.Context, accountID int64, row *plugin_entity.Plugin) (*plugin_entity.Plugin, error) {
 	if err := s.accountSync.SyncAround(ctx, accountID, func(ctx context.Context) error {
-		res, err := s.accountPlugins.EnablePlugin(ctx, syncwire.PluginEnableRequest{
-			SyncID: row.SyncID, ReplaceSyncIDs: accountIDs,
-		})
-		if err != nil {
-			return err
-		}
-		if len(res.Conflicts) > 0 {
-			return s.serverConflict(ctx, row.SyncID, row.Key, res.Conflicts, manifest.UI)
-		}
-		return nil
+		_, err := s.accountPlugins.EnablePlugin(ctx, syncwire.PluginEnableRequest{SyncID: row.SyncID})
+		return err
 	}); err != nil {
 		return nil, accountError(err)
 	}
-
-	s.rowMu.Lock()
-	directories, err := s.disableConfirmed(ctx, row.SyncID, row.Key, manifest.UI, replaceSyncIDs, true)
-	s.rowMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	for _, dir := range directories {
-		s.notifyPluginReadyOrChanged(dir.SyncID, false)
-	}
 	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
 	_ = s.ApplyFromRepo(ctx)
-	if row, err = s.requirePlugin(ctx, row.SyncID); err != nil {
+	row, err := s.requirePlugin(ctx, row.SyncID)
+	if err != nil {
 		return nil, err
 	}
 	s.notifyPluginReadyOrChanged(row.SyncID, row.Enabled)
 	s.emitPluginsChanged()
 	return row, nil
-}
-
-// ── 占用者 ──────────────────────────────────────────────────────────────────
-
-// requireDirectoriesConfirmed 在动账号之前先确认这台设备上的本地目录插件：server 不知道它们，
-// 等 server 改完再问就晚了。有一个没有同意时列出本机知道的全部占用者。
-func (s *Service) requireDirectoriesConfirmed(
-	ctx context.Context, syncID, key string, ui *syncwire.PluginManifestUI, confirmed []string,
-) error {
-	conflicts, occupants, err := s.findClaimConflicts(ctx, syncID, key, ui)
-	if err != nil {
-		return err
-	}
-	for _, occ := range occupants {
-		if isDirectoryPlugin(occ) && !slices.Contains(confirmed, occ.SyncID) {
-			return &ClaimConflictError{Conflicts: conflicts}
-		}
-	}
-	return nil
-}
-
-// serverConflict 是 server 答回占用者时的错误。连同本地目录插件一起列出：界面下一次只带回列出
-// 来的那些，漏掉就会两边轮流问下去。
-func (s *Service) serverConflict(
-	ctx context.Context, syncID, key string, fromServer []syncwire.PluginClaimConflict, directoryUI *syncwire.PluginManifestUI,
-) error {
-	conflicts, err := s.previewConflicts(ctx, syncID, key, fromServer, directoryUI)
-	if err != nil {
-		return err
-	}
-	return &ClaimConflictError{Conflicts: conflicts}
-}
-
-// withoutDirectories 去掉本地目录插件的标识：它们只在这台设备上，不发给 server。
-func (s *Service) withoutDirectories(ctx context.Context, syncIDs []string) ([]string, error) {
-	var out []string
-	for _, id := range syncIDs {
-		row, err := s.pluginsRepo.FindBySyncID(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if !isDirectoryPlugin(row) {
-			out = append(out, id)
-		}
-	}
-	return out, nil
-}
-
-// disableConfirmed 停用已同意替换的占用者：directories 选本地目录插件，否则选账号里的。账号里的
-// 由 server 停用，这里只是不等下一次同步，不再上行。
-func (s *Service) disableConfirmed(
-	ctx context.Context, syncID, key string, ui *syncwire.PluginManifestUI, confirmed []string, directories bool,
-) ([]*plugin_entity.Plugin, error) {
-	_, occupants, err := s.findClaimConflicts(ctx, syncID, key, ui)
-	if err != nil {
-		return nil, err
-	}
-	var out []*plugin_entity.Plugin
-	for _, occ := range occupants {
-		if isDirectoryPlugin(occ) != directories || !slices.Contains(confirmed, occ.SyncID) {
-			continue
-		}
-		occ.Enabled = false
-		if err := s.pluginsRepo.Update(ctx, occ); err != nil {
-			return nil, err
-		}
-		out = append(out, occ)
-	}
-	return out, nil
 }
 
 // pinnedToFetched 是插件的来源钉到 fetched 那个版本后的样子。

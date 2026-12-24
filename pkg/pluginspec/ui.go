@@ -2,6 +2,7 @@ package pluginspec
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -48,16 +49,15 @@ var (
 )
 
 type rawUI struct {
-	API              *int              `json:"api"`
-	Entry            string            `json:"entry"`
-	Assets           []string          `json:"assets"`
-	Claims           []json.RawMessage `json:"claims"`
-	Actions          []string          `json:"actions"`
-	Domains          []string          `json:"domains"`
-	RequiredBySkills []string          `json:"requiredBySkills"`
+	API     *int              `json:"api"`
+	Entry   string            `json:"entry"`
+	Assets  []string          `json:"assets"`
+	Claims  []json.RawMessage `json:"claims"`
+	Actions []string          `json:"actions"`
+	Domains []string          `json:"domains"`
 }
 
-// parseUI 解析并校验清单的界面部分，同时在 skills 里标出依赖界面的技能；没有这一节时返回 nil。
+// parseUI 解析并校验清单的界面部分，同时在 skills 里记下各自教的是哪几项内容；没有这一节时返回 nil。
 func parseUI(rootReal string, raw json.RawMessage, hasServer bool, skills []SkillRef) (*syncwire.PluginManifestUI, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -79,7 +79,7 @@ func parseUI(rootReal string, raw json.RawMessage, hasServer bool, skills []Skil
 	if ui.Entry, ui.Assets, err = parseUIFiles(rootReal, doc.Entry, doc.Assets); err != nil {
 		return nil, err
 	}
-	if ui.Claims, ui.UnsupportedPlacements, err = parseUIClaims(doc.Claims); err != nil {
+	if ui.Claims, ui.UnsupportedPlacements, err = parseUIClaims(doc.Claims, skills); err != nil {
 		return nil, err
 	}
 	for i, action := range doc.Actions {
@@ -102,13 +102,6 @@ func parseUI(rootReal string, raw json.RawMessage, hasServer bool, skills []Skil
 	}
 	ui.Domains = sortedUnique(origins)
 
-	for i, name := range doc.RequiredBySkills {
-		idx := slices.IndexFunc(skills, func(sk SkillRef) bool { return sk.Name == name })
-		if idx < 0 {
-			return nil, newUIError(ErrInvalidField, fmt.Sprintf("requiredBySkills[%d]", i), "no such skill: "+name, nil)
-		}
-		skills[idx].RequiresUI = true
-	}
 	return ui, nil
 }
 
@@ -203,8 +196,9 @@ func describeUIFile(rootReal, rel, field string, maxBytes int64) (syncwire.Plugi
 	}, nil
 }
 
-// parseUIClaims 校验接管声明；不认识的位置只记下名称，它的其余字段可能是当前版本读不懂的。
-func parseUIClaims(raws []json.RawMessage) (claims []syncwire.PluginUIClaim, unsupported []string, err error) {
+// parseUIClaims 校验接管声明，并把每一项写着的技能记到 skills 上；不认识的位置只记下名称，它的其余
+// 字段可能是当前版本读不懂的，读得懂的技能照记，这样教那种内容的技能不会提供给 agent。
+func parseUIClaims(raws []json.RawMessage, skills []SkillRef) (claims []syncwire.PluginUIClaim, unsupported []string, err error) {
 	if len(raws) == 0 {
 		return nil, nil, newUIError(ErrMissingField, "claims", "", nil)
 	}
@@ -222,6 +216,10 @@ func parseUIClaims(raws []json.RawMessage) (claims []syncwire.PluginUIClaim, uns
 		case syncwire.PluginUIPlacementTag, syncwire.PluginUIPlacementFence:
 		default:
 			unsupported = append(unsupported, head.Placement)
+			var later rawClaimSkills
+			if json.Unmarshal(raw, &later) == nil {
+				_ = requireClaim(skills, syncwire.PluginUIClaim{Placement: head.Placement}, later.RequiredBySkills, field)
+			}
 			continue
 		}
 
@@ -249,12 +247,36 @@ func parseUIClaims(raws []json.RawMessage) (claims []syncwire.PluginUIClaim, uns
 		if slices.Contains(claims, claim) {
 			return nil, nil, newUIError(ErrDuplicateKey, field+".name", declared, nil)
 		}
+		var taught rawClaimSkills
+		if err := decodeUI(raw, &taught, uiField+"."+field); err != nil {
+			return nil, nil, err
+		}
+		if err := requireClaim(skills, claim, taught.RequiredBySkills, field); err != nil {
+			return nil, nil, err
+		}
 		claims = append(claims, claim)
 	}
 	slices.SortFunc(claims, func(a, b syncwire.PluginUIClaim) int {
 		return strings.Compare(claimLabel(a), claimLabel(b))
 	})
 	return claims, sortedUnique(unsupported), nil
+}
+
+type rawClaimSkills struct {
+	RequiredBySkills []string `json:"requiredBySkills"`
+}
+
+// requireClaim 记下 names 这几个技能教的是 claim；有不存在的技能时报错，其余照记。
+func requireClaim(skills []SkillRef, claim syncwire.PluginUIClaim, names []string, field string) (err error) {
+	for i, name := range names {
+		idx := slices.IndexFunc(skills, func(sk SkillRef) bool { return sk.Name == name })
+		if idx < 0 {
+			err = cmp.Or(err, newUIError(ErrInvalidField, fmt.Sprintf("%s.requiredBySkills[%d]", field, i), "no such skill: "+name, nil))
+			continue
+		}
+		skills[idx].RequiresClaims = append(skills[idx].RequiresClaims, claim)
+	}
+	return err
 }
 
 // claimLabel 是一项接管在差异里的写法：「位置:名称」。

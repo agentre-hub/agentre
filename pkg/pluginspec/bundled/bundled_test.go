@@ -31,7 +31,7 @@ func writeDemo(t *testing.T, dir, version string) {
 	t.Helper()
 	writeFile(t, dir, "plugin.json", `{"name":"demo","version":"`+version+`","extensions":{"com.agentrehub":{
 		"icon":"./icon.svg","ui":{"api":1,"entry":"ui/index.html","assets":["ui/big.js"],
-		"claims":[{"placement":"tag","name":"demo-box"}],"requiredBySkills":["draw"]}}}}`)
+		"claims":[{"placement":"tag","name":"demo-box","requiredBySkills":["draw"]}]}}}}`)
 	writeFile(t, dir, "ui/index.html", "<html>"+version+"</html>")
 	writeFile(t, dir, "ui/big.js", "big()")
 	writeFile(t, dir, "ui/notes.txt", "not declared")

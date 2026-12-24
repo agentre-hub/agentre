@@ -74,8 +74,6 @@ func quillRow(t *testing.T, version int64, payloadVersion string) ServerRow {
 	}
 }
 
-func noFollowUp(context.Context, bool) error { return nil }
-
 // ── 先问登录状态 ────────────────────────────────────────────────────────────
 
 // 走 server 还是走本机由它决定：读不出登录状态必须报错，不能当成「没有登录」。
@@ -99,21 +97,29 @@ func TestCurrentAccount_TellsSignedOutApartFromUnreadableState(t *testing.T) {
 
 // ── 落 server 给出的一行 ────────────────────────────────────────────────────
 
+// watchedLock 记下锁有没有罩住整个事务。
+type watchedLock struct {
+	sync.Mutex
+	inTx         func() bool
+	locks        int
+	unlockedInTx bool
+}
+
+func (l *watchedLock) Lock() { l.Mutex.Lock(); l.locks++ }
+
+func (l *watchedLock) Unlock() {
+	l.unlockedInTx = l.unlockedInTx || l.inTx()
+	l.Mutex.Unlock()
+}
+
 // Given server 装好了一个本机没有的插件，When 落它给出的结果，
 // Then 同步标识、版本与正文在一个事务里一起落下，锁在落库期间持有，本机不把它当新行上行。
 func TestLandServerRow_GivenNewRow_LandsIDVersionAndPayloadTogether(t *testing.T) {
 	h := newPluginHarness(t, true)
-	var lock sync.Mutex
-	var landed, inTx, locked bool
-
-	err := h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), &lock, func(_ context.Context, l bool) error {
-		landed, inTx, locked = l, h.tx.open, !lock.TryLock()
-		return nil
-	})
-	require.NoError(t, err)
-	assert.True(t, landed)
-	assert.True(t, inTx, "调用方的写入与这一行同进同退")
-	assert.True(t, locked)
+	lock := &watchedLock{inTx: func() bool { return h.tx.open }}
+	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), lock))
+	assert.Equal(t, 1, lock.locks)
+	assert.False(t, lock.unlockedInTx, "锁要罩住整个事务")
 	require.True(t, lock.TryLock(), "落完就放开")
 
 	row := h.plugins.ByKey("quill")
@@ -131,12 +137,9 @@ func TestLandServerRow_GivenNewRow_LandsIDVersionAndPayloadTogether(t *testing.T
 // Given 同一时刻的一次同步已经带回了更新的版本，When 落较早的结果，Then 不把新版本盖回去。
 func TestLandServerRow_GivenNewerVersionAlreadyHere_KeepsIt(t *testing.T) {
 	h := newPluginHarness(t, true)
-	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 12, "2.0.0"), &sync.Mutex{}, noFollowUp))
+	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 12, "2.0.0"), &sync.Mutex{}))
 
-	landed := true
-	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), &sync.Mutex{},
-		func(_ context.Context, l bool) error { landed = l; return nil }))
-	assert.False(t, landed)
+	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), &sync.Mutex{}))
 	assert.Equal(t, "2.0.0", h.plugins.ByKey("quill").Version)
 	assert.Equal(t, int64(12), h.plugins.ByKey("quill").SyncVersion)
 }
@@ -146,7 +149,7 @@ func TestLandServerRow_GivenAnotherAccountNow_Refuses(t *testing.T) {
 	h := newPluginHarness(t, true)
 	h.row.ServerUserID = 8
 
-	err := h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), &sync.Mutex{}, noFollowUp)
+	err := h.svc.LandServerRow(context.Background(), quillRow(t, 9, "1.0.0"), &sync.Mutex{})
 	require.ErrorIs(t, err, ErrAccountChanged)
 	assert.Empty(t, h.plugins.rows)
 }
@@ -161,7 +164,7 @@ func TestLandServerRow_GivenPendingLocalDelete_DoesNotBringItBack(t *testing.T) 
 		SyncAccountID: 7, EntityType: syncwire.KindPlugin, EntitySyncID: "p-1", Op: OpDelete, BaseVersion: 4,
 	}))
 
-	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 9, "2.0.0"), &sync.Mutex{}, noFollowUp))
+	require.NoError(t, h.svc.LandServerRow(context.Background(), quillRow(t, 9, "2.0.0"), &sync.Mutex{}))
 	assert.Empty(t, h.plugins.rows)
 }
 
@@ -210,7 +213,7 @@ func TestSyncAround_FlushesBeforeTheCallAndPullsAfterIt(t *testing.T) {
 func TestSyncOnce_GivenStalePluginPush_LandsTheServersFinalDefinition(t *testing.T) {
 	h := newPluginHarness(t, true)
 	ctx := context.Background()
-	require.NoError(t, h.svc.LandServerRow(ctx, quillRow(t, 5, "1.0.0"), &sync.Mutex{}, noFollowUp))
+	require.NoError(t, h.svc.LandServerRow(ctx, quillRow(t, 5, "1.0.0"), &sync.Mutex{}))
 	require.NoError(t, h.outbound.Create(ctx, &syncqueue_entity.OutboundQueueItem{
 		SyncAccountID: 7, EntityType: syncwire.KindPlugin, EntitySyncID: "p-1", Op: OpUpdate, BaseVersion: 5,
 	}))

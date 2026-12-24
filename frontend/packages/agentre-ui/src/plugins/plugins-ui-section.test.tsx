@@ -1,5 +1,5 @@
 import * as React from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -101,6 +101,19 @@ const uiWithSkillsPlugin: PluginView = {
   ],
 };
 
+function expectQuillTakeover() {
+  expect(screen.getByText("这些内容会改由本插件显示")).toBeInTheDocument();
+  expect(
+    screen
+      .getAllByRole("listitem")
+      .map((li) => li.textContent)
+      .filter((text) => text?.includes("Quill UI")),
+  ).toEqual(["<quill>：现在由「Quill UI」显示"]);
+  expect(screen.getByText(/原来的插件不会停用/)).toHaveTextContent(
+    /停用或卸载本插件后/,
+  );
+}
+
 describe("UI plugins shared views", () => {
   it("Given a UI-only plugin on Settings tab (zh-CN), Then it shows 界面 section with claims, domains, unsupported placement, hides device status / placement / 授权 / 工具 tabs", async () => {
     const port = createMockPluginsPort({
@@ -183,7 +196,7 @@ describe("UI plugins shared views", () => {
     expect(screen.getByText(/升级 Agentre/)).toBeInTheDocument();
   });
 
-  it("Given AddPluginDialog inspecting a UI plugin that collides with an enabled plugin, Then review lists UI details, names the replaced plugin, uses 安装并替换, and sends replaceSyncIds", async () => {
+  it("Given AddPluginDialog inspecting a UI plugin whose content another plugin displays now, Then review lists UI details, says which content moves and from which plugin, and installs without further confirmation", async () => {
     const port = createMockPluginsPort({
       inspectPluginSource: vi.fn(async () => ({
         key: "quill-plus",
@@ -202,7 +215,7 @@ describe("UI plugins shared views", () => {
           domains: ["https://api.nova.example"],
           unsupportedPlacements: ["file-preview"],
         },
-        conflicts: [
+        takeovers: [
           {
             syncId: "plg-quill",
             name: "Quill UI",
@@ -239,22 +252,62 @@ describe("UI plugins shared views", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/api\.nova\.example/)).toBeInTheDocument();
     expect(screen.getByText(/当前版本不支持/)).toBeInTheDocument();
-    expect(screen.getByText(/会替换「Quill UI」/)).toBeInTheDocument();
+    expectQuillTakeover();
+    expect(screen.queryByText(/只在这台设备上/)).not.toBeInTheDocument();
 
-    const replaceBtn = screen.getByRole("button", { name: "安装并替换" });
-    await userEvent.click(replaceBtn);
+    await userEvent.click(screen.getByRole("button", { name: "安装" }));
 
     await waitFor(() => {
-      expect(port.addPlugin).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "git",
-          replaceSyncIds: ["plg-quill"],
-        }),
-      );
+      expect(port.addPlugin).toHaveBeenCalledWith({
+        type: "git",
+        url: "https://github.com/nova/quill",
+      });
     });
   });
 
-  it("Given MarketInstallConfirmDialog for a colliding UI item, Then it names the replaced plugin and calls installFromMarket with replaceSyncIds", async () => {
+  it("Given a local folder whose content another plugin displays now, When reviewing the install, Then it says the change applies to this device only", async () => {
+    const port = createMockPluginsPort({
+      pickDirectory: vi.fn(async () => null),
+      inspectPluginSource: vi.fn(async () => ({
+        key: "quill-dev",
+        name: "Quill Dev",
+        version: "0.1.0",
+        needsConfig: [],
+        permissions: [],
+        takeovers: [
+          {
+            syncId: "plg-quill",
+            name: "Quill UI",
+            claims: [{ placement: "tag", name: "quill" }],
+          },
+        ],
+        source: { type: "directory" as const, path: "/tmp/quill" },
+      })),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <AddPluginDialog
+        open
+        onOpenChange={vi.fn()}
+        devices={sampleDevices}
+        port={port}
+        onAdded={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: "本地目录" }));
+    await userEvent.type(
+      screen.getByPlaceholderText("/path/to/plugin"),
+      "/tmp/quill",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "下一步" }));
+
+    expect(await screen.findByText(/只在这台设备上/)).toBeInTheDocument();
+    expectQuillTakeover();
+    expect(screen.getByRole("button", { name: "安装" })).toBeEnabled();
+  });
+
+  it("Given MarketInstallConfirmDialog for a UI item whose content other plugins display now, Then it lists each of them and installs without further confirmation", async () => {
     const port = createMockPluginsPort();
     const item: MarketCatalogItemView = {
       id: "cat-quill-plus",
@@ -275,11 +328,19 @@ describe("UI plugins shared views", () => {
         claims: [{ placement: "tag", name: "quill" }],
         actions: ["message"],
       },
-      conflicts: [
+      takeovers: [
         {
           syncId: "plg-quill",
           name: "Quill UI",
           claims: [{ placement: "tag", name: "quill" }],
+        },
+        {
+          syncId: "plg-spark",
+          name: "Spark Chart",
+          claims: [
+            { placement: "fence", name: "spark" },
+            { placement: "fence", name: "ember" },
+          ],
         },
       ],
       sourceSpec: { type: "git", official: false },
@@ -296,20 +357,22 @@ describe("UI plugins shared views", () => {
       />,
     );
 
-    expect(screen.getByText(/会替换「Quill UI」/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "安装并替换" }));
+    expectQuillTakeover();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .some(
+          (li) => li.textContent === "spark, ember：现在由「Spark Chart」显示",
+        ),
+    ).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "安装" }));
 
     await waitFor(() => {
-      expect(port.installFromMarket).toHaveBeenCalledWith(
-        expect.objectContaining({
-          item,
-          replaceSyncIds: ["plg-quill"],
-        }),
-      );
+      expect(port.installFromMarket).toHaveBeenCalledWith({ item });
     });
   });
 
-  it("Given enabling a disabled UI plugin collides, When user confirms replacement, Then patchPlugin is called with replaceSyncIds", async () => {
+  it("Given a disabled plugin whose content another plugin displays, When enabled, Then it is enabled without asking", async () => {
     const disabledPlugin: PluginView = {
       ...uiOnlyPlugin,
       syncId: "plg-spark-alt",
@@ -317,24 +380,9 @@ describe("UI plugins shared views", () => {
       name: "Spark Alt",
       enabled: false,
     };
-    const conflictErr = Object.assign(new Error("claim conflict"), {
-      code: "claim_conflict",
-      conflicts: [
-        {
-          syncId: "plg-spark",
-          name: "Spark Chart",
-          claims: [{ placement: "fence", name: "spark" }],
-        },
-      ],
-    });
-    const patchPlugin = vi
-      .fn()
-      .mockRejectedValueOnce(conflictErr)
-      .mockResolvedValueOnce({ ...disabledPlugin, enabled: true });
-
     const port = createMockPluginsPort({
       listPlugins: vi.fn(async () => [disabledPlugin, uiOnlyPlugin]),
-      patchPlugin,
+      patchPlugin: vi.fn(async () => ({ ...disabledPlugin, enabled: true })),
     });
 
     renderInLanguage(
@@ -343,24 +391,147 @@ describe("UI plugins shared views", () => {
     );
 
     await screen.findByRole("heading", { name: "Spark Alt" });
-    await userEvent.click(
-      screen.getByRole("switch", { name: "启用 Spark Alt" }),
-    );
+    const toggle = screen.getByRole("switch", { name: "启用 Spark Alt" });
+    await userEvent.click(toggle);
 
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText(/会替换「Spark Chart」/),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: /启用并替换/ }),
-    );
-
-    await waitFor(() => {
-      expect(patchPlugin).toHaveBeenLastCalledWith("plg-spark-alt", {
-        enabled: true,
-        replaceSyncIds: ["plg-spark"],
-      });
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(port.patchPlugin).toHaveBeenCalledWith("plg-spark-alt", {
+      enabled: true,
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("Given some of an enabled plugin's content is displayed by another, When 改由本插件显示 is clicked, Then the plugin is enabled again and the note goes away", async () => {
+    let current: PluginView = {
+      ...uiOnlyPlugin,
+      manifest: {
+        ui: {
+          api: 1,
+          supported: true,
+          claims: [
+            { placement: "fence", name: "spark" },
+            { placement: "tag", name: "ember" },
+            { placement: "tag", name: "ash" },
+          ],
+        },
+      },
+      shownByOthers: [
+        {
+          syncId: "plg-quill",
+          name: "Quill UI",
+          claims: [{ placement: "fence", name: "spark" }],
+        },
+        {
+          syncId: "plg-ash",
+          name: "Ash UI",
+          claims: [{ placement: "tag", name: "ash" }],
+        },
+      ],
+    };
+    let finish!: () => void;
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [current]),
+      patchPlugin: vi.fn(
+        () =>
+          new Promise<PluginView>((resolve) => {
+            finish = () => {
+              current = { ...current, shownByOthers: undefined };
+              resolve(current);
+            };
+          }),
+      ),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
+    );
+
+    const row = (await screen.findByText("现由「Quill UI」显示")).closest("li");
+    expect(row).toHaveTextContent("显示 spark 代码块");
+    expect(
+      screen.getByText("现由「Ash UI」显示").closest("li"),
+    ).toHaveTextContent("<ash>");
+    // 一次拿回全部，所以只有一个按钮。
+    const button = screen.getByRole("button", { name: "改由本插件显示" });
+
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(port.patchPlugin).toHaveBeenCalledWith("plg-spark", {
+      enabled: true,
+    });
+
+    await act(async () => finish());
+    await waitFor(() =>
+      expect(screen.queryByText(/现由/)).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("button", { name: "改由本插件显示" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("Given 改由本插件显示 fails, Then the reason is shown and the button can be used again", async () => {
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [
+        {
+          ...uiOnlyPlugin,
+          shownByOthers: [
+            {
+              syncId: "plg-quill",
+              name: "Quill UI",
+              claims: [{ placement: "fence", name: "spark" }],
+            },
+          ],
+        },
+      ]),
+      patchPlugin: vi.fn(async () => {
+        throw Object.assign(new Error("dial tcp"), {
+          code: "account_server_unreachable",
+        });
+      }),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "改由本插件显示" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /连不上账号服务器/,
+    );
+    expect(
+      screen.getByRole("button", { name: "改由本插件显示" }),
+    ).toBeEnabled();
+  });
+
+  it("Given the content is displayed by a plugin installed from a local folder, Then it is named as this device only, without a button that could not work", async () => {
+    const port = createMockPluginsPort({
+      listPlugins: vi.fn(async () => [
+        {
+          ...uiOnlyPlugin,
+          shownByOthers: [
+            {
+              syncId: "plg-dev",
+              name: "Spark Dev",
+              claims: [{ placement: "fence", name: "spark" }],
+              localOnly: true,
+            },
+          ],
+        },
+      ]),
+    });
+    renderInLanguage(
+      "zh-CN",
+      <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
+    );
+
+    expect(
+      await screen.findByText("现由「Spark Dev」显示（仅此设备）"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "改由本插件显示" }),
+    ).not.toBeInTheDocument();
   });
 
   it("Given UninstallPluginDialog for a UI plugin, Then it states existing conversation content turns into original text and can be installed again", () => {
@@ -482,10 +653,20 @@ describe("UI plugins shared views", () => {
     expect(screen.getByText(/没有加入账号/)).toBeInTheDocument();
   });
 
-  it("Given a plugin turned off because others hold its content, Then their names are shown, without a retry the host does not offer", async () => {
+  it("Given a disabled plugin, Then the page does not say who displays its content, nor offers a retry the host does not have", async () => {
     const port = createMockPluginsPort({
       listPlugins: vi.fn(async () => [
-        { ...uiOnlyPlugin, enabled: false, heldBy: ["Quill UI", "Chalk"] },
+        {
+          ...uiOnlyPlugin,
+          enabled: false,
+          shownByOthers: [
+            {
+              syncId: "plg-quill",
+              name: "Quill UI",
+              claims: [{ placement: "fence", name: "spark" }],
+            },
+          ],
+        },
       ]),
     });
     renderInLanguage(
@@ -493,15 +674,17 @@ describe("UI plugins shared views", () => {
       <PluginsView port={port} selected="plg-spark" onSelect={vi.fn()} />,
     );
 
+    await screen.findByRole("heading", { name: "Spark Chart" });
+    expect(screen.queryByText(/Quill UI/)).not.toBeInTheDocument();
     expect(
-      await screen.findByText(/同样的内容已经由「Quill UI \/ Chalk」显示/),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "改由本插件显示" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "重试" }),
     ).not.toBeInTheDocument();
   });
 
-  it("Given UpdatePluginDiffDialog with claim and action changes and a conflict, Then it renders claim & action labels and passes replaceSyncIds on confirm", async () => {
+  it("Given UpdatePluginDiffDialog with claim and action changes that moves content from another plugin, Then it renders claim & action labels, names that plugin, and updates without further confirmation", async () => {
     const port = createMockPluginsPort();
     renderInLanguage(
       "zh-CN",
@@ -517,7 +700,7 @@ describe("UI plugins shared views", () => {
             { kind: "claim", action: "added", label: "tag:quill" },
             { kind: "action", action: "added", label: "message" },
           ],
-          conflicts: [
+          takeovers: [
             {
               syncId: "plg-old",
               name: "Old Quill",
@@ -531,13 +714,11 @@ describe("UI plugins shared views", () => {
 
     expect(screen.getByText(/新增 · 接管内容/)).toBeInTheDocument();
     expect(screen.getByText(/新增 · 界面动作/)).toBeInTheDocument();
-    expect(screen.getByText(/会替换「Old Quill」/)).toBeInTheDocument();
+    expect(screen.getByText(/现在由「Old Quill」显示/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "更新并替换" }));
+    await userEvent.click(screen.getByRole("button", { name: "确认更新" }));
     await waitFor(() => {
-      expect(port.updatePlugin).toHaveBeenCalledWith("plg-quill", {
-        replaceSyncIds: ["plg-old"],
-      });
+      expect(port.updatePlugin).toHaveBeenCalledWith("plg-quill");
     });
   });
 
@@ -561,20 +742,13 @@ describe("UI plugins shared views", () => {
           update={{
             version: "2.0.0",
             changes: [],
-            conflicts: [
-              {
-                syncId: "plg-old",
-                name: "Old Quill",
-                claims: [{ placement: "tag", name: "quill" }],
-              },
-            ],
           }}
           port={port}
         />
       );
     }
     renderInLanguage("zh-CN", <Host />);
-    await userEvent.click(screen.getByRole("button", { name: "更新并替换" }));
+    await userEvent.click(screen.getByRole("button", { name: "确认更新" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/空间已满/);
 
     act(reload);

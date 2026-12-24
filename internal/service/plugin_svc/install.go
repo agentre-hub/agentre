@@ -87,7 +87,7 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 		name = fetched.Plugin.Name
 	}
 
-	conflicts, err := s.inspectConflicts(ctx, req.Type, src, fetched, manifest)
+	takeovers, err := s.inspectTakeovers(ctx, req.Type, src, fetched, manifest)
 	if err != nil {
 		return nil, err
 	}
@@ -109,32 +109,34 @@ func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSour
 		Events:            append([]string(nil), manifest.Events...),
 		PlacementRequired: placementReq,
 		UI:                manifestUIToView(manifest.UI),
-		Conflicts:         conflicts,
+		Takeovers:         takeovers,
 		Source:            origin,
 	}, nil
 }
 
-// inspectConflicts 列出安装后会撞上的占用者。归账号管理的插件由 server 预览：它读不了来源时在
+// inspectTakeovers 列出安装后改由它显示的内容。归账号管理的插件由 server 预览：它读不了来源时在
 // 确认之前就能说明原因。
-func (s *Service) inspectConflicts(
+func (s *Service) inspectTakeovers(
 	ctx context.Context, srcType string, src pluginstore.Source, fetched pluginstore.Fetched, manifest syncwire.PluginManifest,
-) ([]PluginClaimConflictView, error) {
-	key := fetched.Plugin.Name
+) ([]PluginTakeoverView, error) {
 	accountID, err := s.uiAccount(ctx, srcType, manifest.UI != nil)
 	if err != nil {
 		return nil, err
 	}
+	screen, err := s.loadUIScreen(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if accountID == 0 {
-		conflicts, _, err := s.findClaimConflicts(ctx, "", key, manifest.UI)
-		return conflicts, err
+		return screen.takenOverByNew(manifest.UI, srcType == plugin_entity.SourceDirectory), nil
 	}
 	preview, err := s.previewOnServer(ctx, accountID, 0, syncwire.PluginPreviewRequest{
-		Key: key, Source: gitSourceRef(src, fetched),
+		Key: fetched.Plugin.Name, Source: gitSourceRef(src, fetched),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.previewConflicts(ctx, "", key, preview.Conflicts, manifest.UI)
+	return screen.views(preview.Takeovers), nil
 }
 
 // gitSourceRef 是手填的 git 来源钉到取回的那个提交后的样子。
@@ -179,9 +181,9 @@ func (s *Service) AddPlugin(ctx context.Context, req AddPluginInput) (*PluginVie
 		return nil, err
 	}
 	if accountID != 0 {
-		return s.addOnServer(ctx, accountID, row, req.ReplaceSyncIDs, nil)
+		return s.addOnServer(ctx, accountID, row, nil)
 	}
-	return s.persistInstalledPlugin(ctx, row, secretVals, req.ReplaceSyncIDs)
+	return s.persistInstalledPlugin(ctx, row, secretVals)
 }
 
 // InstallFromMarket 从市场目录条目安装插件或应用。
@@ -260,9 +262,9 @@ func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput)
 	}
 	var view *PluginView
 	if accountID != 0 {
-		view, err = s.addOnServer(ctx, accountID, row, req.ReplaceSyncIDs, asShown)
+		view, err = s.addOnServer(ctx, accountID, row, asShown)
 	} else {
-		view, err = s.persistInstalledPlugin(ctx, row, nil, req.ReplaceSyncIDs)
+		view, err = s.persistInstalledPlugin(ctx, row, nil)
 	}
 	if err != nil {
 		return nil, err
@@ -291,11 +293,11 @@ func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpda
 	if err != nil {
 		return nil, err
 	}
-	var directoryUI *syncwire.PluginManifestUI
-	if row.Enabled {
-		directoryUI = addedUIClaimsForUpdate(oldManifest.UI, newManifest.UI)
+	screen, err := s.loadUIScreen(ctx)
+	if err != nil {
+		return nil, err
 	}
-	var conflicts []PluginClaimConflictView
+	var takeovers []PluginTakeoverView
 	if accountID != 0 {
 		preview, perr := s.previewOnServer(ctx, accountID, row.SyncVersion, syncwire.PluginPreviewRequest{
 			SyncID: row.SyncID, Key: row.Key, Source: pinnedToFetched(row, fetched),
@@ -304,12 +306,9 @@ func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpda
 			return nil, perr
 		}
 		changes = preview.Changes
-		conflicts, err = s.previewConflicts(ctx, row.SyncID, row.Key, preview.Conflicts, directoryUI)
-	} else {
-		conflicts, _, err = s.findClaimConflicts(ctx, row.SyncID, row.Key, directoryUI)
-	}
-	if err != nil {
-		return nil, err
+		takeovers = screen.views(preview.Takeovers)
+	} else if row.Enabled {
+		takeovers = screen.takenOverBy(uiHolder(row, newManifest.UI))
 	}
 
 	update := newCachedUpdate(row.SyncID, fetched, changes)
@@ -319,14 +318,13 @@ func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpda
 		Commit:       update.commit,
 		ConfirmToken: update.confirmToken,
 		Changes:      update.changes,
-		Conflicts:    conflicts,
+		Takeovers:    takeovers,
 	}, nil
 }
 
 // UpdatePlugin 把插件升级到来源最新版本。若新版本存在权限/工具/命令/域名/回调等新增能力，
-// 必须携带匹配的 confirmToken，否则拒绝更新并返回 *UpdateConfirmRequiredError；
-// 若启用中的插件升级后与已有插件撞上接管内容，须在 replaceSyncIDs 确认后同一事务替换。
-func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string, replaceSyncIDs ...string) (*PluginView, error) {
+// 必须携带匹配的 confirmToken，否则拒绝更新并返回 *UpdateConfirmRequiredError。
+func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string) (*PluginView, error) {
 	row, err := s.requirePlugin(ctx, syncID)
 	if err != nil {
 		return nil, err
@@ -344,7 +342,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 		return nil, err
 	}
 	if accountID != 0 {
-		return s.updateOnServer(ctx, accountID, row.SyncID, fetched, confirmToken, replaceSyncIDs)
+		return s.updateOnServer(ctx, accountID, row.SyncID, fetched, confirmToken)
 	}
 
 	s.rowMu.Lock()
@@ -367,23 +365,6 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 				Changes:      convertDiffChanges(diffChanges),
 			}
 		}
-	}
-
-	var occupants []*plugin_entity.Plugin
-	if row.Enabled {
-		conflicts, occs, cerr := s.findClaimConflicts(ctx, row.SyncID, row.Key, addedUIClaimsForUpdate(oldManifest.UI, newManifest.UI))
-		if cerr != nil {
-			s.rowMu.Unlock()
-			return nil, cerr
-		}
-		if !allConflictsConfirmed(conflicts, replaceSyncIDs) {
-			s.rowMu.Unlock()
-			return nil, &ClaimConflictError{
-				Conflicts:     conflicts,
-				LocalOverride: isLocalDirectoryOverride(isDirectoryPlugin(row), occs),
-			}
-		}
-		occupants = occs
 	}
 
 	// 保留已有的非密钥配置项（仅保留新清单仍声明的普通项），避免未声明键导致 Check 失败。
@@ -443,32 +424,12 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
 
-	var disabledOccupants []*plugin_entity.Plugin
-	isDir := isDirectoryPlugin(row)
-	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		for _, occ := range occupants {
-			if isDir && !isDirectoryPlugin(occ) {
-				continue
-			}
-			occ.Enabled = false
-			if err := s.pluginsRepo.Update(txCtx, occ); err != nil {
-				return err
-			}
-			disabledOccupants = append(disabledOccupants, occ)
-		}
-		return s.pluginsRepo.Update(txCtx, row)
-	}); err != nil {
-		s.rowMu.Unlock()
+	err = s.pluginsRepo.Update(ctx, row)
+	s.rowMu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	s.rowMu.Unlock()
 
-	for _, occ := range disabledOccupants {
-		if !occ.LocalOnly {
-			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, occ.ID, occ.SyncMeta)
-		}
-		s.notifyPluginReadyOrChanged(occ.SyncID, false)
-	}
 	if !row.LocalOnly {
 		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}
@@ -480,7 +441,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string,
 func (s *Service) settleUpdate(ctx context.Context, row *plugin_entity.Plugin, fetched *pluginstore.Fetched) *PluginView {
 	manifest, _ := row.GetManifest()
 	// 清理旧版本缓存目录（保留当前版本目录）。
-	if keepRev := filepath.Base(fetched.Dir); keepRev != "" && !isDirectoryPlugin(row) {
+	if keepRev := filepath.Base(fetched.Dir); keepRev != "" && !row.IsDirectory() {
 		_ = s.store.Prune(row.Key, keepRev)
 	}
 
@@ -860,13 +821,10 @@ func (s *Service) persistInstalledPlugin(
 	ctx context.Context,
 	row *plugin_entity.Plugin,
 	secretVals map[string]string,
-	replaceSyncIDs []string,
 ) (*PluginView, error) {
 	if err := row.Check(); err != nil {
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
-	manifest, _ := row.GetManifest()
-	isDir := isDirectoryPlugin(row)
 
 	s.rowMu.Lock()
 	existing, err := s.pluginsRepo.FindByKey(ctx, row.Key)
@@ -879,42 +837,16 @@ func (s *Service) persistInstalledPlugin(
 		return nil, ErrPluginKeyExists
 	}
 
-	var occupants []*plugin_entity.Plugin
-	if row.Enabled {
-		conflicts, occs, cerr := s.findClaimConflicts(ctx, "", row.Key, manifest.UI)
-		if cerr != nil {
-			s.rowMu.Unlock()
-			return nil, cerr
-		}
-		if !allConflictsConfirmed(conflicts, replaceSyncIDs) {
-			s.rowMu.Unlock()
-			return nil, &ClaimConflictError{
-				Conflicts:     conflicts,
-				LocalOverride: isLocalDirectoryOverride(isDir, occs),
-			}
-		}
-		occupants = occs
-	}
-
-	var disabledOccupants []*plugin_entity.Plugin
-	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		for _, occ := range occupants {
-			if isDir && !isDirectoryPlugin(occ) {
-				// 本地目录插件仅在本机优先接管，不改动其他插件的启用状态，也不触发同步。
-				continue
-			}
-			occ.Enabled = false
-			if err := s.pluginsRepo.Update(txCtx, occ); err != nil {
-				return err
-			}
-			disabledOccupants = append(disabledOccupants, occ)
-		}
-		return s.pluginsRepo.Create(txCtx, row)
-	}); err != nil {
-		s.rowMu.Unlock()
-		return nil, err
+	// 刚装上的就是用户最近一次选择的，它接管的内容都改由它显示。
+	screen, err := s.loadUIScreen(ctx)
+	if err == nil {
+		row.ClaimedAt = screen.nextClaimedAt()
+		err = s.pluginsRepo.Create(ctx, row)
 	}
 	s.rowMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 
 	// 密钥只在落库得到稳定 SyncID 后写入本机钥匙串，绝不进入数据库或同步载荷。
 	// 若任一密钥写入失败，必须回滚已创建行与已写入密钥，避免残留半安装状态。
@@ -929,12 +861,6 @@ func (s *Service) persistInstalledPlugin(
 		}
 	}
 
-	for _, occ := range disabledOccupants {
-		if !occ.LocalOnly {
-			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, occ.ID, occ.SyncMeta)
-		}
-		s.notifyPluginReadyOrChanged(occ.SyncID, false)
-	}
 	if !row.LocalOnly {
 		s.syncNotify.NotifyCreate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}

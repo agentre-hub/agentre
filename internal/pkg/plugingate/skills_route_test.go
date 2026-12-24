@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 func TestSkillsRoute_SystemPromptVsMCPVsNone(t *testing.T) {
@@ -273,15 +274,15 @@ func TestSkillsPrompt_SuppressesUIRequiringSkillsAndRefusesReading(t *testing.T)
 	host := newFakeHost()
 	host.statuses["plg-vis"] = pluginhost.Status{SyncID: "plg-vis", Key: "visual", State: pluginhost.StateReady}
 	host.skills["plg-vis"] = []pluginhost.Skill{
-		{Name: "draw-widget", Description: "Render visual widget", RequiresUI: true},
-		{Name: "plain-help", Description: "Text only helper", RequiresUI: false},
+		{Name: "draw-widget", Description: "Render visual widget", RequiresClaims: []syncwire.PluginUIClaim{quillTag}},
+		{Name: "plain-help", Description: "Text only helper"},
 	}
 	host.skillText["plg-vis/draw-widget/SKILL.md"] = "# Widget syntax"
 	host.skillText["plg-vis/plain-help/SKILL.md"] = "# Plain help"
 
 	host.statuses["plg-ui-only"] = pluginhost.Status{SyncID: "plg-ui-only", Key: "canvas", State: pluginhost.StateReady}
 	host.skills["plg-ui-only"] = []pluginhost.Skill{
-		{Name: "draw-canvas", Description: "Canvas only", RequiresUI: true},
+		{Name: "draw-canvas", Description: "Canvas only", RequiresClaims: []syncwire.PluginUIClaim{quillTag}},
 	}
 	host.skillText["plg-ui-only/draw-canvas/SKILL.md"] = "# Canvas syntax"
 
@@ -354,11 +355,11 @@ func TestSkillsPrompt_SuppressesUIRequiringSkillsAndRefusesReading(t *testing.T)
 		}))
 		assert.True(t, refusedOther.Result.IsError)
 
-		// 会话中途插件更新把原本普通技能标为 RequiresUI=true：实时拒读。
+		// 会话中途插件更新把原本普通技能改成依赖界面：实时拒读。
 		host.mu.Lock()
 		host.skills["plg-vis"] = []pluginhost.Skill{
-			{Name: "draw-widget", Description: "Render visual widget", RequiresUI: true},
-			{Name: "plain-help", Description: "Now requires UI", RequiresUI: true},
+			{Name: "draw-widget", Description: "Render visual widget", RequiresClaims: []syncwire.PluginUIClaim{quillTag}},
+			{Name: "plain-help", Description: "Now requires UI", RequiresClaims: []syncwire.PluginUIClaim{quillTag}},
 		}
 		host.mu.Unlock()
 		refusedAfterUpdate := decodeCallEnvelope(t, rpcPost(t, g.Handler(), SkillsPath, tok, map[string]any{
@@ -374,24 +375,25 @@ func TestSkillsPrompt_OmitsUISkillsWhenInterfaceShowsNothing(t *testing.T) {
 	newer := surfaceUI(quillTag)
 	newer.API++
 	for name, tc := range map[string]struct {
-		surfaces []SurfacePlugin
+		surfaces []syncwire.PluginUIHolder
 		offered  bool
 	}{
-		"界面接管着内容":     {[]SurfacePlugin{{SyncID: "plg-vis", UI: surfaceUI(quillTag)}}, true},
-		"还剩一项内容归它":    {[]SurfacePlugin{{SyncID: "plg-other", UI: surfaceUI(quillTag)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag, sketchCMD)}}, true},
-		"接口版本高于当前支持的": {[]SurfacePlugin{{SyncID: "plg-vis", UI: newer}}, false},
-		"内容都由别的插件显示":  {[]SurfacePlugin{{SyncID: "plg-other", UI: surfaceUI(quillTag)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag)}}, false},
+		"界面接管着内容":           {[]syncwire.PluginUIHolder{{SyncID: "plg-vis", UI: surfaceUI(quillTag)}}, true},
+		"别的内容被接走，这个技能教的还归它": {[]syncwire.PluginUIHolder{{SyncID: "plg-other", ClaimedAt: 1, UI: surfaceUI(sketchCMD)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag, sketchCMD)}}, true},
+		"这个技能教的被接走，别的还归它":   {[]syncwire.PluginUIHolder{{SyncID: "plg-other", ClaimedAt: 1, UI: surfaceUI(quillTag)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag, sketchCMD)}}, false},
+		"接口版本高于当前支持的":       {[]syncwire.PluginUIHolder{{SyncID: "plg-vis", UI: newer}}, false},
+		"内容都由别的插件显示":        {[]syncwire.PluginUIHolder{{SyncID: "plg-other", UI: surfaceUI(quillTag)}, {SyncID: "plg-vis", UI: surfaceUI(quillTag)}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			host := newFakeHost()
 			host.statuses["plg-vis"] = pluginhost.Status{SyncID: "plg-vis", Key: "visual", State: pluginhost.StateReady}
 			host.skills["plg-vis"] = []pluginhost.Skill{
-				{Name: "draw-widget", Description: "Render visual widget", RequiresUI: true},
+				{Name: "draw-widget", Description: "Render visual widget", RequiresClaims: []syncwire.PluginUIClaim{quillTag}},
 				{Name: "plain-help", Description: "Text only helper"},
 			}
 			host.skillText["plg-vis/draw-widget/SKILL.md"] = "# Widget syntax"
-			surfaces := &fakeSurfaces{plugins: []SurfacePlugin{{SyncID: "plg-vis", UI: surfaceUI(quillTag)}}}
+			surfaces := &fakeSurfaces{plugins: []syncwire.PluginUIHolder{{SyncID: "plg-vis", UI: surfaceUI(quillTag)}}}
 			g := New(Options{Host: host, Surfaces: surfaces, Grants: newFakeGrants(
 				PluginGrant{SyncID: "plg-vis", Key: "visual", Enabled: true, AgentSyncIDs: []string{"ag-1"}},
 			)})

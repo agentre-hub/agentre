@@ -1255,7 +1255,6 @@ export type { UninstallPluginDialogProps } from "./plugins/uninstall-plugin-dial
 export {
   PLUGIN_ERROR_CODES,
   PluginErrorText,
-  extractClaimConflicts,
   extractErrorInfo,
   formatPluginErrorText,
   resolvePluginError,
@@ -1291,7 +1290,6 @@ export type {
   PluginBindStatusResult,
   PluginBoundPersonView,
   PluginCallbackCapability,
-  PluginClaimConflictView,
   PluginConfigFieldSpec,
   PluginConfigFieldType,
   PluginConfigHeaderSpec,
@@ -1311,6 +1309,7 @@ export type {
   PluginPlacementView,
   PluginServerSummary,
   PluginSourceType,
+  PluginTakeoverView,
   PluginToolMode,
   PluginToolView,
   PluginUIClaimView,

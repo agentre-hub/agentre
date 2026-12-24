@@ -136,18 +136,18 @@ func (g *Gate) checkClaim(ctx context.Context, req OpenCallRequest) error {
 	if err != nil {
 		return &CallError{Code: CallUnavailable, Message: "插件当前不可用", cause: err}
 	}
-	want := SurfaceClaimKey(req.Surface.Claim)
-	for _, claim := range EffectiveSurfaceClaims(plugins)[req.PluginSyncID] {
-		if SurfaceClaimKey(claim) == want {
-			return nil
-		}
+	if syncwire.ResolvePluginUIOwners(plugins).Of(req.Surface.Claim) == req.PluginSyncID {
+		return nil
 	}
 	return refuse(CallNotClaimed, "这个插件没有接管这类内容")
 }
 
-// showsPluginUI 报告这个会话里由插件的界面显示的内容此刻有没有人能看到。依赖界面的技能教
-// agent 写的正是这些内容：会话没有界面，或插件一项内容都没接管到时，写出来只会是原文。
-func (g *Gate) showsPluginUI(ctx context.Context, sess Session, syncID string) bool {
+// showsWhatSkillTeaches 报告一个技能教 agent 写的内容，此刻是不是都由这个插件显示。会话没有界面，
+// 或其中一项由别的插件显示、没有插件显示时，照技能写出来的没人能正确显示。
+func (g *Gate) showsWhatSkillTeaches(ctx context.Context, sess Session, syncID string, skill pluginhost.Skill) bool {
+	if len(skill.RequiresClaims) == 0 {
+		return true
+	}
 	if sess.SuppressUISkills {
 		return false
 	}
@@ -156,11 +156,11 @@ func (g *Gate) showsPluginUI(ctx context.Context, sess Session, syncID string) b
 	}
 	plugins, err := g.surfaces.SurfacePlugins(ctx)
 	if err != nil {
-		logger.Ctx(ctx).Warn("plugingate.showsPluginUI: list surface plugins failed",
+		logger.Ctx(ctx).Warn("plugingate.showsWhatSkillTeaches: list surface plugins failed",
 			zap.String("pluginSyncId", syncID), zap.Error(err))
 		return true
 	}
-	return len(EffectiveSurfaceClaims(plugins)[syncID]) > 0
+	return len(syncwire.ResolvePluginUIOwners(plugins).Shown(syncID, skill.RequiresClaims)) == len(skill.RequiresClaims)
 }
 
 // surfaceGrantRefusal 是打开时与打开期间都要成立的条件；不成立时给出结束原因。

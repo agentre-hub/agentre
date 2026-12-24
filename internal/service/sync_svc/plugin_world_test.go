@@ -148,7 +148,7 @@ func (r *PluginTable) UpdateOutsideAccount(_ context.Context, p *plugin_entity.P
 	if row == nil || !row.IsActive() || row.SyncID != p.SyncID || row.SyncVersion != 0 {
 		return false, nil
 	}
-	row.Enabled, row.LocalOnly, row.Status, row.DeviceStateJSON = p.Enabled, p.LocalOnly, p.Status, p.DeviceStateJSON
+	row.LocalOnly, row.Status, row.DeviceStateJSON = p.LocalOnly, p.Status, p.DeviceStateJSON
 	return true, nil
 }
 
@@ -424,6 +424,7 @@ func (s *AccountServer) SyncPush(_ context.Context, items []syncwire.PushItem) (
 		case it.Kind == syncwire.KindPlugin && existing != nil && existing.plugin().Manifest.UI != nil:
 			stored := existing.plugin()
 			stored.Enabled = stored.Enabled && pushed.Enabled
+			stored.ClaimedAt = max(stored.ClaimedAt, pushed.ClaimedAt)
 			stored.Config, stored.ToolModes, stored.Placement, stored.Link = pushed.Config, pushed.ToolModes, pushed.Placement, pushed.Link
 			stored.AgentSyncIDs, stored.AutoGrant, stored.ExcludedAgentSyncIDs = pushed.AgentSyncIDs, pushed.AutoGrant, pushed.ExcludedAgentSyncIDs
 			res.Version = acct.save(it.Kind, it.SyncID, "sha256:self", stored).version
@@ -475,22 +476,6 @@ func (s *AccountServer) SetPullErr(err error) {
 	s.pullErr = err
 }
 
-func (s *AccountServer) conflicts(self string, ui *syncwire.PluginManifestUI) []syncwire.PluginClaimConflict {
-	var out []syncwire.PluginClaimConflict
-	for id, obj := range s.account().objects {
-		p := obj.plugin()
-		if id == self || obj.kind != syncwire.KindPlugin || obj.deletedAt != 0 || !p.Enabled || p.Manifest.UI == nil {
-			continue
-		}
-		for _, claim := range ui.Claims {
-			if slices.Contains(p.Manifest.UI.Claims, claim) {
-				out = append(out, syncwire.PluginClaimConflict{SyncID: id, Name: p.Name, Claims: []syncwire.PluginUIClaim{claim}})
-			}
-		}
-	}
-	return out
-}
-
 func (s *AccountServer) PreviewPlugin(context.Context, syncwire.PluginPreviewRequest) (*syncwire.PluginPreview, error) {
 	return nil, errors.New("登录合并装的是记录在案的那个版本，不需要预览")
 }
@@ -533,16 +518,11 @@ func (s *AccountServer) InstallPlugin(ctx context.Context, req syncwire.PluginIn
 				return nil, &server_svc.PluginUIError{Code: 31600}
 			}
 		}
-		payload.Enabled, payload.AutoGrant = !req.Disabled, false
+		payload.Enabled, payload.AutoGrant, payload.ClaimedAt = !req.Disabled, false, req.ClaimedAt
 		payload.AgentSyncIDs, payload.ExcludedAgentSyncIDs, payload.ToolModes = nil, nil, nil
 		payload.Config, payload.Source = nil, req.Source
 		if req.Placement != nil {
 			payload.Placement = *req.Placement
-		}
-	}
-	if payload.Enabled {
-		if conflicts := s.conflicts(req.SyncID, payload.Manifest.UI); len(conflicts) > 0 {
-			return &syncwire.PluginInstallResult{Conflicts: conflicts}, nil
 		}
 	}
 	obj := acct.save(syncwire.KindPlugin, req.SyncID, "", payload)

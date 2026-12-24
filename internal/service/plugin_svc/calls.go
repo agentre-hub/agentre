@@ -147,42 +147,18 @@ func (s *Service) openCallOnDevice(ctx context.Context, fingerprint string, req 
 	return call, nil
 }
 
-// surfacePlugins 按本机的优先次序给出已启用的插件：本地目录插件在前。
-func (s *Service) surfacePlugins(ctx context.Context) ([]*plugin_entity.Plugin, error) {
+func (s *Service) listPlugins(ctx context.Context) ([]*plugin_entity.Plugin, error) {
 	if s.pluginsRepo == nil {
 		return nil, nil
 	}
-	rows, err := s.pluginsRepo.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var local, regular []*plugin_entity.Plugin
-	for _, row := range rows {
-		switch {
-		case row == nil || !row.Enabled:
-		case isDirectoryPlugin(row):
-			local = append(local, row)
-		default:
-			regular = append(regular, row)
-		}
-	}
-	return append(local, regular...), nil
-}
-
-func (s *Service) toSurfacePlugins(rows []*plugin_entity.Plugin) []plugingate.SurfacePlugin {
-	out := make([]plugingate.SurfacePlugin, 0, len(rows))
-	for _, row := range rows {
-		_, ui := s.surfaceUI(row)
-		out = append(out, plugingate.SurfacePlugin{SyncID: row.SyncID, UI: ui})
-	}
-	return out
+	return s.pluginsRepo.List(ctx)
 }
 
 type gateSurfacesAdapter struct{ svc *Service }
 
-func (a *gateSurfacesAdapter) SurfacePlugins(ctx context.Context) ([]plugingate.SurfacePlugin, error) {
-	rows, err := a.svc.surfacePlugins(ctx)
-	return a.svc.toSurfacePlugins(rows), err
+func (a *gateSurfacesAdapter) SurfacePlugins(ctx context.Context) ([]syncwire.PluginUIHolder, error) {
+	rows, err := a.svc.listPlugins(ctx)
+	return a.svc.uiHolders(rows), err
 }
 
 // callStreams 是窗口上打开的调用。

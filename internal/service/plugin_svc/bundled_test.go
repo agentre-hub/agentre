@@ -367,7 +367,7 @@ func TestPreinstall_GivesWayToWhatIsAlreadyThere(t *testing.T) {
 		d.changed.Store(0)
 		d.start(bundledDemo(t, "1.0.0"))
 		require.NotNil(t, d.plugin("demo"))
-		assert.False(t, d.plugin("demo").Enabled)
+		assert.True(t, d.plugin("demo").Enabled)
 		assert.True(t, d.plugin("demo").AutoGrant)
 		assert.NotZero(t, d.changed.Load(), "告诉已经打开的界面多了一个插件")
 		assert.True(t, d.plugin("other").Enabled)

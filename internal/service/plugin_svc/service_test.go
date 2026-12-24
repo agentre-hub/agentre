@@ -164,7 +164,7 @@ func (r *memPluginRepo) UpdateOutsideAccount(_ context.Context, p *plugin_entity
 		delete(r.rows, p.SyncID)
 		return true, nil
 	}
-	row.Enabled, row.LocalOnly, row.DeviceStateJSON = p.Enabled, p.LocalOnly, p.DeviceStateJSON
+	row.LocalOnly, row.DeviceStateJSON = p.LocalOnly, p.DeviceStateJSON
 	return true, nil
 }
 

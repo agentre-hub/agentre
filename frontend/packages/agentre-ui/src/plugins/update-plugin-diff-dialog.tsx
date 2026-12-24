@@ -13,14 +13,12 @@ import {
 } from "../ui/dialog-shell";
 import {
   PluginErrorText,
-  extractClaimConflicts,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
 import { formatPermissionLabel } from "./format";
-import { PluginClaimConflictBox } from "./plugin-ui-summary";
+import { PluginTakeoverBox } from "./plugin-ui-summary";
 import type {
-  PluginClaimConflictView,
   PluginUpdateAvailableView,
   PluginUpdateDiffChange,
   PluginView,
@@ -53,11 +51,6 @@ export function UpdatePluginDiffDialog({
 }: UpdatePluginDiffDialogProps) {
   const { t } = useUiTranslation();
   const [busy, setBusy] = React.useState(false);
-  const [conflicts, setConflicts] = React.useState<PluginClaimConflictView[]>(
-    [],
-  );
-  const [localConflictOverride, setLocalConflictOverride] =
-    React.useState(false);
   const [error, setError] = React.useState<ResolvePluginErrorInput | null>(
     null,
   );
@@ -65,12 +58,6 @@ export function UpdatePluginDiffDialog({
   React.useEffect(() => {
     if (open) setError(null);
   }, [open]);
-
-  React.useEffect(() => {
-    if (!open) return;
-    setConflicts(update.conflicts ?? []);
-    setLocalConflictOverride(false);
-  }, [open, update.conflicts]);
 
   const kindLabel = (kind: PluginUpdateDiffChange["kind"]): string => {
     switch (kind) {
@@ -109,22 +96,11 @@ export function UpdatePluginDiffDialog({
     setBusy(true);
     setError(null);
     try {
-      const updated =
-        conflicts.length > 0
-          ? await port.updatePlugin(syncId, {
-              replaceSyncIds: conflicts.map((c) => c.syncId),
-            })
-          : await port.updatePlugin(syncId);
+      const updated = await port.updatePlugin(syncId);
       onUpdated?.(updated);
       onOpenChange(false);
     } catch (err) {
-      const conflict = extractClaimConflicts(err);
-      if (conflict) {
-        setConflicts(conflict.conflicts);
-        setLocalConflictOverride(Boolean(conflict.localOverride));
-      } else {
-        setError(extractErrorInfo(err));
-      }
+      setError(extractErrorInfo(err));
     } finally {
       setBusy(false);
     }
@@ -202,11 +178,8 @@ export function UpdatePluginDiffDialog({
             </p>
           )}
 
-          {conflicts.length > 0 ? (
-            <PluginClaimConflictBox
-              conflicts={conflicts}
-              localOverride={localConflictOverride}
-            />
+          {update.takeovers ? (
+            <PluginTakeoverBox takeovers={update.takeovers} />
           ) : null}
 
           <p className="text-2xs text-muted-foreground">
@@ -236,9 +209,7 @@ export function UpdatePluginDiffDialog({
           busy={busy}
           onClick={handleConfirm}
         >
-          {conflicts.length > 0
-            ? t("plugins.update.confirmAndReplace")
-            : t("plugins.update.confirm")}
+          {t("plugins.update.confirm")}
         </DialogShellSubmit>
       </DialogShellFooter>
     </DialogShell>

@@ -5,13 +5,6 @@ import { useUiTranslation } from "../i18n";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
-  DialogShell,
-  DialogShellBody,
-  DialogShellFooter,
-  DialogShellHeader,
-  DialogShellSubmit,
-} from "../ui/dialog-shell";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -25,7 +18,6 @@ import { Switch } from "../ui/switch";
 import { PageHeaderFrame, usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   PluginErrorText,
-  extractClaimConflicts,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
@@ -38,7 +30,6 @@ import { PluginLogDialog } from "./plugin-log-dialog";
 import { PluginSecretDialog } from "./plugin-secret-dialog";
 import { PluginSetupTab } from "./plugin-setup-tab";
 import { PluginToolsTab } from "./plugin-tools-tab";
-import { PluginClaimConflictBox } from "./plugin-ui-summary";
 import { UninstallPluginDialog } from "./uninstall-plugin-dialog";
 import { UpdatePluginDiffDialog } from "./update-plugin-diff-dialog";
 import {
@@ -48,7 +39,6 @@ import {
   isUIOnlyPlugin,
   lacksAgentAccess,
   type PluginAgentOption,
-  type PluginClaimConflictView,
   type PluginDeviceOption,
   type PluginView,
   type PluginsPort,
@@ -96,13 +86,6 @@ export function PluginDetail({
   const [toggling, setToggling] = React.useState(false);
   const [headerError, setHeaderError] =
     React.useState<ResolvePluginErrorInput | null>(null);
-  const [enableConflict, setEnableConflict] = React.useState<{
-    conflicts: PluginClaimConflictView[];
-    localOverride?: boolean;
-  } | null>(null);
-  const [confirmingReplace, setConfirmingReplace] = React.useState(false);
-  const [replaceError, setReplaceError] =
-    React.useState<ResolvePluginErrorInput | null>(null);
 
   const [secretState, setSecretState] = React.useState<{
     open: boolean;
@@ -121,8 +104,6 @@ export function PluginDetail({
   React.useEffect(() => {
     setTab("setup");
     setHeaderError(null);
-    setEnableConflict(null);
-    setReplaceError(null);
   }, [plugin.syncId]);
 
   const effectiveTab: DetailTab =
@@ -158,42 +139,9 @@ export function PluginDetail({
           : t("plugins.announcements.disabled", { name: plugin.name }),
       );
     } catch (err) {
-      const conflict = enabled ? extractClaimConflicts(err) : null;
-      if (conflict) {
-        setEnableConflict(conflict);
-        setReplaceError(null);
-      } else {
-        setHeaderError(extractErrorInfo(err));
-      }
+      setHeaderError(extractErrorInfo(err));
     } finally {
       setToggling(false);
-    }
-  };
-
-  const handleConfirmEnableReplace = async () => {
-    if (!enableConflict || confirmingReplace) return;
-    setConfirmingReplace(true);
-    setReplaceError(null);
-    try {
-      const updated = await port.patchPlugin(plugin.syncId, {
-        enabled: true,
-        replaceSyncIds: enableConflict.conflicts.map((c) => c.syncId),
-      });
-      setEnableConflict(null);
-      onPluginChanged(
-        updated,
-        t("plugins.announcements.enabled", { name: plugin.name }),
-      );
-      onReload();
-    } catch (err) {
-      const nextConflict = extractClaimConflicts(err);
-      if (nextConflict) {
-        setEnableConflict(nextConflict);
-      } else {
-        setReplaceError(extractErrorInfo(err));
-      }
-    } finally {
-      setConfirmingReplace(false);
     }
   };
 
@@ -494,61 +442,6 @@ export function PluginDetail({
         port={port}
         onUninstalled={onUninstalled}
       />
-
-      {enableConflict ? (
-        <DialogShell
-          open
-          onOpenChange={(open) => {
-            if (!open && !confirmingReplace) {
-              setEnableConflict(null);
-              setReplaceError(null);
-            }
-          }}
-          size="sm"
-          busy={confirmingReplace}
-        >
-          <DialogShellHeader
-            title={t("plugins.conflict.enableTitle", { name: plugin.name })}
-            onClose={() => setEnableConflict(null)}
-            busy={confirmingReplace}
-          />
-          <DialogShellBody>
-            <div className="flex flex-col gap-3">
-              <PluginClaimConflictBox
-                conflicts={enableConflict.conflicts}
-                localOverride={enableConflict.localOverride}
-              />
-              {replaceError ? (
-                <div role="alert" className="text-destructive-text">
-                  <PluginErrorText
-                    code={replaceError.code}
-                    raw={replaceError.raw}
-                  />
-                </div>
-              ) : null}
-            </div>
-          </DialogShellBody>
-          <DialogShellFooter>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={confirmingReplace}
-              onClick={() => setEnableConflict(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <DialogShellSubmit
-              type="button"
-              size="sm"
-              busy={confirmingReplace}
-              onClick={() => void handleConfirmEnableReplace()}
-            >
-              {t("plugins.actions.enableAndReplace")}
-            </DialogShellSubmit>
-          </DialogShellFooter>
-        </DialogShell>
-      ) : null}
     </div>
   );
   return (

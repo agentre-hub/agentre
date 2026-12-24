@@ -33,7 +33,7 @@ func (s *Service) requirePlugin(ctx context.Context, syncID string) (*plugin_ent
 // PatchPlugin 更新插件的启停、非密钥配置、放置、工具档位、agent 授权或事件/回调配置。
 func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error) {
 	if patch.Enabled != nil && *patch.Enabled {
-		enabled, err := s.enableForAccount(ctx, syncID, patch.ReplaceSyncIDs)
+		enabled, err := s.enableForAccount(ctx, syncID)
 		if err != nil {
 			return nil, err
 		}
@@ -53,34 +53,20 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	}
 	manifest, _ := row.GetManifest()
 	contextChanged := false
-	enabling := patch.Enabled != nil && *patch.Enabled && !row.Enabled
-	var occupants []*plugin_entity.Plugin
-	if enabling {
-		conflicts, occs, cerr := s.findClaimConflicts(ctx, row.SyncID, row.Key, manifest.UI)
-		if cerr != nil {
+	if patch.Enabled != nil && *patch.Enabled {
+		screen, err := s.loadUIScreen(ctx)
+		if err != nil {
 			s.rowMu.Unlock()
-			return nil, cerr
+			return nil, err
 		}
-		if !allConflictsConfirmed(conflicts, patch.ReplaceSyncIDs) {
-			s.rowMu.Unlock()
-			return nil, &ClaimConflictError{
-				Conflicts:     conflicts,
-				LocalOverride: isLocalDirectoryOverride(isDirectoryPlugin(row), occs),
-			}
+		if !row.Enabled || len(screen.shownByOthers(row)) > 0 {
+			row.ClaimedAt = screen.nextClaimedAt()
 		}
-		occupants = occs
 	}
 
 	if patch.Enabled != nil {
 		row.Enabled = *patch.Enabled
 		contextChanged = true
-		// 启停由用户自己决定之后，因谁停用的就不再成立。
-		state, _ := row.GetDeviceState()
-		state.HeldBy = nil
-		if err := row.SetDeviceState(state); err != nil {
-			s.rowMu.Unlock()
-			return nil, err
-		}
 	}
 	if patch.Config != nil {
 		if err := row.SetConfig(patch.Config); err != nil {
@@ -165,32 +151,12 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 		s.rowMu.Unlock()
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
-	var disabledOccupants []*plugin_entity.Plugin
-	isDir := isDirectoryPlugin(row)
-	if err := s.tx.RunInTx(ctx, func(txCtx context.Context) error {
-		for _, occ := range occupants {
-			if isDir && !isDirectoryPlugin(occ) {
-				continue
-			}
-			occ.Enabled = false
-			if err := s.pluginsRepo.Update(txCtx, occ); err != nil {
-				return err
-			}
-			disabledOccupants = append(disabledOccupants, occ)
-		}
-		return s.pluginsRepo.Update(txCtx, row)
-	}); err != nil {
-		s.rowMu.Unlock()
+	err = s.pluginsRepo.Update(ctx, row)
+	s.rowMu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	s.rowMu.Unlock()
 
-	for _, occ := range disabledOccupants {
-		if !occ.LocalOnly {
-			s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, occ.ID, occ.SyncMeta)
-		}
-		s.notifyPluginReadyOrChanged(occ.SyncID, false)
-	}
 	if !row.LocalOnly {
 		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
 	}
@@ -204,18 +170,24 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	return s.buildPluginView(ctx, row), nil
 }
 
-// enableForAccount 在插件停用着、又归账号管理时经 server 启用它，返回启用后的行；不归它管时
-// 返回 nil，由调用方在本机启用。
-func (s *Service) enableForAccount(ctx context.Context, syncID string, replaceSyncIDs []string) (*plugin_entity.Plugin, error) {
+// enableForAccount 在插件停用着、或有内容由别的插件显示、又归账号管理时经 server 启用它，返回启用后的
+// 行；不归它管时返回 nil，由调用方在本机启用。
+func (s *Service) enableForAccount(ctx context.Context, syncID string) (*plugin_entity.Plugin, error) {
 	row, err := s.requirePlugin(ctx, syncID)
-	if err != nil || row.Enabled {
+	if err != nil {
 		return nil, err
+	}
+	if row.Enabled {
+		screen, err := s.loadUIScreen(ctx)
+		if err != nil || len(screen.shownByOthers(row)) == 0 {
+			return nil, err
+		}
 	}
 	accountID, err := s.rowAccount(ctx, row, row.HasUI())
 	if err != nil || accountID == 0 {
 		return nil, err
 	}
-	return s.enableOnServer(ctx, accountID, row, replaceSyncIDs)
+	return s.enableOnServer(ctx, accountID, row)
 }
 
 // persistToolModeAlways 把单个工具档位持久化为 allow（「以后都允许」）并同步。
@@ -266,12 +238,13 @@ func (s *Service) ListPlugins(ctx context.Context) ([]PluginView, error) {
 		return nil, err
 	}
 	snap := s.loadDeviceSnapshot(ctx)
+	screen := s.uiScreenOf(rows)
 	out := make([]PluginView, 0, len(rows))
 	for _, row := range rows {
 		if row == nil {
 			continue
 		}
-		out = append(out, *s.buildPluginViewWithSnapshot(ctx, row, &snap))
+		out = append(out, *s.buildPluginViewWithSnapshot(ctx, row, screen, &snap))
 	}
 	return out, nil
 }
@@ -476,10 +449,16 @@ func backendSupportsPlugins(backendType string) bool {
 }
 
 func (s *Service) buildPluginView(ctx context.Context, row *plugin_entity.Plugin) *PluginView {
-	return s.buildPluginViewWithSnapshot(ctx, row, nil)
+	screen, err := s.loadUIScreen(ctx)
+	if err != nil {
+		screen = s.uiScreenOf(nil)
+	}
+	return s.buildPluginViewWithSnapshot(ctx, row, screen, nil)
 }
 
-func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_entity.Plugin, snap *deviceSnapshot) *PluginView {
+func (s *Service) buildPluginViewWithSnapshot(
+	ctx context.Context, row *plugin_entity.Plugin, screen *uiScreen, snap *deviceSnapshot,
+) *PluginView {
 	src, _ := row.GetSource()
 	manifest, _ := row.GetManifest()
 	cfg, _ := row.GetConfig()
@@ -523,10 +502,6 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 			deviceOnlyReason = state.RefusedReason
 		}
 	}
-	var heldBy []string
-	if !row.Enabled {
-		heldBy = state.HeldBy
-	}
 
 	return &PluginView{
 		SyncID:           row.SyncID,
@@ -538,7 +513,7 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 		Enabled:          row.Enabled,
 		LocalOnly:        row.LocalOnly,
 		DeviceOnlyReason: deviceOnlyReason,
-		HeldBy:           heldBy,
+		ShownByOthers:    screen.shownByOthers(row),
 		Source: PluginOriginView{
 			Type:         src.Type,
 			URL:          src.URL,

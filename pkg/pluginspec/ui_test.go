@@ -161,7 +161,7 @@ func TestParsePlugin_GivenAnInvalidUISection_ThenNamesTheOffendingItem(t *testin
 		{"unknown action", map[string]any{"actions": []string{"message", "teleport"}}, ErrInvalidField, ".actions[1]", "teleport"},
 		{"domain with a wildcard", map[string]any{"domains": []string{"ok.example.com", "*.example.com"}}, ErrInvalidField, ".domains[1]", "*.example.com"},
 		{"plain http domain", map[string]any{"domains": []string{"http://example.com"}}, ErrInvalidField, ".domains[0]", "http://example.com"},
-		{"unknown skill", map[string]any{"requiredBySkills": []string{"draw"}}, ErrInvalidField, ".requiredBySkills[0]", "draw"},
+		{"unknown skill", map[string]any{"claims": []map[string]any{{"placement": "tag", "name": "quill", "requiredBySkills": []string{"draw"}}}}, ErrInvalidField, ".claims[0].requiredBySkills[0]", "draw"},
 		{"plugin call without a server", map[string]any{"actions": []string{"call"}}, ErrInvalidCapability, ".actions", "call"},
 	}
 	for _, c := range cases {
@@ -299,17 +299,29 @@ func TestParsePlugin_GivenAServer_ThenTheUIMayCallThePlugin(t *testing.T) {
 	}
 }
 
-func TestParsePlugin_GivenSkillsThatNeedTheUI_ThenOnlyThoseAreMarked(t *testing.T) {
-	dir := writeUIPlugin(t, uiJSON(t, map[string]any{"requiredBySkills": []string{"draw"}}))
-	writeTestFile(t, dir, "skills/draw/SKILL.md", "---\ndescription: Draw\n---\n")
-	writeTestFile(t, dir, "skills/count/SKILL.md", "---\ndescription: Count\n---\n")
-	p, _ := mustParseUI(t, dir)
-	want := []SkillRef{
-		{Name: "count", Description: "Count", Path: "skills/count/SKILL.md"},
-		{Name: "draw", Description: "Draw", Path: "skills/draw/SKILL.md", RequiresUI: true},
+// 技能写在它要用的那一项接管上；不认识的位置也算，那一项永远不会由这个插件显示。
+func TestParsePlugin_GivenSkillsThatTeachAClaim_ThenEachIsTiedToItsClaims(t *testing.T) {
+	dir := writeUIPlugin(t, uiJSON(t, map[string]any{"claims": []map[string]any{
+		{"placement": "tag", "name": "quill", "requiredBySkills": []string{"draw", "both"}},
+		{"placement": "fence", "name": "SketchLang", "requiredBySkills": []string{"both"}},
+		{"placement": "sidebar", "requiredBySkills": []string{"side", "not-here"}},
+		{"placement": "panel", "requiredBySkills": 3},
+	}}))
+	for _, name := range []string{"both", "count", "draw", "side"} {
+		writeTestFile(t, dir, "skills/"+name+"/SKILL.md", "---\ndescription: D\n---\n")
 	}
-	if !reflect.DeepEqual(p.Skills, want) {
-		t.Fatalf("unexpected skills %+v", p.Skills)
+	p, _ := mustParseUI(t, dir)
+	quill := syncwire.PluginUIClaim{Placement: "tag", Name: "quill"}
+	sketch := syncwire.PluginUIClaim{Placement: "fence", Name: "sketchlang"}
+	want := map[string][]syncwire.PluginUIClaim{
+		"both": {quill, sketch}, "count": nil, "draw": {quill}, "side": {{Placement: "sidebar"}},
+	}
+	got := map[string][]syncwire.PluginUIClaim{}
+	for _, sk := range p.Skills {
+		got[sk.Name] = sk.RequiresClaims
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected skills %+v", got)
 	}
 }
 

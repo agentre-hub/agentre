@@ -26,13 +26,6 @@ func pluginError(err error) error {
 			return fmt.Errorf("%s%s %s", PluginErrorPrefix, plugin_svc.ReasonUpdateConfirmRequired, string(raw))
 		}
 	}
-	var conflictErr *plugin_svc.ClaimConflictError
-	if errors.As(err, &conflictErr) {
-		raw, merr := json.Marshal(conflictErr)
-		if merr == nil {
-			return fmt.Errorf("%s%s %s", PluginErrorPrefix, plugin_svc.ReasonClaimConflict, string(raw))
-		}
-	}
 	if coded := codedError(err); coded != err {
 		return coded
 	}
@@ -153,13 +146,13 @@ func (a *App) PreviewPluginUpdate(syncID string) (*plugin_svc.PluginUpdatePrevie
 	return out, pluginError(err)
 }
 
-// UpdatePlugin 更新插件到最新版本（有权限/能力差异时需传入 confirmToken；撞上接管内容时传入 replaceSyncIDs）。
-func (a *App) UpdatePlugin(syncID, confirmToken string, replaceSyncIDs []string) (*plugin_svc.PluginView, error) {
+// UpdatePlugin 更新插件到最新版本（有权限/能力差异时需传入 confirmToken）。
+func (a *App) UpdatePlugin(syncID, confirmToken string) (*plugin_svc.PluginView, error) {
 	svc, err := requirePluginSvc()
 	if err != nil {
 		return nil, err
 	}
-	out, err := svc.UpdatePlugin(a.pluginContext(), syncID, confirmToken, replaceSyncIDs...)
+	out, err := svc.UpdatePlugin(a.pluginContext(), syncID, confirmToken)
 	return out, pluginError(err)
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 type restartGateHost struct {
@@ -256,8 +257,8 @@ func TestBuildRunRequest_PluginSkillsPromptPlacementAndOrigin(t *testing.T) {
 				},
 				skills: map[string][]pluginhost.Skill{
 					"plg-vis": {
-						{Name: "ui-only", Description: "Needs UI", RequiresUI: true},
-						{Name: "plain", Description: "Text only", RequiresUI: false},
+						{Name: "ui-only", Description: "Needs UI", RequiresClaims: []syncwire.PluginUIClaim{{Placement: syncwire.PluginUIPlacementTag, Name: "quill"}}},
+						{Name: "plain", Description: "Text only"},
 					},
 				},
 				skillText: map[string]string{

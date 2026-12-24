@@ -18,14 +18,12 @@ import {
 } from "../ui/select";
 import {
   PluginErrorText,
-  extractClaimConflicts,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "../plugins/error-text";
 import { PluginConfirmDetails } from "../plugins/plugin-confirm-details";
 import type {
   MarketCatalogItemView,
-  PluginClaimConflictView,
   PluginDeviceOption,
   PluginsPort,
 } from "../plugins/types";
@@ -54,11 +52,6 @@ export function MarketInstallConfirmDialog({
 }: MarketInstallConfirmDialogProps) {
   const { t } = useUiTranslation();
   const [deviceFingerprint, setDeviceFingerprint] = React.useState("");
-  const [conflicts, setConflicts] = React.useState<PluginClaimConflictView[]>(
-    [],
-  );
-  const [localConflictOverride, setLocalConflictOverride] =
-    React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<ResolvePluginErrorInput | null>(
     null,
@@ -82,14 +75,12 @@ export function MarketInstallConfirmDialog({
   React.useEffect(() => {
     if (!open) return;
     setError(null);
-    setConflicts(item?.conflicts ?? []);
-    setLocalConflictOverride(false);
     setDeviceFingerprint(
       onlineDevices.find((d) => d.isCurrent)?.fingerprint ??
         onlineDevices[0]?.fingerprint ??
         "",
     );
-  }, [open, onlineDevices, item]);
+  }, [open, onlineDevices]);
 
   if (!item) return null;
 
@@ -100,23 +91,14 @@ export function MarketInstallConfirmDialog({
     setBusy(true);
     setError(null);
     try {
-      const replaceSyncIds =
-        conflicts.length > 0 ? conflicts.map((c) => c.syncId) : undefined;
       const result = await port.installFromMarket({
         item,
         deviceFingerprint: requiresDevice ? deviceFingerprint : undefined,
-        ...(replaceSyncIds ? { replaceSyncIds } : {}),
       });
       onInstalled?.(result);
       onOpenChange(false);
     } catch (err) {
-      const conflict = extractClaimConflicts(err);
-      if (conflict) {
-        setConflicts(conflict.conflicts);
-        setLocalConflictOverride(Boolean(conflict.localOverride));
-      } else {
-        setError(extractErrorInfo(err));
-      }
+      setError(extractErrorInfo(err));
     } finally {
       setBusy(false);
     }
@@ -146,8 +128,7 @@ export function MarketInstallConfirmDialog({
             domains={item.domains}
             callbacks={item.callbacks}
             ui={item.ui}
-            conflicts={conflicts}
-            localConflictOverride={localConflictOverride}
+            takeovers={item.takeovers}
           />
 
           {requiresDevice ? (
@@ -213,9 +194,7 @@ export function MarketInstallConfirmDialog({
           disabled={!canInstall}
           onClick={handleInstall}
         >
-          {conflicts.length > 0
-            ? t("plugins.actions.installAndReplace")
-            : t("plugins.actions.install")}
+          {t("plugins.actions.install")}
         </DialogShellSubmit>
       </DialogShellFooter>
     </DialogShell>

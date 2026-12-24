@@ -130,8 +130,8 @@ type SkillRef struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Path        string `json:"path"`
-	// RequiresUI 表示这个技能依赖插件界面，不能在没有界面显示的会话里提供。
-	RequiresUI bool `json:"requiresUI,omitempty"`
+	// RequiresClaims 是这个技能教 agent 写的内容。其中有一项不由本插件显示时，不能提供它。
+	RequiresClaims []syncwire.PluginUIClaim `json:"requiresClaims,omitempty"`
 }
 
 // Plugin 是解析并校验完成的插件目录表示。

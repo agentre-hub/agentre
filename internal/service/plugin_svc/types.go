@@ -83,10 +83,13 @@ type PluginManifestUIView struct {
 	UnsupportedPlacements []string            `json:"unsupportedPlacements,omitempty"`
 }
 
-type PluginClaimConflictView struct {
+// PluginTakeoverView 是由插件 Name 显示的几项内容。
+type PluginTakeoverView struct {
 	SyncID string              `json:"syncId"`
 	Name   string              `json:"name"`
 	Claims []PluginUIClaimView `json:"claims"`
+	// LocalOnly 表示它装自这台设备上的目录，因此在这台设备上总是优先于让出内容的那个插件。
+	LocalOnly bool `json:"localOnly,omitempty"`
 }
 
 type PluginSurfaceView struct {
@@ -196,11 +199,11 @@ type PluginUpdateDiffChange struct {
 }
 
 type PluginUpdateAvailableView struct {
-	Version      string                    `json:"version"`
-	Commit       string                    `json:"commit,omitempty"`
-	ConfirmToken string                    `json:"confirmToken,omitempty"`
-	Changes      []PluginUpdateDiffChange  `json:"changes"`
-	Conflicts    []PluginClaimConflictView `json:"conflicts,omitempty"`
+	Version      string                   `json:"version"`
+	Commit       string                   `json:"commit,omitempty"`
+	ConfirmToken string                   `json:"confirmToken,omitempty"`
+	Changes      []PluginUpdateDiffChange `json:"changes"`
+	Takeovers    []PluginTakeoverView     `json:"takeovers,omitempty"`
 }
 
 type PluginView struct {
@@ -214,8 +217,8 @@ type PluginView struct {
 	LocalOnly   bool   `json:"localOnly,omitempty"`
 	// DeviceOnlyReason 是账号 server 装不了它、因而只在这台设备上使用的原因码；可以重试。
 	DeviceOnlyReason string `json:"deviceOnlyReason,omitempty"`
-	// HeldBy 是接管着同样内容、使它停用的插件的名字。
-	HeldBy               []string                   `json:"heldBy,omitempty"`
+	// ShownByOthers 是它启用着、但此刻由别的插件显示的内容。
+	ShownByOthers        []PluginTakeoverView       `json:"shownByOthers,omitempty"`
 	Source               PluginOriginView           `json:"source"`
 	Manifest             PluginManifestView         `json:"manifest"`
 	Config               map[string]string          `json:"config"`
@@ -290,7 +293,7 @@ type MarketCatalogItemView struct {
 	InstalledVersion   string                     `json:"installedVersion,omitempty"`
 	UpdateAvailable    *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
 	UI                 *PluginManifestUIView      `json:"ui,omitempty"`
-	Conflicts          []PluginClaimConflictView  `json:"conflicts,omitempty"`
+	Takeovers          []PluginTakeoverView       `json:"takeovers,omitempty"`
 	SourceSpec         PluginOriginView           `json:"sourceSpec"`
 }
 
@@ -312,10 +315,9 @@ type AddPluginInput struct {
 	Env     map[string]string `json:"env,omitempty"`
 	Ref     string            `json:"ref,omitempty"`
 	// Commit 是预览时看到的提交；给出时装的就是它，不再取 Ref 的最新。
-	Commit         string               `json:"commit,omitempty"`
-	Path           string               `json:"path,omitempty"`
-	Placement      *PluginPlacementView `json:"placement,omitempty"`
-	ReplaceSyncIDs []string             `json:"replaceSyncIds,omitempty"`
+	Commit    string               `json:"commit,omitempty"`
+	Path      string               `json:"path,omitempty"`
+	Placement *PluginPlacementView `json:"placement,omitempty"`
 }
 
 type InspectPluginSourceInput struct {
@@ -326,30 +328,29 @@ type InspectPluginSourceInput struct {
 }
 
 type PluginInspectPreview struct {
-	Key               string                    `json:"key"`
-	Name              string                    `json:"name"`
-	Version           string                    `json:"version"`
-	Commit            string                    `json:"commit,omitempty"`
-	Description       string                    `json:"description,omitempty"`
-	Publisher         string                    `json:"publisher,omitempty"`
-	Official          bool                      `json:"official,omitempty"`
-	RunsSummary       string                    `json:"runsSummary,omitempty"`
-	RunsSubprocess    bool                      `json:"runsSubprocess,omitempty"`
-	NeedsConfig       []string                  `json:"needsConfig"`
-	Permissions       []string                  `json:"permissions"`
-	Domains           []string                  `json:"domains,omitempty"`
-	Callbacks         []string                  `json:"callbacks,omitempty"`
-	Events            []string                  `json:"events,omitempty"`
-	PlacementRequired string                    `json:"placementRequired,omitempty"`
-	UI                *PluginManifestUIView     `json:"ui,omitempty"`
-	Conflicts         []PluginClaimConflictView `json:"conflicts,omitempty"`
-	Source            PluginOriginView          `json:"source"`
+	Key               string                `json:"key"`
+	Name              string                `json:"name"`
+	Version           string                `json:"version"`
+	Commit            string                `json:"commit,omitempty"`
+	Description       string                `json:"description,omitempty"`
+	Publisher         string                `json:"publisher,omitempty"`
+	Official          bool                  `json:"official,omitempty"`
+	RunsSummary       string                `json:"runsSummary,omitempty"`
+	RunsSubprocess    bool                  `json:"runsSubprocess,omitempty"`
+	NeedsConfig       []string              `json:"needsConfig"`
+	Permissions       []string              `json:"permissions"`
+	Domains           []string              `json:"domains,omitempty"`
+	Callbacks         []string              `json:"callbacks,omitempty"`
+	Events            []string              `json:"events,omitempty"`
+	PlacementRequired string                `json:"placementRequired,omitempty"`
+	UI                *PluginManifestUIView `json:"ui,omitempty"`
+	Takeovers         []PluginTakeoverView  `json:"takeovers,omitempty"`
+	Source            PluginOriginView      `json:"source"`
 }
 
 type InstallMarketInput struct {
 	Item              MarketCatalogItemView `json:"item"`
 	DeviceFingerprint string                `json:"deviceFingerprint,omitempty"`
-	ReplaceSyncIDs    []string              `json:"replaceSyncIds,omitempty"`
 }
 
 type InstallMarketResult struct {
@@ -358,12 +359,12 @@ type InstallMarketResult struct {
 }
 
 type PluginUpdatePreview struct {
-	HasUpdate    bool                      `json:"hasUpdate"`
-	Version      string                    `json:"version,omitempty"`
-	Commit       string                    `json:"commit,omitempty"`
-	ConfirmToken string                    `json:"confirmToken,omitempty"`
-	Changes      []PluginUpdateDiffChange  `json:"changes,omitempty"`
-	Conflicts    []PluginClaimConflictView `json:"conflicts,omitempty"`
+	HasUpdate    bool                     `json:"hasUpdate"`
+	Version      string                   `json:"version,omitempty"`
+	Commit       string                   `json:"commit,omitempty"`
+	ConfirmToken string                   `json:"confirmToken,omitempty"`
+	Changes      []PluginUpdateDiffChange `json:"changes,omitempty"`
+	Takeovers    []PluginTakeoverView     `json:"takeovers,omitempty"`
 }
 
 type PluginPatchInput struct {
@@ -375,7 +376,6 @@ type PluginPatchInput struct {
 	AutoGrant            *bool                `json:"autoGrant,omitempty"`
 	ExcludedAgentSyncIDs *[]string            `json:"excludedAgentSyncIds,omitempty"`
 	Link                 *PluginLinkView      `json:"link,omitempty"`
-	ReplaceSyncIDs       []string             `json:"replaceSyncIds,omitempty"`
 }
 
 // changesSettings 报告补丁里除启停之外有没有要改的设置。
@@ -570,7 +570,7 @@ type PluginSvc interface {
 	AddPlugin(ctx context.Context, req AddPluginInput) (*PluginView, error)
 	InstallFromMarket(ctx context.Context, req InstallMarketInput) (*InstallMarketResult, error)
 	PreviewUpdate(ctx context.Context, syncID string) (*PluginUpdatePreview, error)
-	UpdatePlugin(ctx context.Context, syncID, confirmToken string, replaceSyncIDs ...string) (*PluginView, error)
+	UpdatePlugin(ctx context.Context, syncID, confirmToken string) (*PluginView, error)
 	UninstallPlugin(ctx context.Context, syncID string) error
 	RetryAccountInstall(ctx context.Context, syncID string) (*PluginView, error)
 	PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error)

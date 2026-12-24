@@ -4,7 +4,6 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { TOUCH_HIT_AREA, useTouch } from "../ui/touch";
-import type { PluginClaimConflictView } from "./types";
 
 export const PLUGIN_ERROR_CODES = [
   "needs_config",
@@ -39,7 +38,6 @@ export const PLUGIN_ERROR_CODES = [
   "catalog_fetch_failed",
   "catalog_invalid_source",
   "update_confirm_required",
-  "claim_conflict",
   "official_source_protected",
   "device_placement_required",
   "plugin_starting",
@@ -204,40 +202,6 @@ export function extractErrorInfo(error: unknown): ResolvePluginErrorInput {
   return {};
 }
 
-/** 从抛出的冲突错误中提取占用者清单（桌面端与控制台共用约定）。 */
-export function extractClaimConflicts(error: unknown): {
-  conflicts: PluginClaimConflictView[];
-  localOverride?: boolean;
-} | null {
-  if (!error || typeof error !== "object") return null;
-  const obj = error as Record<string, unknown>;
-  if (!Array.isArray(obj.conflicts) || obj.conflicts.length === 0) return null;
-  const conflicts: PluginClaimConflictView[] = [];
-  for (const item of obj.conflicts) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    if (typeof rec.syncId !== "string" || typeof rec.name !== "string")
-      continue;
-    const claims = Array.isArray(rec.claims)
-      ? rec.claims
-          .filter(
-            (c): c is { placement: string; name: string } =>
-              Boolean(c) &&
-              typeof c === "object" &&
-              typeof (c as Record<string, unknown>).placement === "string" &&
-              typeof (c as Record<string, unknown>).name === "string",
-          )
-          .map((c) => ({ placement: c.placement, name: c.name }))
-      : [];
-    conflicts.push({ syncId: rec.syncId, name: rec.name, claims });
-  }
-  if (conflicts.length === 0) return null;
-  return {
-    conflicts,
-    localOverride: obj.localOverride === true ? true : undefined,
-  };
-}
-
 export type PluginErrorSubject = "plugin" | "app";
 
 export type PluginErrorTranslate = (
@@ -350,8 +314,6 @@ export function formatPluginErrorText(
       return t("plugins.error.catalogInvalidSource");
     case "update_confirm_required":
       return t("plugins.error.updateConfirmRequired");
-    case "claim_conflict":
-      return isApp ? t("apps.error.failed") : t("plugins.error.claimConflict");
     case "official_source_protected":
       return t("plugins.error.officialSourceProtected");
     case "device_placement_required":

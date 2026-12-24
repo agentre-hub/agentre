@@ -336,7 +336,7 @@ func (r *callRecord) log(ctx context.Context, outcome CallCode, cause error) {
 		zap.String("outcome", string(outcome)),
 	}
 	if r.Surface != nil {
-		fields = append(fields, zap.String("surface", SurfaceClaimKey(r.Surface.Claim)))
+		fields = append(fields, zap.String("surface", r.Surface.Claim.Placement+":"+r.Surface.Claim.Name))
 	}
 	if cause != nil {
 		fields = append(fields, zap.Error(cause))

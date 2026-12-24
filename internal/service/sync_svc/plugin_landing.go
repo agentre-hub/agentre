@@ -43,7 +43,7 @@ func (s *service) landPlugin(ctx context.Context, accountID int64, in *inbound) 
 		}
 		return s.saveInboundMeta(ctx, accountID, in)
 	}
-	merging, err := s.pluginAwaits(ctx, accountID, row)
+	merging, uninstalled, err := s.pluginAwaits(ctx, accountID, row)
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func (s *service) landPlugin(ctx context.Context, accountID int64, in *inbound) 
 	if err := fillPlugin(row, in.SyncID, p); err != nil {
 		return err
 	}
-	if !merging {
+	if !merging && !uninstalled {
 		if err := keepAccountState(row, &local, accountID); err != nil {
 			return err
 		}
@@ -63,8 +63,16 @@ func (s *service) landPlugin(ctx context.Context, accountID int64, in *inbound) 
 		})
 	}
 
-	merged, err := s.mergePlugin(ctx, accountID, row, &local)
-	if err != nil {
+	var merged pluginMerge
+	if uninstalled {
+		// 本机这一行已经卸载，它的设置不再算数；只看要不要跟着停用。
+		if err := row.SetDeviceState(plugin_entity.DeviceState{}); err != nil {
+			return err
+		}
+		if row.KeepLocalChoice(&local) {
+			merged = mergedChanged
+		}
+	} else if merged, err = s.mergePlugin(ctx, accountID, row, &local); err != nil {
 		return err
 	}
 	if err := s.tx.RunInTx(ctx, func(ctx context.Context) error {
@@ -134,21 +142,21 @@ func findPluginTarget(ctx context.Context, syncID, key string) (row, retired *pl
 	}
 }
 
-// pluginAwaits 报告本机这一行是不是还没进账号、要并进去的界面插件。正从别的账号换过来时，带着这个
-// 账号标识的行只是上次离开时的旧副本，以账号为准：拿它合并会把离开期间取消的授权又加回去。
-func (s *service) pluginAwaits(ctx context.Context, accountID int64, row *plugin_entity.Plugin) (bool, error) {
+// pluginAwaits 报告本机这一行是不是还没进账号、要并进去的界面插件；uninstalled 表示它在进账号之前就被
+// 用户卸载了。正从别的账号换过来时，带着这个账号标识的行只是上次离开时的旧副本，以账号为准：拿它合并
+// 会把离开期间取消的授权又加回去。
+func (s *service) pluginAwaits(ctx context.Context, accountID int64, row *plugin_entity.Plugin) (merging, uninstalled bool, err error) {
 	state, err := row.GetDeviceState()
-	if err != nil {
-		return false, err
+	if err != nil || !row.AwaitsAccount(accountID) {
+		return false, false, err
 	}
-	if !row.AwaitsAccount(accountID) || !row.IsActive() && !state.Withdrawn {
-		return false, nil
+	if row.SyncAccountID != 0 {
+		if arriving, err := s.arrivingAt(ctx, accountID); err != nil || arriving {
+			return false, false, err
+		}
 	}
-	if row.SyncAccountID == 0 {
-		return true, nil
-	}
-	arriving, err := s.arrivingAt(ctx, accountID)
-	return !arriving, err
+	merging = row.IsActive() || state.Withdrawn
+	return merging, !merging, nil
 }
 
 // keepAccountState 是账号自己的插件换到新一版时留下的本机状态。
@@ -160,9 +168,6 @@ func keepAccountState(row, before *plugin_entity.Plugin, accountID int64) error 
 	var state plugin_entity.DeviceState
 	if before.SyncAccountID == accountID {
 		state.CarryFrom = old.CarryFrom
-		if !row.Enabled {
-			state.HeldBy = old.HeldBy
-		}
 	}
 	return row.SetDeviceState(state)
 }
@@ -215,8 +220,11 @@ func (s *service) mergePlugin(ctx context.Context, accountID int64, row, local *
 		return mergedAsIs, err
 	}
 	bound, err := adoptPeople(row, local)
-	if err != nil || !granted && !bound {
+	if err != nil {
 		return mergedAsIs, err
+	}
+	if chosen := row.KeepLocalChoice(local); !granted && !bound && !chosen {
+		return mergedAsIs, nil
 	}
 	return mergedChanged, row.Check()
 }
@@ -230,11 +238,7 @@ func keepLocalSettings(row, local *plugin_entity.Plugin, before plugin_entity.De
 	if err := row.KeepDeclaredConfig(); err != nil {
 		return err
 	}
-	state := plugin_entity.DeviceState{CarryFrom: before.CarryFrom}
-	if !row.Enabled {
-		state.HeldBy = before.HeldBy
-	}
-	if err := row.SetDeviceState(state); err != nil {
+	if err := row.SetDeviceState(plugin_entity.DeviceState{CarryFrom: before.CarryFrom}); err != nil {
 		return err
 	}
 	return row.Check()

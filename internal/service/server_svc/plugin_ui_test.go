@@ -49,12 +49,12 @@ func pluginUIServer(t *testing.T, status int, reply string) (*httptest.Server, *
 }
 
 // Given 已登录，When 预览、安装与启用带界面的插件，
-// Then 请求带账号凭据与同步版本头发到契约里的端点，应答原样交回；撞上的占用者随结果返回而不是错误。
+// Then 请求带账号凭据与同步版本头发到契约里的端点，应答原样交回。
 func TestPluginUIClient_GivenSignedIn_SendsContractRequestsAndReturnsResults(t *testing.T) {
 	ctx := context.Background()
 
 	srv, last := pluginUIServer(t, http.StatusOK,
-		`{"code":0,"msg":"ok","data":{"key":"quill","name":"Quill","version":"1.0.0","source":{"type":"git","url":"https://example.com/q","commit":"c1"},"manifest":{"ui":{"api":1,"entry":{"path":"index.html","sha256":"aa","size":3}}},"conflicts":[{"sync_id":"p-2","name":"Other","claims":[{"placement":"tag","name":"quill"}]}]}}`)
+		`{"code":0,"msg":"ok","data":{"key":"quill","name":"Quill","version":"1.0.0","source":{"type":"git","url":"https://example.com/q","commit":"c1"},"manifest":{"ui":{"api":1,"entry":{"path":"index.html","sha256":"aa","size":3}}},"takeovers":[{"sync_id":"p-2","name":"Other","claims":[{"placement":"tag","name":"quill"}]}]}}`)
 	svc, state, _ := setupIntrospectSvc(t, srv.URL, "tok")
 	state.EXPECT().Get(gomock.Any()).Return(loggedInState(srv.URL), nil).AnyTimes()
 	preview, err := pluginUIClient(t, svc).PreviewPlugin(ctx, syncwire.PluginPreviewRequest{
@@ -62,7 +62,7 @@ func TestPluginUIClient_GivenSignedIn_SendsContractRequestsAndReturnsResults(t *
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "Quill", preview.Name)
-	assert.Equal(t, "p-2", preview.Conflicts[0].SyncID)
+	assert.Equal(t, "p-2", preview.Takeovers[0].SyncID)
 	got := last.Load()
 	assert.Equal(t, http.MethodPost, got.method)
 	assert.Equal(t, syncwire.PathPluginPreview, got.path)
@@ -84,13 +84,12 @@ func TestPluginUIClient_GivenSignedIn_SendsContractRequestsAndReturnsResults(t *
 	assert.Equal(t, syncwire.PathPluginInstall, last.Load().path)
 
 	srv, last = pluginUIServer(t, http.StatusOK,
-		`{"code":0,"msg":"ok","data":{"conflicts":[{"sync_id":"p-2","name":"Other","claims":[]}]}}`)
+		`{"code":0,"msg":"ok","data":{"version":10}}`)
 	svc, state, _ = setupIntrospectSvc(t, srv.URL, "tok")
 	state.EXPECT().Get(gomock.Any()).Return(loggedInState(srv.URL), nil).AnyTimes()
 	enabled, err := pluginUIClient(t, svc).EnablePlugin(ctx, syncwire.PluginEnableRequest{SyncID: "p-1"})
 	require.NoError(t, err)
-	assert.Zero(t, enabled.Version)
-	assert.Equal(t, "Other", enabled.Conflicts[0].Name)
+	assert.Equal(t, int64(10), enabled.Version)
 	assert.Equal(t, syncwire.PathPluginEnable, last.Load().path)
 }
 

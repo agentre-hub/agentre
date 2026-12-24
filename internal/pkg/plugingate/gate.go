@@ -472,7 +472,7 @@ func (g *Gate) initSessionSnapshot(ctx context.Context, st *sessionState, sess S
 		if skillsEnabled && !isRemote && g.host != nil {
 			rawSkills := g.host.Skills(grant.SyncID)
 			for _, sk := range rawSkills {
-				if sk.RequiresUI && !g.showsPluginUI(ctx, sess, grant.SyncID) {
+				if !g.showsWhatSkillTeaches(ctx, sess, grant.SyncID, sk) {
 					continue
 				}
 				skills = append(skills, sk)

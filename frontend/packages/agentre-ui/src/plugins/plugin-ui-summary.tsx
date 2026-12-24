@@ -1,9 +1,11 @@
 import * as React from "react";
+import { Loader2 } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import { Button } from "../ui/button";
 import type {
-  PluginClaimConflictView,
   PluginManifestUIView,
+  PluginTakeoverView,
   PluginUIClaimView,
 } from "./types";
 
@@ -33,11 +35,21 @@ export interface PluginUISummaryListProps {
   ui: PluginManifestUIView;
   /** `"setup"` 用于插件页「设置」页签；`"confirm"` 用于安装确认弹窗。 */
   variant: "setup" | "confirm";
+  /** 此刻由别的插件显示的内容；在对应的那一项旁写明是哪个。 */
+  shownByOthers?: readonly PluginTakeoverView[];
+  /** 让这些内容全部改由本插件显示。 */
+  onShowHere?: () => Promise<void>;
 }
 
 /** 列出界面插件接管的内容、是否直接发消息、可访问网站、不支持的位置及版本升级提示。 */
-export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
+export function PluginUISummaryList({
+  ui,
+  variant,
+  shownByOthers,
+  onShowHere,
+}: PluginUISummaryListProps) {
   const { t } = useUiTranslation();
+  const [showing, setShowing] = React.useState(false);
   const claims = ui.claims ?? [];
   const unsupported = ui.unsupportedPlacements ?? [];
   const sendsMessage = Boolean(ui.actions?.includes("message"));
@@ -50,19 +62,56 @@ export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
   const fenceKey =
     variant === "confirm" ? "plugins.confirm.uiFence" : "plugins.ui.claimFence";
 
+  // 装自本机目录的总是优先，点了也不会改由本插件显示。
+  const canShowHere =
+    onShowHere && shownByOthers?.some((other) => !other.localOnly);
+
+  const showHere = async () => {
+    if (!onShowHere || showing) return;
+    setShowing(true);
+    try {
+      await onShowHere();
+    } finally {
+      setShowing(false);
+    }
+  };
+
+  const claimItem = (key: string, claim: PluginUIClaimView, text: string) => {
+    const label = renderWithCode(text, formatClaimDisplay(claim));
+    const holder = shownByOthers?.find((other) =>
+      other.claims.some(
+        (c) => c.placement === claim.placement && c.name === claim.name,
+      ),
+    );
+    if (!holder) return <li key={key}>{label}</li>;
+    return (
+      <li key={key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 break-words">{label}</span>
+        <span className="min-w-0 break-words text-muted-foreground">
+          {t(
+            holder.localOnly
+              ? "plugins.ui.shownByLocal"
+              : "plugins.ui.shownByOther",
+            { name: holder.name },
+          )}
+        </span>
+      </li>
+    );
+  };
+
   const items: React.ReactNode[] = [];
   for (const claim of claims) {
     if (claim.placement === "tag") {
       items.push(
-        <li key={`tag:${claim.name}`}>
-          {renderWithCode(t(tagKey, { name: CODE_TOKEN }), `<${claim.name}>`)}
-        </li>,
+        claimItem(`tag:${claim.name}`, claim, t(tagKey, { name: CODE_TOKEN })),
       );
     } else if (claim.placement === "fence") {
       items.push(
-        <li key={`fence:${claim.name}`}>
-          {renderWithCode(t(fenceKey, { name: CODE_TOKEN }), claim.name)}
-        </li>,
+        claimItem(
+          `fence:${claim.name}`,
+          claim,
+          t(fenceKey, { name: CODE_TOKEN }),
+        ),
       );
     }
   }
@@ -114,50 +163,62 @@ export function PluginUISummaryList({ ui, variant }: PluginUISummaryListProps) {
           {items}
         </ul>
       ) : null}
+      {canShowHere ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="self-start"
+          disabled={showing}
+          onClick={() => void showHere()}
+        >
+          {showing ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : null}
+          {t("plugins.ui.showHere")}
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-export interface PluginClaimConflictBoxProps {
-  conflicts: readonly PluginClaimConflictView[];
-  localOverride?: boolean;
+export interface PluginTakeoverBoxProps {
+  takeovers: readonly PluginTakeoverView[];
+  /** 本插件装自这台设备上的目录，改动只在这台设备上生效。 */
+  localOnly?: boolean;
 }
 
-/** 展示接管内容冲突与将被替换的插件名，供安装、更新与启用确认共用。 */
-export function PluginClaimConflictBox({
-  conflicts,
-  localOverride,
-}: PluginClaimConflictBoxProps) {
+/** 说明哪些内容会从别的插件改由本插件显示，供安装与更新确认共用。 */
+export function PluginTakeoverBox({
+  takeovers,
+  localOnly,
+}: PluginTakeoverBoxProps) {
   const { t } = useUiTranslation();
-  if (conflicts.length === 0) return null;
-
-  const names = conflicts.map((c) => c.name).join(" / ");
-  const seenClaims = new Set<string>();
-  const claimLabels: string[] = [];
-  for (const c of conflicts) {
-    for (const claim of c.claims) {
-      const display = formatClaimDisplay(claim);
-      if (seenClaims.has(display)) continue;
-      seenClaims.add(display);
-      claimLabels.push(display);
-    }
-  }
-  const claimsCode = claimLabels.join(", ");
+  if (takeovers.length === 0) return null;
 
   return (
     <div className="rounded-lg bg-field-fill px-3 py-2.5 text-xs">
       <p className="font-medium text-foreground">
-        {t("plugins.conflict.title", { names })}
+        {t("plugins.takeover.title")}
       </p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+        {takeovers.map((from) => (
+          <li key={from.syncId} className="break-words">
+            {renderWithCode(
+              t("plugins.takeover.item", {
+                claims: CODE_TOKEN,
+                name: from.name,
+              }),
+              from.claims.map(formatClaimDisplay).join(", "),
+            )}
+          </li>
+        ))}
+      </ul>
       <p className="mt-1 leading-relaxed text-muted-foreground">
-        {renderWithCode(
-          t(
-            localOverride
-              ? "plugins.conflict.localOverrideDescription"
-              : "plugins.conflict.description",
-            { names, claims: CODE_TOKEN },
-          ),
-          claimsCode,
+        {t(
+          localOnly
+            ? "plugins.takeover.localDescription"
+            : "plugins.takeover.description",
         )}
       </p>
     </div>

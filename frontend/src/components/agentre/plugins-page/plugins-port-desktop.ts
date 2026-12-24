@@ -21,7 +21,6 @@ import type {
   PluginBindState,
   PluginBindStatusResult,
   PluginCallbackCapability,
-  PluginClaimConflictView,
   PluginConfigFieldSpec,
   PluginConfigFieldType,
   PluginDeviceOption,
@@ -40,6 +39,7 @@ import type {
   PluginPlacementView,
   PluginServerSummary,
   PluginSourceType,
+  PluginTakeoverView,
   PluginToolMode,
   PluginToolView,
   PluginUIClaimView,
@@ -296,14 +296,15 @@ function mapManifestUIDto(
   };
 }
 
-function mapClaimConflictsDto(
-  raw: readonly plugin_svc.PluginClaimConflictView[] | undefined,
-): PluginClaimConflictView[] | undefined {
+function mapTakeoversDto(
+  raw: readonly plugin_svc.PluginTakeoverView[] | undefined,
+): PluginTakeoverView[] | undefined {
   if (!raw?.length) return undefined;
-  return raw.map((c) => ({
-    syncId: c.syncId,
-    name: c.name,
-    claims: (c.claims ?? []).map(mapUIClaimDto),
+  return raw.map((other) => ({
+    syncId: other.syncId,
+    name: other.name,
+    claims: (other.claims ?? []).map(mapUIClaimDto),
+    localOnly: other.localOnly || undefined,
   }));
 }
 
@@ -366,7 +367,7 @@ function mapUpdateAvailableDto(
     version: raw.version,
     commit: raw.commit || undefined,
     changes: (raw.changes ?? []).map(mapUpdateDiffChangeDto),
-    conflicts: mapClaimConflictsDto(raw.conflicts),
+    takeovers: mapTakeoversDto(raw.takeovers),
   };
 }
 
@@ -472,7 +473,7 @@ export function mapPluginViewDto(raw: plugin_svc.PluginView): PluginView {
     deviceOnlyReason: raw.deviceOnlyReason
       ? mapPluginReasonToErrorCode(raw.deviceOnlyReason)
       : undefined,
-    heldBy: raw.heldBy?.length ? [...raw.heldBy] : undefined,
+    shownByOthers: mapTakeoversDto(raw.shownByOthers),
     source: mapOriginDto(raw.source),
     manifest: mapManifestDto(raw.manifest),
     config: { ...(raw.config ?? {}) },
@@ -574,7 +575,7 @@ export function mapMarketCatalogItemDto(
     installedVersion: raw.installedVersion || undefined,
     updateAvailable: mapUpdateAvailableDto(raw.updateAvailable),
     ui: mapManifestUIDto(raw.ui),
-    conflicts: mapClaimConflictsDto(raw.conflicts),
+    takeovers: mapTakeoversDto(raw.takeovers),
     sourceSpec: mapOriginDto(raw.sourceSpec),
   };
 }
@@ -620,7 +621,7 @@ export function mapInspectPreviewDto(
         ? raw.placementRequired
         : undefined,
     ui: mapManifestUIDto(raw.ui),
-    conflicts: mapClaimConflictsDto(raw.conflicts),
+    takeovers: mapTakeoversDto(raw.takeovers),
     source: mapOriginDto(raw.source),
   };
 }
@@ -781,7 +782,6 @@ export function createDesktopPluginsPort(
         const req = plugin_svc.InstallMarketInput.createFrom({
           item: input.item,
           deviceFingerprint: input.deviceFingerprint ?? "",
-          replaceSyncIds: input.replaceSyncIds ?? [],
         });
         const res = await InstallFromMarket(req);
         return {
@@ -793,17 +793,10 @@ export function createDesktopPluginsPort(
       }
     },
 
-    async updatePlugin(
-      syncId: string,
-      options?: { replaceSyncIds?: string[] },
-    ): Promise<PluginView> {
+    async updatePlugin(syncId: string): Promise<PluginView> {
       try {
         const token = confirmTokenBySyncId.get(syncId) ?? "";
-        const row = await UpdatePlugin(
-          syncId,
-          token,
-          options?.replaceSyncIds ?? [],
-        );
+        const row = await UpdatePlugin(syncId, token);
         rememberPluginMetadata(row);
         return mapPluginViewDto(row);
       } catch (err) {

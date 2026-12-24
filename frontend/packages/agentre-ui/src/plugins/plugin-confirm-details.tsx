@@ -2,14 +2,11 @@ import { ShieldAlert, TriangleAlert } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { formatPermissionList } from "./format";
-import {
-  PluginClaimConflictBox,
-  PluginUISummaryList,
-} from "./plugin-ui-summary";
+import { PluginTakeoverBox, PluginUISummaryList } from "./plugin-ui-summary";
 import type {
   PluginCallbackCapability,
-  PluginClaimConflictView,
   PluginManifestUIView,
+  PluginTakeoverView,
 } from "./types";
 
 export interface PluginConfirmDetailsProps {
@@ -27,8 +24,7 @@ export interface PluginConfirmDetailsProps {
   domains?: string[];
   callbacks?: PluginCallbackCapability[];
   ui?: PluginManifestUIView;
-  conflicts?: readonly PluginClaimConflictView[];
-  localConflictOverride?: boolean;
+  takeovers?: readonly PluginTakeoverView[];
 }
 
 /**
@@ -49,8 +45,7 @@ export function PluginConfirmDetails({
   domains,
   callbacks,
   ui,
-  conflicts,
-  localConflictOverride,
+  takeovers,
 }: PluginConfirmDetailsProps) {
   const { t } = useUiTranslation();
 
@@ -143,11 +138,8 @@ export function PluginConfirmDetails({
         </div>
       ) : null}
 
-      {conflicts && conflicts.length > 0 ? (
-        <PluginClaimConflictBox
-          conflicts={conflicts}
-          localOverride={localConflictOverride}
-        />
+      {takeovers ? (
+        <PluginTakeoverBox takeovers={takeovers} localOnly={localOnly} />
       ) : null}
 
       {callbacks && callbacks.length > 0 ? (

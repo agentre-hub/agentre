@@ -116,12 +116,6 @@ func (s *Service) joinAccount(ctx context.Context, accountID int64) (changed boo
 			errs = append(errs, werr)
 			continue
 		}
-		yielded, yerr := s.yieldToAccount(ctx, accountID, row.SyncID, rows)
-		changed = changed || yielded
-		if yerr != nil {
-			errs = append(errs, yerr)
-			continue
-		}
 		if !s.dueToJoin(row, accountID) {
 			continue
 		}
@@ -195,79 +189,29 @@ func (s *Service) withdrawBundled(ctx context.Context, syncID string) (bool, err
 	return saved, err
 }
 
-// yieldToAccount 让一个不在账号里的插件给账号里启用着、接管同样内容的插件让位。
-func (s *Service) yieldToAccount(ctx context.Context, accountID int64, syncID string, rows []*plugin_entity.Plugin) (bool, error) {
-	inAccount := slices.DeleteFunc(slices.Clone(rows), func(row *plugin_entity.Plugin) bool { return !row.InAccount(accountID) })
-	return s.standDown(ctx, syncID, func(row *plugin_entity.Plugin) []string {
-		manifest, _ := row.GetManifest()
-		conflicts, _ := findClaimConflictsInRows(inAccount, row.SyncID, row.Key, manifest.UI)
-		names := make([]string, 0, len(conflicts))
-		for _, c := range conflicts {
-			names = append(names, c.Name)
-		}
-		return names
-	})
-}
-
-// standDown 停用 syncID 并记下占用者的名字；holders 答空表示没有撞上。
-func (s *Service) standDown(ctx context.Context, syncID string, holders func(*plugin_entity.Plugin) []string) (bool, error) {
-	row, saved, err := s.editOutsideAccount(ctx, syncID, func(row *plugin_entity.Plugin, state *plugin_entity.DeviceState) bool {
-		if !row.Enabled {
-			return false
-		}
-		if state.HeldBy = holders(row); len(state.HeldBy) == 0 {
-			return false
-		}
-		row.Enabled = false
-		return true
-	})
-	if saved {
-		s.notifyPluginReadyOrChanged(syncID, false)
-		logger.Ctx(ctx).Info("plugin_svc.standDown: disabled here because an account plugin holds the same content",
-			zap.String("pluginSyncId", syncID), zap.String("pluginKey", row.Key))
-	}
-	return saved, err
-}
-
 // installInAccount 请 server 以本机标识安装 syncID 现在的版本，并把结果落到本机；调用方持有 joinMu。
 // 只有一时的失败才返回错误，server 明确装不了的记在插件上。请求期间不持有别的锁。
 func (s *Service) installInAccount(ctx context.Context, accountID int64, syncID string) (changed bool, err error) {
 	key := joinAttemptKey(accountID, syncID)
-	for {
-		row, _, err := s.editOutsideAccount(ctx, syncID, func(_ *plugin_entity.Plugin, state *plugin_entity.DeviceState) bool {
-			// 应答可能丢失，所以先记下再请求。
-			again := state.RequestedFor != accountID
-			state.RequestedFor = accountID
-			return again
-		})
-		if err != nil || row == nil {
-			return changed, err
-		}
-		res, err := s.requestInstall(ctx, row)
-		if err != nil {
-			refused, err := s.settleRefusal(ctx, accountID, row, accountError(err))
-			if err != nil || refused {
-				s.joins.failed(key, s.now())
-			}
-			return changed || refused, err
-		}
-		if len(res.Conflicts) == 0 {
-			s.joins.settled(key)
-			return true, s.landInstalled(ctx, accountID, row, res)
-		}
-		// 占用者是取回数据之后才出现的：在这台设备上也停用，再以停用状态装一次。
-		stood, err := s.standDown(ctx, syncID, func(*plugin_entity.Plugin) []string {
-			names := make([]string, 0, len(res.Conflicts))
-			for _, c := range res.Conflicts {
-				names = append(names, c.Name)
-			}
-			return names
-		})
-		if err != nil || !stood {
-			return changed, err
-		}
-		changed = true
+	row, _, err := s.editOutsideAccount(ctx, syncID, func(_ *plugin_entity.Plugin, state *plugin_entity.DeviceState) bool {
+		// 应答可能丢失，所以先记下再请求。
+		again := state.RequestedFor != accountID
+		state.RequestedFor = accountID
+		return again
+	})
+	if err != nil || row == nil {
+		return false, err
 	}
+	res, err := s.requestInstall(ctx, row)
+	if err != nil {
+		refused, err := s.settleRefusal(ctx, accountID, row, accountError(err))
+		if err != nil || refused {
+			s.joins.failed(key, s.now())
+		}
+		return refused, err
+	}
+	s.joins.settled(key)
+	return true, s.landInstalled(ctx, accountID, row, res)
 }
 
 func (s *Service) requestInstall(ctx context.Context, row *plugin_entity.Plugin) (*syncwire.PluginInstallResult, error) {
@@ -285,7 +229,7 @@ func (s *Service) requestInstall(ctx context.Context, row *plugin_entity.Plugin)
 	}
 	return s.accountPlugins.InstallPlugin(ctx, syncwire.PluginInstallRequest{
 		SyncID: row.SyncID, Key: row.Key, Source: source, Files: manifest.UI.Files(),
-		Placement: &placement, Disabled: !row.Enabled,
+		Placement: &placement, Disabled: !row.Enabled, ClaimedAt: row.ClaimedAt,
 	})
 }
 
@@ -337,7 +281,7 @@ func (s *Service) landInstalled(
 	}
 	if err := s.accountSync.LandServerRow(ctx, sync_svc.ServerRow{
 		AccountID: accountID, Kind: syncwire.KindPlugin, SyncID: res.SyncID, Version: res.Version, Payload: payload,
-	}, &s.rowMu, func(context.Context, bool) error { return nil }); err != nil {
+	}, &s.rowMu); err != nil {
 		return accountError(err)
 	}
 	logger.Ctx(ctx).Info("plugin_svc.landInstalled: a plugin of this device was installed in the account",

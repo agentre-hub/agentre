@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -581,48 +582,99 @@ func TestJoin_GivenTheAccountLacksTheBundledCopy_WithdrawsTheLocalOne(t *testing
 	assert.False(t, usable(d.Server.Plugin(7, id), "mine-off"))
 }
 
-// ── 3 接管内容已被占用 ──────────────────────────────────────────────────────
+// ── 3 接管内容相同，与本机的选择 ──────────────────────────────────────────────────────
 
-// Given 账号里启用着的另一个插件接管同样的内容，Then 以停用状态加入，插件页说得出是哪一个。
-func TestJoin_GivenItsContentIsHeldByAnAccountPlugin_JoinsDisabledAndNamesTheHolder(t *testing.T) {
-	d := newDesktop(t)
-	d.installed(t, "p-local", quill("quill", "1.0.0", "shared"))
-	d.SignIn(7)
-	d.Server.Have("p-holder", quill("holder", "1.0.0", "shared"))
-	d.rounds(t, 3)
-
-	assert.Equal(t, []string{"p-holder", "p-local"}, d.Server.PluginIDs(7))
-	assert.False(t, d.Server.Plugin(7, "p-local").Enabled)
-	assert.True(t, d.Server.Plugin(7, "p-holder").Enabled)
-	view := d.view(t, "quill")
-	assert.False(t, view.Enabled)
-	assert.Equal(t, []string{"Holder"}, view.HeldBy)
+// claimedAt 是用户在这台设备上选择它的时间。
+func claimedAt(ms int64) func(*plugin_entity.Plugin) {
+	return func(p *plugin_entity.Plugin) { p.ClaimedAt = ms }
 }
 
-// Given 占用者是在本机取回数据之后才出现的、只有 server 知道，Then 结果相同。
-func TestJoin_GivenOnlyTheServerKnowsTheHolder_JoinsDisabledToo(t *testing.T) {
-	d := newDesktop(t)
-	d.installed(t, "p-local", quill("quill", "1.0.0", "shared"))
-	d.SignIn(7)
-	var once sync.Once
-	d.Server.Refuse = func(syncwire.PluginInstallRequest) error {
-		once.Do(func() { d.Server.Have("p-holder", quill("holder", "1.0.0", "shared")) })
-		return nil
-	}
-	d.rounds(t, 3)
-	assert.False(t, d.Server.Plugin(7, "p-local").Enabled)
-	assert.Equal(t, []string{"Holder"}, d.view(t, "quill").HeldBy)
+func switchedOff(p *plugin_entity.Plugin) { p.Enabled = false }
 
-	// 用户改为启用它之后，这句话不再出现。
-	d.Server.Delete("p-holder")
-	d.rounds(t, 1)
-	enabled := true
-	_, err := d.svc.PatchPlugin(context.Background(), "p-local", plugin_svc.PluginPatchInput{Enabled: &enabled})
+func (d *desktop) shownBy(t *testing.T, name string) string {
+	t.Helper()
+	surfaces, err := d.svc.ListEffectiveSurfaces(context.Background())
 	require.NoError(t, err)
-	enabled = false
-	view, err := d.svc.PatchPlugin(context.Background(), "p-local", plugin_svc.PluginPatchInput{Enabled: &enabled})
-	require.NoError(t, err)
-	assert.Empty(t, view.HeldBy)
+	for _, s := range surfaces {
+		for _, c := range s.Claims {
+			if c.Name == name {
+				return s.Key
+			}
+		}
+	}
+	return ""
+}
+
+// Given 账号里启用着的另一个插件接管同样的内容，Then 照常启用着加入并带上本机的选择时间：谁更晚被选择就
+// 由谁显示，账号里的那个不受影响。
+func TestJoin_GivenAnAccountPluginWithTheSameContent_TheLaterChoiceShowsIt(t *testing.T) {
+	for want, mine := range map[string]int64{"quill": 200, "holder": 50} {
+		t.Run(want, func(t *testing.T) {
+			d := newDesktop(t)
+			d.installed(t, "p-local", quill("quill", "1.0.0", "shared"), claimedAt(mine))
+			d.SignIn(7)
+			holder := quill("holder", "1.0.0", "shared")
+			holder.ClaimedAt = 100
+			d.Server.Have("p-holder", holder)
+			d.rounds(t, 3)
+
+			assert.Equal(t, []string{"p-holder", "p-local"}, d.Server.PluginIDs(7))
+			assert.True(t, d.Server.Plugin(7, "p-local").Enabled)
+			assert.Equal(t, mine, d.Server.Plugin(7, "p-local").ClaimedAt)
+			assert.True(t, d.Server.Plugin(7, "p-holder").Enabled)
+			assert.Equal(t, want, d.shownBy(t, "shared"))
+		})
+	}
+}
+
+// Given 账号里那一份是没人动过的预装默认值，Then 本机的停用、卸载与更晚的选择都算数；有人选择过的，以账号
+// 为准。
+func TestJoin_GivenTheAccountsCopyIsAnUntouchedDefault_KeepsTheChoiceMadeHere(t *testing.T) {
+	id := bundled.SyncID("quill")
+	uninstalled := func(p *plugin_entity.Plugin) { p.Status = consts.DELETE }
+	for name, c := range map[string]struct {
+		here          []func(*plugin_entity.Plugin)
+		chosen        int64
+		wantEnabled   bool
+		wantClaimedAt int64
+	}{
+		"本机停用过":        {[]func(*plugin_entity.Plugin){switchedOff}, 0, false, 0},
+		"本机卸载过":        {[]func(*plugin_entity.Plugin){uninstalled}, 0, false, 0},
+		"本机没有动过":       {nil, 0, true, 0},
+		"本机重新选择过":      {[]func(*plugin_entity.Plugin){claimedAt(60)}, 0, true, 60},
+		"账号里选择过，本机停用过": {[]func(*plugin_entity.Plugin){switchedOff}, 50, true, 50},
+		"账号里选择过，本机卸载过": {[]func(*plugin_entity.Plugin){uninstalled}, 50, true, 50},
+		"账号里选择得更晚":     {[]func(*plugin_entity.Plugin){claimedAt(40)}, 50, true, 50},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesktop(t)
+			d.installed(t, id, quill("quill", "1.0.0", "quill"), c.here...)
+			d.SignIn(7)
+			theirs := quill("quill", "1.0.0", "quill")
+			theirs.AutoGrant, theirs.ClaimedAt = true, c.chosen
+			d.Server.Have(id, theirs)
+			d.rounds(t, 3)
+
+			got := d.Server.Plugin(7, id)
+			assert.Equal(t, c.wantEnabled, got.Enabled)
+			assert.Equal(t, c.wantClaimedAt, got.ClaimedAt)
+			assert.Equal(t, c.wantEnabled, d.view(t, "quill").Enabled)
+		})
+	}
+}
+
+// Given 账号里停用过预装的那一份，When 本机选择过它的设备登录，Then 仍然停用。
+func TestJoin_GivenTheAccountDisabledItsDefault_StaysDisabled(t *testing.T) {
+	d := newDesktop(t)
+	id := bundled.SyncID("quill")
+	d.installed(t, id, quill("quill", "1.0.0", "quill"), claimedAt(60))
+	d.SignIn(7)
+	theirs := quill("quill", "1.0.0", "quill")
+	theirs.Enabled = false
+	d.Server.Have(id, theirs)
+	d.rounds(t, 3)
+	assert.False(t, d.Server.Plugin(7, id).Enabled, "在账号里停用过的，不因为这台设备登录又启用")
+	assert.False(t, d.view(t, "quill").Enabled)
 }
 
 // ── 4 server 取不到来源 ─────────────────────────────────────────────────────
@@ -695,19 +747,22 @@ func TestJoin_GivenTheSourceIsUnavailable_ExplainsAndKeepsTrying(t *testing.T) {
 	assert.Empty(t, d.view(t, "quill").DeviceOnlyReason)
 }
 
-// Given 只在这台设备上用的插件，When 账号后来启用了接管同样内容的插件，Then 本机这一个停用并说明；
-// 账号后来有了同一个插件，Then 合并。
-func TestJoin_GivenADeviceOnlyPlugin_YieldsToTheAccountLater(t *testing.T) {
+// Given 只在这台设备上用的插件，When 账号后来启用了接管同样内容的插件，Then 由更晚选择的显示，本机这一个
+// 照样启用；账号后来有了同一个插件，Then 合并。
+func TestJoin_GivenADeviceOnlyPlugin_SharesTheContentWithTheAccountLater(t *testing.T) {
 	d := newDesktop(t)
-	d.installed(t, "p-local", quill("quill", "1.0.0", "shared"))
+	d.installed(t, "p-local", quill("quill", "1.0.0", "shared"), claimedAt(50))
 	d.SignIn(7)
 	d.Server.Refuse = refuseWith(syncwire.CodePluginSourceRefused)
 	d.rounds(t, 2)
-	d.Server.Have("p-holder", quill("holder", "1.0.0", "shared"))
+	holder := quill("holder", "1.0.0", "shared")
+	holder.ClaimedAt = 100
+	d.Server.Have("p-holder", holder)
 	d.rounds(t, 2)
 	view := d.view(t, "quill")
-	assert.False(t, view.Enabled)
-	assert.Equal(t, []string{"Holder"}, view.HeldBy)
+	assert.True(t, view.Enabled)
+	require.Len(t, view.ShownByOthers, 1)
+	assert.Equal(t, "Holder", view.ShownByOthers[0].Name)
 	assert.Equal(t, plugin_svc.ReasonServerSourceRefused, view.DeviceOnlyReason)
 
 	d.Server.Delete("p-holder")
@@ -717,7 +772,7 @@ func TestJoin_GivenADeviceOnlyPlugin_YieldsToTheAccountLater(t *testing.T) {
 	assert.Equal(t, "p-acct", row.SyncID)
 	assert.False(t, row.LocalOnly)
 	assert.True(t, row.Enabled)
-	assert.Empty(t, d.view(t, "quill").HeldBy)
+	assert.Empty(t, d.view(t, "quill").ShownByOthers)
 }
 
 // 本地目录插件照旧：不进账号，也不被账号里同标识的替换。
@@ -758,7 +813,7 @@ func TestJoin_GivenSwitchingAccounts_BringsOnlyWhatBelongsToTheDevice(t *testing
 	assert.Equal(t, []string{"p-b", "p-mine"}, d.Server.PluginIDs(8))
 	left := d.Table.ByKey("ofa")
 	require.NotNil(t, left)
-	assert.False(t, left.Enabled, "撞上这个账号的插件时让开")
+	assert.True(t, left.Enabled, "撞上这个账号的插件时也不停用")
 
 	d.SignIn(7)
 	revoked := ofA

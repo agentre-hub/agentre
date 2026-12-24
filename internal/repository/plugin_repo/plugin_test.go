@@ -43,9 +43,9 @@ func TestPluginRepo_CreateStampsTimesAndSyncID(t *testing.T) {
 func TestPluginRepo_UpdateWritesMutableColumnsByID(t *testing.T) {
 	ctx, mock, repo := setupPluginRepo(t)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `plugins` SET `agent_sync_ids_json`=\\?,`auto_grant`=\\?,`config_json`=\\?,`description`=\\?,`device_state_json`=\\?,`enabled`=\\?,`excluded_agent_sync_ids_json`=\\?,`icon`=\\?,`key`=\\?,`link_json`=\\?,`local_dir`=\\?,`local_only`=\\?,`manifest_json`=\\?,`name`=\\?,`placement_json`=\\?,`source_json`=\\?,`status`=\\?,`sync_id`=\\?,`tool_modes_json`=\\?,`updatetime`=\\?,`version`=\\? WHERE id = \\?").
+	mock.ExpectExec("UPDATE `plugins` SET `agent_sync_ids_json`=\\?,`auto_grant`=\\?,`claimed_at`=\\?,`config_json`=\\?,`description`=\\?,`device_state_json`=\\?,`enabled`=\\?,`excluded_agent_sync_ids_json`=\\?,`icon`=\\?,`key`=\\?,`link_json`=\\?,`local_dir`=\\?,`local_only`=\\?,`manifest_json`=\\?,`name`=\\?,`placement_json`=\\?,`source_json`=\\?,`status`=\\?,`sync_id`=\\?,`tool_modes_json`=\\?,`updatetime`=\\?,`version`=\\? WHERE id = \\?").
 		WithArgs(
-			`["agent-1"]`, true, `{"HOST":"a"}`, "desc", `{"carry_from":"plg-0"}`, false, `["agent-2"]`, "icon", "github-mcp", "", "", false,
+			`["agent-1"]`, true, int64(1700), `{"HOST":"a"}`, "desc", `{"carry_from":"plg-0"}`, false, `["agent-2"]`, "icon", "github-mcp", "", "", false,
 			"{}", "GitHub", `{"mode":"session"}`, `{"type":"index"}`, consts.ACTIVE, "plg-1",
 			`{"t":"allow"}`, sqlmock.AnyArg(), "1.2.0", int64(5),
 		).
@@ -54,7 +54,7 @@ func TestPluginRepo_UpdateWritesMutableColumnsByID(t *testing.T) {
 
 	p := &plugin_entity.Plugin{
 		ID: 5, Key: "github-mcp", Name: "GitHub", Version: "1.2.0", Description: "desc", Icon: "icon",
-		Enabled: false, SourceJSON: `{"type":"index"}`, ManifestJSON: "{}", ConfigJSON: `{"HOST":"a"}`,
+		Enabled: false, ClaimedAt: 1700, SourceJSON: `{"type":"index"}`, ManifestJSON: "{}", ConfigJSON: `{"HOST":"a"}`,
 		PlacementJSON: `{"mode":"session"}`, ToolModesJSON: `{"t":"allow"}`,
 		AgentSyncIDsJSON: `["agent-1"]`, AutoGrant: true, ExcludedAgentSyncIDsJSON: `["agent-2"]`, Status: consts.ACTIVE,
 		DeviceStateJSON: `{"carry_from":"plg-0"}`,
@@ -130,14 +130,14 @@ func TestPluginRepo_UpdateOutsideAccount_LeavesARowTheAccountHasTaken(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, mock, repo := setupPluginRepo(t)
 			mock.ExpectBegin()
-			mock.ExpectExec("UPDATE `plugins` SET `device_state_json`=\\?,`enabled`=\\?,`local_only`=\\?,`status`=\\?,`updatetime`=\\? "+
+			mock.ExpectExec("UPDATE `plugins` SET `device_state_json`=\\?,`local_only`=\\?,`status`=\\?,`updatetime`=\\? "+
 				"WHERE id = \\? AND sync_id = \\? AND sync_version = 0 AND status = \\?$").
-				WithArgs(`{"held_by":["Quill"]}`, false, true, consts.ACTIVE, sqlmock.AnyArg(), int64(5), "plg-1", consts.ACTIVE).
+				WithArgs(`{"withdrawn":true}`, true, consts.ACTIVE, sqlmock.AnyArg(), int64(5), "plg-1", consts.ACTIVE).
 				WillReturnResult(sqlmock.NewResult(0, tc.affected))
 			mock.ExpectCommit()
 
 			saved, err := repo.UpdateOutsideAccount(ctx, &plugin_entity.Plugin{
-				ID: 5, LocalOnly: true, Status: consts.ACTIVE, DeviceStateJSON: `{"held_by":["Quill"]}`,
+				ID: 5, LocalOnly: true, Status: consts.ACTIVE, DeviceStateJSON: `{"withdrawn":true}`,
 				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-1"},
 			})
 			require.NoError(t, err)

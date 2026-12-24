@@ -3,6 +3,7 @@ package plugin_entity_test
 import (
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -109,4 +110,41 @@ func TestPlugin_AwaitsAccount(t *testing.T) {
 	assert.False(t, ui(7, 0, git).OnlyOnDevice())
 	assert.True(t, ui(7, 3, git).InAccount(7))
 	assert.False(t, ui(7, 3, git).InAccount(0))
+}
+
+// Given 账号里的一份与本机的一份，When 并入本机做过的选择，Then 只有账号里没人选择过的才跟着本机停用，
+// 时间只会变晚，账号里停用的不会被启用。
+func TestPlugin_KeepLocalChoice(t *testing.T) {
+	const active, removed = int(consts.ACTIVE), int(consts.DELETE)
+	for _, tc := range []struct {
+		name               string
+		accountOn          bool
+		accountAt          int64
+		localOn            bool
+		localAt            int64
+		localStatus        int
+		withdrawn, changed bool
+		on                 bool
+		at                 int64
+	}{
+		{"default, turned off here", true, 0, false, 0, active, false, true, false, 0},
+		{"default, uninstalled here", true, 0, true, 0, removed, false, true, false, 0},
+		{"default, withdrawn by the account earlier", true, 0, true, 0, removed, true, false, true, 0},
+		{"default, still on here", true, 0, true, 0, active, false, false, true, 0},
+		{"default, chosen here", true, 0, true, 7, active, false, true, true, 7},
+		{"chosen in the account, turned off here", true, 5, false, 9, active, false, false, true, 5},
+		{"chosen in the account, uninstalled here", true, 5, true, 9, removed, false, false, true, 5},
+		{"chosen later here", true, 5, true, 9, active, false, true, true, 9},
+		{"chosen earlier here", true, 5, true, 3, active, false, false, true, 5},
+		{"off in the account", false, 5, true, 9, active, false, false, false, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &plugin_entity.Plugin{Enabled: tc.accountOn, ClaimedAt: tc.accountAt, Status: consts.ACTIVE}
+			local := &plugin_entity.Plugin{Enabled: tc.localOn, ClaimedAt: tc.localAt, Status: tc.localStatus}
+			require.NoError(t, local.SetDeviceState(plugin_entity.DeviceState{Withdrawn: tc.withdrawn}))
+			assert.Equal(t, tc.changed, account.KeepLocalChoice(local))
+			assert.Equal(t, tc.on, account.Enabled)
+			assert.Equal(t, tc.at, account.ClaimedAt)
+		})
+	}
 }

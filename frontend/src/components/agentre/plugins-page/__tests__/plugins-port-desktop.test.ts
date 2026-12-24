@@ -127,7 +127,6 @@ describe("createDesktopPluginsPort", () => {
     expect(appMocks.UpdatePlugin).toHaveBeenCalledWith(
       "plg-gh",
       "tok-update-1",
-      [],
     );
     expect(updated.version).toBe("1.1.0");
   });
@@ -142,7 +141,6 @@ describe("createDesktopPluginsPort", () => {
       enabled: false,
       localOnly: true,
       deviceOnlyReason: "plugin_source_refused",
-      heldBy: ["Chalk"],
       source: { type: "git", url: "https://git.example/quill" },
       manifest: { displayName: "Quill" },
     });
@@ -152,10 +150,7 @@ describe("createDesktopPluginsPort", () => {
     expect(appMocks.RetryPluginAccountInstall).toHaveBeenCalledWith(
       "plg-quill",
     );
-    expect(view).toMatchObject({
-      deviceOnlyReason: "source_refused",
-      heldBy: ["Chalk"],
-    });
+    expect(view?.deviceOnlyReason).toBe("source_refused");
 
     appMocks.RetryPluginAccountInstall.mockRejectedValueOnce(
       new Error("agentre-plugin:account_server_unreachable dial tcp"),
@@ -274,7 +269,7 @@ describe("createDesktopPluginsPort", () => {
     expect(catalog.errorCode).toBe("checksum_mismatch");
   });
 
-  it("Given UI manifest, skills, conflicts, claim/action diff kinds, and plugin_claim_conflict error, When mapped through desktop port, Then all UI fields and replaceSyncIds round-trip accurately", async () => {
+  it("Given UI manifest, skills, claim/action diff kinds, and who displays which content, When mapped through desktop port, Then all UI fields round-trip accurately", async () => {
     const port = createDesktopPluginsPort();
 
     appMocks.ListPlugins.mockResolvedValueOnce([
@@ -303,6 +298,14 @@ describe("createDesktopPluginsPort", () => {
         agentSyncIds: [],
         autoGrant: false,
         excludedAgentSyncIds: [],
+        shownByOthers: [
+          {
+            syncId: "plg-dev",
+            name: "Quill Dev",
+            claims: [{ placement: "tag", name: "quill" }],
+            localOnly: true,
+          },
+        ],
         updateAvailable: {
           version: "2.0.0",
           confirmToken: "tok-ui-2",
@@ -310,7 +313,7 @@ describe("createDesktopPluginsPort", () => {
             { kind: "claim", action: "added", label: "fence:spark" },
             { kind: "action", action: "added", label: "expand" },
           ],
-          conflicts: [
+          takeovers: [
             {
               syncId: "plg-spark",
               name: "Spark Chart",
@@ -336,54 +339,60 @@ describe("createDesktopPluginsPort", () => {
       { kind: "claim", action: "added", label: "fence:spark" },
       { kind: "action", action: "added", label: "expand" },
     ]);
-    expect(list[0].updateAvailable?.conflicts).toEqual([
+    expect(list[0].updateAvailable?.takeovers).toEqual([
       {
         syncId: "plg-spark",
         name: "Spark Chart",
         claims: [{ placement: "fence", name: "spark" }],
       },
     ]);
+    expect(list[0].shownByOthers).toEqual([
+      {
+        syncId: "plg-dev",
+        name: "Quill Dev",
+        claims: [{ placement: "tag", name: "quill" }],
+        localOnly: true,
+      },
+    ]);
+  });
 
-    // UpdatePlugin forwards confirmToken + replaceSyncIds
-    appMocks.UpdatePlugin.mockResolvedValueOnce({
-      ...list[0],
-      version: "2.0.0",
-      updateAvailable: undefined,
+  it("Given content other plugins display now, When inspecting a source or reading the market, Then it arrives as takeovers", async () => {
+    const port = createDesktopPluginsPort();
+    const takeovers = [
+      {
+        syncId: "plg-spark",
+        name: "Spark Chart",
+        claims: [{ placement: "fence", name: "spark" }],
+      },
+    ];
+    appMocks.InspectPluginSource.mockResolvedValueOnce({
+      key: "spark-plus",
+      name: "Spark Plus",
+      version: "1.0.0",
+      source: { type: "git" },
+      takeovers,
     });
-    await port.updatePlugin("plg-quill", { replaceSyncIds: ["plg-spark"] });
-    expect(appMocks.UpdatePlugin).toHaveBeenCalledWith(
-      "plg-quill",
-      "tok-ui-2",
-      ["plg-spark"],
-    );
-
-    // plugin_claim_conflict JSON error decodes conflicts and localOverride
-    appMocks.PatchPlugin.mockRejectedValueOnce(
-      new Error(
-        `agentre-plugin:plugin_claim_conflict ${JSON.stringify({
-          conflicts: [
-            {
-              syncId: "plg-other",
-              name: "Other Quill",
-              claims: [{ placement: "tag", name: "quill" }],
-            },
-          ],
-          localOverride: true,
-        })}`,
-      ),
-    );
-    await expect(
-      port.patchPlugin("plg-quill", { enabled: true }),
-    ).rejects.toMatchObject({
-      code: "claim_conflict",
-      localOverride: true,
-      conflicts: [
+    appMocks.GetPluginCatalog.mockResolvedValueOnce({
+      items: [
         {
-          syncId: "plg-other",
-          name: "Other Quill",
-          claims: [{ placement: "tag", name: "quill" }],
+          id: "cat-spark-plus",
+          kind: "plugin",
+          key: "spark-plus",
+          name: "Spark Plus",
+          version: "1.0.0",
+          sourceSpec: { type: "git" },
+          takeovers,
         },
       ],
     });
+
+    const preview = await port.inspectPluginSource?.({
+      type: "git",
+      url: "https://git.example/spark-plus",
+    });
+    const catalog = await port.getCatalog();
+
+    expect(preview?.takeovers).toEqual(takeovers);
+    expect(catalog.items[0].takeovers).toEqual(takeovers);
   });
 });

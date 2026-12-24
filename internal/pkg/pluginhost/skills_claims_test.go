@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestHost_SkillsPropagatesRequiresUI(t *testing.T) {
+func TestHost_SkillsCarryTheClaimsTheyTeach(t *testing.T) {
 	dir := t.TempDir()
 	writeFile := func(rel, content string) {
 		t.Helper()
@@ -32,9 +32,8 @@ func TestHost_SkillsPropagatesRequiresUI(t *testing.T) {
       "ui": {
         "api": 1,
         "entry": "ui/index.html",
-        "claims": [{"placement": "tag", "name": "demo-widget"}],
-        "actions": [],
-        "requiredBySkills": ["draw"]
+        "claims": [{"placement": "tag", "name": "demo-widget", "requiredBySkills": ["draw"]}],
+        "actions": []
       }
     }
   }
@@ -69,10 +68,10 @@ func TestHost_SkillsPropagatesRequiresUI(t *testing.T) {
 	for _, sk := range skills {
 		byName[sk.Name] = sk
 	}
-	if !byName["draw"].RequiresUI {
-		t.Fatalf("draw.RequiresUI = false, want true")
+	if got := byName["draw"].RequiresClaims; len(got) != 1 || got[0].Name != "demo-widget" {
+		t.Fatalf("draw.RequiresClaims = %+v", got)
 	}
-	if byName["notes"].RequiresUI {
-		t.Fatalf("notes.RequiresUI = true, want false")
+	if got := byName["notes"].RequiresClaims; len(got) != 0 {
+		t.Fatalf("notes.RequiresClaims = %+v", got)
 	}
 }

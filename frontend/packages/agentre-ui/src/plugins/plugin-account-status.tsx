@@ -37,7 +37,7 @@ export interface PluginAccountStatusProps {
   onRetried: (updated: PluginView) => void;
 }
 
-/** 说明插件为什么没有加入账号、为什么没有启用；都不适用时什么都不显示。 */
+/** 说明插件为什么没有加入账号；不适用时什么都不显示。 */
 export function PluginAccountStatus({
   plugin,
   port,
@@ -49,8 +49,7 @@ export function PluginAccountStatus({
     null,
   );
   const reason = plugin.deviceOnlyReason;
-  const holders = plugin.enabled ? [] : (plugin.heldBy ?? []);
-  if (!reason && holders.length === 0) return null;
+  if (!reason) return null;
 
   const retry = async () => {
     setBusy(true);
@@ -67,28 +66,21 @@ export function PluginAccountStatus({
 
   return (
     <div className="flex flex-col gap-1.5 text-xs leading-relaxed text-muted-foreground">
-      {holders.length > 0 ? (
-        <p className="break-words">
-          {t("plugins.heldBy", { names: holders.join(" / ") })}
-        </p>
-      ) : null}
-      {reason ? (
-        <div className="flex items-start justify-between gap-3">
-          <p className="min-w-0 break-words">{deviceOnlyText(reason, t)}</p>
-          {port.retryAccountInstall ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 shrink-0 text-xs"
-              disabled={busy}
-              onClick={() => void retry()}
-            >
-              {t("plugins.actions.retry")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 break-words">{deviceOnlyText(reason, t)}</p>
+        {port.retryAccountInstall ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 shrink-0 text-xs"
+            disabled={busy}
+            onClick={() => void retry()}
+          >
+            {t("plugins.actions.retry")}
+          </Button>
+        ) : null}
+      </div>
       {error ? (
         <div role="alert" className="text-destructive-text">
           <PluginErrorText code={error.code} raw={error.raw} />

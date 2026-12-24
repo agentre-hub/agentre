@@ -47,9 +47,8 @@ func TestDaemonPlugins_SkillsPromptAndLoggedOutBehavior(t *testing.T) {
       "ui": {
         "api": 1,
         "entry": "ui/index.html",
-        "claims": [{"placement": "tag", "name": "box-widget"}],
-        "actions": [],
-        "requiredBySkills": ["vis"]
+        "claims": [{"placement": "tag", "name": "box-widget", "requiredBySkills": ["vis"]}],
+        "actions": []
       }
     }
   }

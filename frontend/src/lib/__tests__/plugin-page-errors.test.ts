@@ -126,7 +126,6 @@ const EXPECTED_GO_REASON_CODES: Record<
   // internal/service/plugin_svc/errors.go
   plugin_key_exists: "duplicate_key",
   plugin_update_confirm_required: "update_confirm_required",
-  plugin_claim_conflict: "claim_conflict",
   official_source_protected: "official_source_protected",
   device_placement_required: "device_placement_required",
   plugin_page_call_mismatch: "page_call_mismatch",

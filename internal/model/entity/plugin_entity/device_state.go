@@ -18,8 +18,6 @@ type DeviceState struct {
 	// RequestedFor 是已经请求过以本机标识安装它的账号。应答可能丢失：账号里随后出现这个标识，
 	// 就是这一次装上的，设置以本机为准。
 	RequestedFor int64 `json:"requested_for,omitempty"`
-	// HeldBy 是接管着同样内容、让它在这台设备上停用的插件的名字。
-	HeldBy []string `json:"held_by,omitempty"`
 	// CarryFrom 是并入账号之前的本机标识：那个标识名下的密钥与数据目录还没有搬过来。
 	CarryFrom string `json:"carry_from,omitempty"`
 	// Withdrawn 表示账号里没有它而从本机移除，不是用户卸载的；账号里再出现时仍按本机的可用设置合并。
@@ -54,6 +52,9 @@ func (p *Plugin) HasUI() bool {
 
 // IsDirectory 报告插件是不是装自本机目录。
 func (p *Plugin) IsDirectory() bool {
+	if p == nil {
+		return false
+	}
 	src, _ := p.GetSource()
 	return src.Type == SourceDirectory
 }
@@ -108,6 +109,27 @@ func (p *Plugin) KeepDeclaredConfig() error {
 		}
 	}
 	return p.SetConfig(out)
+}
+
+// KeepLocalChoice 把用户在这台设备上对 local 做过的选择并进账号这一份，返回有没有改动。
+//
+// 账号里从没有人选择过的那一份（预装的默认值）不算用户的选择：本机停用或卸载过它的，跟着停用。用户在
+// 本机选择它的时间更晚的，沿用那个时间。
+func (p *Plugin) KeepLocalChoice(local *Plugin) bool {
+	if !p.Enabled {
+		return false
+	}
+	state, _ := local.GetDeviceState()
+	removed := !local.IsActive() && !state.Withdrawn
+	if p.ClaimedAt == 0 && (removed || !local.Enabled) {
+		p.Enabled = false
+		return true
+	}
+	if removed || !local.Enabled || local.ClaimedAt <= p.ClaimedAt {
+		return false
+	}
+	p.ClaimedAt = local.ClaimedAt
+	return true
 }
 
 // MergeAvailability 把本机那一份 local 的可用设置并进账号这一份，返回有没有改动。

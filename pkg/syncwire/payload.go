@@ -672,12 +672,15 @@ type PluginSourcePayload struct {
 
 // PluginPayload 是 kind=plugin 的载荷：已安装插件的同步定义（不含任何密钥值）。
 type PluginPayload struct {
-	Key                  string            `json:"key"`
-	Name                 string            `json:"name"`
-	Version              string            `json:"version,omitempty"`
-	Description          string            `json:"description,omitempty"`
-	Icon                 string            `json:"icon,omitempty"`
-	Enabled              bool              `json:"enabled"`
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Version     string `json:"version,omitempty"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	// ClaimedAt 是用户最近一次安装或启用它的时间（毫秒），决定几个插件接管同一项内容时由谁显示，见
+	// ResolvePluginUIOwners；0 表示用户没有选择过，例如预装的。由 server 写入，只增不减。
+	ClaimedAt            int64             `json:"claimed_at,omitempty"`
 	Source               PluginSourceRef   `json:"source"`
 	Manifest             PluginManifest    `json:"manifest"`
 	Config               map[string]string `json:"config,omitempty"`

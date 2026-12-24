@@ -158,9 +158,9 @@ func TestAccount_InstallAfterSwitchingAccountLeavesNothingBehind(t *testing.T) {
 
 // ── 撞上已有插件 ────────────────────────────────────────────────────────────
 
-// Given 账号里已有插件接管同一内容，When 安装，Then 先列出占用者且什么都不改；确认时占用者已经换了
-// 一个就再问一次；确认对了才替换，本机随即只剩新的那个生效。
-func TestAccount_InstallConflictsAskUntilTheActualOccupantIsConfirmed(t *testing.T) {
+// Given 账号里已有插件显示着同一内容，When 安装，Then 预览说明改由谁显示；装好后由新的显示，原来的照样
+// 启用着，新的卸载后还给它。
+func TestAccount_InstallTakesOverTheContentAndGivesItBack(t *testing.T) {
 	ctx := context.Background()
 	h := newAccountHarness(t)
 	firstRepo, _ := createGitUIPluginRepo(t, quillSpec("alpha", "1.0.0"))
@@ -171,75 +171,40 @@ func TestAccount_InstallConflictsAskUntilTheActualOccupantIsConfirmed(t *testing
 		Type: syncwire.PluginSourceGit, URL: "file://" + repoDir,
 	})
 	require.NoError(t, err)
-	require.Len(t, preview.Conflicts, 1)
-	assert.Equal(t, plugin_svc.PluginClaimConflictView{
-		SyncID: first.SyncID, Name: "Alpha", Claims: []plugin_svc.PluginUIClaimView{{Placement: "tag", Name: "quill"}},
-	}, preview.Conflicts[0])
+	quill := []plugin_svc.PluginUIClaimView{{Placement: "tag", Name: "quill"}}
+	assert.Equal(t, []plugin_svc.PluginTakeoverView{{SyncID: first.SyncID, Name: "Alpha", Claims: quill}}, preview.Takeovers)
 
-	// 另一台设备把占用者换成了 gamma，本机还不知道。
-	gammaRepo, gammaCommit := createGitUIPluginRepo(t, quillSpec("gamma", "1.0.0"))
-	h.account.plugins[first.SyncID].payload.Enabled = false
-	gamma := h.account.plugins[first.SyncID].payload
-	gamma.Key, gamma.Name, gamma.Enabled = "gamma", "Gamma", true
-	gamma.Source.URL, gamma.Source.Commit = "file://"+gammaRepo, gammaCommit
-	h.account.add("srv-gamma", gamma)
-
-	in := gitInput(repoDir)
-	in.ReplaceSyncIDs = []string{first.SyncID}
-	_, err = h.svc.AddPlugin(ctx, in)
-	var conflict *plugin_svc.ClaimConflictError
-	require.ErrorAs(t, err, &conflict)
-	require.Len(t, conflict.Conflicts, 1)
-	assert.Equal(t, "srv-gamma", conflict.Conflicts[0].SyncID)
-	assert.Nil(t, h.repo.rows["srv-3"])
-
-	in.ReplaceSyncIDs = []string{first.SyncID, "srv-gamma"}
-	view, err := h.svc.AddPlugin(ctx, in)
+	view, err := h.svc.AddPlugin(ctx, gitInput(repoDir))
 	require.NoError(t, err)
-	surfaces, err := h.svc.ListEffectiveSurfaces(ctx)
+	assert.Empty(t, view.ShownByOthers)
+	assert.Equal(t, "beta", shownBy(t, h.svc, "quill"))
+	yielded, err := h.svc.GetPlugin(ctx, first.SyncID)
 	require.NoError(t, err)
-	require.Len(t, surfaces, 1)
-	assert.Equal(t, view.SyncID, surfaces[0].SyncID)
-	assert.False(t, h.repo.rows[first.SyncID].Enabled, "被替换的在同一步里停用，不等下一次同步")
+	assert.True(t, yielded.Enabled)
+	assert.Equal(t, []plugin_svc.PluginTakeoverView{{SyncID: view.SyncID, Name: "Beta", Claims: quill}}, yielded.ShownByOthers)
+	assert.Empty(t, h.notify.updated, "原来的那个没有改动，不上行")
+
+	require.NoError(t, h.svc.UninstallPlugin(ctx, view.SyncID))
+	assert.Equal(t, "alpha", shownBy(t, h.svc, "quill"))
 }
 
-// Given 本机有一个本地目录插件接管同一内容，When 装账号插件，Then 也要确认它，且它的标识不发给
-// server；server 那边另有占用者时两个一起列出，一次就能确认完。
-func TestAccount_InstallAlsoConfirmsTheLocalDirectoryPlugin(t *testing.T) {
+// Given 本机目录插件显示着同一内容，When 装账号插件，Then 这台设备上仍由本机目录的显示，两个都启用着。
+func TestAccount_InstallLeavesTheLocalDirectoryPluginInCharge(t *testing.T) {
 	ctx := context.Background()
 	h := newAccountHarness(t)
 	dir := t.TempDir()
 	writeUIPluginDir(t, dir, quillSpec("quill-dev", "0.1.0"))
 	local, err := h.svc.AddPlugin(ctx, plugin_svc.AddPluginInput{Type: plugin_entity.SourceDirectory, Path: dir})
 	require.NoError(t, err)
-	otherRepo, otherCommit := createGitUIPluginRepo(t, quillSpec("other", "1.0.0"))
-	plugin, _, err := h.account.read(syncwire.PluginSourceRef{Type: "git", URL: "file://" + otherRepo, Commit: otherCommit})
-	require.NoError(t, err)
-	h.account.add("srv-other", syncwire.PluginPayload{
-		Key: "other", Name: "Other", Version: "1.0.0", Enabled: true,
-		Manifest: syncwire.PluginManifest{UI: plugin.Agentre.UI},
-	})
 
 	repoDir, _ := createGitUIPluginRepo(t, quillSpec("beta", "1.0.0"))
-	in := gitInput(repoDir)
-	_, err = h.svc.AddPlugin(ctx, in)
-	var conflict *plugin_svc.ClaimConflictError
-	require.ErrorAs(t, err, &conflict)
-	assert.Empty(t, h.account.installs, "本机这一个没有同意之前不去改账号")
-
-	in.ReplaceSyncIDs = []string{local.SyncID}
-	_, err = h.svc.AddPlugin(ctx, in)
-	require.ErrorAs(t, err, &conflict)
-	ids := []string{conflict.Conflicts[0].SyncID, conflict.Conflicts[1].SyncID}
-	assert.ElementsMatch(t, []string{local.SyncID, "srv-other"}, ids)
-	assert.Empty(t, h.account.installs[0].ReplaceSyncIDs)
-
-	in.ReplaceSyncIDs = ids
-	_, err = h.svc.AddPlugin(ctx, in)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"srv-other"}, h.account.installs[1].ReplaceSyncIDs)
-	assert.False(t, h.repo.rows[local.SyncID].Enabled)
-	assert.Empty(t, h.notify.updated, "本地目录插件的启停不进账号")
+	view := h.install(t, repoDir)
+	assert.Equal(t, "quill-dev", shownBy(t, h.svc, "quill"))
+	assert.Equal(t, []plugin_svc.PluginTakeoverView{{
+		SyncID: local.SyncID, Name: "Quill-dev", Claims: []plugin_svc.PluginUIClaimView{{Placement: "tag", Name: "quill"}}, LocalOnly: true,
+	}}, view.ShownByOthers)
+	assert.True(t, h.repo.rows[local.SyncID].Enabled)
+	assert.True(t, h.account.plugins[view.SyncID].payload.Enabled)
 }
 
 // Given 本地目录插件覆盖着账号插件，When 确认安装它，Then 账号里的插件照旧启用，只在这台设备上由
@@ -254,7 +219,7 @@ func TestAccount_LocalDirectoryOverridesOnThisDeviceOnly(t *testing.T) {
 	dir := t.TempDir()
 	writeUIPluginDir(t, dir, quillSpec("quill-dev", "0.1.0"))
 	_, err := h.svc.AddPlugin(ctx, plugin_svc.AddPluginInput{
-		Type: plugin_entity.SourceDirectory, Path: dir, ReplaceSyncIDs: []string{installed.SyncID},
+		Type: plugin_entity.SourceDirectory, Path: dir,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, requests, h.account.requests())
@@ -316,38 +281,38 @@ func TestAccount_WhenTheServerIsUnreachable(t *testing.T) {
 
 // ── 启用 ────────────────────────────────────────────────────────────────────
 
-// Given 一个停用着的界面插件，When 启用，Then 经 server 并在同步之间进行；撞上时先问；同一次补丁里的
-// 其他设置照样保存。
+// Given 一个停用着的界面插件，When 启用，Then 经 server 并在同步之间进行，它的内容改由它显示；已经启用
+// 着、但内容由别的插件显示时，再启用一次就拿回来；同一次补丁里的其他设置照样保存。
 func TestAccount_EnableGoesThroughTheServer(t *testing.T) {
 	ctx := context.Background()
 	h := newAccountHarness(t)
 	alphaRepo, _ := createGitUIPluginRepo(t, quillSpec("alpha", "1.0.0"))
 	alpha := h.install(t, alphaRepo)
 	betaRepo, _ := createGitUIPluginRepo(t, quillSpec("beta", "1.0.0"))
-	beta := h.install(t, betaRepo, alpha.SyncID)
-	enable, grant := true, true
+	beta := h.install(t, betaRepo)
+	disable, enable, grant := false, true, true
+	_, err := h.svc.PatchPlugin(ctx, alpha.SyncID, plugin_svc.PluginPatchInput{Enabled: &disable})
+	require.NoError(t, err)
+	h.account.plugins[alpha.SyncID].payload.Enabled = false
+	h.notify.updated = nil
 
-	_, err := h.svc.PatchPlugin(ctx, alpha.SyncID, plugin_svc.PluginPatchInput{Enabled: &enable})
-	var conflict *plugin_svc.ClaimConflictError
-	require.ErrorAs(t, err, &conflict)
-	assert.Equal(t, beta.SyncID, conflict.Conflicts[0].SyncID)
-	assert.False(t, h.repo.rows[alpha.SyncID].Enabled)
-
-	view, err := h.svc.PatchPlugin(ctx, alpha.SyncID, plugin_svc.PluginPatchInput{
-		Enabled: &enable, ReplaceSyncIDs: []string{beta.SyncID},
-	})
+	view, err := h.svc.PatchPlugin(ctx, alpha.SyncID, plugin_svc.PluginPatchInput{Enabled: &enable})
 	require.NoError(t, err)
 	assert.True(t, view.Enabled)
-	assert.False(t, h.repo.rows[beta.SyncID].Enabled)
+	assert.Equal(t, "alpha", shownBy(t, h.svc, "quill"))
+	assert.True(t, h.repo.rows[beta.SyncID].Enabled)
 	assert.Empty(t, h.notify.updated, "启停的结果来自 server，不再整份上行")
 
-	view, err = h.svc.PatchPlugin(ctx, beta.SyncID, plugin_svc.PluginPatchInput{
-		Enabled: &enable, ReplaceSyncIDs: []string{alpha.SyncID}, AutoGrant: &grant,
-	})
+	view, err = h.svc.PatchPlugin(ctx, beta.SyncID, plugin_svc.PluginPatchInput{Enabled: &enable, AutoGrant: &grant})
 	require.NoError(t, err)
-	assert.True(t, view.Enabled)
+	assert.Equal(t, "beta", shownBy(t, h.svc, "quill"), "已经启用着的也能把内容拿回来")
 	assert.True(t, view.AutoGrant)
 	assert.Equal(t, []string{syncwire.KindPlugin}, h.notify.updated)
+
+	requests := h.account.requests()
+	_, err = h.svc.PatchPlugin(ctx, beta.SyncID, plugin_svc.PluginPatchInput{Enabled: &enable})
+	require.NoError(t, err)
+	assert.Equal(t, requests, h.account.requests(), "内容本来就都由它显示，不必再请求")
 }
 
 // ── 更新 ────────────────────────────────────────────────────────────────────

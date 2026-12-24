@@ -1,8 +1,10 @@
 package syncwire
 
 import (
+	"cmp"
 	"net/url"
 	"slices"
+	"strings"
 )
 
 // 本文件是插件界面部分的契约：清单里的界面声明（随 PluginManifest 同步），以及安装、
@@ -94,6 +96,103 @@ func (u *PluginManifestUI) Clone() *PluginManifestUI {
 	out.Domains = slices.Clone(u.Domains)
 	out.UnsupportedPlacements = slices.Clone(u.UnsupportedPlacements)
 	return &out
+}
+
+// ── 每一种内容由谁显示 ───────────────────────────────────────────────────────
+
+// PluginUIHolder 是一个启用中的界面插件，参与决定内容由谁显示。
+type PluginUIHolder struct {
+	SyncID string
+	UI     *PluginManifestUI
+	// ClaimedAt 见 PluginPayload.ClaimedAt。
+	ClaimedAt int64
+	// Local 表示它来自这台设备上的目录，在这台设备上总是优先。
+	Local bool
+}
+
+// PluginUIOwners 记着每一项内容此刻由哪个插件显示。
+type PluginUIOwners map[PluginUIClaim]string
+
+// ResolvePluginUIOwners 决定每一项内容由谁显示：本机目录的优先，其余归最近一次由用户安装或启用的，
+// 时间相同时取同步标识靠前的。各端都用这一份，不会各有一套优先规则。
+func ResolvePluginUIOwners(holders []PluginUIHolder) PluginUIOwners {
+	ranked := slices.DeleteFunc(slices.Clone(holders), func(h PluginUIHolder) bool {
+		return h.UI == nil || !h.UI.APISupported() || h.UI.Entry.SHA256 == ""
+	})
+	slices.SortStableFunc(ranked, func(a, b PluginUIHolder) int {
+		switch {
+		case a.Local != b.Local && a.Local:
+			return -1
+		case a.Local != b.Local:
+			return 1
+		}
+		return cmp.Or(cmp.Compare(b.ClaimedAt, a.ClaimedAt), strings.Compare(a.SyncID, b.SyncID))
+	})
+	owners := PluginUIOwners{}
+	for _, h := range ranked {
+		for _, claim := range h.UI.Claims {
+			if _, taken := owners[claim.normalized()]; !taken {
+				owners[claim.normalized()] = h.SyncID
+			}
+		}
+	}
+	return owners
+}
+
+// Of 返回显示这一项内容的插件；没有时为空。
+func (o PluginUIOwners) Of(claim PluginUIClaim) string { return o[claim.normalized()] }
+
+// Shown 从 claims 里选出由 syncID 显示的。
+func (o PluginUIOwners) Shown(syncID string, claims []PluginUIClaim) []PluginUIClaim {
+	var out []PluginUIClaim
+	for _, claim := range claims {
+		if o.Of(claim) == syncID {
+			out = append(out, claim)
+		}
+	}
+	return out
+}
+
+// ShownByOthers 把 claims 里由别的插件显示的按那个插件分组，按同步标识排序；nameOf 给出插件名。
+func (o PluginUIOwners) ShownByOthers(syncID string, claims []PluginUIClaim, nameOf func(syncID string) string) []PluginTakeover {
+	var out []PluginTakeover
+	for _, claim := range claims {
+		owner := o.Of(claim)
+		if owner == "" || owner == syncID {
+			continue
+		}
+		i := slices.IndexFunc(out, func(t PluginTakeover) bool { return t.SyncID == owner })
+		if i < 0 {
+			i, out = len(out), append(out, PluginTakeover{SyncID: owner, Name: nameOf(owner)})
+		}
+		out[i].Claims = append(out[i].Claims, claim)
+	}
+	slices.SortFunc(out, func(a, b PluginTakeover) int { return strings.Compare(a.SyncID, b.SyncID) })
+	return out
+}
+
+// PluginUITakeovers 列出 candidate 加入（或换成新版本）之后改由它显示、现在由别的插件显示的内容。
+// holders 是现在启用着的插件，可以含 candidate 自己的旧版本。
+func PluginUITakeovers(holders []PluginUIHolder, candidate PluginUIHolder, nameOf func(syncID string) string) []PluginTakeover {
+	if candidate.UI == nil {
+		return nil
+	}
+	after := append(slices.DeleteFunc(slices.Clone(holders), func(h PluginUIHolder) bool { return h.SyncID == candidate.SyncID }), candidate)
+	gained := ResolvePluginUIOwners(after).Shown(candidate.SyncID, candidate.UI.Claims)
+	return ResolvePluginUIOwners(holders).ShownByOthers(candidate.SyncID, gained, nameOf)
+}
+
+// NextPluginClaimedAt 是用户此刻选择一个插件要记的时间：总比已有的都晚，时钟回拨也不例外。
+func NextPluginClaimedAt(nowMs int64, holders []PluginUIHolder) int64 {
+	for _, h := range holders {
+		nowMs = max(nowMs, h.ClaimedAt+1)
+	}
+	return nowMs
+}
+
+func (c PluginUIClaim) normalized() PluginUIClaim {
+	c.Name = strings.ToLower(c.Name)
+	return c
 }
 
 // ── 更新时的能力差异 ────────────────────────────────────────────────────────
@@ -197,15 +296,14 @@ type PluginPreview struct {
 	Manifest PluginManifest `json:"manifest"`
 	// Changes 是更新时新增或扩大的能力；新安装时为空。
 	Changes []PluginChange `json:"changes,omitempty"`
-	// Conflicts 是已接管同一内容的启用中插件。
-	Conflicts []PluginClaimConflict `json:"conflicts,omitempty"`
+	// Takeovers 是装好之后改由它显示的内容，现在各由哪个插件显示。
+	Takeovers []PluginTakeover `json:"takeovers,omitempty"`
 }
 
-// PluginClaimConflict 是一个占用了接管内容的启用中插件。
-type PluginClaimConflict struct {
-	SyncID string `json:"sync_id"`
-	Name   string `json:"name"`
-	// Claims 是撞上的那些内容。
+// PluginTakeover 是某个插件的一部分内容此刻或即将由另一个插件显示。
+type PluginTakeover struct {
+	SyncID string          `json:"sync_id"`
+	Name   string          `json:"name"`
 	Claims []PluginUIClaim `json:"claims"`
 }
 
@@ -221,33 +319,31 @@ type PluginInstallRequest struct {
 	Files []PluginUIFile `json:"files,omitempty"`
 	// Placement 是设备部分的运行位置；省略时更新保持原样，新安装按清单取默认。
 	Placement *PluginPlacement `json:"placement,omitempty"`
-	// Disabled 表示新安装后不启用，也就不参与接管检查；更新时忽略，保持原来的启停。
+	// Disabled 表示新安装后不启用；更新时忽略，保持原来的启停。
 	Disabled bool `json:"disabled,omitempty"`
-	// ReplaceSyncIDs 是用户同意停用的占用者；实际占用者不全在其中时不生效，答回 Conflicts。
-	ReplaceSyncIDs []string `json:"replace_sync_ids,omitempty"`
+	// ClaimedAt 是登录合并时本机记着的选择时间，见 PluginPayload.ClaimedAt；省略按此刻算，比
+	// server 的时间晚的也按此刻算。更新时忽略。
+	ClaimedAt int64 `json:"claimed_at,omitempty"`
 }
 
-// PluginInstallResult 是安装或更新的结果。Conflicts 非空表示撞上未经同意的占用者，此时
-// 什么都没有改，其余字段为空。
+// PluginInstallResult 是安装或更新的结果。
 type PluginInstallResult struct {
 	SyncID string `json:"sync_id,omitempty"`
 	// Version 是这条插件定义新的同步版本号，Payload 是它的完整内容。
-	Version   int64                 `json:"version,omitempty"`
-	Payload   *PluginPayload        `json:"payload,omitempty"`
-	Conflicts []PluginClaimConflict `json:"conflicts,omitempty"`
+	Version int64          `json:"version,omitempty"`
+	Payload *PluginPayload `json:"payload,omitempty"`
 }
 
-// PluginEnableRequest 启用一个带界面的插件；ReplaceSyncIDs 同 PluginInstallRequest。
+// PluginEnableRequest 启用一个带界面的插件，它接管的内容都改由它显示；已经启用着、但有内容
+// 由别的插件显示时同样改回来。
 type PluginEnableRequest struct {
-	SyncID         string   `json:"sync_id"                    binding:"required,max=128"`
-	ReplaceSyncIDs []string `json:"replace_sync_ids,omitempty"`
+	SyncID string `json:"sync_id" binding:"required,max=128"`
 }
 
-// PluginEnableResult 是启用的结果；Conflicts 非空表示没有启用。
+// PluginEnableResult 是启用的结果。
 type PluginEnableResult struct {
-	// Version 是这条插件定义新的同步版本号。
-	Version   int64                 `json:"version,omitempty"`
-	Conflicts []PluginClaimConflict `json:"conflicts,omitempty"`
+	// Version 是这条插件定义的同步版本号。
+	Version int64 `json:"version,omitempty"`
 }
 
 // PluginUIList 是账号里启用中的界面插件，每次都是整份。
@@ -255,7 +351,7 @@ type PluginUIList struct {
 	Plugins []EnabledPluginUI `json:"plugins"`
 }
 
-// EnabledPluginUI 是一个启用中的界面插件；任意两个的 UI.Claims 不重叠。
+// EnabledPluginUI 是一个启用中的界面插件；UI.Claims 只含此刻由它显示的，任意两个不重叠。
 type EnabledPluginUI struct {
 	SyncID  string           `json:"sync_id"`
 	Key     string           `json:"key"`

@@ -39,9 +39,10 @@ demo-poll/
       "ui": {
         "api": 1,
         "entry": "ui/index.html",
-        "claims": [{ "placement": "tag", "name": "demo-poll" }],
-        "actions": ["message", "draft"],
-        "requiredBySkills": ["demo-poll"]
+        "claims": [
+          { "placement": "tag", "name": "demo-poll", "requiredBySkills": ["demo-poll"] }
+        ],
+        "actions": ["message", "draft"]
       }
     }
   }
@@ -210,22 +211,21 @@ MCP servers are declared in `mcp.json` next to `plugin.json`, see [Calling the p
 | `api` | Required. The interface version the page is written for. The current one is `1` |
 | `entry` | Required. One `.html` file, up to 1 MiB |
 | `assets` | Other files the page may ask for: up to 10 MiB each and 20 MiB together, no duplicates |
-| `claims` | Required, at least one `{ "placement", "name" }`: what the plugin takes over |
+| `claims` | Required, at least one `{ "placement", "name" }`: what the plugin takes over. An entry may add `requiredBySkills`: names of the plugin's skills that teach the agent to write this content |
 | `actions` | What the page may do: `message`, `open-link`, `call`, `expand`, `draft`, `remote-images`. Anything not listed is refused. `call` needs an MCP server |
 | `domains` | `https` sites the page may contact: a host or origin, without a path or wildcard |
-| `requiredBySkills` | Names of the plugin's skills that make no sense without the interface |
 
 Placements:
 
 - `tag`: `name` is lowercase letters, digits and `-`, starts with a letter, up to 32 characters, and is not a standard HTML element.
 - `fence`: `name` is the language of the code block, up to 32 letters, digits and `+ # . _ -`. Case does not matter.
 
-Only one enabled plugin shows a given kind of content. Installing or enabling a second one asks the user to replace the first.
+One plugin at a time shows a given kind of content: the one the user installed or enabled last. This is decided for each entry of `claims`, so a plugin that also claims something else keeps showing that. The other plugin stays enabled, and gets its content back when the later one is turned off or uninstalled. The install confirmation lists what the plugin takes over from others. Updating a plugin does not change who shows what.
 
 ### What an older Agentre ignores
 
 - **A placement it does not know** is skipped, whatever its other fields are. The plugin still installs and its other claims work. The install confirmation and the plugin's page list the placement as "not supported in this version".
-- **An `api` newer than it supports** turns the whole interface off: the content appears as if the plugin were not installed, and the plugin's page says that Agentre needs to be upgraded. Tools keep working, and so do skills other than those in `requiredBySkills`. Unknown `actions` are accepted in this case only; with a supported `api` they are an error.
+- **An `api` newer than it supports** turns the whole interface off: the content appears as if the plugin were not installed, and the plugin's page says that Agentre needs to be upgraded. Tools keep working, and so do skills other than those in a `requiredBySkills`. Unknown `actions` are accepted in this case only; with a supported `api` they are an error.
 
 ## How content is recognised
 
@@ -512,7 +512,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 A skill is `skills/<name>/SKILL.md` with a `description` in its front matter. Only agents the plugin is granted to see it. They get the name and description up front (Claude Code, Codex and Pi in the system prompt, ACP agents through the plugin tools) and read the rest when they need it, so the description must say **when** to use the skill. Other files in the skill's directory can be read the same way, up to 256 KiB each.
 
-List a skill in `requiredBySkills` if it teaches the agent to write content only the interface can show. Conversations started by a message plugin or an app have no interface, and those skills are left out there. They are also left out while the plugin shows nothing: its `api` is newer than Agentre supports, or another plugin shows all of its content.
+List a skill in the `requiredBySkills` of an entry of `claims` if it teaches the agent to write content only the interface can show. Conversations started by a message plugin or an app have no interface, and those skills are left out there. They are also left out while the plugin does not show that content: its `api` is newer than Agentre supports, or another plugin shows it.
 
 ## Developing from a directory
 

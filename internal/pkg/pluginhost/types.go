@@ -201,7 +201,8 @@ type PageResource struct {
 type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	RequiresUI  bool   `json:"requiresUI,omitempty"`
+	// RequiresClaims 见 pluginspec.SkillRef。
+	RequiresClaims []syncwire.PluginUIClaim `json:"requiresClaims,omitempty"`
 }
 
 // Event 是投递给插件隐藏工具 agentre_events 的单条宿主事件。

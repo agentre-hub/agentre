@@ -1689,21 +1689,21 @@ func (g *daemonPluginGrants) Get(_ context.Context, syncID string) (plugingate.P
 	return snapshotToPluginGrant(sp), true, nil
 }
 
-// daemonSurfaces 给出账号里已启用的插件；同一项内容只由一个插件接管由 server 保证。
+// daemonSurfaces 给出账号里已启用的插件。
 type daemonSurfaces struct {
 	state    *state.State
 	snapshot pluginSnapshotSource
 }
 
-func (s *daemonSurfaces) SurfacePlugins(context.Context) ([]plugingate.SurfacePlugin, error) {
+func (s *daemonSurfaces) SurfacePlugins(context.Context) ([]syncwire.PluginUIHolder, error) {
 	if s.state == nil || !s.state.IsLoggedIn() || s.snapshot == nil {
 		return nil, nil
 	}
 	plugins, _ := s.snapshot.Plugins()
-	out := make([]plugingate.SurfacePlugin, 0, len(plugins))
+	out := make([]syncwire.PluginUIHolder, 0, len(plugins))
 	for _, sp := range plugins {
 		if sp.Enabled {
-			out = append(out, plugingate.SurfacePlugin{SyncID: sp.SyncID, UI: sp.Manifest.UI})
+			out = append(out, syncwire.PluginUIHolder{SyncID: sp.SyncID, UI: sp.Manifest.UI, ClaimedAt: sp.ClaimedAt})
 		}
 	}
 	return out, nil

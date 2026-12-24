@@ -28,8 +28,6 @@
       "fill": "Fill in",
       "replace": "Replace",
       "install": "Install",
-      "installAndReplace": "Install and replace",
-      "enableAndReplace": "Enable and replace",
       "more": "More actions",
       "recheck": "Re-check",
       "refresh": "Refresh",
@@ -122,6 +120,7 @@
     "announcements": {
       "enabled": "{{name}} enabled",
       "disabled": "{{name}} disabled",
+      "shownHere": "{{name}} now displays this content",
       "installed": "{{name}} installed",
       "uninstalled": "{{name}} uninstalled",
       "joinedAccount": "{{name}} is now in your account",
@@ -135,6 +134,9 @@
     "ui": {
       "claimTag": "Renders {{name}} in replies",
       "claimFence": "Renders {{name}} code blocks",
+      "shownByOther": "Currently displayed by \"{{name}}\"",
+      "shownByLocal": "Currently displayed by \"{{name}}\" (this device only)",
+      "showHere": "Display with this plugin",
       "unsupportedPlacement": "{{placement}} (not supported in this version)",
       "sendsMessage": "Sends messages directly when you click its buttons",
       "callsTools": "Runs its own tools directly when you click a button",
@@ -143,7 +145,6 @@
       "needsUpgrade": "Agentre needs to be upgraded to display this plugin's interface.",
       "needsUpgradeShort": "Upgrade needed"
     },
-    "heldBy": "Turned off because \"{{names}}\" already displays the same content.",
     "deviceOnly": {
       "sourceRefused": "Not in your account: the account server only reads public HTTPS addresses.",
       "sourceUnavailable": "Not in your account: the account server can't read its source, which may be on a private network or need sign-in.",
@@ -153,11 +154,11 @@
       "storageFull": "Not in your account: the account's storage for interface files is full.",
       "other": "Not in your account: the account server didn't accept it."
     },
-    "conflict": {
-      "title": "Will replace {{names}}",
-      "enableTitle": "Enable \"{{name}}\"?",
-      "description": "Both plugins render {{claims}}, and only one can be enabled at a time. {{names}} will be disabled, and existing conversations will use the new plugin.",
-      "localOverrideDescription": "Both plugins render {{claims}}. On this device only, the new plugin will take over without disabling {{names}}; disabling or uninstalling it restores the previous plugin."
+    "takeover": {
+      "title": "This plugin will display the following content",
+      "item": "{{claims}}: currently displayed by \"{{name}}\"",
+      "description": "No plugin is disabled. If you disable or uninstall this plugin, the previous one displays the content again.",
+      "localDescription": "This changes this device only. No plugin is disabled. If you disable or uninstall this plugin, the previous one displays the content again."
     },
     "confirm": {
       "uiTitle": "After installing, it can",
@@ -214,7 +215,6 @@
       "noRiskChanges": "No new permissions, tools, commands, URLs, or callback capabilities.",
       "keepPermissionsHint": "Existing tool permissions are preserved; removed tools will be cleaned up.",
       "confirm": "Confirm update",
-      "confirmAndReplace": "Update and replace",
       "kind": {
         "permission": "Permission",
         "tool": "Tool",
@@ -291,7 +291,6 @@
       "catalogFetchFailed": "Failed to load the market catalog. Check your network or source URL and retry.",
       "catalogInvalidSource": "The market source URL is invalid. Check it and try again.",
       "updateConfirmRequired": "The new version changed its capabilities or permissions. Refresh and confirm the update again.",
-      "claimConflict": "Another enabled plugin already displays the same content. Confirm replacement to continue.",
       "officialSourceProtected": "The built-in official source cannot be removed.",
       "devicePlacementRequired": "This plugin must be pinned to a specific device. Choose a device first.",
       "starting": "This plugin is still starting. Try again in a moment.",

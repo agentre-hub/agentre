@@ -113,13 +113,13 @@ func TestPluginUIContract_PathsAndCodesAreTheWireLiterals(t *testing.T) {
 // 零值编出来的键就是对端一定读得到的那些。
 func TestPluginUIContract_MessagesRoundTripWithContractKeys(t *testing.T) {
 	source := syncwire.PluginSourceRef{Type: syncwire.PluginSourceGit, URL: "https://example.com/quill.git", Commit: "deadbeef"}
-	conflicts := []syncwire.PluginClaimConflict{{
+	takeovers := []syncwire.PluginTakeover{{
 		SyncID: "plg-2", Name: "Other", Claims: []syncwire.PluginUIClaim{{Placement: "tag", Name: "quill"}},
 	}}
 	files := []syncwire.PluginUIFile{{Path: "ui/index.html", SHA256: "aa", Size: 1}}
 	const (
 		sourceJSON    = `{"type":"git","url":"https://example.com/quill.git","commit":"deadbeef"}`
-		conflictsJSON = `[{"sync_id":"plg-2","name":"Other","claims":[{"placement":"tag","name":"quill"}]}]`
+		takeoversJSON = `[{"sync_id":"plg-2","name":"Other","claims":[{"placement":"tag","name":"quill"}]}]`
 		filesJSON     = `[{"path":"ui/index.html","sha256":"aa","size":1}]`
 	)
 	cases := []struct {
@@ -139,42 +139,42 @@ func TestPluginUIContract_MessagesRoundTripWithContractKeys(t *testing.T) {
 				Key: "quill", Name: "Quill", Version: "1.0.0", Description: "d", Icon: "data:x", Source: source,
 				Manifest:  syncwire.PluginManifest{DisplayName: "Quill"},
 				Changes:   []syncwire.PluginChange{{Kind: syncwire.PluginChangeClaimAdded, Target: "tag:quill", Old: "o", New: "n"}},
-				Conflicts: conflicts,
+				Takeovers: takeovers,
 			},
 			fullJSON: `{"key":"quill","name":"Quill","version":"1.0.0","description":"d","icon":"data:x","source":` + sourceJSON + `,` +
 				`"manifest":{"display_name":"Quill"},"changes":[{"kind":"claim_added","target":"tag:quill","old":"o","new":"n"}],` +
-				`"conflicts":` + conflictsJSON + `}`,
+				`"takeovers":` + takeoversJSON + `}`,
 			zeroJSON: `{"key":"","name":"","version":"","source":{"type":""},"manifest":{}}`,
 		},
 		{
 			name: "install request",
 			full: syncwire.PluginInstallRequest{
 				SyncID: "plg-1", Key: "quill", Source: source, Files: files,
-				Placement: &syncwire.PluginPlacement{Mode: "session"}, Disabled: true, ReplaceSyncIDs: []string{"plg-2"},
+				Placement: &syncwire.PluginPlacement{Mode: "session"}, Disabled: true, ClaimedAt: 9,
 			},
 			fullJSON: `{"sync_id":"plg-1","key":"quill","source":` + sourceJSON + `,"files":` + filesJSON + `,` +
-				`"placement":{"mode":"session"},"disabled":true,"replace_sync_ids":["plg-2"]}`,
+				`"placement":{"mode":"session"},"disabled":true,"claimed_at":9}`,
 			zeroJSON: `{"key":"","source":{"type":""}}`,
 		},
 		{
 			name: "install result",
 			full: syncwire.PluginInstallResult{
-				SyncID: "plg-1", Version: 7, Payload: &syncwire.PluginPayload{Key: "quill"}, Conflicts: conflicts,
+				SyncID: "plg-1", Version: 7, Payload: &syncwire.PluginPayload{Key: "quill", ClaimedAt: 9},
 			},
-			fullJSON: `{"sync_id":"plg-1","version":7,"payload":{"key":"quill","name":"","enabled":false,"source":{"type":""},` +
-				`"manifest":{},"placement":{"mode":""}},"conflicts":` + conflictsJSON + `}`,
+			fullJSON: `{"sync_id":"plg-1","version":7,"payload":{"key":"quill","name":"","enabled":false,"claimed_at":9,"source":{"type":""},` +
+				`"manifest":{},"placement":{"mode":""}}}`,
 			zeroJSON: `{}`,
 		},
 		{
 			name:     "enable request",
-			full:     syncwire.PluginEnableRequest{SyncID: "plg-1", ReplaceSyncIDs: []string{"plg-2"}},
-			fullJSON: `{"sync_id":"plg-1","replace_sync_ids":["plg-2"]}`,
+			full:     syncwire.PluginEnableRequest{SyncID: "plg-1"},
+			fullJSON: `{"sync_id":"plg-1"}`,
 			zeroJSON: `{"sync_id":""}`,
 		},
 		{
 			name:     "enable result",
-			full:     syncwire.PluginEnableResult{Version: 8, Conflicts: conflicts},
-			fullJSON: `{"version":8,"conflicts":` + conflictsJSON + `}`,
+			full:     syncwire.PluginEnableResult{Version: 8},
+			fullJSON: `{"version":8}`,
 			zeroJSON: `{}`,
 		},
 		{
@@ -225,4 +225,72 @@ func TestPluginUIContract_RequestsDeclareTheirRequiredFields(t *testing.T) {
 	assert.Equal(t, []string{"source"}, required(reflect.TypeFor[syncwire.PluginPreviewRequest]()))
 	assert.Equal(t, []string{"key", "source"}, required(reflect.TypeFor[syncwire.PluginInstallRequest]()))
 	assert.Equal(t, []string{"sync_id"}, required(reflect.TypeFor[syncwire.PluginEnableRequest]()))
+}
+
+// ── 每一种内容由谁显示 ───────────────────────────────────────────────────────
+
+var (
+	claimQuill  = syncwire.PluginUIClaim{Placement: syncwire.PluginUIPlacementTag, Name: "quill"}
+	claimSketch = syncwire.PluginUIClaim{Placement: syncwire.PluginUIPlacementFence, Name: "sketch"}
+)
+
+func holder(syncID string, claimedAt int64, claims ...syncwire.PluginUIClaim) syncwire.PluginUIHolder {
+	return syncwire.PluginUIHolder{SyncID: syncID, ClaimedAt: claimedAt, UI: &syncwire.PluginManifestUI{
+		API: syncwire.PluginUIAPIVersion, Entry: syncwire.PluginUIFile{Path: "ui/index.html", SHA256: "aa"}, Claims: claims,
+	}}
+}
+
+func nameOf(syncID string) string { return "name of " + syncID }
+
+func TestResolvePluginUIOwners_EachClaimGoesToTheLatestChoice(t *testing.T) {
+	preinstalled := holder("a", 0, claimQuill, claimSketch)
+	newer := holder("b", 5, claimSketch)
+	upper := holder("c", 9, syncwire.PluginUIClaim{Placement: syncwire.PluginUIPlacementFence, Name: "SKETCH"})
+	tooNew := holder("d", 99, claimQuill)
+	tooNew.UI.API = syncwire.PluginUIAPIVersion + 1
+	noFile := holder("e", 99, claimQuill)
+	noFile.UI.Entry.SHA256 = ""
+	directory := holder("z", 1, claimSketch)
+	directory.Local = true
+
+	for name, c := range map[string]struct {
+		holders       []syncwire.PluginUIHolder
+		quill, sketch string
+	}{
+		"只接走自己声明的那一项":   {[]syncwire.PluginUIHolder{preinstalled, newer}, "a", "b"},
+		"不随列出的次序变化":     {[]syncwire.PluginUIHolder{newer, preinstalled}, "a", "b"},
+		"接走的不在了就还回来":    {[]syncwire.PluginUIHolder{preinstalled}, "a", "a"},
+		"最近选择的在前，不分大小写": {[]syncwire.PluginUIHolder{preinstalled, newer, upper}, "a", "c"},
+		"时间相同按同步标识":     {[]syncwire.PluginUIHolder{holder("y", 5, claimSketch), newer}, "", "b"},
+		"界面运行不了的不参与":    {[]syncwire.PluginUIHolder{preinstalled, tooNew, noFile, {SyncID: "f", ClaimedAt: 99}}, "a", "a"},
+		"本机目录的总是优先":     {[]syncwire.PluginUIHolder{preinstalled, upper, directory}, "a", "z"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			owners := syncwire.ResolvePluginUIOwners(c.holders)
+			assert.Equal(t, c.quill, owners.Of(claimQuill))
+			assert.Equal(t, c.sketch, owners.Of(claimSketch))
+		})
+	}
+
+	owners := syncwire.ResolvePluginUIOwners([]syncwire.PluginUIHolder{preinstalled, newer})
+	assert.Equal(t, []syncwire.PluginUIClaim{claimQuill}, owners.Shown("a", preinstalled.UI.Claims))
+	assert.Equal(t, []syncwire.PluginTakeover{{SyncID: "b", Name: "name of b", Claims: []syncwire.PluginUIClaim{claimSketch}}},
+		owners.ShownByOthers("a", preinstalled.UI.Claims, nameOf))
+	assert.Empty(t, owners.ShownByOthers("b", newer.UI.Claims, nameOf))
+}
+
+func TestPluginUITakeovers_ListOnlyWhatChangesHands(t *testing.T) {
+	both := holder("a", 5, claimQuill, claimSketch)
+	assert.Equal(t, []syncwire.PluginTakeover{{SyncID: "a", Name: "name of a", Claims: []syncwire.PluginUIClaim{claimSketch}}},
+		syncwire.PluginUITakeovers([]syncwire.PluginUIHolder{both}, holder("n", 6, claimSketch), nameOf))
+
+	// 更新不改变选择的时间：新版本多接管的内容由更晚选择的插件显示着时，仍归那一个。
+	older := holder("n", 1, claimQuill)
+	assert.Empty(t, syncwire.PluginUITakeovers([]syncwire.PluginUIHolder{both, older}, holder("n", 1, claimQuill, claimSketch), nameOf))
+	assert.Empty(t, syncwire.PluginUITakeovers([]syncwire.PluginUIHolder{both}, syncwire.PluginUIHolder{SyncID: "n", ClaimedAt: 9}, nameOf))
+}
+
+func TestNextPluginClaimedAt_IsLaterThanEveryEarlierChoice(t *testing.T) {
+	assert.Equal(t, int64(100), syncwire.NextPluginClaimedAt(100, []syncwire.PluginUIHolder{holder("a", 5)}))
+	assert.Equal(t, int64(201), syncwire.NextPluginClaimedAt(100, []syncwire.PluginUIHolder{holder("a", 200), holder("b", 5)}))
 }

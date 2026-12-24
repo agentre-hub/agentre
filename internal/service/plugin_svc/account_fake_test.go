@@ -73,40 +73,14 @@ func (a *fakeAccount) add(syncID string, payload syncwire.PluginPayload) {
 	a.plugins[syncID] = &accountPlugin{version: a.version, payload: payload}
 }
 
-func (a *fakeAccount) conflictsFor(self string, ui *syncwire.PluginManifestUI) []syncwire.PluginClaimConflict {
-	if ui == nil {
-		return nil
-	}
-	var out []syncwire.PluginClaimConflict
+func (a *fakeAccount) holders() []syncwire.PluginUIHolder {
+	var out []syncwire.PluginUIHolder
 	for id, p := range a.plugins {
-		if id == self || !p.payload.Enabled || p.payload.Manifest.UI == nil {
-			continue
-		}
-		var shared []syncwire.PluginUIClaim
-		for _, c := range ui.Claims {
-			if slices.Contains(p.payload.Manifest.UI.Claims, c) {
-				shared = append(shared, c)
-			}
-		}
-		if len(shared) > 0 {
-			out = append(out, syncwire.PluginClaimConflict{SyncID: id, Name: p.payload.Name, Claims: shared})
+		if p.payload.Enabled {
+			out = append(out, syncwire.PluginUIHolder{SyncID: id, UI: p.payload.Manifest.UI, ClaimedAt: p.payload.ClaimedAt})
 		}
 	}
 	return out
-}
-
-func (a *fakeAccount) replace(conflicts []syncwire.PluginClaimConflict, confirmed []string) bool {
-	for _, c := range conflicts {
-		if !slices.Contains(confirmed, c.SyncID) {
-			return false
-		}
-	}
-	for _, c := range conflicts {
-		a.version++
-		a.plugins[c.SyncID].payload.Enabled = false
-		a.plugins[c.SyncID].version = a.version
-	}
-	return true
 }
 
 func (a *fakeAccount) read(source syncwire.PluginSourceRef) (*pluginspec.Plugin, string, error) {
@@ -138,8 +112,12 @@ func (a *fakeAccount) PreviewPlugin(_ context.Context, req syncwire.PluginPrevie
 	if installed != nil {
 		out.Changes = pluginspec.Diff(installed.payload.Manifest, manifest)
 	}
+	candidate := syncwire.PluginUIHolder{SyncID: req.SyncID, UI: manifest.UI, ClaimedAt: syncwire.NextPluginClaimedAt(1, a.holders())}
+	if installed != nil {
+		candidate.ClaimedAt = installed.payload.ClaimedAt
+	}
 	if installed == nil || installed.payload.Enabled {
-		out.Conflicts = a.conflictsFor(req.SyncID, manifest.UI)
+		out.Takeovers = syncwire.PluginUITakeovers(a.holders(), candidate, func(id string) string { return a.plugins[id].payload.Name })
 	}
 	if a.editPreview != nil {
 		a.editPreview(out)
@@ -166,11 +144,8 @@ func (a *fakeAccount) InstallPlugin(_ context.Context, req syncwire.PluginInstal
 	if req.Placement != nil {
 		payload.Placement = *req.Placement
 	}
-	if payload.Enabled {
-		conflicts := a.conflictsFor(id, manifest.UI)
-		if !a.replace(conflicts, req.ReplaceSyncIDs) {
-			return &syncwire.PluginInstallResult{Conflicts: conflicts}, nil
-		}
+	if installed == nil {
+		payload.ClaimedAt = syncwire.NextPluginClaimedAt(1, a.holders())
 	}
 	payload.Name, payload.Version, payload.Source, payload.Manifest = manifest.DisplayName, plugin.Version, req.Source, manifest
 	if id == "" {
@@ -192,11 +167,8 @@ func (a *fakeAccount) EnablePlugin(_ context.Context, req syncwire.PluginEnableR
 	}
 	p := a.plugins[req.SyncID]
 	require.NotNil(a.t, p)
-	conflicts := a.conflictsFor(req.SyncID, p.payload.Manifest.UI)
-	if !a.replace(conflicts, req.ReplaceSyncIDs) {
-		return &syncwire.PluginEnableResult{Conflicts: conflicts}, nil
-	}
 	a.version++
+	p.payload.ClaimedAt = syncwire.NextPluginClaimedAt(1, a.holders())
 	p.payload.Enabled, p.version = true, a.version
 	return &syncwire.PluginEnableResult{Version: p.version}, nil
 }
@@ -234,9 +206,7 @@ func (a *fakeAccount) pull(ctx context.Context) error {
 	return nil
 }
 
-func (a *fakeAccount) LandServerRow(
-	ctx context.Context, row sync_svc.ServerRow, lock sync.Locker, also func(ctx context.Context, landed bool) error,
-) error {
+func (a *fakeAccount) LandServerRow(ctx context.Context, row sync_svc.ServerRow, lock sync.Locker) error {
 	if row.AccountID != a.signedIn {
 		return sync_svc.ErrAccountChanged
 	}
@@ -244,10 +214,7 @@ func (a *fakeAccount) LandServerRow(
 	require.NoError(a.t, json.Unmarshal(row.Payload, &payload))
 	lock.Lock()
 	defer lock.Unlock()
-	if err := a.land(ctx, row.SyncID, row.Version, payload); err != nil {
-		return err
-	}
-	return also(ctx, true)
+	return a.land(ctx, row.SyncID, row.Version, payload)
 }
 
 func (a *fakeAccount) SyncAround(ctx context.Context, accountID int64, call func(ctx context.Context) error) error {
@@ -277,6 +244,7 @@ func (a *fakeAccount) land(ctx context.Context, syncID string, version int64, p 
 	}
 	row.SyncID, row.SyncVersion, row.SyncAccountID = syncID, version, a.signedIn
 	row.Key, row.Name, row.Version, row.Enabled, row.AutoGrant = p.Key, p.Name, p.Version, p.Enabled, p.AutoGrant
+	row.ClaimedAt = p.ClaimedAt
 	require.NoError(a.t, row.SetSource(p.Source))
 	require.NoError(a.t, row.SetManifest(p.Manifest))
 	require.NoError(a.t, row.SetConfig(p.Config))
@@ -354,11 +322,9 @@ func gitInput(repoDir string) plugin_svc.AddPluginInput {
 }
 
 // install 走完预览与确认，返回装好的插件。
-func (h *accountHarness) install(t *testing.T, repoDir string, replace ...string) *plugin_svc.PluginView {
+func (h *accountHarness) install(t *testing.T, repoDir string) *plugin_svc.PluginView {
 	t.Helper()
-	in := gitInput(repoDir)
-	in.ReplaceSyncIDs = replace
-	view, err := h.svc.AddPlugin(context.Background(), in)
+	view, err := h.svc.AddPlugin(context.Background(), gitInput(repoDir))
 	require.NoError(t, err)
 	return view
 }

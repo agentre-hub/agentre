@@ -239,6 +239,20 @@ export function PluginSetupTab({
     }
   };
 
+  const handleShowHere = async () => {
+    setSectionError(null);
+    try {
+      const updated = await port.patchPlugin(plugin.syncId, { enabled: true });
+      onPluginChanged(
+        updated,
+        t("plugins.announcements.shownHere", { name: plugin.name }),
+      );
+      onReload();
+    } catch (err) {
+      setSectionError(extractErrorInfo(err));
+    }
+  };
+
   const handleSaveConfig = async (event: React.FormEvent) => {
     event.preventDefault();
     if (savingConfig || !configDirty) return;
@@ -332,7 +346,13 @@ export function PluginSetupTab({
             </h2>
           </div>
           <div className="rounded-lg bg-field-fill p-3.5 text-xs">
-            <PluginUISummaryList ui={plugin.manifest.ui} variant="setup" />
+            <PluginUISummaryList
+              key={plugin.syncId}
+              ui={plugin.manifest.ui}
+              variant="setup"
+              shownByOthers={plugin.enabled ? plugin.shownByOthers : undefined}
+              onShowHere={handleShowHere}
+            />
           </div>
         </section>
       ) : null}

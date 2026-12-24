@@ -79,13 +79,9 @@ func (s *Service) preinstall(ctx context.Context, p bundled.Plugin, signedIn boo
 	if err != nil {
 		return false, err
 	}
-	conflicts, _, err := s.findClaimConflicts(ctx, "", p.Key, manifest.UI)
-	if err != nil {
-		return false, err
-	}
+	// ClaimedAt 留 0：没有人选择过它，用户自己装的插件优先显示。
 	row.SyncID = p.SyncID()
 	row.AutoGrant = true
-	row.Enabled = len(conflicts) == 0
 	if err := row.Check(); err != nil {
 		return false, err
 	}
@@ -98,7 +94,7 @@ func (s *Service) preinstall(ctx context.Context, p bundled.Plugin, signedIn boo
 		return false, err
 	}
 	logger.Ctx(ctx).Info("plugin_svc.preinstall: bundled plugin installed",
-		zap.String("pluginKey", p.Key), zap.String("version", p.Version), zap.Bool("enabled", row.Enabled))
+		zap.String("pluginKey", p.Key), zap.String("version", p.Version))
 	// 刚装的就是随程序来的版本，不必在第一次启动时就联网看有没有更新的。
 	if s.readLastUpdateCheck().IsZero() {
 		s.saveLastUpdateCheck(s.now())

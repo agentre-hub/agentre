@@ -78,10 +78,13 @@ export interface PluginManifestUIView {
   unsupportedPlacements?: string[];
 }
 
-export interface PluginClaimConflictView {
+/** 由插件 `name` 显示的几项内容。 */
+export interface PluginTakeoverView {
   syncId: string;
   name: string;
   claims: PluginUIClaimView[];
+  /** 它装自这台设备上的目录，因此在这台设备上总是优先于让出内容的那个插件。 */
+  localOnly?: boolean;
 }
 
 export interface PluginManifestView {
@@ -186,7 +189,8 @@ export interface PluginUpdateAvailableView {
   version: string;
   commit?: string;
   changes: PluginUpdateDiffChange[];
-  conflicts?: PluginClaimConflictView[];
+  /** 更新后改由这个插件显示、现在由别的插件显示的内容。 */
+  takeovers?: PluginTakeoverView[];
 }
 
 export interface PluginView {
@@ -200,8 +204,8 @@ export interface PluginView {
   localOnly?: boolean;
   /** 账号服务器装不了它、因而只在这台设备上使用的原因（`PluginErrorCode`）。 */
   deviceOnlyReason?: string;
-  /** 显示着同样内容、使它停用的插件的名字。 */
-  heldBy?: string[];
+  /** 它启用着，但此刻由别的插件显示的内容。 */
+  shownByOthers?: PluginTakeoverView[];
   source: PluginOriginView;
   manifest: PluginManifestView;
   /** 仅含非密钥配置项，绝不包含 secret 值。 */
@@ -277,7 +281,8 @@ export interface MarketCatalogItemView {
   installedVersion?: string;
   updateAvailable?: PluginUpdateAvailableView;
   ui?: PluginManifestUIView;
-  conflicts?: PluginClaimConflictView[];
+  /** 装好后改由这个插件显示、现在由别的插件显示的内容。 */
+  takeovers?: PluginTakeoverView[];
   sourceSpec: PluginOriginView;
 }
 
@@ -311,13 +316,11 @@ export type AddPluginInput =
       commit?: string;
       path?: string;
       placement?: PluginPlacementView;
-      replaceSyncIds?: string[];
     }
   | {
       type: "directory";
       path: string;
       placement?: PluginPlacementView;
-      replaceSyncIds?: string[];
     };
 
 export interface PluginInspectPreview {
@@ -337,7 +340,8 @@ export interface PluginInspectPreview {
   events?: PluginEventKind[];
   placementRequired?: PluginPlacementMode;
   ui?: PluginManifestUIView;
-  conflicts?: PluginClaimConflictView[];
+  /** 装好后改由这个插件显示、现在由别的插件显示的内容。 */
+  takeovers?: PluginTakeoverView[];
   source: PluginOriginView;
 }
 
@@ -362,7 +366,6 @@ export interface PluginOAuthStartResult {
 export interface PluginInstallMarketInput {
   item: MarketCatalogItemView;
   deviceFingerprint?: string;
-  replaceSyncIds?: string[];
 }
 
 export interface PluginPatchInput {
@@ -374,7 +377,6 @@ export interface PluginPatchInput {
   autoGrant?: boolean;
   excludedAgentSyncIds?: string[];
   link?: PluginLinkView;
-  replaceSyncIds?: string[];
 }
 
 export interface PluginsPort {
@@ -390,10 +392,7 @@ export interface PluginsPort {
   installFromMarket(
     input: PluginInstallMarketInput,
   ): Promise<{ syncId?: string; appId?: string }>;
-  updatePlugin(
-    syncId: string,
-    options?: { replaceSyncIds?: string[] },
-  ): Promise<PluginView>;
+  updatePlugin(syncId: string): Promise<PluginView>;
   uninstallPlugin(syncId: string): Promise<void>;
   /** 再请账号服务器安装一次只在这台设备上的插件；缺省时不提供重试。返回的 syncId 可能是账号里那一份的。 */
   retryAccountInstall?(syncId: string): Promise<PluginView>;

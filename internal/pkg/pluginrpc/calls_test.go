@@ -66,8 +66,8 @@ func (d *callDevice) ListGranted(context.Context, string) ([]plugingate.PluginGr
 	return nil, nil
 }
 
-func (d *callDevice) SurfacePlugins(context.Context) ([]plugingate.SurfacePlugin, error) {
-	return []plugingate.SurfacePlugin{{SyncID: callPlugin, UI: &syncwire.PluginManifestUI{
+func (d *callDevice) SurfacePlugins(context.Context) ([]syncwire.PluginUIHolder, error) {
+	return []syncwire.PluginUIHolder{{SyncID: callPlugin, UI: &syncwire.PluginManifestUI{
 		API: syncwire.PluginUIAPIVersion, Entry: syncwire.PluginUIFile{Path: "ui/index.html", SHA256: "aa"},
 		Claims: []syncwire.PluginUIClaim{{Placement: syncwire.PluginUIPlacementTag, Name: "quill"}},
 	}}}, nil

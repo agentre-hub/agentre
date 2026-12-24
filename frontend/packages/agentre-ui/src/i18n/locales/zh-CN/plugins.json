@@ -28,8 +28,6 @@
       "fill": "填写",
       "replace": "更换",
       "install": "安装",
-      "installAndReplace": "安装并替换",
-      "enableAndReplace": "启用并替换",
       "more": "更多操作",
       "recheck": "重新检查",
       "refresh": "刷新",
@@ -122,6 +120,7 @@
     "announcements": {
       "enabled": "已启用 {{name}}",
       "disabled": "已停用 {{name}}",
+      "shownHere": "相应内容已改由 {{name}} 显示",
       "installed": "已安装 {{name}}",
       "uninstalled": "已卸载 {{name}}",
       "joinedAccount": "{{name}} 已加入账号",
@@ -135,6 +134,9 @@
     "ui": {
       "claimTag": "显示正文里的 {{name}}",
       "claimFence": "显示 {{name}} 代码块",
+      "shownByOther": "现由「{{name}}」显示",
+      "shownByLocal": "现由「{{name}}」显示（仅此设备）",
+      "showHere": "改由本插件显示",
       "unsupportedPlacement": "{{placement}}（当前版本不支持）",
       "sendsMessage": "你点按钮时，直接替你发出消息",
       "callsTools": "你点按钮时，直接运行它自己的工具",
@@ -143,7 +145,6 @@
       "needsUpgrade": "需要升级 Agentre 后才能显示此插件的界面。",
       "needsUpgradeShort": "需要升级"
     },
-    "heldBy": "同样的内容已经由「{{names}}」显示，所以它没有启用。",
     "deviceOnly": {
       "sourceRefused": "没有加入账号：账号服务器只能读取公网上的 HTTPS 地址。",
       "sourceUnavailable": "没有加入账号：账号服务器读取不到它的来源，来源可能在内网或需要登录。",
@@ -153,11 +154,11 @@
       "storageFull": "没有加入账号：账号里存放界面文件的空间已满。",
       "other": "没有加入账号：账号服务器没有接受它。"
     },
-    "conflict": {
-      "title": "会替换「{{names}}」",
-      "enableTitle": "启用「{{name}}」？",
-      "description": "两个插件都显示 {{claims}}，同时只能启用一个。确认后「{{names}}」会停用，已有对话里的内容也改由新插件显示。",
-      "localOverrideDescription": "两个插件都显示 {{claims}}。确认后仅在这台设备上改由新插件显示，不会停用「{{names}}」；停用或卸载本插件后恢复。"
+    "takeover": {
+      "title": "这些内容会改由本插件显示",
+      "item": "{{claims}}：现在由「{{name}}」显示",
+      "description": "原来的插件不会停用；停用或卸载本插件后，恢复由原来的插件显示。",
+      "localDescription": "只在这台设备上改变。原来的插件不会停用；停用或卸载本插件后，恢复由原来的插件显示。"
     },
     "confirm": {
       "uiTitle": "装好后它能",
@@ -214,7 +215,6 @@
       "noRiskChanges": "此版本未新增权限、工具、命令、地址或回调能力。",
       "keepPermissionsHint": "更新后会保留现有工具权限；已移除的工具会一并清理。",
       "confirm": "确认更新",
-      "confirmAndReplace": "更新并替换",
       "kind": {
         "permission": "权限",
         "tool": "工具",
@@ -291,7 +291,6 @@
       "catalogFetchFailed": "无法读取市场目录，请检查网络或来源地址后重试。",
       "catalogInvalidSource": "市场来源地址无效，请检查后重试。",
       "updateConfirmRequired": "新版本的能力或权限已变化，请刷新后重新确认更新。",
-      "claimConflict": "相同内容已由另一个启用中的插件显示，确认替换后才能生效。",
       "officialSourceProtected": "内置官方来源不可删除。",
       "devicePlacementRequired": "该插件必须固定在一台设备上运行，请先选择运行设备。",
       "starting": "插件正在启动连接，请稍候重试。",

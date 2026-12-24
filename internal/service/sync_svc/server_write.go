@@ -38,9 +38,8 @@ type ServerWriter interface {
 	// LandServerRow 把 server 给出的一行落到本机。本机已经有同一版或更新的版本、或用户在等
 	// 结果期间删掉了它，就不落。
 	//
-	// also 与落地在同一个事务里执行，landed 说明这一行有没有因此改变；lock 在事务期间持有，
-	// 由调用方用来挡住它自己对同一张表的读改写。之后另起一次同步，收下 server 同时改动的别的行。
-	LandServerRow(ctx context.Context, row ServerRow, lock sync.Locker, also func(ctx context.Context, landed bool) error) error
+	// lock 在事务期间持有，由调用方用来挡住它自己对同一张表的读改写。之后另起一次同步，收下 server 同时改动的别的行。
+	LandServerRow(ctx context.Context, row ServerRow, lock sync.Locker) error
 	// SyncAround 先完整同步一次，再执行 call，再拉取一次，期间不让别的同步插进来。任何一步
 	// 失败都返回错误，同步失败时不执行 call。
 	//
@@ -64,10 +63,8 @@ func (s *service) requireAccount(ctx context.Context, accountID int64) error {
 	return nil
 }
 
-func (s *service) LandServerRow(
-	ctx context.Context, row ServerRow, lock sync.Locker, also func(ctx context.Context, landed bool) error,
-) error {
-	if err := s.landServerRow(ctx, row, lock, also); err != nil {
+func (s *service) LandServerRow(ctx context.Context, row ServerRow, lock sync.Locker) error {
+	if err := s.landServerRow(ctx, row, lock); err != nil {
 		return err
 	}
 	bgCtx := context.WithoutCancel(ctx)
@@ -80,9 +77,7 @@ func (s *service) LandServerRow(
 	return nil
 }
 
-func (s *service) landServerRow(
-	ctx context.Context, row ServerRow, lock sync.Locker, also func(ctx context.Context, landed bool) error,
-) error {
+func (s *service) landServerRow(ctx context.Context, row ServerRow, lock sync.Locker) error {
 	s.syncing.Lock()
 	defer s.syncing.Unlock()
 	if err := s.requireAccount(ctx, row.AccountID); err != nil {
@@ -95,13 +90,10 @@ func (s *service) landServerRow(
 	lock.Lock()
 	defer lock.Unlock()
 	return s.tx.RunInTx(ctx, func(ctx context.Context) error {
-		outcome, _, err := s.land(ctx, row.AccountID, &inbound{
+		_, _, err := s.land(ctx, row.AccountID, &inbound{
 			Kind: row.Kind, SyncID: row.SyncID, Version: row.Version, Payload: row.Payload, UpdatedAt: s.now(),
 		})
-		if err != nil {
-			return err
-		}
-		return also(ctx, outcome == landingApplied)
+		return err
 	})
 }
 

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
@@ -44,14 +43,6 @@ func isUIOnlyManifest(m syncwire.PluginManifest) bool {
 		len(m.Callbacks) == 0
 }
 
-func isDirectoryPlugin(row *plugin_entity.Plugin) bool {
-	if row == nil {
-		return false
-	}
-	src, _ := row.GetSource()
-	return src.Type == plugin_entity.SourceDirectory
-}
-
 // directoryUI 是本机目录插件现在的界面：文件以目录里现在的为准，作者改完不必重新添加；接管的内容、动作
 // 与联网范围仍是添加时确认过的。目录此刻读不通时用记下的。
 func directoryUI(row *plugin_entity.Plugin, src plugin_entity.Source, recorded *syncwire.PluginManifestUI) *syncwire.PluginManifestUI {
@@ -71,155 +62,120 @@ func directoryOf(row *plugin_entity.Plugin, src plugin_entity.Source) string {
 	return strings.TrimSpace(cmp.Or(row.LocalDir, src.Path))
 }
 
-// addedUIClaimsForUpdate 返回新版本相对已安装旧版本新增的接管项。
-// 旧版本无界面或接口版本不受支持时，视为旧版本没有生效的接管项；新版本无界面或不受支持时返回 nil。
-func addedUIClaimsForUpdate(oldUI, newUI *syncwire.PluginManifestUI) *syncwire.PluginManifestUI {
-	if newUI == nil || !newUI.APISupported() || len(newUI.Claims) == 0 {
-		return nil
-	}
-	oldKeys := make(map[string]struct{})
-	if oldUI != nil && oldUI.APISupported() {
-		for _, c := range oldUI.Claims {
-			oldKeys[plugingate.SurfaceClaimKey(c)] = struct{}{}
-		}
-	}
-	var added []syncwire.PluginUIClaim
-	for _, c := range newUI.Claims {
-		if _, existed := oldKeys[plugingate.SurfaceClaimKey(c)]; !existed {
-			added = append(added, c)
-		}
-	}
-	if len(added) == 0 {
-		return nil
-	}
-	return &syncwire.PluginManifestUI{
-		API:    newUI.API,
-		Claims: added,
-	}
+// ── 每一项内容由谁显示 ──────────────────────────────────────────────────────
+
+func uiHolder(row *plugin_entity.Plugin, ui *syncwire.PluginManifestUI) syncwire.PluginUIHolder {
+	return syncwire.PluginUIHolder{SyncID: row.SyncID, UI: ui, ClaimedAt: row.ClaimedAt, Local: row.IsDirectory()}
 }
 
-func findClaimConflictsInRows(
-	rows []*plugin_entity.Plugin,
-	excludeSyncID string,
-	excludeKey string,
-	ui *syncwire.PluginManifestUI,
-) ([]PluginClaimConflictView, []*plugin_entity.Plugin) {
-	if ui == nil || !ui.APISupported() || len(ui.Claims) == 0 {
-		return nil, nil
-	}
-	wanted := make(map[string]syncwire.PluginUIClaim, len(ui.Claims))
-	for _, c := range ui.Claims {
-		wanted[plugingate.SurfaceClaimKey(c)] = c
-	}
-
-	var conflicts []PluginClaimConflictView
-	var occupants []*plugin_entity.Plugin
+// uiHolders 是 rows 里启用着的插件此刻在本机的界面。
+func (s *Service) uiHolders(rows []*plugin_entity.Plugin) []syncwire.PluginUIHolder {
+	out := make([]syncwire.PluginUIHolder, 0, len(rows))
 	for _, row := range rows {
-		if row == nil || !row.Enabled {
-			continue
+		if row != nil && row.Enabled {
+			_, ui := s.surfaceUI(row)
+			out = append(out, uiHolder(row, ui))
 		}
-		if excludeSyncID != "" && row.SyncID == excludeSyncID {
-			continue
-		}
-		if excludeKey != "" && row.Key == excludeKey {
-			continue
-		}
-		m, _ := row.GetManifest()
-		if m.UI == nil || !m.UI.APISupported() || len(m.UI.Claims) == 0 {
-			continue
-		}
-		var overlapping []PluginUIClaimView
-		for _, c := range m.UI.Claims {
-			if _, ok := wanted[plugingate.SurfaceClaimKey(c)]; ok {
-				overlapping = append(overlapping, PluginUIClaimView{
-					Placement: c.Placement,
-					Name:      c.Name,
-				})
-			}
-		}
-		if len(overlapping) == 0 {
-			continue
-		}
-		conflicts = append(conflicts, PluginClaimConflictView{
-			SyncID: row.SyncID,
-			Name:   row.Name,
-			Claims: overlapping,
-		})
-		occupants = append(occupants, row)
 	}
-	return conflicts, occupants
+	return out
 }
 
-func (s *Service) findClaimConflicts(
-	ctx context.Context,
-	excludeSyncID string,
-	excludeKey string,
-	ui *syncwire.PluginManifestUI,
-) ([]PluginClaimConflictView, []*plugin_entity.Plugin, error) {
-	if s.pluginsRepo == nil || ui == nil || !ui.APISupported() || len(ui.Claims) == 0 {
-		return nil, nil, nil
-	}
-	rows, err := s.pluginsRepo.List(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	conflicts, occupants := findClaimConflictsInRows(rows, excludeSyncID, excludeKey, ui)
-	return conflicts, occupants, nil
+// uiScreen 是这台设备上启用着的界面插件，用来说明每一项内容由谁显示、装上或更新一个插件会改变什么。
+type uiScreen struct {
+	rows    []*plugin_entity.Plugin
+	holders []syncwire.PluginUIHolder
+	owners  syncwire.PluginUIOwners
+	nowMs   int64
 }
 
-func allConflictsConfirmed(conflicts []PluginClaimConflictView, replaceSyncIDs []string) bool {
-	if len(conflicts) == 0 {
-		return true
-	}
-	confirmed := make(map[string]struct{}, len(replaceSyncIDs))
-	for _, id := range replaceSyncIDs {
-		if trimmed := strings.TrimSpace(id); trimmed != "" {
-			confirmed[trimmed] = struct{}{}
-		}
-	}
-	for _, c := range conflicts {
-		if _, ok := confirmed[c.SyncID]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func isLocalDirectoryOverride(candidateIsDir bool, occupants []*plugin_entity.Plugin) bool {
-	if !candidateIsDir {
-		return false
-	}
-	for _, occ := range occupants {
-		if !isDirectoryPlugin(occ) {
-			return true
-		}
-	}
-	return false
-}
-
-// ListEffectiveSurfaces 返回当前生效的界面接管登记表：只含已启用且接口版本受支持的插件，
-// 本地目录插件在本机优先于其他插件，配置项只含非密钥字段。
-func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceView, error) {
-	ordered, err := s.surfacePlugins(ctx)
+func (s *Service) loadUIScreen(ctx context.Context) (*uiScreen, error) {
+	rows, err := s.listPlugins(ctx)
 	if err != nil {
 		return nil, err
 	}
-	versions := make([]string, len(ordered))
-	surfaces := make([]plugingate.SurfacePlugin, len(ordered))
-	for i, row := range ordered {
-		surfaces[i].SyncID = row.SyncID
-		versions[i], surfaces[i].UI = s.surfaceUI(row)
+	return s.uiScreenOf(rows), nil
+}
+
+func (s *Service) uiScreenOf(rows []*plugin_entity.Plugin) *uiScreen {
+	holders := s.uiHolders(rows)
+	return &uiScreen{rows: rows, holders: holders, owners: syncwire.ResolvePluginUIOwners(holders), nowMs: s.now().UnixMilli()}
+}
+
+// takenOverBy 列出 candidate 装好或更新之后改由它显示、现在由别的插件显示的内容。
+func (u *uiScreen) takenOverBy(candidate syncwire.PluginUIHolder) []PluginTakeoverView {
+	return u.views(syncwire.PluginUITakeovers(u.holders, candidate, u.nameOf))
+}
+
+// takenOverByNew 同 takenOverBy，用于一个还没有安装的插件：装好后用户最近一次选择的就是它。
+func (u *uiScreen) takenOverByNew(ui *syncwire.PluginManifestUI, local bool) []PluginTakeoverView {
+	return u.takenOverBy(syncwire.PluginUIHolder{UI: ui, ClaimedAt: u.nextClaimedAt(), Local: local})
+}
+
+// shownByOthers 列出 row 启用着、但此刻由别的插件显示的内容。
+func (u *uiScreen) shownByOthers(row *plugin_entity.Plugin) []PluginTakeoverView {
+	manifest, _ := row.GetManifest()
+	if !row.Enabled || manifest.UI == nil || !manifest.UI.APISupported() {
+		return nil
 	}
-	claims := plugingate.EffectiveSurfaceClaims(surfaces)
-	out := make([]PluginSurfaceView, 0, len(ordered))
-	for i, row := range ordered {
-		if len(claims[row.SyncID]) == 0 {
+	out := u.views(u.owners.ShownByOthers(row.SyncID, manifest.UI.Claims, u.nameOf))
+	for i := range out {
+		out[i].LocalOnly = !row.IsDirectory() && u.row(out[i].SyncID).IsDirectory()
+	}
+	return out
+}
+
+func (u *uiScreen) nextClaimedAt() int64 { return syncwire.NextPluginClaimedAt(u.nowMs, u.holders) }
+
+func (u *uiScreen) nameOf(syncID string) string {
+	if row := u.row(syncID); row != nil {
+		return row.Name
+	}
+	return ""
+}
+
+func (u *uiScreen) row(syncID string) *plugin_entity.Plugin {
+	i := slices.IndexFunc(u.rows, func(row *plugin_entity.Plugin) bool { return row != nil && row.SyncID == syncID })
+	if i < 0 {
+		return nil
+	}
+	return u.rows[i]
+}
+
+func (u *uiScreen) views(in []syncwire.PluginTakeover) []PluginTakeoverView {
+	out := make([]PluginTakeoverView, 0, len(in))
+	for _, t := range in {
+		claims := make([]PluginUIClaimView, 0, len(t.Claims))
+		for _, claim := range t.Claims {
+			claims = append(claims, PluginUIClaimView{Placement: claim.Placement, Name: claim.Name})
+		}
+		out = append(out, PluginTakeoverView{SyncID: t.SyncID, Name: t.Name, Claims: claims})
+	}
+	return out
+}
+
+// ListEffectiveSurfaces 返回当前生效的界面接管登记表：只含已启用且接口版本受支持的插件，
+// 每个只列此刻由它显示的内容，配置项只含非密钥字段。
+func (s *Service) ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceView, error) {
+	screen, err := s.loadUIScreen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PluginSurfaceView, 0, len(screen.rows))
+	for _, row := range screen.rows {
+		if !row.Enabled {
+			continue
+		}
+		version, ui := s.surfaceUI(row)
+		if ui == nil {
+			continue
+		}
+		shown := screen.owners.Shown(row.SyncID, ui.Claims)
+		if len(shown) == 0 {
 			continue
 		}
 		manifest, _ := row.GetManifest()
-		ui, version := surfaces[i].UI, versions[i]
-		claimViews := make([]PluginUIClaimView, 0, len(claims[row.SyncID]))
-		for _, c := range claims[row.SyncID] {
+		claimViews := make([]PluginUIClaimView, 0, len(shown))
+		for _, c := range shown {
 			claimViews = append(claimViews, PluginUIClaimView{Placement: c.Placement, Name: c.Name})
 		}
 

@@ -46,9 +46,8 @@ func TestBuildTurnPlugins_RoutesOriginsAndRemoteAgentred(t *testing.T) {
       "ui": {
         "api": 1,
         "entry": "ui/index.html",
-        "claims": [{"placement": "tag", "name": "demo-box"}],
-        "actions": [],
-        "requiredBySkills": ["visual-draw"]
+        "claims": [{"placement": "tag", "name": "demo-box", "requiredBySkills": ["visual-draw"]}],
+        "actions": []
       }
     }
   }

@@ -15,7 +15,6 @@ import {
   PluginsView,
   UninstallPluginDialog,
   UpdatePluginDiffDialog,
-  extractClaimConflicts,
   formatPluginErrorText,
   hasPluginGrantsTab,
   hasPluginLinkTab,
@@ -50,6 +49,5 @@ describe("plugins & market public API", () => {
     expect(typeof hasPluginGrantsTab).toBe("function");
     expect(typeof isUIOnlyPlugin).toBe("function");
     expect(typeof isRemoteOnlyPlugin).toBe("function");
-    expect(typeof extractClaimConflicts).toBe("function");
   });
 });

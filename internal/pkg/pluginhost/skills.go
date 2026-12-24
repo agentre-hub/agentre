@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -25,9 +26,9 @@ func (h *Host) Skills(syncID string) []Skill {
 	out := make([]Skill, 0, len(entry.resolved.Skills))
 	for _, sk := range entry.resolved.Skills {
 		out = append(out, Skill{
-			Name:        sk.Name,
-			Description: sk.Description,
-			RequiresUI:  sk.RequiresUI,
+			Name:           sk.Name,
+			Description:    sk.Description,
+			RequiresClaims: slices.Clone(sk.RequiresClaims),
 		})
 	}
 	return out

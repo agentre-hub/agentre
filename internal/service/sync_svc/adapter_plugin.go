@@ -156,6 +156,7 @@ func pluginOutbound(row *plugin_entity.Plugin) (*outbound, error) {
 		Description:          row.Description,
 		Icon:                 row.Icon,
 		Enabled:              row.Enabled,
+		ClaimedAt:            row.ClaimedAt,
 		Source:               src,
 		Manifest:             manifest,
 		Config:               cfg,
@@ -229,6 +230,7 @@ func fillPlugin(row *plugin_entity.Plugin, syncID string, p syncwire.PluginPaylo
 	row.Description = p.Description
 	row.Icon = p.Icon
 	row.Enabled = p.Enabled
+	row.ClaimedAt = p.ClaimedAt
 	row.LocalOnly = false
 	row.LocalDir = ""
 	row.Status = consts.ACTIVE

@@ -187,14 +187,12 @@ func (a pluginAccountSyncAdapter) SyncOnce(ctx context.Context) error {
 	return engine.SyncOnce(ctx)
 }
 
-func (a pluginAccountSyncAdapter) LandServerRow(
-	ctx context.Context, row sync_svc.ServerRow, lock sync.Locker, also func(ctx context.Context, landed bool) error,
-) error {
+func (a pluginAccountSyncAdapter) LandServerRow(ctx context.Context, row sync_svc.ServerRow, lock sync.Locker) error {
 	engine, err := a.engine()
 	if err != nil {
 		return err
 	}
-	return engine.LandServerRow(ctx, row, lock, also)
+	return engine.LandServerRow(ctx, row, lock)
 }
 
 func (a pluginAccountSyncAdapter) SyncAround(ctx context.Context, accountID int64, call func(ctx context.Context) error) error {

@@ -33,13 +33,13 @@ func TestCallPluginProcess(*testing.T) { pluginhosttest.RunStdioHelper() }
 
 type fakeSurfaces struct {
 	mu      sync.Mutex
-	plugins []SurfacePlugin
+	plugins []syncwire.PluginUIHolder
 }
 
-func (f *fakeSurfaces) SurfacePlugins(context.Context) ([]SurfacePlugin, error) {
+func (f *fakeSurfaces) SurfacePlugins(context.Context) ([]syncwire.PluginUIHolder, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]SurfacePlugin(nil), f.plugins...), nil
+	return append([]syncwire.PluginUIHolder(nil), f.plugins...), nil
 }
 
 func surfaceUI(claims ...syncwire.PluginUIClaim) *syncwire.PluginManifestUI {
@@ -72,7 +72,7 @@ func newCallEnv(t *testing.T) *callEnv {
 	t.Helper()
 	env := &callEnv{
 		stateDir: t.TempDir(),
-		surfaces: &fakeSurfaces{plugins: []SurfacePlugin{{SyncID: callPlugin, UI: surfaceUI(quillTag, sketchCMD)}}},
+		surfaces: &fakeSurfaces{plugins: []syncwire.PluginUIHolder{{SyncID: callPlugin, UI: surfaceUI(quillTag, sketchCMD)}}},
 		approver: &fakeApprover{},
 		router:   newFakeRouter(),
 		sessions: map[string]Session{"conv-1": {ConversationID: "conv-1", AgentSyncID: "ag-stranger"}},
@@ -221,8 +221,8 @@ func TestOpenCall_GivenAHeldOpenTool_ThenMessagesFlowInOrderAndItEndsOnce(t *tes
 func TestOpenCall_ChecksOnTheExecutingDevice(t *testing.T) {
 	env := newCallEnv(t)
 	env.sessions["conv-archived"] = Session{ConversationID: "conv-archived", ReadOnly: true}
-	env.surfaces.plugins = []SurfacePlugin{
-		{SyncID: "plg-first", UI: surfaceUI(syncwire.PluginUIClaim{Placement: "tag", Name: "shared"})},
+	env.surfaces.plugins = []syncwire.PluginUIHolder{
+		{SyncID: "plg-later", ClaimedAt: 1, UI: surfaceUI(syncwire.PluginUIClaim{Placement: "tag", Name: "shared"})},
 		{SyncID: callPlugin, UI: surfaceUI(quillTag, sketchCMD, syncwire.PluginUIClaim{Placement: "tag", Name: "shared"})},
 	}
 	env.grants.Set(env.grant(map[string]string{"plain": ToolModeOff, "ui_live": ToolModeOff}))

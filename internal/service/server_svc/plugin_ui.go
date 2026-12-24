@@ -37,8 +37,7 @@ func (e *PluginUIError) Error() string {
 	return fmt.Sprintf("server: plugin request refused with code %d", e.Code)
 }
 
-// PluginUIClient 是带界面插件的 server 端点，本包的 ServerSvc 实现满足它。撞上占用者不是错误，
-// 随结果的 Conflicts 返回。未登录时一律交回 ErrNotLoggedIn，不发请求。
+// PluginUIClient 是带界面插件的 server 端点，本包的 ServerSvc 实现满足它。未登录时一律交回 ErrNotLoggedIn，不发请求。
 type PluginUIClient interface {
 	PreviewPlugin(ctx context.Context, req syncwire.PluginPreviewRequest) (*syncwire.PluginPreview, error)
 	InstallPlugin(ctx context.Context, req syncwire.PluginInstallRequest) (*syncwire.PluginInstallResult, error)

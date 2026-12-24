@@ -111,7 +111,9 @@ type Plugin struct {
 	Description string `gorm:"column:description;type:text;not null;default:''"`
 	Icon        string `gorm:"column:icon;type:text;not null;default:''"`
 	// 不带 default 标注：gorm 会把零值 false 当成未填并写回默认值 1，导致停用插件被写回启用。
-	Enabled          bool   `gorm:"column:enabled;type:boolean;not null"`
+	Enabled bool `gorm:"column:enabled;type:boolean;not null"`
+	// ClaimedAt 见 syncwire.PluginPayload.ClaimedAt。
+	ClaimedAt        int64  `gorm:"column:claimed_at;type:bigint;not null;default:0"`
 	SourceJSON       string `gorm:"column:source_json;type:text;not null;default:'{}'"`
 	ManifestJSON     string `gorm:"column:manifest_json;type:text;not null;default:'{}'"`
 	ConfigJSON       string `gorm:"column:config_json;type:text;not null;default:'{}'"`
