@@ -31,7 +31,9 @@ type processSpec struct {
 // stdout 先由内部 goroutine 转发并读到 EOF，reaper 再调用 cmd.Wait；这样既遵守
 // os/exec 的 StdoutPipe 生命周期约束，也保证 Session 看到完整输出和稳定的 EOF。
 type process struct {
-	cmd       *exec.Cmd
+	cmd *exec.Cmd
+	// tree 给这个进程的整个进程组投递信号 / 强杀;没有真实子进程时为 nil。
+	tree      cliprocess.Terminable
 	stdin     io.WriteCloser
 	stdout    io.ReadCloser
 	stderrBuf *boundedBuffer
@@ -124,6 +126,7 @@ func spawnProcess(spec processSpec, lease *cliprocess.Lease) (*process, error) {
 	}()
 	p := &process{
 		cmd:       cmd,
+		tree:      cmdTree{cmd},
 		stdin:     stdin,
 		stdout:    stdout,
 		stderrBuf: stderrBuf,
@@ -221,18 +224,24 @@ func (p *process) pid() int {
 // 不到 EOF、exit channel 永不关闭。进程死亡后 reaper 的 cmd.Wait 返回、parent-side
 // stdout pipe 关闭 → scanner 拿到 EOF → readLoop 收尾未决轮。多次调用幂等。
 func (p *process) kill() {
-	if p.cmd != nil && p.cmd.Process != nil {
-		_ = killProcessGroup(p.cmd)
+	if p.tree != nil {
+		_ = p.tree.Kill()
 	}
 }
 
 // signal 给子进程所在进程组投递 sig(优雅关闭的 SIGTERM 要传到 CLI 派生的孙进程)。
 func (p *process) signal(sig os.Signal) error {
-	if p.cmd == nil || p.cmd.Process == nil {
+	if p.tree == nil {
 		return nil
 	}
-	return signalProcessGroup(p.cmd, sig)
+	return p.tree.Signal(sig)
 }
+
+// cmdTree 把已经起来的 cmd 所在的进程组适配成 cliprocess.Terminable。
+type cmdTree struct{ cmd *exec.Cmd }
+
+func (t cmdTree) Signal(sig os.Signal) error { return signalProcessGroup(t.cmd, sig) }
+func (t cmdTree) Kill() error                { return killProcessGroup(t.cmd) }
 
 // boundedBuffer 是一个上限可丢前的 io.Writer，避免 stderr 把内存吃爆。
 type boundedBuffer struct {

@@ -75,6 +75,9 @@ export default defineConfig({
   test: {
     environment: "happy-dom",
     maxWorkers: 2,
+    // 只用来兜住真正卡死的用例。平时几十到两百毫秒的用例，在机器被别的套件占满时实测能拖到
+    // 十秒，默认的 5 秒会误报。
+    testTimeout: 30_000,
     setupFiles: ["./src/__tests__/setup.ts"],
     alias: {
       // wailsjs/ is gitignored and only generated during `wails build`.

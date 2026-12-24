@@ -431,8 +431,13 @@ export function DeliverableDocCard({
     [isMarkdown, item.modified],
   );
 
+  // 源码视图是懒加载的，跳转后要等讨论卡真的出现；卸载或改跳别处时停止这次等待。
+  const jumpTimer = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => () => window.clearTimeout(jumpTimer.current), []);
+
   const jumpToThreadInSource = (tid: string) => {
     setView("source");
+    window.clearTimeout(jumpTimer.current);
     let left = 20;
     const escaped =
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
@@ -445,10 +450,10 @@ export function DeliverableDocCard({
       if (el) {
         el.scrollIntoView({ block: "center" });
       } else if (left-- > 0) {
-        window.setTimeout(tick, 80);
+        jumpTimer.current = window.setTimeout(tick, 80);
       }
     };
-    window.setTimeout(tick, 40);
+    jumpTimer.current = window.setTimeout(tick, 40);
   };
 
   const renderThread = (key: string) => {

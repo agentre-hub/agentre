@@ -107,6 +107,19 @@ const mockLogout = ServerLogout as unknown as ReturnType<typeof vi.fn>;
 const mockOffline = ServerOffline as unknown as ReturnType<typeof vi.fn>;
 const mockSyncStatus = SyncStatus as unknown as ReturnType<typeof vi.fn>;
 
+/** 填配对表单。粘贴而不是逐键输入：逐键的行为由 device-pairing-form.test 覆盖，这里每敲一键都会
+ *  重渲整个面板，几十次渲染在忙的机器上会吃光用例时限。 */
+async function fillPairingForm(
+  user: ReturnType<typeof userEvent.setup>,
+  address: string,
+  code: string,
+) {
+  await user.click(screen.getByLabelText("Address"));
+  await user.paste(address);
+  await user.click(screen.getByLabelText("Pairing Code"));
+  await user.paste(code);
+}
+
 describe("RemoteDevicesPanel", () => {
   beforeEach(() => {
     useUpdateStore.setState(INITIAL_UPDATE_STATE);
@@ -449,11 +462,7 @@ describe("RemoteDevicesPanel", () => {
     await user.click(screen.getByRole("button", { name: "Add agentred" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.type(
-      screen.getByLabelText("Address"),
-      "ws://build-box.local:7456/rpc",
-    );
-    await user.type(screen.getByLabelText("Pairing Code"), "ABC2DE");
+    await fillPairingForm(user, "ws://build-box.local:7456/rpc", "ABC2DE");
     await user.click(screen.getByRole("button", { name: "Pair and verify" }));
 
     await waitFor(() =>
@@ -494,11 +503,7 @@ describe("RemoteDevicesPanel", () => {
     await user.click(screen.getByRole("button", { name: "Add agentred" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.type(
-      screen.getByLabelText("Address"),
-      "ws://build-box.local:7456/rpc",
-    );
-    await user.type(screen.getByLabelText("Pairing Code"), "abc2de");
+    await fillPairingForm(user, "ws://build-box.local:7456/rpc", "abc2de");
     await user.click(screen.getByRole("button", { name: "Pair and verify" }));
 
     expect(await screen.findByText("Pairing code expired")).toBeInTheDocument();
@@ -542,11 +547,7 @@ describe("RemoteDevicesPanel", () => {
     await user.click(screen.getByRole("button", { name: "Add agentred" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.type(
-      screen.getByLabelText("Address"),
-      "ws://build-box.local:7456/rpc",
-    );
-    await user.type(screen.getByLabelText("Pairing Code"), "ABC2DE");
+    await fillPairingForm(user, "ws://build-box.local:7456/rpc", "ABC2DE");
     await user.click(screen.getByRole("button", { name: "Pair and verify" }));
 
     await user.click(screen.getByRole("button", { name: "Collapse guide" }));
@@ -612,11 +613,7 @@ describe("RemoteDevicesPanel", () => {
     await screen.findByRole("heading", { name: "Install agentred" });
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.type(
-      screen.getByLabelText("Address"),
-      "ws://linux-srv.local:7456/rpc",
-    );
-    await user.type(screen.getByLabelText("Pairing Code"), "abc2de");
+    await fillPairingForm(user, "ws://linux-srv.local:7456/rpc", "abc2de");
     await user.click(screen.getByRole("button", { name: "Pair and verify" }));
 
     expect(await screen.findByText("Pairing code expired")).toBeInTheDocument();
@@ -645,11 +642,7 @@ describe("RemoteDevicesPanel", () => {
     await screen.findByRole("heading", { name: "Install agentred" });
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.type(
-      screen.getByLabelText("Address"),
-      "ws://linux-srv.local:7456/rpc",
-    );
-    await user.type(screen.getByLabelText("Pairing Code"), "ABC2DE");
+    await fillPairingForm(user, "ws://linux-srv.local:7456/rpc", "ABC2DE");
     await user.click(screen.getByRole("button", { name: "Pair and verify" }));
 
     expect(await screen.findByTestId("device-row")).toBeInTheDocument();

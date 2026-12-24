@@ -12,8 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -402,7 +402,9 @@ func TestGitMerge_GivenOriginAndLocalScenarios_ThenDecidesLandingTargetAndReport
 		srcSHA := reviewTestGit(t, repoDir, "rev-parse", "HEAD")
 
 		done := make(chan struct{})
+		tctx := &deadlineOnDemand{Context: ctx, done: make(chan struct{})}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tctx.expire()
 			select {
 			case <-done:
 			case <-r.Context().Done():
@@ -413,9 +415,6 @@ func TestGitMerge_GivenOriginAndLocalScenarios_ThenDecidesLandingTargetAndReport
 			srv.Close()
 		}()
 		reviewTestGit(t, repoDir, "remote", "add", "origin", srv.URL+"/repo.git")
-
-		tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		defer cancel()
 
 		res, err := GitMerge(tctx, GitMergeRequest{
 			Root:           repoDir,
@@ -670,7 +669,9 @@ fi
 	t.Run("deadline exceeded in push returns error_code network, not RPC error", func(t *testing.T) {
 		repoDir, _ := reviewTestInitRepo(t, false)
 		done := make(chan struct{})
+		tctx := &deadlineOnDemand{Context: ctx, done: make(chan struct{})}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tctx.expire()
 			select {
 			case <-done:
 			case <-r.Context().Done():
@@ -680,9 +681,6 @@ fi
 			close(done)
 			srv.Close()
 		}()
-
-		tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		defer cancel()
 
 		res, err := GitSyncRemote(tctx, GitSyncRemoteRequest{
 			Root:       repoDir,
@@ -695,6 +693,26 @@ fi
 		assert.Equal(t, gitkit.ErrCodeNetwork, res.ErrorCode)
 		assert.NotContains(t, res.Detail, "agt_secret_timeout_token")
 	})
+}
+
+// deadlineOnDemand 是由测试决定何时到期的 ctx:expire 之后与真实到期一样,Done 关闭、
+// Err 为 context.DeadlineExceeded。用例在「请求到了服务端」时让它到期,而不是按墙上时钟:
+// 否则机器一忙,前面那几条本地 git 命令就会先把时限耗光,测到的不再是网络这一步超时。
+type deadlineOnDemand struct {
+	context.Context
+	once sync.Once
+	done chan struct{}
+}
+
+func (c *deadlineOnDemand) expire()               { c.once.Do(func() { close(c.done) }) }
+func (c *deadlineOnDemand) Done() <-chan struct{} { return c.done }
+func (c *deadlineOnDemand) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
 }
 
 func TestInspectGitRemote(t *testing.T) {

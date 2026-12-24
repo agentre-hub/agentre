@@ -6,6 +6,7 @@ require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/UserExistsError/conpty v0.1.4
+	github.com/agentre-hub/agentre/pkg/gitkit v0.0.0
 	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
 	github.com/agentre-hub/agentre/pkg/usagekit v0.0.0
 	github.com/agentre-hub/agentre/pkg/wire v0.0.0
@@ -43,9 +44,6 @@ require (
 	github.com/JohannesKaufmann/dom v0.2.0 // indirect
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0 // indirect
 	github.com/KyleBanks/depth v1.2.1 // indirect
-	github.com/agentre-hub/agentre/pkg/gitkit v0.0.0
-	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
-	github.com/agentre-hub/agentre/pkg/wire v0.0.0
 	github.com/alicebob/gopher-json v0.0.0-20200520072559-a9ecdc9d1d3a // indirect
 	github.com/alicebob/miniredis/v2 v2.32.1 // indirect
 	github.com/anthropics/anthropic-sdk-go v1.26.0 // indirect

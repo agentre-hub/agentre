@@ -468,18 +468,17 @@ describe("SessionIndexPage grouping axes", () => {
     expandGroups("project:1", "project:2", "free");
     renderIndex();
 
-    expect(await screen.findByText("Agentre")).toBeInTheDocument();
+    // 每个组各自取自己的会话，到齐的先后不定：三条都等到再断言。
+    // 每条会话只落在自己项目的组里 —— 自由会话不混进项目组。
     await screen.findByRole("button", { name: /Root work/ });
+    await screen.findByRole("button", { name: /Backend work/ });
+    await screen.findByRole("button", { name: /Quick question/ });
 
     // 组头顺序 = 深度优先的项目树，末尾常驻「随手对话」（决策 6）。
     const headers = screen
       .getAllByText(/^(Agentre|backend|Quick chats)$/)
       .map((el) => el.textContent);
     expect(headers).toEqual(["Agentre", "backend", "Quick chats"]);
-
-    // 每条会话只落在自己项目的组里 —— 自由会话不混进项目组。
-    expect(sessionRow("Backend work")).toBeInTheDocument();
-    expect(sessionRow("Quick question")).toBeInTheDocument();
   });
 
   it("Given an Agent with a preset avatar, When the project axis renders, Then its session row shows the preset image", async () => {
