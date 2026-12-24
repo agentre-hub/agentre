@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -168,5 +168,47 @@ describe("Popover inside modal Dialog", () => {
     } finally {
       document.removeEventListener("wheel", onDocWheel);
     }
+  });
+});
+
+describe("Popover 关闭后的焦点", () => {
+  function renderPopover() {
+    render(
+      <>
+        <Popover>
+          <PopoverTrigger asChild>
+            <button type="button">选择模型</button>
+          </PopoverTrigger>
+          <PopoverContent>
+            <input aria-label="搜索" />
+          </PopoverContent>
+        </Popover>
+        <textarea aria-label="消息" />
+      </>,
+    );
+    const trigger = screen.getByRole("button", { name: "选择模型" });
+    fireEvent.click(trigger);
+    return trigger;
+  }
+  const settle = () =>
+    act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+  it("Given 浮层里有焦点, When 按 Esc 关闭, Then 焦点还给触发按钮", async () => {
+    const trigger = renderPopover();
+    screen.getByRole("textbox", { name: "搜索" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await settle();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("Given 浮层正在收起, When 人已经把焦点放进别的输入框, Then 不抢回来", async () => {
+    renderPopover();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "搜索" }), {
+      key: "Escape",
+    });
+    const editor = screen.getByRole("textbox", { name: "消息" });
+    act(() => editor.focus());
+    await settle();
+    expect(editor).toHaveFocus();
   });
 });

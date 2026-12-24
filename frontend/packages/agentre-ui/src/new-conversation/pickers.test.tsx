@@ -33,6 +33,40 @@ beforeEach(async () => {
 });
 
 describe("AgentPickerChip", () => {
+  it("Given an agent was just picked, When the user is already typing in the editor by the time the list is gone, Then focus stays in the editor", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <AgentPickerChip agents={AGENTS} value="a" onPick={vi.fn()} />
+        <textarea aria-label="Message" />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Agent: Alpha" }));
+    // 列表收起与「还焦点」之间隔着退场动画；人在这段时间里已经点进输入框。
+    fireEvent.click(await screen.findByRole("option", { name: /Bravo/ }));
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    editor.focus();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(editor).toHaveFocus();
+  });
+
+  it("Given the list is open, When the user clicks into the editor, Then focus lands and stays there", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <AgentPickerChip agents={AGENTS} value="a" onPick={vi.fn()} />
+        <textarea aria-label="Message" />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Agent: Alpha" }));
+    await screen.findByRole("listbox", { name: "Choose an agent" });
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    await user.click(editor);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(editor).toHaveFocus();
+  });
+
   it("Given a selected agent, When rendered, Then the chip names it and the popover orders available members first, then other available agents, then unavailable agents with their reasons and a configure button", async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();

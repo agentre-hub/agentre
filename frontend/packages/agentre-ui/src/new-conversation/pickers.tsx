@@ -70,7 +70,6 @@ function PickerBase({
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const listId = React.useId();
 
   const filtered = React.useMemo(() => {
@@ -177,7 +176,6 @@ function PickerBase({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
-          ref={triggerRef}
           type="button"
           disabled={disabled}
           aria-haspopup="listbox"
@@ -196,10 +194,6 @@ function PickerBase({
         align="start"
         className="w-64 p-1.5"
         onKeyDown={handleKeyDown}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          triggerRef.current?.focus();
-        }}
       >
         <TouchProvider touch={isTouch}>
           <SearchInput
