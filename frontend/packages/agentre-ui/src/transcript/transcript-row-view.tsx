@@ -36,14 +36,7 @@ import {
 } from "../lib/format-duration";
 import { cn } from "../lib/utils";
 import { CommandCard } from "../onboarding/command-card";
-import {
-  useSurfaceConversation,
-  type SurfaceConversation,
-} from "../surfaces/conversation";
-import { answerTexts, surfaceHistory } from "../surfaces/history";
-import { countSurfaces } from "../surfaces/identity";
-import type { SurfacesPort } from "../surfaces/port";
-import { resolveSurfaceText } from "../surfaces/surface-copy";
+import { surfaceHistory } from "../surfaces/history";
 import { SurfaceText } from "../surfaces/surface-text";
 import { Button } from "../ui/button";
 import {
@@ -768,7 +761,6 @@ type AssistantMessageActionsProps = {
   cachedTokens?: number;
   completionTokens: number;
   copyText: string;
-  resolveCopyText?: () => string;
   density?: MetaDensity;
   durationMs: number;
   firstTokenMs?: number;
@@ -787,7 +779,6 @@ function AssistantMessageActions({
   cachedTokens,
   completionTokens,
   copyText,
-  resolveCopyText,
   density,
   durationMs,
   firstTokenMs,
@@ -837,7 +828,6 @@ function AssistantMessageActions({
         <MessageActionIcons alwaysVisible={largeIcons}>
           <MessageCopyButton
             text={copyText}
-            resolveText={resolveCopyText}
             label={t("common.copy")}
             ariaLabel={t("chat.actions.copyOutput")}
             successTitle={t("chat.actions.copyOutputDone")}
@@ -1234,19 +1224,12 @@ function ImageBlockView({
   );
 }
 
-interface OutputPart {
-  isText: boolean;
-  text: string;
-  /** 这段正文还在输出。 */
-  streaming?: boolean;
-}
-
-/** 复制回答时取的部分：最后一个工具块之后的正文与插件页面摘要，相邻正文合成一段。 */
-function assistantOutputParts(
+/** 复制回答时取的原文：最后一个工具块之后的正文与插件页面摘要，相邻正文合成一段。 */
+function assistantOutputText(
   blocks: TranscriptBlock[] = [],
   liveBlocks: TranscriptBlock[] = [],
   liveTail: string = "",
-): OutputPart[] {
+): string {
   // 子代理内层块(parentToolUseId)画在派遣卡里,不属于消息正文流;后台子代理在
   // 主轮收尾后继续干活,它们会被追加到消息末尾,不能算作「正文之后的工具块」。
   const allBlocks = [...blocks, ...liveBlocks].filter(
@@ -1255,63 +1238,19 @@ function assistantOutputParts(
   const lastSectionStart = allBlocks
     .map(({ type }) => type !== "text" && type !== "plugin_page")
     .lastIndexOf(true);
-  const parts: OutputPart[] = [];
-  const append = (part: OutputPart) => {
-    if (!part.text) return;
-    const last = parts.at(-1);
-    if (last?.isText && part.isText) {
-      last.text += part.text;
-      last.streaming = part.streaming;
-    } else {
-      parts.push(part);
-    }
+  let out = "";
+  let lastWasText = false;
+  const append = (isText: boolean, text: string) => {
+    if (!text) return;
+    if (out && !(lastWasText && isText)) out += "\n\n";
+    out += text;
+    lastWasText = isText;
   };
   for (const block of allBlocks.slice(lastSectionStart + 1)) {
-    append({
-      isText: block.type === "text",
-      text: summarizeTranscriptBlock(block),
-    });
+    append(block.type === "text", summarizeTranscriptBlock(block));
   }
-  append({ isText: true, text: liveTail, streaming: true });
-  return parts;
-}
-
-function joinOutputParts(parts: readonly OutputPart[]): string {
-  return parts.map((part) => part.text).join("\n\n");
-}
-
-/** 点击复制时，把被接管的内容换成插件给出的文字版；插件没有运行过的保持原文。 */
-function resolveAssistantCopyText(
-  message: TranscriptMessage,
-  parts: readonly OutputPart[],
-  port: SurfacesPort,
-  conversation: SurfaceConversation,
-): string {
-  const registry = port.registry.getSnapshot();
-  // 段号要接着更早的正文数，那几段由行模型记下；复制的是末尾几段，从后往前对应。
-  const recorded = answerTexts(message);
-  const offset = recorded.length - parts.filter((part) => part.isText).length;
-  let nth = 0;
-  return joinOutputParts(
-    parts.map((part) => {
-      if (!part.isText) return part;
-      const before = recorded[offset + nth]?.before;
-      nth += 1;
-      return {
-        ...part,
-        text: resolveSurfaceText(
-          message.id,
-          part.text,
-          registry,
-          conversation,
-          {
-            before: before && countSurfaces(before, registry),
-            streaming: part.streaming,
-          },
-        ),
-      };
-    }),
-  );
+  append(true, liveTail);
+  return out;
 }
 
 // MessageBody 渲染定稿(非流式)文本消息:先 prepareMentionText 把 @mention XML
@@ -1807,8 +1746,6 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   fallbackModel = "",
 }: TranscriptRowViewProps) {
   const ctx = React.useContext(TranscriptRenderContext);
-  const ports = React.useContext(TranscriptPortsContext);
-  const conversation = useSurfaceConversation();
   // 页脚图标组常显(触屏 / 紧凑档)还是悬停才显形 —— 与 AssistantMessageActions 同一判据。
   // 钩子要在下面任何提前返回之前调用。
   const touch = useTouch();
@@ -1843,15 +1780,10 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   const answer: AnswerContext | undefined = isAssistant
     ? { message: m, laterReplies: row.laterReplies }
     : undefined;
-  const outputParts =
+  const copyText =
     isAssistant && row.isLastOfMessage
-      ? assistantOutputParts(m.blocks, liveBlocks, liveTail)
-      : [];
-  const copyText = joinOutputParts(outputParts);
-  const surfaces = ports?.surfaces;
-  const resolveCopyText = surfaces
-    ? () => resolveAssistantCopyText(m, outputParts, surfaces, conversation)
-    : undefined;
+      ? assistantOutputText(m.blocks, liveBlocks, liveTail)
+      : "";
   // 「这一轮此刻在跑」的末行 —— 尾部的活动块据此自动展开,落定后自动收起。
   //
   // 「在不在跑」归宿主(turnRunning),「是不是这一轮的末行」归行模型 ——
@@ -1929,7 +1861,6 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
       onFork={forkHandler}
       onRerun={rerunHandler}
       copyText={copyText}
-      resolveCopyText={resolveCopyText}
       density={ctx?.metaDensity}
     />
   ) : !isAssistant && ctx?.onEdit ? (

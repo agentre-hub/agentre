@@ -31,7 +31,6 @@ var (
 		syncwire.PluginUIActionCall,
 		syncwire.PluginUIActionExpand,
 		syncwire.PluginUIActionDraft,
-		syncwire.PluginUIActionText,
 		syncwire.PluginUIActionRemoteImages,
 	}
 

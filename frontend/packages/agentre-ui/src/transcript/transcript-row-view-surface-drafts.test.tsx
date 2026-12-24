@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SurfaceReply } from "../surfaces/history";
@@ -18,10 +18,6 @@ import {
   fakeSurfaces,
   surfacePlugin,
 } from "./__testing__/surfaces";
-import {
-  summarizeTranscriptBlock,
-  summarizeTranscriptBlocks,
-} from "./block-summary";
 import type { TranscriptBlock, TranscriptMessage } from "./dto";
 import { TranscriptPortsProvider } from "./ports-context";
 import {
@@ -35,19 +31,10 @@ import {
 } from "./transcript-rows";
 import { TranscriptUIStateProvider } from "./transcript-ui-state";
 
-const copySpy = vi.fn();
-vi.mock("../lib/clipboard-toast", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/clipboard-toast")>()),
-  copyTextWithToast: (text: string, opts: unknown) => {
-    copySpy(text, opts);
-    return Promise.resolve(true);
-  },
-}));
-
 const POLL = surfacePlugin("acme.poll", [{ placement: "tag", name: "poll" }], {
   version: "1.0.0",
   entryHash: "acme.poll@1.0.0",
-  ref: { actions: ["message", "draft", "text"] },
+  ref: { actions: ["message", "draft"] },
 });
 
 const POLL_NO_ACTIONS = surfacePlugin(
@@ -238,9 +225,6 @@ async function open(props: ScreenProps, plugins = [POLL, POLL_NO_ACTIONS]) {
         async saveDraft(values: SurfaceValues | null) {
           await page.post("surface/draft", { values });
         },
-        async supplyText(text: string) {
-          await page.post("surface/text", { text });
-        },
       };
     },
     async update(next: Partial<ScreenProps>) {
@@ -251,10 +235,9 @@ async function open(props: ScreenProps, plugins = [POLL, POLL_NO_ACTIONS]) {
   };
 }
 
-describe("Surface drafts & copy text version", () => {
+describe("Surface drafts", () => {
   beforeEach(() => {
     FakeIntersectionObserver.install();
-    copySpy.mockClear();
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -369,110 +352,5 @@ describe("Surface drafts & copy text version", () => {
     expect(settledPage.initialDraft).toBeNull();
     expect(drafts.store.size).toBe(0);
     answeredElsewhere.unmount();
-  });
-
-  it("Given a plugin supplies a text version, When copying the assistant output, Then the text version is copied and survives frame recycling; fallback on update, disable, or never-ran", async () => {
-    const messages = [answer(2, `Intro\n\n${TEA}\n\nOutro`)];
-    const view = await open({ messages });
-    const copyButton = () =>
-      screen.getByRole("button", { name: "Copy AI output" });
-
-    // Before plugin runs / supplies text -> original text
-    fireEvent.click(copyButton());
-    expect(copySpy).toHaveBeenLastCalledWith(
-      `Intro\n\n${TEA}\n\nOutro`,
-      expect.any(Object),
-    );
-
-    // Plugin supplies plain text version
-    const page = await view.page();
-    await page.supplyText("Poll: Tea or Coffee");
-    fireEvent.click(copyButton());
-    expect(copySpy).toHaveBeenLastCalledWith(
-      "Intro\n\nPoll: Tea or Coffee\n\nOutro",
-      expect.any(Object),
-    );
-
-    // Survives frame being recycled (scrolled away)
-    FakeIntersectionObserver.move(view.frames()[0]!, false);
-    expect(view.frames()).toHaveLength(0);
-    fireEvent.click(copyButton());
-    expect(copySpy).toHaveBeenLastCalledWith(
-      "Intro\n\nPoll: Tea or Coffee\n\nOutro",
-      expect.any(Object),
-    );
-
-    // Plugin updated -> falls back to original text
-    view.setPlugins([
-      surfacePlugin("acme.poll", [{ placement: "tag", name: "poll" }], {
-        version: "2.0.0",
-        entryHash: "acme.poll@2.0.0",
-        ref: { actions: ["message", "draft", "text"] },
-      }),
-    ]);
-    await act(async () => {});
-    fireEvent.click(copyButton());
-    expect(copySpy).toHaveBeenLastCalledWith(
-      `Intro\n\n${TEA}\n\nOutro`,
-      expect.any(Object),
-    );
-
-    // Plugin disabled -> falls back to original text
-    view.setPlugins([]);
-    await act(async () => {});
-    fireEvent.click(copyButton());
-    expect(copySpy).toHaveBeenLastCalledWith(
-      `Intro\n\n${TEA}\n\nOutro`,
-      expect.any(Object),
-    );
-
-    // block-summary never runs plugins and keeps original text
-    expect(summarizeTranscriptBlock({ type: "text", text: TEA })).toBe(TEA);
-    expect(summarizeTranscriptBlocks([{ type: "text", text: TEA }])).toBe(TEA);
-    view.unmount();
-  });
-
-  it("Given a surface that is not mounted (never ran), When copying, Then original text is used and no iframe is started", async () => {
-    FakeIntersectionObserver.install(false);
-    const view = await open({ messages: [answer(2, TEA)] });
-    expect(view.frames()).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy AI output" }));
-    expect(copySpy).toHaveBeenLastCalledWith(TEA, expect.any(Object));
-    expect(view.frames()).toHaveLength(0);
-    view.unmount();
-  });
-
-  it("Given a multi-section answer and a streaming answer, When copying on click, Then each trailing surface uses its true index and supplied text version", async () => {
-    // Two identical polls separated by a thinking block: second one has index 1.
-    const view = await open({
-      messages: [answer(2, TEA, `Second\n\n${TEA}`)],
-    });
-    const first = await view.page(0);
-    const second = await view.page(1);
-    await first.supplyText("First poll summary");
-    await second.supplyText("Second poll summary");
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy AI output" }));
-    expect(copySpy).toHaveBeenLastCalledWith(
-      "Second\n\nSecond poll summary",
-      expect.any(Object),
-    );
-    view.unmount();
-
-    // Streaming answer where a finished surface supplied text while more text streams after it.
-    const liveView = await open({
-      messages: [answer(3)],
-      live: new Map([[3, { liveTail: `${TEA}\n\nStill typing` }]]),
-    });
-    const livePage = await liveView.page(0);
-    await livePage.supplyText("Live poll summary");
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy AI output" }));
-    expect(copySpy).toHaveBeenLastCalledWith(
-      "Live poll summary\n\nStill typing",
-      expect.any(Object),
-    );
-    liveView.unmount();
   });
 });

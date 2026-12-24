@@ -34,7 +34,6 @@ describe("转录的对外契约（手机形态新件）", () => {
       "identifySurfaces",
       "useKeepMountedRows",
       "MAX_SURFACE_VALUES_BYTES",
-      "MAX_SURFACE_TEXT_BYTES",
       "SURFACE_ACTIONS",
       "LOCAL_DRAFT_STORAGE_PREFIX",
       "MAX_LOCAL_DRAFTS",

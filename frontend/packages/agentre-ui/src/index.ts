@@ -1337,11 +1337,7 @@ export type {
 export { identifySurfaces, surfaceContentId } from "./surfaces/identity";
 export type { IdentifiedSegment, SurfaceIdentity } from "./surfaces/identity";
 export { useKeepMountedRows } from "./surfaces/keep-mounted";
-export {
-  MAX_SURFACE_TEXT_BYTES,
-  MAX_SURFACE_VALUES_BYTES,
-  SURFACE_ACTIONS,
-} from "./surfaces/protocol";
+export { MAX_SURFACE_VALUES_BYTES, SURFACE_ACTIONS } from "./surfaces/protocol";
 export {
   LOCAL_DRAFT_STORAGE_PREFIX,
   MAX_LOCAL_DRAFTS,

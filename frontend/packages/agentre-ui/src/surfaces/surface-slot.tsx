@@ -302,16 +302,6 @@ function SurfaceContent({
     draftWriter.schedule(sessionId, identity, values);
   };
 
-  const handleText = (text: string) => {
-    conversation.rememberText(slotKey, surface, {
-      digest,
-      pluginKey: plugin.pluginKey,
-      version: plugin.version,
-      entryHash: plugin.entryHash,
-      text,
-    });
-  };
-
   if (failed) {
     return (
       <div
@@ -361,7 +351,6 @@ function SurfaceContent({
       draft={initialDraft}
       reply={submitted}
       onDraft={handleDraft}
-      onText={handleText}
       onSend={onSendRequest}
       config={current.ref.config}
       labels={labels}

@@ -40,7 +40,7 @@ demo-poll/
         "api": 1,
         "entry": "ui/index.html",
         "claims": [{ "placement": "tag", "name": "demo-poll" }],
-        "actions": ["message", "draft", "text"],
+        "actions": ["message", "draft"],
         "requiredBySkills": ["demo-poll"]
       }
     }
@@ -133,8 +133,6 @@ demo-poll/
     if (drawn !== state.content.text) {
       drawn = state.content.text;
       drawOptions(poll);
-      const text = [poll.question, ...poll.options.map((option) => `- ${option}`)].join("\n");
-      request("surface/text", { text }).catch(() => {});
     }
     const frozen = state.reply !== null;
     if (frozen) choice = state.reply.values.choice;
@@ -213,7 +211,7 @@ MCP servers are declared in `mcp.json` next to `plugin.json`, see [Calling the p
 | `entry` | Required. One `.html` file, up to 1 MiB |
 | `assets` | Other files the page may ask for: up to 10 MiB each and 20 MiB together, no duplicates |
 | `claims` | Required, at least one `{ "placement", "name" }`: what the plugin takes over |
-| `actions` | What the page may do: `message`, `open-link`, `call`, `expand`, `draft`, `text`, `remote-images`. Anything not listed is refused. `call` needs an MCP server |
+| `actions` | What the page may do: `message`, `open-link`, `call`, `expand`, `draft`, `remote-images`. Anything not listed is refused. `call` needs an MCP server |
 | `domains` | `https` sites the page may contact: a host or origin, without a path or wildcard |
 | `requiredBySkills` | Names of the plugin's skills that make no sense without the interface |
 
@@ -265,7 +263,6 @@ Messages are JSON-RPC 2.0 objects over `window.parent.postMessage(message, "*")`
 | `ui/open-link` | `{ url }`, `http` or `https`; the reader confirms the address first | `open-link`, a click |
 | `ui/request-display-mode` | `{ mode: "fullscreen" }`; `"inline"` is always allowed | `expand`, a click |
 | `surface/draft` | `{ values }`, or `null` to forget them | `draft` |
-| `surface/text` | `{ text }`: plain text used when the reply is copied | `text` |
 | `surface/call-open`, `surface/call-send`, `surface/call-close` | see [below](#calling-the-plugins-own-tools) | `call` |
 
 A refused request gets an `error` whose `data.reason` is a stable code, for example `action_not_declared`, `user_activation_required`, `already_sent`, `sending_unavailable`, `values_too_large` or `unknown_asset`. Test that code, not `message`.
@@ -301,7 +298,6 @@ Switching the theme or language does not reload the page. Take the page's own wo
 | Height of the page | 40 to 12 000 px |
 | `surface/send` text | 8 000 characters, not blank |
 | Sent values, and draft values | 64 KiB of JSON each; an object |
-| `surface/text` | 256 KiB |
 | Link | 2 048 characters |
 | Call arguments, and the result | 1 MiB each |
 | One call message, either direction | 256 KiB |

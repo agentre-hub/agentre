@@ -17,7 +17,6 @@ import {
   MAX_SURFACE_CALL_WINDOW_MESSAGES,
   MAX_SURFACE_MESSAGE_LENGTH,
   MAX_SURFACE_OPEN_CALLS,
-  MAX_SURFACE_TEXT_BYTES,
   MAX_SURFACE_VALUES_BYTES,
   parseSurfaceMessage,
   SURFACE_ACTIONS,
@@ -322,7 +321,6 @@ describe("SurfaceFrame requests from the plugin page", () => {
       onOpenLink: vi.fn(),
       onOpenCall: vi.fn(),
       onDraft: vi.fn(),
-      onText: vi.fn(),
     };
     const page = setup({ actions: [], ...handlers });
     await page.ready();
@@ -332,7 +330,6 @@ describe("SurfaceFrame requests from the plugin page", () => {
       ["surface/call-open", { callId: "a", tool: "t" }],
       ["ui/request-display-mode", { mode: "fullscreen" }],
       ["surface/draft", { values: {} }],
-      ["surface/text", { text: "plain" }],
     ];
     // remote-images 不是请求，由页面策略放行。
     expect(attempts).toHaveLength(
@@ -371,15 +368,12 @@ describe("SurfaceFrame requests from the plugin page", () => {
     expect(page.received).toEqual([]);
   });
 
-  it("saves drafts, clears them and passes on the text version", async () => {
+  it("saves drafts and clears them", async () => {
     const onDraft = vi.fn();
-    const onText = vi.fn();
-    const page = setup({ onDraft, onText });
+    const page = setup({ onDraft });
     await page.request("surface/draft", { values: { choice: "a" } }, false);
     await page.request("surface/draft", { values: null }, false);
-    await page.request("surface/text", { text: "Poll: a or b" }, false);
     expect(onDraft.mock.calls).toEqual([[{ choice: "a" }], [null]]);
-    expect(onText).toHaveBeenCalledWith("Poll: a or b");
   });
 
   it("shows the full address before opening a link and answers a cancelled one", async () => {
@@ -807,13 +801,6 @@ describe("parseSurfaceMessage", () => {
       { values: { a: BigInt(1) } },
       "invalid_values",
     ],
-    [
-      "large text version",
-      "surface/text",
-      { text: big(MAX_SURFACE_TEXT_BYTES + 1) },
-      "text_too_large",
-    ],
-    ["text version shape", "surface/text", { text: 1 }, "invalid_text"],
     ["asset path", "surface/asset", { path: 1 }, "invalid_path"],
     [
       "call id",

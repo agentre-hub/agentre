@@ -31,7 +31,6 @@ const (
 	PluginUIActionCall     = "call"      // 调用同一插件的设备部分
 	PluginUIActionExpand   = "expand"    // 临时放大
 	PluginUIActionDraft    = "draft"     // 保存未发送的值
-	PluginUIActionText     = "text"      // 提供文字版
 	// PluginUIActionRemoteImages 显示任意 HTTPS 网站的图片；只放宽图片，别的请求仍按 Domains。
 	PluginUIActionRemoteImages = "remote-images"
 )

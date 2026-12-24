@@ -1,20 +1,11 @@
 import * as React from "react";
 
 import type { SurfaceReply } from "./history";
-import type { SurfaceIdentity } from "./identity";
 import type { SurfacePlugin } from "./port";
-import { MAX_SURFACE_TEXT_BYTES, type SurfaceValues } from "./protocol";
+import type { SurfaceValues } from "./protocol";
 import type { SurfacePluginEntry, SurfaceRegistry } from "./registry";
 
 type Entry = SurfacePluginEntry<SurfacePlugin>;
-
-export interface SurfaceTextEntry {
-  digest: string;
-  pluginKey: string;
-  version: string;
-  entryHash: string;
-  text: string;
-}
 
 interface SlotMemory {
   /** `登记位置:名称`，与 `SurfaceIdentity.surface` 相同。 */
@@ -24,12 +15,6 @@ interface SlotMemory {
   unrecognized?: string;
   replied?: { reply: SurfaceReply; queued: boolean };
   draft?: { digest: string; values: SurfaceValues };
-  text?: SurfaceTextEntry;
-}
-
-function fitsTextLimit(text: string): boolean {
-  if (text.length > MAX_SURFACE_TEXT_BYTES) return false;
-  return new TextEncoder().encode(text).length <= MAX_SURFACE_TEXT_BYTES;
 }
 
 /**
@@ -71,9 +56,7 @@ export class SurfaceConversation {
   }
 
   markUnrecognized(key: string, surface: string, attempt: string) {
-    const memory = this.slot(key, surface);
-    memory.unrecognized = attempt;
-    memory.text = undefined;
+    this.slot(key, surface).unrecognized = attempt;
   }
 
   /** 这里发出去、还没在对话里看到的回话；`queued` 是它曾经排着队。 */
@@ -119,36 +102,6 @@ export class SurfaceConversation {
     if (memory) memory.draft = undefined;
   }
 
-  /** 记住插件为这段内容提供的纯文本版本（隔离框回收后仍保留在内存）。 */
-  rememberText(key: string, surface: string, entry: SurfaceTextEntry) {
-    if (!fitsTextLimit(entry.text)) return;
-    this.slot(key, surface).text = entry;
-  }
-
-  /**
-   * 取这段内容对应的纯文本版本；仅当内容摘要与插件入口版本完全匹配、且未被标为无法识别时
-   * 才返回，否则返回 undefined 让调用方退回原文。
-   */
-  textOf(
-    key: string,
-    identity: Pick<SurfaceIdentity, "digest">,
-    plugin: Pick<Entry, "pluginKey" | "version" | "entryHash">,
-  ): string | undefined {
-    const memory = this.slots.get(key);
-    if (!memory?.text) return undefined;
-    if (memory.unrecognized === identity.digest) return undefined;
-    const entry = memory.text;
-    if (
-      entry.digest !== identity.digest ||
-      entry.pluginKey !== plugin.pluginKey ||
-      entry.version !== plugin.version ||
-      entry.entryHash !== plugin.entryHash
-    ) {
-      return undefined;
-    }
-    return entry.text;
-  }
-
   /** 接管它的插件被停用、卸载或替换过的内容不再沿用旧记录，重新启用时按当时的版本显示。 */
   forgetReleased(registry: SurfaceRegistry<SurfacePlugin>) {
     if (registry === this.registry) return;
@@ -161,15 +114,6 @@ export class SurfaceConversation {
       if (memory.opened && memory.opened.pluginKey !== current?.pluginKey) {
         memory.opened = undefined;
         memory.unrecognized = undefined;
-      }
-      if (
-        memory.text &&
-        (!current ||
-          memory.text.pluginKey !== current.pluginKey ||
-          memory.text.version !== current.version ||
-          memory.text.entryHash !== current.entryHash)
-      ) {
-        memory.text = undefined;
       }
     }
   }

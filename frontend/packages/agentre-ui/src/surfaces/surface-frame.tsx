@@ -110,7 +110,6 @@ export interface SurfaceFrameProps {
   /** 对话里的高度；放大期间不通知。 */
   onHeightChange?: (height: number) => void;
   onDraft?: (values: SurfaceValues | null) => void;
-  onText?: (text: string) => void;
   onOpenLink?: (url: string) => void | Promise<void>;
   /** 完成表示消息已被接收；失败后页面可以再发。 */
   onSend?: (request: SurfaceSendRequest) => void | Promise<void>;
@@ -511,11 +510,6 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       case "draft":
         if (!declared("draft")) return;
         current.props.onDraft?.(request.values);
-        return respond.ok();
-
-      case "text":
-        if (!declared("text")) return;
-        current.props.onText?.(request.text);
         return respond.ok();
 
       case "open-link":

@@ -6,7 +6,7 @@
  *   页面相同的 `ui/notifications/size-changed`、`agentre/error`、`ping`；
  * - 须在清单声明对应动作：`surface/send`（message）、`ui/open-link`（open-link）、
  *   `surface/call-open`（call）、`ui/request-display-mode`（expand）、
- *   `surface/draft`（draft）、`surface/text`（text）。
+ *   `surface/draft`（draft）。
  *
  * 宿主 → 页面
  * - `surface/ready` 的应答带完整状态与上次未发送的值；
@@ -37,7 +37,6 @@ export const SURFACE_ACTIONS = [
   "call",
   "expand",
   "draft",
-  "text",
   "remote-images",
 ] as const;
 export type SurfaceAction = (typeof SURFACE_ACTIONS)[number];
@@ -45,7 +44,6 @@ export type SurfaceAction = (typeof SURFACE_ACTIONS)[number];
 export const MAX_SURFACE_MESSAGE_LENGTH = MAX_SANDBOX_MESSAGE_LENGTH;
 /** 随消息发出的值与未发送的值，各自的上限。 */
 export const MAX_SURFACE_VALUES_BYTES = 64 * 1024;
-export const MAX_SURFACE_TEXT_BYTES = 256 * 1024;
 export const MAX_SURFACE_CALL_ARGS_BYTES = 1024 * 1024;
 export const MAX_SURFACE_CALL_MESSAGE_BYTES = 256 * 1024;
 /** 一次调用未确认内容的上限，字节与条数同时生效；与 `plugingate` 的同名上限一致。 */
@@ -170,7 +168,6 @@ export type SurfaceRefusal =
   | "invalid_height"
   | "invalid_path"
   | "invalid_size"
-  | "invalid_text"
   | "invalid_tool_args"
   | "invalid_tool_name"
   | "invalid_url"
@@ -184,7 +181,6 @@ export type SurfaceRefusal =
   | "send_in_progress"
   | "sending_unavailable"
   | "session_read_only"
-  | "text_too_large"
   | "too_many_calls"
   | "tool_args_too_large"
   | "unknown_asset"
@@ -213,7 +209,6 @@ type SurfaceRequest =
   | { kind: "asset"; path: string }
   | { kind: "draft"; values: SurfaceValues | null }
   | ({ kind: "send" } & SurfaceSendRequest)
-  | { kind: "text"; text: string }
   | {
       kind: "call-open";
       callId: string;
@@ -295,17 +290,6 @@ function parseSurfaceRequest(
       if (values === "invalid") return "invalid_values";
       if (values === "too_large") return "values_too_large";
       return { kind: "send", text: params.text, values: values.value };
-    }
-
-    case "surface/text": {
-      if (typeof params.text !== "string") return "invalid_text";
-      if (
-        params.text.length > MAX_SURFACE_TEXT_BYTES ||
-        byteLength(params.text) > MAX_SURFACE_TEXT_BYTES
-      ) {
-        return "text_too_large";
-      }
-      return { kind: "text", text: params.text };
     }
 
     case "surface/call-open": {
