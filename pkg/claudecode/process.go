@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
@@ -165,6 +166,20 @@ func (p *process) wait(ctx context.Context) (int, error) {
 		return p.exitCode, p.exitErr
 	case <-ctx.Done():
 		return 0, ctx.Err()
+	}
+}
+
+// exitStatusWait 是输出断开之后等退出状态的上限:平时只差几毫秒,进程关了输出却不肯退出、或它的
+// 子进程还握着 stderr 时才等得满。
+const exitStatusWait = 2 * time.Second
+
+// awaitExit 等子进程被回收,最多等 limit。
+func (p *process) awaitExit(limit time.Duration) {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-p.exit:
+	case <-timer.C:
 	}
 }
 

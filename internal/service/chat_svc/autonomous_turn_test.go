@@ -465,7 +465,7 @@ func TestDriveAutonomousTurn_BrowserInitiatedRound_PersistsUserMessageWithSource
 
 		convey.Convey("来源写进了落库行:刷新 / 重开会话后经转录读路径仍读得回来", func() {
 			require.NotNil(t, createdUser, "浏览器发起的一轮必须落一行 user 消息")
-			// 走真实读路径(toChatMessage → peerMessageSourceOf),而不是在 BlocksJSON
+			// 走真实读路径(toChatMessage → transcript.UserMessageSource),而不是在 BlocksJSON
 			// 里找子串:用户看到的 pill 就是这条路径投影出来的。来源只挂在实时事件上时,
 			// 桌面端当场显示「来自 Chrome · macOS」,刷新之后 pill 消失,那行用户消息
 			// 看起来像本机自己打的字 —— 多设备协作分不出哪句是谁在哪儿发的。

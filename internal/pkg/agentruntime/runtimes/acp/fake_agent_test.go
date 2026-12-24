@@ -51,6 +51,7 @@ type fakeAgent struct {
 
 	promptSeen chan acpsdk.PromptRequest
 	cancels    chan struct{}
+	onCancel   func() // 收到 session/cancel 时调用；起会话前设好
 }
 
 type fakeAgentOptions struct {
@@ -252,6 +253,9 @@ func (fa *fakeAgent) run(r io.Reader) {
 			fa.mu.Unlock()
 			fa.promptSeen <- req
 		case "session/cancel":
+			if fa.onCancel != nil {
+				fa.onCancel()
+			}
 			fa.cancels <- struct{}{}
 		case "$/cancel_request":
 			// client 侧取消在途请求的协议内通知,忽略即可。

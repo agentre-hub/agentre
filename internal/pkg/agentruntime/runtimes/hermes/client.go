@@ -25,18 +25,30 @@ var (
 	ErrGatewayLost         = hermesgateway.ErrGatewayLost
 )
 
-// Session is the per-turn gateway contract. Production is *gatewaySession; tests
-// inject a fake through SessionFactory. The Runtime owns the Session for exactly
-// one turn and closes it when the turn ends.
+// Session is the gateway connection of one Run. Production is *gatewaySession; tests
+// inject a fake through SessionFactory. The Runtime owns the Session for one Run and
+// closes it when that turn, and those Hermes opened behind it, have ended.
 type Session interface {
 	// Create opens a fresh gateway session and returns (liveSID, storedKey).
 	Create(ctx context.Context, cwd string) (liveSID, storedKey string, err error)
-	// Resume reopens a stored session and returns its new live runtime id.
-	Resume(ctx context.Context, storedKey string) (liveSID string, err error)
+	// Resume reopens a stored session and returns its live runtime id and whether a
+	// turn is running in it.
+	Resume(ctx context.Context, storedKey string) (liveSID string, busy bool, err error)
 	// Usage snapshots the gateway's cumulative session usage (pre-submit baseline).
 	Usage(ctx context.Context, liveSID string) (*usagePayload, error)
-	// Submit starts a turn; it returns once the gateway accepted it.
-	Submit(ctx context.Context, liveSID, text string) error
+	// Submit starts a turn; it returns once the gateway accepted it. queued means
+	// another turn has to end first.
+	Submit(ctx context.Context, liveSID, text string) (queued bool, err error)
+	// UserTexts returns what the session's user rows say, by row id.
+	UserTexts(ctx context.Context, liveSID string) (map[int64]string, error)
+	// AttachImage uploads an image for the session's next prompt and returns the
+	// path Hermes keeps it under.
+	AttachImage(ctx context.Context, liveSID string, image promptImage) (path string, err error)
+	// DetachImage takes an uploaded image back.
+	DetachImage(ctx context.Context, liveSID, path string) error
+	// Steer offers text to the running turn and reports whether Hermes took it. An
+	// *unansweredError means it went out and Hermes may have taken it.
+	Steer(ctx context.Context, liveSID, text string) (queued bool, err error)
 	// Interrupt asks the gateway to stop the in-flight turn (idempotent).
 	Interrupt(ctx context.Context, liveSID string) error
 	// Events streams decoded event frames; it closes when the connection ends.
@@ -225,21 +237,46 @@ func (s *gatewaySession) Create(ctx context.Context, cwd string) (string, string
 	return strings.TrimSpace(r.SessionID), stored, nil
 }
 
-func (s *gatewaySession) Resume(ctx context.Context, storedKey string) (string, error) {
+func (s *gatewaySession) Resume(ctx context.Context, storedKey string) (string, bool, error) {
 	result, err := s.codec.call(ctx, "session.resume", map[string]any{"session_id": strings.TrimSpace(storedKey)})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var r struct {
 		SessionID string `json:"session_id"`
+		Running   bool   `json:"running"`
 	}
 	if err := json.Unmarshal(result, &r); err != nil {
-		return "", fmt.Errorf("hermes gateway: decode session.resume: %w", err)
+		return "", false, fmt.Errorf("hermes gateway: decode session.resume: %w", err)
 	}
 	if strings.TrimSpace(r.SessionID) == "" {
-		return "", errors.New("hermes gateway: session.resume returned no session_id")
+		return "", false, errors.New("hermes gateway: session.resume returned no session_id")
 	}
-	return strings.TrimSpace(r.SessionID), nil
+	return strings.TrimSpace(r.SessionID), r.Running, nil
+}
+
+func (s *gatewaySession) UserTexts(ctx context.Context, liveSID string) (map[int64]string, error) {
+	result, err := s.codec.call(ctx, "session.history", map[string]any{"session_id": liveSID})
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Messages []struct {
+			Role  string `json:"role"`
+			RowID int64  `json:"row_id"`
+			Text  string `json:"text"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(result, &r); err != nil {
+		return nil, fmt.Errorf("hermes gateway: decode session.history: %w", err)
+	}
+	texts := map[int64]string{}
+	for _, m := range r.Messages {
+		if m.Role == "user" {
+			texts[m.RowID] = strings.TrimSpace(m.Text)
+		}
+	}
+	return texts, nil
 }
 
 func (s *gatewaySession) Usage(ctx context.Context, liveSID string) (*usagePayload, error) {
@@ -254,12 +291,57 @@ func (s *gatewaySession) Usage(ctx context.Context, liveSID string) (*usagePaylo
 	return counters(u), nil
 }
 
-func (s *gatewaySession) Submit(ctx context.Context, liveSID, text string) error {
-	_, err := s.codec.call(ctx, "prompt.submit", map[string]any{"session_id": liveSID, "text": text})
-	return err
+func (s *gatewaySession) Submit(ctx context.Context, liveSID, text string) (bool, error) {
+	// Without queued, Hermes by default turns a prompt that finds a turn running
+	// into a correction of that turn: it would never get a turn, or an end, of its own.
+	result, err := s.codec.call(ctx, "prompt.submit", map[string]any{"session_id": liveSID, "text": text, "queued": true})
+	if err != nil {
+		return false, err
+	}
+	var r struct {
+		Status string `json:"status"`
+	}
+	// An answer we cannot read still means the prompt was accepted.
+	_ = json.Unmarshal(result, &r)
+	return r.Status == "queued", nil
 }
 
 func (s *gatewaySession) Interrupt(ctx context.Context, liveSID string) error {
 	_, err := s.codec.call(ctx, "session.interrupt", map[string]any{"session_id": liveSID})
 	return err
+}
+
+func (s *gatewaySession) AttachImage(ctx context.Context, liveSID string, image promptImage) (string, error) {
+	result, err := s.codec.call(ctx, "image.attach_bytes", map[string]any{
+		"session_id": liveSID, "content_base64": image.content, "filename": image.filename,
+	})
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(result, &r); err != nil {
+		return "", fmt.Errorf("hermes gateway: decode image.attach_bytes: %w", err)
+	}
+	return r.Path, nil
+}
+
+func (s *gatewaySession) DetachImage(ctx context.Context, liveSID, path string) error {
+	_, err := s.codec.call(ctx, "image.detach", map[string]any{"session_id": liveSID, "path": path})
+	return err
+}
+
+func (s *gatewaySession) Steer(ctx context.Context, liveSID, text string) (bool, error) {
+	result, err := s.codec.call(ctx, "session.steer", map[string]any{"session_id": liveSID, "text": text})
+	if err != nil {
+		return false, err
+	}
+	var r struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(result, &r); err != nil {
+		return false, &unansweredError{err: fmt.Errorf("hermes gateway: decode session.steer: %w", err)}
+	}
+	return r.Status == "queued", nil
 }

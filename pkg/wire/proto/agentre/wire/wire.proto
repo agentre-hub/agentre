@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.10.0";
+option (agentre.wire.protocol_version) = "0.11.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -945,7 +945,13 @@ message SetSessionCLIModelResponse {}
 
 message Empty {}
 
-message RuntimeCapabilitiesRequest { string backend_type = 1; }
+message RuntimeCapabilitiesRequest {
+  string backend_type = 1;
+  // conversation_id 非空时 RuntimeCapabilitiesResponse.delivery 按这条会话答：同一个后端在不同
+  // 会话上可以不同（Claude 看那条会话的 CLI 版本）。空，或执行端此刻不认识这条会话，按这个
+  // 后端通常的情况答。
+  string conversation_id = 2;
+}
 message CapabilityEntry { string name = 1; bool enabled = 2; }
 message PermissionModeMeta {
   repeated string allowed_modes = 1;
@@ -957,6 +963,21 @@ message PermissionModeMeta {
 message RuntimeCapabilitiesResponse {
   repeated CapabilityEntry capabilities = 1;
   PermissionModeMeta permission_mode = 2;
+  DeliveryProfile delivery = 3;
+}
+// DeliveryProfile 是运行中发的消息能用哪些送达方式、各自到什么程度。
+message DeliveryProfile {
+  // 支持的送达方式，取值见 RuntimeSteerRequest.mode；空 = 运行中发不了消息。没点名方式时用的
+  // 那一种：有 "insert" 用它，否则 "after_turn"。
+  repeated string modes = 1;
+  // "now" 不会中止正在跑的命令。
+  bool now_keeps_commands = 2;
+  // 插进当前轮、还没被读到的消息撤得回来。
+  bool withdraw_inserted = 3;
+  // 插进当前轮的消息，引擎会报告 AI 读到了哪一条。
+  bool receipts = 4;
+  // 图片可以插进当前轮。
+  bool images_mid_turn = 5;
 }
 
 message RuntimeSteerRequest {
@@ -966,15 +987,35 @@ message RuntimeSteerRequest {
   string text = 4;
   // 由对话卡片按钮触发插话时携带结构化答案，随插话落转录。
   CardAnswer card_answer = 5;
+  // 这条消息的附件，与 RuntimeRunRequest.user_blocks 同一套约定（里面可以含着与 text 同字的
+  // 文本块）；可以只有附件没有 text。
+  repeated StoredBlock user_blocks = 6;
+  // 送达方式："insert" 插入当前轮 | "after_turn" 完成后发送 | "now" 立即。空 = 执行端按这条会话
+  // 的能力选。支持哪些见 DeliveryProfile；点名了不支持的方式答 CodeRuntimeUnsupported。
+  string mode = 7;
+  // true = 不是新消息，而是把已经排着的 queued_id 改成 mode，其余内容字段不看。queued_id 必须是
+  // RuntimeSteerResponse 交回的那个号。已经读走、撤回或不认识的编号答 CodeRuntimeSteerNotFound，
+  // 那一条此刻改不成这种方式答 CodeRuntimeUnsupported；失败时它保持原样。消息的来源不因此改变。
+  bool change_mode = 8;
 }
 // RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
-// cancellable 说的是这条链路上撤不撤得掉。
+// 其余几格是引擎对这一条的回执,改送达方式时交回的是它的新回执。
 //
 // 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
 // 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
 // queued_id 为空 = 应答里没有这个号,不按版本号猜。
-message RuntimeSteerResponse { string queued_id = 1; bool cancellable = 2; }
+message RuntimeSteerResponse {
+  string queued_id = 1;
+  // 这一条此刻撤不撤得回来。
+  bool cancellable = 2;
+  // 实际采用的送达方式，可能与请求的不同，取值同 RuntimeSteerRequest.mode。
+  string mode = 3;
+  // "waiting_step" 等当前步骤结束 | "after_turn" 等这一轮结束 | "sent" 已交给引擎、还没有回执。
+  string state = 4;
+  // 这一条此刻能不能改成 "now"。
+  bool can_send_now = 5;
+}
 message RuntimeCancelSteerRequest { string conversation_id = 1; string peer_fingerprint = 2; string queued_id = 3; }
 message RuntimeCancelSteerResponse { repeated string removed = 1; }
 message RuntimeAbortRequest { string conversation_id = 1; string peer_fingerprint = 2; uint64 turn_token = 3; }
@@ -1741,6 +1782,8 @@ message UserMessage {
   TurnOrigin origin = 4;
   // 由对话卡片按钮回话时携带结构化答案，供转录判定对应卡片已定格。
   CardAnswer card_answer = 5;
+  // 取值与含义见 ConsumedSteer.note；空 = 没有注记。
+  string note = 6;
 }
 
 message Usage {
@@ -1773,6 +1816,11 @@ message RunResultDoneNotification {
   int32 duration_ms = 11;
   int32 first_token_ms = 12;
   double tokens_per_sec = 13;
+  // The turn was stopped only to deliver a queued message at once (mode "now").
+  // It is not a failure, so the stop error fields stay empty, but the turn was
+  // cut short: whatever it left running should be drawn as interrupted. The
+  // executing daemon itself sends the message as the next turn.
+  bool preempted = 14;
 }
 
 message AutonomousTurnStartedNotification {
@@ -1784,6 +1832,11 @@ message AutonomousTurnStartedNotification {
   // left undelivered; the turn's transcript opens with them as a user message).
   string trigger = 3;
   uint64 turn_token = 4;
+  // The queued messages this turn answers, in order: the engine opened it for
+  // them, or the daemon is replaying them. A consumer clears them from its queue
+  // by queued_id. Same shape as in SteerConsumed; their durable form is the user
+  // rows at the head of the turn. Empty = the turn answers no queued message.
+  repeated ConsumedSteer queued = 5;
 }
 
 // TurnStartedNotification announces that a turn a *client* asked for has begun.
@@ -1831,6 +1884,14 @@ message ConsumedSteer {
   string source_peer = 3;
   string source_name = 4;
   CardAnswer card_answer = 5;
+  // 消息里的图片，按原顺序；只有图片时 text 为空。
+  //
+  // 一帧里的图片合起来超过 wirelimits.MaxAttachmentBytes 时，超出的那些 source 两格留空
+  // （载荷超限拆掉的是整条连接）：说得出这里有几张图，图本身随这条消息的持久帧到达。
+  repeated ImageBlock images = 6;
+  // 这条消息是在什么情况下写进转录的："unconfirmed" 引擎不给回执，轮次正常结束时按已送达写入 |
+  // "sent_before_stop" 停止或出错之前已送出、撤不回来，AI 之后可能会看到。空 = 引擎确认读取。
+  string note = 7;
 }
 message SteerConsumed { repeated ConsumedSteer steers = 1; }
 message AskOption { string label = 1; string description = 2; string preview = 3; }
@@ -1848,9 +1909,13 @@ message AskQuestion {
 }
 message AskAnswer { int32 question_index = 1; repeated string labels = 2; string other_text = 3; }
 message UserAskRequest { string request_id = 1; string tool_call_id = 2; string parent_tool_call_id = 3; repeated AskQuestion questions = 4; }
-message UserAskResolved { string request_id = 1; string parent_tool_call_id = 2; repeated AskAnswer answers = 3; bool skipped = 4; }
+// expired: nobody answered and nobody can any more: the engine withdrew the
+// question, or its turn is over. Peers that do not know the field read a
+// question answered with nothing.
+message UserAskResolved { string request_id = 1; string parent_tool_call_id = 2; repeated AskAnswer answers = 3; bool skipped = 4; bool expired = 5; }
 message ToolPermissionRequest { string request_id = 1; string tool_call_id = 2; string tool_name = 3; bytes input = 4; }
-message ToolPermissionResolved { string request_id = 1; bool allowed = 2; bool always_allow = 3; string deny_reason = 4; }
+// expired: same as UserAskResolved.expired; allowed is then false.
+message ToolPermissionResolved { string request_id = 1; bool allowed = 2; bool always_allow = 3; string deny_reason = 4; bool expired = 5; }
 // ExecApprovalRequested is the backend-neutral approval request: approval_kind
 // (exec / plugin / system-agent / hermes) says which redacted content fields
 // the producer filled.
@@ -2004,9 +2069,20 @@ message BlobSource {
 // Both source slots empty is legal-but-broken data: no image can be drawn, yet the
 // event is still emitted so the consumer can say "there is an image here I cannot
 // fetch" instead of silently losing a piece of the transcript.
+//
+// The remaining fields matter only for a user message without text. Such a
+// message has no UserMessage frame, so its first image frame carries what that
+// frame would have: starts_message marks where the message begins (otherwise the
+// image would be read as an attachment of the message before it), and the rest
+// is that message's submitter and note. They stay unset on every other image,
+// including those inside ConsumedSteer.
 message ImageBlock {
   string media_type = 1;
   BlobSource source = 2;
+  bool starts_message = 3;
+  string source_device = 4;
+  string source_device_name = 5;
+  string note = 6;
 }
 
 // ── portforward.* ─────────────────────────────────────────────────────────────

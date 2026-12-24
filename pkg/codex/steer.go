@@ -14,7 +14,10 @@ var ErrNoActiveTurn = errors.New("codex: no active turn to steer")
 // Steer injects a user message into the active turn via the codex app-server
 // turn/steer RPC. The CLI integrates the message into the same turn and the
 // agent decides when to respond to it (typically at the next safe boundary).
-func (s *Stream) Steer(ctx context.Context, text string) error {
+//
+// clientMessageID comes back as Event.ClientID on the EventUserMessage emitted
+// once the model has read the message. A turn that ends first drops it unread.
+func (s *Stream) Steer(ctx context.Context, clientMessageID string, input []UserInput) error {
 	s.mu.RLock()
 	threadID := s.sessionID
 	turnID := s.turnID
@@ -24,9 +27,10 @@ func (s *Stream) Steer(ctx context.Context, text string) error {
 		return ErrNoActiveTurn
 	}
 	_, err := app.Call(ctx, appMethodTurnSteer, map[string]any{
-		"threadId":       threadID,
-		"expectedTurnId": turnID,
-		"input":          userInput(text),
+		"threadId":            threadID,
+		"expectedTurnId":      turnID,
+		"clientUserMessageId": clientMessageID,
+		"input":               input,
 	})
 	if isNoActiveTurnSteerError(err) {
 		return ErrNoActiveTurn

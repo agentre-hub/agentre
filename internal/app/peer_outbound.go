@@ -130,12 +130,36 @@ func (a *App) PeerPull(req peer_svc.PullRequest) (*wire.SessionPullResult, error
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerSteer 向已接入的远端会话发一条新消息（R19 / R9）。
-func (a *App) PeerSteer(req peer_svc.SteerRequest) error {
+// PeerSteer 向已接入的远端会话发一条新消息（R19 / R9），返回对端的回执。
+func (a *App) PeerSteer(req peer_svc.SteerRequest) (wire.SteerResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
 		return svc.Steer(a.ctx, req)
 	}
-	return errPeerServiceUnavailable
+	return wire.SteerResult{}, errPeerServiceUnavailable
+}
+
+// PeerChangeSteerMode 给远端会话上一条还没送达的排队消息改送达方式，返回新的回执。
+func (a *App) PeerChangeSteerMode(req peer_svc.ChangeSteerModeRequest) (wire.SteerResult, error) {
+	if svc := peerSvcAccessor(); svc != nil {
+		return svc.ChangeSteerMode(a.ctx, req)
+	}
+	return wire.SteerResult{}, errPeerServiceUnavailable
+}
+
+// PeerCancelSteer 撤回远端会话上还没送达的排队消息；queuedId 为空表示清空整条队列。
+func (a *App) PeerCancelSteer(req peer_svc.CancelSteerRequest) (wire.CancelSteerResult, error) {
+	if svc := peerSvcAccessor(); svc != nil {
+		return svc.CancelSteer(a.ctx, req)
+	}
+	return wire.CancelSteerResult{}, errPeerServiceUnavailable
+}
+
+// PeerCapabilities 问远端一条会话的能力与送达方式。
+func (a *App) PeerCapabilities(req peer_svc.CapabilitiesRequest) (*peer_svc.SessionCapabilities, error) {
+	if svc := peerSvcAccessor(); svc != nil {
+		return svc.Capabilities(a.ctx, req)
+	}
+	return nil, errPeerServiceUnavailable
 }
 
 // PeerSubmitAnswer 回答远端会话上挂起的提问（R10），AlreadyHandled 如实上浮。

@@ -64,8 +64,8 @@ type ProtobufInboundDeps struct {
 	// SetSessionCLIModel 把三态选择交给 chat_svc，空值同样必须传到。
 	SetSessionCLIModel func(context.Context, string, string, string) error
 	RunSession         func(context.Context, remotewire.RunParams, chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error)
-	// SteerSession 入队一条插话,并把 chat_svc 认的那个 queuedID 与「撤不撤得掉」
-	// 交回去 —— 调用方拿自己造的号对不上 SteerConsumed(入队侧另造了一个)。
+	// SteerSession 入队一条插话(或给已排队的一条改送达方式),并把 chat_svc 认的那个 queuedID
+	// 与引擎的回执交回去 —— 调用方拿自己造的号对不上 SteerConsumed(入队侧另造了一个)。
 	SteerSession func(context.Context, remotewire.SteerParams, chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error)
 	// CancelSteerSession 撤回还没被取走的排队消息(空 queuedID = 清空整条队列)。
 	// 与 SteerSession 成对:少了它,浏览器上那颗撤回键只会撞 method not found。
@@ -377,20 +377,23 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 		ports.Steer = func(ctx context.Context, request *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error) {
 			enqueued, err := deps.SteerSession(ctx, wireinbound.SteerParamsOf(request), chat_svc.PeerSessionSource{Device: devicefp.Initiator(protorpc.ConnFromContext(ctx).Auth().DeviceFingerprint)})
 			if err != nil {
-				return nil, err
+				return nil, steerError(err)
 			}
 			// 交回**入队侧**认的那个号,不是请求里那个:chat_svc 的 Enqueue 自己生成一个。
 			if enqueued == nil {
 				return wireinbound.RuntimeSteerResponseOf(remotewire.SteerResult{}), nil
 			}
-			return wireinbound.RuntimeSteerResponseOf(remotewire.SteerResult{QueuedID: enqueued.QueuedID, Cancellable: enqueued.Cancellable}), nil
+			return wireinbound.RuntimeSteerResponseOf(remotewire.SteerResult{
+				QueuedID: enqueued.QueuedID, Mode: enqueued.Mode, State: enqueued.State,
+				Cancellable: enqueued.Cancellable, CanSendNow: enqueued.CanSendNow,
+			}), nil
 		}
 	}
 	if deps.CancelSteerSession != nil {
 		ports.CancelSteer = func(ctx context.Context, request *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
 			result, err := deps.CancelSteerSession(ctx, wireinbound.CancelSteerParamsOf(request))
 			if err != nil {
-				return nil, err
+				return nil, steerError(err)
 			}
 			if result == nil {
 				return wireinbound.RuntimeCancelSteerResponseOf(remotewire.CancelSteerResult{}), nil

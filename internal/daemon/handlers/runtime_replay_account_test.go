@@ -155,6 +155,69 @@ func TestRuntime_PiFanout_GivenAVersionMismatch_ThenItDoesNotReuseTheAccountProf
 	}
 }
 
+// Given Pi 的一轮收尾时还排着一条，When 它用的账号配置已经失效，Then 那条撤回来交还给用户。
+func TestRuntime_PiFanout_GivenTheProfileIsGone_ThenQueuedSteersGoBackToTheUser(t *testing.T) {
+	data := &accountData{}
+	rt := &cancelablePiRT{leftoverPiRT: leftoverPiRT{
+		scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-session"),
+		drain:                drainBatches([]agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "later"}}),
+	}}
+	notif, sess, h := newSyncVersionHandlers(t, rt, data, "piagent")
+	cid := convID(9035)
+	req := &agentrewire.RuntimeRunRequest{
+		ConversationId: cid, PermissionMode: "generation-9035",
+		EngineProfile: &agentrewire.EngineProfile{Type: "piagent", SyncId: "eng-readonly"},
+	}
+	for range 3 {
+		ack, err := h.Run(context.Background(), req)
+		require.NoError(t, err)
+		req.ProviderSessionId = ack.GetProviderSessionId()
+	}
+	handlers.AcceptSteerForTest(cid, "q1")
+	data.set(true)
+	rt.prepared[0].finish()
+
+	waitDone(t, notif, wire.NotifyRunResultDone, 1, "the turn to end")
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+	frames := notif.snapshot()
+	assert.Equal(t, wire.ErrCodeAborted, frames[frameIndex(frames, isMethod(wire.NotifyRunResultDone))].params.(*wire.RunResultDoneFrame).StopErrCode)
+	assert.EqualValues(t, 1, rt.withdrawn.Load())
+	assert.Empty(t, rt.runRequests())
+}
+
+// Given 一轮收尾时引擎里还排着一条，进程还在，When 它用的账号配置已经失效、不能再开新的一轮，
+// Then 会话照常收场而不是一直等，那条交还给用户，引擎里也不留。
+func TestRuntime_Fanout_GivenTheProfileIsGone_ThenQueuedSteersGoBackToTheUser(t *testing.T) {
+	data := &accountData{}
+	turns := newScriptedTurns(1)
+	var withdrawn atomic.Int32
+	rt := &fullRT{
+		runFn: turns.run,
+		cancelSteerFn: func(int64, string) ([]string, error) {
+			withdrawn.Add(1)
+			return []string{"q1"}, nil
+		},
+	}
+	defer close(autonomousSource(rt)) // 进程一直活到用例结束
+	notif, sess, h := newSyncVersionHandlers(t, rt, data, "claudecode")
+	cid := convID(9034)
+	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
+		ConversationId: cid, EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", SyncId: "eng-readonly"},
+	})
+	require.NoError(t, err)
+	_, err = h.Steer(context.Background(), &agentrewire.RuntimeSteerRequest{ConversationId: cid, QueuedId: "q1", Text: "later"})
+	require.NoError(t, err)
+	data.set(true)
+	close(turns.turns[0].events)
+
+	waitDone(t, notif, wire.NotifyRunResultDone, 1, "the turn to end")
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+	frames := notif.snapshot()
+	assert.Equal(t, wire.ErrCodeAborted, frames[frameIndex(frames, isMethod(wire.NotifyRunResultDone))].params.(*wire.RunResultDoneFrame).StopErrCode)
+	assert.EqualValues(t, 1, withdrawn.Load())
+	assert.Len(t, rt.runRequests(), 1)
+}
+
 // Given 上一轮附带的租约留给了会话进程，When 自主续轮补发的那一轮还在跑、会话进程退出，Then
 // 租约留到那一轮结束。
 func TestRuntime_SessionLeases_GivenAReplayAfterAnAutonomousTurn_WhenTheProcessEnds_ThenTheReplayKeepsTheKey(t *testing.T) {
@@ -182,8 +245,8 @@ func TestRuntime_SessionLeases_GivenAReplayAfterAnAutonomousTurn_WhenTheProcessE
 	}, 2*time.Second, 10*time.Millisecond, "nothing uses the lease any more")
 }
 
-// Given 插话刚取出来、补发的那一轮还没开，When 账号配置恰在这时失效，Then 那一轮不开、会话照常
-// 收场；插话已经取出，只能丢掉。
+// Given 插话刚取出来、补发的那一轮还没开，When 账号配置恰在这时失效，Then 那一轮不交给
+// 引擎，以这个理由收场；插话已经取出，留在它的提问里而不是无声消失。
 func TestRuntime_SteerReplay_GivenTheProfileIsGoneAfterTheSteersAreTaken_ThenTheReplayDoesNotStart(t *testing.T) {
 	data := &accountData{}
 	turns := newScriptedTurns(2)
@@ -191,7 +254,7 @@ func TestRuntime_SteerReplay_GivenTheProfileIsGoneAfterTheSteersAreTaken_ThenThe
 		data.set(true)
 		return []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "later"}}
 	}}
-	_, sess, h := newSyncVersionHandlers(t, rt, data, "codex")
+	notif, sess, h := newSyncVersionHandlers(t, rt, data, "codex")
 	cid := convID(9033)
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
 		ConversationId: cid, EngineProfile: &agentrewire.EngineProfile{Type: "codex", SyncId: "eng-readonly"},
@@ -199,6 +262,11 @@ func TestRuntime_SteerReplay_GivenTheProfileIsGoneAfterTheSteersAreTaken_ThenThe
 	require.NoError(t, err)
 	close(turns.turns[0].events)
 	close(turns.turns[1].events)
-	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "fail:"+cid) == 1 })
+	waitDone(t, notif, wire.NotifyAutonomousTurnDone, 1, "the turn that never started to end")
 	assert.Len(t, rt.runRequests(), 1)
+	frames := notif.snapshot()
+	started := frames[frameIndex(frames, isMethod(wire.NotifyAutonomousTurnStarted))].params.(*wire.AutonomousTurnStartedFrame)
+	assert.Equal(t, "q1", started.Queued[0].QueuedID)
+	assert.Equal(t, wire.ErrCodeEngineProfileUnavailable, frames[frameIndex(frames, isMethod(wire.NotifyAutonomousTurnDone))].params.(*wire.RunResultDoneFrame).StopErrCode)
 }

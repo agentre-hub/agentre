@@ -79,7 +79,7 @@ func (s *recordingSessions) waitFor(t *testing.T, done func(steps []string) bool
 	}
 }
 
-// drainOnce 扮演真 SteerInbox 的 Drain 语义:取走即清空,第二次再问就是空的。
+// drainOnce 扮演引擎的 DrainPending:取走即清空,第二次再问就是空的。
 func drainOnce(steers ...agentruntime.ConsumedSteer) func(int64) []agentruntime.ConsumedSteer {
 	var once sync.Once
 	return func(int64) []agentruntime.ConsumedSteer {
@@ -273,8 +273,8 @@ func TestRuntime_Fanout_GivenTheTurnFailedOrWasStopped_WhenItEnds_ThenLeftoverSt
 	}
 }
 
-// Given 残留插话已经取出,但下一轮开不起来, When 这一轮收尾, Then 会话照常落回
-// idle(不会卡在 running 再也开不了轮),本轮照常结束,不宣告一个不存在的下一轮。
+// Given 残留插话已经取出,但下一轮开不起来, When 这一轮收尾, Then 它们不会无声消失:作为一轮
+// 出错的提问留在转录里,会话也不会卡在 running 再也开不了轮。
 func TestRuntime_Fanout_GivenTheReplayTurnCannotStart_WhenTheTurnEnds_ThenTheConversationSettles(t *testing.T) {
 	turns := newScriptedTurns(3)
 	turns.turns[1].err = errors.New("claude: spawn failed")
@@ -287,13 +287,19 @@ func TestRuntime_Fanout_GivenTheReplayTurnCannotStart_WhenTheTurnEnds_ThenTheCon
 	notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
 		return frameIndex(frames, isMethod(wire.NotifyRunResultDone)) >= 0
 	}, func() string { return "the turn to end" })
-	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "fail:"+cid) == 1 })
+	waitDone(t, notif, wire.NotifyAutonomousTurnDone, 1, "the turn that never started to end")
 
 	assert.Len(t, rt.runRequests(), 2, "the replay was attempted")
-	assert.Negative(t, frameIndex(notif.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+	frames := notif.snapshot()
+	started := frameIndex(frames, isMethod(wire.NotifyAutonomousTurnStarted))
+	require.GreaterOrEqual(t, started, 0)
+	assert.Equal(t, "q1", frames[started].params.(*wire.AutonomousTurnStartedFrame).Queued[0].QueuedID)
+	done := frames[frameIndex(frames, isMethod(wire.NotifyAutonomousTurnDone))].params.(*wire.RunResultDoneFrame)
+	assert.Equal(t, "claude: spawn failed", done.StopErrMsg)
 	runWithRT(t, h, ctx, cid) // 会话没有卡在 running:新一轮照常开得起来
 	close(turns.turns[2].events)
-	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 2 })
+	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
 }
 
 // Given 两条插话由不同对端提交、一轮收尾时都还没送进去, When agentred 续跑下一轮,

@@ -155,6 +155,27 @@ func emitToolPermissionResolved(a *claudeActive, w *permWaiter, requestID string
 	})
 }
 
+// withdrawRequest 处理 CLI 撤回一条还没答复的请求:先取走 waiter,迟到的回答于是答不上去,再让那张
+// 卡作废。已经答过的(撤回与回答在路上交错)不动。out 是读到撤回的这一轮。
+func (a *claudeActive) withdrawRequest(requestID string, out chan<- agentruntime.Event) {
+	var (
+		origin chan<- agentruntime.Event
+		ev     agentruntime.Event
+	)
+	if w := a.takePermWaiter(requestID); w != nil {
+		origin, ev = w.out, agentruntime.ToolPermissionResolved{RequestID: requestID, Expired: true}
+	} else if w := a.takeAskWaiter(requestID); w != nil {
+		origin, ev = w.out, agentruntime.UserAskResolved{RequestID: requestID, Expired: true}
+	} else {
+		return
+	}
+	if origin == out { // 读者就是这个 goroutine 自己的下游:等得到位置,不像 emitTo 那样满了就丢
+		out <- ev
+		return
+	}
+	a.emitTo(origin, ev)
+}
+
 // PendingWaiters implements agentruntime.WaiterLister (R7): a reconnecting
 // client needs to rebuild the approval / question cards for whatever this
 // session is currently blocked on, not just answer an already-known

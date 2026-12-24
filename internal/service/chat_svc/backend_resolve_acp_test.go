@@ -65,7 +65,7 @@ func TestSelectRunner_GivenLocalACP_ThenReturnsRegisteredRuntime(t *testing.T) {
 	assert.True(t, runner.Capabilities().Has(capability.CapToolPermission))
 	assert.True(t, runner.Capabilities().Has(capability.CapImageInput))
 	assert.True(t, runner.Capabilities().Has(capability.CapMCPTools))
-	assert.False(t, runner.Capabilities().Has(capability.CapSteer), "acp 尚不支持 steer")
+	assert.True(t, runner.Capabilities().Has(capability.CapSteer), "运行中的消息扣在这边排队")
 	assert.False(t, runner.Capabilities().Has(capability.CapCompact), "acp 尚不支持 compress")
 	assert.False(t, runner.Capabilities().Has(capability.CapForkSession), "acp 尚不支持 fork")
 }

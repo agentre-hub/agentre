@@ -88,6 +88,7 @@ func (h *SessionDeleteHandlers) Delete(ctx context.Context, req *agentrewire.Ses
 		agentruntime.CloseSessionEverywhere(ctx, rid)
 		// 最近一轮的请求带着系统提示、会话 token 与环境变量,不跟着已删除的对话留在内存里。
 		latestTurnOrigins.forget(rid)
+		turnHandovers.Clear(rid)
 	}
 	logger.Ctx(ctx).Info("handlers.SessionDeleteHandlers.Delete: session removed",
 		zap.String("conversationId", conversationID), zap.Int64("sessionRows", rows),

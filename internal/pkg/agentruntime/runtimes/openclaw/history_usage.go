@@ -2,7 +2,10 @@ package openclaw
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/usage"
@@ -24,10 +27,12 @@ const (
 )
 
 type historyMessage struct {
-	Role      string  `json:"role"`
-	Provider  string  `json:"provider"`
-	Model     string  `json:"model"`
-	Timestamp float64 `json:"timestamp"`
+	Role string `json:"role"`
+	// Content 只在带正文读时才完整。
+	Content   json.RawMessage `json:"content"`
+	Provider  string          `json:"provider"`
+	Model     string          `json:"model"`
+	Timestamp float64         `json:"timestamp"`
 	Usage     *struct {
 		Input      int64 `json:"input"`
 		Output     int64 `json:"output"`
@@ -36,6 +41,7 @@ type historyMessage struct {
 	} `json:"usage"`
 	Meta struct {
 		ID                string  `json:"id"`
+		RunID             string  `json:"runId"`
 		Seq               int64   `json:"seq"`
 		RecordTimestampMs float64 `json:"recordTimestampMs"`
 	} `json:"__openclaw"`
@@ -59,6 +65,26 @@ func (m *historyMessage) id() string {
 	return fmt.Sprintf("%s:%d:%d", m.sessionID, m.Meta.Seq, m.at())
 }
 
+// text 是这条消息的正文。
+func (m *historyMessage) text() string {
+	var plain string
+	if json.Unmarshal(m.Content, &plain) == nil {
+		return plain
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(m.Content, &parts)
+	var text strings.Builder
+	for _, part := range parts {
+		if part.Type == "text" {
+			text.WriteString(part.Text)
+		}
+	}
+	return text.String()
+}
+
 func (m *historyMessage) tokens() usage.Tokens {
 	if m.Role != "assistant" || m.Usage == nil {
 		return usage.Tokens{}
@@ -72,6 +98,18 @@ func (m *historyMessage) tokens() usage.Tokens {
 type historyMark struct {
 	since int64
 	ids   map[string]bool
+}
+
+// after 是把 messages 也算作「已经在那儿」之后的位置。时间线不动:同一刻可能还有别的 run 写的。
+func (k historyMark) after(messages []historyMessage) *historyMark {
+	next := &historyMark{since: k.since, ids: maps.Clone(k.ids)}
+	if next.ids == nil {
+		next.ids = map[string]bool{}
+	}
+	for i := range messages {
+		next.ids[messages[i].id()] = true
+	}
+	return next
 }
 
 func (k historyMark) covers(m *historyMessage) bool {
@@ -104,11 +142,22 @@ func (r *Runtime) spendOf(sessionID int64, mark *historyMark) *sessionSpend {
 	return spend.(*sessionSpend)
 }
 
+// historyText 是读历史时要不要正文。
+type historyText bool
+
+const (
+	historyNoText   historyText = false
+	historyFullText historyText = true
+)
+
 func readHistoryPage(
-	ctx context.Context, client *openclawgateway.Client, sessionKey string, limit, offset int,
+	ctx context.Context, client *openclawgateway.Client, sessionKey string, limit, offset int, text historyText,
 ) (messages []historyMessage, nextOffset int, err error) {
-	// 参数结构是封闭的;maxChars 取最小值,只要用量不要正文。
-	params := map[string]any{"sessionKey": sessionKey, "limit": limit, "maxChars": 1}
+	// 参数结构是封闭的;只要用量时 maxChars 取最小值。
+	params := map[string]any{"sessionKey": sessionKey, "limit": limit}
+	if text == historyNoText {
+		params["maxChars"] = 1
+	}
 	if offset > 0 {
 		params["offset"] = offset
 	}
@@ -134,7 +183,7 @@ func readHistoryPage(
 func historyBaseline(ctx context.Context, client *openclawgateway.Client, sessionKey string) *historyMark {
 	ctx, cancel := context.WithTimeout(ctx, sessionUsageTimeout)
 	defer cancel()
-	messages, _, err := readHistoryPage(ctx, client, sessionKey, historyBaselineLimit, 0)
+	messages, _, err := readHistoryPage(ctx, client, sessionKey, historyBaselineLimit, 0, historyNoText)
 	if err != nil {
 		return nil
 	}
@@ -148,12 +197,12 @@ func historyBaseline(ctx context.Context, client *openclawgateway.Client, sessio
 
 // readHistory 从新往旧读到碰上 mark 为止;任何一页失败都算读不到。
 func readHistory(
-	ctx context.Context, client *openclawgateway.Client, sessionKey string, mark historyMark,
+	ctx context.Context, client *openclawgateway.Client, sessionKey string, mark historyMark, text historyText,
 ) ([]historyMessage, bool) {
 	var all []historyMessage
 	offset := 0
 	for range historyMaxPages {
-		messages, next, err := readHistoryPage(ctx, client, sessionKey, historyPageSize, offset)
+		messages, next, err := readHistoryPage(ctx, client, sessionKey, historyPageSize, offset, text)
 		if err != nil {
 			return nil, false
 		}

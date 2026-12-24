@@ -132,3 +132,41 @@ func TestRuntime_SessionLeases_GivenSubagentsOutliveTheTurn_ThenTheProcessKeepsT
 	close(rt.updates)
 	require.Eventually(t, func() bool { _, err := f.gatewayKey(); return err != nil }, 5*time.Second, 5*time.Millisecond)
 }
+
+// Given 派出子代理的那一轮收尾后,agentred 接着替排队的消息开了下一轮
+// When 子代理的结果在这一轮跑着的时候到
+// Then 结果写进原消息那张卡,这一轮的转录与它要回答的消息都不受影响
+func TestRuntime_GivenHeldMessageRunsNext_WhenTheSubagentFinishes_ThenOnlyTheOriginalCardChanges(t *testing.T) {
+	rig, rt := cardUpdatesRig(t)
+	turns := newScriptedTurns(2)
+	rig.rt.runFn = turns.run
+	rig.rt.autoFn = func(int64) <-chan agentruntime.AutonomousTurn {
+		none := make(chan agentruntime.AutonomousTurn)
+		close(none)
+		return none
+	}
+	rig.rt.drainFn = drainOnce(agentruntime.ConsumedSteer{QueuedID: "q1", Text: "next question"})
+	_, err := rig.h.Run(context.Background(), claudeRunRequest(t, convID(exitConv)))
+	require.NoError(t, err)
+	for _, ev := range codexSpawn() {
+		turns.turns[0].events <- ev
+	}
+	close(turns.turns[0].events)
+	first := rig.store.awaitFinished(t)
+	require.Eventually(t, func() bool { return len(rig.rt.runRequests()) == 2 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, "next question", rig.rt.runRequests()[1].UserText)
+
+	turns.turns[1].events <- agentruntime.TextDelta{Text: "answer"}
+	rt.updates <- agentruntime.SubagentCardUpdate{ToolCallID: "call-1", Events: []agentruntime.Event{
+		agentruntime.SubagentDone{ToolCallID: "call-1", Info: codexCard("completed", "all good")},
+	}}
+	require.Eventually(t, func() bool { return rig.status(t, first, "call-1") == "completed" }, 5*time.Second, 5*time.Millisecond,
+		"下一轮还在跑,不必等它结束")
+
+	close(turns.turns[1].events)
+	second := rig.store.awaitFinished(t)
+	require.NotEqual(t, first, second)
+	assert.Nil(t, rig.store.card(t, second, "call-1"))
+	assert.Equal(t, "completed", rig.status(t, first, "call-1"), "下一轮收口不改写它")
+	close(rt.updates)
+}

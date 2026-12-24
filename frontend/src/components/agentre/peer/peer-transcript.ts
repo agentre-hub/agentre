@@ -12,9 +12,11 @@
 // （packages/agentre-ui/src/transcript/frames.ts），两侧此后只保留各自的帧来源：
 // 本文件是 peer_svc 的 Wails 事件，agentre-server 那侧是它的 relay socket。
 //
-// 本文件因此只剩两件宿主自己的事：
+// 本文件因此只剩三件宿主自己的事：
 //   1. seq 去重（pull 补齐与实时推送会重复投递同一帧）与帧序列的累积；
-//   2. waitingForInput —— 「对端此刻在等我」这枚灯是 Peer Tab 自己的 UI 状态
+//   2. 预览帧：同一段内容对端先逐片段推一遍预览、落库后再推一份持久帧，两份都归约
+//      正文就写了两遍，见 PREVIEWED_KINDS；
+//   3. waitingForInput —— 「对端此刻在等我」这枚灯是 Peer Tab 自己的 UI 状态
 //      （决定转录显不显示流式指示），不是转录内容。
 //
 // ask_user_question / tool_permission_request 归约出的那两种块**留在转录里**，由包里
@@ -33,8 +35,19 @@ import {
   EventAskUserQuestionAnswered,
   EventDone,
   EventError,
+  EventExecApprovalRequested,
+  EventExecApprovalResolved,
+  EventSubagentDone,
+  EventSubagentModel,
+  EventSubagentProgress,
+  EventSubagentStarted,
+  EventTextDelta,
+  EventThinkingDelta,
+  EventToolApprovalRequested,
+  EventToolApprovalResolved,
   EventToolPermissionRequest,
   EventToolPermissionResolved,
+  EventToolUseStart,
   EventUserMessage,
   type EventKind,
 } from "@agentre-hub/agentre-wire";
@@ -44,6 +57,8 @@ export type PeerEventFrame = {
   /** 对话的全局身份（uuid 字符串），与 wire EventFrame 的 conversationId 逐字同义。 */
   conversationId: string;
   seq?: number;
+  /** 逐片段的预览帧：不带 seq，同一段内容落库后还会作为持久帧再来一次。 */
+  preview?: boolean;
   event: { kind: EventKind } & Record<string, unknown>;
 };
 
@@ -56,17 +71,48 @@ export type PeerTranscriptState = {
   /** 已归约到的最高 seq；≤ 它的帧是重复投递，丢弃。 */
   cursor: number;
   waitingForInput: boolean;
-  /** 去重后的帧序列 —— 归约的唯一输入。 */
+  /** 去重后的持久帧序列。 */
   frames: readonly TranscriptFrame[];
+  /** 最后一帧持久帧之后到的预览帧，接在 frames 后面一起投影；下一帧持久帧到了就作废。 */
+  tail: readonly TranscriptFrame[];
   /**
-   * 增量投影器：只归约新到的那几帧，且只给被改到的那条消息换新身份。整段重算
+   * 持久帧的增量投影器：只归约新到的那几帧，且只给被改到的那条消息换新身份。整段重算
    * （reduceFrames）每帧都会换掉全部消息对象，而下游 TranscriptRowView 的行缓存
    * 以消息对象为 WeakMap 键 —— 那等于每帧全表 miss。
    *
    * 首帧到达前不归约任何东西，因此惰性构造。
    */
   projector: TranscriptProjector | null;
+  /** 持久帧加预览尾巴的投影，见 createTailProjection。 */
+  tailProjection: TailProjection | null;
 };
+
+/**
+ * 预览帧里画出来的那几种，值是认出「同一张卡」的字段名（空 = 不会凭空多出一块）。
+ *
+ * 持久帧只在关键处成批到达：正文、正在跑的工具、等着我的卡都得先靠预览画出来。其余的
+ * （用户消息、工具结果、结束……）紧接着就有持久帧，等它。
+ */
+const PREVIEWED_KINDS: ReadonlyMap<EventKind, string> = new Map<
+  EventKind,
+  string
+>([
+  [EventTextDelta, ""],
+  [EventThinkingDelta, ""],
+  [EventToolUseStart, "id"],
+  [EventAskUserQuestion, "requestId"],
+  [EventAskUserQuestionAnswered, ""],
+  [EventToolPermissionRequest, "requestId"],
+  [EventToolPermissionResolved, ""],
+  [EventExecApprovalRequested, "id"],
+  [EventExecApprovalResolved, ""],
+  [EventToolApprovalRequested, "id"],
+  [EventToolApprovalResolved, ""],
+  [EventSubagentStarted, ""],
+  [EventSubagentProgress, ""],
+  [EventSubagentModel, ""],
+  [EventSubagentDone, ""],
+]);
 
 // peerLocalSessionID 是 Peer Tab 在**本机**的会话号 —— 不存在,恒为 0。
 const peerLocalSessionID = 0;
@@ -76,7 +122,9 @@ export const createPeerTranscript = (): PeerTranscriptState => ({
   cursor: 0,
   waitingForInput: false,
   frames: [],
+  tail: [],
   projector: null,
+  tailProjection: null,
 });
 
 export function reducePeerEvent(
@@ -130,16 +178,27 @@ function advance(
   // 机器上的那条对话，本机根本没有这条会话，所以本机会话号一律盖 0 —— 那个号只
   // 用来读本机工作区文件 / 问本机流状态，拿远端的身份去填就是答错人。对话自己的
   // 身份留在 PeerEventFrame.conversationId 上，由 store 用来路由到这枚 Tab。
-  const frames: TranscriptFrame[] = [
-    ...state.frames,
-    ...incoming.map((f) => ({
-      event: f.event,
-      seq: f.seq,
-    })),
-  ];
+  const durable = incoming.filter((f) => !f.preview);
+  const toFrame = (f: PeerEventFrame): TranscriptFrame => ({
+    event: f.event,
+    seq: f.seq,
+  });
+  const frames =
+    durable.length > 0
+      ? [...state.frames, ...durable.map(toFrame)]
+      : state.frames;
+  let tail = state.tail;
+  for (const frame of incoming) {
+    if (!frame.preview) tail = [];
+    else if (addsToTail(frame, frames, tail)) tail = [...tail, toFrame(frame)];
+  }
+
   const projector =
     state.projector ?? createTranscriptProjector(peerLocalSessionID);
-  const reduced = projector.project(frames);
+  const settled = projector.project(frames);
+  const tailProjection = state.tailProjection ?? createTailProjection();
+  const reduced =
+    tail.length > 0 ? tailProjection(settled, frames, tail) : settled;
 
   let cursor = state.cursor;
   let waitingForInput = state.waitingForInput;
@@ -153,7 +212,55 @@ function advance(
     cursor,
     waitingForInput,
     frames,
+    tail,
     projector,
+    tailProjection,
+  };
+}
+
+function addsToTail(
+  preview: PeerEventFrame,
+  frames: readonly TranscriptFrame[],
+  tail: readonly TranscriptFrame[],
+): boolean {
+  const kind = preview.event?.kind;
+  const idField = PREVIEWED_KINDS.get(kind);
+  if (idField === undefined) return false;
+  if (idField === "") return true;
+  // 预览与持久帧在对端是两路，预览可能晚到，那时原卡已经在了。
+  const id = preview.event[idField];
+  const drawn = (frame: TranscriptFrame) => {
+    const event = frame.event as PeerEventFrame["event"] | undefined;
+    return event?.kind === kind && event[idField] === id;
+  };
+  return !frames.some(drawn) && !tail.some(drawn);
+}
+
+type TailProjection = (
+  settled: TranscriptMessage[],
+  frames: readonly TranscriptFrame[],
+  tail: readonly TranscriptFrame[],
+) => TranscriptMessage[];
+
+/**
+ * 持久帧加预览尾巴投影成的消息，其中尾巴没碰到的那些交还 settled 里的同一个引用。
+ *
+ * 尾巴作废后重来的那一次，这只投影器会整段重算、换掉全部消息对象；不换回来，每到一批
+ * 持久帧下游的行缓存就全表 miss 一次。所以那一次先投一遍不带尾巴的记下来，之后引用没变
+ * 的就是尾巴没碰到的。
+ */
+function createTailProjection(): TailProjection {
+  const projector = createTranscriptProjector(peerLocalSessionID);
+  let base: readonly TranscriptFrame[] | null = null;
+  let plain: TranscriptMessage[] = [];
+  return (settled, frames, tail) => {
+    if (base !== frames) {
+      base = frames;
+      plain = projector.project(frames);
+    }
+    return projector
+      .project([...frames, ...tail])
+      .map((message, i) => (message === plain[i] ? settled[i] : message));
   };
 }
 
@@ -180,8 +287,9 @@ function nextWaiting(current: boolean, kind: string | undefined): boolean {
 /**
  * 「对端这条会话此刻在不在跑」这枚状态灯，由实时帧推进。
  *
- * 初值来自 attach 交回的 lifecycleState；这里只认三种会改变它的帧，其余（增量、
- * 工具、遥测）一概不动。取值与 wire 的 SessionLifecycle* 同词表。
+ * 初值来自 attach 交回的 lifecycleState；轮次的开始与结束由对端单独宣告（store 直接落）。
+ * done / error 帧不算结束：它们是每段回复一条，插话分段之后一轮里有好几条。取值与 wire
+ * 的 SessionLifecycle* 同词表。
  *
  * 为什么 user_message 就是「跑起来了」：一轮的用户消息由执行端在**轮次开始时**
  * 落库并当场作为持久帧发布（见 wire 的 EventUserMessage），它到达即意味着那条
@@ -191,17 +299,7 @@ export function nextLifecycleState(
   current: string,
   kind: string | undefined,
 ): string {
-  switch (kind) {
-    case EventUserMessage:
-      return "running";
-    case EventDone:
-      return "idle";
-    case EventError:
-      // 故障收场也是收场：那一轮已经不在跑了，下一条消息要开新的一轮。
-      return "failed";
-    default:
-      return current;
-  }
+  return kind === EventUserMessage ? "running" : current;
 }
 
 /**

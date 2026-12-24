@@ -217,7 +217,6 @@
       "fork": "分叉失败：{{msg}}",
       "enqueue": "插入消息失败：{{msg}}",
       "imageUnsupported": "当前引擎不支持图片输入",
-      "imageWhileStreaming": "当前对话正在运行，图片请等本轮结束后发送",
       "goal": "目标操作失败：{{msg}}",
       "noActiveConversation": "没有进行中的对话",
       "noActiveTurnToStop": "没有正在进行的对话可停止",

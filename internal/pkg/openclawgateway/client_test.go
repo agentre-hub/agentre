@@ -519,3 +519,43 @@ func TestClientEventsGapTimeoutAndReconnect(t *testing.T) {
 		assert.Equal(t, 2, response.Connection)
 	})
 }
+
+// 没有连接时请求根本没写出去；写出去之后断开的，网关可能已经收下，两者不能混为一谈。
+func TestClientCallTellsAnUnsentRequestFromAnUnansweredOne(t *testing.T) {
+	gatewayURL := newTestGateway(t, func(conn *websocket.Conn, _ int) {
+		writeChallenge(t, conn, "unsent-nonce")
+		connect := readTestRequest(t, conn)
+		writeHello(t, conn, connect.ID, ProtocolVersion, RequiredOperatorScopes, "unsent-conn")
+		readTestRequest(t, conn)
+	})
+	client, err := NewClient(Config{URL: gatewayURL, Identity: testIdentity(t), Platform: "linux"})
+	require.NoError(t, err)
+	defer client.Close()
+	err = client.Call(context.Background(), "chat.send", map[string]any{}, nil)
+	require.ErrorIs(t, err, ErrNotSent)
+	require.ErrorIs(t, err, ErrDisconnected)
+
+	_, err = client.Start(context.Background())
+	require.NoError(t, err)
+	err = client.Call(context.Background(), "chat.send", map[string]any{}, nil)
+	require.ErrorIs(t, err, ErrDisconnected)
+	assert.NotErrorIs(t, err, ErrNotSent)
+}
+
+// 写失败的连接已经不能用了：紧接着的请求没有写出去，不能报成结果不明。
+func TestClientCallAfterAFailedWriteIsNotSent(t *testing.T) {
+	gatewayURL := newTestGateway(t, func(conn *websocket.Conn, _ int) { _, _, _ = conn.ReadMessage() })
+	conn, response, err := websocket.DefaultDialer.Dial(gatewayURL, nil)
+	require.NoError(t, err)
+	defer func() { _ = response.Body.Close() }()
+	client, err := NewClient(Config{URL: gatewayURL, Identity: testIdentity(t), Platform: "linux"})
+	require.NoError(t, err)
+	// 不启动读循环：它也会发现断线，先后不定。
+	client.setConnection(conn)
+	require.NoError(t, conn.Close())
+
+	err = client.Call(context.Background(), "chat.history", map[string]any{}, nil)
+	require.ErrorIs(t, err, ErrDisconnected)
+	assert.False(t, client.Connected())
+	require.ErrorIs(t, client.Call(context.Background(), "chat.send", map[string]any{}, nil), ErrNotSent)
+}

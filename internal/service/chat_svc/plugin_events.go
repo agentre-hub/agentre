@@ -111,29 +111,6 @@ func persistUserOrigin(message *chat_entity.Message, origin *agentruntime.TurnOr
 	return nil
 }
 
-// userOriginOf 从用户消息的第一个文本块读取持久化落库的 TurnOrigin。
-func userOriginOf(message *chat_entity.Message) *agentruntime.TurnOrigin {
-	if message == nil || message.Role != "user" || message.BlocksJSON == "" {
-		return nil
-	}
-	var stored []cagoblocks.StoredBlock
-	if json.Unmarshal([]byte(message.BlocksJSON), &stored) != nil {
-		return nil
-	}
-	for _, block := range stored {
-		if block.Type != "text" && block.Type != "display_text" {
-			continue
-		}
-		var data struct {
-			Origin *agentruntime.TurnOrigin `json:"origin"`
-		}
-		if json.Unmarshal(block.Data, &data) == nil && data.Origin != nil {
-			return cloneTurnOrigin(data.Origin)
-		}
-	}
-	return nil
-}
-
 // attachUserOriginToBlocks 把用户消息的外部来源挂到首条文本块上，供 agentre-ui 的
 // messageTurnOrigin / sessionTurnOrigin 直接读取。
 func attachUserOriginToBlocks(bs []ChatBlock, origin *agentruntime.TurnOrigin) {

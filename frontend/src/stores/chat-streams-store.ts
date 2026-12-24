@@ -43,7 +43,9 @@ import {
   suspendClock,
   resumeClock,
   flushLiveSegment,
-  hasSessionStream,
+  primaryTurnStream,
+  sessionStreamMap,
+  streamForMessage,
   updateStream,
   dropStream,
   markTurnEnded,
@@ -579,12 +581,17 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         if (next === state && turnEnded(state, sessionId, assistantMessageId)) {
           return state;
         }
-        // 排队消息属于「用户那一轮」。只有本会话再没有任何流在跑时才处理 —— 否则
-        // 一条自主续轮收尾会把用户排给活跃用户轮的消息误清掉。
-        // 不再静默丢弃:回合收尾时没送达的排队条目挪进 dropped,由 QueuedMessagesBar
+        // 排队消息属于「用户那一轮」。只有本会话再没有别的一轮在跑时才处理 —— 否则
+        // 一条自主续轮收尾会把用户排给活跃用户轮的消息误清掉。后台 subagent 活动流不是
+        // 一轮(LiveStream.background):它还开着不耽误处理,它收尾也不算一轮结束。
+        // 不再静默丢弃:回合收尾时没送达的排队条目挪进未送达,由 QueuedMessagesBar
         // 提示用户「恢复为草稿 / 丢弃」,而不是无声清掉。正常结束时后端还扣着的那些
         // 仍排着(见 settleSteerTurn)。
-        if (!hasSessionStream(next, sessionId)) {
+        const finished = streamForMessage(state, sessionId, assistantMessageId);
+        if (
+          !finished?.background &&
+          !primaryTurnStream(sessionStreamMap(next, sessionId))
+        ) {
           useQueuedMessagesStore
             .getState()
             .settleTurn(sessionId, event.kind === "done");
@@ -607,6 +614,10 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
           s.assistantMessageId === launchMessageId || s.name === event.stream,
       );
       const status = useSessionStatusStore.getState();
+      // 更新的一轮已经结束：这是一条迟到的旧终态。
+      const newerEnded = Array.from(get().endedTurns.get(sessionId) ?? []).some(
+        (id) => id > launchMessageId,
+      );
       // 收过口了：同一条终态又来一遍，或这一轮自己的流上的终态（带着收尾的行）已经收到。
       const lastDone = status.statuses.get(sessionId)?.lastDoneEvent as
         | { message?: { id?: number } }
@@ -626,13 +637,15 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
       if (live) {
         get().finishStream(sessionId, live.assistantMessageId, event);
       } else if (!handled) {
+        if (turns.length === 0 && !newerEnded) {
+          useQueuedMessagesStore
+            .getState()
+            .settleTurn(sessionId, event.kind === "done");
+        }
         status.bumpDone(sessionId, event as DoneEvent);
       }
 
-      // 还有别的轮在跑，或这是一条迟到的旧终态（更新的一轮已经结束）：会话状态不归它写。
-      const newerEnded = Array.from(get().endedTurns.get(sessionId) ?? []).some(
-        (id) => id > launchMessageId,
-      );
+      // 还有别的轮在跑，或是迟到的旧终态：会话状态不归它写。
       if (turns.some((s) => s !== live) || (!live && newerEnded)) return;
       status.clearUnsavedTurn(sessionId);
       if (event.sessionStatus) {

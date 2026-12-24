@@ -71,8 +71,8 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 // 关键不变量:同一 session 跨轮返回 **同一个永久 token**。该 token 在首轮 spawn 时
 // 烤进 claude 子进程 env(AGENTRE_GATEWAY_TOKEN),后续轮复用子进程时 env 不重建 ——
 // 旧实现每轮重签 15min TTL 的新 token、却只有首轮那个被烤进去,导致长会话(>15min)
-// 子进程手里的 token 过期、PostToolUse hook 撞 401、SteerInbox 整轮 drain 不到、
-// steer 被压到轮末 DrainPending。改成 ttl=0 永久 + 跨轮复用,寿命跟随子进程,
+// 子进程手里的 token 过期、PostToolUse hook 撞 401、工具跑完之后的目录报不上来。
+// 改成 ttl=0 永久 + 跨轮复用,寿命跟随子进程,
 // session 删除时由 Delete→revokeChatToken 撤销。
 //
 // providerKey 是**本轮真正要跑的那家供应商**(turn 入口按会话 provider_key 覆盖解析后的

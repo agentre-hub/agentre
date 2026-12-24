@@ -13,6 +13,7 @@
  * 所以这里不比对字符串清单(那只是把手抄再抄一遍),而是从**生成的 descriptor**
  * 枚举 oneof,逐个真的走一遍 encode → decode。
  */
+import { ScalarType } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import { ProtobufRpcCodec } from "../rpc";
@@ -60,4 +61,51 @@ describe("RuntimeEventNotification.event oneof", () => {
 
     expect(roundTripped).toEqual(names);
   });
+
+  // 有几个分支的解码是逐字段手抄的,proto 加了字段、这里没抄上就悄悄丢掉。
+  it.each(eventFields())(
+    "given a %s event with every scalar field set, none is lost in decoding",
+    (name, field) => {
+      const sent = scalarSamples(field);
+      const payload = ProtobufRpcCodec.encode({
+        id: 0n,
+        body: {
+          case: "runtimeEventNotification",
+          conversationId: CONVERSATION_ID,
+          seq: 1,
+          preview: false,
+          event: { case: name, ...sent },
+        } as never,
+      });
+      const body = ProtobufRpcCodec.decode(payload).body as unknown as {
+        event: Record<string, unknown>;
+      };
+      expect(body.event).toMatchObject(sent);
+    },
+  );
 });
+
+type EventField = Extract<
+  (typeof RuntimeEventNotificationSchema)["fields"][number],
+  { fieldKind: "message" }
+>;
+
+function eventFields(): [string, EventField][] {
+  return RuntimeEventNotificationSchema.fields.flatMap((f) =>
+    f.fieldKind === "message" && f.oneof?.name === "event"
+      ? [[f.localName, f] as [string, EventField]]
+      : [],
+  );
+}
+
+/** 这个分支的每个单值标量字段各填一个非零值。 */
+function scalarSamples(field: EventField): Record<string, unknown> {
+  const samples: Record<string, unknown> = {};
+  for (const f of field.message.fields) {
+    if (f.fieldKind !== "scalar" || f.oneof) continue;
+    if (f.scalar === ScalarType.STRING) samples[f.localName] = "x";
+    else if (f.scalar === ScalarType.BOOL) samples[f.localName] = true;
+    else if (f.scalar !== ScalarType.BYTES) samples[f.localName] = 7;
+  }
+  return samples;
+}

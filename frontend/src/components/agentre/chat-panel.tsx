@@ -258,9 +258,10 @@ function ChatPanel({
   const currentQueued = useQueuedMessagesStore(
     (s) => s.queuedBySession.get(sessionId)?.items ?? null,
   );
-  // 回合收尾未消费被暂存的排队条目(最多一条)。只有它与当前 session 匹配时才传给
-  // QueuedMessagesBar —— 别 tab 的丢弃横幅不该贴在本 tab 的 composer 上。
-  const droppedQueue = useQueuedMessagesStore((s) => s.dropped);
+  // 回合收尾时没送达、等用户处置的排队条目。
+  const droppedItems = useQueuedMessagesStore(
+    (s) => s.droppedBySession.get(sessionId) ?? null,
+  );
   const [notice, setNotice] = React.useState<ChatPanelNotice | null>(null);
   // 新会话「在哪台设备上跑」与「这次改用」的引擎配置（规格 2026-11-25「会话」）：只在空
   // 会话态生效的瞬态选择，随首发 Send 透传（SendRequest.ExecDevice / EngineProfileID）。
@@ -499,8 +500,11 @@ function ChatPanel({
   // newSessionBackendType 走 GetBackendCapabilities — 这样 PermissionModePill
   // 在新对话首发前就能正确渲染并落定 backend 预设的 defaultPermissionMode。改选
   // 设备或引擎配置后 newSessionBackendType 跟随实际后端，caps 也随之更新。
-  const { caps: sessionCaps } = useSessionCapabilities(
-    sessionId > 0 ? sessionId : undefined,
+  const { caps: sessionCaps, reload: reloadSessionCaps } =
+    useSessionCapabilities(sessionId > 0 ? sessionId : undefined, streaming);
+  const loadDelivery = React.useCallback(
+    async () => (await reloadSessionCaps())?.delivery ?? null,
+    [reloadSessionCaps],
   );
   const { caps: backendCaps } = useBackendCapabilities(
     sessionId > 0 ? undefined : newSessionBackendType || undefined,
@@ -917,6 +921,7 @@ function ChatPanel({
     stopping,
     doCancelQueued,
     doWithdrawQueued,
+    doChangeQueuedMode,
     doSettleDropped,
     handleCopyLaunchCommand,
     handleComposerSubmit,
@@ -940,6 +945,8 @@ function ChatPanel({
     canStop,
     activeBackendType,
     canSteer,
+    delivery: caps?.delivery,
+    loadDelivery,
     isModeSwitchable,
     permissionModeValue: permissionMode.mode,
     supportsImageInput,
@@ -1092,7 +1099,14 @@ function ChatPanel({
   const handleWithdrawQueued = useLatestCallback(
     (id: string) => void doWithdrawQueued(sessionId, id),
   );
-  // 「恢复为草稿」：这一轮已经结束，文字交给输入框接住（接在现有草稿后面）。
+  const handleQueuedModeChange = useLatestCallback(
+    (id: string, mode: "insert" | "after_turn") =>
+      void doChangeQueuedMode(sessionId, id, mode),
+  );
+  const handleSendQueuedNow = useLatestCallback(
+    (id: string) => void doChangeQueuedMode(sessionId, id, "now"),
+  );
+  // 「恢复为草稿」：这一轮已经结束，内容交给输入框接住（接在现有草稿后面）。
   const handleRestoreDropped = useLatestCallback(
     () => void doSettleDropped(true),
   );
@@ -1167,10 +1181,6 @@ function ChatPanel({
   const stableProviderPill = useShallowStable(providerPill);
   const stableReasoningEffortPill = useShallowStable(reasoningEffortPill);
   const queuedItems = currentQueued ?? EMPTY_QUEUED;
-  const droppedItems =
-    droppedQueue && droppedQueue.sessionId === sessionId
-      ? droppedQueue.items
-      : null;
   const {
     mode: permissionModeValue,
     setMode: setPermissionMode,
@@ -1287,6 +1297,8 @@ function ChatPanel({
           queued={queuedItems}
           onCancel={handleCancelQueued}
           onWithdraw={handleWithdrawQueued}
+          onModeChange={handleQueuedModeChange}
+          onSendNow={handleSendQueuedNow}
           withdrawDisabled={composerEditing}
           onClearAll={handleClearQueued}
           dropped={droppedItems}
@@ -1302,7 +1314,9 @@ function ChatPanel({
       handleCancelQueued,
       handleClearQueued,
       handleDiscardDropped,
+      handleQueuedModeChange,
       handleRestoreDropped,
+      handleSendQueuedNow,
       handleWithdrawQueued,
       queuedItems,
       taskProgress,
@@ -1783,6 +1797,7 @@ function ChatPanel({
                       sending={sendInFlight}
                       // 已有会话的这一轮在跑时提交位让给停止键,Esc 也能停(C2)。
                       running={!!session && canStop}
+                      runningDelivery={composerCaps.runningDelivery}
                       onStop={session ? handleComposerStop : undefined}
                       stopping={stopping}
                       editing={activeEditing !== null}

@@ -434,3 +434,124 @@ describe("peer-transcript 的一轮 meta", () => {
     expect(s.messages[0].durationMs).toBe(9640);
   });
 });
+
+// 对端把同一段内容发两次:先是逐片段的预览帧,落库之后再来一份持久帧。
+describe("peer-transcript:预览帧", () => {
+  const preview = (kind: EventKind, extra: Record<string, unknown> = {}) =>
+    ({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      seq: 0,
+      preview: true,
+      event: { kind, ...extra },
+    }) satisfies PeerEventFrame;
+  const reduce = (frames: PeerEventFrame[], from = createPeerTranscript()) =>
+    frames.reduce(reducePeerEvent, from);
+  const texts = (s: ReturnType<typeof createPeerTranscript>) =>
+    s.messages.map((m) => [m.role, m.blocks.map((b) => b.text ?? b.type)]);
+
+  it("Given 一轮的预览帧与随后的持久帧, When 都到了, Then 每段正文、每条用户消息只出现一次", () => {
+    const s = reduce([
+      preview("user_message", { text: "hi" }),
+      frame(1, "user_message", { text: "hi" }),
+      preview("text_delta", { text: "Hel" }),
+      preview("text_delta", { text: "lo" }),
+      frame(2, "text_delta", { text: "Hello" }),
+      preview("steer_consumed", { queuedIds: ["q-1"] }),
+      frame(3, "done"),
+      frame(4, "user_message", { text: "also this" }),
+      preview("text_delta", { text: "Sure" }),
+      frame(5, "text_delta", { text: "Sure" }),
+      frame(6, "done"),
+    ]);
+    expect(texts(s)).toEqual([
+      ["user", ["hi"]],
+      ["assistant", ["Hello"]],
+      ["user", ["also this"]],
+      ["assistant", ["Sure"]],
+    ]);
+  });
+
+  it("Given 持久帧还没到, Then 逐片段的正文先画出来,接在这一轮后面", () => {
+    const s = reduce([
+      frame(1, "user_message", { text: "hi" }),
+      frame(2, "tool_use_start", { id: "t1", name: "Read" }),
+      frame(3, "tool_result", { toolCallId: "t1", content: "ok" }),
+      preview("text_delta", { text: "Hel" }),
+      preview("text_delta", { text: "lo" }),
+    ]);
+    expect(s.messages).toHaveLength(2);
+    expect(s.messages[1].blocks.map((b) => b.type)).toEqual([
+      "tool_use",
+      "tool_result",
+      "text",
+    ]);
+    expect(s.messages[1].blocks[2].text).toBe("Hello");
+  });
+
+  it("Given 预览流里正在跑的工具与等着我的卡, Then 立刻画出来,持久帧到了也只有一张", () => {
+    let s = reduce([
+      frame(1, "user_message", { text: "hi" }),
+      preview("tool_use_start", { id: "t1", name: "Bash" }),
+      preview("tool_permission_request", {
+        requestId: "p-1",
+        toolName: "Bash",
+        input: { command: "ls" },
+      }),
+    ]);
+    const cards = () =>
+      s.messages
+        .flatMap((m) => m.blocks)
+        .filter((b) => b.canonical?.kind === "tool.permission");
+    expect(s.waitingForInput).toBe(true);
+    expect(cards()).toHaveLength(1);
+
+    s = reduce(
+      [
+        frame(2, "tool_use_start", { id: "t1", name: "Bash" }),
+        frame(3, "tool_permission_request", {
+          requestId: "p-1",
+          toolName: "Bash",
+          input: { command: "ls" },
+        }),
+        // 预览与持久帧是两路,预览晚到时原卡已经在了。
+        preview("tool_use_start", { id: "t1", name: "Bash" }),
+        preview("tool_permission_request", {
+          requestId: "p-1",
+          toolName: "Bash",
+          input: { command: "ls" },
+        }),
+      ],
+      s,
+    );
+    expect(cards()).toHaveLength(1);
+    expect(
+      s.messages
+        .flatMap((m) => m.blocks)
+        .filter((b) => b.type === "tool_use" && b.toolUseId === "t1"),
+    ).toHaveLength(1);
+  });
+
+  it("Given 前面已经有几条消息, When 预览逐段到达又被持久帧换掉, Then 没被改到的消息保持同一个引用", () => {
+    let s = reduce([
+      frame(1, "user_message", { text: "one" }),
+      frame(2, "text_delta", { text: "first" }),
+      frame(3, "done"),
+      frame(4, "user_message", { text: "two" }),
+    ]);
+    const before = s.messages.slice(0, 3);
+    const same = () =>
+      expect(before.map((m, i) => s.messages[i] === m)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    s = reduce([preview("text_delta", { text: "se" })], s);
+    same();
+    s = reduce([preview("text_delta", { text: "cond" })], s);
+    same();
+    s = reduce([frame(5, "text_delta", { text: "second" })], s);
+    same();
+    expect(s.messages[3].blocks[0].text).toBe("second");
+  });
+});

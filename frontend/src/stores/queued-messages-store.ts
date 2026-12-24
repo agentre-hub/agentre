@@ -8,83 +8,105 @@
 // 「按 sessionId 存」与「被丢弃的那一份放哪儿」这两件宿主自己的事。
 //
 // 消费方：
-//   - chat-panel.tsx: 读 queuedBySession.get(sid) 渲染 QueuedMessagesBar。
-//   - chat-panel/use-chat-actions.ts: 入队调 append；删除 / 撤回到输入框调 consume（按 id
-//     过滤），撤回在途期间用 setWithdrawing 挂撤回中标记。
-//   - chat-streams-store.finishStream: 调 settleTurn 暂存该 session 没送达的那些。
-//   - chat-streams-store.consumeSteer: 调 consume（按 ids 过滤）消费掉被后端取走的条目。
+//   - chat-panel.tsx / peer-panel.tsx: 读这条会话的两份渲染 QueuedMessagesBar。
+//   - steer-queue-actions.ts: 入队、撤回、改送达方式、处置未送达的，两种面板共用。
+//   - chat-streams-store: 一轮结束调 settleTurn，steer_consumed 调 consume。
+//   - peer-session-store: 对端会话上的同两件事。
 
 import {
+  adoptSteerHandle,
+  applySteerReceipt,
   clearSteerQueue,
   consumeSteers,
+  dropSteers,
   emptySteerQueue,
   enqueueSettledSteer,
+  enqueueSteer,
+  markSteerChanging,
+  markSteerTaken,
   markSteerWithdrawing,
   settleSteerTurn,
+  steerDraft,
   type QueuedItem,
+  type SteerDraft,
   type SteerQueueState,
+  type SteerReceipt,
 } from "@agentre-hub/agentre-ui";
 import { create } from "zustand";
 
-// QueuedMessage 就是共享包里那一条：桌面端这一路在入队应答里就拿到了句柄
-// （EnqueueResponse.queuedId/cancellable），所以永远是「已落定」的那一档。
 export type QueuedMessage = QueuedItem;
 
-// DroppedQueue 记录「回合收尾时还没被 AI 消费、原本会静默丢弃」的排队条目。
-// sessionId 记录来源会话（横幅只贴在那条会话的输入框上）。
-export type DroppedQueue = {
-  sessionId: number;
-  items: QueuedMessage[];
-  at: number;
-} | null;
+/** 队列按会话存：本机会话用它的 id，Peer Tab 用 peerKeyOf。 */
+export type QueueKey = number | string;
 
 type State = {
-  queuedBySession: Map<number, SteerQueueState>;
-  // 最近一次被「标记为丢弃」的排队条目（同一时刻最多一条）。null = 无。
-  dropped: DroppedQueue;
+  queuedBySession: Map<QueueKey, SteerQueueState>;
+  /** 一轮没正常结束时还没送达、等用户处置的那些；摘空的会话不留空格子。 */
+  droppedBySession: Map<QueueKey, QueuedMessage[]>;
 };
 
 type Actions = {
-  append: (sessionId: number, msg: QueuedMessage) => void;
-  // consume 移除指定 ids（不传则取出全部并清空），已经挪进 dropped 的也一并摘掉。
-  // 返回从队列里移除的条目（供 doCancelQueued 使用）。
-  consume: (sessionId: number, ids?: string[]) => QueuedMessage[];
-  // clear 清空指定 session 的所有排队条目。
-  clear: (sessionId: number) => void;
-  // settleTurn 在回合收尾时把指定 session 没送达的排队条目挪进 dropped；哪几条算没
-  // 送达由共享包的 settleSteerTurn 判（ok = 这一轮正常结束）。没有这样的条目时不动
-  // dropped。
-  settleTurn: (sessionId: number, ok: boolean) => void;
-  // dismissDropped 丢弃 dropped 记录（用户选择「丢弃」）。
-  dismissDropped: () => void;
-  // setWithdrawing 给一条排队消息挂上 / 摘掉「撤回到输入框在途」标记。
-  setWithdrawing: (sessionId: number, id: string, withdrawing: boolean) => void;
-  // takeDroppedDraft 取走 dropped 条目的文字（按排队顺序、空行分隔）并清掉横幅，
-  // 用户选择「恢复为草稿」时由输入框接住。不放回排队队列：这一轮已经结束，没人会来取。
-  // 没有 dropped 时返回空串。
-  takeDroppedDraft: () => string;
+  // enqueue 排进刚提交、还没拿到引擎回执的一条；adopt 在回执到时把它换成引擎认的编号。
+  enqueue: (
+    key: QueueKey,
+    item: Pick<QueuedItem, "id" | "text" | "mode" | "images">,
+  ) => void;
+  adopt: (
+    key: QueueKey,
+    localId: string,
+    handle: { queuedId: string } & SteerReceipt,
+  ) => void;
+  // append 排进一条已经有回执的（审阅的提交在别处投递，回来时已经排上了）。
+  append: (key: QueueKey, msg: QueuedMessage) => void;
+  // remove 摘掉没发出去的一条。
+  remove: (key: QueueKey, id: string) => void;
+  // consume 移除指定 ids（不传则取出全部并清空），已经挪进未送达的也一并摘掉。
+  // 返回从队列里移除的条目。
+  consume: (key: QueueKey, ids?: string[]) => QueuedMessage[];
+  // clear 清空指定会话的两份。
+  clear: (key: QueueKey) => void;
+  // settleTurn 在回合收尾时按共享包的 settleSteerTurn 定去向（ok = 这一轮正常结束），
+  // 没送达的接在这条会话已有的未送达后面。
+  settleTurn: (key: QueueKey, ok: boolean) => void;
+  // undeliver 把一条直接挪进未送达。
+  undeliver: (key: QueueKey, id: string) => void;
+  // takeDropped 取走未送达里的这几条，交回它们的文字和图片。
+  takeDropped: (key: QueueKey, ids: string[]) => SteerDraft;
+  setWithdrawing: (key: QueueKey, id: string, withdrawing: boolean) => void;
+  setChanging: (
+    key: QueueKey,
+    id: string,
+    changing: "mode" | "now" | null,
+  ) => void;
+  applyReceipt: (key: QueueKey, id: string, receipt: SteerReceipt) => void;
+  markTaken: (key: QueueKey, id: string) => void;
   // 测试隔离用，生产代码不该调。
   __reset: () => void;
 };
 
-/**
- * 从「未送达」里摘掉已经有了着落的条目（摘空了就收起横幅）。后端那一份可能稍后才被
- * AI 取走：这时还留在横幅上，恢复重发就成了两份。
- */
-function withoutDropped(
-  dropped: DroppedQueue,
-  sessionId: number,
-  ids: ReadonlySet<string>,
-): DroppedQueue {
-  if (!dropped || dropped.sessionId !== sessionId) return dropped;
-  const items = dropped.items.filter((item) => !ids.has(item.id));
-  if (items.length === dropped.items.length) return dropped;
-  return items.length > 0 ? { ...dropped, items } : null;
+/** 换掉一条会话的未送达；没变就交回原来那张 Map，理由同 withQueue。 */
+function withDropped(
+  state: State,
+  key: QueueKey,
+  update: (items: QueuedMessage[]) => QueuedMessage[],
+): State["droppedBySession"] {
+  const current = state.droppedBySession.get(key) ?? [];
+  const next = update(current);
+  if (
+    next.length === current.length &&
+    next.every((item, i) => item === current[i])
+  ) {
+    return state.droppedBySession;
+  }
+  const map = new Map(state.droppedBySession);
+  if (next.length === 0) map.delete(key);
+  else map.set(key, next);
+  return map;
 }
 
 /** 这条会话此刻的队列；没有就是空的那一份。 */
-function queueOf(state: State, sessionId: number): SteerQueueState {
-  return state.queuedBySession.get(sessionId) ?? emptySteerQueue;
+function queueOf(state: State, key: QueueKey): SteerQueueState {
+  return state.queuedBySession.get(key) ?? emptySteerQueue;
 }
 
 /**
@@ -95,24 +117,24 @@ function queueOf(state: State, sessionId: number): SteerQueueState {
  */
 function withQueue(
   state: State,
-  sessionId: number,
+  key: QueueKey,
   next: SteerQueueState,
-): Map<number, SteerQueueState> {
-  const current = state.queuedBySession.get(sessionId);
+): Map<QueueKey, SteerQueueState> {
+  const current = state.queuedBySession.get(key);
   if (next === current) return state.queuedBySession;
   if (next.items.length === 0 && current === undefined) {
     return state.queuedBySession;
   }
   const map = new Map(state.queuedBySession);
-  if (next.items.length === 0) map.delete(sessionId);
-  else map.set(sessionId, next);
+  if (next.items.length === 0) map.delete(key);
+  else map.set(key, next);
   return map;
 }
 
 /**
  * 还没挂上队列就已被 AI 取走的句柄。入队应答要等后端把整个动作做完才回来（审阅的一次
  * 提交可能投递给好几个会话），消费事件会先到；晚到的 append 若照样挂上，这条就再也没人
- * 来摘，轮末还会被当成未送达。
+ * 来摘，轮末还会被当成未送达。adopt 同理：这一轮可能已经收尾，共享归约里的那份记录没了。
  */
 const consumedBeforeAppend = new Set<string>();
 const MAX_CONSUMED_BEFORE_APPEND = 200;
@@ -125,95 +147,156 @@ function rememberConsumed(ids: Iterable<string>): void {
   }
 }
 
-export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
-  queuedBySession: new Map(),
-  dropped: null,
+export const useQueuedMessagesStore = create<State & Actions>((set, get) => {
+  const update = (
+    key: QueueKey,
+    fn: (queue: SteerQueueState) => SteerQueueState,
+  ) =>
+    set((state) => {
+      const current = queueOf(state, key);
+      const next = fn(current);
+      if (next === current) return state;
+      return { queuedBySession: withQueue(state, key, next) };
+    });
 
-  append: (sessionId, msg) => {
-    if (consumedBeforeAppend.delete(msg.id)) return;
-    set((state) => ({
-      queuedBySession: withQueue(
-        state,
-        sessionId,
-        enqueueSettledSteer(queueOf(state, sessionId), msg),
-      ),
-    }));
-  },
+  return {
+    queuedBySession: new Map(),
+    droppedBySession: new Map(),
 
-  consume: (sessionId, ids) => {
-    const current = queueOf(get(), sessionId);
-    if (ids === undefined) {
-      // 全部取出并清空
+    enqueue: (key, item) => update(key, (queue) => enqueueSteer(queue, item)),
+
+    adopt: (key, localId, handle) => {
+      if (consumedBeforeAppend.delete(handle.queuedId)) {
+        get().remove(key, localId);
+        return;
+      }
+      const { queuedId, ...receipt } = handle;
       set((state) => ({
         queuedBySession: withQueue(
           state,
-          sessionId,
-          clearSteerQueue(queueOf(state, sessionId)),
+          key,
+          adoptSteerHandle(queueOf(state, key), localId, handle),
+        ),
+        droppedBySession: withDropped(state, key, (items) =>
+          items.map((item) =>
+            item.id === localId && item.pending
+              ? { ...item, ...receipt, id: queuedId, pending: false }
+              : item,
+          ),
         ),
       }));
-      return current.items;
-    }
-    const idSet = new Set(ids);
-    const removed = current.items.filter((m) => idSet.has(m.id));
-    const known = new Set(
-      [...current.items, ...(get().dropped?.items ?? [])].map((m) => m.id),
-    );
-    rememberConsumed(ids.filter((id) => !known.has(id)));
-    set((state) => ({
-      queuedBySession: withQueue(
-        state,
-        sessionId,
-        consumeSteers(
-          queueOf(state, sessionId),
-          ids.map((id) => ({ queuedId: id })),
+    },
+
+    append: (key, msg) => {
+      if (consumedBeforeAppend.delete(msg.id)) return;
+      update(key, (queue) => enqueueSettledSteer(queue, msg));
+    },
+
+    remove: (key, id) =>
+      set((state) => ({
+        queuedBySession: withQueue(
+          state,
+          key,
+          dropSteers(queueOf(state, key), [id]),
         ),
-      ),
-      dropped: withoutDropped(state.dropped, sessionId, idSet),
-    }));
-    return removed;
-  },
+        droppedBySession: withDropped(state, key, (items) =>
+          items.filter((item) => item.id !== id),
+        ),
+      })),
 
-  clear: (sessionId) =>
-    set((state) => ({
-      queuedBySession: withQueue(
-        state,
-        sessionId,
-        clearSteerQueue(queueOf(state, sessionId)),
-      ),
-    })),
-
-  settleTurn: (sessionId, ok) =>
-    set((state) => {
-      const { queue, undelivered } = settleSteerTurn(
-        queueOf(state, sessionId),
-        ok,
+    consume: (key, ids) => {
+      const current = queueOf(get(), key);
+      if (ids === undefined) {
+        // 全部取出并清空
+        update(key, clearSteerQueue);
+        return current.items;
+      }
+      const idSet = new Set(ids);
+      const removed = current.items.filter((m) => idSet.has(m.id));
+      const known = new Set(
+        [...current.items, ...(get().droppedBySession.get(key) ?? [])].map(
+          (m) => m.id,
+        ),
       );
-      if (undelivered.length === 0) return state;
-      return {
-        queuedBySession: withQueue(state, sessionId, queue),
-        dropped: { sessionId, items: undelivered, at: Date.now() },
-      };
-    }),
+      rememberConsumed(ids.filter((id) => !known.has(id)));
+      set((state) => ({
+        queuedBySession: withQueue(
+          state,
+          key,
+          consumeSteers(
+            queueOf(state, key),
+            ids.map((id) => ({ queuedId: id })),
+          ),
+        ),
+        // 已经挪进未送达的也可能稍后才被 AI 取走：还留在横幅上，恢复重发就成了两份。
+        droppedBySession: withDropped(state, key, (items) =>
+          items.filter((item) => !idSet.has(item.id)),
+        ),
+      }));
+      return removed;
+    },
 
-  dismissDropped: () => set({ dropped: null }),
+    clear: (key) =>
+      set((state) => ({
+        queuedBySession: withQueue(
+          state,
+          key,
+          clearSteerQueue(queueOf(state, key)),
+        ),
+        droppedBySession: withDropped(state, key, () => []),
+      })),
 
-  setWithdrawing: (sessionId, id, withdrawing) =>
-    set((state) => {
-      const current = queueOf(state, sessionId);
-      const next = markSteerWithdrawing(current, id, withdrawing);
-      if (next === current) return state;
-      return { queuedBySession: withQueue(state, sessionId, next) };
-    }),
+    settleTurn: (key, ok) =>
+      set((state) => {
+        const { queue, undelivered } = settleSteerTurn(queueOf(state, key), ok);
+        return {
+          queuedBySession: withQueue(state, key, queue),
+          droppedBySession: withDropped(state, key, (items) => [
+            ...items,
+            ...undelivered,
+          ]),
+        };
+      }),
 
-  takeDroppedDraft: () => {
-    const { dropped } = get();
-    if (!dropped) return "";
-    set({ dropped: null });
-    return dropped.items.map((item) => item.text).join("\n\n");
-  },
+    undeliver: (key, id) =>
+      set((state) => {
+        const queue = queueOf(state, key);
+        return {
+          queuedBySession: withQueue(state, key, dropSteers(queue, [id])),
+          droppedBySession: withDropped(state, key, (items) => [
+            ...items,
+            ...queue.items.filter((item) => item.id === id),
+          ]),
+        };
+      }),
 
-  __reset: () => {
-    consumedBeforeAppend.clear();
-    set({ queuedBySession: new Map(), dropped: null });
-  },
-}));
+    takeDropped: (key, ids) => {
+      const idSet = new Set(ids);
+      const taken = (get().droppedBySession.get(key) ?? []).filter((item) =>
+        idSet.has(item.id),
+      );
+      set((state) => ({
+        droppedBySession: withDropped(state, key, (items) =>
+          items.filter((item) => !idSet.has(item.id)),
+        ),
+      }));
+      return steerDraft(taken);
+    },
+
+    setWithdrawing: (key, id, withdrawing) =>
+      update(key, (queue) => markSteerWithdrawing(queue, id, withdrawing)),
+
+    setChanging: (key, id, changing) =>
+      update(key, (queue) => markSteerChanging(queue, id, changing)),
+
+    applyReceipt: (key, id, receipt) =>
+      update(key, (queue) => applySteerReceipt(queue, id, receipt)),
+
+    markTaken: (key, id) => update(key, (queue) => markSteerTaken(queue, id)),
+
+    __reset: () => {
+      consumedBeforeAppend.clear();
+      set({ queuedBySession: new Map(), droppedBySession: new Map() });
+    },
+  };
+});

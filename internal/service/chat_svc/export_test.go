@@ -21,7 +21,7 @@ func MessageTextExport(m *chat_entity.Message) (string, error) {
 }
 
 // ToChatMessageForTest 暴露 toChatMessage 给外部测试包:用**真实的转录读路径**
-// (内部走 peerMessageSourceOf,只认落库 block data 里的来源)把一条已落库的消息行
+// (内部走 transcript.UserMessageSource,只认落库 block data 里的来源)把一条已落库的消息行
 // 投影成前端 DTO。断言「刷新 / 重开会话之后来源还在」必须走这条路 —— 在 BlocksJSON
 // 里找子串既证明不了读得回来,也会把实时事件里的临时覆盖误判为已落库。
 func ToChatMessageForTest(m *chat_entity.Message) (ChatMessage, error) {
@@ -32,6 +32,11 @@ func ToChatMessageForTest(m *chat_entity.Message) (ChatMessage, error) {
 // 自主续轮(不经 watcher goroutine,便于同步断言落库 + stream)。
 func DriveAutonomousTurnForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn) {
 	svc.(*chatSvc).driveAutonomousTurn(ctx, sessionID, be, at)
+}
+
+// AwaitingQueuedTurnForTest 报告某会话是否有一轮已经结束、正等引擎为排队消息开下一轮。
+func AwaitingQueuedTurnForTest(svc ChatSvc, sessionID int64) bool {
+	return svc.(*chatSvc).turnHandover.Waiting(sessionID)
 }
 
 // StartAutonomousWatcherForTest 暴露 startAutonomousWatcher 给外部测试包,验证
@@ -152,3 +157,6 @@ func MarkAutonomousTurnInFlightForTest(svc ChatSvc, sessionID int64) func() {
 func ClaimTaskForTest(svc ChatSvc, sessionID int64, taskID, toolCallID string, pid agentruntime.ProcessID) {
 	_, _ = svc.(*chatSvc).taskOwners.Claim(taskowner.KeyFor(sessionID, taskID, toolCallID), pid, func() error { return nil })
 }
+
+// WaitForCardUpdatesForTest 等轮外卡片更新的写回收场(来源关闭之后)。
+func WaitForCardUpdatesForTest(svc ChatSvc) { svc.(*chatSvc).cardFollowers.Wait() }

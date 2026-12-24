@@ -131,9 +131,9 @@ func TestRun_BatchesConsecutiveSteerConsumed(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for first stream")
 	}
-	require.NoError(t, r.Steer(ctx, 42, "qid-1", "f1"))
-	require.NoError(t, r.Steer(ctx, 42, "qid-2", "f2"))
-	require.NoError(t, r.Steer(ctx, 42, "qid-3", "f3"))
+	require.NoError(t, steerErr(r.Steer(ctx, 42, agentruntime.SteerRequest{QueuedID: "qid-1", Text: "f1"})))
+	require.NoError(t, steerErr(r.Steer(ctx, 42, agentruntime.SteerRequest{QueuedID: "qid-2", Text: "f2"})))
+	require.NoError(t, steerErr(r.Steer(ctx, 42, agentruntime.SteerRequest{QueuedID: "qid-3", Text: "f3"})))
 	close(releaseFirst)
 
 	var steerBatches [][]agentruntime.ConsumedSteer
@@ -163,15 +163,7 @@ func TestRun_NilBackendOrProviderReturnsError(t *testing.T) {
 
 func TestSteer_NoActiveReturnsErr(t *testing.T) {
 	r := New()
-	err := r.Steer(context.Background(), 42, "qid", "text")
-	assert.True(t, errors.Is(err, agentruntime.ErrNoActiveTurn))
-}
-
-func TestSteer_MapsCagoErrSteerNoActiveTurn(t *testing.T) {
-	r := New()
-	fake := &fakeSteerable{steerErr: agent.ErrSteerNoActiveTurn}
-	r.register(42, &builtinActive{runner: fake})
-	err := r.Steer(context.Background(), 42, "qid", "text")
+	err := steerErr(r.Steer(context.Background(), 42, agentruntime.SteerRequest{QueuedID: "qid", Text: "text"}))
 	assert.True(t, errors.Is(err, agentruntime.ErrNoActiveTurn))
 }
 
@@ -190,7 +182,7 @@ func TestCancelSteer_NoActiveReturnsErr(t *testing.T) {
 func TestCancelSteer_ByIDHitAndMiss(t *testing.T) {
 	r := New()
 	fake := &fakeSteerable{removeOK: map[string]bool{"qid-hit": true}}
-	r.register(42, &builtinActive{runner: fake})
+	r.register(42, newBuiltinActive(fake, nil, nil))
 
 	ids, err := r.CancelSteer(context.Background(), 42, "qid-hit")
 	require.NoError(t, err)
@@ -203,7 +195,7 @@ func TestCancelSteer_ByIDHitAndMiss(t *testing.T) {
 func TestCancelSteer_ClearAll(t *testing.T) {
 	r := New()
 	fake := &fakeSteerable{clearReturns: []string{"a", "b"}}
-	r.register(42, &builtinActive{runner: fake})
+	r.register(42, newBuiltinActive(fake, nil, nil))
 
 	ids, err := r.CancelSteer(context.Background(), 42, "")
 	require.NoError(t, err)
@@ -258,7 +250,7 @@ type fakeSteerable struct {
 	clearReturns []string
 }
 
-func (f *fakeSteerable) Steer(_ context.Context, _ string, _ ...agent.SteerOption) error {
+func (f *fakeSteerable) SteerBlocks(_ context.Context, _ []agent.ContentBlock, _ ...agent.SteerOption) error {
 	return f.steerErr
 }
 func (f *fakeSteerable) RemovePendingSteer(id string) bool {
@@ -267,6 +259,7 @@ func (f *fakeSteerable) RemovePendingSteer(id string) bool {
 func (f *fakeSteerable) ClearPendingSteers() []string {
 	return f.clearReturns
 }
+func (f *fakeSteerable) TakeUndeliveredSteers() []agent.UndeliveredSteer { return nil }
 
 // TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 与 claudecode / codex / piagent
 // 那三条同源(2026-08-22 的 AgentCwd(0) 报错):web 发起的对话在这里同样是 AgentID=0 +
@@ -310,3 +303,5 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
 }
+
+func steerErr(_ agentruntime.SteerReceipt, err error) error { return err }

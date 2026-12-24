@@ -27,13 +27,14 @@ type cxStream interface {
 
 // cxSteerStream codex.Stream 实现的 turn/steer。
 type cxSteerStream interface {
-	Steer(ctx context.Context, text string) error
+	Steer(ctx context.Context, clientMessageID string, input []codex.UserInput) error
 }
 
 // cxInterruptable codex.Stream 实现的 turn/interrupt。Abort 发 RPC 让 app
-// server 终止当前 turn —— 不杀子进程。
+// server 终止当前 turn —— 不杀子进程。RequestInterrupt 不等应答。
 type cxInterruptable interface {
 	Interrupt(ctx context.Context) error
+	RequestInterrupt() error
 }
 
 type cxUserInputStream interface {

@@ -7,7 +7,7 @@ package canonical
 //
 // Resolved/Allowed/AlwaysAllow 由 ToolPermissionResolved event 反向回灌:
 // 卡片读 Resolved 切换交互/只读态、读 Allowed 区分通过/拒绝、读 AlwaysAllow
-// 表示用户选了"本 session 自动允许"。
+// 表示用户选了"本 session 自动允许"。Expired 见 blocks.ToolPermissionBlock。
 type ToolPermission struct {
 	RequestID   string         `json:"requestId"`
 	ToolName    string         `json:"toolName"`
@@ -15,6 +15,7 @@ type ToolPermission struct {
 	Resolved    bool           `json:"resolved,omitempty"`
 	Allowed     bool           `json:"allowed,omitempty"`
 	AlwaysAllow bool           `json:"alwaysAllow,omitempty"`
+	Expired     bool           `json:"expired,omitempty"`
 }
 
 func (ToolPermission) canonicalKind() Kind { return KindToolPermission }

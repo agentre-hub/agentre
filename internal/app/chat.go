@@ -118,16 +118,22 @@ func (a *App) ClearChatGoal(req *chat_svc.ClearGoalRequest) (*chat_svc.ClearGoal
 	return chat_svc.Chat().ClearGoal(a.ctx, req)
 }
 
-// EnqueueChatMessage 在 AI 还在回答时把一条新的用户消息插入当前 turn。
-// claudecode 走 PreToolUse hook + additionalContext，codex 走 turn/steer RPC。
-// 没有 in-flight turn 时返回 ChatSteerNoActive。响应里带 queuedId + cancellable
+// EnqueueChatMessage 在 AI 还在回答时收下一条新的用户消息，按 mode 送达；
+// 怎么送由引擎自己定，能用哪些方式见 agentruntime.DeliveryProfile。
+// 没有 in-flight turn 时返回 ChatSteerNoActive。响应里带 queuedId 与引擎的回执
 // 给前端，后续 CancelQueuedChatMessage 按 ID 撤回。
 func (a *App) EnqueueChatMessage(req *chat_svc.EnqueueRequest) (*chat_svc.EnqueueResponse, error) {
 	return chat_svc.Chat().Enqueue(a.ctx, req)
 }
 
+// ChangeQueuedChatMessageMode 给一条还没送达的排队消息改送达方式（插入当前轮 / 完成后
+// 发送 / 立即），响应是它的新回执。已经被 AI 读走时返回 ChatCancelNotFound。
+func (a *App) ChangeQueuedChatMessageMode(req *chat_svc.ChangeQueuedModeRequest) (*chat_svc.EnqueueResponse, error) {
+	return chat_svc.Chat().ChangeQueuedMode(a.ctx, req)
+}
+
 // CancelQueuedChatMessage 撤回 Enqueue 投递但尚未被 AI 消费的排队消息。
-// QueuedID 为空表示清空整条队列。codex / pi 已经送进 CLI 的撤不回来，返回
+// QueuedID 为空表示清空整条队列。已经被读走、或已送出而引擎撤不回来的，返回
 // ChatCancelNotFound；没有排队能力的后端返回 ChatCancelUnsupported。
 func (a *App) CancelQueuedChatMessage(req *chat_svc.CancelQueuedRequest) (*chat_svc.CancelQueuedResponse, error) {
 	return chat_svc.Chat().CancelQueued(a.ctx, req)

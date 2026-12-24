@@ -113,6 +113,8 @@ export type PlanApproveRequestDTO = {
   resolved?: boolean;
   allowed?: boolean;
   denyReason?: string;
+  /** 见 ToolPermissionDTO.expired。 */
+  expired?: boolean;
   actions?: PlanActionDTO[];
 };
 
@@ -182,6 +184,8 @@ export type ToolPermissionDTO = {
   resolved?: boolean;
   allowed?: boolean;
   alwaysAllow?: boolean;
+  /** 没人决定就作废了；此时 resolved 为真、allowed 为假。 */
+  expired?: boolean;
 };
 
 export type CanonicalDTO =

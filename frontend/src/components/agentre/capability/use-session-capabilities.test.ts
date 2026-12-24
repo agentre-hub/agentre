@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import { useSessionCapabilities } from "./use-capabilities";
@@ -88,6 +88,74 @@ describe("useSessionCapabilities", () => {
     const { result } = renderHook(() => useSessionCapabilities(99));
     await waitFor(() => expect(errSpy).toHaveBeenCalled());
     expect(result.current.caps).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  const delivery = (modes: string[]) => ({
+    capabilities: ["steer"],
+    delivery: {
+      modes,
+      defaultMode: modes[0] ?? "",
+      nowKeepsCommands: true,
+      withdrawInserted: true,
+      receipts: true,
+      imagesMidTurn: true,
+    },
+  });
+
+  it("carries how this session delivers messages sent while it runs", async () => {
+    getSessionCapabilities.mockResolvedValue(delivery(["insert", "now"]));
+    const { result } = renderHook(() => useSessionCapabilities(1));
+    await waitFor(() => expect(result.current.caps).not.toBeNull());
+    expect(result.current.caps?.delivery).toMatchObject({
+      modes: ["insert", "now"],
+      defaultMode: "insert",
+      nowKeepsCommands: true,
+    });
+  });
+
+  it("Given the engine only learns its CLI version once it runs, When a turn starts, Then the profile is asked again and the old one stays until the answer is in", async () => {
+    getSessionCapabilities.mockResolvedValueOnce(delivery(["insert"]));
+    const { result, rerender } = renderHook(
+      ({ running }) => useSessionCapabilities(1, running),
+      { initialProps: { running: false } },
+    );
+    await waitFor(() => expect(result.current.caps).not.toBeNull());
+
+    const mode = result.current.caps?.permissionModeMeta;
+    getSessionCapabilities.mockResolvedValueOnce(delivery(["after_turn"]));
+    rerender({ running: true });
+    expect(result.current.caps?.delivery?.modes).toEqual(["insert"]);
+    await waitFor(() =>
+      expect(result.current.caps?.delivery?.modes).toEqual(["after_turn"]),
+    );
+
+    // 权限模式那颗 pill 以这份 meta 的身份判断要不要重置回会话的初值。
+    expect(result.current.caps?.permissionModeMeta).toBe(mode);
+
+    rerender({ running: false });
+    expect(getSessionCapabilities).toHaveBeenCalledTimes(2);
+  });
+
+  it("reload answers with the fresh capabilities, and with the last known ones when asking fails", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    getSessionCapabilities.mockResolvedValueOnce(delivery(["insert"]));
+    const { result } = renderHook(() => useSessionCapabilities(1));
+    await waitFor(() => expect(result.current.caps).not.toBeNull());
+
+    getSessionCapabilities.mockResolvedValueOnce(delivery(["after_turn"]));
+    await act(async () => {
+      expect((await result.current.reload())?.delivery?.modes).toEqual([
+        "after_turn",
+      ]);
+    });
+    getSessionCapabilities.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      expect((await result.current.reload())?.delivery?.modes).toEqual([
+        "after_turn",
+      ]);
+    });
+    expect(result.current.caps?.delivery?.modes).toEqual(["after_turn"]);
     errSpy.mockRestore();
   });
 });

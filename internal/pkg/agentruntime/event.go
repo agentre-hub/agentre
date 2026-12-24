@@ -93,11 +93,13 @@ type UserAskRequest struct {
 
 // UserAskResolved backend 完成 SubmitAnswer 反向投回后 emit。Skipped=true 表示用户跳过。
 // ParentToolCallID 与对应 UserAskRequest 一致,便于前端 merge 后仍落在子卡上。
+// Expired=true 表示没人回答它就作废了:引擎撤回了提问,或这一轮已经结束。
 type UserAskResolved struct {
 	RequestID        string
 	ParentToolCallID string
 	Answers          []AskAnswer
 	Skipped          bool
+	Expired          bool
 }
 
 // ToolPermissionRequest backend 收到 can_use_tool(除 AskUserQuestion 以外)时 emit。
@@ -109,11 +111,13 @@ type ToolPermissionRequest struct {
 }
 
 // ToolPermissionResolved backend 完成 SubmitToolPermission 反向投回后 emit。
+// Expired=true 表示没人决定它就作废了(同 UserAskResolved),此时 Allowed 恒为 false。
 type ToolPermissionResolved struct {
 	RequestID   string
 	Allowed     bool
 	AlwaysAllow bool
 	DenyReason  string
+	Expired     bool
 }
 
 // Approval kinds. One approval lifecycle serves every backend; the kind tells
@@ -424,6 +428,8 @@ type UserMessageEvent struct {
 	SourceDeviceName string
 	Origin           *TurnOrigin
 	CardAnswer       *CardAnswer
+	// Note 见 SteerNote。
+	Note SteerNote
 }
 
 // UnrecognizedBlock 一条发送方投射不出来的转录块,原样往下送(见
@@ -450,6 +456,14 @@ type ImageBlockEvent struct {
 	// URL 是外部引用那一格。今天没有任何产生方填它,消费方仍要认:填了就按它取图,
 	// 而不是当作缺失。
 	URL string
+
+	// 以下几格只在一条**没有文字**的用户消息的第一张图上填:这样的消息没有 UserMessageEvent,
+	// 首张图就替它带着那几件事。StartsMessage 标出消息从这里开始 —— 没有它,这张图会被读成
+	// 上一条用户消息的附件。
+	StartsMessage    bool
+	SourceDevice     devicefp.Initiator
+	SourceDeviceName string
+	Note             SteerNote
 }
 
 // Done turn 正常结束,并带上这一轮的统计。

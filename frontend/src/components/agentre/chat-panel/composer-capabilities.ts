@@ -6,6 +6,8 @@ import type { Capabilities } from "../capability/types";
 export type ComposerCapabilities = {
   /** 生成中能否把新消息插进当前 turn（steer）；false 时不排队、不摆排队条。 */
   canSteer: boolean;
+  /** 生成中发出的消息默认怎么送达；还不知道时为 undefined。 */
+  runningDelivery?: "insert" | "after_turn";
   /** permission mode pill / Shift+Tab 循环。 */
   canSetPermissionMode: boolean;
   /** 反向提问（AskUserQuestion 卡片）的可答能力。 */
@@ -33,9 +35,12 @@ export function deriveComposerCapabilities(
   caps: Capabilities | null | undefined,
   fallbackBackendType?: string | null,
 ): ComposerCapabilities {
+  const mode = caps?.delivery?.defaultMode;
   return {
     // 未知 → 不拦（既有行为就是排队，后端若不支持会自己拒）；确知不支持才关。
-    canSteer: caps ? caps.has("steer") : true,
+    canSteer: caps ? caps.has("steer") && mode !== "" : true,
+    runningDelivery:
+      mode === "insert" || mode === "after_turn" ? mode : undefined,
     canSetPermissionMode: !!caps?.has("set_permission_mode"),
     canAnswerUserAsk: !!caps?.has("answer_user_ask"),
     supportsReasoningEffort: !!caps?.has("reasoning_effort"),

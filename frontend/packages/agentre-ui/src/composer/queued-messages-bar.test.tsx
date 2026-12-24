@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { QueuedMessagesBar } from "./queued-messages-bar";
@@ -13,6 +14,22 @@ function renderBar(queued: QueuedItem[]) {
       onClearAll={vi.fn()}
     />,
   );
+}
+
+const shot = {
+  dataUrl: "data:image/png;base64,AAAA",
+  mediaType: "image/png",
+  name: "shot.png",
+};
+
+/** 键盘停到这颗按钮上时读到的提示。 */
+async function tipOf(name: string | RegExp): Promise<string> {
+  const target = screen.getByRole("button", { name });
+  fireEvent.focus(target);
+  const tip = await screen.findByRole("tooltip");
+  const text = tip.textContent ?? "";
+  fireEvent.blur(target);
+  return text;
 }
 
 describe("QueuedMessagesBar", () => {
@@ -31,8 +48,8 @@ describe("QueuedMessagesBar", () => {
   });
 
   // 撤回被对端拒了之后,这条 chip 留在原位并转成锁住 —— 悬停要讲**这一条**为什么
-  // 撤不动(对端那句已本地化的原话),而不是那句通用的「这个后端不支持撤回」。
-  it("shows the item's own note on the lock when cancelling was refused", () => {
+  // 撤不动(对端那句已本地化的原话),而不是那句通用的「已送出，撤不回」。
+  it("shows the item's own note on the lock when cancelling was refused", async () => {
     renderBar([
       {
         id: "a",
@@ -41,7 +58,10 @@ describe("QueuedMessagesBar", () => {
         note: "这条已经被取走了",
       },
     ]);
-    expect(screen.getByTitle("这条已经被取走了")).toBeInTheDocument();
+    await userEvent.hover(screen.getByLabelText("这条已经被取走了"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "这条已经被取走了",
+    );
   });
 
   // 真实诉求:排队中的消息是用户刚写的原文,得能选中复制(比如复制到别处重发)。
@@ -248,7 +268,7 @@ describe("QueuedMessagesBar · 撤回到输入框", () => {
     expect(del[1]).toBeEnabled();
   });
 
-  it("Given the composer is editing a message, When rendered, Then move-back is disabled with a reason while delete still works", () => {
+  it("Given the composer is editing a message, When rendered, Then move-back is disabled with a reason while delete still works", async () => {
     const { onCancel } = renderWithdraw(
       [{ id: "a", text: "first", cancellable: true }],
       { withdrawDisabled: true },
@@ -256,7 +276,11 @@ describe("QueuedMessagesBar · 撤回到输入框", () => {
 
     const moveBack = screen.getByRole("button", { name: "Move back to input" });
     expect(moveBack).toBeDisabled();
-    expect(moveBack).toHaveAttribute("title", "Finish or cancel editing first");
+    // 禁用的按钮不派发指针事件，提示挂在它外面那一格上。
+    await userEvent.hover(moveBack.parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Finish or cancel editing first",
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Delete this queued message" }),
@@ -276,24 +300,98 @@ describe("QueuedMessagesBar · 撤回到输入框", () => {
 describe("QueuedMessagesBar · touch", () => {
   const items: QueuedItem[] = [{ id: "a", text: "排队的", cancellable: true }];
 
-  it("gives withdraw and delete 44px hit areas with 8px between them", () => {
+  async function openMenu() {
+    await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+    return screen.findByRole("menu");
+  }
+
+  it("Given a queued message, When its menu is opened, Then every action is there as visible text with a 44px target and reports its id", async () => {
+    const onModeChange = vi.fn();
+    const onSendNow = vi.fn();
+    const onWithdraw = vi.fn();
+    const onCancel = vi.fn();
     render(
       <QueuedMessagesBar
-        queued={items}
-        onCancel={vi.fn()}
-        onWithdraw={vi.fn()}
+        queued={[
+          {
+            id: "a",
+            text: "排队的",
+            cancellable: true,
+            mode: "insert",
+            state: "waiting_step",
+            canSwitchMode: true,
+            canSendNow: true,
+          },
+        ]}
+        onCancel={onCancel}
+        onWithdraw={onWithdraw}
+        onModeChange={onModeChange}
+        onSendNow={onSendNow}
         onClearAll={vi.fn()}
         inputMode="touch"
       />,
     );
-    const withdraw = screen.getByRole("button", {
-      name: /Move back|放回|撤回/,
-    });
-    const del = screen.getByRole("button", { name: /Delete this|删除/ });
-    for (const b of [withdraw, del]) {
-      expect(b.className).toContain("size-11");
+
+    const row = screen.getByRole("listitem");
+    expect(within(row).getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Actions" })).toHaveClass(
+      "size-11",
+    );
+
+    for (const [name, callback, args] of [
+      ["Send after it finishes", onModeChange, ["a", "after_turn"]],
+      ["Stop this step and send", onSendNow, ["a"]],
+      ["Move back to input", onWithdraw, ["a"]],
+      ["Delete", onCancel, ["a"]],
+    ] as const) {
+      const menu = await openMenu();
+      expect(menu).toHaveTextContent("Inserted after the current step");
+      const item = within(menu).getByRole("menuitem", { name });
+      expect(item).toHaveClass("min-h-11");
+      await userEvent.click(item);
+      expect(callback).toHaveBeenCalledExactlyOnceWith(...args);
     }
-    expect(withdraw.parentElement?.className).toContain("gap-2");
+  });
+
+  it("Given a message that was sent and has nothing left to do, When its menu is opened, Then it says so in visible text and offers no action", async () => {
+    render(
+      <QueuedMessagesBar
+        queued={[
+          {
+            id: "a",
+            text: "排队的",
+            cancellable: false,
+            mode: "insert",
+            state: "sent",
+          },
+        ]}
+        onCancel={vi.fn()}
+        onWithdraw={vi.fn()}
+        onModeChange={vi.fn()}
+        onSendNow={vi.fn()}
+        onClearAll={vi.fn()}
+        inputMode="touch"
+      />,
+    );
+
+    const menu = await openMenu();
+    expect(menu).toHaveTextContent("Sent, waiting for the AI to read it");
+    expect(menu).toHaveTextContent("Already sent, can't be withdrawn");
+    expect(within(menu).queryAllByRole("menuitem")).toEqual([]);
+  });
+
+  it("Given an action is in flight, When rendered, Then the menu cannot be opened", () => {
+    render(
+      <QueuedMessagesBar
+        queued={[{ ...items[0], mode: "insert", changing: "now" }]}
+        onCancel={vi.fn()}
+        onClearAll={vi.fn()}
+        onSendNow={vi.fn()}
+        inputMode="touch"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Actions" })).toBeDisabled();
   });
 
   it("keeps today's 20px buttons without the prop", () => {
@@ -385,5 +483,198 @@ describe("QueuedMessagesBar · touch", () => {
       />,
     );
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("QueuedMessagesBar · 送达方式", () => {
+  const base: QueuedItem = {
+    id: "a",
+    text: "先别改数据库",
+    cancellable: true,
+    mode: "insert",
+    state: "waiting_step",
+    canSwitchMode: true,
+    canSendNow: true,
+  };
+
+  function renderModes(...queued: QueuedItem[]) {
+    const ports = {
+      onCancel: vi.fn(),
+      onWithdraw: vi.fn(),
+      onClearAll: vi.fn(),
+      onModeChange: vi.fn(),
+      onSendNow: vi.fn(),
+    };
+    render(<QueuedMessagesBar queued={queued} {...ports} />);
+    return ports;
+  }
+
+  it("Given the header, When messages are queued, Then it shows the count and no line about when they arrive", () => {
+    renderModes(base);
+    const region = screen.getByRole("region");
+    expect(region).toHaveTextContent("Queued · 1");
+    expect(region).not.toHaveTextContent(/after AI|cannot cancel/i);
+  });
+
+  it("Given a message to insert, When its mode icon is clicked, Then the host is asked to send it after the turn, and the other way round", async () => {
+    const { onModeChange } = renderModes(base, {
+      ...base,
+      id: "b",
+      mode: "after_turn",
+      state: "after_turn",
+    });
+    const toAfter =
+      "Inserted after the current step. Click to send after it finishes";
+    const toInsert = "Sent after it finishes. Click to insert into this turn";
+
+    fireEvent.click(screen.getByRole("button", { name: toAfter }));
+    expect(onModeChange).toHaveBeenLastCalledWith("a", "after_turn");
+    fireEvent.click(screen.getByRole("button", { name: toInsert }));
+    expect(onModeChange).toHaveBeenLastCalledWith("b", "insert");
+    expect(await tipOf(toAfter)).toBe(toAfter);
+  });
+
+  it("Given a message whose mode cannot change now, When rendered, Then the mode icon says when it arrives but is not a button", () => {
+    renderModes({
+      ...base,
+      mode: "after_turn",
+      state: "after_turn",
+      canSwitchMode: false,
+    });
+    expect(screen.getByLabelText("Sent after it finishes").tagName).not.toBe(
+      "BUTTON",
+    );
+    expect(screen.queryByRole("button", { name: /Click to/ })).toBeNull();
+  });
+
+  it("Given an image kept the message out of this turn, When rendered, Then the mode icon says so", () => {
+    renderModes({
+      ...base,
+      mode: "after_turn",
+      state: "after_turn",
+      canSwitchMode: false,
+      images: [shot],
+      imagesBlockInsert: true,
+    });
+    expect(
+      screen.getByLabelText(
+        "Images can't go into the current turn. Sent after it finishes",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("Given now keeps commands running or stops them, When rendered, Then the two are worded and drawn differently, each reporting its own id", async () => {
+    const { onSendNow } = renderModes(
+      { ...base, nowKeepsCommands: true },
+      { ...base, id: "b" },
+    );
+    const keep = screen.getByRole("button", { name: "Insert now" });
+    const stop = screen.getByRole("button", {
+      name: "Stop this step and send",
+    });
+    expect(keep.querySelector("svg")?.getAttribute("class")).not.toBe(
+      stop.querySelector("svg")?.getAttribute("class"),
+    );
+
+    fireEvent.click(stop);
+    expect(onSendNow).toHaveBeenCalledExactlyOnceWith("b");
+    expect(await tipOf("Insert now")).toBe("Insert now");
+  });
+
+  it("Given now is not offered or was already asked for, When rendered, Then there is no now button", () => {
+    renderModes(
+      { ...base, canSendNow: false },
+      { ...base, id: "b", mode: "now", state: "waiting_step" },
+    );
+    expect(
+      screen.queryByRole("button", { name: /Stop this step|Insert now/ }),
+    ).toBeNull();
+  });
+
+  it("Given a sent message that cannot be withdrawn, When rendered, Then it is locked with only now left", () => {
+    renderModes({ ...base, cancellable: false, state: "sent" });
+
+    expect(
+      screen.getByLabelText("Sent, waiting for the AI to read it"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Already sent, can't be withdrawn"),
+    ).toBeInTheDocument();
+    const row = screen.getByRole("listitem");
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Stop this step and send"]);
+    expect(
+      screen.getByRole("button", { name: "Clear queued messages" }),
+    ).toBeDisabled();
+  });
+
+  it.each(["now", "mode"] as const)(
+    "Given a %s request is in flight, When its row is clicked again, Then nothing more is sent and the other rows stay usable",
+    (changing) => {
+      const ports = renderModes(
+        { ...base, changing },
+        { ...base, id: "b", mode: "after_turn", state: "after_turn" },
+      );
+      const [busy, idle] = screen.getAllByRole("listitem");
+      for (const button of within(busy).getAllByRole("button")) {
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+      }
+      expect(busy.querySelectorAll(".animate-spin")).toHaveLength(1);
+      expect(ports.onSendNow).not.toHaveBeenCalled();
+      expect(ports.onModeChange).not.toHaveBeenCalled();
+      expect(ports.onCancel).not.toHaveBeenCalled();
+      expect(ports.onWithdraw).not.toHaveBeenCalled();
+      for (const button of within(idle).getAllByRole("button")) {
+        expect(button).toBeEnabled();
+      }
+    },
+  );
+
+  it("Given a message the host has not confirmed yet, When rendered, Then it shows it is being sent, not that it is locked", () => {
+    renderModes({ ...base, cancellable: false, pending: true });
+
+    const row = screen.getByRole("listitem");
+    expect(within(row).getByLabelText("Sending…")).toBeInTheDocument();
+    expect(within(row).queryAllByRole("button")).toEqual([]);
+    expect(
+      within(row).queryByLabelText("Already sent, can't be withdrawn"),
+    ).toBeNull();
+  });
+
+  it("Given messages with images, When rendered, Then the image mark comes before the text and an image-only one says how many", () => {
+    renderModes(
+      { ...base, images: [shot] },
+      { ...base, id: "b", text: "", images: [shot, shot] },
+    );
+    const [withText, imageOnly] = screen.getAllByRole("listitem");
+    const mark = within(withText).getByRole("img", { name: "1 image" });
+    expect(
+      mark.compareDocumentPosition(within(withText).getByText(base.text)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(imageOnly).getByText("2 images")).toBeVisible();
+  });
+
+  it("Given a dropped message with images, When the banner shows, Then the images are visible there too", () => {
+    render(
+      <QueuedMessagesBar
+        queued={[]}
+        onCancel={vi.fn()}
+        onClearAll={vi.fn()}
+        dropped={[{ id: "d", text: "", cancellable: false, images: [shot] }]}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("1 image");
+  });
+
+  it("Given a host that wired neither mode nor now, When rendered, Then no such buttons appear", () => {
+    renderBar([base]);
+    expect(
+      screen.queryByRole("button", { name: /Click to|Stop this step/ }),
+    ).toBeNull();
   });
 });

@@ -75,11 +75,11 @@ func (s *chatSvc) LoadMessageBlocks(ctx context.Context, req *LoadMessageBlocksR
 		}
 		resp.Messages = append(resp.Messages, cm)
 	}
-	if hasUnresolvedAsk(resp.Messages) {
+	if hasOpenRequest(resp.Messages) {
 		if sess, err := chat_repo.Session().Find(ctx, req.SessionID); err == nil && sess != nil {
 			_, activeTurn := s.activeCancels.Load(sess.ID)
 			activeTurn = activeTurn || s.anyTurnOpen(sess.ID)
-			s.reconcilePendingAskBlocks(ctx, sess, activeTurn, resp.Messages)
+			s.reconcileOpenRequests(ctx, sess, activeTurn, resp.Messages)
 		}
 	}
 	logger.Ctx(ctx).Debug("chat_svc: LoadMessageBlocks served",

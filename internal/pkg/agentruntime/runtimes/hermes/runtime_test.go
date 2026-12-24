@@ -36,6 +36,7 @@ type fakeSession struct {
 	resumeErr     error
 	createErr     error
 	interruptErr  error
+	steerQueued   bool
 	lastSubmit    string
 	lastResumeKey string
 
@@ -68,23 +69,37 @@ func (f *fakeSession) Create(_ context.Context, _ string) (string, string, error
 	return f.liveSID, f.storedKey, nil
 }
 
-func (f *fakeSession) Resume(_ context.Context, stored string) (string, error) {
+func (f *fakeSession) Resume(_ context.Context, stored string) (string, bool, error) {
 	f.resumeCalls.Add(1)
 	f.lastResumeKey = stored
 	if f.resumeErr != nil {
-		return "", f.resumeErr
+		return "", false, f.resumeErr
 	}
-	return f.liveSID, nil
+	return f.liveSID, false, nil
 }
 
 func (f *fakeSession) Usage(context.Context, string) (*usagePayload, error) {
 	return f.baseline, f.usageErr
 }
 
-func (f *fakeSession) Submit(_ context.Context, _ /*liveSID*/, text string) error {
+func (f *fakeSession) Submit(_ context.Context, _ /*liveSID*/, text string) (bool, error) {
 	f.submitCalls.Add(1)
 	f.lastSubmit = text
-	return f.submitErr
+	return false, f.submitErr
+}
+
+func (f *fakeSession) UserTexts(context.Context, string) (map[int64]string, error) {
+	return nil, errors.New("not scripted")
+}
+
+func (f *fakeSession) AttachImage(context.Context, string, promptImage) (string, error) {
+	return "", errors.New("not scripted")
+}
+
+func (f *fakeSession) DetachImage(context.Context, string, string) error { return nil }
+
+func (f *fakeSession) Steer(context.Context, string, string) (bool, error) {
+	return f.steerQueued, nil
 }
 
 func (f *fakeSession) Interrupt(context.Context, string) error {
@@ -189,11 +204,17 @@ func TestHermesCapabilities(t *testing.T) {
 	assert.True(t, caps.Has(capability.CapAnswerUserAsk), "answering questions is declared because the clarify server request is answered")
 	_, implementsAskAnswerSink := interface{}(rt).(agentruntime.AskAnswerSink)
 	assert.True(t, implementsAskAnswerSink, "CapAnswerUserAsk=true requires AskAnswerSink")
+	assert.True(t, caps.Has(capability.CapSteer), "steer is declared because session.steer is wired")
+	assert.True(t, caps.Has(capability.CapCancelSteer))
+	assert.True(t, caps.Has(capability.CapDrainSteer))
+	assert.True(t, caps.Has(capability.CapImageInput), "images are declared because image.attach_bytes is wired")
+	assert.True(t, caps.Has(capability.CapAutonomousTurn), "Hermes answers a message it missed in a turn of its own")
+	_, isAuto := interface{}(rt).(agentruntime.AutonomousTurnSource)
+	assert.True(t, isAuto, "CapAutonomousTurn=true requires AutonomousTurnSource")
+	_, implementsSteering := interface{}(rt).(steerable)
+	assert.True(t, implementsSteering, "the steer capabilities require their interfaces")
 
 	for _, c := range []capability.Capability{
-		capability.CapSteer,
-		capability.CapCancelSteer,
-		capability.CapDrainSteer,
 		capability.CapSetPermission,
 		capability.CapToolPermission,
 		capability.CapForkSession,
@@ -202,21 +223,15 @@ func TestHermesCapabilities(t *testing.T) {
 		capability.CapGoal,
 		capability.CapMCPTools,
 		capability.CapSkills,
-		capability.CapImageInput,
-		capability.CapAutonomousTurn,
 		capability.CapReasoningEffort,
 	} {
 		assert.False(t, caps.Has(c), "the runtime must not declare %s", c)
 	}
 	// The runtime must NOT accidentally satisfy the reverse-channel interfaces.
-	_, isSteerer := interface{}(rt).(agentruntime.Steerer)
-	assert.False(t, isSteerer)
 	_, isToolPerm := interface{}(rt).(agentruntime.ToolPermissionSink)
 	assert.False(t, isToolPerm)
 	_, isPermSetter := interface{}(rt).(agentruntime.PermissionModeSetter)
 	assert.False(t, isPermSetter)
-	_, isAuto := interface{}(rt).(agentruntime.AutonomousTurnSource)
-	assert.False(t, isAuto)
 }
 
 func TestHermesRun_StreamsTurnAndFillsResult(t *testing.T) {
@@ -412,9 +427,10 @@ func TestHermesAbort_GivenRealConnectionClosed_ThenNoActiveTurn(t *testing.T) {
 		require.NoError(t, sess.Close(context.Background()))
 
 		rt := NewWithCredentials(nil, nil)
-		active := &activeTurn{sess: sess, liveSID: "live-1"}
+		active := newActiveTurn(context.Background(), 31)
+		active.sess, active.liveSID = sess, "live-1"
 		active.token.Store(5)
-		rt.register(31, active)
+		require.NoError(t, rt.openTurn(context.Background(), active))
 
 		_, err = rt.Abort(context.Background(), 31, 5)
 

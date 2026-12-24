@@ -191,6 +191,35 @@ describe("ToolPermissionCard optimistic resolution", () => {
       },
     });
   });
+
+  it("Given the request is no longer awaited, When clicked late, Then the card expires instead of offering the buttons again", async () => {
+    answerToolPermission.mockRejectedValueOnce(
+      new Error(
+        "no waiting tool permission: agentruntime: no waiting request for requestID",
+      ),
+    );
+    renderCard(
+      <ToolPermissionCard
+        toolBlock={pendingBlock()}
+        sessionId={7}
+        messageId={42}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    await screen.findByRole("img", { name: "No longer valid" });
+    expect(screen.queryByRole("button", { name: /Reject/ })).toBeNull();
+    expect(screen.queryByText("Approval submission failed")).toBeNull();
+    expect(markToolPermissionResolved).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        toolPermission: expect.objectContaining({
+          resolved: true,
+          allowed: false,
+          expired: true,
+        }),
+      }),
+    );
+  });
 });
 
 function permBlock(
@@ -501,6 +530,21 @@ describe("ToolPermissionCard resolved outcome mark", () => {
     expect(screen.getByRole("img", { name: "Denied" })).toBeDefined();
     expect(screen.queryByRole("img", { name: "Allowed" })).toBeNull();
     expect(screen.queryByText("Denied")).toBeNull();
+  });
+
+  it("Given an expired permission, When rendered, Then a no-longer-valid mark shows and nothing can be clicked", () => {
+    const block = resolvedBlock(false);
+    block.canonical!.toolPermission!.expired = true;
+    renderCard(
+      <ToolPermissionCard toolBlock={block} sessionId={1} messageId={1} />,
+    );
+    const mark = screen.getByRole("img", { name: "No longer valid" });
+    expect(mark.getAttribute("data-state")).toBe("invalidated");
+    expect(screen.queryByRole("img", { name: "Denied" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Allow|Reject/ })).toBeNull();
+    expect(screen.getByTestId("tool-permission-card")).not.toHaveClass(
+      "bg-destructive-soft",
+    );
   });
 
   it("Given a pending permission, When rendered, Then no outcome mark shows", () => {

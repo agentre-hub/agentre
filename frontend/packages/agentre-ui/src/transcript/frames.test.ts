@@ -424,6 +424,36 @@ describe("reduceFrames:审批与提问 —— 决议要回填原卡，不是另�
     });
   });
 
+  it("给定授权与提问作废，当归约，则两张卡都标成失效：不是已拒绝，也不是已回答", () => {
+    const messages = reduceFrames(
+      [
+        f({
+          kind: "tool_permission_request",
+          requestId: "r9",
+          toolName: "Bash",
+          input: {},
+        }),
+        f({ kind: "ask_user_question", requestId: "q1", questions: [] }),
+        f({ kind: "tool_permission_resolved", requestId: "r9", expired: true }),
+        f({
+          kind: "ask_user_question_answered",
+          requestId: "q1",
+          expired: true,
+        }),
+      ],
+      SID,
+    );
+    const [perm, ask] = messages[0].blocks;
+    const expiredPerm = { resolved: true, allowed: false, expired: true };
+    expect(perm.toolPermission).toMatchObject(expiredPerm);
+    expect(perm.canonical?.toolPermission).toMatchObject(expiredPerm);
+    for (const card of [ask.askUserQuestion, ask.canonical?.userAsk]) {
+      expect(card?.expired).toBe(true);
+      expect(card?.answered).toBeFalsy();
+    }
+    expect(interactiveRequestIds(messages).size).toBe(0);
+  });
+
   it("给定决议先到而请求没见过，当归约，则不凭空造一张卡", () => {
     // 桌面端 Mutate 命中不了就 return nil。造一张只有 resolved 没有 toolName
     // 的空卡，比不画更糟。

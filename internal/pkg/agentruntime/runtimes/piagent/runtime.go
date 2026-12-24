@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/cago-frame/agents/provider"
 	"github.com/cago-frame/cago/pkg/logger"
@@ -28,10 +29,17 @@ func init() {
 }
 
 type activeSession struct {
+	// rt / sessionID / prepared / preempt 与 stream / interrupter 登记前写定,之后只读。
+	rt          *Runtime
+	sessionID   int64
+	prepared    *preparedRun
+	preempt     *agentruntime.TurnPreempt
+	stream      steerStream
+	interrupter interruptable
+	// steers 见 steer.go。
+	steers steering
+
 	mu             sync.Mutex
-	stream         steerStream
-	interrupter    interruptable
-	pending        []agentruntime.ConsumedSteer
 	abortRequested bool
 	// compact 标记这一轮是压缩:期间的插话不送进 pi。登记前写定,之后只读。
 	compact bool
@@ -49,9 +57,11 @@ type Runtime struct {
 	// queryModels 是短命查询进程的测试缝，不接入会话池。
 	queryModels func(context.Context, *pkgpi.Client) (pkgpi.ModelCatalog, error)
 	prepared    map[int64]*preparedRun
-	// held 按会话扣着留给下一轮的排队消息（见 next_turn_steer.go），与 active/prepared
+	// held 按会话扣着留给下一轮的排队消息（见 steer.go），与 active/prepared
 	// 同受 mu 保护：判「有没有在飞的一轮」与扣下消息必须原子。
 	held *agentruntime.NextTurnSteers
+	// steerWait 见 defaultSteerWait。
+	steerWait time.Duration
 	// pool 让 RPC 会话跨轮活着。pi 的启动参数(--session/--append-system-prompt/
 	// --model/--thinking/--extension)在 spawn 时烤死且逐轮不变,每轮重起付的是进程
 	// 启动 + 扩展加载的钱,买到的是一模一样的东西。
@@ -102,6 +112,13 @@ type preparedRun struct {
 	started bool
 	closed  bool
 	close   sync.Once
+
+	// begun 在这一轮登记进 active 之后、或确定开不起来时关闭。
+	begun     chan struct{}
+	beginOnce sync.Once
+	// settled：这一轮已经收场,held 里剩下的归宿定了;discarded:没有正常结束,不再替它收
+	// 排队消息。都由 Runtime.mu 保护。
+	settled, discarded bool
 }
 
 func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
@@ -112,6 +129,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 		active:     map[int64]*activeSession{},
 		prepared:   map[int64]*preparedRun{},
 		held:       agentruntime.NewNextTurnSteers(engine_profile_entity.TypePiAgent),
+		steerWait:  defaultSteerWait,
 		pool:       pool,
 		cliRecords: map[int64]*piCLIRecord{},
 		// Pi 的 bash 工具每条命令都在会话工作目录新起一个进程:cd 只作用于它所在的那次调用。
@@ -224,9 +242,9 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			capability.CapReportContextWindow: true,
 			capability.CapForkSession:         true,
 			capability.CapMCPTools:            true,
-			// 留给下一轮的排队消息扣在 agentre 这边，轮末交回（见 next_turn_steer.go）。
+			// 留给下一轮的排队消息扣在 agentre 这边，轮末交回（见 steer.go）。
 			capability.CapDrainSteer: true,
-			// 只管还扣在 agentre 这边的那些;已经送进 pi 的撤不回来(逐条问 SteerCancellable)。
+			// 某一条此刻撤不撤得回来见 SteerReceipt.Cancellable。
 			capability.CapCancelSteer: true,
 			// 力度经 --thinking 下发。
 			capability.CapReasoningEffort: true,
@@ -245,6 +263,24 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 }
 
 func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (PreparedRun, error) {
+	prepared, err := r.prepareRun(ctx, req)
+	if err != nil {
+		r.dropUnstarted(req.SessionID)
+		return nil, err
+	}
+	return prepared, nil
+}
+
+// dropUnstarted 在一轮没能登记就失败时丢掉还扣着的消息:没有人会再来取,不能留给以后的某一轮。
+func (r *Runtime) dropUnstarted(sessionID int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.prepared[sessionID] == nil {
+		r.held.Forget(sessionID)
+	}
+}
+
+func (r *Runtime) prepareRun(ctx context.Context, req agentruntime.RunRequest) (PreparedRun, error) {
 	if req.Backend == nil {
 		return nil, fmt.Errorf("agentruntime/runtimes/piagent: nil backend")
 	}
@@ -307,6 +343,7 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 			cwd:               cwd,
 			modelID:           modelID,
 			providerSessionID: strings.TrimSpace(sess.ID()),
+			begun:             make(chan struct{}),
 		}
 		// 登记不上说明会话在取出之后被上一代的收尾或释放摘出了池(池会关掉它),另取一个。
 		if r.registerPrepared(req.SessionID, candidate) {
@@ -427,8 +464,13 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		rt, sessionID, poolKey, sess := p.runtime, p.req.SessionID, p.poolKey, p.sess
 		rt.exitWatches.Arm(exit.Exited(), func() { rt.evictIfExited(sessionID, poolKey, sess) })
 	}
-	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact}
+	active := &activeSession{
+		rt: p.runtime, sessionID: p.req.SessionID, prepared: p, preempt: agentruntime.NewTurnPreempt(),
+		stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact,
+		steers: newSteering(),
+	}
 	p.runtime.register(p.req.SessionID, active)
+	p.markBegun()
 
 	out := make(chan agentruntime.Event, 32)
 	providerSessionID := p.providerSessionID
@@ -462,6 +504,14 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	return out, result, nil
 }
 
+func (p *preparedRun) markBegun() {
+	p.beginOnce.Do(func() {
+		if p.begun != nil {
+			close(p.begun)
+		}
+	})
+}
+
 // release 收尾一轮:干净结束的轮把 RPC 会话还给池留给下一轮,其余一律连会话一起收掉。
 //
 // 保守是刻意的 —— 取消 / 中断 / 出错之后进程处在什么状态无从判断,复用它就是把上一轮
@@ -486,15 +536,13 @@ func (p *preparedRun) reusable(result *agentruntime.RunResult, active *activeSes
 	if result == nil || result.StopErr != nil {
 		return false
 	}
-	if active != nil {
-		active.mu.Lock()
-		aborted := active.abortRequested
-		active.mu.Unlock()
-		if aborted {
-			return false
-		}
+	if active == nil {
+		return true
 	}
-	return true
+	active.rt.mu.Lock()
+	tainted := active.steers.tainted
+	active.rt.mu.Unlock()
+	return !tainted && !active.wasAbortRequested()
 }
 
 // closeTurn 只收这一轮:关掉本轮的 stream,注销 prepared 登记并把 RPC 会话还给池。
@@ -518,6 +566,7 @@ func (p *preparedRun) Close(ctx context.Context) error {
 	p.startMu.Lock()
 	p.closed = true
 	p.startMu.Unlock()
+	p.markBegun()
 	var closeErr error
 	p.close.Do(func() {
 		if p.prepared != nil {
@@ -543,46 +592,44 @@ func (p *preparedRun) Close(ctx context.Context) error {
 func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, error) {
 	r.mu.Lock()
 	a := r.active[sessionID]
-	r.mu.Unlock()
 	if a != nil && turnToken != 0 && a.turnToken.Load() != turnToken {
+		r.mu.Unlock()
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
 	// 停止连同还扣着的排队消息一起丢:留着的话,下一轮收尾会替用户把它们跑起来。这一轮
 	// 还在准备(尚未登记成活跃轮)时也一样 —— 压缩从准备阶段就开始扣消息。
-	r.mu.Lock()
 	r.held.Withdraw(sessionID, "")
-	r.mu.Unlock()
 	if a == nil || a.interrupter == nil {
+		if p := r.prepared[sessionID]; a == nil && p.hasBegun() {
+			p.discarded = true // 正在收场:没读到的也不再留给下一轮
+		}
+		r.mu.Unlock()
 		return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
 	}
+	before := a.steers.stopped
+	a.steers.stopped = true
+	r.mu.Unlock()
 	a.setAbortRequested(true)
 	if err := a.interrupter.Interrupt(ctx); err != nil {
 		a.setAbortRequested(false)
+		r.mu.Lock()
+		a.steers.stopped = before
+		r.mu.Unlock()
 		return agentruntime.AbortOutcome{}, err
 	}
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
 }
 
-func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID string, text string) error {
-	r.mu.Lock()
-	if r.holdsForNextTurnLocked(sessionID, text) {
-		r.held.Hold(sessionID, queuedID, text)
-		r.mu.Unlock()
-		logger.Ctx(ctx).Debug("piagent.Runtime.Steer: steer held for next turn",
-			zap.Int64("sessionId", sessionID), zap.String("queuedId", queuedID))
-		return nil
+func (p *preparedRun) hasBegun() bool {
+	if p == nil {
+		return false
 	}
-	a := r.active[sessionID]
-	r.mu.Unlock()
-	if a == nil || a.stream == nil {
-		return agentruntime.ErrNoActiveTurn
+	select {
+	case <-p.begun:
+		return true
+	default:
+		return false
 	}
-	a.addPending(queuedID, text)
-	if err := a.stream.Steer(ctx, text); err != nil {
-		a.removePending(queuedID)
-		return err
-	}
-	return nil
 }
 
 func (r *Runtime) register(sessionID int64, a *activeSession) {
@@ -681,6 +728,9 @@ func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun, settle
 		return false
 	}
 	delete(r.prepared, sessionID)
+	if !owner.settled {
+		r.held.Forget(sessionID) // 这一轮没跑起来,理由同 dropUnstarted
+	}
 	if owner.poolKey != "" {
 		settle(owner.poolKey)
 	}
@@ -723,39 +773,6 @@ func (a *activeSession) wasAbortRequested() bool {
 	return a.abortRequested
 }
 
-func (a *activeSession) addPending(id, text string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.pending = append(a.pending, agentruntime.ConsumedSteer{QueuedID: id, Text: text})
-}
-
-func (a *activeSession) removePending(id string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := a.pending[:0]
-	for _, it := range a.pending {
-		if it.QueuedID != id {
-			out = append(out, it)
-		}
-	}
-	a.pending = out
-}
-
-// consumePendingSteer 按 FIFO 找第一条文本匹配的 pending steer，命中即移除并返回。
-// 只有 Pi 真正把 steer 注入对话（回显成 EventUserMessage）时才调用，避免助手输出
-// 文字恰好等于 steer 文本造成误判。
-func (a *activeSession) consumePendingSteer(text string) (agentruntime.ConsumedSteer, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i, it := range a.pending {
-		if it.Text == text {
-			a.pending = append(a.pending[:i], a.pending[i+1:]...)
-			return it, true
-		}
-	}
-	return agentruntime.ConsumedSteer{}, false
-}
-
 func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc.Tracker, s stream, out chan<- agentruntime.Event, result *agentruntime.RunResult, active *activeSession) {
 	var usage *provider.Usage
 	var stopErr error
@@ -770,11 +787,9 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 	for s.Next() {
 		raw := s.Event()
 		if raw.Kind == pkgpi.EventUserMessage {
-			// Pi 把 steer 注入回显成 user message；对照 pending FIFO 命中即 consumed。
-			if active != nil {
-				if steer, ok := active.consumePendingSteer(raw.Text); ok {
-					out <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{steer}}
-				}
+			// Pi 把 steer 注入回显成 user message；认得出是哪一条才算读到。
+			if steer, ok := active.readSteer(ctx, raw.QueuedID); ok {
+				out <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{steer}}
 			}
 			continue
 		}
@@ -843,16 +858,20 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 	if usage != nil {
 		result.Usage = usage
 	}
+	stopErr = mapSessionError(stopErr)
+	result.StopErr = stopErr
+	// 收场方式要在交出终局事件之前定下来:停给重发的一轮不算出错。
+	active.settle(ctx, result)
 	if stopErr != nil {
-		stopErr = mapSessionError(stopErr)
-		result.StopErr = stopErr
-		if errors.Is(stopErr, agentruntime.ErrAborted) || pkgpi.IsProcessExit(stopErr) {
+		if result.Preempted || errors.Is(stopErr, agentruntime.ErrAborted) || pkgpi.IsProcessExit(stopErr) {
 			// Pi 的子代理跑在它自己的进程里:进程退出后没结束的运行不会再有结果,
 			// 和用户中断一样记为已停止。
 			finalizeAbortedSubagents(out, trackers)
 		} else {
 			finalizeIncompleteSubagents(out, trackers, true)
 		}
+	}
+	if result.StopErr != nil {
 		logPiFailureDiagnostics(ctx, req, s)
 		logger.Ctx(ctx).Warn("piagent.drainStream: turn failed", piTurnLogFields(req, result, stopErr)...)
 		out <- agentruntime.ErrorEvent{Err: stopErr}

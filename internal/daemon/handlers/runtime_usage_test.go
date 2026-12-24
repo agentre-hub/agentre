@@ -391,3 +391,43 @@ func TestRuntimeUsage_PiTurnCanceledWhileStartingStillBooksWhatItSpent(t *testin
 		ConversationID: convID(306), AgentSyncID: "agent-s", ProjectSyncID: "project-s", BackendType: "piagent",
 	}, book.await(t, "pi")["pi"])
 }
+
+// Given 一轮为了马上发出排着的消息而截断, When agentred 续跑下一轮、CLI 又自己为排着的消息开一轮,
+// Then 三轮各自的用量都记一次,归属与原来那一轮相同。
+func TestRuntimeUsage_PreemptedReplayedAndQueuedTurnsAreEachBookedOnce(t *testing.T) {
+	turns := newScriptedTurns(2)
+	rt := &fullRT{runFn: turns.run, drainFn: drainOnce(agentruntime.ConsumedSteer{QueuedID: "q1", Text: "立即"})}
+	source := autonomousSource(rt)
+	defer close(source)
+	book := newUsageBook()
+	notif, h := usageHandlers(t, rt, book, nil)
+	_, err := h.Run(context.Background(), usageRunRequest(t, convID(311)))
+	require.NoError(t, err)
+
+	turns.turns[0].events <- spent("preempted")
+	turns.turns[0].result.Preempted = true
+	close(turns.turns[0].events)
+	waitDone(t, notif, wire.NotifyAutonomousTurnStarted, 1, "the replay turn to be announced")
+	turns.turns[1].events <- spent("replayed")
+	close(turns.turns[1].events)
+	waitDone(t, notif, wire.NotifyAutonomousTurnDone, 1, "the replay turn to end")
+	source <- agentruntime.AutonomousTurn{
+		Events: events(spent("queued")), Result: &agentruntime.RunResult{}, Trigger: "queued_message",
+		Queued: []agentruntime.ConsumedSteer{{QueuedID: "q2", Text: "排着的"}},
+	}
+	waitDone(t, notif, wire.NotifyAutonomousTurnDone, 2, "the queued turn to end")
+
+	want := usage_svc.Attribution{ConversationID: convID(311), AgentSyncID: "agent-s", ProjectSyncID: "project-s", BackendType: "claudecode"}
+	for id, by := range book.await(t, "preempted", "replayed", "queued") {
+		assert.Equal(t, want, by, id)
+	}
+	var recorded []string
+	for _, f := range notif.snapshot() {
+		if frame, ok := f.params.(*wire.EventFrame); ok {
+			if ev, ok := frame.Event.(agentruntime.UsageRecorded); ok {
+				recorded = append(recorded, ev.Entry.DedupeID)
+			}
+		}
+	}
+	assert.Equal(t, []string{"preempted", "replayed", "queued"}, recorded)
+}

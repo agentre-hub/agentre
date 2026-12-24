@@ -11,7 +11,9 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -36,6 +38,7 @@ type inboundSessionAdapter interface {
 	Stop(context.Context, *chat_svc.StopRequest) (*chat_svc.StopResponse, error)
 	RunPeerSession(context.Context, wire.RunParams, chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error)
 	EnqueuePeerSession(context.Context, wire.SteerParams, chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error)
+	PeerSessionDelivery(context.Context, string, engine_profile_entity.BackendType) (agentruntime.DeliveryProfile, error)
 	CancelPeerSessionQueued(context.Context, wire.CancelSteerParams) (*chat_svc.CancelQueuedResponse, error)
 	AnswerPeerUserQuestion(context.Context, wire.SubmitAnswerParams) (chat_svc.PeerSessionControlResult, error)
 	AnswerPeerToolPermission(context.Context, wire.SubmitToolPermissionParams) (chat_svc.PeerSessionControlResult, error)
@@ -158,6 +161,23 @@ func projectPathError(err error) error {
 		}
 	}
 	return &protorpc.Error{Code: protorpc.CodeInternal, Message: err.Error()}
+}
+
+// steerError 给会话层的失败配上协议码:对端据此分辨「这一轮已经结束」「已被 AI 读走」与
+// 「不支持」,与 agentred 答的是同一套。说明仍是会话层那一句。
+func steerError(err error) error {
+	var httpErr *httputils.Error
+	if errors.As(err, &httpErr) {
+		switch httpErr.Code {
+		case code.ChatSteerNoActive:
+			return &protorpc.Error{Code: wire.ErrCodeNoActiveTurn, Message: httpErr.Msg}
+		case code.ChatCancelNotFound:
+			return &protorpc.Error{Code: wire.ErrCodeSteerNotFound, Message: httpErr.Msg}
+		case code.ChatSteerUnsupported, code.ChatCancelUnsupported, code.EngineProfileTypeUnsupported:
+			return &protorpc.Error{Code: wire.ErrCodeUnsupported, Message: httpErr.Msg}
+		}
+	}
+	return err
 }
 
 func reportLocalPaths(ctx context.Context) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,10 @@ type memTranscript struct {
 	// segments / finishes 记每次插话分段(SegmentTurn)与收口(FinishTurn)交来的块行下标与截断点。
 	segments []memUpsert
 	finishes []memUpsert
+	// appended 是收口之后追加的插话(AppendUserMessages)。
+	appended []agentruntime.ConsumedSteer
+	// preceding 是排到空回复前面的插话(PrecedeReply)。
+	preceding []agentruntime.ConsumedSteer
 	// failFinish 非空时 FinishTurn 以它失败。
 	failFinish error
 }
@@ -120,6 +125,20 @@ func (m *memTranscript) SegmentTurn(
 	m.segments = append(m.segments, upsertOf(current, rows, truncateFrom))
 	m.persistLocked(current)
 	return nil, m.next, nil
+}
+
+func (m *memTranscript) PrecedeReply(_ context.Context, _ *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.preceding = append(m.preceding, steers...)
+	return nil, nil
+}
+
+func (m *memTranscript) AppendUserMessages(_ context.Context, _ int64, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.appended = append(m.appended, steers...)
+	return nil, nil
 }
 
 func (m *memTranscript) FinishTurn(
@@ -294,6 +313,7 @@ func segmentedApprovalTurn(t *testing.T) (*turnTranscript, *memTranscript, *even
 	_, err := scribe.beginApproval(ctx, ctlCard("req-seg"))
 	require.NoError(t, err)
 	scribe.observe(ctx, agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "顺便看下日志"}}})
+	scribe.observe(ctx, agentruntime.TextDelta{Text: "接着说"})
 	require.Equal(t, int64(23), scribe.msg.ID, "the steer segments the turn")
 	return scribe, mem, sink
 }
@@ -388,7 +408,7 @@ func TestTurnTranscript_GivenCheckpointedTurn_WhenFinishing_ThenOnlyChangedBlock
 }
 
 // Given 一段已 checkpoint 过工具往返的 assistant,之后长出一段正文,插话到来
-// When  插话把这一轮切段
+// When  后面又有了内容,插话把这一轮切段
 // Then  SegmentTurn 收口前一段时只交新正文那一块,不整条重写
 func TestTurnTranscript_GivenCheckpointedTurn_WhenSteerSegments_ThenOnlyChangedBlocksAreWritten(t *testing.T) {
 	scribe, mem, _ := newApprovalTurn(t)
@@ -399,11 +419,51 @@ func TestTurnTranscript_GivenCheckpointedTurn_WhenSteerSegments_ThenOnlyChangedB
 	scribe.observe(ctx, agentruntime.TextDelta{Text: "between"})
 
 	scribe.observe(ctx, agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "顺便看下日志"}}})
+	scribe.observe(ctx, agentruntime.TextDelta{Text: "接着说"})
 
 	require.Equal(t, int64(23), scribe.msg.ID, "the steer segments the turn")
 	require.Len(t, mem.segments, 1)
 	assert.Equal(t, memUpsert{messageID: 21, idx: []int{2}, truncateFrom: -1}, mem.segments[0])
 	assert.Contains(t, mem.persistedBody(21), `"between"`)
+}
+
+// Given 引擎确认读到了插话、模型还没开口
+// When  这一轮安静地往下跑,之后收口
+// Then  插话不等下一帧就断开这一轮,收口时不再记第二遍
+func TestTurnTranscript_GivenAQuietTurn_WhenSteerWaits_ThenItSegmentsWithoutTheNextEvent(t *testing.T) {
+	scribe, mem, _ := newApprovalTurn(t)
+	mem.next = &transcript_entity.Message{ID: 23, SessionID: 12, Role: "assistant", Seq: 4, BlocksJSON: "[]"}
+	ctx := context.Background()
+	scribe.observe(ctx, agentruntime.TextDelta{Text: "answer"})
+	scribe.observe(ctx, agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "顺便看下日志"}}})
+
+	assert.Eventually(t, func() bool {
+		scribe.mu.Lock()
+		defer scribe.mu.Unlock()
+		return scribe.msg.ID == 23
+	}, 5*time.Second, 5*time.Millisecond)
+	scribe.finish(ctx, wire.RunResultDoneFrame{ConversationID: ctlTestConversation})
+	assert.Empty(t, mem.appended)
+}
+
+// Given 轮末才报告的插话,收口那一次写库又失败了
+// When  finish 收口
+// Then  插话照样落进转录,而且只落一次(等着落地的定时器随收口作废)
+func TestTurnTranscript_GivenFinishFails_ThenTheReportedMessageStillLandsOnce(t *testing.T) {
+	scribe, mem, _ := newApprovalTurn(t)
+	mem.next = &transcript_entity.Message{ID: 23, SessionID: 12, Role: "assistant", Seq: 4, BlocksJSON: "[]"}
+	mem.failFinish = errors.New("database is locked")
+	ctx := context.Background()
+	reported := agentruntime.ConsumedSteer{QueuedID: "q1", Text: "顺便看下日志"}
+	scribe.observe(ctx, agentruntime.TextDelta{Text: "answer"})
+	scribe.observe(ctx, agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{reported}})
+	scribe.finish(ctx, wire.RunResultDoneFrame{ConversationID: ctlTestConversation})
+
+	time.Sleep(2 * transcript.SteerSettleDelay)
+	mem.mu.Lock()
+	defer mem.mu.Unlock()
+	assert.Equal(t, []agentruntime.ConsumedSteer{reported}, mem.appended)
+	assert.Empty(t, mem.segments)
 }
 
 // Given 收口写库失败

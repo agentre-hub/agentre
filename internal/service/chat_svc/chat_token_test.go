@@ -154,13 +154,12 @@ func registerProviderMockForTurn(t *testing.T, key, modelKey, ptype string) *moc
 	return m
 }
 
-// TestSignChatTokenFor_PermanentAndStablePerSession reproduces the root cause of
-// "steer 等整轮才发出去 on long sessions": the gateway token is baked into the
-// persistent claude subprocess at spawn and never refreshed on turn reuse, so it
-// MUST be permanent (ttl=0) and stable across turns. A finite TTL (the old
-// 15-minute chatTokenTTL) expires while the subprocess is still alive → the
-// PostToolUse hook gets 401 on /hook/v1/inbox → the SteerInbox is never drained
-// mid-turn.
+// TestSignChatTokenFor_PermanentAndStablePerSession: the gateway token is baked
+// into the persistent claude subprocess at spawn and never refreshed on turn
+// reuse, so it MUST be permanent (ttl=0) and stable across turns. A finite TTL
+// (the old 15-minute chatTokenTTL) expires while the subprocess is still alive →
+// the PostToolUse hook gets 401 on /hook/v1/inbox → on long sessions the tools'
+// working directories are no longer reported.
 func TestSignChatTokenFor_PermanentAndStablePerSession(t *testing.T) {
 	gw := newRecordingGateway()
 	s := &chatSvc{gateway: gw}

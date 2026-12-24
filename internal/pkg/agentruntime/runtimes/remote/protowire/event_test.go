@@ -137,9 +137,9 @@ func TestEventNotificationPreservesEveryField(t *testing.T) {
 			ID: "q1", Question: "去哪", Header: "路线", MultiSelect: true, IsOther: true, IsSecret: true, DisallowOther: true,
 			Options: []agentruntime.AskOption{{Label: "左", Description: "d", Preview: "pv"}},
 		}}},
-		agentruntime.UserAskResolved{RequestID: "rq", ParentToolCallID: "pt", Skipped: true, Answers: []agentruntime.AskAnswer{{QuestionIndex: 1, Labels: []string{"左"}, OtherText: "ot"}}},
+		agentruntime.UserAskResolved{RequestID: "rq", ParentToolCallID: "pt", Skipped: true, Expired: true, Answers: []agentruntime.AskAnswer{{QuestionIndex: 1, Labels: []string{"左"}, OtherText: "ot"}}},
 		agentruntime.ToolPermissionRequest{RequestID: "pr", ToolCallID: "tc", ToolName: "Bash", Input: json.RawMessage(`{"cmd":"ls"}`)},
-		agentruntime.ToolPermissionResolved{RequestID: "pr", Allowed: true, AlwaysAllow: true, DenyReason: "no"},
+		agentruntime.ToolPermissionResolved{RequestID: "pr", Allowed: true, AlwaysAllow: true, DenyReason: "no", Expired: true},
 		agentruntime.ExecApprovalRequested{
 			ID: "e1", ApprovalKind: "system-agent", CommandText: "ls", CommandPreview: "ls -l", AllowedDecisions: []string{"allow"},
 			Host: "h", NodeID: "n", AgentID: "a", SessionKey: "sk", CreatedAtMs: 111, ExpiresAtMs: 222,
@@ -178,9 +178,9 @@ func TestEventNotificationPreservesEveryField(t *testing.T) {
 		agentruntime.PlanUpdated{Plan: canonical.PlanUpdate{Text: "p", Steps: []canonical.PlanStep{{ID: "s", Step: "st", Status: canonical.StepInProgress}}}},
 		agentruntime.Done{},
 		agentruntime.ErrorEvent{Err: errors.New("boom")},
-		agentruntime.UserMessageEvent{Text: "hello", SourceDevice: "fp", SourceDeviceName: "Mac", Origin: &agentruntime.TurnOrigin{Kind: "app", Name: "状态面板"}},
+		agentruntime.UserMessageEvent{Text: "hello", SourceDevice: "fp", SourceDeviceName: "Mac", Origin: &agentruntime.TurnOrigin{Kind: "app", Name: "状态面板"}, Note: agentruntime.SteerNoteUnconfirmed},
 		agentruntime.UnrecognizedBlock{BlockType: "future_block", Data: json.RawMessage(`{"nested":{"keep":true}}`)},
-		agentruntime.ImageBlockEvent{MediaType: "image/png", Inline: []byte{0x89, 0x50, 0x4e, 0x47}, URL: "https://example.test/a.png"},
+		agentruntime.ImageBlockEvent{MediaType: "image/png", Inline: []byte{0x89, 0x50, 0x4e, 0x47}, URL: "https://example.test/a.png", StartsMessage: true, SourceDevice: "fp", SourceDeviceName: "Mac", Note: agentruntime.SteerNoteSentBeforeStop},
 		agentruntime.UnsupportedRequestNotice{Purpose: agentruntime.UnsupportedRequestSudoPassword},
 		agentruntime.ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"},
 	}

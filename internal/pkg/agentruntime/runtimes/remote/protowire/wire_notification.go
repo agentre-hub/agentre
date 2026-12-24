@@ -46,7 +46,7 @@ func WireNotificationToProto(method string, params any) (*agentrewire.RpcNotific
 		if !ok {
 			return nil, fmt.Errorf("protowire: %s 参数类型为 %T", method, params)
 		}
-		return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_AutonomousTurnStarted{AutonomousTurnStarted: &agentrewire.AutonomousTurnStartedNotification{ConversationId: frame.ConversationID, Seq: frame.Seq, Trigger: frame.Trigger, TurnToken: frame.TurnToken}}}, nil
+		return &agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_AutonomousTurnStarted{AutonomousTurnStarted: &agentrewire.AutonomousTurnStartedNotification{ConversationId: frame.ConversationID, Seq: frame.Seq, Trigger: frame.Trigger, TurnToken: frame.TurnToken, Queued: consumedSteersToProto(frame.Queued)}}}, nil
 	case wire.NotifyTurnStarted:
 		frame, ok := turnStartedFrame(params)
 		if !ok {
@@ -88,7 +88,7 @@ func ProtoNotificationToWire(notification *agentrewire.RpcNotification) (string,
 		return wire.NotifyAutonomousTurnDone, doneWire(payload.AutonomousTurnDone), nil
 	case *agentrewire.RpcNotification_AutonomousTurnStarted:
 		value := payload.AutonomousTurnStarted
-		return wire.NotifyAutonomousTurnStarted, &wire.AutonomousTurnStartedFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq(), Trigger: value.GetTrigger(), TurnToken: value.GetTurnToken()}, nil
+		return wire.NotifyAutonomousTurnStarted, &wire.AutonomousTurnStartedFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq(), Trigger: value.GetTrigger(), TurnToken: value.GetTurnToken(), Queued: consumedSteersFromProto(value.GetQueued())}, nil
 	case *agentrewire.RpcNotification_TurnStarted:
 		value := payload.TurnStarted
 		return wire.NotifyTurnStarted, &wire.TurnStartedFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq()}, nil
@@ -101,7 +101,7 @@ func ProtoNotificationToWire(notification *agentrewire.RpcNotification) (string,
 }
 
 func doneWire(value *agentrewire.RunResultDoneNotification) *wire.RunResultDoneFrame {
-	out := &wire.RunResultDoneFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq(), ProviderSessionID: value.GetProviderSessionId(), UserAnchor: value.GetUserAnchor(), Model: value.GetModel(), ContextWindow: int(value.GetContextWindow()), TurnToken: value.GetTurnToken(), StopErrMsg: value.GetStopErrorMessage(), StopErrCode: int(value.GetStopErrorCode()), DurationMs: int(value.GetDurationMs()), FirstTokenMs: int(value.GetFirstTokenMs()), TokensPerSec: value.GetTokensPerSec()}
+	out := &wire.RunResultDoneFrame{ConversationID: value.GetConversationId(), Seq: value.GetSeq(), ProviderSessionID: value.GetProviderSessionId(), UserAnchor: value.GetUserAnchor(), Model: value.GetModel(), ContextWindow: int(value.GetContextWindow()), TurnToken: value.GetTurnToken(), StopErrMsg: value.GetStopErrorMessage(), StopErrCode: int(value.GetStopErrorCode()), DurationMs: int(value.GetDurationMs()), FirstTokenMs: int(value.GetFirstTokenMs()), TokensPerSec: value.GetTokensPerSec(), Preempted: value.GetPreempted()}
 	if usage := value.GetUsage(); usage != nil {
 		out.Usage = &wire.UsageWire{PromptTokens: int(usage.GetPromptTokens()), CompletionTokens: int(usage.GetCompletionTokens()), ReasoningTokens: int(usage.GetReasoningTokens()), CachedTokens: int(usage.GetCachedTokens()), CacheCreationTokens: int(usage.GetCacheCreationTokens()), TotalTokens: int(usage.GetTotalTokens())}
 	}
@@ -155,7 +155,7 @@ func turnStartedFrame(value any) (wire.TurnStartedFrame, bool) {
 }
 
 func runResultDoneToProto(frame wire.RunResultDoneFrame) *agentrewire.RunResultDoneNotification {
-	out := &agentrewire.RunResultDoneNotification{ConversationId: frame.ConversationID, Seq: frame.Seq, ProviderSessionId: frame.ProviderSessionID, UserAnchor: frame.UserAnchor, Model: frame.Model, ContextWindow: int32(frame.ContextWindow), TurnToken: frame.TurnToken, StopErrorMessage: frame.StopErrMsg, StopErrorCode: int32(frame.StopErrCode), DurationMs: int32(frame.DurationMs), FirstTokenMs: int32(frame.FirstTokenMs), TokensPerSec: frame.TokensPerSec}
+	out := &agentrewire.RunResultDoneNotification{ConversationId: frame.ConversationID, Seq: frame.Seq, ProviderSessionId: frame.ProviderSessionID, UserAnchor: frame.UserAnchor, Model: frame.Model, ContextWindow: int32(frame.ContextWindow), TurnToken: frame.TurnToken, StopErrorMessage: frame.StopErrMsg, StopErrorCode: int32(frame.StopErrCode), DurationMs: int32(frame.DurationMs), FirstTokenMs: int32(frame.FirstTokenMs), TokensPerSec: frame.TokensPerSec, Preempted: frame.Preempted}
 	if usage := frame.Usage; usage != nil {
 		out.Usage = &agentrewire.Usage{PromptTokens: int32(usage.PromptTokens), CompletionTokens: int32(usage.CompletionTokens), ReasoningTokens: int32(usage.ReasoningTokens), CachedTokens: int32(usage.CachedTokens), CacheCreationTokens: int32(usage.CacheCreationTokens), TotalTokens: int32(usage.TotalTokens)}
 	}

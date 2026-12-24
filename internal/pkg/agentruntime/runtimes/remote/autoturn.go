@@ -39,6 +39,8 @@ type autoTurn struct {
 	// 差别只在被别的一轮顶掉时该不该算作「被打断」——补齐轮的内容按重放区间天然
 	// 完整,自主续轮被顶掉则是真的没跑完。
 	catchUp bool
+	// queued 这一轮是引擎为排队消息开的。
+	queued bool
 }
 
 // openTurnLocked 在该会话上开一轮并投给消费方。调用方必须持 a.mu。
@@ -53,7 +55,7 @@ type autoTurn struct {
 // 一起停。旧实现在一个 4 格 channel 上做阻塞发送,消费方还没接上(App 刚起来、
 // watcher 未就位)第 5 轮就能把整条连接焊死,而且是**持着 a.mu** 焊死的 ——
 // 连断连清理(closeAllAutoSessions 也要 a.mu)都拆不开这个死结。
-func (a *autoSession) openTurnLocked(trigger string, catchUp bool, turnToken uint64) *autoTurn {
+func (a *autoSession) openTurnLocked(trigger string, catchUp bool, turnToken uint64, queued []agentruntime.ConsumedSteer) *autoTurn {
 	if a.closed {
 		return nil
 	}
@@ -71,6 +73,7 @@ func (a *autoSession) openTurnLocked(trigger string, catchUp bool, turnToken uin
 		events:  orderedpipe.New[agentruntime.Event](),
 		result:  &agentruntime.RunResult{},
 		catchUp: catchUp,
+		queued:  len(queued) > 0,
 	}
 	a.cur = turn
 	a.out.Push(agentruntime.AutonomousTurn{
@@ -78,6 +81,7 @@ func (a *autoSession) openTurnLocked(trigger string, catchUp bool, turnToken uin
 		Result:    turn.result,
 		Trigger:   trigger,
 		TurnToken: turnToken,
+		Queued:    queued,
 	})
 	return turn
 }
@@ -144,7 +148,7 @@ func (r *Runtime) handleAutonomousTurnStarted(ctx context.Context, params any) (
 	// 之虞,持锁期间也不会阻塞。
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.openTurnLocked(frame.Trigger, false, frame.TurnToken)
+	a.openTurnLocked(frame.Trigger, false, frame.TurnToken, frame.Queued)
 	return nil, nil
 }
 
@@ -169,7 +173,7 @@ func (r *Runtime) deliverToCatchUpTurn(ctx context.Context, sid int64, ev agentr
 	if a.cur == nil {
 		logger.Ctx(ctx).Info("remote runtime: opening catch-up turn for replayed content",
 			zap.Int64("sid", sid))
-		if a.openTurnLocked(TriggerCatchUp, true, 0) == nil {
+		if a.openTurnLocked(TriggerCatchUp, true, 0, nil) == nil {
 			return false
 		}
 	}
@@ -201,7 +205,7 @@ func (r *Runtime) closeCatchUpTurn(ctx context.Context, frame wire.RunResultDone
 	if frame.Usage != nil {
 		a.cur.result.Usage = usageFromWire(frame.Usage)
 	}
-	a.cur.result.StopErr = stopErrFromFrame(frame)
+	a.cur.result.StopErr, a.cur.result.Preempted = stopErrFromFrame(frame), frame.Preempted
 	logger.Ctx(ctx).Info("remote runtime: catch-up turn finished",
 		zap.Int64("sid", sid), zap.String("model", frame.Model))
 	a.finishCurLocked(nil)
@@ -260,13 +264,14 @@ func (r *Runtime) handleAutonomousTurnDone(ctx context.Context, params any) (any
 		return nil, nil
 	}
 	cur.result.ProviderSessionID = frame.ProviderSessionID
+	cur.result.UserAnchor = frame.UserAnchor
 	cur.result.Model = frame.Model
 	cur.result.ContextWindow = frame.ContextWindow
 	cur.result.TurnToken = frame.TurnToken
 	if frame.Usage != nil {
 		cur.result.Usage = usageFromWire(frame.Usage)
 	}
-	cur.result.StopErr = stopErrFromFrame(*frame)
+	cur.result.StopErr, cur.result.Preempted = stopErrFromFrame(*frame), frame.Preempted
 	logger.Ctx(ctx).Info("remote runtime: autonomous turn done",
 		zap.Int64("sid", sid), zap.String("model", frame.Model))
 	cur.events.Close()
@@ -305,4 +310,25 @@ func closeAutoSession(a *autoSession, cause error) {
 	a.closed = true
 	a.finishCurLocked(cause)
 	a.out.Close()
+}
+
+// QueuedTurnOpen 报告 agentred 是否已经为排队消息开了一轮、终态还没到。
+func (r *Runtime) QueuedTurnOpen(sessionID int64) bool {
+	a := r.lookupAutoSession(sessionID)
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cur != nil && a.cur.queued
+}
+
+// SessionInTurn 问 agentred 这条会话此刻是否在跑一轮。
+func (r *Runtime) SessionInTurn(ctx context.Context, sessionID int64) (bool, error) {
+	cid := r.conversationID(sessionID)
+	summaries, err := r.sessionSummaries(ctx, []string{cid})
+	if err != nil {
+		return false, err
+	}
+	return liveOnDaemon(summaries[cid]), nil
 }

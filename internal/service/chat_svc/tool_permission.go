@@ -29,6 +29,7 @@ func toolPermissionBlockToChatBlock(b blocks.ToolPermissionBlock) ChatBlock {
 			Resolved:    b.Resolved,
 			Allowed:     b.Allowed,
 			AlwaysAllow: b.AlwaysAllow,
+			Expired:     b.Expired,
 		},
 		Canonical: view.FromCanonical(handlers.ToolPermissionCanonical(b)),
 	}

@@ -224,16 +224,27 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 		VerifyAccountCredential: verifyInboundAccountCredential,
 		// 设备页「刷新」:另一台桌面端经中继让这台电脑立即重探并上报。
 		DeviceFacts: desktopSelfFacts{},
-		// 只答「这台机器上这个 backend 的能力矩阵是什么」。折成线格式那一步与
+		// 答「这台机器上这个 backend 的能力矩阵是什么」;带了会话时,送达能力按那条会话答。折成线格式那一步与
 		// agentred 逐字相同,已经收进 wireinbound —— 这里不再手抄一份。
-		Capabilities: func(_ context.Context, params remotewire.CapabilitiesParams) (remotewire.CapabilitiesResult, error) {
-			runtime := agentruntime.RuntimeFor(engine_profile_entity.BackendType(params.BackendType))
+		Capabilities: func(ctx context.Context, params remotewire.CapabilitiesParams) (remotewire.CapabilitiesResult, error) {
+			backendType := engine_profile_entity.BackendType(params.BackendType)
+			runtime := agentruntime.RuntimeFor(backendType)
 			if runtime == nil {
 				// 没注册的 backend 如实报错,而不是回一份空矩阵成功:空矩阵会被
 				// 界面读成「这个 backend 没有权限档位」。
 				return remotewire.CapabilitiesResult{}, fmt.Errorf("no runtime registered for backend type %q", params.BackendType)
 			}
-			return remotewire.CapabilitiesResult{Capabilities: runtime.Capabilities()}, nil
+			result := remotewire.CapabilitiesResult{Capabilities: runtime.Capabilities()}
+			if params.ConversationID == "" {
+				result.Delivery = agentruntime.DeliveryProfileOf(runtime, 0)
+				return result, nil
+			}
+			profile, err := adapter().PeerSessionDelivery(ctx, params.ConversationID, backendType)
+			if err != nil {
+				return remotewire.CapabilitiesResult{}, err
+			}
+			result.Delivery = profile
+			return result, nil
 		},
 		// 引擎探测一族的族闸门就是「这条连接已鉴权」——— 与桌面端其余入站方法同一道。
 		// agentred 那一侧 engine.* 另外要求账号已登录,那是它自己的端口说的话。

@@ -1,6 +1,7 @@
 package peerstream
 
 import (
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 )
 
@@ -47,9 +48,10 @@ func (s *Publisher) PublishRunResultDone(sessionID int64, frame wire.RunResultDo
 }
 
 // PublishAutonomousTurnStarted 发一条 runtime.autonomousTurn.started:后端自己续起了一轮。
-func (s *Publisher) PublishAutonomousTurnStarted(sessionID int64, trigger string) {
+// queued 是它回应的排队消息(见 agentruntime.AutonomousTurn.Queued),对端据此清掉排队清单。
+func (s *Publisher) PublishAutonomousTurnStarted(sessionID int64, trigger string, queued []agentruntime.ConsumedSteer) {
 	s.publishBoundary(sessionID, func(conversationID string) (string, any) {
-		return wire.NotifyAutonomousTurnStarted, wire.AutonomousTurnStartedFrame{ConversationID: conversationID, Trigger: trigger}
+		return wire.NotifyAutonomousTurnStarted, wire.AutonomousTurnStartedFrame{ConversationID: conversationID, Trigger: trigger, Queued: queued}
 	})
 }
 

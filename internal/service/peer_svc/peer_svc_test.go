@@ -250,9 +250,10 @@ func TestPeerSvc_GivenAttachedRemoteSession_WhenSteer_ThenMessageLandsOnPeer(t *
 	}})
 	svc, _ := newTestSvc(t, url)
 
-	require.NoError(t, svc.Steer(context.Background(), peer_svc.SteerRequest{
+	_, err := svc.Steer(context.Background(), peer_svc.SteerRequest{
 		Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), Text: "接着干",
-	}))
+	})
+	require.NoError(t, err)
 	assert.Equal(t, convID(7), got.ConversationID)
 	assert.Equal(t, "接着干", got.Text)
 }
@@ -332,7 +333,8 @@ func TestPeerSvc_GivenTwoAttachedSessions_WhenLastDetach_ThenConnectionClosed(t 
 	// 第一枚 detach 后仍有另一条会话在接入：连接不关（无法直接观测连接存活，
 	// 用还能发起一次 Steer 证明连接仍在用）。
 	require.NoError(t, svc.Detach(context.Background(), "sha256:peer-desktop", convID(7)))
-	require.NoError(t, svc.Steer(context.Background(), peer_svc.SteerRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(8), Text: "还在"}),
+	_, err = svc.Steer(context.Background(), peer_svc.SteerRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(8), Text: "还在"})
+	require.NoError(t, err,
 		"steer on the remaining attached session must still work after the other detaches")
 
 	// 最后一枚 detach：连接关闭。Steer 应失败（连接没了）。

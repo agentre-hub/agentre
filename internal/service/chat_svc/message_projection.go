@@ -57,7 +57,10 @@ func toChatMessage(m *chat_entity.Message) (ChatMessage, error) {
 	if err != nil {
 		return ChatMessage{}, err
 	}
-	source := peerMessageSourceOf(m)
+	var source transcript.UserSource
+	if m.Role == "user" {
+		source = transcript.UserMessageSource(m.BlocksJSON)
+	}
 	out := ChatMessage{
 		ID:                  m.ID,
 		SessionID:           m.SessionID,
@@ -78,24 +81,36 @@ func toChatMessage(m *chat_entity.Message) (ChatMessage, error) {
 		Createtime:          m.Createtime,
 		SourceDevice:        source.Device,
 		SourceDeviceName:    source.Name,
-		CardAnswer:          userCardAnswerOf(m),
+		Note:                source.Note,
+		CardAnswer:          source.CardAnswer,
 		Blocks:              ProjectBlocks(bs),
 		// 仓储只在补过正文的消息上写 BlocksJSON(ListMeta 留空串,FillBlocks 至少写
 		// "[]"),空串因此就是「这条消息的正文还没取」。前端据此决定渲不渲染这一行。
 		BlocksLoaded: m.BlocksJSON != "",
 		Version:      m.Updatetime,
 	}
-	if origin := userOriginOf(m); origin != nil {
-		attachUserOriginToBlocks(out.Blocks, origin)
+	if m.Role == "user" {
+		out.Blocks = oneUserText(out.Blocks)
 	}
+	attachUserOriginToBlocks(out.Blocks, source.Origin)
 	return out, nil
 }
 
-func userCardAnswerOf(m *chat_entity.Message) *agentruntime.CardAnswer {
-	if m == nil || m.Role != "user" {
-		return nil
+// oneUserText 把一条用户消息的几段文字并成一段:界面的编辑、复制都只认一段。几段来自开口之前陆续
+// 送到、属于同一次提问的几条(见 joinOpening)。
+func oneUserText(in []ChatBlock) []ChatBlock {
+	out, first := make([]ChatBlock, 0, len(in)), -1
+	for _, b := range in {
+		if b.Type == ChatBlockTypeText && first >= 0 {
+			out[first].Text += "\n\n" + b.Text
+			continue
+		}
+		if b.Type == ChatBlockTypeText {
+			first = len(out)
+		}
+		out = append(out, b)
 	}
-	return transcript.UserMessageCardAnswer(m.BlocksJSON)
+	return out
 }
 
 func toolUseToChatBlock(id, name string, input map[string]any) ChatBlock {

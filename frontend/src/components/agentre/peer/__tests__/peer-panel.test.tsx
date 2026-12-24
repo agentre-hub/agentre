@@ -7,6 +7,9 @@ vi.mock("../../../../../wailsjs/go/app/App", () => ({
   PeerAttach: vi.fn(),
   PeerPull: vi.fn(),
   PeerSteer: vi.fn(),
+  PeerChangeSteerMode: vi.fn(),
+  PeerCancelSteer: vi.fn(),
+  PeerCapabilities: vi.fn(),
   PeerRun: vi.fn(),
   PeerSubmitAnswer: vi.fn(),
   PeerSubmitToolPermission: vi.fn(),
@@ -38,6 +41,9 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
 import {
   OpenPath,
   PeerAttach,
+  PeerCancelSteer,
+  PeerCapabilities,
+  PeerChangeSteerMode,
   PeerPull,
   PeerRun,
   PeerSteer,
@@ -50,6 +56,8 @@ import {
   peerKeyOf,
   usePeerSessionsStore,
 } from "../../../../stores/peer-session-store";
+import { useQueuedMessagesStore } from "../../../../stores/queued-messages-store";
+import { toCapabilities } from "../../capability/types";
 import {
   createPeerTranscript,
   reducePeerEvent,
@@ -69,6 +77,20 @@ const mockPull = PeerPull as unknown as ReturnType<typeof vi.fn>;
 const mockDetach = PeerDetach as unknown as ReturnType<typeof vi.fn>;
 const mockRun = PeerRun as unknown as ReturnType<typeof vi.fn>;
 const mockSteer = PeerSteer as unknown as ReturnType<typeof vi.fn>;
+const mockChange = PeerChangeSteerMode as unknown as ReturnType<typeof vi.fn>;
+const mockCancel = PeerCancelSteer as unknown as ReturnType<typeof vi.fn>;
+
+// 对端那条会话跑在 Claude 上时答的能力。
+const claude = {
+  capabilities: ["image_input", "steer", "cancel_steer"],
+  delivery: {
+    modes: ["insert", "after_turn", "now"],
+    nowKeepsCommands: true,
+    withdrawInserted: true,
+    receipts: true,
+    imagesMidTurn: true,
+  },
+};
 
 // readySession 造一条「已接入」的 Peer Tab 会话,lifecycleState 由用例点名 ——
 // 它正是「这条会话此刻在不在跑」,也正是发送走 run 还是 steer 的判据。
@@ -87,6 +109,8 @@ function readySession(
         deviceName: "MacBook Pro",
         status: "ready",
         lifecycleState,
+        backendType: "claudecode",
+        caps: toCapabilities(claude, null),
         highWater: 0,
         sending: false,
         transcript,
@@ -187,7 +211,11 @@ const SEND_CASE_TIMEOUT = 20000;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  (PeerCapabilities as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+    claude,
+  );
   usePeerSessionsStore.setState({ sessions: {} });
+  useQueuedMessagesStore.getState().__reset();
 });
 
 describe("PeerPanel", () => {
@@ -483,6 +511,8 @@ describe("PeerPanel", () => {
           deviceName: "MacBook Pro",
           status: "ready",
           lifecycleState: "idle",
+          backendType: "",
+          caps: null,
           highWater: 0,
           sending: false,
           transcript,
@@ -532,21 +562,38 @@ describe("PeerPanel", () => {
   );
 
   it(
-    "会话正在跑时发送:插进当前这一轮(steer),不另起一轮",
+    "会话正在跑时发送:文字连图片按引擎默认的方式插进这一轮,进入排队条",
     async () => {
-      mockSteer.mockResolvedValue(undefined);
+      mockSteer.mockResolvedValue({
+        queuedId: "q-1",
+        mode: "insert",
+        state: "waiting_step",
+        cancellable: true,
+        canSendNow: true,
+      });
       readySession("running");
-      renderPanel();
+      const { container } = renderPanel();
 
+      await screen.findByRole("textbox");
+      await userEvent.upload(
+        container.querySelector<HTMLInputElement>('input[type="file"]')!,
+        new File([new Uint8Array([1, 2, 3])], "shot.png", {
+          type: "image/png",
+        }),
+      );
       await send("插一句");
 
-      await waitFor(() => {
-        expect(mockSteer).toHaveBeenCalledWith(
-          expect.objectContaining({
-            conversationId: conv(7),
-            text: "插一句",
-          }),
-        );
+      const bar = await screen.findByRole("region", {
+        name: "Queued messages",
+      });
+      expect(within(bar).getByText("插一句")).toBeTruthy();
+      expect(within(bar).getByLabelText("1 image")).toBeTruthy();
+      await within(bar).findByRole("button", { name: "Insert now" });
+      expect(mockSteer).toHaveBeenCalledWith({
+        fingerprint: "sha256:peer-desktop",
+        conversationId: conv(7),
+        text: "插一句",
+        images: [{ name: "shot.png", dataUrl: expect.any(String) }],
       });
       expect(mockRun).not.toHaveBeenCalled();
     },
@@ -591,4 +638,203 @@ describe("PeerPanel", () => {
     },
     SEND_CASE_TIMEOUT,
   );
+
+  it(
+    "Given 发出去时那一轮刚好正常结束, Then 照常起新一轮,排队条不留它",
+    async () => {
+      mockSteer.mockRejectedValue(
+        new Error("No in-flight conversation to enqueue into"),
+      );
+      mockRun.mockResolvedValue({ conversationId: conv(7) });
+      readySession("running");
+      renderPanel();
+
+      await send("插一句");
+
+      await waitFor(() =>
+        expect(mockRun).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "插一句" }),
+        ),
+      );
+      expect(
+        screen.queryByRole("region", { name: "Queued messages" }),
+      ).toBeNull();
+      expect(screen.queryByTestId("peer-notice")).toBeNull();
+    },
+    SEND_CASE_TIMEOUT,
+  );
+
+  it(
+    "Given 插话被对端拒绝, Then 说出原因,文字接在输入框里",
+    async () => {
+      mockSteer.mockRejectedValue(
+        new Error("relay: Agentre App is not running on the target desktop"),
+      );
+      readySession("running");
+      renderPanel();
+
+      await send("插一句");
+
+      expect((await screen.findByTestId("peer-notice")).textContent).toContain(
+        "Agentre is not running on that computer",
+      );
+      expect(screen.getByRole("textbox")).toHaveTextContent("插一句");
+      expect(
+        screen.queryByRole("region", { name: "Queued messages" }),
+      ).toBeNull();
+    },
+    SEND_CASE_TIMEOUT,
+  );
+
+  it("Given 对端的引擎不收图片, Then 输入框没有添加图片的入口", async () => {
+    const key = readySession("running");
+    usePeerSessionsStore.setState((state) => ({
+      sessions: {
+        [key]: {
+          ...state.sessions[key],
+          caps: toCapabilities({ ...claude, capabilities: ["steer"] }, null),
+        },
+      },
+    }));
+    const { container } = renderPanel();
+    await screen.findByRole("textbox");
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  // ── 排队条:与本机会话同一套动作 ───────────────────────────────────────────
+
+  describe("排队条", () => {
+    const address = {
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+    };
+    const queueUp = (...texts: string[]) => {
+      const key = readySession("running");
+      texts.forEach((text, i) =>
+        useQueuedMessagesStore.getState().append(key, {
+          id: `q-${i + 1}`,
+          text,
+          mode: "insert",
+          state: "waiting_step",
+          cancellable: true,
+          canSendNow: true,
+          canSwitchMode: true,
+          nowKeepsCommands: true,
+        }),
+      );
+      return key;
+    };
+    const button = (name: string | RegExp) =>
+      screen.findByRole("button", { name });
+
+    it("Given 一条排着的插话, When 点送达方式再点立即, Then 两次都带着它的编号问对端,显示按应答变", async () => {
+      queueUp("对一下间距");
+      mockChange.mockResolvedValueOnce({
+        queuedId: "q-1",
+        mode: "after_turn",
+        state: "after_turn",
+        cancellable: true,
+        canSendNow: true,
+      });
+      renderPanel();
+
+      await userEvent.click(await button(/^Inserted after the current step/));
+      expect(mockChange).toHaveBeenLastCalledWith({
+        ...address,
+        queuedId: "q-1",
+        mode: "after_turn",
+      });
+      await button(/^Sent after it finishes/);
+
+      mockChange.mockResolvedValueOnce({ queuedId: "q-1", mode: "now" });
+      await userEvent.click(await button("Insert now"));
+      expect(mockChange).toHaveBeenLastCalledWith({
+        ...address,
+        queuedId: "q-1",
+        mode: "now",
+      });
+    });
+
+    it("Given 一条排着的插话, When 撤回, Then 对端确认之后文字回到输入框", async () => {
+      queueUp("对一下间距");
+      mockCancel.mockResolvedValue({ removed: ["q-1"] });
+      renderPanel();
+
+      await userEvent.click(await button("Move back to input"));
+
+      expect(mockCancel).toHaveBeenCalledWith({ ...address, queuedId: "q-1" });
+      await waitFor(() =>
+        expect(screen.getByRole("textbox")).toHaveTextContent("对一下间距"),
+      );
+      expect(
+        screen.queryByRole("region", { name: "Queued messages" }),
+      ).toBeNull();
+    });
+
+    it("Given 撤回时已被 AI 读走, Then 不报错,也不把文字放回输入框", async () => {
+      queueUp("对一下间距");
+      mockCancel.mockRejectedValue(
+        new Error("Queued message is already processed or does not exist"),
+      );
+      renderPanel();
+
+      await userEvent.click(await button("Move back to input"));
+
+      await screen.findByRole("img", {
+        name: "Already sent, can't be withdrawn",
+      });
+      expect(screen.queryByTestId("peer-notice")).toBeNull();
+      expect(screen.getByRole("textbox")).toHaveTextContent(/^$/);
+    });
+
+    it("Given 撤回没送到对端, Then 说出来,那一条还能再操作", async () => {
+      queueUp("对一下间距");
+      mockCancel.mockRejectedValue(new Error("relay: upstream timed out"));
+      renderPanel();
+
+      await userEvent.click(await button("Move back to input"));
+
+      expect((await screen.findByTestId("peer-notice")).textContent).toContain(
+        "Failed to cancel queued message",
+      );
+      expect(await button("Move back to input")).toBeEnabled();
+    });
+
+    it("Given 排着两条, When 删除一条再清空, Then 只带那一条的编号,清空不带编号", async () => {
+      queueUp("one", "two");
+      mockCancel.mockResolvedValueOnce({ removed: ["q-1"] });
+      mockCancel.mockResolvedValueOnce({ removed: ["q-2"] });
+      renderPanel();
+
+      await userEvent.click(
+        (
+          await screen.findAllByRole("button", {
+            name: "Delete this queued message",
+          })
+        )[0],
+      );
+      await waitFor(() => expect(screen.queryByText("one")).toBeNull());
+      await userEvent.click(await button("Clear queued messages"));
+      await waitFor(() => expect(screen.queryByText("two")).toBeNull());
+      expect(mockCancel.mock.calls.map(([req]) => req)).toEqual([
+        { ...address, queuedId: "q-1" },
+        { ...address, queuedId: "" },
+      ]);
+    });
+
+    it("Given 一轮被停止时有没送达的, When 恢复为草稿, Then 先在对端撤掉,再回到输入框", async () => {
+      const key = queueUp("one", "two");
+      useQueuedMessagesStore.getState().settleTurn(key, false);
+      mockCancel.mockResolvedValue({ removed: [] });
+      renderPanel();
+
+      await userEvent.click(await button("Restore as draft"));
+
+      await waitFor(() =>
+        expect(screen.getByRole("textbox")).toHaveTextContent(/one.*two/),
+      );
+      expect(mockCancel).toHaveBeenCalledTimes(2);
+      expect(useQueuedMessagesStore.getState().droppedBySession.size).toBe(0);
+    });
+  });
 });

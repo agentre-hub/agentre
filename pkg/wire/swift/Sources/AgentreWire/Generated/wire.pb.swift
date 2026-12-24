@@ -2945,6 +2945,11 @@ public nonisolated struct Agentre_Wire_RuntimeCapabilitiesRequest: Sendable {
 
   public var backendType: String = String()
 
+  /// conversation_id 非空时 RuntimeCapabilitiesResponse.delivery 按这条会话答：同一个后端在不同
+  /// 会话上可以不同（Claude 看那条会话的 CLI 版本）。空，或执行端此刻不认识这条会话，按这个
+  /// 后端通常的情况答。
+  public var conversationID: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3000,11 +3005,48 @@ public nonisolated struct Agentre_Wire_RuntimeCapabilitiesResponse: Sendable {
   /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
   public mutating func clearPermissionMode() {self._permissionMode = nil}
 
+  public var delivery: Agentre_Wire_DeliveryProfile {
+    get {_delivery ?? Agentre_Wire_DeliveryProfile()}
+    set {_delivery = newValue}
+  }
+  /// Returns true if `delivery` has been explicitly set.
+  public var hasDelivery: Bool {self._delivery != nil}
+  /// Clears the value of `delivery`. Subsequent reads from it will return its default value.
+  public mutating func clearDelivery() {self._delivery = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _permissionMode: Agentre_Wire_PermissionModeMeta? = nil
+  fileprivate var _delivery: Agentre_Wire_DeliveryProfile? = nil
+}
+
+/// DeliveryProfile 是运行中发的消息能用哪些送达方式、各自到什么程度。
+public nonisolated struct Agentre_Wire_DeliveryProfile: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// 支持的送达方式，取值见 RuntimeSteerRequest.mode；空 = 运行中发不了消息。没点名方式时用的
+  /// 那一种：有 "insert" 用它，否则 "after_turn"。
+  public var modes: [String] = []
+
+  /// "now" 不会中止正在跑的命令。
+  public var nowKeepsCommands: Bool = false
+
+  /// 插进当前轮、还没被读到的消息撤得回来。
+  public var withdrawInserted: Bool = false
+
+  /// 插进当前轮的消息，引擎会报告 AI 读到了哪一条。
+  public var receipts: Bool = false
+
+  /// 图片可以插进当前轮。
+  public var imagesMidTurn: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Agentre_Wire_RuntimeSteerRequest: Sendable {
@@ -3030,6 +3072,19 @@ public nonisolated struct Agentre_Wire_RuntimeSteerRequest: Sendable {
   /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
   public mutating func clearCardAnswer() {self._cardAnswer = nil}
 
+  /// 这条消息的附件，与 RuntimeRunRequest.user_blocks 同一套约定（里面可以含着与 text 同字的
+  /// 文本块）；可以只有附件没有 text。
+  public var userBlocks: [Agentre_Wire_StoredBlock] = []
+
+  /// 送达方式："insert" 插入当前轮 | "after_turn" 完成后发送 | "now" 立即。空 = 执行端按这条会话
+  /// 的能力选。支持哪些见 DeliveryProfile；点名了不支持的方式答 CodeRuntimeUnsupported。
+  public var mode: String = String()
+
+  /// true = 不是新消息，而是把已经排着的 queued_id 改成 mode，其余内容字段不看。queued_id 必须是
+  /// RuntimeSteerResponse 交回的那个号。已经读走、撤回或不认识的编号答 CodeRuntimeSteerNotFound，
+  /// 那一条此刻改不成这种方式答 CodeRuntimeUnsupported；失败时它保持原样。消息的来源不因此改变。
+  public var changeMode: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3039,7 +3094,7 @@ public nonisolated struct Agentre_Wire_RuntimeSteerRequest: Sendable {
 
 /// RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
 /// 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
-/// cancellable 说的是这条链路上撤不撤得掉。
+/// 其余几格是引擎对这一条的回执,改送达方式时交回的是它的新回执。
 ///
 /// 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
 /// 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
@@ -3051,7 +3106,17 @@ public nonisolated struct Agentre_Wire_RuntimeSteerResponse: Sendable {
 
   public var queuedID: String = String()
 
+  /// 这一条此刻撤不撤得回来。
   public var cancellable: Bool = false
+
+  /// 实际采用的送达方式，可能与请求的不同，取值同 RuntimeSteerRequest.mode。
+  public var mode: String = String()
+
+  /// "waiting_step" 等当前步骤结束 | "after_turn" 等这一轮结束 | "sent" 已交给引擎、还没有回执。
+  public var state: String = String()
+
+  /// 这一条此刻能不能改成 "now"。
+  public var canSendNow: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5950,6 +6015,9 @@ public nonisolated struct Agentre_Wire_UserMessage: Sendable {
   /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
   public mutating func clearCardAnswer() {self._cardAnswer = nil}
 
+  /// 取值与含义见 ConsumedSteer.note；空 = 没有注记。
+  public var note: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6061,6 +6129,15 @@ public nonisolated struct Agentre_Wire_RunResultDoneNotification: @unchecked Sen
     set {_uniqueStorage()._tokensPerSec = newValue}
   }
 
+  /// The turn was stopped only to deliver a queued message at once (mode "now").
+  /// It is not a failure, so the stop error fields stay empty, but the turn was
+  /// cut short: whatever it left running should be drawn as interrupted. The
+  /// executing daemon itself sends the message as the next turn.
+  public var preempted: Bool {
+    get {_storage._preempted}
+    set {_uniqueStorage()._preempted = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6084,6 +6161,12 @@ public nonisolated struct Agentre_Wire_AutonomousTurnStartedNotification: Sendab
   public var trigger: String = String()
 
   public var turnToken: UInt64 = 0
+
+  /// The queued messages this turn answers, in order: the engine opened it for
+  /// them, or the daemon is replaying them. A consumer clears them from its queue
+  /// by queued_id. Same shape as in SteerConsumed; their durable form is the user
+  /// rows at the head of the turn. Empty = the turn answers no queued message.
+  public var queued: [Agentre_Wire_ConsumedSteer] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6190,6 +6273,16 @@ public nonisolated struct Agentre_Wire_ConsumedSteer: Sendable {
   /// Clears the value of `cardAnswer`. Subsequent reads from it will return its default value.
   public mutating func clearCardAnswer() {self._cardAnswer = nil}
 
+  /// 消息里的图片，按原顺序；只有图片时 text 为空。
+  ///
+  /// 一帧里的图片合起来超过 wirelimits.MaxAttachmentBytes 时，超出的那些 source 两格留空
+  /// （载荷超限拆掉的是整条连接）：说得出这里有几张图，图本身随这条消息的持久帧到达。
+  public var images: [Agentre_Wire_ImageBlock] = []
+
+  /// 这条消息是在什么情况下写进转录的："unconfirmed" 引擎不给回执，轮次正常结束时按已送达写入 |
+  /// "sent_before_stop" 停止或出错之前已送出、撤不回来，AI 之后可能会看到。空 = 引擎确认读取。
+  public var note: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6287,6 +6380,9 @@ public nonisolated struct Agentre_Wire_UserAskRequest: Sendable {
   public init() {}
 }
 
+/// expired: nobody answered and nobody can any more: the engine withdrew the
+/// question, or its turn is over. Peers that do not know the field read a
+/// question answered with nothing.
 public nonisolated struct Agentre_Wire_UserAskResolved: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6299,6 +6395,8 @@ public nonisolated struct Agentre_Wire_UserAskResolved: Sendable {
   public var answers: [Agentre_Wire_AskAnswer] = []
 
   public var skipped: Bool = false
+
+  public var expired: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6323,6 +6421,7 @@ public nonisolated struct Agentre_Wire_ToolPermissionRequest: Sendable {
   public init() {}
 }
 
+/// expired: same as UserAskResolved.expired; allowed is then false.
 public nonisolated struct Agentre_Wire_ToolPermissionResolved: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6335,6 +6434,8 @@ public nonisolated struct Agentre_Wire_ToolPermissionResolved: Sendable {
   public var alwaysAllow: Bool = false
 
   public var denyReason: String = String()
+
+  public var expired: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6947,6 +7048,13 @@ public nonisolated struct Agentre_Wire_BlobSource: Sendable {
 /// Both source slots empty is legal-but-broken data: no image can be drawn, yet the
 /// event is still emitted so the consumer can say "there is an image here I cannot
 /// fetch" instead of silently losing a piece of the transcript.
+///
+/// The remaining fields matter only for a user message without text. Such a
+/// message has no UserMessage frame, so its first image frame carries what that
+/// frame would have: starts_message marks where the message begins (otherwise the
+/// image would be read as an attachment of the message before it), and the rest
+/// is that message's submitter and note. They stay unset on every other image,
+/// including those inside ConsumedSteer.
 public nonisolated struct Agentre_Wire_ImageBlock: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6962,6 +7070,14 @@ public nonisolated struct Agentre_Wire_ImageBlock: Sendable {
   public var hasSource: Bool {self._source != nil}
   /// Clears the value of `source`. Subsequent reads from it will return its default value.
   public mutating func clearSource() {self._source = nil}
+
+  public var startsMessage: Bool = false
+
+  public var sourceDevice: String = String()
+
+  public var sourceDeviceName: String = String()
+
+  public var note: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -15366,7 +15482,7 @@ nonisolated extension Agentre_Wire_Empty: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Agentre_Wire_RuntimeCapabilitiesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeCapabilitiesRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}backend_type\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}backend_type\0\u{3}conversation_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15375,6 +15491,7 @@ nonisolated extension Agentre_Wire_RuntimeCapabilitiesRequest: SwiftProtobuf.Mes
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.backendType) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
       default: break
       }
     }
@@ -15384,11 +15501,15 @@ nonisolated extension Agentre_Wire_RuntimeCapabilitiesRequest: SwiftProtobuf.Mes
     if !self.backendType.isEmpty {
       try visitor.visitSingularStringField(value: self.backendType, fieldNumber: 1)
     }
+    if !self.conversationID.isEmpty {
+      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_RuntimeCapabilitiesRequest, rhs: Agentre_Wire_RuntimeCapabilitiesRequest) -> Bool {
     if lhs.backendType != rhs.backendType {return false}
+    if lhs.conversationID != rhs.conversationID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -15481,7 +15602,7 @@ nonisolated extension Agentre_Wire_PermissionModeMeta: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_RuntimeCapabilitiesResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeCapabilitiesResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}capabilities\0\u{3}permission_mode\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}capabilities\0\u{3}permission_mode\0\u{1}delivery\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15491,6 +15612,7 @@ nonisolated extension Agentre_Wire_RuntimeCapabilitiesResponse: SwiftProtobuf.Me
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.capabilities) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._permissionMode) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._delivery) }()
       default: break
       }
     }
@@ -15507,12 +15629,66 @@ nonisolated extension Agentre_Wire_RuntimeCapabilitiesResponse: SwiftProtobuf.Me
     try { if let v = self._permissionMode {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._delivery {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_RuntimeCapabilitiesResponse, rhs: Agentre_Wire_RuntimeCapabilitiesResponse) -> Bool {
     if lhs.capabilities != rhs.capabilities {return false}
     if lhs._permissionMode != rhs._permissionMode {return false}
+    if lhs._delivery != rhs._delivery {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_DeliveryProfile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeliveryProfile"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}modes\0\u{3}now_keeps_commands\0\u{3}withdraw_inserted\0\u{1}receipts\0\u{3}images_mid_turn\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.modes) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.nowKeepsCommands) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.withdrawInserted) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.receipts) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.imagesMidTurn) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.modes.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.modes, fieldNumber: 1)
+    }
+    if self.nowKeepsCommands != false {
+      try visitor.visitSingularBoolField(value: self.nowKeepsCommands, fieldNumber: 2)
+    }
+    if self.withdrawInserted != false {
+      try visitor.visitSingularBoolField(value: self.withdrawInserted, fieldNumber: 3)
+    }
+    if self.receipts != false {
+      try visitor.visitSingularBoolField(value: self.receipts, fieldNumber: 4)
+    }
+    if self.imagesMidTurn != false {
+      try visitor.visitSingularBoolField(value: self.imagesMidTurn, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_DeliveryProfile, rhs: Agentre_Wire_DeliveryProfile) -> Bool {
+    if lhs.modes != rhs.modes {return false}
+    if lhs.nowKeepsCommands != rhs.nowKeepsCommands {return false}
+    if lhs.withdrawInserted != rhs.withdrawInserted {return false}
+    if lhs.receipts != rhs.receipts {return false}
+    if lhs.imagesMidTurn != rhs.imagesMidTurn {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -15520,7 +15696,7 @@ nonisolated extension Agentre_Wire_RuntimeCapabilitiesResponse: SwiftProtobuf.Me
 
 nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeSteerRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}queued_id\0\u{1}text\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}queued_id\0\u{1}text\0\u{3}card_answer\0\u{3}user_blocks\0\u{1}mode\0\u{3}change_mode\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15533,6 +15709,9 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
       case 3: try { try decoder.decodeSingularStringField(value: &self.queuedID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._cardAnswer) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.userBlocks) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.mode) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.changeMode) }()
       default: break
       }
     }
@@ -15558,6 +15737,15 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
     try { if let v = self._cardAnswer {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    if !self.userBlocks.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.userBlocks, fieldNumber: 6)
+    }
+    if !self.mode.isEmpty {
+      try visitor.visitSingularStringField(value: self.mode, fieldNumber: 7)
+    }
+    if self.changeMode != false {
+      try visitor.visitSingularBoolField(value: self.changeMode, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -15567,6 +15755,9 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
     if lhs.queuedID != rhs.queuedID {return false}
     if lhs.text != rhs.text {return false}
     if lhs._cardAnswer != rhs._cardAnswer {return false}
+    if lhs.userBlocks != rhs.userBlocks {return false}
+    if lhs.mode != rhs.mode {return false}
+    if lhs.changeMode != rhs.changeMode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -15574,7 +15765,7 @@ nonisolated extension Agentre_Wire_RuntimeSteerRequest: SwiftProtobuf.Message, S
 
 nonisolated extension Agentre_Wire_RuntimeSteerResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeSteerResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}queued_id\0\u{1}cancellable\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}queued_id\0\u{1}cancellable\0\u{1}mode\0\u{1}state\0\u{3}can_send_now\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15584,6 +15775,9 @@ nonisolated extension Agentre_Wire_RuntimeSteerResponse: SwiftProtobuf.Message, 
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.queuedID) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.cancellable) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.mode) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.state) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.canSendNow) }()
       default: break
       }
     }
@@ -15596,12 +15790,24 @@ nonisolated extension Agentre_Wire_RuntimeSteerResponse: SwiftProtobuf.Message, 
     if self.cancellable != false {
       try visitor.visitSingularBoolField(value: self.cancellable, fieldNumber: 2)
     }
+    if !self.mode.isEmpty {
+      try visitor.visitSingularStringField(value: self.mode, fieldNumber: 3)
+    }
+    if !self.state.isEmpty {
+      try visitor.visitSingularStringField(value: self.state, fieldNumber: 4)
+    }
+    if self.canSendNow != false {
+      try visitor.visitSingularBoolField(value: self.canSendNow, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_RuntimeSteerResponse, rhs: Agentre_Wire_RuntimeSteerResponse) -> Bool {
     if lhs.queuedID != rhs.queuedID {return false}
     if lhs.cancellable != rhs.cancellable {return false}
+    if lhs.mode != rhs.mode {return false}
+    if lhs.state != rhs.state {return false}
+    if lhs.canSendNow != rhs.canSendNow {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21557,7 +21763,7 @@ nonisolated extension Agentre_Wire_ErrorEvent: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{3}source_device\0\u{3}source_device_name\0\u{1}origin\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}text\0\u{3}source_device\0\u{3}source_device_name\0\u{1}origin\0\u{3}card_answer\0\u{1}note\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21570,6 +21776,7 @@ nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProt
       case 3: try { try decoder.decodeSingularStringField(value: &self.sourceDeviceName) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._origin) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._cardAnswer) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.note) }()
       default: break
       }
     }
@@ -21595,6 +21802,9 @@ nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._cardAnswer {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -21604,6 +21814,7 @@ nonisolated extension Agentre_Wire_UserMessage: SwiftProtobuf.Message, SwiftProt
     if lhs.sourceDeviceName != rhs.sourceDeviceName {return false}
     if lhs._origin != rhs._origin {return false}
     if lhs._cardAnswer != rhs._cardAnswer {return false}
+    if lhs.note != rhs.note {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21666,7 +21877,7 @@ nonisolated extension Agentre_Wire_Usage: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RunResultDoneNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}seq\0\u{3}provider_session_id\0\u{1}usage\0\u{3}user_anchor\0\u{1}model\0\u{3}context_window\0\u{3}turn_token\0\u{3}stop_error_message\0\u{3}stop_error_code\0\u{3}duration_ms\0\u{3}first_token_ms\0\u{3}tokens_per_sec\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}seq\0\u{3}provider_session_id\0\u{1}usage\0\u{3}user_anchor\0\u{1}model\0\u{3}context_window\0\u{3}turn_token\0\u{3}stop_error_message\0\u{3}stop_error_code\0\u{3}duration_ms\0\u{3}first_token_ms\0\u{3}tokens_per_sec\0\u{1}preempted\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -21682,6 +21893,7 @@ nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Mess
     var _durationMs: Int32 = 0
     var _firstTokenMs: Int32 = 0
     var _tokensPerSec: Double = 0
+    var _preempted: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -21705,6 +21917,7 @@ nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Mess
       _durationMs = source._durationMs
       _firstTokenMs = source._firstTokenMs
       _tokensPerSec = source._tokensPerSec
+      _preempted = source._preempted
     }
   }
 
@@ -21736,6 +21949,7 @@ nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Mess
         case 11: try { try decoder.decodeSingularInt32Field(value: &_storage._durationMs) }()
         case 12: try { try decoder.decodeSingularInt32Field(value: &_storage._firstTokenMs) }()
         case 13: try { try decoder.decodeSingularDoubleField(value: &_storage._tokensPerSec) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._preempted) }()
         default: break
         }
       }
@@ -21787,6 +22001,9 @@ nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Mess
       if _storage._tokensPerSec.bitPattern != 0 {
         try visitor.visitSingularDoubleField(value: _storage._tokensPerSec, fieldNumber: 13)
       }
+      if _storage._preempted != false {
+        try visitor.visitSingularBoolField(value: _storage._preempted, fieldNumber: 14)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -21809,6 +22026,7 @@ nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Mess
         if _storage._durationMs != rhs_storage._durationMs {return false}
         if _storage._firstTokenMs != rhs_storage._firstTokenMs {return false}
         if _storage._tokensPerSec != rhs_storage._tokensPerSec {return false}
+        if _storage._preempted != rhs_storage._preempted {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -21820,7 +22038,7 @@ nonisolated extension Agentre_Wire_RunResultDoneNotification: SwiftProtobuf.Mess
 
 nonisolated extension Agentre_Wire_AutonomousTurnStartedNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AutonomousTurnStartedNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}seq\0\u{1}trigger\0\u{3}turn_token\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{1}seq\0\u{1}trigger\0\u{3}turn_token\0\u{1}queued\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21832,6 +22050,7 @@ nonisolated extension Agentre_Wire_AutonomousTurnStartedNotification: SwiftProto
       case 2: try { try decoder.decodeSingularInt64Field(value: &self.seq) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.trigger) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.turnToken) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.queued) }()
       default: break
       }
     }
@@ -21850,6 +22069,9 @@ nonisolated extension Agentre_Wire_AutonomousTurnStartedNotification: SwiftProto
     if self.turnToken != 0 {
       try visitor.visitSingularUInt64Field(value: self.turnToken, fieldNumber: 4)
     }
+    if !self.queued.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.queued, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -21858,6 +22080,7 @@ nonisolated extension Agentre_Wire_AutonomousTurnStartedNotification: SwiftProto
     if lhs.seq != rhs.seq {return false}
     if lhs.trigger != rhs.trigger {return false}
     if lhs.turnToken != rhs.turnToken {return false}
+    if lhs.queued != rhs.queued {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22020,7 +22243,7 @@ nonisolated extension Agentre_Wire_ToolResult: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ConsumedSteer"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}queued_id\0\u{1}text\0\u{3}source_peer\0\u{3}source_name\0\u{3}card_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}queued_id\0\u{1}text\0\u{3}source_peer\0\u{3}source_name\0\u{3}card_answer\0\u{1}images\0\u{1}note\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22033,6 +22256,8 @@ nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftPr
       case 3: try { try decoder.decodeSingularStringField(value: &self.sourcePeer) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.sourceName) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._cardAnswer) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.images) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.note) }()
       default: break
       }
     }
@@ -22058,6 +22283,12 @@ nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._cardAnswer {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    if !self.images.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.images, fieldNumber: 6)
+    }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22067,6 +22298,8 @@ nonisolated extension Agentre_Wire_ConsumedSteer: SwiftProtobuf.Message, SwiftPr
     if lhs.sourcePeer != rhs.sourcePeer {return false}
     if lhs.sourceName != rhs.sourceName {return false}
     if lhs._cardAnswer != rhs._cardAnswer {return false}
+    if lhs.images != rhs.images {return false}
+    if lhs.note != rhs.note {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22294,7 +22527,7 @@ nonisolated extension Agentre_Wire_UserAskRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Agentre_Wire_UserAskResolved: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserAskResolved"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{3}parent_tool_call_id\0\u{1}answers\0\u{1}skipped\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{3}parent_tool_call_id\0\u{1}answers\0\u{1}skipped\0\u{1}expired\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22306,6 +22539,7 @@ nonisolated extension Agentre_Wire_UserAskResolved: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeSingularStringField(value: &self.parentToolCallID) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.answers) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.skipped) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.expired) }()
       default: break
       }
     }
@@ -22324,6 +22558,9 @@ nonisolated extension Agentre_Wire_UserAskResolved: SwiftProtobuf.Message, Swift
     if self.skipped != false {
       try visitor.visitSingularBoolField(value: self.skipped, fieldNumber: 4)
     }
+    if self.expired != false {
+      try visitor.visitSingularBoolField(value: self.expired, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22332,6 +22569,7 @@ nonisolated extension Agentre_Wire_UserAskResolved: SwiftProtobuf.Message, Swift
     if lhs.parentToolCallID != rhs.parentToolCallID {return false}
     if lhs.answers != rhs.answers {return false}
     if lhs.skipped != rhs.skipped {return false}
+    if lhs.expired != rhs.expired {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -22384,7 +22622,7 @@ nonisolated extension Agentre_Wire_ToolPermissionRequest: SwiftProtobuf.Message,
 
 nonisolated extension Agentre_Wire_ToolPermissionResolved: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolPermissionResolved"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}allowed\0\u{3}always_allow\0\u{3}deny_reason\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}allowed\0\u{3}always_allow\0\u{3}deny_reason\0\u{1}expired\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -22396,6 +22634,7 @@ nonisolated extension Agentre_Wire_ToolPermissionResolved: SwiftProtobuf.Message
       case 2: try { try decoder.decodeSingularBoolField(value: &self.allowed) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.alwaysAllow) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.denyReason) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.expired) }()
       default: break
       }
     }
@@ -22414,6 +22653,9 @@ nonisolated extension Agentre_Wire_ToolPermissionResolved: SwiftProtobuf.Message
     if !self.denyReason.isEmpty {
       try visitor.visitSingularStringField(value: self.denyReason, fieldNumber: 4)
     }
+    if self.expired != false {
+      try visitor.visitSingularBoolField(value: self.expired, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -22422,6 +22664,7 @@ nonisolated extension Agentre_Wire_ToolPermissionResolved: SwiftProtobuf.Message
     if lhs.allowed != rhs.allowed {return false}
     if lhs.alwaysAllow != rhs.alwaysAllow {return false}
     if lhs.denyReason != rhs.denyReason {return false}
+    if lhs.expired != rhs.expired {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -23595,7 +23838,7 @@ nonisolated extension Agentre_Wire_BlobSource: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Agentre_Wire_ImageBlock: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ImageBlock"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}media_type\0\u{1}source\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}media_type\0\u{1}source\0\u{3}starts_message\0\u{3}source_device\0\u{3}source_device_name\0\u{1}note\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23605,6 +23848,10 @@ nonisolated extension Agentre_Wire_ImageBlock: SwiftProtobuf.Message, SwiftProto
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.mediaType) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._source) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.startsMessage) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.sourceDevice) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.sourceDeviceName) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.note) }()
       default: break
       }
     }
@@ -23621,12 +23868,28 @@ nonisolated extension Agentre_Wire_ImageBlock: SwiftProtobuf.Message, SwiftProto
     try { if let v = self._source {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     } }()
+    if self.startsMessage != false {
+      try visitor.visitSingularBoolField(value: self.startsMessage, fieldNumber: 3)
+    }
+    if !self.sourceDevice.isEmpty {
+      try visitor.visitSingularStringField(value: self.sourceDevice, fieldNumber: 4)
+    }
+    if !self.sourceDeviceName.isEmpty {
+      try visitor.visitSingularStringField(value: self.sourceDeviceName, fieldNumber: 5)
+    }
+    if !self.note.isEmpty {
+      try visitor.visitSingularStringField(value: self.note, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_ImageBlock, rhs: Agentre_Wire_ImageBlock) -> Bool {
     if lhs.mediaType != rhs.mediaType {return false}
     if lhs._source != rhs._source {return false}
+    if lhs.startsMessage != rhs.startsMessage {return false}
+    if lhs.sourceDevice != rhs.sourceDevice {return false}
+    if lhs.sourceDeviceName != rhs.sourceDeviceName {return false}
+    if lhs.note != rhs.note {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

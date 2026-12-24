@@ -246,7 +246,7 @@ func TestAccumulator_FinalCheckpoint(t *testing.T) {
 			acc.AddText(" answer")
 			final := acc.Finalize()
 			sub.Status = "canceled" // SettleInterruptedTurnCards 的写法:不经累加器
-			ask.Expired = true      // MarkUnansweredUserAsksExpired 同样
+			ask.Expired = true
 			final = append(final, cagoblocks.NoticeBlock{Level: "info", Text: "fallback"})
 
 			cp, err := acc.PrepareFinalCheckpoint("ignored", final)

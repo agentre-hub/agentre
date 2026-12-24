@@ -2,7 +2,6 @@ package chat_svc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -224,12 +223,26 @@ func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *eng
 // EnqueuePeerSession uses the existing steer queue; source metadata is carried
 // to the normal consumed-steer persistence path rather than creating a second
 // queue for remote peers.
+//
+// params.ChangeMode 时它不是一条新消息,而是给已经排着的一条改送达方式:那条消息的来源
+// 不变,谁改的都一样。
 func (s *chatSvc) EnqueuePeerSession(ctx context.Context, params wire.SteerParams, source PeerSessionSource) (*EnqueueResponse, error) {
 	sessionID, err := ResolvePeerConversation(ctx, params.ConversationID)
 	if err != nil {
 		return nil, err
 	}
-	return s.enqueue(ctx, &EnqueueRequest{SessionID: sessionID, Text: params.Text, CardAnswer: params.CardAnswer, peerSource: source.messageSource()})
+	if params.ChangeMode {
+		return s.ChangeQueuedMode(ctx, &ChangeQueuedModeRequest{SessionID: sessionID, QueuedID: params.QueuedID, Mode: params.Mode})
+	}
+	// 附件解不开就整条拒绝,理由同 RunPeerSession。
+	attachments, err := decodePeerUserBlocks(params.Text, params.UserBlocks)
+	if err != nil {
+		return nil, err
+	}
+	return s.enqueue(ctx, &EnqueueRequest{
+		SessionID: sessionID, Text: params.Text, Mode: params.Mode, CardAnswer: params.CardAnswer,
+		peerSource: source.messageSource(), peerBlocks: attachments,
+	})
 }
 
 // CancelPeerSessionQueued 撤回这条会话里还没被取走的排队消息(空 QueuedID = 清空
@@ -437,41 +450,16 @@ func (s *chatSvc) withPeerSteerSources(steers []agentruntime.ConsumedSteer) []ag
 				}
 			}
 		}
-		if steers[index].CardAnswer == nil {
-			if value, ok := s.steerCardAnswers.LoadAndDelete(steers[index].QueuedID); ok {
-				if ans, ok := value.(*agentruntime.CardAnswer); ok {
-					steers[index].CardAnswer = ans
-				}
+		if value, ok := s.steerCardAnswers.LoadAndDelete(steers[index].QueuedID); ok && steers[index].CardAnswer == nil {
+			if ans, ok := value.(*agentruntime.CardAnswer); ok {
+				steers[index].CardAnswer = ans
 			}
 		}
 	}
 	return steers
 }
 
-func peerMessageSourceOf(message *chat_entity.Message) peerMessageSource {
-	if message == nil || message.Role != "user" {
-		return peerMessageSource{}
-	}
-	var stored []cagoblocks.StoredBlock
-	if json.Unmarshal([]byte(message.BlocksJSON), &stored) != nil {
-		return peerMessageSource{}
-	}
-	for _, block := range stored {
-		if block.Type != "text" && block.Type != "display_text" {
-			continue
-		}
-		var data struct {
-			Device string `json:"sourceDevice"`
-			Name   string `json:"sourceDeviceName"`
-		}
-		if json.Unmarshal(block.Data, &data) == nil && data.Device != "" {
-			return peerMessageSource{Device: devicefp.Initiator(data.Device), Name: data.Name}
-		}
-	}
-	return peerMessageSource{}
-}
-
-// decodePeerUserBlocks 把 runtime.run 带来的附件解成内容块。
+// decodePeerUserBlocks 把 runtime.run / runtime.steer 带来的附件解成内容块。
 //
 // 空切片交回 nil:没带附件的那一轮不该因为这一格多出任何东西。解不开时交回参数错误
 // —— 调用方(对端)给的这一轮本就不成立,拒绝比丢掉附件照跑更好交代。
@@ -487,12 +475,12 @@ func decodePeerUserBlocks(userText string, in []cagoblocks.StoredBlock) ([]cagob
 	}
 	out, err := cagoblocks.DecodeAll(in)
 	if err != nil {
-		return nil, fmt.Errorf("invalid peer session run: decode user blocks: %w", err)
+		return nil, fmt.Errorf("invalid peer message: decode user blocks: %w", err)
 	}
 	// 桌面端做宿主时收的同样是**经中继来的**图(控制台驱动一条它托管的会话),所以
 	// 这道闸与 agentred 那一侧同一个:同一个常量、同一条「拒整轮不截断」的处置。
 	if err := transcript.CheckAttachmentBudget(out); err != nil {
-		return nil, fmt.Errorf("invalid peer session run: %w", err)
+		return nil, fmt.Errorf("invalid peer message: %w", err)
 	}
 	return transcript.TurnAttachments(userText, out), nil
 }

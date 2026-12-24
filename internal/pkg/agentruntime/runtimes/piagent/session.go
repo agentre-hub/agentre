@@ -34,7 +34,9 @@ type turnSpec struct {
 }
 
 type steerStream interface {
-	Steer(ctx context.Context, text string) error
+	Steer(ctx context.Context, msg piagent.SteerMessage) error
+	ClearQueue(ctx context.Context) ([]piagent.QueuedMessage, error)
+	CanClearQueue() bool
 }
 
 type interruptable interface {
@@ -369,7 +371,7 @@ func safePiFrameType(frameType string) (string, bool) {
 		"message_start", "message_update", "message_end",
 		"agent_end", "agent_settled",
 		"tool_execution_start", "tool_execution_update", "tool_execution_end",
-		"compaction_start", "compaction_end", "auto_retry_start":
+		"compaction_start", "compaction_end", "auto_retry_start", "queue_update":
 		return frameType, true
 	default:
 		return "", false
@@ -378,7 +380,7 @@ func safePiFrameType(frameType string) (string, bool) {
 
 func safePiResponseCommand(command string) (string, bool) {
 	switch command {
-	case "get_state", "prompt", "get_session_stats", "compact", "get_commands":
+	case "get_state", "prompt", "get_session_stats", "compact", "get_commands", "steer", "clear_queue", "abort":
 		return command, true
 	default:
 		return "", false

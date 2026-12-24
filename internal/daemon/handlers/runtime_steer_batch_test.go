@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -265,9 +266,14 @@ func TestRuntime_PiFanout_GivenNoReplayTurn_ThenTheConversationSettles(t *testin
 				rt.prepared[0].finish()
 			}
 			waitDone(t, notif, wire.NotifyRunResultDone, 1, "the turn to end")
-			sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+			// 开不起来的那一轮照实以出错收场:插话已经取出,留在转录里而不是无声消失。
+			settled, replays := "finish:", 0
+			if !stopped {
+				settled, replays = "fail:", 1
+			}
+			sess.waitFor(t, func(steps []string) bool { return countStep(steps, settled+cid) == 1 })
+			waitDone(t, notif, wire.NotifyAutonomousTurnDone, replays, "the turn that never started to end")
 			assert.Len(t, rt.runRequests(), wantRuns)
-			assert.Negative(t, frameIndex(notif.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
 
 			startPiTurn(t, h, cid, "generation-2")
 			rt.prepared[1].finish()
@@ -285,8 +291,8 @@ type partlyCancelableRT struct {
 func (partlyCancelableRT) CancelSteer(context.Context, int64, string) ([]string, error) {
 	return nil, nil
 }
-func (r partlyCancelableRT) SteerCancellable(_ int64, queuedID string) bool {
-	return queuedID == r.held
+func (r partlyCancelableRT) Steer(_ context.Context, _ int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
+	return agentruntime.SteerReceipt{Cancellable: req.QueuedID == r.held}, nil
 }
 
 func TestRuntime_Steer_CancellableFollowsTheMessage(t *testing.T) {
@@ -347,8 +353,12 @@ func TestRuntime_CancelSteer_GivenAPiTurnAlreadyEnded_ThenItStillReachesTheQueue
 	}, 2*time.Second, 5*time.Millisecond)
 }
 
-type cancelablePiRT struct{ leftoverPiRT }
+type cancelablePiRT struct {
+	leftoverPiRT
+	withdrawn atomic.Int32
+}
 
-func (*cancelablePiRT) CancelSteer(_ context.Context, _ int64, id string) ([]string, error) {
+func (r *cancelablePiRT) CancelSteer(_ context.Context, _ int64, id string) ([]string, error) {
+	r.withdrawn.Add(1)
 	return []string{id}, nil
 }

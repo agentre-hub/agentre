@@ -19,7 +19,9 @@ import {
   NotifyEvent,
   decodeEventFrame,
   decodeSteerParams,
+  decodeSteerResult,
   encodeSteerParams,
+  encodeSteerResult,
   decodeDurableNotification,
   decodeRunAck,
   decodeRunParams,
@@ -69,6 +71,8 @@ import eventFramePreviewFixture from "../../fixtures/event-frame-preview.json";
 import runResultDoneFrameFixture from "../../fixtures/run-result-done-frame.json";
 import usageWireFixture from "../../fixtures/usage-wire.json";
 import autonomousTurnStartedFixture from "../../fixtures/autonomous-turn-started.json";
+import steerParamsFixture from "../../fixtures/steer-params.json";
+import steerResultFixture from "../../fixtures/steer-result.json";
 import runParamsExtraFixture from "../../fixtures/run-params-extra.json";
 import runParamsFreshFixture from "../../fixtures/run-params-fresh.json";
 import sessionPullResultExtraFixture from "../../fixtures/session-pull-result-extra.json";
@@ -340,6 +344,7 @@ describe("protobuf rpc envelope", () => {
       text: "follow up",
       sourceDevice: "fp",
       sourceDeviceName: "Mac",
+      note: "unconfirmed",
     },
   ] as const)("given scalar runtime event $case, it stays typed", (event) => {
     const frame = {
@@ -456,7 +461,23 @@ describe("protobuf rpc envelope", () => {
     {
       case: "steerConsumed",
       steers: [
-        { queuedId: "q1", text: "next", sourcePeer: "fp", sourceName: "Mac" },
+        {
+          queuedId: "q1",
+          text: "next",
+          sourcePeer: "fp",
+          sourceName: "Mac",
+          note: "sent_before_stop",
+          images: [
+            {
+              mediaType: "image/png",
+              source: { inline: new Uint8Array([1, 2, 3]), url: "" },
+              startsMessage: false,
+              sourceDevice: "",
+              sourceDeviceName: "",
+              note: "",
+            },
+          ],
+        },
       ],
     },
     {
@@ -483,6 +504,7 @@ describe("protobuf rpc envelope", () => {
       parentToolCallId: "",
       answers: [{ questionIndex: 0, labels: ["Yes"], otherText: "" }],
       skipped: false,
+      expired: false,
     },
     {
       case: "toolPermissionRequest",
@@ -497,6 +519,7 @@ describe("protobuf rpc envelope", () => {
       allowed: true,
       alwaysAllow: false,
       denyReason: "",
+      expired: false,
     },
     {
       case: "execApprovalRequested",
@@ -982,7 +1005,8 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
   it("AutonomousTurnStartedFrame 解出 trigger / turnToken / seq", () => {
     const f = decodeAutonomousTurnStartedFrame(autonomousTurnStartedFixture);
     expect(f.conversationId).toBe(CONVERSATION_ID);
-    expect(f.trigger).toBe("auto");
+    expect(f.trigger).toBe("queued_message");
+    expect(f.queued).toHaveLength(1);
     expect(f.turnToken).toBe(9);
     expect(f.seq).toBe(13);
     // 往返同构。
@@ -1023,24 +1047,37 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
   );
 });
 
-/**
- * SteerParams 手写形状契约（**不是** Go 生成的黄金样本）。
- *
- * golden_test.go 还没有为 SteerParams 出样本,而黄金样本的帧清单不属于本任务的
- * 改动范围。所以这一组照抄 wire.go 里 SteerParams 的 JSON tag 手写断言：
- *
- *	type SteerParams struct {
- *	    ConversationID  string             `json:"conversationId"`
- *	    PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
- *	    QueuedID        string             `json:"queuedId,omitempty"`
- *	    Text            string             `json:"text"`
- *	}
- *
- * 等 golden_test.go 补上 steer-params.json 样本后，这一组应改成 assertRoundTrip。
- */
-describe("SteerParams 形状契约(手写,待补黄金样本)", () => {
+describe("运行中发消息:SteerParams / SteerResult", () => {
   it("方法名与 Go wire.MethodSteer 同源", () => {
     expect(MethodSteer).toBe("runtime.steer");
+  });
+
+  it("SteerParams 解出送达方式与改动标记", () => {
+    const p = assertRoundTrip(
+      decodeSteerParams,
+      encodeSteerParams,
+      steerParamsFixture,
+      "SteerParams",
+    );
+    expect(p.queuedId).toBe("q-1");
+    expect(p.mode).toBe("after_turn");
+    expect(p.changeMode).toBe(true);
+  });
+
+  it("SteerResult 解出完整回执", () => {
+    const r = assertRoundTrip(
+      decodeSteerResult,
+      encodeSteerResult,
+      steerResultFixture,
+      "SteerResult",
+    );
+    expect(r).toEqual({
+      queuedId: "q-1",
+      mode: "insert",
+      state: "waiting_step",
+      cancellable: true,
+      canSendNow: true,
+    });
   });
 
   it("必填 sessionId / text；可选 peerFingerprint / queuedId 按 omitempty 省略", () => {
@@ -1140,4 +1177,73 @@ describe("turn stats on the wire", () => {
       frame,
     );
   });
+
+  it("given a turn the engine opened for queued messages, the ids, images and note round-trip", () => {
+    const frame = {
+      id: 0n,
+      body: {
+        case: "autonomousTurnStartedNotification" as const,
+        conversationId: CONVERSATION_ID,
+        seq: 13,
+        trigger: "queued_message",
+        turnToken: 7n,
+        queued: [
+          {
+            queuedId: "q-1",
+            text: "先别改数据库",
+            sourcePeer: "peer-a",
+            sourceName: "iPhone",
+            images: [],
+            note: "",
+          },
+          {
+            queuedId: "q-2",
+            text: "",
+            sourcePeer: "",
+            sourceName: "",
+            images: [
+              {
+                mediaType: "image/png",
+                source: { url: "", inline: new Uint8Array([1, 2, 3]) },
+              },
+            ],
+            note: "unconfirmed",
+          },
+        ],
+      },
+    };
+    const decoded = ProtobufRpcCodec.decode(ProtobufRpcCodec.encode(frame));
+    expect(decoded.body).toMatchObject(frame.body);
+  });
+
+  it.each([
+    "runResultDoneNotification",
+    "autonomousTurnDoneNotification",
+  ] as const)(
+    "given a turn stopped to make way for a message, %s keeps preempted",
+    (name) => {
+      const frame = {
+        id: 0n,
+        body: {
+          case: name,
+          conversationId: CONVERSATION_ID,
+          seq: 14,
+          providerSessionId: "",
+          userAnchor: "",
+          model: "",
+          contextWindow: 0,
+          turnToken: 0n,
+          stopErrorMessage: "",
+          stopErrorCode: 0,
+          durationMs: 0,
+          firstTokenMs: 0,
+          tokensPerSec: 0,
+          preempted: true,
+        },
+      };
+      expect(ProtobufRpcCodec.decode(ProtobufRpcCodec.encode(frame))).toEqual(
+        frame,
+      );
+    },
+  );
 });

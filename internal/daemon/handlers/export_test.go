@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 )
 
 // NewRuntimeHandlersForTest 造一个 handler，并让用例在结束前等它起的轮次 goroutine 全部退出。
@@ -95,4 +96,20 @@ func (h *RuntimeHandlers) SetPiHandoverHooksForTest(hooks PiHandoverHooksForTest
 		beforeMalformedStartFinalize: hooks.BeforeMalformedStartFinalize,
 	}
 	h.mu.Unlock()
+}
+
+// AwaitingQueuedTurnForTest 报告这条对话是否有一轮已经结束、正等引擎为排着的插话开下一轮。
+func AwaitingQueuedTurnForTest(conversationID string) bool {
+	return turnHandovers.Waiting(runtimeSessionID(conversationID))
+}
+
+// AcceptSteerForTest 照 Steer 那一步登记一条引擎收下的插话:后台任务的续轮不在会话表里,从 RPC
+// 那一侧排不进去。
+func AcceptSteerForTest(conversationID, queuedID string) {
+	turnHandovers.Accept(runtimeSessionID(conversationID), turnhandover.Message{ID: queuedID, Text: queuedID})
+}
+
+// OwedForTest 列出这条对话里引擎收下、还没有下落的插话。
+func OwedForTest(conversationID string) (ids []string) {
+	return owedIDs(turnHandovers.Owed(runtimeSessionID(conversationID)))
 }

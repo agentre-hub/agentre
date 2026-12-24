@@ -5,7 +5,6 @@ package builtin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"strings"
@@ -60,15 +59,17 @@ func ResetBuiltinProviderBuilderForTest() {
 	}
 }
 
-// builtinSteerable 是 *agent.Runner 的窄接口,测试可注入 fake。
-type builtinSteerable interface {
-	Steer(ctx context.Context, text string, opts ...agent.SteerOption) error
-	RemovePendingSteer(id string) bool
-	ClearPendingSteers() []string
-}
-
 type builtinActive struct {
-	runner builtinSteerable
+	sessionID int64
+	runner    builtinSteerable
+	// backgroundCommands 把正在跑的前台 bash 命令转成后台任务,交回任务编号;没有可转的交空。
+	backgroundCommands func() []string
+	// inserted 是进了 runner 队列、还没报告读到的消息,按编号。以下三个字段由 Runtime.mu 护着。
+	inserted map[string]agentruntime.SteerRequest
+	// yielding 表示已经有协程在替「立即」的消息让路,见 yieldStepLocked。
+	yielding bool
+	// stopped 表示用户停止了这一轮。
+	stopped bool
 	// cancel 取消本轮 turn 的 ctx。Run 用 context.WithCancel 派生 turnCtx 给
 	// runner.Send,cago 的 LLM 调用监听 ctx 退出。Abort 通过它解锁阻塞读。
 	cancel context.CancelFunc
@@ -81,12 +82,21 @@ type builtinActive struct {
 	done chan struct{}
 }
 
+func newBuiltinActive(runner builtinSteerable, backgroundCommands func() []string, cancel context.CancelFunc) *builtinActive {
+	return &builtinActive{
+		runner: runner, backgroundCommands: backgroundCommands, cancel: cancel,
+		inserted: map[string]agentruntime.SteerRequest{}, done: make(chan struct{}),
+	}
+}
+
 // Runtime in-process cago runtime 实现。
 type Runtime struct {
 	mu     sync.Mutex
 	active map[int64]*builtinActive
 	// turns 是所有在跑的轮次,含 SessionID<=0 的(它们不进 active);宿主收尾时据此取消并等待。
 	turns map[*builtinActive]struct{}
+	// held 是等下一轮的消息,由 mu 护着。
+	held *agentruntime.NextTurnSteers
 	// locations 按会话给工具事件标上所在目录(builtin 没有结构化位置信号,从 bash 命令
 	// 文本识别)。
 	locations shellloc.Registry
@@ -95,12 +105,20 @@ type Runtime struct {
 // New 构造一个新 Runtime。
 func New() *Runtime {
 	// cago 的 bash 工具每次调用都是新进程、cwd 固定在会话工作目录:cd 只作用于它所在的那次调用。
-	return &Runtime{active: map[int64]*builtinActive{}, turns: map[*builtinActive]struct{}{}, locations: shellloc.Registry{Fresh: true}}
+	return &Runtime{
+		active:    map[int64]*builtinActive{},
+		turns:     map[*builtinActive]struct{}{},
+		held:      agentruntime.NewNextTurnSteers(engine_profile_entity.TypeBuiltin),
+		locations: shellloc.Registry{Fresh: true},
+	}
 }
 
 // CloseSession 在会话被删除时由释放广播调到(agentruntime.CloseSessionEverywhere):
-// builtin 没有常驻子进程,只丢掉这条会话的位置跟踪。
+// builtin 没有常驻子进程,只丢掉这条会话的位置跟踪与排着的消息。
 func (r *Runtime) CloseSession(_ context.Context, sessionID int64) {
+	r.mu.Lock()
+	r.held.Forget(sessionID)
+	r.mu.Unlock()
 	r.locations.Forget(sessionID)
 }
 
@@ -131,7 +149,7 @@ func (r *Runtime) CloseAllSessions(ctx context.Context) {
 
 // Capabilities 返回 builtin runtime 的能力矩阵。
 //
-// 见 runtime_test.go 的 TestBuiltinCapabilities 注释:steer / cancel / abort
+// 见 runtime_test.go 的 TestBuiltinCapabilities 注释:steer / cancel / drain / abort
 // 是 in-process 单 provider 模式天生支持的;fork_session 也成立 —— 重新生成 /
 // 编辑与分叉都靠重建历史,转录就在库里,分叉只是复制到分叉点的转录。其它 cap
 // 都不参与。
@@ -140,6 +158,7 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 		Set: map[capability.Capability]bool{
 			capability.CapSteer:       true,
 			capability.CapCancelSteer: true,
+			capability.CapDrainSteer:  true,
 			capability.CapAbort:       true,
 			capability.CapImageInput:  true,
 			// 力度直接交给 cago runner 的模型参数(见 Run 里的 ReasoningEffort 分支)。
@@ -150,26 +169,8 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 	}
 }
 
-// Steer 把 (queuedID, text) 投递给 cago agent.Runner,由 cago 在下个安全点
-// (tool 完成 / 一轮 LLM 文本结束)注入。
-func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text string) error {
-	r.mu.Lock()
-	a := r.active[sessionID]
-	r.mu.Unlock()
-	if a == nil || a.runner == nil {
-		return agentruntime.ErrNoActiveTurn
-	}
-	if err := a.runner.Steer(ctx, text, agent.WithSteerID(queuedID)); err != nil {
-		if errors.Is(err, agent.ErrSteerNoActiveTurn) {
-			return agentruntime.ErrNoActiveTurn
-		}
-		return err
-	}
-	return nil
-}
-
 // Abort 中止当前正在跑的 turn:
-//  1. ClearPendingSteers 把还没被 cago 消费的 steer chip 清空;
+//  1. 清空所有还没读到的消息,之后这一轮不再收;
 //  2. cancel turnCtx —— cago Runner.Send 监听 ctx,events channel 关闭,drain
 //     goroutine 退出。
 //
@@ -180,55 +181,33 @@ func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text str
 func (r *Runtime) Abort(_ context.Context, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, error) {
 	r.mu.Lock()
 	a := r.active[sessionID]
-	r.mu.Unlock()
 	if a == nil {
+		r.mu.Unlock()
 		return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
 	}
 	if turnToken != 0 && a.turnToken.Load() != turnToken {
+		r.mu.Unlock()
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
+	a.stopped = true
 	if a.runner != nil {
-		_ = a.runner.ClearPendingSteers()
+		a.withdraw("")
 	}
+	r.held.Withdraw(sessionID, "")
+	r.mu.Unlock()
 	if a.cancel != nil {
 		a.cancel()
 	}
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
 }
 
-// CancelSteer 撤回尚未被消费的 steer 条目:
-//   - queuedID == "":清空,返回被清的 ID 列表
-//   - queuedID 非空:不在队列里返 ErrSteerNotFound
-func (r *Runtime) CancelSteer(_ context.Context, sessionID int64, queuedID string) ([]string, error) {
-	r.mu.Lock()
-	a := r.active[sessionID]
-	r.mu.Unlock()
-	if a == nil || a.runner == nil {
-		return nil, agentruntime.ErrNoActiveTurn
-	}
-	if queuedID == "" {
-		return a.runner.ClearPendingSteers(), nil
-	}
-	if a.runner.RemovePendingSteer(queuedID) {
-		return []string{queuedID}, nil
-	}
-	return nil, agentruntime.ErrSteerNotFound
-}
-
 func (r *Runtime) register(sessionID int64, a *builtinActive) {
 	r.mu.Lock()
+	a.sessionID = sessionID
 	r.turns[a] = struct{}{}
 	if sessionID > 0 {
 		r.active[sessionID] = a
-	}
-	r.mu.Unlock()
-}
-
-func (r *Runtime) unregister(sessionID int64, a *builtinActive) {
-	r.mu.Lock()
-	delete(r.turns, a)
-	if sessionID > 0 {
-		delete(r.active, sessionID)
+		r.held.EndHandoff(sessionID)
 	}
 	r.mu.Unlock()
 }
@@ -243,6 +222,14 @@ func (r *Runtime) unregister(sessionID int64, a *builtinActive) {
 // chat history 由 chat_svc 透传,cago Session 无持久化,所以每轮 LoadConversation
 // 重建。
 func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	events, result, err := r.run(ctx, req)
+	if err != nil {
+		r.dropHeld(req.SessionID)
+	}
+	return events, result, err
+}
+
+func (r *Runtime) run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 	if err := agentruntime.AdmitTurn(); err != nil {
 		return nil, nil, err
 	}
@@ -315,7 +302,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	var events iter.Seq[agent.Event]
 	var sendErr error
 	if len(req.UserBlocks) > 0 {
-		events, sendErr = runner.Send(turnCtx, "", agent.WithBlocks(req.UserBlocks...))
+		events, sendErr = runner.Send(turnCtx, "", agent.WithBlocks(valueBlocks(req.UserBlocks)...))
 	} else {
 		events, sendErr = runner.Send(turnCtx, req.UserText)
 	}
@@ -332,7 +319,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		zap.String("convID", convID),
 		zap.Int("historyLen", len(history)))
 
-	ba := &builtinActive{runner: runner, cancel: cancelTurn, done: make(chan struct{})}
+	ba := newBuiltinActive(runner, sysApp.BackgroundRunning, cancelTurn)
 	r.register(req.SessionID, ba)
 	// 收尾可能恰好在上面的检查之后开始、且 CloseAllSessions 已经取过快照:登记之后再看一次,
 	// 此时收尾标志必已先于快照置位,直接取消本轮,不让它漏网。
@@ -348,14 +335,14 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	go func() {
 		defer close(ba.done)
 		defer close(out)
-		defer r.unregister(req.SessionID, ba)
+		defer func() { r.closeTurn(req.SessionID, ba, result.StopErr == nil && ctx.Err() == nil) }()
 		defer meter.finish()
 		defer cancelTurn()
 		defer func() { _ = runner.Close() }()
 		defer func() { _ = sysApp.Close(ctx) }()
 
-		// steerBatch 收集同安全点的连续 SteerConsumed,直到下一个非 steer 事件
-		// 到来时一次性 flush 成单帧 emit —— 与顶层 builtin.go 230-272 行为一致。
+		// steerBatch 收集同安全点的连续 SteerConsumed,一次性 flush 成单帧 emit:队列读空就
+		// 发(宿主凭它撤下排队条,不等模型开口),最迟到下一个非 steer 事件。
 		var steerBatch []agentruntime.ConsumedSteer
 		flushSteers := func() {
 			if len(steerBatch) == 0 {
@@ -371,14 +358,22 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			for _, t := range translated {
 				t = stampLocation(loc, t)
 				if sc, ok := t.(agentruntime.SteerConsumed); ok {
-					steerBatch = append(steerBatch, sc.Steers...)
+					batchDone := false
+					for _, st := range sc.Steers {
+						st, batchDone = r.takeConsumed(ba, st)
+						steerBatch = append(steerBatch, st)
+					}
+					if batchDone {
+						flushSteers()
+					}
 					continue
 				}
 				flushSteers()
 				out <- t
 			}
 			// 终态写回 *RunResult:Usage 在 EventTurnEnd 携带;StopErr 在
-			// EventError(ErrorEvent 已经通过 translate 下发,这里只补 RunResult)。
+			// EventError(ErrorEvent 已经通过 translate 下发,这里只补 RunResult)或
+			// EventCancelled(停止与退出应用都走取消,宿主据此不当成正常完成)。
 			switch ev.Kind {
 			case agent.EventTurnEnd:
 				if ev.Usage != nil {
@@ -388,6 +383,8 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 				if ev.Error != nil {
 					result.StopErr = ev.Error
 				}
+			case agent.EventCancelled:
+				result.StopErr = agentruntime.ErrAborted
 			}
 		}
 		flushSteers()

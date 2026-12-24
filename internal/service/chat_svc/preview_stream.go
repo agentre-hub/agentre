@@ -2,6 +2,8 @@ package chat_svc
 
 import (
 	"context"
+	"slices"
+	"sync"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
@@ -25,11 +27,47 @@ import (
 const previewQueueDepth = 256
 
 // registerPreviewStream 为这一轮开一条预览通道并登记到会话上;cancel 摘掉登记。
-// 同一会话重复登记时后者生效(一条会话同一时刻只有一轮在跑)。
+// 同一会话重复登记时后者生效,摘掉之后前一个接着用:引擎先跑完排着的那几条、再跑用户已经发出的
+// 下一轮时,两轮的登记会重叠。
 func (s *chatSvc) registerPreviewStream(sessionID int64) (<-chan agentruntime.Event, func()) {
 	ch := make(chan agentruntime.Event, previewQueueDepth)
-	s.previewStreams.Store(sessionID, ch)
-	return ch, func() { s.previewStreams.Delete(sessionID) }
+	s.previewStreams.register(sessionID, ch)
+	return ch, func() { s.previewStreams.unregister(sessionID, ch) }
+}
+
+// previewStreamTable 按会话记着登记过、还没摘掉的预览通道,后登记的在后。零值可用。
+type previewStreamTable struct {
+	mu      sync.Mutex
+	streams map[int64][]chan agentruntime.Event
+}
+
+func (t *previewStreamTable) register(sessionID int64, ch chan agentruntime.Event) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.streams == nil {
+		t.streams = map[int64][]chan agentruntime.Event{}
+	}
+	t.streams[sessionID] = append(t.streams[sessionID], ch)
+}
+
+func (t *previewStreamTable) unregister(sessionID int64, ch chan agentruntime.Event) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	left := slices.DeleteFunc(t.streams[sessionID], func(c chan agentruntime.Event) bool { return c == ch })
+	if len(left) == 0 {
+		delete(t.streams, sessionID)
+		return
+	}
+	t.streams[sessionID] = left
+}
+
+func (t *previewStreamTable) current(sessionID int64) chan agentruntime.Event {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if streams := t.streams[sessionID]; len(streams) > 0 {
+		return streams[len(streams)-1]
+	}
+	return nil
 }
 
 // onRemotePreviewEvent 是注入给 *remote.Runtime 的预览出口(remote.PreviewSink)。
@@ -38,12 +76,12 @@ func (s *chatSvc) registerPreviewStream(sessionID int64) (<-chan agentruntime.Ev
 // 方,在这里停一下停的是整条连接(理由与 remote.handleEvent 的 orderedpipe 同源)。
 // 缓冲满即丢弃这一帧。
 func (s *chatSvc) onRemotePreviewEvent(sessionID int64, ev agentruntime.Event) {
-	value, ok := s.previewStreams.Load(sessionID)
-	if !ok {
+	stream := s.previewStreams.current(sessionID)
+	if stream == nil {
 		return
 	}
 	select {
-	case value.(chan agentruntime.Event) <- ev:
+	case stream <- ev:
 	default:
 		logger.Default().Debug("chat_svc.onRemotePreviewEvent: preview dropped, queue full",
 			zap.Int64("sessionId", sessionID))

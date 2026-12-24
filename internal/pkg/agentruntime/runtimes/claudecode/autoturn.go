@@ -1,12 +1,13 @@
 package claudecode
 
 import (
+	"context"
+
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
-	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 )
 
 // AutonomousTurns 实现 agentruntime.AutonomousTurnSource:把底层 claudecode.Session
-// 的自主续轮(后台任务完成 CLI 自主跑的一轮)桥接成 agentruntime 事件流。
+// 自己开的轮(后台任务完成后的续轮、为排队消息开的一轮)桥接成 agentruntime 事件流。
 //
 // 每个 AutoTurn 复用 drainStream(同 translator / control 协议 / tasks 聚合)。本桥接
 // 按 AutoTurn 顺序 **inline** drain —— 自主轮之间不重叠。
@@ -51,54 +52,32 @@ func (r *Runtime) AutonomousTurns(sessionID int64) <-chan agentruntime.Autonomou
 					Summary:    at.CompletedTask.Summary,
 				}
 			}
-			// 插话订阅(sess-3321):自主续轮期间 CLI 主线正忙,用户新消息走 Steer 进 inbox,
-			// hook 在工具边界把它 drain 走。订阅只挂在 Run(用户轮)上是不够的 —— 纯自主轮
-			// 期间根本没有 Run 在飞,那条插话就此无人记账:用户消息一行都不落库,前端排队
-			// chip 等不到 StreamSteerConsumed 永不消失,回答却照样堆进自主轮这条消息里。
-			// 必须先于 drainStream 订上,本轮期间的每次 drain 才都落在这一轮上。
-			var (
-				steerDrain  <-chan []httpgateway.SteerItem
-				cancelDrain func()
-				steerDone   = make(chan struct{})
-			)
-			if r.steer != nil && a.sessionUUID != "" {
-				steerDrain, cancelDrain = r.steer.SubscribeDrain(a.sessionUUID)
-			}
-			if steerDrain != nil {
-				go func() {
-					defer close(steerDone)
-					for items := range steerDrain {
-						if len(items) == 0 {
-							continue
-						}
-						evOut <- agentruntime.SteerConsumed{Steers: consumedSteersFromInbox(items)}
-					}
-				}()
-			} else {
-				close(steerDone)
-			}
 			// 本轮占着 Session 活跃槽位:期间起的 user turn 收不到任何帧,子进程是忙而不是
 			// 卡死(见 claudeActive.outOfBand)。必须先标记再交出:consumer 一拿到这一轮,
 			// 会话就显示为在跑、用户就能插话,晚一步 Steer 会报「没有在跑的轮次」。
-			a.enterOutOfBand()
+			turn, queued := r.openOwnTurn(sessionID, a, at)
 			// 先把这一轮交给 consumer(它并发 drain evOut),随后 inline 翻译填 evOut。
 			// inline(非 goroutine)保证多个自主轮之间顺序处理、不重叠。
 			token := a.nextTurnToken(agentruntime.TurnKindAutonomous)
 			out <- agentruntime.AutonomousTurn{
 				Events: evOut, Result: result, Trigger: at.Trigger, CompletedTask: completed, TurnToken: token, ProcessID: a.pid,
+				Queued: queued,
 			}
 			stream := &ccChanStream{ch: at.Events, sidFn: func() string { return at.SessionID }}
-			drainStream(stream, evOut, result, a)
-			a.leaveOutOfBand()
-			// 先退订、等投递 goroutine 收工,再 close(evOut) —— 否则它可能往已关闭的
-			// channel 上写。顺序同 Run。
-			if cancelDrain != nil {
-				cancelDrain()
-			}
-			<-steerDone
+			drainTurn(stream, evOut, result, a, &turnWatch{rt: r, sessionID: sessionID, a: a, turn: turn})
 			if sid := stream.SessionID(); sid != "" {
 				result.ProviderSessionID = sid
 			}
+			if len(queued) > 0 {
+				// 用户的一轮:进程中途没了要算出错,重新生成、编辑、分叉也要找得到它的位置。
+				if result.StopErr == nil && result.Usage == nil {
+					result.StopErr = a.unfinishedErr()
+				}
+				result.StopErr = mapSessionError(result.StopErr)
+				result.UserAnchor = r.userAnchor(a, turn, result.ProviderSessionID, "")
+			}
+			r.closeMainTurn(context.Background(), sessionID, a, turn, result)
+			a.evictIfExited()
 			close(evOut)
 		}
 	}()

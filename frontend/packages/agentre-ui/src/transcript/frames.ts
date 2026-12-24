@@ -267,8 +267,15 @@ interface State {
    * 继续追加块会让它漂到后来的正文之后），而终态帧紧随其后 —— 只认 `open` 的话，
    * 报错的那一轮就永远没有模型与耗时，而那恰恰是最需要看这两个数的时候。
    * 用户消息开启新一轮时置空：没有助手消息的一轮不该把 meta 倒挂到上一轮头上。
+   * 插进这一轮的消息不算新一轮（见 openUserRow）：它后面没有正文时，收场的帧说的仍是
+   * 它前面那条回复。
    */
   turn: TranscriptMessage | null;
+  /** `turn` 那条回复收过 `done` 没有。 */
+  settled: boolean;
+  /** 最近一条 `error` 的号，以及已经收过终态通知的那条失败回复，见 foldRepeatedFailure。 */
+  errorSeq: number | undefined;
+  reported: TranscriptMessage | null;
   /**
    * 当前还能继续吸收附件块的那条**用户**消息。
    *
@@ -276,8 +283,8 @@ interface State {
    * [文本, 附件...],所以附件帧紧跟在它自己那条 `user_message` 之后。没有这一格的话
    * 每一帧都会新建一条消息,同一句话画成两个气泡。
    *
-   * 与 `open` 严格对称,寿命也对称:`pushUserMessage` 开它,`openAssistant` 关它 ——
-   * 一轮的正文一旦开始,后来的附件就不再属于上一条提问。
+   * 与 `open` 严格对称,寿命也对称:`openUserRow` 开它,`openAssistant` 关它。正文开始之后
+   * 才到的附件见 imageRow。
    */
   openUser: TranscriptMessage | null;
   nextId: number;
@@ -296,6 +303,9 @@ function newState(): State {
     messages: [],
     open: null,
     turn: null,
+    settled: false,
+    errorSeq: undefined,
+    reported: null,
     openUser: null,
     nextId: 1,
     frameAt: 0,
@@ -304,7 +314,7 @@ function newState(): State {
 }
 
 function openAssistant(st: State, sessionId: number): TranscriptMessage {
-  // 一轮的正文开始了,上一条用户消息就不再吸收附件 —— 与 pushUserMessage 关掉
+  // 一轮的正文开始了,上一条用户消息就不再吸收附件 —— 与 openUserRow 关掉
   // `st.open` 严格对称。放在两条 return 之前:复用既有 open 的那条路同样要关。
   st.openUser = null;
   // 拿到它就是要改它：消息级字段（usage / model / errorText）与块都从这里进。
@@ -318,6 +328,7 @@ function openAssistant(st: State, sessionId: number): TranscriptMessage {
   st.messages.push(msg);
   st.open = msg;
   st.turn = msg;
+  st.settled = false;
   st.touched.add(msg);
   return msg;
 }
@@ -607,18 +618,6 @@ function mergeSubagentCounters(
 
 // ── 各 kind 的落点 ─────────────────────────────────────────────────────────
 
-/**
- * 往流里推一条用户消息。
- *
- * 它自成一条，且**不吸收**后续块 —— 后面的思考/工具属于助手那一轮。两个来源字段
- * 都要：`sourceDevice` 是发起端指纹，buildSourceByMessageId 拿它跟本机指纹比对 ——
- * **本机发出的那条不该标来源**（server 宿主此前自己建表，不做这个比对，于是你自己
- * 发的消息也挂着「From Chrome on macOS」）。`sourceDeviceName` 只是它的显示名，
- * 没有时回退到指纹本身；报不出来的一律留空，不编一个。
- *
- * 两个调用点（user_message 帧、steer_consumed 里的每条排队消息）说的是同一件事：
- * 用户说了一句话，这一轮的助手段落到此为止。
- */
 const VALID_APPROVAL_DECISIONS = new Set<ToolApprovalDecisionDTO>([
   "once",
   "session",
@@ -671,87 +670,150 @@ function parseApprovalOffers(
   return parsed.length > 0 ? parsed : undefined;
 }
 
-function pushUserMessage(
-  st: State,
-  sessionId: number,
-  text: string,
-  source: {
-    device?: string;
-    deviceName?: string;
-    origin?: TranscriptTurnOrigin;
-    cardAnswer?: TranscriptCardAnswer;
-  },
-): void {
-  const msg = emptyMessage(st.nextId++, "user", sessionId, st.frameAt);
-  msg.blocks.push({
-    type: "text",
-    text,
-    ...(source.origin ? { origin: source.origin } : {}),
-    ...(source.cardAnswer ? { cardAnswer: source.cardAnswer } : {}),
-  });
-  if (source.device) msg.sourceDevice = source.device;
-  if (source.deviceName) msg.sourceDeviceName = source.deviceName;
-  st.messages.push(msg);
-  st.open = null;
-  st.turn = null;
-  // 它后面紧跟着的附件帧属于这一条(块序 [文本, 附件...]),交给 openUserMessage。
-  st.openUser = msg;
+/** 一条用户消息除正文之外的那几格，各种帧拼法不同，由 userRowFields / steerRowFields 读出来。 */
+interface UserRowFields {
+  /** 发起端指纹。buildSourceByMessageId 拿它跟本机指纹比对：本机发出的那条不标来源。 */
+  device?: string;
+  /** 发起端的显示名。报不出来就留空，不编一个。 */
+  deviceName?: string;
+  /** 见 TranscriptMessage.note。 */
+  note?: string;
 }
 
 /**
- * 拿到当前这条用户消息 —— 没有就新建一条。
+ * 往流里推一条用户消息。它自成一条，且**不吸收**后续正文 —— 后面的思考/工具属于助手。
  *
- * 「没有」是真实的一档而不是异常:只贴图不打字发得出去(提交键在有图时就启用),
- * 那一条根本没有文本块,于是也没有 `user_message` 帧,附件帧就是它的首帧。
+ * `inserted` 说的是它插在当前这一轮里，而不是开启新的一轮，差别只在 State.turn。带注记的
+ * 必然是插入的：注记只在一轮收尾时才有。
  */
-function openUserMessage(st: State, sessionId: number): TranscriptMessage {
-  if (st.openUser) {
-    st.touched.add(st.openUser);
-    return st.openUser;
-  }
+function openUserRow(
+  st: State,
+  sessionId: number,
+  fields: UserRowFields = {},
+  inserted = false,
+): TranscriptMessage {
   const msg = emptyMessage(st.nextId++, "user", sessionId, st.frameAt);
+  if (fields.device) msg.sourceDevice = fields.device;
+  if (fields.deviceName) msg.sourceDeviceName = fields.deviceName;
+  if (fields.note) msg.note = fields.note;
   st.messages.push(msg);
   st.open = null;
-  st.turn = null;
+  const opensTurn = !fields.note && (st.settled || !inserted);
+  if (opensTurn) st.turn = null;
+  // 它后面紧跟着的附件帧属于这一条(块序 [文本, 附件...])。
   st.openUser = msg;
   st.touched.add(msg);
   return msg;
 }
 
+function userTextBlock(text: string, ev: unknown): TranscriptBlock {
+  const origin = parseTurnOrigin(obj(ev)?.origin);
+  const cardAnswer = parseCardAnswer(
+    obj(ev)?.cardAnswer ?? obj(ev)?.card_answer,
+  );
+  return {
+    type: "text",
+    text,
+    ...(origin ? { origin } : {}),
+    ...(cardAnswer ? { cardAnswer } : {}),
+  };
+}
+
+/** `user_message` 帧与「一条消息从这张图开始」的 `image` 帧。 */
+function userRowFields(ev: unknown): UserRowFields {
+  return {
+    device: str(ev, "sourceDevice"),
+    deviceName: str(ev, "sourceDeviceName"),
+    note: str(ev, "note"),
+  };
+}
+
+/** `steer_consumed` 里的一条。 */
+function steerRowFields(steer: unknown): UserRowFields {
+  return {
+    device: str(steer, "sourcePeer"),
+    deviceName: str(steer, "sourceName"),
+    note: str(steer, "note"),
+  };
+}
+
 /**
- * 把一个图片块摆进当前这条用户消息。
+ * 载荷里的一张图 → 图片块；两格来源都空时没有图可画。
  *
- * 只有 `image` 事件会走到这里:块里存的是媒体类型加 base64 两段,而 `ImageBlockView`
- * 读的是一个可以直接塞进 `<img src>` 的串,`dataUrl` 在这里拼。
- *
- * 两格都空是合法的坏数据,这时**不留一个没有 dataUrl 的 image 块**:`ImageBlockView`
- * 读不到 dataUrl 就 `return null`,那样的块在屏幕上什么都不是 —— 转录里照样凭空少
- * 一块,只是少在渲染那一步。按 R8 的同一条纪律落成 notice,如实说这里有一张取不到
- * 的图;`payload` 就是那一帧自己带的载荷,notice 的正文与 R8 的 `${blockType}
- * ${pretty(data)}` 同形。落在**用户**那条消息上:取不到的那张仍是用户贴的。
+ * 块里存的是媒体类型加 base64 两段，而 `ImageBlockView` 读的是一个可以直接塞进
+ * `<img src>` 的串，`dataUrl` 在这里拼。来源有两种摆法：经中继来的嵌在 `source` 里
+ * （protobuf 的形状），桌面端 Peer Tab 经 Wails 来的直接平铺（Go 事件自己的 JSON）。
  */
-function pushImageBlock(
+function imageBlock(ev: unknown): TranscriptBlock | undefined {
+  const mediaType = str(ev, "mediaType") ?? "";
+  const source = obj(ev)?.source ?? ev;
+  const inline = str(source, "inline");
+  const dataUrl =
+    str(source, "url") ||
+    (inline && mediaType ? `data:${mediaType};base64,${inline}` : "");
+  return dataUrl ? { type: "image", image: { dataUrl, mediaType } } : undefined;
+}
+
+/** 最近一条这个角色的消息，`except` 那条不算。 */
+function lastMessage(
+  st: State,
+  role: string,
+  except?: TranscriptMessage,
+): TranscriptMessage | undefined {
+  for (let i = st.messages.length - 1; i >= 0; i--) {
+    const msg = st.messages[i];
+    if (msg.role === role && msg !== except) return msg;
+  }
+  return undefined;
+}
+
+/**
+ * 一帧图片该落进哪条用户消息。
+ *
+ *   - 标了 `startsMessage`：一条没有文字的消息从这里开始，来源与注记也在这一帧上；
+ *   - 紧跟在一条用户消息后面：它的附件；
+ *   - AI 已经开口、这一轮还没收场：图片大、线路慢，它比回复到得晚，仍属于最近那条用户
+ *     消息。只补进那条，正在写的回复接着写；
+ *   - 其余自成一条。0.11.0 之前的宿主不标开头，只贴图不打字的那条就是这样来的。
+ */
+function imageRow(
   st: State,
   sessionId: number,
-  mediaType: string,
-  inline: string,
-  url: string,
-  payload: unknown,
-): void {
-  const dataUrl =
-    url || (inline && mediaType ? `data:${mediaType};base64,${inline}` : "");
-  const target = openUserMessage(st, sessionId);
-  if (!dataUrl) {
-    target.blocks.push({
-      type: "notice",
-      text: `image ${pretty(payload ?? null)}`,
-    });
-    return;
+  ev: unknown,
+): TranscriptMessage {
+  if (bool(ev, "startsMessage")) {
+    return openUserRow(st, sessionId, userRowFields(ev));
   }
-  target.blocks.push({
-    type: "image",
-    image: { dataUrl, mediaType },
-  });
+  const late = st.turn !== null && !st.settled;
+  const row = st.openUser ?? (late ? lastMessage(st, "user") : undefined);
+  if (!row) return openUserRow(st, sessionId);
+  st.touched.add(row);
+  return row;
+}
+
+/**
+ * 同一次失败说第二遍时，撤掉为它另起的那一行。
+ *
+ * 出错的一轮，宿主还会把终态通知翻成 `error` + `done` 两帧（共用那条通知的号）。AI 读到
+ * 插话、随即出错时，那条插话排在回复之后、又没有注记，看着和新提问一样，第二遍 `error`
+ * 于是另起了一行。凭「号相同」认出这是终态通知，凭「那条回复还没收过终态通知」认出说的
+ * 是它；真是新的一轮又以同样的原因失败时，后一条不成立。
+ */
+function foldRepeatedFailure(st: State, frame: TranscriptFrame): void {
+  const row = st.turn;
+  if (!row || !frame.seq || frame.seq !== st.errorSeq) return;
+  const failed =
+    row.blocks.length === 0 ? lastMessage(st, "assistant", row) : undefined;
+  if (
+    failed &&
+    failed !== st.reported &&
+    failed.errorText === row.errorText &&
+    st.messages.at(-1) === row
+  ) {
+    st.messages.pop();
+    st.turn = failed;
+  }
+  st.reported = st.turn;
 }
 
 function applyFrame(
@@ -779,14 +841,9 @@ function applyFrame(
     }
 
     case EventUserMessage: {
-      pushUserMessage(st, sessionId, str(ev, "text") ?? "", {
-        device: str(ev, "sourceDevice"),
-        deviceName: str(ev, "sourceDeviceName"),
-        origin: parseTurnOrigin(obj(ev)?.origin),
-        cardAnswer: parseCardAnswer(
-          obj(ev)?.cardAnswer ?? obj(ev)?.card_answer,
-        ),
-      });
+      openUserRow(st, sessionId, userRowFields(ev)).blocks.push(
+        userTextBlock(str(ev, "text") ?? "", ev),
+      );
       return;
     }
 
@@ -796,21 +853,20 @@ function applyFrame(
       // （wire 的 ConsumedSteer）。不认它，拿帧渲染的那两个面（浏览器控制台、
       // 桌面端 Peer Tab）就永远画不出这句话 —— 用户看得见回答，看不见自己问了什么。
       //
-      // 落点逐条照搬桌面端 chat_svc 的 persistConsumedSteers：一条 steer 一条用户
-      // 消息（不合并 —— 合并是「轮末残留另起一轮」那条路的事）、各带各的来源、空文本
-      // 跳过（nonEmptyConsumedSteers）。消费点同时收口当前这条助手消息：后面的正文
-      // 属于新的一段，接着往旧段里写会把插话前后糊成一条。
+      // 落点逐条照搬桌面端 chat_svc 的 createSteerRows：一条 steer 一条用户消息（不合并
+      // —— 合并是「轮末残留另起一轮」那条路的事）、各带各的来源，空的跳过。消费点同时
+      // 收口当前这条助手消息：后面的正文属于新的一段，接着往旧段里写会把插话前后糊成一条。
       for (const steer of list(ev, "steers")) {
         const text = str(steer, "text") ?? "";
-        if (!text) continue;
-        pushUserMessage(st, sessionId, text, {
-          device: str(steer, "sourcePeer"),
-          deviceName: str(steer, "sourceName"),
-          origin: parseTurnOrigin(obj(steer)?.origin),
-          cardAnswer: parseCardAnswer(
-            obj(steer)?.cardAnswer ?? obj(steer)?.card_answer,
-          ),
-        });
+        // 只有占位的图（见 wire 的 ConsumedSteer.images）不画：图随这条消息的持久帧到。
+        const images = list(steer, "images").flatMap(
+          (img) => imageBlock(img) ?? [],
+        );
+        if (!text && images.length === 0) continue;
+        openUserRow(st, sessionId, steerRowFields(steer), true).blocks.push(
+          ...(text ? [userTextBlock(text, steer)] : []),
+          ...images,
+        );
       }
       return;
     }
@@ -874,6 +930,12 @@ function applyFrame(
       );
       if (!block?.askUserQuestion) return;
       const answers = obj(ev)?.answers;
+      // 没人答就作废的(引擎撤回,或那一轮已经结束)不是「已回答」。
+      if (bool(ev, "expired")) {
+        block.askUserQuestion.expired = true;
+        if (block.canonical?.userAsk) block.canonical.userAsk.expired = true;
+        return;
+      }
       block.askUserQuestion.answered = true;
       if (Array.isArray(answers)) block.askUserQuestion.answers = answers;
       if (bool(ev, "skipped")) block.askUserQuestion.skipped = true;
@@ -911,17 +973,20 @@ function applyFrame(
       if (!block?.toolPermission) return;
       const allowed = bool(ev, "allowed") ?? false;
       const alwaysAllow = bool(ev, "alwaysAllow");
+      const expired = bool(ev, "expired");
       block.toolPermission.resolved = true;
       block.toolPermission.allowed = allowed;
       if (alwaysAllow !== undefined) {
         block.toolPermission.alwaysAllow = alwaysAllow;
       }
+      if (expired) block.toolPermission.expired = true;
       if (block.canonical?.toolPermission) {
         block.canonical.toolPermission.resolved = true;
         block.canonical.toolPermission.allowed = allowed;
         if (alwaysAllow !== undefined) {
           block.canonical.toolPermission.alwaysAllow = alwaysAllow;
         }
+        if (expired) block.canonical.toolPermission.expired = true;
       }
       return;
     }
@@ -1085,7 +1150,10 @@ function applyFrame(
 
     case EventUsage: {
       // 消息级，不是块。桌面端 UsageUpdateHandler 也是 patch 到 assistantMsg。
-      const msg = openAssistant(st, sessionId);
+      // 插话之后没有正文、只剩用量的，用量属于插话前面那条回复，不为它另开一条空的。
+      const reply = st.openUser && !st.settled ? st.turn : null;
+      const msg = reply ?? openAssistant(st, sessionId);
+      st.touched.add(msg);
       applyUsage(msg, record(ev, "usage"));
       // totalInputTokens 是 UsageUpdate 自己的字段，不在嵌套的 Usage 里
       // （event_wire.go 的 UsageUpdate.MarshalJSON 把它与 usage 平级写出）。
@@ -1118,6 +1186,7 @@ function applyFrame(
       const msg = st.turn ?? openAssistant(st, sessionId);
       st.touched.add(msg);
       msg.errorText = str(ev, "message") ?? "error";
+      st.errorSeq = frame.seq;
       st.open = null;
       return;
     }
@@ -1137,7 +1206,9 @@ function applyFrame(
       // 把已经填好的数抹掉。
       //
       // 落点是 `st.turn` 而不是 `st.open`：见 State.turn 的注释。
+      foldRepeatedFailure(st, frame);
       const msg = st.turn;
+      st.settled = true;
       if (msg) {
         st.touched.add(msg);
         const model = str(ev, "model");
@@ -1256,15 +1327,14 @@ function applyFrame(
     }
 
     case EventImage: {
-      const mediaType = str(ev, "mediaType") ?? "";
-      const source = obj(obj(ev)?.source) ?? {};
-      pushImageBlock(
-        st,
-        sessionId,
-        mediaType,
-        typeof source.inline === "string" ? source.inline : "",
-        typeof source.url === "string" ? source.url : "",
-        { mediaType, source },
+      // 取不到的图按 R8 落成 notice，如实说这里本来有一张 —— 没有 dataUrl 的图片块在屏幕
+      // 上什么都不是。仍落在用户那条上：取不到的那张也是用户贴的。
+      const payload = {
+        mediaType: str(ev, "mediaType") ?? "",
+        source: obj(ev)?.source ?? {},
+      };
+      imageRow(st, sessionId, ev).blocks.push(
+        imageBlock(ev) ?? { type: "notice", text: `image ${pretty(payload)}` },
       );
       return;
     }
@@ -1561,7 +1631,9 @@ export function interactiveRequestIds(
       const perm = b.toolPermission;
       if (perm && !perm.resolved) ids.add(perm.requestId);
       const ask = b.askUserQuestion;
-      if (ask && !ask.answered && !ask.skipped) ids.add(ask.requestId);
+      if (ask && !ask.answered && !ask.skipped && !ask.expired) {
+        ids.add(ask.requestId);
+      }
     }
   }
   return ids;

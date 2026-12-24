@@ -181,10 +181,10 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES), func() *agentrewire.RuntimeCapabilitiesRequest { return &agentrewire.RuntimeCapabilitiesRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error) {
 		var out wire.CapabilitiesResult
-		if e := legacy.Call(ctx, wire.MethodCapabilities, wire.CapabilitiesParams{BackendType: req.GetBackendType()}, &out); e != nil {
+		if e := legacy.Call(ctx, wire.MethodCapabilities, wire.CapabilitiesParams{BackendType: req.GetBackendType(), ConversationID: req.GetConversationId()}, &out); e != nil {
 			return nil, e
 		}
-		response := &agentrewire.RuntimeCapabilitiesResponse{}
+		response := &agentrewire.RuntimeCapabilitiesResponse{Delivery: protowire.DeliveryProfileToProto(out.Delivery)}
 		for k, v := range out.Capabilities.Set {
 			response.Capabilities = append(response.Capabilities, &agentrewire.CapabilityEntry{Name: string(k), Enabled: v})
 		}
@@ -194,10 +194,10 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER), func() *agentrewire.RuntimeSteerRequest { return &agentrewire.RuntimeSteerRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error) {
 		var out wire.SteerResult
-		if err := legacy.Call(ctx, wire.MethodSteer, wire.SteerParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), QueuedID: req.GetQueuedId(), Text: req.GetText()}, &out); err != nil {
+		if err := legacy.Call(ctx, wire.MethodSteer, protowire.SteerParamsFromProto(req), &out); err != nil {
 			return nil, testRPCError(err)
 		}
-		return &agentrewire.RuntimeSteerResponse{QueuedId: out.QueuedID, Cancellable: out.Cancellable}, nil
+		return protowire.SteerResultToProto(out), nil
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER), func() *agentrewire.RuntimeCancelSteerRequest { return &agentrewire.RuntimeCancelSteerRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
 		var out wire.CancelSteerResult

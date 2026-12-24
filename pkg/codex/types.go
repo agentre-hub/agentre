@@ -225,6 +225,9 @@ type appThreadItem struct {
 	ID   string          `json:"id"`
 	Raw  json.RawMessage `json:"-"`
 
+	// ClientID echoes turn/steer's clientUserMessageId on a userMessage.
+	ClientID string `json:"clientId,omitempty"`
+
 	Text string `json:"text,omitempty"`
 	// Codex 0.131.0 represents userMessage text as content[] rather than a
 	// top-level text field. Keep Text above for older app-server builds.
