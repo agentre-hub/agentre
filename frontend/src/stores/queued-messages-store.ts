@@ -22,11 +22,13 @@ import {
   emptySteerQueue,
   enqueueSettledSteer,
   enqueueSteer,
+  landSteerReplies,
   markSteerChanging,
   markSteerTaken,
   markSteerWithdrawing,
   settleSteerTurn,
   steerDraft,
+  steerSurfaceReplies,
   type QueuedItem,
   type SteerDraft,
   type SteerQueueState,
@@ -62,7 +64,9 @@ type Actions = {
   append: (key: QueueKey, msg: QueuedMessage) => void;
   // remove 摘掉没发出去的一条。
   remove: (key: QueueKey, id: string) => void;
-  // consume 移除指定 ids（不传则取出全部并清空），已经挪进未送达的也一并摘掉。
+  // withdraw 移除撤回成功的几条。
+  withdraw: (key: QueueKey, ids: string[]) => void;
+  // consume 移除被 AI 取走的 ids（不传则取出全部并清空），已经挪进未送达的也一并摘掉。
   // 返回从队列里移除的条目。
   consume: (key: QueueKey, ids?: string[]) => QueuedMessage[];
   // clear 清空指定会话的两份。
@@ -124,11 +128,12 @@ function withQueue(
 ): Map<QueueKey, SteerQueueState> {
   const current = state.queuedBySession.get(key);
   if (next === current) return state.queuedBySession;
-  if (next.items.length === 0 && current === undefined) {
+  const empty = next.items.length === 0 && next.landing.length === 0;
+  if (empty && current === undefined) {
     return state.queuedBySession;
   }
   const map = new Map(state.queuedBySession);
-  if (next.items.length === 0) map.delete(key);
+  if (empty) map.delete(key);
   else map.set(key, next);
   return map;
 }
@@ -160,6 +165,17 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => {
       if (next === current) return state;
       return { queuedBySession: withQueue(state, key, next) };
     });
+
+  /** 已经离开、却还没挂上来的那几条：记下编号，晚到的 append 不再挂上。 */
+  const noteUnknown = (key: QueueKey, ids: string[]) => {
+    const known = new Set(
+      [
+        ...queueOf(get(), key).items,
+        ...(get().droppedBySession.get(key) ?? []),
+      ].map((m) => m.id),
+    );
+    rememberConsumed(ids.filter((id) => !known.has(id)));
+  };
 
   return {
     queuedBySession: new Map(),
@@ -206,6 +222,21 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => {
         ),
       })),
 
+    withdraw: (key, ids) => {
+      noteUnknown(key, ids);
+      const idSet = new Set(ids);
+      set((state) => ({
+        queuedBySession: withQueue(
+          state,
+          key,
+          dropSteers(queueOf(state, key), ids),
+        ),
+        droppedBySession: withDropped(state, key, (items) =>
+          items.filter((item) => !idSet.has(item.id)),
+        ),
+      }));
+    },
+
     consume: (key, ids) => {
       const current = queueOf(get(), key);
       if (ids === undefined) {
@@ -215,19 +246,19 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => {
       }
       const idSet = new Set(ids);
       const removed = current.items.filter((m) => idSet.has(m.id));
-      const known = new Set(
-        [...current.items, ...(get().droppedBySession.get(key) ?? [])].map(
-          (m) => m.id,
-        ),
-      );
-      rememberConsumed(ids.filter((id) => !known.has(id)));
+      noteUnknown(key, ids);
       set((state) => ({
         queuedBySession: withQueue(
           state,
           key,
-          consumeSteers(
-            queueOf(state, key),
-            ids.map((id) => ({ queuedId: id })),
+          landSteerReplies(
+            consumeSteers(
+              queueOf(state, key),
+              ids.map((id) => ({ queuedId: id })),
+            ),
+            (state.droppedBySession.get(key) ?? []).filter((item) =>
+              idSet.has(item.id),
+            ),
           ),
         ),
         // 已经挪进未送达的也可能稍后才被 AI 取走：还留在横幅上，恢复重发就成了两份。
@@ -312,10 +343,7 @@ type QueuedReplies = {
 const NO_REPLIES: readonly SurfaceReply[] = [];
 const queuedReplies = new Map<QueueKey, QueuedReplies>();
 
-/**
- * 还没进入对话的那几条里，回答界面插件的部分。没送达的也算：文字还在横幅上等用户处理，
- * 这时再发一次就成了两份。
- */
+/** 见共享包的 `steerSurfaceReplies`；队列没变就交回同一份，供订阅者按引用比较。 */
 export function queuedRepliesOf(key: QueueKey): readonly SurfaceReply[] {
   const { queuedBySession, droppedBySession } =
     useQueuedMessagesStore.getState();
@@ -329,11 +357,7 @@ export function queuedRepliesOf(key: QueueKey): readonly SurfaceReply[] {
   if (known && known.queue === queue && known.dropped === dropped) {
     return known.replies;
   }
-  // 应答还没回来的不算：那一刻由发出它的页面自己显示发送中，没送到也由它恢复。
-  const replies = [
-    ...(queue?.items ?? []).filter((item) => !item.pending),
-    ...(dropped ?? []),
-  ].flatMap((item) => item.surfaceReply ?? []);
+  const replies = steerSurfaceReplies(queue ?? emptySteerQueue, dropped ?? []);
   queuedReplies.set(key, { queue, dropped, replies });
   return replies;
 }

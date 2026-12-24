@@ -100,7 +100,8 @@ function useSettledReply({
       return;
     }
     if (!conversation.repliedOf(slotKey, digest)?.queued) return;
-    // 离开了队列：被取走的话，那条用户消息紧接着就会出现；没有出现就是被撤回了。
+    // 离开了队列（被取走的由 steerSurfaceReplies 留到这一轮结束）：那条用户消息此刻应当已经
+    // 在对话里，没有就是被撤回了。
     const timer = setTimeout(() => {
       conversation.forgetReplied(slotKey);
       rerender();

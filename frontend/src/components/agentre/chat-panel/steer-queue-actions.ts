@@ -142,7 +142,7 @@ export async function cancelSteers(
   cancelling.add(lock);
   try {
     const { removed } = await ports.cancel(queuedId);
-    queue().consume(key, removed ?? []);
+    queue().withdraw(key, removed ?? []);
   } catch (e: unknown) {
     if (!isSteerNotFoundError(errorMessage(e))) throw e;
     const items = queue().queuedBySession.get(key)?.items ?? [];
@@ -171,7 +171,7 @@ export async function withdrawToDraft(
   try {
     const removed = (await ports.cancel(queuedId)).removed ?? [];
     const held = findItem(key, queuedId);
-    queue().consume(key, removed);
+    queue().withdraw(key, removed);
     if (removed.includes(queuedId)) return held ? steerDraft([item]) : null;
     queue().setWithdrawing(key, queuedId, false);
     return null;

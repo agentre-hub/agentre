@@ -138,7 +138,7 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
     },
   );
 
-  it("Given the message waits in the other device's queue, When the AI reads it, Then the reply counts as queued until then", async () => {
+  it("Given the message waits in the other device's queue, When the AI reads it, Then the reply still counts until that turn ends", async () => {
     const port = connect("running");
     await port.send(input);
     expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([reply]);
@@ -146,6 +146,11 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
     useQueuedMessagesStore
       .getState()
       .consume(peerKeyOf(fingerprint, conversationId), ["q-1"]);
+    expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([reply]);
+
+    useQueuedMessagesStore
+      .getState()
+      .settleTurn(peerKeyOf(fingerprint, conversationId), true);
     expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([]);
   });
 

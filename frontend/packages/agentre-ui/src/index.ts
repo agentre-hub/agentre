@@ -475,6 +475,7 @@ export {
   enqueueSettledSteer,
   enqueueSteer,
   expectedSteerMode,
+  landSteerReplies,
   markSteerChanging,
   markSteerNotCancellable,
   markSteerTaken,
@@ -482,6 +483,7 @@ export {
   settleSteerTurn,
   steerDeliveryTraits,
   steerDraft,
+  steerSurfaceReplies,
   toSteerReceipt,
   withdrawSteer,
 } from "./composer/steer-queue";

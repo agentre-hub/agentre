@@ -363,7 +363,43 @@ describe("queued-messages-store", () => {
       expect(queuedSurfaceReplies.getSnapshot(1)).toBe(queued);
       expect(queuedSurfaceReplies.getSnapshot(2)).toEqual([]);
 
-      store.consume(1, ["b"]);
+      store.withdraw(1, ["b"]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+    });
+
+    it("Given a queued reply, When it is taken, Then it still counts until the turn ends, because its message shows up later", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, {
+        id: "a",
+        text: "8 TB",
+        cancellable: true,
+        surfaceReply: reply,
+      });
+      store.consume(1, ["a"]);
+      expect(items(1)).toEqual([]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([reply]);
+
+      store.settleTurn(1, true);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+      expect(useQueuedMessagesStore.getState().queuedBySession.has(1)).toBe(
+        false,
+      );
+    });
+
+    it("Given a reply was listed as undelivered, When the engine takes it after all, Then it still counts until that turn ends", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, {
+        id: "a",
+        text: "8 TB",
+        cancellable: false,
+        surfaceReply: reply,
+      });
+      store.settleTurn(1, false);
+      store.consume(1, ["a"]);
+      expect(dropped(1)).toEqual([]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([reply]);
+
+      store.settleTurn(1, true);
       expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
     });
 
