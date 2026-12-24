@@ -57,15 +57,20 @@ function clipLines(text: string): string[] {
 
 // ToolInputBody 按工具给可读正文:Edit=路径+小 diff,Write=路径+行数,
 // Bash=命令,其余(或入参形状不符)退回格式化 JSON。停靠形态也用它。
+// full:不截断 diff、Write 连内容一起给——待处理卡片自己折叠,展开后要看得到全部。
 export function ToolInputBody({
   toolName,
   input,
+  full = false,
 }: {
   toolName: string;
   input: Record<string, unknown> | undefined;
+  full?: boolean;
 }) {
   const { t } = useUiTranslation();
   if (!input) return null;
+  const diffLines = (text: string) =>
+    full ? text.split("\n") : clipLines(text);
   const path = typeof input.file_path === "string" ? input.file_path : null;
   const pathLine = (
     <div className="break-all font-mono text-aux text-muted-foreground">
@@ -84,14 +89,14 @@ export function ToolInputBody({
         {pathLine}
         <div className="overflow-x-auto rounded-sm bg-muted px-2.5 py-2 font-mono text-aux">
           <div data-testid="tool-permission-diff-del">
-            {clipLines(input.old_string).map((l, i) => (
+            {diffLines(input.old_string).map((l, i) => (
               <div key={i} className="whitespace-pre text-destructive-text">
                 {"- " + l}
               </div>
             ))}
           </div>
           <div data-testid="tool-permission-diff-add">
-            {clipLines(input.new_string).map((l, i) => (
+            {diffLines(input.new_string).map((l, i) => (
               <div key={i} className="whitespace-pre text-status-running-text">
                 {"+ " + l}
               </div>
@@ -110,6 +115,11 @@ export function ToolInputBody({
             count: input.content.split("\n").length,
           })}
         </div>
+        {full ? (
+          <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-sm bg-muted px-2.5 py-2 font-mono text-aux">
+            {input.content}
+          </pre>
+        ) : null}
       </div>
     );
   }

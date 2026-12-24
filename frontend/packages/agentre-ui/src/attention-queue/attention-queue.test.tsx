@@ -118,6 +118,9 @@ function reviewItem(
   };
 }
 
+const lines = (prefix: string) =>
+  Array.from({ length: 80 }, (_, i) => `${prefix}-${i}`).join("\n");
+
 function offlineItem(id: string): AttentionItem {
   return {
     id,
@@ -233,17 +236,15 @@ describe("expansion and ordering", () => {
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("Given only offline items When rendered Then nothing is auto-expanded", () => {
+  it("Given only offline items When rendered Then the first one is expanded like any other", () => {
     renderQueue({ items: [offlineItem("o1"), offlineItem("o2")] });
     expect(
-      screen.queryByRole("button", { expanded: true }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Offline o1/ })).toHaveAttribute(
+      screen.getByRole("button", { name: "看对话：Offline o1" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Offline o2/ })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
-    // 点开离线行仍能看见说明和看对话
-    fireEvent.click(screen.getByRole("button", { name: /Offline o1/ }));
     expect(screen.getByText("家里的台式机上线后才能回答")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "看对话" })).toBeInTheDocument();
   });
@@ -751,7 +752,7 @@ describe("handling lifecycle", () => {
           resolveSubmit = resolve;
         }),
     );
-    renderQueue({
+    const { props } = renderQueue({
       items: [permissionItem("p1", "req-1")],
       onAnswerPermission,
     });
@@ -761,10 +762,11 @@ describe("handling lifecycle", () => {
     expect(allow.querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("button", { name: "拒绝" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "更多选项" })).toBeDisabled();
-    expect(
-      // 去看对话不影响这次提交，也不能让焦点掉出卡片。
-      screen.getByRole("button", { name: "看对话：Task p1" }),
-    ).toBeEnabled();
+    // 整张卡都不能再点；标题只标成不可用，不让焦点掉出卡片。
+    const title = screen.getByRole("button", { name: "看对话：Task p1" });
+    expect(title).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(title);
+    expect(props.onOpen).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveSubmit("done");
@@ -798,7 +800,7 @@ describe("handling lifecycle", () => {
     expect(screen.getByRole("status")).toHaveTextContent("已回答");
   });
 
-  it("Given rejected promise Then card stays, retry replays and raw error only in title", async () => {
+  it("Given rejected promise Then card stays, the reason is readable without hovering, and retry replays", async () => {
     const onAnswerPermission = vi
       .fn()
       .mockRejectedValueOnce(new Error("boom-detail"))
@@ -812,8 +814,7 @@ describe("handling lifecycle", () => {
       await Promise.resolve();
     });
     expect(screen.getByText("没成功")).toBeInTheDocument();
-    expect(screen.getByText("没成功")).toHaveAttribute("title", "boom-detail");
-    expect(screen.queryByText("boom-detail")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("boom-detail");
     expect(screen.getByRole("button", { name: "允许" })).not.toBeDisabled();
 
     await act(async () => {
@@ -1115,6 +1116,17 @@ describe("误点与并发", () => {
     expect(screen.getByTestId("attention-queue")).toHaveFocus();
   });
 
+  it("Given only an offline item is left, When the last actionable one is handled, Then the offline one expands and takes the focus", async () => {
+    mount([permissionItem("p1", "r1"), offlineItem("o1")]);
+    await flush(() =>
+      fireEvent.click(screen.getByRole("button", { name: "允许" })),
+    );
+    expect(screen.getByText("家里的台式机上线后才能回答")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "看对话：Offline o1" }),
+    ).toHaveFocus();
+  });
+
   it("Given readOnly, Then opening and expanding still work", () => {
     const { props, setItems } = mount(
       [
@@ -1136,19 +1148,27 @@ describe("误点与并发", () => {
     expect(props.onAnswerPermission).not.toHaveBeenCalled();
   });
 
-  it("Given another tool carries long input, Then it is collapsed too", () => {
-    mount([
-      permissionItem("p1", "r1", {
-        detail: {
-          kind: "permission",
-          requestId: "r1",
-          toolName: "Write",
-          toolInput: { file_path: "a.ts", content: "line\n".repeat(80) },
-        },
-      }),
-    ]);
-    expect(screen.getByRole("button", { name: "展开" })).toBeInTheDocument();
-  });
+  it.each([
+    ["Write", { file_path: "a.ts", content: lines("w") }, "w-79"],
+    [
+      "Edit",
+      { file_path: "a.ts", old_string: lines("o"), new_string: lines("n") },
+      "n-79",
+    ],
+  ])(
+    "Given %s carries long input, Then it is collapsed and expanding shows all of it",
+    (toolName, toolInput, last) => {
+      mount([
+        permissionItem("p1", "r1", {
+          detail: { kind: "permission", requestId: "r1", toolName, toolInput },
+        }),
+      ]);
+      fireEvent.click(screen.getByRole("button", { name: "展开" }));
+      expect(
+        document.querySelector('[data-collapsed="false"]'),
+      ).toHaveTextContent(last);
+    },
+  );
 
   it("Given a reply on desktop, When Enter is pressed, Then it sends; composing or Shift does not", async () => {
     const { props } = mount([questionItem("q1", "rq1")]);

@@ -210,7 +210,7 @@ describe("待处理", () => {
     await show();
     await user.click(await screen.findByRole("button", { name: "Allow" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Didn't go through",
+      /Didn't go through.*socket closed/,
     );
     expect(screen.getByText("ls")).toBeInTheDocument();
     expect(answerPermission).toHaveBeenCalledTimes(1);
@@ -281,7 +281,7 @@ describe("待处理", () => {
       { id: 9, name: "build-server", online: false },
     ]);
     await show();
-    await screen.findByText("Device offline");
+    await screen.findByText("build-server must be online to answer");
     expect(screen.getByRole("heading")).toHaveTextContent(/^Needs you$/);
     expect(app.PendingSessionWaiters).not.toHaveBeenCalled();
 

@@ -93,14 +93,14 @@ export function pickNewConversation(input: {
   );
 }
 
-/** 只点名了项目、又没有能沿用的最近 Agent 时，要看项目成员才能定 Agent。 */
+/** 只点名了项目、上次用的 Agent 又不能沿用时，要看项目成员才能定 Agent。 */
 export function needsProjectMembers(
   entry: NewConversationEntry,
   recents: readonly RecentCombo[],
   agents: readonly NewConversationAgent[],
 ): boolean {
   if (entry.agentId || !entry.projectId) return false;
-  return !recents.some((combo) =>
-    agents.some((agent) => agent.id === combo.agentId && agent.available),
+  return !agents.some(
+    (agent) => agent.id === recents[0]?.agentId && agent.available,
   );
 }

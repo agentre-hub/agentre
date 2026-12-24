@@ -135,10 +135,9 @@ export function AttentionQueue({
   const [handled, setHandled] = React.useState<Record<string, HandledRecord>>(
     {},
   );
-  const [openId, setOpenId] = React.useState<string | null>(() => {
-    const first = orderedProps.find((item) => item.detail.kind !== "offline");
-    return first?.id ?? null;
-  });
+  const [openId, setOpenId] = React.useState<string | null>(
+    () => orderedProps[0]?.id ?? null,
+  );
   const [pending, setPending] = React.useState<Record<string, Pending>>({});
   const [errors, setErrors] = React.useState<Record<string, ErrorState>>({});
   const [locked, setLocked] = React.useState(false);
@@ -206,19 +205,22 @@ export function AttentionQueue({
     return pending[id] ? [{ item: pending[id].item, handled: null }] : [];
   });
 
-  const firstActionableId =
-    entries.find(
-      (entry) => !entry.handled && entry.item.detail.kind !== "offline",
+  // 设备离线的排在最后：只剩它们时才轮到。
+  const unhandled = entries.filter((entry) => !entry.handled);
+  const firstUnhandledId =
+    (
+      unhandled.find((entry) => entry.item.detail.kind !== "offline") ??
+      unhandled[0]
     )?.item.id ?? null;
 
   let resolvedOpenId = openId;
   if (resolvedOpenId !== null) {
     const openEntry = entries.find((entry) => entry.item.id === resolvedOpenId);
     if (!openEntry || openEntry.handled) {
-      resolvedOpenId = firstActionableId;
+      resolvedOpenId = firstUnhandledId;
     }
   } else {
-    resolvedOpenId = firstActionableId;
+    resolvedOpenId = firstUnhandledId;
   }
 
   React.useEffect(() => {
@@ -309,7 +311,7 @@ export function AttentionQueue({
     [updatePending],
   );
 
-  const findNextActionable = React.useCallback(
+  const findNext = React.useCallback(
     (afterId: string, nextHandled: Record<string, HandledRecord>) => {
       const ids = displayIdsRef.current;
       const at = ids.indexOf(afterId);
@@ -318,15 +320,15 @@ export function AttentionQueue({
       const currentById = new Map(
         latestItemsRef.current.map((item) => [item.id, item]),
       );
+      let offlineId: string | null = null;
       for (const id of sequence) {
         if (id === afterId) continue;
         const item = currentById.get(id);
-        if (!item || item.detail.kind === "offline") continue;
-        const record = nextHandled[id];
-        if (stillHandled(record, item.detail)) continue;
-        return id;
+        if (!item || stillHandled(nextHandled[id], item.detail)) continue;
+        if (item.detail.kind !== "offline") return id;
+        offlineId ??= id;
       }
-      return null;
+      return offlineId;
     },
     [],
   );
@@ -357,7 +359,7 @@ export function AttentionQueue({
         lockBriefly();
         // 人已经去看别的那一件了：不抢展开，也不抢焦点。
         if (openIdRef.current !== item.id) return;
-        const nextOpen = findNextActionable(item.id, nextHandled);
+        const nextOpen = findNext(item.id, nextHandled);
         openIdRef.current = nextOpen;
         setOpenId(nextOpen);
         setPendingFocusId(nextOpen ?? FOCUS_ROOT);
@@ -433,7 +435,7 @@ export function AttentionQueue({
     },
     [
       clearPendingIf,
-      findNextActionable,
+      findNext,
       lockBriefly,
       onAnswerPermission,
       onAnswerQuestion,
@@ -609,8 +611,12 @@ export function AttentionQueue({
               aria-label={t("attentionQueue.openConversation", {
                 title: item.title,
               })}
-              onClick={() => onOpen(item)}
-              className="-m-1.5 flex min-w-0 cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left outline-none focus-visible:focus-outline"
+              // 提交途中整张卡不能再点。不用 disabled：那会让焦点掉出卡片。
+              aria-disabled={busy || undefined}
+              onClick={() => {
+                if (!busy) onOpen(item);
+              }}
+              className="-m-1.5 flex min-w-0 cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left outline-none focus-visible:focus-outline aria-disabled:cursor-default"
             >
               <AgentAvatar
                 name={item.agent.name}
@@ -665,11 +671,17 @@ export function AttentionQueue({
                 role="alert"
                 className="flex flex-col items-start gap-1.5 text-aux text-destructive-text"
               >
-                <p title={error.detail || undefined}>
+                <p>
                   {error.timedOut
                     ? t("attentionQueue.submit.timeout")
                     : t("attentionQueue.submit.failed")}
                 </p>
+                {/* 原因要看得见：触屏没有悬停提示。 */}
+                {!error.timedOut && error.detail ? (
+                  <p className="max-w-full break-words text-muted-foreground">
+                    {error.detail}
+                  </p>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -739,6 +751,7 @@ function DetailBody({
           detail={detail}
           touch={touch}
           disabled={disabled}
+          busy={busy}
           pendingVariant={pendingVariant}
           onAction={onAction}
         />
@@ -843,12 +856,14 @@ function PermissionBody({
   detail,
   touch,
   disabled,
+  busy,
   pendingVariant,
   onAction,
 }: {
   detail: Extract<AttentionDetail, { kind: "permission" }>;
   touch: boolean;
   disabled: boolean;
+  busy: boolean;
   pendingVariant: string | null;
   onAction: (action: AnswerAction) => void;
 }) {
@@ -869,6 +884,7 @@ function PermissionBody({
           <ToolInputBody
             toolName={detail.toolName}
             input={detail.toolInput as Record<string, unknown>}
+            full
           />
         </div>
         {longCommand ? (
@@ -877,6 +893,7 @@ function PermissionBody({
               type="button"
               variant="ghost"
               size="sm"
+              disabled={busy}
               className={cn("px-0 text-muted-foreground", touch && "min-h-11")}
               onClick={() => setExpanded((value) => !value)}
             >

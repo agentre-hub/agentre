@@ -32,19 +32,18 @@ describe("resolveInitialSelection", () => {
     ).toEqual({ agentId: "u", projectId: "p2" });
   });
 
-  it("Given an entry specifying only an agent, When recents has a newer combo for that agent, Then its still-existing project is used", () => {
+  it("Given an entry specifying only an agent, Then the project is the one last sent with on this device, whoever it was sent to", () => {
     expect(
       resolveInitialSelection({
         entry: { agentId: "b" },
         recents: [
           { agentId: "a", projectId: "p1" },
           { agentId: "b", projectId: "p2" },
-          { agentId: "b", projectId: "p1" },
         ],
         agents: AGENTS,
         projects: PROJECTS,
       }),
-    ).toEqual({ agentId: "b", projectId: "p2" });
+    ).toEqual({ agentId: "b", projectId: "p1" });
   });
 
   it("Given a fixed agent whose last recorded project was deleted, Then the project falls back to no project", () => {
@@ -61,100 +60,42 @@ describe("resolveInitialSelection", () => {
     ).toEqual({ agentId: "b", projectId: "" });
   });
 
-  it("Given an entry specifying only a project, Then it prefers the most recent available agent used with that project", () => {
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "p1" },
-        recents: [
-          { agentId: "c", projectId: "p1" },
-          { agentId: "b", projectId: "p2" },
-          { agentId: "u", projectId: "p1" },
-          { agentId: "a", projectId: "p1" },
-        ],
-        agents: AGENTS,
-        projects: PROJECTS,
-      }),
-    ).toEqual({ agentId: "c", projectId: "p1" });
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "p1" },
-        recents: [
-          { agentId: "b", projectId: "p2" },
-          { agentId: "u", projectId: "p1" },
-          { agentId: "a", projectId: "p1" },
-        ],
-        agents: AGENTS,
-        projects: PROJECTS,
-      }),
-    ).toEqual({ agentId: "a", projectId: "p1" });
-  });
+  it.each(["p1", ""])(
+    "Given an entry specifying only project %j, Then the agent is the one last sent to on this device, whichever project it was in",
+    (projectId) => {
+      expect(
+        resolveInitialSelection({
+          entry: { projectId },
+          recents: [
+            { agentId: "b", projectId: "p2" },
+            { agentId: "a", projectId },
+          ],
+          agents: AGENTS,
+          projects: PROJECTS,
+        }),
+      ).toEqual({ agentId: "b", projectId });
+    },
+  );
 
-  it("Given a fixed project with no usable recent for it, Then it falls through to most recent available agent, then project member, then first available agent", () => {
-    expect(
+  it("Given a fixed project and a last-used agent that is gone, Then it takes the first available agent, project members first", () => {
+    const pick = (projects: NewConversationProject[]) =>
       resolveInitialSelection({
         entry: { projectId: "p2" },
         recents: [
           { agentId: "u", projectId: "p2" },
-          { agentId: "a", projectId: "p1" },
+          { agentId: "b", projectId: "p2" },
         ],
         agents: AGENTS,
-        projects: PROJECTS,
-      }),
-    ).toEqual({ agentId: "a", projectId: "p2" });
-
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "p2" },
-        recents: [{ agentId: "u", projectId: "p2" }],
-        agents: AGENTS,
-        projects: PROJECTS,
-      }),
-    ).toEqual({ agentId: "c", projectId: "p2" });
-
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "p2" },
-        recents: [],
-        agents: AGENTS,
-        projects: [
-          { id: "p2", name: "Infra", memberIds: ["u", "c"] },
-          { id: "other", name: "Other", memberIds: ["a"] },
-        ],
-      }),
-    ).toEqual({ agentId: "c", projectId: "p2" });
-
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "p2" },
-        recents: [],
-        agents: AGENTS,
-        projects: [{ id: "p2", name: "Infra", memberIds: ["u"] }],
-      }),
-    ).toEqual({ agentId: "a", projectId: "p2" });
+        projects,
+      });
+    expect(pick(PROJECTS)).toEqual({ agentId: "c", projectId: "p2" });
+    expect(pick([{ id: "p2", name: "Infra", memberIds: ["u"] }])).toEqual({
+      agentId: "a",
+      projectId: "p2",
+    });
   });
 
-  it("Given a fixed no-project entry, Then it prefers a recent agent used without a project and then any recent available agent", () => {
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "" },
-        recents: [
-          { agentId: "c", projectId: "p1" },
-          { agentId: "b", projectId: "" },
-        ],
-        agents: AGENTS,
-        projects: PROJECTS,
-      }),
-    ).toEqual({ agentId: "b", projectId: "" });
-
-    expect(
-      resolveInitialSelection({
-        entry: { projectId: "" },
-        recents: [{ agentId: "c", projectId: "p1" }],
-        agents: AGENTS,
-        projects: PROJECTS,
-      }),
-    ).toEqual({ agentId: "c", projectId: "" });
-
+  it("Given a fixed no-project entry and no history, Then the first available agent is used", () => {
     expect(
       resolveInitialSelection({
         entry: { projectId: "" },

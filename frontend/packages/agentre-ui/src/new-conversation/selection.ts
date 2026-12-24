@@ -64,29 +64,26 @@ export function resolveInitialSelection(
       ? entryProjectId
       : undefined;
 
+  // 本设备上次发出对话时用的那一组；已删除或不能用的那一项不算。
+  const last = recents[0];
+  const lastAgent = last && availableAgent(agents, last.agentId);
+  const lastProjectId =
+    last && projectExists(last.projectId, projects)
+      ? last.projectId
+      : undefined;
+
   if (fixedAgent) {
-    if (fixedProjectId !== undefined) {
-      return { agentId: fixedAgent.id, projectId: fixedProjectId };
-    }
-    const matching = recents.find((combo) => combo.agentId === fixedAgent.id);
-    const projectId =
-      matching && projectExists(matching.projectId, projects)
-        ? matching.projectId
-        : "";
-    return { agentId: fixedAgent.id, projectId };
+    return {
+      agentId: fixedAgent.id,
+      projectId: fixedProjectId ?? lastProjectId ?? "",
+    };
   }
 
   if (fixedProjectId !== undefined) {
-    // 指定了项目时：最近与该项目的可用 Agent → 最近可用 Agent → 项目成员 → 第一个可用 Agent
-    for (const combo of recents) {
-      if (combo.projectId !== fixedProjectId) continue;
-      const agent = availableAgent(agents, combo.agentId);
-      if (agent) return { agentId: agent.id, projectId: fixedProjectId };
+    if (lastAgent) {
+      return { agentId: lastAgent.id, projectId: fixedProjectId };
     }
-    for (const combo of recents) {
-      const agent = availableAgent(agents, combo.agentId);
-      if (agent) return { agentId: agent.id, projectId: fixedProjectId };
-    }
+    // 第一个能开对话的 Agent：与选 Agent 的列表同序，项目成员在前。
     const project = projects.find(
       (candidate) => candidate.id === fixedProjectId,
     );
@@ -98,10 +95,8 @@ export function resolveInitialSelection(
     return first ? { agentId: first.id, projectId: fixedProjectId } : null;
   }
 
-  const latest = recents[0];
-  if (latest && projectExists(latest.projectId, projects)) {
-    const agent = availableAgent(agents, latest.agentId);
-    if (agent) return { agentId: agent.id, projectId: latest.projectId };
+  if (lastAgent && lastProjectId !== undefined) {
+    return { agentId: lastAgent.id, projectId: lastProjectId };
   }
 
   const first = agents.find((agent) => agent.available);

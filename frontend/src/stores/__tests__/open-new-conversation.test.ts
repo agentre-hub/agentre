@@ -76,15 +76,17 @@ describe("openNewConversation", () => {
     expect(opened()).toMatchObject({ agentId: 6, projectId: 0 });
   });
 
-  it("Given only an agent is named, When it opens, Then the agent is kept and its recent project is used", () => {
+  it("Given only an agent is named, When it opens, Then the agent is kept and the last used project is filled in", () => {
     recordRecentCombo({ agentId: "6", projectId: "2" });
     openNewConversation({ agentId: 6 });
     expect(opened()).toMatchObject({ agentId: 6, projectId: 2 });
     openNewConversation({ agentId: 5 });
-    expect(opened()).toMatchObject({ agentId: 5, projectId: 0 });
+    expect(opened()).toMatchObject({ agentId: 5, projectId: 2 });
   });
 
-  it("Given a project without any usable recent agent, When it opens, Then the agent is left for the page to pick from the members", () => {
+  it("Given a project and a last-used agent that is gone, When it opens, Then the agent is left for the page to pick from the members", () => {
+    recordRecentCombo({ agentId: "6", projectId: "2" });
+    recordRecentCombo({ agentId: "99", projectId: "2" });
     openNewConversation({ projectId: 1 });
     expect(opened()).toMatchObject({ agentId: 0, projectId: 1 });
   });
