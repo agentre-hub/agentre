@@ -43,6 +43,8 @@ export const PLUGIN_CALL_WINDOW_MESSAGES = 16;
 export const PLUGIN_CALL_CONNECTION_WINDOW_BYTES = 4 << 20;
 export const PLUGIN_CALL_CONNECTION_WINDOW_MESSAGES = 64;
 export const MAX_PLUGIN_CALLS_PER_CONNECTION = 64;
+/** 有调用没结束时隔多久探一次对端，见 `CallLink.probe`。 */
+export const PLUGIN_CALL_PROBE_INTERVAL_MS = 5_000;
 export const PLUGIN_CALL_MESSAGE_TEXT = "text";
 
 const CALL_WINDOW: FlowLimits = {
@@ -228,6 +230,7 @@ class CallLink {
   private budget: FlowBudget | null = null;
   private offNotification: (() => void) | null = null;
   private offDisconnect: (() => void) | null = null;
+  private probing: ReturnType<typeof setInterval> | null = null;
 
   constructor(connection: PluginCallConnection) {
     this.connection = connection;
@@ -275,6 +278,28 @@ class CallLink {
         this.onDisconnect(),
       );
     }
+    this.probing ??= setInterval(
+      () => this.probe(),
+      PLUGIN_CALL_PROBE_INTERVAL_MS,
+    );
+  }
+
+  /**
+   * 经中继时，对端设备掉线只有在这一侧发出一帧、被退回时才看得出来，而等结果的调用一帧都
+   * 不发，又没有执行超时。确认是累计的，报 0 不推进任何进度。
+   */
+  private probe(): void {
+    const [call] = this.calls.values();
+    if (!call) return;
+    try {
+      this.connection.notify({
+        case: "pluginCallAckNotification",
+        callId: call.callId,
+        ...ZERO_PROGRESS,
+      });
+    } catch {
+      // Connection disconnect will finalize the call.
+    }
   }
 
   private detach(): void {
@@ -283,6 +308,8 @@ class CallLink {
     this.offNotification = null;
     this.offDisconnect = null;
     this.budget = null;
+    if (this.probing) clearInterval(this.probing);
+    this.probing = null;
     offN?.();
     offD?.();
   }

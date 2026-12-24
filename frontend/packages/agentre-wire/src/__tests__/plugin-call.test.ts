@@ -1,5 +1,5 @@
 import type { MessageInitShape, MessageShape } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ErrCodeInvalidParams,
@@ -7,6 +7,7 @@ import {
   ErrCodePeerExecutionUnavailable,
   MAX_PLUGIN_CALLS_PER_CONNECTION,
   MAX_PLUGIN_CALL_MESSAGE_BYTES,
+  PLUGIN_CALL_PROBE_INTERVAL_MS,
   PLUGIN_CALL_REFUSED_RPC_CODE,
   PluginCallError,
   openPluginCall,
@@ -442,6 +443,44 @@ describe("openPluginCall", () => {
     expect(conn.sentNotifications).toEqual([]);
     expect(conn.notificationListenerCount).toBe(0);
     expect(conn.disconnectListenerCount).toBe(0);
+  });
+
+  it("Given calls that are waiting without anything to send, When time passes, Then the connection is probed until the last call ends, so a device that vanished is noticed", async () => {
+    vi.useFakeTimers();
+    try {
+      const conn = new FakePluginCallConnection();
+      const open = () =>
+        openPluginCall(conn, {
+          conversationId: "conv",
+          pluginSyncId: "plugin",
+          tool: "slow",
+          origin: { kind: "page", callId: "page" },
+        });
+      const opening = open();
+      const ordinary = open();
+      conn.openRequests[1].resolve(makeOpenResponse({ heldOpen: false }));
+      await vi.advanceTimersByTimeAsync(PLUGIN_CALL_PROBE_INTERVAL_MS - 1);
+      expect(conn.sentNotifications).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      // 一条连接探一次就够，且确认的进度不前进，对端据此什么都不会多发。
+      expect(conn.sentNotifications).toEqual([
+        {
+          case: "pluginCallAckNotification",
+          callId: opening.callId,
+          bytes: 0,
+          messages: 0,
+        },
+      ]);
+
+      opening.close();
+      ordinary.close();
+      const sent = conn.sentNotifications.length;
+      await vi.advanceTimersByTimeAsync(PLUGIN_CALL_PROBE_INTERVAL_MS * 3);
+      expect(conn.sentNotifications).toHaveLength(sent);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Given a sequence gap or mismatched result message count, Then only that call ends like a disconnect", async () => {
