@@ -319,7 +319,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     const isExpanded = latestRef.current.expanded;
     setLayout((current) => {
       const next: SurfaceState["layout"] = isExpanded
-        ? { displayMode: "expanded", width, height: available }
+        ? { displayMode: "fullscreen", width, height: available }
         : { displayMode: "inline", width };
       return current.displayMode === next.displayMode &&
         current.width === next.width &&

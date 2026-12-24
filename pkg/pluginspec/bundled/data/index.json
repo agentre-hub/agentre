@@ -3,8 +3,8 @@
     "key": "cards",
     "version": "0.1.0",
     "path": "cards",
-    "content_hash": "283637ab8801489ecb4817019d78ac6c05d0e23af737ec580603905914440919",
-    "archive_sha256": "0beb37962e6dbbed2ac65bcc0c5ae3a3a492bbfd9ab78f93835fc37206469626",
+    "content_hash": "ba21c6a28ed47dfe8f1b2fec1c639e517e201af61dc8446e18055400fc5a68d3",
+    "archive_sha256": "f31446425e02b6471d73ad62e70d2e63875146df1319c811646966819b8d26cd",
     "files": [
       {
         "path": "THIRD_PARTY_LICENSES.txt",
@@ -33,8 +33,8 @@
       },
       {
         "path": "ui/index.html",
-        "sha256": "2dae00b65617c950ac75688a87b5953bc19e31d3a9a8c520d66995195e20ec4d",
-        "size": 701633
+        "sha256": "33fafbcf99fb629bc10747811a9f55623a710c13d82587c8f2a7038dbf65365c",
+        "size": 701649
       },
       {
         "path": "ui/mermaid.min.js",

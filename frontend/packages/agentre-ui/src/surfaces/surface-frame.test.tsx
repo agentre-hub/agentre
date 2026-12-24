@@ -718,7 +718,7 @@ describe("SurfaceFrame expand and collapse", () => {
     expect(dialog.contains(page.iframe)).toBe(true);
     expect(page.states().at(-1)).toEqual({
       layout: {
-        displayMode: "expanded",
+        displayMode: "fullscreen",
         width: expect.any(Number),
         height: expect.any(Number),
       },

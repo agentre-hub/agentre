@@ -62,7 +62,7 @@ export interface SurfaceState {
   locale: string;
   /** `height` 只在放大时给出，是可用的高度。 */
   layout: {
-    displayMode: "inline" | "expanded";
+    displayMode: "inline" | "fullscreen";
     width: number;
     height?: number;
   };
