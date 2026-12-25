@@ -703,6 +703,15 @@ describe("新建对话页", () => {
       await settledOn(editor);
     });
 
+    it("Given a pick, When another picker is opened right away, Then no late focus closes it", async () => {
+      const { user } = await openFocused();
+      await user.click(screen.getByRole("button", { name: /^Agent: / }));
+      fireEvent.click(await screen.findByRole("option", { name: /Reviewer/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+      await act(() => new Promise((done) => setTimeout(done, 100)));
+      expect(screen.getByRole("listbox")).toBeInTheDocument();
+    });
+
     it("Given an open picker, When Escape closes it without a pick, Then the focus returns to its button", async () => {
       const { user } = await openFocused();
       const chip = screen.getByRole("button", { name: /^Agent: / });
