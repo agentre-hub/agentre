@@ -6,7 +6,7 @@ export type RelationGroupKey =
 
 export interface RelationLinkedTask {
   id: string;
-  /** 展示用编号（如 "12" → 渲染为 #12）；缺省时使用 id。 */
+  /** 展示用编号（如 "12" → 渲染为 #12）；缺省或为空时不显示编号。 */
   displayNumber?: string;
   title: string;
   stage: string;

@@ -727,3 +727,93 @@ describe("RelationsPanel & useRelations", () => {
     expect(String(toastArg)).not.toContain("SQLITE_BUSY");
   });
 });
+
+describe("RelationsPanel task numbering", () => {
+  const consoleId = "01JGD9X4Z8K3N2M5P7Q1R6S0TV";
+
+  it("Given a linked task has no displayNumber, When rendered, Then neither number nor id appears in the row, tooltip, or accessible name", async () => {
+    const port = createFakeRelationsPort({
+      listTasks: async () => [
+        { id: consoleId, title: "Console task", stage: "doing" },
+      ],
+    });
+    render(<RelationsHarness port={port} />);
+
+    const row = await screen.findByRole("button", { name: /Console task/ });
+    expect(row).toHaveAttribute("title", "Open task on the board");
+    expect(row.textContent).not.toContain("#");
+    expect(row.textContent).not.toContain(consoleId);
+    expect(row.getAttribute("aria-label") ?? "").not.toContain(consoleId);
+
+    await userEvent.setup().click(row);
+    expect(port.openTask).toHaveBeenCalledWith(consoleId);
+  });
+
+  it("Given an empty displayNumber, When rendered, Then the row shows no number while a present one still does", async () => {
+    const port = createFakeRelationsPort({
+      listTasks: async () => [
+        {
+          id: "task-blank",
+          displayNumber: "",
+          title: "Blank number",
+          stage: "todo",
+        },
+        {
+          id: "task-12",
+          displayNumber: "12",
+          title: "Numbered task",
+          stage: "doing",
+        },
+      ],
+    });
+    render(<RelationsHarness port={port} />);
+
+    const blank = await screen.findByRole("button", {
+      name: /Blank number/,
+    });
+    expect(blank).toHaveAttribute("title", "Open task on the board");
+    expect(blank.textContent).not.toContain("#");
+    expect(blank.textContent).not.toContain("task-blank");
+
+    const numbered = screen.getByRole("button", {
+      name: /#12.*Numbered task/,
+    });
+    expect(numbered).toHaveAttribute("title", "Open task #12 on the board");
+  });
+
+  it("Given search results without a displayNumber, When the picker opens, Then options omit the number and id", async () => {
+    const port = createFakeRelationsPort({
+      searchTasks: async () => [
+        {
+          id: consoleId,
+          title: "Console match",
+          stage: "review",
+          linked: false,
+        },
+        {
+          id: "task-empty",
+          displayNumber: "",
+          title: "Blank match",
+          stage: "todo",
+          linked: false,
+        },
+      ],
+    });
+    render(<RelationsHarness port={port} />);
+    await screen.findByText("Nothing related yet");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Link task" }));
+
+    const list = await screen.findByRole("listbox");
+    const first = await within(list).findByRole("option", {
+      name: /Console match/,
+    });
+    expect(first.textContent).not.toContain("#");
+    expect(first.textContent).not.toContain(consoleId);
+
+    const second = within(list).getByRole("option", { name: /Blank match/ });
+    expect(second.textContent).not.toContain("#");
+    expect(second.textContent).not.toContain("task-empty");
+  });
+});

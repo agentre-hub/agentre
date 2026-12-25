@@ -113,8 +113,8 @@ function methodLabel(t: (key: string) => string, method: string): string {
 function taskDisplayNumber(task: {
   id: string;
   displayNumber?: string;
-}): string {
-  return task.displayNumber ?? task.id;
+}): string | undefined {
+  return task.displayNumber || undefined;
 }
 
 /**
@@ -281,10 +281,16 @@ function TaskRow({
     <button
       type="button"
       className={ROW}
-      title={t("sessionWindows.relations.openTask", { id: num })}
+      title={
+        num
+          ? t("sessionWindows.relations.openTask", { id: num })
+          : t("sessionWindows.relations.openTaskWithoutNumber")
+      }
       onClick={() => onOpen(issue.id)}
     >
-      <span className="shrink-0 font-mono text-primary-text">#{num}</span>
+      {num ? (
+        <span className="shrink-0 font-mono text-primary-text">#{num}</span>
+      ) : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-foreground">{issue.title}</span>
         <span className="truncate text-2xs text-muted-foreground">
@@ -600,9 +606,11 @@ function TaskPicker({ port, onChanged, onCreate }: TaskActionsProps) {
                     />
                   ) : null}
                 </span>
-                <span className="shrink-0 font-mono text-primary-text">
-                  #{num}
-                </span>
+                {num ? (
+                  <span className="shrink-0 font-mono text-primary-text">
+                    #{num}
+                  </span>
+                ) : null}
                 <span className="min-w-0 flex-1 truncate text-foreground">
                   {c.title}
                 </span>

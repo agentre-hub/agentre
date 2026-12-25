@@ -57,6 +57,7 @@
       "otherSessions_one": "另有 {{count}} 个会话",
       "otherSessions_other": "另有 {{count}} 个会话",
       "openTask": "打开看板中的任务 #{{id}}",
+      "openTaskWithoutNumber": "打开看板中的任务",
       "linkTask": "关联任务",
       "newTask": "新建任务",
       "searchTasks": "搜索任务",

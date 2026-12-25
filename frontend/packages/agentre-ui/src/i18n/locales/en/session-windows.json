@@ -57,6 +57,7 @@
       "otherSessions_one": "{{count}} other session",
       "otherSessions_other": "{{count}} other sessions",
       "openTask": "Open task #{{id}} on the board",
+      "openTaskWithoutNumber": "Open task on the board",
       "linkTask": "Link task",
       "newTask": "New task",
       "searchTasks": "Search tasks",
