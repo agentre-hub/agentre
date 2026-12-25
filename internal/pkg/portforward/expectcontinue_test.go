@@ -20,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/portforward"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo/mock_port_forward_repo"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 // 本文件是这条转发路上唯一一个**两端都是真的**的用例:宿主那一侧是真的专属监听 +
@@ -43,9 +44,13 @@ func forwardToRealDeviceWithLatency(
 	t *testing.T, latency time.Duration, target *httptest.Server,
 ) string {
 	t.Helper()
-	port := targetPort(t, target)
-
 	devices, far := newDevicesWithLatency(t, latency, 7)
+	return forwardThrough(t, devices, far[7], targetPort(t, target))
+}
+
+// forwardThrough 在一对已经连上的宿主 / 设备之间接上真的设备侧实现与真的专属监听。
+func forwardThrough(t *testing.T, devices *fakeDevices, device *protorpc.Conn, port int) string {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	repo := mock_port_forward_repo.NewMockPortForwardRepo(ctrl)
@@ -57,11 +62,11 @@ func forwardToRealDeviceWithLatency(
 		}).AnyTimes()
 
 	gate := daemonpf.NewHandlers(daemonpf.Options{Repo: repo, Dial: daemonpf.DialTarget})
-	streams := daemonpf.NewStreams(daemonpf.StreamOptions{Gate: gate, Notify: far[7].Notify})
+	streams := daemonpf.NewStreams(daemonpf.StreamOptions{Gate: gate, Notify: device.Notify})
 	t.Cleanup(streams.CloseAll)
 	// 这条用例测的是 Expect: 100-continue 的转发路径，与鉴权无关，所以**显式**给一个
 	// 放行的宿主闸门：传 nil 现在是「整族不注册」（见 streamwire.go），不再是「默认放行」。
-	daemonpf.RegisterStreamMethods(far[7].Registry(), streams, func(context.Context) error { return nil })
+	daemonpf.RegisterStreamMethods(device.Registry(), streams, func(context.Context) error { return nil })
 
 	listeners := portforward.NewListeners(devices)
 	t.Cleanup(listeners.CloseAll)

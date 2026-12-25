@@ -45,6 +45,7 @@ import (
 // notification 是收到的一条通知,按种类摊平 —— 用例真正要断言的是**次序**。
 type notification struct {
 	kind    string
+	acked   *agentrewire.PortForwardUploadAckNotification
 	head    *agentrewire.PortForwardResponseNotification
 	data    []byte
 	closed  *agentrewire.PortForwardClosedNotification
@@ -76,6 +77,8 @@ func (r *recorder) notify(n *agentrewire.RpcNotification) error {
 		r.events = append(r.events, notification{kind: "data", data: payload.PortForwardData.GetData()})
 	case *agentrewire.RpcNotification_PortForwardClosed:
 		r.events = append(r.events, notification{kind: "closed", closed: payload.PortForwardClosed})
+	case *agentrewire.RpcNotification_PortForwardUploadAck:
+		r.events = append(r.events, notification{kind: "acked", acked: payload.PortForwardUploadAck})
 	case *agentrewire.RpcNotification_PortForwardRevoked:
 		r.events = append(r.events, notification{kind: "revoked", revoked: payload.PortForwardRevoked})
 	}
@@ -346,7 +349,7 @@ func TestStreamBackpressure_GivenAConsumerThatDoesNotAck_WhenTheWindowFills_Then
 //
 // protorpc 的写锁是全连接互斥、通知在读循环里同步派发:一条流把 Notify 顶住,顶死的是
 // 整条连接上所有别的会话(硬不变量 2)。所以生产者必须在**自己的 goroutine** 里发通知,
-// 且不许在发通知期间握着任何 open / write / close / ack 要用的锁。
+// 且不许在发通知期间握着任何 open / close / ack 要用的锁。
 func TestStreamBackpressure_GivenANotifierThatNeverReturns_WhenOtherMethodsAreCalled_ThenTheyStillAnswer(t *testing.T) {
 	body := patternBody(1 << 20)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -472,10 +475,7 @@ func TestStreamUpgrade_GivenTheUpstreamSwitchesProtocols_WhenBytesFlowBothWays_T
 	assert.Contains(t, requestHead, "dGhlIHNhbXBsZSBub25jZQ==")
 
 	frame := []byte{0x81, 0x03, 'h', 'm', 'r', 0x00, 0xff, 0x0d, 0x0a}
-	_, err = streams.Write(context.Background(), &agentrewire.PortForwardWriteRequest{
-		StreamId: "ws", Data: frame,
-	})
-	require.NoError(t, err)
+	streams.Upload(&agentrewire.PortForwardUploadNotification{StreamId: "ws", Seq: 1, Data: frame})
 
 	require.Eventually(t, func() bool { return bytes.Equal(frame, rec.dataBytes()) }, 5*time.Second, time.Millisecond,
 		"101 之后两个方向都只搬字节:写进去什么,回显回来的就该是什么")
@@ -554,16 +554,14 @@ func TestStreamCloseAll_GivenTheCarryingConnectionGoesAway_WhenStreamsAreTornDow
 	require.NotNil(t, rec.waitClosed(t))
 }
 
-// Given 一个从没 open 过的流号,When 宿主拿它调 write / close / ack,Then 三个都回
+// Given 一个从没 open 过的流号,When 宿主拿它调 close / ack,Then 两个都回
 // StreamNotFound —— 这是调用方状态机落后了一步,与「这次访问不被允许」必须分得开。
 func TestStreamMethods_GivenAnUnknownStreamID_WhenCalled_ThenStreamNotFoundIsReported(t *testing.T) {
 	rec := newRecorder()
 	streams := newStreams(t, rec.notify, DialTarget)
 	ctx := context.Background()
 
-	_, err := streams.Write(ctx, &agentrewire.PortForwardWriteRequest{StreamId: "ghost", Data: []byte("x")})
-	assert.Equal(t, int32(rpcerror.CodePortForwardStreamNotFound), code(t, err))
-	_, err = streams.Close(ctx, &agentrewire.PortForwardCloseRequest{StreamId: "ghost"})
+	_, err := streams.Close(ctx, &agentrewire.PortForwardCloseRequest{StreamId: "ghost"})
 	assert.Equal(t, int32(rpcerror.CodePortForwardStreamNotFound), code(t, err))
 	_, err = streams.Ack(ctx, &agentrewire.PortForwardAckRequest{StreamId: "ghost"})
 	assert.Equal(t, int32(rpcerror.CodePortForwardStreamNotFound), code(t, err))
@@ -612,10 +610,8 @@ func TestStreamOpen_GivenExpect100Continue_WhenUpstreamSendsAnInterimResponse_Th
 	})
 	require.NoError(t, err)
 
-	_, err = streams.Write(ctx, &agentrewire.PortForwardWriteRequest{StreamId: "s1", Data: body})
-	require.NoError(t, err)
-	_, err = streams.Write(ctx, &agentrewire.PortForwardWriteRequest{StreamId: "s1", Eof: true})
-	require.NoError(t, err)
+	streams.Upload(&agentrewire.PortForwardUploadNotification{StreamId: "s1", Seq: 1, Data: body})
+	streams.Upload(&agentrewire.PortForwardUploadNotification{StreamId: "s1", Seq: 2, Eof: true})
 
 	closed := rec.waitClosed(t)
 	assert.Equal(t, "eof", closed.GetReason())

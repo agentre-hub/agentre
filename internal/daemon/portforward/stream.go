@@ -39,11 +39,12 @@ import (
 //     把 Notify 顶住,顶死的是同一条连接上所有别的会话(硬不变量 2)。所以生产者停的
 //     是「从本机 socket 读」这一件事:未确认量顶到窗口就不再读,内核的 TCP 窗口把压力
 //     原路还给被转发的那个服务。发通知在流自己的 goroutine 里,期间不握任何
-//     open / write / close / ack 要用的锁。
+//     open / close / ack 要用的锁。上行同理:读循环只把字节排进流自己的队列,写本机
+//     服务在另一个 goroutine 里。
 //  3. **101 之后不再解释内容。** 101 之前设备要在 HTTP 这一层读懂请求行与响应头(它要
 //     写出请求行、要认出 101);之后两个方向都只搬字节,请求体的分块封装也随之停用。
 
-// Notifier 把三条通知送回发起这条流的那个宿主。生产上就是 protorpc.Conn.Notify。
+// Notifier 把通知送回发起这条流的那个宿主。生产上就是 protorpc.Conn.Notify。
 type Notifier func(*agentrewire.RpcNotification) error
 
 // StreamOptions 是连接级注册面交出的那两件东西。
@@ -104,7 +105,7 @@ func NewStreams(options StreamOptions) *Streams {
 
 // 流族自己的失败。三种都不是「这次访问不被允许」——那一族在 portforward.go。
 var (
-	// ErrStreamNotFound:write / close / ack 指向的流不存在。调用方的状态机落后了
+	// ErrStreamNotFound:close / ack 指向的流不存在。调用方的状态机落后了
 	// 一步(它已经收尾了),或者它从没 open 过。
 	ErrStreamNotFound = &rpcerror.Error{Code: rpcerror.CodePortForwardStreamNotFound, Message: "port forward: no such stream"}
 	// ErrStreamExists:这条连接上已经有一条同号的流。流号由调用方生成,撞号是它的
@@ -532,9 +533,9 @@ type stream struct {
 	method    string
 	framing   bodyFraming
 
-	// writeMu 串行化写往上游的方向。它**只**盖住 conn.Write,与信用那把锁没有交集,
-	// 一次慢写因此不会挡住同一条流的 ack。
-	writeMu sync.Mutex
+	// upload 是上行方向的收件队列:读循环往里放,pumpUpload 取出来写给本机服务。序号与
+	// 在途上限都由它把关,对端不守规矩也撑不大这台设备的内存。
+	upload *flowstream.Receiver
 
 	// sender 管这条流的字节信用窗口与单一收尾原因(端口转发只计字节,条数不限)。
 	sender   *flowstream.ByteSender
@@ -549,6 +550,10 @@ func newStream(id string, conn net.Conn, target Target, plan *openPlan, window i
 	return &stream{
 		id: id, mappingID: plan.mappingID, target: target, conn: conn, reader: bufio.NewReader(conn), notify: notify,
 		method: plan.method, framing: plan.framing,
+		upload: flowstream.NewReceiver(flowstream.Limits{
+			Bytes:    wirelimits.PortForwardUploadWindowBytes,
+			Messages: wirelimits.PortForwardUploadWindowMessages,
+		}),
 		sender:            flowstream.NewByteSender(window),
 		creditIdleTimeout: creditIdleTimeout,
 	}
@@ -606,17 +611,102 @@ func (st *stream) ack(consumed int64) {
 	_ = st.sender.Ack(consumed)
 }
 
-// shutdown 关掉到本机服务的那条连接并唤醒等信用的生产者。第一个说出原因的人说了算:
-// 宿主主动关流之后上游的读当然也会失败,但用户要听的是前一句。
-func (st *stream) shutdown(reason flowstream.Outcome) {
-	if st.sender.Close(reason) {
-		_ = st.conn.Close()
+// shutdown 关掉到本机服务的那条连接并唤醒等信用的生产者与等上行数据的写者。第一个说出
+// 原因的人说了算(返回 true):宿主主动关流之后上游的读当然也会失败,但用户要听的是前一句。
+func (st *stream) shutdown(reason flowstream.Outcome) bool {
+	if !st.sender.Close(reason) {
+		return false
+	}
+	st.upload.Close(reason)
+	_ = st.conn.Close()
+	return true
+}
+
+// uploadEOF 是上行正常结束时收件队列的收尾原因;别的原因都说明这条流正在被收掉。
+const uploadEOF = "eof"
+
+// uploadAckEvery 是攒到多少才回一次上行确认:窗口的四分之一,与响应方向同一个节奏。
+var uploadAckEvery = flowstream.Progress{
+	Bytes:    wirelimits.PortForwardUploadWindowBytes / 4,
+	Messages: wirelimits.PortForwardUploadWindowMessages / 4,
+}
+
+var errEmptyUpload = errors.New("neither data nor eof")
+
+func (st *stream) receiveUpload(upload *agentrewire.PortForwardUploadNotification) {
+	if _, closed := st.sender.Outcome(); closed {
+		return
+	}
+	err := errEmptyUpload
+	if len(upload.GetData()) > 0 || upload.GetEof() {
+		err = st.upload.Deliver(upload.GetSeq(), upload.GetData())
+	}
+	if err != nil {
+		st.abortUpload(flowstream.Outcome{Reason: "protocol_error", Message: "port forward: upload rejected: " + err.Error()})
+		return
+	}
+	if upload.GetEof() {
+		// 已经排着的字节仍会先被取完,之后才轮到收尾。
+		st.upload.Close(flowstream.Outcome{Reason: uploadEOF})
 	}
 }
 
+// abortUpload 从读循环里收掉这条流。队列当场封住,关 socket 另开 goroutine —— https 目标
+// 的 Close 要写一条告警,对端不读时会等上几秒。
+func (st *stream) abortUpload(reason flowstream.Outcome) {
+	st.upload.Close(reason)
+	go st.shutdown(reason)
+}
+
+// pumpUpload 把上行字节按序写给本机服务,写完才回累计确认。它随这条流一起结束。
+func (st *stream) pumpUpload() {
+	for {
+		message, err := st.upload.Take(context.Background())
+		if err != nil {
+			if outcome, _ := st.upload.Outcome(); outcome.Reason != uploadEOF {
+				return
+			}
+			if st.wrote(st.writeUpstream(nil, true)) {
+				st.ackUpload(flowstream.Progress{})
+			}
+			return
+		}
+		if !st.wrote(st.writeUpstream(message.Data, false)) || !st.ackUpload(uploadAckEvery) {
+			return
+		}
+	}
+}
+
+// wrote 判一次写成没成;没成就收掉这条流并说明原因。
+func (st *stream) wrote(err error) bool {
+	if err == nil {
+		return true
+	}
+	if st.shutdown(flowstream.Outcome{Reason: "upstream_error", Message: err.Error()}) {
+		logger.Default().Warn("portforward.pumpUpload: 写本机服务失败", zap.String("streamId", st.id), zap.Error(err))
+	}
+	return false
+}
+
+func (st *stream) ackUpload(threshold flowstream.Progress) bool {
+	progress, due := st.upload.AckIf(threshold)
+	if !due {
+		return true
+	}
+	if err := st.emit(&agentrewire.RpcNotification{
+		Payload: &agentrewire.RpcNotification_PortForwardUploadAck{
+			PortForwardUploadAck: &agentrewire.PortForwardUploadAckNotification{
+				StreamId: st.id, ConsumedBytes: uint64(progress.Bytes), ConsumedMessages: uint64(progress.Messages),
+			},
+		},
+	}); err != nil {
+		st.shutdown(flowstream.Outcome{Reason: "host_gone", Message: err.Error()})
+		return false
+	}
+	return true
+}
+
 func (st *stream) writeUpstream(data []byte, eof bool) error {
-	st.writeMu.Lock()
-	defer st.writeMu.Unlock()
 	framing := st.activeFraming()
 	if len(data) > 0 {
 		if framing == framingChunked {
@@ -781,7 +871,7 @@ func (st *stream) pump(owner *Streams) {
 	})
 }
 
-// ---------- 连接级的四个方法 ----------
+// ---------- 连接级的方法与上行通知 ----------
 
 func (s *Streams) lookup(id string) *stream {
 	s.mu.Lock()
@@ -845,6 +935,7 @@ func (s *Streams) Open(ctx context.Context, request *agentrewire.PortForwardOpen
 		return nil, err
 	}
 	go st.pump(s)
+	go st.pumpUpload() //nolint:gosec // G118: 流活得比这次 open 久,由 shutdown 收掉
 	return &agentrewire.PortForwardOpenResponse{StreamId: id}, nil
 }
 
@@ -882,20 +973,21 @@ func (s *Streams) adopt(st *stream) error {
 	return nil
 }
 
-// Write 送一块请求体(101 之后是纯字节)。这个方向不需要单独的信用:这次调用的应答
-// 就是这一块的凭据,调用方在它回来之前不发下一块。
-func (s *Streams) Write(ctx context.Context, request *agentrewire.PortForwardWriteRequest) (*agentrewire.Empty, error) {
-	st := s.lookup(request.GetStreamId())
-	if st == nil {
-		return nil, ErrStreamNotFound
+// Upload 收下一条上行通知。它跑在承载连接的读循环里,所以**只入队**:写本机服务在这条流
+// 自己的 goroutine 里(见 pumpUpload)。流不在了就没有下文 —— 宿主会从那条流的收尾通知
+// 听到原因。
+func (s *Streams) Upload(upload *agentrewire.PortForwardUploadNotification) {
+	if st := s.lookup(upload.GetStreamId()); st != nil {
+		st.receiveUpload(upload)
 	}
-	if err := st.writeUpstream(request.GetData(), request.GetEof()); err != nil {
-		logger.Ctx(ctx).Warn("portforward.Write: 写本机服务失败",
-			zap.String("streamId", request.GetStreamId()), zap.Error(err))
-		st.shutdown(flowstream.Outcome{Reason: "upstream_error", Message: err.Error()})
-		return nil, &rpcerror.Error{Code: rpcerror.CodeInternal, Message: "port forward: cannot write to the local service"}
+}
+
+// rejectUpload 收掉一条没通过宿主闸门的上行所指的流。只丢掉那一条的话,流会带着一个永远
+// 补不上的缺口挂在那里。
+func (s *Streams) rejectUpload(id string, cause error) {
+	if st := s.lookup(id); st != nil {
+		st.abortUpload(flowstream.Outcome{Reason: "unauthorized", Message: cause.Error()})
 	}
-	return &agentrewire.Empty{}, nil
 }
 
 // Close 收尾一条流:关掉到本机服务的连接。收尾通知由这条流自己的 goroutine 发出 ——
@@ -929,7 +1021,7 @@ func (s *Streams) Ack(_ context.Context, request *agentrewire.PortForwardAckRequ
 //
 // **摘表与关流在同一次调用里做完**,这是「立即」在实现上的全部内容:关流会让生产者
 // goroutine 醒过来自己 forget,但那要经过一次调度,而宿主在那条窗口里拿着旧流号发来的
-// write 会得到一次成功的应答 —— 一条已经不被允许的转发因此还能再写进去一块。
+// 上行仍会被收下 —— 一条已经不被允许的转发因此还能再写进去一块。
 //
 // 关流本身只是几行赋值加一次 socket.Close,收尾通知由流自己的 goroutine 发出,所以这
 // 条通路上没有任何一步会把调用方(声明族那次 RPC)顶住。

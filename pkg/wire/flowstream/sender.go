@@ -187,6 +187,31 @@ func (s *Sender) AcquireBatch(ctx context.Context, payloads [][]byte, maxBatchBy
 	return Batch{Messages: msgs, Bytes: batchBytes}, nil
 }
 
+// WaitAcked blocks until everything sent so far has been acknowledged, ctx is
+// canceled, or the stream closes (ErrClosed). It is for the last message of a
+// stream: the caller is about to tear the transport down.
+func (s *Sender) WaitAcked(ctx context.Context) error {
+	for {
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return ErrClosed
+		}
+		if s.acked == s.sent {
+			s.mu.Unlock()
+			return nil
+		}
+		ch := s.notifyCh
+		s.mu.Unlock()
+
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // Ack applies a cumulative consumer progress report.
 //
 // Validation follows port-forwarding semantics:

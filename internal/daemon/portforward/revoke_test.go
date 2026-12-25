@@ -34,7 +34,7 @@ import (
 //     实现在这里认不出任何一条流。
 //   - 收尾走**既有语义**:一条 port_forward_closed,带着与 open 拒绝同一族的领域码,
 //     调用方按码分支(「去把它打开」和「那个端口压根没被声明出来」是两件事)。
-//   - 关掉之后再指向它的 write / close / ack 一律 StreamNotFound,与任务 4 已有的
+//   - 关掉之后再指向它的 close / ack 一律 StreamNotFound,与任务 4 已有的
 //     close 语义同一句话,不另造一种说法。
 
 // ---------- 脚手架 ----------
@@ -242,13 +242,13 @@ func TestRevoke_GivenALiveStream_WhenItsMappingIsDeleted_ThenOnlyThatStreamClose
 	assertOtherStreamUntouched(t, streams, rec, dialer, portB)
 }
 
-// ---------- 目标 3:关掉之后再来的三个方法 ----------
+// ---------- 目标 3:关掉之后再来的调用 ----------
 
-// Given 一条因为映射被停用 / 删除而关掉的流,When 宿主还拿那个流号调 write / close /
-// ack,Then 三个都回 StreamNotFound —— 与任务 4 已有的 close 语义同一句话。
+// Given 一条因为映射被停用 / 删除而关掉的流,When 宿主还拿那个流号调 close / ack,Then
+// 两个都回 StreamNotFound —— 与任务 4 已有的 close 语义同一句话。
 //
 // 「立即」在这里是可判定的:声明族那次调用一返回,这个流号就该已经不在流表里了。若要
-// 等生产者 goroutine 自己醒过来才摘,宿主在那条窗口里拿到的会是一次成功的 write。
+// 等生产者 goroutine 自己醒过来才摘,宿主在那条窗口里发来的上行还会再写进去一块。
 func TestRevoke_GivenARevokedStream_WhenTheHostKeepsUsingIt_ThenStreamNotFoundIsReported(t *testing.T) {
 	for name, revoke := range map[string]func(*Handlers, int) error{
 		"停用": func(gate *Handlers, port int) error {
@@ -265,9 +265,7 @@ func TestRevoke_GivenARevokedStream_WhenTheHostKeepsUsingIt_ThenStreamNotFoundIs
 			require.NoError(t, revoke(gate, portA))
 
 			ctx := context.Background()
-			_, err := streams.Write(ctx, &agentrewire.PortForwardWriteRequest{StreamId: "a", Data: []byte("x")})
-			assert.Equal(t, int32(rpcerror.CodePortForwardStreamNotFound), code(t, err))
-			_, err = streams.Close(ctx, &agentrewire.PortForwardCloseRequest{StreamId: "a"})
+			_, err := streams.Close(ctx, &agentrewire.PortForwardCloseRequest{StreamId: "a"})
 			assert.Equal(t, int32(rpcerror.CodePortForwardStreamNotFound), code(t, err))
 			_, err = streams.Ack(ctx, &agentrewire.PortForwardAckRequest{StreamId: "a", ConsumedBytes: 1})
 			assert.Equal(t, int32(rpcerror.CodePortForwardStreamNotFound), code(t, err))

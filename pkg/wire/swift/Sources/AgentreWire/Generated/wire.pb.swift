@@ -91,52 +91,51 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
   case portForwardSetEnabled // = 61
   case portForwardDelete // = 62
   case portForwardOpen // = 63
-  case portForwardWrite // = 64
-  case portForwardClose // = 65
-  case portForwardAck // = 66
-  case authDirect // = 67
-  case backendCredentialStatus // = 68
-  case openclawTokenSet // = 69
-  case hermesAuthProviders // = 70
-  case hermesLogin // = 71
-  case hermesLogout // = 72
-  case backendConnectionTest // = 73
-  case toolApprovalAnswer // = 74
-  case cliModelsList // = 75
-  case runtimeSetCliModel // = 76
-  case setSessionCliModel // = 77
-  case runtimeInjectSubagentEvents // = 78
-  case runtimeListSessionProcesses // = 79
-  case runtimeKillSessionProcess // = 80
-  case deviceFacts // = 81
-  case workspaceFsStat // = 82
-  case pluginSetSecrets // = 83
-  case pluginRetry // = 84
-  case pluginLog // = 85
-  case pluginOauthStart // = 86
-  case pluginOauthFinish // = 87
-  case pluginBindStart // = 88
-  case pluginBindStatus // = 89
-  case pluginEvents // = 90
-  case pluginCallTool // = 91
-  case pluginCallOpen // = 92
-  case pluginCatalog // = 93
-  case appList // = 94
-  case appInstall // = 95
-  case appControl // = 96
-  case appUpdate // = 97
-  case appLog // = 98
-  case appOpen // = 99
-  case appAgentAnswer // = 100
-  case appSessions // = 101
-  case workspaceFsGitHeads // = 102
-  case workspaceFsGitRange // = 103
-  case workspaceFsGitFileAt // = 104
-  case workspaceFsGitMerge // = 105
-  case workspaceFsGitSyncRemote // = 106
-  case usageRollup // = 107
-  case runtimeRenameSession // = 108
-  case runtimeGenerateSessionTitle // = 109
+  case portForwardClose // = 64
+  case portForwardAck // = 65
+  case authDirect // = 66
+  case backendCredentialStatus // = 67
+  case openclawTokenSet // = 68
+  case hermesAuthProviders // = 69
+  case hermesLogin // = 70
+  case hermesLogout // = 71
+  case backendConnectionTest // = 72
+  case toolApprovalAnswer // = 73
+  case cliModelsList // = 74
+  case runtimeSetCliModel // = 75
+  case setSessionCliModel // = 76
+  case runtimeInjectSubagentEvents // = 77
+  case runtimeListSessionProcesses // = 78
+  case runtimeKillSessionProcess // = 79
+  case deviceFacts // = 80
+  case workspaceFsStat // = 81
+  case pluginSetSecrets // = 82
+  case pluginRetry // = 83
+  case pluginLog // = 84
+  case pluginOauthStart // = 85
+  case pluginOauthFinish // = 86
+  case pluginBindStart // = 87
+  case pluginBindStatus // = 88
+  case pluginEvents // = 89
+  case pluginCallTool // = 90
+  case pluginCallOpen // = 91
+  case pluginCatalog // = 92
+  case appList // = 93
+  case appInstall // = 94
+  case appControl // = 95
+  case appUpdate // = 96
+  case appLog // = 97
+  case appOpen // = 98
+  case appAgentAnswer // = 99
+  case appSessions // = 100
+  case workspaceFsGitHeads // = 101
+  case workspaceFsGitRange // = 102
+  case workspaceFsGitFileAt // = 103
+  case workspaceFsGitMerge // = 104
+  case workspaceFsGitSyncRemote // = 105
+  case usageRollup // = 106
+  case runtimeRenameSession // = 107
+  case runtimeGenerateSessionTitle // = 108
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -209,52 +208,51 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case 61: self = .portForwardSetEnabled
     case 62: self = .portForwardDelete
     case 63: self = .portForwardOpen
-    case 64: self = .portForwardWrite
-    case 65: self = .portForwardClose
-    case 66: self = .portForwardAck
-    case 67: self = .authDirect
-    case 68: self = .backendCredentialStatus
-    case 69: self = .openclawTokenSet
-    case 70: self = .hermesAuthProviders
-    case 71: self = .hermesLogin
-    case 72: self = .hermesLogout
-    case 73: self = .backendConnectionTest
-    case 74: self = .toolApprovalAnswer
-    case 75: self = .cliModelsList
-    case 76: self = .runtimeSetCliModel
-    case 77: self = .setSessionCliModel
-    case 78: self = .runtimeInjectSubagentEvents
-    case 79: self = .runtimeListSessionProcesses
-    case 80: self = .runtimeKillSessionProcess
-    case 81: self = .deviceFacts
-    case 82: self = .workspaceFsStat
-    case 83: self = .pluginSetSecrets
-    case 84: self = .pluginRetry
-    case 85: self = .pluginLog
-    case 86: self = .pluginOauthStart
-    case 87: self = .pluginOauthFinish
-    case 88: self = .pluginBindStart
-    case 89: self = .pluginBindStatus
-    case 90: self = .pluginEvents
-    case 91: self = .pluginCallTool
-    case 92: self = .pluginCallOpen
-    case 93: self = .pluginCatalog
-    case 94: self = .appList
-    case 95: self = .appInstall
-    case 96: self = .appControl
-    case 97: self = .appUpdate
-    case 98: self = .appLog
-    case 99: self = .appOpen
-    case 100: self = .appAgentAnswer
-    case 101: self = .appSessions
-    case 102: self = .workspaceFsGitHeads
-    case 103: self = .workspaceFsGitRange
-    case 104: self = .workspaceFsGitFileAt
-    case 105: self = .workspaceFsGitMerge
-    case 106: self = .workspaceFsGitSyncRemote
-    case 107: self = .usageRollup
-    case 108: self = .runtimeRenameSession
-    case 109: self = .runtimeGenerateSessionTitle
+    case 64: self = .portForwardClose
+    case 65: self = .portForwardAck
+    case 66: self = .authDirect
+    case 67: self = .backendCredentialStatus
+    case 68: self = .openclawTokenSet
+    case 69: self = .hermesAuthProviders
+    case 70: self = .hermesLogin
+    case 71: self = .hermesLogout
+    case 72: self = .backendConnectionTest
+    case 73: self = .toolApprovalAnswer
+    case 74: self = .cliModelsList
+    case 75: self = .runtimeSetCliModel
+    case 76: self = .setSessionCliModel
+    case 77: self = .runtimeInjectSubagentEvents
+    case 78: self = .runtimeListSessionProcesses
+    case 79: self = .runtimeKillSessionProcess
+    case 80: self = .deviceFacts
+    case 81: self = .workspaceFsStat
+    case 82: self = .pluginSetSecrets
+    case 83: self = .pluginRetry
+    case 84: self = .pluginLog
+    case 85: self = .pluginOauthStart
+    case 86: self = .pluginOauthFinish
+    case 87: self = .pluginBindStart
+    case 88: self = .pluginBindStatus
+    case 89: self = .pluginEvents
+    case 90: self = .pluginCallTool
+    case 91: self = .pluginCallOpen
+    case 92: self = .pluginCatalog
+    case 93: self = .appList
+    case 94: self = .appInstall
+    case 95: self = .appControl
+    case 96: self = .appUpdate
+    case 97: self = .appLog
+    case 98: self = .appOpen
+    case 99: self = .appAgentAnswer
+    case 100: self = .appSessions
+    case 101: self = .workspaceFsGitHeads
+    case 102: self = .workspaceFsGitRange
+    case 103: self = .workspaceFsGitFileAt
+    case 104: self = .workspaceFsGitMerge
+    case 105: self = .workspaceFsGitSyncRemote
+    case 106: self = .usageRollup
+    case 107: self = .runtimeRenameSession
+    case 108: self = .runtimeGenerateSessionTitle
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -325,52 +323,51 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case .portForwardSetEnabled: return 61
     case .portForwardDelete: return 62
     case .portForwardOpen: return 63
-    case .portForwardWrite: return 64
-    case .portForwardClose: return 65
-    case .portForwardAck: return 66
-    case .authDirect: return 67
-    case .backendCredentialStatus: return 68
-    case .openclawTokenSet: return 69
-    case .hermesAuthProviders: return 70
-    case .hermesLogin: return 71
-    case .hermesLogout: return 72
-    case .backendConnectionTest: return 73
-    case .toolApprovalAnswer: return 74
-    case .cliModelsList: return 75
-    case .runtimeSetCliModel: return 76
-    case .setSessionCliModel: return 77
-    case .runtimeInjectSubagentEvents: return 78
-    case .runtimeListSessionProcesses: return 79
-    case .runtimeKillSessionProcess: return 80
-    case .deviceFacts: return 81
-    case .workspaceFsStat: return 82
-    case .pluginSetSecrets: return 83
-    case .pluginRetry: return 84
-    case .pluginLog: return 85
-    case .pluginOauthStart: return 86
-    case .pluginOauthFinish: return 87
-    case .pluginBindStart: return 88
-    case .pluginBindStatus: return 89
-    case .pluginEvents: return 90
-    case .pluginCallTool: return 91
-    case .pluginCallOpen: return 92
-    case .pluginCatalog: return 93
-    case .appList: return 94
-    case .appInstall: return 95
-    case .appControl: return 96
-    case .appUpdate: return 97
-    case .appLog: return 98
-    case .appOpen: return 99
-    case .appAgentAnswer: return 100
-    case .appSessions: return 101
-    case .workspaceFsGitHeads: return 102
-    case .workspaceFsGitRange: return 103
-    case .workspaceFsGitFileAt: return 104
-    case .workspaceFsGitMerge: return 105
-    case .workspaceFsGitSyncRemote: return 106
-    case .usageRollup: return 107
-    case .runtimeRenameSession: return 108
-    case .runtimeGenerateSessionTitle: return 109
+    case .portForwardClose: return 64
+    case .portForwardAck: return 65
+    case .authDirect: return 66
+    case .backendCredentialStatus: return 67
+    case .openclawTokenSet: return 68
+    case .hermesAuthProviders: return 69
+    case .hermesLogin: return 70
+    case .hermesLogout: return 71
+    case .backendConnectionTest: return 72
+    case .toolApprovalAnswer: return 73
+    case .cliModelsList: return 74
+    case .runtimeSetCliModel: return 75
+    case .setSessionCliModel: return 76
+    case .runtimeInjectSubagentEvents: return 77
+    case .runtimeListSessionProcesses: return 78
+    case .runtimeKillSessionProcess: return 79
+    case .deviceFacts: return 80
+    case .workspaceFsStat: return 81
+    case .pluginSetSecrets: return 82
+    case .pluginRetry: return 83
+    case .pluginLog: return 84
+    case .pluginOauthStart: return 85
+    case .pluginOauthFinish: return 86
+    case .pluginBindStart: return 87
+    case .pluginBindStatus: return 88
+    case .pluginEvents: return 89
+    case .pluginCallTool: return 90
+    case .pluginCallOpen: return 91
+    case .pluginCatalog: return 92
+    case .appList: return 93
+    case .appInstall: return 94
+    case .appControl: return 95
+    case .appUpdate: return 96
+    case .appLog: return 97
+    case .appOpen: return 98
+    case .appAgentAnswer: return 99
+    case .appSessions: return 100
+    case .workspaceFsGitHeads: return 101
+    case .workspaceFsGitRange: return 102
+    case .workspaceFsGitFileAt: return 103
+    case .workspaceFsGitMerge: return 104
+    case .workspaceFsGitSyncRemote: return 105
+    case .usageRollup: return 106
+    case .runtimeRenameSession: return 107
+    case .runtimeGenerateSessionTitle: return 108
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -441,7 +438,6 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     .portForwardSetEnabled,
     .portForwardDelete,
     .portForwardOpen,
-    .portForwardWrite,
     .portForwardClose,
     .portForwardAck,
     .authDirect,
@@ -964,6 +960,22 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     set {payload = .pluginCallEnd(newValue)}
   }
 
+  public var portForwardUpload: Agentre_Wire_PortForwardUploadNotification {
+    get {
+      if case .portForwardUpload(let v)? = payload {return v}
+      return Agentre_Wire_PortForwardUploadNotification()
+    }
+    set {payload = .portForwardUpload(newValue)}
+  }
+
+  public var portForwardUploadAck: Agentre_Wire_PortForwardUploadAckNotification {
+    get {
+      if case .portForwardUploadAck(let v)? = payload {return v}
+      return Agentre_Wire_PortForwardUploadAckNotification()
+    }
+    set {payload = .portForwardUploadAck(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Payload: Equatable, Sendable {
@@ -984,6 +996,8 @@ public nonisolated struct Agentre_Wire_RpcNotification: Sendable {
     case pluginCallMessages(Agentre_Wire_PluginCallMessagesNotification)
     case pluginCallAck(Agentre_Wire_PluginCallAckNotification)
     case pluginCallEnd(Agentre_Wire_PluginCallEndNotification)
+    case portForwardUpload(Agentre_Wire_PortForwardUploadNotification)
+    case portForwardUploadAck(Agentre_Wire_PortForwardUploadAckNotification)
 
   }
 
@@ -7350,7 +7364,7 @@ public nonisolated struct Agentre_Wire_PortForwardOpenRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// stream_id 由调用方生成,在这条连接内唯一。此后 write / close / ack 与三条通知
+  /// stream_id 由调用方生成,在这条连接内唯一。此后 close / ack 与全部通知
   /// 都按它认流。
   public var streamID: String = String()
 
@@ -7366,7 +7380,7 @@ public nonisolated struct Agentre_Wire_PortForwardOpenRequest: Sendable {
 
   public var headers: Dictionary<String,Agentre_Wire_HeaderValues> = [:]
 
-  /// has_body 说明此后还会有 portforward.write 送请求体。它必须是显式的一位:
+  /// has_body 说明此后还会有 PortForwardUploadNotification 送请求体。它必须是显式的一位:
   /// 「还没送到」与「没有请求体」在设备侧是两件事 —— 后者一格框架头都不写(既不写
   /// Content-Length 也不写 Transfer-Encoding),上游在请求头的空行处就知道这个请求已经
   /// 完整,不必等一个永远不来的 body。设备**不**因此半关闭写方向:升级请求同样没有
@@ -7399,28 +7413,6 @@ public nonisolated struct Agentre_Wire_PortForwardOpenResponse: Sendable {
   // methods supported on all messages.
 
   public var streamID: String = String()
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
-/// PortForwardWriteRequest 送一块请求体(101 之后是纯字节)。
-///
-/// 这个方向不需要单独的信用:write 是一次**请求**,它的应答就是那一块的凭据 ——
-/// 调用方在上一块被设备收下之前不发下一块,而它等待期间停止从浏览器读,压力于是
-/// 由内核的 TCP 窗口原路还给浏览器。
-public nonisolated struct Agentre_Wire_PortForwardWriteRequest: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var streamID: String = String()
-
-  public var data: Data = Data()
-
-  /// eof 半关闭上游的写方向:请求体到此为止,响应可以继续流回来。
-  public var eof: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7513,6 +7505,52 @@ public nonisolated struct Agentre_Wire_PortForwardDataNotification: Sendable {
   public init() {}
 }
 
+/// PortForwardUploadNotification 送一块上行字节:请求体,101 之后是未经解释的纯字节。
+///
+/// 它是**通知**而不是请求:protorpc 给每个请求各开一个 goroutine,连发几块就会乱序;
+/// 通知在读循环里按序派发。接收方在读循环里因此只许入队,写本机服务与回确认都在这条流
+/// 自己的 goroutine 里 —— 否则一个不读的本机服务会顶住同一条连接上的所有会话。
+///
+/// 发送方在途的量不超过 wirelimits.PortForwardUploadWindow*,窗口满了就停止从浏览器读。
+/// 跳号、重号、超窗、既没有数据也没有 eof 的一条,都让设备以 protocol_error 关流。
+public nonisolated struct Agentre_Wire_PortForwardUploadNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var streamID: String = String()
+
+  /// seq 在这条流的上行方向内从 1 连续递增,eof 那一条也占一个号。
+  public var seq: UInt64 = 0
+
+  public var data: Data = Data()
+
+  /// eof 说明上行到此为止,响应可以继续流回来。设备写完它之前的全部字节才处理它。
+  public var eof: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// PortForwardUploadAckNotification 由设备回报**已经写进本机服务**的累计量,不是收到的量,
+/// 也不是增量。收到 eof 并写完之后必有一条覆盖全部上行的确认。
+public nonisolated struct Agentre_Wire_PortForwardUploadAckNotification: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var streamID: String = String()
+
+  public var consumedBytes: UInt64 = 0
+
+  public var consumedMessages: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// PortForwardClosedNotification 是这条流的收尾,每一种断开都必须有一条,不留悬挂的流。
 public nonisolated struct Agentre_Wire_PortForwardClosedNotification: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -7524,7 +7562,8 @@ public nonisolated struct Agentre_Wire_PortForwardClosedNotification: Sendable {
   /// code 是 rpcerror 的 portforward.* 领域码;0 表示正常收尾。
   public var code: Int32 = 0
 
-  /// reason 是机器可判别的原因 token(eof / device_gone / mapping_removed …),
+  /// reason 是机器可判别的原因 token(eof / upstream_error / protocol_error /
+  /// mapping_removed …),
   /// message 是给人看的那一句。消费者按 reason 分支,不按 message 的文本。
   public var reason: String = String()
 
@@ -11529,7 +11568,7 @@ public nonisolated let Agentre_Wire_Extensions_protocol_version = SwiftProtobuf.
 fileprivate nonisolated let _protobuf_package = "agentre.wire"
 
 nonisolated extension Agentre_Wire_RpcMethod: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0\u{1}RPC_METHOD_WORKSPACE_FS_STAT\0\u{1}RPC_METHOD_PLUGIN_SET_SECRETS\0\u{1}RPC_METHOD_PLUGIN_RETRY\0\u{1}RPC_METHOD_PLUGIN_LOG\0\u{1}RPC_METHOD_PLUGIN_OAUTH_START\0\u{1}RPC_METHOD_PLUGIN_OAUTH_FINISH\0\u{1}RPC_METHOD_PLUGIN_BIND_START\0\u{1}RPC_METHOD_PLUGIN_BIND_STATUS\0\u{1}RPC_METHOD_PLUGIN_EVENTS\0\u{1}RPC_METHOD_PLUGIN_CALL_TOOL\0\u{1}RPC_METHOD_PLUGIN_CALL_OPEN\0\u{1}RPC_METHOD_PLUGIN_CATALOG\0\u{1}RPC_METHOD_APP_LIST\0\u{1}RPC_METHOD_APP_INSTALL\0\u{1}RPC_METHOD_APP_CONTROL\0\u{1}RPC_METHOD_APP_UPDATE\0\u{1}RPC_METHOD_APP_LOG\0\u{1}RPC_METHOD_APP_OPEN\0\u{1}RPC_METHOD_APP_AGENT_ANSWER\0\u{1}RPC_METHOD_APP_SESSIONS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_HEADS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_RANGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_MERGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE\0\u{1}RPC_METHOD_USAGE_ROLLUP\0\u{1}RPC_METHOD_RUNTIME_RENAME_SESSION\0\u{1}RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0\u{1}RPC_METHOD_WORKSPACE_FS_STAT\0\u{1}RPC_METHOD_PLUGIN_SET_SECRETS\0\u{1}RPC_METHOD_PLUGIN_RETRY\0\u{1}RPC_METHOD_PLUGIN_LOG\0\u{1}RPC_METHOD_PLUGIN_OAUTH_START\0\u{1}RPC_METHOD_PLUGIN_OAUTH_FINISH\0\u{1}RPC_METHOD_PLUGIN_BIND_START\0\u{1}RPC_METHOD_PLUGIN_BIND_STATUS\0\u{1}RPC_METHOD_PLUGIN_EVENTS\0\u{1}RPC_METHOD_PLUGIN_CALL_TOOL\0\u{1}RPC_METHOD_PLUGIN_CALL_OPEN\0\u{1}RPC_METHOD_PLUGIN_CATALOG\0\u{1}RPC_METHOD_APP_LIST\0\u{1}RPC_METHOD_APP_INSTALL\0\u{1}RPC_METHOD_APP_CONTROL\0\u{1}RPC_METHOD_APP_UPDATE\0\u{1}RPC_METHOD_APP_LOG\0\u{1}RPC_METHOD_APP_OPEN\0\u{1}RPC_METHOD_APP_AGENT_ANSWER\0\u{1}RPC_METHOD_APP_SESSIONS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_HEADS\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_RANGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_MERGE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE\0\u{1}RPC_METHOD_USAGE_ROLLUP\0\u{1}RPC_METHOD_RUNTIME_RENAME_SESSION\0\u{1}RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE\0")
 }
 
 nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf._ProtoNameProviding {
@@ -11719,7 +11758,7 @@ nonisolated extension Agentre_Wire_RpcFrame: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RpcNotification"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0\u{3}background_work\0\u{3}session_hint\0\u{3}plugin_call_messages\0\u{3}plugin_call_ack\0\u{3}plugin_call_end\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}runtime_event\0\u{3}run_result_done\0\u{3}autonomous_turn_started\0\u{3}autonomous_turn_event\0\u{3}autonomous_turn_done\0\u{3}terminal_data\0\u{3}terminal_exit\0\u{3}turn_started\0\u{3}port_forward_response\0\u{3}port_forward_data\0\u{3}port_forward_closed\0\u{3}port_forward_revoked\0\u{3}background_work\0\u{3}session_hint\0\u{3}plugin_call_messages\0\u{3}plugin_call_ack\0\u{3}plugin_call_end\0\u{3}port_forward_upload\0\u{3}port_forward_upload_ack\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11948,6 +11987,32 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
           self.payload = .pluginCallEnd(v)
         }
       }()
+      case 18: try {
+        var v: Agentre_Wire_PortForwardUploadNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .portForwardUpload(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .portForwardUpload(v)
+        }
+      }()
+      case 19: try {
+        var v: Agentre_Wire_PortForwardUploadAckNotification?
+        var hadOneofValue = false
+        if let current = self.payload {
+          hadOneofValue = true
+          if case .portForwardUploadAck(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.payload = .portForwardUploadAck(v)
+        }
+      }()
       default: break
       }
     }
@@ -12026,6 +12091,14 @@ nonisolated extension Agentre_Wire_RpcNotification: SwiftProtobuf.Message, Swift
     case .pluginCallEnd?: try {
       guard case .pluginCallEnd(let v)? = self.payload else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
+    }()
+    case .portForwardUpload?: try {
+      guard case .portForwardUpload(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 18)
+    }()
+    case .portForwardUploadAck?: try {
+      guard case .portForwardUploadAck(let v)? = self.payload else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
     }()
     case nil: break
     }
@@ -24807,46 +24880,6 @@ nonisolated extension Agentre_Wire_PortForwardOpenResponse: SwiftProtobuf.Messag
   }
 }
 
-nonisolated extension Agentre_Wire_PortForwardWriteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".PortForwardWriteRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{1}data\0\u{1}eof\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.streamID) }()
-      case 2: try { try decoder.decodeSingularBytesField(value: &self.data) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.eof) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.streamID.isEmpty {
-      try visitor.visitSingularStringField(value: self.streamID, fieldNumber: 1)
-    }
-    if !self.data.isEmpty {
-      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 2)
-    }
-    if self.eof != false {
-      try visitor.visitSingularBoolField(value: self.eof, fieldNumber: 3)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_PortForwardWriteRequest, rhs: Agentre_Wire_PortForwardWriteRequest) -> Bool {
-    if lhs.streamID != rhs.streamID {return false}
-    if lhs.data != rhs.data {return false}
-    if lhs.eof != rhs.eof {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
 nonisolated extension Agentre_Wire_PortForwardCloseRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PortForwardCloseRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0")
@@ -24987,6 +25020,91 @@ nonisolated extension Agentre_Wire_PortForwardDataNotification: SwiftProtobuf.Me
   public static func ==(lhs: Agentre_Wire_PortForwardDataNotification, rhs: Agentre_Wire_PortForwardDataNotification) -> Bool {
     if lhs.streamID != rhs.streamID {return false}
     if lhs.data != rhs.data {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PortForwardUploadNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PortForwardUploadNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{1}seq\0\u{1}data\0\u{1}eof\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.streamID) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.seq) }()
+      case 3: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.eof) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.streamID.isEmpty {
+      try visitor.visitSingularStringField(value: self.streamID, fieldNumber: 1)
+    }
+    if self.seq != 0 {
+      try visitor.visitSingularUInt64Field(value: self.seq, fieldNumber: 2)
+    }
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 3)
+    }
+    if self.eof != false {
+      try visitor.visitSingularBoolField(value: self.eof, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PortForwardUploadNotification, rhs: Agentre_Wire_PortForwardUploadNotification) -> Bool {
+    if lhs.streamID != rhs.streamID {return false}
+    if lhs.seq != rhs.seq {return false}
+    if lhs.data != rhs.data {return false}
+    if lhs.eof != rhs.eof {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_PortForwardUploadAckNotification: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PortForwardUploadAckNotification"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}stream_id\0\u{3}consumed_bytes\0\u{3}consumed_messages\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.streamID) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.consumedBytes) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.consumedMessages) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.streamID.isEmpty {
+      try visitor.visitSingularStringField(value: self.streamID, fieldNumber: 1)
+    }
+    if self.consumedBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.consumedBytes, fieldNumber: 2)
+    }
+    if self.consumedMessages != 0 {
+      try visitor.visitSingularUInt64Field(value: self.consumedMessages, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_PortForwardUploadAckNotification, rhs: Agentre_Wire_PortForwardUploadAckNotification) -> Bool {
+    if lhs.streamID != rhs.streamID {return false}
+    if lhs.consumedBytes != rhs.consumedBytes {return false}
+    if lhs.consumedMessages != rhs.consumedMessages {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -21,11 +21,11 @@ describe("typed protobuf RPC methods", () => {
     // 会话思考力度那条(55)与 agentred 自更新那条(56)。
     //
     // 59–62 是端口转发的**声明族**(列举/新增/启停/删除):控制台的设备卡要列它、
-    // 改它,所以浏览器侧有调用方。同族的**流族**(63–66:open/write/close/ack)
+    // 改它,所以浏览器侧有调用方。同族的**流族**(63–65:open/close/ack)
     // 刻意不在这张表里 —— 转发流由服务端那侧的 Go 代理与设备对接,浏览器发出的是
     // 普通 HTTP 请求,它一个字节都不经这条 RPC 通道。
     //
-    // 79 是列出会话进程;同族的结束进程(80)浏览器没有调用方。
+    // 78 是列出会话进程;同族的结束进程(79)浏览器没有调用方。
     expect(
       Object.values(rpcMethods)
         .map((method) => method.id)
@@ -40,6 +40,7 @@ describe("typed protobuf RPC methods", () => {
       60,
       61,
       62,
+      67,
       68,
       69,
       70,
@@ -49,13 +50,12 @@ describe("typed protobuf RPC methods", () => {
       74,
       75,
       76,
-      77,
-      79,
+      78,
+      80,
       81,
-      82,
-      ...Array.from({ length: 24 }, (_, index) => index + 83),
+      ...Array.from({ length: 24 }, (_, index) => index + 82),
+      107,
       108,
-      109,
     ]);
   });
 

@@ -1,6 +1,6 @@
 // Package portforwardhost 是端口转发协议**宿主那一侧**的消费者:拿一条到设备的
-// protorpc 连接,把一个 http.Request 变成设备上的一条转发流 —— 发 open、消费三条
-// 通知(响应头 / 数据 / 收尾)、回累计 ack、101 之后把连接交出去。
+// protorpc 连接,把一个 http.Request 变成设备上的一条转发流 —— 发 open、送上行数据、
+// 消费设备的通知(响应头 / 数据 / 上行确认 / 收尾)、回累计 ack、101 之后把连接交出去。
 //
 // # 它为什么住在 pkg/wire 里
 //
@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"sync"
@@ -84,13 +85,16 @@ type Proxy struct {
 // 它,而 ack 的节奏必须按同一个数算,否则设备侧会在窗口处停读。
 const windowBytes = wirelimits.PortForwardWindowBytes
 
-// uploadChunkBytes 是请求体上行时一次送多少。上行没有单独的信用窗口,一块的凭据
-// 就是这次调用的应答,所以块大小同时也是这条方向的在途上限。
+// uploadChunkBytes 是上行一次最多读多少、送多少。
 const uploadChunkBytes = 32 << 10
 
 // closeCallTimeout 是收尾那一次 close 的上界。收尾不该拖住处理这次请求的 goroutine:
 // 连接此刻多半已经在断了。
 const closeCallTimeout = 5 * time.Second
+
+// uploadDrainTimeout 是浏览器走掉之后,还肯等在途的上行字节写进本机服务多久。一个不再读
+// 的本机服务不该让这条流一直挂着。
+const uploadDrainTimeout = protorpc.DefaultCallTimeout
 
 // NewProxy 为设备上的一条映射(按它在那台设备上的 id)建一个转发 Handler。
 func NewProxy(conn *protorpc.Conn, mappingID int64, onRevoked func(reason string), opts ...Option) *Proxy {
@@ -134,6 +138,10 @@ func (p *Proxy) onNotification(_ context.Context, notification *agentrewire.RpcN
 	case *agentrewire.RpcNotification_PortForwardData:
 		if stream := p.lookup(payload.PortForwardData.GetStreamId()); stream != nil {
 			stream.putData(payload.PortForwardData.GetData())
+		}
+	case *agentrewire.RpcNotification_PortForwardUploadAck:
+		if stream := p.lookup(payload.PortForwardUploadAck.GetStreamId()); stream != nil {
+			stream.ackUpload(payload.PortForwardUploadAck)
 		}
 	case *agentrewire.RpcNotification_PortForwardClosed:
 		if stream := p.lookup(payload.PortForwardClosed.GetStreamId()); stream != nil {
@@ -221,12 +229,18 @@ type hostStream struct {
 	head chan *agentrewire.PortForwardResponseNotification
 	rx   *flowstream.Receiver
 	seq  atomic.Uint64
+	// tx 是上行方向的发送窗口与序号。
+	tx *flowstream.Sender
 }
 
 func newHostStream() *hostStream {
 	return &hostStream{
 		head: make(chan *agentrewire.PortForwardResponseNotification, 1),
 		rx:   flowstream.NewReceiver(flowstream.Limits{}),
+		tx: flowstream.NewSender(flowstream.Limits{
+			Bytes:    wirelimits.PortForwardUploadWindowBytes,
+			Messages: wirelimits.PortForwardUploadWindowMessages,
+		}, nil),
 	}
 }
 
@@ -241,12 +255,23 @@ func (s *hostStream) putData(payload []byte) {
 	_ = s.rx.Deliver(s.seq.Add(1), payload)
 }
 
+// ackUpload 收下设备的累计确认。超出已发量的由 Sender 按已发量收,超出 int64 的先夹住,
+// 免得变成负数。
+func (s *hostStream) ackUpload(ack *agentrewire.PortForwardUploadAckNotification) {
+	_ = s.tx.Ack(flowstream.Progress{
+		Bytes:    int64(min(ack.GetConsumedBytes(), math.MaxInt64)),
+		Messages: int64(min(ack.GetConsumedMessages(), math.MaxInt64)),
+	})
+}
+
 func (s *hostStream) finish(end *agentrewire.PortForwardClosedNotification) {
-	s.rx.Close(flowstream.Outcome{
+	outcome := flowstream.Outcome{
 		Code:    end.GetCode(),
 		Reason:  end.GetReason(),
 		Message: end.GetMessage(),
-	})
+	}
+	s.rx.Close(outcome)
+	s.tx.Close(outcome)
 }
 
 func (s *hostStream) closedOutcome() (flowstream.Outcome, bool) {
@@ -319,7 +344,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// 响应头到达之前把 waitHead 与下行泵一起掐掉:带请求体的 POST / PUT 会拿到一个
 		// 空的 200。浏览器中途走掉那一条另有出口 —— waitHead 与下面那个看守都盯着
 		// r.Context()。
-		go p.pumpUpload(ctx, streamID, r.Body)
+		go p.pumpUpload(ctx, streamID, stream, r.Body)
 	}
 
 	head, kind := p.waitHead(ctx, r, stream)
@@ -354,6 +379,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	controller := http.NewResponseController(w)
+	if hasBody {
+		// 请求体此刻可能还在往上送。不开这一格,net/http 写响应头时会先把剩下的请求体读掉
+		// 丢弃,那些字节就到不了设备。不支持的(HTTP/2 本来就是双工)照常往下走。
+		_ = controller.EnableFullDuplex()
+	}
 	w.WriteHeader(normalizeStatus(head.GetStatus()))
 	_ = controller.Flush()
 	p.pumpDownload(ctx, streamID, stream, w, func() { _ = controller.Flush() })
@@ -443,30 +473,41 @@ func (p *Proxy) pumpDownload(
 	}
 }
 
-// pumpUpload 把请求体一块一块送上去。**上一块的应答回来之前不发下一块** —— 这个方向
-// 没有单独的信用,这次调用的应答就是这一块的凭据。
+// pumpUpload 把上行字节一块块送出去,不等确认;在途量到了窗口上限才停下来,停着的时候也
+// 不读浏览器。读到多少就送多少,小消息因此不会被攒着。返回 true 表示读到了头且 eof 已发出;
+// 浏览器异常断开时不发 eof。
+//
 // 它不收流:读到头之后这条流该不该收场,由**调用方**决定 —— 请求体读完只是上行结束
 // (响应还在后头),而升级之后浏览器那一侧读到头就是「这条连接没了」。
-func (p *Proxy) pumpUpload(ctx context.Context, streamID string, body io.Reader) {
+func (p *Proxy) pumpUpload(ctx context.Context, streamID string, stream *hostStream, body io.Reader) (finished bool) {
 	buf := make([]byte, uploadChunkBytes)
 	for {
 		n, rerr := body.Read(buf)
-		if n > 0 {
-			if _, werr := wirecall.PortForwardWrite(ctx, wirecall.On(p.conn), &agentrewire.PortForwardWriteRequest{
-				StreamId: streamID, Data: bytes.Clone(buf[:n]),
-			}); werr != nil {
-				return
-			}
+		if n > 0 && p.sendUpload(ctx, streamID, stream, buf[:n], false) != nil {
+			return false
+		}
+		if errors.Is(rerr, io.EOF) {
+			return p.sendUpload(ctx, streamID, stream, nil, true) == nil
 		}
 		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				// eof 半关闭上游的写方向:请求体到此为止,响应可以继续流回来。
-				_, _ = wirecall.PortForwardWrite(ctx, wirecall.On(p.conn),
-					&agentrewire.PortForwardWriteRequest{StreamId: streamID, Eof: true})
-			}
-			return
+			return false
 		}
 	}
+}
+
+// sendUpload 等到窗口容得下这一块再发。序号与发送出自同一个 goroutine,次序因此就是序号。
+func (p *Proxy) sendUpload(ctx context.Context, streamID string, stream *hostStream, data []byte, eof bool) error {
+	message, err := stream.tx.Acquire(ctx, data)
+	if err != nil {
+		return err
+	}
+	return p.conn.Notify(&agentrewire.RpcNotification{
+		Payload: &agentrewire.RpcNotification_PortForwardUpload{
+			PortForwardUpload: &agentrewire.PortForwardUploadNotification{
+				StreamId: streamID, Seq: message.Seq, Data: message.Data, Eof: eof,
+			},
+		},
+	})
 }
 
 // serveUpgraded 把连接交出去,此后两个方向都只搬字节(纪律 3)。
@@ -500,7 +541,13 @@ func (p *Proxy) serveUpgraded(
 	// 普通请求相反,那一条读到头只是上行结束。
 	go func() {
 		defer cancel()
-		p.pumpUpload(ctx, streamID, buffered.Reader)
+		if !p.pumpUpload(ctx, streamID, stream, buffered.Reader) {
+			return
+		}
+		// 收流会当场掐断本机服务那条连接,所以要等在途的字节都写进去再收。
+		drainCtx, stop := context.WithTimeout(ctx, uploadDrainTimeout)
+		defer stop()
+		_ = stream.tx.WaitAcked(drainCtx)
 	}()
 	p.pumpDownload(ctx, streamID, stream, conn, func() {})
 }

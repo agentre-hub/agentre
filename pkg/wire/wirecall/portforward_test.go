@@ -275,7 +275,6 @@ func TestPortForwardStream_GivenAProtocolUpgrade_WhenTheDeviceReportsIt_ThenBoth
 	t.Parallel()
 
 	client, device := pfConnPair(t)
-	ctx := context.Background()
 
 	var mu sync.Mutex
 	var upgraded bool
@@ -294,16 +293,15 @@ func TestPortForwardStream_GivenAProtocolUpgrade_WhenTheDeviceReportsIt_ThenBoth
 
 	var written [][]byte
 	var writeEOF bool
-	protorpc.RegisterMethod(device.Registry(),
-		uint32(agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_WRITE),
-		func() *agentrewire.PortForwardWriteRequest { return &agentrewire.PortForwardWriteRequest{} },
-		func(_ context.Context, request *agentrewire.PortForwardWriteRequest) (*agentrewire.Empty, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			written = append(written, request.GetData())
-			writeEOF = writeEOF || request.GetEof()
-			return &agentrewire.Empty{}, nil
-		})
+	device.Registry().SubscribeNotification(func(_ context.Context, notification *agentrewire.RpcNotification) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if upload := notification.GetPortForwardUpload(); upload != nil {
+			written = append(written, upload.GetData())
+			writeEOF = writeEOF || upload.GetEof()
+		}
+		return nil
+	})
 
 	require.NoError(t, device.Notify(&agentrewire.RpcNotification{
 		Payload: &agentrewire.RpcNotification_PortForwardResponse{
@@ -325,15 +323,18 @@ func TestPortForwardStream_GivenAProtocolUpgrade_WhenTheDeviceReportsIt_ThenBoth
 		},
 	}))
 
-	_, err := wirecall.PortForwardWrite(ctx, wirecall.On(client), &agentrewire.PortForwardWriteRequest{
-		StreamId: "stream-ws", Data: []byte{0x88, 0x00}, Eof: true,
-	})
-	require.NoError(t, err)
+	require.NoError(t, client.Notify(&agentrewire.RpcNotification{
+		Payload: &agentrewire.RpcNotification_PortForwardUpload{
+			PortForwardUpload: &agentrewire.PortForwardUploadNotification{
+				StreamId: "stream-ws", Seq: 1, Data: []byte{0x88, 0x00}, Eof: true,
+			},
+		},
+	}))
 
 	require.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return upgraded && len(inbound) == 1
+		return upgraded && len(inbound) == 1 && len(written) == 1
 	}, 2*time.Second, time.Millisecond)
 
 	mu.Lock()

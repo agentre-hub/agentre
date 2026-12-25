@@ -39,7 +39,7 @@ type scriptedDevice struct {
 
 	mu     sync.Mutex
 	opens  []*agentrewire.PortForwardOpenRequest
-	writes []*agentrewire.PortForwardWriteRequest
+	writes []*agentrewire.PortForwardUploadNotification
 	acks   []uint64
 	closes []string
 
@@ -51,6 +51,29 @@ type scriptedDevice struct {
 	// onAck 让剧本决定这一次 ack 怎么答。返回非 nil 就是设备回了个错 —— 生产上最常见
 	// 的那一个是流已经收尾之后的 -32073。
 	onAck func(d *scriptedDevice, req *agentrewire.PortForwardAckRequest) error
+	// silent 让设备收下上行却不回确认:本机服务一点都不读的样子。
+	silent bool
+}
+
+// ackUploads 回一条覆盖到目前为止全部上行的累计确认。
+func (d *scriptedDevice) ackUploads(streamID string) {
+	bytes, messages := d.uploaded()
+	_ = d.conn.Notify(&agentrewire.RpcNotification{
+		Payload: &agentrewire.RpcNotification_PortForwardUploadAck{
+			PortForwardUploadAck: &agentrewire.PortForwardUploadAckNotification{
+				StreamId: streamID, ConsumedBytes: uint64(bytes), ConsumedMessages: uint64(messages),
+			},
+		},
+	})
+}
+
+func (d *scriptedDevice) uploaded() (bytes, messages int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, part := range d.writes {
+		bytes += len(part.GetData())
+	}
+	return bytes, len(d.writes)
 }
 
 func scriptDevice(t *testing.T, conn *protorpc.Conn) *scriptedDevice {
@@ -71,20 +94,26 @@ func scriptDevice(t *testing.T, conn *protorpc.Conn) *scriptedDevice {
 			}
 			return &agentrewire.PortForwardOpenResponse{StreamId: req.GetStreamId()}, nil
 		})
-	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_WRITE),
-		func() *agentrewire.PortForwardWriteRequest { return &agentrewire.PortForwardWriteRequest{} },
-		func(_ context.Context, req *agentrewire.PortForwardWriteRequest) (*agentrewire.Empty, error) {
-			device.mu.Lock()
-			device.writes = append(device.writes, req)
-			device.mu.Unlock()
-			if req.GetEof() {
-				select {
-				case device.bodyEOF <- struct{}{}:
-				default:
-				}
+	registry.SubscribeNotification(func(_ context.Context, n *agentrewire.RpcNotification) error {
+		upload := n.GetPortForwardUpload()
+		if upload == nil {
+			return nil
+		}
+		device.mu.Lock()
+		device.writes = append(device.writes, upload)
+		silent := device.silent
+		device.mu.Unlock()
+		if !silent {
+			device.ackUploads(upload.GetStreamId())
+		}
+		if upload.GetEof() {
+			select {
+			case device.bodyEOF <- struct{}{}:
+			default:
 			}
-			return &agentrewire.Empty{}, nil
-		})
+		}
+		return nil
+	})
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_ACK),
 		func() *agentrewire.PortForwardAckRequest { return &agentrewire.PortForwardAckRequest{} },
 		func(_ context.Context, req *agentrewire.PortForwardAckRequest) (*agentrewire.Empty, error) {
@@ -140,11 +169,11 @@ func (d *scriptedDevice) finish(streamID, reason string) {
 	})
 }
 
-func (d *scriptedDevice) snapshot() (opens []*agentrewire.PortForwardOpenRequest, writes []*agentrewire.PortForwardWriteRequest, acks []uint64, closes []string) {
+func (d *scriptedDevice) snapshot() (opens []*agentrewire.PortForwardOpenRequest, writes []*agentrewire.PortForwardUploadNotification, acks []uint64, closes []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]*agentrewire.PortForwardOpenRequest(nil), d.opens...),
-		append([]*agentrewire.PortForwardWriteRequest(nil), d.writes...),
+		append([]*agentrewire.PortForwardUploadNotification(nil), d.writes...),
 		append([]uint64(nil), d.acks...),
 		append([]string(nil), d.closes...)
 }
@@ -371,8 +400,7 @@ func uniqueValues(m map[string]string) map[string]struct{} {
 }
 
 // Given 一个带请求体的 POST, When 宿主把它送上去, Then 设备按序收到那些字节,末尾
-// 是一条 eof —— 而且**上一块的应答回来之前不会发下一块**(上行没有单独信用,这次调用
-// 的应答就是这一块的凭据)。
+// 是一条 eof,序号从 1 起连续。
 func TestForward_GivenARequestBody_ThenItGoesUpInOrderAndEndsWithEof(t *testing.T) {
 	t.Parallel()
 	address, device := openForward(t, 5173)
@@ -411,7 +439,8 @@ func TestForward_GivenARequestBody_ThenItGoesUpInOrderAndEndsWithEof(t *testing.
 	require.Len(t, opens, 1)
 	assert.True(t, opens[0].GetHasBody(), "有请求体却没把 has_body 置上:设备会立刻半关上游写方向")
 	var uploaded bytes.Buffer
-	for _, w := range writes {
+	for i, w := range writes {
+		assert.EqualValues(t, i+1, w.GetSeq(), "上行序号必须从 1 起连续,eof 那一条也占一个")
 		uploaded.Write(w.GetData())
 	}
 	assert.Equal(t, payload, uploaded.String())

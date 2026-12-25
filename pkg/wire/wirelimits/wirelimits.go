@@ -57,3 +57,13 @@ const PortForwardChunkBytes int64 = 256 << 10
 // 它必须大于 PortForwardChunkBytes —— 一个窗口里放不下一块分片,生产者连第一块都
 // 发不出去;取十几块的量则让一次往返的 ack 延迟不至于把吞吐压成串行。
 const PortForwardWindowBytes int64 = 4 << 20
+
+// PortForwardUploadWindowBytes 与 PortForwardUploadWindowMessages 是一条转发流上行方向的
+// 在途上限(已发出、设备还没确认写进本机服务),两个数任一到顶就停止从浏览器读。
+//
+// 只限字节挡不住小消息:一兆个一字节的消息在设备上排队,占的内存是数据本身的几十倍。
+// 条数的取值让大块上传碰不到它,每秒几十个的小消息在一秒的往返时延下也碰不到。
+const (
+	PortForwardUploadWindowBytes    int64 = 1 << 20
+	PortForwardUploadWindowMessages int64 = 128
+)

@@ -836,3 +836,47 @@ func TestBudget_GivenStreamLacksOwnCredit_ThenNeverBlocksOtherStreamsOnSharedBud
 	default:
 	}
 }
+
+// Given messages still in flight, When a caller waits for them to be acknowledged, Then
+// a partial ack does not release it, a full one does, and Close or cancellation ends it.
+func TestSender_GivenMessagesInFlight_WhenWaitingUntilAcked_ThenOnlyAFullAckOrAnEndReleasesIt(t *testing.T) {
+	t.Parallel()
+	inFlight := func(t *testing.T) *flowstream.Sender {
+		t.Helper()
+		sender := flowstream.NewSender(flowstream.Limits{Bytes: 100, Messages: 10}, nil)
+		require.NoError(t, sender.WaitAcked(context.Background()), "nothing sent, nothing to wait for")
+		for _, payload := range [][]byte{[]byte("ab"), nil} {
+			_, err := sender.Acquire(context.Background(), payload)
+			require.NoError(t, err)
+		}
+		return sender
+	}
+
+	t.Run("full ack", func(t *testing.T) {
+		sender := inFlight(t)
+		done := make(chan error, 1)
+		go func() { done <- sender.WaitAcked(context.Background()) }()
+		// Every byte but not the empty message: still outstanding.
+		require.NoError(t, sender.Ack(flowstream.Progress{Bytes: 2, Messages: 1}))
+		select {
+		case err := <-done:
+			t.Fatalf("released by a partial ack: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		require.NoError(t, sender.Ack(flowstream.Progress{Bytes: 2, Messages: 2}))
+		require.NoError(t, <-done)
+	})
+	t.Run("closed", func(t *testing.T) {
+		sender := inFlight(t)
+		done := make(chan error, 1)
+		go func() { done <- sender.WaitAcked(context.Background()) }()
+		sender.Close(flowstream.Outcome{Reason: "gone"})
+		require.ErrorIs(t, <-done, flowstream.ErrClosed)
+	})
+	t.Run("canceled", func(t *testing.T) {
+		sender := inFlight(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		require.ErrorIs(t, sender.WaitAcked(ctx), context.Canceled)
+	})
+}

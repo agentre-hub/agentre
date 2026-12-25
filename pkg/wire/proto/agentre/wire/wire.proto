@@ -108,52 +108,51 @@ enum RpcMethod {
   RPC_METHOD_PORT_FORWARD_SET_ENABLED = 61;
   RPC_METHOD_PORT_FORWARD_DELETE = 62;
   RPC_METHOD_PORT_FORWARD_OPEN = 63;
-  RPC_METHOD_PORT_FORWARD_WRITE = 64;
-  RPC_METHOD_PORT_FORWARD_CLOSE = 65;
-  RPC_METHOD_PORT_FORWARD_ACK = 66;
-  RPC_METHOD_AUTH_DIRECT = 67;
-  RPC_METHOD_BACKEND_CREDENTIAL_STATUS = 68;
-  RPC_METHOD_OPENCLAW_TOKEN_SET = 69;
-  RPC_METHOD_HERMES_AUTH_PROVIDERS = 70;
-  RPC_METHOD_HERMES_LOGIN = 71;
-  RPC_METHOD_HERMES_LOGOUT = 72;
-  RPC_METHOD_BACKEND_CONNECTION_TEST = 73;
-  RPC_METHOD_TOOL_APPROVAL_ANSWER = 74;
-  RPC_METHOD_CLI_MODELS_LIST = 75;
-  RPC_METHOD_RUNTIME_SET_CLI_MODEL = 76;
-  RPC_METHOD_SET_SESSION_CLI_MODEL = 77;
-  RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS = 78;
-  RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES = 79;
-  RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 80;
-  RPC_METHOD_DEVICE_FACTS = 81;
-  RPC_METHOD_WORKSPACE_FS_STAT = 82;
-  RPC_METHOD_PLUGIN_SET_SECRETS = 83;
-  RPC_METHOD_PLUGIN_RETRY = 84;
-  RPC_METHOD_PLUGIN_LOG = 85;
-  RPC_METHOD_PLUGIN_OAUTH_START = 86;
-  RPC_METHOD_PLUGIN_OAUTH_FINISH = 87;
-  RPC_METHOD_PLUGIN_BIND_START = 88;
-  RPC_METHOD_PLUGIN_BIND_STATUS = 89;
-  RPC_METHOD_PLUGIN_EVENTS = 90;
-  RPC_METHOD_PLUGIN_CALL_TOOL = 91;
-  RPC_METHOD_PLUGIN_CALL_OPEN = 92;
-  RPC_METHOD_PLUGIN_CATALOG = 93;
-  RPC_METHOD_APP_LIST = 94;
-  RPC_METHOD_APP_INSTALL = 95;
-  RPC_METHOD_APP_CONTROL = 96;
-  RPC_METHOD_APP_UPDATE = 97;
-  RPC_METHOD_APP_LOG = 98;
-  RPC_METHOD_APP_OPEN = 99;
-  RPC_METHOD_APP_AGENT_ANSWER = 100;
-  RPC_METHOD_APP_SESSIONS = 101;
-  RPC_METHOD_WORKSPACE_FS_GIT_HEADS = 102;
-  RPC_METHOD_WORKSPACE_FS_GIT_RANGE = 103;
-  RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT = 104;
-  RPC_METHOD_WORKSPACE_FS_GIT_MERGE = 105;
-  RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE = 106;
-  RPC_METHOD_USAGE_ROLLUP = 107;
-  RPC_METHOD_RUNTIME_RENAME_SESSION = 108;
-  RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE = 109;
+  RPC_METHOD_PORT_FORWARD_CLOSE = 64;
+  RPC_METHOD_PORT_FORWARD_ACK = 65;
+  RPC_METHOD_AUTH_DIRECT = 66;
+  RPC_METHOD_BACKEND_CREDENTIAL_STATUS = 67;
+  RPC_METHOD_OPENCLAW_TOKEN_SET = 68;
+  RPC_METHOD_HERMES_AUTH_PROVIDERS = 69;
+  RPC_METHOD_HERMES_LOGIN = 70;
+  RPC_METHOD_HERMES_LOGOUT = 71;
+  RPC_METHOD_BACKEND_CONNECTION_TEST = 72;
+  RPC_METHOD_TOOL_APPROVAL_ANSWER = 73;
+  RPC_METHOD_CLI_MODELS_LIST = 74;
+  RPC_METHOD_RUNTIME_SET_CLI_MODEL = 75;
+  RPC_METHOD_SET_SESSION_CLI_MODEL = 76;
+  RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS = 77;
+  RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES = 78;
+  RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 79;
+  RPC_METHOD_DEVICE_FACTS = 80;
+  RPC_METHOD_WORKSPACE_FS_STAT = 81;
+  RPC_METHOD_PLUGIN_SET_SECRETS = 82;
+  RPC_METHOD_PLUGIN_RETRY = 83;
+  RPC_METHOD_PLUGIN_LOG = 84;
+  RPC_METHOD_PLUGIN_OAUTH_START = 85;
+  RPC_METHOD_PLUGIN_OAUTH_FINISH = 86;
+  RPC_METHOD_PLUGIN_BIND_START = 87;
+  RPC_METHOD_PLUGIN_BIND_STATUS = 88;
+  RPC_METHOD_PLUGIN_EVENTS = 89;
+  RPC_METHOD_PLUGIN_CALL_TOOL = 90;
+  RPC_METHOD_PLUGIN_CALL_OPEN = 91;
+  RPC_METHOD_PLUGIN_CATALOG = 92;
+  RPC_METHOD_APP_LIST = 93;
+  RPC_METHOD_APP_INSTALL = 94;
+  RPC_METHOD_APP_CONTROL = 95;
+  RPC_METHOD_APP_UPDATE = 96;
+  RPC_METHOD_APP_LOG = 97;
+  RPC_METHOD_APP_OPEN = 98;
+  RPC_METHOD_APP_AGENT_ANSWER = 99;
+  RPC_METHOD_APP_SESSIONS = 100;
+  RPC_METHOD_WORKSPACE_FS_GIT_HEADS = 101;
+  RPC_METHOD_WORKSPACE_FS_GIT_RANGE = 102;
+  RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT = 103;
+  RPC_METHOD_WORKSPACE_FS_GIT_MERGE = 104;
+  RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE = 105;
+  RPC_METHOD_USAGE_ROLLUP = 106;
+  RPC_METHOD_RUNTIME_RENAME_SESSION = 107;
+  RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE = 108;
 }
 
 message WireFrame {
@@ -193,6 +192,8 @@ message RpcNotification {
     PluginCallMessagesNotification plugin_call_messages = 15;
     PluginCallAckNotification plugin_call_ack = 16;
     PluginCallEndNotification plugin_call_end = 17;
+    PortForwardUploadNotification port_forward_upload = 18;
+    PortForwardUploadAckNotification port_forward_upload_ack = 19;
   }
 }
 
@@ -2129,7 +2130,7 @@ message ImageBlock {
 //
 //   声明族  list / create / set_enabled / delete —— 改的是**那台设备自己**持有的
 //           那张声明表(映射存在被访问的设备上,不存在服务端),挂 daemon 级注册面。
-//   流族    open / write / close / ack + 三条通知 —— 一条转发流的生命周期跟着承载
+//   流族    open / close / ack 与双向的通知 —— 一条转发流的生命周期跟着承载
 //           它的那条连接走,挂连接级注册面(与 terminal.* 同一条路子)。
 //
 // **open 请求里没有目标那一格**(PortForwardOpenRequest,下方):open 只带映射 id,
@@ -2190,7 +2191,7 @@ message PortForwardDeleteResponse { bool deleted = 1; }
 // 被拒、名字解析失败、TLS 校验失败)都以领域错误码落在这一次调用的应答上(见
 // rpcerror 的 portforward.* 段),而不是等到某条通知里。
 message PortForwardOpenRequest {
-  // stream_id 由调用方生成,在这条连接内唯一。此后 write / close / ack 与三条通知
+  // stream_id 由调用方生成,在这条连接内唯一。此后 close / ack 与全部通知
   // 都按它认流。
   string stream_id = 1;
   // port 不参与定位:设备只按 mapping_id 找声明,调用方填 mapping_id。
@@ -2201,7 +2202,7 @@ message PortForwardOpenRequest {
   // (只有设备知道目标是什么),101 之后就不再解释内容了。
   string path = 4;
   map<string, HeaderValues> headers = 5;
-  // has_body 说明此后还会有 portforward.write 送请求体。它必须是显式的一位:
+  // has_body 说明此后还会有 PortForwardUploadNotification 送请求体。它必须是显式的一位:
   // 「还没送到」与「没有请求体」在设备侧是两件事 —— 后者一格框架头都不写(既不写
   // Content-Length 也不写 Transfer-Encoding),上游在请求头的空行处就知道这个请求已经
   // 完整,不必等一个永远不来的 body。设备**不**因此半关闭写方向:升级请求同样没有
@@ -2221,18 +2222,6 @@ message PortForwardOpenRequest {
   string public_host = 9;
 }
 message PortForwardOpenResponse { string stream_id = 1; }
-
-// PortForwardWriteRequest 送一块请求体(101 之后是纯字节)。
-//
-// 这个方向不需要单独的信用:write 是一次**请求**,它的应答就是那一块的凭据 ——
-// 调用方在上一块被设备收下之前不发下一块,而它等待期间停止从浏览器读,压力于是
-// 由内核的 TCP 窗口原路还给浏览器。
-message PortForwardWriteRequest {
-  string stream_id = 1;
-  bytes data = 2;
-  // eof 半关闭上游的写方向:请求体到此为止,响应可以继续流回来。
-  bool eof = 3;
-}
 
 message PortForwardCloseRequest { string stream_id = 1; }
 
@@ -2281,12 +2270,38 @@ message PortForwardDataNotification {
   bytes data = 2;
 }
 
+// PortForwardUploadNotification 送一块上行字节:请求体,101 之后是未经解释的纯字节。
+//
+// 它是**通知**而不是请求:protorpc 给每个请求各开一个 goroutine,连发几块就会乱序;
+// 通知在读循环里按序派发。接收方在读循环里因此只许入队,写本机服务与回确认都在这条流
+// 自己的 goroutine 里 —— 否则一个不读的本机服务会顶住同一条连接上的所有会话。
+//
+// 发送方在途的量不超过 wirelimits.PortForwardUploadWindow*,窗口满了就停止从浏览器读。
+// 跳号、重号、超窗、既没有数据也没有 eof 的一条,都让设备以 protocol_error 关流。
+message PortForwardUploadNotification {
+  string stream_id = 1;
+  // seq 在这条流的上行方向内从 1 连续递增,eof 那一条也占一个号。
+  uint64 seq = 2;
+  bytes data = 3;
+  // eof 说明上行到此为止,响应可以继续流回来。设备写完它之前的全部字节才处理它。
+  bool eof = 4;
+}
+
+// PortForwardUploadAckNotification 由设备回报**已经写进本机服务**的累计量,不是收到的量,
+// 也不是增量。收到 eof 并写完之后必有一条覆盖全部上行的确认。
+message PortForwardUploadAckNotification {
+  string stream_id = 1;
+  uint64 consumed_bytes = 2;
+  uint64 consumed_messages = 3;
+}
+
 // PortForwardClosedNotification 是这条流的收尾,每一种断开都必须有一条,不留悬挂的流。
 message PortForwardClosedNotification {
   string stream_id = 1;
   // code 是 rpcerror 的 portforward.* 领域码;0 表示正常收尾。
   int32 code = 2;
-  // reason 是机器可判别的原因 token(eof / device_gone / mapping_removed …),
+  // reason 是机器可判别的原因 token(eof / upstream_error / protocol_error /
+  // mapping_removed …),
   // message 是给人看的那一句。消费者按 reason 分支,不按 message 的文本。
   string reason = 3;
   string message = 4;
