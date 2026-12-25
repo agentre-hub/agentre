@@ -40,60 +40,14 @@
   },
   "chatContext": {
     "files": {
-      "openFailed": "Failed to open file",
-      "expandFolder": "Expand {{name}}",
-      "collapseFolder": "Collapse {{name}}"
+      "openFailed": "Failed to open file"
     },
     "directory": {
       "label": "Directory",
-      "showIgnored": "Show ignored",
-      "showIgnoredOn": "Hide ignored files",
-      "showIgnoredOff": "Show ignored files",
-      "search": "Search",
-      "searchOn": "Close search",
-      "searchOff": "Search files",
-      "loading": "Loading directory…",
-      "empty": "This directory is empty",
-      "truncated": "Showing the first {{limit}} entries only",
-      "noCwd": "This session has no working directory",
-      "readFailed": "Failed to read the directory",
-      "retry": "Retry",
       "localPathMissingTitle": "This computer hasn't configured a path for this project yet",
       "localPathMissingHint": "This project was synced from your account — the file panel needs a local working directory to list its contents.",
       "localPathMissingAction": "Specify local path",
-      "specifyFailed": "Couldn't set the local path",
-      "treeAria": "Working directory files",
-      "subtreeChanges": "{{count}} changed files",
-      "subtreeChanges_one": "{{count}} changed file",
-      "subtreeChanges_other": "{{count}} changed files"
-    },
-    "search": {
-      "placeholder": "Search files by name…",
-      "hitCount": "{{count}} results",
-      "clear": "Clear search",
-      "hint": "Type to search files by name",
-      "empty": "No files match \"{{query}}\"",
-      "emptyHint": "Ignored files are excluded from search by default",
-      "truncatedEmptyHint": "The search stopped before it finished, so this is not the whole picture",
-      "truncated": "Showing the first {{limit}} results only",
-      "loading": "Searching…",
-      "readFailed": "Search failed",
-      "resultsAria": "Search results"
-    },
-    "git": {
-      "loading": "Loading git changes…",
-      "cleanUncommitted": "The working tree is clean, nothing uncommitted",
-      "readFailed": "Failed to read git changes",
-      "retry": "Retry",
-      "truncated": "Showing the first {{limit}} changed files only",
-      "listAria": "Git changed files",
-      "status": {
-        "modified": "Modified",
-        "added": "Added",
-        "deleted": "Deleted",
-        "renamed": "Renamed",
-        "untracked": "Untracked"
-      }
+      "specifyFailed": "Couldn't set the local path"
     },
     "filePreview": {
       "tabLimit": "Preview tabs are full (max {{limit}}). Close one first."
@@ -107,10 +61,6 @@
     },
     "changes": {
       "label": "Changes",
-      "viewLabel": "View as",
-      "viewTree": "View as tree",
-      "viewList": "View as list",
-      "notARepo": "This folder isn't a git repository, so changes can't be listed",
       "startReview": "Start review",
       "startReviewFailed": "Could not start review",
       "reviewDisabledNoProject": "This session is not linked to a project",
@@ -129,17 +79,7 @@
       }
     },
     "row": {
-      "menu": "More actions",
-      "preview": "Preview",
-      "previewInNewTab": "Preview in a new tab",
-      "openWith": "Open with default app",
-      "reveal": "Show in file manager",
-      "revealFailed": "Failed to show in file manager",
-      "copyRelPath": "Copy relative path",
-      "copyAbsPath": "Copy absolute path",
-      "copyFileName": "Copy file name",
-      "expand": "Expand",
-      "collapse": "Collapse"
+      "revealFailed": "Failed to show in file manager"
     },
     "workRoots": {
       "mainRepo": "Main repo",
@@ -151,17 +91,6 @@
       "followedRepo": "Followed the agent to the main repo {{name}}",
       "stay": "Stay in {{name}}",
       "removed": "Worktree {{name}} was removed; back to {{main}}"
-    },
-    "gitStatus": {
-      "ahead": "{{count}} commit ahead of upstream",
-      "ahead_one": "{{count}} commit ahead of upstream",
-      "ahead_other": "{{count}} commits ahead of upstream",
-      "behind": "{{count}} commit behind upstream",
-      "behind_one": "{{count}} commit behind upstream",
-      "behind_other": "{{count}} commits behind upstream",
-      "dirty": "{{count}} uncommitted file",
-      "dirty_one": "{{count}} uncommitted file",
-      "dirty_other": "{{count}} uncommitted files"
     }
   },
   "chatPage": {

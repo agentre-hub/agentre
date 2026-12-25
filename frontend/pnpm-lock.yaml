@@ -375,6 +375,9 @@ importers:
       '@dnd-kit/sortable':
         specifier: ^10.0.0
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)
+      '@iconify-icons/tabler':
+        specifier: ^1.2.95
+        version: 1.2.95
       '@iconify/react':
         specifier: ^6.0.2
         version: 6.0.2(react@19.2.6)
