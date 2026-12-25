@@ -40,7 +40,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  useToolWindowLayout.setState(initial, true);
+  useToolWindowLayout.setState(initial);
 });
 
 describe("LayoutToggles", () => {

@@ -3,7 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { FolderTree, GitCompare, ListTree, Terminal } from "lucide-react";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { TooltipProvider } from "@agentre-hub/agentre-ui";
+import {
+  TooltipProvider,
+  type ToolWindowDefinition,
+} from "@agentre-hub/agentre-ui";
 import {
   DEFAULT_TOOL_WINDOW_SLOTS,
   useToolWindowLayout,
@@ -11,7 +14,6 @@ import {
 
 import { PanelShownContext } from "../../chat-panel/panel-shown";
 import { ToolWindowLayout, rightWidthCss } from "../tool-window-layout";
-import type { ToolWindowDefinition } from "../types";
 
 function windows(changesCount: number | null = 3): ToolWindowDefinition[] {
   return [

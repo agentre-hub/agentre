@@ -1,10 +1,20 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FolderTree, GitCompare, ListTree, Terminal } from "lucide-react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TooltipProvider } from "@agentre-hub/agentre-ui";
+import {
+  TooltipProvider,
+  type ToolWindowDefinition,
+} from "@agentre-hub/agentre-ui";
 import {
   DEFAULT_DIVIDER_RATIOS,
   DEFAULT_RIGHT_WIDTH,
@@ -15,7 +25,6 @@ import {
 
 import { ShortcutsProvider } from "../../shortcuts/shortcuts-provider";
 import { ToolWindowLayout } from "../tool-window-layout";
-import type { ToolWindowDefinition } from "../types";
 
 const WINDOWS: ToolWindowDefinition[] = [
   {
@@ -856,6 +865,36 @@ describe("工具窗行为", () => {
       expect(el).toHaveAttribute("data-maximized", "true");
       expect(el).toHaveClass("shadow-overlay", "rounded-xl");
       expect(el).not.toHaveClass("shadow-[var(--sheet-shadow)]");
+    });
+  });
+
+  describe("关闭后的焦点", () => {
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "hasPointerCapture").mockReturnValue(
+        false,
+      );
+    });
+
+    it("Given 大纲显示, When 用标题栏的隐藏按钮关掉它, Then 焦点回到图标条上的大纲图标", async () => {
+      const user = userEvent.setup();
+      renderLayout();
+      await user.click(
+        within(region("Outline")).getByRole("button", { name: "Hide" }),
+      );
+      expect(stripButton("Outline")).toHaveFocus();
+    });
+
+    it("Given 大纲显示, When 从它的 ⋯ 菜单里隐藏它, Then 焦点回到图标条上的大纲图标", async () => {
+      const user = userEvent.setup();
+      renderLayout();
+      await user.click(
+        within(region("Outline")).getByRole("button", {
+          name: "Outline options",
+        }),
+      );
+      await user.click(screen.getByRole("menuitem", { name: /^Hide/ }));
+      await waitFor(() => expect(stripButton("Outline")).toHaveFocus());
+      expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
     });
   });
 });

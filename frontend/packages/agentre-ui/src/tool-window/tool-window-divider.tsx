@@ -1,15 +1,16 @@
 import * as React from "react";
-import { useTranslation } from "react-i18next";
 
-import { cn } from "@agentre-hub/agentre-ui";
+import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
+
+import { useLayoutState, useToolWindowLayoutContext } from "./layout-context";
 import {
   DIVIDER_LIMITS,
   RIGHT_WIDTH_LIMITS,
   fitRightWidth,
-  useToolWindowLayout,
   type DividerId,
   type RatioDividerId,
-} from "@/stores/tool-window-layout-store";
+} from "./layout-model";
 
 /** 键盘每按一下改变的比例。 */
 const KEY_STEP = 0.02;
@@ -85,8 +86,9 @@ type Props = {
  * 右侧列放不下保存的宽度时，拖动与键盘都从实际画出来的宽度起算。
  */
 export function ToolWindowDivider({ id, containerRef, className }: Props) {
-  const { t } = useTranslation();
-  const value = useToolWindowLayout((s) =>
+  const { t } = useUiTranslation();
+  const { store } = useToolWindowLayoutContext();
+  const value = useLayoutState((s) =>
     id === "right" ? s.rightWidth : s.ratios[id] * 100,
   );
   const [dragging, setDragging] = React.useState(false);
@@ -106,7 +108,7 @@ export function ToolWindowDivider({ id, containerRef, className }: Props) {
     e.preventDefault();
     e.currentTarget.focus({ preventScroll: true });
     const onMove = (ev: PointerEvent) => {
-      const s = useToolWindowLayout.getState();
+      const s = store.getState();
       if (id === "right") {
         s.setRightWidth(fitRightWidth(rect.right - ev.clientX, rect.width));
       } else {
@@ -134,7 +136,7 @@ export function ToolWindowDivider({ id, containerRef, className }: Props) {
     const delta = keyDelta(id, e.key);
     if (delta === 0) return;
     e.preventDefault();
-    const s = useToolWindowLayout.getState();
+    const s = store.getState();
     if (id !== "right") {
       s.setRatio(id, s.ratios[id] + delta * KEY_STEP);
       return;

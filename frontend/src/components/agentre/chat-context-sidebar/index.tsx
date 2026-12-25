@@ -11,7 +11,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type { ReviewSideFocusTarget } from "@agentre-hub/agentre-ui";
+import type {
+  ReviewSideFocusTarget,
+  ToolWindowDefinition,
+} from "@agentre-hub/agentre-ui";
 
 import { useFileSettingsStore } from "@/stores/file-settings-store";
 import { useSessionRoot } from "@/stores/session-root-store";
@@ -27,25 +30,12 @@ import {
 import type { chat_svc } from "../../../../wailsjs/go/models";
 
 import { ToolWindowLayout } from "../tool-windows/tool-window-layout";
-import type { ToolWindowDefinition } from "../tool-windows/types";
 import type { SessionInfoData } from "../tool-windows/session-info-tool-window";
 import { sessionUsage } from "../tool-windows/session-usage";
 import { useSessionRelations } from "../tool-windows/use-session-relations";
 import { useWebPreviewStore } from "../tool-windows/web-preview-store";
 import type { SessionProcess } from "../background-tasks/types";
 
-import {
-  ChangesToolWindow,
-  ChatContextDataContext,
-  DirectoryToolWindow,
-  OutlineToolWindow,
-  RelationsToolWindowEntry,
-  ReviewToolWindowEntry,
-  SessionInfoToolWindowEntry,
-  TerminalToolWindowEntry,
-  WebPreviewToolWindowEntry,
-  type ChatContextData,
-} from "./context-windows";
 import { deriveOutline } from "./derive";
 import {
   mintReviewFocusNonce,
@@ -55,6 +45,18 @@ import { getDesktopReviewPorts } from "../reviews/review-ports-desktop";
 import { useGitChanges } from "./views/use-git-changes";
 import { useGitState } from "./views/use-git-state";
 import { useSessionRootSync } from "./views/use-session-root-sync";
+import { ChangesToolWindow } from "./windows/changes";
+import {
+  ChatContextDataContext,
+  type ChatContextData,
+} from "./windows/context";
+import { DirectoryToolWindow } from "./windows/directory";
+import { OutlineToolWindow } from "./windows/outline";
+import { RelationsToolWindowEntry } from "./windows/relations";
+import { ReviewToolWindowEntry } from "./windows/review";
+import { SessionInfoToolWindowEntry } from "./windows/session-info";
+import { TerminalToolWindowEntry } from "./windows/terminal";
+import { WebPreviewToolWindowEntry } from "./windows/web-preview";
 
 type Msg = chat_svc.ChatMessage;
 

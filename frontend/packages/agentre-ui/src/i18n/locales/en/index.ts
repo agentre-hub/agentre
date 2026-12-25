@@ -21,6 +21,13 @@ import sandbox from "./sandbox.json";
 import plugins from "./plugins.json";
 import apps from "./apps.json";
 import usage from "./usage.json";
+import toolWindow from "./tool-window.json";
+import workspace from "./workspace.json";
+import sessionWindows from "./session-windows.json";
+import sessionTerminal from "./session-terminal.json";
+import webPreview from "./web-preview.json";
+import appPanels from "./app-panels.json";
+import toolWindowSheet from "./tool-window-sheet.json";
 
 export default {
   ...attention,
@@ -44,4 +51,11 @@ export default {
   ...plugins,
   ...apps,
   ...usage,
+  ...toolWindow,
+  ...workspace,
+  ...sessionWindows,
+  ...sessionTerminal,
+  ...webPreview,
+  ...appPanels,
+  ...toolWindowSheet,
 };

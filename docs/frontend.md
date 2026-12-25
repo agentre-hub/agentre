@@ -67,6 +67,15 @@ real capability difference as an optional port or prop; no port means no afforda
 the two features only have similar names but different product contracts, keep them
 separate rather than adding `isDesktop` / `isWeb` branches to a shared component.
 
+**The tool window skeleton** beside a conversation (`packages/agentre-ui/src/tool-window/`: strip,
+slots, floating / maximised windows, dividers, layout memory) is one such shared component. A host
+creates its store with `createToolWindowLayoutStore({ storage, layoutKey, defaults })` and passes
+`ToolWindowLayout` its window list; window ids are open strings, and a saved window that is not in
+the list keeps its record without being shown. Shortcut bindings (`shortcuts`) and whether the panel
+is on screen (`active`) are props. The desktop adapter is
+`src/components/agentre/tool-windows/tool-window-layout.tsx`; the session list's collapsed state is a
+desktop field stored under the same key through the store's `host` option.
+
 When moving an existing `agentre-server` implementation here, use this order:
 
 1. Write the shared-package behavior or regression test and observe the required red
@@ -98,7 +107,7 @@ prove either host wired the ports or data contract correctly.
 
 **Copy inside the package uses `useUiTranslation()`, never a bare `useTranslation()`.** The package owns a separate namespace (`agentreUi`) so its keys cannot silently collide with the host's `common`; a bare call resolves against the host's default namespace, which *works* while a component is mid-migration and only breaks once the host key is deleted. The host merges the bundle at init — see `src/i18n/index.ts`.
 
-The `agentreUi` namespace is physically split into `chat` / `common` / `file-preview` / `llm` / `onboarding` / `org` / `port-forward` / `projects` / `session` / `transcript` domain modules under `packages/agentre-ui/src/i18n/locales/<lang>/`, merged by that language's `index.ts`. The module name is not part of the translation key. Add new copy to the owning module in both languages; the package i18n guard requires matching module sets, unique top-level ownership, complete barrel merges, and matching keys.
+The `agentreUi` namespace is physically split into `chat` / `common` / `file-preview` / `llm` / `onboarding` / `org` / `port-forward` / `projects` / `session` / `tool-window` / `transcript` (and others) domain modules under `packages/agentre-ui/src/i18n/locales/<lang>/`, merged by that language's `index.ts`. The module name is not part of the translation key. Add new copy to the owning module in both languages; the package i18n guard requires matching module sets, unique top-level ownership, complete barrel merges, and matching keys.
 
 **Depending on a third-party package is a decision, not a detail.** The criterion for `peerDependencies` is one question: *does correctness depend on this being the same instance as the host?* React's hook dispatcher, the host's i18next instance, and anything holding module-level state say yes — a second copy fails at runtime, not at build. Pure rendering and pure functions say no, and a second copy only costs bytes. The current split and the reasoning per package live in the header comment of `packages/agentre-ui/src/boundary.test.ts`, next to the check that enforces it; read that rather than a copy here. `zustand` and `react-router-dom` are deliberately absent from both lists: state and navigation belong to the host.
 

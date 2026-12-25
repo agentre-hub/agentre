@@ -1,31 +1,27 @@
 import * as React from "react";
-import { useTranslation } from "react-i18next";
 
+import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
+import { Button } from "../ui/button";
+import { DropdownMenu, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuTrigger,
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-  cn,
-} from "@agentre-hub/agentre-ui";
-import {
-  TOOL_WINDOW_IDS,
-  useToolWindowLayout,
-  type SlotId,
-  type ToolWindowId,
-} from "@/stores/tool-window-layout-store";
+} from "../ui/tooltip";
 
-import { usePanelShown } from "../chat-panel/panel-shown";
-import { useOptionalShortcutsContext } from "../shortcuts/shortcuts-provider";
-import { formatToolWindowToggle } from "../shortcuts/tool-window-shortcuts";
+import { useLayoutState, useToolWindowLayoutContext } from "./layout-context";
+import { slotOfWindow, type SlotId } from "./layout-model";
+import { selectIsToolWindowShown } from "./layout-store";
+import { SLOT_LABEL_KEYS } from "./slot-labels";
 import { ToolWindowMenuContent } from "./tool-window-menu";
 import type { ToolWindowDefinition } from "./types";
 
 type Props = {
   windows: ToolWindowDefinition[];
+  /** 这条图标条此刻看得见；看不见时不计入挂载数。 */
+  active: boolean;
   /** 拖动图标时指向的目标槽位（另一组）；null = 没在拖或指着原组 / 图标条外。 */
   onDragTargetChange?: (slot: SlotId | null) => void;
 };
@@ -33,12 +29,12 @@ type Props = {
 /** 指针移动超过它才算开始拖，免得点一下手抖就成了拖动。 */
 const DRAG_THRESHOLD = 4;
 
-type DragState = { id: ToolWindowId; from: SlotId; over: SlotId | null };
+type DragState = { id: string; from: SlotId; over: SlotId | null };
 
 type DragApi = {
   drag: DragState | null;
   /** 在图标上按下主键：可能是点击，也可能是拖动的开始。 */
-  begin: (id: ToolWindowId, event: React.PointerEvent) => void;
+  begin: (id: string, event: React.PointerEvent) => void;
   /** 刚拖完松手：紧跟着的那次 click 不当作点击。 */
   consumeClick: () => boolean;
 };
@@ -49,13 +45,15 @@ const DragContext = React.createContext<DragApi | null>(null);
  * 对话页最右边常驻的竖向图标条（spec「图标条」）：按槽位分组——右上一组、右下
  * 一组放在上端，底部两组放在下端。点击图标显示 / 隐藏对应的工具窗；右键弹出与
  * ⋯ 相同的菜单；把图标拖到另一组就把工具窗移到那个槽位并显示（拖回原组或拖出
- * 图标条不变）。同一组里的顺序固定为工具窗的注册顺序（TOOL_WINDOW_IDS），不随
- * 点击跳动。
+ * 图标条不变）。同一组里的顺序固定（宿主自带的在前，其余按清单
+ * 顺序），不随点击跳动。
  */
-function ToolWindowStripImpl({ windows, onDragTargetChange }: Props) {
-  const { t } = useTranslation();
-  const slotOf = useToolWindowLayout((s) => s.slotOf);
-  const moveTo = useToolWindowLayout((s) => s.moveTo);
+function ToolWindowStripImpl({ windows, active, onDragTargetChange }: Props) {
+  const { t } = useUiTranslation();
+  const { store } = useToolWindowLayoutContext();
+  const slotOf = useLayoutState((s) => s.slotOf);
+  const order = useLayoutState((s) => s.windowIds);
+  const moveTo = useLayoutState((s) => s.moveTo);
   const stripRef = React.useRef<HTMLDivElement>(null);
   const [drag, setDrag] = React.useState<DragState | null>(null);
   const suppressClickRef = React.useRef(false);
@@ -66,17 +64,17 @@ function ToolWindowStripImpl({ windows, onDragTargetChange }: Props) {
   // 页面上有图标条时工具窗快捷键才生效（与点击图标相同；没有图标的页面上不改写布局）。
   // 宿主切走面板只用 CSS 藏起来、不卸载（非当前 Tab、离开 /chat），那时的图标条
   // 看不见也点不到，不计入。
-  const panelShown = usePanelShown();
-  const mountStrip = useToolWindowLayout((s) => s.mountStrip);
+  const mountStrip = useLayoutState((s) => s.mountStrip);
+  const windowIds = JSON.stringify(windows.map((w) => w.id));
   React.useEffect(
-    () => (panelShown ? mountStrip() : undefined),
-    [mountStrip, panelShown],
+    () => (active ? mountStrip(JSON.parse(windowIds) as string[]) : undefined),
+    [mountStrip, active, windowIds],
   );
 
   const begin = React.useCallback(
-    (id: ToolWindowId, down: React.PointerEvent) => {
+    (id: string, down: React.PointerEvent) => {
       if (down.button !== 0) return;
-      const from = useToolWindowLayout.getState().slotOf[id];
+      const from = slotOfWindow(store.getState(), id);
       const startX = down.clientX;
       const startY = down.clientY;
       let active = false;
@@ -132,7 +130,7 @@ function ToolWindowStripImpl({ windows, onDragTargetChange }: Props) {
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);
     },
-    [moveTo],
+    [moveTo, store],
   );
 
   const consumeClick = React.useCallback(() => {
@@ -146,10 +144,13 @@ function ToolWindowStripImpl({ windows, onDragTargetChange }: Props) {
     [drag, begin, consumeClick],
   );
 
+  const rank = (w: ToolWindowDefinition) => {
+    const i = order.indexOf(w.id);
+    return i === -1 ? order.length : i;
+  };
+  const ordered = [...windows].sort((a, b) => rank(a) - rank(b));
   const groupOf = (slot: SlotId) =>
-    TOOL_WINDOW_IDS.filter((id) => slotOf[id] === slot)
-      .map((id) => windows.find((w) => w.id === id))
-      .filter((w): w is ToolWindowDefinition => w !== undefined);
+    ordered.filter((w) => slotOfWindow({ slotOf }, w.id) === slot);
 
   // 拖动中四组都出现（空组也是落点）；平时只显示有图标的组。
   const groups = (slots: SlotId[]) =>
@@ -196,13 +197,6 @@ function ToolWindowStripImpl({ windows, onDragTargetChange }: Props) {
 }
 
 export const ToolWindowStrip = React.memo(ToolWindowStripImpl);
-
-const SLOT_LABEL_KEYS: Record<SlotId, string> = {
-  rightTop: "toolWindows.slots.rightTop",
-  rightBottom: "toolWindows.slots.rightBottom",
-  bottomLeft: "toolWindows.slots.bottomLeft",
-  bottomRight: "toolWindows.slots.bottomRight",
-};
 
 /** 组与组之间的分隔：一小段空白加一枚短点，不画贯穿的结构线（design.md §3.4）。 */
 function GroupGap() {
@@ -251,11 +245,11 @@ function StripGroup({
 }
 
 function StripButton({ window: w }: { window: ToolWindowDefinition }) {
-  const { t } = useTranslation();
-  const shown = useToolWindowLayout((s) => s.shown[s.slotOf[w.id]] === w.id);
-  const toggle = useToolWindowLayout((s) => s.toggle);
+  const { t } = useUiTranslation();
+  const shown = useLayoutState(selectIsToolWindowShown(w.id));
+  const toggle = useLayoutState((s) => s.toggle);
   const dragApi = React.useContext(DragContext);
-  const platform = useOptionalShortcutsContext()?.platform;
+  const shortcut = useToolWindowLayoutContext().shortcuts?.toggleLabel(w.id);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const buttonId = React.useId();
@@ -346,10 +340,8 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
         </TooltipTrigger>
         <TooltipContent side="left">
           {w.label}
-          {platform ? (
-            <kbd className="ml-2 font-sans opacity-70">
-              {formatToolWindowToggle(w.id, platform)}
-            </kbd>
+          {shortcut ? (
+            <kbd className="ml-2 font-sans opacity-70">{shortcut}</kbd>
           ) : null}
         </TooltipContent>
       </Tooltip>

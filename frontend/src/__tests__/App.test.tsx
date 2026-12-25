@@ -609,7 +609,7 @@ beforeEach(async () => {
   useSettingsDialogStore.setState({ open: false, page: "appearance" });
   // 工具窗布局（含会话列表收起）也是模块级状态：在对话页再点「对话」会收起会话列表，
   // 不清回初始就会带进后面的用例。
-  useToolWindowLayout.setState(useToolWindowLayout.getInitialState(), true);
+  useToolWindowLayout.setState(useToolWindowLayout.getInitialState());
   const info = vi.mocked((await import("../../wailsjs/go/app/App")).Info);
   info.mockReset();
   info.mockResolvedValue({

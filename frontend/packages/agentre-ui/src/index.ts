@@ -1537,3 +1537,13 @@ export type {
   AttentionQuestion,
   AttentionQueueProps,
 } from "./attention-queue/index";
+// 对话右侧的工具窗骨架：图标条、槽位、布局记忆。
+export * from "./tool-window/index";
+export * from "./workspace/index";
+export * from "./session-windows/index";
+export * from "./session-terminal/index";
+export * from "./web-preview/index";
+export * from "./app-panels/index";
+export * from "./tool-window/sheet/index";
+export * from "./embedded-page/index";
+export * from "./tool-window/keep-alive/index";

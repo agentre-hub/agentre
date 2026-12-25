@@ -1,6 +1,6 @@
 import type * as React from "react";
-import { useTranslation } from "react-i18next";
 
+import { useUiTranslation } from "../i18n";
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -8,18 +8,19 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-} from "@agentre-hub/agentre-ui";
+} from "../ui/dropdown-menu";
+
+import { useLayoutState, useToolWindowLayoutContext } from "./layout-context";
 import {
   SLOT_IDS,
   TOOL_WINDOW_MODES,
-  useToolWindowLayout,
+  modeOfWindow,
+  slotOfWindow,
   type SlotId,
-  type ToolWindowId,
   type ToolWindowMode,
-} from "@/stores/tool-window-layout-store";
-
-import { useOptionalShortcutsContext } from "../shortcuts/shortcuts-provider";
-import { formatFocusedToolWindowShortcut } from "../shortcuts/tool-window-shortcuts";
+} from "./layout-model";
+import { selectIsToolWindowShown } from "./layout-store";
+import { SLOT_LABEL_KEYS } from "./slot-labels";
 
 const MODE_LABEL_KEYS: Record<ToolWindowMode, string> = {
   pinned: "toolWindows.modes.pinned",
@@ -27,19 +28,12 @@ const MODE_LABEL_KEYS: Record<ToolWindowMode, string> = {
   float: "toolWindows.modes.float",
 };
 
-const SLOT_LABEL_KEYS: Record<SlotId, string> = {
-  rightTop: "toolWindows.slots.rightTop",
-  rightBottom: "toolWindows.slots.rightBottom",
-  bottomLeft: "toolWindows.slots.bottomLeft",
-  bottomRight: "toolWindows.slots.bottomRight",
-};
-
 const isMode = (v: string): v is ToolWindowMode =>
   (TOOL_WINDOW_MODES as readonly string[]).includes(v);
 const isSlot = (v: string): v is SlotId =>
   (SLOT_IDS as readonly string[]).includes(v);
 
-type Props = { id: ToolWindowId } & Omit<
+type Props = { id: string } & Omit<
   React.ComponentProps<typeof DropdownMenuContent>,
   "children"
 >;
@@ -49,18 +43,18 @@ type Props = { id: ToolWindowId } & Omit<
  * （当前项打勾）、最大化、隐藏、恢复默认布局。
  */
 export function ToolWindowMenuContent({ id, ...contentProps }: Props) {
-  const { t } = useTranslation();
-  const platform = useOptionalShortcutsContext()?.platform;
-  const mode = useToolWindowLayout((s) => s.mode[id]);
-  const slot = useToolWindowLayout((s) => s.slotOf[id]);
-  const shown = useToolWindowLayout((s) => s.shown[s.slotOf[id]] === id);
-  const maximized = useToolWindowLayout((s) => s.maximized === id);
-  const setMode = useToolWindowLayout((s) => s.setMode);
-  const moveTo = useToolWindowLayout((s) => s.moveTo);
-  const hide = useToolWindowLayout((s) => s.hide);
-  const toggleMaximize = useToolWindowLayout((s) => s.toggleMaximize);
-  const requestFocus = useToolWindowLayout((s) => s.requestFocus);
-  const restoreDefaults = useToolWindowLayout((s) => s.restoreDefaults);
+  const { t } = useUiTranslation();
+  const { shortcuts } = useToolWindowLayoutContext();
+  const mode = useLayoutState((s) => modeOfWindow(s, id));
+  const slot = useLayoutState((s) => slotOfWindow(s, id));
+  const shown = useLayoutState(selectIsToolWindowShown(id));
+  const maximized = useLayoutState((s) => s.maximized === id);
+  const setMode = useLayoutState((s) => s.setMode);
+  const moveTo = useLayoutState((s) => s.moveTo);
+  const hide = useLayoutState((s) => s.hide);
+  const toggleMaximize = useLayoutState((s) => s.toggleMaximize);
+  const requestFocus = useLayoutState((s) => s.requestFocus);
+  const restoreDefaults = useLayoutState((s) => s.restoreDefaults);
 
   return (
     <DropdownMenuContent className="min-w-52" {...contentProps}>
@@ -103,19 +97,11 @@ export function ToolWindowMenuContent({ id, ...contentProps }: Props) {
         {maximized
           ? t("toolWindows.menu.restore")
           : t("toolWindows.menu.maximize")}
-        {platform ? (
-          <MenuShortcut>
-            {formatFocusedToolWindowShortcut("maximize", platform)}
-          </MenuShortcut>
-        ) : null}
+        <MenuShortcut label={shortcuts?.actionLabel("maximize")} />
       </DropdownMenuItem>
       <DropdownMenuItem disabled={!shown} onSelect={() => hide(id)}>
         {t("toolWindows.hide")}
-        {platform ? (
-          <MenuShortcut>
-            {formatFocusedToolWindowShortcut("hide", platform)}
-          </MenuShortcut>
-        ) : null}
+        <MenuShortcut label={shortcuts?.actionLabel("hide")} />
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={restoreDefaults}>
@@ -125,10 +111,11 @@ export function ToolWindowMenuContent({ id, ...contentProps }: Props) {
   );
 }
 
-function MenuShortcut({ children }: { children: React.ReactNode }) {
+function MenuShortcut({ label }: { label: string | undefined }) {
+  if (!label) return null;
   return (
     <kbd className="ml-auto pl-4 font-sans text-xs text-muted-foreground">
-      {children}
+      {label}
     </kbd>
   );
 }
