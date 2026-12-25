@@ -326,6 +326,7 @@ func TestAssets_AppSkillFrontmatterAndBody(t *testing.T) {
 		"AGENTRE_APP_ACCESS_KEY",
 		"X-Agentre-App-Access",
 		"timingSafeEqual",
+		"localStorage",
 		"agrctl send --agent",
 		"--wait",
 		"agrctl create app --dir",

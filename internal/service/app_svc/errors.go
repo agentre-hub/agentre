@@ -26,6 +26,7 @@ const (
 	ReasonAppFailed                = "app_failed"
 	ReasonAppUnsupportedKind       = "app_unsupported_kind"
 	ReasonDeviceOffline            = "app_device_offline"
+	ReasonAppCannotEmbed           = "app_cannot_embed"
 	ReasonWebAppTooLarge           = "web_app_too_large"
 	ReasonInvalidParams            = pluginrpc.ReasonInvalidParams
 	ReasonShareNotLoggedIn         = "share_not_logged_in"
@@ -45,6 +46,7 @@ var (
 	ErrAppNotFound              = pluginrpc.ErrAppNotFound
 	ErrAppNotRunning            = pluginrpc.ErrAppNotRunning
 	ErrDeviceOffline            = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonDeviceOffline, Message: "target device is offline"}
+	ErrAppCannotEmbed           = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonAppCannotEmbed, Message: "this computer cannot show the app inside the window"}
 	ErrWebAppTooLarge           = &pluginrpc.Error{Code: pluginrpc.ErrPayloadTooLarge.Code, Reason: ReasonWebAppTooLarge, Message: "web app html exceeds 1 MiB limit"}
 	ErrShareNotLoggedIn         = &pluginrpc.Error{Code: -32130, Reason: ReasonShareNotLoggedIn, Message: "login required to share apps"}
 	ErrShareDomainNotConfigured = &pluginrpc.Error{Code: -32131, Reason: ReasonShareDomainNotConfigured, Message: "server app share domain is not configured"}

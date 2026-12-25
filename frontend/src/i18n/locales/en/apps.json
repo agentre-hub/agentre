@@ -7,7 +7,8 @@
       "reload": "Reload view",
       "openInBrowser": "Open in browser",
       "retry": "Retry",
-      "invalidUrl": "The app returned an address that cannot be opened. Check the app configuration and try again."
+      "invalidUrl": "The app returned an address that cannot be opened. Check the app configuration and try again.",
+      "embedUnavailable": "This computer can't show the app inside the window."
     },
     "drafts": {
       "createWithAgent": "Help me build an app: ",

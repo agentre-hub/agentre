@@ -28,6 +28,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 const (
@@ -35,6 +36,9 @@ const (
 	AppsChangedEvent = "apps:changed"
 	// AppAgentAccessRequestEvent 是应用首次请求使用 agent 时触发授权弹窗的 Wails 事件名。
 	AppAgentAccessRequestEvent = "apps:agent-access-request"
+	// AppEntryOpenedEvent 在浏览器或内嵌框带着票据到达本机入口时推给前端，载荷是那次打开的 OpenID。
+	// 它只说明地址打得开，与应用自己加载得快慢无关。
+	AppEntryOpenedEvent = "apps:entry-opened"
 
 	// ShareUnavailable* 对应前端 AppShareUnavailableReason。
 	ShareUnavailableNotLoggedIn         = "not_logged_in"
@@ -177,11 +181,23 @@ type InstallMarketAppInput struct {
 	Secrets           map[string]string  `json:"secrets,omitempty"`
 }
 
+// OpenApp 的用途：两种打开方式的会话不同，地址不能混用。
+const (
+	// OpenModeEmbed 放进界面里的内嵌框；这台电脑办不到时返回 ErrAppCannotEmbed。
+	OpenModeEmbed = "embed"
+	// OpenModeBrowser 交给系统浏览器。
+	OpenModeBrowser = "browser"
+	// OpenModeBrowserLoopback 同上，但用 127.0.0.1，并作废之前没用掉的票据：给显示「找不到服务器」的
+	// 浏览器再试一次。
+	OpenModeBrowserLoopback = "browser_loopback"
+)
+
 type OpenAppResult struct {
-	Kind      string `json:"kind"`
+	Kind string `json:"kind"`
+	// OpenID 标识这一次打开，对应 AppEntryOpenedEvent。
+	OpenID    string `json:"openId,omitempty"`
 	URL       string `json:"url,omitempty"`
 	HTML      string `json:"html,omitempty"`
-	LocalPort int    `json:"localPort,omitempty"`
 	MappingID int64  `json:"mappingId,omitempty"`
 	Path      string `json:"path,omitempty"`
 	IsRemote  bool   `json:"isRemote,omitempty"`
@@ -246,8 +262,34 @@ type EventPublisher interface {
 	Publish(ev pluginevents.Event)
 }
 
-// RemoteForwardOpener 在桌面端为远端设备的应用映射打开本机转发监听，返回 http://127.0.0.1:<port>。
-type RemoteForwardOpener func(ctx context.Context, deviceFingerprint string, remoteDeviceID int64, mappingID int64) (string, error)
+// AppForward 指名要在这台电脑上开入口的程序应用。
+type AppForward struct {
+	AppID             string
+	DeviceFingerprint string
+	// Local 表示应用就在这台电脑上。
+	Local bool
+	// RemoteDeviceID 是配对设备的编号，0 表示那台设备只能经账号中继到达。
+	RemoteDeviceID int64
+	MappingID      int64
+	Path           string
+	// Embedded 与 Loopback 见 OpenMode*。
+	Embedded bool
+	Loopback bool
+	// SameProcess 报告应用是不是还在打开时的那个进程里；远端应用不知道，为 nil。
+	SameProcess func() bool
+}
+
+// AppEntry 是开出来的入口：带一次性票据的地址，与标识这次打开的 OpenID。
+type AppEntry struct {
+	URL    string
+	OpenID string
+}
+
+// AppForwarder 管理应用在这台电脑上的入口。CloseApp 关掉入口并让已有的会话失效，没开过就什么也不做。
+type AppForwarder interface {
+	OpenApp(ctx context.Context, forward AppForward) (AppEntry, error)
+	CloseApp(deviceFingerprint, appID string)
+}
 
 // Deps 注入构造 Service 所需的全部端口与运行参数。
 type Deps struct {
@@ -269,10 +311,10 @@ type Deps struct {
 	Events         EventPublisher
 	SyncNotify     SyncNotifier
 
-	RemoteForwardOpener RemoteForwardOpener
-	EmitChanged         func()
-	EmitAccessPrompt    func(AppAgentAccessPrompt)
-	OnFactsChanged      func()
+	Forwarder        AppForwarder
+	EmitChanged      func()
+	EmitAccessPrompt func(AppAgentAccessPrompt)
+	OnFactsChanged   func()
 
 	DataDir                string
 	AgrctlDir              string
@@ -293,7 +335,7 @@ type AppSvc interface {
 	Close(ctx context.Context) error
 	SetEmitter(emit func())
 	SetAccessPromptEmitter(emit func(AppAgentAccessPrompt))
-	SetRemoteForwardOpener(opener RemoteForwardOpener)
+	SetAppForwarder(forwarder AppForwarder)
 	SetEventPublisher(pub EventPublisher)
 	OnSyncApplied(ctx context.Context, kinds []string)
 
@@ -304,6 +346,8 @@ type AppSvc interface {
 	StoreKeysInUse(ctx context.Context) (map[string]struct{}, error)
 	// RunningApp 交出本机应用此刻的进程、端口与访问凭据，只供端口转发写入请求头；结果不能返回给前端。
 	RunningApp(appID string) (apphost.RunningApp, bool)
+	// ServeLocalForward 让 conn 能打开这台电脑上的端口转发映射。只能交给桌面端自己的应用入口。
+	ServeLocalForward(conn *protorpc.Conn)
 
 	// 专用身份宿主端口消费的方法。
 	GetAppGrant(appID string) (extidentity.AppGrant, bool)
@@ -332,7 +376,7 @@ type AppSvc interface {
 	GetAppLog(ctx context.Context, id, deviceFingerprint string) (string, error)
 	AnswerAgentAccess(ctx context.Context, id, deviceFingerprint string, allow bool, agentSyncIDs []string) (*AppView, error)
 	ListAppSessions(ctx context.Context, appID, deviceFingerprint string) ([]AppStartedSessionView, error)
-	OpenApp(ctx context.Context, id, deviceFingerprint string) (*OpenAppResult, error)
+	OpenApp(ctx context.Context, id, deviceFingerprint, mode string) (*OpenAppResult, error)
 
 	GetAppShare(ctx context.Context, id, deviceFingerprint string) (*AppShareView, error)
 	UpdateAppShare(ctx context.Context, id, deviceFingerprint string, input AppShareUpdateInput) (*AppShareView, error)

@@ -34,6 +34,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 const (
@@ -111,8 +112,9 @@ type Service struct {
 	emitAccessPrompt func(AppAgentAccessPrompt)
 	onFactsChanged   func()
 
-	openerMu            sync.RWMutex
-	remoteForwardOpener RemoteForwardOpener
+	forwarderMu  sync.RWMutex
+	forwarder    AppForwarder
+	localForward *portforward.Handlers
 
 	eventsMu sync.RWMutex
 	events   EventPublisher
@@ -205,7 +207,7 @@ func New(ctx context.Context, deps Deps) (*Service, error) {
 		emitChanged:            deps.EmitChanged,
 		emitAccessPrompt:       deps.EmitAccessPrompt,
 		onFactsChanged:         deps.OnFactsChanged,
-		remoteForwardOpener:    deps.RemoteForwardOpener,
+		forwarder:              deps.Forwarder,
 		events:                 deps.Events,
 		hostname:               hostnameFn,
 		now:                    nowFn,
@@ -227,6 +229,9 @@ func New(ctx context.Context, deps Deps) (*Service, error) {
 	var mapper apphost.Mapper
 	if deps.PortForwards != nil {
 		mapper = portforward.NewAppMapper(deps.PortForwards)
+		s.localForward = portforward.NewHandlers(portforward.Options{
+			Repo: deps.PortForwards, Dial: portforward.DialTarget, Apps: s.RunningApp,
+		})
 	}
 
 	mgrAppsDir := ""
@@ -318,10 +323,27 @@ func (s *Service) SetAccessPromptEmitter(emit func(AppAgentAccessPrompt)) {
 	s.emitMu.Unlock()
 }
 
-func (s *Service) SetRemoteForwardOpener(opener RemoteForwardOpener) {
-	s.openerMu.Lock()
-	s.remoteForwardOpener = opener
-	s.openerMu.Unlock()
+func (s *Service) SetAppForwarder(forwarder AppForwarder) {
+	s.forwarderMu.Lock()
+	s.forwarder = forwarder
+	s.forwarderMu.Unlock()
+}
+
+func (s *Service) appForwarder() AppForwarder {
+	s.forwarderMu.RLock()
+	defer s.forwarderMu.RUnlock()
+	return s.forwarder
+}
+
+func (s *Service) closeAppForward(deviceFingerprint, appID string) {
+	if forwarder := s.appForwarder(); forwarder != nil {
+		forwarder.CloseApp(deviceFingerprint, appID)
+	}
+}
+
+// ServeLocalForward 见 AppSvc。本机应用与远端应用走同一份设备侧判定，凭据也由它写入。
+func (s *Service) ServeLocalForward(conn *protorpc.Conn) {
+	portforward.BindConn(conn, s.localForward, func(context.Context) error { return nil })
 }
 
 func (s *Service) SetEventPublisher(pub EventPublisher) {
@@ -362,7 +384,10 @@ func (s *Service) OnSyncApplied(_ context.Context, kinds []string) {
 	}
 }
 
-func (s *Service) onLocalAppChanged(_ apphost.App) {
+func (s *Service) onLocalAppChanged(app apphost.App) {
+	if app.State != apphost.StateRunning {
+		s.closeAppForward(s.localFingerprint(), app.ID)
+	}
 	s.notifyChanged()
 }
 

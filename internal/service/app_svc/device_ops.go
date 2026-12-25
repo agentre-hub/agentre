@@ -158,6 +158,9 @@ func (s *Service) ControlApp(ctx context.Context, id, deviceFingerprint, action 
 	if rerr != nil {
 		return nil, rerr
 	}
+	if act != apphost.ActionStart {
+		s.closeAppForward(targetFP, id)
+	}
 	s.invalidateRemoteAppsCache(targetFP)
 	s.notifyChanged()
 	v := s.remoteAppToView(updated, targetFP, s.deviceDisplayName(ctx, targetFP), true, s.isUnauthenticatedAgentred(ctx, targetFP))
@@ -190,6 +193,7 @@ func (s *Service) DeleteApp(ctx context.Context, id, deviceFingerprint string) e
 	if _, err := s.deviceClient.AppControl(ctx, targetFP, id, apphost.ActionDelete); err != nil {
 		return err
 	}
+	s.closeAppForward(targetFP, id)
 	s.invalidateRemoteAppsCache(targetFP)
 	s.deleteProgramAppShareBestEffort(id, targetFP)
 	s.notifyChanged()
@@ -377,10 +381,9 @@ func (s *Service) openAppMapping(ctx context.Context, appID, targetFP string) (a
 	return s.deviceClient.AppOpen(ctx, targetFP, appID)
 }
 
-// OpenApp 打开网页应用或程序应用：
-// 本机程序应用返回 http://127.0.0.1:<port><entry>；
-// 远端程序应用先经 APP_OPEN 获取目标设备端口转发映射，再走桌面端既有端口转发打开路径。
-func (s *Service) OpenApp(ctx context.Context, id, deviceFingerprint string) (*OpenAppResult, error) {
+// OpenApp 打开网页应用或程序应用。程序应用不论在哪台设备上，都返回这台电脑上的应用入口：地址里带
+// 一次性票据，要再打开就再调用一次。
+func (s *Service) OpenApp(ctx context.Context, id, deviceFingerprint, mode string) (*OpenAppResult, error) {
 	isWeb, targetFP, err := s.resolveAppTargetDevice(ctx, id, deviceFingerprint)
 	if err != nil {
 		return nil, err
@@ -399,52 +402,65 @@ func (s *Service) OpenApp(ctx context.Context, id, deviceFingerprint string) (*O
 		}, nil
 	}
 
+	switch mode {
+	case OpenModeEmbed, OpenModeBrowser, OpenModeBrowserLoopback:
+	default:
+		return nil, pluginrpc.ErrInvalidParams.WithMessage("unknown open mode")
+	}
 	info, err := s.openAppMapping(ctx, id, targetFP)
 	if err != nil {
 		return nil, err
 	}
-	entry := normalizeEntryPath(info.Path)
-	if s.isLocalDevice(targetFP) {
-		return &OpenAppResult{
-			Kind:      syncwire.AppKindProgram,
-			URL:       fmt.Sprintf("http://127.0.0.1:%d%s", info.LocalPort, entry),
-			LocalPort: info.LocalPort,
-			MappingID: info.MappingID,
-			Path:      entry,
-			IsRemote:  false,
-		}, nil
+	forwarder := s.appForwarder()
+	if forwarder == nil {
+		return nil, pluginrpc.ErrInvalidParams.WithMessage("app forwarder not configured")
 	}
-
-	s.openerMu.RLock()
-	opener := s.remoteForwardOpener
-	s.openerMu.RUnlock()
-	if opener == nil {
-		return nil, pluginrpc.ErrInvalidParams.WithMessage("remote port forward opener not configured")
+	forward := AppForward{
+		AppID: strings.TrimSpace(id), DeviceFingerprint: targetFP, Local: s.isLocalDevice(targetFP),
+		MappingID: info.MappingID, Path: normalizeEntryPath(info.Path),
+		Embedded: mode == OpenModeEmbed, Loopback: mode == OpenModeBrowserLoopback,
 	}
-
-	var remoteDevID int64
-	if s.remoteDevices != nil {
-		if devs, lerr := s.remoteDevices.List(ctx); lerr == nil {
-			for _, d := range devs {
-				if d != nil && !d.LeftAccount && string(d.DaemonFingerprint) == targetFP {
-					remoteDevID = d.ID
-					break
-				}
-			}
+	if forward.Local {
+		opened, ok := s.RunningApp(forward.AppID)
+		if !ok {
+			return nil, ErrAppNotRunning
 		}
+		forward.SameProcess = func() bool {
+			now, ok := s.RunningApp(forward.AppID)
+			return ok && now == opened
+		}
+	} else {
+		forward.RemoteDeviceID = s.pairedDeviceID(ctx, targetFP)
 	}
-	baseURL, oerr := opener(ctx, targetFP, remoteDevID, info.MappingID)
-	if oerr != nil {
-		return nil, oerr
+	entry, err := forwarder.OpenApp(ctx, forward)
+	if err != nil {
+		return nil, err
 	}
 	return &OpenAppResult{
 		Kind:      syncwire.AppKindProgram,
-		URL:       strings.TrimRight(baseURL, "/") + entry,
-		LocalPort: info.LocalPort,
+		OpenID:    entry.OpenID,
+		URL:       entry.URL,
 		MappingID: info.MappingID,
-		Path:      entry,
-		IsRemote:  true,
+		Path:      forward.Path,
+		IsRemote:  !forward.Local,
 	}, nil
+}
+
+// pairedDeviceID 返回配对设备的编号，没有配对时返回 0。
+func (s *Service) pairedDeviceID(ctx context.Context, fingerprint string) int64 {
+	if s.remoteDevices == nil {
+		return 0
+	}
+	devices, err := s.remoteDevices.List(ctx)
+	if err != nil {
+		return 0
+	}
+	for _, d := range devices {
+		if d != nil && !d.LeftAccount && string(d.DaemonFingerprint) == fingerprint {
+			return d.ID
+		}
+	}
+	return 0
 }
 
 func normalizeEntryPath(p string) string {

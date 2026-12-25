@@ -10,6 +10,7 @@ description: "Build a small program or web page that keeps running on the user's
    - **程序应用**（需要后台运行、访问本机资源或调用 agent）：设 `"kind": "program"` 与 `"run": ["..."]`（可选 `entry`、`autostart`、`config`、`usesAgents`、`visitorAware`），并自带网页服务。
      - 监听环境变量 `HOST` 与 `PORT`，启动后须在 30 秒内响应网页请求，否则视为启动失败。
      - 持久化状态写到 Agentre 通过环境变量 `AGENTRE_APP_DATA` 分配的独立数据目录（不要写死用户主目录）。
+     - 在 Agentre 窗口里打开时每次都换一个网页来源，Cookie、`localStorage` 等浏览器存储不会保留：要留下的数据存到上面的数据目录。
      - 需要配置项或密钥时在 `app.json` 的 `config` 里声明，运行时以同名环境变量传入。
      - 需要后台调用 agent 时在 `app.json` 设 `"usesAgents": true`，程序里直接运行 `agrctl send --agent <agent> --wait <内容>`（首次使用会请求用户授权）。
      - 可选：只接受经 Agentre 打开的请求。每次启动 Agentre 都用环境变量 `AGENTRE_APP_ACCESS_KEY` 给一份新凭据，并在转发给应用的请求头 `X-Agentre-App-Access` 里带上它；程序对每个请求（含 WebSocket 升级）用常数时间比较，不符就回 403。这样本机其他程序直接访问端口也会被拒。能操作设备或看到隐私内容的应用应当校验；不要打印凭据，也不要在响应里回显请求头。

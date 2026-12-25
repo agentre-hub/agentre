@@ -13,6 +13,7 @@ const APP_NAME = "E2E Agent App";
 test.describe.serial("program app using agent", () => {
   test("Given a local program app that requests agent access, when registered, started, opened and approved, then the app receives the fake runtime reply and the session is listed under the app", async ({
     page,
+    request,
   }) => {
     const agentID = seededLocalAgentID();
     const agentName = seededLocalAgentName();
@@ -48,6 +49,30 @@ test.describe.serial("program app using agent", () => {
     // 3. 打开「界面」(App) 页签里的内嵌 iframe，向 agent 发起请求。
     const appFrame = page.frameLocator(`iframe[title="${APP_NAME}"]`);
     await expect(appFrame.locator("#app-title")).toHaveText(APP_NAME, { timeout: 20_000 });
+
+    // 内嵌框走本机入口：交给它的地址只能用一次；没有会话的请求一律 403，会话主机名贴到标签页也一样。
+    const ticketURL = new URL(
+      (await page.locator(`iframe[title="${APP_NAME}"]`).getAttribute("src")) ?? "",
+    );
+    const sessionURL = new URL(
+      await appFrame.locator("#app-title").evaluate(() => window.location.href),
+    );
+    expect(ticketURL.searchParams.get("ticket")).toBeTruthy();
+    expect(sessionURL.hostname).toMatch(/^[0-9a-f]{40}\.localhost$/);
+    expect(sessionURL.search).toBe("");
+    // Node 不一定解析得了 *.localhost：直接连环回地址，主机名放进 Host。
+    const statusOf = async (host: string, path: string) =>
+      (
+        await request.get(`http://127.0.0.1:${ticketURL.port}${path}`, { headers: { Host: host } })
+      ).status();
+    expect(await statusOf(ticketURL.host, ticketURL.pathname + ticketURL.search)).toBe(403);
+    expect(await statusOf(ticketURL.host, "/")).toBe(403);
+    expect(await statusOf(`127.0.0.1:${ticketURL.port}`, "/")).toBe(403);
+    expect(await statusOf(sessionURL.host, "/")).toBe(403);
+    const tab = await page.context().newPage();
+    expect((await tab.goto(sessionURL.href))?.status()).toBe(403);
+    await tab.close();
+
     await appFrame.locator("#agent-id").fill(String(agentID));
     await appFrame.locator("#agent-prompt").fill(appPrompt);
     await appFrame.locator("#ask-agent-btn").click();
@@ -80,5 +105,9 @@ test.describe.serial("program app using agent", () => {
     await expect(page.getByText("Stopped", { exact: true }).first()).toBeVisible({
       timeout: 20_000,
     });
+    // 停止后入口一起关掉。
+    await expect
+      .poll(() => statusOf(sessionURL.host, "/").catch(() => "closed"), { timeout: 10_000 })
+      .toBe("closed");
   });
 });

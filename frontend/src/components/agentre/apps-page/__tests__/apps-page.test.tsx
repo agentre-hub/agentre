@@ -121,7 +121,6 @@ beforeEach(() => {
   wailsMocks.OpenApp.mockResolvedValue({
     kind: "program",
     url: "http://127.0.0.1:44210/",
-    localPort: 44210,
   });
   wailsMocks.GetAppShare.mockResolvedValue({
     enabled: false,
@@ -329,6 +328,7 @@ describe("AppsPage", () => {
     expect(wailsMocks.OpenApp).toHaveBeenCalledWith(
       "prog-dash",
       "sha256:dev-remote",
+      "embed",
     );
     unmount();
 
@@ -341,6 +341,7 @@ describe("AppsPage", () => {
     expect(wailsMocks.OpenApp).toHaveBeenCalledWith(
       "prog-dash",
       "sha256:dev-1",
+      "embed",
     );
     unmount2();
 
@@ -351,6 +352,7 @@ describe("AppsPage", () => {
     expect(wailsMocks.OpenApp).toHaveBeenCalledWith(
       "remote-only",
       "sha256:dev-remote",
+      "embed",
     );
   });
 });

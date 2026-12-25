@@ -433,6 +433,14 @@ func newTestAppService(t *testing.T, deps app_svc.Deps) *app_svc.Service {
 	return svc
 }
 
+// appOwnURL 是应用自己监听的地址,只用来证明进程活着。
+func appOwnURL(t *testing.T, svc *app_svc.Service, id string) string {
+	t.Helper()
+	running, ok := svc.RunningApp(id)
+	require.True(t, ok)
+	return fmt.Sprintf("http://127.0.0.1:%d/", running.Port)
+}
+
 // ── 真实子进程测试辅助（通过 TestHelperAppProcess 充当轻量 HTTP 应用） ────
 
 func TestHelperAppProcess(t *testing.T) {
@@ -596,10 +604,7 @@ func TestProgramApp_RealChildProcessAutostartAndCleanShutdown(t *testing.T) {
 	assert.Equal(t, "running", installed.State)
 	assert.Equal(t, "workstation", installed.DeviceName)
 
-	openRes, err := svc1.OpenApp(ctx, "live-tool", "")
-	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(openRes.URL, "http://127.0.0.1:"))
-	resp, err := http.Get(openRes.URL)
+	resp, err := http.Get(appOwnURL(t, svc1, "live-tool"))
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -720,7 +725,7 @@ func TestAggregatedListAndRemoteOperations(t *testing.T) {
 	}
 	dialer := newInProcAppDialer(t, "sha256:remote-online", remoteHandlers)
 
-	var openedMappingID int64
+	forwarder := &fakeForwarder{}
 	svc := newTestAppService(t, app_svc.Deps{
 		Dialer: dialer,
 		RemoteDevices: stubRemoteDevices{
@@ -761,12 +766,7 @@ func TestAggregatedListAndRemoteOperations(t *testing.T) {
 				},
 			},
 		},
-		RemoteForwardOpener: func(_ context.Context, fp string, remoteDevID int64, mappingID int64) (string, error) {
-			openedMappingID = mappingID
-			assert.Equal(t, "sha256:remote-online", fp)
-			assert.Equal(t, int64(7), remoteDevID)
-			return "http://127.0.0.1:54321", nil
-		},
+		Forwarder: forwarder,
 	})
 
 	// 聚合列表含在线远端应用（在线态来自账号设备清单）与离线设备应用。
@@ -785,15 +785,22 @@ func TestAggregatedListAndRemoteOperations(t *testing.T) {
 	assert.False(t, offlineApp.DeviceOnline, "离线设备的应用仍应列出并标为离线")
 
 	// 打开远端应用：调 APP_OPEN 取映射号，再走桌面端既有端口转发打开路径。
-	opened, err := svc.OpenApp(ctx, "remote-board", "sha256:remote-online")
+	opened, err := svc.OpenApp(ctx, "remote-board", "sha256:remote-online", app_svc.OpenModeEmbed)
 	require.NoError(t, err)
-	assert.Greater(t, openedMappingID, int64(0))
-	assert.Equal(t, "http://127.0.0.1:54321/", opened.URL)
+	assert.Equal(t, "http://app-x.localhost:20001/__agentre/open?ticket=t", opened.URL)
+	require.Len(t, forwarder.opened, 1)
+	assert.Greater(t, forwarder.opened[0].MappingID, int64(0))
+	assert.Equal(t, app_svc.AppForward{
+		AppID: "remote-board", DeviceFingerprint: "sha256:remote-online", RemoteDeviceID: 7,
+		MappingID: forwarder.opened[0].MappingID, Path: "/", Embedded: true,
+	}, forwarder.opened[0])
+	forwarder.takeClosed()
 
 	// 远端控制（停止再启动）与日志读取。
 	stopped, err := svc.ControlApp(ctx, "remote-board", "sha256:remote-online", "stop")
 	require.NoError(t, err)
 	assert.Equal(t, "stopped", stopped.State)
+	assert.Equal(t, []string{"sha256:remote-online/remote-board"}, forwarder.takeClosed(), "停掉远端应用要关掉它在本机的入口")
 
 	_, err = svc.GetAppLog(ctx, "remote-board", "sha256:remote-online")
 	require.NoError(t, err)
@@ -1008,8 +1015,7 @@ func TestUpgradeApp_KeepsOldVersionRunningWhenDownloadFailsAndUpgradesOnSuccess(
 	})
 	require.NoError(t, err)
 
-	open1, err := svc.OpenApp(ctx, "upg-app", "")
-	require.NoError(t, err)
+	v1URL := appOwnURL(t, svc, "upg-app")
 
 	// 新版下载失败时，旧版本仍保持 running 并继续响应。
 	_, err = svc.UpgradeApp(ctx, "upg-app", pluginstore.Source{
@@ -1020,7 +1026,7 @@ func TestUpgradeApp_KeepsOldVersionRunningWhenDownloadFailsAndUpgradesOnSuccess(
 	})
 	require.Error(t, err)
 
-	resp, err := http.Get(open1.URL)
+	resp, err := http.Get(v1URL) //nolint:gosec // G107: 测试自有本机端口
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "新版下载失败期间旧版本必须保持运行")

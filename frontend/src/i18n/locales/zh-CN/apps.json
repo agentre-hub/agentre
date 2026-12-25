@@ -7,7 +7,8 @@
       "reload": "重新加载界面",
       "openInBrowser": "在浏览器中打开",
       "retry": "重试",
-      "invalidUrl": "应用返回的地址无法打开，请检查应用配置后重试。"
+      "invalidUrl": "应用返回的地址无法打开，请检查应用配置后重试。",
+      "embedUnavailable": "这台电脑没法在窗口里显示这个应用。"
     },
     "drafts": {
       "createWithAgent": "帮我做一个应用：",
