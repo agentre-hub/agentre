@@ -67,7 +67,7 @@ func DurableUserMessage(ev agentruntime.Event) (agentruntime.ConsumedSteer, bool
 	switch v := ev.(type) {
 	case agentruntime.UserMessageEvent:
 		return agentruntime.ConsumedSteer{
-			Text: v.Text, SourcePeer: v.SourceDevice, SourceName: v.SourceDeviceName, CardAnswer: v.CardAnswer, Note: v.Note,
+			Text: v.Text, SourcePeer: v.SourceDevice, SourceName: v.SourceDeviceName, SurfaceReplies: v.SurfaceReplies, Note: v.Note,
 		}, true
 	case agentruntime.ImageBlockEvent:
 		if v.StartsMessage {

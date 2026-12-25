@@ -10,9 +10,9 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // 插件服务层稳定机器可读错误原因码，供桌面端界面映射本地化文案。
@@ -37,7 +37,25 @@ const (
 	ReasonSourceDirNotFound       = "plugin_source_dir_not_found"
 	ReasonSourceManifestMissing   = "plugin_source_manifest_missing"
 	ReasonSourceInvalid           = "plugin_source_invalid"
+
+	// 登录账号后经 server 管理带界面插件时的原因。
+	ReasonAccountServerUnreachable = "account_server_unreachable"
+	ReasonAccountVersionMismatch   = "account_version_mismatch"
+	ReasonAccountChanged           = "account_changed"
+	ReasonServerSourceRefused      = "plugin_source_refused"
+	ReasonServerSourceUnavailable  = "plugin_source_unavailable"
+	ReasonServerSourceTooLarge     = "plugin_source_too_large"
+	ReasonPluginPreviewStale       = "plugin_preview_stale"
+	ReasonPluginStorageFull        = "plugin_storage_full"
+	// ReasonAccountRefused server 以本版本不认识的业务码拒绝。
+	ReasonAccountRefused = "plugin_account_refused"
 )
+
+// installRefusals 是 server 装不了一个插件、重发同一个请求也不会好的原因。
+var installRefusals = []string{
+	ReasonServerSourceRefused, ReasonServerSourceUnavailable, ReasonServerSourceTooLarge,
+	ReasonCatalogChecksumMismatch, pluginrpc.ReasonAppInvalidManifest, ReasonPluginPreviewStale, ReasonPluginStorageFull,
+}
 
 var (
 	ErrPluginNotFound          = pluginrpc.ErrPluginNotFound
@@ -50,6 +68,21 @@ var (
 	ErrSourceManifestMissing   = &pluginrpc.Error{Code: -32116, Reason: ReasonSourceManifestMissing, Message: "source does not contain plugin.json"}
 	ErrSourceInvalid           = &pluginrpc.Error{Code: -32117, Reason: ReasonSourceInvalid, Message: "source url or path is invalid"}
 	ErrDeviceOffline           = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonPluginOffline, Message: "target device is offline"}
+
+	// ErrAccountServerUnreachable 账号 server 连不上：登录时带界面的插件要经它安装、更新和启用。
+	ErrAccountServerUnreachable = &pluginrpc.Error{Code: -32118, Reason: ReasonAccountServerUnreachable, Message: "account server is unreachable"}
+	// ErrAccountVersionMismatch 桌面端与 server 的同步契约版本不同，请求被拒。
+	ErrAccountVersionMismatch = &pluginrpc.Error{Code: -32119, Reason: ReasonAccountVersionMismatch, Message: "app and account server versions do not match"}
+	// ErrAccountChanged 操作期间登录状态变了，结果没有落到本机。
+	ErrAccountChanged = &pluginrpc.Error{Code: -32120, Reason: ReasonAccountChanged, Message: "the signed-in account changed"}
+	// ErrServerSourceRefused server 不接受这个来源地址：不是不含账号信息的公网 HTTPS。
+	ErrServerSourceRefused = &pluginrpc.Error{Code: -32121, Reason: ReasonServerSourceRefused, Message: "account server refuses this source address"}
+	// ErrServerSourceUnavailable server 取不到来源：连不上、要凭据或没有这个版本。
+	ErrServerSourceUnavailable = &pluginrpc.Error{Code: -32122, Reason: ReasonServerSourceUnavailable, Message: "account server cannot read this source"}
+	ErrServerSourceTooLarge    = &pluginrpc.Error{Code: -32123, Reason: ReasonServerSourceTooLarge, Message: "plugin source is too large"}
+	// ErrPluginPreviewStale 来源已经不是预览时的内容，什么都没有装。
+	ErrPluginPreviewStale = &pluginrpc.Error{Code: -32124, Reason: ReasonPluginPreviewStale, Message: "plugin source changed since the preview"}
+	ErrPluginStorageFull  = &pluginrpc.Error{Code: -32125, Reason: ReasonPluginStorageFull, Message: "account plugin UI storage is full"}
 )
 
 // UpdateConfirmRequiredError 在新版本扩大权限、工具、命令、域名或回调能力时返回，

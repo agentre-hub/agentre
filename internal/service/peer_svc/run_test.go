@@ -2,6 +2,7 @@ package peer_svc_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/cago-frame/agents/agent/blocks"
@@ -37,9 +38,12 @@ func TestPeerSvc_GivenIdleRemoteConversation_WhenRun_ThenFreshTurnLandsOnThatSam
 		Fingerprint:    "sha256:peer-desktop",
 		ConversationID: convID(7),
 		UserText:       "接着干",
+		SurfaceReplies: []agentruntime.SurfaceReply{pollReply},
 	})
 	require.NoError(t, err)
 
+	assert.Equal(t, []agentruntime.SurfaceReply{pollReply}, got.SurfaceReplies,
+		"对端据它判定那一段已经定格")
 	assert.Equal(t, convID(7), got.ConversationID,
 		"既有对话的身份必须原样过线 —— 铸个新号就是在对端另开一条会话")
 	assert.False(t, got.FreshSession,
@@ -50,6 +54,10 @@ func TestPeerSvc_GivenIdleRemoteConversation_WhenRun_ThenFreshTurnLandsOnThatSam
 	assert.Equal(t, devicefp.Initiator("sha256:test-peer"), source.Device,
 		"入站那一侧仍按连接认下的身份盖章")
 	assert.Equal(t, convID(7), ack.ConversationID)
+}
+
+var pollReply = agentruntime.SurfaceReply{
+	Message: 1, Surface: "tag:poll", Digest: "d1", Values: json.RawMessage(`{"cups":2}`), Text: "接着干",
 }
 
 // 空指纹 / 空对话号是调用方的 bug,不该变成一次拨号。

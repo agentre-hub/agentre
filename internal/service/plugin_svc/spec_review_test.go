@@ -78,7 +78,7 @@ func TestUpdatePlugin_IndexSourceUpdatesArchiveURLAndRemovesDisappearedTools(t *
 	dataDir := t.TempDir()
 	repo := newMemPluginRepo()
 	store := pluginstore.New(filepath.Join(dataDir, "plugins", "store"), pluginstore.WithHTTPClient(srv.Client()))
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  dataDir,
@@ -170,7 +170,7 @@ func TestUpdateFailure_KeepsOldVersionAndReportsFailureReason(t *testing.T) {
 	require.NoError(t, row.SetPlacement(plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}))
 	require.NoError(t, repo.Create(ctx, row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:        repo,
 		Keychain:       keychain.NewMemory(),
 		DataDir:        dataDir,
@@ -234,7 +234,7 @@ func TestFetchMissingGitRuntime_ReportsMissingRuntimeState(t *testing.T) {
 		filepath.Join(dataDir, "plugins", "store"),
 		pluginstore.WithGitBinary("definitely-nonexistent-git-binary-xyz"),
 	)
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:        repo,
 		Keychain:       keychain.NewMemory(),
 		DataDir:        dataDir,
@@ -340,7 +340,7 @@ func (r *memSourceRepo) Delete(_ context.Context, id int64) error {
 func TestAddSource_RejectsInvalidURLAndAcceptsGitOrHTTPSJSON(t *testing.T) {
 	ctx := context.Background()
 	sourcesRepo := newMemSourceRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  newMemPluginRepo(),
 		Sources:  sourcesRepo,
 		Keychain: keychain.NewMemory(),
@@ -415,7 +415,7 @@ func TestGetCatalog_ShowsExpiredCacheImmediatelyRefreshesInBackgroundAndPropagat
 		pluginstore.WithClock(clock),
 	)
 	changed := make(chan struct{}, 8)
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:           newMemPluginRepo(),
 		Keychain:          keychain.NewMemory(),
 		DataDir:           dataDir,

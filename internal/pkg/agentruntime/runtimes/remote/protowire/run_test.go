@@ -80,44 +80,50 @@ func TestRunParamsProtobufCarriesForkSession(t *testing.T) {
 	require.False(t, ordinary.GetForkSession(), "普通续轮不得带分叉标志")
 }
 
-// Given RuntimeRunRequest 带有 optional ui_enabled 与 origin，
+// Given RuntimeRunRequest 带有 origin，
 // When  翻上线再翻回来，
-// Then  缺席 / false / true 三态与 origin 字段均精确保留，不会把缺席与 false 混为一谈。
-func TestRunParamsProtobufCarriesUIEnabledAndOrigin(t *testing.T) {
-	disabled := false
-	enabled := true
-
-	pbOff, err := RunRequestToProto(wire.RunParams{
+// Then  origin 字段精确保留，缺席时为 nil。
+func TestRunParamsProtobufCarriesOrigin(t *testing.T) {
+	pbWithOrigin, err := RunRequestToProto(wire.RunParams{
 		ConversationID: convID(42),
-		UIEnabled:      &disabled,
 		Origin:         &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
 	})
 	require.NoError(t, err)
-	require.NotNil(t, pbOff.UiEnabled)
-	require.False(t, pbOff.GetUiEnabled())
-	require.Equal(t, &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, pbOff.GetOrigin())
+	require.Equal(t, &agentrewire.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, pbWithOrigin.GetOrigin())
 
-	gotOff, err := RunRequestFromProto(pbOff)
+	gotWithOrigin, err := RunRequestFromProto(pbWithOrigin)
 	require.NoError(t, err)
-	require.NotNil(t, gotOff.UIEnabled)
-	require.False(t, *gotOff.UIEnabled)
-	require.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, gotOff.Origin)
-
-	pbOn, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42), UIEnabled: &enabled})
-	require.NoError(t, err)
-	gotOn, err := RunRequestFromProto(pbOn)
-	require.NoError(t, err)
-	require.NotNil(t, gotOn.UIEnabled)
-	require.True(t, *gotOn.UIEnabled)
+	require.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, gotWithOrigin.Origin)
 
 	pbAbsent, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42)})
 	require.NoError(t, err)
-	require.Nil(t, pbAbsent.UiEnabled)
 	require.Nil(t, pbAbsent.GetOrigin())
 	gotAbsent, err := RunRequestFromProto(pbAbsent)
 	require.NoError(t, err)
-	require.Nil(t, gotAbsent.UIEnabled)
 	require.Nil(t, gotAbsent.Origin)
+}
+
+// Given 一条用户消息回答了两段由界面插件显示的内容（几条排队的回话合并而成），
+// When  作为一轮、作为被取走的插话各翻上线再翻回来，
+// Then  两份回话逐字段保留、次序不变。
+func TestSurfaceRepliesProtobufRoundTrip(t *testing.T) {
+	replies := []agentruntime.SurfaceReply{
+		{Message: 3, Surface: "tag:poll", Index: 1, Digest: "00aa", Values: json.RawMessage(`{"drink":"tea"}`), Text: "茶"},
+		{Surface: "fence:plot", Digest: "00bb", Text: "两杯"},
+	}
+
+	request, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42), SurfaceReplies: replies})
+	require.NoError(t, err)
+	run, err := RunRequestFromProto(request)
+	require.NoError(t, err)
+	require.Equal(t, replies, run.SurfaceReplies)
+
+	consumed := agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: "q1", Text: "茶", SurfaceReplies: replies[:1]}}}
+	encoded, err := MarshalEventNotification(convID(42), 0, consumed, false)
+	require.NoError(t, err)
+	notification, _, err := UnmarshalEventNotification(encoded)
+	require.NoError(t, err)
+	require.Equal(t, consumed, notification.Event)
 }
 
 // Given 桌面端解析出了这一轮的上下文窗口；When 翻上线再翻回来；Then 数字原样带到；没有解析出来时

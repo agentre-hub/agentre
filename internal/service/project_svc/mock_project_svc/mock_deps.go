@@ -149,17 +149,17 @@ func (m *MockUsagePort) EXPECT() *MockUsagePortMockRecorder {
 }
 
 // ReassignProject mocks base method.
-func (m *MockUsagePort) ReassignProject(ctx context.Context, fromProjectID, toProjectID int64) error {
+func (m *MockUsagePort) ReassignProject(ctx context.Context, fromProjectID, toProjectID int64, toSyncID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ReassignProject", ctx, fromProjectID, toProjectID)
+	ret := m.ctrl.Call(m, "ReassignProject", ctx, fromProjectID, toProjectID, toSyncID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // ReassignProject indicates an expected call of ReassignProject.
-func (mr *MockUsagePortMockRecorder) ReassignProject(ctx, fromProjectID, toProjectID any) *gomock.Call {
+func (mr *MockUsagePortMockRecorder) ReassignProject(ctx, fromProjectID, toProjectID, toSyncID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReassignProject", reflect.TypeOf((*MockUsagePort)(nil).ReassignProject), ctx, fromProjectID, toProjectID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReassignProject", reflect.TypeOf((*MockUsagePort)(nil).ReassignProject), ctx, fromProjectID, toProjectID, toSyncID)
 }
 
 // Reload mocks base method.

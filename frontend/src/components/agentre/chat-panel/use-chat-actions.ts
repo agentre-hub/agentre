@@ -55,7 +55,7 @@ import {
   copyTextWithToast,
   expectedSteerMode,
   recordRecentCombo,
-  type SendCardAnswerInput,
+  type SendSurfaceReplyInput,
   type SteerDeliveryMode,
 } from "@agentre-hub/agentre-ui";
 
@@ -146,8 +146,8 @@ type ChatActions = {
     message: ChatComposerSubmit,
     permissionModeOverride?: string,
   ) => Promise<void>;
-  /** 对话卡片按钮回话：空闲时发新轮，运行中排队，携带 CardAnswer；失败抛错供卡片恢复可操作态。 */
-  doSendCardAnswer: (input: SendCardAnswerInput) => Promise<void>;
+  /** 界面插件发出一条用户消息：空闲时开新一轮，运行中排队；没有发出去就 reject。 */
+  doSendSurfaceReply: (input: SendSurfaceReplyInput) => Promise<void>;
   doStop: (sid: number) => Promise<void>;
   /** 当前会话已点停止、这一轮还没结束。提交位与顶带的停止键共用这一份。 */
   stopping: boolean;
@@ -807,25 +807,22 @@ function useChatActions({
   }
 
   /**
-   * 对话卡片按钮提交：把可读正文与结构化 CardAnswer 发回当前会话。
-   * 运行中按既有规则排队，遇到无活跃轮自动回落到直接发送；任何失败必须向调用方 reject
-   * （卡片据此恢复可操作态），且不动输入框里用户可能正在编辑的草稿。
+   * 界面插件发出的用户消息。运行中按既有规则排队，那一轮刚好结束就直接开新一轮；任何失败都
+   * 要向调用方 reject（页面据此恢复可操作态），且不动输入框里用户可能正在编辑的草稿。
    */
-  async function doSendCardAnswer(input: SendCardAnswerInput): Promise<void> {
-    const targetSessionId = input.sessionId ?? sessionId;
-    const agentId = session?.agentId ?? newSessionAgent?.id ?? 0;
-    const text = input.text.trim();
+  async function doSendSurfaceReply({
+    sessionId: targetSessionId,
+    reply,
+  }: SendSurfaceReplyInput): Promise<void> {
+    const agentId = session?.agentId ?? 0;
+    const { text } = reply;
     if (!targetSessionId || !agentId || !text) {
       throw new Error(t("common.operationFailed"));
     }
-
-    const cardAnswer = {
-      digest: input.digest,
-      index: input.index,
-      action: input.action,
-      ...(input.buttonText ? { buttonText: input.buttonText } : {}),
-      valuesJson: input.values as unknown as number[],
-    };
+    // 绑定把 values 的类型写成 number[]，实际收发的是 JSON 对象本身。
+    const surfaceReplies = [
+      { ...reply, values: reply.values as unknown as number[] },
+    ];
 
     const sendDirect = async () => {
       followTranscriptBottom();
@@ -838,18 +835,12 @@ function useChatActions({
             text,
             projectId: 0,
             permissionMode: isModeSwitchable ? permissionModeValue : "",
-            cardAnswer,
+            surfaceReplies,
           }),
         );
         setMessages((prev) =>
           mergeTurnRows(prev, [
-            optimisticUser(
-              resp.userMessageId,
-              resp.sessionId,
-              text,
-              [],
-              cardAnswer,
-            ),
+            optimisticUser(resp.userMessageId, resp.sessionId, text, [], reply),
             optimisticAssistantPlaceholder(
               resp.assistantMessageId,
               resp.sessionId,
@@ -868,19 +859,20 @@ function useChatActions({
       }
     };
 
-    if (streaming && targetSessionId > 0) {
+    if (streaming) {
       if (!canSteer) {
-        setNotice({
-          kind: "info",
-          text: t("chatPanel.errors.steerUnsupported"),
-        });
         throw new Error(t("chatPanel.errors.steerUnsupported"));
       }
-      // 没送进去就抛错让卡片恢复，不把它的文字留在「未送达」里。
+      // 没送进去就抛错让页面恢复，不把它的文字留在「未送达」里。
       const delivered = await submitSteer(
         targetSessionId,
-        steerPorts(targetSessionId, { text, cardAnswer }),
-        { text, images: [], mode: expectedSteerMode(delivery, { text }) },
+        steerPorts(targetSessionId, { text, surfaceReplies }),
+        {
+          text,
+          images: [],
+          mode: expectedSteerMode(delivery, { text }),
+          surfaceReply: reply,
+        },
         { keepUndelivered: false },
       );
       if (delivered) return;
@@ -891,7 +883,7 @@ function useChatActions({
 
   return {
     doSend,
-    doSendCardAnswer,
+    doSendSurfaceReply,
     doStop,
     stopping,
     doCancelQueued,

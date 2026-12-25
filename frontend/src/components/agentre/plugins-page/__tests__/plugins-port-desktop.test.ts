@@ -10,6 +10,7 @@ const appMocks = vi.hoisted(() => ({
   InstallFromMarket: vi.fn(),
   UpdatePlugin: vi.fn(),
   UninstallPlugin: vi.fn(),
+  RetryPluginAccountInstall: vi.fn(),
   PatchPlugin: vi.fn(),
   SetPluginSecrets: vi.fn(),
   StartPluginOAuth: vi.fn(),
@@ -66,6 +67,8 @@ describe("createDesktopPluginsPort", () => {
         placement: { mode: "session" },
         toolModes: {},
         agentSyncIds: [],
+        autoGrant: true,
+        excludedAgentSyncIds: ["agent-2"],
         updateAvailable: {
           version: "1.1.0",
           commit: "abcdef1234567",
@@ -105,6 +108,8 @@ describe("createDesktopPluginsPort", () => {
     const list = await port.listPlugins();
 
     expect(list).toHaveLength(1);
+    expect(list[0].autoGrant).toBe(true);
+    expect(list[0].excludedAgentSyncIds).toEqual(["agent-2"]);
     const [mac, linux, nas] = list[0].devices;
     expect(mac.state).toBe("stopped");
     expect(mac.reasonCode).toBe("starting");
@@ -124,6 +129,35 @@ describe("createDesktopPluginsPort", () => {
       "tok-update-1",
     );
     expect(updated.version).toBe("1.1.0");
+  });
+
+  it("Given a plugin the account server refused, When retried, Then its reason arrives as a shared code and failures as port errors", async () => {
+    const port = createDesktopPluginsPort();
+    appMocks.RetryPluginAccountInstall.mockResolvedValueOnce({
+      syncId: "plg-quill",
+      key: "quill",
+      name: "Quill",
+      version: "1.0.0",
+      enabled: false,
+      localOnly: true,
+      deviceOnlyReason: "plugin_source_refused",
+      source: { type: "git", url: "https://git.example/quill" },
+      manifest: { displayName: "Quill" },
+    });
+
+    const view = await port.retryAccountInstall?.("plg-quill");
+
+    expect(appMocks.RetryPluginAccountInstall).toHaveBeenCalledWith(
+      "plg-quill",
+    );
+    expect(view?.deviceOnlyReason).toBe("source_refused");
+
+    appMocks.RetryPluginAccountInstall.mockRejectedValueOnce(
+      new Error("agentre-plugin:account_server_unreachable dial tcp"),
+    );
+    await expect(port.retryAccountInstall?.("plg-quill")).rejects.toMatchObject(
+      { code: "account_server_unreachable" },
+    );
   });
 
   it("Given StartPluginOAuth returns an http(s) authorizeUrl, When startOAuth runs, Then it opens the URL via BrowserOpenURL and ignores unsafe schemes", async () => {
@@ -233,5 +267,132 @@ describe("createDesktopPluginsPort", () => {
     });
     const catalog = await port.getCatalog({ refresh: true });
     expect(catalog.errorCode).toBe("checksum_mismatch");
+  });
+
+  it("Given UI manifest, skills, claim/action diff kinds, and who displays which content, When mapped through desktop port, Then all UI fields round-trip accurately", async () => {
+    const port = createDesktopPluginsPort();
+
+    appMocks.ListPlugins.mockResolvedValueOnce([
+      {
+        syncId: "plg-quill",
+        key: "quill-ui",
+        name: "Quill UI",
+        version: "1.0.0",
+        enabled: true,
+        source: { type: "git", official: true },
+        manifest: {
+          displayName: "Quill UI",
+          skills: ["draw-quill"],
+          ui: {
+            api: 1,
+            supported: true,
+            claims: [{ placement: "tag", name: "quill" }],
+            actions: ["message"],
+            domains: ["https://api.quill.example"],
+            unsupportedPlacements: ["sidebar"],
+          },
+        },
+        config: {},
+        placement: { mode: "session" },
+        toolModes: {},
+        agentSyncIds: [],
+        autoGrant: false,
+        excludedAgentSyncIds: [],
+        shownByOthers: [
+          {
+            syncId: "plg-dev",
+            name: "Quill Dev",
+            claims: [{ placement: "tag", name: "quill" }],
+            localOnly: true,
+          },
+        ],
+        updateAvailable: {
+          version: "2.0.0",
+          confirmToken: "tok-ui-2",
+          changes: [
+            { kind: "claim", action: "added", label: "fence:spark" },
+            { kind: "action", action: "added", label: "expand" },
+          ],
+          takeovers: [
+            {
+              syncId: "plg-spark",
+              name: "Spark Chart",
+              claims: [{ placement: "fence", name: "spark" }],
+            },
+          ],
+        },
+        devices: [],
+      },
+    ]);
+
+    const list = await port.listPlugins();
+    expect(list[0].manifest.skills).toEqual(["draw-quill"]);
+    expect(list[0].manifest.ui).toEqual({
+      api: 1,
+      supported: true,
+      claims: [{ placement: "tag", name: "quill" }],
+      actions: ["message"],
+      domains: ["https://api.quill.example"],
+      unsupportedPlacements: ["sidebar"],
+    });
+    expect(list[0].updateAvailable?.changes).toEqual([
+      { kind: "claim", action: "added", label: "fence:spark" },
+      { kind: "action", action: "added", label: "expand" },
+    ]);
+    expect(list[0].updateAvailable?.takeovers).toEqual([
+      {
+        syncId: "plg-spark",
+        name: "Spark Chart",
+        claims: [{ placement: "fence", name: "spark" }],
+      },
+    ]);
+    expect(list[0].shownByOthers).toEqual([
+      {
+        syncId: "plg-dev",
+        name: "Quill Dev",
+        claims: [{ placement: "tag", name: "quill" }],
+        localOnly: true,
+      },
+    ]);
+  });
+
+  it("Given content other plugins display now, When inspecting a source or reading the market, Then it arrives as takeovers", async () => {
+    const port = createDesktopPluginsPort();
+    const takeovers = [
+      {
+        syncId: "plg-spark",
+        name: "Spark Chart",
+        claims: [{ placement: "fence", name: "spark" }],
+      },
+    ];
+    appMocks.InspectPluginSource.mockResolvedValueOnce({
+      key: "spark-plus",
+      name: "Spark Plus",
+      version: "1.0.0",
+      source: { type: "git" },
+      takeovers,
+    });
+    appMocks.GetPluginCatalog.mockResolvedValueOnce({
+      items: [
+        {
+          id: "cat-spark-plus",
+          kind: "plugin",
+          key: "spark-plus",
+          name: "Spark Plus",
+          version: "1.0.0",
+          sourceSpec: { type: "git" },
+          takeovers,
+        },
+      ],
+    });
+
+    const preview = await port.inspectPluginSource?.({
+      type: "git",
+      url: "https://git.example/spark-plus",
+    });
+    const catalog = await port.getCatalog();
+
+    expect(preview?.takeovers).toEqual(takeovers);
+    expect(catalog.items[0].takeovers).toEqual(takeovers);
   });
 });

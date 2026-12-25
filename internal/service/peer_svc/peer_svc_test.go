@@ -252,10 +252,12 @@ func TestPeerSvc_GivenAttachedRemoteSession_WhenSteer_ThenMessageLandsOnPeer(t *
 
 	_, err := svc.Steer(context.Background(), peer_svc.SteerRequest{
 		Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), Text: "接着干",
+		SurfaceReplies: []agentruntime.SurfaceReply{pollReply},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, convID(7), got.ConversationID)
 	assert.Equal(t, "接着干", got.Text)
+	assert.Equal(t, []agentruntime.SurfaceReply{pollReply}, got.SurfaceReplies)
 }
 
 // Given another endpoint already answered the pending ask, when this desktop

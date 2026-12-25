@@ -26,7 +26,7 @@ func TestInspectPluginSource_GivenBrokenDirectory_ThenReasonSaysWhichPartIsWrong
 	plainFile := filepath.Join(root, "file.txt")
 	require.NoError(t, os.WriteFile(plainFile, []byte("x"), 0o600))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       newMemPluginRepo(),
 		Keychain:      keychain.NewMemory(),
 		DataDir:       t.TempDir(),
@@ -68,7 +68,7 @@ func TestInspectPluginSource_GivenBrokenGitSource_ThenReasonSaysWhichPartIsWrong
 	runGit(t, repoDir, "add", ".")
 	runGit(t, repoDir, "commit", "-m", "docs")
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       newMemPluginRepo(),
 		Keychain:      keychain.NewMemory(),
 		Store:         pluginstore.New(filepath.Join(dataDir, "store"), pluginstore.WithAllowFileGit(true)),

@@ -80,6 +80,9 @@ type MessageRepo interface {
 	// LatestBeforeSeq 取某会话里 seq < beforeSeq、角色为 role 的最后一条消息(连同全部
 	// 正文);没有 → (nil, nil)。重新生成找 user 锚点只要这一条,不必读回整条转录。
 	LatestBeforeSeq(ctx context.Context, sessionID int64, role string, beforeSeq int) (*transcript_entity.Message, error)
+	// FirstByRole 取某会话里角色为 role、seq 最小的第一条消息(连同全部正文);没有 → (nil, nil)。
+	// 用于在不加载整条转录的前提下读取会话首条用户消息的来源标记。
+	FirstByRole(ctx context.Context, sessionID int64, role string) (*transcript_entity.Message, error)
 	Update(ctx context.Context, m *transcript_entity.Message) error
 	// CheckpointBlocks 把消息推进到 m 的当前状态,正文按差分只写变化的块行。
 	// prevBlocksJSON 是上一次落库的那份正文(调用方在 SetBlocks 覆写前留下来的)。
@@ -383,6 +386,25 @@ func (r *messageRepo) LatestBeforeSeq(ctx context.Context, sessionID int64, role
 	err := db.Ctx(ctx).
 		Where("session_id = ? AND role = ? AND seq < ?", sessionID, role, beforeSeq).
 		Order("seq DESC").
+		Limit(1).
+		First(&m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := fillBlocks(ctx, []*transcript_entity.Message{&m}, nil); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+func (r *messageRepo) FirstByRole(ctx context.Context, sessionID int64, role string) (*transcript_entity.Message, error) {
+	var m transcript_entity.Message
+	err := db.Ctx(ctx).
+		Where("session_id = ? AND role = ?", sessionID, role).
+		Order("seq ASC").
 		Limit(1).
 		First(&m).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -352,6 +352,45 @@ describe("peer-session-store", () => {
     ).toMatchObject({ type: "text", text: "nine" });
   });
 
+  it("Given a message that answers a surface, When it starts a turn, Then the reply goes along; without one the field is left out", async () => {
+    (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      latestSeq: 0,
+    });
+    (PeerPull as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      notifications: [],
+      cursor: 0,
+      hasMore: false,
+    });
+    const store = usePeerSessionsStore.getState();
+    await store.attach({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      title: "t",
+      deviceName: "d",
+    });
+    const surfaceReplies = [
+      {
+        message: 0,
+        surface: "tag:quiz",
+        index: 0,
+        digest: "dig",
+        values: { tb: 8 },
+        text: "8 TB",
+      },
+    ];
+
+    await store.run("sha256:peer-desktop", conv(7), "8 TB", [], surfaceReplies);
+    await store.run("sha256:peer-desktop", conv(7), "plain");
+
+    expect(PeerRun).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ text: "8 TB", surfaceReplies }),
+    );
+    expect(
+      (PeerRun as unknown as ReturnType<typeof vi.fn>).mock.calls[1]?.[0],
+    ).not.toHaveProperty("surfaceReplies");
+  });
+
   // ── 空闲会话上也要发得出去 ────────────────────────────────────────────────
   //
   // steer 只能给**正在进行的轮次**插话:对端会话闲着的时候它必然失败

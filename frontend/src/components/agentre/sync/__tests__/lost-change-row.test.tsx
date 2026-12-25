@@ -194,12 +194,24 @@ describe("LostChangeRow 的对象类型", () => {
   });
 });
 
-it("没能同步的单价说得出是哪个模型或系列的单价，不露出内部的类型名", () => {
-  renderRow({
-    ...overwrittenRow("Work Mac mini"),
-    entityType: "model_price",
-    payloadJSON: JSON.stringify({ provider_key: "relay", name: "claude-*" }),
+describe("LostChangeRow 的对象名", () => {
+  it("把被账号里同标识的另一个插件换掉的那一份说成插件", () => {
+    renderRow({
+      ...overwrittenRow(""),
+      entityType: "plugin",
+      payloadJSON: JSON.stringify({ name: "Quill" }),
+    });
+
+    expect(screen.getByText("Plugin · Quill")).toBeInTheDocument();
   });
-  expect(screen.getByText("Model price · claude-*")).toBeInTheDocument();
-  expect(screen.queryByText(/model_price/)).not.toBeInTheDocument();
+
+  it("没能同步的单价说得出是哪个模型或系列的单价，不露出内部的类型名", () => {
+    renderRow({
+      ...overwrittenRow("Work Mac mini"),
+      entityType: "model_price",
+      payloadJSON: JSON.stringify({ provider_key: "relay", name: "claude-*" }),
+    });
+    expect(screen.getByText("Model price · claude-*")).toBeInTheDocument();
+    expect(screen.queryByText(/model_price/)).not.toBeInTheDocument();
+  });
 });

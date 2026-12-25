@@ -52,13 +52,13 @@ type SteerRequest struct {
 	// Text 只作文本索引。纯文字消息留空。
 	Blocks []blocks.ContentBlock
 	// Mode 空 = 引擎的默认方式，见 DeliveryProfile.Default。
-	Mode       DeliveryMode
-	CardAnswer *CardAnswer
+	Mode           DeliveryMode
+	SurfaceReplies []SurfaceReply
 }
 
 // Consumed 把这条消息写成送达后的样子。
 func (r SteerRequest) Consumed() ConsumedSteer {
-	return ConsumedSteer{QueuedID: r.QueuedID, Text: r.Text, Blocks: r.Blocks, CardAnswer: r.CardAnswer}
+	return ConsumedSteer{QueuedID: r.QueuedID, Text: r.Text, Blocks: r.Blocks, SurfaceReplies: r.SurfaceReplies}
 }
 
 // SteerReceipt 是引擎收下一条消息（或改了它的送达方式）之后的说法。

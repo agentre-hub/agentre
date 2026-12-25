@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
-	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/utils/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,38 +66,6 @@ func (r *recordingPluginEventSink) snapshot() []pluginevents.Event {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]pluginevents.Event(nil), r.events...)
-}
-
-// Given Agent.UIEnabled 分别为 true 与 false，
-// When chatSvc.buildRunRequest 组装本轮运行请求，
-// Then RunRequest.UIEnabled 与 Agent 配置一致。
-func TestBuildRunRequest_PropagatesAgentUIEnabled(t *testing.T) {
-	ctx := context.Background()
-	svc := &chatSvc{}
-	sess := &chat_entity.Session{
-		ID:                  77,
-		AgentID:             11,
-		ConversationID:      "conv-ui-77",
-		Title:               "画界面测试",
-		MemorySnapshotTaken: true,
-	}
-	be := &engine_profile_entity.Backend{
-		Type: string(engine_profile_entity.TypeCodex),
-	}
-	userMsg := &chat_entity.Message{SessionID: 77, Role: "user", BlocksJSON: `[{"type":"text","data":{"text":"hi"}}]`}
-	assistantMsg := &chat_entity.Message{SessionID: 77, Role: "assistant", BlocksJSON: `[]`}
-
-	for _, enabled := range []bool{true, false} {
-		member := &agent_entity.Agent{
-			ID:        11,
-			Name:      "Designer",
-			Status:    consts.ACTIVE,
-			UIEnabled: enabled,
-		}
-		req, err := svc.buildRunRequest(ctx, sess, member, be, nil, userMsg, assistantMsg, "", false, stubCapRuntime{})
-		require.NoError(t, err)
-		assert.Equal(t, enabled, req.UIEnabled)
-	}
 }
 
 // Given 应用或插件发起的用户消息带有 TurnOrigin，

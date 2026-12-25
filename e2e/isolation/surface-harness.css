@@ -1,0 +1,5 @@
+/* Expanding is a layout behaviour, so the harness needs the component's real utility classes. */
+@import "../../frontend/node_modules/tailwindcss/index.css" source(none);
+@import "../../frontend/packages/agentre-ui/styles/tokens.css";
+@source "../../frontend/packages/agentre-ui/src/surfaces/surface-frame.tsx";
+@source "../../frontend/packages/agentre-ui/src/ui/button.tsx";

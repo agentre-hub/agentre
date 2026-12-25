@@ -475,6 +475,7 @@ export {
   enqueueSettledSteer,
   enqueueSteer,
   expectedSteerMode,
+  landSteerReplies,
   markSteerChanging,
   markSteerNotCancellable,
   markSteerTaken,
@@ -482,6 +483,7 @@ export {
   settleSteerTurn,
   steerDeliveryTraits,
   steerDraft,
+  steerSurfaceReplies,
   toSteerReceipt,
   withdrawSteer,
 } from "./composer/steer-queue";
@@ -674,7 +676,6 @@ export type {
   PluginNameSource,
   ReadFileResult,
   ResolvedWorkspacePath,
-  SendCardAnswerInput,
   ToolApprovalDecision,
   TranscriptPorts,
 } from "./transcript/ports";
@@ -1272,8 +1273,11 @@ export type {
 export { PluginIcon as PluginAvatar } from "./plugins/plugin-icon";
 export type { PluginIconProps as PluginAvatarProps } from "./plugins/plugin-icon";
 export {
+  hasPluginGrantsTab,
   hasPluginLinkTab,
+  hasPluginToolsTab,
   isRemoteOnlyPlugin,
+  isUIOnlyPlugin,
   requiresDevicePlacement,
 } from "./plugins/types";
 export type {
@@ -1298,6 +1302,7 @@ export type {
   PluginInspectPreview,
   PluginInstallMarketInput,
   PluginLinkView,
+  PluginManifestUIView,
   PluginManifestView,
   PluginOAuthStartResult,
   PluginOriginView,
@@ -1306,8 +1311,10 @@ export type {
   PluginPlacementView,
   PluginServerSummary,
   PluginSourceType,
+  PluginTakeoverView,
   PluginToolMode,
   PluginToolView,
+  PluginUIClaimView,
   PluginUpdateAvailableView,
   PluginUpdateDiffChange,
   PluginView,
@@ -1321,27 +1328,81 @@ export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
 export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
 export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";
 
-// ── 对话卡片适配层（simple-intelligent-ui）──────────────────────────────
-export { CardMessage } from "./cards/card-message";
-export type { CardMessageProps } from "./cards/card-message";
-export {
-  buildCardAnswerIndex,
-  buildCardDraftKey,
-  cardAnswerKey,
-  cardStateFromAnswer,
-  collectAssistantCardCoords,
-  countReplyCards,
-  formatCardAnswerText,
-  parseCardAnswerValues,
-} from "./cards/frozen";
+// ── 界面插件：宿主实现 TranscriptPorts 的 surfaces 与 surfaceReplies，并在自己的虚拟列表里用
+// useKeepMountedRows ──
+export { SurfaceRegistry } from "./surfaces/registry";
 export type {
-  CardAnswerIndex,
-  MessageCardAnswers,
-  ResolvedCardAnswer,
-} from "./cards/frozen";
-export { renderCardIcon } from "./cards/icons";
-export { useCardMessages } from "./cards/messages";
-export type { TranscriptCardAnswer } from "./transcript/dto";
+  SurfaceClaim,
+  SurfacePlacement,
+  SurfacePluginEntry,
+  SurfacePluginInput,
+} from "./surfaces/registry";
+export { identifySurfaces, surfaceContentId } from "./surfaces/identity";
+export type { IdentifiedSegment, SurfaceIdentity } from "./surfaces/identity";
+export { useKeepMountedRows } from "./surfaces/keep-mounted";
+export { MAX_SURFACE_VALUES_BYTES, SURFACE_ACTIONS } from "./surfaces/protocol";
+export {
+  LOCAL_DRAFT_STORAGE_PREFIX,
+  MAX_LOCAL_DRAFTS,
+  createLocalDraftStore,
+} from "./surfaces/local-draft-store";
+export type {
+  LocalDraftStore,
+  LocalDraftStoreOptions,
+  SaveLocalDraftOptions,
+} from "./surfaces/local-draft-store";
+export {
+  SURFACE_DRAFT_PREFIX,
+  clearSurfaceDraftsByScope,
+  createSurfaceDraftsPort,
+  formatSurfaceDraftKey,
+  surfaceDraftScopePrefix,
+} from "./surfaces/surface-drafts";
+export type { CreateSurfaceDraftsPortOptions } from "./surfaces/surface-drafts";
+export {
+  isSurfaceAction,
+  normalizeSurfacePlugins,
+} from "./surfaces/normalize-plugin";
+export type {
+  NormalizeSurfacePluginOptions,
+  SurfacePluginRow,
+  SurfacePluginRowAsset,
+  SurfacePluginRowClaim,
+} from "./surfaces/normalize-plugin";
+export { createSurfaceRegistrySource } from "./surfaces/registry-source";
+export type {
+  CreateSurfaceRegistrySourceOptions,
+  DisposableSurfaceRegistrySource,
+} from "./surfaces/registry-source";
+export type {
+  OpenSurfaceCallInput,
+  SendSurfaceReplyInput,
+  SurfaceDraftsPort,
+  SurfacePlugin,
+  SurfaceRegistrySource,
+  SurfaceRepliesPort,
+  SurfacesPort,
+} from "./surfaces/port";
+export type { SurfaceReply } from "./surfaces/history";
+export { SURFACE_CALL_ERROR_KEYS } from "./surfaces/protocol";
+export {
+  SurfaceCallSendError,
+  createSurfaceCallErrors,
+  surfaceCallErrorKind,
+} from "./surfaces/call-errors";
+export type { SurfaceCallErrors } from "./surfaces/call-errors";
+export type {
+  SurfaceAction,
+  SurfaceCallEnd,
+  SurfaceCallErrorKind,
+  SurfaceCallMessage,
+  SurfaceRefusal,
+  SurfaceValues,
+} from "./surfaces/protocol";
+export type {
+  SurfaceCallHandle,
+  SurfaceCallLimits,
+} from "./surfaces/surface-frame";
 
 // 应用页共享视图：两端共用列表、三页签详情、agent 授权弹窗、分享窗口与目录登记/删除确认；
 // 宿主数据、页面内嵌/新标签页渲染及跨设备操作均经 AppsPort 与 renderApp 注入。

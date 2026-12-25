@@ -10,14 +10,14 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protocolversion"
 )
 
-// Given 运行中发消息的送达约定在 0.11.0 一次性上线，
+// Given 运行中发消息的送达约定，
 // When  读取 wire.proto 的 descriptor，
 // Then  送达方式、图片、改方式、回执、按会话的送达能力、已送达消息的图片与注记、自主轮回应的
 // 消息、被「立即」截断的一轮都有位置，且没有为此新增 RPC 方法。
 func TestSchema_GivenRunningMessageDelivery_ThenEveryFactHasAField(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.12.0", protocolversion.Protocol())
+	require.Equal(t, "0.13.0", protocolversion.Protocol())
 
 	want := map[protoreflect.Name][]protoreflect.Name{
 		"RuntimeCapabilitiesRequest":        {"conversation_id"},

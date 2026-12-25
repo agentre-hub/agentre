@@ -16,8 +16,6 @@ var (
 	skillMDSource string
 	//go:embed assets/plugin/skills/agrctl/references/commands.md
 	commandsMDSource string
-	//go:embed assets/plugin/skills/agentre-visualize/SKILL.md
-	visualizeSkillMDSource string
 	//go:embed assets/plugin/skills/agentre-app/SKILL.md
 	appSkillMDSource string
 )
@@ -33,26 +31,6 @@ func assetMarketplaceJSON() string { return marketplaceJSONSource }
 func assetSkillMD() string         { return skillMDSource }
 func assetCommandsMD() string      { return commandsMDSource }
 func assetAppSkillMD() string      { return appSkillMDSource }
-
-// 只在「技能目录全局可见」的 CLI 上才需要的段落，用这对标记围住。
-const (
-	outsideAgentreBegin = "<!-- outside-agentre:begin -->\n"
-	outsideAgentreEnd   = "<!-- outside-agentre:end -->\n"
-)
-
-// assetVisualizeSkillMD 返回画卡片技能的正文。agentreOnly 表示这份只有 Agentre 启动的会话看得到
-// （Claude Code 插件形态），此时去掉「先查标记」一段：那条命令在默认权限模式下要先审批。
-func assetVisualizeSkillMD(agentreOnly bool) string {
-	before, rest, found := strings.Cut(visualizeSkillMDSource, outsideAgentreBegin)
-	section, after, closed := strings.Cut(rest, outsideAgentreEnd)
-	if !found || !closed {
-		return visualizeSkillMDSource
-	}
-	if agentreOnly {
-		return before + after
-	}
-	return before + section + after
-}
 
 // render 把源文件里的占位符换成本机的真实值。
 func render(source, agrctlPath, version string) string {

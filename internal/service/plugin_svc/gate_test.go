@@ -22,6 +22,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
@@ -149,7 +151,20 @@ func startEchoMCPPluginServer(t *testing.T, delay time.Duration) string {
 	return ts.URL
 }
 
-func TestBuildTurnMCP_LoggedInVsUnloggedAgentredAndBootWaitSettled(t *testing.T) {
+// turnSpecs 取一轮会话的插件 MCP 服务；引擎支持 MCP，技能清单走系统提示。
+func turnSpecs(svc *plugin_svc.Service, a *agent_entity.Agent, sess *chat_entity.Session) []agentruntime.MCPServerSpec {
+	specs, _ := svc.BuildTurnPlugins(context.Background(), plugin_svc.TurnPluginInput{
+		Agent:   a,
+		Session: sess,
+		Capabilities: capability.Capabilities{Set: map[capability.Capability]bool{
+			capability.CapMCPTools:                 true,
+			capability.CapPluginSkillsSystemPrompt: true,
+		}},
+	})
+	return specs
+}
+
+func TestBuildTurnPlugins_LoggedInVsUnloggedAgentredAndBootWaitSettled(t *testing.T) {
 	ctx := context.Background()
 	mcpURL := startEchoMCPPluginServer(t, 120*time.Millisecond)
 
@@ -201,22 +216,22 @@ func TestBuildTurnMCP_LoggedInVsUnloggedAgentredAndBootWaitSettled(t *testing.T)
 	// 1. 没有授权插件的 agent 绝不能等待 WaitSettled。
 	agentWithoutPlugin := &agent_entity.Agent{ID: 11, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-no-plugin"}}
 	t0 := time.Now()
-	specsNone := svc.BuildTurnMCP(ctx, agentWithoutPlugin, noPluginSess.ID)
+	specsNone := turnSpecs(svc, agentWithoutPlugin, noPluginSess)
 	assert.Empty(t, specsNone)
 	assert.Less(t, time.Since(t0), 60*time.Millisecond, "无插件的 agent 不得被启动收敛拖延")
 
 	// 2. 已登录账号的 agentred 执行会话：桌面端不得重复注入。
 	agentWithPlugin := &agent_entity.Agent{ID: 10, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-with-plugin"}}
-	specsLoggedIn := svc.BuildTurnMCP(ctx, agentWithPlugin, loggedInRemoteSess.ID)
+	specsLoggedIn := turnSpecs(svc, agentWithPlugin, loggedInRemoteSess)
 	assert.Empty(t, specsLoggedIn, "已登录账号的 agentred 由其自身注入插件，桌面端不得重复注入")
 
 	// 3. 本机会话在启动后首轮：等待插件收敛完成（WaitSettled），首轮即可带上 plugin-echo。
-	specsLocal := svc.BuildTurnMCP(ctx, agentWithPlugin, localSess.ID)
+	specsLocal := turnSpecs(svc, agentWithPlugin, localSess)
 	require.Len(t, specsLocal, 1)
 	assert.Equal(t, "plugin-echo", specsLocal[0].Name)
 
 	// 4. 未登录账号的 agentred 执行会话：桌面端必须注入插件（供 MCP 反向隧道使用）。
-	specsLAN := svc.BuildTurnMCP(ctx, agentWithPlugin, unloggedRemoteSess.ID)
+	specsLAN := turnSpecs(svc, agentWithPlugin, unloggedRemoteSess)
 	require.Len(t, specsLAN, 1)
 	assert.Equal(t, "plugin-echo", specsLAN[0].Name)
 }
@@ -455,9 +470,9 @@ func TestReasonCodeForStatus_AlwaysProvidesStableReasonCode(t *testing.T) {
 }
 
 // Given 同一会话在重启前的转录中已经落过某插件的 plugin_notice，
-// When 桌面端重启后新建空白 plugin_svc 并对该会话再次调用 BuildTurnMCP，
+// When 桌面端重启后新建空白 plugin_svc 并对该会话再次调用 BuildTurnPlugins，
 // Then 已提示过的插件不再重复提示，同一会话里未提示过的另一插件与另一会话照常提示一次。
-func TestBuildTurnMCP_PluginNoticeEmittedOnceAcrossTurnsAndRestarts(t *testing.T) {
+func TestBuildTurnPlugins_PluginNoticeEmittedOnceAcrossTurnsAndRestarts(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemPluginRepo()
 
@@ -492,10 +507,9 @@ func TestBuildTurnMCP_PluginNoticeEmittedOnceAcrossTurnsAndRestarts(t *testing.T
 		&blocks.PluginNoticeBlock{PluginSyncID: "plg-broken-a", PluginName: "Linear", State: "needs_config", Reason: "missing API_KEY"},
 	}))
 
-	sessRepo := newStubSessionRepo(
-		&chat_entity.Session{ID: 42, ConversationID: "conv-42"},
-		&chat_entity.Session{ID: 43, ConversationID: "conv-43"},
-	)
+	sess42 := &chat_entity.Session{ID: 42, ConversationID: "conv-42"}
+	sess43 := &chat_entity.Session{ID: 43, ConversationID: "conv-43"}
+	sessRepo := newStubSessionRepo(sess42, sess43)
 	msgRepo := &stubMessageRepo{bySess: map[int64][]*transcript_entity.Message{
 		42: {priorNoticeMsg},
 	}}
@@ -516,14 +530,14 @@ func TestBuildTurnMCP_PluginNoticeEmittedOnceAcrossTurnsAndRestarts(t *testing.T
 	ag := &agent_entity.Agent{ID: 1, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-1"}}
 
 	// 会话 42：plg-broken-a 在重启前已提示过，只应补发 plg-broken-b。
-	_ = svc.BuildTurnMCP(ctx, ag, 42)
+	_ = turnSpecs(svc, ag, sess42)
 	chatPort.mu.Lock()
 	require.Len(t, chatPort.notices, 1, "重启后不应重复提示会话里已经落过块的插件")
 	assert.Equal(t, "plg-broken-b", chatPort.notices[0].PluginSyncID)
 	chatPort.mu.Unlock()
 
 	// 会话 43（新会话）：两个不可用插件都应各提示一次。
-	_ = svc.BuildTurnMCP(ctx, ag, 43)
+	_ = turnSpecs(svc, ag, sess43)
 	chatPort.mu.Lock()
 	require.Len(t, chatPort.notices, 3)
 	chatPort.mu.Unlock()

@@ -414,9 +414,6 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
-      simple-intelligent-ui:
-        specifier: 0.2.1
-        version: 0.2.1(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.6.0
@@ -3415,17 +3412,6 @@ packages:
 
   siginfo@2.0.0:
     resolution: {integrity: sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g==}
-
-  simple-intelligent-ui@0.2.1:
-    resolution: {integrity: sha512-Ku8Hw7uHmq16vaEUd4CG4ZgrAoROqROGUpfiDfteIb+eSlaMChSslNb30K/+ex60r8disz1GqEmA9FVSD7oByA==}
-    peerDependencies:
-      react: ^18.0.0 || ^19.0.0
-      react-dom: ^18.0.0 || ^19.0.0
-    peerDependenciesMeta:
-      react:
-        optional: true
-      react-dom:
-        optional: true
 
   sonner@2.0.7:
     resolution: {integrity: sha512-W6ZN4p58k8aDKA4XPcx2hpIQXBRAgyiWVkYhT7CvK6D3iAu7xjvVyhQHg2/iaKJZ1XVJ4r7XuwGL+WGEK37i9w==}
@@ -6908,11 +6894,6 @@ snapshots:
       '@types/hast': 3.0.5
 
   siginfo@2.0.0: {}
-
-  simple-intelligent-ui@0.2.1(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
-    optionalDependencies:
-      react: 19.2.6
-      react-dom: 19.2.6(react@19.2.6)
 
   sonner@2.0.7(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
     dependencies:

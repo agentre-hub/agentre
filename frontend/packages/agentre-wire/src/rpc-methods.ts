@@ -554,11 +554,11 @@ export const rpcMethods = {
     pb.PluginCallToolRequestSchema,
     pb.PluginCallToolResponseSchema,
   ),
-  pluginPageCall: method(
-    "pluginPageCall",
-    pb.RpcMethod.PLUGIN_PAGE_CALL,
-    pb.PluginPageCallRequestSchema,
-    pb.PluginPageCallResponseSchema,
+  pluginCallOpen: method(
+    "pluginCallOpen",
+    pb.RpcMethod.PLUGIN_CALL_OPEN,
+    pb.PluginCallOpenRequestSchema,
+    pb.PluginCallOpenResponseSchema,
   ),
   pluginCatalog: method(
     "pluginCatalog",

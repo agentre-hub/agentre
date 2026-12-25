@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 )
@@ -20,35 +19,7 @@ const (
 	CtlEndpointEnv = "AGENTRE_CTL_ENDPOINT"
 	// CtlTokenEnv 是会话级 token（ctlclient 据此判定调用方是会话）。
 	CtlTokenEnv = "AGENTRE_CTL_TOKEN" // #nosec G101 -- env var name, not a credential value.
-	// UIEnabledEnv 是允许 agent 在对话里画卡片的会话环境变量标记；仅对支持该能力的后端写入 "1"。
-	UIEnabledEnv = "AGENTRE_UI"
-	// UIEnabledValue 是 UIEnabledEnv 启用时的固定值。
-	UIEnabledValue = "1"
-	// ClaudeVisualizeSkillDenyRule 是 Claude Code 在关闭画卡片开关时追加到 --disallowedTools 的规则，
-	// 对应由 agentre@agentre 插件提供的 agentre-visualize 技能。
-	ClaudeVisualizeSkillDenyRule = "Skill(agentre:agentre-visualize)"
 )
-
-// SupportsUIMarker 报告指定后端是否支持「在对话里画卡片」标记（仅 Claude Code / Codex / Pi）。
-func SupportsUIMarker(bt engine_profile_entity.BackendType) bool {
-	switch bt {
-	case engine_profile_entity.TypeClaudeCode,
-		engine_profile_entity.TypeCodex,
-		engine_profile_entity.TypePiAgent:
-		return true
-	default:
-		return false
-	}
-}
-
-// ClaudeDisallowedTools 返回 Claude Code 会话按画卡片开关需要额外追加的 --disallowedTools 规则：
-// 关闭时禁用画卡片技能，开启时不追加额外规则。
-func ClaudeDisallowedTools(uiEnabled bool) []string {
-	if uiEnabled {
-		return nil
-	}
-	return []string{ClaudeVisualizeSkillDenyRule}
-}
 
 // RegisteredAgrctlDir 返回已登记 agrctl 所在目录（空表示尚未登记），供 apphost 注入 PATH。
 func RegisteredAgrctlDir() string {
@@ -158,13 +129,4 @@ func applySessionEnv(env map[string]string, conversationID string) {
 		return
 	}
 	env[procscan.MarkerEnv] = conversationID
-}
-
-// applyUIEnv 在用户 env_json 之后按开关写入或清除画卡片环境变量标记，防止后端配置越权伪造。
-func applyUIEnv(env map[string]string, enabled bool) {
-	if enabled {
-		env[UIEnabledEnv] = UIEnabledValue
-		return
-	}
-	delete(env, UIEnabledEnv)
 }

@@ -67,18 +67,16 @@ func TestInstall_WritesBothForms(t *testing.T) {
 	pluginManifest := filepath.Join(pluginDir(home), ".claude-plugin", "plugin.json")
 	pluginAgrctlSkill := filepath.Join(pluginDir(home), "skills", "agrctl", "SKILL.md")
 	pluginAgrctlRef := filepath.Join(pluginDir(home), "skills", "agrctl", "references", "commands.md")
-	pluginVisualizeSkill := filepath.Join(pluginDir(home), "skills", "agentre-visualize", "SKILL.md")
 	pluginAppSkill := filepath.Join(pluginDir(home), "skills", "agentre-app", "SKILL.md")
 
 	universalAgrctlSkill := filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md")
 	universalAgrctlRef := filepath.Join(universalSkillDir(home, "agrctl"), "references", "commands.md")
-	universalVisualizeSkill := filepath.Join(universalSkillDir(home, "agentre-visualize"), "SKILL.md")
 	universalAppSkill := filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md")
 
 	for _, path := range []string{
 		marketplaceManifest, pluginManifest,
-		pluginAgrctlSkill, pluginAgrctlRef, pluginVisualizeSkill, pluginAppSkill,
-		universalAgrctlSkill, universalAgrctlRef, universalVisualizeSkill, universalAppSkill,
+		pluginAgrctlSkill, pluginAgrctlRef, pluginAppSkill,
+		universalAgrctlSkill, universalAgrctlRef, universalAppSkill,
 	} {
 		if !exists(path) {
 			t.Fatalf("missing installed file %s", path)
@@ -95,20 +93,15 @@ func TestInstall_WritesBothForms(t *testing.T) {
 	if got := readFileString(t, universalAgrctlSkill); got != skill {
 		t.Fatal("universal agrctl SKILL.md differs from the plugin SKILL.md")
 	}
-	// Codex / Pi 的技能目录是全局的，正文要先查标记；Claude Code 插件只有 Agentre 启动的会话看得到，
-	// 再查一次会在默认权限模式下先弹一张审批，所以那份不带这一步。
-	universalVisualize, pluginVisualize := readFileString(t, universalVisualizeSkill), readFileString(t, pluginVisualizeSkill)
-	if !strings.Contains(universalVisualize, "printenv AGENTRE_UI") {
-		t.Fatal("universal agentre-visualize SKILL.md must check the AGENTRE_UI marker")
-	}
-	if strings.Contains(pluginVisualize, "AGENTRE_UI") || strings.Contains(pluginVisualize, "outside-agentre") || strings.Contains(universalVisualize, "outside-agentre") {
-		t.Fatal("plugin agentre-visualize SKILL.md must not ask for a shell check, and no template marker may remain")
-	}
-	if !strings.HasSuffix(universalVisualize, pluginVisualize[strings.Index(pluginVisualize, "## 什么时候画"):]) {
-		t.Fatal("both agentre-visualize variants must share the same body")
-	}
 	if got := readFileString(t, universalAppSkill); got != readFileString(t, pluginAppSkill) {
 		t.Fatal("universal agentre-app SKILL.md differs from the plugin SKILL.md")
+	}
+	entries, err := os.ReadDir(filepath.Join(pluginDir(home), "skills"))
+	if err != nil {
+		t.Fatalf("read plugin skills dir: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("plugin skills dir has %d entries, want only agrctl and agentre-app", len(entries))
 	}
 
 	manifest := readJSONMap(t, marketplaceManifest)
@@ -509,10 +502,9 @@ func TestStatus_ReportsBothForms(t *testing.T) {
 		t.Fatalf("Status paths = %+v", got)
 	}
 
-	// 半装：只有通用目录的三个技能齐全。
+	// 半装：只有通用目录的两个技能齐全。
 	writeFileString(t, filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md"), "x")
 	writeFileString(t, filepath.Join(universalSkillDir(home, "agrctl"), "references", "commands.md"), "x")
-	writeFileString(t, filepath.Join(universalSkillDir(home, "agentre-visualize"), "SKILL.md"), "x")
 	writeFileString(t, filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md"), "x")
 	got = Status(home)
 	if got.PluginInstalled {
@@ -615,7 +607,7 @@ func TestInstall_ReinstallsWhenContentMissing(t *testing.T) {
 	home := t.TempDir()
 	mustInstall(t, home, "v1")
 
-	missingPlugin := filepath.Join(pluginDir(home), "skills", "agentre-visualize", "SKILL.md")
+	missingPlugin := filepath.Join(pluginDir(home), "skills", "agentre-app", "SKILL.md")
 	missingUniversal := filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md")
 	if err := os.Remove(missingPlugin); err != nil {
 		t.Fatalf("remove plugin skill: %v", err)
@@ -645,25 +637,22 @@ func TestInstall_ReinstallsWhenContentMissing(t *testing.T) {
 func TestInstall_SkipsSymlinkedUniversalSkillDir(t *testing.T) {
 	home := t.TempDir()
 	repo := t.TempDir()
-	writeFileString(t, filepath.Join(repo, "SKILL.md"), "REPO-VISUALIZE")
+	writeFileString(t, filepath.Join(repo, "SKILL.md"), "REPO-APP")
 
 	skillsRoot := universalDir(home)
 	if err := os.MkdirAll(skillsRoot, 0o755); err != nil {
 		t.Fatalf("mkdir skills root: %v", err)
 	}
-	if err := os.Symlink(repo, universalSkillDir(home, "agentre-visualize")); err != nil {
-		t.Fatalf("symlink visualize dir: %v", err)
+	if err := os.Symlink(repo, universalSkillDir(home, "agentre-app")); err != nil {
+		t.Fatalf("symlink app dir: %v", err)
 	}
 
 	mustInstall(t, home, "v1")
 
-	if got := readFileString(t, filepath.Join(repo, "SKILL.md")); got != "REPO-VISUALIZE" {
+	if got := readFileString(t, filepath.Join(repo, "SKILL.md")); got != "REPO-APP" {
 		t.Fatalf("install overwrote symlinked skill dir: %q", got)
 	}
 	if !exists(filepath.Join(universalSkillDir(home, "agrctl"), "SKILL.md")) {
 		t.Fatal("non-symlinked agrctl skill was not installed")
-	}
-	if !exists(filepath.Join(universalSkillDir(home, "agentre-app"), "SKILL.md")) {
-		t.Fatal("non-symlinked agentre-app skill was not installed")
 	}
 }

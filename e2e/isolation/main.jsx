@@ -8,6 +8,7 @@ import {
   agentreUiResources,
 } from "@agentre-hub/agentre-ui/i18n";
 import { SandboxFrame } from "../../frontend/packages/agentre-ui/src/sandbox/sandbox-frame.tsx";
+import { SurfaceHarness } from "./surface-harness.jsx";
 
 const i18n = createInstance();
 void i18n.use(initReactI18next).init({
@@ -89,7 +90,7 @@ function buildHostileHtml(probeOrigin) {
 
   // 真实用户点击后发送消息应被接受。
   document.getElementById("send-msg-btn").addEventListener("click", () => {
-    results.clickedUiReturn = window.ui.sendMessage("clicked-hello");
+    results.clickedUiReturn = window.ui?.sendMessage("clicked-hello");
     render();
   });
 
@@ -102,7 +103,7 @@ function buildHostileHtml(probeOrigin) {
 
   async function runProbes() {
     // 1. 非手势消息：window.ui 与绕过封装的原生 JSON-RPC postMessage 均应被拒。
-    results.unsolicitedUiReturn = window.ui.sendMessage("unsolicited-ui-msg");
+    results.unsolicitedUiReturn = window.ui?.sendMessage("unsolicited-ui-msg");
     window.parent.postMessage({
       jsonrpc: "2.0",
       id: "raw-unsolicited-1",
@@ -254,6 +255,26 @@ function buildHostileHtml(probeOrigin) {
 `;
 }
 
+const DECLARED_DOMAIN_HTML = `
+<pre id="domain-result">pending</pre>
+<script>
+  const reach = (url) => fetch(url).then(() => "answered", () => "blocked");
+  const navigate = () => { location.href = "https://declared.example.test/navigated"; };
+  Promise.all([reach("https://declared.example.test/x"), reach("https://other.example.test/x")])
+    .then((answers) => {
+      document.getElementById("domain-result").textContent = answers.join();
+      setTimeout(navigate, 200);
+    });
+</script>`;
+
+/** 插件自带页面：声明了一个域名。 */
+function DeclaredDomainHarness({ domain }) {
+  const domains = React.useMemo(() => [domain], [domain]);
+  return (
+    <SandboxFrame html={DECLARED_DOMAIN_HTML} title="Declared domain" domains={domains} />
+  );
+}
+
 function IsolationHarness() {
   const params = new URLSearchParams(window.location.search);
   const probeOrigin = params.get("probe") || "http://127.0.0.1:9";
@@ -280,8 +301,16 @@ function IsolationHarness() {
   );
 }
 
+const params = new URLSearchParams(window.location.search);
+
 createRoot(document.getElementById("root")).render(
   <I18nextProvider i18n={i18n}>
-    <IsolationHarness />
+    {params.get("profile") === "surface" ? (
+      <SurfaceHarness hostileHtml={buildHostileHtml(params.get("probe"))} />
+    ) : params.get("domain") ? (
+      <DeclaredDomainHarness domain={params.get("domain")} />
+    ) : (
+      <IsolationHarness />
+    )}
   </I18nextProvider>,
 );

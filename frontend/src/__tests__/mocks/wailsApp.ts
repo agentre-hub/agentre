@@ -475,9 +475,6 @@ export const SetAgentMemoryEnabled = windowBackedMock(
   "SetAgentMemoryEnabled",
   () => missingWailsBinding("SetAgentMemoryEnabled"),
 );
-export const SetAgentUIEnabled = windowBackedMock("SetAgentUIEnabled", () =>
-  Promise.resolve({ id: 0, enabled: true }),
-);
 export const ProjectListTree = windowBackedMock("ProjectListTree", () =>
   Promise.resolve([]),
 );
@@ -808,6 +805,8 @@ export const AddPlugin = windowBackedMock("AddPlugin", () =>
     placement: { mode: "session" },
     toolModes: {},
     agentSyncIds: [],
+    autoGrant: false,
+    excludedAgentSyncIds: [],
     devices: [],
   }),
 );
@@ -830,6 +829,8 @@ export const UpdatePlugin = windowBackedMock("UpdatePlugin", () =>
     placement: { mode: "session" },
     toolModes: {},
     agentSyncIds: [],
+    autoGrant: false,
+    excludedAgentSyncIds: [],
     devices: [],
   }),
 );
@@ -849,8 +850,30 @@ export const PatchPlugin = windowBackedMock("PatchPlugin", () =>
     placement: { mode: "session" },
     toolModes: {},
     agentSyncIds: [],
+    autoGrant: false,
+    excludedAgentSyncIds: [],
     devices: [],
   }),
+);
+export const RetryPluginAccountInstall = windowBackedMock(
+  "RetryPluginAccountInstall",
+  () =>
+    Promise.resolve({
+      syncId: "",
+      key: "",
+      name: "",
+      version: "",
+      enabled: true,
+      source: { type: "remote" },
+      manifest: {},
+      config: {},
+      placement: { mode: "session" },
+      toolModes: {},
+      agentSyncIds: [],
+      autoGrant: false,
+      excludedAgentSyncIds: [],
+      devices: [],
+    }),
 );
 export const SetPluginSecrets = windowBackedMock("SetPluginSecrets", () =>
   Promise.resolve(),
@@ -895,6 +918,28 @@ export const GetPluginCatalogItem = windowBackedMock(
 );
 export const CallPluginPage = windowBackedMock("CallPluginPage", () =>
   Promise.resolve({ isError: false }),
+);
+export const ListPluginSurfaces = windowBackedMock("ListPluginSurfaces", () =>
+  Promise.resolve([]),
+);
+export const ReadPluginUIFile = windowBackedMock("ReadPluginUIFile", () =>
+  missingWailsBinding("ReadPluginUIFile"),
+);
+export const AttachPluginCallPage = windowBackedMock(
+  "AttachPluginCallPage",
+  () => Promise.resolve("test-page-id"),
+);
+export const OpenPluginCall = windowBackedMock("OpenPluginCall", () =>
+  Promise.resolve({ heldOpen: false, maxMessageBytes: 256 * 1024 }),
+);
+export const SendPluginCall = windowBackedMock("SendPluginCall", () =>
+  Promise.resolve(),
+);
+export const AckPluginCall = windowBackedMock("AckPluginCall", () =>
+  Promise.resolve(),
+);
+export const CancelPluginCall = windowBackedMock("CancelPluginCall", () =>
+  Promise.resolve(),
 );
 
 // App bindings (网页应用与程序应用管理、打开、授权与分享)

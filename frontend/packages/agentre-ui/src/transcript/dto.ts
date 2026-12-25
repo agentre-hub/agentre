@@ -11,6 +11,8 @@
  * 后端一旦改动生成类型而本文件没跟上，`tsc -b` 会直接红，而不是运行时才炸。
  */
 
+import type { SurfaceReply } from "../surfaces/history";
+
 // ─── canonical 工具投影 ──────────────────────────────────────────────────────
 
 export interface DiffLine {
@@ -325,16 +327,6 @@ export interface TranscriptTurnOrigin {
   person?: string;
 }
 
-/** 用户通过对话卡片按钮回话时附带的结构化答案（随用户消息落转录，用于推导卡片定格态）。 */
-export interface TranscriptCardAnswer {
-  digest: string;
-  index: number;
-  action?: string;
-  buttonText?: string;
-  /** 支持服务端落库的 JSON 字符串、已解析对象或 wire 原始字节。 */
-  valuesJson?: unknown;
-}
-
 export interface TranscriptBlockCompactBoundary {
   preTokens?: number;
   trigger?: string;
@@ -391,8 +383,6 @@ export interface TranscriptBlock {
   pluginNotice?: TranscriptBlockPluginNotice;
   /** 用户消息文本块附带的外部发起来源（应用或插件回调）。 */
   origin?: TranscriptTurnOrigin;
-  /** 用户消息文本块附带的卡片回话结构化答案（推导对应卡片定格态，不作为正文展示）。 */
-  cardAnswer?: TranscriptCardAnswer;
   canonical?: CanonicalDTO;
   compact?: TranscriptBlockCompactBoundary;
   raw?: Record<string, unknown>;
@@ -418,6 +408,8 @@ export interface TranscriptMessage {
   createtime: number;
   sourceDevice?: string;
   sourceDeviceName?: string;
+  /** 这条用户消息回答的是哪几段由界面插件显示的内容；几条排队的合并成一条时有多份。 */
+  surfaceReplies?: SurfaceReply[];
   /**
    * 这条用户消息是在什么情况下写进对话的："unconfirmed"（引擎不给读取回执）|
    * "sent_before_stop"（停止或出错之前已送出、撤不回来）。缺省 = 引擎确认读到。

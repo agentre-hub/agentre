@@ -167,7 +167,6 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			ParentAgentID: a.ParentAgentID,
 			SortOrder:     a.SortOrder,
 			Pinned:        a.Pinned,
-			UIEnabled:     a.UIEnabled,
 			Prompt:        a.GetPrompt(),
 			Tools:         toAgentToolDTO(a.GetTools()),
 			Createtime:    a.Createtime,

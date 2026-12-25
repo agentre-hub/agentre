@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // pluginEntry 保存单个插件的期望定义、收敛状态、当前连接代、日志缓冲区与状态广播通道。
@@ -80,6 +80,15 @@ func (e *pluginEntry) broadcastLocked() {
 // 即使配置没变也会重连，而不是把它当成已经就绪。
 func (e *pluginEntry) abandonConnectLocked() {
 	e.fingerprint = ""
+}
+
+// stopOpenCallsLocked 在插件被停用或卸载时立即结束经界面打开的调用，包括正在排空、等待重启的那一代连接上的。
+func (e *pluginEntry) stopOpenCallsLocked(reason string) {
+	for _, cg := range []*connGroup{e.active, e.drainingCG} {
+		if cg != nil {
+			cg.openCalls.retire(retireDisable, reason)
+		}
+	}
 }
 
 func (e *pluginEntry) broadcast() {

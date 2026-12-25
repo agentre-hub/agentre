@@ -378,9 +378,9 @@ type TranscriptPurgePort interface {
 // SteerSourceEntry 是一条 mid-turn steer 的提交方信息。Record 时由 Steer RPC
 // 从调用连接的对端鉴权状态里取,Consume 时盖回被消费的 steer 上。
 type SteerSourceEntry struct {
-	Peer       devicefp.Initiator       // 提交方设备指纹;空 = 本机/未知
-	Name       string                   // 提交方设备名(auth.pair 时上报);空 = 无可用名字
-	CardAnswer *agentruntime.CardAnswer // 由对话卡片按钮提交插话时携带的结构化答案
+	Peer           devicefp.Initiator          // 提交方设备指纹;空 = 本机/未知
+	Name           string                      // 提交方设备名(auth.pair 时上报);空 = 无可用名字
+	SurfaceReplies []agentruntime.SurfaceReply // 这条插话回答的是哪几段由界面插件显示的内容
 }
 
 // SteerSourcePort 记录并消费「queuedID → 提交方对端」的映射。它是 **Daemon 级**

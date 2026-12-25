@@ -61,9 +61,7 @@ func steersPrompt(steers []agentruntime.ConsumedSteer) (string, []blocks.Content
 		if source.Device == "" && source.Name == "" {
 			source.Device, source.Name = st.SourcePeer, st.SourceName
 		}
-		if source.CardAnswer == nil {
-			source.CardAnswer = st.CardAnswer
-		}
+		source.SurfaceReplies = append(source.SurfaceReplies, st.SurfaceReplies...)
 		if source.Note == "" {
 			source.Note = st.Note
 		}

@@ -1,3 +1,5 @@
+import type { SurfaceReply } from "@agentre-hub/agentre-ui";
+
 import { turnEnded, useChatStreamsStore } from "@/stores/chat-streams-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
@@ -25,7 +27,7 @@ function optimisticUser(
   sid: number,
   text: string,
   images: ChatImageAttachment[] = [],
-  cardAnswer?: Record<string, unknown>,
+  surfaceReply?: SurfaceReply,
 ): SvcChatMessage {
   const blocks: Array<Record<string, unknown>> = [];
   if (text) blocks.push({ type: "text", text });
@@ -44,7 +46,7 @@ function optimisticUser(
     sessionId: sid,
     role: "user",
     blocks,
-    ...(cardAnswer ? { cardAnswer } : {}),
+    ...(surfaceReply ? { surfaceReplies: [surfaceReply] } : {}),
     model: "",
     promptTokens: 0,
     completionTokens: 0,

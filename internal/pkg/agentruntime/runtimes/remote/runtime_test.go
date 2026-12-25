@@ -2265,32 +2265,6 @@ func TestBuildRunParams_ForwardsEnabledPlugins(t *testing.T) {
 	}
 }
 
-// Given RunRequest.UIEnabled 分别为 true 与 false，
-// When buildRunParams 构造远端运行参数并经 Protobuf 往返，
-// Then wire.RunParams.UIEnabled 与 RuntimeRunRequest.ui_enabled 均显式保留对应布尔值。
-func TestBuildRunParams_ForwardsUIEnabled(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-			Backend:   &engine_profile_entity.Backend{},
-			SessionID: 9,
-			UIEnabled: enabled,
-		})
-		if err != nil {
-			t.Fatalf("buildRunParams(UIEnabled=%v): %v", enabled, err)
-		}
-		if params.UIEnabled == nil || *params.UIEnabled != enabled {
-			t.Fatalf("buildRunParams(UIEnabled=%v) got UIEnabled=%v", enabled, params.UIEnabled)
-		}
-		pb, err := protowire.RunRequestToProto(params)
-		if err != nil {
-			t.Fatalf("RunRequestToProto(UIEnabled=%v): %v", enabled, err)
-		}
-		if pb.UiEnabled == nil || pb.GetUiEnabled() != enabled {
-			t.Fatalf("protobuf ui_enabled mismatch for %v: %v", enabled, pb.UiEnabled)
-		}
-	}
-}
-
 // TestBuildRunParams_ForwardsLLMProviderKey 钉死决策 9 的 wire 契约:req.LLMProviderKey
 // (会话 provider_key 优先的 effectiveProviderKey)必须随 buildRunParams 透传到
 // wire.RunParams.LLMProviderKey,daemon 才能按它自解。

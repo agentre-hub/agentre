@@ -260,6 +260,7 @@ func (s *service) Steer(ctx context.Context, req SteerRequest) (wire.SteerResult
 	}
 	receipt, err := e.out.Steer(ctx, wire.SteerParams{
 		ConversationID: req.ConversationID, Text: req.Text, Mode: req.Mode, UserBlocks: images,
+		SurfaceReplies: req.SurfaceReplies,
 	})
 	return receipt, queueError(ctx, err, code.ChatSteerUnsupported)
 }

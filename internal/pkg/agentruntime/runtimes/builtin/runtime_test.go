@@ -36,5 +36,6 @@ func TestBuiltinCapabilities(t *testing.T) {
 		So(caps.Has(capability.CapReasoningEffort), ShouldBeTrue)
 		// CapMemory=false:builtin 拿不到 agrctl 端点,只读得到提示词里的摘要。
 		So(caps.Has(capability.CapMemory), ShouldBeFalse)
+		So(caps.PluginSkillsRoute(), ShouldEqual, capability.PluginSkillsRouteNone)
 	})
 }

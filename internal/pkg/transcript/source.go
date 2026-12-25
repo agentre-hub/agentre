@@ -27,72 +27,32 @@ import (
 // 它是宿主之间传这些格的那一份形状:agentred 从 runtime.run 取,桌面端从请求/中继连接取,
 // 最后都交给 StampUserMessage 盖进同一个位置。
 type UserSource struct {
-	Device     devicefp.Initiator
-	Name       string
-	Origin     *agentruntime.TurnOrigin
-	CardAnswer *agentruntime.CardAnswer
+	Device         devicefp.Initiator
+	Name           string
+	Origin         *agentruntime.TurnOrigin
+	SurfaceReplies []agentruntime.SurfaceReply
 	// Note 注明这条消息是在什么情况下写进转录的,空 = 正常送达。
 	Note agentruntime.SteerNote
 }
 
 // SourceOf 交回一条送达的插话该盖的那几格。来源标识(Origin)不随插话走,由宿主另记。
 func SourceOf(steer agentruntime.ConsumedSteer) UserSource {
-	return UserSource{Device: steer.SourcePeer, Name: steer.SourceName, CardAnswer: steer.CardAnswer, Note: steer.Note}
-}
-
-// storedCardAnswer 是落进用户消息文本块 data.card_answer 的持久化 JSON 形态，
-// 字段名与 wire.proto 的 CardAnswer 一致。
-type storedCardAnswer struct {
-	Digest     string          `json:"digest"`
-	Index      int             `json:"index"`
-	Action     string          `json:"action,omitempty"`
-	ButtonText string          `json:"button_text,omitempty"`
-	ValuesJSON json.RawMessage `json:"values_json,omitempty"`
-}
-
-func storedCardAnswerFromDomain(ans *agentruntime.CardAnswer) *storedCardAnswer {
-	if ans == nil {
-		return nil
-	}
-	return &storedCardAnswer{
-		Digest:     ans.Digest,
-		Index:      ans.Index,
-		Action:     ans.Action,
-		ButtonText: ans.ButtonText,
-		ValuesJSON: append(json.RawMessage(nil), ans.ValuesJSON...),
-	}
-}
-
-func (s *storedCardAnswer) toDomain() *agentruntime.CardAnswer {
-	if s == nil {
-		return nil
-	}
-	var values json.RawMessage
-	if len(s.ValuesJSON) > 0 {
-		values = append(json.RawMessage(nil), s.ValuesJSON...)
-	}
-	return &agentruntime.CardAnswer{
-		Digest:     s.Digest,
-		Index:      s.Index,
-		Action:     s.Action,
-		ButtonText: s.ButtonText,
-		ValuesJSON: values,
-	}
+	return UserSource{Device: steer.SourcePeer, Name: steer.SourceName, SurfaceReplies: steer.SurfaceReplies, Note: steer.Note}
 }
 
 // userMessageData 是盖进承载块 data 的那几格的落库形态。
 type userMessageData struct {
-	SourceDevice     string                   `json:"sourceDevice"`
-	SourceDeviceName string                   `json:"sourceDeviceName"`
-	Origin           *agentruntime.TurnOrigin `json:"origin"`
-	CardAnswer       *storedCardAnswer        `json:"card_answer"`
-	Note             agentruntime.SteerNote   `json:"note"`
+	SourceDevice     string                      `json:"sourceDevice"`
+	SourceDeviceName string                      `json:"sourceDeviceName"`
+	Origin           *agentruntime.TurnOrigin    `json:"origin"`
+	SurfaceReplies   []agentruntime.SurfaceReply `json:"surface_replies"`
+	Note             agentruntime.SteerNote      `json:"note"`
 }
 
 func (d userMessageData) source() UserSource {
 	return UserSource{
 		Device: devicefp.Initiator(d.SourceDevice), Name: d.SourceDeviceName,
-		Origin: d.Origin, CardAnswer: d.CardAnswer.toDomain(), Note: d.Note,
+		Origin: d.Origin, SurfaceReplies: d.SurfaceReplies, Note: d.Note,
 	}
 }
 
@@ -157,7 +117,7 @@ func StampUserMessage(blocksJSON string, source UserSource) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if stamped, err = StampUserMessageCardAnswer(stamped, source.CardAnswer); err != nil {
+	if stamped, err = StampUserMessageSurfaceReplies(stamped, source.SurfaceReplies); err != nil {
 		return "", err
 	}
 	if stamped, err = StampUserMessageOrigin(stamped, source.Origin); err != nil {
@@ -180,22 +140,30 @@ func UserMessageSource(blocksJSON string) UserSource {
 	if json.Unmarshal(stored[index].Data, &data) != nil {
 		return UserSource{}
 	}
-	return data.source()
+	source := data.source()
+	// 一轮开头那一行可能接着后来送达的几条（见 AppendToUserRow），各带各的答复。
+	for _, block := range stored[index+1:] {
+		var more userMessageData
+		if json.Unmarshal(block.Data, &more) == nil {
+			source.SurfaceReplies = append(source.SurfaceReplies, more.SurfaceReplies...)
+		}
+	}
+	return source
 }
 
-// StampUserMessageCardAnswer 把对话卡片的结构化回话答案盖进 data.card_answer，交回改写后的
-// JSON。answer 为 nil 时原样交回，保持零变化。
-func StampUserMessageCardAnswer(blocksJSON string, answer *agentruntime.CardAnswer) (string, error) {
-	if answer == nil {
+// StampUserMessageSurfaceReplies 把用户消息带的 SurfaceReply 盖进 data.surface_replies，交回改写后的
+// JSON；没有时原样交回。
+func StampUserMessageSurfaceReplies(blocksJSON string, replies []agentruntime.SurfaceReply) (string, error) {
+	if len(replies) == 0 {
 		return blocksJSON, nil
 	}
-	return stampCarrier(blocksJSON, "card answer", map[string]any{"card_answer": storedCardAnswerFromDomain(answer)})
+	return stampCarrier(blocksJSON, "surface replies", map[string]any{"surface_replies": replies})
 }
 
-// UserMessageCardAnswer 从用户消息的 blocksJSON 读取落库的 card_answer。未携带或无法解码时
+// UserMessageSurfaceReplies 从用户消息的 blocksJSON 读回落库的 SurfaceReply；没有或无法解码时
 // 返回 nil。
-func UserMessageCardAnswer(blocksJSON string) *agentruntime.CardAnswer {
-	return UserMessageSource(blocksJSON).CardAnswer
+func UserMessageSurfaceReplies(blocksJSON string) []agentruntime.SurfaceReply {
+	return UserMessageSource(blocksJSON).SurfaceReplies
 }
 
 // StampUserMessageNote 把送达注记盖进 data.note;空注记(引擎确认读到、或本来就是一轮的提问)

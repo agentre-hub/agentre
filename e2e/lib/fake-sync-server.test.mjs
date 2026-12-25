@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
@@ -240,6 +241,125 @@ test("Given a gated request without the contract header, when it arrives, then t
   assert.equal(body.code, 30506);
   assert.equal(body.data.server_version, goContractVersion);
   assert.equal(body.data.client_version, "");
+});
+
+// 起一个登记了两个界面插件的假服务器：两个都接管 <quill>。
+async function serverWithPlugins(t) {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+  const entry = (name) => `<!doctype html><title>${name}</title>`;
+  const registered = await control(server, "/plugin-sources", {
+    method: "POST",
+    body: JSON.stringify({
+      plugins: ["alpha", "beta"].map((key) => ({
+        key,
+        name: key.toUpperCase(),
+        version: "1.0.0",
+        source: { type: "git", url: `https://git.example/${key}.git`, commit: "a".repeat(40) },
+        manifest: {
+          ui: { api: 1, entry: { path: "index.html" }, claims: [{ placement: "tag", name: "quill" }] },
+        },
+        files: { "index.html": Buffer.from(entry(key)).toString("base64") },
+      })),
+    }),
+  });
+  assert.equal(registered.status, 200);
+  const post = async (path, body) => {
+    const response = await api(server, path, { method: "POST", body: JSON.stringify(body) });
+    return { status: response.status, ...(await response.json()) };
+  };
+  const preview = (key) =>
+    post("/v1/plugins/preview", { key, source: { type: "git", url: `https://git.example/${key}.git` } });
+  const install = async (key, extra = {}) => {
+    const { data } = await preview(key);
+    const files = [data.manifest.ui.entry];
+    return post("/v1/plugins/install", { key, source: data.source, files, ...extra });
+  };
+  return { server, post, preview, install, entry };
+}
+
+test("Given a registered UI plugin, when the desktop previews and installs it, then the definition arrives by pull, is listed, and its files are served by hash", async (t) => {
+  const { server, preview, install, entry } = await serverWithPlugins(t);
+  const sha256 = createHash("sha256").update(entry("alpha")).digest("hex");
+
+  const seen = await preview("alpha");
+  assert.equal(seen.data.source.commit, "a".repeat(40));
+  assert.deepEqual(seen.data.manifest.ui.entry, {
+    path: "index.html",
+    sha256,
+    size: Buffer.byteLength(entry("alpha")),
+  });
+  assert.equal((await api(server, `/v1/plugins/files/${sha256}`)).status, 404, "nothing references it yet");
+
+  const { data } = await install("alpha");
+  assert.ok(data.sync_id);
+  assert.equal(data.payload.enabled, true);
+  const pulled = (await (await api(server, "/v1/sync/pull?cursor=0")).json()).data.items;
+  assert.deepEqual(
+    pulled.map((item) => [item.kind, item.sync_id, item.version, item.payload]),
+    [["plugin", data.sync_id, data.version, data.payload]],
+  );
+  const listed = (await (await api(server, "/v1/plugins/ui")).json()).data.plugins;
+  assert.deepEqual(
+    listed.map((plugin) => [plugin.sync_id, plugin.key, plugin.ui.entry.sha256]),
+    [[data.sync_id, "alpha", sha256]],
+  );
+  const file = await api(server, `/v1/plugins/files/${sha256}`);
+  assert.equal(file.status, 200);
+  assert.equal(await file.text(), entry("alpha"));
+});
+
+test("Given two plugins claiming the same content, when installing or enabling hits the other one, then nothing changes until it is confirmed", async (t) => {
+  const { server, post, install } = await serverWithPlugins(t);
+  const alpha = (await install("alpha")).data;
+  const refused = (await install("beta")).data;
+  assert.deepEqual(refused, {
+    conflicts: [{ sync_id: alpha.sync_id, name: "ALPHA", claims: [{ placement: "tag", name: "quill" }] }],
+  });
+
+  const beta = (await install("beta", { replace_sync_ids: [alpha.sync_id] })).data;
+  const listedKeys = async () =>
+    (await (await api(server, "/v1/plugins/ui")).json()).data.plugins.map((plugin) => plugin.key);
+  assert.deepEqual(await listedKeys(), ["beta"]);
+
+  const enable = (extra = {}) => post("/v1/plugins/enable", { sync_id: alpha.sync_id, ...extra });
+  assert.equal((await enable()).data.conflicts[0].sync_id, beta.sync_id);
+  assert.ok((await enable({ replace_sync_ids: [beta.sync_id] })).data.version > beta.version);
+  assert.deepEqual(await listedKeys(), ["alpha"]);
+});
+
+test("Given a source or file list the server cannot honour, when previewing or installing, then it answers the contract's business code and installs nothing", async (t) => {
+  const { server, post, install } = await serverWithPlugins(t);
+  const unknown = await post("/v1/plugins/preview", {
+    source: { type: "git", url: "https://git.example/unknown.git" },
+  });
+  assert.deepEqual([unknown.status, unknown.code], [400, 31604]);
+  const stale = await install("alpha", { files: [] });
+  assert.deepEqual([stale.status, stale.code], [400, 31608]);
+  assert.equal((await post("/v1/plugins/enable", { sync_id: "missing" })).code, 30801);
+  assert.deepEqual((await (await api(server, "/v1/sync/pull?cursor=0")).json()).data.items, []);
+  const old = await api(server, "/v1/plugins/ui", { headers: { "X-Agentre-Sync-Version": otherContractVersion } });
+  assert.equal(old.status, 426);
+});
+
+test("Given an installed UI plugin, when the desktop pushes that it was disabled or removed, then the list and its files follow", async (t) => {
+  const { server, install } = await serverWithPlugins(t);
+  const { data } = await install("alpha");
+  const push = (item) =>
+    api(server, "/v1/sync/push", {
+      method: "POST",
+      body: JSON.stringify({ items: [{ kind: "plugin", sync_id: data.sync_id, base_version: data.version, ...item }] }),
+    });
+  const listed = async () => (await (await api(server, "/v1/plugins/ui")).json()).data.plugins.length;
+  const fileStatus = async () =>
+    (await api(server, `/v1/plugins/files/${data.payload.manifest.ui.entry.sha256}`)).status;
+
+  await push({ deleted_at: 0, payload: { ...data.payload, enabled: false } });
+  assert.deepEqual([await listed(), await fileStatus()], [0, 200]);
+  await push({ deleted_at: 0, payload: { ...data.payload, enabled: true } });
+  assert.equal(await listed(), 0, "a push cannot enable a UI plugin");
+  await push({ deleted_at: 12, payload: null });
+  assert.equal(await fileStatus(), 404);
 });
 
 test("Given a model catalog set by the control side, when a client reads it, then it is versioned, conditional and absent by default", async (t) => {

@@ -20,14 +20,16 @@ func TestManager_GivenSnapshotWithPlugins_WhenPulledUpdatedOrLoggedOut_ThenResol
 		{
 			SyncID: "plg-b",
 			PluginPayload: syncwire.PluginPayload{
-				Key:          "github",
-				Name:         "GitHub",
-				Version:      "1.0.0",
-				Enabled:      true,
-				Config:       map[string]string{"ORG": "agentre"},
-				Placement:    syncwire.PluginPlacement{Mode: syncwire.PluginPlacementSession},
-				ToolModes:    map[string]string{"list_prs": "allow"},
-				AgentSyncIDs: []string{"agent-1"},
+				Key:                  "github",
+				Name:                 "GitHub",
+				Version:              "1.0.0",
+				Enabled:              true,
+				Config:               map[string]string{"ORG": "agentre"},
+				Placement:            syncwire.PluginPlacement{Mode: syncwire.PluginPlacementSession},
+				ToolModes:            map[string]string{"list_prs": "allow"},
+				AgentSyncIDs:         []string{"agent-1"},
+				AutoGrant:            true,
+				ExcludedAgentSyncIDs: []string{"agent-2"},
 				Link: &syncwire.PluginLink{
 					Events:             map[string]bool{"turn.ended": true},
 					IncludeBody:        true,
@@ -72,6 +74,7 @@ func TestManager_GivenSnapshotWithPlugins_WhenPulledUpdatedOrLoggedOut_ThenResol
 	got.Config["ORG"] = "tampered"
 	got.ToolModes["list_prs"] = "off"
 	got.AgentSyncIDs[0] = "tampered"
+	got.ExcludedAgentSyncIDs[0] = "tampered"
 	got.Link.People[0].Name = "Tampered"
 	got.Link.Events["turn.ended"] = false
 
@@ -80,6 +83,8 @@ func TestManager_GivenSnapshotWithPlugins_WhenPulledUpdatedOrLoggedOut_ThenResol
 	assert.Equal(t, "agentre", again.Config["ORG"])
 	assert.Equal(t, "allow", again.ToolModes["list_prs"])
 	assert.Equal(t, "agent-1", again.AgentSyncIDs[0])
+	assert.True(t, again.AutoGrant)
+	assert.Equal(t, "agent-2", again.ExcludedAgentSyncIDs[0])
 	assert.Equal(t, "Alice", again.Link.People[0].Name)
 	assert.True(t, again.Link.Events["turn.ended"])
 
@@ -120,4 +125,40 @@ func TestManager_GivenLoggedOutDaemon_WhenResolvingPlugin_ThenNoneIsFound(t *tes
 	assert.False(t, ok)
 	_, ok = manager.ResolvePlugin("")
 	assert.False(t, ok)
+}
+
+// Given 快照里的插件带界面部分，When 查询它的定义，
+// Then 界面声明完整交出，且改动返回值不影响快照里的那一份。
+func TestManager_GivenAPluginWithAUI_WhenResolved_ThenTheUIIsWholeAndIsolated(t *testing.T) {
+	ui := func() *syncwire.PluginManifestUI {
+		return &syncwire.PluginManifestUI{
+			API:                   1,
+			Entry:                 syncwire.PluginUIFile{Path: "ui/index.html", SHA256: "aa", Size: 1},
+			Assets:                []syncwire.PluginUIFile{{Path: "ui/engine.js", SHA256: "bb", Size: 2}},
+			Claims:                []syncwire.PluginUIClaim{{Placement: syncwire.PluginUIPlacementTag, Name: "quill"}},
+			Actions:               []string{syncwire.PluginUIActionMessage},
+			Domains:               []string{"https://tiles.example.com"},
+			UnsupportedPlacements: []string{"sidebar"},
+		}
+	}
+	server := serve(t, func() string {
+		return encodeSnapshot(syncwire.EngineSnapshot{Plugins: []syncwire.SnapshotPlugin{{
+			SyncID:        "plg-1",
+			PluginPayload: syncwire.PluginPayload{Key: "quill", Manifest: syncwire.PluginManifest{UI: ui()}},
+		}}})
+	})
+	manager := newManager(loggedInState(t), server)
+	require.NoError(t, manager.Pull(context.Background()))
+
+	got, ok := manager.ResolvePlugin("plg-1")
+	require.True(t, ok)
+	require.Equal(t, ui(), got.Manifest.UI)
+
+	got.Manifest.UI.API = 9
+	got.Manifest.UI.Claims[0].Name = "tampered"
+	got.Manifest.UI.Assets[0].SHA256 = "tampered"
+
+	again, ok := manager.ResolvePlugin("plg-1")
+	require.True(t, ok)
+	assert.Equal(t, ui(), again.Manifest.UI)
 }

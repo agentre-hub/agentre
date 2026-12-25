@@ -146,6 +146,7 @@ func TestWire_PluginsAndAppsRoundTrip(t *testing.T) {
 				Description: "Create an issue",
 				ReadOnly:    false,
 				Hidden:      false,
+				HoldOpen:    true,
 			}},
 		}},
 		Apps: []syncwire.DeviceApp{{

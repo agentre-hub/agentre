@@ -159,9 +159,6 @@ export interface GoalParams extends WireObject {
    */
   llmProviderKey?: string;
   llmModelKey?: string;
-
-  /** UIEnabled 与 RunParams 同形同义;nil = 跟随对端认得的 Agent 设置。 */
-  uiEnabled?: boolean;
 }
 
 export function decodeGoalParams(v: unknown): GoalParams {
@@ -180,7 +177,6 @@ export function decodeGoalParams(v: unknown): GoalParams {
     o.tokenBudget = optNum(o.tokenBudget, "GoalParams.tokenBudget");
     o.llmProviderKey = optStr(o.llmProviderKey, "GoalParams.llmProviderKey");
     o.llmModelKey = optStr(o.llmModelKey, "GoalParams.llmModelKey");
-    o.uiEnabled = optBool(o.uiEnabled, "GoalParams.uiEnabled");
   });
 }
 
@@ -452,17 +448,11 @@ export interface RunParams extends WireObject {
    */
   engineProfileSyncId?: string;
 
-  /**
-   * UIEnabled 控制本轮是否允许 agent 画可交互界面；nil 表示跟随 Agent 配置（默认开），
-   * 显式 false 则本轮关闭。
-   */
-  uiEnabled?: boolean;
-
   /** Origin 标记本轮由哪个应用或插件回调发起；nil 表示用户本人直接发起。 */
   origin?: unknown;
 
-  /** CardAnswer 是用户在对话卡片里点按钮发起本轮时附带的结构化答案。 */
-  cardAnswer?: unknown;
+  /** SurfaceReplies 说明这条消息回答的是哪几段由界面插件显示的内容。 */
+  surfaceReplies?: unknown[];
 }
 
 export function decodeRunParams(v: unknown): RunParams {
@@ -526,7 +516,7 @@ export function decodeRunParams(v: unknown): RunParams {
       o.engineProfileSyncId,
       "RunParams.engineProfileSyncId",
     );
-    o.uiEnabled = optBool(o.uiEnabled, "RunParams.uiEnabled");
+    o.surfaceReplies = optArr(o.surfaceReplies, "RunParams.surfaceReplies");
   });
 }
 
@@ -666,7 +656,7 @@ export interface SteerParams extends WireObject {
   peerFingerprint?: string;
   queuedId?: string;
   text: string;
-  cardAnswer?: unknown;
+  surfaceReplies?: unknown[];
 
   /** UserBlocks 是这条消息的附件,约定同 RunParams.UserBlocks(可以含着与 Text 同字的文本块)。 */
   userBlocks?: unknown[];
@@ -687,6 +677,7 @@ export function decodeSteerParams(v: unknown): SteerParams {
     );
     o.queuedId = optStr(o.queuedId, "SteerParams.queuedId");
     o.text = reqStr(o.text, "SteerParams.text");
+    o.surfaceReplies = optArr(o.surfaceReplies, "SteerParams.surfaceReplies");
     o.userBlocks = optArr(o.userBlocks, "SteerParams.userBlocks");
     o.mode = optStr(o.mode, "SteerParams.mode");
     o.changeMode = optBool(o.changeMode, "SteerParams.changeMode");

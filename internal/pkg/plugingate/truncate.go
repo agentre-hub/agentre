@@ -2,7 +2,6 @@ package plugingate
 
 import (
 	"encoding/json"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
@@ -160,16 +159,4 @@ func trimUTF8ToBytes(s string, limit int) string {
 		cut--
 	}
 	return s[:cut]
-}
-
-// capUTF8WithSuffix 把文本限制在 maxBytes 内，超限时保留合法 UTF-8 前缀并拼接 suffix。
-func capUTF8WithSuffix(s, suffix string, maxBytes int) string {
-	if maxBytes <= 0 || len(s) <= maxBytes {
-		return s
-	}
-	if len(suffix) >= maxBytes {
-		return trimUTF8ToBytes(suffix, maxBytes)
-	}
-	prefix := strings.TrimRight(trimUTF8ToBytes(s, maxBytes-len(suffix)), " \t\n")
-	return prefix + suffix
 }

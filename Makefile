@@ -1,4 +1,4 @@
-.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock install install-deps clean check e2e verify-up verify-status verify-down
+.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock bundled-plugins install install-deps clean check e2e verify-up verify-status verify-down
 
 APP_NAME := Agentre
 VERSION ?= 0.1.0
@@ -187,13 +187,13 @@ endif
 test: test-backend test-frontend
 
 # 运行后端测试
-# pkg/wire、pkg/syncwire、pkg/gitkit 与 pkg/usagekit 都是独立 module（分别是 wire 协议生成代码、
-# 同步契约、共享 git 操作原语与 token 用量规则的唯一来源），父 module 的 ./pkg/... 不会走进它们，
-# 因此各自单独跑一次，否则 wire 的 descriptor 守卫、同步载荷守卫与 gitkit、usagekit 测试永远不会被执行。
+# pkg/wire、pkg/syncwire、pkg/gitkit、pkg/pluginspec 与 pkg/usagekit 都是独立 module（分别是 wire 协议生成代码、
+# 同步契约、共享 git 操作原语、插件清单解析与 token 用量规则的唯一来源），父 module 的 ./pkg/... 不会走进它们，
+# 因此各自单独跑一次，否则 wire 的 descriptor 守卫、同步载荷守卫、gitkit、清单与 usagekit 测试永远不会被执行。
 # pkg/wire 的那一行同时驱动 Swift 侧的跨语言对拍(goldenvectors 包在 PATH 上有
 # swift 时会去跑 pkg/wire/swift 的测试,没有则跳过并说明),因此它在装了 Xcode 的
-# 机器上比另外三行慢,首次还要 SwiftPM 解析一次依赖。
-# 五段都经 e2e/gotest 转发 go test -json：失败时在日志末尾补上包名、测试名与进程退出
+# 机器上比另外几行慢,首次还要 SwiftPM 解析一次依赖。
+# 各段都经 e2e/gotest 转发 go test -json：失败时在日志末尾补上包名、测试名与进程退出
 # 的原因，退出码仍是 go test 的；信号发给整个进程组时它也不跟着死。gotest 用普通
 # go build 建在一次性临时目录里（不能用 go run：它会把 go test 的退出码换掉），跑完
 # （含失败）删掉；任何一段失败都让 make 停下。临时目录与 trap 的写法跟 dev/build 一致（git bash 里有 mktemp）。
@@ -204,6 +204,7 @@ test-backend:
 	  "$$tmp/gotest$(EXE)" -C pkg/wire ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/syncwire ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/gitkit ./... && \
+	  "$$tmp/gotest$(EXE)" -C pkg/pluginspec ./... && \
 	  "$$tmp/gotest$(EXE)" -C pkg/usagekit ./...
 
 # 只跑 wire 协议的 Swift 侧:金向量对拍 + 产物守卫。
@@ -276,6 +277,13 @@ lint-fix-frontend: generate
 
 # 本地完整检查
 check: lint test
+
+# 从官方来源仓库的检出重新生成随程序附带的插件(pkg/pluginspec/bundled/data)。先在那边构建好并推到
+# main,这里才记得下提交;增减插件时用 BUNDLED 列出全部插件目录,缺省沿用现在附带的那些。
+EXTENSIONS ?= ../extensions
+BUNDLED ?=
+bundled-plugins:
+	go run -C pkg/pluginspec ./bundled/gen -from "$(abspath $(EXTENSIONS))" $(BUNDLED)
 
 # 生成 mock(go.uber.org/mock)
 mock:

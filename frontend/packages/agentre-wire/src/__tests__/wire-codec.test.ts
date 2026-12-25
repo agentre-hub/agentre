@@ -346,6 +346,23 @@ describe("protobuf rpc envelope", () => {
       sourceDeviceName: "Mac",
       note: "unconfirmed",
     },
+    {
+      case: "userMessage",
+      text: "tea",
+      sourceDevice: "fp",
+      sourceDeviceName: "Mac",
+      note: "",
+      surfaceReplies: [
+        {
+          message: 1,
+          surface: "tag:poll",
+          index: 2,
+          digest: "00aa",
+          values: new TextEncoder().encode('{"drink":"tea"}'),
+          text: "tea",
+        },
+      ],
+    },
   ] as const)("given scalar runtime event $case, it stays typed", (event) => {
     const frame = {
       id: 0n,
@@ -476,6 +493,16 @@ describe("protobuf rpc envelope", () => {
           text: "next",
           sourcePeer: "fp",
           sourceName: "Mac",
+          surfaceReplies: [
+            {
+              message: 0,
+              surface: "tag:poll",
+              index: 0,
+              digest: "00aa",
+              values: new Uint8Array([5]),
+              text: "next",
+            },
+          ],
           note: "sent_before_stop",
           images: [
             {
@@ -1256,4 +1283,36 @@ describe("turn stats on the wire", () => {
       );
     },
   );
+});
+
+describe("插件调用的三种通知", () => {
+  it.each([
+    {
+      case: "pluginCallMessagesNotification" as const,
+      callId: "c1",
+      messages: [
+        { seq: 1, type: "text", data: new TextEncoder().encode("你好") },
+        { seq: 2, type: "text", data: new Uint8Array() },
+      ],
+    },
+    {
+      case: "pluginCallAckNotification" as const,
+      callId: "c1",
+      bytes: 6,
+      messages: 2,
+    },
+    {
+      case: "pluginCallEndNotification" as const,
+      callId: "c1",
+      reason: "result",
+      message: "",
+      resultJson: new TextEncoder().encode('{"content":[]}'),
+      isError: true,
+      messages: 2,
+    },
+  ])("两个方向往返不变：$case", (body) => {
+    expect(
+      ProtobufRpcCodec.decode(ProtobufRpcCodec.encode({ id: 7n, body })),
+    ).toEqual({ id: 7n, body });
+  });
 });

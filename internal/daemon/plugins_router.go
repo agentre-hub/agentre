@@ -176,6 +176,14 @@ func (r *pluginDeviceRouter) Call(ctx context.Context, fingerprint string, req p
 	}, nil
 }
 
+// OpenCall 把界面调用交给插件固定的那台设备。
+func (r *pluginDeviceRouter) OpenCall(ctx context.Context, fingerprint string, req plugingate.RouteOpenCallRequest) (plugingate.Call, error) {
+	if r == nil || r.client == nil {
+		return nil, &plugingate.DeviceOfflineError{Fingerprint: fingerprint}
+	}
+	return r.client.OpenPinnedCall(ctx, fingerprint, req)
+}
+
 func devicePluginProtoToHostStatus(p *agentrewire.DevicePluginState) pluginhost.Status {
 	if p == nil {
 		return pluginhost.Status{}
@@ -191,6 +199,7 @@ func devicePluginProtoToHostStatus(p *agentrewire.DevicePluginState) pluginhost.
 			Description: tl.GetDescription(),
 			ReadOnly:    tl.GetReadOnly(),
 			Hidden:      tl.GetHidden(),
+			HoldOpen:    tl.GetHoldOpen(),
 		})
 	}
 	return pluginhost.Status{

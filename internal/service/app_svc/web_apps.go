@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 

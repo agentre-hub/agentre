@@ -180,7 +180,6 @@ func launchIdentity(req agentruntime.RunRequest, cwd string) string {
 		req.EffectiveProviderKey(),
 		cwd,
 		strings.Join(names, ","),
-		strconv.FormatBool(req.UIEnabled),
 		strconv.Itoa(boundContextWindow(req)),
 	}, "\x00")
 }
@@ -249,7 +248,8 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			// 力度经 --thinking 下发。
 			capability.CapReasoningEffort: true,
 			// 会话里能跑 agrctl 的记忆命令,带完整记忆段落。
-			capability.CapMemory: true,
+			capability.CapMemory:                   true,
+			capability.CapPluginSkillsSystemPrompt: true,
 		},
 	}
 }
@@ -293,7 +293,7 @@ func (r *Runtime) prepareRun(ctx context.Context, req agentruntime.RunRequest) (
 		}
 	}
 	env, err := agentruntime.BuildPiAgentEnv(req.Backend, agentruntime.CLIDeps{
-		Ctl: req.CtlCredentials(), Session: req.ConversationID, UIEnabled: req.UIEnabled,
+		Ctl: req.CtlCredentials(), Session: req.ConversationID,
 	})
 	if err != nil {
 		logger.Ctx(ctx).Error("piagent runtime: BuildPiAgentEnv failed", zap.Int64("sessionID", req.SessionID), zap.Error(err))

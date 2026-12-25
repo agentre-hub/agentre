@@ -513,3 +513,41 @@ func (mr *MockSubagentActivitySourceMockRecorder) SubagentActivity(sessionID any
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubagentActivity", reflect.TypeOf((*MockSubagentActivitySource)(nil).SubagentActivity), sessionID)
 }
+
+// MockSubagentCardSource is a mock of SubagentCardSource interface.
+type MockSubagentCardSource struct {
+	ctrl     *gomock.Controller
+	recorder *MockSubagentCardSourceMockRecorder
+	isgomock struct{}
+}
+
+// MockSubagentCardSourceMockRecorder is the mock recorder for MockSubagentCardSource.
+type MockSubagentCardSourceMockRecorder struct {
+	mock *MockSubagentCardSource
+}
+
+// NewMockSubagentCardSource creates a new mock instance.
+func NewMockSubagentCardSource(ctrl *gomock.Controller) *MockSubagentCardSource {
+	mock := &MockSubagentCardSource{ctrl: ctrl}
+	mock.recorder = &MockSubagentCardSourceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSubagentCardSource) EXPECT() *MockSubagentCardSourceMockRecorder {
+	return m.recorder
+}
+
+// SubagentCardUpdates mocks base method.
+func (m *MockSubagentCardSource) SubagentCardUpdates(sessionID int64) <-chan agentruntime.SubagentCardUpdate {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SubagentCardUpdates", sessionID)
+	ret0, _ := ret[0].(<-chan agentruntime.SubagentCardUpdate)
+	return ret0
+}
+
+// SubagentCardUpdates indicates an expected call of SubagentCardUpdates.
+func (mr *MockSubagentCardSourceMockRecorder) SubagentCardUpdates(sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubagentCardUpdates", reflect.TypeOf((*MockSubagentCardSource)(nil).SubagentCardUpdates), sessionID)
+}

@@ -253,14 +253,45 @@ type TurnOrigin struct {
 	Person string `json:"person,omitempty"`
 }
 
-// CardAnswer 是用户在对话卡片里点按钮回话时附带的结构化答案，随用户消息落转录。
-// 卡片是否定格由之后的用户消息里存在相同 Digest + Index 的 CardAnswer 推出。
-type CardAnswer struct {
-	Digest     string          `json:"digest"`
-	Index      int             `json:"index"`
-	Action     string          `json:"action,omitempty"`
-	ButtonText string          `json:"buttonText,omitempty"`
-	ValuesJSON json.RawMessage `json:"valuesJson,omitempty"`
+// SuppressesUISkills 报告以该来源发起的会话是否没有界面显示（消息类插件或应用），
+// 因而不能提供或读取依赖界面的插件技能。
+func (o *TurnOrigin) SuppressesUISkills() bool {
+	return o != nil && IsNonUIOriginKind(o.Kind)
+}
+
+// IsNonUIOriginKind 报告会话来源类型是否属于无界面显示的消息类插件或应用。
+func IsNonUIOriginKind(kind string) bool {
+	return kind == "plugin" || kind == "app"
+}
+
+// AppendPromptSection 把一段附加提示词（如记忆快照、插件技能清单）接在 base 之后，
+// 任一侧为空时直接返回另一侧，避免产生多余空行。
+func AppendPromptSection(base, section string) string {
+	switch {
+	case section == "":
+		return base
+	case base == "":
+		return section
+	default:
+		return base + "\n\n" + section
+	}
+}
+
+// SurfaceReply 说明一条用户消息回答了哪一段由界面插件显示的内容，随用户消息落转录。那一段是否
+// 定格由之后的用户消息里有没有认得出它的 SurfaceReply 推出，不另存状态。
+type SurfaceReply struct {
+	// Message 从这条用户消息往前数，它与第几条含有同一段内容（Surface、Index、Digest 都相同）的
+	// 回答对应，0 是最近的一条。不用消息 ID：每台设备的消息 ID 各编各的。
+	Message int `json:"message"`
+	// Surface 是接管位置与名称，例如 "tag:名称"。
+	Surface string `json:"surface"`
+	// Index 是同一条回答里同一项接管的第几段，从 0 开始。
+	Index  int    `json:"index"`
+	Digest string `json:"digest"`
+	// Values 是用户填写的值，一个 JSON 对象；含义只有插件知道。
+	Values json.RawMessage `json:"values,omitempty"`
+	// Text 是插件给出的可读文字。
+	Text string `json:"text"`
 }
 
 // PermissionModeChanged CLI 通报自身 permission_mode 已变更。
@@ -427,7 +458,8 @@ type UserMessageEvent struct {
 	SourceDevice     devicefp.Initiator
 	SourceDeviceName string
 	Origin           *TurnOrigin
-	CardAnswer       *CardAnswer
+	// SurfaceReplies 有多份时，这一条由几条排队的回话合并而成。
+	SurfaceReplies []SurfaceReply
 	// Note 见 SteerNote。
 	Note SteerNote
 }

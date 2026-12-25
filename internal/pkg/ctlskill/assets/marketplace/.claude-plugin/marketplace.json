@@ -7,7 +7,7 @@
     {
       "name": "agentre",
       "source": "./agentre",
-      "description": "Agentre built-in skills: draw interactive interfaces, build and register local apps, and control Agentre with agrctl.",
+      "description": "Agentre built-in skills: build and register local apps, and control Agentre with agrctl.",
       "version": "{{VERSION}}"
     }
   ]

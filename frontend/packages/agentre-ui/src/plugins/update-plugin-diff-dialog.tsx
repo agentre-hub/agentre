@@ -17,6 +17,7 @@ import {
   type ResolvePluginErrorInput,
 } from "./error-text";
 import { formatPermissionLabel } from "./format";
+import { PluginTakeoverBox } from "./plugin-ui-summary";
 import type {
   PluginUpdateAvailableView,
   PluginUpdateDiffChange,
@@ -72,6 +73,10 @@ export function UpdatePluginDiffDialog({
         return t("plugins.update.kind.callback");
       case "domain":
         return t("plugins.update.kind.domain");
+      case "claim":
+        return t("plugins.update.kind.claim");
+      case "action":
+        return t("plugins.update.kind.action");
     }
   };
 
@@ -172,6 +177,10 @@ export function UpdatePluginDiffDialog({
               {t("plugins.update.noRiskChanges")}
             </p>
           )}
+
+          {update.takeovers ? (
+            <PluginTakeoverBox takeovers={update.takeovers} />
+          ) : null}
 
           <p className="text-2xs text-muted-foreground">
             {t("plugins.update.keepPermissionsHint")}

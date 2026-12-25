@@ -304,7 +304,8 @@ func TestRuntime_Fanout_GivenTheReplayTurnCannotStart_WhenTheTurnEnds_ThenTheCon
 
 // Given 两条插话由不同对端提交、一轮收尾时都还没送进去, When agentred 续跑下一轮,
 // Then 那一轮的转录以**一行用户消息**起手:正文是两条插话按原顺序合并,来源取第一条
-// 带来源的插话(与桌面端补发本机会话时合并成的那一行同一个形状)。
+// 带来源的插话(与桌面端补发本机会话时合并成的那一行同一个形状);两条插话各回答了一段
+// 内容时,两份回话都在 —— 只留一份,另一段就会重新变成可操作。
 func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscriptOpensWithThemAsOneUserMessage(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -314,11 +315,13 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 		return &transcript_entity.Message{ID: id, SessionID: 5, Role: "user", Seq: int(id), BlocksJSON: "[]"},
 			&transcript_entity.Message{ID: id + 1, SessionID: 5, Role: "assistant", Seq: int(id) + 1, BlocksJSON: "[]"}, nil
 	}
+	tea := agentruntime.SurfaceReply{Surface: "tag:poll", Digest: "d1", Text: "first"}
+	cups := agentruntime.SurfaceReply{Surface: "tag:poll", Index: 1, Digest: "d2", Text: "second"}
 	gomock.InOrder(
 		tp.EXPECT().StartTurn(gomock.Any(), gomock.Any(), "the original question", gomock.Any(), transcript.UserSource{}).
 			Return(turnMessages(1)),
 		tp.EXPECT().StartTurn(gomock.Any(), gomock.Any(), "first\n\nsecond", gomock.Nil(),
-			transcript.UserSource{Device: "sha256:phone", Name: "iPhone"}).
+			transcript.UserSource{Device: "sha256:phone", Name: "iPhone", SurfaceReplies: []agentruntime.SurfaceReply{tea, cups}}).
 			Return(turnMessages(3)),
 	)
 	tp.EXPECT().AllocateFrameSeqs(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("frames not under test")).AnyTimes()
@@ -332,7 +335,8 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 		agentruntime.ConsumedSteer{QueuedID: "q2", Text: "second"},
 	)}
 	src := newFakeSteerSource()
-	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
+	src.Record("q1", handlers.SteerSourceEntry{SurfaceReplies: []agentruntime.SurfaceReply{tea}})
+	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone", SurfaceReplies: []agentruntime.SurfaceReply{cups}})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src, Transcript: tp,

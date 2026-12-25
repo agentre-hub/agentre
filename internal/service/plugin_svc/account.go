@@ -1,0 +1,358 @@
+package plugin_svc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+)
+
+// 本文件是登录账号之后管理带界面插件的那条路：它的来源、版本、清单与启用归 server，桌面端
+// 只发请求，再把 server 给出的最终结果落到本机。没有界面的插件、本地目录插件与没有登录的
+// 桌面端不走这里。
+
+// AccountPluginsPort 是账号 server 上管理带界面插件的端点。
+type AccountPluginsPort = server_svc.PluginUIClient
+
+// AccountSyncPort 是把 server 的结果落到本机要用的同步引擎能力。
+type AccountSyncPort interface {
+	sync_svc.ServerWriter
+	SyncOnce(ctx context.Context) error
+}
+
+// uiAccount 决定带界面插件的一次安装、更新或启用归哪个账号；0 表示就在本机完成。读不出登录
+// 状态时返回错误：当成没有登录会悄悄装出一个只在本机的插件。
+//
+// 不看 lastAcct：它为清理密钥而记，凭据被收回时不清，也晚于登录状态落库。
+func (s *Service) uiAccount(ctx context.Context, srcType string, hasUI bool) (int64, error) {
+	if !hasUI || srcType == plugin_entity.SourceDirectory || s.accountSync == nil {
+		return 0, nil
+	}
+	return s.accountSync.CurrentAccount(ctx)
+}
+
+// rowAccount 同 uiAccount，用于一个已经装着的插件；hasUI 是操作之后它有没有界面。账号还不认识的界面
+// 插件与别的账号留下的，server 改不了，仍在本机完成。
+func (s *Service) rowAccount(ctx context.Context, row *plugin_entity.Plugin, hasUI bool) (int64, error) {
+	if row.LocalOnly {
+		return 0, nil
+	}
+	src, _ := row.GetSource()
+	accountID, err := s.uiAccount(ctx, src.Type, hasUI)
+	if err != nil || row.HasUI() && !row.InAccount(accountID) {
+		return 0, err
+	}
+	return accountID, nil
+}
+
+// ── 错误 ────────────────────────────────────────────────────────────────────
+
+// server 上与插件界面无关、但这些端点也会答的业务码（与 agentre-server/internal/pkg/code 一致）。
+const (
+	serverCodeObjectNotFound  = 30801
+	serverCodeObjectDeleted   = 30802
+	serverCodePluginKeyExists = 31600
+)
+
+// accountError 把 server 与同步引擎的错误换成带稳定原因码的错误；不带 server 的原文。
+func accountError(err error) error {
+	var refused *server_svc.PluginUIError
+	var mismatch *syncwire.VersionMismatchError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &refused):
+		return refusedError(refused)
+	case errors.As(err, &mismatch):
+		return ErrAccountVersionMismatch
+	case errors.Is(err, sync_svc.ErrAccountChanged),
+		errors.Is(err, server_svc.ErrNotLoggedIn),
+		server_svc.IsCredentialRejected(err):
+		return ErrAccountChanged
+	case server_svc.IsUnreachable(err):
+		return ErrAccountServerUnreachable
+	default:
+		return err
+	}
+}
+
+func refusedError(refused *server_svc.PluginUIError) error {
+	switch refused.Code {
+	case syncwire.CodePluginSourceRefused:
+		return ErrServerSourceRefused
+	case syncwire.CodePluginSourceUnavailable:
+		return ErrServerSourceUnavailable
+	case syncwire.CodePluginSourceTooLarge:
+		return ErrServerSourceTooLarge
+	case syncwire.CodePluginChecksumMismatch:
+		return pluginstore.ErrChecksumMismatch
+	case syncwire.CodePluginManifestInvalid:
+		detail := "plugin manifest is invalid"
+		if p := refused.Problem; p != nil {
+			parts := slices.DeleteFunc([]string{p.Path, p.Field, p.Detail}, func(part string) bool { return part == "" })
+			if len(parts) > 0 {
+				detail = strings.Join(parts, ": ")
+			}
+		}
+		return pluginrpc.ErrAppInvalidManifest.WithMessage(detail)
+	case syncwire.CodePluginPreviewStale:
+		return ErrPluginPreviewStale
+	case syncwire.CodePluginStorageFull:
+		return ErrPluginStorageFull
+	case serverCodePluginKeyExists:
+		return ErrPluginKeyExists
+	case serverCodeObjectNotFound, serverCodeObjectDeleted:
+		return ErrPluginNotFound
+	default:
+		return refused
+	}
+}
+
+// ── 预览 ────────────────────────────────────────────────────────────────────
+
+const maxAccountPreviews = 16
+
+// accountPreviews 记着最近几次 server 预览。来源已经钉到提交或校验值，同一份请求的结果不变；
+// 确认时直接用它，不让 server 为同一个版本再取一遍。
+type accountPreviews struct {
+	mu    sync.Mutex
+	order []string
+	byKey map[string]*syncwire.PluginPreview
+}
+
+// accountPreviewKey 带上已装的那一行的账号版本：差异是相对它算的，它变了就要重新预览。
+func accountPreviewKey(accountID, installedVersion int64, req syncwire.PluginPreviewRequest) string {
+	return fmt.Sprintf("%d|%d|%s|%s|%s", accountID, installedVersion, req.SyncID, req.Key, pluginSourceKey(req.Source))
+}
+
+func (p *accountPreviews) get(key string) *syncwire.PluginPreview {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.byKey[key]
+}
+
+func (p *accountPreviews) put(key string, preview *syncwire.PluginPreview) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.byKey == nil {
+		p.byKey = map[string]*syncwire.PluginPreview{}
+	}
+	if _, known := p.byKey[key]; !known {
+		p.order = append(p.order, key)
+	}
+	p.byKey[key] = preview
+	if len(p.order) > maxAccountPreviews {
+		delete(p.byKey, p.order[0])
+		p.order = p.order[1:]
+	}
+}
+
+// previewOnServer 请 server 预览一个钉死的来源。
+func (s *Service) previewOnServer(
+	ctx context.Context, accountID, installedVersion int64, req syncwire.PluginPreviewRequest,
+) (*syncwire.PluginPreview, error) {
+	preview, err := s.accountPlugins.PreviewPlugin(ctx, req)
+	if err != nil {
+		return nil, accountError(err)
+	}
+	s.accountPreviews.put(accountPreviewKey(accountID, installedVersion, req), preview)
+	return preview, nil
+}
+
+// previewedOnServer 交回确认前看过的那份预览；没有（从市场安装、重启之后）就现取一次。
+func (s *Service) previewedOnServer(
+	ctx context.Context, accountID, installedVersion int64, req syncwire.PluginPreviewRequest,
+) (*syncwire.PluginPreview, error) {
+	if seen := s.accountPreviews.get(accountPreviewKey(accountID, installedVersion, req)); seen != nil {
+		return seen, nil
+	}
+	return s.previewOnServer(ctx, accountID, installedVersion, req)
+}
+
+// ── 安装与更新 ──────────────────────────────────────────────────────────────
+
+// addOnServer 经 server 新装一个插件。row 是本机从同一个来源读出来的样子，只用它的标识、来源、
+// 清单与运行位置；落库的是 server 的结果。accept 在安装之前看 server 读出来的清单，可以拒绝；nil 表示用户看过的就是这份预览。
+func (s *Service) addOnServer(
+	ctx context.Context, accountID int64, row *plugin_entity.Plugin,
+	accept func(syncwire.PluginManifest) error,
+) (*PluginView, error) {
+	// 本机已有同标识的插件时先拦下：账号里那一份装好了也落不进来。
+	existing, err := s.pluginsRepo.FindByKey(ctx, row.Key)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, ErrPluginKeyExists
+	}
+	source, _ := row.GetSource()
+	placement, _ := row.GetPlacement()
+	preview, err := s.previewedOnServer(ctx, accountID, 0, syncwire.PluginPreviewRequest{Key: row.Key, Source: source})
+	if err != nil {
+		return nil, err
+	}
+	if accept != nil {
+		if err := accept(preview.Manifest); err != nil {
+			return nil, err
+		}
+	}
+	syncID, err := s.installOnServer(ctx, accountID, preview, syncwire.PluginInstallRequest{Placement: &placement})
+	if err != nil {
+		return nil, err
+	}
+	_ = s.ApplyFromRepo(ctx)
+	s.emitPluginsChanged()
+	landed, err := s.requirePlugin(ctx, syncID)
+	if err != nil {
+		return nil, err
+	}
+	return s.buildPluginView(ctx, landed), nil
+}
+
+// updateOnServer 经 server 把插件更新到 fetched 那个版本。
+func (s *Service) updateOnServer(
+	ctx context.Context, accountID int64, syncID string, fetched *pluginstore.Fetched, confirmToken string,
+) (*PluginView, error) {
+	// 先同步一次：本机还没送出的设置改动先到账号里，不被接下来落地的结果盖掉；要更新的也是
+	// 账号里现在的那一版。
+	if err := s.accountSync.SyncOnce(ctx); err != nil {
+		return nil, accountError(err)
+	}
+	row, err := s.requirePlugin(ctx, syncID)
+	if err != nil {
+		return nil, err
+	}
+	source := pinnedToFetched(row, fetched)
+	preview, err := s.previewedOnServer(ctx, accountID, row.SyncVersion, syncwire.PluginPreviewRequest{SyncID: syncID, Key: row.Key, Source: source})
+	if err != nil {
+		return nil, err
+	}
+	update := newCachedUpdate(syncID, fetched, preview.Changes)
+	// 令牌里有版本与提交：带来的不是这一个，说明用户看过的是别的版本，没有新增能力也要重新确认。
+	if token := strings.TrimSpace(confirmToken); token != update.confirmToken && (token != "" || len(update.changes) > 0) {
+		s.updatesMu.Lock()
+		s.updates[syncID] = update
+		s.updatesMu.Unlock()
+		s.emitPluginsChanged()
+		return nil, &UpdateConfirmRequiredError{
+			Version: update.version, Commit: update.commit, ConfirmToken: update.confirmToken, Changes: update.changes,
+		}
+	}
+
+	req := syncwire.PluginInstallRequest{SyncID: syncID}
+	if req.Placement, err = s.placementForUpdate(row, preview.Manifest); err != nil {
+		return nil, err
+	}
+	if _, err := s.installOnServer(ctx, accountID, preview, req); err != nil {
+		return nil, err
+	}
+	if row, err = s.requirePlugin(ctx, syncID); err != nil {
+		return nil, err
+	}
+	return s.settleUpdate(ctx, row, fetched), nil
+}
+
+// placementForUpdate 只在新版本开始要求固定设备、而现在没有固定时给出本机；其余保持原样。
+func (s *Service) placementForUpdate(row *plugin_entity.Plugin, manifest syncwire.PluginManifest) (*plugin_entity.Placement, error) {
+	current, _ := row.GetPlacement()
+	if !manifestRequiresDevicePlacement(manifest) ||
+		(current.Mode == syncwire.PluginPlacementDevice && strings.TrimSpace(current.DeviceFingerprint) != "") {
+		return nil, nil
+	}
+	fp := s.localFingerprint()
+	if fp == "" {
+		return nil, ErrDevicePlacementRequired
+	}
+	return &plugin_entity.Placement{Mode: syncwire.PluginPlacementDevice, DeviceFingerprint: fp}, nil
+}
+
+// installOnServer 把预览过的来源与文件交给 server 安装，并把结果落到本机；返回同步标识。
+func (s *Service) installOnServer(
+	ctx context.Context, accountID int64, preview *syncwire.PluginPreview, req syncwire.PluginInstallRequest,
+) (string, error) {
+	req.Key, req.Source, req.Files = preview.Key, preview.Source, preview.Manifest.UI.Files()
+	res, err := s.accountPlugins.InstallPlugin(ctx, req)
+	if err != nil {
+		return "", accountError(err)
+	}
+	if res.SyncID == "" || res.Payload == nil {
+		return "", errors.New("account server returned an incomplete install result")
+	}
+	payload, err := json.Marshal(res.Payload)
+	if err != nil {
+		return "", err
+	}
+	if err := s.accountSync.LandServerRow(ctx, sync_svc.ServerRow{
+		AccountID: accountID, Kind: syncwire.KindPlugin, SyncID: res.SyncID, Version: res.Version, Payload: payload,
+	}, &s.rowMu); err != nil {
+		logger.Ctx(ctx).Warn("plugin_svc.installOnServer: installed in the account but not landed here",
+			zap.String("pluginSyncId", res.SyncID), zap.String("pluginKey", preview.Key),
+			zap.Int64("version", res.Version), zap.Error(err))
+		return "", accountError(err)
+	}
+	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+	logger.Ctx(ctx).Info("plugin_svc.installOnServer: plugin installed through the account",
+		zap.String("pluginSyncId", res.SyncID), zap.String("pluginKey", preview.Key),
+		zap.String("version", preview.Version))
+	return res.SyncID, nil
+}
+
+// ── 启用 ────────────────────────────────────────────────────────────────────
+
+// enableOnServer 经 server 启用一个插件。应答只有版本号，定义由随后的拉取带回。
+func (s *Service) enableOnServer(ctx context.Context, accountID int64, row *plugin_entity.Plugin) (*plugin_entity.Plugin, error) {
+	if err := s.accountSync.SyncAround(ctx, accountID, func(ctx context.Context) error {
+		_, err := s.accountPlugins.EnablePlugin(ctx, syncwire.PluginEnableRequest{SyncID: row.SyncID})
+		return err
+	}); err != nil {
+		return nil, accountError(err)
+	}
+	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+	_ = s.ApplyFromRepo(ctx)
+	row, err := s.requirePlugin(ctx, row.SyncID)
+	if err != nil {
+		return nil, err
+	}
+	s.notifyPluginReadyOrChanged(row.SyncID, row.Enabled)
+	s.emitPluginsChanged()
+	return row, nil
+}
+
+// pinnedToFetched 是插件的来源钉到 fetched 那个版本后的样子。
+func pinnedToFetched(row *plugin_entity.Plugin, fetched *pluginstore.Fetched) plugin_entity.Source {
+	src, _ := row.GetSource()
+	if fetched.Commit != "" {
+		src.Commit = fetched.Commit
+	}
+	if fetched.Archive != "" {
+		src.Archive = fetched.Archive
+	}
+	// 附带的版本以内容哈希标识；换到来源里的提交之后它不再成立，不能留着。
+	src.SHA256 = fetched.SHA256
+	return src
+}
+
+// newCachedUpdate 记下一个可用的新版本与确认它用的令牌。
+func newCachedUpdate(syncID string, fetched *pluginstore.Fetched, changes []syncwire.PluginChange) *cachedUpdate {
+	return &cachedUpdate{
+		version:      fetched.Plugin.Version,
+		commit:       fetched.Commit,
+		archive:      fetched.Archive,
+		sha256:       fetched.SHA256,
+		confirmToken: computeDiffConfirmToken(syncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, changes),
+		changes:      convertDiffChanges(changes),
+	}
+}

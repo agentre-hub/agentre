@@ -304,7 +304,7 @@ func TestSteerInsert_CarriesTextAndImagesAndReportsTheMessageOnce(t *testing.T) 
 			&blocks.TextBlock{Text: "look"},
 			blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte("png")}},
 		},
-		CardAnswer: &agentruntime.CardAnswer{Digest: "d"},
+		SurfaceReplies: []agentruntime.SurfaceReply{{Digest: "d"}},
 	}
 	receipt, err := s.r.Steer(context.Background(), 42, req)
 	require.NoError(t, err)

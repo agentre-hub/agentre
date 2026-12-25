@@ -64,13 +64,19 @@ func TestRemoveAgent_StripsAgentFromPluginsAndQueuesUpdatesForSyncedRows(t *test
 	}
 	require.NoError(t, untouchedPlugin.SetAgentSyncIDs([]string{"agent-keep"}))
 
+	autoGrantPlugin := &plugin_entity.Plugin{
+		ID: 4, Key: "auto-plg", Name: "Auto", Enabled: true, AutoGrant: true, Status: consts.ACTIVE,
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "plg-auto", SyncAccountID: 7, SyncVersion: 5},
+	}
+	require.NoError(t, autoGrantPlugin.SetExcludedAgentSyncIDs([]string{"agent-gone", "agent-keep"}))
+
 	plugins := mock_plugin_repo.NewMockPluginRepo(ctrl)
-	plugins.EXPECT().List(gomock.Any()).Return([]*plugin_entity.Plugin{syncedPlugin, localOnlyPlugin, untouchedPlugin}, nil)
+	plugins.EXPECT().List(gomock.Any()).Return([]*plugin_entity.Plugin{syncedPlugin, localOnlyPlugin, untouchedPlugin, autoGrantPlugin}, nil)
 	var updated []*plugin_entity.Plugin
 	plugins.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *plugin_entity.Plugin) error {
 		updated = append(updated, p)
 		return nil
-	}).Times(2)
+	}).Times(3)
 	plugin_repo.RegisterPlugin(plugins)
 
 	var queued []*syncqueue_entity.OutboundQueueItem
@@ -83,7 +89,7 @@ func TestRemoveAgent_StripsAgentFromPluginsAndQueuesUpdatesForSyncedRows(t *test
 
 	require.NoError(t, (&agentAdapter{}).remove(context.Background(), &inbound{Kind: syncwire.KindAgent, SyncID: "agent-gone"}))
 
-	require.Len(t, updated, 2)
+	require.Len(t, updated, 3)
 	gotAgents, err := syncedPlugin.GetAgentSyncIDs()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"agent-keep"}, gotAgents)
@@ -95,10 +101,16 @@ func TestRemoveAgent_StripsAgentFromPluginsAndQueuesUpdatesForSyncedRows(t *test
 	require.NoError(t, err)
 	assert.Empty(t, localAgents)
 
-	require.Len(t, queued, 1, "只为已归属账号的非 local_only 插件排上行更新")
+	autoExcluded, err := autoGrantPlugin.GetExcludedAgentSyncIDs()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"agent-keep"}, autoExcluded)
+
+	require.Len(t, queued, 2, "只为已归属账号的非 local_only 插件排上行更新")
 	assert.Equal(t, syncwire.KindPlugin, queued[0].EntityType)
 	assert.Equal(t, "plg-synced", queued[0].EntitySyncID)
 	assert.Equal(t, OpUpdate, queued[0].Op)
 	assert.Equal(t, int64(3), queued[0].BaseVersion)
 	assert.Equal(t, int64(7), queued[0].SyncAccountID)
+	assert.Equal(t, "plg-auto", queued[1].EntitySyncID)
+	assert.Equal(t, int64(5), queued[1].BaseVersion)
 }

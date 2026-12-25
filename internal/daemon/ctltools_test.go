@@ -32,10 +32,8 @@ func TestInstallCtlTools_GivenBundledAgrctl_ThenBinaryAndSkillLandWhereTheDeskto
 	skill, err := os.ReadFile(filepath.Join(home, ".agents", "skills", "agrctl", "SKILL.md")) //nolint:gosec // G304: 同上,临时 home。
 	require.NoError(t, err, "the universal agrctl skill is laid down for the host user")
 	assert.Contains(t, string(skill), path, "the skill points at the installed agrctl")
-	for _, name := range []string{"agentre-visualize", "agentre-app"} {
-		_, err = os.Stat(filepath.Join(home, ".agents", "skills", name, "SKILL.md"))
-		assert.NoError(t, err, "universal skill %s is laid down", name)
-	}
+	_, err = os.Stat(filepath.Join(home, ".agents", "skills", "agentre-app", "SKILL.md"))
+	assert.NoError(t, err, "universal skill agentre-app is laid down")
 	_, err = os.Stat(filepath.Join(home, ".claude", "plugins", "marketplaces", "agentre", "agentre", ".claude-plugin", "plugin.json"))
 	assert.NoError(t, err, "and the Claude Code agentre plugin form too")
 }

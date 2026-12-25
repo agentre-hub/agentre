@@ -12,7 +12,14 @@ import {
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
-import type { PluginAgentOption, PluginView, PluginsPort } from "./types";
+import {
+  buildAgentGrantTogglePatch,
+  hasPluginGrantsTab,
+  isPluginGrantedToAgent,
+  type PluginAgentOption,
+  type PluginView,
+  type PluginsPort,
+} from "./types";
 
 export type MemberPluginsPort = Pick<
   PluginsPort,
@@ -118,6 +125,12 @@ export function MemberPluginsBlock({
     ? matchedOption.backendSupported
     : backendSupported;
 
+  // 纯界面插件不需要按成员授权，与插件页「授权」页签保持同一判据。
+  const grantablePlugins = React.useMemo(
+    () => plugins.filter(hasPluginGrantsTab),
+    [plugins],
+  );
+
   const handleToggle = async (plugin: PluginView, next: boolean) => {
     if (
       !agentSyncId ||
@@ -130,19 +143,14 @@ export function MemberPluginsBlock({
     inFlightWritesRef.current += 1;
     setPendingSyncIds((prev) => new Set(prev).add(plugin.syncId));
 
-    const currentIds = plugin.agentSyncIds ?? [];
-    const nextIds = next
-      ? Array.from(new Set([...currentIds, agentSyncId]))
-      : currentIds.filter((id) => id !== agentSyncId);
+    const patch = buildAgentGrantTogglePatch(plugin, agentSyncId, next);
 
     try {
-      const updated = await port.patchPlugin(plugin.syncId, {
-        agentSyncIds: nextIds,
-      });
+      const updated = await port.patchPlugin(plugin.syncId, patch);
       setPlugins((prev) =>
         prev.map((item) =>
           item.syncId === plugin.syncId
-            ? (updated ?? { ...item, agentSyncIds: nextIds })
+            ? (updated ?? { ...item, ...patch })
             : item,
         ),
       );
@@ -200,15 +208,15 @@ export function MemberPluginsBlock({
             {t("plugins.actions.retry")}
           </Button>
         </div>
-      ) : !loading && plugins.length === 0 ? (
+      ) : !loading && grantablePlugins.length === 0 ? (
         <p className="rounded-md bg-field-fill px-3 py-2 text-xs text-muted-foreground">
           {t("plugins.memberBlock.empty")}
         </p>
-      ) : plugins.length > 0 ? (
+      ) : grantablePlugins.length > 0 ? (
         <div className="flex flex-col gap-1 rounded-lg bg-field-fill p-1">
-          {plugins.map((plugin) => {
+          {grantablePlugins.map((plugin) => {
             const checked = Boolean(
-              agentSyncId && (plugin.agentSyncIds ?? []).includes(agentSyncId),
+              agentSyncId && isPluginGrantedToAgent(plugin, agentSyncId),
             );
             const disabled =
               !effectiveBackendSupported ||

@@ -16,8 +16,11 @@ import {
   UninstallPluginDialog,
   UpdatePluginDiffDialog,
   formatPluginErrorText,
+  hasPluginGrantsTab,
   hasPluginLinkTab,
+  hasPluginToolsTab,
   isRemoteOnlyPlugin,
+  isUIOnlyPlugin,
   requiresDevicePlacement,
   resolvePluginError,
 } from "../index";
@@ -42,6 +45,9 @@ describe("plugins & market public API", () => {
     expect(typeof resolvePluginError).toBe("function");
     expect(typeof requiresDevicePlacement).toBe("function");
     expect(typeof hasPluginLinkTab).toBe("function");
+    expect(typeof hasPluginToolsTab).toBe("function");
+    expect(typeof hasPluginGrantsTab).toBe("function");
+    expect(typeof isUIOnlyPlugin).toBe("function");
     expect(typeof isRemoteOnlyPlugin).toBe("function");
   });
 });

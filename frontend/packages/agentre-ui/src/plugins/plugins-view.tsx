@@ -22,6 +22,7 @@ import { isDeviceStarting } from "./format";
 import { PluginDetail } from "./plugin-detail";
 import { PluginIcon } from "./plugin-icon";
 import {
+  isUIOnlyPlugin,
   lacksAgentAccess,
   type MarketItemKind,
   type PluginAgentOption,
@@ -53,6 +54,21 @@ function summarizePluginRow(
 ): { subtitle: string; mark?: StatusMarkState } {
   if (!plugin.enabled) {
     return { subtitle: t("plugins.deviceState.stopped"), mark: "stopped" };
+  }
+  if (isUIOnlyPlugin(plugin)) {
+    if (plugin.manifest.ui && !plugin.manifest.ui.supported) {
+      return {
+        subtitle: t("plugins.ui.needsUpgradeShort"),
+        mark: "unknown",
+      };
+    }
+    if (plugin.updateAvailable) {
+      return { subtitle: t("market.updateAvailable") };
+    }
+    if (plugin.localOnly) {
+      return { subtitle: t("plugins.localOnly") };
+    }
+    return { subtitle: t("plugins.deviceState.ready") };
   }
   const onlineDevices = plugin.devices.filter((d) => d.online);
   if (plugin.devices.length > 0 && onlineDevices.length === 0) {
@@ -215,6 +231,23 @@ export function PluginsView({
     [],
   );
 
+  const handleAccountRetried = React.useCallback(
+    (previousSyncId: string, updated: PluginView) => {
+      // 账号里已有同一个插件时，这台设备上的那一份会并进去，改用账号里的标识。
+      setPlugins((prev) =>
+        prev.map((p) => (p.syncId === previousSyncId ? updated : p)),
+      );
+      if (updated.syncId !== previousSyncId) onSelect(updated.syncId);
+      if (!updated.deviceOnlyReason) {
+        setAnnouncement(
+          t("plugins.announcements.joinedAccount", { name: updated.name }),
+        );
+      }
+      void loadAll();
+    },
+    [loadAll, onSelect, t],
+  );
+
   const handleAdded = React.useCallback(
     (created: PluginView) => {
       setPlugins((prev) => {
@@ -227,8 +260,9 @@ export function PluginsView({
         t("plugins.announcements.installed", { name: created.name }),
       );
       onSelect(created.syncId);
+      void loadAll();
     },
-    [onSelect, t],
+    [loadAll, onSelect, t],
   );
 
   const handleUninstalled = React.useCallback(
@@ -476,6 +510,9 @@ export function PluginsView({
             onBack={() => onSelect(null)}
             onPluginChanged={handlePluginChanged}
             onReload={() => void loadAll()}
+            onAccountRetried={(updated) =>
+              handleAccountRetried(selectedPlugin.syncId, updated)
+            }
             onUninstalled={() =>
               handleUninstalled(selectedPlugin.syncId, selectedPlugin.name)
             }

@@ -92,7 +92,7 @@ import { AGENTRE_UI_NAMESPACE } from "@agentre-hub/agentre-ui/i18n";
 import i18n from "@/i18n";
 import { errorText, parseCodedError } from "@/lib/app-error";
 import { splitErrorDetail } from "@/lib/error-detail";
-import { loadCardDraft, saveCardDraft } from "@/lib/card-drafts";
+import { loadLocalDraft, saveLocalDraft } from "@/lib/local-drafts";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
 import type { LiveStream } from "@/stores/chat-streams/types";
 import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
@@ -1749,12 +1749,12 @@ export function createDesktopReviewPorts(): ReviewPorts {
       } as appModels.ReviewEditThreadRequest);
     },
 
-    // 与对话卡片共用同一份本机草稿存储（键以 review: 开头，不会撞上），一起受上限约束。
+    // 与界面插件、记忆页共用同一份本机草稿存储（键以 review: 开头，不会撞上），一起受上限约束。
     loadInputDraft(key) {
-      return loadCardDraft(key);
+      return loadLocalDraft(key);
     },
     saveInputDraft(key, values) {
-      saveCardDraft(key, values);
+      saveLocalDraft(key, values);
     },
 
     async deleteDraft(id, threadId): Promise<void> {

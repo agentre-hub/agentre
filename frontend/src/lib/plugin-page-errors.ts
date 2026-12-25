@@ -50,6 +50,15 @@ export const PLUGIN_REASON_MAP: Readonly<Record<string, KnownPluginErrorCode>> =
     plugin_source_dir_not_found: "source_dir_not_found",
     plugin_source_manifest_missing: "source_manifest_missing",
     plugin_source_invalid: "source_invalid",
+    account_server_unreachable: "account_server_unreachable",
+    account_version_mismatch: "account_version_mismatch",
+    account_changed: "account_changed",
+    plugin_account_refused: "account_refused",
+    plugin_source_refused: "source_refused",
+    plugin_source_unavailable: "source_unavailable",
+    plugin_source_too_large: "source_too_large",
+    plugin_preview_stale: "preview_stale",
+    plugin_storage_full: "storage_full",
 
     // internal/pkg/pluginrpc/errors.go
     invalid_params: "invalid_params",

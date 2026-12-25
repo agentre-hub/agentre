@@ -92,15 +92,20 @@ export interface RuntimeEventNotificationFrame {
         /** 见 wire.proto 的 ConsumedSteer.note;空 = 没有注记。 */
         note?: string;
         origin?: { kind: string; name: string; person: string };
-        cardAnswer?: {
-          digest: string;
-          index: number;
-          action: string;
-          buttonText: string;
-          valuesJson: Uint8Array;
-        };
+        /** 没有时不出这一格。 */
+        surfaceReplies?: SurfaceReplyValue[];
       }
     | StructuredRuntimeEvent;
+}
+
+/** 见 wire.proto 的 SurfaceReply；`values` 是一个 JSON 对象的 UTF-8 字节。 */
+export interface SurfaceReplyValue {
+  message: number;
+  surface: string;
+  index: number;
+  digest: string;
+  values: Uint8Array;
+  text: string;
 }
 
 export type StructuredRuntimeEvent = {
@@ -228,6 +233,27 @@ export interface BackgroundWorkNotificationFrame {
   agents: number;
   commands: number;
 }
+/** 插件调用的三种通知，两个方向相同；往来的约定见 wire.proto 的 PluginCallOpenRequest。 */
+export interface PluginCallMessagesNotificationFrame {
+  case: "pluginCallMessagesNotification";
+  callId: string;
+  messages: { seq: number; type: string; data: Uint8Array }[];
+}
+export interface PluginCallAckNotificationFrame {
+  case: "pluginCallAckNotification";
+  callId: string;
+  bytes: number;
+  messages: number;
+}
+export interface PluginCallEndNotificationFrame {
+  case: "pluginCallEndNotification";
+  callId: string;
+  reason: string;
+  message: string;
+  resultJson: Uint8Array;
+  isError: boolean;
+  messages: number;
+}
 /** CLI 在轮次之间报出的提示，恰有一格非空。没有 seq，不补发。 */
 export interface SessionHintNotificationFrame {
   case: "sessionHintNotification";
@@ -236,6 +262,9 @@ export interface SessionHintNotificationFrame {
   title?: string;
 }
 export type RpcNotificationBody =
+  | PluginCallMessagesNotificationFrame
+  | PluginCallAckNotificationFrame
+  | PluginCallEndNotificationFrame
   | RuntimeEventNotificationFrame
   | RunResultDoneNotificationFrame
   | AutonomousTurnStartedNotificationFrame
@@ -583,15 +612,18 @@ function decodeRuntimeEvent(
               },
             }
           : {}),
-        ...(event.value.cardAnswer
+        ...(event.value.surfaceReplies.length > 0
           ? {
-              cardAnswer: {
-                digest: event.value.cardAnswer.digest,
-                index: event.value.cardAnswer.index,
-                action: event.value.cardAnswer.action,
-                buttonText: event.value.cardAnswer.buttonText,
-                valuesJson: event.value.cardAnswer.valuesJson,
-              },
+              surfaceReplies: event.value.surfaceReplies.map(
+                ({ message, surface, index, digest, values, text }) => ({
+                  message,
+                  surface,
+                  index,
+                  digest,
+                  values,
+                  text,
+                }),
+              ),
             }
           : {}),
       };
@@ -721,6 +753,44 @@ function encodeNotification(value: RpcNotificationBody) {
       },
     });
   }
+  if (value.case === "pluginCallMessagesNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "pluginCallMessages",
+        value: create(pb.PluginCallMessagesNotificationSchema, {
+          callId: value.callId,
+          messages: value.messages.map((m) => ({ ...m, seq: BigInt(m.seq) })),
+        }),
+      },
+    });
+  }
+  if (value.case === "pluginCallAckNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "pluginCallAck",
+        value: create(pb.PluginCallAckNotificationSchema, {
+          callId: value.callId,
+          bytes: BigInt(value.bytes),
+          messages: BigInt(value.messages),
+        }),
+      },
+    });
+  }
+  if (value.case === "pluginCallEndNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "pluginCallEnd",
+        value: create(pb.PluginCallEndNotificationSchema, {
+          callId: value.callId,
+          reason: value.reason,
+          message: value.message,
+          resultJson: value.resultJson,
+          isError: value.isError,
+          messages: BigInt(value.messages),
+        }),
+      },
+    });
+  }
   return create(RpcNotificationSchema, {
     payload: {
       case: "autonomousTurnStarted",
@@ -836,6 +906,39 @@ function decodeNotification(
       ...(v.preempted ? { preempted: true } : {}),
     };
   }
+  if (value.payload.case === "pluginCallMessages") {
+    const v = value.payload.value;
+    return {
+      case: "pluginCallMessagesNotification",
+      callId: v.callId,
+      messages: v.messages.map(({ seq, type, data }) => ({
+        seq: safeNumber(seq, "seq"),
+        type,
+        data,
+      })),
+    };
+  }
+  if (value.payload.case === "pluginCallAck") {
+    const v = value.payload.value;
+    return {
+      case: "pluginCallAckNotification",
+      callId: v.callId,
+      bytes: safeNumber(v.bytes, "bytes"),
+      messages: safeNumber(v.messages, "messages"),
+    };
+  }
+  if (value.payload.case === "pluginCallEnd") {
+    const v = value.payload.value;
+    return {
+      case: "pluginCallEndNotification",
+      callId: v.callId,
+      reason: v.reason,
+      message: v.message,
+      resultJson: v.resultJson,
+      isError: v.isError,
+      messages: safeNumber(v.messages, "messages"),
+    };
+  }
   throw new TypeError("wire: 未知 RPC 通知");
 }
 
@@ -866,7 +969,10 @@ export const ProtobufRpcCodec = {
       frame.body.case === "backgroundWorkNotification" ||
       frame.body.case === "sessionHintNotification" ||
       frame.body.case === "autonomousTurnEventNotification" ||
-      frame.body.case === "autonomousTurnDoneNotification"
+      frame.body.case === "autonomousTurnDoneNotification" ||
+      frame.body.case === "pluginCallMessagesNotification" ||
+      frame.body.case === "pluginCallAckNotification" ||
+      frame.body.case === "pluginCallEndNotification"
     ) {
       return toBinary(
         RpcFrameSchema,

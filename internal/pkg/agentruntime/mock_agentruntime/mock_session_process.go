@@ -21,6 +21,7 @@ import (
 type MockSessionProcessInspector struct {
 	ctrl     *gomock.Controller
 	recorder *MockSessionProcessInspectorMockRecorder
+	isgomock struct{}
 }
 
 // MockSessionProcessInspectorMockRecorder is the mock recorder for MockSessionProcessInspector.

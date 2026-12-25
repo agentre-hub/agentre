@@ -1,7 +1,10 @@
 import type { ChatImageAttachment } from "@agentre-hub/agentre-ui";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { useQueuedMessagesStore } from "../queued-messages-store";
+import {
+  queuedSurfaceReplies,
+  useQueuedMessagesStore,
+} from "../queued-messages-store";
 
 const items = (key: number | string) =>
   (useQueuedMessagesStore.getState().queuedBySession.get(key)?.items ?? []).map(
@@ -328,5 +331,91 @@ describe("queued-messages-store", () => {
 
     expect(items(1)).toEqual(["b"]);
     expect(dropped(1)).toEqual(["a"]);
+  });
+
+  describe("queuedSurfaceReplies", () => {
+    const reply = {
+      message: 0,
+      surface: "tag:quiz",
+      index: 0,
+      digest: "dig",
+      values: { tb: 8 },
+      text: "8 TB",
+    };
+
+    it("Given a queued reply, When it is withdrawn, Then it leaves; other messages do not change the snapshot", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, { id: "a", text: "hello", cancellable: true });
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toBe(
+        queuedSurfaceReplies.getSnapshot(1),
+      );
+
+      store.append(1, {
+        id: "b",
+        text: "8 TB",
+        cancellable: true,
+        surfaceReply: reply,
+      });
+      const queued = queuedSurfaceReplies.getSnapshot(1);
+      expect(queued).toEqual([reply]);
+      store.append(2, { id: "c", text: "elsewhere", cancellable: true });
+      expect(queuedSurfaceReplies.getSnapshot(1)).toBe(queued);
+      expect(queuedSurfaceReplies.getSnapshot(2)).toEqual([]);
+
+      store.withdraw(1, ["b"]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+    });
+
+    it("Given a queued reply, When it is taken, Then it still counts until the turn ends, because its message shows up later", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, {
+        id: "a",
+        text: "8 TB",
+        cancellable: true,
+        surfaceReply: reply,
+      });
+      store.consume(1, ["a"]);
+      expect(items(1)).toEqual([]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([reply]);
+
+      store.settleTurn(1, true);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+      expect(useQueuedMessagesStore.getState().queuedBySession.has(1)).toBe(
+        false,
+      );
+    });
+
+    it("Given a reply was listed as undelivered, When the engine takes it after all, Then it still counts until that turn ends", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, {
+        id: "a",
+        text: "8 TB",
+        cancellable: false,
+        surfaceReply: reply,
+      });
+      store.settleTurn(1, false);
+      store.consume(1, ["a"]);
+      expect(dropped(1)).toEqual([]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([reply]);
+
+      store.settleTurn(1, true);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+    });
+
+    it("Given a reply was not delivered, When the user discards it, Then it leaves", () => {
+      const store = useQueuedMessagesStore.getState();
+      store.append(1, {
+        id: "a",
+        text: "8 TB",
+        cancellable: false,
+        surfaceReply: reply,
+      });
+      store.settleTurn(1, true);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([reply]);
+
+      store.takeDropped(1, ["a"]);
+      expect(queuedSurfaceReplies.getSnapshot(1)).toEqual([]);
+    });
   });
 });

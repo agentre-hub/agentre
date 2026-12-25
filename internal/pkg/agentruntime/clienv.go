@@ -50,8 +50,6 @@ type CLIDeps struct {
 	// Session 是本轮会话的 conversation_id（RunRequest.ConversationID），四类 CLI 子进程
 	// 都以 AGENTRE_SESSION 带上，宿主据此认领会话留下的进程。空 = 不写。
 	Session string
-	// UIEnabled 控制支持画卡片的后端（Claude Code / Codex / Pi）是否注入 AGENTRE_UI=1。
-	UIEnabled bool
 }
 
 // BuildClaudeCodeEnv 装配 claudecode 子进程的环境变量：
@@ -118,7 +116,6 @@ func BuildClaudeCodeEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[str
 	maps.Copy(env, user)
 	applyCtlEnv(env, deps.Ctl)
 	applySessionEnv(env, deps.Session)
-	applyUIEnv(env, deps.UIEnabled)
 	return env, nil
 }
 
@@ -140,7 +137,6 @@ func BuildCodexEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]s
 	maps.Copy(env, user)
 	applyCtlEnv(env, deps.Ctl)
 	applySessionEnv(env, deps.Session)
-	applyUIEnv(env, deps.UIEnabled)
 	return env, nil
 }
 
@@ -158,7 +154,6 @@ func BuildPiAgentEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string
 	maps.Copy(env, user)
 	applyCtlEnv(env, deps.Ctl)
 	applySessionEnv(env, deps.Session)
-	applyUIEnv(env, deps.UIEnabled)
 	return env, nil
 }
 
@@ -178,7 +173,6 @@ func BuildACPEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]str
 	}
 	applyCtlEnv(env, deps.Ctl)
 	applySessionEnv(env, deps.Session)
-	applyUIEnv(env, false)
 	return env, nil
 }
 
@@ -226,7 +220,6 @@ func BuildAntigravityEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[st
 	maps.Copy(env, user)
 	applyCtlEnv(env, deps.Ctl)
 	applySessionEnv(env, deps.Session)
-	applyUIEnv(env, false)
 	return env, nil
 }
 

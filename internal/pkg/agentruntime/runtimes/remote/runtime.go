@@ -713,7 +713,6 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		return wire.RunParams{}, fmt.Errorf("encode user blocks: %w", err)
 	}
 	desktopCtlToken, desktopSessionID := desktopCtlCredentials(req)
-	uiEnabled := req.UIEnabled
 	return wire.RunParams{
 		Backend:           backendJSON,
 		EngineProfileID:   req.EngineProfileID,
@@ -728,7 +727,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		FreshSession:      req.FreshSession,
 		UserText:          req.UserText,
 		UserBlocks:        userBlocks,
-		CardAnswer:        req.CardAnswer,
+		SurfaceReplies:    req.SurfaceReplies,
 		History:           history,
 		Compact:           req.Compact,
 		ForkAnchor:        req.ForkAnchor,
@@ -747,7 +746,6 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		ReasoningEffort:  remoteReasoningEffort(req),
 		DesktopCtlToken:  desktopCtlToken,
 		DesktopSessionID: desktopSessionID,
-		UIEnabled:        &uiEnabled,
 	}, nil
 }
 
@@ -1096,7 +1094,7 @@ func stopErrFromFrame(f wire.RunResultDoneFrame) error {
 
 // Steer 把消息原样交给执行端:收不收、实际采用哪种方式都由那边在跑的 runtime 说了算。
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
-	params := wire.SteerParams{QueuedID: req.QueuedID, Text: req.Text, CardAnswer: req.CardAnswer, Mode: req.Mode}
+	params := wire.SteerParams{QueuedID: req.QueuedID, Text: req.Text, SurfaceReplies: req.SurfaceReplies, Mode: req.Mode}
 	if len(req.Blocks) > 0 {
 		stored, err := blocks.EncodeAll(req.Blocks)
 		if err != nil {
@@ -1392,7 +1390,6 @@ func (r *Runtime) goalParams(req agentruntime.GoalRequest) (wire.GoalParams, err
 		TokenBudget:       req.TokenBudget,
 		LLMProviderKey:    remoteGoalProviderKey(req),
 		LLMModelKey:       remoteGoalModelKey(req),
-		UIEnabled:         &req.UIEnabled,
 	}, nil
 }
 

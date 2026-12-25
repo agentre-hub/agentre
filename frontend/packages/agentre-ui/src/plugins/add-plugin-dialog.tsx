@@ -194,6 +194,7 @@ export function AddPluginDialog({
           url: gitUrl.trim(),
           ref: gitRef.trim() || undefined,
           path: gitPath.trim() || undefined,
+          commit: preview?.commit,
           placement,
         };
       case "directory":
@@ -311,6 +312,8 @@ export function AddPluginDialog({
               permissions={preview.permissions}
               domains={preview.domains}
               callbacks={preview.callbacks}
+              ui={preview.ui}
+              takeovers={preview.takeovers}
             />
 
             {needsDeviceChoice ? (

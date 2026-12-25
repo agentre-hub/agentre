@@ -37,6 +37,7 @@ import {
   StopChatMessage,
   WorkspaceFsClaimPath,
   WorkspaceFsStat,
+  SendChatMessage,
 } from "../../../wailsjs/go/app/App";
 import type {
   chat_svc,
@@ -101,6 +102,19 @@ function previewTabs(sessionId: number) {
     []
   ).map((t) => ({ root: t.root, path: t.path }));
 }
+
+describe("useDesktopTranscriptPorts 的 surfaces", () => {
+  it("Given no installed UI plugin, When the transcript reads the registry, Then it is empty and the same object every time", () => {
+    const { surfaces } = renderHook(() => useDesktopTranscriptPorts()).result
+      .current;
+    if (!surfaces) throw new Error("the desktop must provide surfaces");
+    const registry = surfaces.registry.getSnapshot();
+
+    expect(registry.isEmpty).toBe(true);
+    expect(surfaces.registry.getSnapshot()).toBe(registry);
+    expect(() => surfaces.registry.subscribe(() => {})()).not.toThrow();
+  });
+});
 
 describe("useDesktopTranscriptPorts 的 openSession", () => {
   it("Given a child session id, When the port is called, Then the chat tab for it is opened and the chat route shown", () => {
@@ -378,7 +392,7 @@ describe("useDesktopTranscriptPorts 的 statWorkspacePath", () => {
   });
 });
 
-describe("useDesktopTranscriptPorts 的插件与卡片端口", () => {
+describe("useDesktopTranscriptPorts 的插件与会话端口", () => {
   beforeEach(() => {
     localStorage.clear();
     useSessionMetaStore.getState().__reset();
@@ -417,18 +431,39 @@ describe("useDesktopTranscriptPorts 的插件与卡片端口", () => {
     expect(navigate).toHaveBeenCalledWith("/plugins/plg-linear");
   });
 
-  it("Given loadCardDraft and saveCardDraft ports, When saving and loading drafts, Then values persist in localStorage and clear on null", () => {
+  it("Given a transcript outside a chat panel, When a surface sends, Then the message goes to that session; an unknown session rejects", async () => {
+    const reply = {
+      message: 0,
+      surface: "tag:quiz",
+      index: 0,
+      digest: "dig",
+      values: { tb: 8 },
+      text: "8 TB",
+    };
+    useSessionMetaStore.getState().setMeta(12, {
+      agentId: 3,
+      agentName: "Eva",
+      agentColor: "agent-1",
+      title: "DB",
+      conversationId: "conv-12",
+    });
     const { result } = renderHook(() => useDesktopTranscriptPorts());
 
-    result.current.saveCardDraft?.("card-draft:12:99:dig:0", { tb: 8 });
-    expect(result.current.loadCardDraft?.("card-draft:12:99:dig:0")).toEqual({
-      tb: 8,
-    });
+    await result.current.surfaceReplies?.send({ sessionId: 12, reply });
 
-    result.current.saveCardDraft?.("card-draft:12:99:dig:0", null);
-    expect(
-      result.current.loadCardDraft?.("card-draft:12:99:dig:0"),
-    ).toBeUndefined();
+    expect(SendChatMessage).toHaveBeenCalledTimes(1);
+    expect(SendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 12,
+        agentId: 3,
+        text: "8 TB",
+        surfaceReplies: [expect.objectContaining(reply)],
+      }),
+    );
+    await expect(
+      result.current.surfaceReplies?.send({ sessionId: 404, reply }),
+    ).rejects.toThrow();
+    expect(SendChatMessage).toHaveBeenCalledTimes(1);
   });
 
   it("Given a session with conversationId, When callPluginPage runs, Then it forwards to Wails CallPluginPage and decodes resultJson", async () => {

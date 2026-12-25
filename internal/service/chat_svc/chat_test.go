@@ -48,6 +48,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/protorpctest"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/usage"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
@@ -6840,7 +6841,11 @@ func TestRegenerate_BuiltinTruncatesAndRestartsTurn(t *testing.T) {
 		t.Cleanup(restore)
 
 		// session 已经有：seq1 user "hi", seq2 assistant "v1"
-		// 用户在 seq2 上点重新生成 → 期望删 seq>=1，并以 "hi" 重新跑一轮。
+		// 用户在 seq2 上点重新生成 → 期望删 seq>=1，并以 "hi" 重新跑一轮。"hi" 回答的是
+		// 更早一段由界面插件显示的内容，重跑不能让那一段重新变成可操作。
+		reply := agentruntime.SurfaceReply{Surface: "tag:poll", Digest: "d1", Text: "hi"}
+		userBody, err := transcript.StampUserMessageSurfaceReplies(encodeText("hi"), []agentruntime.SurfaceReply{reply})
+		assert.NoError(t, err)
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
@@ -6848,7 +6853,7 @@ func TestRegenerate_BuiltinTruncatesAndRestartsTurn(t *testing.T) {
 			ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1"),
 		}, nil)
 		expectTranscriptReads(m, 100, []*chat_entity.Message{
-			{ID: 1000, SessionID: 100, Role: "user", Seq: 1, BlocksJSON: encodeText("hi")},
+			{ID: 1000, SessionID: 100, Role: "user", Seq: 1, BlocksJSON: userBody},
 			{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
@@ -6871,6 +6876,9 @@ func TestRegenerate_BuiltinTruncatesAndRestartsTurn(t *testing.T) {
 			DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
 				msg.ID = newIDs[calls]
 				calls++
+				if msg.Role == "user" {
+					assert.Equal(t, []agentruntime.SurfaceReply{reply}, transcript.UserMessageSurfaceReplies(msg.BlocksJSON))
+				}
 				return nil
 			}).Times(2)
 		m.dbMock.ExpectCommit()
@@ -6887,6 +6895,7 @@ func TestRegenerate_BuiltinTruncatesAndRestartsTurn(t *testing.T) {
 		select {
 		case req := <-runner.requests:
 			assert.Equal(t, "hi", req.UserText, "重新生成必须用原 user 消息的文本重发")
+			assert.Equal(t, []agentruntime.SurfaceReply{reply}, req.SurfaceReplies)
 		case <-time.After(2 * time.Second):
 			t.Fatal("runtime never received the regenerated turn")
 		}

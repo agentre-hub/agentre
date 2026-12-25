@@ -61,6 +61,7 @@ type SyncStateRepo interface {
 	//
 	// 两类共用「存活」判据：本机已软删的行与墓碑一律不收——给一个账号推它从没有过
 	// 的墓碑会按 R6 永久占掉那个同步标识，那个对象在这个账号里再也建不回来。
+	// 带界面的插件也不收，见 withoutPluginUI。
 	//
 	// exceptSyncIDs 里的行这一次不收，归属原样留着。
 	ClaimForAccount(ctx context.Context, kind string, accountID int64, exceptSyncIDs ...string) ([]ClaimedRow, error)
@@ -85,6 +86,7 @@ type SyncStateRepo interface {
 	// 版本号只由 server 在受理上行时分配，因此「同步版本号为 0」就是「server 从没
 	// 见过这一行」。紧接在一次全量快照之后问它，答案就是「这份快照没送来的行」
 	// ——那些行只存在于本机，必须重新上行，否则它们静默留在这台机器上。
+	// 带界面的插件不在其中，见 withoutPluginUI。
 	ListUnversioned(ctx context.Context, kind string, accountID int64) ([]string, error)
 	// ListUnsyncedTombstones 列出某账号名下**本机已经软删、但这条删除从没送达过
 	// server** 的行（同步标识 + 它当前的版本号，供上行当基版本）。
@@ -287,6 +289,16 @@ func hasLocalOnlyColumn(kind string) bool {
 	return kind == syncwire.KindPlugin
 }
 
+// withoutPluginUI 去掉带界面的插件：它们只能经 server 的接口新增，上行只会被拒绝，由插件服务在读完
+// 账号数据之后处理。别的对象类型原样返回。
+func withoutPluginUI(query *gorm.DB, kind string) *gorm.DB {
+	if kind != syncwire.KindPlugin {
+		return query
+	}
+	// json_extract 遇到坏的 JSON 会让整条查询报错，一行坏数据不能停掉整个账号的同步。
+	return query.Where("CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.ui') END IS NULL")
+}
+
 func (r *syncStateRepo) ClaimForAccount(
 	ctx context.Context, kind string, accountID int64, exceptSyncIDs ...string,
 ) ([]ClaimedRow, error) {
@@ -317,6 +329,7 @@ func (r *syncStateRepo) ClaimForAccount(
 	if hasLocalOnlyColumn(kind) {
 		query = query.Where("local_only = ?", false)
 	}
+	query = withoutPluginUI(query, kind)
 	if len(exceptSyncIDs) > 0 {
 		query = query.Where("sync_id NOT IN ?", exceptSyncIDs)
 	}
@@ -476,6 +489,7 @@ func (r *syncStateRepo) ListUnversioned(ctx context.Context, kind string, accoun
 	if hasLocalOnlyColumn(kind) {
 		query = query.Where("local_only = ?", false)
 	}
+	query = withoutPluginUI(query, kind)
 	var rows []struct {
 		SyncID string `gorm:"column:sync_id"`
 	}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // Call 在指定插件的共享连接上调用工具；若插件正在连接或重启则最多等待 RestartWaitTimeout，超时返回 typed UnavailableError。
@@ -52,11 +52,34 @@ func (h *Host) callServerTool(ctx context.Context, entry *pluginEntry, cg *connG
 		Name:      toolName,
 		Arguments: argObj,
 	}
+	return h.callServerToolParams(ctx, entry, cg, sc, params, newToolCallTrace(nil))
+}
+
+// callServerToolParams 发出一次 tools/call，并把它经过的会话与请求记在 trace 上。
+func (h *Host) callServerToolParams(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, params *mcp.CallToolParams, trace *toolCallTrace) (*mcp.CallToolResult, error) {
+	return untilGroupCloses(ctx, entry, cg, func(ctx context.Context) (*mcp.CallToolResult, error) {
+		return h.sendToolCall(ctx, entry, cg, sc, params, trace)
+	})
+}
+
+// untilGroupCloses 执行一次对插件的请求；连接关闭时立即中断它并返回 UnavailableError，不重发。
+func untilGroupCloses[T any](ctx context.Context, entry *pluginEntry, cg *connGroup, send func(context.Context) (*T, error)) (*T, error) {
+	callCtx, cancel := cg.callContext(ctx)
+	defer cancel()
+	res, err := send(callCtx)
+	if err != nil && ctx.Err() == nil && callCtx.Err() != nil {
+		return nil, &UnavailableError{SyncID: entry.syncID, State: entry.snapshotStatus().State, Reason: "plugin connection closed"}
+	}
+	return res, err
+}
+
+func (h *Host) sendToolCall(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, params *mcp.CallToolParams, trace *toolCallTrace) (*mcp.CallToolResult, error) {
 	if sc.typ != pluginspec.ServerTypeHTTP {
 		sess, _ := sc.currentSession()
 		if sess == nil {
 			return nil, &UnavailableError{SyncID: entry.syncID, State: entry.snapshotStatus().State, Reason: "session unavailable"}
 		}
+		trace.setSession(sess)
 		return sess.CallTool(ctx, params)
 	}
 
@@ -64,18 +87,24 @@ func (h *Host) callServerTool(ctx context.Context, entry *pluginEntry, cg *connG
 	if err != nil {
 		return nil, err
 	}
+	trace.setSession(sess)
+	ctx = context.WithValue(ctx, toolCallTraceKey{}, trace)
 	res, err := sess.CallTool(ctx, params)
 	if err == nil {
 		return res, nil
 	}
 
-	// 仅在服务端明确返回 404 会话未知（请求必然未被执行）时单飞重建并重试一次。
+	// 仅在服务端以 404 会话未知拒收了本次请求（必然未被执行）时单飞重建并重试一次。
 	if isHTTPSessionUnknownError(err) {
 		sc.markHTTPSessionLost(gen)
+		if trace.mayHaveRun.Load() {
+			return nil, err
+		}
 		newSess, rerr := h.reconnectHTTPSessionSingleFlight(ctx, entry, cg, sc, gen)
 		if rerr != nil {
 			return nil, rerr
 		}
+		trace.setSession(newSess)
 		return newSess.CallTool(ctx, params)
 	}
 
@@ -125,6 +154,9 @@ func (h *Host) ReadResource(ctx context.Context, syncID, uri string) (*PageResou
 		res, err := h.readServerResource(ctx, entry, cg, sc, uri)
 		if err != nil {
 			lastErr = err
+			if cg.closing.Load() || ctx.Err() != nil {
+				break
+			}
 			continue
 		}
 		if res == nil || len(res.Contents) == 0 {
@@ -165,6 +197,12 @@ func (h *Host) ReadResource(ctx context.Context, syncID, uri string) (*PageResou
 }
 
 func (h *Host) readServerResource(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, uri string) (*mcp.ReadResourceResult, error) {
+	return untilGroupCloses(ctx, entry, cg, func(ctx context.Context) (*mcp.ReadResourceResult, error) {
+		return h.sendReadResource(ctx, entry, cg, sc, uri)
+	})
+}
+
+func (h *Host) sendReadResource(ctx context.Context, entry *pluginEntry, cg *connGroup, sc *serverConn, uri string) (*mcp.ReadResourceResult, error) {
 	params := &mcp.ReadResourceParams{URI: uri}
 	if sc.typ != pluginspec.ServerTypeHTTP {
 		sess, _ := sc.currentSession()

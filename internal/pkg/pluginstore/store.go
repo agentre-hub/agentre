@@ -8,11 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 // 来源类型常量。
@@ -69,7 +70,8 @@ type Source struct {
 	Version string `json:"version,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Archive string `json:"archive,omitempty"`
-	SHA256  string `json:"sha256,omitempty"`
+	// SHA256 是 index 来源的归档校验值；git 来源只有附带的插件带它，是 bundled.Plugin.ContentHash。
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // SourceRef 标识一个市场目录来源（git 仓库或 HTTPS .json 索引）。
@@ -176,6 +178,9 @@ type Store struct {
 	maxExtractedBytes  int64
 	maxArchiveEntries  int
 	catalogGroup       singleflight.Group
+
+	bundledMu    sync.Mutex
+	bundledReady map[string]Fetched // 本进程里已经完整核对过的附带插件，键是目录
 }
 
 // New 创建一个以 root 为落盘根目录的 Store。

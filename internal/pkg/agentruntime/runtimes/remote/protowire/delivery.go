@@ -38,7 +38,7 @@ func DeliveryProfileFromProto(p *agentrewire.DeliveryProfile) agentruntime.Deliv
 func SteerParamsToProto(p wire.SteerParams) *agentrewire.RuntimeSteerRequest {
 	out := &agentrewire.RuntimeSteerRequest{
 		ConversationId: p.ConversationID, PeerFingerprint: string(p.PeerFingerprint),
-		QueuedId: p.QueuedID, Text: p.Text, CardAnswer: CardAnswerToProto(p.CardAnswer),
+		QueuedId: p.QueuedID, Text: p.Text, SurfaceReplies: SurfaceRepliesToProto(p.SurfaceReplies),
 		Mode: string(p.Mode), ChangeMode: p.ChangeMode,
 	}
 	if len(p.UserBlocks) > 0 {
@@ -51,7 +51,7 @@ func SteerParamsToProto(p wire.SteerParams) *agentrewire.RuntimeSteerRequest {
 func SteerParamsFromProto(r *agentrewire.RuntimeSteerRequest) wire.SteerParams {
 	out := wire.SteerParams{
 		ConversationID: r.GetConversationId(), PeerFingerprint: devicefp.Initiator(r.GetPeerFingerprint()),
-		QueuedID: r.GetQueuedId(), Text: r.GetText(), CardAnswer: CardAnswerFromProto(r.GetCardAnswer()),
+		QueuedID: r.GetQueuedId(), Text: r.GetText(), SurfaceReplies: SurfaceRepliesFromProto(r.GetSurfaceReplies()),
 		Mode: agentruntime.DeliveryMode(r.GetMode()), ChangeMode: r.GetChangeMode(),
 	}
 	if len(r.GetUserBlocks()) > 0 {
@@ -86,7 +86,7 @@ func consumedSteersToProto(steers []agentruntime.ConsumedSteer) []*agentrewire.C
 		m := &agentrewire.ConsumedSteer{
 			QueuedId: st.QueuedID, Text: st.Text,
 			SourcePeer: string(st.SourcePeer), SourceName: st.SourceName,
-			CardAnswer: CardAnswerToProto(st.CardAnswer), Note: string(st.Note),
+			SurfaceReplies: SurfaceRepliesToProto(st.SurfaceReplies), Note: string(st.Note),
 		}
 		for _, img := range st.Images() {
 			source := &agentrewire.BlobSource{Url: img.Source.URL}
@@ -117,7 +117,7 @@ func consumedSteersFromProto(in []*agentrewire.ConsumedSteer) []agentruntime.Con
 		out = append(out, agentruntime.ConsumedSteer{
 			QueuedID: st.GetQueuedId(), Text: st.GetText(),
 			SourcePeer: devicefp.Initiator(st.GetSourcePeer()), SourceName: st.GetSourceName(),
-			CardAnswer: CardAnswerFromProto(st.GetCardAnswer()), Note: agentruntime.SteerNote(st.GetNote()),
+			SurfaceReplies: SurfaceRepliesFromProto(st.GetSurfaceReplies()), Note: agentruntime.SteerNote(st.GetNote()),
 			Blocks: agentruntime.SteerBlocks(st.GetText(), images),
 		})
 	}

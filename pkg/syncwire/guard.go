@@ -344,6 +344,7 @@ func checkWebAppHTMLSize(obj map[string]any) error {
 	}
 	return nil
 }
+
 // normalizePayloadKey 把 engine_profile_id / engineProfileId / engine-profile-id 归一成
 // 同一个形状，免得换个命名风格就绕过守卫。
 func normalizePayloadKey(key string) string {

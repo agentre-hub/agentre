@@ -59,7 +59,6 @@ export const agent_svc = {
   DeleteAvatarRequest: ModelClass,
   SetMemberModelOverrideRequest: ModelClass,
   SetMemberReasoningEffortOverrideRequest: ModelClass,
-  SetUIEnabledRequest: ModelClass,
   // 成员执行设置视图里的覆盖与生效值（形状同 Go 的 json tag）。
   MemberModelOverrideDTO: ModelClass,
   MemberModelView: ModelClass,
@@ -101,8 +100,15 @@ export const plugin_svc = {
   CallPluginPageInput: ModelClass,
   InspectPluginSourceInput: ModelClass,
   InstallMarketInput: ModelClass,
+  OpenPluginCallInput: ModelClass,
+  OpenPluginCallResult: ModelClass,
+  PluginCallSurface: ModelClass,
   PluginPatchInput: ModelClass,
   SetPluginSecretsInput: ModelClass,
+};
+
+export const plugingate = {
+  CallMessage: ModelClass,
 };
 
 export const app_svc = {

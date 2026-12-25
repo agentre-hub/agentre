@@ -46,6 +46,7 @@ func ToWire(report syncwire.DeviceFactsReport) *agentrewire.DeviceFactsResponse 
 				Description: tl.Description,
 				ReadOnly:    tl.ReadOnly,
 				Hidden:      tl.Hidden,
+				HoldOpen:    tl.HoldOpen,
 			})
 		}
 		out.Plugins = append(out.Plugins, pb)
@@ -131,6 +132,7 @@ func FromWire(resp *agentrewire.DeviceFactsResponse) syncwire.DeviceFactsReport 
 				Description: tl.GetDescription(),
 				ReadOnly:    tl.GetReadOnly(),
 				Hidden:      tl.GetHidden(),
+				HoldOpen:    tl.GetHoldOpen(),
 			})
 		}
 		out.Plugins = append(out.Plugins, dp)

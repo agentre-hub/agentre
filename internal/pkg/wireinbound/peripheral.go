@@ -91,7 +91,7 @@ func registerProtobufPlugins(registry *protorpc.Registry, plugins PluginPort) {
 		bindStatus  func(context.Context, *agentrewire.PluginBindStatusRequest) (*agentrewire.PluginBindStatusResponse, error)
 		events      func(context.Context, *agentrewire.PluginEventsRequest) (*agentrewire.PluginEventsResponse, error)
 		callTool    func(context.Context, *agentrewire.PluginCallToolRequest) (*agentrewire.PluginCallToolResponse, error)
-		pageCall    func(context.Context, *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error)
+		callOpen    func(context.Context, *agentrewire.PluginCallOpenRequest) (*agentrewire.PluginCallOpenResponse, error)
 		catalog     func(context.Context, *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error)
 	)
 	if plugins != nil {
@@ -104,7 +104,7 @@ func registerProtobufPlugins(registry *protorpc.Registry, plugins PluginPort) {
 		bindStatus = plugins.BindStatus
 		events = plugins.Events
 		callTool = plugins.CallTool
-		pageCall = plugins.PageCall
+		callOpen = plugins.CallOpen
 		catalog = plugins.Catalog
 	}
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_SET_SECRETS),
@@ -136,9 +136,10 @@ func registerProtobufPlugins(registry *protorpc.Registry, plugins PluginPort) {
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_TOOL),
 		func() *agentrewire.PluginCallToolRequest { return &agentrewire.PluginCallToolRequest{} },
 		AuthenticatedExecutor(optionalConverted(callTool)))
-	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL),
-		func() *agentrewire.PluginPageCallRequest { return &agentrewire.PluginPageCallRequest{} },
-		Authenticated(optionalConverted(pageCall)))
+	// PLUGIN_CALL_OPEN 对控制台开放；其中由执行端转给固定设备的那一种由端口按连接的身份核对。
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_OPEN),
+		func() *agentrewire.PluginCallOpenRequest { return &agentrewire.PluginCallOpenRequest{} },
+		Authenticated(optionalConverted(callOpen)))
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CATALOG),
 		func() *agentrewire.PluginCatalogRequest { return &agentrewire.PluginCatalogRequest{} },
 		Authenticated(optionalConverted(catalog)))

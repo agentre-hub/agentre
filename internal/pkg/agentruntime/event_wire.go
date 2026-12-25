@@ -490,14 +490,14 @@ func (e ErrorEvent) MarshalJSON() ([]byte, error) {
 
 func (e UserMessageEvent) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Kind             EventKind   `json:"kind"`
-		Text             string      `json:"text,omitempty"`
-		SourceDevice     string      `json:"sourceDevice,omitempty"`
-		SourceDeviceName string      `json:"sourceDeviceName,omitempty"`
-		Origin           *TurnOrigin `json:"origin,omitempty"`
-		CardAnswer       *CardAnswer `json:"cardAnswer,omitempty"`
-		Note             SteerNote   `json:"note,omitempty"`
-	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin, e.CardAnswer, e.Note})
+		Kind             EventKind      `json:"kind"`
+		Text             string         `json:"text,omitempty"`
+		SourceDevice     string         `json:"sourceDevice,omitempty"`
+		SourceDeviceName string         `json:"sourceDeviceName,omitempty"`
+		Origin           *TurnOrigin    `json:"origin,omitempty"`
+		SurfaceReplies   []SurfaceReply `json:"surfaceReplies,omitempty"`
+		Note             SteerNote      `json:"note,omitempty"`
+	}{EventUserMessage, e.Text, string(e.SourceDevice), e.SourceDeviceName, e.Origin, e.SurfaceReplies, e.Note})
 }
 
 func (e UnsupportedRequestNotice) MarshalJSON() ([]byte, error) {
@@ -976,12 +976,12 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		return Done{Model: w.Model, DurationMs: w.DurationMs, FirstTokenMs: w.FirstTokenMs, TokensPerSec: w.TokensPerSec}, nil
 	case EventUserMessage:
 		var w struct {
-			Text             string      `json:"text"`
-			SourceDevice     string      `json:"sourceDevice"`
-			SourceDeviceName string      `json:"sourceDeviceName"`
-			Origin           *TurnOrigin `json:"origin"`
-			CardAnswer       *CardAnswer `json:"cardAnswer"`
-			Note             SteerNote   `json:"note"`
+			Text             string         `json:"text"`
+			SourceDevice     string         `json:"sourceDevice"`
+			SourceDeviceName string         `json:"sourceDeviceName"`
+			Origin           *TurnOrigin    `json:"origin"`
+			SurfaceReplies   []SurfaceReply `json:"surfaceReplies"`
+			Note             SteerNote      `json:"note"`
 		}
 		if err := json.Unmarshal(data, &w); err != nil {
 			return nil, err
@@ -991,7 +991,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			SourceDevice:     devicefp.Initiator(w.SourceDevice),
 			SourceDeviceName: w.SourceDeviceName,
 			Origin:           w.Origin,
-			CardAnswer:       w.CardAnswer,
+			SurfaceReplies:   w.SurfaceReplies,
 			Note:             w.Note,
 		}, nil
 	case EventError:

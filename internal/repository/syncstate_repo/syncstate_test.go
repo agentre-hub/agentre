@@ -642,11 +642,11 @@ func TestSyncState_GivenPluginAndWebAppKinds_ResolvesTablesAndExcludesLocalOnlyP
 		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
 	}
 
-	t.Run("plugins 的认领、重置版本、未上行与未同步墓碑都跳过 local_only 行", func(t *testing.T) {
+	t.Run("plugins 的认领、重置版本、未上行与未同步墓碑都跳过 local_only 行，认领与未上行还跳过带界面的", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
 		repo := NewSyncState()
 
-		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `plugins` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\? AND local_only = \\?").
+		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `plugins` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\? AND local_only = \\? AND CASE WHEN json_valid\\(manifest_json\\) THEN json_extract\\(manifest_json, '\\$.ui'\\) END IS NULL$").
 			WithArgs(int64(7), consts.ACTIVE, false).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
 		rows, err := repo.ClaimForAccount(ctx, syncwire.KindPlugin, 7)
@@ -660,7 +660,7 @@ func TestSyncState_GivenPluginAndWebAppKinds_ResolvesTablesAndExcludesLocalOnlyP
 		mock.ExpectCommit()
 		require.NoError(t, repo.ResetVersions(ctx, syncwire.KindPlugin))
 
-		mock.ExpectQuery("SELECT sync_id FROM `plugins` WHERE \\(sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\? AND local_only = \\?").
+		mock.ExpectQuery("SELECT sync_id FROM `plugins` WHERE \\(sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\? AND local_only = \\? AND CASE WHEN json_valid\\(manifest_json\\) THEN json_extract\\(manifest_json, '\\$.ui'\\) END IS NULL$").
 			WithArgs(int64(7), consts.ACTIVE, false).
 			WillReturnRows(sqlmock.NewRows([]string{"sync_id"}))
 		unv, err := repo.ListUnversioned(ctx, syncwire.KindPlugin, 7)

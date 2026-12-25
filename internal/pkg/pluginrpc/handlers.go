@@ -20,9 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -46,11 +46,13 @@ type Handlers struct {
 	Bindings         Bindings
 	BindPersister    BindPersister
 	AccessRequests   AccessRequests
-	PageGate         PageCaller
+	Calls            CallOpener
 	Events           EventAcceptor
 
 	// Now 允许测试注入时钟；为空时使用 time.Now。
 	Now func() time.Time
+
+	callServer callServer
 }
 
 // PluginPort 返回满足 wireinbound.PluginPort 的视图。
@@ -89,8 +91,8 @@ func (a *pluginPortAdapter) Events(ctx context.Context, req *agentrewire.PluginE
 func (a *pluginPortAdapter) CallTool(ctx context.Context, req *agentrewire.PluginCallToolRequest) (*agentrewire.PluginCallToolResponse, error) {
 	return a.h.PluginCallTool(ctx, req)
 }
-func (a *pluginPortAdapter) PageCall(ctx context.Context, req *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error) {
-	return a.h.PluginPageCall(ctx, req)
+func (a *pluginPortAdapter) CallOpen(ctx context.Context, req *agentrewire.PluginCallOpenRequest) (*agentrewire.PluginCallOpenResponse, error) {
+	return a.h.PluginCallOpen(ctx, req)
 }
 func (a *pluginPortAdapter) Catalog(ctx context.Context, req *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error) {
 	return a.h.PluginCatalog(ctx, req)
@@ -468,60 +470,6 @@ func (h *Handlers) PluginCallTool(ctx context.Context, req *agentrewire.PluginCa
 	}, nil
 }
 
-// PluginPageCall 受理前端插件页面发起的同插件工具调用，交给会话工具闸门（含审批）执行。
-func (h *Handlers) PluginPageCall(ctx context.Context, req *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error) {
-	if req == nil ||
-		strings.TrimSpace(req.ConversationId) == "" ||
-		strings.TrimSpace(req.PluginSyncId) == "" ||
-		strings.TrimSpace(req.CallId) == "" ||
-		strings.TrimSpace(req.Tool) == "" {
-		return nil, ToRPCError(ErrInvalidParams.WithMessage("conversation_id, plugin_sync_id, call_id and tool are required"))
-	}
-	if len(req.ArgumentsJson) > MaxWireJSONBytes {
-		return nil, ToRPCError(ErrPayloadTooLarge.WithMessage("arguments_json exceeds wire size limit"))
-	}
-	if trimmed := bytes.TrimSpace(req.ArgumentsJson); len(trimmed) > 0 && !json.Valid(trimmed) {
-		return nil, ToRPCError(ErrInvalidParams.WithMessage("arguments_json must be valid JSON"))
-	}
-
-	def, err := h.requirePluginDef(ctx, req.PluginSyncId)
-	if err != nil {
-		return nil, err
-	}
-	if !def.Enabled {
-		return nil, ToRPCError(ErrPluginDisabled)
-	}
-	if h.PageGate == nil {
-		return nil, rpcerror.ErrMethodNotFound
-	}
-
-	res, err := h.PageGate.CallFromPage(ctx, PageCallRequest{
-		ConversationID: req.ConversationId,
-		PluginSyncID:   req.PluginSyncId,
-		CallID:         req.CallId,
-		Tool:           req.Tool,
-		Arguments:      slices.Clone(req.ArgumentsJson),
-	})
-	if err != nil {
-		return nil, mapDomainError(err)
-	}
-	if res == nil {
-		res = &ToolCallResult{}
-	}
-	if res.HTML != "" {
-		if err := ValidateHTMLSize(res.HTML); err != nil {
-			return nil, ToRPCError(err)
-		}
-	}
-	if err := validateResultJSON(res.ResultJSON); err != nil {
-		return nil, ToRPCError(err)
-	}
-	return &agentrewire.PluginPageCallResponse{
-		ResultJson: slices.Clone(res.ResultJSON),
-		IsError:    res.IsError,
-	}, nil
-}
-
 // PluginCatalog 读取指定市场来源目录；刷新失败但命中旧缓存时一并返回旧缓存与错误信息。
 func (h *Handlers) PluginCatalog(ctx context.Context, req *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error) {
 	if req == nil || strings.TrimSpace(req.Url) == "" {
@@ -863,7 +811,7 @@ func (h *Handlers) checkFixedDeviceCallPolicy(def *PluginDefinition, agentSyncID
 	if !def.Enabled {
 		return ErrPluginDisabled
 	}
-	if !slices.Contains(def.AgentSyncIDs, agentSyncID) {
+	if !syncwire.IsPluginGrantedToAgent(def.AutoGrant, def.AgentSyncIDs, def.ExcludedAgentSyncIDs, agentSyncID) {
 		return ErrPluginAgentNotGranted
 	}
 	if mode, ok := def.ToolModes[tool]; ok && mode != "" {

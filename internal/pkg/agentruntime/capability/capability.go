@@ -47,6 +47,21 @@ const (
 	// CapRenameSession 标记 runtime 实现 SessionTitleSyncer，支持把改名同步写回底层 CLI
 	// （claudecode: rename_session；codex: thread/name/set）。
 	CapRenameSession Capability = "rename_session"
+	// CapPluginSkillsSystemPrompt 标记 runtime 经 RunRequest.SystemPrompt 接收插件技能清单
+	// （配合 CapMCPTools 按需调用 read_plugin_skill 取全文；claudecode / codex / pi）。
+	CapPluginSkillsSystemPrompt Capability = "plugin_skills_system_prompt"
+	// CapPluginSkillsMCP 标记 runtime 经插件技能 MCP 服务的 initialize.instructions 与
+	// read_plugin_skill 工具描述接收技能清单（接受 HTTP MCP 的 ACP 类引擎）。
+	CapPluginSkillsMCP Capability = "plugin_skills_mcp"
+)
+
+// PluginSkillsRoute 描述一个引擎接收插件技能清单的唯一通道。
+type PluginSkillsRoute string
+
+const (
+	PluginSkillsRouteNone         PluginSkillsRoute = ""
+	PluginSkillsRouteSystemPrompt PluginSkillsRoute = "system_prompt"
+	PluginSkillsRouteMCP          PluginSkillsRoute = "mcp"
 )
 
 // Capabilities 一个 runtime 的能力矩阵 + permission mode 元数据。
@@ -62,6 +77,21 @@ func (c Capabilities) Has(key Capability) bool {
 		return false
 	}
 	return c.Set[key]
+}
+
+// PluginSkillsRoute 返回该引擎接收插件技能清单的唯一通道。
+// 必须同时支持 CapMCPTools 才能调用 read_plugin_skill 读取全文；否则不提供。
+func (c Capabilities) PluginSkillsRoute() PluginSkillsRoute {
+	if !c.Has(CapMCPTools) {
+		return PluginSkillsRouteNone
+	}
+	if c.Has(CapPluginSkillsSystemPrompt) {
+		return PluginSkillsRouteSystemPrompt
+	}
+	if c.Has(CapPluginSkillsMCP) {
+		return PluginSkillsRouteMCP
+	}
+	return PluginSkillsRouteNone
 }
 
 // PermissionModeMeta 把"哪些 mode 合法 / 默认是哪个 / 能否运行时切换"结构化。

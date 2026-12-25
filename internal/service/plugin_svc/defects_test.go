@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -98,7 +99,7 @@ func TestDefectI_PersistInstalledPluginRollsBackOnSecretStoreError(t *testing.T)
 	failKC := &failingAfterNKeychain{inner: baseKC, failOnSet: 2}
 	notify := &spySyncNotifier{}
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:    repo,
 		Keychain:   failKC,
 		SyncNotify: notify,
@@ -129,7 +130,7 @@ func TestDefectJ_LocalDeviceNameUsesHostname(t *testing.T) {
 	require.NotEmpty(t, wantHost)
 
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		RemoteDevices: &countingRemoteDevices{fp: "sha256:self-host"},
@@ -165,7 +166,7 @@ func TestDefectM_ListPluginsLoadsDeviceFactsAndRemoteDevicesOnce(t *testing.T) {
 			{DaemonFingerprint: "sha256:peer-1", Name: "Peer 1", Online: true},
 		},
 	}
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		DeviceFacts:   facts,
@@ -210,7 +211,7 @@ func TestDefectG_UpdatePluginCreatesLinkAndDevicePlacement(t *testing.T) {
 	dataDir := t.TempDir()
 	store := pluginstore.New(filepath.Join(dataDir, "plugins", "store"), pluginstore.WithAllowFileGit(true))
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Store:         store,
 		Keychain:      keychain.NewMemory(),
@@ -300,7 +301,7 @@ func TestDefectG_UpdatePluginCreatesLinkAndDevicePlacement(t *testing.T) {
 
 func TestDefectH_PatchPluginPreservesBoundPeople(t *testing.T) {
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  t.TempDir(),
@@ -341,7 +342,7 @@ func TestDefectH_PatchPluginPreservesBoundPeople(t *testing.T) {
 func TestDefectH_ConcurrentRowMutationsDoNotLoseUpdates(t *testing.T) {
 	base := newMemPluginRepo()
 	repo := &slowUpdatePluginRepo{memPluginRepo: base, updateDelay: 25 * time.Millisecond}
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  t.TempDir(),
@@ -418,7 +419,7 @@ func TestDefectD_AccountSwitchAndExpiredLoginSecrets(t *testing.T) {
 	repo := newMemPluginRepo()
 
 	newSvc := func() *plugin_svc.Service {
-		return plugin_svc.New(plugin_svc.Deps{
+		return newTestPluginSvc(plugin_svc.Deps{
 			Plugins:  repo,
 			Keychain: kc,
 			DataDir:  dataDir,
@@ -562,7 +563,7 @@ func TestDefectC_AccountDevicesOnlineCacheAndRouter(t *testing.T) {
 	require.NoError(t, row.SetAgentSyncIDs([]string{"ag-c"}))
 	require.NoError(t, repo.Create(context.Background(), row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:                repo,
 		Keychain:               keychain.NewMemory(),
 		DeviceFacts:            facts,
@@ -589,7 +590,7 @@ func TestDefectC_AccountDevicesOnlineCacheAndRouter(t *testing.T) {
 	assert.Equal(t, int32(1), acctDevs.calls.Load())
 
 	// 2. TTL 内再次查询走缓存不发网络请求；且 gateRouterAdapter.Status 能识别另一台桌面在线并暴露工具
-	specs := svc.BuildTurnMCP(context.Background(), &agent_entity.Agent{ID: 1, SyncID: "ag-c"}, 0)
+	specs := turnSpecs(svc, &agent_entity.Agent{ID: 1, SyncID: "ag-c"}, nil)
 	require.NotEmpty(t, specs, "固定在另一台在线桌面上的插件工具应可注入会话")
 	assert.Equal(t, int32(1), acctDevs.calls.Load(), "缓存 TTL 内不应重复请求 AccountDevicesPort")
 
@@ -644,19 +645,21 @@ func (d *mapDialer) DialDevice(_ context.Context, fp string) (pluginrpc.ConnLeas
 
 func TestDefectE_CallPluginPageLocalForwardedAndOffline(t *testing.T) {
 	remoteFP := "sha256:logged-in-agentred"
-	var forwardedReqs []*agentrewire.PluginPageCallRequest
+	var forwardedReqs []*agentrewire.PluginCallOpenRequest
 	var reqMu sync.Mutex
 
 	reg := protorpc.NewRegistry()
-	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_PAGE_CALL),
-		func() *agentrewire.PluginPageCallRequest { return &agentrewire.PluginPageCallRequest{} },
-		func(_ context.Context, req *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error) {
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_CALL_OPEN),
+		func() *agentrewire.PluginCallOpenRequest { return &agentrewire.PluginCallOpenRequest{} },
+		func(ctx context.Context, req *agentrewire.PluginCallOpenRequest) (*agentrewire.PluginCallOpenResponse, error) {
 			reqMu.Lock()
 			forwardedReqs = append(forwardedReqs, req)
 			reqMu.Unlock()
-			return &agentrewire.PluginPageCallResponse{
-				ResultJson: []byte(`{"ok":true,"from":"remote"}`),
-			}, nil
+			return &agentrewire.PluginCallOpenResponse{}, protorpc.ConnFromContext(ctx).Notify(&agentrewire.RpcNotification{
+				Payload: &agentrewire.RpcNotification_PluginCallEnd{PluginCallEnd: &agentrewire.PluginCallEndNotification{
+					CallId: req.GetCallId(), Reason: "result", ResultJson: []byte(`{"ok":true,"from":"remote"}`),
+				}},
+			})
 		})
 	remoteCaller := newTestWireCaller(t, reg)
 
@@ -675,7 +678,7 @@ func TestDefectE_CallPluginPageLocalForwardedAndOffline(t *testing.T) {
 	}))
 
 	dialer := &mapDialer{callers: map[string]wirecall.Caller{remoteFP: remoteCaller}}
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  newMemPluginRepo(),
 		Keychain: keychain.NewMemory(),
 		Sessions: newStubSessionRepo(remoteSess),
@@ -712,21 +715,26 @@ func TestDefectE_CallPluginPageLocalForwardedAndOffline(t *testing.T) {
 	reqMu.Lock()
 	require.Len(t, forwardedReqs, 1)
 	assert.Equal(t, "plg-remote", forwardedReqs[0].GetPluginSyncId())
+	assert.Equal(t, "call-1", forwardedReqs[0].GetPage().GetCallId())
 	reqMu.Unlock()
 
-	// 2. 入站 PLUGIN_PAGE_CALL 绝不再转发（防止环路）
-	_, err = svc.InboundPluginPort().PageCall(context.Background(), &agentrewire.PluginPageCallRequest{
+	// 2. 别的设备打开的调用绝不再转发（防止环路）
+	inbound := protorpc.NewRegistry()
+	wireinbound.RegisterPeripheralMethods(inbound, wireinbound.PeripheralDeps{Plugins: svc.InboundPluginPort()})
+	_, err = wirecall.PluginCallOpen(context.Background(), newTestWireCaller(t, inbound), &agentrewire.PluginCallOpenRequest{
+		CallId:         "loop",
 		ConversationId: "conv-remote-e",
 		PluginSyncId:   "plg-remote",
-		CallId:         "call-1",
 		Tool:           "refresh",
+		Origin:         &agentrewire.PluginCallOpenRequest_Page{Page: &agentrewire.PluginCallPage{CallId: "call-1"}},
 	})
 	require.Error(t, err)
 	reqMu.Lock()
-	assert.Len(t, forwardedReqs, 1, "入站 PLUGIN_PAGE_CALL 不得再次转发")
+	assert.Len(t, forwardedReqs, 1, "别的设备打开的调用不得再次转发")
 	reqMu.Unlock()
 
 	// 3. 目标设备离线时返回稳定原因码 plugin_device_offline
+	_ = remoteCaller.Conn().Close()
 	dialer.err = errors.New("dial tcp: connection refused")
 	_, err = svc.CallPluginPage(context.Background(), plugin_svc.CallPluginPageInput{
 		ConversationID: "conv-remote-e",
@@ -738,6 +746,7 @@ func TestDefectE_CallPluginPageLocalForwardedAndOffline(t *testing.T) {
 
 	// 4. 非本机拥有的会话（sess == nil，传入目标设备指纹）直接转发
 	dialer.err = nil
+	dialer.callers[remoteFP] = newTestWireCaller(t, reg)
 	res2, err := svc.CallPluginPage(context.Background(), plugin_svc.CallPluginPageInput{
 		ConversationID:    "conv-foreign",
 		PluginSyncID:      "plg-foreign",

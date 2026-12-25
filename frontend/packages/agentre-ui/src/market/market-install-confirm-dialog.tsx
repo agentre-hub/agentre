@@ -127,6 +127,8 @@ export function MarketInstallConfirmDialog({
             permissions={item.permissions}
             domains={item.domains}
             callbacks={item.callbacks}
+            ui={item.ui}
+            takeovers={item.takeovers}
           />
 
           {requiresDevice ? (

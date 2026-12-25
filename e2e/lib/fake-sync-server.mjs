@@ -1,12 +1,15 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 // 与 pkg/syncwire/version.go 的契约**逐字相同**：这里没有 Go 的 import 通道，e2e
 // 假服务器只扮演线上对端，所以这几个字面量由 fake-sync-server.test.mjs 钉住（版本号
 // 直接对照 version.go 的 ContractVersion）。
-const CONTRACT_VERSION = "0.7.0";
+const CONTRACT_VERSION = "0.8.0";
 const CONTRACT_HEADER = "x-agentre-sync-version";
 const CODE_VERSION_MISMATCH = 30506;
+const CODE_OBJECT_NOT_FOUND = 30801;
+const CODE_PLUGIN_SOURCE_UNAVAILABLE = 31604;
+const CODE_PLUGIN_PREVIEW_STALE = 31608;
 
 // 受同步契约版本约束的请求；健康检查、登录、设备清单、设备情况读取与中继都不在此列。
 function isGatedRequest(method, path) {
@@ -15,6 +18,7 @@ function isGatedRequest(method, path) {
   if (path === "/v1/sync/local-paths") return method === "POST";
   if (path === "/v1/sync/avatars") return method === "GET" || method === "POST";
   if (path === "/v1/devices/facts") return method === "POST";
+  if (path.startsWith("/v1/plugins/")) return true;
   if (path === "/v1/model-catalog") return method === "GET";
   if (path === "/v1/usage/overview" || path === "/v1/usage/bill") return method === "GET";
   return false;
@@ -49,6 +53,152 @@ function publicIdentity(identity) {
   };
 }
 
+const uiFiles = (ui) => (ui ? [ui.entry, ...(ui.assets ?? [])] : []);
+
+// 账号里的插件与可以安装的来源。来源由控制端登记（假服务器不联网），界面文件的哈希与大小
+// 在登记时算好；enqueue 把一行新定义排进同步下行并交回它的版本号。
+function createPluginAccount(enqueue) {
+  let sources = [];
+  const plugins = new Map();
+  const bodies = new Map();
+
+  const save = (syncId, payload) => {
+    plugins.set(syncId, payload);
+    return enqueue([{ kind: "plugin", sync_id: syncId, payload }])[0].version;
+  };
+  const find = ({ key, source }) =>
+    sources.find(
+      (candidate) =>
+        (!key || candidate.key === key) &&
+        candidate.source.type === source?.type &&
+        candidate.source.url === source.url &&
+        ["path", "commit", "archive", "sha256"].every(
+          (field) => !source[field] || candidate.source[field] === source[field],
+        ),
+    );
+  const conflictsOf = (syncId, ui) => {
+    const out = [];
+    for (const [id, payload] of plugins) {
+      if (id === syncId || !payload.enabled) continue;
+      const claims = (payload.manifest.ui?.claims ?? []).filter((claim) =>
+        (ui?.claims ?? []).some((own) => own.placement === claim.placement && own.name === claim.name),
+      );
+      if (claims.length > 0) out.push({ sync_id: id, name: payload.name, claims });
+    }
+    return out;
+  };
+  // 占用者全部得到同意才停用它们；否则交回占用者，什么都不改。
+  const takeOver = (syncId, ui, confirmed = []) => {
+    const conflicts = conflictsOf(syncId, ui);
+    if (conflicts.some((conflict) => !confirmed.includes(conflict.sync_id))) return conflicts;
+    for (const { sync_id: id } of conflicts) save(id, { ...plugins.get(id), enabled: false });
+    return [];
+  };
+
+  return {
+    register(entries) {
+      sources = entries.map((entry) => {
+        const describe = ({ path }) => {
+          const body = Buffer.from(entry.files[path], "base64");
+          const sha256 = createHash("sha256").update(body).digest("hex");
+          bodies.set(sha256, body);
+          return { path, sha256, size: body.length };
+        };
+        const { ui } = entry.manifest;
+        const manifest = {
+          ...entry.manifest,
+          ui: { ...ui, entry: describe(ui.entry), assets: (ui.assets ?? []).map(describe) },
+        };
+        return { ...entry, manifest };
+      });
+    },
+    preview(body) {
+      const found = find(body);
+      if (!found) return { code: CODE_PLUGIN_SOURCE_UNAVAILABLE };
+      const { key, name, version, manifest, changes } = found;
+      const current = plugins.get(body.sync_id);
+      return {
+        data: {
+          key,
+          name,
+          version,
+          source: { ...body.source, ...found.source },
+          manifest,
+          changes: current ? (changes ?? []) : [],
+          conflicts: current?.enabled === false ? [] : conflictsOf(body.sync_id, manifest.ui),
+        },
+      };
+    },
+    install(body) {
+      const found = find(body);
+      if (!found) return { code: CODE_PLUGIN_SOURCE_UNAVAILABLE };
+      const hashes = (files) => files.map((file) => file.sha256).join();
+      if (hashes(body.files ?? []) !== hashes(uiFiles(found.manifest.ui))) return { code: CODE_PLUGIN_PREVIEW_STALE };
+      const syncId = body.sync_id || `e2e-plugin-${randomBytes(8).toString("hex")}`;
+      const current = plugins.get(syncId);
+      const enabled = current ? current.enabled : body.disabled !== true;
+      const conflicts = enabled ? takeOver(syncId, found.manifest.ui, body.replace_sync_ids) : [];
+      if (conflicts.length > 0) return { data: { conflicts } };
+      const payload = {
+        ...current,
+        key: found.key,
+        name: found.name,
+        version: found.version,
+        enabled,
+        source: body.source,
+        manifest: found.manifest,
+        placement: body.placement ?? current?.placement ?? { mode: "session" },
+      };
+      return { data: { sync_id: syncId, version: save(syncId, payload), payload } };
+    },
+    enable(body) {
+      const current = plugins.get(body.sync_id);
+      if (!current) return { code: CODE_OBJECT_NOT_FOUND };
+      const conflicts = takeOver(body.sync_id, current.manifest.ui, body.replace_sync_ids);
+      if (conflicts.length > 0) return { data: { conflicts } };
+      return { data: { version: save(body.sync_id, { ...current, enabled: true }) } };
+    },
+    list: () => ({
+      plugins: [...plugins]
+        .filter(([, payload]) => payload.enabled && payload.manifest.ui)
+        .map(([syncId, payload]) => ({
+          sync_id: syncId,
+          key: payload.key,
+          name: payload.name,
+          version: payload.version,
+          ui: payload.manifest.ui,
+          config: payload.config,
+        })),
+    }),
+    // 只给出账号里的插件引用着的文件。
+    file(sha256) {
+      const referenced = [...plugins.values()].some((payload) =>
+        uiFiles(payload.manifest.ui).some((file) => file.sha256 === sha256),
+      );
+      return referenced ? bodies.get(sha256) : undefined;
+    },
+    // 界面插件的一次上行：来源、版本、清单不动，只能停用不能启用，合并后的结果随下行送回。
+    // 不是账号里的界面插件时返回 undefined。
+    push(item) {
+      const current = item.kind === "plugin" ? plugins.get(item.sync_id) : undefined;
+      if (!current) return undefined;
+      if (item.deleted_at) {
+        plugins.delete(item.sync_id);
+        return enqueue([{ kind: "plugin", sync_id: item.sync_id, deleted_at: item.deleted_at, payload: null }])[0]
+          .version;
+      }
+      return save(item.sync_id, {
+        ...item.payload,
+        name: current.name,
+        version: current.version,
+        source: current.source,
+        manifest: current.manifest,
+        enabled: current.enabled && item.payload.enabled,
+      });
+    },
+  };
+}
+
 export async function startFakeSyncServer({ controlToken, identity }) {
   if (!controlToken || !identity?.refreshToken) {
     throw new Error("fake sync server requires runner control token and isolated identity");
@@ -69,6 +219,23 @@ export async function startFakeSyncServer({ controlToken, identity }) {
   // （401 会刷新凭据再试，30 秒轮询也会再推一次），按次数算会在测试检查之前就用完。
   let faults = { push401: false, invalidPush: false, invalidPull: false };
   const requests = [];
+
+  const enqueue = (items) => {
+    const queued = items.map((item) => ({
+      project_sync_id: "",
+      agentred_fingerprint: "",
+      updated_at: Date.now(),
+      origin_fingerprint: "",
+      // 墓碑是**时刻**不是布尔：时刻在桌面端库、线格式与 server 库三处本来
+      // 就都是时刻（规格 2026-08-27-schema-overhaul 决策 20）。
+      deleted_at: 0,
+      ...item,
+      version: nextVersion++,
+    }));
+    pullItems = [...pullItems, ...queued];
+    return queued;
+  };
+  const pluginAccount = createPluginAccount(enqueue);
 
   const record = (request, path, url, body) => {
     const entry = {
@@ -98,20 +265,14 @@ export async function startFakeSyncServer({ controlToken, identity }) {
         }
         if (request.method === "POST" && path === "/__control/pull-items") {
           const body = await readJSON(request);
-          const items = Array.isArray(body.items) ? body.items : [];
-          const queued = items.map((item) => ({
-            project_sync_id: "",
-            agentred_fingerprint: "",
-            updated_at: Date.now(),
-            origin_fingerprint: "",
-            // 墓碑是**时刻**不是布尔：时刻在桌面端库、线格式与 server 库三处本来
-            // 就都是时刻（规格 2026-08-27-schema-overhaul 决策 20）。
-            deleted_at: 0,
-            ...item,
-            version: nextVersion++,
-          }));
-          pullItems = [...pullItems, ...queued];
+          const queued = enqueue(Array.isArray(body.items) ? body.items : []);
           json(response, 200, { items: queued });
+          return;
+        }
+        if (request.method === "POST" && path === "/__control/plugin-sources") {
+          const body = await readJSON(request);
+          pluginAccount.register(body.plugins);
+          json(response, 200, { registered: body.plugins.length });
           return;
         }
         if (request.method === "POST" && path === "/__control/faults") {
@@ -225,7 +386,7 @@ export async function startFakeSyncServer({ controlToken, identity }) {
             results: items.map((item) => ({
               kind: item.kind,
               sync_id: item.sync_id,
-              version: nextVersion++,
+              version: pluginAccount.push(item) ?? nextVersion++,
               status: "accepted",
               reason: "",
             })),
@@ -259,6 +420,27 @@ export async function startFakeSyncServer({ controlToken, identity }) {
       if (request.method === "POST" && path === "/v1/sync/local-paths") {
         json(response, 200, envelope({}));
         return;
+      }
+
+      const pluginAction = /^\/v1\/plugins\/(preview|install|enable)$/.exec(path)?.[1];
+      if (request.method === "POST" && pluginAction) {
+        const { code = 0, data = {} } = pluginAccount[pluginAction](body);
+        json(response, code === 0 ? 200 : 400, envelope(data, code, code === 0 ? "ok" : "plugin request refused"));
+        return;
+      }
+
+      if (request.method === "GET" && path === "/v1/plugins/ui") {
+        json(response, 200, envelope(pluginAccount.list()));
+        return;
+      }
+
+      if (request.method === "GET" && path.startsWith("/v1/plugins/files/")) {
+        const file = pluginAccount.file(path.slice("/v1/plugins/files/".length));
+        if (file) {
+          response.writeHead(200, { "content-type": "application/octet-stream" });
+          response.end(file);
+          return;
+        }
       }
 
       if (request.method === "GET" && path === "/v1/model-catalog" && modelCatalog) {

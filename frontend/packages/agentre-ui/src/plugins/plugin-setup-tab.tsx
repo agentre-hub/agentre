@@ -25,7 +25,9 @@ import {
   type ResolvePluginErrorInput,
 } from "./error-text";
 import { formatPermissionList, isDeviceStarting } from "./format";
+import { PluginUISummaryList } from "./plugin-ui-summary";
 import {
+  isUIOnlyPlugin,
   requiresDevicePlacement,
   type PluginDeviceOption,
   type PluginDeviceStateView,
@@ -92,6 +94,7 @@ export function PluginSetupTab({
 }: PluginSetupTabProps) {
   const { t } = useUiTranslation();
   const touch = useTouch();
+  const uiOnly = isUIOnlyPlugin(plugin);
   const deviceMandatory = requiresDevicePlacement(plugin.manifest);
   const configFields = React.useMemo(
     () => plugin.manifest.config ?? [],
@@ -236,6 +239,20 @@ export function PluginSetupTab({
     }
   };
 
+  const handleShowHere = async () => {
+    setSectionError(null);
+    try {
+      const updated = await port.patchPlugin(plugin.syncId, { enabled: true });
+      onPluginChanged(
+        updated,
+        t("plugins.announcements.shownHere", { name: plugin.name }),
+      );
+      onReload();
+    } catch (err) {
+      setSectionError(extractErrorInfo(err));
+    }
+  };
+
   const handleSaveConfig = async (event: React.FormEvent) => {
     event.preventDefault();
     if (savingConfig || !configDirty) return;
@@ -272,7 +289,7 @@ export function PluginSetupTab({
 
   const originText = React.useMemo(() => {
     const src = plugin.source;
-    if (src.localOnly || src.type === "directory") {
+    if (src.type === "directory") {
       return src.path
         ? `${t("plugins.localOnly")} · ${src.path}`
         : t("plugins.localOnly");
@@ -321,7 +338,26 @@ export function PluginSetupTab({
         </div>
       ) : null}
 
-      {!plugin.localOnly ? (
+      {plugin.manifest.ui ? (
+        <section className="flex flex-col gap-2">
+          <div className="flex h-7 items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-foreground">
+              {t("plugins.setup.uiHeading")}
+            </h2>
+          </div>
+          <div className="rounded-lg bg-field-fill p-3.5 text-xs">
+            <PluginUISummaryList
+              key={plugin.syncId}
+              ui={plugin.manifest.ui}
+              variant="setup"
+              shownByOthers={plugin.enabled ? plugin.shownByOthers : undefined}
+              onShowHere={handleShowHere}
+            />
+          </div>
+        </section>
+      ) : null}
+
+      {!plugin.localOnly && !uiOnly ? (
         <section className="flex flex-col gap-2">
           <div className="flex h-7 items-center justify-between gap-2">
             <h2 className="text-xs font-semibold text-foreground">
@@ -387,267 +423,284 @@ export function PluginSetupTab({
         </section>
       ) : null}
 
-      <section className="flex flex-col gap-2">
-        <div className="flex h-7 items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold text-foreground">
-            {t("plugins.setup.devicesHeading")}
-          </h2>
-        </div>
-        <div className="flex flex-col rounded-lg bg-field-fill p-1">
-          {visibleDevices.length === 0 ? (
-            <p className="px-2.5 py-3 text-xs text-muted-foreground">
-              {t("plugins.setup.noDevices")}
-            </p>
-          ) : (
-            visibleDevices.map((device) => {
-              const effectiveState = !device.online ? "offline" : device.state;
-              const busy = actionBusyDevice === device.fingerprint;
-              const missingItems = device.missingConfig?.filter(Boolean) ?? [];
-              const missingTitles = missingItems.map(
-                (key) => fieldTitleByKey.get(key) ?? key,
-              );
+      {!uiOnly ? (
+        <section className="flex flex-col gap-2">
+          <div className="flex h-7 items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-foreground">
+              {t("plugins.setup.devicesHeading")}
+            </h2>
+          </div>
+          <div className="flex flex-col rounded-lg bg-field-fill p-1">
+            {visibleDevices.length === 0 ? (
+              <p className="px-2.5 py-3 text-xs text-muted-foreground">
+                {t("plugins.setup.noDevices")}
+              </p>
+            ) : (
+              visibleDevices.map((device) => {
+                const effectiveState = !device.online
+                  ? "offline"
+                  : device.state;
+                const busy = actionBusyDevice === device.fingerprint;
+                const missingItems =
+                  device.missingConfig?.filter(Boolean) ?? [];
+                const missingTitles = missingItems.map(
+                  (key) => fieldTitleByKey.get(key) ?? key,
+                );
 
-              return (
-                <div
-                  key={device.fingerprint}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-2.5 py-2.5 sm:min-h-11 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:py-2"
-                >
-                  <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
-                    <StatusMark
-                      state={statusMarkForDevice(
-                        device,
-                        plugin.enabled,
-                        Boolean(onOpenGrants),
-                      )}
-                    />
-                    <span className="break-words text-xs font-medium text-foreground sm:truncate">
-                      {device.name}
-                    </span>
-                  </div>
-                  <div className="col-span-2 row-start-2 min-w-0 text-xs text-muted-foreground sm:col-span-1 sm:col-start-2 sm:row-start-1">
-                    {device.needsUpgrade ? (
-                      <span>{t("plugins.error.deviceNeedsUpgrade")}</span>
-                    ) : !plugin.enabled && effectiveState !== "offline" ? (
-                      <span>{t("plugins.deviceState.stopped")}</span>
-                    ) : effectiveState === "ready" ? (
-                      device.reason || device.reasonCode ? (
-                        <div className="flex flex-col gap-0.5">
-                          <span>
-                            {readyText(device.account)}
-                            {device.version ? ` · v${device.version}` : ""}
-                          </span>
-                          <PluginErrorText
-                            code={device.reasonCode ?? "download_failed"}
-                            missingCommand={device.missingCommand}
-                            raw={device.reason}
-                            inline
-                          />
-                        </div>
-                      ) : (
-                        <span>{readyText(device.account)}</span>
-                      )
-                    ) : effectiveState === "offline" ? (
-                      <span>{t("plugins.deviceState.offline")}</span>
-                    ) : effectiveState === "stopped" ? (
-                      <span>
-                        {isDeviceStarting(device)
-                          ? t("plugins.deviceState.starting")
-                          : t("plugins.deviceState.notRunning")}
+                return (
+                  <div
+                    key={device.fingerprint}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 px-2.5 py-2.5 sm:min-h-11 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:py-2"
+                  >
+                    <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
+                      <StatusMark
+                        state={statusMarkForDevice(
+                          device,
+                          plugin.enabled,
+                          Boolean(onOpenGrants),
+                        )}
+                      />
+                      <span className="break-words text-xs font-medium text-foreground sm:truncate">
+                        {device.name}
                       </span>
-                    ) : effectiveState === "needs_config" ? (
-                      <PluginErrorText
-                        code="needs_config"
-                        missingConfig={missingTitles}
-                        raw={device.reason}
-                        inline
-                      />
-                    ) : effectiveState === "needs_login" ? (
-                      <PluginErrorText
-                        code={device.reasonCode ?? "needs_login"}
-                        raw={device.reason}
-                        inline
-                      />
-                    ) : effectiveState === "missing_runtime" ? (
-                      <PluginErrorText
-                        code="missing_runtime"
-                        missingCommand={device.missingCommand}
-                        raw={device.reason}
-                        inline
-                      />
-                    ) : (
-                      <PluginErrorText
-                        code={device.reasonCode ?? "connect_failed"}
-                        raw={device.reason}
-                        inline
-                      />
-                    )}
-                  </div>
+                    </div>
+                    <div className="col-span-2 row-start-2 min-w-0 text-xs text-muted-foreground sm:col-span-1 sm:col-start-2 sm:row-start-1">
+                      {device.needsUpgrade ? (
+                        <span>{t("plugins.error.deviceNeedsUpgrade")}</span>
+                      ) : !plugin.enabled && effectiveState !== "offline" ? (
+                        <span>{t("plugins.deviceState.stopped")}</span>
+                      ) : effectiveState === "ready" ? (
+                        device.reason || device.reasonCode ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span>
+                              {readyText(device.account)}
+                              {device.version ? ` · v${device.version}` : ""}
+                            </span>
+                            <PluginErrorText
+                              code={device.reasonCode ?? "download_failed"}
+                              missingCommand={device.missingCommand}
+                              raw={device.reason}
+                              inline
+                            />
+                          </div>
+                        ) : (
+                          <span>{readyText(device.account)}</span>
+                        )
+                      ) : effectiveState === "offline" ? (
+                        <span>{t("plugins.deviceState.offline")}</span>
+                      ) : effectiveState === "stopped" ? (
+                        <span>
+                          {isDeviceStarting(device)
+                            ? t("plugins.deviceState.starting")
+                            : t("plugins.deviceState.notRunning")}
+                        </span>
+                      ) : effectiveState === "needs_config" ? (
+                        <PluginErrorText
+                          code="needs_config"
+                          missingConfig={missingTitles}
+                          raw={device.reason}
+                          inline
+                        />
+                      ) : effectiveState === "needs_login" ? (
+                        <PluginErrorText
+                          code={device.reasonCode ?? "needs_login"}
+                          raw={device.reason}
+                          inline
+                        />
+                      ) : effectiveState === "missing_runtime" ? (
+                        <PluginErrorText
+                          code="missing_runtime"
+                          missingCommand={device.missingCommand}
+                          raw={device.reason}
+                          inline
+                        />
+                      ) : (
+                        <PluginErrorText
+                          code={device.reasonCode ?? "connect_failed"}
+                          raw={device.reason}
+                          inline
+                        />
+                      )}
+                    </div>
 
-                  <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-1.5 sm:col-start-3">
-                    {device.online && !device.needsUpgrade ? (
-                      <>
-                        {effectiveState === "needs_config" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={busy}
-                            onClick={() => {
-                              const secretKeys = new Set(
-                                configFields
-                                  .filter((f) => f.secret)
-                                  .map((f) => f.key),
-                              );
-                              const missingSecret =
-                                secretKeys.size > 0 &&
-                                (missingItems.length === 0 ||
-                                  missingItems.some((k) => secretKeys.has(k)));
-                              if (missingSecret) {
-                                onOpenSecrets({
-                                  deviceFingerprint: device.fingerprint,
-                                  fieldKey: missingItems.find((k) =>
-                                    secretKeys.has(k),
-                                  ),
-                                });
-                              } else {
-                                const firstNonSecret =
-                                  missingItems.find(
-                                    (k) => !secretKeys.has(k),
-                                  ) ?? nonSecretFields[0]?.key;
-                                if (firstNonSecret) {
-                                  document
-                                    .getElementById(
-                                      `plugin-cfg-${firstNonSecret}`,
-                                    )
-                                    ?.focus();
+                    <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-1.5 sm:col-start-3">
+                      {device.online && !device.needsUpgrade ? (
+                        <>
+                          {effectiveState === "needs_config" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busy}
+                              onClick={() => {
+                                const secretKeys = new Set(
+                                  configFields
+                                    .filter((f) => f.secret)
+                                    .map((f) => f.key),
+                                );
+                                const missingSecret =
+                                  secretKeys.size > 0 &&
+                                  (missingItems.length === 0 ||
+                                    missingItems.some((k) =>
+                                      secretKeys.has(k),
+                                    ));
+                                if (missingSecret) {
+                                  onOpenSecrets({
+                                    deviceFingerprint: device.fingerprint,
+                                    fieldKey: missingItems.find((k) =>
+                                      secretKeys.has(k),
+                                    ),
+                                  });
+                                } else {
+                                  const firstNonSecret =
+                                    missingItems.find(
+                                      (k) => !secretKeys.has(k),
+                                    ) ?? nonSecretFields[0]?.key;
+                                  if (firstNonSecret) {
+                                    document
+                                      .getElementById(
+                                        `plugin-cfg-${firstNonSecret}`,
+                                      )
+                                      ?.focus();
+                                  }
                                 }
+                              }}
+                            >
+                              {t("plugins.actions.fill")}
+                            </Button>
+                          ) : effectiveState === "needs_login" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleDeviceAction(
+                                  device.fingerprint,
+                                  () =>
+                                    port.startOAuth(
+                                      plugin.syncId,
+                                      device.fingerprint,
+                                    ),
+                                )
                               }
-                            }}
-                          >
-                            {t("plugins.actions.fill")}
-                          </Button>
-                        ) : effectiveState === "needs_login" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleDeviceAction(device.fingerprint, () =>
-                                port.startOAuth(
-                                  plugin.syncId,
+                            >
+                              {t("plugins.actions.signIn")}
+                            </Button>
+                          ) : effectiveState === "missing_runtime" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleDeviceAction(
                                   device.fingerprint,
-                                ),
-                              )
-                            }
-                          >
-                            {t("plugins.actions.signIn")}
-                          </Button>
-                        ) : effectiveState === "missing_runtime" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleDeviceAction(device.fingerprint, () =>
-                                port.retryDevice(
-                                  plugin.syncId,
+                                  () =>
+                                    port.retryDevice(
+                                      plugin.syncId,
+                                      device.fingerprint,
+                                    ),
+                                )
+                              }
+                            >
+                              {t("plugins.actions.recheck")}
+                            </Button>
+                          ) : effectiveState === "failed" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleDeviceAction(
                                   device.fingerprint,
-                                ),
-                              )
-                            }
-                          >
-                            {t("plugins.actions.recheck")}
-                          </Button>
-                        ) : effectiveState === "failed" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleDeviceAction(device.fingerprint, () =>
-                                port.retryDevice(
-                                  plugin.syncId,
+                                  () =>
+                                    port.retryDevice(
+                                      plugin.syncId,
+                                      device.fingerprint,
+                                    ),
+                                )
+                              }
+                            >
+                              {t("plugins.actions.retry")}
+                            </Button>
+                          ) : effectiveState === "ready" &&
+                            (device.reason || device.reasonCode) ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleDeviceAction(
                                   device.fingerprint,
-                                ),
-                              )
-                            }
-                          >
-                            {t("plugins.actions.retry")}
-                          </Button>
-                        ) : effectiveState === "ready" &&
-                          (device.reason || device.reasonCode) ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleDeviceAction(device.fingerprint, () =>
-                                port.retryDevice(
-                                  plugin.syncId,
+                                  () =>
+                                    port.retryDevice(
+                                      plugin.syncId,
+                                      device.fingerprint,
+                                    ),
+                                )
+                              }
+                            >
+                              {t("plugins.actions.retry")}
+                            </Button>
+                          ) : effectiveState === "ready" &&
+                            plugin.manifest.oauth &&
+                            port.logoutOAuth ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 text-xs text-muted-foreground"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleDeviceAction(
                                   device.fingerprint,
-                                ),
-                              )
-                            }
-                          >
-                            {t("plugins.actions.retry")}
-                          </Button>
-                        ) : effectiveState === "ready" &&
-                          plugin.manifest.oauth &&
-                          port.logoutOAuth ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs text-muted-foreground"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleDeviceAction(device.fingerprint, () =>
-                                port.logoutOAuth!(
-                                  plugin.syncId,
-                                  device.fingerprint,
-                                ),
-                              )
-                            }
-                          >
-                            {t("plugins.actions.signOut")}
-                          </Button>
-                        ) : null}
+                                  () =>
+                                    port.logoutOAuth!(
+                                      plugin.syncId,
+                                      device.fingerprint,
+                                    ),
+                                )
+                              }
+                            >
+                              {t("plugins.actions.signOut")}
+                            </Button>
+                          ) : null}
 
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="size-7 text-muted-foreground"
-                          aria-label={t("plugins.log.openForDevice", {
-                            device: device.name,
-                          })}
-                          onClick={() =>
-                            onOpenLog({
-                              fingerprint: device.fingerprint,
-                              name: device.name,
-                            })
-                          }
-                        >
-                          <Terminal className="size-3.5" aria-hidden="true" />
-                        </Button>
-                      </>
-                    ) : null}
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 text-muted-foreground"
+                            aria-label={t("plugins.log.openForDevice", {
+                              device: device.name,
+                            })}
+                            onClick={() =>
+                              onOpenLog({
+                                fingerprint: device.fingerprint,
+                                name: device.name,
+                              })
+                            }
+                          >
+                            <Terminal className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </section>
+                );
+              })
+            )}
+          </div>
+        </section>
+      ) : null}
 
       {configFields.length > 0 ? (
         <section className="flex flex-col gap-2">

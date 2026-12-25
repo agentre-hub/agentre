@@ -13,7 +13,7 @@ import (
 // 一轮里，有几条要到它开口之前才报告读走，它们与已经写下的那条是同一次提问。
 //
 // 是接上新的块，而不是合并进原来那段文字：原来那几块已经作为持久帧发给了对端，改写它们会让同一
-// 条消息在对端多出一份。added 是编好的那一行，连同它自己的来源与卡片答案。交回整行正文，以及
+// 条消息在对端多出一份。added 是编好的那一行，连同它自己的来源与界面答复。交回整行正文，以及
 // 要落库的新增块行。
 func AppendToUserRow(messageID int64, blocksJSON, added string) (string, []*transcript_entity.MessageBlock, error) {
 	var stored, more []blocks.StoredBlock

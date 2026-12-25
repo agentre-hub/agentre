@@ -138,10 +138,11 @@ func New() *Runtime {
 func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		Set: map[capability.Capability]bool{
-			capability.CapAbort:         true,
-			capability.CapMCPTools:      true,
-			capability.CapSetPermission: true,
-			capability.CapForkSession:   true,
+			capability.CapAbort:                    true,
+			capability.CapMCPTools:                 true,
+			capability.CapPluginSkillsSystemPrompt: true,
+			capability.CapSetPermission:            true,
+			capability.CapForkSession:              true,
 		},
 	}
 }
@@ -163,8 +164,8 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		ContextWindow:     ContextWindowTokens,
 	}
 	reply := ReplyPrefix + req.UserText
-	if cardTitle, ok := parseOnePartDirective(req.UserText, CardDirectivePrefix); ok {
-		reply = buildCardReply(cardTitle)
+	if raw, ok := parseOnePartDirective(req.UserText, RawDirectivePrefix); ok {
+		reply = raw
 	}
 	if needle, ok := parseOnePartDirective(req.UserText, SystemAssertDirectivePrefix); ok {
 		if strings.Contains(req.SystemPrompt, needle) {

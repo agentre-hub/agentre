@@ -12,7 +12,10 @@
 // steer-queue-actions），键是 peerKeyOf；这里只按对端的事件把送达的摘掉、在一轮结束时
 // 定去向。
 
-import type { ChatImageAttachment } from "@agentre-hub/agentre-ui";
+import type {
+  ChatImageAttachment,
+  SurfaceReply,
+} from "@agentre-hub/agentre-ui";
 import { EventSteerConsumed } from "@agentre-hub/agentre-wire";
 import { create } from "zustand";
 
@@ -125,6 +128,7 @@ type State = {
     conversationId: string,
     text: string,
     images?: ChatImageAttachment[],
+    surfaceReplies?: SurfaceReply[],
   ) => Promise<boolean>;
   submitAnswer: (args: {
     fingerprint: string;
@@ -359,7 +363,13 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
   // 它与 steer 的分工就是「那一轮在不在」：插话插不进一条闲着的会话（对端一律回
   // agentruntime: no active turn for session），闲着的会话要开新的一轮。选哪一条
   // 由调用方按 lifecycleState 决定 —— 不是拿错误串事后补救。
-  run: async (fingerprint, conversationId, text, images = []) => {
+  run: async (
+    fingerprint,
+    conversationId,
+    text,
+    images = [],
+    surfaceReplies = [],
+  ) => {
     const key = peerKeyOf(fingerprint, conversationId);
     if (!get().sessions[key]) return false;
     set((state) => ({
@@ -376,7 +386,8 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
         ...(images.length > 0
           ? { images: images.map(({ name, dataUrl }) => ({ name, dataUrl })) }
           : {}),
-      } as Parameters<typeof PeerRun>[0]);
+        ...(surfaceReplies.length > 0 ? { surfaceReplies } : {}),
+      } as unknown as Parameters<typeof PeerRun>[0]);
       // 这一轮是本端刚起的：不等对端那条 user_message 帧回来就把灯点上，免得
       // 紧接着的第二条消息又被当成「空闲」再开一轮。对端的帧到达时是同一个值。
       set((state) => ({

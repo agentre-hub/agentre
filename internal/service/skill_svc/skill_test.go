@@ -368,7 +368,7 @@ func TestListAgentSkillCommands_RemoteDeviceAnswers(t *testing.T) {
 	Convey("Given Agentre skill pack is installed globally-disabled in Claude CLI, Then catalog shows it default-on unless switched off", t, func() {
 		f := newFixture(t)
 		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fakeDisc{[]agentskill.SkillPack{
-			{ID: "agentre@agentre", Name: "agentre", Skills: []string{"agrctl", "agentre-visualize", "agentre-app"}, Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: false},
+			{ID: "agentre@agentre", Name: "agentre", Skills: []string{"agrctl", "agentre-app"}, Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: false},
 		}})
 		defer restore()
 

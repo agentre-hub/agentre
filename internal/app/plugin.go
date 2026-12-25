@@ -156,6 +156,36 @@ func (a *App) UpdatePlugin(syncID, confirmToken string) (*plugin_svc.PluginView,
 	return out, pluginError(err)
 }
 
+// RetryPluginAccountInstall 再请账号的 server 安装一次只在这台设备上的插件；仍然装不了时原因在返回的视图里。
+func (a *App) RetryPluginAccountInstall(syncID string) (*plugin_svc.PluginView, error) {
+	svc, err := requirePluginSvc()
+	if err != nil {
+		return nil, err
+	}
+	out, err := svc.RetryAccountInstall(a.pluginContext(), syncID)
+	return out, pluginError(err)
+}
+
+// ListPluginSurfaces 返回当前生效的界面插件接管登记表（仅已启用且接口版本受支持的插件）。
+func (a *App) ListPluginSurfaces() ([]plugin_svc.PluginSurfaceView, error) {
+	svc, err := requirePluginSvc()
+	if err != nil {
+		return nil, err
+	}
+	out, err := svc.ListEffectiveSurfaces(a.pluginContext())
+	return out, pluginError(err)
+}
+
+// ReadPluginUIFile 按插件与内容哈希读取单个界面文件字节（经 ReadUIFile 核对哈希，不接受前端路径）。
+func (a *App) ReadPluginUIFile(pluginKey, sha256Hex string) ([]byte, error) {
+	svc, err := requirePluginSvc()
+	if err != nil {
+		return nil, err
+	}
+	out, err := svc.ReadPluginUIFile(a.pluginContext(), pluginKey, sha256Hex)
+	return out, pluginError(err)
+}
+
 // UninstallPlugin 卸载插件并清除定义、本机文件、数据目录与密钥。
 func (a *App) UninstallPlugin(syncID string) error {
 	svc, err := requirePluginSvc()

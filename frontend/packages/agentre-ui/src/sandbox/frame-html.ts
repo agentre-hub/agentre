@@ -1,5 +1,5 @@
 /**
- * 两层隔离框的纯 HTML 生成函数，供插件页面与网页应用共用。
+ * 两层隔离框的纯 HTML 生成函数，供插件页面、网页应用与界面插件共用。
  *
  * 隔离结构由浏览器实测锁定：
  * - 外层 iframe：`sandbox="allow-scripts allow-forms"`，srcdoc 内只有唯一一个同样
@@ -14,6 +14,8 @@ import {
   MAX_SANDBOX_FRAME_HEIGHT,
   MAX_SANDBOX_MESSAGE_LENGTH,
   MIN_SANDBOX_FRAME_HEIGHT,
+  SURFACE_SEND_METHOD,
+  SURFACE_STATE_METHOD,
 } from "./protocol";
 import {
   buildThemeStyle,
@@ -32,6 +34,18 @@ export interface BuildFrameHtmlOptions {
   lang?: string;
   /** 内层 iframe 的无障碍标题。 */
   title?: string;
+  /**
+   * 界面插件档。与默认档的差别：带附带文件时放行 `blob:` 脚本；浏览器不提供点击判断时
+   * 一律按没有点击处理；外层给每条消息标上可信的 `userActivated`；不注入 `window.ui`。
+   */
+  surface?: { hasAssets: boolean; remoteImages?: boolean };
+}
+
+export interface SandboxCspOptions {
+  /** 放行 `blob:` 脚本，供页面装载由宿主交给它的附带文件。 */
+  blobScripts?: boolean;
+  /** 放行任意 https 网站的图片。 */
+  remoteImages?: boolean;
 }
 
 export interface BuiltFrameHtml {
@@ -73,36 +87,46 @@ export function validateAllowedDomains(domains?: readonly string[]): string[] {
   return result;
 }
 
-export function buildOuterCsp(): string {
-  return [
-    "default-src 'none'",
-    "script-src 'unsafe-inline'",
-    "style-src 'unsafe-inline'",
-    "img-src data: blob:",
-    "font-src data:",
-    "connect-src 'none'",
-    "form-action 'none'",
-    "base-uri 'none'",
-    "frame-src about:",
-  ].join("; ");
-}
-
-export function buildInnerCsp(domains?: readonly string[]): string {
+function buildCsp(
+  frameSrc: string,
+  domains: readonly string[] | undefined,
+  { blobScripts = false, remoteImages = false }: SandboxCspOptions,
+): string {
   const allowed = validateAllowedDomains(domains);
   const extra = allowed.length > 0 ? ` ${allowed.join(" ")}` : "";
   const connectSrc = allowed.length > 0 ? allowed.join(" ") : "'none'";
 
   return [
     "default-src 'none'",
-    `script-src 'unsafe-inline'${extra}`,
+    `script-src 'unsafe-inline'${blobScripts ? " blob:" : ""}${extra}`,
     `style-src 'unsafe-inline'${extra}`,
-    `img-src data: blob:${extra}`,
+    `img-src data: blob:${remoteImages ? " https:" : extra}`,
     `font-src data:${extra}`,
     `connect-src ${connectSrc}`,
     "form-action 'none'",
     "base-uri 'none'",
-    "frame-src 'none'",
+    `frame-src ${frameSrc}`,
+    // worker-src 缺省时回落到 script-src，不单独关掉就会连带放行 blob: worker。
+    ...(blobScripts ? ["worker-src 'none'"] : []),
   ].join("; ");
+}
+
+/**
+ * srcdoc 会继承上一层的策略，内层实际受两层共同约束：只写在内层的放行不生效，因此外层也要
+ * 写明。外层里只有可信中继脚本，且 `frame-src about:` 不变，内层仍不能把自己导航到外部地址。
+ */
+export function buildOuterCsp(
+  domains?: readonly string[],
+  options: SandboxCspOptions = {},
+): string {
+  return buildCsp("about:", domains, options);
+}
+
+export function buildInnerCsp(
+  domains?: readonly string[],
+  options: SandboxCspOptions = {},
+): string {
+  return buildCsp("'none'", domains, options);
 }
 
 function escapeAttr(value: string): string {
@@ -138,21 +162,8 @@ body{
 }
 `.trim();
 
-/**
- * 内层隔离框桥接脚本（服务纯网页应用，不干扰 MCP Apps 自身握手）：
- * 1. 暴露只读的 `window.ui = Object.freeze({ sendMessage, openLink })`，通过标准
- *    `window.parent.postMessage` 发往外层中继；
- * 2. 监听尺寸变化与初始/运行期错误上报，阻止表单向外提交；
- * 3. 接收宿主下发的 `ui/notifications/host-context-changed` 并同步主题变量，不伪造
- *    `ui/initialize`，由使用 MCP Apps SDK 的页面自行完成初始化握手。
- */
-const INNER_BRIDGE_SCRIPT = safeInlineScript(`(() => {
-  const send = (msg) => {
-    try {
-      window.parent.postMessage(msg, "*");
-    } catch {}
-  };
-
+/** 纯网页应用用的 `window.ui`；界面插件自带与宿主往来的代码，不注入。 */
+const PAGE_UI_API_SCRIPT = `
   let nextRpcId = 1;
   const hasUserActivation = () => {
     if (typeof navigator !== "undefined" && navigator.userActivation) {
@@ -202,7 +213,85 @@ const INNER_BRIDGE_SCRIPT = safeInlineScript(`(() => {
     configurable: false,
     enumerable: true,
   });
+`;
 
+/** 报告高度时的量法：文档元素的 scrollHeight 不小于视口，放大后收起就再也变不矮，界面插件只量 body。 */
+const PAGE_CONTENT_HEIGHT =
+  "Math.max(body.scrollHeight, docEl.scrollHeight, body.offsetHeight)";
+const SURFACE_CONTENT_HEIGHT = "Math.max(body.scrollHeight, body.offsetHeight)";
+
+const PAGE_READY_SCRIPT = `
+        send({ jsonrpc: "2.0", method: "agentre/ready", params: {} });`;
+
+/**
+ * 放大与收起时页面一侧要做的事：
+ * - 显示方式变化后重新报告高度；
+ * - 焦点在页面里时宿主收不到 Escape，由这里转告；
+ * - 框进出顶层时浏览器会丢掉页面里的焦点（Chromium 与 WebKit 都是），收起后放回原来的控件。
+ */
+const SURFACE_DISPLAY_SCRIPT = `
+  let displayMode = "inline";
+  let lastFocused = null;
+  let refocus = false;
+  const restoreFocus = () => {
+    if (!refocus || !document.hasFocus()) return;
+    refocus = false;
+    const lost =
+      !document.activeElement || document.activeElement === document.body;
+    if (lost && lastFocused && lastFocused.isConnected) {
+      lastFocused.focus({ preventScroll: true });
+    }
+  };
+  document.addEventListener("focusin", (event) => {
+    lastFocused = event.target;
+  });
+  window.addEventListener("focus", restoreFocus);
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const data = event.data;
+    if (
+      !data ||
+      data.method !== "${SURFACE_STATE_METHOD}" ||
+      !data.params ||
+      !data.params.layout
+    ) {
+      return;
+    }
+    const nextMode = data.params.layout.displayMode;
+    if (nextMode === displayMode) return;
+    displayMode = nextMode;
+    refocus = nextMode === "inline";
+    restoreFocus();
+    lastReportedHeight = 0;
+    requestAnimationFrame(reportSize);
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    send({
+      jsonrpc: "2.0",
+      method: "ui/request-display-mode",
+      params: { mode: "inline" },
+    });
+  });
+`;
+
+/**
+ * 内层隔离框桥接脚本（不干扰 MCP Apps 自身握手）：
+ * 1. 默认档暴露只读的 `window.ui = Object.freeze({ sendMessage, openLink })`，通过标准
+ *    `window.parent.postMessage` 发往外层中继；
+ * 2. 监听尺寸变化与初始/运行期错误上报，阻止表单向外提交；
+ * 3. 接收宿主下发的 `ui/notifications/host-context-changed` 并同步主题变量，不伪造
+ *    `ui/initialize`，由使用 MCP Apps SDK 的页面自行完成初始化握手。
+ */
+const buildInnerBridgeScript = (surface: boolean) =>
+  safeInlineScript(`(() => {
+  const send = (msg) => {
+    try {
+      window.parent.postMessage(msg, "*");
+    } catch {}
+  };
+
+${surface ? "" : PAGE_UI_API_SCRIPT}
   // Prevent outbound form navigation while keeping submit events for scripts.
   document.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -242,7 +331,7 @@ const INNER_BRIDGE_SCRIPT = safeInlineScript(`(() => {
     const docEl = document.documentElement;
     if (!body || !docEl) return;
     const height = Math.ceil(
-      Math.max(body.scrollHeight, docEl.scrollHeight, body.offsetHeight),
+      ${surface ? SURFACE_CONTENT_HEIGHT : PAGE_CONTENT_HEIGHT},
     );
     const width = Math.ceil(window.innerWidth || docEl.clientWidth || 0);
     if (
@@ -295,25 +384,57 @@ const INNER_BRIDGE_SCRIPT = safeInlineScript(`(() => {
     setTimeout(() => {
       reportSize();
       if (!hadInitError) {
-        isReady = true;
-        send({ jsonrpc: "2.0", method: "agentre/ready", params: {} });
+        isReady = true;${surface ? "" : PAGE_READY_SCRIPT}
       }
     }, 0);
   });
-})();`);
+${surface ? SURFACE_DISPLAY_SCRIPT : ""}})();`);
+
+const PAGE_BRIDGE_SCRIPT = buildInnerBridgeScript(false);
+const SURFACE_BRIDGE_SCRIPT = buildInnerBridgeScript(true);
 
 /**
  * 外层隔离框只包含一个同等级 sandbox 的内层 iframe 与极简消息中继：
  * - 宿主 → 内层：通过真实的 `frame.contentWindow.postMessage` 投递，确保内层
  *   `PostMessageTransport` 看到的 `event.source === window.parent`；
  * - 内层 → 宿主：转发合法 JSON-RPC 2.0 请求、通知与应答，并在外层可信脚本中核对
- *   `navigator.userActivation.isActive`，拦截非用户点击触发的 `ui/message` / `ui/open-link`。
+ *   `navigator.userActivation.isActive`，拦截非用户点击触发的 `ui/message` / `ui/open-link`；
+ * - 界面插件档拦截的是 `surface/send` / `ui/open-link`，且每条转发的消息都由外层写上
+ *   `userActivated`，覆盖页面自己填的值；
+ * - 界面插件档还要转交焦点：宿主只能把焦点还给外层，由外层再交给内层，用户才回到页面里
+ *   原来的控件上。在 focus 事件里直接转交会被浏览器随后的处理覆盖，所以推迟到下一个任务；
+ * - 界面插件档的外层跟随宿主明暗：iframe 与它里面的文档 `color-scheme` 不同时，浏览器会在
+ *   文档下面垫一层不透明底色，宿主背景就透不过来。因此从宿主的 iframe 到内层文档每一层都要
+ *   一致，内层 iframe 元素从外层文档继承。
  */
-const OUTER_RELAY_SCRIPT = safeInlineScript(`(() => {
+const buildOuterRelayScript = (surface: boolean) =>
+  safeInlineScript(`(() => {
+  const surface = ${surface};
+  const activatedMethods = ${JSON.stringify(
+    surface
+      ? [SURFACE_SEND_METHOD, "ui/open-link"]
+      : ["ui/message", "ui/open-link"],
+  )};
   const frame = document.getElementById("agentre-sandbox-inner");
+
+  if (surface) {
+    window.addEventListener("focus", () => {
+      setTimeout(() => frame.contentWindow.focus(), 0);
+    });
+  }
 
   window.addEventListener("message", (event) => {
     if (event.source === window.parent) {
+      const change = event.data;
+      if (
+        surface &&
+        change &&
+        change.method === "ui/notifications/host-context-changed" &&
+        change.params &&
+        (change.params.theme === "light" || change.params.theme === "dark")
+      ) {
+        document.documentElement.style.colorScheme = change.params.theme;
+      }
       if (frame && frame.contentWindow) {
         frame.contentWindow.postMessage(event.data, "*");
       }
@@ -329,19 +450,27 @@ const OUTER_RELAY_SCRIPT = safeInlineScript(`(() => {
       msg.id !== undefined && ("result" in msg || "error" in msg);
     if (!hasMethod && !isResponse) return;
 
+    const activation =
+      typeof navigator !== "undefined" ? navigator.userActivation : undefined;
+    const userActivated = activation ? Boolean(activation.isActive) : !surface;
+
     if (
       hasMethod &&
-      (msg.method === "ui/message" || msg.method === "ui/open-link") &&
-      typeof navigator !== "undefined" &&
-      navigator.userActivation &&
-      !navigator.userActivation.isActive
+      activatedMethods.includes(msg.method) &&
+      !userActivated
     ) {
       if (msg.id !== undefined && frame.contentWindow) {
         frame.contentWindow.postMessage(
           {
             jsonrpc: "2.0",
             id: msg.id,
-            error: { code: -32000, message: "User activation required" },
+            error: {
+              code: -32000,
+              message: "User activation required",
+              ...(surface
+                ? { data: { reason: "user_activation_required" } }
+                : {}),
+            },
           },
           "*",
         );
@@ -364,9 +493,12 @@ const OUTER_RELAY_SCRIPT = safeInlineScript(`(() => {
         ) + "px";
     }
 
-    window.parent.postMessage(msg, "*");
+    window.parent.postMessage(surface ? { ...msg, userActivated } : msg, "*");
   });
 })();`);
+
+const PAGE_RELAY_SCRIPT = buildOuterRelayScript(false);
+const SURFACE_RELAY_SCRIPT = buildOuterRelayScript(true);
 
 export function buildFrameHtml(
   html: string,
@@ -375,9 +507,18 @@ export function buildFrameHtml(
   const lang = options.lang ?? "zh-CN";
   const title = options.title ?? "Agentre Sandbox";
   const allowedDomains = validateAllowedDomains(options.domains);
-  const outerCsp = buildOuterCsp();
-  const innerCsp = buildInnerCsp(allowedDomains);
-  const themeStyle = buildThemeStyle(normalizeSandboxTheme(options.theme));
+  const surface = options.surface;
+  const cspOptions = {
+    blobScripts: surface?.hasAssets,
+    remoteImages: surface?.remoteImages,
+  };
+  const outerCsp = buildOuterCsp(allowedDomains, cspOptions);
+  const innerCsp = buildInnerCsp(allowedDomains, cspOptions);
+  const theme = normalizeSandboxTheme(options.theme);
+  const themeStyle = buildThemeStyle(theme);
+  const outerStyle = surface
+    ? ` style="color-scheme:${theme.colorScheme}"`
+    : "";
 
   const innerHtml = [
     "<!doctype html>",
@@ -386,7 +527,7 @@ export function buildFrameHtml(
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(innerCsp)}">`,
     `<style>${INNER_BASE_CSS}</style>`,
-    `<script>${INNER_BRIDGE_SCRIPT}</script>`,
+    `<script>${surface ? SURFACE_BRIDGE_SCRIPT : PAGE_BRIDGE_SCRIPT}</script>`,
     "</head>",
     `<body>${html}</body>`,
     "</html>",
@@ -394,7 +535,7 @@ export function buildFrameHtml(
 
   const outerHtml = [
     "<!doctype html>",
-    `<html lang="${escapeAttr(lang)}">`,
+    `<html lang="${escapeAttr(lang)}"${outerStyle}>`,
     "<head>",
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(outerCsp)}">`,
@@ -402,7 +543,7 @@ export function buildFrameHtml(
     "</head>",
     "<body>",
     `<iframe id="agentre-sandbox-inner" title="${escapeAttr(title)}" sandbox="${SANDBOX_ATTRIBUTES}" referrerpolicy="no-referrer" srcdoc="${escapeAttr(innerHtml)}"></iframe>`,
-    `<script>${OUTER_RELAY_SCRIPT}</script>`,
+    `<script>${surface ? SURFACE_RELAY_SCRIPT : PAGE_RELAY_SCRIPT}</script>`,
     "</body>",
     "</html>",
   ].join("");

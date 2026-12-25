@@ -44,7 +44,7 @@ The following are hard rules. If the current task conflicts with them, **stop an
 
 For every code change, read [docs/develop.md](docs/develop.md) for SOLID, cohesion/coupling, Red → Green → Refactor, Fix Discipline, persistent-data handling, and delivery. Read the other owner documents required by the task; they are an index, not a requirement to read every document for every change:
 
-- [docs/architecture.md](docs/architecture.md) — repository layout, cago layering conventions (entity / repo / service / wails binding), shared frontend host-seam patterns, engine profiles / devices / dispatch, remote-execution architecture, storage paths and environment overrides, database/migration flow, the device-fingerprint column vocabulary, and generated files.
+- [docs/architecture.md](docs/architecture.md) — repository layout, cago layering conventions (entity / repo / service / wails binding), shared frontend host-seam patterns, engine profiles / devices / dispatch, plugins and their interfaces, remote-execution architecture, storage paths and environment overrides, database/migration flow, the device-fingerprint column vocabulary, and generated files.
 - [docs/develop.md](docs/develop.md) — Red→Green→Refactor, SOLID, high cohesion / low coupling, Fix Discipline, code style, the **enforced-rules table** (every convention that has a real mechanical check, with its guard test and exemption), the persistent-data process, commit / PR flow, and the CI gate.
 - [docs/testing.md](docs/testing.md) — how a test is **designed**: the applicability gate, choosing a boundary, covering the behavior space, the test stack (`testutils.Database(t)` + sqlmock + mockgen + goconvey + vitest), guard tests, what not to write, cleanup boundaries, and `//nolint` exceptions.
 - [docs/observability.md](docs/observability.md) — the logging convention: the single `cago/pkg/logger` entry point, level selection, the five mandatory instrumentation points, the `package.Method:` prefix with **camelCase** `zap` fields, and the never-log red line. (No metrics/tracing in this project.)
@@ -52,8 +52,9 @@ For every code change, read [docs/develop.md](docs/develop.md) for SOLID, cohesi
 - [docs/design.md](docs/design.md) — the frontend **design-system reference**: color tokens (full light/dark values), the 16-color agent palette + run-status system, theming, the desktop window shell, the component palette, motion, state patterns, accessibility, and the new-page recipe. The visual-language companion to `frontend.md` (which owns the enforced shadcn / i18n / lint rules).
 - [docs/debugging.md](docs/debugging.md) — sqlite3 / jq / log-filtering commands, the table-to-feature mapping, the command checklist for reproducing production bugs, and common pitfalls (on macOS the `Application Support` path must be quoted).
 - [docs/agent-backend.md](docs/agent-backend.md) — the full path for wiring up a new AI agent backend (entity / migration / runtime / translator / capability / daemon import / frontend gating), including the TDD test checklist and common anti-patterns.
+- [docs/plugin-authoring.md](docs/plugin-authoring.md) — the contract with plugins that show content in replies: a complete example, the manifest, how content is recognised, the page protocol, the sandbox, calling the plugin's own tools, skills, and developing from a directory.
 - [docs/session-lifecycle.md](docs/session-lifecycle.md) — creation, reuse, sidebar visibility, and remote-execution ownership for `chat_sessions`.
-- [e2e/README.md](e2e/README.md) — the unified E2E / verification harness: `make e2e` runs the independent hermetic Wails app through one runner/config and the desktop, sync-client, and remote-peer smoke boundaries; `make verify-up` launches only the isolated formal desktop main for one-action-at-a-time `drive.mjs` verification; includes storage/process guards, protocol fakes, SQLite oracles, and sanitized per-run artifacts.
+- [e2e/README.md](e2e/README.md) — the unified E2E / verification harness: `make e2e` runs the independent hermetic Wails app through one runner/config, once signed in to a fake account and once signed out without a network; `make verify-up` launches only the isolated formal desktop main for one-action-at-a-time `drive.mjs` verification; includes storage/process guards, protocol fakes, SQLite oracles, and sanitized per-run artifacts.
 - [docs/verification.md](docs/verification.md) — the verification **route** and what a run has to leave behind: when driving the real app is warranted at all, start → drive → record → stop, the one-scenario-one-directory evidence layout under `e2e/scratch/<scenario>/`, creating `report.md` **before** the run, reporting honestly (never describing red as green), and the one-place-only verdict table for spec acceptance. The template it copies is [docs/references/verification-report-template.md](docs/references/verification-report-template.md).
 - [docs/documentation.md](docs/documentation.md) — required before changing any contributor doc (`AGENTS.md` / `CLAUDE.md` / `docs/*`): Git-aware fact-checking, doc ownership, link checking, and stale-content removal.
 > See the cago skill (`/cago`) for details — complete controller / service / repo / cron / queue unit-test examples.
@@ -77,14 +78,15 @@ make install          # build + install app bundle (default Dev: /Applications/A
 make generate         # wails generate module — refresh frontend/wailsjs/ bindings; like `make build`, it starts
                       # the app once, with throwaway data and keychain dirs (scripts/wails-isolated.sh)
 make test             # backend Go tests + frontend Vitest (runs `generate` first)
-make test-backend     # Go tests excluding /frontend/ (also tests pkg/wire, pkg/syncwire, pkg/gitkit)
+make test-backend     # Go tests excluding /frontend/ (also tests pkg/wire, pkg/syncwire, pkg/gitkit, pkg/pluginspec)
 make test-frontend    # wails generate + frontend tsc typecheck + Vitest
 make test-cover       # coverage.out + coverage.html
 make lint / lint-fix  # golangci-lint + frontend ESLint (runs `generate` first)
 make check            # lint + test
 make mock             # go generate ./... (go.uber.org/mock)
+make bundled-plugins  # repack the plugins shipped with the product (EXTENSIONS=../extensions checkout)
 make clean            # rm build/bin frontend/dist coverage.*
-make e2e              # unified isolated desktop/sync-client/remote-peer smoke suite
+make e2e              # unified isolated desktop smoke suites, signed in and signed out
 make verify-up        # launch isolated formal desktop for drive.mjs verification
 make verify-status    # inspect the live formal verification target
 make verify-down      # stop it; add VERIFY_FLAGS=--wipe to remove isolated state

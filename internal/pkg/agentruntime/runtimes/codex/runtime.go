@@ -113,7 +113,6 @@ func launchIdentity(req agentruntime.RunRequest) string {
 		codexEffectiveModelKey(req),
 		req.EffectiveProviderKey(),
 		strconv.FormatBool(opensSandboxNetwork(req)),
-		strconv.FormatBool(req.UIEnabled),
 	}, "\x00")
 }
 
@@ -162,9 +161,10 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			// 会话里能跑 agrctl 的记忆命令,带完整记忆段落。
 			capability.CapMemory: true,
 			// 停单个子代理,见 StopBackgroundTask。
-			capability.CapStopBackgroundTask: true,
-			capability.CapPromptSuggestion:   true,
-			capability.CapRenameSession:      true,
+			capability.CapStopBackgroundTask:       true,
+			capability.CapPromptSuggestion:         true,
+			capability.CapRenameSession:            true,
+			capability.CapPluginSkillsSystemPrompt: true,
 		},
 		PermissionModeMeta: capability.PermissionModeMeta{
 			AllowedModes:         []string{"default", "plan"},
@@ -272,7 +272,6 @@ func (r *Runtime) goalSession(ctx context.Context, req agentruntime.GoalRequest,
 		ProviderSessionID: req.ProviderSessionID,
 		GatewayURL:        req.GatewayURL,
 		GatewayToken:      req.GatewayToken,
-		UIEnabled:         req.UIEnabled,
 	}
 	env, err := agentruntime.BuildCodexEnv(runReq.Backend, gatewayDeps(runReq))
 	if err != nil {

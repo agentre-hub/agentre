@@ -105,10 +105,10 @@
         "uninstalling": "Uninstalling…"
       },
       "confirmUninstall": {
-        "description": "After uninstalling, agents will no longer draw interfaces, make apps, or use agrctl on their own. You can reinstall it here anytime.",
+        "description": "After uninstalling, agents will no longer make apps or use agrctl on their own. You can reinstall it here anytime.",
         "title": "Uninstall Agentre Skill Pack?"
       },
-      "description": "Deliver the three built-in Agentre skills (draw interfaces, make apps, and agrctl) as one pack, enabled by default in Agentre sessions.",
+      "description": "Deliver the two built-in Agentre skills (make apps and agrctl) as one pack, enabled by default in Agentre sessions.",
       "hosts": {
         "description": "The universal skill directory is read by these hosts on their next startup.",
         "title": "Benefiting hosts"

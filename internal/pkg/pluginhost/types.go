@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -47,8 +47,10 @@ const (
 	defaultIdleTimeout        = 10 * time.Minute
 	defaultRestartWaitTimeout = 15 * time.Second
 	defaultConnectTimeout     = 30 * time.Second
-	oauthPendingTTL           = 10 * time.Minute
-	oauthRefreshLeeway        = 60 * time.Second
+	// defaultOpenCallRestartGrace 见「界面插件」规格的「保持打开时」。
+	defaultOpenCallRestartGrace = 30 * time.Second
+	oauthPendingTTL             = 10 * time.Minute
+	oauthRefreshLeeway          = 60 * time.Second
 )
 
 var (
@@ -144,6 +146,14 @@ type Definition struct {
 	Resident bool
 }
 
+// WithVersion 换成放在 dir 里的另一个版本，标识、名字与配置照旧。
+func (d Definition) WithVersion(dir string, plugin *pluginspec.Plugin) Definition {
+	manifest := pluginspec.Normalize(plugin)
+	d.Version, d.Dir, d.Plugin, d.Manifest = plugin.Version, dir, plugin, &manifest
+	d.Resident = len(manifest.Events) > 0 || len(manifest.Callbacks) > 0
+	return d
+}
+
 // Tool 描述插件对外暴露的单个工具元数据。
 type Tool struct {
 	Name        string          `json:"name"`
@@ -153,6 +163,7 @@ type Tool struct {
 	ReadOnly    bool            `json:"read_only,omitempty"`
 	Hidden      bool            `json:"hidden,omitempty"`
 	AppHidden   bool            `json:"app_hidden,omitempty"`
+	HoldOpen    bool            `json:"hold_open,omitempty"`
 	ResourceURI string          `json:"resource_uri,omitempty"`
 }
 
@@ -190,6 +201,8 @@ type PageResource struct {
 type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// RequiresClaims 见 pluginspec.SkillRef。
+	RequiresClaims []syncwire.PluginUIClaim `json:"requiresClaims,omitempty"`
 }
 
 // Event 是投递给插件隐藏工具 agentre_events 的单条宿主事件。
@@ -220,4 +233,6 @@ type Options struct {
 	RestartWaitTimeout time.Duration
 	ConnectTimeout     time.Duration
 	Backoff            func(attempt int) time.Duration
+	// OpenCallRestartGrace 是插件重启前留给界面普通调用（OpenCall）的时间，默认 30 秒。
+	OpenCallRestartGrace time.Duration
 }

@@ -4,12 +4,20 @@ import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { AgentAvatar } from "../ui/agent-avatar";
 import { Checkbox } from "../ui/checkbox";
+import { Switch } from "../ui/switch";
 import {
   PluginErrorText,
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
-import type { PluginAgentOption, PluginView, PluginsPort } from "./types";
+import {
+  buildAgentGrantTogglePatch,
+  buildAutoGrantTogglePatch,
+  isPluginGrantedToAgent,
+  type PluginAgentOption,
+  type PluginView,
+  type PluginsPort,
+} from "./types";
 
 export interface PluginGrantsTabProps {
   plugin: PluginView;
@@ -33,17 +41,34 @@ export function PluginGrantsTab({
     null,
   );
 
+  const autoGrantSwitchId = React.useId();
+
+  const toggleAutoGrant = async (nextAutoGrant: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const patch = buildAutoGrantTogglePatch(
+      plugin,
+      nextAutoGrant,
+      agents.map((a) => a.syncId),
+    );
+    try {
+      const updated = await port.patchPlugin(plugin.syncId, patch);
+      onPluginChanged(updated, t("plugins.announcements.grantsUpdated"));
+    } catch (err) {
+      setError(extractErrorInfo(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const toggleAgent = async (agentSyncId: string, checked: boolean) => {
     if (busy) return;
     setBusy(true);
     setError(null);
-    const nextIds = checked
-      ? Array.from(new Set([...plugin.agentSyncIds, agentSyncId]))
-      : plugin.agentSyncIds.filter((id) => id !== agentSyncId);
+    const patch = buildAgentGrantTogglePatch(plugin, agentSyncId, checked);
     try {
-      const updated = await port.patchPlugin(plugin.syncId, {
-        agentSyncIds: nextIds,
-      });
+      const updated = await port.patchPlugin(plugin.syncId, patch);
       onPluginChanged(updated, t("plugins.announcements.grantsUpdated"));
     } catch (err) {
       setError(extractErrorInfo(err));
@@ -53,7 +78,27 @@ export function PluginGrantsTab({
   };
 
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3 rounded-lg bg-field-fill px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <label
+            htmlFor={autoGrantSwitchId}
+            className="block cursor-pointer text-xs font-medium text-foreground"
+          >
+            {t("plugins.grants.autoGrant")}
+          </label>
+          <p className="mt-0.5 text-3xs text-muted-foreground">
+            {t("plugins.grants.autoGrantDescription")}
+          </p>
+        </div>
+        <Switch
+          id={autoGrantSwitchId}
+          disabled={busy}
+          checked={Boolean(plugin.autoGrant)}
+          onCheckedChange={(checked) => void toggleAutoGrant(checked)}
+        />
+      </div>
+
       <h2 className="text-xs font-semibold text-foreground">
         {t("plugins.grants.heading")}
       </h2>
@@ -74,7 +119,7 @@ export function PluginGrantsTab({
       ) : (
         <div className="grid grid-cols-1 gap-1 rounded-lg bg-field-fill p-1 sm:grid-cols-2">
           {agents.map((agent) => {
-            const checked = plugin.agentSyncIds.includes(agent.syncId);
+            const checked = isPluginGrantedToAgent(plugin, agent.syncId);
             return (
               <label
                 key={agent.syncId}

@@ -1,37 +1,6 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-
 import { expect, test } from "@playwright/test";
 
-type RecordedProbe = {
-  kind: "http" | "ws";
-  method: string;
-  url: string;
-};
-
-async function startProbeServer() {
-  const hits: RecordedProbe[] = [];
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    hits.push({ kind: "http", method: req.method ?? "GET", url: req.url ?? "/" });
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.end("leaked");
-  });
-  server.on("upgrade", (req, socket) => {
-    hits.push({ kind: "ws", method: req.method ?? "GET", url: req.url ?? "/" });
-    socket.destroy();
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-  const addr = server.address() as AddressInfo;
-  return {
-    origin: `http://127.0.0.1:${addr.port}`,
-    hits,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
-}
+import { startProbeServer } from "./probe-server";
 
 test("Given a hostile page inside shared SandboxFrame, when it probes network, storage, DOM, navigation, popups, forms and gestures, then every isolation boundary holds", async ({
   page,
@@ -136,4 +105,26 @@ test("Given a hostile page inside shared SandboxFrame, when it probes network, s
   } finally {
     await probe.close();
   }
+});
+
+test("Given a plugin page with one declared domain, when it fetches and then navigates itself, then only fetches to that domain get out", async ({
+  page,
+  context,
+}) => {
+  const reached: string[] = [];
+  await context.route("https://*.example.test/**", (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: "ok",
+    });
+  });
+
+  await page.goto(`/?domain=${encodeURIComponent("https://declared.example.test")}`);
+  const inner = page.frameLocator("iframe").frameLocator("#agentre-sandbox-inner");
+  await expect(inner.locator("#domain-result")).toHaveText("answered,blocked");
+  // 声明的域名只能用来取数据，页面不能把自己换成那个网站。
+  await page.waitForTimeout(600);
+  expect(reached).toEqual(["https://declared.example.test/x"]);
 });

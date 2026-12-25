@@ -117,5 +117,12 @@ func (s *service) rebaseOntoNewServer(ctx context.Context, from, to serverIdenti
 	if err := s.saveCursor(ctx, cursorState{AccountID: to.AccountID}); err != nil {
 		return err
 	}
-	return s.rebase(ctx, to.AccountID)
+	_, err := s.rebase(ctx, to.AccountID)
+	return err
+}
+
+// arrivingAt 报告本机的数据是不是正从别的账号换到 accountID 上：身份要等重建做完才改记。
+func (s *service) arrivingAt(ctx context.Context, accountID int64) (bool, error) {
+	recorded, err := s.loadServerIdentity(ctx)
+	return recorded.AccountID != 0 && recorded.AccountID != accountID, err
 }

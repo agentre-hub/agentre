@@ -62,7 +62,7 @@ describe("skillPacksToCatalog", () => {
         pack({
           id: "agentre@agentre",
           name: "agentre",
-          skills: ["agrctl", "agentre-visualize", "agentre-app"],
+          skills: ["agrctl", "agentre-app"],
           installed: true,
           globallyEnabled: true,
         }),
@@ -70,11 +70,7 @@ describe("skillPacksToCatalog", () => {
       t,
     );
     expect(enItem.name).toBe("Agentre Skill Pack");
-    expect(enItem.contents).toEqual([
-      "agrctl",
-      "agentre-visualize",
-      "agentre-app",
-    ]);
+    expect(enItem.contents).toEqual(["agrctl", "agentre-app"]);
 
     const tZh = i18n.getFixedT("zh-CN");
     const [zhItem] = skillPacksToCatalog(
@@ -82,7 +78,7 @@ describe("skillPacksToCatalog", () => {
         pack({
           id: "agentre@agentre",
           name: "agentre",
-          skills: ["agrctl", "agentre-visualize", "agentre-app"],
+          skills: ["agrctl", "agentre-app"],
           installed: true,
           globallyEnabled: true,
         }),

@@ -32,6 +32,19 @@ func (s *Service) requirePlugin(ctx context.Context, syncID string) (*plugin_ent
 
 // PatchPlugin 更新插件的启停、非密钥配置、放置、工具档位、agent 授权或事件/回调配置。
 func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error) {
+	if patch.Enabled != nil && *patch.Enabled {
+		enabled, err := s.enableForAccount(ctx, syncID)
+		if err != nil {
+			return nil, err
+		}
+		if enabled != nil {
+			patch.Enabled = nil
+			if !patch.changesSettings() {
+				return s.buildPluginView(ctx, enabled), nil
+			}
+		}
+	}
+
 	s.rowMu.Lock()
 	row, err := s.requirePlugin(ctx, syncID)
 	if err != nil {
@@ -40,6 +53,16 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	}
 	manifest, _ := row.GetManifest()
 	contextChanged := false
+	if patch.Enabled != nil && *patch.Enabled {
+		screen, err := s.loadUIScreen(ctx)
+		if err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+		if !row.Enabled || len(screen.shownByOthers(row)) > 0 {
+			row.ClaimedAt = screen.nextClaimedAt()
+		}
+	}
 
 	if patch.Enabled != nil {
 		row.Enabled = *patch.Enabled
@@ -72,10 +95,40 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 			return nil, err
 		}
 	}
-	if patch.AgentSyncIDs != nil {
-		if err := row.SetAgentSyncIDs(dedupeNonEmpty(*patch.AgentSyncIDs)); err != nil {
+	if patch.AutoGrant != nil && *patch.AutoGrant != row.AutoGrant && patch.AgentSyncIDs == nil && patch.ExcludedAgentSyncIDs == nil {
+		// 单独切换 auto_grant 开关时按现有全部 agent 折叠或展开列表，保持既有 agent 的可用状态不变。
+		existingAgentIDs, err := s.listAllAgentSyncIDs(ctx)
+		if err != nil {
 			s.rowMu.Unlock()
 			return nil, err
+		}
+		curAgents, _ := row.GetAgentSyncIDs()
+		curExcluded, _ := row.GetExcludedAgentSyncIDs()
+		nextAgents, nextExcluded := syncwire.TogglePluginAutoGrant(row.AutoGrant, curAgents, curExcluded, *patch.AutoGrant, existingAgentIDs)
+		row.AutoGrant = *patch.AutoGrant
+		if err := row.SetAgentSyncIDs(nextAgents); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+		if err := row.SetExcludedAgentSyncIDs(nextExcluded); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+	} else {
+		if patch.AutoGrant != nil {
+			row.AutoGrant = *patch.AutoGrant
+		}
+		if patch.AgentSyncIDs != nil {
+			if err := row.SetAgentSyncIDs(dedupeNonEmpty(*patch.AgentSyncIDs)); err != nil {
+				s.rowMu.Unlock()
+				return nil, err
+			}
+		}
+		if patch.ExcludedAgentSyncIDs != nil {
+			if err := row.SetExcludedAgentSyncIDs(dedupeNonEmpty(*patch.ExcludedAgentSyncIDs)); err != nil {
+				s.rowMu.Unlock()
+				return nil, err
+			}
 		}
 	}
 	if patch.Link != nil {
@@ -98,11 +151,11 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 		s.rowMu.Unlock()
 		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
 	}
-	if err := s.pluginsRepo.Update(ctx, row); err != nil {
-		s.rowMu.Unlock()
+	err = s.pluginsRepo.Update(ctx, row)
+	s.rowMu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	s.rowMu.Unlock()
 
 	if !row.LocalOnly {
 		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
@@ -115,6 +168,26 @@ func (s *Service) PatchPlugin(ctx context.Context, syncID string, patch PluginPa
 	}
 	s.emitPluginsChanged()
 	return s.buildPluginView(ctx, row), nil
+}
+
+// enableForAccount 在插件停用着、或有内容由别的插件显示、又归账号管理时经 server 启用它，返回启用后的
+// 行；不归它管时返回 nil，由调用方在本机启用。
+func (s *Service) enableForAccount(ctx context.Context, syncID string) (*plugin_entity.Plugin, error) {
+	row, err := s.requirePlugin(ctx, syncID)
+	if err != nil {
+		return nil, err
+	}
+	if row.Enabled {
+		screen, err := s.loadUIScreen(ctx)
+		if err != nil || len(screen.shownByOthers(row)) == 0 {
+			return nil, err
+		}
+	}
+	accountID, err := s.rowAccount(ctx, row, row.HasUI())
+	if err != nil || accountID == 0 {
+		return nil, err
+	}
+	return s.enableOnServer(ctx, accountID, row)
 }
 
 // persistToolModeAlways 把单个工具档位持久化为 allow（「以后都允许」）并同步。
@@ -165,12 +238,13 @@ func (s *Service) ListPlugins(ctx context.Context) ([]PluginView, error) {
 		return nil, err
 	}
 	snap := s.loadDeviceSnapshot(ctx)
+	screen := s.uiScreenOf(rows)
 	out := make([]PluginView, 0, len(rows))
 	for _, row := range rows {
 		if row == nil {
 			continue
 		}
-		out = append(out, *s.buildPluginViewWithSnapshot(ctx, row, &snap))
+		out = append(out, *s.buildPluginViewWithSnapshot(ctx, row, screen, &snap))
 	}
 	return out, nil
 }
@@ -306,6 +380,23 @@ func (s *Service) ListDevices(ctx context.Context) ([]PluginDeviceOption, error)
 	return s.loadDeviceSnapshot(ctx).devices, nil
 }
 
+func (s *Service) listAllAgentSyncIDs(ctx context.Context) ([]string, error) {
+	if s.agentsRepo == nil {
+		return nil, nil
+	}
+	agents, err := s.agentsRepo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(agents))
+	for _, a := range agents {
+		if a != nil && a.SyncID != "" {
+			out = append(out, a.SyncID)
+		}
+	}
+	return out, nil
+}
+
 // ListAgents 列出可授权插件的全部 agent 及各自后端是否支持 MCP 插件工具。
 func (s *Service) ListAgents(ctx context.Context) ([]PluginAgentOption, error) {
 	if s.agentsRepo == nil {
@@ -358,10 +449,16 @@ func backendSupportsPlugins(backendType string) bool {
 }
 
 func (s *Service) buildPluginView(ctx context.Context, row *plugin_entity.Plugin) *PluginView {
-	return s.buildPluginViewWithSnapshot(ctx, row, nil)
+	screen, err := s.loadUIScreen(ctx)
+	if err != nil {
+		screen = s.uiScreenOf(nil)
+	}
+	return s.buildPluginViewWithSnapshot(ctx, row, screen, nil)
 }
 
-func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_entity.Plugin, snap *deviceSnapshot) *PluginView {
+func (s *Service) buildPluginViewWithSnapshot(
+	ctx context.Context, row *plugin_entity.Plugin, screen *uiScreen, snap *deviceSnapshot,
+) *PluginView {
 	src, _ := row.GetSource()
 	manifest, _ := row.GetManifest()
 	cfg, _ := row.GetConfig()
@@ -378,6 +475,10 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 	if agents == nil {
 		agents = []string{}
 	}
+	excluded, _ := row.GetExcludedAgentSyncIDs()
+	if excluded == nil {
+		excluded = []string{}
+	}
 	link, _ := row.GetLink()
 
 	s.updatesMu.RLock()
@@ -393,15 +494,26 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 		}
 	}
 
+	state, _ := row.GetDeviceState()
+	var deviceOnlyReason string
+	if state.RefusedReason != "" && s.accountSync != nil {
+		// 原因说的是那个账号的 server；退出登录或换了账号之后不再适用。
+		if id, err := s.accountSync.CurrentAccount(ctx); err == nil && id == state.RefusedBy {
+			deviceOnlyReason = state.RefusedReason
+		}
+	}
+
 	return &PluginView{
-		SyncID:      row.SyncID,
-		Key:         row.Key,
-		Name:        row.Name,
-		Version:     row.Version,
-		Description: row.Description,
-		Icon:        row.Icon,
-		Enabled:     row.Enabled,
-		LocalOnly:   row.LocalOnly,
+		SyncID:           row.SyncID,
+		Key:              row.Key,
+		Name:             row.Name,
+		Version:          row.Version,
+		Description:      row.Description,
+		Icon:             row.Icon,
+		Enabled:          row.Enabled,
+		LocalOnly:        row.LocalOnly,
+		DeviceOnlyReason: deviceOnlyReason,
+		ShownByOthers:    screen.shownByOthers(row),
 		Source: PluginOriginView{
 			Type:         src.Type,
 			URL:          src.URL,
@@ -414,19 +526,25 @@ func (s *Service) buildPluginViewWithSnapshot(ctx context.Context, row *plugin_e
 			LocalOnly:    row.LocalOnly,
 			Official:     src.SourceSyncID == OfficialSourceSyncID || isOfficialURL(src.URL, s.officialSourceURL),
 		},
-		Manifest:        manifestToView(manifest),
-		Config:          cfg,
-		Placement:       PluginPlacementView{Mode: placement.Mode, DeviceFingerprint: placement.DeviceFingerprint},
-		ToolModes:       toolModes,
-		AgentSyncIDs:    agents,
-		Link:            linkToView(link),
-		Devices:         s.buildPluginDevicesViewWithSnapshot(ctx, row, snap),
-		UpdateAvailable: updateView,
-		UpdatedAt:       row.Updatetime,
+		Manifest:             manifestToView(manifest),
+		Config:               cfg,
+		Placement:            PluginPlacementView{Mode: placement.Mode, DeviceFingerprint: placement.DeviceFingerprint},
+		ToolModes:            toolModes,
+		AgentSyncIDs:         agents,
+		AutoGrant:            row.AutoGrant,
+		ExcludedAgentSyncIDs: excluded,
+		Link:                 linkToView(link),
+		Devices:              s.buildPluginDevicesViewWithSnapshot(ctx, row, snap),
+		UpdateAvailable:      updateView,
+		UpdatedAt:            row.Updatetime,
 	}
 }
 
 func (s *Service) buildPluginDevicesViewWithSnapshot(ctx context.Context, row *plugin_entity.Plugin, snap *deviceSnapshot) []PluginDeviceStateView {
+	manifest, _ := row.GetManifest()
+	if isUIOnlyManifest(manifest) {
+		return []PluginDeviceStateView{}
+	}
 	selfFP := s.localFingerprint()
 	selfName := s.localDeviceName()
 	out := make([]PluginDeviceStateView, 0)
@@ -586,6 +704,7 @@ func statusToDeviceView(fp, name, kind string, online bool, st pluginhost.Status
 			Description: tl.Description,
 			ReadOnly:    tl.ReadOnly,
 			Hidden:      tl.Hidden,
+			HoldOpen:    tl.HoldOpen,
 		})
 	}
 	return PluginDeviceStateView{
@@ -617,6 +736,7 @@ func syncToolsToView(in []syncwire.DevicePluginTool) []PluginToolView {
 			Description: tl.Description,
 			ReadOnly:    tl.ReadOnly,
 			Hidden:      tl.Hidden,
+			HoldOpen:    tl.HoldOpen,
 		}
 	}
 	return out
@@ -666,8 +786,10 @@ func manifestToView(m syncwire.PluginManifest) PluginManifestView {
 		EventBody:   m.EventBody,
 		Callbacks:   slices.Clone(m.Callbacks),
 		Servers:     servers,
+		Skills:      slices.Clone(m.Skills),
 		OAuth:       hasHTTP,
 		Homepage:    m.Homepage,
+		UI:          manifestUIToView(m.UI),
 	}
 }
 

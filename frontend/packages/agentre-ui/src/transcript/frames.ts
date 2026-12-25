@@ -51,10 +51,10 @@ import type {
   TranscriptBlockExecApproval,
   TranscriptBlockSubagent,
   TranscriptBlockToolApproval,
-  TranscriptCardAnswer,
   TranscriptMessage,
   TranscriptTurnOrigin,
 } from "./dto";
+import type { SurfaceReply } from "../surfaces/history";
 import { AGRCTL_ORIGIN, isAgrctlSpawn } from "./canonical-tool/agrctl";
 import type { CanonicalDTO } from "./canonical-tool/types";
 import { storedNoticeBlock } from "./stored-notice";
@@ -635,27 +635,32 @@ function parseTurnOrigin(raw: unknown): TranscriptTurnOrigin | undefined {
   return person ? { kind, name, person } : { kind, name };
 }
 
-function parseCardAnswer(raw: unknown): TranscriptCardAnswer | undefined {
-  const o = obj(raw);
-  if (!o) return undefined;
-  const digest = str(o, "digest");
-  const index = num(o, "index");
-  if (!digest || index === undefined) return undefined;
-  const action = str(o, "action");
-  const buttonText = str(o, "buttonText") ?? str(o, "button_text");
-  const valuesJson =
-    o.valuesJson !== undefined
-      ? o.valuesJson
-      : o.values_json !== undefined
-        ? o.values_json
-        : undefined;
-  return {
-    digest,
-    index,
-    ...(action ? { action } : {}),
-    ...(buttonText ? { buttonText } : {}),
-    ...(valuesJson !== undefined ? { valuesJson } : {}),
-  };
+/** wire 上的 `values` 是 JSON 的 UTF-8 字节，经桌面端转成 JSON 的帧里已经是对象。 */
+function parseReplyValues(raw: unknown): unknown {
+  if (!ArrayBuffer.isView(raw)) return raw;
+  try {
+    return JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseSurfaceReplies(ev: unknown): SurfaceReply[] {
+  return list(ev, "surfaceReplies").flatMap((raw) => {
+    const surface = str(raw, "surface");
+    const digest = str(raw, "digest");
+    if (!surface || !digest) return [];
+    return [
+      {
+        message: num(raw, "message") ?? 0,
+        surface,
+        index: num(raw, "index") ?? 0,
+        digest,
+        values: parseReplyValues(obj(raw)?.values),
+        text: str(raw, "text") ?? "",
+      },
+    ];
+  });
 }
 
 function parseApprovalOffers(
@@ -678,6 +683,8 @@ interface UserRowFields {
   deviceName?: string;
   /** 见 TranscriptMessage.note。 */
   note?: string;
+  /** 这条消息回答的界面内容。 */
+  surfaceReplies?: SurfaceReply[];
 }
 
 /**
@@ -696,6 +703,7 @@ function openUserRow(
   if (fields.device) msg.sourceDevice = fields.device;
   if (fields.deviceName) msg.sourceDeviceName = fields.deviceName;
   if (fields.note) msg.note = fields.note;
+  if (fields.surfaceReplies?.length) msg.surfaceReplies = fields.surfaceReplies;
   st.messages.push(msg);
   st.open = null;
   const opensTurn = !fields.note && (st.settled || !inserted);
@@ -708,14 +716,10 @@ function openUserRow(
 
 function userTextBlock(text: string, ev: unknown): TranscriptBlock {
   const origin = parseTurnOrigin(obj(ev)?.origin);
-  const cardAnswer = parseCardAnswer(
-    obj(ev)?.cardAnswer ?? obj(ev)?.card_answer,
-  );
   return {
     type: "text",
     text,
     ...(origin ? { origin } : {}),
-    ...(cardAnswer ? { cardAnswer } : {}),
   };
 }
 
@@ -725,6 +729,7 @@ function userRowFields(ev: unknown): UserRowFields {
     device: str(ev, "sourceDevice"),
     deviceName: str(ev, "sourceDeviceName"),
     note: str(ev, "note"),
+    surfaceReplies: parseSurfaceReplies(ev),
   };
 }
 
@@ -734,6 +739,7 @@ function steerRowFields(steer: unknown): UserRowFields {
     device: str(steer, "sourcePeer"),
     deviceName: str(steer, "sourceName"),
     note: str(steer, "note"),
+    surfaceReplies: parseSurfaceReplies(steer),
   };
 }
 

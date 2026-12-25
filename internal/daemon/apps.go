@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
@@ -26,10 +27,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -1009,6 +1012,43 @@ func (d *Daemon) extSessionPluginOrigin(conversationID string) *pluginevents.Ori
 		PluginSyncID: owner.SubjectID,
 		ExternalID:   owner.Person,
 	}
+}
+
+// sessionSuppressesUISkills 报告该会话是否由消息类插件或应用发起（无界面显示）：
+// 未登录时直接跳过（agentred 不注入插件）；优先查 state.json 的 ExtSessionOwner
+// （覆盖本机应用与插件发起的会话，跨重启有效），未命中时用有界单行查询读首条用户消息的 TurnOrigin。
+func (d *Daemon) sessionSuppressesUISkills(ctx context.Context, conversationID string) bool {
+	if d == nil || d.state == nil || !d.state.IsLoggedIn() || strings.TrimSpace(conversationID) == "" {
+		return false
+	}
+	cid := strings.TrimSpace(conversationID)
+	if owner, ok := d.state.ExtSessionOwner(cid); ok {
+		if agentruntime.IsNonUIOriginKind(owner.SubjectKind) {
+			return true
+		}
+	}
+	if d.db == nil {
+		return false
+	}
+	dbCtx := dbpkg.WithContextDB(ctx, d.db)
+	localID, err := session_repo.Session().LocalID(dbCtx, cid)
+	if err != nil || localID == 0 {
+		return false
+	}
+	firstUser, err := transcript_repo.Message().FirstByRole(dbCtx, localID, "user")
+	if err != nil || firstUser == nil {
+		return false
+	}
+	frames, _, err := transcript.ProjectMessages("", []*transcript_entity.Message{firstUser})
+	if err != nil {
+		return false
+	}
+	for _, f := range frames {
+		if ev, ok := f.Event.(agentruntime.UserMessageEvent); ok && ev.Origin != nil {
+			return ev.Origin.SuppressesUISkills()
+		}
+	}
+	return false
 }
 
 // lookupSessionOrigins 批量查询一组会话是否由本机应用或插件发起，复用 daemonExtHost.SubjectName 解析展示名。

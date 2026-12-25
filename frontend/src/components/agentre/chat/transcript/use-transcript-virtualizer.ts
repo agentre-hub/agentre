@@ -12,10 +12,16 @@
 // 调用方(组件)只拿虚拟器、以及那三个渲染期用的值;`scrollToMessage` /
 // `scrollToAnchor` 那条跳转链路消费同一个虚拟器,但归 useTranscriptNavigation。
 import * as React from "react";
-import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type Range,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 
 import {
   estimateRowSizeWithSpacing,
+  useKeepMountedRows,
   type TranscriptRow,
 } from "@agentre-hub/agentre-ui";
 
@@ -182,6 +188,12 @@ export function useTranscriptVirtualizer({
     [remeasureMountedElements],
   );
 
+  const addKeptRows = useKeepMountedRows(rows);
+  const rangeExtractor = React.useCallback(
+    (range: Range) => addKeptRows(defaultRangeExtractor(range)),
+    [addKeptRows],
+  );
+
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual intentionally owns mutable measurement callbacks.
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -264,6 +276,7 @@ export function useTranscriptVirtualizer({
       return () => observer.disconnect();
     },
     overscan: TRANSCRIPT_VIRTUAL_OVERSCAN,
+    rangeExtractor,
     // 流式贴底交给虚拟器自己的测量回路,而不是 chat-panel 在每个 chunk 用
     // scrollTop=maxScrollTop 手动追(那条路读的是异步复测前的旧 getTotalSize,
     // 永远慢一帧→最新输出被压到折叠线以下)。anchorTo:"end" 在 live 行被

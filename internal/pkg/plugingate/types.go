@@ -7,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -77,6 +77,13 @@ type Session struct {
 	SessionID          int64
 	ConversationID     string
 	BackendSupportsMCP bool
+	// SkillsRoute 声明引擎接收插件技能清单的唯一通道；空值表示不提供插件技能。
+	SkillsRoute capability.PluginSkillsRoute
+	// SuppressUISkills 为 true 表示会话由消息类插件或应用发起（无界面显示），
+	// 省略依赖界面的技能并拒绝 read_plugin_skill 读取它们。
+	SuppressUISkills bool
+	// ReadOnly 为 true 表示会话已归档或不能操作，由 SessionLookup 填写；界面不能从中发起调用。
+	ReadOnly bool
 }
 
 // Notice 表示会话开始时某个已授权插件在执行设备上未就绪的行内提示。
@@ -90,23 +97,22 @@ type Notice struct {
 
 // PluginGrant 是单条插件定义的实时只读视图（由宿主的 Grants 端口提供）。
 type PluginGrant struct {
-	SyncID       string
-	Key          string
-	Name         string
-	Icon         string
-	Version      string
-	Enabled      bool
-	Placement    syncwire.PluginPlacement
-	ToolModes    map[string]string
-	AgentSyncIDs []string
+	SyncID               string
+	Key                  string
+	Name                 string
+	Icon                 string
+	Version              string
+	Enabled              bool
+	Placement            syncwire.PluginPlacement
+	ToolModes            map[string]string
+	AgentSyncIDs         []string
+	AutoGrant            bool
+	ExcludedAgentSyncIDs []string
 }
 
 // GrantedTo 报告该插件当前是否授权给指定 agentSyncID。
 func (g PluginGrant) GrantedTo(agentSyncID string) bool {
-	if agentSyncID == "" {
-		return false
-	}
-	return slices.Contains(g.AgentSyncIDs, agentSyncID)
+	return syncwire.IsPluginGrantedToAgent(g.AutoGrant, g.AgentSyncIDs, g.ExcludedAgentSyncIDs, agentSyncID)
 }
 
 // ModeFor 返回指定工具当前的权限档位，未知工具缺省为 ToolModeAsk。
@@ -195,10 +201,22 @@ type RouteCallResult struct {
 	Page   *pluginhost.PageResource
 }
 
+// RouteOpenCallRequest 是交给固定设备处理的一次界面调用；权限已由会话所在设备核对。
+// 它不带 agent：界面调用不看 agent 有没有获得授权，固定设备也不能拿它拒绝。
+type RouteOpenCallRequest struct {
+	PluginSyncID   string
+	Tool           string
+	Arguments      json.RawMessage
+	ConversationID string
+	UserActivated  bool
+}
+
 // Router 是插件固定在另一台设备时的跨设备路由端口。
 type Router interface {
 	Status(ctx context.Context, fingerprint, pluginSyncID string) (RemotePluginStatus, error)
 	Call(ctx context.Context, fingerprint string, req RouteCallRequest) (*RouteCallResult, error)
+	// OpenCall 在固定设备上打开一次界面调用；设备够不着时返回 DeviceOfflineError。
+	OpenCall(ctx context.Context, fingerprint string, req RouteOpenCallRequest) (Call, error)
 }
 
 // PagePayload 是工具返回 _meta.ui.resourceUri 且读取页面成功后交由宿主落块的载荷。
@@ -220,12 +238,12 @@ type Pages interface {
 	Emit(ctx context.Context, page PagePayload) error
 }
 
-// SessionLookup 是可选端口：当 CallFromPage 命中尚未在内存中登记的会话时，由宿主反查会话归属。
+// SessionLookup 由宿主反查会话归属与能否操作；界面调用每次都查，插件自带页面只在会话不在内存时查。
 type SessionLookup interface {
 	LookupSession(ctx context.Context, conversationID string) (Session, bool, error)
 }
 
-// PageCallResult 是 CallFromPage 返回给插件页面的结果（与 wire PluginPageCallResponse 对齐）。
+// PageCallResult 是 CallFromPage 返回给插件页面的结果。
 type PageCallResult struct {
 	ResultJSON json.RawMessage
 	IsError    bool
@@ -241,6 +259,8 @@ type Options struct {
 	Pages                      Pages
 	Secrets                    pluginhost.SecretStore
 	SessionLookup              SessionLookup
+	Calls                      CallHost
+	Surfaces                   Surfaces
 	LocalDeviceFingerprint     string
 	MaxResultBytes             int
 	MaxSkillsInstructionsBytes int

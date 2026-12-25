@@ -77,7 +77,7 @@ func newUserMessage(
 	sess *chat_entity.Session,
 	userBlocks []blocks.ContentBlock,
 	source peerMessageSource,
-	cardAnswer *agentruntime.CardAnswer,
+	surfaceReplies []agentruntime.SurfaceReply,
 	origin *agentruntime.TurnOrigin,
 ) (*chat_entity.Message, error) {
 	msg := &chat_entity.Message{SessionID: sess.ID, Role: "user"}
@@ -85,7 +85,7 @@ func newUserMessage(
 	if err := persistPeerMessageSource(msg, source); err != nil {
 		return nil, err
 	}
-	if err := persistUserCardAnswer(msg, cardAnswer); err != nil {
+	if err := persistUserSurfaceReplies(msg, surfaceReplies); err != nil {
 		return nil, err
 	}
 	if err := persistUserOrigin(msg, origin); err != nil {
@@ -96,7 +96,7 @@ func newUserMessage(
 
 // buildMessages 组出 user / assistant 两行(此时尚未落库)并解析本轮执行侧配置;只读不写。
 func (ts *turnStart) buildMessages(ctx context.Context) error {
-	userMsg, err := newUserMessage(ts.sess, ts.userBlocks, ts.extras.peerSource, ts.extras.cardAnswer, ts.extras.origin)
+	userMsg, err := newUserMessage(ts.sess, ts.userBlocks, ts.extras.peerSource, ts.extras.surfaceReplies, ts.extras.origin)
 	if err != nil {
 		return operationFailedWithCause(ctx, err,
 			zap.Int64("sessionId", ts.sess.ID),

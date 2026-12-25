@@ -124,15 +124,32 @@ describe("typed protobuf RPC methods", () => {
         { resultJson: new Uint8Array([123, 125]), isError: false },
       ],
       [
-        rpcMethods.pluginPageCall,
+        rpcMethods.pluginCallOpen,
         {
+          callId: "c1",
           conversationId: CONVERSATION_ID,
           pluginSyncId: "plg-1",
-          callId: "c1",
           tool: "run",
           argumentsJson: new Uint8Array([123, 125]),
+          options: { a: "1" },
+          origin: {
+            case: "surface",
+            value: {
+              placement: "tag",
+              name: "quill",
+              contentId: "m-1:0",
+              userActivated: true,
+            },
+          },
         },
-        { resultJson: new Uint8Array([123, 125]), isError: false },
+        {
+          heldOpen: true,
+          maxMessageBytes: 262144n,
+          windowBytes: 1048576n,
+          windowMessages: 16n,
+          connectionWindowBytes: 4194304n,
+          connectionWindowMessages: 64n,
+        },
       ],
       [
         rpcMethods.pluginCatalog,
@@ -241,14 +258,12 @@ describe("typed protobuf RPC methods", () => {
 
     const run = encodeRpcMethodRequest(3n, rpcMethods.runtimeRun, {
       conversationId: CONVERSATION_ID,
-      uiEnabled: false,
       origin: { kind: "plugin", name: "Telegram", person: "Alice" },
     });
     expect(ProtobufRpcCodec.decode(run).body).toMatchObject({
       case: "typedMethodRequest",
       method: "runtimeRun",
       value: {
-        uiEnabled: false,
         origin: { kind: "plugin", name: "Telegram", person: "Alice" },
       },
     });

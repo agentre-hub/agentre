@@ -218,9 +218,9 @@ type ConsumedSteer struct {
 	Text     string
 	// 新增字段走 lowerCamelCase(QueuedID/Text 无 tag,线上就是 PascalCase;给它们补
 	// tag 会改掉这两个字段的线上名)。
-	SourcePeer devicefp.Initiator `json:"sourcePeer,omitempty"`
-	SourceName string             `json:"sourceName,omitempty"`
-	CardAnswer *CardAnswer        `json:"cardAnswer,omitempty"`
+	SourcePeer     devicefp.Initiator `json:"sourcePeer,omitempty"`
+	SourceName     string             `json:"sourceName,omitempty"`
+	SurfaceReplies []SurfaceReply     `json:"surfaceReplies,omitempty"`
 	// Blocks 非空时是这条消息的完整内容(含文字),同 SteerRequest.Blocks。它是接口切片,
 	// 直接编不进 JSON:图片由 MarshalJSON 写成 images 一格(见 event_wire.go)。
 	Blocks []blocks.ContentBlock `json:"-"`
@@ -424,14 +424,14 @@ type RunRequest struct {
 	// 失效恢复这两条路径的空字段本意是「全新」—— 两者在 wire 上不可区分,daemon 拿旧 id
 	// 顶掉就失效。chat_svc 在本地 sess.ProviderSessionID 为空(即没有可续的原生会话)时置
 	// true;本地 runner 忽略它,只有远端 daemon 的续话逻辑读它。
-	FreshSession bool
-	UserText     string
-	UserBlocks   []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
-	CardAnswer   *CardAnswer           // 由对话卡片按钮发起本轮时附带，随用户消息落转录
-	History      []HistoryMessage      // 仅 builtin
-	GatewayURL   string                // 关联 provider 的 CLI 后端要；builtin 不用
-	GatewayToken string                // 同上，一次性 token
-	Compact      bool                  // Codex 原生 compact turn；不创建普通 user prompt
+	FreshSession   bool
+	UserText       string
+	UserBlocks     []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
+	SurfaceReplies []SurfaceReply        // 这条消息回答的是哪几段由界面插件显示的内容，随用户消息落转录
+	History        []HistoryMessage      // 仅 builtin
+	GatewayURL     string                // 关联 provider 的 CLI 后端要；builtin 不用
+	GatewayToken   string                // 同上，一次性 token
+	Compact        bool                  // Codex 原生 compact turn；不创建普通 user prompt
 
 	// MCPServers 非空 = 给本轮 CLI 注入额外 MCP tool server。仅声明 CapMCPTools
 	// 的 runtime(claudecode/codex)消费; 其它 runtime 忽略。org/subagent/hook 等工具经此注入。
@@ -442,11 +442,6 @@ type RunRequest struct {
 	// 仅声明 CapSkills 的 runtime 消费:claudecode 渲进 --settings,codex 渲进 --config;
 	// 其它 runtime 忽略。
 	EnabledPlugins map[string]bool
-
-	// UIEnabled 控制本轮是否允许 agent 在对话里画卡片：
-	// Claude Code / Codex / Pi 在为 true 时注入 AGENTRE_UI=1；
-	// Claude Code 在为 false 时额外通过 --disallowedTools 禁用画卡片技能；其余后端忽略。
-	UIEnabled bool
 
 	// DisableNativeAutoMemory = true 时,claudecode 新启动的进程在 --settings 里带
 	// autoMemoryEnabled:false,关掉 Claude Code 自带的 auto-memory。零值 = 保留。

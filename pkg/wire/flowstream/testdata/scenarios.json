@@ -1,0 +1,638 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "bytes_only_portforward_window",
+      "senders": {
+        "s1": { "bytes": 10, "messages": 0 }
+      },
+      "steps": [
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["aaaa", "bbbb"],
+          "expect_seqs": [1, 2],
+          "expect_payloads": ["aaaa", "bbbb"],
+          "expect_in_flight": { "bytes": 8, "messages": 2 }
+        },
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["cc"],
+          "expect_seqs": [3],
+          "expect_payloads": ["cc"],
+          "expect_in_flight": { "bytes": 10, "messages": 3 }
+        },
+        {
+          "op": "send",
+          "id": "blocked_byte_window",
+          "target": "s1",
+          "payloads": ["ddd"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "blocked_byte_window"
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 2,
+          "messages": 0,
+          "expect_acked": { "bytes": 2, "messages": 0 }
+        },
+        {
+          "op": "assert_pending",
+          "id": "blocked_byte_window"
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 4,
+          "messages": 0
+        },
+        {
+          "op": "wait_send",
+          "id": "blocked_byte_window",
+          "expect_seqs": [4],
+          "expect_payloads": ["ddd"]
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 13,
+          "messages": 0,
+          "expect_acked": { "bytes": 13, "messages": 0 },
+          "expect_in_flight": { "bytes": 0, "messages": 4 }
+        }
+      ]
+    },
+    {
+      "name": "bytes_and_messages_per_stream_limits",
+      "senders": {
+        "s1": { "bytes": 100, "messages": 2 }
+      },
+      "steps": [
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["a"],
+          "expect_seqs": [1],
+          "expect_in_flight": { "bytes": 1, "messages": 1 }
+        },
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["b"],
+          "expect_seqs": [2],
+          "expect_in_flight": { "bytes": 2, "messages": 2 }
+        },
+        {
+          "op": "send",
+          "id": "blocked_by_count",
+          "target": "s1",
+          "payloads": ["c"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "blocked_by_count"
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 1,
+          "messages": 0
+        },
+        {
+          "op": "assert_pending",
+          "id": "blocked_by_count"
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 1,
+          "messages": 1
+        },
+        {
+          "op": "wait_send",
+          "id": "blocked_by_count",
+          "expect_seqs": [3],
+          "expect_payloads": ["c"]
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 3,
+          "messages": 3,
+          "expect_in_flight": { "bytes": 0, "messages": 0 }
+        },
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"],
+          "expect_seqs": [4],
+          "expect_in_flight": { "bytes": 100, "messages": 1 }
+        },
+        {
+          "op": "send",
+          "id": "blocked_by_bytes",
+          "target": "s1",
+          "payloads": ["x"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "blocked_by_bytes"
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 103,
+          "messages": 4
+        },
+        {
+          "op": "wait_send",
+          "id": "blocked_by_bytes",
+          "expect_seqs": [5],
+          "expect_payloads": ["x"]
+        }
+      ]
+    },
+    {
+      "name": "coalesce_adjacent_small_messages",
+      "senders": {
+        "s1": { "bytes": 20, "messages": 10 }
+      },
+      "steps": [
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["aa", "bbb", "cccc", "ddddd"],
+          "max_batch_bytes": 6,
+          "expect_seqs": [1, 2],
+          "expect_payloads": ["aa", "bbb"],
+          "expect_in_flight": { "bytes": 5, "messages": 2 }
+        },
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["1234567890", "z"],
+          "max_batch_bytes": 6,
+          "expect_seqs": [3],
+          "expect_payloads": ["1234567890"],
+          "expect_in_flight": { "bytes": 15, "messages": 3 }
+        },
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["123456789012345678901"],
+          "expect_error": "message_too_large"
+        }
+      ]
+    },
+    {
+      "name": "shared_budget_stalled_stream_and_fair_turns",
+      "budget": { "bytes": 20, "messages": 4 },
+      "senders": {
+        "stalled": { "bytes": 10, "messages": 2 },
+        "fast1": { "bytes": 10, "messages": 2 },
+        "fast2": { "bytes": 10, "messages": 2 }
+      },
+      "steps": [
+        {
+          "op": "send",
+          "target": "stalled",
+          "payloads": ["12345", "67890"],
+          "expect_seqs": [1, 2],
+          "expect_in_flight": { "bytes": 10, "messages": 2 }
+        },
+        {
+          "op": "assert_budget",
+          "expect_used": { "bytes": 10, "messages": 2 }
+        },
+        {
+          "op": "send",
+          "id": "stalled_blocked",
+          "target": "stalled",
+          "payloads": ["x"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "stalled_blocked"
+        },
+        {
+          "op": "send",
+          "target": "fast1",
+          "payloads": ["abcde"],
+          "expect_seqs": [1],
+          "expect_in_flight": { "bytes": 5, "messages": 1 }
+        },
+        {
+          "op": "send",
+          "target": "fast2",
+          "payloads": ["fghij"],
+          "expect_seqs": [1],
+          "expect_in_flight": { "bytes": 5, "messages": 1 }
+        },
+        {
+          "op": "assert_budget",
+          "expect_used": { "bytes": 20, "messages": 4 }
+        },
+        {
+          "op": "send",
+          "id": "turn_first",
+          "target": "fast1",
+          "payloads": ["11111"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "turn_first"
+        },
+        {
+          "op": "send",
+          "id": "turn_second",
+          "target": "fast2",
+          "payloads": ["22222"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "turn_second"
+        },
+        {
+          "op": "ack",
+          "target": "fast2",
+          "bytes": 5,
+          "messages": 1
+        },
+        {
+          "op": "wait_send",
+          "id": "turn_first",
+          "expect_seqs": [2],
+          "expect_payloads": ["11111"]
+        },
+        {
+          "op": "assert_pending",
+          "id": "turn_second"
+        },
+        {
+          "op": "close_sender",
+          "target": "stalled",
+          "reason": "host_gone",
+          "message": "consumer stalled",
+          "expect_first": true,
+          "expect_outcome": { "reason": "host_gone", "message": "consumer stalled" }
+        },
+        {
+          "op": "wait_send",
+          "id": "stalled_blocked",
+          "expect_error": "closed"
+        },
+        {
+          "op": "wait_send",
+          "id": "turn_second",
+          "expect_seqs": [2],
+          "expect_payloads": ["22222"]
+        },
+        {
+          "op": "assert_budget",
+          "expect_used": { "bytes": 15, "messages": 3 }
+        },
+        {
+          "op": "close_sender",
+          "target": "stalled",
+          "reason": "second_reason",
+          "expect_first": false,
+          "expect_outcome": { "reason": "host_gone", "message": "consumer stalled" }
+        },
+        {
+          "op": "assert_budget",
+          "expect_used": { "bytes": 15, "messages": 3 }
+        }
+      ]
+    },
+    {
+      "name": "ack_validation_backwards_duplicate_beyond_sent_negative",
+      "budget": { "bytes": 100, "messages": 10 },
+      "senders": {
+        "s1": { "bytes": 50, "messages": 5 }
+      },
+      "steps": [
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["hello", "world"],
+          "expect_seqs": [1, 2],
+          "expect_in_flight": { "bytes": 10, "messages": 2 }
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": -1,
+          "messages": 0,
+          "expect_error": "invalid_ack",
+          "expect_acked": { "bytes": 0, "messages": 0 }
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 0,
+          "messages": -1,
+          "expect_error": "invalid_ack",
+          "expect_acked": { "bytes": 0, "messages": 0 }
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 5,
+          "messages": 1,
+          "expect_acked": { "bytes": 5, "messages": 1 },
+          "expect_in_flight": { "bytes": 5, "messages": 1 }
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 3,
+          "messages": 0,
+          "expect_acked": { "bytes": 5, "messages": 1 },
+          "expect_in_flight": { "bytes": 5, "messages": 1 }
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 5,
+          "messages": 1,
+          "expect_acked": { "bytes": 5, "messages": 1 },
+          "expect_in_flight": { "bytes": 5, "messages": 1 }
+        },
+        {
+          "op": "ack",
+          "target": "s1",
+          "bytes": 999,
+          "messages": 99,
+          "expect_acked": { "bytes": 10, "messages": 2 },
+          "expect_in_flight": { "bytes": 0, "messages": 0 }
+        },
+        {
+          "op": "assert_budget",
+          "expect_used": { "bytes": 0, "messages": 0 }
+        }
+      ]
+    },
+    {
+      "name": "receiver_sequence_window_and_post_consume_ack",
+      "receivers": {
+        "r1": { "bytes": 10, "messages": 2 }
+      },
+      "steps": [
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 0,
+          "payload": "bad",
+          "expect_error": "invalid_seq"
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 2,
+          "payload": "gap",
+          "expect_error": "seq_gap"
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 1,
+          "payload": "123456"
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 1,
+          "payload": "dup",
+          "expect_error": "seq_duplicate"
+        },
+        {
+          "op": "receiver_ack",
+          "target": "r1",
+          "expect_ok": false,
+          "expect_progress": { "bytes": 0, "messages": 0 }
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 2,
+          "payload": "12345",
+          "expect_error": "window_exceeded"
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 2,
+          "payload": "7890"
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 3,
+          "payload": "",
+          "expect_error": "window_exceeded"
+        },
+        {
+          "op": "take",
+          "target": "r1",
+          "expect_seq": 1,
+          "expect_payload": "123456"
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 3,
+          "payload": "x",
+          "expect_error": "window_exceeded"
+        },
+        {
+          "op": "receiver_ack",
+          "target": "r1",
+          "threshold": { "bytes": 8, "messages": 2 },
+          "expect_ok": false,
+          "expect_progress": { "bytes": 0, "messages": 0 }
+        },
+        {
+          "op": "receiver_ack",
+          "target": "r1",
+          "expect_ok": true,
+          "expect_progress": { "bytes": 6, "messages": 1 }
+        },
+        {
+          "op": "receiver_ack",
+          "target": "r1",
+          "expect_ok": false,
+          "expect_progress": { "bytes": 6, "messages": 1 }
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 3,
+          "payload": "abcde"
+        },
+        {
+          "op": "take",
+          "target": "r1",
+          "expect_seq": 2,
+          "expect_payload": "7890"
+        },
+        {
+          "op": "take",
+          "target": "r1",
+          "expect_seq": 3,
+          "expect_payload": "abcde"
+        },
+        {
+          "op": "receiver_ack",
+          "target": "r1",
+          "expect_ok": true,
+          "expect_progress": { "bytes": 15, "messages": 3 }
+        }
+      ]
+    },
+    {
+      "name": "single_terminal_outcome_both_sides_and_drain_on_close",
+      "senders": {
+        "s1": { "bytes": 100, "messages": 10 }
+      },
+      "receivers": {
+        "r1": { "bytes": 100, "messages": 10 }
+      },
+      "steps": [
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 1,
+          "payload": "buffered"
+        },
+        {
+          "op": "close_receiver",
+          "target": "r1",
+          "reason": "eof",
+          "message": "done",
+          "code": 0,
+          "expect_first": true,
+          "expect_outcome": { "reason": "eof", "message": "done", "code": 0 }
+        },
+        {
+          "op": "close_receiver",
+          "target": "r1",
+          "reason": "connection_closed",
+          "expect_first": false,
+          "expect_outcome": { "reason": "eof", "message": "done", "code": 0 }
+        },
+        {
+          "op": "deliver",
+          "target": "r1",
+          "seq": 2,
+          "payload": "late",
+          "expect_error": "closed"
+        },
+        {
+          "op": "take",
+          "target": "r1",
+          "expect_seq": 1,
+          "expect_payload": "buffered"
+        },
+        {
+          "op": "take",
+          "target": "r1",
+          "expect_error": "closed"
+        },
+        {
+          "op": "close_sender",
+          "target": "s1",
+          "reason": "canceled",
+          "message": "user canceled",
+          "code": 42,
+          "expect_first": true,
+          "expect_outcome": { "reason": "canceled", "message": "user canceled", "code": 42 }
+        },
+        {
+          "op": "close_sender",
+          "target": "s1",
+          "reason": "eof",
+          "expect_first": false,
+          "expect_outcome": { "reason": "canceled", "message": "user canceled", "code": 42 }
+        },
+        {
+          "op": "send",
+          "target": "s1",
+          "payloads": ["after_close"],
+          "expect_error": "closed"
+        }
+      ]
+    },
+    {
+      "name": "strict_fifo_budget_head_close_unblocks_next",
+      "budget": { "bytes": 10, "messages": 4 },
+      "senders": {
+        "holder": { "bytes": 10, "messages": 4 },
+        "large": { "bytes": 10, "messages": 4 },
+        "small": { "bytes": 10, "messages": 4 }
+      },
+      "steps": [
+        {
+          "op": "send",
+          "target": "holder",
+          "payloads": ["123456"],
+          "expect_seqs": [1],
+          "expect_in_flight": { "bytes": 6, "messages": 1 }
+        },
+        {
+          "op": "send",
+          "id": "large_op",
+          "target": "large",
+          "payloads": ["12345678"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "large_op"
+        },
+        {
+          "op": "send",
+          "id": "small_op",
+          "target": "small",
+          "payloads": ["ab"],
+          "async": true
+        },
+        {
+          "op": "assert_pending",
+          "id": "small_op"
+        },
+        {
+          "op": "close_sender",
+          "target": "large",
+          "reason": "canceled",
+          "expect_first": true,
+          "expect_outcome": { "reason": "canceled" }
+        },
+        {
+          "op": "wait_send",
+          "id": "large_op",
+          "expect_error": "closed"
+        },
+        {
+          "op": "wait_send",
+          "id": "small_op",
+          "expect_seqs": [1],
+          "expect_payloads": ["ab"]
+        },
+        {
+          "op": "assert_budget",
+          "expect_used": { "bytes": 8, "messages": 2 }
+        }
+      ]
+    }
+  ]
+}

@@ -109,6 +109,7 @@ func sanitizeFactTools(tools []pluginhost.Tool) []syncwire.DevicePluginTool {
 			Description: truncateUTF8Bytes(tl.Description, maxFactToolDescBytes),
 			ReadOnly:    tl.ReadOnly,
 			Hidden:      tl.Hidden,
+			HoldOpen:    tl.HoldOpen,
 		})
 	}
 	if len(out) == 0 {

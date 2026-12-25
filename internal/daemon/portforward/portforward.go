@@ -33,6 +33,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/flowstream"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
@@ -86,20 +87,20 @@ type Options struct {
 // Streams(一条连接上开着的流),而闸门只认这个接口:声明族因此不需要知道这台机器上
 // 有几条连接、每条连接上挂着什么。
 type mappingRevoker interface {
-	revokeMapping(mappingID int64, reason closeReason)
+	revokeMapping(mappingID int64, reason flowstream.Outcome)
 }
 
 // 撤销的两种由来。code 与 open 被拒时同一族(Disabled / NotDeclared):一条流为什么
 // 断,和一次 open 为什么开不起来,在调用方那里是同一个分支表——两套词汇会让界面对
 // 同一件事说两句话。
 var (
-	revokedDisabled = closeReason{
-		code: rpcerror.CodePortForwardDisabled, token: "mapping_disabled",
-		message: "port forward: mapping disabled",
+	revokedDisabled = flowstream.Outcome{
+		Code: rpcerror.CodePortForwardDisabled, Reason: "mapping_disabled",
+		Message: "port forward: mapping disabled",
 	}
-	revokedRemoved = closeReason{
-		code: rpcerror.CodePortForwardNotDeclared, token: "mapping_removed",
-		message: "port forward: mapping deleted",
+	revokedRemoved = flowstream.Outcome{
+		Code: rpcerror.CodePortForwardNotDeclared, Reason: "mapping_removed",
+		Message: "port forward: mapping deleted",
 	}
 )
 
@@ -140,7 +141,7 @@ func (h *Handlers) watchRevocations(revoker mappingRevoker) func() {
 //
 // 快照之后在锁外派发:声明族这一次 RPC 不该因为某条连接上的流表正忙而排队,而每个
 // 订阅者要做的也只是关掉自己那几条流(收尾通知由流自己的 goroutine 发)。
-func (h *Handlers) revoke(mappingID int64, reason closeReason) {
+func (h *Handlers) revoke(mappingID int64, reason flowstream.Outcome) {
 	h.revokeMu.Lock()
 	revokers := make([]mappingRevoker, 0, len(h.revokers))
 	for revoker := range h.revokers {

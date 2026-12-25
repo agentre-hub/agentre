@@ -12,6 +12,7 @@ import {
   type SteerDeliveryMode,
   type SteerDraft,
   type SteerResponse,
+  type SurfaceReply,
 } from "@agentre-hub/agentre-ui";
 
 import { splitErrorDetail } from "@/lib/error-detail";
@@ -69,7 +70,7 @@ let localSequence = 0;
  *
  * 交回 false 表示那一轮已经自己结束，调用方改成照常起新一轮。那一轮要是出错或被停止收场的，
  * 消息留在「未送达」里、交回 true：停止之后没送到的不能自己开启新的一轮。`keepUndelivered`
- * 为假时改为抛错，由调用方恢复（对话卡片）。
+ * 为假时改为抛错，由调用方恢复（界面插件）。
  *
  * 其余失败时这一条已经从排队条摘掉，抛出原错误；其间用户已经从「未送达」里领回去了的不抛。
  */
@@ -81,10 +82,12 @@ export async function submitSteer(
     images: ChatImageAttachment[];
     /** 回执到达之前显示的送达方式。 */
     mode: "insert" | "after_turn";
+    /** 这条消息回答的界面内容。 */
+    surfaceReply?: SurfaceReply;
   },
   { keepUndelivered = true }: { keepUndelivered?: boolean } = {},
 ): Promise<boolean> {
-  const { text, images, mode } = message;
+  const { text, images, mode, surfaceReply } = message;
   const id = `local-${++localSequence}`;
   const stopsBefore = stops.get(key);
   queue().enqueue(key, {
@@ -92,6 +95,7 @@ export async function submitSteer(
     text,
     mode,
     ...(images.length > 0 ? { images } : {}),
+    ...(surfaceReply ? { surfaceReply } : {}),
   });
   try {
     // 能力与回执一起问：「立即」会不会中止命令得按此刻的引擎说，说错了用户会停掉不想停的。
@@ -138,7 +142,7 @@ export async function cancelSteers(
   cancelling.add(lock);
   try {
     const { removed } = await ports.cancel(queuedId);
-    queue().consume(key, removed ?? []);
+    queue().withdraw(key, removed ?? []);
   } catch (e: unknown) {
     if (!isSteerNotFoundError(errorMessage(e))) throw e;
     const items = queue().queuedBySession.get(key)?.items ?? [];
@@ -167,7 +171,7 @@ export async function withdrawToDraft(
   try {
     const removed = (await ports.cancel(queuedId)).removed ?? [];
     const held = findItem(key, queuedId);
-    queue().consume(key, removed);
+    queue().withdraw(key, removed);
     if (removed.includes(queuedId)) return held ? steerDraft([item]) : null;
     queue().setWithdrawing(key, queuedId, false);
     return null;

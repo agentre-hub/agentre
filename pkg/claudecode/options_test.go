@@ -44,8 +44,8 @@ func TestWithAllowedTools_AppendsAndSkipsEmpty(t *testing.T) {
 }
 
 func TestWithDisallowedTools_AppendsSkipsEmptyAndPropagatesToArgs(t *testing.T) {
-	c := New(WithDisallowedTools("Skill(agentre:agentre-visualize)"), WithDisallowedTools("", "Bash"))
-	assert.Equal(t, []string{"Skill(agentre:agentre-visualize)", "Bash"}, c.DisallowedTools())
+	c := New(WithDisallowedTools("Skill(demo:sample-skill)"), WithDisallowedTools("", "Bash"))
+	assert.Equal(t, []string{"Skill(demo:sample-skill)", "Bash"}, c.DisallowedTools())
 
 	var capturedArgs []string
 	c.spawner = func(_ context.Context, spec processSpec) (*process, error) {
@@ -53,9 +53,9 @@ func TestWithDisallowedTools_AppendsSkipsEmptyAndPropagatesToArgs(t *testing.T) 
 		return nil, assert.AnError
 	}
 	_, _ = c.OpenSession(context.Background())
-	assert.Contains(t, strings.Join(capturedArgs, " "), "--disallowedTools Skill(agentre:agentre-visualize),Bash")
+	assert.Contains(t, strings.Join(capturedArgs, " "), "--disallowedTools Skill(demo:sample-skill),Bash")
 
 	capturedArgs = nil
 	_, _ = c.Stream(context.Background(), "hi")
-	assert.Contains(t, strings.Join(capturedArgs, " "), "--disallowedTools Skill(agentre:agentre-visualize),Bash")
+	assert.Contains(t, strings.Join(capturedArgs, " "), "--disallowedTools Skill(demo:sample-skill),Bash")
 }

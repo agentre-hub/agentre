@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/tunnelheader"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/flowstream"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/wirelimits"
 )
@@ -520,13 +522,6 @@ func planOpen(request *agentrewire.PortForwardOpenRequest) (*openPlan, error) {
 
 // ---------- 一条流 ----------
 
-// closeReason 是收尾通知里那两格。code 只在有 portforward.* 领域码可说时才非 0。
-type closeReason struct {
-	code    int32
-	token   string
-	message string
-}
-
 type stream struct {
 	id        string
 	mappingID int64
@@ -536,37 +531,26 @@ type stream struct {
 	notify    Notifier
 	method    string
 	framing   bodyFraming
-	window    int64
 
 	// writeMu 串行化写往上游的方向。它**只**盖住 conn.Write,与信用那把锁没有交集,
 	// 一次慢写因此不会挡住同一条流的 ack。
 	writeMu sync.Mutex
 
-	// mu 盖住信用账与 done。持有它的每一段都是几行赋值,绝不跨越 Notify 或 socket
-	// 读写 —— 这是「别的方法仍能应答」在实现上的全部内容。
-	//
-	// credit 是「信用账变了」的信号:ack 前进或 done 置位时非阻塞地写一格(缓冲 1)。
-	// 它取代了原本的 sync.Cond,因为等信用这件事现在**必须有上限**(见 awaitCredit)。
-	mu       sync.Mutex
-	credit   chan struct{}
-	sent     int64
-	acked    int64
-	done     bool
-	upgraded bool
+	// sender 管这条流的字节信用窗口与单一收尾原因(端口转发只计字节,条数不限)。
+	sender   *flowstream.ByteSender
+	upgraded atomic.Bool
 
 	// creditIdleTimeout 见 StreamOptions;窗口满着却等不到 ack 超过它,这条流就认宿主
 	// 已经走掉。
 	creditIdleTimeout time.Duration
-
-	closeOnce sync.Once
-	reason    closeReason
 }
 
 func newStream(id string, conn net.Conn, target Target, plan *openPlan, window int64, notify Notifier, creditIdleTimeout time.Duration) *stream {
 	return &stream{
 		id: id, mappingID: plan.mappingID, target: target, conn: conn, reader: bufio.NewReader(conn), notify: notify,
-		method: plan.method, framing: plan.framing, window: window,
-		credit: make(chan struct{}, 1), creditIdleTimeout: creditIdleTimeout,
+		method: plan.method, framing: plan.framing,
+		sender:            flowstream.NewByteSender(window),
+		creditIdleTimeout: creditIdleTimeout,
 	}
 }
 
@@ -578,17 +562,13 @@ func (st *stream) emit(notification *agentrewire.RpcNotification) error {
 }
 
 func (st *stream) setUpgraded(upgraded bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.upgraded = upgraded
+	st.upgraded.Store(upgraded)
 }
 
 // activeFraming 说这一刻写往上游的字节该不该被封装。升级之后一律不封装:那时候流上
 // 跑的已经不是 HTTP 了,设备没有立场解释它。
 func (st *stream) activeFraming() bodyFraming {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.upgraded {
+	if st.upgraded.Load() {
 		return framingNone
 	}
 	return st.framing
@@ -606,88 +586,32 @@ func (st *stream) activeFraming() bodyFraming {
 // 的等待不会倒计时;
 // 每次 ack 都把上限重新推满,所以只是慢、但一直在消费的宿主不会被误杀。
 func (st *stream) awaitCredit() (int64, bool) {
-	deadline := time.Now().Add(st.creditIdleTimeout)
-	for {
-		st.mu.Lock()
-		if st.done {
-			st.mu.Unlock()
-			return 0, false
-		}
-		if credit := st.window - (st.sent - st.acked); credit > 0 {
-			st.mu.Unlock()
-			return credit, true
-		}
-		st.mu.Unlock()
-
-		timer := time.NewTimer(time.Until(deadline))
-		select {
-		case <-st.credit:
-			timer.Stop()
-			deadline = time.Now().Add(st.creditIdleTimeout)
-		case <-timer.C:
-			if !st.abandoned() {
-				// 截止这一刻恰好来了一条 ack(或窗口本来就不再是满的):不是放弃,
-				// 重新起算。
-				deadline = time.Now().Add(st.creditIdleTimeout)
-				continue
-			}
-			st.shutdown(closeReason{
-				token:   "host_gone",
-				message: "port forward: host stopped consuming the response",
-			})
-			return 0, false
-		}
+	credit, err := st.sender.WaitCredit(context.Background(), st.creditIdleTimeout)
+	if err == nil {
+		return credit, true
 	}
-}
-
-// abandoned 判「窗口仍然满着,而且没有任何把它推开的迹象」——awaitCredit 的截止
-// 到了之后用它做最后一次复查,免得与一条恰好同时落地的 ack 擦肩而过。
-func (st *stream) abandoned() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return !st.done && st.sent-st.acked >= st.window
-}
-
-func (st *stream) addSent(n int64) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.sent += n
+	if errors.Is(err, context.DeadlineExceeded) {
+		st.shutdown(flowstream.Outcome{
+			Reason:  "host_gone",
+			Message: "port forward: host stopped consuming the response",
+		})
+	}
+	return 0, false
 }
 
 // ack 收下累计已消费字节数。累计而不是增量:丢一条只会让窗口暂时偏紧,下一条就把账
-// 追平。倒退的与超过已发量的都按上界收 —— 对端的账错了不该让设备侧的账跟着错。
+// 追平。倒退的与超过已发量的由 flowstream.ByteSender 按上界收 —— 对端的账错了不该让
+// 设备侧的账跟着错;每次 ack 都会刷新静置上限。
 func (st *stream) ack(consumed int64) {
-	st.mu.Lock()
-	if consumed > st.acked {
-		st.acked = consumed
-	}
-	if st.acked > st.sent {
-		st.acked = st.sent
-	}
-	st.mu.Unlock()
-	st.signalCredit()
-}
-
-// signalCredit 叫醒卡在 awaitCredit 上的生产者。缓冲 1 + 非阻塞:信用账是一条单调
-// 前进的账,丢一条信号只会让等待者多复查一次账,不会漏掉任何一次前进。
-func (st *stream) signalCredit() {
-	select {
-	case st.credit <- struct{}{}:
-	default:
-	}
+	_ = st.sender.Ack(consumed)
 }
 
 // shutdown 关掉到本机服务的那条连接并唤醒等信用的生产者。第一个说出原因的人说了算:
 // 宿主主动关流之后上游的读当然也会失败,但用户要听的是前一句。
-func (st *stream) shutdown(reason closeReason) {
-	st.closeOnce.Do(func() {
-		st.reason = reason
-		st.mu.Lock()
-		st.done = true
-		st.mu.Unlock()
-		st.signalCredit()
+func (st *stream) shutdown(reason flowstream.Outcome) {
+	if st.sender.Close(reason) {
 		_ = st.conn.Close()
-	})
+	}
 }
 
 func (st *stream) writeUpstream(data []byte, eof bool) error {
@@ -723,10 +647,10 @@ func (st *stream) writeUpstream(data []byte, eof bool) error {
 // net/http 的 body.Close 在连接还活着时会先把剩下的字节 drain 干净(为了复用连接),
 // 而一条被宿主中途关掉的下载,剩下的可能是几百兆 —— 必须先断 socket 再关 body,
 // 那一次 drain 才会立刻以错误收场。
-func (st *stream) run() (closeReason, io.Closer) {
+func (st *stream) run() (flowstream.Outcome, io.Closer) {
 	response, err := st.readFinalResponse()
 	if err != nil {
-		return closeReason{token: "upstream_error", message: err.Error()}, nil
+		return flowstream.Outcome{Reason: "upstream_error", Message: err.Error()}, nil
 	}
 	upgraded := response.StatusCode == http.StatusSwitchingProtocols
 	st.setUpgraded(upgraded)
@@ -748,7 +672,7 @@ func (st *stream) run() (closeReason, io.Closer) {
 			},
 		},
 	}); emitErr != nil {
-		return closeReason{token: "host_gone", message: emitErr.Error()}, response.Body
+		return flowstream.Outcome{Reason: "host_gone", Message: emitErr.Error()}, response.Body
 	}
 
 	source := io.Reader(response.Body)
@@ -800,19 +724,21 @@ func (st *stream) readFinalResponse() (*http.Response, error) {
 
 // copyBody 把应答方向的字节按信用一块块带回。**没有任何一条丢弃分支** —— 取不到信用
 // 就不读,而不是读了丢掉。
-func (st *stream) copyBody(source io.Reader) closeReason {
+func (st *stream) copyBody(source io.Reader) flowstream.Outcome {
 	buffer := make([]byte, wirelimits.PortForwardChunkBytes)
 	for {
 		credit, live := st.awaitCredit()
 		if !live {
-			return closeReason{token: "closed", message: "port forward: stream closed"}
+			return flowstream.Outcome{Reason: "closed", Message: "port forward: stream closed"}
 		}
 		if credit > int64(len(buffer)) {
 			credit = int64(len(buffer))
 		}
 		n, err := source.Read(buffer[:credit])
 		if n > 0 {
-			st.addSent(int64(n))
+			if commitErr := st.sender.Commit(int64(n)); commitErr != nil {
+				return flowstream.Outcome{Reason: "closed", Message: "port forward: stream closed"}
+			}
 			chunk := make([]byte, n)
 			copy(chunk, buffer[:n])
 			if emitErr := st.emit(&agentrewire.RpcNotification{
@@ -820,14 +746,14 @@ func (st *stream) copyBody(source io.Reader) closeReason {
 					PortForwardData: &agentrewire.PortForwardDataNotification{StreamId: st.id, Data: chunk},
 				},
 			}); emitErr != nil {
-				return closeReason{token: "host_gone", message: emitErr.Error()}
+				return flowstream.Outcome{Reason: "host_gone", Message: emitErr.Error()}
 			}
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				return closeReason{token: "eof", message: "port forward: upstream finished"}
+				return flowstream.Outcome{Reason: "eof", Message: "port forward: upstream finished"}
 			}
-			return closeReason{token: "upstream_error", message: err.Error()}
+			return flowstream.Outcome{Reason: "upstream_error", Message: err.Error()}
 		}
 	}
 }
@@ -845,10 +771,11 @@ func (st *stream) pump(owner *Streams) {
 		_ = body.Close()
 	}
 	owner.forget(st)
+	outcome, _ := st.sender.Outcome()
 	_ = st.emit(&agentrewire.RpcNotification{
 		Payload: &agentrewire.RpcNotification_PortForwardClosed{
 			PortForwardClosed: &agentrewire.PortForwardClosedNotification{
-				StreamId: st.id, Code: st.reason.code, Reason: st.reason.token, Message: st.reason.message,
+				StreamId: st.id, Code: outcome.Code, Reason: outcome.Reason, Message: outcome.Message,
 			},
 		},
 	})
@@ -965,7 +892,7 @@ func (s *Streams) Write(ctx context.Context, request *agentrewire.PortForwardWri
 	if err := st.writeUpstream(request.GetData(), request.GetEof()); err != nil {
 		logger.Ctx(ctx).Warn("portforward.Write: 写本机服务失败",
 			zap.String("streamId", request.GetStreamId()), zap.Error(err))
-		st.shutdown(closeReason{token: "upstream_error", message: err.Error()})
+		st.shutdown(flowstream.Outcome{Reason: "upstream_error", Message: err.Error()})
 		return nil, &rpcerror.Error{Code: rpcerror.CodeInternal, Message: "port forward: cannot write to the local service"}
 	}
 	return &agentrewire.Empty{}, nil
@@ -978,7 +905,7 @@ func (s *Streams) Close(_ context.Context, request *agentrewire.PortForwardClose
 	if st == nil {
 		return nil, ErrStreamNotFound
 	}
-	st.shutdown(closeReason{token: "closed", message: "port forward: closed by the host"})
+	st.shutdown(flowstream.Outcome{Reason: "closed", Message: "port forward: closed by the host"})
 	return &agentrewire.Empty{}, nil
 }
 
@@ -1006,7 +933,7 @@ func (s *Streams) Ack(_ context.Context, request *agentrewire.PortForwardAckRequ
 //
 // 关流本身只是几行赋值加一次 socket.Close,收尾通知由流自己的 goroutine 发出,所以这
 // 条通路上没有任何一步会把调用方(声明族那次 RPC)顶住。
-func (s *Streams) revokeMapping(mappingID int64, reason closeReason) {
+func (s *Streams) revokeMapping(mappingID int64, reason flowstream.Outcome) {
 	s.mu.Lock()
 	var doomed []*stream
 	for id, st := range s.live {
@@ -1035,11 +962,11 @@ func (s *Streams) revokeMapping(mappingID int64, reason closeReason) {
 //
 // 代价是它与那几条 closed 之间没有确定的先后。宿主两条都消费得起:closed 收尾的是
 // 那一条流,revoked 关的是整条监听,谁先到都不会漏掉其中一件。
-func (s *Streams) announceRevoked(mappingID int64, reason closeReason) {
+func (s *Streams) announceRevoked(mappingID int64, reason flowstream.Outcome) {
 	if s.notify == nil {
 		return
 	}
-	revoked := &agentrewire.PortForwardRevokedNotification{MappingId: mappingID, Reason: reason.token}
+	revoked := &agentrewire.PortForwardRevokedNotification{MappingId: mappingID, Reason: reason.Reason}
 	go func() {
 		_ = s.notify(&agentrewire.RpcNotification{
 			Payload: &agentrewire.RpcNotification_PortForwardRevoked{PortForwardRevoked: revoked},
@@ -1061,6 +988,6 @@ func (s *Streams) CloseAll() {
 	}
 	s.mu.Unlock()
 	for _, st := range live {
-		st.shutdown(closeReason{token: "connection_closed", message: "port forward: carrying connection closed"})
+		st.shutdown(flowstream.Outcome{Reason: "connection_closed", Message: "port forward: carrying connection closed"})
 	}
 }

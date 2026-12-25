@@ -35,6 +35,7 @@ import (
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -134,6 +135,7 @@ type daemonPluginsOptions struct {
 	Dialer           pluginrpc.Dialer
 	RelayDialer      *daemonRelayDialer
 	StoreOpts        []pluginstore.Option
+	Bundled          []bundled.Plugin // 随程序附带的插件
 	HostOpts         pluginhost.Options
 	OnFactsChanged   func()
 	SettleTimeout    time.Duration
@@ -171,6 +173,7 @@ type daemonPlugins struct {
 	issuer      *extidentity.Issuer
 	bindings    *extidentity.Bindings
 	store       *pluginstore.Store
+	bundled     []bundled.Plugin
 	host        *pluginhost.Host
 	inbox       *pluginevents.Inbox
 	publisher   *pluginevents.Publisher
@@ -196,6 +199,7 @@ type daemonPlugins struct {
 	fetchedSourceKeys   map[string]string
 	fetchErrors         map[string]error
 	fetchTasks          map[string]*pluginFetchTask
+	standingIn          map[string]bool // 由附带版本顶着的插件，见 isStandingIn
 	linkDigests         map[string]string
 	appliedDefs         map[string]pluginhost.Definition // 最近一次用当前来源文件应用的定义
 	snapshotWaitAfter   time.Time                        // 在此之前不再为首份快照等待
@@ -240,12 +244,14 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		issuer:            issuer,
 		bindings:          extidentity.NewBindings(nil),
 		store:             pluginstore.New(filepath.Join(opts.DataDir, "plugins"), opts.StoreOpts...),
+		bundled:           opts.Bundled,
 		bgCtx:             bgCtx,
 		bgCancel:          bgCancel,
 		fetched:           make(map[string]pluginstore.Fetched),
 		fetchedSourceKeys: make(map[string]string),
 		fetchErrors:       make(map[string]error),
 		fetchTasks:        make(map[string]*pluginFetchTask),
+		standingIn:        make(map[string]bool),
 		linkDigests:       make(map[string]string),
 		localToolAllows:   make(map[string]map[string]time.Time),
 		localBoundPeople:  make(map[string][]localBoundPerson),
@@ -327,6 +333,8 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		Pages:                  &daemonPluginPages{ctl: opts.Ctl},
 		Secrets:                dp.secrets,
 		SessionLookup:          &daemonSessionLookup{db: opts.DB},
+		Calls:                  dp.host,
+		Surfaces:               &daemonSurfaces{state: opts.State, snapshot: opts.Snapshot},
 		LocalDeviceFingerprint: dp.selfFingerprint,
 	})
 	if opts.GatewayURL != nil {
@@ -343,7 +351,7 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 		Store:             dp.store,
 		Bindings:          dp.bindings,
 		BindPersister:     &daemonBindPersister{dp: dp},
-		PageGate:          &daemonPageCaller{db: opts.DB, gate: dp.gate},
+		Calls:             &daemonCallOpener{db: opts.DB, gate: dp.gate},
 		Events:            &daemonEventAcceptor{inbox: dp.inbox},
 	}
 
@@ -483,6 +491,7 @@ func (dp *daemonPlugins) DeviceFactsPlugins() []syncwire.DevicePlugin {
 	seen := make(map[string]bool, len(statuses))
 	dp.mu.Lock()
 	fetchErrs := maps.Clone(dp.fetchErrors)
+	maps.DeleteFunc(fetchErrs, func(id string, _ error) bool { return dp.standingIn[id] })
 	pendingTasks := make([]syncwire.SnapshotPlugin, 0, len(dp.fetchTasks))
 	pendingInFlight := make(map[string]bool, len(dp.fetchTasks))
 	for id, task := range dp.fetchTasks {
@@ -679,11 +688,13 @@ func (dp *daemonPlugins) ReconcileSnapshot(ctx context.Context) {
 			dp.cancelFetchLocked(id)
 		}
 	}
+	maps.DeleteFunc(dp.standingIn, func(id string, _ bool) bool { return !activeIDs[id] })
 	dp.linkDigests = newDigests
 	dp.pruneLocalOverlayLocked(snapshotPlugins)
 	dp.mu.Unlock()
 
 	dp.host.Apply(defs)
+	dp.gate.EndRevokedCalls(ctx)
 	// 先让宿主停掉已卸载的插件再清文件,否则会从还在跑的进程脚下删目录。
 	dp.sweepLeftovers(activeIDs, activeKeys)
 
@@ -697,6 +708,13 @@ func (dp *daemonPlugins) ReconcileSnapshot(ctx context.Context) {
 	dp.appliedSnapshotOnce = true
 	dp.broadcastStateLocked()
 	dp.mu.Unlock()
+
+	// 宿主可能在 appliedDefs 更新之前就报告就绪（没有服务要连的插件几乎总是），那一次清理认不出新目录。
+	for _, def := range defs {
+		if dp.host.Status(def.SyncID).State == pluginhost.StateReady {
+			dp.pruneOldVersions(def.SyncID)
+		}
+	}
 
 	for _, syncID := range changedLinks {
 		dp.publisher.Kick(syncID)
@@ -764,6 +782,7 @@ func (dp *daemonPlugins) resetAccountStateLocked() {
 	dp.fetched = make(map[string]pluginstore.Fetched)
 	dp.fetchedSourceKeys = make(map[string]string)
 	dp.fetchErrors = make(map[string]error)
+	dp.standingIn = make(map[string]bool)
 	dp.linkDigests = make(map[string]string)
 	dp.localToolAllows = make(map[string]map[string]time.Time)
 	dp.localBoundPeople = make(map[string][]localBoundPerson)
@@ -806,8 +825,7 @@ func (dp *daemonPlugins) buildHostDefinition(sp syncwire.SnapshotPlugin) (plugin
 	if !sp.Enabled {
 		def.Manifest = &manifestCopy
 		dp.mu.Lock()
-		dp.cancelFetchLocked(sp.SyncID)
-		delete(dp.fetchErrors, sp.SyncID)
+		dp.settleFetchLocked(sp.SyncID)
 		dp.mu.Unlock()
 		return def, true
 	}
@@ -815,14 +833,16 @@ func (dp *daemonPlugins) buildHostDefinition(sp syncwire.SnapshotPlugin) (plugin
 	switch sp.Source.Type {
 	case pluginstore.SourceTypeGit, pluginstore.SourceTypeIndex:
 		srcKey := pluginSourceKey(sp)
+		if fetched, ok := dp.bundledFiles(sp, true); ok {
+			return dp.useFetched(sp, srcKey, def, fetched), true
+		}
 		dp.mu.Lock()
 		prev, hasPrev := dp.fetched[sp.SyncID]
 		prevKey := dp.fetchedSourceKeys[sp.SyncID]
 		dp.mu.Unlock()
 		if hasPrev && prevKey == srcKey && isExistingDir(prev.Dir) {
 			dp.mu.Lock()
-			dp.cancelFetchLocked(sp.SyncID)
-			delete(dp.fetchErrors, sp.SyncID)
+			dp.settleFetchLocked(sp.SyncID)
 			dp.mu.Unlock()
 			def.Dir = prev.Dir
 			def.Plugin = prev.Plugin
@@ -830,20 +850,29 @@ func (dp *daemonPlugins) buildHostDefinition(sp syncwire.SnapshotPlugin) (plugin
 			return def, true
 		}
 		if cached, ok := dp.lookupLocalStore(sp); ok {
-			dp.mu.Lock()
-			dp.fetched[sp.SyncID] = cached
-			dp.fetchedSourceKeys[sp.SyncID] = srcKey
-			dp.cancelFetchLocked(sp.SyncID)
-			delete(dp.fetchErrors, sp.SyncID)
-			dp.mu.Unlock()
-			def.Dir = cached.Dir
-			def.Plugin = cached.Plugin
-			def.Manifest = &manifestCopy
-			return def, true
+			return dp.useFetched(sp, srcKey, def, cached), true
 		}
-		// 本地尚未落盘：不阻塞当前收敛，放到后台有界并发拉取并在到达后立刻应用。
-		dp.ensureBackgroundFetch(sp, srcKey)
-		if hasPrev && isExistingDir(prev.Dir) {
+		keepPrev := hasPrev && isExistingDir(prev.Dir)
+		var (
+			spare    pluginstore.Fetched
+			hasSpare bool
+		)
+		if !keepPrev {
+			spare, hasSpare = dp.bundledFiles(sp, false)
+		}
+		if snapshotToStoreSource(sp).Published() || (!keepPrev && !hasSpare) {
+			dp.mu.Lock()
+			dp.standingIn[sp.SyncID] = hasSpare
+			dp.mu.Unlock()
+			// 本地尚未落盘：不阻塞当前收敛，放到后台有界并发拉取并在到达后立刻应用。
+			dp.ensureBackgroundFetch(sp, srcKey)
+		} else {
+			// 还没有发布，去取也取不到；有能用的版本就用着，不反复重试。
+			dp.mu.Lock()
+			dp.settleFetchLocked(sp.SyncID)
+			dp.mu.Unlock()
+		}
+		if keepPrev {
 			// 更新期间继续跑旧版:版本号与清单也要保持旧的,否则宿主会拿旧文件配新清单
 			// 白白重启一次。名字与配置不随版本走,照新的来。
 			dp.mu.Lock()
@@ -859,15 +888,30 @@ func (dp *daemonPlugins) buildHostDefinition(sp syncwire.SnapshotPlugin) (plugin
 			def.Manifest = &manifestCopy
 			return def, true
 		}
+		if hasSpare {
+			return def.WithVersion(spare.Dir, spare.Plugin), true
+		}
 		return def, false
 	default:
 		dp.mu.Lock()
-		dp.cancelFetchLocked(sp.SyncID)
-		delete(dp.fetchErrors, sp.SyncID)
+		dp.settleFetchLocked(sp.SyncID)
 		dp.mu.Unlock()
 		def.Manifest = &manifestCopy
 		return def, true
 	}
+}
+
+// useFetched 记下 sp 选定版本的文件并用它们填好定义。
+func (dp *daemonPlugins) useFetched(
+	sp syncwire.SnapshotPlugin, srcKey string, def pluginhost.Definition, fetched pluginstore.Fetched,
+) pluginhost.Definition {
+	dp.mu.Lock()
+	dp.fetched[sp.SyncID] = fetched
+	dp.fetchedSourceKeys[sp.SyncID] = srcKey
+	dp.settleFetchLocked(sp.SyncID)
+	dp.mu.Unlock()
+	def.Dir, def.Plugin, def.Manifest = fetched.Dir, fetched.Plugin, &sp.Manifest
+	return def
 }
 
 // BuildTurnMCP 为一轮会话组装 agentred 本机网关服务的插件 MCP 列表与不可用提示。
@@ -884,6 +928,29 @@ func (dp *daemonPlugins) BuildTurnMCP(ctx context.Context, sess plugingate.Sessi
 		dp.waitGrantedLocalStarting(ctx, sess.AgentSyncID)
 	}
 	return dp.gate.BuildTurnMCP(ctx, sess)
+}
+
+// SkillsPrompt 为已登录 agentred 上的系统提示词引擎生成插件技能清单。
+// 未登录时返回空（桌面端会经 SystemPrompt 与 MCP 隧道提供清单和全文）。
+func (dp *daemonPlugins) SkillsPrompt(ctx context.Context, sess plugingate.Session) string {
+	if dp == nil || dp.state == nil || !dp.state.IsLoggedIn() {
+		return ""
+	}
+	if base := dp.resolvedGatewayURL(); base != "" {
+		dp.gate.SetGatewayBaseURL(base)
+	}
+	if sess.AgentSyncID != "" {
+		dp.waitGrantedLocalStarting(ctx, sess.AgentSyncID)
+	}
+	return dp.gate.SkillsPrompt(ctx, sess)
+}
+
+// HasSessionSnapshot 报告本机插件闸门是否已为该会话拍下快照。
+func (dp *daemonPlugins) HasSessionSnapshot(conversationID string) bool {
+	if dp == nil || dp.gate == nil {
+		return false
+	}
+	return dp.gate.HasSessionSnapshot(conversationID)
 }
 
 func (dp *daemonPlugins) waitGrantedLocalStarting(ctx context.Context, agentSyncID string) {
@@ -943,13 +1010,13 @@ func (dp *daemonPlugins) needsFirstTurnWait(agentSyncID string) bool {
 	dp.mu.Unlock()
 
 	for _, sp := range plugins {
-		if !sp.Enabled || !slices.Contains(sp.AgentSyncIDs, agentSyncID) {
+		if !sp.Enabled || !syncwire.IsPluginGrantedToAgent(sp.AutoGrant, sp.AgentSyncIDs, sp.ExcludedAgentSyncIDs, agentSyncID) {
 			continue
 		}
 		if isPinnedToOtherDevice(sp.Placement, dp.selfFingerprint) {
 			continue
 		}
-		if dp.isPluginFetching(sp.SyncID) {
+		if dp.isPluginFetching(sp.SyncID) && !dp.isStandingIn(sp.SyncID) {
 			return true
 		}
 		st := dp.host.Status(sp.SyncID)
@@ -1597,7 +1664,7 @@ func (g *daemonPluginGrants) ListGranted(_ context.Context, agentSyncID string) 
 	}
 	out := make([]plugingate.PluginGrant, 0, len(plugins))
 	for _, sp := range plugins {
-		if !slices.Contains(sp.AgentSyncIDs, agentSyncID) {
+		if !syncwire.IsPluginGrantedToAgent(sp.AutoGrant, sp.AgentSyncIDs, sp.ExcludedAgentSyncIDs, agentSyncID) {
 			continue
 		}
 		if g.dp != nil {
@@ -1622,6 +1689,26 @@ func (g *daemonPluginGrants) Get(_ context.Context, syncID string) (plugingate.P
 	return snapshotToPluginGrant(sp), true, nil
 }
 
+// daemonSurfaces 给出账号里已启用的插件。
+type daemonSurfaces struct {
+	state    *state.State
+	snapshot pluginSnapshotSource
+}
+
+func (s *daemonSurfaces) SurfacePlugins(context.Context) ([]syncwire.PluginUIHolder, error) {
+	if s.state == nil || !s.state.IsLoggedIn() || s.snapshot == nil {
+		return nil, nil
+	}
+	plugins, _ := s.snapshot.Plugins()
+	out := make([]syncwire.PluginUIHolder, 0, len(plugins))
+	for _, sp := range plugins {
+		if sp.Enabled {
+			out = append(out, syncwire.PluginUIHolder{SyncID: sp.SyncID, UI: sp.Manifest.UI, ClaimedAt: sp.ClaimedAt})
+		}
+	}
+	return out, nil
+}
+
 func snapshotPluginRevision(sp syncwire.SnapshotPlugin) string {
 	ver := strings.TrimSpace(sp.Version)
 	if commit := strings.TrimSpace(sp.Source.Commit); commit != "" {
@@ -1635,15 +1722,17 @@ func snapshotPluginRevision(sp syncwire.SnapshotPlugin) string {
 
 func snapshotToPluginGrant(sp syncwire.SnapshotPlugin) plugingate.PluginGrant {
 	return plugingate.PluginGrant{
-		SyncID:       sp.SyncID,
-		Key:          sp.Key,
-		Name:         sp.Name,
-		Icon:         sp.Icon,
-		Version:      snapshotPluginRevision(sp),
-		Enabled:      sp.Enabled,
-		Placement:    sp.Placement,
-		ToolModes:    maps.Clone(sp.ToolModes),
-		AgentSyncIDs: slices.Clone(sp.AgentSyncIDs),
+		SyncID:               sp.SyncID,
+		Key:                  sp.Key,
+		Name:                 sp.Name,
+		Icon:                 sp.Icon,
+		Version:              snapshotPluginRevision(sp),
+		Enabled:              sp.Enabled,
+		Placement:            sp.Placement,
+		ToolModes:            maps.Clone(sp.ToolModes),
+		AgentSyncIDs:         slices.Clone(sp.AgentSyncIDs),
+		AutoGrant:            sp.AutoGrant,
+		ExcludedAgentSyncIDs: slices.Clone(sp.ExcludedAgentSyncIDs),
 	}
 }
 
@@ -1741,46 +1830,40 @@ func (s *daemonPluginDefStore) LookupPlugin(_ context.Context, syncID string) (*
 		sp = s.dp.applyLocalOverlay(sp)
 	}
 	return &pluginrpc.PluginDefinition{
-		SyncID:       sp.SyncID,
-		Key:          sp.Key,
-		Enabled:      sp.Enabled,
-		Placement:    sp.Placement,
-		Manifest:     sp.Manifest,
-		ToolModes:    maps.Clone(sp.ToolModes),
-		AgentSyncIDs: slices.Clone(sp.AgentSyncIDs),
+		SyncID:               sp.SyncID,
+		Key:                  sp.Key,
+		Enabled:              sp.Enabled,
+		Placement:            sp.Placement,
+		Manifest:             sp.Manifest,
+		ToolModes:            maps.Clone(sp.ToolModes),
+		AgentSyncIDs:         slices.Clone(sp.AgentSyncIDs),
+		AutoGrant:            sp.AutoGrant,
+		ExcludedAgentSyncIDs: slices.Clone(sp.ExcludedAgentSyncIDs),
 	}, true, nil
 }
 
-// daemonPageCaller 在进入 plugingate 之前先按落盘转录里的 plugin_page 块校验 call_id 归属，
-// 确保重启后内存 gate 不认识旧 call_id 时依然能准确验明产出插件并拒绝伪造/错配。
-type daemonPageCaller struct {
+// daemonCallOpener 把别的设备打开的调用交给本机闸门。插件自带页面先按落盘转录里的 plugin_page 块校验
+// call_id 归属，确保重启后内存 gate 不认识旧 call_id 时依然能准确验明产出插件并拒绝伪造/错配。
+type daemonCallOpener struct {
 	db   *gorm.DB
 	gate *plugingate.Gate
 }
 
-func (c *daemonPageCaller) CallFromPage(ctx context.Context, req pluginrpc.PageCallRequest) (*pluginrpc.ToolCallResult, error) {
-	ownerSyncID, ownerVersion, found, err := lookupStoredPluginPageOwner(ctx, c.db, req.ConversationID, req.CallID)
-	if err != nil {
-		return nil, err
+func (c *daemonCallOpener) OpenCall(ctx context.Context, req plugingate.OpenCallRequest) (plugingate.Call, error) {
+	if req.Page != nil {
+		ownerSyncID, ownerVersion, found, err := lookupStoredPluginPageOwner(ctx, c.db, req.ConversationID, req.Page.CallID)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, pluginrpc.ErrInvalidParams.WithMessage("unknown plugin page call_id")
+		}
+		if ownerSyncID != req.PluginSyncID {
+			return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin_sync_id does not match stored plugin_page owner")
+		}
+		c.gate.RegisterPageCallWithVersion(req.ConversationID, req.Page.CallID, ownerSyncID, ownerVersion)
 	}
-	if !found {
-		return nil, pluginrpc.ErrInvalidParams.WithMessage("unknown plugin page call_id")
-	}
-	if ownerSyncID != req.PluginSyncID {
-		return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin_sync_id does not match stored plugin_page owner")
-	}
-	c.gate.RegisterPageCallWithVersion(req.ConversationID, req.CallID, ownerSyncID, ownerVersion)
-	res, err := c.gate.CallFromPage(ctx, req.ConversationID, ownerSyncID, req.CallID, req.Tool, req.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	if res == nil {
-		return &pluginrpc.ToolCallResult{}, nil
-	}
-	return &pluginrpc.ToolCallResult{
-		ResultJSON: res.ResultJSON,
-		IsError:    res.IsError,
-	}, nil
+	return c.gate.OpenCall(ctx, req)
 }
 
 func lookupStoredPluginPageOwner(ctx context.Context, gormDB *gorm.DB, conversationID, callID string) (string, string, bool, error) {

@@ -96,12 +96,12 @@ func TestBuildRunRequest_GivenATurnWithoutProviders_ThenNothingIsAsked(t *testin
 	assert.Empty(t, source.asked)
 }
 
-// 目标让同一个 CLI 自己开轮,要用的供应商和一轮一样:直连时照样附带租约,并说明进程怎么启动。
+// 目标让同一个 CLI 自己开轮,要用的供应商和一轮一样:直连时照样附带租约。
 func TestSetGoal_GivenADirectConnection_ThenItCarriesWhatATurnWould(t *testing.T) {
 	source := &recordingLeaseSource{}
 	r := New(directConn{newFakeConn()}, WithProviderLeases(source), WithDaemonFingerprint("sha256:box"))
 	params, err := r.goalParams(agentruntime.GoalRequest{
-		SessionID: 1, ConversationID: "c-1", UIEnabled: true,
+		SessionID: 1, ConversationID: "c-1",
 		Backend: &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
 			Type: string(engine_profile_entity.TypeCodex), LLMProviderKey: "pk-bound",
 		}},
@@ -112,6 +112,4 @@ func TestSetGoal_GivenADirectConnection_ThenItCarriesWhatATurnWould(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, request.GetProviderLeases(), 1)
 	assert.Equal(t, "pk-bound", request.GetProviderLeases()[0].GetProviderKey())
-	require.NotNil(t, request.UiEnabled)
-	assert.True(t, request.GetUiEnabled())
 }

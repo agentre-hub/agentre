@@ -3,6 +3,7 @@ package protowire
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/cago-frame/agents/agent/blocks"
 
@@ -21,14 +22,10 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 		return nil, err
 	}
 	out := &agentrewire.RuntimeRunRequest{AgentId: value.AgentID, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cwd: value.Cwd, Title: value.Title, AgentSyncId: value.AgentSyncID, ProjectSyncId: value.ProjectSyncID, SystemPrompt: value.SystemPrompt, ProviderSessionId: value.ProviderSessionID, FreshSession: value.FreshSession, UserText: value.UserText, Compact: value.Compact, ForkAnchor: value.ForkAnchor, ForkSession: value.ForkSession, PermissionMode: value.PermissionMode, CollaborationMode: value.CollaborationMode, EnabledPlugins: value.EnabledPlugins, LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey, ReasoningEffort: value.ReasoningEffort, CliModelMode: value.CLIModelMode, CliModel: value.CLIModel, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName, DesktopCtlToken: value.DesktopCtlToken, DesktopSessionId: value.DesktopSessionID, EngineProfileSyncId: value.EngineProfileSyncID, OriginatorServerUrl: value.OriginatorServerURL, OriginatorAccountId: value.OriginatorAccountID, ContextWindow: int32(value.ContextWindow)}
-	if value.UIEnabled != nil {
-		v := *value.UIEnabled
-		out.UiEnabled = &v
-	}
 	if value.Origin != nil {
 		out.Origin = &agentrewire.TurnOrigin{Kind: value.Origin.Kind, Name: value.Origin.Name, Person: value.Origin.Person}
 	}
-	out.CardAnswer = CardAnswerToProto(value.CardAnswer)
+	out.SurfaceReplies = SurfaceRepliesToProto(value.SurfaceReplies)
 	out.UserBlocks = blocksToProto(value.UserBlocks)
 	for _, message := range value.History {
 		out.History = append(out.History, &agentrewire.HistoryMessage{Role: message.Role, Blocks: blocksToProto(message.Blocks)})
@@ -95,14 +92,10 @@ func RunRequestFromProto(value *agentrewire.RuntimeRunRequest) (wire.RunParams, 
 		return wire.RunParams{}, err
 	}
 	out := wire.RunParams{Backend: backend, AgentID: value.GetAgentId(), ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), Cwd: value.GetCwd(), Title: value.GetTitle(), AgentSyncID: value.GetAgentSyncId(), ProjectSyncID: value.GetProjectSyncId(), SystemPrompt: value.GetSystemPrompt(), ProviderSessionID: value.GetProviderSessionId(), FreshSession: value.GetFreshSession(), UserText: value.GetUserText(), UserBlocks: blocksFromProto(value.GetUserBlocks()), Compact: value.GetCompact(), ForkAnchor: value.GetForkAnchor(), ForkSession: value.GetForkSession(), PermissionMode: value.GetPermissionMode(), CollaborationMode: value.GetCollaborationMode(), EnabledPlugins: value.GetEnabledPlugins(), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey(), ReasoningEffort: value.GetReasoningEffort(), CLIModelMode: value.GetCliModelMode(), CLIModel: value.GetCliModel(), SourceDevice: devicefp.Initiator(value.GetSourceDevice()), SourceDeviceName: value.GetSourceDeviceName(), DesktopCtlToken: value.GetDesktopCtlToken(), DesktopSessionID: value.GetDesktopSessionId(), EngineProfileID: value.GetEngineProfile().GetId(), EngineProfileSyncID: value.GetEngineProfileSyncId(), OriginatorServerURL: value.GetOriginatorServerUrl(), OriginatorAccountID: value.GetOriginatorAccountId(), ContextWindow: int(value.GetContextWindow())}
-	if value.UiEnabled != nil {
-		v := *value.UiEnabled
-		out.UIEnabled = &v
-	}
 	if o := value.GetOrigin(); o != nil {
 		out.Origin = &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
 	}
-	out.CardAnswer = CardAnswerFromProto(value.GetCardAnswer())
+	out.SurfaceReplies = SurfaceRepliesFromProto(value.GetSurfaceReplies())
 	for _, message := range value.GetHistory() {
 		out.History = append(out.History, wire.HistoryMessageWire{Role: message.GetRole(), Blocks: blocksFromProto(message.GetBlocks())})
 	}
@@ -118,7 +111,7 @@ func GoalRequestToProto(value wire.GoalParams) (*agentrewire.RuntimeGoalRequest,
 		return nil, err
 	}
 	engine, cliPath := engineProfileToProto(0, backend)
-	return &agentrewire.RuntimeGoalRequest{EngineProfile: engine, CliPath: cliPath, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), AgentId: value.AgentID, AgentSyncId: value.AgentSyncID, ProviderSessionId: value.ProviderSessionID, Cwd: value.Cwd, Objective: value.Objective, Status: value.Status, TokenBudget: intPtrTo32(value.TokenBudget), LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey, UiEnabled: value.UIEnabled}, nil
+	return &agentrewire.RuntimeGoalRequest{EngineProfile: engine, CliPath: cliPath, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), AgentId: value.AgentID, AgentSyncId: value.AgentSyncID, ProviderSessionId: value.ProviderSessionID, Cwd: value.Cwd, Objective: value.Objective, Status: value.Status, TokenBudget: intPtrTo32(value.TokenBudget), LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey}, nil
 }
 
 func GoalRequestFromProto(value *agentrewire.RuntimeGoalRequest) (wire.GoalParams, error) {
@@ -133,7 +126,7 @@ func GoalRequestFromProto(value *agentrewire.RuntimeGoalRequest) (wire.GoalParam
 		}
 		backend = encoded
 	}
-	return wire.GoalParams{Backend: backend, ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), AgentID: value.GetAgentId(), AgentSyncID: value.GetAgentSyncId(), ProviderSessionID: value.GetProviderSessionId(), Cwd: value.GetCwd(), Objective: value.Objective, Status: value.Status, TokenBudget: int32PtrToInt(value.TokenBudget), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey(), UIEnabled: value.UiEnabled}, nil
+	return wire.GoalParams{Backend: backend, ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), AgentID: value.GetAgentId(), AgentSyncID: value.GetAgentSyncId(), ProviderSessionID: value.GetProviderSessionId(), Cwd: value.GetCwd(), Objective: value.Objective, Status: value.Status, TokenBudget: int32PtrToInt(value.TokenBudget), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey()}, nil
 }
 
 func GoalResponseFromProto(value *agentrewire.RuntimeGoalResponse) *agentruntime.Goal {
@@ -232,36 +225,42 @@ func HistoryMessagesFromProto(values []*agentrewire.HistoryMessage) []wire.Histo
 	return out
 }
 
-// CardAnswerToProto 把对话卡片回话答案翻上线。
-func CardAnswerToProto(value *agentruntime.CardAnswer) *agentrewire.CardAnswer {
-	if value == nil {
+// SurfaceRepliesToProto 把用户消息带的 SurfaceReply 翻上线。
+func SurfaceRepliesToProto(values []agentruntime.SurfaceReply) []*agentrewire.SurfaceReply {
+	if len(values) == 0 {
 		return nil
 	}
-	return &agentrewire.CardAnswer{
-		Digest:     value.Digest,
-		Index:      int32(value.Index),
-		Action:     value.Action,
-		ButtonText: value.ButtonText,
-		ValuesJson: append([]byte(nil), value.ValuesJSON...),
+	out := make([]*agentrewire.SurfaceReply, 0, len(values))
+	for _, value := range values {
+		out = append(out, &agentrewire.SurfaceReply{
+			Message: int32(value.Message),
+			Surface: value.Surface,
+			Index:   int32(value.Index),
+			Digest:  value.Digest,
+			Values:  slices.Clone(value.Values),
+			Text:    value.Text,
+		})
 	}
+	return out
 }
 
-// CardAnswerFromProto 把线上的对话卡片回话答案翻回领域值。
-func CardAnswerFromProto(value *agentrewire.CardAnswer) *agentruntime.CardAnswer {
-	if value == nil {
+// SurfaceRepliesFromProto 把线上的 SurfaceReply 翻回领域值。
+func SurfaceRepliesFromProto(values []*agentrewire.SurfaceReply) []agentruntime.SurfaceReply {
+	if len(values) == 0 {
 		return nil
 	}
-	var values json.RawMessage
-	if len(value.GetValuesJson()) > 0 {
-		values = append(json.RawMessage(nil), value.GetValuesJson()...)
+	out := make([]agentruntime.SurfaceReply, 0, len(values))
+	for _, value := range values {
+		out = append(out, agentruntime.SurfaceReply{
+			Message: int(value.GetMessage()),
+			Surface: value.GetSurface(),
+			Index:   int(value.GetIndex()),
+			Digest:  value.GetDigest(),
+			Values:  slices.Clone(value.GetValues()),
+			Text:    value.GetText(),
+		})
 	}
-	return &agentruntime.CardAnswer{
-		Digest:     value.GetDigest(),
-		Index:      int(value.GetIndex()),
-		Action:     value.GetAction(),
-		ButtonText: value.GetButtonText(),
-		ValuesJSON: values,
-	}
+	return out
 }
 
 // MCPServersFromProto 把线上 MCP server 声明翻回领域值。

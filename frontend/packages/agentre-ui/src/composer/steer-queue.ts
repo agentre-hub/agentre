@@ -10,6 +10,7 @@
  */
 
 import { SLASH_COMPACT } from "../chat-input/slash/registry";
+import type { SurfaceReply } from "../surfaces/history";
 import type { ChatImageAttachment } from "./chat-composer";
 
 /** 送达方式：插入当前轮 / 完成后发送 / 立即。与后端 `agentruntime.DeliveryMode` 同值。 */
@@ -68,6 +69,8 @@ export type QueuedItem = {
    * 点——连点会对同一个句柄发两次撤回，第二次必然被拒。确认或被拒之后清掉。
    */
   withdrawing?: boolean;
+  /** 这条消息回答的是哪一段由界面插件显示的内容。 */
+  surfaceReply?: SurfaceReply;
 };
 
 /** 引擎收下一条消息（或改了它的送达方式）之后的说法；省略的几项保持原样。 */
@@ -100,9 +103,45 @@ export type SteerQueueState = {
    * 清掉它。别的端排的消息也会落进这里，无害——认领只按自己那条本地句柄查。
    */
   consumed: string[];
+  /**
+   * 本轮已经被取走的那几条回答了哪些界面插件的内容。被取走与那条用户消息出现在对话里
+   * 是先后两件事，中间隔着执行端写库；这段时间里那段内容不能重新变得可以回答。
+   */
+  landing: SurfaceReply[];
 };
 
-export const emptySteerQueue: SteerQueueState = { items: [], consumed: [] };
+export const emptySteerQueue: SteerQueueState = {
+  items: [],
+  consumed: [],
+  landing: [],
+};
+
+/**
+ * 还没进入对话的那几条里，回答界面插件的部分。没送达的也算：文字还在横幅上等用户处理，
+ * 这时再发一次就成了两份。应答还没回来的不算：那一刻由发出它的页面自己显示发送中，没送到
+ * 也由它恢复。
+ */
+export function steerSurfaceReplies(
+  queue: SteerQueueState,
+  dropped: readonly QueuedItem[],
+): SurfaceReply[] {
+  return [
+    ...queue.landing,
+    ...[...queue.items.filter((item) => !item.pending), ...dropped].flatMap(
+      (item) => item.surfaceReply ?? [],
+    ),
+  ];
+}
+
+/** 这几条被取走了：它们的答复留到这一轮结束。宿主把已摆成没送达的又收回时也要调。 */
+export function landSteerReplies(
+  state: SteerQueueState,
+  taken: readonly QueuedItem[],
+): SteerQueueState {
+  const replies = taken.flatMap((item) => item.surfaceReply ?? []);
+  if (replies.length === 0) return state;
+  return { ...state, landing: [...state.landing, ...replies] };
+}
 
 /** 记住的已消费句柄条数上限。够覆盖「应答比事件慢」那一瞬，不无界增长。 */
 const CONSUMED_MEMORY = 64;
@@ -120,7 +159,7 @@ function remember(consumed: string[], id: string): string[] {
  */
 export function enqueueSteer(
   state: SteerQueueState,
-  item: Pick<QueuedItem, "id" | "text" | "mode" | "images">,
+  item: Pick<QueuedItem, "id" | "text" | "mode" | "images" | "surfaceReply">,
 ): SteerQueueState {
   return {
     ...state,
@@ -246,12 +285,17 @@ export function consumeSteers(
 ): SteerQueueState {
   let items = state.items;
   let seen = state.consumed;
+  const taken: QueuedItem[] = [];
+  const take = (index: number) => {
+    taken.push(items[index]);
+    items = items.filter((_, i) => i !== index);
+  };
   for (const ref of consumed) {
     const id = ref.queuedId ?? "";
     if (id) {
       const index = items.findIndex((q) => !q.pending && q.id === id);
       if (index >= 0) {
-        items = items.filter((_, i) => i !== index);
+        take(index);
         continue;
       }
       seen = remember(seen, id);
@@ -259,9 +303,9 @@ export function consumeSteers(
     const text = ref.text ?? "";
     if (!text) continue;
     const index = items.findIndex((q) => q.pending && q.text === text);
-    if (index >= 0) items = items.filter((_, i) => i !== index);
+    if (index >= 0) take(index);
   }
-  return { items, consumed: seen };
+  return landSteerReplies({ ...state, items, consumed: seen }, taken);
 }
 
 /** 撤回成功、或这条根本没发出去：按句柄移除。 */
@@ -363,7 +407,10 @@ export function settleSteerTurn(
   if (!ok) return { queue: emptySteerQueue, undelivered: open };
   const items = open.filter(survivesTurn);
   return {
-    queue: items.length === state.items.length ? state : { ...state, items },
+    queue:
+      items.length === state.items.length && state.landing.length === 0
+        ? state
+        : { ...state, items, landing: [] },
     undelivered: open.filter((q) => !survivesTurn(q)),
   };
 }

@@ -208,7 +208,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		}
 		frame.Event = &agentrewire.RuntimeEventNotification_UserMessage{UserMessage: &agentrewire.UserMessage{
 			Text: value.Text, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName,
-			Origin: origin, CardAnswer: CardAnswerToProto(value.CardAnswer), Note: string(value.Note),
+			Origin: origin, SurfaceReplies: SurfaceRepliesToProto(value.SurfaceReplies), Note: string(value.Note),
 		}}
 	case agentruntime.UsageRecorded:
 		t := value.Entry.Tokens
@@ -383,7 +383,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		}
 		return agentruntime.UserMessageEvent{
 			Text: v.GetText(), SourceDevice: devicefp.Initiator(v.GetSourceDevice()), SourceDeviceName: v.GetSourceDeviceName(),
-			Origin: origin, CardAnswer: CardAnswerFromProto(v.GetCardAnswer()), Note: agentruntime.SteerNote(v.GetNote()),
+			Origin: origin, SurfaceReplies: SurfaceRepliesFromProto(v.GetSurfaceReplies()), Note: agentruntime.SteerNote(v.GetNote()),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_UsageRecorded:
 		v := value.UsageRecorded

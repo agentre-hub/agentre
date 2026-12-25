@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,7 +33,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/sqlitesnap"
 	"github.com/agentre-hub/agentre/internal/pkg/usage"
-	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
@@ -45,10 +45,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/internal/service/model_price_svc"
+	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/internal/service/usage_svc"
 	"github.com/agentre-hub/agentre/internal/service/usage_view_svc"
 	"github.com/agentre-hub/agentre/migrations"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/usagekit"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -140,7 +142,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"engine_profiles":     {"type", "name", "llm_provider_key", "model_key", "env_json", "reasoning_effort", "config_json", "is_account_default", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_prefs":        {"device_fingerprint", "labels_json", "sort_order", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_cli_paths":    {"runtime_type", "device_fingerprint", "cli_path", "status", "sync_id", "sync_origin_fingerprint"},
-		"agents":              {"sync_origin_fingerprint", "memory_enabled", "ui_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
+		"agents":              {"sync_origin_fingerprint", "memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
 		"departments":         {"sync_origin_fingerprint", "default_engine_profile_id"},
 		"projects":            {"sync_origin_fingerprint", "default_device_fingerprint"},
 		"project_agents":      {"sync_origin_fingerprint"},
@@ -156,12 +158,14 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"issue_labels":   {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 		"memories":       {"owner_kind", "owner_id", "summary", "prev_summary", "state", "changed_at", "sync_id", "sync_origin_fingerprint"},
 		"plugin_sources": {"name", "url", "ref", "status", "sync_id", "sync_origin_fingerprint"},
-		"plugins":        {"key", "name", "version", "enabled", "source_json", "manifest_json", "config_json", "placement_json", "tool_modes_json", "agent_sync_ids_json", "link_json", "local_only", "local_dir", "status", "sync_id", "sync_origin_fingerprint"},
+		"plugins":        {"key", "name", "version", "enabled", "source_json", "manifest_json", "config_json", "placement_json", "tool_modes_json", "agent_sync_ids_json", "auto_grant", "excluded_agent_sync_ids_json", "link_json", "local_only", "local_dir", "status", "sync_id", "sync_origin_fingerprint"},
 		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_apps":    {"app_id", "name", "kind", "state", "source", "source_json", "dir", "managed", "autostart", "uses_agents", "visitor_aware", "entry", "config_json", "agent_access_json"},
 		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},
 		// 工作根认领集合(spec 2026-11-24「识别信号 · 认领」):重启后仍在。
 		"session_work_roots": {"session_id", "path", "worktree"},
+		// 附带的插件每台设备只预装一次，记录与插件行分开。
+		"plugin_preinstalls": {"plugin_key", "createtime"},
 		// 审阅模块 v2：五张同步表 + 仅本地的附件缓存状态表。
 		"reviews":            {"reviewers_json", "human_verdict", "human_verdict_round", "sync_id", "sync_origin_fingerprint"},
 		"review_activities":  {"note", "attachments_json", "checklist_json", "thread_sync_ids_json", "to_agent_id", "to_agent_sync_id", "sync_id", "sync_origin_fingerprint"},
@@ -1456,7 +1460,6 @@ type freshCEORow struct {
 	SyncOriginFingerprint string `gorm:"column:sync_origin_fingerprint"`
 	SyncDeletedAt         int64  `gorm:"column:sync_deleted_at"`
 	MemoryEnabled         int    `gorm:"column:memory_enabled"`
-	UIEnabled             int    `gorm:"column:ui_enabled"`
 	EngineProfileID       int64  `gorm:"column:engine_profile_id"`
 	ExecConstraintJSON    string `gorm:"column:exec_constraint_json"`
 	SkillGrantsRuntime    string `gorm:"column:skill_grants_runtime"`
@@ -1478,7 +1481,7 @@ func assertFreshInstallCEORow(t *testing.T, gormDB *gorm.DB) {
 		ID: 1, Name: "CEO 助手", Description: "默认入口 · 不可删除", AvatarColor: "agent-1",
 		SystemBadge: "DEFAULT", PromptJSON: "[]", ToolsJSON: `[{"key":"org","enabled":true}]`,
 		Status: 1, Createtime: got.Createtime, Updatetime: got.Createtime,
-		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1, UIEnabled: 1,
+		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1,
 		ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
 	}
 	if got.Createtime < millisecondFloor || got.Updatetime != got.Createtime {
@@ -1866,8 +1869,7 @@ func TestInitRegistersTheAutomationService(t *testing.T) {
 //   - bootstrap 完成五个新仓储注册；
 //   - plugins 活行 key 部分唯一索引：活行重名报错，软删后允许同 key 重装；
 //   - local_only 插件不被 ClaimForAccount 认领，而普通插件正常认领；
-//   - plugin_sources / web_apps / device_apps / app_sessions 读写与幂等约束；
-//   - agents.ui_enabled 存量默认开启，SetUIEnabled 可关闭并持久化。
+//   - plugin_sources / web_apps / device_apps / app_sessions 读写与幂等约束。
 func TestInitRegistersPluginAndAppReposAndExercisesRealSQLite(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
@@ -1963,18 +1965,28 @@ func TestInitRegistersPluginAndAppReposAndExercisesRealSQLite(t *testing.T) {
 	if err != nil || len(sessRows) != 1 {
 		t.Fatalf("ListBySubject() = %+v, %v; want 1 deduplicated row", sessRows, err)
 	}
+}
 
-	// 5. agents.ui_enabled：CEO 种子默认 true，可关闭
-	ceo, err := agent_repo.Agent().FindSystem(ctx)
-	if err != nil || ceo == nil || !ceo.UIEnabled {
-		t.Fatalf("CEO agent = %+v, %v; want UIEnabled=true", ceo, err)
+// TestAgentsTableSchemaMatchesEntityColumns 验证 agents 表的实际列集与当前实体完全一致（不含已删列）。
+func TestAgentsTableSchemaMatchesEntityColumns(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "agents-columns.db")
+	present := realColumns(t, gormDB, "agents")
+	want := []string{
+		"id", "name", "description", "avatar_color", "avatar_icon", "avatar_data_url",
+		"system_badge", "department_id", "parent_agent_id", "sort_order", "prompt_json",
+		"tools_json", "status", "pinned", "createtime", "updatetime",
+		"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at",
+		"memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json",
+		"model_override_source", "model_override_provider_key", "model_override_model_key",
+		"model_override_runtime", "model_override_cli_model", "reasoning_effort_override",
 	}
-	if err := agent_repo.Agent().SetUIEnabled(ctx, ceo.ID, false); err != nil {
-		t.Fatalf("SetUIEnabled(false): %v", err)
+	if len(present) != len(want) {
+		t.Fatalf("agents column count = %d, want %d; got=%v", len(present), len(want), present)
 	}
-	ceoAfter, err := agent_repo.Agent().FindSystem(ctx)
-	if err != nil || ceoAfter == nil || ceoAfter.UIEnabled {
-		t.Fatalf("CEO agent after SetUIEnabled(false) = %+v, %v; want UIEnabled=false", ceoAfter, err)
+	for _, col := range want {
+		if !present[col] {
+			t.Errorf("agents missing expected column %q", col)
+		}
 	}
 }
 
@@ -2034,5 +2046,97 @@ func TestInitWithProgressAttributesAFailedMigrationToTheMigrationStep(t *testing
 	}
 	if last != StepMigrate {
 		t.Fatalf("last reported step = %q, want %q (err = %v)", last, StepMigrate, err)
+	}
+}
+
+// TestPluginBoot_PreinstallsBundledPluginsOncePerDevice 走生产装配：
+//
+//	Given 全新、离线、没有登录的桌面端
+//	When  第一次启动
+//	Then  随程序附带的每个插件都已启用、对新建的 agent 可用，文件齐全，没有运行过 git
+//	When  全部卸载之后重启
+//	Then  不再出现
+func TestPluginBoot_PreinstallsBundledPluginsOncePerDevice(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+	binDir := t.TempDir()
+	gitLog := filepath.Join(binDir, "git.log")
+	script := "#!/bin/sh\necho \"$@\" >> '" + gitLog + "'\nexit 128\n"
+	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := context.Background()
+
+	boot := func() (*plugin_svc.Service, func()) {
+		t.Helper()
+		runtime, err := Init(ctx)
+		if err != nil {
+			t.Fatalf("Init() error = %v", err)
+		}
+		PluginBoot(ctx)
+		svc, ok := plugin_svc.Plugin().(*plugin_svc.Service)
+		if !ok {
+			t.Fatalf("plugin service is %T", plugin_svc.Plugin())
+		}
+		return svc, func() {
+			_ = PluginShutdown(ctx)
+			runtime.Close()
+		}
+	}
+	list := func(svc *plugin_svc.Service) []plugin_svc.PluginView {
+		t.Helper()
+		views, err := svc.ListPlugins(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return views
+	}
+
+	svc, shutdown := boot()
+	want := bundled.Plugins()
+	for deadline := time.Now().Add(20 * time.Second); len(list(svc)) < len(want) && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	views := list(svc)
+	if len(views) != len(want) {
+		t.Fatalf("installed %d plugins, want the %d bundled ones", len(views), len(want))
+	}
+	surfaces, err := svc.ListEffectiveSurfaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range views {
+		if !v.Enabled || !v.AutoGrant || v.LocalOnly || !v.Source.Official {
+			t.Errorf("%s = %+v, want enabled, granted to every agent and official", v.Key, v)
+		}
+		for _, surface := range surfaces {
+			if surface.Key != v.Key {
+				continue
+			}
+			for _, hash := range append(slices.Collect(maps.Values(surface.Assets)), surface.EntryHash) {
+				if _, err := svc.ReadPluginUIFile(ctx, v.Key, hash); err != nil {
+					t.Errorf("%s: read UI file %s: %v", v.Key, hash, err)
+				}
+			}
+		}
+		if err := svc.UninstallPlugin(ctx, v.SyncID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(surfaces) == 0 {
+		t.Error("no bundled plugin shows content")
+	}
+	shutdown()
+
+	svc, shutdown = boot()
+	defer shutdown()
+	time.Sleep(300 * time.Millisecond)
+	if views := list(svc); len(views) != 0 {
+		t.Fatalf("plugins came back after a restart: %+v", views)
+	}
+	if raw, err := os.ReadFile(gitLog); err == nil { //nolint:gosec // G304: 测试自己的临时文件
+		t.Fatalf("git ran on a fresh offline desktop: %s", raw)
 	}
 }

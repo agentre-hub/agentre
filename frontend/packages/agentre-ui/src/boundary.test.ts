@@ -139,6 +139,45 @@ describe("agentre-ui package boundary", () => {
   });
 
   /**
+   * 具体插件的组件库与代码语言属于插件自己的界面与依赖，不属于宿主和共享包。
+   * 共享包一旦声明或导入它，桌面端靠提升/锁文件可能照样能跑，另一侧才炸；
+   * 所以这里直接钉住清单与模块说明符两处。
+   */
+  it("Given the shared package, When its manifest and imports are inspected, Then neither the content library nor its renderer is declared or imported", () => {
+    const forbidden = ["simple-intelligent-ui", "mermaid"];
+    const manifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    ) as Record<string, Record<string, string> | undefined>;
+
+    const declaredIn = [
+      "dependencies",
+      "peerDependencies",
+      "devDependencies",
+      "optionalDependencies",
+    ].flatMap((field) =>
+      Object.entries(manifest[field] ?? {}).flatMap(([name, spec]) =>
+        forbidden.some(
+          (forbiddenName) =>
+            packageNameOf(name) === forbiddenName ||
+            spec.includes(forbiddenName),
+        )
+          ? [`${field}.${name}`]
+          : [],
+      ),
+    );
+
+    const importedIn = collectImportSites().flatMap(
+      ({ file, line, specifier }) =>
+        forbidden.includes(packageNameOf(specifier))
+          ? [`${file}:${line} "${specifier}"`]
+          : [],
+    );
+
+    expect(declaredIn).toEqual([]);
+    expect(importedIn).toEqual([]);
+  });
+
+  /**
    * 这一条替掉了 65e8db67 那句 `existsSync("dist/index.js")`。那句钉错了对象:
    * 同一次提交把 files 从 dist 换成 src、把 exports 指向 ./src/*.ts,消费方拿到的
    * 目录里从此没有 dist,也没有任何解析路径会走到它;工作区里那份 dist 只是某次
@@ -204,8 +243,7 @@ describe("agentre-ui package boundary", () => {
    *     ToastState，`<Toaster/>` 挂在宿主 App.tsx，第二份的 toast 谁也看不见）。
    *   - dep —— 纯渲染/纯函数，多一份只是体积：react-markdown / remark-gfm /
    *     rehype-highlight / lucide-react / @iconify/react（离线 IconifyIcon 对象，
-   *     不碰共享 registry）/ clsx / tailwind-merge / cva / @xterm/* /
-   *     simple-intelligent-ui（纯渲染与纯解析，按精确 npm 版本声明），以及
+   *     不碰共享 registry）/ clsx / tailwind-merge / cva / @xterm/*，以及
    *     @dnd-kit/core + @dnd-kit/sortable（设备排序的 DndContext 与 useSortable 同在包里的
    *     device-sortable-list，宿主从不把自己的 dnd-kit 上下文与它混用；版本范围与两个宿主
    *     自带的那份一致，正常会被去重成一份）。
@@ -214,17 +252,6 @@ describe("agentre-ui package boundary", () => {
    * react-router-dom（跳转是外壳能力，该走 ports 而不是包内 `useNavigate`）。
    * 两者都会被这条守卫拦下——桌面端 hoisting 让它们「碰巧能解析」。
    */
-  it("Given simple-intelligent-ui is a pure rendering npm package, When package.json is inspected, Then it is declared as an exact dependency only", () => {
-    const manifest = JSON.parse(
-      readFileSync(join(packageRoot, "package.json"), "utf8"),
-    ) as Record<string, Record<string, string> | undefined>;
-
-    expect(manifest.dependencies?.["simple-intelligent-ui"]).toBe("0.2.1");
-    expect(
-      manifest.peerDependencies?.["simple-intelligent-ui"],
-    ).toBeUndefined();
-    expect(manifest.devDependencies?.["simple-intelligent-ui"]).toBeUndefined();
-  });
   it("Given the shared package sources, When bare imports are scanned, Then every npm package is declared in package.json", () => {
     const manifest = JSON.parse(
       readFileSync(join(packageRoot, "package.json"), "utf8"),

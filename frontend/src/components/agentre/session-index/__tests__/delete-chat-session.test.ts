@@ -7,12 +7,20 @@ const api = vi.hoisted(() => ({
 vi.mock("../../../../../wailsjs/go/app/App", () => api);
 vi.mock("@/../wailsjs/go/app/App", () => api);
 
+import { desktopSurfaceDrafts } from "@/lib/surface-drafts";
 import { useSessionRootStore } from "@/stores/session-root-store";
 
 import { useWebPreviewStore } from "../../tool-windows/web-preview-store";
 import { deleteChatSession } from "../delete-chat-session";
 
 const CWD = "/work/demo-app";
+
+const SURFACE_ID = {
+  message: 2,
+  surface: "tag:poll",
+  index: 0,
+  digest: "0123456789abcd",
+};
 
 function seed(sessionId: number) {
   useSessionRootStore.getState().applyRoots(sessionId, CWD, [
@@ -27,9 +35,11 @@ function seed(sessionId: number) {
   useWebPreviewStore
     .getState()
     .syncPorts(sessionId, [{ port: 3000, command: "vite" }]);
+  desktopSurfaceDrafts.save(sessionId, SURFACE_ID, { choice: sessionId });
 }
 
 beforeEach(() => {
+  localStorage.clear();
   useSessionRootStore.setState({ bySession: {} });
   useWebPreviewStore.setState({ bySession: {} });
   api.DeleteChatSession.mockReset();
@@ -48,8 +58,10 @@ describe("deleteChatSession", () => {
 
     expect(useSessionRootStore.getState().bySession[7]).toBeUndefined();
     expect(useWebPreviewStore.getState().bySession[7]).toBeUndefined();
+    expect(desktopSurfaceDrafts.load(7, SURFACE_ID)).toBeUndefined();
     expect(useSessionRootStore.getState().bySession[8]).toBeDefined();
     expect(useWebPreviewStore.getState().bySession[8]?.tabs).toHaveLength(1);
+    expect(desktopSurfaceDrafts.load(8, SURFACE_ID)).toEqual({ choice: 8 });
   });
 
   // Given 删除失败, Then 会话还在，它的状态照留。
@@ -61,5 +73,6 @@ describe("deleteChatSession", () => {
 
     expect(useSessionRootStore.getState().bySession[7]).toBeDefined();
     expect(useWebPreviewStore.getState().bySession[7]).toBeDefined();
+    expect(desktopSurfaceDrafts.load(7, SURFACE_ID)).toEqual({ choice: 7 });
   });
 });

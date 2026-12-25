@@ -105,9 +105,9 @@ func (p desktopInboundPlugins) CallTool(ctx context.Context, req *agentrewire.Pl
 	}
 	return nil, rpcerror.ErrMethodNotFound
 }
-func (p desktopInboundPlugins) PageCall(ctx context.Context, req *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error) {
+func (p desktopInboundPlugins) CallOpen(ctx context.Context, req *agentrewire.PluginCallOpenRequest) (*agentrewire.PluginCallOpenResponse, error) {
 	if inner := p.port(); inner != nil {
-		return inner.PageCall(ctx, req)
+		return inner.CallOpen(ctx, req)
 	}
 	return nil, rpcerror.ErrMethodNotFound
 }

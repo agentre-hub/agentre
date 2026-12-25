@@ -58,126 +58,6 @@ func (g *Gate) callFromAgent(ctx context.Context, st *sessionState, syncID, tool
 	return res
 }
 
-// CallFromPage 处理来自前端插件隔离框页面的工具调用：
-// 走与 agent 相同的权限闸门、审批与固定设备路由；只允许调用同一插件，
-// 允许对模型隐藏但对页面可见（app-visible）的工具，拒绝非 app-visible 工具及 agentre_events。
-func (g *Gate) CallFromPage(
-	ctx context.Context,
-	conversationID, pluginSyncID, callID, tool string,
-	args json.RawMessage,
-) (*PageCallResult, error) {
-	start := time.Now()
-	if pluginSyncID == "" || callID == "" || tool == "" {
-		g.logOutcome(ctx, pluginSyncID, "", tool, conversationID, start, outcomeRefused)
-		return pageErrorResult("参数不完整"), nil
-	}
-	if tool == pluginhost.EventToolName {
-		g.logOutcome(ctx, pluginSyncID, "", tool, conversationID, start, outcomeRefused)
-		return pageErrorResult("工具不可由页面调用"), nil
-	}
-
-	st, ok := g.resolveSessionForPage(ctx, conversationID)
-	if !ok {
-		g.logOutcome(ctx, pluginSyncID, "", tool, conversationID, start, outcomeRefused)
-		return pageErrorResult("当前会话不可用"), nil
-	}
-
-	// 页面必须对应本会话已产出或已登记的 callID，且只能调用产出该页面的同一个插件、同一版本。
-	pageRec, hasOwner := st.pageCallOwner(callID)
-	if !hasOwner {
-		if regRec, okReg := g.takeRegisteredPageCall(conversationID, callID); okReg {
-			st.recordPageCall(callID, regRec.pluginSyncID, regRec.pluginVersion)
-			pageRec, hasOwner = regRec, true
-		}
-	}
-	if !hasOwner {
-		g.logOutcome(ctx, pluginSyncID, "", tool, st.convID, start, outcomeRefused)
-		return pageErrorResult("页面来源无效"), nil
-	}
-	if pageRec.pluginSyncID != pluginSyncID {
-		g.logOutcome(ctx, pluginSyncID, "", tool, st.convID, start, outcomeRefused)
-		return pageErrorResult("只能调用同一插件的工具"), nil
-	}
-
-	// 先核对实时授权，再核对插件版本与工具是否对页面可见（app-visible）。
-	grant, allowed, err := g.checkLiveGrant(ctx, st.session.AgentSyncID, pluginSyncID, tool)
-	if err != nil {
-		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcomeError)
-		return nil, err
-	}
-	if !allowed {
-		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcomeDisabled)
-		return pageErrorResult("已停用"), nil
-	}
-	if hasOwner && pageRec.pluginVersion != "" && grant.Version != "" && pageRec.pluginVersion != grant.Version {
-		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcomeRefused)
-		return pageErrorResult("插件已更新，旧页面无法调用工具"), nil
-	}
-
-	visResult, okVis := g.checkPageToolVisibility(ctx, grant, tool)
-	if !okVis {
-		outcome := outcomeRefused
-		if strings.Contains(visResult.text, "不在线") {
-			outcome = outcomeOffline
-		}
-		g.logOutcome(ctx, pluginSyncID, grant.Key, tool, st.convID, start, outcome)
-		return pageErrorResult(visResult.text), nil
-	}
-
-	res, raw := g.executeGatedCall(ctx, st, pluginSyncID, tool, args, false)
-	return &PageCallResult{
-		ResultJSON: raw,
-		IsError:    res.IsError,
-	}, nil
-}
-
-type visCheckFailure struct {
-	text string
-}
-
-func (g *Gate) checkPageToolVisibility(ctx context.Context, grant PluginGrant, tool string) (visCheckFailure, bool) {
-	var tools []pluginhost.Tool
-	if fp, isRemote := grant.RemoteTarget(g.localDeviceFingerprint); isRemote {
-		if fp == "" || g.router == nil {
-			return visCheckFailure{text: (&DeviceOfflineError{Fingerprint: fp}).Error()}, false
-		}
-		remote, err := g.router.Status(ctx, fp, grant.SyncID)
-		if err != nil {
-			if errors.Is(err, ErrDeviceOffline) {
-				return visCheckFailure{text: err.Error()}, false
-			}
-			return visCheckFailure{text: "插件当前不可用"}, false
-		}
-		if !remote.Online {
-			return visCheckFailure{text: (&DeviceOfflineError{Fingerprint: fp, DeviceName: remote.DeviceName}).Error()}, false
-		}
-		if remote.Status.State != pluginhost.StateReady {
-			return visCheckFailure{text: "插件当前不可用"}, false
-		}
-		tools = remote.Status.Tools
-	} else {
-		if g.host == nil {
-			return visCheckFailure{text: "插件当前不可用"}, false
-		}
-		st := g.host.Status(grant.SyncID)
-		if st.State != pluginhost.StateReady {
-			return visCheckFailure{text: "插件当前不可用"}, false
-		}
-		tools = st.Tools
-	}
-
-	for _, tl := range tools {
-		if tl.Name != tool {
-			continue
-		}
-		if tl.AppHidden || tl.Name == pluginhost.EventToolName {
-			return visCheckFailure{text: "工具不可由页面调用"}, false
-		}
-		return visCheckFailure{}, true
-	}
-	return visCheckFailure{text: "工具不存在"}, false
-}
-
 func (g *Gate) resolveSessionForPage(ctx context.Context, conversationID string) (*sessionState, bool) {
 	if conversationID == "" {
 		return nil, false
@@ -477,6 +357,12 @@ func (g *Gate) callReadSkill(ctx context.Context, st *sessionState, rawArgs json
 	if g.host == nil {
 		g.logOutcome(ctx, syncID, args.Plugin, SkillsToolName, st.convID, start, outcomeError)
 		return newTextToolResult("插件宿主未就绪", true), nil
+	}
+	for _, sk := range g.host.Skills(syncID) {
+		if sk.Name == args.Skill && !g.showsWhatSkillTeaches(ctx, st.session, syncID, sk) {
+			g.logOutcome(ctx, syncID, args.Plugin, SkillsToolName, st.convID, start, outcomeRefused)
+			return newTextToolResult("该技能需要界面显示，当前会话不可用", true), nil
+		}
 	}
 
 	text, err := g.host.ReadSkill(syncID, args.Skill, args.Path)

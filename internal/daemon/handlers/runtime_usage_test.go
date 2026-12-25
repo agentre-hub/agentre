@@ -292,10 +292,10 @@ func TestRuntimeUsage_GoalOnTheCLIsOwnLoginIsBooked(t *testing.T) {
 	book := newUsageBook()
 	_, h := usageHandlers(t, rt, book, nil)
 	be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: "codex"}}
-	objective, uiOff := "ship it", false
+	objective := "ship it"
 	_, err := h.SetGoal(pairedConnContext(t), &agentrewire.RuntimeGoalRequest{
 		EngineProfile: engineProfileProto(t, be), ConversationId: convID(307), AgentSyncId: "agent-s",
-		Objective: &objective, UiEnabled: &uiOff,
+		Objective: &objective,
 	})
 	require.NoError(t, err)
 
@@ -304,8 +304,6 @@ func TestRuntimeUsage_GoalOnTheCLIsOwnLoginIsBooked(t *testing.T) {
 	assert.Equal(t, "agent-s", got.AgentSyncID)
 	assert.Equal(t, "codex", got.BackendType)
 	assert.Empty(t, got.ProviderKey)
-	require.Len(t, rt.setGoalCalls, 1)
-	assert.False(t, rt.setGoalCalls[0].req.UIEnabled)
 }
 
 // Given 一轮没有人再看(agentred 收尾时到的自主续轮), When 事件流被抽干, Then 里面的用量照记。

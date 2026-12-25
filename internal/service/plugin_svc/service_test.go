@@ -28,6 +28,19 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
+type directTx struct{}
+
+func (directTx) RunInTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	return fn(ctx)
+}
+
+func newTestPluginSvc(deps plugin_svc.Deps) *plugin_svc.Service {
+	if deps.Tx == nil {
+		deps.Tx = directTx{}
+	}
+	return plugin_svc.New(deps)
+}
+
 type spySyncNotifier struct {
 	created []string
 	updated []string
@@ -132,6 +145,29 @@ func (r *memPluginRepo) Delete(_ context.Context, id int64) error {
 	return nil
 }
 
+func (r *memPluginRepo) UpdateDeviceState(_ context.Context, p *plugin_entity.Plugin) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if row := r.rows[p.SyncID]; row != nil {
+		row.DeviceStateJSON = p.DeviceStateJSON
+	}
+	return nil
+}
+func (r *memPluginRepo) UpdateOutsideAccount(_ context.Context, p *plugin_entity.Plugin) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	row := r.rows[p.SyncID]
+	if row == nil || row.SyncVersion != 0 {
+		return false, nil
+	}
+	if !p.IsActive() {
+		delete(r.rows, p.SyncID)
+		return true, nil
+	}
+	row.LocalOnly, row.DeviceStateJSON = p.LocalOnly, p.DeviceStateJSON
+	return true, nil
+}
+
 type stubRemoteDevices struct {
 	self devicefp.Carrier
 }
@@ -228,7 +264,7 @@ func TestPluginSvc_AddRemoteAndCommand_StoresUserHeadersAndEnvInKeychainOnly(t *
 	syncSpy := &spySyncNotifier{}
 	dataDir := t.TempDir()
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      kc,
 		DataDir:       dataDir,
@@ -303,7 +339,7 @@ func TestPluginSvc_DirectoryLocalOnly_UninstallAndLogoutSecretCleanup(t *testing
 	syncSpy := &spySyncNotifier{}
 	dataDir := t.TempDir()
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      kc,
 		DataDir:       dataDir,
@@ -374,7 +410,7 @@ func TestPluginSvc_GitInstallAndUpdateWithDiffConfirmToken(t *testing.T) {
 	gitDir, commit1 := createGitPluginRepo(t, "git-plug", "1.0.0", []string{"network"})
 	gitURL := "file://" + gitDir
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      kc,
 		Store:         store,
@@ -440,7 +476,7 @@ func TestPluginSvc_PatchPlacementAndSourcesOfficialProtection(t *testing.T) {
 	repo := newMemPluginRepo()
 	dataDir := t.TempDir()
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Sources:       sourceRepo,
 		Keychain:      keychain.NewMemory(),
@@ -487,7 +523,7 @@ func TestPluginSvc_PatchPlacementAndSourcesOfficialProtection(t *testing.T) {
 func TestPluginSvc_BootStartDoesNotBlock(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		DataDir:       t.TempDir(),
@@ -525,7 +561,7 @@ func TestPluginSvc_SyncDeleteCleansOrphanedSecretsAndMarketCatalogInstall(t *tes
 	runGit(t, marketDir, "commit", "-m", "init market")
 
 	store := pluginstore.New(filepath.Join(dataDir, "plugins", "store"), pluginstore.WithAllowFileGit(true))
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:           repo,
 		Keychain:          kc,
 		Store:             store,

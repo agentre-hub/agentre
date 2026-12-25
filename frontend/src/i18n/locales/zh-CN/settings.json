@@ -105,10 +105,10 @@
         "uninstalling": "卸载中…"
       },
       "confirmUninstall": {
-        "description": "卸载后，Agent 将不再主动画界面、做应用和使用 agrctl。你可以随时在这里重新安装。",
+        "description": "卸载后，Agent 将不再主动做应用和使用 agrctl。你可以随时在这里重新安装。",
         "title": "卸载 Agentre 技能包？"
       },
-      "description": "把画界面、做应用与 agrctl 三个内置技能打包交付给 Agent，默认对所有 Agentre 会话启用。",
+      "description": "把做应用与 agrctl 两个内置技能打包交付给 Agent，默认对所有 Agentre 会话启用。",
       "hosts": {
         "description": "下列 CLI 下次启动时会读取通用技能目录。",
         "title": "哪些 CLI 会读取"

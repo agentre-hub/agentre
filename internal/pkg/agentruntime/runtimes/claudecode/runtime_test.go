@@ -456,6 +456,7 @@ func TestClaudeCodeCapabilities(t *testing.T) {
 		So(caps.Has(capability.CapReasoningEffort), ShouldBeTrue)
 		// CapMemory=true:CLI 能在会话里跑 agrctl 的记忆命令,会话带完整记忆段落。
 		So(caps.Has(capability.CapMemory), ShouldBeTrue)
+		So(caps.PluginSkillsRoute(), ShouldEqual, capability.PluginSkillsRouteSystemPrompt)
 		_, ok := agentruntime.Runtime(r).(agentruntime.AutonomousTurnSource)
 		So(ok, ShouldBeTrue)
 	})

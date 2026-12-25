@@ -21,6 +21,7 @@ import {
   extractErrorInfo,
   type ResolvePluginErrorInput,
 } from "./error-text";
+import { PluginAccountStatus } from "./plugin-account-status";
 import { PluginBindDialog } from "./plugin-bind-dialog";
 import { PluginGrantsTab } from "./plugin-grants-tab";
 import { PluginIcon } from "./plugin-icon";
@@ -32,7 +33,10 @@ import { PluginToolsTab } from "./plugin-tools-tab";
 import { UninstallPluginDialog } from "./uninstall-plugin-dialog";
 import { UpdatePluginDiffDialog } from "./update-plugin-diff-dialog";
 import {
+  hasPluginGrantsTab,
   hasPluginLinkTab,
+  hasPluginToolsTab,
+  isUIOnlyPlugin,
   lacksAgentAccess,
   type PluginAgentOption,
   type PluginDeviceOption,
@@ -51,6 +55,8 @@ export interface PluginDetailProps {
   onPluginChanged: (updated: PluginView, announcement?: string) => void;
   onReload: () => void;
   onUninstalled: () => void;
+  /** 重试加入账号有了结果；`updated.syncId` 可能与现在的不同。 */
+  onAccountRetried: (updated: PluginView) => void;
 }
 
 /**
@@ -65,10 +71,15 @@ export function PluginDetail({
   onPluginChanged,
   onReload,
   onUninstalled,
+  onAccountRetried,
 }: PluginDetailProps) {
   const { t } = useUiTranslation();
   const headerSlot = usePageHeaderSlot();
+  const uiOnly = isUIOnlyPlugin(plugin);
   const showLinkTab = hasPluginLinkTab(plugin);
+  const showToolsTab = hasPluginToolsTab(plugin);
+  const showGrantsTab = hasPluginGrantsTab(plugin);
+  const showTabBar = showLinkTab || showToolsTab || showGrantsTab;
   const noAccess = lacksAgentAccess(plugin, agents);
   const [tab, setTab] = React.useState<DetailTab>("setup");
   const tabListRef = React.useRef<HTMLDivElement>(null);
@@ -89,14 +100,18 @@ export function PluginDetail({
   const [updateOpen, setUpdateOpen] = React.useState(false);
   const [uninstallOpen, setUninstallOpen] = React.useState(false);
 
-  // 切换插件时回到「设置」，保证装好之后打开即停留在「设置」，也不会停留在不存在的「通知与回复」。
+  // 切换插件时回到「设置」，保证装好之后打开即停留在「设置」，也不会停留在不存在的页签。
   React.useEffect(() => {
     setTab("setup");
     setHeaderError(null);
   }, [plugin.syncId]);
 
   const effectiveTab: DetailTab =
-    tab === "link" && !showLinkTab ? "setup" : tab;
+    (tab === "link" && !showLinkTab) ||
+    (tab === "tools" && !showToolsTab) ||
+    (tab === "grants" && !showGrantsTab)
+      ? "setup"
+      : tab;
 
   const openGrants = () => {
     setTab("grants");
@@ -144,7 +159,7 @@ export function PluginDetail({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {firstOnlineDevice ? (
+        {!uiOnly && firstOnlineDevice ? (
           <DropdownMenuItem
             onSelect={() =>
               setLogDevice({
@@ -250,6 +265,13 @@ export function PluginDetail({
           </div>
         </div>
 
+        <PluginAccountStatus
+          key={plugin.syncId}
+          plugin={plugin}
+          port={port}
+          onRetried={onAccountRetried}
+        />
+
         {headerError ? (
           <div
             role="alert"
@@ -259,47 +281,53 @@ export function PluginDetail({
           </div>
         ) : null}
 
-        <SegmentedControl
-          ref={tabListRef}
-          value={effectiveTab}
-          onValueChange={(next) => setTab(next as DetailTab)}
-          aria-label={t("plugins.detailTabsLabel")}
-        >
-          <SegmentedControlItem
-            value="setup"
-            aria-controls="plugin-panel-setup"
+        {showTabBar ? (
+          <SegmentedControl
+            ref={tabListRef}
+            value={effectiveTab}
+            onValueChange={(next) => setTab(next as DetailTab)}
+            aria-label={t("plugins.detailTabsLabel")}
           >
-            {t("plugins.tabs.setup")}
-          </SegmentedControlItem>
-          {showLinkTab ? (
             <SegmentedControlItem
-              value="link"
-              aria-controls="plugin-panel-link"
+              value="setup"
+              aria-controls="plugin-panel-setup"
             >
-              {t("plugins.tabs.link")}
+              {t("plugins.tabs.setup")}
             </SegmentedControlItem>
-          ) : null}
-          <SegmentedControlItem
-            value="tools"
-            aria-controls="plugin-panel-tools"
-          >
-            {t("plugins.tabs.tools")}
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            value="grants"
-            aria-controls="plugin-panel-grants"
-          >
-            {t("plugins.tabs.grants")}
-            {noAccess ? (
-              <span
-                role="img"
-                aria-label={t("plugins.grants.nobody")}
-                title={t("plugins.grants.nobody")}
-                className="size-1.5 shrink-0 rounded-full bg-status-waiting"
-              />
+            {showLinkTab ? (
+              <SegmentedControlItem
+                value="link"
+                aria-controls="plugin-panel-link"
+              >
+                {t("plugins.tabs.link")}
+              </SegmentedControlItem>
             ) : null}
-          </SegmentedControlItem>
-        </SegmentedControl>
+            {showToolsTab ? (
+              <SegmentedControlItem
+                value="tools"
+                aria-controls="plugin-panel-tools"
+              >
+                {t("plugins.tabs.tools")}
+              </SegmentedControlItem>
+            ) : null}
+            {showGrantsTab ? (
+              <SegmentedControlItem
+                value="grants"
+                aria-controls="plugin-panel-grants"
+              >
+                {t("plugins.tabs.grants")}
+                {noAccess ? (
+                  <span
+                    role="img"
+                    aria-label={t("plugins.grants.nobody")}
+                    title={t("plugins.grants.nobody")}
+                    className="size-1.5 shrink-0 rounded-full bg-status-waiting"
+                  />
+                ) : null}
+              </SegmentedControlItem>
+            ) : null}
+          </SegmentedControl>
+        ) : null}
 
         <div
           id={`plugin-panel-${effectiveTab}`}

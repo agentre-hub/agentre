@@ -110,15 +110,16 @@ export interface ReviewDetailPageProps {
 
 type DetailTab = "overview" | "files";
 
-/** 图片与 diff 后到会把目标顶走：定位后继续跟到高度稳定，用户一动手就放开。 */
+/** 图片与 diff 后到会把目标顶走：定位后继续跟到高度稳定，用户一动手就放开。返回的函数让它停下。 */
 function scrollUntilSettled(
   find: () => Element | null,
   block: ScrollLogicalPosition,
-) {
+): () => void {
   const until = Date.now() + 4000;
   let calm = 0;
   let last = Number.NaN;
   let stop = false;
+  let timer = 0;
   const cancel = () => {
     stop = true;
   };
@@ -134,17 +135,23 @@ function scrollUntilSettled(
       last = el.getBoundingClientRect().top;
     }
     if (!stop && calm < 8 && Date.now() < until) {
-      window.setTimeout(tick, 100);
+      timer = window.setTimeout(tick, 100);
     } else {
-      events.forEach((e) => window.removeEventListener(e, cancel, true));
+      release();
     }
   };
-  window.setTimeout(() => {
+  const release = () =>
+    events.forEach((e) => window.removeEventListener(e, cancel, true));
+  timer = window.setTimeout(() => {
     events.forEach((e) =>
       window.addEventListener(e, cancel, { capture: true, passive: true }),
     );
     tick();
   }, 30);
+  return () => {
+    window.clearTimeout(timer);
+    release();
+  };
 }
 
 export function ReviewDetailPage({
@@ -197,6 +204,10 @@ export function ReviewDetailPage({
   const variant = narrow ? "bottom" : "popover";
   const drafts = useReviewInputDrafts(ports, id);
   const ui = useThreadUi(id, drafts);
+
+  // 换一次跳转或离开页面，上一次还没找到目标的就停下。
+  const stopJump = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => stopJump.current?.(), [id]);
 
   React.useEffect(() => {
     setRangeKey("all");
@@ -382,6 +393,11 @@ export function ReviewDetailPage({
     (c) => !c.resolved && !c.draft,
   ).length;
 
+  const jump = (find: () => Element | null, block: ScrollLogicalPosition) => {
+    stopJump.current?.();
+    stopJump.current = scrollUntilSettled(find, block);
+  };
+
   const jumpToThread = (threadId: string) => {
     setRangeKey("all");
     setTab("files");
@@ -390,7 +406,7 @@ export function ReviewDetailPage({
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(threadId)
         : threadId;
-    scrollUntilSettled(
+    jump(
       () =>
         document.querySelector(
           `[data-testid="review-files"] [data-testid="review-thread"][data-thread-id="${escaped}"], [data-testid="review-host-unavailable"] [data-thread-id="${escaped}"]`,
@@ -402,7 +418,7 @@ export function ReviewDetailPage({
   const openFile = (name: string) => {
     setRangeKey("all");
     setTab("files");
-    scrollUntilSettled(
+    jump(
       () =>
         [
           ...document.querySelectorAll<HTMLElement>(
@@ -427,7 +443,7 @@ export function ReviewDetailPage({
       itemId && typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(itemId)
         : itemId;
-    scrollUntilSettled(
+    jump(
       () =>
         document.querySelector(
           escaped
@@ -446,11 +462,7 @@ export function ReviewDetailPage({
 
   const showWork = () => {
     setTab("overview");
-    window.setTimeout(() => {
-      document
-        .querySelector('[data-testid="agent-work"]')
-        ?.scrollIntoView({ block: "center" });
-    }, 50);
+    jump(() => document.querySelector('[data-testid="agent-work"]'), "center");
   };
 
   const filesRes = filesData.data;

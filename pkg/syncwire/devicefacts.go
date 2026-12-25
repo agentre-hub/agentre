@@ -200,6 +200,8 @@ type DevicePluginTool struct {
 	Description string `json:"description,omitempty"`
 	ReadOnly    bool   `json:"read_only,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
+	// HoldOpen 说明调用会保持打开，直到一方结束。
+	HoldOpen bool `json:"hold_open,omitempty"`
 }
 
 // DeviceApp 是一个应用在某台设备上的运行状态与授权情况。

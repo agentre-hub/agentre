@@ -65,17 +65,17 @@ func TestNextTurnSteers_Withdraw(t *testing.T) {
 	assert.False(t, q.HandedOff(1), "没取到东西就没有下一轮要等")
 }
 
-// 图片与卡片答案跟着消息一起留在队里，轮末原样交回。
+// 图片与界面答复跟着消息一起留在队里，轮末原样交回。
 func TestNextTurnSteers_KeepsTheWholeMessage(t *testing.T) {
 	q := agentruntime.NewNextTurnSteers(engine_profile_entity.TypeACP)
 	img := blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1}}}
-	answer := &agentruntime.CardAnswer{Digest: "d"}
-	q.Hold(1, agentruntime.SteerRequest{QueuedID: "a", Blocks: []blocks.ContentBlock{img}, CardAnswer: answer})
+	replies := []agentruntime.SurfaceReply{{Digest: "d"}}
+	q.Hold(1, agentruntime.SteerRequest{QueuedID: "a", Blocks: []blocks.ContentBlock{img}, SurfaceReplies: replies})
 
 	got := q.Take(1)
 	require.Len(t, got, 1)
 	assert.Equal(t, []blocks.ContentBlock{img}, got[0].Blocks)
-	assert.Same(t, answer, got[0].CardAnswer)
+	assert.Equal(t, replies, got[0].SurfaceReplies)
 }
 
 // 「立即」的自己先走：用户要「完成后发送」的那些等它那一轮结束，也不会被它带进同一轮。

@@ -116,7 +116,6 @@ type Profile struct {
 type Member struct {
 	Name                string
 	EngineProfileSyncID string
-	UIEnabled           bool
 	Override            syncwire.MemberOverride
 }
 
@@ -244,7 +243,6 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 			members[key] = Member{
 				Name:                strings.TrimSpace(member.Name),
 				EngineProfileSyncID: strings.TrimSpace(member.EngineProfileSyncID),
-				UIEnabled:           member.UIEnabled,
 				Override:            cloneMemberOverride(member.MemberOverride),
 			}
 		}
@@ -465,6 +463,7 @@ func cloneSnapshotPlugin(in syncwire.SnapshotPlugin) syncwire.SnapshotPlugin {
 	out.Config = maps.Clone(in.Config)
 	out.ToolModes = maps.Clone(in.ToolModes)
 	out.AgentSyncIDs = slices.Clone(in.AgentSyncIDs)
+	out.ExcludedAgentSyncIDs = slices.Clone(in.ExcludedAgentSyncIDs)
 	out.Manifest = clonePluginManifest(in.Manifest)
 	if in.Link != nil {
 		link := *in.Link
@@ -504,6 +503,7 @@ func clonePluginManifest(in syncwire.PluginManifest) syncwire.PluginManifest {
 	out.Permissions = slices.Clone(in.Permissions)
 	out.Categories = slices.Clone(in.Categories)
 	out.Skills = slices.Clone(in.Skills)
+	out.UI = in.UI.Clone()
 	return out
 }
 

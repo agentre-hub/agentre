@@ -219,31 +219,6 @@ func (c *Client) CallTool(ctx context.Context, req ToolCallRequest) (*ToolCallRe
 	}, nil
 }
 
-func (c *Client) PageCall(ctx context.Context, req PageCallRequest) (*ToolCallResult, error) {
-	if err := c.requireConn(); err != nil {
-		return nil, err
-	}
-	if len(req.Arguments) > MaxWireJSONBytes {
-		return nil, ErrPayloadTooLarge
-	}
-	// 页面调用还要等人审批，审批没有时限；断连仍由传输层收口。
-	ctx = protorpc.WithoutCallTimeout(ctx)
-	resp, err := wirecall.PluginPageCall(ctx, c.conn, &agentrewire.PluginPageCallRequest{
-		ConversationId: req.ConversationID,
-		PluginSyncId:   req.PluginSyncID,
-		CallId:         req.CallID,
-		Tool:           req.Tool,
-		ArgumentsJson:  slices.Clone(req.Arguments),
-	})
-	if err != nil {
-		return nil, FromRPCError(err)
-	}
-	return &ToolCallResult{
-		ResultJSON: slices.Clone(resp.ResultJson),
-		IsError:    resp.IsError,
-	}, nil
-}
-
 func (c *Client) Catalog(ctx context.Context, ref pluginstore.SourceRef, refresh bool) (CatalogResult, error) {
 	if err := c.requireConn(); err != nil {
 		return CatalogResult{}, err
@@ -400,6 +375,7 @@ func (c *Client) AppSessions(ctx context.Context, appID string) ([]AppStartedSes
 // DeviceClient 基于 Dialer 按设备指纹借用连接、发起调用并在返回时自动归还租约。
 type DeviceClient struct {
 	dialer Dialer
+	calls  callClients
 }
 
 // NewDeviceClient 构造按设备指纹发起调用的客户端。
@@ -518,19 +494,6 @@ func (d *DeviceClient) CallTool(ctx context.Context, deviceFingerprint string, r
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.CallTool(ctx, req)
-		return callErr
-	})
-	return out, err
-}
-
-func (d *DeviceClient) PageCall(ctx context.Context, deviceFingerprint string, req PageCallRequest) (*ToolCallResult, error) {
-	if len(req.Arguments) > MaxWireJSONBytes {
-		return nil, ErrPayloadTooLarge
-	}
-	var out *ToolCallResult
-	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
-		var callErr error
-		out, callErr = c.PageCall(ctx, req)
 		return callErr
 	})
 	return out, err

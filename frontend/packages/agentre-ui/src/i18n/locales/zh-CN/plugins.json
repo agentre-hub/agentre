@@ -53,6 +53,7 @@
       "subprocess": "启动本机程序"
     },
     "setup": {
+      "uiHeading": "界面",
       "placementHeading": "运行位置",
       "followSession": "跟随会话所在设备",
       "pinToDevice": "固定在一台设备",
@@ -102,6 +103,8 @@
     },
     "grants": {
       "heading": "哪些 Agent 可以用",
+      "autoGrant": "新建的 agent 自动可用",
+      "autoGrantDescription": "切换不影响现有 agent",
       "nobody": "还没有 Agent 能用",
       "empty": "还没有可授权的 Agent。",
       "unsupportedBackend": "这个后端不支持插件"
@@ -117,8 +120,10 @@
     "announcements": {
       "enabled": "已启用 {{name}}",
       "disabled": "已停用 {{name}}",
+      "shownHere": "相应内容已改由 {{name}} 显示",
       "installed": "已安装 {{name}}",
       "uninstalled": "已卸载 {{name}}",
+      "joinedAccount": "{{name}} 已加入账号",
       "updated": "{{name}} 已更新到 v{{version}}",
       "placementUpdated": "已更新运行位置",
       "configSaved": "配置已保存",
@@ -126,7 +131,39 @@
       "toolModesUpdated": "工具权限已更新",
       "grantsUpdated": "Agent 授权已更新"
     },
+    "ui": {
+      "claimTag": "显示正文里的 {{name}}",
+      "claimFence": "显示 {{name}} 代码块",
+      "shownByOther": "现由「{{name}}」显示",
+      "shownByLocal": "现由「{{name}}」显示（仅此设备）",
+      "showHere": "改由本插件显示",
+      "unsupportedPlacement": "{{placement}}（当前版本不支持）",
+      "sendsMessage": "你点按钮时，直接替你发出消息",
+      "callsTools": "你点按钮时，直接运行它自己的工具",
+      "showsRemoteImages": "显示任意网站的图片，图片地址可能带上这段内容",
+      "accessesDomains": "访问 {{domains}}",
+      "needsUpgrade": "需要升级 Agentre 后才能显示此插件的界面。",
+      "needsUpgradeShort": "需要升级"
+    },
+    "deviceOnly": {
+      "sourceRefused": "没有加入账号：账号服务器只能读取公网上的 HTTPS 地址。",
+      "sourceUnavailable": "没有加入账号：账号服务器读取不到它的来源，来源可能在内网或需要登录。",
+      "sourceTooLarge": "没有加入账号：来源里的文件超过体积上限。",
+      "contentChanged": "没有加入账号：来源里的内容与这台设备上安装的不同。",
+      "manifestInvalid": "没有加入账号：账号服务器认为它的插件清单无效。",
+      "storageFull": "没有加入账号：账号里存放界面文件的空间已满。",
+      "other": "没有加入账号：账号服务器没有接受它。"
+    },
+    "takeover": {
+      "title": "这些内容会改由本插件显示",
+      "item": "{{claims}}：现在由「{{name}}」显示",
+      "description": "原来的插件不会停用；停用或卸载本插件后，恢复由原来的插件显示。",
+      "localDescription": "只在这台设备上改变。原来的插件不会停用；停用或卸载本插件后，恢复由原来的插件显示。"
+    },
     "confirm": {
+      "uiTitle": "装好后它能",
+      "uiTag": "在对话里显示 {{name}} 内容，能看到这段内容",
+      "uiFence": "在对话里显示 {{name}} 代码块，能看到这段内容",
       "publisher": "发布者",
       "version": "版本",
       "runs": "会运行",
@@ -184,7 +221,9 @@
         "command": "命令",
         "url": "远程地址",
         "callback": "回调",
-        "domain": "域名"
+        "domain": "域名",
+        "claim": "接管内容",
+        "action": "界面动作"
       },
       "action": {
         "added": "新增",
@@ -212,7 +251,10 @@
     "uninstall": {
       "title": "卸载「{{name}}」？",
       "description": "卸载后会删除插件定义，并清除所有设备上保存的文件与密钥。",
-      "localOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。"
+      "localOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。",
+      "uiOnlyDescription": "已有对话里由它显示的内容会变成原文。可以随时装回。",
+      "uiDescription": "卸载后会删除插件定义，并清除所有设备上保存的文件与密钥。已有对话里由它显示的内容会变成原文，可以随时装回。",
+      "uiLocalOnlyDescription": "卸载后会移除此设备上的插件登记与保存的密钥，不会删除你的原始目录。已有对话里由它显示的内容会变成原文，可以随时重新安装。"
     },
     "error": {
       "needsConfig": "缺少必填配置项。",
@@ -231,6 +273,15 @@
       "sourceDirNotFound": "找不到这个目录，请检查路径。",
       "sourceManifestMissing": "这个目录里没有 plugin.json，它不是插件目录。",
       "sourceInvalid": "仓库地址或子目录不对，请检查后重试。",
+      "accountServerUnreachable": "连不上账号服务器，什么都没有改动。请等网络恢复后再试。",
+      "accountVersionMismatch": "桌面端与账号服务器的版本不匹配，什么都没有改动。请先更新版本较旧的一方。",
+      "accountChanged": "登录的账号在操作过程中变了，请核对当前账号后重试。",
+      "accountRefused": "账号服务器没有接受这次操作，什么都没有改动。请稍后再试。",
+      "sourceRefused": "账号服务器只能读取公网上不含账号信息的 HTTPS 地址，什么都没有改动。内网里的内容可以在桌面端从本地目录安装。",
+      "sourceUnavailable": "账号服务器读取不到这个来源，它可能在内网、需要登录，或没有这个版本。什么都没有改动，可以在桌面端改从本地目录安装。",
+      "sourceTooLarge": "来源里的文件超过体积上限，什么都没有改动。",
+      "previewStale": "内容与刚才显示的不同，什么都没有改动。请刷新后重新确认。",
+      "storageFull": "账号里存放界面文件的空间已满，请卸载不再使用的内容后重试。",
       "pathTraversal": "插件包含越界路径或指向目录外的符号链接，已拒绝安装。",
       "checksumMismatch": "文件校验值不匹配，已拒绝安装，请检查来源后重试。",
       "duplicateKey": "同一账号内已存在同标识的插件，请先卸载已有的插件后再安装。",

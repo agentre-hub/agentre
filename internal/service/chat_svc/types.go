@@ -630,8 +630,8 @@ type ChatMessage struct {
 	SourceDeviceName string `json:"sourceDeviceName,omitempty"`
 	// Note 注明这条用户消息是在什么情况下写进对话的,见 agentruntime.SteerNote;空 = 正常送达。
 	Note agentruntime.SteerNote `json:"note,omitempty"`
-	// CardAnswer 仅用户消息由对话卡片按钮回话时填充，供前端判定对应卡片已定格。
-	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	// SurfaceReplies 说明这条用户消息回答的是哪几段由界面插件显示的内容，前端据它判定定格。
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 	// BlocksLoaded 说明 Blocks 是不是这条消息的**全部**正文。
 	//
 	// 读路径是「元数据全量 + 块按需取」(决策 6):LoadSession 只给最近一个窗口的完整
@@ -1093,11 +1093,11 @@ type SendRequest struct {
 	CLIModelMode string `json:"cliModelMode"`
 	CLIModel     string `json:"cliModel"`
 
-	SessionID  int64                    `json:"sessionId"` // 0 = 新建
-	AgentID    int64                    `json:"agentId"`
-	Text       string                   `json:"text"`
-	Images     []SendImage              `json:"images,omitempty"`
-	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	SessionID      int64                       `json:"sessionId"` // 0 = 新建
+	AgentID        int64                       `json:"agentId"`
+	Text           string                      `json:"text"`
+	Images         []SendImage                 `json:"images,omitempty"`
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 	// Origin 标记本轮由哪个应用或插件回调发起；不进 Wails JSON，防止本地调用方伪造来源。
 	Origin *agentruntime.TurnOrigin `json:"-"`
 	// EventOrigin 携带插件同步标识与外部用户 ID，供事件发布器推导 owned / startedBy；不进 Wails JSON。
@@ -1405,8 +1405,8 @@ type EnqueueRequest struct {
 	// Mode 是用户选的送达方式；空 = 引擎的默认方式。
 	Mode agentruntime.DeliveryMode `json:"mode,omitempty"`
 	// Images 与 SendRequest.Images 同形同限制，可以只有图片没有文字。
-	Images     []SendImage              `json:"images,omitempty"`
-	CardAnswer *agentruntime.CardAnswer `json:"cardAnswer,omitempty"`
+	Images         []SendImage                 `json:"images,omitempty"`
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 	// Origin / EventOrigin 标记插话来自哪个应用或插件（不进 Wails JSON，由控制网关填入）。
 	Origin      *agentruntime.TurnOrigin `json:"-"`
 	EventOrigin *pluginevents.Origin     `json:"-"`

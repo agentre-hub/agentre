@@ -100,9 +100,7 @@ describe("CtlSkillPanel", () => {
     await user.click(uninstallButton);
 
     expect(
-      await screen.findByText(
-        /no longer draw interfaces, make apps, or use agrctl/i,
-      ),
+      await screen.findByText(/no longer make apps or use agrctl/i),
     ).toBeInTheDocument();
     expect(app.UninstallCtlSkill).not.toHaveBeenCalled();
 

@@ -3,13 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import {
   OrgToolList,
-  Switch,
   Textarea,
   resolveOrgReportTo as resolveReportTo,
   type OrgPlacement,
 } from "@agentre-hub/agentre-ui";
 
-import { SetAgentUIEnabled } from "../../../../wailsjs/go/app/App";
 import {
   agent_svc,
   department_svc,
@@ -45,7 +43,6 @@ type Props = {
   onDelete: (req: agent_svc.DeleteAgentRequest) => Promise<unknown>;
   onUploadAvatar: (req: agent_svc.UploadAvatarRequest) => Promise<unknown>;
   onDeleteAvatar: (req: agent_svc.DeleteAvatarRequest) => Promise<unknown>;
-  onSetUIEnabled?: (req: { id: number; enabled: boolean }) => Promise<unknown>;
   onClose: () => void;
 };
 
@@ -116,42 +113,6 @@ export function OrgDetailAgent(props: Props) {
   const { caps } = useBackendCapabilities(
     props.agent.effectiveEngine?.runtimeType,
   );
-
-  const [uiEnabledOverride, setUiEnabledOverride] = React.useState<
-    boolean | null
-  >(null);
-  const [uiToggleBusy, setUiToggleBusy] = React.useState(false);
-
-  // 成员行上最新值同步回落，切成员时重置覆盖。
-  React.useEffect(() => {
-    setUiEnabledOverride(null);
-  }, [props.agent.id, props.agent.uiEnabled]);
-
-  const effectiveUiEnabled = uiEnabledOverride ?? props.agent.uiEnabled ?? true;
-
-  const handleToggleUIEnabled = async (next: boolean) => {
-    if (uiToggleBusy) return;
-    const prev = effectiveUiEnabled;
-    setUiEnabledOverride(next);
-    setUiToggleBusy(true);
-    try {
-      const res = await wrap(() =>
-        props.onSetUIEnabled
-          ? props.onSetUIEnabled({ id: props.agent.id, enabled: next })
-          : SetAgentUIEnabled(
-              agent_svc.SetUIEnabledRequest.createFrom({
-                id: props.agent.id,
-                enabled: next,
-              }),
-            ),
-      );
-      if (res === null) {
-        setUiEnabledOverride(prev);
-      }
-    } finally {
-      setUiToggleBusy(false);
-    }
-  };
 
   const handleUploadFile = async (file: File) => {
     const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -303,32 +264,6 @@ export function OrgDetailAgent(props: Props) {
                 onToggleGrant={toggleToolGrant}
               />
             )}
-
-            <div
-              data-slot="agent-section-ui-cards"
-              className="flex items-start justify-between gap-3 rounded-lg bg-field-fill px-3 py-2.5"
-            >
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <label
-                  htmlFor={`agent-ui-enabled-${props.agent.id}`}
-                  className="block cursor-pointer text-xs font-medium text-foreground"
-                >
-                  {t("org.agent.uiCards.label")}
-                </label>
-                <p className="text-2xs text-muted-foreground">
-                  {t("org.agent.uiCards.description")}
-                </p>
-              </div>
-              <Switch
-                id={`agent-ui-enabled-${props.agent.id}`}
-                aria-label={t("org.agent.uiCards.label")}
-                checked={effectiveUiEnabled}
-                disabled={uiToggleBusy}
-                onCheckedChange={(checked) =>
-                  void handleToggleUIEnabled(checked)
-                }
-              />
-            </div>
           </section>
 
           <OrgDetailAgentExecution

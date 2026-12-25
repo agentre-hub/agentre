@@ -5,6 +5,3 @@ packages:
 allowBuilds:
   '@bufbuild/buf': true
   esbuild: true
-
-minimumReleaseAgeExclude:
-  - simple-intelligent-ui@0.2.1

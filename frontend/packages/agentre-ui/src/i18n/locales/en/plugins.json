@@ -53,6 +53,7 @@
       "subprocess": "Run local programs"
     },
     "setup": {
+      "uiHeading": "Interface",
       "placementHeading": "Placement",
       "followSession": "Follow session",
       "pinToDevice": "Pin to device",
@@ -102,6 +103,8 @@
     },
     "grants": {
       "heading": "Agents with access",
+      "autoGrant": "New agents can use it automatically",
+      "autoGrantDescription": "Switching does not affect existing agents",
       "nobody": "No agent can use it yet",
       "empty": "No agents available.",
       "unsupportedBackend": "This backend does not support plugins"
@@ -117,8 +120,10 @@
     "announcements": {
       "enabled": "{{name}} enabled",
       "disabled": "{{name}} disabled",
+      "shownHere": "{{name}} now displays this content",
       "installed": "{{name}} installed",
       "uninstalled": "{{name}} uninstalled",
+      "joinedAccount": "{{name}} is now in your account",
       "updated": "{{name}} updated to v{{version}}",
       "placementUpdated": "Placement updated",
       "configSaved": "Configuration saved",
@@ -126,7 +131,39 @@
       "toolModesUpdated": "Tool permissions updated",
       "grantsUpdated": "Agent access updated"
     },
+    "ui": {
+      "claimTag": "Renders {{name}} in replies",
+      "claimFence": "Renders {{name}} code blocks",
+      "shownByOther": "Currently displayed by \"{{name}}\"",
+      "shownByLocal": "Currently displayed by \"{{name}}\" (this device only)",
+      "showHere": "Display with this plugin",
+      "unsupportedPlacement": "{{placement}} (not supported in this version)",
+      "sendsMessage": "Sends messages directly when you click its buttons",
+      "callsTools": "Runs its own tools directly when you click a button",
+      "showsRemoteImages": "Shows images from any site; an image address can carry this content",
+      "accessesDomains": "Accesses {{domains}}",
+      "needsUpgrade": "Agentre needs to be upgraded to display this plugin's interface.",
+      "needsUpgradeShort": "Upgrade needed"
+    },
+    "deviceOnly": {
+      "sourceRefused": "Not in your account: the account server only reads public HTTPS addresses.",
+      "sourceUnavailable": "Not in your account: the account server can't read its source, which may be on a private network or need sign-in.",
+      "sourceTooLarge": "Not in your account: the files in its source exceed the size limit.",
+      "contentChanged": "Not in your account: its source now has different content from what is installed on this device.",
+      "manifestInvalid": "Not in your account: the account server considers its plugin manifest invalid.",
+      "storageFull": "Not in your account: the account's storage for interface files is full.",
+      "other": "Not in your account: the account server didn't accept it."
+    },
+    "takeover": {
+      "title": "This plugin will display the following content",
+      "item": "{{claims}}: currently displayed by \"{{name}}\"",
+      "description": "No plugin is disabled. If you disable or uninstall this plugin, the previous one displays the content again.",
+      "localDescription": "This changes this device only. No plugin is disabled. If you disable or uninstall this plugin, the previous one displays the content again."
+    },
     "confirm": {
+      "uiTitle": "After installing, it can",
+      "uiTag": "Render {{name}} in conversations and read its content",
+      "uiFence": "Render {{name}} code blocks in conversations and read their content",
       "publisher": "Publisher",
       "version": "Version",
       "runs": "Runs",
@@ -184,7 +221,9 @@
         "command": "Command",
         "url": "Remote URL",
         "callback": "Callback",
-        "domain": "Domain"
+        "domain": "Domain",
+        "claim": "Rendered content",
+        "action": "Interface action"
       },
       "action": {
         "added": "Added",
@@ -212,7 +251,10 @@
     "uninstall": {
       "title": "Uninstall \"{{name}}\"?",
       "description": "This removes the plugin definition and deletes its files and stored secrets on all devices.",
-      "localOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder."
+      "localOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder.",
+      "uiOnlyDescription": "Content it rendered in existing conversations will turn back into its original text. You can install it again anytime.",
+      "uiDescription": "This removes the plugin definition and deletes its files and stored secrets on all devices. Content it rendered in existing conversations will turn back into its original text, and you can install it again anytime.",
+      "uiLocalOnlyDescription": "This removes the plugin registration and stored secrets on this device without deleting your folder. Content it rendered in existing conversations will turn back into its original text, and you can install it again anytime."
     },
     "error": {
       "needsConfig": "Required configuration is missing.",
@@ -231,6 +273,15 @@
       "sourceDirNotFound": "This directory doesn't exist. Check the path.",
       "sourceManifestMissing": "There's no plugin.json here, so this isn't a plugin directory.",
       "sourceInvalid": "The repository URL or subdirectory is wrong. Check it and try again.",
+      "accountServerUnreachable": "Can't reach the account server, so nothing was changed. Try again once you're back online.",
+      "accountVersionMismatch": "The desktop app and the account server versions don't match, so nothing was changed. Update the older one first.",
+      "accountChanged": "The signed-in account changed during this operation. Check the current account and try again.",
+      "accountRefused": "The account server didn't accept this, so nothing was changed. Try again later.",
+      "sourceRefused": "The account server only reads public HTTPS addresses without credentials, so nothing was changed. For content on a private network, install from a local directory in the desktop app.",
+      "sourceUnavailable": "The account server can't read this source. It may be on a private network, need sign-in, or lack this version. Nothing was changed; you can install from a local directory in the desktop app instead.",
+      "sourceTooLarge": "The files in this source exceed the size limit, so nothing was changed.",
+      "previewStale": "The content differs from what was shown, so nothing was changed. Refresh and confirm again.",
+      "storageFull": "This account's storage for interface files is full. Uninstall what you no longer use and try again.",
       "pathTraversal": "Installation was rejected because a path escapes the plugin directory or uses an external symlink.",
       "checksumMismatch": "File checksum did not match. Installation was rejected; verify the source and retry.",
       "duplicateKey": "A plugin with the same key already exists in this account. Uninstall the existing one first.",

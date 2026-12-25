@@ -240,6 +240,21 @@ func (mr *MockMessageRepoMockRecorder) FindSubagentToolCallIDByTaskID(ctx, sessi
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentToolCallIDByTaskID", reflect.TypeOf((*MockMessageRepo)(nil).FindSubagentToolCallIDByTaskID), ctx, sessionID, taskID)
 }
 
+// FirstByRole mocks base method.
+func (m *MockMessageRepo) FirstByRole(ctx context.Context, sessionID int64, role string) (*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FirstByRole", ctx, sessionID, role)
+	ret0, _ := ret[0].(*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FirstByRole indicates an expected call of FirstByRole.
+func (mr *MockMessageRepoMockRecorder) FirstByRole(ctx, sessionID, role any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FirstByRole", reflect.TypeOf((*MockMessageRepo)(nil).FirstByRole), ctx, sessionID, role)
+}
+
 // FlipSubagentStatus mocks base method.
 func (m *MockMessageRepo) FlipSubagentStatus(ctx context.Context, sessionID int64, toolCallID, taskID, status, summary string) (string, error) {
 	m.ctrl.T.Helper()

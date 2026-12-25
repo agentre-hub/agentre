@@ -41,7 +41,6 @@ export function OrgChartPage() {
     deleteAgent,
     uploadAgentAvatar,
     deleteAgentAvatar,
-    setAgentUIEnabled,
     setMemberEngine,
     setMemberExecConstraint,
     setMemberSkillGrants,
@@ -176,7 +175,6 @@ export function OrgChartPage() {
     deleteAgent,
     uploadAgentAvatar,
     deleteAgentAvatar,
-    setAgentUIEnabled,
     engineWrites: {
       setMemberEngine,
       setMemberExecConstraint,

@@ -94,19 +94,9 @@ describe("summarizeTranscriptBlock", () => {
     expect(summary).toContain("LIN-1, LIN-2");
   });
 
-  it("renders inline <card> segments as plain text for search and export", () => {
-    const block: TranscriptBlock = {
-      type: "text",
-      text: `先看概览：\n\n<card title="存储换算">\n<slider name="tb" label="每月读取" min="1" max="20" default="8" unit="TB" />\n<stat label="预估" value="{tb * 20}" unit="元" />\n</card>\n\n以上是测算。`,
-    };
+  it("Given text a plugin would take over, When it is summarized for search and export, Then the source is kept as written", () => {
+    const text = `先看概览：\n\n<quiz title="存储换算">\n每月读取\n</quiz>\n\n以上是测算。`;
 
-    const text = summarizeTranscriptBlock(block);
-    expect(text).toContain("先看概览：");
-    expect(text).toContain("存储换算");
-    expect(text).toContain("每月读取：8 TB");
-    expect(text).toContain("预估：160 元");
-    expect(text).toContain("以上是测算。");
-    expect(text).not.toContain("<card");
-    expect(text).not.toContain("<slider");
+    expect(summarizeTranscriptBlock({ type: "text", text })).toBe(text);
   });
 });

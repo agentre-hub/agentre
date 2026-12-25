@@ -295,6 +295,7 @@ test("Given automated E2E and formal verification guards, when their test lists 
     "lib/app-overlay.test.mjs",
     "lib/browser.test.mjs",
     "lib/current-contract.test.mjs",
+    "lib/desktop-suites.test.mjs",
     "lib/fake-sync-server.test.mjs",
     "lib/fork-oracle.test.mjs",
     "lib/guard-suite.test.mjs",
@@ -306,6 +307,7 @@ test("Given automated E2E and formal verification guards, when their test lists 
     "lib/app-overlay.test.mjs",
     "lib/browser.test.mjs",
     "lib/current-contract.test.mjs",
+    "lib/desktop-suites.test.mjs",
     "lib/fake-sync-server.test.mjs",
     "lib/fork-oracle.test.mjs",
     "lib/guard-suite.test.mjs",
@@ -372,11 +374,11 @@ test("Given the replacement suite, when its public entries are inspected, then o
     readdirSync(join(REPO_ROOT, "e2e", "tests")).filter((name) => name.endsWith(".spec.ts")).sort(),
     [
       "apps.spec.ts",
-      "cards.spec.ts",
       "desktop.spec.ts",
       "plugins.spec.ts",
       "remote-peer.spec.ts",
       "review.spec.ts",
+      "surfaces.spec.ts",
       "sync-client.spec.ts",
     ],
   );

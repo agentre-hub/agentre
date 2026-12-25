@@ -26,11 +26,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -63,9 +64,12 @@ func (realSyncNotifier) NotifyConfigChanged(kinds ...string) {
 type Service struct {
 	pluginsRepo    plugin_repo.PluginRepo
 	sourcesRepo    plugin_repo.PluginSourceRepo
+	bundled        []bundled.Plugin
+	preinstalls    plugin_repo.PreinstallRepo
 	agentsRepo     agent_repo.AgentRepo
 	sessionsRepo   SessionRepoPort
 	messagesRepo   MessageRepoPort
+	tx             TxRunner
 	secretStore    *KeychainSecretStore
 	store          *pluginstore.Store
 	host           *pluginhost.Host
@@ -79,7 +83,12 @@ type Service struct {
 	deviceFacts    DeviceFactsPort
 	remoteDevices  RemoteDevicesPort
 	accountDevices AccountDevicesPort
+	accountPlugins AccountPluginsPort
+	accountSync    AccountSyncPort
 	syncNotify     SyncNotifier
+
+	accountPreviews accountPreviews
+	uiFiles         uiFileCache
 
 	dataDir                 string
 	officialSourceURL       string
@@ -102,6 +111,9 @@ type Service struct {
 	noticedMu       sync.Mutex
 	noticedSessions map[int64]map[string]struct{}
 
+	// joinMu 让并入账号的动作一次只有一个，安装期间一直持有；先于同步引擎的锁与 rowMu。
+	joinMu    sync.Mutex
+	joins     joinAttempts
 	rowMu     sync.Mutex
 	applyMu   sync.Mutex
 	accountMu sync.Mutex
@@ -115,6 +127,7 @@ type Service struct {
 	fetchMu     sync.Mutex
 	fetches     map[string]*pluginFetchState
 	fetchedDirs map[string]cachedFetchedDir
+	chosenUI    map[string]bool // 正在从账号 server 取界面文件的插件，见 fetchChosenUI
 	// runningDefs 是上次下发给宿主的、带文件目录的定义；新版还在下载时用它让旧版继续跑。由 applyMu 保护。
 	runningDefs map[string]pluginhost.Definition
 
@@ -150,6 +163,8 @@ type Service struct {
 	catalogCache      *MarketCatalogResult
 	sourceStatuses    map[string]sourceStatusInfo
 	catalogRefreshing map[string]bool
+	// catalogFacts 是市场条目真正的清单（按来源与标识），只在条目自己写的不够时记下。
+	catalogFacts map[string]catalogFact
 
 	notifiedMu    sync.RWMutex
 	notifiedConvs map[string]map[string]struct{}
@@ -159,6 +174,8 @@ type Service struct {
 	livePages      map[pageCallKey]livePageMeta // (conversationID, callID) -> 插件归属与产出版本
 	livePagesOrder *list.List
 	livePagesElems map[pageCallKey]*list.Element
+
+	calls callStreams
 
 	oauthMu      sync.Mutex
 	oauthServers map[string]*http.Server
@@ -179,9 +196,11 @@ type pluginFetchState struct {
 	missingCmd string
 	// oldVersionRunning：新版文件还没到手，宿主仍跑着上一版；此时状态以宿主为准，不报「启动中 / 失败」。
 	oldVersionRunning bool
-	attempts          int
-	nextRetry         time.Time
-	doneCh            chan struct{}
+	// standIn：顶着的是附带的版本。取不到选定的版本此时是正常状态，不当成更新失败告知。
+	standIn   bool
+	attempts  int
+	nextRetry time.Time
+	doneCh    chan struct{}
 }
 
 type cachedFetchedDir struct {
@@ -283,21 +302,30 @@ func New(deps Deps) *Service {
 	if syncNotify == nil {
 		syncNotify = realSyncNotifier{}
 	}
+	txRunner := deps.Tx
+	if txRunner == nil {
+		txRunner = dbTxRunner{}
+	}
 
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 
 	s := &Service{
 		pluginsRepo:             deps.Plugins,
 		sourcesRepo:             deps.Sources,
+		bundled:                 deps.Bundled,
+		preinstalls:             deps.Preinstalls,
 		agentsRepo:              deps.Agents,
 		sessionsRepo:            deps.Sessions,
 		messagesRepo:            deps.Messages,
+		tx:                      txRunner,
 		secretStore:             secretStore,
 		store:                   store,
 		bindings:                bindings,
 		deviceFacts:             deps.DeviceFacts,
 		remoteDevices:           deps.RemoteDevices,
 		accountDevices:          deps.AccountDevices,
+		accountPlugins:          deps.AccountPlugins,
+		accountSync:             deps.AccountSync,
 		chat:                    deps.Chat,
 		syncNotify:              syncNotify,
 		dataDir:                 dataDir,
@@ -326,12 +354,14 @@ func New(deps Deps) *Service {
 		fetchSem:                make(chan struct{}, defaultFetchConcurrency),
 		fetches:                 make(map[string]*pluginFetchState),
 		fetchedDirs:             make(map[string]cachedFetchedDir),
+		chosenUI:                make(map[string]bool),
 		runningDefs:             make(map[string]pluginhost.Definition),
 		lastStates:              make(map[string]pluginhost.State),
 		pendingToolPrune:        make(map[string]string),
 		updates:                 make(map[string]*cachedUpdate),
 		sourceStatuses:          make(map[string]sourceStatusInfo),
 		catalogRefreshing:       make(map[string]bool),
+		catalogFacts:            make(map[string]catalogFact),
 		notifiedConvs:           make(map[string]map[string]struct{}),
 		notifiedOrder:           make(map[string][]string),
 		turnOrigins:             pluginevents.NewTurnTracker(pluginevents.TurnTrackerOptions{}),
@@ -341,6 +371,9 @@ func New(deps Deps) *Service {
 		oauthServers:            make(map[string]*http.Server),
 	}
 	s.lastAcct = s.loadLastAccountID()
+	if pluginsDir != "" {
+		s.uiFiles.dir = filepath.Join(pluginsDir, "ui-files")
+	}
 
 	dialer := deps.Dialer
 	if dialer == nil {
@@ -471,6 +504,9 @@ func (s *Service) Start(ctx context.Context) {
 			if ctx != nil && ctx.Err() != nil {
 				return
 			}
+			if err := s.preinstallBundled(runCtx); err != nil {
+				logger.Ctx(runCtx).Warn("plugin_svc.Start: preinstall bundled plugins failed, retrying on next start", zap.Error(err))
+			}
 			if err := s.ApplyFromRepo(runCtx); err != nil {
 				logger.Ctx(runCtx).Warn("plugin_svc.Start: initial apply failed", zap.Error(err))
 			}
@@ -479,6 +515,12 @@ func (s *Service) Start(ctx context.Context) {
 		}
 
 		s.spawnBG(func() {
+			// 预装会决定第一次检查更新的时间。
+			select {
+			case <-s.bgCtx.Done():
+				return
+			case <-s.initialApplyDone:
+			}
 			lastCheck := s.readLastUpdateCheck()
 			firstWait := s.initialUpdateCheckDelay
 			if !lastCheck.IsZero() {
@@ -510,14 +552,21 @@ func (s *Service) Start(ctx context.Context) {
 	})
 }
 
-func (s *Service) spawnBG(fn func()) bool {
+// beginBG 登记一件后台的事，做完要 bgWG.Done；服务已经关闭时返回 false。
+func (s *Service) beginBG() bool {
 	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	if s.bgClosed {
-		s.bgMu.Unlock()
 		return false
 	}
 	s.bgWG.Add(1)
-	s.bgMu.Unlock()
+	return true
+}
+
+func (s *Service) spawnBG(fn func()) bool {
+	if !s.beginBG() {
+		return false
+	}
 	go func() {
 		defer s.bgWG.Done()
 		fn()
@@ -590,6 +639,7 @@ func (s *Service) Close(ctx context.Context) error {
 		s.bgMu.Lock()
 		s.bgClosed = true
 		s.bgMu.Unlock()
+		s.endCallStreams()
 		s.bgCancel()
 		s.closeAllOAuthServers(ctx)
 		if s.publisher != nil {
@@ -652,7 +702,7 @@ func (s *Service) OnAccountLogin(ctx context.Context, accountID string) {
 }
 
 // OnAccountLogout 在用户显式退出登录时清除所有同步插件的本机密钥与 OAuth 令牌，
-// 保留 local_only（仅此设备）插件的密钥，并重新收敛宿主状态。
+// 保留 local_only（仅此设备）与还没进过账号的界面插件的密钥，并重新收敛宿主状态。
 func (s *Service) OnAccountLogout(ctx context.Context) {
 	s.accountMu.Lock()
 	s.lastAcct = ""
@@ -675,11 +725,16 @@ func (s *Service) wipeSyncedSecrets(ctx context.Context) {
 			logger.Ctx(ctx).Warn("plugin_svc.wipeSyncedSecrets: list plugins failed", zap.Error(err))
 		} else {
 			for _, row := range rows {
-				if row == nil || row.LocalOnly {
+				if row == nil || row.LocalOnly || row.OnlyOnDevice() {
 					continue
 				}
 				manifest, _ := row.GetManifest()
-				_ = s.secretStore.DeleteAll(row.SyncID, declaredSecretKeyList(manifest)...)
+				declared := declaredSecretKeyList(manifest)
+				_ = s.secretStore.DeleteAll(row.SyncID, declared...)
+				// 合并到一半的，旧标识名下那份同样是这个插件的。
+				if state, _ := row.GetDeviceState(); state.CarryFrom != "" {
+					_ = s.secretStore.DeleteAll(state.CarryFrom, declared...)
+				}
 			}
 		}
 	}
@@ -752,6 +807,11 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 			activeKeys[row.Key] = struct{}{}
 		}
 		manifest, _ := row.GetManifest()
+		if state, _ := row.GetDeviceState(); state.CarryFrom != "" && !s.carryLocalData(ctx, row) {
+			// 没搬完就不启动：它会以为自己还没有配置，也会在新标识下另写一份数据。
+			activeSyncIDs[state.CarryFrom] = struct{}{}
+			continue
+		}
 		s.secretStore.ProbeDeclaredKeys(row.SyncID, declaredSecretKeyList(manifest))
 
 		// 若插件固定在另一台设备上运行，本机不必拉起它的连接或子进程。
@@ -765,15 +825,23 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 
 		def, needsFetch, storeSrc := s.buildHostDefinitionLocal(row, manifest)
 		if needsFetch {
-			fetchNeeded[row.SyncID] = struct{}{}
 			src, _ := row.GetSource()
 			old, hasOld := s.runningDefs[row.SyncID]
+			spare, hasSpare := s.bundledFiles(row.Key, src, false)
+			if !hasOld && hasSpare {
+				old, hasOld = def.WithVersion(spare.Dir, spare.Plugin), true
+			}
 			if hasOld {
 				old.Config = def.Config
 				defs = append(defs, old)
 				running[row.SyncID] = old
 			}
-			s.scheduleBackgroundFetch(row.SyncID, row.Key, pluginSourceKey(src), storeSrc, hasOld)
+			if hasSpare && !storeSrc.Published() {
+				s.clearFetchState(row.SyncID)
+				continue
+			}
+			fetchNeeded[row.SyncID] = struct{}{}
+			s.scheduleBackgroundFetch(row.SyncID, row.Key, pluginSourceKey(src), storeSrc, hasOld, hasSpare && old.Dir == spare.Dir)
 			continue
 		}
 		s.clearFetchState(row.SyncID)
@@ -785,8 +853,15 @@ func (s *Service) ApplyFromRepo(ctx context.Context) error {
 	s.runningDefs = running
 
 	s.host.Apply(defs)
+	s.gate.EndRevokedCalls(ctx)
 	s.pruneFetchStates(activeSyncIDs, fetchNeeded)
 	s.sweepLeftovers(ctx, activeSyncIDs, activeKeys)
+	s.uiFiles.sweep(rows, s.now())
+	for _, row := range rows {
+		if row != nil {
+			s.fetchChosenUI(row)
+		}
+	}
 	s.markInitialApplyDone()
 	return nil
 }
@@ -923,6 +998,9 @@ func pluginSourceKey(src plugin_entity.Source) string {
 }
 
 func (s *Service) lookupCachedPluginFiles(row *plugin_entity.Plugin, src plugin_entity.Source) (string, *pluginspec.Plugin, bool) {
+	if fetched, ok := s.bundledFiles(row.Key, src, true); ok {
+		return fetched.Dir, fetched.Plugin, true
+	}
 	srcKey := pluginSourceKey(src)
 	s.fetchMu.Lock()
 	if cached, ok := s.fetchedDirs[row.SyncID]; ok && cached.sourceKey == srcKey && cached.dir != "" && cached.plugin != nil {
@@ -939,30 +1017,23 @@ func (s *Service) lookupCachedPluginFiles(row *plugin_entity.Plugin, src plugin_
 		return "", nil, false
 	}
 
-	var rev string
-	switch src.Type {
-	case syncwire.PluginSourceGit:
-		rev = strings.ToLower(strings.TrimSpace(src.Commit))
-	case syncwire.PluginSourceIndex:
-		rev = strings.ToLower(strings.TrimSpace(src.SHA256))
+	revisions := pluginstore.Source{Type: src.Type, Commit: src.Commit, SHA256: src.SHA256}.LocalRevisions()
+	for _, rev := range revisions {
+		dest := filepath.Join(root, row.Key, rev)
+		if info, err := os.Stat(dest); err != nil || !info.IsDir() {
+			continue
+		}
+		if p, _, err := pluginspec.ParsePlugin(dest); err == nil && p != nil {
+			s.fetchMu.Lock()
+			s.fetchedDirs[row.SyncID] = cachedFetchedDir{sourceKey: srcKey, dir: dest, plugin: p}
+			s.fetchMu.Unlock()
+			return dest, p, true
+		}
 	}
-	if rev == "" {
-		return "", nil, false
-	}
-
-	dest := filepath.Join(root, row.Key, rev)
-	info, err := os.Stat(dest)
-	if err != nil || !info.IsDir() {
-		return "", nil, false
-	}
-	p, _, err := pluginspec.ParsePlugin(dest)
-	if err != nil || p == nil {
-		return "", nil, false
-	}
-	return dest, p, true
+	return "", nil, false
 }
 
-func (s *Service) scheduleBackgroundFetch(syncID, pluginKey, srcKey string, storeSrc pluginstore.Source, oldVersionRunning bool) {
+func (s *Service) scheduleBackgroundFetch(syncID, pluginKey, srcKey string, storeSrc pluginstore.Source, oldVersionRunning, standIn bool) {
 	now := s.now()
 
 	s.fetchMu.Lock()
@@ -989,6 +1060,7 @@ func (s *Service) scheduleBackgroundFetch(syncID, pluginKey, srcKey string, stor
 		doneCh:    doneCh,
 
 		oldVersionRunning: oldVersionRunning,
+		standIn:           standIn,
 	}
 	s.fetches[syncID] = st
 	s.fetchMu.Unlock()
@@ -1248,7 +1320,7 @@ func (s *Service) getUpdateFailureState(syncID string) *pluginFetchState {
 	s.fetchMu.Lock()
 	defer s.fetchMu.Unlock()
 	st := s.fetches[syncID]
-	if st == nil || !st.oldVersionRunning || st.status != fetchStatusFailed {
+	if st == nil || !st.oldVersionRunning || st.standIn || st.status != fetchStatusFailed {
 		return nil
 	}
 	cp := *st

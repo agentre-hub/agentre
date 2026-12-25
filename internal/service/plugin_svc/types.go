@@ -14,7 +14,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
@@ -28,6 +27,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/plugin_repo"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -38,7 +39,7 @@ const (
 	// OfficialSourceSyncID 是内置官方来源的固定标识，不可删除。
 	OfficialSourceSyncID = "official"
 	// DefaultOfficialSourceURL 是内置官方插件与市场来源的默认地址。
-	DefaultOfficialSourceURL = "https://github.com/agentre-hub/extensions"
+	DefaultOfficialSourceURL = pluginspec.OfficialSourceURL
 )
 
 // ── 前端视图 DTO（与 @agentre-hub/agentre-ui/src/plugins/types.ts 对齐） ──────
@@ -68,6 +69,42 @@ type PluginServerSummary struct {
 	URL     string   `json:"url,omitempty"`
 }
 
+type PluginUIClaimView struct {
+	Placement string `json:"placement"`
+	Name      string `json:"name"`
+}
+
+type PluginManifestUIView struct {
+	API                   int                 `json:"api"`
+	Supported             bool                `json:"supported"`
+	Claims                []PluginUIClaimView `json:"claims,omitempty"`
+	Actions               []string            `json:"actions,omitempty"`
+	Domains               []string            `json:"domains,omitempty"`
+	UnsupportedPlacements []string            `json:"unsupportedPlacements,omitempty"`
+}
+
+// PluginTakeoverView 是由插件 Name 显示的几项内容。
+type PluginTakeoverView struct {
+	SyncID string              `json:"syncId"`
+	Name   string              `json:"name"`
+	Claims []PluginUIClaimView `json:"claims"`
+	// LocalOnly 表示它装自这台设备上的目录，因此在这台设备上总是优先于让出内容的那个插件。
+	LocalOnly bool `json:"localOnly,omitempty"`
+}
+
+type PluginSurfaceView struct {
+	SyncID    string              `json:"syncId"`
+	Key       string              `json:"key"`
+	Version   string              `json:"version"`
+	EntryHash string              `json:"entryHash"`
+	Claims    []PluginUIClaimView `json:"claims"`
+	Actions   []string            `json:"actions,omitempty"`
+	Domains   []string            `json:"domains,omitempty"`
+	Assets    map[string]string   `json:"assets,omitempty"`
+	Config    map[string]string   `json:"config,omitempty"`
+	LocalOnly bool                `json:"localOnly,omitempty"`
+}
+
 type PluginManifestView struct {
 	DisplayName string                  `json:"displayName,omitempty"`
 	Icon        string                  `json:"icon,omitempty"`
@@ -81,9 +118,11 @@ type PluginManifestView struct {
 	EventBody   bool                    `json:"eventBody,omitempty"`
 	Callbacks   []string                `json:"callbacks,omitempty"`
 	Servers     []PluginServerSummary   `json:"servers,omitempty"`
+	Skills      []string                `json:"skills,omitempty"`
 	OAuth       bool                    `json:"oauth,omitempty"`
 	Homepage    string                  `json:"homepage,omitempty"`
 	BotHandle   string                  `json:"botHandle,omitempty"`
+	UI          *PluginManifestUIView   `json:"ui,omitempty"`
 }
 
 type PluginOriginView struct {
@@ -106,6 +145,7 @@ type PluginToolView struct {
 	Description string `json:"description,omitempty"`
 	ReadOnly    bool   `json:"readOnly,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
+	HoldOpen    bool   `json:"holdOpen,omitempty"`
 }
 
 type PluginDeviceStateView struct {
@@ -163,27 +203,34 @@ type PluginUpdateAvailableView struct {
 	Commit       string                   `json:"commit,omitempty"`
 	ConfirmToken string                   `json:"confirmToken,omitempty"`
 	Changes      []PluginUpdateDiffChange `json:"changes"`
+	Takeovers    []PluginTakeoverView     `json:"takeovers,omitempty"`
 }
 
 type PluginView struct {
-	SyncID          string                     `json:"syncId"`
-	Key             string                     `json:"key"`
-	Name            string                     `json:"name"`
-	Version         string                     `json:"version"`
-	Description     string                     `json:"description,omitempty"`
-	Icon            string                     `json:"icon,omitempty"`
-	Enabled         bool                       `json:"enabled"`
-	LocalOnly       bool                       `json:"localOnly,omitempty"`
-	Source          PluginOriginView           `json:"source"`
-	Manifest        PluginManifestView         `json:"manifest"`
-	Config          map[string]string          `json:"config"`
-	Placement       PluginPlacementView        `json:"placement"`
-	ToolModes       map[string]string          `json:"toolModes"`
-	AgentSyncIDs    []string                   `json:"agentSyncIds"`
-	Link            *PluginLinkView            `json:"link,omitempty"`
-	Devices         []PluginDeviceStateView    `json:"devices"`
-	UpdateAvailable *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
-	UpdatedAt       int64                      `json:"updatedAt,omitempty"`
+	SyncID      string `json:"syncId"`
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	LocalOnly   bool   `json:"localOnly,omitempty"`
+	// DeviceOnlyReason 是账号 server 装不了它、因而只在这台设备上使用的原因码；可以重试。
+	DeviceOnlyReason string `json:"deviceOnlyReason,omitempty"`
+	// ShownByOthers 是它启用着、但此刻由别的插件显示的内容。
+	ShownByOthers        []PluginTakeoverView       `json:"shownByOthers,omitempty"`
+	Source               PluginOriginView           `json:"source"`
+	Manifest             PluginManifestView         `json:"manifest"`
+	Config               map[string]string          `json:"config"`
+	Placement            PluginPlacementView        `json:"placement"`
+	ToolModes            map[string]string          `json:"toolModes"`
+	AgentSyncIDs         []string                   `json:"agentSyncIds"`
+	AutoGrant            bool                       `json:"autoGrant"`
+	ExcludedAgentSyncIDs []string                   `json:"excludedAgentSyncIds"`
+	Link                 *PluginLinkView            `json:"link,omitempty"`
+	Devices              []PluginDeviceStateView    `json:"devices"`
+	UpdateAvailable      *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
+	UpdatedAt            int64                      `json:"updatedAt,omitempty"`
 }
 
 type PluginDeviceOption struct {
@@ -245,6 +292,8 @@ type MarketCatalogItemView struct {
 	InstalledSyncID    string                     `json:"installedSyncId,omitempty"`
 	InstalledVersion   string                     `json:"installedVersion,omitempty"`
 	UpdateAvailable    *PluginUpdateAvailableView `json:"updateAvailable,omitempty"`
+	UI                 *PluginManifestUIView      `json:"ui,omitempty"`
+	Takeovers          []PluginTakeoverView       `json:"takeovers,omitempty"`
 	SourceSpec         PluginOriginView           `json:"sourceSpec"`
 }
 
@@ -258,13 +307,15 @@ type MarketCatalogResult struct {
 }
 
 type AddPluginInput struct {
-	Type      string               `json:"type"`
-	Name      string               `json:"name,omitempty"`
-	URL       string               `json:"url,omitempty"`
-	Headers   map[string]string    `json:"headers,omitempty"`
-	Command   string               `json:"command,omitempty"`
-	Env       map[string]string    `json:"env,omitempty"`
-	Ref       string               `json:"ref,omitempty"`
+	Type    string            `json:"type"`
+	Name    string            `json:"name,omitempty"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Command string            `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Ref     string            `json:"ref,omitempty"`
+	// Commit 是预览时看到的提交；给出时装的就是它，不再取 Ref 的最新。
+	Commit    string               `json:"commit,omitempty"`
 	Path      string               `json:"path,omitempty"`
 	Placement *PluginPlacementView `json:"placement,omitempty"`
 }
@@ -277,22 +328,24 @@ type InspectPluginSourceInput struct {
 }
 
 type PluginInspectPreview struct {
-	Key               string           `json:"key"`
-	Name              string           `json:"name"`
-	Version           string           `json:"version"`
-	Commit            string           `json:"commit,omitempty"`
-	Description       string           `json:"description,omitempty"`
-	Publisher         string           `json:"publisher,omitempty"`
-	Official          bool             `json:"official,omitempty"`
-	RunsSummary       string           `json:"runsSummary,omitempty"`
-	RunsSubprocess    bool             `json:"runsSubprocess,omitempty"`
-	NeedsConfig       []string         `json:"needsConfig"`
-	Permissions       []string         `json:"permissions"`
-	Domains           []string         `json:"domains,omitempty"`
-	Callbacks         []string         `json:"callbacks,omitempty"`
-	Events            []string         `json:"events,omitempty"`
-	PlacementRequired string           `json:"placementRequired,omitempty"`
-	Source            PluginOriginView `json:"source"`
+	Key               string                `json:"key"`
+	Name              string                `json:"name"`
+	Version           string                `json:"version"`
+	Commit            string                `json:"commit,omitempty"`
+	Description       string                `json:"description,omitempty"`
+	Publisher         string                `json:"publisher,omitempty"`
+	Official          bool                  `json:"official,omitempty"`
+	RunsSummary       string                `json:"runsSummary,omitempty"`
+	RunsSubprocess    bool                  `json:"runsSubprocess,omitempty"`
+	NeedsConfig       []string              `json:"needsConfig"`
+	Permissions       []string              `json:"permissions"`
+	Domains           []string              `json:"domains,omitempty"`
+	Callbacks         []string              `json:"callbacks,omitempty"`
+	Events            []string              `json:"events,omitempty"`
+	PlacementRequired string                `json:"placementRequired,omitempty"`
+	UI                *PluginManifestUIView `json:"ui,omitempty"`
+	Takeovers         []PluginTakeoverView  `json:"takeovers,omitempty"`
+	Source            PluginOriginView      `json:"source"`
 }
 
 type InstallMarketInput struct {
@@ -311,15 +364,24 @@ type PluginUpdatePreview struct {
 	Commit       string                   `json:"commit,omitempty"`
 	ConfirmToken string                   `json:"confirmToken,omitempty"`
 	Changes      []PluginUpdateDiffChange `json:"changes,omitempty"`
+	Takeovers    []PluginTakeoverView     `json:"takeovers,omitempty"`
 }
 
 type PluginPatchInput struct {
-	Enabled      *bool                `json:"enabled,omitempty"`
-	Config       map[string]string    `json:"config,omitempty"`
-	Placement    *PluginPlacementView `json:"placement,omitempty"`
-	ToolModes    map[string]string    `json:"toolModes,omitempty"`
-	AgentSyncIDs *[]string            `json:"agentSyncIds,omitempty"`
-	Link         *PluginLinkView      `json:"link,omitempty"`
+	Enabled              *bool                `json:"enabled,omitempty"`
+	Config               map[string]string    `json:"config,omitempty"`
+	Placement            *PluginPlacementView `json:"placement,omitempty"`
+	ToolModes            map[string]string    `json:"toolModes,omitempty"`
+	AgentSyncIDs         *[]string            `json:"agentSyncIds,omitempty"`
+	AutoGrant            *bool                `json:"autoGrant,omitempty"`
+	ExcludedAgentSyncIDs *[]string            `json:"excludedAgentSyncIds,omitempty"`
+	Link                 *PluginLinkView      `json:"link,omitempty"`
+}
+
+// changesSettings 报告补丁里除启停之外有没有要改的设置。
+func (p PluginPatchInput) changesSettings() bool {
+	return p.Config != nil || p.Placement != nil || p.ToolModes != nil || p.AgentSyncIDs != nil ||
+		p.AutoGrant != nil || p.ExcludedAgentSyncIDs != nil || p.Link != nil
 }
 
 type SetPluginSecretsInput struct {
@@ -432,20 +494,27 @@ type AccountDevicesPort interface {
 
 // Deps 注入构造 Service 所需的全部端口与运行参数。
 type Deps struct {
-	Plugins                 plugin_repo.PluginRepo
-	Sources                 plugin_repo.PluginSourceRepo
-	Agents                  agent_repo.AgentRepo
-	Sessions                SessionRepoPort
-	Messages                MessageRepoPort
-	Keychain                keychain.Keychain
-	Store                   *pluginstore.Store
-	Host                    *pluginhost.Host
-	Identity                pluginhost.IdentityIssuer
-	Bindings                *extidentity.Bindings
-	Dialer                  pluginrpc.Dialer
-	DeviceFacts             DeviceFactsPort
-	RemoteDevices           RemoteDevicesPort
-	AccountDevices          AccountDevicesPort
+	Plugins plugin_repo.PluginRepo
+	Sources plugin_repo.PluginSourceRepo
+	// Bundled 是随程序附带的插件，Preinstalls 记录其中哪些已经在这台设备上预装过。
+	Bundled        []bundled.Plugin
+	Preinstalls    plugin_repo.PreinstallRepo
+	Agents         agent_repo.AgentRepo
+	Sessions       SessionRepoPort
+	Messages       MessageRepoPort
+	Tx             TxRunner
+	Keychain       keychain.Keychain
+	Store          *pluginstore.Store
+	Host           *pluginhost.Host
+	Identity       pluginhost.IdentityIssuer
+	Bindings       *extidentity.Bindings
+	Dialer         pluginrpc.Dialer
+	DeviceFacts    DeviceFactsPort
+	RemoteDevices  RemoteDevicesPort
+	AccountDevices AccountDevicesPort
+	// AccountPlugins 与 AccountSync 一起给出或一起省略；省略时一律在本机管理。
+	AccountPlugins          AccountPluginsPort
+	AccountSync             AccountSyncPort
 	Chat                    ChatPort
 	PendingStillOpen        func(conversationID, requestID string) bool
 	ConsoleURL              func(ctx context.Context) string
@@ -479,13 +548,13 @@ type PluginSvc interface {
 	RegisterChatPort(chat ChatPort)
 	SetGatewayBaseURL(baseURL string)
 	MCPHandler() http.Handler
-	BuildTurnMCP(ctx context.Context, a *agent_entity.Agent, sessionID int64) []agentruntime.MCPServerSpec
 	ShouldPublishSessionEvents(ctx context.Context, sess *chat_entity.Session) bool
 	PublishSessionEvent(ctx context.Context, sess *chat_entity.Session, ev pluginevents.Event)
 	NotePluginTurn(conversationID, pluginSyncID, externalID string) func()
 	OnSyncApplied(ctx context.Context, kinds []string)
 	OnAccountLogin(ctx context.Context, accountID string)
 	OnAccountLogout(ctx context.Context)
+	OnAccountCaughtUp(ctx context.Context, accountID int64)
 	DeviceFactsPlugins(ctx context.Context) []syncwire.DevicePlugin
 	InboundPluginPort() wireinbound.PluginPort
 	Publisher() *pluginevents.Publisher
@@ -503,7 +572,10 @@ type PluginSvc interface {
 	PreviewUpdate(ctx context.Context, syncID string) (*PluginUpdatePreview, error)
 	UpdatePlugin(ctx context.Context, syncID, confirmToken string) (*PluginView, error)
 	UninstallPlugin(ctx context.Context, syncID string) error
+	RetryAccountInstall(ctx context.Context, syncID string) (*PluginView, error)
 	PatchPlugin(ctx context.Context, syncID string, patch PluginPatchInput) (*PluginView, error)
+	ListEffectiveSurfaces(ctx context.Context) ([]PluginSurfaceView, error)
+	ReadPluginUIFile(ctx context.Context, pluginKey, sha256Hex string) ([]byte, error)
 
 	SetSecrets(ctx context.Context, syncID string, req SetPluginSecretsInput) error
 	StartOAuth(ctx context.Context, syncID, deviceFingerprint string) (*PluginOAuthStartResult, error)
@@ -523,6 +595,11 @@ type PluginSvc interface {
 	CheckUpdates(ctx context.Context)
 
 	CallPluginPage(ctx context.Context, req CallPluginPageInput) (*CallPluginPageResult, error)
+	AttachPluginCallPage() string
+	OpenPluginCall(in OpenPluginCallInput, emit func(event string, payload PluginCallEvent)) (*OpenPluginCallResult, error)
+	SendPluginCall(callID string, msg plugingate.CallMessage) error
+	AckPluginCall(callID string, seq int64)
+	CancelPluginCall(callID string, uiClosed bool)
 }
 
 var (

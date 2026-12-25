@@ -52,7 +52,6 @@ type AgentItem struct {
 	ParentAgentName string         `json:"parentAgentName"`
 	SortOrder       int            `json:"sortOrder"`
 	Pinned          bool           `json:"pinned"`
-	UIEnabled       bool           `json:"uiEnabled"`
 	Prompt          []string       `json:"prompt"`
 	Tools           []AgentToolDTO `json:"tools"`
 	// EngineProfileID 成员自己引用的引擎配置；0 = 跟随部门。

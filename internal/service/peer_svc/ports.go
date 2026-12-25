@@ -127,6 +127,8 @@ type SteerRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
 	Text           string           `json:"text"`
+	// SurfaceReplies 见 RunRequest.SurfaceReplies。
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 	// Mode 是送达方式;空 = 对端那条会话的默认方式。
 	Mode   agentruntime.DeliveryMode `json:"mode,omitempty"`
 	Images []chat_svc.SendImage      `json:"images,omitempty"`

@@ -111,17 +111,24 @@ type Plugin struct {
 	Description string `gorm:"column:description;type:text;not null;default:''"`
 	Icon        string `gorm:"column:icon;type:text;not null;default:''"`
 	// 不带 default 标注：gorm 会把零值 false 当成未填并写回默认值 1，导致停用插件被写回启用。
-	Enabled          bool   `gorm:"column:enabled;type:boolean;not null"`
+	Enabled bool `gorm:"column:enabled;type:boolean;not null"`
+	// ClaimedAt 见 syncwire.PluginPayload.ClaimedAt。
+	ClaimedAt        int64  `gorm:"column:claimed_at;type:bigint;not null;default:0"`
 	SourceJSON       string `gorm:"column:source_json;type:text;not null;default:'{}'"`
 	ManifestJSON     string `gorm:"column:manifest_json;type:text;not null;default:'{}'"`
 	ConfigJSON       string `gorm:"column:config_json;type:text;not null;default:'{}'"`
 	PlacementJSON    string `gorm:"column:placement_json;type:text;not null;default:'{}'"`
 	ToolModesJSON    string `gorm:"column:tool_modes_json;type:text;not null;default:'{}'"`
 	AgentSyncIDsJSON string `gorm:"column:agent_sync_ids_json;type:text;not null;default:'[]'"`
-	LinkJSON         string `gorm:"column:link_json;type:text;not null;default:''"`
+	// 不带 default 标注：gorm 会把零值 false 当成未填并写回默认值，与 Enabled 保持一致。
+	AutoGrant                bool   `gorm:"column:auto_grant;type:boolean;not null"`
+	ExcludedAgentSyncIDsJSON string `gorm:"column:excluded_agent_sync_ids_json;type:text;not null;default:'[]'"`
+	LinkJSON                 string `gorm:"column:link_json;type:text;not null;default:''"`
 	// LocalOnly 标记「仅此设备」插件：永不进入同步上行，也不受账号退出或切换影响。
-	LocalOnly                bool   `gorm:"column:local_only;type:boolean;not null;default:0"`
-	LocalDir                 string `gorm:"column:local_dir;type:text;not null;default:''"`
+	LocalOnly bool   `gorm:"column:local_only;type:boolean;not null;default:0"`
+	LocalDir  string `gorm:"column:local_dir;type:text;not null;default:''"`
+	// DeviceStateJSON 是 DeviceState，不进同步。
+	DeviceStateJSON          string `gorm:"column:device_state_json;type:text;not null;default:'{}'"`
 	Status                   int    `gorm:"column:status;type:int;not null;default:1"`
 	Createtime               int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime               int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
@@ -276,6 +283,32 @@ func (p *Plugin) SetAgentSyncIDs(ids []string) error {
 	return nil
 }
 
+func (p *Plugin) GetExcludedAgentSyncIDs() ([]string, error) {
+	out := []string{}
+	if p == nil || strings.TrimSpace(p.ExcludedAgentSyncIDsJSON) == "" {
+		return out, nil
+	}
+	if err := json.Unmarshal([]byte(p.ExcludedAgentSyncIDsJSON), &out); err != nil {
+		return nil, fmt.Errorf("excluded_agent_sync_ids_json: %w: %w", ErrInvalidJSON, err)
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out, nil
+}
+
+func (p *Plugin) SetExcludedAgentSyncIDs(ids []string) error {
+	if ids == nil {
+		ids = []string{}
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	p.ExcludedAgentSyncIDsJSON = string(raw)
+	return nil
+}
+
 func (p *Plugin) GetLink() (*Link, error) {
 	if p == nil {
 		return nil, nil
@@ -356,6 +389,9 @@ func (p *Plugin) Check() error {
 	if _, err := p.GetAgentSyncIDs(); err != nil {
 		return err
 	}
+	if _, err := p.GetExcludedAgentSyncIDs(); err != nil {
+		return err
+	}
 	link, err := p.GetLink()
 	if err != nil {
 		return err
@@ -418,7 +454,7 @@ func checkConfigAgainstManifest(cfg map[string]string, manifest Manifest) error 
 	return nil
 }
 
-// RemoveAgentSyncID 从插件的 agent 授权列表以及 link.create_agent_sync_ids 中摘除指定
+// RemoveAgentSyncID 从插件的 agent 授权列表、排除列表以及 link.create_agent_sync_ids 中摘除指定
 // Agent 的同步标识；任一列表发生变化返回 true。
 func (p *Plugin) RemoveAgentSyncID(agentSyncID string) (bool, error) {
 	if p == nil || agentSyncID == "" {
@@ -433,6 +469,18 @@ func (p *Plugin) RemoveAgentSyncID(agentSyncID string) (bool, error) {
 	filteredAgents, removed := filterOutString(agents, agentSyncID)
 	if removed {
 		if err := p.SetAgentSyncIDs(filteredAgents); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+
+	excluded, err := p.GetExcludedAgentSyncIDs()
+	if err != nil {
+		return false, err
+	}
+	filteredExcluded, excludedRemoved := filterOutString(excluded, agentSyncID)
+	if excludedRemoved {
+		if err := p.SetExcludedAgentSyncIDs(filteredExcluded); err != nil {
 			return false, err
 		}
 		changed = true

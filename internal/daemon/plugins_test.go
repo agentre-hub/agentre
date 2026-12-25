@@ -33,7 +33,6 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
-	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 type fakePluginSnapshot struct {
@@ -479,7 +478,7 @@ func TestDaemonPlugins_ReadyAndLinkChange_PushesContextAndKicksPublisher(t *test
 }
 
 // Given 数据库转录中存有一条由 plg-a 产出的 plugin_page 块（call_id="call-42"），
-// When  重启后新建 daemonPlugins 实例（内存 gate 不认识旧 call_id）并收到 PLUGIN_PAGE_CALL，
+// When  重启后新建 daemonPlugins 实例（内存 gate 不认识旧 call_id）并收到页面调用，
 // Then  按库中 plugin_page 块校验归属：匹配 plg-a 时放行执行、伪造 plg-b 或未知 call_id 时拒绝。
 func TestDaemonPlugins_PageCall_VerifiesStoredBlockAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
@@ -545,40 +544,30 @@ func TestDaemonPlugins_PageCall_VerifiesStoredBlockAcrossRestart(t *testing.T) {
 	dp.ReconcileSnapshot(context.Background())
 	require.NoError(t, dp.host.WaitSettled(context.Background()))
 
+	client := pluginrpc.NewDeviceClient((&uiDaemon{dp: dp}).dialer("relay_client"))
+	open := func(id, plugin, page string) (plugingate.Call, error) {
+		return client.OpenCall(context.Background(), "fp-self", plugingate.OpenCallRequest{
+			CallID: id, ConversationID: "conv-page-1", PluginSyncID: plugin, Tool: "refresh_view", Arguments: json.RawMessage(`{}`),
+			Page: &plugingate.CallPage{CallID: page},
+		})
+	}
+
 	// 1. 合法 call_id + 匹配的 plg-a -> 放行执行
-	resp, err := dp.PluginPort().PageCall(context.Background(), &agentrewire.PluginPageCallRequest{
-		ConversationId: "conv-page-1",
-		PluginSyncId:   "plg-a",
-		CallId:         "call-42",
-		Tool:           "refresh_view",
-		ArgumentsJson:  []byte(`{}`),
-	})
+	call, err := open("c1", "plg-a", "call-42")
 	require.NoError(t, err)
-	assert.False(t, resp.GetIsError())
-	assert.Contains(t, string(resp.GetResultJson()), "refreshed")
+	<-call.Done()
+	end, _ := call.Outcome()
+	assert.Equal(t, plugingate.CallResult, end.Reason)
+	assert.False(t, end.IsError)
+	assert.Contains(t, string(end.ResultJSON), "refreshed")
 
 	// 2. 伪造 plg-b 使用 plg-a 的 call_id -> 拒绝
-	_, err = dp.PluginPort().PageCall(context.Background(), &agentrewire.PluginPageCallRequest{
-		ConversationId: "conv-page-1",
-		PluginSyncId:   "plg-b",
-		CallId:         "call-42",
-		Tool:           "refresh_view",
-		ArgumentsJson:  []byte(`{}`),
-	})
-	require.Error(t, err)
-	var rpcErr *protorpc.Error
-	require.ErrorAs(t, err, &rpcErr)
-	assert.Equal(t, protorpc.CodeInvalidParams, rpcErr.Code)
+	_, err = open("c2", "plg-b", "call-42")
+	require.ErrorIs(t, err, pluginrpc.ErrInvalidParams)
 
 	// 3. 未知 call_id -> 拒绝
-	_, err = dp.PluginPort().PageCall(context.Background(), &agentrewire.PluginPageCallRequest{
-		ConversationId: "conv-page-1",
-		PluginSyncId:   "plg-a",
-		CallId:         "call-nonexistent",
-		Tool:           "refresh_view",
-		ArgumentsJson:  []byte(`{}`),
-	})
-	require.Error(t, err)
+	_, err = open("c3", "plg-a", "call-nonexistent")
+	require.ErrorIs(t, err, pluginrpc.ErrInvalidParams)
 }
 
 // Given 服务端尚无 agentred 写回插件 tool_modes 的端点，
@@ -709,4 +698,60 @@ func TestDaemonPlugins_RPCBindingsAndRetry(t *testing.T) {
 	_ = logResp.GetText()
 	_ = pluginrpc.ErrPluginNotFound // ensure package used
 	_ = handlers.ErrToolApprovalExpired
+}
+
+// Given daemonPlugins 快照中的插件开启 auto_grant 并排除 ag-excluded，
+// When  检查 ListGranted、snapshotToPluginGrant、LookupPlugin 与 HasStartingPluginForAgent，
+// Then  新 agent 被授权并保留 AutoGrant/ExcludedAgentSyncIDs，被排除 agent 不被授权。
+func TestDaemonPlugins_AutoGrantAndExcludedAgents(t *testing.T) {
+	dir := t.TempDir()
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+	st.Login("acc-1", state.AccountCredential{DeviceID: 1, AccessToken: "tok"})
+	require.NoError(t, st.Save())
+
+	mcpSrv := newTestPluginHTTPMCP(t, struct {
+		onHeader     func(r *http.Request)
+		delayInit    time.Duration
+		onEventBatch func(raw json.RawMessage)
+		withPageTool bool
+	}{})
+	sp := remoteHTTPPlugin("plg-auto", "auto", mcpSrv.URL, nil, map[string]string{"ping": "allow"}, false)
+	sp.AutoGrant = true
+	sp.ExcludedAgentSyncIDs = []string{"ag-excluded"}
+	snap := &fakePluginSnapshot{}
+	snap.Set([]syncwire.SnapshotPlugin{sp})
+
+	dp := newDaemonPlugins(daemonPluginsOptions{
+		DataDir:         dir,
+		SelfFingerprint: "fp-self",
+		State:           st,
+		Snapshot:        snap,
+		GatewayURL:      func() string { return "http://127.0.0.1:19999" },
+	})
+	t.Cleanup(func() { _ = dp.Close(context.Background()) })
+
+	// 尚未应用快照前，needsFirstTurnWait 应识别 auto_grant=true 对新 agent 生效、对被排除 agent 不生效。
+	assert.True(t, dp.needsFirstTurnWait("ag-new"))
+	assert.False(t, dp.needsFirstTurnWait("ag-excluded"))
+
+	grants := &daemonPluginGrants{dp: dp, state: st, snapshot: snap}
+	newGrants, err := grants.ListGranted(context.Background(), "ag-new")
+	require.NoError(t, err)
+	require.Len(t, newGrants, 1)
+	assert.True(t, newGrants[0].AutoGrant)
+	assert.Equal(t, []string{"ag-excluded"}, newGrants[0].ExcludedAgentSyncIDs)
+	assert.True(t, newGrants[0].GrantedTo("ag-new"))
+	assert.False(t, newGrants[0].GrantedTo("ag-excluded"))
+
+	excludedGrants, err := grants.ListGranted(context.Background(), "ag-excluded")
+	require.NoError(t, err)
+	assert.Empty(t, excludedGrants)
+
+	defs := &daemonPluginDefStore{dp: dp, state: st, snapshot: snap}
+	def, ok, err := defs.LookupPlugin(context.Background(), "plg-auto")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.True(t, def.AutoGrant)
+	assert.Equal(t, []string{"ag-excluded"}, def.ExcludedAgentSyncIDs)
 }

@@ -21,6 +21,14 @@ func walkRepositoryGoFiles(root string, visit func(rel string, content []byte) e
 // walkRepositoryFiles 是 walkRepositoryGoFiles 的按扩展名参数化版本:枚举的范围
 // (跳过构建产物与嵌套检出)是同一套,只有「看哪种文件」不同。
 func walkRepositoryFiles(root, ext string, visit func(rel string, content []byte) error) error {
+	return walkRepositoryFilesMatching(root, func(rel string) bool {
+		return filepath.Ext(rel) == ext
+	}, visit)
+}
+
+// walkRepositoryFilesMatching 让守卫按自己的规则挑文件(多种扩展名、文件名或路径),
+// 枚举范围与跳过目录仍是同一套。
+func walkRepositoryFilesMatching(root string, match func(rel string) bool, visit func(rel string, content []byte) error) error {
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -31,20 +39,21 @@ func walkRepositoryFiles(root, ext string, visit func(rel string, content []byte
 			}
 			return nil
 		}
-		if filepath.Ext(path) != ext {
-			return nil
-		}
-		content, err := os.ReadFile(path) //nolint:gosec // 守卫读的是自己从仓库根枚举出的源码。
-		if err != nil {
-			return err
-		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
 		// 一律用 / 交出去:守卫拿它跟写死的 canonical 路径比(自排除就是这么做的),
 		// 按 OS 分隔符比在 Windows 上会落空。
-		return visit(filepath.ToSlash(rel), content)
+		rel = filepath.ToSlash(rel)
+		if !match(rel) {
+			return nil
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // 守卫读的是自己从仓库根枚举出的源码。
+		if err != nil {
+			return err
+		}
+		return visit(rel, content)
 	})
 }
 

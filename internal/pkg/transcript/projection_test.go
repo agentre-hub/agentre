@@ -658,7 +658,7 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	messages := []*transcript_entity.Message{
 		{
 			SessionID: 42, Role: "user", Seq: 1,
-			BlocksJSON: `[{"type":"text","data":{"text":"查一下状态","origin":{"kind":"plugin","name":"Telegram","person":"Alice"},"card_answer":{"digest":"d1","index":2,"action":"go","button_text":"发送","values_json":{"k":"v"}}}}]`,
+			BlocksJSON: `[{"type":"text","data":{"text":"查一下状态","origin":{"kind":"plugin","name":"Telegram","person":"Alice"},"surface_replies":[{"message":1,"surface":"tag:poll","index":2,"digest":"d1","values":{"k":"v"},"text":"发送"}]}}]`,
 		},
 		{
 			SessionID: 42, Role: "assistant", Seq: 2,
@@ -673,9 +673,9 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	// user(1) + notice(1) + approval req/res(2) + page(1) + done(1) = 6
 	require.Len(t, events, 6)
 	assert.Equal(t, agentruntime.UserMessageEvent{
-		Text:       "查一下状态",
-		Origin:     &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
-		CardAnswer: &agentruntime.CardAnswer{Digest: "d1", Index: 2, Action: "go", ButtonText: "发送", ValuesJSON: json.RawMessage(`{"k":"v"}`)},
+		Text:           "查一下状态",
+		Origin:         &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"},
+		SurfaceReplies: []agentruntime.SurfaceReply{{Message: 1, Surface: "tag:poll", Index: 2, Digest: "d1", Values: json.RawMessage(`{"k":"v"}`), Text: "发送"}},
 	}, events[0])
 	assert.Equal(t, agentruntime.PluginNotice{
 		PluginSyncID: "plg-gh", PluginName: "GitHub", State: "needs_config", Reason: "缺少令牌",

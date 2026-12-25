@@ -21,6 +21,7 @@ import (
 type MockStatsRepo struct {
 	ctrl     *gomock.Controller
 	recorder *MockStatsRepoMockRecorder
+	isgomock struct{}
 }
 
 // MockStatsRepoMockRecorder is the mock recorder for MockStatsRepo.

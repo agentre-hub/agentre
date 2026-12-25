@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -117,6 +118,7 @@ func NotifyDelete(ctx context.Context, kind string, localID int64, meta syncmeta
 
 type service struct {
 	adapters map[string]adapter
+	tx       TxRunner
 	now      func() int64
 	// background 跑一次后台同步；默认 go f()，测试注入同步执行让断言可判。
 	background func(func())
@@ -149,6 +151,8 @@ type service struct {
 	presenceListeners []func()
 	// inboxListeners 是收件箱提醒点名本机时要通知的旁听者 (AutomationInboxObserver)。
 	inboxListeners []func(ctx context.Context)
+	// caughtUpListeners 是账号数据全部取回时要通知的旁听者 (AccountCaughtUpObserver)。
+	caughtUpListeners []func(ctx context.Context, accountID int64)
 	// cadenceListeners 是同步节奏上的旁听者 (CadenceObserver)。
 	cadenceListeners []func(ctx context.Context)
 	// doneCh 在轮询循环（连同它带起来的实时通道）真的退出之后关闭。Stop 等它：
@@ -157,6 +161,8 @@ type service struct {
 	doneCh chan struct{}
 	// syncing 串行化上行/下行：轮询与「编辑当场上行」可能同时发生。
 	syncing sync.Mutex
+	// flushAgain 表示这一轮下行时又排进了要送出去的改动（landPlugin），由 syncing 保护。
+	flushAgain bool
 	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
 	lookupOff backoff
 	// 本机路径上报的整段（读路径 → 发送 → 保存指纹）必须串行：30 秒轮询与
@@ -171,6 +177,7 @@ type service struct {
 func New(transport Transport) SyncSvc {
 	return &service{
 		adapters:         defaultAdapters(transport),
+		tx:               dbTxRunner{},
 		now:              func() int64 { return time.Now().UnixMilli() },
 		background:       func(f func()) { go f() },
 		transport:        transport,
@@ -245,40 +252,51 @@ func (s *service) getLastErr() string {
 // 谁」的判据，且必须与账号键来自同一次读，否则一次并发的登录/登出会让两者错配。
 //
 // 账号键取不到（DB 出错）时按未登录处置：这一轮什么都不做，下一轮再试——拿一个
-// 猜的键去动归属，比停一轮糟得多。要分清「没登录」与「读不出来」的用 lookupAccount。
+// 猜的键去动归属，比停一轮糟得多。要分清「没登录」与「读不出来」的用 readAccount。
 func (s *service) account(ctx context.Context) (accountID, deviceID int64, fingerprint devicefp.Carrier, serverURL string, ok bool) {
-	accountID, deviceID, fingerprint, serverURL, err := s.lookupAccount(ctx)
+	who, err := s.readAccount(ctx)
 	if err != nil {
-		logger.Ctx(ctx).Warn("sync_svc.account: resolve account failed", zap.Error(err))
+		logger.Ctx(ctx).Warn("sync_svc.account: read the signed-in account failed", zap.Error(err))
+	}
+	if err != nil || who.accountID == 0 {
 		return 0, 0, "", "", false
 	}
-	return accountID, deviceID, fingerprint, serverURL, accountID != 0
+	return who.accountID, who.deviceID, who.fingerprint, who.serverURL, true
 }
 
-// lookupAccount 是 account 的完整回答：accountID 为 0 且没有错误 = 未登录。
-func (s *service) lookupAccount(ctx context.Context) (accountID, deviceID int64, fingerprint devicefp.Carrier, serverURL string, err error) {
+// signedInAccount 是一次读出来的登录身份；accountID 为 0 表示没有登录。
+type signedInAccount struct {
+	accountID, deviceID int64
+	fingerprint         devicefp.Carrier
+	serverURL           string
+}
+
+// readAccount 是 account 的本体，把「读不出来」与「没有登录」分开。
+func (s *service) readAccount(ctx context.Context) (signedInAccount, error) {
 	row, err := server_state_repo.ServerState().Get(ctx)
 	if err != nil {
-		return 0, 0, "", "", fmt.Errorf("read server state: %w", err)
+		return signedInAccount{}, err
 	}
 	if row == nil || !row.IsLoggedIn() {
-		return 0, 0, "", "", nil
+		return signedInAccount{}, nil
 	}
 	accounts := sync_account_repo.SyncAccount()
 	if accounts == nil {
 		// 仓储没装配 = 整个应用没 bootstrap（单机构建 / 只关心本地写入的单测）。
 		// 与 Notify 未装配时是空操作同一条口径：这一轮什么都不做。
-		return 0, 0, "", "", nil
+		return signedInAccount{}, nil
 	}
 	url := normalizeServerURL(row.ServerURL)
 	key, err := accounts.EnsureKey(ctx, url, row.ServerUserID)
 	if err != nil {
-		return 0, 0, "", "", fmt.Errorf("resolve local account key for %s: %w", url, err)
+		return signedInAccount{}, fmt.Errorf("resolve local account key for %s: %w", url, err)
 	}
 	if key == 0 {
-		return 0, 0, "", "", fmt.Errorf("no local account key for %s", url)
+		return signedInAccount{}, fmt.Errorf("no local account key for %s", url)
 	}
-	return key, row.DeviceID, row.DeviceFingerprint, url, nil
+	return signedInAccount{
+		accountID: key, deviceID: row.DeviceID, fingerprint: row.DeviceFingerprint, serverURL: url,
+	}, nil
 }
 
 // Start 起 30 秒周期的轮询（R3），同一个节奏也驱动本机路径的整份快照上报（R16）。
@@ -364,6 +382,23 @@ func (s *service) notifyCadence(ctx context.Context) {
 	}
 }
 
+// OnAccountCaughtUp 见 AccountCaughtUpObserver。
+func (s *service) OnAccountCaughtUp(fn func(ctx context.Context, accountID int64)) {
+	s.mu.Lock()
+	s.caughtUpListeners = append(s.caughtUpListeners, fn)
+	s.mu.Unlock()
+}
+
+func (s *service) notifyCaughtUp(ctx context.Context, accountID int64) {
+	s.mu.Lock()
+	listeners := slices.Clone(s.caughtUpListeners)
+	s.mu.Unlock()
+	bgCtx := context.WithoutCancel(ctx)
+	for _, fn := range listeners {
+		s.background(func() { fn(bgCtx, accountID) })
+	}
+}
+
 // tickEvery 是轮询周期。零值（直接构造的引擎，包括测试替身）按生产的 30 秒算。
 func (s *service) tickEvery() time.Duration {
 	if s.pollEvery > 0 {
@@ -445,17 +480,26 @@ func (s *service) SyncOnce(ctx context.Context) error {
 // 先问一次 healthz。本地编辑与账号通道的信号传 false，暂停时直接返回，否则每改一次、每来
 // 一条信号都是一次请求。没落地的带密钥的行（settleKeyed）按同一条规矩重试。
 func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
-	started := time.Now()
 	s.syncing.Lock()
-	defer s.syncing.Unlock()
+	accountID, err := s.syncLocked(ctx, recheckVersion)
+	s.syncing.Unlock()
+	if accountID != 0 {
+		s.notifyCaughtUp(ctx, accountID)
+	}
+	return err
+}
 
+// syncLocked 是 syncOnce 的本体；调用方持有 syncing。caughtUp 是数据已经全部取回的那个账号，没有
+// 拉到头时为 0。
+func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp int64, err error) {
+	started := time.Now()
 	accountID, deviceID, fingerprint, serverURL, ok := s.account(ctx)
 	if !ok || s.getTransport() == nil {
-		return nil
+		return 0, nil
 	}
 	if err := s.recoverSyncVersion(ctx, recheckVersion); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	// 先认身份再干活：本机存着的游标与版本号是**某一套 server 的版本序列**里的
 	// 坐标，换了 server（或换了账号）就必须先把它们摘掉，否则下面每一步都在拿
@@ -473,11 +517,11 @@ func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 	}
 	if err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	if err := s.claimAnonymousQueue(ctx, accountID); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	held, err := s.loadProvisional(ctx)
 	if err == nil {
@@ -485,25 +529,25 @@ func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 	}
 	if err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	// 排在 flush 之前：补出来的墓碑要赶上这一轮的上行，而不是白等下一个 30 秒。
 	if err := s.reconcileLostTombstones(ctx, accountID); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
 	if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {
 		s.setLastErr(err)
-		return err
+		return 0, err
 	}
-	caughtUp, err := s.pull(ctx, accountID)
-	if err == nil && caughtUp {
+	complete, err := s.pull(ctx, accountID)
+	if err == nil && complete {
 		err = s.settleKeyed(ctx, accountID, devicefp.LastWriter(fingerprint), recheckVersion)
 	}
-	if err == nil && caughtUp {
+	if err == nil && complete {
 		err = s.claimAccountFirst(ctx, accountID, devicefp.LastWriter(fingerprint))
 	}
-	if err == nil && caughtUp {
+	if err == nil && complete {
 		err = s.pushKeptProvisional(ctx, accountID, devicefp.LastWriter(fingerprint), held)
 	}
 	if err != nil {
@@ -513,25 +557,30 @@ func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 		// 交给下一个 30 秒周期：这条路径本来就是从「静默失联」里爬出来，没有理由再等。
 		if !errors.Is(err, localsync.ErrCursorUnknown) {
 			s.setLastErr(err)
-			return err
+			return 0, err
 		}
-		if err := s.rebase(ctx, accountID); err != nil {
+		if complete, err = s.rebase(ctx, accountID); err != nil {
 			s.setLastErr(err)
-			return err
+			return 0, err
 		}
+		s.flushAgain = true
+	}
+	if s.flushAgain {
 		if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {
 			s.setLastErr(err)
-			return err
+			return 0, err
 		}
+		s.flushAgain = false
 	}
 	s.setLastErr(nil)
-	if caughtUp && err == nil {
-		s.markCaughtUp(accountID)
-	}
 	logger.Ctx(ctx).Debug("sync_svc.SyncOnce: completed",
 		zap.Int64("accountId", accountID), zap.Int64("deviceId", deviceID),
 		zap.Duration("duration", time.Since(started)))
-	return nil
+	if !complete {
+		return 0, nil
+	}
+	s.markCaughtUp(accountID)
+	return accountID, nil
 }
 
 // recoverSyncVersion 是**唯一**的恢复驱动点：只有既有的同步重试节奏（轮询 / 立即

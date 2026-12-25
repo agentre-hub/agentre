@@ -68,6 +68,41 @@ describe("reduceFrames:消息与正文", () => {
     expect(msg.sourceDeviceName).toBe("Chrome on macOS");
   });
 
+  it.each([
+    { form: "JSON 对象", values: { tb: 8 } },
+    { form: "UTF-8 字节", values: new TextEncoder().encode('{"tb":8}') },
+  ])(
+    "给定带回话的用户消息，values 是$form，当归约，则直接发送与排队取走的两种消息都带上同一份回话",
+    ({ values }) => {
+      const sent = {
+        message: 1,
+        surface: "tag:quiz",
+        index: 2,
+        digest: "dig",
+        text: "8 TB",
+      };
+      const surfaceReplies = [{ ...sent, values }];
+      const [direct, queued, plain] = reduceFrames(
+        [
+          f({ kind: "user_message", text: "8 TB", surfaceReplies }),
+          f({
+            kind: "steer_consumed",
+            steers: [
+              { queuedId: "q1", text: "8 TB", surfaceReplies },
+              { queuedId: "q2", text: "别的" },
+            ],
+          }),
+        ],
+        SID,
+      );
+
+      const expected = [{ ...sent, values: { tb: 8 } }];
+      expect(direct.surfaceReplies).toEqual(expected);
+      expect(queued.surfaceReplies).toEqual(expected);
+      expect(plain).not.toHaveProperty("surfaceReplies");
+    },
+  );
+
   it("给定 steer_consumed 帧带排队消息，当归约，则每条各成一条 user 消息，且后续正文另起一条助手消息", () => {
     // 轮次在跑时发出去的那句话走的是 runtime.steer，它**没有** user_message 帧：
     // 被后端消费时对端只发这一条 steer_consumed（载荷里带 text 与提交方）。不认它，

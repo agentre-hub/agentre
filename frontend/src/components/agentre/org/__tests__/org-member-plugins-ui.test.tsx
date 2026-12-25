@@ -21,7 +21,6 @@ const app = vi.hoisted(() => ({
   ListLLMProviders: vi.fn(),
   ListLLMModels: vi.fn(),
   ListEngineProfileCLIModels: vi.fn(),
-  SetAgentUIEnabled: vi.fn(),
   ListPlugins: vi.fn(),
   ListPluginAgents: vi.fn(),
   PatchPlugin: vi.fn(),
@@ -69,7 +68,6 @@ const makeAgent = (over: Partial<OrgAgent> = {}): OrgAgent =>
     departmentId: 1,
     departmentName: "工程部",
     parentAgentId: 0,
-    uiEnabled: true,
     prompt: ["Be concise"],
     tools: [],
     engineProfileId: 0,
@@ -114,15 +112,7 @@ const writes: MemberEngineWrites = {
 
 const profiles: engine_profile_svc.EngineProfileItem[] = [];
 
-function renderDetail(
-  agent: OrgAgent,
-  extra: {
-    onSetUIEnabled?: (req: {
-      id: number;
-      enabled: boolean;
-    }) => Promise<unknown>;
-  } = {},
-) {
+function renderDetail(agent: OrgAgent) {
   return render(
     <MemoryRouter>
       <OrgDetailAgent
@@ -137,7 +127,6 @@ function renderDetail(
         onDelete={vi.fn(async () => ({}))}
         onUploadAvatar={vi.fn(async () => ({}))}
         onDeleteAvatar={vi.fn(async () => ({}))}
-        onSetUIEnabled={extra.onSetUIEnabled}
         onClose={vi.fn()}
       />
     </MemoryRouter>,
@@ -176,43 +165,70 @@ beforeEach(() => {
   ]);
 });
 
-describe("OrgDetailAgent · 画卡片开关与插件勾选", () => {
-  it("Given an agent with uiEnabled=true, When the user toggles 「需要时在对话里画卡片」, Then SetAgentUIEnabled is called and failure rolls back without dropping prompt draft", async () => {
-    const onSetUIEnabled = vi
-      .fn()
-      .mockResolvedValueOnce({ id: 7, enabled: false })
-      .mockRejectedValueOnce(new Error("save failed"));
-
-    renderDetail(makeAgent({ uiEnabled: true }), { onSetUIEnabled });
-
-    // 修改系统提示词草稿，后续开关失败或重拉不得丢掉这份未保存输入。
-    const promptBox = screen.getByRole("textbox", {
-      name: /System Prompt|系统提示词/i,
+describe("OrgDetailAgent · 成员插件勾选", () => {
+  it("Given an agent, When rendered in OrgDetailAgent, Then no per-agent card switch exists and only grantable plugins (including skills+UI without tools) are listed", async () => {
+    const uiOnly = makePlugin({
+      syncId: "plg-ui-only",
+      key: "graph-view",
+      name: "GraphView",
+      manifest: {
+        ui: {
+          api: 1,
+          supported: true,
+          claims: [{ placement: "fence", name: "graph" }],
+        },
+      } as unknown as plugin_svc.PluginManifestView,
+      agentSyncIds: [],
     });
-    fireEvent.change(promptBox, { target: { value: "Keep my unsaved draft" } });
-
-    const toggle = screen.getByRole("switch", {
-      name: /需要时在对话里画卡片|Draw interactive cards/i,
+    const skillsAndUI = makePlugin({
+      syncId: "plg-skills-ui",
+      key: "rich-widgets",
+      name: "RichWidgets",
+      autoGrant: true,
+      agentSyncIds: [],
+      excludedAgentSyncIds: [],
+      manifest: {
+        skills: ["draw-widget"],
+        ui: {
+          api: 1,
+          supported: true,
+          claims: [{ placement: "tag", name: "widget" }],
+        },
+      } as unknown as plugin_svc.PluginManifestView,
     });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-
-    fireEvent.click(toggle);
-    await waitFor(() => {
-      expect(onSetUIEnabled).toHaveBeenCalledWith({ id: 7, enabled: false });
-    });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-
-    // 第二次写失败：回滚到 false，且不丢草稿。
-    fireEvent.click(toggle);
-    await waitFor(() => {
-      expect(onSetUIEnabled).toHaveBeenCalledWith({ id: 7, enabled: true });
-    });
-    await waitFor(() => {
-      expect(toggle.getAttribute("aria-checked")).toBe("false");
-    });
-    expect((promptBox as HTMLTextAreaElement).value).toBe(
-      "Keep my unsaved draft",
+    app.ListPlugins.mockResolvedValue([uiOnly, skillsAndUI]);
+    app.PatchPlugin.mockImplementation(
+      async (_syncId: string, patch: { excludedAgentSyncIds?: string[] }) => ({
+        ...skillsAndUI,
+        excludedAgentSyncIds: patch.excludedAgentSyncIds ?? [],
+      }),
     );
+
+    renderDetail(makeAgent());
+
+    expect(
+      screen.queryByRole("switch", {
+        name: /需要时在对话里画卡片|Draw interactive cards/i,
+      }),
+    ).toBeNull();
+
+    const block = await screen.findByTestId("member-plugins-block");
+    const widgetCheckbox = await within(block).findByRole("checkbox", {
+      name: /RichWidgets/,
+    });
+    expect(widgetCheckbox.getAttribute("aria-checked")).toBe("true");
+    expect(within(block).queryByText("GraphView")).toBeNull();
+
+    fireEvent.click(widgetCheckbox);
+    await waitFor(() => {
+      expect(app.PatchPlugin).toHaveBeenCalledWith(
+        "plg-skills-ui",
+        expect.objectContaining({
+          excludedAgentSyncIds: ["agent-sync-7"],
+        }),
+      );
+    });
+    expect(widgetCheckbox.getAttribute("aria-checked")).toBe("false");
   });
 
   it("Given installed plugins, When rendered in OrgDetailAgent, Then it wires MemberPluginsBlock to desktop PluginsPort and Wails refresh events", async () => {

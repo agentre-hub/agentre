@@ -17,7 +17,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginhost/pluginhosttest"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 const (
@@ -40,7 +41,18 @@ func TestHelperMCPProcess(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	go exitWithParent()
 	runHelperMCPProcess(mode)
+	os.Exit(0)
+}
+
+// exitWithParent 在测试进程消失后退出。测试超时或 panic 时宿主来不及停止子进程，
+// 而个别场景故意不读标准输入，看不到它关闭。
+func exitWithParent() {
+	parent := os.Getppid()
+	for os.Getppid() == parent {
+		time.Sleep(200 * time.Millisecond)
+	}
 	os.Exit(0)
 }
 
@@ -94,6 +106,8 @@ func runHelperMCPProcess(mode string) {
 		serveFakeStdioMCP(stateDir, tag)
 	case "serve_b":
 		serveFakeStdioMCPSecondary(stateDir, tag)
+	case "serve_calls":
+		pluginhosttest.ServeStdio(stateDir)
 	default:
 		_, _ = fmt.Fprintf(os.Stderr, "unknown helper mode %q\n", mode)
 		os.Exit(3)

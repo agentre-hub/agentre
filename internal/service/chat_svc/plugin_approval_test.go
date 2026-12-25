@@ -283,37 +283,43 @@ func TestAppendPluginPageAndNotice(t *testing.T) {
 	assert.Contains(t, kinds, StreamPluginPage)
 }
 
-// Given 用户消息携带对话卡片答案（直发 / 合并插话），
-// When  持久化并经历史读路径（toChatMessage）与 wire 投影（ProjectMessages）读回，
-// Then  card_answer 完整保留。
-func TestCardAnswer_PersistAndReadBack(t *testing.T) {
-	ans := &agentruntime.CardAnswer{
-		Digest:     "sha256:card1",
-		Index:      0,
-		Action:     "confirm",
-		ButtonText: "确认提交",
-		ValuesJSON: json.RawMessage(`{"tb":8}`),
-	}
+// Given 用户消息回答了对话里由界面插件显示的内容（直接发送、几条排队的合并成一条），
+// When  落库再经历史读路径读回，
+// Then  回话一份不少。
+func TestSurfaceReplies_PersistAndReadBack(t *testing.T) {
+	tea := agentruntime.SurfaceReply{Surface: "tag:poll", Digest: "d1", Values: json.RawMessage(`{"cups":2}`), Text: "两杯茶"}
+	plot := agentruntime.SurfaceReply{Message: 1, Surface: "fence:plot", Index: 2, Digest: "d2", Text: "画大些"}
 	sess := &chat_entity.Session{ID: 7}
-	be := &engine_profile_entity.Backend{}
 
-	// 1. 直发路径 newUserMessage
-	userMsg, err := newUserMessage(sess, []cagoblocks.ContentBlock{&cagoblocks.TextBlock{Text: "存储换算：8 TB"}}, peerMessageSource{}, ans, nil)
+	sent, err := newUserMessage(sess, []cagoblocks.ContentBlock{&cagoblocks.TextBlock{Text: "两杯茶"}}, peerMessageSource{}, []agentruntime.SurfaceReply{tea}, nil)
 	require.NoError(t, err)
-	cm, err := toChatMessage(userMsg)
+	shown, err := toChatMessage(sent)
 	require.NoError(t, err)
-	require.NotNil(t, cm.CardAnswer)
-	assert.Equal(t, ans.Digest, cm.CardAnswer.Digest)
-	assert.Equal(t, ans.ButtonText, cm.CardAnswer.ButtonText)
-	assert.JSONEq(t, `{"tb":8}`, string(cm.CardAnswer.ValuesJSON))
+	assert.Equal(t, []agentruntime.SurfaceReply{tea}, shown.SurfaceReplies)
 
-	// 2. 合并残留插话路径 mergedSteerUserMessage
-	merged, err := mergedSteerUserMessage(sess, be, []agentruntime.ConsumedSteer{
-		{QueuedID: "q-1", Text: "存储换算：8 TB", CardAnswer: ans},
+	merged, err := mergedSteerUserMessage(sess, &engine_profile_entity.Backend{}, []agentruntime.ConsumedSteer{
+		{QueuedID: "q-1", Text: "两杯茶", SurfaceReplies: []agentruntime.SurfaceReply{tea}},
+		{QueuedID: "q-2", Text: "顺便"},
+		{QueuedID: "q-3", Text: "画大些", SurfaceReplies: []agentruntime.SurfaceReply{plot}},
 	})
 	require.NoError(t, err)
-	got := transcript.UserMessageCardAnswer(merged.BlocksJSON)
-	require.NotNil(t, got)
-	assert.Equal(t, ans.Digest, got.Digest)
-	assert.JSONEq(t, `{"tb":8}`, string(got.ValuesJSON))
+	assert.Equal(t, []agentruntime.SurfaceReply{tea, plot}, transcript.UserMessageSurfaceReplies(merged.BlocksJSON))
+}
+
+// Given 别的设备发来的回话没能开跑、什么都没保存，When 把那条消息通知给打开着这个会话的界面，
+// Then 消息不带回话 —— 带上的话那一段会显示成已经定格，而它其实可以再发。
+func TestAnnounceTurnRefused_GivenASurfaceReply_ThenTheShownMessageDoesNotSettleIt(t *testing.T) {
+	emitter := &syncRecordEmitter{}
+	svc := NewChat(emitter).(*chatSvc)
+	svc.announceTurnRefused(context.Background(), &chat_entity.Session{ID: 67, AgentStatus: "idle"},
+		[]cagoblocks.ContentBlock{&cagoblocks.TextBlock{Text: "两杯茶"}}, turnExtras{
+			emitTurnStartedBypass: true,
+			surfaceReplies:        []agentruntime.SurfaceReply{{Surface: "tag:poll", Digest: "d1", Text: "两杯茶"}},
+		}, errors.New("no eligible device"))
+
+	require.Len(t, emitter.payloads, 1)
+	end, ok := emitter.payloads[0].(ChatTurnEnd)
+	require.True(t, ok)
+	require.Len(t, end.UserMessages, 1)
+	assert.Empty(t, end.UserMessages[0].SurfaceReplies)
 }

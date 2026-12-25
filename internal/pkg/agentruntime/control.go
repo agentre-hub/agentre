@@ -50,12 +50,9 @@ type GoalRequest struct {
 	Cwd          string
 	GatewayURL   string
 	GatewayToken string
-	// UIEnabled 与 RunRequest.UIEnabled 同源:它决定进程怎么启动,两边不一致时一次目标操作就会
-	// 把这条会话的进程换掉,连同跑到一半的目标。
-	UIEnabled   bool
-	Objective   *string
-	Status      *string
-	TokenBudget *int
+	Objective    *string
+	Status       *string
+	TokenBudget  *int
 }
 
 type GoalController interface {

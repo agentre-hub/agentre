@@ -27,4 +27,27 @@ describe("转录的对外契约（手机形态新件）", () => {
 
     expect(missing).toEqual([]);
   });
+
+  it("界面插件接入宿主要用到的部分出得去", () => {
+    const missing = [
+      "SurfaceRegistry",
+      "identifySurfaces",
+      "useKeepMountedRows",
+      "MAX_SURFACE_VALUES_BYTES",
+      "SURFACE_ACTIONS",
+      "LOCAL_DRAFT_STORAGE_PREFIX",
+      "MAX_LOCAL_DRAFTS",
+      "createLocalDraftStore",
+      "SURFACE_DRAFT_PREFIX",
+      "surfaceDraftScopePrefix",
+      "formatSurfaceDraftKey",
+      "createSurfaceDraftsPort",
+      "clearSurfaceDraftsByScope",
+      "isSurfaceAction",
+      "normalizeSurfacePlugins",
+      "createSurfaceRegistrySource",
+    ].filter((name) => !(name in pkg));
+
+    expect(missing).toEqual([]);
+  });
 });

@@ -14,6 +14,7 @@
     },
     "send": {
       "appNotRunning": "Agentre is not running on that computer, so the message was not delivered.",
+      "notConnected": "Not connected to the remote session yet.",
       "rejected": "The other computer did not accept the message.",
       "sessionGone": "That session no longer exists on the other computer.",
       "turnEnded": "That turn just ended on the other computer. Send again to start a new one.",
@@ -311,6 +312,7 @@
         "engineProfile": "Engine profile",
         "memory": "Memory",
         "modelPrice": "Model price",
+        "plugin": "Plugin",
         "project": "Project",
         "projectLocation": "Project path",
         "projectMember": "Project member"

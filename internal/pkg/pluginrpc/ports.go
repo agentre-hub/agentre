@@ -7,22 +7,25 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // PluginDefinition 是本机已同步到的单个插件定义视图（不含任何密钥值），
 // 供处理器校验插件存在性、密钥键名声明、放置归属、启用状态、agent 授权与工具档位。
 type PluginDefinition struct {
-	SyncID       string
-	Key          string
-	Enabled      bool
-	Placement    syncwire.PluginPlacement
-	Manifest     syncwire.PluginManifest
-	ToolModes    map[string]string
-	AgentSyncIDs []string
+	SyncID               string
+	Key                  string
+	Enabled              bool
+	Placement            syncwire.PluginPlacement
+	Manifest             syncwire.PluginManifest
+	ToolModes            map[string]string
+	AgentSyncIDs         []string
+	AutoGrant            bool
+	ExcludedAgentSyncIDs []string
 }
 
 // ToolCallRequest 描述一次跨设备转发的插件工具调用请求。
@@ -34,21 +37,10 @@ type ToolCallRequest struct {
 	AgentSyncID    string
 }
 
-// PageCallRequest 描述一次由前端插件页面发起的同插件工具调用请求。
-type PageCallRequest struct {
-	ConversationID string
-	PluginSyncID   string
-	CallID         string
-	Tool           string
-	Arguments      json.RawMessage
-}
-
-// ToolCallResult 描述一次工具调用（转发或页面发起）的返回值。
+// ToolCallResult 描述一次转发的工具调用的返回值。
 type ToolCallResult struct {
 	ResultJSON []byte
 	IsError    bool
-	// HTML 可选记录与本次调用关联的插件页面内容，用于上限守卫（≤ 1 MiB）。
-	HTML string
 	// Page 在跨设备工具调用（PLUGIN_CALL_TOOL）携带插件页面时返回，供 plugingate.Router 直接透传。
 	Page *pluginhost.PageResource
 }
@@ -121,9 +113,10 @@ type BindPersister interface {
 	AddBoundPerson(ctx context.Context, pluginSyncID string, person extidentity.Person) error
 }
 
-// PageCaller 是前端插件页面调用工具时进入会话工具闸门的最小端口（由 plugingate 实现）。
-type PageCaller interface {
-	CallFromPage(ctx context.Context, req PageCallRequest) (*ToolCallResult, error)
+// CallOpener 是别的设备打开插件调用时进入本机闸门的端口。实现方不把会话的调用再转给别的设备，
+// 插件自带页面先核对来源并登记到闸门；返回的错误要么是 *plugingate.CallError，要么是本包的错误。
+type CallOpener interface {
+	OpenCall(ctx context.Context, req plugingate.OpenCallRequest) (plugingate.Call, error)
 }
 
 // EventAcceptor 是固定设备接收远端执行端投递事件的最小端口（由 pluginevents 实现）。

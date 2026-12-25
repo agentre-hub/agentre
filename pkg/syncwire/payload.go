@@ -132,19 +132,9 @@ type AgentPayload struct {
 	Pinned     bool   `json:"pinned"`
 	// MemoryEnabled 是 Agent 的记忆开关。必填:false 是明确的「关」,键不在是损坏的载荷。
 	MemoryEnabled bool `json:"memory_enabled"`
-	// UIEnabled 是 Agent 的「画界面」开关；缺失（nil）按开（true）处理，不进必填字段表。
-	UIEnabled *bool `json:"ui_enabled,omitempty"`
 	// Engine 是成员的执行设置:引擎配置引用、「在哪跑」约束与技能授权。必填,
 	// 其中 exec_constraint.mode 也必填:键不在是损坏的载荷,不能当成「任意设备」。
 	Engine AgentEnginePayload `json:"engine"`
-}
-
-// UIEnabledOrDefault 返回 Agent 是否允许在对话里画界面；未设置（键缺失）时按开（true）处理。
-func (p AgentPayload) UIEnabledOrDefault() bool {
-	if p.UIEnabled == nil {
-		return true
-	}
-	return *p.UIEnabled
 }
 
 // AgentEnginePayload 是 Agent 的执行设置。引用走同步标识;技能授权的正文形状归桌面端
@@ -682,22 +672,30 @@ type PluginSourcePayload struct {
 
 // PluginPayload 是 kind=plugin 的载荷：已安装插件的同步定义（不含任何密钥值）。
 type PluginPayload struct {
-	Key          string            `json:"key"`
-	Name         string            `json:"name"`
-	Version      string            `json:"version,omitempty"`
-	Description  string            `json:"description,omitempty"`
-	Icon         string            `json:"icon,omitempty"`
-	Enabled      bool              `json:"enabled"`
-	Source       PluginSourceRef   `json:"source"`
-	Manifest     PluginManifest    `json:"manifest"`
-	Config       map[string]string `json:"config,omitempty"`
-	Placement    PluginPlacement   `json:"placement"`
-	ToolModes    map[string]string `json:"tool_modes,omitempty"`
-	AgentSyncIDs []string          `json:"agent_sync_ids,omitempty"`
-	Link         *PluginLink       `json:"link,omitempty"`
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Version     string `json:"version,omitempty"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	// ClaimedAt 是用户最近一次安装或启用它的时间（毫秒），决定几个插件接管同一项内容时由谁显示，见
+	// ResolvePluginUIOwners；0 表示用户没有选择过，例如预装的。由 server 写入，只增不减。
+	ClaimedAt            int64             `json:"claimed_at,omitempty"`
+	Source               PluginSourceRef   `json:"source"`
+	Manifest             PluginManifest    `json:"manifest"`
+	Config               map[string]string `json:"config,omitempty"`
+	Placement            PluginPlacement   `json:"placement"`
+	ToolModes            map[string]string `json:"tool_modes,omitempty"`
+	AgentSyncIDs         []string          `json:"agent_sync_ids,omitempty"`
+	AutoGrant            bool              `json:"auto_grant,omitempty"`
+	ExcludedAgentSyncIDs []string          `json:"excluded_agent_sync_ids,omitempty"`
+	Link                 *PluginLink       `json:"link,omitempty"`
 }
 
 // PluginSourceRef 描述插件的安装来源；跨机引用市场来源用 SourceSyncID。
+//
+// SHA256 是 index 来源的归档校验值。git 来源只有随程序附带的版本带它，是那个版本的内容哈希（见
+// pluginspec/bundled）；此时没有 Commit 表示这个版本还没有在来源里发布，联网取不到。
 type PluginSourceRef struct {
 	Type         string `json:"type"`
 	URL          string `json:"url,omitempty"`
@@ -725,6 +723,8 @@ type PluginManifest struct {
 	Homepage    string                 `json:"homepage,omitempty"`
 	Placement   string                 `json:"placement,omitempty"`
 	Skills      []string               `json:"skills,omitempty"`
+	// UI 是界面部分；nil 表示插件没有界面。
+	UI *PluginManifestUI `json:"ui,omitempty"`
 }
 
 // PluginManifestServer 是清单声明的单个 MCP 服务（不含任何密钥值，只记录环境变量与请求头的键名）。

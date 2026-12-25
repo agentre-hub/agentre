@@ -92,7 +92,7 @@ func TestSteerRequestAndReceipt_RoundTrip(t *testing.T) {
 		{
 			ConversationID: convID(1), PeerFingerprint: "fp", QueuedID: "q1", Text: "看图",
 			Mode: agentruntime.DeliverNow, UserBlocks: stored,
-			CardAnswer: &agentruntime.CardAnswer{Digest: "d", Index: 1, Action: "go", ButtonText: "继续"},
+			SurfaceReplies: []agentruntime.SurfaceReply{{Surface: "tag:card", Digest: "d", Index: 1, Text: "继续"}},
 		},
 		{ConversationID: convID(1), QueuedID: "q1", Mode: agentruntime.DeliverAfterTurn, ChangeMode: true},
 		{ConversationID: convID(1), QueuedID: "q2", Text: "只有文字"},

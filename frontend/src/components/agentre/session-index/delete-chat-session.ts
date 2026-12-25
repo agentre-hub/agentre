@@ -1,3 +1,4 @@
+import { clearSessionSurfaceDrafts } from "@/lib/surface-drafts";
 import { useSessionRootStore } from "@/stores/session-root-store";
 import { useSessionTerminalsStore } from "@/stores/session-terminals-store";
 
@@ -16,4 +17,5 @@ export async function deleteChatSession(sessionId: number): Promise<void> {
   useSessionTerminalsStore.getState().closeSession(sessionId);
   useSessionRootStore.getState().forget(sessionId);
   useWebPreviewStore.getState().forget(sessionId);
+  clearSessionSurfaceDrafts(sessionId);
 }

@@ -547,7 +547,7 @@ func TestUsageLedger_GivenAGoalStartsTurnsByItself_ThenTheirUsageIsBooked(t *tes
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 	m.session.EXPECT().FindAnyStatus(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`, UIEnabled: true,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-s"},
 	}, nil).AnyTimes()
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
@@ -566,5 +566,4 @@ func TestUsageLedger_GivenAGoalStartsTurnsByItself_ThenTheirUsageIsBooked(t *tes
 	assert.Equal(t, "conv-goal", row.ConversationID)
 	assert.Equal(t, "agent-s", row.AgentSyncID)
 	assert.Equal(t, "codex", row.BackendType)
-	assert.True(t, runner.setReq.UIEnabled)
 }

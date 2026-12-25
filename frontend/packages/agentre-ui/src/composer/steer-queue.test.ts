@@ -17,6 +17,7 @@ import {
   type SteerDeliveryProfile,
   type SteerQueueState,
   settleSteerTurn,
+  steerSurfaceReplies,
   enqueueSettledSteer,
   expectedSteerMode,
   steerDeliveryTraits,
@@ -630,5 +631,48 @@ describe("toSteerReceipt", () => {
       state: "sent",
       canSendNow: false,
     });
+  });
+});
+
+describe("steerSurfaceReplies", () => {
+  const reply = {
+    message: 0,
+    surface: "tag:quiz",
+    index: 0,
+    digest: "dig",
+    values: { tb: 8 },
+    text: "8 TB",
+  };
+  const queued = enqueueSettledSteer(emptySteerQueue, {
+    id: "a",
+    text: "8 TB",
+    cancellable: true,
+    surfaceReply: reply,
+  });
+
+  it("给定答复被取走，则到这一轮结束之前仍算已答复：那条用户消息要晚一会儿才出现", () => {
+    const taken = consumeSteers(queued, [{ queuedId: "a" }]);
+    expect(taken.items).toEqual([]);
+    expect(steerSurfaceReplies(taken, [])).toEqual([reply]);
+
+    for (const ok of [true, false]) {
+      const { queue, undelivered } = settleSteerTurn(taken, ok);
+      expect(steerSurfaceReplies(queue, [])).toEqual([]);
+      expect(undelivered).toEqual([]);
+    }
+  });
+
+  it("给定答复被撤回，则立刻不算", () => {
+    expect(steerSurfaceReplies(dropSteers(queued, ["a"]), [])).toEqual([]);
+  });
+
+  it("给定还没等到应答的不算、没送达的算", () => {
+    const pending = enqueueSteer(emptySteerQueue, {
+      id: "local",
+      text: "8 TB",
+      surfaceReply: reply,
+    });
+    expect(steerSurfaceReplies(pending, [])).toEqual([]);
+    expect(steerSurfaceReplies(emptySteerQueue, queued.items)).toEqual([reply]);
   });
 });

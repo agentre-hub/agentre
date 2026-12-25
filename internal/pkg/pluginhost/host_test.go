@@ -16,7 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -1059,6 +1059,12 @@ func TestToolVisibility_ModelAndAppHidden(t *testing.T) {
 		{
 			name:          "event sink always hidden from both",
 			tool:          &mcp.Tool{Name: EventToolName},
+			wantHidden:    true,
+			wantAppHidden: true,
+		},
+		{
+			name:          "call receiver always hidden from both",
+			tool:          &mcp.Tool{Name: ReceiveToolName, Meta: mcp.Meta{"ui": map[string]any{"visibility": []any{"model", "app"}}}},
 			wantHidden:    true,
 			wantAppHidden: true,
 		},

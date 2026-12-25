@@ -111,7 +111,7 @@ type ChatTranscriptProps = {
   loadingEarlier?: boolean;
   /** 取回更早那一段正文;未传 = 不给入口(只读调用方)。 */
   onLoadEarlier?: () => void;
-  /** 会话处于只读或不可发送态：卡片按钮禁用并说明原因，插件页面禁调工具与填输入框。 */
+  /** 会话不能写：界面插件不能发消息，插件页面禁调工具与填输入框。 */
   readOnly?: boolean;
 };
 

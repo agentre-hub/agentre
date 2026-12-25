@@ -26,11 +26,6 @@ import { splitErrorDetail } from "@/lib/error-detail";
 import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 
 import {
-  PeerCancelSteer,
-  PeerChangeSteerMode,
-  PeerSteer,
-} from "../../../../wailsjs/go/app/App";
-import {
   ChatComposer,
   ChatTranscript,
   type ChatComposerHandle,
@@ -50,12 +45,13 @@ import {
 } from "../chat-panel/steer-queue-actions";
 import {
   PEER_CARD_SESSION_ID,
+  peerSteerPorts,
   usePeerTranscriptPorts,
   type PeerReplyOutcome,
 } from "./peer-ports";
 import type { PeerChatMessage } from "./peer-transcript";
 import { classifyPeerSendFailure } from "./send-failure";
-import type { chat_svc, wire } from "../../../../wailsjs/go/models";
+import type { chat_svc } from "../../../../wailsjs/go/models";
 
 export type PeerPanelProps = {
   fingerprint: string;
@@ -79,13 +75,6 @@ function peerMessageToChatMessage(m: PeerChatMessage): chat_svc.ChatMessage {
   return m as unknown as chat_svc.ChatMessage;
 }
 
-// 对端的应答里没说的那几格按「没有」算。
-const asReceipt = (receipt: wire.SteerResult) => ({
-  ...receipt,
-  queuedId: receipt.queuedId ?? "",
-  cancellable: receipt.cancellable ?? false,
-});
-
 export function PeerPanel({
   fingerprint,
   conversationId,
@@ -100,7 +89,6 @@ export function PeerPanel({
   const attach = usePeerSessionsStore((s) => s.attach);
   const reattach = usePeerSessionsStore((s) => s.reattach);
   const detach = usePeerSessionsStore((s) => s.detach);
-  const loadCapabilities = usePeerSessionsStore((s) => s.loadCapabilities);
   const run = usePeerSessionsStore((s) => s.run);
   const queued = useQueuedMessagesStore((s) => s.queuedBySession.get(key));
   const dropped = useQueuedMessagesStore((s) => s.droppedBySession.get(key));
@@ -138,29 +126,9 @@ export function PeerPanel({
   // 「对端这条会话此刻在不在跑」——attach 交回的初值 + 实时帧推进（见 store）。
   const turnRunning = session?.lifecycleState === "running";
 
-  // steerPorts 是对端这条会话的排队通道；enqueue 投递的内容由调用方给。
   const steerPorts = (
-    message: Pick<ChatComposerSubmit, "text" | "images"> = { text: "" },
-  ): SteerQueuePorts => {
-    const address = { fingerprint, conversationId };
-    const images = (message.images ?? []).map(({ name, dataUrl }) => ({
-      name,
-      dataUrl,
-    }));
-    return {
-      enqueue: () =>
-        PeerSteer({
-          ...address,
-          text: message.text,
-          ...(images.length > 0 ? { images } : {}),
-        } as Parameters<typeof PeerSteer>[0]).then(asReceipt),
-      changeMode: (queuedId, mode) =>
-        PeerChangeSteerMode({ ...address, queuedId, mode }).then(asReceipt),
-      cancel: (queuedId) => PeerCancelSteer({ ...address, queuedId }),
-      delivery: async () =>
-        (await loadCapabilities(fingerprint, conversationId))?.delivery ?? null,
-    };
-  };
+    message?: Pick<ChatComposerSubmit, "text" | "images">,
+  ): SteerQueuePorts => peerSteerPorts(fingerprint, conversationId, message);
 
   const notifySendFailure = (reason: string | undefined) => {
     // 把机器原话解析成一句事实。
@@ -387,7 +355,6 @@ export function PeerPanel({
                 messages={messages}
                 // 生成中指示只在对端那一轮真的在跑、且不是停下来等我的时候出现。
                 streaming={turnRunning && !session?.transcript.waitingForInput}
-                readOnly={status !== "ready"}
               />
             </TranscriptPortsProvider>
           </SessionLocationProvider>

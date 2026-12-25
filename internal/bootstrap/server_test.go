@@ -3,6 +3,8 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 
 	"go.uber.org/mock/gomock"
@@ -173,5 +175,56 @@ func TestReplayOnLoginServer_GivenSignedOut_ThenCapabilitiesStaySignedOut(t *tes
 	}
 	if stub.mintCalls != 0 {
 		t.Fatalf("MintGitCredentials calls = %d, want 0", stub.mintCalls)
+	}
+}
+
+// 装饰器盖住的能力，经 server_svc.Server() 取用的一方只会得到「不可用」。新增能力时同样要转发。
+func TestReplayOnLoginServer_ForwardsEveryCapabilityOfTheRealService(t *testing.T) {
+	inner := reflect.TypeOf(server_svc.New(server_svc.NewHTTPClient("https://app.agentrehub.com", ""), nil))
+	wrapper := reflect.TypeOf(&replayOnLoginServer{})
+	// 用量在装配时直接拿到里面的服务，不经 server_svc.Server()。
+	direct := []string{"FetchUsageOverview", "FetchUsageBill"}
+	var hidden []string
+	for method := range inner.Methods() {
+		if _, ok := wrapper.MethodByName(method.Name); !ok && !slices.Contains(direct, method.Name) {
+			hidden = append(hidden, method.Name)
+		}
+	}
+	if len(hidden) > 0 {
+		t.Fatalf("replayOnLoginServer hides %v", hidden)
+	}
+}
+
+type appShareServerStub struct {
+	server_svc.ServerSvc
+	server_svc.AppShareClient
+	opened  server_svc.AppShareOpenRequest
+	deleted int64
+}
+
+func (s *appShareServerStub) OpenAppShare(_ context.Context, req server_svc.AppShareOpenRequest) (*server_svc.AppShare, error) {
+	s.opened = req
+	return &server_svc.AppShare{ID: 7, Ref: req.Ref}, nil
+}
+
+func (s *appShareServerStub) DeleteAppShare(_ context.Context, id int64) error {
+	s.deleted = id
+	return nil
+}
+
+func TestReplayOnLoginServer_GivenAnInstalledServer_ThenAppsCanBeShared(t *testing.T) {
+	stub := &appShareServerStub{}
+	installDefaultServerForTest(t, &replayOnLoginServer{ServerSvc: stub})
+
+	client, ok := server_svc.Server().(server_svc.AppShareClient)
+	if !ok {
+		t.Fatal("the installed server does not offer app sharing")
+	}
+	share, err := client.OpenAppShare(context.Background(), server_svc.AppShareOpenRequest{Kind: "app", Ref: "app-1"})
+	if err != nil || share.ID != 7 || stub.opened.Ref != "app-1" {
+		t.Fatalf("OpenAppShare() = %+v, %v; forwarded %+v", share, err, stub.opened)
+	}
+	if err := client.DeleteAppShare(context.Background(), 7); err != nil || stub.deleted != 7 {
+		t.Fatalf("DeleteAppShare() error = %v, forwarded id %d", err, stub.deleted)
 	}
 }

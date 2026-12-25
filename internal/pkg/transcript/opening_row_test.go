@@ -24,9 +24,10 @@ func userRowJSON(t *testing.T, source UserSource, bs ...blocks.ContentBlock) str
 // 已经发给对端的那几帧一帧都不变：重发的用户消息在对端是另一条消息。
 func TestAppendToUserRow_KeepsWhatPeersAlreadyHave(t *testing.T) {
 	image := blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1}}}
-	base := userRowJSON(t, UserSource{Device: "sha256:phone", Name: "iPhone"}, blocks.TextBlock{Text: "一"}, image)
-	answer := &agentruntime.CardAnswer{Digest: "d", Index: 1}
-	more := userRowJSON(t, UserSource{Device: "sha256:web", CardAnswer: answer}, blocks.TextBlock{Text: "二"}, image)
+	opening := agentruntime.SurfaceReply{Surface: "tag:card", Digest: "a"}
+	base := userRowJSON(t, UserSource{Device: "sha256:phone", Name: "iPhone", SurfaceReplies: []agentruntime.SurfaceReply{opening}}, blocks.TextBlock{Text: "一"}, image)
+	replies := []agentruntime.SurfaceReply{{Surface: "tag:card", Digest: "d", Index: 1}}
+	more := userRowJSON(t, UserSource{Device: "sha256:web", SurfaceReplies: replies}, blocks.TextBlock{Text: "二"}, image)
 
 	joined, rows, err := AppendToUserRow(41, base, more)
 	require.NoError(t, err)
@@ -39,6 +40,8 @@ func TestAppendToUserRow_KeepsWhatPeersAlreadyHave(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(joined), &after))
 	require.Len(t, after, 4)
 	assert.Equal(t, before, after[:2])
+	assert.Equal(t, append([]agentruntime.SurfaceReply{opening}, replies...), UserMessageSource(joined).SurfaceReplies,
+		"整行的来源带上每一条的答复")
 
 	msg := &transcript_entity.Message{ID: 41, SessionID: 1, Role: "user", BlocksJSON: base}
 	publisher := NewFramePublisher()
@@ -53,7 +56,7 @@ func TestAppendToUserRow_KeepsWhatPeersAlreadyHave(t *testing.T) {
 	steer, ok := DurableUserMessage(pending[0].Frame.Event)
 	require.True(t, ok)
 	assert.Equal(t, "二", steer.Text)
-	assert.Equal(t, answer, steer.CardAnswer)
+	assert.Equal(t, replies, steer.SurfaceReplies)
 	_, attached := DurableAttachment(pending[1].Frame.Event)
 	assert.True(t, attached)
 }

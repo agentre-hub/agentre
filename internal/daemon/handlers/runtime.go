@@ -151,6 +151,14 @@ type RuntimeDeps struct {
 	// PluginMCP 为已登录 agentred 上的每轮会话组装本机插件网关 MCP 服务与不可用提示。
 	// nil 或未登录时返回空（桌面端经既有 MCP 隧道提供插件）。
 	PluginMCP func(ctx context.Context, sess plugingate.Session) ([]agentruntime.MCPServerSpec, []plugingate.Notice)
+	// PluginSkillsPrompt 为已登录 agentred 上的系统提示词引擎生成插件技能清单。
+	// nil、未登录或引擎不走系统提示词通道时返回空串。
+	PluginSkillsPrompt func(ctx context.Context, sess plugingate.Session) string
+	// HasPluginSessionSnapshot 报告本机插件闸门是否已为该会话拍下快照，
+	// 命中时跳过来源查库。
+	HasPluginSessionSnapshot func(conversationID string) bool
+	// SessionSuppressesUISkills 报告已存在的会话是否由消息类插件或应用发起（无界面显示）。
+	SessionSuppressesUISkills func(ctx context.Context, conversationID string) bool
 	// PluginEvents 在轮次结束、故障与审批/提问等待处发射插件事件。
 	PluginEvents PluginEventSink
 }
@@ -1402,17 +1410,32 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		string(em.peer),
 		em.conversationID,
 	)
+	caps := rt.Capabilities()
+	skillsRoute := caps.PluginSkillsRoute()
+	suppressUISkills := false
+	if (h.deps.PluginMCP != nil || h.deps.PluginSkillsPrompt != nil) &&
+		skillsRoute != capability.PluginSkillsRouteNone &&
+		(h.deps.HasPluginSessionSnapshot == nil || !h.deps.HasPluginSessionSnapshot(em.conversationID)) {
+		suppressUISkills = h.sessionSuppressesUISkills(ctx, em, request)
+	}
+	pgSess := plugingate.Session{
+		AgentSyncID:        request.GetAgentSyncId(),
+		AgentID:            request.GetAgentId(),
+		SessionID:          em.rid,
+		ConversationID:     em.conversationID,
+		BackendSupportsMCP: caps.Has(capability.CapMCPTools),
+		SkillsRoute:        skillsRoute,
+		SuppressUISkills:   suppressUISkills,
+	}
 	var pluginNotices []plugingate.Notice
 	if h.deps.PluginMCP != nil {
-		localPlugins, notices := h.deps.PluginMCP(ctx, plugingate.Session{
-			AgentSyncID:        request.GetAgentSyncId(),
-			AgentID:            request.GetAgentId(),
-			SessionID:          em.rid,
-			ConversationID:     em.conversationID,
-			BackendSupportsMCP: rt.Capabilities().Has(capability.CapMCPTools),
-		})
+		localPlugins, notices := h.deps.PluginMCP(ctx, pgSess)
 		mcpServers = mergeDaemonPluginMCPServers(mcpServers, localPlugins)
 		pluginNotices = notices
+	}
+	systemPrompt := request.GetSystemPrompt()
+	if h.deps.PluginSkillsPrompt != nil && skillsRoute == capability.PluginSkillsRouteSystemPrompt {
+		systemPrompt = agentruntime.AppendPromptSection(systemPrompt, h.deps.PluginSkillsPrompt(ctx, pgSess))
 	}
 
 	req := agentruntime.RunRequest{
@@ -1425,7 +1448,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		SessionID:         em.rid,
 		ConversationID:    em.conversationID,
 		Cwd:               request.GetCwd(),
-		SystemPrompt:      request.GetSystemPrompt(),
+		SystemPrompt:      systemPrompt,
 		ProviderSessionID: request.GetProviderSessionId(),
 		UserText:          request.GetUserText(),
 		UserBlocks:        userBlocks,
@@ -1444,7 +1467,6 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		// desktop 执行；已登录 agentred 的本机插件服务已直接追加，不走桌面隧道改写。
 		MCPServers:     mcpServers,
 		EnabledPlugins: enabledPluginsForDaemon(bt, request.GetEnabledPlugins()),
-		UIEnabled:      h.resolveUIEnabled(bt, request.UiEnabled, request.GetAgentSyncId()),
 	}
 	if piPreparer != nil {
 		// PermissionMode carries only the remote transport generation owner for
@@ -1941,10 +1963,10 @@ func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource
 		}
 	}
 	return transcript.UserSource{
-		Device:     devicefp.Initiator(request.GetSourceDevice()),
-		Name:       request.GetSourceDeviceName(),
-		Origin:     origin,
-		CardAnswer: protowire.CardAnswerFromProto(request.GetCardAnswer()),
+		Device:         devicefp.Initiator(request.GetSourceDevice()),
+		Name:           request.GetSourceDeviceName(),
+		Origin:         origin,
+		SurfaceReplies: protowire.SurfaceRepliesFromProto(request.GetSurfaceReplies()),
 	}
 }
 
@@ -2548,14 +2570,14 @@ func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agent
 	out := make([]agentruntime.ConsumedSteer, len(sc.Steers))
 	copied := false
 	for i, st := range sc.Steers {
-		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || entry.CardAnswer != nil) {
+		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || len(entry.SurfaceReplies) > 0) {
 			if !copied {
 				copy(out, sc.Steers)
 				copied = true
 			}
 			out[i].SourcePeer = entry.Peer
 			out[i].SourceName = entry.Name
-			out[i].CardAnswer = entry.CardAnswer
+			out[i].SurfaceReplies = entry.SurfaceReplies
 		}
 	}
 	if !copied {
@@ -3062,16 +3084,16 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	// 要在交给 backend **之前**记:它可能在 Steer 返回之前就已经消费。没交出去就清掉。
 	if params.QueuedID != "" {
 		h.deps.SteerSource.Record(params.QueuedID, SteerSourceEntry{
-			Peer:       peerFingerprint(ctx),
-			Name:       peerName(ctx),
-			CardAnswer: params.CardAnswer,
+			Peer:           peerFingerprint(ctx),
+			Name:           peerName(ctx),
+			SurfaceReplies: params.SurfaceReplies,
 		})
 	}
 	if _, opens := s.(agentruntime.AutonomousTurnSource); opens && params.QueuedID != "" {
 		turnHandovers.Accept(rid, turnhandover.Message{ID: params.QueuedID, Text: params.Text})
 	}
 	receipt, err := s.Steer(ctx, rid, agentruntime.SteerRequest{
-		QueuedID: params.QueuedID, Text: params.Text, Blocks: content, Mode: params.Mode, CardAnswer: params.CardAnswer,
+		QueuedID: params.QueuedID, Text: params.Text, Blocks: content, Mode: params.Mode, SurfaceReplies: params.SurfaceReplies,
 	})
 	leave() // 下面可能要等会话放开,后面的不必跟着等
 	if err != nil {
@@ -3603,7 +3625,6 @@ func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrew
 			return nil, agentruntime.GoalRequest{}, nil, rerr
 		}
 		applyTurnEngineProfile(req.Backend, engineProfile)
-		req.UIEnabled = h.resolveUIEnabled(engine_profile_entity.BackendType(req.Backend.Type), p.UiEnabled, p.GetAgentSyncId())
 		// 桌面端直连时随目标附带的租约,在解析供应商之前交给租约缓存。与 Run 分开持有:一轮收尾
 		// 会放掉它那一份,而目标还在跑。
 		attached := runLeasesFromProto(peerFingerprint(ctx), p.GetProviderLeases())
@@ -4212,24 +4233,4 @@ func enabledPluginsForDaemon(bt engine_profile_entity.BackendType, requested map
 		return ctlskill.ApplyDefaultEnabledPlugins(requested)
 	}
 	return requested
-}
-
-// resolveUIEnabled 决定本轮是否向支持画卡片的后端（Claude Code / Codex / Pi）开启画界面标记：
-// 不支持的后端恒为 false；请求显式携带 ui_enabled 时按请求取值；否则（控制台发起）取引擎快照
-// 中该成员的 ui_enabled，成员缺失时默认 true。
-func (h *RuntimeHandlers) resolveUIEnabled(bt engine_profile_entity.BackendType, requested *bool, agentSyncID string) bool {
-	if !agentruntime.SupportsUIMarker(bt) {
-		return false
-	}
-	if requested != nil {
-		return *requested
-	}
-	if h.deps.MemberForSyncID != nil {
-		if agentSyncID := strings.TrimSpace(agentSyncID); agentSyncID != "" {
-			if member, ok := h.deps.MemberForSyncID(agentSyncID); ok {
-				return member.UIEnabled
-			}
-		}
-	}
-	return true
 }

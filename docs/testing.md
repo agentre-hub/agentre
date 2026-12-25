@@ -140,6 +140,7 @@ A **guard test** pins a convention that has no natural home in ordinary tests �
 | `internal/daemon/runtime_imports_test.go` | The backends registered in the daemon's `agentruntime` registry — stops someone deleting the empty `init` import file |
 | `internal/pkg/agentruntime/runtimes/usagetest/registry_test.go` | Every registered runtime declares its usage reporting, and one that claims to report has a package test calling `usagetest.Run` — otherwise a new backend would silently leave its tokens out of the usage ledger. Lanes not wired yet appear as skipped cases |
 | `internal/desktop/darwin_bundle_test.go` | `wails dev` macOS identity (`Info.dev.plist`) stays distinct from the installed app — stops Dock/Spaces swallowing the hidden startup window |
+| `internal/guard/plugin_generality_test.go` | Production code and dependency lists name no concrete plugin's tag, code language, component library or skill package |
 | `frontend/src/__tests__/i18n.test.ts` | Static `t("…")` keys resolve, and `zh-CN` / `en` expose the same key set |
 | `frontend/src/__tests__/eslint-i18n.test.ts` | The i18n ESLint rule is really loaded, at the right severity and scope |
 | `frontend/src/__tests__/design-tokens.test.ts` | Color tokens are used instead of literal colors, and every `status-*` color class in the sources names a `--color-status-*` token that `tokens.css` defines (Tailwind v4 emits nothing for an undefined one) |
@@ -230,5 +231,5 @@ Per-task focused tests miss cross-package breakage (an entity change breaking an
 
 - The Red→Green→Refactor loop, Fix Discipline, SOLID → [`develop.md`](./develop.md)
 - Driving the real app, and what a verification run must leave behind → [`verification.md`](./verification.md)
-- The unified GUI e2e harness and its three committed smoke boundaries → [`../e2e/README.md`](../e2e/README.md)
+- The unified GUI e2e harness and what its committed specs cover → [`../e2e/README.md`](../e2e/README.md)
 - Wiring a new agent backend, with its own TDD checklist → [`agent-backend.md`](./agent-backend.md)

@@ -58,6 +58,62 @@ describe("ReviewDetailPage", () => {
     expect(screen.getByTestId("files-stub")).toHaveTextContent("files:1");
   });
 
+  it("Given a jump is still looking for its target When another jump starts or the page unmounts Then the earlier lookup stops", async () => {
+    const detail = makeDetail({
+      reviewers: [SAMPLE_REVIEWER_AGENT],
+      work: [
+        {
+          agent: SAMPLE_REVIEWER_AGENT,
+          role: "review",
+          state: "running",
+          since: Date.now() - 5_000,
+        },
+      ],
+    });
+    const { unmount } = renderWithI18n(
+      <ReviewDetailPage
+        id={detail.id}
+        ports={createMockPorts({
+          get: vi.fn().mockResolvedValue(detail),
+          deliverables: vi.fn().mockResolvedValue({
+            note: "",
+            noteAttachments: [],
+            checklist: [{ id: "ck-jump", title: "Jump", state: "done" }],
+            items: [],
+          }),
+        })}
+        nav={createMockNav()}
+        renderFiles={stubRenderFiles}
+      />,
+    );
+    const row = await screen.findByTestId("conversation-checklist-row");
+
+    vi.useFakeTimers();
+    const query = vi.spyOn(document, "querySelector");
+    const lookups = () =>
+      query.mock.calls.flatMap(
+        ([selector]) => /ck-jump|agent-work/.exec(selector) ?? [],
+      );
+    try {
+      fireEvent.click(row);
+      vi.advanceTimersByTime(500);
+      expect(new Set(lookups())).toEqual(new Set(["ck-jump"]));
+
+      query.mockClear();
+      fireEvent.click(screen.getByTestId("review-work-chip"));
+      vi.advanceTimersByTime(500);
+      expect(new Set(lookups())).toEqual(new Set(["agent-work"]));
+
+      fireEvent.click(screen.getByTestId("review-work-chip"));
+      unmount();
+      query.mockClear();
+      vi.advanceTimersByTime(5_000);
+      expect(lookups()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Given the files tab is open When a review event arrives and re-reading the review fails Then the files still refresh instead of leaving an unhandled rejection", async () => {
     const detail = makeDetail({ status: "pending" });
     const get = vi.fn().mockResolvedValue(detail);

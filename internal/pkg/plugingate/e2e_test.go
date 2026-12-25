@@ -17,9 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
-	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/pluginspec"
 )
 
 const gateHelperEnv = "AGENTRE_PLUGINGATE_E2E_HELPER"
@@ -243,6 +244,7 @@ func TestEndToEnd_RealPluginHostAndStdioMCP(t *testing.T) {
 		SessionID:          202,
 		ConversationID:     "conv-e2e",
 		BackendSupportsMCP: true,
+		SkillsRoute:        capability.PluginSkillsRouteMCP,
 	})
 	assert.Empty(t, notices)
 	require.Len(t, specs, 2)

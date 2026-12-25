@@ -47,6 +47,8 @@ func validPlugin(t *testing.T) *plugin_entity.Plugin {
 		"delete_repo":  plugin_entity.ToolModeOff,
 	}))
 	require.NoError(t, p.SetAgentSyncIDs([]string{"agent-1", "agent-2"}))
+	p.AutoGrant = true
+	require.NoError(t, p.SetExcludedAgentSyncIDs([]string{"agent-3"}))
 	require.NoError(t, p.SetLink(&plugin_entity.Link{
 		Events:             map[string]bool{"turn.ended": true},
 		IncludeBody:        true,
@@ -89,6 +91,11 @@ func TestPlugin_CheckAndTypedAccessors(t *testing.T) {
 		agents, err := p.GetAgentSyncIDs()
 		require.NoError(t, err)
 		assert.Equal(t, []string{"agent-1", "agent-2"}, agents)
+
+		excluded, err := p.GetExcludedAgentSyncIDs()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"agent-3"}, excluded)
+		assert.True(t, p.AutoGrant)
 
 		link, err := p.GetLink()
 		require.NoError(t, err)
@@ -194,6 +201,13 @@ func TestPlugin_RemoveAgentSyncID(t *testing.T) {
 	assert.False(t, link.Can.Create, "默认 agent 没了就不能再开新会话")
 	assert.True(t, link.Can.Reply)
 	assert.NoError(t, p.Check(), "清理后的定义必须仍能保存")
+
+	changed, err = p.RemoveAgentSyncID("agent-3")
+	require.NoError(t, err)
+	assert.True(t, changed, "只出现在 excluded_agent_sync_ids 中时也必须摘除并报告已变更")
+	excluded, err := p.GetExcludedAgentSyncIDs()
+	require.NoError(t, err)
+	assert.Empty(t, excluded)
 
 	changed, err = p.RemoveAgentSyncID("agent-999")
 	require.NoError(t, err)

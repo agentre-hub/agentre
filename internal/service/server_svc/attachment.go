@@ -75,9 +75,9 @@ func (s *service) GetAttachment(ctx context.Context, sha256Hex string) (io.ReadC
 	return rc, size, nil
 }
 
-// attachmentHTTPClient 返回用于大附件流式传输的 http.Client：复用底层 Transport 但不设
-// 15 秒总超时，以免 25 MiB 传输在慢速网络下被客户端强行截断；生命周期由调用方 ctx 控制。
-func (c *serverClient) attachmentHTTPClient() *http.Client {
+// untimedHTTPClient 复用底层 Transport 但不设 15 秒总超时，给大文件传输与 server 要处理很久的
+// 请求用，以免在慢速网络下被客户端强行截断；生命周期由调用方 ctx 控制。
+func (c *serverClient) untimedHTTPClient() *http.Client {
 	return &http.Client{Transport: c.http.Transport}
 }
 
@@ -97,7 +97,7 @@ func (c *serverClient) putAttachmentRaw(ctx context.Context, path string, body i
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 
-	resp, err := c.attachmentHTTPClient().Do(req)
+	resp, err := c.untimedHTTPClient().Do(req)
 	if err != nil {
 		if isUnreachableErr(err) {
 			return ErrServerUnreachable
@@ -131,7 +131,7 @@ func (c *serverClient) getAttachmentRaw(ctx context.Context, path string) (io.Re
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 
-	resp, err := c.attachmentHTTPClient().Do(req)
+	resp, err := c.untimedHTTPClient().Do(req)
 	if err != nil {
 		if isUnreachableErr(err) {
 			return nil, 0, ErrServerUnreachable

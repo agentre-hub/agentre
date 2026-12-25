@@ -159,7 +159,7 @@ func TestPluginSvc_ReadyAndLinkChangePushContextAndKick_DisableStopsDelivery(t *
 	}))
 	require.NoError(t, repo.Create(ctx, row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Agents:        agentRepo,
 		Keychain:      keychain.NewMemory(),
@@ -244,7 +244,7 @@ func TestPublishSessionEvent_EnrichesAgentDeviceConsoleURLAndSessionOrigin(t *te
 	}, nil).AnyTimes()
 
 	consoleBase := "https://app.agentrehub.com/"
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Agents:   agentsMock,
 		Keychain: keychain.NewMemory(),
@@ -370,7 +370,7 @@ func TestService_CrossDeviceOwnershipCompletedInInbox(t *testing.T) {
 	}))
 	require.NoError(t, repo.Create(ctx, row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:       repo,
 		Keychain:      keychain.NewMemory(),
 		RemoteDevices: &stubRemoteDevicesWithList{self: "sha256:self-mac"},

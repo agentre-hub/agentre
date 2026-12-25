@@ -6,7 +6,6 @@ import {
   type CallPluginPageResult,
   type FilePreviewFailure,
   type MentionRef,
-  type SendCardAnswerInput,
   type TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
@@ -14,15 +13,17 @@ import { toast } from "sonner";
 
 import i18n from "@/i18n";
 import { pluginSettingsPath } from "@/lib/app-routing";
-import { loadCardDraft, saveCardDraft } from "@/lib/card-drafts";
+import { desktopSurfaces } from "@/lib/desktop-surfaces";
 import { splitErrorDetail } from "@/lib/error-detail";
 import {
   decodePluginPageResultJson,
   localizePluginPageError,
 } from "@/lib/plugin-page-errors";
+import { desktopSurfaceDrafts } from "@/lib/surface-drafts";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useFileSettingsStore } from "@/stores/file-settings-store";
+import { queuedSurfaceReplies } from "@/stores/queued-messages-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   type WorkRoot,
@@ -312,42 +313,36 @@ export const desktopTranscriptPorts = {
     },
   },
 
-  loadCardDraft(key) {
-    return loadCardDraft(key);
-  },
-
-  saveCardDraft(key, values) {
-    saveCardDraft(key, values);
-  },
-
   // 会话内由 ChatPanel 的会话级端口接管（走完整的发送/排队/乐观更新链路）；
   // 根端口保留兜底实现，保证脱离 ChatPanel 的转录也能发送。
-  async sendCardAnswer(input: SendCardAnswerInput) {
-    const sid = input.sessionId ?? 0;
-    const meta = sid > 0 ? useSessionMetaStore.getState().metas.get(sid) : null;
-    if (!sid || !meta?.agentId) {
-      throw new Error(i18n.t("common.operationFailed"));
-    }
-    await SendChatMessage(
-      chat_svc.SendRequest.createFrom({
-        sessionId: sid,
-        agentId: meta.agentId,
-        text: input.text,
-        cardAnswer: {
-          digest: input.digest,
-          index: input.index,
-          action: input.action,
-          ...(input.buttonText ? { buttonText: input.buttonText } : {}),
-          valuesJson: input.values as unknown as number[],
-        },
-      }),
-    );
+  surfaceReplies: {
+    async send({ sessionId, reply }) {
+      const agentId = useSessionMetaStore
+        .getState()
+        .metas.get(sessionId)?.agentId;
+      if (!agentId) throw new Error(i18n.t("common.operationFailed"));
+      await SendChatMessage(
+        chat_svc.SendRequest.createFrom({
+          sessionId,
+          agentId,
+          text: reply.text,
+          surfaceReplies: [
+            { ...reply, values: reply.values as unknown as number[] },
+          ],
+        }),
+      );
+    },
+    queued: queuedSurfaceReplies,
   },
 
   // 输入框归各 ChatPanel / PeerPanel 实例持有，由会话级 TranscriptPortsProvider 覆写。
   fillComposer() {},
 
   pluginNames: desktopPluginNames,
+
+  surfaces: desktopSurfaces,
+
+  surfaceDrafts: desktopSurfaceDrafts,
 
   // 页面调用可能等待人工审批，不设客户端超时；错误统一折成本地化事实与下一步。
   async callPluginPage(

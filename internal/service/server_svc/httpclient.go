@@ -81,16 +81,18 @@ func (e *httpErr) HTTPStatus() int { return e.status }
 // do 发起一次普通请求；out 若非 nil，会把响应 JSON 解码进去。返回 HTTP 状态码与错误。
 // 网络层失败统一返回 ErrServerUnreachable，便于上层一处处理。
 func (c *serverClient) do(ctx context.Context, method, path string, body any, out any) (int, error) {
-	return c.doRequest(ctx, method, path, body, out, false)
+	return c.doRequest(ctx, c.http, method, path, body, out, false)
 }
 
 // doGated 是一次受同步契约版本约束的请求：带上版本头，版本不一致时暂停并返回
 // 类型化错误，而且暂停期间一个网络请求也不发。
 func (c *serverClient) doGated(ctx context.Context, method, path string, body any, out any) (int, error) {
-	return c.doRequest(ctx, method, path, body, out, true)
+	return c.doRequest(ctx, c.http, method, path, body, out, true)
 }
 
-func (c *serverClient) doRequest(ctx context.Context, method, path string, body any, out any, gated bool) (int, error) {
+func (c *serverClient) doRequest(
+	ctx context.Context, httpClient *http.Client, method, path string, body any, out any, gated bool,
+) (int, error) {
 	if gated {
 		if mismatch := c.VersionMismatch(); mismatch != nil {
 			return http.StatusUpgradeRequired, &syncwire.VersionMismatchError{VersionMismatch: *mismatch}
@@ -126,7 +128,7 @@ func (c *serverClient) doRequest(ctx context.Context, method, path string, body 
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 
-	resp, err := c.http.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		var netErr net.Error
 		if errors.As(err, &netErr) ||
@@ -140,19 +142,7 @@ func (c *serverClient) doRequest(ctx context.Context, method, path string, body 
 	defer func() { _ = resp.Body.Close() }()
 
 	if gated && resp.StatusCode == http.StatusUpgradeRequired {
-		// 只有 HTTP 426 + 业务码 30506 才是同步契约版本不一致；反代自己发的 426、
-		// 或者读不出来的响应都只是普通错误。
-		var env envelope[syncwire.VersionMismatch]
-		if json.NewDecoder(resp.Body).Decode(&env) == nil && env.Code == syncwire.CodeVersionMismatch {
-			mismatch := syncwire.VersionMismatch{
-				ServerVersion: env.Data.ServerVersion,
-				// 本机版本只从自己的契约常量取，不信应答里回显的那个。
-				ClientVersion: syncwire.ContractVersion,
-			}
-			c.setVersionMismatch(&mismatch)
-			return resp.StatusCode, &syncwire.VersionMismatchError{VersionMismatch: mismatch}
-		}
-		return resp.StatusCode, &httpErr{status: resp.StatusCode, body: http.StatusText(resp.StatusCode)}
+		return resp.StatusCode, c.upgradeRequired(resp.Body)
 	}
 
 	if out != nil {
@@ -172,6 +162,23 @@ func (c *serverClient) doRequest(ctx context.Context, method, path string, body 
 		zap.String("method", method), zap.String("path", u.Path),
 		zap.Int("statusCode", resp.StatusCode), zap.Duration("duration", time.Since(started)))
 	return resp.StatusCode, nil
+}
+
+// upgradeRequired 把一个 426 应答翻成错误，并在它确实是同步契约版本不一致时记下来。
+func (c *serverClient) upgradeRequired(body io.Reader) error {
+	// 只有 HTTP 426 + 业务码 30506 才是同步契约版本不一致；反代自己发的 426、
+	// 或者读不出来的响应都只是普通错误。
+	var env envelope[syncwire.VersionMismatch]
+	if json.NewDecoder(body).Decode(&env) == nil && env.Code == syncwire.CodeVersionMismatch {
+		mismatch := syncwire.VersionMismatch{
+			ServerVersion: env.Data.ServerVersion,
+			// 本机版本只从自己的契约常量取，不信应答里回显的那个。
+			ClientVersion: syncwire.ContractVersion,
+		}
+		c.setVersionMismatch(&mismatch)
+		return &syncwire.VersionMismatchError{VersionMismatch: mismatch}
+	}
+	return &httpErr{status: http.StatusUpgradeRequired, body: http.StatusText(http.StatusUpgradeRequired)}
 }
 
 // VersionMismatch 交回这一条连接当前记着的版本状态（没有则为 nil）。

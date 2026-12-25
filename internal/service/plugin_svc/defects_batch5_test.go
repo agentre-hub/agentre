@@ -102,7 +102,7 @@ func TestDefectA_FirstTurnAfterBootWaitsForInitialApply(t *testing.T) {
 		release:       make(chan struct{}),
 	}
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:            repo,
 		Keychain:           keychain.NewMemory(),
 		WaitSettledTimeout: 3 * time.Second,
@@ -116,14 +116,14 @@ func TestDefectA_FirstTurnAfterBootWaitsForInitialApply(t *testing.T) {
 
 	doneCh := make(chan int, 1)
 	go func() {
-		specs := svc.BuildTurnMCP(context.Background(), &agent_entity.Agent{ID: 1, SyncID: "ag-boot-a"}, 0)
+		specs := turnSpecs(svc, &agent_entity.Agent{ID: 1, SyncID: "ag-boot-a"}, nil)
 		doneCh <- len(specs)
 	}()
 
-	// 在初始 ApplyFromRepo 释放前，BuildTurnMCP 应仍在等待而不会提前拍下空快照
+	// 在初始 ApplyFromRepo 释放前，BuildTurnPlugins 应仍在等待而不会提前拍下空快照
 	select {
 	case n := <-doneCh:
-		t.Fatalf("BuildTurnMCP 在初始 ApplyFromRepo 完成前提前返回了 (specs=%d)", n)
+		t.Fatalf("BuildTurnPlugins 在初始 ApplyFromRepo 完成前提前返回了 (specs=%d)", n)
 	case <-time.After(80 * time.Millisecond):
 	}
 
@@ -133,7 +133,7 @@ func TestDefectA_FirstTurnAfterBootWaitsForInitialApply(t *testing.T) {
 	case n := <-doneCh:
 		assert.Greater(t, n, 0, "释放初始 ApplyFromRepo 后首轮应注入插件工具")
 	case <-time.After(3 * time.Second):
-		t.Fatal("BuildTurnMCP 超时未返回")
+		t.Fatal("BuildTurnPlugins 超时未返回")
 	}
 }
 
@@ -231,7 +231,7 @@ func TestDefectB_ApplyFromRepoNonBlockingFetchAndRetry(t *testing.T) {
 	require.NoError(t, repo.Create(context.Background(), tarRow))
 
 	failDownload.Store(true)
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:        repo,
 		Store:          store,
 		Keychain:       keychain.NewMemory(),
@@ -299,7 +299,7 @@ func TestDefectF_UpdateCheckPersistsLastCheckAndRunsShortlyAfterStartWhenStale(t
 	repo := newMemPluginRepo()
 
 	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
-	svc1 := plugin_svc.New(plugin_svc.Deps{
+	svc1 := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:                 repo,
 		Store:                   store,
 		Keychain:                keychain.NewMemory(),
@@ -319,7 +319,7 @@ func TestDefectF_UpdateCheckPersistsLastCheckAndRunsShortlyAfterStartWhenStale(t
 	writeTestPluginManifest(t, work, "daily-plugin", "1.1.0", `{"name":"daily-plugin","version":"1.1.0","description":"v1.1"}`)
 	commitTestGit(t, work, "v1.1")
 
-	svc2 := plugin_svc.New(plugin_svc.Deps{
+	svc2 := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:                 repo,
 		Store:                   store,
 		Keychain:                keychain.NewMemory(),
@@ -345,7 +345,7 @@ func TestDefectF_UpdateCheckPersistsLastCheckAndRunsShortlyAfterStartWhenStale(t
 	writeTestPluginManifest(t, work, "daily-plugin", "1.2.0", `{"name":"daily-plugin","version":"1.2.0","description":"v1.2"}`)
 	commitTestGit(t, work, "v1.2")
 
-	svc3 := plugin_svc.New(plugin_svc.Deps{
+	svc3 := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:                 repo,
 		Store:                   store,
 		Keychain:                keychain.NewMemory(),
@@ -403,7 +403,7 @@ func TestDefectK_SweepRemovesLeftoverDataAndStoreRespectingAppKeys(t *testing.T)
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(catalogDir, "official.json"), []byte(`{}`), 0o644))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  dataDir,
@@ -434,7 +434,7 @@ func TestDefectK_SweepRemovesLeftoverDataAndStoreRespectingAppKeys(t *testing.T)
 func TestDefectL_CloseDoesNotRaceWithBackgroundSpawns(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		repo := newMemPluginRepo()
-		svc := plugin_svc.New(plugin_svc.Deps{
+		svc := newTestPluginSvc(plugin_svc.Deps{
 			Plugins:  repo,
 			Keychain: keychain.NewMemory(),
 			DataDir:  t.TempDir(),
@@ -479,7 +479,7 @@ func TestUninstallPlugin_RespectsExtraStoreKeysInUse(t *testing.T) {
 	require.NoError(t, row.SetPlacement(plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}))
 	require.NoError(t, repo.Create(context.Background(), row))
 
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: keychain.NewMemory(),
 		DataDir:  dataDir,
@@ -496,7 +496,7 @@ func TestUninstallPlugin_RespectsExtraStoreKeysInUse(t *testing.T) {
 func TestAddPlugin_TrimmedHeaderAndEnvKeysPreserveSecrets(t *testing.T) {
 	kc := keychain.NewMemory()
 	repo := newMemPluginRepo()
-	svc := plugin_svc.New(plugin_svc.Deps{
+	svc := newTestPluginSvc(plugin_svc.Deps{
 		Plugins:  repo,
 		Keychain: kc,
 		DataDir:  t.TempDir(),

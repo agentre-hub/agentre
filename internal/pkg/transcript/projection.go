@@ -254,7 +254,7 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 		}
 		return agentruntime.UserMessageEvent{
 			Text: data.Text, SourceDevice: devicefp.Initiator(data.SourceDevice), SourceDeviceName: data.SourceDeviceName,
-			Origin: data.Origin, CardAnswer: data.CardAnswer.toDomain(), Note: data.Note,
+			Origin: data.Origin, SurfaceReplies: data.SurfaceReplies, Note: data.Note,
 		}, true, nil
 	}
 	if message.Role != "assistant" {

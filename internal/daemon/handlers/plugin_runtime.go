@@ -15,7 +15,29 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
+
+// sessionSuppressesUISkills 判定本轮会话是否由消息类插件或应用发起（无界面显示）：
+// 既有会话以持久归属为准；首轮创建（尚未落库或 RecordSessionOwner 尚未返回）看请求自带的 Origin。
+func (h *RuntimeHandlers) sessionSuppressesUISkills(ctx context.Context, em *sessionEmitter, request *agentrewire.RuntimeRunRequest) bool {
+	if h.deps.SessionSuppressesUISkills != nil && h.deps.SessionSuppressesUISkills(ctx, em.conversationID) {
+		return true
+	}
+	o := request.GetOrigin()
+	if o == nil || !agentruntime.IsNonUIOriginKind(o.GetKind()) {
+		return false
+	}
+	if h.deps.ConversationExists != nil {
+		existed, err := h.deps.ConversationExists(ctx, em.conversationID)
+		return err == nil && !existed
+	}
+	if h.deps.SessionQuery != nil {
+		row, err := h.deps.SessionQuery.Find(ctx, em.peer, em.peerSessionID)
+		return err == nil && row == nil
+	}
+	return strings.TrimSpace(request.GetProviderSessionId()) == ""
+}
 
 // PluginEventSink 是 RuntimeHandlers 向插件事件发布器上报轮次终态与等待状态的窄端口。
 type PluginEventSink interface {

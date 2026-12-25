@@ -58,28 +58,28 @@ func TestEngineSnapshot_GivenAFullSnapshot_WhenEncoded_ThenItCarriesMetadataButN
 	assert.Equal(t, snapshot, back)
 }
 
-// Given 快照里的成员一节,When 编成 JSON,Then 每名成员带同步 id、生效引擎配置的同步 id、
-// 画界面开关与它的覆盖(与成员载荷同一组键),往返无损;没有覆盖的成员不带覆盖的键。
+// Given 快照里的成员一节,When 编成 JSON,Then 每名成员带同步 id、生效引擎配置的同步 id
+// 与它的覆盖(与成员载荷同一组键),往返无损;没有覆盖的成员不带覆盖的键。
 func TestEngineSnapshot_GivenMembers_WhenEncoded_ThenEachCarriesItsEffectiveEngineAndOverride(t *testing.T) {
 	snapshot := syncwire.EngineSnapshot{
 		Members: []syncwire.SnapshotMember{
 			{
-				SyncID: "agent-1", EngineProfileSyncID: "eng-1", UIEnabled: true,
+				SyncID: "agent-1", EngineProfileSyncID: "eng-1",
 				MemberOverride: syncwire.MemberOverride{
 					Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk-1", ModelKey: "mk-2"},
 					ReasoningEffort: "high",
 				},
 			},
-			{SyncID: "agent-2", EngineProfileSyncID: "", UIEnabled: false},
+			{SyncID: "agent-2", EngineProfileSyncID: ""},
 		},
 	}
 
 	raw, err := json.Marshal(snapshot)
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"members":[`+
-		`{"sync_id":"agent-1","engine_profile_sync_id":"eng-1","ui_enabled":true,`+
+		`{"sync_id":"agent-1","engine_profile_sync_id":"eng-1",`+
 		`"model_override":{"source":"provider","provider_key":"pk-1","model_key":"mk-2"},"reasoning_effort_override":"high"},`+
-		`{"sync_id":"agent-2","engine_profile_sync_id":"","ui_enabled":false}]`)
+		`{"sync_id":"agent-2","engine_profile_sync_id":""}]`)
 
 	var back syncwire.EngineSnapshot
 	require.NoError(t, json.Unmarshal(raw, &back))

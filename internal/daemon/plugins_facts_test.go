@@ -37,6 +37,7 @@ func TestSanitizeDevicePluginFacts_EnforcesContractLimitsOnRuneBoundaries(t *tes
 			Title:       longTitle,
 			Description: longDesc,
 			ReadOnly:    i%2 == 0,
+			HoldOpen:    i == 0,
 		}
 	}
 	tools[0].Name = longToolName
@@ -104,6 +105,8 @@ func TestSanitizeDevicePluginFacts_EnforcesContractLimitsOnRuneBoundaries(t *tes
 	assert.True(t, utf8.ValidString(first.Tools[0].Title))
 	assert.LessOrEqual(t, len(first.Tools[0].Description), 2048)
 	assert.True(t, utf8.ValidString(first.Tools[0].Description))
+	assert.True(t, first.Tools[0].HoldOpen)
+	assert.False(t, first.Tools[1].HoldOpen)
 	for _, tl := range first.Tools {
 		assert.NotEmpty(t, tl.Name)
 	}

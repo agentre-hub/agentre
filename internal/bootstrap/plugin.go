@@ -30,6 +30,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/pluginspec/bundled"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -113,6 +116,93 @@ func (pluginAccountDevicesAdapter) ListDevices(ctx context.Context) ([]plugin_sv
 	return out, nil
 }
 
+// pluginAccountClientAdapter 把界面插件的账号端点委托给当前的 server 服务。
+type pluginAccountClientAdapter struct{}
+
+func (pluginAccountClientAdapter) client() (server_svc.PluginUIClient, error) {
+	client, ok := server_svc.Server().(server_svc.PluginUIClient)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return client, nil
+}
+
+func (a pluginAccountClientAdapter) PreviewPlugin(ctx context.Context, req syncwire.PluginPreviewRequest) (*syncwire.PluginPreview, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.PreviewPlugin(ctx, req)
+}
+
+func (a pluginAccountClientAdapter) InstallPlugin(ctx context.Context, req syncwire.PluginInstallRequest) (*syncwire.PluginInstallResult, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.InstallPlugin(ctx, req)
+}
+
+func (a pluginAccountClientAdapter) EnablePlugin(ctx context.Context, req syncwire.PluginEnableRequest) (*syncwire.PluginEnableResult, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.EnablePlugin(ctx, req)
+}
+
+func (a pluginAccountClientAdapter) GetPluginFile(ctx context.Context, sha256Hex string, maxBytes int64) ([]byte, error) {
+	client, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.GetPluginFile(ctx, sha256Hex, maxBytes)
+}
+
+// pluginAccountSyncAdapter 把界面插件的账号侧落地委托给当前的同步引擎。引擎不在或不支持时报错：
+// 交回「没有登录」会让插件服务悄悄改在本机安装。
+type pluginAccountSyncAdapter struct{}
+
+func (pluginAccountSyncAdapter) engine() (plugin_svc.AccountSyncPort, error) {
+	engine, ok := sync_svc.Default().(plugin_svc.AccountSyncPort)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return engine, nil
+}
+
+func (a pluginAccountSyncAdapter) CurrentAccount(ctx context.Context) (int64, error) {
+	engine, err := a.engine()
+	if err != nil {
+		return 0, err
+	}
+	return engine.CurrentAccount(ctx)
+}
+
+func (a pluginAccountSyncAdapter) SyncOnce(ctx context.Context) error {
+	engine, err := a.engine()
+	if err != nil {
+		return err
+	}
+	return engine.SyncOnce(ctx)
+}
+
+func (a pluginAccountSyncAdapter) LandServerRow(ctx context.Context, row sync_svc.ServerRow, lock sync.Locker) error {
+	engine, err := a.engine()
+	if err != nil {
+		return err
+	}
+	return engine.LandServerRow(ctx, row, lock)
+}
+
+func (a pluginAccountSyncAdapter) SyncAround(ctx context.Context, accountID int64, call func(ctx context.Context) error) error {
+	engine, err := a.engine()
+	if err != nil {
+		return err
+	}
+	return engine.SyncAround(ctx, accountID, call)
+}
+
 // desktopPendingStillOpen 把插件事件发布器的断线补送等待检查委托给 chat_svc 单例；
 // chat_svc 在窗口启动阶段懒注册，未就绪时安全返回 false。
 func desktopPendingStillOpen(conversationID, requestID string) bool {
@@ -179,7 +269,22 @@ func (pluginSessionEventSink) Publish(ctx context.Context, sess *chat_entity.Ses
 	}
 }
 
-// initPlugins 装配桌面端插件应用服务、挂载 /mcp/plugin/ 网关处理、注册 TurnMCPProvider
+func desktopTurnPluginProvider(svc *plugin_svc.Service) chat_svc.TurnPluginProvider {
+	return func(ctx context.Context, in chat_svc.TurnPluginInput) chat_svc.TurnPluginResult {
+		specs, skillsPrompt := svc.BuildTurnPlugins(ctx, plugin_svc.TurnPluginInput{
+			Agent:            in.Agent,
+			Session:          in.Session,
+			Capabilities:     in.Capabilities,
+			SuppressUISkills: in.SuppressUISkills,
+		})
+		return chat_svc.TurnPluginResult{
+			MCPServers:   specs,
+			SkillsPrompt: skillsPrompt,
+		}
+	}
+}
+
+// initPlugins 装配桌面端插件应用服务、挂载 /mcp/plugin/ 网关处理、注册 TurnPluginProvider
 // 与账号退出密钥清理钩子。启动收敛延迟到 App.Startup 调 PluginBoot，不阻塞窗口启动。
 func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Issuer, bindings *extidentity.Bindings) {
 	// 重复 Init（例如单测）时先关闭旧实例并撤销旧登出钩子，避免泄露 goroutine。
@@ -197,6 +302,8 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 	svc := plugin_svc.New(plugin_svc.Deps{
 		Plugins:          plugin_repo.Plugin(),
 		Sources:          plugin_repo.PluginSource(),
+		Bundled:          bundled.Plugins(),
+		Preinstalls:      plugin_repo.Preinstall(),
 		Agents:           agent_repo.Agent(),
 		Sessions:         chat_repo.Session(),
 		Messages:         transcript_repo.Message(),
@@ -207,6 +314,8 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 		RemoteDevices:    pluginRemoteDevicesAdapter{},
 		OnFactsChanged:   notifyDeviceFactsFastChange,
 		AccountDevices:   pluginAccountDevicesAdapter{},
+		AccountPlugins:   pluginAccountClientAdapter{},
+		AccountSync:      pluginAccountSyncAdapter{},
 		PendingStillOpen: desktopPendingStillOpen,
 		ConsoleURL:       desktopConsoleURL,
 		SessionOrigin:    desktopSessionOrigin,
@@ -234,7 +343,7 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 		gw.RegisterMCP(plugingate.MCPPathPrefix, svc.MCPHandler())
 		svc.SetGatewayBaseURL(gw.URL())
 	}
-	chat_svc.RegisterTurnMCPProvider(svc.BuildTurnMCP)
+	chat_svc.RegisterTurnPluginProvider(desktopTurnPluginProvider(svc))
 	chat_svc.RegisterPluginEventSink(pluginSessionEventSink{})
 
 	pluginLogoutHookMu.Lock()
@@ -247,6 +356,20 @@ func initPlugins(dataDir string, gw *httpgateway.Gateway, issuer *extidentity.Is
 	pluginLogoutUnreg = server_svc.RegisterLogoutHook(svc.OnAccountLogout)
 	pluginLoginUnreg = server_svc.RegisterLoginHook(svc.OnAccountLogin)
 	pluginLogoutHookMu.Unlock()
+}
+
+// initPluginAccount 让插件服务在账号的数据全部取回之后，把这台设备上的界面插件并进账号。同步引擎
+// 先于插件服务装配，所以每次都取当时在场的那个。
+func initPluginAccount(syncSvc sync_svc.SyncSvc) {
+	observer, ok := syncSvc.(sync_svc.AccountCaughtUpObserver)
+	if !ok {
+		return
+	}
+	observer.OnAccountCaughtUp(func(ctx context.Context, accountID int64) {
+		if svc := plugin_svc.Plugin(); svc != nil {
+			svc.OnAccountCaughtUp(ctx, accountID)
+		}
+	})
 }
 
 // PluginBoot 在 App.Startup 阶段后台启动插件收敛与每日更新检查（不阻塞启动）。

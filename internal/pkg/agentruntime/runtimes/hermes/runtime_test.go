@@ -222,6 +222,8 @@ func TestHermesCapabilities(t *testing.T) {
 		capability.CapCompact,
 		capability.CapGoal,
 		capability.CapMCPTools,
+		capability.CapPluginSkillsSystemPrompt,
+		capability.CapPluginSkillsMCP,
 		capability.CapSkills,
 		capability.CapReasoningEffort,
 	} {
