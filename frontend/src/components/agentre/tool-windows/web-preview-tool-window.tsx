@@ -10,7 +10,13 @@ import {
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import { Button, Input, cn } from "@agentre-hub/agentre-ui";
+import {
+  Button,
+  EmbeddedPage,
+  Input,
+  KeepAlive,
+  cn,
+} from "@agentre-hub/agentre-ui";
 import { openSettings } from "@/stores/settings-dialog-store";
 import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
@@ -26,10 +32,7 @@ import {
 } from "./web-preview-store";
 import { ToolWindowTitleBarSlot } from "./tool-window-frame";
 
-/**
- * iframe 挂上后多久没触发 load 就判为打不开。WKWebView 里连接被拒既不触发 load 也不触发
- * error（T1 探针），所以只能靠计时。
- */
+/** iframe 挂上后多久没触发 load 就判为打不开。 */
 export const WEB_PREVIEW_LOAD_TIMEOUT_MS = 8000;
 
 type Props = {
@@ -126,16 +129,6 @@ function reasonMessage(t: TFunction, reason: string, detail: string): string {
 
 const NO_DRAFT = { for: "", text: "" };
 
-const IFRAME_SANDBOX = [
-  "allow-scripts",
-  "allow-same-origin",
-  "allow-forms",
-  "allow-modals",
-  "allow-popups",
-  "allow-popups-to-escape-sandbox",
-  "allow-downloads",
-].join(" ");
-
 function isHttpUrl(raw: string): boolean {
   try {
     const u = new URL(raw);
@@ -160,8 +153,19 @@ function tabLabel(tab: PreviewTab): string {
  * 「网页预览」工具窗（spec「网页预览工具窗」）：会话监听的端口自动成标签，地址栏可输入
  * 任意 http(s) 地址。地址经 Go 侧预检后才挂 iframe——父页面看不到 X-Frame-Options /
  * frame-ancestors 拦截与证书失败，只能由预检给出原因。
+ *
+ * 整块内容放在常驻层：换停靠位置、浮动、最大化不重新加载。不给 idleMs，所以窗口隐藏或
+ * 会话的面板卸载时预览随即结束。
  */
-export function WebPreviewToolWindow({
+export function WebPreviewToolWindow(props: Props) {
+  return (
+    <KeepAlive id={`web-preview:${props.sessionId}`}>
+      <WebPreviewContent {...props} />
+    </KeepAlive>
+  );
+}
+
+function WebPreviewContent({
   sessionId,
   remote,
   deviceName,
@@ -180,10 +184,6 @@ export function WebPreviewToolWindow({
     ? `${sessionId}|${tab.key}|${url}|${tab.reloadSeq}`
     : "";
   const result = useProbe(sessionId, gone ? null : url, requestKey);
-
-  // 8 秒没 load：记下是哪一次请求，键变了自动作废。
-  const [noLoadKey, setNoLoadKey] = React.useState<string | null>(null);
-  const noLoad = noLoadKey === requestKey;
 
   // 地址栏草稿只在输入框里有焦点时存在：提交或失焦即作废，回到显示当前标签的当前地址。
   const [draft, setDraft] = React.useState(NO_DRAFT);
@@ -403,62 +403,20 @@ export function WebPreviewToolWindow({
                     : null
                 }
               />
-            ) : noLoad ? (
-              <Failure
-                message={t("webPreviewToolWindow.reasons.noLoad")}
-                onOpenInBrowser={openInBrowser}
-              />
             ) : (
-              <PreviewFrame
+              <EmbeddedPage
                 key={requestKey}
                 title={tabLabel(tab)}
-                src={result.probe.url}
-                onNoLoad={() => setNoLoadKey(requestKey)}
+                url={result.probe.url}
+                timeoutMs={WEB_PREVIEW_LOAD_TIMEOUT_MS}
+                onOpenExternal={BrowserOpenURL}
+                openExternalLabel={t("webPreviewToolWindow.openInBrowser")}
               />
             )}
           </div>
         </>
       )}
     </div>
-  );
-}
-
-/** 挂 iframe 并计时：超时仍没 load 就上报。 */
-function PreviewFrame({
-  title,
-  src,
-  onNoLoad,
-}: {
-  title: string;
-  src: string;
-  onNoLoad: () => void;
-}) {
-  const loaded = React.useRef(false);
-  // 计时只在挂载时起一次：父组件重渲染带来的新回调不该让它重新计时。
-  const noLoadRef = React.useRef(onNoLoad);
-  React.useEffect(() => {
-    noLoadRef.current = onNoLoad;
-  });
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!loaded.current) noLoadRef.current();
-    }, WEB_PREVIEW_LOAD_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <iframe
-      title={title}
-      src={src}
-      // 嵌进来的是任意 http(s) 页面：脚本、表单、弹窗、下载照常，但不给顶层导航——
-      // 它不能把整个应用窗口导航到别处。
-      sandbox={IFRAME_SANDBOX}
-      onLoad={() => {
-        loaded.current = true;
-      }}
-      // 被嵌页面没设背景色时按浏览器默认画布色显示（系统色，不是主题 token）。
-      style={{ backgroundColor: "Canvas", colorScheme: "light" }}
-      className="min-h-0 w-full flex-1 border-0"
-    />
   );
 }
 

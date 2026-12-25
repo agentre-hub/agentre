@@ -7,6 +7,8 @@ import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuTrigger } from "../ui/dropdown-menu";
 
+import { FrameSlotsContext, type FrameSlots } from "./keep-alive/frame-slots";
+import { keepAliveHome } from "./keep-alive/keep-alive-store";
 import { useLayoutState, useToolWindowLayoutContext } from "./layout-context";
 import type { FloatRect } from "./layout-model";
 import { selectIsToolWindowShown } from "./layout-store";
@@ -39,18 +41,10 @@ const DEFAULT_FLOAT_STYLE: React.CSSProperties = {
 /** 拖动时至少留这么多在工具窗区域里，免得拖丢。 */
 const KEEP_VISIBLE = { x: 80, y: 32 };
 
-type FrameSlots = {
-  /** 标题栏里留给工具窗自己的那一段（名称与 ⋯ 之间）；还没挂上时为 null。 */
-  titleBar: HTMLElement | null;
-  /**
-   * 外壳的按键处理（⇧Esc / Esc / ⇧⌘'）。内容里有从别的 React 树挂进来的 DOM（终端
-   * 面板住在常驻宿主里、只把容器挂进窗口）时，它们的按键不经 React 冒到外壳，内容
-   * 用原生监听把按键交给这里。
-   */
-  handleKey: (event: KeyboardEvent) => void;
-};
-
-const FrameSlotsContext = React.createContext<FrameSlots | null>(null);
+/** 节点是否在这个外壳里；常驻层里的内容按它的占位算。 */
+function holds(frame: HTMLElement | null, node: EventTarget | null): boolean {
+  return frame?.contains(keepAliveHome(node as Node | null)) ?? false;
+}
 
 /**
  * 把 children 放进所在工具窗的标题栏（spec「终端与网页预览的标题栏同时承载各自的
@@ -113,7 +107,7 @@ function ToolWindowFrameImpl({
       // 菜单等弹层经 React 树冒泡上来的按键不算「焦点在工具窗里」；弹层自己处理过
       // （例如 Esc 关菜单）的也不再处理。
       if (event.defaultPrevented) return;
-      if (!ref.current?.contains(event.target as Node)) return;
+      if (!holds(ref.current, event.target)) return;
       const action = shortcuts?.matchFocused(event) ?? null;
       if (action === null) return;
       event.preventDefault();
@@ -147,17 +141,17 @@ function ToolWindowFrameImpl({
   React.useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const onFocusIn = (e: FocusEvent) =>
-      setFocused(el.contains(e.target as Node | null));
+    const onFocusIn = (e: FocusEvent) => setFocused(holds(el, e.target));
     const onFocusOut = (e: FocusEvent) => {
-      if (!el.contains(e.relatedTarget as Node | null)) setFocused(false);
+      if (!holds(el, e.relatedTarget)) setFocused(false);
     };
     const syncEmbeddedFocus = () => {
       const active = document.activeElement;
-      if (active instanceof HTMLIFrameElement) setFocused(el.contains(active));
+      if (active instanceof HTMLIFrameElement) setFocused(holds(el, active));
     };
-    const syncActiveFocus = () =>
-      setFocused(el.contains(document.activeElement));
+    const syncActiveFocus = () => setFocused(holds(el, document.activeElement));
+    // 换位置时外壳是新的，焦点可能还留在常驻层的内容里。
+    syncActiveFocus();
     let pendingSync: ReturnType<typeof setTimeout> | undefined;
     const syncNowAndNextTick = (sync: () => void) => {
       sync();
@@ -167,21 +161,23 @@ function ToolWindowFrameImpl({
     const onWindowBlur = () => syncNowAndNextTick(syncEmbeddedFocus);
     const onWindowFocus = () => syncNowAndNextTick(syncActiveFocus);
     document.addEventListener("focusin", onFocusIn);
-    el.addEventListener("focusout", onFocusOut);
+    // 听在 document 上：常驻层里的内容失焦时，事件不经过外壳。
+    document.addEventListener("focusout", onFocusOut);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("focus", onWindowFocus);
     return () => {
       document.removeEventListener("focusin", onFocusIn);
-      el.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("focusout", onFocusOut);
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("focus", onWindowFocus);
       clearTimeout(pendingSync);
     };
   }, []);
 
+  const [contentHovered, setContentHovered] = React.useState(false);
   const [titleBar, setTitleBar] = React.useState<HTMLElement | null>(null);
   const slots = React.useMemo<FrameSlots>(
-    () => ({ titleBar, handleKey }),
+    () => ({ titleBar, handleKey, setContentHovered }),
     [titleBar, handleKey],
   );
 
@@ -192,7 +188,7 @@ function ToolWindowFrameImpl({
     const el = ref.current;
     if (e.button !== 0 || !el) return;
     e.preventDefault();
-    if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    if (!holds(el, document.activeElement)) el.focus({ preventScroll: true });
     const start: FloatRect = {
       x: el.offsetLeft,
       y: el.offsetTop,
@@ -245,6 +241,9 @@ function ToolWindowFrameImpl({
       data-floating={floating}
       data-auto-hide={autoHide}
       data-maximized={presentation === "maximized"}
+      data-focused={focused || undefined}
+      data-content-hovered={contentHovered || undefined}
+      data-keep-alive-cover={presentation === "docked" ? undefined : ""}
       onKeyDown={onKeyDown}
       style={{ ...floatStyle, ...style }}
       className={cn(
@@ -336,6 +335,7 @@ function ToolWindowFrameImpl({
               height: s.height + dy,
             }))
           }
+          data-keep-alive-cover=""
           className="absolute right-0 bottom-0 size-3 cursor-nwse-resize touch-none"
         />
       ) : null}
@@ -352,7 +352,7 @@ function ToolWindowFrameImpl({
 
 /** ⋯ 与「隐藏」：悬停或焦点落进工具窗时出现；菜单开着时保持可见。 */
 const HEADER_ACTION_CLASS =
-  "opacity-0 group-focus-within/tool-window:opacity-100 group-hover/tool-window:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
+  "opacity-0 group-focus-within/tool-window:opacity-100 group-hover/tool-window:opacity-100 group-data-[content-hovered]/tool-window:opacity-100 group-data-[focused]/tool-window:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
 /** 浮动窗拖动后至少有一角留在工具窗区域里。 */
 function keepInside(rect: FloatRect, parent: HTMLElement | null): FloatRect {

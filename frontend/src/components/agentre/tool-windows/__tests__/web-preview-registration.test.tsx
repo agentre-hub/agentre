@@ -34,9 +34,11 @@ vi.mock("../../../../../wailsjs/go/app/App", () => ({
   UpdateAppSettings: vi.fn(),
 }));
 
+import { KeepAliveProvider } from "@agentre-hub/agentre-ui";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useSessionRootStore } from "@/stores/session-root-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
+import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
 import type { chat_svc } from "../../../../../wailsjs/go/models";
 import { ChatContextToolWindows } from "../../chat-context-sidebar";
@@ -45,6 +47,7 @@ import {
   showOnly,
   stripButton,
 } from "../../chat-context-sidebar/__tests__/tool-window-helpers";
+import { PanelShownContext } from "../../chat-panel/panel-shown";
 import { openWebPreview, useWebPreviewStore } from "../web-preview-store";
 
 const proc = (pid: number, command: string, ports: number[]) => ({
@@ -53,6 +56,8 @@ const proc = (pid: number, command: string, ports: number[]) => ({
   ports,
   startedAt: 1,
 });
+
+const PREVIEWED = [proc(10, "a", [3000])];
 
 function renderWindows(
   processes: ReturnType<typeof proc>[],
@@ -199,5 +204,81 @@ describe("网页预览工具窗 · 接入", () => {
         "http://localhost:3000/docs",
       ),
     );
+  });
+
+  describe("预览页面的寿命", () => {
+    const frame = () => document.querySelector("iframe");
+    const layout = () => useToolWindowLayout.getState();
+
+    // Given 正在预览, When 浮动 / 最大化 / 还原 / 换槽, Then 还是同一个 iframe，不重新预检也不重新加载。
+    it("keeps the same iframe while the window changes place", async () => {
+      renderWindows([proc(10, "a", [3000])]);
+      act(() => layout().show("webPreview"));
+      await waitFor(() => expect(frame()).not.toBeNull());
+      const el = frame();
+      const parent = el!.parentElement;
+
+      act(() => layout().setMode("webPreview", "float"));
+      act(() => layout().toggleMaximize("webPreview"));
+      act(() => layout().toggleMaximize("webPreview"));
+      act(() => layout().setMode("webPreview", "pinned"));
+      act(() => layout().moveTo("webPreview", "bottomRight"));
+
+      expect(frame()).toBe(el);
+      expect(el!.parentElement).toBe(parent);
+      expect(el!.closest("[inert]")).toBeNull();
+      expect(api.ProbeSessionWebPreview).toHaveBeenCalledTimes(1);
+    });
+
+    // Given 正在预览, When 隐藏窗口, Then 预览立即结束，重新打开是新的一次。
+    it("ends the preview as soon as the window is hidden", async () => {
+      renderWindows([proc(10, "a", [3000])]);
+      act(() => layout().show("webPreview"));
+      await waitFor(() => expect(frame()).not.toBeNull());
+      const el = frame();
+      await act(async () => layout().hide("webPreview"));
+      expect(frame()).toBeNull();
+      act(() => layout().show("webPreview"));
+      await waitFor(() => expect(frame()).not.toBeNull());
+      expect(frame()).not.toBe(el);
+    });
+
+    // Given 常驻层在所有会话标签之上, When 标签只是藏起来, Then 预览还在；When 标签关掉, Then 预览随它结束。
+    it("lives exactly as long as its conversation's panel", async () => {
+      const host = (tabs: { shown: boolean }[]) => (
+        <KeepAliveProvider>
+          {tabs.map((tab, i) => (
+            <PanelShownContext.Provider key={i} value={tab.shown}>
+              <ChatContextToolWindows
+                sessionId={1}
+                messages={[]}
+                activeMessageId={null}
+                onJumpToMessage={() => {}}
+                cwd="/repo"
+                processes={PREVIEWED}
+              />
+            </PanelShownContext.Provider>
+          ))}
+        </KeepAliveProvider>
+      );
+      act(() => layout().show("webPreview"));
+      const view = render(
+        <MemoryRouter>{host([{ shown: true }])}</MemoryRouter>,
+      );
+      await waitFor(() => expect(frame()).not.toBeNull());
+      const el = frame();
+
+      view.rerender(<MemoryRouter>{host([{ shown: false }])}</MemoryRouter>);
+      expect(frame()).toBe(el);
+      expect(el!.closest("[inert]")).not.toBeNull();
+      view.rerender(<MemoryRouter>{host([{ shown: true }])}</MemoryRouter>);
+      expect(frame()).toBe(el);
+      expect(el!.closest("[inert]")).toBeNull();
+
+      await act(async () =>
+        view.rerender(<MemoryRouter>{host([])}</MemoryRouter>),
+      );
+      expect(frame()).toBeNull();
+    });
   });
 });

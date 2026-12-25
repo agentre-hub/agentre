@@ -28,6 +28,7 @@ import sessionTerminal from "./session-terminal.json";
 import webPreview from "./web-preview.json";
 import appPanels from "./app-panels.json";
 import toolWindowSheet from "./tool-window-sheet.json";
+import embeddedPage from "./embedded-page.json";
 
 export default {
   ...attention,
@@ -58,4 +59,5 @@ export default {
   ...webPreview,
   ...appPanels,
   ...toolWindowSheet,
+  ...embeddedPage,
 };

@@ -441,8 +441,7 @@
       "frameBlocked": "This page can't be shown in the app: the site doesn't allow embedding ({{detail}}).",
       "certificate": "The certificate failed verification: {{detail}}",
       "forwardFailed": "The port forward didn't complete: {{detail}}",
-      "unreachable": "The page can't be reached: {{detail}}",
-      "noLoad": "The page did not load. It may be unreachable or too slow."
+      "unreachable": "The page can't be reached: {{detail}}"
     },
     "forwardFailures": {
       "tlsVerification": "the https target's certificate failed verification on the execution device, and this port forward does not ignore certificate errors",

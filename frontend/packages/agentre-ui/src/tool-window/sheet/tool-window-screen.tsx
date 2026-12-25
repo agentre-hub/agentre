@@ -10,7 +10,10 @@ import {
   OpenerKeeper,
   focusOpenerOnClose,
 } from "../../ui/dialog";
+import { cn } from "../../lib/utils";
 import { useTouch } from "../../ui/touch";
+import { renderToolWindowContent } from "../keep-alive";
+import { useIsolatedScreen } from "../keep-alive/isolate";
 import type { ToolWindowDefinition } from "../types";
 
 export type ToolWindowScreenProps = {
@@ -29,6 +32,9 @@ export type ToolWindowScreenProps = {
 /**
  * 手机上的单个工具窗：占满一屏（dvh 随软键盘收缩），页头可返回或换窗口，
  * 内容区自己滚动并让出顶部与底部安全区。
+ *
+ * 常驻内容挂在弹窗之外的常驻层里，模态弹窗会连它一起挡住，所以这里是非模态的，背后的
+ * 页面由 useIsolatedScreen 挡住。
  */
 export function ToolWindowScreen({
   window: w,
@@ -41,10 +47,13 @@ export function ToolWindowScreen({
   const { t } = useUiTranslation();
   const isTouch = useTouch(touch);
   const openerRef = React.useRef<HTMLElement | null>(null);
+  const [content, setContent] = React.useState<HTMLElement | null>(null);
+  useIsolatedScreen(content);
 
   return (
     <Dialog
       open
+      modal={false}
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
@@ -52,8 +61,11 @@ export function ToolWindowScreen({
       <DialogPortal>
         {isTouch ? <OpenerKeeper openerRef={openerRef} /> : null}
         <DialogPrimitive.Content
+          ref={setContent}
           data-slot="tool-window-screen"
           aria-describedby={undefined}
+          // 占满一屏，没有「点外面关闭」：落在外面的只会是常驻内容或盖在上面的弹层。
+          onInteractOutside={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => {
             const trigger = triggerRef?.current;
             if (trigger && document.contains(trigger)) {
@@ -63,7 +75,7 @@ export function ToolWindowScreen({
             }
             focusOpenerOnClose(event, openerRef);
           }}
-          className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-sheet text-foreground outline-none motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:slide-in-from-right-2 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:slide-out-to-right-2"
+          className="fixed inset-0 z-40 flex h-dvh w-full flex-col overflow-hidden bg-sheet text-foreground outline-none motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:slide-in-from-right-2 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:slide-out-to-right-2"
         >
           <header
             data-slot="tool-window-screen-header"
@@ -94,9 +106,14 @@ export function ToolWindowScreen({
           </header>
           <div
             data-slot="tool-window-screen-content"
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            className={cn(
+              "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+              w.keepAlive
+                ? "pb-[env(safe-area-inset-bottom)]"
+                : "px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+            )}
           >
-            {w.content}
+            {renderToolWindowContent(w)}
           </div>
         </DialogPrimitive.Content>
       </DialogPortal>

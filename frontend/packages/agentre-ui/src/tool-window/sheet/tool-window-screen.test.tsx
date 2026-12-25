@@ -1,13 +1,25 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
-import { GitCompareArrows } from "lucide-react";
+import { GitCompareArrows, Monitor } from "lucide-react";
 import * as React from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../../i18n";
 import type { ToolWindowDefinition } from "../types";
-import { ToolWindowScreen, type ToolWindowScreenProps } from "./index";
+import { KeepAliveProvider } from "../keep-alive";
+import {
+  ToolWindowScreen,
+  ToolWindowSheet,
+  type ToolWindowScreenProps,
+} from "./index";
 
 function renderWithLng(ui: React.ReactElement, lng: "zh-CN" | "en" = "en") {
   const instance = createInstance();
@@ -150,5 +162,112 @@ describe("ToolWindowScreen", () => {
     expect(
       screen.getByRole("button", { name: "切换窗口" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a window whose content is kept alive", () => {
+  const APP: ToolWindowDefinition = {
+    id: "app:vnc",
+    label: "Remote desktop",
+    icon: Monitor,
+    keepAlive: { key: "app:vnc@mac", idleMs: 5 * 60 * 1000 },
+    content: <button type="button">remote control</button>,
+  };
+
+  function Phone({
+    open = true,
+    sheet = false,
+    late = false,
+    onClose = () => {},
+  }) {
+    return (
+      <KeepAliveProvider>
+        <main>
+          <button type="button">page action</button>
+        </main>
+        {late ? <aside data-testid="late">late</aside> : null}
+        <div inert data-testid="already-inert" />
+        {open ? (
+          <ToolWindowScreen {...screenProps({ window: APP, onClose })} />
+        ) : null}
+        <ToolWindowSheet
+          open={sheet}
+          onOpenChange={() => {}}
+          windows={[APP]}
+          onSelect={() => {}}
+        />
+      </KeepAliveProvider>
+    );
+  }
+  const reachable = (el: HTMLElement) =>
+    el.closest("[inert], [aria-hidden='true']") === null;
+  const text = (name: string) => screen.getByText(name);
+
+  it("Given the screen is open, Then the page behind is out of reach but the content is not; closing restores the page", async () => {
+    const view = renderWithLng(<Phone />);
+    expect(reachable(text("remote control"))).toBe(true);
+    expect(reachable(text("page action"))).toBe(false);
+    // 打开之后页面才长出来的部分也一样。
+    view.rerender(<Phone late />);
+    await waitFor(() =>
+      expect(reachable(screen.getByTestId("late"))).toBe(false),
+    );
+    view.rerender(<Phone late open={false} />);
+    expect(reachable(text("page action"))).toBe(true);
+    expect(reachable(screen.getByTestId("late"))).toBe(true);
+    expect(screen.getByTestId("already-inert")).toHaveAttribute("inert");
+  });
+
+  it("Given a window without kept-alive content, Then the page behind is out of reach too", () => {
+    renderWithLng(
+      <>
+        <button type="button">page action</button>
+        <ToolWindowScreen {...screenProps()} />
+      </>,
+    );
+    expect(reachable(text("page action"))).toBe(false);
+    expect(reachable(text("changes body"))).toBe(true);
+  });
+
+  it("Given the screen closes and opens again, Then the content is the same instance", () => {
+    const view = renderWithLng(<Phone />);
+    const el = text("remote control");
+    view.rerender(<Phone open={false} />);
+    expect(reachable(el)).toBe(false);
+    view.rerender(<Phone />);
+    expect(text("remote control")).toBe(el);
+    expect(reachable(el)).toBe(true);
+  });
+
+  it("Given the user presses and focuses the content, Then the screen stays; Escape from there closes it", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    renderWithLng(<Phone onClose={onClose} />);
+    // Radix 过一拍才开始听外面的按下。
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    await user.click(text("remote control"));
+    expect(text("remote control")).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given the tool sheet is opened over the screen, Then it is above the content, takes over, and leaves the screen open", async () => {
+    const onClose = vi.fn();
+    const view = renderWithLng(<Phone onClose={onClose} />);
+    view.rerender(<Phone sheet onClose={onClose} />);
+    const sheet = await screen.findByRole("dialog", { name: "Tools" });
+    const level = (el: Element | null | undefined) =>
+      Number(/(?:^| )z-(\d+)(?: |$)/.exec(el?.className ?? "")?.[1]);
+    const content = level(
+      text("remote control").closest("[data-keep-alive-item]")?.parentElement,
+    );
+    expect(level(sheet)).toBeGreaterThan(content);
+    expect(content).toBeGreaterThan(
+      level(document.querySelector('[data-slot="tool-window-screen"]')),
+    );
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(reachable(text("remote control"))).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -27,6 +27,12 @@ export type ToolWindowDefinition = {
   alert?: boolean;
   /** 工具窗里有进程在跑（终端）：图标条上的图标显示运行中圆点。缺省 = 无此概念。 */
   running?: boolean;
+  /**
+   * 内容换位置（停靠 / 浮动 / 最大化 / 换槽）时不重新挂载。key 相同就是同一份，换了 key
+   * 是另一份，两份可以同时活着。离开画面 idleMs 后回收；不给 idleMs 时宿主还列着这个
+   * 窗口就一直留着。内容只读得到常驻层以上的 context（见 KeepAliveProvider）。
+   */
+  keepAlive?: { key: string; idleMs?: number };
   /** 工具窗的内容；标题栏由外壳画，内容超出可视高度时在外壳内滚动。 */
   content: React.ReactNode;
 };

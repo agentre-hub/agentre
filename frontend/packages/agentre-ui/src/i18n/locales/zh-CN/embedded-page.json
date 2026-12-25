@@ -1,0 +1,12 @@
+{
+  "embeddedPage": {
+    "loading": "加载中…",
+    "noLoad": "页面没有加载出来。",
+    "invalid": "这个地址无法显示。",
+    "retry": "重试",
+    "openExternal": "在新标签页打开"
+  },
+  "keepAlive": {
+    "showHere": "在这里显示"
+  }
+}

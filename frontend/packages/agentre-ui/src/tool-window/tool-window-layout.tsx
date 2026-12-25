@@ -3,6 +3,14 @@ import * as React from "react";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 
+import {
+  KeepAliveProvider,
+  KeepAliveShownContext,
+  renderToolWindowContent,
+  useKeepAliveHold,
+  useKeepAliveTracking,
+} from "./keep-alive/keep-alive";
+import { keepAliveHome } from "./keep-alive/keep-alive-store";
 import { ToolWindowLayoutContext, useLayoutState } from "./layout-context";
 import {
   MIN_EDITOR_WIDTH,
@@ -60,8 +68,18 @@ type Placed = {
  *
  * 编辑区永远是这棵树里的同一个位置——槽位、覆盖层与图标条只作为它的兄弟出现或
  * 消失。
+ *
+ * 外面没有常驻层时自带一层；宿主要让内容活过这块骨架的卸载，就在更高处放 KeepAliveProvider。
  */
-export function ToolWindowLayout({
+export function ToolWindowLayout(props: ToolWindowLayoutProps) {
+  return (
+    <KeepAliveProvider>
+      <Skeleton {...props} />
+    </KeepAliveProvider>
+  );
+}
+
+function Skeleton({
   store,
   windows,
   hidden = false,
@@ -78,6 +96,12 @@ export function ToolWindowLayout({
   const placed = usePlacedWindows(store, windows);
 
   useAutoHide(store, windows, rootRef, editorRef, !hidden);
+  useKeepAliveTracking(placed, dragTarget);
+  useKeepAliveHold(
+    windows.flatMap(({ keepAlive }) =>
+      keepAlive && keepAlive.idleMs === undefined ? [keepAlive.key] : [],
+    ),
+  );
 
   const context = React.useMemo(
     () => ({
@@ -114,68 +138,74 @@ export function ToolWindowLayout({
   // 自己不接指针。
   return (
     <ToolWindowLayoutContext.Provider value={context}>
-      <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1">
+      <KeepAliveShownContext.Provider value={active}>
         <div
-          ref={editorColumnRef}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          ref={rootRef}
+          data-keep-alive-scope=""
+          className="relative flex min-h-0 min-w-0 flex-1"
         >
-          <div ref={editorRef} className="flex min-h-0 min-w-0 flex-1">
-            {children}
+          <div
+            ref={editorColumnRef}
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            <div ref={editorRef} className="flex min-h-0 min-w-0 flex-1">
+              {children}
+            </div>
+            {hidden ? null : (
+              <SplitArea
+                kind="bottom"
+                label={t("toolWindows.bottomArea")}
+                first={at("bottomLeft", "docked")}
+                second={at("bottomRight", "docked")}
+                outerRef={editorColumnRef}
+              />
+            )}
           </div>
           {hidden ? null : (
             <SplitArea
-              kind="bottom"
-              label={t("toolWindows.bottomArea")}
-              first={at("bottomLeft", "docked")}
-              second={at("bottomRight", "docked")}
-              outerRef={editorColumnRef}
+              kind="right"
+              label={t("toolWindows.rightArea")}
+              first={at("rightTop", "docked")}
+              second={at("rightBottom", "docked")}
+              outerRef={workRef}
+            />
+          )}
+          {hidden ? null : (
+            <div
+              ref={workRef}
+              data-testid="tool-window-overlay-layer"
+              className="pointer-events-none absolute inset-y-0 left-0 right-[38px] z-30"
+            >
+              {floats.map((p) => (
+                <ToolWindowFrame
+                  key={p.window.id}
+                  window={p.window}
+                  presentation="float"
+                />
+              ))}
+              {maximized === null ? null : (
+                <div className="absolute inset-0 flex pb-2">
+                  <ToolWindowFrame
+                    key={maximized.window.id}
+                    window={maximized.window}
+                    presentation="maximized"
+                    autoHide={maximized.autoHide}
+                    className="shadow-overlay"
+                  />
+                </div>
+              )}
+              {dragTarget === null ? null : <SlotHighlight slot={dragTarget} />}
+            </div>
+          )}
+          {hidden ? null : (
+            <ToolWindowStrip
+              windows={windows}
+              active={active}
+              onDragTargetChange={setDragTarget}
             />
           )}
         </div>
-        {hidden ? null : (
-          <SplitArea
-            kind="right"
-            label={t("toolWindows.rightArea")}
-            first={at("rightTop", "docked")}
-            second={at("rightBottom", "docked")}
-            outerRef={workRef}
-          />
-        )}
-        {hidden ? null : (
-          <div
-            ref={workRef}
-            data-testid="tool-window-overlay-layer"
-            className="pointer-events-none absolute inset-y-0 left-0 right-[38px] z-30"
-          >
-            {floats.map((p) => (
-              <ToolWindowFrame
-                key={p.window.id}
-                window={p.window}
-                presentation="float"
-              />
-            ))}
-            {maximized === null ? null : (
-              <div className="absolute inset-0 flex pb-2">
-                <ToolWindowFrame
-                  key={maximized.window.id}
-                  window={maximized.window}
-                  presentation="maximized"
-                  autoHide={maximized.autoHide}
-                  className="shadow-overlay"
-                />
-              </div>
-            )}
-            {dragTarget === null ? null : <SlotHighlight slot={dragTarget} />}
-          </div>
-        )}
-        {hidden ? null : (
-          <ToolWindowStrip
-            windows={windows}
-            active={active}
-            onDragTargetChange={setDragTarget}
-          />
-        )}
-      </div>
+      </KeepAliveShownContext.Provider>
     </ToolWindowLayoutContext.Provider>
   );
 }
@@ -202,7 +232,14 @@ function usePlacedWindows(
       );
       const presentation: ToolWindowPresentation =
         maximized === def.id ? "maximized" : floating ? "float" : "docked";
-      out.push({ window: def, slot, presentation, autoHide });
+      out.push({
+        window: def.keepAlive
+          ? { ...def, content: renderToolWindowContent(def) }
+          : def,
+        slot,
+        presentation,
+        autoHide,
+      });
     }
     return out;
   }, [windows, shown, mode, maximized]);
@@ -342,6 +379,7 @@ function SlotHighlight({ slot }: { slot: SlotId }) {
   return (
     <div
       data-testid="tool-window-slot-highlight"
+      data-keep-alive-cover=""
       style={geometry[slot]}
       className="pointer-events-none absolute z-50 flex items-center justify-center rounded-[10px] bg-primary/10 p-2 ring-2 ring-primary/60 ring-inset"
     >
@@ -368,8 +406,9 @@ function useAutoHide(
     if (!enabled) return;
     const windowIds = new Set(windows.map((w) => w.id));
     const onEnter = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
+      if (!(event.target instanceof Node)) return;
+      const target = keepAliveHome(event.target);
+      if (target === null) return;
       if (!rootRef.current?.contains(target)) return;
       const el = target instanceof Element ? target : target.parentElement;
       const frame = el?.closest<HTMLElement>("[data-tool-window]") ?? null;

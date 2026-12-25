@@ -441,8 +441,7 @@
       "frameBlocked": "这个页面无法在应用内显示：目标站禁止被嵌入（{{detail}}）。",
       "certificate": "证书校验失败：{{detail}}",
       "forwardFailed": "端口转发没能完成：{{detail}}",
-      "unreachable": "无法访问这个页面：{{detail}}",
-      "noLoad": "页面没有加载出来，可能无法访问或响应太慢。"
+      "unreachable": "无法访问这个页面：{{detail}}"
     },
     "forwardFailures": {
       "tlsVerification": "执行设备上 https 目标的证书没有通过校验，而这条端口转发不忽略证书错误",
