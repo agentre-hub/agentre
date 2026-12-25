@@ -53,11 +53,7 @@
       "tabLimit": "Preview tabs are full (max {{limit}}). Close one first."
     },
     "outline": {
-      "edits": "edits",
-      "empty": "No messages in this session",
-      "failed": "error",
-      "label": "Outline",
-      "turn": "Turn {{turn}}"
+      "label": "Outline"
     },
     "changes": {
       "label": "Changes",
@@ -367,59 +363,10 @@
     }
   },
   "sessionInfoToolWindow": {
-    "label": "Session info",
-    "rows": {
-      "agent": "Agent",
-      "engine": "Engine profile",
-      "model": "Model & reasoning effort",
-      "permission": "Permission mode",
-      "context": "Context usage",
-      "usage": "Total usage",
-      "memory": "Carried-in memory",
-      "location": "Location",
-      "created": "Created & turns",
-      "cliSession": "CLI session ID"
-    },
-    "usage": "Input {{input}} · Output {{output}} · Cache hits {{cache}}",
-    "otherWorktrees_one": "{{count}} other worktree",
-    "otherWorktrees_other": "{{count}} other worktrees",
-    "turns_one": "{{count}} turn",
-    "turns_other": "{{count}} turns",
-    "memory": {
-      "none": "None",
-      "count_one": "{{count}} entry",
-      "count_other": "{{count}} entries",
-      "view": "View",
-      "title": "Carried-in memory"
-    }
+    "label": "Session info"
   },
   "relationsToolWindow": {
-    "label": "Relations",
-    "empty": "Nothing related yet",
-    "groups": {
-      "tasks": "Tasks",
-      "dispatchedBy": "Dispatched by",
-      "dispatched": "I dispatched",
-      "sharing": "Running on the same code"
-    },
-    "otherSessions_one": "{{count}} other session",
-    "otherSessions_other": "{{count}} other sessions",
-    "openTask": "Open task #{{id}} on the board",
-    "linkTask": "Link task",
-    "newTask": "New task",
-    "searchTasks": "Search tasks",
-    "noMatch": "No matching tasks",
-    "createNamed": "New task “{{term}}”",
-    "failed": "Action failed",
-    "method": {
-      "agrctl_send": "agrctl send",
-      "agent_call": "agent dispatch"
-    },
-    "isolated": "Isolated",
-    "lastReply": "Last reply",
-    "noReply": "No reply yet",
-    "overlapOne": "Also edited {{file}}",
-    "overlapMany": "Also edited {{file}} and {{count}} files in all"
+    "label": "Relations"
   },
   "webPreviewToolWindow": {
     "label": "Web preview",

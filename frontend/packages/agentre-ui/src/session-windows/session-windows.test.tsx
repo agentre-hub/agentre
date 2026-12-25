@@ -1,0 +1,532 @@
+import "@testing-library/jest-dom/vitest";
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+}));
+vi.mock("sonner", () => ({ toast: toastMocks }));
+
+import {
+  OutlinePanel,
+  RelationsPanel,
+  SessionInfoPanel,
+  deriveOutline,
+  useRelations,
+  type OutlineItem,
+  type OutlineMessageInput,
+  type OutlineSource,
+  type RelationDispatchedByItem,
+  type RelationDispatchedItem,
+  type RelationLinkedTask,
+  type RelationSharingItem,
+  type RelationTaskCandidate,
+  type RelationsPort,
+  type SessionInfoView,
+} from "./index";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function createFakeRelationsPort(
+  overrides: Partial<RelationsPort> = {},
+): RelationsPort & {
+  listTasks: ReturnType<typeof vi.fn<RelationsPort["listTasks"]>>;
+  listDispatchedBy: ReturnType<typeof vi.fn<RelationsPort["listDispatchedBy"]>>;
+  listDispatched: ReturnType<typeof vi.fn<RelationsPort["listDispatched"]>>;
+  listSharing: ReturnType<typeof vi.fn<RelationsPort["listSharing"]>>;
+  openTask: ReturnType<typeof vi.fn<RelationsPort["openTask"]>>;
+  openSession: ReturnType<typeof vi.fn<RelationsPort["openSession"]>>;
+  searchTasks: ReturnType<typeof vi.fn<RelationsPort["searchTasks"]>>;
+  linkTask: ReturnType<typeof vi.fn<RelationsPort["linkTask"]>>;
+  createLinkedTask: ReturnType<typeof vi.fn<RelationsPort["createLinkedTask"]>>;
+  unlinkTask: ReturnType<typeof vi.fn<RelationsPort["unlinkTask"]>>;
+} {
+  return {
+    listTasks: vi.fn<RelationsPort["listTasks"]>(
+      overrides.listTasks ?? (async (): Promise<RelationLinkedTask[]> => []),
+    ),
+    listDispatchedBy: vi.fn<RelationsPort["listDispatchedBy"]>(
+      overrides.listDispatchedBy ??
+        (async (): Promise<RelationDispatchedByItem[]> => []),
+    ),
+    listDispatched: vi.fn<RelationsPort["listDispatched"]>(
+      overrides.listDispatched ??
+        (async (): Promise<RelationDispatchedItem[]> => []),
+    ),
+    listSharing: vi.fn<RelationsPort["listSharing"]>(
+      overrides.listSharing ?? (async (): Promise<RelationSharingItem[]> => []),
+    ),
+    openTask: vi.fn<RelationsPort["openTask"]>(
+      overrides.openTask ?? (() => {}),
+    ),
+    openSession: vi.fn<RelationsPort["openSession"]>(
+      overrides.openSession ?? (() => {}),
+    ),
+    searchTasks: vi.fn<RelationsPort["searchTasks"]>(
+      overrides.searchTasks ??
+        (async (): Promise<RelationTaskCandidate[]> => []),
+    ),
+    linkTask: vi.fn<RelationsPort["linkTask"]>(
+      overrides.linkTask ?? (async () => {}),
+    ),
+    createLinkedTask: vi.fn<RelationsPort["createLinkedTask"]>(
+      overrides.createLinkedTask ?? (async () => {}),
+    ),
+    unlinkTask: vi.fn<RelationsPort["unlinkTask"]>(
+      overrides.unlinkTask ?? (async () => {}),
+    ),
+    ...(overrides.supportsFileOverlap !== undefined
+      ? { supportsFileOverlap: overrides.supportsFileOverlap }
+      : {}),
+  };
+}
+
+function RelationsHarness({
+  port,
+  scopeKey = "sess-1",
+  refreshSignal = 0,
+}: {
+  port: RelationsPort;
+  scopeKey?: string;
+  refreshSignal?: number;
+}) {
+  const relations = useRelations({ port, scopeKey, refreshSignal });
+  return (
+    <div>
+      <div data-testid="rel-count">{relations.count}</div>
+      <div data-testid="rel-alert">{String(relations.overlapAlert)}</div>
+      <RelationsPanel port={port} relations={relations} />
+    </div>
+  );
+}
+
+describe("deriveOutline & OutlinePanel", () => {
+  it("Given minimal messages with string ids, When deriveOutline runs, Then it produces string messageIds, edit counts, error flags, and readable mentions", () => {
+    const messages: OutlineMessageInput[] = [
+      {
+        id: "msg-1",
+        role: "user",
+        createtime: 1000,
+        blocks: [
+          { type: "text", text: 'ping <agent id="1">Architect</agent> now' },
+        ],
+      },
+      {
+        id: "msg-2",
+        role: "assistant",
+        errorText: "boom",
+        blocks: [
+          {
+            type: "tool_use",
+            toolName: "Edit",
+            toolInput: { file_path: "a.ts" },
+          },
+          {
+            type: "tool_use",
+            toolName: "write_file",
+            toolInput: { path: "b.ts" },
+          },
+          {
+            type: "tool_use",
+            toolName: "read_file",
+            toolInput: { path: "c.ts" },
+          },
+        ],
+      },
+    ];
+
+    const out = deriveOutline(messages);
+    expect(out).toEqual([
+      {
+        messageId: "msg-1",
+        turn: 1,
+        text: "ping @Architect now",
+        time: 1000,
+        edits: 2,
+        err: true,
+      },
+    ]);
+  });
+
+  it("Given an OutlineSource, When rendered and clicked, Then it highlights activeMessageId and calls onSelect with the string id", async () => {
+    const onSelect = vi.fn();
+    const items: OutlineItem[] = [
+      {
+        messageId: "m-1",
+        turn: 1,
+        text: "First prompt",
+        time: 1700000000000,
+        edits: 2,
+        err: false,
+      },
+      {
+        messageId: "m-2",
+        turn: 2,
+        text: "Second prompt",
+        time: 1700000060000,
+        edits: 0,
+        err: true,
+      },
+    ];
+    const source: OutlineSource = {
+      items,
+      activeMessageId: "m-2",
+      onSelect,
+    };
+
+    render(<OutlinePanel source={source} />);
+
+    const first = screen.getByText("First prompt").closest("button")!;
+    const second = screen.getByText("Second prompt").closest("button")!;
+    expect(second).toHaveAttribute("aria-current", "true");
+    expect(first).not.toHaveAttribute("aria-current");
+    expect(within(first).getByTestId("outline-edits")).toHaveTextContent("2");
+    expect(within(second).getByText(/error/i)).toBeInTheDocument();
+
+    await userEvent.setup().click(first);
+    expect(onSelect).toHaveBeenCalledWith("m-1");
+  });
+
+  it("Given an empty OutlineSource, When rendered, Then it shows the empty state", () => {
+    render(
+      <OutlinePanel
+        source={{ items: [], activeMessageId: null, onSelect: () => {} }}
+      />,
+    );
+    expect(
+      screen.getByText(/No messages in this session/i),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("SessionInfoPanel", () => {
+  const fullView: SessionInfoView = {
+    agent: {
+      name: "Architect",
+      color: "agent-3",
+    },
+    engineProfileName: "My Claude",
+    deviceLabel: "build-box",
+    modelLabel: "claude-opus-4",
+    reasoningEffort: "high",
+    permissionMode: "acceptEdits",
+    contextUsage: { used: 50_000, max: 200_000 },
+    usage: { input: 1200, output: 340, cacheHits: 800 },
+    carriedMemory: [["Agent", "[m1] likes short answers"]],
+    location: { name: "repo", isWorktree: false, otherWorktrees: 2 },
+    createdAt: new Date("2026-11-20T08:30:00").getTime(),
+    turns: 4,
+    cliSessionId: "cli-session-abc",
+    onCopyLaunchCommand: vi.fn(),
+  };
+
+  it("Given a complete SessionInfoView, When rendered, Then every row appears and Copy Launch Command works", async () => {
+    const onCopy = vi.fn();
+    render(
+      <SessionInfoPanel view={{ ...fullView, onCopyLaunchCommand: onCopy }} />,
+    );
+
+    expect(screen.getByTestId("session-info-row-agent")).toHaveTextContent(
+      "Architect",
+    );
+    expect(screen.getByTestId("session-info-row-engine")).toHaveTextContent(
+      "My Claude · build-box",
+    );
+    expect(screen.getByTestId("session-info-row-model")).toHaveTextContent(
+      "claude-opus-4 · high",
+    );
+    expect(screen.getByTestId("session-info-row-permission")).toHaveTextContent(
+      "Accept Edits",
+    );
+    expect(screen.getByTestId("session-info-row-context")).toHaveTextContent(
+      "50.0k / 200k",
+    );
+    expect(screen.getByTestId("session-info-row-usage")).toHaveTextContent(
+      "Input 1.2k · Output 340 · Cache hits 800",
+    );
+    expect(screen.getByTestId("session-info-row-memory")).toHaveTextContent(
+      "1 entry",
+    );
+    expect(screen.getByTestId("session-info-row-location")).toHaveTextContent(
+      "repo · Main repo · 2 other worktrees",
+    );
+    expect(screen.getByTestId("session-info-row-created")).toHaveTextContent(
+      "4 turns",
+    );
+    expect(screen.getByTestId("session-info-row-cliSession")).toHaveTextContent(
+      "cli-session-abc",
+    );
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Copy Launch Command" }));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given a minimal SessionInfoView with omitted fields, When rendered, Then omitted rows and launch command button are absent", () => {
+    render(
+      <SessionInfoPanel
+        view={{
+          agent: { name: "Solo" },
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("session-info-row-agent")).toHaveTextContent(
+      "Solo",
+    );
+    for (const key of [
+      "engine",
+      "model",
+      "permission",
+      "context",
+      "usage",
+      "memory",
+      "location",
+      "created",
+      "cliSession",
+    ]) {
+      expect(screen.queryByTestId(`session-info-row-${key}`), key).toBeNull();
+    }
+    expect(
+      screen.queryByRole("button", { name: "Copy Launch Command" }),
+    ).toBeNull();
+  });
+
+  it("Given view is null, When rendered, Then nothing is rendered", () => {
+    const { container } = render(<SessionInfoPanel view={null} />);
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("RelationsPanel & useRelations", () => {
+  it("Given one group fails with a raw machine error while others succeed, When rendered, Then other groups stay visible, raw error text is hidden, and retrying only reloads the failed group", async () => {
+    const port = createFakeRelationsPort({
+      listTasks: async () => [
+        {
+          id: "task-uuid-12",
+          displayNumber: "12",
+          title: "Dark mode",
+          stage: "doing",
+          otherSessionCount: 1,
+        },
+      ],
+      listSharing: async () => {
+        throw new Error("ECONNREFUSED 127.0.0.1:8443");
+      },
+    });
+
+    render(<RelationsHarness port={port} />);
+
+    expect(
+      await screen.findByRole("button", { name: /#12.*Dark mode/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/ECONNREFUSED/)).toBeNull();
+
+    const retryBtn = await screen.findByRole("button", { name: /Retry/i });
+    const tasksCallsBefore = port.listTasks.mock.calls.length;
+
+    port.listSharing.mockResolvedValueOnce([
+      {
+        sessionId: "sess-8",
+        title: "Safari fix",
+        agentName: "Codex",
+        status: "running",
+      },
+    ]);
+
+    await userEvent.setup().click(retryBtn);
+
+    expect(
+      await screen.findByRole("button", { name: /Safari fix/ }),
+    ).toBeInTheDocument();
+    expect(port.listTasks.mock.calls.length).toBe(tasksCallsBefore);
+  });
+
+  it("Given port does not support file overlap, When sharing items have overlap data, Then no overlap alert or placeholder appears", async () => {
+    const port = createFakeRelationsPort({
+      listSharing: async () => [
+        {
+          sessionId: "sess-8",
+          title: "Parallel work",
+          agentName: "Codex",
+          status: "running",
+          overlapFirst: "src/index.ts",
+          overlapCount: 2,
+        },
+      ],
+    });
+
+    render(<RelationsHarness port={port} />);
+
+    const row = await screen.findByRole("button", { name: /Parallel work/ });
+    expect(row).not.toHaveAttribute("data-alert");
+    expect(screen.queryByText(/Also edited/)).toBeNull();
+    expect(screen.getByTestId("rel-alert")).toHaveTextContent("false");
+  });
+
+  it("Given port supports file overlap, When sharing item has overlapCount > 0, Then overlap alert and warning text appear", async () => {
+    const port = createFakeRelationsPort({
+      supportsFileOverlap: true,
+      listSharing: async () => [
+        {
+          sessionId: "sess-8",
+          title: "Parallel work",
+          agentName: "Codex",
+          status: "running",
+          overlapFirst: "src/index.ts",
+          overlapCount: 1,
+        },
+      ],
+    });
+
+    render(<RelationsHarness port={port} />);
+
+    const row = await screen.findByRole("button", { name: /Parallel work/ });
+    expect(row).toHaveAttribute("data-alert", "true");
+    expect(row).toHaveTextContent("Also edited src/index.ts");
+    expect(screen.getByTestId("rel-alert")).toHaveTextContent("true");
+  });
+
+  it("Given a dispatched item is marked not saved to account, When rendered and clicked, Then it shows Not saved to account, is disabled for screen readers, and does not open a session", async () => {
+    const port = createFakeRelationsPort({
+      listDispatchedBy: async () => [
+        {
+          dispatchId: "d-1",
+          title: "Local parent",
+          agentName: "Boss",
+          method: "agent_call",
+          createdAt: Date.now() - 60_000,
+          savedToAccount: false,
+        },
+      ],
+      listDispatched: async () => [
+        {
+          dispatchId: "d-2",
+          title: "Local child",
+          agentName: "Worker",
+          method: "agrctl_send",
+          status: "completed",
+          durationMs: 12_000,
+          savedToAccount: false,
+        },
+      ],
+    });
+
+    render(<RelationsHarness port={port} />);
+
+    const parentRow = await screen.findByRole("button", {
+      name: /Local parent/,
+    });
+    const childRow = await screen.findByRole("button", { name: /Local child/ });
+
+    expect(parentRow).toBeDisabled();
+    expect(parentRow).toHaveAttribute("aria-disabled", "true");
+    expect(parentRow).toHaveTextContent("Not saved to account");
+
+    expect(childRow).toBeDisabled();
+    expect(childRow).toHaveAttribute("aria-disabled", "true");
+    expect(childRow).toHaveTextContent("Not saved to account");
+
+    await userEvent.setup().click(parentRow);
+    await userEvent.setup().click(childRow);
+    expect(port.openSession).not.toHaveBeenCalled();
+  });
+
+  it("Given a stale response resolves after scopeKey changes, When rendered, Then the stale response is discarded", async () => {
+    const first = deferred<RelationLinkedTask[]>();
+    const second = deferred<RelationLinkedTask[]>();
+    let callCount = 0;
+    const port = createFakeRelationsPort({
+      listTasks: () => {
+        callCount += 1;
+        return callCount === 1 ? first.promise : second.promise;
+      },
+    });
+
+    const { rerender } = render(
+      <RelationsHarness port={port} scopeKey="sess-1" />,
+    );
+    rerender(<RelationsHarness port={port} scopeKey="sess-2" />);
+
+    second.resolve([
+      {
+        id: "t-2",
+        displayNumber: "2",
+        title: "New session task",
+        stage: "todo",
+      },
+    ]);
+    expect(
+      await screen.findByRole("button", { name: /New session task/ }),
+    ).toBeInTheDocument();
+
+    first.resolve([
+      { id: "t-1", displayNumber: "1", title: "Stale task", stage: "todo" },
+    ]);
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /Stale task/ })).toBeNull();
+    });
+  });
+
+  it("Given task link/unlink/create actions, When triggered via RelationsPanel, Then port callbacks run with string IDs and errors show localized toast", async () => {
+    toastMocks.error.mockReset();
+    const port = createFakeRelationsPort({
+      listTasks: async () => [
+        {
+          id: "task-a",
+          displayNumber: "12",
+          title: "Dark mode",
+          stage: "doing",
+        },
+      ],
+      searchTasks: async () => [
+        {
+          id: "task-a",
+          displayNumber: "12",
+          title: "Dark mode",
+          stage: "doing",
+          linked: true,
+        },
+        {
+          id: "task-b",
+          displayNumber: "18",
+          title: "Contrast",
+          stage: "todo",
+          linked: false,
+        },
+      ],
+      createLinkedTask: async () => {
+        throw new Error("SQLITE_BUSY: database is locked");
+      },
+    });
+
+    const user = userEvent.setup();
+    render(<RelationsHarness port={port} />);
+
+    const taskBtn = await screen.findByRole("button", { name: /#12/ });
+    await user.click(taskBtn);
+    expect(port.openTask).toHaveBeenCalledWith("task-a");
+
+    await user.click(screen.getByRole("button", { name: "Link task" }));
+    const opt = await screen.findByRole("option", { name: /#18/ });
+    await user.click(opt);
+    await waitFor(() => expect(port.linkTask).toHaveBeenCalledWith("task-b"));
+
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    await waitFor(() => expect(toastMocks.error).toHaveBeenCalled());
+    const toastArg = toastMocks.error.mock.calls[0]?.[0];
+    expect(String(toastArg)).not.toContain("SQLITE_BUSY");
+  });
+});

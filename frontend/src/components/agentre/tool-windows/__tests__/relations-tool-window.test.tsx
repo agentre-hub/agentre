@@ -770,4 +770,29 @@ describe("关联工具窗 · 同一份代码上在跑", () => {
       await within(region()).findByRole("button", { name: /#12/ }),
     ).toBeTruthy();
   });
+
+  // 控制台同步落地任务关联时重读；无关 sync:applied 不发请求。
+  it("reloads relations on relevant sync:applied kinds and ignores unrelated kinds", async () => {
+    await openRelations();
+    await waitFor(() => expect(api.IssueListBySession).toHaveBeenCalled());
+    const baseIssues = api.IssueListBySession.mock.calls.length;
+
+    await act(async () => {
+      emitters.get("sync:applied")?.forEach((f) => f(["project", "memory"]));
+    });
+    expect(api.IssueListBySession.mock.calls.length).toBe(baseIssues);
+
+    api.IssueListBySession.mockResolvedValue([
+      issue(42, "Synced from console", "doing"),
+    ]);
+    await act(async () => {
+      emitters.get("sync:applied")?.forEach((f) => f(["session_issue_link"]));
+    });
+
+    expect(
+      await within(region()).findByRole("button", {
+        name: /#42.*Synced from console/,
+      }),
+    ).toBeTruthy();
+  });
 });

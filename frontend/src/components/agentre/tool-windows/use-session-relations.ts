@@ -1,6 +1,15 @@
 import * as React from "react";
 
 import {
+  useRelations,
+  type RelationDispatchedByItem,
+  type RelationDispatchedItem,
+  type RelationLinkedTask,
+  type RelationSharingItem,
+  type RelationsPort,
+  type RelationsState,
+} from "@agentre-hub/agentre-ui";
+import {
   IssueListBySession,
   ListSessionDispatches,
   ListSessionsSharingRoot,
@@ -12,26 +21,13 @@ import {
   useSessionStatusStore,
 } from "@/stores/session-status-store";
 
-import type { app, chat_svc } from "../../../../wailsjs/go/models";
-
 /**
  * 关联工具窗的四组数据（spec「关联工具窗」）：本会话关联的看板任务、派发我的、我派发的、
  * 同一份代码上在跑的其它会话。
  *
  * 数据在对话页的工具窗骨架里取一次（窗口收起时图标条也要数量与提醒圆点），窗口只读它。
- * 四组各取各的：某一组取不到时保留它已有的内容，不拖累其它组。
  */
-export type SessionRelations = {
-  issues: app.SessionLinkedIssue[];
-  dispatchedBy: chat_svc.DispatchedByItem[];
-  dispatched: chat_svc.DispatchedItem[];
-  sharing: chat_svc.SharingRootSession[];
-  /** 标题栏的数量：四组条目数之和。 */
-  count: number;
-  /** 同一份代码上有对方也写过的文件：图标条上亮提醒色圆点。 */
-  overlapAlert: boolean;
-  reload: () => void;
-};
+export type SessionRelations = RelationsState;
 
 type Params = {
   sessionId: number;
@@ -39,26 +35,30 @@ type Params = {
   enabled?: boolean;
 };
 
-type Groups = Pick<
-  SessionRelations,
-  "issues" | "dispatchedBy" | "dispatched" | "sharing"
->;
-
-const NO_GROUPS: Groups = {
-  issues: [],
-  dispatchedBy: [],
-  dispatched: [],
-  sharing: [],
-};
-
 const NO_STIRRED: ReadonlySet<number> = new Set();
 
 /**
  * 与 `chat_svc.RunStateEvent` 同名：本桌面端上某条会话开始 / 不再运行（轮次起止、后台
- * 活动集合空与非空翻转、停止翻回 idle、删除），载荷是会话 id。应用级事件，不依赖那条会话
- * 开着对话面板 —— 被 agrctl send、agent 派发或别的宿主拉起的会话也发。
+ * 活动集合空与非空翻转、停止翻回 idle、删除），载荷是会话 id。
  */
 const RUN_STATE_EVENT = "chat:run-state";
+
+/** 与 `sync_svc.AppliedEvent` 同名；仅涉及任务 / 会话关联 / 派发记录时才触发重读。 */
+const SYNC_APPLIED_EVENT = "sync:applied";
+
+const RELATIONS_SYNC_KINDS = new Set([
+  "issue",
+  "session_issue_link",
+  "session_dispatch",
+]);
+
+export function isRelationsSyncRelevant(payload: unknown): boolean {
+  if (payload === undefined) return true;
+  if (!Array.isArray(payload) || payload.length === 0) return false;
+  return payload.some(
+    (k) => typeof k === "string" && RELATIONS_SYNC_KINDS.has(k),
+  );
+}
 
 /** 正在跑（含等待用户、后台活动）的其它会话 id，升序拼成键：集合变了键才变。 */
 function runningPeersKey(
@@ -79,17 +79,93 @@ function runningPeersKey(
   return ids.sort((a, b) => a - b).join(",");
 }
 
+function createDesktopReadPort(sessionId: number): RelationsPort {
+  let inflightDispatches: ReturnType<typeof ListSessionDispatches> | null =
+    null;
+
+  const fetchDispatches = (): ReturnType<typeof ListSessionDispatches> => {
+    if (inflightDispatches) return inflightDispatches;
+    const p = Promise.resolve()
+      .then(() => ListSessionDispatches(sessionId))
+      .finally(() => {
+        if (inflightDispatches === p) inflightDispatches = null;
+      });
+    inflightDispatches = p;
+    return p;
+  };
+
+  return {
+    supportsFileOverlap: true,
+    async listTasks(): Promise<RelationLinkedTask[]> {
+      const rows = (await IssueListBySession(sessionId)) ?? [];
+      return rows.map((issue) => ({
+        id: String(issue.id),
+        displayNumber: String(issue.id),
+        title: issue.title,
+        stage: issue.stage,
+        otherSessionCount: issue.otherSessionCount,
+      }));
+    },
+    async listDispatchedBy(): Promise<RelationDispatchedByItem[]> {
+      const res = await fetchDispatches();
+      return (res?.dispatchedBy ?? []).map((item) => ({
+        dispatchId: String(item.dispatchId),
+        sessionId: String(item.sessionId),
+        title: item.title,
+        agentName: item.agentName,
+        method: item.method,
+        createdAt: item.createdAt,
+        savedToAccount: true,
+      }));
+    },
+    async listDispatched(): Promise<RelationDispatchedItem[]> {
+      const res = await fetchDispatches();
+      return (res?.dispatched ?? []).map((item) => ({
+        dispatchId: String(item.dispatchId),
+        sessionId: item.sessionId ? String(item.sessionId) : undefined,
+        title: item.task,
+        agentName: item.agentName,
+        method: item.method,
+        status: item.status,
+        durationMs: item.durationMs,
+        isolated: item.isolated,
+        lastReply: item.lastReply,
+        createdAt: item.createdAt,
+        savedToAccount: true,
+      }));
+    },
+    async listSharing(): Promise<RelationSharingItem[]> {
+      const rows = (await ListSessionsSharingRoot(sessionId)) ?? [];
+      return rows.map((item) => ({
+        sessionId: String(item.sessionId),
+        title: item.title,
+        agentName: item.agentName,
+        status: item.status,
+        rootName: item.rootName,
+        overlapFirst: item.overlapFirst,
+        overlapCount: item.overlapCount,
+        savedToAccount: true,
+      }));
+    },
+    // 导航与写操作由 RelationsToolWindow 的桌面端口提供。
+    openTask() {},
+    openSession() {},
+    async searchTasks() {
+      return [];
+    },
+    async linkTask() {},
+    async createLinkedTask() {},
+    async unlinkTask() {},
+  };
+}
+
 export function useSessionRelations({
   sessionId,
   enabled = true,
 }: Params): SessionRelations {
-  const [loaded, setLoaded] = React.useState<{
-    sessionId: number;
-    groups: Groups;
-  }>({ sessionId, groups: NO_GROUPS });
-  const [tick, setTick] = React.useState(0);
-  const genRef = React.useRef(0);
-  const reload = React.useCallback(() => setTick((n) => n + 1), []);
+  const [refreshSignal, setRefreshSignal] = React.useState(0);
+  const bump = React.useCallback(() => setRefreshSignal((n) => n + 1), []);
+
   // 经 RUN_STATE_EVENT 得知运行态变过的其它会话（按本会话记）：运行态 store 里不一定有
   // 它们（没挂对话面板），也要听它们的工作根推送，它们走进本会话的根时才重取得到。
   const [stirred, setStirred] = React.useState<{
@@ -109,51 +185,38 @@ export function useSessionRelations({
   );
 
   const active = enabled && sessionId > 0;
+  const port = React.useMemo(
+    () => createDesktopReadPort(sessionId),
+    [sessionId],
+  );
 
+  const prevTriggersRef = React.useRef({
+    sessionId,
+    doneTick,
+    runningKey,
+    selfAiRoot,
+  });
   React.useEffect(() => {
-    if (!active) return;
-    genRef.current += 1;
-    const gen = genRef.current;
-    // 绑定在 then 里才被调用：同步抛出（绑定缺失）也落成该组的取数失败，不炸掉渲染。
-    const call = <T>(f: () => Promise<T>) => Promise.resolve().then(f);
-    void Promise.allSettled([
-      call(() => IssueListBySession(sessionId)),
-      call(() => ListSessionDispatches(sessionId)),
-      call(() => ListSessionsSharingRoot(sessionId)),
-    ]).then(([issues, dispatches, sharing]) => {
-      // 推送 / 状态变化触发的新一轮取数比在途的新：晚到的作废。
-      if (genRef.current !== gen) return;
-      setLoaded((prev) => {
-        const base = prev.sessionId === sessionId ? prev.groups : NO_GROUPS;
-        return {
-          sessionId,
-          groups: {
-            issues:
-              issues.status === "fulfilled"
-                ? (issues.value ?? [])
-                : base.issues,
-            dispatchedBy:
-              dispatches.status === "fulfilled"
-                ? (dispatches.value?.dispatchedBy ?? [])
-                : base.dispatchedBy,
-            dispatched:
-              dispatches.status === "fulfilled"
-                ? (dispatches.value?.dispatched ?? [])
-                : base.dispatched,
-            sharing:
-              sharing.status === "fulfilled"
-                ? (sharing.value ?? [])
-                : base.sharing,
-          },
-        };
-      });
-    });
-  }, [active, sessionId, tick, doneTick, runningKey, selfAiRoot]);
+    const prev = prevTriggersRef.current;
+    prevTriggersRef.current = { sessionId, doneTick, runningKey, selfAiRoot };
+    if (!active || prev.sessionId !== sessionId) return;
+    if (
+      prev.doneTick !== doneTick ||
+      prev.runningKey !== runningKey ||
+      prev.selfAiRoot !== selfAiRoot
+    ) {
+      bump();
+    }
+  }, [active, sessionId, doneTick, runningKey, selfAiRoot, bump]);
 
-  const groups = loaded.sessionId === sessionId ? loaded.groups : NO_GROUPS;
+  const relations = useRelations({
+    port,
+    scopeKey: active ? String(sessionId) : "",
+    enabled: active,
+    refreshSignal,
+  });
 
-  // 其它会话开始 / 不再运行：重取。运行态 store 只覆盖挂着面板或侧栏快照里的会话，
-  // 这条应用级事件覆盖其余的（agrctl send、agent 派发、别的宿主拉起的、后台活动收尾的）。
+  // 其它会话开始 / 不再运行：重取。
   React.useEffect(() => {
     if (!active) return;
     return EventsOn(RUN_STATE_EVENT, (payload: unknown) => {
@@ -165,46 +228,44 @@ export function useSessionRelations({
         if (prev.sessionId === sessionId && base.has(id)) return prev;
         return { sessionId, ids: new Set(base).add(id) };
       });
-      reload();
+      bump();
     });
-  }, [active, sessionId, reload]);
+  }, [active, sessionId, bump]);
+
+  // 控制台或其它设备同步落地了任务 / 会话关联 / 派发记录时重读关联；无关 sync:applied 不发请求。
+  React.useEffect(() => {
+    if (!active) return;
+    return EventsOn(SYNC_APPLIED_EVENT, (payload: unknown) => {
+      if (isRelationsSyncRelevant(payload)) bump();
+    });
+  }, [active, bump]);
 
   const stirredIds = stirred.sessionId === sessionId ? stirred.ids : NO_STIRRED;
 
-  // 订阅其它会话的工作根推送:列表里的同伴、此刻正在跑的会话(store 里的与经运行态事件
-  // 得知的)——任何一个换了所在的根，「谁和我在同一份代码上」都可能变。每个推送只触发
-  // 一次重取，不解析载荷。
+  // 订阅其它会话的工作根推送：列表里的同伴、此刻正在跑的会话——任何一个换了所在的根，
+  // 「谁和我在同一份代码上」都可能变。
   const watchKey = React.useMemo(() => {
     const ids = new Set<number>(stirredIds);
     for (const part of runningKey.split(",")) {
       if (part !== "") ids.add(Number(part));
     }
-    for (const s of groups.sharing) ids.add(s.sessionId);
+    for (const s of relations.sharing.items) {
+      const id = Number(s.sessionId);
+      if (Number.isInteger(id) && id > 0) ids.add(id);
+    }
     return [...ids].sort((a, b) => a - b).join(",");
-  }, [runningKey, groups.sharing, stirredIds]);
+  }, [runningKey, relations.sharing.items, stirredIds]);
 
   React.useEffect(() => {
     if (!active) return;
     const offs = watchKey
       .split(",")
       .filter((part) => part !== "")
-      .map((id) => EventsOn(`chat:workroots:${id}`, () => reload()));
+      .map((id) => EventsOn(`chat:workroots:${id}`, () => bump()));
     return () => {
       for (const off of offs) off();
     };
-  }, [active, watchKey, reload]);
+  }, [active, watchKey, bump]);
 
-  return React.useMemo<SessionRelations>(
-    () => ({
-      ...groups,
-      count:
-        groups.issues.length +
-        groups.dispatchedBy.length +
-        groups.dispatched.length +
-        groups.sharing.length,
-      overlapAlert: groups.sharing.some((s) => s.overlapCount > 0),
-      reload,
-    }),
-    [groups, reload],
-  );
+  return relations;
 }

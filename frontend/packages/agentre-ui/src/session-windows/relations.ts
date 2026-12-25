@@ -1,0 +1,103 @@
+export type RelationGroupKey =
+  | "tasks"
+  | "dispatchedBy"
+  | "dispatched"
+  | "sharing";
+
+export interface RelationLinkedTask {
+  id: string;
+  /** 展示用编号（如 "12" → 渲染为 #12）；缺省时使用 id。 */
+  displayNumber?: string;
+  title: string;
+  stage: string;
+  otherSessionCount?: number;
+}
+
+export interface RelationTaskCandidate {
+  id: string;
+  displayNumber?: string;
+  title: string;
+  stage: string;
+  linked: boolean;
+}
+
+export interface RelationDispatchedByItem {
+  dispatchId: string;
+  /** 未保存到账号时可缺省。 */
+  sessionId?: string;
+  title: string;
+  agentName?: string;
+  method: string;
+  createdAt: number;
+  /** 为 false 时显示「未保存到账号」且不可点。缺省视为 true。 */
+  savedToAccount?: boolean;
+}
+
+export interface RelationDispatchedItem {
+  dispatchId: string;
+  /** 未保存到账号或隔离会话时可缺省。 */
+  sessionId?: string;
+  /** 桌面端为任务原文，控制台为被派发会话标题。 */
+  title: string;
+  agentName?: string;
+  method: string;
+  status: string;
+  durationMs?: number;
+  isolated?: boolean;
+  lastReply?: string;
+  createdAt?: number;
+  /** 为 false 时显示「未保存到账号」且不可点。缺省视为 true。 */
+  savedToAccount?: boolean;
+}
+
+export interface RelationSharingItem {
+  sessionId: string;
+  title: string;
+  agentName?: string;
+  status: "running" | "waiting" | string;
+  rootName?: string;
+  /** 仅当端口声明 supportsFileOverlap 为 true 时才显示提醒。 */
+  overlapFirst?: string;
+  overlapCount?: number;
+  /** 为 false 时显示「未保存到账号」且不可点。缺省视为 true。 */
+  savedToAccount?: boolean;
+}
+
+export interface RelationsPort {
+  listTasks(): Promise<RelationLinkedTask[]>;
+  listDispatchedBy(): Promise<RelationDispatchedByItem[]>;
+  listDispatched(): Promise<RelationDispatchedItem[]>;
+  listSharing(): Promise<RelationSharingItem[]>;
+
+  openTask(taskId: string): void;
+  openSession(sessionId: string): void;
+  searchTasks(keyword: string): Promise<RelationTaskCandidate[]>;
+  linkTask(taskId: string): Promise<void>;
+  createLinkedTask(title: string): Promise<void>;
+  unlinkTask(taskId: string): Promise<void>;
+
+  /** 可选能力：「改了相同文件」提醒；未提供或为 false 时不出现提醒与空位。 */
+  supportsFileOverlap?: boolean;
+}
+
+export interface RelationGroupState<T> {
+  items: T[];
+  loading: boolean;
+  loaded: boolean;
+  /** 最近一次加载失败（不透出机器英文原文）。 */
+  error: boolean;
+  retry: () => void;
+}
+
+export interface RelationsState {
+  tasks: RelationGroupState<RelationLinkedTask>;
+  dispatchedBy: RelationGroupState<RelationDispatchedByItem>;
+  dispatched: RelationGroupState<RelationDispatchedItem>;
+  sharing: RelationGroupState<RelationSharingItem>;
+  /** 四组条目数之和。 */
+  count: number;
+  /** 仅当 supportsFileOverlap 为 true 且存在重叠文件时为 true。 */
+  overlapAlert: boolean;
+  reload: () => void;
+  reloadGroup: (group: RelationGroupKey) => void;
+}

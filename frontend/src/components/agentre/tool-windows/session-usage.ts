@@ -1,10 +1,8 @@
+import type { SessionUsageTotals } from "@agentre-hub/agentre-ui";
+
 import type { chat_svc } from "../../../../wailsjs/go/models";
 
-export type SessionUsageTotals = {
-  input: number;
-  output: number;
-  cacheHits: number;
-};
+export type { SessionUsageTotals };
 
 /**
  * 本会话至今花掉的 token：输入（不含命中缓存的部分）、输出、缓存命中，含子代理。

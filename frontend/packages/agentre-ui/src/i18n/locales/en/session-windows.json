@@ -1,1 +1,74 @@
-{}
+{
+  "sessionWindows": {
+    "outline": {
+      "empty": "No messages in this session",
+      "turn": "Turn {{turn}}",
+      "edits": "edits",
+      "failed": "error"
+    },
+    "sessionInfo": {
+      "rows": {
+        "agent": "Agent",
+        "engine": "Engine profile",
+        "model": "Model & reasoning effort",
+        "permission": "Permission mode",
+        "context": "Context usage",
+        "usage": "Total usage",
+        "memory": "Carried-in memory",
+        "location": "Location",
+        "created": "Created & turns",
+        "cliSession": "CLI session ID"
+      },
+      "usage": "Input {{input}} · Output {{output}} · Cache hits {{cache}}",
+      "otherWorktrees": "{{count}} other worktrees",
+      "otherWorktrees_one": "{{count}} other worktree",
+      "otherWorktrees_other": "{{count}} other worktrees",
+      "mainRepo": "Main repo",
+      "worktree": "worktree",
+      "turns": "{{count}} turns",
+      "turns_one": "{{count}} turn",
+      "turns_other": "{{count}} turns",
+      "copyLaunchCommand": "Copy Launch Command",
+      "memory": {
+        "none": "None",
+        "count": "{{count}} entries",
+        "count_one": "{{count}} entry",
+        "count_other": "{{count}} entries",
+        "view": "View",
+        "title": "Carried-in memory"
+      }
+    },
+    "relations": {
+      "empty": "Nothing related yet",
+      "loading": "Loading…",
+      "loadFailed": "Could not load this section",
+      "retry": "Retry",
+      "notSaved": "Not saved to account",
+      "groups": {
+        "tasks": "Tasks",
+        "dispatchedBy": "Dispatched by",
+        "dispatched": "I dispatched",
+        "sharing": "Running on the same code"
+      },
+      "otherSessions": "{{count}} other sessions",
+      "otherSessions_one": "{{count}} other session",
+      "otherSessions_other": "{{count}} other sessions",
+      "openTask": "Open task #{{id}} on the board",
+      "linkTask": "Link task",
+      "newTask": "New task",
+      "searchTasks": "Search tasks",
+      "noMatch": "No matching tasks",
+      "createNamed": "New task “{{term}}”",
+      "failed": "Action failed",
+      "method": {
+        "agrctl_send": "agrctl send",
+        "agent_call": "agent dispatch"
+      },
+      "isolated": "Isolated",
+      "lastReply": "Last reply",
+      "noReply": "No reply yet",
+      "overlapOne": "Also edited {{file}}",
+      "overlapMany": "Also edited {{file}} and {{count}} files in all"
+    }
+  }
+}

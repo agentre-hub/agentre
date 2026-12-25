@@ -1,29 +1,24 @@
 import * as React from "react";
 
-import { OutlineView } from "../views/outline-view";
+import { OutlinePanel, type OutlineSource } from "@agentre-hub/agentre-ui";
+
 import { useChatContextData } from "./context";
 
 /** 「大纲」工具窗：按轮列出用户消息，点击跳到那一轮，高亮跟随转录。 */
 export function OutlineToolWindow() {
   const { outline, activeOutlineId, onJumpToMessage } = useChatContextData();
-  const scrollRef = React.useRef<HTMLDivElement>(null);
 
-  // 高亮行变化时把它推到滚动区域底部，让大纲的进度跟随转录。
-  React.useEffect(() => {
-    if (activeOutlineId == null) return;
-    const row = scrollRef.current?.querySelector<HTMLElement>(
-      `[data-outline-message-id="${activeOutlineId}"]`,
-    );
-    if (row) row.scrollIntoView({ block: "end", inline: "nearest" });
-  }, [activeOutlineId]);
-
-  return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-      <OutlineView
-        items={outline}
-        activeMessageId={activeOutlineId}
-        onSelect={onJumpToMessage}
-      />
-    </div>
+  const source = React.useMemo<OutlineSource>(
+    () => ({
+      items: outline.map((it) => ({
+        ...it,
+        messageId: String(it.messageId),
+      })),
+      activeMessageId: activeOutlineId != null ? String(activeOutlineId) : null,
+      onSelect: (id) => onJumpToMessage(Number(id)),
+    }),
+    [outline, activeOutlineId, onJumpToMessage],
   );
+
+  return <OutlinePanel source={source} />;
 }
