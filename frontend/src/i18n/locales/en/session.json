@@ -124,11 +124,10 @@
   },
   "sessionIndex": {
     "add": {
-      "aria": "New",
+      "more": "More to create",
       "newAgent": "New agent",
       "newAgentHint": "Create it in the org chart",
       "newChat": "New chat",
-      "newChatHint": "Command palette: Tab for project → pick an agent",
       "newProject": "New project"
     },
     "axis": {

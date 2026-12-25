@@ -8,7 +8,14 @@ vi.mock("../../wailsjs/runtime/runtime", async () => {
   const actual = await vi.importActual<
     typeof import("../../wailsjs/runtime/runtime")
   >("../../wailsjs/runtime/runtime");
-  return { ...actual, EventsOn: vi.fn(() => () => {}), EventsOff: vi.fn() };
+  return {
+    ...actual,
+    EventsOn: vi.fn(() => () => {}),
+    EventsOff: vi.fn(),
+    // 没有标签页时就是新建对话页，输入框会登记拖放。
+    OnFileDrop: vi.fn(),
+    OnFileDropOff: vi.fn(),
+  };
 });
 
 type Bindings = Record<string, (...args: unknown[]) => unknown>;

@@ -79,7 +79,6 @@ function renderHeader(cwd = CWD) {
     <TooltipProvider>
       <ChatPanelHeader
         session={session(cwd)}
-        showNewSessionPrompt={false}
         title="dark mode"
         status="idle"
         topline={null}

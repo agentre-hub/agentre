@@ -124,11 +124,10 @@
   },
   "sessionIndex": {
     "add": {
-      "aria": "新建",
+      "more": "更多新建",
       "newAgent": "新建 Agent",
       "newAgentHint": "前往组织架构创建",
       "newChat": "新建对话",
-      "newChatHint": "命令面板：Tab 切项目 → 选 Agent",
       "newProject": "新建项目"
     },
     "axis": {

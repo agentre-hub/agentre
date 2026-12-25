@@ -104,6 +104,8 @@ type RunFreshRequest struct {
 	// 不同）；空 = 对端按成员生效的那份。Fingerprint 是用户选定的设备：对端复核自己通过后
 	// 照此执行，不通过把原因返回，绝不重挑。
 	EngineProfileSyncID string `json:"engineProfileSyncId,omitempty"`
+	// Images 可以单独发，没有文字。
+	Images []chat_svc.SendImage `json:"images,omitempty"`
 }
 
 // AttachRequest 是「接入对端一条会话并开始接收实时流」（R19 / R6）的入参。

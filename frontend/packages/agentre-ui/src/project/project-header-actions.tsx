@@ -96,8 +96,10 @@ export interface ProjectHeaderActionsProps {
    * **在浮层打开之前调用**：恰好一个成员时不弹浮层，直接开对话 —— 弹出来只是多一次
    * 点击，没有可选项。宿主手里已经有的就回一个已决议的 promise；要现拉的就在这里拉，
    * 这样也不会出现「浮层弹出来又自己关掉」那一闪。
+   *
+   * 不给就不挑成员：＋ 直接 `onNewChat(projectId)`，Agent 由宿主的新建对话页决定。
    */
-  loadMembers(projectId: string): Promise<ProjectHeaderMember[]>;
+  loadMembers?(projectId: string): Promise<ProjectHeaderMember[]>;
   /**
    * 「新建终端」那一条的子菜单内容（挑哪台机器）。机器清单与它怎么拉是宿主的事。
    *
@@ -106,7 +108,8 @@ export interface ProjectHeaderActionsProps {
    * 不给就退成一条普通条目，直接调 `onNewTerminal`。
    */
   terminalSubmenu?: (kind: "dropdown" | "context") => React.ReactNode;
-  onNewChat(projectId: string, memberId: string): void;
+  /** 没给 `loadMembers` 时不带 `memberId`。 */
+  onNewChat(projectId: string, memberId?: string): void;
   /** focus 直落设置弹窗的某一节 —— 打开在顶部等于没有入口，那两节都在折叠线以下。 */
   onOpenSettings(projectId: string, focus?: "members" | "paths"): void;
   onNewSubproject(projectId: string): void;
@@ -304,7 +307,15 @@ export function ProjectHeaderActions(props: ProjectHeaderActionsProps) {
   }
 
   const { loadMembers, onNewChat, projectId } = props;
-  function beginLoadMembers() {
+  function add() {
+    if (!loadMembers) {
+      onNewChat(projectId);
+      return;
+    }
+    // 在飞的时候不再受理：这颗按下去版面上没有立即反应，最容易被连点，
+    // 而连点的结果是同一个 Agent 上开出两个草稿页。
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setMembersFailed(false);
     setMembers(null);
     void loadMembers(projectId).then(
@@ -362,19 +373,13 @@ export function ProjectHeaderActions(props: ProjectHeaderActionsProps) {
               // 取回来再决定开不开。
               e.stopPropagation();
               e.preventDefault();
-              // 在飞的时候不再受理：这颗按下去版面上没有立即反应，最容易被连点，
-              // 而连点的结果是同一个 Agent 上开出两个草稿页。
-              if (loadingRef.current) return;
-              loadingRef.current = true;
-              beginLoadMembers();
+              add();
             }}
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== " ") return;
               e.preventDefault();
               e.stopPropagation();
-              if (loadingRef.current) return;
-              loadingRef.current = true;
-              beginLoadMembers();
+              add();
             }}
           >
             <Plus className="size-3" aria-hidden="true" />

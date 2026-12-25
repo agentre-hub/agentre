@@ -248,6 +248,20 @@ func (a *App) AnswerToolPermission(req *chat_svc.AnswerToolPermissionRequest) (*
 	return chat_svc.Chat().AnswerToolPermission(a.ctx, req)
 }
 
+// PendingSessionWaiters 读一条会话此刻仍在等待处理的工具审批与提问，供桌面端待处理
+// 卡片渲染。读取失败原样上报，不降级成空列表。
+func (a *App) PendingSessionWaiters(sessionID int64) (*chat_svc.PendingSessionWaitersResponse, error) {
+	gw := chat_svc.CtlConversationSvcGateway()
+	if gw == nil {
+		return nil, i18n.NewError(a.ctx, code.OperationFailed)
+	}
+	result, err := gw.PendingCtlWaiters(a.ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return chat_svc.PendingSessionWaitersResponseOf(result), nil
+}
+
 // ResolveExecApproval returns an OpenClaw exec approval decision through the
 // active Gateway runtime. The service validates the session/backend/decision.
 func (a *App) ResolveExecApproval(req *chat_svc.ResolveExecApprovalRequest) (*chat_svc.ResolveExecApprovalResponse, error) {

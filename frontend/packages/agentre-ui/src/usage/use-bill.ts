@@ -1,5 +1,4 @@
-import * as React from "react";
-
+import { type HostState, useHostState } from "../lib/host-state";
 import type { BillPort, UsageBill } from "./types";
 import { splitNotEnabled, useLiveQuery } from "./use-live-query";
 
@@ -28,10 +27,17 @@ function shiftMonth(month: string, by: number): string {
   return new Date(Date.UTC(year, index - 1 + by, 1)).toISOString().slice(0, 7);
 }
 
-/** 账单视图的状态：所选的月份，以及它的账单。`enabled` 为假时不取数。 */
-export function useBill(port: BillPort, enabled = true): BillState {
+/**
+ * 账单视图的状态：所选的月份，以及它的账单。`enabled` 为假时不取数。
+ * `monthState`：宿主要在切页之后留住所选月份时给；null = 本月。
+ */
+export function useBill(
+  port: BillPort,
+  enabled = true,
+  monthState?: HostState<string | null>,
+): BillState {
   // null = 本月。不记成具体的月份：页面开着跨过月底时要跟着走。
-  const [chosen, setChosen] = React.useState<string | null>(null);
+  const [chosen, setChosen] = useHostState<string | null>(monthState, null);
   const query = useLiveQuery(port, chosen, loadBill, enabled);
   const { status, data: bill } = splitNotEnabled(query);
   const month = chosen ?? bill?.thisMonth ?? null;

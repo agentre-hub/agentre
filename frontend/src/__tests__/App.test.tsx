@@ -570,6 +570,8 @@ function runtimeEventStubs() {
     EventsOnMultiple: vi.fn(() => vi.fn()),
     EventsOff: vi.fn(),
     EventsEmit: vi.fn(),
+    OnFileDrop: vi.fn(),
+    OnFileDropOff: vi.fn(),
   };
 }
 

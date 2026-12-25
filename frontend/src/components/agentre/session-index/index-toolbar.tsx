@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { Plus, Search, UserPlus, X } from "lucide-react";
+import { ChevronDown, Plus, Search, UserPlus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   AxisPicker,
@@ -25,7 +25,7 @@ type IndexToolbarProps = {
   statusFilter: StatusFilter;
   setStatusFilter: React.Dispatch<React.SetStateAction<StatusFilter>>;
   unreadCount: number;
-  onOpenCommandPalette: () => void;
+  onNewChat: () => void;
   onCreateProject: () => void;
   onNewAgent: () => void;
 };
@@ -39,7 +39,7 @@ function IndexToolbar({
   statusFilter,
   setStatusFilter,
   unreadCount,
-  onOpenCommandPalette,
+  onNewChat,
   onCreateProject,
   onNewAgent,
 }: IndexToolbarProps) {
@@ -71,57 +71,61 @@ function IndexToolbar({
             </button>
           ) : null}
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              data-testid="new-chat-button"
-              variant="secondary"
-              size="icon-sm"
-              aria-label={t("sessionIndex.add.aria")}
-              title={t("sessionIndex.add.aria")}
-              className="size-[30px] bg-primary-soft text-primary-text hover:bg-primary-soft/80"
-            >
-              <Plus data-icon="only" aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {/* 副标题不是装饰：这一项开的是命令面板，而「在面板里按 Tab 能换
-                项目」是这条路唯一能开出「不挂项目」的会话的办法（决策 6 的第二
-                条路），不写出来没人会去按。 */}
-            <DropdownMenuItem
-              data-testid="new-agent-chat-item"
-              onSelect={onOpenCommandPalette}
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span>{t("sessionIndex.add.newChat")}</span>
-                <span className="text-2xs text-muted-foreground">
-                  {t("sessionIndex.add.newChatHint")}
-                </span>
-              </div>
-            </DropdownMenuItem>
-            {/* 决策 11：「新建项目」降为次级项 —— ＋ 只有一种含义（开一条对话）。 */}
-            <DropdownMenuItem
-              data-testid="project-create-trigger"
-              onSelect={onCreateProject}
-            >
-              {t("sessionIndex.add.newProject")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              data-testid="new-agent-item"
-              onSelect={onNewAgent}
-            >
-              <UserPlus className="size-4" aria-hidden="true" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span>{t("sessionIndex.add.newAgent")}</span>
-                <span className="text-2xs text-muted-foreground">
-                  {t("sessionIndex.add.newAgentHint")}
-                </span>
-              </div>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {/* ＋ 只有一种含义：开一条对话。新建项目与 Agent 收在旁边的箭头里。 */}
+        <div className="flex shrink-0 items-center gap-px">
+          <Button
+            type="button"
+            data-testid="new-chat-button"
+            variant="secondary"
+            size="icon-sm"
+            aria-label={t("sessionIndex.add.newChat")}
+            title={t("sessionIndex.add.newChat")}
+            className="size-[30px] rounded-r-none bg-primary-soft text-primary-text hover:bg-primary-soft/80"
+            onClick={onNewChat}
+          >
+            <Plus data-icon="only" aria-hidden="true" />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                data-testid="new-more-button"
+                variant="secondary"
+                size="icon-sm"
+                aria-label={t("sessionIndex.add.more")}
+                title={t("sessionIndex.add.more")}
+                className="h-[30px] w-5 rounded-l-none bg-primary-soft text-primary-text hover:bg-primary-soft/80"
+              >
+                <ChevronDown
+                  data-icon="only"
+                  className="size-3"
+                  aria-hidden="true"
+                />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                data-testid="project-create-trigger"
+                onSelect={onCreateProject}
+              >
+                {t("sessionIndex.add.newProject")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                data-testid="new-agent-item"
+                onSelect={onNewAgent}
+              >
+                <UserPlus className="size-4" aria-hidden="true" />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span>{t("sessionIndex.add.newAgent")}</span>
+                  <span className="text-2xs text-muted-foreground">
+                    {t("sessionIndex.add.newAgentHint")}
+                  </span>
+                </div>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
       <div className="mt-2 flex items-center gap-1.5">
         <AxisPicker

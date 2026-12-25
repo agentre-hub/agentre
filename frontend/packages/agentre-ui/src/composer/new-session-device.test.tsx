@@ -1,10 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  NewSessionDeviceChip,
   NewSessionDeviceLine,
+  NewSessionDeviceProblem,
   newSessionDeviceFix,
   type NewSessionPlanView,
 } from "./new-session-device";
@@ -502,6 +504,270 @@ describe("NewSessionDeviceLine", () => {
     );
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalled();
+  });
+});
+
+describe("NewSessionDeviceChip", () => {
+  it("Given a device was just picked, When the user is already typing in the editor by the time the list is gone, Then focus stays in the editor; Escape still returns it to the chip", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <NewSessionDeviceChip
+          state={ready()}
+          agentName="Builder"
+          onPickDevice={vi.fn()}
+        />
+        <textarea aria-label="editor" />
+      </>,
+    );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const chip = screen.getByTestId("new-session-device-chip");
+    await user.click(chip);
+    // 选中与点进输入框之间不留空隙：浮层还没还焦点，人已经在写字了。
+    fireEvent.click(await screen.findByRole("radio", { name: /build-server/ }));
+    const editor = screen.getByRole("textbox", { name: "editor" });
+    act(() => editor.focus());
+    await act(settle);
+    expect(editor).toHaveFocus();
+
+    await user.click(chip);
+    await user.keyboard("{Escape}");
+    await act(settle);
+    expect(chip).toHaveFocus();
+  });
+
+  it("Given a dispatch plan, Then the chip alone names the chosen device and opens the same picker content", async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(
+      <NewSessionDeviceChip
+        state={ready()}
+        agentName="Frontend"
+        projectName="demo-app"
+        projectDefault="fp-self"
+        onPickDevice={onPick}
+        onSetProjectDefault={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId("new-session-device-line")).toBeNull();
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("This computer · MacBook Pro");
+    expect(chip).toHaveTextContent("MacBook Pro");
+    await user.click(chip);
+
+    const picker = await screen.findByTestId("new-session-device-picker");
+    expect(picker).toHaveTextContent("Run on which device");
+    const radios = within(picker).getAllByRole("radio");
+    expect(radios).toHaveLength(3);
+    expect(radios[0]).toHaveAttribute("aria-checked", "true");
+    expect(radios[2]).toBeDisabled();
+    expect(radios[2]).toHaveTextContent("Claude Code is not installed");
+    expect(within(picker).queryByText("Make it the project default")).toBe(
+      null,
+    );
+
+    await user.click(radios[1]);
+    expect(onPick).toHaveBeenCalledWith("fp-build");
+    expect(screen.queryByTestId("new-session-device-picker")).toBeNull();
+  });
+
+  it("Given no device can run it, Then the chip says so in the waiting colour with a warning icon and opens the same list with reasons", async () => {
+    const user = userEvent.setup();
+    const plan: NewSessionPlanView = {
+      found: false,
+      chosen: "",
+      chosenBy: "",
+      engine: { name: "Standard", providerName: "" },
+      devices: [
+        {
+          fingerprint: "fp-self",
+          name: "MacBook Pro",
+          kind: "desktop",
+          isSelf: true,
+          eligible: false,
+          reason: { code: "no_project_path", project: "infra" },
+        },
+        {
+          fingerprint: "fp-gpu",
+          name: "gpu-box",
+          kind: "agentred",
+          eligible: false,
+          reason: { code: "offline", lastSeen: 0 },
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceChip
+        state={ready(plan)}
+        agentName="Reviewer"
+        projectName="infra"
+        onPickDevice={vi.fn()}
+        onSetProjectDefault={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("No device can run it");
+    expect(chip).toHaveClass("text-status-waiting-text");
+    expect(chip.querySelector("svg")?.getAttribute("class") ?? "").toContain(
+      "text-status-waiting",
+    );
+    await user.click(chip);
+    const picker = screen.getByTestId("new-session-device-picker");
+    const radios = within(picker).getAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    expect(radios.every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    expect(radios[0]).toHaveTextContent("No path for infra");
+    expect(radios[1]).toHaveTextContent("gpu-box");
+    expect(within(picker).queryByText("Make it the project default")).toBe(
+      null,
+    );
+  });
+
+  it("Given loading, Then the chip shows skeleton text; Given failed, Then the chip says Device and retrying happens from its popover", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const { rerender, container } = render(
+      <NewSessionDeviceChip
+        state={{ kind: "loading" }}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+      />,
+    );
+    const loadingChip = screen.getByTestId("new-session-device-chip");
+    expect(loadingChip).toHaveTextContent("");
+    expect(container.querySelector(".animate-pulse")).not.toBeNull();
+
+    rerender(
+      <NewSessionDeviceChip
+        state={{ kind: "failed" }}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+        onRetry={onRetry}
+      />,
+    );
+    const failedChip = screen.getByTestId("new-session-device-chip");
+    expect(failedChip).toHaveTextContent("Device");
+    await user.click(failedChip);
+    expect(screen.getByTestId("new-session-device-failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
+  it("Given touch, Then the chip and device rows reach 44px", async () => {
+    const user = userEvent.setup();
+    render(
+      <NewSessionDeviceChip
+        state={ready()}
+        agentName="Frontend"
+        touch
+        onPickDevice={vi.fn()}
+      />,
+    );
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveClass("min-h-11");
+    await user.click(chip);
+    for (const radio of within(
+      await screen.findByTestId("new-session-device-picker"),
+    ).getAllByRole("radio")) {
+      expect(radio).toHaveClass("min-h-11");
+    }
+  });
+});
+
+describe("NewSessionDeviceProblem", () => {
+  it("Given a ready plan with a chosen device or a non-ready state, Then it renders nothing", () => {
+    for (const state of [
+      ready(),
+      { kind: "loading" as const },
+      { kind: "failed" as const },
+    ]) {
+      const { container, unmount } = render(
+        <NewSessionDeviceProblem
+          state={state}
+          agentName="Frontend"
+          onPickDevice={vi.fn()}
+        />,
+      );
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
+  it("Given a ready plan with no device, Then it shows the reasons, in-place fixes and the alternative engine left aligned", async () => {
+    const user = userEvent.setup();
+    const onFix = vi.fn();
+    const onAlt = vi.fn();
+    const plan: NewSessionPlanView = {
+      found: false,
+      chosen: "",
+      chosenBy: "",
+      engine: { name: "Review", providerName: "" },
+      devices: [
+        {
+          fingerprint: "fp-self",
+          name: "",
+          kind: "desktop",
+          isSelf: true,
+          eligible: false,
+          reason: { code: "no_project_path", project: "infra" },
+        },
+        {
+          fingerprint: "fp-build",
+          name: "build-server",
+          kind: "agentred",
+          eligible: false,
+          reason: { code: "not_logged_in", runtime: "codex" },
+        },
+        {
+          fingerprint: "fp-gpu",
+          name: "gpu-box",
+          kind: "agentred",
+          eligible: false,
+          reason: { code: "offline", lastSeen: 0 },
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceProblem
+        state={ready(plan)}
+        agentName="Reviewer"
+        projectName="infra"
+        onPickDevice={vi.fn()}
+        onFix={onFix}
+        alternative={{ id: "7", name: "Standard", runtime: "claudecode" }}
+        onUseAlternative={onAlt}
+        touch
+      />,
+    );
+
+    const panel = screen.getByTestId("new-session-device-problem");
+    expect(panel).toHaveClass("text-left");
+    const rows = within(panel).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("This computer");
+    expect(rows[0]).toHaveTextContent("No path for infra");
+    expect(rows[2]).toHaveTextContent("gpu-box");
+    expect(rows[2]).toHaveTextContent("Offline");
+    expect(within(rows[2]).queryByRole("button")).toBeNull();
+
+    const add = within(rows[0]).getByRole("button", { name: "Add path" });
+    expect(add).toHaveClass("before:min-h-11");
+    await user.click(add);
+    expect(onFix).toHaveBeenCalledWith(
+      expect.objectContaining({ fingerprint: "fp-self" }),
+      "addPath",
+    );
+    await user.click(within(rows[1]).getByRole("button", { name: "Sign in" }));
+    expect(onFix).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fingerprint: "fp-build" }),
+      "login",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Use “Standard” this time" }),
+    );
+    expect(onAlt).toHaveBeenCalledWith("7");
   });
 });
 

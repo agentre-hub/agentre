@@ -9,6 +9,9 @@ type StatusBarSession = {
   needsAttention?: boolean;
   status?: string;
   bgRunning?: boolean;
+  projectId?: number;
+  /** 执行设备的配对行号；0 = 本机。 */
+  execDeviceId?: number;
 };
 
 export type StatusBarAgent = {

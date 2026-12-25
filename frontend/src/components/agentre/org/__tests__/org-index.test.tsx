@@ -845,7 +845,7 @@ describe("OrgIndex 「待配置」筛选", () => {
   });
 });
 
-describe("OrgChartPage 深链落地「待配置」", () => {
+describe("OrgChartPage 「待配置」", () => {
   beforeEach(() => {
     localStorage.clear();
     orgDataMock.useOrgData.mockReturnValue({
@@ -885,16 +885,15 @@ describe("OrgChartPage 深链落地「待配置」", () => {
     });
   });
 
-  it("带 orgFilter=needs-setup 进来时预选「待配置」，只列出不能对话的 Agent", async () => {
+  it("筛「待配置」时只列出不能对话的 Agent", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(
-      <MemoryRouter
-        initialEntries={[
-          { pathname: "/org", state: { orgFilter: "needs-setup" } },
-        ]}
-      >
+      <MemoryRouter initialEntries={["/org"]}>
         <OrgChartPage />
       </MemoryRouter>,
     );
+    await user.click(screen.getByTestId("org-filter-entry"));
+    await user.click(await screen.findByTestId("org-filter-setup-option-1"));
 
     expect(
       await screen.findByRole("button", { name: "Clear filter Needs setup" }),
@@ -924,7 +923,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
     );
   });
 
-  it("不带意图进来时不预选", () => {
+  it("进来时不预选", () => {
     render(
       <MemoryRouter initialEntries={["/org"]}>
         <OrgChartPage />

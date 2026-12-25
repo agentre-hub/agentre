@@ -1087,6 +1087,7 @@ export type {
   ReviewFileChange,
   ReviewFilesSlotProps,
   ReviewHost,
+  ReviewListFilters,
   ReviewListPageProps,
   ReviewMessageKind,
   ReviewNav,
@@ -1395,6 +1396,7 @@ export { UsagePage, type UsageAccount } from "./usage/usage-page";
 export { UsageNotEnabledNotice } from "./usage/card";
 export { USAGE_POLL_MS, whileVisible } from "./usage/while-visible";
 export { TokenUsageView, UsageRangePicker } from "./usage/token-usage-view";
+export type { HostState } from "./lib/host-state";
 export { useTokenUsage, type TokenUsageState } from "./usage/use-token-usage";
 export { BillMonthPicker, BillView } from "./usage/bill-view";
 export { useBill, type BillState } from "./usage/use-bill";
@@ -1448,3 +1450,29 @@ export type {
   UsageRankRow,
   UsageTokens,
 } from "./usage/types";
+
+export {
+  AgentPickerChip,
+  ComposerOptionsButton,
+  NewSessionDeviceChip,
+  NewSessionDeviceProblem,
+  ProjectPickerChip,
+  RecentComboChips,
+  loadRecentCombos,
+  recordRecentCombo,
+  resolveInitialSelection,
+  visibleRecentCombos,
+} from "./new-conversation/index";
+export type {
+  NewConversationAgent,
+  NewConversationProject,
+  RecentCombo,
+} from "./new-conversation/index";
+export { AttentionQueue, attentionCount } from "./attention-queue/index";
+export type {
+  AttentionDetail,
+  AttentionItem,
+  AttentionOutcome,
+  AttentionQuestion,
+  AttentionQueueProps,
+} from "./attention-queue/index";

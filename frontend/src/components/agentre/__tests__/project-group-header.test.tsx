@@ -1,10 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +26,7 @@ vi.mock("../../../../wailsjs/runtime/runtime", async (importOriginal) => ({
   EventsOff: vi.fn(),
 }));
 
-import { useChatAgentsStore, type AgentSlim } from "@/stores/chat-agents-store";
+import { useChatAgentsStore } from "@/stores/chat-agents-store";
 
 import {
   ProjectGroupHeader,
@@ -260,136 +254,19 @@ describe("ProjectGroupHeader running highlight", () => {
   });
 });
 
-describe("ProjectGroupHeader ＋ member picker", () => {
+describe("ProjectGroupHeader ＋", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.clear();
-    useChatAgentsStore.getState().__reset();
-    appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
-    appMocks.ProjectLocationList.mockResolvedValue([]);
-    appMocks.RemoteDeviceList.mockResolvedValue([]);
-    appMocks.ServerListDevices.mockResolvedValue([]);
   });
 
-  it("Given member preset keys and a store fallback When ＋ opens Then the adapter passes keys without converting them to nodes", async () => {
-    useChatAgentsStore.setState({
-      agents: [
-        { id: 9, name: "Relay", avatarIcon: "preset:agent-architect" },
-      ] as AgentSlim[],
-    });
-    appMocks.ProjectGet.mockResolvedValue({
-      project: null,
-      directMembers: [
-        { agentID: 7, agentName: "Scout", avatarIcon: "preset:brand-claude" },
-      ],
-      inheritedMembers: [{ agentID: 9, inherited: true }],
-    });
-    renderHeader();
-    await setupUser().click(screen.getByTestId("project-add-1"));
-    expect(
-      (await screen.findByTestId("project-member-option-7")).querySelector(
-        "img",
-      ),
-    ).not.toBeNull();
-    expect(
-      screen.getByTestId("project-member-option-9").querySelector("img"),
-    ).not.toBeNull();
-  });
-
-  it("Given exactly one member, When ＋ is clicked, Then that member starts a session and no popover ever opens", async () => {
-    const user = setupUser();
-    appMocks.ProjectGet.mockResolvedValue({
-      project: null,
-      directMembers: [{ agentID: 7, inherited: false }],
-      inheritedMembers: [],
-    });
+  it("Given a project group, When ＋ is clicked, Then a conversation is asked for with only the project named, without reading its members", async () => {
     const props = renderHeader();
-
-    await user.click(
+    await setupUser().click(
       screen.getByRole("button", { name: "New conversation in Atlas" }),
     );
-
-    await waitFor(() => expect(props.onNewSession).toHaveBeenCalledWith(1, 7));
-    // 成员在**打开之前**取出来，所以不再有「弹出来又自己关掉」那一闪。
+    expect(props.onNewSession).toHaveBeenCalledExactlyOnceWith(1);
+    expect(appMocks.ProjectGet).not.toHaveBeenCalled();
     expect(screen.queryByTestId("project-add-popover")).toBeNull();
-  });
-
-  it("Given two members, When ＋ is clicked, Then both are listed and the inherited one is marked", async () => {
-    const user = setupUser();
-    appMocks.ProjectGet.mockResolvedValue({
-      project: null,
-      directMembers: [{ agentID: 7, inherited: false, agentName: "Scout" }],
-      inheritedMembers: [{ agentID: 9, inherited: true, agentName: "Relay" }],
-    });
-    const props = renderHeader();
-
-    await user.click(
-      screen.getByRole("button", { name: "New conversation in Atlas" }),
-    );
-
-    expect(
-      await screen.findByTestId("project-member-option-7"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Inherited")).toBeInTheDocument();
-    expect(props.onNewSession).not.toHaveBeenCalled();
-
-    await user.click(screen.getByTestId("project-member-option-9"));
-    expect(props.onNewSession).toHaveBeenCalledWith(1, 9);
-  });
-
-  it("Given an agent is picked, When the popover closes, Then focus is not pulled back to ＋ — the new tab's editor has already claimed it", async () => {
-    // 回归：新建会话后输入框「拿到焦点又丢了」。Radix 关闭时默认把焦点还给 trigger，
-    // 正好抹掉 ChatPanelHost setTimeout(0) 给编辑器的那次 focus。
-    const user = setupUser();
-    appMocks.ProjectGet.mockResolvedValue({
-      project: null,
-      directMembers: [
-        { agentID: 5, agentName: "Builder", inherited: false },
-        { agentID: 6, agentName: "Reviewer", inherited: false },
-      ],
-      inheritedMembers: [],
-    });
-    renderHeader();
-
-    const trigger = screen.getByRole("button", {
-      name: "New conversation in Atlas",
-    });
-    await user.click(trigger);
-    await user.click(await screen.findByTestId("project-member-option-5"));
-
-    await waitFor(() => expect(document.activeElement).not.toBe(trigger));
-  });
-
-  it("Given the member list was empty on first open, When ＋ is reopened, Then members are refetched", async () => {
-    const user = setupUser();
-    appMocks.ProjectGet.mockResolvedValueOnce({
-      project: null,
-      directMembers: [],
-      inheritedMembers: [],
-    }).mockResolvedValueOnce({
-      project: null,
-      directMembers: [
-        { agentID: 6, agentName: "Reviewer", inherited: false },
-        { agentID: 7, agentName: "Auditor", inherited: false },
-      ],
-      inheritedMembers: [],
-    });
-    renderHeader();
-
-    const trigger = screen.getByRole("button", {
-      name: "New conversation in Atlas",
-    });
-    await user.click(trigger);
-    // 空的那次给的是一条去加成员的路，不是一句空话。
-    expect(
-      await screen.findByTestId("project-add-empty-action"),
-    ).toBeInTheDocument();
-
-    await user.keyboard("{Escape}");
-    await user.click(trigger);
-    expect(
-      await screen.findByTestId("project-member-option-6"),
-    ).toBeInTheDocument();
   });
 });
 

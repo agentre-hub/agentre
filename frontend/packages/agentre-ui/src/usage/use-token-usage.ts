@@ -1,5 +1,4 @@
-import * as React from "react";
-
+import { type HostState, useHostState } from "../lib/host-state";
 import type { UsageDataPort, UsageOverview, UsageRange } from "./types";
 import { splitNotEnabled, useLiveQuery } from "./use-live-query";
 
@@ -22,9 +21,15 @@ export type TokenUsageState = {
 const loadOverview = (port: UsageDataPort, range: UsageRange) =>
   port.loadOverview(range);
 
-/** Token 视图的状态：所选范围，以及它的用量。取数与自动更新的规则见 `useLiveQuery`。 */
-export function useTokenUsage(port: UsageDataPort): TokenUsageState {
-  const [range, setRange] = React.useState<UsageRange>("30d");
+/**
+ * Token 视图的状态：所选范围，以及它的用量。取数与自动更新的规则见 `useLiveQuery`。
+ * `rangeState`：宿主要在切页之后留住所选范围时给。
+ */
+export function useTokenUsage(
+  port: UsageDataPort,
+  rangeState?: HostState<UsageRange>,
+): TokenUsageState {
+  const [range, setRange] = useHostState<UsageRange>(rangeState, "30d");
   const query = useLiveQuery(port, range, loadOverview);
   const answer = splitNotEnabled(query);
   return {
