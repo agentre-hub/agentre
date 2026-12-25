@@ -9,9 +9,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/connection"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
+	"github.com/agentre-hub/agentre/internal/daemon/terminal"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
-	"github.com/agentre-hub/agentre/internal/pkg/pty/local"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -34,7 +34,7 @@ func (d *Daemon) bindProtobufConn(conn *protorpc.Conn) {
 	d.runtimeMu.Lock()
 	d.runtimeHandlers[key] = rh
 	d.runtimeMu.Unlock()
-	bindProtobufTerminal(conn, localPTYBackendAdapter{be: local.NewBackend()})
+	terminal.BindConn(conn, terminal.LocalBackend(), requireProtobufAuth)
 	// 转发流族与终端族同形:挂连接级注册面,连接一断就把这条连接上开着的流全关掉,
 	// 不留悬挂的流,也不留悬挂的本机 socket。
 	portforward.BindConn(conn, d.portForward, requireProtobufAuth)
@@ -94,19 +94,10 @@ func (d *Daemon) registerProtobufRuntimeMethods(reg *protorpc.Registry, conn *pr
 		_, err := rh.InjectSubagentEvents(ctx, req)
 		return err
 	}, d, guard)
-	// 会话进程两条只要连接已鉴权,会话归属由 handler 按对端收窄查库判定。刻意**不认领**
-	// 这条连接:列表是面板可见期间每 5 秒一次的只读轮询,结束进程也不产生任何要推回
-	// 的事件 —— 认领会把这条会话的事件推送目标改到发问的那条连接上,而这两条没有理由
-	// 改变它。
-	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES), func() *agentrewire.RuntimeListSessionProcessesRequest {
-		return &agentrewire.RuntimeListSessionProcessesRequest{}
-	}, func(ctx context.Context, req *agentrewire.RuntimeListSessionProcessesRequest) (*agentrewire.RuntimeListSessionProcessesResponse, error) {
-		if err := guard(ctx); err != nil {
-			return nil, err
-		}
-		response, err := d.sessionProcess.List(ctx, req)
-		return response, protobufRuntimeError(err)
-	})
+	// 会话进程两条(列出见 connSessionPorts.ListProcesses)只要连接已鉴权,会话归属由
+	// handler 按对端收窄查库判定。刻意**不认领**这条连接:列表是面板可见期间每 5 秒一次的
+	// 只读轮询,结束进程也不产生任何要推回的事件 —— 认领会把这条会话的事件推送目标改到
+	// 发问的那条连接上,而这两条没有理由改变它。
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS), func() *agentrewire.RuntimeKillSessionProcessRequest {
 		return &agentrewire.RuntimeKillSessionProcessRequest{}
 	}, func(ctx context.Context, req *agentrewire.RuntimeKillSessionProcessRequest) (*agentrewire.Empty, error) {
@@ -210,9 +201,10 @@ func (d *Daemon) claimThen(ctx context.Context, conversationID string, peerFinge
 // 宿主的两族错误映射本就不同,这正是它必须是端口的原因。
 func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandlers) wireinbound.SessionPorts {
 	return wireinbound.SessionPorts{
-		Auth:         requireProtobufAuth,
-		Error:        protobufRuntimeError,
-		Capabilities: rh.Capabilities,
+		Auth:          requireProtobufAuth,
+		Error:         protobufRuntimeError,
+		Capabilities:  rh.Capabilities,
+		ListProcesses: d.sessionProcess.List,
 		// Attach 是显式接管:d.catchup.Attach 先校验这条会话确实是调用方的、且还接得回去,
 		// **受理之后**才真正把它交给这条连接。两件事一起发生,缺一个接管都是半截的:
 		//

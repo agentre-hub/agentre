@@ -3275,9 +3275,9 @@ public nonisolated struct Agentre_Wire_RuntimeStopBackgroundTaskRequest: Sendabl
   public init() {}
 }
 
-/// RuntimeListSessionProcessesRequest 让 agentred 列出这条会话在它那台机器上留下的进程:
+/// RuntimeListSessionProcessesRequest 让执行端列出这条会话在它那台机器上留下的进程:
 /// 环境里 AGENTRE_SESSION 等于 conversation_id、且在监听 TCP 端口或已脱离父进程的那些,
-/// agentred 自己作为 CLI 启动、仍在运行的不列。它不要求会话挂着 CLI —— CLI 被空闲清扫
+/// 执行端自己作为 CLI 启动、仍在运行的不列。它不要求会话挂着 CLI —— CLI 被空闲清扫
 /// 回收之后,它此前留下的进程照样属于这条会话。
 public nonisolated struct Agentre_Wire_RuntimeListSessionProcessesRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the

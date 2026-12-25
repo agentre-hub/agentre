@@ -119,6 +119,12 @@ export const rpcMethods = {
     pb.RuntimeStopBackgroundTaskRequestSchema,
     pb.EmptySchema,
   ),
+  runtimeListSessionProcesses: method(
+    "runtimeListSessionProcesses",
+    pb.RpcMethod.RUNTIME_LIST_SESSION_PROCESSES,
+    pb.RuntimeListSessionProcessesRequestSchema,
+    pb.RuntimeListSessionProcessesResponseSchema,
+  ),
   runtimeSetCLIModel: method(
     "runtimeSetCLIModel",
     pb.RpcMethod.RUNTIME_SET_CLI_MODEL,

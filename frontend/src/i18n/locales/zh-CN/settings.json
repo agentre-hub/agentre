@@ -169,6 +169,10 @@
         "external": "用外部应用打开"
       }
     },
+    "consoleTerminal": {
+      "label": "允许控制台使用终端",
+      "hint": "打开后，可以在网页上登录同一账号，在这台电脑上开终端。"
+    },
     "memory": {
       "title": "记忆",
       "description": "除了 Agentre 的记忆，CLI 自带的记忆是否保留。",

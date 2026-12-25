@@ -57,8 +57,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
-	"github.com/agentre-hub/agentre/internal/pkg/pty"
-	"github.com/agentre-hub/agentre/internal/pkg/pty/local"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
@@ -3370,16 +3368,3 @@ func ipFromContext(ctx context.Context) string {
 	}
 	return ""
 }
-
-// localPTYBackendAdapter bridges *local.Backend (returns pty.Handle) to
-// handlers.PTYBackend (returns handlers.PTYHandle). The returned pty.Handle
-// structurally satisfies handlers.PTYHandle (identical method set).
-type localPTYBackendAdapter struct {
-	be *local.Backend
-}
-
-func (a localPTYBackendAdapter) Open(ctx context.Context, spec pty.Spec) (handlers.PTYHandle, error) {
-	return a.be.Open(ctx, spec)
-}
-
-var _ handlers.PTYBackend = localPTYBackendAdapter{}

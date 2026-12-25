@@ -7924,9 +7924,9 @@ func (x *RuntimeStopBackgroundTaskRequest) GetTaskId() string {
 	return ""
 }
 
-// RuntimeListSessionProcessesRequest 让 agentred 列出这条会话在它那台机器上留下的进程:
+// RuntimeListSessionProcessesRequest 让执行端列出这条会话在它那台机器上留下的进程:
 // 环境里 AGENTRE_SESSION 等于 conversation_id、且在监听 TCP 端口或已脱离父进程的那些,
-// agentred 自己作为 CLI 启动、仍在运行的不列。它不要求会话挂着 CLI —— CLI 被空闲清扫
+// 执行端自己作为 CLI 启动、仍在运行的不列。它不要求会话挂着 CLI —— CLI 被空闲清扫
 // 回收之后,它此前留下的进程照样属于这条会话。
 type RuntimeListSessionProcessesRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
@@ -33791,7 +33791,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBK\x92\xa6\x1d\x060.13.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBK\x92\xa6\x1d\x060.14.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once

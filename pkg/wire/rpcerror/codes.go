@@ -19,6 +19,7 @@ package rpcerror
 //	-32060..-32062   transcriptImport.*
 //	-32070..-32076   portforward.*
 //	-32080           runtime 会话进程(listSessionProcesses / killSessionProcess)
+//	-32090           terminal.*
 //	-32600..-32700   JSON-RPC 标准码(见 error.go)
 //	-32800           取消(见 error.go)
 //
@@ -173,4 +174,12 @@ const (
 	// 不再是本会话,或启动时刻与列出时不符(pid 被复用)。执行端此时一个信号都不发。
 	// 与「权限不足 / 设备离线」分开:这一种的出路是刷新列表,而不是重试。
 	CodeSessionProcessNotOwned = -32080
+)
+
+// ── terminal.* ─────────────────────────────────────────────────────────
+const (
+	// CodeTerminalNotAllowed:这台桌面端没有打开「允许控制台使用终端」。与
+	// CodeScopeDenied 分开:这一种用户自己能解决 —— 去那台电脑上打开开关,控制台据它
+	// 说明去哪里打开。agentred 没有这个开关,从不答它。
+	CodeTerminalNotAllowed = -32090
 )

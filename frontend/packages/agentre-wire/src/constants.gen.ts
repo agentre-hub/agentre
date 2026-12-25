@@ -430,6 +430,13 @@ export const ErrCodePortForwardTLSVerification = -32078;
  */
 export const ErrCodeSessionProcessNotOwned = -32080;
 
+/**
+ * CodeTerminalNotAllowed:这台桌面端没有打开「允许控制台使用终端」。与
+ * CodeScopeDenied 分开:这一种用户自己能解决 —— 去那台电脑上打开开关,控制台据它
+ * 说明去哪里打开。agentred 没有这个开关,从不答它。
+ */
+export const ErrCodeTerminalNotAllowed = -32090;
+
 export const ErrCodeUnauthorized = -32001;
 
 export const ErrCodeSessionMissing = -32002;

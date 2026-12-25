@@ -317,6 +317,22 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 			_, err = adapter().Delete(ctx, &chat_svc.DeleteRequest{SessionID: sessionID})
 			return err
 		},
+		// 与 pull 同一口径:只读,不限发起端。
+		ListProcesses: func(ctx context.Context, conversationID string) ([]chat_svc.SessionProcessView, error) {
+			sessionID, err := chat_svc.ResolvePeerConversation(ctx, conversationID)
+			if err != nil {
+				return nil, err
+			}
+			svc := chat_svc.SessionProcesses()
+			if svc == nil {
+				return nil, rpcerror.ErrMethodNotFound
+			}
+			response, err := svc.ListSessionProcesses(ctx, &chat_svc.ListSessionProcessesRequest{SessionID: sessionID})
+			if err != nil {
+				return nil, err
+			}
+			return response.Processes, nil
+		},
 		// AbortSession 停掉这一条会话正在跑的那一轮。
 		//
 		// **不设 requireOwnOrigin**,与同族的 run / steer / 回答提问一致:停一轮是轮内

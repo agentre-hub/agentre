@@ -20,6 +20,7 @@ import { SyncPanel, useSyncStatus } from "../sync";
 import { UpdateSection } from "../update-section";
 
 import { AppearanceSettings } from "./appearance";
+import { ConsoleTerminalSwitch } from "./console-terminal";
 import { SettingsNav } from "./nav";
 import { UsageSettings } from "./usage";
 import {
@@ -89,9 +90,12 @@ export function SettingsPage({
       >
         <div className="flex min-h-full w-full min-w-0 flex-col gap-8 py-8 pl-10 pr-16">
           {activePage === "remote-devices" ? (
-            <RemoteDevicesPanel
-              onOpenEngineProfiles={() => setActivePage("engine-profile")}
-            />
+            <>
+              <RemoteDevicesPanel
+                onOpenEngineProfiles={() => setActivePage("engine-profile")}
+              />
+              <ConsoleTerminalSwitch />
+            </>
           ) : activePage === "appearance" ? (
             <AppearanceSettings
               effectiveTheme={effectiveTheme}

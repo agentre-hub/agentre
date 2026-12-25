@@ -55,7 +55,9 @@ type ProtobufInboundDeps struct {
 	DeleteSession           func(context.Context, string, devicefp.Initiator) error
 	// AbortSession 把这一条会话正在跑的那一轮停下来。它与 CancelSteerSession 不同:
 	// 那一条撤的是还没被取走的排队消息,这一条停的是**已经在跑**的那一轮。
-	AbortSession   func(context.Context, string) error
+	AbortSession func(context.Context, string) error
+	// ListProcesses 列出这条会话在本机留下的进程(会话在 agentred 上执行时由 chat_svc 转问)。
+	ListProcesses  func(context.Context, string) ([]chat_svc.SessionProcessView, error)
 	SetModelTarget func(context.Context, string, string, string) error
 	// SetReasoningEffort 把浏览器选的会话思考力度转调进桌面端的 chat_svc,与
 	// SetModelTarget 同族:空串是要写下去的值(改回跟随后端配置),不是「不改」。
@@ -258,6 +260,28 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 			// 已经触发」,交不出被中断那一轮的类型。控制台不读这一格(按下即 await,
 			// 界面按 StreamAborted 事件翻),所以留空是如实,不是漏搬。
 			return &agentrewire.RuntimeAbortResponse{}, nil
+		}
+	}
+	if deps.ListProcesses != nil {
+		ports.ListProcesses = func(ctx context.Context, request *agentrewire.RuntimeListSessionProcessesRequest) (*agentrewire.RuntimeListSessionProcessesResponse, error) {
+			if err := conversationid.Validate(request.GetConversationId()); err != nil {
+				return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: "invalid conversation id"}
+			}
+			listed, err := deps.ListProcesses(ctx, request.GetConversationId())
+			if err != nil {
+				return nil, err
+			}
+			response := &agentrewire.RuntimeListSessionProcessesResponse{}
+			for _, p := range listed {
+				ports := make([]uint32, 0, len(p.Ports))
+				for _, port := range p.Ports {
+					ports = append(ports, uint32(port))
+				}
+				response.Processes = append(response.Processes, &agentrewire.SessionProcess{
+					Pid: uint32(p.PID), Command: p.Command, Ports: ports, StartedAtMs: p.StartedAt, Cwd: p.Cwd,
+				})
+			}
+			return response, nil
 		}
 	}
 	if deps.AttachSession != nil {

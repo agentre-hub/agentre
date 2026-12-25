@@ -173,6 +173,11 @@ func registerSessionRuntimeMethods(registry *protorpc.Registry, ports SessionPor
 			return &agentrewire.RuntimeSubmitToolPermissionRequest{}
 		}, forward(ports, ports.SubmitToolPermission))
 	}
+	if ports.ListProcesses != nil {
+		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES), func() *agentrewire.RuntimeListSessionProcessesRequest {
+			return &agentrewire.RuntimeListSessionProcessesRequest{}
+		}, forward(ports, ports.ListProcesses))
+	}
 	if ports.Abort != nil {
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), func() *agentrewire.RuntimeAbortRequest { return &agentrewire.RuntimeAbortRequest{} }, forward(ports, ports.Abort))
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// SessionPorts 是会话族这 16 个方法的宿主实现面。
+// SessionPorts 是会话族各方法的宿主实现面。
 //
 // 本包守住的是**注册纪律与契约**,不是字段搬运:
 //
@@ -89,6 +89,8 @@ type SessionPorts struct {
 	// claim ticket —— 那是它的会话归属模型,不是这一族共用的形状。端口缺席 ⇒ 不注册,
 	// 所以两边不会重复挂上同一个方法号。
 	Abort func(context.Context, *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error)
+	// ListProcesses 列出这条会话在本机留下的进程。结束进程不在这一族:它只有 agentred 答。
+	ListProcesses func(context.Context, *agentrewire.RuntimeListSessionProcessesRequest) (*agentrewire.RuntimeListSessionProcessesResponse, error)
 
 	// AnswerToolApproval 答一张挂起的 tool_approval 卡(agent 内置写工具的审批,任何
 	// toolKey)。卡不在挂起(答过、超时、那一轮已结束、从没有过)时端口交出

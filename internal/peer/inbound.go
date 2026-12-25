@@ -9,8 +9,10 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
+	"github.com/agentre-hub/agentre/internal/daemon/terminal"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -57,6 +59,8 @@ type Inbound struct {
 	// portForward 是这台桌面端**作为被访问的一方**时那一份判定(声明族 + 拨号闸门)。
 	// 声明族进注册面,流族按连接挂 —— 两边共用这一个,声明表与闸门只有一个答复处。
 	portForward *portforward.Handlers
+	// terminals 是这台桌面端开终端用的后端。
+	terminals handlers.PTYBackend
 }
 
 // newDevicePortForward 建这台桌面端作为**被访问的一方**时那一份判定:声明族 + 拨号
@@ -77,6 +81,7 @@ func NewInbound(link *relaytransport.HubLink) *Inbound {
 		mux:              relaytransport.NewMultiplexer(link),
 		protobufRegistry: NewProtobufInboundRegistry(productionProtobufInboundDeps(portForward)),
 		portForward:      portForward,
+		terminals:        terminal.LocalBackend(),
 	}
 }
 
@@ -127,14 +132,15 @@ func drainReservedChannel(channel relaytransport.PayloadChannel) {
 
 // bindProtobufConn 是桌面端的**每连接注册面**:挂那些生命周期跟着这一条连接走的方法族。
 //
-// 今天只有转发流族(与 agentred 的 bindProtobufConn 同形):一条流的生命周期跟着承载它
-// 的连接走,连接一断就把它开着的流连同本机 socket 一起关掉。声明族不在这里 —— 一张声明
+// 转发流族与终端族(与 agentred 的 bindProtobufConn 同形):流与终端的生命周期跟着承载它
+// 的连接走,连接一断就把它开着的那些全关掉。声明族不在这里 —— 一张声明
 // 表属于这台机器,不属于某一条连接。
 //
 // 它是一个具名方法而不是 serve 里的两行,因为「桌面端的每条连接到底挂了什么」必须有个
 // 用例问得到,而那个用例不该自己拼一份装配。
 func (p *Inbound) bindProtobufConn(conn *protorpc.Conn) {
 	portforward.BindConn(conn, p.portForward, wireinbound.RequireAuthenticated)
+	p.bindTerminal(conn)
 }
 
 func localProjectID(ctx context.Context, syncID string) (int64, error) {

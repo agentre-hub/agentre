@@ -50,6 +50,24 @@ describe("host answered methods", () => {
     expect(agentredAnsweredMethods).toContain("deviceFacts");
   });
 
+  // 控制台右侧窗口按会话所在设备拨号，那台设备可能是桌面端也可能是 agentred。
+  it("lists the console window methods as answered by both hosts", () => {
+    for (const method of [
+      "workspaceFsListDir",
+      "workspaceFsSearchFiles",
+      "workspaceFsGitChanges",
+      "workspaceFsGitState",
+      "runtimeListSessionProcesses",
+      "terminalOpen",
+      "terminalWrite",
+      "terminalResize",
+      "terminalClose",
+    ]) {
+      expect(desktopAnsweredMethods).toContain(method);
+      expect(agentredAnsweredMethods).toContain(method);
+    }
+  });
+
   it("lists all 18 plugin and app methods as answered by both hosts", () => {
     for (const method of [
       "pluginSetSecrets",

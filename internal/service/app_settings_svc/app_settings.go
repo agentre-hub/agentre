@@ -2,10 +2,15 @@ package app_settings_svc
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -21,6 +26,11 @@ type AppSettingsSvc interface {
 	RestartGateway(ctx context.Context) (*RestartGatewayResponse, error)
 	// ClaudeNativeMemoryEnabled 报告是否保留 Claude Code 自带记忆；缺省与读取失败都按保留。
 	ClaudeNativeMemoryEnabled(ctx context.Context) bool
+	// ConsoleTerminalAllowed 报告是否允许控制台在这台电脑上开终端；缺省与读取失败都按不允许。
+	ConsoleTerminalAllowed(ctx context.Context) bool
+	// OnConsoleTerminalRevoked 登记「不再允许控制台使用终端」时要做的事：开关落库为关之后同步
+	// 调用。交回的函数撤销登记。
+	OnConsoleTerminalRevoked(fn func()) (cancel func())
 	// SetUILanguage 记下前端当前的界面语言；只接受 zh-CN / en。
 	SetUILanguage(ctx context.Context, language string) error
 	// UILanguage 界面语言；从未上报或读取失败都按 en（与前端的回落语言一致）。
@@ -30,6 +40,10 @@ type AppSettingsSvc interface {
 type appSettingsSvc struct {
 	now     func() int64
 	gateway httpgateway.Lifecycle
+
+	revokedMu   sync.Mutex
+	onRevoked   map[int]func()
+	nextRevoked int
 }
 
 var defaultSvc AppSettingsSvc = &appSettingsSvc{
@@ -87,7 +101,8 @@ func (s *appSettingsSvc) Update(ctx context.Context, req *UpdateRequest) (*Updat
 			app_setting_entity.KeyNotifySystem,
 			app_setting_entity.KeyNotifyToast,
 			app_setting_entity.KeyClaudeNativeMemory,
-			app_setting_entity.KeyTabsGroupNewByProject:
+			app_setting_entity.KeyTabsGroupNewByProject,
+			app_setting_entity.KeyConsoleTerminalAllowed:
 			if err := app_setting_entity.ValidateBoolSetting(ctx, val); err != nil {
 				return nil, err
 			}
@@ -114,6 +129,9 @@ func (s *appSettingsSvc) Update(ctx context.Context, req *UpdateRequest) (*Updat
 			Updatetime: now,
 		}); err != nil {
 			return nil, err
+		}
+		if strings.TrimSpace(e.Key) == app_setting_entity.KeyConsoleTerminalAllowed && !app_setting_entity.ParseBoolSetting(e.Value) {
+			s.consoleTerminalRevoked()
 		}
 	}
 
@@ -206,4 +224,38 @@ func (s *appSettingsSvc) UILanguage(ctx context.Context) string {
 		return lang
 	}
 	return app_setting_entity.UILanguageEn
+}
+
+func (s *appSettingsSvc) ConsoleTerminalAllowed(ctx context.Context) bool {
+	got, err := app_setting_repo.AppSetting().Get(ctx, app_setting_entity.KeyConsoleTerminalAllowed)
+	if err != nil {
+		logger.Ctx(ctx).Warn("app_settings_svc.ConsoleTerminalAllowed: read failed, treating as not allowed", zap.Error(err))
+		return false
+	}
+	return got != nil && app_setting_entity.ParseBoolSetting(got.Value)
+}
+
+func (s *appSettingsSvc) OnConsoleTerminalRevoked(fn func()) (cancel func()) {
+	s.revokedMu.Lock()
+	defer s.revokedMu.Unlock()
+	if s.onRevoked == nil {
+		s.onRevoked = map[int]func(){}
+	}
+	s.nextRevoked++
+	id := s.nextRevoked
+	s.onRevoked[id] = fn
+	return func() {
+		s.revokedMu.Lock()
+		defer s.revokedMu.Unlock()
+		delete(s.onRevoked, id)
+	}
+}
+
+func (s *appSettingsSvc) consoleTerminalRevoked() {
+	s.revokedMu.Lock()
+	fns := slices.Collect(maps.Values(s.onRevoked))
+	s.revokedMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }

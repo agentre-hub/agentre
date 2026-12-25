@@ -157,6 +157,30 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_MERGE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"规格 2026-12-10-local-branch-review「合并」:机器宿主无工作区合并源分支到基线"},
 
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:292"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_SEARCH_FILES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:419"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_STATE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:506"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_CHANGES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:567"},
+
+		// ── 会话进程清单与终端 ──
+		//
+		// 桌面端的终端只对控制台开放,且要那台桌面端打开「允许控制台使用终端」
+		// (internal/peer/terminal.go);同账号的另一台桌面端不在调用方里。
+		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:控制台按会话所在设备拨号,不筛 kind;remote.Runtime.ListSessionProcesses"},
+		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_OPEN, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:108"},
+		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_WRITE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:115"},
+		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_RESIZE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:119"},
+		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_CLOSE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:123"},
+
 		// ── 端口转发声明族:两端各有一个入口,读的是**同一台设备上的同一份声明** ──
 		//
 		// 义务不是从某个已存在的调用点推出来的(界面落在后续任务),而是从决策 1
@@ -212,24 +236,14 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.RenameSession:改名写回执行端的 CLI"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.GenerateSessionTitle:请执行端的 CLI 起标题"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1041"},
-		// 会话进程两条只由桌面端发给远程会话的执行设备;本机会话桌面端自己扫描,不经 RPC,
-		// 控制台没有后台任务弹层(spec 2026-11-03-session-process-ports 决策 10)。
-		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred},
-			"remote.Runtime.ListSessionProcesses:后台任务弹层「进程与端口」"},
+		// 结束会话进程只由桌面端发给远程会话的执行设备;本机会话桌面端自己结束,不经 RPC,
+		// 控制台只列不结束。
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred},
 			"remote.Runtime.KillSessionProcess:「进程与端口」行的「结束进程」"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GOAL_GET, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1113"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GOAL_SET, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1129"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GOAL_CLEAR, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1145"},
-		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_OPEN, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "pty/remote/client_adapter.go:108"},
-		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_WRITE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "pty/remote/client_adapter.go:115"},
-		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_RESIZE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "pty/remote/client_adapter.go:119"},
-		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_CLOSE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "pty/remote/client_adapter.go:123"},
-		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:292"},
-		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_SEARCH_FILES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:419"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:459"},
-		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_STATE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:506"},
-		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_CHANGES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:567"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:Stat"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred},
 			"规格 2026-12-10-local-branch-review「Git 托管」:桌面端向已配对 agentred 配置托管 remote 与 credential helper"},

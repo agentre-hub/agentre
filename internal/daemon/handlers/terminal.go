@@ -397,6 +397,36 @@ func (h *TerminalHandlers) CloseAll() {
 	}
 }
 
+// EndAll terminates every live PTY and pending open like CloseAll, but leaves
+// the handler usable and lets each exit event reach the peer: the connection is
+// still there and has to learn that its terminals ended.
+func (h *TerminalHandlers) EndAll() {
+	h.mu.Lock()
+	live := make(map[string]PTYHandle, len(h.terminals))
+	for id, entry := range h.terminals {
+		live[id] = entry.handle
+	}
+	cancels := make([]context.CancelFunc, 0, len(h.pending))
+	for _, attempt := range h.pending {
+		attempt.canceled = true
+		cancels = append(cancels, attempt.cancel)
+	}
+	h.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for id, hd := range live {
+		// Close waits for the shell to go; the caller must not wait for each in turn.
+		go func() {
+			if err := hd.Close(); err != nil {
+				logger.Default().Warn("handlers.TerminalHandlers.EndAll: close failed",
+					zap.String("terminalId", id), zap.Error(err))
+			}
+		}()
+	}
+}
+
 func (h *TerminalHandlers) Close(ctx context.Context, p protocol.TerminalCloseParams) (TerminalAck, error) {
 	if p.CancelPendingOpen {
 		if err := validateTerminalID(p.TerminalID); err != nil {

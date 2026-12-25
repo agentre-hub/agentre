@@ -17,7 +17,7 @@ import (
 func TestSchema_GivenRunningMessageDelivery_ThenEveryFactHasAField(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.13.0", protocolversion.Protocol())
+	require.Equal(t, "0.14.0", protocolversion.Protocol())
 
 	want := map[protoreflect.Name][]protoreflect.Name{
 		"RuntimeCapabilitiesRequest":        {"conversation_id"},
