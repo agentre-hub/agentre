@@ -24,12 +24,12 @@ import {
   type PickerEngineSection,
   type ReasoningEffortValue,
   useTranscriptScroll,
+  useVisibleMessageId,
 } from "@agentre-hub/agentre-ui";
 
 import { useCCUsage } from "@/hooks/use-cc-usage";
 import { useChatSession } from "@/hooks/use-chat-session";
 import { useProjectTree } from "@/hooks/use-project-tree";
-import { useVisibleMessageId } from "@/hooks/use-visible-message-id";
 import { reasonToDisplayStatus } from "@/lib/attention-display";
 import { parseCodedError } from "@/lib/app-error";
 import { splitErrorDetail } from "@/lib/error-detail";
@@ -501,7 +501,13 @@ function ChatPanel({
     tabKey: scrollStateKey,
   });
   // 右侧 outline 高亮联动：跟踪 transcript 当前视野焦点对应的 message id。
-  const activeMessageId = useVisibleMessageId(transcriptRef);
+  const visibleMessageId = useVisibleMessageId(transcriptRef);
+  const parsedActiveMessageId =
+    visibleMessageId != null ? Number(visibleMessageId) : NaN;
+  const activeMessageId =
+    Number.isFinite(parsedActiveMessageId) && parsedActiveMessageId > 0
+      ? parsedActiveMessageId
+      : null;
   // 全部在流的 liveBlocks 拍平 —— 后台任务面板 / task-progress 是**会话级**视图,
   // 用户轮和后台流里起的任务都要收进来。
   // 只订阅块集合:文字 delta 不改变它,下面的会话级派生因此不随每帧重扫。

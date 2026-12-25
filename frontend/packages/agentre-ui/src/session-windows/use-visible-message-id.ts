@@ -1,24 +1,39 @@
 import * as React from "react";
 
 // useVisibleMessageId 在 transcript 滚动容器上挂 IntersectionObserver，
-// 实时算出"当前用户视野焦点对应的消息 id"，供右侧 outline 高亮联动。
+// 实时算出"当前用户视野焦点对应的消息标识"，供右侧 outline 高亮联动。
 //
 // 契约：
 //   - root = containerRef.current；rootMargin 把命中区裁到容器顶部约 1/3 范围，
 //     模拟"读到这条"的直觉位置；
 //   - 同一时刻多条命中 → 取 DOM 顺序最靠前的那条（最贴近顶部）；
+//   - 直接返回 data-message-id 原文；空字符串忽略；
 //   - 容器内消息行增删 → MutationObserver 仅按增删的子树增量订阅/退订，
 //     行内部的流式文本变动不触发任何全量扫描（开销与 transcript 总长度无关）；
+//   - 容器在首次渲染后才挂上时，等到容器出现再订阅；
 //   - 容器 ref 为 null 或环境不支持 IntersectionObserver → 返回 null，
 //     不报错也不订阅，便于 SSR / 测试。
 export function useVisibleMessageId(
   containerRef: React.RefObject<HTMLElement | null>,
-): number | null {
-  const [active, setActive] = React.useState<number | null>(null);
+): string | null {
+  const [active, setActive] = React.useState<string | null>(null);
+  const [containerVersion, setContainerVersion] = React.useState(0);
 
   React.useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container) {
+      if (typeof MutationObserver === "undefined") return;
+      const wait = new MutationObserver(() => {
+        if (containerRef.current) {
+          setContainerVersion((v) => v + 1);
+        }
+      });
+      wait.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+      });
+      return () => wait.disconnect();
+    }
     if (typeof IntersectionObserver === "undefined") return;
 
     const intersecting = new Set<Element>();
@@ -28,8 +43,7 @@ export function useVisibleMessageId(
     const recompute = () => {
       let first: Element | null = null;
       for (const el of intersecting) {
-        const v = Number(el.getAttribute("data-message-id"));
-        if (!Number.isFinite(v) || v <= 0) continue;
+        if (!el.getAttribute("data-message-id")) continue;
         if (
           !first ||
           first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING
@@ -37,7 +51,7 @@ export function useVisibleMessageId(
           first = el;
         }
       }
-      const next = first ? Number(first.getAttribute("data-message-id")) : null;
+      const next = first ? first.getAttribute("data-message-id") : null;
       setActive((prev) => (prev === next ? prev : next));
     };
 
@@ -111,7 +125,7 @@ export function useVisibleMessageId(
       observer.disconnect();
       mut.disconnect();
     };
-  }, [containerRef]);
+  }, [containerRef, containerVersion]);
 
   return active;
 }

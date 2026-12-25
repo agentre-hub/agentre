@@ -208,6 +208,203 @@ describe("deriveOutline & OutlinePanel", () => {
       screen.getByText(/No messages in this session/i),
     ).toBeInTheDocument();
   });
+
+  it("Given an item without a turn, When rendered, Then the row omits the turn and its separator without leaving a slot", () => {
+    render(
+      <OutlinePanel
+        source={{
+          items: [
+            {
+              messageId: "m-1",
+              turn: undefined,
+              text: "Earlier prompt",
+              time: 1700000000000,
+              edits: 0,
+              err: false,
+            },
+          ],
+          activeMessageId: null,
+          onSelect: () => {},
+        }}
+      />,
+    );
+    const row = screen
+      .getByText("Earlier prompt")
+      .closest("[data-outline-message-id]") as HTMLElement;
+    expect(row).not.toHaveTextContent(/turn/i);
+    expect(row.getAttribute("aria-label") ?? "").not.toMatch(/turn/i);
+    expect(within(row).queryByText("·")).toBeNull();
+    const timeRow = within(row).getByTestId("outline-time-row");
+    expect(timeRow.children).toHaveLength(1);
+  });
+
+  it("Given an OutlineSource with earlier turns, When rendered, Then the load row sits above the items and clicking it calls onLoad", async () => {
+    const onLoad = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <OutlinePanel
+        source={{
+          items: [
+            {
+              messageId: "m-2",
+              text: "Loaded prompt",
+              time: 1700000000000,
+              edits: 0,
+              err: false,
+            },
+          ],
+          activeMessageId: null,
+          onSelect,
+          earlier: { loading: false, failed: false, onLoad },
+        }}
+      />,
+    );
+    const load = screen.getByRole("button", { name: /Load earlier/i });
+    const item = screen.getByRole("button", { name: /Loaded prompt/i });
+    expect(
+      load.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    await userEvent.setup().click(load);
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("Given earlier load failed, When the retry row is clicked, Then it calls onLoad again", async () => {
+    const onLoad = vi.fn();
+    render(
+      <OutlinePanel
+        source={{
+          items: [],
+          activeMessageId: null,
+          onSelect: () => {},
+          earlier: { loading: false, failed: true, onLoad },
+        }}
+      />,
+    );
+    expect(screen.queryByText(/No messages in this session/i)).toBeNull();
+    const retry = screen.getByRole("button", { name: /Retry/i });
+    await userEvent.setup().click(retry);
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given earlier turns are loading, When rendered, Then the row is disabled and announces loading", async () => {
+    const onLoad = vi.fn();
+    render(
+      <OutlinePanel
+        source={{
+          items: [],
+          activeMessageId: null,
+          onSelect: () => {},
+          earlier: { loading: true, failed: false, onLoad },
+        }}
+      />,
+    );
+    const loading = screen.getByRole("button", { name: /Loading earlier/i });
+    expect(loading).toBeDisabled();
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText(/No messages in this session/i)).toBeNull();
+    await userEvent.setup().click(loading);
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("Given no earlier source, When rendered, Then no load control appears", () => {
+    render(
+      <OutlinePanel
+        source={{
+          items: [
+            {
+              messageId: "m-1",
+              turn: 1,
+              text: "Only prompt",
+              time: 1700000000000,
+              edits: 0,
+              err: false,
+            },
+          ],
+          activeMessageId: null,
+          onSelect: () => {},
+        }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /earlier/i })).toBeNull();
+  });
+
+  it("Given the user scrolled down, When earlier items are prepended, Then the visible position does not jump", () => {
+    const item = (id: string, text: string): OutlineItem => ({
+      messageId: id,
+      text,
+      time: 1700000000000,
+      edits: 0,
+      err: false,
+    });
+    const firstSource: OutlineSource = {
+      items: [item("m-2", "Second prompt")],
+      activeMessageId: null,
+      onSelect: () => {},
+      earlier: { loading: false, failed: false, onLoad: () => {} },
+    };
+    const { container, rerender } = render(
+      <OutlinePanel source={firstSource} />,
+    );
+    const scrollEl = container.firstElementChild as HTMLElement;
+    let height = 100;
+    Object.defineProperty(scrollEl, "scrollHeight", {
+      configurable: true,
+      get: () => height,
+    });
+    // 重新提交同一批条目，让滚动锚点记下当前高度。
+    rerender(
+      <OutlinePanel
+        source={{ ...firstSource, items: [...firstSource.items] }}
+      />,
+    );
+    scrollEl.scrollTop = 40;
+    height = 180;
+    rerender(
+      <OutlinePanel
+        source={{
+          items: [item("m-1", "First prompt"), item("m-2", "Second prompt")],
+          activeMessageId: null,
+          onSelect: () => {},
+        }}
+      />,
+    );
+    expect(scrollEl.scrollTop).toBe(120);
+  });
+
+  it("Given the load row has focus, When it disappears after prepending, Then focus lands on the first loaded item", async () => {
+    const item = (id: string, text: string): OutlineItem => ({
+      messageId: id,
+      text,
+      time: 1700000000000,
+      edits: 0,
+      err: false,
+    });
+    const { rerender } = render(
+      <OutlinePanel
+        source={{
+          items: [item("m-2", "Second prompt")],
+          activeMessageId: null,
+          onSelect: () => {},
+          earlier: { loading: false, failed: false, onLoad: () => {} },
+        }}
+      />,
+    );
+    await userEvent.setup().tab();
+    expect(screen.getByRole("button", { name: /Load earlier/i })).toHaveFocus();
+    rerender(
+      <OutlinePanel
+        source={{
+          items: [item("m-1", "First prompt"), item("m-2", "Second prompt")],
+          activeMessageId: null,
+          onSelect: () => {},
+        }}
+      />,
+    );
+    expect(
+      document.activeElement?.getAttribute("data-outline-message-id"),
+    ).toBe("m-1");
+  });
 });
 
 describe("SessionInfoPanel", () => {

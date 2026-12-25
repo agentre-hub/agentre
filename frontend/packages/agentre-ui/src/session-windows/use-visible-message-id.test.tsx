@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useVisibleMessageId } from "../use-visible-message-id";
+import { useVisibleMessageId } from "./use-visible-message-id";
 
 type IOCallback = (
   entries: IntersectionObserverEntry[],
@@ -101,7 +101,7 @@ describe("useVisibleMessageId", () => {
         io as unknown as IntersectionObserver,
       );
     });
-    expect(result.current).toBe(20);
+    expect(result.current).toBe("20");
   });
 
   it("picks the earliest intersecting row when several intersect", () => {
@@ -118,7 +118,24 @@ describe("useVisibleMessageId", () => {
         io as unknown as IntersectionObserver,
       );
     });
-    expect(result.current).toBe(10);
+    expect(result.current).toBe("10");
+  });
+
+  it("ignores rows with an empty message id", () => {
+    const container = setupContainer([10]);
+    const empty = document.createElement("article");
+    empty.setAttribute("data-message-id", "");
+    container.insertBefore(empty, container.children[0]);
+    const ref = { current: container };
+    const { result } = renderHook(() => useVisibleMessageId(ref));
+    const io = instances[0];
+    act(() => {
+      io.callback(
+        [makeEntry(empty, true), makeEntry(container.children[1], true)],
+        io as unknown as IntersectionObserver,
+      );
+    });
+    expect(result.current).toBe("10");
   });
 
   it("updates when previously visible row leaves and another enters", () => {
@@ -132,7 +149,7 @@ describe("useVisibleMessageId", () => {
         io as unknown as IntersectionObserver,
       );
     });
-    expect(result.current).toBe(10);
+    expect(result.current).toBe("10");
     act(() => {
       io.callback(
         [
@@ -142,7 +159,26 @@ describe("useVisibleMessageId", () => {
         io as unknown as IntersectionObserver,
       );
     });
-    expect(result.current).toBe(20);
+    expect(result.current).toBe("20");
+  });
+
+  it("subscribes once the container mounts after the first render", async () => {
+    const ref = { current: null } as React.RefObject<HTMLElement | null>;
+    const { result } = renderHook(() => useVisibleMessageId(ref));
+    expect(instances).toHaveLength(0);
+    const container = setupContainer([10, 20]);
+    ref.current = container;
+    await act(async () => {});
+    expect(instances).toHaveLength(1);
+    expect(instances[0].root).toBe(container);
+    const io = instances[0];
+    act(() => {
+      io.callback(
+        [makeEntry(container.children[1], true)],
+        io as unknown as IntersectionObserver,
+      );
+    });
+    expect(result.current).toBe("20");
   });
 
   it("returns null when container ref is null", () => {
@@ -203,7 +239,7 @@ describe("useVisibleMessageId", () => {
           io as unknown as IntersectionObserver,
         );
       });
-      expect(result.current).toBe(7);
+      expect(result.current).toBe("7");
     });
 
     it("stops tracking removed rows and recomputes the visible id", async () => {
@@ -218,11 +254,11 @@ describe("useVisibleMessageId", () => {
           io as unknown as IntersectionObserver,
         );
       });
-      expect(result.current).toBe(10);
+      expect(result.current).toBe("10");
       first.remove();
       await flush();
       expect(io.observed.has(first)).toBe(false);
-      expect(result.current).toBe(20);
+      expect(result.current).toBe("20");
     });
   });
 });

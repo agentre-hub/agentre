@@ -39,3 +39,4 @@ export {
   formatDuration,
   type RelationsPanelProps,
 } from "./relations-panel";
+export { useVisibleMessageId } from "./use-visible-message-id";

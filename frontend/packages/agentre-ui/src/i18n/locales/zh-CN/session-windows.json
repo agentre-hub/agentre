@@ -4,7 +4,10 @@
       "empty": "本会话还没有消息",
       "turn": "第 {{turn}} 轮",
       "edits": "处改动",
-      "failed": "出错"
+      "failed": "出错",
+      "loadEarlier": "加载更早的",
+      "loadingEarlier": "正在加载更早的…",
+      "retryEarlier": "重试加载更早的"
     },
     "sessionInfo": {
       "rows": {

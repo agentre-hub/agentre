@@ -4,7 +4,10 @@
       "empty": "No messages in this session",
       "turn": "Turn {{turn}}",
       "edits": "edits",
-      "failed": "error"
+      "failed": "error",
+      "loadEarlier": "Load earlier",
+      "loadingEarlier": "Loading earlier…",
+      "retryEarlier": "Retry loading earlier"
     },
     "sessionInfo": {
       "rows": {

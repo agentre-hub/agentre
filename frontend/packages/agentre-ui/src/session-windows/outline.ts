@@ -18,17 +18,28 @@ export interface OutlineMessageInput {
 
 export interface OutlineItem {
   messageId: string;
-  turn: number;
+  turn?: number;
   text: string;
   time: number;
   edits: number;
   err: boolean;
 }
 
+export interface DerivedOutlineItem extends OutlineItem {
+  turn: number;
+}
+
+export interface OutlineEarlier {
+  loading: boolean;
+  failed: boolean;
+  onLoad: () => void;
+}
+
 export interface OutlineSource {
   items: readonly OutlineItem[];
   activeMessageId: string | null;
   onSelect: (messageId: string) => void;
+  earlier?: OutlineEarlier;
 }
 
 // 工具名按后端各自的原样大小写收录：claudecode 用 PascalCase，codex 用
@@ -79,8 +90,8 @@ function extractToolPaths(
 
 export function deriveOutline(
   messages: readonly OutlineMessageInput[],
-): OutlineItem[] {
-  const out: OutlineItem[] = [];
+): DerivedOutlineItem[] {
+  const out: DerivedOutlineItem[] = [];
   let turn = 0;
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
