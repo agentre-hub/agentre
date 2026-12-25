@@ -1,1 +1,40 @@
-{}
+{
+  "webPreview": {
+    "label": "Web preview",
+    "empty": "No listening ports yet. A tab appears when a dev server starts.",
+    "address": "Address",
+    "back": "Back",
+    "refresh": "Refresh",
+    "openInBrowser": "Open in browser",
+    "openInNewTab": "Open in new tab",
+    "fill": "Fill editor",
+    "restore": "Restore",
+    "closeTab": "Close tab",
+    "loading": "Loading…",
+    "invalidUrl": "Enter an http or https address.",
+    "forwarded": "{{device}} · via port forward",
+    "portGone": "This port is no longer listening",
+    "reload": "Reload",
+    "retry": "Retry",
+    "openForwardSettings": "Open port forwarding settings",
+    "reasons": {
+      "offline": "Device is offline",
+      "notSameSite": "The port forwarding domain is on a different site, so this page can't be embedded here.",
+      "portForwardDisabled": "Port forwarding is not enabled on this server.",
+      "frameBlocked": "This page can't be shown in the app: the site doesn't allow embedding ({{detail}}).",
+      "frameBlockedShort": "This page can't be shown in the app: the site doesn't allow embedding.",
+      "certificate": "The certificate failed verification: {{detail}}",
+      "certificateShort": "The certificate failed verification.",
+      "forwardFailed": "The port forward didn't complete: {{detail}}",
+      "forwardFailedShort": "The port forward didn't complete.",
+      "unreachable": "The page can't be reached: {{detail}}",
+      "unreachableShort": "The page can't be reached."
+    },
+    "forwardFailures": {
+      "tlsVerification": "the https target's certificate failed verification on the execution device, and this port forward does not ignore certificate errors",
+      "noListener": "nothing accepted the connection on the execution device",
+      "nameResolution": "the target host name did not resolve on the execution device",
+      "deviceUnreachable": "the execution device is not reachable right now"
+    }
+  }
+}

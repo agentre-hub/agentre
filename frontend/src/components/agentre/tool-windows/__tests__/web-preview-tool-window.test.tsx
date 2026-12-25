@@ -365,7 +365,7 @@ describe("WebPreviewToolWindow · remote session", () => {
     api.ProbeSessionWebPreview.mockRejectedValue(new Error("device offline"));
     sync([3000, "a"]);
     mountWindow({ remote: true, deviceName: "build-box" });
-    expect(await screen.findByText(/device offline/)).toBeInTheDocument();
+    expect(await screen.findByText(/Device is offline/i)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Open in browser" }),
     ).toBeDisabled();

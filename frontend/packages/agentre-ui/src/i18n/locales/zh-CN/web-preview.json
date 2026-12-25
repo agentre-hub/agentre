@@ -1,1 +1,40 @@
-{}
+{
+  "webPreview": {
+    "label": "网页预览",
+    "empty": "还没有监听中的端口。启动开发服务后会自动出现标签。",
+    "address": "地址",
+    "back": "后退",
+    "refresh": "刷新",
+    "openInBrowser": "在浏览器打开",
+    "openInNewTab": "在新标签页打开",
+    "fill": "占满编辑区",
+    "restore": "还原",
+    "closeTab": "关闭标签",
+    "loading": "加载中…",
+    "invalidUrl": "请输入 http 或 https 地址。",
+    "forwarded": "{{device}} · 经端口转发",
+    "portGone": "这个端口已不再监听",
+    "reload": "重新加载",
+    "retry": "重试",
+    "openForwardSettings": "打开端口转发设置",
+    "reasons": {
+      "offline": "设备离线",
+      "notSameSite": "端口转发域名与当前页面不同站，无法直接内嵌显示。",
+      "portForwardDisabled": "控制台尚未开启端口转发。",
+      "frameBlocked": "这个页面无法在应用内显示：目标站禁止被嵌入（{{detail}}）。",
+      "frameBlockedShort": "这个页面无法在应用内显示：目标站禁止被嵌入。",
+      "certificate": "证书校验失败：{{detail}}",
+      "certificateShort": "证书校验失败。",
+      "forwardFailed": "端口转发没能完成：{{detail}}",
+      "forwardFailedShort": "端口转发没能完成。",
+      "unreachable": "无法访问这个页面：{{detail}}",
+      "unreachableShort": "无法访问这个页面。"
+    },
+    "forwardFailures": {
+      "tlsVerification": "执行设备上 https 目标的证书没有通过校验，而这条端口转发不忽略证书错误",
+      "noListener": "执行设备上没有服务接受这个连接",
+      "nameResolution": "执行设备上解析不到目标主机名",
+      "deviceUnreachable": "此刻连不上执行设备"
+    }
+  }
+}

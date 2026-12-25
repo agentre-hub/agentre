@@ -347,11 +347,7 @@
     "title": "Task Progress"
   },
   "terminalToolWindow": {
-    "label": "Terminal",
-    "tabTitle": "Terminal {{n}}",
-    "withRoot": "{{title}} · {{root}}",
-    "new": "New terminal",
-    "close": "Close {{name}}"
+    "label": "Terminal"
   },
   "editorSplit": {
     "divider": "Resize chat and file",
@@ -369,32 +365,6 @@
     "label": "Relations"
   },
   "webPreviewToolWindow": {
-    "label": "Web preview",
-    "empty": "No listening ports yet. A tab appears when a dev server starts.",
-    "address": "Address",
-    "back": "Back",
-    "refresh": "Refresh",
-    "openInBrowser": "Open in browser",
-    "fill": "Fill editor",
-    "restore": "Restore",
-    "closeTab": "Close tab",
-    "loading": "Loading…",
-    "invalidUrl": "Enter an http or https address.",
-    "forwarded": "{{device}} · via port forward",
-    "portGone": "This port is no longer listening",
-    "reload": "Reload",
-    "openForwardSettings": "Open port forwarding settings",
-    "reasons": {
-      "frameBlocked": "This page can't be shown in the app: the site doesn't allow embedding ({{detail}}).",
-      "certificate": "The certificate failed verification: {{detail}}",
-      "forwardFailed": "The port forward didn't complete: {{detail}}",
-      "unreachable": "The page can't be reached: {{detail}}"
-    },
-    "forwardFailures": {
-      "tlsVerification": "the https target's certificate failed verification on the execution device, and this port forward does not ignore certificate errors",
-      "noListener": "nothing accepted the connection on the execution device",
-      "nameResolution": "the target host name did not resolve on the execution device",
-      "deviceUnreachable": "the execution device is not reachable right now"
-    }
+    "label": "Web preview"
   }
 }

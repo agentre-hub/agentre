@@ -1,1 +1,28 @@
-{}
+{
+  "sessionTerminal": {
+    "label": "Terminal",
+    "tabTitle": "Terminal {{n}}",
+    "tabTitleWithCommand": "Command: {{command}}",
+    "withRoot": "{{title}} · {{root}}",
+    "new": "New terminal",
+    "close": "Close {{name}}",
+    "rootSelect": "Working directory",
+    "retry": "Retry",
+    "unavailable": {
+      "offline": "Device is offline",
+      "terminalDisabled": "Console terminal is turned off on this computer. Open Settings › Devices in the Agentre desktop app on that computer and turn on \"Allow the console to use the terminal\".",
+      "terminalDisabledDevice": "Console terminal is turned off on {{device}}. Open Settings › Devices in the Agentre desktop app on that computer and turn on \"Allow the console to use the terminal\".",
+      "error": "Unable to open terminal"
+    },
+    "mobileKeys": {
+      "toolbar": "Terminal keys",
+      "esc": "Esc",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "up": "Arrow up",
+      "down": "Arrow down",
+      "left": "Arrow left",
+      "right": "Arrow right"
+    }
+  }
+}

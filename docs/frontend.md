@@ -76,6 +76,29 @@ is on screen (`active`) are props. The desktop adapter is
 `src/components/agentre/tool-windows/tool-window-layout.tsx`; the session list's collapsed state is a
 desktop field stored under the same key through the store's `host` option.
 
+**Keep-alive layer (`packages/agentre-ui/src/tool-window/keep-alive/`):** Windows whose content
+would reload on reparenting — embedded iframes such as web previews and app panels (not terminals,
+which keep their own host/pane lifecycle) — declare `keepAlive: { key, idleMs? }` on their
+`ToolWindowDefinition` or wrap content in `<KeepAlive id idleMs>`. Mount a single
+`<KeepAliveProvider>` above the highest boundary the content must survive (above chat tabs on
+desktop, or above the session detail shell in the console); nested providers reuse the outer layer,
+and the layer renders at `z-45` (above mobile full-screen sheets at `z-40`, below popovers/dialogs
+at `z-50`). Hidden items become `inert` with `visibility: hidden` and are reclaimed after `idleMs`
+(or immediately when `idleMs` is omitted and no placeholder/hold remains). Because the fixed layer
+sits outside the placeholder's DOM subtree, `<Placeholder>` links to its mounted item via
+`aria-owns` and places focusable seam guards (`data-keep-alive-guard`) around both the placeholder
+and the item so `Tab` / `Shift+Tab` step seamlessly into the item's first/last tabbable element and
+back out to the placeholder's neighbouring tabbable element.
+
+**Host ports for shared right-sidebar windows:**
+
+| Window | Shared module | Host port / data contract |
+| --- | --- | --- |
+| Changes & Directory | `workspace/` | `WorkspacePort` (`listDir`, `searchFiles`, `gitChanges`, `gitState`) + optional `WorkRootsSource` |
+| Outline / Session info / Relations | `session-windows/` | `OutlineSource`, `SessionInfoView`, `RelationsPort` |
+| Terminal | `session-terminal/` | `SessionTerminalsPort` (tab lifecycle, `getTransport`, optional `roots` / `retry`) |
+| Web preview | `web-preview/` | `LocalPagesPort` (`list`, `resolve`; preflight probing is optional) |
+
 When moving an existing `agentre-server` implementation here, use this order:
 
 1. Write the shared-package behavior or regression test and observe the required red

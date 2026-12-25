@@ -1,1 +1,28 @@
-{}
+{
+  "sessionTerminal": {
+    "label": "终端",
+    "tabTitle": "终端 {{n}}",
+    "tabTitleWithCommand": "命令:{{command}}",
+    "withRoot": "{{title}} · {{root}}",
+    "new": "新建终端",
+    "close": "关闭{{name}}",
+    "rootSelect": "工作目录",
+    "retry": "重试",
+    "unavailable": {
+      "offline": "设备离线",
+      "terminalDisabled": "这台电脑未开启控制台终端。请在该电脑的 Agentre 桌面端打开「设置 › 设备」，开启「允许控制台使用终端」。",
+      "terminalDisabledDevice": "{{device}} 未开启控制台终端。请在该电脑的 Agentre 桌面端打开「设置 › 设备」，开启「允许控制台使用终端」。",
+      "error": "无法打开终端"
+    },
+    "mobileKeys": {
+      "toolbar": "终端按键",
+      "esc": "Esc",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "up": "上方向键",
+      "down": "下方向键",
+      "left": "左方向键",
+      "right": "右方向键"
+    }
+  }
+}
