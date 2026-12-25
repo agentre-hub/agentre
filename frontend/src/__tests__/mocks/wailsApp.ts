@@ -357,6 +357,11 @@ export const ListChatAgentSessions = windowBackedMock(
 export const LoadChatSession = windowBackedMock("LoadChatSession", () =>
   Promise.resolve({ session: null, messages: [] }),
 );
+// 待处理卡片读取一条会话当前挂着的工具审批与提问。
+export const PendingSessionWaiters = windowBackedMock(
+  "PendingSessionWaiters",
+  () => Promise.resolve({ toolPermissions: [], askUserQuestions: [] }),
+);
 export const MarkChatSessionRead = windowBackedMock("MarkChatSessionRead", () =>
   Promise.resolve({}),
 );

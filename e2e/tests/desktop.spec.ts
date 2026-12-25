@@ -35,8 +35,8 @@ const FAILURE_TEXT = `e2e-runtime-failure: ${FAILURE_REASON}`;
 
 async function createChat(page: Page) {
   await page.getByTestId("new-chat-button").click();
-  await page.getByTestId("new-agent-chat-item").click();
-  await page.locator('[data-testid^="agent-picker-item-"]').first().click();
+  // 直接打开新建对话页，Agent 已按初始选择规则填好。
+  await expect(page.getByRole("button", { name: /^Agent: / })).toBeVisible();
   await expect(page.locator('[role="tab"][data-active="true"]')).toBeVisible();
 }
 
@@ -75,7 +75,7 @@ function agrctlAgainstDesktop(...args: string[]) {
 async function createProject(page: Page, name: string, existingPath?: string): Promise<string> {
   const path = existingPath ?? join(e2eDataDir(), "projects", name);
   mkdirSync(path, { recursive: true });
-  await page.getByTestId("new-chat-button").click();
+  await page.getByTestId("new-more-button").click();
   await page.getByTestId("project-create-trigger").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByTestId("project-create-path").fill(path);

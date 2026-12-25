@@ -637,22 +637,19 @@ describe("useChatSession incremental reload (spec 2026-11-05 decision 4)", () =>
     ).toEqual(["completed"]);
   });
 
-  // 两次 reload 在途、先发的那次后回来:它带着更旧的快照,不能盖掉后发那次已经落下的
-  // 结果,也不能把游标推进到与手上数据不符的位置。
-  it("Given two reloads in flight, When the earlier one resolves last, Then its older snapshot is discarded", async () => {
+  // 同一条会话的 reload 不并行:在途时再来的那次等前一次落表、拿推进后的游标去读,
+  // 于是旧快照没有机会晚到盖掉新结果,游标也始终与手上的数据相符。
+  it("Given a reload in flight, When another reload is requested, Then it runs afterwards from the advanced cursor", async () => {
     const db = new FakeDb(9, true, seedRows());
     serve(db);
     const { result } = renderHook(() => useChatSession(9));
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    const stale = db.loadSession({ sessionId: 9, sinceVersion: 4 });
-    finishTurn(db);
-    const fresh = db.loadSession({ sessionId: 9, sinceVersion: 4 });
-    let resolveStale!: (v: unknown) => void;
-    let resolveFresh!: (v: unknown) => void;
-    loadChatSession
-      .mockReturnValueOnce(new Promise((r) => (resolveStale = r)))
-      .mockReturnValueOnce(new Promise((r) => (resolveFresh = r)));
+    db.patch(4, [text("planned again")]);
+    const early = db.loadSession({ sessionId: 9, sinceVersion: 4 });
+    const earlyClock = db.clock;
+    let resolveEarly!: (v: unknown) => void;
+    loadChatSession.mockReturnValueOnce(new Promise((r) => (resolveEarly = r)));
 
     let first!: Promise<void>;
     let second!: Promise<void>;
@@ -660,15 +657,16 @@ describe("useChatSession incremental reload (spec 2026-11-05 decision 4)", () =>
       first = result.current.reload();
       second = result.current.reload();
     });
+    finishTurn(db);
+    expect(loadChatSession).toHaveBeenCalledTimes(2);
     await act(async () => {
-      resolveFresh(fresh);
+      resolveEarly(early);
+      await first;
       await second;
     });
-    await act(async () => {
-      resolveStale(stale);
-      await first;
-    });
 
+    expect(loadChatSession).toHaveBeenCalledTimes(3);
+    expect(sinceVersions(loadChatSession).at(-1)).toBe(earlyClock);
     expect(result.current.messages.map((m) => m.id)).toEqual([
       1, 2, 3, 4, 5, 6,
     ]);

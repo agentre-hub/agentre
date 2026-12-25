@@ -237,7 +237,6 @@
     "header": {
       "forkedFrom": "分叉自",
       "forkedFromTitle": "分叉自 {{title}}",
-      "newSessionTitle": "新对话 · {{name}}",
       "unavailableTitle": "会话不可用"
     },
     "launchCommand": {
@@ -257,11 +256,13 @@
       "updatedWithObjective": "目标已更新：{{objective}}"
     },
     "localDevice": "本机",
-    "newSession": {
-      "title": "和 {{name}} 开始对话"
-    },
-    "newProjectSession": {
-      "title": "在 {{projectName}} 中和 {{agentName}} 开始项目对话"
+    "newConversation": {
+      "heading": "要做什么？",
+      "options": {
+        "model": "模型",
+        "reasoning": "思考力度",
+        "permission": "权限模式"
+      }
     },
     "notice": {
       "close": "关闭提示"
@@ -353,13 +354,6 @@
       "unpin": "取消置顶"
     },
     "empty": {
-      "description": "在左侧选一个会话，或用 {{chord}} 打开命令面板",
-      "shortcuts": {
-        "close": "关闭 Tab",
-        "openInNewTab": "在新 Tab 打开",
-        "switch": "切换 Tab"
-      },
-      "title": "选一个 Agent 或项目下的会话开始",
       "setupGuide": {
         "title_one": "一步就能开始第一轮对话",
         "title_other": "{{count}} 步就能开始第一轮对话",
@@ -377,18 +371,12 @@
           "waiting": "等待前置"
         }
       },
-      "unconfigured": {
-        "count": "{{count}} 个 Agent 没有可用的引擎配置",
-        "goOrg": "去组织架构配置 →"
+      "waiting": {
+        "heading": "等你处理",
+        "me": "我"
       }
     },
     "fallbackSession": "新对话",
-    "missingAgent": {
-      "detail": "Agent #{{id}} 可能已被删除，或列表还没有同步。",
-      "loadFailed": "加载 Agent 信息失败",
-      "loading": "正在加载 Agent 信息…",
-      "notFound": "找不到这个 Agent"
-    },
     "overflow": {
       "openMenu": "打开 Tab 菜单",
       "openTabs": "打开的 Tab ({{count}})"

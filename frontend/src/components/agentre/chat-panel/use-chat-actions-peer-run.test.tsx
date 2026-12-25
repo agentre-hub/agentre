@@ -82,3 +82,23 @@ it("Given no engine profile was picked, When dispatching to a desktop, Then the 
   expect(req.engineProfileSyncId).toBeUndefined();
   expect(req.cliModelMode).toBeUndefined();
 });
+
+it("Given a first message with an image, When dispatching to a desktop, Then the image travels with it", async () => {
+  peerRunFresh.mockResolvedValue({ conversationId: "c1" });
+  const { result } = render();
+  await act(async () => {
+    await result.current.doSend(0, 7, {
+      text: "",
+      images: [
+        {
+          name: "shot.png",
+          mediaType: "image/png",
+          dataUrl: "data:image/png;base64,AQID",
+        },
+      ],
+    });
+  });
+  expect(peerRunFresh.mock.calls.at(-1)![0].images).toEqual([
+    { name: "shot.png", dataUrl: "data:image/png;base64,AQID" },
+  ]);
+});

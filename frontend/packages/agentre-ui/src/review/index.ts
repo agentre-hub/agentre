@@ -110,7 +110,11 @@ export {
   ReviewFiles,
   type ReviewFilesProps,
 } from "./review-files";
-export { ReviewListPage, type ReviewListPageProps } from "./review-list";
+export {
+  ReviewListPage,
+  type ReviewListFilters,
+  type ReviewListPageProps,
+} from "./review-list";
 export {
   parseReviewMessage,
   type ParsedReviewMessage,

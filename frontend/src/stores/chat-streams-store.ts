@@ -598,7 +598,9 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         }
         useSessionStatusStore
           .getState()
-          .bumpDone(sessionId, event as DoneEvent);
+          .bumpDone(sessionId, event as DoneEvent, {
+            background: finished?.background,
+          });
         return next;
       }),
 

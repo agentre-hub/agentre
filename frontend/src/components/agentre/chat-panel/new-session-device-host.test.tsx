@@ -1,7 +1,15 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { ORG_SELECTED_STORAGE_KEY } from "@/lib/agent-setup-link";
 
@@ -138,7 +146,11 @@ const PROFILES = [
 function renderHost(
   over: Partial<React.ComponentProps<typeof NewSessionDeviceHost>> = {},
 ) {
+  // 真实页面里这一格在输入框底栏，芯片用 portal 画进来。
+  const chipSlot = document.body.appendChild(document.createElement("div"));
+  onTestFinished(() => chipSlot.remove());
   const props: React.ComponentProps<typeof NewSessionDeviceHost> = {
+    chipSlot,
     agentId: 7,
     agentName: "Frontend",
     projectId: 3,
@@ -158,6 +170,14 @@ function renderHost(
     </MemoryRouter>,
   );
   return { ...view, props };
+}
+
+/** 方案回来之前芯片是占位、点不开。 */
+async function readyChip() {
+  await waitFor(() =>
+    expect(screen.getByTestId("new-session-device-chip")).toBeEnabled(),
+  );
+  return screen.getByTestId("new-session-device-chip");
 }
 
 beforeEach(() => {
@@ -249,7 +269,7 @@ describe("NewSessionDeviceHost", () => {
     );
     const user = userEvent.setup();
     renderHost();
-    await user.click(await screen.findByTestId("new-session-device-chip"));
+    await user.click(await readyChip());
     const picker = await screen.findByTestId("new-session-device-picker");
     expect(within(picker).getByText("build-server")).toBeInTheDocument();
 
@@ -272,9 +292,7 @@ describe("NewSessionDeviceHost", () => {
         : plan({ chosen: BOX.fingerprint }),
     );
     renderHost();
-    expect(
-      await screen.findByTestId("new-session-device-chip"),
-    ).toHaveTextContent("build-server");
+    expect(await readyChip()).toHaveTextContent("build-server");
 
     removed = true;
     await act(async () => {
@@ -297,7 +315,7 @@ describe("NewSessionDeviceHost", () => {
     );
     const user = userEvent.setup();
     renderHost();
-    await user.click(await screen.findByTestId("new-session-device-chip"));
+    await user.click(await readyChip());
     const picker = await screen.findByTestId("new-session-device-picker");
     expect(within(picker).getByText("build-server")).toBeInTheDocument();
 
@@ -346,17 +364,13 @@ describe("NewSessionDeviceHost", () => {
     await waitFor(() =>
       expect(screen.queryByText("Anthropic is disabled")).toBeNull(),
     );
-    expect(
-      await screen.findByTestId("new-session-device-chip"),
-    ).toHaveTextContent("This computer");
+    expect(await readyChip()).toHaveTextContent("This computer");
   });
 
   it("Given the draft mounts, When no config or device change arrives, Then the plan is read exactly once", async () => {
     const calls = stub(() => plan());
     renderHost();
-    expect(
-      await screen.findByTestId("new-session-device-chip"),
-    ).toBeInTheDocument();
+    expect(await readyChip()).toBeInTheDocument();
     await act(async () => {});
     expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(1);
   });
@@ -364,9 +378,7 @@ describe("NewSessionDeviceHost", () => {
   it("Given a config change was already handled, When the user then picks another device, Then the plan is read once for that pick", async () => {
     const calls = stub(() => plan());
     const { rerender, props } = renderHost();
-    expect(
-      await screen.findByTestId("new-session-device-chip"),
-    ).toBeInTheDocument();
+    expect(await readyChip()).toBeInTheDocument();
     await act(async () => {
       eventHandlers.get("config:changed")?.({});
     });
@@ -400,9 +412,7 @@ describe("NewSessionDeviceHost", () => {
     await act(async () => {
       eventHandlers.get("config:changed")?.({});
     });
-    expect(
-      await screen.findByTestId("new-session-device-chip"),
-    ).toHaveTextContent("build-server");
+    expect(await readyChip()).toHaveTextContent("build-server");
 
     await act(async () => {
       releaseFirst(plan({ chosen: PEER.fingerprint }));
@@ -425,12 +435,12 @@ describe("NewSessionDeviceHost", () => {
     const onManualDevice = vi.fn();
     renderHost({ onManualDevice });
 
-    await user.click(await screen.findByTestId("new-session-device-chip"));
+    await user.click(await readyChip());
     const picker = await screen.findByTestId("new-session-device-picker");
     await user.click(within(picker).getAllByRole("radio")[2]);
     expect(onManualDevice).toHaveBeenCalledWith(BOX.fingerprint);
 
-    await user.click(await screen.findByTestId("new-session-device-chip"));
+    await user.click(await readyChip());
     await user.click(
       await screen.findByRole("button", {
         name: "Make it the project default",
@@ -471,7 +481,7 @@ describe("NewSessionDeviceHost", () => {
     const onUseEngineProfile = vi.fn();
     renderHost({ onTarget, onUseEngineProfile });
 
-    const panel = await screen.findByTestId("new-session-no-device");
+    const panel = await screen.findByTestId("new-session-device-problem");
     await waitFor(() => expect(onTarget).toHaveBeenLastCalledWith(null));
     await user.click(
       await within(panel).findByRole("button", {
@@ -518,7 +528,7 @@ describe("NewSessionDeviceHost", () => {
     });
     renderHost();
     const offer = { name: "Use “Review” this time" };
-    const panel = await screen.findByTestId("new-session-no-device");
+    const panel = await screen.findByTestId("new-session-device-problem");
     await within(panel).findByRole("button", offer);
 
     await act(async () => {
@@ -527,7 +537,7 @@ describe("NewSessionDeviceHost", () => {
     await waitFor(() => expect(altReads).toBe(2));
     // 重查还在路上：上一次的答案仍然有效，按钮不该先消失再回来。
     expect(
-      within(screen.getByTestId("new-session-no-device")).getByRole(
+      within(screen.getByTestId("new-session-device-problem")).getByRole(
         "button",
         offer,
       ),
@@ -556,7 +566,7 @@ describe("NewSessionDeviceHost", () => {
     );
     renderHost();
 
-    const panel = await screen.findByTestId("new-session-no-device");
+    const panel = await screen.findByTestId("new-session-device-problem");
     await user.click(
       within(panel).getByRole("button", { name: "Change where it runs" }),
     );
@@ -625,6 +635,8 @@ describe("NewSessionDeviceHost", () => {
         <NewSessionDeviceHost {...props} manualDevice={BOX.fingerprint} />
       </MemoryRouter>,
     );
+    await waitFor(() => expect(onTarget).toHaveBeenLastCalledWith(undefined));
+    await userEvent.setup().click(await readyChip());
     expect(
       await screen.findByRole("button", { name: "Retry" }),
     ).toBeInTheDocument();
@@ -642,6 +654,7 @@ describe("NewSessionDeviceHost", () => {
     });
     const onTarget = vi.fn();
     renderHost({ onTarget });
+    await user.click(await readyChip());
     const retry = await screen.findByRole("button", { name: "Retry" });
     expect(onTarget).not.toHaveBeenCalledWith(null);
     fail = false;
@@ -649,9 +662,7 @@ describe("NewSessionDeviceHost", () => {
     await waitFor(() =>
       expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(2),
     );
-    expect(
-      await screen.findByTestId("new-session-device-chip"),
-    ).toBeInTheDocument();
+    expect(await readyChip()).toBeInTheDocument();
   });
 
   it("Given the plan engine carries member-resolved model, CLI model and reasoning effort, When resolved, Then onTarget forwards them to the draft composer", async () => {

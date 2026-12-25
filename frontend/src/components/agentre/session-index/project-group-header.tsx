@@ -32,23 +32,13 @@ import {
   DeviceLabel,
   deviceLabels,
   type ProjectHeaderActionsProps,
-  type ProjectHeaderMember,
 } from "@agentre-hub/agentre-ui";
-
-import { useChatAgentsStore } from "@/stores/chat-agents-store";
 
 import type { AgentStatus } from "@/stores/types";
 
 import { useRemoteDevices } from "../remote-devices/use-remote-devices";
 import * as WailsApp from "../../../../wailsjs/go/app/App";
 import type { app } from "../../../../wailsjs/go/models";
-
-type ProjectMemberItem = app.ProjectMemberItem & {
-  agentName?: string;
-  avatarColor?: string;
-  avatarIcon?: string;
-  avatarDataUrl?: string;
-};
 
 export type ProjectGroupHeaderProps = {
   project: app.ProjectItem;
@@ -76,7 +66,8 @@ export type ProjectGroupHeaderProps = {
   revealed?: boolean;
   onOpenSettings: (projectID: number, focus?: "members" | "paths") => void;
   onAddSubProject: (parentID: number) => void;
-  onNewSession: (projectID: number, agentID: number) => void;
+  /** 在这个项目里新建对话；Agent 在新建对话页里定。 */
+  onNewSession: (projectID: number) => void;
   onOpenTerminal: (
     projectID: number,
     deviceID: string,
@@ -108,44 +99,6 @@ export function ProjectGroupHeader({
   onImportLocalSession,
 }: ProjectGroupHeaderProps) {
   const { t } = useTranslation();
-  const agents = useChatAgentsStore((s) => s.agents);
-
-  /*
-    成员在**浮层打开之前**取出来：恰好一个成员时包会直接开对话、不弹浮层。
-    此前这一段是「先弹出来、拉回来发现只有一个、再自己关掉」，中间闪一下。
-  */
-  const loadMembers = React.useCallback(
-    async (projectID: string): Promise<ProjectHeaderMember[]> => {
-      const detail = await WailsApp.ProjectGet(Number(projectID));
-      const byID = new Map(agents.map((a) => [a.id, a]));
-      const rows = [
-        ...((detail.directMembers ?? []) as ProjectMemberItem[]).map((m) => ({
-          m,
-          inherited: false,
-        })),
-        ...((detail.inheritedMembers ?? []) as ProjectMemberItem[]).map(
-          (m) => ({
-            m,
-            inherited: true,
-          }),
-        ),
-      ];
-      return rows.map(({ m, inherited }) => {
-        const agent = byID.get(m.agentID);
-        const name = m.agentName || agent?.name || `Agent #${m.agentID}`;
-        return {
-          id: String(m.agentID),
-          name,
-          color: m.avatarColor || agent?.avatarColor,
-          avatarIconKey: m.avatarIcon || agent?.avatarIcon,
-          avatarDataUrl: m.avatarDataUrl || agent?.avatarDataUrl,
-          inherited,
-        };
-      });
-    },
-    [agents],
-  );
-
   const terminalSubmenu = React.useCallback(
     (kind: "dropdown" | "context") => (
       <TerminalSubMenu
@@ -173,9 +126,7 @@ export function ProjectGroupHeader({
       merge: project.localPathMissing,
     },
     terminalSubmenu,
-    loadMembers,
-    onNewChat: (projectID, agentID) =>
-      onNewSession(Number(projectID), Number(agentID)),
+    onNewChat: (projectID) => onNewSession(Number(projectID)),
     onOpenSettings: (projectID, focus) =>
       onOpenSettings(Number(projectID), focus),
     onNewSubproject: (projectID) => onAddSubProject(Number(projectID)),

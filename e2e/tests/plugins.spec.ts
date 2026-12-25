@@ -42,8 +42,8 @@ function findSecretInDirectory(root: string, needle: string): string | null {
 async function createChat(page: Page) {
   await page.getByTestId("nav-chat").click();
   await page.getByTestId("new-chat-button").click();
-  await page.getByTestId("new-agent-chat-item").click();
-  await page.locator('[data-testid^="agent-picker-item-"]').first().click();
+  // 直接打开新建对话页，Agent 已按初始选择规则填好。
+  await expect(page.getByRole("button", { name: /^Agent: / })).toBeVisible();
   await expect(page.locator('[role="tab"][data-active="true"]')).toBeVisible();
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -2724,6 +2725,73 @@ func TestSession_ResumeBootstrapStoppedTaskReachesTheUserTurn(t *testing.T) {
 	assert.Equal(t, "canceled", done[0].Status, "stopped 归一成 canceled")
 
 	require.NoError(t, sess.Close(ctx))
+}
+
+// fakeResumeUnfinishedAgents 复刻 CLI 2.1.358 的恢复前奏(sess-5794 / sess-5721):上个进程里没跑完
+// 的后台子代理每个补发一条 task_notification —— 带 output_file、不带 tool_use_id,与「后台任务完成」
+// 同形 —— 之后每个再来一对 init / 空 result(origin 为 task-notification),最后才回答用户。
+func fakeResumeUnfinishedAgents(agents int) func(stdin io.Reader, stdout io.Writer) {
+	return func(stdin io.Reader, stdout io.Writer) {
+		const sid = "sess-resumed-agents"
+		sc := bufio.NewScanner(stdin)
+		sc.Buffer(make([]byte, 0, 64<<10), maxFrameBytes)
+		first := true
+		for sc.Scan() {
+			reply := extractTextField(sc.Text())
+			if first {
+				first = false
+				for i := range agents {
+					writeFrame(stdout, `{"type":"system","subtype":"task_notification","task_id":"agent-%d","status":"stopped","reason":"unfinished_at_resume","task_type":"local_agent","output_file":"/tmp/tasks/agent-%d.output","summary":"didn't finish before the previous session ended","session_id":%q}`, i, i, sid)
+				}
+				for range agents {
+					writeFrame(stdout, `{"type":"system","subtype":"init","session_id":%q,"cwd":"/tmp","model":"m","tools":[]}`, sid)
+					writeFrame(stdout, `{"type":"result","subtype":"success","is_error":false,"num_turns":0,"duration_api_ms":0,"origin":{"kind":"task-notification"},"session_id":%q,"usage":{"input_tokens":0,"output_tokens":0}}`, sid)
+				}
+			}
+			writeFrame(stdout, `{"type":"system","subtype":"init","session_id":%q,"cwd":"/tmp","model":"m","tools":[]}`, sid)
+			writeFrame(stdout, `{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"echo:%s"}]}}`, reply)
+			writeFrame(stdout, `{"type":"result","subtype":"success","is_error":false,"num_turns":3,"duration_api_ms":1200,"session_id":%q,"usage":{"input_tokens":5,"output_tokens":7}}`, sid)
+		}
+	}
+}
+
+// TestSession_ResumeWithUnfinishedAgentsAnswersTheUserTurn 钉死 sess-5794:这些通知曾被当成后台
+// 任务完成而起了自主续轮,把用户那一轮的回答整段收走;用户那一轮等不到任何帧,会话停在运行中、
+// 停止也收不了尾。sess-5721 是同一前奏带多个子代理:每个都有一条空 result,只吞第一条的话,后面的
+// 会把用户那一轮提前收尾。
+func TestSession_ResumeWithUnfinishedAgentsAnswersTheUserTurn(t *testing.T) {
+	for _, agents := range []int{1, 9} {
+		t.Run(fmt.Sprintf("%d agents", agents), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			c := New(WithBinary("fake"), pipeSpawner(t, fakeResumeUnfinishedAgents(agents)))
+			sess, err := c.OpenSession(ctx, Resume("sess-resumed-agents"))
+			require.NoError(t, err)
+
+			ch, err := sess.Turn(ctx, "继续")
+			require.NoError(t, err)
+			var text strings.Builder
+			var stopped []string
+			for ev := range ch {
+				switch ev.Kind {
+				case EventTextDelta:
+					text.WriteString(ev.Text)
+				case EventTaskNotification:
+					stopped = append(stopped, ev.Tool.Subagent.TaskID+":"+ev.Tool.Subagent.Status)
+				}
+			}
+			require.NoError(t, ctx.Err(), "这一轮必须由自己的 result 收尾")
+			assert.Equal(t, "echo:继续", text.String())
+			assert.Len(t, stopped, agents)
+			assert.Contains(t, stopped, "agent-0:canceled")
+			assert.Empty(t, sess.AutonomousTurns(), "没有任何任务完成,不该冒出自主续轮")
+
+			ch2, err := sess.Turn(ctx, "再来")
+			require.NoError(t, err)
+			assert.Equal(t, "echo:再来", drainText(t, ch2))
+			require.NoError(t, sess.Close(ctx))
+		})
+	}
 }
 
 // fakeResumedNoBootstrap 是「resume 了但 CLI 没补发恢复前奏」的那一支:首帧就是这一轮

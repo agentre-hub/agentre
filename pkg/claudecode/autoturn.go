@@ -209,9 +209,13 @@ func (s *Session) BackgroundTaskID(toolUseID string) (string, bool) {
 // 判据取自派发帧:tool_use 落在 subagentToolUseIDs 里就是子 agent 派的。归属未知(如
 // --resume 跨进程,派发帧不在本进程的 stdout 里)时按主线处理,保持既有行为。
 //
+// 恢复前奏里的通知也不算(sess-5794):CLI 2.1.358 为上个进程没跑完的子代理补发的 stopped 通知
+// 带 output_file,与真完成同形,但没有任何任务完成。据它起轮会把用户那一轮的回答整段收走。前奏
+// 由正被唤醒的用户轮认领,通知随它交出去(见 currentTurn)。
+//
 // 调用方持 sinkMu。
 func (s *Session) startsAutonomousTurnLocked(f rawFrame) bool {
-	if !isBackgroundTaskNotification(f) {
+	if !isBackgroundTaskNotification(f) || s.resumeBootstrapPending {
 		return false
 	}
 	_, bySubagent := s.subagentToolUseIDs[f.ToolUseID]

@@ -1,0 +1,38 @@
+{
+  "newConversation": {
+    "agent": {
+      "chipFallback": "Agent",
+      "chipAria": "Agent：{{name}}",
+      "pickerAria": "选择 Agent",
+      "search": "搜索 Agent",
+      "configure": "去配置",
+      "loadFailed": "没取到 Agent 列表"
+    },
+    "project": {
+      "none": "无项目",
+      "chipFallback": "项目",
+      "chipAria": "项目：{{name}}",
+      "pickerAria": "选择项目",
+      "search": "搜索项目",
+      "create": "新建项目",
+      "loadFailed": "没取到项目列表"
+    },
+    "picker": {
+      "noMatch": "没有匹配的"
+    },
+    "recents": {
+      "heading": "最近用过",
+      "item": "{{agent}} · {{project}}"
+    },
+    "options": {
+      "aria": "模型与权限",
+      "ariaChanged": "模型与权限，已改：{{changed}}",
+      "changedItem": "{{label}} {{value}}",
+      "changedSeparator": "、"
+    },
+    "device": {
+      "label": "设备",
+      "noDevice": "没有设备能跑"
+    }
+  }
+}

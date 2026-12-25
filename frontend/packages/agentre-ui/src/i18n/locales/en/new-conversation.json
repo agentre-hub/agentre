@@ -1,0 +1,38 @@
+{
+  "newConversation": {
+    "agent": {
+      "chipFallback": "Agent",
+      "chipAria": "Agent: {{name}}",
+      "pickerAria": "Choose an agent",
+      "search": "Search agents",
+      "configure": "Configure",
+      "loadFailed": "Couldn't load agents"
+    },
+    "project": {
+      "none": "No project",
+      "chipFallback": "Project",
+      "chipAria": "Project: {{name}}",
+      "pickerAria": "Choose a project",
+      "search": "Search projects",
+      "create": "New project",
+      "loadFailed": "Couldn't load projects"
+    },
+    "picker": {
+      "noMatch": "No matches"
+    },
+    "recents": {
+      "heading": "Recently used",
+      "item": "{{agent}} · {{project}}"
+    },
+    "options": {
+      "aria": "Model and permissions",
+      "ariaChanged": "Model and permissions, changed: {{changed}}",
+      "changedItem": "{{label}} {{value}}",
+      "changedSeparator": ", "
+    },
+    "device": {
+      "label": "Device",
+      "noDevice": "No device can run it"
+    }
+  }
+}

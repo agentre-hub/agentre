@@ -161,6 +161,48 @@ describe("ChatComposer · sending", () => {
   });
 });
 
+describe("ChatComposer · sendBlocked", () => {
+  it("Given sending is blocked, When the user writes and presses Enter or Send, Then the editor stays writable, nothing is submitted and the text is kept", async () => {
+    const inputHandle = createRef<AIChatInputHandle>();
+    const onSubmit = vi.fn();
+    const { container, rerender } = render(
+      <ChatComposer
+        inputHandleRef={inputHandle}
+        sendBlocked
+        onSubmit={onSubmit}
+      />,
+    );
+    inputHandle.current?.loadDraft("fix the export");
+    const editor = container.querySelector(".ProseMirror")!;
+    await waitFor(() => expect(editor).toHaveTextContent("fix the export"));
+    expect(editor).toHaveAttribute("contenteditable", "true");
+    expect(sendButton()).toBeDisabled();
+
+    fireEvent.keyDown(editor, { key: "Enter" });
+    fireEvent.submit(formOf(container));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor).toHaveTextContent("fix the export");
+
+    rerender(<ChatComposer inputHandleRef={inputHandle} onSubmit={onSubmit} />);
+    fireEvent.click(sendButton());
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({ text: "fix the export" }),
+    );
+  });
+
+  it("Given sending is blocked, When an image-only draft is confirmed with Enter, Then the image stays attached and nothing is submitted", async () => {
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <ChatComposer supportsImageInput sendBlocked onSubmit={onSubmit} />,
+    );
+    await attachPng("kept.png");
+    fireEvent.keyDown(formOf(container), { key: "Enter" });
+    fireEvent.submit(formOf(container));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByAltText("kept.png")).toBeInTheDocument();
+  });
+});
+
 describe("ChatComposer · running turn", () => {
   it("Given a turn is running and the draft is empty, When the submit slot is read, Then it is a stop control that stops the turn", async () => {
     const onStop = vi.fn();

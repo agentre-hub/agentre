@@ -164,6 +164,10 @@ func (s *service) RunFresh(ctx context.Context, req RunFreshRequest) (wire.RunAc
 	if req.Fingerprint == "" {
 		return wire.RunAck{}, errors.New("peer_svc.RunFresh: empty fingerprint")
 	}
+	images, err := chat_svc.EncodeSendImages(ctx, req.Images)
+	if err != nil {
+		return wire.RunAck{}, err
+	}
 	agent, err := s.agents.Find(ctx, req.AgentID)
 	if err != nil {
 		return wire.RunAck{}, err
@@ -200,6 +204,7 @@ func (s *service) RunFresh(ctx context.Context, req RunFreshRequest) (wire.RunAc
 		Cwd:                 cwd,
 		Title:               req.Title,
 		UserText:            req.UserText,
+		UserBlocks:          images,
 		PermissionMode:      req.PermissionMode,
 		LLMProviderKey:      req.ProviderKey,
 		LLMModelKey:         req.ModelKey,

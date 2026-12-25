@@ -10,6 +10,10 @@
 //     不该被标已读)。
 //   - closed 单独出现(没先来 done/error)不算 turn 结束:不 reload、也不动 errorText。
 //
+// 后台 subagent 活动的收尾也自增 doneTick,但不算一轮(turnDoneTick 不动):只重载本会话,
+// 不刷侧栏。它不改会话的顺序与状态,后台任务数另有 chat:background-work 推送;而一次侧栏
+// 刷新要把每个打开过的项目组各查一遍,子代理一多就把库压满。
+//
 // 第一次 mount 时 doneTick=0,什么都不做(用 ref 跳过首次)。
 import * as React from "react";
 
@@ -37,13 +41,18 @@ export function useTurnSettledCleanup({
     sessionId ? (s.statuses.get(sessionId) ?? null) : null,
   );
   const doneTick = liveStatus?.doneTick ?? 0;
+  const turnDoneTick = liveStatus?.turnDoneTick ?? 0;
   const lastDoneEvent = liveStatus?.lastDoneEvent ?? null;
 
   const lastSeenDoneTickRef = React.useRef(doneTick);
+  const lastSeenTurnDoneTickRef = React.useRef(turnDoneTick);
   React.useEffect(() => {
     if (!sessionId) return;
     if (doneTick === lastSeenDoneTickRef.current) return;
     lastSeenDoneTickRef.current = doneTick;
+    // 同一次渲染里可能既有一轮结束、又有后台活动收尾,所以看计数,不看最后那条事件。
+    const turnEnded = turnDoneTick !== lastSeenTurnDoneTickRef.current;
+    lastSeenTurnDoneTickRef.current = turnDoneTick;
     const ev = lastDoneEvent;
     if (!ev) return;
     if (ev.kind === "steer_consumed") {
@@ -68,7 +77,7 @@ export function useTurnSettledCleanup({
       // 不调 MarkRead(abort 不是「用户已读完」语义)。
       setMessages((prev) => applyTurnEnd(prev, ev));
       void reloadSession();
-      onSidebarShouldReload?.();
+      if (turnEnded) onSidebarShouldReload?.();
     } else if (ev.kind === "closed") {
       // closed 单独出现(没先来 done/error)通常意味着 wails 端被关掉,不算 turn 结束,
       // 不主动 reload 也不动 errorText —— 与旧版行为对齐。
@@ -80,5 +89,6 @@ export function useTurnSettledCleanup({
     reloadSession,
     sessionId,
     setMessages,
+    turnDoneTick,
   ]);
 }

@@ -3,23 +3,27 @@ import { Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
+  ComposerOptionsButton,
   ContextMeter,
-  deviceRuntimeLabel,
+  fallbackPermissionModeMetaUI,
   MachineOfflineBanner,
   MachineRemovedBanner,
+  normalizePermissionMode,
+  PERMISSION_MODE_META_UI,
   PermissionModePill,
   QueuedMessagesBar,
+  prepareTranscriptShrink,
   resolveTextOnlyModelName,
   SessionLocationProvider,
   TooltipProvider,
   TranscriptJumpControl,
   TranscriptPortsProvider,
   TranscriptSkeleton,
+  type ChatComposerDraft,
   type FillComposerInput,
   type PickerEngineSection,
   type ReasoningEffortValue,
   useTranscriptScroll,
-  useUiTranslation,
 } from "@agentre-hub/agentre-ui";
 
 import { useCCUsage } from "@/hooks/use-cc-usage";
@@ -50,6 +54,7 @@ import {
 import {
   useChatTabsStore,
   type NewSessionSeed,
+  type NewSessionSelection,
 } from "@/stores/chat-tabs-store";
 import {
   useQueuedMessagesStore,
@@ -124,6 +129,10 @@ import {
   NewSessionDeviceHost,
   type NewSessionTarget,
 } from "./chat-panel/new-session-device-host";
+import {
+  NewSessionPickers,
+  NewSessionRecents,
+} from "./chat-panel/new-session-pickers";
 import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
 import { draftFollowValues } from "./chat-panel/draft-follow-values";
 import { deriveBackgroundTasks } from "./background-tasks/derive";
@@ -191,10 +200,19 @@ type NewSessionContext = {
 };
 
 type ChatPanelProps = {
-  /** 当前要渲染的会话；0 = 新建会话模式（需要配合 newSessionAgent）或空态。*/
+  /** 当前要渲染的会话；0 = 新建对话页（见下两项）或空态。*/
   sessionId: number;
-  /** sessionId=0 时若提供，则渲染新会话占位 + Composer，首发 RPC 后建立新会话。*/
+  /** sessionId=0 时将要对话的 Agent，首发 RPC 后建立新会话。*/
   newSessionAgent?: ChatAgentItem | null;
+  /**
+   * 新建对话页里改选 Agent / 项目。给了它，Agent 还没选定（名单没到、取失败）时也照样
+   * 显示这一页：可以先写，选定后再发。
+   */
+  onNewSessionSelect?: (selection: NewSessionSelection) => void;
+  /** 新建对话页里草稿从无到有、从有到无时回调。*/
+  onNewDraftChange?: (hasDraft: boolean) => void;
+  /** 新建对话页下半（空白页的待处理卡片）：开始写字就收起，清空后再出现。*/
+  newConversationBelow?: React.ReactNode;
   /** 新建会话时附加的项目上下文。仅 sessionId=0 路径生效。*/
   newSessionContext?: NewSessionContext;
   /** 新建会话的预填 / 预选（看板任务「开始会话」）；缺省 = 全部走新建会话的默认。*/
@@ -230,6 +248,9 @@ type ChatPanelProps = {
 function ChatPanel({
   sessionId,
   newSessionAgent,
+  onNewSessionSelect,
+  onNewDraftChange,
+  newConversationBelow,
   newSessionContext,
   newSessionSeed,
   onSessionCreated,
@@ -244,7 +265,6 @@ function ChatPanel({
   readOnly = false,
 }: ChatPanelProps) {
   const { t } = useTranslation();
-  const { t: uiT } = useUiTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
   // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到其它路由
   // 再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
@@ -281,6 +301,40 @@ function ChatPanel({
   // 设备芯片的参数变了、新方案还没回来：手里的派发结果是旧参数算的，先拦住发送。
   const [newSessionTargetPending, setNewSessionTargetPending] =
     React.useState(false);
+  // 新建对话页（规格 2026-12-23-home-redesign）：首发前的样子，发出后原地变成对话。
+  const isNewConversation =
+    !sessionId && Boolean(newSessionAgent || onNewSessionSelect);
+  // 换了 Agent：换用的引擎配置与派发结果都是给上一个 Agent 的，不再成立；手动选的设备
+  // 留着，由派发重算时判断还能不能用。
+  const [draftAgentId, setDraftAgentId] = React.useState(
+    newSessionAgent?.id ?? 0,
+  );
+  if (
+    isNewConversation &&
+    newSessionAgent &&
+    newSessionAgent.id !== draftAgentId
+  ) {
+    setDraftAgentId(newSessionAgent.id);
+    if (draftAgentId > 0) {
+      setEngineOverride(0);
+      setNewSessionTarget(undefined);
+    }
+  }
+  // 输入框底栏里放 Agent / 项目 / 设备芯片的那一格（芯片用 portal 画进来）。
+  const [chipSlot, setChipSlot] = React.useState<HTMLElement | null>(null);
+  // 换到不收图片的 Agent 时图片仍留在草稿里，只是先拦住发送。
+  const [draftHasImages, setDraftHasImages] = React.useState(false);
+  const [hasNewDraft, setHasNewDraft] = React.useState(false);
+  const handleNewDraftChange = React.useCallback(
+    (draft: ChatComposerDraft) => {
+      const hasImages = draft.images.length > 0;
+      const hasDraft = hasImages || draft.text !== "";
+      setDraftHasImages(hasImages);
+      setHasNewDraft(hasDraft);
+      onNewDraftChange?.(hasDraft);
+    },
+    [onNewDraftChange],
+  );
 
   const {
     session,
@@ -294,7 +348,9 @@ function ChatPanel({
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,
-  } = useChatSession(sessionId);
+  } = useChatSession(sessionId, {
+    mayReleaseHistory: () => prepareTranscriptShrink(scrollStateKey),
+  });
   useProviderChangeReload(reloadSession);
   // 面板真正在屏幕上可见：切到其它 Tab 或切离 /chat 路由（外层 display:none）时均为 false。
   const panelShown = usePanelShown();
@@ -309,6 +365,18 @@ function ChatPanel({
   // ChatComposer 命令式句柄:doSend 失败时用它恢复草稿（restoreDraft）/ 丢弃草稿
   // （clearDraft）。ChatComposer 内部已清空输入框,不恢复用户刚打的内容会永久丢失。
   const composerRef = React.useRef<ChatComposerHandle>(null);
+  const composerColumnRef = React.useRef<HTMLDivElement>(null);
+  /**
+   * 新建对话页选完 Agent、项目或设备：接着写，不停在选择按钮上（再按空格会又打开它）。
+   * 当场聚焦：编辑器自己的聚焦命令晚一帧，会关掉这期间又打开的选择列表。
+   */
+  const focusComposer = React.useCallback(
+    () =>
+      composerColumnRef.current
+        ?.querySelector<HTMLElement>("[contenteditable='true']")
+        ?.focus(),
+    [],
+  );
   // 分叉成功打开的新 tab 一进来就能打字（spec 2026-12-04「分叉流程」3）：chat-tabs
   // store 给这条会话记过一条一次性的「打开后聚焦输入框」请求，本次挂载读一次就消费掉。
   // 用 state 初值而不是订阅，是因为请求只对“挂载这一下”有意义：之后 Composer 的
@@ -351,24 +419,28 @@ function ChatPanel({
   const { tree } = useProjectTree();
   const sessionProjectId = session?.projectId ?? 0;
   const currentSessionId = session?.id ?? 0;
+  // 种子带的工作目录是入口给的：页内改选了别的项目，就以那个项目的目录为准。
+  const newSessionProjectId = newSessionContext?.projectId ?? 0;
+  const [entryProjectId] = React.useState(newSessionProjectId);
+  const newSessionCwd =
+    sessionId === 0 &&
+    (newSessionProjectId === 0 || newSessionProjectId === entryProjectId)
+      ? (newSessionSeed?.cwd ?? "")
+      : "";
   const composerCwd = React.useMemo(
     () =>
       session?.cwd ||
-      findProjectPath(tree, newSessionContext?.projectId ?? 0) ||
-      (sessionId === 0 ? (newSessionSeed?.cwd ?? "") : ""),
-    [
-      newSessionContext?.projectId,
-      newSessionSeed?.cwd,
-      session?.cwd,
-      sessionId,
-      tree,
-    ],
+      findProjectPath(tree, newSessionProjectId) ||
+      newSessionCwd,
+    [newSessionCwd, newSessionProjectId, session?.cwd, tree],
   );
-  const newSessionProjectName = React.useMemo(() => {
-    const projectId = newSessionContext?.projectId ?? 0;
-    if (projectId <= 0) return "";
-    return projectChain(tree, projectId).join(" / ");
-  }, [newSessionContext?.projectId, tree]);
+  const newSessionProjectName = React.useMemo(
+    () =>
+      newSessionProjectId > 0
+        ? projectChain(tree, newSessionProjectId).join(" / ")
+        : "",
+    [newSessionProjectId, tree],
+  );
   const derivedTopline = React.useMemo(() => {
     if (currentSessionId <= 0) return null;
     const sessionIDNode = (
@@ -930,7 +1002,7 @@ function ChatPanel({
     session,
     newSessionAgent,
     newSessionContext,
-    newSessionCwd: sessionId === 0 ? (newSessionSeed?.cwd ?? "") : "",
+    newSessionCwd,
     setMessages,
     reloadSession,
     openStream,
@@ -951,7 +1023,11 @@ function ChatPanel({
     permissionModeValue: permissionMode.mode,
     supportsImageInput,
     supportsCompactRPC,
-    newSessionTarget: newSessionTarget ?? null,
+    // 正在重算时手里那份是旧参数算的：失败提示上的「重试」不经输入框的拦截，不能按它派发，
+    // 交给后端派发。
+    newSessionTarget: newSessionTargetPending
+      ? null
+      : (newSessionTarget ?? null),
     execDevice: manualDevice,
     engineProfileId: engineOverride,
     issueId: newSessionSeed?.issueId,
@@ -1201,7 +1277,13 @@ function ChatPanel({
   // 「发之前看一眼还剩多少」的读序，与 agentre-server 同一套。
   const composerLeadingControls = React.useMemo(
     () =>
-      isModeSwitchable || activeBackendType ? (
+      isNewConversation ? (
+        // 放不下时让名字截断，发送键永远留在框内。
+        <div
+          ref={setChipSlot}
+          className="flex min-w-0 items-center gap-1 [&>button]:shrink"
+        />
+      ) : isModeSwitchable || activeBackendType ? (
         // 底栏放不下时先让模型名截断：这一格收缩、权限钉住，发送与停止永远留在框内
         // （与网页端 SessionComposer 同一写法）。
         <div className="flex min-w-0 shrink-[999] items-center gap-1">
@@ -1227,6 +1309,7 @@ function ChatPanel({
     [
       activeBackendType,
       isModeSwitchable,
+      isNewConversation,
       modeSwitchingDisabled,
       permissionHasActiveSession,
       permissionModeAtLaunch,
@@ -1237,6 +1320,83 @@ function ChatPanel({
       stableProviderPill,
     ],
   );
+  // 新建对话页把模型、思考力度与权限收进一个按钮；不支持的项不列。
+  const permissionModeDefault = normalizePermissionMode(
+    undefined,
+    permissionModeMeta.allowedModes,
+    permissionModeMeta.defaultMode,
+    newSessionEngine?.defaultPermissionMode ??
+      newSessionAgent?.defaultPermissionMode,
+  );
+  const newConversationOptions = React.useMemo(() => {
+    if (!isNewConversation) return null;
+    const engineName = engineOverride > 0 ? (newSessionEngine?.name ?? "") : "";
+    const modelName =
+      stableProviderPill.resolvedModelLabel ||
+      stableProviderPill.pillState.providerLabel;
+    const items = [];
+    if (
+      activeBackendType &&
+      stableProviderPill.disabledReason !== "unsupportedBackend"
+    ) {
+      items.push({
+        id: "model",
+        label: t("chatPanel.newConversation.options.model"),
+        value: [engineName, modelName].filter(Boolean).join(" · "),
+        changed: Boolean(
+          engineOverride > 0 ||
+          stableProviderPill.providerKey ||
+          stableProviderPill.cliModelMode,
+        ),
+        control: <ProviderPill {...stableProviderPill} />,
+      });
+    }
+    if (supportsReasoningEffort) {
+      items.push({
+        id: "reasoning",
+        label: t("chatPanel.newConversation.options.reasoning"),
+        value: stableReasoningEffortPill.value,
+        changed: stableReasoningEffortPill.value !== "",
+        control: <ReasoningEffortPill {...stableReasoningEffortPill} />,
+      });
+    }
+    if (isModeSwitchable) {
+      items.push({
+        id: "permission",
+        label: t("chatPanel.newConversation.options.permission"),
+        value: (
+          PERMISSION_MODE_META_UI[permissionModeValue] ??
+          fallbackPermissionModeMetaUI(permissionModeValue)
+        ).label,
+        changed: permissionModeValue !== permissionModeDefault,
+        control: (
+          <PermissionModePill
+            mode={permissionModeValue}
+            modes={permissionModeMeta.order}
+            onSelect={setPermissionMode}
+            errorMessage={permissionModeError}
+            runtimeKey={activeBackendType}
+          />
+        ),
+      });
+    }
+    return <ComposerOptionsButton items={items} />;
+  }, [
+    activeBackendType,
+    engineOverride,
+    isModeSwitchable,
+    isNewConversation,
+    newSessionEngine?.name,
+    permissionModeDefault,
+    permissionModeError,
+    permissionModeMeta.order,
+    permissionModeValue,
+    setPermissionMode,
+    stableProviderPill,
+    stableReasoningEffortPill,
+    supportsReasoningEffort,
+    t,
+  ]);
   const composerTrailingControls = React.useMemo(
     () => (
       <>
@@ -1252,13 +1412,15 @@ function ChatPanel({
         {/* 紧邻提交键(决策 9):trailingControls 整体排在 ChatComposer
             的提交键之前,这里放在片段末尾让它成为 trailing 侧最靠右
             的一个。 */}
-        {supportsReasoningEffort ? (
-          <ReasoningEffortPill {...stableReasoningEffortPill} />
-        ) : null}
+        {newConversationOptions ??
+          (supportsReasoningEffort ? (
+            <ReasoningEffortPill {...stableReasoningEffortPill} />
+          ) : null)}
       </>
     ),
     [
       composerContextUsage,
+      newConversationOptions,
       quotaDeviceKey,
       quotaDeviceLabel,
       quotaUsage,
@@ -1382,29 +1544,31 @@ function ChatPanel({
   });
 
   // ── render ──
-  const showNewSessionPrompt = !sessionId && newSessionAgent;
-  const showEmpty = !sessionId && !newSessionAgent;
-  // 所有设备都不通过（设备芯片报 null）：空态说清原因与修复，发送按钮禁用。
-  const noDeviceCanRun =
-    Boolean(showNewSessionPrompt) && newSessionTarget === null;
-  const newSessionTargetSettling =
-    Boolean(showNewSessionPrompt) && newSessionTargetPending;
+  const showEmpty = !sessionId && !isNewConversation;
+  const imagesUnsupported = draftHasImages && !supportsImageInput;
+  // 还不能发、但可以继续写：没选定 Agent、没有设备能跑、派发还没重算完、上一条在途、
+  // 带着这个 Agent 不收的图片。
+  const newConversationBlocked =
+    isNewConversation &&
+    (!newSessionAgent ||
+      newSessionTarget === null ||
+      newSessionTargetPending ||
+      sendInFlight ||
+      imagesUnsupported);
 
   // ── 头部 ──
-  // 头部在「已有会话 / 新建未首发 / 加载中 / 加载失败」四态都渲染，高度写死为两行
-  // 标题的高度、内容整块垂直居中：首发消息落地、切 tab、标题长短都不再顶动版面
-  // （规格 2026-08-23 决策 2/3）。
+  // 头部在「已有会话 / 加载中 / 加载失败」三态都渲染，高度写死为两行标题的高度、内容
+  // 整块垂直居中：切 tab、标题长短都不再顶动版面（规格 2026-08-23 决策 2/3）。新建对话页
+  // 没有头部：Agent、项目与设备就在输入框里。
   const liveSessionTitle = useSessionMetaStore((s) =>
     session ? s.metas.get(session.id)?.title : undefined,
   );
   const resolvedSessionTitle = liveSessionTitle ?? session?.title ?? "";
   const headerTitle = session
     ? resolvedSessionTitle || t("chatPanel.untitled")
-    : showNewSessionPrompt
-      ? t("chatPanel.header.newSessionTitle", { name: newSessionAgent.name })
-      : sessionError
-        ? t("chatPanel.header.unavailableTitle")
-        : t("chatPanel.loading.aria");
+    : sessionError
+      ? t("chatPanel.header.unavailableTitle")
+      : t("chatPanel.loading.aria");
   const visiblePromptSuggestion =
     session &&
     !canStop &&
@@ -1413,36 +1577,16 @@ function ChatPanel({
     !fileFull
       ? rawPromptSuggestion
       : null;
-  // meta 行的三段：项目/分支 · 谁在跑 · 多久没动（新建态换成将要用的后端与模型）。
-  const headerToplineNode =
-    effectiveTopline ??
-    (showNewSessionPrompt && (newSessionProjectName || newSessionSeed?.cwd)
-      ? newSessionProjectName || newSessionSeed?.cwd
-      : null);
-  const headerAgentName = session
-    ? session.agentName
-    : showNewSessionPrompt
-      ? newSessionAgent.name
-      : "";
   // 输入带的边界只在真的有转录可滚时才有话说：新建会话未首发时没有转录，
   // 上一条会话残留的滚动位置不该在这里画一条线；窄栏里也没有转录。
-  const showBandEdge = showBackToBottom && !showNewSessionPrompt && !fileFull;
+  const showBandEdge = showBackToBottom && !isNewConversation && !fileFull;
   // 还没有任何转录可看：加载中且既无会话也无消息。骨架与滚动带的 busy 语义共用
   // 这一个判定，两者因此不会各说各话。
   const awaitingTranscript =
     sessionLoading && !session && messages.length === 0;
-  const headerMetaTail = session
-    ? relativeTime(session.lastMessageAt)
-    : showNewSessionPrompt
-      ? providerPill.resolvedModelLabel ||
-        (newSessionAgent.backendType
-          ? deviceRuntimeLabel(newSessionAgent.backendType, uiT)
-          : "")
-      : "";
-
   const conversation = useSessionConversation(
     session?.id ?? 0,
-    Boolean(session && !showNewSessionPrompt),
+    Boolean(session && !isNewConversation),
   );
   const [reviewFocusTarget, setReviewFocusTarget] =
     React.useState<ReviewSideFocusTarget | null>(null);
@@ -1490,16 +1634,16 @@ function ChatPanel({
       {showEmpty ? (
         (emptyState ?? null)
       ) : (
-        // 关键：showNewSessionPrompt → 已有会话 切换时，<ChatComposer> 必须保持挂载，
+        // 关键：isNewConversation → 已有会话 切换时，<ChatComposer> 必须保持挂载，
         // 否则 TipTap editor 实例随子树卸载重建，用户刚发完首条消息焦点就跑了。
         // 布局：工具窗骨架（ChatContextToolWindows → ToolWindowLayout）把编辑区摆在
         //   左边，右侧是工具窗槽位与最右的图标条，都落在外框上 ——
-        //   <main> 是内容页（content-sheet）：头部铺顶（四种会话情形都在），下面
-        //     transcript（或新会话占位）+ notice + ChatComposer；
+        //   <main> 是内容页（content-sheet）：头部铺顶，下面 transcript + notice +
+        //     ChatComposer；新建对话页没有头部，transcript 那一格换成标题，整组居中；
         //   编辑区分屏（EditorSplit）把内容页放在左栏，会话开着文件时右栏是文件
         //     预览；文件占满时内容页缩成窄栏（头部与转录换成窄栏摘要）。
         //   新建会话提示页不显示图标条与工具窗，但编辑区在树里的位置不变——
-        //   ChatComposer 固定在 <main> 的最后一个 child 位置，跨分支保持同一 React 实例。
+        //   ChatComposer 固定在输入带那一列的同一个 child 位置，跨分支保持同一 React 实例。
         <ChatContextToolWindows
           sessionId={session?.id ?? 0}
           messages={messages}
@@ -1517,7 +1661,7 @@ function ChatPanel({
           conversation={conversation}
           agentName={session?.agentName}
           reviewFocusTarget={reviewFocusTarget}
-          hidden={Boolean(showNewSessionPrompt)}
+          hidden={isNewConversation}
         >
           <EditorSplit
             sessionId={session?.id ?? 0}
@@ -1535,16 +1679,14 @@ function ChatPanel({
               aria-label={fileFull ? t("editorSplit.rail.title") : undefined}
               className="content-sheet flex min-h-0 min-w-0 flex-1 flex-col"
             >
-              {fileFull ? null : (
+              {fileFull || isNewConversation ? null : (
                 <ChatPanelHeader
                   session={session}
-                  newSessionAgent={newSessionAgent}
-                  showNewSessionPrompt={Boolean(showNewSessionPrompt)}
                   title={headerTitle}
                   status={headerStatus}
-                  topline={headerToplineNode}
-                  agentName={headerAgentName}
-                  metaTail={headerMetaTail}
+                  topline={effectiveTopline}
+                  agentName={session?.agentName ?? ""}
+                  metaTail={session ? relativeTime(session.lastMessageAt) : ""}
                   backgroundTasks={backgroundTasks}
                   processes={sessionProcesses}
                   onOpenProcess={(_process, port) =>
@@ -1587,7 +1729,12 @@ function ChatPanel({
               )}
 
               {/* ── Body: chat ── 输入框宽度 = transcript 宽度,与对话流同列。 */}
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-1 flex-col",
+                  isNewConversation && "overflow-y-auto",
+                )}
+              >
                 {fileFull ? (
                   <LiveChatRailSummary
                     sessionId={sessionId}
@@ -1595,36 +1742,19 @@ function ChatPanel({
                     cwd={session?.cwd ?? ""}
                   />
                 ) : null}
-                {showNewSessionPrompt ? (
-                  <div className="flex flex-1 items-center justify-center">
-                    <div className="flex flex-col items-center gap-2 text-center">
-                      <div className="text-sm font-semibold">
-                        {newSessionProjectName
-                          ? t("chatPanel.newProjectSession.title", {
-                              agentName: newSessionAgent.name,
-                              projectName: newSessionProjectName,
-                            })
-                          : t("chatPanel.newSession.title", {
-                              name: newSessionAgent.name,
-                            })}
-                      </div>
-                      {newSessionAgent ? (
-                        <NewSessionDeviceHost
-                          agentId={newSessionAgent.id}
-                          agentName={newSessionAgent.name}
-                          projectId={newSessionContext?.projectId ?? 0}
-                          projectName={newSessionProjectName}
-                          engineProfileId={engineOverride}
-                          manualDevice={manualDevice}
-                          profiles={engineProfiles}
-                          onManualDevice={setManualDevice}
-                          onUseEngineProfile={setEngineOverride}
-                          onTarget={setNewSessionTarget}
-                          onPending={setNewSessionTargetPending}
-                        />
-                      ) : null}
-                    </div>
-                  </div>
+                {isNewConversation ? (
+                  // 上下 auto 外边距把标题与输入带整组居中；放不下时从顶部开始滚。下面还有
+                  // 内容时改为固定的上边距：那一块收起、展开、增减，输入框都不跟着动。
+                  <h1
+                    className={cn(
+                      "shrink-0 px-7 pt-10 pb-3 text-center text-2xl font-semibold",
+                      newConversationBelow === undefined
+                        ? "mt-auto"
+                        : "mt-[12vh]",
+                    )}
+                  >
+                    {t("chatPanel.newConversation.heading")}
+                  </h1>
                 ) : (
                   <section
                     ref={setTranscriptNode}
@@ -1738,6 +1868,7 @@ function ChatPanel({
                   className={cn(
                     "relative shrink-0",
                     fileFull ? "px-3 pt-2 pb-3" : "px-7 pt-2 pb-4",
+                    isNewConversation && "mb-auto pb-10",
                   )}
                 >
                   {showBandEdge ? (
@@ -1748,10 +1879,13 @@ function ChatPanel({
                     />
                   ) : null}
                   <div
+                    ref={composerColumnRef}
                     data-testid="chat-composer-column"
                     className={cn(
                       "flex flex-col gap-2",
-                      !fileFull && "ml-10 max-w-measure",
+                      isNewConversation
+                        ? "mx-auto w-full max-w-2xl"
+                        : !fileFull && "ml-10 max-w-measure",
                     )}
                   >
                     {notice ? (
@@ -1811,14 +1945,16 @@ function ChatPanel({
                       editing={activeEditing !== null}
                       editDraft={activeEditing?.text}
                       onCancelEdit={handleCancelEdit}
-                      // 新建会话场景下，ChatPanel 的 key 变化让 Composer 重新挂载 → 自动抓焦点，
-                      // 用户一进来就能直接打字。分叉成功打开的新 tab 同样要点名抓一次
-                      // （见 focusComposerOnMount）。除此之外续聊已有会话不抢焦点，避免打断侧栏
-                      // 切换的鼠标交互。
+                      // 新建对话页一打开就抓焦点，用户一进来就能直接打字。分叉成功打开的新
+                      // tab 同样要点名抓一次（见 focusComposerOnMount）。除此之外续聊已有
+                      // 会话不抢焦点，避免打断侧栏切换的鼠标交互。
                       autoFocusOnMount={
-                        !!newSessionAgent || focusComposerOnMount
+                        isNewConversation || focusComposerOnMount
                       }
-                      disabled={noDeviceCanRun || newSessionTargetSettling}
+                      sendBlocked={newConversationBlocked}
+                      onDraftChange={
+                        isNewConversation ? handleNewDraftChange : undefined
+                      }
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
                       leadingControls={
                         fileFull ? undefined : composerLeadingControls
@@ -1838,13 +1974,72 @@ function ChatPanel({
                       cwd={composerCwd}
                       localCommandHistoryScope={localCommandHistoryScope}
                       onCommandModeChange={handleLocalCommandModeChange}
-                      supportsImageInput={supportsImageInput}
+                      // 草稿里已有图片时不收走：换回收图片的 Agent 就能接着发。
+                      supportsImageInput={
+                        supportsImageInput ||
+                        (isNewConversation && draftHasImages)
+                      }
                       textOnlyModelName={textOnlyModelName}
                       onCommandSubmit={handleCommandSubmit}
                       onSlashRpc={handleSlashRpc}
                       promptSuggestion={visiblePromptSuggestion}
                       onDismissPromptSuggestion={handleDismissPromptSuggestion}
                     />
+                    {isNewConversation ? (
+                      <>
+                        {imagesUnsupported && caps ? (
+                          <p
+                            role="status"
+                            className="text-xs text-status-waiting-text"
+                          >
+                            {t("chatPanel.errors.imageUnsupported")}
+                          </p>
+                        ) : null}
+                        {/* 芯片按 Agent、项目、设备的次序画进输入框。 */}
+                        {onNewSessionSelect ? (
+                          <NewSessionPickers
+                            agentId={newSessionAgent?.id ?? 0}
+                            projectId={newSessionProjectId}
+                            chipSlot={chipSlot}
+                            disabled={sendInFlight}
+                            onSelect={onNewSessionSelect}
+                            onPicked={focusComposer}
+                          />
+                        ) : null}
+                        {newSessionAgent ? (
+                          <NewSessionDeviceHost
+                            chipSlot={chipSlot}
+                            agentId={newSessionAgent.id}
+                            agentName={newSessionAgent.name}
+                            projectId={newSessionProjectId}
+                            projectName={newSessionProjectName}
+                            engineProfileId={engineOverride}
+                            manualDevice={manualDevice}
+                            profiles={engineProfiles}
+                            onManualDevice={setManualDevice}
+                            onUseEngineProfile={setEngineOverride}
+                            onPicked={focusComposer}
+                            onTarget={setNewSessionTarget}
+                            onPending={setNewSessionTargetPending}
+                          />
+                        ) : null}
+                        {onNewSessionSelect ? (
+                          <NewSessionRecents
+                            agentId={newSessionAgent?.id ?? 0}
+                            projectId={newSessionProjectId}
+                            disabled={sendInFlight}
+                            onSelect={onNewSessionSelect}
+                            onPicked={focusComposer}
+                          />
+                        ) : null}
+                        {/* 收起时不卸载：卡片里写到一半的回复与在途的提交还在。 */}
+                        {newConversationBelow === undefined ? null : (
+                          <div hidden={hasNewDraft || sendInFlight}>
+                            {newConversationBelow}
+                          </div>
+                        )}
+                      </>
+                    ) : null}
                   </div>
                 </div>
               </div>

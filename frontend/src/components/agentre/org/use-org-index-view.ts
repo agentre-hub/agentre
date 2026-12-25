@@ -10,8 +10,7 @@ import type { OrgSelection } from "./types";
 //
 // 选中态的键与「缺配置」深链共用（@/lib/agent-setup-link 先写这个键再跳到 /org）。
 //
-// 「待配置」筛选也归这里：它由深链预选（路由 state 的 orgFilter），所以开关得在页面
-// 这一层而不是索引内部。它不落 localStorage —— 每次进来都从全部看起。
+// 「待配置」筛选也归这里。它不落 localStorage —— 每次进来都从全部看起。
 const KEY_SELECTED = ORG_SELECTED_STORAGE_KEY;
 
 function safeParse<T>(raw: string | null, fallback: T): T {

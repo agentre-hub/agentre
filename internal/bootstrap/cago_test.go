@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -550,6 +551,51 @@ func TestSQLiteDSNAppliesPragmas(t *testing.T) {
 	}
 	if autoVacuum != 2 {
 		t.Fatalf("auto_vacuum = %d, want 2 (INCREMENTAL) on a freshly created database", autoVacuum)
+	}
+}
+
+// Given 界面一次刷新并发发出几十条查询
+// When 一批接一批地来
+// Then 连接留着复用,不在每批之间关掉重开 —— 开一个连接要重读整个 schema,比这些查询本身贵
+// 上千倍。
+func TestConfigurePoolReusesConnectionsAcrossBursts(t *testing.T) {
+	gormDB, err := gorm.Open(sqlite.Open(sqliteDSN(filepath.Join(t.TempDir(), "x.db"))), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("gorm.Open() error = %v", err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() error = %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	configurePool(context.Background(), gormDB)
+
+	const burst = 40
+	for range 3 {
+		conns := make([]*sql.Conn, 0, burst)
+		for range burst {
+			conn, err := sqlDB.Conn(context.Background())
+			if err != nil {
+				t.Fatalf("Conn() error = %v", err)
+			}
+			conns = append(conns, conn)
+		}
+		for _, conn := range conns {
+			if err := conn.Close(); err != nil {
+				t.Fatalf("conn.Close() error = %v", err)
+			}
+		}
+	}
+
+	stats := sqlDB.Stats()
+	if stats.MaxIdleClosed != 0 || stats.OpenConnections != burst {
+		t.Fatalf("closed %d connections between bursts, %d left open; want 0 closed and %d reused",
+			stats.MaxIdleClosed, stats.OpenConnections, burst)
+	}
+	// 不设上限:事务里再取一个连接的代码会和等写锁的事务互相等。
+	if stats.MaxOpenConnections != 0 {
+		t.Fatalf("MaxOpenConnections = %d, want 0 (unlimited)", stats.MaxOpenConnections)
 	}
 }
 

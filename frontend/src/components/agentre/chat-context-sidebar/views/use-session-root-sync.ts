@@ -38,7 +38,9 @@ export function useSessionRootSync({ sessionId, cwd }: Params): void {
     return EventsOn(`chat:workroots:${sessionId}`, (payload: unknown) => {
       const roots = (payload as WorkRootsEvent | null)?.roots;
       if (!Array.isArray(roots)) return;
-      useSessionRootStore.getState().applyRoots(sessionId, cwd, roots);
+      useSessionRootStore
+        .getState()
+        .applyRoots(sessionId, cwd, roots, { pushed: true });
     });
   }, [sessionId, cwd]);
 

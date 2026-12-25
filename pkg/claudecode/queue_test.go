@@ -657,6 +657,16 @@ func TestQueue_CancelQueued(t *testing.T) {
 	})
 }
 
+// expire 让停止之后的等待到点;没有人在等就失败。
+func expire(t *testing.T, expired chan<- time.Time) {
+	t.Helper()
+	select {
+	case expired <- time.Time{}:
+	case <-time.After(queueTestWait):
+		t.Fatal("nothing was waiting for the unanswered turn")
+	}
+}
+
 func TestQueue_InterruptAll(t *testing.T) {
 	interrupt := func(c *queueCLI) (map[string]any, <-chan callResult[[]string]) {
 		done := async(func() ([]string, error) { return c.sess.InterruptAll(context.Background()) })
@@ -698,6 +708,39 @@ func TestQueue_InterruptAll(t *testing.T) {
 		require.NoError(t, r.err)
 		assert.Empty(t, r.value, "这个编号不是调用方给的")
 		assert.Empty(t, trace(t, ch))
+	})
+	t.Run("ends a turn the CLI neither cancelled nor ever answers", func(t *testing.T) {
+		c := newQueueCLI(t)
+		expired := make(chan time.Time)
+		c.sess.unansweredTurnExpired = func() <-chan time.Time { return expired }
+		ch := c.turn("go")
+		c.expect()
+		req, done := interrupt(c)
+		c.emit(controlReply(req, `{"still_queued":[],"cancelled":[]}`))
+		expire(t, expired)
+		r, _ := receive(c.t, done)
+		require.NoError(t, r.err)
+		assert.Empty(t, trace(t, ch), "CLI 是空闲的,不会再有 result 来收尾这一轮")
+
+		next := c.turn("again")
+		c.expect()
+		c.emit(initFrame, textFrame("ok"), resultFrame)
+		assert.Equal(t, []string{"init", "ok", "done"}, trace(t, next), "停掉的那一轮不能占着下一轮")
+	})
+	t.Run("leaves a turn the CLI has just started to its own result", func(t *testing.T) {
+		c := newQueueCLI(t)
+		expired := make(chan time.Time)
+		c.sess.unansweredTurnExpired = func() <-chan time.Time { return expired }
+		ch := c.turn("go")
+		c.expect()
+		req, done := interrupt(c)
+		c.emit(controlReply(req, `{"still_queued":[],"cancelled":[]}`), initFrame)
+		_, _ = receive(c.t, done)
+		first, _ := receive(t, ch)
+		require.Equal(t, EventInit, first.Kind)
+		expire(t, expired)
+		c.emit(textFrame("partial"), resultFrame)
+		assert.Equal(t, []string{"partial", "done"}, trace(t, ch))
 	})
 	t.Run("ends a waiting turn that was sent before the queue was ever used", func(t *testing.T) {
 		c := newQueueCLI(t)

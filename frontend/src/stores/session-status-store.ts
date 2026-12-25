@@ -62,6 +62,9 @@ export type SessionStatusValue = {
   // doneTick 每次 turn 结束（done/error/aborted/closed/steer_consumed）自增一次；
   // ChatPanel 订阅变化后调 reload，拿到后端写好的最终 blocks。
   doneTick: number;
+  // turnDoneTick 只数真正的一轮结束，不数后台 subagent 活动的收尾（它不算一轮，见
+  // chat-streams-store 的 finishStream）。useChatSession 据它判断手上的快照是否过期。
+  turnDoneTick: number;
   // lastDoneEvent 缓存最近一次结束事件，供 ChatPanel 做副作用（MarkRead/错误文案等）。
   lastDoneEvent: DoneEvent | null;
   // unsavedTurn 非空时，会话行是空闲的也显示成出错，直到新的一轮开始或结束、或用户关掉提示
@@ -84,8 +87,13 @@ type Actions = {
   // 等列表或详情拉回来时一并带上。
   setWork: (sessionId: number, work: SessionWork) => void;
   remove: (sessionId: number) => void;
-  // bumpDone 自增 doneTick 并记录最近事件；由 chat-streams-store 调用。
-  bumpDone: (sessionId: number, ev: DoneEvent) => void;
+  // bumpDone 自增 doneTick 并记录最近事件；由 chat-streams-store 调用。background 表示
+  // 收尾的是后台 subagent 活动，不是一轮：turnDoneTick 不动。
+  bumpDone: (
+    sessionId: number,
+    ev: DoneEvent,
+    opts?: { background?: boolean },
+  ) => void;
   // noteUnsavedTurn 记下一轮没能开跑、什么都没保存的失败。会话正在跑时不记；在等用户处理时
   // 只给提示、不盖掉等待。
   noteUnsavedTurn: (
@@ -155,6 +163,7 @@ function applyPatch(
     permissionMode: patch.permissionMode,
     ...work,
     doneTick: prev?.doneTick ?? 0,
+    turnDoneTick: prev?.turnDoneTick ?? 0,
     lastDoneEvent: prev?.lastDoneEvent ?? null,
     unsavedTurn,
   };
@@ -204,7 +213,7 @@ export const useSessionStatusStore = create<State & Actions>((set) => ({
       return { statuses };
     }),
 
-  bumpDone: (sessionId, ev) =>
+  bumpDone: (sessionId, ev, opts) =>
     set((state) => {
       const prev = state.statuses.get(sessionId);
       const next: SessionStatusValue = {
@@ -213,6 +222,7 @@ export const useSessionStatusStore = create<State & Actions>((set) => ({
         permissionMode: prev?.permissionMode,
         ...sessionWorkOf(prev ?? NO_WORK),
         doneTick: (prev?.doneTick ?? 0) + 1,
+        turnDoneTick: (prev?.turnDoneTick ?? 0) + (opts?.background ? 0 : 1),
         lastDoneEvent: ev,
         unsavedTurn: prev?.unsavedTurn ?? null,
       };
@@ -232,6 +242,7 @@ export const useSessionStatusStore = create<State & Actions>((set) => ({
         needsAttention: false,
         ...NO_WORK,
         doneTick: 0,
+        turnDoneTick: 0,
         lastDoneEvent: null,
         ...prev,
         agentStatus: shownStatus(savedStatus, true),

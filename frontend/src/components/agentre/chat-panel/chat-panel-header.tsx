@@ -27,16 +27,10 @@ import { useAgentIdentity } from "../use-agent-identity";
 
 import { WorkRootCapsule, WorkRootNotice } from "./work-root-capsule";
 
-import type { chat_svc } from "../../../../wailsjs/go/models";
 import { supportsCopyLaunchCommand } from "./launch-command";
-
-type ChatAgentItem = chat_svc.ChatAgentItem;
 
 type ChatPanelHeaderProps = {
   session: ChatSessionDetail | null;
-  newSessionAgent?: ChatAgentItem | null;
-  /** 新建未首发态(!sessionId && newSessionAgent)。头部四态之一。*/
-  showNewSessionPrompt: boolean;
   title: string;
   status: AgentStatus;
   topline: React.ReactNode;
@@ -68,8 +62,8 @@ type ChatPanelHeaderProps = {
 };
 
 /* ── Toolbar / Header ── */
-/* 四态同一副外壳：固定两行标题的高度 + 整块垂直居中，所以新建会话首发、
-   切 tab、标题长短都不改变它（决策 2/3）。
+/* 三态同一副外壳：固定两行标题的高度 + 整块垂直居中，所以切 tab、标题长短都不
+   改变它（决策 2/3）。
    单行 meta：breadcrumb · dot+agent · relativeTime · 工作根胶囊 · device；
    状态文案 (RUNNING/WAITING) 由裸 dot 与 agent 名的颜色携带（决策 1）。
    工作目录由工作根胶囊说（它的 title 是当前根的完整路径），不再挂在 DeviceTag 上。
@@ -77,8 +71,6 @@ type ChatPanelHeaderProps = {
    就有 tooltip 兜底），再项目/分支（标题与侧栏都还说得出它在哪）（决策 4）。 */
 function ChatPanelHeader({
   session,
-  newSessionAgent,
-  showNewSessionPrompt,
   title,
   status,
   topline,
@@ -106,8 +98,8 @@ function ChatPanelHeader({
 }: ChatPanelHeaderProps) {
   const { t } = useTranslation();
   // 会话 meta 只有名字与颜色；图标 key 与上传图片在 chat-agents-store 里
-  // （规格 2026-11-02 决策 17）。新建未首发态用即将使用的那个 Agent 的 id。
-  const identity = useAgentIdentity(session?.agentId ?? newSessionAgent?.id);
+  // （规格 2026-11-02 决策 17）。
+  const identity = useAgentIdentity(session?.agentId);
   // 工作根胶囊的外层：它下方的跟随 / 移除提示对齐到这里。
   const workRootRef = React.useRef<HTMLSpanElement>(null);
   const workRootCwd = session?.cwd ?? "";
@@ -190,9 +182,6 @@ function ChatPanelHeader({
   const identityColor =
     (identity?.color as AgentColor) ||
     (session?.agentColor as AgentColor) ||
-    (showNewSessionPrompt
-      ? (newSessionAgent?.avatarColor as AgentColor)
-      : undefined) ||
     "agent-1";
   if (agentName) {
     metaParts.push({

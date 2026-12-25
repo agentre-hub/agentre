@@ -13,12 +13,12 @@ import { getDesktopReviewPorts } from "./review-ports-desktop";
 const EMPTY_LIVE: LiveSessionsMap = {};
 
 /**
- * 订阅桌面端待我处理的审阅数量，供左侧导航栏圆点与提示文案使用。
+ * 订阅桌面端待我处理的审阅，供空白页的待处理卡片与左侧导航栏的数量使用。
  *
  * 与列表页「等你处理 · N」采用完全相同的口径：`needsMe(review, deriveWork(review, live))`，
  * 同时响应审阅数据变更（ports.subscribe）与关联会话实时状态变更（ports.subscribeLive）。
  */
-export function useReviewNeedsMe(): number {
+export function useReviewsNeedingMe(): ReviewSummary[] {
   const ports = React.useMemo(() => getDesktopReviewPorts(), []);
   const [rows, setRows] = React.useState<ReviewSummary[]>([]);
   const [live, setLive] = React.useState<LiveSessionsMap>(EMPTY_LIVE);
@@ -78,12 +78,13 @@ export function useReviewNeedsMe(): number {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ports, convKey]);
 
-  return React.useMemo(() => {
-    let total = 0;
-    for (const r of rows) {
-      const work = deriveWork(r, live);
-      if (needsMe(r, work)) total++;
-    }
-    return total;
-  }, [rows, live]);
+  return React.useMemo(
+    () => rows.filter((r) => needsMe(r, deriveWork(r, live))),
+    [rows, live],
+  );
+}
+
+/** 待我处理的审阅数量，供左侧导航栏圆点与提示文案使用。 */
+export function useReviewNeedsMe(): number {
+  return useReviewsNeedingMe().length;
 }

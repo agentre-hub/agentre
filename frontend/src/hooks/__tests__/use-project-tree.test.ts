@@ -209,3 +209,32 @@ describe("project tree refresh", () => {
     expect(result.current.tree[0]?.project?.name).toBe("newer");
   });
 });
+
+describe("useProjectTree · 首次就读取失败", () => {
+  it("Given the first read fails, When it is retried successfully, Then failed is reported and then cleared", async () => {
+    (ProjectListTree as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([]);
+    const { result } = renderHook(() => useProjectTree());
+    await waitFor(() => expect(result.current.failed).toBe(true));
+
+    act(() => result.current.invalidate());
+    await waitFor(() => expect(result.current.failed).toBe(false));
+    expect(result.current.tree).toEqual([]);
+  });
+
+  it("Given a tree is already shown, When a later refresh fails, Then the tree stays and it is not reported as failed", async () => {
+    (ProjectListTree as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([
+        { project: { id: 1, name: "Agentre" }, children: [] },
+      ])
+      .mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useProjectTree());
+    await waitFor(() => expect(result.current.tree).toHaveLength(1));
+    await act(async () => {
+      await reloadProjectTreeCache();
+    });
+    expect(result.current.failed).toBe(false);
+    expect(result.current.tree).toHaveLength(1);
+  });
+});

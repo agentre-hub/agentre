@@ -50,8 +50,16 @@ type State = {
   /**
    * 一份新的认领集合（首次取数、轮末重取或 `chat:workroots` 推送）。取数在集合之后
    * 可能接着 `removed: true` 的项：它们不是可用的根，只进「已移除」清单。
+   *
+   * `pushed`：这份集合来自后端推送，说的是「刚刚变了」。它抢在首次取数之前到时，
+   * 屏幕上显示的还是会话目录，因此按从主根切过来处理，照样提示。
    */
-  applyRoots: (sessionId: number, cwd: string, roots: WorkRoot[]) => void;
+  applyRoots: (
+    sessionId: number,
+    cwd: string,
+    roots: WorkRoot[],
+    opts?: { pushed?: boolean },
+  ) => void;
   /** 用户在下拉里手动选根：切过去并关闭跟随。 */
   select: (sessionId: number, path: string) => void;
   /** 开关「跟随 AI 切换」；打开时立即切到 AI 所在的根。 */
@@ -107,7 +115,7 @@ function nextNoticeId(): number {
 
 /**
  * 一份新集合落到会话状态上。规则（spec「跟随」「worktree 被移除」）：
- *   - 第一次拿到集合：跟随开着就落在 AI 所在的根，不提示；
+ *   - 第一次拿到集合：跟随开着就落在 AI 所在的根，不提示（推送除外，见 applyRoots）；
  *   - 当前根从集合里消失：回到主根，提示一次移除；
  *   - 跟随开着且 AI 所在的根不是当前根：切过去，提示「已跟随」并记下原根；
  *   - 消失的根与后端报告已移除的根进「已移除」清单，被认领回来时撤掉。
@@ -115,6 +123,7 @@ function nextNoticeId(): number {
 function reduceRoots(
   prev: SessionRootEntry,
   reported: WorkRoot[],
+  pushed: boolean,
 ): SessionRootEntry {
   const roots = reported.filter((r) => !r.removed);
   const paths = new Set(roots.map((r) => r.path));
@@ -138,12 +147,12 @@ function reduceRoots(
     rev: prev.rev + 1,
   };
 
-  if (!prev.loaded) {
+  if (!prev.loaded && !pushed) {
     if (prev.follow && ai) next.selected = ai.path;
     return next;
   }
 
-  const prevCurrent = currentRootOf(prev);
+  const prevCurrent = prev.loaded ? currentRootOf(prev) : primary;
   if (prevCurrent && !paths.has(prevCurrent.path) && !prevCurrent.isPrimary) {
     next.selected = null;
     next.notice = primary
@@ -183,7 +192,7 @@ export const useSessionRootStore = create<State>()((set) => {
               bySession: { ...state.bySession, [sessionId]: freshEntry(cwd) },
             },
       ),
-    applyRoots: (sessionId, cwd, roots) =>
+    applyRoots: (sessionId, cwd, roots, opts) =>
       set((state) => {
         const existing = state.bySession[sessionId];
         const prev =
@@ -191,7 +200,7 @@ export const useSessionRootStore = create<State>()((set) => {
         return {
           bySession: {
             ...state.bySession,
-            [sessionId]: reduceRoots(prev, roots),
+            [sessionId]: reduceRoots(prev, roots, opts?.pushed === true),
           },
         };
       }),

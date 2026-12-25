@@ -78,8 +78,7 @@ test.describe.serial("content shown by a UI plugin", () => {
 
     await page.getByTestId("nav-chat").click();
     await page.getByTestId("new-chat-button").click();
-    await page.getByTestId("new-agent-chat-item").click();
-    await page.locator('[data-testid^="agent-picker-item-"]').first().click();
+    await expect(page.getByRole("button", { name: /^Agent: / })).toBeVisible();
     // The first message names the conversation, so the markup itself stays out of its title.
     await send(page, FIRST_MESSAGE);
     await turnFinished(page);
