@@ -26,6 +26,7 @@
     "useDevice": "Use {{device}}",
     "needsConfig": "Still to fill in: {{items}}",
     "listSeparator": ", ",
+    "keyboardInApp": "Keyboard is in the app",
     "viewLog": "View log"
   }
 }

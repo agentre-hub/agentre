@@ -2,9 +2,24 @@ import * as React from "react";
 import { ExternalLink, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 
+import { useAppKeyboard } from "../apps/app-keyboard";
 import type { AppView } from "../apps/types";
 import { PageFrame, isHttpUrl } from "../embedded-page/page-frame";
 import { useUiTranslation } from "../i18n";
+import {
+  buildHostContextChangedNotification,
+  buildPanelVisibilityNotification,
+  isAllowedMessageSource,
+  parseFrameMessage,
+} from "../sandbox/protocol";
+import {
+  buildHostStyleVariables,
+  buildThemeStyle,
+  observeHostTheme,
+  readHostTheme,
+  type SandboxTheme,
+} from "../sandbox/theme";
+import { useContentVisible } from "../tool-window/keep-alive/frame-slots";
 import { extractErrorInfo, formatPluginErrorText } from "../plugins/error-text";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -62,10 +77,12 @@ export function AppFrame({
   reloadKey = 0,
   hidden = false,
 }: AppFrameProps) {
-  const { t } = useUiTranslation();
+  const { t, i18n } = useUiTranslation();
   const [retries, setRetries] = React.useState(0);
   const [state, setState] = React.useState<FrameState>({ kind: "opening" });
   const [arrived, setArrived] = React.useState(false);
+  /** 这个地址加载完几次；页面自己跳转、刷新也算。 */
+  const [loads, setLoads] = React.useState(0);
   // 界面里显示不出来。iframe 仍留着：迟到的到达会直接恢复。
   const [stalled, setStalled] = React.useState(false);
   const frameRef = React.useRef<HTMLIFrameElement>(null);
@@ -82,6 +99,7 @@ export function AppFrame({
     const { app, port, t } = latest.current;
     setState({ kind: "opening" });
     setArrived(false);
+    setLoads(0);
     setStalled(false);
     port.openApp(app).then(
       (result) => {
@@ -125,9 +143,50 @@ export function AppFrame({
 
   const reload = React.useCallback(() => setRetries((n) => n + 1), []);
 
+  const { areaRef, release, mark } = useAppKeyboard();
+  const contentVisible = useContentVisible();
+  const visible = contentVisible && !hidden && !stalled;
+  const url = state.kind === "page" ? state.url : null;
+  const origin = React.useMemo(
+    () => (url === null ? undefined : new URL(url).origin),
+    [url],
+  );
+  const locale = i18n.language;
+  // 到达之后才发：没到达时框里是浏览器自己的出错页，不是应用。
+  const listening = arrived ? loads : 0;
+  const post = React.useCallback(
+    (message: unknown) => {
+      if (origin === undefined) return;
+      frameRef.current?.contentWindow?.postMessage(message, origin);
+    },
+    [origin],
+  );
   React.useEffect(() => {
+    if (listening === 0) return;
+    const send = (theme: SandboxTheme) =>
+      post(
+        buildHostContextChangedNotification({
+          theme: theme.colorScheme,
+          locale,
+          variables: buildHostStyleVariables(theme),
+          agentreCss: buildThemeStyle(theme),
+        }),
+      );
+    send(readHostTheme());
+    return observeHostTheme(send);
+  }, [listening, locale, post]);
+  React.useEffect(() => {
+    if (listening > 0) post(buildPanelVisibilityNotification(visible));
+  }, [listening, visible, post]);
+
+  React.useEffect(() => {
+    if (origin === undefined) return;
     const onMessage = (event: MessageEvent<{ type?: unknown } | null>) => {
-      if (!event.source || event.source !== frameRef.current?.contentWindow) {
+      const page = frameRef.current?.contentWindow;
+      if (!isAllowedMessageSource(event, page, origin)) return;
+      // 应用能说的只有这两句，别的一概不理也不答。
+      if (parseFrameMessage(event.data)?.kind === "release-focus") {
+        release();
         return;
       }
       if (event.data?.type !== SESSION_REQUIRED_MESSAGE) return;
@@ -142,7 +201,7 @@ export function AppFrame({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [reload]);
+  }, [origin, release, reload]);
 
   const slow = useSlow(
     variant === "panel" &&
@@ -195,9 +254,12 @@ export function AppFrame({
 
   return (
     <div
+      ref={areaRef}
+      tabIndex={-1}
       style={{ display: hidden ? "none" : undefined }}
-      className="relative flex min-h-0 w-full flex-1 flex-col"
+      className="relative flex min-h-0 w-full flex-1 flex-col outline-none"
     >
+      {mark}
       {stalled ? cannotEmbed : null}
       {variant === "page" && !stalled ? (
         <div className="flex shrink-0 items-center justify-end gap-1 bg-chrome/40 px-3 py-1">
@@ -221,7 +283,10 @@ export function AppFrame({
         url={state.url}
         sandbox={PROGRAM_APP_IFRAME_SANDBOX}
         allow={allow}
-        onLoad={state.onArrived ? undefined : () => setArrived(true)}
+        onLoad={() => {
+          setLoads((n) => n + 1);
+          if (!state.onArrived) setArrived(true);
+        }}
         hidden={stalled}
       />
       {variant === "panel" && !arrived && !stalled ? (

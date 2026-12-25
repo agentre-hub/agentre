@@ -11,11 +11,17 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../i18n";
-import { SandboxFrame, type SandboxFrameHandle } from "./sandbox-frame";
+import {
+  SandboxFrame,
+  type SandboxFrameHandle,
+  type SandboxFrameProps,
+} from "./sandbox-frame";
 
 function dispatchFrom(source: unknown, data: unknown) {
   const event = new MessageEvent("message", {
     data,
+    // 没有 allow-same-origin 的隔离框，源固定是字符串 "null"。
+    origin: "null",
     source: source as MessageEventSource | null,
   });
   window.dispatchEvent(event);
@@ -540,5 +546,93 @@ describe("SandboxFrame", () => {
       expect(onOpenLink).toHaveBeenCalledWith("https://safe.example.com/docs");
     });
     expect(onOpenLink).toHaveBeenCalledTimes(1);
+  });
+
+  describe("as an app beside the conversation", () => {
+    function renderApp(props: Partial<SandboxFrameProps> = {}) {
+      const ui = (next: Partial<SandboxFrameProps> = {}) => (
+        <SandboxFrame
+          html="<p>app</p>"
+          title="Notes"
+          visible
+          {...props}
+          {...next}
+        />
+      );
+      const view = renderWithI18n(ui());
+      const iframe = view.container.querySelector("iframe")!;
+      const postMessage = vi.fn();
+      Object.defineProperty(iframe, "contentWindow", {
+        configurable: true,
+        value: { postMessage },
+      });
+      const received = () => postMessage.mock.calls.map(([m]) => m);
+      return {
+        iframe,
+        postMessage,
+        received,
+        update: (next: Partial<SandboxFrameProps>) =>
+          view.rerenderWithI18n(ui(next)),
+      };
+    }
+
+    it("Given a page, Then every load tells it theme, language and visibility, and nothing is sent before it can listen", () => {
+      const { iframe, received, postMessage, update } = renderApp();
+      update({ visible: false });
+      expect(received()).toEqual([]);
+
+      const everything = [
+        expect.objectContaining({
+          method: "ui/notifications/host-context-changed",
+          params: expect.objectContaining({ theme: "light", locale: "en" }),
+        }),
+        expect.objectContaining({
+          method: "panel/visibility",
+          params: { visible: false },
+        }),
+      ];
+      fireEvent.load(iframe);
+      expect(received()).toEqual(everything);
+      postMessage.mockClear();
+      fireEvent.load(iframe);
+      expect(received()).toEqual(everything);
+      postMessage.mockClear();
+      update({ visible: true });
+      expect(received()).toEqual([
+        expect.objectContaining({ params: { visible: true } }),
+      ]);
+    });
+
+    it("Given a page that is not an app panel, Then loading sends it nothing new", () => {
+      const { iframe, received } = renderApp({ visible: undefined });
+      fireEvent.load(iframe);
+      expect(received()).toEqual([]);
+    });
+
+    it("When the page gives the keyboard back, Then the host hears it only from this frame's own sealed origin", () => {
+      const onReleaseFocus = vi.fn();
+      const { iframe } = renderApp({ onReleaseFocus });
+      const data = { jsonrpc: "2.0", method: "panel/release-focus" };
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data,
+          origin: "http://evil.test",
+          source: iframe.contentWindow,
+        }),
+      );
+      dispatchFrom({}, data);
+      expect(onReleaseFocus).not.toHaveBeenCalled();
+      dispatchFrom(iframe.contentWindow, data);
+      expect(onReleaseFocus).toHaveBeenCalledOnce();
+    });
+
+    it("Given granted browser permissions, Then both layers pass them on; without any, neither has an allow", () => {
+      const { iframe } = renderApp({ allow: "fullscreen" });
+      expect(iframe).toHaveAttribute("allow", "fullscreen");
+      expect(iframe.getAttribute("srcdoc")).toContain('allow="fullscreen"');
+      const plain = renderApp().iframe;
+      expect(plain).not.toHaveAttribute("allow");
+      expect(plain.getAttribute("srcdoc")).not.toContain(" allow=");
+    });
   });
 });

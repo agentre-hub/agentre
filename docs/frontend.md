@@ -98,6 +98,28 @@ back out to the placeholder's neighbouring tabbable element.
 | Outline / Session info / Relations | `session-windows/` | `OutlineSource`, `SessionInfoView`, `RelationsPort` |
 | Terminal | `session-terminal/` | `SessionTerminalsPort` (tab lifecycle, `getTransport`, optional `roots` / `retry`) |
 | Web preview | `web-preview/` | `LocalPagesPort` (`list`, `resolve`; preflight probing is optional) |
+| App panels | `app-panels/` | `AppPanelsPort` (`openApp`, `openExternal`, `onChanged` and the read / control part of `AppsPort`; `market`, `hosting` and `openForwardingSettings` are optional) |
+
+**Messages between an app and Agentre.** Program apps (cross-origin iframe, `app-panels/app-frame.tsx`)
+and web apps (sealed frame, `sandbox/sandbox-frame.tsx`) use the same JSON-RPC 2.0 notifications,
+defined in `sandbox/protocol.ts`; the app author's side is the bundled `agentre-app` skill.
+
+| Direction | `method` | `params` | When |
+| --- | --- | --- | --- |
+| Agentre → app | `ui/notifications/host-context-changed` | `theme`, `locale`, `styles.variables`, `agentreCss` (allow-listed design tokens only) | After every page load; again when the theme or the language changes |
+| Agentre → app | `panel/visibility` | `visible` | After every page load; again on every change |
+| App → Agentre | `panel/release-focus` | none | Honoured only while keyboard focus is inside that app's own frame |
+
+- Content learns whether it can be seen from `useContentVisible()` (`tool-window/keep-alive/frame-slots.ts`):
+  false while its window is closed, another conversation is shown, another window is maximised over it,
+  the full-screen window on a phone is closed, or the page itself is in the background. A place that
+  hides content without unmounting it provides `ContentShownContext`.
+- Send to the exact origin of the address; accept only when both `event.source` is that iframe's window
+  and `event.origin` is the expected one. A web app's frame has an opaque origin, so messages to it can
+  only use `"*"` and messages from it carry the string `"null"`. A program app gets no answer to
+  anything else it sends.
+- The address of a program app works like a password: it must appear in the iframe's `src` and nowhere
+  else (no logs, storage or other attributes).
 
 When moving an existing `agentre-server` implementation here, use this order:
 

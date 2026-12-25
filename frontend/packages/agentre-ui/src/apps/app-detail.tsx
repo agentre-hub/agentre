@@ -50,6 +50,7 @@ import {
   type AppView,
   type AppsPort,
 } from "./types";
+import { ContentShownContext } from "../tool-window/keep-alive/frame-slots";
 import { WebAppPage } from "./web-app-page";
 
 export type AppDetailTab = "view" | "settings" | "output";
@@ -460,7 +461,9 @@ export function AppDetail({
                 data-slot="app-live-stage"
                 className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
               >
-                {renderApp(app)}
+                <ContentShownContext.Provider value={effectiveTab === "view"}>
+                  {renderApp(app)}
+                </ContentShownContext.Provider>
               </div>
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto">

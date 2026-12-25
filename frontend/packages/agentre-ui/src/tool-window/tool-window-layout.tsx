@@ -61,6 +61,7 @@ type Placed = {
   slot: SlotId;
   presentation: ToolWindowPresentation;
   autoHide: boolean;
+  covered: boolean;
 };
 
 /**
@@ -214,6 +215,7 @@ function Skeleton({
                   key={p.window.id}
                   window={p.window}
                   presentation="float"
+                  covered={p.covered}
                 />
               ))}
               {maximized === null ? null : (
@@ -276,9 +278,13 @@ function usePlacedWindows(
         slot,
         presentation,
         autoHide,
+        covered: false,
       });
     }
-    return out;
+    // 清单里没有的窗口记着最大化也不画，盖不住别的。
+    return out.some((p) => p.presentation === "maximized")
+      ? out.map((p) => ({ ...p, covered: p.presentation !== "maximized" }))
+      : out;
   }, [windows, shown, mode, maximized, placements]);
 }
 
@@ -359,6 +365,7 @@ function SplitArea({
             key={first.window.id}
             window={first.window}
             autoHide={first.autoHide}
+            covered={first.covered}
           />
         </div>
       ) : null}
@@ -374,6 +381,7 @@ function SplitArea({
             key={second.window.id}
             window={second.window}
             autoHide={second.autoHide}
+            covered={second.covered}
           />
         </div>
       ) : null}

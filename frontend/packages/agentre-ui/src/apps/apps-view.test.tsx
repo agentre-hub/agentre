@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { useContentVisible } from "../tool-window/keep-alive/frame-slots";
 import { AppsView } from "./apps-view";
 import { isShareExpired, type AppView } from "./types";
 import {
@@ -701,6 +702,27 @@ describe("AppsView", () => {
 
     expect(await screen.findByText(/not running/i)).toBeInTheDocument();
     expect(screen.queryByTestId("live-frame")).not.toBeInTheDocument();
+  });
+
+  it("Given a running app's page is behind another tab, Then the page knows it cannot be seen", async () => {
+    const Probe = () => (
+      <output>{useContentVisible() ? "seen" : "hidden"}</output>
+    );
+    render(
+      <AppsView
+        port={createMockAppsPort({
+          listApps: vi.fn(async () => [sampleRunningProgramApp]),
+        })}
+        selected={sampleRunningProgramApp.id}
+        onSelect={vi.fn()}
+        renderApp={() => <Probe />}
+      />,
+    );
+    expect(await screen.findByText("seen")).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(screen.getByText("hidden")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "App" }));
+    expect(screen.getByText("seen")).toBeVisible();
   });
 
   // Defect 2: Live app uses full width + remaining height; settings/output/not-running keep 920px

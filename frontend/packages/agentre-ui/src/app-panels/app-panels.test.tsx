@@ -171,7 +171,9 @@ function Conversation({
         </AppPanelAddButton>
       }
     >
-      <main />
+      <main>
+        <div contentEditable role="textbox" suppressContentEditableWarning />
+      </main>
     </ToolWindowLayout>
   );
 }
@@ -232,6 +234,24 @@ describe("adding and removing apps", () => {
     expect(
       await strip().findByRole("button", { name: "Remote desktop" }),
     ).toBeVisible();
+  });
+
+  it("Given an app whose default place is not the right top, When it is chosen, Then it opens there", async () => {
+    const u = user();
+    apps = [
+      {
+        ...NOTES,
+        panel: { defaultSlot: "rightBottom", follow: true, permissions: [] },
+      },
+    ];
+    render(page());
+    await u.click(strip().getByRole("button", { name: "Add app" }));
+    await u.click(await screen.findByRole("button", { name: /Notes/ }));
+    await waitFor(() => expect(win("Notes")).toHaveFocus());
+    expect(layout.getState().shown).toMatchObject({
+      rightTop: null,
+      rightBottom: "app:web:notes-1",
+    });
   });
 
   it("Given an app already added, When it is chosen again, Then it is marked, shown, and not added twice", async () => {
@@ -757,6 +777,212 @@ describe("what the page is allowed to do", () => {
     expect(
       frame("Remote desktop · Build box")!.getAttribute("sandbox"),
     ).not.toContain("top-navigation");
+  });
+});
+
+describe("messages between Agentre and an app", () => {
+  const ORIGIN = "http://build.test";
+  const RELEASE = { jsonrpc: "2.0", method: "panel/release-focus" };
+  const keyboardMark = () =>
+    within(win()).queryByText("Keyboard is in the app");
+
+  /** 换上假的页面窗口，记下发给它的消息。 */
+  function pageOf(el: HTMLIFrameElement) {
+    const postMessage = vi.fn();
+    Object.defineProperty(el, "contentWindow", {
+      configurable: true,
+      value: { postMessage },
+    });
+    return {
+      received: () => postMessage.mock.calls.map(([m]) => m),
+      targets: () => new Set(postMessage.mock.calls.map(([, to]) => to)),
+      clear: () => postMessage.mockClear(),
+    };
+  }
+  function say(el: HTMLIFrameElement, data: unknown, origin = ORIGIN) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data, origin, source: el.contentWindow }),
+      );
+    });
+  }
+  /** 焦点走进内嵌页面：父文档只收到窗口 blur。 */
+  function focusInto(el: HTMLIFrameElement) {
+    act(() => {
+      el.focus();
+      window.dispatchEvent(new Event("blur"));
+    });
+  }
+  const conversation = (device: AppPanelDevice, session: string) =>
+    page("project:1", device, session);
+  const visibility = (visible: boolean) =>
+    expect.objectContaining({
+      method: "panel/visibility",
+      params: { visible },
+    });
+
+  it("Given a program app, Then every load tells it theme, language and visibility, only to its own origin and only design tokens", async () => {
+    await renderPanel();
+    const el = frame("Remote desktop · Build box")!;
+    const app = pageOf(el);
+    fireEvent.load(el);
+    expect(app.received()).toEqual([
+      {
+        jsonrpc: "2.0",
+        method: "ui/notifications/host-context-changed",
+        params: {
+          theme: "light",
+          locale: "en",
+          styles: { variables: expect.any(Object) },
+          agentreCss: expect.stringContaining("color-scheme:light"),
+        },
+      },
+      visibility(true),
+    ]);
+    app.clear();
+    fireEvent.load(el);
+    expect(app.received()).toHaveLength(2);
+    expect(app.targets()).toEqual(new Set([ORIGIN]));
+  });
+
+  it("When the theme changes, Then the app hears it without reloading", async () => {
+    await renderPanel();
+    const el = frame("Remote desktop · Build box")!;
+    const app = pageOf(el);
+    fireEvent.load(el);
+    app.clear();
+    document.documentElement.classList.add("dark");
+    try {
+      await waitFor(() =>
+        expect(app.received()).toEqual([
+          expect.objectContaining({
+            params: expect.objectContaining({ theme: "dark" }),
+          }),
+        ]),
+      );
+      expect(frame("Remote desktop · Build box")).toBe(el);
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+  });
+
+  it("When its window closes, its conversation is left, or its device drops, Then it hears it cannot be seen, and hears again when it is back", async () => {
+    const view = await renderPanel();
+    const el = frame("Remote desktop · Build box")!;
+    const app = pageOf(el);
+    fireEvent.load(el);
+    const heard = () => {
+      const got = app.received();
+      app.clear();
+      return got;
+    };
+    heard();
+    act(() => layout.getState().hide(VNC_WINDOW));
+    expect(heard()).toEqual([visibility(false)]);
+    act(() => layout.getState().show(VNC_WINDOW));
+    expect(heard()).toEqual([visibility(true)]);
+    view.rerender(conversation(ON_MAC, "s2"));
+    await act(async () => {});
+    expect(heard()).toEqual([visibility(false)]);
+    view.rerender(conversation(ON_BUILD, "s3"));
+    await act(async () => {});
+    expect(heard()).toEqual([visibility(true)]);
+    await change({ devices: [MAC, { ...BUILD, online: false }] });
+    expect(heard()).toEqual([visibility(false)]);
+  });
+
+  it("Given a web app, Then it gets the same messages", async () => {
+    panels.add("project:1", { app: "web:notes-1" });
+    layout.getState().show("app:web:notes-1");
+    render(page());
+    await act(async () => {});
+    const el = frame("Notes")!;
+    const notes = pageOf(el);
+    fireEvent.load(el);
+    act(() => layout.getState().hide("app:web:notes-1"));
+    expect(notes.received()).toEqual([
+      expect.objectContaining({
+        method: "ui/notifications/host-context-changed",
+      }),
+      visibility(true),
+      visibility(false),
+    ]);
+  });
+
+  it("Given the keyboard is in the app, Then the title bar says so; When the app gives it back, Then the conversation's input has it", async () => {
+    await renderPanel();
+    const el = frame("Remote desktop · Build box")!;
+    pageOf(el);
+    expect(keyboardMark()).toBeNull();
+    focusInto(el);
+    await waitFor(() => expect(keyboardMark()).toBeVisible());
+    say(el, RELEASE);
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await waitFor(() => expect(keyboardMark()).toBeNull());
+  });
+
+  it("Given two apps side by side, When the keyboard goes straight from one page into the other, which fires no event here, Then the mark follows it", async () => {
+    panels.add("project:1", { app: "web:notes-1", slot: "rightBottom" });
+    await renderPanel();
+    act(() => layout.getState().show("app:web:notes-1"));
+    focusInto(frame("Remote desktop · Build box")!);
+    await waitFor(() => expect(keyboardMark()).toBeVisible());
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(frame("Notes"));
+    await waitFor(() => expect(keyboardMark()).toBeNull());
+    expect(
+      within(win("Notes")).getByText("Keyboard is in the app"),
+    ).toBeVisible();
+    vi.restoreAllMocks();
+  });
+
+  it("Given the keyboard is somewhere else, Then an app cannot move it", async () => {
+    await renderPanel();
+    const el = frame("Remote desktop · Build box")!;
+    pageOf(el);
+    const elsewhere = strip().getByRole("button", { name: "Add app" });
+    act(() => elsewhere.focus());
+    say(el, RELEASE);
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("Given a message from another origin, or one Agentre does not know, Then nothing happens and nothing is answered", async () => {
+    await renderPanel();
+    const el = frame("Remote desktop · Build box")!;
+    const app = pageOf(el);
+    focusInto(el);
+    say(el, RELEASE, "http://evil.test");
+    for (const method of ["ui/message", "tools/call", "ui/initialize", "x"]) {
+      say(el, { jsonrpc: "2.0", id: 1, method, params: { name: "x" } });
+    }
+    say(el, "panel/release-focus");
+    say(el, { type: "agentre:app-session-required" }, "http://evil.test");
+    await act(async () => {});
+    expect(el).toHaveFocus();
+    expect(app.received()).toEqual([]);
+    expect(port.openApp).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given a web app, Then only declared permissions reach it and it cannot navigate Agentre away", async () => {
+    apps = [
+      {
+        ...NOTES,
+        panel: {
+          defaultSlot: "rightTop",
+          follow: true,
+          permissions: ["fullscreen", "camera" as never],
+        },
+      },
+      { ...NOTES, id: "plain", name: "Plain" },
+    ];
+    panels.add("project:1", { app: "web:notes-1" });
+    panels.add("project:1", { app: "web:plain" });
+    layout.getState().show("app:web:notes-1");
+    render(page());
+    await act(async () => {});
+    expect(frame("Notes")).toHaveAttribute("allow", "fullscreen");
+    expect(frame("Notes")!.outerHTML).not.toContain("top-navigation");
+    act(() => layout.getState().show("app:web:plain"));
+    expect(frame("Plain")).not.toHaveAttribute("allow");
   });
 });
 

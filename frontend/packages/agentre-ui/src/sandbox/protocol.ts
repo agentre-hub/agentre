@@ -3,9 +3,11 @@
  *
  * 消息命名遵循 MCP Apps (2026-01-26)：
  * - 帧 → 宿主：`ui/initialize`、`ui/notifications/size-changed`、`ui/message`、
- *   `ui/open-link`、`tools/call`、`agentre/error`、`agentre/ready`；
+ *   `ui/open-link`、`tools/call`、`agentre/error`、`agentre/ready`、`panel/release-focus`；
  * - 宿主 → 帧：`ui/notifications/host-context-changed`、`ui/notifications/tool-input`、
- *   `ui/notifications/tool-result` 与 JSON-RPC 应答。
+ *   `ui/notifications/tool-result`、`panel/visibility` 与 JSON-RPC 应答。
+ *
+ * 程序应用（跨源 iframe）用其中的 `host-context-changed` 与两条 `panel/*`，格式相同。
  */
 
 import type { SandboxColorScheme } from "./theme";
@@ -22,6 +24,8 @@ export const MAX_SANDBOX_FRAME_HEIGHT = 12000;
 /** 界面插件发消息与接收状态的方法名：外层中继与内层桥接要认得，其余见 `surfaces/protocol`。 */
 export const SURFACE_SEND_METHOD = "surface/send";
 export const SURFACE_STATE_METHOD = "surface/state";
+
+const PANEL_RELEASE_FOCUS_METHOD = "panel/release-focus";
 
 export type SandboxRpcId = string | number;
 
@@ -66,6 +70,7 @@ export type ParsedFrameMessage =
       arguments: Record<string, unknown>;
     }
   | { kind: "error"; message: string; phase: SandboxErrorPhase }
+  | { kind: "release-focus" }
   | { kind: "unknown-method"; method: string; id?: SandboxRpcId }
   | { kind: "rejected"; method?: string; id?: SandboxRpcId; reason: string };
 
@@ -117,12 +122,26 @@ function extractMessageText(params: Record<string, unknown>): string | null {
   return null;
 }
 
-/** 校验 `MessageEvent.source` 严格等于当前隔离框自身的 `contentWindow`。 */
+/**
+ * 没有 allow-same-origin 的隔离框，源是不透明的：收到的消息上写作字符串 "null"。它也没有能写
+ * 进 targetOrigin 的值，发给它只能用 "*"——窗口是我们自己的 iframe，页面跳到别处仍是不透明源。
+ */
+export const OPAQUE_ORIGIN = "null";
+
+/**
+ * 校验 `MessageEvent.source` 严格等于当前框自身的 `contentWindow`；给了 origin 时还要求消息
+ * 正是从这个源发来的——框里的页面可能已经跳到别的站点。
+ */
 export function isAllowedMessageSource(
-  event: Pick<MessageEvent, "source">,
+  event: Pick<MessageEvent, "source"> & { origin?: string },
   frameWindow: Window | null | undefined,
+  origin?: string,
 ): boolean {
-  return Boolean(frameWindow) && event.source === frameWindow;
+  return (
+    Boolean(frameWindow) &&
+    event.source === frameWindow &&
+    (origin === undefined || event.origin === origin)
+  );
 }
 
 export function parseFrameMessage(data: unknown): ParsedFrameMessage | null {
@@ -259,6 +278,9 @@ export function parseFrameMessage(data: unknown): ParsedFrameMessage | null {
       return { kind: "error", message, phase };
     }
 
+    case PANEL_RELEASE_FOCUS_METHOD:
+      return { kind: "release-focus" };
+
     default:
       return { kind: "unknown-method", method, id };
   }
@@ -266,6 +288,8 @@ export function parseFrameMessage(data: unknown): ParsedFrameMessage | null {
 
 export interface HostContextChangedOptions {
   theme: SandboxColorScheme;
+  /** 界面语言（BCP 47）。 */
+  locale?: string;
   variables: Record<string, string>;
   /** 供纯网页应用同步 13 个 Agentre 令牌的 CSS 声明串，作为规格允许的扩展字段下发。 */
   agentreCss?: string;
@@ -273,6 +297,7 @@ export interface HostContextChangedOptions {
 
 export function buildHostContextChangedNotification({
   theme,
+  locale,
   variables,
   agentreCss,
 }: HostContextChangedOptions) {
@@ -281,9 +306,19 @@ export function buildHostContextChangedNotification({
     method: "ui/notifications/host-context-changed" as const,
     params: {
       theme,
+      ...(locale !== undefined ? { locale } : {}),
       styles: { variables },
       ...(agentreCss !== undefined ? { agentreCss } : {}),
     },
+  };
+}
+
+/** 告诉应用它此刻看不看得见；看不见时页面仍在运行。 */
+export function buildPanelVisibilityNotification(visible: boolean) {
+  return {
+    jsonrpc: "2.0" as const,
+    method: "panel/visibility" as const,
+    params: { visible },
   };
 }
 

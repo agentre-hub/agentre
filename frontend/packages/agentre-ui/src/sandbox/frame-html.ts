@@ -34,6 +34,8 @@ export interface BuildFrameHtmlOptions {
   lang?: string;
   /** 内层 iframe 的无障碍标题。 */
   title?: string;
+  /** 浏览器权限。策略逐层收紧，内层 iframe 也要写明才拿得到；缺省一项都不给。 */
+  allow?: string;
   /**
    * 界面插件档。与默认档的差别：带附带文件时放行 `blob:` 脚本；浏览器不提供点击判断时
    * 一律按没有点击处理；外层给每条消息标上可信的 `userActivated`；不注入 `window.ui`。
@@ -520,6 +522,8 @@ export function buildFrameHtml(
     ? ` style="color-scheme:${theme.colorScheme}"`
     : "";
 
+  const allow = options.allow ? ` allow="${escapeAttr(options.allow)}"` : "";
+
   const innerHtml = [
     "<!doctype html>",
     `<html lang="${escapeAttr(lang)}" style="${escapeAttr(themeStyle)}">`,
@@ -542,7 +546,7 @@ export function buildFrameHtml(
     "<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}iframe{display:block;width:100%;height:60px;border:0;background:transparent}</style>",
     "</head>",
     "<body>",
-    `<iframe id="agentre-sandbox-inner" title="${escapeAttr(title)}" sandbox="${SANDBOX_ATTRIBUTES}" referrerpolicy="no-referrer" srcdoc="${escapeAttr(innerHtml)}"></iframe>`,
+    `<iframe id="agentre-sandbox-inner" title="${escapeAttr(title)}" sandbox="${SANDBOX_ATTRIBUTES}"${allow} referrerpolicy="no-referrer" srcdoc="${escapeAttr(innerHtml)}"></iframe>`,
     `<script>${surface ? SURFACE_RELAY_SCRIPT : PAGE_RELAY_SCRIPT}</script>`,
     "</body>",
     "</html>",

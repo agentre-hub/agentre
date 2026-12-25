@@ -214,11 +214,15 @@ describe("EmbeddedAppFrame when the window cannot show the app", () => {
     return contentWindow;
   }
 
-  function sessionRequired(source: Window | null) {
+  function sessionRequired(
+    source: Window | null,
+    origin = "http://a.localhost:1",
+  ) {
     act(() => {
       window.dispatchEvent(
         new MessageEvent("message", {
           data: { type: "agentre:app-session-required" },
+          origin,
           source,
         }),
       );
@@ -315,7 +319,7 @@ describe("EmbeddedAppFrame when the window cannot show the app", () => {
     expect(next).toHaveAttribute("src", "http://b.localhost:1/");
     entryReached("o2");
 
-    sessionRequired(windowOf(next));
+    sessionRequired(windowOf(next), "http://b.localhost:1");
     expect(wailsMocks.OpenApp).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert")).toHaveTextContent(cannotEmbed);
   });

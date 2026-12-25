@@ -3,7 +3,7 @@ import * as React from "react";
 import { useUiTranslation } from "../../i18n";
 import { Button } from "../../ui/button";
 
-import { FrameSlotsContext } from "./frame-slots";
+import { ContentShownContext, FrameSlotsContext } from "./frame-slots";
 import {
   KeepAliveStore,
   type Claim,
@@ -90,7 +90,9 @@ function Item({ store, view }: { store: KeepAliveStore; view: KeepAliveView }) {
     >
       <Guard onReach={(el) => store.leave(id, el, "first")} />
       <FrameSlotsContext.Provider value={slots}>
-        {content}
+        <ContentShownContext.Provider value={visible}>
+          {content}
+        </ContentShownContext.Provider>
       </FrameSlotsContext.Provider>
       <Guard onReach={(el) => store.leave(id, el, "last")} />
     </div>

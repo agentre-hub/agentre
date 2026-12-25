@@ -108,6 +108,18 @@ export function AppPanelPicker({
     copies.some((c) => c.name.toLowerCase().includes(q)),
   );
 
+  // 等新窗口连同它的位置进了布局再打开：早一步，显示会记到别的槽位上。
+  const [picked, setPicked] = React.useState<string | null>(null);
+  const latestOnPick = React.useRef(onPick);
+  React.useLayoutEffect(() => {
+    latestOnPick.current = onPick;
+  });
+  React.useEffect(() => {
+    if (picked === null) return;
+    setPicked(null);
+    latestOnPick.current(picked);
+  }, [picked]);
+
   const pick = (key: string, copies: AppView[]) => {
     panels.add(scope, {
       app: key,
@@ -115,7 +127,7 @@ export function AppPanelPicker({
         resolveAppPanelTarget(copies, devices, sessionDevice),
       ),
     });
-    onPick(appPanelWindowId(key));
+    setPicked(appPanelWindowId(key));
   };
 
   const where = (copies: AppView[]) =>

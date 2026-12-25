@@ -7,6 +7,7 @@ import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuTrigger } from "../ui/dropdown-menu";
 
+import { watchEmbeddedFocus } from "./embedded-focus";
 import { FrameSlotsContext, type FrameSlots } from "./keep-alive/frame-slots";
 import { keepAliveHome } from "./keep-alive/keep-alive-store";
 import { useLayoutState, useToolWindowLayoutContext } from "./layout-context";
@@ -26,6 +27,8 @@ type Props = {
   presentation?: ToolWindowPresentation;
   /** 焦点移到编辑区或其它工具窗时会自动收起（只用于标注，收起由布局负责）。 */
   autoHide?: boolean;
+  /** 整个被最大化的另一个窗口盖住。 */
+  covered?: boolean;
   className?: string;
   style?: React.CSSProperties;
 };
@@ -80,6 +83,7 @@ function ToolWindowFrameImpl({
   window: w,
   presentation = "docked",
   autoHide = false,
+  covered = false,
   className,
   style,
 }: Props) {
@@ -136,7 +140,8 @@ function ToolWindowFrameImpl({
   // 一拍各按 activeElement 判定一次，每个工具窗据同一个 activeElement 判定，最多一个亮。
   // 应用整体失焦时 activeElement 不是 iframe，不改动 focusout 已经给出的结果。焦点从
   // 嵌入页面回到父文档时同样不发 focusout / focusin（点在不可聚焦处时连目标都没有），
-  // 只有窗口 focus：此时与随后一拍按 activeElement 判定。
+  // 只有窗口 focus：此时与随后一拍按 activeElement 判定。两个嵌入页面之间直接切换由
+  // watchEmbeddedFocus 看着。
   const [focused, setFocused] = React.useState(false);
   React.useLayoutEffect(() => {
     const el = ref.current;
@@ -165,7 +170,9 @@ function ToolWindowFrameImpl({
     document.addEventListener("focusout", onFocusOut);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("focus", onWindowFocus);
+    const stopWatching = watchEmbeddedFocus(syncEmbeddedFocus);
     return () => {
+      stopWatching();
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
       window.removeEventListener("blur", onWindowBlur);
@@ -177,8 +184,14 @@ function ToolWindowFrameImpl({
   const [contentHovered, setContentHovered] = React.useState(false);
   const [titleBar, setTitleBar] = React.useState<HTMLElement | null>(null);
   const slots = React.useMemo<FrameSlots>(
-    () => ({ titleBar, handleKey, setContentHovered }),
-    [titleBar, handleKey],
+    () => ({
+      titleBar,
+      handleKey,
+      setContentHovered,
+      releaseFocus: focusEditor,
+      covered,
+    }),
+    [titleBar, handleKey, focusEditor, covered],
   );
 
   const trackPointer = (

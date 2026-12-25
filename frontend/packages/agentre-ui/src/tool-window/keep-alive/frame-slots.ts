@@ -12,6 +12,30 @@ export type FrameSlots = {
   handleKey: (event: KeyboardEvent) => void;
   /** 常驻层里的内容不是外壳的后代，指针在它上面时由层告诉外壳。 */
   setContentHovered: (hovered: boolean) => void;
+  /** 把焦点还给对话的输入框。 */
+  releaseFocus: () => void;
+  /** 整个被最大化的另一个窗口盖住。内容照常留着，只是看不见。 */
+  covered: boolean;
 };
 
 export const FrameSlotsContext = React.createContext<FrameSlots | null>(null);
+
+/** 只藏起内容、不卸载它的地方，藏起时给 false。 */
+export const ContentShownContext = React.createContext(true);
+
+function subscribePageVisibility(listener: () => void) {
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
+}
+
+/** 内容此刻看不看得见：窗口收起、切到别的对话、被最大化的窗口盖住、浏览器标签页隐藏时都看不见。 */
+export function useContentVisible(): boolean {
+  const shown = React.useContext(ContentShownContext);
+  const covered = React.useContext(FrameSlotsContext)?.covered ?? false;
+  const pageVisible = React.useSyncExternalStore(
+    subscribePageVisibility,
+    () => document.visibilityState !== "hidden",
+    () => true,
+  );
+  return shown && !covered && pageVisible;
+}

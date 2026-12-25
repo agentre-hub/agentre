@@ -15,6 +15,8 @@ import {
   type ToolWindowLayoutStore,
 } from "../../index";
 
+import { FrameSlotsContext, useContentVisible } from "./frame-slots";
+
 const FIVE_MINUTES = 5 * 60 * 1000;
 
 const OUTLINE: ToolWindowDefinition = {
@@ -350,6 +352,25 @@ describe("a tool window and its kept-alive content behave as one", () => {
     expect(ring("Outline")).toBeNull();
   });
 
+  it("Given two kept-alive iframes, When focus goes straight from one into the other, which fires no event here, Then the ring follows it", () => {
+    vi.useFakeTimers();
+    const other: ToolWindowDefinition = {
+      ...OUTLINE,
+      content: <iframe title="desktop on linux" />,
+    };
+    act(() => store.getState().show("outline"));
+    render(layout([other, appWindow("mac")]));
+    const active = vi.spyOn(document, "activeElement", "get");
+    active.mockReturnValue(frame("mac"));
+    act(() => void window.dispatchEvent(new Event("blur")));
+    act(() => vi.advanceTimersByTime(10));
+    expect(ring("Remote desktop")).not.toBeNull();
+    active.mockReturnValue(frame("linux"));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(ring("Outline")).not.toBeNull();
+    expect(ring("Remote desktop")).toBeNull();
+  });
+
   it("Given focus stays in the content while its window is maximized, Then the new frame has the ring", () => {
     render(layout(windows()));
     act(() => screen.getByRole("button", { name: "first control" }).focus());
@@ -520,4 +541,65 @@ it("Given no layer around it, Then KeepAlive renders its content in place", () =
     </div>,
   );
   expect(screen.getByTestId("host")).toHaveTextContent("inline");
+});
+
+describe("what the content knows about itself", () => {
+  let mounts = 0;
+  let seen: boolean[] = [];
+  let releaseFocus: (() => void) | undefined;
+  function Probe() {
+    const visible = useContentVisible();
+    releaseFocus = React.useContext(FrameSlotsContext)?.releaseFocus;
+    React.useEffect(() => void mounts++, []);
+    React.useEffect(() => void seen.push(visible), [visible]);
+    return <button type="button">inside</button>;
+  }
+  const probe = () => appWindow("mac", { content: <Probe /> });
+  const latest = () => seen[seen.length - 1];
+
+  beforeEach(() => {
+    mounts = 0;
+    seen = [];
+  });
+
+  it("Given it is on screen, When it is hidden, covered by another maximized window, on another conversation's tab, or the page is in the background, Then it hears so each time without being mounted again", () => {
+    const view = render(layout([OUTLINE, probe()]));
+    expect(latest()).toBe(true);
+
+    act(() => store.getState().hide("app:vnc"));
+    expect(latest()).toBe(false);
+    act(() => store.getState().show("app:vnc"));
+    expect(latest()).toBe(true);
+
+    act(() => store.getState().show("outline"));
+    expect(latest()).toBe(true);
+    act(() => store.getState().toggleMaximize("outline"));
+    expect(latest()).toBe(false);
+    act(() => store.getState().toggleMaximize("outline"));
+    expect(latest()).toBe(true);
+    act(() => store.getState().toggleMaximize("app:vnc"));
+    expect(latest()).toBe(true);
+    act(() => store.getState().toggleMaximize("app:vnc"));
+
+    view.rerender(layout([OUTLINE, probe()], { active: false }));
+    expect(latest()).toBe(false);
+    view.rerender(layout([OUTLINE, probe()]));
+    expect(latest()).toBe(true);
+
+    const state = vi.spyOn(document, "visibilityState", "get");
+    state.mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(latest()).toBe(false);
+    state.mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(latest()).toBe(true);
+    expect(mounts).toBe(1);
+  });
+
+  it("When it gives the keyboard back, Then the conversation's input has it", () => {
+    render(layout([probe()]));
+    act(() => screen.getByRole("button", { name: "inside" }).focus());
+    act(() => releaseFocus?.());
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
 });

@@ -8,11 +8,13 @@ import {
   buildHostContextChangedNotification,
   buildJsonRpcError,
   buildJsonRpcResult,
+  buildPanelVisibilityNotification,
   buildResourceTeardownRequest,
   buildToolInputNotification,
   buildToolResultNotification,
   isAllowedMessageSource,
   MCP_APPS_PROTOCOL_VERSION,
+  OPAQUE_ORIGIN,
   parseFrameMessage,
   type SandboxErrorEvent,
   type SandboxRpcId,
@@ -57,6 +59,15 @@ export interface SandboxFrameProps {
   /** 初始/最小高度（像素），默认 120。 */
   minHeight?: number;
   className?: string;
+  /** 页面能用的浏览器权限（iframe 的 allow）；缺省一项都不给。 */
+  allow?: string;
+  /**
+   * 作为应用放在界面里时给出：此刻看不看得见。每次加载完把主题、语言和它发给页面，之后变了
+   * 再发。
+   */
+  visible?: boolean;
+  /** 页面把键盘交还给宿主。 */
+  onReleaseFocus?: () => void;
   onMessage?: (text: string) => void | Promise<void>;
   onOpenLink?: (url: string) => void | Promise<void>;
   onToolCall?: (
@@ -87,6 +98,9 @@ export const SandboxFrame = React.forwardRef<
     maxHeight,
     minHeight = DEFAULT_MIN_HEIGHT,
     className,
+    allow,
+    visible,
+    onReleaseFocus,
     onMessage,
     onOpenLink,
     onToolCall,
@@ -120,6 +134,7 @@ export const SandboxFrame = React.forwardRef<
     onHeightChange,
     onError,
     onReady,
+    onReleaseFocus,
     toolInput,
     toolResult,
     theme,
@@ -133,6 +148,7 @@ export const SandboxFrame = React.forwardRef<
     onHeightChange,
     onError,
     onReady,
+    onReleaseFocus,
     toolInput,
     toolResult,
     theme,
@@ -148,6 +164,7 @@ export const SandboxFrame = React.forwardRef<
   }, []);
 
   const postToFrame = React.useCallback((payload: unknown) => {
+    // 隔离框的源不透明，没有可写的 targetOrigin（见 OPAQUE_ORIGIN）。
     iframeRef.current?.contentWindow?.postMessage(payload, "*");
   }, []);
 
@@ -176,9 +193,10 @@ export const SandboxFrame = React.forwardRef<
       domains,
       lang: effectiveLang,
       title,
+      allow,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- domains 用序列化键 domainsKey 做值比较
-  }, [html, domainsKey, effectiveLang, title]);
+  }, [html, domainsKey, effectiveLang, title, allow]);
 
   // srcdoc 变化或卸载前：若视图已完成握手，先发送 ui/resource-teardown 通知其优雅清理。
   React.useEffect(() => {
@@ -206,6 +224,7 @@ export const SandboxFrame = React.forwardRef<
       postToFrame(
         buildHostContextChangedNotification({
           theme: nextTheme.colorScheme,
+          locale: callbacksRef.current.effectiveLang,
           variables: buildHostStyleVariables(nextTheme),
           agentreCss: buildThemeStyle(nextTheme),
         }),
@@ -230,6 +249,19 @@ export const SandboxFrame = React.forwardRef<
     if (theme !== undefined) return;
     return observeHostTheme(pushTheme);
   }, [theme, pushTheme]);
+
+  // 加载完页面才听得到；内容变了会重新加载，再发一遍。
+  const [loads, setLoads] = React.useState(0);
+  const isAppPanel = visible !== undefined;
+  React.useEffect(() => {
+    if (loads === 0 || !isAppPanel) return;
+    const { theme } = callbacksRef.current;
+    pushTheme(theme ? normalizeSandboxTheme(theme) : readHostTheme());
+  }, [loads, isAppPanel, pushTheme]);
+  React.useEffect(() => {
+    if (loads === 0 || visible === undefined) return;
+    postToFrame(buildPanelVisibilityNotification(visible));
+  }, [loads, visible, postToFrame]);
 
   // 初始化后若 toolInput / toolResult 更新，向页面推送最新通知。
   React.useEffect(() => {
@@ -265,7 +297,7 @@ export const SandboxFrame = React.forwardRef<
 
     const handleMessage = (event: MessageEvent) => {
       const frameWindow = iframeRef.current?.contentWindow;
-      if (!isAllowedMessageSource(event, frameWindow)) return;
+      if (!isAllowedMessageSource(event, frameWindow, OPAQUE_ORIGIN)) return;
 
       const parsed = parseFrameMessage(event.data);
       if (!parsed) return;
@@ -459,6 +491,10 @@ export const SandboxFrame = React.forwardRef<
           break;
         }
 
+        case "release-focus":
+          cb.onReleaseFocus?.();
+          break;
+
         case "error":
           cb.onError?.({ message: parsed.message, phase: parsed.phase });
           break;
@@ -536,6 +572,8 @@ export const SandboxFrame = React.forwardRef<
           ref={iframeRef}
           title={title}
           sandbox={SANDBOX_ATTRIBUTES}
+          allow={allow}
+          onLoad={() => setLoads((n) => n + 1)}
           referrerPolicy="no-referrer"
           srcDoc={built.outerHtml}
           onPointerDown={markUserInteraction}

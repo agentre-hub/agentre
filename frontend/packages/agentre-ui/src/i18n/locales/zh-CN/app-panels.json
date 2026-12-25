@@ -26,6 +26,7 @@
     "useDevice": "改用{{device}}",
     "needsConfig": "还没有填写：{{items}}",
     "listSeparator": "、",
+    "keyboardInApp": "键盘在应用中",
     "viewLog": "查看日志"
   }
 }

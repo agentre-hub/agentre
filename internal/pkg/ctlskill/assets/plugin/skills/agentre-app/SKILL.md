@@ -26,3 +26,29 @@ description: "Build a small program or web page that keeps running on the user's
      - `"panel": {"defaultSlot": "rightTop", "follow": true, "permissions": []}`：`defaultSlot` 是默认位置（`rightTop`、`rightBottom`、`bottomLeft`、`bottomRight`）；`follow` 为 `false` 时程序应用默认固定在一台设备上，不随会话换设备；`permissions` 只写页面真正用到的浏览器权限（`clipboard-read`、`clipboard-write`、`fullscreen`）。写了别的值，整份清单会被拒绝。
      - `"shareable": false`：应用不能分享。能操作这台设备或看到隐私内容的应用要写。
 2. 运行 `agrctl create app --dir <目录>` 登记。登记成功后告诉用户应用名。
+
+## 放在对话右侧时与 Agentre 往来
+
+两种应用用同一套消息，都不是必须的。监听要在页面脚本里直接注册，不要等异步加载之后；页面每次加载完 Agentre 就发下面两条，变了再发：
+
+- `ui/notifications/host-context-changed`：`theme`（`light` / `dark`）、`locale`（`zh-CN` / `en`）、`agentreCss`（配色变量，可直接用作根元素的样式）。网页应用的配色已自动应用，不用自己处理。
+- `panel/visibility`：`visible` 为 `false` 时用户看不见页面（窗口收起、切到别的对话、被最大化的窗口盖住、浏览器标签页隐藏）。页面仍在运行，5 分钟内回来不会重新加载：停下轮询、动画、画面请求，变回 `true` 时立即刷新一次。
+
+页面会接管键盘时（画布、终端、远程画面），约定一个组合键调用 `releaseFocus()`，把键盘还给对话的输入框。只有键盘正在这个页面里时才有效。
+
+```js
+addEventListener("message", (event) => {
+  if (event.source !== window.parent || event.data?.jsonrpc !== "2.0") return;
+  const { method, params } = event.data;
+  if (method === "ui/notifications/host-context-changed") {
+    document.documentElement.style.cssText = params.agentreCss;
+    document.documentElement.lang = params.locale;
+  } else if (method === "panel/visibility") {
+    params.visible ? start() : stop();
+  }
+});
+const releaseFocus = () =>
+  window.parent.postMessage({ jsonrpc: "2.0", method: "panel/release-focus" }, "*");
+```
+
+在浏览器里单独打开时收不到这些消息，页面要能照常使用。应用读不到对话，也不能改 Agentre 的界面；程序应用发别的消息会被忽略。

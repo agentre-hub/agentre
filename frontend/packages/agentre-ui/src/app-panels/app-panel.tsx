@@ -71,6 +71,7 @@ export function AppPanel(props: AppPanelProps) {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <WebAppPage
         app={copies[0]}
+        allow={frameAllow(copies[0])}
         openExternalUrl={panels.port.openExternalUrl}
       />
     </div>
