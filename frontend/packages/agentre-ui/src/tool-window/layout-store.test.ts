@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   createToolWindowLayoutStore,
+  selectIsToolWindowShown,
   selectRegionState,
   type ToolWindowLayoutStoreOptions,
 } from "./index";
@@ -204,6 +205,55 @@ describe("createToolWindowLayoutStore", () => {
       store.getState().restoreDefaults();
       store.getState().toggle(APP);
       expect(store.getState().shown.rightTop).toBe(APP);
+    });
+  });
+
+  describe("windows whose place the host keeps", () => {
+    const APP = "app:vnc";
+    const place = (
+      store: ReturnType<typeof open>,
+      slot: "rightTop" | "rightBottom" | "bottomLeft" | null,
+    ) => store.getState().setPlacements(slot === null ? {} : { [APP]: slot });
+    const shows = (store: ReturnType<typeof open>) =>
+      selectIsToolWindowShown(APP)(store.getState());
+
+    it("Given a place from the host, When the window is first opened, Then it opens there instead of the right top", () => {
+      const store = open();
+      store.getState().mountStrip([APP]);
+      place(store, "bottomLeft");
+      store.getState().toggle(APP);
+      expect(store.getState().shown).toMatchObject({
+        rightTop: "files",
+        bottomLeft: APP,
+      });
+      expect(open().getState().shown.bottomLeft).toBe(APP);
+    });
+
+    it("Given it is open at the right top, When the host's place changes and changes back, Then it is not shown at the other place, nothing there is closed, and it comes back", () => {
+      const store = open();
+      store.getState().mountStrip(["files", "info", "terminal", APP]);
+      place(store, "rightTop");
+      store.getState().show(APP);
+      store.getState().show("terminal");
+
+      place(store, "bottomLeft");
+      expect(shows(store)).toBe(false);
+      expect(store.getState().shown.bottomLeft).toBe("terminal");
+      expect(selectRegionState("right")(store.getState()).shown).toBe(false);
+      store.getState().toggleRegion("bottom");
+      store.getState().toggleRegion("bottom");
+
+      place(store, "rightTop");
+      expect(shows(store)).toBe(true);
+    });
+
+    it("Given the user moves it, Then it is there right away, before the host answers", () => {
+      const store = open();
+      place(store, "rightTop");
+      store.getState().show(APP);
+      store.getState().moveTo(APP, "bottomLeft");
+      expect(shows(store)).toBe(true);
+      expect(store.getState().shown.rightTop).toBeNull();
     });
   });
 });

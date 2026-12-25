@@ -95,11 +95,33 @@ test.describe.serial("program app using agent", () => {
     // 6. 切到应用的「设置」页签，确认该会话已登记在应用名下。
     await page.getByRole("tab", { name: "Settings" }).click();
     await expect(page.getByText("Sessions started by this app")).toBeVisible();
-    await expect(page.getByRole("button", { name: new RegExp(appPrompt) })).toBeVisible({
-      timeout: 15_000,
-    });
+    const startedSession = page.getByRole("button", { name: new RegExp(appPrompt) });
+    await expect(startedSession).toBeVisible({ timeout: 15_000 });
 
-    // 7. 停止应用，避免后续串行用例带着多余子进程运行。
+    // 7. 打开这条会话，把应用放到对话右侧：换成浮动、最大化都不重新加载；移除只是不显示。
+    await startedSession.click();
+    const strip = page.getByRole("toolbar", { name: "Tool windows" });
+    await strip.getByRole("button", { name: "Add app" }).click();
+    await page.getByRole("button", { name: new RegExp(APP_NAME) }).click();
+    const panelFrame = page.frameLocator(`iframe[title^="${APP_NAME} · "]`);
+    await expect(panelFrame.locator("#app-title")).toHaveText(APP_NAME, { timeout: 20_000 });
+    await panelFrame.locator("#agent-prompt").fill("still here");
+    const appIcon = strip.getByRole("button", { name: APP_NAME });
+    for (const [role, item] of [
+      ["menuitemradio", "Float"],
+      ["menuitem", "Maximize"],
+    ] as const) {
+      await appIcon.click({ button: "right" });
+      await page.getByRole(role, { name: item }).click();
+      await expect(panelFrame.locator("#agent-prompt")).toHaveValue("still here");
+    }
+    await appIcon.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Remove from side" }).click();
+    await expect(appIcon).toBeHidden();
+    await page.getByTestId("nav-apps").click();
+    await page.getByText(APP_NAME, { exact: true }).first().click();
+
+    // 8. 停止应用，避免后续串行用例带着多余子进程运行。
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Stop" }).click();
     await expect(page.getByText("Stopped", { exact: true }).first()).toBeVisible({

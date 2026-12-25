@@ -275,6 +275,7 @@ function ToolWindowFrameImpl({
             </span>
           ) : null}
         </h3>
+        {w.titleExtra}
         {/* 工具窗自己的标题栏内容（终端 / 网页预览的标签）经 ToolWindowTitleBarSlot 挂到这里。 */}
         <div
           ref={setTitleBar}
@@ -295,11 +296,14 @@ function ToolWindowFrameImpl({
           </DropdownMenuTrigger>
           <ToolWindowMenuContent
             id={w.id}
+            items={w.menuItems}
             align="end"
             onCloseAutoFocus={(e) => {
               // 菜单把自己所在的窗口关掉了：⋯ 按钮已不在，焦点回到图标条。换模式、移槽位
               // 只是挪到别处渲染，焦点由新的外壳接走。
-              if (selectIsToolWindowShown(w.id)(store.getState())) return;
+              const s = store.getState();
+              const listed = s.windowIds.includes(w.id);
+              if (listed && selectIsToolWindowShown(w.id)(s)) return;
               e.preventDefault();
               focusStripButton(w.id);
             }}

@@ -57,7 +57,9 @@ function LocationProbe() {
   return <div data-testid="location">{loc.pathname}</div>;
 }
 
-function renderAppsPage(initialPath = "/apps") {
+function renderAppsPage(
+  initialPath: string | { pathname: string; state: unknown } = "/apps",
+) {
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
       <LocationProbe />
@@ -353,6 +355,23 @@ describe("AppsPage", () => {
       "remote-only",
       "sha256:dev-remote",
       "embed",
+    );
+  });
+
+  it("Given a link that names a tab, When it opens an app, Then that tab is shown; an unknown name is ignored", async () => {
+    const link = (appTab: string) => ({
+      pathname: "/apps/prog-dash",
+      state: { appTab },
+    });
+    const view = renderAppsPage(link("settings"));
+    expect(
+      await screen.findByRole("tab", { name: "Settings" }),
+    ).toHaveAttribute("aria-selected", "true");
+    view.unmount();
+    renderAppsPage(link("nowhere"));
+    expect(await screen.findByRole("tab", { name: "App" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
   });
 });

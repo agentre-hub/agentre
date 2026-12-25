@@ -1409,7 +1409,7 @@ export type {
 export { AppsView } from "./apps/apps-view";
 export type { AppsViewProps } from "./apps/apps-view";
 export { AppDetail } from "./apps/app-detail";
-export type { AppDetailProps } from "./apps/app-detail";
+export type { AppDetailProps, AppDetailTab } from "./apps/app-detail";
 export { AgentAccessDialog } from "./apps/agent-access-dialog";
 export type { AgentAccessDialogProps } from "./apps/agent-access-dialog";
 export { ShareDialog } from "./apps/share-dialog";

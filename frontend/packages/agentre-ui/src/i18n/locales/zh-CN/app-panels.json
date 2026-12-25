@@ -1,1 +1,31 @@
-{}
+{
+  "appPanels": {
+    "add": "添加应用",
+    "added": "已添加",
+    "remove": "从右侧移除",
+    "webApp": "网页应用",
+    "deviceCount": "{{count}} 台设备",
+    "findInMarket": "去市场找应用",
+    "device": "所在设备：{{device}}",
+    "followSession": "跟随会话",
+    "reload": "重新加载",
+    "reloadPage": "重新加载界面",
+    "openInBrowser": "在浏览器中打开",
+    "opening": "正在打开应用界面…",
+    "connecting": "正在连接…",
+    "starting": "正在启动…",
+    "invalidAddress": "应用返回的地址无法打开，请检查应用配置后重试。",
+    "cannotEmbed": "这台电脑没法在窗口里显示这个应用。",
+    "crossSite": "转发域名与控制台不同站，没法在这里显示。",
+    "forwardingDisabled": "没有开启端口转发，暂时打不开应用。",
+    "forwardingDisabledAskAdmin": "没有开启端口转发，请联系管理员。",
+    "goToSettings": "去设置",
+    "offline": "{{device}} 离线",
+    "notInstalled": "{{device}} 上还没有安装{{app}}",
+    "notInMarket": "市场里没有{{app}}，没法装到 {{device}}。",
+    "useDevice": "改用{{device}}",
+    "needsConfig": "还没有填写：{{items}}",
+    "listSeparator": "、",
+    "viewLog": "查看日志"
+  }
+}

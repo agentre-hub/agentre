@@ -60,6 +60,8 @@ export interface AppsViewProps {
   onSelect: (appId: string | null) => void;
   /** 宿主提供的程序应用「界面」页签渲染器（桌面端内嵌 / 控制台新标签页打开）。 */
   renderApp?: (app: AppView) => React.ReactNode;
+  /** 从别处直接打开某个应用时先停在哪个页签；缺省为「界面」。 */
+  initialTab?: AppDetailTab;
   /** 外部数据变更时递增可触发后台静默刷新。 */
   refreshKey?: number;
   className?: string;
@@ -76,6 +78,7 @@ export function AppsView({
   selected,
   onSelect,
   renderApp,
+  initialTab,
   refreshKey = 0,
   className,
 }: AppsViewProps) {
@@ -289,7 +292,7 @@ export function AppsView({
             port={port}
             renderApp={renderApp}
             initialTab={
-              pendingTab?.appId === selectedApp.id ? pendingTab.tab : undefined
+              pendingTab?.appId === selectedApp.id ? pendingTab.tab : initialTab
             }
             refreshKey={refreshKey}
             onBack={() => {

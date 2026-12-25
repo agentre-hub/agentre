@@ -22,6 +22,8 @@ type Props = {
   windows: ToolWindowDefinition[];
   /** 这条图标条此刻看得见；看不见时不计入挂载数。 */
   active: boolean;
+  /** 上半部分末尾的按钮。 */
+  end?: React.ReactNode;
   /** 拖动图标时指向的目标槽位（另一组）；null = 没在拖或指着原组 / 图标条外。 */
   onDragTargetChange?: (slot: SlotId | null) => void;
 };
@@ -29,13 +31,16 @@ type Props = {
 /** 指针移动超过它才算开始拖，免得点一下手抖就成了拖动。 */
 const DRAG_THRESHOLD = 4;
 
+/** 手指按住图标这么久弹出菜单，与系统长按相当。 */
+const LONG_PRESS_MS = 500;
+
 type DragState = { id: string; from: SlotId; over: SlotId | null };
 
 type DragApi = {
   drag: DragState | null;
   /** 在图标上按下主键：可能是点击，也可能是拖动的开始。 */
   begin: (id: string, event: React.PointerEvent) => void;
-  /** 刚拖完松手：紧跟着的那次 click 不当作点击。 */
+  /** 刚拖完松手或长按弹出过菜单：紧跟着的那次 click 不当作点击。 */
   consumeClick: () => boolean;
 };
 
@@ -48,12 +53,17 @@ const DragContext = React.createContext<DragApi | null>(null);
  * 图标条不变）。同一组里的顺序固定（宿主自带的在前，其余按清单
  * 顺序），不随点击跳动。
  */
-function ToolWindowStripImpl({ windows, active, onDragTargetChange }: Props) {
+function ToolWindowStripImpl({
+  windows,
+  active,
+  end,
+  onDragTargetChange,
+}: Props) {
   const { t } = useUiTranslation();
-  const { store } = useToolWindowLayoutContext();
+  const { store, moveWindow } = useToolWindowLayoutContext();
+  const placements = useLayoutState((s) => s.placements);
   const slotOf = useLayoutState((s) => s.slotOf);
   const order = useLayoutState((s) => s.windowIds);
-  const moveTo = useLayoutState((s) => s.moveTo);
   const stripRef = React.useRef<HTMLDivElement>(null);
   const [drag, setDrag] = React.useState<DragState | null>(null);
   const suppressClickRef = React.useRef(false);
@@ -122,7 +132,7 @@ function ToolWindowStripImpl({ windows, active, onDragTargetChange }: Props) {
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 0);
-        if (target !== null) moveTo(id, target);
+        if (target !== null) moveWindow(id, target);
       };
       const onUp = (ev: PointerEvent) => finish(ev);
       const onCancel = () => finish(null);
@@ -130,7 +140,7 @@ function ToolWindowStripImpl({ windows, active, onDragTargetChange }: Props) {
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);
     },
-    [moveTo, store],
+    [moveWindow, store],
   );
 
   const consumeClick = React.useCallback(() => {
@@ -150,7 +160,7 @@ function ToolWindowStripImpl({ windows, active, onDragTargetChange }: Props) {
   };
   const ordered = [...windows].sort((a, b) => rank(a) - rank(b));
   const groupOf = (slot: SlotId) =>
-    ordered.filter((w) => slotOfWindow({ slotOf }, w.id) === slot);
+    ordered.filter((w) => slotOfWindow({ slotOf, placements }, w.id) === slot);
 
   // 拖动中四组都出现（空组也是落点）；平时只显示有图标的组。
   const groups = (slots: SlotId[]) =>
@@ -183,6 +193,7 @@ function ToolWindowStripImpl({ windows, active, onDragTargetChange }: Props) {
               <StripGroup slot={g.slot} label={g.label} items={g.items} />
             </React.Fragment>
           ))}
+          {end ? <div data-tool-window-strip-end="">{end}</div> : null}
           <div className="flex-1" />
           {bottom.map((g, i) => (
             <React.Fragment key={g.slot}>
@@ -249,9 +260,9 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
   const shown = useLayoutState(selectIsToolWindowShown(w.id));
   const toggle = useLayoutState((s) => s.toggle);
   const dragApi = React.useContext(DragContext);
-  const shortcut = useToolWindowLayoutContext().shortcuts?.toggleLabel(w.id);
+  const { shortcuts, focusStripButton } = useToolWindowLayoutContext();
+  const shortcut = shortcuts?.toggleLabel(w.id);
   const [menuOpen, setMenuOpen] = React.useState(false);
-  const buttonRef = React.useRef<HTMLButtonElement>(null);
   const buttonId = React.useId();
   const badgeId = React.useId();
   const Icon = w.icon;
@@ -270,13 +281,13 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
       .filter(Boolean)
       .join(" ") || undefined;
   const dragging = dragApi?.drag?.id === w.id;
+  const longPress = useLongPress(() => setMenuOpen(true));
 
   return (
     <div className="relative">
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
-            ref={buttonRef}
             id={buttonId}
             type="button"
             variant="ghost"
@@ -285,9 +296,12 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
             aria-pressed={shown}
             aria-describedby={describedBy}
             data-tool-window-button={w.id}
-            onPointerDown={(e) => dragApi?.begin(w.id, e)}
+            onPointerDown={(e) => {
+              longPress.start(e);
+              dragApi?.begin(w.id, e);
+            }}
             onClick={() => {
-              if (dragApi?.consumeClick()) return;
+              if (dragApi?.consumeClick() || longPress.consumeClick()) return;
               toggle(w.id);
             }}
             onContextMenu={(e) => {
@@ -356,6 +370,7 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
         </DropdownMenuTrigger>
         <ToolWindowMenuContent
           id={w.id}
+          items={w.menuItems}
           side="left"
           align="start"
           aria-labelledby={buttonId}
@@ -364,7 +379,7 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
             // 菜单项把焦点交给了工具窗时不抢回来；否则回到图标。
             const active = document.activeElement;
             if (active === null || active === document.body) {
-              buttonRef.current?.focus();
+              focusStripButton(w.id);
             }
           }}
         />
@@ -373,11 +388,56 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
   );
 }
 
+/** 手指按住不动就触发；移开、松手都取消。鼠标有右键，不参与。 */
+function useLongPress(onLongPress: () => void) {
+  const cancelRef = React.useRef<(() => void) | null>(null);
+  const firedRef = React.useRef(false);
+  React.useEffect(() => () => cancelRef.current?.(), []);
+
+  const start = (down: React.PointerEvent) => {
+    cancelRef.current?.();
+    firedRef.current = false;
+    if (down.pointerType === "mouse") return;
+    const { clientX, clientY } = down;
+    const onMove = (ev: PointerEvent) => {
+      if (
+        Math.hypot(ev.clientX - clientX, ev.clientY - clientY) >= DRAG_THRESHOLD
+      ) {
+        cancel();
+      }
+    };
+    const cancel = () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", cancel);
+      document.removeEventListener("pointercancel", cancel);
+      cancelRef.current = null;
+    };
+    const timer = setTimeout(() => {
+      cancel();
+      firedRef.current = true;
+      onLongPress();
+    }, LONG_PRESS_MS);
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", cancel);
+    document.addEventListener("pointercancel", cancel);
+    cancelRef.current = cancel;
+  };
+  const consumeClick = () => {
+    const fired = firedRef.current;
+    firedRef.current = false;
+    return fired;
+  };
+  return { start, consumeClick };
+}
+
 /** 工具栏内 ↑/↓ 在图标之间移动焦点（Home / End 到两端）。 */
 function handleStripKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+  // 弹层挂在 body 上，按键仍经 React 树冒上来；那里的方向键归弹层自己。
+  if (!event.currentTarget.contains(event.target as Node)) return;
   const buttons = Array.from(
     event.currentTarget.querySelectorAll<HTMLElement>(
-      "[data-tool-window-button]",
+      "[data-tool-window-button], [data-tool-window-strip-end] button",
     ),
   );
   if (buttons.length === 0) return;

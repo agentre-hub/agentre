@@ -5,6 +5,8 @@ import { useUiTranslation } from "../i18n";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 
+import { PageFrame, isHttpUrl } from "./page-frame";
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** 加载超过这么久才给出「在新标签页打开」，免得正常加载时按钮闪一下。 */
@@ -113,16 +115,12 @@ function Page({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <iframe
+      <PageFrame
         title={title}
-        src={url}
-        srcDoc={html}
-        sandbox={allowedSandbox(sandbox, html !== undefined)}
+        {...(html === undefined ? { url: url ?? "" } : { html })}
+        sandbox={sandbox}
         allow={allow}
         onLoad={() => setStatus("loaded")}
-        // 被嵌页面没设背景色时按浏览器默认画布色显示（系统色，不是主题 token）。
-        style={{ backgroundColor: "Canvas", colorScheme: "light" }}
-        className="min-h-0 w-full flex-1 border-0"
       />
       {waiting ? (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-3 px-4 py-6">
@@ -143,27 +141,4 @@ function Page({
       ) : null}
     </div>
   );
-}
-
-/**
- * 顶层导航永远不给：页面会把整个 Agentre 换掉。srcdoc 的源就是宿主自己的源，给了
- * allow-same-origin 页面就能读写 Agentre。
- */
-function allowedSandbox(sandbox: string, inline: boolean): string {
-  return sandbox
-    .split(/\s+/)
-    .filter(
-      (token) =>
-        !token.startsWith("allow-top-navigation") &&
-        !(inline && token === "allow-same-origin"),
-    )
-    .join(" ");
-}
-
-function isHttpUrl(raw: string): boolean {
-  try {
-    return ["http:", "https:"].includes(new URL(raw).protocol);
-  } catch {
-    return false;
-  }
 }

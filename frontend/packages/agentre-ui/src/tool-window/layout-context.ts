@@ -5,6 +5,7 @@ import {
   type ToolWindowLayoutState,
   type ToolWindowLayoutStore,
 } from "./layout-store";
+import type { SlotId } from "./layout-model";
 import type { ToolWindowShortcuts } from "./types";
 
 type ToolWindowLayoutContextValue = {
@@ -12,8 +13,12 @@ type ToolWindowLayoutContextValue = {
   shortcuts?: ToolWindowShortcuts;
   /** 把焦点还给编辑区里的输入框。 */
   focusEditor: () => void;
-  /** 窗口关掉后把焦点放回图标条上它的图标。 */
+  /** 窗口关掉后把焦点放回图标条上它的图标；图标也没了就放到图标条末尾。 */
   focusStripButton: (id: string) => void;
+  /** 用户把窗口挪到另一个槽位；位置由宿主记的同时告诉宿主。 */
+  moveWindow: (id: string, slot: SlotId) => void;
+  /** 恢复默认布局，包括宿主记着的位置。 */
+  restoreDefaults: () => void;
 };
 
 export const ToolWindowLayoutContext =

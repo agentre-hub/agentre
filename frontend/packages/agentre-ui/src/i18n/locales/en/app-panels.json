@@ -1,1 +1,31 @@
-{}
+{
+  "appPanels": {
+    "add": "Add app",
+    "added": "Added",
+    "remove": "Remove from side",
+    "webApp": "Web app",
+    "deviceCount": "{{count}} devices",
+    "findInMarket": "Find apps in the market",
+    "device": "Device: {{device}}",
+    "followSession": "Follow conversation",
+    "reload": "Reload",
+    "reloadPage": "Reload view",
+    "openInBrowser": "Open in browser",
+    "opening": "Opening app view…",
+    "connecting": "Connecting…",
+    "starting": "Starting…",
+    "invalidAddress": "The app returned an address that cannot be opened. Check the app configuration and try again.",
+    "cannotEmbed": "This computer can't show the app inside the window.",
+    "crossSite": "The forwarding domain is on another site, so the app can't be shown here.",
+    "forwardingDisabled": "Port forwarding is off, so apps can't be opened.",
+    "forwardingDisabledAskAdmin": "Port forwarding is off. Ask your administrator to turn it on.",
+    "goToSettings": "Go to settings",
+    "offline": "{{device}} is offline",
+    "notInstalled": "{{app}} isn't installed on {{device}}",
+    "notInMarket": "{{app}} isn't in the market, so it can't be installed on {{device}}.",
+    "useDevice": "Use {{device}}",
+    "needsConfig": "Still to fill in: {{items}}",
+    "listSeparator": ", ",
+    "viewLog": "View log"
+  }
+}

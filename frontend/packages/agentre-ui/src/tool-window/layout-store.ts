@@ -11,6 +11,7 @@ import {
   clamp,
   defaultLayoutParts,
   emptyRight,
+  isPlacedElsewhere,
   modeOfWindow,
   pickRight,
   sanitizeLayout,
@@ -41,6 +42,11 @@ export type ToolWindowLayoutState = Omit<
    */
   windowIds: readonly string[];
   /**
+   * 宿主给出位置的那些窗口此刻在哪个槽位（见 ToolWindowDefinition.placement）。不持久化。
+   * 换了位置的窗口在原槽位的显示记录留着：换回来时恢复原样，也不挤掉新槽位里开着的窗口。
+   */
+  placements: Readonly<Record<string, SlotId>>;
+  /**
    * 刚被图标条点开、等着拿焦点的工具窗。瞬时信号、不持久化：工具窗挂上后自己
    * 把焦点拿走并调用 clearFocusRequest。
    */
@@ -52,6 +58,7 @@ export type ToolWindowLayoutState = Omit<
   stripMounts: number;
   /** 图标条挂上时调用，登记它列出的窗口；返回卸下时调用的函数。 */
   mountStrip: (windowIds: readonly string[]) => () => void;
+  setPlacements: (placements: Readonly<Record<string, SlotId>>) => void;
   /** 被最大化的工具窗；瞬时、不持久化。 */
   maximized: string | null;
   /** 图标条点击：未显示 → 显示（替换同槽位的那个）并请求焦点；已显示 → 隐藏。 */
@@ -249,16 +256,18 @@ export function createToolWindowLayoutStore<
     ...new Set([...defaultIds, ...[...strips].flat()]),
   ];
 
-  /** 第一次出现的窗口把落脚的槽位记下来，读回时才认得它的其它记录。 */
+  /** 宿主默认清单之外的窗口把落脚的槽位记下来，读回时才认得它的其它记录。 */
   const place = (id: string) => {
-    if (!Object.hasOwn(state.slotOf, id)) {
-      set((s) => ({ slotOf: { ...s.slotOf, [id]: slotOfWindow(s, id) } }));
+    const slot = slotOfWindow(state, id);
+    if (state.slotOf[id] !== slot) {
+      set((s) => ({ slotOf: { ...s.slotOf, [id]: slot } }));
     }
   };
 
   const layout: ToolWindowLayoutState = {
     ...defaultLayoutParts(defaults),
     windowIds: defaultIds,
+    placements: {},
     focusRequest: null,
     focusSnapshot: null,
     maximized: null,
@@ -295,6 +304,8 @@ export function createToolWindowLayoutStore<
         }));
       };
     },
+    setPlacements: (placements) =>
+      set((s) => (sameSlots(s.placements, placements) ? s : { placements })),
     toggle: (id) => {
       place(id);
       set((s) => {
@@ -347,6 +358,9 @@ export function createToolWindowLayoutStore<
         if (s.shown[from] === id) shown[from] = null;
         return {
           slotOf: { ...s.slotOf, [id]: slot },
+          placements: Object.hasOwn(s.placements, id)
+            ? { ...s.placements, [id]: slot }
+            : s.placements,
           shown,
           parkedRight: moveInParked(s, id, from, slot),
           focusRequest: id,
@@ -462,6 +476,16 @@ function isShown(s: ToolWindowLayoutState, id: string): boolean {
   return s.shown[slotOfWindow(s, id)] === id;
 }
 
+function sameSlots(
+  a: Readonly<Record<string, SlotId>>,
+  b: Readonly<Record<string, SlotId>>,
+): boolean {
+  const ids = Object.keys(a);
+  return (
+    ids.length === Object.keys(b).length && ids.every((id) => a[id] === b[id])
+  );
+}
+
 /** 这个工具窗此刻是否显示。 */
 export function selectIsToolWindowShown(id: string) {
   return (s: ToolWindowLayoutState) => isShown(s, id);
@@ -474,7 +498,11 @@ function isAnyShown(
 ): boolean {
   return slots.some((slot) => {
     const id = s.shown[slot];
-    return id !== null && s.windowIds.includes(id);
+    return (
+      id !== null &&
+      s.windowIds.includes(id) &&
+      !isPlacedElsewhere(s.placements, id, slot)
+    );
   });
 }
 
@@ -488,6 +516,7 @@ function hideRegion(
   let { focusRequest, maximized } = s;
   for (const slot of slots) {
     const id = s.shown[slot];
+    if (id !== null && isPlacedElsewhere(s.placements, id, slot)) continue;
     regionMemory[slot] = id;
     if (id === null) continue;
     shown[slot] = null;

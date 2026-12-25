@@ -151,15 +151,26 @@ export type ToolWindowLayoutDefaults = {
   shown: Partial<SlotWindows>;
 };
 
-/** 宿主没给默认槽位的窗口（应用）第一次出现时的位置。 */
+/** 宿主没给位置的窗口第一次出现时放在这里。 */
 const FALLBACK_SLOT: SlotId = "rightTop";
 
-/** 窗口住在哪个槽位。 */
+/** 窗口住在哪个槽位；宿主给了位置的以宿主为准。 */
 export function slotOfWindow(
-  s: Pick<PersistedToolWindowLayout, "slotOf">,
+  s: Pick<PersistedToolWindowLayout, "slotOf"> & {
+    placements?: Readonly<Record<string, SlotId>>;
+  },
   id: string,
 ): SlotId {
-  return s.slotOf[id] ?? FALLBACK_SLOT;
+  return s.placements?.[id] ?? s.slotOf[id] ?? FALLBACK_SLOT;
+}
+
+/** 槽位里记着这个窗口，可宿主此刻把它放在别的槽位：记录留着，画面上没有它。 */
+export function isPlacedElsewhere(
+  placements: Readonly<Record<string, SlotId>>,
+  id: string,
+  slot: SlotId,
+): boolean {
+  return Object.hasOwn(placements, id) && placements[id] !== slot;
 }
 
 /** 窗口的视图模式。 */

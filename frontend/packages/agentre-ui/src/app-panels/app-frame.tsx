@@ -1,0 +1,280 @@
+import * as React from "react";
+import { ExternalLink, RotateCw } from "lucide-react";
+import { toast } from "sonner";
+
+import type { AppView } from "../apps/types";
+import { PageFrame, isHttpUrl } from "../embedded-page/page-frame";
+import { useUiTranslation } from "../i18n";
+import { extractErrorInfo, formatPluginErrorText } from "../plugins/error-text";
+import { Button } from "../ui/button";
+import { Skeleton } from "../ui/skeleton";
+
+import { PanelNotice, PanelProgress, useSlow } from "./panel-notice";
+import { AppAddressError, type AppFramePort } from "./ports";
+
+/** 与界面天然跨源：放行脚本、表单、弹窗与应用自己的源。 */
+export const PROGRAM_APP_IFRAME_SANDBOX =
+  "allow-scripts allow-forms allow-same-origin allow-popups";
+
+/** 这么久还没到达，就当作这台电脑在界面里打不开它。应用自己加载得慢不算。 */
+const ARRIVAL_TIMEOUT_MS = 10_000;
+
+// 与 internal/pkg/portforward 的 SessionRequiredMessage 同名：地址失效时，入口的 403 页面发给
+// 内嵌它的界面。
+const SESSION_REQUIRED_MESSAGE = "agentre:app-session-required";
+
+type FrameState =
+  | { kind: "opening" }
+  | {
+      kind: "page";
+      attempt: number;
+      url: string;
+      onArrived?: (listener: () => void) => () => void;
+    }
+  | { kind: "failed"; message: string }
+  | { kind: "cannotEmbed" };
+
+export type AppFrameProps = {
+  /** 正在运行的程序应用。 */
+  app: AppView;
+  port: AppFramePort;
+  /** 内嵌框的标题。 */
+  title: string;
+  /** page = 应用页：带重新加载与外部打开；panel = 右侧面板：说明进度，慢了给重试。 */
+  variant: "page" | "panel";
+  /** iframe 的 allow；缺省一项都不给。 */
+  allow?: string;
+  /** 变化就重新加载。 */
+  reloadKey?: number;
+  /** 只藏起来，页面与连接都留着。 */
+  hidden?: boolean;
+};
+
+/**
+ * 运行中的程序应用的页面。地址由宿主现取：重新加载、地址失效、交给外面打开都要另取。
+ */
+export function AppFrame({
+  app,
+  port,
+  title,
+  variant,
+  allow,
+  reloadKey = 0,
+  hidden = false,
+}: AppFrameProps) {
+  const { t } = useUiTranslation();
+  const [retries, setRetries] = React.useState(0);
+  const [state, setState] = React.useState<FrameState>({ kind: "opening" });
+  const [arrived, setArrived] = React.useState(false);
+  // 界面里显示不出来。iframe 仍留着：迟到的到达会直接恢复。
+  const [stalled, setStalled] = React.useState(false);
+  const frameRef = React.useRef<HTMLIFrameElement>(null);
+  const attemptRef = React.useRef(0);
+  const recoveredAtRef = React.useRef(0);
+  const latest = React.useRef({ app, port, t });
+  React.useLayoutEffect(() => {
+    latest.current = { app, port, t };
+  });
+
+  // 清单每次刷新都换一份 app 对象：只有换了应用才重新取地址。
+  React.useEffect(() => {
+    const attempt = ++attemptRef.current;
+    const { app, port, t } = latest.current;
+    setState({ kind: "opening" });
+    setArrived(false);
+    setStalled(false);
+    port.openApp(app).then(
+      (result) => {
+        if (attempt !== attemptRef.current) return;
+        if (result.kind === "cannot_embed") setState({ kind: "cannotEmbed" });
+        else if (!isHttpUrl(result.url)) {
+          setState({
+            kind: "failed",
+            message: errorText(new AppAddressError(), t),
+          });
+        } else {
+          setState({
+            kind: "page",
+            attempt,
+            url: result.url,
+            onArrived: result.onArrived,
+          });
+        }
+      },
+      (err: unknown) => {
+        if (attempt !== attemptRef.current) return;
+        setState({ kind: "failed", message: errorText(err, t) });
+      },
+    );
+  }, [app.id, app.deviceFingerprint, reloadKey, retries]);
+
+  const onArrived = state.kind === "page" ? state.onArrived : undefined;
+  React.useEffect(() => {
+    if (!onArrived) return;
+    const timer = setTimeout(() => setStalled(true), ARRIVAL_TIMEOUT_MS);
+    const off = onArrived(() => {
+      clearTimeout(timer);
+      setStalled(false);
+      setArrived(true);
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [onArrived]);
+
+  const reload = React.useCallback(() => setRetries((n) => n + 1), []);
+
+  React.useEffect(() => {
+    const onMessage = (event: MessageEvent<{ type?: unknown } | null>) => {
+      if (!event.source || event.source !== frameRef.current?.contentWindow) {
+        return;
+      }
+      if (event.data?.type !== SESSION_REQUIRED_MESSAGE) return;
+      const now = Date.now();
+      // 刚换过地址又失效：再换也没用，不要来回重载。
+      if (now - recoveredAtRef.current < ARRIVAL_TIMEOUT_MS) {
+        setStalled(true);
+        return;
+      }
+      recoveredAtRef.current = now;
+      reload();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [reload]);
+
+  const slow = useSlow(
+    variant === "panel" &&
+      !hidden &&
+      !stalled &&
+      !arrived &&
+      (state.kind === "opening" || state.kind === "page"),
+    `${reloadKey}|${retries}`,
+  );
+  const retryButton = (
+    <Button type="button" size="sm" variant="outline" onClick={reload}>
+      <RotateCw className="size-3.5" aria-hidden="true" />
+      {t("apps.actions.retry")}
+    </Button>
+  );
+  const cannotEmbed = (
+    <PanelNotice alert message={t("appPanels.cannotEmbed")}>
+      <OpenExternalButton app={app} port={port} />
+    </PanelNotice>
+  );
+
+  if (state.kind === "failed") {
+    return hidden ? null : (
+      <PanelNotice alert message={state.message}>
+        {retryButton}
+      </PanelNotice>
+    );
+  }
+  if (state.kind === "cannotEmbed") return hidden ? null : cannotEmbed;
+  if (state.kind === "opening") {
+    if (hidden) return null;
+    if (variant === "page") {
+      return (
+        <div
+          role="status"
+          aria-label={t("appPanels.opening")}
+          className="flex min-h-0 flex-1 flex-col gap-3 p-6"
+        >
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="min-h-60 flex-1 rounded-lg" />
+        </div>
+      );
+    }
+    return (
+      <PanelProgress message={t("appPanels.connecting")}>
+        {slow ? retryButton : null}
+      </PanelProgress>
+    );
+  }
+
+  return (
+    <div
+      style={{ display: hidden ? "none" : undefined }}
+      className="relative flex min-h-0 w-full flex-1 flex-col"
+    >
+      {stalled ? cannotEmbed : null}
+      {variant === "page" && !stalled ? (
+        <div className="flex shrink-0 items-center justify-end gap-1 bg-chrome/40 px-3 py-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-2xs text-muted-foreground hover:text-foreground"
+            onClick={reload}
+            aria-label={t("appPanels.reloadPage")}
+          >
+            <RotateCw className="size-3.5" aria-hidden="true" />
+          </Button>
+          <OpenExternalButton app={app} port={port} quiet />
+        </div>
+      ) : null}
+      <PageFrame
+        key={state.attempt}
+        ref={frameRef}
+        title={title}
+        url={state.url}
+        sandbox={PROGRAM_APP_IFRAME_SANDBOX}
+        allow={allow}
+        onLoad={state.onArrived ? undefined : () => setArrived(true)}
+        hidden={stalled}
+      />
+      {variant === "panel" && !arrived && !stalled ? (
+        <PanelProgress overlay message={t("appPanels.connecting")}>
+          {slow ? retryButton : null}
+        </PanelProgress>
+      ) : null}
+    </div>
+  );
+}
+
+export function OpenExternalButton({
+  app,
+  port,
+  quiet = false,
+}: {
+  app: AppView;
+  port: AppFramePort;
+  quiet?: boolean;
+}) {
+  const { t } = useUiTranslation();
+  const open = () => {
+    port.openExternal(app).catch((err: unknown) => {
+      toast.error(errorText(err, t));
+    });
+  };
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={quiet ? "ghost" : "default"}
+      className={
+        quiet
+          ? "h-7 gap-1 px-2 text-2xs text-muted-foreground hover:text-foreground"
+          : undefined
+      }
+      onClick={open}
+    >
+      <ExternalLink className="size-3.5" aria-hidden="true" />
+      {port.externalTarget === "browser"
+        ? t("appPanels.openInBrowser")
+        : t("embeddedPage.openExternal")}
+    </Button>
+  );
+}
+
+/** 出错的原因用我们自己的话说，不显示机器给的原文。 */
+export function errorText(
+  err: unknown,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  if (err instanceof AppAddressError) return t("appPanels.invalidAddress");
+  return formatPluginErrorText(extractErrorInfo(err).code ?? "app_failed", t, {
+    subject: "app",
+  });
+}

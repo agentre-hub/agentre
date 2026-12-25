@@ -37,10 +37,11 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
 }));
 
 import {
-  EmbeddedAppFrame,
   PROGRAM_APP_IFRAME_SANDBOX,
-} from "../embedded-app-frame";
-import type { AppView } from "@agentre-hub/agentre-ui";
+  type AppView,
+} from "@agentre-hub/agentre-ui";
+
+import { EmbeddedAppFrame } from "../embedded-app-frame";
 
 function makeApp(overrides: Partial<AppView> = {}): AppView {
   return {
@@ -333,5 +334,37 @@ describe("EmbeddedAppFrame when the window cannot show the app", () => {
     expect(toastError).toHaveBeenCalledTimes(1);
     expect(toastError.mock.calls[0][0]).not.toContain("raw detail");
     expect(screen.getByTitle("Notes App")).toBe(frame);
+  });
+
+  it("Given the browser did not arrive within 10 seconds, When Open is pressed again, Then it goes through 127.0.0.1", async () => {
+    wailsMocks.OpenApp.mockRejectedValueOnce(
+      new Error("agentre-app:app_cannot_embed nope"),
+    ).mockResolvedValue(opens("http://a.localhost:1/", "b1"));
+    const onOpenExternal = vi.fn();
+    render(
+      <EmbeddedAppFrame
+        app={makeApp({ id: "never-arrives" })}
+        onOpenExternal={onOpenExternal}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const press = () =>
+      act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: /浏览器|browser/i }),
+        );
+      });
+    await press();
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(onOpenExternal).toHaveBeenCalledTimes(1);
+    await press();
+    expect(wailsMocks.OpenApp.mock.calls.map((call) => call[2])).toEqual([
+      "embed",
+      "browser",
+      "browser_loopback",
+    ]);
+    expect(onOpenExternal).toHaveBeenCalledTimes(2);
   });
 });

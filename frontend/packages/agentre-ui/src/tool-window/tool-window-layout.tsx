@@ -16,6 +16,7 @@ import {
   MIN_EDITOR_WIDTH,
   RIGHT_WIDTH_LIMITS,
   SLOT_IDS,
+  isPlacedElsewhere,
   modeOfWindow,
   resolvePresentation,
   type SlotId,
@@ -49,6 +50,8 @@ export type ToolWindowLayoutProps = {
    */
   active?: boolean;
   shortcuts?: ToolWindowShortcuts;
+  /** 图标条上半部分末尾的按钮（添加应用）。 */
+  stripEnd?: React.ReactNode;
   /** 编辑区：对话内容页（以及暂时还在它右边的文件预览列）。 */
   children: React.ReactNode;
 };
@@ -85,6 +88,7 @@ function Skeleton({
   hidden = false,
   active = true,
   shortcuts,
+  stripEnd,
   children,
 }: ToolWindowLayoutProps) {
   const { t } = useUiTranslation();
@@ -103,6 +107,22 @@ function Skeleton({
     ),
   );
 
+  const windowsRef = React.useRef(windows);
+  // 画出来之前就换好：切到另一条对话时图标不在旧位置闪一下。
+  React.useLayoutEffect(() => {
+    windowsRef.current = windows;
+    if (!active || hidden) return;
+    store
+      .getState()
+      .setPlacements(
+        Object.fromEntries(
+          windows.flatMap((w) =>
+            w.placement ? [[w.id, w.placement.slot]] : [],
+          ),
+        ),
+      );
+  }, [store, windows, active, hidden]);
+
   const context = React.useMemo(
     () => ({
       store,
@@ -119,9 +139,22 @@ function Skeleton({
         const buttons = rootRef.current?.querySelectorAll<HTMLElement>(
           "[data-tool-window-button]",
         );
-        Array.from(buttons ?? [])
-          .find((b) => b.dataset.toolWindowButton === id)
-          ?.focus();
+        const button =
+          Array.from(buttons ?? []).find(
+            (b) => b.dataset.toolWindowButton === id,
+          ) ??
+          rootRef.current?.querySelector<HTMLElement>(
+            "[data-tool-window-strip-end] button",
+          );
+        button?.focus();
+      },
+      moveWindow: (id: string, slot: SlotId) => {
+        windowsRef.current.find((w) => w.id === id)?.placement?.onMove(slot);
+        store.getState().moveTo(id, slot);
+      },
+      restoreDefaults: () => {
+        store.getState().restoreDefaults();
+        for (const w of windowsRef.current) w.placement?.onMove(null);
       },
     }),
     [store, shortcuts],
@@ -201,6 +234,7 @@ function Skeleton({
             <ToolWindowStrip
               windows={windows}
               active={active}
+              end={stripEnd}
               onDragTargetChange={setDragTarget}
             />
           )}
@@ -221,12 +255,15 @@ function usePlacedWindows(
   const shown = useToolWindowLayoutStore(store, (s) => s.shown);
   const mode = useToolWindowLayoutStore(store, (s) => s.mode);
   const maximized = useToolWindowLayoutStore(store, (s) => s.maximized);
+  const placements = useToolWindowLayoutStore(store, (s) => s.placements);
   return React.useMemo(() => {
     const out: Placed[] = [];
     for (const slot of SLOT_IDS) {
       const id = shown[slot];
       const def = id === null ? undefined : windows.find((w) => w.id === id);
-      if (def === undefined) continue;
+      if (def === undefined || isPlacedElsewhere(placements, def.id, slot)) {
+        continue;
+      }
       const { floating, autoHide } = resolvePresentation(
         modeOfWindow({ mode }, def.id),
       );
@@ -242,7 +279,7 @@ function usePlacedWindows(
       });
     }
     return out;
-  }, [windows, shown, mode, maximized]);
+  }, [windows, shown, mode, maximized, placements]);
 }
 
 /** 图标条的宽度（tool-window-strip 的 w-[38px]，覆盖层的 right-[38px]）。 */

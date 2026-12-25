@@ -18,7 +18,10 @@ import {
 
 export { rightWidthCss } from "@agentre-hub/agentre-ui";
 
-type Props = Pick<ToolWindowLayoutProps, "windows" | "hidden" | "children">;
+type Props = Pick<
+  ToolWindowLayoutProps,
+  "windows" | "hidden" | "stripEnd" | "children"
+>;
 
 /** 共享的工具窗骨架接上桌面端的布局存储、快捷键与面板可见性。 */
 export function ToolWindowLayout(props: Props) {

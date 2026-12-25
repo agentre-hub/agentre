@@ -13,6 +13,7 @@ import {
 
 import { appDetailPath, appsPath } from "@/lib/app-routing";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
+import { readAppTab } from "./apps-page-link";
 import { createDesktopAppsPort } from "./apps-port-desktop";
 import { EmbeddedAppFrame } from "./embedded-app-frame";
 
@@ -215,6 +216,7 @@ export function AppsPage() {
         port={port}
         selected={resolvedSelectedId}
         onSelect={handleSelect}
+        initialTab={readAppTab(location.state)}
         renderApp={renderProgramApp}
         refreshKey={refreshKey}
       />

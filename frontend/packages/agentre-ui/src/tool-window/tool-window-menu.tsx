@@ -21,6 +21,7 @@ import {
 } from "./layout-model";
 import { selectIsToolWindowShown } from "./layout-store";
 import { SLOT_LABEL_KEYS } from "./slot-labels";
+import type { ToolWindowDefinition } from "./types";
 
 const MODE_LABEL_KEYS: Record<ToolWindowMode, string> = {
   pinned: "toolWindows.modes.pinned",
@@ -33,28 +34,27 @@ const isMode = (v: string): v is ToolWindowMode =>
 const isSlot = (v: string): v is SlotId =>
   (SLOT_IDS as readonly string[]).includes(v);
 
-type Props = { id: string } & Omit<
-  React.ComponentProps<typeof DropdownMenuContent>,
-  "children"
->;
+type Props = {
+  id: string;
+  items?: ToolWindowDefinition["menuItems"];
+} & Omit<React.ComponentProps<typeof DropdownMenuContent>, "children">;
 
 /**
  * 工具窗的 ⋯ 菜单（spec「⋯ 菜单」），图标右键弹出的也是这一份：视图模式与移到
  * （当前项打勾）、最大化、隐藏、恢复默认布局。
  */
-export function ToolWindowMenuContent({ id, ...contentProps }: Props) {
+export function ToolWindowMenuContent({ id, items, ...contentProps }: Props) {
   const { t } = useUiTranslation();
-  const { shortcuts } = useToolWindowLayoutContext();
+  const { shortcuts, moveWindow, restoreDefaults } =
+    useToolWindowLayoutContext();
   const mode = useLayoutState((s) => modeOfWindow(s, id));
   const slot = useLayoutState((s) => slotOfWindow(s, id));
   const shown = useLayoutState(selectIsToolWindowShown(id));
   const maximized = useLayoutState((s) => s.maximized === id);
   const setMode = useLayoutState((s) => s.setMode);
-  const moveTo = useLayoutState((s) => s.moveTo);
   const hide = useLayoutState((s) => s.hide);
   const toggleMaximize = useLayoutState((s) => s.toggleMaximize);
   const requestFocus = useLayoutState((s) => s.requestFocus);
-  const restoreDefaults = useLayoutState((s) => s.restoreDefaults);
 
   return (
     <DropdownMenuContent className="min-w-52" {...contentProps}>
@@ -83,7 +83,7 @@ export function ToolWindowMenuContent({ id, ...contentProps }: Props) {
       <DropdownMenuRadioGroup
         value={slot}
         onValueChange={(v) => {
-          if (isSlot(v)) moveTo(id, v);
+          if (isSlot(v)) moveWindow(id, v);
         }}
       >
         {SLOT_IDS.map((s) => (
@@ -107,6 +107,16 @@ export function ToolWindowMenuContent({ id, ...contentProps }: Props) {
       <DropdownMenuItem onSelect={restoreDefaults}>
         {t("toolWindows.menu.restoreDefaults")}
       </DropdownMenuItem>
+      {items && items.length > 0 ? (
+        <>
+          <DropdownMenuSeparator />
+          {items.map((item) => (
+            <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+              {item.label}
+            </DropdownMenuItem>
+          ))}
+        </>
+      ) : null}
     </DropdownMenuContent>
   );
 }

@@ -29,6 +29,7 @@ import {
 
 import type { chat_svc } from "../../../../wailsjs/go/models";
 
+import { useDesktopAppWindows } from "../app-panels/desktop-app-windows";
 import { ToolWindowLayout } from "../tool-windows/tool-window-layout";
 import type { SessionInfoData } from "../tool-windows/session-info-tool-window";
 import { sessionUsage } from "../tool-windows/session-usage";
@@ -378,9 +379,20 @@ function ChatContextToolWindowsImpl({
     ],
   );
 
+  // 应用排在自带的窗口之后。
+  const apps = useDesktopAppWindows(sessionInfoInput?.session);
+  const allWindows = React.useMemo(
+    () => [...windows, ...apps.windows],
+    [windows, apps.windows],
+  );
+
   return (
     <ChatContextDataContext.Provider value={data}>
-      <ToolWindowLayout windows={windows} hidden={hidden}>
+      <ToolWindowLayout
+        windows={allWindows}
+        hidden={hidden}
+        stripEnd={apps.addButton}
+      >
         {children}
       </ToolWindowLayout>
     </ChatContextDataContext.Provider>

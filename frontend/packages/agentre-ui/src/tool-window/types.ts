@@ -1,5 +1,7 @@
 import type * as React from "react";
 
+import type { SlotId } from "./layout-model";
+
 /** 图标：lucide 与 Iconify 包装都满足。 */
 export type ToolWindowIcon = React.ComponentType<{
   className?: string;
@@ -33,6 +35,18 @@ export type ToolWindowDefinition = {
    * 窗口就一直留着。内容只读得到常驻层以上的 context（见 KeepAliveProvider）。
    */
   keepAlive?: { key: string; idleMs?: number };
+  /**
+   * 位置由宿主记（应用按项目记）时给出：窗口此刻在哪个槽位，以及用户挪动后告诉宿主；
+   * null = 恢复默认。缺省 = 位置随布局全局记一份。
+   */
+  placement?: {
+    slot: SlotId;
+    onMove: (slot: SlotId | null) => void;
+  };
+  /** 标题栏里跟在名称后面的内容。它不属于 keepAlive 的那份内容，换了 key 也留在原处。 */
+  titleExtra?: React.ReactNode;
+  /** 这个窗口自己的菜单项，排在通用的几项之后。 */
+  menuItems?: readonly { label: string; onSelect: () => void }[];
   /** 工具窗的内容；标题栏由外壳画，内容超出可视高度时在外壳内滚动。 */
   content: React.ReactNode;
 };

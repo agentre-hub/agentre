@@ -14,7 +14,6 @@ import {
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { SandboxFrame } from "../sandbox/sandbox-frame";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -51,6 +50,7 @@ import {
   type AppView,
   type AppsPort,
 } from "./types";
+import { WebAppPage } from "./web-app-page";
 
 export type AppDetailTab = "view" | "settings" | "output";
 
@@ -443,12 +443,8 @@ export function AppDetail({
                 data-slot="app-live-stage"
                 className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-4 pb-4 sm:px-6"
               >
-                {/* 隔离框按内容高度自报高度、自身不滚动：短页面撑满，长页面由外层滚动。 */}
-                <SandboxFrame
-                  html={app.html ?? ""}
-                  title={app.name}
-                  minHeight={240}
-                  className="flex w-full flex-[1_0_auto] flex-col [&>iframe]:flex-[1_0_auto]"
+                <WebAppPage
+                  app={app}
                   onMessage={(text) =>
                     port.fillComposerFromApp?.({
                       appId: app.id,
@@ -456,13 +452,7 @@ export function AppDetail({
                       text,
                     })
                   }
-                  onOpenLink={(url) => {
-                    if (port.openExternalUrl) {
-                      port.openExternalUrl(url);
-                    } else {
-                      window.open(url, "_blank", "noopener,noreferrer");
-                    }
-                  }}
+                  openExternalUrl={port.openExternalUrl}
                 />
               </div>
             ) : status === "running" && renderApp ? (

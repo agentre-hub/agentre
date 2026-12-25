@@ -1,11 +1,20 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Info, ListTree, Monitor } from "lucide-react";
-import { beforeEach, describe, expect, it } from "vitest";
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ToolWindowLayout,
   createToolWindowLayoutStore,
+  type SlotId,
   type ToolWindowDefinition,
   type ToolWindowLayoutProps,
   type ToolWindowLayoutStore,
@@ -153,5 +162,178 @@ describe("ToolWindowLayout", () => {
     expect(store.getState().stripMounts).toBe(1);
     view.unmount();
     expect(store.getState().stripMounts).toBe(0);
+  });
+
+  describe("a window whose place the host keeps", () => {
+    const onMove = vi.fn();
+    const placed = (slot: SlotId): ToolWindowDefinition => ({
+      ...DESKTOP,
+      placement: { slot, onMove },
+    });
+    const group = (name: string) => screen.queryByRole("group", { name });
+    const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+      act(() =>
+        within(region("Remote desktop")!)
+          .getByRole("button", { name: "Remote desktop options" })
+          .focus(),
+      );
+      await user.keyboard("{Enter}");
+    };
+
+    beforeEach(() => onMove.mockClear());
+
+    it("Given two conversations keep it in different places, When switching between them, Then its icon follows", () => {
+      const view = render(layout({ windows: [OUTLINE, placed("bottomLeft")] }));
+      expect(group("Bottom left")).toContainElement(
+        stripButton("Remote desktop"),
+      );
+      view.rerender(layout({ windows: [OUTLINE, placed("rightBottom")] }));
+      expect(group("Bottom left")).toBeNull();
+      expect(group("Right bottom")).toContainElement(
+        stripButton("Remote desktop"),
+      );
+    });
+
+    it("Given a skeleton that is not on screen, Then it does not move the window", () => {
+      render(layout({ windows: [placed("bottomLeft")], active: false }));
+      expect(store.getState().placements).toEqual({});
+    });
+
+    it("When it is moved with the keyboard, Then the host is told and the window is at the new place", async () => {
+      const user = userEvent.setup();
+      const view = render(
+        layout({ windows: [OUTLINE, placed("rightBottom")] }),
+      );
+      act(() => store.getState().toggle("app:vnc"));
+      await openMenu(user);
+      await user.click(
+        screen.getByRole("menuitemradio", { name: "Bottom left" }),
+      );
+      expect(onMove).toHaveBeenCalledExactlyOnceWith("bottomLeft");
+      view.rerender(layout({ windows: [OUTLINE, placed("bottomLeft")] }));
+      expect(
+        screen.getByRole("complementary", { name: "Bottom tool windows" }),
+      ).toHaveTextContent("remote screen");
+    });
+
+    it("When the default layout is restored, Then the host is told to forget where it was moved", async () => {
+      const user = userEvent.setup();
+      render(layout({ windows: [OUTLINE, placed("rightBottom")] }));
+      act(() => store.getState().toggle("app:vnc"));
+      await openMenu(user);
+      await user.click(
+        screen.getByRole("menuitem", { name: "Restore default layout" }),
+      );
+      expect(onMove).toHaveBeenCalledExactlyOnceWith(null);
+    });
+  });
+
+  it("Given a window with a title extra, Then it is next to the title and outside the kept-alive content", () => {
+    render(
+      layout({
+        windows: [
+          {
+            ...OUTLINE,
+            titleExtra: <button type="button">build-1</button>,
+            keepAlive: { key: "outline" },
+          },
+        ],
+      }),
+    );
+    const extra = within(region("Outline")!).getByRole("button", {
+      name: "build-1",
+    });
+    expect(extra.closest("[data-tool-window-title-bar]")).not.toBeNull();
+    expect(region("Outline")).toHaveAccessibleName("Outline");
+  });
+
+  describe("removing a window", () => {
+    function Removable() {
+      const [windows, setWindows] = React.useState([OUTLINE, DESKTOP]);
+      return layout({
+        windows: windows.map((w) =>
+          w.id === DESKTOP.id
+            ? {
+                ...w,
+                menuItems: [
+                  {
+                    label: "Remove",
+                    onSelect: () => setWindows([OUTLINE]),
+                  },
+                ],
+              }
+            : w,
+        ),
+        stripEnd: <button type="button">Add app</button>,
+      });
+    }
+
+    it("Given the strip end, Then arrow keys reach it after the last icon", async () => {
+      const user = userEvent.setup();
+      render(<Removable />);
+      act(() => stripButton("Remote desktop")!.focus());
+      await user.keyboard("{ArrowDown}");
+      expect(stripButton("Add app")).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(stripButton("Outline")).toHaveFocus();
+    });
+
+    it("When its icon is right-clicked and Remove is chosen, Then it is gone and focus goes to the strip end", async () => {
+      const user = userEvent.setup();
+      render(<Removable />);
+      fireEvent.contextMenu(stripButton("Remote desktop")!);
+      await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+      expect(stripButton("Remote desktop")).toBeNull();
+      await waitFor(() => expect(stripButton("Add app")).toHaveFocus());
+    });
+
+    it("When Remove is chosen from its title bar, Then focus goes to the strip end too", async () => {
+      const user = userEvent.setup();
+      render(<Removable />);
+      act(() => store.getState().toggle(DESKTOP.id));
+      act(() =>
+        within(region("Remote desktop")!)
+          .getByRole("button", { name: "Remote desktop options" })
+          .focus(),
+      );
+      await user.keyboard("{Enter}");
+      await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+      await waitFor(() => expect(stripButton("Add app")).toHaveFocus());
+    });
+  });
+
+  describe("long press on an icon", () => {
+    const touch = { pointerType: "touch", button: 0, clientX: 5, clientY: 5 };
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    const menu = () => screen.queryByRole("menu");
+
+    it("Given a finger held still, Then the menu opens and lifting it does not toggle the window", () => {
+      render(layout());
+      const icon = stripButton("Info")!;
+      fireEvent.pointerDown(icon, touch);
+      act(() => vi.advanceTimersByTime(600));
+      expect(menu()).not.toBeNull();
+      fireEvent.pointerUp(icon, touch);
+      fireEvent.click(icon);
+      expect(store.getState().shown.rightTop).toBe("outline");
+    });
+
+    it.each([
+      ["lifted early", (icon: Element) => fireEvent.pointerUp(icon, touch)],
+      [
+        "moved",
+        (icon: Element) =>
+          fireEvent.pointerMove(icon, { ...touch, clientY: 40 }),
+      ],
+    ])("Given a finger %s, Then no menu opens", (_, release) => {
+      render(layout());
+      const icon = stripButton("Info")!;
+      fireEvent.pointerDown(icon, touch);
+      act(() => vi.advanceTimersByTime(200));
+      release(icon);
+      act(() => vi.advanceTimersByTime(600));
+      expect(menu()).toBeNull();
+    });
   });
 });
