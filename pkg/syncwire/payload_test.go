@@ -395,6 +395,18 @@ func payloadCases() []payloadCase {
 			fullJSON: `{"conversation_id":"conv-1","issue_sync_id":"issue-1"}`,
 		},
 		{
+			kind: syncwire.KindSessionDispatch,
+			full: syncwire.SessionDispatchPayload{
+				DispatcherConversationID: "conv-1", DispatchedConversationID: "conv-2",
+				Method: syncwire.DispatchMethodAgentCall, Isolated: true, Status: syncwire.DispatchStatusCompleted,
+				StartedAt: 1000, FinishedAt: 2000,
+			},
+			zeroJSON: `{"dispatcher_conversation_id":"","dispatched_conversation_id":"","method":"","isolated":false,` +
+				`"status":"","started_at":0,"finished_at":0}`,
+			fullJSON: `{"dispatcher_conversation_id":"conv-1","dispatched_conversation_id":"conv-2","method":"agent_call",` +
+				`"isolated":true,"status":"completed","started_at":1000,"finished_at":2000}`,
+		},
+		{
 			kind: syncwire.KindReview,
 			full: syncwire.ReviewPayload{
 				ProjectSyncID: "proj-1", Title: "Add review module",

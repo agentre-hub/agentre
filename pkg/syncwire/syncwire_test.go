@@ -79,6 +79,7 @@ func TestKinds_GivenTheVocabulary_ThenMembershipIsStatedOnce(t *testing.T) {
 		syncwire.KindIssue,
 		syncwire.KindIssueLabel,
 		syncwire.KindSessionIssueLink,
+		syncwire.KindSessionDispatch,
 		syncwire.KindReview,
 		syncwire.KindReviewActivity,
 		syncwire.KindReviewThread,

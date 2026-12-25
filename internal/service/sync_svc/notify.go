@@ -61,15 +61,18 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		return
 	}
 
-	if _, ok := s.adapters[ch.Kind].(savedOnly); ok && !ch.Meta.IsClaimed() {
-		// 从没上传过的行：删掉它账号里没有副本要删；新建的传不传由下面这一轮的 claimSaved 决定。
-		if ch.Op == OpDelete {
+	// savedOnly 的增改不在这里入队：传不传、带哪几端由下面这一轮的 claimSaved 决定。它们从没
+	// 上传过的行，账号里也没有副本要删。
+	savedOnly := s.isSavedOnly(ch.Kind)
+	if savedOnly && ch.Op == OpDelete && !ch.Meta.IsClaimed() {
+		return
+	}
+	if !savedOnly || ch.Op == OpDelete {
+		if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
+			logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue failed",
+				zap.String("kind", ch.Kind), zap.String("op", ch.Op), zap.Error(err))
 			return
 		}
-	} else if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
-		logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue failed",
-			zap.String("kind", ch.Kind), zap.String("op", ch.Op), zap.Error(err))
-		return
 	}
 
 	bgCtx := context.WithoutCancel(ctx)
@@ -135,7 +138,7 @@ func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64, h
 		if _, ok := s.adapters[kind].(accountFirst); ok {
 			continue
 		}
-		if _, ok := s.adapters[kind].(savedOnly); ok {
+		if s.isSavedOnly(kind) {
 			continue
 		}
 		var except []string

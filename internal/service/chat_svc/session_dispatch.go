@@ -2,6 +2,7 @@ package chat_svc
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
@@ -11,6 +12,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // session_dispatch.go 记录「会话 A 把任务派给会话 B」(spec 2026-11-24 决策 21):agrctl send
@@ -109,7 +112,8 @@ type DispatchSvc interface {
 	DispatchRecorder
 	ListSessionDispatches(ctx context.Context, sessionID int64) (*SessionDispatchesView, error)
 	// ReconcileAfterRestart 在进程启动时把上次运行留下、还没进入终态的派发收成「已停止」:
-	// 推进它们的是上个进程里跟着被派发那一轮的 goroutine,它们已经不在了。
+	// 推进它们的是上个进程里跟着被派发那一轮的 goroutine,它们已经不在了。此刻同步还没装配,
+	// 这些变化由之后的周期同步上传(session_dispatches.sync_pending)。
 	ReconcileAfterRestart(ctx context.Context)
 }
 
@@ -128,22 +132,45 @@ func Dispatch() DispatchSvc { return defaultDispatch }
 
 func (s *dispatchSvc) Begin(ctx context.Context, b DispatchBegin) int64 {
 	row := &session_dispatch_entity.SessionDispatch{
-		DispatcherSessionID: b.DispatcherSessionID,
-		DispatchedSessionID: b.DispatchedSessionID,
-		Method:              b.Method,
-		Task:                b.Task,
-		Isolated:            b.Isolated,
-		Status:              session_dispatch_entity.StatusQueued,
-		Createtime:          s.now(),
+		Method:     b.Method,
+		Task:       b.Task,
+		Isolated:   b.Isolated,
+		Status:     session_dispatch_entity.StatusQueued,
+		Createtime: s.now(),
 	}
-	if err := session_dispatch_repo.SessionDispatch().Create(ctx, row); err != nil {
+	err := s.resolveEnds(ctx, b, row)
+	if err == nil {
+		err = session_dispatch_repo.SessionDispatch().Create(ctx, row)
+	}
+	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.Dispatch.Begin: record dispatch failed",
 			zap.Int64("dispatcherSessionId", b.DispatcherSessionID),
 			zap.Int64("dispatchedSessionId", b.DispatchedSessionID),
 			zap.Error(err))
 		return 0
 	}
+	sync_svc.NotifyCreate(ctx, syncwire.KindSessionDispatch, row.ID, row.SyncMeta)
 	return row.ID
+}
+
+// resolveEnds 填上两端会话的对话标识:记录按它认会话。
+func (s *dispatchSvc) resolveEnds(ctx context.Context, b DispatchBegin, row *session_dispatch_entity.SessionDispatch) error {
+	sessions, err := chat_repo.Session().FindByIDs(ctx, []int64{b.DispatcherSessionID, b.DispatchedSessionID})
+	if err != nil {
+		return err
+	}
+	for _, sess := range sessions {
+		if sess.ID == b.DispatcherSessionID {
+			row.DispatcherConversationID = sess.ConversationID
+		}
+		if sess.ID == b.DispatchedSessionID {
+			row.DispatchedConversationID = sess.ConversationID
+		}
+	}
+	if row.DispatcherConversationID == "" || row.DispatchedConversationID == "" {
+		return errors.New("a session of the dispatch does not exist")
+	}
+	return nil
 }
 
 func (s *dispatchSvc) Started(ctx context.Context, id int64) {
@@ -164,7 +191,7 @@ func (s *dispatchSvc) Finish(ctx context.Context, id int64, outcome DispatchOutc
 	})
 }
 
-// dispatchStatusOf 把子代理卡的终态词翻成 session_dispatches.status 的取值(两份词表在
+// dispatchStatusOf 把子代理卡的终态词翻成 session_dispatches.run_status 的取值(两份词表在
 // 这一处对齐,不靠字符串碰巧相同)。
 func dispatchStatusOf(st CtlSendStatus) string {
 	switch st {
@@ -178,9 +205,14 @@ func dispatchStatusOf(st CtlSendStatus) string {
 }
 
 func (s *dispatchSvc) update(ctx context.Context, id int64, change session_dispatch_repo.StateChange) {
-	if err := session_dispatch_repo.SessionDispatch().UpdateState(ctx, id, change); err != nil {
+	row, err := session_dispatch_repo.SessionDispatch().UpdateState(ctx, id, change)
+	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.Dispatch.update: advance dispatch state failed",
 			zap.Int64("dispatchId", id), zap.String("status", change.Status), zap.Error(err))
+		return
+	}
+	if row != nil {
+		sync_svc.NotifyUpdate(ctx, syncwire.KindSessionDispatch, row.ID, row.SyncMeta)
 	}
 }
 
@@ -234,6 +266,10 @@ func (s *dispatchSvc) ListSessionDispatches(ctx context.Context, sessionID int64
 			DurationMs: dispatchDuration(row, now),
 		}
 		if sess, err := chat_repo.Session().Find(ctx, row.DispatchedSessionID); err == nil && sess != nil {
+			if item.Task == "" {
+				// 别的设备派发的不带任务原文。
+				item.Task = sess.Title
+			}
 			item.AgentID = sess.AgentID
 			item.AgentName = s.agentName(ctx, sess.AgentID)
 		}

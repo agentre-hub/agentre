@@ -38,6 +38,9 @@ var ErrPayloadWebAppHTMLTooLarge = errors.New("sync payload web_app html exceeds
 // ErrPayloadUnknownField 表示只含标识的载荷里出现了别的键。
 var ErrPayloadUnknownField = errors.New("sync payload carries a field its kind does not allow")
 
+// ErrPayloadInvalidValue 表示某个字段的取值不在它允许的范围里。
+var ErrPayloadInvalidValue = errors.New("sync payload carries a value its field does not allow")
+
 // MissingPayloadFieldError 点名缺的是哪个 kind 的哪个字段。它不携带载荷内容——
 // 错误文本会进日志,可能被上传或贴进对话。
 type MissingPayloadFieldError struct {
@@ -77,12 +80,20 @@ var requiredPayloadFields = map[string][]string{
 	KindReviewMark:     {"review_sync_id", "item_id"},
 
 	KindSessionIssueLink: {"conversation_id", "issue_sync_id"},
+	KindSessionDispatch: {
+		"dispatcher_conversation_id", "dispatched_conversation_id",
+		"method", "isolated", "status", "started_at", "finished_at",
+	},
 }
 
 // onlyPayloadFields 列出只许带这几个顶层键的 kind：会话的标题、目录与正文只由会话镜像
 // 上传，关联载荷里多出来的键一律拒。
 var onlyPayloadFields = map[string][]string{
 	KindSessionIssueLink: {"conversation_id", "issue_sync_id"},
+	KindSessionDispatch: {
+		"dispatcher_conversation_id", "dispatched_conversation_id",
+		"method", "isolated", "status", "started_at", "finished_at",
+	},
 }
 
 // GuardPayload 是同步载荷的结构守卫。kind 让唯一可携带 API Key 的
@@ -298,6 +309,8 @@ func checkKindSpecificPayload(kind string, obj map[string]any) error {
 		return checkPluginConfig(obj)
 	case KindWebApp:
 		return checkWebAppHTMLSize(obj)
+	case KindSessionDispatch:
+		return checkSessionDispatch(obj)
 	default:
 		return nil
 	}

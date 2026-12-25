@@ -315,7 +315,9 @@
         "plugin": "插件",
         "project": "项目",
         "projectLocation": "项目路径",
-        "projectMember": "项目成员"
+        "projectMember": "项目成员",
+        "sessionDispatch": "派发记录",
+        "sessionIssueLink": "任务关联"
       },
       "errors": {
         "notFound": "这条改动已经不在了",

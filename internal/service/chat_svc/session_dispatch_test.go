@@ -12,12 +12,15 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo/mock_session_dispatch_repo"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // 本文件钉住 spec 2026-11-24-chat-right-toolwindows 决策 21:派发关系的登记、状态推进与
@@ -29,6 +32,24 @@ type dispatchRig struct {
 	sessions *mock_chat_repo.MockSessionRepo
 	agents   *mock_agent_repo.MockAgentRepo
 	now      int64
+	sync     *recordingSync
+}
+
+// recordingSync 记下交给同步层的每一条改动。
+type recordingSync struct {
+	sync_svc.SyncSvc
+	changes []sync_svc.LocalChange
+}
+
+func (r *recordingSync) NotifyLocalChange(_ context.Context, ch sync_svc.LocalChange) {
+	r.changes = append(r.changes, ch)
+}
+
+// expectEnds 让两端会话 1、2 可以查到各自的对话标识。
+func (r *dispatchRig) expectEnds() {
+	r.sessions.EXPECT().FindByIDs(gomock.Any(), []int64{1, 2}).Return([]*chat_entity.Session{
+		{ID: 2, ConversationID: "conv-2"}, {ID: 1, ConversationID: "conv-1"},
+	}, nil)
 }
 
 func newDispatchRig(t *testing.T) *dispatchRig {
@@ -39,7 +60,9 @@ func newDispatchRig(t *testing.T) *dispatchRig {
 		sessions: mock_chat_repo.NewMockSessionRepo(ctrl),
 		agents:   mock_agent_repo.NewMockAgentRepo(ctrl),
 		now:      10_000,
+		sync:     &recordingSync{},
 	}
+	sync_svc.SetDefault(rig.sync)
 	prevRepo, prevSessions, prevAgents := session_dispatch_repo.SessionDispatch(), chat_repo.Session(), agent_repo.Agent()
 	session_dispatch_repo.RegisterSessionDispatch(rig.repo)
 	chat_repo.RegisterSession(rig.sessions)
@@ -48,6 +71,7 @@ func newDispatchRig(t *testing.T) *dispatchRig {
 		session_dispatch_repo.RegisterSessionDispatch(prevRepo)
 		chat_repo.RegisterSession(prevSessions)
 		agent_repo.RegisterAgent(prevAgents)
+		sync_svc.SetDefault(nil)
 	})
 	rig.svc = &dispatchSvc{
 		now: func() int64 { return rig.now },
@@ -61,19 +85,21 @@ func newDispatchRig(t *testing.T) *dispatchRig {
 	return rig
 }
 
-// Given 一次 agrctl send, When 登记, Then 写入以「等待」起步的一行并交回它的 ID。
+// Given 一次 agrctl send, When 登记, Then 写入以「等待」起步的一行(两端记对话标识)、交给同步
+// 层,并交回它的 ID。
 func TestDispatchBegin_WritesQueuedRow(t *testing.T) {
 	rig := newDispatchRig(t)
+	rig.expectEnds()
 	rig.repo.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, row *session_dispatch_entity.SessionDispatch) error {
-			assert.Equal(t, int64(1), row.DispatcherSessionID)
-			assert.Equal(t, int64(2), row.DispatchedSessionID)
+			assert.Equal(t, "conv-1", row.DispatcherConversationID)
+			assert.Equal(t, "conv-2", row.DispatchedConversationID)
 			assert.Equal(t, session_dispatch_entity.MethodAgrctlSend, row.Method)
 			assert.Equal(t, "写测试", row.Task)
 			assert.True(t, row.Isolated)
 			assert.Equal(t, session_dispatch_entity.StatusQueued, row.Status)
 			assert.EqualValues(t, 10_000, row.Createtime)
-			row.ID = 55
+			row.ID, row.SyncID = 55, "dispatch-55"
 			return nil
 		})
 
@@ -81,11 +107,36 @@ func TestDispatchBegin_WritesQueuedRow(t *testing.T) {
 		DispatcherSessionID: 1, DispatchedSessionID: 2, Method: DispatchMethodAgrctlSend, Task: "写测试", Isolated: true,
 	})
 	assert.EqualValues(t, 55, id)
+	assert.Equal(t, []sync_svc.LocalChange{{
+		Kind: syncwire.KindSessionDispatch, LocalID: 55, Op: sync_svc.OpCreate,
+		Meta: syncmeta_entity.SyncMeta{SyncID: "dispatch-55"},
+	}}, rig.sync.changes)
+}
+
+// 查不到其中一端(会话刚被删掉)或查询失败:没有对话标识就认不出是谁,不登记。
+func TestDispatchBegin_GivenAnEndCannotBeResolved_ThenNothingIsRecorded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		found []*chat_entity.Session
+		err   error
+	}{
+		"one end is gone":  {found: []*chat_entity.Session{{ID: 1, ConversationID: "conv-1"}}},
+		"the lookup fails": {err: errors.New("locked")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newDispatchRig(t)
+			rig.sessions.EXPECT().FindByIDs(gomock.Any(), []int64{1, 2}).Return(tc.found, tc.err)
+			assert.Zero(t, rig.svc.Begin(context.Background(), DispatchBegin{
+				DispatcherSessionID: 1, DispatchedSessionID: 2, Method: DispatchMethodAgentCall,
+			}))
+			assert.Empty(t, rig.sync.changes)
+		})
+	}
 }
 
 // 派发方式 agent_call 原样落库(agent 派发)。
 func TestDispatchBegin_AgentCallMethod(t *testing.T) {
 	rig := newDispatchRig(t)
+	rig.expectEnds()
 	rig.repo.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, row *session_dispatch_entity.SessionDispatch) error {
 			assert.Equal(t, session_dispatch_entity.MethodAgentCall, row.Method)
@@ -100,19 +151,36 @@ func TestDispatchBegin_AgentCallMethod(t *testing.T) {
 // 登记是尽力而为:库写失败不能让派发本身失败,只交回 0,后续推进都成空操作。
 func TestDispatchBegin_RepoFailureYieldsZeroAndLaterCallsAreNoOps(t *testing.T) {
 	rig := newDispatchRig(t)
+	rig.expectEnds()
 	rig.repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(errors.New("disk full"))
 
 	id := rig.svc.Begin(context.Background(), DispatchBegin{DispatcherSessionID: 1, DispatchedSessionID: 2, Method: DispatchMethodAgrctlSend})
 	assert.Zero(t, id)
 	rig.svc.Started(context.Background(), id)
 	rig.svc.Finish(context.Background(), id, DispatchOutcome{Status: CtlSendCompleted})
+	assert.Empty(t, rig.sync.changes)
 }
 
-// 起轮成功 → 运行中。
+// 起轮成功 → 运行中,变化交给同步层。
 func TestDispatchStarted_MarksRunning(t *testing.T) {
 	rig := newDispatchRig(t)
-	rig.repo.EXPECT().UpdateState(gomock.Any(), int64(5), session_dispatch_repo.StateChange{Status: "running"}).Return(nil)
+	rig.repo.EXPECT().UpdateState(gomock.Any(), int64(5), session_dispatch_repo.StateChange{Status: "running"}).
+		Return(&session_dispatch_entity.SessionDispatch{ID: 5, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "d-5", SyncVersion: 3}}, nil)
 	rig.svc.Started(context.Background(), 5)
+	assert.Equal(t, []sync_svc.LocalChange{{
+		Kind: syncwire.KindSessionDispatch, LocalID: 5, Op: sync_svc.OpUpdate,
+		Meta: syncmeta_entity.SyncMeta{SyncID: "d-5", SyncVersion: 3},
+	}}, rig.sync.changes)
+}
+
+// 没改到(已进入终态、已删掉)或写失败:没有新变化要同步。
+func TestDispatchStarted_GivenNothingChanged_ThenSyncIsNotNotified(t *testing.T) {
+	for _, repoErr := range []error{nil, errors.New("locked")} {
+		rig := newDispatchRig(t)
+		rig.repo.EXPECT().UpdateState(gomock.Any(), int64(5), gomock.Any()).Return(nil, repoErr)
+		rig.svc.Started(context.Background(), 5)
+		assert.Empty(t, rig.sync.changes)
+	}
 }
 
 // 终态:状态、完成时间(现在)与回复消息一起写;三种终态词表同子代理卡。
@@ -122,8 +190,9 @@ func TestDispatchFinish_WritesTerminalStateForEachOutcome(t *testing.T) {
 			rig := newDispatchRig(t)
 			rig.repo.EXPECT().UpdateState(gomock.Any(), int64(5), session_dispatch_repo.StateChange{
 				Status: string(st), Finishtime: 10_000, ReplyMessageID: 8,
-			}).Return(nil)
+			}).Return(&session_dispatch_entity.SessionDispatch{ID: 5}, nil)
 			rig.svc.Finish(context.Background(), 5, DispatchOutcome{Status: st, ReplyMessageID: 8})
+			assert.Len(t, rig.sync.changes, 1)
 		})
 	}
 }
@@ -133,7 +202,7 @@ func TestDispatchFinish_FailedWithoutReply(t *testing.T) {
 	rig := newDispatchRig(t)
 	rig.repo.EXPECT().UpdateState(gomock.Any(), int64(5), session_dispatch_repo.StateChange{
 		Status: "failed", Finishtime: 10_000,
-	}).Return(nil)
+	}).Return(&session_dispatch_entity.SessionDispatch{ID: 5}, nil)
 	rig.svc.Finish(context.Background(), 5, DispatchOutcome{Status: CtlSendFailed})
 }
 
@@ -192,6 +261,22 @@ func TestListSessionDispatches_ReturnsBothDirections(t *testing.T) {
 	assert.Equal(t, "running", running.Status)
 	assert.EqualValues(t, 1_000, running.DurationMs, "未终态的耗时按现在算")
 	assert.Empty(t, running.LastReply, "没有回复消息就没有最后回复")
+}
+
+// 别的设备派发的记录不带任务原文:显示被派发会话的标题。
+func TestListSessionDispatches_GivenNoTaskText_ThenTheSessionTitleIsShown(t *testing.T) {
+	rig := newDispatchRig(t)
+	ctx := context.Background()
+	rig.repo.EXPECT().ListByDispatched(ctx, int64(10)).Return(nil, nil)
+	rig.repo.EXPECT().ListByDispatcher(ctx, int64(10)).Return([]*session_dispatch_entity.SessionDispatch{
+		{ID: 3, DispatcherSessionID: 10, DispatchedSessionID: 21, Remote: true, Status: "running"},
+	}, nil)
+	rig.sessions.EXPECT().Find(ctx, int64(21)).Return(&chat_entity.Session{ID: 21, Title: "写测试"}, nil)
+
+	view, err := rig.svc.ListSessionDispatches(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, view.Dispatched, 1)
+	assert.Equal(t, "写测试", view.Dispatched[0].Task)
 }
 
 // 「派发我的」是拉起本会话的那个会话(spec「关联工具窗」):同一个派发方之后又往本会话

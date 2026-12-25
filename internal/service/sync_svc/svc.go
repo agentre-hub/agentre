@@ -165,8 +165,10 @@ type service struct {
 	flushAgain bool
 	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
 	lookupOff backoff
-	// knownUnsaved 是问过账号、还没保存的会话（savedAmong），由 syncing 保护。
-	knownUnsaved map[string]bool
+	// knownUnsaved 是问过账号、还没保存的会话，值是第几次查询时问的（savedAmong）。与
+	// savedLookups 都由 syncing 保护。
+	knownUnsaved map[string]int64
+	savedLookups int64
 	// 本机路径上报的整段（读路径 → 发送 → 保存指纹）必须串行：30 秒轮询与
 	// ReportLocalPathsNow 会重叠，晚到的旧快照不能覆盖较新的那份。用 channel 而不是
 	// sync.Mutex，等待才尊重 ctx；它不碰 syncing / mu，网络请求期间不持有任何锁。

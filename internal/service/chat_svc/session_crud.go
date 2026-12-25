@@ -180,7 +180,7 @@ func (s *chatSvc) Delete(ctx context.Context, req *DeleteRequest) (*DeleteRespon
 		return nil, operationFailedWithCause(ctx, err)
 	}
 	s.aiLocations.forget(req.SessionID)
-	// 派发关系(本会话派发出去的与派发了本会话的,spec 2026-11-24 决策 21)。
+	// 派发关系(本会话派发出去的与派发了本会话的):同下,软删后由同步层补推墓碑。
 	if err := session_dispatch_repo.SessionDispatch().DeleteBySession(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}

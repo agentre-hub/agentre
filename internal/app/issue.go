@@ -302,7 +302,7 @@ func (a *App) IssueMove(req *IssueMoveRequest) (*IssueItem, error) {
 }
 
 // ── 会话 ↔ 看板任务关联(spec 2026-11-24 决策 23)────────────────────────────
-// 关联只存本机、不同步,也从不改变任务阶段。
+// 关联从不改变任务阶段;会话保存到账号后随账号同步(sync kind = session_issue_link)。
 
 // IssueCreateLinkedRequest 关联窗「新建任务」:Title 为空时取会话标题(从搜索列表进入时是搜索词)。
 type IssueCreateLinkedRequest struct {

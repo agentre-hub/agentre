@@ -76,14 +76,16 @@ func (sessionIssueLinkAdapter) remove(ctx context.Context, in *inbound) error {
 
 // ── savedOnly ───────────────────────────────────────────────────────────────
 
-func (sessionIssueLinkAdapter) unclaimed(ctx context.Context, accountID int64) ([]savedOnlyRow, error) {
+func (sessionIssueLinkAdapter) candidates(ctx context.Context, accountID int64) ([]savedOnlyRow, error) {
 	links, err := session_issue_link_repo.SessionIssueLink().ListUnclaimed(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]savedOnlyRow, 0, len(links))
 	for _, link := range links {
-		rows = append(rows, savedOnlyRow{localID: link.ID, syncID: link.SyncID, conversationID: link.ConversationID})
+		rows = append(rows, savedOnlyRow{
+			localID: link.ID, syncID: link.SyncID, ends: []sessionEnd{{conversationID: link.ConversationID}},
+		})
 	}
 	return rows, nil
 }

@@ -180,8 +180,9 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		// 累计计数的基线:按 (conversation_id, name) 唯一。
 		"usage_baselines": {"id", "conversation_id", "name", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens", "updatetime"},
 		"model_prices":    {"provider_key", "name", "name_key", "input_rate", "output_rate", "cache_read_rate", "cache_write_5m_rate", "cache_write_1h_rate", "status", "createtime", "updatetime", "sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
-		// 会话关联按对话标识认会话，随账号同步。
+		// 会话关联与派发记录按对话标识认会话，随账号同步。
 		"session_issue_links": {"id", "conversation_id", "issue_id", "status", "createtime", "sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
+		"session_dispatches":  {"id", "dispatcher_conversation_id", "dispatched_conversation_id", "method", "task", "isolated", "run_status", "reply_message_id", "createtime", "finishtime", "remote", "dispatcher_saved", "dispatched_saved", "sync_pending", "status", "sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 	} {
 		if !gormDB.Migrator().HasTable(table) {
 			t.Errorf("current table %q was not created", table)
@@ -216,8 +217,9 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		// 审阅 v2 移除的旧列：描述归入轮次动态，审阅者收进 reviewers_json，评论不再挂 activity_id。
 		"reviews":         {"description", "reviewer_kind", "reviewer_agent_id", "reviewer_agent_sync_id", "reviewer_conversation", "reviewer_device_fingerprint"},
 		"review_comments": {"activity_id"},
-		// 会话的本机主键在别的机器上指向别的会话，关联行不带它。
+		// 会话的本机主键在别的机器上指向别的会话，关联行与派发记录不带它。
 		"session_issue_links": {"session_id"},
+		"session_dispatches":  {"dispatcher_session_id", "dispatched_session_id"},
 	} {
 		present := realColumns(t, gormDB, table)
 		for _, column := range columns {
@@ -860,7 +862,8 @@ func TestInitLetsAWorkRootBeClaimed(t *testing.T) {
 }
 
 // TestInitLetsADispatchBeRecorded 证明全新库上派发关系表真能落库、状态能推进、终态不被
-// 迟到写入改回、会话删除时两个方向都清得掉(repo 层 sqlmock 只验 SQL 拼写)。
+// 迟到写入改回、要上传的列得出来、别的设备那条在本机没有会话时留着不显示、会话删除时两个
+// 方向都清得掉(repo 层 sqlmock 只验 SQL 拼写)。
 func TestInitLetsADispatchBeRecorded(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
@@ -877,31 +880,129 @@ func TestInitLetsADispatchBeRecorded(t *testing.T) {
 	if repo == nil {
 		t.Fatal("session_dispatch_repo.SessionDispatch() = nil after Init; bootstrap forgot to RegisterSessionDispatch")
 	}
+	addSession(t, db.Default(), 1, "conv-1")
+	addSession(t, db.Default(), 2, "conv-2")
 	row := &session_dispatch_entity.SessionDispatch{
-		DispatcherSessionID: 1, DispatchedSessionID: 2, Method: session_dispatch_entity.MethodAgrctlSend,
+		DispatcherConversationID: "conv-1", DispatchedConversationID: "conv-2", Method: session_dispatch_entity.MethodAgrctlSend,
 		Task: "t", Isolated: true, Status: session_dispatch_entity.StatusQueued,
 	}
-	if err := repo.Create(ctx, row); err != nil || row.ID == 0 {
-		t.Fatalf("Create() = id %d, %v", row.ID, err)
+	if err := repo.Create(ctx, row); err != nil || row.ID == 0 || row.SyncID == "" {
+		t.Fatalf("Create() = id %d, sync id %q, %v", row.ID, row.SyncID, err)
 	}
-	if err := repo.UpdateState(ctx, row.ID, session_dispatch_repo.StateChange{Status: "completed", Finishtime: 9, ReplyMessageID: 5}); err != nil {
-		t.Fatalf("UpdateState(completed) error = %v", err)
+	claims := []session_dispatch_repo.UploadClaim{{ID: row.ID, New: true, DispatcherSaved: true, DispatchedSaved: true}}
+	if err := repo.Claim(ctx, 7, claims); err != nil {
+		t.Fatalf("Claim() error = %v", err)
 	}
-	if err := repo.UpdateState(ctx, row.ID, session_dispatch_repo.StateChange{Status: "running"}); err != nil {
-		t.Fatalf("UpdateState(running) error = %v", err)
+	if pending, err := repo.ListPending(ctx, 7); err != nil || len(pending) != 0 {
+		t.Fatalf("ListPending(7) after Claim = %+v, %v; want empty", pending, err)
+	}
+	done, err := repo.UpdateState(ctx, row.ID, session_dispatch_repo.StateChange{Status: "completed", Finishtime: 9, ReplyMessageID: 5})
+	if err != nil || done == nil || done.SyncID != row.SyncID || done.SyncAccountID != 7 {
+		t.Fatalf("UpdateState(completed) = %+v, %v; want the updated row", done, err)
+	}
+	if late, err := repo.UpdateState(ctx, row.ID, session_dispatch_repo.StateChange{Status: "running"}); err != nil || late != nil {
+		t.Fatalf("UpdateState(running) = %+v, %v; want nothing changed", late, err)
+	}
+	if pending, err := repo.ListPending(ctx, 7); err != nil || len(pending) != 1 {
+		t.Fatalf("ListPending(7) after a status change = %+v, %v; want the row", pending, err)
 	}
 	rows, err := repo.ListByDispatcher(ctx, 1)
-	if err != nil || len(rows) != 1 || rows[0].Status != "completed" || rows[0].ReplyMessageID != 5 || !rows[0].Isolated {
+	if err != nil || len(rows) != 1 || rows[0].Status != "completed" || rows[0].ReplyMessageID != 5 || !rows[0].Isolated ||
+		rows[0].DispatcherSessionID != 1 || rows[0].DispatchedSessionID != 2 {
 		t.Fatalf("ListByDispatcher(1) = %+v, %v; want one completed isolated row with reply 5", rows, err)
 	}
-	if rows, _ := repo.ListByDispatched(ctx, 2); len(rows) != 1 {
-		t.Fatalf("ListByDispatched(2) = %+v, want one row", rows)
+
+	elsewhere := &session_dispatch_entity.SessionDispatch{
+		DispatcherConversationID: "conv-1", DispatchedConversationID: "conv-3", Method: "agent_call", Status: "running",
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "elsewhere-1"},
+	}
+	if err := repo.SaveFromSync(ctx, elsewhere); err != nil {
+		t.Fatalf("SaveFromSync() error = %v", err)
+	}
+	if rows, _ := repo.ListByDispatcher(ctx, 1); len(rows) != 1 {
+		t.Fatalf("ListByDispatcher(1) = %+v; a record whose session is not here must stay hidden", rows)
+	}
+	addSession(t, db.Default(), 3, "conv-3")
+	if rows, _ := repo.ListByDispatched(ctx, 3); len(rows) != 1 || !rows[0].Remote {
+		t.Fatalf("ListByDispatched(3) = %+v, want the record from the other device", rows)
+	}
+	if n, err := repo.FinishUnfinished(ctx, "canceled", 11); err != nil || n != 0 {
+		t.Fatalf("FinishUnfinished() = %d, %v; another device's record is not ours to finish", n, err)
+	}
+
+	if err := db.Default().Exec(`UPDATE chat_sessions SET status = 2 WHERE id = 2`).Error; err != nil {
+		t.Fatal(err)
 	}
 	if err := repo.DeleteBySession(ctx, 2); err != nil {
 		t.Fatalf("DeleteBySession() error = %v", err)
 	}
-	if rows, _ := repo.ListByDispatcher(ctx, 1); len(rows) != 0 {
-		t.Fatalf("ListByDispatcher(1) after deleting the dispatched session = %+v, want empty", rows)
+	kept := &session_dispatch_entity.SessionDispatch{}
+	if err := db.Default().First(kept, row.ID).Error; err != nil || kept.IsActive() || kept.Task != "" {
+		t.Fatalf("the deleted record = %+v, %v; want it soft deleted without the task text", kept, err)
+	}
+	if rows, _ := repo.ListByDispatcher(ctx, 1); len(rows) != 1 {
+		t.Fatalf("ListByDispatcher(1) after deleting session 2 = %+v, want only the other record", rows)
+	}
+}
+
+// TestSessionDispatchesMadeBeforeSyncStayLocal 已有的派发记录在升级后照常显示,但永远不在要
+// 上传的里面;会话已删的那条不搬。
+func TestSessionDispatchesMadeBeforeSyncStayLocal(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "session-dispatches-upgrade.db")
+	addSession(t, gormDB, 1, "conv-1")
+	addSession(t, gormDB, 2, "conv-2")
+	addSession(t, gormDB, 3, "conv-3")
+	for _, stmt := range []string{
+		`DROP TABLE session_dispatches`,
+		`DELETE FROM migrations WHERE id = '202612250102'`,
+		`CREATE TABLE session_dispatches (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	dispatcher_session_id INTEGER NOT NULL,
+	dispatched_session_id INTEGER NOT NULL,
+	method TEXT NOT NULL,
+	task TEXT NOT NULL DEFAULT '',
+	isolated INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL DEFAULT 'queued',
+	reply_message_id INTEGER NOT NULL DEFAULT 0,
+	createtime BIGINT NOT NULL DEFAULT 0,
+	finishtime BIGINT NOT NULL DEFAULT 0
+)`,
+		`CREATE INDEX ix_session_dispatches_dispatcher ON session_dispatches(dispatcher_session_id)`,
+		`CREATE INDEX ix_session_dispatches_dispatched ON session_dispatches(dispatched_session_id)`,
+		`INSERT INTO session_dispatches (id, dispatcher_session_id, dispatched_session_id, method, task, isolated, status, reply_message_id, createtime, finishtime)
+VALUES (4, 1, 2, 'agent_call', 'old task', 1, 'running', 8, 100, 0), (6, 2, 1, 'agrctl_send', '', 0, 'completed', 0, 200, 300), (9, 1, 3, 'agrctl_send', '', 0, 'completed', 0, 300, 400)`,
+		`UPDATE chat_sessions SET status = 2 WHERE id = 3`,
+	} {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := migrations.RunMigrations(gormDB); err != nil {
+		t.Fatalf("RunMigrations() error = %v", err)
+	}
+
+	ctx := db.WithContextDB(context.Background(), gormDB)
+	repo := session_dispatch_repo.NewSessionDispatch()
+	if n, err := repo.FinishUnfinished(ctx, "canceled", 500); err != nil || n != 1 {
+		t.Fatalf("FinishUnfinished() = %d, %v; want the unfinished old record", n, err)
+	}
+	rows, err := repo.ListByDispatcher(ctx, 1)
+	if err != nil || len(rows) != 1 || rows[0].Task != "old task" || !rows[0].Isolated || rows[0].ReplyMessageID != 8 ||
+		rows[0].Status != "canceled" || rows[0].Createtime != 100 || rows[0].DispatchedSessionID != 2 {
+		t.Fatalf("ListByDispatcher(1) = %+v, %v; want the old record of sessions 1 and 2", rows, err)
+	}
+	if rows, err := repo.ListByDispatched(ctx, 1); err != nil || len(rows) != 1 || rows[0].Finishtime != 300 {
+		t.Fatalf("ListByDispatched(1) = %+v, %v", rows, err)
+	}
+	fresh := &session_dispatch_entity.SessionDispatch{
+		DispatcherConversationID: "conv-1", DispatchedConversationID: "conv-2", Method: "agrctl_send", Status: "queued",
+	}
+	if err := repo.Create(ctx, fresh); err != nil {
+		t.Fatalf("Create() after the upgrade error = %v", err)
+	}
+	pending, err := repo.ListPending(ctx, 7)
+	if err != nil || len(pending) != 1 || pending[0].ID != fresh.ID {
+		t.Fatalf("ListPending(7) = %+v, %v; want only the record made after the upgrade", pending, err)
 	}
 }
 

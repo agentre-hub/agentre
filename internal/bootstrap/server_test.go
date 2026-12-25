@@ -20,11 +20,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
+	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/hosting_svc"
@@ -294,9 +296,9 @@ func (s *linkAccountServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // Given 真实 Init + InitServer 装配完成且账号已登录 When 跑一轮同步 Then 同步引擎问得到哪些会话
-// 保存在账号里，并只上传那条会话的任务关联。装配里少了查询能力时引擎一条也不传、也不报错，
+// 保存在账号里，并只上传那条会话的任务关联；派发记录只带那一端，也不带任务原文。装配里少了查询能力时引擎一条也不传、也不报错，
 // 只有这里看得出来。
-func TestInitServer_GivenLoggedInAccount_ThenSavedSessionLinksAreUploaded(t *testing.T) {
+func TestInitServer_GivenLoggedInAccount_ThenSavedSessionLinksAndDispatchesAreUploaded(t *testing.T) {
 	account := &linkAccountServer{}
 	srv := httptest.NewServer(account)
 	t.Cleanup(srv.Close)
@@ -342,6 +344,13 @@ func TestInitServer_GivenLoggedInAccount_ThenSavedSessionLinksAreUploaded(t *tes
 			t.Fatalf("Link() error = %v", err)
 		}
 	}
+	if err := session_dispatch_repo.SessionDispatch().Create(ctx, &session_dispatch_entity.SessionDispatch{
+		DispatcherConversationID: savedConversation, DispatchedConversationID: unsavedConversation,
+		Method: session_dispatch_entity.MethodAgrctlSend, Task: "secret task text",
+		Status: session_dispatch_entity.StatusRunning, Createtime: 1000,
+	}); err != nil {
+		t.Fatalf("create dispatch: %v", err)
+	}
 	if err := sync_svc.Default().SyncOnce(ctx); err != nil {
 		t.Fatalf("SyncOnce() error = %v", err)
 	}
@@ -351,14 +360,21 @@ func TestInitServer_GivenLoggedInAccount_ThenSavedSessionLinksAreUploaded(t *tes
 	if !slices.Equal(account.asked, []string{savedConversation, unsavedConversation}) {
 		t.Fatalf("asked about %v, want both linked sessions", account.asked)
 	}
-	var links []string
+	var links, dispatches []string
 	for _, item := range account.pushed {
-		if item.Kind == syncwire.KindSessionIssueLink {
+		switch item.Kind {
+		case syncwire.KindSessionIssueLink:
 			links = append(links, string(item.Payload))
+		case syncwire.KindSessionDispatch:
+			dispatches = append(dispatches, string(item.Payload))
 		}
 	}
 	want := `{"conversation_id":"` + savedConversation + `","issue_sync_id":"` + issue.SyncID + `"}`
 	if !slices.Equal(links, []string{want}) {
 		t.Fatalf("uploaded links = %v, want only %s", links, want)
+	}
+	wantDispatch := `{"dispatcher_conversation_id":"` + savedConversation + `","dispatched_conversation_id":"","method":"agrctl_send","isolated":false,"status":"running","started_at":1000,"finished_at":0}`
+	if !slices.Equal(dispatches, []string{wantDispatch}) {
+		t.Fatalf("uploaded dispatches = %v, want only %s", dispatches, wantDispatch)
 	}
 }

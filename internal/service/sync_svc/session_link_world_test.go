@@ -274,6 +274,7 @@ func newLinkDevice(t *testing.T, name string, account Transport, base int64) *li
 		now:        func() int64 { return d.nowMs },
 		background: func(f func()) { f() },
 		transport:  account,
+		tx:         &countingTx{},
 	}
 	return d
 }
